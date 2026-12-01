@@ -30,7 +30,7 @@
     <ProjectGuid>{5CC150A9-431C-400E-ADCA-287D34A466EC}</ProjectGuid>
     <Keyword>Win32Proj</Keyword>
     <RootNamespace>GSNetwork</RootNamespace>
-    <WindowsTargetPlatformVersion>10.0.22000.0</WindowsTargetPlatformVersion>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
@@ -49,7 +49,7 @@
     <ConfigurationType>StaticLibrary</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
     <CharacterSet>MultiByte</CharacterSet>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>v145</PlatformToolset>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseBuild|x64'" Label="Configuration">
     <ConfigurationType>StaticLibrary</ConfigurationType>
@@ -329,6 +329,7 @@
     <ClInclude Include="SQL\GwSqlLiteMgr.h" />
     <ClInclude Include="SQL\sqlite3.h" />
     <ClInclude Include="SQL\sqlite3ext.h" />
+    <ClInclude Include="SRWLock.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="SysTimer.h" />
     <ClInclude Include="SysTimerJob.h" />
@@ -412,7 +413,9 @@
     <ClCompile Include="SQL\CppSQLite3.cpp" />
     <ClCompile Include="SQL\GwSqlLiteMgr.cpp" />
     <ClCompile Include="SQL\shell.c" />
-    <ClCompile Include="SQL\sqlite3.c" />
+    <ClCompile Include="SQL\sqlite3.c">
+      <DisableSpecificWarnings>4996;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+    </ClCompile>
     <ClCompile Include="stdafx.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='ReleaseBuild|Win32'">Create</PrecompiledHeader>

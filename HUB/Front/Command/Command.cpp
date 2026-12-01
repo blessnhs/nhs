@@ -16,8 +16,8 @@ extern atomic<int>		DebugCount;
 	void FrontCommand::Execute(std::string _str)
 	{
 
-		int Pos = _str.find(':');
-		if(Pos == -1)
+		size_t Pos = _str.find(':');
+		if (Pos == std::string::npos)
 		{
 			printf("Not Found Command\n");
 			return ;

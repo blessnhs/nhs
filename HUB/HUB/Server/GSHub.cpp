@@ -1,13 +1,10 @@
-#include "stdafx.h"
+ï»¿#include "stdafx.h"
 
 #include "GSHub.h"
 #include "HubProcess.h"
 #include "IUdpProcess.h"
 #include "../PLAYER/PlayerContainer.h"
 #include "../Room/RoomContainer.h"
-#include "../DB/DBProxy/DBProcessContainer.h"
-
-class RequestDeleteAllConcurrentUser;
 
 GSHub::GSHub(void)
 {
@@ -22,8 +19,8 @@ BOOL GSHub::Disconnect(GSCLIENT_PTR pSession)
 {
 
 
-	//ÇØ´ç ÇÁ·ÐÆ®°¡ ¶³¾îÁ³±â ¶§¹®¿¡ ±× ÇÁ·ÐÆ®¿¡ À¯Àú´Â ³¯¸°´Ù.
-	//¾îÂ÷ÇÇ ±× ÇÁ·ÐÆ®°¡ Á×¾ú±â ¶§¹®¿¡ µû·Î kick ÆÐÅ¶µµ ÇÊ¿ä ¾ø´Ù.
+	//í•´ë‹¹ í”„ë¡ íŠ¸ê°€ ë–¨ì–´ì¡Œê¸° ë•Œë¬¸ì— ê·¸ í”„ë¡ íŠ¸ì— ìœ ì €ëŠ” ë‚ ë¦°ë‹¤.
+	//ì–´ì°¨í”¼ ê·¸ í”„ë¡ íŠ¸ê°€ ì£½ì—ˆê¸° ë•Œë¬¸ì— ë”°ë¡œ kick íŒ¨í‚·ë„ í•„ìš” ì—†ë‹¤.
 	PLAYERMGR.DelPlayerByFrontId(pSession->GetId());
 
 	//if (pPlayer != NULL)
@@ -39,7 +36,7 @@ BOOL GSHub::Disconnect(GSCLIENT_PTR pSession)
 	//	PLAYERMGR.Del(pPlayer);
 	//}
 
-	////·Î±×¾Æ¿ô Äõ¸®¸¦ ³¯¸°´Ù.
+	////ë¡œê·¸ì•„ì›ƒ ì¿¼ë¦¬ë¥¼ ë‚ ë¦°ë‹¤.
 	//boost::shared_ptr<Hub::MSG_PLAYER_QUERY<Hub::RequestLogout>>		PLAYER_MSG = ALLOCATOR.Create<Hub::MSG_PLAYER_QUERY<Hub::RequestLogout>>();
 	//PLAYER_MSG->pSession = pSession;
 
@@ -63,12 +60,10 @@ VOID GSHub::Accept(GSCLIENT_PTR object)
 
 BOOL GSHub::DeleteAllConcurrentUser()
 {
-	//·Î±×¾Æ¿ô Äõ¸®¸¦ ³¯¸°´Ù.
-
-	boost::shared_ptr<Hub::MSG_PLAYER_QUERY<Hub::RequestDeleteAllConcurrentUser>>		PLAYER_MSG = ALLOCATOR.Create<Hub::MSG_PLAYER_QUERY<Hub::RequestDeleteAllConcurrentUser>>();
-	PLAYER_MSG->Type = MSG_TYPE_DB_1;
-	PLAYER_MSG->SubType = ONQUERY;
-	MAINPROC.RegisterCommand(PLAYER_MSG);
+	Hub::PostDB(MSG_TYPE_DB_1, [](MongoDB& db)
+	{
+		db.DeleteAllConcurrentUser();
+	});
 
 	return TRUE;
 }
@@ -81,14 +76,14 @@ BOOL GSHub::Initialize()
 
 	SYSTEM_INFO SystemInfo; 
 	GetSystemInfo(&SystemInfo);
-	WORD dwThreadNum = 2*SystemInfo.dwNumberOfProcessors;
+	WORD dwThreadNum = static_cast<WORD>(2 * SystemInfo.dwNumberOfProcessors);
 
 	GSArgument _arg;
 
-	_arg.m_BindPort  = m_Ini.Port;
+	_arg.m_BindPort  = static_cast<WORD>(m_Ini.Port);
 	_arg.m_DBThreadCnt = dwThreadNum;
 	_arg.m_LogicThreadCnt = dwThreadNum;
-	_arg.m_MaxClient = m_Ini.MaxUser;
+	_arg.m_MaxClient = static_cast<WORD>(m_Ini.MaxUser);
 	if (!_arg.LoadTcpBindEndpoints("./Hub.ini"))
 	{
 		SYSLOG().Write("[TCP/startup] Invalid TCP_BIND configuration in Hub.ini\n");
@@ -103,7 +98,7 @@ BOOL GSHub::Initialize()
 
 	_arg.m_UseCompress = true;
 
-	DBPROCESSCONTAINER_CER.Initialize(_arg.m_DBThreadCnt);
+	Hub::DBManager::Instance().Initialize(INI.MONGO_URI, INI.MONGO_DB);
 
 	SetHandler<HubProcess>();
 
@@ -118,6 +113,7 @@ BOOL GSHub::Initialize()
 		SYSLOG().Write("[HUB/startup] Network startup failed port=%u\n", static_cast<unsigned>(primaryPort));
 		return FALSE;
 	}
+	MAINPROC.Activate(Hub::MSG_TYPE_HTTP, 4);
 	SYSLOG().Write("[HUB/startup] Network listening primaryTcpPort=%u maxClients=%u\n",
 		static_cast<unsigned>(primaryPort), static_cast<unsigned>(_arg.m_MaxClient));
 

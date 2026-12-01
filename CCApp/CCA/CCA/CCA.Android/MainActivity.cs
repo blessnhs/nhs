@@ -190,8 +190,9 @@ namespace CCA.Droid
 
                 GoogleApiClient.Connect();
 
-                GoogleSignIn();
+                // [LOGIN_REQ2] 구글 로그인 대신 로컬 ID로 바로 접속 (2026-12-01)
                 LoadApplication(new App());
+                StartLocalLogin();
             }
             catch (Exception ex)
             {
@@ -214,14 +215,29 @@ namespace CCA.Droid
             }
         }
 
+        // [LOGIN_REQ2] 구글 로그인 없이 로컬 ID로 서버 접속을 시작한다.
+        // ID 준비(User.EnsureLocalLogin) 후 네트워크 스레드를 활성화하면
+        // VERSION_RES 처리에서 LOGIN_REQ2를 보낸다.
+        public void StartLocalLogin()
+        {
+            try
+            {
+                User.EnsureLocalLogin();
+                User.isSwitching = false;
+                NetProcess.IsActivate = true;
+            }
+            catch (Exception ex)
+            {
+                Method_Android.NotificationException(ex);
+            }
+        }
+
+        // [LOGIN_REQ2] 로그아웃: 구글 계정 선택 화면 없이 소켓만 끊는다.
+        // 연결이 끊기면 LoginSuccess=false가 되고, 재접속 후 VERSION_RES에서 같은 로컬 ID로 다시 로그인한다.
+        // (이전: Firebase/Google SignOut 후 계정 선택 화면 표시)
         public void GoolgeLogout()
         {
             NetProcess.client.ClearSocket();
-
-            FirebaseAuth_.SignOut();
-            Auth.GoogleSignInApi.SignOut(GoogleApiClient);
-            Intent signInIntent = Auth.GoogleSignInApi.GetSignInIntent(GoogleApiClient);
-            StartActivityForResult(signInIntent, SignInRequestCode);
         }
 
         protected override void OnActivityResult(int requestCode, Result resultCode, Intent data)
@@ -251,6 +267,37 @@ namespace CCA.Droid
             {
                 // Do something if there are not any pages in the `PopupStack`
             }
+        }
+
+        // 화면 꺼짐 방지: 팝업/광고/로그인 액티비티 등을 다녀오면 플래그가 풀리는 경우가 있어
+        // 화면에 돌아올 때마다 다시 건다.
+        public static void KeepScreenAwake(Android.App.Activity act)
+        {
+            try
+            {
+                act?.Window?.AddFlags(WindowManagerFlags.KeepScreenOn |
+                    WindowManagerFlags.ShowWhenLocked |
+                    WindowManagerFlags.TurnScreenOn);
+                if (act?.Window?.DecorView != null)
+                    act.Window.DecorView.KeepScreenOn = true;
+            }
+            catch (Exception ex)
+            {
+                Method_Android.NotificationException(ex);
+            }
+        }
+
+        protected override void OnResume()
+        {
+            base.OnResume();
+            KeepScreenAwake(this);
+        }
+
+        public override void OnWindowFocusChanged(bool hasFocus)
+        {
+            base.OnWindowFocusChanged(hasFocus);
+            if (hasFocus)
+                KeepScreenAwake(this);
         }
 
         protected override void OnDestroy()
@@ -397,8 +444,9 @@ namespace CCA.Droid
 
                 GoogleApiClient.Connect();
 
-                GoogleSignIn();
+                // [LOGIN_REQ2] 구글 로그인 대신 로컬 ID로 바로 접속 (2026-12-01)
                 LoadApplication(new App());
+                StartLocalLogin();
 
             }
         }

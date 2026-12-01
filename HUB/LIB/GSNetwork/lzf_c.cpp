@@ -119,7 +119,7 @@ lzf_compress (const void *const in_data, unsigned int in_len,
 #if INIT_HTAB && !USE_MEMCPY
               && ref < ip /* the next test will actually take care of this, but this is faster */
 #endif
-              && (off = ip - ref - 1) < MAX_OFF
+              && (off = static_cast<unsigned long>(ip - ref - 1)) < MAX_OFF
               && ip + 4 < in_end
               && ref > (u8 *)in_data
 #if STRICT_ALIGN
@@ -134,7 +134,7 @@ lzf_compress (const void *const in_data, unsigned int in_len,
             {
               /* match found at *ref++ */
               unsigned int len = 2;
-              unsigned int maxlen = in_end - ip - len;
+              unsigned int maxlen = static_cast<unsigned int>(in_end - ip - len);
               maxlen = maxlen > MAX_REF ? MAX_REF : maxlen;
 
               do
@@ -158,15 +158,15 @@ lzf_compress (const void *const in_data, unsigned int in_len,
 
               if (len < 7)
                 {
-                  *op++ = (off >> 8) + (len << 5);
+                  *op++ = static_cast<u8>((off >> 8) + (len << 5));
                 }
               else
                 {
-                  *op++ = (off >> 8) + (  7 << 5);
-                  *op++ = len - 7;
+                  *op++ = static_cast<u8>((off >> 8) + (  7 << 5));
+                  *op++ = static_cast<u8>(len - 7);
                 }
 
-              *op++ = off;
+              *op++ = static_cast<u8>(off);
 
 #if ULTRA_FAST
               ip += len;
@@ -224,5 +224,5 @@ lzf_compress (const void *const in_data, unsigned int in_len,
       while (++lit);
     }
 
-  return op - (u8 *) out_data;
+  return static_cast<unsigned int>(op - (u8 *) out_data);
 }

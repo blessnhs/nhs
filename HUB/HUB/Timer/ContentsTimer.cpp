@@ -63,12 +63,10 @@ void ContentsTimer::OnEvt(LPVOID Arg)
 
 		case ContentsTimer::RANK_TIMER:
 		{
+			Hub::PostDB(MSG_TYPE_DB_1, [](MongoDB&)
 			{
-				boost::shared_ptr<Hub::MSG_PLAYER_QUERY<Hub::CalcRank>>		PLAYER_MSG = ALLOCATOR.Create<Hub::MSG_PLAYER_QUERY<Hub::CalcRank>>();
-				PLAYER_MSG->Type = MSG_TYPE_DB_1;
-				PLAYER_MSG->SubType = ONQUERY;
-				MAINPROC.RegisterCommand(PLAYER_MSG);
-			}
+				// TODO: CalcRank
+			});
 
 			RankTimerJob* pNewJob = new RankTimerJob();
 			pNewJob->Func = ContentsTimer::OnEvt;

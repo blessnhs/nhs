@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+ï»¿#include "StdAfx.h"
 #include "GSSocket.h"
 #include "GSIocp.h"
 #include <WinSock2.h>
@@ -133,7 +133,7 @@ BOOL GSSocket::UpdateAcceptContext(SOCKET listenSocket)
 	if (!m_Socket || m_Socket == INVALID_SOCKET || !listenSocket || listenSocket == INVALID_SOCKET)
 		return FALSE;
 
-	// optvalÀº ¸®½¼ ¼ÒÄÏ ÇÚµéÀÇ ÁÖ¼Ò (Winsock ¹®¼­ ±Ô¾à)
+	// optvalì€ ë¦¬ìŠ¨ ì†Œì¼“ í•¸ë“¤ì˜ ì£¼ì†Œ (Winsock ë¬¸ì„œ ê·œì•½)
 	if (setsockopt(m_Socket, SOL_SOCKET, SO_UPDATE_ACCEPT_CONTEXT,
 		reinterpret_cast<const char*>(&listenSocket), sizeof(listenSocket)) == SOCKET_ERROR)
 		return FALSE;
@@ -216,10 +216,17 @@ SOCKET GSSocket::Connect2(LPSTR address, USHORT port)
 
 	RemoteAddressInfo.sin_family = AF_INET;
 	RemoteAddressInfo.sin_port = htons(port);
-	RemoteAddressInfo.sin_addr.S_un.S_addr = inet_addr(address);
-
-
-
+	if (inet_pton(AF_INET, address, &RemoteAddressInfo.sin_addr) != 1)
+	{
+		addrinfo hints{};
+		hints.ai_family = AF_INET;
+		hints.ai_socktype = SOCK_STREAM;
+		addrinfo* resolved = nullptr;
+		if (getaddrinfo(address, nullptr, &hints, &resolved) != 0 || resolved == nullptr)
+			return false;
+		RemoteAddressInfo.sin_addr = reinterpret_cast<SOCKADDR_IN*>(resolved->ai_addr)->sin_addr;
+		freeaddrinfo(resolved);
+	}
 
 	if (m_Socket == INVALID_SOCKET)
 	{
@@ -235,42 +242,30 @@ SOCKET GSSocket::Connect2(LPSTR address, USHORT port)
 	setsockopt(m_Socket, SOL_SOCKET, SO_LINGER, (char*)&lingerOpt, sizeof(lingerOpt));
 
 	int opt = 1;
-	//		if(setsockopt(m_hSocket, SOL_SOCKET, SO_DONTLINGER, (const char*)&opt, sizeof(opt))==SOCKET_ERROR)
-	//			return false;
 	if (setsockopt(m_Socket, SOL_SOCKET, SO_KEEPALIVE, (const char*)&opt, sizeof(opt)) == SOCKET_ERROR)
 		return false;
-	struct sockaddr_in addr;
-	memset((void*)&addr, 0, sizeof(addr));
-	addr.sin_family = AF_INET;
-	addr.sin_port = htons(port);
-	addr.sin_addr.s_addr = inet_addr(address);
-	if (addr.sin_addr.s_addr == INADDR_NONE) {
-		LPHOSTENT lpHosten = gethostbyname(address);
-		if (lpHosten == NULL) return false;
-		addr.sin_addr.s_addr = ((LPIN_ADDR)lpHosten->h_addr)->s_addr;
-	}
+
 	if (WSAConnect(m_Socket, (LPSOCKADDR)&RemoteAddressInfo, sizeof(SOCKADDR_IN), NULL, NULL, NULL, NULL) == SOCKET_ERROR)
-	//if (connect(m_Socket, (struct sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR)
 		return false;
 
 	return m_Socket;
 }
 
-BOOL GSSocket::SetSocketOption(int socket_id, int keep_alive, int keep_idle, int keep_count, int keep_intvl)
+BOOL GSSocket::SetSocketOption(SOCKET socket_id, int keep_alive, int keep_idle, int keep_count, int keep_intvl)
 {
 	DWORD dwRet;
 	tcp_keepalive tcpkl;
 	tcpkl.onoff = 1;
-	tcpkl.keepalivetime = 5000; //5ÃÊ¸¶´Ù ½ÅÈ£¸¦ º¸³¿
-	tcpkl.keepaliveinterval = 1000;	// keep alive ½ÅÈ£¸¦ ¹Ş°í ÀÀ´äÀÌ ¾øÀ¸¸é 1ÃÊ¸¶´Ù ÀçÀü¼Û
+	tcpkl.keepalivetime = 5000; //5ì´ˆë§ˆë‹¤ ì‹ í˜¸ë¥¼ ë³´ëƒ„
+	tcpkl.keepaliveinterval = 1000;	// keep alive ì‹ í˜¸ë¥¼ ë°›ê³  ì‘ë‹µì´ ì—†ìœ¼ë©´ 1ì´ˆë§ˆë‹¤ ì¬ì „ì†¡
 
 	WSAIoctl(socket_id, SIO_KEEPALIVE_VALS, &tcpkl, sizeof(tcp_keepalive), 0, 0, &dwRet, NULL, NULL);
 
 
 
-	//onoff = 1, l_longer = 0 closesocket½Ã °­Á¦ Á¾·á ³²Àº µ¥ÀÌÅÍ ¹ö¸² TIME_WAIT³²Áö ¾ÊÀ½
-	//onoff = 1, l_long != 0 blocking¹æ½Ä Á¾·áÃ³¸® (graceful shutdown)
-	//onoff = 0 //Á¤»óÀû Á¾·áÃ³¸® Á¾·áÃ³¸® ½ÃÁ¡À» ¾Ë¼ö°¡ ¾ø´Ù
+	//onoff = 1, l_longer = 0 closesocketì‹œ ê°•ì œ ì¢…ë£Œ ë‚¨ì€ ë°ì´í„° ë²„ë¦¼ TIME_WAITë‚¨ì§€ ì•ŠìŒ
+	//onoff = 1, l_long != 0 blockingë°©ì‹ ì¢…ë£Œì²˜ë¦¬ (graceful shutdown)
+	//onoff = 0 //ì •ìƒì  ì¢…ë£Œì²˜ë¦¬ ì¢…ë£Œì²˜ë¦¬ ì‹œì ì„ ì•Œìˆ˜ê°€ ì—†ë‹¤
 
 	//LINGER ling;
 	//ling.l_onoff = 1;
@@ -280,7 +275,7 @@ BOOL GSSocket::SetSocketOption(int socket_id, int keep_alive, int keep_idle, int
 	//if (ret == -1)
 	//	printf("fail keep alive socket opt\n");
 
-	//¼­¹öÀÔÀå¿¡¼­´Â 2ºĞÀÇ time_waitÁö¼Ó ½Ã°£À» °®´Â ¸®¼Ò½º ³¶ºñÀÌ¸ç Àå¾Ö ¹ß»ı ¿øÀÎÀÌ µÈ´Ù. µû¶ó¼­ time_waitÀÌ ¾ø´Â abortive shutdonwÀ¸·Î longer¸¦ »ç¿ëÇØ¾ßÇÑ´Ù.
+	//ì„œë²„ì…ì¥ì—ì„œëŠ” 2ë¶„ì˜ time_waitì§€ì† ì‹œê°„ì„ ê°–ëŠ” ë¦¬ì†ŒìŠ¤ ë‚­ë¹„ì´ë©° ì¥ì•  ë°œìƒ ì›ì¸ì´ ëœë‹¤. ë”°ë¼ì„œ time_waitì´ ì—†ëŠ” abortive shutdonwìœ¼ë¡œ longerë¥¼ ì‚¬ìš©í•´ì•¼í•œë‹¤.
 
 	/*int ret = setsockopt(socket_id, SOL_SOCKET, SO_KEEPALIVE, (const char FAR*) & keep_alive, sizeof(keep_alive));
 	if (ret == -1)
@@ -405,11 +400,11 @@ BOOL GSSocket::Connect(LPSTR address, USHORT port)
 	if (!m_Socket)
 		return FALSE;
 
-	SOCKADDR_IN RemoteAddressInfo;
+	SOCKADDR_IN RemoteAddressInfo{};
 
 	RemoteAddressInfo.sin_family			= AF_INET;
 	RemoteAddressInfo.sin_port				= htons(port);
-	RemoteAddressInfo.sin_addr.S_un.S_addr	= inet_addr(address);
+	inet_pton(AF_INET, address, &RemoteAddressInfo.sin_addr);
 
 	//inet_pton(AF_INET, address, &RemoteAddressInfo.sin_addr.S_un.S_addr);
 
@@ -454,7 +449,11 @@ BOOL GSSocket::GetLocalIP(std::string& ipaddress, int& port)
 
 //	_tcscpy(remoteAddress, (LPTSTR)(inet_ntoa(Remote->sin_addr)));
 
-	ipaddress = (LPTSTR)(inet_ntoa(Remote->sin_addr));
+	char remoteAddrBuf[INET_ADDRSTRLEN] = {};
+	if (inet_ntop(AF_INET, &Remote->sin_addr, remoteAddrBuf, sizeof(remoteAddrBuf)) != nullptr)
+		ipaddress = remoteAddrBuf;
+	else
+		ipaddress.clear();
 
 	port = ntohs(Remote->sin_port);
 

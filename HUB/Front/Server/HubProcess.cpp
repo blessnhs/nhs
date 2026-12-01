@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+ï»¿#include "StdAfx.h"
 
 #include "HubProcess.h"
 #include "Base64.h"
@@ -17,8 +17,8 @@ HubProcess::~HubProcess(void)
 VOID HubProcess::Process(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSClient> Client)
 {
 	try
-	{	//·Î±×ÀÎ ÇÏÁö ¾ÊÀº À¯Àú°¡ ÆÐÅ¶À» ¿äÃ» ÇßÀ»¶§
-		// ¹öÀüÀÌ³ª ·Î±×ÀÎ ÆÐÅ¶ÀÌ ¾Æ´Ñ °æ¿ì Ã³¸®ÇÏÁö ¾Ê´Â´Ù.
+	{	//ë¡œê·¸ì¸ í•˜ì§€ ì•Šì€ ìœ ì €ê°€ íŒ¨í‚·ì„ ìš”ì²­ í–ˆì„ë•Œ
+		// ë²„ì „ì´ë‚˜ ë¡œê·¸ì¸ íŒ¨í‚·ì´ ì•„ë‹Œ ê²½ìš° ì²˜ë¦¬í•˜ì§€ ì•ŠëŠ”ë‹¤.
 		if (pBuffer->MainId != ID_PKT_VERSION_REQ && pBuffer->MainId != ID_PKT_LOGIN_REQ)
 		{
 		}
@@ -31,7 +31,7 @@ VOID HubProcess::Process(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSC
 
 #endif
 
-		GSCLIENT_PTR pPair = SERVER.GetClient(pBuffer->Reserve2);
+		GSCLIENT_PTR pPair = SERVER.GetClient(static_cast<DWORD>(pBuffer->Reserve2));
 		if (pPair != NULL)
 		{
 			if (pPair->GetConnected() == FALSE)
@@ -42,9 +42,9 @@ VOID HubProcess::Process(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSC
 			//	CLIENT_KICK kick;
 			//	SEND_PROTO_BUFFER(kick, pPair,0)
 
-				pPair->Close();	// [FIX3] ¼ÒÄÏ ¶ô ¾Æ·¡¿¡¼­ ´Ý±â (ÀÌÀü: SERVER.Close(GetSocket()) -> ÇÚµé Àç»ç¿ë À§Çè)
+				pPair->Close();	// [FIX3] ì†Œì¼“ ë½ ì•„ëž˜ì—ì„œ ë‹«ê¸° (ì´ì „: SERVER.Close(GetSocket()) -> í•¸ë“¤ ìž¬ì‚¬ìš© ìœ„í—˜)
 			}
-			else //±×³É Àü´Þ¸¸ ÇÑ´Ù.
+			else //ê·¸ëƒ¥ ì „ë‹¬ë§Œ í•œë‹¤.
 				pPair->GetTCPSocket()->RelayPacket(pBuffer->MainId, pBuffer->SubId, pBuffer->IsCompress,(BYTE*)pBuffer->m_Buffer.GetBuffer(), pBuffer->m_Buffer.GetLength(), pBuffer->Reserve2);
 		}
 	

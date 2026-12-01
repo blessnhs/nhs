@@ -23,7 +23,7 @@
     <Keyword>Win32Proj</Keyword>
     <ProjectGuid>{1a9862e9-8d82-4b69-9e83-202f710b92e0}</ProjectGuid>
     <RootNamespace>Front</RootNamespace>
-    <WindowsTargetPlatformVersion>10.0.22000.0</WindowsTargetPlatformVersion>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
@@ -42,7 +42,7 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>v145</PlatformToolset>
     <CharacterSet>MultiByte</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
@@ -54,7 +54,7 @@
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <PropertyGroup Condition="'$(ProtocolCppDir)'==''">
-    <ProtocolCppDir>$(ProjectDir)..\..\CCApp\PROTOCOL\Cpp</ProtocolCppDir>
+    <ProtocolCppDir>$(ProjectDir)..\PROTOCOL\Cpp</ProtocolCppDir>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64' And '$(MongoCxxLibraryDir)'==''">
     <MongoCxxLibraryDir>$(ProjectDir)..\LIB\Common\LIB\debug</MongoCxxLibraryDir>
@@ -173,27 +173,30 @@
     <ClCompile Include="$(ProtocolCppDir)\CLI.GS.pb.cc">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
     </ClCompile>
     <ClCompile Include="$(ProtocolCppDir)\Enum.pb.cc">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
     </ClCompile>
     <ClCompile Include="$(ProtocolCppDir)\GS.CLI.pb.cc">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
     </ClCompile>
     <ClCompile Include="$(ProtocolCppDir)\sample.pb.cc">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
     </ClCompile>
     <ClCompile Include="$(ProtocolCppDir)\Structure.pb.cc">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
     </ClCompile>
     <ClCompile Include="Command\Command.cpp" />
     <ClCompile Include="Constructor\Constructor.cpp" />
-    <ClCompile Include="DB\DBProxy\DBProcess.cpp" />
-    <ClCompile Include="DB\DBProxy\DBProcessContainer.cpp" />
     <ClCompile Include="Front.cpp" />
     <ClCompile Include="INI\INI.cpp" />
     <ClCompile Include="Log\Log.cpp" />
@@ -220,8 +223,6 @@
     <ClInclude Include="$(ProtocolCppDir)\Structure.pb.h" />
     <ClInclude Include="Command\Command.h" />
     <ClInclude Include="Constructor\Constructor.h" />
-    <ClInclude Include="DB\DBProxy\DBProcess.h" />
-    <ClInclude Include="DB\DBProxy\DBProcessContainer.h" />
     <ClInclude Include="INI\INI.h" />
     <ClInclude Include="Log\Log.h" />
     <ClInclude Include="MainProcess\MSG\MSG_PLAYER_QUERY.h" />

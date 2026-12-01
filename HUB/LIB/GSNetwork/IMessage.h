@@ -1,17 +1,23 @@
-#pragma once
+ï»¿#pragma once
 
 #include "IHandler.h"
 #include <boost/shared_ptr.hpp>
 
 namespace GSNetwork	{
 		
-/// @brief ÀÛ¾÷ ½º·¹µå°¡ ½ÇÇàÇÒ ¸Ş½ÃÁö¿Í Ã³¸®¿¡ ÇÊ¿äÇÑ Á¤º¸¸¦ ´ã´Â ±âº» Å¬·¡½ºÀÔ´Ï´Ù.
+/**
+ * @brief ì›Œì»¤ ìŠ¤ë ˆë“œ íë¥¼ í†µí•´ ì „ë‹¬Â·ì‹¤í–‰ë˜ëŠ” ë©”ì‹œì§€ì˜ ê³µí†µ ë©”íƒ€ë°ì´í„°ì™€ ì‹¤í–‰ í›…ì„ ì •ì˜í•˜ëŠ” ê¸°ë³¸ í´ë˜ìŠ¤ì…ë‹ˆë‹¤.
+ */
 class IMessage : public GSNetwork::GSObject::GSObject	
 {
 public:
-	/// @brief ¸Ş½ÃÁö¿Í Ã³¸®±â ÂüÁ¶¸¦ ºó »óÅÂ·Î ÃÊ±âÈ­ÇÕ´Ï´Ù.
+	/**
+	 * @brief ë©”ì‹œì§€ í˜ì´ë¡œë“œ(`Message`)ì™€ í•¸ë“¤ëŸ¬ í¬ì¸í„°(`pHandler`)ë¥¼ `NULL`ë¡œ ì´ˆê¸°í™”í•©ë‹ˆë‹¤.
+	 */
 	IMessage() { Message = NULL; pHandler = NULL; }
-	/// @brief ¸Ş½ÃÁöÀÇ °¡»ó ¼Ò¸êÀÚÀÔ´Ï´Ù.
+	/**
+	 * @brief ë©”ì‹œì§€ ê°ì²´ì˜ ê°€ìƒ ì†Œë©¸ìì…ë‹ˆë‹¤.
+	 */
 	virtual ~IMessage(){}
 
 	IHandler<boost::shared_ptr<IMessage>>	*pHandler;
@@ -19,7 +25,12 @@ public:
 	int			Type;
 	int			SubType;
 
-	/// @brief ÆÄ»ı ¸Ş½ÃÁö°¡ ±¸ÇöÇÏ´Â ÀÛ¾÷ ½ÇÇà ÈÅÀÔ´Ï´Ù.
+	/**
+	 * @brief íŒŒìƒ ë©”ì‹œì§€ í´ë˜ìŠ¤ê°€ ì‹¤ì œ ì‘ì—… ë¡œì§ì„ êµ¬í˜„í•˜ëŠ” ê°€ìƒ ì‹¤í–‰ ë©”ì„œë“œì…ë‹ˆë‹¤.
+	 *
+	 * @param Param ì‘ì—… ì‹¤í–‰ ì‹œ ì „ë‹¬ë˜ëŠ” ì¶”ê°€ ì»¨í…ìŠ¤íŠ¸ í¬ì¸í„°.
+	 * @note ê¸°ë³¸ êµ¬í˜„ì€ ì•„ë¬´ ë™ì‘ë„ ìˆ˜í–‰í•˜ì§€ ì•ŠìŠµë‹ˆë‹¤.
+	 */
 	virtual void Execute(LPVOID Param){};
 
 };

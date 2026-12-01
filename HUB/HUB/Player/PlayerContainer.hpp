@@ -1,14 +1,7 @@
-#include "../Server/GSHub.h"
+ï»¿#include "../Server/GSHub.h"
 #include "../Room/RoomContainer.h"
 
 class GSCLIENT;
-
-// [LOCKFIX] 2026-11-26
-//  m_PlayerMap / m_PlayerMapForLoop´Â concurrency::concurrent_unordered_mapÀÌ´Ù.
-//  ÀÌ ÄÁÅ×ÀÌ³Ê´Â "»ðÀÔ/Á¶È¸/¼øÈ¸"¸¸ ½º·¹µå ¾ÈÀüÇÏ°í, ÀÌ¹Ì ÀÖ´Â °ª(shared_ptr)À» ´ëÀÔÇÏ´Â °ÍÀº º¸È£ÇÏÁö ¾Ê´Â´Ù.
-//  ·ÎÁ÷ ½º·¹µå(Frontº°)¿Í DB ½º·¹µå°¡ µ¿½Ã¿¡ Add/Del/Search¸¦ ÇÏ¹Ç·Î
-//  °ªÀº ¹Ýµå½Ã boost::atomic_load / atomic_store / atomic_compare_exchange·Î ÀÐ°í ¾´´Ù.
-//  (map[id] = NULL °ú ´Ù¸¥ ½º·¹µåÀÇ °ª º¹»ç°¡ °ãÄ¡¸é ÂüÁ¶ Ä«¿îÆ® ¼Õ»ó, null ¿ªÂüÁ¶°¡ ³¯ ¼ö ÀÖÀ½)
 
 template<template<class T> class CreationPolicy> PlayerContainer<CreationPolicy>::PlayerContainer()
 {
@@ -17,58 +10,26 @@ template<template<class T> class CreationPolicy> PlayerContainer<CreationPolicy>
 {
 }
 
-// ·çÇÁ¿ë ¸Ê¿¡¼­ ºó(NULL) ½½·ÔÀ» ¿øÀÚÀûÀ¸·Î Â÷ÁöÇÑ´Ù. µÎ ½º·¹µå°¡ °°Àº ºó ½½·ÔÀ» µ¿½Ã¿¡ °¡Á®°¡Áö ¸øÇÑ´Ù.
-inline bool PlayerContainer_PutLoopSlot(
-	concurrency::concurrent_unordered_map<INT64, PlayerPtr>& LoopMap, PlayerPtr& pObj)
-{
-	for (auto& kv : LoopMap)
-	{
-		PlayerPtr expected;
-		if (boost::atomic_compare_exchange(&kv.second, &expected, pObj))
-			return true;
-	}
-
-	boost::atomic_store(&LoopMap[pObj->GetId()], pObj);
-	return true;
-}
-
-// ·çÇÁ¿ë ¸Ê¿¡¼­ pObj¿Í °°Àº id¸¦ °¡Áø ½½·ÔÀ» ¿øÀÚÀûÀ¸·Î ºñ¿î´Ù.
-inline bool PlayerContainer_ClearLoopSlot(
-	concurrency::concurrent_unordered_map<INT64, PlayerPtr>& LoopMap, PlayerPtr& pObj)
-{
-	for (auto& kv : LoopMap)
-	{
-		PlayerPtr cur = boost::atomic_load(&kv.second);
-		if (cur != NULL && cur->GetId() == pObj->GetId())
-		{
-			if (boost::atomic_compare_exchange(&kv.second, &cur, PlayerPtr()))
-				return true;
-		}
-	}
-	return false;
-}
-
 template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPolicy>::Add2(PlayerPtr& pObj)
 {
-	boost::atomic_store(&m_PlayerMap[pObj->GetId()], pObj);
-
-	return PlayerContainer_PutLoopSlot(m_PlayerMapForLoop, pObj);
+	WriteLockGuard lock(m_PlayerMapLock);
+	m_PlayerMap[pObj->GetId()] = pObj;
+	return true;
 }
 
 template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPolicy>::Del2(PlayerPtr& pObj)
 {
-	auto iter = m_PlayerMap.find(pObj->GetId());
-
-	if (iter == m_PlayerMap.end())
+	PlayerPtr removed;
 	{
-		return false;
+		WriteLockGuard lock(m_PlayerMapLock);
+		auto iter = m_PlayerMap.find(pObj->GetId());
+		if (iter == m_PlayerMap.end())
+			return false;
+
+		removed = iter->second;
+		m_PlayerMap.erase(iter);
 	}
-
-	boost::atomic_store(&iter->second, PlayerPtr());
-
-	///////////////////////////////////////////////////
-
-	return PlayerContainer_ClearLoopSlot(m_PlayerMapForLoop, pObj);
+	return true;
 }
 
 template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPolicy>::Add(PlayerPtr &pObj)
@@ -76,47 +37,222 @@ template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPo
 	DWORD id = GetIncId();
 	pObj->SetId(id);
 
-	boost::atomic_store(&m_PlayerMap[pObj->GetId()], pObj);
-
-	return PlayerContainer_PutLoopSlot(m_PlayerMapForLoop, pObj);
+	WriteLockGuard lock(m_PlayerMapLock);
+	m_PlayerMap[pObj->GetId()] = pObj;
+	return true;
 }
 
 template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPolicy>::Del(PlayerPtr &pObj)
 {
-	auto iter = m_PlayerMap.find(pObj->GetId());
-
-	if(iter == m_PlayerMap.end())
+	PlayerPtr removed;
 	{
-		return false;
+		WriteLockGuard lock(m_PlayerMapLock);
+		auto iter = m_PlayerMap.find(pObj->GetId());
+		if (iter == m_PlayerMap.end())
+			return false;
+
+		removed = iter->second;
+		m_PlayerMap.erase(iter);
 	}
-
-	boost::atomic_store(&iter->second, PlayerPtr());
-
-	///////////////////////////////////////////////////
-
-	return PlayerContainer_ClearLoopSlot(m_PlayerMapForLoop, pObj);
+	return true;
 }
 
 template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::DelPlayerByFrontId(DWORD FrontId)
 {
-	for (auto& kv : m_PlayerMap)
+	std::vector<PlayerPtr> removedPlayers;
 	{
-		PlayerPtr player = boost::atomic_load(&kv.second);
-		if (player == NULL)
-			continue;
-
-		if (player->GetFront() == FrontId)
+		std::lock_guard<std::mutex> pendingLock(m_PendingLoginLock);
+		for (auto iter = m_PendingLoginMap.begin(); iter != m_PendingLoginMap.end(); )
 		{
-			Del(player);
+			if (iter->second.FrontId == FrontId)
+				iter = m_PendingLoginMap.erase(iter);
+			else
+				++iter;
+		}
+
+		WriteLockGuard lock(m_PlayerMapLock);
+		for (auto iter = m_PlayerMap.begin(); iter != m_PlayerMap.end(); )
+		{
+			if (iter->second != NULL && iter->second->GetFront() == FrontId)
+			{
+				removedPlayers.push_back(iter->second);
+				iter = m_PlayerMap.erase(iter);
+			}
+			else
+			{
+				++iter;
+			}
 		}
 	}
+
+	for (const auto& player : removedPlayers)
+	{
+		CleanupPlayer(player, MSG_TYPE_DB_1);
+	}
+}
+
+template<template<class T> class CreationPolicy> uint64_t PlayerContainer<CreationPolicy>::BeginPendingLogin(DWORD frontSid, DWORD frontId)
+{
+	std::lock_guard<std::mutex> pendingLock(m_PendingLoginLock);
+	if (m_PendingLoginMap.find(frontSid) != m_PendingLoginMap.end())
+		return 0;
+
+	{
+		ReadLockGuard lock(m_PlayerMapLock);
+		for (const auto& kv : m_PlayerMap)
+		{
+			if (kv.second != NULL && kv.second->GetFrontSid() == frontSid)
+				return 0;
+		}
+	}
+
+	const uint64_t gen = m_NextLoginGen.fetch_add(1, std::memory_order_relaxed);
+	m_PendingLoginMap[frontSid] = PendingLoginInfo{ gen, frontId };
+	return gen;
+}
+
+template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPolicy>::IsPendingLoginActive(DWORD frontSid, uint64_t gen)
+{
+	std::lock_guard<std::mutex> pendingLock(m_PendingLoginLock);
+	auto iter = m_PendingLoginMap.find(frontSid);
+	return iter != m_PendingLoginMap.end() && iter->second.Gen == gen;
+}
+
+template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::CancelPendingLogin(DWORD frontSid, uint64_t gen)
+{
+	std::lock_guard<std::mutex> pendingLock(m_PendingLoginLock);
+	auto iter = m_PendingLoginMap.find(frontSid);
+	if (iter != m_PendingLoginMap.end() && iter->second.Gen == gen)
+		m_PendingLoginMap.erase(iter);
+}
+
+template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPolicy>::CommitPendingLogin(DWORD frontSid, uint64_t gen, PlayerPtr& pNewPlayer, PlayerPtr& outDuplicateByMachine)
+{
+	outDuplicateByMachine.reset();
+	std::lock_guard<std::mutex> pendingLock(m_PendingLoginLock);
+	auto pendingIter = m_PendingLoginMap.find(frontSid);
+	if (pendingIter == m_PendingLoginMap.end() || pendingIter->second.Gen != gen)
+		return false;
+
+	m_PendingLoginMap.erase(pendingIter);
+
+	const std::string& machineId = pNewPlayer->GetMachineId();
+	WriteLockGuard lock(m_PlayerMapLock);
+	if (!machineId.empty())
+	{
+		for (auto iter = m_PlayerMap.begin(); iter != m_PlayerMap.end(); )
+		{
+			if (iter->second != NULL && iter->second->GetMachineId() == machineId)
+			{
+				outDuplicateByMachine = iter->second;
+				iter = m_PlayerMap.erase(iter);
+				break;
+			}
+			++iter;
+		}
+	}
+
+	DWORD id = GetIncId();
+	pNewPlayer->SetId(id);
+	m_PlayerMap[pNewPlayer->GetId()] = pNewPlayer;
+	return true;
+}
+
+template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::ReplacePlayer(DWORD frontSid, PlayerPtr& pNewPlayer, std::vector<PlayerPtr>& outReplaced)
+{
+	outReplaced.clear();
+	std::lock_guard<std::mutex> pendingLock(m_PendingLoginLock);
+	m_PendingLoginMap.erase(frontSid);
+
+	const std::string& machineId = pNewPlayer->GetMachineId();
+	WriteLockGuard lock(m_PlayerMapLock);
+	for (auto iter = m_PlayerMap.begin(); iter != m_PlayerMap.end(); )
+	{
+		const PlayerPtr& existing = iter->second;
+		const bool matchSid = (existing != NULL && existing->GetFrontSid() == frontSid);
+		const bool matchMachine = (existing != NULL && !machineId.empty() && existing->GetMachineId() == machineId);
+		if (matchSid || matchMachine)
+		{
+			outReplaced.push_back(existing);
+			iter = m_PlayerMap.erase(iter);
+		}
+		else
+		{
+			++iter;
+		}
+	}
+
+	DWORD id = GetIncId();
+	pNewPlayer->SetId(id);
+	m_PlayerMap[pNewPlayer->GetId()] = pNewPlayer;
+}
+
+template<template<class T> class CreationPolicy> std::vector<PlayerPtr> PlayerContainer<CreationPolicy>::LogoutByFrontSid(DWORD frontSid)
+{
+	std::vector<PlayerPtr> removedPlayers;
+	std::lock_guard<std::mutex> pendingLock(m_PendingLoginLock);
+	m_PendingLoginMap.erase(frontSid);
+
+	WriteLockGuard lock(m_PlayerMapLock);
+	for (auto iter = m_PlayerMap.begin(); iter != m_PlayerMap.end(); )
+	{
+		if (iter->second != NULL && iter->second->GetFrontSid() == frontSid)
+		{
+			removedPlayers.push_back(iter->second);
+			iter = m_PlayerMap.erase(iter);
+		}
+		else
+		{
+			++iter;
+		}
+	}
+
+	return removedPlayers;
+}
+
+template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::CleanupPlayer(const PlayerPtr& pPlayer, int dbQueueType)
+{
+	if (pPlayer == NULL)
+		return;
+
+	pPlayer->SetPair(ULONG_MAX);
+
+	std::set<DWORD> rooms = pPlayer->GetRoom();
+	for (auto roomId : rooms)
+	{
+		ROOMMGR.LeaveRoomPlayer(pPlayer, static_cast<int>(roomId));
+	}
+
+	const INT64 dbIndex = static_cast<INT64>(pPlayer->GetDBIndex());
+	const INT64 userId = pPlayer->GetId();
+	std::string userName = pPlayer->GetName();
+
+	Hub::PostDB(dbQueueType, [pPlayer, dbIndex, userId,
+		userName = std::move(userName),
+		rooms = std::move(rooms)](MongoDB& db)
+	{
+		if (dbIndex > 0)
+			db.ProcedureUserLogout(dbIndex);
+
+		for (auto roomId : rooms)
+		{
+			const int ret = db.LeaveRoom(static_cast<int>(roomId), userId, userName);
+			if (ret == 1)
+			{
+				ROOM_PTR roomPtr = ROOMMGR.Search(roomId);
+				if (roomPtr != NULL && roomPtr->GetCurrPlayer() == 0)
+					ROOMMGR.Del(roomPtr, pPlayer);
+			}
+		}
+	});
 }
 
 template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>::Search(DWORD FrontId, DWORD FrontSid)
 {
-	for (auto& kv : m_PlayerMap)
+	ReadLockGuard lock(m_PlayerMapLock);
+	for (const auto& kv : m_PlayerMap)
 	{
-		PlayerPtr player = boost::atomic_load(&kv.second);
+		const PlayerPtr& player = kv.second;
 		if (player == NULL)
 			continue;
 
@@ -126,14 +262,15 @@ template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<Creat
 		}
 	}
 
-	return NULL;
+	return PlayerPtr();
 }
 
 template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>::SearchByFrontSid(DWORD FrontSid)
 {
-	for (auto& kv : m_PlayerMap)
+	ReadLockGuard lock(m_PlayerMapLock);
+	for (const auto& kv : m_PlayerMap)
 	{
-		PlayerPtr player = boost::atomic_load(&kv.second);
+		const PlayerPtr& player = kv.second;
 		if (player == NULL)
 			continue;
 
@@ -143,27 +280,29 @@ template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<Creat
 		}
 	}
 
-	return NULL;
+	return PlayerPtr();
 }
 
 
 template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>::Search(INT64 Id)
 {
+	ReadLockGuard lock(m_PlayerMapLock);
 	auto iter = m_PlayerMap.find(Id);
 
-	if(iter == m_PlayerMap.end())
+	if (iter == m_PlayerMap.end())
 	{
 		return PlayerPtr();
 	}
 
-	return boost::atomic_load(&iter->second);
+	return iter->second;
 }
 
 template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>::SearchBySocketId(DWORD Id)
 {
-	for (auto& kv : m_PlayerMap)
+	ReadLockGuard lock(m_PlayerMapLock);
+	for (const auto& kv : m_PlayerMap)
 	{
-		PlayerPtr pPlayer = boost::atomic_load(&kv.second);
+		const PlayerPtr& pPlayer = kv.second;
 		if (pPlayer == NULL)
 			continue;
 
@@ -178,9 +317,10 @@ template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<Creat
 
 template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>::SearchByMachineId(string Id)
 {
-	for (auto& kv : m_PlayerMap)
+	ReadLockGuard lock(m_PlayerMapLock);
+	for (const auto& kv : m_PlayerMap)
 	{
-		PlayerPtr pPlayer = boost::atomic_load(&kv.second);
+		const PlayerPtr& pPlayer = kv.second;
 		if (pPlayer == NULL)
 			continue;
 
@@ -196,9 +336,10 @@ template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<Creat
 
 template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>:: Search(string flatformid)
 {
-	for (auto& kv : m_PlayerMap)
+	ReadLockGuard lock(m_PlayerMapLock);
+	for (const auto& kv : m_PlayerMap)
 	{
-		PlayerPtr pPlayer = boost::atomic_load(&kv.second);
+		const PlayerPtr& pPlayer = kv.second;
 		if (pPlayer == NULL)
 			continue;
 
@@ -213,17 +354,8 @@ template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<Creat
 
 template<template<class T> class CreationPolicy> int PlayerContainer<CreationPolicy>::Count()
 {
-	int count = 0;
-
-	for (auto& kv : m_PlayerMapForLoop)
-	{
-		if (boost::atomic_load(&kv.second) != NULL)
-		{
-			count++;
-		}
-	}
-
-	return count;
+	ReadLockGuard lock(m_PlayerMapLock);
+	return static_cast<int>(m_PlayerMap.size());
 }
 template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>::Create()
 {
@@ -232,70 +364,56 @@ template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<Creat
 
 template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::CheckUserList()
 {
-	for (auto iter = m_PlayerMapForLoop.begin(); iter != m_PlayerMapForLoop.end(); iter++)
+	std::vector<PlayerPtr> players;
 	{
-		PlayerPtr pPlayer = boost::atomic_load(&iter->second);
-		if (pPlayer == NULL)
-			continue;
+		ReadLockGuard lock(m_PlayerMapLock);
+		players.reserve(m_PlayerMap.size());
+		for (const auto& kv : m_PlayerMap)
+		{
+			if (kv.second != NULL)
+				players.push_back(kv.second);
+		}
+	}
 
-		WORD SessionId = pPlayer->GetPair();
+	for (auto& pPlayer : players)
+	{
+		DWORD SessionId = pPlayer->GetPair();
 
 		const DWORD aliveTime = pPlayer->m_AliveTime.load(std::memory_order_relaxed);
 		const DWORD CurrentTick = GetTickCount();
 
-		//5ºÐº¸´Ù Å©´Ù
+		//5ë¶„ë³´ë‹¤ í¬ë‹¤
 		if (CurrentTick - aliveTime > 1000u * 60 * 5)
 		{
 			BLOG("Player Client %lld AliveTime Check \n", pPlayer->GetId());
 
-			for each (auto room in pPlayer->GetRoom())
+			const DWORD frontSid = pPlayer->GetFrontSid();
+			if (PLAYERMGR.Del(pPlayer))
 			{
-				ROOMMGR.LeaveRoomPlayer(pPlayer, room);
-			}
+				CleanupPlayer(pPlayer, MSG_TYPE_DB_1);
 
-			pPlayer->SetPair(ULONG_MAX);
-			PLAYERMGR.Del(pPlayer);
-
-			//·Î±×¾Æ¿ô Äõ¸®¸¦ ³¯¸°´Ù.
-
-			boost::shared_ptr<Hub::MSG_PLAYER_QUERY<Hub::RequestLogout>>		PLAYER_MSG = ALLOCATOR.Create<Hub::MSG_PLAYER_QUERY<Hub::RequestLogout>>();
-			PLAYER_MSG->Request.m_args = std::tuple<INT64>(pPlayer->GetId());
-			PLAYER_MSG->Type = MSG_TYPE_DB_1;				//±×³É µðÆúÆ®
-			PLAYER_MSG->SubType = ONQUERY;
-			MAINPROC.RegisterCommand(PLAYER_MSG);
-
-			//·Î±×¾Æ¿ô ³¯¸°´Ù.
-			GSCLIENT_PTR pSession = SERVER.GetClient(SessionId);
-			if (pSession != NULL)
-			{
-				CLIENT_KICK kick;
-				SEND_PROTO_BUFFER( kick, pSession, pPlayer->GetFrontSid())
+				//ë¡œê·¸ì•„ì›ƒ ë‚ ë¦°ë‹¤.
+				GSCLIENT_PTR pSession = SERVER.GetClient(SessionId);
+				if (pSession != NULL)
+				{
+					CLIENT_KICK kick;
+					SEND_PROTO_BUFFER( kick, pSession, frontSid)
+				}
 			}
 
 			continue;
 		}
 
-		//¹Ì¾Æ°¡ µÈ playerµé
+		//ë¯¸ì•„ê°€ ëœ playerë“¤
 		GSCLIENT_PTR pSession = SERVER.GetClient(SessionId);
 		if (pSession == NULL)
 		{
 			BLOG("Player Client %lld Session mia\n",pPlayer->GetId());
 
-			for each (auto room in pPlayer->GetRoom())
+			if (PLAYERMGR.Del(pPlayer))
 			{
-				ROOMMGR.LeaveRoomPlayer(pPlayer,room);
+				CleanupPlayer(pPlayer, MSG_TYPE_DB_1);
 			}
-
-			pPlayer->SetPair(ULONG_MAX);
-			PLAYERMGR.Del(pPlayer);
-
-			//·Î±×¾Æ¿ô Äõ¸®¸¦ ³¯¸°´Ù.
-
-			boost::shared_ptr<Hub::MSG_PLAYER_QUERY<Hub::RequestLogout>>		PLAYER_MSG = ALLOCATOR.Create<Hub::MSG_PLAYER_QUERY<Hub::RequestLogout>>();
-			PLAYER_MSG->Request.m_args = std::tuple<INT64>(pPlayer->GetId());
-			PLAYER_MSG->Type = MSG_TYPE_DB_1;				//±×³É µðÆúÆ®
-			PLAYER_MSG->SubType = ONQUERY;
-			MAINPROC.RegisterCommand(PLAYER_MSG);
 		}
 		
 	}
@@ -304,28 +422,43 @@ template<template<class T> class CreationPolicy> void PlayerContainer<CreationPo
 
 template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::Print()
 {
-	int total = 0;
-	for (auto& kv : m_PlayerMapForLoop)
+	std::vector<PlayerPtr> players;
 	{
-		PlayerPtr pPlayer = boost::atomic_load(&kv.second);
-		if(pPlayer != NULL)
+		ReadLockGuard lock(m_PlayerMapLock);
+		players.reserve(m_PlayerMap.size());
+		for (const auto& kv : m_PlayerMap)
 		{
-			printf("%s\n",pPlayer->m_Account.GetName().c_str());
+			if (kv.second != NULL)
+				players.push_back(kv.second);
 		}
-		total++;
 	}
 
-	printf("\nasocket count %d\n",SERVER.GetClientMgr().GetActiveSocketCount());
+	for (const auto& pPlayer : players)
+	{
+		printf("%s\n", pPlayer->m_Account.GetName().c_str());
+	}
 
-	printf("Total Count %d\n", total);
+	printf("\nasocket count %d\n", SERVER.GetClientMgr().GetActiveSocketCount());
+
+	printf("Total Count %d\n", static_cast<int>(players.size()));
 }
 
 template<template<class T> class CreationPolicy> template<class TYPE> void PlayerContainer<CreationPolicy>::BroadCast(TYPE MSG, INT64 INDEX)
 {
-	for (auto& kv : m_PlayerMapForLoop)
+	std::vector<PlayerPtr> players;
 	{
-		PlayerPtr pPlayer = boost::atomic_load(&kv.second);
-		if (pPlayer != NULL && pPlayer->GetDBIndex() == INDEX)
+		ReadLockGuard lock(m_PlayerMapLock);
+		players.reserve(m_PlayerMap.size());
+		for (const auto& kv : m_PlayerMap)
+		{
+			if (kv.second != NULL)
+				players.push_back(kv.second);
+		}
+	}
+
+	for (const auto& pPlayer : players)
+	{
+		if (pPlayer->GetDBIndex() == INDEX)
 		{
 			auto pPair = SERVER.GetClient(pPlayer->GetPair());
 			if (pPair != NULL)
@@ -339,16 +472,23 @@ template<template<class T> class CreationPolicy> template<class TYPE> void Playe
 
 template<template<class T> class CreationPolicy> template<class TYPE> void PlayerContainer<CreationPolicy>::BroadCast(TYPE MSG)
 {
-	for (auto& kv : m_PlayerMapForLoop)
+	std::vector<PlayerPtr> players;
 	{
-		PlayerPtr pPlayer = boost::atomic_load(&kv.second);
-		if(pPlayer != NULL)
+		ReadLockGuard lock(m_PlayerMapLock);
+		players.reserve(m_PlayerMap.size());
+		for (const auto& kv : m_PlayerMap)
 		{
-			GSCLIENT_PTR pPair = SERVER.GetClient(pPlayer->GetPair());
-			if(pPair != NULL)
-			{
-				SEND_PROTO_BUFFER(MSG, pPair, pPlayer->GetFrontSid())
-			}
+			if (kv.second != NULL)
+				players.push_back(kv.second);
+		}
+	}
+
+	for (const auto& pPlayer : players)
+	{
+		GSCLIENT_PTR pPair = SERVER.GetClient(pPlayer->GetPair());
+		if (pPair != NULL)
+		{
+			SEND_PROTO_BUFFER(MSG, pPair, pPlayer->GetFrontSid())
 		}
 	}
 }
@@ -362,45 +502,21 @@ template<template<class T> class CreationPolicy>  VOID PlayerContainer<CreationP
 
 template<template<class T> class CreationPolicy>  VOID PlayerContainer<CreationPolicy>::Disconnect(PlayerPtr pPlayer)
 {
-	if (pPlayer != NULL)
+	if (pPlayer != NULL && PLAYERMGR.Del(pPlayer))
 	{
-
-		for each (auto room in pPlayer->GetRoom())
-		{
-			ROOMMGR.LeaveRoomPlayer(pPlayer, room);
-		}
-
-
-		pPlayer->SetPair(ULONG_MAX);
-		PLAYERMGR.Del(pPlayer);
+		CleanupPlayer(pPlayer, MSG_TYPE_DB_1);
 	}
 }
 
 
 template<template<class T> class CreationPolicy>  VOID PlayerContainer<CreationPolicy>::Disconnect(GSCLIENT_PTR pSession)
 {
+	if (pSession == NULL)
+		return;
+
 	PlayerPtr pPlayer = PLAYERMGR.Search(pSession->GetPair());
-	if (pPlayer != NULL)
+	if (pPlayer != NULL && PLAYERMGR.Del(pPlayer))
 	{
-		
-		for each (auto room in pPlayer->GetRoom())
-		{
-			ROOMMGR.LeaveRoomPlayer(pPlayer, room);
-		}
-
-		
-		pPlayer->SetPair(ULONG_MAX);
-		PLAYERMGR.Del(pPlayer);
+		CleanupPlayer(pPlayer, pSession->GetMyDBTP());
 	}
-
-	//·Î±×¾Æ¿ô Äõ¸®¸¦ ³¯¸°´Ù.
-	boost::shared_ptr<Hub::MSG_PLAYER_QUERY<Hub::RequestLogout>>		PLAYER_MSG = ALLOCATOR.Create<Hub::MSG_PLAYER_QUERY<Hub::RequestLogout>>();
-	PLAYER_MSG->pSession = pSession;
-
-	PLAYER_MSG->Request.m_args = std::tuple<INT64>(pSession->GetPair());
-
-	PLAYER_MSG->Type = pSession->GetMyDBTP();
-	PLAYER_MSG->SubType = ONQUERY;
-	MAINPROC.RegisterCommand(PLAYER_MSG);
-	
 }

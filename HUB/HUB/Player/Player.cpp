@@ -95,7 +95,7 @@ std::string& Player::GetName()
 	return m_Name;
 }
 
-void Player::SetName(std::string& _Name)
+void Player::SetName(const std::string& _Name)
 {
 	m_Name = _Name;
 }
@@ -105,7 +105,7 @@ std::string& Player::GetMachineName()
 	return m_MachineName;
 }
 
-void Player::SetMachineName(std::string& _Name)
+void Player::SetMachineName(const std::string& _Name)
 {
 	m_MachineName = _Name;
 }
@@ -115,7 +115,7 @@ std::string& Player::GetMachineId()
 	return m_MachineId;
 }
 
-void Player::SetMachineId(std::string& _Id)
+void Player::SetMachineId(const std::string& _Id)
 {
 	m_MachineId = _Id;
 }

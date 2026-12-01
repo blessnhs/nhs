@@ -14,9 +14,9 @@ namespace TcpStressTester
         private const string ServerIp = "127.0.0.1";
         private const int ServerPort = 20000;
 
-        private const int ConcurrentWorkers = 50;      // 동시 접속/재접속을 반복할 워커 수
-        private const int TestDurationSeconds = 60 * 2;    // 총 테스트 진행 시간 (초)
-        private const int PacketsPerSession = 200;       // 1회 접속당 보낼 패킷 수 (1이면 전송 즉시 종료 후 재접속)
+        private const int ConcurrentWorkers = 150;      // 동시 접속/재접속을 반복할 워커 수
+        private const int TestDurationSeconds = 60;    // 총 테스트 진행 시간 (초)
+        private const int PacketsPerSession = 2;       // 1회 접속당 보낼 패킷 수 (1이면 전송 즉시 종료 후 재접속)
 
         // 패킷 크기 설정 (10 ~ 700 byte 범위)
         // true : 전체 패킷 크기(헤더 21B 포함)를 21 ~ 700 byte로 생성 (헤더 손상 방지)

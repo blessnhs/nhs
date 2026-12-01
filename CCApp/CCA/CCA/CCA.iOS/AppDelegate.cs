@@ -25,7 +25,16 @@ namespace CCA.iOS
             global::Xamarin.Forms.Forms.Init();
             LoadApplication(new App());
 
+            // 화면 자동 잠금 방지
+            app.IdleTimerDisabled = true;
+
             return base.FinishedLaunching(app, options);
+        }
+
+        public override void OnActivated(UIApplication uiApplication)
+        {
+            base.OnActivated(uiApplication);
+            uiApplication.IdleTimerDisabled = true;   // 백그라운드에서 돌아오면 iOS 가 풀어버리므로 다시 설정
         }
     }
 }

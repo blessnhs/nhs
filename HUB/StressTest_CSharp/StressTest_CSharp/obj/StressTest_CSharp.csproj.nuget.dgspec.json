@@ -1,23 +1,23 @@
 {
   "format": 1,
   "restore": {
-    "C:\\work\\nhs\\nhs\\HUB\\StressTest_CSharp\\StressTest_CSharp\\StressTest_CSharp.csproj": {}
+    "E:\\.net asp\\nhs\\HUB\\StressTest_CSharp\\StressTest_CSharp\\StressTest_CSharp.csproj": {}
   },
   "projects": {
-    "C:\\work\\nhs\\nhs\\HUB\\StressTest_CSharp\\StressTest_CSharp\\StressTest_CSharp.csproj": {
+    "E:\\.net asp\\nhs\\HUB\\StressTest_CSharp\\StressTest_CSharp\\StressTest_CSharp.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\work\\nhs\\nhs\\HUB\\StressTest_CSharp\\StressTest_CSharp\\StressTest_CSharp.csproj",
+        "projectUniqueName": "E:\\.net asp\\nhs\\HUB\\StressTest_CSharp\\StressTest_CSharp\\StressTest_CSharp.csproj",
         "projectName": "StressTest_CSharp",
-        "projectPath": "C:\\work\\nhs\\nhs\\HUB\\StressTest_CSharp\\StressTest_CSharp\\StressTest_CSharp.csproj",
-        "packagesPath": "C:\\Users\\nhs\\.nuget\\packages\\",
-        "outputPath": "C:\\work\\nhs\\nhs\\HUB\\StressTest_CSharp\\StressTest_CSharp\\obj\\",
+        "projectPath": "E:\\.net asp\\nhs\\HUB\\StressTest_CSharp\\StressTest_CSharp\\StressTest_CSharp.csproj",
+        "packagesPath": "C:\\Users\\Gravity\\.nuget\\packages\\",
+        "outputPath": "E:\\.net asp\\nhs\\HUB\\StressTest_CSharp\\StressTest_CSharp\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
         ],
         "configFilePaths": [
-          "C:\\Users\\nhs\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Users\\Gravity\\AppData\\Roaming\\NuGet\\NuGet.Config",
           "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
           "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
         ],
@@ -31,6 +31,7 @@
         },
         "frameworks": {
           "net7.0": {
+            "framework": "net7.0",
             "targetAlias": "net7.0",
             "projectReferences": {}
           }
@@ -39,10 +40,17 @@
           "warnAsError": [
             "NU1605"
           ]
-        }
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        },
+        "SdkAnalysisLevel": "11.0.100"
       },
       "frameworks": {
         "net7.0": {
+          "framework": "net7.0",
           "targetAlias": "net7.0",
           "imports": [
             "net461",
@@ -60,7 +68,7 @@
               "privateAssets": "all"
             }
           },
-          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\7.0.306\\RuntimeIdentifierGraph.json"
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\11.0.100\\RuntimeIdentifierGraph.json"
         }
       }
     }

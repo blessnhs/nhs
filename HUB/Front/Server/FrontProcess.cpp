@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+ï»¿#include "StdAfx.h"
 
 #include "FrontProcess.h"
 #include "Base64.h"
@@ -17,10 +17,15 @@ FrontProcess::~FrontProcess(void)
 VOID FrontProcess::Process(boost::shared_ptr<XDATA> pBuffer,boost::shared_ptr<GSClient> Client)
 {
 	try
-	{	//·Î±×ÀÎ ÇÏÁö ¾ÊÀº À¯Àú°¡ ÆÐÅ¶À» ¿äÃ» ÇßÀ»¶§
-		// ¹öÀüÀÌ³ª ·Î±×ÀÎ ÆÐÅ¶ÀÌ ¾Æ´Ñ °æ¿ì Ã³¸®ÇÏÁö ¾Ê´Â´Ù.
+	{	//ë¡œê·¸ì¸ í•˜ì§€ ì•Šì€ ìœ ì €ê°€ íŒ¨í‚·ì„ ìš”ì²­ í–ˆì„ë•Œ
+		// ë²„ì „ì´ë‚˜ ë¡œê·¸ì¸ íŒ¨í‚·ì´ ì•„ë‹Œ ê²½ìš° ì²˜ë¦¬í•˜ì§€ ì•ŠëŠ”ë‹¤.
 		if (pBuffer->MainId != ID_PKT_VERSION_REQ && pBuffer->MainId != ID_PKT_LOGIN_REQ)
 		{
+		}
+		// ë‚´ë¶€ ì„œë²„ê°„ í”„ë¡œí† ì½œì€ ì™¸ë¶€ í´ë¼ì´ì–¸íŠ¸ì—ì„œ ì§ì ‘ ì „ë‹¬í•˜ì§€ ëª»í•˜ë„ë¡ ì°¨ë‹¨í•œë‹¤.
+		if (pBuffer->MainId == ID_PKT_CLIENT_LOGOUT_REQ || pBuffer->MainId == ID_PKT_CLIENT_KICK)
+		{
+			return;
 		}
 #ifdef  _DEBUG
 		const google::protobuf::EnumDescriptor* descriptor = PROTOCOL_descriptor();
@@ -33,15 +38,28 @@ VOID FrontProcess::Process(boost::shared_ptr<XDATA> pBuffer,boost::shared_ptr<GS
 	//		BLOG("%s MainProtocol %s Length %d\n", __FUNCTION__, name.c_str(), pBuffer->Length);
 #endif //  _DEBUG
 		
-		//hub·Î Àü¼Û
+		//hubë¡œ ì „ì†¡ (ì ‘ì† ì‹œ ê³ ì •ëœ í”„ë¡ì‹œ ë§í¬ë¥¼ ìœ ì§€í•˜ì—¬ íŒ¨í‚· ìˆœì„œ ë° ì¢…ë£Œ ë™ê¸°í™”ë¥¼ ë³´ìž¥)
+		GSCLIENT_PTR hub;
+		const INT64 pinnedProxyId = Client->GetPair();
+		if (pinnedProxyId < 0)
+		{
+			hub = PROXYHUB.GetHub(Client->GetId());
+			if (hub != NULL)
+			{
+				Client->SetPair(static_cast<INT64>(hub->GetId()));
+			}
+		}
+		else
+		{
+			hub = PROXYHUB.Search(pinnedProxyId);
+		}
 
-		auto hub = PROXYHUB.GetHub(Client->GetId());
 		if (hub != NULL)
 		{
 			if (hub->GetConnected() == FALSE)
 				return;
 
-			//¾ÐÃàÇØÁ¦¸¦ ÇÏÁö¾Ê°í Çãºê·Î ±×³É Àü´Þ¸¸ ÇÑ´Ù.
+			//ì••ì¶•í•´ì œë¥¼ í•˜ì§€ì•Šê³  í—ˆë¸Œë¡œ ê·¸ëƒ¥ ì „ë‹¬ë§Œ í•œë‹¤.
 			hub->GetTCPSocket()->RelayPacket(pBuffer->MainId, pBuffer->SubId, pBuffer->IsCompress, (BYTE*)pBuffer->m_Buffer.GetBuffer(), pBuffer->m_Buffer.GetLength(), Client->GetId());
 		}
 

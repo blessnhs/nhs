@@ -1,107 +1,76 @@
-#include "StdAfx.h"
+ï»¿#include "StdAfx.h"
 #include "GSProactorImpl.h"
 #include "GSExecuteArgument.h"
+#include <process.h>
 
 namespace GSFrames	{	namespace GSProactorImpl	{
 
 GSProactorImpl::GSProactorImpl(void)
+	: m_InputThreadCnt(0)
 {
-	InitializeSRWLock(&m_MapLock);
-	m_hKillEvent	= NULL;
-	m_InputJobEvt	= NULL;
-	m_hThread		= NULL;
 }
 
 
 GSProactorImpl::~GSProactorImpl(void)
 {
-	for each (auto job in m_JobMap)
-	{
-		if (job.second != NULL)
-			delete job.second;
-	}
+	Remove();
 
-	for each (auto evt in m_ExecuteJobEvt)
-	{
-		if (evt.second != NULL)
-			CloseHandle(evt.second);
-	}
+	WriteLockGuard lock(m_MapLock);
+	m_JobMap.clear();
 }
 
-// [LOCKFIX] 2026-11-26 ÀÛ¾÷ Å¥ ±¸Á¶ º¯°æ
-//  ÀÌÀü ¹®Á¦
-//   1) Register()(ºĞ¹è ½º·¹µå)¿Í Handle_Event()(½ÇÇà ½º·¹µå)°¡ µ¿½Ã¿¡
-//      "m_JobMap¿¡ ¾øÀ¸¸é new ÇØ¼­ ³Ö±â"¸¦ ¼öÇà -> Å¥°¡ µÎ ¹ø »ı¼ºµÇ¾î ÇÏ³ª°¡ µ¤¾î½áÁö°í
-//      ¸ÕÀú µé¾î°£ ¸Ş½ÃÁö°¡ À¯½Ç + ¸Ş¸ğ¸® ´©¼ö. (concurrent_unordered_mapÀº find-then-insert¸¦ ¿øÀÚÀûÀ¸·Î ÇØÁÖÁö ¾ÊÀ½)
-//   2) Å¥°¡ ºñ¸é Sleep(10) Æú¸µ. ÀÔ·Â Å¥ -> ºĞ¹è ½º·¹µå -> Å¸ÀÔ Å¥ 2´Ü°è¶ó ¸Ş½ÃÁö¸¶´Ù ÃÖ´ë ¾à 20ms Áö¿¬.
-//  º¯°æ
-//   - Å¸ÀÔº° Å¥¿Í ¼¼¸¶Æ÷¾î´Â GetJobQueue()¿¡¼­ SRWLOCK ÀÌÁß È®ÀÎÀ¸·Î µü ÇÑ ¹ø¸¸ »ı¼º (Activate¿¡¼­ ¹Ì¸® »ı¼º)
-//   - RegisterCommand()°¡ Å¸ÀÔ Å¥¿¡ ¹Ù·Î push (ºĞ¹è ½º·¹µå Á¦°Å, »ı»êÀÚº° ¼ø¼­´Â ±×´ë·Î º¸Á¸)
-//   - ½ÇÇà ½º·¹µå´Â ¼¼¸¶Æ÷¾î·Î ´ë±â (push 1È¸ = ReleaseSemaphore 1È¸)
-
-Concurrency::concurrent_queue<IMessagePtr>* GSProactorImpl::GetJobQueue(int Type, HANDLE* Semaphore)
+std::shared_ptr<GSProactorImpl::JobQueue> GSProactorImpl::GetJobQueue(int Type)
 {
-	// ºü¸¥ °æ·Î: ÀÌ¹Ì ÀÖÀ¸¸é °øÀ¯ ¶ôÀ¸·Î Á¶È¸
-	AcquireSRWLockShared(&m_MapLock);
-	auto qit = m_JobMap.find(Type);
-	if (qit != m_JobMap.end() && qit->second != NULL)
+	// ë¹ ë¥¸ ê²½ë¡œ: ì´ë¯¸ ìˆìœ¼ë©´ ê³µìœ  ë½ìœ¼ë¡œ ì¡°íšŒ
 	{
-		Concurrency::concurrent_queue<IMessagePtr>* q = qit->second;
-		if (Semaphore) *Semaphore = m_ExecuteJobEvt[Type];
-		ReleaseSRWLockShared(&m_MapLock);
-		return q;
+		ReadLockGuard lock(m_MapLock);
+		auto it = m_JobMap.find(Type);
+		if (it != m_JobMap.end() && it->second != nullptr)
+			return it->second;
 	}
-	ReleaseSRWLockShared(&m_MapLock);
 
-	// ´À¸° °æ·Î: ¹èÅ¸ ¶ô ¾È¿¡¼­ ´Ù½Ã È®ÀÎ ÈÄ »ı¼º
-	AcquireSRWLockExclusive(&m_MapLock);
-	qit = m_JobMap.find(Type);
-	if (qit == m_JobMap.end() || qit->second == NULL)
+	// ëŠë¦° ê²½ë¡œ: ë°°íƒ€ ë½ ì•ˆì—ì„œ ë‹¤ì‹œ í™•ì¸ í›„ ìƒì„±
+	WriteLockGuard lock(m_MapLock);
+	auto& entry = m_JobMap[Type];
+	if (entry == nullptr)
 	{
-		m_ExecuteJobEvt[Type] = CreateSemaphore(NULL, 0, MAXLONG, NULL);
-		m_JobMap[Type] = new Concurrency::concurrent_queue<IMessagePtr>();
+		entry = std::make_shared<JobQueue>();
+		if (m_Stopping.load(std::memory_order_acquire))
+			entry->Stopped = true;
 	}
-	Concurrency::concurrent_queue<IMessagePtr>* q = m_JobMap[Type];
-	if (Semaphore) *Semaphore = m_ExecuteJobEvt[Type];
-	ReleaseSRWLockExclusive(&m_MapLock);
-
-	return q;
+	return entry;
 }
 
 bool GSProactorImpl::Create(int InputTheadCnt)
 {
 	m_InputThreadCnt = InputTheadCnt;
-
-	m_hKillEvent	= CreateEvent(NULL, TRUE, FALSE, NULL);
-	m_InputJobEvt	= CreateEvent(NULL, TRUE, FALSE, NULL);
-
-	if (NULL == m_hKillEvent || NULL == m_InputJobEvt)
-	{
-		SYSLOG().Write("Create Kill Event failed (%d)\n", GetLastError());
-		return 1;
-	}
-
-	// [LOCKFIX] ºĞ¹è ½º·¹µå(DistributionThread)´Â ´õ ÀÌ»ó ¸¸µéÁö ¾Ê´Â´Ù.
-	// RegisterCommand()°¡ Å¸ÀÔº° Å¥¿¡ Á÷Á¢ ³Ö´Â´Ù.
-
+	m_Stopping.store(false, std::memory_order_release);
 	return TRUE;
 }
 
 bool GSProactorImpl::Activate(int Type,int TCnt)
 {
-	// ½ÇÇà ½º·¹µå°¡ µ¹±â Àü¿¡ Å¥¸¦ ¸¸µé¾î µĞ´Ù
-	GetJobQueue(Type, NULL);
+	// ì‹¤í–‰ ìŠ¤ë ˆë“œê°€ ëŒê¸° ì „ì— íë¥¼ ë§Œë“¤ì–´ ë‘”ë‹¤
+	GetJobQueue(Type);
 
 	unsigned int WorkerId = 0;
-	for(int i=0;i<TCnt;i++)
+	for (int i = 0; i < TCnt; i++)
 	{
-		// [LOCKFIX] ½º·¹µå¸¶´Ù ÀÎÀÚ¸¦ µû·Î ÇÒ´ç (ÀÌÀü: ÇÏ³ª¸¦ ¿©·¯ ½º·¹µå°¡ °øÀ¯ÇÏ¸é¼­ m_Id¸¦ µ¤¾î¾¸)
 		GSExecuteArgument *argument = new GSExecuteArgument();
 		argument->m_ExecuteType		= Type;
 		argument->m_ProcactorImpl   = this;
 		argument->m_Id = WorkerId = i;
 
-		m_hThread = reinterpret_cast<HANDLE>(_beginthreadex(NULL, 0, ExecuteThread, (LPVOID)argument, 0, &WorkerId));
+		HANDLE hThread = reinterpret_cast<HANDLE>(_beginthreadex(NULL, 0, ExecuteThread, (LPVOID)argument, 0, &WorkerId));
+		if (hThread == NULL)
+		{
+			delete argument;
+			SYSLOG().Write("[Job worker] _beginthreadex failed queue=%d worker=%d\n", Type, i);
+			return FALSE;
+		}
+
+		std::lock_guard<std::mutex> lock(m_ThreadLock);
+		m_WorkerThreads.push_back(hThread);
 	}
 
 	return TRUE;
@@ -120,68 +89,93 @@ bool GSProactorImpl::RegisterCommand(IMessagePtr msg)
 
 bool GSProactorImpl::Remove()
 {
-	return false;
+	m_Stopping.store(true, std::memory_order_release);
+
+	std::vector<std::shared_ptr<JobQueue>> queues;
+	{
+		ReadLockGuard lock(m_MapLock);
+		queues.reserve(m_JobMap.size());
+		for (const auto& kv : m_JobMap)
+		{
+			if (kv.second != nullptr)
+				queues.push_back(kv.second);
+		}
+	}
+
+	for (const auto& q : queues)
+	{
+		{
+			std::lock_guard<std::mutex> lock(q->Mutex);
+			q->Stopped = true;
+		}
+		q->Cv.notify_all();
+	}
+
+	std::vector<HANDLE> threads;
+	{
+		std::lock_guard<std::mutex> lock(m_ThreadLock);
+		threads.swap(m_WorkerThreads);
+	}
+
+	const DWORD currentTid = GetCurrentThreadId();
+	for (HANDLE hThread : threads)
+	{
+		if (hThread != NULL)
+		{
+			if (GetThreadId(hThread) != currentTid)
+				WaitForSingleObject(hThread, INFINITE);
+			CloseHandle(hThread);
+		}
+	}
+
+	return true;
 }
 
 bool GSProactorImpl::Register(int Type,IMessagePtr Msg)
 {
-	HANDLE Semaphore = NULL;
-	Concurrency::concurrent_queue<IMessagePtr>* q = GetJobQueue(Type, &Semaphore);
+	if (m_Stopping.load(std::memory_order_acquire))
+		return FALSE;
 
-	q->push(Msg);
-
-	if (Semaphore != NULL)
-		ReleaseSemaphore(Semaphore, 1, NULL);
+	std::shared_ptr<JobQueue> q = GetJobQueue(Type);
+	{
+		std::lock_guard<std::mutex> lock(q->Mutex);
+		if (q->Stopped)
+			return FALSE;
+		q->Queue.push_back(std::move(Msg));
+	}
+	q->Cv.notify_one();
 
 	return TRUE;
 }
 
-// [LOCKFIX] ´õ ÀÌ»ó ½ÃÀÛÇÏÁö ¾Ê´Â´Ù. È¤½Ã m_InputJobList¿¡ ³²Àº ÀÛ¾÷ÀÌ ÀÖÀ¸¸é Å¸ÀÔ Å¥·Î ¿Å±â´Â ¿ëµµ·Î¸¸ ³²°Ü µĞ´Ù.
-unsigned int __stdcall DistributionThread(LPVOID parameter)
-{
-	GSProactorImpl *Owner = (GSProactorImpl*) parameter;
-
-	IMessagePtr pJob;
-	while(Owner->m_InputJobList.try_pop(pJob))
-	{
-		if(pJob != NULL)
-			Owner->Register(pJob->Type,pJob);
-	}
-
-	return 0;
-}
-
 unsigned int __stdcall ExecuteThread(LPVOID parameter)
 {
-	GSExecuteArgument *Owner = (GSExecuteArgument*) parameter;
+	std::unique_ptr<GSExecuteArgument> Owner(static_cast<GSExecuteArgument*>(parameter));
 
 	int ProcId = Owner->m_ExecuteType;
-	int Id		= Owner->m_Id;
 
-	while(TRUE)
+	while (Owner->m_ProcactorImpl->Handle_Event(ProcId))
 	{
-//		if( WaitForSingleObject( Owner->m_ProcactorImpl->m_hKillEvent, 1 ) == WAIT_OBJECT_0 ){ break; }
-
-		Owner->m_ProcactorImpl->Handle_Event(ProcId);
 	}
-
-	delete Owner;
 
 	return 0;
 }
 
 bool GSProactorImpl::Handle_Event(int ProcId)
 {
-	HANDLE Semaphore = NULL;
-	Concurrency::concurrent_queue<IMessagePtr>* q = GetJobQueue(ProcId, &Semaphore);
-
-	// Ç×»ó ¼¼¸¶Æ÷¾î¸¦ ¸ÕÀú ¼ÒºñÇÑ´Ù (push 1È¸ = Ä«¿îÆ® 1). Ä«¿îÆ®¿Í Å¥ ±æÀÌ°¡ ¾î±ß³ªÁö ¾Ê°Ô ÇÏ±â À§ÇÔ.
-	// 100ms Å¸ÀÓ¾Æ¿ôÀº ¾ÈÀüÀåÄ¡: ½Ã°£ ÃÊ°ú¿©µµ Å¥¸¦ ÇÑ ¹ø ´õ È®ÀÎÇÑ´Ù.
-	WaitForSingleObject(Semaphore, 100);
+	std::shared_ptr<JobQueue> q = GetJobQueue(ProcId);
 
 	IMessagePtr pJob;
-	if (q->try_pop(pJob) == FALSE)
-		return false;
+	{
+		std::unique_lock<std::mutex> lock(q->Mutex);
+		q->Cv.wait(lock, [&q] { return q->Stopped || !q->Queue.empty(); });
+
+		if (q->Queue.empty())
+			return false;
+
+		pJob = std::move(q->Queue.front());
+		q->Queue.pop_front();
+	}
 
 	if (pJob != NULL)
 	{

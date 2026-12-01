@@ -111,6 +111,6 @@ lzf_decompress (const void *const in_data,  unsigned int in_len,
     }
   while (op < out_end && ip < in_end);
 
-  return op - (u8 *)out_data;
+  return static_cast<unsigned int>(op - (u8 *)out_data);
 }
 

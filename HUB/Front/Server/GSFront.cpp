@@ -1,11 +1,8 @@
-#include "stdafx.h"
+﻿#include "stdafx.h"
 
 #include "GSFront.h"
 #include "FrontProcess.h"
 #include "IUdpProcess.h"
-#include "../DB/DBProxy/DBProcessContainer.h"
-
-class RequestDeleteAllConcurrentUser;
 
 GSFront::GSFront(void)
 {
@@ -20,24 +17,42 @@ BOOL GSFront::Disconnect(GSCLIENT_PTR pSession)
 {
 	if (pSession->GetClientType() == SERVER_CLIENT)
 	{
-		AllClose();
-
-
+		const INT64 deadProxyId = static_cast<INT64>(pSession->GetId());
 		PROXYHUB.Del(pSession);
-		PROXYHUB.Create(1);
+		PROXYHUB.Create(1, false);
 
-
-
+		if (!PROXYHUB.HasConnectedHub())
+		{
+			AllClose();
+		}
+		else
+		{
+			GetClientMgr().CloseClientsByPair(deadProxyId);
+		}
 	}
-	else if(pSession->GetClientType() == CLIENT)
+	else if (pSession->GetClientType() == CLIENT)
 	{
-		auto hub = PROXYHUB.GetHub(pSession->GetId());
-		if (hub != NULL)
+		// AcceptEx 대기 상태에서 바로 끊긴 미접속 슬롯은 HUB로 로그아웃을 보내지 않는다.
+		if (pSession->GetProcess() == NULL)
+			return TRUE;
+
+		GSCLIENT_PTR hub;
+		const INT64 pinnedProxyId = pSession->GetPair();
+		if (pinnedProxyId >= 0)
+		{
+			hub = PROXYHUB.Search(pinnedProxyId);
+			if (hub != NULL && hub->GetConnected() == FALSE)
+				hub.reset();
+		}
+		if (hub == NULL)
+		{
+			hub = PROXYHUB.GetHub(pSession->GetId());
+		}
+		if (hub != NULL && hub->GetConnected() != FALSE)
 		{
 			CLIENT_LOGOUT_REQ res;
-			SEND_PROTO_BUFFER( res, hub, pSession->GetId())
+			SEND_PROTO_BUFFER(res, hub, pSession->GetId())
 		}
-	
 	}
 
 	return TRUE;
@@ -46,6 +61,8 @@ BOOL GSFront::Disconnect(GSCLIENT_PTR pSession)
 VOID GSFront::Accept(GSCLIENT_PTR object)
 {
 	object->SetHandler<FrontProcess>();
+	auto hub = PROXYHUB.GetHub(object->GetId());
+	object->SetPair(hub != NULL ? static_cast<INT64>(hub->GetId()) : -1);
 }
 
 
@@ -55,14 +72,14 @@ BOOL GSFront::Initialize()
 
 	SYSTEM_INFO SystemInfo; 
 	GetSystemInfo(&SystemInfo);
-	WORD dwThreadNum = 2*SystemInfo.dwNumberOfProcessors;
+	WORD dwThreadNum = static_cast<WORD>(2 * SystemInfo.dwNumberOfProcessors);
 
 	GSArgument _arg;
 
-	_arg.m_BindPort  = m_Ini.Port;
+	_arg.m_BindPort  = static_cast<WORD>(m_Ini.Port);
 	_arg.m_DBThreadCnt = dwThreadNum;
 	_arg.m_LogicThreadCnt = dwThreadNum;
-	_arg.m_MaxClient = m_Ini.MaxUser;
+	_arg.m_MaxClient = static_cast<WORD>(m_Ini.MaxUser);
 	if (!_arg.LoadTcpBindEndpoints("./Front.ini"))
 	{
 		SYSLOG().Write("[TCP/startup] Invalid TCP_BIND configuration in Front.ini\n");
@@ -74,9 +91,7 @@ BOOL GSFront::Initialize()
 	else
 		_arg.m_AliveTime = 0;
 
-	_arg.m_UseCompress = false; //�����̼��� �׳� �����̸� �Ѵ�.
-
-	DBPROCESSCONTAINER_CER.Initialize(_arg.m_DBThreadCnt);
+	_arg.m_UseCompress = false; //릴레이서버 그냥 릴레이만 한다.
 
 	const WORD primaryPort = _arg.m_TcpBindEndpoints.empty()
 		? _arg.m_BindPort : _arg.m_TcpBindEndpoints.front().Port;

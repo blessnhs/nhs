@@ -1,6 +1,6 @@
-// stdafx.h : ÀÚÁÖ »ç¿ëÇÏÁö¸¸ ÀÚÁÖ º¯°æµÇÁö´Â ¾Ê´Â
-// Ç¥ÁØ ½Ã½ºÅÛ Æ÷ÇÔ ÆÄÀÏ ¹× ÇÁ·ÎÁ§Æ® °ü·Ã Æ÷ÇÔ ÆÄÀÏÀÌ
-// µé¾î ÀÖ´Â Æ÷ÇÔ ÆÄÀÏÀÔ´Ï´Ù.
+ï»¿// stdafx.h : ìì£¼ ì‚¬ìš©í•˜ì§€ë§Œ ìì£¼ ë³€ê²½ë˜ì§€ëŠ” ì•ŠëŠ”
+// í‘œì¤€ ì‹œìŠ¤í…œ í¬í•¨ íŒŒì¼ ë° í”„ë¡œì íŠ¸ ê´€ë ¨ í¬í•¨ íŒŒì¼ì´
+// ë“¤ì–´ ìˆëŠ” í¬í•¨ íŒŒì¼ì…ë‹ˆë‹¤.
 //
 
 #pragma once
@@ -20,11 +20,14 @@
 #include <queue>
 #include <set>
 
+#pragma warning(push)
+#pragma warning(disable: 4819)
 #include <bsoncxx/builder/stream/document.hpp>
 #include <bsoncxx/json.hpp>
 #include <mongocxx/client.hpp>
 #include <mongocxx/instance.hpp>
 #include <mongocxx/uri.hpp>
+#pragma warning(pop)
 #include <rpc.h>
 #include <windows.h>
 #include <iostream>
@@ -32,7 +35,10 @@
 #include <list>
 #include <time.h>
 #include <boost/make_shared.hpp>
+#pragma warning(push)
+#pragma warning(disable: 4251 4244 4267)
 #include <google/protobuf/io/zero_copy_stream_impl_lite.h>
+#pragma warning(pop)
 #include <cpprest/containerstream.h>
 #include <cpprest/filestream.h>
 #include <cpprest/http_client.h>
@@ -46,9 +52,9 @@
 #include <boost/tuple/tuple.hpp>
 
 
-//À§ ¼ø¼­¸¦ ¹Ù²Ù¸é ´ë¶õÀÌ ÀÏ¾î³²
+//ìœ„ ìˆœì„œë¥¼ ë°”ê¾¸ë©´ ëŒ€ë€ì´ ì¼ì–´ë‚¨
 //property = > c++ = > language = > conformance->no
-//singleton ¿¡·¯ ÇØ°á ¹æ¹ı
+//singleton ì—ëŸ¬ í•´ê²° ë°©ë²•
 
 #include "MongoDB.h"
 
@@ -72,26 +78,23 @@
 #include "IPlayerProcess.h"
 #include "IGSContainer.h"
 
-#include "DB/DBProxy/DBProcess.h"
-#include "./DB/DBProxy/DBProcessContainer.h"
 #include "./ProxyHub/ProxyContainer.h"
 #include "MessageMapDef.h"
 
 #include "./Server/GSFront.h"
 
-#include "./MainProcess/MSG/MSG_PLAYER_QUERY.h"
-
-#include <google/protobuf/io/zero_copy_stream_impl_lite.h>
-#include <boost/make_shared.hpp>
-
 #include "GSClient.h"
 #include "Base64.h"
 #include "./Log/Log.h"
 
+#pragma warning(push)
+#pragma warning(disable: 4251 4244 4267)
+#include <google/protobuf/io/zero_copy_stream_impl_lite.h>
 #include "CLI.GS.pb.h"
 #include "GS.CLI.pb.h"
 #include "Enum.pb.h"
 #include "Structure.pb.h"
+#pragma warning(pop)
 
 
-// TODO: ÇÁ·Î±×·¥¿¡ ÇÊ¿äÇÑ Ãß°¡ Çì´õ´Â ¿©±â¿¡¼­ ÂüÁ¶ÇÕ´Ï´Ù.
+// TODO: í”„ë¡œê·¸ë¨ì— í•„ìš”í•œ ì¶”ê°€ í—¤ë”ëŠ” ì—¬ê¸°ì—ì„œ ì°¸ì¡°í•©ë‹ˆë‹¤.

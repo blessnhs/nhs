@@ -14,12 +14,15 @@
 #include <cstdlib>
 #include <iostream>
 #include <list>
+#pragma warning(push)
+#pragma warning(disable: 4819)
 #include <bsoncxx/builder/stream/document.hpp>
 #include <bsoncxx/json.hpp>
 #include <mongocxx/client.hpp>
 #include <mongocxx/instance.hpp>
 #include <mongocxx/uri.hpp>
-#include <mongocxx/pool.hpp> 
+#include <mongocxx/pool.hpp>
+#pragma warning(pop)
 #include <rpc.h>
 #include <windows.h>
 #include <iostream>
@@ -28,7 +31,10 @@
 #include <boost/make_shared.hpp>
 #include <boost/tuple/tuple.hpp>
 
+#pragma warning(push)
+#pragma warning(disable: 4251 4244 4267)
 #include "CLI.GS.pb.h"
+#pragma warning(pop)
 // add headers that you want to pre-compile here
 #include "framework.h"
 

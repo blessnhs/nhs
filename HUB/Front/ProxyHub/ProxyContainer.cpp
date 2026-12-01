@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ProxyContainer.h"
 #include "../server/hubProcess.h"
+#include <algorithm>
 
 ProxyHubContainer::ProxyHubContainer(void)
 {
@@ -13,27 +14,33 @@ ProxyHubContainer::~ProxyHubContainer(void)
 
 bool ProxyHubContainer::Add(GSCLIENT_PTR& pObj)
 {
-	std::lock_guard<CGSLock> lock(m_ProxyLock);
+	if (pObj == NULL)
+		return false;
+
+	WriteLockGuard lock(m_ProxyLock);
 	m_Proxy_Map[pObj->GetId()] = pObj;
 
-	return TRUE;
+	return true;
 }
 
 bool ProxyHubContainer::Del(GSCLIENT_PTR& pObj)
 {
-	std::lock_guard<CGSLock> lock(m_ProxyLock);
+	if (pObj == NULL)
+		return false;
+
+	WriteLockGuard lock(m_ProxyLock);
 	auto iter = m_Proxy_Map.find(pObj->GetId());
 	if (iter == m_Proxy_Map.end() || iter->second != pObj)
 		return false;
 
-	m_Proxy_Map.unsafe_erase(iter);
+	m_Proxy_Map.erase(iter);
 	return true;
 }
 
 GSCLIENT_PTR ProxyHubContainer::Search(INT64 Id)
 {
-	std::lock_guard<CGSLock> lock(m_ProxyLock);
-	auto iter = m_Proxy_Map.find(Id);
+	ReadLockGuard lock(m_ProxyLock);
+	auto iter = m_Proxy_Map.find(static_cast<int>(Id));
 	if (iter != m_Proxy_Map.end())
 	{
 		return iter->second;
@@ -44,25 +51,61 @@ GSCLIENT_PTR ProxyHubContainer::Search(INT64 Id)
 
 GSCLIENT_PTR ProxyHubContainer::GetHub(unsigned long id)
 {
-	std::lock_guard<CGSLock> lock(m_ProxyLock);
-	// Reuse allocation across packets without retaining session references.
-	thread_local std::vector<const GSCLIENT_PTR*> connected;
-	connected.clear();
-	for (const auto& proxy : m_Proxy_Map)
+	std::vector<GSCLIENT_PTR> clients;
 	{
-		if (proxy.second->GetConnected())
-			connected.push_back(&proxy.second);
+		ReadLockGuard lock(m_ProxyLock);
+		clients.reserve(m_Proxy_Map.size());
+		for (const auto& proxy : m_Proxy_Map)
+		{
+			if (proxy.second)
+				clients.push_back(proxy.second);
+		}
 	}
 
-	GSCLIENT_PTR hub;
+	std::vector<GSCLIENT_PTR> connected;
+	connected.reserve(clients.size());
+	for (const auto& client : clients)
+	{
+		if (client->GetConnected())
+			connected.push_back(client);
+	}
+
 	if (!connected.empty())
-		hub = *connected[id % connected.size()];
-	connected.clear();
-	return hub;
+	{
+		std::sort(connected.begin(), connected.end(),
+			[](const GSCLIENT_PTR& a, const GSCLIENT_PTR& b) {
+				return a->GetId() < b->GetId();
+			});
+		return connected[id % connected.size()];
+	}
+
+	return GSCLIENT_PTR();
+}
+
+bool ProxyHubContainer::HasConnectedHub()
+{
+	std::vector<GSCLIENT_PTR> clients;
+	{
+		ReadLockGuard lock(m_ProxyLock);
+		clients.reserve(m_Proxy_Map.size());
+		for (const auto& proxy : m_Proxy_Map)
+		{
+			if (proxy.second)
+				clients.push_back(proxy.second);
+		}
+	}
+
+	for (const auto& client : clients)
+	{
+		if (client->GetConnected())
+			return true;
+	}
+
+	return false;
 }
 
 
-void ProxyHubContainer::Create(INT Count)
+void ProxyHubContainer::Create(INT Count, bool connectNow)
 {
 	GSServer::GSServer* pServer = (GSServer::GSServer*)&SERVER;
 
@@ -80,7 +123,8 @@ void ProxyHubContainer::Create(INT Count)
 		Add(pClient);
 	}
 
-	TryConnect();
+	if (connectNow)
+		TryConnect();
 
 }
 
@@ -93,9 +137,13 @@ void ProxyHubContainer::TryConnect()
 
 	std::vector<GSCLIENT_PTR> clients;
 	{
-		std::lock_guard<CGSLock> lock(m_ProxyLock);
+		ReadLockGuard lock(m_ProxyLock);
+		clients.reserve(m_Proxy_Map.size());
 		for (const auto& proxy : m_Proxy_Map)
-			clients.push_back(proxy.second);
+		{
+			if (proxy.second)
+				clients.push_back(proxy.second);
+		}
 	}
 
 	for (const auto& client : clients)
@@ -104,6 +152,9 @@ void ProxyHubContainer::TryConnect()
 			continue;
 
 		auto socket = client->GetTCPSocket();
+		if (socket == NULL)
+			continue;
+
 		const SOCKET handle = socket->Connect2(INI.HubIp, INI.HubPort);
 		if (!handle)
 		{
@@ -111,7 +162,7 @@ void ProxyHubContainer::TryConnect()
 			socket->Termination();
 			SYSLOG().Write("[Front/HUB link] TCP connect failed client=%lu port=%u wsa=%d\n",
 				client->GetId(), static_cast<unsigned>(INI.HubPort), error);
-			continue;
+			break;
 		}
 
 		if (!socket->RegisterIocp(SERVER, static_cast<ULONG_PTR>(client->GetId()) + 1) ||

@@ -76,6 +76,8 @@ namespace CCA.Page
             while (NetProcess.AudioStream.TryDequeue(out temp));
             while (NetProcess.JpegStream.TryDequeue(out temp)) ;
             while (NetProcess.Mpeg2Stream.TryDequeue(out temp)) ;
+            AV_FRAME_RES av;
+            while (NetProcess.AvQueue.TryDequeue(out av)) ;
 
         }
 

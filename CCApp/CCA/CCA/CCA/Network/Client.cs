@@ -515,14 +515,23 @@ namespace CCA
             return true;
         }
 
+        // 영상 송신 스레드와 UI 스레드가 동시에 보내도 패킷이 섞이지 않도록
+        readonly object m_SendLock = new object();
+
         public bool WritePacket(int protocol, byte[] packet, int payloadsize)
+        {
+            return WritePacket(protocol, packet, payloadsize, true);
+        }
+
+        /// allowCompress = false : H.264/AAC 처럼 이미 압축된 데이터는 gzip 하지 않는다
+        public bool WritePacket(int protocol, byte[] packet, int payloadsize, bool allowCompress)
         {
             if (socket == null || socket.Connected == false)
                 return false;
 
             byte mCompressFlag = 0;
 
-            if (payloadsize > CheckCompressSize)
+            if (allowCompress && payloadsize > CheckCompressSize)
             {
                 var compress = GZip.Compress(packet);
 
@@ -551,7 +560,15 @@ namespace CCA
 
                 try
                 {
-                    socket.Send(TempBuffer);
+                    lock (m_SendLock)
+                    {
+                        var s = socket;
+                        if (s != null) s.Send(TempBuffer);
+                    }
+                }
+                catch (ObjectDisposedException)
+                {
+                    return false;
                 }
                 catch (SocketException e)
                 {
@@ -589,7 +606,15 @@ namespace CCA
 
                 try
                 {
-                    socket.Send(TempBuffer);
+                    lock (m_SendLock)
+                    {
+                        var s = socket;
+                        if (s != null) s.Send(TempBuffer);
+                    }
+                }
+                catch (ObjectDisposedException)
+                {
+                    return false;
                 }
                 catch (SocketException e)
                 {

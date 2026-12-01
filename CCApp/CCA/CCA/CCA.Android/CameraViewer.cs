@@ -29,12 +29,26 @@ namespace FullCameraApp.Droid
 {
 
 
-    public class CameraViewerRenderer : PageRenderer
+    public class CameraViewerRenderer : PageRenderer, TextureView.ISurfaceTextureListener
     {
         public CameraViewerRenderer(Context context) : base(context)
         {
             NetProcess.JpegStream.Clear();
             NetProcess.AudioStream.Clear();
+
+            player.FormatChanged += (w, h, r) => MainThread.BeginInvokeOnMainThread(UpdateVideoTransform);
+        }
+
+        // H.264 + AAC 재생
+        AvStreamPlayer player = new AvStreamPlayer();
+        TextureView videoView;
+        Android.Views.Surface videoSurface;
+
+        protected override void OnDetachedFromWindow()
+        {
+            isDestroy = true;
+            player.Stop();
+            base.OnDetachedFromWindow();
         }
 
         RelativeLayout mainLayout;
@@ -48,7 +62,7 @@ namespace FullCameraApp.Droid
 
         CameraViewer page;
 
-        bool isDestroy = false;
+        volatile bool isDestroy = false;
 
         int Rotate = 0;
 
@@ -117,9 +131,18 @@ namespace FullCameraApp.Droid
 
                 mainLayout = new RelativeLayout(Context);
                 mainLayout.SetBackgroundColor(Android.Graphics.Color.Black);
+                mainLayout.KeepScreenOn = true;     // 시청 중 화면 꺼짐 방지
 
                 /////////////////////////////////////////////////////////////////////////////////
-                //중앙 스크린
+                // 중앙 스크린: H.264 영상 (TextureView)
+                videoView = new TextureView(Context);
+                videoView.LayoutParameters = new RelativeLayout.LayoutParams(
+                    RelativeLayout.LayoutParams.MatchParent,
+                    RelativeLayout.LayoutParams.MatchParent);
+                videoView.SurfaceTextureListener = this;
+                mainLayout.AddView(videoView);
+
+                // 구버전 카메라(JPEG) 호환용 이미지 뷰 (위에 겹침, JPEG 가 올 때만 그려짐)
                 AddImageView(metrics.WidthPixels, metrics.HeightPixels);
 
                 ///////////////////////////////////////////////////////////////////////////////
@@ -191,6 +214,7 @@ namespace FullCameraApp.Droid
                 RotateRButton.Click += async (s, e) =>
                 {
                     Rotate += 90;
+                    UpdateVideoTransform();
                 };
 
                 alignList.Add(RotateRButton);
@@ -204,6 +228,7 @@ namespace FullCameraApp.Droid
                 RotateLButton.Click += async (s, e) =>
                 {
                     Rotate -= 90;
+                    UpdateVideoTransform();
                 };
 
                 alignList.Add(RotateLButton);
@@ -277,100 +302,116 @@ namespace FullCameraApp.Droid
         {
             Rotate = 0;
 
-            //caemra page render
+            // 구버전 카메라(JPEG, BITMAP_MESSAGE) 호환 경로.
+            // 예전엔 20장이 쌓일 때까지 기다렸다가 장당 30~400ms 씩 쉬어서 끊겼다 → 도착하는 대로 15fps 로, 밀리면 최신 프레임으로 건너뜀
             Task.Run(() =>
             {
-                var fileName = System.IO.Path.Combine(Android.OS.Environment.GetExternalStoragePublicDirectory(Android.OS.Environment.DirectoryDownloads).AbsolutePath, "av.mpeg");
-        
                 NetProcess.JpegStream.Clear();
+                Android.Graphics.Bitmap shown = null;
 
-                DateTime chk = DateTime.Now;
                 while (isDestroy == false)
                 {
                     try
                     {
-                        if (NetProcess.JpegStream.Count < 20)
-                            continue;
-
-                        int rate = 100;
-
                         StreamWrapper ms;
-                        while (NetProcess.JpegStream.TryDequeue(out ms) == true)
+                        if (NetProcess.JpegStream.TryDequeue(out ms) == false || ms == null)
                         {
-                            if (ms == null)
-                                continue;
-
-                            //너무 많이 쌓이면 날린다.  메모리 부족
-                            if (NetProcess.JpegStream.Count > 500)
-                            {
-                                NetProcess.JpegStream.Clear();
-                                continue;
-                            }
-
-                            int checkcount = (NetProcess.JpegStream.Count / 3);
-
-                            MainThread.BeginInvokeOnMainThread(() =>
-                            {
-                                StreamWrapper cms = ms;
-                                if (cms != null)
-                                {
-  
-                                    var bitmap = BitmapFactory.DecodeByteArray(cms?.stream.ToArray(), 0, cms.stream.ToArray().Length);
-                                    if (bitmap != null)
-                                    {
-
-                                        imageView?.SetImageBitmap(bitmap);
-                                        imageView.Rotation = Rotate;
-
-                                       // imageView.SetAdjustViewBounds(true);
-                                    }
-                                }
-
-                            });
-
-                            alignList[0].Text = /*page.TargetBatteryLevel*/NetProcess.JpegStream.Count + "%";
-
-
-                            int frate = (rate - checkcount) < 30 ? 30 : (rate - checkcount);
-
-                            if (checkcount < 10) frate = 400;
-
-                            alignList[1].Text = frate.ToString();
-
-
-                            Thread.Sleep(frate);
+                            Thread.Sleep(10);
+                            continue;
                         }
 
+                        // 3장 넘게 밀려 있으면 최신 것만
+                        StreamWrapper newer;
+                        while (NetProcess.JpegStream.Count > 3 && NetProcess.JpegStream.TryDequeue(out newer))
+                            ms = newer ?? ms;
 
+                        var bytes = ms.stream.ToArray();
+                        var bitmap = BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length);   // 디코딩은 백그라운드에서
+                        if (bitmap != null)
+                        {
+                            var prev = shown;
+                            shown = bitmap;
+                            MainThread.BeginInvokeOnMainThread(() =>
+                            {
+                                if (isDestroy) return;
+                                imageView?.SetImageBitmap(bitmap);
+                                if (imageView != null) imageView.Rotation = Rotate;
+                                prev?.Recycle();
+                            });
+                        }
+
+                        Thread.Sleep(NetProcess.JpegStream.Count > 1 ? 33 : 66);
                     }
                     catch (Exception ex)
                     {
                         Method_Android.NotificationException(ex);
+                        Thread.Sleep(100);
                     }
-
-                    Thread.Sleep(10);
                 }
             });
 
-            Task.Run(() =>
+            // 상태 표시 (배터리 / 재생 프레임)
+            Xamarin.Forms.Device.StartTimer(TimeSpan.FromSeconds(1), () =>
             {
-                while (isDestroy == false)
-                {
-                    StreamWrapper ms;
-                    if (NetProcess.AudioStream.TryDequeue(out ms) == true)
-                    {
-                        if (ms == null)
-                            continue;
-
-                        audiomgr?.play(ms.stream.ToArray());
-
-                    }
-
-                    Thread.Sleep(10);
-                }
-
+                if (isDestroy)
+                    return false;
+                if (alignList.Count > 0)
+                    alignList[0].Text = (page?.TargetBatteryLevel ?? "0") + "%";
+                return true;
             });
+        }
 
+        // ---------------- H.264 + AAC (AvStreamPlayer) ----------------
+        public void OnSurfaceTextureAvailable(Android.Graphics.SurfaceTexture surfaceTexture, int width, int height)
+        {
+            try
+            {
+                videoSurface = new Android.Views.Surface(surfaceTexture);
+                player.Start(videoSurface);
+            }
+            catch (Exception ex)
+            {
+                Method_Android.NotificationException(ex);
+            }
+        }
+
+        public bool OnSurfaceTextureDestroyed(Android.Graphics.SurfaceTexture surfaceTexture)
+        {
+            isDestroy = true;
+            player.Stop();
+            videoSurface?.Release();
+            videoSurface = null;
+            return true;
+        }
+
+        public void OnSurfaceTextureSizeChanged(Android.Graphics.SurfaceTexture surfaceTexture, int width, int height)
+        {
+            UpdateVideoTransform();
+        }
+
+        public void OnSurfaceTextureUpdated(Android.Graphics.SurfaceTexture surfaceTexture)
+        {
+        }
+
+        // 영상 회전(카메라 센서 방향 + 사용자 90/-90 버튼)과 화면 비율에 맞게 TextureView 를 변환
+        void UpdateVideoTransform()
+        {
+            if (videoView == null || player.VideoWidth <= 0 || player.VideoHeight <= 0)
+                return;
+
+            float vw = videoView.Width, vh = videoView.Height;
+            if (vw <= 0 || vh <= 0)
+                return;
+
+            int rot = ((player.VideoRotation + Rotate) % 360 + 360) % 360;
+            float w = player.VideoWidth, h = player.VideoHeight;
+            bool swap = rot == 90 || rot == 270;
+            float scale = swap ? Math.Min(vw / h, vh / w) : Math.Min(vw / w, vh / h);
+
+            var m = new Android.Graphics.Matrix();
+            m.SetScale(w * scale / vw, h * scale / vh, vw / 2, vh / 2);
+            m.PostRotate(rot, vw / 2, vh / 2);
+            videoView.SetTransform(m);
         }
     }
 

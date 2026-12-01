@@ -1,14 +1,18 @@
-#include "StdAfx.h"
+ï»¿#include "StdAfx.h"
 #include "./Room.h"
 #include "../Server/GSHub.h"
 
 
 int  Room::FindPlayerPos(PLAYER_PTR Player)
 {
+	if (Player == NULL)
+		return 0;
+
+	ReadLockGuard lock(m_PlayerMapLock);
 	int pos = 0;
-	for (auto& kv : m_PlayerMap)
+	for (const auto& kv : m_PlayerMap)
 	{
-		PlayerPtr pPlayer = boost::atomic_load(&kv.second);	// [LOCKFIX]
+		const PLAYER_PTR& pPlayer = kv.second;
 		if (pPlayer == NULL)
 			continue;
 
@@ -25,19 +29,12 @@ int  Room::FindPlayerPos(PLAYER_PTR Player)
 
 bool Room::FindPlayer(PLAYER_PTR Player)
 {
-	for (auto& kv : m_PlayerMap)
-	{
-		PlayerPtr pPlayer = boost::atomic_load(&kv.second);	// [LOCKFIX]
-		if (pPlayer == NULL)
-			continue;
+	if (Player == NULL)
+		return false;
 
-		if (pPlayer->GetId() == Player->GetId())
-		{
-			return true;
-		}
-	}
-
-	return false;
+	ReadLockGuard lock(m_PlayerMapLock);
+	auto iter = m_PlayerMap.find(Player->GetId());
+	return (iter != m_PlayerMap.end() && iter->second != NULL);
 }
 
 Room::Room(void) 
@@ -54,14 +51,26 @@ Room::~Room(void)
 
 bool Room::RemovePlayer(PLAYER_PTR Player)
 {
-	boost::atomic_store(&m_PlayerMap[Player->GetId()], PlayerPtr());	// [LOCKFIX]
+	PLAYER_PTR removed;
+	{
+		WriteLockGuard lock(m_PlayerMapLock);
+		auto iter = m_PlayerMap.find(Player->GetId());
+		if (iter != m_PlayerMap.end())
+		{
+			removed = iter->second;
+			m_PlayerMap.erase(iter);
+		}
+	}
 	Player->DelRoom(GetId());
 	return FALSE;
 }
 
 bool Room::InsertPlayer(PLAYER_PTR Player)
 {
-	boost::atomic_store(&m_PlayerMap[Player->GetId()], Player);	// [LOCKFIX]
+	{
+		WriteLockGuard lock(m_PlayerMapLock);
+		m_PlayerMap[Player->GetId()] = Player;
+	}
 	Player->SetRoom(GetId());
 	return true;
 }
@@ -70,7 +79,10 @@ void Room::SendNewUserInfo(PLAYER_PTR Player,int RoomNumber)
 {
 	if(Player == NULL)	return ;
 
-	// [LOCKFIX] º¸³»´Â ³»¿ëÀÌ ¸ğµç ´ë»ó¿¡°Ô °°À¸¹Ç·Î ÇÑ ¹ø¸¸ ¸¸µé¾î¼­ SendToAll·Î Àü¼Û (ÀÌÀü: ´ë»ó¸¶´Ù »ı¼º/Á÷·ÄÈ­)
+	std::vector<PLAYER_PTR> players = GetPlayerSnapshot();
+	if (players.empty())
+		return;
+
 	NEW_USER_IN_ROOM_NTY nty;
 
 	RoomUserInfo *userinfo = nty.mutable_var_room_user();
@@ -80,17 +92,13 @@ void Room::SendNewUserInfo(PLAYER_PTR Player,int RoomNumber)
 	userinfo->set_picture_uri(Player->m_Account.GetPicture_url());
 	userinfo->set_var_room_number(RoomNumber);
 
-	// ÀÌÀü ÄÚµå¿Í °°ÀÌ GetPair()·Î ¼¼¼ÇÀ» Ã£´Â´Ù
+	// ì´ì „ ì½”ë“œì™€ ê°™ì´ GetPair()ë¡œ ì„¸ì…˜ì„ ì°¾ëŠ”ë‹¤
 	size_t BufSize = nty.ByteSizeLong();
 	std::vector<BYTE> Buffer(BufSize + 1);
 	nty.SerializeToArray(&Buffer[0], (int)BufSize);
 
-	for (auto& kv : m_PlayerMap)
+	for (const auto& pPlayer : players)
 	{
-		PlayerPtr pPlayer = boost::atomic_load(&kv.second);
-		if (pPlayer == NULL)
-			continue;
-
 		GSCLIENT_PTR pPair = SERVER.GetClient(pPlayer->GetPair());
 		if (pPair != NULL && pPair->GetConnected() == TRUE)
 		{
@@ -101,23 +109,15 @@ void Room::SendNewUserInfo(PLAYER_PTR Player,int RoomNumber)
 
 WORD Room::GetCurrPlayer()
 {
-	int count = 0;
-	for (auto& kv : m_PlayerMap)
-	{
-		if (boost::atomic_load(&kv.second) != NULL)	// [LOCKFIX]
-			count++;
-	}
-	return count;
+	ReadLockGuard lock(m_PlayerMapLock);
+	return static_cast<WORD>(m_PlayerMap.size());
 }
 
 void Room::SendToAll(WORD MainId, BYTE * Data, WORD Length)
 {
-	for (auto& kv : m_PlayerMap)
+	std::vector<PLAYER_PTR> players = GetPlayerSnapshot();
+	for (const auto& pPlayer : players)
 	{
-		PlayerPtr pPlayer = boost::atomic_load(&kv.second);	// [LOCKFIX]
-		if (pPlayer == NULL)
-			continue;
-
 		GSCLIENT_PTR pSession = SERVER.GetClient(pPlayer->GetPair());
 
 		if (pSession)
@@ -128,7 +128,7 @@ void Room::SendToAll(WORD MainId, BYTE * Data, WORD Length)
 
 VOID Room::GetMessageList(google::protobuf::RepeatedPtrField<RoomMessage>* List)
 {
-	// [LOCKFIX] m_MessageList(std::list)´Â AddRoomMessage¿Í µ¿½Ã¿¡ Á¢±ÙµÉ ¼ö ÀÖÀ½ (Frontº° ·ÎÁ÷ ½º·¹µå, DB ½º·¹µå)
+	// [LOCKFIX] m_MessageList(std::list)ëŠ” AddRoomMessageì™€ ë™ì‹œì— ì ‘ê·¼ë  ìˆ˜ ìˆìŒ (Frontë³„ ë¡œì§ ìŠ¤ë ˆë“œ, DB ìŠ¤ë ˆë“œ)
 	EnterCriticalSection(&m_PublicLock);
 
 	for each (auto& msg in m_MessageList)

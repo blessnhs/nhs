@@ -78,11 +78,13 @@ namespace DependencyHelper.Droid
 
         public void Logout()
         {
-            MainActivity.activity.GoolgeLogout();
-
+            // [LOGIN_REQ2] 계정 전환(구글 계정 선택)이 없으므로 isSwitching을 켜지 않는다.
+            // 상태를 먼저 초기화한 뒤 소켓을 끊어야 재접속 시 바로 LOGIN_REQ2를 보낸다.
             User.DBId = 0;
+            User.LoginSuccess = false;
+            User.isSwitching = false;
 
-            User.isSwitching = true;
+            MainActivity.activity.GoolgeLogout();
         }
 
         public async void Purchase(string purchaseid)

@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+Ôªø#include "StdAfx.h"
 #include "GSSocketUDP.h"
 #include <winsock2.h>
 #include <utility>
@@ -253,7 +253,7 @@ BOOL GSSocketUDP::ReadFromForEventSelect(LPSTR remoteAddress, USHORT& remotePort
 	if (bytes <= 0)
 		return FALSE;
 
-	strcpy(remoteAddress, inet_ntoa(m_UdpRemoteInfo.sin_addr));
+	inet_ntop(AF_INET, &m_UdpRemoteInfo.sin_addr, remoteAddress, INET_ADDRSTRLEN);
 	remotePort = ntohs(m_UdpRemoteInfo.sin_port);
 	USHORT ack = 0;
 	if (bytes >= sizeof(ack))
@@ -290,7 +290,9 @@ BOOL	GSSocketUDP::ReadFromForIocp(LPSTR& remoteAddress, USHORT &remotePort, BYTE
 
 	memcpy(data, m_ReceiveBuffer, dataLength);
 
-	remoteAddress =  inet_ntoa(m_UdpRemoteInfo.sin_addr);
+	static thread_local char udpRemoteAddr[INET_ADDRSTRLEN];
+	inet_ntop(AF_INET, &m_UdpRemoteInfo.sin_addr, udpRemoteAddr, sizeof(udpRemoteAddr));
+	remoteAddress = udpRemoteAddr;
 	remotePort	= ntohs(m_UdpRemoteInfo.sin_port);
 
 /*	USHORT Ack = 0;
@@ -334,7 +336,7 @@ BOOL GSSocketUDP::GetRemoteAddressAfterAccept(LPTSTR remoteAddress, USHORT &remo
 		(sockaddr **) &Remote,
 		&RemoteLength);
 
-	_tcscpy(remoteAddress, (LPTSTR)(inet_ntoa(Remote->sin_addr)));
+	inet_ntop(AF_INET, &Remote->sin_addr, remoteAddress, INET_ADDRSTRLEN);
 	
 	remotePort = ntohs(Remote->sin_port);
 
@@ -376,7 +378,7 @@ BOOL			GSSocketUDP::WriteTo2(LPSTR remoteAddress, USHORT remotePort, BYTE *data,
 
 	SOCKADDR_IN destination{};
 	destination.sin_family = AF_INET;
-	destination.sin_addr.S_un.S_addr = inet_addr(remoteAddress);
+	inet_pton(AF_INET, remoteAddress, &destination.sin_addr);
 	destination.sin_port = htons(remotePort);
 
 	std::unique_ptr<BYTE[]> copy(new BYTE[dataLength]);
@@ -409,13 +411,13 @@ VOID GSSocketUDP::ReliableUdpThreadCallback(VOID)
 NEXT_DATA:
 
 			std::shared_ptr<WRITE_PACKET_INFO> pWriteData = m_ReliableWriteQueue.front();
-			// Write ¿œ ∞ÊøÏ Pop¿ª «ÿ¡÷∞Ì
+			// Write Ïùº Í≤ΩÏö∞ PopÏùÑ Ìï¥Ï£ºÍ≥†
 //			if (m_ReliableWriteQueue.Pop(&Object, Data, DataLength, RemoteAddress, RemotePort))
 			if(pWriteData != NULL)
 			{
-				// µ•¿Ã≈Õ∞° ¿÷¿ª ∞ÊøÏ
-				// Ω«¡¶ Write∏¶ «ÿ ¡÷∞Ì WaitForSingleObject∏¶ «ÿ ¡ÿ¥Ÿ.
-				// πﬁæ“¿ª∂ß ±◊ SetEvent∏¶ «ÿ ¡÷∏È «Æ∏∞¥Ÿ.
+				// Îç∞Ïù¥ÌÑ∞Í∞Ä ÏûàÏùÑ Í≤ΩÏö∞
+				// Ïã§Ï†ú WriteÎ•º Ìï¥ Ï£ºÍ≥† WaitForSingleObjectÎ•º Ìï¥ Ï§ÄÎã§.
+				// Î∞õÏïòÏùÑÎïå Í∑∏ SetEventÎ•º Ìï¥ Ï£ºÎ©¥ ÌíÄÎ¶∞Îã§.
 RETRY:
 				if (!WriteTo2(pWriteData->RemoteAddress, pWriteData->RemotePort, pWriteData->Data, pWriteData->DataLength))
 				{
@@ -427,7 +429,7 @@ RETRY:
 
 				DWORD Result = WaitForSingleObject(m_ReliableUdpWriteCompleteEvent, 10);
 
-				// πﬁæ“¿ª ∞ÊøÏ ¥Ÿ¿Ω µ•¿Ã≈Õ √≥∏Æ
+				// Î∞õÏïòÏùÑ Í≤ΩÏö∞ Îã§Ïùå Îç∞Ïù¥ÌÑ∞ Ï≤òÎ¶¨
 				if (Result == WAIT_OBJECT_0)
 					goto NEXT_DATA;
 				else

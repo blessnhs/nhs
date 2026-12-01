@@ -40,20 +40,20 @@ namespace FullCameraApp.Droid
 
         DateTime checktime = DateTime.Now;
         DateTime checktimeBattery = DateTime.Now;
+        DateTime checktimeStatus = DateTime.Now;
         //그냥 놔두면 0~100ms 단위로 호출이 되기 때문에 부하가 심하다
 
         public void OnPreviewFrame(byte[] data, Android.Hardware.Camera camera)
         {
+            bool requeue = false;
             try
             {
  
                 if (data == null)
                     return;
 
-                if (camera == null || camera.GetParameters() == null)
+                if (camera == null)
                     return;
-
-                var imageformat = camera.GetParameters()?.PreviewFormat;
 
                 if (renderer == null)
                     return;
@@ -61,8 +61,13 @@ namespace FullCameraApp.Droid
                 if (renderer.isDestroy == true)
                     return;
 
-                //다음 버퍼예약
-                camera.AddCallbackBuffer(renderer.camera_buffer);
+                // 다음 버퍼 예약은 이 프레임을 다 쓴 뒤(finally)에 한다 (복사 중 덮어쓰기 방지)
+                requeue = true;
+
+                var prm = camera.GetParameters();     // 프레임마다 여러 번 부르면 UI 스레드가 느려져서 한 번만
+                if (prm == null)
+                    return;
+                var imageformat = prm.PreviewFormat;
 
 
                 if (checktime > DateTime.Now)
@@ -70,9 +75,7 @@ namespace FullCameraApp.Droid
                     return;
                 }
 
-                //카메라를 너무오래켜두면 그냥 창을 닫아버린다.(1시간 설정)
-                int checkdurationTime = 60 * 60 * 1;
-                int durationTime = (int)(DateTime.Now - renderer.startTime).TotalSeconds;
+                // (예전: 1시간이 지나면 창을 닫았음 → 제거)
 
 
                 checktime = checktime.AddMilliseconds(20);
@@ -83,98 +86,56 @@ namespace FullCameraApp.Droid
                     NetProcess.SendMachineStatus(MainActivity.BatteryLevel);
                 }
 
-                if ((durationTime > checkdurationTime) || NetProcess.TargetPlayerId.Count == 0 && MainActivity.server._Clients.Count == 0)
+                // (예전: 시청자가 모두 나가면 창을 닫았음 → 제거. 카메라 화면은 계속 유지)
+                // 시청자가 없는 동안은 인코딩/마이크 녹음을 쉬고, 다시 들어오면 자동으로 재개
+                bool hasViewers = NetProcess.TargetPlayerId.Count > 0;
+                renderer.avSender.SetHasViewers(hasViewers);
+
+                int width = prm.PreviewSize.Width;
+                int height = prm.PreviewSize.Height;
+
+                // 서버 경유 시청자: H.264 + AAC (AvStreamSender 가 fps 제한/인코딩/전송을 백그라운드에서 처리)
+                if (imageformat == ImageFormatType.Nv21 && NetProcess.TargetPlayerId.Count > 0)
                 {
-                    MainThread.BeginInvokeOnMainThread(() =>
-                    {
-                        renderer.isDestroy = true;
-
-                        PopupNavigation.Instance.PopAsync();
-                        return; 
-                    });
-
-                    return;
+                    renderer.avSender.PushNv21(data);
                 }
 
-                int width = camera.GetParameters().PreviewSize.Width;
-                int height = camera.GetParameters().PreviewSize.Height;
-
-                switch (imageformat)
+                if (checktimeStatus < DateTime.Now)
                 {
-                    case ImageFormatType.Nv16:
-                    case ImageFormatType.Nv21:
-                    case ImageFormatType.Yuy2:
-                    case ImageFormatType.Yv12:
-                        {
-                           
+                    checktimeStatus = DateTime.Now.AddSeconds(1);
+                    renderer.textViewMain.Text = width + "x" + height + " " + (renderer.avSender.Bitrate / 1000) + "k"
+                        + (renderer.avSender.AudioEnabled ? " MIC" : "") + " -" + MainActivity.server._Clients.Count;
+                }
 
-                            using (YuvImage img = new YuvImage(data, camera.GetParameters().PreviewFormat, width, height, null))
-                            {
+                // 같은 와이파이의 MJPEG(HTTP 1801) 접속자가 있을 때만 JPEG 인코딩
+                if (MainActivity.server._Clients.Count > 0 &&
+                    (imageformat == ImageFormatType.Nv21 || imageformat == ImageFormatType.Yuy2))
+                {
+                    using (YuvImage img = new YuvImage(data, imageformat, width, height, null))
+                    using (System.IO.MemoryStream outStream = new System.IO.MemoryStream())
+                    {
+                        if (img.CompressToJpeg(new Rect(0, 0, width, height), renderer.quality, outStream) == false)
+                            return;
 
-                                using (System.IO.MemoryStream outStream = new System.IO.MemoryStream())
-                                {
+                        total_bytes_sent += outStream.Length;
 
-                                    if (img.CompressToJpeg(new Rect(0, 0, width, height), renderer.quality, outStream) == false)
-                                        return;
-
-                                    renderer.Frames.Enqueue(outStream);
-
-                                    renderer.textViewMain.Text = outStream.Length.ToString() + "-" +  MainActivity.server._Clients.Count.ToString();
-
-                                    //서버쪽은 임시 주석
-                                    if (MainActivity.server.ImagesSource.Count > 100)
-                                        MainActivity.server.ImagesSource.Clear();
-                                    if (MainActivity.server._Clients.Count > 0)
-                                        MainActivity.server.ImagesSource.Enqueue(new System.IO.MemoryStream(outStream.ToArray()));
-
-                                    if (renderer.Frames.Count > 0)
-                                    {
-                                        // Task.Run(() =>
-                                        //  {
-                                        total_bytes_sent += outStream.Length;
-
-                                        if (NetProcess.TargetPlayerId.Count > 0)
-                                        {
-                                            NetProcess.SendRoomBITMAPMessage(renderer.Frames, 0, width, height);
-                                        }
-
-                                        renderer.Frames.Clear();
-                                        //  });
-                                    }
-                                }
-                            }
-
-                        }
-                        break;
-                    case ImageFormatType.Jpeg:
-
-                        renderer.Frames.Enqueue(new System.IO.MemoryStream(data));
-
-                        if (renderer.Frames.Count > 10)
-                        {
-                            if (MainActivity.server._Clients.Count > 0)
-                            {
-                                foreach (var frame in renderer.Frames)
-                                {
-                                    MainActivity.server.ImagesSource.Enqueue(frame);
-                                }
-                            }
-
-                            if (NetProcess.TargetPlayerId.Count > 0)
-                            {
-                                NetProcess.SendRoomBITMAPMessage(renderer.Frames, 0, width, height);
-                            }
-
-                            renderer.Frames.Clear();
-
-                        }
-                        break;
+                        if (MainActivity.server.ImagesSource.Count > 100)
+                            MainActivity.server.ImagesSource.Clear();
+                        MainActivity.server.ImagesSource.Enqueue(new System.IO.MemoryStream(outStream.ToArray()));
+                    }
                 }
 
             }
             catch (System.Exception ex)
             {
                 Method_Android.NotificationException(ex);
+            }
+            finally
+            {
+                if (requeue && renderer != null && renderer.isDestroy == false && renderer.camera_buffer != null)
+                {
+                    try { camera.AddCallbackBuffer(renderer.camera_buffer); } catch { }
+                }
             }
         }
     }
@@ -186,6 +147,46 @@ namespace FullCameraApp.Droid
 
         public int quality = 65;
         public int target_pos = 0;
+
+        // H.264 + AAC 송신기 (서버 경유 시청자용)
+        public AvStreamSender avSender = new AvStreamSender();
+        int currentCameraId = 0;
+
+        // 1280x720 이하 중 가장 큰 프리뷰 (16 의 배수 우선). 예전엔 가장 작은 크기(176x144 등)를 써서 화질이 나빴다
+        static Android.Hardware.Camera.Size ChoosePreviewSize(Android.Hardware.Camera.Parameters parameters)
+        {
+            var sizes = parameters.SupportedPreviewSizes;
+            var fit = sizes.Where(s => s.Width * s.Height <= 1280 * 720)
+                           .OrderByDescending(s => (s.Width % 16 == 0 && s.Height % 16 == 0) ? 1 : 0)
+                           .ThenByDescending(s => s.Width * s.Height)
+                           .FirstOrDefault();
+            return fit ?? sizes.OrderBy(s => s.Width * s.Height).First();
+        }
+
+        void StartSender()
+        {
+            try
+            {
+                if (camera == null)
+                    return;
+                var size = camera.GetParameters().PreviewSize;
+                var info = new Android.Hardware.Camera.CameraInfo();
+                Android.Hardware.Camera.GetCameraInfo(currentCameraId, info);
+                avSender.Start(size.Width, size.Height, info.Orientation);
+                avSender.RequestKeyFrame();
+            }
+            catch (Exception ex)
+            {
+                Method_Android.NotificationException(ex);
+            }
+        }
+
+        void ApplyQuality()
+        {
+            // quality 65 = 기본 비트레이트. 10 단위 Up/Down 으로 비트레이트 조절
+            int baseBps = AvStreamSender.DefaultBitrate(avSender.Width > 0 ? avSender.Width : 1280, avSender.Height > 0 ? avSender.Height : 720);
+            avSender.SetBitrate(baseBps * Math.Max(10, quality) / 65);
+        }
 
         public ConcurrentQueue<System.IO.MemoryStream> Frames = new ConcurrentQueue<System.IO.MemoryStream>();
 
@@ -361,12 +362,13 @@ namespace FullCameraApp.Droid
                         {
                             camera = Android.Hardware.Camera.Open(camIdx);
                             cameraId = camIdx;
+                            currentCameraId = camIdx;
                             break;
                         }
                     }
 
                     if (camera == null)
-                        camera = Android.Hardware.Camera.Open();
+                        { camera = Android.Hardware.Camera.Open(); currentCameraId = 0; }
 
 
                     var parameters = camera.GetParameters();
@@ -377,9 +379,7 @@ namespace FullCameraApp.Droid
                     //                            .First();
 
 
-                    var previewSize = parameters.SupportedPreviewSizes
-                                             .OrderBy(s => Math.Abs(s.Width * s.Height))
-                                             .First();
+                    var previewSize = ChoosePreviewSize(parameters);
 
                     int bitsperpixel = ImageFormat.GetBitsPerPixel(parameters.PreviewFormat);
                     int byteperpixel = bitsperpixel / 8;
@@ -389,6 +389,7 @@ namespace FullCameraApp.Droid
                     camera_buffer = new byte[(previewSize.Width * previewSize.Height) * 2];
 
                     parameters.SetPreviewSize(previewSize.Width, previewSize.Height);
+                parameters.PreviewFormat = ImageFormatType.Nv21;
                     camera.SetParameters(parameters);
                     camera.SetPreviewTexture(_surface);
                     StartCamera();
@@ -406,15 +407,17 @@ namespace FullCameraApp.Droid
             if (quality > 100)
                 quality = 100;
 
+            ApplyQuality();
             qualityUp.Text = quality.ToString();
         }
 
         public void QualityDown()
         {
             quality -= 10;
-            if (quality < 0)
-                quality = 0;
+            if (quality < 10)
+                quality = 10;
 
+            ApplyQuality();
             qualityUp.Text = quality.ToString();
         }
 
@@ -452,6 +455,7 @@ namespace FullCameraApp.Droid
 
                 mainLayout = new RelativeLayout(Context);
                 mainLayout.SetBackgroundColor(Color.Black);
+                mainLayout.KeepScreenOn = true;     // 카메라 송신 중 화면 꺼짐 방지
 
                 /////////////////////////////////////////////////////////////////////////////////
                 liveView = new TextureView(Context);
@@ -659,7 +663,8 @@ namespace FullCameraApp.Droid
                     }
                     break;
                 case "MIC":
-                    audiomgr.isOn = true;
+                    // 시청자의 MIC 버튼: 카메라 쪽 음성 송신 켜기/끄기 (기본 켜짐)
+                    avSender.SetAudioEnabled(!avSender.AudioEnabled);
                     break;
             }
 
@@ -701,6 +706,8 @@ namespace FullCameraApp.Droid
         {
             try
             {
+                avSender.Stop();
+
                 camera?.SetPreviewCallbackWithBuffer(null);
                 camera?.StopPreview();
                 camera?.Release();
@@ -756,6 +763,8 @@ namespace FullCameraApp.Droid
                 camera.SetPreviewCallbackWithBuffer(new mPreviewCallback(this));
                 camera.StartPreview();
 
+                StartSender();
+
                 //SetDisplayOrientation();
             }
             catch (Exception ex)
@@ -786,12 +795,13 @@ namespace FullCameraApp.Droid
 
                             currentFacing = Android.Hardware.CameraFacing.Front;
                             cameraId = camIdx;
+                            currentCameraId = camIdx;
                             break;
                         }
                     }
 
                     if (camera == null)
-                        camera = Android.Hardware.Camera.Open();
+                        { camera = Android.Hardware.Camera.Open(); currentCameraId = 0; }
                 }
 
                 if(camera == null)
@@ -808,9 +818,7 @@ namespace FullCameraApp.Droid
                 var aspect = ((decimal)height) / ((decimal)width);
 
                 // Find the preview aspect ratio that is closest to the surface aspect
-                var previewSize = parameters.SupportedPreviewSizes
-                                            .OrderBy(s => Math.Abs(s.Width * s.Height))
-                                            .First();
+                var previewSize = ChoosePreviewSize(parameters);
 
                 //var previewSize = parameters.SupportedPreviewSizes[2];
                 //     mainLayout.LayoutParameters.Height = previewSize.Height;
@@ -824,6 +832,7 @@ namespace FullCameraApp.Droid
                 camera_buffer = new byte[(previewSize.Width * previewSize.Height) * 2];
 
                 parameters.SetPreviewSize(previewSize.Width, previewSize.Height);
+                parameters.PreviewFormat = ImageFormatType.Nv21;
                 camera.SetParameters(parameters);
                 camera.SetPreviewTexture(surface);
                 StartCamera();

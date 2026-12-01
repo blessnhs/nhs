@@ -1,4 +1,4 @@
-// MongoDB.cpp : Defines the functions for the static library.
+Ôªø// MongoDB.cpp : Defines the functions for the static library.
 //
 
 #include "pch.h"
@@ -10,6 +10,7 @@
 #pragma comment(lib, "Rpcrt4.lib")
 
 #include <array>
+#include <memory>
 #include <mutex>
 
 using bsoncxx::builder::stream::close_array;
@@ -21,8 +22,47 @@ using bsoncxx::builder::stream::open_document;
 using bsoncxx::builder::basic::kvp;
 using bsoncxx::builder::basic::make_document;
 
-mongocxx::instance instance{};// don't put inside main 
-mongocxx::pool pool{ mongocxx::uri("mongodb://localhost:27017/?minPoolSize=4&maxPoolSize=8") };
+namespace
+{
+	std::mutex& PoolInitMutex()
+	{
+		static std::mutex mtx;
+		return mtx;
+	}
+
+	std::string& ConfiguredUri()
+	{
+		static std::string uri = "mongodb://localhost:27017/?minPoolSize=4&maxPoolSize=32";
+		return uri;
+	}
+
+	std::unique_ptr<mongocxx::pool>& PoolInstance()
+	{
+		static std::unique_ptr<mongocxx::pool> pool;
+		return pool;
+	}
+
+	mongocxx::pool& GetPool()
+	{
+		static mongocxx::instance instance{};
+
+		std::lock_guard<std::mutex> lock(PoolInitMutex());
+		auto& pool = PoolInstance();
+		if (!pool)
+			pool = std::make_unique<mongocxx::pool>(mongocxx::uri(ConfiguredUri()));
+		return *pool;
+	}
+}
+
+void MongoDB::ConfigurePool(const std::string& uri)
+{
+	if (uri.empty())
+		return;
+
+	std::lock_guard<std::mutex> lock(PoolInitMutex());
+	if (!PoolInstance())
+		ConfiguredUri() = uri;
+}
 
 using namespace std;
 
@@ -36,7 +76,7 @@ using namespace std;
 
 void MongoDB::CreateIndex()
 {
-	//µ∫Òø°º≠«œ±‚∑Œ«‘
+	//ÎîîÎπÑÏóêÏÑúÌïòÍ∏∞Î°úÌï®
 	/*{
 		mongocxx::collection collection = db["ACCOUNT"];
 
@@ -53,12 +93,12 @@ void MongoDB::CreateIndex()
 }
 
 
-	//πˆ¿¸ ¡§∫∏∏¶ ∞°¡Æø¬¥Ÿ.
+	//Î≤ÑÏ†Ñ Ï†ïÎ≥¥Î•º Í∞ÄÏ†∏Ïò®Îã§.
 double MongoDB::ProcedureVersion(int type)
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -87,11 +127,11 @@ double MongoDB::ProcedureVersion(int type)
 }
 
 
-bool MongoDB::IsExistNickName(string name, int64_t Index)
+bool MongoDB::IsExistNickName(const std::string& name, int64_t Index)
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -102,7 +142,7 @@ bool MongoDB::IsExistNickName(string name, int64_t Index)
 			collection.find_one(document{} << "Name" << name << finalize);
 		if (!maybe_result)
 		{
-			//¥–≥◊¿”¿Ã æ¯¥Ÿ.
+			//ÎãâÎÑ§ÏûÑÏù¥ ÏóÜÎã§.
 
 			auto serverQuery = db["ACCOUNT"].update_one(
 				make_document(kvp("INDEX", Index)),
@@ -133,7 +173,7 @@ std::list<tuple<__int64, string, string>> MongoDB::NoticeInfoInfo()
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -175,7 +215,7 @@ std::list<tuple<INT64, string, string>> MongoDB::RegCameraList(int64_t INDEX,int
 
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -204,19 +244,23 @@ std::list<tuple<INT64, string, string>> MongoDB::RegCameraList(int64_t INDEX,int
 
 		return list;
 	}
+	catch (const std::exception& e)
+	{
+		printf("exception RegCameraList: %s\n", e.what());
+		return std::list<tuple<__int64, string, string>>();
+	}
 	catch (...)
 	{
-
-		printf("exception NoticeInfoInfo \n");
+		printf("exception RegCameraList\n");
 		return std::list<tuple<__int64, string, string>>();
 	}
 }
 
-int MongoDB::DeleteCamera(int64_t INDEX, std::string machine_id)
+int MongoDB::DeleteCamera(int64_t INDEX, const std::string& machine_id)
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -226,10 +270,15 @@ int MongoDB::DeleteCamera(int64_t INDEX, std::string machine_id)
 
 		return 0;
 	}
+	catch (const std::exception& e)
+	{
+		printf("exception DeleteCamera: %s\n", e.what());
+		return -1;
+	}
 	catch (...)
 	{
-		printf("exception DeleteAllConcurrentUser \n");
-		return 0;
+		printf("exception DeleteCamera\n");
+		return -1;
 	}
 }
 
@@ -237,7 +286,7 @@ std::list<string> MongoDB::GetPurchaseList(int64_t INDEX)
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -264,19 +313,23 @@ std::list<string> MongoDB::GetPurchaseList(int64_t INDEX)
 
 		return list;
 	}
+	catch (const std::exception& e)
+	{
+		printf("exception GetPurchaseList: %s\n", e.what());
+		return std::list<string>();
+	}
 	catch (...)
 	{
-
-		printf("exception NoticeInfoInfo \n");
+		printf("exception GetPurchaseList\n");
 		return std::list<string>();
 	}
 }
 
-int MongoDB::InsertPurchase(int64_t INDEX, std::string purchase_id)
+int MongoDB::InsertPurchase(int64_t INDEX, const std::string& purchase_id)
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -284,7 +337,7 @@ int MongoDB::InsertPurchase(int64_t INDEX, std::string purchase_id)
 		mongocxx::collection collection = db["PURCHASE"];
 		bsoncxx::stdx::optional<bsoncxx::document::value> maybe_result =
 			collection.find_one(document{} << "INDEX" << INDEX << "PurchaseId" << purchase_id << finalize);
-		if (maybe_result) // ¿ÃπÃ ¡∏¿Á«—¥Ÿ.
+		if (maybe_result) // Ïù¥ÎØ∏ Ï°¥Ïû¨ÌïúÎã§.
 		{
 			return 0;
 		}
@@ -305,10 +358,10 @@ int MongoDB::InsertPurchase(int64_t INDEX, std::string purchase_id)
 				bsoncxx::stdx::optional<mongocxx::result::insert_one> result =
 					collection.insert_one(view);
 
-				// ª˝º∫ Ω«∆–
+				// ÏÉùÏÑ± Ïã§Ìå®
 				if (!result)
 				{
-					printf("fail insert Index %I64d query failed \n", INDEX);
+					printf("fail insert Purchase Index %I64d query failed \n", INDEX);
 
 					return -1;
 				}
@@ -317,18 +370,23 @@ int MongoDB::InsertPurchase(int64_t INDEX, std::string purchase_id)
 		}
 		return 0;
 	}
+	catch (const std::exception& e)
+	{
+		printf("exception InsertPurchase: %s\n", e.what());
+		return -1;
+	}
 	catch (...)
 	{
-		printf("exception ProcedureUserLogin \n");
-		return 0;
+		printf("exception InsertPurchase\n");
+		return -1;
 	}
 }
 
-int MongoDB::RegisterCamera(int64_t INDEX, std::string machine_id, std::string machine_name)
+int MongoDB::RegisterCamera(int64_t INDEX, const std::string& machine_id, const std::string& machine_name)
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -336,7 +394,7 @@ int MongoDB::RegisterCamera(int64_t INDEX, std::string machine_id, std::string m
 		mongocxx::collection collection = db["CAMERA"];
 		bsoncxx::stdx::optional<bsoncxx::document::value> maybe_result =
 			collection.find_one(document{} << "INDEX" << INDEX << "MachineId" << machine_id <<finalize);
-		if (maybe_result) //ƒ´∏ﬁ∂Û∞° ¿ÃπÃ ¡∏¿Á«—¥Ÿ.
+		if (maybe_result) //Ïπ¥Î©îÎùºÍ∞Ä Ïù¥ÎØ∏ Ï°¥Ïû¨ÌïúÎã§.
 		{
 			return 0;
 		}
@@ -358,7 +416,7 @@ int MongoDB::RegisterCamera(int64_t INDEX, std::string machine_id, std::string m
 				bsoncxx::stdx::optional<mongocxx::result::insert_one> result =
 					collection.insert_one(view);
 
-				//ƒ´∏ﬁ∂Û ª˝º∫ Ω«∆–
+				//Ïπ¥Î©îÎùº ÏÉùÏÑ± Ïã§Ìå®
 				if (!result)
 				{
 					printf("fail insert Index %I64d query failed \n", INDEX);
@@ -370,18 +428,23 @@ int MongoDB::RegisterCamera(int64_t INDEX, std::string machine_id, std::string m
 		}
 		return 0;
 	}
+	catch (const std::exception& e)
+	{
+		printf("exception RegisterCamera: %s\n", e.what());
+		return -1;
+	}
 	catch (...)
 	{
-		printf("exception ProcedureUserLogin \n");
-		return 0;
+		printf("exception RegisterCamera\n");
+		return -1;
 	}
 }
 
-int MongoDB::UpdaetQNS(int64_t Index, std::string contents)
+int MongoDB::UpdaetQNS(int64_t Index, const std::string& contents)
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -410,10 +473,15 @@ int MongoDB::UpdaetQNS(int64_t Index, std::string contents)
 
 		return 0;
 	}
+	catch (const std::exception& e)
+	{
+		printf("exception UpdaetQNS: %s\n", e.what());
+		return -1;
+	}
 	catch (...)
 	{
-		printf("exception UpdaetQNS \n");
-		return 0;
+		printf("exception UpdaetQNS\n");
+		return -1;
 	}
 }
 
@@ -421,7 +489,7 @@ std::list<tuple<string, string, string>> MongoDB::PrayList(int count)
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -459,21 +527,25 @@ std::list<tuple<string, string, string>> MongoDB::PrayList(int count)
 
 		return prayList;
 	}
+	catch (const std::exception& e)
+	{
+		printf("exception PrayList: %s\n", e.what());
+		return std::list<tuple<string, string, string>>();
+	}
 	catch (...)
 	{
-
+		printf("exception PrayList\n");
 		return std::list<tuple<string, string, string>>();
-		printf("exception PrayList \n");
 	}
 
 }
 
 
-int MongoDB::UpdaetPray(string name, string contents)
+int MongoDB::UpdaetPray(const std::string& name, const std::string& contents)
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -514,17 +586,22 @@ int MongoDB::UpdaetPray(string name, string contents)
 
 		if (!result)
 		{
-			printf("UpdaetQNS  Index %s query failed \n", name.c_str());
+			printf("UpdaetPray name %s query failed \n", name.c_str());
 
 			return -1;
 		}
 
 		return 0;
 	}
+	catch (const std::exception& e)
+	{
+		printf("exception UpdaetPray: %s\n", e.what());
+		return -1;
+	}
 	catch (...)
 	{
-		printf("exception UpdaetQNS \n");
-		return 0;
+		printf("exception UpdaetPray\n");
+		return -1;
 	}
 }
 
@@ -533,7 +610,7 @@ int	 MongoDB::ProcedureUserLogout(const int64_t id)
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -543,10 +620,15 @@ int	 MongoDB::ProcedureUserLogout(const int64_t id)
 		collection.delete_many(document{} << "INDEX" << id << finalize);
 		return 0;
 	}
+	catch (const std::exception& e)
+	{
+		printf("exception ProcedureUserLogout: %s\n", e.what());
+		return -1;
+	}
 	catch (...)
 	{
-		printf("exception ProcedureUserLogout \n");
-		return 0;
+		printf("exception ProcedureUserLogout\n");
+		return -1;
 	}
 }
 
@@ -554,7 +636,7 @@ int  MongoDB::DeleteAllConcurrentUser()
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -564,10 +646,15 @@ int  MongoDB::DeleteAllConcurrentUser()
 
 		return 0;
 	}
+	catch (const std::exception& e)
+	{
+		printf("exception DeleteAllConcurrentUser: %s\n", e.what());
+		return -1;
+	}
 	catch (...)
 	{
-		printf("exception DeleteAllConcurrentUser \n");
-		return 0;
+		printf("exception DeleteAllConcurrentUser\n");
+		return -1;
 	}
 }
 
@@ -633,7 +720,7 @@ int64_t MongoDB::GetNextIndex()
 {
 	try
 	{
-		auto client = pool.acquire();
+		auto client = GetPool().acquire();
 		auto db = (*client)[default_db_name];
 		return NextIndex(db);
 	}
@@ -644,11 +731,11 @@ int64_t MongoDB::GetNextIndex()
 	}
 }
 
-int		MongoDB::ProcedureUserLogin(std::string google_uid, std::string pwd, std::string& szKey, int& Score, INT64& Index, int& Level)
+int		MongoDB::ProcedureUserLogin(const std::string& google_uid, const std::string& pwd, std::string& szKey, int& Score, INT64& Index, int& Level)
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -656,7 +743,7 @@ int		MongoDB::ProcedureUserLogin(std::string google_uid, std::string pwd, std::s
 		mongocxx::collection collection = db["ACCOUNT"];
 		bsoncxx::stdx::optional<bsoncxx::document::value> maybe_result =
 			collection.find_one(document{} << "GoogleUId" << google_uid << finalize);
-		if (maybe_result) //ƒ≥∏Ø≈Õ∞° ¿ÃπÃ ¡∏¿Á«—¥Ÿ.
+		if (maybe_result) //Ï∫êÎ¶≠ÌÑ∞Í∞Ä Ïù¥ÎØ∏ Ï°¥Ïû¨ÌïúÎã§.
 		{
 			auto passwd = maybe_result->view()["Pwd"];
 			if (passwd.get_utf8().value.data() != pwd)
@@ -698,7 +785,7 @@ int		MongoDB::ProcedureUserLogin(std::string google_uid, std::string pwd, std::s
 				bsoncxx::stdx::optional<mongocxx::result::insert_one> result =
 					collection.insert_one(view);
 
-				//ƒ≥∏Ø≈Õ ª˝º∫ Ω«∆–
+				//Ï∫êÎ¶≠ÌÑ∞ ÏÉùÏÑ± Ïã§Ìå®
 				if (!result)
 				{
 					printf("fail insert ACCOUNT  Index %I64d query failed \n", Index);
@@ -710,10 +797,12 @@ int		MongoDB::ProcedureUserLogin(std::string google_uid, std::string pwd, std::s
 				{
 					UUID id1;
 					UuidCreate(&id1);
-					char* tmp;
-					UuidToStringA(&id1, (RPC_CSTR*)&tmp);
-
-					szKey = (char*)tmp;
+					char* tmp = nullptr;
+					if (UuidToStringA(&id1, (RPC_CSTR*)&tmp) == RPC_S_OK && tmp != nullptr)
+					{
+						szKey = tmp;
+						RpcStringFreeA((RPC_CSTR*)&tmp);
+					}
 
 					mongocxx::collection collection2 = db["CONCURRENTUSER"];
 
@@ -751,11 +840,11 @@ int		MongoDB::ProcedureUserLogin(std::string google_uid, std::string pwd, std::s
 }
 
 
-int MongoDB::CreateRoom(string room_name, INT64& user_id, string user_name)
+int MongoDB::CreateRoom(const std::string& room_name, INT64 user_id, const std::string& user_name)
 {
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -781,7 +870,7 @@ int MongoDB::CreateRoom(string room_name, INT64& user_id, string user_name)
 		bsoncxx::stdx::optional<mongocxx::result::insert_one> result =
 			room_collection.insert_one(view);
 
-		//πÊ ª˝º∫ Ω«∆–
+		//Î∞© ÏÉùÏÑ± Ïã§Ìå®
 		if (!result)
 		{
 			printf("fail insert ACCOUNT  Index %I64d query failed \n", user_id);
@@ -803,7 +892,7 @@ int MongoDB::CreateRoom(string room_name, INT64& user_id, string user_name)
 
 			bsoncxx::stdx::optional<mongocxx::result::insert_one> result = user_collection.insert_one(view);
 
-			//¿Ø¿˙ ª˝º∫ Ω«∆–
+			//Ïú†Ï†Ä ÏÉùÏÑ± Ïã§Ìå®
 			if (!result)
 			{
 				printf("fail insert ACCOUNT  Index %I64d query failed \n", user_id);
@@ -812,12 +901,17 @@ int MongoDB::CreateRoom(string room_name, INT64& user_id, string user_name)
 			}
 		}
 
-		return rooom_index;
+		return static_cast<int>(rooom_index);
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception CreateRoom: %s\n", e.what());
+		return -1;
 	}
 	catch (...)
 	{
-		printf("exception ProcedureUserLogin \n");
-		return 0;
+		printf("exception CreateRoom\n");
+		return -1;
 	}
 }
 
@@ -830,12 +924,12 @@ namespace
 	}
 }
 
-int MongoDB::EnterRoom(int room_id, INT64& user_id, string user_name)
+int MongoDB::EnterRoom(int room_id, INT64 user_id, const std::string& user_name)
 {
 	std::lock_guard<std::mutex> lock(RoomMembershipLock(room_id));
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -843,7 +937,7 @@ int MongoDB::EnterRoom(int room_id, INT64& user_id, string user_name)
 		mongocxx::collection room_collection = db["ROOMS"];
 		bsoncxx::stdx::optional<bsoncxx::document::value> maybe_result =
 			room_collection.find_one(document{} << "RoomId" << room_id << finalize);
-		if (!maybe_result) //πÊ¿Ã æ¯¥Ÿ.
+		if (!maybe_result) //Î∞©Ïù¥ ÏóÜÎã§.
 		{
 			return -1;
 		}
@@ -852,7 +946,7 @@ int MongoDB::EnterRoom(int room_id, INT64& user_id, string user_name)
 			mongocxx::collection user_collection = db["ROOM_USERS"];
 			bsoncxx::stdx::optional<bsoncxx::document::value> maybe_result =
 				user_collection.find_one(document{} << "UserId" << user_id << finalize);
-			if (maybe_result) //¿ÃπÃ ¿Ø¿˙∞° ¿÷¥Ÿ.
+			if (maybe_result) //Ïù¥ÎØ∏ Ïú†Ï†ÄÍ∞Ä ÏûàÎã§.
 			{
 				return 0;
 			}
@@ -873,7 +967,7 @@ int MongoDB::EnterRoom(int room_id, INT64& user_id, string user_name)
 				bsoncxx::stdx::optional<mongocxx::result::insert_one> result =
 					user_collection.insert_one(view);
 
-				//¿Ø¿˙ ª˝º∫ Ω«∆–
+				//Ïú†Ï†Ä ÏÉùÏÑ± Ïã§Ìå®
 				if (!result)
 				{
 					printf("fail insert ACCOUNT  Index %I64d query failed \n", user_id);
@@ -891,12 +985,12 @@ int MongoDB::EnterRoom(int room_id, INT64& user_id, string user_name)
 	}
 }
 
-int MongoDB::LeaveRoom(int room_id, INT64 user_id, string user_name)
+int MongoDB::LeaveRoom(int room_id, INT64 user_id, const std::string& user_name)
 {
 	std::lock_guard<std::mutex> lock(RoomMembershipLock(room_id));
 	try
 	{
-		auto _client = pool.acquire();
+		auto _client = GetPool().acquire();
 		mongocxx::client& client = *_client;
 
 		auto db = client[default_db_name];
@@ -904,7 +998,7 @@ int MongoDB::LeaveRoom(int room_id, INT64 user_id, string user_name)
 		mongocxx::collection room_collection = db["ROOMS"];
 		bsoncxx::stdx::optional<bsoncxx::document::value> maybe_result =
 			room_collection.find_one(document{} << "RoomId" << room_id << finalize);
-		if (!maybe_result) //πÊ¿Ã æ¯¥Ÿ.
+		if (!maybe_result) //Î∞©Ïù¥ ÏóÜÎã§.
 		{
 			return -1;
 		}
@@ -919,7 +1013,7 @@ int MongoDB::LeaveRoom(int room_id, INT64 user_id, string user_name)
 				mongocxx::collection user_collection = db["ROOM_USERS"];
 				bsoncxx::stdx::optional<bsoncxx::document::value> maybe_result =
 					user_collection.find_one(document{} << "RoomId" << room_id << finalize);
-				if (!maybe_result) //πÊø° ¥ı¿ÃªÛ ¿Ø¿˙∞° æ¯¥Ÿ.
+				if (!maybe_result) //Î∞©Ïóê ÎçîÏù¥ÏÉÅ Ïú†Ï†ÄÍ∞Ä ÏóÜÎã§.
 				{
 					mongocxx::collection user_collection = db["ROOMS"];
 					user_collection.delete_many(document{} << "RoomId" << room_id << finalize);
@@ -936,40 +1030,46 @@ int MongoDB::LeaveRoom(int room_id, INT64 user_id, string user_name)
 	}
 }
 
-int MongoDB::AddRoomMessage(int room_id, INT64 user_id, string user_name, string msg, string time)
+int MongoDB::AddRoomMessage(int room_id, INT64 user_id, const std::string& user_name, const std::string& msg, const std::string& time)
 {
-	///////////////////////////////////////////////////////////
-	///////user insert 
-
-	auto _client = pool.acquire();
-	mongocxx::client& client = *_client;
-
-	auto db = client[default_db_name];
-
-	mongocxx::collection room_collection = db["ROOM_MSG"];
-
-	auto builder = bsoncxx::builder::stream::document{};
-	bsoncxx::document::value doc_value = builder
-		<< "UserId" << user_id
-		<< "Name" << user_name
-		<< "RoomId" << room_id
-		<< "Time" << time
-		<< "Msg" << msg
-		<< bsoncxx::builder::stream::finalize;
-
-	bsoncxx::document::view view = doc_value.view();
-
-	bsoncxx::stdx::optional<mongocxx::result::insert_one> result =
-		room_collection.insert_one(view);
-
-
-	if (!result)
+	try
 	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
 
+		auto db = client[default_db_name];
+
+		mongocxx::collection room_collection = db["ROOM_MSG"];
+
+		auto builder = bsoncxx::builder::stream::document{};
+		bsoncxx::document::value doc_value = builder
+			<< "UserId" << user_id
+			<< "Name" << user_name
+			<< "RoomId" << room_id
+			<< "Time" << time
+			<< "Msg" << msg
+			<< bsoncxx::builder::stream::finalize;
+
+		bsoncxx::document::view view = doc_value.view();
+
+		bsoncxx::stdx::optional<mongocxx::result::insert_one> result =
+			room_collection.insert_one(view);
+
+		if (!result)
+			return -1;
+
+		return 0;
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception AddRoomMessage: %s\n", e.what());
 		return -1;
 	}
-
-	return 0;
+	catch (...)
+	{
+		printf("exception AddRoomMessage\n");
+		return -1;
+	}
 }
 
 
@@ -977,34 +1077,43 @@ std::list<tuple<__int64, string, int, string, string>> MongoDB::LoadRoomMessage(
 {
 	std::list<tuple<__int64, string, int, string, string>> list;
 
-	auto _client = pool.acquire();
-	mongocxx::client& client = *_client;
-
-	auto db = client[default_db_name];
-
-	auto collection = db["ROOM_MSG"];
-
-	auto order = bsoncxx::builder::stream::document{} << "Time" << -1 << bsoncxx::builder::stream::finalize;
-
-	auto opts = mongocxx::options::find{};
-	opts.sort(order.view());
-	opts.limit(count);
-
-	auto cursor = collection.find({}, opts);
-
-	int irank = 1;
-
-	for (auto doc : cursor)
+	try
 	{
-		auto userid = doc["UserId"].get_int64().value;
-		auto name = doc["Name"].get_utf8().value;
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
 
-		auto room_id = doc["RoomId"].get_int32().value;
+		auto db = client[default_db_name];
 
-		auto time = doc["Time"].get_utf8().value;
-		auto msg = doc["Msg"].get_utf8().value;
+		auto collection = db["ROOM_MSG"];
 
-		list.push_back(tuple<__int64, string, int, string, string>(userid, name, room_id, time, msg));
+		auto order = bsoncxx::builder::stream::document{} << "Time" << -1 << bsoncxx::builder::stream::finalize;
+
+		auto opts = mongocxx::options::find{};
+		opts.sort(order.view());
+		opts.limit(count);
+
+		auto cursor = collection.find({}, opts);
+
+		for (auto doc : cursor)
+		{
+			auto userid = doc["UserId"].get_int64().value;
+			auto name = doc["Name"].get_utf8().value;
+
+			auto loaded_room_id = doc["RoomId"].get_int32().value;
+
+			auto time = doc["Time"].get_utf8().value;
+			auto msg = doc["Msg"].get_utf8().value;
+
+			list.push_back(tuple<__int64, string, int, string, string>(userid, name, loaded_room_id, time, msg));
+		}
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception LoadRoomMessage: %s\n", e.what());
+	}
+	catch (...)
+	{
+		printf("exception LoadRoomMessage\n");
 	}
 
 	return list;
@@ -1040,24 +1149,33 @@ std::list<tuple<int, string, string>> MongoDB::LoadRooms(int count)
 {
 	std::list<tuple<int, string, string>> list;
 
-	auto _client = pool.acquire();
-	mongocxx::client& client = *_client;
-
-	auto db = client[default_db_name];
-
-	auto collection = db["ROOMS"];
-
-	auto cursor = collection.find({});
-
-	int irank = 1;
-
-	for (auto doc : cursor)
+	try
 	{
-		auto name = doc["Name"].get_utf8().value;
-		auto room_id = doc["RoomId"].get_int64().value;
-		auto pwd = doc["Pwd"].get_utf8().value;
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
 
-		list.push_back(tuple<int, string, string>(room_id, name, pwd));
+		auto db = client[default_db_name];
+
+		auto collection = db["ROOMS"];
+
+		auto cursor = collection.find({});
+
+		for (auto doc : cursor)
+		{
+			auto name = doc["Name"].get_utf8().value;
+			auto room_id = doc["RoomId"].get_int64().value;
+			auto pwd = doc["Pwd"].get_utf8().value;
+
+			list.push_back(tuple<int, string, string>(static_cast<int>(room_id), name, pwd));
+		}
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception LoadRooms: %s\n", e.what());
+	}
+	catch (...)
+	{
+		printf("exception LoadRooms\n");
 	}
 
 	return list;

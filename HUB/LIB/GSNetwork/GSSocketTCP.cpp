@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+ï»¿#include "StdAfx.h"
 #include "GSSocketTCP.h"
 #include "zip.h"
 #include "lzf.h"
@@ -36,8 +36,8 @@ BOOL GSSocketTCP::GetPeerInfo(LPSTR szAddr, unsigned short &usPort)
 		auto error = GetLastError();
 		return false;
 	}
-	if(szAddr != NULL) {
-		strcpy((char*)szAddr, inet_ntoa(addr.sin_addr));
+	if (szAddr != NULL) {
+		inet_ntop(AF_INET, &addr.sin_addr, szAddr, INET_ADDRSTRLEN);
 		usPort = ntohs(addr.sin_port);
 	}
 	return TRUE;
@@ -107,12 +107,12 @@ BOOL GSSocketTCP::InitializeReadForIocp(VOID)
 
 BOOL			GSSocketTCP::ReadForIocp(BYTE* PacketBuffer, DWORD DataLength,DWORD RemainLength,DWORD MaxPacketBufferSize)
 {
-	//m_Buffer ÀÌ¹ø¿¡ ÀÐÀº ¹öÆÛ
-	//m_PacketBuffer ´©Àû ¹öÆÛ
+	//m_Buffer ì´ë²ˆì— ì½ì€ ë²„í¼
+	//m_PacketBuffer ëˆ„ì  ë²„í¼
 
 
-	// [LOCKFIX2] ¶ô Á¦°Å: ¼ÒÄÏ¸¶´Ù ÁøÇà ÁßÀÎ WSARecv´Â 1°³»ÓÀÌ¶ó m_ReceiveBuffer´Â ÀÌ ¿Ï·á¸¦ Ã³¸®ÇÏ´Â ¿öÄ¿¸¸ Á¢±ÙÇÑ´Ù.
-	// m_Socket È®ÀÎÀº Á¤º¸¿ë(ÇÚµé·Î I/O¸¦ °ÉÁö ¾ÊÀ½)ÀÌ¶ó ¶ô ¾øÀÌ ÀÐ¾îµµ µÈ´Ù.
+	// [LOCKFIX2] ë½ ì œê±°: ì†Œì¼“ë§ˆë‹¤ ì§„í–‰ ì¤‘ì¸ WSARecvëŠ” 1ê°œë¿ì´ë¼ m_ReceiveBufferëŠ” ì´ ì™„ë£Œë¥¼ ì²˜ë¦¬í•˜ëŠ” ì›Œì»¤ë§Œ ì ‘ê·¼í•œë‹¤.
+	// m_Socket í™•ì¸ì€ ì •ë³´ìš©(í•¸ë“¤ë¡œ I/Oë¥¼ ê±¸ì§€ ì•ŠìŒ)ì´ë¼ ë½ ì—†ì´ ì½ì–´ë„ ëœë‹¤.
 
 	if (!m_Socket)
 		return FALSE;
@@ -177,7 +177,7 @@ BOOL			GSSocketTCP::ReadForEventSelect(BYTE *Data, DWORD &DataLength)
 
 }
 
-// [LOCKFIX] BOOL ÇÏ³ª¸¦ ÀÐ°í ¾²´Â µ¥ ¶ôÀº °úÇÔ -> Interlocked
+// [LOCKFIX] BOOL í•˜ë‚˜ë¥¼ ì½ê³  ì“°ëŠ” ë° ë½ì€ ê³¼í•¨ -> Interlocked
 VOID GSSocketTCP::SetConnected(BOOL bConnected)
 {
 	InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_bConnected), (LONG)bConnected);

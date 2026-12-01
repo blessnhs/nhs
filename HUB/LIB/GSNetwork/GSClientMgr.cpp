@@ -1,8 +1,9 @@
-#include "StdAfx.h"
+ï»¿#include "StdAfx.h"
 #include "GSClientMgr.h"
 #include "GSServer.h"
 #include "ConsoleHelper.h"
 #include <boost/make_shared.hpp>
+#include <climits>
 #include "GSAllocator.h"
 
 extern atomic<int>		DebugCount;
@@ -10,7 +11,6 @@ extern atomic<int>		ConnectCount;
 extern atomic<int>		DisConnectCount;
 
 atomic<int>				NewConnectount = 0;
-static std::atomic<unsigned long long> ReusedClientIds{0};
 
 namespace GSNetwork	{	namespace GSClientMgr	{
 
@@ -23,21 +23,42 @@ GSClientMgr::~GSClientMgr(void)
 {
 }
 
+std::vector<GSCLIENT_PTR> GSClientMgr::SnapshotClients()
+{
+	std::vector<GSCLIENT_PTR> clients;
+	ReadLockGuard lock(m_ClientsLock);
+	clients.reserve(m_Clients.size());
+	for (const auto& kv : m_Clients)
+	{
+		if (kv.second != NULL)
+			clients.push_back(kv.second);
+	}
+	return clients;
+}
+
 VOID GSClientMgr::AllCloseSocket()
 {
-	for (auto& kv : m_Clients)
+	std::vector<GSCLIENT_PTR> clients = SnapshotClients();
+	for (const auto& client : clients)
 	{
-		// [LOCKFIX] °ª(shared_ptr)Àº ´Ù¸¥ ½º·¹µå°¡ DelClient()¿¡¼­ µ¿½Ã¿¡ ¹Ù²Ü ¼ö ÀÖÀ¸¹Ç·Î atomic_load·Î º¹»çÇØ¼­ »ç¿ë
-		GSCLIENT_PTR client = boost::atomic_load(&kv.second);
-		if (client == NULL)
-		{
-			continue;
-		}
-
 		if (client->GetConnected())
 		{
-				// [FIX3] ÀÌÀü: pServer->Close(client->GetTCPSocket()->GetSocket()) -> ¶ô ¾øÀÌ ÇÚµéÀ» ´ÝÀ½
-				client->Close();
+			// [FIX3] ì´ì „: pServer->Close(client->GetTCPSocket()->GetSocket()) -> ë½ ì—†ì´ í•¸ë“¤ì„ ë‹«ìŒ
+			client->Close();
+		}
+	}
+}
+
+VOID GSClientMgr::CloseClientsByPair(INT64 pairId)
+{
+	std::vector<GSCLIENT_PTR> clients = SnapshotClients();
+	for (const auto& client : clients)
+	{
+		if (client->GetClientType() == ClientType::CLIENT &&
+			client->GetConnected() &&
+			client->GetPair() == pairId)
+		{
+			client->Close();
 		}
 	}
 }
@@ -48,7 +69,10 @@ VOID GSClientMgr::CheckAliveTime()
 	GSServer::GSServer* pServer = (GSServer::GSServer*)m_GSServer;
 
 	int debug_null_cnt = 0;
-	int connection_cnt = 0;
+	int userTotal = 0;
+	int userConnected = 0;
+	int serverProxyTotal = 0;
+	int serverProxyConnected = 0;
 	int registered = 0;
 	int acceptWaiting = 0;
 	int udpSockets = 0;
@@ -59,10 +83,9 @@ VOID GSClientMgr::CheckAliveTime()
 	long long pendingReads = 0;
 	long long pendingWrites = 0;
 
-	for (auto& kv : m_Clients)
+	std::vector<GSCLIENT_PTR> clients = SnapshotClients();
+	for (const auto& client : clients)
 	{
-		// [LOCKFIX] atomic_load·Î º¹»ç (DelClient¿ÍÀÇ shared_ptr °æÀï ¹æÁö)
-		GSCLIENT_PTR client = boost::atomic_load(&kv.second);
 		if (client == NULL)
 		{
 			debug_null_cnt++;
@@ -70,6 +93,8 @@ VOID GSClientMgr::CheckAliveTime()
 		}
 
 		++registered;
+		const bool isServerClient = (client->GetClientType() == ClientType::SERVER_CLIENT);
+		const bool isConnected = (client->GetConnected() != FALSE);
 		auto* tcp = client->GetTCPSocket().get();
 		auto* udp = client->GetUDPSocket().get();
 		auto* socket = tcp ? static_cast<GSNetwork::GSSocket::GSSocket*>(tcp)
@@ -80,15 +105,27 @@ VOID GSClientMgr::CheckAliveTime()
 			udp->LogReceiveStats();
 			udp->TryRestoreIocpRead();
 		}
+		else if (isServerClient)
+		{
+			++serverProxyTotal;
+			if (isConnected)
+				++serverProxyConnected;
+		}
+		else
+		{
+			++userTotal;
+			if (isConnected)
+				++userConnected;
+		}
 		if (socket)
 		{
 			const int accepts = socket->m_OLP_REMAIN_COUNT_ACC.load(std::memory_order_relaxed);
 			const int reads = socket->m_OLP_REMAIN_COUNT_REC.load(std::memory_order_relaxed);
 			const int writes = socket->m_OLP_REMAIN_COUNT_SND.load(std::memory_order_relaxed);
 
-			if (tcp && accepts > 0 && !client->GetConnected())
+			if (tcp && !isServerClient && accepts > 0 && !isConnected)
 				++acceptWaiting;
-			if (tcp && !client->GetConnected() && accepts == 0)
+			if (tcp && !isServerClient && !isConnected && accepts == 0)
 				++disconnectedWithoutAccept;
 			if (accepts < 0 || reads < 0 || writes < 0)
 			{
@@ -121,24 +158,22 @@ VOID GSClientMgr::CheckAliveTime()
 					
 					if(client->m_TryCloseCount > 1)
 					{
-						//ÀÌ ÄÚµå´Â »ç½Ç»ó µé¿À¸é ¾ÈµÈ´Ù.
+						//ì´ ì½”ë“œëŠ” ì‚¬ì‹¤ìƒ ë“¤ì˜¤ë©´ ì•ˆëœë‹¤.
 						//client->OnDisconnect(client.second, true);
 					}
 					else if(client->m_TryCloseCount == 1)
 					{
-						//¿©±â¼­ ¼­¹ö¿¡¼­ ±×³É closeÇÏ¸é ¹«ÇÑ ¹«ÇÁ ondisconnect-> close ¹Ýº¹ÀÌ¶ó ÀÌ·±½ÄÀ¸·Î iocp¿¡¼­ °¨ÁöÇÏ°Ú²û ÇØÁØ´Ù.
-						// [LOCKFIX] ÀÌÀü: Áö¿ª(½ºÅÃ) ¹è¿­ byte data[2]¸¦ ºñµ¿±â WSASend·Î º¸³¿
-						//  -> ÇÔ¼ö°¡ ³¡³ª¸é ¹öÆÛ°¡ »ç¶óÁö´Âµ¥ Ä¿³ÎÀº ¾ÆÁ÷ ±× ÁÖ¼Ò¸¦ ÀÐÀ» ¼ö ÀÖÀ½.
-						//  -> ¼Û½Å Å¥¿¡µµ ³ÖÁö ¾Ê¾Æ¼­ ¿Ï·á ½Ã WriteComplete()°¡ ´Ù¸¥ ¼Û½Å ¹öÆÛ¸¦ popÇØ¼­ ÇØÁ¦ÇÔ.
-						// º¯°æ: Èü¿¡ º¹»çÇÏ°í ¼Û½Å Å¥¿¡ µî·ÏÇÏ´Â WriteRaw() »ç¿ë (µ¿ÀÛÀº µ¿ÀÏÇÏ°Ô 1¹ÙÀÌÆ® ¼Û½Å)
+						//ì—¬ê¸°ì„œ ì„œë²„ì—ì„œ ê·¸ëƒ¥ closeí•˜ë©´ ë¬´í•œ ë¬´í”„ ondisconnect-> close ë°˜ë³µì´ë¼ ì´ëŸ°ì‹ìœ¼ë¡œ iocpì—ì„œ ê°ì§€í•˜ê² ë” í•´ì¤€ë‹¤.
+						// [LOCKFIX] ì´ì „: ì§€ì—­(ìŠ¤íƒ) ë°°ì—´ byte data[2]ë¥¼ ë¹„ë™ê¸° WSASendë¡œ ë³´ëƒ„
+						//  -> í•¨ìˆ˜ê°€ ëë‚˜ë©´ ë²„í¼ê°€ ì‚¬ë¼ì§€ëŠ”ë° ì»¤ë„ì€ ì•„ì§ ê·¸ ì£¼ì†Œë¥¼ ì½ì„ ìˆ˜ ìžˆìŒ.
+						//  -> ì†¡ì‹  íì—ë„ ë„£ì§€ ì•Šì•„ì„œ ì™„ë£Œ ì‹œ WriteComplete()ê°€ ë‹¤ë¥¸ ì†¡ì‹  ë²„í¼ë¥¼ popí•´ì„œ í•´ì œí•¨.
+						// ë³€ê²½: íž™ì— ë³µì‚¬í•˜ê³  ì†¡ì‹  íì— ë“±ë¡í•˜ëŠ” WriteRaw() ì‚¬ìš© (ë™ìž‘ì€ ë™ì¼í•˜ê²Œ 1ë°”ì´íŠ¸ ì†¡ì‹ )
 						byte data[1] = { 0 };
 						client->GetTCPSocket()->WriteRaw(data, 1);
 //						pServer->Close(client->GetTCPSocket()->GetSocket());
 					}
 				}
 			}
-
-			connection_cnt++;
 		}
 	}
 
@@ -154,7 +189,7 @@ VOID GSClientMgr::CheckAliveTime()
 
 			int Diff = SYSTime - ClientTime;
 
-			//1ºÐ ³ÑÀ¸¸é ±×³É »èÁ¦ÇÑ´Ù.
+			//1ë¶„ ë„˜ìœ¼ë©´ ê·¸ëƒ¥ ì‚­ì œí•œë‹¤.
 			if ((ClientTime < SYSTime && count == 0) || (Diff > (1000 * 60 * 1)))
 			{
 				if (DelClient(client->GetId()) == FALSE)
@@ -172,7 +207,7 @@ VOID GSClientMgr::CheckAliveTime()
 		}
 	}
 
-	//´Ù½Ã ³Ö´Â´Ù.  ¤Ð¤Ð
+	//ë‹¤ì‹œ ë„£ëŠ”ë‹¤.  ã… ã… 
 	for (int i = 0; i < m_ReInsert_Queue.unsafe_size(); i++)
 	{
 		GSCLIENT_PTR client;
@@ -188,22 +223,26 @@ VOID GSClientMgr::CheckAliveTime()
 	const auto trackedWrites = pServer->GetPendingWriteCount();
 	const int poolInUse = ALLOCATOR.GetOutstandingAllocations<GSClient>();
 
-	char msg[384];
+	char msg[512];
 	sprintf_s(msg, sizeof(msg),
-		"[Sessions] Connected=%d Registered=%d AcceptWaiting=%d UDP=%d LiveObjects=%d"
-		" RemovedStillLive=%d RemoveQueueEmpty=%s EmptySlots=%d"
-		" | Totals: Accept=%d AcceptSlotsRequested=%d Disconnect=%d\n",
-		connection_cnt, registered, acceptWaiting, udpSockets, live, lifetime.RemovedStillLive,
-		removeQueueEmpty ? "yes" : "no", debug_null_cnt, ConnectCount.load(), NewConnectount.load(), DisConnectCount.load());
+		"[Sessions] User(Conn=%d/%d, Wait=%d) | ServerProxy(Conn=%d/%d) | UDP=%d | TotalReg=%d"
+		" | Live=%d RemovedLive=%d RemoveQEmpty=%s EmptySlots=%d"
+		" | Totals: Accept=%d SlotsReq=%d Disconn=%d\n",
+		userConnected, userTotal, acceptWaiting,
+		serverProxyConnected, serverProxyTotal,
+		udpSockets, registered,
+		live, lifetime.RemovedStillLive,
+		removeQueueEmpty ? "yes" : "no", debug_null_cnt,
+		ConnectCount.load(), NewConnectount.load(), DisConnectCount.load());
 	ConsoleHelper::DebugConsoleString(0, msg);
 	SYSLOG().Write("%s", msg);
 
 	SYSLOG().Write(
 		"[GSClient/lifetime] Created=%llu Destroyed=%llu PeakLive=%d PoolInUse=%d"
-		" RemovedFromMap=%llu RemovedStillLive=%d IdsReused=%llu IdsRetiredWithPendingIO=%llu\n",
+		" RemovedFromMap=%llu RemovedStillLive=%d IdsRetiredWithPendingIO=%llu\n",
 		lifetime.Created, lifetime.Destroyed, lifetime.PeakLive, poolInUse,
 		lifetime.RemovedFromMap, lifetime.RemovedStillLive,
-		ReusedClientIds.load(std::memory_order_relaxed), lifetime.IdsRetiredWithPendingIo);
+		lifetime.IdsRetiredWithPendingIo);
 	SYSLOG().Write(
 		"[GSClient/io] RegisteredPending: Accept=%lld Read=%lld Write=%lld"
 		" | IOCPTrackedWrites=%zu ClientsWithNegativeCounters=%d\n",
@@ -217,13 +256,11 @@ int GSClientMgr::GetActiveSocketCount()
 {
 	int count = 0;
 
-	for (auto& kv : m_Clients)
+	std::vector<GSCLIENT_PTR> clients = SnapshotClients();
+	for (const auto& client : clients)
 	{
-		GSCLIENT_PTR client = boost::atomic_load(&kv.second);	// [LOCKFIX]
 		if (client == NULL)
-		{
 			continue;
-		}
 
 		if (client->GetConnected() == FALSE)
 			continue;
@@ -236,50 +273,51 @@ int GSClientMgr::GetActiveSocketCount()
 
 int GSClientMgr::IncClientId()
 {
-	static atomic<int> intAtomic = 0;
-
-	int idx = intAtomic.fetch_add(1);         
-
-	return idx;
+	static std::atomic<int> intAtomic{0};
+	int current = intAtomic.load(std::memory_order_relaxed);
+	for (;;)
+	{
+		const int next = (current == INT_MAX) ? 1 : (current + 1);
+		if (intAtomic.compare_exchange_weak(current, next, std::memory_order_relaxed))
+			return current;
+	}
 }
 
 
 GSCLIENT_PTR GSClientMgr::GetClient(int id)
 {
+	ReadLockGuard lock(m_ClientsLock);
 	auto find = m_Clients.find(id);
 	if (find == m_Clients.end())
 		return NULL;
 
-	// [LOCKFIX] ÀÌÀü: find ÈÄ operator[]·Î ÇÑ ¹ø ´õ Á¶È¸ + °ª º¹»ç°¡ DelClientÀÇ ´ëÀÔ°ú °æÀï
-	return boost::atomic_load(&find->second);
-
+	return find->second;
 }
 
 BOOL GSClientMgr::AddClient(GSCLIENT_PTR newclient)
 {
+	if (newclient == NULL)
+		return FALSE;
+
+	newclient->m_GSServer = this->m_GSServer;	// [LOCKFIX] ë‹¤ë¥¸ ìŠ¤ë ˆë“œì— ë³´ì´ê¸° ì „ì— ë¨¼ì € ì„¤ì •
+
+	WriteLockGuard lock(m_ClientsLock);
 	auto find = m_Clients.find(newclient->GetId());
-	if (find != m_Clients.end())
-	{
-		if (boost::atomic_load(&find->second) != NULL)
-			printf("alert add client id is exist\n");
-	}
+	if (find != m_Clients.end() && find->second != NULL)
+		printf("alert add client id is exist\n");
 
-	newclient->m_GSServer = this->m_GSServer;	// [LOCKFIX] ´Ù¸¥ ½º·¹µå¿¡ º¸ÀÌ±â Àü¿¡ ¸ÕÀú ¼³Á¤
-
-	boost::atomic_store(&m_Clients[newclient->GetId()], newclient);	// [LOCKFIX]
-
-
+	m_Clients[newclient->GetId()] = newclient;
 	return TRUE;
 }
 
 BOOL GSClientMgr::BookDelClient(int id)
 {
-	GSCLIENT_PTR client = GetClient(id);	// [LOCKFIX] ÀÓ½Ã °´Ã¼¸¦ ºñconst ÂüÁ¶·Î ¹Þ´ø ÄÚµå Á¤¸®
+	GSCLIENT_PTR client = GetClient(id);	// [LOCKFIX] ìž„ì‹œ ê°ì²´ë¥¼ ë¹„const ì°¸ì¡°ë¡œ ë°›ë˜ ì½”ë“œ ì •ë¦¬
 
 	if (client == NULL)
 		return FALSE;
 
-	//»èÁ¦ Ã³¸®´Â 5ÃÊÈÄ¿¡ ÀÏ°ý·ÎÃ³¸®ÇÑ´Ù. 
+	//ì‚­ì œ ì²˜ë¦¬ëŠ” 5ì´ˆí›„ì— ì¼ê´„ë¡œì²˜ë¦¬í•œë‹¤. 
 	client->m_DeleteTime = GetTickCount() + 5000;
 	m_Remove_Queue.push(client);
 	
@@ -289,41 +327,27 @@ BOOL GSClientMgr::BookDelClient(int id)
 
 BOOL GSClientMgr::DelClient(int id)
 {
-	// [LOCKFIX] ´Ù¸¥ ½º·¹µå°¡ °°Àº °ªÀ» ÀÐ´Â ÁßÀÏ ¼ö ÀÖÀ¸¹Ç·Î atomic_store
-	// (concurrent_unordered_mapÀº »ðÀÔ/Á¶È¸¸¸ ½º·¹µå ¾ÈÀüÇÏ°í °ª °´Ã¼ÀÇ ´ëÀÔÀº º¸È£ÇÏÁö ¾Ê´Â´Ù)
-	auto removed = boost::atomic_exchange(&m_Clients[id], GSCLIENT_PTR());
+	GSCLIENT_PTR removed;
+	{
+		WriteLockGuard lock(m_ClientsLock);
+		auto iter = m_Clients.find(id);
+		if (iter != m_Clients.end())
+		{
+			removed = std::move(iter->second);
+			m_Clients.erase(iter);
+		}
+	}
 	if (removed)
 		removed->MarkRemovedFromMap();
 
 	return TRUE;
 }
 
-int GSClientMgr::PopRecycleId()
-{
-	//¸¸¹øºÎÅÍ 
-	if (m_Reycle_Id_Queue.unsafe_size() < 10000)
-		return -1;
 
-	int id;
-	if (m_Reycle_Id_Queue.try_pop(id) == true)
-	{
-		ReusedClientIds.fetch_add(1, std::memory_order_relaxed);
-		return id;
-	}
-
-	return -1;
-}
-
-void GSClientMgr::InsertRecycleId(int _id)
-{
-	m_Reycle_Id_Queue.push(_id);
-}
-
-
-//¸ðµç ¹®Á¦ÀÇ ¹ß´Ü
-//listen(backlog)¼ö¸¸Å­ Á¢¼Ó°¡´ÉÇÏ°í °Å±â¼­ °¨¼Ò (iocp¿¡¼­ ¶³¾îÁö´Âdisconnect¸¸Å­ acceptex¸¦ ÇØÁÖ¸éµò´Ù.)
-//ÀÓÀÇ·Î ÄÝÇÑ disconnect¿¡¼­ Àß¸øÇØÁá´Ù°¡´Â time_wait close_wait°°Àº tcp 4hand shake»ó¿¡¼­ close_waitÀÌ ³²°ÔµÈ´Ù.)
-//Á¢¼Ó ¹× Á¾·á´Â µüµü ¸ÂÃçÁà¾ß ÇÑ´Ù.
+//ëª¨ë“  ë¬¸ì œì˜ ë°œë‹¨
+//listen(backlog)ìˆ˜ë§Œí¼ ì ‘ì†ê°€ëŠ¥í•˜ê³  ê±°ê¸°ì„œ ê°ì†Œ (iocpì—ì„œ ë–¨ì–´ì§€ëŠ”disconnectë§Œí¼ acceptexë¥¼ í•´ì£¼ë©´ë”˜ë‹¤.)
+//ìž„ì˜ë¡œ ì½œí•œ disconnectì—ì„œ ìž˜ëª»í•´ì¤¬ë‹¤ê°€ëŠ” time_wait close_waitê°™ì€ tcp 4hand shakeìƒì—ì„œ close_waitì´ ë‚¨ê²Œëœë‹¤.)
+//ì ‘ì† ë° ì¢…ë£ŒëŠ” ë”±ë”± ë§žì¶°ì¤˜ì•¼ í•œë‹¤.
 
 void GSClientMgr::StartAccepting()
 {
@@ -376,9 +400,7 @@ BOOL GSClientMgr::NewClient(const boost::shared_ptr<GSPacketTCP>& listener, int 
 	for (int i = 0; i < count; ++i)
 	{
 		auto client = ALLOCATOR.Create<GSClient>();
-		int id = PopRecycleId();
-		if (id == -1)
-			id = IncClientId();
+		const int id = IncClientId();
 		client->SetId(id);
 		client->Create(TCP);
 		client->SetAcceptListener(listener);
@@ -420,13 +442,15 @@ GSCLIENT_PTR GSClientMgr::NewClient2()
 	{
 		GSCLIENT_PTR pClient = ALLOCATOR.Create<GSClient>();
 
-		int newid = PopRecycleId();
-		if (newid == -1)
-			newid = IncClientId();
+		const int newid = IncClientId();
 
 		pClient->SetId(newid);
 		pClient->Create(TCP,ClientType::SERVER_CLIENT);
 		pClient->m_GSServer = pServer;
+		if (pServer != NULL && pClient->GetTCPSocket() != NULL)
+		{
+			pClient->GetTCPSocket()->m_UseCompress = pServer->GetArgument().m_UseCompress;
+		}
 
 		if (AddClient(pClient) == FALSE)
 		{

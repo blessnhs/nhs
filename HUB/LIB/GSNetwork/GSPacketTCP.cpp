@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+ï»¿#include "StdAfx.h"
 #include "GSPacketTCP.h"
 #include "GSCrypt.h"
 #include "CommonSock.h"
@@ -13,6 +13,7 @@ GSPacketTCP::GSPacketTCP(void)
 {
 	SetSocketType(SOCKET_TCP);
 	m_SequenceNum = 0;
+	m_UseCompress = FALSE;
 }
 
 GSPacketTCP::~GSPacketTCP(void)
@@ -35,17 +36,17 @@ BOOL	GSPacketTCP::Termination(VOID)
 
 	GSPacket::Termination();
 #ifndef CLIENT_MODULE
-	DrainQueue(m_PacketList);	// [LOCKFIX] concurrent_queue::clear()´Â ½º·¹µå ¾ÈÀüÇÏÁö ¾ÊÀ½
+	DrainQueue(m_PacketList);	// [LOCKFIX] concurrent_queue::clear()ëŠ” ìŠ¤ë ˆë“œ ì•ˆì „í•˜ì§€ ì•ŠìŒ
 #endif
 
 	return GSSocketTCP::Termination();
 
 }
 
-// [LOCKFIX] ¼ö½Å °æ·Î(MakePacket/ReadPacket/GetPacket)´Â ¶ôÀ» ÀâÁö ¾Ê´Â´Ù.
-// IOCP¿¡¼­ ¼ÒÄÏ¸¶´Ù ¹Ì¿Ï·á WSARecv´Â Ç×»ó 1°³»ÓÀÌ¶ó(¿Ï·á Ã³¸® ÈÄ ´Ù½Ã InitializeReadForIocp)
-// m_PacketBuffer / m_RemainLength´Â ÇÑ ½ÃÁ¡¿¡ ÇÑ ½º·¹µå¸¸ Á¢±ÙÇÑ´Ù.
-// ´öºĞ¿¡ gzip ÇØÁ¦ Áß¿¡µµ °°Àº ¼ÒÄÏÀÇ ¼Û½ÅÀÌ ¸·È÷Áö ¾Ê´Â´Ù.
+// [LOCKFIX] ìˆ˜ì‹  ê²½ë¡œ(MakePacket/ReadPacket/GetPacket)ëŠ” ë½ì„ ì¡ì§€ ì•ŠëŠ”ë‹¤.
+// IOCPì—ì„œ ì†Œì¼“ë§ˆë‹¤ ë¯¸ì™„ë£Œ WSARecvëŠ” í•­ìƒ 1ê°œë¿ì´ë¼(ì™„ë£Œ ì²˜ë¦¬ í›„ ë‹¤ì‹œ InitializeReadForIocp)
+// m_PacketBuffer / m_RemainLengthëŠ” í•œ ì‹œì ì— í•œ ìŠ¤ë ˆë“œë§Œ ì ‘ê·¼í•œë‹¤.
+// ë•ë¶„ì— gzip í•´ì œ ì¤‘ì—ë„ ê°™ì€ ì†Œì¼“ì˜ ì†¡ì‹ ì´ ë§‰íˆì§€ ì•ŠëŠ”ë‹¤.
 BOOL	GSPacketTCP::ReadPacket(DWORD ReadSize)
 {
 	CThreadSync Sync(*this);
@@ -59,7 +60,7 @@ BOOL GSPacketTCP::ReadPacketLocked(DWORD ReadSize)
 		DWORD Resize = ReadSize + m_RemainLength + m_Max_Packet_Buffer_Size;
 		BYTE* NewBuff = new BYTE[Resize];
 		memcpy(NewBuff, m_PacketBuffer, m_Max_Packet_Buffer_Size);
-		delete[] m_PacketBuffer;		// [LOCKFIX] new[] ¿Í Â¦ ¸ÂÃã
+		delete[] m_PacketBuffer;		// [LOCKFIX] new[] ì™€ ì§ ë§ì¶¤
 
 		m_PacketBuffer = NewBuff;
 
@@ -139,9 +140,9 @@ BOOL	GSPacketTCP::ReadPacketForEventSelect()
 // size 4 + main protocol id 2 + sub protocol id 2 + sequence 4 + reserve1 1 + reserver2 8
 //
 // [LOCKFIX] 2026-11-26
-//  ÀÌÀü: Çì´õ Á¶¸³(new + memcpy 7È¸)°ú gzip ¾ĞÃàÀ» ¼ÒÄÏ ¶ô ¾È¿¡¼­ ¼öÇà (°Ô´Ù°¡ ±× ¶ôÀÌ Àü¿ªÀÌ¾úÀ½)
-//  º¯°æ: ¹öÆÛ Á¶¸³/¾ĞÃàÀº ¶ô ¾øÀÌ ÇÏ°í, ¶ôÀº "¼Û½Å Å¥ push + WSASend" ¼ø¼­¸¦ ¸ÂÃß´Â ±¸°£¿¡¸¸ Àâ´Â´Ù.
-//        WriteComplete()°¡ Å¥¸¦ FIFO·Î popÇÏ¹Ç·Î push ¼ø¼­¿Í WSASend ¼ø¼­°¡ °°¾Æ¾ß ÇÑ´Ù.
+//  ì´ì „: í—¤ë” ì¡°ë¦½(new + memcpy 7íšŒ)ê³¼ gzip ì••ì¶•ì„ ì†Œì¼“ ë½ ì•ˆì—ì„œ ìˆ˜í–‰ (ê²Œë‹¤ê°€ ê·¸ ë½ì´ ì „ì—­ì´ì—ˆìŒ)
+//  ë³€ê²½: ë²„í¼ ì¡°ë¦½/ì••ì¶•ì€ ë½ ì—†ì´ í•˜ê³ , ë½ì€ "ì†¡ì‹  í push + WSASend" ìˆœì„œë¥¼ ë§ì¶”ëŠ” êµ¬ê°„ì—ë§Œ ì¡ëŠ”ë‹¤.
+//        WriteComplete()ê°€ íë¥¼ FIFOë¡œ popí•˜ë¯€ë¡œ push ìˆœì„œì™€ WSASend ìˆœì„œê°€ ê°™ì•„ì•¼ í•œë‹¤.
 
 static const DWORD TCP_PACKET_HEADER_SIZE =
 	sizeof(DWORD) +			// size 4
@@ -153,7 +154,7 @@ static const DWORD TCP_PACKET_HEADER_SIZE =
 
 static const DWORD TCP_PACKET_SEQUENCE_OFFSET = sizeof(DWORD) + sizeof(WORD) + sizeof(WORD);
 
-// ¶ô ¾øÀÌ È£Ãâ: Áö¿ª µ¥ÀÌÅÍ¸¸ »ç¿ë
+// ë½ ì—†ì´ í˜¸ì¶œ: ì§€ì—­ ë°ì´í„°ë§Œ ì‚¬ìš©
 static BYTE* BuildTcpPacket(WORD MainProtocol, WORD SubProtocol, BYTE CompressFlag, const BYTE* Payload, DWORD PayloadSize, long long Reserve2, DWORD& OutLength)
 {
 	DWORD PacketLength = TCP_PACKET_HEADER_SIZE + PayloadSize;
@@ -165,7 +166,7 @@ static BYTE* BuildTcpPacket(WORD MainProtocol, WORD SubProtocol, BYTE CompressFl
 	memcpy(p, &PacketLength, sizeof(DWORD));	p += sizeof(DWORD);
 	memcpy(p, &MainProtocol, sizeof(WORD));		p += sizeof(WORD);
 	memcpy(p, &SubProtocol, sizeof(WORD));		p += sizeof(WORD);
-	memcpy(p, &Sequence, sizeof(DWORD));		p += sizeof(DWORD);		// ½ÇÁ¦ °ªÀº SendBuiltPacket¿¡¼­ ¶ô ¾È¿¡¼­ ±â·Ï
+	memcpy(p, &Sequence, sizeof(DWORD));		p += sizeof(DWORD);		// ì‹¤ì œ ê°’ì€ SendBuiltPacketì—ì„œ ë½ ì•ˆì—ì„œ ê¸°ë¡
 	memcpy(p, &CompressFlag, sizeof(BYTE));		p += sizeof(BYTE);
 	memcpy(p, &Reserve2, sizeof(long long));	p += sizeof(long long);
 
@@ -224,7 +225,7 @@ BOOL	GSPacketTCP::WritePacketCompress(WORD MainProtocol, WORD SubProtocol, const
 	if (!Packet)
 		return FALSE;
 
-	//compress (¶ô ¹Û)
+	//compress (ë½ ë°–)
 	std::string src((char*)Packet, PayloadSize);
 
 	std::string out = Gzip::compress(src);
@@ -275,10 +276,10 @@ BOOL GSPacketTCP::GetPacketLocked()
 	if (m_RemainLength <= sizeof(DWORD))
 		return FALSE;
 
-	//Çì´õ¸¦ Á¦¿ÜÇÑ ½ÇÁ¦ µ¥ÀÌÅÍ »çÀÌÁî
+	//í—¤ë”ë¥¼ ì œì™¸í•œ ì‹¤ì œ ë°ì´í„° ì‚¬ì´ì¦ˆ
 	DWORD PayLoadLength;
 
-	//ÆĞÅ¶ Çì´õ¸¦ Æ÷ÇÔÇÑ ÀüÃ¼ »çÀÌÁî
+	//íŒ¨í‚· í—¤ë”ë¥¼ í¬í•¨í•œ ì „ì²´ ì‚¬ì´ì¦ˆ
 	DWORD PacketLength = 0;
 	memcpy(&PacketLength, m_PacketBuffer, sizeof(DWORD));
 
@@ -289,9 +290,9 @@ BOOL GSPacketTCP::GetPacketLocked()
 		return FALSE;
 	}
 
-	//2020.10.13 ¼­¹ö ´ıÇÁ¾øÀÌ »ç¶óÁö´Â ¹ö±× ÆĞÅ¶ Àü¼Û½Ã Å¬¶óÀÌ¾ğÆ®¿¡¼­ SizeÆĞÅ¶À» º¯Á¶ÇØ Çì´õº¸´Ù ÀÛÀº °ªÀ¸·Î º¸³»¼­
-	//º¹»çÇÏ´Ù Á×¾ú´Ù.
-	//4¹ÙÀÌÆ® (Å©±â) + 2¹ÙÀÌÆ®(protocolid)  + 2¹ÙÀÌÆ® (sub protocolid) + 4¹ÙÀÌÆ®(sequence number) + 1¹ÙÀÌÆ®(¾ĞÃà¿©ºÎ) reserver1 + 8¹ÙÀÌÆ® reserver2
+	//2020.10.13 ì„œë²„ ë¤í”„ì—†ì´ ì‚¬ë¼ì§€ëŠ” ë²„ê·¸ íŒ¨í‚· ì „ì†¡ì‹œ í´ë¼ì´ì–¸íŠ¸ì—ì„œ SizeíŒ¨í‚·ì„ ë³€ì¡°í•´ í—¤ë”ë³´ë‹¤ ì‘ì€ ê°’ìœ¼ë¡œ ë³´ë‚´ì„œ
+	//ë³µì‚¬í•˜ë‹¤ ì£½ì—ˆë‹¤.
+	//4ë°”ì´íŠ¸ (í¬ê¸°) + 2ë°”ì´íŠ¸(protocolid)  + 2ë°”ì´íŠ¸ (sub protocolid) + 4ë°”ì´íŠ¸(sequence number) + 1ë°”ì´íŠ¸(ì••ì¶•ì—¬ë¶€) reserver1 + 8ë°”ì´íŠ¸ reserver2
 	if (PacketLength < (sizeof(DWORD) + sizeof(WORD) + sizeof(WORD) + sizeof(DWORD) + sizeof(byte) + sizeof(long long) ))
 	{
 		SYSLOG().Write("!!GetPacket Packet Size Wrong %d\n", PacketLength);
@@ -323,13 +324,13 @@ BOOL GSPacketTCP::GetPacketLocked()
 
 		boost::shared_ptr<XDATA> pBuffer(m_GSBufferPool.alloc());
 
-		if(CompressFlag == 1 && m_UseCompress == true)
+		if (CompressFlag == 1 && m_UseCompress != FALSE)
 		{
 			std::string src((char *)(m_PacketBuffer + sizeof(DWORD) + sizeof(WORD) + sizeof(WORD) + sizeof(DWORD) + sizeof(byte) + sizeof(long long)), PayLoadLength);
 
 			std::string out = Gzip::decompress(src);
 
-			pBuffer->m_Buffer.SetBuffer((BYTE *)out.c_str(), out.size());
+			pBuffer->m_Buffer.SetBuffer((BYTE *)out.c_str(), static_cast<INT>(out.size()));
 		}
 		else
 		{
@@ -353,8 +354,8 @@ BOOL GSPacketTCP::GetPacketLocked()
 		if (m_RemainLength <= 0)
 		{
 			m_RemainLength = 0;
-			// [LOCKFIX] memset(m_PacketBuffer, 0, sizeof(m_PacketBuffer)) Á¦°Å: Æ÷ÀÎÅÍ Å©±â(8¹ÙÀÌÆ®)¸¸ Áö¿ì´ø ÄÚµåÀÌ°í
-			// À¯È¿ µ¥ÀÌÅÍ ¹üÀ§´Â m_RemainLength·Î °ü¸®ÇÏ¹Ç·Î Áö¿ï ÇÊ¿ä°¡ ¾ø´Ù.
+			// [LOCKFIX] memset(m_PacketBuffer, 0, sizeof(m_PacketBuffer)) ì œê±°: í¬ì¸í„° í¬ê¸°(8ë°”ì´íŠ¸)ë§Œ ì§€ìš°ë˜ ì½”ë“œì´ê³ 
+			// ìœ íš¨ ë°ì´í„° ë²”ìœ„ëŠ” m_RemainLengthë¡œ ê´€ë¦¬í•˜ë¯€ë¡œ ì§€ìš¸ í•„ìš”ê°€ ì—†ë‹¤.
 		}
 
 	//	MakeMsg(MainProtocol, SubProtocol, PayLoadLength);

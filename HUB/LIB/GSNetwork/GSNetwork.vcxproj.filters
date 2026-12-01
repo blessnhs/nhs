@@ -228,6 +228,9 @@
     <ClInclude Include="Lock.h">
       <Filter>Network</Filter>
     </ClInclude>
+    <ClInclude Include="SRWLock.h">
+      <Filter>Network</Filter>
+    </ClInclude>
     <ClInclude Include="GSBuffer.h">
       <Filter>Network</Filter>
     </ClInclude>

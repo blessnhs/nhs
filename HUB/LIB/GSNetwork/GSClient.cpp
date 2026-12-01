@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+ï»¿#include "StdAfx.h"
 #include <chrono>
 #include "GSClient.h"
 #include "GSMainProcess.h"
@@ -135,29 +135,17 @@ bool GSClient::ClaimAcceptReplacement()
 
 GSClient::~GSClient(void)
 {
-	bool canRecycleId = true;
 	if (m_TCPSocket)
 	{
 		const int accepts = m_TCPSocket->m_OLP_REMAIN_COUNT_ACC.load();
 		const int reads = m_TCPSocket->m_OLP_REMAIN_COUNT_REC.load();
 		const int writes = m_TCPSocket->m_OLP_REMAIN_COUNT_SND.load();
-		canRecycleId = accepts == 0 && reads == 0 && writes == 0;
-		if (!canRecycleId)
+		if (accepts != 0 || reads != 0 || writes != 0)
 		{
 			SYSLOG().Write("Client %lu retired with completions pending (accept=%d, read=%d, write=%d)\n",
 				GetId(), accepts, reads, writes);
-		}
-	}
-
-
-	// Completions carry only the client ID. Retire IDs with outstanding I/O.
-	auto* server = static_cast<GSServer::GSServer*>(m_GSServer);
-	if (server)
-	{
-		if (canRecycleId)
-			server->GetClientMgr().InsertRecycleId(GetId());
-		else
 			IdsRetiredWithPendingIo.fetch_add(1, std::memory_order_relaxed);
+		}
 	}
 
 	if (m_TCPSocket != NULL)
@@ -297,7 +285,7 @@ BOOL GSClient::GetConnected(VOID)
 
 boost::shared_ptr<IProcess<int>> GSClient::GetProcess()
 {
-	// [LOCKFIX] SetProcess(Á¢¼Ó Ã³¸® ½º·¹µå)¿Í GetProcess(·ÎÁ÷ ½º·¹µå)°¡ µ¿½Ã¿¡ ÀÏ¾î³¯ ¼ö ÀÖÀ½
+	// [LOCKFIX] SetProcess(ì ‘ì† ì²˜ë¦¬ ìŠ¤ë ˆë“œ)ì™€ GetProcess(ë¡œì§ ìŠ¤ë ˆë“œ)ê°€ ë™ì‹œì— ì¼ì–´ë‚  ìˆ˜ ìˆìŒ
 	return boost::atomic_load(&m_Process);
 }
 
@@ -306,7 +294,7 @@ void GSClient::SetProcess(boost::shared_ptr<IProcess<int>> Process)
 	CThreadSync Sync(this);
 
 	if(Process != NULL)
-		Process->pOwnerId = GetId();	// [LOCKFIX] °ø°³(store)ÇÏ±â Àü¿¡ ÃÊ±âÈ­
+		Process->pOwnerId = GetId();	// [LOCKFIX] ê³µê°œ(store)í•˜ê¸° ì „ì— ì´ˆê¸°í™”
 
 	boost::atomic_store(&m_Process, Process);
 }
@@ -372,11 +360,11 @@ void GSClient::OnEvt(IMessagePtr Arg)
 }
 VOID GSClient::Close()
 {
-	// [FIX3] 2026-11-27 ÀÌÀü: closesocket(GetTCPSocket()->GetSocket())
-	//  -> ¼ÒÄÏ ¶ô ¾øÀÌ ÇÚµéÀ» ´İ°í m_Socketµµ ±×´ë·Î ³²°Ü¼­, ´İÈù ÇÚµé °ªÀÌ »õ ¼ÒÄÏ¿¡ Àç»ç¿ëµÇ¸é
-	//     ´Ù¸¥ ½º·¹µå°¡ ¾û¶×ÇÑ ¿¬°á·Î ¼Û¼ö½ÅÇÒ ¼ö ÀÖ¾ú´Ù. UDP Å¬¶óÀÌ¾ğÆ®¿¡¼­ È£ÃâÇÏ¸é NULL ¿ªÂüÁ¶.
-	// º¯°æ: ¼ÒÄÏ ¶ô ¾Æ·¡¿¡¼­ ´İ°í m_SocketÀ» NULL·Î ¸¸µç´Ù. °É·Á ÀÖ´ø ¼ö½ÅÀº ½ÇÆĞ·Î ¿Ï·áµÇ¾î
-	//       Æò¼ÒÃ³·³ IO_READ ½ÇÆĞ °æ·Î·Î Á¾·á Ã³¸®°¡ ÇÑ ¹ø ½ÇÇàµÈ´Ù.
+	// [FIX3] 2026-11-27 ì´ì „: closesocket(GetTCPSocket()->GetSocket())
+	//  -> ì†Œì¼“ ë½ ì—†ì´ í•¸ë“¤ì„ ë‹«ê³  m_Socketë„ ê·¸ëŒ€ë¡œ ë‚¨ê²¨ì„œ, ë‹«íŒ í•¸ë“¤ ê°’ì´ ìƒˆ ì†Œì¼“ì— ì¬ì‚¬ìš©ë˜ë©´
+	//     ë‹¤ë¥¸ ìŠ¤ë ˆë“œê°€ ì—‰ëš±í•œ ì—°ê²°ë¡œ ì†¡ìˆ˜ì‹ í•  ìˆ˜ ìˆì—ˆë‹¤. UDP í´ë¼ì´ì–¸íŠ¸ì—ì„œ í˜¸ì¶œí•˜ë©´ NULL ì—­ì°¸ì¡°.
+	// ë³€ê²½: ì†Œì¼“ ë½ ì•„ë˜ì—ì„œ ë‹«ê³  m_Socketì„ NULLë¡œ ë§Œë“ ë‹¤. ê±¸ë ¤ ìˆë˜ ìˆ˜ì‹ ì€ ì‹¤íŒ¨ë¡œ ì™„ë£Œë˜ì–´
+	//       í‰ì†Œì²˜ëŸ¼ IO_READ ì‹¤íŒ¨ ê²½ë¡œë¡œ ì¢…ë£Œ ì²˜ë¦¬ê°€ í•œ ë²ˆ ì‹¤í–‰ëœë‹¤.
 	boost::shared_ptr<GSPacketTCP> tcp = GetTCPSocket();
 	if (tcp != NULL)
 		tcp->CloseSocket();
@@ -444,8 +432,8 @@ VOID GSClient::ProcDisconnect(boost::shared_ptr<GSClient> pClient,bool isForce)
 {
 	GSServer::GSServer *pServer = (GSServer::GSServer *)m_GSServer;
 
-	//accpet¸¦ ¾È°ÅÄ¡°í ¹Ù·Î disconnectµÇ´Â ¾ÖµéÀº this->GetProcess() nullÀÌ´Ù 
-	//±×·¡¼­ ±×³ÑµéÀº Á¾·á Ã³¸®¸¦ ÇØÀú¾ßÇÏ±â ¶§¹®¿¡ ¾Æ·¡¿¡¼­ ¸®ÅÏ½ÃÅ°¸é ¾ÈµÈ´Ù.
+	//accpetë¥¼ ì•ˆê±°ì¹˜ê³  ë°”ë¡œ disconnectë˜ëŠ” ì• ë“¤ì€ this->GetProcess() nullì´ë‹¤ 
+	//ê·¸ë˜ì„œ ê·¸ë„˜ë“¤ì€ ì¢…ë£Œ ì²˜ë¦¬ë¥¼ í•´ì €ì•¼í•˜ê¸° ë•Œë¬¸ì— ì•„ë˜ì—ì„œ ë¦¬í„´ì‹œí‚¤ë©´ ì•ˆëœë‹¤.
 	if(GetConnected() == FALSE && isForce == false && this->GetProcess() != NULL)
 	{
 		const auto duplicates = DuplicateCloseIgnored.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -454,28 +442,28 @@ VOID GSClient::ProcDisconnect(boost::shared_ptr<GSClient> pClient,bool isForce)
 		return ;
 	}
 
-	//Á¢¼Ó Á¾·á½Ã ·ÎÁ÷ ¾²·¹µå¿¡ ÀÖ´Â ÀâÀº ¾Æ·¡ ÇÔ¼ö¿¡¼­ disconnect¿¡¼­ À¯Àú¸¦ »©¸é Ã³¸®°¡ ¾ÈµÉ¼ö ÀÖ´Ù.
-	//iocp worker thread¿Í ·ÎÁ÷ ¾²·¹µå¿Í Ã³¸®°¡ ´Ù¸£±â ¶§¹®ÀÌ´Ù.
-	//³²Àº °ÍÀ» Ã³¸®ÇÏ°í ¸¶Áö¸·¿¡ Á¾·á ½ÃÅ°·Á¸é pServer->Disconnect(pClient); ·ÎÁ÷¾²·¹µå·Î ´øÁ®¾ß ÇÑ´Ù.
+	//ì ‘ì† ì¢…ë£Œì‹œ ë¡œì§ ì“°ë ˆë“œì— ìˆëŠ” ì¡ì€ ì•„ë˜ í•¨ìˆ˜ì—ì„œ disconnectì—ì„œ ìœ ì €ë¥¼ ë¹¼ë©´ ì²˜ë¦¬ê°€ ì•ˆë ìˆ˜ ìˆë‹¤.
+	//iocp worker threadì™€ ë¡œì§ ì“°ë ˆë“œì™€ ì²˜ë¦¬ê°€ ë‹¤ë¥´ê¸° ë•Œë¬¸ì´ë‹¤.
+	//ë‚¨ì€ ê²ƒì„ ì²˜ë¦¬í•˜ê³  ë§ˆì§€ë§‰ì— ì¢…ë£Œ ì‹œí‚¤ë ¤ë©´ pServer->Disconnect(pClient); ë¡œì§ì“°ë ˆë“œë¡œ ë˜ì ¸ì•¼ í•œë‹¤.
 	//
-	//¼ÒÄÏÀ» close ½ÃÄÑ¼­ OnDisconnect°¡ ¶³¾îÁ®µµ player°´Ã¼°¡ ³²¾Æ ÀÖ´Â °æ¿ì´Â 
-	//¼ÒÄÏÀ» Á¾·á Ã¼Å©ÇÏ´Â alive Ã¼Å© ÇÔ¼ö ¾²·¹µå¿Í ProcDisconnect¾²·¹µå°¡ ´Ù¸¥ °æ¿ì 
-	//¼ÒÄÏ ¸â¹ö¸¦ clear()ÇÑ ´ÙÀ½ À¯Àú °´Ã¼ ÃÊ±âÈ­°¡µÇ¾î À¯Àú¸¦ ¸øÃ£¾ÒÀ» °¡´É¼ºÀÌ Å©´Ù.
+	//ì†Œì¼“ì„ close ì‹œì¼œì„œ OnDisconnectê°€ ë–¨ì–´ì ¸ë„ playerê°ì²´ê°€ ë‚¨ì•„ ìˆëŠ” ê²½ìš°ëŠ” 
+	//ì†Œì¼“ì„ ì¢…ë£Œ ì²´í¬í•˜ëŠ” alive ì²´í¬ í•¨ìˆ˜ ì“°ë ˆë“œì™€ ProcDisconnectì“°ë ˆë“œê°€ ë‹¤ë¥¸ ê²½ìš° 
+	//ì†Œì¼“ ë©¤ë²„ë¥¼ clear()í•œ ë‹¤ìŒ ìœ ì € ê°ì²´ ì´ˆê¸°í™”ê°€ë˜ì–´ ìœ ì €ë¥¼ ëª»ì°¾ì•˜ì„ ê°€ëŠ¥ì„±ì´ í¬ë‹¤.
 
 	DisConnectCount.fetch_add(1);
 
 
-	//ÄÁÅÙÃ÷ Á¾·á Ã³¸®
+	//ì»¨í…ì¸  ì¢…ë£Œ ì²˜ë¦¬
 	
-	//½±°Ô ¸»ÇØ¼­ iocp work -> logic -> db thread
-    // db thread¿¡¼­ ½ÇÇàÁßÀÏ¶§  iocp work¿¡¼­ disconnect°¡ ¸ÕÀú ¶³¾îÁö¸é  ±×¶§´Â À¯Àú°¡ ¾ø±â ¶§¹®¿¡ ±×³É Á¾·á Ã³¸® ±× ÈÄ¿¡ db loginÃ³¸®°¡ µÇ¾î user°¡ ¹Ì¾Æ°¡ µÊ
-	//°í¹ÎÇÏ´Ù°¡ ±×³É logic tp·Î ´øÁö°í À¯Àú Ã¼Å© ÇÔ¼ö¸¦ ¸¸µë (alive check usermgr)
+	//ì‰½ê²Œ ë§í•´ì„œ iocp work -> logic -> db thread
+    // db threadì—ì„œ ì‹¤í–‰ì¤‘ì¼ë•Œ  iocp workì—ì„œ disconnectê°€ ë¨¼ì € ë–¨ì–´ì§€ë©´  ê·¸ë•ŒëŠ” ìœ ì €ê°€ ì—†ê¸° ë•Œë¬¸ì— ê·¸ëƒ¥ ì¢…ë£Œ ì²˜ë¦¬ ê·¸ í›„ì— db loginì²˜ë¦¬ê°€ ë˜ì–´ userê°€ ë¯¸ì•„ê°€ ë¨
+	//ê³ ë¯¼í•˜ë‹¤ê°€ ê·¸ëƒ¥ logic tpë¡œ ë˜ì§€ê³  ìœ ì € ì²´í¬ í•¨ìˆ˜ë¥¼ ë§Œë“¬ (alive check usermgr)
 
 
 	PROC_REG_CLOSE_JOB(pClient,pServer)
 
 
-	//»óÅÂ°ª ÃÊ±âÈ­
+	//ìƒíƒœê°’ ì´ˆê¸°í™”
 	SetConnected(FALSE);
 
 	//pServer->GetClientMgr().BookDelClient(pClient->GetId());
@@ -536,7 +524,7 @@ void GSClient::OnRecv(DWORD Length, boost::shared_ptr<GSClient> client)
 		// The parser has copied the datagram out of the receive buffer.
 		GetUDPSocket()->InitializeReadFromForIocp();
 
-		//udpÀÇ °æ¿ì ¼Óµµ°¡ Áß¿äÇÏ°í connectionlessÀÌ±â ¶§¹®¿¡ ·ÎÁ÷ ½º·¹µå·Î ´øÁöÁö ¾Ê°í ±×³É Ã³¸®ÇØº»´Ù.
+		//udpì˜ ê²½ìš° ì†ë„ê°€ ì¤‘ìš”í•˜ê³  connectionlessì´ê¸° ë•Œë¬¸ì— ë¡œì§ ìŠ¤ë ˆë“œë¡œ ë˜ì§€ì§€ ì•Šê³  ê·¸ëƒ¥ ì²˜ë¦¬í•´ë³¸ë‹¤.
 		//TakeMsg(client);
 
 		const auto handlerStart = std::chrono::steady_clock::now();
@@ -570,16 +558,16 @@ void GSClient::OnDisconnect(boost::shared_ptr<GSClient> client, bool isForce)
 		SYSLOG().Write("Overlapped.Internal != 0\n");
 	}*/
 
-	//¼ÒÄÏ Á¢¼Ó ¿©À¯ Ç®ÀÌ ¾øÀ»¶§ ¸¸¾à 100¸íÀÌ¸é 100¸í´Ù ºÙ¾î ÀÖÀ»¶§ Å¬¶ó¿¡¼­ ¼ÒÄÏ ¿¬°á ¿äÃ»ÇÏ¸é
-	//connect¿¡´Â ÄİÀÌ ¾È¶³¾îÁø´Ù ±× »óÅÂ¿¡¼­ Á¢¼Ó Á¾·áÇÏ¸é disconnected¸¸ ¶³¾îÁü Connected exception ...2
+	//ì†Œì¼“ ì ‘ì† ì—¬ìœ  í’€ì´ ì—†ì„ë•Œ ë§Œì•½ 100ëª…ì´ë©´ 100ëª…ë‹¤ ë¶™ì–´ ìˆì„ë•Œ í´ë¼ì—ì„œ ì†Œì¼“ ì—°ê²° ìš”ì²­í•˜ë©´
+	//connectì—ëŠ” ì½œì´ ì•ˆë–¨ì–´ì§„ë‹¤ ê·¸ ìƒíƒœì—ì„œ ì ‘ì† ì¢…ë£Œí•˜ë©´ disconnectedë§Œ ë–¨ì–´ì§ Connected exception ...2
 
 	if(GetProcess() == NULL)
 		SYSLOG().Write("!!!!!!!!!!!!!OnDisconnect get process is nulll\n");
 
 	//GSServer::GSServer *pServer = (GSServer::GSServer *)m_GSServer;
 
-	//¾Æ·¡ ÇÔ¼ö¸¦ ·ÎÁ÷ ¾²·¹µå·Î ´øÁö°Ô µÇ¸é µ¿±âÈ­ ¹®Á¦°¡ ¹ß»ıÇÏ¿© 
-	//¹Ù·Î ÄİÇÏ´Â °ÍÀ¸·Î ´ëÃ¼
+	//ì•„ë˜ í•¨ìˆ˜ë¥¼ ë¡œì§ ì“°ë ˆë“œë¡œ ë˜ì§€ê²Œ ë˜ë©´ ë™ê¸°í™” ë¬¸ì œê°€ ë°œìƒí•˜ì—¬ 
+	//ë°”ë¡œ ì½œí•˜ëŠ” ê²ƒìœ¼ë¡œ ëŒ€ì²´
 	//PROC_REG_CLOSE_JOB(this,this,pServer)
 
 	ProcDisconnect(client, isForce);
@@ -588,7 +576,7 @@ void GSClient::OnDisconnect(boost::shared_ptr<GSClient> client, bool isForce)
 
 void GSClient::OnConnect(boost::shared_ptr<GSClient> pClient)
 {
-	//Accept°¡ ¶³¾îÁ³´Ù.
+	//Acceptê°€ ë–¨ì–´ì¡Œë‹¤.
 	CThreadSync Sync(this);
 
 	//SYSLOG().Write("Accept Success Socket %d %d %d\n",GetSocket(),GetId(),GetMyTP());
@@ -601,8 +589,8 @@ void GSClient::OnConnect(boost::shared_ptr<GSClient> pClient)
 	pServer->Accept(pClient);
 	pClient->SetConnected(true);
 
-	//¾Æ·¡ ÇÔ¼ö¸¦ ·ÎÁ÷ ¾²·¹µå·Î ´øÁö°Ô µÇ¸é µ¿±âÈ­ ¹®Á¦°¡ ¹ß»ıÇÏ¿© 
-	//¹Ù·Î ÄİÇÏ´Â °ÍÀ¸·Î ´ëÃ¼
+	//ì•„ë˜ í•¨ìˆ˜ë¥¼ ë¡œì§ ì“°ë ˆë“œë¡œ ë˜ì§€ê²Œ ë˜ë©´ ë™ê¸°í™” ë¬¸ì œê°€ ë°œìƒí•˜ì—¬ 
+	//ë°”ë¡œ ì½œí•˜ëŠ” ê²ƒìœ¼ë¡œ ëŒ€ì²´
 
 
 	string ip;

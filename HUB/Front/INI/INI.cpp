@@ -11,7 +11,7 @@ VOID FrontINI::Load()
 	CHAR Default_Version[10];
 	GetPrivateProfileString(("SERVER"), ("VERSION"), ("1.0"), Default_Version, sizeof(Default_Version), (Name.c_str()));
 
-	Version = atof(Default_Version);
+	Version = static_cast<float>(atof(Default_Version));
 
 	Default_FrontPort = GetPrivateProfileInt(("SERVER"), ("DEFAULT_FRONT_PORT"), 100, (Name.c_str()));
 

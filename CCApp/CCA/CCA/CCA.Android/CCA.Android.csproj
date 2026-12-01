@@ -112,6 +112,8 @@
     <Compile Include="ads_mob\InterstitiaAd_lViewRenderer.cs" />
     <Compile Include="ads_mob\RewardVideoAd_ViewRenderer.cs" />
     <Compile Include="AudioManager.cs" />
+    <Compile Include="AvStreamPlayer.cs" />
+    <Compile Include="AvStreamSender.cs" />
     <Compile Include="CameraRenderer.cs" />
     <Compile Include="CameraViewer.cs" />
     <Compile Include="Dependency.cs" />

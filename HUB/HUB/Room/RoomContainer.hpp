@@ -1,133 +1,77 @@
-
-// [LOCKFIX] 2026-11-26
-//  m_RoomMap / m_RoomMapForLoop(concurrent_unordered_map)ÀÇ °ª(shared_ptr)Àº
-//  boost::atomic_load / atomic_store / atomic_compare_exchange·Î¸¸ ÀĞ°í ¾´´Ù.
-//  (·ÎÁ÷ ½º·¹µå¿Í DB ½º·¹µå°¡ µ¿½Ã¿¡ Á¢±Ù. ÄÁÅ×ÀÌ³Ê´Â °ª ´ëÀÔÀ» º¸È£ÇÏÁö ¾ÊÀ½)
-
-// ·çÇÁ¿ë ¸Ê¿¡¼­ ºó(NULL) ½½·ÔÀ» ¿øÀÚÀûÀ¸·Î Â÷Áö (µÎ ½º·¹µå°¡ °°Àº ºó ½½·ÔÀ» µ¿½Ã¿¡ °¡Á®°¡Áö ¸øÇÔ)
-template<class MapT, class PtrT>
-inline bool RoomContainer_PutLoopSlot(MapT& LoopMap, PtrT& pObj)
-{
-	for (auto& kv : LoopMap)
-	{
-		PtrT expected;
-		if (boost::atomic_compare_exchange(&kv.second, &expected, pObj))
-			return true;
-	}
-
-	boost::atomic_store(&LoopMap[pObj->GetId()], pObj);
-	return false;
-}
-
-// ·çÇÁ¿ë ¸Ê¿¡¼­ °°Àº idÀÇ ½½·ÔÀ» ¿øÀÚÀûÀ¸·Î ºñ¿ò
-template<class MapT, class PtrT>
-inline bool RoomContainer_ClearLoopSlot(MapT& LoopMap, PtrT& pObj)
-{
-	for (auto& kv : LoopMap)
-	{
-		PtrT cur = boost::atomic_load(&kv.second);
-		if (cur != NULL && cur->GetId() == pObj->GetId())
-		{
-			if (boost::atomic_compare_exchange(&kv.second, &cur, PtrT()))
-				return true;
-		}
-	}
-	return false;
-}
-
+ï»¿
 template<template<class T> class CreationPolicy> bool RoomContainer<CreationPolicy>::Add(ROOM_PTR &pObj, PLAYER_PTR player)
 {
-	auto iter = m_RoomMap.find(pObj->GetId());
-
-	if(iter == m_RoomMap.end())
-	{
-		// [LOCKFIX] find ÈÄ »ğÀÔÀº ¿øÀÚÀûÀÌÁö ¾ÊÀ¸¹Ç·Î ºó °ªÀÏ ¶§¸¸ CAS·Î ³Ö´Â´Ù
-		ROOM_PTR expected;
-		if (boost::atomic_compare_exchange(&m_RoomMap[pObj->GetId()], &expected, pObj) == false)
-			return false;	// ´Ù¸¥ ½º·¹µå°¡ °°Àº id·Î ¸ÕÀú Ãß°¡
-
-		//·ë ¸Å´ÏÀú´Â ÀÌÁ¦ ¸Å´ÏÀú ¾ø¾Ö°í Ã¤³Î¿¡ ±Í¼Ó
-	/*	if (player != NULL)
-			CHANNELMGR.RoomEnterChannel(player->GetChannel(), pObj);
-		else
-			printf("cant enter channel %d\n", player->GetChannel());*/
-
-		return RoomContainer_PutLoopSlot(m_RoomMapForLoop, pObj);
-	}
-
-	return false;
+	WriteLockGuard lock(m_RoomMapLock);
+	auto result = m_RoomMap.emplace(pObj->GetId(), pObj);
+	return result.second;
 }
 
 template<template<class T> class CreationPolicy> bool RoomContainer<CreationPolicy>::Del(ROOM_PTR &pObj, PLAYER_PTR player)
 {
-	auto iter = m_RoomMap.find(pObj->GetId());
-
-	if(iter == m_RoomMap.end())
+	ROOM_PTR removed;
 	{
-		return false;
+		WriteLockGuard lock(m_RoomMapLock);
+		auto iter = m_RoomMap.find(pObj->GetId());
+		if (iter == m_RoomMap.end())
+			return false;
+
+		removed = iter->second;
+		m_RoomMap.erase(iter);
 	}
-
-	boost::atomic_store(&iter->second, ROOM_PTR());
-
-	//if (player != NULL)
-	//	CHANNELMGR.RoomLeaveChannel(player);
-	//else
-	//	printf("cant leave channel %d\n", player->GetChannel());
-
-	return RoomContainer_ClearLoopSlot(m_RoomMapForLoop, pObj);
+	return true;
 }
 
 
 template<template<class T> class CreationPolicy> bool RoomContainer<CreationPolicy>::Add2(ROOM_PTR& pObj)
 {
-	auto iter = m_RoomMap.find(pObj->GetId());
-
-	if (iter == m_RoomMap.end())
-	{
-		ROOM_PTR expected;
-		if (boost::atomic_compare_exchange(&m_RoomMap[pObj->GetId()], &expected, pObj) == false)
-			return false;
-
-		return RoomContainer_PutLoopSlot(m_RoomMapForLoop, pObj);
-	}
-
-	return false;
+	WriteLockGuard lock(m_RoomMapLock);
+	auto result = m_RoomMap.emplace(pObj->GetId(), pObj);
+	return result.second;
 }
 
 template<template<class T> class CreationPolicy> bool RoomContainer<CreationPolicy>::Del2(ROOM_PTR& pObj)
 {
-	auto iter = m_RoomMap.find(pObj->GetId());
-
-	if (iter == m_RoomMap.end())
+	ROOM_PTR removed;
 	{
-		return false;
+		WriteLockGuard lock(m_RoomMapLock);
+		auto iter = m_RoomMap.find(pObj->GetId());
+		if (iter == m_RoomMap.end())
+			return false;
+
+		removed = iter->second;
+		m_RoomMap.erase(iter);
 	}
-
-	boost::atomic_store(&iter->second, ROOM_PTR());
-
-	return RoomContainer_ClearLoopSlot(m_RoomMapForLoop, pObj);
+	return true;
 }
 
 
 template<template<class T> class CreationPolicy> ROOM_PTR RoomContainer<CreationPolicy>::Search(INT64 Id)
 {
-	auto iter = m_RoomMap.find((DWORD)Id);
+	ReadLockGuard lock(m_RoomMapLock);
+	auto iter = m_RoomMap.find(static_cast<DWORD>(Id));
 
-	if(iter == m_RoomMap.end())
+	if (iter == m_RoomMap.end())
 	{
 		return ROOM_PTR();
 	}
-	return boost::atomic_load(&iter->second);
+	return iter->second;
 }
 
 template<template<class T> class CreationPolicy> ROOM_PTR RoomContainer<CreationPolicy>::SearchByGameType(WORD Type)
 {
-	for (auto& kv : m_RoomMap)
+	std::vector<ROOM_PTR> rooms;
 	{
-		ROOM_PTR room = boost::atomic_load(&kv.second);
-		if (room == NULL)
-			continue;
+		ReadLockGuard lock(m_RoomMapLock);
+		rooms.reserve(m_RoomMap.size());
+		for (const auto& kv : m_RoomMap)
+		{
+			if (kv.second != NULL)
+				rooms.push_back(kv.second);
+		}
+	}
 
+	for (const auto& room : rooms)
+	{
 		if (room->m_Stock.GameType == Type)
 		{
 			if (room->GetCurrPlayer() < room->m_Stock.MAX_PLAYER)
@@ -143,8 +87,8 @@ template<template<class T> class CreationPolicy> ROOM_PTR RoomContainer<Creation
 
 template<template<class T> class CreationPolicy> ROOM_PTR RoomContainer<CreationPolicy>::Create()
 {
-	// [LOCKFIX] ÀÌÀü: m_PublicLockÀ¸·Î °¨½ÕÁö¸¸ ÆÑÅä¸®(GSCreator)´Â ÀÚÃ¼ ¶ôÀÌ ÀÖ°í id´Â atomicÀÌ¶ó ¶ôÀÌ ÇÊ¿ä ¾ø¾ú´Ù.
-	//           SetId(intAtomic) ÈÄ fetch_add(1) µÎ ´Ü°è¸¦ fetch_add ÇÑ ¹øÀ¸·Î ÇÕÄ§ (¹İÈ¯°ªÀº Áõ°¡ Àü °ª = ÀÌÀü°ú °°Àº id)
+	// [LOCKFIX] ì´ì „: m_PublicLockìœ¼ë¡œ ê°ìŒŒì§€ë§Œ íŒ©í† ë¦¬(GSCreator)ëŠ” ìì²´ ë½ì´ ìˆê³  idëŠ” atomicì´ë¼ ë½ì´ í•„ìš” ì—†ì—ˆë‹¤.
+	//           SetId(intAtomic) í›„ fetch_add(1) ë‘ ë‹¨ê³„ë¥¼ fetch_add í•œ ë²ˆìœ¼ë¡œ í•©ì¹¨ (ë°˜í™˜ê°’ì€ ì¦ê°€ ì „ ê°’ = ì´ì „ê³¼ ê°™ì€ id)
 	static atomic<int> intAtomic = 1;
 
 	ROOM_PTR PTR =  CreationPolicy<ROOM>().Create();
@@ -156,7 +100,7 @@ template<template<class T> class CreationPolicy> ROOM_PTR RoomContainer<Creation
 
 template<template<class T> class CreationPolicy> ROOM_PTR RoomContainer<CreationPolicy>::Create(int room_id,string name)
 {
-	// [LOCKFIX] ¶ô ºÒÇÊ¿ä (Áö¿ª °´Ã¼¸¸ ´Ù·ë)
+	// [LOCKFIX] ë½ ë¶ˆí•„ìš” (ì§€ì—­ ê°ì²´ë§Œ ë‹¤ë£¸)
 	ROOM_PTR PTR = CreationPolicy<ROOM>().Create();
 
 	PTR->SetId(room_id);
@@ -167,57 +111,66 @@ template<template<class T> class CreationPolicy> ROOM_PTR RoomContainer<Creation
 
 template<template<class T> class CreationPolicy> VOID RoomContainer<CreationPolicy>::GetRoomList(google::protobuf::RepeatedPtrField<RoomInfo2>*List)
 {
+	std::vector<ROOM_PTR> rooms;
+	{
+		ReadLockGuard lock(m_RoomMapLock);
+		rooms.reserve(m_RoomMap.size());
+		for (const auto& kv : m_RoomMap)
+		{
+			if (kv.second != NULL)
+				rooms.push_back(kv.second);
+		}
+	}
+
 	const int max_count = 10;
 	int currcount = 0;
 
-	for (auto& kv : m_RoomMapForLoop)
+	for (const auto& room : rooms)
 	{
-		ROOM_PTR room = boost::atomic_load(&kv.second);
-		if (room != NULL)
-		{
-			if (currcount > max_count)
-				break;
+		if (currcount > max_count)
+			break;
 
-			RoomInfo2* info = List->Add();
-			info->mutable_var_name()->assign(room->m_Stock.Name);
-			info->set_var_id(room->GetId());
-			info->set_var_current_count(room->GetCurrPlayer());
-			info->set_var_max_count(-1);
+		RoomInfo2* info = List->Add();
+		info->mutable_var_name()->assign(room->m_Stock.Name);
+		info->set_var_id(room->GetId());
+		info->set_var_current_count(room->GetCurrPlayer());
+		info->set_var_max_count(-1);
 
-			currcount++;
-		}
+		currcount++;
 	}
 }
 
 template<template<class T> class CreationPolicy> void RoomContainer<CreationPolicy>::Print()
 {
-	for (auto& kv : m_RoomMapForLoop)
+	std::vector<ROOM_PTR> rooms;
 	{
-		ROOM_PTR room = boost::atomic_load(&kv.second);
-		if (room == NULL)		// [LOCKFIX] »èÁ¦µÈ ¹æ(NULL) ¿ªÂüÁ¶ ¹æÁö
-			continue;
+		ReadLockGuard lock(m_RoomMapLock);
+		rooms.reserve(m_RoomMap.size());
+		for (const auto& kv : m_RoomMap)
+		{
+			if (kv.second != NULL)
+				rooms.push_back(kv.second);
+		}
+	}
 
+	for (const auto& room : rooms)
+	{
 		printf("id :%d  name : %s count : %d\n", room->GetId(), room->m_Stock.Name.c_str(), room->GetCurrPlayer());
 	}
 }
 
 template<template<class T> class CreationPolicy> int RoomContainer<CreationPolicy>::Count()
 {
-	int count = 0;
-	for (auto& kv : m_RoomMapForLoop)
-	{
-		if (boost::atomic_load(&kv.second) != NULL)
-			count++;
-	}
-
-	return count;
+	ReadLockGuard lock(m_RoomMapLock);
+	return static_cast<int>(m_RoomMap.size());
 }
 
-template<template<class T> class CreationPolicy>  const concurrency::concurrent_unordered_map<DWORD, ROOM_PTR>& RoomContainer<CreationPolicy>::GetRoomMap()
+template<template<class T> class CreationPolicy> std::unordered_map<DWORD, ROOM_PTR> RoomContainer<CreationPolicy>::GetRoomMap()
 {
+	ReadLockGuard lock(m_RoomMapLock);
 	return m_RoomMap;
 }
-template<template<class T> class CreationPolicy> void RoomContainer<CreationPolicy>::LeaveRoomPlayer(PLAYER_PTR pPlayer,int room_number, bool isdelete = false)
+template<template<class T> class CreationPolicy> void RoomContainer<CreationPolicy>::LeaveRoomPlayer(PLAYER_PTR pPlayer,int room_number, bool isdelete)
 {
 	LEAVE_ROOM_RES res;
 

@@ -66,12 +66,6 @@
     <ClCompile Include="Constructor\Constructor.cpp">
       <Filter>Constructor</Filter>
     </ClCompile>
-    <ClCompile Include="DB\DBProxy\DBProcess.cpp">
-      <Filter>DB\DBProxy</Filter>
-    </ClCompile>
-    <ClCompile Include="DB\DBProxy\DBProcessContainer.cpp">
-      <Filter>DB\DBProxy</Filter>
-    </ClCompile>
     <ClCompile Include="INI\INI.cpp">
       <Filter>INI</Filter>
     </ClCompile>
@@ -131,12 +125,6 @@
     </ClInclude>
     <ClInclude Include="Constructor\Constructor.h">
       <Filter>Constructor</Filter>
-    </ClInclude>
-    <ClInclude Include="DB\DBProxy\DBProcess.h">
-      <Filter>DB\DBProxy</Filter>
-    </ClInclude>
-    <ClInclude Include="DB\DBProxy\DBProcessContainer.h">
-      <Filter>DB\DBProxy</Filter>
     </ClInclude>
     <ClInclude Include="INI\INI.h">
       <Filter>INI</Filter>

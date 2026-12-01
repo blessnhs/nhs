@@ -66,6 +66,21 @@
     <ClCompile Include="Server\GSHub.cpp">
       <Filter>Server</Filter>
     </ClCompile>
+    <ClCompile Include="Server\HubPackets.cpp">
+      <Filter>Server</Filter>
+    </ClCompile>
+    <ClCompile Include="Server\HubPackets_Account.cpp">
+      <Filter>Server</Filter>
+    </ClCompile>
+    <ClCompile Include="Server\HubPackets_Board.cpp">
+      <Filter>Server</Filter>
+    </ClCompile>
+    <ClCompile Include="Server\HubPackets_Camera.cpp">
+      <Filter>Server</Filter>
+    </ClCompile>
+    <ClCompile Include="Server\HubPackets_Room.cpp">
+      <Filter>Server</Filter>
+    </ClCompile>
     <ClCompile Include="Server\HubProcess.cpp">
       <Filter>Server</Filter>
     </ClCompile>
@@ -77,15 +92,6 @@
     </ClCompile>
     <ClCompile Include="Constructor\Constructor.cpp">
       <Filter>Constructor</Filter>
-    </ClCompile>
-    <ClCompile Include="DB\DBJob\DBContext.cpp">
-      <Filter>DB\DBJob</Filter>
-    </ClCompile>
-    <ClCompile Include="DB\DBProxy\DBProcess.cpp">
-      <Filter>DB\DBProxy</Filter>
-    </ClCompile>
-    <ClCompile Include="DB\DBProxy\DBProcessContainer.cpp">
-      <Filter>DB\DBProxy</Filter>
     </ClCompile>
     <ClCompile Include="INI\INI.cpp">
       <Filter>INI</Filter>
@@ -143,6 +149,9 @@
     <ClInclude Include="Server\GSHub.h">
       <Filter>Server</Filter>
     </ClInclude>
+    <ClInclude Include="Server\PacketRegistry.h">
+      <Filter>Server</Filter>
+    </ClInclude>
     <ClInclude Include="Server\HubProcess.h">
       <Filter>Server</Filter>
     </ClInclude>
@@ -155,14 +164,8 @@
     <ClInclude Include="Constructor\Constructor.h">
       <Filter>Constructor</Filter>
     </ClInclude>
-    <ClInclude Include="DB\DBJob\DBContext.h">
+    <ClInclude Include="DB\DBJob\DBJob.h">
       <Filter>DB\DBJob</Filter>
-    </ClInclude>
-    <ClInclude Include="DB\DBProxy\DBProcess.h">
-      <Filter>DB\DBProxy</Filter>
-    </ClInclude>
-    <ClInclude Include="DB\DBProxy\DBProcessContainer.h">
-      <Filter>DB\DBProxy</Filter>
     </ClInclude>
     <ClInclude Include="INI\INI.h">
       <Filter>INI</Filter>

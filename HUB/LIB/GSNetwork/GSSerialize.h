@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #define DESERIALIZE_BEGIN(DATA,STRUCT,STRUCTNAME,SIZE_)	\
 	try\
@@ -13,10 +13,20 @@
 #define DESERIALIZE_END	\
 } catch (...) { SYSLOG().Write("DESERIALIZE ERROR\n");return ; }\
 
+/**
+ * @brief 직렬화 및 JSON 패킷 파싱·작성 매크로와 함께 제공되는 직렬화 기본 클래스입니다.
+ */
 class GSSerialize
 {
 public:
+	/**
+	 * @brief GSSerialize 객체를 생성합니다.
+	 */
 	GSSerialize(void);
+
+	/**
+	 * @brief GSSerialize 객체를 소멸합니다.
+	 */
 	~GSSerialize(void);
 
 };

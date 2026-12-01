@@ -11,7 +11,7 @@ VOID HubINI::Load()
 	CHAR Default_Version[10];
 	GetPrivateProfileString(("SERVER"), ("VERSION"), ("1.0"), Default_Version, sizeof(Default_Version), (Name.c_str()));
 
-	Version = atof(Default_Version);
+	Version = static_cast<float>(atof(Default_Version));
 
 	Default_FrontPort = GetPrivateProfileInt(("SERVER"), ("DEFAULT_FRONT_PORT"), 100, (Name.c_str()));
 
@@ -22,6 +22,9 @@ VOID HubINI::Load()
 	GetPrivateProfileString(("SERVER"), ("ODBC_SYSTEM32_NAME"), ("."), ODBC_NAME, sizeof(ODBC_NAME), (Name.c_str()));
 	GetPrivateProfileString(("SERVER"), ("ODBC_ID"), ("."), ODBC_ID, sizeof(ODBC_ID), (Name.c_str()));
 	GetPrivateProfileString(("SERVER"), ("ODBC_PASSWD"), ("."), ODBC_PWD, sizeof(ODBC_PWD), (Name.c_str()));
+
+	GetPrivateProfileString(("SERVER"), ("MONGO_URI"), ("mongodb://localhost:27017/?minPoolSize=4&maxPoolSize=32"), MONGO_URI, sizeof(MONGO_URI), (Name.c_str()));
+	GetPrivateProfileString(("SERVER"), ("MONGO_DB"), ("CCA"), MONGO_DB, sizeof(MONGO_DB), (Name.c_str()));
 
 	printf("\n[ Hub ] Port [ %d ] MaxUser [ %d ] Alive Seconds[ %d ] Version [%f]\n", Port, MaxUser, AliveSeconds, Version);
 }

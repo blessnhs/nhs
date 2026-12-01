@@ -72,6 +72,32 @@ namespace CCA
         public static ConcurrentQueue<StreamWrapper> AudioStream = new ConcurrentQueue<StreamWrapper>();
 
         public static ConcurrentQueue<StreamWrapper> Mpeg2Stream = new ConcurrentQueue<StreamWrapper>();
+
+        // H.264 + AAC 스트림 (AV_FRAME_RES). Network/PacketHandlers.cs 에서 채우고 플랫폼 플레이어가 소비
+        public static ConcurrentQueue<AV_FRAME_RES> AvQueue = new ConcurrentQueue<AV_FRAME_RES>();
+
+        /// 카메라 → 시청자(TargetPlayerId) 로 영상/음성 샘플 묶음 전송. 이미 압축된 데이터라 gzip 안 함
+        static public bool SendAvFrame(System.Collections.Generic.IList<AV_SAMPLE> samples, int width, int height, int rotation)
+        {
+            if (client == null || client.socket == null || client.socket.Connected == false)
+                return false;
+
+            AV_FRAME_REQ message = new AV_FRAME_REQ();
+            message.VarWidth = width;
+            message.VarHeight = height;
+            message.VarRotation = rotation;
+
+            lock (TargetPlayerId)
+            {
+                if (TargetPlayerId.Count == 0)
+                    return false;
+                message.VarToPlayerId.Add(TargetPlayerId);
+            }
+            message.VarSamples.Add(samples);
+
+            byte[] bytes = message.ToByteArray();
+            return client.WritePacket((int)PROTOCOL.IdPktAvFrameReq, bytes, bytes.Length, false);
+        }
         public static List<long> TargetPlayerId = new List<long>();
         public static int TargetBatteryGage;
 
@@ -88,6 +114,10 @@ namespace CCA
 
                 try
                 {
+                    // Packet.On<T>(...) 으로 등록된 핸들러 우선 (Network/PacketHandlers.cs)
+                    if (Packet.Dispatch(data))
+                        continue;
+
                     switch (data.Protocol)
                     {
                         case (int)PROTOCOL.IdPktVersionRes:
@@ -126,8 +156,9 @@ namespace CCA
                                 if (User.isSwitching == true)
                                     return;
 
-                                //구글 인증 성공하고 게임서버에 한번도 로그인을 하지않으면 로그인시도한다.
-                                if (User.Name != null && User.DBId == 0 )
+                                //게임서버에 한번도 로그인을 하지않으면 로그인시도한다. (구글 인증 없이 로컬 ID로 LOGIN_REQ2)
+                                User.EnsureLocalLogin();
+                                if (!string.IsNullOrEmpty(User.Uid) && User.DBId == 0 )
                                     NetProcess.SendLogin(User.Uid,User.Token);
                                 else if(User.DBId == 0)
                                 {
@@ -152,7 +183,7 @@ namespace CCA
                                 res = RECONNECT_RES.Parser.ParseFrom(data.Data);
                                 if (res.VarCode == ErrorCode.Success)
                                 {
-                                    TargetPlayerId.Clear();
+                                    lock (TargetPlayerId) TargetPlayerId.Clear();
                                     JpegStream = new ConcurrentQueue<StreamWrapper>();
                                     AudioStream = new ConcurrentQueue<StreamWrapper>();
 
@@ -186,7 +217,7 @@ namespace CCA
                                     User.EMail = res.VarEmail;
                                     SQLLiteDB.Upsert(res.VarName,"");
 
-                                    TargetPlayerId.Clear();
+                                    lock (TargetPlayerId) TargetPlayerId.Clear();
                                     JpegStream = new ConcurrentQueue<StreamWrapper>();
                                     AudioStream = new ConcurrentQueue<StreamWrapper>();
 
@@ -298,7 +329,7 @@ namespace CCA
                                 if (res.VarMachineId == machineid)
                                 {
 
-                                    TargetPlayerId.Add(res.VarToPlayerId);
+                                    lock (TargetPlayerId) { if (!TargetPlayerId.Contains(res.VarToPlayerId)) TargetPlayerId.Add(res.VarToPlayerId); }
 
                                     Device.BeginInvokeOnMainThread(() =>
                                     {
@@ -329,7 +360,7 @@ namespace CCA
                                 STOP_STREAM_RES res = new STOP_STREAM_RES();
                                 res = STOP_STREAM_RES.Parser.ParseFrom(data.Data);
 
-                                TargetPlayerId.Remove(res.VarToPlayerId);
+                                lock (TargetPlayerId) TargetPlayerId.Remove(res.VarToPlayerId);
 
                             }
                             break;
@@ -690,16 +721,16 @@ namespace CCA
             if (client == null || client.socket == null || client.socket.Connected == false)
                 return;
 
-            if (token == null  || User.LoginSuccess == true)
+            // LOGIN_REQ2: 구글 토큰 검증 없이 ID로 로그인 (HUB가 DB INDEX를 새로 발급, 응답은 LOGIN_RES)
+            if (string.IsNullOrEmpty(uid) || User.LoginSuccess == true)
                 return;
 
             var machineid = DependencyService.Get<MethodExt>().MachineId();
             string Model = DeviceInfo.Model;
 
-            var data = new LOGIN_REQ
+            var data = new LOGIN_REQ2
             {
-                VarUid = uid,
-                VarToken = token,
+                VarId = uid,
                 VarCamName = Model,
                 VarMachineId = machineid,
                 VarIp = client.IPCheck()
@@ -708,7 +739,7 @@ namespace CCA
             {
                 data.WriteTo(stream);
 
-                client.WritePacket((int)PROTOCOL.IdPktLoginReq, stream.ToArray(), stream.ToArray().Length);
+                client.WritePacket((int)PROTOCOL.IdPktLoginReq2, stream.ToArray(), stream.ToArray().Length);
             }
         }
 
