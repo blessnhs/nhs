@@ -192,7 +192,7 @@ namespace CCA.Droid
 
                 // [LOGIN_REQ2] 구글 로그인 대신 로컬 ID로 바로 접속 (2026-12-01)
                 LoadApplication(new App());
-                StartLocalLogin();
+                GoogleSignIn();
             }
             catch (Exception ex)
             {
@@ -342,8 +342,8 @@ namespace CCA.Droid
                     NetProcess.IsActivate = true;
                     User.isSwitching = false;
 
-                    IAuthResult authResult = await FirebaseAuth_.SignInWithCredentialAsync(credential);
-                    FirebaseUser user = authResult.User;
+                    //IAuthResult authResult = await FirebaseAuth_.SignInWithCredentialAsync(credential);
+                    //FirebaseUser user = authResult.User;
                 }
                 else
                 {

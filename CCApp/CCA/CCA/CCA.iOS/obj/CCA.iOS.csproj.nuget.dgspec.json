@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "C:\\work\\blessnhs2\\CCApp\\CCA\\CCA\\CCA.iOS\\CCA.iOS.csproj": {}
+    "C:\\work\\nhs\\nhs\\CCApp\\CCA\\CCA\\CCA.iOS\\CCA.iOS.csproj": {}
   },
   "projects": {
-    "C:\\work\\blessnhs2\\CCApp\\CCA\\CCA\\CCA.iOS\\CCA.iOS.csproj": {
+    "C:\\work\\nhs\\nhs\\CCApp\\CCA\\CCA\\CCA.iOS\\CCA.iOS.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\work\\blessnhs2\\CCApp\\CCA\\CCA\\CCA.iOS\\CCA.iOS.csproj",
+        "projectUniqueName": "C:\\work\\nhs\\nhs\\CCApp\\CCA\\CCA\\CCA.iOS\\CCA.iOS.csproj",
         "projectName": "CCA.iOS",
-        "projectPath": "C:\\work\\blessnhs2\\CCApp\\CCA\\CCA\\CCA.iOS\\CCA.iOS.csproj",
+        "projectPath": "C:\\work\\nhs\\nhs\\CCApp\\CCA\\CCA\\CCA.iOS\\CCA.iOS.csproj",
         "packagesPath": "C:\\Users\\nhs\\.nuget\\packages\\",
-        "outputPath": "C:\\work\\blessnhs2\\CCApp\\CCA\\CCA\\CCA.iOS\\obj\\",
+        "outputPath": "C:\\work\\nhs\\nhs\\CCApp\\CCA\\CCA\\CCA.iOS\\obj\\",
         "projectStyle": "PackageReference",
         "skipContentFileWrite": true,
         "fallbackFolders": [
@@ -32,8 +32,8 @@
         "frameworks": {
           "xamarinios10": {
             "projectReferences": {
-              "C:\\work\\blessnhs2\\CCApp\\CCA\\CCA\\CCA\\CCA.csproj": {
-                "projectPath": "C:\\work\\blessnhs2\\CCApp\\CCA\\CCA\\CCA\\CCA.csproj"
+              "C:\\work\\nhs\\nhs\\CCApp\\CCA\\CCA\\CCA\\CCA.csproj": {
+                "projectPath": "C:\\work\\nhs\\nhs\\CCApp\\CCA\\CCA\\CCA\\CCA.csproj"
               }
             }
           }
@@ -68,14 +68,14 @@
         }
       }
     },
-    "C:\\work\\blessnhs2\\CCApp\\CCA\\CCA\\CCA\\CCA.csproj": {
+    "C:\\work\\nhs\\nhs\\CCApp\\CCA\\CCA\\CCA\\CCA.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\work\\blessnhs2\\CCApp\\CCA\\CCA\\CCA\\CCA.csproj",
+        "projectUniqueName": "C:\\work\\nhs\\nhs\\CCApp\\CCA\\CCA\\CCA\\CCA.csproj",
         "projectName": "CCA",
-        "projectPath": "C:\\work\\blessnhs2\\CCApp\\CCA\\CCA\\CCA\\CCA.csproj",
+        "projectPath": "C:\\work\\nhs\\nhs\\CCApp\\CCA\\CCA\\CCA\\CCA.csproj",
         "packagesPath": "C:\\Users\\nhs\\.nuget\\packages\\",
-        "outputPath": "C:\\work\\blessnhs2\\CCApp\\CCA\\CCA\\CCA\\obj\\",
+        "outputPath": "C:\\work\\nhs\\nhs\\CCApp\\CCA\\CCA\\CCA\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"

@@ -157,7 +157,7 @@ namespace CCA
                                     return;
 
                                 //게임서버에 한번도 로그인을 하지않으면 로그인시도한다. (구글 인증 없이 로컬 ID로 LOGIN_REQ2)
-                                User.EnsureLocalLogin();
+                                //User.EnsureLocalLogin();
                                 if (!string.IsNullOrEmpty(User.Uid) && User.DBId == 0 )
                                     NetProcess.SendLogin(User.Uid,User.Token);
                                 else if(User.DBId == 0)
