@@ -1,0 +1,67 @@
+﻿syntax = "proto2";
+
+option optimize_for = SPEED;
+
+message RoomUserInfo
+{
+	optional string var_name = 1 ;
+	optional int64 var_index = 2  ;
+	optional string picture_uri = 3  ;
+	optional int32 var_room_number = 4 ;
+}
+
+message RoomInfo2
+{
+	optional int32 var_id = 1 ;
+	optional string var_name = 2 ;
+	optional int32  var_current_count = 3 ;
+	optional int32  var_max_count = 4 ;
+}
+
+message PrayInfo
+{
+	optional string var_name = 1 ;
+	optional string var_message = 2 ;
+	optional string var_time = 3 ;
+}
+
+message NotifyInfo
+{
+	optional int64 var_id = 1 ;
+	optional string var_content = 2  ;
+	optional string var_date = 3  ;
+}
+
+message MailInfo
+{
+	optional int64 var_id = 1 ;
+	optional string var_title = 2  ;
+	optional string var_content = 3  ;
+	optional string var_date = 4  ;
+	optional string var_name = 5 ;
+}
+
+message RoomMessage
+{
+	optional string     var_name    	     = 1;
+    	optional string     var_message    	     = 2;
+    	optional int32     var_message_int       = 3;
+	optional string     var_time    	     = 4;
+}
+
+message CameraInfo
+{
+	optional string var_machine_name = 1 ;
+	optional string var_machine_id = 2  ;
+	optional int64 var_player_id = 3  ;
+	optional string var_ip = 4  ;
+}
+
+// H.264 / AAC 스트림 샘플 (AV_FRAME_REQ / AV_FRAME_RES)
+message AV_SAMPLE
+{
+	optional int32 var_kind  = 1;	// 0 = video(H.264 Annex-B), 1 = audio(AAC raw)
+	optional int64 var_pts   = 2;	// 마이크로초. 영상/음성 같은 시계
+	optional int32 var_flags = 3;	// 1 = key frame, 2 = codec config (SPS/PPS, AudioSpecificConfig)
+	optional bytes var_data  = 4;
+}
