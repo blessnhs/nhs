@@ -31,7 +31,12 @@ VOID HubProcess::Process(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSC
 
 #endif
 
-		GSCLIENT_PTR pPair = SERVER.GetClient(static_cast<DWORD>(pBuffer->Reserve2));
+		const bool versionReply = pBuffer->MainId == ID_PKT_VERSION_RES;
+		const DWORD sid = static_cast<DWORD>(pBuffer->Reserve2);
+		GSCLIENT_PTR pPair = SERVER.GetClient(sid);
+		if (versionReply && (!pPair || !pPair->GetConnected()))
+			SYSLOG().Write("[VERSION/Front] reply dropped sid=%lu proxy=%lu reason=%s\n",
+				sid, Client->GetId(), pPair ? "client-disconnected" : "client-not-found");
 		if (pPair != NULL)
 		{
 			if (pPair->GetConnected() == FALSE)
@@ -44,8 +49,13 @@ VOID HubProcess::Process(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSC
 
 				pPair->Close();	// [FIX3] 소켓 락 아래에서 닫기 (이전: SERVER.Close(GetSocket()) -> 핸들 재사용 위험)
 			}
-			else //그냥 전달만 한다.
-				pPair->GetTCPSocket()->RelayPacket(pBuffer->MainId, pBuffer->SubId, pBuffer->IsCompress,(BYTE*)pBuffer->m_Buffer.GetBuffer(), pBuffer->m_Buffer.GetLength(), pBuffer->Reserve2);
+			else { //그냥 전달만 한다.
+				const BOOL submitted = pPair->GetTCPSocket()->RelayPacket(pBuffer->MainId, pBuffer->SubId,
+					pBuffer->IsCompress, pBuffer->m_Buffer.GetBuffer(), pBuffer->m_Buffer.GetLength(), pBuffer->Reserve2);
+				if (versionReply)
+					SYSLOG().Write("[VERSION/Front] reply sid=%lu proxy=%lu submitted=%d\n",
+						sid, Client->GetId(), submitted);
+			}
 		}
 	
 	}

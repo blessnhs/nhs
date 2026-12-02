@@ -54,14 +54,20 @@ VOID FrontProcess::Process(boost::shared_ptr<XDATA> pBuffer,boost::shared_ptr<GS
 			hub = PROXYHUB.Search(pinnedProxyId);
 		}
 
-		if (hub != NULL)
+		const bool versionRequest = pBuffer->MainId == ID_PKT_VERSION_REQ;
+		if (hub == NULL || !hub->GetConnected())
 		{
-			if (hub->GetConnected() == FALSE)
-				return;
+			if (versionRequest)
+				SYSLOG().Write("[VERSION/Front] request dropped sid=%lu proxy=%lld reason=hub-unavailable\n",
+					Client->GetId(), pinnedProxyId);
+			return;
 
-			//압축해제를 하지않고 허브로 그냥 전달만 한다.
-			hub->GetTCPSocket()->RelayPacket(pBuffer->MainId, pBuffer->SubId, pBuffer->IsCompress, (BYTE*)pBuffer->m_Buffer.GetBuffer(), pBuffer->m_Buffer.GetLength(), Client->GetId());
 		}
+		const BOOL submitted = hub->GetTCPSocket()->RelayPacket(pBuffer->MainId, pBuffer->SubId,
+			pBuffer->IsCompress, pBuffer->m_Buffer.GetBuffer(), pBuffer->m_Buffer.GetLength(), Client->GetId());
+		if (versionRequest)
+			SYSLOG().Write("[VERSION/Front] request sid=%lu proxy=%lu submitted=%d\n",
+				Client->GetId(), hub->GetId(), submitted);
 
 
 	}
