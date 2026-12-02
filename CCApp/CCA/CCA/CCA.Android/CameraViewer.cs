@@ -14,7 +14,6 @@ using Rg.Plugins.Popup.Services;
 using Xamarin.Essentials;
 using CCA.Page;
 using CCA;
-using rtaNetworking.Streaming;
 using CCA.Droid;
 using DependencyHelper.Droid;
 using FFMediaToolkit;
@@ -33,9 +32,6 @@ namespace FullCameraApp.Droid
     {
         public CameraViewerRenderer(Context context) : base(context)
         {
-            NetProcess.JpegStream.Clear();
-            NetProcess.AudioStream.Clear();
-
             player.FormatChanged += (w, h, r) => MainThread.BeginInvokeOnMainThread(UpdateVideoTransform);
         }
 
@@ -53,10 +49,11 @@ namespace FullCameraApp.Droid
 
         RelativeLayout mainLayout;
 
-        List<Button> alignList = new List<Button>();
+        // 상단: 상태(배터리/수신 경로) + 닫기, 하단: 조작 버튼 바
+        TextView statusText;
+        Button micButton;
+        bool micOn = true;      // 카메라는 마이크 켜짐으로 시작 (AvStreamSender 기본값)
 
-        AudioManagerM audiomgr = new AudioManagerM();
-        ImageView imageView;
 
         Activity Activity => this.Context as Activity;
 
@@ -78,63 +75,73 @@ namespace FullCameraApp.Droid
 
         }
 
-        int half_width;
-        int half_height;
+        // ---------------- UI ----------------
+        static readonly Android.Graphics.Color BarColor = Android.Graphics.Color.Argb(150, 0, 0, 0);
+        static readonly Android.Graphics.Color ButtonColor = Android.Graphics.Color.Argb(70, 255, 255, 255);
+        static readonly Android.Graphics.Color ButtonOffColor = Android.Graphics.Color.Argb(200, 211, 47, 47);
 
-
-        void AddImageView(int pos)
+        int Dp(float dp)
         {
-            ///////////////////////////////////////////////////////////////////////////////
-            imageView = new ImageView(Context);
-
-
-            RelativeLayout.LayoutParams imageViewParams = new RelativeLayout.LayoutParams(
-             RelativeLayout.LayoutParams.WrapContent,
-             RelativeLayout.LayoutParams.WrapContent);
-            imageViewParams.Height = half_height;
-            imageViewParams.Width = half_width;
-
-            imageView.Rotation = 0;
-            imageView.LayoutParameters = imageViewParams;
-            imageView.SetScaleType(ImageView.ScaleType.FitXy);
-            mainLayout.AddView(imageView);
-            ///////////////////////////////////////////////////////////////////////////////
+            return (int)(dp * Resources.DisplayMetrics.Density + 0.5f);
         }
 
-
-        void AddImageView(int width, int height)
+        Android.Graphics.Drawables.GradientDrawable Rounded(Android.Graphics.Color color, float radiusDp)
         {
-            ///////////////////////////////////////////////////////////////////////////////
-            imageView = new ImageView(Context);
+            var d = new Android.Graphics.Drawables.GradientDrawable();
+            d.SetColor(color);
+            d.SetCornerRadius(Dp(radiusDp));
+            return d;
+        }
 
-            RelativeLayout.LayoutParams imageViewParams = new RelativeLayout.LayoutParams(
-             RelativeLayout.LayoutParams.WrapContent,
-             RelativeLayout.LayoutParams.WrapContent);
-            imageViewParams.Height = height;
-            imageViewParams.Width = width;
+        // 하단 바의 버튼 하나: 같은 너비(weight 1), 둥근 반투명 배경, 흰 글씨
+        Button MakeBarButton(LinearLayout bar, string text, Action onClick)
+        {
+            var b = new Button(Context);
+            b.Text = text;
+            b.SetTextColor(Android.Graphics.Color.White);
+            b.SetTextSize(Android.Util.ComplexUnitType.Sp, 13);
+            b.SetAllCaps(false);
+            b.SetSingleLine(true);
+            b.SetPadding(Dp(4), 0, Dp(4), 0);
+            b.SetMinWidth(0);
+            b.SetMinimumWidth(0);
+            b.SetMinHeight(0);
+            b.SetMinimumHeight(0);
+            NoShadow(b);
+            b.Background = Rounded(ButtonColor, 12);
+            b.Click += (s, e) => onClick();
 
-            imageView.Rotation = 0;
-            imageView.LayoutParameters = imageViewParams;
-            mainLayout.AddView(imageView);
-            ///////////////////////////////////////////////////////////////////////////////
+            var lp = new LinearLayout.LayoutParams(0, Dp(48), 1f);
+            lp.SetMargins(Dp(4), 0, Dp(4), 0);
+            b.LayoutParameters = lp;
+            bar.AddView(b);
+            return b;
+        }
+
+        // 기본 버튼 그림자/눌림 애니메이션 제거 (API 21+, minSdk 19 라 확인)
+        static void NoShadow(Button b)
+        {
+            if (Android.OS.Build.VERSION.SdkInt >= Android.OS.BuildVersionCodes.Lollipop)
+                b.StateListAnimator = null;
+        }
+
+        void UpdateMicButton()
+        {
+            if (micButton == null)
+                return;
+            micButton.Text = micOn ? "마이크 켜짐" : "마이크 꺼짐";
+            micButton.Background = Rounded(micOn ? ButtonColor : ButtonOffColor, 12);
         }
 
         void SetupUserInterface()
         {
             try
             {
-                var metrics = Resources.DisplayMetrics;
-
-                half_width = metrics.WidthPixels / 2;
-                half_height = metrics.HeightPixels / 4;
-
-
                 mainLayout = new RelativeLayout(Context);
                 mainLayout.SetBackgroundColor(Android.Graphics.Color.Black);
                 mainLayout.KeepScreenOn = true;     // 시청 중 화면 꺼짐 방지
 
-                /////////////////////////////////////////////////////////////////////////////////
-                // 중앙 스크린: H.264 영상 (TextureView)
+                // 중앙: H.264 영상 (TextureView, 전체 화면)
                 videoView = new TextureView(Context);
                 videoView.LayoutParameters = new RelativeLayout.LayoutParams(
                     RelativeLayout.LayoutParams.MatchParent,
@@ -142,149 +149,103 @@ namespace FullCameraApp.Droid
                 videoView.SurfaceTextureListener = this;
                 mainLayout.AddView(videoView);
 
-                // 구버전 카메라(JPEG) 호환용 이미지 뷰 (위에 겹침, JPEG 가 올 때만 그려짐)
-                AddImageView(metrics.WidthPixels, metrics.HeightPixels);
+                // ---- 상단 바: [상태]                [✕] ----
+                var top = new LinearLayout(Context);
+                top.Orientation = Android.Widget.Orientation.Horizontal;
+                top.SetGravity(GravityFlags.CenterVertical);
+                top.SetPadding(Dp(12), Dp(10), Dp(12), Dp(10));
+                top.SetBackgroundColor(BarColor);
+                var topLp = new RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.MatchParent, RelativeLayout.LayoutParams.WrapContent);
+                topLp.AddRule(LayoutRules.AlignParentTop);
+                top.LayoutParameters = topLp;
 
-                ///////////////////////////////////////////////////////////////////////////////
-                Button batteryGageButton = new Button(Context);
-                RelativeLayout.LayoutParams ViewParams = new RelativeLayout.LayoutParams(
-                RelativeLayout.LayoutParams.WrapContent,
-                RelativeLayout.LayoutParams.WrapContent);
-                batteryGageButton.LayoutParameters = ViewParams;
-                batteryGageButton.Text = "0%";
-                batteryGageButton.Click += async (s, e) =>
-                {
-                };
-                mainLayout.AddView(batteryGageButton);
-                alignList.Add(batteryGageButton);
-                ///////////////////////////////////////////////////////////////////////////////
-                ///////////////////////////////////////////////////////////////////////////////
-                Button MICButton = new Button(Context);
-                MICButton.Text = "MIC";
-                MICButton.Click += async (s, e) =>
+                statusText = new TextView(Context);
+                statusText.SetTextColor(Android.Graphics.Color.White);
+                statusText.SetTextSize(Android.Util.ComplexUnitType.Sp, 14);
+                statusText.SetPadding(Dp(10), Dp(4), Dp(10), Dp(4));
+                statusText.Background = Rounded(ButtonColor, 12);
+                statusText.Text = "배터리 -   ·  연결 중";
+                top.AddView(statusText, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WrapContent, LinearLayout.LayoutParams.WrapContent));
+
+                // 남는 공간을 채워서 닫기 버튼을 오른쪽 끝으로
+                var spacer = new Android.Views.View(Context);
+                top.AddView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+                var closeButton = new Button(Context);
+                closeButton.Text = "✕";
+                closeButton.SetTextColor(Android.Graphics.Color.White);
+                closeButton.SetTextSize(Android.Util.ComplexUnitType.Sp, 18);
+                closeButton.SetPadding(0, 0, 0, 0);
+                closeButton.SetMinWidth(0);
+                closeButton.SetMinimumWidth(0);
+                closeButton.SetMinHeight(0);
+                closeButton.SetMinimumHeight(0);
+                NoShadow(closeButton);
+                var closeBg = new Android.Graphics.Drawables.GradientDrawable();
+                closeBg.SetShape(Android.Graphics.Drawables.ShapeType.Oval);
+                closeBg.SetColor(ButtonColor);
+                closeButton.Background = closeBg;
+                closeButton.Click += (s, e) => PopupNavigation.Instance.PopAsync();
+                top.AddView(closeButton, new LinearLayout.LayoutParams(Dp(40), Dp(40)));
+
+                mainLayout.AddView(top);
+
+                // ---- 하단 바: [마이크] [카메라 전환] [플래시] [↺] [↻] ----
+                var bottom = new LinearLayout(Context);
+                bottom.Orientation = Android.Widget.Orientation.Horizontal;
+                bottom.SetGravity(GravityFlags.CenterVertical);
+                bottom.SetPadding(Dp(8), Dp(10), Dp(8), Dp(10));
+                bottom.Background = Rounded(BarColor, 20);
+                var bottomLp = new RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.MatchParent, RelativeLayout.LayoutParams.WrapContent);
+                bottomLp.AddRule(LayoutRules.AlignParentBottom);
+                bottomLp.SetMargins(Dp(12), 0, Dp(12), Dp(24));
+                bottom.LayoutParameters = bottomLp;
+
+                micButton = MakeBarButton(bottom, "", () =>
                 {
                     NetProcess.SendCameraControl(page.MachinId, page.PlayerId, CameraControlType.Mic);
-                    MICButton.Text = (MICButton.Text == "OFF" ? "ON" : "OFF");
-                };
-                alignList.Add(MICButton);
-                mainLayout.AddView(MICButton);
-                ///////////////////////////////////////////////////////////////////////////////            ///
-                Button switchButton = new Button(Context); ;
-                switchButton.Text = "Switch";
-                switchButton.Click += async (s, e) =>
-                {
-                    NetProcess.SendCameraControl(page.MachinId, page.PlayerId, CameraControlType.SwitchCamera);
-                };
-                alignList.Add(switchButton);
-                mainLayout.AddView(switchButton);
-                ///////////////////////////////////////////////////////////////////////////////
-                Button flashButton = new Button(Context);
-                flashButton.Text = "Flash";
-                if (page.IsP2P == true)
-                    flashButton.Text = "P_Flash";
-                else
-                    flashButton.Text = "R_Flash";
+                    micOn = !micOn;
+                    UpdateMicButton();
+                });
+                UpdateMicButton();
 
-                flashButton.Click += async (s, e) =>
-                {
-                    NetProcess.SendCameraControl(page.MachinId, page.PlayerId, CameraControlType.Flash);
-                };      
+                MakeBarButton(bottom, "카메라 전환", () =>
+                    NetProcess.SendCameraControl(page.MachinId, page.PlayerId, CameraControlType.SwitchCamera));
 
-                alignList.Add(flashButton);
-                mainLayout.AddView(flashButton);
-                ///////////////////////////////////////////////////////////////////////////////
-                Button exitButton = new Button(Context);
-                exitButton.LayoutParameters = new RelativeLayout.LayoutParams(
-                RelativeLayout.LayoutParams.WrapContent,
-                RelativeLayout.LayoutParams.WrapContent);
-                exitButton.Text = "EXIT";
-                exitButton.Click += async (s, e) =>
-                {
-                    PopupNavigation.Instance.PopAsync();
-                };
+                MakeBarButton(bottom, "플래시", () =>
+                    NetProcess.SendCameraControl(page.MachinId, page.PlayerId, CameraControlType.Flash));
 
-                alignList.Add(exitButton);
-                mainLayout.AddView(exitButton);
-                ///////////////////////////////////////////////////////////////////////////////
-                Button RotateRButton = new Button(Context);
-                RotateRButton.LayoutParameters = new RelativeLayout.LayoutParams(
-                RelativeLayout.LayoutParams.WrapContent,
-                RelativeLayout.LayoutParams.WrapContent);
-                RotateRButton.Text = "90";
-                RotateRButton.Click += async (s, e) =>
-                {
-                    Rotate += 90;
-                    UpdateVideoTransform();
-                };
-
-                alignList.Add(RotateRButton);
-                mainLayout.AddView(RotateRButton);
-                ///////////////////////////////////////////////////////////////////////////////
-                Button RotateLButton = new Button(Context);
-                RotateLButton.LayoutParameters = new RelativeLayout.LayoutParams(
-                RelativeLayout.LayoutParams.WrapContent,
-                RelativeLayout.LayoutParams.WrapContent);
-                RotateLButton.Text = "-90";
-                RotateLButton.Click += async (s, e) =>
+                MakeBarButton(bottom, "↺ 90°", () =>
                 {
                     Rotate -= 90;
                     UpdateVideoTransform();
-                };
+                });
 
-                alignList.Add(RotateLButton);
-                mainLayout.AddView(RotateLButton);
-                ////////////////////////////////////////////////////////////DrawLayout///////////////////               ////////////////////////////////////////////////////////////DrawLayout///////////////////
+                MakeBarButton(bottom, "↻ 90°", () =>
+                {
+                    Rotate += 90;
+                    UpdateVideoTransform();
+                });
+
+                mainLayout.AddView(bottom);
+
                 AddView(mainLayout);
             }
-            catch (Exception e)
+            catch (Exception ex)
             {
-
+                Method_Android.NotificationException(ex);
             }
         }
 
         protected override void OnLayout(bool changed, int l, int t, int r, int b)
         {
             base.OnLayout(changed, l, t, r, b);
-            if (!changed)
-                return;
 
+            // 위치는 RelativeLayout 규칙(상단/하단 고정)이 정한다. 여기서는 전체 크기만 맞춘다
             var msw = MeasureSpec.MakeMeasureSpec(r - l, MeasureSpecMode.Exactly);
             var msh = MeasureSpec.MakeMeasureSpec(b - t, MeasureSpecMode.Exactly);
             mainLayout.Measure(msw, msh);
             mainLayout.Layout(0, 0, r - l, b - t);
-
-            var metrics = Resources.DisplayMetrics;
-
-            int screen_width = half_width + half_width;
-            int screen_height = half_height + half_height;
-
-          
-            //한줄에 몇개 보여줄지
-            int displayLineObjectCount = 4;
-
-            //스크린을 나눈 크기
-            int divide_screen_by_button_count = (int)screen_width / displayLineObjectCount;
-            int button_width = divide_screen_by_button_count;
-
-            int ypoisition = metrics.HeightPixels - 100;
-
-            int i = 0;
-            foreach (var button in alignList)
-            {
-                int current_x_position = (divide_screen_by_button_count * i);
-                button.SetX(current_x_position);
-                button.SetY(ypoisition);
-                button.SetWidth(divide_screen_by_button_count);
-
-                i++;
-
-                if ((i % displayLineObjectCount) == 0)
-                {
-                    ypoisition -= 100;
-                    i = 0;
-                }
-            }
-
         }
 
         public override bool OnKeyDown(Keycode keyCode, KeyEvent e)
@@ -302,61 +263,24 @@ namespace FullCameraApp.Droid
         {
             Rotate = 0;
 
-            // 구버전 카메라(JPEG, BITMAP_MESSAGE) 호환 경로.
-            // 예전엔 20장이 쌓일 때까지 기다렸다가 장당 30~400ms 씩 쉬어서 끊겼다 → 도착하는 대로 15fps 로, 밀리면 최신 프레임으로 건너뜀
-            Task.Run(() =>
-            {
-                NetProcess.JpegStream.Clear();
-                Android.Graphics.Bitmap shown = null;
-
-                while (isDestroy == false)
-                {
-                    try
-                    {
-                        StreamWrapper ms;
-                        if (NetProcess.JpegStream.TryDequeue(out ms) == false || ms == null)
-                        {
-                            Thread.Sleep(10);
-                            continue;
-                        }
-
-                        // 3장 넘게 밀려 있으면 최신 것만
-                        StreamWrapper newer;
-                        while (NetProcess.JpegStream.Count > 3 && NetProcess.JpegStream.TryDequeue(out newer))
-                            ms = newer ?? ms;
-
-                        var bytes = ms.stream.ToArray();
-                        var bitmap = BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length);   // 디코딩은 백그라운드에서
-                        if (bitmap != null)
-                        {
-                            var prev = shown;
-                            shown = bitmap;
-                            MainThread.BeginInvokeOnMainThread(() =>
-                            {
-                                if (isDestroy) return;
-                                imageView?.SetImageBitmap(bitmap);
-                                if (imageView != null) imageView.Rotation = Rotate;
-                                prev?.Recycle();
-                            });
-                        }
-
-                        Thread.Sleep(NetProcess.JpegStream.Count > 1 ? 33 : 66);
-                    }
-                    catch (Exception ex)
-                    {
-                        Method_Android.NotificationException(ex);
-                        Thread.Sleep(100);
-                    }
-                }
-            });
-
             // 상태 표시 (배터리 / 재생 프레임)
             Xamarin.Forms.Device.StartTimer(TimeSpan.FromSeconds(1), () =>
             {
                 if (isDestroy)
                     return false;
-                if (alignList.Count > 0)
-                    alignList[0].Text = (page?.TargetBatteryLevel ?? "0") + "%";
+                // 배터리 + 수신 경로 (다이렉트 = 카메라에 직접 접속, 릴레이 = HUB 경유)
+                if (statusText != null)
+                {
+                    string battery = string.IsNullOrEmpty(page?.TargetBatteryLevel) ? "-" : page.TargetBatteryLevel + "%";
+                    bool direct = DirectViewer.Active;
+                    string text = "배터리 " + battery + "   ·   ● " + (direct ? "다이렉트" : "릴레이");
+                    var span = new Android.Text.SpannableString(text);
+                    int dot = text.IndexOf('●');
+                    // 점 색: 다이렉트 초록 / 릴레이 주황
+                    span.SetSpan(new Android.Text.Style.ForegroundColorSpan(direct ? Android.Graphics.Color.Rgb(76, 175, 80) : Android.Graphics.Color.Rgb(255, 167, 38)),
+                        dot, dot + 1, Android.Text.SpanTypes.ExclusiveExclusive);
+                    statusText.TextFormatted = span;
+                }
                 return true;
             });
         }

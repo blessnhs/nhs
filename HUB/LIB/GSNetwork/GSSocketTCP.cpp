@@ -55,8 +55,10 @@ BOOL GSSocketTCP::CreateTcpSocket(VOID)
 	if (m_Socket == INVALID_SOCKET)
 		return FALSE;
 
-	//BOOL NoDelay = TRUE;
-	//setsockopt(m_Socket, IPPROTO_TCP, TCP_NODELAY, (const char FAR *)&NoDelay, sizeof(NoDelay));
+	// Nagle 끔: 영상 릴레이(카메라→Front→HUB→Front→시청자) 각 구간에서 작은 패킷/마지막 조각이
+	// 지연 ACK(최대 200ms)를 기다리며 묶이는 것을 막는다. (Front→HUB 처럼 이 소켓으로 connect 하는 쪽에 적용)
+	BOOL NoDelay = TRUE;
+	setsockopt(m_Socket, IPPROTO_TCP, TCP_NODELAY, (const char FAR *)&NoDelay, sizeof(NoDelay));
 	return TRUE;
 }
 

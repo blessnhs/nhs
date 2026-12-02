@@ -6,7 +6,7 @@
  * @note 패킷 핸들러는 HUB_PACKET(...) 매크로로 아래 파일에 정의되어 자동 등록됩니다.
  *       - HubPackets_Account.cpp : VERSION, LOGIN, RECONNECT, CLIENT_LOGOUT, VERIFY_PURCHASE
  *       - HubPackets_Room.cpp    : CREATE/ENTER/LEAVE/LIST ROOM, PASS_THROUGH, MPEG2TS
- *       - HubPackets_Camera.cpp  : AV_FRAME, BITMAP, AUDIO, CAMERA_*, STOP_STREAM, MACHINE_STATUS
+ *       - HubPackets_Camera.cpp  : AV_FRAME, CAMERA_*, STOP_STREAM, MACHINE_STATUS
  *       - HubPackets_Board.cpp   : NOTICE, PRAY, QNA
  *       - HubPackets.cpp         : 새 패킷 (tools/add_packet 이 자동 추가)
  *       사용법은 PacketRegistry.h 참고.

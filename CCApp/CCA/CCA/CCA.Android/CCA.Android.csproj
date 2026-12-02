@@ -112,20 +112,16 @@
     <Compile Include="ads_mob\BannerAd_ViewRenderer.cs" />
     <Compile Include="ads_mob\InterstitiaAd_lViewRenderer.cs" />
     <Compile Include="ads_mob\RewardVideoAd_ViewRenderer.cs" />
-    <Compile Include="AudioManager.cs" />
     <Compile Include="AvStreamPlayer.cs" />
     <Compile Include="AvStreamSender.cs" />
     <Compile Include="CameraRenderer.cs" />
     <Compile Include="CameraViewer.cs" />
     <Compile Include="Dependency.cs" />
-    <Compile Include="ImageStreamingServer.cs" />
     <Compile Include="MainActivity.cs" />
     <Compile Include="MediaTookit.cs" />
     <Compile Include="MjpegDecoder.cs" />
-    <Compile Include="MjpegWriter.cs" />
     <Compile Include="Resources\Resource.designer.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
-    <Compile Include="ServiceCamera.cs" />
     <Compile Include="VideoConverter.cs" />
   </ItemGroup>
   <ItemGroup>

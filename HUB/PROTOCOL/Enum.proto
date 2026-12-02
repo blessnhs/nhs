@@ -13,8 +13,7 @@ enum PROTOCOL
 	ID_PKT_ENTER_ROOM_RES = 7;
 	ID_PKT_LEAVE_ROOM_REQ = 8;
 	ID_PKT_LEAVE_ROOM_RES = 9;
-	ID_PKT_BITMAP_MESSAGE_REQ = 10;
-	ID_PKT_BITMAP_MESSAGE_RES = 11;
+	// 10, 11 : (삭제) BITMAP_MESSAGE_REQ/RES — 재사용 금지 (구버전 앱이 보낼 수 있음)
 	ID_PKT_NEW_USER_IN_ROOM_NTY = 12;
 	ID_PKT_ROOM_LIST_REQ = 13;
 	ID_PKT_ROOM_LIST_RES = 14;
@@ -28,8 +27,7 @@ enum PROTOCOL
 	ID_PKT_NOTICE_REQ = 19;
 	ID_PKT_NOTICE_RES = 20;
 
-	ID_PKT_AUDIO_MESSAGE_REQ = 21;
-	ID_PKT_AUDIO_MESSAGE_RES = 22;
+	// 21, 22 : (삭제) AUDIO_MESSAGE_REQ/RES — 재사용 금지 (구버전 앱이 보낼 수 있음)
 
 	ID_PKT_PRAY_MESSAGE_REQ = 23;
 	ID_PKT_PRAY_MESSAGE_RES = 24;
@@ -94,7 +92,11 @@ enum PROTOCOL
 	ID_PKT_AV_FRAME_REQ = 62;
 	ID_PKT_AV_FRAME_RES = 63;
 
-	ID_PKT_LOGIN_REQ2 = 64;		// 구글 인증 없는 ID 로그인 (응답은 LOGIN_RES)
+	// 64 : (삭제) LOGIN_REQ2 — 재사용 금지
+
+	ID_PKT_CLIENT_ADDR_NTY = 65;		// Front → HUB 내부 전용: 클라이언트 공인 IP (클라이언트가 보내면 Front 가 차단)
+	ID_PKT_DIRECT_HELLO_REQ = 66;		// 앱 ↔ 앱 다이렉트 연결 전용 (HUB 를 거치지 않음)
+	ID_PKT_DIRECT_HELLO_RES = 67;
 };
 
 enum ErrorCode

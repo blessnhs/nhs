@@ -112,6 +112,14 @@ namespace HubPacket
 #define HUB_PACKET(REQ)				HUB_PACKET_IMPL_(REQ, true)
 #define HUB_PACKET_NOLOGIN(REQ)		HUB_PACKET_IMPL_(REQ, false)
 
+// 클라이언트 공인 IP (Front 가 CLIENT_ADDR_NTY 로 알려줌). 다이렉트 연결 주소 안내용 — 구현은 HubPackets_Camera.cpp
+namespace HubDirect
+{
+	void SetPublicIp(DWORD frontSid, const std::string& ip);
+	std::string GetPublicIp(DWORD frontSid);
+	void Erase(DWORD frontSid);
+}
+
 // 요청한 클라이언트에게 응답
 #define REPLY(MSG)					SEND_PROTO_BUFFER(MSG, Client, frontSid)
 // 다른 플레이어에게 전송 (PlayerPtr)

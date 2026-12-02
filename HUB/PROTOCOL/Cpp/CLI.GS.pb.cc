@@ -23,10 +23,6 @@ class LOGIN_REQDefaultTypeInternal {
  public:
   ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<LOGIN_REQ> _instance;
 } _LOGIN_REQ_default_instance_;
-class LOGIN_REQ2DefaultTypeInternal {
- public:
-  ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<LOGIN_REQ2> _instance;
-} _LOGIN_REQ2_default_instance_;
 class CREATE_ROOM_REQDefaultTypeInternal {
  public:
   ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<CREATE_ROOM_REQ> _instance;
@@ -51,14 +47,6 @@ class NOTICE_REQDefaultTypeInternal {
  public:
   ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<NOTICE_REQ> _instance;
 } _NOTICE_REQ_default_instance_;
-class BITMAP_MESSAGE_REQDefaultTypeInternal {
- public:
-  ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<BITMAP_MESSAGE_REQ> _instance;
-} _BITMAP_MESSAGE_REQ_default_instance_;
-class AUDIO_MESSAGE_REQDefaultTypeInternal {
- public:
-  ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<AUDIO_MESSAGE_REQ> _instance;
-} _AUDIO_MESSAGE_REQ_default_instance_;
 class STOP_STREAM_REQDefaultTypeInternal {
  public:
   ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<STOP_STREAM_REQ> _instance;
@@ -123,24 +111,18 @@ class RECONNECT_REQDefaultTypeInternal {
  public:
   ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<RECONNECT_REQ> _instance;
 } _RECONNECT_REQ_default_instance_;
+class CLIENT_ADDR_NTYDefaultTypeInternal {
+ public:
+  ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<CLIENT_ADDR_NTY> _instance;
+} _CLIENT_ADDR_NTY_default_instance_;
+class DIRECT_HELLO_REQDefaultTypeInternal {
+ public:
+  ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<DIRECT_HELLO_REQ> _instance;
+} _DIRECT_HELLO_REQ_default_instance_;
 class AV_FRAME_REQDefaultTypeInternal {
  public:
   ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<AV_FRAME_REQ> _instance;
 } _AV_FRAME_REQ_default_instance_;
-static void InitDefaultsscc_info_AUDIO_MESSAGE_REQ_CLI_2eGS_2eproto() {
-  GOOGLE_PROTOBUF_VERIFY_VERSION;
-
-  {
-    void* ptr = &::_AUDIO_MESSAGE_REQ_default_instance_;
-    new (ptr) ::AUDIO_MESSAGE_REQ();
-    ::PROTOBUF_NAMESPACE_ID::internal::OnShutdownDestroyMessage(ptr);
-  }
-  ::AUDIO_MESSAGE_REQ::InitAsDefaultInstance();
-}
-
-::PROTOBUF_NAMESPACE_ID::internal::SCCInfo<0> scc_info_AUDIO_MESSAGE_REQ_CLI_2eGS_2eproto =
-    {{ATOMIC_VAR_INIT(::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase::kUninitialized), 0, 0, InitDefaultsscc_info_AUDIO_MESSAGE_REQ_CLI_2eGS_2eproto}, {}};
-
 static void InitDefaultsscc_info_AV_FRAME_REQ_CLI_2eGS_2eproto() {
   GOOGLE_PROTOBUF_VERIFY_VERSION;
 
@@ -155,20 +137,6 @@ static void InitDefaultsscc_info_AV_FRAME_REQ_CLI_2eGS_2eproto() {
 ::PROTOBUF_NAMESPACE_ID::internal::SCCInfo<1> scc_info_AV_FRAME_REQ_CLI_2eGS_2eproto =
     {{ATOMIC_VAR_INIT(::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase::kUninitialized), 1, 0, InitDefaultsscc_info_AV_FRAME_REQ_CLI_2eGS_2eproto}, {
       &scc_info_AV_SAMPLE_Structure_2eproto.base,}};
-
-static void InitDefaultsscc_info_BITMAP_MESSAGE_REQ_CLI_2eGS_2eproto() {
-  GOOGLE_PROTOBUF_VERIFY_VERSION;
-
-  {
-    void* ptr = &::_BITMAP_MESSAGE_REQ_default_instance_;
-    new (ptr) ::BITMAP_MESSAGE_REQ();
-    ::PROTOBUF_NAMESPACE_ID::internal::OnShutdownDestroyMessage(ptr);
-  }
-  ::BITMAP_MESSAGE_REQ::InitAsDefaultInstance();
-}
-
-::PROTOBUF_NAMESPACE_ID::internal::SCCInfo<0> scc_info_BITMAP_MESSAGE_REQ_CLI_2eGS_2eproto =
-    {{ATOMIC_VAR_INIT(::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase::kUninitialized), 0, 0, InitDefaultsscc_info_BITMAP_MESSAGE_REQ_CLI_2eGS_2eproto}, {}};
 
 static void InitDefaultsscc_info_CAMERA_CONTROL_REQ_CLI_2eGS_2eproto() {
   GOOGLE_PROTOBUF_VERIFY_VERSION;
@@ -212,6 +180,20 @@ static void InitDefaultsscc_info_CAMERA_WAKE_UP_REQ_CLI_2eGS_2eproto() {
 ::PROTOBUF_NAMESPACE_ID::internal::SCCInfo<0> scc_info_CAMERA_WAKE_UP_REQ_CLI_2eGS_2eproto =
     {{ATOMIC_VAR_INIT(::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase::kUninitialized), 0, 0, InitDefaultsscc_info_CAMERA_WAKE_UP_REQ_CLI_2eGS_2eproto}, {}};
 
+static void InitDefaultsscc_info_CLIENT_ADDR_NTY_CLI_2eGS_2eproto() {
+  GOOGLE_PROTOBUF_VERIFY_VERSION;
+
+  {
+    void* ptr = &::_CLIENT_ADDR_NTY_default_instance_;
+    new (ptr) ::CLIENT_ADDR_NTY();
+    ::PROTOBUF_NAMESPACE_ID::internal::OnShutdownDestroyMessage(ptr);
+  }
+  ::CLIENT_ADDR_NTY::InitAsDefaultInstance();
+}
+
+::PROTOBUF_NAMESPACE_ID::internal::SCCInfo<0> scc_info_CLIENT_ADDR_NTY_CLI_2eGS_2eproto =
+    {{ATOMIC_VAR_INIT(::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase::kUninitialized), 0, 0, InitDefaultsscc_info_CLIENT_ADDR_NTY_CLI_2eGS_2eproto}, {}};
+
 static void InitDefaultsscc_info_CLIENT_LOGOUT_REQ_CLI_2eGS_2eproto() {
   GOOGLE_PROTOBUF_VERIFY_VERSION;
 
@@ -254,6 +236,20 @@ static void InitDefaultsscc_info_DEL_CAMERA_REQ_CLI_2eGS_2eproto() {
 ::PROTOBUF_NAMESPACE_ID::internal::SCCInfo<0> scc_info_DEL_CAMERA_REQ_CLI_2eGS_2eproto =
     {{ATOMIC_VAR_INIT(::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase::kUninitialized), 0, 0, InitDefaultsscc_info_DEL_CAMERA_REQ_CLI_2eGS_2eproto}, {}};
 
+static void InitDefaultsscc_info_DIRECT_HELLO_REQ_CLI_2eGS_2eproto() {
+  GOOGLE_PROTOBUF_VERIFY_VERSION;
+
+  {
+    void* ptr = &::_DIRECT_HELLO_REQ_default_instance_;
+    new (ptr) ::DIRECT_HELLO_REQ();
+    ::PROTOBUF_NAMESPACE_ID::internal::OnShutdownDestroyMessage(ptr);
+  }
+  ::DIRECT_HELLO_REQ::InitAsDefaultInstance();
+}
+
+::PROTOBUF_NAMESPACE_ID::internal::SCCInfo<0> scc_info_DIRECT_HELLO_REQ_CLI_2eGS_2eproto =
+    {{ATOMIC_VAR_INIT(::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase::kUninitialized), 0, 0, InitDefaultsscc_info_DIRECT_HELLO_REQ_CLI_2eGS_2eproto}, {}};
+
 static void InitDefaultsscc_info_ENTER_ROOM_REQ_CLI_2eGS_2eproto() {
   GOOGLE_PROTOBUF_VERIFY_VERSION;
 
@@ -295,20 +291,6 @@ static void InitDefaultsscc_info_LOGIN_REQ_CLI_2eGS_2eproto() {
 
 ::PROTOBUF_NAMESPACE_ID::internal::SCCInfo<0> scc_info_LOGIN_REQ_CLI_2eGS_2eproto =
     {{ATOMIC_VAR_INIT(::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase::kUninitialized), 0, 0, InitDefaultsscc_info_LOGIN_REQ_CLI_2eGS_2eproto}, {}};
-
-static void InitDefaultsscc_info_LOGIN_REQ2_CLI_2eGS_2eproto() {
-  GOOGLE_PROTOBUF_VERIFY_VERSION;
-
-  {
-    void* ptr = &::_LOGIN_REQ2_default_instance_;
-    new (ptr) ::LOGIN_REQ2();
-    ::PROTOBUF_NAMESPACE_ID::internal::OnShutdownDestroyMessage(ptr);
-  }
-  ::LOGIN_REQ2::InitAsDefaultInstance();
-}
-
-::PROTOBUF_NAMESPACE_ID::internal::SCCInfo<0> scc_info_LOGIN_REQ2_CLI_2eGS_2eproto =
-    {{ATOMIC_VAR_INIT(::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase::kUninitialized), 0, 0, InitDefaultsscc_info_LOGIN_REQ2_CLI_2eGS_2eproto}, {}};
 
 static void InitDefaultsscc_info_MACHINE_STATUS_REQ_CLI_2eGS_2eproto() {
   GOOGLE_PROTOBUF_VERIFY_VERSION;
@@ -520,7 +502,7 @@ static void InitDefaultsscc_info_VERSION_REQ_CLI_2eGS_2eproto() {
 ::PROTOBUF_NAMESPACE_ID::internal::SCCInfo<0> scc_info_VERSION_REQ_CLI_2eGS_2eproto =
     {{ATOMIC_VAR_INIT(::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase::kUninitialized), 0, 0, InitDefaultsscc_info_VERSION_REQ_CLI_2eGS_2eproto}, {}};
 
-static ::PROTOBUF_NAMESPACE_ID::Metadata file_level_metadata_CLI_2eGS_2eproto[28];
+static ::PROTOBUF_NAMESPACE_ID::Metadata file_level_metadata_CLI_2eGS_2eproto[27];
 static constexpr ::PROTOBUF_NAMESPACE_ID::EnumDescriptor const** file_level_enum_descriptors_CLI_2eGS_2eproto = nullptr;
 static constexpr ::PROTOBUF_NAMESPACE_ID::ServiceDescriptor const** file_level_service_descriptors_CLI_2eGS_2eproto = nullptr;
 
@@ -543,27 +525,14 @@ const ::PROTOBUF_NAMESPACE_ID::uint32 TableStruct_CLI_2eGS_2eproto::offsets[] PR
   PROTOBUF_FIELD_OFFSET(::LOGIN_REQ, var_cam_name_),
   PROTOBUF_FIELD_OFFSET(::LOGIN_REQ, var_machine_id_),
   PROTOBUF_FIELD_OFFSET(::LOGIN_REQ, var_ip_),
+  PROTOBUF_FIELD_OFFSET(::LOGIN_REQ, var_direct_port_),
+  6,
+  0,
+  1,
+  2,
+  3,
+  4,
   5,
-  0,
-  1,
-  2,
-  3,
-  4,
-  PROTOBUF_FIELD_OFFSET(::LOGIN_REQ2, _has_bits_),
-  PROTOBUF_FIELD_OFFSET(::LOGIN_REQ2, _internal_metadata_),
-  ~0u,  // no _extensions_
-  ~0u,  // no _oneof_case_
-  ~0u,  // no _weak_field_map_
-  PROTOBUF_FIELD_OFFSET(::LOGIN_REQ2, id_),
-  PROTOBUF_FIELD_OFFSET(::LOGIN_REQ2, var_id_),
-  PROTOBUF_FIELD_OFFSET(::LOGIN_REQ2, var_cam_name_),
-  PROTOBUF_FIELD_OFFSET(::LOGIN_REQ2, var_machine_id_),
-  PROTOBUF_FIELD_OFFSET(::LOGIN_REQ2, var_ip_),
-  4,
-  0,
-  1,
-  2,
-  3,
   PROTOBUF_FIELD_OFFSET(::CREATE_ROOM_REQ, _has_bits_),
   PROTOBUF_FIELD_OFFSET(::CREATE_ROOM_REQ, _internal_metadata_),
   ~0u,  // no _extensions_
@@ -622,38 +591,6 @@ const ::PROTOBUF_NAMESPACE_ID::uint32 TableStruct_CLI_2eGS_2eproto::offsets[] PR
   ~0u,  // no _weak_field_map_
   PROTOBUF_FIELD_OFFSET(::NOTICE_REQ, id_),
   0,
-  PROTOBUF_FIELD_OFFSET(::BITMAP_MESSAGE_REQ, _has_bits_),
-  PROTOBUF_FIELD_OFFSET(::BITMAP_MESSAGE_REQ, _internal_metadata_),
-  ~0u,  // no _extensions_
-  ~0u,  // no _oneof_case_
-  ~0u,  // no _weak_field_map_
-  PROTOBUF_FIELD_OFFSET(::BITMAP_MESSAGE_REQ, id_),
-  PROTOBUF_FIELD_OFFSET(::BITMAP_MESSAGE_REQ, var_message_),
-  PROTOBUF_FIELD_OFFSET(::BITMAP_MESSAGE_REQ, var_room_number_),
-  PROTOBUF_FIELD_OFFSET(::BITMAP_MESSAGE_REQ, var_type_),
-  PROTOBUF_FIELD_OFFSET(::BITMAP_MESSAGE_REQ, var_to_player_id_),
-  PROTOBUF_FIELD_OFFSET(::BITMAP_MESSAGE_REQ, var_width_),
-  PROTOBUF_FIELD_OFFSET(::BITMAP_MESSAGE_REQ, var_height_),
-  4,
-  ~0u,
-  0,
-  1,
-  ~0u,
-  2,
-  3,
-  PROTOBUF_FIELD_OFFSET(::AUDIO_MESSAGE_REQ, _has_bits_),
-  PROTOBUF_FIELD_OFFSET(::AUDIO_MESSAGE_REQ, _internal_metadata_),
-  ~0u,  // no _extensions_
-  ~0u,  // no _oneof_case_
-  ~0u,  // no _weak_field_map_
-  PROTOBUF_FIELD_OFFSET(::AUDIO_MESSAGE_REQ, id_),
-  PROTOBUF_FIELD_OFFSET(::AUDIO_MESSAGE_REQ, var_message_),
-  PROTOBUF_FIELD_OFFSET(::AUDIO_MESSAGE_REQ, var_room_number_),
-  PROTOBUF_FIELD_OFFSET(::AUDIO_MESSAGE_REQ, var_to_player_id_),
-  1,
-  ~0u,
-  0,
-  ~0u,
   PROTOBUF_FIELD_OFFSET(::STOP_STREAM_REQ, _has_bits_),
   PROTOBUF_FIELD_OFFSET(::STOP_STREAM_REQ, _internal_metadata_),
   ~0u,  // no _extensions_
@@ -815,13 +752,35 @@ const ::PROTOBUF_NAMESPACE_ID::uint32 TableStruct_CLI_2eGS_2eproto::offsets[] PR
   PROTOBUF_FIELD_OFFSET(::RECONNECT_REQ, var_index_),
   PROTOBUF_FIELD_OFFSET(::RECONNECT_REQ, var_email_),
   PROTOBUF_FIELD_OFFSET(::RECONNECT_REQ, var_name_),
-  6,
+  PROTOBUF_FIELD_OFFSET(::RECONNECT_REQ, var_ip_),
+  PROTOBUF_FIELD_OFFSET(::RECONNECT_REQ, var_direct_port_),
+  8,
   0,
   1,
   2,
-  5,
+  6,
   3,
   4,
+  5,
+  7,
+  PROTOBUF_FIELD_OFFSET(::CLIENT_ADDR_NTY, _has_bits_),
+  PROTOBUF_FIELD_OFFSET(::CLIENT_ADDR_NTY, _internal_metadata_),
+  ~0u,  // no _extensions_
+  ~0u,  // no _oneof_case_
+  ~0u,  // no _weak_field_map_
+  PROTOBUF_FIELD_OFFSET(::CLIENT_ADDR_NTY, id_),
+  PROTOBUF_FIELD_OFFSET(::CLIENT_ADDR_NTY, var_public_ip_),
+  1,
+  0,
+  PROTOBUF_FIELD_OFFSET(::DIRECT_HELLO_REQ, _has_bits_),
+  PROTOBUF_FIELD_OFFSET(::DIRECT_HELLO_REQ, _internal_metadata_),
+  ~0u,  // no _extensions_
+  ~0u,  // no _oneof_case_
+  ~0u,  // no _weak_field_map_
+  PROTOBUF_FIELD_OFFSET(::DIRECT_HELLO_REQ, id_),
+  PROTOBUF_FIELD_OFFSET(::DIRECT_HELLO_REQ, var_key_),
+  1,
+  0,
   PROTOBUF_FIELD_OFFSET(::AV_FRAME_REQ, _has_bits_),
   PROTOBUF_FIELD_OFFSET(::AV_FRAME_REQ, _internal_metadata_),
   ~0u,  // no _extensions_
@@ -842,47 +801,43 @@ const ::PROTOBUF_NAMESPACE_ID::uint32 TableStruct_CLI_2eGS_2eproto::offsets[] PR
 };
 static const ::PROTOBUF_NAMESPACE_ID::internal::MigrationSchema schemas[] PROTOBUF_SECTION_VARIABLE(protodesc_cold) = {
   { 0, 6, sizeof(::VERSION_REQ)},
-  { 7, 18, sizeof(::LOGIN_REQ)},
-  { 24, 34, sizeof(::LOGIN_REQ2)},
-  { 39, 46, sizeof(::CREATE_ROOM_REQ)},
-  { 48, 55, sizeof(::ENTER_ROOM_REQ)},
-  { 57, 65, sizeof(::LEAVE_ROOM_REQ)},
-  { 68, 74, sizeof(::ROOM_LIST_REQ)},
-  { 75, 85, sizeof(::ROOM_PASS_THROUGH_REQ)},
-  { 90, 96, sizeof(::NOTICE_REQ)},
-  { 97, 109, sizeof(::BITMAP_MESSAGE_REQ)},
-  { 116, 125, sizeof(::AUDIO_MESSAGE_REQ)},
-  { 129, 136, sizeof(::STOP_STREAM_REQ)},
-  { 138, 148, sizeof(::CAMERA_WAKE_UP_REQ)},
-  { 153, 159, sizeof(::PRAY_MESSAGE_REQ)},
-  { 160, 167, sizeof(::PRAY_MESSAGE_REG_REQ)},
-  { 169, 176, sizeof(::QNA_REQ)},
-  { 178, 184, sizeof(::MAIL_LIST_REQ)},
-  { 185, 192, sizeof(::REG_REQ)},
-  { 194, 200, sizeof(::CLIENT_LOGOUT_REQ)},
-  { 201, 210, sizeof(::CAMERA_CONTROL_REQ)},
-  { 214, 223, sizeof(::MPEG2TS_MESSAGE_REQ)},
-  { 227, 235, sizeof(::REG_CAMERA_REQ)},
-  { 238, 244, sizeof(::CAMERA_LIST_REQ)},
-  { 245, 253, sizeof(::MACHINE_STATUS_REQ)},
-  { 256, 265, sizeof(::VERIFY_PURCHASE_REQ)},
-  { 269, 276, sizeof(::DEL_CAMERA_REQ)},
-  { 278, 290, sizeof(::RECONNECT_REQ)},
-  { 297, 308, sizeof(::AV_FRAME_REQ)},
+  { 7, 19, sizeof(::LOGIN_REQ)},
+  { 26, 33, sizeof(::CREATE_ROOM_REQ)},
+  { 35, 42, sizeof(::ENTER_ROOM_REQ)},
+  { 44, 52, sizeof(::LEAVE_ROOM_REQ)},
+  { 55, 61, sizeof(::ROOM_LIST_REQ)},
+  { 62, 72, sizeof(::ROOM_PASS_THROUGH_REQ)},
+  { 77, 83, sizeof(::NOTICE_REQ)},
+  { 84, 91, sizeof(::STOP_STREAM_REQ)},
+  { 93, 103, sizeof(::CAMERA_WAKE_UP_REQ)},
+  { 108, 114, sizeof(::PRAY_MESSAGE_REQ)},
+  { 115, 122, sizeof(::PRAY_MESSAGE_REG_REQ)},
+  { 124, 131, sizeof(::QNA_REQ)},
+  { 133, 139, sizeof(::MAIL_LIST_REQ)},
+  { 140, 147, sizeof(::REG_REQ)},
+  { 149, 155, sizeof(::CLIENT_LOGOUT_REQ)},
+  { 156, 165, sizeof(::CAMERA_CONTROL_REQ)},
+  { 169, 178, sizeof(::MPEG2TS_MESSAGE_REQ)},
+  { 182, 190, sizeof(::REG_CAMERA_REQ)},
+  { 193, 199, sizeof(::CAMERA_LIST_REQ)},
+  { 200, 208, sizeof(::MACHINE_STATUS_REQ)},
+  { 211, 220, sizeof(::VERIFY_PURCHASE_REQ)},
+  { 224, 231, sizeof(::DEL_CAMERA_REQ)},
+  { 233, 247, sizeof(::RECONNECT_REQ)},
+  { 256, 263, sizeof(::CLIENT_ADDR_NTY)},
+  { 265, 272, sizeof(::DIRECT_HELLO_REQ)},
+  { 274, 285, sizeof(::AV_FRAME_REQ)},
 };
 
 static ::PROTOBUF_NAMESPACE_ID::Message const * const file_default_instances[] = {
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_VERSION_REQ_default_instance_),
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_LOGIN_REQ_default_instance_),
-  reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_LOGIN_REQ2_default_instance_),
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_CREATE_ROOM_REQ_default_instance_),
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_ENTER_ROOM_REQ_default_instance_),
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_LEAVE_ROOM_REQ_default_instance_),
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_ROOM_LIST_REQ_default_instance_),
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_ROOM_PASS_THROUGH_REQ_default_instance_),
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_NOTICE_REQ_default_instance_),
-  reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_BITMAP_MESSAGE_REQ_default_instance_),
-  reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_AUDIO_MESSAGE_REQ_default_instance_),
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_STOP_STREAM_REQ_default_instance_),
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_CAMERA_WAKE_UP_REQ_default_instance_),
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_PRAY_MESSAGE_REQ_default_instance_),
@@ -899,86 +854,82 @@ static ::PROTOBUF_NAMESPACE_ID::Message const * const file_default_instances[] =
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_VERIFY_PURCHASE_REQ_default_instance_),
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_DEL_CAMERA_REQ_default_instance_),
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_RECONNECT_REQ_default_instance_),
+  reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_CLIENT_ADDR_NTY_default_instance_),
+  reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_DIRECT_HELLO_REQ_default_instance_),
   reinterpret_cast<const ::PROTOBUF_NAMESPACE_ID::Message*>(&::_AV_FRAME_REQ_default_instance_),
 };
 
 const char descriptor_table_protodef_CLI_2eGS_2eproto[] PROTOBUF_SECTION_VARIABLE(protodesc_cold) =
   "\n\014CLI.GS.proto\032\nEnum.proto\032\017Structure.pr"
   "oto\"8\n\013VERSION_REQ\022)\n\002id\030\001 \001(\0162\t.PROTOCO"
-  "L:\022ID_PKT_VERSION_REQ\"\226\001\n\tLOGIN_REQ\022\'\n\002i"
+  "L:\022ID_PKT_VERSION_REQ\"\257\001\n\tLOGIN_REQ\022\'\n\002i"
   "d\030\001 \001(\0162\t.PROTOCOL:\020ID_PKT_LOGIN_REQ\022\017\n\007"
   "var_uid\030\002 \002(\t\022\021\n\tvar_token\030\003 \002(\t\022\024\n\014var_"
   "cam_name\030\004 \002(\t\022\026\n\016var_machine_id\030\005 \002(\t\022\016"
-  "\n\006var_ip\030\006 \002(\t\"\204\001\n\nLOGIN_REQ2\022(\n\002id\030\001 \001("
-  "\0162\t.PROTOCOL:\021ID_PKT_LOGIN_REQ2\022\016\n\006var_i"
-  "d\030\002 \002(\t\022\024\n\014var_cam_name\030\004 \002(\t\022\026\n\016var_mac"
-  "hine_id\030\005 \002(\t\022\016\n\006var_ip\030\006 \002(\t\"R\n\017CREATE_"
-  "ROOM_REQ\022-\n\002id\030\001 \001(\0162\t.PROTOCOL:\026ID_PKT_"
-  "CREATE_ROOM_REQ\022\020\n\010var_name\030\002 \002(\t\"W\n\016ENT"
-  "ER_ROOM_REQ\022,\n\002id\030\001 \001(\0162\t.PROTOCOL:\025ID_P"
-  "KT_ENTER_ROOM_REQ\022\027\n\017var_room_number\030\002 \002"
-  "(\005\"g\n\016LEAVE_ROOM_REQ\022,\n\002id\030\001 \001(\0162\t.PROTO"
-  "COL:\025ID_PKT_LEAVE_ROOM_REQ\022\016\n\006var_id\030\002 \002"
-  "(\005\022\027\n\017var_room_number\030\003 \002(\005\"<\n\rROOM_LIST"
-  "_REQ\022+\n\002id\030\001 \001(\0162\t.PROTOCOL:\024ID_PKT_ROOM"
-  "_LIST_REQ\"\245\001\n\025ROOM_PASS_THROUGH_REQ\0223\n\002i"
-  "d\030\001 \001(\0162\t.PROTOCOL:\034ID_PKT_ROOM_PASS_THR"
-  "OUGH_REQ\022\023\n\013var_message\030\002 \002(\t\022\027\n\017var_mes"
-  "sage_int\030\003 \002(\005\022\027\n\017var_room_number\030\004 \002(\005\022"
-  "\020\n\010var_time\030\005 \002(\t\"6\n\nNOTICE_REQ\022(\n\002id\030\001 "
-  "\001(\0162\t.PROTOCOL:\021ID_PKT_NOTICE_REQ\"\307\001\n\022BI"
-  "TMAP_MESSAGE_REQ\0220\n\002id\030\001 \001(\0162\t.PROTOCOL:"
-  "\031ID_PKT_BITMAP_MESSAGE_REQ\022\023\n\013var_messag"
-  "e\030\002 \003(\014\022\027\n\017var_room_number\030\003 \002(\005\022\020\n\010var_"
-  "type\030\004 \002(\005\022\030\n\020var_to_player_id\030\005 \003(\003\022\021\n\t"
-  "var_width\030\006 \002(\005\022\022\n\nvar_height\030\007 \002(\005\"\214\001\n\021"
-  "AUDIO_MESSAGE_REQ\022/\n\002id\030\001 \001(\0162\t.PROTOCOL"
-  ":\030ID_PKT_AUDIO_MESSAGE_REQ\022\023\n\013var_messag"
-  "e\030\002 \003(\014\022\027\n\017var_room_number\030\003 \002(\005\022\030\n\020var_"
-  "to_player_id\030\004 \003(\003\"Z\n\017STOP_STREAM_REQ\022-\n"
-  "\002id\030\001 \001(\0162\t.PROTOCOL:\026ID_PKT_STOP_STREAM"
-  "_REQ\022\030\n\020var_to_player_id\030\002 \002(\003\"\243\001\n\022CAMER"
-  "A_WAKE_UP_REQ\0220\n\002id\030\001 \001(\0162\t.PROTOCOL:\031ID"
-  "_PKT_CAMERA_WAKE_UP_REQ\022\020\n\010var_type\030\002 \002("
-  "\005\022\027\n\017var_room_number\030\003 \002(\005\022\030\n\020var_to_pla"
-  "yer_id\030\004 \002(\003\022\026\n\016var_machine_id\030\005 \002(\t\"B\n\020"
-  "PRAY_MESSAGE_REQ\022.\n\002id\030\001 \001(\0162\t.PROTOCOL:"
-  "\027ID_PKT_PRAY_MESSAGE_REQ\"_\n\024PRAY_MESSAGE"
-  "_REG_REQ\0222\n\002id\030\001 \001(\0162\t.PROTOCOL:\033ID_PKT_"
-  "PRAY_MESSAGE_REG_REQ\022\023\n\013var_message\030\002 \001("
-  "\t\"E\n\007QNA_REQ\022%\n\002id\030\001 \001(\0162\t.PROTOCOL:\016ID_"
-  "PKT_QNA_REQ\022\023\n\013var_message\030\002 \001(\t\"<\n\rMAIL"
-  "_LIST_REQ\022+\n\002id\030\001 \001(\0162\t.PROTOCOL:\024ID_PKT"
-  "_MAIL_LIST_REQ\"@\n\007REG_REQ\022%\n\002id\030\001 \001(\0162\t."
-  "PROTOCOL:\016ID_PKT_REG_REQ\022\016\n\006var_id\030\002 \002(\005"
-  "\"D\n\021CLIENT_LOGOUT_REQ\022/\n\002id\030\001 \001(\0162\t.PROT"
-  "OCOL:\030ID_PKT_CLIENT_LOGOUT_REQ\"\233\001\n\022CAMER"
-  "A_CONTROL_REQ\0220\n\002id\030\001 \001(\0162\t.PROTOCOL:\031ID"
-  "_PKT_CAMERA_CONTROL_REQ\022$\n\010var_type\030\002 \002("
-  "\0162\022.CameraControlType\022\026\n\016var_machine_id\030"
-  "\003 \002(\t\022\025\n\rvar_player_id\030\004 \002(\003\"\210\001\n\023MPEG2TS"
-  "_MESSAGE_REQ\0221\n\002id\030\001 \001(\0162\t.PROTOCOL:\032ID_"
-  "PKT_MPEG2TS_MESSAGE_REQ\022\023\n\013var_message\030\002"
-  " \003(\014\022\027\n\017var_room_number\030\003 \002(\005\022\020\n\010var_typ"
-  "e\030\004 \002(\005\"l\n\016REG_CAMERA_REQ\022,\n\002id\030\001 \001(\0162\t."
-  "PROTOCOL:\025ID_PKT_REG_CAMERA_REQ\022\024\n\014var_c"
-  "am_name\030\002 \002(\t\022\026\n\016var_machine_id\030\003 \002(\t\"@\n"
-  "\017CAMERA_LIST_REQ\022-\n\002id\030\001 \001(\0162\t.PROTOCOL:"
-  "\026ID_PKT_CAMERA_LIST_REQ\"u\n\022MACHINE_STATU"
-  "S_REQ\0220\n\002id\030\001 \001(\0162\t.PROTOCOL:\031ID_PKT_MAC"
-  "HINE_STATUS_REQ\022\030\n\020var_to_player_id\030\005 \003("
-  "\003\022\023\n\013var_battery\030\004 \002(\005\"\216\001\n\023VERIFY_PURCHA"
-  "SE_REQ\0221\n\002id\030\001 \001(\0162\t.PROTOCOL:\032ID_PKT_VE"
-  "RIFY_PURCHASE_REQ\022\030\n\020var_package_name\030\002 "
-  "\002(\t\022\027\n\017var_purchase_id\030\003 \002(\t\022\021\n\tvar_toke"
-  "n\030\004 \002(\t\"V\n\016DEL_CAMERA_REQ\022,\n\002id\030\001 \001(\0162\t."
-  "PROTOCOL:\025ID_PKT_DEL_CAMERA_REQ\022\026\n\016var_m"
-  "achine_id\030\002 \002(\t\"\271\001\n\rRECONNECT_REQ\022+\n\002id\030"
-  "\001 \001(\0162\t.PROTOCOL:\024ID_PKT_RECONNECT_REQ\022\026"
-  "\n\016var_machine_id\030\002 \002(\t\022\030\n\020var_machine_na"
-  "me\030\003 \002(\t\022\021\n\tvar_token\030\004 \002(\t\022\021\n\tvar_index"
-  "\030\005 \002(\003\022\021\n\tvar_email\030\006 \002(\t\022\020\n\010var_name\030\007 "
-  "\002(\t\"\262\001\n\014AV_FRAME_REQ\022*\n\002id\030\001 \001(\0162\t.PROTO"
+  "\n\006var_ip\030\006 \002(\t\022\027\n\017var_direct_port\030\007 \001(\005\""
+  "R\n\017CREATE_ROOM_REQ\022-\n\002id\030\001 \001(\0162\t.PROTOCO"
+  "L:\026ID_PKT_CREATE_ROOM_REQ\022\020\n\010var_name\030\002 "
+  "\002(\t\"W\n\016ENTER_ROOM_REQ\022,\n\002id\030\001 \001(\0162\t.PROT"
+  "OCOL:\025ID_PKT_ENTER_ROOM_REQ\022\027\n\017var_room_"
+  "number\030\002 \002(\005\"g\n\016LEAVE_ROOM_REQ\022,\n\002id\030\001 \001"
+  "(\0162\t.PROTOCOL:\025ID_PKT_LEAVE_ROOM_REQ\022\016\n\006"
+  "var_id\030\002 \002(\005\022\027\n\017var_room_number\030\003 \002(\005\"<\n"
+  "\rROOM_LIST_REQ\022+\n\002id\030\001 \001(\0162\t.PROTOCOL:\024I"
+  "D_PKT_ROOM_LIST_REQ\"\245\001\n\025ROOM_PASS_THROUG"
+  "H_REQ\0223\n\002id\030\001 \001(\0162\t.PROTOCOL:\034ID_PKT_ROO"
+  "M_PASS_THROUGH_REQ\022\023\n\013var_message\030\002 \002(\t\022"
+  "\027\n\017var_message_int\030\003 \002(\005\022\027\n\017var_room_num"
+  "ber\030\004 \002(\005\022\020\n\010var_time\030\005 \002(\t\"6\n\nNOTICE_RE"
+  "Q\022(\n\002id\030\001 \001(\0162\t.PROTOCOL:\021ID_PKT_NOTICE_"
+  "REQ\"Z\n\017STOP_STREAM_REQ\022-\n\002id\030\001 \001(\0162\t.PRO"
+  "TOCOL:\026ID_PKT_STOP_STREAM_REQ\022\030\n\020var_to_"
+  "player_id\030\002 \002(\003\"\243\001\n\022CAMERA_WAKE_UP_REQ\0220"
+  "\n\002id\030\001 \001(\0162\t.PROTOCOL:\031ID_PKT_CAMERA_WAK"
+  "E_UP_REQ\022\020\n\010var_type\030\002 \002(\005\022\027\n\017var_room_n"
+  "umber\030\003 \002(\005\022\030\n\020var_to_player_id\030\004 \002(\003\022\026\n"
+  "\016var_machine_id\030\005 \002(\t\"B\n\020PRAY_MESSAGE_RE"
+  "Q\022.\n\002id\030\001 \001(\0162\t.PROTOCOL:\027ID_PKT_PRAY_ME"
+  "SSAGE_REQ\"_\n\024PRAY_MESSAGE_REG_REQ\0222\n\002id\030"
+  "\001 \001(\0162\t.PROTOCOL:\033ID_PKT_PRAY_MESSAGE_RE"
+  "G_REQ\022\023\n\013var_message\030\002 \001(\t\"E\n\007QNA_REQ\022%\n"
+  "\002id\030\001 \001(\0162\t.PROTOCOL:\016ID_PKT_QNA_REQ\022\023\n\013"
+  "var_message\030\002 \001(\t\"<\n\rMAIL_LIST_REQ\022+\n\002id"
+  "\030\001 \001(\0162\t.PROTOCOL:\024ID_PKT_MAIL_LIST_REQ\""
+  "@\n\007REG_REQ\022%\n\002id\030\001 \001(\0162\t.PROTOCOL:\016ID_PK"
+  "T_REG_REQ\022\016\n\006var_id\030\002 \002(\005\"D\n\021CLIENT_LOGO"
+  "UT_REQ\022/\n\002id\030\001 \001(\0162\t.PROTOCOL:\030ID_PKT_CL"
+  "IENT_LOGOUT_REQ\"\233\001\n\022CAMERA_CONTROL_REQ\0220"
+  "\n\002id\030\001 \001(\0162\t.PROTOCOL:\031ID_PKT_CAMERA_CON"
+  "TROL_REQ\022$\n\010var_type\030\002 \002(\0162\022.CameraContr"
+  "olType\022\026\n\016var_machine_id\030\003 \002(\t\022\025\n\rvar_pl"
+  "ayer_id\030\004 \002(\003\"\210\001\n\023MPEG2TS_MESSAGE_REQ\0221\n"
+  "\002id\030\001 \001(\0162\t.PROTOCOL:\032ID_PKT_MPEG2TS_MES"
+  "SAGE_REQ\022\023\n\013var_message\030\002 \003(\014\022\027\n\017var_roo"
+  "m_number\030\003 \002(\005\022\020\n\010var_type\030\004 \002(\005\"l\n\016REG_"
+  "CAMERA_REQ\022,\n\002id\030\001 \001(\0162\t.PROTOCOL:\025ID_PK"
+  "T_REG_CAMERA_REQ\022\024\n\014var_cam_name\030\002 \002(\t\022\026"
+  "\n\016var_machine_id\030\003 \002(\t\"@\n\017CAMERA_LIST_RE"
+  "Q\022-\n\002id\030\001 \001(\0162\t.PROTOCOL:\026ID_PKT_CAMERA_"
+  "LIST_REQ\"u\n\022MACHINE_STATUS_REQ\0220\n\002id\030\001 \001"
+  "(\0162\t.PROTOCOL:\031ID_PKT_MACHINE_STATUS_REQ"
+  "\022\030\n\020var_to_player_id\030\005 \003(\003\022\023\n\013var_batter"
+  "y\030\004 \002(\005\"\216\001\n\023VERIFY_PURCHASE_REQ\0221\n\002id\030\001 "
+  "\001(\0162\t.PROTOCOL:\032ID_PKT_VERIFY_PURCHASE_R"
+  "EQ\022\030\n\020var_package_name\030\002 \002(\t\022\027\n\017var_purc"
+  "hase_id\030\003 \002(\t\022\021\n\tvar_token\030\004 \002(\t\"V\n\016DEL_"
+  "CAMERA_REQ\022,\n\002id\030\001 \001(\0162\t.PROTOCOL:\025ID_PK"
+  "T_DEL_CAMERA_REQ\022\026\n\016var_machine_id\030\002 \002(\t"
+  "\"\342\001\n\rRECONNECT_REQ\022+\n\002id\030\001 \001(\0162\t.PROTOCO"
+  "L:\024ID_PKT_RECONNECT_REQ\022\026\n\016var_machine_i"
+  "d\030\002 \002(\t\022\030\n\020var_machine_name\030\003 \002(\t\022\021\n\tvar"
+  "_token\030\004 \002(\t\022\021\n\tvar_index\030\005 \002(\003\022\021\n\tvar_e"
+  "mail\030\006 \002(\t\022\020\n\010var_name\030\007 \002(\t\022\016\n\006var_ip\030\010"
+  " \001(\t\022\027\n\017var_direct_port\030\t \001(\005\"W\n\017CLIENT_"
+  "ADDR_NTY\022-\n\002id\030\001 \001(\0162\t.PROTOCOL:\026ID_PKT_"
+  "CLIENT_ADDR_NTY\022\025\n\rvar_public_ip\030\002 \001(\t\"S"
+  "\n\020DIRECT_HELLO_REQ\022.\n\002id\030\001 \001(\0162\t.PROTOCO"
+  "L:\027ID_PKT_DIRECT_HELLO_REQ\022\017\n\007var_key\030\002 "
+  "\001(\t\"\262\001\n\014AV_FRAME_REQ\022*\n\002id\030\001 \001(\0162\t.PROTO"
   "COL:\023ID_PKT_AV_FRAME_REQ\022\030\n\020var_to_playe"
   "r_id\030\002 \003(\003\022\021\n\tvar_width\030\003 \001(\005\022\022\n\nvar_hei"
   "ght\030\004 \001(\005\022\024\n\014var_rotation\030\005 \001(\005\022\037\n\013var_s"
@@ -988,20 +939,19 @@ static const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable*const descriptor
   &::descriptor_table_Enum_2eproto,
   &::descriptor_table_Structure_2eproto,
 };
-static ::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase*const descriptor_table_CLI_2eGS_2eproto_sccs[28] = {
-  &scc_info_AUDIO_MESSAGE_REQ_CLI_2eGS_2eproto.base,
+static ::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase*const descriptor_table_CLI_2eGS_2eproto_sccs[27] = {
   &scc_info_AV_FRAME_REQ_CLI_2eGS_2eproto.base,
-  &scc_info_BITMAP_MESSAGE_REQ_CLI_2eGS_2eproto.base,
   &scc_info_CAMERA_CONTROL_REQ_CLI_2eGS_2eproto.base,
   &scc_info_CAMERA_LIST_REQ_CLI_2eGS_2eproto.base,
   &scc_info_CAMERA_WAKE_UP_REQ_CLI_2eGS_2eproto.base,
+  &scc_info_CLIENT_ADDR_NTY_CLI_2eGS_2eproto.base,
   &scc_info_CLIENT_LOGOUT_REQ_CLI_2eGS_2eproto.base,
   &scc_info_CREATE_ROOM_REQ_CLI_2eGS_2eproto.base,
   &scc_info_DEL_CAMERA_REQ_CLI_2eGS_2eproto.base,
+  &scc_info_DIRECT_HELLO_REQ_CLI_2eGS_2eproto.base,
   &scc_info_ENTER_ROOM_REQ_CLI_2eGS_2eproto.base,
   &scc_info_LEAVE_ROOM_REQ_CLI_2eGS_2eproto.base,
   &scc_info_LOGIN_REQ_CLI_2eGS_2eproto.base,
-  &scc_info_LOGIN_REQ2_CLI_2eGS_2eproto.base,
   &scc_info_MACHINE_STATUS_REQ_CLI_2eGS_2eproto.base,
   &scc_info_MAIL_LIST_REQ_CLI_2eGS_2eproto.base,
   &scc_info_MPEG2TS_MESSAGE_REQ_CLI_2eGS_2eproto.base,
@@ -1021,10 +971,10 @@ static ::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase*const descriptor_table_CLI
 static ::PROTOBUF_NAMESPACE_ID::internal::once_flag descriptor_table_CLI_2eGS_2eproto_once;
 static bool descriptor_table_CLI_2eGS_2eproto_initialized = false;
 const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable descriptor_table_CLI_2eGS_2eproto = {
-  &descriptor_table_CLI_2eGS_2eproto_initialized, descriptor_table_protodef_CLI_2eGS_2eproto, "CLI.GS.proto", 3188,
-  &descriptor_table_CLI_2eGS_2eproto_once, descriptor_table_CLI_2eGS_2eproto_sccs, descriptor_table_CLI_2eGS_2eproto_deps, 28, 2,
+  &descriptor_table_CLI_2eGS_2eproto_initialized, descriptor_table_protodef_CLI_2eGS_2eproto, "CLI.GS.proto", 2948,
+  &descriptor_table_CLI_2eGS_2eproto_once, descriptor_table_CLI_2eGS_2eproto_sccs, descriptor_table_CLI_2eGS_2eproto_deps, 27, 2,
   schemas, file_default_instances, TableStruct_CLI_2eGS_2eproto::offsets,
-  file_level_metadata_CLI_2eGS_2eproto, 28, file_level_enum_descriptors_CLI_2eGS_2eproto, file_level_service_descriptors_CLI_2eGS_2eproto,
+  file_level_metadata_CLI_2eGS_2eproto, 27, file_level_enum_descriptors_CLI_2eGS_2eproto, file_level_service_descriptors_CLI_2eGS_2eproto,
 };
 
 // Force running AddDescriptors() at dynamic initialization time.
@@ -1240,7 +1190,7 @@ class LOGIN_REQ::_Internal {
  public:
   using HasBits = decltype(std::declval<LOGIN_REQ>()._has_bits_);
   static void set_has_id(HasBits* has_bits) {
-    (*has_bits)[0] |= 32u;
+    (*has_bits)[0] |= 64u;
   }
   static void set_has_var_uid(HasBits* has_bits) {
     (*has_bits)[0] |= 1u;
@@ -1256,6 +1206,9 @@ class LOGIN_REQ::_Internal {
   }
   static void set_has_var_ip(HasBits* has_bits) {
     (*has_bits)[0] |= 16u;
+  }
+  static void set_has_var_direct_port(HasBits* has_bits) {
+    (*has_bits)[0] |= 32u;
   }
 };
 
@@ -1289,7 +1242,9 @@ LOGIN_REQ::LOGIN_REQ(const LOGIN_REQ& from)
   if (from._internal_has_var_ip()) {
     var_ip_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_ip_);
   }
-  id_ = from.id_;
+  ::memcpy(&var_direct_port_, &from.var_direct_port_,
+    static_cast<size_t>(reinterpret_cast<char*>(&id_) -
+    reinterpret_cast<char*>(&var_direct_port_)) + sizeof(id_));
   // @@protoc_insertion_point(copy_constructor:LOGIN_REQ)
 }
 
@@ -1300,6 +1255,7 @@ void LOGIN_REQ::SharedCtor() {
   var_cam_name_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   var_machine_id_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   var_ip_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  var_direct_port_ = 0;
   id_ = 2;
 }
 
@@ -1332,7 +1288,7 @@ void LOGIN_REQ::Clear() {
   (void) cached_has_bits;
 
   cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x0000003fu) {
+  if (cached_has_bits & 0x0000001fu) {
     if (cached_has_bits & 0x00000001u) {
       var_uid_.ClearNonDefaultToEmptyNoArena();
     }
@@ -1348,6 +1304,9 @@ void LOGIN_REQ::Clear() {
     if (cached_has_bits & 0x00000010u) {
       var_ip_.ClearNonDefaultToEmptyNoArena();
     }
+  }
+  if (cached_has_bits & 0x00000060u) {
+    var_direct_port_ = 0;
     id_ = 2;
   }
   _has_bits_.Clear();
@@ -1429,6 +1388,14 @@ const char* LOGIN_REQ::_InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::
           CHK_(ptr);
         } else goto handle_unusual;
         continue;
+      // optional int32 var_direct_port = 7;
+      case 7:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 56)) {
+          _Internal::set_has_var_direct_port(&has_bits);
+          var_direct_port_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
       default: {
       handle_unusual:
         if ((tag & 7) == 4 || tag == 0) {
@@ -1458,7 +1425,7 @@ failure:
 
   cached_has_bits = _has_bits_[0];
   // optional .PROTOCOL id = 1 [default = ID_PKT_LOGIN_REQ];
-  if (cached_has_bits & 0x00000020u) {
+  if (cached_has_bits & 0x00000040u) {
     target = stream->EnsureSpace(target);
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteEnumToArray(
       1, this->_internal_id(), target);
@@ -1512,6 +1479,12 @@ failure:
       "LOGIN_REQ.var_ip");
     target = stream->WriteStringMaybeAliased(
         6, this->_internal_var_ip(), target);
+  }
+
+  // optional int32 var_direct_port = 7;
+  if (cached_has_bits & 0x00000020u) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt32ToArray(7, this->_internal_var_direct_port(), target);
   }
 
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
@@ -1600,13 +1573,22 @@ size_t LOGIN_REQ::ByteSizeLong() const {
   // Prevent compiler warnings about cached_has_bits being unused
   (void) cached_has_bits;
 
-  // optional .PROTOCOL id = 1 [default = ID_PKT_LOGIN_REQ];
   cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x00000020u) {
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_id());
-  }
+  if (cached_has_bits & 0x00000060u) {
+    // optional int32 var_direct_port = 7;
+    if (cached_has_bits & 0x00000020u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
+          this->_internal_var_direct_port());
+    }
 
+    // optional .PROTOCOL id = 1 [default = ID_PKT_LOGIN_REQ];
+    if (cached_has_bits & 0x00000040u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_id());
+    }
+
+  }
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     return ::PROTOBUF_NAMESPACE_ID::internal::ComputeUnknownFieldsSize(
         _internal_metadata_, total_size, &_cached_size_);
@@ -1639,7 +1621,7 @@ void LOGIN_REQ::MergeFrom(const LOGIN_REQ& from) {
   (void) cached_has_bits;
 
   cached_has_bits = from._has_bits_[0];
-  if (cached_has_bits & 0x0000003fu) {
+  if (cached_has_bits & 0x0000007fu) {
     if (cached_has_bits & 0x00000001u) {
       _has_bits_[0] |= 0x00000001u;
       var_uid_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_uid_);
@@ -1661,6 +1643,9 @@ void LOGIN_REQ::MergeFrom(const LOGIN_REQ& from) {
       var_ip_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_ip_);
     }
     if (cached_has_bits & 0x00000020u) {
+      var_direct_port_ = from.var_direct_port_;
+    }
+    if (cached_has_bits & 0x00000040u) {
       id_ = from.id_;
     }
     _has_bits_[0] |= cached_has_bits;
@@ -1700,435 +1685,11 @@ void LOGIN_REQ::InternalSwap(LOGIN_REQ* other) {
     GetArenaNoVirtual());
   var_ip_.Swap(&other->var_ip_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
     GetArenaNoVirtual());
+  swap(var_direct_port_, other->var_direct_port_);
   swap(id_, other->id_);
 }
 
 ::PROTOBUF_NAMESPACE_ID::Metadata LOGIN_REQ::GetMetadata() const {
-  return GetMetadataStatic();
-}
-
-
-// ===================================================================
-
-void LOGIN_REQ2::InitAsDefaultInstance() {
-}
-class LOGIN_REQ2::_Internal {
- public:
-  using HasBits = decltype(std::declval<LOGIN_REQ2>()._has_bits_);
-  static void set_has_id(HasBits* has_bits) {
-    (*has_bits)[0] |= 16u;
-  }
-  static void set_has_var_id(HasBits* has_bits) {
-    (*has_bits)[0] |= 1u;
-  }
-  static void set_has_var_cam_name(HasBits* has_bits) {
-    (*has_bits)[0] |= 2u;
-  }
-  static void set_has_var_machine_id(HasBits* has_bits) {
-    (*has_bits)[0] |= 4u;
-  }
-  static void set_has_var_ip(HasBits* has_bits) {
-    (*has_bits)[0] |= 8u;
-  }
-};
-
-LOGIN_REQ2::LOGIN_REQ2()
-  : ::PROTOBUF_NAMESPACE_ID::Message(), _internal_metadata_(nullptr) {
-  SharedCtor();
-  // @@protoc_insertion_point(constructor:LOGIN_REQ2)
-}
-LOGIN_REQ2::LOGIN_REQ2(const LOGIN_REQ2& from)
-  : ::PROTOBUF_NAMESPACE_ID::Message(),
-      _internal_metadata_(nullptr),
-      _has_bits_(from._has_bits_) {
-  _internal_metadata_.MergeFrom(from._internal_metadata_);
-  var_id_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  if (from._internal_has_var_id()) {
-    var_id_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_id_);
-  }
-  var_cam_name_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  if (from._internal_has_var_cam_name()) {
-    var_cam_name_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_cam_name_);
-  }
-  var_machine_id_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  if (from._internal_has_var_machine_id()) {
-    var_machine_id_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_machine_id_);
-  }
-  var_ip_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  if (from._internal_has_var_ip()) {
-    var_ip_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_ip_);
-  }
-  id_ = from.id_;
-  // @@protoc_insertion_point(copy_constructor:LOGIN_REQ2)
-}
-
-void LOGIN_REQ2::SharedCtor() {
-  ::PROTOBUF_NAMESPACE_ID::internal::InitSCC(&scc_info_LOGIN_REQ2_CLI_2eGS_2eproto.base);
-  var_id_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  var_cam_name_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  var_machine_id_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  var_ip_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  id_ = 64;
-}
-
-LOGIN_REQ2::~LOGIN_REQ2() {
-  // @@protoc_insertion_point(destructor:LOGIN_REQ2)
-  SharedDtor();
-}
-
-void LOGIN_REQ2::SharedDtor() {
-  var_id_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  var_cam_name_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  var_machine_id_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  var_ip_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-}
-
-void LOGIN_REQ2::SetCachedSize(int size) const {
-  _cached_size_.Set(size);
-}
-const LOGIN_REQ2& LOGIN_REQ2::default_instance() {
-  ::PROTOBUF_NAMESPACE_ID::internal::InitSCC(&::scc_info_LOGIN_REQ2_CLI_2eGS_2eproto.base);
-  return *internal_default_instance();
-}
-
-
-void LOGIN_REQ2::Clear() {
-// @@protoc_insertion_point(message_clear_start:LOGIN_REQ2)
-  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
-  // Prevent compiler warnings about cached_has_bits being unused
-  (void) cached_has_bits;
-
-  cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x0000001fu) {
-    if (cached_has_bits & 0x00000001u) {
-      var_id_.ClearNonDefaultToEmptyNoArena();
-    }
-    if (cached_has_bits & 0x00000002u) {
-      var_cam_name_.ClearNonDefaultToEmptyNoArena();
-    }
-    if (cached_has_bits & 0x00000004u) {
-      var_machine_id_.ClearNonDefaultToEmptyNoArena();
-    }
-    if (cached_has_bits & 0x00000008u) {
-      var_ip_.ClearNonDefaultToEmptyNoArena();
-    }
-    id_ = 64;
-  }
-  _has_bits_.Clear();
-  _internal_metadata_.Clear();
-}
-
-const char* LOGIN_REQ2::_InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) {
-#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
-  _Internal::HasBits has_bits{};
-  while (!ctx->Done(&ptr)) {
-    ::PROTOBUF_NAMESPACE_ID::uint32 tag;
-    ptr = ::PROTOBUF_NAMESPACE_ID::internal::ReadTag(ptr, &tag);
-    CHK_(ptr);
-    switch (tag >> 3) {
-      // optional .PROTOCOL id = 1 [default = ID_PKT_LOGIN_REQ2];
-      case 1:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 8)) {
-          ::PROTOBUF_NAMESPACE_ID::uint64 val = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
-          CHK_(ptr);
-          if (PROTOBUF_PREDICT_TRUE(::PROTOCOL_IsValid(val))) {
-            _internal_set_id(static_cast<::PROTOCOL>(val));
-          } else {
-            ::PROTOBUF_NAMESPACE_ID::internal::WriteVarint(1, val, mutable_unknown_fields());
-          }
-        } else goto handle_unusual;
-        continue;
-      // required string var_id = 2;
-      case 2:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 18)) {
-          auto str = _internal_mutable_var_id();
-          ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
-          #ifndef NDEBUG
-          ::PROTOBUF_NAMESPACE_ID::internal::VerifyUTF8(str, "LOGIN_REQ2.var_id");
-          #endif  // !NDEBUG
-          CHK_(ptr);
-        } else goto handle_unusual;
-        continue;
-      // required string var_cam_name = 4;
-      case 4:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 34)) {
-          auto str = _internal_mutable_var_cam_name();
-          ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
-          #ifndef NDEBUG
-          ::PROTOBUF_NAMESPACE_ID::internal::VerifyUTF8(str, "LOGIN_REQ2.var_cam_name");
-          #endif  // !NDEBUG
-          CHK_(ptr);
-        } else goto handle_unusual;
-        continue;
-      // required string var_machine_id = 5;
-      case 5:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 42)) {
-          auto str = _internal_mutable_var_machine_id();
-          ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
-          #ifndef NDEBUG
-          ::PROTOBUF_NAMESPACE_ID::internal::VerifyUTF8(str, "LOGIN_REQ2.var_machine_id");
-          #endif  // !NDEBUG
-          CHK_(ptr);
-        } else goto handle_unusual;
-        continue;
-      // required string var_ip = 6;
-      case 6:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 50)) {
-          auto str = _internal_mutable_var_ip();
-          ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
-          #ifndef NDEBUG
-          ::PROTOBUF_NAMESPACE_ID::internal::VerifyUTF8(str, "LOGIN_REQ2.var_ip");
-          #endif  // !NDEBUG
-          CHK_(ptr);
-        } else goto handle_unusual;
-        continue;
-      default: {
-      handle_unusual:
-        if ((tag & 7) == 4 || tag == 0) {
-          ctx->SetLastTag(tag);
-          goto success;
-        }
-        ptr = UnknownFieldParse(tag, &_internal_metadata_, ptr, ctx);
-        CHK_(ptr != nullptr);
-        continue;
-      }
-    }  // switch
-  }  // while
-success:
-  _has_bits_.Or(has_bits);
-  return ptr;
-failure:
-  ptr = nullptr;
-  goto success;
-#undef CHK_
-}
-
-::PROTOBUF_NAMESPACE_ID::uint8* LOGIN_REQ2::_InternalSerialize(
-    ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
-  // @@protoc_insertion_point(serialize_to_array_start:LOGIN_REQ2)
-  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
-  (void) cached_has_bits;
-
-  cached_has_bits = _has_bits_[0];
-  // optional .PROTOCOL id = 1 [default = ID_PKT_LOGIN_REQ2];
-  if (cached_has_bits & 0x00000010u) {
-    target = stream->EnsureSpace(target);
-    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteEnumToArray(
-      1, this->_internal_id(), target);
-  }
-
-  // required string var_id = 2;
-  if (cached_has_bits & 0x00000001u) {
-    ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::VerifyUTF8StringNamedField(
-      this->_internal_var_id().data(), static_cast<int>(this->_internal_var_id().length()),
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::SERIALIZE,
-      "LOGIN_REQ2.var_id");
-    target = stream->WriteStringMaybeAliased(
-        2, this->_internal_var_id(), target);
-  }
-
-  // required string var_cam_name = 4;
-  if (cached_has_bits & 0x00000002u) {
-    ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::VerifyUTF8StringNamedField(
-      this->_internal_var_cam_name().data(), static_cast<int>(this->_internal_var_cam_name().length()),
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::SERIALIZE,
-      "LOGIN_REQ2.var_cam_name");
-    target = stream->WriteStringMaybeAliased(
-        4, this->_internal_var_cam_name(), target);
-  }
-
-  // required string var_machine_id = 5;
-  if (cached_has_bits & 0x00000004u) {
-    ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::VerifyUTF8StringNamedField(
-      this->_internal_var_machine_id().data(), static_cast<int>(this->_internal_var_machine_id().length()),
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::SERIALIZE,
-      "LOGIN_REQ2.var_machine_id");
-    target = stream->WriteStringMaybeAliased(
-        5, this->_internal_var_machine_id(), target);
-  }
-
-  // required string var_ip = 6;
-  if (cached_has_bits & 0x00000008u) {
-    ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::VerifyUTF8StringNamedField(
-      this->_internal_var_ip().data(), static_cast<int>(this->_internal_var_ip().length()),
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::SERIALIZE,
-      "LOGIN_REQ2.var_ip");
-    target = stream->WriteStringMaybeAliased(
-        6, this->_internal_var_ip(), target);
-  }
-
-  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
-    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::InternalSerializeUnknownFieldsToArray(
-        _internal_metadata_.unknown_fields(), target, stream);
-  }
-  // @@protoc_insertion_point(serialize_to_array_end:LOGIN_REQ2)
-  return target;
-}
-
-size_t LOGIN_REQ2::RequiredFieldsByteSizeFallback() const {
-// @@protoc_insertion_point(required_fields_byte_size_fallback_start:LOGIN_REQ2)
-  size_t total_size = 0;
-
-  if (_internal_has_var_id()) {
-    // required string var_id = 2;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
-        this->_internal_var_id());
-  }
-
-  if (_internal_has_var_cam_name()) {
-    // required string var_cam_name = 4;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
-        this->_internal_var_cam_name());
-  }
-
-  if (_internal_has_var_machine_id()) {
-    // required string var_machine_id = 5;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
-        this->_internal_var_machine_id());
-  }
-
-  if (_internal_has_var_ip()) {
-    // required string var_ip = 6;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
-        this->_internal_var_ip());
-  }
-
-  return total_size;
-}
-size_t LOGIN_REQ2::ByteSizeLong() const {
-// @@protoc_insertion_point(message_byte_size_start:LOGIN_REQ2)
-  size_t total_size = 0;
-
-  if (((_has_bits_[0] & 0x0000000f) ^ 0x0000000f) == 0) {  // All required fields are present.
-    // required string var_id = 2;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
-        this->_internal_var_id());
-
-    // required string var_cam_name = 4;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
-        this->_internal_var_cam_name());
-
-    // required string var_machine_id = 5;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
-        this->_internal_var_machine_id());
-
-    // required string var_ip = 6;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
-        this->_internal_var_ip());
-
-  } else {
-    total_size += RequiredFieldsByteSizeFallback();
-  }
-  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
-  // Prevent compiler warnings about cached_has_bits being unused
-  (void) cached_has_bits;
-
-  // optional .PROTOCOL id = 1 [default = ID_PKT_LOGIN_REQ2];
-  cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x00000010u) {
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_id());
-  }
-
-  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
-    return ::PROTOBUF_NAMESPACE_ID::internal::ComputeUnknownFieldsSize(
-        _internal_metadata_, total_size, &_cached_size_);
-  }
-  int cached_size = ::PROTOBUF_NAMESPACE_ID::internal::ToCachedSize(total_size);
-  SetCachedSize(cached_size);
-  return total_size;
-}
-
-void LOGIN_REQ2::MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) {
-// @@protoc_insertion_point(generalized_merge_from_start:LOGIN_REQ2)
-  GOOGLE_DCHECK_NE(&from, this);
-  const LOGIN_REQ2* source =
-      ::PROTOBUF_NAMESPACE_ID::DynamicCastToGenerated<LOGIN_REQ2>(
-          &from);
-  if (source == nullptr) {
-  // @@protoc_insertion_point(generalized_merge_from_cast_fail:LOGIN_REQ2)
-    ::PROTOBUF_NAMESPACE_ID::internal::ReflectionOps::Merge(from, this);
-  } else {
-  // @@protoc_insertion_point(generalized_merge_from_cast_success:LOGIN_REQ2)
-    MergeFrom(*source);
-  }
-}
-
-void LOGIN_REQ2::MergeFrom(const LOGIN_REQ2& from) {
-// @@protoc_insertion_point(class_specific_merge_from_start:LOGIN_REQ2)
-  GOOGLE_DCHECK_NE(&from, this);
-  _internal_metadata_.MergeFrom(from._internal_metadata_);
-  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
-  (void) cached_has_bits;
-
-  cached_has_bits = from._has_bits_[0];
-  if (cached_has_bits & 0x0000001fu) {
-    if (cached_has_bits & 0x00000001u) {
-      _has_bits_[0] |= 0x00000001u;
-      var_id_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_id_);
-    }
-    if (cached_has_bits & 0x00000002u) {
-      _has_bits_[0] |= 0x00000002u;
-      var_cam_name_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_cam_name_);
-    }
-    if (cached_has_bits & 0x00000004u) {
-      _has_bits_[0] |= 0x00000004u;
-      var_machine_id_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_machine_id_);
-    }
-    if (cached_has_bits & 0x00000008u) {
-      _has_bits_[0] |= 0x00000008u;
-      var_ip_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_ip_);
-    }
-    if (cached_has_bits & 0x00000010u) {
-      id_ = from.id_;
-    }
-    _has_bits_[0] |= cached_has_bits;
-  }
-}
-
-void LOGIN_REQ2::CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) {
-// @@protoc_insertion_point(generalized_copy_from_start:LOGIN_REQ2)
-  if (&from == this) return;
-  Clear();
-  MergeFrom(from);
-}
-
-void LOGIN_REQ2::CopyFrom(const LOGIN_REQ2& from) {
-// @@protoc_insertion_point(class_specific_copy_from_start:LOGIN_REQ2)
-  if (&from == this) return;
-  Clear();
-  MergeFrom(from);
-}
-
-bool LOGIN_REQ2::IsInitialized() const {
-  if ((_has_bits_[0] & 0x0000000f) != 0x0000000f) return false;
-  return true;
-}
-
-void LOGIN_REQ2::InternalSwap(LOGIN_REQ2* other) {
-  using std::swap;
-  _internal_metadata_.Swap(&other->_internal_metadata_);
-  swap(_has_bits_[0], other->_has_bits_[0]);
-  var_id_.Swap(&other->var_id_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
-    GetArenaNoVirtual());
-  var_cam_name_.Swap(&other->var_cam_name_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
-    GetArenaNoVirtual());
-  var_machine_id_.Swap(&other->var_machine_id_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
-    GetArenaNoVirtual());
-  var_ip_.Swap(&other->var_ip_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
-    GetArenaNoVirtual());
-  swap(id_, other->id_);
-}
-
-::PROTOBUF_NAMESPACE_ID::Metadata LOGIN_REQ2::GetMetadata() const {
   return GetMetadataStatic();
 }
 
@@ -3723,739 +3284,6 @@ void NOTICE_REQ::InternalSwap(NOTICE_REQ* other) {
 }
 
 ::PROTOBUF_NAMESPACE_ID::Metadata NOTICE_REQ::GetMetadata() const {
-  return GetMetadataStatic();
-}
-
-
-// ===================================================================
-
-void BITMAP_MESSAGE_REQ::InitAsDefaultInstance() {
-}
-class BITMAP_MESSAGE_REQ::_Internal {
- public:
-  using HasBits = decltype(std::declval<BITMAP_MESSAGE_REQ>()._has_bits_);
-  static void set_has_id(HasBits* has_bits) {
-    (*has_bits)[0] |= 16u;
-  }
-  static void set_has_var_room_number(HasBits* has_bits) {
-    (*has_bits)[0] |= 1u;
-  }
-  static void set_has_var_type(HasBits* has_bits) {
-    (*has_bits)[0] |= 2u;
-  }
-  static void set_has_var_width(HasBits* has_bits) {
-    (*has_bits)[0] |= 4u;
-  }
-  static void set_has_var_height(HasBits* has_bits) {
-    (*has_bits)[0] |= 8u;
-  }
-};
-
-BITMAP_MESSAGE_REQ::BITMAP_MESSAGE_REQ()
-  : ::PROTOBUF_NAMESPACE_ID::Message(), _internal_metadata_(nullptr) {
-  SharedCtor();
-  // @@protoc_insertion_point(constructor:BITMAP_MESSAGE_REQ)
-}
-BITMAP_MESSAGE_REQ::BITMAP_MESSAGE_REQ(const BITMAP_MESSAGE_REQ& from)
-  : ::PROTOBUF_NAMESPACE_ID::Message(),
-      _internal_metadata_(nullptr),
-      _has_bits_(from._has_bits_),
-      var_message_(from.var_message_),
-      var_to_player_id_(from.var_to_player_id_) {
-  _internal_metadata_.MergeFrom(from._internal_metadata_);
-  ::memcpy(&var_room_number_, &from.var_room_number_,
-    static_cast<size_t>(reinterpret_cast<char*>(&id_) -
-    reinterpret_cast<char*>(&var_room_number_)) + sizeof(id_));
-  // @@protoc_insertion_point(copy_constructor:BITMAP_MESSAGE_REQ)
-}
-
-void BITMAP_MESSAGE_REQ::SharedCtor() {
-  ::PROTOBUF_NAMESPACE_ID::internal::InitSCC(&scc_info_BITMAP_MESSAGE_REQ_CLI_2eGS_2eproto.base);
-  ::memset(&var_room_number_, 0, static_cast<size_t>(
-      reinterpret_cast<char*>(&var_height_) -
-      reinterpret_cast<char*>(&var_room_number_)) + sizeof(var_height_));
-  id_ = 10;
-}
-
-BITMAP_MESSAGE_REQ::~BITMAP_MESSAGE_REQ() {
-  // @@protoc_insertion_point(destructor:BITMAP_MESSAGE_REQ)
-  SharedDtor();
-}
-
-void BITMAP_MESSAGE_REQ::SharedDtor() {
-}
-
-void BITMAP_MESSAGE_REQ::SetCachedSize(int size) const {
-  _cached_size_.Set(size);
-}
-const BITMAP_MESSAGE_REQ& BITMAP_MESSAGE_REQ::default_instance() {
-  ::PROTOBUF_NAMESPACE_ID::internal::InitSCC(&::scc_info_BITMAP_MESSAGE_REQ_CLI_2eGS_2eproto.base);
-  return *internal_default_instance();
-}
-
-
-void BITMAP_MESSAGE_REQ::Clear() {
-// @@protoc_insertion_point(message_clear_start:BITMAP_MESSAGE_REQ)
-  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
-  // Prevent compiler warnings about cached_has_bits being unused
-  (void) cached_has_bits;
-
-  var_message_.Clear();
-  var_to_player_id_.Clear();
-  cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x0000001fu) {
-    ::memset(&var_room_number_, 0, static_cast<size_t>(
-        reinterpret_cast<char*>(&var_height_) -
-        reinterpret_cast<char*>(&var_room_number_)) + sizeof(var_height_));
-    id_ = 10;
-  }
-  _has_bits_.Clear();
-  _internal_metadata_.Clear();
-}
-
-const char* BITMAP_MESSAGE_REQ::_InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) {
-#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
-  _Internal::HasBits has_bits{};
-  while (!ctx->Done(&ptr)) {
-    ::PROTOBUF_NAMESPACE_ID::uint32 tag;
-    ptr = ::PROTOBUF_NAMESPACE_ID::internal::ReadTag(ptr, &tag);
-    CHK_(ptr);
-    switch (tag >> 3) {
-      // optional .PROTOCOL id = 1 [default = ID_PKT_BITMAP_MESSAGE_REQ];
-      case 1:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 8)) {
-          ::PROTOBUF_NAMESPACE_ID::uint64 val = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
-          CHK_(ptr);
-          if (PROTOBUF_PREDICT_TRUE(::PROTOCOL_IsValid(val))) {
-            _internal_set_id(static_cast<::PROTOCOL>(val));
-          } else {
-            ::PROTOBUF_NAMESPACE_ID::internal::WriteVarint(1, val, mutable_unknown_fields());
-          }
-        } else goto handle_unusual;
-        continue;
-      // repeated bytes var_message = 2;
-      case 2:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 18)) {
-          ptr -= 1;
-          do {
-            ptr += 1;
-            auto str = _internal_add_var_message();
-            ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
-            CHK_(ptr);
-            if (!ctx->DataAvailable(ptr)) break;
-          } while (::PROTOBUF_NAMESPACE_ID::internal::ExpectTag<18>(ptr));
-        } else goto handle_unusual;
-        continue;
-      // required int32 var_room_number = 3;
-      case 3:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 24)) {
-          _Internal::set_has_var_room_number(&has_bits);
-          var_room_number_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
-          CHK_(ptr);
-        } else goto handle_unusual;
-        continue;
-      // required int32 var_type = 4;
-      case 4:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 32)) {
-          _Internal::set_has_var_type(&has_bits);
-          var_type_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
-          CHK_(ptr);
-        } else goto handle_unusual;
-        continue;
-      // repeated int64 var_to_player_id = 5;
-      case 5:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 40)) {
-          ptr -= 1;
-          do {
-            ptr += 1;
-            _internal_add_var_to_player_id(::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr));
-            CHK_(ptr);
-            if (!ctx->DataAvailable(ptr)) break;
-          } while (::PROTOBUF_NAMESPACE_ID::internal::ExpectTag<40>(ptr));
-        } else if (static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 42) {
-          ptr = ::PROTOBUF_NAMESPACE_ID::internal::PackedInt64Parser(_internal_mutable_var_to_player_id(), ptr, ctx);
-          CHK_(ptr);
-        } else goto handle_unusual;
-        continue;
-      // required int32 var_width = 6;
-      case 6:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 48)) {
-          _Internal::set_has_var_width(&has_bits);
-          var_width_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
-          CHK_(ptr);
-        } else goto handle_unusual;
-        continue;
-      // required int32 var_height = 7;
-      case 7:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 56)) {
-          _Internal::set_has_var_height(&has_bits);
-          var_height_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
-          CHK_(ptr);
-        } else goto handle_unusual;
-        continue;
-      default: {
-      handle_unusual:
-        if ((tag & 7) == 4 || tag == 0) {
-          ctx->SetLastTag(tag);
-          goto success;
-        }
-        ptr = UnknownFieldParse(tag, &_internal_metadata_, ptr, ctx);
-        CHK_(ptr != nullptr);
-        continue;
-      }
-    }  // switch
-  }  // while
-success:
-  _has_bits_.Or(has_bits);
-  return ptr;
-failure:
-  ptr = nullptr;
-  goto success;
-#undef CHK_
-}
-
-::PROTOBUF_NAMESPACE_ID::uint8* BITMAP_MESSAGE_REQ::_InternalSerialize(
-    ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
-  // @@protoc_insertion_point(serialize_to_array_start:BITMAP_MESSAGE_REQ)
-  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
-  (void) cached_has_bits;
-
-  cached_has_bits = _has_bits_[0];
-  // optional .PROTOCOL id = 1 [default = ID_PKT_BITMAP_MESSAGE_REQ];
-  if (cached_has_bits & 0x00000010u) {
-    target = stream->EnsureSpace(target);
-    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteEnumToArray(
-      1, this->_internal_id(), target);
-  }
-
-  // repeated bytes var_message = 2;
-  for (int i = 0, n = this->_internal_var_message_size(); i < n; i++) {
-    const auto& s = this->_internal_var_message(i);
-    target = stream->WriteBytes(2, s, target);
-  }
-
-  // required int32 var_room_number = 3;
-  if (cached_has_bits & 0x00000001u) {
-    target = stream->EnsureSpace(target);
-    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt32ToArray(3, this->_internal_var_room_number(), target);
-  }
-
-  // required int32 var_type = 4;
-  if (cached_has_bits & 0x00000002u) {
-    target = stream->EnsureSpace(target);
-    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt32ToArray(4, this->_internal_var_type(), target);
-  }
-
-  // repeated int64 var_to_player_id = 5;
-  for (int i = 0, n = this->_internal_var_to_player_id_size(); i < n; i++) {
-    target = stream->EnsureSpace(target);
-    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt64ToArray(5, this->_internal_var_to_player_id(i), target);
-  }
-
-  // required int32 var_width = 6;
-  if (cached_has_bits & 0x00000004u) {
-    target = stream->EnsureSpace(target);
-    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt32ToArray(6, this->_internal_var_width(), target);
-  }
-
-  // required int32 var_height = 7;
-  if (cached_has_bits & 0x00000008u) {
-    target = stream->EnsureSpace(target);
-    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt32ToArray(7, this->_internal_var_height(), target);
-  }
-
-  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
-    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::InternalSerializeUnknownFieldsToArray(
-        _internal_metadata_.unknown_fields(), target, stream);
-  }
-  // @@protoc_insertion_point(serialize_to_array_end:BITMAP_MESSAGE_REQ)
-  return target;
-}
-
-size_t BITMAP_MESSAGE_REQ::RequiredFieldsByteSizeFallback() const {
-// @@protoc_insertion_point(required_fields_byte_size_fallback_start:BITMAP_MESSAGE_REQ)
-  size_t total_size = 0;
-
-  if (_internal_has_var_room_number()) {
-    // required int32 var_room_number = 3;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
-        this->_internal_var_room_number());
-  }
-
-  if (_internal_has_var_type()) {
-    // required int32 var_type = 4;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
-        this->_internal_var_type());
-  }
-
-  if (_internal_has_var_width()) {
-    // required int32 var_width = 6;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
-        this->_internal_var_width());
-  }
-
-  if (_internal_has_var_height()) {
-    // required int32 var_height = 7;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
-        this->_internal_var_height());
-  }
-
-  return total_size;
-}
-size_t BITMAP_MESSAGE_REQ::ByteSizeLong() const {
-// @@protoc_insertion_point(message_byte_size_start:BITMAP_MESSAGE_REQ)
-  size_t total_size = 0;
-
-  if (((_has_bits_[0] & 0x0000000f) ^ 0x0000000f) == 0) {  // All required fields are present.
-    // required int32 var_room_number = 3;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
-        this->_internal_var_room_number());
-
-    // required int32 var_type = 4;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
-        this->_internal_var_type());
-
-    // required int32 var_width = 6;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
-        this->_internal_var_width());
-
-    // required int32 var_height = 7;
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
-        this->_internal_var_height());
-
-  } else {
-    total_size += RequiredFieldsByteSizeFallback();
-  }
-  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
-  // Prevent compiler warnings about cached_has_bits being unused
-  (void) cached_has_bits;
-
-  // repeated bytes var_message = 2;
-  total_size += 1 *
-      ::PROTOBUF_NAMESPACE_ID::internal::FromIntSize(var_message_.size());
-  for (int i = 0, n = var_message_.size(); i < n; i++) {
-    total_size += ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::BytesSize(
-      var_message_.Get(i));
-  }
-
-  // repeated int64 var_to_player_id = 5;
-  {
-    size_t data_size = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
-      Int64Size(this->var_to_player_id_);
-    total_size += 1 *
-                  ::PROTOBUF_NAMESPACE_ID::internal::FromIntSize(this->_internal_var_to_player_id_size());
-    total_size += data_size;
-  }
-
-  // optional .PROTOCOL id = 1 [default = ID_PKT_BITMAP_MESSAGE_REQ];
-  cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x00000010u) {
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_id());
-  }
-
-  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
-    return ::PROTOBUF_NAMESPACE_ID::internal::ComputeUnknownFieldsSize(
-        _internal_metadata_, total_size, &_cached_size_);
-  }
-  int cached_size = ::PROTOBUF_NAMESPACE_ID::internal::ToCachedSize(total_size);
-  SetCachedSize(cached_size);
-  return total_size;
-}
-
-void BITMAP_MESSAGE_REQ::MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) {
-// @@protoc_insertion_point(generalized_merge_from_start:BITMAP_MESSAGE_REQ)
-  GOOGLE_DCHECK_NE(&from, this);
-  const BITMAP_MESSAGE_REQ* source =
-      ::PROTOBUF_NAMESPACE_ID::DynamicCastToGenerated<BITMAP_MESSAGE_REQ>(
-          &from);
-  if (source == nullptr) {
-  // @@protoc_insertion_point(generalized_merge_from_cast_fail:BITMAP_MESSAGE_REQ)
-    ::PROTOBUF_NAMESPACE_ID::internal::ReflectionOps::Merge(from, this);
-  } else {
-  // @@protoc_insertion_point(generalized_merge_from_cast_success:BITMAP_MESSAGE_REQ)
-    MergeFrom(*source);
-  }
-}
-
-void BITMAP_MESSAGE_REQ::MergeFrom(const BITMAP_MESSAGE_REQ& from) {
-// @@protoc_insertion_point(class_specific_merge_from_start:BITMAP_MESSAGE_REQ)
-  GOOGLE_DCHECK_NE(&from, this);
-  _internal_metadata_.MergeFrom(from._internal_metadata_);
-  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
-  (void) cached_has_bits;
-
-  var_message_.MergeFrom(from.var_message_);
-  var_to_player_id_.MergeFrom(from.var_to_player_id_);
-  cached_has_bits = from._has_bits_[0];
-  if (cached_has_bits & 0x0000001fu) {
-    if (cached_has_bits & 0x00000001u) {
-      var_room_number_ = from.var_room_number_;
-    }
-    if (cached_has_bits & 0x00000002u) {
-      var_type_ = from.var_type_;
-    }
-    if (cached_has_bits & 0x00000004u) {
-      var_width_ = from.var_width_;
-    }
-    if (cached_has_bits & 0x00000008u) {
-      var_height_ = from.var_height_;
-    }
-    if (cached_has_bits & 0x00000010u) {
-      id_ = from.id_;
-    }
-    _has_bits_[0] |= cached_has_bits;
-  }
-}
-
-void BITMAP_MESSAGE_REQ::CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) {
-// @@protoc_insertion_point(generalized_copy_from_start:BITMAP_MESSAGE_REQ)
-  if (&from == this) return;
-  Clear();
-  MergeFrom(from);
-}
-
-void BITMAP_MESSAGE_REQ::CopyFrom(const BITMAP_MESSAGE_REQ& from) {
-// @@protoc_insertion_point(class_specific_copy_from_start:BITMAP_MESSAGE_REQ)
-  if (&from == this) return;
-  Clear();
-  MergeFrom(from);
-}
-
-bool BITMAP_MESSAGE_REQ::IsInitialized() const {
-  if ((_has_bits_[0] & 0x0000000f) != 0x0000000f) return false;
-  return true;
-}
-
-void BITMAP_MESSAGE_REQ::InternalSwap(BITMAP_MESSAGE_REQ* other) {
-  using std::swap;
-  _internal_metadata_.Swap(&other->_internal_metadata_);
-  swap(_has_bits_[0], other->_has_bits_[0]);
-  var_message_.InternalSwap(&other->var_message_);
-  var_to_player_id_.InternalSwap(&other->var_to_player_id_);
-  swap(var_room_number_, other->var_room_number_);
-  swap(var_type_, other->var_type_);
-  swap(var_width_, other->var_width_);
-  swap(var_height_, other->var_height_);
-  swap(id_, other->id_);
-}
-
-::PROTOBUF_NAMESPACE_ID::Metadata BITMAP_MESSAGE_REQ::GetMetadata() const {
-  return GetMetadataStatic();
-}
-
-
-// ===================================================================
-
-void AUDIO_MESSAGE_REQ::InitAsDefaultInstance() {
-}
-class AUDIO_MESSAGE_REQ::_Internal {
- public:
-  using HasBits = decltype(std::declval<AUDIO_MESSAGE_REQ>()._has_bits_);
-  static void set_has_id(HasBits* has_bits) {
-    (*has_bits)[0] |= 2u;
-  }
-  static void set_has_var_room_number(HasBits* has_bits) {
-    (*has_bits)[0] |= 1u;
-  }
-};
-
-AUDIO_MESSAGE_REQ::AUDIO_MESSAGE_REQ()
-  : ::PROTOBUF_NAMESPACE_ID::Message(), _internal_metadata_(nullptr) {
-  SharedCtor();
-  // @@protoc_insertion_point(constructor:AUDIO_MESSAGE_REQ)
-}
-AUDIO_MESSAGE_REQ::AUDIO_MESSAGE_REQ(const AUDIO_MESSAGE_REQ& from)
-  : ::PROTOBUF_NAMESPACE_ID::Message(),
-      _internal_metadata_(nullptr),
-      _has_bits_(from._has_bits_),
-      var_message_(from.var_message_),
-      var_to_player_id_(from.var_to_player_id_) {
-  _internal_metadata_.MergeFrom(from._internal_metadata_);
-  ::memcpy(&var_room_number_, &from.var_room_number_,
-    static_cast<size_t>(reinterpret_cast<char*>(&id_) -
-    reinterpret_cast<char*>(&var_room_number_)) + sizeof(id_));
-  // @@protoc_insertion_point(copy_constructor:AUDIO_MESSAGE_REQ)
-}
-
-void AUDIO_MESSAGE_REQ::SharedCtor() {
-  ::PROTOBUF_NAMESPACE_ID::internal::InitSCC(&scc_info_AUDIO_MESSAGE_REQ_CLI_2eGS_2eproto.base);
-  var_room_number_ = 0;
-  id_ = 21;
-}
-
-AUDIO_MESSAGE_REQ::~AUDIO_MESSAGE_REQ() {
-  // @@protoc_insertion_point(destructor:AUDIO_MESSAGE_REQ)
-  SharedDtor();
-}
-
-void AUDIO_MESSAGE_REQ::SharedDtor() {
-}
-
-void AUDIO_MESSAGE_REQ::SetCachedSize(int size) const {
-  _cached_size_.Set(size);
-}
-const AUDIO_MESSAGE_REQ& AUDIO_MESSAGE_REQ::default_instance() {
-  ::PROTOBUF_NAMESPACE_ID::internal::InitSCC(&::scc_info_AUDIO_MESSAGE_REQ_CLI_2eGS_2eproto.base);
-  return *internal_default_instance();
-}
-
-
-void AUDIO_MESSAGE_REQ::Clear() {
-// @@protoc_insertion_point(message_clear_start:AUDIO_MESSAGE_REQ)
-  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
-  // Prevent compiler warnings about cached_has_bits being unused
-  (void) cached_has_bits;
-
-  var_message_.Clear();
-  var_to_player_id_.Clear();
-  cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x00000003u) {
-    var_room_number_ = 0;
-    id_ = 21;
-  }
-  _has_bits_.Clear();
-  _internal_metadata_.Clear();
-}
-
-const char* AUDIO_MESSAGE_REQ::_InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) {
-#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
-  _Internal::HasBits has_bits{};
-  while (!ctx->Done(&ptr)) {
-    ::PROTOBUF_NAMESPACE_ID::uint32 tag;
-    ptr = ::PROTOBUF_NAMESPACE_ID::internal::ReadTag(ptr, &tag);
-    CHK_(ptr);
-    switch (tag >> 3) {
-      // optional .PROTOCOL id = 1 [default = ID_PKT_AUDIO_MESSAGE_REQ];
-      case 1:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 8)) {
-          ::PROTOBUF_NAMESPACE_ID::uint64 val = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
-          CHK_(ptr);
-          if (PROTOBUF_PREDICT_TRUE(::PROTOCOL_IsValid(val))) {
-            _internal_set_id(static_cast<::PROTOCOL>(val));
-          } else {
-            ::PROTOBUF_NAMESPACE_ID::internal::WriteVarint(1, val, mutable_unknown_fields());
-          }
-        } else goto handle_unusual;
-        continue;
-      // repeated bytes var_message = 2;
-      case 2:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 18)) {
-          ptr -= 1;
-          do {
-            ptr += 1;
-            auto str = _internal_add_var_message();
-            ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
-            CHK_(ptr);
-            if (!ctx->DataAvailable(ptr)) break;
-          } while (::PROTOBUF_NAMESPACE_ID::internal::ExpectTag<18>(ptr));
-        } else goto handle_unusual;
-        continue;
-      // required int32 var_room_number = 3;
-      case 3:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 24)) {
-          _Internal::set_has_var_room_number(&has_bits);
-          var_room_number_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
-          CHK_(ptr);
-        } else goto handle_unusual;
-        continue;
-      // repeated int64 var_to_player_id = 4;
-      case 4:
-        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 32)) {
-          ptr -= 1;
-          do {
-            ptr += 1;
-            _internal_add_var_to_player_id(::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr));
-            CHK_(ptr);
-            if (!ctx->DataAvailable(ptr)) break;
-          } while (::PROTOBUF_NAMESPACE_ID::internal::ExpectTag<32>(ptr));
-        } else if (static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 34) {
-          ptr = ::PROTOBUF_NAMESPACE_ID::internal::PackedInt64Parser(_internal_mutable_var_to_player_id(), ptr, ctx);
-          CHK_(ptr);
-        } else goto handle_unusual;
-        continue;
-      default: {
-      handle_unusual:
-        if ((tag & 7) == 4 || tag == 0) {
-          ctx->SetLastTag(tag);
-          goto success;
-        }
-        ptr = UnknownFieldParse(tag, &_internal_metadata_, ptr, ctx);
-        CHK_(ptr != nullptr);
-        continue;
-      }
-    }  // switch
-  }  // while
-success:
-  _has_bits_.Or(has_bits);
-  return ptr;
-failure:
-  ptr = nullptr;
-  goto success;
-#undef CHK_
-}
-
-::PROTOBUF_NAMESPACE_ID::uint8* AUDIO_MESSAGE_REQ::_InternalSerialize(
-    ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
-  // @@protoc_insertion_point(serialize_to_array_start:AUDIO_MESSAGE_REQ)
-  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
-  (void) cached_has_bits;
-
-  cached_has_bits = _has_bits_[0];
-  // optional .PROTOCOL id = 1 [default = ID_PKT_AUDIO_MESSAGE_REQ];
-  if (cached_has_bits & 0x00000002u) {
-    target = stream->EnsureSpace(target);
-    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteEnumToArray(
-      1, this->_internal_id(), target);
-  }
-
-  // repeated bytes var_message = 2;
-  for (int i = 0, n = this->_internal_var_message_size(); i < n; i++) {
-    const auto& s = this->_internal_var_message(i);
-    target = stream->WriteBytes(2, s, target);
-  }
-
-  // required int32 var_room_number = 3;
-  if (cached_has_bits & 0x00000001u) {
-    target = stream->EnsureSpace(target);
-    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt32ToArray(3, this->_internal_var_room_number(), target);
-  }
-
-  // repeated int64 var_to_player_id = 4;
-  for (int i = 0, n = this->_internal_var_to_player_id_size(); i < n; i++) {
-    target = stream->EnsureSpace(target);
-    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt64ToArray(4, this->_internal_var_to_player_id(i), target);
-  }
-
-  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
-    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::InternalSerializeUnknownFieldsToArray(
-        _internal_metadata_.unknown_fields(), target, stream);
-  }
-  // @@protoc_insertion_point(serialize_to_array_end:AUDIO_MESSAGE_REQ)
-  return target;
-}
-
-size_t AUDIO_MESSAGE_REQ::ByteSizeLong() const {
-// @@protoc_insertion_point(message_byte_size_start:AUDIO_MESSAGE_REQ)
-  size_t total_size = 0;
-
-  // required int32 var_room_number = 3;
-  if (_internal_has_var_room_number()) {
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
-        this->_internal_var_room_number());
-  }
-  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
-  // Prevent compiler warnings about cached_has_bits being unused
-  (void) cached_has_bits;
-
-  // repeated bytes var_message = 2;
-  total_size += 1 *
-      ::PROTOBUF_NAMESPACE_ID::internal::FromIntSize(var_message_.size());
-  for (int i = 0, n = var_message_.size(); i < n; i++) {
-    total_size += ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::BytesSize(
-      var_message_.Get(i));
-  }
-
-  // repeated int64 var_to_player_id = 4;
-  {
-    size_t data_size = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
-      Int64Size(this->var_to_player_id_);
-    total_size += 1 *
-                  ::PROTOBUF_NAMESPACE_ID::internal::FromIntSize(this->_internal_var_to_player_id_size());
-    total_size += data_size;
-  }
-
-  // optional .PROTOCOL id = 1 [default = ID_PKT_AUDIO_MESSAGE_REQ];
-  cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x00000002u) {
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_id());
-  }
-
-  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
-    return ::PROTOBUF_NAMESPACE_ID::internal::ComputeUnknownFieldsSize(
-        _internal_metadata_, total_size, &_cached_size_);
-  }
-  int cached_size = ::PROTOBUF_NAMESPACE_ID::internal::ToCachedSize(total_size);
-  SetCachedSize(cached_size);
-  return total_size;
-}
-
-void AUDIO_MESSAGE_REQ::MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) {
-// @@protoc_insertion_point(generalized_merge_from_start:AUDIO_MESSAGE_REQ)
-  GOOGLE_DCHECK_NE(&from, this);
-  const AUDIO_MESSAGE_REQ* source =
-      ::PROTOBUF_NAMESPACE_ID::DynamicCastToGenerated<AUDIO_MESSAGE_REQ>(
-          &from);
-  if (source == nullptr) {
-  // @@protoc_insertion_point(generalized_merge_from_cast_fail:AUDIO_MESSAGE_REQ)
-    ::PROTOBUF_NAMESPACE_ID::internal::ReflectionOps::Merge(from, this);
-  } else {
-  // @@protoc_insertion_point(generalized_merge_from_cast_success:AUDIO_MESSAGE_REQ)
-    MergeFrom(*source);
-  }
-}
-
-void AUDIO_MESSAGE_REQ::MergeFrom(const AUDIO_MESSAGE_REQ& from) {
-// @@protoc_insertion_point(class_specific_merge_from_start:AUDIO_MESSAGE_REQ)
-  GOOGLE_DCHECK_NE(&from, this);
-  _internal_metadata_.MergeFrom(from._internal_metadata_);
-  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
-  (void) cached_has_bits;
-
-  var_message_.MergeFrom(from.var_message_);
-  var_to_player_id_.MergeFrom(from.var_to_player_id_);
-  cached_has_bits = from._has_bits_[0];
-  if (cached_has_bits & 0x00000003u) {
-    if (cached_has_bits & 0x00000001u) {
-      var_room_number_ = from.var_room_number_;
-    }
-    if (cached_has_bits & 0x00000002u) {
-      id_ = from.id_;
-    }
-    _has_bits_[0] |= cached_has_bits;
-  }
-}
-
-void AUDIO_MESSAGE_REQ::CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) {
-// @@protoc_insertion_point(generalized_copy_from_start:AUDIO_MESSAGE_REQ)
-  if (&from == this) return;
-  Clear();
-  MergeFrom(from);
-}
-
-void AUDIO_MESSAGE_REQ::CopyFrom(const AUDIO_MESSAGE_REQ& from) {
-// @@protoc_insertion_point(class_specific_copy_from_start:AUDIO_MESSAGE_REQ)
-  if (&from == this) return;
-  Clear();
-  MergeFrom(from);
-}
-
-bool AUDIO_MESSAGE_REQ::IsInitialized() const {
-  if ((_has_bits_[0] & 0x00000001) != 0x00000001) return false;
-  return true;
-}
-
-void AUDIO_MESSAGE_REQ::InternalSwap(AUDIO_MESSAGE_REQ* other) {
-  using std::swap;
-  _internal_metadata_.Swap(&other->_internal_metadata_);
-  swap(_has_bits_[0], other->_has_bits_[0]);
-  var_message_.InternalSwap(&other->var_message_);
-  var_to_player_id_.InternalSwap(&other->var_to_player_id_);
-  swap(var_room_number_, other->var_room_number_);
-  swap(id_, other->id_);
-}
-
-::PROTOBUF_NAMESPACE_ID::Metadata AUDIO_MESSAGE_REQ::GetMetadata() const {
   return GetMetadataStatic();
 }
 
@@ -8556,7 +7384,7 @@ class RECONNECT_REQ::_Internal {
  public:
   using HasBits = decltype(std::declval<RECONNECT_REQ>()._has_bits_);
   static void set_has_id(HasBits* has_bits) {
-    (*has_bits)[0] |= 64u;
+    (*has_bits)[0] |= 256u;
   }
   static void set_has_var_machine_id(HasBits* has_bits) {
     (*has_bits)[0] |= 1u;
@@ -8568,13 +7396,19 @@ class RECONNECT_REQ::_Internal {
     (*has_bits)[0] |= 4u;
   }
   static void set_has_var_index(HasBits* has_bits) {
-    (*has_bits)[0] |= 32u;
+    (*has_bits)[0] |= 64u;
   }
   static void set_has_var_email(HasBits* has_bits) {
     (*has_bits)[0] |= 8u;
   }
   static void set_has_var_name(HasBits* has_bits) {
     (*has_bits)[0] |= 16u;
+  }
+  static void set_has_var_ip(HasBits* has_bits) {
+    (*has_bits)[0] |= 32u;
+  }
+  static void set_has_var_direct_port(HasBits* has_bits) {
+    (*has_bits)[0] |= 128u;
   }
 };
 
@@ -8608,6 +7442,10 @@ RECONNECT_REQ::RECONNECT_REQ(const RECONNECT_REQ& from)
   if (from._internal_has_var_name()) {
     var_name_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_name_);
   }
+  var_ip_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  if (from._internal_has_var_ip()) {
+    var_ip_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_ip_);
+  }
   ::memcpy(&var_index_, &from.var_index_,
     static_cast<size_t>(reinterpret_cast<char*>(&id_) -
     reinterpret_cast<char*>(&var_index_)) + sizeof(id_));
@@ -8621,7 +7459,10 @@ void RECONNECT_REQ::SharedCtor() {
   var_token_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   var_email_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   var_name_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  var_index_ = PROTOBUF_LONGLONG(0);
+  var_ip_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  ::memset(&var_index_, 0, static_cast<size_t>(
+      reinterpret_cast<char*>(&var_direct_port_) -
+      reinterpret_cast<char*>(&var_index_)) + sizeof(var_direct_port_));
   id_ = 60;
 }
 
@@ -8636,6 +7477,7 @@ void RECONNECT_REQ::SharedDtor() {
   var_token_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   var_email_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   var_name_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  var_ip_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
 }
 
 void RECONNECT_REQ::SetCachedSize(int size) const {
@@ -8654,7 +7496,7 @@ void RECONNECT_REQ::Clear() {
   (void) cached_has_bits;
 
   cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x0000001fu) {
+  if (cached_has_bits & 0x0000003fu) {
     if (cached_has_bits & 0x00000001u) {
       var_machine_id_.ClearNonDefaultToEmptyNoArena();
     }
@@ -8670,11 +7512,16 @@ void RECONNECT_REQ::Clear() {
     if (cached_has_bits & 0x00000010u) {
       var_name_.ClearNonDefaultToEmptyNoArena();
     }
+    if (cached_has_bits & 0x00000020u) {
+      var_ip_.ClearNonDefaultToEmptyNoArena();
+    }
   }
-  if (cached_has_bits & 0x00000060u) {
-    var_index_ = PROTOBUF_LONGLONG(0);
-    id_ = 60;
+  if (cached_has_bits & 0x000000c0u) {
+    ::memset(&var_index_, 0, static_cast<size_t>(
+        reinterpret_cast<char*>(&var_direct_port_) -
+        reinterpret_cast<char*>(&var_index_)) + sizeof(var_direct_port_));
   }
+  id_ = 60;
   _has_bits_.Clear();
   _internal_metadata_.Clear();
 }
@@ -8762,6 +7609,25 @@ const char* RECONNECT_REQ::_InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_
           CHK_(ptr);
         } else goto handle_unusual;
         continue;
+      // optional string var_ip = 8;
+      case 8:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 66)) {
+          auto str = _internal_mutable_var_ip();
+          ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
+          #ifndef NDEBUG
+          ::PROTOBUF_NAMESPACE_ID::internal::VerifyUTF8(str, "RECONNECT_REQ.var_ip");
+          #endif  // !NDEBUG
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      // optional int32 var_direct_port = 9;
+      case 9:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 72)) {
+          _Internal::set_has_var_direct_port(&has_bits);
+          var_direct_port_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
       default: {
       handle_unusual:
         if ((tag & 7) == 4 || tag == 0) {
@@ -8791,7 +7657,7 @@ failure:
 
   cached_has_bits = _has_bits_[0];
   // optional .PROTOCOL id = 1 [default = ID_PKT_RECONNECT_REQ];
-  if (cached_has_bits & 0x00000040u) {
+  if (cached_has_bits & 0x00000100u) {
     target = stream->EnsureSpace(target);
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteEnumToArray(
       1, this->_internal_id(), target);
@@ -8828,7 +7694,7 @@ failure:
   }
 
   // required int64 var_index = 5;
-  if (cached_has_bits & 0x00000020u) {
+  if (cached_has_bits & 0x00000040u) {
     target = stream->EnsureSpace(target);
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt64ToArray(5, this->_internal_var_index(), target);
   }
@@ -8851,6 +7717,22 @@ failure:
       "RECONNECT_REQ.var_name");
     target = stream->WriteStringMaybeAliased(
         7, this->_internal_var_name(), target);
+  }
+
+  // optional string var_ip = 8;
+  if (cached_has_bits & 0x00000020u) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::VerifyUTF8StringNamedField(
+      this->_internal_var_ip().data(), static_cast<int>(this->_internal_var_ip().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::SERIALIZE,
+      "RECONNECT_REQ.var_ip");
+    target = stream->WriteStringMaybeAliased(
+        8, this->_internal_var_ip(), target);
+  }
+
+  // optional int32 var_direct_port = 9;
+  if (cached_has_bits & 0x00000080u) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt32ToArray(9, this->_internal_var_direct_port(), target);
   }
 
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
@@ -8913,7 +7795,7 @@ size_t RECONNECT_REQ::ByteSizeLong() const {
 // @@protoc_insertion_point(message_byte_size_start:RECONNECT_REQ)
   size_t total_size = 0;
 
-  if (((_has_bits_[0] & 0x0000003f) ^ 0x0000003f) == 0) {  // All required fields are present.
+  if (((_has_bits_[0] & 0x0000005f) ^ 0x0000005f) == 0) {  // All required fields are present.
     // required string var_machine_id = 2;
     total_size += 1 +
       ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
@@ -8951,9 +7833,23 @@ size_t RECONNECT_REQ::ByteSizeLong() const {
   // Prevent compiler warnings about cached_has_bits being unused
   (void) cached_has_bits;
 
-  // optional .PROTOCOL id = 1 [default = ID_PKT_RECONNECT_REQ];
+  // optional string var_ip = 8;
   cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x00000040u) {
+  if (cached_has_bits & 0x00000020u) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+        this->_internal_var_ip());
+  }
+
+  // optional int32 var_direct_port = 9;
+  if (cached_has_bits & 0x00000080u) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
+        this->_internal_var_direct_port());
+  }
+
+  // optional .PROTOCOL id = 1 [default = ID_PKT_RECONNECT_REQ];
+  if (cached_has_bits & 0x00000100u) {
     total_size += 1 +
       ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_id());
   }
@@ -8990,7 +7886,7 @@ void RECONNECT_REQ::MergeFrom(const RECONNECT_REQ& from) {
   (void) cached_has_bits;
 
   cached_has_bits = from._has_bits_[0];
-  if (cached_has_bits & 0x0000007fu) {
+  if (cached_has_bits & 0x000000ffu) {
     if (cached_has_bits & 0x00000001u) {
       _has_bits_[0] |= 0x00000001u;
       var_machine_id_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_machine_id_);
@@ -9012,12 +7908,19 @@ void RECONNECT_REQ::MergeFrom(const RECONNECT_REQ& from) {
       var_name_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_name_);
     }
     if (cached_has_bits & 0x00000020u) {
-      var_index_ = from.var_index_;
+      _has_bits_[0] |= 0x00000020u;
+      var_ip_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_ip_);
     }
     if (cached_has_bits & 0x00000040u) {
-      id_ = from.id_;
+      var_index_ = from.var_index_;
+    }
+    if (cached_has_bits & 0x00000080u) {
+      var_direct_port_ = from.var_direct_port_;
     }
     _has_bits_[0] |= cached_has_bits;
+  }
+  if (cached_has_bits & 0x00000100u) {
+    _internal_set_id(from._internal_id());
   }
 }
 
@@ -9036,7 +7939,7 @@ void RECONNECT_REQ::CopyFrom(const RECONNECT_REQ& from) {
 }
 
 bool RECONNECT_REQ::IsInitialized() const {
-  if ((_has_bits_[0] & 0x0000003f) != 0x0000003f) return false;
+  if ((_has_bits_[0] & 0x0000005f) != 0x0000005f) return false;
   return true;
 }
 
@@ -9054,11 +7957,530 @@ void RECONNECT_REQ::InternalSwap(RECONNECT_REQ* other) {
     GetArenaNoVirtual());
   var_name_.Swap(&other->var_name_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
     GetArenaNoVirtual());
+  var_ip_.Swap(&other->var_ip_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+    GetArenaNoVirtual());
   swap(var_index_, other->var_index_);
+  swap(var_direct_port_, other->var_direct_port_);
   swap(id_, other->id_);
 }
 
 ::PROTOBUF_NAMESPACE_ID::Metadata RECONNECT_REQ::GetMetadata() const {
+  return GetMetadataStatic();
+}
+
+
+// ===================================================================
+
+void CLIENT_ADDR_NTY::InitAsDefaultInstance() {
+}
+class CLIENT_ADDR_NTY::_Internal {
+ public:
+  using HasBits = decltype(std::declval<CLIENT_ADDR_NTY>()._has_bits_);
+  static void set_has_id(HasBits* has_bits) {
+    (*has_bits)[0] |= 2u;
+  }
+  static void set_has_var_public_ip(HasBits* has_bits) {
+    (*has_bits)[0] |= 1u;
+  }
+};
+
+CLIENT_ADDR_NTY::CLIENT_ADDR_NTY()
+  : ::PROTOBUF_NAMESPACE_ID::Message(), _internal_metadata_(nullptr) {
+  SharedCtor();
+  // @@protoc_insertion_point(constructor:CLIENT_ADDR_NTY)
+}
+CLIENT_ADDR_NTY::CLIENT_ADDR_NTY(const CLIENT_ADDR_NTY& from)
+  : ::PROTOBUF_NAMESPACE_ID::Message(),
+      _internal_metadata_(nullptr),
+      _has_bits_(from._has_bits_) {
+  _internal_metadata_.MergeFrom(from._internal_metadata_);
+  var_public_ip_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  if (from._internal_has_var_public_ip()) {
+    var_public_ip_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_public_ip_);
+  }
+  id_ = from.id_;
+  // @@protoc_insertion_point(copy_constructor:CLIENT_ADDR_NTY)
+}
+
+void CLIENT_ADDR_NTY::SharedCtor() {
+  ::PROTOBUF_NAMESPACE_ID::internal::InitSCC(&scc_info_CLIENT_ADDR_NTY_CLI_2eGS_2eproto.base);
+  var_public_ip_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  id_ = 65;
+}
+
+CLIENT_ADDR_NTY::~CLIENT_ADDR_NTY() {
+  // @@protoc_insertion_point(destructor:CLIENT_ADDR_NTY)
+  SharedDtor();
+}
+
+void CLIENT_ADDR_NTY::SharedDtor() {
+  var_public_ip_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+
+void CLIENT_ADDR_NTY::SetCachedSize(int size) const {
+  _cached_size_.Set(size);
+}
+const CLIENT_ADDR_NTY& CLIENT_ADDR_NTY::default_instance() {
+  ::PROTOBUF_NAMESPACE_ID::internal::InitSCC(&::scc_info_CLIENT_ADDR_NTY_CLI_2eGS_2eproto.base);
+  return *internal_default_instance();
+}
+
+
+void CLIENT_ADDR_NTY::Clear() {
+// @@protoc_insertion_point(message_clear_start:CLIENT_ADDR_NTY)
+  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  cached_has_bits = _has_bits_[0];
+  if (cached_has_bits & 0x00000003u) {
+    if (cached_has_bits & 0x00000001u) {
+      var_public_ip_.ClearNonDefaultToEmptyNoArena();
+    }
+    id_ = 65;
+  }
+  _has_bits_.Clear();
+  _internal_metadata_.Clear();
+}
+
+const char* CLIENT_ADDR_NTY::_InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  _Internal::HasBits has_bits{};
+  while (!ctx->Done(&ptr)) {
+    ::PROTOBUF_NAMESPACE_ID::uint32 tag;
+    ptr = ::PROTOBUF_NAMESPACE_ID::internal::ReadTag(ptr, &tag);
+    CHK_(ptr);
+    switch (tag >> 3) {
+      // optional .PROTOCOL id = 1 [default = ID_PKT_CLIENT_ADDR_NTY];
+      case 1:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 8)) {
+          ::PROTOBUF_NAMESPACE_ID::uint64 val = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
+          CHK_(ptr);
+          if (PROTOBUF_PREDICT_TRUE(::PROTOCOL_IsValid(val))) {
+            _internal_set_id(static_cast<::PROTOCOL>(val));
+          } else {
+            ::PROTOBUF_NAMESPACE_ID::internal::WriteVarint(1, val, mutable_unknown_fields());
+          }
+        } else goto handle_unusual;
+        continue;
+      // optional string var_public_ip = 2;
+      case 2:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 18)) {
+          auto str = _internal_mutable_var_public_ip();
+          ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
+          #ifndef NDEBUG
+          ::PROTOBUF_NAMESPACE_ID::internal::VerifyUTF8(str, "CLIENT_ADDR_NTY.var_public_ip");
+          #endif  // !NDEBUG
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      default: {
+      handle_unusual:
+        if ((tag & 7) == 4 || tag == 0) {
+          ctx->SetLastTag(tag);
+          goto success;
+        }
+        ptr = UnknownFieldParse(tag, &_internal_metadata_, ptr, ctx);
+        CHK_(ptr != nullptr);
+        continue;
+      }
+    }  // switch
+  }  // while
+success:
+  _has_bits_.Or(has_bits);
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto success;
+#undef CHK_
+}
+
+::PROTOBUF_NAMESPACE_ID::uint8* CLIENT_ADDR_NTY::_InternalSerialize(
+    ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:CLIENT_ADDR_NTY)
+  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  cached_has_bits = _has_bits_[0];
+  // optional .PROTOCOL id = 1 [default = ID_PKT_CLIENT_ADDR_NTY];
+  if (cached_has_bits & 0x00000002u) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteEnumToArray(
+      1, this->_internal_id(), target);
+  }
+
+  // optional string var_public_ip = 2;
+  if (cached_has_bits & 0x00000001u) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::VerifyUTF8StringNamedField(
+      this->_internal_var_public_ip().data(), static_cast<int>(this->_internal_var_public_ip().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::SERIALIZE,
+      "CLIENT_ADDR_NTY.var_public_ip");
+    target = stream->WriteStringMaybeAliased(
+        2, this->_internal_var_public_ip(), target);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::InternalSerializeUnknownFieldsToArray(
+        _internal_metadata_.unknown_fields(), target, stream);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:CLIENT_ADDR_NTY)
+  return target;
+}
+
+size_t CLIENT_ADDR_NTY::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:CLIENT_ADDR_NTY)
+  size_t total_size = 0;
+
+  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  cached_has_bits = _has_bits_[0];
+  if (cached_has_bits & 0x00000003u) {
+    // optional string var_public_ip = 2;
+    if (cached_has_bits & 0x00000001u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+          this->_internal_var_public_ip());
+    }
+
+    // optional .PROTOCOL id = 1 [default = ID_PKT_CLIENT_ADDR_NTY];
+    if (cached_has_bits & 0x00000002u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_id());
+    }
+
+  }
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    return ::PROTOBUF_NAMESPACE_ID::internal::ComputeUnknownFieldsSize(
+        _internal_metadata_, total_size, &_cached_size_);
+  }
+  int cached_size = ::PROTOBUF_NAMESPACE_ID::internal::ToCachedSize(total_size);
+  SetCachedSize(cached_size);
+  return total_size;
+}
+
+void CLIENT_ADDR_NTY::MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) {
+// @@protoc_insertion_point(generalized_merge_from_start:CLIENT_ADDR_NTY)
+  GOOGLE_DCHECK_NE(&from, this);
+  const CLIENT_ADDR_NTY* source =
+      ::PROTOBUF_NAMESPACE_ID::DynamicCastToGenerated<CLIENT_ADDR_NTY>(
+          &from);
+  if (source == nullptr) {
+  // @@protoc_insertion_point(generalized_merge_from_cast_fail:CLIENT_ADDR_NTY)
+    ::PROTOBUF_NAMESPACE_ID::internal::ReflectionOps::Merge(from, this);
+  } else {
+  // @@protoc_insertion_point(generalized_merge_from_cast_success:CLIENT_ADDR_NTY)
+    MergeFrom(*source);
+  }
+}
+
+void CLIENT_ADDR_NTY::MergeFrom(const CLIENT_ADDR_NTY& from) {
+// @@protoc_insertion_point(class_specific_merge_from_start:CLIENT_ADDR_NTY)
+  GOOGLE_DCHECK_NE(&from, this);
+  _internal_metadata_.MergeFrom(from._internal_metadata_);
+  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  cached_has_bits = from._has_bits_[0];
+  if (cached_has_bits & 0x00000003u) {
+    if (cached_has_bits & 0x00000001u) {
+      _has_bits_[0] |= 0x00000001u;
+      var_public_ip_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_public_ip_);
+    }
+    if (cached_has_bits & 0x00000002u) {
+      id_ = from.id_;
+    }
+    _has_bits_[0] |= cached_has_bits;
+  }
+}
+
+void CLIENT_ADDR_NTY::CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) {
+// @@protoc_insertion_point(generalized_copy_from_start:CLIENT_ADDR_NTY)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+void CLIENT_ADDR_NTY::CopyFrom(const CLIENT_ADDR_NTY& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:CLIENT_ADDR_NTY)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool CLIENT_ADDR_NTY::IsInitialized() const {
+  return true;
+}
+
+void CLIENT_ADDR_NTY::InternalSwap(CLIENT_ADDR_NTY* other) {
+  using std::swap;
+  _internal_metadata_.Swap(&other->_internal_metadata_);
+  swap(_has_bits_[0], other->_has_bits_[0]);
+  var_public_ip_.Swap(&other->var_public_ip_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+    GetArenaNoVirtual());
+  swap(id_, other->id_);
+}
+
+::PROTOBUF_NAMESPACE_ID::Metadata CLIENT_ADDR_NTY::GetMetadata() const {
+  return GetMetadataStatic();
+}
+
+
+// ===================================================================
+
+void DIRECT_HELLO_REQ::InitAsDefaultInstance() {
+}
+class DIRECT_HELLO_REQ::_Internal {
+ public:
+  using HasBits = decltype(std::declval<DIRECT_HELLO_REQ>()._has_bits_);
+  static void set_has_id(HasBits* has_bits) {
+    (*has_bits)[0] |= 2u;
+  }
+  static void set_has_var_key(HasBits* has_bits) {
+    (*has_bits)[0] |= 1u;
+  }
+};
+
+DIRECT_HELLO_REQ::DIRECT_HELLO_REQ()
+  : ::PROTOBUF_NAMESPACE_ID::Message(), _internal_metadata_(nullptr) {
+  SharedCtor();
+  // @@protoc_insertion_point(constructor:DIRECT_HELLO_REQ)
+}
+DIRECT_HELLO_REQ::DIRECT_HELLO_REQ(const DIRECT_HELLO_REQ& from)
+  : ::PROTOBUF_NAMESPACE_ID::Message(),
+      _internal_metadata_(nullptr),
+      _has_bits_(from._has_bits_) {
+  _internal_metadata_.MergeFrom(from._internal_metadata_);
+  var_key_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  if (from._internal_has_var_key()) {
+    var_key_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_key_);
+  }
+  id_ = from.id_;
+  // @@protoc_insertion_point(copy_constructor:DIRECT_HELLO_REQ)
+}
+
+void DIRECT_HELLO_REQ::SharedCtor() {
+  ::PROTOBUF_NAMESPACE_ID::internal::InitSCC(&scc_info_DIRECT_HELLO_REQ_CLI_2eGS_2eproto.base);
+  var_key_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  id_ = 66;
+}
+
+DIRECT_HELLO_REQ::~DIRECT_HELLO_REQ() {
+  // @@protoc_insertion_point(destructor:DIRECT_HELLO_REQ)
+  SharedDtor();
+}
+
+void DIRECT_HELLO_REQ::SharedDtor() {
+  var_key_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+
+void DIRECT_HELLO_REQ::SetCachedSize(int size) const {
+  _cached_size_.Set(size);
+}
+const DIRECT_HELLO_REQ& DIRECT_HELLO_REQ::default_instance() {
+  ::PROTOBUF_NAMESPACE_ID::internal::InitSCC(&::scc_info_DIRECT_HELLO_REQ_CLI_2eGS_2eproto.base);
+  return *internal_default_instance();
+}
+
+
+void DIRECT_HELLO_REQ::Clear() {
+// @@protoc_insertion_point(message_clear_start:DIRECT_HELLO_REQ)
+  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  cached_has_bits = _has_bits_[0];
+  if (cached_has_bits & 0x00000003u) {
+    if (cached_has_bits & 0x00000001u) {
+      var_key_.ClearNonDefaultToEmptyNoArena();
+    }
+    id_ = 66;
+  }
+  _has_bits_.Clear();
+  _internal_metadata_.Clear();
+}
+
+const char* DIRECT_HELLO_REQ::_InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  _Internal::HasBits has_bits{};
+  while (!ctx->Done(&ptr)) {
+    ::PROTOBUF_NAMESPACE_ID::uint32 tag;
+    ptr = ::PROTOBUF_NAMESPACE_ID::internal::ReadTag(ptr, &tag);
+    CHK_(ptr);
+    switch (tag >> 3) {
+      // optional .PROTOCOL id = 1 [default = ID_PKT_DIRECT_HELLO_REQ];
+      case 1:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 8)) {
+          ::PROTOBUF_NAMESPACE_ID::uint64 val = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
+          CHK_(ptr);
+          if (PROTOBUF_PREDICT_TRUE(::PROTOCOL_IsValid(val))) {
+            _internal_set_id(static_cast<::PROTOCOL>(val));
+          } else {
+            ::PROTOBUF_NAMESPACE_ID::internal::WriteVarint(1, val, mutable_unknown_fields());
+          }
+        } else goto handle_unusual;
+        continue;
+      // optional string var_key = 2;
+      case 2:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 18)) {
+          auto str = _internal_mutable_var_key();
+          ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
+          #ifndef NDEBUG
+          ::PROTOBUF_NAMESPACE_ID::internal::VerifyUTF8(str, "DIRECT_HELLO_REQ.var_key");
+          #endif  // !NDEBUG
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      default: {
+      handle_unusual:
+        if ((tag & 7) == 4 || tag == 0) {
+          ctx->SetLastTag(tag);
+          goto success;
+        }
+        ptr = UnknownFieldParse(tag, &_internal_metadata_, ptr, ctx);
+        CHK_(ptr != nullptr);
+        continue;
+      }
+    }  // switch
+  }  // while
+success:
+  _has_bits_.Or(has_bits);
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto success;
+#undef CHK_
+}
+
+::PROTOBUF_NAMESPACE_ID::uint8* DIRECT_HELLO_REQ::_InternalSerialize(
+    ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:DIRECT_HELLO_REQ)
+  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  cached_has_bits = _has_bits_[0];
+  // optional .PROTOCOL id = 1 [default = ID_PKT_DIRECT_HELLO_REQ];
+  if (cached_has_bits & 0x00000002u) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteEnumToArray(
+      1, this->_internal_id(), target);
+  }
+
+  // optional string var_key = 2;
+  if (cached_has_bits & 0x00000001u) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::VerifyUTF8StringNamedField(
+      this->_internal_var_key().data(), static_cast<int>(this->_internal_var_key().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::SERIALIZE,
+      "DIRECT_HELLO_REQ.var_key");
+    target = stream->WriteStringMaybeAliased(
+        2, this->_internal_var_key(), target);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::InternalSerializeUnknownFieldsToArray(
+        _internal_metadata_.unknown_fields(), target, stream);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:DIRECT_HELLO_REQ)
+  return target;
+}
+
+size_t DIRECT_HELLO_REQ::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:DIRECT_HELLO_REQ)
+  size_t total_size = 0;
+
+  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  cached_has_bits = _has_bits_[0];
+  if (cached_has_bits & 0x00000003u) {
+    // optional string var_key = 2;
+    if (cached_has_bits & 0x00000001u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+          this->_internal_var_key());
+    }
+
+    // optional .PROTOCOL id = 1 [default = ID_PKT_DIRECT_HELLO_REQ];
+    if (cached_has_bits & 0x00000002u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_id());
+    }
+
+  }
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    return ::PROTOBUF_NAMESPACE_ID::internal::ComputeUnknownFieldsSize(
+        _internal_metadata_, total_size, &_cached_size_);
+  }
+  int cached_size = ::PROTOBUF_NAMESPACE_ID::internal::ToCachedSize(total_size);
+  SetCachedSize(cached_size);
+  return total_size;
+}
+
+void DIRECT_HELLO_REQ::MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) {
+// @@protoc_insertion_point(generalized_merge_from_start:DIRECT_HELLO_REQ)
+  GOOGLE_DCHECK_NE(&from, this);
+  const DIRECT_HELLO_REQ* source =
+      ::PROTOBUF_NAMESPACE_ID::DynamicCastToGenerated<DIRECT_HELLO_REQ>(
+          &from);
+  if (source == nullptr) {
+  // @@protoc_insertion_point(generalized_merge_from_cast_fail:DIRECT_HELLO_REQ)
+    ::PROTOBUF_NAMESPACE_ID::internal::ReflectionOps::Merge(from, this);
+  } else {
+  // @@protoc_insertion_point(generalized_merge_from_cast_success:DIRECT_HELLO_REQ)
+    MergeFrom(*source);
+  }
+}
+
+void DIRECT_HELLO_REQ::MergeFrom(const DIRECT_HELLO_REQ& from) {
+// @@protoc_insertion_point(class_specific_merge_from_start:DIRECT_HELLO_REQ)
+  GOOGLE_DCHECK_NE(&from, this);
+  _internal_metadata_.MergeFrom(from._internal_metadata_);
+  ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  cached_has_bits = from._has_bits_[0];
+  if (cached_has_bits & 0x00000003u) {
+    if (cached_has_bits & 0x00000001u) {
+      _has_bits_[0] |= 0x00000001u;
+      var_key_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_key_);
+    }
+    if (cached_has_bits & 0x00000002u) {
+      id_ = from.id_;
+    }
+    _has_bits_[0] |= cached_has_bits;
+  }
+}
+
+void DIRECT_HELLO_REQ::CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) {
+// @@protoc_insertion_point(generalized_copy_from_start:DIRECT_HELLO_REQ)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+void DIRECT_HELLO_REQ::CopyFrom(const DIRECT_HELLO_REQ& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:DIRECT_HELLO_REQ)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool DIRECT_HELLO_REQ::IsInitialized() const {
+  return true;
+}
+
+void DIRECT_HELLO_REQ::InternalSwap(DIRECT_HELLO_REQ* other) {
+  using std::swap;
+  _internal_metadata_.Swap(&other->_internal_metadata_);
+  swap(_has_bits_[0], other->_has_bits_[0]);
+  var_key_.Swap(&other->var_key_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+    GetArenaNoVirtual());
+  swap(id_, other->id_);
+}
+
+::PROTOBUF_NAMESPACE_ID::Metadata DIRECT_HELLO_REQ::GetMetadata() const {
   return GetMetadataStatic();
 }
 
@@ -9443,9 +8865,6 @@ template<> PROTOBUF_NOINLINE ::VERSION_REQ* Arena::CreateMaybeMessage< ::VERSION
 template<> PROTOBUF_NOINLINE ::LOGIN_REQ* Arena::CreateMaybeMessage< ::LOGIN_REQ >(Arena* arena) {
   return Arena::CreateInternal< ::LOGIN_REQ >(arena);
 }
-template<> PROTOBUF_NOINLINE ::LOGIN_REQ2* Arena::CreateMaybeMessage< ::LOGIN_REQ2 >(Arena* arena) {
-  return Arena::CreateInternal< ::LOGIN_REQ2 >(arena);
-}
 template<> PROTOBUF_NOINLINE ::CREATE_ROOM_REQ* Arena::CreateMaybeMessage< ::CREATE_ROOM_REQ >(Arena* arena) {
   return Arena::CreateInternal< ::CREATE_ROOM_REQ >(arena);
 }
@@ -9463,12 +8882,6 @@ template<> PROTOBUF_NOINLINE ::ROOM_PASS_THROUGH_REQ* Arena::CreateMaybeMessage<
 }
 template<> PROTOBUF_NOINLINE ::NOTICE_REQ* Arena::CreateMaybeMessage< ::NOTICE_REQ >(Arena* arena) {
   return Arena::CreateInternal< ::NOTICE_REQ >(arena);
-}
-template<> PROTOBUF_NOINLINE ::BITMAP_MESSAGE_REQ* Arena::CreateMaybeMessage< ::BITMAP_MESSAGE_REQ >(Arena* arena) {
-  return Arena::CreateInternal< ::BITMAP_MESSAGE_REQ >(arena);
-}
-template<> PROTOBUF_NOINLINE ::AUDIO_MESSAGE_REQ* Arena::CreateMaybeMessage< ::AUDIO_MESSAGE_REQ >(Arena* arena) {
-  return Arena::CreateInternal< ::AUDIO_MESSAGE_REQ >(arena);
 }
 template<> PROTOBUF_NOINLINE ::STOP_STREAM_REQ* Arena::CreateMaybeMessage< ::STOP_STREAM_REQ >(Arena* arena) {
   return Arena::CreateInternal< ::STOP_STREAM_REQ >(arena);
@@ -9517,6 +8930,12 @@ template<> PROTOBUF_NOINLINE ::DEL_CAMERA_REQ* Arena::CreateMaybeMessage< ::DEL_
 }
 template<> PROTOBUF_NOINLINE ::RECONNECT_REQ* Arena::CreateMaybeMessage< ::RECONNECT_REQ >(Arena* arena) {
   return Arena::CreateInternal< ::RECONNECT_REQ >(arena);
+}
+template<> PROTOBUF_NOINLINE ::CLIENT_ADDR_NTY* Arena::CreateMaybeMessage< ::CLIENT_ADDR_NTY >(Arena* arena) {
+  return Arena::CreateInternal< ::CLIENT_ADDR_NTY >(arena);
+}
+template<> PROTOBUF_NOINLINE ::DIRECT_HELLO_REQ* Arena::CreateMaybeMessage< ::DIRECT_HELLO_REQ >(Arena* arena) {
+  return Arena::CreateInternal< ::DIRECT_HELLO_REQ >(arena);
 }
 template<> PROTOBUF_NOINLINE ::AV_FRAME_REQ* Arena::CreateMaybeMessage< ::AV_FRAME_REQ >(Arena* arena) {
   return Arena::CreateInternal< ::AV_FRAME_REQ >(arena);

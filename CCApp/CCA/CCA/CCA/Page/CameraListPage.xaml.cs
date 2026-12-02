@@ -66,38 +66,6 @@ namespace CCA.Page
                 RegCam camera;
                 if (User.CamDic.TryGetValue(MachinId, out camera) == true)
                 {
-                    //if (camera.PlayerId != 0 && item.Ip != "")
-                    //{
-
-                    //    //해당 아이피로 접속 시도
-                    //    IPAddress ip = IPAddress.Parse(item.Ip);
-                    //    IPEndPoint remoteEP = new IPEndPoint(ip, 1801);
-
-                    //    Client client = new Client();
-                    //    client.StartClient2(item.Ip, 1801);
-
-                    //    Thread.Sleep(2000);
-
-                    //    if ( client.socket.Connected)
-                    //    {
-
-                    //        PopupNavigation.Instance.PushAsync(new CameraViewer(camera.MachineId, camera.PlayerId, client));
-                    //    }
-                    //    else
-                    //    {
-                    //        client.socket.Close();
-                    //        client.socket.Dispose();
-                    //        client.socket = null;
-
-                    //        NetProcess.SendWakeUpCamera(camera.PlayerId, MachinId);
-                    //    }
-
-                    //}
-                    //else
-                    //{
-                    //    NetProcess.SendWakeUpCamera(camera.PlayerId, MachinId);
-                    //}
-
                     NetProcess.SendWakeUpCamera(camera.PlayerId, MachinId);
                 }
 

@@ -45,6 +45,21 @@ namespace CCA
 
         }
 
+        /// 서버 접속에 실제로 쓰는 인터페이스의 사설 IP (와이파이/모바일). 다이렉트 연결 주소로 HUB 에 알린다
+        public string LocalIp()
+        {
+            try
+            {
+                var ep = socket?.LocalEndPoint as IPEndPoint;
+                if (ep != null && !IPAddress.IsLoopback(ep.Address) && !ep.Address.Equals(IPAddress.Any))
+                    return ep.Address.ToString();
+            }
+            catch (Exception)
+            {
+            }
+            return IPCheck();
+        }
+
         public void ClearSocket()
         {
             socket?.Close();
@@ -193,6 +208,7 @@ namespace CCA
 
                 socket.ReceiveTimeout = 10;
                 socket.SendTimeout = 2000;
+                socket.NoDelay = true;      // Nagle 끔: 카메라가 보내는 영상/음성 묶음이 지연 ACK 를 기다리며 늦게 나가지 않게
 
 
                 var result = socket.BeginConnect(remoteEP, null, null);
@@ -312,10 +328,22 @@ namespace CCA
         {
             try
             {
-                if (socket == null || socket.Connected == false)
+                var s = socket;
+                if (s == null || s.Connected == false)
                     return;
 
-                int bytesRead = socket.Receive(RecvPacketBuffer.buffer);
+                // 데이터가 올 때까지 최대 200ms 대기 (예외 없이). 없으면 바로 돌아가서 재접속/주기 작업 확인
+                if (!s.Poll(200 * 1000, SelectMode.SelectRead))
+                    return;
+
+                int room = m_PacketBuffer.Length - m_RemainLength;
+                if (room <= 0)
+                {
+                    m_RemainLength = 0;     // 깨진 스트림. 버퍼 넘침 방지
+                    return;
+                }
+
+                int bytesRead = s.Receive(RecvPacketBuffer.buffer, 0, Math.Min(room, RecvPacketBuffer.buffer.Length), SocketFlags.None);
 
                 if (bytesRead > 0)
                 {
@@ -324,6 +352,12 @@ namespace CCA
                     m_RemainLength += bytesRead;
 
                     OnRecvPacketProc();
+                }
+                else
+                {
+                    // Poll 이 읽기 가능인데 0 바이트 = 서버가 연결을 끊음. 닫아야 Connected=false 가 되어 재접속한다
+                    m_RemainLength = 0;
+                    s.Close();
                 }
             }
             catch (Exception e)

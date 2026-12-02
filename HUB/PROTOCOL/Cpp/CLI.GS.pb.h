@@ -49,22 +49,16 @@ struct TableStruct_CLI_2eGS_2eproto {
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
   static const ::PROTOBUF_NAMESPACE_ID::internal::AuxillaryParseTableField aux[]
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
-  static const ::PROTOBUF_NAMESPACE_ID::internal::ParseTable schema[28]
+  static const ::PROTOBUF_NAMESPACE_ID::internal::ParseTable schema[27]
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
   static const ::PROTOBUF_NAMESPACE_ID::internal::FieldMetadata field_metadata[];
   static const ::PROTOBUF_NAMESPACE_ID::internal::SerializationTable serialization_table[];
   static const ::PROTOBUF_NAMESPACE_ID::uint32 offsets[];
 };
 extern const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable descriptor_table_CLI_2eGS_2eproto;
-class AUDIO_MESSAGE_REQ;
-class AUDIO_MESSAGE_REQDefaultTypeInternal;
-extern AUDIO_MESSAGE_REQDefaultTypeInternal _AUDIO_MESSAGE_REQ_default_instance_;
 class AV_FRAME_REQ;
 class AV_FRAME_REQDefaultTypeInternal;
 extern AV_FRAME_REQDefaultTypeInternal _AV_FRAME_REQ_default_instance_;
-class BITMAP_MESSAGE_REQ;
-class BITMAP_MESSAGE_REQDefaultTypeInternal;
-extern BITMAP_MESSAGE_REQDefaultTypeInternal _BITMAP_MESSAGE_REQ_default_instance_;
 class CAMERA_CONTROL_REQ;
 class CAMERA_CONTROL_REQDefaultTypeInternal;
 extern CAMERA_CONTROL_REQDefaultTypeInternal _CAMERA_CONTROL_REQ_default_instance_;
@@ -74,6 +68,9 @@ extern CAMERA_LIST_REQDefaultTypeInternal _CAMERA_LIST_REQ_default_instance_;
 class CAMERA_WAKE_UP_REQ;
 class CAMERA_WAKE_UP_REQDefaultTypeInternal;
 extern CAMERA_WAKE_UP_REQDefaultTypeInternal _CAMERA_WAKE_UP_REQ_default_instance_;
+class CLIENT_ADDR_NTY;
+class CLIENT_ADDR_NTYDefaultTypeInternal;
+extern CLIENT_ADDR_NTYDefaultTypeInternal _CLIENT_ADDR_NTY_default_instance_;
 class CLIENT_LOGOUT_REQ;
 class CLIENT_LOGOUT_REQDefaultTypeInternal;
 extern CLIENT_LOGOUT_REQDefaultTypeInternal _CLIENT_LOGOUT_REQ_default_instance_;
@@ -83,6 +80,9 @@ extern CREATE_ROOM_REQDefaultTypeInternal _CREATE_ROOM_REQ_default_instance_;
 class DEL_CAMERA_REQ;
 class DEL_CAMERA_REQDefaultTypeInternal;
 extern DEL_CAMERA_REQDefaultTypeInternal _DEL_CAMERA_REQ_default_instance_;
+class DIRECT_HELLO_REQ;
+class DIRECT_HELLO_REQDefaultTypeInternal;
+extern DIRECT_HELLO_REQDefaultTypeInternal _DIRECT_HELLO_REQ_default_instance_;
 class ENTER_ROOM_REQ;
 class ENTER_ROOM_REQDefaultTypeInternal;
 extern ENTER_ROOM_REQDefaultTypeInternal _ENTER_ROOM_REQ_default_instance_;
@@ -92,9 +92,6 @@ extern LEAVE_ROOM_REQDefaultTypeInternal _LEAVE_ROOM_REQ_default_instance_;
 class LOGIN_REQ;
 class LOGIN_REQDefaultTypeInternal;
 extern LOGIN_REQDefaultTypeInternal _LOGIN_REQ_default_instance_;
-class LOGIN_REQ2;
-class LOGIN_REQ2DefaultTypeInternal;
-extern LOGIN_REQ2DefaultTypeInternal _LOGIN_REQ2_default_instance_;
 class MACHINE_STATUS_REQ;
 class MACHINE_STATUS_REQDefaultTypeInternal;
 extern MACHINE_STATUS_REQDefaultTypeInternal _MACHINE_STATUS_REQ_default_instance_;
@@ -141,19 +138,18 @@ class VERSION_REQ;
 class VERSION_REQDefaultTypeInternal;
 extern VERSION_REQDefaultTypeInternal _VERSION_REQ_default_instance_;
 PROTOBUF_NAMESPACE_OPEN
-template<> ::AUDIO_MESSAGE_REQ* Arena::CreateMaybeMessage<::AUDIO_MESSAGE_REQ>(Arena*);
 template<> ::AV_FRAME_REQ* Arena::CreateMaybeMessage<::AV_FRAME_REQ>(Arena*);
-template<> ::BITMAP_MESSAGE_REQ* Arena::CreateMaybeMessage<::BITMAP_MESSAGE_REQ>(Arena*);
 template<> ::CAMERA_CONTROL_REQ* Arena::CreateMaybeMessage<::CAMERA_CONTROL_REQ>(Arena*);
 template<> ::CAMERA_LIST_REQ* Arena::CreateMaybeMessage<::CAMERA_LIST_REQ>(Arena*);
 template<> ::CAMERA_WAKE_UP_REQ* Arena::CreateMaybeMessage<::CAMERA_WAKE_UP_REQ>(Arena*);
+template<> ::CLIENT_ADDR_NTY* Arena::CreateMaybeMessage<::CLIENT_ADDR_NTY>(Arena*);
 template<> ::CLIENT_LOGOUT_REQ* Arena::CreateMaybeMessage<::CLIENT_LOGOUT_REQ>(Arena*);
 template<> ::CREATE_ROOM_REQ* Arena::CreateMaybeMessage<::CREATE_ROOM_REQ>(Arena*);
 template<> ::DEL_CAMERA_REQ* Arena::CreateMaybeMessage<::DEL_CAMERA_REQ>(Arena*);
+template<> ::DIRECT_HELLO_REQ* Arena::CreateMaybeMessage<::DIRECT_HELLO_REQ>(Arena*);
 template<> ::ENTER_ROOM_REQ* Arena::CreateMaybeMessage<::ENTER_ROOM_REQ>(Arena*);
 template<> ::LEAVE_ROOM_REQ* Arena::CreateMaybeMessage<::LEAVE_ROOM_REQ>(Arena*);
 template<> ::LOGIN_REQ* Arena::CreateMaybeMessage<::LOGIN_REQ>(Arena*);
-template<> ::LOGIN_REQ2* Arena::CreateMaybeMessage<::LOGIN_REQ2>(Arena*);
 template<> ::MACHINE_STATUS_REQ* Arena::CreateMaybeMessage<::MACHINE_STATUS_REQ>(Arena*);
 template<> ::MAIL_LIST_REQ* Arena::CreateMaybeMessage<::MAIL_LIST_REQ>(Arena*);
 template<> ::MPEG2TS_MESSAGE_REQ* Arena::CreateMaybeMessage<::MPEG2TS_MESSAGE_REQ>(Arena*);
@@ -431,6 +427,7 @@ class LOGIN_REQ :
     kVarCamNameFieldNumber = 4,
     kVarMachineIdFieldNumber = 5,
     kVarIpFieldNumber = 6,
+    kVarDirectPortFieldNumber = 7,
     kIdFieldNumber = 1,
   };
   // required string var_uid = 2;
@@ -533,6 +530,19 @@ class LOGIN_REQ :
   std::string* _internal_mutable_var_ip();
   public:
 
+  // optional int32 var_direct_port = 7;
+  bool has_var_direct_port() const;
+  private:
+  bool _internal_has_var_direct_port() const;
+  public:
+  void clear_var_direct_port();
+  ::PROTOBUF_NAMESPACE_ID::int32 var_direct_port() const;
+  void set_var_direct_port(::PROTOBUF_NAMESPACE_ID::int32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_direct_port() const;
+  void _internal_set_var_direct_port(::PROTOBUF_NAMESPACE_ID::int32 value);
+  public:
+
   // optional .PROTOCOL id = 1 [default = ID_PKT_LOGIN_REQ];
   bool has_id() const;
   private:
@@ -561,237 +571,7 @@ class LOGIN_REQ :
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_cam_name_;
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_machine_id_;
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_ip_;
-  int id_;
-  friend struct ::TableStruct_CLI_2eGS_2eproto;
-};
-// -------------------------------------------------------------------
-
-class LOGIN_REQ2 :
-    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:LOGIN_REQ2) */ {
- public:
-  LOGIN_REQ2();
-  virtual ~LOGIN_REQ2();
-
-  LOGIN_REQ2(const LOGIN_REQ2& from);
-  LOGIN_REQ2(LOGIN_REQ2&& from) noexcept
-    : LOGIN_REQ2() {
-    *this = ::std::move(from);
-  }
-
-  inline LOGIN_REQ2& operator=(const LOGIN_REQ2& from) {
-    CopyFrom(from);
-    return *this;
-  }
-  inline LOGIN_REQ2& operator=(LOGIN_REQ2&& from) noexcept {
-    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
-      if (this != &from) InternalSwap(&from);
-    } else {
-      CopyFrom(from);
-    }
-    return *this;
-  }
-
-  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
-    return _internal_metadata_.unknown_fields();
-  }
-  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
-    return _internal_metadata_.mutable_unknown_fields();
-  }
-
-  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
-    return GetDescriptor();
-  }
-  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
-    return GetMetadataStatic().descriptor;
-  }
-  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
-    return GetMetadataStatic().reflection;
-  }
-  static const LOGIN_REQ2& default_instance();
-
-  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
-  static inline const LOGIN_REQ2* internal_default_instance() {
-    return reinterpret_cast<const LOGIN_REQ2*>(
-               &_LOGIN_REQ2_default_instance_);
-  }
-  static constexpr int kIndexInFileMessages =
-    2;
-
-  friend void swap(LOGIN_REQ2& a, LOGIN_REQ2& b) {
-    a.Swap(&b);
-  }
-  inline void Swap(LOGIN_REQ2* other) {
-    if (other == this) return;
-    InternalSwap(other);
-  }
-
-  // implements Message ----------------------------------------------
-
-  inline LOGIN_REQ2* New() const final {
-    return CreateMaybeMessage<LOGIN_REQ2>(nullptr);
-  }
-
-  LOGIN_REQ2* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
-    return CreateMaybeMessage<LOGIN_REQ2>(arena);
-  }
-  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
-  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
-  void CopyFrom(const LOGIN_REQ2& from);
-  void MergeFrom(const LOGIN_REQ2& from);
-  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
-  bool IsInitialized() const final;
-
-  size_t ByteSizeLong() const final;
-  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
-  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
-      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
-  int GetCachedSize() const final { return _cached_size_.Get(); }
-
-  private:
-  inline void SharedCtor();
-  inline void SharedDtor();
-  void SetCachedSize(int size) const final;
-  void InternalSwap(LOGIN_REQ2* other);
-  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
-  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
-    return "LOGIN_REQ2";
-  }
-  private:
-  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
-    return nullptr;
-  }
-  inline void* MaybeArenaPtr() const {
-    return nullptr;
-  }
-  public:
-
-  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
-  private:
-  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
-    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_CLI_2eGS_2eproto);
-    return ::descriptor_table_CLI_2eGS_2eproto.file_level_metadata[kIndexInFileMessages];
-  }
-
-  public:
-
-  // nested types ----------------------------------------------------
-
-  // accessors -------------------------------------------------------
-
-  enum : int {
-    kVarIdFieldNumber = 2,
-    kVarCamNameFieldNumber = 4,
-    kVarMachineIdFieldNumber = 5,
-    kVarIpFieldNumber = 6,
-    kIdFieldNumber = 1,
-  };
-  // required string var_id = 2;
-  bool has_var_id() const;
-  private:
-  bool _internal_has_var_id() const;
-  public:
-  void clear_var_id();
-  const std::string& var_id() const;
-  void set_var_id(const std::string& value);
-  void set_var_id(std::string&& value);
-  void set_var_id(const char* value);
-  void set_var_id(const char* value, size_t size);
-  std::string* mutable_var_id();
-  std::string* release_var_id();
-  void set_allocated_var_id(std::string* var_id);
-  private:
-  const std::string& _internal_var_id() const;
-  void _internal_set_var_id(const std::string& value);
-  std::string* _internal_mutable_var_id();
-  public:
-
-  // required string var_cam_name = 4;
-  bool has_var_cam_name() const;
-  private:
-  bool _internal_has_var_cam_name() const;
-  public:
-  void clear_var_cam_name();
-  const std::string& var_cam_name() const;
-  void set_var_cam_name(const std::string& value);
-  void set_var_cam_name(std::string&& value);
-  void set_var_cam_name(const char* value);
-  void set_var_cam_name(const char* value, size_t size);
-  std::string* mutable_var_cam_name();
-  std::string* release_var_cam_name();
-  void set_allocated_var_cam_name(std::string* var_cam_name);
-  private:
-  const std::string& _internal_var_cam_name() const;
-  void _internal_set_var_cam_name(const std::string& value);
-  std::string* _internal_mutable_var_cam_name();
-  public:
-
-  // required string var_machine_id = 5;
-  bool has_var_machine_id() const;
-  private:
-  bool _internal_has_var_machine_id() const;
-  public:
-  void clear_var_machine_id();
-  const std::string& var_machine_id() const;
-  void set_var_machine_id(const std::string& value);
-  void set_var_machine_id(std::string&& value);
-  void set_var_machine_id(const char* value);
-  void set_var_machine_id(const char* value, size_t size);
-  std::string* mutable_var_machine_id();
-  std::string* release_var_machine_id();
-  void set_allocated_var_machine_id(std::string* var_machine_id);
-  private:
-  const std::string& _internal_var_machine_id() const;
-  void _internal_set_var_machine_id(const std::string& value);
-  std::string* _internal_mutable_var_machine_id();
-  public:
-
-  // required string var_ip = 6;
-  bool has_var_ip() const;
-  private:
-  bool _internal_has_var_ip() const;
-  public:
-  void clear_var_ip();
-  const std::string& var_ip() const;
-  void set_var_ip(const std::string& value);
-  void set_var_ip(std::string&& value);
-  void set_var_ip(const char* value);
-  void set_var_ip(const char* value, size_t size);
-  std::string* mutable_var_ip();
-  std::string* release_var_ip();
-  void set_allocated_var_ip(std::string* var_ip);
-  private:
-  const std::string& _internal_var_ip() const;
-  void _internal_set_var_ip(const std::string& value);
-  std::string* _internal_mutable_var_ip();
-  public:
-
-  // optional .PROTOCOL id = 1 [default = ID_PKT_LOGIN_REQ2];
-  bool has_id() const;
-  private:
-  bool _internal_has_id() const;
-  public:
-  void clear_id();
-  ::PROTOCOL id() const;
-  void set_id(::PROTOCOL value);
-  private:
-  ::PROTOCOL _internal_id() const;
-  void _internal_set_id(::PROTOCOL value);
-  public:
-
-  // @@protoc_insertion_point(class_scope:LOGIN_REQ2)
- private:
-  class _Internal;
-
-  // helper for ByteSizeLong()
-  size_t RequiredFieldsByteSizeFallback() const;
-
-  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
-  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
-  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
-  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_id_;
-  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_cam_name_;
-  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_machine_id_;
-  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_ip_;
+  ::PROTOBUF_NAMESPACE_ID::int32 var_direct_port_;
   int id_;
   friend struct ::TableStruct_CLI_2eGS_2eproto;
 };
@@ -846,7 +626,7 @@ class CREATE_ROOM_REQ :
                &_CREATE_ROOM_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    3;
+    2;
 
   friend void swap(CREATE_ROOM_REQ& a, CREATE_ROOM_REQ& b) {
     a.Swap(&b);
@@ -1008,7 +788,7 @@ class ENTER_ROOM_REQ :
                &_ENTER_ROOM_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    4;
+    3;
 
   friend void swap(ENTER_ROOM_REQ& a, ENTER_ROOM_REQ& b) {
     a.Swap(&b);
@@ -1163,7 +943,7 @@ class LEAVE_ROOM_REQ :
                &_LEAVE_ROOM_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    5;
+    4;
 
   friend void swap(LEAVE_ROOM_REQ& a, LEAVE_ROOM_REQ& b) {
     a.Swap(&b);
@@ -1336,7 +1116,7 @@ class ROOM_LIST_REQ :
                &_ROOM_LIST_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    6;
+    5;
 
   friend void swap(ROOM_LIST_REQ& a, ROOM_LIST_REQ& b) {
     a.Swap(&b);
@@ -1476,7 +1256,7 @@ class ROOM_PASS_THROUGH_REQ :
                &_ROOM_PASS_THROUGH_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    7;
+    6;
 
   friend void swap(ROOM_PASS_THROUGH_REQ& a, ROOM_PASS_THROUGH_REQ& b) {
     a.Swap(&b);
@@ -1693,7 +1473,7 @@ class NOTICE_REQ :
                &_NOTICE_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    8;
+    7;
 
   friend void swap(NOTICE_REQ& a, NOTICE_REQ& b) {
     a.Swap(&b);
@@ -1784,464 +1564,6 @@ class NOTICE_REQ :
 };
 // -------------------------------------------------------------------
 
-class BITMAP_MESSAGE_REQ :
-    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:BITMAP_MESSAGE_REQ) */ {
- public:
-  BITMAP_MESSAGE_REQ();
-  virtual ~BITMAP_MESSAGE_REQ();
-
-  BITMAP_MESSAGE_REQ(const BITMAP_MESSAGE_REQ& from);
-  BITMAP_MESSAGE_REQ(BITMAP_MESSAGE_REQ&& from) noexcept
-    : BITMAP_MESSAGE_REQ() {
-    *this = ::std::move(from);
-  }
-
-  inline BITMAP_MESSAGE_REQ& operator=(const BITMAP_MESSAGE_REQ& from) {
-    CopyFrom(from);
-    return *this;
-  }
-  inline BITMAP_MESSAGE_REQ& operator=(BITMAP_MESSAGE_REQ&& from) noexcept {
-    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
-      if (this != &from) InternalSwap(&from);
-    } else {
-      CopyFrom(from);
-    }
-    return *this;
-  }
-
-  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
-    return _internal_metadata_.unknown_fields();
-  }
-  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
-    return _internal_metadata_.mutable_unknown_fields();
-  }
-
-  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
-    return GetDescriptor();
-  }
-  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
-    return GetMetadataStatic().descriptor;
-  }
-  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
-    return GetMetadataStatic().reflection;
-  }
-  static const BITMAP_MESSAGE_REQ& default_instance();
-
-  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
-  static inline const BITMAP_MESSAGE_REQ* internal_default_instance() {
-    return reinterpret_cast<const BITMAP_MESSAGE_REQ*>(
-               &_BITMAP_MESSAGE_REQ_default_instance_);
-  }
-  static constexpr int kIndexInFileMessages =
-    9;
-
-  friend void swap(BITMAP_MESSAGE_REQ& a, BITMAP_MESSAGE_REQ& b) {
-    a.Swap(&b);
-  }
-  inline void Swap(BITMAP_MESSAGE_REQ* other) {
-    if (other == this) return;
-    InternalSwap(other);
-  }
-
-  // implements Message ----------------------------------------------
-
-  inline BITMAP_MESSAGE_REQ* New() const final {
-    return CreateMaybeMessage<BITMAP_MESSAGE_REQ>(nullptr);
-  }
-
-  BITMAP_MESSAGE_REQ* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
-    return CreateMaybeMessage<BITMAP_MESSAGE_REQ>(arena);
-  }
-  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
-  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
-  void CopyFrom(const BITMAP_MESSAGE_REQ& from);
-  void MergeFrom(const BITMAP_MESSAGE_REQ& from);
-  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
-  bool IsInitialized() const final;
-
-  size_t ByteSizeLong() const final;
-  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
-  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
-      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
-  int GetCachedSize() const final { return _cached_size_.Get(); }
-
-  private:
-  inline void SharedCtor();
-  inline void SharedDtor();
-  void SetCachedSize(int size) const final;
-  void InternalSwap(BITMAP_MESSAGE_REQ* other);
-  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
-  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
-    return "BITMAP_MESSAGE_REQ";
-  }
-  private:
-  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
-    return nullptr;
-  }
-  inline void* MaybeArenaPtr() const {
-    return nullptr;
-  }
-  public:
-
-  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
-  private:
-  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
-    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_CLI_2eGS_2eproto);
-    return ::descriptor_table_CLI_2eGS_2eproto.file_level_metadata[kIndexInFileMessages];
-  }
-
-  public:
-
-  // nested types ----------------------------------------------------
-
-  // accessors -------------------------------------------------------
-
-  enum : int {
-    kVarMessageFieldNumber = 2,
-    kVarToPlayerIdFieldNumber = 5,
-    kVarRoomNumberFieldNumber = 3,
-    kVarTypeFieldNumber = 4,
-    kVarWidthFieldNumber = 6,
-    kVarHeightFieldNumber = 7,
-    kIdFieldNumber = 1,
-  };
-  // repeated bytes var_message = 2;
-  int var_message_size() const;
-  private:
-  int _internal_var_message_size() const;
-  public:
-  void clear_var_message();
-  const std::string& var_message(int index) const;
-  std::string* mutable_var_message(int index);
-  void set_var_message(int index, const std::string& value);
-  void set_var_message(int index, std::string&& value);
-  void set_var_message(int index, const char* value);
-  void set_var_message(int index, const void* value, size_t size);
-  std::string* add_var_message();
-  void add_var_message(const std::string& value);
-  void add_var_message(std::string&& value);
-  void add_var_message(const char* value);
-  void add_var_message(const void* value, size_t size);
-  const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>& var_message() const;
-  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>* mutable_var_message();
-  private:
-  const std::string& _internal_var_message(int index) const;
-  std::string* _internal_add_var_message();
-  public:
-
-  // repeated int64 var_to_player_id = 5;
-  int var_to_player_id_size() const;
-  private:
-  int _internal_var_to_player_id_size() const;
-  public:
-  void clear_var_to_player_id();
-  private:
-  ::PROTOBUF_NAMESPACE_ID::int64 _internal_var_to_player_id(int index) const;
-  const ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >&
-      _internal_var_to_player_id() const;
-  void _internal_add_var_to_player_id(::PROTOBUF_NAMESPACE_ID::int64 value);
-  ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >*
-      _internal_mutable_var_to_player_id();
-  public:
-  ::PROTOBUF_NAMESPACE_ID::int64 var_to_player_id(int index) const;
-  void set_var_to_player_id(int index, ::PROTOBUF_NAMESPACE_ID::int64 value);
-  void add_var_to_player_id(::PROTOBUF_NAMESPACE_ID::int64 value);
-  const ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >&
-      var_to_player_id() const;
-  ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >*
-      mutable_var_to_player_id();
-
-  // required int32 var_room_number = 3;
-  bool has_var_room_number() const;
-  private:
-  bool _internal_has_var_room_number() const;
-  public:
-  void clear_var_room_number();
-  ::PROTOBUF_NAMESPACE_ID::int32 var_room_number() const;
-  void set_var_room_number(::PROTOBUF_NAMESPACE_ID::int32 value);
-  private:
-  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_room_number() const;
-  void _internal_set_var_room_number(::PROTOBUF_NAMESPACE_ID::int32 value);
-  public:
-
-  // required int32 var_type = 4;
-  bool has_var_type() const;
-  private:
-  bool _internal_has_var_type() const;
-  public:
-  void clear_var_type();
-  ::PROTOBUF_NAMESPACE_ID::int32 var_type() const;
-  void set_var_type(::PROTOBUF_NAMESPACE_ID::int32 value);
-  private:
-  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_type() const;
-  void _internal_set_var_type(::PROTOBUF_NAMESPACE_ID::int32 value);
-  public:
-
-  // required int32 var_width = 6;
-  bool has_var_width() const;
-  private:
-  bool _internal_has_var_width() const;
-  public:
-  void clear_var_width();
-  ::PROTOBUF_NAMESPACE_ID::int32 var_width() const;
-  void set_var_width(::PROTOBUF_NAMESPACE_ID::int32 value);
-  private:
-  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_width() const;
-  void _internal_set_var_width(::PROTOBUF_NAMESPACE_ID::int32 value);
-  public:
-
-  // required int32 var_height = 7;
-  bool has_var_height() const;
-  private:
-  bool _internal_has_var_height() const;
-  public:
-  void clear_var_height();
-  ::PROTOBUF_NAMESPACE_ID::int32 var_height() const;
-  void set_var_height(::PROTOBUF_NAMESPACE_ID::int32 value);
-  private:
-  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_height() const;
-  void _internal_set_var_height(::PROTOBUF_NAMESPACE_ID::int32 value);
-  public:
-
-  // optional .PROTOCOL id = 1 [default = ID_PKT_BITMAP_MESSAGE_REQ];
-  bool has_id() const;
-  private:
-  bool _internal_has_id() const;
-  public:
-  void clear_id();
-  ::PROTOCOL id() const;
-  void set_id(::PROTOCOL value);
-  private:
-  ::PROTOCOL _internal_id() const;
-  void _internal_set_id(::PROTOCOL value);
-  public:
-
-  // @@protoc_insertion_point(class_scope:BITMAP_MESSAGE_REQ)
- private:
-  class _Internal;
-
-  // helper for ByteSizeLong()
-  size_t RequiredFieldsByteSizeFallback() const;
-
-  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
-  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
-  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
-  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string> var_message_;
-  ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 > var_to_player_id_;
-  ::PROTOBUF_NAMESPACE_ID::int32 var_room_number_;
-  ::PROTOBUF_NAMESPACE_ID::int32 var_type_;
-  ::PROTOBUF_NAMESPACE_ID::int32 var_width_;
-  ::PROTOBUF_NAMESPACE_ID::int32 var_height_;
-  int id_;
-  friend struct ::TableStruct_CLI_2eGS_2eproto;
-};
-// -------------------------------------------------------------------
-
-class AUDIO_MESSAGE_REQ :
-    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:AUDIO_MESSAGE_REQ) */ {
- public:
-  AUDIO_MESSAGE_REQ();
-  virtual ~AUDIO_MESSAGE_REQ();
-
-  AUDIO_MESSAGE_REQ(const AUDIO_MESSAGE_REQ& from);
-  AUDIO_MESSAGE_REQ(AUDIO_MESSAGE_REQ&& from) noexcept
-    : AUDIO_MESSAGE_REQ() {
-    *this = ::std::move(from);
-  }
-
-  inline AUDIO_MESSAGE_REQ& operator=(const AUDIO_MESSAGE_REQ& from) {
-    CopyFrom(from);
-    return *this;
-  }
-  inline AUDIO_MESSAGE_REQ& operator=(AUDIO_MESSAGE_REQ&& from) noexcept {
-    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
-      if (this != &from) InternalSwap(&from);
-    } else {
-      CopyFrom(from);
-    }
-    return *this;
-  }
-
-  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
-    return _internal_metadata_.unknown_fields();
-  }
-  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
-    return _internal_metadata_.mutable_unknown_fields();
-  }
-
-  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
-    return GetDescriptor();
-  }
-  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
-    return GetMetadataStatic().descriptor;
-  }
-  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
-    return GetMetadataStatic().reflection;
-  }
-  static const AUDIO_MESSAGE_REQ& default_instance();
-
-  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
-  static inline const AUDIO_MESSAGE_REQ* internal_default_instance() {
-    return reinterpret_cast<const AUDIO_MESSAGE_REQ*>(
-               &_AUDIO_MESSAGE_REQ_default_instance_);
-  }
-  static constexpr int kIndexInFileMessages =
-    10;
-
-  friend void swap(AUDIO_MESSAGE_REQ& a, AUDIO_MESSAGE_REQ& b) {
-    a.Swap(&b);
-  }
-  inline void Swap(AUDIO_MESSAGE_REQ* other) {
-    if (other == this) return;
-    InternalSwap(other);
-  }
-
-  // implements Message ----------------------------------------------
-
-  inline AUDIO_MESSAGE_REQ* New() const final {
-    return CreateMaybeMessage<AUDIO_MESSAGE_REQ>(nullptr);
-  }
-
-  AUDIO_MESSAGE_REQ* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
-    return CreateMaybeMessage<AUDIO_MESSAGE_REQ>(arena);
-  }
-  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
-  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
-  void CopyFrom(const AUDIO_MESSAGE_REQ& from);
-  void MergeFrom(const AUDIO_MESSAGE_REQ& from);
-  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
-  bool IsInitialized() const final;
-
-  size_t ByteSizeLong() const final;
-  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
-  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
-      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
-  int GetCachedSize() const final { return _cached_size_.Get(); }
-
-  private:
-  inline void SharedCtor();
-  inline void SharedDtor();
-  void SetCachedSize(int size) const final;
-  void InternalSwap(AUDIO_MESSAGE_REQ* other);
-  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
-  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
-    return "AUDIO_MESSAGE_REQ";
-  }
-  private:
-  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
-    return nullptr;
-  }
-  inline void* MaybeArenaPtr() const {
-    return nullptr;
-  }
-  public:
-
-  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
-  private:
-  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
-    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_CLI_2eGS_2eproto);
-    return ::descriptor_table_CLI_2eGS_2eproto.file_level_metadata[kIndexInFileMessages];
-  }
-
-  public:
-
-  // nested types ----------------------------------------------------
-
-  // accessors -------------------------------------------------------
-
-  enum : int {
-    kVarMessageFieldNumber = 2,
-    kVarToPlayerIdFieldNumber = 4,
-    kVarRoomNumberFieldNumber = 3,
-    kIdFieldNumber = 1,
-  };
-  // repeated bytes var_message = 2;
-  int var_message_size() const;
-  private:
-  int _internal_var_message_size() const;
-  public:
-  void clear_var_message();
-  const std::string& var_message(int index) const;
-  std::string* mutable_var_message(int index);
-  void set_var_message(int index, const std::string& value);
-  void set_var_message(int index, std::string&& value);
-  void set_var_message(int index, const char* value);
-  void set_var_message(int index, const void* value, size_t size);
-  std::string* add_var_message();
-  void add_var_message(const std::string& value);
-  void add_var_message(std::string&& value);
-  void add_var_message(const char* value);
-  void add_var_message(const void* value, size_t size);
-  const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>& var_message() const;
-  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>* mutable_var_message();
-  private:
-  const std::string& _internal_var_message(int index) const;
-  std::string* _internal_add_var_message();
-  public:
-
-  // repeated int64 var_to_player_id = 4;
-  int var_to_player_id_size() const;
-  private:
-  int _internal_var_to_player_id_size() const;
-  public:
-  void clear_var_to_player_id();
-  private:
-  ::PROTOBUF_NAMESPACE_ID::int64 _internal_var_to_player_id(int index) const;
-  const ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >&
-      _internal_var_to_player_id() const;
-  void _internal_add_var_to_player_id(::PROTOBUF_NAMESPACE_ID::int64 value);
-  ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >*
-      _internal_mutable_var_to_player_id();
-  public:
-  ::PROTOBUF_NAMESPACE_ID::int64 var_to_player_id(int index) const;
-  void set_var_to_player_id(int index, ::PROTOBUF_NAMESPACE_ID::int64 value);
-  void add_var_to_player_id(::PROTOBUF_NAMESPACE_ID::int64 value);
-  const ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >&
-      var_to_player_id() const;
-  ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >*
-      mutable_var_to_player_id();
-
-  // required int32 var_room_number = 3;
-  bool has_var_room_number() const;
-  private:
-  bool _internal_has_var_room_number() const;
-  public:
-  void clear_var_room_number();
-  ::PROTOBUF_NAMESPACE_ID::int32 var_room_number() const;
-  void set_var_room_number(::PROTOBUF_NAMESPACE_ID::int32 value);
-  private:
-  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_room_number() const;
-  void _internal_set_var_room_number(::PROTOBUF_NAMESPACE_ID::int32 value);
-  public:
-
-  // optional .PROTOCOL id = 1 [default = ID_PKT_AUDIO_MESSAGE_REQ];
-  bool has_id() const;
-  private:
-  bool _internal_has_id() const;
-  public:
-  void clear_id();
-  ::PROTOCOL id() const;
-  void set_id(::PROTOCOL value);
-  private:
-  ::PROTOCOL _internal_id() const;
-  void _internal_set_id(::PROTOCOL value);
-  public:
-
-  // @@protoc_insertion_point(class_scope:AUDIO_MESSAGE_REQ)
- private:
-  class _Internal;
-
-  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
-  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
-  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
-  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string> var_message_;
-  ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 > var_to_player_id_;
-  ::PROTOBUF_NAMESPACE_ID::int32 var_room_number_;
-  int id_;
-  friend struct ::TableStruct_CLI_2eGS_2eproto;
-};
-// -------------------------------------------------------------------
-
 class STOP_STREAM_REQ :
     public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:STOP_STREAM_REQ) */ {
  public:
@@ -2291,7 +1613,7 @@ class STOP_STREAM_REQ :
                &_STOP_STREAM_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    11;
+    8;
 
   friend void swap(STOP_STREAM_REQ& a, STOP_STREAM_REQ& b) {
     a.Swap(&b);
@@ -2446,7 +1768,7 @@ class CAMERA_WAKE_UP_REQ :
                &_CAMERA_WAKE_UP_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    12;
+    9;
 
   friend void swap(CAMERA_WAKE_UP_REQ& a, CAMERA_WAKE_UP_REQ& b) {
     a.Swap(&b);
@@ -2656,7 +1978,7 @@ class PRAY_MESSAGE_REQ :
                &_PRAY_MESSAGE_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    13;
+    10;
 
   friend void swap(PRAY_MESSAGE_REQ& a, PRAY_MESSAGE_REQ& b) {
     a.Swap(&b);
@@ -2796,7 +2118,7 @@ class PRAY_MESSAGE_REG_REQ :
                &_PRAY_MESSAGE_REG_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    14;
+    11;
 
   friend void swap(PRAY_MESSAGE_REG_REQ& a, PRAY_MESSAGE_REG_REQ& b) {
     a.Swap(&b);
@@ -2958,7 +2280,7 @@ class QNA_REQ :
                &_QNA_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    15;
+    12;
 
   friend void swap(QNA_REQ& a, QNA_REQ& b) {
     a.Swap(&b);
@@ -3120,7 +2442,7 @@ class MAIL_LIST_REQ :
                &_MAIL_LIST_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    16;
+    13;
 
   friend void swap(MAIL_LIST_REQ& a, MAIL_LIST_REQ& b) {
     a.Swap(&b);
@@ -3260,7 +2582,7 @@ class REG_REQ :
                &_REG_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    17;
+    14;
 
   friend void swap(REG_REQ& a, REG_REQ& b) {
     a.Swap(&b);
@@ -3415,7 +2737,7 @@ class CLIENT_LOGOUT_REQ :
                &_CLIENT_LOGOUT_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    18;
+    15;
 
   friend void swap(CLIENT_LOGOUT_REQ& a, CLIENT_LOGOUT_REQ& b) {
     a.Swap(&b);
@@ -3555,7 +2877,7 @@ class CAMERA_CONTROL_REQ :
                &_CAMERA_CONTROL_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    19;
+    16;
 
   friend void swap(CAMERA_CONTROL_REQ& a, CAMERA_CONTROL_REQ& b) {
     a.Swap(&b);
@@ -3750,7 +3072,7 @@ class MPEG2TS_MESSAGE_REQ :
                &_MPEG2TS_MESSAGE_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    20;
+    17;
 
   friend void swap(MPEG2TS_MESSAGE_REQ& a, MPEG2TS_MESSAGE_REQ& b) {
     a.Swap(&b);
@@ -3949,7 +3271,7 @@ class REG_CAMERA_REQ :
                &_REG_CAMERA_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    21;
+    18;
 
   friend void swap(REG_CAMERA_REQ& a, REG_CAMERA_REQ& b) {
     a.Swap(&b);
@@ -4136,7 +3458,7 @@ class CAMERA_LIST_REQ :
                &_CAMERA_LIST_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    22;
+    19;
 
   friend void swap(CAMERA_LIST_REQ& a, CAMERA_LIST_REQ& b) {
     a.Swap(&b);
@@ -4276,7 +3598,7 @@ class MACHINE_STATUS_REQ :
                &_MACHINE_STATUS_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    23;
+    20;
 
   friend void swap(MACHINE_STATUS_REQ& a, MACHINE_STATUS_REQ& b) {
     a.Swap(&b);
@@ -4455,7 +3777,7 @@ class VERIFY_PURCHASE_REQ :
                &_VERIFY_PURCHASE_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    24;
+    21;
 
   friend void swap(VERIFY_PURCHASE_REQ& a, VERIFY_PURCHASE_REQ& b) {
     a.Swap(&b);
@@ -4664,7 +3986,7 @@ class DEL_CAMERA_REQ :
                &_DEL_CAMERA_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    25;
+    22;
 
   friend void swap(DEL_CAMERA_REQ& a, DEL_CAMERA_REQ& b) {
     a.Swap(&b);
@@ -4826,7 +4148,7 @@ class RECONNECT_REQ :
                &_RECONNECT_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    26;
+    23;
 
   friend void swap(RECONNECT_REQ& a, RECONNECT_REQ& b) {
     a.Swap(&b);
@@ -4895,7 +4217,9 @@ class RECONNECT_REQ :
     kVarTokenFieldNumber = 4,
     kVarEmailFieldNumber = 6,
     kVarNameFieldNumber = 7,
+    kVarIpFieldNumber = 8,
     kVarIndexFieldNumber = 5,
+    kVarDirectPortFieldNumber = 9,
     kIdFieldNumber = 1,
   };
   // required string var_machine_id = 2;
@@ -4998,6 +4322,26 @@ class RECONNECT_REQ :
   std::string* _internal_mutable_var_name();
   public:
 
+  // optional string var_ip = 8;
+  bool has_var_ip() const;
+  private:
+  bool _internal_has_var_ip() const;
+  public:
+  void clear_var_ip();
+  const std::string& var_ip() const;
+  void set_var_ip(const std::string& value);
+  void set_var_ip(std::string&& value);
+  void set_var_ip(const char* value);
+  void set_var_ip(const char* value, size_t size);
+  std::string* mutable_var_ip();
+  std::string* release_var_ip();
+  void set_allocated_var_ip(std::string* var_ip);
+  private:
+  const std::string& _internal_var_ip() const;
+  void _internal_set_var_ip(const std::string& value);
+  std::string* _internal_mutable_var_ip();
+  public:
+
   // required int64 var_index = 5;
   bool has_var_index() const;
   private:
@@ -5009,6 +4353,19 @@ class RECONNECT_REQ :
   private:
   ::PROTOBUF_NAMESPACE_ID::int64 _internal_var_index() const;
   void _internal_set_var_index(::PROTOBUF_NAMESPACE_ID::int64 value);
+  public:
+
+  // optional int32 var_direct_port = 9;
+  bool has_var_direct_port() const;
+  private:
+  bool _internal_has_var_direct_port() const;
+  public:
+  void clear_var_direct_port();
+  ::PROTOBUF_NAMESPACE_ID::int32 var_direct_port() const;
+  void set_var_direct_port(::PROTOBUF_NAMESPACE_ID::int32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_direct_port() const;
+  void _internal_set_var_direct_port(::PROTOBUF_NAMESPACE_ID::int32 value);
   public:
 
   // optional .PROTOCOL id = 1 [default = ID_PKT_RECONNECT_REQ];
@@ -5039,7 +4396,333 @@ class RECONNECT_REQ :
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_token_;
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_email_;
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_name_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_ip_;
   ::PROTOBUF_NAMESPACE_ID::int64 var_index_;
+  ::PROTOBUF_NAMESPACE_ID::int32 var_direct_port_;
+  int id_;
+  friend struct ::TableStruct_CLI_2eGS_2eproto;
+};
+// -------------------------------------------------------------------
+
+class CLIENT_ADDR_NTY :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:CLIENT_ADDR_NTY) */ {
+ public:
+  CLIENT_ADDR_NTY();
+  virtual ~CLIENT_ADDR_NTY();
+
+  CLIENT_ADDR_NTY(const CLIENT_ADDR_NTY& from);
+  CLIENT_ADDR_NTY(CLIENT_ADDR_NTY&& from) noexcept
+    : CLIENT_ADDR_NTY() {
+    *this = ::std::move(from);
+  }
+
+  inline CLIENT_ADDR_NTY& operator=(const CLIENT_ADDR_NTY& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline CLIENT_ADDR_NTY& operator=(CLIENT_ADDR_NTY&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const CLIENT_ADDR_NTY& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const CLIENT_ADDR_NTY* internal_default_instance() {
+    return reinterpret_cast<const CLIENT_ADDR_NTY*>(
+               &_CLIENT_ADDR_NTY_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    24;
+
+  friend void swap(CLIENT_ADDR_NTY& a, CLIENT_ADDR_NTY& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(CLIENT_ADDR_NTY* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline CLIENT_ADDR_NTY* New() const final {
+    return CreateMaybeMessage<CLIENT_ADDR_NTY>(nullptr);
+  }
+
+  CLIENT_ADDR_NTY* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<CLIENT_ADDR_NTY>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const CLIENT_ADDR_NTY& from);
+  void MergeFrom(const CLIENT_ADDR_NTY& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(CLIENT_ADDR_NTY* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "CLIENT_ADDR_NTY";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_CLI_2eGS_2eproto);
+    return ::descriptor_table_CLI_2eGS_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarPublicIpFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional string var_public_ip = 2;
+  bool has_var_public_ip() const;
+  private:
+  bool _internal_has_var_public_ip() const;
+  public:
+  void clear_var_public_ip();
+  const std::string& var_public_ip() const;
+  void set_var_public_ip(const std::string& value);
+  void set_var_public_ip(std::string&& value);
+  void set_var_public_ip(const char* value);
+  void set_var_public_ip(const char* value, size_t size);
+  std::string* mutable_var_public_ip();
+  std::string* release_var_public_ip();
+  void set_allocated_var_public_ip(std::string* var_public_ip);
+  private:
+  const std::string& _internal_var_public_ip() const;
+  void _internal_set_var_public_ip(const std::string& value);
+  std::string* _internal_mutable_var_public_ip();
+  public:
+
+  // optional .PROTOCOL id = 1 [default = ID_PKT_CLIENT_ADDR_NTY];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::PROTOCOL id() const;
+  void set_id(::PROTOCOL value);
+  private:
+  ::PROTOCOL _internal_id() const;
+  void _internal_set_id(::PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:CLIENT_ADDR_NTY)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_public_ip_;
+  int id_;
+  friend struct ::TableStruct_CLI_2eGS_2eproto;
+};
+// -------------------------------------------------------------------
+
+class DIRECT_HELLO_REQ :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:DIRECT_HELLO_REQ) */ {
+ public:
+  DIRECT_HELLO_REQ();
+  virtual ~DIRECT_HELLO_REQ();
+
+  DIRECT_HELLO_REQ(const DIRECT_HELLO_REQ& from);
+  DIRECT_HELLO_REQ(DIRECT_HELLO_REQ&& from) noexcept
+    : DIRECT_HELLO_REQ() {
+    *this = ::std::move(from);
+  }
+
+  inline DIRECT_HELLO_REQ& operator=(const DIRECT_HELLO_REQ& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline DIRECT_HELLO_REQ& operator=(DIRECT_HELLO_REQ&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const DIRECT_HELLO_REQ& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const DIRECT_HELLO_REQ* internal_default_instance() {
+    return reinterpret_cast<const DIRECT_HELLO_REQ*>(
+               &_DIRECT_HELLO_REQ_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    25;
+
+  friend void swap(DIRECT_HELLO_REQ& a, DIRECT_HELLO_REQ& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(DIRECT_HELLO_REQ* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline DIRECT_HELLO_REQ* New() const final {
+    return CreateMaybeMessage<DIRECT_HELLO_REQ>(nullptr);
+  }
+
+  DIRECT_HELLO_REQ* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<DIRECT_HELLO_REQ>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const DIRECT_HELLO_REQ& from);
+  void MergeFrom(const DIRECT_HELLO_REQ& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(DIRECT_HELLO_REQ* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "DIRECT_HELLO_REQ";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_CLI_2eGS_2eproto);
+    return ::descriptor_table_CLI_2eGS_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarKeyFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional string var_key = 2;
+  bool has_var_key() const;
+  private:
+  bool _internal_has_var_key() const;
+  public:
+  void clear_var_key();
+  const std::string& var_key() const;
+  void set_var_key(const std::string& value);
+  void set_var_key(std::string&& value);
+  void set_var_key(const char* value);
+  void set_var_key(const char* value, size_t size);
+  std::string* mutable_var_key();
+  std::string* release_var_key();
+  void set_allocated_var_key(std::string* var_key);
+  private:
+  const std::string& _internal_var_key() const;
+  void _internal_set_var_key(const std::string& value);
+  std::string* _internal_mutable_var_key();
+  public:
+
+  // optional .PROTOCOL id = 1 [default = ID_PKT_DIRECT_HELLO_REQ];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::PROTOCOL id() const;
+  void set_id(::PROTOCOL value);
+  private:
+  ::PROTOCOL _internal_id() const;
+  void _internal_set_id(::PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:DIRECT_HELLO_REQ)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_key_;
   int id_;
   friend struct ::TableStruct_CLI_2eGS_2eproto;
 };
@@ -5094,7 +4777,7 @@ class AV_FRAME_REQ :
                &_AV_FRAME_REQ_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    27;
+    26;
 
   friend void swap(AV_FRAME_REQ& a, AV_FRAME_REQ& b) {
     a.Swap(&b);
@@ -5318,7 +5001,7 @@ inline void VERSION_REQ::set_id(::PROTOCOL value) {
 
 // optional .PROTOCOL id = 1 [default = ID_PKT_LOGIN_REQ];
 inline bool LOGIN_REQ::_internal_has_id() const {
-  bool value = (_has_bits_[0] & 0x00000020u) != 0;
+  bool value = (_has_bits_[0] & 0x00000040u) != 0;
   return value;
 }
 inline bool LOGIN_REQ::has_id() const {
@@ -5326,7 +5009,7 @@ inline bool LOGIN_REQ::has_id() const {
 }
 inline void LOGIN_REQ::clear_id() {
   id_ = 2;
-  _has_bits_[0] &= ~0x00000020u;
+  _has_bits_[0] &= ~0x00000040u;
 }
 inline ::PROTOCOL LOGIN_REQ::_internal_id() const {
   return static_cast< ::PROTOCOL >(id_);
@@ -5337,7 +5020,7 @@ inline ::PROTOCOL LOGIN_REQ::id() const {
 }
 inline void LOGIN_REQ::_internal_set_id(::PROTOCOL value) {
   assert(::PROTOCOL_IsValid(value));
-  _has_bits_[0] |= 0x00000020u;
+  _has_bits_[0] |= 0x00000040u;
   id_ = value;
 }
 inline void LOGIN_REQ::set_id(::PROTOCOL value) {
@@ -5700,321 +5383,32 @@ inline void LOGIN_REQ::set_allocated_var_ip(std::string* var_ip) {
   // @@protoc_insertion_point(field_set_allocated:LOGIN_REQ.var_ip)
 }
 
-// -------------------------------------------------------------------
-
-// LOGIN_REQ2
-
-// optional .PROTOCOL id = 1 [default = ID_PKT_LOGIN_REQ2];
-inline bool LOGIN_REQ2::_internal_has_id() const {
-  bool value = (_has_bits_[0] & 0x00000010u) != 0;
+// optional int32 var_direct_port = 7;
+inline bool LOGIN_REQ::_internal_has_var_direct_port() const {
+  bool value = (_has_bits_[0] & 0x00000020u) != 0;
   return value;
 }
-inline bool LOGIN_REQ2::has_id() const {
-  return _internal_has_id();
+inline bool LOGIN_REQ::has_var_direct_port() const {
+  return _internal_has_var_direct_port();
 }
-inline void LOGIN_REQ2::clear_id() {
-  id_ = 64;
-  _has_bits_[0] &= ~0x00000010u;
+inline void LOGIN_REQ::clear_var_direct_port() {
+  var_direct_port_ = 0;
+  _has_bits_[0] &= ~0x00000020u;
 }
-inline ::PROTOCOL LOGIN_REQ2::_internal_id() const {
-  return static_cast< ::PROTOCOL >(id_);
+inline ::PROTOBUF_NAMESPACE_ID::int32 LOGIN_REQ::_internal_var_direct_port() const {
+  return var_direct_port_;
 }
-inline ::PROTOCOL LOGIN_REQ2::id() const {
-  // @@protoc_insertion_point(field_get:LOGIN_REQ2.id)
-  return _internal_id();
+inline ::PROTOBUF_NAMESPACE_ID::int32 LOGIN_REQ::var_direct_port() const {
+  // @@protoc_insertion_point(field_get:LOGIN_REQ.var_direct_port)
+  return _internal_var_direct_port();
 }
-inline void LOGIN_REQ2::_internal_set_id(::PROTOCOL value) {
-  assert(::PROTOCOL_IsValid(value));
-  _has_bits_[0] |= 0x00000010u;
-  id_ = value;
+inline void LOGIN_REQ::_internal_set_var_direct_port(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _has_bits_[0] |= 0x00000020u;
+  var_direct_port_ = value;
 }
-inline void LOGIN_REQ2::set_id(::PROTOCOL value) {
-  _internal_set_id(value);
-  // @@protoc_insertion_point(field_set:LOGIN_REQ2.id)
-}
-
-// required string var_id = 2;
-inline bool LOGIN_REQ2::_internal_has_var_id() const {
-  bool value = (_has_bits_[0] & 0x00000001u) != 0;
-  return value;
-}
-inline bool LOGIN_REQ2::has_var_id() const {
-  return _internal_has_var_id();
-}
-inline void LOGIN_REQ2::clear_var_id() {
-  var_id_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  _has_bits_[0] &= ~0x00000001u;
-}
-inline const std::string& LOGIN_REQ2::var_id() const {
-  // @@protoc_insertion_point(field_get:LOGIN_REQ2.var_id)
-  return _internal_var_id();
-}
-inline void LOGIN_REQ2::set_var_id(const std::string& value) {
-  _internal_set_var_id(value);
-  // @@protoc_insertion_point(field_set:LOGIN_REQ2.var_id)
-}
-inline std::string* LOGIN_REQ2::mutable_var_id() {
-  // @@protoc_insertion_point(field_mutable:LOGIN_REQ2.var_id)
-  return _internal_mutable_var_id();
-}
-inline const std::string& LOGIN_REQ2::_internal_var_id() const {
-  return var_id_.GetNoArena();
-}
-inline void LOGIN_REQ2::_internal_set_var_id(const std::string& value) {
-  _has_bits_[0] |= 0x00000001u;
-  var_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
-}
-inline void LOGIN_REQ2::set_var_id(std::string&& value) {
-  _has_bits_[0] |= 0x00000001u;
-  var_id_.SetNoArena(
-    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
-  // @@protoc_insertion_point(field_set_rvalue:LOGIN_REQ2.var_id)
-}
-inline void LOGIN_REQ2::set_var_id(const char* value) {
-  GOOGLE_DCHECK(value != nullptr);
-  _has_bits_[0] |= 0x00000001u;
-  var_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
-  // @@protoc_insertion_point(field_set_char:LOGIN_REQ2.var_id)
-}
-inline void LOGIN_REQ2::set_var_id(const char* value, size_t size) {
-  _has_bits_[0] |= 0x00000001u;
-  var_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
-      ::std::string(reinterpret_cast<const char*>(value), size));
-  // @@protoc_insertion_point(field_set_pointer:LOGIN_REQ2.var_id)
-}
-inline std::string* LOGIN_REQ2::_internal_mutable_var_id() {
-  _has_bits_[0] |= 0x00000001u;
-  return var_id_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-}
-inline std::string* LOGIN_REQ2::release_var_id() {
-  // @@protoc_insertion_point(field_release:LOGIN_REQ2.var_id)
-  if (!_internal_has_var_id()) {
-    return nullptr;
-  }
-  _has_bits_[0] &= ~0x00000001u;
-  return var_id_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-}
-inline void LOGIN_REQ2::set_allocated_var_id(std::string* var_id) {
-  if (var_id != nullptr) {
-    _has_bits_[0] |= 0x00000001u;
-  } else {
-    _has_bits_[0] &= ~0x00000001u;
-  }
-  var_id_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_id);
-  // @@protoc_insertion_point(field_set_allocated:LOGIN_REQ2.var_id)
-}
-
-// required string var_cam_name = 4;
-inline bool LOGIN_REQ2::_internal_has_var_cam_name() const {
-  bool value = (_has_bits_[0] & 0x00000002u) != 0;
-  return value;
-}
-inline bool LOGIN_REQ2::has_var_cam_name() const {
-  return _internal_has_var_cam_name();
-}
-inline void LOGIN_REQ2::clear_var_cam_name() {
-  var_cam_name_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  _has_bits_[0] &= ~0x00000002u;
-}
-inline const std::string& LOGIN_REQ2::var_cam_name() const {
-  // @@protoc_insertion_point(field_get:LOGIN_REQ2.var_cam_name)
-  return _internal_var_cam_name();
-}
-inline void LOGIN_REQ2::set_var_cam_name(const std::string& value) {
-  _internal_set_var_cam_name(value);
-  // @@protoc_insertion_point(field_set:LOGIN_REQ2.var_cam_name)
-}
-inline std::string* LOGIN_REQ2::mutable_var_cam_name() {
-  // @@protoc_insertion_point(field_mutable:LOGIN_REQ2.var_cam_name)
-  return _internal_mutable_var_cam_name();
-}
-inline const std::string& LOGIN_REQ2::_internal_var_cam_name() const {
-  return var_cam_name_.GetNoArena();
-}
-inline void LOGIN_REQ2::_internal_set_var_cam_name(const std::string& value) {
-  _has_bits_[0] |= 0x00000002u;
-  var_cam_name_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
-}
-inline void LOGIN_REQ2::set_var_cam_name(std::string&& value) {
-  _has_bits_[0] |= 0x00000002u;
-  var_cam_name_.SetNoArena(
-    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
-  // @@protoc_insertion_point(field_set_rvalue:LOGIN_REQ2.var_cam_name)
-}
-inline void LOGIN_REQ2::set_var_cam_name(const char* value) {
-  GOOGLE_DCHECK(value != nullptr);
-  _has_bits_[0] |= 0x00000002u;
-  var_cam_name_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
-  // @@protoc_insertion_point(field_set_char:LOGIN_REQ2.var_cam_name)
-}
-inline void LOGIN_REQ2::set_var_cam_name(const char* value, size_t size) {
-  _has_bits_[0] |= 0x00000002u;
-  var_cam_name_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
-      ::std::string(reinterpret_cast<const char*>(value), size));
-  // @@protoc_insertion_point(field_set_pointer:LOGIN_REQ2.var_cam_name)
-}
-inline std::string* LOGIN_REQ2::_internal_mutable_var_cam_name() {
-  _has_bits_[0] |= 0x00000002u;
-  return var_cam_name_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-}
-inline std::string* LOGIN_REQ2::release_var_cam_name() {
-  // @@protoc_insertion_point(field_release:LOGIN_REQ2.var_cam_name)
-  if (!_internal_has_var_cam_name()) {
-    return nullptr;
-  }
-  _has_bits_[0] &= ~0x00000002u;
-  return var_cam_name_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-}
-inline void LOGIN_REQ2::set_allocated_var_cam_name(std::string* var_cam_name) {
-  if (var_cam_name != nullptr) {
-    _has_bits_[0] |= 0x00000002u;
-  } else {
-    _has_bits_[0] &= ~0x00000002u;
-  }
-  var_cam_name_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_cam_name);
-  // @@protoc_insertion_point(field_set_allocated:LOGIN_REQ2.var_cam_name)
-}
-
-// required string var_machine_id = 5;
-inline bool LOGIN_REQ2::_internal_has_var_machine_id() const {
-  bool value = (_has_bits_[0] & 0x00000004u) != 0;
-  return value;
-}
-inline bool LOGIN_REQ2::has_var_machine_id() const {
-  return _internal_has_var_machine_id();
-}
-inline void LOGIN_REQ2::clear_var_machine_id() {
-  var_machine_id_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  _has_bits_[0] &= ~0x00000004u;
-}
-inline const std::string& LOGIN_REQ2::var_machine_id() const {
-  // @@protoc_insertion_point(field_get:LOGIN_REQ2.var_machine_id)
-  return _internal_var_machine_id();
-}
-inline void LOGIN_REQ2::set_var_machine_id(const std::string& value) {
-  _internal_set_var_machine_id(value);
-  // @@protoc_insertion_point(field_set:LOGIN_REQ2.var_machine_id)
-}
-inline std::string* LOGIN_REQ2::mutable_var_machine_id() {
-  // @@protoc_insertion_point(field_mutable:LOGIN_REQ2.var_machine_id)
-  return _internal_mutable_var_machine_id();
-}
-inline const std::string& LOGIN_REQ2::_internal_var_machine_id() const {
-  return var_machine_id_.GetNoArena();
-}
-inline void LOGIN_REQ2::_internal_set_var_machine_id(const std::string& value) {
-  _has_bits_[0] |= 0x00000004u;
-  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
-}
-inline void LOGIN_REQ2::set_var_machine_id(std::string&& value) {
-  _has_bits_[0] |= 0x00000004u;
-  var_machine_id_.SetNoArena(
-    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
-  // @@protoc_insertion_point(field_set_rvalue:LOGIN_REQ2.var_machine_id)
-}
-inline void LOGIN_REQ2::set_var_machine_id(const char* value) {
-  GOOGLE_DCHECK(value != nullptr);
-  _has_bits_[0] |= 0x00000004u;
-  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
-  // @@protoc_insertion_point(field_set_char:LOGIN_REQ2.var_machine_id)
-}
-inline void LOGIN_REQ2::set_var_machine_id(const char* value, size_t size) {
-  _has_bits_[0] |= 0x00000004u;
-  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
-      ::std::string(reinterpret_cast<const char*>(value), size));
-  // @@protoc_insertion_point(field_set_pointer:LOGIN_REQ2.var_machine_id)
-}
-inline std::string* LOGIN_REQ2::_internal_mutable_var_machine_id() {
-  _has_bits_[0] |= 0x00000004u;
-  return var_machine_id_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-}
-inline std::string* LOGIN_REQ2::release_var_machine_id() {
-  // @@protoc_insertion_point(field_release:LOGIN_REQ2.var_machine_id)
-  if (!_internal_has_var_machine_id()) {
-    return nullptr;
-  }
-  _has_bits_[0] &= ~0x00000004u;
-  return var_machine_id_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-}
-inline void LOGIN_REQ2::set_allocated_var_machine_id(std::string* var_machine_id) {
-  if (var_machine_id != nullptr) {
-    _has_bits_[0] |= 0x00000004u;
-  } else {
-    _has_bits_[0] &= ~0x00000004u;
-  }
-  var_machine_id_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_machine_id);
-  // @@protoc_insertion_point(field_set_allocated:LOGIN_REQ2.var_machine_id)
-}
-
-// required string var_ip = 6;
-inline bool LOGIN_REQ2::_internal_has_var_ip() const {
-  bool value = (_has_bits_[0] & 0x00000008u) != 0;
-  return value;
-}
-inline bool LOGIN_REQ2::has_var_ip() const {
-  return _internal_has_var_ip();
-}
-inline void LOGIN_REQ2::clear_var_ip() {
-  var_ip_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-  _has_bits_[0] &= ~0x00000008u;
-}
-inline const std::string& LOGIN_REQ2::var_ip() const {
-  // @@protoc_insertion_point(field_get:LOGIN_REQ2.var_ip)
-  return _internal_var_ip();
-}
-inline void LOGIN_REQ2::set_var_ip(const std::string& value) {
-  _internal_set_var_ip(value);
-  // @@protoc_insertion_point(field_set:LOGIN_REQ2.var_ip)
-}
-inline std::string* LOGIN_REQ2::mutable_var_ip() {
-  // @@protoc_insertion_point(field_mutable:LOGIN_REQ2.var_ip)
-  return _internal_mutable_var_ip();
-}
-inline const std::string& LOGIN_REQ2::_internal_var_ip() const {
-  return var_ip_.GetNoArena();
-}
-inline void LOGIN_REQ2::_internal_set_var_ip(const std::string& value) {
-  _has_bits_[0] |= 0x00000008u;
-  var_ip_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
-}
-inline void LOGIN_REQ2::set_var_ip(std::string&& value) {
-  _has_bits_[0] |= 0x00000008u;
-  var_ip_.SetNoArena(
-    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
-  // @@protoc_insertion_point(field_set_rvalue:LOGIN_REQ2.var_ip)
-}
-inline void LOGIN_REQ2::set_var_ip(const char* value) {
-  GOOGLE_DCHECK(value != nullptr);
-  _has_bits_[0] |= 0x00000008u;
-  var_ip_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
-  // @@protoc_insertion_point(field_set_char:LOGIN_REQ2.var_ip)
-}
-inline void LOGIN_REQ2::set_var_ip(const char* value, size_t size) {
-  _has_bits_[0] |= 0x00000008u;
-  var_ip_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
-      ::std::string(reinterpret_cast<const char*>(value), size));
-  // @@protoc_insertion_point(field_set_pointer:LOGIN_REQ2.var_ip)
-}
-inline std::string* LOGIN_REQ2::_internal_mutable_var_ip() {
-  _has_bits_[0] |= 0x00000008u;
-  return var_ip_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-}
-inline std::string* LOGIN_REQ2::release_var_ip() {
-  // @@protoc_insertion_point(field_release:LOGIN_REQ2.var_ip)
-  if (!_internal_has_var_ip()) {
-    return nullptr;
-  }
-  _has_bits_[0] &= ~0x00000008u;
-  return var_ip_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
-}
-inline void LOGIN_REQ2::set_allocated_var_ip(std::string* var_ip) {
-  if (var_ip != nullptr) {
-    _has_bits_[0] |= 0x00000008u;
-  } else {
-    _has_bits_[0] &= ~0x00000008u;
-  }
-  var_ip_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_ip);
-  // @@protoc_insertion_point(field_set_allocated:LOGIN_REQ2.var_ip)
+inline void LOGIN_REQ::set_var_direct_port(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_set_var_direct_port(value);
+  // @@protoc_insertion_point(field_set:LOGIN_REQ.var_direct_port)
 }
 
 // -------------------------------------------------------------------
@@ -6566,454 +5960,6 @@ inline void NOTICE_REQ::_internal_set_id(::PROTOCOL value) {
 inline void NOTICE_REQ::set_id(::PROTOCOL value) {
   _internal_set_id(value);
   // @@protoc_insertion_point(field_set:NOTICE_REQ.id)
-}
-
-// -------------------------------------------------------------------
-
-// BITMAP_MESSAGE_REQ
-
-// optional .PROTOCOL id = 1 [default = ID_PKT_BITMAP_MESSAGE_REQ];
-inline bool BITMAP_MESSAGE_REQ::_internal_has_id() const {
-  bool value = (_has_bits_[0] & 0x00000010u) != 0;
-  return value;
-}
-inline bool BITMAP_MESSAGE_REQ::has_id() const {
-  return _internal_has_id();
-}
-inline void BITMAP_MESSAGE_REQ::clear_id() {
-  id_ = 10;
-  _has_bits_[0] &= ~0x00000010u;
-}
-inline ::PROTOCOL BITMAP_MESSAGE_REQ::_internal_id() const {
-  return static_cast< ::PROTOCOL >(id_);
-}
-inline ::PROTOCOL BITMAP_MESSAGE_REQ::id() const {
-  // @@protoc_insertion_point(field_get:BITMAP_MESSAGE_REQ.id)
-  return _internal_id();
-}
-inline void BITMAP_MESSAGE_REQ::_internal_set_id(::PROTOCOL value) {
-  assert(::PROTOCOL_IsValid(value));
-  _has_bits_[0] |= 0x00000010u;
-  id_ = value;
-}
-inline void BITMAP_MESSAGE_REQ::set_id(::PROTOCOL value) {
-  _internal_set_id(value);
-  // @@protoc_insertion_point(field_set:BITMAP_MESSAGE_REQ.id)
-}
-
-// repeated bytes var_message = 2;
-inline int BITMAP_MESSAGE_REQ::_internal_var_message_size() const {
-  return var_message_.size();
-}
-inline int BITMAP_MESSAGE_REQ::var_message_size() const {
-  return _internal_var_message_size();
-}
-inline void BITMAP_MESSAGE_REQ::clear_var_message() {
-  var_message_.Clear();
-}
-inline std::string* BITMAP_MESSAGE_REQ::add_var_message() {
-  // @@protoc_insertion_point(field_add_mutable:BITMAP_MESSAGE_REQ.var_message)
-  return _internal_add_var_message();
-}
-inline const std::string& BITMAP_MESSAGE_REQ::_internal_var_message(int index) const {
-  return var_message_.Get(index);
-}
-inline const std::string& BITMAP_MESSAGE_REQ::var_message(int index) const {
-  // @@protoc_insertion_point(field_get:BITMAP_MESSAGE_REQ.var_message)
-  return _internal_var_message(index);
-}
-inline std::string* BITMAP_MESSAGE_REQ::mutable_var_message(int index) {
-  // @@protoc_insertion_point(field_mutable:BITMAP_MESSAGE_REQ.var_message)
-  return var_message_.Mutable(index);
-}
-inline void BITMAP_MESSAGE_REQ::set_var_message(int index, const std::string& value) {
-  // @@protoc_insertion_point(field_set:BITMAP_MESSAGE_REQ.var_message)
-  var_message_.Mutable(index)->assign(value);
-}
-inline void BITMAP_MESSAGE_REQ::set_var_message(int index, std::string&& value) {
-  // @@protoc_insertion_point(field_set:BITMAP_MESSAGE_REQ.var_message)
-  var_message_.Mutable(index)->assign(std::move(value));
-}
-inline void BITMAP_MESSAGE_REQ::set_var_message(int index, const char* value) {
-  GOOGLE_DCHECK(value != nullptr);
-  var_message_.Mutable(index)->assign(value);
-  // @@protoc_insertion_point(field_set_char:BITMAP_MESSAGE_REQ.var_message)
-}
-inline void BITMAP_MESSAGE_REQ::set_var_message(int index, const void* value, size_t size) {
-  var_message_.Mutable(index)->assign(
-    reinterpret_cast<const char*>(value), size);
-  // @@protoc_insertion_point(field_set_pointer:BITMAP_MESSAGE_REQ.var_message)
-}
-inline std::string* BITMAP_MESSAGE_REQ::_internal_add_var_message() {
-  return var_message_.Add();
-}
-inline void BITMAP_MESSAGE_REQ::add_var_message(const std::string& value) {
-  var_message_.Add()->assign(value);
-  // @@protoc_insertion_point(field_add:BITMAP_MESSAGE_REQ.var_message)
-}
-inline void BITMAP_MESSAGE_REQ::add_var_message(std::string&& value) {
-  var_message_.Add(std::move(value));
-  // @@protoc_insertion_point(field_add:BITMAP_MESSAGE_REQ.var_message)
-}
-inline void BITMAP_MESSAGE_REQ::add_var_message(const char* value) {
-  GOOGLE_DCHECK(value != nullptr);
-  var_message_.Add()->assign(value);
-  // @@protoc_insertion_point(field_add_char:BITMAP_MESSAGE_REQ.var_message)
-}
-inline void BITMAP_MESSAGE_REQ::add_var_message(const void* value, size_t size) {
-  var_message_.Add()->assign(reinterpret_cast<const char*>(value), size);
-  // @@protoc_insertion_point(field_add_pointer:BITMAP_MESSAGE_REQ.var_message)
-}
-inline const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>&
-BITMAP_MESSAGE_REQ::var_message() const {
-  // @@protoc_insertion_point(field_list:BITMAP_MESSAGE_REQ.var_message)
-  return var_message_;
-}
-inline ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>*
-BITMAP_MESSAGE_REQ::mutable_var_message() {
-  // @@protoc_insertion_point(field_mutable_list:BITMAP_MESSAGE_REQ.var_message)
-  return &var_message_;
-}
-
-// required int32 var_room_number = 3;
-inline bool BITMAP_MESSAGE_REQ::_internal_has_var_room_number() const {
-  bool value = (_has_bits_[0] & 0x00000001u) != 0;
-  return value;
-}
-inline bool BITMAP_MESSAGE_REQ::has_var_room_number() const {
-  return _internal_has_var_room_number();
-}
-inline void BITMAP_MESSAGE_REQ::clear_var_room_number() {
-  var_room_number_ = 0;
-  _has_bits_[0] &= ~0x00000001u;
-}
-inline ::PROTOBUF_NAMESPACE_ID::int32 BITMAP_MESSAGE_REQ::_internal_var_room_number() const {
-  return var_room_number_;
-}
-inline ::PROTOBUF_NAMESPACE_ID::int32 BITMAP_MESSAGE_REQ::var_room_number() const {
-  // @@protoc_insertion_point(field_get:BITMAP_MESSAGE_REQ.var_room_number)
-  return _internal_var_room_number();
-}
-inline void BITMAP_MESSAGE_REQ::_internal_set_var_room_number(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _has_bits_[0] |= 0x00000001u;
-  var_room_number_ = value;
-}
-inline void BITMAP_MESSAGE_REQ::set_var_room_number(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _internal_set_var_room_number(value);
-  // @@protoc_insertion_point(field_set:BITMAP_MESSAGE_REQ.var_room_number)
-}
-
-// required int32 var_type = 4;
-inline bool BITMAP_MESSAGE_REQ::_internal_has_var_type() const {
-  bool value = (_has_bits_[0] & 0x00000002u) != 0;
-  return value;
-}
-inline bool BITMAP_MESSAGE_REQ::has_var_type() const {
-  return _internal_has_var_type();
-}
-inline void BITMAP_MESSAGE_REQ::clear_var_type() {
-  var_type_ = 0;
-  _has_bits_[0] &= ~0x00000002u;
-}
-inline ::PROTOBUF_NAMESPACE_ID::int32 BITMAP_MESSAGE_REQ::_internal_var_type() const {
-  return var_type_;
-}
-inline ::PROTOBUF_NAMESPACE_ID::int32 BITMAP_MESSAGE_REQ::var_type() const {
-  // @@protoc_insertion_point(field_get:BITMAP_MESSAGE_REQ.var_type)
-  return _internal_var_type();
-}
-inline void BITMAP_MESSAGE_REQ::_internal_set_var_type(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _has_bits_[0] |= 0x00000002u;
-  var_type_ = value;
-}
-inline void BITMAP_MESSAGE_REQ::set_var_type(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _internal_set_var_type(value);
-  // @@protoc_insertion_point(field_set:BITMAP_MESSAGE_REQ.var_type)
-}
-
-// repeated int64 var_to_player_id = 5;
-inline int BITMAP_MESSAGE_REQ::_internal_var_to_player_id_size() const {
-  return var_to_player_id_.size();
-}
-inline int BITMAP_MESSAGE_REQ::var_to_player_id_size() const {
-  return _internal_var_to_player_id_size();
-}
-inline void BITMAP_MESSAGE_REQ::clear_var_to_player_id() {
-  var_to_player_id_.Clear();
-}
-inline ::PROTOBUF_NAMESPACE_ID::int64 BITMAP_MESSAGE_REQ::_internal_var_to_player_id(int index) const {
-  return var_to_player_id_.Get(index);
-}
-inline ::PROTOBUF_NAMESPACE_ID::int64 BITMAP_MESSAGE_REQ::var_to_player_id(int index) const {
-  // @@protoc_insertion_point(field_get:BITMAP_MESSAGE_REQ.var_to_player_id)
-  return _internal_var_to_player_id(index);
-}
-inline void BITMAP_MESSAGE_REQ::set_var_to_player_id(int index, ::PROTOBUF_NAMESPACE_ID::int64 value) {
-  var_to_player_id_.Set(index, value);
-  // @@protoc_insertion_point(field_set:BITMAP_MESSAGE_REQ.var_to_player_id)
-}
-inline void BITMAP_MESSAGE_REQ::_internal_add_var_to_player_id(::PROTOBUF_NAMESPACE_ID::int64 value) {
-  var_to_player_id_.Add(value);
-}
-inline void BITMAP_MESSAGE_REQ::add_var_to_player_id(::PROTOBUF_NAMESPACE_ID::int64 value) {
-  _internal_add_var_to_player_id(value);
-  // @@protoc_insertion_point(field_add:BITMAP_MESSAGE_REQ.var_to_player_id)
-}
-inline const ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >&
-BITMAP_MESSAGE_REQ::_internal_var_to_player_id() const {
-  return var_to_player_id_;
-}
-inline const ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >&
-BITMAP_MESSAGE_REQ::var_to_player_id() const {
-  // @@protoc_insertion_point(field_list:BITMAP_MESSAGE_REQ.var_to_player_id)
-  return _internal_var_to_player_id();
-}
-inline ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >*
-BITMAP_MESSAGE_REQ::_internal_mutable_var_to_player_id() {
-  return &var_to_player_id_;
-}
-inline ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >*
-BITMAP_MESSAGE_REQ::mutable_var_to_player_id() {
-  // @@protoc_insertion_point(field_mutable_list:BITMAP_MESSAGE_REQ.var_to_player_id)
-  return _internal_mutable_var_to_player_id();
-}
-
-// required int32 var_width = 6;
-inline bool BITMAP_MESSAGE_REQ::_internal_has_var_width() const {
-  bool value = (_has_bits_[0] & 0x00000004u) != 0;
-  return value;
-}
-inline bool BITMAP_MESSAGE_REQ::has_var_width() const {
-  return _internal_has_var_width();
-}
-inline void BITMAP_MESSAGE_REQ::clear_var_width() {
-  var_width_ = 0;
-  _has_bits_[0] &= ~0x00000004u;
-}
-inline ::PROTOBUF_NAMESPACE_ID::int32 BITMAP_MESSAGE_REQ::_internal_var_width() const {
-  return var_width_;
-}
-inline ::PROTOBUF_NAMESPACE_ID::int32 BITMAP_MESSAGE_REQ::var_width() const {
-  // @@protoc_insertion_point(field_get:BITMAP_MESSAGE_REQ.var_width)
-  return _internal_var_width();
-}
-inline void BITMAP_MESSAGE_REQ::_internal_set_var_width(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _has_bits_[0] |= 0x00000004u;
-  var_width_ = value;
-}
-inline void BITMAP_MESSAGE_REQ::set_var_width(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _internal_set_var_width(value);
-  // @@protoc_insertion_point(field_set:BITMAP_MESSAGE_REQ.var_width)
-}
-
-// required int32 var_height = 7;
-inline bool BITMAP_MESSAGE_REQ::_internal_has_var_height() const {
-  bool value = (_has_bits_[0] & 0x00000008u) != 0;
-  return value;
-}
-inline bool BITMAP_MESSAGE_REQ::has_var_height() const {
-  return _internal_has_var_height();
-}
-inline void BITMAP_MESSAGE_REQ::clear_var_height() {
-  var_height_ = 0;
-  _has_bits_[0] &= ~0x00000008u;
-}
-inline ::PROTOBUF_NAMESPACE_ID::int32 BITMAP_MESSAGE_REQ::_internal_var_height() const {
-  return var_height_;
-}
-inline ::PROTOBUF_NAMESPACE_ID::int32 BITMAP_MESSAGE_REQ::var_height() const {
-  // @@protoc_insertion_point(field_get:BITMAP_MESSAGE_REQ.var_height)
-  return _internal_var_height();
-}
-inline void BITMAP_MESSAGE_REQ::_internal_set_var_height(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _has_bits_[0] |= 0x00000008u;
-  var_height_ = value;
-}
-inline void BITMAP_MESSAGE_REQ::set_var_height(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _internal_set_var_height(value);
-  // @@protoc_insertion_point(field_set:BITMAP_MESSAGE_REQ.var_height)
-}
-
-// -------------------------------------------------------------------
-
-// AUDIO_MESSAGE_REQ
-
-// optional .PROTOCOL id = 1 [default = ID_PKT_AUDIO_MESSAGE_REQ];
-inline bool AUDIO_MESSAGE_REQ::_internal_has_id() const {
-  bool value = (_has_bits_[0] & 0x00000002u) != 0;
-  return value;
-}
-inline bool AUDIO_MESSAGE_REQ::has_id() const {
-  return _internal_has_id();
-}
-inline void AUDIO_MESSAGE_REQ::clear_id() {
-  id_ = 21;
-  _has_bits_[0] &= ~0x00000002u;
-}
-inline ::PROTOCOL AUDIO_MESSAGE_REQ::_internal_id() const {
-  return static_cast< ::PROTOCOL >(id_);
-}
-inline ::PROTOCOL AUDIO_MESSAGE_REQ::id() const {
-  // @@protoc_insertion_point(field_get:AUDIO_MESSAGE_REQ.id)
-  return _internal_id();
-}
-inline void AUDIO_MESSAGE_REQ::_internal_set_id(::PROTOCOL value) {
-  assert(::PROTOCOL_IsValid(value));
-  _has_bits_[0] |= 0x00000002u;
-  id_ = value;
-}
-inline void AUDIO_MESSAGE_REQ::set_id(::PROTOCOL value) {
-  _internal_set_id(value);
-  // @@protoc_insertion_point(field_set:AUDIO_MESSAGE_REQ.id)
-}
-
-// repeated bytes var_message = 2;
-inline int AUDIO_MESSAGE_REQ::_internal_var_message_size() const {
-  return var_message_.size();
-}
-inline int AUDIO_MESSAGE_REQ::var_message_size() const {
-  return _internal_var_message_size();
-}
-inline void AUDIO_MESSAGE_REQ::clear_var_message() {
-  var_message_.Clear();
-}
-inline std::string* AUDIO_MESSAGE_REQ::add_var_message() {
-  // @@protoc_insertion_point(field_add_mutable:AUDIO_MESSAGE_REQ.var_message)
-  return _internal_add_var_message();
-}
-inline const std::string& AUDIO_MESSAGE_REQ::_internal_var_message(int index) const {
-  return var_message_.Get(index);
-}
-inline const std::string& AUDIO_MESSAGE_REQ::var_message(int index) const {
-  // @@protoc_insertion_point(field_get:AUDIO_MESSAGE_REQ.var_message)
-  return _internal_var_message(index);
-}
-inline std::string* AUDIO_MESSAGE_REQ::mutable_var_message(int index) {
-  // @@protoc_insertion_point(field_mutable:AUDIO_MESSAGE_REQ.var_message)
-  return var_message_.Mutable(index);
-}
-inline void AUDIO_MESSAGE_REQ::set_var_message(int index, const std::string& value) {
-  // @@protoc_insertion_point(field_set:AUDIO_MESSAGE_REQ.var_message)
-  var_message_.Mutable(index)->assign(value);
-}
-inline void AUDIO_MESSAGE_REQ::set_var_message(int index, std::string&& value) {
-  // @@protoc_insertion_point(field_set:AUDIO_MESSAGE_REQ.var_message)
-  var_message_.Mutable(index)->assign(std::move(value));
-}
-inline void AUDIO_MESSAGE_REQ::set_var_message(int index, const char* value) {
-  GOOGLE_DCHECK(value != nullptr);
-  var_message_.Mutable(index)->assign(value);
-  // @@protoc_insertion_point(field_set_char:AUDIO_MESSAGE_REQ.var_message)
-}
-inline void AUDIO_MESSAGE_REQ::set_var_message(int index, const void* value, size_t size) {
-  var_message_.Mutable(index)->assign(
-    reinterpret_cast<const char*>(value), size);
-  // @@protoc_insertion_point(field_set_pointer:AUDIO_MESSAGE_REQ.var_message)
-}
-inline std::string* AUDIO_MESSAGE_REQ::_internal_add_var_message() {
-  return var_message_.Add();
-}
-inline void AUDIO_MESSAGE_REQ::add_var_message(const std::string& value) {
-  var_message_.Add()->assign(value);
-  // @@protoc_insertion_point(field_add:AUDIO_MESSAGE_REQ.var_message)
-}
-inline void AUDIO_MESSAGE_REQ::add_var_message(std::string&& value) {
-  var_message_.Add(std::move(value));
-  // @@protoc_insertion_point(field_add:AUDIO_MESSAGE_REQ.var_message)
-}
-inline void AUDIO_MESSAGE_REQ::add_var_message(const char* value) {
-  GOOGLE_DCHECK(value != nullptr);
-  var_message_.Add()->assign(value);
-  // @@protoc_insertion_point(field_add_char:AUDIO_MESSAGE_REQ.var_message)
-}
-inline void AUDIO_MESSAGE_REQ::add_var_message(const void* value, size_t size) {
-  var_message_.Add()->assign(reinterpret_cast<const char*>(value), size);
-  // @@protoc_insertion_point(field_add_pointer:AUDIO_MESSAGE_REQ.var_message)
-}
-inline const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>&
-AUDIO_MESSAGE_REQ::var_message() const {
-  // @@protoc_insertion_point(field_list:AUDIO_MESSAGE_REQ.var_message)
-  return var_message_;
-}
-inline ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>*
-AUDIO_MESSAGE_REQ::mutable_var_message() {
-  // @@protoc_insertion_point(field_mutable_list:AUDIO_MESSAGE_REQ.var_message)
-  return &var_message_;
-}
-
-// required int32 var_room_number = 3;
-inline bool AUDIO_MESSAGE_REQ::_internal_has_var_room_number() const {
-  bool value = (_has_bits_[0] & 0x00000001u) != 0;
-  return value;
-}
-inline bool AUDIO_MESSAGE_REQ::has_var_room_number() const {
-  return _internal_has_var_room_number();
-}
-inline void AUDIO_MESSAGE_REQ::clear_var_room_number() {
-  var_room_number_ = 0;
-  _has_bits_[0] &= ~0x00000001u;
-}
-inline ::PROTOBUF_NAMESPACE_ID::int32 AUDIO_MESSAGE_REQ::_internal_var_room_number() const {
-  return var_room_number_;
-}
-inline ::PROTOBUF_NAMESPACE_ID::int32 AUDIO_MESSAGE_REQ::var_room_number() const {
-  // @@protoc_insertion_point(field_get:AUDIO_MESSAGE_REQ.var_room_number)
-  return _internal_var_room_number();
-}
-inline void AUDIO_MESSAGE_REQ::_internal_set_var_room_number(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _has_bits_[0] |= 0x00000001u;
-  var_room_number_ = value;
-}
-inline void AUDIO_MESSAGE_REQ::set_var_room_number(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _internal_set_var_room_number(value);
-  // @@protoc_insertion_point(field_set:AUDIO_MESSAGE_REQ.var_room_number)
-}
-
-// repeated int64 var_to_player_id = 4;
-inline int AUDIO_MESSAGE_REQ::_internal_var_to_player_id_size() const {
-  return var_to_player_id_.size();
-}
-inline int AUDIO_MESSAGE_REQ::var_to_player_id_size() const {
-  return _internal_var_to_player_id_size();
-}
-inline void AUDIO_MESSAGE_REQ::clear_var_to_player_id() {
-  var_to_player_id_.Clear();
-}
-inline ::PROTOBUF_NAMESPACE_ID::int64 AUDIO_MESSAGE_REQ::_internal_var_to_player_id(int index) const {
-  return var_to_player_id_.Get(index);
-}
-inline ::PROTOBUF_NAMESPACE_ID::int64 AUDIO_MESSAGE_REQ::var_to_player_id(int index) const {
-  // @@protoc_insertion_point(field_get:AUDIO_MESSAGE_REQ.var_to_player_id)
-  return _internal_var_to_player_id(index);
-}
-inline void AUDIO_MESSAGE_REQ::set_var_to_player_id(int index, ::PROTOBUF_NAMESPACE_ID::int64 value) {
-  var_to_player_id_.Set(index, value);
-  // @@protoc_insertion_point(field_set:AUDIO_MESSAGE_REQ.var_to_player_id)
-}
-inline void AUDIO_MESSAGE_REQ::_internal_add_var_to_player_id(::PROTOBUF_NAMESPACE_ID::int64 value) {
-  var_to_player_id_.Add(value);
-}
-inline void AUDIO_MESSAGE_REQ::add_var_to_player_id(::PROTOBUF_NAMESPACE_ID::int64 value) {
-  _internal_add_var_to_player_id(value);
-  // @@protoc_insertion_point(field_add:AUDIO_MESSAGE_REQ.var_to_player_id)
-}
-inline const ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >&
-AUDIO_MESSAGE_REQ::_internal_var_to_player_id() const {
-  return var_to_player_id_;
-}
-inline const ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >&
-AUDIO_MESSAGE_REQ::var_to_player_id() const {
-  // @@protoc_insertion_point(field_list:AUDIO_MESSAGE_REQ.var_to_player_id)
-  return _internal_var_to_player_id();
-}
-inline ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >*
-AUDIO_MESSAGE_REQ::_internal_mutable_var_to_player_id() {
-  return &var_to_player_id_;
-}
-inline ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int64 >*
-AUDIO_MESSAGE_REQ::mutable_var_to_player_id() {
-  // @@protoc_insertion_point(field_mutable_list:AUDIO_MESSAGE_REQ.var_to_player_id)
-  return _internal_mutable_var_to_player_id();
 }
 
 // -------------------------------------------------------------------
@@ -8629,7 +7575,7 @@ inline void DEL_CAMERA_REQ::set_allocated_var_machine_id(std::string* var_machin
 
 // optional .PROTOCOL id = 1 [default = ID_PKT_RECONNECT_REQ];
 inline bool RECONNECT_REQ::_internal_has_id() const {
-  bool value = (_has_bits_[0] & 0x00000040u) != 0;
+  bool value = (_has_bits_[0] & 0x00000100u) != 0;
   return value;
 }
 inline bool RECONNECT_REQ::has_id() const {
@@ -8637,7 +7583,7 @@ inline bool RECONNECT_REQ::has_id() const {
 }
 inline void RECONNECT_REQ::clear_id() {
   id_ = 60;
-  _has_bits_[0] &= ~0x00000040u;
+  _has_bits_[0] &= ~0x00000100u;
 }
 inline ::PROTOCOL RECONNECT_REQ::_internal_id() const {
   return static_cast< ::PROTOCOL >(id_);
@@ -8648,7 +7594,7 @@ inline ::PROTOCOL RECONNECT_REQ::id() const {
 }
 inline void RECONNECT_REQ::_internal_set_id(::PROTOCOL value) {
   assert(::PROTOCOL_IsValid(value));
-  _has_bits_[0] |= 0x00000040u;
+  _has_bits_[0] |= 0x00000100u;
   id_ = value;
 }
 inline void RECONNECT_REQ::set_id(::PROTOCOL value) {
@@ -8871,7 +7817,7 @@ inline void RECONNECT_REQ::set_allocated_var_token(std::string* var_token) {
 
 // required int64 var_index = 5;
 inline bool RECONNECT_REQ::_internal_has_var_index() const {
-  bool value = (_has_bits_[0] & 0x00000020u) != 0;
+  bool value = (_has_bits_[0] & 0x00000040u) != 0;
   return value;
 }
 inline bool RECONNECT_REQ::has_var_index() const {
@@ -8879,7 +7825,7 @@ inline bool RECONNECT_REQ::has_var_index() const {
 }
 inline void RECONNECT_REQ::clear_var_index() {
   var_index_ = PROTOBUF_LONGLONG(0);
-  _has_bits_[0] &= ~0x00000020u;
+  _has_bits_[0] &= ~0x00000040u;
 }
 inline ::PROTOBUF_NAMESPACE_ID::int64 RECONNECT_REQ::_internal_var_index() const {
   return var_index_;
@@ -8889,7 +7835,7 @@ inline ::PROTOBUF_NAMESPACE_ID::int64 RECONNECT_REQ::var_index() const {
   return _internal_var_index();
 }
 inline void RECONNECT_REQ::_internal_set_var_index(::PROTOBUF_NAMESPACE_ID::int64 value) {
-  _has_bits_[0] |= 0x00000020u;
+  _has_bits_[0] |= 0x00000040u;
   var_index_ = value;
 }
 inline void RECONNECT_REQ::set_var_index(::PROTOBUF_NAMESPACE_ID::int64 value) {
@@ -9037,6 +7983,313 @@ inline void RECONNECT_REQ::set_allocated_var_name(std::string* var_name) {
   }
   var_name_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_name);
   // @@protoc_insertion_point(field_set_allocated:RECONNECT_REQ.var_name)
+}
+
+// optional string var_ip = 8;
+inline bool RECONNECT_REQ::_internal_has_var_ip() const {
+  bool value = (_has_bits_[0] & 0x00000020u) != 0;
+  return value;
+}
+inline bool RECONNECT_REQ::has_var_ip() const {
+  return _internal_has_var_ip();
+}
+inline void RECONNECT_REQ::clear_var_ip() {
+  var_ip_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000020u;
+}
+inline const std::string& RECONNECT_REQ::var_ip() const {
+  // @@protoc_insertion_point(field_get:RECONNECT_REQ.var_ip)
+  return _internal_var_ip();
+}
+inline void RECONNECT_REQ::set_var_ip(const std::string& value) {
+  _internal_set_var_ip(value);
+  // @@protoc_insertion_point(field_set:RECONNECT_REQ.var_ip)
+}
+inline std::string* RECONNECT_REQ::mutable_var_ip() {
+  // @@protoc_insertion_point(field_mutable:RECONNECT_REQ.var_ip)
+  return _internal_mutable_var_ip();
+}
+inline const std::string& RECONNECT_REQ::_internal_var_ip() const {
+  return var_ip_.GetNoArena();
+}
+inline void RECONNECT_REQ::_internal_set_var_ip(const std::string& value) {
+  _has_bits_[0] |= 0x00000020u;
+  var_ip_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void RECONNECT_REQ::set_var_ip(std::string&& value) {
+  _has_bits_[0] |= 0x00000020u;
+  var_ip_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:RECONNECT_REQ.var_ip)
+}
+inline void RECONNECT_REQ::set_var_ip(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000020u;
+  var_ip_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:RECONNECT_REQ.var_ip)
+}
+inline void RECONNECT_REQ::set_var_ip(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000020u;
+  var_ip_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:RECONNECT_REQ.var_ip)
+}
+inline std::string* RECONNECT_REQ::_internal_mutable_var_ip() {
+  _has_bits_[0] |= 0x00000020u;
+  return var_ip_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* RECONNECT_REQ::release_var_ip() {
+  // @@protoc_insertion_point(field_release:RECONNECT_REQ.var_ip)
+  if (!_internal_has_var_ip()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000020u;
+  return var_ip_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void RECONNECT_REQ::set_allocated_var_ip(std::string* var_ip) {
+  if (var_ip != nullptr) {
+    _has_bits_[0] |= 0x00000020u;
+  } else {
+    _has_bits_[0] &= ~0x00000020u;
+  }
+  var_ip_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_ip);
+  // @@protoc_insertion_point(field_set_allocated:RECONNECT_REQ.var_ip)
+}
+
+// optional int32 var_direct_port = 9;
+inline bool RECONNECT_REQ::_internal_has_var_direct_port() const {
+  bool value = (_has_bits_[0] & 0x00000080u) != 0;
+  return value;
+}
+inline bool RECONNECT_REQ::has_var_direct_port() const {
+  return _internal_has_var_direct_port();
+}
+inline void RECONNECT_REQ::clear_var_direct_port() {
+  var_direct_port_ = 0;
+  _has_bits_[0] &= ~0x00000080u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 RECONNECT_REQ::_internal_var_direct_port() const {
+  return var_direct_port_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 RECONNECT_REQ::var_direct_port() const {
+  // @@protoc_insertion_point(field_get:RECONNECT_REQ.var_direct_port)
+  return _internal_var_direct_port();
+}
+inline void RECONNECT_REQ::_internal_set_var_direct_port(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _has_bits_[0] |= 0x00000080u;
+  var_direct_port_ = value;
+}
+inline void RECONNECT_REQ::set_var_direct_port(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_set_var_direct_port(value);
+  // @@protoc_insertion_point(field_set:RECONNECT_REQ.var_direct_port)
+}
+
+// -------------------------------------------------------------------
+
+// CLIENT_ADDR_NTY
+
+// optional .PROTOCOL id = 1 [default = ID_PKT_CLIENT_ADDR_NTY];
+inline bool CLIENT_ADDR_NTY::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool CLIENT_ADDR_NTY::has_id() const {
+  return _internal_has_id();
+}
+inline void CLIENT_ADDR_NTY::clear_id() {
+  id_ = 65;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::PROTOCOL CLIENT_ADDR_NTY::_internal_id() const {
+  return static_cast< ::PROTOCOL >(id_);
+}
+inline ::PROTOCOL CLIENT_ADDR_NTY::id() const {
+  // @@protoc_insertion_point(field_get:CLIENT_ADDR_NTY.id)
+  return _internal_id();
+}
+inline void CLIENT_ADDR_NTY::_internal_set_id(::PROTOCOL value) {
+  assert(::PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  id_ = value;
+}
+inline void CLIENT_ADDR_NTY::set_id(::PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:CLIENT_ADDR_NTY.id)
+}
+
+// optional string var_public_ip = 2;
+inline bool CLIENT_ADDR_NTY::_internal_has_var_public_ip() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool CLIENT_ADDR_NTY::has_var_public_ip() const {
+  return _internal_has_var_public_ip();
+}
+inline void CLIENT_ADDR_NTY::clear_var_public_ip() {
+  var_public_ip_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const std::string& CLIENT_ADDR_NTY::var_public_ip() const {
+  // @@protoc_insertion_point(field_get:CLIENT_ADDR_NTY.var_public_ip)
+  return _internal_var_public_ip();
+}
+inline void CLIENT_ADDR_NTY::set_var_public_ip(const std::string& value) {
+  _internal_set_var_public_ip(value);
+  // @@protoc_insertion_point(field_set:CLIENT_ADDR_NTY.var_public_ip)
+}
+inline std::string* CLIENT_ADDR_NTY::mutable_var_public_ip() {
+  // @@protoc_insertion_point(field_mutable:CLIENT_ADDR_NTY.var_public_ip)
+  return _internal_mutable_var_public_ip();
+}
+inline const std::string& CLIENT_ADDR_NTY::_internal_var_public_ip() const {
+  return var_public_ip_.GetNoArena();
+}
+inline void CLIENT_ADDR_NTY::_internal_set_var_public_ip(const std::string& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_public_ip_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void CLIENT_ADDR_NTY::set_var_public_ip(std::string&& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_public_ip_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:CLIENT_ADDR_NTY.var_public_ip)
+}
+inline void CLIENT_ADDR_NTY::set_var_public_ip(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000001u;
+  var_public_ip_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:CLIENT_ADDR_NTY.var_public_ip)
+}
+inline void CLIENT_ADDR_NTY::set_var_public_ip(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000001u;
+  var_public_ip_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:CLIENT_ADDR_NTY.var_public_ip)
+}
+inline std::string* CLIENT_ADDR_NTY::_internal_mutable_var_public_ip() {
+  _has_bits_[0] |= 0x00000001u;
+  return var_public_ip_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* CLIENT_ADDR_NTY::release_var_public_ip() {
+  // @@protoc_insertion_point(field_release:CLIENT_ADDR_NTY.var_public_ip)
+  if (!_internal_has_var_public_ip()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000001u;
+  return var_public_ip_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void CLIENT_ADDR_NTY::set_allocated_var_public_ip(std::string* var_public_ip) {
+  if (var_public_ip != nullptr) {
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  var_public_ip_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_public_ip);
+  // @@protoc_insertion_point(field_set_allocated:CLIENT_ADDR_NTY.var_public_ip)
+}
+
+// -------------------------------------------------------------------
+
+// DIRECT_HELLO_REQ
+
+// optional .PROTOCOL id = 1 [default = ID_PKT_DIRECT_HELLO_REQ];
+inline bool DIRECT_HELLO_REQ::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool DIRECT_HELLO_REQ::has_id() const {
+  return _internal_has_id();
+}
+inline void DIRECT_HELLO_REQ::clear_id() {
+  id_ = 66;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::PROTOCOL DIRECT_HELLO_REQ::_internal_id() const {
+  return static_cast< ::PROTOCOL >(id_);
+}
+inline ::PROTOCOL DIRECT_HELLO_REQ::id() const {
+  // @@protoc_insertion_point(field_get:DIRECT_HELLO_REQ.id)
+  return _internal_id();
+}
+inline void DIRECT_HELLO_REQ::_internal_set_id(::PROTOCOL value) {
+  assert(::PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  id_ = value;
+}
+inline void DIRECT_HELLO_REQ::set_id(::PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:DIRECT_HELLO_REQ.id)
+}
+
+// optional string var_key = 2;
+inline bool DIRECT_HELLO_REQ::_internal_has_var_key() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool DIRECT_HELLO_REQ::has_var_key() const {
+  return _internal_has_var_key();
+}
+inline void DIRECT_HELLO_REQ::clear_var_key() {
+  var_key_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const std::string& DIRECT_HELLO_REQ::var_key() const {
+  // @@protoc_insertion_point(field_get:DIRECT_HELLO_REQ.var_key)
+  return _internal_var_key();
+}
+inline void DIRECT_HELLO_REQ::set_var_key(const std::string& value) {
+  _internal_set_var_key(value);
+  // @@protoc_insertion_point(field_set:DIRECT_HELLO_REQ.var_key)
+}
+inline std::string* DIRECT_HELLO_REQ::mutable_var_key() {
+  // @@protoc_insertion_point(field_mutable:DIRECT_HELLO_REQ.var_key)
+  return _internal_mutable_var_key();
+}
+inline const std::string& DIRECT_HELLO_REQ::_internal_var_key() const {
+  return var_key_.GetNoArena();
+}
+inline void DIRECT_HELLO_REQ::_internal_set_var_key(const std::string& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_key_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void DIRECT_HELLO_REQ::set_var_key(std::string&& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_key_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:DIRECT_HELLO_REQ.var_key)
+}
+inline void DIRECT_HELLO_REQ::set_var_key(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000001u;
+  var_key_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:DIRECT_HELLO_REQ.var_key)
+}
+inline void DIRECT_HELLO_REQ::set_var_key(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000001u;
+  var_key_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:DIRECT_HELLO_REQ.var_key)
+}
+inline std::string* DIRECT_HELLO_REQ::_internal_mutable_var_key() {
+  _has_bits_[0] |= 0x00000001u;
+  return var_key_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* DIRECT_HELLO_REQ::release_var_key() {
+  // @@protoc_insertion_point(field_release:DIRECT_HELLO_REQ.var_key)
+  if (!_internal_has_var_key()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000001u;
+  return var_key_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void DIRECT_HELLO_REQ::set_allocated_var_key(std::string* var_key) {
+  if (var_key != nullptr) {
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  var_key_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_key);
+  // @@protoc_insertion_point(field_set_allocated:DIRECT_HELLO_REQ.var_key)
 }
 
 // -------------------------------------------------------------------
@@ -9242,8 +8495,6 @@ AV_FRAME_REQ::var_samples() const {
 #ifdef __GNUC__
   #pragma GCC diagnostic pop
 #endif  // __GNUC__
-// -------------------------------------------------------------------
-
 // -------------------------------------------------------------------
 
 // -------------------------------------------------------------------

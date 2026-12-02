@@ -130,8 +130,9 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 	std::string machineId = req.var_machine_id();
 	std::string machineModel = req.var_cam_name();
 	std::string ip = req.var_ip();
+	const int directPort = req.var_direct_port();
 
-	Hub::PostHttp([Client, dbQueueType, frontId, frontSid, loginGen, channel,
+	Hub::PostHttp([Client, dbQueueType, frontId, frontSid, loginGen, channel, directPort,
 		token = std::move(token),
 		machineId = std::move(machineId),
 		machineModel = std::move(machineModel),
@@ -160,7 +161,7 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			return;
 		}
 
-		Hub::PostDB(dbQueueType, [Client, dbQueueType, frontId, frontSid, loginGen, channel,
+		Hub::PostDB(dbQueueType, [Client, dbQueueType, frontId, frontSid, loginGen, channel, directPort,
 			token = std::move(token),
 			machineId = std::move(machineId),
 			machineModel = std::move(machineModel),
@@ -203,6 +204,7 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			pNewPlayer->m_Email = auth.email;
 			pNewPlayer->m_Token = token;
 			pNewPlayer->m_Ip = ip;
+			pNewPlayer->m_DirectPort = directPort;
 			pNewPlayer->m_PurchaseList = std::move(purchaselist);
 
 			// 해당 구글계정으로는 중복접속이 허용되지만 머신아이디가 동일한 것은 안된다 이전 것을 내보낸다.
@@ -244,95 +246,6 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 	});
 }
 
-// 로그인2: Google 인증 없이 var_id로 무조건 성공 처리 (2026-12-01)
-//  - 흐름: 대기 등록 → DB 워커에서 INDEX 새로 발급 → 플레이어 등록 → LOGIN_RES
-//  - DB INDEX는 로그인할 때마다 새로 발급한다 (ACCOUNT 컬렉션 조회/생성 없음).
-//    그래서 같은 id로 다시 로그인해도 이전 INDEX와 구매 목록(GetPurchaseList)은 이어지지 않는다.
-//  - 동일 machineId 의 기존 세션은 LOGIN_REQ와 똑같이 정리 후 CLIENT_KICK
-HUB_PACKET_NOLOGIN(LOGIN_REQ2)
-{
-	if (req.var_id().empty())
-		return;
-
-	const int dbQueueType = Client->GetMyDBTP();
-	const DWORD frontId = Client->GetId();
-	const uint64_t loginGen = PLAYERMGR.BeginPendingLogin(frontSid, frontId);
-	if (loginGen == 0)
-		return;
-
-	const int channel = 1;
-
-	Hub::PostDB(dbQueueType, [Client, dbQueueType, frontId, frontSid, loginGen, channel,
-		userId = req.var_id(),
-		machineId = req.var_machine_id(),
-		machineModel = req.var_cam_name(),
-		ip = req.var_ip()](MongoDB& db)
-	{
-		LOGIN_RES res;
-		if (Client == NULL || Client->GetConnected() == false || !PLAYERMGR.IsPendingLoginActive(frontSid, loginGen))
-		{
-			PLAYERMGR.CancelPendingLogin(frontSid, loginGen);
-			return;
-		}
-
-		// INDEX 새로 발급. 컬렉션이 비어 있으면 첫 호출이 0을 돌려줄 수 있어 한 번 더 받는다.
-		INT64 index = db.GetNextIndex();
-		if (index == 0)
-			index = db.GetNextIndex();
-
-		if (index <= 0)
-		{
-			PLAYERMGR.CancelPendingLogin(frontSid, loginGen);
-
-			res.set_var_code(DataBaseError);
-			REPLY(res);
-			return;
-		}
-
-		PlayerPtr pNewPlayer = PLAYERMGR.Create();
-		pNewPlayer->Initialize();
-		pNewPlayer->SetName(userId);
-		pNewPlayer->SetMachineName(machineModel);
-		pNewPlayer->SetMachineId(machineId);
-		pNewPlayer->SetFront(frontId);
-		pNewPlayer->SetFrontSid(frontSid);
-		pNewPlayer->SetDBIndex(static_cast<DWORD>(index));
-		pNewPlayer->SetPair(frontId);
-		pNewPlayer->m_AliveTime = GetTickCount();
-		pNewPlayer->m_Ip = ip;
-
-		// 머신아이디가 동일한 기존 세션은 내보낸다 (LOGIN_REQ와 동일)
-		PlayerPtr existClient;
-		if (!PLAYERMGR.CommitPendingLogin(frontSid, loginGen, pNewPlayer, existClient))
-			return;
-
-		if (existClient != NULL)
-		{
-			const DWORD existFrontId = existClient->GetFront();
-			const DWORD existFrontSid = existClient->GetFrontSid();
-			BLOG("2.Login2 Exist player %s and session close\n", machineId.c_str());
-
-			PLAYERMGR.CleanupPlayer(existClient, dbQueueType);
-
-			GSCLIENT_PTR pPair = SERVER.GetClient(existFrontId);
-			if (pPair != NULL)
-			{
-				CLIENT_KICK kick;
-				SEND_PROTO_BUFFER(kick, pPair, existFrontSid)
-			}
-		}
-
-		res.set_var_code(Success);
-		res.set_var_index(index);
-		res.set_var_name(userId);
-		res.set_var_machineid(machineId);
-		res.set_var_machinename(machineModel);
-		REPLY(res);
-
-		pNewPlayer->SetChannel(channel);
-	});
-}
-
 // 재접속: 새 플레이어 등록, 기존 동일 기기 세션 교체/정리
 HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 {
@@ -355,7 +268,8 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 	pNewPlayer->m_AliveTime = GetTickCount();
 	pNewPlayer->m_Email = req.var_email();
 	pNewPlayer->m_Token = req.var_token();
-	pNewPlayer->m_Ip = "";
+	pNewPlayer->m_Ip = req.var_ip();
+	pNewPlayer->m_DirectPort = req.var_direct_port();
 
 	std::vector<PlayerPtr> replaced;
 	PLAYERMGR.ReplacePlayer(frontSid, pNewPlayer, replaced);
@@ -388,6 +302,8 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 HUB_PACKET_NOLOGIN(CLIENT_LOGOUT_REQ)
 {
 	const int dbQueueType = Client ? Client->GetMyDBTP() : MSG_TYPE_DB_1;
+
+	HubDirect::Erase(frontSid);
 
 	auto removedPlayers = PLAYERMGR.LogoutByFrontSid(frontSid);
 	for (const auto& p : removedPlayers)

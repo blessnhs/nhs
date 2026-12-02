@@ -38,6 +38,11 @@ namespace CCA
             return string.Empty;
         }
 
+        public const string ServerHost = "blessnhs.iptime.org";
+
+        /// 서버(Front) 공인 IP. 서버와 같은 공유기 뒤에 있는 카메라의 공인 주소로도 쓴다 (DirectViewer)
+        public static volatile string ServerIp;
+
         private static DateTime check_time = new DateTime();
 
         private static DateTime notice_time = new DateTime();
@@ -48,7 +53,9 @@ namespace CCA
             {
                 //string ip = "192.168.0.9";
 
-                string ip = GetIPAddress("blessnhs.iptime.org");
+                string ip = GetIPAddress(ServerHost);
+                if (!string.IsNullOrEmpty(ip))
+                    ServerIp = ip;
 
                 client.StartClient3(ip, 20000);
 
@@ -68,17 +75,62 @@ namespace CCA
             }
         }
 
-        public static ConcurrentQueue<StreamWrapper> JpegStream = new ConcurrentQueue<StreamWrapper>();
-        public static ConcurrentQueue<StreamWrapper> AudioStream = new ConcurrentQueue<StreamWrapper>();
+        // (2026-12-02 삭제) JpegStream / AudioStream : 구버전 BITMAP_MESSAGE / AUDIO_MESSAGE 수신 큐
 
         public static ConcurrentQueue<StreamWrapper> Mpeg2Stream = new ConcurrentQueue<StreamWrapper>();
 
         // H.264 + AAC 스트림 (AV_FRAME_RES). Network/PacketHandlers.cs 에서 채우고 플랫폼 플레이어가 소비
         public static ConcurrentQueue<AV_FRAME_RES> AvQueue = new ConcurrentQueue<AV_FRAME_RES>();
 
+        /// 수신한 AV_FRAME_RES 를 재생 큐에 넣는다 (HUB 릴레이 / 다이렉트 공통)
+        static public void EnqueueAvFrame(AV_FRAME_RES res)
+        {
+            // 시청 화면이 없거나 플레이어가 멈춰 있으면 무한히 쌓이지 않게
+            if (AvQueue.Count > 600)
+            {
+                AV_FRAME_RES drop;
+                while (AvQueue.TryDequeue(out drop)) ;
+            }
+            AvQueue.Enqueue(res);
+        }
+
         /// 카메라 → 시청자(TargetPlayerId) 로 영상/음성 샘플 묶음 전송. 이미 압축된 데이터라 gzip 안 함
+        ///  - 다이렉트로 붙은 시청자: AV_FRAME_RES 를 직접 (DirectServer)
+        ///  - 나머지 / 다이렉트 전송 실패: 지금처럼 HUB 릴레이 (AV_FRAME_REQ)
         static public bool SendAvFrame(System.Collections.Generic.IList<AV_SAMPLE> samples, int width, int height, int rotation)
         {
+            long[] targets;
+            lock (TargetPlayerId)
+            {
+                if (TargetPlayerId.Count == 0)
+                    return false;
+                targets = TargetPlayerId.ToArray();
+            }
+
+            var relay = new List<long>(targets.Length);
+            byte[] directBytes = null;
+            foreach (var pid in targets)
+            {
+                if (DirectServer.HasPeer(pid))
+                {
+                    if (directBytes == null)
+                    {
+                        AV_FRAME_RES direct = new AV_FRAME_RES();
+                        direct.VarWidth = width;
+                        direct.VarHeight = height;
+                        direct.VarRotation = rotation;
+                        direct.VarSamples.Add(samples);
+                        directBytes = direct.ToByteArray();
+                    }
+                    if (DirectServer.Send(pid, directBytes))
+                        continue;
+                }
+                relay.Add(pid);
+            }
+
+            if (relay.Count == 0)
+                return true;
+
             if (client == null || client.socket == null || client.socket.Connected == false)
                 return false;
 
@@ -86,13 +138,7 @@ namespace CCA
             message.VarWidth = width;
             message.VarHeight = height;
             message.VarRotation = rotation;
-
-            lock (TargetPlayerId)
-            {
-                if (TargetPlayerId.Count == 0)
-                    return false;
-                message.VarToPlayerId.Add(TargetPlayerId);
-            }
+            message.VarToPlayerId.Add(relay);
             message.VarSamples.Add(samples);
 
             byte[] bytes = message.ToByteArray();
@@ -156,9 +202,8 @@ namespace CCA
                                 if (User.isSwitching == true)
                                     return;
 
-                                //게임서버에 한번도 로그인을 하지않으면 로그인시도한다. (구글 인증 없이 로컬 ID로 LOGIN_REQ2)
-                                //User.EnsureLocalLogin();
-                                if (!string.IsNullOrEmpty(User.Uid) && User.DBId == 0 )
+                                //구글 인증 성공하고 게임서버에 한번도 로그인을 하지않으면 로그인시도한다. (LOGIN_REQ, 서버가 토큰 검증)
+                                if (!string.IsNullOrEmpty(User.Uid) && !string.IsNullOrEmpty(User.Token) && User.DBId == 0 )
                                     NetProcess.SendLogin(User.Uid,User.Token);
                                 else if(User.DBId == 0)
                                 {
@@ -184,8 +229,7 @@ namespace CCA
                                 if (res.VarCode == ErrorCode.Success)
                                 {
                                     lock (TargetPlayerId) TargetPlayerId.Clear();
-                                    JpegStream = new ConcurrentQueue<StreamWrapper>();
-                                    AudioStream = new ConcurrentQueue<StreamWrapper>();
+                                    DirectServer.DropAll();
 
                                     User.LoginSuccess = true;
                                 }
@@ -218,8 +262,7 @@ namespace CCA
                                     SQLLiteDB.Upsert(res.VarName,"");
 
                                     lock (TargetPlayerId) TargetPlayerId.Clear();
-                                    JpegStream = new ConcurrentQueue<StreamWrapper>();
-                                    AudioStream = new ConcurrentQueue<StreamWrapper>();
+                                    DirectServer.DropAll();
 
                                    
                                 }   
@@ -331,6 +374,10 @@ namespace CCA
 
                                     lock (TargetPlayerId) { if (!TargetPlayerId.Contains(res.VarToPlayerId)) TargetPlayerId.Add(res.VarToPlayerId); }
 
+                                    // 이 시청자의 다이렉트 접속을 받을 준비 (HUB 가 준 일회용 키). 화면이 뜨기 전에 미리 대기 시작
+                                    DirectServer.Start();
+                                    DirectServer.AllowKey(res.VarDirectKey, res.VarToPlayerId);
+
                                     Device.BeginInvokeOnMainThread(() =>
                                     {
                                         if (PopupNavigation.Instance.PopupStack.Count == 0)
@@ -350,7 +397,13 @@ namespace CCA
                                 }
                                 else
                                 {
-                                    PopupNavigation.Instance.PushAsync(new CameraViewer(res.VarMachineId, res.VarToPlayerId,null));
+                                    // 카메라에 다이렉트 접속 시도 (백그라운드). 되면 다이렉트, 안 되면 지금처럼 릴레이 영상이 계속 온다
+                                    DirectViewer.Connect(res);
+
+                                    Device.BeginInvokeOnMainThread(() =>
+                                    {
+                                        PopupNavigation.Instance.PushAsync(new CameraViewer(res.VarMachineId, res.VarToPlayerId));
+                                    });
                                 }
                             }
                             break;
@@ -361,6 +414,7 @@ namespace CCA
                                 res = STOP_STREAM_RES.Parser.ParseFrom(data.Data);
 
                                 lock (TargetPlayerId) TargetPlayerId.Remove(res.VarToPlayerId);
+                                DirectServer.Drop(res.VarToPlayerId);
 
                             }
                             break;
@@ -429,35 +483,6 @@ namespace CCA
                             }
                             break;
 
-                        case (int)PROTOCOL.IdPktAudioMessageRes:
-                            {
-                                AUDIO_MESSAGE_RES res = new AUDIO_MESSAGE_RES();
-                                res = AUDIO_MESSAGE_RES.Parser.ParseFrom(data.Data);
-
-                                foreach (var msg in res.VarMessage)
-                                {
-                                    StreamWrapper wra = new StreamWrapper();
-                                    wra.stream = new MemoryStream(msg.ToByteArray());
-                                    wra.pos = res.VarPos;
-                                    AudioStream.Enqueue(wra);
-                                }
-                            }
-                            break;
-                        case (int)PROTOCOL.IdPktBitmapMessageRes:
-                            {
-                                BITMAP_MESSAGE_RES res = new BITMAP_MESSAGE_RES();
-                                res = BITMAP_MESSAGE_RES.Parser.ParseFrom(data.Data);
-
-                                foreach (var msg in res.VarMessage)
-                                {
-                                    StreamWrapper wra = new StreamWrapper();
-                                    wra.stream = new MemoryStream(msg.ToByteArray());
-                                    wra.width = res.VarWidth;
-                                    wra.height = res.VarHeight;
-                                    JpegStream.Enqueue(wra);
-                                }
-                            }
-                            break;
                         case (int)PROTOCOL.IdPktMpeg2TsMessageRes:
                             {
                                 MPEG2TS_MESSAGE_RES res = new MPEG2TS_MESSAGE_RES();
@@ -580,65 +605,6 @@ namespace CCA
 
        
 
-        static public void SendRoomBITMAPMessage(List<System.Net.Sockets.Socket> _Clients,ConcurrentQueue<System.IO.MemoryStream> list, int type, int width, int height)
-        {
-            {
-                BITMAP_MESSAGE_REQ message = new BITMAP_MESSAGE_REQ();
-                message.VarRoomNumber = User.CurrentChatViewNumber;
-                message.VarType = type;
-                message.VarWidth = width;
-                message.VarHeight = height;
-
-                foreach (var playerid in TargetPlayerId)
-                {
-                    message.VarToPlayerId.Add(playerid);
-                };
-
-                foreach (var msg in list)
-                {
-                    message.VarMessage.Add(ByteString.CopyFrom(msg.ToArray()));
-                };
-
-
-                foreach (var client in _Clients)
-                {
-                    if (client == null  || client.Connected == false)
-                        return;
-                    Client.WritePacket(client, (int)PROTOCOL.IdPktBitmapMessageReq, message.ToByteArray(), message.ToByteArray().Length);
-                }
-
-            }
-
-        }
-        static public void SendRoomBITMAPMessage(ConcurrentQueue<System.IO.MemoryStream> list, int type,int width,int height)
-        {
-
-            if (client == null || client.socket == null || client.socket.Connected == false)
-                return;
-            {
-                BITMAP_MESSAGE_REQ message = new BITMAP_MESSAGE_REQ();
-                message.VarRoomNumber = User.CurrentChatViewNumber;
-                message.VarType = type;
-                message.VarWidth = width;
-                message.VarHeight = height;
-
-                foreach (var playerid in TargetPlayerId)
-                {
-                    message.VarToPlayerId.Add(playerid);
-                };
-
-                foreach (var msg in list)
-                {
-                    message.VarMessage.Add(ByteString.CopyFrom(msg.ToArray()));
-                };
-
-
-                client.WritePacket((int)PROTOCOL.IdPktBitmapMessageReq, message.ToByteArray(), message.ToByteArray().Length);
-
-            }
-
-        }
-
         static public void SendMachineStatus(int battery)
         {
 
@@ -677,31 +643,6 @@ namespace CCA
 
         }
 
-        static public void SendAudioMessage(ConcurrentQueue<System.IO.MemoryStream> list)
-        {
-
-            if (client == null || client.socket == null || client.socket.Connected == false)
-                return;
-            {
-                AUDIO_MESSAGE_REQ message = new AUDIO_MESSAGE_REQ();
-                message.VarRoomNumber = User.CurrentChatViewNumber;
-
-                foreach (var playerid in TargetPlayerId)
-                {
-                    message.VarToPlayerId.Add(playerid);
-                };
-
-                foreach (var msg in list)
-                {
-                    message.VarMessage.Add(ByteString.CopyFrom(msg.ToArray()));
-                };
-
-                client.WritePacket((int)PROTOCOL.IdPktAudioMessageReq, message.ToByteArray(), message.ToByteArray().Length);
-
-            }
-
-        }
-
         static public void SendStopStream()
         {
 
@@ -716,30 +657,39 @@ namespace CCA
             }
         }
 
+        // 카메라 기능은 안드로이드만 있으므로 다이렉트 대기 포트도 안드로이드만 알린다 (0 = 다이렉트 미지원 → 시청자는 릴레이만)
+        static int DirectPortToReport()
+        {
+            return Device.RuntimePlatform == Device.Android ? DirectServer.Port : 0;
+        }
+
         static public void SendLogin(string uid,string token)
         {
             if (client == null || client.socket == null || client.socket.Connected == false)
                 return;
 
-            // LOGIN_REQ2: 구글 토큰 검증 없이 ID로 로그인 (HUB가 DB INDEX를 새로 발급, 응답은 LOGIN_RES)
-            if (string.IsNullOrEmpty(uid) || User.LoginSuccess == true)
+            // LOGIN_REQ: HUB가 구글 id_token 을 검증하고 구글 계정(sub) 기준 고정 DB INDEX 로 로그인
+            //  → 같은 구글 계정이면 어느 기기든 같은 INDEX = 등록 카메라 공유
+            if (string.IsNullOrEmpty(uid) || string.IsNullOrEmpty(token) || User.LoginSuccess == true)
                 return;
 
             var machineid = DependencyService.Get<MethodExt>().MachineId();
             string Model = DeviceInfo.Model;
 
-            var data = new LOGIN_REQ2
+            var data = new LOGIN_REQ
             {
-                VarId = uid,
+                VarUid = uid,
+                VarToken = token,
                 VarCamName = Model,
                 VarMachineId = machineid,
-                VarIp = client.IPCheck()
+                VarIp = client.LocalIp(),
+                VarDirectPort = DirectPortToReport()
             };
             using (MemoryStream stream = new MemoryStream())
             {
                 data.WriteTo(stream);
 
-                client.WritePacket((int)PROTOCOL.IdPktLoginReq2, stream.ToArray(), stream.ToArray().Length);
+                client.WritePacket((int)PROTOCOL.IdPktLoginReq, stream.ToArray(), stream.ToArray().Length);
             }
         }
 
@@ -1038,7 +988,9 @@ namespace CCA
                 VarEmail = email,
                 VarIndex = Index,
                 VarToken = token,
-                VarName = name
+                VarName = name,
+                VarIp = client.LocalIp(),
+                VarDirectPort = DirectPortToReport()
             };
 
             using (MemoryStream stream = new MemoryStream())

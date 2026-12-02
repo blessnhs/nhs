@@ -28,7 +28,6 @@ using Android.Gms.Auth;
 using Plugin.InAppBilling;
 using DependencyHelper.Droid;
 using Xamarin.Essentials;
-using rtaNetworking.Streaming;
 
 namespace CCA.Droid
 {
@@ -36,20 +35,18 @@ namespace CCA.Droid
     [Activity(Label = "CCA", Icon = "@mipmap/icon", Theme = "@style/MainTheme", MainLauncher = true, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize, ScreenOrientation = ScreenOrientation.UserPortrait)]
     public class MainActivity : global::Xamarin.Forms.Platform.Android.FormsAppCompatActivity
     {
-        static WakeLock lockctl;
-        static WifiManager.WifiLock lockwifi;
+        // (2026-12-02 제거) CPU/WiFi WakeLock: 앱은 KeepScreenOn 으로 항상 화면이 켜진 포그라운드에서만
+        // 카메라를 쓸 수 있으므로(안드로이드 9+ 백그라운드 카메라 금지) 화면 꺼짐 대비 락은 배터리만 소모했다.
+        // 또 static 재할당 시 이전 락이 해제되지 않고 남는 문제도 있었다.
 
         public static Context context;
         public static MainActivity activity;
 
         public static int BatteryLevel;
 
-        Intent startServiceIntent;
-        Intent stopServiceIntent;
-        bool isStarted = false;
-
-
-        public static ImageStreamingServer server = new ImageStreamingServer();
+        // (2026-12-02 제거) ServiceCamera 포그라운드 서비스: 알림만 띄우고 하는 일이 없었음 (runnable 비어 있음).
+        // (2026-12-02 제거) ImageStreamingServer(HTTP 1801 MJPEG): P2P 시청 코드는 주석 처리되어 쓰이지 않고,
+        //                  인증 없이 같은 망의 누구나 카메라를 볼 수 있는 리슨 스레드만 상시 돌고 있었음.
 
 
         protected override void OnCreate(Bundle savedInstanceState)
@@ -58,15 +55,8 @@ namespace CCA.Droid
             {
                 base.OnCreate(savedInstanceState);
 
-                if (savedInstanceState != null)
-                {
-                    isStarted = savedInstanceState.GetBoolean(Constants.SERVICE_STARTED_KEY, false);
-                }
-
                 context = this;
                 activity = this;
-
-                server?.Start(1801);
 
                 Window?.AddFlags(WindowManagerFlags.KeepScreenOn |
                  WindowManagerFlags.DismissKeyguard |
@@ -93,13 +83,9 @@ namespace CCA.Droid
 
                 MobileAds.Initialize(ApplicationContext, /*"YOUR ANDROID APP ID HERE"*/"ca-app-pub-9541028236702321~7685624496");
 
-                UnlockCPU_WIFI();
-
                 RequestPermissionsManually();
 
                 BatteryCheckReg();
-
-                CreateService();
 
                 DeviceDisplay.KeepScreenOn = true;
             }
@@ -190,7 +176,7 @@ namespace CCA.Droid
 
                 GoogleApiClient.Connect();
 
-                // [LOGIN_REQ2] 구글 로그인 대신 로컬 ID로 바로 접속 (2026-12-01)
+                // 구글 로그인 → ProcessSignInResult 에서 Uid/Token 설정 → VERSION_RES 에서 LOGIN_REQ
                 LoadApplication(new App());
                 GoogleSignIn();
             }
@@ -215,29 +201,22 @@ namespace CCA.Droid
             }
         }
 
-        // [LOGIN_REQ2] 구글 로그인 없이 로컬 ID로 서버 접속을 시작한다.
-        // ID 준비(User.EnsureLocalLogin) 후 네트워크 스레드를 활성화하면
-        // VERSION_RES 처리에서 LOGIN_REQ2를 보낸다.
-        public void StartLocalLogin()
+        // 로그아웃: 소켓을 끊고 구글 계정 선택 화면을 다시 띄운다 (다른 구글 계정으로 전환 가능)
+        public void GoolgeLogout()
         {
             try
             {
-                User.EnsureLocalLogin();
-                User.isSwitching = false;
-                NetProcess.IsActivate = true;
+                NetProcess.client.ClearSocket();
+
+                FirebaseAuth_?.SignOut();
+                Auth.GoogleSignInApi.SignOut(GoogleApiClient);
+                Intent signInIntent = Auth.GoogleSignInApi.GetSignInIntent(GoogleApiClient);
+                StartActivityForResult(signInIntent, SignInRequestCode);
             }
             catch (Exception ex)
             {
                 Method_Android.NotificationException(ex);
             }
-        }
-
-        // [LOGIN_REQ2] 로그아웃: 구글 계정 선택 화면 없이 소켓만 끊는다.
-        // 연결이 끊기면 LoginSuccess=false가 되고, 재접속 후 VERSION_RES에서 같은 로컬 ID로 다시 로그인한다.
-        // (이전: Firebase/Google SignOut 후 계정 선택 화면 표시)
-        public void GoolgeLogout()
-        {
-            NetProcess.client.ClearSocket();
         }
 
         protected override void OnActivityResult(int requestCode, Result resultCode, Intent data)
@@ -305,17 +284,6 @@ namespace CCA.Droid
             base.OnDestroy();
 
             FirebaseAuth_?.SignOut();
-
-            lockctl?.Release();
-            lockctl = null;
-            lockwifi?.Release();
-            lockwifi = null;
-
-            //           NetProcess.SendStopStream();
-
-            EndService();
-
-            server?.Stop();
         }
 
         async void ProcessSignInResult(Intent data)
@@ -332,7 +300,7 @@ namespace CCA.Droid
                 {
                     AuthCredential credential = GoogleAuthProvider.GetCredential(signInResult.SignInAccount.IdToken, null);
 
-                    User.ProfileUrl = signInResult.SignInAccount.PhotoUrl.ToString();
+                    User.ProfileUrl = signInResult.SignInAccount.PhotoUrl?.ToString();   // 프로필 사진 없는 계정은 null
 
                     User.Uid = signInResult.SignInAccount.Id;
                     User.Token = signInResult.SignInAccount.IdToken;
@@ -353,25 +321,6 @@ namespace CCA.Droid
             {
                 Method_Android.NotificationException(ex);
             }
-        }
-
-        private void UnlockCPU_WIFI()
-        {
-            //cpu가 저절전 모드로 들어가지 않게한다.
-            lockctl = ((PowerManager)GetSystemService(Android.Content.Context.PowerService)).NewWakeLock(
-               WakeLockFlags.Partial, "tag"); //cpu 항상 on 저절전 모드 해제 화면은 꺼짐 키보드 꺼짐
-
-            if (lockctl == null)
-                return;
-
-            lockctl.Acquire();
-
-            //와이파이가 저절전 모드로 들어가지 않게한다.
-            WifiManager wifi = ((WifiManager)GetSystemService(Android.Content.Context.WifiService));
-
-            lockwifi = wifi?.CreateWifiLock(Android.Net.WifiMode.Full, "wifilock");
-            lockwifi?.SetReferenceCounted(true);
-            lockwifi?.Acquire();
         }
 
         List<string> _permission = new List<string>();
@@ -444,38 +393,12 @@ namespace CCA.Droid
 
                 GoogleApiClient.Connect();
 
-                // [LOGIN_REQ2] 구글 로그인 대신 로컬 ID로 바로 접속 (2026-12-01)
                 LoadApplication(new App());
-                StartLocalLogin();
+                GoogleSignIn();
 
             }
         }
 
-
-        private void CreateService()
-        {
-            startServiceIntent = new Intent(this, typeof(ServiceCamera));
-            startServiceIntent.SetAction(Constants.ACTION_START_SERVICE);
-
-            stopServiceIntent = new Intent(this, typeof(ServiceCamera));
-            stopServiceIntent.SetAction(Constants.ACTION_STOP_SERVICE);
-
-            if (Build.VERSION.SdkInt >= Android.OS.BuildVersionCodes.O)
-            {
-                StartForegroundService(startServiceIntent);
-            }
-            else
-            {
-                StartService(startServiceIntent);
-            }
-
-        }
-
-        private void EndService()
-        {
-            StopService(stopServiceIntent);
-
-        }
 
     }
 }

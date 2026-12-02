@@ -21,19 +21,8 @@ message LOGIN_REQ
     required string     var_machine_id        = 5;	
 
     required string     var_ip        = 6;	
-}
 
-// 구글 인증 없이 ID로 로그인. 응답은 LOGIN_RES (HUB에서 DB INDEX 새로 발급)
-message LOGIN_REQ2
-{
-    optional PROTOCOL   id                  = 1 [default = ID_PKT_LOGIN_REQ2 ];
-
-    required string  var_id                = 2;
-
-    required string     var_cam_name = 4;
-    required string     var_machine_id        = 5;	
-
-    required string     var_ip        = 6;	
+    optional int32      var_direct_port      = 7;	// 카메라 다이렉트 접속 대기 포트 (0 = 미지원)
 }
 
 message CREATE_ROOM_REQ
@@ -76,25 +65,7 @@ message NOTICE_REQ
     optional PROTOCOL   id                        = 1 [default = ID_PKT_NOTICE_REQ    ];
 }
 
-//등록된 카메라가 전송요청한 유저에게 전송
-message BITMAP_MESSAGE_REQ
-{
-    optional PROTOCOL   id                  = 1 [default = ID_PKT_BITMAP_MESSAGE_REQ ];
-    repeated bytes     var_message         = 2;
-    required int32       var_room_number        = 3;	
-    required int32       var_type        = 4;	
-    repeated int64       var_to_player_id   = 5;
-    required int32       var_width        = 6;	
-    required int32       var_height        = 7;	
-}
-//등록된 카메라가 전송요청한 유저에게 전송
-message AUDIO_MESSAGE_REQ
-{
-    optional PROTOCOL   id                  = 1 [default = ID_PKT_AUDIO_MESSAGE_REQ ];
-    repeated bytes     var_message         = 2;
-    required int32       var_room_number        = 3;
-    repeated int64       var_to_player_id   = 4;
-}
+// (2026-12-02 삭제) BITMAP_MESSAGE_REQ / AUDIO_MESSAGE_REQ : 구버전 JPEG/PCM 스트림. AV_FRAME_REQ 로 대체
 
 //등록된 카메라에게 해당유저에게 전송 중지를 보낸다. 
 message STOP_STREAM_REQ
@@ -208,7 +179,23 @@ message RECONNECT_REQ
     required string     var_email        = 6;
  required string     var_name        = 7;
 
+    optional string     var_ip               = 8;	// 사설(로컬) IP
+    optional int32      var_direct_port      = 9;	// 카메라 다이렉트 접속 대기 포트 (0 = 미지원)
 
+}
+
+// Front → HUB 내부 전용. Front 가 LOGIN_REQ / RECONNECT_REQ 를 넘기기 직전에 보낸다 (Reserve2 = frontSid)
+message CLIENT_ADDR_NTY
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_CLIENT_ADDR_NTY ];
+    optional string     var_public_ip       = 2;
+}
+
+// 시청자 앱 → 카메라 앱 다이렉트 TCP 연결 직후 첫 패킷. var_key 는 HUB 가 CAMERA_WAKE_UP_RES 로 양쪽에 준 일회용 키
+message DIRECT_HELLO_REQ
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_DIRECT_HELLO_REQ ];
+    optional string     var_key             = 2;
 }
 
 message AV_FRAME_REQ

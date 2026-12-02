@@ -25,39 +25,16 @@ namespace CCA
         //보상광고
         iAd_RewardVideoView rewardVideo;
 
-        long startMemory = 0;
-
         public MainPage()
         {
             InitializeComponent();
 
             NetworkProcess();
 
-            startMemory = Process.GetCurrentProcess().VirtualMemorySize64;
-
             iIterstitia = DependencyService.Get<iAd_IterstitialView>();
             rewardVideo = DependencyService.Get<iAd_RewardVideoView>();
 
-
-            //memory usage check
-            Device.StartTimer(TimeSpan.FromSeconds(3), () =>
-            {
-                //Process pro = Process.GetCurrentProcess(); // 현재 프로세스 사용량
-
-                //long memory = 0;
-
-                //memory = pro.VirtualMemorySize64;
-
-
-                //Device.BeginInvokeOnMainThread(() =>
-                //{
-
-                //    Noti.Text = (startMemory/1024).ToString() + "_" + (memory / 1024).ToString();
-
-                //});
-
-                return true; // return true to repeat counting, false to stop timer
-            });
+            // (2026-12-02 제거) 3초마다 도는 메모리 체크 타이머: 본문이 전부 주석이라 아무 일도 안 했음
         }
 
         protected override bool OnBackButtonPressed()
@@ -79,12 +56,24 @@ namespace CCA
                     {
                         try
                         {
+                            // 구글 로그인 전: 예전엔 sleep 없이 continue 해서 CPU 한 코어를 100% 점유했다
                             if (NetProcess.IsActivate == false)
+                            {
+                                Thread.Sleep(500);
                                 continue;
+                            }
 
                             NetProcess.start();
-                            NetProcess.client.PacketRecvSync();
-                            NetProcess.Loop();
+
+                            // 접속 중이면 쉬지 않고 받는다. (예전: 받을 때마다 500ms sleep → 영상이 0.5초 단위로 몰려오고
+                            //  수신 버퍼가 차서 서버 쪽에 계속 쌓여 지연이 점점 늘었다)
+                            // PacketRecvSync 는 데이터가 없으면 최대 200ms 기다렸다 돌아온다 (Poll) → 대기 중 CPU 거의 0
+                            if (NetProcess.client.socket != null && NetProcess.client.socket.Connected)
+                            {
+                                NetProcess.client.PacketRecvSync();
+                                NetProcess.Loop();
+                                continue;
+                            }
                         }
                         catch (Exception e)
                         {

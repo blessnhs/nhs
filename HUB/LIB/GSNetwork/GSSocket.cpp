@@ -138,6 +138,10 @@ BOOL GSSocket::UpdateAcceptContext(SOCKET listenSocket)
 		reinterpret_cast<const char*>(&listenSocket), sizeof(listenSocket)) == SOCKET_ERROR)
 		return FALSE;
 
+	// AcceptEx 로 받은 소켓은 accept 컨텍스트 갱신 뒤에 Nagle 을 끈다 (클라이언트/Front 접속 쪽, 영상 릴레이 지연 방지)
+	BOOL NoDelay = TRUE;
+	setsockopt(m_Socket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&NoDelay), sizeof(NoDelay));
+
 	return TRUE;
 }
 

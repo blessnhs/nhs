@@ -3,11 +3,64 @@
 
 // =====================================================================
 // 카메라 / 스트림 패킷
-//   AV_FRAME(H.264+AAC), BITMAP(JPEG, 구버전), AUDIO, CAMERA_WAKE_UP / CONTROL / LIST / REG / DEL,
+//   CLIENT_ADDR_NTY(다이렉트 연결 주소), AV_FRAME(H.264+AAC), CAMERA_WAKE_UP / CONTROL / LIST / REG / DEL,
 //   STOP_STREAM, MACHINE_STATUS
 // =====================================================================
 
 using namespace google;
+
+#include <mutex>
+#include <random>
+#include <unordered_map>
+
+// =====================================================================
+// 다이렉트 연결 (시청자 앱 → 카메라 앱 TCP 직접 접속) 주소 안내
+//   - 카메라의 사설 IP / 대기 포트 : 클라이언트가 LOGIN_REQ / RECONNECT_REQ 로 보고 (Player::m_Ip, m_DirectPort)
+//   - 카메라의 공인 IP             : HUB 는 Front 연결만 보이므로 Front 가 CLIENT_ADDR_NTY 로 알려줌 (frontSid 별 저장)
+//   - CAMERA_WAKE_UP 때 일회용 키를 만들어 카메라/시청자 양쪽에 준다. 카메라는 이 키를 가진 접속만 받는다.
+//   - 다이렉트 접속에 실패하면 지금처럼 AV_FRAME_REQ HUB 릴레이 (카메라가 시청자별로 자동 선택)
+// =====================================================================
+namespace
+{
+	std::mutex g_publicIpLock;
+	std::unordered_map<DWORD, std::string> g_publicIp;
+
+	std::string MakeDirectKey()
+	{
+		static thread_local std::mt19937_64 rng{ std::random_device{}() ^ (static_cast<uint64_t>(GetTickCount64()) << 20) };
+		char buf[40];
+		sprintf_s(buf, "%016llx%016llx", static_cast<unsigned long long>(rng()), static_cast<unsigned long long>(rng()));
+		return buf;
+	}
+}
+
+namespace HubDirect
+{
+	void SetPublicIp(DWORD frontSid, const std::string& ip)
+	{
+		std::lock_guard<std::mutex> g(g_publicIpLock);
+		g_publicIp[frontSid] = ip;
+	}
+
+	std::string GetPublicIp(DWORD frontSid)
+	{
+		std::lock_guard<std::mutex> g(g_publicIpLock);
+		auto it = g_publicIp.find(frontSid);
+		return it != g_publicIp.end() ? it->second : std::string();
+	}
+
+	void Erase(DWORD frontSid)
+	{
+		std::lock_guard<std::mutex> g(g_publicIpLock);
+		g_publicIp.erase(frontSid);
+	}
+}
+
+// Front → HUB 내부 알림: 클라이언트 공인 IP. (클라이언트가 직접 보낸 것은 Front 가 차단한다)
+HUB_PACKET_NOLOGIN(CLIENT_ADDR_NTY)
+{
+	HubDirect::SetPublicIp(frontSid, req.var_public_ip());
+}
 
 // 카메라 → 시청자 H.264 + AAC 스트림 릴레이.
 // 이미 압축된 데이터라 gzip 하지 않는다 (WritePacket 은 760 바이트 초과 시 gzip 함).
@@ -27,7 +80,7 @@ HUB_PACKET(AV_FRAME_REQ)
 		PlayerPtr pTarget = PLAYERMGR.Search(pid);
 		if (pTarget == NULL)
 		{
-			// 시청자가 나갔으면 카메라에게 중지 요청 (BITMAP 경로와 동일)
+			// 시청자가 나갔으면 카메라에게 중지 요청
 			STOP_STREAM_RES stop;
 			stop.set_var_code(Success);
 			stop.set_var_to_player_id(pid);
@@ -44,66 +97,43 @@ HUB_PACKET(AV_FRAME_REQ)
 	}
 }
 
-// 구버전 JPEG 영상 릴레이. 대상이 없으면 송신자에게 STOP_STREAM_RES
-HUB_PACKET(BITMAP_MESSAGE_REQ)
-{
-	BITMAP_MESSAGE_RES res;
-	res.set_var_name(pPlayer->GetMachineName());
-	res.set_var_width(req.var_width());
-	res.set_var_height(req.var_height());
+// (2026-12-02 삭제) BITMAP_MESSAGE_REQ / AUDIO_MESSAGE_REQ 릴레이 — 구버전 JPEG/PCM 스트림. 이제 들어와도 무시됨
 
-	for (const auto& msg : req.var_message())
-		res.add_var_message(msg);
-
-	for (const auto pid : req.var_to_player_id())
-	{
-		PlayerPtr pTarget = PLAYERMGR.Search(pid);
-		if (pTarget != NULL)
-		{
-			SEND_TO_PLAYER(res, pTarget)
-		}
-		else
-		{
-			// 없으면 중지 요청
-			STOP_STREAM_RES stop;
-			stop.set_var_code(Success);
-			stop.set_var_to_player_id(pid);
-			REPLY(stop);
-		}
-	}
-}
-
-// 구버전 PCM 음성 릴레이
-HUB_PACKET(AUDIO_MESSAGE_REQ)
-{
-	AUDIO_MESSAGE_RES res;
-
-	for (const auto& msg : req.var_message())
-		res.add_var_message(msg);
-
-	res.set_var_name(pPlayer->m_Account.GetName());
-
-	for (const auto pid : req.var_to_player_id())
-		SEND_TO_PLAYER(res, PLAYERMGR.Search(pid))
-}
-
-// 카메라 기동: 대상 카메라와 요청자 양쪽에 전달
+// 카메라 기동: 대상 카메라와 요청자 양쪽에 전달 + 다이렉트 연결 정보
 HUB_PACKET(CAMERA_WAKE_UP_REQ)
 {
 	PlayerPtr pTarget = PLAYERMGR.Search(req.var_to_player_id());
 	if (pTarget == NULL)
 		return;
 
+	// 같은 구글 계정(DB INDEX)의 카메라만 볼 수 있다. (카메라 주소를 알려주므로 반드시 확인)
+	if (pTarget->GetDBIndex() != pPlayer->GetDBIndex())
+	{
+		static std::atomic<unsigned long> s_deny{0};
+		HubPacket::LogLimited(s_deny, "[HubPacket] %s other account camera id=%u frontSid=%lu (count=%lu)\n",
+			"CAMERA_WAKE_UP_REQ", static_cast<unsigned>(req.var_to_player_id()), frontSid);
+		return;
+	}
+
+	const std::string key = MakeDirectKey();
+
 	CAMERA_WAKE_UP_RES res;
 	res.set_var_machine_id(req.var_machine_id());
 	res.set_var_type(req.var_type());
+	res.set_var_direct_key(key);
 
-	// 요청을 받은 대상 (카메라)
+	// 요청을 받은 대상 (카메라): 키만 준다. 이 키로 들어오는 시청자(var_to_player_id)의 다이렉트 접속을 허용
 	res.set_var_to_player_id(pPlayer->GetId());
 	SEND_TO_PLAYER(res, pTarget)
 
-	// 요청한 대상: 뷰어 창을 띄울 타이밍
+	// 요청한 대상: 뷰어 창을 띄울 타이밍 + 카메라 주소. 다이렉트 접속을 시도하고 안 되면 릴레이로 계속 받는다
 	res.set_var_to_player_id(pTarget->GetId());
+	if (pTarget->m_DirectPort > 0)
+	{
+		res.set_var_direct_port(pTarget->m_DirectPort);
+		res.set_var_direct_local_ip(pTarget->m_Ip);
+		res.set_var_direct_public_ip(HubDirect::GetPublicIp(pTarget->GetFrontSid()));
+	}
 	REPLY(res);
 }
 

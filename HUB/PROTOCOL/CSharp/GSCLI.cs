@@ -52,67 +52,64 @@ public static partial class GSCLIReflection {
           "CHZhcl9jb2RlGAIgASgOMgouRXJyb3JDb2RlEiIKDHZhcl9tZXNzYWdlcxgD",
           "IAMoCzIMLlJvb21NZXNzYWdlEhcKD3Zhcl9yb29tX251bWJlchgEIAEoBSJV",
           "CgpOT1RJQ0VfUkVTEigKAmlkGAEgASgOMgkuUFJPVE9DT0w6EUlEX1BLVF9O",
-          "T1RJQ0VfUkVTEh0KCHZhcl9saXN0GAIgAygLMgsuTm90aWZ5SW5mbyKyAQoS",
-          "QklUTUFQX01FU1NBR0VfUkVTEjAKAmlkGAEgASgOMgkuUFJPVE9DT0w6GUlE",
-          "X1BLVF9CSVRNQVBfTUVTU0FHRV9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5F",
-          "cnJvckNvZGUSEwoLdmFyX21lc3NhZ2UYAyADKAwSEAoIdmFyX25hbWUYBCAB",
-          "KAwSEQoJdmFyX3dpZHRoGAUgASgFEhIKCnZhcl9oZWlnaHQYBiABKAUimgEK",
-          "EUFVRElPX01FU1NBR0VfUkVTEi8KAmlkGAEgASgOMgkuUFJPVE9DT0w6GElE",
-          "X1BLVF9BVURJT19NRVNTQUdFX1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVy",
-          "cm9yQ29kZRITCgt2YXJfbWVzc2FnZRgDIAMoDBIQCgh2YXJfbmFtZRgEIAEo",
-          "DBIPCgd2YXJfcG9zGAUgASgFIn0KEFBSQVlfTUVTU0FHRV9SRVMSLgoCaWQY",
-          "ASABKA4yCS5QUk9UT0NPTDoXSURfUEtUX1BSQVlfTUVTU0FHRV9SRVMSHAoI",
-          "dmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSGwoIdmFyX2xpc3QYAyADKAsy",
-          "CS5QcmF5SW5mbyKPAQoUUFJBWV9NRVNTQUdFX1JFR19SRVMSMgoCaWQYASAB",
-          "KA4yCS5QUk9UT0NPTDobSURfUEtUX1BSQVlfTUVTU0FHRV9SRUdfUkVTEhwK",
+          "T1RJQ0VfUkVTEh0KCHZhcl9saXN0GAIgAygLMgsuTm90aWZ5SW5mbyJ9ChBQ",
+          "UkFZX01FU1NBR0VfUkVTEi4KAmlkGAEgASgOMgkuUFJPVE9DT0w6F0lEX1BL",
+          "VF9QUkFZX01FU1NBR0VfUkVTEhwKCHZhcl9jb2RlGAIgASgOMgouRXJyb3JD",
+          "b2RlEhsKCHZhcl9saXN0GAMgAygLMgkuUHJheUluZm8ijwEKFFBSQVlfTUVT",
+          "U0FHRV9SRUdfUkVTEjIKAmlkGAEgASgOMgkuUFJPVE9DT0w6G0lEX1BLVF9Q",
+          "UkFZX01FU1NBR0VfUkVHX1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9y",
+          "Q29kZRITCgt2YXJfbWVzc2FnZRgDIAEoCRIQCgh2YXJfdGltZRgEIAEoCSJO",
+          "CgdRTkFfUkVTEiUKAmlkGAEgASgOMgkuUFJPVE9DT0w6DklEX1BLVF9RTkFf",
+          "UkVTEhwKCHZhcl9jb2RlGAIgASgOMgouRXJyb3JDb2RlIncKDU1BSUxfTElT",
+          "VF9SRVMSKwoCaWQYASABKA4yCS5QUk9UT0NPTDoUSURfUEtUX01BSUxfTElT",
+          "VF9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSGwoIdmFyX2xp",
+          "c3QYAyADKAsyCS5NYWlsSW5mbyJOCgdSRUdfUkVTEiUKAmlkGAEgASgOMgku",
+          "UFJPVE9DT0w6DklEX1BLVF9SRUdfUkVTEhwKCHZhcl9jb2RlGAIgASgOMgou",
+          "RXJyb3JDb2RlImIKEUNMSUVOVF9MT0dPVVRfUkVTEi8KAmlkGAEgASgOMgku",
+          "UFJPVE9DT0w6GElEX1BLVF9DTElFTlRfTE9HT1VUX1JFUxIcCgh2YXJfY29k",
+          "ZRgCIAEoDjIKLkVycm9yQ29kZSJFCgtDTElFTlRfS0lDSxIpCgJpZBgBIAEo",
+          "DjIJLlBST1RPQ09MOhJJRF9QS1RfQ0xJRU5UX0tJQ0sSCwoDc2lkGAIgASgF",
+          "IrkBChJDQU1FUkFfQ09OVFJPTF9SRVMSMAoCaWQYASABKA4yCS5QUk9UT0NP",
+          "TDoZSURfUEtUX0NBTUVSQV9DT05UUk9MX1JFUxIcCgh2YXJfY29kZRgCIAEo",
+          "DjIKLkVycm9yQ29kZRIkCgh2YXJfdHlwZRgDIAEoDjISLkNhbWVyYUNvbnRy",
+          "b2xUeXBlEhYKDnZhcl9tYWNoaW5lX2lkGAQgASgJEhUKDXZhcl9wbGF5ZXJf",
+          "aWQYBSABKAMijwIKEkNBTUVSQV9XQUtFX1VQX1JFUxIwCgJpZBgBIAEoDjIJ",
+          "LlBST1RPQ09MOhlJRF9QS1RfQ0FNRVJBX1dBS0VfVVBfUkVTEhAKCHZhcl90",
+          "eXBlGAIgASgFEhcKD3Zhcl9yb29tX251bWJlchgDIAEoBRIYChB2YXJfdG9f",
+          "cGxheWVyX2lkGAQgASgFEhYKDnZhcl9tYWNoaW5lX2lkGAUgASgJEhsKE3Zh",
+          "cl9kaXJlY3RfbG9jYWxfaXAYBiABKAkSHAoUdmFyX2RpcmVjdF9wdWJsaWNf",
+          "aXAYByABKAkSFwoPdmFyX2RpcmVjdF9wb3J0GAggASgFEhYKDnZhcl9kaXJl",
+          "Y3Rfa2V5GAkgASgJIo0BChNNUEVHMlRTX01FU1NBR0VfUkVTEjEKAmlkGAEg",
+          "ASgOMgkuUFJPVE9DT0w6GklEX1BLVF9NUEVHMlRTX01FU1NBR0VfUkVTEhwK",
           "CHZhcl9jb2RlGAIgASgOMgouRXJyb3JDb2RlEhMKC3Zhcl9tZXNzYWdlGAMg",
-          "ASgJEhAKCHZhcl90aW1lGAQgASgJIk4KB1FOQV9SRVMSJQoCaWQYASABKA4y",
-          "CS5QUk9UT0NPTDoOSURfUEtUX1FOQV9SRVMSHAoIdmFyX2NvZGUYAiABKA4y",
-          "Ci5FcnJvckNvZGUidwoNTUFJTF9MSVNUX1JFUxIrCgJpZBgBIAEoDjIJLlBS",
-          "T1RPQ09MOhRJRF9QS1RfTUFJTF9MSVNUX1JFUxIcCgh2YXJfY29kZRgCIAEo",
-          "DjIKLkVycm9yQ29kZRIbCgh2YXJfbGlzdBgDIAMoCzIJLk1haWxJbmZvIk4K",
-          "B1JFR19SRVMSJQoCaWQYASABKA4yCS5QUk9UT0NPTDoOSURfUEtUX1JFR19S",
-          "RVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUiYgoRQ0xJRU5UX0xP",
-          "R09VVF9SRVMSLwoCaWQYASABKA4yCS5QUk9UT0NPTDoYSURfUEtUX0NMSUVO",
-          "VF9MT0dPVVRfUkVTEhwKCHZhcl9jb2RlGAIgASgOMgouRXJyb3JDb2RlIkUK",
-          "C0NMSUVOVF9LSUNLEikKAmlkGAEgASgOMgkuUFJPVE9DT0w6EklEX1BLVF9D",
-          "TElFTlRfS0lDSxILCgNzaWQYAiABKAUiuQEKEkNBTUVSQV9DT05UUk9MX1JF",
-          "UxIwCgJpZBgBIAEoDjIJLlBST1RPQ09MOhlJRF9QS1RfQ0FNRVJBX0NPTlRS",
-          "T0xfUkVTEhwKCHZhcl9jb2RlGAIgASgOMgouRXJyb3JDb2RlEiQKCHZhcl90",
-          "eXBlGAMgASgOMhIuQ2FtZXJhQ29udHJvbFR5cGUSFgoOdmFyX21hY2hpbmVf",
-          "aWQYBCABKAkSFQoNdmFyX3BsYXllcl9pZBgFIAEoAyKjAQoSQ0FNRVJBX1dB",
-          "S0VfVVBfUkVTEjAKAmlkGAEgASgOMgkuUFJPVE9DT0w6GUlEX1BLVF9DQU1F",
-          "UkFfV0FLRV9VUF9SRVMSEAoIdmFyX3R5cGUYAiABKAUSFwoPdmFyX3Jvb21f",
-          "bnVtYmVyGAMgASgFEhgKEHZhcl90b19wbGF5ZXJfaWQYBCABKAUSFgoOdmFy",
-          "X21hY2hpbmVfaWQYBSABKAkijQEKE01QRUcyVFNfTUVTU0FHRV9SRVMSMQoC",
-          "aWQYASABKA4yCS5QUk9UT0NPTDoaSURfUEtUX01QRUcyVFNfTUVTU0FHRV9S",
-          "RVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSEwoLdmFyX21lc3Nh",
-          "Z2UYAyADKAwSEAoIdmFyX3R5cGUYBCABKAUiigEKDlJFR19DQU1FUkFfUkVT",
-          "EiwKAmlkGAEgASgOMgkuUFJPVE9DT0w6FUlEX1BLVF9SRUdfQ0FNRVJBX1JF",
-          "UxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9yQ29kZRIUCgx2YXJfY2FtX25h",
-          "bWUYAyABKAkSFgoOdmFyX21hY2hpbmVfaWQYBCABKAkieAoPU1RPUF9TVFJF",
-          "QU1fUkVTEi0KAmlkGAEgASgOMgkuUFJPVE9DT0w6FklEX1BLVF9TVE9QX1NU",
-          "UkVBTV9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSGAoQdmFy",
-          "X3RvX3BsYXllcl9pZBgDIAEoAyKWAQoPQ0FNRVJBX0xJU1RfUkVTEi0KAmlk",
-          "GAEgASgOMgkuUFJPVE9DT0w6FklEX1BLVF9DQU1FUkFfTElTVF9SRVMSHAoI",
-          "dmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSHwoKdmFyX2NhbWVyYRgDIAMo",
-          "CzILLkNhbWVyYUluZm8SFQoNdmFyX3BsYXllcl9pZBgEIAEoAyJ5ChJNQUNI",
-          "SU5FX1NUQVRVU19SRVMSMAoCaWQYASABKA4yCS5QUk9UT0NPTDoZSURfUEtU",
-          "X01BQ0hJTkVfU1RBVFVTX1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9y",
-          "Q29kZRITCgt2YXJfYmF0dGVyeRgDIAEoBSKZAQoTVkVSSUZZX1BVUkNIQVNF",
-          "X1JFUxIxCgJpZBgBIAEoDjIJLlBST1RPQ09MOhpJRF9QS1RfVkVSSUZZX1BV",
-          "UkNIQVNFX1JFUxIYChB2YXJfcGFja2FnZV9uYW1lGAIgASgJEhcKD3Zhcl9w",
-          "dXJjaGFzZV9pZBgDIAEoCRIcCgh2YXJfY29kZRgEIAEoDjIKLkVycm9yQ29k",
-          "ZSJ0Cg5ERUxfQ0FNRVJBX1JFUxIsCgJpZBgBIAEoDjIJLlBST1RPQ09MOhVJ",
-          "RF9QS1RfREVMX0NBTUVSQV9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJv",
-          "ckNvZGUSFgoOdmFyX21hY2hpbmVfaWQYAyABKAkibQoNUkVDT05ORUNUX1JF",
-          "UxIrCgJpZBgBIAEoDjIJLlBST1RPQ09MOhRJRF9QS1RfUkVDT05ORUNUX1JF",
-          "UxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9yQ29kZRIRCgl2YXJfaW5kZXgY",
-          "AyABKAMitAEKDEFWX0ZSQU1FX1JFUxIqCgJpZBgBIAEoDjIJLlBST1RPQ09M",
-          "OhNJRF9QS1RfQVZfRlJBTUVfUkVTEhoKEnZhcl9mcm9tX3BsYXllcl9pZBgC",
-          "IAEoAxIRCgl2YXJfd2lkdGgYAyABKAUSEgoKdmFyX2hlaWdodBgEIAEoBRIU",
-          "Cgx2YXJfcm90YXRpb24YBSABKAUSHwoLdmFyX3NhbXBsZXMYBiADKAsyCi5B",
-          "Vl9TQU1QTEVCAkgB"));
+          "AygMEhAKCHZhcl90eXBlGAQgASgFIooBCg5SRUdfQ0FNRVJBX1JFUxIsCgJp",
+          "ZBgBIAEoDjIJLlBST1RPQ09MOhVJRF9QS1RfUkVHX0NBTUVSQV9SRVMSHAoI",
+          "dmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSFAoMdmFyX2NhbV9uYW1lGAMg",
+          "ASgJEhYKDnZhcl9tYWNoaW5lX2lkGAQgASgJIngKD1NUT1BfU1RSRUFNX1JF",
+          "UxItCgJpZBgBIAEoDjIJLlBST1RPQ09MOhZJRF9QS1RfU1RPUF9TVFJFQU1f",
+          "UkVTEhwKCHZhcl9jb2RlGAIgASgOMgouRXJyb3JDb2RlEhgKEHZhcl90b19w",
+          "bGF5ZXJfaWQYAyABKAMilgEKD0NBTUVSQV9MSVNUX1JFUxItCgJpZBgBIAEo",
+          "DjIJLlBST1RPQ09MOhZJRF9QS1RfQ0FNRVJBX0xJU1RfUkVTEhwKCHZhcl9j",
+          "b2RlGAIgASgOMgouRXJyb3JDb2RlEh8KCnZhcl9jYW1lcmEYAyADKAsyCy5D",
+          "YW1lcmFJbmZvEhUKDXZhcl9wbGF5ZXJfaWQYBCABKAMieQoSTUFDSElORV9T",
+          "VEFUVVNfUkVTEjAKAmlkGAEgASgOMgkuUFJPVE9DT0w6GUlEX1BLVF9NQUNI",
+          "SU5FX1NUQVRVU19SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUS",
+          "EwoLdmFyX2JhdHRlcnkYAyABKAUimQEKE1ZFUklGWV9QVVJDSEFTRV9SRVMS",
+          "MQoCaWQYASABKA4yCS5QUk9UT0NPTDoaSURfUEtUX1ZFUklGWV9QVVJDSEFT",
+          "RV9SRVMSGAoQdmFyX3BhY2thZ2VfbmFtZRgCIAEoCRIXCg92YXJfcHVyY2hh",
+          "c2VfaWQYAyABKAkSHAoIdmFyX2NvZGUYBCABKA4yCi5FcnJvckNvZGUidAoO",
+          "REVMX0NBTUVSQV9SRVMSLAoCaWQYASABKA4yCS5QUk9UT0NPTDoVSURfUEtU",
+          "X0RFTF9DQU1FUkFfUkVTEhwKCHZhcl9jb2RlGAIgASgOMgouRXJyb3JDb2Rl",
+          "EhYKDnZhcl9tYWNoaW5lX2lkGAMgASgJIm0KDVJFQ09OTkVDVF9SRVMSKwoC",
+          "aWQYASABKA4yCS5QUk9UT0NPTDoUSURfUEtUX1JFQ09OTkVDVF9SRVMSHAoI",
+          "dmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSEQoJdmFyX2luZGV4GAMgASgD",
+          "ImAKEERJUkVDVF9IRUxMT19SRVMSLgoCaWQYASABKA4yCS5QUk9UT0NPTDoX",
+          "SURfUEtUX0RJUkVDVF9IRUxMT19SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5F",
+          "cnJvckNvZGUitAEKDEFWX0ZSQU1FX1JFUxIqCgJpZBgBIAEoDjIJLlBST1RP",
+          "Q09MOhNJRF9QS1RfQVZfRlJBTUVfUkVTEhoKEnZhcl9mcm9tX3BsYXllcl9p",
+          "ZBgCIAEoAxIRCgl2YXJfd2lkdGgYAyABKAUSEgoKdmFyX2hlaWdodBgEIAEo",
+          "BRIUCgx2YXJfcm90YXRpb24YBSABKAUSHwoLdmFyX3NhbXBsZXMYBiADKAsy",
+          "Ci5BVl9TQU1QTEVCAkgB"));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { global::EnumReflection.Descriptor, global::StructureReflection.Descriptor, },
         new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -125,8 +122,6 @@ public static partial class GSCLIReflection {
           new pbr::GeneratedClrTypeInfo(typeof(global::ROOM_LIST_RES), global::ROOM_LIST_RES.Parser, new[]{ "Id", "VarCode", "VarRoomList" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::ROOM_PASS_THROUGH_RES), global::ROOM_PASS_THROUGH_RES.Parser, new[]{ "Id", "VarCode", "VarMessages", "VarRoomNumber" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::NOTICE_RES), global::NOTICE_RES.Parser, new[]{ "Id", "VarList" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::BITMAP_MESSAGE_RES), global::BITMAP_MESSAGE_RES.Parser, new[]{ "Id", "VarCode", "VarMessage", "VarName", "VarWidth", "VarHeight" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::AUDIO_MESSAGE_RES), global::AUDIO_MESSAGE_RES.Parser, new[]{ "Id", "VarCode", "VarMessage", "VarName", "VarPos" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::PRAY_MESSAGE_RES), global::PRAY_MESSAGE_RES.Parser, new[]{ "Id", "VarCode", "VarList" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::PRAY_MESSAGE_REG_RES), global::PRAY_MESSAGE_REG_RES.Parser, new[]{ "Id", "VarCode", "VarMessage", "VarTime" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::QNA_RES), global::QNA_RES.Parser, new[]{ "Id", "VarCode" }, null, null, null, null),
@@ -135,7 +130,7 @@ public static partial class GSCLIReflection {
           new pbr::GeneratedClrTypeInfo(typeof(global::CLIENT_LOGOUT_RES), global::CLIENT_LOGOUT_RES.Parser, new[]{ "Id", "VarCode" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::CLIENT_KICK), global::CLIENT_KICK.Parser, new[]{ "Id", "Sid" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::CAMERA_CONTROL_RES), global::CAMERA_CONTROL_RES.Parser, new[]{ "Id", "VarCode", "VarType", "VarMachineId", "VarPlayerId" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::CAMERA_WAKE_UP_RES), global::CAMERA_WAKE_UP_RES.Parser, new[]{ "Id", "VarType", "VarRoomNumber", "VarToPlayerId", "VarMachineId" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::CAMERA_WAKE_UP_RES), global::CAMERA_WAKE_UP_RES.Parser, new[]{ "Id", "VarType", "VarRoomNumber", "VarToPlayerId", "VarMachineId", "VarDirectLocalIp", "VarDirectPublicIp", "VarDirectPort", "VarDirectKey" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::MPEG2TS_MESSAGE_RES), global::MPEG2TS_MESSAGE_RES.Parser, new[]{ "Id", "VarCode", "VarMessage", "VarType" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::REG_CAMERA_RES), global::REG_CAMERA_RES.Parser, new[]{ "Id", "VarCode", "VarCamName", "VarMachineId" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::STOP_STREAM_RES), global::STOP_STREAM_RES.Parser, new[]{ "Id", "VarCode", "VarToPlayerId" }, null, null, null, null),
@@ -144,6 +139,7 @@ public static partial class GSCLIReflection {
           new pbr::GeneratedClrTypeInfo(typeof(global::VERIFY_PURCHASE_RES), global::VERIFY_PURCHASE_RES.Parser, new[]{ "Id", "VarPackageName", "VarPurchaseId", "VarCode" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::DEL_CAMERA_RES), global::DEL_CAMERA_RES.Parser, new[]{ "Id", "VarCode", "VarMachineId" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::RECONNECT_RES), global::RECONNECT_RES.Parser, new[]{ "Id", "VarCode", "VarIndex" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::DIRECT_HELLO_RES), global::DIRECT_HELLO_RES.Parser, new[]{ "Id", "VarCode" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::AV_FRAME_RES), global::AV_FRAME_RES.Parser, new[]{ "Id", "VarFromPlayerId", "VarWidth", "VarHeight", "VarRotation", "VarSamples" }, null, null, null, null)
         }));
   }
@@ -2587,619 +2583,6 @@ public sealed partial class NOTICE_RES : pb::IMessage<NOTICE_RES> {
 
 }
 
-public sealed partial class BITMAP_MESSAGE_RES : pb::IMessage<BITMAP_MESSAGE_RES> {
-  private static readonly pb::MessageParser<BITMAP_MESSAGE_RES> _parser = new pb::MessageParser<BITMAP_MESSAGE_RES>(() => new BITMAP_MESSAGE_RES());
-  private pb::UnknownFieldSet _unknownFields;
-  private int _hasBits0;
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public static pb::MessageParser<BITMAP_MESSAGE_RES> Parser { get { return _parser; } }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[9]; }
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  pbr::MessageDescriptor pb::IMessage.Descriptor {
-    get { return Descriptor; }
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public BITMAP_MESSAGE_RES() {
-    OnConstruction();
-  }
-
-  partial void OnConstruction();
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public BITMAP_MESSAGE_RES(BITMAP_MESSAGE_RES other) : this() {
-    _hasBits0 = other._hasBits0;
-    id_ = other.id_;
-    varCode_ = other.varCode_;
-    varMessage_ = other.varMessage_.Clone();
-    varName_ = other.varName_;
-    varWidth_ = other.varWidth_;
-    varHeight_ = other.varHeight_;
-    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public BITMAP_MESSAGE_RES Clone() {
-    return new BITMAP_MESSAGE_RES(this);
-  }
-
-  /// <summary>Field number for the "id" field.</summary>
-  public const int IdFieldNumber = 1;
-  private readonly static global::PROTOCOL IdDefaultValue = global::PROTOCOL.IdPktBitmapMessageRes;
-
-  private global::PROTOCOL id_;
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public global::PROTOCOL Id {
-    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
-    set {
-      _hasBits0 |= 1;
-      id_ = value;
-    }
-  }
-  /// <summary>Gets whether the "id" field is set</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public bool HasId {
-    get { return (_hasBits0 & 1) != 0; }
-  }
-  /// <summary>Clears the value of the "id" field</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void ClearId() {
-    _hasBits0 &= ~1;
-  }
-
-  /// <summary>Field number for the "var_code" field.</summary>
-  public const int VarCodeFieldNumber = 2;
-  private readonly static global::ErrorCode VarCodeDefaultValue = global::ErrorCode.Success;
-
-  private global::ErrorCode varCode_;
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public global::ErrorCode VarCode {
-    get { if ((_hasBits0 & 2) != 0) { return varCode_; } else { return VarCodeDefaultValue; } }
-    set {
-      _hasBits0 |= 2;
-      varCode_ = value;
-    }
-  }
-  /// <summary>Gets whether the "var_code" field is set</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public bool HasVarCode {
-    get { return (_hasBits0 & 2) != 0; }
-  }
-  /// <summary>Clears the value of the "var_code" field</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void ClearVarCode() {
-    _hasBits0 &= ~2;
-  }
-
-  /// <summary>Field number for the "var_message" field.</summary>
-  public const int VarMessageFieldNumber = 3;
-  private static readonly pb::FieldCodec<pb::ByteString> _repeated_varMessage_codec
-      = pb::FieldCodec.ForBytes(26);
-  private readonly pbc::RepeatedField<pb::ByteString> varMessage_ = new pbc::RepeatedField<pb::ByteString>();
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public pbc::RepeatedField<pb::ByteString> VarMessage {
-    get { return varMessage_; }
-  }
-
-  /// <summary>Field number for the "var_name" field.</summary>
-  public const int VarNameFieldNumber = 4;
-  private readonly static pb::ByteString VarNameDefaultValue = pb::ByteString.Empty;
-
-  private pb::ByteString varName_;
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public pb::ByteString VarName {
-    get { return varName_ ?? VarNameDefaultValue; }
-    set {
-      varName_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-    }
-  }
-  /// <summary>Gets whether the "var_name" field is set</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public bool HasVarName {
-    get { return varName_ != null; }
-  }
-  /// <summary>Clears the value of the "var_name" field</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void ClearVarName() {
-    varName_ = null;
-  }
-
-  /// <summary>Field number for the "var_width" field.</summary>
-  public const int VarWidthFieldNumber = 5;
-  private readonly static int VarWidthDefaultValue = 0;
-
-  private int varWidth_;
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public int VarWidth {
-    get { if ((_hasBits0 & 4) != 0) { return varWidth_; } else { return VarWidthDefaultValue; } }
-    set {
-      _hasBits0 |= 4;
-      varWidth_ = value;
-    }
-  }
-  /// <summary>Gets whether the "var_width" field is set</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public bool HasVarWidth {
-    get { return (_hasBits0 & 4) != 0; }
-  }
-  /// <summary>Clears the value of the "var_width" field</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void ClearVarWidth() {
-    _hasBits0 &= ~4;
-  }
-
-  /// <summary>Field number for the "var_height" field.</summary>
-  public const int VarHeightFieldNumber = 6;
-  private readonly static int VarHeightDefaultValue = 0;
-
-  private int varHeight_;
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public int VarHeight {
-    get { if ((_hasBits0 & 8) != 0) { return varHeight_; } else { return VarHeightDefaultValue; } }
-    set {
-      _hasBits0 |= 8;
-      varHeight_ = value;
-    }
-  }
-  /// <summary>Gets whether the "var_height" field is set</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public bool HasVarHeight {
-    get { return (_hasBits0 & 8) != 0; }
-  }
-  /// <summary>Clears the value of the "var_height" field</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void ClearVarHeight() {
-    _hasBits0 &= ~8;
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public override bool Equals(object other) {
-    return Equals(other as BITMAP_MESSAGE_RES);
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public bool Equals(BITMAP_MESSAGE_RES other) {
-    if (ReferenceEquals(other, null)) {
-      return false;
-    }
-    if (ReferenceEquals(other, this)) {
-      return true;
-    }
-    if (Id != other.Id) return false;
-    if (VarCode != other.VarCode) return false;
-    if(!varMessage_.Equals(other.varMessage_)) return false;
-    if (VarName != other.VarName) return false;
-    if (VarWidth != other.VarWidth) return false;
-    if (VarHeight != other.VarHeight) return false;
-    return Equals(_unknownFields, other._unknownFields);
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public override int GetHashCode() {
-    int hash = 1;
-    if (HasId) hash ^= Id.GetHashCode();
-    if (HasVarCode) hash ^= VarCode.GetHashCode();
-    hash ^= varMessage_.GetHashCode();
-    if (HasVarName) hash ^= VarName.GetHashCode();
-    if (HasVarWidth) hash ^= VarWidth.GetHashCode();
-    if (HasVarHeight) hash ^= VarHeight.GetHashCode();
-    if (_unknownFields != null) {
-      hash ^= _unknownFields.GetHashCode();
-    }
-    return hash;
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public override string ToString() {
-    return pb::JsonFormatter.ToDiagnosticString(this);
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void WriteTo(pb::CodedOutputStream output) {
-    if (HasId) {
-      output.WriteRawTag(8);
-      output.WriteEnum((int) Id);
-    }
-    if (HasVarCode) {
-      output.WriteRawTag(16);
-      output.WriteEnum((int) VarCode);
-    }
-    varMessage_.WriteTo(output, _repeated_varMessage_codec);
-    if (HasVarName) {
-      output.WriteRawTag(34);
-      output.WriteBytes(VarName);
-    }
-    if (HasVarWidth) {
-      output.WriteRawTag(40);
-      output.WriteInt32(VarWidth);
-    }
-    if (HasVarHeight) {
-      output.WriteRawTag(48);
-      output.WriteInt32(VarHeight);
-    }
-    if (_unknownFields != null) {
-      _unknownFields.WriteTo(output);
-    }
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public int CalculateSize() {
-    int size = 0;
-    if (HasId) {
-      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
-    }
-    if (HasVarCode) {
-      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) VarCode);
-    }
-    size += varMessage_.CalculateSize(_repeated_varMessage_codec);
-    if (HasVarName) {
-      size += 1 + pb::CodedOutputStream.ComputeBytesSize(VarName);
-    }
-    if (HasVarWidth) {
-      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarWidth);
-    }
-    if (HasVarHeight) {
-      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarHeight);
-    }
-    if (_unknownFields != null) {
-      size += _unknownFields.CalculateSize();
-    }
-    return size;
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void MergeFrom(BITMAP_MESSAGE_RES other) {
-    if (other == null) {
-      return;
-    }
-    if (other.HasId) {
-      Id = other.Id;
-    }
-    if (other.HasVarCode) {
-      VarCode = other.VarCode;
-    }
-    varMessage_.Add(other.varMessage_);
-    if (other.HasVarName) {
-      VarName = other.VarName;
-    }
-    if (other.HasVarWidth) {
-      VarWidth = other.VarWidth;
-    }
-    if (other.HasVarHeight) {
-      VarHeight = other.VarHeight;
-    }
-    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void MergeFrom(pb::CodedInputStream input) {
-    uint tag;
-    while ((tag = input.ReadTag()) != 0) {
-      switch(tag) {
-        default:
-          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
-          break;
-        case 8: {
-          Id = (global::PROTOCOL) input.ReadEnum();
-          break;
-        }
-        case 16: {
-          VarCode = (global::ErrorCode) input.ReadEnum();
-          break;
-        }
-        case 26: {
-          varMessage_.AddEntriesFrom(input, _repeated_varMessage_codec);
-          break;
-        }
-        case 34: {
-          VarName = input.ReadBytes();
-          break;
-        }
-        case 40: {
-          VarWidth = input.ReadInt32();
-          break;
-        }
-        case 48: {
-          VarHeight = input.ReadInt32();
-          break;
-        }
-      }
-    }
-  }
-
-}
-
-public sealed partial class AUDIO_MESSAGE_RES : pb::IMessage<AUDIO_MESSAGE_RES> {
-  private static readonly pb::MessageParser<AUDIO_MESSAGE_RES> _parser = new pb::MessageParser<AUDIO_MESSAGE_RES>(() => new AUDIO_MESSAGE_RES());
-  private pb::UnknownFieldSet _unknownFields;
-  private int _hasBits0;
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public static pb::MessageParser<AUDIO_MESSAGE_RES> Parser { get { return _parser; } }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[10]; }
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  pbr::MessageDescriptor pb::IMessage.Descriptor {
-    get { return Descriptor; }
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public AUDIO_MESSAGE_RES() {
-    OnConstruction();
-  }
-
-  partial void OnConstruction();
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public AUDIO_MESSAGE_RES(AUDIO_MESSAGE_RES other) : this() {
-    _hasBits0 = other._hasBits0;
-    id_ = other.id_;
-    varCode_ = other.varCode_;
-    varMessage_ = other.varMessage_.Clone();
-    varName_ = other.varName_;
-    varPos_ = other.varPos_;
-    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public AUDIO_MESSAGE_RES Clone() {
-    return new AUDIO_MESSAGE_RES(this);
-  }
-
-  /// <summary>Field number for the "id" field.</summary>
-  public const int IdFieldNumber = 1;
-  private readonly static global::PROTOCOL IdDefaultValue = global::PROTOCOL.IdPktAudioMessageRes;
-
-  private global::PROTOCOL id_;
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public global::PROTOCOL Id {
-    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
-    set {
-      _hasBits0 |= 1;
-      id_ = value;
-    }
-  }
-  /// <summary>Gets whether the "id" field is set</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public bool HasId {
-    get { return (_hasBits0 & 1) != 0; }
-  }
-  /// <summary>Clears the value of the "id" field</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void ClearId() {
-    _hasBits0 &= ~1;
-  }
-
-  /// <summary>Field number for the "var_code" field.</summary>
-  public const int VarCodeFieldNumber = 2;
-  private readonly static global::ErrorCode VarCodeDefaultValue = global::ErrorCode.Success;
-
-  private global::ErrorCode varCode_;
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public global::ErrorCode VarCode {
-    get { if ((_hasBits0 & 2) != 0) { return varCode_; } else { return VarCodeDefaultValue; } }
-    set {
-      _hasBits0 |= 2;
-      varCode_ = value;
-    }
-  }
-  /// <summary>Gets whether the "var_code" field is set</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public bool HasVarCode {
-    get { return (_hasBits0 & 2) != 0; }
-  }
-  /// <summary>Clears the value of the "var_code" field</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void ClearVarCode() {
-    _hasBits0 &= ~2;
-  }
-
-  /// <summary>Field number for the "var_message" field.</summary>
-  public const int VarMessageFieldNumber = 3;
-  private static readonly pb::FieldCodec<pb::ByteString> _repeated_varMessage_codec
-      = pb::FieldCodec.ForBytes(26);
-  private readonly pbc::RepeatedField<pb::ByteString> varMessage_ = new pbc::RepeatedField<pb::ByteString>();
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public pbc::RepeatedField<pb::ByteString> VarMessage {
-    get { return varMessage_; }
-  }
-
-  /// <summary>Field number for the "var_name" field.</summary>
-  public const int VarNameFieldNumber = 4;
-  private readonly static pb::ByteString VarNameDefaultValue = pb::ByteString.Empty;
-
-  private pb::ByteString varName_;
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public pb::ByteString VarName {
-    get { return varName_ ?? VarNameDefaultValue; }
-    set {
-      varName_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-    }
-  }
-  /// <summary>Gets whether the "var_name" field is set</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public bool HasVarName {
-    get { return varName_ != null; }
-  }
-  /// <summary>Clears the value of the "var_name" field</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void ClearVarName() {
-    varName_ = null;
-  }
-
-  /// <summary>Field number for the "var_pos" field.</summary>
-  public const int VarPosFieldNumber = 5;
-  private readonly static int VarPosDefaultValue = 0;
-
-  private int varPos_;
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public int VarPos {
-    get { if ((_hasBits0 & 4) != 0) { return varPos_; } else { return VarPosDefaultValue; } }
-    set {
-      _hasBits0 |= 4;
-      varPos_ = value;
-    }
-  }
-  /// <summary>Gets whether the "var_pos" field is set</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public bool HasVarPos {
-    get { return (_hasBits0 & 4) != 0; }
-  }
-  /// <summary>Clears the value of the "var_pos" field</summary>
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void ClearVarPos() {
-    _hasBits0 &= ~4;
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public override bool Equals(object other) {
-    return Equals(other as AUDIO_MESSAGE_RES);
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public bool Equals(AUDIO_MESSAGE_RES other) {
-    if (ReferenceEquals(other, null)) {
-      return false;
-    }
-    if (ReferenceEquals(other, this)) {
-      return true;
-    }
-    if (Id != other.Id) return false;
-    if (VarCode != other.VarCode) return false;
-    if(!varMessage_.Equals(other.varMessage_)) return false;
-    if (VarName != other.VarName) return false;
-    if (VarPos != other.VarPos) return false;
-    return Equals(_unknownFields, other._unknownFields);
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public override int GetHashCode() {
-    int hash = 1;
-    if (HasId) hash ^= Id.GetHashCode();
-    if (HasVarCode) hash ^= VarCode.GetHashCode();
-    hash ^= varMessage_.GetHashCode();
-    if (HasVarName) hash ^= VarName.GetHashCode();
-    if (HasVarPos) hash ^= VarPos.GetHashCode();
-    if (_unknownFields != null) {
-      hash ^= _unknownFields.GetHashCode();
-    }
-    return hash;
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public override string ToString() {
-    return pb::JsonFormatter.ToDiagnosticString(this);
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void WriteTo(pb::CodedOutputStream output) {
-    if (HasId) {
-      output.WriteRawTag(8);
-      output.WriteEnum((int) Id);
-    }
-    if (HasVarCode) {
-      output.WriteRawTag(16);
-      output.WriteEnum((int) VarCode);
-    }
-    varMessage_.WriteTo(output, _repeated_varMessage_codec);
-    if (HasVarName) {
-      output.WriteRawTag(34);
-      output.WriteBytes(VarName);
-    }
-    if (HasVarPos) {
-      output.WriteRawTag(40);
-      output.WriteInt32(VarPos);
-    }
-    if (_unknownFields != null) {
-      _unknownFields.WriteTo(output);
-    }
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public int CalculateSize() {
-    int size = 0;
-    if (HasId) {
-      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
-    }
-    if (HasVarCode) {
-      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) VarCode);
-    }
-    size += varMessage_.CalculateSize(_repeated_varMessage_codec);
-    if (HasVarName) {
-      size += 1 + pb::CodedOutputStream.ComputeBytesSize(VarName);
-    }
-    if (HasVarPos) {
-      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarPos);
-    }
-    if (_unknownFields != null) {
-      size += _unknownFields.CalculateSize();
-    }
-    return size;
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void MergeFrom(AUDIO_MESSAGE_RES other) {
-    if (other == null) {
-      return;
-    }
-    if (other.HasId) {
-      Id = other.Id;
-    }
-    if (other.HasVarCode) {
-      VarCode = other.VarCode;
-    }
-    varMessage_.Add(other.varMessage_);
-    if (other.HasVarName) {
-      VarName = other.VarName;
-    }
-    if (other.HasVarPos) {
-      VarPos = other.VarPos;
-    }
-    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
-  }
-
-  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-  public void MergeFrom(pb::CodedInputStream input) {
-    uint tag;
-    while ((tag = input.ReadTag()) != 0) {
-      switch(tag) {
-        default:
-          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
-          break;
-        case 8: {
-          Id = (global::PROTOCOL) input.ReadEnum();
-          break;
-        }
-        case 16: {
-          VarCode = (global::ErrorCode) input.ReadEnum();
-          break;
-        }
-        case 26: {
-          varMessage_.AddEntriesFrom(input, _repeated_varMessage_codec);
-          break;
-        }
-        case 34: {
-          VarName = input.ReadBytes();
-          break;
-        }
-        case 40: {
-          VarPos = input.ReadInt32();
-          break;
-        }
-      }
-    }
-  }
-
-}
-
 public sealed partial class PRAY_MESSAGE_RES : pb::IMessage<PRAY_MESSAGE_RES> {
   private static readonly pb::MessageParser<PRAY_MESSAGE_RES> _parser = new pb::MessageParser<PRAY_MESSAGE_RES>(() => new PRAY_MESSAGE_RES());
   private pb::UnknownFieldSet _unknownFields;
@@ -3209,7 +2592,7 @@ public sealed partial class PRAY_MESSAGE_RES : pb::IMessage<PRAY_MESSAGE_RES> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[11]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[9]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -3414,7 +2797,7 @@ public sealed partial class PRAY_MESSAGE_REG_RES : pb::IMessage<PRAY_MESSAGE_REG
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[12]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[10]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -3679,7 +3062,7 @@ public sealed partial class QNA_RES : pb::IMessage<QNA_RES> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[13]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[11]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -3864,7 +3247,7 @@ public sealed partial class MAIL_LIST_RES : pb::IMessage<MAIL_LIST_RES> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[14]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[12]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4069,7 +3452,7 @@ public sealed partial class REG_RES : pb::IMessage<REG_RES> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[15]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[13]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4254,7 +3637,7 @@ public sealed partial class CLIENT_LOGOUT_RES : pb::IMessage<CLIENT_LOGOUT_RES> 
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[16]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[14]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4439,7 +3822,7 @@ public sealed partial class CLIENT_KICK : pb::IMessage<CLIENT_KICK> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[17]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[15]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4624,7 +4007,7 @@ public sealed partial class CAMERA_CONTROL_RES : pb::IMessage<CAMERA_CONTROL_RES
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[18]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[16]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4931,7 +4314,7 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[19]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[17]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4954,6 +4337,10 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
     varRoomNumber_ = other.varRoomNumber_;
     varToPlayerId_ = other.varToPlayerId_;
     varMachineId_ = other.varMachineId_;
+    varDirectLocalIp_ = other.varDirectLocalIp_;
+    varDirectPublicIp_ = other.varDirectPublicIp_;
+    varDirectPort_ = other.varDirectPort_;
+    varDirectKey_ = other.varDirectKey_;
     _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
   }
 
@@ -5081,6 +4468,104 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
     varMachineId_ = null;
   }
 
+  /// <summary>Field number for the "var_direct_local_ip" field.</summary>
+  public const int VarDirectLocalIpFieldNumber = 6;
+  private readonly static string VarDirectLocalIpDefaultValue = "";
+
+  private string varDirectLocalIp_;
+  /// <summary>
+  /// 다이렉트 연결 (2026-12-02)
+  ///  - 카메라에게: var_direct_key 만 (이 키를 가진 시청자 = var_to_player_id 의 접속만 받는다)
+  ///  - 시청자에게: 카메라 주소 + 같은 키. 접속되면 다이렉트, 안 되면 지금처럼 HUB 릴레이
+  /// </summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarDirectLocalIp {
+    get { return varDirectLocalIp_ ?? VarDirectLocalIpDefaultValue; }
+    set {
+      varDirectLocalIp_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_direct_local_ip" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarDirectLocalIp {
+    get { return varDirectLocalIp_ != null; }
+  }
+  /// <summary>Clears the value of the "var_direct_local_ip" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarDirectLocalIp() {
+    varDirectLocalIp_ = null;
+  }
+
+  /// <summary>Field number for the "var_direct_public_ip" field.</summary>
+  public const int VarDirectPublicIpFieldNumber = 7;
+  private readonly static string VarDirectPublicIpDefaultValue = "";
+
+  private string varDirectPublicIp_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarDirectPublicIp {
+    get { return varDirectPublicIp_ ?? VarDirectPublicIpDefaultValue; }
+    set {
+      varDirectPublicIp_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_direct_public_ip" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarDirectPublicIp {
+    get { return varDirectPublicIp_ != null; }
+  }
+  /// <summary>Clears the value of the "var_direct_public_ip" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarDirectPublicIp() {
+    varDirectPublicIp_ = null;
+  }
+
+  /// <summary>Field number for the "var_direct_port" field.</summary>
+  public const int VarDirectPortFieldNumber = 8;
+  private readonly static int VarDirectPortDefaultValue = 0;
+
+  private int varDirectPort_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarDirectPort {
+    get { if ((_hasBits0 & 16) != 0) { return varDirectPort_; } else { return VarDirectPortDefaultValue; } }
+    set {
+      _hasBits0 |= 16;
+      varDirectPort_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_direct_port" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarDirectPort {
+    get { return (_hasBits0 & 16) != 0; }
+  }
+  /// <summary>Clears the value of the "var_direct_port" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarDirectPort() {
+    _hasBits0 &= ~16;
+  }
+
+  /// <summary>Field number for the "var_direct_key" field.</summary>
+  public const int VarDirectKeyFieldNumber = 9;
+  private readonly static string VarDirectKeyDefaultValue = "";
+
+  private string varDirectKey_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarDirectKey {
+    get { return varDirectKey_ ?? VarDirectKeyDefaultValue; }
+    set {
+      varDirectKey_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_direct_key" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarDirectKey {
+    get { return varDirectKey_ != null; }
+  }
+  /// <summary>Clears the value of the "var_direct_key" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarDirectKey() {
+    varDirectKey_ = null;
+  }
+
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public override bool Equals(object other) {
     return Equals(other as CAMERA_WAKE_UP_RES);
@@ -5099,6 +4584,10 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
     if (VarRoomNumber != other.VarRoomNumber) return false;
     if (VarToPlayerId != other.VarToPlayerId) return false;
     if (VarMachineId != other.VarMachineId) return false;
+    if (VarDirectLocalIp != other.VarDirectLocalIp) return false;
+    if (VarDirectPublicIp != other.VarDirectPublicIp) return false;
+    if (VarDirectPort != other.VarDirectPort) return false;
+    if (VarDirectKey != other.VarDirectKey) return false;
     return Equals(_unknownFields, other._unknownFields);
   }
 
@@ -5110,6 +4599,10 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
     if (HasVarRoomNumber) hash ^= VarRoomNumber.GetHashCode();
     if (HasVarToPlayerId) hash ^= VarToPlayerId.GetHashCode();
     if (HasVarMachineId) hash ^= VarMachineId.GetHashCode();
+    if (HasVarDirectLocalIp) hash ^= VarDirectLocalIp.GetHashCode();
+    if (HasVarDirectPublicIp) hash ^= VarDirectPublicIp.GetHashCode();
+    if (HasVarDirectPort) hash ^= VarDirectPort.GetHashCode();
+    if (HasVarDirectKey) hash ^= VarDirectKey.GetHashCode();
     if (_unknownFields != null) {
       hash ^= _unknownFields.GetHashCode();
     }
@@ -5143,6 +4636,22 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
       output.WriteRawTag(42);
       output.WriteString(VarMachineId);
     }
+    if (HasVarDirectLocalIp) {
+      output.WriteRawTag(50);
+      output.WriteString(VarDirectLocalIp);
+    }
+    if (HasVarDirectPublicIp) {
+      output.WriteRawTag(58);
+      output.WriteString(VarDirectPublicIp);
+    }
+    if (HasVarDirectPort) {
+      output.WriteRawTag(64);
+      output.WriteInt32(VarDirectPort);
+    }
+    if (HasVarDirectKey) {
+      output.WriteRawTag(74);
+      output.WriteString(VarDirectKey);
+    }
     if (_unknownFields != null) {
       _unknownFields.WriteTo(output);
     }
@@ -5165,6 +4674,18 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
     }
     if (HasVarMachineId) {
       size += 1 + pb::CodedOutputStream.ComputeStringSize(VarMachineId);
+    }
+    if (HasVarDirectLocalIp) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarDirectLocalIp);
+    }
+    if (HasVarDirectPublicIp) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarDirectPublicIp);
+    }
+    if (HasVarDirectPort) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarDirectPort);
+    }
+    if (HasVarDirectKey) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarDirectKey);
     }
     if (_unknownFields != null) {
       size += _unknownFields.CalculateSize();
@@ -5191,6 +4712,18 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
     }
     if (other.HasVarMachineId) {
       VarMachineId = other.VarMachineId;
+    }
+    if (other.HasVarDirectLocalIp) {
+      VarDirectLocalIp = other.VarDirectLocalIp;
+    }
+    if (other.HasVarDirectPublicIp) {
+      VarDirectPublicIp = other.VarDirectPublicIp;
+    }
+    if (other.HasVarDirectPort) {
+      VarDirectPort = other.VarDirectPort;
+    }
+    if (other.HasVarDirectKey) {
+      VarDirectKey = other.VarDirectKey;
     }
     _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
   }
@@ -5223,6 +4756,22 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
           VarMachineId = input.ReadString();
           break;
         }
+        case 50: {
+          VarDirectLocalIp = input.ReadString();
+          break;
+        }
+        case 58: {
+          VarDirectPublicIp = input.ReadString();
+          break;
+        }
+        case 64: {
+          VarDirectPort = input.ReadInt32();
+          break;
+        }
+        case 74: {
+          VarDirectKey = input.ReadString();
+          break;
+        }
       }
     }
   }
@@ -5238,7 +4787,7 @@ public sealed partial class MPEG2TS_MESSAGE_RES : pb::IMessage<MPEG2TS_MESSAGE_R
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[20]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[18]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -5484,7 +5033,7 @@ public sealed partial class REG_CAMERA_RES : pb::IMessage<REG_CAMERA_RES> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[21]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[19]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -5749,7 +5298,7 @@ public sealed partial class STOP_STREAM_RES : pb::IMessage<STOP_STREAM_RES> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[22]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[20]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -5975,7 +5524,7 @@ public sealed partial class CAMERA_LIST_RES : pb::IMessage<CAMERA_LIST_RES> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[23]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[21]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -6221,7 +5770,7 @@ public sealed partial class MACHINE_STATUS_RES : pb::IMessage<MACHINE_STATUS_RES
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[24]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[22]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -6447,7 +5996,7 @@ public sealed partial class VERIFY_PURCHASE_RES : pb::IMessage<VERIFY_PURCHASE_R
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[25]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[23]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -6712,7 +6261,7 @@ public sealed partial class DEL_CAMERA_RES : pb::IMessage<DEL_CAMERA_RES> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[26]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[24]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -6937,7 +6486,7 @@ public sealed partial class RECONNECT_RES : pb::IMessage<RECONNECT_RES> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[27]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[25]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -7154,6 +6703,194 @@ public sealed partial class RECONNECT_RES : pb::IMessage<RECONNECT_RES> {
 
 }
 
+/// <summary>
+/// 카메라 앱 → 시청자 앱 다이렉트 연결 응답. Success 면 이후 같은 연결로 AV_FRAME_RES 가 온다
+/// </summary>
+public sealed partial class DIRECT_HELLO_RES : pb::IMessage<DIRECT_HELLO_RES> {
+  private static readonly pb::MessageParser<DIRECT_HELLO_RES> _parser = new pb::MessageParser<DIRECT_HELLO_RES>(() => new DIRECT_HELLO_RES());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<DIRECT_HELLO_RES> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[26]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public DIRECT_HELLO_RES() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public DIRECT_HELLO_RES(DIRECT_HELLO_RES other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varCode_ = other.varCode_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public DIRECT_HELLO_RES Clone() {
+    return new DIRECT_HELLO_RES(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::PROTOCOL IdDefaultValue = global::PROTOCOL.IdPktDirectHelloRes;
+
+  private global::PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_code" field.</summary>
+  public const int VarCodeFieldNumber = 2;
+  private readonly static global::ErrorCode VarCodeDefaultValue = global::ErrorCode.Success;
+
+  private global::ErrorCode varCode_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::ErrorCode VarCode {
+    get { if ((_hasBits0 & 2) != 0) { return varCode_; } else { return VarCodeDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varCode_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_code" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarCode {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_code" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarCode() {
+    _hasBits0 &= ~2;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as DIRECT_HELLO_RES);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(DIRECT_HELLO_RES other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (VarCode != other.VarCode) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarCode) hash ^= VarCode.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarCode) {
+      output.WriteRawTag(16);
+      output.WriteEnum((int) VarCode);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarCode) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) VarCode);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(DIRECT_HELLO_RES other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarCode) {
+      VarCode = other.VarCode;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 16: {
+          VarCode = (global::ErrorCode) input.ReadEnum();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
 public sealed partial class AV_FRAME_RES : pb::IMessage<AV_FRAME_RES> {
   private static readonly pb::MessageParser<AV_FRAME_RES> _parser = new pb::MessageParser<AV_FRAME_RES>(() => new AV_FRAME_RES());
   private pb::UnknownFieldSet _unknownFields;
@@ -7163,7 +6900,7 @@ public sealed partial class AV_FRAME_RES : pb::IMessage<AV_FRAME_RES> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::GSCLIReflection.Descriptor.MessageTypes[28]; }
+    get { return global::GSCLIReflection.Descriptor.MessageTypes[27]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]

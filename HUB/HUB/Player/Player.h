@@ -278,7 +278,8 @@ private:
 public:
 	std::string			m_Email;
 	std::string			m_Token;
-	std::string			m_Ip;
+	std::string			m_Ip;			// 사설(로컬) IP — 클라이언트가 보고
+	int					m_DirectPort = 0;	// 카메라 다이렉트 접속 대기 포트 (0 = 미지원)
 
 
 	std::list<std::string> m_PurchaseList;

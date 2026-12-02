@@ -91,25 +91,7 @@ message NOTICE_RES
 }
 
 
-message BITMAP_MESSAGE_RES
-{
-    optional PROTOCOL   id                   = 1 [default = ID_PKT_BITMAP_MESSAGE_RES ];
-    optional  ErrorCode    var_code          = 2;
-    repeated bytes     var_message          = 3;
-    optional bytes     var_name	            = 4;
-    optional int32       var_width        = 5;	
-    optional int32       var_height        = 6;
-}
-
-message AUDIO_MESSAGE_RES
-{
-    optional PROTOCOL   id                  = 1 [default = ID_PKT_AUDIO_MESSAGE_RES ];
-    optional  ErrorCode    var_code         = 2;
-    repeated bytes     var_message          = 3;
-    optional bytes     var_name	            = 4;
-    optional  int32    var_pos		             = 5;
-
-}
+// (2026-12-02 삭제) BITMAP_MESSAGE_RES / AUDIO_MESSAGE_RES : 구버전 JPEG/PCM 스트림. AV_FRAME_RES 로 대체
 
 message PRAY_MESSAGE_RES
 {
@@ -172,6 +154,14 @@ message CAMERA_WAKE_UP_RES
     optional int32       var_room_number        	= 3;	
     optional int32       var_to_player_id       	= 4;	
     optional string       var_machine_id       	= 5;	
+
+    // 다이렉트 연결 (2026-12-02)
+    //  - 카메라에게: var_direct_key 만 (이 키를 가진 시청자 = var_to_player_id 의 접속만 받는다)
+    //  - 시청자에게: 카메라 주소 + 같은 키. 접속되면 다이렉트, 안 되면 지금처럼 HUB 릴레이
+    optional string     var_direct_local_ip      = 6;
+    optional string     var_direct_public_ip     = 7;
+    optional int32      var_direct_port          = 8;
+    optional string     var_direct_key           = 9;
 }
 
 
@@ -235,6 +225,13 @@ message RECONNECT_RES
     optional PROTOCOL   id                  = 1 [default = ID_PKT_RECONNECT_RES ];
     optional  ErrorCode    var_code          = 2;
     optional  int64      var_index         = 3;	
+}
+
+// 카메라 앱 → 시청자 앱 다이렉트 연결 응답. Success 면 이후 같은 연결로 AV_FRAME_RES 가 온다
+message DIRECT_HELLO_RES
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_DIRECT_HELLO_RES ];
+    optional ErrorCode  var_code            = 2;
 }
 
 message AV_FRAME_RES
