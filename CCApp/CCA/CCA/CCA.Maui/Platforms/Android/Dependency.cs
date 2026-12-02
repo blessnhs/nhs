@@ -107,18 +107,39 @@ namespace DependencyHelper.Droid
             }
         }
 
-        public void Notification(string message)
+        // 로그 파일: 안드로이드 10+ 는 공용 Download 폴더에 직접 쓸 수 없어서(예외 → 알림까지 막힘) 앱 전용 폴더에 쓴다
+        //   위치: /Android/data/com.blessnhs.cca/files/<name>  (PC 에 연결해서 볼 수 있음)
+        static void AppendLog(string name, string message)
         {
             try
             {
-                var fileName = System.IO.Path.Combine(Android.OS.Environment.GetExternalStoragePublicDirectory(Android.OS.Environment.DirectoryDownloads).AbsolutePath, "erro_log.txt");
-                System.IO.File.AppendAllText(fileName, DateTime.Now.ToString());
-                System.IO.File.AppendAllText(fileName, " ");
-                System.IO.File.AppendAllText(fileName, message);
-                System.IO.File.AppendAllText(fileName, "\n");
+                Android.Util.Log.Warn("CCA", message);
+                var dir = AndroidApp.Context.GetExternalFilesDir(null)?.AbsolutePath ?? AndroidApp.Context.FilesDir.AbsolutePath;
+                System.IO.File.AppendAllText(System.IO.Path.Combine(dir, name), DateTime.Now + " " + message + "\n");
+            }
+            catch (Exception)
+            {
+            }
+        }
 
+        // 알림 채널 "DE" 는 예전에 ServiceCamera 가 만들었다 (서비스 제거됨) → 여기서 만든다. 채널이 없으면 8.0+ 에서 알림이 안 뜸
+        static bool channelCreated;
+        static void EnsureChannel(NotificationManager manager)
+        {
+            if (channelCreated || Build.VERSION.SdkInt < Android.OS.BuildVersionCodes.O)
+                return;
+            manager.CreateNotificationChannel(new NotificationChannel("DE", "CCA", NotificationImportance.Default));
+            channelCreated = true;
+        }
 
+        public void Notification(string message)
+        {
+            AppendLog("erro_log.txt", message);
+
+            try
+            {
                 var manager = (NotificationManager)AndroidApp.Context.GetSystemService(AndroidApp.NotificationService);
+                EnsureChannel(manager);
 
                 if (Build.VERSION.SdkInt >= Android.OS.BuildVersionCodes.O)
                 {
@@ -155,28 +176,21 @@ namespace DependencyHelper.Droid
         }
 
 
+        static long lastReportTicks = -10000;
+
         static public void NotificationException(Exception ex)
         {
             string message = DateTime.Now.ToString() + " : " + ex.Message + "_" + ex.StackTrace + "_" + ex.Source;
 
-            try
-            {
-                var fileName = System.IO.Path.Combine(Android.OS.Environment.GetExternalStoragePublicDirectory(Android.OS.Environment.DirectoryDownloads).AbsolutePath, "exception_log.txt");
-                System.IO.File.AppendAllText(fileName, DateTime.Now.ToString());
-                System.IO.File.AppendAllText(fileName, " ");
-                System.IO.File.AppendAllText(fileName, message);
-                System.IO.File.AppendAllText(fileName, "\n");
+            AppendLog("exception_log.txt", message);
 
-
-            }
-            catch (Exception e)
-            {
-
-            }
-            finally
-            {
-                NetProcess.SendQNS(message);
-            }
+            // 서버(QnA)로도 보내되 10초에 한 번까지만. 카메라 프레임 콜백 같은 곳에서 예외가 반복되면
+            // 프레임마다(초당 수십 건) QNA_REQ 가 나가 서버 DB 가 넘쳤다
+            long now = System.Environment.TickCount64;   // Android.OS.Environment 과 구분
+            if (now - lastReportTicks < 10000)
+                return;
+            lastReportTicks = now;
+            NetProcess.SendQNS(message);
 
         }
     }

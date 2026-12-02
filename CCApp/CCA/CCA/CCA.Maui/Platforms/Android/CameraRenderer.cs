@@ -255,6 +255,8 @@ namespace FullCameraApp.Droid
             }
             finally
             {
+                // 못 닫았으면(위에 다른 창이 떠 있음 / 그 사이 시청자 접속) 매 프레임 재시도하지 말고 다시 10초 뒤에
+                lastViewerTime = DateTime.Now;
                 Interlocked.Exchange(ref closeRequested, 0);
             }
         }

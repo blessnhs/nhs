@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HUB_ROOT = os.path.dirname(HERE)
 DEFAULT_PROTO = os.path.join(HUB_ROOT, 'PROTOCOL')
 HANDLER_FILE = os.path.join(HUB_ROOT, 'HUB', 'Server', 'HubPackets.cpp')
-DEFAULT_CLIENT = os.path.normpath(os.path.join(HUB_ROOT, '..', 'CCApp', 'CCA', 'CCA', 'CCA', 'Network', 'PacketHandlers.cs'))
+DEFAULT_CLIENT = os.path.normpath(os.path.join(HUB_ROOT, '..', 'CCApp', 'CCA', 'CCA', 'CCA.Maui', 'Network', 'PacketHandlers.cs'))   # 2026-12-02: Xamarin -> MAUI
 CLIENT_MARKER = '// ---- add_packet: 이 줄 위에 자동 추가 ----'
 
 
