@@ -266,16 +266,17 @@ namespace FullCameraApp.Droid
             {
                 if (isDestroy)
                     return false;
-                // 배터리 + 수신 경로 (다이렉트 = 카메라에 직접 접속, 릴레이 = HUB 경유)
+                // 배터리 + 수신 경로 (다이렉트 = 카메라에 직접 접속, UDP = Front UDP 중계, 릴레이 = HUB TCP 경유)
                 if (statusText != null)
                 {
                     string battery = string.IsNullOrEmpty(page?.TargetBatteryLevel) ? "-" : page.TargetBatteryLevel + "%";
                     bool direct = DirectViewer.Active;
-                    string text = "배터리 " + battery + "   ·   ● " + (direct ? "다이렉트" : "릴레이");
+                    bool udp = !direct && UdpLink.ViewerActive;
+                    string text = "배터리 " + battery + "   ·   ● " + (direct ? "다이렉트" : udp ? "UDP" : "릴레이");
                     var span = new Android.Text.SpannableString(text);
                     int dot = text.IndexOf('●');
-                    // 점 색: 다이렉트 초록 / 릴레이 주황
-                    span.SetSpan(new Android.Text.Style.ForegroundColorSpan(direct ? Android.Graphics.Color.Rgb(76, 175, 80) : Android.Graphics.Color.Rgb(255, 167, 38)),
+                    // 점 색: 다이렉트 초록 / UDP 파랑 / 릴레이 주황
+                    span.SetSpan(new Android.Text.Style.ForegroundColorSpan(direct ? Android.Graphics.Color.Rgb(76, 175, 80) : udp ? Android.Graphics.Color.Rgb(66, 165, 245) : Android.Graphics.Color.Rgb(255, 167, 38)),
                         dot, dot + 1, Android.Text.SpanTypes.ExclusiveExclusive);
                     statusText.TextFormatted = span;
                 }

@@ -1,4 +1,4 @@
-using Google.Protobuf;
+﻿using Google.Protobuf;
 using System;
 using System.IO;
 
@@ -39,6 +39,8 @@ namespace CCA
         }
 
         public const string ServerHost = "blessnhs.iptime.org";
+        public const int ServerPort = 20000;
+        public const int ServerUdpPort = ServerPort + 1;   // Front UDP 중계 첫 포트. Front 는 +1~+3 (20001~20003) 을 열고 UdpLink 가 세션마다 나눠 씀. 공유기 UDP 20001~20003 포트포워딩 필요
 
         /// 서버(Front) 공인 IP. 서버와 같은 공유기 뒤에 있는 카메라의 공인 주소로도 쓴다 (DirectViewer)
         public static volatile string ServerIp;
@@ -57,7 +59,7 @@ namespace CCA
                 if (!string.IsNullOrEmpty(ip))
                     ServerIp = ip;
 
-                client.StartClient3(ip, 20000);
+                client.StartClient3(ip, ServerPort);
 
                 check_time = DateTime.Now.AddSeconds(10);
             }
@@ -96,7 +98,8 @@ namespace CCA
 
         /// 카메라 → 시청자(TargetPlayerId) 로 영상/음성 샘플 묶음 전송. 이미 압축된 데이터라 gzip 안 함
         ///  - 다이렉트로 붙은 시청자: AV_FRAME_RES 를 직접 (DirectServer)
-        ///  - 나머지 / 다이렉트 전송 실패: 지금처럼 HUB 릴레이 (AV_FRAME_REQ)
+        ///  - UDP 로 수신 확인 중인 시청자: AV_FRAME_RES 를 조각내서 Front UDP 중계 (UdpLink)
+        ///  - 나머지 / 전송 실패: 지금처럼 HUB 릴레이 (AV_FRAME_REQ)
         static public bool SendAvFrame(System.Collections.Generic.IList<AV_SAMPLE> samples, int width, int height, int rotation)
         {
             long[] targets;
@@ -111,18 +114,22 @@ namespace CCA
             byte[] directBytes = null;
             foreach (var pid in targets)
             {
-                if (DirectServer.HasPeer(pid))
+                bool direct = DirectServer.HasPeer(pid);
+                bool udp = !direct && UdpLink.CanSend(pid);
+                if (direct || udp)
                 {
                     if (directBytes == null)
                     {
-                        AV_FRAME_RES direct = new AV_FRAME_RES();
-                        direct.VarWidth = width;
-                        direct.VarHeight = height;
-                        direct.VarRotation = rotation;
-                        direct.VarSamples.Add(samples);
-                        directBytes = direct.ToByteArray();
+                        AV_FRAME_RES res = new AV_FRAME_RES();
+                        res.VarWidth = width;
+                        res.VarHeight = height;
+                        res.VarRotation = rotation;
+                        res.VarSamples.Add(samples);
+                        directBytes = res.ToByteArray();
                     }
-                    if (DirectServer.Send(pid, directBytes))
+                    if (direct && DirectServer.Send(pid, directBytes))
+                        continue;
+                    if (!direct && UdpLink.Send(pid, directBytes))
                         continue;
                 }
                 relay.Add(pid);
@@ -230,6 +237,7 @@ namespace CCA
                                 {
                                     lock (TargetPlayerId) TargetPlayerId.Clear();
                                     DirectServer.DropAll();
+                                    UdpLink.DropAllSenders();
 
                                     User.LoginSuccess = true;
                                 }
@@ -259,6 +267,7 @@ namespace CCA
 
                                     lock (TargetPlayerId) TargetPlayerId.Clear();
                                     DirectServer.DropAll();
+                                    UdpLink.DropAllSenders();
 
                                    
                                 }   
@@ -358,6 +367,10 @@ namespace CCA
                                     // 이 시청자의 다이렉트 접속을 받을 준비 (HUB 가 준 일회용 키). 화면이 뜨기 전에 미리 대기 시작
                                     DirectServer.Start();
                                     DirectServer.AllowKey(res.VarDirectKey, res.VarToPlayerId);
+                                    // UDP Front 중계 등록 (시청자가 UDP 로 받을 수 있다고 확인하면 그때부터 UDP 로 보냄)
+                                    UdpLink.StartSender(res.VarUdpToken, res.VarToPlayerId);
+                                    // 새 시청자(릴레이로 시작)가 다음 주기 키프레임(3초)까지 기다리지 않게
+                                    DirectServer.KeyFrameNeeded?.Invoke();
 
                                     _ = PopupNavigation.Instance.ShowOnceAsync<CameraPage>();
                                 }
@@ -365,6 +378,8 @@ namespace CCA
                                 {
                                     // 카메라에 다이렉트 접속 시도 (백그라운드). 되면 다이렉트, 안 되면 지금처럼 릴레이 영상이 계속 온다
                                     DirectViewer.Connect(res);
+                                    // UDP Front 중계도 같이 준비 (다이렉트가 안 되면 카메라가 UDP 로, 그것도 안 되면 HUB 릴레이)
+                                    UdpLink.StartViewer(res.VarUdpToken);
 
                                     MainThread.BeginInvokeOnMainThread(() =>
                                     {
@@ -381,6 +396,7 @@ namespace CCA
 
                                 lock (TargetPlayerId) TargetPlayerId.Remove(res.VarToPlayerId);
                                 DirectServer.Drop(res.VarToPlayerId);
+                                UdpLink.DropSender(res.VarToPlayerId);
 
                             }
                             break;

@@ -113,7 +113,7 @@ namespace FullCameraApp.Droid
                 {
                     checktimeStatus = DateTime.Now.AddSeconds(1);
                     renderer.textViewMain.Text = width + "x" + height + " " + (renderer.avSender.Bitrate / 1000) + "k"
-                        + (renderer.avSender.AudioEnabled ? " MIC" : "") + " -" + NetProcess.TargetPlayerId.Count + " D" + DirectServer.PeerCount;
+                        + (renderer.avSender.AudioEnabled ? " MIC" : "") + " -" + NetProcess.TargetPlayerId.Count + " D" + DirectServer.PeerCount + " U" + UdpLink.SendingCount;
                 }
 
                 // (2026-12-02 제거) 같은 와이파이 MJPEG(HTTP 1801) 서버용 JPEG 인코딩 — 서버 자체를 제거함
@@ -273,6 +273,7 @@ namespace FullCameraApp.Droid
             // 시청자가 다이렉트로 붙거나 떨어지면 경로가 바뀌므로 키프레임부터 다시 보낸다
             DirectServer.KeyFrameNeeded = () => avSender.RequestKeyFrame();
             DirectServer.Start();
+            UdpLink.KeyFrameNeeded = () => avSender.RequestKeyFrame();
         }
 
         RelativeLayout mainLayout;
@@ -927,6 +928,8 @@ namespace FullCameraApp.Droid
                 // 카메라 화면이 닫히면 다이렉트 대기/연결도 끝 (시청자는 릴레이로 넘어가거나 창이 닫힘)
                 DirectServer.KeyFrameNeeded = null;
                 DirectServer.Stop();
+                UdpLink.KeyFrameNeeded = null;
+                UdpLink.DropAllSenders();
 
                 StopCamera();
                 Thread.Sleep(500);

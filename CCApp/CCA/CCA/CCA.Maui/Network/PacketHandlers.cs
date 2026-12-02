@@ -20,7 +20,8 @@ namespace CCA
             On<AV_FRAME_RES>(res =>
             {
                 // 카메라에 다이렉트로 붙어 있으면 HUB 릴레이로 온 것은 버린다 (전환 직후 늦게 도착한 프레임과 섞이지 않게)
-                if (DirectViewer.Active)
+                // UDP 중계로 받는 중이어도 마찬가지
+                if (DirectViewer.Active || UdpLink.ViewerActive)
                     return;
                 NetProcess.EnqueueAvFrame(res);
             });

@@ -23,7 +23,7 @@ VOID FrontProcess::Process(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<G
 		{
 		}
 		// 내부 서버간 프로토콜은 외부 클라이언트에서 직접 전달하지 못하도록 차단한다.
-		if (pBuffer->MainId == ID_PKT_CLIENT_LOGOUT_REQ || pBuffer->MainId == ID_PKT_CLIENT_KICK || pBuffer->MainId == ID_PKT_CLIENT_ADDR_NTY)
+		if (pBuffer->MainId == ID_PKT_CLIENT_LOGOUT_REQ || pBuffer->MainId == ID_PKT_CLIENT_KICK || pBuffer->MainId == ID_PKT_CLIENT_ADDR_NTY || pBuffer->MainId == ID_PKT_UDP_RELAY_ALLOW)
 		{
 			return;
 		}

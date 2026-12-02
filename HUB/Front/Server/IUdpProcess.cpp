@@ -1,213 +1,212 @@
-#include "StdAfx.h"
+ï»¿#include "StdAfx.h"
 #include "IUdpProcess.h"
 
-enum UDP_PROTOCOL
+#include <mutex>
+#include <unordered_map>
+
+// UDP Front ì¤‘ê³„ â€” ì„¤ëª…ì€ IUdpProcess.h ì°¸ê³  (2026-12-02, ì˜ˆì „ REG_USER_UDP / BROAD_ROOM ë¼ˆëŒ€ ëŒ€ì²´)
+
+namespace
 {
-	REG_USER_UDP = 0,
-	BROAD_ROOM = 1,
-};
+	const DWORD AllowLifeMs = 30 * 1000;		// ALLOW í›„ ì´ ì‹œê°„ ì•ˆì— ë“±ë¡í•´ì•¼ í•¨
+	const DWORD IdleLifeMs = 30 * 1000;			// ë“±ë¡ í›„ ì–‘ìª½ ëª¨ë‘ ì´ ì‹œê°„ ë™ì•ˆ ì¡°ìš©í•˜ë©´ ì‚­ì œ
+	const DWORD SweepIntervalMs = 5 * 1000;
+	const size_t MaxSessions = 4096;
+
+	struct Endpoint
+	{
+		std::string Ip;
+		USHORT Port = 0;
+		GSCLIENT_PTR Via;		// ì´ ì•±ì´ ë³´ë‚¸ Front UDP í¬íŠ¸. ê°™ì€ í¬íŠ¸ë¡œ ëŒë ¤ë³´ë‚´ì•¼ ìƒëŒ€ ê³µìœ ê¸°(NAT)ê°€ ë°›ì•„ ì¤€ë‹¤
+		DWORD LastSeen = 0;
+
+		bool Registered() const { return Port != 0 && Via != NULL; }
+		bool Is(const std::string& ip, int port) const { return Port == port && Ip == ip; }
+	};
+
+	struct Session
+	{
+		DWORD Created = 0;
+		Endpoint Ep[2];			// [0] ì¹´ë©”ë¼, [1] ì‹œì²­ì
+	};
+
+	std::mutex g_lock;
+	std::unordered_map<uint64_t, Session> g_sessions;
+	DWORD g_lastSweep = 0;
+
+	// ì˜¤ë˜ëœ ì„¸ì…˜ ì •ë¦¬ (g_lock ì•ˆì—ì„œ í˜¸ì¶œ)
+	void SweepLocked(DWORD now)
+	{
+		if (now - g_lastSweep < SweepIntervalMs)
+			return;
+		g_lastSweep = now;
+
+		for (auto it = g_sessions.begin(); it != g_sessions.end(); )
+		{
+			const Session& s = it->second;
+			DWORD last = s.Created;
+			for (const auto& e : s.Ep)
+				if (e.Registered() && now - e.LastSeen < now - last)
+					last = e.LastSeen;
+
+			const bool anyRegistered = s.Ep[0].Registered() || s.Ep[1].Registered();
+			const DWORD life = anyRegistered ? IdleLifeMs : AllowLifeMs;
+			if (now - last > life)
+				it = g_sessions.erase(it);
+			else
+				++it;
+		}
+	}
+
+	bool ReadToken(const boost::shared_ptr<XDATA>& p, uint64_t& token)
+	{
+		if (p->Length < sizeof(uint64_t))
+			return false;
+		memcpy(&token, p->m_Buffer.GetBuffer(), sizeof(uint64_t));
+		return token != 0;
+	}
+
+	void SendTo(const GSCLIENT_PTR& via, const std::string& ip, USHORT port, WORD mainId, const BYTE* data, DWORD len)
+	{
+		if (via == NULL || len > 0xFFFF - 16)
+			return;
+		auto sock = via->GetUDPSocket();
+		if (sock)
+			sock->WriteToPacket(ip.c_str(), port, mainId, 0, data, static_cast<WORD>(len));
+	}
+}
+
+namespace FrontUdpRelay
+{
+	void Allow(uint64_t token)
+	{
+		if (token == 0)
+			return;
+
+		std::lock_guard<std::mutex> g(g_lock);
+		const DWORD now = GetTickCount();
+		SweepLocked(now);
+
+		if (g_sessions.size() >= MaxSessions && g_sessions.find(token) == g_sessions.end())
+		{
+			SYSLOG().Write("[Front/UDP] session table full (%u)\n", static_cast<unsigned>(g_sessions.size()));
+			return;
+		}
+
+		Session& s = g_sessions[token];		// ì´ë¯¸ ìˆìœ¼ë©´ (ì–‘ìª½ ë§í¬ë¡œ ë‘ ë²ˆ ì˜´) ê·¸ëŒ€ë¡œ ë‘”ë‹¤
+		if (s.Created == 0)
+			s.Created = now;
+	}
+}
 
 IUdpProcess::IUdpProcess(void)
 {
-//	ADD_NET_FUNC(IUdpProcess, UDP_PROTOCOL::REG_USER_UDP,REG_USER_UDP);
-//	ADD_NET_FUNC(IUdpProcess,ID_CR_BROADCAST_NTY,BROADCAST_NTY);
-//	ADD_NET_FUNC(IUdpProcess,ID_RC_CREATE_UDP_RES,CREATE_UDP_SOCKET_NTY);
 }
 
 IUdpProcess::~IUdpProcess(void)
 {
 }
 
-
 VOID IUdpProcess::Process2(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSClient> pClient, string remoteaddress, int remoteport)
 {
-	switch (pBuffer->MainId)
+	using namespace FrontUdpRelay;
+
+	if (pBuffer == NULL || pClient == NULL || remoteport <= 0)
+		return;
+
+	uint64_t token = 0;
+	if (!ReadToken(pBuffer, token))
+		return;
+
+	const BYTE* data = reinterpret_cast<const BYTE*>(pBuffer->m_Buffer.GetBuffer());
+	const DWORD len = pBuffer->Length;
+	const DWORD now = GetTickCount();
+
+	// ì „ì†¡ì€ ì ê¸ˆ ë°–ì—ì„œ (WriteToPacket ì€ ë³µì‚¬ í›„ ë¹„ë™ê¸° ì „ì†¡ì´ì§€ë§Œ ì†Œì¼“ ì ê¸ˆì„ ì¡ëŠ”ë‹¤)
+	GSCLIENT_PTR toVia;
+	std::string toIp;
+	USHORT toPort = 0;
+	WORD toMain = 0;
+	BYTE ack[sizeof(uint64_t) + 2] = { 0 };
+	bool sendAck = false;
+
 	{
-	case UDP_PROTOCOL::REG_USER_UDP:
-		REG_USER_UDP(pBuffer, pClient, remoteaddress, remoteport);
-		break;
-	case UDP_PROTOCOL::BROAD_ROOM:
-		BROAD_CAST_ROOM_UDP(pBuffer, pClient, remoteaddress, remoteport);
-		break;
+		std::lock_guard<std::mutex> g(g_lock);
+		SweepLocked(now);
 
+		auto it = g_sessions.find(token);
 
+		switch (pBuffer->MainId)
+		{
+		case UDP_REG:
+		{
+			if (len < sizeof(uint64_t) + 1)
+				return;
+			const BYTE role = data[sizeof(uint64_t)];
+			if (role > 1)
+				return;
+
+			memcpy(ack, &token, sizeof(uint64_t));
+			ack[sizeof(uint64_t)] = role;
+			ack[sizeof(uint64_t) + 1] = 0;
+			if (it != g_sessions.end())
+			{
+				// ì£¼ì†Œê°€ ë°”ë€Œì–´ë„(ì™€ì´íŒŒì´ â†” ëª¨ë°”ì¼, ê³µìœ ê¸° í¬íŠ¸ ì¬í• ë‹¹) í† í°ì„ ê°€ì§„ ìª½ì˜ ìµœì‹  ì£¼ì†Œë¡œ ê°±ì‹ 
+				Endpoint& e = it->second.Ep[role];
+				e.Ip = remoteaddress;
+				e.Port = static_cast<USHORT>(remoteport);
+				e.Via = pClient;
+				e.LastSeen = now;
+				ack[sizeof(uint64_t) + 1] = 1;
+			}
+			sendAck = true;		// í† í°ì„ ì•„ì§ ëª¨ë¥´ë©´(ALLOW ê°€ ëŠ¦ìŒ) ok=0 â†’ ì•±ì´ ì¬ì‹œë„
+			break;
+		}
+
+		case UDP_DATA:		// ì¹´ë©”ë¼ â†’ ì‹œì²­ì
+		case UDP_CTRL:		// ì‹œì²­ì â†’ ì¹´ë©”ë¼
+		{
+			if (it == g_sessions.end())
+				return;
+			const int from = (pBuffer->MainId == UDP_DATA) ? 0 : 1;
+			Endpoint& src = it->second.Ep[from];
+			const Endpoint& dst = it->second.Ep[1 - from];
+			if (!src.Registered() || !src.Is(remoteaddress, remoteport))
+				return;			// ë“±ë¡í•œ ì£¼ì†Œê°€ ì•„ë‹ˆë©´ ë²„ë¦¼
+			src.LastSeen = now;
+			if (!dst.Registered())
+				return;
+			toVia = dst.Via;
+			toIp = dst.Ip;
+			toPort = dst.Port;
+			toMain = pBuffer->MainId;
+			break;
+		}
+
+		case UDP_BYE:
+		{
+			if (it == g_sessions.end() || len < sizeof(uint64_t) + 1)
+				return;
+			const BYTE role = data[sizeof(uint64_t)];
+			if (role > 1 || !it->second.Ep[role].Is(remoteaddress, remoteport))
+				return;
+			it->second.Ep[role] = Endpoint();
+			if (!it->second.Ep[1 - role].Registered())
+				g_sessions.erase(it);
+			return;
+		}
+
+		default:
+			return;
+		}
 	}
-}
-//
-VOID IUdpProcess::REG_USER_UDP(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSClient> pClient, string remoteaddress, int remoteport)
-{
-	if (sizeof(WORD) + sizeof(WORD) > pBuffer->Length)
+
+	if (sendAck)
+	{
+		SendTo(pClient, remoteaddress, static_cast<USHORT>(remoteport), UDP_REG_ACK, ack, sizeof(ack));
 		return;
+	}
 
-	WORD UID;
-	WORD RID;
-
-
-	memcpy(&UID, pBuffer->m_Buffer.GetBuffer(), sizeof(WORD));
-	memcpy(&RID, (char*)pBuffer->m_Buffer.GetBuffer() + sizeof(WORD), sizeof(WORD));
-
-
-	//auto player = PLAYERMGR.Search(UID);
-	//if (player == NULL)
-	//	return;
-
-	//auto& channel = CHANNELMGR.Search(player->GetChannel());
-	//if (channel == NULL)
-	//{
-	//	return;
-	//}
-
-	//auto& room = channel->RoomContainer.Search(RID);
-	//if (room == NULL)
-	//{
-	//	return;
-	//}
-
-
-	//player->m_Account.RemoteUdpAddress = remoteaddress;
-	//player->m_Account.RemoteUdpPort = remoteport;
+	if (toMain != 0)
+		SendTo(toVia, toIp, toPort, toMain, data, len);
 }
-
-VOID IUdpProcess::BROAD_CAST_ROOM_UDP(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSClient> pClient, string remoteaddress, int remoteport)
-{
-	if (sizeof(WORD) + sizeof(WORD) > pBuffer->Length)
-		return;
-
-	WORD UID;
-	WORD RID;
-
-
-	memcpy(&UID, pBuffer->m_Buffer.GetBuffer(), sizeof(WORD));
-	memcpy(&RID, (char*)pBuffer->m_Buffer.GetBuffer() + sizeof(WORD), sizeof(WORD));
-
-
-	//auto player = PLAYERMGR.Search(UID);
-	//if (player == NULL)
-	//	return;
-
-	
-
-	//for each(auto iter in room->m_PlayerMap)
-	//{
-	//	PlayerPtr pPlayer = iter.second;
-	//	if (pPlayer == NULL)
-	//		continue;
-
-	//	if (player->m_Account.RemoteUdpAddress == "")
-	//		continue;
-
-	//	pClient->GetUDPSocket()->WriteTo2(const_cast<char *>(player->m_Account.RemoteUdpAddress.c_str()), player->m_Account.RemoteUdpPort, (BYTE*)Data, Length);
-	//}
-
-
-}
-
-//
-//VOID IUdpProcess::CLOSE_RELAYSVR(LPVOID Data,DWORD Length)
-//{
-//}
-//
-//VOID IUdpProcess::CREATE_UDP_SOCKET_NTY(LPVOID Data,DWORD Length)
-//{
-//	DECLARE_JSON_READ
-//	GET_JSON_UINT_MEMBER("Id",Id)
-//	GET_JSON_UINT_MEMBER("GroupIdx",GroupId)
-//
-//	UDP_SESSION *CurrentSession = (UDP_SESSION *)pOwner;
-//
-//	char *ch =  inet_ntoa(CurrentSession->m_UdpRemoteInfo.sin_addr); 
-//	printf("ip = %s port = %d user id = %d CREATE_UDP_SOCKET_NTY\n",ch,CurrentSession->m_UdpRemoteInfo.sin_port,Id);
-//
-//	ÇØ´ç À¯Àú°¡ ÁøÂ¥ À¯ÀúÀÎÁö È®ÀÎ ¿©ºÎ
-//	±×·ì ÀÔÀå ÆÇ´Ü ¿©ºÎ tcp¼ÒÄÏÀÇ ±× À¯ÀúÀÎÁö À¯È¿¼º ÆÇ´ÜÀÌ ÇÊ¿äÇÔ.
-//
-//	GROUP_PTR pGroup = GROUPCONTAINER.Search(GroupId);
-//	if(pGroup != NULL)
-//	{
-//		if(pGroup->m_MemberList.find(Id) == pGroup->m_MemberList.end())
-//			return ;
-//
-//		pGroup->m_MemberList[Id].m_UdpRemoteInfo = CurrentSession->m_UdpRemoteInfo;
-//		pGroup->m_MemberList[Id].assign = true;
-//	}
-//
-//	GROUP_PTR pGroup = GROUPCONTAINER.Search(pRes->GroupId);
-//	if(pGroup != NULL)
-//	{
-//		if( pGroup->m_MemberList.size() > 1)	//2¸í ÀÌ»óÀÌ´Ù.
-//		{
-//			RC_PKT_UDP_REQUEST_STUN SND;
-//			wsprintf(SND.SrcIP,"%S", ch);
-//
-//			MultiByteToWideChar(CP_ACP,0, ch, 20, SND.SrcIP, 20);	//¿äÃ»ÇÑ session ÁÖ¼Ò¸¦ wide char º¯È¯ ÇÑ´Ù.
-//
-//			SND.SrcPort = CurrentSession->m_UdpRemoteInfo.sin_port;
-//
-//			std::map<DWORD,GSRelayServer::Group::Member>::iterator ITER = 	pGroup->m_MemberList.begin();
-//			while(ITER != pGroup->m_MemberList.end())
-//			{
-//				if(ITER->first != Id)
-//				{
-//					if(ITER->second.assign != false)
-//					{
-//				
-//						SND.DestPort = ITER->second.m_UdpRemoteInfo.sin_port;				//¿äÃ»ÇÑ À¯Àú¿Í ´Ù¸¥ À¯ÀúÀÇ Æ÷Æ®¿Í ipÁ¤º¸
-//						char *ds =  inet_ntoa(ITER->second.m_UdpRemoteInfo.sin_addr);		//ITER°¡ DESTÀÌ´Ù.
-//						memcpy(SND.DestIP , ds,20);										//Id SRCÀÌ´Ù.
-//
-//						MultiByteToWideChar(CP_ACP,0, ds, 20, SND.DestIP, 20);
-//
-//						src user¿¡¼­ È¦ÆİÄª ÇØ¾ßÇÏ´Â À¯Àú¸¦ º¸³½´Ù.
-//						{
-//							TCP_SESSION *pSrcSession = IOCP_TCP.GetSessionMgr()->GetSession(Id);		
-//							DECLARE_JSON_WRITER
-//							wstring _Destip = SND.DestIP;
-//							ADD_JSON_WSTR_MEMBER("Ip",_Destip)
-//							ADD_JSON_MEMBER("Port",SND.DestPort)
-//							ADD_JSON_MEMBER("GroupID",GroupId)
-//							END_JSON_MEMBER(pSrcSession,ID_RC_REQUEST_STUN)
-//
-//							printf("===============================================\n");
-//							printf("send src %S_%d\n",_Destip.c_str(),SND.DestPort);
-//						}
-//						dest ÀÌ´Ù.
-//						{
-//							wstring _SRCip = SND.SrcIP;
-//							TCP_SESSION *pSession2 = IOCP_TCP.GetSessionMgr()->GetSession(ITER->first);
-//							DECLARE_JSON_WRITER
-//							ADD_JSON_WSTR_MEMBER("Ip",_SRCip)
-//							ADD_JSON_MEMBER("Port",SND.SrcPort)
-//							ADD_JSON_MEMBER("GroupID",GroupId)
-//							END_JSON_MEMBER(pSession2,ID_RC_REQUEST_STUN)
-//
-//							printf("send src %S_%d\n",_SRCip.c_str(),SND.SrcPort);
-//							printf("===============================================\n");
-//
-//						}
-//					}
-//				
-//				}
-//				ITER++;
-//			}
-//		}
-//	}
-//
-//}
-//
-//VOID IUdpProcess::BROADCAST_NTY(LPVOID Data,DWORD Length)
-//{
-//	CR_PKT_BROADCAST_NTY *pRes = (CR_PKT_BROADCAST_NTY *)Data;
-//
-//	GROUP_PTR pGroupPtr = GROUPCONTAINER.Search(pRes->Id) ;
-//
-//	if(pGroupPtr!= NULL)
-//	{
-//		std::map<DWORD,GSRelayServer::Group::Member>::iterator iter = pGroupPtr->m_MemberList.begin();
-//	/*	while(iter != pGroupPtr->m_MemberList.end())
-//		{
-//			pOwner->WriteTo2(inet_ntoa(iter->m_UdpRemoteInfo.sin_addr),iter->m_UdpRemoteInfo.sin_port,(BYTE *)pRes,sizeof(iter->m_UdpRemoteInfo.sin_port,pRes));
-//
-//			iter++;
-//		}*/
-//	}
-//}

@@ -41,6 +41,7 @@ namespace CCA.Page
             base.OnDisappearing();
 
             DirectViewer.Close();
+            UdpLink.CloseViewer();
             NetProcess.SendStopStream();
         }
     }

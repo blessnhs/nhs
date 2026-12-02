@@ -32,6 +32,16 @@ namespace
 		sprintf_s(buf, "%016llx%016llx", static_cast<unsigned long long>(rng()), static_cast<unsigned long long>(rng()));
 		return buf;
 	}
+
+	// UDP Front 중계 토큰 (0 이 아닌 64비트 난수)
+	uint64_t MakeUdpToken()
+	{
+		static thread_local std::mt19937_64 rng{ std::random_device{}() ^ (static_cast<uint64_t>(GetTickCount64()) << 24) };
+		uint64_t t = 0;
+		while (t == 0)
+			t = rng();
+		return t;
+	}
 }
 
 namespace HubDirect
@@ -116,11 +126,23 @@ HUB_PACKET(CAMERA_WAKE_UP_REQ)
 	}
 
 	const std::string key = MakeDirectKey();
+	const uint64_t udpToken = MakeUdpToken();
+
+	// Front 에 UDP 중계 허용을 먼저 알린다. (카메라/시청자가 다른 프록시 링크일 수 있어 양쪽 링크로 보냄 — Front 는 중복 무시)
+	// 클라이언트는 등록 확인을 받을 때까지 1초마다 재시도하므로 순서가 조금 늦어도 괜찮다.
+	{
+		UDP_RELAY_ALLOW allow;
+		allow.set_var_token(udpToken);
+		REPLY(allow);
+		if (pTarget->GetPair() != Client->GetId())
+			SEND_TO_PLAYER(allow, pTarget)
+	}
 
 	CAMERA_WAKE_UP_RES res;
 	res.set_var_machine_id(req.var_machine_id());
 	res.set_var_type(req.var_type());
 	res.set_var_direct_key(key);
+	res.set_var_udp_token(udpToken);
 
 	// 요청을 받은 대상 (카메라): 키만 준다. 이 키로 들어오는 시청자(var_to_player_id)의 다이렉트 접속을 허용
 	res.set_var_to_player_id(pPlayer->GetId());

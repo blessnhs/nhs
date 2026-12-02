@@ -1,6 +1,7 @@
 ﻿#include "StdAfx.h"
 
 #include "HubProcess.h"
+#include "IUdpProcess.h"
 #include "Base64.h"
 
 using namespace google;
@@ -30,6 +31,15 @@ VOID HubProcess::Process(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSC
 	//		BLOG("%s MainProtocol %s Length %d\n", __FUNCTION__, name.c_str(), Length);
 
 #endif
+
+		// HUB → Front 내부 전용: UDP 중계 허용 토큰. 클라이언트로 보내지 않고 여기서 처리
+		if (pBuffer->MainId == ID_PKT_UDP_RELAY_ALLOW)
+		{
+			UDP_RELAY_ALLOW allow;
+			if (!pBuffer->IsCompress && allow.ParseFromArray(pBuffer->m_Buffer.GetBuffer(), static_cast<int>(pBuffer->m_Buffer.GetLength())))
+				FrontUdpRelay::Allow(allow.var_token());
+			return;
+		}
 
 		const bool versionReply = pBuffer->MainId == ID_PKT_VERSION_RES;
 		const DWORD sid = static_cast<DWORD>(pBuffer->Reserve2);

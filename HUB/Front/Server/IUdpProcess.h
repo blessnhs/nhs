@@ -4,72 +4,54 @@
 #include "MessageMapDef.h"
 #include "IPlayerProcess.h"
 
+// =====================================================================
+// UDP Front 중계 (2026-12-02)
+//
+//   카메라 앱 ─UDP─▶ Front(TCP 포트+1) ─UDP─▶ 시청자 앱      (HUB 를 거치지 않음)
+//
+//   1. 시청자가 CAMERA_WAKE_UP_REQ → HUB 가 64비트 토큰 생성 → Front 에 UDP_RELAY_ALLOW(토큰) (내부 TCP)
+//      카메라/시청자에게는 CAMERA_WAKE_UP_RES.var_udp_token 으로 같은 토큰 전달
+//   2. 양쪽이 UDP REG(토큰, 역할) 를 보내면 Front 가 각자의 공인 IP:포트(+ 받은 UDP 포트)를 기록하고 ACK
+//   3. 카메라 DATA → 시청자, 시청자 CTRL(키프레임 요청/수신 확인) → 카메라 로 그대로 넘긴다 (내용 해석 안 함)
+//   4. 등록된 주소에서 온 패킷만 중계 (반사 공격 방지). 30초 동안 아무 패킷도 없으면 세션 삭제
+//
+//   UDP 패킷 = GSPacketUDP 헤더 [WORD 전체길이][WORD main][WORD sub][DWORD 순번] + payload
+//   payload 앞 8바이트는 항상 토큰(uint64, little-endian)
+// =====================================================================
+namespace FrontUdpRelay
+{
+	enum : WORD
+	{
+		UDP_REG = 100,		// 앱 → Front : [u64 token][u8 role 0=카메라 1=시청자]          (1초~5초마다, 연결 유지 겸용)
+		UDP_REG_ACK = 101,	// Front → 앱 : [u64 token][u8 role][u8 ok 1=등록됨 0=토큰 모름(아직 ALLOW 전)]
+		UDP_DATA = 102,		// 카메라 → Front → 시청자 : [u64 token][영상 조각...]
+		UDP_CTRL = 103,		// 시청자 → Front → 카메라 : [u64 token][u8 type ...]
+		UDP_BYE = 105,		// 앱 → Front : [u64 token][u8 role]
+	};
+
+	// HUB 의 UDP_RELAY_ALLOW 수신 시 (HubProcess)
+	void Allow(uint64_t token);
+}
+
 /**
- * @brief Front 서버의 UDP 패킷을 프로토콜 ID에 따라 분기 처리하는 프로세서 클래스입니다.
+ * @brief Front 서버의 UDP 패킷 처리 (카메라 영상 UDP 중계).
  */
 class IUdpProcess : public GSNetwork::IPlayerProcess::IPlayerProcess
 {
 public:
-	/**
-	 * @brief IUdpProcess 인스턴스를 생성합니다.
-	 */
 	IUdpProcess(void);
-
-	/**
-	 * @brief IUdpProcess 인스턴스를 소멸합니다.
-	 */
 	~IUdpProcess(void);
 
-	/**
-	 * @brief TCP 패킷 수신 처리 인터페이스입니다.
-	 *
-	 * @param pBuffer 수신한 패킷 데이터 버퍼.
-	 * @param pClient 관련 클라이언트 세션 객체.
-	 * @note UDP 전용 프로세서이므로 빈 구현으로 유지됩니다.
-	 */
+	// UDP 전용 프로세서라 TCP 처리는 없음
 	VOID Process(boost::shared_ptr<XDATA> pBuffer,boost::shared_ptr<GSClient> pClient) {}
 
 	/**
-	 * @brief 수신한 UDP 패킷의 MainId에 따라 해당 UDP 핸들러를 호출합니다.
-	 *
-	 * @param pBuffer 수신한 UDP 패킷 데이터 버퍼.
-	 * @param pClient 수신 소켓을 소유한 클라이언트 세션 객체.
-	 * @param remoteaddress 송신자 원격 IP 주소.
-	 * @param remoteport 송신자 원격 포트 번호.
-	 * @note UDP_PROTOCOL::REG_USER_UDP와 UDP_PROTOCOL::BROAD_ROOM 프로토콜을 분기합니다.
+	 * @brief UDP 패킷을 MainId(FrontUdpRelay::UDP_*)에 따라 처리합니다.
+	 * @param pClient 패킷을 받은 UDP 포트 객체 (응답/중계도 이 포트로 보내야 상대 공유기를 통과한다)
 	 */
 	VOID Process2(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSClient> pClient, string remoteaddress, int remoteport);
-
-	/**
-	 * @brief 사용자 UDP 원격 주소 등록 요청 패킷을 처리합니다.
-	 *
-	 * @param pBuffer UID와 RID(각 WORD)가 담긴 수신 패킷 버퍼.
-	 * @param pClient 관련 클라이언트 세션 객체.
-	 * @param remoteaddress 송신자 원격 IP 주소.
-	 * @param remoteport 송신자 원격 포트 번호.
-	 * @note 패킷 길이가 WORD 2개 미만이면 즉시 반환하며, 현재 플레이어 매핑 갱신 로직은 주석 처리되어 있습니다.
-	 */
-	VOID REG_USER_UDP(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSClient> pClient, string remoteaddress, int remoteport);
-
-	/**
-	 * @brief 방 단위 UDP 브로드캐스트 요청 패킷을 처리합니다.
-	 *
-	 * @param pBuffer UID와 RID(각 WORD)가 담긴 수신 패킷 버퍼.
-	 * @param pClient 관련 클라이언트 세션 객체.
-	 * @param remoteaddress 송신자 원격 IP 주소.
-	 * @param remoteport 송신자 원격 포트 번호.
-	 * @note 패킷 길이가 WORD 2개 미만이면 즉시 반환하며, 현재 방 멤버 대상 전송 로직은 주석 처리되어 있습니다.
-	 */
-	VOID BROAD_CAST_ROOM_UDP(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSClient> pClient, string remoteaddress, int remoteport);
-	//VOID CLOSE_RELAYSVR(LPVOID Data,DWORD Length);
-
-	//VOID BROADCAST_NTY(LPVOID Data,DWORD Length);
-
-	//VOID CREATE_UDP_SOCKET_NTY(LPVOID Data,DWORD Length);
-
 
 protected:
 
 	DECLARE_MSG_MAP(IUdpProcess)
 };
-

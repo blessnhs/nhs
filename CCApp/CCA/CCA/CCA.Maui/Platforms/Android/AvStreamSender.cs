@@ -29,7 +29,9 @@ namespace CCA.Droid
         //  해상도를 낮춰 대역폭/인코딩 부담을 줄이고 대신 프레임을 늘려 움직임을 부드럽게
         public const int Fps = 24;
         public const int MaxWidth = 640, MaxHeight = 480;      // CameraRenderer.ChoosePreviewSize 가 이 이하로 고른다
-        public const int KeyFrameIntervalSec = 1;      // 늦게 들어온 시청자도 1초 안에 화면이 뜨도록
+        // 3초 (예전 1초). 화면이 깨지거나 새 시청자가 붙거나 경로가 바뀌면 그때그때 키프레임을 요청하므로
+        // 주기 키프레임은 안전망. 키프레임이 줄어든 만큼 같은 비트레이트에서 화질이 좋아진다
+        public const int KeyFrameIntervalSec = 3;
         public const int AudioSampleRate = 44100;
         public const int AudioBitrate = 32000;         // 음성 통화 수준 (예전 64k)
 
