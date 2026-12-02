@@ -21,7 +21,7 @@
                 <Label  x:Name="Noti" Text=" 공지"   TextColor="White" FontSize="Large" FontAttributes="Bold" />
                 <Label Text=" Notice "   TextColor="White" FontSize="Body" FontAttributes="Bold"/>
                 <StackLayout.GestureRecognizers>
-                    <TapGestureRecognizer Tapped="OnTapped"/>
+                    <TapGestureRecognizer Tapped="OnTapped" CommandParameter="Notice" />
                 </StackLayout.GestureRecognizers>
             </StackLayout>
         </Frame>
@@ -31,7 +31,7 @@
                 <Label   x:Name="RegCam" Text="카메라 등록" TextColor="White" FontSize="Large" FontAttributes="Bold" />
                 <Label  Text="RegCamera" TextColor="White" FontSize="Body" FontAttributes="Bold" />
                 <StackLayout.GestureRecognizers>
-                    <TapGestureRecognizer Tapped="OnTapped"/>
+                    <TapGestureRecognizer Tapped="OnTapped" CommandParameter="RegCamera" />
                 </StackLayout.GestureRecognizers>
             </StackLayout>
         </Frame>
@@ -41,7 +41,7 @@
                 <Label  x:Name="Net" Text="공유된 카메라들"  TextColor="White" FontSize="Large" FontAttributes="Bold" />
                 <Label  Text="Network Cam"  TextColor="White" FontSize="Body" FontAttributes="Bold" />
                 <StackLayout.GestureRecognizers>
-                    <TapGestureRecognizer Tapped="OnTapped"/>
+                    <TapGestureRecognizer Tapped="OnTapped" CommandParameter="Network" />
                 </StackLayout.GestureRecognizers>
             </StackLayout>
         </Frame>
@@ -51,7 +51,7 @@
                 <Label   x:Name="MyCam" Text="내 카메라"  TextColor="White" FontSize="Large" FontAttributes="Bold" />
                 <Label  Text="MyCamera"  TextColor="White" FontSize="Body" FontAttributes="Bold" />
                 <StackLayout.GestureRecognizers>
-                    <TapGestureRecognizer Tapped="OnTapped"/>
+                    <TapGestureRecognizer Tapped="OnTapped" CommandParameter="MyCamera" />
                 </StackLayout.GestureRecognizers>
             </StackLayout>
         </Frame>
@@ -61,7 +61,7 @@
                 <Label   x:Name="LQna" Text="문의"  TextColor="White" FontSize="Large" FontAttributes="Bold" />
                 <Label  Text="Qna"  TextColor="White" FontSize="Body" FontAttributes="Bold" />
                 <StackLayout.GestureRecognizers>
-                    <TapGestureRecognizer Tapped="OnTapped"/>
+                    <TapGestureRecognizer Tapped="OnTapped" CommandParameter="Qna" />
                 </StackLayout.GestureRecognizers>
             </StackLayout>
         </Frame>
@@ -72,7 +72,7 @@
                 <Label  x:Name="Set" Text="설정" TextColor="White" FontSize="Large" FontAttributes="Bold" />
                 <Label Text="Setting" TextColor="White" FontSize="Body" FontAttributes="Bold" />
                 <StackLayout.GestureRecognizers>
-                    <TapGestureRecognizer Tapped="OnTapped"/>
+                    <TapGestureRecognizer Tapped="OnTapped" CommandParameter="Setting" />
                 </StackLayout.GestureRecognizers>
             </StackLayout>
         </Frame>

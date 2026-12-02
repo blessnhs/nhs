@@ -49,7 +49,7 @@ struct TableStruct_GS_2eCLI_2eproto {
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
   static const ::PROTOBUF_NAMESPACE_ID::internal::AuxillaryParseTableField aux[]
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
-  static const ::PROTOBUF_NAMESPACE_ID::internal::ParseTable schema[28]
+  static const ::PROTOBUF_NAMESPACE_ID::internal::ParseTable schema[29]
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
   static const ::PROTOBUF_NAMESPACE_ID::internal::FieldMetadata field_metadata[];
   static const ::PROTOBUF_NAMESPACE_ID::internal::SerializationTable serialization_table[];
@@ -134,6 +134,9 @@ extern ROOM_PASS_THROUGH_RESDefaultTypeInternal _ROOM_PASS_THROUGH_RES_default_i
 class STOP_STREAM_RES;
 class STOP_STREAM_RESDefaultTypeInternal;
 extern STOP_STREAM_RESDefaultTypeInternal _STOP_STREAM_RES_default_instance_;
+class UDP_RELAY_ALLOW;
+class UDP_RELAY_ALLOWDefaultTypeInternal;
+extern UDP_RELAY_ALLOWDefaultTypeInternal _UDP_RELAY_ALLOW_default_instance_;
 class VERIFY_PURCHASE_RES;
 class VERIFY_PURCHASE_RESDefaultTypeInternal;
 extern VERIFY_PURCHASE_RESDefaultTypeInternal _VERIFY_PURCHASE_RES_default_instance_;
@@ -167,6 +170,7 @@ template<> ::REG_RES* Arena::CreateMaybeMessage<::REG_RES>(Arena*);
 template<> ::ROOM_LIST_RES* Arena::CreateMaybeMessage<::ROOM_LIST_RES>(Arena*);
 template<> ::ROOM_PASS_THROUGH_RES* Arena::CreateMaybeMessage<::ROOM_PASS_THROUGH_RES>(Arena*);
 template<> ::STOP_STREAM_RES* Arena::CreateMaybeMessage<::STOP_STREAM_RES>(Arena*);
+template<> ::UDP_RELAY_ALLOW* Arena::CreateMaybeMessage<::UDP_RELAY_ALLOW>(Arena*);
 template<> ::VERIFY_PURCHASE_RES* Arena::CreateMaybeMessage<::VERIFY_PURCHASE_RES>(Arena*);
 template<> ::VERSION_RES* Arena::CreateMaybeMessage<::VERSION_RES>(Arena*);
 PROTOBUF_NAMESPACE_CLOSE
@@ -3465,6 +3469,7 @@ class CAMERA_WAKE_UP_RES :
     kVarRoomNumberFieldNumber = 3,
     kVarToPlayerIdFieldNumber = 4,
     kVarDirectPortFieldNumber = 8,
+    kVarUdpTokenFieldNumber = 10,
     kIdFieldNumber = 1,
   };
   // optional string var_machine_id = 5;
@@ -3599,6 +3604,19 @@ class CAMERA_WAKE_UP_RES :
   void _internal_set_var_direct_port(::PROTOBUF_NAMESPACE_ID::int32 value);
   public:
 
+  // optional uint64 var_udp_token = 10;
+  bool has_var_udp_token() const;
+  private:
+  bool _internal_has_var_udp_token() const;
+  public:
+  void clear_var_udp_token();
+  ::PROTOBUF_NAMESPACE_ID::uint64 var_udp_token() const;
+  void set_var_udp_token(::PROTOBUF_NAMESPACE_ID::uint64 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::uint64 _internal_var_udp_token() const;
+  void _internal_set_var_udp_token(::PROTOBUF_NAMESPACE_ID::uint64 value);
+  public:
+
   // optional .PROTOCOL id = 1 [default = ID_PKT_CAMERA_WAKE_UP_RES];
   bool has_id() const;
   private:
@@ -3627,6 +3645,7 @@ class CAMERA_WAKE_UP_RES :
   ::PROTOBUF_NAMESPACE_ID::int32 var_room_number_;
   ::PROTOBUF_NAMESPACE_ID::int32 var_to_player_id_;
   ::PROTOBUF_NAMESPACE_ID::int32 var_direct_port_;
+  ::PROTOBUF_NAMESPACE_ID::uint64 var_udp_token_;
   int id_;
   friend struct ::TableStruct_GS_2eCLI_2eproto;
 };
@@ -5103,6 +5122,161 @@ class RECONNECT_RES :
 };
 // -------------------------------------------------------------------
 
+class UDP_RELAY_ALLOW :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:UDP_RELAY_ALLOW) */ {
+ public:
+  UDP_RELAY_ALLOW();
+  virtual ~UDP_RELAY_ALLOW();
+
+  UDP_RELAY_ALLOW(const UDP_RELAY_ALLOW& from);
+  UDP_RELAY_ALLOW(UDP_RELAY_ALLOW&& from) noexcept
+    : UDP_RELAY_ALLOW() {
+    *this = ::std::move(from);
+  }
+
+  inline UDP_RELAY_ALLOW& operator=(const UDP_RELAY_ALLOW& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline UDP_RELAY_ALLOW& operator=(UDP_RELAY_ALLOW&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const UDP_RELAY_ALLOW& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const UDP_RELAY_ALLOW* internal_default_instance() {
+    return reinterpret_cast<const UDP_RELAY_ALLOW*>(
+               &_UDP_RELAY_ALLOW_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    26;
+
+  friend void swap(UDP_RELAY_ALLOW& a, UDP_RELAY_ALLOW& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(UDP_RELAY_ALLOW* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline UDP_RELAY_ALLOW* New() const final {
+    return CreateMaybeMessage<UDP_RELAY_ALLOW>(nullptr);
+  }
+
+  UDP_RELAY_ALLOW* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<UDP_RELAY_ALLOW>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const UDP_RELAY_ALLOW& from);
+  void MergeFrom(const UDP_RELAY_ALLOW& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(UDP_RELAY_ALLOW* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "UDP_RELAY_ALLOW";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_GS_2eCLI_2eproto);
+    return ::descriptor_table_GS_2eCLI_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarTokenFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional uint64 var_token = 2;
+  bool has_var_token() const;
+  private:
+  bool _internal_has_var_token() const;
+  public:
+  void clear_var_token();
+  ::PROTOBUF_NAMESPACE_ID::uint64 var_token() const;
+  void set_var_token(::PROTOBUF_NAMESPACE_ID::uint64 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::uint64 _internal_var_token() const;
+  void _internal_set_var_token(::PROTOBUF_NAMESPACE_ID::uint64 value);
+  public:
+
+  // optional .PROTOCOL id = 1 [default = ID_PKT_UDP_RELAY_ALLOW];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::PROTOCOL id() const;
+  void set_id(::PROTOCOL value);
+  private:
+  ::PROTOCOL _internal_id() const;
+  void _internal_set_id(::PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:UDP_RELAY_ALLOW)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::uint64 var_token_;
+  int id_;
+  friend struct ::TableStruct_GS_2eCLI_2eproto;
+};
+// -------------------------------------------------------------------
+
 class DIRECT_HELLO_RES :
     public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:DIRECT_HELLO_RES) */ {
  public:
@@ -5152,7 +5326,7 @@ class DIRECT_HELLO_RES :
                &_DIRECT_HELLO_RES_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    26;
+    27;
 
   friend void swap(DIRECT_HELLO_RES& a, DIRECT_HELLO_RES& b) {
     a.Swap(&b);
@@ -5307,7 +5481,7 @@ class AV_FRAME_RES :
                &_AV_FRAME_RES_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    27;
+    28;
 
   friend void swap(AV_FRAME_RES& a, AV_FRAME_RES& b) {
     a.Swap(&b);
@@ -7918,7 +8092,7 @@ inline void CAMERA_CONTROL_RES::set_var_player_id(::PROTOBUF_NAMESPACE_ID::int64
 
 // optional .PROTOCOL id = 1 [default = ID_PKT_CAMERA_WAKE_UP_RES];
 inline bool CAMERA_WAKE_UP_RES::_internal_has_id() const {
-  bool value = (_has_bits_[0] & 0x00000100u) != 0;
+  bool value = (_has_bits_[0] & 0x00000200u) != 0;
   return value;
 }
 inline bool CAMERA_WAKE_UP_RES::has_id() const {
@@ -7926,7 +8100,7 @@ inline bool CAMERA_WAKE_UP_RES::has_id() const {
 }
 inline void CAMERA_WAKE_UP_RES::clear_id() {
   id_ = 47;
-  _has_bits_[0] &= ~0x00000100u;
+  _has_bits_[0] &= ~0x00000200u;
 }
 inline ::PROTOCOL CAMERA_WAKE_UP_RES::_internal_id() const {
   return static_cast< ::PROTOCOL >(id_);
@@ -7937,7 +8111,7 @@ inline ::PROTOCOL CAMERA_WAKE_UP_RES::id() const {
 }
 inline void CAMERA_WAKE_UP_RES::_internal_set_id(::PROTOCOL value) {
   assert(::PROTOCOL_IsValid(value));
-  _has_bits_[0] |= 0x00000100u;
+  _has_bits_[0] |= 0x00000200u;
   id_ = value;
 }
 inline void CAMERA_WAKE_UP_RES::set_id(::PROTOCOL value) {
@@ -8339,6 +8513,34 @@ inline void CAMERA_WAKE_UP_RES::set_allocated_var_direct_key(std::string* var_di
   }
   var_direct_key_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_direct_key);
   // @@protoc_insertion_point(field_set_allocated:CAMERA_WAKE_UP_RES.var_direct_key)
+}
+
+// optional uint64 var_udp_token = 10;
+inline bool CAMERA_WAKE_UP_RES::_internal_has_var_udp_token() const {
+  bool value = (_has_bits_[0] & 0x00000100u) != 0;
+  return value;
+}
+inline bool CAMERA_WAKE_UP_RES::has_var_udp_token() const {
+  return _internal_has_var_udp_token();
+}
+inline void CAMERA_WAKE_UP_RES::clear_var_udp_token() {
+  var_udp_token_ = PROTOBUF_ULONGLONG(0);
+  _has_bits_[0] &= ~0x00000100u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint64 CAMERA_WAKE_UP_RES::_internal_var_udp_token() const {
+  return var_udp_token_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint64 CAMERA_WAKE_UP_RES::var_udp_token() const {
+  // @@protoc_insertion_point(field_get:CAMERA_WAKE_UP_RES.var_udp_token)
+  return _internal_var_udp_token();
+}
+inline void CAMERA_WAKE_UP_RES::_internal_set_var_udp_token(::PROTOBUF_NAMESPACE_ID::uint64 value) {
+  _has_bits_[0] |= 0x00000100u;
+  var_udp_token_ = value;
+}
+inline void CAMERA_WAKE_UP_RES::set_var_udp_token(::PROTOBUF_NAMESPACE_ID::uint64 value) {
+  _internal_set_var_udp_token(value);
+  // @@protoc_insertion_point(field_set:CAMERA_WAKE_UP_RES.var_udp_token)
 }
 
 // -------------------------------------------------------------------
@@ -9444,6 +9646,67 @@ inline void RECONNECT_RES::set_var_index(::PROTOBUF_NAMESPACE_ID::int64 value) {
 
 // -------------------------------------------------------------------
 
+// UDP_RELAY_ALLOW
+
+// optional .PROTOCOL id = 1 [default = ID_PKT_UDP_RELAY_ALLOW];
+inline bool UDP_RELAY_ALLOW::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool UDP_RELAY_ALLOW::has_id() const {
+  return _internal_has_id();
+}
+inline void UDP_RELAY_ALLOW::clear_id() {
+  id_ = 68;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::PROTOCOL UDP_RELAY_ALLOW::_internal_id() const {
+  return static_cast< ::PROTOCOL >(id_);
+}
+inline ::PROTOCOL UDP_RELAY_ALLOW::id() const {
+  // @@protoc_insertion_point(field_get:UDP_RELAY_ALLOW.id)
+  return _internal_id();
+}
+inline void UDP_RELAY_ALLOW::_internal_set_id(::PROTOCOL value) {
+  assert(::PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  id_ = value;
+}
+inline void UDP_RELAY_ALLOW::set_id(::PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:UDP_RELAY_ALLOW.id)
+}
+
+// optional uint64 var_token = 2;
+inline bool UDP_RELAY_ALLOW::_internal_has_var_token() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool UDP_RELAY_ALLOW::has_var_token() const {
+  return _internal_has_var_token();
+}
+inline void UDP_RELAY_ALLOW::clear_var_token() {
+  var_token_ = PROTOBUF_ULONGLONG(0);
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint64 UDP_RELAY_ALLOW::_internal_var_token() const {
+  return var_token_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint64 UDP_RELAY_ALLOW::var_token() const {
+  // @@protoc_insertion_point(field_get:UDP_RELAY_ALLOW.var_token)
+  return _internal_var_token();
+}
+inline void UDP_RELAY_ALLOW::_internal_set_var_token(::PROTOBUF_NAMESPACE_ID::uint64 value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_token_ = value;
+}
+inline void UDP_RELAY_ALLOW::set_var_token(::PROTOBUF_NAMESPACE_ID::uint64 value) {
+  _internal_set_var_token(value);
+  // @@protoc_insertion_point(field_set:UDP_RELAY_ALLOW.var_token)
+}
+
+// -------------------------------------------------------------------
+
 // DIRECT_HELLO_RES
 
 // optional .PROTOCOL id = 1 [default = ID_PKT_DIRECT_HELLO_RES];
@@ -9688,6 +9951,8 @@ AV_FRAME_RES::var_samples() const {
 #ifdef __GNUC__
   #pragma GCC diagnostic pop
 #endif  // __GNUC__
+// -------------------------------------------------------------------
+
 // -------------------------------------------------------------------
 
 // -------------------------------------------------------------------

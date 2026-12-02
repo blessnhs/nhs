@@ -10,7 +10,6 @@ using Android.Graphics;
 using Android.Views;
 using Android.Widget;
 using FullCameraApp.Droid;
-using Microsoft.Maui.Controls.Compatibility.Platform.Android;
 using CCA.Navigation;
 
 using CCA.Page;
@@ -26,10 +25,13 @@ namespace FullCameraApp.Droid
 {
 
 
-    public class CameraViewerRenderer : PageRenderer, TextureView.ISurfaceTextureListener
+    public class CameraViewerRenderer : FrameLayout, TextureView.ISurfaceTextureListener
     {
-        public CameraViewerRenderer(Context context) : base(context)
+        public CameraViewerRenderer(Context context, CameraViewer owner) : base(context)
         {
+            page = owner;
+            SetupUserInterface();
+            SetUpPlayTask();
             player.FormatChanged += (w, h, r) => MainThread.BeginInvokeOnMainThread(UpdateVideoTransform);
         }
 
@@ -40,8 +42,7 @@ namespace FullCameraApp.Droid
 
         protected override void OnDetachedFromWindow()
         {
-            isDestroy = true;
-            player.Stop();
+            StopPlayback();
             base.OnDetachedFromWindow();
         }
 
@@ -60,18 +61,6 @@ namespace FullCameraApp.Droid
         volatile bool isDestroy = false;
 
         int Rotate = 0;
-
-        protected override void OnElementChanged(Microsoft.Maui.Controls.Platform.ElementChangedEventArgs<Microsoft.Maui.Controls.Page> e)
-        {
-            base.OnElementChanged(e);
-
-            page = (CameraViewer)e.NewElement;
-
-
-            SetupUserInterface();
-            SetUpPlayTask();
-
-        }
 
         // ---------------- UI ----------------
         static readonly Android.Graphics.Color BarColor = Android.Graphics.Color.Argb(150, 0, 0, 0);
@@ -239,6 +228,9 @@ namespace FullCameraApp.Droid
         {
             base.OnLayout(changed, l, t, r, b);
 
+            if (mainLayout == null)
+                return;
+
             // 위치는 RelativeLayout 규칙(상단/하단 고정)이 정한다. 여기서는 전체 크기만 맞춘다
             var msw = MeasureSpec.MakeMeasureSpec(r - l, MeasureSpecMode.Exactly);
             var msh = MeasureSpec.MakeMeasureSpec(b - t, MeasureSpecMode.Exactly);
@@ -289,6 +281,11 @@ namespace FullCameraApp.Droid
         {
             try
             {
+                if (isDestroy)
+                {
+                    isDestroy = false;
+                    SetUpPlayTask();
+                }
                 videoSurface = new Android.Views.Surface(surfaceTexture);
                 player.Start(videoSurface);
             }
@@ -300,11 +297,16 @@ namespace FullCameraApp.Droid
 
         public bool OnSurfaceTextureDestroyed(Android.Graphics.SurfaceTexture surfaceTexture)
         {
+            StopPlayback();
+            return true;
+        }
+
+        public void StopPlayback()
+        {
             isDestroy = true;
             player.Stop();
-            videoSurface?.Release();
+            videoSurface?.Dispose();
             videoSurface = null;
-            return true;
         }
 
         public void OnSurfaceTextureSizeChanged(Android.Graphics.SurfaceTexture surfaceTexture, int width, int height)

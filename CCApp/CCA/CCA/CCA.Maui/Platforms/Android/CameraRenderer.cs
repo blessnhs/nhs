@@ -12,7 +12,6 @@ using Android.Graphics;
 using Android.Views;
 using Android.Widget;
 using FullCameraApp.Droid;
-using Microsoft.Maui.Controls.Compatibility.Platform.Android;
 using CCA.Navigation;
 
 using CCA.Page;
@@ -135,7 +134,7 @@ namespace FullCameraApp.Droid
 
 
 
-    public class CameraPageRenderer : PageRenderer, TextureView.ISurfaceTextureListener
+    public class CameraPageRenderer : FrameLayout, TextureView.ISurfaceTextureListener
     {
 
         public int quality = 65;
@@ -262,8 +261,10 @@ namespace FullCameraApp.Droid
         }
 
 
-        public CameraPageRenderer(Context context) : base(context)
+        public CameraPageRenderer(Context context, CameraPage owner) : base(context)
         {
+            page = owner;
+            page.OnControl += Element_OnControl;
             _context = SynchronizationContext.Current;
 
             startTime = DateTime.Now;
@@ -274,6 +275,8 @@ namespace FullCameraApp.Droid
             DirectServer.KeyFrameNeeded = () => avSender.RequestKeyFrame();
             DirectServer.Start();
             UdpLink.KeyFrameNeeded = () => avSender.RequestKeyFrame();
+            SetupUserInterface();
+            SetupEventHandlers();
         }
 
         RelativeLayout mainLayout;
@@ -303,27 +306,17 @@ namespace FullCameraApp.Droid
 
         Android.Hardware.Camera camera;
 
-        Activity Activity => this.Context as Activity;
+        Activity Activity => Context as Activity ?? Platform.CurrentActivity;
 
         CameraPage page;
 
         public bool isDestroy = false;
         bool isFlashOn = true;
 
-        protected override void OnElementChanged(Microsoft.Maui.Controls.Platform.ElementChangedEventArgs<Microsoft.Maui.Controls.Page> e)
+        public void DisconnectPage()
         {
-            base.OnElementChanged(e);
-
-            page = (CameraPage)e.NewElement;
-
-
-            page.OnControl += Element_OnControl;
-
-
-            SetupUserInterface();
-            SetupEventHandlers();
-
-            Frames.Clear();
+            page.OnControl -= Element_OnControl;
+            ReleaseCamera();
         }
 
         int half_width;
@@ -663,7 +656,7 @@ namespace FullCameraApp.Droid
         protected override void OnLayout(bool changed, int l, int t, int r, int b)
         {
             base.OnLayout(changed, l, t, r, b);
-            if (!changed)
+            if (!changed || mainLayout == null)
                 return;
 
             var msw = MeasureSpec.MakeMeasureSpec(r - l, MeasureSpecMode.Exactly);
@@ -850,6 +843,10 @@ namespace FullCameraApp.Droid
         {
             try
             {
+                isDestroy = false;
+                DirectServer.KeyFrameNeeded = () => avSender.RequestKeyFrame();
+                DirectServer.Start();
+                UdpLink.KeyFrameNeeded = () => avSender.RequestKeyFrame();
                 _surface = surface;
                 {
                     int cameraCount = Android.Hardware.Camera.NumberOfCameras;
@@ -918,34 +915,24 @@ namespace FullCameraApp.Droid
         private SynchronizationContext _context;
 
 
-        public bool OnSurfaceTextureDestroyed(Android.Graphics.SurfaceTexture surface)
+        public bool OnSurfaceTextureDestroyed(SurfaceTexture surface)
         {
-
-            try
-            {
-                isDestroy = true;
-
-                // 카메라 화면이 닫히면 다이렉트 대기/연결도 끝 (시청자는 릴레이로 넘어가거나 창이 닫힘)
-                DirectServer.KeyFrameNeeded = null;
-                DirectServer.Stop();
-                UdpLink.KeyFrameNeeded = null;
-                UdpLink.DropAllSenders();
-
-                StopCamera();
-                Thread.Sleep(500);
-
-                Torch(false);
-
-                Frames.Clear();
-
-               
-            }
-            catch(Exception ex)
-            {
-                Method_Android.NotificationException(ex);
-            }
-
+            ReleaseCamera();
             return true;
+        }
+
+        private void ReleaseCamera()
+        {
+            if (isDestroy)
+                return;
+
+            isDestroy = true;
+            DirectServer.KeyFrameNeeded = null;
+            DirectServer.Stop();
+            UdpLink.KeyFrameNeeded = null;
+            UdpLink.DropAllSenders();
+            StopCamera();
+            Frames.Clear();
         }
 
         public void OnSurfaceTextureSizeChanged(Android.Graphics.SurfaceTexture surface, int width, int height)

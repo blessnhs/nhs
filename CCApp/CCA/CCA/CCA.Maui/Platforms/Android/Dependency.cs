@@ -6,7 +6,6 @@ using Android.OS;
 using Android.Views;
 using Android.Widget;
 using DependencyHelper.Droid;
-using Microsoft.Maui.Controls.Compatibility.Platform.Android;
 using Android.Graphics;
 using Android.Content;
 using AndroidX.Core.App;
@@ -15,8 +14,6 @@ using Android.Runtime;
 using CCA.Droid;
 
 using CCA;
-
-[assembly: Microsoft.Maui.Controls.Dependency(typeof(Method_Android))]
 
 namespace DependencyHelper.Droid
 {

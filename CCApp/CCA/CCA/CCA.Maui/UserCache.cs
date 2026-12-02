@@ -18,7 +18,6 @@ namespace CCA
         static public void Clear()
         {
             LoginSuccess = false;
-            CacheData = new UserCacheData();
             RoomIdList.Clear();
 
             ProfileUrl = null;
@@ -30,7 +29,6 @@ namespace CCA
 
         static public bool isSwitching = false;
 
-        static public UserCacheData CacheData = new UserCacheData();
 
         static public bool LoginSuccess = false;
 

@@ -22,6 +22,7 @@ namespace CCA.Page
         public CameraPage()
         {
             InitializeComponent();
+            Content = new CCA.Droid.CameraPreviewSurface(this);
         }
 
      

@@ -77,57 +77,41 @@ namespace CCA
             }
         }
 
-        void OnTapped(object sender, EventArgs e)
+        async void OnTapped(object sender, TappedEventArgs e)
         {
+            if (e.Parameter is not string action)
+                return;
+
             try
             {
-                var sndObject = sender as StackLayout;
-                var grid = this.Parent as Grid;
-
-                switch (sndObject.StyleId)
+                switch (action)
                 {
                     case "RegCamera":
-                        {
-                            var machineid = DependencyService.Get<MethodExt>().MachineId();
-                            string Model = DeviceInfo.Model;
-                            NetProcess.SendRegCamera(Model,machineid);
-
-                            PopupNavigation.Instance.PushAsync(new CameraPage());
-                        }
+                        var platform = DependencyService.Get<MethodExt>()
+                            ?? throw new InvalidOperationException("Android services are unavailable.");
+                        NetProcess.SendRegCamera(DeviceInfo.Model, platform.MachineId());
+                        await PopupNavigation.Instance.PushAsync(new CameraPage());
                         break;
                     case "MyCamera":
-                        {
-                            NetProcess.SendReqCameraList();
-                        }
+                        NetProcess.SendReqCameraList();
                         break;
                     case "Qna":
-                        {
-                            PopupNavigation.Instance.PushAsync(new QnAPage());
-                        }
+                        await PopupNavigation.Instance.PushAsync(new QnAPage());
                         break;
                     case "Setting":
-                        {
-                            PopupNavigation.Instance.PushAsync(new SettingPage());
-                        }
+                        await PopupNavigation.Instance.PushAsync(new SettingPage());
                         break;
                     case "Notice":
-                        {
-                            NetProcess.SendNOTICE();
-                        }
+                        NetProcess.SendNOTICE();
                         break;
                     case "Network":
-                        {
-                            DependencyService.Get<MethodExt>().ShowToast("곧 업데이트될 예정입니다.");
-
-                        }
+                        DependencyService.Get<MethodExt>()?.ShowToast("곧 업데이트될 예정입니다.");
                         break;
-
-
                 }
             }
             catch (Exception ex)
             {
-                DependencyService.Get<MethodExt>().Notification(ex.StackTrace.ToString());
+                Trace.TraceError("CCA menu action {0}: {1}", action, ex);
             }
         }
     }

@@ -24,6 +24,7 @@ namespace CCA.Page
 
             MachinId = _MachinId;
             PlayerId = playerId;
+            Content = new CCA.Droid.CameraPlaybackSurface(this);
         }
 
         protected override void OnAppearing()

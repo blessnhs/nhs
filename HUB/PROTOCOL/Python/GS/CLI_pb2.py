@@ -20,7 +20,7 @@ DESCRIPTOR = _descriptor.FileDescriptor(
   package='',
   syntax='proto2',
   serialized_options=b'H\001',
-  serialized_pb=b'\n\x0cGS.CLI.proto\x1a\nEnum.proto\x1a\x0fStructure.proto\"k\n\x0bVERSION_RES\x12)\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x12ID_PKT_VERSION_RES\x12\x13\n\x0bvar_version\x18\x02 \x01(\x02\x12\x1c\n\x08var_code\x18\x03 \x01(\x0e\x32\n.ErrorCode\"\xe1\x01\n\tLOGIN_RES\x12\'\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x10ID_PKT_LOGIN_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x11\n\tvar_index\x18\x03 \x01(\x03\x12\x12\n\nvar_locale\x18\x04 \x01(\t\x12\x10\n\x08var_name\x18\x05 \x01(\t\x12\x15\n\rvar_machineId\x18\x06 \x01(\t\x12\x17\n\x0fvar_machineName\x18\x07 \x01(\t\x12\x11\n\tvar_email\x18\x08 \x01(\t\x12\x11\n\tvar_token\x18\t \x01(\t\"\x85\x01\n\x0f\x43REATE_ROOM_RES\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_CREATE_ROOM_RES\x12\x10\n\x08var_name\x18\x02 \x01(\t\x12\x13\n\x0bvar_room_id\x18\x03 \x01(\x05\x12\x1c\n\x08var_code\x18\x04 \x01(\x0e\x32\n.ErrorCode\"\xa7\x01\n\x0e\x45NTER_ROOM_RES\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_ENTER_ROOM_RES\x12\x10\n\x08var_name\x18\x02 \x01(\t\x12\x13\n\x0bvar_room_id\x18\x03 \x01(\x05\x12\x1c\n\x08var_code\x18\x04 \x01(\x0e\x32\n.ErrorCode\x12\"\n\x0cvar_messages\x18\x05 \x03(\x0b\x32\x0c.RoomMessage\"\xa0\x01\n\x14NEW_USER_IN_ROOM_NTY\x12\x32\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1bID_PKT_NEW_USER_IN_ROOM_NTY\x12$\n\rvar_room_user\x18\x02 \x01(\x0b\x32\r.RoomUserInfo\x12\x1c\n\x08var_code\x18\x03 \x01(\x0e\x32\n.ErrorCode\x12\x10\n\x08var_type\x18\x04 \x01(\x05\"\x9a\x01\n\x0eLEAVE_ROOM_RES\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_LEAVE_ROOM_RES\x12\x10\n\x08var_name\x18\x02 \x01(\t\x12\x1c\n\x08var_code\x18\x03 \x01(\x0e\x32\n.ErrorCode\x12\x11\n\tvar_index\x18\x04 \x01(\x03\x12\x17\n\x0fvar_room_number\x18\x05 \x01(\x05\"}\n\rROOM_LIST_RES\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_ROOM_LIST_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12!\n\rvar_room_list\x18\x03 \x03(\x0b\x32\n.RoomInfo2\"\xa7\x01\n\x15ROOM_PASS_THROUGH_RES\x12\x33\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1cID_PKT_ROOM_PASS_THROUGH_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\"\n\x0cvar_messages\x18\x03 \x03(\x0b\x32\x0c.RoomMessage\x12\x17\n\x0fvar_room_number\x18\x04 \x01(\x05\"U\n\nNOTICE_RES\x12(\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x11ID_PKT_NOTICE_RES\x12\x1d\n\x08var_list\x18\x02 \x03(\x0b\x32\x0b.NotifyInfo\"}\n\x10PRAY_MESSAGE_RES\x12.\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x17ID_PKT_PRAY_MESSAGE_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x1b\n\x08var_list\x18\x03 \x03(\x0b\x32\t.PrayInfo\"\x8f\x01\n\x14PRAY_MESSAGE_REG_RES\x12\x32\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1bID_PKT_PRAY_MESSAGE_REG_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x13\n\x0bvar_message\x18\x03 \x01(\t\x12\x10\n\x08var_time\x18\x04 \x01(\t\"N\n\x07QNA_RES\x12%\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x0eID_PKT_QNA_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\"w\n\rMAIL_LIST_RES\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_MAIL_LIST_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x1b\n\x08var_list\x18\x03 \x03(\x0b\x32\t.MailInfo\"N\n\x07REG_RES\x12%\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x0eID_PKT_REG_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\"b\n\x11\x43LIENT_LOGOUT_RES\x12/\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x18ID_PKT_CLIENT_LOGOUT_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\"E\n\x0b\x43LIENT_KICK\x12)\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x12ID_PKT_CLIENT_KICK\x12\x0b\n\x03sid\x18\x02 \x01(\x05\"\xb9\x01\n\x12\x43\x41MERA_CONTROL_RES\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_CAMERA_CONTROL_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12$\n\x08var_type\x18\x03 \x01(\x0e\x32\x12.CameraControlType\x12\x16\n\x0evar_machine_id\x18\x04 \x01(\t\x12\x15\n\rvar_player_id\x18\x05 \x01(\x03\"\x8f\x02\n\x12\x43\x41MERA_WAKE_UP_RES\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_CAMERA_WAKE_UP_RES\x12\x10\n\x08var_type\x18\x02 \x01(\x05\x12\x17\n\x0fvar_room_number\x18\x03 \x01(\x05\x12\x18\n\x10var_to_player_id\x18\x04 \x01(\x05\x12\x16\n\x0evar_machine_id\x18\x05 \x01(\t\x12\x1b\n\x13var_direct_local_ip\x18\x06 \x01(\t\x12\x1c\n\x14var_direct_public_ip\x18\x07 \x01(\t\x12\x17\n\x0fvar_direct_port\x18\x08 \x01(\x05\x12\x16\n\x0evar_direct_key\x18\t \x01(\t\"\x8d\x01\n\x13MPEG2TS_MESSAGE_RES\x12\x31\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1aID_PKT_MPEG2TS_MESSAGE_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x13\n\x0bvar_message\x18\x03 \x03(\x0c\x12\x10\n\x08var_type\x18\x04 \x01(\x05\"\x8a\x01\n\x0eREG_CAMERA_RES\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_REG_CAMERA_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x14\n\x0cvar_cam_name\x18\x03 \x01(\t\x12\x16\n\x0evar_machine_id\x18\x04 \x01(\t\"x\n\x0fSTOP_STREAM_RES\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_STOP_STREAM_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x18\n\x10var_to_player_id\x18\x03 \x01(\x03\"\x96\x01\n\x0f\x43\x41MERA_LIST_RES\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_CAMERA_LIST_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x1f\n\nvar_camera\x18\x03 \x03(\x0b\x32\x0b.CameraInfo\x12\x15\n\rvar_player_id\x18\x04 \x01(\x03\"y\n\x12MACHINE_STATUS_RES\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_MACHINE_STATUS_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x13\n\x0bvar_battery\x18\x03 \x01(\x05\"\x99\x01\n\x13VERIFY_PURCHASE_RES\x12\x31\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1aID_PKT_VERIFY_PURCHASE_RES\x12\x18\n\x10var_package_name\x18\x02 \x01(\t\x12\x17\n\x0fvar_purchase_id\x18\x03 \x01(\t\x12\x1c\n\x08var_code\x18\x04 \x01(\x0e\x32\n.ErrorCode\"t\n\x0e\x44\x45L_CAMERA_RES\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_DEL_CAMERA_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x16\n\x0evar_machine_id\x18\x03 \x01(\t\"m\n\rRECONNECT_RES\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_RECONNECT_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x11\n\tvar_index\x18\x03 \x01(\x03\"`\n\x10\x44IRECT_HELLO_RES\x12.\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x17ID_PKT_DIRECT_HELLO_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\"\xb4\x01\n\x0c\x41V_FRAME_RES\x12*\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x13ID_PKT_AV_FRAME_RES\x12\x1a\n\x12var_from_player_id\x18\x02 \x01(\x03\x12\x11\n\tvar_width\x18\x03 \x01(\x05\x12\x12\n\nvar_height\x18\x04 \x01(\x05\x12\x14\n\x0cvar_rotation\x18\x05 \x01(\x05\x12\x1f\n\x0bvar_samples\x18\x06 \x03(\x0b\x32\n.AV_SAMPLEB\x02H\x01'
+  serialized_pb=b'\n\x0cGS.CLI.proto\x1a\nEnum.proto\x1a\x0fStructure.proto\"k\n\x0bVERSION_RES\x12)\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x12ID_PKT_VERSION_RES\x12\x13\n\x0bvar_version\x18\x02 \x01(\x02\x12\x1c\n\x08var_code\x18\x03 \x01(\x0e\x32\n.ErrorCode\"\xe1\x01\n\tLOGIN_RES\x12\'\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x10ID_PKT_LOGIN_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x11\n\tvar_index\x18\x03 \x01(\x03\x12\x12\n\nvar_locale\x18\x04 \x01(\t\x12\x10\n\x08var_name\x18\x05 \x01(\t\x12\x15\n\rvar_machineId\x18\x06 \x01(\t\x12\x17\n\x0fvar_machineName\x18\x07 \x01(\t\x12\x11\n\tvar_email\x18\x08 \x01(\t\x12\x11\n\tvar_token\x18\t \x01(\t\"\x85\x01\n\x0f\x43REATE_ROOM_RES\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_CREATE_ROOM_RES\x12\x10\n\x08var_name\x18\x02 \x01(\t\x12\x13\n\x0bvar_room_id\x18\x03 \x01(\x05\x12\x1c\n\x08var_code\x18\x04 \x01(\x0e\x32\n.ErrorCode\"\xa7\x01\n\x0e\x45NTER_ROOM_RES\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_ENTER_ROOM_RES\x12\x10\n\x08var_name\x18\x02 \x01(\t\x12\x13\n\x0bvar_room_id\x18\x03 \x01(\x05\x12\x1c\n\x08var_code\x18\x04 \x01(\x0e\x32\n.ErrorCode\x12\"\n\x0cvar_messages\x18\x05 \x03(\x0b\x32\x0c.RoomMessage\"\xa0\x01\n\x14NEW_USER_IN_ROOM_NTY\x12\x32\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1bID_PKT_NEW_USER_IN_ROOM_NTY\x12$\n\rvar_room_user\x18\x02 \x01(\x0b\x32\r.RoomUserInfo\x12\x1c\n\x08var_code\x18\x03 \x01(\x0e\x32\n.ErrorCode\x12\x10\n\x08var_type\x18\x04 \x01(\x05\"\x9a\x01\n\x0eLEAVE_ROOM_RES\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_LEAVE_ROOM_RES\x12\x10\n\x08var_name\x18\x02 \x01(\t\x12\x1c\n\x08var_code\x18\x03 \x01(\x0e\x32\n.ErrorCode\x12\x11\n\tvar_index\x18\x04 \x01(\x03\x12\x17\n\x0fvar_room_number\x18\x05 \x01(\x05\"}\n\rROOM_LIST_RES\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_ROOM_LIST_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12!\n\rvar_room_list\x18\x03 \x03(\x0b\x32\n.RoomInfo2\"\xa7\x01\n\x15ROOM_PASS_THROUGH_RES\x12\x33\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1cID_PKT_ROOM_PASS_THROUGH_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\"\n\x0cvar_messages\x18\x03 \x03(\x0b\x32\x0c.RoomMessage\x12\x17\n\x0fvar_room_number\x18\x04 \x01(\x05\"U\n\nNOTICE_RES\x12(\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x11ID_PKT_NOTICE_RES\x12\x1d\n\x08var_list\x18\x02 \x03(\x0b\x32\x0b.NotifyInfo\"}\n\x10PRAY_MESSAGE_RES\x12.\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x17ID_PKT_PRAY_MESSAGE_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x1b\n\x08var_list\x18\x03 \x03(\x0b\x32\t.PrayInfo\"\x8f\x01\n\x14PRAY_MESSAGE_REG_RES\x12\x32\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1bID_PKT_PRAY_MESSAGE_REG_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x13\n\x0bvar_message\x18\x03 \x01(\t\x12\x10\n\x08var_time\x18\x04 \x01(\t\"N\n\x07QNA_RES\x12%\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x0eID_PKT_QNA_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\"w\n\rMAIL_LIST_RES\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_MAIL_LIST_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x1b\n\x08var_list\x18\x03 \x03(\x0b\x32\t.MailInfo\"N\n\x07REG_RES\x12%\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x0eID_PKT_REG_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\"b\n\x11\x43LIENT_LOGOUT_RES\x12/\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x18ID_PKT_CLIENT_LOGOUT_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\"E\n\x0b\x43LIENT_KICK\x12)\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x12ID_PKT_CLIENT_KICK\x12\x0b\n\x03sid\x18\x02 \x01(\x05\"\xb9\x01\n\x12\x43\x41MERA_CONTROL_RES\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_CAMERA_CONTROL_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12$\n\x08var_type\x18\x03 \x01(\x0e\x32\x12.CameraControlType\x12\x16\n\x0evar_machine_id\x18\x04 \x01(\t\x12\x15\n\rvar_player_id\x18\x05 \x01(\x03\"\xa6\x02\n\x12\x43\x41MERA_WAKE_UP_RES\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_CAMERA_WAKE_UP_RES\x12\x10\n\x08var_type\x18\x02 \x01(\x05\x12\x17\n\x0fvar_room_number\x18\x03 \x01(\x05\x12\x18\n\x10var_to_player_id\x18\x04 \x01(\x05\x12\x16\n\x0evar_machine_id\x18\x05 \x01(\t\x12\x1b\n\x13var_direct_local_ip\x18\x06 \x01(\t\x12\x1c\n\x14var_direct_public_ip\x18\x07 \x01(\t\x12\x17\n\x0fvar_direct_port\x18\x08 \x01(\x05\x12\x16\n\x0evar_direct_key\x18\t \x01(\t\x12\x15\n\rvar_udp_token\x18\n \x01(\x04\"\x8d\x01\n\x13MPEG2TS_MESSAGE_RES\x12\x31\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1aID_PKT_MPEG2TS_MESSAGE_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x13\n\x0bvar_message\x18\x03 \x03(\x0c\x12\x10\n\x08var_type\x18\x04 \x01(\x05\"\x8a\x01\n\x0eREG_CAMERA_RES\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_REG_CAMERA_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x14\n\x0cvar_cam_name\x18\x03 \x01(\t\x12\x16\n\x0evar_machine_id\x18\x04 \x01(\t\"x\n\x0fSTOP_STREAM_RES\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_STOP_STREAM_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x18\n\x10var_to_player_id\x18\x03 \x01(\x03\"\x96\x01\n\x0f\x43\x41MERA_LIST_RES\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_CAMERA_LIST_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x1f\n\nvar_camera\x18\x03 \x03(\x0b\x32\x0b.CameraInfo\x12\x15\n\rvar_player_id\x18\x04 \x01(\x03\"y\n\x12MACHINE_STATUS_RES\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_MACHINE_STATUS_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x13\n\x0bvar_battery\x18\x03 \x01(\x05\"\x99\x01\n\x13VERIFY_PURCHASE_RES\x12\x31\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1aID_PKT_VERIFY_PURCHASE_RES\x12\x18\n\x10var_package_name\x18\x02 \x01(\t\x12\x17\n\x0fvar_purchase_id\x18\x03 \x01(\t\x12\x1c\n\x08var_code\x18\x04 \x01(\x0e\x32\n.ErrorCode\"t\n\x0e\x44\x45L_CAMERA_RES\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_DEL_CAMERA_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x16\n\x0evar_machine_id\x18\x03 \x01(\t\"m\n\rRECONNECT_RES\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_RECONNECT_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\x12\x11\n\tvar_index\x18\x03 \x01(\x03\"S\n\x0fUDP_RELAY_ALLOW\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_UDP_RELAY_ALLOW\x12\x11\n\tvar_token\x18\x02 \x01(\x04\"`\n\x10\x44IRECT_HELLO_RES\x12.\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x17ID_PKT_DIRECT_HELLO_RES\x12\x1c\n\x08var_code\x18\x02 \x01(\x0e\x32\n.ErrorCode\"\xb4\x01\n\x0c\x41V_FRAME_RES\x12*\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x13ID_PKT_AV_FRAME_RES\x12\x1a\n\x12var_from_player_id\x18\x02 \x01(\x03\x12\x11\n\tvar_width\x18\x03 \x01(\x05\x12\x12\n\nvar_height\x18\x04 \x01(\x05\x12\x14\n\x0cvar_rotation\x18\x05 \x01(\x05\x12\x1f\n\x0bvar_samples\x18\x06 \x03(\x0b\x32\n.AV_SAMPLEB\x02H\x01'
   ,
   dependencies=[Enum__pb2.DESCRIPTOR,Structure__pb2.DESCRIPTOR,])
 
@@ -939,6 +939,13 @@ _CAMERA_WAKE_UP_RES = _descriptor.Descriptor(
       message_type=None, enum_type=None, containing_type=None,
       is_extension=False, extension_scope=None,
       serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_udp_token', full_name='CAMERA_WAKE_UP_RES.var_udp_token', index=9,
+      number=10, type=4, cpp_type=4, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
   ],
   extensions=[
   ],
@@ -952,7 +959,7 @@ _CAMERA_WAKE_UP_RES = _descriptor.Descriptor(
   oneofs=[
   ],
   serialized_start=2306,
-  serialized_end=2577,
+  serialized_end=2600,
 )
 
 
@@ -1003,8 +1010,8 @@ _MPEG2TS_MESSAGE_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=2580,
-  serialized_end=2721,
+  serialized_start=2603,
+  serialized_end=2744,
 )
 
 
@@ -1055,8 +1062,8 @@ _REG_CAMERA_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=2724,
-  serialized_end=2862,
+  serialized_start=2747,
+  serialized_end=2885,
 )
 
 
@@ -1100,8 +1107,8 @@ _STOP_STREAM_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=2864,
-  serialized_end=2984,
+  serialized_start=2887,
+  serialized_end=3007,
 )
 
 
@@ -1152,8 +1159,8 @@ _CAMERA_LIST_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=2987,
-  serialized_end=3137,
+  serialized_start=3010,
+  serialized_end=3160,
 )
 
 
@@ -1197,8 +1204,8 @@ _MACHINE_STATUS_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=3139,
-  serialized_end=3260,
+  serialized_start=3162,
+  serialized_end=3283,
 )
 
 
@@ -1249,8 +1256,8 @@ _VERIFY_PURCHASE_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=3263,
-  serialized_end=3416,
+  serialized_start=3286,
+  serialized_end=3439,
 )
 
 
@@ -1294,8 +1301,8 @@ _DEL_CAMERA_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=3418,
-  serialized_end=3534,
+  serialized_start=3441,
+  serialized_end=3557,
 )
 
 
@@ -1339,8 +1346,46 @@ _RECONNECT_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=3536,
-  serialized_end=3645,
+  serialized_start=3559,
+  serialized_end=3668,
+)
+
+
+_UDP_RELAY_ALLOW = _descriptor.Descriptor(
+  name='UDP_RELAY_ALLOW',
+  full_name='UDP_RELAY_ALLOW',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='id', full_name='UDP_RELAY_ALLOW.id', index=0,
+      number=1, type=14, cpp_type=8, label=1,
+      has_default_value=True, default_value=68,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_token', full_name='UDP_RELAY_ALLOW.var_token', index=1,
+      number=2, type=4, cpp_type=4, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=3670,
+  serialized_end=3753,
 )
 
 
@@ -1377,8 +1422,8 @@ _DIRECT_HELLO_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=3647,
-  serialized_end=3743,
+  serialized_start=3755,
+  serialized_end=3851,
 )
 
 
@@ -1443,8 +1488,8 @@ _AV_FRAME_RES = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=3746,
-  serialized_end=3926,
+  serialized_start=3854,
+  serialized_end=4034,
 )
 
 _VERSION_RES.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
@@ -1505,6 +1550,7 @@ _DEL_CAMERA_RES.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
 _DEL_CAMERA_RES.fields_by_name['var_code'].enum_type = Enum__pb2._ERRORCODE
 _RECONNECT_RES.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
 _RECONNECT_RES.fields_by_name['var_code'].enum_type = Enum__pb2._ERRORCODE
+_UDP_RELAY_ALLOW.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
 _DIRECT_HELLO_RES.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
 _DIRECT_HELLO_RES.fields_by_name['var_code'].enum_type = Enum__pb2._ERRORCODE
 _AV_FRAME_RES.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
@@ -1535,6 +1581,7 @@ DESCRIPTOR.message_types_by_name['MACHINE_STATUS_RES'] = _MACHINE_STATUS_RES
 DESCRIPTOR.message_types_by_name['VERIFY_PURCHASE_RES'] = _VERIFY_PURCHASE_RES
 DESCRIPTOR.message_types_by_name['DEL_CAMERA_RES'] = _DEL_CAMERA_RES
 DESCRIPTOR.message_types_by_name['RECONNECT_RES'] = _RECONNECT_RES
+DESCRIPTOR.message_types_by_name['UDP_RELAY_ALLOW'] = _UDP_RELAY_ALLOW
 DESCRIPTOR.message_types_by_name['DIRECT_HELLO_RES'] = _DIRECT_HELLO_RES
 DESCRIPTOR.message_types_by_name['AV_FRAME_RES'] = _AV_FRAME_RES
 _sym_db.RegisterFileDescriptor(DESCRIPTOR)
@@ -1720,6 +1767,13 @@ RECONNECT_RES = _reflection.GeneratedProtocolMessageType('RECONNECT_RES', (_mess
   # @@protoc_insertion_point(class_scope:RECONNECT_RES)
   })
 _sym_db.RegisterMessage(RECONNECT_RES)
+
+UDP_RELAY_ALLOW = _reflection.GeneratedProtocolMessageType('UDP_RELAY_ALLOW', (_message.Message,), {
+  'DESCRIPTOR' : _UDP_RELAY_ALLOW,
+  '__module__' : 'GS.CLI_pb2'
+  # @@protoc_insertion_point(class_scope:UDP_RELAY_ALLOW)
+  })
+_sym_db.RegisterMessage(UDP_RELAY_ALLOW)
 
 DIRECT_HELLO_RES = _reflection.GeneratedProtocolMessageType('DIRECT_HELLO_RES', (_message.Message,), {
   'DESCRIPTOR' : _DIRECT_HELLO_RES,

@@ -22,7 +22,7 @@ public static partial class EnumReflection {
   static EnumReflection() {
     byte[] descriptorData = global::System.Convert.FromBase64String(
         string.Concat(
-          "CgpFbnVtLnByb3RvKsgNCghQUk9UT0NPTBIWChJJRF9QS1RfVkVSU0lPTl9S",
+          "CgpFbnVtLnByb3RvKuQNCghQUk9UT0NPTBIWChJJRF9QS1RfVkVSU0lPTl9S",
           "RVEQABIWChJJRF9QS1RfVkVSU0lPTl9SRVMQARIUChBJRF9QS1RfTE9HSU5f",
           "UkVREAISFAoQSURfUEtUX0xPR0lOX1JFUxADEhoKFklEX1BLVF9DUkVBVEVf",
           "Uk9PTV9SRVEQBBIaChZJRF9QS1RfQ1JFQVRFX1JPT01fUkVTEAUSGQoVSURf",
@@ -60,13 +60,13 @@ public static partial class EnumReflection {
           "RUNPTk5FQ1RfUkVREDwSGAoUSURfUEtUX1JFQ09OTkVDVF9SRVMQPRIXChNJ",
           "RF9QS1RfQVZfRlJBTUVfUkVRED4SFwoTSURfUEtUX0FWX0ZSQU1FX1JFUxA/",
           "EhoKFklEX1BLVF9DTElFTlRfQUREUl9OVFkQQRIbChdJRF9QS1RfRElSRUNU",
-          "X0hFTExPX1JFURBCEhsKF0lEX1BLVF9ESVJFQ1RfSEVMTE9fUkVTEEMqewoJ",
-          "RXJyb3JDb2RlEgsKB1N1Y2Nlc3MQABIRCg1EYXRhQmFzZUVycm9yEAESEgoO",
-          "TG9naW5EdXBsaWNhdGUQAhIPCgtTeXN0ZW1FcnJvchADEg8KC0xvZ2luRmFp",
-          "bGVkEAQSGAoURHVwbGljYXRlX0VudGVyX1Jvb20QBSpnChFDYW1lcmFDb250",
-          "cm9sVHlwZRIQCgxTd2l0Y2hDYW1lcmEQABINCglRdWFsaXR5VXAQARIPCgtR",
-          "dWFsaXR5RG93bhACEgkKBUZsYXNoEAMSDAoIU2F2ZUZpbGUQBBIHCgNNSUMQ",
-          "BUICSAFiBnByb3RvMw=="));
+          "X0hFTExPX1JFURBCEhsKF0lEX1BLVF9ESVJFQ1RfSEVMTE9fUkVTEEMSGgoW",
+          "SURfUEtUX1VEUF9SRUxBWV9BTExPVxBEKnsKCUVycm9yQ29kZRILCgdTdWNj",
+          "ZXNzEAASEQoNRGF0YUJhc2VFcnJvchABEhIKDkxvZ2luRHVwbGljYXRlEAIS",
+          "DwoLU3lzdGVtRXJyb3IQAxIPCgtMb2dpbkZhaWxlZBAEEhgKFER1cGxpY2F0",
+          "ZV9FbnRlcl9Sb29tEAUqZwoRQ2FtZXJhQ29udHJvbFR5cGUSEAoMU3dpdGNo",
+          "Q2FtZXJhEAASDQoJUXVhbGl0eVVwEAESDwoLUXVhbGl0eURvd24QAhIJCgVG",
+          "bGFzaBADEgwKCFNhdmVGaWxlEAQSBwoDTUlDEAVCAkgBYgZwcm90bzM="));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { },
         new pbr::GeneratedClrTypeInfo(new[] {typeof(global::PROTOCOL), typeof(global::ErrorCode), typeof(global::CameraControlType), }, null, null));
@@ -148,6 +148,10 @@ public enum PROTOCOL {
   /// </summary>
   [pbr::OriginalName("ID_PKT_DIRECT_HELLO_REQ")] IdPktDirectHelloReq = 66,
   [pbr::OriginalName("ID_PKT_DIRECT_HELLO_RES")] IdPktDirectHelloRes = 67,
+  /// <summary>
+  /// HUB → Front 내부 전용: UDP 중계 허용 토큰 (Front 가 가로채고 클라이언트로 보내지 않음)
+  /// </summary>
+  [pbr::OriginalName("ID_PKT_UDP_RELAY_ALLOW")] IdPktUdpRelayAllow = 68,
 }
 
 public enum ErrorCode {

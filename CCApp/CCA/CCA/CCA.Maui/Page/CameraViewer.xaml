@@ -4,6 +4,5 @@
              xmlns:rg1="clr-namespace:CCA.Navigation"
              x:Class="CCA.Page.CameraViewer">
 
-    <Image x:Name="image"></Image>
 
 </rg1:PopupPage>

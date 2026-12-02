@@ -202,7 +202,6 @@ namespace CCA
                                     }
                                 }
 
-                                SQLLiteDB.LoadCacheData();
 
 
                                 //계정 변환중이면 처리안한다.
@@ -263,7 +262,6 @@ namespace CCA
 
                                     User.DBId = res.VarIndex;
                                     User.EMail = res.VarEmail;
-                                    SQLLiteDB.Upsert(res.VarName,"");
 
                                     lock (TargetPlayerId) TargetPlayerId.Clear();
                                     DirectServer.DropAll();
@@ -871,7 +869,7 @@ namespace CCA
 
             LEAVE_ROOM_REQ person = new LEAVE_ROOM_REQ
             {
-                VarId = User.CacheData.Id,
+                VarId = 1, // Required legacy protocol field. HUB identifies the user by session.
                 VarRoomNumber = id
             };
             using (MemoryStream stream = new MemoryStream())
