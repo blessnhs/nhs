@@ -1,0 +1,9 @@
+
+<rg1:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" 
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:rg1="clr-namespace:CCA.Navigation"
+             x:Class="CCA.Page.CameraViewer">
+
+    <Image x:Name="image"></Image>
+
+</rg1:PopupPage>
