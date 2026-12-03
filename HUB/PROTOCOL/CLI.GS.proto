@@ -189,7 +189,8 @@ message CLIENT_ADDR_NTY
 {
     optional PROTOCOL   id                  = 1 [default = ID_PKT_CLIENT_ADDR_NTY ];
     optional string     var_public_ip       = 2;
-    reserved 3, 4;
+    optional string     var_front_udp_ip    = 3;
+    optional uint32     var_front_udp_port  = 4;
     optional bytes      var_front_instance_id = 5;
 }
 

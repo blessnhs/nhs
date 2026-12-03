@@ -171,10 +171,14 @@ namespace CCA
         // =================================================================
 
         /// 카메라: CAMERA_WAKE_UP_RES 수신 시. 이 시청자용 UDP 세션 등록 시작
-        public static void StartSender(ulong token, long viewerPlayerId)
+        public static void StartSender(ulong token, long viewerPlayerId, string relayIp, uint relayPort)
         {
-            if (token == 0)
+            var endpoint = token == 0 ? null : ResolveRelayEndpoint(relayIp, relayPort);
+            if (endpoint == null)
+            {
+                DropSender(viewerPlayerId);
                 return;
+            }
             lock (sync)
             {
                 // 같은 시청자의 예전 세션은 정리
@@ -189,6 +193,7 @@ namespace CCA
                     ForgetPort(t);
                 }
 
+                relayEndpoints[token] = endpoint;
                 if (!senders.ContainsKey(token))
                     senders[token] = new Sender { Token = token, Viewer = viewerPlayerId };
                 EnsureStartedLocked();
@@ -412,7 +417,7 @@ namespace CCA
         }
 
         /// 시청자: CAMERA_WAKE_UP_RES 수신 시
-        public static void StartViewer(ulong token)
+        public static void StartViewer(ulong token, string relayIp, uint relayPort)
         {
             lock (sync)
             {
@@ -421,9 +426,13 @@ namespace CCA
                     SendBye(viewer.Token, ROLE_VIEWER);
                     ForgetPort(viewer.Token);
                 }
-                viewer = token == 0 ? null : new Viewer { Token = token };
+                var endpoint = token == 0 ? null : ResolveRelayEndpoint(relayIp, relayPort);
+                viewer = endpoint == null ? null : new Viewer { Token = token };
                 if (viewer != null)
+                {
+                    relayEndpoints[token] = endpoint;
                     EnsureStartedLocked();
+                }
             }
         }
 
@@ -498,6 +507,7 @@ namespace CCA
         }
 
         // 토큰(세션)별 Front UDP 포트 번호 (0 ~ UdpPortCount-1)
+        static readonly ConcurrentDictionary<ulong, IPEndPoint> relayEndpoints = new();
         static readonly ConcurrentDictionary<ulong, int> portIndex = new ConcurrentDictionary<ulong, int>();
 
         static int PortIndexOf(ulong token)
@@ -514,6 +524,7 @@ namespace CCA
         {
             int dummy;
             portIndex.TryRemove(token, out dummy);
+            relayEndpoints.TryRemove(token, out _);
         }
 
         static bool IsAcked(DateTime acked, DateTime now)
@@ -523,10 +534,23 @@ namespace CCA
 
         static IPEndPoint FrontEndPoint(ulong token)
         {
-            var ip = NetProcess.ServerIp;
-            if (!IPAddress.TryParse(ip, out var address))
+            return relayEndpoints.TryGetValue(token, out var endpoint)
+                ? new IPEndPoint(endpoint.Address, endpoint.Port + PortIndexOf(token))
+                : null;
+        }
+
+        static IPEndPoint ResolveRelayEndpoint(string ip, uint port)
+        {
+            if (string.IsNullOrEmpty(ip) && port == 0)
+            {
+                ip = NetProcess.ServerIp;
+                port = NetProcess.ServerUdpPort;
+            }
+            if (port == 0 || port > 65535 - UdpPortCount + 1 ||
+                !IPAddress.TryParse(ip, out var address) || address.AddressFamily != AddressFamily.InterNetwork)
                 return null;
-            return new IPEndPoint(address, NetProcess.ServerUdpPort + PortIndexOf(token));
+
+            return new IPEndPoint(address, (int)port);
         }
 
         // payload 앞 8바이트(토큰)로 이 세션이 쓰는 Front 포트를 고른다

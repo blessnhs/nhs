@@ -770,10 +770,14 @@ const ::PROTOBUF_NAMESPACE_ID::uint32 TableStruct_CLI_2eGS_2eproto::offsets[] PR
   ~0u,  // no _weak_field_map_
   PROTOBUF_FIELD_OFFSET(::CLIENT_ADDR_NTY, id_),
   PROTOBUF_FIELD_OFFSET(::CLIENT_ADDR_NTY, var_public_ip_),
+  PROTOBUF_FIELD_OFFSET(::CLIENT_ADDR_NTY, var_front_udp_ip_),
+  PROTOBUF_FIELD_OFFSET(::CLIENT_ADDR_NTY, var_front_udp_port_),
   PROTOBUF_FIELD_OFFSET(::CLIENT_ADDR_NTY, var_front_instance_id_),
-  2,
+  4,
   0,
   1,
+  3,
+  2,
   PROTOBUF_FIELD_OFFSET(::DIRECT_HELLO_REQ, _has_bits_),
   PROTOBUF_FIELD_OFFSET(::DIRECT_HELLO_REQ, _internal_metadata_),
   ~0u,  // no _extensions_
@@ -826,9 +830,9 @@ static const ::PROTOBUF_NAMESPACE_ID::internal::MigrationSchema schemas[] PROTOB
   { 211, 220, sizeof(::VERIFY_PURCHASE_REQ)},
   { 224, 231, sizeof(::DEL_CAMERA_REQ)},
   { 233, 247, sizeof(::RECONNECT_REQ)},
-  { 256, 264, sizeof(::CLIENT_ADDR_NTY)},
-  { 267, 274, sizeof(::DIRECT_HELLO_REQ)},
-  { 276, 287, sizeof(::AV_FRAME_REQ)},
+  { 256, 266, sizeof(::CLIENT_ADDR_NTY)},
+  { 271, 278, sizeof(::DIRECT_HELLO_REQ)},
+  { 280, 291, sizeof(::AV_FRAME_REQ)},
 };
 
 static ::PROTOBUF_NAMESPACE_ID::Message const * const file_default_instances[] = {
@@ -926,17 +930,18 @@ const char descriptor_table_protodef_CLI_2eGS_2eproto[] PROTOBUF_SECTION_VARIABL
   "d\030\002 \002(\t\022\030\n\020var_machine_name\030\003 \002(\t\022\021\n\tvar"
   "_token\030\004 \002(\t\022\021\n\tvar_index\030\005 \002(\003\022\021\n\tvar_e"
   "mail\030\006 \002(\t\022\020\n\010var_name\030\007 \002(\t\022\016\n\006var_ip\030\010"
-  " \001(\t\022\027\n\017var_direct_port\030\t \001(\005\"\202\001\n\017CLIENT"
+  " \001(\t\022\027\n\017var_direct_port\030\t \001(\005\"\254\001\n\017CLIENT"
   "_ADDR_NTY\022-\n\002id\030\001 \001(\0162\t.PROTOCOL:\026ID_PKT"
   "_CLIENT_ADDR_NTY\022\025\n\rvar_public_ip\030\002 \001(\t\022"
-  "\035\n\025var_front_instance_id\030\005 \001(\014J\004\010\003\020\004J\004\010\004"
-  "\020\005\"S\n\020DIRECT_HELLO_REQ\022.\n\002id\030\001 \001(\0162\t.PRO"
-  "TOCOL:\027ID_PKT_DIRECT_HELLO_REQ\022\017\n\007var_ke"
-  "y\030\002 \001(\t\"\262\001\n\014AV_FRAME_REQ\022*\n\002id\030\001 \001(\0162\t.P"
-  "ROTOCOL:\023ID_PKT_AV_FRAME_REQ\022\030\n\020var_to_p"
-  "layer_id\030\002 \003(\003\022\021\n\tvar_width\030\003 \001(\005\022\022\n\nvar"
-  "_height\030\004 \001(\005\022\024\n\014var_rotation\030\005 \001(\005\022\037\n\013v"
-  "ar_samples\030\006 \003(\0132\n.AV_SAMPLEB\002H\001"
+  "\030\n\020var_front_udp_ip\030\003 \001(\t\022\032\n\022var_front_u"
+  "dp_port\030\004 \001(\r\022\035\n\025var_front_instance_id\030\005"
+  " \001(\014\"S\n\020DIRECT_HELLO_REQ\022.\n\002id\030\001 \001(\0162\t.P"
+  "ROTOCOL:\027ID_PKT_DIRECT_HELLO_REQ\022\017\n\007var_"
+  "key\030\002 \001(\t\"\262\001\n\014AV_FRAME_REQ\022*\n\002id\030\001 \001(\0162\t"
+  ".PROTOCOL:\023ID_PKT_AV_FRAME_REQ\022\030\n\020var_to"
+  "_player_id\030\002 \003(\003\022\021\n\tvar_width\030\003 \001(\005\022\022\n\nv"
+  "ar_height\030\004 \001(\005\022\024\n\014var_rotation\030\005 \001(\005\022\037\n"
+  "\013var_samples\030\006 \003(\0132\n.AV_SAMPLEB\002H\001"
   ;
 static const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable*const descriptor_table_CLI_2eGS_2eproto_deps[2] = {
   &::descriptor_table_Enum_2eproto,
@@ -974,7 +979,7 @@ static ::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase*const descriptor_table_CLI
 static ::PROTOBUF_NAMESPACE_ID::internal::once_flag descriptor_table_CLI_2eGS_2eproto_once;
 static bool descriptor_table_CLI_2eGS_2eproto_initialized = false;
 const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable descriptor_table_CLI_2eGS_2eproto = {
-  &descriptor_table_CLI_2eGS_2eproto_initialized, descriptor_table_protodef_CLI_2eGS_2eproto, "CLI.GS.proto", 2992,
+  &descriptor_table_CLI_2eGS_2eproto_initialized, descriptor_table_protodef_CLI_2eGS_2eproto, "CLI.GS.proto", 3034,
   &descriptor_table_CLI_2eGS_2eproto_once, descriptor_table_CLI_2eGS_2eproto_sccs, descriptor_table_CLI_2eGS_2eproto_deps, 27, 2,
   schemas, file_default_instances, TableStruct_CLI_2eGS_2eproto::offsets,
   file_level_metadata_CLI_2eGS_2eproto, 27, file_level_enum_descriptors_CLI_2eGS_2eproto, file_level_service_descriptors_CLI_2eGS_2eproto,
@@ -7980,13 +7985,19 @@ class CLIENT_ADDR_NTY::_Internal {
  public:
   using HasBits = decltype(std::declval<CLIENT_ADDR_NTY>()._has_bits_);
   static void set_has_id(HasBits* has_bits) {
-    (*has_bits)[0] |= 4u;
+    (*has_bits)[0] |= 16u;
   }
   static void set_has_var_public_ip(HasBits* has_bits) {
     (*has_bits)[0] |= 1u;
   }
-  static void set_has_var_front_instance_id(HasBits* has_bits) {
+  static void set_has_var_front_udp_ip(HasBits* has_bits) {
     (*has_bits)[0] |= 2u;
+  }
+  static void set_has_var_front_udp_port(HasBits* has_bits) {
+    (*has_bits)[0] |= 8u;
+  }
+  static void set_has_var_front_instance_id(HasBits* has_bits) {
+    (*has_bits)[0] |= 4u;
   }
 };
 
@@ -8004,18 +8015,26 @@ CLIENT_ADDR_NTY::CLIENT_ADDR_NTY(const CLIENT_ADDR_NTY& from)
   if (from._internal_has_var_public_ip()) {
     var_public_ip_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_public_ip_);
   }
+  var_front_udp_ip_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  if (from._internal_has_var_front_udp_ip()) {
+    var_front_udp_ip_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_front_udp_ip_);
+  }
   var_front_instance_id_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   if (from._internal_has_var_front_instance_id()) {
     var_front_instance_id_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_front_instance_id_);
   }
-  id_ = from.id_;
+  ::memcpy(&var_front_udp_port_, &from.var_front_udp_port_,
+    static_cast<size_t>(reinterpret_cast<char*>(&id_) -
+    reinterpret_cast<char*>(&var_front_udp_port_)) + sizeof(id_));
   // @@protoc_insertion_point(copy_constructor:CLIENT_ADDR_NTY)
 }
 
 void CLIENT_ADDR_NTY::SharedCtor() {
   ::PROTOBUF_NAMESPACE_ID::internal::InitSCC(&scc_info_CLIENT_ADDR_NTY_CLI_2eGS_2eproto.base);
   var_public_ip_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  var_front_udp_ip_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   var_front_instance_id_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  var_front_udp_port_ = 0u;
   id_ = 65;
 }
 
@@ -8026,6 +8045,7 @@ CLIENT_ADDR_NTY::~CLIENT_ADDR_NTY() {
 
 void CLIENT_ADDR_NTY::SharedDtor() {
   var_public_ip_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  var_front_udp_ip_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   var_front_instance_id_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
 }
 
@@ -8050,8 +8070,14 @@ void CLIENT_ADDR_NTY::Clear() {
       var_public_ip_.ClearNonDefaultToEmptyNoArena();
     }
     if (cached_has_bits & 0x00000002u) {
+      var_front_udp_ip_.ClearNonDefaultToEmptyNoArena();
+    }
+    if (cached_has_bits & 0x00000004u) {
       var_front_instance_id_.ClearNonDefaultToEmptyNoArena();
     }
+  }
+  if (cached_has_bits & 0x00000018u) {
+    var_front_udp_port_ = 0u;
     id_ = 65;
   }
   _has_bits_.Clear();
@@ -8086,6 +8112,25 @@ const char* CLIENT_ADDR_NTY::_InternalParse(const char* ptr, ::PROTOBUF_NAMESPAC
           #ifndef NDEBUG
           ::PROTOBUF_NAMESPACE_ID::internal::VerifyUTF8(str, "CLIENT_ADDR_NTY.var_public_ip");
           #endif  // !NDEBUG
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      // optional string var_front_udp_ip = 3;
+      case 3:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 26)) {
+          auto str = _internal_mutable_var_front_udp_ip();
+          ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
+          #ifndef NDEBUG
+          ::PROTOBUF_NAMESPACE_ID::internal::VerifyUTF8(str, "CLIENT_ADDR_NTY.var_front_udp_ip");
+          #endif  // !NDEBUG
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      // optional uint32 var_front_udp_port = 4;
+      case 4:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 32)) {
+          _Internal::set_has_var_front_udp_port(&has_bits);
+          var_front_udp_port_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
           CHK_(ptr);
         } else goto handle_unusual;
         continue;
@@ -8126,7 +8171,7 @@ failure:
 
   cached_has_bits = _has_bits_[0];
   // optional .PROTOCOL id = 1 [default = ID_PKT_CLIENT_ADDR_NTY];
-  if (cached_has_bits & 0x00000004u) {
+  if (cached_has_bits & 0x00000010u) {
     target = stream->EnsureSpace(target);
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteEnumToArray(
       1, this->_internal_id(), target);
@@ -8142,8 +8187,24 @@ failure:
         2, this->_internal_var_public_ip(), target);
   }
 
-  // optional bytes var_front_instance_id = 5;
+  // optional string var_front_udp_ip = 3;
   if (cached_has_bits & 0x00000002u) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::VerifyUTF8StringNamedField(
+      this->_internal_var_front_udp_ip().data(), static_cast<int>(this->_internal_var_front_udp_ip().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::SERIALIZE,
+      "CLIENT_ADDR_NTY.var_front_udp_ip");
+    target = stream->WriteStringMaybeAliased(
+        3, this->_internal_var_front_udp_ip(), target);
+  }
+
+  // optional uint32 var_front_udp_port = 4;
+  if (cached_has_bits & 0x00000008u) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteUInt32ToArray(4, this->_internal_var_front_udp_port(), target);
+  }
+
+  // optional bytes var_front_instance_id = 5;
+  if (cached_has_bits & 0x00000004u) {
     target = stream->WriteBytesMaybeAliased(
         5, this->_internal_var_front_instance_id(), target);
   }
@@ -8165,7 +8226,7 @@ size_t CLIENT_ADDR_NTY::ByteSizeLong() const {
   (void) cached_has_bits;
 
   cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x00000007u) {
+  if (cached_has_bits & 0x0000001fu) {
     // optional string var_public_ip = 2;
     if (cached_has_bits & 0x00000001u) {
       total_size += 1 +
@@ -8173,15 +8234,29 @@ size_t CLIENT_ADDR_NTY::ByteSizeLong() const {
           this->_internal_var_public_ip());
     }
 
-    // optional bytes var_front_instance_id = 5;
+    // optional string var_front_udp_ip = 3;
     if (cached_has_bits & 0x00000002u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+          this->_internal_var_front_udp_ip());
+    }
+
+    // optional bytes var_front_instance_id = 5;
+    if (cached_has_bits & 0x00000004u) {
       total_size += 1 +
         ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::BytesSize(
           this->_internal_var_front_instance_id());
     }
 
+    // optional uint32 var_front_udp_port = 4;
+    if (cached_has_bits & 0x00000008u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::UInt32Size(
+          this->_internal_var_front_udp_port());
+    }
+
     // optional .PROTOCOL id = 1 [default = ID_PKT_CLIENT_ADDR_NTY];
-    if (cached_has_bits & 0x00000004u) {
+    if (cached_has_bits & 0x00000010u) {
       total_size += 1 +
         ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_id());
     }
@@ -8219,16 +8294,23 @@ void CLIENT_ADDR_NTY::MergeFrom(const CLIENT_ADDR_NTY& from) {
   (void) cached_has_bits;
 
   cached_has_bits = from._has_bits_[0];
-  if (cached_has_bits & 0x00000007u) {
+  if (cached_has_bits & 0x0000001fu) {
     if (cached_has_bits & 0x00000001u) {
       _has_bits_[0] |= 0x00000001u;
       var_public_ip_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_public_ip_);
     }
     if (cached_has_bits & 0x00000002u) {
       _has_bits_[0] |= 0x00000002u;
-      var_front_instance_id_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_front_instance_id_);
+      var_front_udp_ip_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_front_udp_ip_);
     }
     if (cached_has_bits & 0x00000004u) {
+      _has_bits_[0] |= 0x00000004u;
+      var_front_instance_id_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_front_instance_id_);
+    }
+    if (cached_has_bits & 0x00000008u) {
+      var_front_udp_port_ = from.var_front_udp_port_;
+    }
+    if (cached_has_bits & 0x00000010u) {
       id_ = from.id_;
     }
     _has_bits_[0] |= cached_has_bits;
@@ -8259,8 +8341,11 @@ void CLIENT_ADDR_NTY::InternalSwap(CLIENT_ADDR_NTY* other) {
   swap(_has_bits_[0], other->_has_bits_[0]);
   var_public_ip_.Swap(&other->var_public_ip_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
     GetArenaNoVirtual());
+  var_front_udp_ip_.Swap(&other->var_front_udp_ip_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+    GetArenaNoVirtual());
   var_front_instance_id_.Swap(&other->var_front_instance_id_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
     GetArenaNoVirtual());
+  swap(var_front_udp_port_, other->var_front_udp_port_);
   swap(id_, other->id_);
 }
 

@@ -23,7 +23,13 @@ using namespace google;
 namespace
 {
 	std::mutex g_publicIpLock;
-	std::unordered_map<DWORD, std::string> g_frontInstances;
+	struct FrontRelay
+	{
+		std::string instance;
+		std::string ip;
+		uint32_t port = 0;
+	};
+	std::unordered_map<DWORD, FrontRelay> g_frontRelays;
 	std::unordered_map<DWORD, std::unordered_map<DWORD, std::string>> g_publicIp;
 
 	std::string MakeDirectKey()
@@ -79,7 +85,7 @@ namespace HubDirect
 	{
 		std::lock_guard<std::mutex> g(g_publicIpLock);
 		g_publicIp.erase(frontId);
-		g_frontInstances.erase(frontId);
+		g_frontRelays.erase(frontId);
 	}
 }
 
@@ -88,11 +94,17 @@ HUB_PACKET_NOLOGIN(CLIENT_ADDR_NTY)
 {
 	const DWORD frontId = Client->GetId();
 	HubDirect::SetPublicIp(frontId, frontSid, req.var_public_ip());
-	if (!req.var_front_instance_id().empty() && req.var_front_instance_id().size() <= 75)
+	FrontRelay relay;
+	if (req.var_front_instance_id().size() <= 75)
+		relay.instance = req.var_front_instance_id();
+	if (!req.var_front_udp_ip().empty() && req.var_front_udp_ip().size() <= 15 &&
+		req.var_front_udp_port() > 0 && req.var_front_udp_port() <= 65533)
 	{
-		std::lock_guard<std::mutex> lock(g_publicIpLock);
-		g_frontInstances[frontId] = req.var_front_instance_id();
+		relay.ip = req.var_front_udp_ip();
+		relay.port = req.var_front_udp_port();
 	}
+	std::lock_guard<std::mutex> lock(g_publicIpLock);
+	g_frontRelays[frontId] = std::move(relay);
 }
 
 // 카메라 → 시청자 H.264 + AAC 스트림 릴레이.
@@ -149,15 +161,26 @@ HUB_PACKET(CAMERA_WAKE_UP_REQ)
 	}
 
 	const std::string key = MakeDirectKey();
-	const uint64_t udpToken = MakeUdpToken();
-
-	// Each app registers with the Front that carries its TCP connection.
+	FrontRelay relay;
+	bool sharedFront = pTarget->GetFront() == Client->GetId();
+	{
+		std::lock_guard<std::mutex> lock(g_publicIpLock);
+		const auto cameraFront = g_frontRelays.find(pTarget->GetFront());
+		if (cameraFront != g_frontRelays.end())
+		{
+			relay = cameraFront->second;
+			const auto viewerFront = g_frontRelays.find(Client->GetId());
+			sharedFront = sharedFront || (!relay.instance.empty() && viewerFront != g_frontRelays.end() &&
+				viewerFront->second.instance == relay.instance);
+		}
+	}
+	// Both clients register on the camera's Front.
+	const uint64_t udpToken = sharedFront || relay.port != 0 ? MakeUdpToken() : 0;
+	if (udpToken != 0)
 	{
 		UDP_RELAY_ALLOW allow;
 		allow.set_var_token(udpToken);
-		REPLY(allow);
-		if (pTarget->GetPair() != Client->GetId())
-			SEND_TO_PLAYER(allow, pTarget)
+		SEND_TO_PLAYER(allow, pTarget)
 	}
 
 	CAMERA_WAKE_UP_RES res;
@@ -165,6 +188,11 @@ HUB_PACKET(CAMERA_WAKE_UP_REQ)
 	res.set_var_type(req.var_type());
 	res.set_var_direct_key(key);
 	res.set_var_udp_token(udpToken);
+	if (relay.port != 0)
+	{
+		res.set_var_front_udp_ip(relay.ip);
+		res.set_var_front_udp_port(relay.port);
+	}
 
 	// 요청을 받은 대상 (카메라): 키만 준다. 이 키로 들어오는 시청자(var_to_player_id)의 다이렉트 접속을 허용
 	res.set_var_to_player_id(pPlayer->GetId());

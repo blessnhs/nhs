@@ -349,7 +349,7 @@ namespace CCA
                                     DirectServer.Start();
                                     DirectServer.AllowKey(res.VarDirectKey, res.VarToPlayerId);
                                     // UDP Front 중계 등록 (시청자가 UDP 로 받을 수 있다고 확인하면 그때부터 UDP 로 보냄)
-                                    UdpLink.StartSender(res.VarUdpToken, res.VarToPlayerId);
+                                    UdpLink.StartSender(res.VarUdpToken, res.VarToPlayerId, res.VarFrontUdpIp, res.VarFrontUdpPort);
                                     // 새 시청자(릴레이로 시작)가 다음 주기 키프레임(3초)까지 기다리지 않게
                                     DirectServer.KeyFrameNeeded?.Invoke();
 
@@ -360,7 +360,7 @@ namespace CCA
                                     // 카메라에 다이렉트 접속 시도 (백그라운드). 되면 다이렉트, 안 되면 지금처럼 릴레이 영상이 계속 온다
                                     DirectViewer.Connect(res);
                                     // UDP Front 중계도 같이 준비 (다이렉트가 안 되면 카메라가 UDP 로, 그것도 안 되면 HUB 릴레이)
-                                    UdpLink.StartViewer(res.VarUdpToken);
+                                    UdpLink.StartViewer(res.VarUdpToken, res.VarFrontUdpIp, res.VarFrontUdpPort);
 
                                     MainThread.BeginInvokeOnMainThread(() =>
                                     {

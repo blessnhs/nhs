@@ -95,6 +95,22 @@ VOID FrontProcess::Process(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<G
 					id.append(reinterpret_cast<const char*>(&frontInstance), sizeof(frontInstance));
 					nty.set_var_front_instance_id(id);
 				}
+				char relayIp[64] = {};
+				const DWORD ipLength = GetEnvironmentVariableA("CCA_FRONT_UDP_IP", relayIp, sizeof(relayIp));
+				if (ipLength > 0 && ipLength < sizeof(relayIp) &&
+					inet_addr(relayIp) != INADDR_NONE && inet_addr(relayIp) != INADDR_ANY)
+				{
+					char portText[16] = {};
+					const DWORD portLength = GetEnvironmentVariableA("CCA_FRONT_UDP_PORT", portText, sizeof(portText));
+					char* end = nullptr;
+					const unsigned long port = portLength == 0 ? INI.Port + 1UL : strtoul(portText, &end, 10);
+					if ((portLength == 0 || (portLength < sizeof(portText) && end && *end == '\0')) &&
+						port > 0 && port <= 65533)
+					{
+						nty.set_var_front_udp_ip(relayIp);
+						nty.set_var_front_udp_port(port);
+					}
+				}
 				SEND_PROTO_BUFFER(nty, hub, Client->GetId())
 			}
 		}

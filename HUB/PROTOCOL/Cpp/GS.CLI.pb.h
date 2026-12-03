@@ -3465,11 +3465,13 @@ class CAMERA_WAKE_UP_RES :
     kVarDirectLocalIpFieldNumber = 6,
     kVarDirectPublicIpFieldNumber = 7,
     kVarDirectKeyFieldNumber = 9,
+    kVarFrontUdpIpFieldNumber = 11,
     kVarTypeFieldNumber = 2,
     kVarRoomNumberFieldNumber = 3,
     kVarToPlayerIdFieldNumber = 4,
     kVarDirectPortFieldNumber = 8,
     kVarUdpTokenFieldNumber = 10,
+    kVarFrontUdpPortFieldNumber = 12,
     kIdFieldNumber = 1,
   };
   // optional string var_machine_id = 5;
@@ -3552,6 +3554,26 @@ class CAMERA_WAKE_UP_RES :
   std::string* _internal_mutable_var_direct_key();
   public:
 
+  // optional string var_front_udp_ip = 11;
+  bool has_var_front_udp_ip() const;
+  private:
+  bool _internal_has_var_front_udp_ip() const;
+  public:
+  void clear_var_front_udp_ip();
+  const std::string& var_front_udp_ip() const;
+  void set_var_front_udp_ip(const std::string& value);
+  void set_var_front_udp_ip(std::string&& value);
+  void set_var_front_udp_ip(const char* value);
+  void set_var_front_udp_ip(const char* value, size_t size);
+  std::string* mutable_var_front_udp_ip();
+  std::string* release_var_front_udp_ip();
+  void set_allocated_var_front_udp_ip(std::string* var_front_udp_ip);
+  private:
+  const std::string& _internal_var_front_udp_ip() const;
+  void _internal_set_var_front_udp_ip(const std::string& value);
+  std::string* _internal_mutable_var_front_udp_ip();
+  public:
+
   // optional int32 var_type = 2;
   bool has_var_type() const;
   private:
@@ -3617,6 +3639,19 @@ class CAMERA_WAKE_UP_RES :
   void _internal_set_var_udp_token(::PROTOBUF_NAMESPACE_ID::uint64 value);
   public:
 
+  // optional uint32 var_front_udp_port = 12;
+  bool has_var_front_udp_port() const;
+  private:
+  bool _internal_has_var_front_udp_port() const;
+  public:
+  void clear_var_front_udp_port();
+  ::PROTOBUF_NAMESPACE_ID::uint32 var_front_udp_port() const;
+  void set_var_front_udp_port(::PROTOBUF_NAMESPACE_ID::uint32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::uint32 _internal_var_front_udp_port() const;
+  void _internal_set_var_front_udp_port(::PROTOBUF_NAMESPACE_ID::uint32 value);
+  public:
+
   // optional .PROTOCOL id = 1 [default = ID_PKT_CAMERA_WAKE_UP_RES];
   bool has_id() const;
   private:
@@ -3641,11 +3676,13 @@ class CAMERA_WAKE_UP_RES :
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_direct_local_ip_;
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_direct_public_ip_;
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_direct_key_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_front_udp_ip_;
   ::PROTOBUF_NAMESPACE_ID::int32 var_type_;
   ::PROTOBUF_NAMESPACE_ID::int32 var_room_number_;
   ::PROTOBUF_NAMESPACE_ID::int32 var_to_player_id_;
   ::PROTOBUF_NAMESPACE_ID::int32 var_direct_port_;
   ::PROTOBUF_NAMESPACE_ID::uint64 var_udp_token_;
+  ::PROTOBUF_NAMESPACE_ID::uint32 var_front_udp_port_;
   int id_;
   friend struct ::TableStruct_GS_2eCLI_2eproto;
 };
@@ -8092,7 +8129,7 @@ inline void CAMERA_CONTROL_RES::set_var_player_id(::PROTOBUF_NAMESPACE_ID::int64
 
 // optional .PROTOCOL id = 1 [default = ID_PKT_CAMERA_WAKE_UP_RES];
 inline bool CAMERA_WAKE_UP_RES::_internal_has_id() const {
-  bool value = (_has_bits_[0] & 0x00000200u) != 0;
+  bool value = (_has_bits_[0] & 0x00000800u) != 0;
   return value;
 }
 inline bool CAMERA_WAKE_UP_RES::has_id() const {
@@ -8100,7 +8137,7 @@ inline bool CAMERA_WAKE_UP_RES::has_id() const {
 }
 inline void CAMERA_WAKE_UP_RES::clear_id() {
   id_ = 47;
-  _has_bits_[0] &= ~0x00000200u;
+  _has_bits_[0] &= ~0x00000800u;
 }
 inline ::PROTOCOL CAMERA_WAKE_UP_RES::_internal_id() const {
   return static_cast< ::PROTOCOL >(id_);
@@ -8111,7 +8148,7 @@ inline ::PROTOCOL CAMERA_WAKE_UP_RES::id() const {
 }
 inline void CAMERA_WAKE_UP_RES::_internal_set_id(::PROTOCOL value) {
   assert(::PROTOCOL_IsValid(value));
-  _has_bits_[0] |= 0x00000200u;
+  _has_bits_[0] |= 0x00000800u;
   id_ = value;
 }
 inline void CAMERA_WAKE_UP_RES::set_id(::PROTOCOL value) {
@@ -8121,7 +8158,7 @@ inline void CAMERA_WAKE_UP_RES::set_id(::PROTOCOL value) {
 
 // optional int32 var_type = 2;
 inline bool CAMERA_WAKE_UP_RES::_internal_has_var_type() const {
-  bool value = (_has_bits_[0] & 0x00000010u) != 0;
+  bool value = (_has_bits_[0] & 0x00000020u) != 0;
   return value;
 }
 inline bool CAMERA_WAKE_UP_RES::has_var_type() const {
@@ -8129,7 +8166,7 @@ inline bool CAMERA_WAKE_UP_RES::has_var_type() const {
 }
 inline void CAMERA_WAKE_UP_RES::clear_var_type() {
   var_type_ = 0;
-  _has_bits_[0] &= ~0x00000010u;
+  _has_bits_[0] &= ~0x00000020u;
 }
 inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_WAKE_UP_RES::_internal_var_type() const {
   return var_type_;
@@ -8139,7 +8176,7 @@ inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_WAKE_UP_RES::var_type() const {
   return _internal_var_type();
 }
 inline void CAMERA_WAKE_UP_RES::_internal_set_var_type(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _has_bits_[0] |= 0x00000010u;
+  _has_bits_[0] |= 0x00000020u;
   var_type_ = value;
 }
 inline void CAMERA_WAKE_UP_RES::set_var_type(::PROTOBUF_NAMESPACE_ID::int32 value) {
@@ -8149,7 +8186,7 @@ inline void CAMERA_WAKE_UP_RES::set_var_type(::PROTOBUF_NAMESPACE_ID::int32 valu
 
 // optional int32 var_room_number = 3;
 inline bool CAMERA_WAKE_UP_RES::_internal_has_var_room_number() const {
-  bool value = (_has_bits_[0] & 0x00000020u) != 0;
+  bool value = (_has_bits_[0] & 0x00000040u) != 0;
   return value;
 }
 inline bool CAMERA_WAKE_UP_RES::has_var_room_number() const {
@@ -8157,7 +8194,7 @@ inline bool CAMERA_WAKE_UP_RES::has_var_room_number() const {
 }
 inline void CAMERA_WAKE_UP_RES::clear_var_room_number() {
   var_room_number_ = 0;
-  _has_bits_[0] &= ~0x00000020u;
+  _has_bits_[0] &= ~0x00000040u;
 }
 inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_WAKE_UP_RES::_internal_var_room_number() const {
   return var_room_number_;
@@ -8167,7 +8204,7 @@ inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_WAKE_UP_RES::var_room_number() cons
   return _internal_var_room_number();
 }
 inline void CAMERA_WAKE_UP_RES::_internal_set_var_room_number(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _has_bits_[0] |= 0x00000020u;
+  _has_bits_[0] |= 0x00000040u;
   var_room_number_ = value;
 }
 inline void CAMERA_WAKE_UP_RES::set_var_room_number(::PROTOBUF_NAMESPACE_ID::int32 value) {
@@ -8177,7 +8214,7 @@ inline void CAMERA_WAKE_UP_RES::set_var_room_number(::PROTOBUF_NAMESPACE_ID::int
 
 // optional int32 var_to_player_id = 4;
 inline bool CAMERA_WAKE_UP_RES::_internal_has_var_to_player_id() const {
-  bool value = (_has_bits_[0] & 0x00000040u) != 0;
+  bool value = (_has_bits_[0] & 0x00000080u) != 0;
   return value;
 }
 inline bool CAMERA_WAKE_UP_RES::has_var_to_player_id() const {
@@ -8185,7 +8222,7 @@ inline bool CAMERA_WAKE_UP_RES::has_var_to_player_id() const {
 }
 inline void CAMERA_WAKE_UP_RES::clear_var_to_player_id() {
   var_to_player_id_ = 0;
-  _has_bits_[0] &= ~0x00000040u;
+  _has_bits_[0] &= ~0x00000080u;
 }
 inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_WAKE_UP_RES::_internal_var_to_player_id() const {
   return var_to_player_id_;
@@ -8195,7 +8232,7 @@ inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_WAKE_UP_RES::var_to_player_id() con
   return _internal_var_to_player_id();
 }
 inline void CAMERA_WAKE_UP_RES::_internal_set_var_to_player_id(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _has_bits_[0] |= 0x00000040u;
+  _has_bits_[0] |= 0x00000080u;
   var_to_player_id_ = value;
 }
 inline void CAMERA_WAKE_UP_RES::set_var_to_player_id(::PROTOBUF_NAMESPACE_ID::int32 value) {
@@ -8418,7 +8455,7 @@ inline void CAMERA_WAKE_UP_RES::set_allocated_var_direct_public_ip(std::string* 
 
 // optional int32 var_direct_port = 8;
 inline bool CAMERA_WAKE_UP_RES::_internal_has_var_direct_port() const {
-  bool value = (_has_bits_[0] & 0x00000080u) != 0;
+  bool value = (_has_bits_[0] & 0x00000100u) != 0;
   return value;
 }
 inline bool CAMERA_WAKE_UP_RES::has_var_direct_port() const {
@@ -8426,7 +8463,7 @@ inline bool CAMERA_WAKE_UP_RES::has_var_direct_port() const {
 }
 inline void CAMERA_WAKE_UP_RES::clear_var_direct_port() {
   var_direct_port_ = 0;
-  _has_bits_[0] &= ~0x00000080u;
+  _has_bits_[0] &= ~0x00000100u;
 }
 inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_WAKE_UP_RES::_internal_var_direct_port() const {
   return var_direct_port_;
@@ -8436,7 +8473,7 @@ inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_WAKE_UP_RES::var_direct_port() cons
   return _internal_var_direct_port();
 }
 inline void CAMERA_WAKE_UP_RES::_internal_set_var_direct_port(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _has_bits_[0] |= 0x00000080u;
+  _has_bits_[0] |= 0x00000100u;
   var_direct_port_ = value;
 }
 inline void CAMERA_WAKE_UP_RES::set_var_direct_port(::PROTOBUF_NAMESPACE_ID::int32 value) {
@@ -8517,7 +8554,7 @@ inline void CAMERA_WAKE_UP_RES::set_allocated_var_direct_key(std::string* var_di
 
 // optional uint64 var_udp_token = 10;
 inline bool CAMERA_WAKE_UP_RES::_internal_has_var_udp_token() const {
-  bool value = (_has_bits_[0] & 0x00000100u) != 0;
+  bool value = (_has_bits_[0] & 0x00000200u) != 0;
   return value;
 }
 inline bool CAMERA_WAKE_UP_RES::has_var_udp_token() const {
@@ -8525,7 +8562,7 @@ inline bool CAMERA_WAKE_UP_RES::has_var_udp_token() const {
 }
 inline void CAMERA_WAKE_UP_RES::clear_var_udp_token() {
   var_udp_token_ = PROTOBUF_ULONGLONG(0);
-  _has_bits_[0] &= ~0x00000100u;
+  _has_bits_[0] &= ~0x00000200u;
 }
 inline ::PROTOBUF_NAMESPACE_ID::uint64 CAMERA_WAKE_UP_RES::_internal_var_udp_token() const {
   return var_udp_token_;
@@ -8535,12 +8572,111 @@ inline ::PROTOBUF_NAMESPACE_ID::uint64 CAMERA_WAKE_UP_RES::var_udp_token() const
   return _internal_var_udp_token();
 }
 inline void CAMERA_WAKE_UP_RES::_internal_set_var_udp_token(::PROTOBUF_NAMESPACE_ID::uint64 value) {
-  _has_bits_[0] |= 0x00000100u;
+  _has_bits_[0] |= 0x00000200u;
   var_udp_token_ = value;
 }
 inline void CAMERA_WAKE_UP_RES::set_var_udp_token(::PROTOBUF_NAMESPACE_ID::uint64 value) {
   _internal_set_var_udp_token(value);
   // @@protoc_insertion_point(field_set:CAMERA_WAKE_UP_RES.var_udp_token)
+}
+
+// optional string var_front_udp_ip = 11;
+inline bool CAMERA_WAKE_UP_RES::_internal_has_var_front_udp_ip() const {
+  bool value = (_has_bits_[0] & 0x00000010u) != 0;
+  return value;
+}
+inline bool CAMERA_WAKE_UP_RES::has_var_front_udp_ip() const {
+  return _internal_has_var_front_udp_ip();
+}
+inline void CAMERA_WAKE_UP_RES::clear_var_front_udp_ip() {
+  var_front_udp_ip_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000010u;
+}
+inline const std::string& CAMERA_WAKE_UP_RES::var_front_udp_ip() const {
+  // @@protoc_insertion_point(field_get:CAMERA_WAKE_UP_RES.var_front_udp_ip)
+  return _internal_var_front_udp_ip();
+}
+inline void CAMERA_WAKE_UP_RES::set_var_front_udp_ip(const std::string& value) {
+  _internal_set_var_front_udp_ip(value);
+  // @@protoc_insertion_point(field_set:CAMERA_WAKE_UP_RES.var_front_udp_ip)
+}
+inline std::string* CAMERA_WAKE_UP_RES::mutable_var_front_udp_ip() {
+  // @@protoc_insertion_point(field_mutable:CAMERA_WAKE_UP_RES.var_front_udp_ip)
+  return _internal_mutable_var_front_udp_ip();
+}
+inline const std::string& CAMERA_WAKE_UP_RES::_internal_var_front_udp_ip() const {
+  return var_front_udp_ip_.GetNoArena();
+}
+inline void CAMERA_WAKE_UP_RES::_internal_set_var_front_udp_ip(const std::string& value) {
+  _has_bits_[0] |= 0x00000010u;
+  var_front_udp_ip_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void CAMERA_WAKE_UP_RES::set_var_front_udp_ip(std::string&& value) {
+  _has_bits_[0] |= 0x00000010u;
+  var_front_udp_ip_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:CAMERA_WAKE_UP_RES.var_front_udp_ip)
+}
+inline void CAMERA_WAKE_UP_RES::set_var_front_udp_ip(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000010u;
+  var_front_udp_ip_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:CAMERA_WAKE_UP_RES.var_front_udp_ip)
+}
+inline void CAMERA_WAKE_UP_RES::set_var_front_udp_ip(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000010u;
+  var_front_udp_ip_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:CAMERA_WAKE_UP_RES.var_front_udp_ip)
+}
+inline std::string* CAMERA_WAKE_UP_RES::_internal_mutable_var_front_udp_ip() {
+  _has_bits_[0] |= 0x00000010u;
+  return var_front_udp_ip_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* CAMERA_WAKE_UP_RES::release_var_front_udp_ip() {
+  // @@protoc_insertion_point(field_release:CAMERA_WAKE_UP_RES.var_front_udp_ip)
+  if (!_internal_has_var_front_udp_ip()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000010u;
+  return var_front_udp_ip_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void CAMERA_WAKE_UP_RES::set_allocated_var_front_udp_ip(std::string* var_front_udp_ip) {
+  if (var_front_udp_ip != nullptr) {
+    _has_bits_[0] |= 0x00000010u;
+  } else {
+    _has_bits_[0] &= ~0x00000010u;
+  }
+  var_front_udp_ip_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_front_udp_ip);
+  // @@protoc_insertion_point(field_set_allocated:CAMERA_WAKE_UP_RES.var_front_udp_ip)
+}
+
+// optional uint32 var_front_udp_port = 12;
+inline bool CAMERA_WAKE_UP_RES::_internal_has_var_front_udp_port() const {
+  bool value = (_has_bits_[0] & 0x00000400u) != 0;
+  return value;
+}
+inline bool CAMERA_WAKE_UP_RES::has_var_front_udp_port() const {
+  return _internal_has_var_front_udp_port();
+}
+inline void CAMERA_WAKE_UP_RES::clear_var_front_udp_port() {
+  var_front_udp_port_ = 0u;
+  _has_bits_[0] &= ~0x00000400u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint32 CAMERA_WAKE_UP_RES::_internal_var_front_udp_port() const {
+  return var_front_udp_port_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint32 CAMERA_WAKE_UP_RES::var_front_udp_port() const {
+  // @@protoc_insertion_point(field_get:CAMERA_WAKE_UP_RES.var_front_udp_port)
+  return _internal_var_front_udp_port();
+}
+inline void CAMERA_WAKE_UP_RES::_internal_set_var_front_udp_port(::PROTOBUF_NAMESPACE_ID::uint32 value) {
+  _has_bits_[0] |= 0x00000400u;
+  var_front_udp_port_ = value;
+}
+inline void CAMERA_WAKE_UP_RES::set_var_front_udp_port(::PROTOBUF_NAMESPACE_ID::uint32 value) {
+  _internal_set_var_front_udp_port(value);
+  // @@protoc_insertion_point(field_set:CAMERA_WAKE_UP_RES.var_front_udp_port)
 }
 
 // -------------------------------------------------------------------

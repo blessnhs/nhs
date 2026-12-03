@@ -73,45 +73,46 @@ public static partial class GSCLIReflection {
           "TDoZSURfUEtUX0NBTUVSQV9DT05UUk9MX1JFUxIcCgh2YXJfY29kZRgCIAEo",
           "DjIKLkVycm9yQ29kZRIkCgh2YXJfdHlwZRgDIAEoDjISLkNhbWVyYUNvbnRy",
           "b2xUeXBlEhYKDnZhcl9tYWNoaW5lX2lkGAQgASgJEhUKDXZhcl9wbGF5ZXJf",
-          "aWQYBSABKAMisgIKEkNBTUVSQV9XQUtFX1VQX1JFUxIwCgJpZBgBIAEoDjIJ",
+          "aWQYBSABKAMi3AIKEkNBTUVSQV9XQUtFX1VQX1JFUxIwCgJpZBgBIAEoDjIJ",
           "LlBST1RPQ09MOhlJRF9QS1RfQ0FNRVJBX1dBS0VfVVBfUkVTEhAKCHZhcl90",
           "eXBlGAIgASgFEhcKD3Zhcl9yb29tX251bWJlchgDIAEoBRIYChB2YXJfdG9f",
           "cGxheWVyX2lkGAQgASgFEhYKDnZhcl9tYWNoaW5lX2lkGAUgASgJEhsKE3Zh",
           "cl9kaXJlY3RfbG9jYWxfaXAYBiABKAkSHAoUdmFyX2RpcmVjdF9wdWJsaWNf",
           "aXAYByABKAkSFwoPdmFyX2RpcmVjdF9wb3J0GAggASgFEhYKDnZhcl9kaXJl",
-          "Y3Rfa2V5GAkgASgJEhUKDXZhcl91ZHBfdG9rZW4YCiABKARKBAgLEAxKBAgM",
-          "EA0ijQEKE01QRUcyVFNfTUVTU0FHRV9SRVMSMQoCaWQYASABKA4yCS5QUk9U",
-          "T0NPTDoaSURfUEtUX01QRUcyVFNfTUVTU0FHRV9SRVMSHAoIdmFyX2NvZGUY",
-          "AiABKA4yCi5FcnJvckNvZGUSEwoLdmFyX21lc3NhZ2UYAyADKAwSEAoIdmFy",
-          "X3R5cGUYBCABKAUiigEKDlJFR19DQU1FUkFfUkVTEiwKAmlkGAEgASgOMgku",
-          "UFJPVE9DT0w6FUlEX1BLVF9SRUdfQ0FNRVJBX1JFUxIcCgh2YXJfY29kZRgC",
-          "IAEoDjIKLkVycm9yQ29kZRIUCgx2YXJfY2FtX25hbWUYAyABKAkSFgoOdmFy",
-          "X21hY2hpbmVfaWQYBCABKAkieAoPU1RPUF9TVFJFQU1fUkVTEi0KAmlkGAEg",
-          "ASgOMgkuUFJPVE9DT0w6FklEX1BLVF9TVE9QX1NUUkVBTV9SRVMSHAoIdmFy",
-          "X2NvZGUYAiABKA4yCi5FcnJvckNvZGUSGAoQdmFyX3RvX3BsYXllcl9pZBgD",
-          "IAEoAyKWAQoPQ0FNRVJBX0xJU1RfUkVTEi0KAmlkGAEgASgOMgkuUFJPVE9D",
-          "T0w6FklEX1BLVF9DQU1FUkFfTElTVF9SRVMSHAoIdmFyX2NvZGUYAiABKA4y",
-          "Ci5FcnJvckNvZGUSHwoKdmFyX2NhbWVyYRgDIAMoCzILLkNhbWVyYUluZm8S",
-          "FQoNdmFyX3BsYXllcl9pZBgEIAEoAyJ5ChJNQUNISU5FX1NUQVRVU19SRVMS",
-          "MAoCaWQYASABKA4yCS5QUk9UT0NPTDoZSURfUEtUX01BQ0hJTkVfU1RBVFVT",
-          "X1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9yQ29kZRITCgt2YXJfYmF0",
-          "dGVyeRgDIAEoBSKZAQoTVkVSSUZZX1BVUkNIQVNFX1JFUxIxCgJpZBgBIAEo",
-          "DjIJLlBST1RPQ09MOhpJRF9QS1RfVkVSSUZZX1BVUkNIQVNFX1JFUxIYChB2",
-          "YXJfcGFja2FnZV9uYW1lGAIgASgJEhcKD3Zhcl9wdXJjaGFzZV9pZBgDIAEo",
-          "CRIcCgh2YXJfY29kZRgEIAEoDjIKLkVycm9yQ29kZSJ0Cg5ERUxfQ0FNRVJB",
-          "X1JFUxIsCgJpZBgBIAEoDjIJLlBST1RPQ09MOhVJRF9QS1RfREVMX0NBTUVS",
-          "QV9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSFgoOdmFyX21h",
-          "Y2hpbmVfaWQYAyABKAkibQoNUkVDT05ORUNUX1JFUxIrCgJpZBgBIAEoDjIJ",
-          "LlBST1RPQ09MOhRJRF9QS1RfUkVDT05ORUNUX1JFUxIcCgh2YXJfY29kZRgC",
-          "IAEoDjIKLkVycm9yQ29kZRIRCgl2YXJfaW5kZXgYAyABKAMiUwoPVURQX1JF",
-          "TEFZX0FMTE9XEi0KAmlkGAEgASgOMgkuUFJPVE9DT0w6FklEX1BLVF9VRFBf",
-          "UkVMQVlfQUxMT1cSEQoJdmFyX3Rva2VuGAIgASgEImAKEERJUkVDVF9IRUxM",
-          "T19SRVMSLgoCaWQYASABKA4yCS5QUk9UT0NPTDoXSURfUEtUX0RJUkVDVF9I",
-          "RUxMT19SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUitAEKDEFW",
-          "X0ZSQU1FX1JFUxIqCgJpZBgBIAEoDjIJLlBST1RPQ09MOhNJRF9QS1RfQVZf",
-          "RlJBTUVfUkVTEhoKEnZhcl9mcm9tX3BsYXllcl9pZBgCIAEoAxIRCgl2YXJf",
-          "d2lkdGgYAyABKAUSEgoKdmFyX2hlaWdodBgEIAEoBRIUCgx2YXJfcm90YXRp",
-          "b24YBSABKAUSHwoLdmFyX3NhbXBsZXMYBiADKAsyCi5BVl9TQU1QTEVCAkgB"));
+          "Y3Rfa2V5GAkgASgJEhUKDXZhcl91ZHBfdG9rZW4YCiABKAQSGAoQdmFyX2Zy",
+          "b250X3VkcF9pcBgLIAEoCRIaChJ2YXJfZnJvbnRfdWRwX3BvcnQYDCABKA0i",
+          "jQEKE01QRUcyVFNfTUVTU0FHRV9SRVMSMQoCaWQYASABKA4yCS5QUk9UT0NP",
+          "TDoaSURfUEtUX01QRUcyVFNfTUVTU0FHRV9SRVMSHAoIdmFyX2NvZGUYAiAB",
+          "KA4yCi5FcnJvckNvZGUSEwoLdmFyX21lc3NhZ2UYAyADKAwSEAoIdmFyX3R5",
+          "cGUYBCABKAUiigEKDlJFR19DQU1FUkFfUkVTEiwKAmlkGAEgASgOMgkuUFJP",
+          "VE9DT0w6FUlEX1BLVF9SRUdfQ0FNRVJBX1JFUxIcCgh2YXJfY29kZRgCIAEo",
+          "DjIKLkVycm9yQ29kZRIUCgx2YXJfY2FtX25hbWUYAyABKAkSFgoOdmFyX21h",
+          "Y2hpbmVfaWQYBCABKAkieAoPU1RPUF9TVFJFQU1fUkVTEi0KAmlkGAEgASgO",
+          "MgkuUFJPVE9DT0w6FklEX1BLVF9TVE9QX1NUUkVBTV9SRVMSHAoIdmFyX2Nv",
+          "ZGUYAiABKA4yCi5FcnJvckNvZGUSGAoQdmFyX3RvX3BsYXllcl9pZBgDIAEo",
+          "AyKWAQoPQ0FNRVJBX0xJU1RfUkVTEi0KAmlkGAEgASgOMgkuUFJPVE9DT0w6",
+          "FklEX1BLVF9DQU1FUkFfTElTVF9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5F",
+          "cnJvckNvZGUSHwoKdmFyX2NhbWVyYRgDIAMoCzILLkNhbWVyYUluZm8SFQoN",
+          "dmFyX3BsYXllcl9pZBgEIAEoAyJ5ChJNQUNISU5FX1NUQVRVU19SRVMSMAoC",
+          "aWQYASABKA4yCS5QUk9UT0NPTDoZSURfUEtUX01BQ0hJTkVfU1RBVFVTX1JF",
+          "UxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9yQ29kZRITCgt2YXJfYmF0dGVy",
+          "eRgDIAEoBSKZAQoTVkVSSUZZX1BVUkNIQVNFX1JFUxIxCgJpZBgBIAEoDjIJ",
+          "LlBST1RPQ09MOhpJRF9QS1RfVkVSSUZZX1BVUkNIQVNFX1JFUxIYChB2YXJf",
+          "cGFja2FnZV9uYW1lGAIgASgJEhcKD3Zhcl9wdXJjaGFzZV9pZBgDIAEoCRIc",
+          "Cgh2YXJfY29kZRgEIAEoDjIKLkVycm9yQ29kZSJ0Cg5ERUxfQ0FNRVJBX1JF",
+          "UxIsCgJpZBgBIAEoDjIJLlBST1RPQ09MOhVJRF9QS1RfREVMX0NBTUVSQV9S",
+          "RVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSFgoOdmFyX21hY2hp",
+          "bmVfaWQYAyABKAkibQoNUkVDT05ORUNUX1JFUxIrCgJpZBgBIAEoDjIJLlBS",
+          "T1RPQ09MOhRJRF9QS1RfUkVDT05ORUNUX1JFUxIcCgh2YXJfY29kZRgCIAEo",
+          "DjIKLkVycm9yQ29kZRIRCgl2YXJfaW5kZXgYAyABKAMiUwoPVURQX1JFTEFZ",
+          "X0FMTE9XEi0KAmlkGAEgASgOMgkuUFJPVE9DT0w6FklEX1BLVF9VRFBfUkVM",
+          "QVlfQUxMT1cSEQoJdmFyX3Rva2VuGAIgASgEImAKEERJUkVDVF9IRUxMT19S",
+          "RVMSLgoCaWQYASABKA4yCS5QUk9UT0NPTDoXSURfUEtUX0RJUkVDVF9IRUxM",
+          "T19SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUitAEKDEFWX0ZS",
+          "QU1FX1JFUxIqCgJpZBgBIAEoDjIJLlBST1RPQ09MOhNJRF9QS1RfQVZfRlJB",
+          "TUVfUkVTEhoKEnZhcl9mcm9tX3BsYXllcl9pZBgCIAEoAxIRCgl2YXJfd2lk",
+          "dGgYAyABKAUSEgoKdmFyX2hlaWdodBgEIAEoBRIUCgx2YXJfcm90YXRpb24Y",
+          "BSABKAUSHwoLdmFyX3NhbXBsZXMYBiADKAsyCi5BVl9TQU1QTEVCAkgB"));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { global::EnumReflection.Descriptor, global::StructureReflection.Descriptor, },
         new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -132,7 +133,7 @@ public static partial class GSCLIReflection {
           new pbr::GeneratedClrTypeInfo(typeof(global::CLIENT_LOGOUT_RES), global::CLIENT_LOGOUT_RES.Parser, new[]{ "Id", "VarCode" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::CLIENT_KICK), global::CLIENT_KICK.Parser, new[]{ "Id", "Sid" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::CAMERA_CONTROL_RES), global::CAMERA_CONTROL_RES.Parser, new[]{ "Id", "VarCode", "VarType", "VarMachineId", "VarPlayerId" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::CAMERA_WAKE_UP_RES), global::CAMERA_WAKE_UP_RES.Parser, new[]{ "Id", "VarType", "VarRoomNumber", "VarToPlayerId", "VarMachineId", "VarDirectLocalIp", "VarDirectPublicIp", "VarDirectPort", "VarDirectKey", "VarUdpToken" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::CAMERA_WAKE_UP_RES), global::CAMERA_WAKE_UP_RES.Parser, new[]{ "Id", "VarType", "VarRoomNumber", "VarToPlayerId", "VarMachineId", "VarDirectLocalIp", "VarDirectPublicIp", "VarDirectPort", "VarDirectKey", "VarUdpToken", "VarFrontUdpIp", "VarFrontUdpPort" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::MPEG2TS_MESSAGE_RES), global::MPEG2TS_MESSAGE_RES.Parser, new[]{ "Id", "VarCode", "VarMessage", "VarType" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::REG_CAMERA_RES), global::REG_CAMERA_RES.Parser, new[]{ "Id", "VarCode", "VarCamName", "VarMachineId" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::STOP_STREAM_RES), global::STOP_STREAM_RES.Parser, new[]{ "Id", "VarCode", "VarToPlayerId" }, null, null, null, null),
@@ -4345,6 +4346,8 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
     varDirectPort_ = other.varDirectPort_;
     varDirectKey_ = other.varDirectKey_;
     varUdpToken_ = other.varUdpToken_;
+    varFrontUdpIp_ = other.varFrontUdpIp_;
+    varFrontUdpPort_ = other.varFrontUdpPort_;
     _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
   }
 
@@ -4597,6 +4600,53 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
     _hasBits0 &= ~32;
   }
 
+  /// <summary>Field number for the "var_front_udp_ip" field.</summary>
+  public const int VarFrontUdpIpFieldNumber = 11;
+  private readonly static string VarFrontUdpIpDefaultValue = "";
+
+  private string varFrontUdpIp_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarFrontUdpIp {
+    get { return varFrontUdpIp_ ?? VarFrontUdpIpDefaultValue; }
+    set {
+      varFrontUdpIp_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_front_udp_ip" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarFrontUdpIp {
+    get { return varFrontUdpIp_ != null; }
+  }
+  /// <summary>Clears the value of the "var_front_udp_ip" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarFrontUdpIp() {
+    varFrontUdpIp_ = null;
+  }
+
+  /// <summary>Field number for the "var_front_udp_port" field.</summary>
+  public const int VarFrontUdpPortFieldNumber = 12;
+  private readonly static uint VarFrontUdpPortDefaultValue = 0;
+
+  private uint varFrontUdpPort_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public uint VarFrontUdpPort {
+    get { if ((_hasBits0 & 64) != 0) { return varFrontUdpPort_; } else { return VarFrontUdpPortDefaultValue; } }
+    set {
+      _hasBits0 |= 64;
+      varFrontUdpPort_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_front_udp_port" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarFrontUdpPort {
+    get { return (_hasBits0 & 64) != 0; }
+  }
+  /// <summary>Clears the value of the "var_front_udp_port" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarFrontUdpPort() {
+    _hasBits0 &= ~64;
+  }
+
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public override bool Equals(object other) {
     return Equals(other as CAMERA_WAKE_UP_RES);
@@ -4620,6 +4670,8 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
     if (VarDirectPort != other.VarDirectPort) return false;
     if (VarDirectKey != other.VarDirectKey) return false;
     if (VarUdpToken != other.VarUdpToken) return false;
+    if (VarFrontUdpIp != other.VarFrontUdpIp) return false;
+    if (VarFrontUdpPort != other.VarFrontUdpPort) return false;
     return Equals(_unknownFields, other._unknownFields);
   }
 
@@ -4636,6 +4688,8 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
     if (HasVarDirectPort) hash ^= VarDirectPort.GetHashCode();
     if (HasVarDirectKey) hash ^= VarDirectKey.GetHashCode();
     if (HasVarUdpToken) hash ^= VarUdpToken.GetHashCode();
+    if (HasVarFrontUdpIp) hash ^= VarFrontUdpIp.GetHashCode();
+    if (HasVarFrontUdpPort) hash ^= VarFrontUdpPort.GetHashCode();
     if (_unknownFields != null) {
       hash ^= _unknownFields.GetHashCode();
     }
@@ -4689,6 +4743,14 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
       output.WriteRawTag(80);
       output.WriteUInt64(VarUdpToken);
     }
+    if (HasVarFrontUdpIp) {
+      output.WriteRawTag(90);
+      output.WriteString(VarFrontUdpIp);
+    }
+    if (HasVarFrontUdpPort) {
+      output.WriteRawTag(96);
+      output.WriteUInt32(VarFrontUdpPort);
+    }
     if (_unknownFields != null) {
       _unknownFields.WriteTo(output);
     }
@@ -4726,6 +4788,12 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
     }
     if (HasVarUdpToken) {
       size += 1 + pb::CodedOutputStream.ComputeUInt64Size(VarUdpToken);
+    }
+    if (HasVarFrontUdpIp) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarFrontUdpIp);
+    }
+    if (HasVarFrontUdpPort) {
+      size += 1 + pb::CodedOutputStream.ComputeUInt32Size(VarFrontUdpPort);
     }
     if (_unknownFields != null) {
       size += _unknownFields.CalculateSize();
@@ -4767,6 +4835,12 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
     }
     if (other.HasVarUdpToken) {
       VarUdpToken = other.VarUdpToken;
+    }
+    if (other.HasVarFrontUdpIp) {
+      VarFrontUdpIp = other.VarFrontUdpIp;
+    }
+    if (other.HasVarFrontUdpPort) {
+      VarFrontUdpPort = other.VarFrontUdpPort;
     }
     _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
   }
@@ -4817,6 +4891,14 @@ public sealed partial class CAMERA_WAKE_UP_RES : pb::IMessage<CAMERA_WAKE_UP_RES
         }
         case 80: {
           VarUdpToken = input.ReadUInt64();
+          break;
+        }
+        case 90: {
+          VarFrontUdpIp = input.ReadString();
+          break;
+        }
+        case 96: {
+          VarFrontUdpPort = input.ReadUInt32();
           break;
         }
       }

@@ -165,7 +165,8 @@ message CAMERA_WAKE_UP_RES
 
     // UDP Front 중계 (2026-12-02). 0 = 미사용. 카메라/시청자 둘 다 같은 토큰으로 Front UDP(TCP 포트+1)에 등록
     optional uint64     var_udp_token            = 10;
-    reserved 11, 12;
+    optional string     var_front_udp_ip         = 11;
+    optional uint32     var_front_udp_port       = 12;
 }
 
 
