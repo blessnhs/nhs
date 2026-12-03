@@ -1,8 +1,27 @@
-
-<rg1:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" 
-             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             xmlns:rg1="clr-namespace:CCA.Navigation"
-             x:Class="CCA.Page.CameraViewer">
-
-
-</rg1:PopupPage>
+<?xml version="1.0" encoding="utf-8" ?>
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:nav="clr-namespace:CCA.Navigation"
+    x:Class="CCA.Page.CameraViewer" BackgroundColor="{StaticResource MediaBackground}" SafeAreaEdges="All">
+    <Grid Padding="16,16,16,18" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                <Label x:Name="CameraTitle" Text="실시간 영상" Style="{StaticResource MediaTitle}" LineBreakMode="TailTruncation" />
+                <Label x:Name="ViewerStatus" Text="영상 연결 중" Style="{StaticResource MediaDetail}" />
+            </VerticalStackLayout>
+            <Button Grid.Column="1" Text="닫기" Clicked="OnClose" Style="{StaticResource MediaButton}" />
+        </Grid>
+        <Border Grid.Row="1" StrokeThickness="0" StrokeShape="RoundRectangle 20" BackgroundColor="Black">
+            <Grid x:Name="PlaybackHost" IsClippedToBounds="True" />
+        </Border>
+        <VerticalStackLayout Grid.Row="2" Spacing="8">
+            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                <Button x:Name="MicButton" Text="마이크 켜짐" CommandParameter="mic" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+                <Button Grid.Column="1" Text="전환" SemanticProperties.Description="원격 카메라 전환" CommandParameter="switch" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+                <Button Grid.Column="2" Text="플래시" CommandParameter="flash" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                <Button Text="왼쪽으로 회전" CommandParameter="left" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+                <Button Grid.Column="1" Text="오른쪽으로 회전" CommandParameter="right" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+            </Grid>
+        </VerticalStackLayout>
+    </Grid>
+</nav:PopupPage>

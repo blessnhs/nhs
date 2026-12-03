@@ -1,45 +1,27 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<rg1:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-                xmlns:rg1="clr-namespace:CCA.Navigation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             x:Class="CCA.Page.NoticePage">
-        <Grid BackgroundColor="#A9CCEB" Padding="20,20,20,20">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="9*" />
-                <RowDefinition Height="1*" />
-            </Grid.RowDefinitions>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="8*" />
-                <ColumnDefinition Width="2*" />
-            </Grid.ColumnDefinitions>
-
-            <ListView Grid.Row="0" Grid.Column="0" x:Name="listView" Grid.ColumnSpan="2" ItemSelected="Handle_ItemSelected"   ItemsSource="{Binding Alarms}" IsVisible="True">
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:nav="clr-namespace:CCA.Navigation"
+    x:Class="CCA.Page.NoticePage" BackgroundColor="{StaticResource Canvas}" SafeAreaEdges="All">
+    <Grid Padding="22,28" RowDefinitions="Auto,*,Auto" RowSpacing="16" MaximumWidthRequest="680">
+        <Label Text="공지" Style="{StaticResource PageTitle}" />
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0">
+            <ListView x:Name="listView" HasUnevenRows="True" SeparatorColor="{StaticResource Line}" ItemSelected="Handle_ItemSelected">
+                <ListView.Header>
+                    <Label x:Name="EmptyMessage" Text="등록된 공지가 없습니다." IsVisible="False" Margin="16"
+                           Style="{StaticResource DetailText}" />
+                </ListView.Header>
                 <ListView.ItemTemplate>
                     <DataTemplate>
                         <ViewCell>
-                            <ViewCell.View>
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="*" />
-                                    </Grid.RowDefinitions>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="1*" />
-                                        <ColumnDefinition Width="6*" />
-                                        <ColumnDefinition Width="3*" />
-                                    </Grid.ColumnDefinitions>
-                                    <CheckBox Grid.Column="0" Grid.Row="0"/>
-                                    <Label Text="{Binding Content}"  FontSize="Body" FontAttributes="Bold" TextColor="Black"  Grid.Column="1" Grid.Row="0" />
-                                    <Label Text="{Binding Timestring}"  FontSize="Small" FontAttributes="Bold" TextColor="Black"  Grid.Column="2" Grid.Row="0" />
-                                </Grid>
-                            </ViewCell.View>
+                            <VerticalStackLayout Padding="16,14" Spacing="4">
+                                <Label Text="{Binding Content}" FontAttributes="Bold" MaxLines="2" LineBreakMode="TailTruncation"
+                                       Style="{StaticResource BodyText}" />
+                                <Label Text="{Binding Timestring}" Style="{StaticResource DetailText}" />
+                            </VerticalStackLayout>
                         </ViewCell>
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
-
-
-
-        <Button  x:Name="closebutton" Text="닫기" Clicked="OnCloseButtonClicked" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Style="{StaticResource buttonStyle2}" HorizontalOptions="Center" VerticalOptions="Center"/>
+        </Border>
+        <Button Grid.Row="2" Text="닫기" Clicked="OnCloseButtonClicked" Style="{StaticResource SecondaryButton}" />
     </Grid>
-   
-</rg1:PopupPage>
+</nav:PopupPage>

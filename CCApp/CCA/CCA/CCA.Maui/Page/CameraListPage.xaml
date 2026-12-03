@@ -1,52 +1,32 @@
-<rg1:PopupPage
-    xmlns:rg1="clr-namespace:CCA.Navigation"
-    x:Class="CCA.Page.CameraListPage"
-    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
-    <rg1:PopupPage.Resources>
-        <ResourceDictionary>
-            <Style x:Key="EntryStyle" TargetType="Entry">
-                <Setter Property="PlaceholderColor" Value="#9cdaf1" />
-                <Setter Property="TextColor" Value="#7dbbe6" />
-            </Style>
-        </ResourceDictionary>
-    </rg1:PopupPage.Resources>
-
-   
-
-    <StackLayout x:Name="stacklayout" VerticalOptions="Center" HorizontalOptions="Center" BackgroundColor="white">
-
-
-        <ListView x:Name="listView">
-            <ListView.ItemTemplate>
-                <DataTemplate>
-                    <ViewCell>
-                        <ViewCell.View>
-                            <Grid x:Name="Item">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="4*"/>
-                                    <ColumnDefinition Width="4*"/>
-                                    <ColumnDefinition Width="2*"/>
-                                </Grid.ColumnDefinitions>
-                                <Label Grid.Column="0" Text="{Binding Content}" TextColor="Black"/>
-                                <Label Grid.Column="1" Text="{Binding Status}"  TextColor="Black"/>
-                                <!--<Button Grid.Column="2" Text="Del"  Clicked="OnDelete" CommandParameter="{Binding VarMachineId}" />-->
+<?xml version="1.0" encoding="utf-8" ?>
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:nav="clr-namespace:CCA.Navigation"
+    x:Class="CCA.Page.CameraListPage" BackgroundColor="{StaticResource Canvas}" SafeAreaEdges="All">
+    <Grid Padding="22,28" RowDefinitions="Auto,*,Auto" RowSpacing="16" MaximumWidthRequest="680">
+        <Label Text="내 카메라" Style="{StaticResource PageTitle}" />
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0">
+            <ListView x:Name="listView" HasUnevenRows="True" SeparatorColor="{StaticResource Line}" >
+                <ListView.Header>
+                    <Label x:Name="EmptyMessage" Text="등록된 카메라가 없습니다." IsVisible="False" Margin="16"
+                           Style="{StaticResource DetailText}" />
+                </ListView.Header>
+                <ListView.ItemTemplate>
+                    <DataTemplate>
+                        <ViewCell>
+                            <Grid Padding="16,14" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <VerticalStackLayout Spacing="4">
+                                    <Label Text="{Binding Name}" FontAttributes="Bold" Style="{StaticResource BodyText}" />
+                                    <Label Text="{Binding MachineId}" LineBreakMode="TailTruncation" Style="{StaticResource DetailText}" />
+                                </VerticalStackLayout>
+                                <Border Grid.Column="1" StrokeThickness="0" StrokeShape="RoundRectangle 12"
+                                        BackgroundColor="{StaticResource Tint}" Padding="9,5" VerticalOptions="Center">
+                                    <Label Text="{Binding Status}" Style="{StaticResource DetailText}" />
+                                </Border>
                             </Grid>
-                        </ViewCell.View>
-                    </ViewCell>
-                  
-                </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
-
-        <Button
-               x:Name="closebtn"
-               Margin="10,5"
-               BackgroundColor="#7dbbe6"
-               Clicked="OnClose"
-               HorizontalOptions="Fill"
-               Text="Close">
-
-        </Button>
-    </StackLayout>
-</rg1:PopupPage>
+                        </ViewCell>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Border>
+        <Button Grid.Row="2" Text="닫기" Clicked="OnClose" Style="{StaticResource SecondaryButton}" />
+    </Grid>
+</nav:PopupPage>

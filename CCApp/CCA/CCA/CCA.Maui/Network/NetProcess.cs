@@ -1,4 +1,4 @@
-﻿using Google.Protobuf;
+using Google.Protobuf;
 using System;
 using System.IO;
 
@@ -18,25 +18,9 @@ namespace CCA
     public static class NetProcess
     {
 
-        static public bool IsActivate = false;
+        static public volatile bool IsActivate = false;
 
         static public Client client = new Client();
-
-        public static string GetIPAddress(string hostname)
-        {
-            IPHostEntry host;
-            host = Dns.GetHostEntry(hostname);
-
-            foreach (IPAddress ip in host.AddressList)
-            {
-                if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
-                {
-                    //System.Diagnostics.Debug.WriteLine("LocalIPadress: " + ip);
-                    return ip.ToString();
-                }
-            }
-            return string.Empty;
-        }
 
         public const string ServerHost = "blessnhs.iptime.org";
         public const int ServerPort = 20000;
@@ -45,25 +29,30 @@ namespace CCA
         /// 서버(Front) 공인 IP. 서버와 같은 공유기 뒤에 있는 카메라의 공인 주소로도 쓴다 (DirectViewer)
         public static volatile string ServerIp;
 
+        private static uint frontAttempt = (uint)Random.Shared.Next();
         private static DateTime check_time = new DateTime();
 
         private static DateTime notice_time = new DateTime();
 
         static public void start()
         {
-            if (check_time < DateTime.Now)
+            if (check_time < DateTime.UtcNow)
             {
-                //string ip = "192.168.0.9";
-
-                string ip = GetIPAddress(ServerHost);
-                if (!string.IsNullOrEmpty(ip))
-                    ServerIp = ip;
-
-                client.StartClient3(ip, ServerPort);
-
-                check_time = DateTime.Now.AddSeconds(10);
+                check_time = DateTime.UtcNow.AddSeconds(Random.Shared.Next(8, 17));
+                if (client.socket?.Connected != true || !User.LoginSuccess)
+                {
+                    var addresses = Dns.GetHostAddresses(ServerHost, System.Net.Sockets.AddressFamily.InterNetwork);
+                    if (addresses.Length != 0)
+                    {
+                        Array.Sort(addresses, (left, right) =>
+                            string.CompareOrdinal(left.ToString(), right.ToString()));
+                        var ip = addresses[(int)(frontAttempt++ % (uint)addresses.Length)].ToString();
+                        client.StartClient3(ip, ServerPort);
+                        if (client.socket?.Connected == true)
+                            check_time = DateTime.UtcNow.AddSeconds(Random.Shared.Next(45, 61));
+                    }
+                }
             }
-
             if (notice_time < DateTime.Now)
             {
 
@@ -213,10 +202,7 @@ namespace CCA
                                     NetProcess.SendLogin(User.Uid,User.Token);
                                 else if(User.DBId == 0)
                                 {
-                                    MainThread.BeginInvokeOnMainThread(() =>
-                                    {
-                                        DependencyService.Get<MethodExt>().RestartApp();
-                                    });
+                                    client.ClearSocket();
                                 }
                                 else if (User.DBId != 0)
                                 {
@@ -272,10 +258,7 @@ namespace CCA
                                 else
                                 {  
                                     Mpeg2Stream = new ConcurrentQueue<StreamWrapper>();
-                                    MainThread.BeginInvokeOnMainThread(() =>
-                                    {
-                                        DependencyService.Get<MethodExt>().RestartApp();
-                                    });
+                                    client.ClearSocket();
                                 }
 
                             }

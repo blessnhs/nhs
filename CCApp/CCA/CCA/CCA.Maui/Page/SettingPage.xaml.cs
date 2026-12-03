@@ -106,43 +106,25 @@ namespace CCA.Page
         {
             InitializeComponent();
 
-            vm.UID = "0";
             vm.Version = VersionTracking.CurrentVersion;
-
-            {
-                var currentVersion = VersionTracking.CurrentVersion;
-
-                double myversion = 0;
-                double.TryParse(currentVersion,out myversion);
-                const Double Eps = 0.000000000000001;
-
-                if (Math.Abs(User.Version - myversion) > Eps)
-                {
-                    vm.Version = "_" + vm.Version;
-                }
-            }
-
-            //이미 로그인 중이면 메세지 표시를 변경
-           
-                MainThread.BeginInvokeOnMainThread(() =>
-                {
-                    if (User.LoginSuccess == true)
-                    {
-                        State.Text = "접속중";
-                        vm.UID = "UID : " + User.Uid;
-                        vm.EMail = User.EMail;
-                        vm.Name = User.Name;
-                        vm.ImageUrl = User.ProfileUrl;
-                    }
-                    else
-                    {
-                        State.Text = "DisConncted";
-                    }
-
-                });
-               
-          
             BindingContext = vm;
+            RefreshAccount();
+        }
+
+        protected override void OnAppearing()
+        {
+            base.OnAppearing();
+            RefreshAccount();
+        }
+
+        private void RefreshAccount()
+        {
+            vm.UID = string.IsNullOrEmpty(User.Uid) ? "계정 ID 미확인" : "계정 ID  " + User.Uid;
+            vm.EMail = User.EMail;
+            vm.Name = string.IsNullOrWhiteSpace(User.Name) ? "Google 계정" : User.Name;
+            vm.ImageUrl = User.ProfileUrl;
+            State.Text = User.LoginSuccess ? "서버 연결됨" :
+                NetProcess.IsActivate ? "서버 로그인 대기 중" : "로그인 필요";
         }
 
         async void OnCheckVersion(object sender, System.EventArgs e)

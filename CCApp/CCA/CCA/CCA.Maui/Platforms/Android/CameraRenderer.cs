@@ -1,6 +1,5 @@
 using Color = Android.Graphics.Color;
 using ImageFormat = Android.Graphics.ImageFormat;
-using Button = Android.Widget.Button;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -88,7 +87,10 @@ namespace FullCameraApp.Droid
                 }
 
                 // 시청자가 없는 동안은 인코딩/마이크 녹음을 쉬고, 다시 들어오면 자동으로 재개
-                bool hasViewers = NetProcess.TargetPlayerId.Count > 0;
+                int viewers;
+                lock (NetProcess.TargetPlayerId)
+                    viewers = NetProcess.TargetPlayerId.Count;
+                bool hasViewers = viewers > 0;
                 renderer.avSender.SetHasViewers(hasViewers);
 
                 // 시청자가 NoViewerCloseSeconds 동안 한 명도 없으면 카메라 창을 닫는다 (2026-12-02 복원)
@@ -103,7 +105,7 @@ namespace FullCameraApp.Droid
                 int height = prm.PreviewSize.Height;
 
                 // 서버 경유 시청자: H.264 + AAC (AvStreamSender 가 fps 제한/인코딩/전송을 백그라운드에서 처리)
-                if (imageformat == ImageFormatType.Nv21 && NetProcess.TargetPlayerId.Count > 0)
+                if (imageformat == ImageFormatType.Nv21 && hasViewers)
                 {
                     renderer.avSender.PushNv21(data);
                 }
@@ -111,8 +113,7 @@ namespace FullCameraApp.Droid
                 if (checktimeStatus < DateTime.Now)
                 {
                     checktimeStatus = DateTime.Now.AddSeconds(1);
-                    renderer.textViewMain.Text = width + "x" + height + " " + (renderer.avSender.Bitrate / 1000) + "k"
-                        + (renderer.avSender.AudioEnabled ? " MIC" : "") + " -" + NetProcess.TargetPlayerId.Count + " D" + DirectServer.PeerCount + " U" + UdpLink.SendingCount;
+                    renderer.UpdateStreamStatus(viewers, width, height);
                 }
 
                 // (2026-12-02 제거) 같은 와이파이 MJPEG(HTTP 1801) 서버용 JPEG 인코딩 — 서버 자체를 제거함
@@ -138,7 +139,6 @@ namespace FullCameraApp.Droid
     {
 
         public int quality = 65;
-        public int target_pos = 0;
 
         // H.264 + AAC 송신기 (서버 경유 시청자용)
         public AvStreamSender avSender = new AvStreamSender();
@@ -279,30 +279,7 @@ namespace FullCameraApp.Droid
             SetupEventHandlers();
         }
 
-        RelativeLayout mainLayout;
-
-        //내 정보 이미지 카메라
         TextureView liveView;
-
-        // 상대방정보들
-        Dictionary<int, ImageView> imageViewDic = new Dictionary<int, ImageView>();
-
-        //퇴장버튼
-        public Button exitButton;
-
-        //카메라 스위치
-        Button switchButton;
-
-        //가운대 화면 감추기 버튼
-        Button mainScreenButton;
-
-
-        //퀄리티 업 다운
-        Button qualityUp;
-        Button qualityDown;
-
-        public TextView textViewMain;
-
 
         Android.Hardware.Camera camera;
 
@@ -318,35 +295,6 @@ namespace FullCameraApp.Droid
             page.OnControl -= Element_OnControl;
             ReleaseCamera();
         }
-
-        int half_width;
-        int half_height;
-
-    
-
-        void AddImageView(int pos)
-        {
-            ///////////////////////////////////////////////////////////////////////////////
-            var imageView = new ImageView(Context);
-            imageView.Click += async (s, e) =>
-            {
-                target_pos = pos;
-            };
-
-            RelativeLayout.LayoutParams imageViewParams = new RelativeLayout.LayoutParams(
-             RelativeLayout.LayoutParams.WrapContent,
-             RelativeLayout.LayoutParams.WrapContent);
-            imageViewParams.Height = half_height;
-            imageViewParams.Width = half_width;
-
-            imageView.Rotation = 0;
-            imageView.LayoutParameters = imageViewParams;
-            imageView.SetScaleType(ImageView.ScaleType.FitXy);
-            mainLayout.AddView(imageView);
-            imageViewDic.Add(pos, imageView);
-            ///////////////////////////////////////////////////////////////////////////////
-        }
-
 
         public void Torch(bool on)
         {
@@ -470,7 +418,6 @@ namespace FullCameraApp.Droid
                 quality = 100;
 
             ApplyQuality();
-            qualityUp.Text = quality.ToString();
         }
 
         public void QualityDown()
@@ -480,236 +427,27 @@ namespace FullCameraApp.Droid
                 quality = 10;
 
             ApplyQuality();
-            qualityUp.Text = quality.ToString();
         }
-
-        void AddImageView(int pos, int width, int height)
-        {
-            ///////////////////////////////////////////////////////////////////////////////
-            var imageView = new ImageView(Context);
-
-            RelativeLayout.LayoutParams imageViewParams = new RelativeLayout.LayoutParams(
-             RelativeLayout.LayoutParams.WrapContent,
-             RelativeLayout.LayoutParams.WrapContent);
-            imageViewParams.Height = height;
-            imageViewParams.Width = width;
-
-            imageView.Rotation = 0;
-            imageView.LayoutParameters = imageViewParams;
-            imageView.SetScaleType(ImageView.ScaleType.FitXy);
-            mainLayout.AddView(imageView);
-            imageViewDic.Add(pos, imageView);
-            ///////////////////////////////////////////////////////////////////////////////
-        }
-
-        //버튼 안보이게 하기
-        bool disable_button = false;
 
         void SetupUserInterface()
         {
-            try
-            {
-                var metrics = Resources.DisplayMetrics;
-
-                half_width = metrics.WidthPixels / 2;
-                half_height = metrics.HeightPixels / 4;
-
-
-                mainLayout = new RelativeLayout(Context);
-                mainLayout.SetBackgroundColor(Color.Black);
-                mainLayout.KeepScreenOn = true;     // 카메라 송신 중 화면 꺼짐 방지
-
-                /////////////////////////////////////////////////////////////////////////////////
-                liveView = new TextureView(Context);
-
-                RelativeLayout.LayoutParams liveViewParams = new RelativeLayout.LayoutParams(
-                    RelativeLayout.LayoutParams.MatchParent,
-                    RelativeLayout.LayoutParams.MatchParent);
-
-                liveViewParams.Height = half_height;
-                liveViewParams.Width = half_width;
-                liveView.LayoutParameters = liveViewParams;
-                mainLayout.AddView(liveView);
-
-                //TextView textview1 = new TextView(Context);
-                //textview1.Text = "";
-                //textview1.SetX(half_width / 2);
-                //textview1.SetY(half_height + 10);
-                //textview1.SetTextColor(Color.White);
-                //mainLayout.AddView(textview1);
-                ///////////////////////////////////////////////////////////////////////////////
-
-                ///////////////////////////////////////////////////////////////////////////////
-                AddImageView(0);
-                AddImageView(1);
-                AddImageView(2);
-                AddImageView(3);
-                AddImageView(4);
-                AddImageView(5);
-
-                //중앙 스크린
-                AddImageView(6, metrics.WidthPixels, half_height * 2);
-
-                ///////////////////////////////////////////////////////////////////////////////
-                textViewMain = new TextView(Context);
-                RelativeLayout.LayoutParams TextViewParams = new RelativeLayout.LayoutParams(
-                RelativeLayout.LayoutParams.WrapContent,
-                RelativeLayout.LayoutParams.WrapContent);
-                textViewMain.LayoutParameters = TextViewParams;
-                textViewMain.Text = "123124";
-                textViewMain.SetTextColor(Color.White);
-                textViewMain.Click += async (s, e) =>
-                {
-                    textViewMain.Text = "";
-                };
-
-                if (disable_button == false)
-                    mainLayout.AddView(textViewMain);
-                ///////////////////////////////////////////////////////////////////////////////
-                ///
-
-                ///////////////////////////////////////////////////////////////////////////////
-                mainScreenButton = new Button(Context);
-                RelativeLayout.LayoutParams ButtonParams = new RelativeLayout.LayoutParams(
-                RelativeLayout.LayoutParams.WrapContent,
-                 RelativeLayout.LayoutParams.WrapContent);
-                mainScreenButton.LayoutParameters = ButtonParams;
-                mainScreenButton.Text = "Hide";
-                mainScreenButton.Click += async (s, e) =>
-                {
-                    ImageView view;
-                    if (imageViewDic.TryGetValue(6, out view) == true)
-                    {
-                        if (view.Visibility == ViewStates.Visible)
-                        {
-                            view.Visibility = ViewStates.Invisible;
-                            mainScreenButton.Text = "Show";
-                        }
-                        else
-                        {
-                            view.Visibility = ViewStates.Visible;
-                            mainScreenButton.Text = "Hide";
-                        }
-                    }
-                };
-                if (disable_button == false)
-                    mainLayout.AddView(mainScreenButton);
-
-                ///////////////////////////////////////////////////////////////////////////////
-                qualityUp = new Button(Context);
-                qualityUp.LayoutParameters = ButtonParams;
-                qualityUp.Text = "Up";
-                qualityUp.Click += async (s, e) =>
-                {
-                    QualityUp();
-
-                };
-                if (disable_button == false)
-                    mainLayout.AddView(qualityUp);
-                ///////////////////////////////////////////////////////////////////////////////
-                qualityDown = new Button(Context);
-                qualityDown.LayoutParameters = ButtonParams;
-                qualityDown.Text = "Down";
-                qualityDown.Click += async (s, e) =>
-                {
-                    QualityDown();
-                };
-                if (disable_button == false)
-                    mainLayout.AddView(qualityDown);
-                ///////////////////////////////////////////////////////////////////////////////
-                exitButton = new Button(Context);
-                exitButton.LayoutParameters = ButtonParams;
-                exitButton.Text = "EXIT";
-                exitButton.Click += async (s, e) =>
-                {
-                    MainThread.BeginInvokeOnMainThread(() =>
-                    {
-                        PopupNavigation.Instance.PopAsync();
-                    });
-                };
-                if (disable_button == false)
-                    mainLayout.AddView(exitButton);
-                ////////////////////////////////////////////////////////////DrawLayout///////////////////
-                switchButton = new Button(Context);
-                switchButton.LayoutParameters = ButtonParams;
-                switchButton.Text = "Switch";
-                switchButton.Click += async (s, e) =>
-                {
-                    SiwtchCamera();
-                };
-                if (disable_button == false)
-                    mainLayout.AddView(switchButton);
-
-                ////////////////////////////////////////////////////////////DrawLayout///////////////////
-
-                AddView(mainLayout);
-            }
-            catch(Exception ex)
-            {
-                Method_Android.NotificationException(ex);
-            }
+            SetBackgroundColor(Color.Black);
+            KeepScreenOn = true;
+            liveView = new TextureView(Context);
+            AddView(liveView, new FrameLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.MatchParent));
         }
 
-
-
-
-        protected override void OnLayout(bool changed, int l, int t, int r, int b)
+        internal void UpdateStreamStatus(int viewers, int width, int height)
         {
-            base.OnLayout(changed, l, t, r, b);
-            if (!changed || mainLayout == null)
-                return;
-
-            var msw = MeasureSpec.MakeMeasureSpec(r - l, MeasureSpecMode.Exactly);
-            var msh = MeasureSpec.MakeMeasureSpec(b - t, MeasureSpecMode.Exactly);
-            mainLayout.Measure(msw, msh);
-            mainLayout.Layout(0, 0, r - l, b - t);
-
-            var metrics = Resources.DisplayMetrics;
-
-
-            ////내화면
-            //liveView.SetX(0);
-            //liveView.SetY(0);
-
-            int posx = 1, posy = 0;
-            foreach (var image in imageViewDic)
+            MainThread.BeginInvokeOnMainThread(() =>
             {
-                image.Value.SetX(posx % 2 == 0 ? 0 : half_width);
-                image.Value.SetY((half_height * posy));
-
-                //마지막 뷰는 0으로 고정 하단 큰뷰
-                if (posx == 7)
-                {
-                    image.Value.SetX(0);
-                    image.Value.SetY((half_height * 1));
-                }
-
-                posx++;
-                posy = posx / 2;
-            }
-
-
-            textViewMain.SetX(half_width);
-            textViewMain.SetY(metrics.HeightPixels - 70);
-
-            qualityUp.SetX(half_width);
-            qualityUp.SetY(metrics.HeightPixels - 300);
-
-            qualityDown.SetX(half_width + 250);
-            qualityDown.SetY(metrics.HeightPixels - 300);
-
-            mainScreenButton.SetX(half_width - 200);
-            mainScreenButton.SetY(metrics.HeightPixels - 200);
-
-            exitButton.SetX(0);
-            exitButton.SetY(metrics.HeightPixels - 100);
-
-            switchButton.SetX(half_width + 250);
-            switchButton.SetY(metrics.HeightPixels - 200);
+                if (!isDestroy)
+                    page.UpdateStreamStatus(viewers, DirectServer.PeerCount, UdpLink.SendingCount, width, height,
+                        avSender.Bitrate, avSender.AudioEnabled, quality, MainActivity.BatteryLevel);
+            });
         }
 
-
-        async void Element_OnControl(string parameter, Action<string> action)
+        void Element_OnControl(string parameter, Action<string> action)
         {
 
             switch (parameter)
@@ -723,6 +461,12 @@ namespace FullCameraApp.Droid
 
                         isFlashOn = (isFlashOn == true ? false : true);
                     }
+                    break;
+                case "quality_up":
+                    QualityUp();
+                    break;
+                case "quality_down":
+                    QualityDown();
                     break;
                 case "MIC":
                     // 시청자의 MIC 버튼: 카메라 쪽 음성 송신 켜기/끄기 (기본 켜짐)
@@ -827,7 +571,9 @@ namespace FullCameraApp.Droid
 
                 StartSender();
 
-                //SetDisplayOrientation();
+                Android.Hardware.Camera.GetCameraInfo(currentCameraId, cameraInfo);
+                SetDisplayOrientation();
+                UpdatePreviewTransform();
             }
             catch (Exception ex)
             {
@@ -870,8 +616,9 @@ namespace FullCameraApp.Droid
                         { camera = Android.Hardware.Camera.Open(); currentCameraId = 0; }
                 }
 
-                if(camera == null)
+                if (camera == null)
                 {
+                    page.ShowCameraError();
                     return;
                 }
 
@@ -881,19 +628,7 @@ namespace FullCameraApp.Droid
                     return;
 
 
-                var aspect = ((decimal)height) / ((decimal)width);
-
-                // Find the preview aspect ratio that is closest to the surface aspect
                 var previewSize = ChoosePreviewSize(parameters);
-
-                //var previewSize = parameters.SupportedPreviewSizes[2];
-                //     mainLayout.LayoutParameters.Height = previewSize.Height;
-                //     mainLayout.LayoutParameters.Width = previewSize.Width;
-
-                int bitsperpixel = ImageFormat.GetBitsPerPixel(parameters.PreviewFormat);
-                float byteperpixel = bitsperpixel / 8;
-
-          
                 camera_buffer = null;
                 camera_buffer = new byte[(previewSize.Width * previewSize.Height) * 2];
 
@@ -906,6 +641,7 @@ namespace FullCameraApp.Droid
             }
             catch(Exception ex)
             {
+                page.ShowCameraError();
                 Method_Android.NotificationException(ex);
             }
 
@@ -935,8 +671,26 @@ namespace FullCameraApp.Droid
             Frames.Clear();
         }
 
-        public void OnSurfaceTextureSizeChanged(Android.Graphics.SurfaceTexture surface, int width, int height)
+        public void OnSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height)
         {
+            UpdatePreviewTransform();
+        }
+
+        private void UpdatePreviewTransform()
+        {
+            if (camera == null || liveView.Width <= 0 || liveView.Height <= 0)
+                return;
+
+            var size = camera.GetParameters().PreviewSize;
+            bool portrait = Activity.WindowManager.DefaultDisplay.Rotation is SurfaceOrientation.Rotation0 or SurfaceOrientation.Rotation180;
+            bool swap = portrait == (cameraInfo.Orientation % 180 != 0);
+            float sourceWidth = swap ? size.Height : size.Width;
+            float sourceHeight = swap ? size.Width : size.Height;
+            float fit = Math.Min(liveView.Width / sourceWidth, liveView.Height / sourceHeight);
+            using var matrix = new Matrix();
+            matrix.SetScale(sourceWidth * fit / liveView.Width, sourceHeight * fit / liveView.Height,
+                liveView.Width / 2f, liveView.Height / 2f);
+            liveView.SetTransform(matrix);
         }
 
         public void OnSurfaceTextureUpdated(Android.Graphics.SurfaceTexture surface)

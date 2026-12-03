@@ -34,8 +34,13 @@ namespace CCA
             return true;
         }
 
+        private static int networkStarted;
+
         static public void  NetworkProcess()
         {
+            if (Interlocked.Exchange(ref networkStarted, 1) != 0)
+                return;
+
             //network
             {
 
@@ -59,7 +64,7 @@ namespace CCA
                             // 접속 중이면 쉬지 않고 받는다. (예전: 받을 때마다 500ms sleep → 영상이 0.5초 단위로 몰려오고
                             //  수신 버퍼가 차서 서버 쪽에 계속 쌓여 지연이 점점 늘었다)
                             // PacketRecvSync 는 데이터가 없으면 최대 200ms 기다렸다 돌아온다 (Poll) → 대기 중 CPU 거의 0
-                            if (NetProcess.client.socket != null && NetProcess.client.socket.Connected)
+                            if (NetProcess.client.socket?.Connected == true)
                             {
                                 NetProcess.client.PacketRecvSync();
                                 NetProcess.Loop();
@@ -77,9 +82,9 @@ namespace CCA
             }
         }
 
-        async void OnTapped(object sender, TappedEventArgs e)
+        async void OnMenuClicked(object sender, EventArgs e)
         {
-            if (e.Parameter is not string action)
+            if (sender is not Button { CommandParameter: string action })
                 return;
 
             try
@@ -90,7 +95,6 @@ namespace CCA
                         var platform = DependencyService.Get<MethodExt>()
                             ?? throw new InvalidOperationException("Android services are unavailable.");
                         NetProcess.SendRegCamera(DeviceInfo.Model, platform.MachineId());
-                        await PopupNavigation.Instance.PushAsync(new CameraPage());
                         break;
                     case "MyCamera":
                         NetProcess.SendReqCameraList();

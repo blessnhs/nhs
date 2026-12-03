@@ -1,52 +1,71 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             x:Class="CCA.App">
+<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="CCA.App">
     <Application.Resources>
-        <Style x:Key="buttonStyle" TargetType="Button">
-            <Setter Property="HorizontalOptions" Value="Center" />
-            <Setter Property="VerticalOptions" Value="CenterAndExpand" />
-            <Setter Property="BorderColor" Value="Black" />
-            <Setter Property="CornerRadius" Value="1" />
-            <Setter Property="BorderWidth" Value="1" />
-            <Setter Property="WidthRequest" Value="100" />
-            <Setter Property="TextColor" Value="Black" />
-            <Setter Property="BackgroundColor" Value="White" />
+        <Color x:Key="Canvas">#F4F6F3</Color>
+        <Color x:Key="Surface">#FFFFFF</Color>
+        <Color x:Key="Ink">#132B28</Color>
+        <Color x:Key="Muted">#49635E</Color>
+        <Color x:Key="Line">#DCE7E1</Color>
+        <Color x:Key="Accent">#086653</Color>
+        <Color x:Key="Tint">#D8F2E8</Color>
+        <Color x:Key="MediaBackground">#101F21</Color>
+        <Color x:Key="MediaPanel">#1B3032</Color>
+        <Color x:Key="MediaInk">#F2FAF8</Color>
+        <Color x:Key="MediaMuted">#A9C7C1</Color>
+        <Color x:Key="MediaAccent">#97E0C9</Color>
+        <Style x:Key="PageTitle" TargetType="Label">
+            <Setter Property="FontSize" Value="30" />
+            <Setter Property="FontAttributes" Value="Bold" />
+            <Setter Property="TextColor" Value="{StaticResource Ink}" />
+            <Setter Property="SemanticProperties.HeadingLevel" Value="Level1" />
         </Style>
-
-        <Style x:Key="buttonStyle2" TargetType="Button">
-            <Setter Property="HorizontalOptions" Value="Center" />
-            <Setter Property="VerticalOptions" Value="CenterAndExpand" />
-            <Setter Property="BorderColor" Value="Black" />
-            <Setter Property="CornerRadius" Value="1" />
-            <Setter Property="BorderWidth" Value="1" />
-            <Setter Property="TextColor" Value="Black" />
-            <Setter Property="BackgroundColor" Value="White" />
+        <Style x:Key="BodyText" TargetType="Label">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="TextColor" Value="{StaticResource Ink}" />
         </Style>
-
-        <Style x:Key="buttonStyle3" TargetType="Button">
-            <Setter Property="HorizontalOptions" Value="Center" />
-            <Setter Property="VerticalOptions" Value="CenterAndExpand" />
-            <Setter Property="BorderColor" Value="Black" />
-            <Setter Property="CornerRadius" Value="1" />
-            <Setter Property="BorderWidth" Value="1" />
-            <Setter Property="WidthRequest" Value="40" />
-            <Setter Property="HeightRequest" Value="40" />
-            <Setter Property="TextColor" Value="Black" />
-            <Setter Property="BackgroundColor" Value="White" />
+        <Style x:Key="DetailText" TargetType="Label">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="TextColor" Value="{StaticResource Muted}" />
         </Style>
-
-        <Style x:Key="buttonStyle4" TargetType="Button">
-            <Setter Property="HorizontalOptions" Value="Fill" />
-            <Setter Property="VerticalOptions" Value="CenterAndExpand" />
-            <Setter Property="BorderColor" Value="Black" />
-            <Setter Property="CornerRadius" Value="1" />
-            <Setter Property="BorderWidth" Value="1" />
-            <Setter Property="WidthRequest" Value="40" />
-            <Setter Property="HeightRequest" Value="40" />
-            <Setter Property="TextColor" Value="Black" />
-            <Setter Property="BackgroundColor" Value="#7dbbe6" />
-            <Setter Property="Margin" Value="10,5" />
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Stroke" Value="{StaticResource Line}" />
+            <Setter Property="StrokeShape" Value="RoundRectangle 20" />
+            <Setter Property="BackgroundColor" Value="{StaticResource Surface}" />
+            <Setter Property="Padding" Value="16" />
+        </Style>
+        <Style x:Key="PrimaryButton" TargetType="Button">
+            <Setter Property="BackgroundColor" Value="{StaticResource Accent}" />
+            <Setter Property="TextColor" Value="White" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="MinimumHeightRequest" Value="48" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontAttributes" Value="Bold" />
+            <Setter Property="Padding" Value="12,8" />
+        </Style>
+        <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+            <Setter Property="BackgroundColor" Value="{StaticResource Tint}" />
+            <Setter Property="TextColor" Value="{StaticResource Ink}" />
+        </Style>
+        <Style x:Key="MediaTitle" TargetType="Label">
+            <Setter Property="FontSize" Value="25" />
+            <Setter Property="FontAttributes" Value="Bold" />
+            <Setter Property="TextColor" Value="{StaticResource MediaInk}" />
+            <Setter Property="SemanticProperties.HeadingLevel" Value="Level1" />
+        </Style>
+        <Style x:Key="MediaDetail" TargetType="Label">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="TextColor" Value="{StaticResource MediaMuted}" />
+        </Style>
+        <Style x:Key="MediaCard" TargetType="Border">
+            <Setter Property="StrokeThickness" Value="0" />
+            <Setter Property="StrokeShape" Value="RoundRectangle 20" />
+            <Setter Property="BackgroundColor" Value="{StaticResource MediaPanel}" />
+            <Setter Property="Padding" Value="14" />
+        </Style>
+        <Style x:Key="MediaButton" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+            <Setter Property="BackgroundColor" Value="{StaticResource MediaPanel}" />
+            <Setter Property="TextColor" Value="{StaticResource MediaInk}" />
+            <Setter Property="FontSize" Value="14" />
         </Style>
     </Application.Resources>
 </Application>

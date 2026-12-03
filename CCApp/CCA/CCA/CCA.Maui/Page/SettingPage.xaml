@@ -1,59 +1,31 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<rg1:PopupPage
-    xmlns:rg1="clr-namespace:CCA.Navigation"
-    x:Class="CCA.Page.SettingPage"
-    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
-    <StackLayout HorizontalOptions="CenterAndExpand" VerticalOptions="CenterAndExpand" BackgroundColor="White">
-        <Grid>
-            <Grid.RowDefinitions BackgroundColor="White">
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="2*" />
-                <ColumnDefinition Width="4*" />
-                <ColumnDefinition Width="4*" />
-            </Grid.ColumnDefinitions>
-
-            <!--1번로우-->
-            <Frame BorderColor="Gray" Grid.Row="0" Grid.Column="0" Grid.RowSpan="2">
-                <Image x:Name="ImagePR" Source="{Binding ImageUrl}"/>
-            </Frame>
-            <Frame BorderColor="Gray" Grid.Row="0" Grid.Column="1">
-                <Label  x:Name="Name" Text="{Binding Name}" />
-            </Frame>
-            <Frame BorderColor="Gray" Grid.Row="0" Grid.Column="2">
-                <Label  x:Name="State" Text="{Binding State}"/>
-            </Frame>
-            
-
-            <!--2번로우-->
-            <Frame BorderColor="Gray" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2">
-                <Label  x:Name="EMail" Text="{Binding EMail}"/>
-            </Frame>
-            
-
-            <!--3번로우-->
-            <Frame BorderColor="Gray" Grid.Row="2" Grid.Column="0">
-                <Label  x:Name="Version" Text="{Binding Version}"/>
-            </Frame>
-            <Frame BorderColor="Gray" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" >
-                <Label  x:Name="UID" Text="{Binding UID}"/>
-            </Frame>
-
-            <!--4번로우-->
-            <Frame BorderColor="Gray" Grid.Row="3" Grid.Column="1">
-                <Button  x:Name="logout" Text="계정변경" Clicked="OnLogoutButtonClicked" Style="{StaticResource buttonStyle4}"/>
-               
-            </Frame>
-            <Frame BorderColor="Gray" Grid.Row="3" Grid.Column="2">
-                <Button  x:Name="close" Text="닫기" Clicked="OnCloseButtonClicked" Style="{StaticResource buttonStyle4}"/>
-            </Frame>
-
-        </Grid>
-
-    </StackLayout>
-</rg1:PopupPage>
+<?xml version="1.0" encoding="utf-8" ?>
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:nav="clr-namespace:CCA.Navigation"
+    x:Class="CCA.Page.SettingPage" BackgroundColor="{StaticResource Canvas}" SafeAreaEdges="All">
+    <ScrollView>
+        <VerticalStackLayout Padding="22,28" Spacing="18" MaximumWidthRequest="560">
+            <Label Text="계정 및 설정" Style="{StaticResource PageTitle}" />
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout Spacing="16">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <Border StrokeThickness="0" StrokeShape="RoundRectangle 28" BackgroundColor="{StaticResource Tint}"
+                                WidthRequest="56" HeightRequest="56" VerticalOptions="Start">
+                            <Image Source="{Binding ImageUrl}" Aspect="AspectFill" />
+                        </Border>
+                        <VerticalStackLayout Grid.Column="1" Spacing="3">
+                            <Label Text="{Binding Name, TargetNullValue=Google 계정}" Style="{StaticResource BodyText}" FontAttributes="Bold" />
+                            <Label Text="{Binding EMail}" Style="{StaticResource DetailText}" />
+                            <Label x:Name="State" Text="연결 상태 확인 중" TextColor="{StaticResource Accent}" FontAttributes="Bold" />
+                        </VerticalStackLayout>
+                    </Grid>
+                    <BoxView HeightRequest="1" Color="{StaticResource Line}" />
+                    <Label Text="{Binding UID}" Style="{StaticResource DetailText}" />
+                    <Label Text="{Binding Version, StringFormat='앱 버전  {0}'}" Style="{StaticResource DetailText}" />
+                </VerticalStackLayout>
+            </Border>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <Button Text="계정 변경" Clicked="OnLogoutButtonClicked" Style="{StaticResource PrimaryButton}" />
+                <Button Grid.Column="1" Text="닫기" Clicked="OnCloseButtonClicked" Style="{StaticResource SecondaryButton}" />
+            </Grid>
+        </VerticalStackLayout>
+    </ScrollView>
+</nav:PopupPage>

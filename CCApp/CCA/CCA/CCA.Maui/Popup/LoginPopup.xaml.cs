@@ -26,9 +26,8 @@ namespace CCA.Popup
         }
         private async void OnLogin(object sender, EventArgs e)
         {
-           // await PopupNavigation.Instance.PopAsync();
-
-        
+            await PopupNavigation.Instance.RemovePageAsync(this);
+            DependencyService.Get<DependencyHelper.MethodExt>()?.Logout();
         }
     }
 }

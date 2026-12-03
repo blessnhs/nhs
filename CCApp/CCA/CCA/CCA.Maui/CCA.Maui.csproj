@@ -24,9 +24,7 @@
     <Compile Include="..\..\..\..\HUB\PROTOCOL\CSharp\Enum.cs" Link="Network\Protocol\Enum.cs" />
     <Compile Include="..\..\..\..\HUB\PROTOCOL\CSharp\GSCLI.cs" Link="Network\Protocol\GSCLI.cs" />
     <Compile Include="..\..\..\..\HUB\PROTOCOL\CSharp\Structure.cs" Link="Network\Protocol\Structure.cs" />
-    <PackageReference Include="Xamarin.Firebase.Auth" Version="121.1.0" />
-    <PackageReference Include="Xamarin.GooglePlayServices.Auth" Version="120.4.0" />
-    <GoogleServicesJson Include="Platforms\Android\google-services.json" Condition="Exists('Platforms\Android\google-services.json')" />
+    <PackageReference Include="Xamarin.AndroidX.Credentials.PlayServicesAuth" Version="1.6.0.1" />
 
   </ItemGroup>
 </Project>

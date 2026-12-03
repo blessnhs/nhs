@@ -39,10 +39,10 @@ namespace CCA.Page
 
             foreach (var cam in recvCamList)
             {
-                string state = cam.VarPlayerId == 0 ? "Off" : "On";
+                string state = cam.VarPlayerId == 0 ? "오프라인" : "온라인";
 
                 list.Add(new Contact { Name = cam.VarMachineName, 
-                    Status = cam.VarMachineName + " " + state, 
+                    Status = state,
                     MachineId = cam.VarMachineId,
                     Content = cam.VarMachineId,
                     Ip = cam.VarIp
@@ -51,9 +51,10 @@ namespace CCA.Page
                 User.CamDic[cam.VarMachineId] = new RegCam() { Ip = cam.VarIp,MachineId = cam.VarMachineId, MachineName = cam.VarMachineName,PlayerId = cam.VarPlayerId };
             }
 
-            list.Sort((a, b) => a.Status.CompareTo(b.Status));
+            list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCulture));
 
             listView.ItemsSource = list;
+            EmptyMessage.IsVisible = list.Count == 0;
 
             listView.ItemSelected += (object sender, SelectedItemChangedEventArgs e) =>
             {

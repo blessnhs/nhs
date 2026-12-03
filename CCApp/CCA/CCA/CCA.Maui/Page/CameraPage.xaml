@@ -1,7 +1,39 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<rg1:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" 
-             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             xmlns:rg1="clr-namespace:CCA.Navigation"
-             x:Class="CCA.Page.CameraPage">
-
-</rg1:PopupPage>
+<?xml version="1.0" encoding="utf-8" ?>
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:nav="clr-namespace:CCA.Navigation"
+    x:Class="CCA.Page.CameraPage" BackgroundColor="{StaticResource MediaBackground}" SafeAreaEdges="All">
+    <Grid Padding="16,16,16,18" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                <Label Text="카메라 송출" Style="{StaticResource MediaTitle}" />
+                <Label x:Name="DeviceLabel" Style="{StaticResource MediaDetail}" LineBreakMode="TailTruncation" />
+            </VerticalStackLayout>
+            <Button Grid.Column="1" Text="종료" Clicked="OnClose" Style="{StaticResource MediaButton}" />
+        </Grid>
+        <Border Grid.Row="1" StrokeThickness="0" StrokeShape="RoundRectangle 20" BackgroundColor="Black">
+            <Grid x:Name="PreviewHost" IsClippedToBounds="True" />
+        </Border>
+        <VerticalStackLayout Grid.Row="2" Spacing="8">
+            <Border Style="{StaticResource MediaCard}">
+                <VerticalStackLayout Spacing="4">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <Label x:Name="BroadcastLabel" Text="카메라 시작 중" FontAttributes="Bold" TextColor="{StaticResource MediaAccent}" />
+                        <Label x:Name="BatteryLabel" Text="배터리 —" Style="{StaticResource MediaDetail}" />
+                    </Grid>
+                    <Label x:Name="VideoLabel" Text="영상 정보 대기 중" Style="{StaticResource MediaDetail}" />
+                    <Label x:Name="RouteLabel" Style="{StaticResource MediaDetail}" />
+                </VerticalStackLayout>
+            </Border>
+            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                <Button Text="전환" SemanticProperties.Description="전후면 카메라 전환" CommandParameter="switch_camera"
+                        Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
+                <Button Grid.Column="1" Text="플래시" CommandParameter="Flash" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
+                <Button Grid.Column="2" x:Name="MicButton" Text="마이크" CommandParameter="MIC" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="6">
+                <Button Text="화질 −" CommandParameter="quality_down" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
+                <Label Grid.Column="1" x:Name="QualityLabel" Text="65" Style="{StaticResource MediaDetail}" VerticalOptions="Center" />
+                <Button Grid.Column="2" Text="화질 +" CommandParameter="quality_up" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
+            </Grid>
+        </VerticalStackLayout>
+    </Grid>
+</nav:PopupPage>

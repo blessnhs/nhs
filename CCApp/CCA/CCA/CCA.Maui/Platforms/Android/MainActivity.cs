@@ -1,31 +1,20 @@
 using System;
-
-using Android.App;
-using Android.Content.PM;
-using Android.Runtime;
-using Android.OS;
-using static Android.OS.PowerManager;
 using System.Collections.Generic;
-using AndroidX.Core.Content;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Android;
-using Microsoft.Maui.Controls;
-using System;
-using Android.Net.Wifi;
+using Android.App;
+using Android.Content;
+using Android.Content.PM;
+using Android.OS;
 using Android.Runtime;
 using Android.Views;
-using Firebase.Auth;
-using Android.Gms.Common.Apis;
-using Firebase;
-using Android.Gms.Auth.Api.SignIn;
-using Android.Gms.Auth.Api;
-using Android.Content;
-using Android.Gms.Common.Api.Internal;
-using CCA.Navigation;
-using System.Threading.Tasks;
-using Android.Gms.Common;
-using Android.Gms.Auth;
+using AndroidX.Core.Content;
+using AndroidX.Credentials;
 using DependencyHelper.Droid;
-
+using Google.Android.Libraries.Identity.GoogleId;
+using Microsoft.Maui.Controls;
 
 namespace CCA.Droid
 {
@@ -40,7 +29,7 @@ namespace CCA.Droid
         public static Context context;
         public static MainActivity activity;
 
-        public static int BatteryLevel;
+        public static int BatteryLevel = -1;
 
         // (2026-12-02 제거) ServiceCamera 포그라운드 서비스: 알림만 띄우고 하는 일이 없었음 (runnable 비어 있음).
         // (2026-12-02 제거) ImageStreamingServer(HTTP 1801 MJPEG): P2P 시청 코드는 주석 처리되어 쓰이지 않고,
@@ -52,6 +41,7 @@ namespace CCA.Droid
             try
             {
                 base.OnCreate(savedInstanceState);
+                SupportActionBar?.Hide();
 
                 context = this;
                 activity = this;
@@ -86,149 +76,175 @@ namespace CCA.Droid
             }
         }
 
-        //앱을 화면 스크린온으로 만들어도 4일정도 지나면 os에서 종료시키므로 
-        //매일 새벽 5시에 한번은 그냥 restart app 시켜본다.
-        static Dictionary<string, bool> checkRestartApp = new Dictionary<string, bool>();
+        private void RefreshBatteryLevel()
+        {
+            using var filter = new IntentFilter(Intent.ActionBatteryChanged);
+            using var battery = RegisterReceiver(null, filter);
+            int level = battery?.GetIntExtra(BatteryManager.ExtraLevel, -1) ?? -1;
+            int scale = battery?.GetIntExtra(BatteryManager.ExtraScale, -1) ?? -1;
+            BatteryLevel = level >= 0 && scale > 0 ? (int)Math.Floor(level * 100D / scale) : -1;
+        }
 
         private void BatteryCheckReg()
         {
-            //battery refresh check
-            Device.StartTimer(TimeSpan.FromSeconds(30), () =>
+            RefreshBatteryLevel();
+            Microsoft.Maui.Controls.Application.Current.Dispatcher.StartTimer(TimeSpan.FromSeconds(30), () =>
             {
-                var filter = new IntentFilter(Intent.ActionBatteryChanged);
-                var battery = RegisterReceiver(null, filter);
-                int level = battery.GetIntExtra(BatteryManager.ExtraLevel, -1);
-                int scale = battery.GetIntExtra(BatteryManager.ExtraScale, -1);
+                if (IsFinishing || IsDestroyed)
+                    return false;
 
-                BatteryLevel = (int)System.Math.Floor(level * 100D / scale);
-
-                filter.Dispose();
-
-                string chktime = (DateTime.Now.Year.ToString() + DateTime.Now.Month.ToString() + DateTime.Now.Day.ToString());
-
-                //5시 한번만 체크
-                if (DateTime.Now.Hour != 5) return true;
-
-                bool valid = false;
-                if(checkRestartApp.TryGetValue(chktime,out valid) == false)
-                {
-                    checkRestartApp[chktime] = true;
-
-                    try
-                    {
-                        var intent = new Intent(MainActivity.activity, typeof(MainActivity));
-                        intent.PutExtra("crash", true);
-                        intent.AddFlags(ActivityFlags.ClearTop | ActivityFlags.ClearTask | ActivityFlags.NewTask);
-
-                        //  var pendingIntent = PendingIntent.GetActivity(MainActivity.context, 32514, intent, PendingIntentFlags.OneShot);
-
-                        MainActivity.activity.Finish();
-                        MainActivity.context.StartActivity(intent);
-
-                        NetProcess.IsActivate = false;
-                    }
-                    catch (Exception ex)
-                    {
-                        
-                    }
-                }
-
-                return true; // return true to repeat counting, false to stop timer
+                RefreshBatteryLevel();
+                return true;
             });
         }
 
-        public FirebaseAuth FirebaseAuth_ { get; private set; }
-        public GoogleApiClient GoogleApiClient { get; private set; }
+        private const int StartupPermissionsRequestCode = 9002;
+        private const string GoogleWebClientId = "926850429943-envuu4ga9i133mbaq5hd77g1b9bdcrj5.apps.googleusercontent.com";
+        private CancellationTokenSource signInCancellation;
+        private bool startupSignInPending;
 
-        public override void OnRequestPermissionsResult(int requestCode, string[] permissions, [GeneratedEnum] Android.Content.PM.Permission[] grantResults)
+        public override void OnRequestPermissionsResult(int requestCode, string[] permissions, [GeneratedEnum] Permission[] grantResults)
         {
             base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
             if (requestCode == StartupPermissionsRequestCode)
-                InitializeSignIn();
+                QueueStartupSignIn();
         }
 
-        private void InitializeSignIn()
+        private void QueueStartupSignIn()
         {
+            startupSignInPending = true;
+            StartPendingSignIn();
+        }
+
+        private void StartPendingSignIn()
+        {
+            if (!startupSignInPending || !HasWindowFocus)
+                return;
+
+            startupSignInPending = false;
+            _ = SignInAsync(false);
+        }
+
+        public void SwitchGoogleAccount()
+        {
+            RunOnUiThread(() => { _ = SignInAsync(true); });
+        }
+
+        private async Task SignInAsync(bool switchAccount)
+        {
+            if (signInCancellation != null || IsFinishing || IsDestroyed)
+                return;
+
+            using var lifetime = new CancellationTokenSource();
+            using var cancellation = new CancellationSignal();
+            using var registration = lifetime.Token.Register(cancellation.Cancel);
+            signInCancellation = lifetime;
             try
             {
-                FirebaseApp.InitializeApp(context);
+                var manager = CredentialManager.Create(this);
+                var executor = ContextCompat.GetMainExecutor(this);
+                if (switchAccount)
+                {
+                    NetProcess.IsActivate = false;
+                    User.isSwitching = true;
+                    User.DBId = 0;
+                    User.LoginSuccess = false;
+                    User.Uid = null;
+                    User.Token = null;
+                    User.Name = null;
+                    User.EMail = null;
+                    User.ProfileUrl = null;
+                    NetProcess.client.ClearSocket();
 
-                FirebaseAuth_ = FirebaseAuth.Instance;
+                    var clearCallback = new CredentialCallback();
+                    manager.ClearCredentialStateAsync(new ClearCredentialStateRequest(), cancellation, executor, clearCallback);
+                    await clearCallback.Completion.WaitAsync(lifetime.Token);
+                }
 
-                GoogleSignInOptions signInOptions = new GoogleSignInOptions.Builder(GoogleSignInOptions.DefaultSignIn)
-                    .RequestIdToken("926850429943-envuu4ga9i133mbaq5hd77g1b9bdcrj5.apps.googleusercontent.com")
-                    .RequestEmail()
-                    .RequestId()
+                if (cancellation.IsCanceled)
+                    return;
+
+                var request = new GetCredentialRequest.Builder()
+                    .AddCredentialOption(new GetSignInWithGoogleOption.Builder(GoogleWebClientId).Build())
                     .Build();
-                GoogleApiClient = new GoogleApiClient.Builder(this)
-                    .AddApi(Auth.GOOGLE_SIGN_IN_API, signInOptions)
-                    .Build();
+                var callback = new CredentialCallback();
+                manager.GetCredentialAsync(this, request, cancellation, executor, callback);
 
+                if (await callback.Completion.WaitAsync(lifetime.Token) is not GetCredentialResponse response ||
+                    response.Credential is not CustomCredential credential ||
+                    credential.Type != GoogleIdTokenCredential.TypeGoogleIdTokenCredential)
+                {
+                    throw new InvalidOperationException("Unexpected Google credential response.");
+                }
 
-                GoogleApiClient.Connect();
+                if (cancellation.IsCanceled || IsFinishing || IsDestroyed)
+                    return;
 
-                // 구글 로그인 → ProcessSignInResult 에서 Uid/Token 설정 → VERSION_RES 에서 LOGIN_REQ
+                var google = GoogleIdTokenCredential.CreateFrom(credential.Data);
+                var subject = ReadGoogleSubject(google.IdToken);
 
-                GoogleSignIn();
+                User.ProfileUrl = google.ProfilePictureUri?.ToString();
+                User.Uid = subject;
+                User.Token = google.IdToken;
+                User.Name = google.DisplayName;
+                User.EMail = google.Id;
+                User.isSwitching = false;
+                NetProcess.IsActivate = true;
+            }
+            catch (System.OperationCanceledException)
+            {
+                Android.Util.Log.Info("CCA.GoogleSignIn", "Google sign-in canceled.");
             }
             catch (Exception ex)
             {
-                Android.Util.Log.Error("CCA.Startup", ex.ToString());
+                Android.Util.Log.Warn("CCA.GoogleSignIn", $"Google sign-in failed ({ex.GetType().Name}).");
+            }
+            finally
+            {
+                signInCancellation = null;
             }
         }
 
-        private const int StartupPermissionsRequestCode = 9002;
-
-        const int SignInRequestCode = 9001;
-
-        public void GoogleSignIn()
+        // Credential Manager's Id is the email. HUB login still expects the Google subject.
+        private static string ReadGoogleSubject(string idToken)
         {
-            try
-            {
-                Intent signInIntent = Auth.GoogleSignInApi.GetSignInIntent(GoogleApiClient);
-                StartActivityForResult(signInIntent, SignInRequestCode);
-            }
-            catch (Exception ex)
-            {
-                Method_Android.NotificationException(ex);
-            }
+            string[] segments = idToken.Split('.');
+            if (segments.Length != 3)
+                throw new FormatException("Invalid Google ID token.");
+
+            string payload = segments[1].Replace('-', '+').Replace('_', '/');
+            payload = payload.PadRight((payload.Length + 3) / 4 * 4, '=');
+            using var token = JsonDocument.Parse(Convert.FromBase64String(payload));
+            if (token.RootElement.TryGetProperty("sub", out var claim) &&
+                claim.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(claim.GetString()))
+                return claim.GetString();
+
+            throw new FormatException("Google ID token has no subject.");
         }
 
-        // 로그아웃: 소켓을 끊고 구글 계정 선택 화면을 다시 띄운다 (다른 구글 계정으로 전환 가능)
-        public void GoolgeLogout()
+        private sealed class CredentialCallback : Java.Lang.Object, ICredentialManagerCallback
         {
-            try
-            {
-                NetProcess.client.ClearSocket();
+            private readonly TaskCompletionSource<Java.Lang.Object> result =
+                new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-                FirebaseAuth_?.SignOut();
-                Auth.GoogleSignInApi.SignOut(GoogleApiClient);
-                Intent signInIntent = Auth.GoogleSignInApi.GetSignInIntent(GoogleApiClient);
-                StartActivityForResult(signInIntent, SignInRequestCode);
-            }
-            catch (Exception ex)
-            {
-                Method_Android.NotificationException(ex);
-            }
-        }
+            public Task<Java.Lang.Object> Completion => result.Task;
 
-        protected override void OnActivityResult(int requestCode, Result resultCode, Intent data)
-        {
-            base.OnActivityResult(requestCode, resultCode, data);
+            public void OnResult(Java.Lang.Object value) => result.TrySetResult(value);
 
-            switch (requestCode)
+            public void OnError(Java.Lang.Object error)
             {
-                case SignInRequestCode:
-                    ProcessSignInResult(data);
-                    break;
+                var errorType = error?.Class?.Name;
+                if (errorType == "androidx.credentials.exceptions.GetCredentialCancellationException")
+                {
+                    result.TrySetCanceled();
+                    return;
+                }
+
+                Android.Util.Log.Warn("CCA.GoogleSignIn", $"Credential Manager error type: {errorType ?? "unknown"}.");
+                result.TrySetException(new InvalidOperationException("Credential Manager reported an error."));
             }
         }
-
-        public override void OnActivityReenter(int resultCode, Intent data)
-        {
-            base.OnActivityReenter(resultCode, data);
-        }
-
 
         // 화면 꺼짐 방지: 팝업/광고/로그인 액티비티 등을 다녀오면 플래그가 풀리는 경우가 있어
         // 화면에 돌아올 때마다 다시 건다.
@@ -258,54 +274,18 @@ namespace CCA.Droid
         {
             base.OnWindowFocusChanged(hasFocus);
             if (hasFocus)
+            {
                 KeepScreenAwake(this);
+                StartPendingSignIn();
+            }
         }
 
         protected override void OnDestroy()
         {
+            signInCancellation?.Cancel();
             base.OnDestroy();
-
-            FirebaseAuth_?.SignOut();
         }
 
-        async void ProcessSignInResult(Intent data)
-        {
-            try
-            {
-                GoogleSignInResult signInResult = Auth.GoogleSignInApi.GetSignInResultFromIntent(data);
-
-                if (signInResult == null || signInResult.Status == null) return;
-
-                int statusCode = signInResult.Status.StatusCode;
-
-                if (signInResult.IsSuccess)
-                {
-                    AuthCredential credential = GoogleAuthProvider.GetCredential(signInResult.SignInAccount.IdToken, null);
-
-                    User.ProfileUrl = signInResult.SignInAccount.PhotoUrl?.ToString();   // 프로필 사진 없는 계정은 null
-
-                    User.Uid = signInResult.SignInAccount.Id;
-                    User.Token = signInResult.SignInAccount.IdToken;
-                    User.Name = signInResult.SignInAccount.DisplayName;
-                    User.EMail = signInResult.SignInAccount.Email;
-
-                    NetProcess.IsActivate = true;
-                    User.isSwitching = false;
-
-                    //IAuthResult authResult = await FirebaseAuth_.SignInWithCredentialAsync(credential);
-                    //FirebaseUser user = authResult.User;
-                }
-                else
-                {
-                }
-            }
-            catch (Exception ex)
-            {
-                Method_Android.NotificationException(ex);
-            }
-        }
-
-        List<string> _permission = new List<string>();
         private void RequestPermissionsManually()
         {
             var needed = new List<string>();
@@ -315,7 +295,7 @@ namespace CCA.Droid
                 needed.Add(Manifest.Permission.Camera);
 
             if (needed.Count == 0)
-                InitializeSignIn();
+                QueueStartupSignIn();
             else
                 RequestPermissions(needed.ToArray(), StartupPermissionsRequestCode);
         }

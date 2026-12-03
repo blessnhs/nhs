@@ -72,7 +72,10 @@ namespace CCA.Page
             var item = e.SelectedItem as Alarm;
 
             if (item != null)
-                PopupNavigation.Instance.PushAsync(new NotifyPopup(this, item.Content));
+            {
+                listView.SelectedItem = null;
+                _ = PopupNavigation.Instance.PushAsync(new NotifyPopup(this, item.Content));
+            }
         }
 
         public void LoadList(NOTICE_RES res)
@@ -87,6 +90,7 @@ namespace CCA.Page
             }
 
             listView.ItemsSource = prayList;
+            EmptyMessage.IsVisible = prayList.Count == 0;
 
         }
 

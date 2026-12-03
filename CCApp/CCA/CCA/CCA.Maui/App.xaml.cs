@@ -13,9 +13,7 @@ namespace CCA
 
         protected override Window CreateWindow(IActivationState activationState)
         {
-            var mainPage = new MainPage();
-            NavigationPage.SetHasNavigationBar(mainPage, false);
-            return new Window(new NavigationPage(mainPage));
+            return new Window(new MainPage());
         }
 
         protected override void OnStart()

@@ -62,10 +62,10 @@ namespace CCA
 
         public void ClearSocket()
         {
-            socket?.Close();
+            Interlocked.Exchange(ref socket, null)?.Dispose();
         }
 
-        public Socket socket = null;
+        public Socket socket;
 
         public void StartClient(string address, int port)
         {
@@ -170,68 +170,47 @@ namespace CCA
 
         public void StartClient3(string address, int port)
         {
-            // Connect to a remote device.
+            if (socket?.Connected == true && User.LoginSuccess)
+                return;
+
+            ClearSocket();
+            User.LoginSuccess = false;
+            m_RemainLength = 0;
+            while (PacketQueue.TryDequeue(out _)) { }
+            Socket candidate = null;
             try
             {
-
-                var ii = IPCheck();
-
-                IPAddress ip = IPAddress.Parse(address);
-
-                IPEndPoint remoteEP = new IPEndPoint(ip, port);
-
-                if (socket != null)
-                // Create a TCP/IP socket.
+                candidate = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)
                 {
-                    if (socket.Connected == true)
-                    {
-                        //이미 접속은 했는데 로그인 실패면 다시 한다.
-                        if (User.LoginSuccess == true)
-                        {
-                            return;
-                        }
-                    }
+                    ReceiveTimeout = 10,
+                    SendTimeout = 2000,
+                    NoDelay = true
+                };
+                using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+                candidate.ConnectAsync(new IPEndPoint(IPAddress.Parse(address), port), timeout.Token)
+                    .AsTask().GetAwaiter().GetResult();
+                if (!NetProcess.IsActivate)
+                    return;
 
-                    socket.Close();
-                    socket.Dispose();
-
-                    socket = null;
-                    socket = new Socket(AddressFamily.InterNetwork,
-                                SocketType.Stream, ProtocolType.Tcp);
-
-                }
-                else
-                {
-                    socket = new Socket(AddressFamily.InterNetwork,
-                         SocketType.Stream, ProtocolType.Tcp);
-                }
-
-                socket.ReceiveTimeout = 10;
-                socket.SendTimeout = 2000;
-                socket.NoDelay = true;      // Nagle 끔: 카메라가 보내는 영상/음성 묶음이 지연 ACK 를 기다리며 늦게 나가지 않게
-
-
-                var result = socket.BeginConnect(remoteEP, null, null);
-
-                bool success = result.AsyncWaitHandle.WaitOne(500, true);
-                if (success)
-                {
-                    socket.EndConnect(result);
-                }
-
-                //이미 로그인했다가 풀렸다 이때는 초기화
-                if (User.LoginSuccess == true)
-                    User.LoginSuccess = false;
-
-
-                if (socket.Connected == true)
-                {
+                NetProcess.ServerIp = address;
+                Interlocked.Exchange(ref socket, candidate)?.Dispose();
+                candidate = null;
+                if (NetProcess.IsActivate)
                     NetProcess.SendVersion();
-                }
+                else
+                    ClearSocket();
             }
-            catch (Exception e)
+            catch (OperationCanceledException)
             {
-                Console.WriteLine(e.ToString());
+                // Rotate to the next Front on the scheduled retry.
+            }
+            catch (SocketException e)
+            {
+                System.Diagnostics.Trace.TraceWarning("Front connection failed: {0}", e.SocketErrorCode);
+            }
+            finally
+            {
+                candidate?.Dispose();
             }
         }
 
@@ -326,9 +305,9 @@ namespace CCA
 
         public void PacketRecvSync()
         {
+            var s = socket;
             try
             {
-                var s = socket;
                 if (s == null || s.Connected == false)
                     return;
 
@@ -357,12 +336,15 @@ namespace CCA
                 {
                     // Poll 이 읽기 가능인데 0 바이트 = 서버가 연결을 끊음. 닫아야 Connected=false 가 되어 재접속한다
                     m_RemainLength = 0;
-                    s.Close();
+                    if (Interlocked.CompareExchange(ref socket, null, s) == s)
+                        s.Dispose();
                 }
             }
-            catch (Exception e)
+            catch (ObjectDisposedException) { }
+            catch (SocketException)
             {
-
+                if (Interlocked.CompareExchange(ref socket, null, s) == s)
+                    s.Dispose();
             }
         }
 
