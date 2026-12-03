@@ -74,7 +74,7 @@ BOOL GSSocketTCP::InitializeReadForIocp(VOID)
 	DWORD	ReadFlag	= 0;
 
 	WsaBuf.buf			= (CHAR*)m_ReceiveBuffer;
-	WsaBuf.len			= MAX_BUFFER_LENGTH;
+	WsaBuf.len			= sizeof(m_ReceiveBuffer);
 
 	OVERLAPPED_EX* m_Read_OLP = new OVERLAPPED_EX;
 	m_OLP_REMAIN_COUNT_REC.fetch_add(1);
@@ -90,7 +90,7 @@ BOOL GSSocketTCP::InitializeReadForIocp(VOID)
 		NULL);
 
 
-	if (ReadBytes > MAX_BUFFER_LENGTH)
+	if (ReadBytes > sizeof(m_ReceiveBuffer))
 		SYSLOG().Write("wsa recv size over!!\n");
 
 	const int error = ReturnValue == SOCKET_ERROR ? WSAGetLastError() : 0;
@@ -119,10 +119,10 @@ BOOL			GSSocketTCP::ReadForIocp(BYTE* PacketBuffer, DWORD DataLength,DWORD Remai
 	if (!m_Socket)
 		return FALSE;
 
-	if (!PacketBuffer || DataLength <= 0)
+	if (!PacketBuffer || DataLength == 0 || DataLength > sizeof(m_ReceiveBuffer))
 		return FALSE;
 
-	if(RemainLength + DataLength >= MaxPacketBufferSize)
+	if (RemainLength > MaxPacketBufferSize || DataLength > MaxPacketBufferSize - RemainLength)
 		return FALSE;
 
 	memcpy(PacketBuffer + RemainLength, m_ReceiveBuffer, DataLength);
@@ -134,49 +134,21 @@ BOOL			GSSocketTCP::ReadForEventSelect(BYTE *Data, DWORD &DataLength)
 {
 	CThreadSync Sync(*this);
 
-	if (!m_Socket)
+	DataLength = 0;
+	if (!m_Socket || m_Socket == INVALID_SOCKET || !Data)
 		return FALSE;
 
-	if (!Data)
-		return FALSE;
-
-	if (!m_Socket)
-		return FALSE;
-
-	WSABUF	WsaBuf;
-	DWORD	ReadBytes	= 0;
-	DWORD	ReadFlag	= 0;
-
-	WsaBuf.buf			= (CHAR*)m_ReceiveBuffer;
-	WsaBuf.len			= MAX_BUFFER_LENGTH;
-
-	m_OLP_REMAIN_COUNT_REC.fetch_add(1);
-
-	OVERLAPPED_EX* m_Read_OLP = new OVERLAPPED_EX;
-	m_Read_OLP->IoType = IO_READ;
-	m_Read_OLP->ObjectId = m_ClientId;
-
-	INT		ReturnValue = WSARecv(m_Socket,
-		&WsaBuf,
-		1,
-		&ReadBytes,
-		&ReadFlag,
-		&m_Read_OLP->Overlapped,
-		NULL);
-
-	if (ReturnValue == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING && WSAGetLastError() != WSAEWOULDBLOCK)
+	const int bytes = recv(m_Socket, reinterpret_cast<char*>(Data), sizeof(m_ReceiveBuffer), 0);
+	if (bytes > 0)
 	{
-		m_OLP_REMAIN_COUNT_REC.fetch_sub(1);
-		Termination();
-
-		return FALSE;
+		DataLength = static_cast<DWORD>(bytes);
+		return TRUE;
 	}
+	if (bytes == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK)
+		return TRUE;
 
-	memcpy(Data, m_ReceiveBuffer, ReadBytes);
-	DataLength = ReadBytes;
-
-	return TRUE;
-
+	Termination();
+	return FALSE;
 }
 
 // [LOCKFIX] BOOL 하나를 읽고 쓰는 데 락은 과함 -> Interlocked

@@ -49,7 +49,7 @@ VOID HubProcess::Process(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSC
 				sid, Client->GetId(), pPair ? "client-disconnected" : "client-not-found");
 		if (pPair != NULL)
 		{
-			if (pPair->GetConnected() == FALSE)
+			if (pPair->GetConnected() == FALSE || pPair->GetPair() != static_cast<INT64>(Client->GetId()))
 				return;
 
 			if (pBuffer->MainId == ID_PKT_CLIENT_KICK)

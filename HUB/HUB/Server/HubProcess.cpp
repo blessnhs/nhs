@@ -15,14 +15,11 @@ HubProcess::~HubProcess(void)
 
 VOID HubProcess::Process(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSClient> Client)
 {
+	if (!Client || !pBuffer)
+		return;
+
 	try
 	{
-		PlayerPtr pPlayer = PLAYERMGR.SearchByFrontSid(static_cast<DWORD>(pBuffer->Reserve2));
-		if (pPlayer != NULL)
-		{
-			pPlayer->m_AliveTime.store(GetTickCount(), std::memory_order_relaxed);
-		}
-
 		// HUB_PACKET(...) 으로 등록된 핸들러 (HubPackets_*.cpp)
 		if (HubPacket::Dispatch(pBuffer, Client))
 			return;

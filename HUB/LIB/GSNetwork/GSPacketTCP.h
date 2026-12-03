@@ -44,6 +44,7 @@ public:
 	 * @note 소켓 락(CThreadSync)을 획득한 뒤 ReadPacketLocked()를 호출합니다.
 	 */
 	BOOL	ReadPacket(DWORD readLength);
+	BOOL EnsureAssemblyCapacity(DWORD additional);
 
 	/**
 	 * @brief WSAEventSelect 경로에서 TCP 수신 데이터를 읽어 프레임 조립 버퍼에 추가합니다.

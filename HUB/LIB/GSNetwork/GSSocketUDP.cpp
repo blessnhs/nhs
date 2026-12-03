@@ -166,7 +166,7 @@ BOOL GSSocketUDP::InitializeReadFromForIocp(VOID)
 	}
 	operation->IoType = IO_UDP_READ;
 	operation->ObjectId = m_ClientId;
-	WSABUF buffer{MAX_BUFFER_LENGTH, reinterpret_cast<char*>(m_ReceiveBuffer)};
+	WSABUF buffer{static_cast<ULONG>(sizeof(m_ReceiveBuffer)), reinterpret_cast<char*>(m_ReceiveBuffer)};
 	auto* pending = operation.release();
 	m_OLP_REMAIN_COUNT_REC.fetch_add(1);
 	const int result = WSARecvFrom(m_Socket, &buffer, 1, nullptr, &pending->ReceiveFlags,
@@ -248,7 +248,7 @@ BOOL GSSocketUDP::ReadFromForEventSelect(LPSTR remoteAddress, USHORT& remotePort
 		return FALSE;
 
 	int addressLength = sizeof(m_UdpRemoteInfo);
-	const int bytes = recvfrom(m_Socket, reinterpret_cast<char*>(data), MAX_BUFFER_LENGTH, 0,
+	const int bytes = recvfrom(m_Socket, reinterpret_cast<char*>(data), sizeof(m_ReceiveBuffer), 0,
 		reinterpret_cast<SOCKADDR*>(&m_UdpRemoteInfo), &addressLength);
 	if (bytes <= 0)
 		return FALSE;
@@ -285,7 +285,7 @@ BOOL	GSSocketUDP::ReadFromForIocp(LPSTR& remoteAddress, USHORT &remotePort, BYTE
 	if (!data || dataLength <= 0)
 		return FALSE;
 
-	if (dataLength > MAX_BUFFER_LENGTH)
+	if (dataLength > sizeof(m_ReceiveBuffer))
 		return FALSE;
 
 	memcpy(data, m_ReceiveBuffer, dataLength);

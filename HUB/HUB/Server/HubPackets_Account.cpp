@@ -138,19 +138,19 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 		machineModel = std::move(machineModel),
 		ip = std::move(ip)]() mutable
 	{
-		if (Client == NULL || Client->GetConnected() == false || !PLAYERMGR.IsPendingLoginActive(frontSid, loginGen))
+		if (Client == NULL || Client->GetConnected() == false || !PLAYERMGR.IsPendingLoginActive(frontId, frontSid, loginGen))
 		{
-			PLAYERMGR.CancelPendingLogin(frontSid, loginGen);
+			PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
 			return;
 		}
 
 		GoogleAuthInfo auth = GetGoogleAuth(token);
-		if (!PLAYERMGR.IsPendingLoginActive(frontSid, loginGen))
+		if (!PLAYERMGR.IsPendingLoginActive(frontId, frontSid, loginGen))
 			return;
 
 		if (!auth.valid)
 		{
-			PLAYERMGR.CancelPendingLogin(frontSid, loginGen);
+			PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
 
 			LOGIN_RES res;
 			res.set_var_code(DataBaseError);
@@ -169,9 +169,9 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			auth = std::move(auth)](MongoDB& db)
 		{
 			LOGIN_RES res;
-			if (Client == NULL || Client->GetConnected() == false || !PLAYERMGR.IsPendingLoginActive(frontSid, loginGen))
+			if (Client == NULL || Client->GetConnected() == false || !PLAYERMGR.IsPendingLoginActive(frontId, frontSid, loginGen))
 			{
-				PLAYERMGR.CancelPendingLogin(frontSid, loginGen);
+				PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
 				return;
 			}
 
@@ -182,7 +182,7 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			int nRet = db.ProcedureUserLogin(auth.sub, "", authentickey, score, index, level);
 			if (nRet != 0)
 			{
-				PLAYERMGR.CancelPendingLogin(frontSid, loginGen);
+				PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
 
 				res.set_var_code(DataBaseError);
 				REPLY(res);
@@ -209,7 +209,7 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 
 			// 해당 구글계정으로는 중복접속이 허용되지만 머신아이디가 동일한 것은 안된다 이전 것을 내보낸다.
 			PlayerPtr existClient;
-			if (!PLAYERMGR.CommitPendingLogin(frontSid, loginGen, pNewPlayer, existClient))
+			if (!PLAYERMGR.CommitPendingLogin(frontId, frontSid, loginGen, pNewPlayer, existClient))
 			{
 				if (index > 0)
 					db.ProcedureUserLogout(index);
@@ -281,7 +281,7 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 
 		PLAYERMGR.CleanupPlayer(existClient, dbQueueType);
 
-		if (existFrontSid != frontSid)
+		if (existFrontId != frontId || existFrontSid != frontSid)
 		{
 			GSCLIENT_PTR pPair = SERVER.GetClient(existFrontId);
 			if (pPair != NULL)
@@ -303,9 +303,9 @@ HUB_PACKET_NOLOGIN(CLIENT_LOGOUT_REQ)
 {
 	const int dbQueueType = Client ? Client->GetMyDBTP() : MSG_TYPE_DB_1;
 
-	HubDirect::Erase(frontSid);
+	HubDirect::Erase(Client->GetId(), frontSid);
 
-	auto removedPlayers = PLAYERMGR.LogoutByFrontSid(frontSid);
+	auto removedPlayers = PLAYERMGR.LogoutByFrontSid(Client->GetId(), frontSid);
 	for (const auto& p : removedPlayers)
 	{
 		PLAYERMGR.CleanupPlayer(p, dbQueueType);

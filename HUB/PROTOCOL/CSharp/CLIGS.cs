@@ -79,15 +79,16 @@ public static partial class CLIGSReflection {
           "X21hY2hpbmVfaWQYAiACKAkSGAoQdmFyX21hY2hpbmVfbmFtZRgDIAIoCRIR",
           "Cgl2YXJfdG9rZW4YBCACKAkSEQoJdmFyX2luZGV4GAUgAigDEhEKCXZhcl9l",
           "bWFpbBgGIAIoCRIQCgh2YXJfbmFtZRgHIAIoCRIOCgZ2YXJfaXAYCCABKAkS",
-          "FwoPdmFyX2RpcmVjdF9wb3J0GAkgASgFIlcKD0NMSUVOVF9BRERSX05UWRIt",
-          "CgJpZBgBIAEoDjIJLlBST1RPQ09MOhZJRF9QS1RfQ0xJRU5UX0FERFJfTlRZ",
-          "EhUKDXZhcl9wdWJsaWNfaXAYAiABKAkiUwoQRElSRUNUX0hFTExPX1JFURIu",
-          "CgJpZBgBIAEoDjIJLlBST1RPQ09MOhdJRF9QS1RfRElSRUNUX0hFTExPX1JF",
-          "URIPCgd2YXJfa2V5GAIgASgJIrIBCgxBVl9GUkFNRV9SRVESKgoCaWQYASAB",
-          "KA4yCS5QUk9UT0NPTDoTSURfUEtUX0FWX0ZSQU1FX1JFURIYChB2YXJfdG9f",
-          "cGxheWVyX2lkGAIgAygDEhEKCXZhcl93aWR0aBgDIAEoBRISCgp2YXJfaGVp",
-          "Z2h0GAQgASgFEhQKDHZhcl9yb3RhdGlvbhgFIAEoBRIfCgt2YXJfc2FtcGxl",
-          "cxgGIAMoCzIKLkFWX1NBTVBMRUICSAE="));
+          "FwoPdmFyX2RpcmVjdF9wb3J0GAkgASgFIoIBCg9DTElFTlRfQUREUl9OVFkS",
+          "LQoCaWQYASABKA4yCS5QUk9UT0NPTDoWSURfUEtUX0NMSUVOVF9BRERSX05U",
+          "WRIVCg12YXJfcHVibGljX2lwGAIgASgJEh0KFXZhcl9mcm9udF9pbnN0YW5j",
+          "ZV9pZBgFIAEoDEoECAMQBEoECAQQBSJTChBESVJFQ1RfSEVMTE9fUkVREi4K",
+          "AmlkGAEgASgOMgkuUFJPVE9DT0w6F0lEX1BLVF9ESVJFQ1RfSEVMTE9fUkVR",
+          "Eg8KB3Zhcl9rZXkYAiABKAkisgEKDEFWX0ZSQU1FX1JFURIqCgJpZBgBIAEo",
+          "DjIJLlBST1RPQ09MOhNJRF9QS1RfQVZfRlJBTUVfUkVREhgKEHZhcl90b19w",
+          "bGF5ZXJfaWQYAiADKAMSEQoJdmFyX3dpZHRoGAMgASgFEhIKCnZhcl9oZWln",
+          "aHQYBCABKAUSFAoMdmFyX3JvdGF0aW9uGAUgASgFEh8KC3Zhcl9zYW1wbGVz",
+          "GAYgAygLMgouQVZfU0FNUExFQgJIAQ=="));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { global::EnumReflection.Descriptor, global::StructureReflection.Descriptor, },
         new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -115,7 +116,7 @@ public static partial class CLIGSReflection {
           new pbr::GeneratedClrTypeInfo(typeof(global::VERIFY_PURCHASE_REQ), global::VERIFY_PURCHASE_REQ.Parser, new[]{ "Id", "VarPackageName", "VarPurchaseId", "VarToken" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::DEL_CAMERA_REQ), global::DEL_CAMERA_REQ.Parser, new[]{ "Id", "VarMachineId" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::RECONNECT_REQ), global::RECONNECT_REQ.Parser, new[]{ "Id", "VarMachineId", "VarMachineName", "VarToken", "VarIndex", "VarEmail", "VarName", "VarIp", "VarDirectPort" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::CLIENT_ADDR_NTY), global::CLIENT_ADDR_NTY.Parser, new[]{ "Id", "VarPublicIp" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::CLIENT_ADDR_NTY), global::CLIENT_ADDR_NTY.Parser, new[]{ "Id", "VarPublicIp", "VarFrontInstanceId" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::DIRECT_HELLO_REQ), global::DIRECT_HELLO_REQ.Parser, new[]{ "Id", "VarKey" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::AV_FRAME_REQ), global::AV_FRAME_REQ.Parser, new[]{ "Id", "VarToPlayerId", "VarWidth", "VarHeight", "VarRotation", "VarSamples" }, null, null, null, null)
         }));
@@ -5366,6 +5367,7 @@ public sealed partial class CLIENT_ADDR_NTY : pb::IMessage<CLIENT_ADDR_NTY> {
     _hasBits0 = other._hasBits0;
     id_ = other.id_;
     varPublicIp_ = other.varPublicIp_;
+    varFrontInstanceId_ = other.varFrontInstanceId_;
     _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
   }
 
@@ -5421,6 +5423,29 @@ public sealed partial class CLIENT_ADDR_NTY : pb::IMessage<CLIENT_ADDR_NTY> {
     varPublicIp_ = null;
   }
 
+  /// <summary>Field number for the "var_front_instance_id" field.</summary>
+  public const int VarFrontInstanceIdFieldNumber = 5;
+  private readonly static pb::ByteString VarFrontInstanceIdDefaultValue = pb::ByteString.Empty;
+
+  private pb::ByteString varFrontInstanceId_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public pb::ByteString VarFrontInstanceId {
+    get { return varFrontInstanceId_ ?? VarFrontInstanceIdDefaultValue; }
+    set {
+      varFrontInstanceId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_front_instance_id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarFrontInstanceId {
+    get { return varFrontInstanceId_ != null; }
+  }
+  /// <summary>Clears the value of the "var_front_instance_id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarFrontInstanceId() {
+    varFrontInstanceId_ = null;
+  }
+
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public override bool Equals(object other) {
     return Equals(other as CLIENT_ADDR_NTY);
@@ -5436,6 +5461,7 @@ public sealed partial class CLIENT_ADDR_NTY : pb::IMessage<CLIENT_ADDR_NTY> {
     }
     if (Id != other.Id) return false;
     if (VarPublicIp != other.VarPublicIp) return false;
+    if (VarFrontInstanceId != other.VarFrontInstanceId) return false;
     return Equals(_unknownFields, other._unknownFields);
   }
 
@@ -5444,6 +5470,7 @@ public sealed partial class CLIENT_ADDR_NTY : pb::IMessage<CLIENT_ADDR_NTY> {
     int hash = 1;
     if (HasId) hash ^= Id.GetHashCode();
     if (HasVarPublicIp) hash ^= VarPublicIp.GetHashCode();
+    if (HasVarFrontInstanceId) hash ^= VarFrontInstanceId.GetHashCode();
     if (_unknownFields != null) {
       hash ^= _unknownFields.GetHashCode();
     }
@@ -5465,6 +5492,10 @@ public sealed partial class CLIENT_ADDR_NTY : pb::IMessage<CLIENT_ADDR_NTY> {
       output.WriteRawTag(18);
       output.WriteString(VarPublicIp);
     }
+    if (HasVarFrontInstanceId) {
+      output.WriteRawTag(42);
+      output.WriteBytes(VarFrontInstanceId);
+    }
     if (_unknownFields != null) {
       _unknownFields.WriteTo(output);
     }
@@ -5478,6 +5509,9 @@ public sealed partial class CLIENT_ADDR_NTY : pb::IMessage<CLIENT_ADDR_NTY> {
     }
     if (HasVarPublicIp) {
       size += 1 + pb::CodedOutputStream.ComputeStringSize(VarPublicIp);
+    }
+    if (HasVarFrontInstanceId) {
+      size += 1 + pb::CodedOutputStream.ComputeBytesSize(VarFrontInstanceId);
     }
     if (_unknownFields != null) {
       size += _unknownFields.CalculateSize();
@@ -5496,6 +5530,9 @@ public sealed partial class CLIENT_ADDR_NTY : pb::IMessage<CLIENT_ADDR_NTY> {
     if (other.HasVarPublicIp) {
       VarPublicIp = other.VarPublicIp;
     }
+    if (other.HasVarFrontInstanceId) {
+      VarFrontInstanceId = other.VarFrontInstanceId;
+    }
     _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
   }
 
@@ -5513,6 +5550,10 @@ public sealed partial class CLIENT_ADDR_NTY : pb::IMessage<CLIENT_ADDR_NTY> {
         }
         case 18: {
           VarPublicIp = input.ReadString();
+          break;
+        }
+        case 42: {
+          VarFrontInstanceId = input.ReadBytes();
           break;
         }
       }

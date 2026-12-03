@@ -10,10 +10,33 @@ template<template<class T> class CreationPolicy> PlayerContainer<CreationPolicy>
 {
 }
 
+template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::EraseIndexesLocked(const PlayerPtr& player)
+{
+	const auto session = m_PlayerBySession.find(FrontSessionKey(player->GetFront(), player->GetFrontSid()));
+	if (session != m_PlayerBySession.end() && session->second == player)
+		m_PlayerBySession.erase(session);
+
+	const auto machine = m_PlayerByMachine.find(player->GetMachineId());
+	if (machine != m_PlayerByMachine.end() && machine->second == player)
+		m_PlayerByMachine.erase(machine);
+}
+
+template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::InsertLocked(const PlayerPtr& player)
+{
+	const auto existing = m_PlayerMap.find(player->GetId());
+	if (existing != m_PlayerMap.end())
+		EraseIndexesLocked(existing->second);
+	m_PlayerMap[player->GetId()] = player;
+	if (player->GetFront() && player->GetFrontSid())
+		m_PlayerBySession[FrontSessionKey(player->GetFront(), player->GetFrontSid())] = player;
+	if (!player->GetMachineId().empty())
+		m_PlayerByMachine[player->GetMachineId()] = player;
+}
+
 template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPolicy>::Add2(PlayerPtr& pObj)
 {
 	WriteLockGuard lock(m_PlayerMapLock);
-	m_PlayerMap[pObj->GetId()] = pObj;
+	InsertLocked(pObj);
 	return true;
 }
 
@@ -23,10 +46,11 @@ template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPo
 	{
 		WriteLockGuard lock(m_PlayerMapLock);
 		auto iter = m_PlayerMap.find(pObj->GetId());
-		if (iter == m_PlayerMap.end())
+		if (iter == m_PlayerMap.end() || iter->second != pObj)
 			return false;
 
 		removed = iter->second;
+		EraseIndexesLocked(removed);
 		m_PlayerMap.erase(iter);
 	}
 	return true;
@@ -38,7 +62,7 @@ template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPo
 	pObj->SetId(id);
 
 	WriteLockGuard lock(m_PlayerMapLock);
-	m_PlayerMap[pObj->GetId()] = pObj;
+	InsertLocked(pObj);
 	return true;
 }
 
@@ -48,10 +72,11 @@ template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPo
 	{
 		WriteLockGuard lock(m_PlayerMapLock);
 		auto iter = m_PlayerMap.find(pObj->GetId());
-		if (iter == m_PlayerMap.end())
+		if (iter == m_PlayerMap.end() || iter->second != pObj)
 			return false;
 
 		removed = iter->second;
+		EraseIndexesLocked(removed);
 		m_PlayerMap.erase(iter);
 	}
 	return true;
@@ -76,6 +101,7 @@ template<template<class T> class CreationPolicy> void PlayerContainer<CreationPo
 			if (iter->second != NULL && iter->second->GetFront() == FrontId)
 			{
 				removedPlayers.push_back(iter->second);
+				EraseIndexesLocked(iter->second);
 				iter = m_PlayerMap.erase(iter);
 			}
 			else
@@ -94,43 +120,40 @@ template<template<class T> class CreationPolicy> void PlayerContainer<CreationPo
 template<template<class T> class CreationPolicy> uint64_t PlayerContainer<CreationPolicy>::BeginPendingLogin(DWORD frontSid, DWORD frontId)
 {
 	std::lock_guard<std::mutex> pendingLock(m_PendingLoginLock);
-	if (m_PendingLoginMap.find(frontSid) != m_PendingLoginMap.end())
+	if (m_PendingLoginMap.find(FrontSessionKey(frontId, frontSid)) != m_PendingLoginMap.end())
 		return 0;
 
 	{
 		ReadLockGuard lock(m_PlayerMapLock);
-		for (const auto& kv : m_PlayerMap)
-		{
-			if (kv.second != NULL && kv.second->GetFrontSid() == frontSid)
-				return 0;
-		}
+		if (m_PlayerBySession.count(FrontSessionKey(frontId, frontSid)))
+			return 0;
 	}
 
 	const uint64_t gen = m_NextLoginGen.fetch_add(1, std::memory_order_relaxed);
-	m_PendingLoginMap[frontSid] = PendingLoginInfo{ gen, frontId };
+	m_PendingLoginMap[FrontSessionKey(frontId, frontSid)] = PendingLoginInfo{ gen, frontId };
 	return gen;
 }
 
-template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPolicy>::IsPendingLoginActive(DWORD frontSid, uint64_t gen)
+template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPolicy>::IsPendingLoginActive(DWORD frontId, DWORD frontSid, uint64_t gen)
 {
 	std::lock_guard<std::mutex> pendingLock(m_PendingLoginLock);
-	auto iter = m_PendingLoginMap.find(frontSid);
+	auto iter = m_PendingLoginMap.find(FrontSessionKey(frontId, frontSid));
 	return iter != m_PendingLoginMap.end() && iter->second.Gen == gen;
 }
 
-template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::CancelPendingLogin(DWORD frontSid, uint64_t gen)
+template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::CancelPendingLogin(DWORD frontId, DWORD frontSid, uint64_t gen)
 {
 	std::lock_guard<std::mutex> pendingLock(m_PendingLoginLock);
-	auto iter = m_PendingLoginMap.find(frontSid);
+	auto iter = m_PendingLoginMap.find(FrontSessionKey(frontId, frontSid));
 	if (iter != m_PendingLoginMap.end() && iter->second.Gen == gen)
 		m_PendingLoginMap.erase(iter);
 }
 
-template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPolicy>::CommitPendingLogin(DWORD frontSid, uint64_t gen, PlayerPtr& pNewPlayer, PlayerPtr& outDuplicateByMachine)
+template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPolicy>::CommitPendingLogin(DWORD frontId, DWORD frontSid, uint64_t gen, PlayerPtr& pNewPlayer, PlayerPtr& outDuplicateByMachine)
 {
 	outDuplicateByMachine.reset();
 	std::lock_guard<std::mutex> pendingLock(m_PendingLoginLock);
-	auto pendingIter = m_PendingLoginMap.find(frontSid);
+	auto pendingIter = m_PendingLoginMap.find(FrontSessionKey(frontId, frontSid));
 	if (pendingIter == m_PendingLoginMap.end() || pendingIter->second.Gen != gen)
 		return false;
 
@@ -138,23 +161,17 @@ template<template<class T> class CreationPolicy> bool PlayerContainer<CreationPo
 
 	const std::string& machineId = pNewPlayer->GetMachineId();
 	WriteLockGuard lock(m_PlayerMapLock);
-	if (!machineId.empty())
+	const auto duplicate = m_PlayerByMachine.find(machineId);
+	if (duplicate != m_PlayerByMachine.end())
 	{
-		for (auto iter = m_PlayerMap.begin(); iter != m_PlayerMap.end(); )
-		{
-			if (iter->second != NULL && iter->second->GetMachineId() == machineId)
-			{
-				outDuplicateByMachine = iter->second;
-				iter = m_PlayerMap.erase(iter);
-				break;
-			}
-			++iter;
-		}
+		outDuplicateByMachine = duplicate->second;
+		EraseIndexesLocked(outDuplicateByMachine);
+		m_PlayerMap.erase(outDuplicateByMachine->GetId());
 	}
 
 	DWORD id = GetIncId();
 	pNewPlayer->SetId(id);
-	m_PlayerMap[pNewPlayer->GetId()] = pNewPlayer;
+	InsertLocked(pNewPlayer);
 	return true;
 }
 
@@ -162,49 +179,45 @@ template<template<class T> class CreationPolicy> void PlayerContainer<CreationPo
 {
 	outReplaced.clear();
 	std::lock_guard<std::mutex> pendingLock(m_PendingLoginLock);
-	m_PendingLoginMap.erase(frontSid);
+	const auto key = FrontSessionKey(pNewPlayer->GetFront(), frontSid);
+	m_PendingLoginMap.erase(key);
 
-	const std::string& machineId = pNewPlayer->GetMachineId();
 	WriteLockGuard lock(m_PlayerMapLock);
-	for (auto iter = m_PlayerMap.begin(); iter != m_PlayerMap.end(); )
+	const auto session = m_PlayerBySession.find(key);
+	if (session != m_PlayerBySession.end())
 	{
-		const PlayerPtr& existing = iter->second;
-		const bool matchSid = (existing != NULL && existing->GetFrontSid() == frontSid);
-		const bool matchMachine = (existing != NULL && !machineId.empty() && existing->GetMachineId() == machineId);
-		if (matchSid || matchMachine)
-		{
-			outReplaced.push_back(existing);
-			iter = m_PlayerMap.erase(iter);
-		}
-		else
-		{
-			++iter;
-		}
+		outReplaced.push_back(session->second);
+		EraseIndexesLocked(outReplaced.back());
+		m_PlayerMap.erase(outReplaced.back()->GetId());
+	}
+
+	const auto machine = m_PlayerByMachine.find(pNewPlayer->GetMachineId());
+	if (machine != m_PlayerByMachine.end())
+	{
+		outReplaced.push_back(machine->second);
+		EraseIndexesLocked(outReplaced.back());
+		m_PlayerMap.erase(outReplaced.back()->GetId());
 	}
 
 	DWORD id = GetIncId();
 	pNewPlayer->SetId(id);
-	m_PlayerMap[pNewPlayer->GetId()] = pNewPlayer;
+	InsertLocked(pNewPlayer);
 }
 
-template<template<class T> class CreationPolicy> std::vector<PlayerPtr> PlayerContainer<CreationPolicy>::LogoutByFrontSid(DWORD frontSid)
+template<template<class T> class CreationPolicy> std::vector<PlayerPtr> PlayerContainer<CreationPolicy>::LogoutByFrontSid(DWORD frontId, DWORD frontSid)
 {
 	std::vector<PlayerPtr> removedPlayers;
 	std::lock_guard<std::mutex> pendingLock(m_PendingLoginLock);
-	m_PendingLoginMap.erase(frontSid);
+	const auto key = FrontSessionKey(frontId, frontSid);
+	m_PendingLoginMap.erase(key);
 
 	WriteLockGuard lock(m_PlayerMapLock);
-	for (auto iter = m_PlayerMap.begin(); iter != m_PlayerMap.end(); )
+	const auto session = m_PlayerBySession.find(key);
+	if (session != m_PlayerBySession.end())
 	{
-		if (iter->second != NULL && iter->second->GetFrontSid() == frontSid)
-		{
-			removedPlayers.push_back(iter->second);
-			iter = m_PlayerMap.erase(iter);
-		}
-		else
-		{
-			++iter;
-		}
+		removedPlayers.push_back(session->second);
+		EraseIndexesLocked(removedPlayers.back());
+		m_PlayerMap.erase(removedPlayers.back()->GetId());
 	}
 
 	return removedPlayers;
@@ -250,39 +263,9 @@ template<template<class T> class CreationPolicy> void PlayerContainer<CreationPo
 template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>::Search(DWORD FrontId, DWORD FrontSid)
 {
 	ReadLockGuard lock(m_PlayerMapLock);
-	for (const auto& kv : m_PlayerMap)
-	{
-		const PlayerPtr& player = kv.second;
-		if (player == NULL)
-			continue;
-
-		if (player->GetFront() == FrontId && player->GetFrontSid() == FrontSid)
-		{
-			return player;
-		}
-	}
-
-	return PlayerPtr();
+	const auto iter = m_PlayerBySession.find(FrontSessionKey(FrontId, FrontSid));
+	return iter != m_PlayerBySession.end() ? iter->second : PlayerPtr();
 }
-
-template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>::SearchByFrontSid(DWORD FrontSid)
-{
-	ReadLockGuard lock(m_PlayerMapLock);
-	for (const auto& kv : m_PlayerMap)
-	{
-		const PlayerPtr& player = kv.second;
-		if (player == NULL)
-			continue;
-
-		if (player->GetFrontSid() == FrontSid)
-		{
-			return player;
-		}
-	}
-
-	return PlayerPtr();
-}
-
 
 template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>::Search(INT64 Id)
 {
@@ -318,19 +301,8 @@ template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<Creat
 template<template<class T> class CreationPolicy> PlayerPtr PlayerContainer<CreationPolicy>::SearchByMachineId(string Id)
 {
 	ReadLockGuard lock(m_PlayerMapLock);
-	for (const auto& kv : m_PlayerMap)
-	{
-		const PlayerPtr& pPlayer = kv.second;
-		if (pPlayer == NULL)
-			continue;
-
-		if (pPlayer->GetMachineId() == Id)
-		{
-			return pPlayer;
-		}
-	}
-
-	return PlayerPtr();
+	const auto iter = m_PlayerByMachine.find(Id);
+	return iter != m_PlayerByMachine.end() ? iter->second : PlayerPtr();
 }
 
 

@@ -2,6 +2,8 @@
 
 #include "FrontProcess.h"
 #include "Base64.h"
+#include <objbase.h>
+#pragma comment(lib, "ole32.lib")
 
 using namespace google;
 
@@ -74,6 +76,25 @@ VOID FrontProcess::Process(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<G
 			{
 				CLIENT_ADDR_NTY nty;
 				nty.set_var_public_ip(addr);
+				static const GUID frontInstance = [] {
+					GUID id{};
+					CoCreateGuid(&id);
+					return id;
+				}();
+				char configuredFrontId[65] = {};
+				const DWORD frontIdLength = GetEnvironmentVariableA("FRONT_ID", configuredFrontId, sizeof(configuredFrontId));
+				if (frontIdLength > 0 && frontIdLength < sizeof(configuredFrontId))
+				{
+					std::string id = "configured:";
+					id.append(configuredFrontId, frontIdLength);
+					nty.set_var_front_instance_id(id);
+				}
+				else if (!IsEqualGUID(frontInstance, GUID{}))
+				{
+					std::string id = "instance:";
+					id.append(reinterpret_cast<const char*>(&frontInstance), sizeof(frontInstance));
+					nty.set_var_front_instance_id(id);
+				}
 				SEND_PROTO_BUFFER(nty, hub, Client->GetId())
 			}
 		}

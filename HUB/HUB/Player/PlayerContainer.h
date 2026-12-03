@@ -117,13 +117,11 @@ public:
 	 */
 	PlayerPtr Search(DWORD FrontId,DWORD FrontSid);
 
-	/**
-	 * @brief Front 유저 세션 ID(FrontSid)가 일치하는 플레이어를 검색합니다.
-	 *
-	 * @param FrontSid 검색할 Front 유저 세션 ID.
-	 * @return 일치하는 PlayerPtr. 존재하지 않으면 빈 PlayerPtr를 반환합니다.
-	 */
-	PlayerPtr SearchByFrontSid(DWORD FrontSid);
+	/** @brief Combines a HUB proxy link ID and its Front-local client ID. */
+	static uint64_t FrontSessionKey(DWORD frontId, DWORD frontSid)
+	{
+		return (static_cast<uint64_t>(frontId) << 32) | frontSid;
+	}
 
 	/**
 	 * @brief 지정한 Front 프록시 연결에 속한 대기 중 로그인과 등록된 플레이어를 모두 제거하고 정리합니다.
@@ -219,7 +217,7 @@ public:
 	 * @param gen BeginPendingLogin에서 발급받은 세대 번호.
 	 * @return 대기 명단에 존재하고 세대 번호가 일치하면 true, 아니면 false를 반환합니다.
 	 */
-	bool IsPendingLoginActive(DWORD frontSid, uint64_t gen);
+	bool IsPendingLoginActive(DWORD frontId, DWORD frontSid, uint64_t gen);
 
 	/**
 	 * @brief 대기 명단의 항목이 지정한 frontSid와 세대 번호(gen)에 일치할 때만 대기 상태를 취소합니다.
@@ -227,7 +225,7 @@ public:
 	 * @param frontSid 취소할 Front 유저 세션 ID.
 	 * @param gen BeginPendingLogin에서 발급받은 세대 번호.
 	 */
-	void CancelPendingLogin(DWORD frontSid, uint64_t gen);
+	void CancelPendingLogin(DWORD frontId, DWORD frontSid, uint64_t gen);
 
 	/**
 	 * @brief 대기 로그인을 확정하여 m_PendingLoginMap 제거와 m_PlayerMap 등록을 원자적으로 수행합니다.
@@ -238,7 +236,7 @@ public:
 	 * @param outDuplicateByMachine 동일한 machineId를 가진 기존 플레이어가 발견되어 제거된 경우 해당 객체가 저장되는 출력 참조.
 	 * @return 대기 상태가 유효하여 등록을 완료하면 true, 이미 취소되었거나 세대가 다르면 false를 반환합니다.
 	 */
-	bool CommitPendingLogin(DWORD frontSid, uint64_t gen, PlayerPtr& pNewPlayer, PlayerPtr& outDuplicateByMachine);
+	bool CommitPendingLogin(DWORD frontId, DWORD frontSid, uint64_t gen, PlayerPtr& pNewPlayer, PlayerPtr& outDuplicateByMachine);
 
 	/**
 	 * @brief 재접속 시 동일 frontSid 또는 동일 machineId의 기존 플레이어와 대기 로그인을 모두 교체하고 새 플레이어를 등록합니다.
@@ -255,7 +253,7 @@ public:
 	 * @param frontSid 로그아웃 처리할 Front 유저 세션 ID.
 	 * @return m_PlayerMap에서 제거된 플레이어 스마트 포인터 목록.
 	 */
-	std::vector<PlayerPtr> LogoutByFrontSid(DWORD frontSid);
+	std::vector<PlayerPtr> LogoutByFrontSid(DWORD frontId, DWORD frontSid);
 
 	/**
 	 * @brief 플레이어의 페어 세션을 해제하고 참여 방 퇴장 및 DB 로그아웃·방 정리 작업을 비동기 등록합니다.
@@ -301,9 +299,14 @@ protected:
 	atomic<int> intAtomic = 1;
 	std::atomic<uint64_t> m_NextLoginGen{1};
 	std::mutex m_PendingLoginLock;
-	std::unordered_map<DWORD, PendingLoginInfo> m_PendingLoginMap;
+	std::unordered_map<uint64_t, PendingLoginInfo> m_PendingLoginMap;
 	SRWLock m_PlayerMapLock;
 	std::unordered_map<INT64, PlayerPtr> m_PlayerMap;
+	std::unordered_map<uint64_t, PlayerPtr> m_PlayerBySession;
+	std::unordered_map<std::string, PlayerPtr> m_PlayerByMachine;
+	void InsertLocked(const PlayerPtr& player);
+	void EraseIndexesLocked(const PlayerPtr& player);
+
 };
 
 

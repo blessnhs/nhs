@@ -102,9 +102,10 @@ namespace HubPacket
 				HubPacket::LogLimited(s_fail, "[HubPacket] parse fail %s id=%u frontSid=%lu (count=%lu)\n", #REQ, pBuffer->MainId, frontSid);	\
 				return;	\
 			}	\
-			PlayerPtr pPlayer = PLAYERMGR.SearchByFrontSid(frontSid);	\
+			PlayerPtr pPlayer = PLAYERMGR.Search(Client->GetId(), frontSid);	\
 			if ((NEED_LOGIN) && pPlayer == NULL)	\
 				return;	\
+			if (pPlayer != NULL) pPlayer->m_AliveTime.store(GetTickCount(), std::memory_order_relaxed);	\
 			HubPkt_##REQ(req, pPlayer, pBuffer, Client, frontSid);	\
 		}, #REQ);	\
 	static void HubPkt_##REQ(REQ& req, PlayerPtr pPlayer, boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSClient> Client, const DWORD frontSid)
@@ -115,9 +116,10 @@ namespace HubPacket
 // 클라이언트 공인 IP (Front 가 CLIENT_ADDR_NTY 로 알려줌). 다이렉트 연결 주소 안내용 — 구현은 HubPackets_Camera.cpp
 namespace HubDirect
 {
-	void SetPublicIp(DWORD frontSid, const std::string& ip);
-	std::string GetPublicIp(DWORD frontSid);
-	void Erase(DWORD frontSid);
+	void SetPublicIp(DWORD frontId, DWORD frontSid, const std::string& ip);
+	std::string GetPublicIp(DWORD frontId, DWORD frontSid);
+	void Erase(DWORD frontId, DWORD frontSid);
+	void EraseFront(DWORD frontId);
 }
 
 // 요청한 클라이언트에게 응답

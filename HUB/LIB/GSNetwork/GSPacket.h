@@ -62,7 +62,7 @@ public:
 	/**
 	 * @brief 패킷 조립에 사용할 내부 버퍼를 할당하고 초기 상태를 설정합니다.
 	 *
-	 * @note MAX_BUFFER_LENGTH * 5 바이트 크기의 조립 버퍼를 할당하고 소켓 유형을 SOCKET_NONE으로 설정합니다.
+	 * @note 64 KiB 크기의 조립 버퍼를 할당하고 소켓 유형을 SOCKET_NONE으로 설정합니다.
 	 */
 	GSPacket(VOID);
 

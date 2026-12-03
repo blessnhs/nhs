@@ -4518,6 +4518,7 @@ class CLIENT_ADDR_NTY :
 
   enum : int {
     kVarPublicIpFieldNumber = 2,
+    kVarFrontInstanceIdFieldNumber = 5,
     kIdFieldNumber = 1,
   };
   // optional string var_public_ip = 2;
@@ -4538,6 +4539,26 @@ class CLIENT_ADDR_NTY :
   const std::string& _internal_var_public_ip() const;
   void _internal_set_var_public_ip(const std::string& value);
   std::string* _internal_mutable_var_public_ip();
+  public:
+
+  // optional bytes var_front_instance_id = 5;
+  bool has_var_front_instance_id() const;
+  private:
+  bool _internal_has_var_front_instance_id() const;
+  public:
+  void clear_var_front_instance_id();
+  const std::string& var_front_instance_id() const;
+  void set_var_front_instance_id(const std::string& value);
+  void set_var_front_instance_id(std::string&& value);
+  void set_var_front_instance_id(const char* value);
+  void set_var_front_instance_id(const void* value, size_t size);
+  std::string* mutable_var_front_instance_id();
+  std::string* release_var_front_instance_id();
+  void set_allocated_var_front_instance_id(std::string* var_front_instance_id);
+  private:
+  const std::string& _internal_var_front_instance_id() const;
+  void _internal_set_var_front_instance_id(const std::string& value);
+  std::string* _internal_mutable_var_front_instance_id();
   public:
 
   // optional .PROTOCOL id = 1 [default = ID_PKT_CLIENT_ADDR_NTY];
@@ -4561,6 +4582,7 @@ class CLIENT_ADDR_NTY :
   ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
   mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_public_ip_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_front_instance_id_;
   int id_;
   friend struct ::TableStruct_CLI_2eGS_2eproto;
 };
@@ -8090,7 +8112,7 @@ inline void RECONNECT_REQ::set_var_direct_port(::PROTOBUF_NAMESPACE_ID::int32 va
 
 // optional .PROTOCOL id = 1 [default = ID_PKT_CLIENT_ADDR_NTY];
 inline bool CLIENT_ADDR_NTY::_internal_has_id() const {
-  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  bool value = (_has_bits_[0] & 0x00000004u) != 0;
   return value;
 }
 inline bool CLIENT_ADDR_NTY::has_id() const {
@@ -8098,7 +8120,7 @@ inline bool CLIENT_ADDR_NTY::has_id() const {
 }
 inline void CLIENT_ADDR_NTY::clear_id() {
   id_ = 65;
-  _has_bits_[0] &= ~0x00000002u;
+  _has_bits_[0] &= ~0x00000004u;
 }
 inline ::PROTOCOL CLIENT_ADDR_NTY::_internal_id() const {
   return static_cast< ::PROTOCOL >(id_);
@@ -8109,7 +8131,7 @@ inline ::PROTOCOL CLIENT_ADDR_NTY::id() const {
 }
 inline void CLIENT_ADDR_NTY::_internal_set_id(::PROTOCOL value) {
   assert(::PROTOCOL_IsValid(value));
-  _has_bits_[0] |= 0x00000002u;
+  _has_bits_[0] |= 0x00000004u;
   id_ = value;
 }
 inline void CLIENT_ADDR_NTY::set_id(::PROTOCOL value) {
@@ -8186,6 +8208,77 @@ inline void CLIENT_ADDR_NTY::set_allocated_var_public_ip(std::string* var_public
   }
   var_public_ip_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_public_ip);
   // @@protoc_insertion_point(field_set_allocated:CLIENT_ADDR_NTY.var_public_ip)
+}
+
+// optional bytes var_front_instance_id = 5;
+inline bool CLIENT_ADDR_NTY::_internal_has_var_front_instance_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool CLIENT_ADDR_NTY::has_var_front_instance_id() const {
+  return _internal_has_var_front_instance_id();
+}
+inline void CLIENT_ADDR_NTY::clear_var_front_instance_id() {
+  var_front_instance_id_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline const std::string& CLIENT_ADDR_NTY::var_front_instance_id() const {
+  // @@protoc_insertion_point(field_get:CLIENT_ADDR_NTY.var_front_instance_id)
+  return _internal_var_front_instance_id();
+}
+inline void CLIENT_ADDR_NTY::set_var_front_instance_id(const std::string& value) {
+  _internal_set_var_front_instance_id(value);
+  // @@protoc_insertion_point(field_set:CLIENT_ADDR_NTY.var_front_instance_id)
+}
+inline std::string* CLIENT_ADDR_NTY::mutable_var_front_instance_id() {
+  // @@protoc_insertion_point(field_mutable:CLIENT_ADDR_NTY.var_front_instance_id)
+  return _internal_mutable_var_front_instance_id();
+}
+inline const std::string& CLIENT_ADDR_NTY::_internal_var_front_instance_id() const {
+  return var_front_instance_id_.GetNoArena();
+}
+inline void CLIENT_ADDR_NTY::_internal_set_var_front_instance_id(const std::string& value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_front_instance_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void CLIENT_ADDR_NTY::set_var_front_instance_id(std::string&& value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_front_instance_id_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:CLIENT_ADDR_NTY.var_front_instance_id)
+}
+inline void CLIENT_ADDR_NTY::set_var_front_instance_id(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000002u;
+  var_front_instance_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:CLIENT_ADDR_NTY.var_front_instance_id)
+}
+inline void CLIENT_ADDR_NTY::set_var_front_instance_id(const void* value, size_t size) {
+  _has_bits_[0] |= 0x00000002u;
+  var_front_instance_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:CLIENT_ADDR_NTY.var_front_instance_id)
+}
+inline std::string* CLIENT_ADDR_NTY::_internal_mutable_var_front_instance_id() {
+  _has_bits_[0] |= 0x00000002u;
+  return var_front_instance_id_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* CLIENT_ADDR_NTY::release_var_front_instance_id() {
+  // @@protoc_insertion_point(field_release:CLIENT_ADDR_NTY.var_front_instance_id)
+  if (!_internal_has_var_front_instance_id()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000002u;
+  return var_front_instance_id_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void CLIENT_ADDR_NTY::set_allocated_var_front_instance_id(std::string* var_front_instance_id) {
+  if (var_front_instance_id != nullptr) {
+    _has_bits_[0] |= 0x00000002u;
+  } else {
+    _has_bits_[0] &= ~0x00000002u;
+  }
+  var_front_instance_id_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_front_instance_id);
+  // @@protoc_insertion_point(field_set_allocated:CLIENT_ADDR_NTY.var_front_instance_id)
 }
 
 // -------------------------------------------------------------------

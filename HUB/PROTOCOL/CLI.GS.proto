@@ -189,6 +189,8 @@ message CLIENT_ADDR_NTY
 {
     optional PROTOCOL   id                  = 1 [default = ID_PKT_CLIENT_ADDR_NTY ];
     optional string     var_public_ip       = 2;
+    reserved 3, 4;
+    optional bytes      var_front_instance_id = 5;
 }
 
 // 시청자 앱 → 카메라 앱 다이렉트 TCP 연결 직후 첫 패킷. var_key 는 HUB 가 CAMERA_WAKE_UP_RES 로 양쪽에 준 일회용 키

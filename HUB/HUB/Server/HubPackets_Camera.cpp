@@ -23,7 +23,8 @@ using namespace google;
 namespace
 {
 	std::mutex g_publicIpLock;
-	std::unordered_map<DWORD, std::string> g_publicIp;
+	std::unordered_map<DWORD, std::string> g_frontInstances;
+	std::unordered_map<DWORD, std::unordered_map<DWORD, std::string>> g_publicIp;
 
 	std::string MakeDirectKey()
 	{
@@ -46,30 +47,52 @@ namespace
 
 namespace HubDirect
 {
-	void SetPublicIp(DWORD frontSid, const std::string& ip)
+	void SetPublicIp(DWORD frontId, DWORD frontSid, const std::string& ip)
 	{
 		std::lock_guard<std::mutex> g(g_publicIpLock);
-		g_publicIp[frontSid] = ip;
+		g_publicIp[frontId][frontSid] = ip;
 	}
 
-	std::string GetPublicIp(DWORD frontSid)
+	std::string GetPublicIp(DWORD frontId, DWORD frontSid)
 	{
 		std::lock_guard<std::mutex> g(g_publicIpLock);
-		auto it = g_publicIp.find(frontSid);
-		return it != g_publicIp.end() ? it->second : std::string();
+		const auto front = g_publicIp.find(frontId);
+		if (front == g_publicIp.end())
+			return {};
+		const auto it = front->second.find(frontSid);
+		return it != front->second.end() ? it->second : std::string();
 	}
 
-	void Erase(DWORD frontSid)
+	void Erase(DWORD frontId, DWORD frontSid)
 	{
 		std::lock_guard<std::mutex> g(g_publicIpLock);
-		g_publicIp.erase(frontSid);
+		const auto front = g_publicIp.find(frontId);
+		if (front != g_publicIp.end())
+		{
+			front->second.erase(frontSid);
+			if (front->second.empty())
+				g_publicIp.erase(front);
+		}
+	}
+
+	void EraseFront(DWORD frontId)
+	{
+		std::lock_guard<std::mutex> g(g_publicIpLock);
+		g_publicIp.erase(frontId);
+		g_frontInstances.erase(frontId);
 	}
 }
 
 // Front → HUB 내부 알림: 클라이언트 공인 IP. (클라이언트가 직접 보낸 것은 Front 가 차단한다)
 HUB_PACKET_NOLOGIN(CLIENT_ADDR_NTY)
 {
-	HubDirect::SetPublicIp(frontSid, req.var_public_ip());
+	const DWORD frontId = Client->GetId();
+	HubDirect::SetPublicIp(frontId, frontSid, req.var_public_ip());
+	if (!req.var_front_instance_id().empty() && req.var_front_instance_id().size() <= 75)
+	{
+		std::lock_guard<std::mutex> lock(g_publicIpLock);
+		g_frontInstances[frontId] = req.var_front_instance_id();
+	}
 }
 
 // 카메라 → 시청자 H.264 + AAC 스트림 릴레이.
@@ -128,8 +151,7 @@ HUB_PACKET(CAMERA_WAKE_UP_REQ)
 	const std::string key = MakeDirectKey();
 	const uint64_t udpToken = MakeUdpToken();
 
-	// Front 에 UDP 중계 허용을 먼저 알린다. (카메라/시청자가 다른 프록시 링크일 수 있어 양쪽 링크로 보냄 — Front 는 중복 무시)
-	// 클라이언트는 등록 확인을 받을 때까지 1초마다 재시도하므로 순서가 조금 늦어도 괜찮다.
+	// Each app registers with the Front that carries its TCP connection.
 	{
 		UDP_RELAY_ALLOW allow;
 		allow.set_var_token(udpToken);
@@ -154,7 +176,7 @@ HUB_PACKET(CAMERA_WAKE_UP_REQ)
 	{
 		res.set_var_direct_port(pTarget->m_DirectPort);
 		res.set_var_direct_local_ip(pTarget->m_Ip);
-		res.set_var_direct_public_ip(HubDirect::GetPublicIp(pTarget->GetFrontSid()));
+		res.set_var_direct_public_ip(HubDirect::GetPublicIp(pTarget->GetFront(), pTarget->GetFrontSid()));
 	}
 	REPLY(res);
 }

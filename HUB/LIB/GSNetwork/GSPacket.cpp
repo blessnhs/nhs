@@ -7,10 +7,9 @@ namespace GSNetwork	{ namespace GSSocket	{	namespace GSPacket	{
 
 GSPacket::GSPacket(VOID)
 {
-	m_Max_Packet_Buffer_Size = MAX_BUFFER_LENGTH * 5;
+	m_Max_Packet_Buffer_Size = 64 * 1024;
 	m_PacketBuffer = new BYTE[m_Max_Packet_Buffer_Size];
 
-	memset(m_PacketBuffer, 0, m_Max_Packet_Buffer_Size);	// [LOCKFIX] sizeof(포인터) -> 실제 버퍼 크기
 
 	m_RemainLength			= 0;
 	m_CurrentPacketNumber	= 0;
@@ -41,7 +40,6 @@ GSPacket::~GSPacket(VOID)
 
 BOOL GSPacket::Initialize(VOID)
 {
-	memset(m_PacketBuffer, 0, m_Max_Packet_Buffer_Size);	// [LOCKFIX] sizeof(포인터) -> 실제 버퍼 크기
 
 	m_RemainLength			= 0;
 	m_CurrentPacketNumber	= 0;

@@ -2,6 +2,7 @@
 
 #include "GSHub.h"
 #include "HubProcess.h"
+#include "PacketRegistry.h"
 #include "IUdpProcess.h"
 #include "../PLAYER/PlayerContainer.h"
 #include "../Room/RoomContainer.h"
@@ -21,6 +22,7 @@ BOOL GSHub::Disconnect(GSCLIENT_PTR pSession)
 
 	//해당 프론트가 떨어졌기 때문에 그 프론트에 유저는 날린다.
 	//어차피 그 프론트가 죽었기 때문에 따로 kick 패킷도 필요 없다.
+	HubDirect::EraseFront(pSession->GetId());
 	PLAYERMGR.DelPlayerByFrontId(pSession->GetId());
 
 	//if (pPlayer != NULL)

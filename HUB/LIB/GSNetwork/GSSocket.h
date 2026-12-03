@@ -89,7 +89,7 @@ public:
 protected:
 	
 					//wsarecvieve에서 이번에 전송받은 패킷 버퍼
-	BYTE			m_ReceiveBuffer[MAX_BUFFER_LENGTH];
+	BYTE			m_ReceiveBuffer[64 * 1024];
 
 	SOCKET			m_Socket;
 

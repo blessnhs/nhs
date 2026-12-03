@@ -53,21 +53,32 @@ BOOL	GSPacketTCP::ReadPacket(DWORD ReadSize)
 	return ReadPacketLocked(ReadSize);
 }
 
+BOOL GSPacketTCP::EnsureAssemblyCapacity(DWORD additional)
+{
+	constexpr DWORD maxAssembly = LMIT_BUFFER_LENGTH + 64 * 1024;
+	if (m_RemainLength > maxAssembly || additional > maxAssembly - m_RemainLength)
+		return FALSE;
+	const DWORD required = m_RemainLength + additional;
+	if (required <= m_Max_Packet_Buffer_Size)
+		return TRUE;
+
+	DWORD capacity = m_Max_Packet_Buffer_Size * 2;
+	if (capacity < required)
+		capacity = required;
+	if (capacity > maxAssembly)
+		capacity = maxAssembly;
+	auto buffer = std::unique_ptr<BYTE[]>(new BYTE[capacity]);
+	memcpy(buffer.get(), m_PacketBuffer, m_RemainLength);
+	delete[] m_PacketBuffer;
+	m_PacketBuffer = buffer.release();
+	m_Max_Packet_Buffer_Size = capacity;
+	return TRUE;
+}
+
 BOOL GSPacketTCP::ReadPacketLocked(DWORD ReadSize)
 {
-	if (m_Max_Packet_Buffer_Size <= (ReadSize +m_RemainLength))
-	{
-		DWORD Resize = ReadSize + m_RemainLength + m_Max_Packet_Buffer_Size;
-		BYTE* NewBuff = new BYTE[Resize];
-		memcpy(NewBuff, m_PacketBuffer, m_Max_Packet_Buffer_Size);
-		delete[] m_PacketBuffer;		// [LOCKFIX] new[] 와 짝 맞춤
-
-		m_PacketBuffer = NewBuff;
-
-		m_Max_Packet_Buffer_Size = Resize;
-
-		SYSLOG().Write("ReadPacket Resize %d bytes %d kbytes %d mbytes\n", Resize,Resize/1024,Resize/1024/1024);
-	}
+	if (!EnsureAssemblyCapacity(ReadSize))
+		return FALSE;
 
 	if (!GSSocketTCP::ReadForIocp(m_PacketBuffer, ReadSize, m_RemainLength, m_Max_Packet_Buffer_Size))
 	{
@@ -87,7 +98,8 @@ BOOL	GSPacketTCP::ReadPacketForEventSelect()
 
 	DWORD ReadLength = 0;
 
-	if (!GSSocketTCP::ReadForEventSelect(m_PacketBuffer + m_RemainLength, ReadLength))
+	if (!EnsureAssemblyCapacity(sizeof(m_ReceiveBuffer)) ||
+		!GSSocketTCP::ReadForEventSelect(m_PacketBuffer + m_RemainLength, ReadLength))
 		return FALSE;
 
 	m_RemainLength	+= ReadLength;
@@ -296,6 +308,7 @@ BOOL GSPacketTCP::GetPacketLocked()
 	if (PacketLength < (sizeof(DWORD) + sizeof(WORD) + sizeof(WORD) + sizeof(DWORD) + sizeof(byte) + sizeof(long long) ))
 	{
 		SYSLOG().Write("!!GetPacket Packet Size Wrong %d\n", PacketLength);
+		m_RemainLength = 0;
 		return FALSE;
 	}
 
@@ -350,6 +363,17 @@ BOOL GSPacketTCP::GetPacketLocked()
 			memmove(m_PacketBuffer, m_PacketBuffer + PacketLength, m_RemainLength - PacketLength);
 
 		m_RemainLength -= PacketLength;
+		// Release oversized allocations once the accumulated stream is drained.
+		if (m_RemainLength == 0 && m_Max_Packet_Buffer_Size > 1024 * 1024)
+		{
+			auto buffer = std::unique_ptr<BYTE[]>(new (std::nothrow) BYTE[64 * 1024]);
+			if (buffer)
+			{
+				delete[] m_PacketBuffer;
+				m_PacketBuffer = buffer.release();
+				m_Max_Packet_Buffer_Size = 64 * 1024;
+			}
+		}
 
 		if (m_RemainLength <= 0)
 		{
