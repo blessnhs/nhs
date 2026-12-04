@@ -43,14 +43,39 @@ VOID HubProcess::Process(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<GSC
 
 		const bool versionReply = pBuffer->MainId == ID_PKT_VERSION_RES;
 		const DWORD sid = static_cast<DWORD>(pBuffer->Reserve2);
+		if (versionReply && sid == ProxyHubContainer::VersionProbeSid)
+		{
+			VERSION_RES response;
+			if (response.ParseFromArray(pBuffer->m_Buffer.GetBuffer(), pBuffer->Length) &&
+				response.var_code() == Success)
+				PROXYHUB.ConfirmVersionProbe(Client);
+			return;
+		}
+		if (versionReply)
+		{
+			const char* format = "[VERSION/Front] received from HUB sid=%lu proxy=%lu bytes=%lu\n";
+			const auto proxy = static_cast<unsigned long>(Client->GetId());
+			const auto bytes = static_cast<unsigned long>(pBuffer->Length);
+			printf(format, sid, proxy, bytes);
+			SYSLOG().Write(format, sid, proxy, bytes);
+		}
+
 		GSCLIENT_PTR pPair = SERVER.GetClient(sid);
 		if (versionReply && (!pPair || !pPair->GetConnected()))
 			SYSLOG().Write("[VERSION/Front] reply dropped sid=%lu proxy=%lu reason=%s\n",
 				sid, Client->GetId(), pPair ? "client-disconnected" : "client-not-found");
 		if (pPair != NULL)
 		{
-			if (pPair->GetConnected() == FALSE || pPair->GetPair() != static_cast<INT64>(Client->GetId()))
+			if (pPair->GetConnected() == FALSE)
 				return;
+			const auto pinned = pPair->GetPair();
+			if (pinned != static_cast<INT64>(Client->GetId()))
+			{
+				if (versionReply)
+					SYSLOG().Write("[VERSION/Front] proxy mismatch sid=%lu proxy=%lu pinned=%lld\n",
+						sid, Client->GetId(), pinned);
+				return;
+			}
 
 			if (pBuffer->MainId == ID_PKT_CLIENT_KICK)
 			{

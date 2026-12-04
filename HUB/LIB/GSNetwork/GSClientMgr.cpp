@@ -143,35 +143,22 @@ VOID GSClientMgr::CheckAliveTime()
 			++missingSockets;
 		}
 
-		if (client->GetConnected())
+		const DWORD idleLimit = pServer->GetArgument().m_AliveTime;
+		if (tcp && !isServerClient && isConnected && idleLimit != 0)
 		{
-			DWORD client_time = client->GetAliveTime();
-			DWORD server_check_time = pServer->GetArgument().m_AliveTime;
-			DWORD system_tick = GetTickCount();
-
-			if (server_check_time != 0 && client_time != 0 && system_tick - client_time >= server_check_time)
+			const DWORD lastActivity = client->GetAliveTime();
+			if (lastActivity != 0 && GetTickCount() - lastActivity >= idleLimit)
 			{
-				if (client->GetClientType() != ClientType::SERVER_CLIENT)
+				GSClient::CThreadSync lock(client.get());
+				const DWORD currentActivity = client->GetAliveTime();
+				const DWORD idleMs = GetTickCount() - currentActivity;
+				if (client->GetConnected() && currentActivity != 0 &&
+					idleMs >= idleLimit && client->m_TryCloseCount == 0)
 				{
-					client->m_TryCloseCount++;
-
-					
-					if(client->m_TryCloseCount > 1)
-					{
-						//이 코드는 사실상 들오면 안된다.
-						//client->OnDisconnect(client.second, true);
-					}
-					else if(client->m_TryCloseCount == 1)
-					{
-						//여기서 서버에서 그냥 close하면 무한 무프 ondisconnect-> close 반복이라 이런식으로 iocp에서 감지하겠끔 해준다.
-						// [LOCKFIX] 이전: 지역(스택) 배열 byte data[2]를 비동기 WSASend로 보냄
-						//  -> 함수가 끝나면 버퍼가 사라지는데 커널은 아직 그 주소를 읽을 수 있음.
-						//  -> 송신 큐에도 넣지 않아서 완료 시 WriteComplete()가 다른 송신 버퍼를 pop해서 해제함.
-						// 변경: 힙에 복사하고 송신 큐에 등록하는 WriteRaw() 사용 (동작은 동일하게 1바이트 송신)
-						byte data[1] = { 0 };
-						client->GetTCPSocket()->WriteRaw(data, 1);
-//						pServer->Close(client->GetTCPSocket()->GetSocket());
-					}
+					client->m_TryCloseCount = 1;
+					SYSLOG().Write("[GSClient/idle] closing sid=%lu idleMs=%lu limitMs=%lu\n",
+						static_cast<unsigned long>(client->GetId()), idleMs, idleLimit);
+					client->Close();
 				}
 			}
 		}

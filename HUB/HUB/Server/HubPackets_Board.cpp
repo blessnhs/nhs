@@ -91,3 +91,11 @@ HUB_PACKET_NOLOGIN(QNA_REQ)
 		REPLY(res);
 	});
 }
+
+// 메일 목록 조회 (CCA 60초 하트비트 겸용 — 등록되어야 pPlayer->m_AliveTime 이 갱신되어 5분 킥이 방지됨)
+HUB_PACKET(MAIL_LIST_REQ)
+{
+	MAIL_LIST_RES res;
+	res.set_var_code(Success);
+	REPLY(res);
+}

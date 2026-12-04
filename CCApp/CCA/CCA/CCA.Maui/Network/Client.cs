@@ -188,7 +188,6 @@ namespace CCA
             {
                 candidate = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)
                 {
-                    ReceiveTimeout = 10,
                     SendTimeout = 2000,
                     NoDelay = true
                 };
@@ -283,21 +282,23 @@ namespace CCA
 
                 Int32 PacketLength = BitConverter.ToInt32(m_PacketBuffer, 0);
 
-                if (PacketLength > RecvPacketBuffer.MTU || PacketLength <= 0) // Invalid Packet
+                const int headerSize = sizeof(Int32) + sizeof(Int16) + sizeof(Int16) + sizeof(Int32) + sizeof(Byte) + sizeof(long);
+                if (PacketLength > RecvPacketBuffer.MTU || PacketLength < headerSize) // Invalid Packet
                 {
                     m_RemainLength = 0;
+                    DisconnectSocket(socket);
                     return false;
                 }
 
                 if (PacketLength <= m_RemainLength)         //제대로된 패킷이 왔다
                 {
-                    dataLength = PacketLength - sizeof(Int32) - sizeof(Int16) - sizeof(Int16) - sizeof(Int32) - sizeof(Byte) - sizeof(long);
+                    dataLength = PacketLength - headerSize;
                     packet = new byte[dataLength];
 
                     protocol = BitConverter.ToInt16(m_PacketBuffer, sizeof(Int32));
-                    compressflag = (byte)BitConverter.ToChar(m_PacketBuffer, sizeof(Int32) + sizeof(Int16) + sizeof(Int16) + sizeof(Int32));
+                    compressflag = m_PacketBuffer[sizeof(Int32) + sizeof(Int16) + sizeof(Int16) + sizeof(Int32)];
 
-                    Buffer.BlockCopy(m_PacketBuffer, sizeof(Int32) + sizeof(Int16) + sizeof(Int16) + sizeof(Int32) + sizeof(Byte) + sizeof(long), packet, 0, dataLength);
+                    Buffer.BlockCopy(m_PacketBuffer, headerSize, packet, 0, dataLength);
 
                     if (m_RemainLength - PacketLength > 0)
                     {
@@ -318,7 +319,7 @@ namespace CCA
             }
             catch (Exception e)
             {
-                DependencyService.Get<MethodExt>().Notification(e.StackTrace.ToString());
+                DependencyService.Get<MethodExt>().Notification(e.StackTrace?.ToString() ?? e.Message);
                 return false;
             }
         }
@@ -360,8 +361,10 @@ namespace CCA
                 }
             }
             catch (ObjectDisposedException) { }
-            catch (SocketException)
+            catch (SocketException ex)
             {
+                if (ex.SocketErrorCode == SocketError.TimedOut || ex.SocketErrorCode == SocketError.WouldBlock)
+                    return;
                 DisconnectSocket(s);
             }
         }
@@ -381,7 +384,7 @@ namespace CCA
             }
             catch (Exception e)
             {
-                DependencyService.Get<MethodExt>().Notification(e.StackTrace.ToString());
+                DependencyService.Get<MethodExt>().Notification(e.StackTrace?.ToString() ?? e.Message);
             }
         }
 
@@ -406,7 +409,7 @@ namespace CCA
             }
             catch (Exception e)
             {
-                DependencyService.Get<MethodExt>().Notification(e.StackTrace.ToString());
+                DependencyService.Get<MethodExt>().Notification(e.StackTrace?.ToString() ?? e.Message);
             }
 
         }
@@ -452,7 +455,7 @@ namespace CCA
             }
             catch (Exception e)
             {
-                DependencyService.Get<MethodExt>().Notification(e.StackTrace.ToString());
+                DependencyService.Get<MethodExt>().Notification(e.StackTrace?.ToString() ?? e.Message);
             }
         }
 

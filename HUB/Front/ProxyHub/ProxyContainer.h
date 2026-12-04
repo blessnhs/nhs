@@ -55,6 +55,8 @@ public:
 	 *       TCP 연결 실패 시 해당 호출에서 남은 세션의 추가 연결 시도를 중단합니다.
 	 */
 	void TryConnect();
+	void ConfirmVersionProbe(const GSCLIENT_PTR& client);
+	static constexpr DWORD VersionProbeSid = MAXDWORD;
 
 	/**
 	 * @brief 지정한 개수만큼 새 HUB 프록시 세션을 할당하고 HubProcess 핸들러를 설정해 등록합니다.
@@ -81,6 +83,14 @@ public:
 	bool HasConnectedHub();
 
 private:
+	struct Probe
+	{
+		ULONGLONG next = 0;
+		ULONGLONG deadline = 0;
+		bool ready = false;
+	};
+	void CheckVersionProbe(const GSCLIENT_PTR& client);
+	std::unordered_map<int, Probe> m_Probes;
 	SRWLock m_ProxyLock;
 	CGSLock m_ConnectLock;
 	std::unordered_map<int, GSCLIENT_PTR> m_Proxy_Map;

@@ -60,8 +60,11 @@ VOID FrontProcess::Process(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<G
 		if (hub == NULL || !hub->GetConnected())
 		{
 			if (versionRequest)
+			{
 				SYSLOG().Write("[VERSION/Front] request dropped sid=%lu proxy=%lld reason=hub-unavailable\n",
 					Client->GetId(), pinnedProxyId);
+				Client->Close();
+			}
 			return;
 		}
 

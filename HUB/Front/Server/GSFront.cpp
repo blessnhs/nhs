@@ -15,7 +15,19 @@ GSFront::~GSFront(void)
 
 BOOL GSFront::Disconnect(GSCLIENT_PTR pSession)
 {
-	if (pSession->GetClientType() == SERVER_CLIENT)
+	if (!pSession)
+		return FALSE;
+
+	const auto type = pSession->GetClientType();
+	const char* typeName = type == CLIENT ? "CLIENT" : type == SERVER_CLIENT ? "SERVER_CLIENT" : "UNKNOWN";
+	const auto sid = static_cast<unsigned long>(pSession->GetId());
+	const auto proxyId = static_cast<long long>(type == SERVER_CLIENT ? pSession->GetId() : pSession->GetPair());
+	const int handlerAssigned = pSession->GetProcess() != NULL ? 1 : 0;
+	const char* format = "[Front/disconnect] type=%s sid=%lu proxy=%lld handlerAssigned=%d\n";
+	printf(format, typeName, sid, proxyId, handlerAssigned);
+	SYSLOG().Write(format, typeName, sid, proxyId, handlerAssigned);
+
+	if (type == SERVER_CLIENT)
 	{
 		const INT64 deadProxyId = static_cast<INT64>(pSession->GetId());
 		PROXYHUB.Del(pSession);
@@ -30,7 +42,7 @@ BOOL GSFront::Disconnect(GSCLIENT_PTR pSession)
 			GetClientMgr().CloseClientsByPair(deadProxyId);
 		}
 	}
-	else if (pSession->GetClientType() == CLIENT)
+	else if (type == CLIENT)
 	{
 		// AcceptEx 대기 상태에서 바로 끊긴 미접속 슬롯은 HUB로 로그아웃을 보내지 않는다.
 		if (pSession->GetProcess() == NULL)
