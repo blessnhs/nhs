@@ -15,10 +15,8 @@
         <VerticalStackLayout Grid.Row="2" Spacing="8">
             <Border Style="{StaticResource MediaCard}">
                 <VerticalStackLayout Spacing="4">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                        <Label x:Name="BroadcastLabel" Text="카메라 시작 중" FontAttributes="Bold" TextColor="{StaticResource MediaAccent}" />
-                        <Label x:Name="BatteryLabel" Text="배터리 —" Style="{StaticResource MediaDetail}" />
-                    </Grid>
+                    <Label x:Name="BroadcastLabel" Text="카메라 시작 중" FontAttributes="Bold" TextColor="{StaticResource MediaAccent}" />
+                    <Label x:Name="BatteryLabel" Text="배터리 —" Style="{StaticResource MediaDetail}" />
                     <Label x:Name="VideoLabel" Text="영상 정보 대기 중" Style="{StaticResource MediaDetail}" />
                     <Label x:Name="RouteLabel" Style="{StaticResource MediaDetail}" />
                 </VerticalStackLayout>

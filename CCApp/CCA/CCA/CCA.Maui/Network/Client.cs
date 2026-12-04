@@ -67,6 +67,12 @@ namespace CCA
 
         public Socket socket;
 
+        private void DisconnectSocket(Socket connection)
+        {
+            if (connection != null && Interlocked.CompareExchange(ref socket, null, connection) == connection)
+                connection.Dispose();
+        }
+
         public void StartClient(string address, int port)
         {
             // Connect to a remote device.
@@ -168,10 +174,10 @@ namespace CCA
             }
         }
 
-        public void StartClient3(string address, int port)
+        public bool StartClient3(string address, int port)
         {
             if (socket?.Connected == true && User.LoginSuccess)
-                return;
+                return false;
 
             ClearSocket();
             User.LoginSuccess = false;
@@ -186,19 +192,31 @@ namespace CCA
                     SendTimeout = 2000,
                     NoDelay = true
                 };
-                using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+                candidate.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+                try
+                {
+                    candidate.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 15);
+                    candidate.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 5);
+                    candidate.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
+                }
+                catch (SocketException ex)
+                {
+                    System.Diagnostics.Trace.TraceWarning("Front TCP keepalive tuning unavailable: {0}", ex.SocketErrorCode);
+                }
+
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
                 candidate.ConnectAsync(new IPEndPoint(IPAddress.Parse(address), port), timeout.Token)
                     .AsTask().GetAwaiter().GetResult();
                 if (!NetProcess.IsActivate)
-                    return;
+                    return false;
 
                 NetProcess.ServerIp = address;
                 Interlocked.Exchange(ref socket, candidate)?.Dispose();
                 candidate = null;
-                if (NetProcess.IsActivate)
-                    NetProcess.SendVersion();
-                else
-                    ClearSocket();
+                if (NetProcess.IsActivate && NetProcess.SendVersion())
+                    return true;
+
+                ClearSocket();
             }
             catch (OperationCanceledException)
             {
@@ -212,6 +230,8 @@ namespace CCA
             {
                 candidate?.Dispose();
             }
+
+            return false;
         }
 
         private void ConnectCallback(IAsyncResult IAR)
@@ -336,15 +356,13 @@ namespace CCA
                 {
                     // Poll 이 읽기 가능인데 0 바이트 = 서버가 연결을 끊음. 닫아야 Connected=false 가 되어 재접속한다
                     m_RemainLength = 0;
-                    if (Interlocked.CompareExchange(ref socket, null, s) == s)
-                        s.Dispose();
+                    DisconnectSocket(s);
                 }
             }
             catch (ObjectDisposedException) { }
             catch (SocketException)
             {
-                if (Interlocked.CompareExchange(ref socket, null, s) == s)
-                    s.Dispose();
+                DisconnectSocket(s);
             }
         }
 
@@ -540,108 +558,53 @@ namespace CCA
         /// allowCompress = false : H.264/AAC 처럼 이미 압축된 데이터는 gzip 하지 않는다
         public bool WritePacket(int protocol, byte[] packet, int payloadsize, bool allowCompress)
         {
-            if (socket == null || socket.Connected == false)
+            var connection = socket;
+            if (connection?.Connected != true)
                 return false;
 
-            byte mCompressFlag = 0;
+            const int compressOffset = sizeof(int) + 2 * sizeof(short) + sizeof(int);
+            const int headerSize = compressOffset + sizeof(byte) + sizeof(long);
+            bool compressed = allowCompress && payloadsize > CheckCompressSize;
+            var payload = compressed ? GZip.Compress(packet) : packet;
+            int length = compressed ? payload.Length : payloadsize;
+            var frame = new byte[headerSize + length];
+            Buffer.BlockCopy(BitConverter.GetBytes(frame.Length), 0, frame, 0, sizeof(int));
+            Buffer.BlockCopy(BitConverter.GetBytes((short)protocol), 0, frame, sizeof(int), sizeof(short));
+            frame[compressOffset] = compressed ? (byte)1 : (byte)0;
+            Buffer.BlockCopy(payload, 0, frame, headerSize, length);
 
-            if (allowCompress && payloadsize > CheckCompressSize)
+            lock (m_SendLock)
             {
-                var compress = GZip.Compress(packet);
-
-                Int32 PacketLength = sizeof(Int32) +
-                    sizeof(Int16) +
-                    sizeof(Int16) +
-                    sizeof(Int32) +
-                    sizeof(byte) +
-                    sizeof(long) +
-                    compress.Length;
-
-                mCompressFlag = 1;
-
-                byte[] TempBuffer = new byte[PacketLength];
-
-                byte[] byteslegnth = BitConverter.GetBytes((Int32)PacketLength);
-                Buffer.BlockCopy(byteslegnth, 0, TempBuffer, 0, sizeof(Int32));
-
-                byte[] bytesProtocol = BitConverter.GetBytes((Int16)protocol);
-                Buffer.BlockCopy(bytesProtocol, 0, TempBuffer, sizeof(Int32), sizeof(Int16));
-
-                TempBuffer[sizeof(Int32) + sizeof(Int16) + sizeof(Int16) + sizeof(Int32)] = (byte)mCompressFlag;
-
-                Buffer.BlockCopy(compress, 0, TempBuffer, sizeof(Int32) + sizeof(Int16) + sizeof(Int16) + sizeof(Int32) + sizeof(byte) + sizeof(long), compress.Length);
+                if (!ReferenceEquals(connection, socket))
+                    return false;
 
                 try
                 {
-                    lock (m_SendLock)
+                    int sent = 0;
+                    while (sent < frame.Length)
                     {
-                        var s = socket;
-                        if (s != null) s.Send(TempBuffer);
+                        int count = connection.Send(frame, sent, frame.Length - sent, SocketFlags.None);
+                        if (count == 0)
+                        {
+                            DisconnectSocket(connection);
+                            return false;
+                        }
+                        sent += count;
                     }
+                    return true;
+                }
+                catch (SocketException ex)
+                {
+                    System.Diagnostics.Trace.TraceWarning("Front TCP send failed: {0}", ex.SocketErrorCode);
+                    DisconnectSocket(connection);
+                    return false;
                 }
                 catch (ObjectDisposedException)
                 {
+                    DisconnectSocket(connection);
                     return false;
                 }
-                catch (SocketException e)
-                {
-                    // 10035 == WSAEWOULDBLOCK
-                    if (!e.NativeErrorCode.Equals(10035))
-                        Console.Write("Disconnected: error code :" + e.NativeErrorCode + "(" + e.Message + ")");
-                }
-
-                TempBuffer = compress = byteslegnth = bytesProtocol = null;
             }
-            else
-            {
-                Int32 PacketLength = sizeof(Int32) +
-                    sizeof(Int16) +
-                    sizeof(Int16) +
-                    sizeof(Int32) +
-                    sizeof(byte) +
-                    sizeof(long) +
-                   payloadsize;
-
-                mCompressFlag = 0;
-
-                byte[] TempBuffer = new byte[PacketLength];
-
-                byte[] byteslegnth = BitConverter.GetBytes((Int32)PacketLength);
-                Buffer.BlockCopy(byteslegnth, 0, TempBuffer, 0, sizeof(Int32));
-
-                byte[] bytesProtocol = BitConverter.GetBytes((Int16)protocol);
-                Buffer.BlockCopy(bytesProtocol, 0, TempBuffer, sizeof(Int32), sizeof(Int16));
-
-                TempBuffer[sizeof(Int32) + sizeof(Int16) + sizeof(Int16) + sizeof(Int32)] = (byte)mCompressFlag;
-
-                Buffer.BlockCopy(packet, 0, TempBuffer, sizeof(Int32) + sizeof(Int16) + sizeof(Int16) + sizeof(Int32) + sizeof(byte) + sizeof(long), payloadsize);
-
-                try
-                {
-                    lock (m_SendLock)
-                    {
-                        var s = socket;
-                        if (s != null) s.Send(TempBuffer);
-                    }
-                }
-                catch (ObjectDisposedException)
-                {
-                    return false;
-                }
-                catch (SocketException e)
-                {
-                    // 10035 == WSAEWOULDBLOCK
-                    if (!e.NativeErrorCode.Equals(10035))
-                        Console.Write("Disconnected: error code :" + e.NativeErrorCode + "(" + e.Message + ")");
-                }
-
-                TempBuffer = byteslegnth = bytesProtocol = null;
-
-            }
-
-            packet = null;
-
-            return true;
         }
     }
 }

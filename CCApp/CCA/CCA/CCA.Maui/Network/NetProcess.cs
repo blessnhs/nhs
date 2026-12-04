@@ -30,29 +30,56 @@ namespace CCA
         public static volatile string ServerIp;
 
         private static uint frontAttempt = (uint)Random.Shared.Next();
-        private static DateTime check_time = new DateTime();
+        private static long nextConnectAttempt;
+        private static long loginDeadline;
+        private static int reconnectFailures;
 
         private static DateTime notice_time = new DateTime();
 
         static public void start()
         {
-            if (check_time < DateTime.UtcNow)
+            long now = Environment.TickCount64;
+            if (client.socket?.Connected == true)
             {
-                check_time = DateTime.UtcNow.AddSeconds(Random.Shared.Next(8, 17));
-                if (client.socket?.Connected != true || !User.LoginSuccess)
+                if (!User.LoginSuccess && now >= loginDeadline)
                 {
-                    var addresses = Dns.GetHostAddresses(ServerHost, System.Net.Sockets.AddressFamily.InterNetwork);
-                    if (addresses.Length != 0)
-                    {
-                        Array.Sort(addresses, (left, right) =>
-                            string.CompareOrdinal(left.ToString(), right.ToString()));
-                        var ip = addresses[(int)(frontAttempt++ % (uint)addresses.Length)].ToString();
-                        client.StartClient3(ip, ServerPort);
-                        if (client.socket?.Connected == true)
-                            check_time = DateTime.UtcNow.AddSeconds(Random.Shared.Next(45, 61));
-                    }
+                    System.Diagnostics.Trace.TraceWarning("Front login response timed out.");
+                    client.ClearSocket();
                 }
             }
+
+            if (client.socket?.Connected != true)
+            {
+                User.LoginSuccess = false;
+                if (now < nextConnectAttempt)
+                    return;
+
+                int delay = 1000 << Math.Min(reconnectFailures, 4);
+                reconnectFailures = Math.Min(reconnectFailures + 1, 4);
+                nextConnectAttempt = now + delay + Random.Shared.Next(0, 500);
+                try
+                {
+                    var addresses = Dns.GetHostAddresses(ServerHost, System.Net.Sockets.AddressFamily.InterNetwork);
+                    if (addresses.Length == 0)
+                        return;
+
+                    Array.Sort(addresses, (left, right) => string.CompareOrdinal(left.ToString(), right.ToString()));
+                    var ip = addresses[(int)(frontAttempt++ % (uint)addresses.Length)].ToString();
+                    if (!client.StartClient3(ip, ServerPort))
+                        return;
+
+                    loginDeadline = Environment.TickCount64 + 30000;
+                }
+                catch (System.Net.Sockets.SocketException ex)
+                {
+                    System.Diagnostics.Trace.TraceWarning("Front DNS lookup failed: {0}", ex.SocketErrorCode);
+                    return;
+                }
+            }
+
+            if (!User.LoginSuccess)
+                return;
+
             if (notice_time < DateTime.Now)
             {
 
@@ -146,11 +173,12 @@ namespace CCA
         static public void Loop()
         {
 
-            if (client.socket == null || client.socket.Connected == false)
+            var connection = client.socket;
+            if (connection?.Connected != true)
                 return;
 
             CompletePacket data;
-            while (client.PacketQueue.TryDequeue(out data) == true)
+            while (ReferenceEquals(connection, client.socket) && client.PacketQueue.TryDequeue(out data))
             {
                 if (data == null) return;
 
@@ -224,7 +252,14 @@ namespace CCA
                                     DirectServer.DropAll();
                                     UdpLink.DropAllSenders();
 
+                                    reconnectFailures = 0;
+                                    nextConnectAttempt = 0;
                                     User.LoginSuccess = true;
+                                }
+                                else
+                                {
+                                    User.DBId = 0;
+                                    client.ClearSocket();
                                 }
                             }
                             break;
@@ -244,6 +279,8 @@ namespace CCA
                                          _ = PopupNavigation.Instance.PopAllAsync();
                                     });
 
+                                    reconnectFailures = 0;
+                                    nextConnectAttempt = 0;
                                     User.LoginSuccess = true;
 
                                     User.DBId = res.VarIndex;
@@ -525,23 +562,12 @@ namespace CCA
             data = null;
         }
 
-        static public void SendVersion()
+        static public bool SendVersion()
         {
-            if (client == null || client.socket == null || client.socket.Connected == false)
-                return;
-
-            VERSION_REQ person = new VERSION_REQ
-            {
-            };
-            using (MemoryStream stream = new MemoryStream())
-            {
-                person.WriteTo(stream);
-
-                client.WritePacket((int)PROTOCOL.IdPktVersionReq, stream.ToArray(), stream.ToArray().Length);
-            }
+            var payload = new VERSION_REQ().ToByteArray();
+            return client.WritePacket((int)PROTOCOL.IdPktVersionReq, payload, payload.Length);
         }
 
-       
 
         static public void SendMachineStatus(int battery)
         {
