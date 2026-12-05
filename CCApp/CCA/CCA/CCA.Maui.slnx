@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="CCA.Maui/CCA.Maui.csproj">
+    <Deploy Solution="Debug|*" />
+  </Project>
+</Solution>

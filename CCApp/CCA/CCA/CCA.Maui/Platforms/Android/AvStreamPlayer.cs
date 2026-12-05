@@ -35,11 +35,96 @@ namespace CCA.Droid
         /// (width, height, rotation) 이 바뀌면 호출 (영상 스레드에서 호출됨)
         public event Action<int, int, int> FormatChanged;
 
+        /// 녹화 중 해상도/설정 변경 또는 오류로 자동 종료될 때 호출
+        public event Action<RecordingResult> RecordingStoppedUnexpectedly;
+
         public int VideoWidth { get; private set; }
         public int VideoHeight { get; private set; }
         public int VideoRotation { get; private set; }
         public long FramesRendered;
         public long FramesDropped;
+
+        readonly object recordLock = new object();
+        AvStreamRecorder activeRecorder;
+        byte[] latestVideoCsd;
+        byte[] latestAudioCsd;
+        int latestSampleRate = 44100;
+        int latestChannels = 1;
+
+        public bool IsRecording
+        {
+            get
+            {
+                lock (recordLock)
+                    return activeRecorder != null && activeRecorder.IsActive;
+            }
+        }
+
+        public DateTime? RecordingStartedAtUtc
+        {
+            get
+            {
+                lock (recordLock)
+                    return activeRecorder != null && activeRecorder.IsActive ? activeRecorder.StartedAtUtc : null;
+            }
+        }
+
+        public bool StartRecording(Android.Content.Context context, int userRotation, out string error)
+        {
+            error = null;
+            lock (recordLock)
+            {
+                if (activeRecorder != null && activeRecorder.IsActive)
+                    return true;
+
+                if (VideoWidth <= 0 || VideoHeight <= 0 || latestVideoCsd == null)
+                {
+                    error = "영상 수신 후 저장할 수 있습니다.";
+                    return false;
+                }
+
+                try
+                {
+                    int totalRotation = ((VideoRotation + userRotation) % 360 + 360) % 360;
+                    var rec = new AvStreamRecorder(
+                        context,
+                        VideoWidth,
+                        VideoHeight,
+                        totalRotation,
+                        latestVideoCsd,
+                        latestAudioCsd,
+                        latestSampleRate,
+                        latestChannels);
+                    rec.StoppedUnexpectedly += result =>
+                    {
+                        lock (recordLock)
+                        {
+                            if (ReferenceEquals(activeRecorder, rec))
+                                activeRecorder = null;
+                        }
+                        RecordingStoppedUnexpectedly?.Invoke(result);
+                    };
+                    activeRecorder = rec;
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    error = $"저장 시작 실패: {ex.Message}";
+                    return false;
+                }
+            }
+        }
+
+        public RecordingResult StopRecording()
+        {
+            AvStreamRecorder rec;
+            lock (recordLock)
+            {
+                rec = activeRecorder;
+                activeRecorder = null;
+            }
+            return rec?.Stop();
+        }
 
         Surface surface;
         volatile bool running;
@@ -75,6 +160,7 @@ namespace CCA.Droid
 
         public void Stop()
         {
+            StopRecording();
             if (!running)
                 return;
             running = false;
@@ -154,13 +240,36 @@ namespace CCA.Droid
                             VideoWidth = frame.VarWidth;
                             VideoHeight = frame.VarHeight;
                             VideoRotation = frame.VarRotation;
+                            AvStreamRecorder fmtRec;
+                            lock (recordLock) fmtRec = activeRecorder;
+                            fmtRec?.OnVideoFormat(VideoWidth, VideoHeight);
                             try { FormatChanged?.Invoke(VideoWidth, VideoHeight, VideoRotation); } catch { }
                         }
+
+                        AvStreamRecorder rec;
+                        lock (recordLock) rec = activeRecorder;
 
                         foreach (var s in frame.VarSamples)
                         {
                             if (s.VarKind == 1)
                             {
+                                if ((s.VarFlags & FLAG_CONFIG) != 0)
+                                {
+                                    byte[] acsd = s.VarData.ToByteArray();
+                                    int sr = 44100, ch = 1;
+                                    ParseAudioSpecificConfig(acsd, ref sr, ref ch);
+                                    lock (recordLock)
+                                    {
+                                        latestAudioCsd = acsd;
+                                        latestSampleRate = sr;
+                                        latestChannels = ch;
+                                    }
+                                    rec?.OnAudioConfig(acsd, sr, ch);
+                                }
+                                else
+                                {
+                                    rec?.OnSample(s);
+                                }
                                 audioIn.Enqueue(s);
                                 continue;
                             }
@@ -168,6 +277,8 @@ namespace CCA.Droid
                             if ((s.VarFlags & FLAG_CONFIG) != 0)
                             {
                                 byte[] csd = s.VarData.ToByteArray();
+                                lock (recordLock) latestVideoCsd = csd;
+                                rec?.OnVideoConfig(csd);
                                 if (videoCsd == null || !SameBytes(videoCsd, csd))
                                 {
                                     // 카메라 전환/재시작 → 디코더 새로
@@ -180,6 +291,8 @@ namespace CCA.Droid
                                 }
                                 continue;
                             }
+
+                            rec?.OnSample(s);
 
                             // 카메라 재시작/전환 등으로 pts 가 크게 튀면 버퍼를 비우고 다음 키프레임부터
                             if (lastVideoPts != long.MinValue && Math.Abs(s.VarPts - lastVideoPts) > DiscontinuityUs)
@@ -552,7 +665,7 @@ namespace CCA.Droid
         }
 
         // Annex-B (00 00 01 / 00 00 00 01) 을 NAL 단위로 자른다. 시작코드 포함
-        static List<byte[]> SplitAnnexB(byte[] data)
+        internal static List<byte[]> SplitAnnexB(byte[] data)
         {
             var starts = new List<int>();
             for (int i = 0; i + 3 <= data.Length; i++)

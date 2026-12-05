@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Xaml;
 using CCA.Navigation;
+using DependencyHelper;
 using System.IO;
 
 namespace CCA.Page
@@ -40,6 +41,57 @@ namespace CCA.Page
                 : "배터리 —";
             string route = DirectViewer.Active ? "직접 연결" : UdpLink.ViewerActive ? "UDP 중계" : "HUB 중계";
             ViewerStatus.Text = hasVideo ? $"{width} × {height}  ·  {route}  ·  {battery}" : $"영상 연결 중  ·  {battery}";
+            UpdateRecordButton();
+        }
+
+        internal void OnRecordingEndedUnexpectedly(CCA.Droid.RecordingResult result)
+        {
+            UpdateRecordButton();
+            NotifyRecordingResult(result);
+        }
+
+        private void UpdateRecordButton()
+        {
+            var started = playback.RecordingStartedAtUtc;
+            if (started.HasValue)
+            {
+                var elapsed = DateTime.UtcNow - started.Value;
+                if (elapsed < TimeSpan.Zero)
+                    elapsed = TimeSpan.Zero;
+                string timeText = elapsed.TotalHours >= 1
+                    ? $"{(int)elapsed.TotalHours:D2}:{elapsed:mm\\:ss}"
+                    : $"{elapsed:mm\\:ss}";
+                RecordButton.Text = $"● {timeText}  저장 종료";
+                RecordButton.BackgroundColor = Color.FromArgb("#B91C1C");
+                RecordButton.TextColor = Colors.White;
+            }
+            else
+            {
+                RecordButton.Text = "저장 시작";
+                RecordButton.ClearValue(Button.BackgroundColorProperty);
+                RecordButton.ClearValue(Button.TextColorProperty);
+            }
+        }
+
+        private void StopRecordingAndNotify()
+        {
+            if (!playback.IsRecording)
+                return;
+            var result = playback.StopRecording();
+            UpdateRecordButton();
+            NotifyRecordingResult(result);
+        }
+
+        private static void NotifyRecordingResult(CCA.Droid.RecordingResult result)
+        {
+            if (result == null)
+                return;
+            string message = result.Saved
+                ? (string.IsNullOrEmpty(result.ErrorMessage)
+                    ? $"저장 완료: {result.DisplayPath}"
+                    : $"{result.ErrorMessage} ({result.DisplayPath})")
+                : (result.ErrorMessage ?? "저장된 영상이 없습니다.");
+            DependencyService.Get<MethodExt>()?.ShowToast(message);
         }
 
         private void OnControl(object sender, EventArgs e)
@@ -49,6 +101,23 @@ namespace CCA.Page
 
             switch (command)
             {
+                case "record":
+                    if (playback.IsRecording)
+                    {
+                        StopRecordingAndNotify();
+                    }
+                    else
+                    {
+                        if (playback.StartRecording(out string error))
+                        {
+                            UpdateRecordButton();
+                        }
+                        else if (!string.IsNullOrEmpty(error))
+                        {
+                            DependencyService.Get<MethodExt>()?.ShowToast(error);
+                        }
+                    }
+                    break;
                 case "mic":
                     NetProcess.SendCameraControl(MachinId, PlayerId, CameraControlType.Mic);
                     micOn = !micOn;
@@ -88,6 +157,7 @@ namespace CCA.Page
         {
             base.OnDisappearing();
 
+            StopRecordingAndNotify();
             DirectViewer.Close();
             UdpLink.CloseViewer();
             NetProcess.SendStopStream();

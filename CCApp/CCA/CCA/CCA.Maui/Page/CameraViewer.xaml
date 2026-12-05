@@ -13,6 +13,7 @@
             <Grid x:Name="PlaybackHost" IsClippedToBounds="True" />
         </Border>
         <VerticalStackLayout Grid.Row="2" Spacing="8">
+            <Button x:Name="RecordButton" Text="저장 시작" CommandParameter="record" Clicked="OnControl" Style="{StaticResource MediaButton}" />
             <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
                 <Button x:Name="MicButton" Text="마이크 켜짐" CommandParameter="mic" Clicked="OnControl" Style="{StaticResource MediaButton}" />
                 <Button Grid.Column="1" Text="전환" SemanticProperties.Description="원격 카메라 전환" CommandParameter="switch" Clicked="OnControl" Style="{StaticResource MediaButton}" />

@@ -17,6 +17,7 @@ namespace FullCameraApp.Droid
             SetupUserInterface();
             SetUpPlayTask();
             player.FormatChanged += (w, h, r) => MainThread.BeginInvokeOnMainThread(UpdateVideoTransform);
+            player.RecordingStoppedUnexpectedly += result => MainThread.BeginInvokeOnMainThread(() => page.OnRecordingEndedUnexpectedly(result));
         }
 
         // H.264 + AAC 재생
@@ -47,6 +48,19 @@ namespace FullCameraApp.Droid
         {
             rotation = (rotation + degrees) % 360;
             UpdateVideoTransform();
+        }
+
+        internal bool IsRecording => player.IsRecording;
+        internal DateTime? RecordingStartedAtUtc => player.RecordingStartedAtUtc;
+
+        internal bool StartRecording(out string error)
+        {
+            return player.StartRecording(Context, rotation, out error);
+        }
+
+        internal RecordingResult StopRecording()
+        {
+            return player.StopRecording();
         }
 
         private void SetUpPlayTask()
