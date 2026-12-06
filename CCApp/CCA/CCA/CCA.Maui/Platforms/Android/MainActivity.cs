@@ -201,9 +201,16 @@ namespace CCA.Droid
                     Interlocked.Exchange(ref googleTokenExpiry, 0);
                     NetProcess.client.ClearSocket();
 
-                    var clearCallback = new CredentialCallback();
-                    manager.ClearCredentialStateAsync(new ClearCredentialStateRequest(), cancellation, executor, clearCallback);
-                    await clearCallback.Completion.WaitAsync(lifetime.Token);
+                    try
+                    {
+                        var clearCallback = new CredentialCallback();
+                        manager.ClearCredentialStateAsync(new ClearCredentialStateRequest(), cancellation, executor, clearCallback);
+                        await clearCallback.Completion.WaitAsync(lifetime.Token);
+                    }
+                    catch (Exception clearEx)
+                    {
+                        Android.Util.Log.Warn("CCA.GoogleSignIn", $"ClearCredentialState ignored: {clearEx.Message}");
+                    }
                 }
 
                 if (cancellation.IsCanceled)
@@ -216,13 +223,25 @@ namespace CCA.Droid
                         .SetAutoSelectEnabled(true)
                         .Build()
                     : new GetSignInWithGoogleOption.Builder(GoogleWebClientId).Build();
-                var request = new GetCredentialRequest.Builder()
-                    .AddCredentialOption(option)
-                    .Build();
-                var callback = new CredentialCallback();
-                manager.GetCredentialAsync(this, request, cancellation, executor, callback);
 
-                if (await callback.Completion.WaitAsync(lifetime.Token) is not GetCredentialResponse response ||
+                Java.Lang.Object rawResponse;
+                try
+                {
+                    rawResponse = await RequestGoogleCredentialAsync(manager, executor, option, cancellation, lifetime.Token);
+                }
+                catch (System.OperationCanceledException ex) when (!refresh &&
+                    ex.Message.Contains("Account reauth failed", StringComparison.OrdinalIgnoreCase))
+                {
+                    Android.Util.Log.Warn("CCA.GoogleSignIn", "SIWG returned [16] Account reauth failed; retrying with GetGoogleIdOption.");
+                    var fallbackOption = new GetGoogleIdOption.Builder()
+                        .SetServerClientId(GoogleWebClientId)
+                        .SetFilterByAuthorizedAccounts(false)
+                        .SetAutoSelectEnabled(false)
+                        .Build();
+                    rawResponse = await RequestGoogleCredentialAsync(manager, executor, fallbackOption, cancellation, lifetime.Token);
+                }
+
+                if (rawResponse is not GetCredentialResponse response ||
                     response.Credential is not CustomCredential credential ||
                     credential.Type != GoogleIdTokenCredential.TypeGoogleIdTokenCredential)
                 {
@@ -268,6 +287,21 @@ namespace CCA.Droid
                     User.isSwitching = false;
                 signInCancellation = null;
             }
+        }
+
+        private Task<Java.Lang.Object> RequestGoogleCredentialAsync(
+            ICredentialManager manager,
+            Java.Util.Concurrent.IExecutor executor,
+            CredentialOption option,
+            CancellationSignal cancellation,
+            CancellationToken token)
+        {
+            var request = new GetCredentialRequest.Builder()
+                .AddCredentialOption(option)
+                .Build();
+            var callback = new CredentialCallback();
+            manager.GetCredentialAsync(this, request, cancellation, executor, callback);
+            return callback.Completion.WaitAsync(token);
         }
 
         // Credential Manager's Id is the email. HUB login still expects the Google subject.

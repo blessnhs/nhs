@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:nav="clr-namespace:CCA.Navigation"
+               x:Class="CCA.Page.PremiumPage"
+               BackgroundColor="{StaticResource Canvas}"
+               SafeAreaEdges="All">
+    <ScrollView>
+        <VerticalStackLayout Padding="22,28,22,32" Spacing="18" MaximumWidthRequest="560">
+            <Label Text="요금제 안내" Style="{StaticResource PageTitle}" />
+
+            <Border x:Name="StatusCard" StrokeThickness="0" StrokeShape="RoundRectangle 22" BackgroundColor="#153F37" Padding="20">
+                <VerticalStackLayout Spacing="6">
+                    <Label x:Name="CurrentPlanLabel" Text="현재 플랜 · 무료 (Free)" FontSize="20" FontAttributes="Bold" TextColor="White" />
+                    <Label x:Name="CurrentPlanDetailLabel" Text="카메라 최대 1대 · 1회 최대 30분 · SD (640×480)" FontSize="14" TextColor="#CBEADF" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="무료 vs 프리미엄 비교" Style="{StaticResource BodyText}" FontAttributes="Bold" FontSize="17" />
+                    <BoxView HeightRequest="1" Color="{StaticResource Line}" />
+
+                    <Grid ColumnDefinitions="1.1*,1*,1.1*" ColumnSpacing="8">
+                        <Label Text="기능" Style="{StaticResource DetailText}" FontAttributes="Bold" />
+                        <Label Grid.Column="1" Text="무료" Style="{StaticResource DetailText}" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                        <Label Grid.Column="2" Text="프리미엄" TextColor="{StaticResource Accent}" FontSize="14" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                    </Grid>
+                    <BoxView HeightRequest="1" Color="{StaticResource Line}" />
+
+                    <Grid ColumnDefinitions="1.1*,1*,1.1*" ColumnSpacing="8">
+                        <Label Text="등록 카메라" Style="{StaticResource BodyText}" />
+                        <Label Grid.Column="1" Text="최대 1대" Style="{StaticResource DetailText}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                        <Label Grid.Column="2" Text="최대 5대" TextColor="{StaticResource Accent}" FontSize="14" FontAttributes="Bold" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                    </Grid>
+
+                    <Grid ColumnDefinitions="1.1*,1*,1.1*" ColumnSpacing="8">
+                        <Label Text="송출 시간" Style="{StaticResource BodyText}" />
+                        <Label Grid.Column="1" Text="1회 30분" Style="{StaticResource DetailText}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                        <Label Grid.Column="2" Text="무제한" TextColor="{StaticResource Accent}" FontSize="14" FontAttributes="Bold" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                    </Grid>
+
+                    <Grid ColumnDefinitions="1.1*,1*,1.1*" ColumnSpacing="8">
+                        <Label Text="영상 화질" Style="{StaticResource BodyText}" />
+                        <Label Grid.Column="1" Text="SD 640×480" Style="{StaticResource DetailText}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                        <Label Grid.Column="2" Text="HD 1280×720" TextColor="{StaticResource Accent}" FontSize="14" FontAttributes="Bold" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                    </Grid>
+
+                    <Grid ColumnDefinitions="1.1*,1*,1.1*" ColumnSpacing="8">
+                        <Label Text="양방향 음성" Style="{StaticResource BodyText}" />
+                        <Label Grid.Column="1" Text="미지원" Style="{StaticResource DetailText}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                        <Label Grid.Column="2" Text="지원 (말하기)" TextColor="{StaticResource Accent}" FontSize="14" FontAttributes="Bold" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                    </Grid>
+
+                    <Grid ColumnDefinitions="1.1*,1*,1.1*" ColumnSpacing="8">
+                        <Label Text="감지 알림" Style="{StaticResource BodyText}" />
+                        <Label Grid.Column="1" Text="미지원" Style="{StaticResource DetailText}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                        <Label Grid.Column="2" Text="움직임 · 소리 푸시" TextColor="{StaticResource Accent}" FontSize="14" FontAttributes="Bold" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                    </Grid>
+
+                    <BoxView HeightRequest="1" Color="{StaticResource Line}" />
+                    <Label x:Name="ProductIdLabel" Style="{StaticResource DetailText}" FontSize="12" />
+                </VerticalStackLayout>
+            </Border>
+
+            <VerticalStackLayout Spacing="10">
+                <Button x:Name="SubscribeButton" Text="프리미엄 구독하기 · 월 4,900원" Clicked="OnSubscribeClicked" Style="{StaticResource PrimaryButton}" />
+                <Button Text="닫기" Clicked="OnCloseClicked" Style="{StaticResource SecondaryButton}" />
+            </VerticalStackLayout>
+        </VerticalStackLayout>
+    </ScrollView>
+</nav:PopupPage>

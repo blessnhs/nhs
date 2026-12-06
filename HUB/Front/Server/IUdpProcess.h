@@ -22,11 +22,12 @@ namespace FrontUdpRelay
 {
 	enum : WORD
 	{
-		UDP_REG = 100,		// 앱 → Front : [u64 token][u8 role 0=카메라 1=시청자]          (1초~5초마다, 연결 유지 겸용)
+		UDP_REG = 100,		// 앱 → Front : [u64 token][u8 role 0=카메라 1=시청자]([u32 localIp4][u16 localPort]) (연결 유지 겸용)
 		UDP_REG_ACK = 101,	// Front → 앱 : [u64 token][u8 role][u8 ok 1=등록됨 0=토큰 모름(아직 ALLOW 전)]
 		UDP_DATA = 102,		// 카메라 → Front → 시청자 : [u64 token][영상 조각...]
 		UDP_CTRL = 103,		// 시청자 → Front → 카메라 : [u64 token][u8 type ...]
 		UDP_BYE = 105,		// 앱 → Front : [u64 token][u8 role]
+		UDP_PEER_INFO = 106,// Front → 앱 : [u64 token][u8 peerRole][u32 extIp4][u16 extPort][u32 localIp4][u16 localPort] (홀펀칭용 상대 주소 교환)
 	};
 
 	// HUB 의 UDP_RELAY_ALLOW 수신 시 (HubProcess)

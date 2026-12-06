@@ -40,7 +40,10 @@ namespace CCA.Page
             string battery = int.TryParse(TargetBatteryLevel, out var level) && level >= 0
                 ? $"배터리 {level}%"
                 : "배터리 —";
-            string route = DirectViewer.Active ? "직접 연결" : UdpLink.ViewerActive ? "UDP 중계" : "HUB 중계";
+            string route = DirectViewer.Active ? "직접 TCP"
+                : UdpLink.ViewerP2pActive ? "P2P UDP"
+                : UdpLink.ViewerActive ? "UDP 중계"
+                : "HUB 중계";
             ViewerStatus.Text = hasVideo ? $"{width} × {height}  ·  {route}  ·  {battery}" : $"영상 연결 중  ·  {battery}";
             UpdateRecordButton();
             UpdateTalkButton();

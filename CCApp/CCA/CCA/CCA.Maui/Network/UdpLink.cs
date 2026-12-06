@@ -9,33 +9,32 @@ using System.Threading;
 namespace CCA
 {
     // =====================================================================
-    // UDP Front 중계 (2026-12-02)
+    // UDP 홀펀칭 P2P 직통 + Front 중계 (2026-12-02, 홀펀칭 추가 2026-12-06)
     //
-    //   카메라 ─UDP─▶ Front(서버 TCP 포트+1 = 20001) ─UDP─▶ 시청자          (HUB 를 거치지 않음)
+    //   전송 우선순위 (시청자마다 독립적으로 결정 — 여러 시청자가 섞여 있어도 동시 지원):
+    //     1. 다이렉트 TCP 소켓 리슨 (DirectLink)
+    //     2. 홀펀칭 P2P UDP        (카메라 ◀──UDP 직통──▶ 시청자, Front 는 STUN/주소 교환만 담당)
+    //     3. Front UDP 중계        (카메라 ─UDP─▶ Front ─UDP─▶ 시청자, 대칭형 NAT 등 홀펀칭 실패 시)
+    //     4. HUB TCP 릴레이        (Front → HUB → Front → CCA, UDP 자체가 막힌 망)
     //
-    //   1. CAMERA_WAKE_UP_RES.var_udp_token (HUB 가 Front 에 미리 허용) 으로 양쪽이 Front 에 REG
-    //   2. 시청자가 등록되면 CTRL_READY 를 보냄 → 카메라가 UDP 로 보내기 시작 (+키프레임)
-    //   3. 시청자는 받는 동안 0.5초마다 CTRL_RECEIVING. 카메라는 3초 동안 못 받으면 HUB 릴레이로 되돌림
-    //   4. 큰 프레임은 1100 바이트 조각으로 나누고 프레임 번호로 다시 합친다.
-    //   [2단계] 5. 조각/프레임이 빠지면 시청자가 CTRL_NACK 로 그 조각만 다시 요청, 카메라는 최근 2초 조각을 보관했다가 재전송
-    //           6. 카메라는 조각을 한꺼번에 쏟지 않고 페이서 스레드로 나눠 보낸다 (키프레임 때 공유기/모바일 버퍼 넘침 방지)
-    //           7. 재전송으로도 못 살리면(250ms) 그 프레임을 건너뛰고 키프레임 요청 (그동안 영상은 버리고 음성만 재생)
-    //
-    //   우선순위: 다이렉트(DirectLink) > UDP 중계(UdpLink) > HUB TCP 릴레이
-    //
-    //   포트 분산: Front 는 UDP 20001~20003 (TCP 포트+1~+3) 을 연다. 세션(토큰)마다 20001 + 토큰 % 3 으로 시작하고
-    //   3초(3번) 안에 등록 확인이 없으면 다음 포트로 바꿔 시도. 등록 후 15초 동안 확인이 끊겨도 다시 돌아가며 시도.
-    //   카메라/시청자가 서로 다른 포트여도 Front 가 각자 들어온 포트로 돌려보내므로 상관없다.
-    //   → 공유기에서 UDP 20001~20003 세 개 모두 포트포워딩
+    //   1. CAMERA_WAKE_UP_RES.var_udp_token (HUB 가 Front 에 미리 허용) 으로 양쪽이 Front 에 UDP_REG 전송
+    //   2. 양쪽 등록이 완료되면 Front 가 UDP_PEER_INFO 로 서로의 공인(+동일 NAT 시 사설) IP:포트를 알려 준다
+    //   3. 양쪽은 상대 주소로 UDP_P2P_PING/PONG 을 주고받아 NAT 구멍을 뚫는다 (Cone ↔ Symmetric 도 학습으로 통과)
+    //      - 양방향 확인이 되면 해당 시청자(토큰)만 P2pActive=true → DATA/CTRL/NACK 를 상대 IP:포트로 직통 전송
+    //      - 홀펀칭이 450ms 안에 안 되거나(대칭형 NAT 등) 도중에 끊기면(2.5초) 그 시청자만 자동으로 Front UDP 중계 사용
+    //      - Front UDP 중계마저 3초 이상 응답이 없으면 그 시청자만 HUB TCP 릴레이로 자동 복귀
+    //   4. 큰 프레임은 1100 바이트 조각으로 나누고 NACK 재전송 + 페이서 + 키프레임 복구를 P2P/중계 공통으로 사용
     //
     //   패킷 = [WORD 전체길이][WORD main][WORD sub=0][DWORD 0] + payload   (Front GSPacketUDP 형식, little-endian)
-    //   payload 앞 8바이트는 토큰. Front 는 등록된 주소끼리만 중계한다 (HUB\Front\Server\IUdpProcess.h)
+    //   payload 앞 8바이트는 항상 토큰(u64). Front 는 등록된 주소끼리만 중계한다 (HUB\Front\Server\IUdpProcess.h)
     // =====================================================================
     public static class UdpLink
     {
         const ushort UDP_REG = 100, UDP_REG_ACK = 101, UDP_DATA = 102, UDP_CTRL = 103, UDP_BYE = 105;
+        const ushort UDP_PEER_INFO = 106, UDP_P2P_PING = 107, UDP_P2P_PONG = 108;
         const byte ROLE_CAMERA = 0, ROLE_VIEWER = 1;
         const byte CTRL_KEYFRAME = 1, CTRL_READY = 2, CTRL_RECEIVING = 3, CTRL_NACK = 4;
+        const byte P2P_FLAG_NONE = 0, P2P_FLAG_VERIFIED = 1, P2P_FLAG_ACK = 2;
         const ushort NACK_ALL = 0xFFFF;                 // 프레임 통째로 빠짐 (조각 수를 모름) → 전부 재전송
 
         const int UdpPortCount = 3;                     // Front GSServer::BeginUDP 가 여는 포트 수 (TCP+1 ~ TCP+3)
@@ -55,6 +54,14 @@ namespace CCA
         static readonly TimeSpan GapWait = TimeSpan.FromMilliseconds(250);  // 빠진 프레임을 기다리는 최대 시간 (재전송 2~3번 기회)
         static readonly TimeSpan KeyReqInterval = TimeSpan.FromMilliseconds(500);
 
+        // P2P 홀펀칭 타이밍
+        static readonly TimeSpan P2pPunchInterval = TimeSpan.FromMilliseconds(200); // 초기 홀펀칭 버스트 간격
+        static readonly TimeSpan P2pKeepAlive = TimeSpan.FromSeconds(1);            // P2P 활성 중 NAT 핀홀 유지
+        static readonly TimeSpan P2pRetryInterval = TimeSpan.FromSeconds(5);        // 중계 중 주기적 홀펀칭 재시도
+        static readonly TimeSpan P2pStale = TimeSpan.FromMilliseconds(2500);        // P2P 끊김 판정 (< SenderStale → Front 중계로 매끄럽게 강등)
+        static readonly TimeSpan P2pStartGrace = TimeSpan.FromMilliseconds(450);    // 시작 직후 P2P 성립을 잠깐 기다린 뒤 중계 시작
+        const int P2pPunchBurstCount = 15;                                          // 200ms × 15 = 3초 집중 펀칭
+
         // NACK (재전송 요청)
         static readonly TimeSpan NackFirstDelay = TimeSpan.FromMilliseconds(40);   // 조각이 이만큼 안 오면 손실 (페이서 간격 ~2ms, 순서 뒤바뀜 여유)
         static readonly TimeSpan NackRetryInterval = TimeSpan.FromMilliseconds(60);
@@ -63,10 +70,10 @@ namespace CCA
         const int HistoryFrames = 48;                    // 카메라가 재전송용으로 보관하는 프레임 수 (24fps 2초)
         const int ResendBudgetBytesPerSec = 256 * 1024;  // 재전송 폭주 방지
 
-        // 페이서: 조각을 이 속도 이하로 나눠 보낸다 (키프레임 25KB → 약 40ms 에 걸쳐)
+        // 페이서: 조각을 이 속도 이하로 나눠 보낸다 (시청자 수에 비례해 최대 4배까지 확장)
         const int PaceBytesPerSec = 5 * 1000 * 1000 / 8;
         const int PaceBurstBytes = 6 * 1024;
-        const int PaceMaxQueue = 2000;
+        const int PaceMaxQueue = 4000;
 
         // ---------------- 카메라 쪽 (시청자마다 1개) ----------------
         class Sender
@@ -82,6 +89,15 @@ namespace CCA
             public DateTime RetryAfter = DateTime.MinValue;
             public DateTime LastKeyReq = DateTime.MinValue;
             public uint FrameSeq;
+
+            // P2P 홀펀칭 상태 (이 시청자 전용 — 다른 시청자와 독립)
+            public IPEndPoint PeerExtEndpoint;
+            public IPEndPoint PeerLocalEndpoint;
+            public IPEndPoint PeerActiveEndpoint;
+            public bool P2pActive;
+            public DateTime LastP2pRx = DateTime.MinValue;
+            public DateTime LastPunchSent = DateTime.MinValue;
+            public int PunchBurstRemaining;
 
             // 재전송용 보관 (프레임 번호 → 조각 payload)
             public readonly Dictionary<uint, byte[][]> History = new Dictionary<uint, byte[][]>();
@@ -111,12 +127,24 @@ namespace CCA
         class Viewer
         {
             public ulong Token;
+            public DateTime CreatedAt = DateTime.UtcNow;
             public DateTime LastReg = DateTime.MinValue;
             public DateTime Acked = DateTime.MinValue;      // 마지막 등록 확인 시각
             public int RegTries;
             public DateTime LastFeedback = DateTime.MinValue;
             public DateTime LastData = DateTime.MinValue;
+            public DateTime LastDirectData = DateTime.MinValue;
             public DateTime LastKeyReq = DateTime.MinValue;
+
+            // P2P 홀펀칭 상태
+            public IPEndPoint PeerExtEndpoint;
+            public IPEndPoint PeerLocalEndpoint;
+            public IPEndPoint PeerActiveEndpoint;
+            public bool P2pActive;
+            public DateTime LastP2pRx = DateTime.MinValue;
+            public DateTime LastPunchSent = DateTime.MinValue;
+            public int PunchBurstRemaining;
+
             public bool HaveNext;
             public uint NextSeq;
             public DateTime GapSince = DateTime.MinValue;
@@ -134,6 +162,8 @@ namespace CCA
 
         static readonly object sync = new object();
         static readonly Dictionary<ulong, Sender> senders = new Dictionary<ulong, Sender>();
+        static readonly ConcurrentDictionary<ulong, IPEndPoint> p2pSenderEndpoints = new ConcurrentDictionary<ulong, IPEndPoint>();
+        static volatile int activeUdpSenderCount;
         static Viewer viewer;
         static Socket sock;
         static bool threadsStarted;
@@ -141,7 +171,7 @@ namespace CCA
         /// 카메라: 시청자가 UDP 로 붙거나 떨어지거나 키프레임을 요청할 때 → avSender.RequestKeyFrame()
         public static Action KeyFrameNeeded;
 
-        /// 시청자: UDP 로 영상을 받는 중이면 true (HUB 릴레이로 온 프레임은 버린다)
+        /// 시청자: UDP (P2P 직통 또는 Front 중계) 로 영상을 받는 중이면 true (HUB 릴레이로 온 프레임은 버린다)
         public static bool ViewerActive
         {
             get
@@ -151,7 +181,17 @@ namespace CCA
             }
         }
 
-        /// 카메라: UDP 로 보내는 중인 시청자 수 (상태 표시줄 "U1")
+        /// 시청자: 홀펀칭 P2P UDP 직통으로 영상을 받는 중이면 true (Tier 2)
+        public static bool ViewerP2pActive
+        {
+            get
+            {
+                lock (sync)
+                    return viewer != null && viewer.P2pActive && DateTime.UtcNow - viewer.LastDirectData < ViewerActiveWindow;
+            }
+        }
+
+        /// 카메라: UDP (P2P + 중계 합계) 로 보내는 중인 시청자 수
         public static int SendingCount
         {
             get
@@ -160,7 +200,37 @@ namespace CCA
                 {
                     int n = 0;
                     foreach (var s in senders.Values)
-                        if (s.Sending) n++;
+                        if (s.Sending && !DirectServer.HasPeer(s.Viewer)) n++;
+                    return n;
+                }
+            }
+        }
+
+        /// 카메라: 홀펀칭 P2P UDP 직통으로 보내는 중인 시청자 수 (Tier 2)
+        public static int P2pSendingCount
+        {
+            get
+            {
+                lock (sync)
+                {
+                    int n = 0;
+                    foreach (var s in senders.Values)
+                        if (s.Sending && s.P2pActive && !DirectServer.HasPeer(s.Viewer)) n++;
+                    return n;
+                }
+            }
+        }
+
+        /// 카메라: Front UDP 중계로 보내는 중인 시청자 수 (Tier 3)
+        public static int RelaySendingCount
+        {
+            get
+            {
+                lock (sync)
+                {
+                    int n = 0;
+                    foreach (var s in senders.Values)
+                        if (s.Sending && !s.P2pActive && !DirectServer.HasPeer(s.Viewer)) n++;
                     return n;
                 }
             }
@@ -196,11 +266,12 @@ namespace CCA
                 relayEndpoints[token] = endpoint;
                 if (!senders.ContainsKey(token))
                     senders[token] = new Sender { Token = token, Viewer = viewerPlayerId };
+                UpdateActiveSenderCountLocked();
                 EnsureStartedLocked();
             }
         }
 
-        /// 카메라: 이 시청자에게 UDP 로 보내도 되는가 (시청자가 최근에 수신을 확인했는가)
+        /// 카메라: 이 시청자에게 UDP (P2P 또는 Front 중계) 로 보내도 되는가
         public static bool CanSend(long viewerPlayerId)
         {
             bool needKey = false;
@@ -212,12 +283,23 @@ namespace CCA
                     return false;
 
                 var now = DateTime.UtcNow;
+                if (s.P2pActive && now - s.LastP2pRx > P2pStale)
+                {
+                    // P2P 직통 끊김 → 이 시청자만 Front UDP 중계(Tier 3)로 즉시 강등
+                    s.P2pActive = false;
+                    p2pSenderEndpoints.TryRemove(s.Token, out _);
+                    s.SendStart = now;
+                }
+
                 var last = s.LastReceiving > s.SendStart ? s.LastReceiving : s.SendStart;
                 if (now - last > SenderStale)
                 {
-                    // 시청자가 못 받고 있음 → 릴레이로 (릴레이 쪽은 키프레임부터)
+                    // Front UDP 중계도 응답 없음 → 이 시청자만 HUB TCP 릴레이(Tier 4)로 복귀
                     s.Sending = false;
+                    s.P2pActive = false;
+                    p2pSenderEndpoints.TryRemove(s.Token, out _);
                     s.RetryAfter = now + SenderRetryAfter;
+                    UpdateActiveSenderCountLocked();
                     needKey = true;
                 }
                 else
@@ -294,7 +376,7 @@ namespace CCA
             return true;
         }
 
-        // 페이서 스레드: 토큰 버킷으로 PaceBytesPerSec 이하로 나눠 보낸다
+        // 페이서 스레드: 토큰 버킷으로 나눠 보낸다 (시청자마다 P2P 직통 / Front 중계 자동 분기)
         static void PaceLoop()
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -310,8 +392,12 @@ namespace CCA
                     p = paceQueue.Peek();
                 }
 
+                int scale = Math.Max(1, Math.Min(4, activeUdpSenderCount));
+                double rate = (double)PaceBytesPerSec * scale;
+                double maxBurst = (double)PaceBurstBytes * scale;
+
                 long nowTicks = clock.ElapsedTicks;
-                budget = Math.Min(PaceBurstBytes, budget + (nowTicks - lastTicks) * (double)PaceBytesPerSec / System.Diagnostics.Stopwatch.Frequency);
+                budget = Math.Min(maxBurst, budget + (nowTicks - lastTicks) * rate / System.Diagnostics.Stopwatch.Frequency);
                 lastTicks = nowTicks;
                 if (budget < p.Length)
                 {
@@ -325,12 +411,12 @@ namespace CCA
                         paceQueue.Dequeue();
                 }
                 budget -= p.Length;
-                try { SendPacket(UDP_DATA, p); } catch (Exception) { }
+                try { SendDataPacket(p); } catch (Exception) { }
             }
         }
 
         // 카메라: 시청자의 재전송 요청 처리
-        static void HandleNack(ulong token, byte[] buf, int p, int n)
+        static void HandleNack(ulong token, byte[] buf, int p, int n, IPEndPoint fromEp)
         {
             // [token][type][u32 seq][u16 cnt][u16 idx * cnt]
             if (n < p + 8 + 1 + 4 + 2)
@@ -340,6 +426,7 @@ namespace CCA
             if (cnt <= 0 || n < p + 15 + cnt * 2)
                 return;
 
+            bool isDirect = fromEp != null && !IsFrontEndPoint(token, fromEp);
             var resend = new List<byte[]>();
             lock (sync)
             {
@@ -349,6 +436,8 @@ namespace CCA
                     return;
 
                 var now = DateTime.UtcNow;
+                if (isDirect)
+                    s.LastP2pRx = now;
                 if (now - s.ResendWindow >= TimeSpan.FromSeconds(1))
                 {
                     s.ResendWindow = now;
@@ -390,6 +479,7 @@ namespace CCA
                 SendBye(s.Token, ROLE_CAMERA);
                 senders.Remove(s.Token);
                 ForgetPort(s.Token);
+                UpdateActiveSenderCountLocked();
                 if (senders.Count == 0)
                     ClearPaceQueue();
             }
@@ -412,6 +502,8 @@ namespace CCA
                     ForgetPort(t);
                 }
                 senders.Clear();
+                p2pSenderEndpoints.Clear();
+                activeUdpSenderCount = 0;
                 ClearPaceQueue();
             }
         }
@@ -459,6 +551,14 @@ namespace CCA
                 if (s.Viewer == viewerPlayerId)
                     return s;
             return null;
+        }
+
+        static void UpdateActiveSenderCountLocked()
+        {
+            int n = 0;
+            foreach (var s in senders.Values)
+                if (s.Sending) n++;
+            activeUdpSenderCount = n;
         }
 
         static void EnsureStartedLocked()
@@ -525,6 +625,7 @@ namespace CCA
             int dummy;
             portIndex.TryRemove(token, out dummy);
             relayEndpoints.TryRemove(token, out _);
+            p2pSenderEndpoints.TryRemove(token, out _);
         }
 
         static bool IsAcked(DateTime acked, DateTime now)
@@ -537,6 +638,34 @@ namespace CCA
             return relayEndpoints.TryGetValue(token, out var endpoint)
                 ? new IPEndPoint(endpoint.Address, endpoint.Port + PortIndexOf(token))
                 : null;
+        }
+
+        static bool IsFrontEndPoint(ulong token, IPEndPoint ep)
+        {
+            if (ep == null || !relayEndpoints.TryGetValue(token, out var baseEp))
+                return false;
+            return ep.Address.Equals(baseEp.Address) && ep.Port >= baseEp.Port && ep.Port < baseEp.Port + UdpPortCount;
+        }
+
+        static bool EndpointsEqual(IPEndPoint a, IPEndPoint b)
+        {
+            if (ReferenceEquals(a, b))
+                return true;
+            if (a == null || b == null)
+                return false;
+            return a.Port == b.Port && a.Address.Equals(b.Address);
+        }
+
+        static IPEndPoint ParseEndpoint(byte[] buf, int offset)
+        {
+            ushort port = BitConverter.ToUInt16(buf, offset + 4);
+            if (port == 0)
+                return null;
+            if (buf[offset] == 0 && buf[offset + 1] == 0 && buf[offset + 2] == 0 && buf[offset + 3] == 0)
+                return null;
+            var ipBytes = new byte[4];
+            Buffer.BlockCopy(buf, offset, ipBytes, 0, 4);
+            return new IPEndPoint(new IPAddress(ipBytes), port);
         }
 
         static IPEndPoint ResolveRelayEndpoint(string ip, uint port)
@@ -553,14 +682,12 @@ namespace CCA
             return new IPEndPoint(address, (int)port);
         }
 
-        // payload 앞 8바이트(토큰)로 이 세션이 쓰는 Front 포트를 고른다
-        static bool SendPacket(ushort main, byte[] payload)
+        static bool SendPacketTo(IPEndPoint ep, ushort main, byte[] payload, bool resetSocketOnError = false)
         {
-            if (payload == null || payload.Length < 8)
+            if (ep == null || payload == null || payload.Length < 8)
                 return false;
-            var ep = FrontEndPoint(BitConverter.ToUInt64(payload, 0));
             var s = GetSocket();
-            if (ep == null || s == null)
+            if (s == null)
                 return false;
 
             int total = HeaderSize + payload.Length;
@@ -580,11 +707,57 @@ namespace CCA
             {
                 return false;
             }
-            catch (SocketException)
+            catch (SocketException e)
             {
-                ResetSocket(s);     // 망 전환 등 → 다음에 새 소켓 (새 주소로 다시 REG)
+                // P2P 상대 주소가 도달 불가(ICMP unreachable 등)여도 공용 UDP 소켓을 닫지 않는다 (다른 시청자 보호)
+                if (resetSocketOnError &&
+                    e.SocketErrorCode != SocketError.HostUnreachable &&
+                    e.SocketErrorCode != SocketError.NetworkUnreachable &&
+                    e.SocketErrorCode != SocketError.ConnectionReset &&
+                    e.SocketErrorCode != SocketError.WouldBlock &&
+                    e.SocketErrorCode != SocketError.TimedOut)
+                {
+                    ResetSocket(s);     // 망 전환 등 → 다음에 새 소켓 (새 주소로 다시 REG)
+                }
                 return false;
             }
+        }
+
+        // 항상 Front UDP 포트로 전송 (UDP_REG / UDP_BYE)
+        static bool SendPacketToFront(ushort main, byte[] payload)
+        {
+            if (payload == null || payload.Length < 8)
+                return false;
+            return SendPacketTo(FrontEndPoint(BitConverter.ToUInt64(payload, 0)), main, payload, resetSocketOnError: true);
+        }
+
+        // 카메라 → 시청자 UDP_DATA 전송: 해당 시청자(토큰)가 P2P 직통 활성이면 상대 IP:포트로, 아니면 Front 중계로
+        static bool SendDataPacket(byte[] payload)
+        {
+            if (payload == null || payload.Length < 8)
+                return false;
+            ulong token = BitConverter.ToUInt64(payload, 0);
+            IPEndPoint ep;
+            bool isP2p = p2pSenderEndpoints.TryGetValue(token, out ep) && ep != null;
+            if (!isP2p)
+                ep = FrontEndPoint(token);
+            return SendPacketTo(ep, UDP_DATA, payload, resetSocketOnError: !isP2p);
+        }
+
+        // 시청자 → 카메라 UDP_CTRL 전송: P2P 직통 활성이면 카메라 IP:포트로, 아니면 Front 중계로
+        static bool SendCtrlPacket(byte[] payload)
+        {
+            if (payload == null || payload.Length < 8)
+                return false;
+            ulong token = BitConverter.ToUInt64(payload, 0);
+            IPEndPoint ep = null;
+            lock (sync)
+            {
+                if (viewer != null && viewer.Token == token && viewer.P2pActive && viewer.PeerActiveEndpoint != null)
+                    ep = viewer.PeerActiveEndpoint;
+            }
+            bool isP2p = ep != null;
+            return SendPacketTo(isP2p ? ep : FrontEndPoint(token), UDP_CTRL, payload, resetSocketOnError: !isP2p);
         }
 
         static byte[] TokenRole(ulong token, byte b)
@@ -595,10 +768,58 @@ namespace CCA
             return p;
         }
 
-        static void SendBye(ulong token, byte role) { SendPacket(UDP_BYE, TokenRole(token, role)); }
-        static void SendCtrl(ulong token, byte type) { SendPacket(UDP_CTRL, TokenRole(token, type)); }
+        // UDP_REG: [u64 token][u8 role][u32 localIp4][u16 localPort] (15바이트)
+        static byte[] BuildRegPayload(ulong token, byte role)
+        {
+            var p = new byte[15];
+            Buffer.BlockCopy(BitConverter.GetBytes(token), 0, p, 0, 8);
+            p[8] = role;
+            try
+            {
+                var udpSock = GetSocket();
+                if (udpSock?.LocalEndPoint is IPEndPoint udpLocal && udpLocal.Port > 0 &&
+                    NetProcess.client?.socket?.LocalEndPoint is IPEndPoint tcpLocal &&
+                    tcpLocal.AddressFamily == AddressFamily.InterNetwork)
+                {
+                    var ipBytes = tcpLocal.Address.GetAddressBytes();
+                    if (ipBytes.Length == 4)
+                    {
+                        Buffer.BlockCopy(ipBytes, 0, p, 9, 4);
+                        Buffer.BlockCopy(BitConverter.GetBytes((ushort)udpLocal.Port), 0, p, 13, 2);
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return p;
+        }
 
-        // ---------------- 주기 작업: 등록 / 연결 유지 / 시청자 피드백 / 빠진 프레임 처리 ----------------
+        static byte[] BuildP2pPayload(ulong token, byte role, byte flags)
+        {
+            var p = new byte[10];
+            Buffer.BlockCopy(BitConverter.GetBytes(token), 0, p, 0, 8);
+            p[8] = role;
+            p[9] = flags;
+            return p;
+        }
+
+        static void AddPunchTargets(List<KeyValuePair<IPEndPoint, byte[]>> list, ulong token, byte role, byte flags,
+            IPEndPoint extEp, IPEndPoint localEp, IPEndPoint activeEp)
+        {
+            var payload = BuildP2pPayload(token, role, flags);
+            if (extEp != null)
+                list.Add(new KeyValuePair<IPEndPoint, byte[]>(extEp, payload));
+            if (localEp != null && !EndpointsEqual(localEp, extEp))
+                list.Add(new KeyValuePair<IPEndPoint, byte[]>(localEp, payload));
+            if (activeEp != null && !EndpointsEqual(activeEp, extEp) && !EndpointsEqual(activeEp, localEp))
+                list.Add(new KeyValuePair<IPEndPoint, byte[]>(activeEp, payload));
+        }
+
+        static void SendBye(ulong token, byte role) { SendPacketToFront(UDP_BYE, TokenRole(token, role)); }
+        static void SendCtrl(ulong token, byte type) { SendCtrlPacket(TokenRole(token, type)); }
+
+        // ---------------- 주기 작업: 등록 / P2P 홀펀칭 / 연결 유지 / 시청자 피드백 / 빠진 프레임 처리 ----------------
         static void TickLoop()
         {
             while (true)
@@ -607,6 +828,7 @@ namespace CCA
                 {
                     var now = DateTime.UtcNow;
                     var regs = new List<KeyValuePair<ulong, byte>>();
+                    var p2pPings = new List<KeyValuePair<IPEndPoint, byte[]>>();
                     var ctrls = new List<KeyValuePair<ulong, byte>>();
                     List<byte[]> deliver = null;
                     List<byte[]> nacks = null;
@@ -631,6 +853,45 @@ namespace CCA
                                 }
                                 regs.Add(new KeyValuePair<ulong, byte>(s.Token, ROLE_CAMERA));
                             }
+
+                            // 이 시청자가 P2P 직통 중인데 2.5초간 직접 응답이 없으면 Front UDP 중계(Tier 3)로 즉시 강등
+                            if (s.P2pActive && now - s.LastP2pRx > P2pStale)
+                            {
+                                s.P2pActive = false;
+                                p2pSenderEndpoints.TryRemove(s.Token, out _);
+                                if (s.Sending)
+                                    s.SendStart = now;
+                            }
+
+                            // Tier 1(다이렉트 TCP)로 이미 연결된 시청자는 UDP 홀펀칭 불필요
+                            if (!DirectServer.HasPeer(s.Viewer))
+                            {
+                                if (s.P2pActive && s.PeerActiveEndpoint != null)
+                                {
+                                    if (now - s.LastPunchSent >= P2pKeepAlive)
+                                    {
+                                        s.LastPunchSent = now;
+                                        p2pPings.Add(new KeyValuePair<IPEndPoint, byte[]>(
+                                            s.PeerActiveEndpoint,
+                                            BuildP2pPayload(s.Token, ROLE_CAMERA, P2P_FLAG_VERIFIED)));
+                                    }
+                                }
+                                else if (s.PeerExtEndpoint != null || s.PeerLocalEndpoint != null)
+                                {
+                                    var punchInterval = s.PunchBurstRemaining > 0 ? P2pPunchInterval : P2pRetryInterval;
+                                    if (now - s.LastPunchSent >= punchInterval)
+                                    {
+                                        s.LastPunchSent = now;
+                                        if (s.PunchBurstRemaining > 0)
+                                            s.PunchBurstRemaining--;
+                                        byte flags = (s.LastP2pRx != DateTime.MinValue && now - s.LastP2pRx < P2pStale)
+                                            ? P2P_FLAG_VERIFIED
+                                            : P2P_FLAG_NONE;
+                                        AddPunchTargets(p2pPings, s.Token, ROLE_CAMERA, flags,
+                                            s.PeerExtEndpoint, s.PeerLocalEndpoint, s.PeerActiveEndpoint);
+                                    }
+                                }
+                            }
                         }
 
                         var v = viewer;
@@ -652,12 +913,51 @@ namespace CCA
                                 regs.Add(new KeyValuePair<ulong, byte>(v.Token, ROLE_VIEWER));
                             }
 
-                            // 다이렉트로 받는 중이면 UDP 는 등록만 유지 (카메라가 다이렉트를 우선한다)
-                            if (acked && !DirectViewer.Active && now - v.LastFeedback >= FeedbackInterval)
+                            if (DirectViewer.Active)
                             {
-                                v.LastFeedback = now;
-                                bool receiving = now - v.LastData < ViewerActiveWindow;
-                                ctrls.Add(new KeyValuePair<ulong, byte>(v.Token, receiving ? CTRL_RECEIVING : CTRL_READY));
+                                // Tier 1 다이렉트 TCP 활성 중 → UDP 는 등록만 유지 (끊길 때 즉시 대비)
+                                v.P2pActive = false;
+                            }
+                            else
+                            {
+                                if (v.P2pActive && now - v.LastP2pRx > P2pStale)
+                                    v.P2pActive = false;
+
+                                if (v.P2pActive && v.PeerActiveEndpoint != null)
+                                {
+                                    if (now - v.LastPunchSent >= P2pKeepAlive)
+                                    {
+                                        v.LastPunchSent = now;
+                                        p2pPings.Add(new KeyValuePair<IPEndPoint, byte[]>(
+                                            v.PeerActiveEndpoint,
+                                            BuildP2pPayload(v.Token, ROLE_VIEWER, P2P_FLAG_VERIFIED)));
+                                    }
+                                }
+                                else if (v.PeerExtEndpoint != null || v.PeerLocalEndpoint != null)
+                                {
+                                    var punchInterval = v.PunchBurstRemaining > 0 ? P2pPunchInterval : P2pRetryInterval;
+                                    if (now - v.LastPunchSent >= punchInterval)
+                                    {
+                                        v.LastPunchSent = now;
+                                        if (v.PunchBurstRemaining > 0)
+                                            v.PunchBurstRemaining--;
+                                        byte flags = (v.LastP2pRx != DateTime.MinValue && now - v.LastP2pRx < P2pStale)
+                                            ? P2P_FLAG_VERIFIED
+                                            : P2P_FLAG_NONE;
+                                        AddPunchTargets(p2pPings, v.Token, ROLE_VIEWER, flags,
+                                            v.PeerExtEndpoint, v.PeerLocalEndpoint, v.PeerActiveEndpoint);
+                                    }
+                                }
+
+                                // P2P 가 성립했거나 초기 유예(450ms)가 지났으면 피드백 전송 (P2P → 직통, 아니면 Front 중계)
+                                bool readyToFeedback = v.P2pActive ||
+                                    (acked && (v.LastData != DateTime.MinValue || now - v.CreatedAt >= P2pStartGrace));
+                                if (readyToFeedback && now - v.LastFeedback >= FeedbackInterval)
+                                {
+                                    v.LastFeedback = now;
+                                    bool receiving = now - v.LastData < ViewerActiveWindow;
+                                    ctrls.Add(new KeyValuePair<ulong, byte>(v.Token, receiving ? CTRL_RECEIVING : CTRL_READY));
+                                }
                             }
 
                             // 빠진 조각/프레임 재전송 요청
@@ -677,12 +977,14 @@ namespace CCA
                     }
 
                     foreach (var r in regs)
-                        SendPacket(UDP_REG, TokenRole(r.Key, r.Value));
+                        SendPacketToFront(UDP_REG, BuildRegPayload(r.Key, r.Value));
+                    foreach (var ping in p2pPings)
+                        SendPacketTo(ping.Key, UDP_P2P_PING, ping.Value);
                     foreach (var c in ctrls)
                         SendCtrl(c.Key, c.Value);
                     if (nacks != null)
                         foreach (var nk in nacks)
-                            SendPacket(UDP_CTRL, nk);
+                            SendCtrlPacket(nk);
                     if (keyReq && viewerToken != 0)
                         SendCtrl(viewerToken, CTRL_KEYFRAME);
                     Deliver(deliver);
@@ -715,7 +1017,10 @@ namespace CCA
                 }
                 catch (SocketException e)
                 {
-                    if (e.SocketErrorCode != SocketError.TimedOut && e.SocketErrorCode != SocketError.ConnectionReset)
+                    if (e.SocketErrorCode != SocketError.TimedOut &&
+                        e.SocketErrorCode != SocketError.ConnectionReset &&
+                        e.SocketErrorCode != SocketError.HostUnreachable &&
+                        e.SocketErrorCode != SocketError.NetworkUnreachable)
                     {
                         ResetSocket(s);
                         Thread.Sleep(200);
@@ -734,7 +1039,7 @@ namespace CCA
 
                 try
                 {
-                    Handle(buf, n);
+                    Handle(buf, n, from as IPEndPoint);
                 }
                 catch (Exception)
                 {
@@ -742,7 +1047,7 @@ namespace CCA
             }
         }
 
-        static void Handle(byte[] buf, int n)
+        static void Handle(byte[] buf, int n, IPEndPoint fromEp)
         {
             if (n < HeaderSize + 8 || BitConverter.ToUInt16(buf, 0) != n)
                 return;
@@ -777,34 +1082,215 @@ namespace CCA
                     break;
                 }
 
-                case UDP_CTRL:      // 카메라가 받음
+                case UDP_PEER_INFO:     // Front → 앱: 홀펀칭용 상대 주소 전달
+                {
+                    if (n < p + 21 || !IsFrontEndPoint(token, fromEp))
+                        return;
+                    byte peerRole = buf[p + 8];
+                    var extEp = ParseEndpoint(buf, p + 9);
+                    var localEp = ParseEndpoint(buf, p + 15);
+                    if (extEp == null && localEp == null)
+                        return;
+
+                    var immediatePings = new List<KeyValuePair<IPEndPoint, byte[]>>();
+                    lock (sync)
+                    {
+                        if (peerRole == ROLE_VIEWER)
+                        {
+                            if (senders.TryGetValue(token, out var s) && !DirectServer.HasPeer(s.Viewer))
+                            {
+                                bool changed = !EndpointsEqual(s.PeerExtEndpoint, extEp) || !EndpointsEqual(s.PeerLocalEndpoint, localEp);
+                                s.PeerExtEndpoint = extEp;
+                                s.PeerLocalEndpoint = localEp;
+                                if (changed || !s.P2pActive)
+                                {
+                                    s.PunchBurstRemaining = Math.Max(s.PunchBurstRemaining, P2pPunchBurstCount);
+                                    s.LastPunchSent = now;
+                                    byte flags = (s.LastP2pRx != DateTime.MinValue && now - s.LastP2pRx < P2pStale)
+                                        ? P2P_FLAG_VERIFIED
+                                        : P2P_FLAG_NONE;
+                                    AddPunchTargets(immediatePings, token, ROLE_CAMERA, flags, extEp, localEp, s.PeerActiveEndpoint);
+                                }
+                            }
+                        }
+                        else if (peerRole == ROLE_CAMERA && viewer != null && viewer.Token == token && !DirectViewer.Active)
+                        {
+                            bool changed = !EndpointsEqual(viewer.PeerExtEndpoint, extEp) || !EndpointsEqual(viewer.PeerLocalEndpoint, localEp);
+                            viewer.PeerExtEndpoint = extEp;
+                            viewer.PeerLocalEndpoint = localEp;
+                            if (changed || !viewer.P2pActive)
+                            {
+                                viewer.PunchBurstRemaining = Math.Max(viewer.PunchBurstRemaining, P2pPunchBurstCount);
+                                viewer.LastPunchSent = now;
+                                byte flags = (viewer.LastP2pRx != DateTime.MinValue && now - viewer.LastP2pRx < P2pStale)
+                                    ? P2P_FLAG_VERIFIED
+                                    : P2P_FLAG_NONE;
+                                AddPunchTargets(immediatePings, token, ROLE_VIEWER, flags, extEp, localEp, viewer.PeerActiveEndpoint);
+                            }
+                        }
+                    }
+                    foreach (var ping in immediatePings)
+                        SendPacketTo(ping.Key, UDP_P2P_PING, ping.Value);
+                    break;
+                }
+
+                case UDP_P2P_PING:      // 앱 ↔ 앱 직통 홀펀칭/킵얼라이브 요청
+                {
+                    if (n < p + 10 || fromEp == null || IsFrontEndPoint(token, fromEp))
+                        return;
+                    byte senderRole = buf[p + 8];
+                    byte flags = buf[p + 9];
+                    var peerEp = new IPEndPoint(fromEp.Address, fromEp.Port);
+
+                    byte[] pongPayload = null;
+                    bool sendViewerCtrl = false;
+                    byte viewerCtrlType = 0;
+
+                    lock (sync)
+                    {
+                        if (senderRole == ROLE_VIEWER)
+                        {
+                            if (!senders.TryGetValue(token, out var s) || DirectServer.HasPeer(s.Viewer))
+                                return;
+                            s.PeerActiveEndpoint = peerEp;
+                            s.LastP2pRx = now;
+                            if ((flags & P2P_FLAG_VERIFIED) != 0)
+                            {
+                                s.P2pActive = true;
+                                s.PunchBurstRemaining = 0;
+                                p2pSenderEndpoints[token] = peerEp;
+                            }
+                            pongPayload = BuildP2pPayload(token, ROLE_CAMERA, P2P_FLAG_VERIFIED);
+                        }
+                        else if (senderRole == ROLE_CAMERA)
+                        {
+                            if (viewer == null || viewer.Token != token || DirectViewer.Active)
+                                return;
+                            bool wasActive = viewer.P2pActive;
+                            viewer.PeerActiveEndpoint = peerEp;
+                            viewer.LastP2pRx = now;
+                            if ((flags & P2P_FLAG_VERIFIED) != 0)
+                            {
+                                viewer.P2pActive = true;
+                                viewer.PunchBurstRemaining = 0;
+                                if (!wasActive)
+                                {
+                                    viewer.LastFeedback = now;
+                                    sendViewerCtrl = true;
+                                    viewerCtrlType = now - viewer.LastData < ViewerActiveWindow ? CTRL_RECEIVING : CTRL_READY;
+                                }
+                            }
+                            pongPayload = BuildP2pPayload(token, ROLE_VIEWER, P2P_FLAG_VERIFIED);
+                        }
+                    }
+
+                    if (pongPayload != null)
+                        SendPacketTo(peerEp, UDP_P2P_PONG, pongPayload);
+                    if (sendViewerCtrl)
+                        SendPacketTo(peerEp, UDP_CTRL, TokenRole(token, viewerCtrlType));
+                    break;
+                }
+
+                case UDP_P2P_PONG:      // 앱 ↔ 앱 직통 홀펀칭 응답 (양방향 성립 확인)
+                {
+                    if (n < p + 10 || fromEp == null || IsFrontEndPoint(token, fromEp))
+                        return;
+                    byte senderRole = buf[p + 8];
+                    byte flags = buf[p + 9];
+                    var peerEp = new IPEndPoint(fromEp.Address, fromEp.Port);
+
+                    byte[] ackPong = null;
+                    bool sendViewerCtrl = false;
+                    byte viewerCtrlType = 0;
+
+                    lock (sync)
+                    {
+                        if (senderRole == ROLE_VIEWER)
+                        {
+                            if (!senders.TryGetValue(token, out var s) || DirectServer.HasPeer(s.Viewer))
+                                return;
+                            s.PeerActiveEndpoint = peerEp;
+                            s.LastP2pRx = now;
+                            s.P2pActive = true;
+                            s.PunchBurstRemaining = 0;
+                            p2pSenderEndpoints[token] = peerEp;
+                            if (flags == P2P_FLAG_VERIFIED)
+                                ackPong = BuildP2pPayload(token, ROLE_CAMERA, P2P_FLAG_ACK);
+                        }
+                        else if (senderRole == ROLE_CAMERA)
+                        {
+                            if (viewer == null || viewer.Token != token || DirectViewer.Active)
+                                return;
+                            bool wasActive = viewer.P2pActive;
+                            viewer.PeerActiveEndpoint = peerEp;
+                            viewer.LastP2pRx = now;
+                            viewer.P2pActive = true;
+                            viewer.PunchBurstRemaining = 0;
+                            if (flags == P2P_FLAG_VERIFIED)
+                                ackPong = BuildP2pPayload(token, ROLE_VIEWER, P2P_FLAG_ACK);
+                            if (!wasActive)
+                            {
+                                viewer.LastFeedback = now;
+                                sendViewerCtrl = true;
+                                viewerCtrlType = now - viewer.LastData < ViewerActiveWindow ? CTRL_RECEIVING : CTRL_READY;
+                            }
+                        }
+                    }
+
+                    if (ackPong != null)
+                        SendPacketTo(peerEp, UDP_P2P_PONG, ackPong);
+                    if (sendViewerCtrl)
+                        SendPacketTo(peerEp, UDP_CTRL, TokenRole(token, viewerCtrlType));
+                    break;
+                }
+
+                case UDP_CTRL:      // 카메라가 받음 (P2P 직통 또는 Front 중계)
                 {
                     if (n < p + 9)
                         return;
                     byte type = buf[p + 8];
                     if (type == CTRL_NACK)
                     {
-                        HandleNack(token, buf, p, n);
+                        HandleNack(token, buf, p, n, fromEp);
                         return;
                     }
+                    bool isDirect = fromEp != null && !IsFrontEndPoint(token, fromEp);
                     bool needKey = false;
                     lock (sync)
                     {
                         Sender s;
                         if (!senders.TryGetValue(token, out s))
                             return;
+                        if (isDirect)
+                        {
+                            var peerEp = new IPEndPoint(fromEp.Address, fromEp.Port);
+                            s.LastP2pRx = now;
+                            if (s.P2pActive)
+                            {
+                                s.PeerActiveEndpoint = peerEp;
+                                p2pSenderEndpoints[token] = peerEp;
+                            }
+                        }
                         if (type == CTRL_READY)
                         {
                             if (!s.Sending && now >= s.RetryAfter)
                             {
                                 s.Sending = true;
                                 s.SendStart = now;
+                                UpdateActiveSenderCountLocked();
                                 needKey = true;     // UDP 첫 화면을 키프레임부터
                             }
                         }
                         else if (type == CTRL_RECEIVING)
                         {
                             s.LastReceiving = now;
+                            if (!s.Sending && now >= s.RetryAfter)
+                            {
+                                s.Sending = true;
+                                s.SendStart = now;
+                                UpdateActiveSenderCountLocked();
+                                needKey = true;
+                            }
                         }
                         else if (type == CTRL_KEYFRAME)
                         {
@@ -820,7 +1306,7 @@ namespace CCA
                     break;
                 }
 
-                case UDP_DATA:      // 시청자가 받음
+                case UDP_DATA:      // 시청자가 받음 (P2P 직통 또는 Front 중계)
                 {
                     if (n < p + FragHeaderSize)
                         return;
@@ -831,6 +1317,7 @@ namespace CCA
                     if (count == 0 || index >= count || len < 0)
                         return;
 
+                    bool isDirect = fromEp != null && !IsFrontEndPoint(token, fromEp);
                     List<byte[]> deliver;
                     bool keyReq;
                     lock (sync)
@@ -839,6 +1326,17 @@ namespace CCA
                         if (v == null || v.Token != token)
                             return;
                         v.LastData = now;
+                        if (isDirect)
+                        {
+                            v.LastDirectData = now;
+                            v.LastP2pRx = now;
+                            if (!v.P2pActive && !DirectViewer.Active)
+                            {
+                                v.PeerActiveEndpoint = new IPEndPoint(fromEp.Address, fromEp.Port);
+                                v.P2pActive = true;
+                                v.PunchBurstRemaining = 0;
+                            }
+                        }
 
                         if (v.HaveNext && (int)(seq - v.NextSeq) < 0)
                             return;     // 이미 지나간 프레임

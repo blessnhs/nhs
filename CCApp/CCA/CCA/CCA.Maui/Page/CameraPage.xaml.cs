@@ -235,7 +235,7 @@ public partial class CameraPage : PopupPage
         OnControl?.Invoke(command, _ => { });
     }
 
-    internal void UpdateStreamStatus(int viewers, int directPeers, int udpPeers, int width, int height,
+    internal void UpdateStreamStatus(int viewers, int directPeers, int p2pUdpPeers, int udpRelayPeers, int width, int height,
         int bitrate, bool microphoneEnabled, bool alertEnabled, int quality, int battery)
     {
         string tierTag = User.IsPremium ? "HD · 무제한" : $"SD · 최대 {User.MaxStreamMinutes}분";
@@ -244,7 +244,8 @@ public partial class CameraPage : PopupPage
         BatteryLabel.Text = battery >= 0 ? $"배터리 {battery}%" : "배터리 확인 중";
         VideoLabel.Text = viewers == 0 ? $"미리보기 {width} × {height}" :
             $"영상 {width} × {height}  ·  설정 비트레이트 {bitrate / 1000:N0} kbps";
-        RouteLabel.Text = $"직접 연결 {directPeers}  ·  UDP 연결 {udpPeers}";
+        int hubRelayPeers = Math.Max(0, viewers - directPeers - p2pUdpPeers - udpRelayPeers);
+        RouteLabel.Text = $"직접TCP {directPeers} · P2P {p2pUdpPeers} · UDP중계 {udpRelayPeers} · HUB {hubRelayPeers}";
         MicButton.Text = microphoneEnabled ? "마이크 켜짐" : "마이크 꺼짐";
         AlertButton.Text = alertEnabled ? "감지 ON" : "감지 OFF";
         if (alertEnabled)

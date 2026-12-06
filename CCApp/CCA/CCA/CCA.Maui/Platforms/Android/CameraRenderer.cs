@@ -239,7 +239,7 @@ namespace FullCameraApp.Droid
             MainThread.BeginInvokeOnMainThread(() =>
             {
                 if (!isDestroy)
-                    page.UpdateStreamStatus(viewers, DirectServer.PeerCount, UdpLink.SendingCount, width, height,
+                    page.UpdateStreamStatus(viewers, DirectServer.PeerCount, UdpLink.P2pSendingCount, UdpLink.RelaySendingCount, width, height,
                         avSender.Bitrate, avSender.AudioEnabled, detector.Enabled, quality, MainActivity.BatteryLevel);
             });
         }

@@ -182,9 +182,11 @@ namespace CCA
         }
 
         /// 카메라 → 시청자(TargetPlayerId) 로 영상/음성 샘플 묶음 전송. 이미 압축된 데이터라 gzip 안 함
-        ///  - 다이렉트로 붙은 시청자: AV_FRAME_RES 를 직접 (DirectServer)
-        ///  - UDP 로 수신 확인 중인 시청자: AV_FRAME_RES 를 조각내서 Front UDP 중계 (UdpLink)
-        ///  - 나머지 / 전송 실패: 지금처럼 HUB 릴레이 (AV_FRAME_REQ)
+        /// 시청자마다 독립적으로 아래 우선순위로 전송 (여러 시청자가 서로 다른 경로여도 동시 전송):
+        ///  1. 다이렉트 TCP 소켓 리슨 (DirectServer)
+        ///  2. 홀펀칭 P2P UDP 직통 (UdpLink, P2pActive=true)
+        ///  3. Front UDP 중계 (UdpLink, P2pActive=false)
+        ///  4. Front → HUB → Front → CCA TCP 릴레이 (AV_FRAME_REQ)
         static public bool SendAvFrame(System.Collections.Generic.IList<AV_SAMPLE> samples, int width, int height, int rotation)
         {
             long[] targets;

@@ -17,11 +17,56 @@ namespace
 	{
 		std::string Ip;
 		USHORT Port = 0;
+		BYTE LocalIp4[4] = { 0, 0, 0, 0 };	// 앱이 보고한 사설 IPv4 (선택, 같은 NAT 내 홀펀칭 후보)
+		USHORT LocalPort = 0;
 		GSCLIENT_PTR Via;		// 이 앱이 보낸 Front UDP 포트. 같은 포트로 돌려보내야 상대 공유기(NAT)가 받아 준다
 		DWORD LastSeen = 0;
 
 		bool Registered() const { return Port != 0 && Via != NULL; }
 		bool Is(const std::string& ip, int port) const { return Port == port && Ip == ip; }
+	};
+
+	bool ParseIpv4(const std::string& ip, BYTE out[4])
+	{
+		unsigned int a = 0, b = 0, c = 0, d = 0;
+		char extra = 0;
+		if (sscanf_s(ip.c_str(), "%u.%u.%u.%u%c", &a, &b, &c, &d, &extra, 1) != 4)
+			return false;
+		if (a > 255 || b > 255 || c > 255 || d > 255)
+			return false;
+		out[0] = static_cast<BYTE>(a);
+		out[1] = static_cast<BYTE>(b);
+		out[2] = static_cast<BYTE>(c);
+		out[3] = static_cast<BYTE>(d);
+		return true;
+	}
+
+	bool BuildPeerInfo(uint64_t token, BYTE peerRole, const Endpoint& peer, bool includeLocal, BYTE out[21])
+	{
+		BYTE extIp4[4] = { 0, 0, 0, 0 };
+		if (!peer.Registered() || !ParseIpv4(peer.Ip, extIp4))
+			return false;
+
+		memset(out, 0, 21);
+		memcpy(out, &token, sizeof(uint64_t));
+		out[8] = peerRole;
+		memcpy(out + 9, extIp4, 4);
+		memcpy(out + 13, &peer.Port, sizeof(USHORT));
+		if (includeLocal && peer.LocalPort != 0)
+		{
+			memcpy(out + 15, peer.LocalIp4, 4);
+			memcpy(out + 19, &peer.LocalPort, sizeof(USHORT));
+		}
+		return true;
+	}
+
+	struct PeerNotice
+	{
+		bool Valid = false;
+		GSCLIENT_PTR Via;
+		std::string Ip;
+		USHORT Port = 0;
+		BYTE Payload[21] = { 0 };
 	};
 
 	struct Session
@@ -129,6 +174,8 @@ VOID IUdpProcess::Process2(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<G
 	WORD toMain = 0;
 	BYTE ack[sizeof(uint64_t) + 2] = { 0 };
 	bool sendAck = false;
+	PeerNotice noticeSelf;
+	PeerNotice noticePeer;
 
 	{
 		std::lock_guard<std::mutex> g(g_lock);
@@ -157,7 +204,39 @@ VOID IUdpProcess::Process2(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<G
 				e.Port = static_cast<USHORT>(remoteport);
 				e.Via = pClient;
 				e.LastSeen = now;
+				if (len >= sizeof(uint64_t) + 1 + 6)
+				{
+					memcpy(e.LocalIp4, data + sizeof(uint64_t) + 1, 4);
+					memcpy(&e.LocalPort, data + sizeof(uint64_t) + 5, sizeof(USHORT));
+				}
+				else
+				{
+					memset(e.LocalIp4, 0, sizeof(e.LocalIp4));
+					e.LocalPort = 0;
+				}
 				ack[sizeof(uint64_t) + 1] = 1;
+
+				// 양쪽 모두 등록되었으면 서로의 공인(+동일 NAT 시 사설) 주소를 교환 → P2P UDP 홀펀칭 시도
+				const BYTE peerRole = static_cast<BYTE>(1 - role);
+				const Endpoint& peer = it->second.Ep[peerRole];
+				if (peer.Registered())
+				{
+					const bool samePublicIp = (e.Ip == peer.Ip);
+					if (BuildPeerInfo(token, peerRole, peer, samePublicIp, noticeSelf.Payload))
+					{
+						noticeSelf.Valid = true;
+						noticeSelf.Via = e.Via;
+						noticeSelf.Ip = e.Ip;
+						noticeSelf.Port = e.Port;
+					}
+					if (BuildPeerInfo(token, role, e, samePublicIp, noticePeer.Payload))
+					{
+						noticePeer.Valid = true;
+						noticePeer.Via = peer.Via;
+						noticePeer.Ip = peer.Ip;
+						noticePeer.Port = peer.Port;
+					}
+				}
 			}
 			sendAck = true;		// 토큰을 아직 모르면(ALLOW 가 늦음) ok=0 → 앱이 재시도
 			break;
@@ -204,6 +283,10 @@ VOID IUdpProcess::Process2(boost::shared_ptr<XDATA> pBuffer, boost::shared_ptr<G
 	if (sendAck)
 	{
 		SendTo(pClient, remoteaddress, static_cast<USHORT>(remoteport), UDP_REG_ACK, ack, sizeof(ack));
+		if (noticeSelf.Valid)
+			SendTo(noticeSelf.Via, noticeSelf.Ip, noticeSelf.Port, UDP_PEER_INFO, noticeSelf.Payload, sizeof(noticeSelf.Payload));
+		if (noticePeer.Valid)
+			SendTo(noticePeer.Via, noticePeer.Ip, noticePeer.Port, UDP_PEER_INFO, noticePeer.Payload, sizeof(noticePeer.Payload));
 		return;
 	}
 
