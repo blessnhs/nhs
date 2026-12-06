@@ -8,6 +8,7 @@ namespace CCA
     {
         public App()
         {
+            ErrorReporter.InstallGlobalHandlers();
             InitializeComponent();
         }
 

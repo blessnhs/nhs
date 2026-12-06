@@ -75,6 +75,7 @@ public sealed class PopupNavigation
             catch (Exception ex)
             {
                 System.Diagnostics.Trace.TraceError("CCA popup navigation: {0}", ex);
+                ErrorReporter.Report("Navigation", ex);
             }
             finally
             {

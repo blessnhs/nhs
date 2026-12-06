@@ -109,6 +109,7 @@ namespace CCA.Droid
                 }
                 catch (Exception ex)
                 {
+                    ErrorReporter.Report("Record", ex);
                     error = $"저장 시작 실패: {ex.Message}";
                     return false;
                 }

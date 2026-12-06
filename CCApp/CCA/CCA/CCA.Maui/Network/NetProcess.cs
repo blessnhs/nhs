@@ -276,6 +276,7 @@ namespace CCA
                                 const Double Eps = 0.000000000000001;
 
                                 User.Version = res.VarVersion;
+                                ErrorReporter.FlushPending();
 
                                 if (Math.Abs(res.VarVersion - myversion) > Eps)
                                 {
@@ -340,14 +341,17 @@ namespace CCA
                                     var savedFcm = User.GetSavedFcmToken();
                                     if (!string.IsNullOrEmpty(savedFcm))
                                         SendRegisterPushToken(savedFcm);
+                                    ErrorReporter.FlushPending();
                                 }
                                 else if (res.VarCode == ErrorCode.DataBaseError)
                                 {
                                     // 일시적 DB 오류 시 저장된 세션을 유지한 채 재시도
+                                    ErrorReporter.Report("Reconnect", $"RECONNECT_RES failed: {res.VarCode} (DBId={User.DBId})");
                                     client.ClearSocket();
                                 }
                                 else
                                 {
+                                    ErrorReporter.Report("Reconnect", $"RECONNECT_RES failed: {res.VarCode} (DBId={User.DBId})");
                                     IsActivate = false;
                                     User.ClearSavedSession();
                                     client.ClearSocket();
@@ -387,6 +391,7 @@ namespace CCA
                                     var savedFcm = User.GetSavedFcmToken();
                                     if (!string.IsNullOrEmpty(savedFcm))
                                         SendRegisterPushToken(savedFcm);
+                                    ErrorReporter.FlushPending();
 
                                     lock (TargetPlayerId) TargetPlayerId.Clear();
                                     DirectServer.DropAll();
@@ -395,7 +400,8 @@ namespace CCA
                                    
                                 }   
                                 else
-                                {  
+                                {
+                                    ErrorReporter.Report("Login", $"LOGIN_RES failed: {res.VarCode} (email={User.EMail})");
                                     Mpeg2Stream = new ConcurrentQueue<StreamWrapper>();
                                     User.LoginSuccess = false;
                                     client.ClearSocket();
@@ -687,6 +693,7 @@ namespace CCA
                 }
                 catch (Exception ex)
                 {
+                    ErrorReporter.Report("NetLoop", ex, $"protocol={data?.Protocol}");
                     DependencyService.Get<MethodExt>().Notification(ex.StackTrace?.ToString() ?? ex.Message);
                 }
 
@@ -843,24 +850,17 @@ namespace CCA
             }
         }
 
-        static public void SendQNS(string msg)
+        static public bool SendQNS(string msg)
         {
-            if (client == null || client.socket == null || client.socket.Connected == false)
-                return;
-
-            var bytearray = System.Text.Encoding.UTF8.GetBytes(msg);
+            if (string.IsNullOrWhiteSpace(msg) || client == null || client.socket == null || client.socket.Connected == false)
+                return false;
 
             QNA_REQ message = new QNA_REQ
             {
-                VarMessage = msg,
-
+                VarMessage = ErrorReporter.TruncateForServer(msg),
             };
-            using (MemoryStream stream = new MemoryStream())
-            {
-                message.WriteTo(stream);
-
-                client.WritePacket((int)PROTOCOL.IdPktQnaReq, stream.ToArray(), stream.ToArray().Length);
-            }
+            byte[] bytes = message.ToByteArray();
+            return client.WritePacket((int)PROTOCOL.IdPktQnaReq, bytes, bytes.Length);
         }
 
         static public void SendRegCamera(string camName, string machineid)

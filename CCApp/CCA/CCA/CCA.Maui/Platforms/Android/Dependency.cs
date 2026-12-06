@@ -215,22 +215,14 @@ namespace DependencyHelper.Droid
         }
 
 
-        static long lastReportTicks = -10000;
-
         static public void NotificationException(Exception ex)
         {
-            string message = DateTime.Now.ToString() + " : " + ex.Message + "_" + ex.StackTrace + "_" + ex.Source;
-
-            AppendLog("exception_log.txt", message);
-
-            // 서버(QnA)로도 보내되 10초에 한 번까지만. 카메라 프레임 콜백 같은 곳에서 예외가 반복되면
-            // 프레임마다(초당 수십 건) QNA_REQ 가 나가 서버 DB 가 넘쳤다
-            long now = System.Environment.TickCount64;   // Android.OS.Environment 과 구분
-            if (now - lastReportTicks < 10000)
+            if (ex == null)
                 return;
-            lastReportTicks = now;
-            NetProcess.SendQNS(message);
 
+            string message = DateTime.Now.ToString() + " : " + ex.Message + "_" + ex.StackTrace + "_" + ex.Source;
+            AppendLog("exception_log.txt", message);
+            ErrorReporter.Report("Android", ex);
         }
     }
 }

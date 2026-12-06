@@ -30,6 +30,7 @@ namespace CCA.Droid
         public static MainActivity activity;
 
         public static int BatteryLevel = -1;
+        private static int androidExceptionHooked;
 
         // (2026-12-02 제거) ServiceCamera 포그라운드 서비스: 알림만 띄우고 하는 일이 없었음 (runnable 비어 있음).
         // (2026-12-02 제거) ImageStreamingServer(HTTP 1801 MJPEG): P2P 시청 코드는 주석 처리되어 쓰이지 않고,
@@ -40,6 +41,16 @@ namespace CCA.Droid
         {
             try
             {
+                ErrorReporter.InstallGlobalHandlers();
+                if (Interlocked.Exchange(ref androidExceptionHooked, 1) == 0)
+                {
+                    AndroidEnvironment.UnhandledExceptionRaiser += (s, e) =>
+                    {
+                        if (e.Exception != null)
+                            ErrorReporter.Report("AndroidUnhandled", e.Exception, isFatal: true);
+                    };
+                }
+
                 base.OnCreate(savedInstanceState);
                 SupportActionBar?.Hide();
 
@@ -274,11 +285,13 @@ namespace CCA.Droid
             catch (System.OperationCanceledException ex)
             {
                 Android.Util.Log.Warn("CCA.GoogleSignIn", $"Google sign-in canceled: {ex.Message}");
+                ErrorReporter.Report("GoogleSignIn", ex, $"Canceled (switch={switchAccount}, refresh={refresh})");
                 Android.Widget.Toast.MakeText(this, $"구글 로그인 취소됨: {ex.Message}", Android.Widget.ToastLength.Long)?.Show();
             }
             catch (Exception ex)
             {
                 Android.Util.Log.Warn("CCA.GoogleSignIn", $"Google sign-in failed ({ex.GetType().Name}): {ex.Message}");
+                ErrorReporter.Report("GoogleSignIn", ex, $"Failed (switch={switchAccount}, refresh={refresh})");
                 Android.Widget.Toast.MakeText(this, $"구글 로그인 실패: {ex.Message}", Android.Widget.ToastLength.Long)?.Show();
             }
             finally

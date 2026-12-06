@@ -826,6 +826,7 @@ namespace FullCameraApp.Droid
 
             public override void OnError(CameraDevice camera, CameraError error)
             {
+                ErrorReporter.Report("Camera2", $"CameraDevice.OnError: {error}");
                 try { camera.Close(); } catch { }
                 owner.OnCameraError();
             }
@@ -835,7 +836,11 @@ namespace FullCameraApp.Droid
         {
             public override void OnConfigured(CameraCaptureSession session) => owner.OnSessionConfigured(session);
 
-            public override void OnConfigureFailed(CameraCaptureSession session) => owner.OnCameraError();
+            public override void OnConfigureFailed(CameraCaptureSession session)
+            {
+                ErrorReporter.Report("Camera2", "CameraCaptureSession.OnConfigureFailed");
+                owner.OnCameraError();
+            }
         }
 
         private sealed class ImageAvailableListener(CameraPageRenderer owner)

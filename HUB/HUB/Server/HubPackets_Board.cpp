@@ -82,6 +82,7 @@ HUB_PACKET_NOLOGIN(QNA_REQ)
 
 		int ret = db.UpdaetQNS(pid, qnsMsg);
 		ErrorCode code = (ret == 0) ? ErrorCode::Success : ErrorCode::DataBaseError;
+		SYSLOG().Write("[QNA] pid=%lld ret=%d msg=%s\n", static_cast<long long>(pid), ret, qnsMsg.c_str());
 
 		if (!loggedIn)
 			return;

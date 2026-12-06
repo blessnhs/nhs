@@ -558,13 +558,8 @@ namespace CCA
             return WritePacket(protocol, packet, payloadsize, true);
         }
 
-        /// allowCompress = false : H.264/AAC 처럼 이미 압축된 데이터는 gzip 하지 않는다
-        public bool WritePacket(int protocol, byte[] packet, int payloadsize, bool allowCompress)
+        public static byte[] BuildPacketFrame(int protocol, byte[] packet, int payloadsize, bool allowCompress)
         {
-            var connection = socket;
-            if (connection?.Connected != true)
-                return false;
-
             const int compressOffset = sizeof(int) + 2 * sizeof(short) + sizeof(int);
             const int headerSize = compressOffset + sizeof(byte) + sizeof(long);
             bool compressed = allowCompress && payloadsize > CheckCompressSize;
@@ -575,6 +570,17 @@ namespace CCA
             Buffer.BlockCopy(BitConverter.GetBytes((short)protocol), 0, frame, sizeof(int), sizeof(short));
             frame[compressOffset] = compressed ? (byte)1 : (byte)0;
             Buffer.BlockCopy(payload, 0, frame, headerSize, length);
+            return frame;
+        }
+
+        /// allowCompress = false : H.264/AAC 처럼 이미 압축된 데이터는 gzip 하지 않는다
+        public bool WritePacket(int protocol, byte[] packet, int payloadsize, bool allowCompress)
+        {
+            var connection = socket;
+            if (connection?.Connected != true)
+                return false;
+
+            var frame = BuildPacketFrame(protocol, packet, payloadsize, allowCompress);
 
             lock (m_SendLock)
             {
