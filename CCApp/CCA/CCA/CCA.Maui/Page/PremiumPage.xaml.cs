@@ -5,6 +5,9 @@ namespace CCA.Page;
 
 public partial class PremiumPage : PopupPage
 {
+    private string storePriceDisplay;
+    private bool busy;
+
     public PremiumPage()
     {
         InitializeComponent();
@@ -16,12 +19,25 @@ public partial class PremiumPage : PopupPage
         base.OnAppearing();
         User.PlanChanged += OnPlanChanged;
         RefreshPlanUi();
+        _ = LoadStorePriceAsync();
     }
 
     protected override void OnDisappearing()
     {
         User.PlanChanged -= OnPlanChanged;
         base.OnDisappearing();
+    }
+
+    private async Task LoadStorePriceAsync()
+    {
+#if ANDROID
+        string price = await CCA.Droid.PlayBillingService.QueryFormattedPriceAsync(SubscriptionPlan.PremiumProductId);
+        if (!string.IsNullOrWhiteSpace(price))
+        {
+            storePriceDisplay = $"{price}/월";
+            MainThread.BeginInvokeOnMainThread(RefreshPlanUi);
+        }
+#endif
     }
 
     private void OnPlanChanged()
@@ -44,20 +60,61 @@ public partial class PremiumPage : PopupPage
         }
         else
         {
-            SubscribeButton.Text = $"프리미엄 구독하기 · {SubscriptionPlan.PremiumPriceDisplay}";
-            SubscribeButton.IsEnabled = true;
+            string priceText = storePriceDisplay ?? SubscriptionPlan.PremiumPriceDisplay;
+            SubscribeButton.Text = $"프리미엄 구독하기 · {priceText}";
+            SubscribeButton.IsEnabled = !busy;
         }
+        RestoreButton.IsEnabled = !busy;
     }
 
     private async void OnSubscribeClicked(object sender, EventArgs e)
     {
-        if (User.IsPremium)
+        if (User.IsPremium || busy)
             return;
 
-        await DisplayAlertAsync(
-            "프리미엄 구독 준비 중",
-            $"Google Play Console에 구독 상품({SubscriptionPlan.PremiumProductId})을 등록하고 결제 SDK를 연동하면 이 버튼에서 바로 구독 결제가 진행됩니다.",
-            "확인");
+        busy = true;
+        RefreshPlanUi();
+        try
+        {
+#if ANDROID
+            var result = await CCA.Droid.PlayBillingService.LaunchSubscriptionPurchaseAsync(
+                CCA.Droid.MainActivity.activity,
+                SubscriptionPlan.PremiumProductId);
+            if (!result.Ok && !string.IsNullOrWhiteSpace(result.Message))
+                await DisplayAlertAsync("구독 결제", result.Message, "확인");
+            else if (result.Ok && !string.IsNullOrWhiteSpace(result.Message))
+                DependencyService.Get<MethodExt>()?.ShowToast(result.Message);
+#else
+            await DisplayAlertAsync("구독 결제", "Android 기기에서 Google Play 결제를 진행할 수 있습니다.", "확인");
+#endif
+        }
+        finally
+        {
+            busy = false;
+            RefreshPlanUi();
+        }
+    }
+
+    private async void OnRestoreClicked(object sender, EventArgs e)
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        RefreshPlanUi();
+        try
+        {
+#if ANDROID
+            var result = await CCA.Droid.PlayBillingService.RestorePurchasesAsync(silent: false);
+            if (!string.IsNullOrWhiteSpace(result.Message))
+                DependencyService.Get<MethodExt>()?.ShowToast(result.Message);
+#endif
+        }
+        finally
+        {
+            busy = false;
+            RefreshPlanUi();
+        }
     }
 
     private async void OnCloseClicked(object sender, EventArgs e)

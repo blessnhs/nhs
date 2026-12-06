@@ -175,6 +175,11 @@ public:
 	VOID BroadCast(TYPE MSG,INT64 INDEX);
 
 	/**
+	 * @brief RTDN 웹훅 / 재검증 결과로 지정 계정의 접속 중인 모든 플레이어 세션의 구독 목록을 갱신하고 최신 플랜을 푸시합니다.
+	 */
+	void UpdateAccountPurchases(INT64 INDEX, const std::list<std::string>& activePurchases, const std::string& packageName, const std::string& productId);
+
+	/**
 	 * @brief 비동기 응답 처리를 위한 콜백 진입점입니다.
 	 *
 	 * @param Data 응답 데이터 포인터.

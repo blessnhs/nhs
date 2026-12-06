@@ -1,5 +1,7 @@
 ﻿#pragma once
 
+#include <algorithm>
+#include <mutex>
 #include "GSObject.h"
 #include "Character.h"
 					 
@@ -282,6 +284,7 @@ public:
 	int					m_DirectPort = 0;	// 카메라 다이렉트 접속 대기 포트 (0 = 미지원)
 
 
+	mutable std::mutex m_PurchaseLock;
 	std::list<std::string> m_PurchaseList;
 
 	static constexpr bool kForceUnlockPremiumForTest = true; // 테스트용 프리미엄 전체 해제 (출시 시 false 로 전환)
@@ -291,7 +294,26 @@ public:
 	static constexpr int kFreeMaxStreamMinutes = 30;
 	static constexpr int kPremiumMaxStreamMinutes = 0;
 
-	bool IsPremium() const { return kForceUnlockPremiumForTest || !m_PurchaseList.empty(); }
+	void SetPurchaseList(std::list<std::string> purchases)
+	{
+		std::lock_guard<std::mutex> lock(m_PurchaseLock);
+		m_PurchaseList = std::move(purchases);
+	}
+
+	void AddPurchase(const std::string& purchaseId)
+	{
+		std::lock_guard<std::mutex> lock(m_PurchaseLock);
+		if (std::find(m_PurchaseList.begin(), m_PurchaseList.end(), purchaseId) == m_PurchaseList.end())
+			m_PurchaseList.push_back(purchaseId);
+	}
+
+	bool IsPremium() const
+	{
+		if (kForceUnlockPremiumForTest)
+			return true;
+		std::lock_guard<std::mutex> lock(m_PurchaseLock);
+		return !m_PurchaseList.empty();
+	}
 	int GetMaxCameras() const { return IsPremium() ? kPremiumMaxCameras : kFreeMaxCameras; }
 	int GetMaxStreamMinutes() const { return IsPremium() ? kPremiumMaxStreamMinutes : kFreeMaxStreamMinutes; }
 

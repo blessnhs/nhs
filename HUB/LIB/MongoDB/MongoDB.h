@@ -123,6 +123,44 @@ public:
 	int DeleteCamera(int64_t INDEX, const std::string& machine_id);
 
 
+	struct SubscriptionRecord
+	{
+		int64_t index = -1;
+		std::string packageName;
+		std::string productId;
+		std::string purchaseToken;
+		std::string orderId;
+		std::string subscriptionState;
+		int64_t expiryTimeMs = 0;
+		bool autoRenewing = false;
+		bool acknowledged = false;
+		int64_t updatedAtMs = 0;
+	};
+
+	/**
+	 * @brief SUBSCRIPTIONS 컬렉션에 Google Play 구독 검증 결과를 저장/갱신합니다.
+	 *        동일한 purchaseToken 이 다른 계정에 이미 등록되어 있으면 -2를 반환해 영수증 도용을 차단합니다.
+	 */
+	int UpsertSubscription(const SubscriptionRecord& rec);
+
+	/**
+	 * @brief purchaseToken 기준으로 구독 상태(갱신/취소/환불/만료)를 갱신하고 소유 계정 INDEX 를 반환합니다.
+	 * @return 성공 시 0, 해당 토큰이 DB에 없으면 1, 오류 시 -1.
+	 */
+	int UpdateSubscriptionByToken(
+		const std::string& purchaseToken,
+		const std::string& subscriptionState,
+		int64_t expiryTimeMs,
+		bool autoRenewing,
+		bool acknowledged,
+		const std::string& orderId,
+		int64_t& outIndex);
+
+	/**
+	 * @brief 지정한 계정의 모든 구독 레코드(재검증/만료 점검용)를 조회합니다.
+	 */
+	std::vector<SubscriptionRecord> GetSubscriptionsForUser(int64_t index);
+
 	/**
 	 * @brief PURCHASE 컬렉션에 사용자의 구매 내역을 저장합니다.
 	 *
@@ -133,10 +171,10 @@ public:
 	int InsertPurchase(int64_t INDEX, const std::string& purchase_id);
 
 	/**
-	 * @brief PURCHASE 컬렉션에서 사용자의 구매 ID 목록을 최신순으로 최대 100건 조회합니다.
+	 * @brief 현재 유효한 구독(SUBSCRIPTIONS, 만료 전 활성 상태) 및 구매 ID 목록을 조회합니다.
 	 *
 	 * @param INDEX 조회할 계정의 고유 인덱스.
-	 * @return 구매 ID 문자열 목록. 예외 발생 시 빈 목록을 반환합니다.
+	 * @return 유효한 상품 ID 목록. 예외 발생 시 빈 목록을 반환합니다.
 	 */
 	std::list<string> GetPurchaseList(int64_t INDEX);
 

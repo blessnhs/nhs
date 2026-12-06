@@ -65,6 +65,7 @@
 
             <VerticalStackLayout Spacing="10">
                 <Button x:Name="SubscribeButton" Text="프리미엄 구독하기 · 월 4,900원" Clicked="OnSubscribeClicked" Style="{StaticResource PrimaryButton}" />
+                <Button x:Name="RestoreButton" Text="구독 복원" Clicked="OnRestoreClicked" Style="{StaticResource SecondaryButton}" />
                 <Button Text="닫기" Clicked="OnCloseClicked" Style="{StaticResource SecondaryButton}" />
             </VerticalStackLayout>
         </VerticalStackLayout>

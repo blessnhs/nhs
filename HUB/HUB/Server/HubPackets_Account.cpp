@@ -1,5 +1,6 @@
 ﻿#include "StdAfx.h"
 #include "PacketRegistry.h"
+#include "GooglePlayBilling.h"
 #include <bcrypt.h>
 #include <objbase.h>
 #pragma comment(lib, "bcrypt.lib")
@@ -85,42 +86,6 @@ namespace
 		}
 
 		return info;
-	}
-
-	int GetGoogleVerifyPurchase(const std::string& token, const std::string& packageId, const std::string& purchaseName)
-	{
-		try
-		{
-			web::http::client::http_client client(U("http://localhost:8080/"));
-			web::http::uri_builder builder(U("/"));
-			builder.append_query(U("token"), utility::conversions::to_string_t(token));
-			builder.append_query(U("purchase_name"), utility::conversions::to_string_t(purchaseName));
-			builder.append_query(U("package_name"), utility::conversions::to_string_t(packageId));
-
-			auto requestTask = client.request(web::http::methods::GET, builder.to_string());
-			requestTask.wait();
-
-			web::http::http_response response = requestTask.get();
-			if (response.status_code() == web::http::status_codes::OK)
-			{
-				auto v = response.extract_json().get();
-				if (v.has_field(U("code")) && v[U("code")].is_string() && v[U("code")].as_string() == U("ERR_BAD_REQUEST"))
-					return 0;
-
-				if (v.has_field(U("orderId")) && v[U("orderId")].is_string())
-				{
-					std::string orderId = utility::conversions::to_utf8string(v[U("orderId")].as_string());
-					printf("google verify purchase success %s\n", orderId.c_str());
-					return 1;
-				}
-			}
-			return 0;
-		}
-		catch (const std::exception&)
-		{
-			SYSLOG().Write("[HUB/purchase] External verification request failed\n");
-			return -1;
-		}
 	}
 }
 
@@ -282,6 +247,7 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			REPLY(res);
 
 			pNewPlayer->SetChannel(channel);
+			GooglePlayBilling::RefreshUserSubscriptionsIfNeeded(index, dbQueueType);
 			SYSLOG().Write("[HUB/auth] Login success sid=%lu index=%lld machineId=%s premium=%d\n",
 				frontSid, index, machineId.c_str(), pNewPlayer->IsPremium() ? 1 : 0);
 		});
@@ -409,6 +375,7 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 		REPLY(res);
 
 		pNewPlayer->SetChannel(1);
+		GooglePlayBilling::RefreshUserSubscriptionsIfNeeded(index, dbQueueType);
 		SYSLOG().Write("[HUB/auth] Reconnect success sid=%lu index=%lld machineId=%s premium=%d\n",
 			frontSid, index, machineId.c_str(), pNewPlayer->IsPremium() ? 1 : 0);
 	});
@@ -428,7 +395,7 @@ HUB_PACKET_NOLOGIN(CLIENT_LOGOUT_REQ)
 	}
 }
 
-// 인앱 결제 영수증 검증 (HTTP) → DB 저장
+// 인앱 결제 영수증 정식 검증 (Google Play Developer API v3 Subscriptions v2 + Acknowledge) → MongoDB SUBSCRIPTIONS 저장
 HUB_PACKET(VERIFY_PURCHASE_REQ)
 {
 	const int dbQueueType = Client->GetMyDBTP();
@@ -444,29 +411,63 @@ HUB_PACKET(VERIFY_PURCHASE_REQ)
 		if (Client == NULL || Client->GetConnected() == false)
 			return;
 
-		int verifyResult = GetGoogleVerifyPurchase(token, packageName, purchaseId);
-		if (verifyResult != 1)
+		const auto vr = GooglePlayBilling::VerifySubscription(packageName, token, purchaseId);
+		if (!vr.apiSucceeded || !vr.entitled)
 		{
+			SYSLOG().Write("[HUB/purchase] Verify rejected index=%lld product=%s state=%s err=%s\n",
+				static_cast<long long>(pPlayer->GetDBIndex()),
+				purchaseId.c_str(),
+				vr.subscriptionState.c_str(),
+				vr.errorDetail.c_str());
+
 			VERIFY_PURCHASE_RES res;
+			res.set_var_package_name(packageName);
+			res.set_var_purchase_id(purchaseId);
 			res.set_var_code(SystemError);
+			res.set_var_is_premium(pPlayer->IsPremium());
+			res.set_var_max_cameras(pPlayer->GetMaxCameras());
+			res.set_var_max_stream_minutes(pPlayer->GetMaxStreamMinutes());
 			REPLY(res);
 			return;
 		}
 
+		MongoDB::SubscriptionRecord rec;
+		rec.index = pPlayer->GetDBIndex();
+		rec.packageName = vr.packageName;
+		rec.productId = vr.productId.empty() ? purchaseId : vr.productId;
+		rec.purchaseToken = token;
+		rec.orderId = vr.orderId;
+		rec.subscriptionState = vr.subscriptionState;
+		rec.expiryTimeMs = vr.expiryTimeMs;
+		rec.autoRenewing = vr.autoRenewing;
+		rec.acknowledged = vr.acknowledged;
+
 		Hub::PostDB(dbQueueType, [Client, pPlayer, frontSid,
-			packageName = std::move(packageName),
-			purchaseId = std::move(purchaseId)](MongoDB& db)
+			rec = std::move(rec)](MongoDB& db)
 		{
 			VERIFY_PURCHASE_RES res;
-			res.set_var_package_name(packageName);
-			res.set_var_purchase_id(purchaseId);
-			int nRet = db.InsertPurchase(pPlayer->GetDBIndex(), purchaseId);
+			res.set_var_package_name(rec.packageName);
+			res.set_var_purchase_id(rec.productId);
+
+			int nRet = db.UpsertSubscription(rec);
 			if (nRet == 0)
 			{
-				if (std::find(pPlayer->m_PurchaseList.begin(), pPlayer->m_PurchaseList.end(), purchaseId) == pPlayer->m_PurchaseList.end())
-					pPlayer->m_PurchaseList.push_back(purchaseId);
+				auto activeList = db.GetPurchaseList(rec.index);
+				pPlayer->SetPurchaseList(activeList);
+				// 본인 포함 같은 계정의 모든 접속 기기에 즉시 프리미엄 상태 동기화 (VERIFY_PURCHASE_RES 전송)
+				PLAYERMGR.UpdateAccountPurchases(rec.index, activeList, rec.packageName, rec.productId);
+				return;
 			}
-			res.set_var_code(nRet == 0 ? Success : DataBaseError);
+			else if (nRet == -2)
+			{
+				// 다른 계정에 이미 귀속된 purchaseToken 도용 시도 차단
+				res.set_var_code(SystemError);
+			}
+			else
+			{
+				res.set_var_code(DataBaseError);
+			}
+
 			res.set_var_is_premium(pPlayer->IsPremium());
 			res.set_var_max_cameras(pPlayer->GetMaxCameras());
 			res.set_var_max_stream_minutes(pPlayer->GetMaxStreamMinutes());

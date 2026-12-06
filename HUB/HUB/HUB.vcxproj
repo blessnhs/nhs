@@ -204,6 +204,7 @@
     <ClCompile Include="Room\Room.cpp" />
     <ClCompile Include="Room\RoomContainer.cpp" />
     <ClCompile Include="Server\GSHub.cpp" />
+    <ClCompile Include="Server\GooglePlayBilling.cpp" />
     <ClCompile Include="Server\HubPackets.cpp" />
     <ClCompile Include="Server\HubPackets_Account.cpp" />
     <ClCompile Include="Server\HubPackets_Board.cpp" />
@@ -240,6 +241,7 @@
     <ClInclude Include="Room\RoomContainer.h" />
     <ClInclude Include="Room\RoomContainer.hpp" />
     <ClInclude Include="Server\GSHub.h" />
+    <ClInclude Include="Server\GooglePlayBilling.h" />
     <ClInclude Include="Server\HubProcess.h" />
     <ClInclude Include="Server\PacketRegistry.h" />
     <ClInclude Include="Server\IUdpProcess.h" />

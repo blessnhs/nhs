@@ -441,6 +441,37 @@ template<template<class T> class CreationPolicy> template<class TYPE> void Playe
 	}
 }
 
+template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::UpdateAccountPurchases(
+	INT64 INDEX, const std::list<std::string>& activePurchases, const std::string& packageName, const std::string& productId)
+{
+	std::vector<PlayerPtr> targets;
+	{
+		ReadLockGuard lock(m_PlayerMapLock);
+		for (const auto& kv : m_PlayerMap)
+		{
+			if (kv.second != NULL && kv.second->GetDBIndex() == INDEX)
+				targets.push_back(kv.second);
+		}
+	}
+
+	for (const auto& pPlayer : targets)
+	{
+		pPlayer->SetPurchaseList(activePurchases);
+		auto pPair = SERVER.GetClient(pPlayer->GetPair());
+		if (pPair != NULL)
+		{
+			VERIFY_PURCHASE_RES res;
+			res.set_var_code(ErrorCode::Success);
+			res.set_var_package_name(packageName);
+			res.set_var_purchase_id(productId);
+			res.set_var_is_premium(pPlayer->IsPremium());
+			res.set_var_max_cameras(pPlayer->GetMaxCameras());
+			res.set_var_max_stream_minutes(pPlayer->GetMaxStreamMinutes());
+			SEND_PROTO_BUFFER(res, pPair, pPlayer->GetFrontSid())
+		}
+	}
+}
+
 
 template<template<class T> class CreationPolicy> template<class TYPE> void PlayerContainer<CreationPolicy>::BroadCast(TYPE MSG)
 {

@@ -283,6 +283,195 @@ int MongoDB::DeleteCamera(int64_t INDEX, const std::string& machine_id)
 	}
 }
 
+namespace
+{
+	int64_t CurrentEpochMs()
+	{
+		return std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::system_clock::now().time_since_epoch()).count();
+	}
+
+	bool IsSubscriptionEntitled(const std::string& state, int64_t expiryTimeMs, int64_t nowMs)
+	{
+		if (expiryTimeMs <= nowMs)
+			return false;
+		return state == "SUBSCRIPTION_STATE_ACTIVE" ||
+			state == "SUBSCRIPTION_STATE_IN_GRACE_PERIOD" ||
+			state == "SUBSCRIPTION_STATE_CANCELED";
+	}
+}
+
+int MongoDB::UpsertSubscription(const SubscriptionRecord& rec)
+{
+	if (rec.index < 0 || rec.purchaseToken.empty() || rec.productId.empty())
+		return -1;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto collection = db["SUBSCRIPTIONS"];
+
+		auto existing = collection.find_one(document{} << "PurchaseToken" << rec.purchaseToken << finalize);
+		if (existing)
+		{
+			auto view = existing->view();
+			if (view["INDEX"] && view["INDEX"].type() == bsoncxx::type::k_int64)
+			{
+				const int64_t ownerIndex = view["INDEX"].get_int64().value;
+				if (ownerIndex != rec.index)
+				{
+					printf("UpsertSubscription token already bound to another account (%lld != %lld)\n",
+						static_cast<long long>(ownerIndex), static_cast<long long>(rec.index));
+					return -2;
+				}
+			}
+		}
+
+		const int64_t nowMs = rec.updatedAtMs > 0 ? rec.updatedAtMs : CurrentEpochMs();
+		mongocxx::options::update opts;
+		opts.upsert(true);
+
+		auto filter = document{} << "PurchaseToken" << rec.purchaseToken << finalize;
+		auto updateDoc = document{}
+			<< "$set" << open_document
+				<< "INDEX" << rec.index
+				<< "PackageName" << rec.packageName
+				<< "ProductId" << rec.productId
+				<< "PurchaseToken" << rec.purchaseToken
+				<< "OrderId" << rec.orderId
+				<< "SubscriptionState" << rec.subscriptionState
+				<< "ExpiryTimeMs" << rec.expiryTimeMs
+				<< "AutoRenewing" << rec.autoRenewing
+				<< "Acknowledged" << rec.acknowledged
+				<< "UpdatedAtMs" << nowMs
+				<< "UpdatedAt" << bsoncxx::types::b_date(std::chrono::system_clock::now())
+			<< close_document
+			<< finalize;
+
+		collection.update_one(filter.view(), updateDoc.view(), opts);
+		return 0;
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception UpsertSubscription: %s\n", e.what());
+		return -1;
+	}
+	catch (...)
+	{
+		printf("exception UpsertSubscription\n");
+		return -1;
+	}
+}
+
+int MongoDB::UpdateSubscriptionByToken(
+	const std::string& purchaseToken,
+	const std::string& subscriptionState,
+	int64_t expiryTimeMs,
+	bool autoRenewing,
+	bool acknowledged,
+	const std::string& orderId,
+	int64_t& outIndex)
+{
+	outIndex = -1;
+	if (purchaseToken.empty())
+		return -1;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto collection = db["SUBSCRIPTIONS"];
+
+		auto existing = collection.find_one(document{} << "PurchaseToken" << purchaseToken << finalize);
+		if (!existing)
+			return 1;
+
+		auto view = existing->view();
+		if (view["INDEX"] && view["INDEX"].type() == bsoncxx::type::k_int64)
+			outIndex = view["INDEX"].get_int64().value;
+
+		const int64_t nowMs = CurrentEpochMs();
+		auto filter = document{} << "PurchaseToken" << purchaseToken << finalize;
+		auto setBuilder = document{};
+		auto inner = setBuilder << "$set" << open_document
+			<< "SubscriptionState" << subscriptionState
+			<< "ExpiryTimeMs" << expiryTimeMs
+			<< "AutoRenewing" << autoRenewing
+			<< "Acknowledged" << acknowledged
+			<< "UpdatedAtMs" << nowMs
+			<< "UpdatedAt" << bsoncxx::types::b_date(std::chrono::system_clock::now());
+		if (!orderId.empty())
+			inner << "OrderId" << orderId;
+		auto updateDoc = inner << close_document << finalize;
+
+		collection.update_one(filter.view(), updateDoc.view());
+		return 0;
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception UpdateSubscriptionByToken: %s\n", e.what());
+		return -1;
+	}
+	catch (...)
+	{
+		printf("exception UpdateSubscriptionByToken\n");
+		return -1;
+	}
+}
+
+std::vector<MongoDB::SubscriptionRecord> MongoDB::GetSubscriptionsForUser(int64_t index)
+{
+	std::vector<SubscriptionRecord> records;
+	if (index < 0)
+		return records;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto collection = db["SUBSCRIPTIONS"];
+
+		auto cursor = collection.find(document{} << "INDEX" << index << finalize);
+		for (auto doc : cursor)
+		{
+			SubscriptionRecord rec;
+			rec.index = index;
+			if (doc["PackageName"] && doc["PackageName"].type() == bsoncxx::type::k_utf8)
+				rec.packageName = std::string(doc["PackageName"].get_utf8().value);
+			if (doc["ProductId"] && doc["ProductId"].type() == bsoncxx::type::k_utf8)
+				rec.productId = std::string(doc["ProductId"].get_utf8().value);
+			if (doc["PurchaseToken"] && doc["PurchaseToken"].type() == bsoncxx::type::k_utf8)
+				rec.purchaseToken = std::string(doc["PurchaseToken"].get_utf8().value);
+			if (doc["OrderId"] && doc["OrderId"].type() == bsoncxx::type::k_utf8)
+				rec.orderId = std::string(doc["OrderId"].get_utf8().value);
+			if (doc["SubscriptionState"] && doc["SubscriptionState"].type() == bsoncxx::type::k_utf8)
+				rec.subscriptionState = std::string(doc["SubscriptionState"].get_utf8().value);
+			if (doc["ExpiryTimeMs"] && doc["ExpiryTimeMs"].type() == bsoncxx::type::k_int64)
+				rec.expiryTimeMs = doc["ExpiryTimeMs"].get_int64().value;
+			if (doc["AutoRenewing"] && doc["AutoRenewing"].type() == bsoncxx::type::k_bool)
+				rec.autoRenewing = doc["AutoRenewing"].get_bool().value;
+			if (doc["Acknowledged"] && doc["Acknowledged"].type() == bsoncxx::type::k_bool)
+				rec.acknowledged = doc["Acknowledged"].get_bool().value;
+			if (doc["UpdatedAtMs"] && doc["UpdatedAtMs"].type() == bsoncxx::type::k_int64)
+				rec.updatedAtMs = doc["UpdatedAtMs"].get_int64().value;
+			records.push_back(std::move(rec));
+		}
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception GetSubscriptionsForUser: %s\n", e.what());
+	}
+	catch (...)
+	{
+		printf("exception GetSubscriptionsForUser\n");
+	}
+	return records;
+}
+
 std::list<string> MongoDB::GetPurchaseList(int64_t INDEX)
 {
 	try
@@ -293,23 +482,46 @@ std::list<string> MongoDB::GetPurchaseList(int64_t INDEX)
 		auto db = client[default_db_name];
 
 		std::list<string> list;
+		std::set<std::string> seen;
+		std::set<std::string> managedProducts;
+		const int64_t nowMs = CurrentEpochMs();
+
+		// 1. 정식 구독 컬렉션(SUBSCRIPTIONS): 만료 전 + 활성/유예/취소유예 상태만 인정
+		auto subCollection = db["SUBSCRIPTIONS"];
+		auto subCursor = subCollection.find(document{} << "INDEX" << INDEX << finalize);
+		for (auto doc : subCursor)
+		{
+			if (!doc["ProductId"] || doc["ProductId"].type() != bsoncxx::type::k_utf8)
+				continue;
+			std::string productId(doc["ProductId"].get_utf8().value);
+			managedProducts.insert(productId);
+
+			std::string state;
+			int64_t expiryMs = 0;
+			if (doc["SubscriptionState"] && doc["SubscriptionState"].type() == bsoncxx::type::k_utf8)
+				state = std::string(doc["SubscriptionState"].get_utf8().value);
+			if (doc["ExpiryTimeMs"] && doc["ExpiryTimeMs"].type() == bsoncxx::type::k_int64)
+				expiryMs = doc["ExpiryTimeMs"].get_int64().value;
+
+			if (IsSubscriptionEntitled(state, expiryMs, nowMs) && seen.insert(productId).second)
+				list.push_back(std::move(productId));
+		}
+
+		// 2. 레거시 영구 구매(PURCHASE) 하위 호환 (SUBSCRIPTIONS 에서 관리하지 않는 상품만)
 		auto collection = db["PURCHASE"];
-
 		auto order = bsoncxx::builder::stream::document{} << "reg-time" << -1 << bsoncxx::builder::stream::finalize;
-
 		auto opts = mongocxx::options::find{};
 		opts.sort(order.view());
 		opts.limit(100);
 
 		auto cursor = collection.find({ document{} << "INDEX" << INDEX << finalize }, opts);
-
-		int irank = 1;
-
 		for (auto doc : cursor)
 		{
-			auto content = doc["PurchaseId"].get_utf8().value;
-
-			list.push_back((std::string)content);
+			if (!doc["PurchaseId"] || doc["PurchaseId"].type() != bsoncxx::type::k_utf8)
+				continue;
+			std::string productId(doc["PurchaseId"].get_utf8().value);
+			if (managedProducts.count(productId) == 0 && seen.insert(productId).second)
+				list.push_back(std::move(productId));
 		}
 
 		return list;

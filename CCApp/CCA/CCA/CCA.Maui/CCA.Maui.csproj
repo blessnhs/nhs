@@ -28,6 +28,7 @@
     <Compile Include="..\..\..\..\HUB\PROTOCOL\CSharp\GSCLI.cs" Link="Network\Protocol\GSCLI.cs" />
     <Compile Include="..\..\..\..\HUB\PROTOCOL\CSharp\Structure.cs" Link="Network\Protocol\Structure.cs" />
     <PackageReference Include="Xamarin.AndroidX.Credentials.PlayServicesAuth" Version="1.6.0.1" />
+    <PackageReference Include="Xamarin.Android.Google.BillingClient" Version="7.1.1.4" />
 
   </ItemGroup>
 </Project>

@@ -3,12 +3,13 @@
 
 #include "../Command/Command.h"
 #include "../Server/GSHub.h"
+#include "../Server/GooglePlayBilling.h"
 #include "CrashHandler/SFCrashHandler.h"
 #include "../Timer/ContentsTimer.h"
 
 HubConstructor::HubConstructor(void)
 {
-	//ÇÁ·ÎÁ§Æ® ¼Ó¼º¿¡ c/c++ => ÄÚµå »ý¼º Ç×¸ñ¿¡¼­ ±âº» ·±Å¸ÀÓ °Ë»ç¸¦ ±âº»°ªÀ¸·Î ¼³Á¤ÇØ¾ßÇÔ
+	//í”„ë¡œì íŠ¸ ì†ì„±ì— c/c++ => ì½”ë“œ ìƒì„± í•­ëª©ì—ì„œ ê¸°ë³¸ ëŸ°íƒ€ìž„ ê²€ì‚¬ë¥¼ ê¸°ë³¸ê°’ìœ¼ë¡œ ì„¤ì •í•´ì•¼í•¨
 	SFCrashHandler handler;
 	handler.Install();
 	handler.SetFHPtr(nullptr);
@@ -19,6 +20,7 @@ HubConstructor::HubConstructor(void)
 	}
 
 	GetContentsTimer().Start();
+	GooglePlayBilling::StartRtdnListener();
 	
 	printf("Server Start.................. \n");
 
@@ -33,10 +35,12 @@ HubConstructor::HubConstructor(void)
 		_Command->Execute(command);
 	}
 
+	GooglePlayBilling::StopRtdnListener();
 	delete _Command;
 }
 
 
 HubConstructor::~HubConstructor(void)
 {
+	GooglePlayBilling::StopRtdnListener();
 }

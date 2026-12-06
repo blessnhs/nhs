@@ -342,6 +342,7 @@ namespace CCA
                                     if (!string.IsNullOrEmpty(savedFcm))
                                         SendRegisterPushToken(savedFcm);
                                     ErrorReporter.FlushPending();
+                                    CCA.Droid.PlayBillingService.RestorePurchasesOnLogin();
                                 }
                                 else if (res.VarCode == ErrorCode.DataBaseError)
                                 {
@@ -392,6 +393,7 @@ namespace CCA
                                     if (!string.IsNullOrEmpty(savedFcm))
                                         SendRegisterPushToken(savedFcm);
                                     ErrorReporter.FlushPending();
+                                    CCA.Droid.PlayBillingService.RestorePurchasesOnLogin();
 
                                     lock (TargetPlayerId) TargetPlayerId.Clear();
                                     DirectServer.DropAll();
@@ -474,8 +476,12 @@ namespace CCA
                                 {
                                     if (res.VarCode == ErrorCode.Success)
                                     {
+                                        bool wasPremium = User.IsPremium;
                                         User.ApplyPlan(res.VarIsPremium, res.VarMaxCameras, res.VarMaxStreamMinutes);
-                                        DependencyService.Get<MethodExt>().ShowToast("프리미엄 플랜이 활성화되었습니다.");
+                                        if (User.IsPremium)
+                                            DependencyService.Get<MethodExt>().ShowToast("프리미엄 플랜이 활성화되었습니다.");
+                                        else if (wasPremium)
+                                            DependencyService.Get<MethodExt>().ShowToast("구독이 만료되거나 해지되어 무료 플랜으로 전환되었습니다.");
                                     }
                                     else
                                     {
@@ -848,6 +854,24 @@ namespace CCA
 
                 client.WritePacket((int)PROTOCOL.IdPktPrayMessageReq, stream.ToArray(), stream.ToArray().Length);
             }
+        }
+
+        static public bool SendVerifyPurchase(string packageName, string purchaseId, string purchaseToken)
+        {
+            if (string.IsNullOrWhiteSpace(packageName) ||
+                string.IsNullOrWhiteSpace(purchaseId) ||
+                string.IsNullOrWhiteSpace(purchaseToken) ||
+                client == null || client.socket == null || client.socket.Connected == false)
+                return false;
+
+            var msg = new VERIFY_PURCHASE_REQ
+            {
+                VarPackageName = packageName,
+                VarPurchaseId = purchaseId,
+                VarToken = purchaseToken,
+            };
+            byte[] bytes = msg.ToByteArray();
+            return client.WritePacket((int)PROTOCOL.IdPktVerifyPurchaseReq, bytes, bytes.Length);
         }
 
         static public bool SendQNS(string msg)
