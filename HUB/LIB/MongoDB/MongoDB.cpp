@@ -12,6 +12,7 @@
 #include <array>
 #include <memory>
 #include <mutex>
+#include <mongocxx/options/update.hpp>
 
 using bsoncxx::builder::stream::close_array;
 using bsoncxx::builder::stream::close_document;
@@ -1179,6 +1180,99 @@ std::list<tuple<int, string, string>> MongoDB::LoadRooms(int count)
 	}
 
 	return list;
+}
+
+int MongoDB::UpsertDeviceSession(int64_t index, const std::string& machine_id, const std::string& token, const std::string& email, const std::string& name)
+{
+	if (index <= 0 || machine_id.empty() || token.empty())
+		return -1;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto collection = db["DEVICE_SESSIONS"];
+
+		mongocxx::options::update opts;
+		opts.upsert(true);
+
+		auto filter = make_document(
+			kvp("INDEX", index),
+			kvp("MachineId", machine_id));
+
+		auto update = make_document(
+			kvp("$set", make_document(
+				kvp("INDEX", index),
+				kvp("MachineId", machine_id),
+				kvp("Token", token),
+				kvp("Email", email),
+				kvp("Name", name),
+				kvp("UpdatedAt", bsoncxx::types::b_date(std::chrono::system_clock::now())))));
+
+		auto result = collection.update_one(filter.view(), update.view(), opts);
+		if (!result)
+			return -1;
+
+		return 0;
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception UpsertDeviceSession: %s\n", e.what());
+		return -1;
+	}
+	catch (...)
+	{
+		printf("exception UpsertDeviceSession\n");
+		return -1;
+	}
+}
+
+int MongoDB::ValidateDeviceSession(int64_t index, const std::string& machine_id, const std::string& token, std::string& out_email, std::string& out_name)
+{
+	if (index <= 0 || machine_id.empty() || token.empty())
+		return 1;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto collection = db["DEVICE_SESSIONS"];
+
+		auto filter = make_document(
+			kvp("INDEX", index),
+			kvp("MachineId", machine_id),
+			kvp("Token", token));
+
+		bsoncxx::stdx::optional<bsoncxx::document::value> maybe_result = collection.find_one(filter.view());
+		if (!maybe_result)
+			return 1;
+
+		auto view = maybe_result->view();
+		if (view["Email"] && view["Email"].type() == bsoncxx::type::k_utf8)
+		{
+			auto sv = view["Email"].get_utf8().value;
+			out_email.assign(sv.data(), sv.size());
+		}
+		if (view["Name"] && view["Name"].type() == bsoncxx::type::k_utf8)
+		{
+			auto sv = view["Name"].get_utf8().value;
+			out_name.assign(sv.data(), sv.size());
+		}
+
+		return 0;
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception ValidateDeviceSession: %s\n", e.what());
+		return -1;
+	}
+	catch (...)
+	{
+		printf("exception ValidateDeviceSession\n");
+		return -1;
+	}
 }
 
 

@@ -102,6 +102,8 @@ namespace CCA.Droid
         private const string GoogleWebClientId = "926850429943-envuu4ga9i133mbaq5hd77g1b9bdcrj5.apps.googleusercontent.com";
         private CancellationTokenSource signInCancellation;
         private bool startupSignInPending;
+        private long googleTokenExpiry;
+        private long lastRefreshAttemptMs;
 
         public override void OnRequestPermissionsResult(int requestCode, string[] permissions, [GeneratedEnum] Permission[] grantResults)
         {
@@ -112,6 +114,14 @@ namespace CCA.Droid
 
         private void QueueStartupSignIn()
         {
+            if (User.TryLoadSavedSession())
+            {
+                User.isSwitching = false;
+                NetProcess.ResetReconnectBackoff();
+                NetProcess.IsActivate = true;
+                return;
+            }
+
             startupSignInPending = true;
             StartPendingSignIn();
         }
@@ -130,7 +140,47 @@ namespace CCA.Droid
             RunOnUiThread(() => { _ = SignInAsync(true); });
         }
 
-        private async Task SignInAsync(bool switchAccount)
+        internal bool IsGoogleTokenExpired()
+        {
+            long exp = Interlocked.Read(ref googleTokenExpiry);
+            return exp > 0 && DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= exp - 60;
+        }
+
+        internal void StartInteractiveSignInAfterSessionInvalid()
+        {
+            long now = System.Environment.TickCount64;
+            long prev = Interlocked.Read(ref lastRefreshAttemptMs);
+            if (prev != 0 && now - prev < 30000)
+                return;
+            if (Interlocked.CompareExchange(ref lastRefreshAttemptMs, now, prev) != prev)
+                return;
+
+            RunOnUiThread(() =>
+            {
+                if (signInCancellation != null || IsFinishing || IsDestroyed)
+                    return;
+                _ = SignInAsync(false, refresh: false);
+            });
+        }
+
+        internal void RefreshExpiredGoogleToken()
+        {
+            long now = System.Environment.TickCount64;
+            long prev = Interlocked.Read(ref lastRefreshAttemptMs);
+            if (prev != 0 && now - prev < 30000)
+                return;
+            if (Interlocked.CompareExchange(ref lastRefreshAttemptMs, now, prev) != prev)
+                return;
+
+            RunOnUiThread(() =>
+            {
+                if (signInCancellation != null || IsFinishing || IsDestroyed)
+                    return;
+                _ = SignInAsync(false, refresh: true);
+            });
+        }
+
+        private async Task SignInAsync(bool switchAccount, bool refresh = false)
         {
             if (signInCancellation != null || IsFinishing || IsDestroyed)
                 return;
@@ -147,13 +197,8 @@ namespace CCA.Droid
                 {
                     NetProcess.IsActivate = false;
                     User.isSwitching = true;
-                    User.DBId = 0;
-                    User.LoginSuccess = false;
-                    User.Uid = null;
-                    User.Token = null;
-                    User.Name = null;
-                    User.EMail = null;
-                    User.ProfileUrl = null;
+                    User.ClearSavedSession();
+                    Interlocked.Exchange(ref googleTokenExpiry, 0);
                     NetProcess.client.ClearSocket();
 
                     var clearCallback = new CredentialCallback();
@@ -164,8 +209,15 @@ namespace CCA.Droid
                 if (cancellation.IsCanceled)
                     return;
 
+                CredentialOption option = refresh
+                    ? new GetGoogleIdOption.Builder()
+                        .SetServerClientId(GoogleWebClientId)
+                        .SetFilterByAuthorizedAccounts(true)
+                        .SetAutoSelectEnabled(true)
+                        .Build()
+                    : new GetSignInWithGoogleOption.Builder(GoogleWebClientId).Build();
                 var request = new GetCredentialRequest.Builder()
-                    .AddCredentialOption(new GetSignInWithGoogleOption.Builder(GoogleWebClientId).Build())
+                    .AddCredentialOption(option)
                     .Build();
                 var callback = new CredentialCallback();
                 manager.GetCredentialAsync(this, request, cancellation, executor, callback);
@@ -181,14 +233,21 @@ namespace CCA.Droid
                     return;
 
                 var google = GoogleIdTokenCredential.CreateFrom(credential.Data);
-                var subject = ReadGoogleSubject(google.IdToken);
+                var (subject, expiry) = ReadGoogleClaims(google.IdToken);
+
+                if (refresh && !string.IsNullOrEmpty(User.Uid) && !string.Equals(User.Uid, subject, StringComparison.Ordinal))
+                    return;
+
+                Interlocked.Exchange(ref googleTokenExpiry, expiry);
+                Interlocked.Exchange(ref lastRefreshAttemptMs, 0);
 
                 User.ProfileUrl = google.ProfilePictureUri?.ToString();
                 User.Uid = subject;
                 User.Token = google.IdToken;
-                User.Name = google.DisplayName;
-                User.EMail = google.Id;
+                User.Name = google.DisplayName ?? "";
+                User.EMail = google.Id ?? "";
                 User.isSwitching = false;
+                NetProcess.ResetReconnectBackoff();
                 NetProcess.IsActivate = true;
             }
             catch (System.OperationCanceledException)
@@ -201,12 +260,14 @@ namespace CCA.Droid
             }
             finally
             {
+                if (switchAccount)
+                    User.isSwitching = false;
                 signInCancellation = null;
             }
         }
 
         // Credential Manager's Id is the email. HUB login still expects the Google subject.
-        private static string ReadGoogleSubject(string idToken)
+        private static (string Subject, long Expiry) ReadGoogleClaims(string idToken)
         {
             string[] segments = idToken.Split('.');
             if (segments.Length != 3)
@@ -218,7 +279,12 @@ namespace CCA.Droid
             if (token.RootElement.TryGetProperty("sub", out var claim) &&
                 claim.ValueKind == JsonValueKind.String &&
                 !string.IsNullOrWhiteSpace(claim.GetString()))
-                return claim.GetString();
+            {
+                long expiry = 0;
+                if (token.RootElement.TryGetProperty("exp", out var expEl) && expEl.TryGetInt64(out var expVal))
+                    expiry = expVal;
+                return (claim.GetString(), expiry);
+            }
 
             throw new FormatException("Google ID token has no subject.");
         }

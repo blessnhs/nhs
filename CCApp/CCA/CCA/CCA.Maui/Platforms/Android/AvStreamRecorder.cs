@@ -90,7 +90,7 @@ namespace CCA.Droid
 
         void OpenOutput()
         {
-            string fileName = $"CCA_{DateTime.Now:yyyyMMdd_HHmmss}.mp4";
+            string fileName = $"{DateTime.Now:yyyyMMdd_HHmmss}.mp4";
 
             if (OperatingSystem.IsAndroidVersionAtLeast(29))
             {

@@ -202,6 +202,30 @@ public:
 	int		ProcedureUserLogin(const std::string& google_uid, const std::string& pwd, std::string& szKey, int& Score, INT64& Index, int& Level);
 
 	/**
+	 * @brief DEVICE_SESSIONS 컬렉션에 계정-기기별 장기 재접속 세션 토큰을 저장(업서트)합니다.
+	 *
+	 * @param index 계정 고유 인덱스(INDEX).
+	 * @param machine_id 기기 고유 식별자.
+	 * @param token 서버가 발급한 장기 재접속 세션 토큰.
+	 * @param email 계정 이메일.
+	 * @param name 계정 표시 이름.
+	 * @return 성공 시 0, 실패 또는 예외 발생 시 -1을 반환합니다.
+	 */
+	int UpsertDeviceSession(int64_t index, const std::string& machine_id, const std::string& token, const std::string& email, const std::string& name);
+
+	/**
+	 * @brief DEVICE_SESSIONS 컬렉션에서 계정-기기 재접속 세션 토큰의 유효성을 검증합니다.
+	 *
+	 * @param index 계정 고유 인덱스(INDEX).
+	 * @param machine_id 기기 고유 식별자.
+	 * @param token 클라이언트가 제출한 장기 재접속 세션 토큰.
+	 * @param out_email 검증 성공 시 저장된 이메일이 채워지는 출력 참조.
+	 * @param out_name 검증 성공 시 저장된 이름이 채워지는 출력 참조.
+	 * @return 유효하면 0, 일치하는 세션이 없으면 1, DB 예외 발생 시 -1을 반환합니다.
+	 */
+	int ValidateDeviceSession(int64_t index, const std::string& machine_id, const std::string& token, std::string& out_email, std::string& out_name);
+
+	/**
 	 * @brief 새 방 ID를 발급받아 ROOMS와 ROOM_USERS 컬렉션에 방 및 생성자 정보를 등록합니다.
 	 *
 	 * @param room_name 생성할 방 이름.

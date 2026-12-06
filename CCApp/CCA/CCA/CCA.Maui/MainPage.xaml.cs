@@ -73,7 +73,7 @@ namespace CCA
                         }
                         catch (Exception e)
                         {
-                            DependencyService.Get<MethodExt>().Notification(e.StackTrace.ToString());
+                            DependencyService.Get<MethodExt>().Notification(e.StackTrace?.ToString() ?? e.Message);
                         }
 
                         Thread.Sleep(500);

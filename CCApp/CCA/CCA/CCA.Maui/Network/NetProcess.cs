@@ -36,6 +36,12 @@ namespace CCA
 
         private static DateTime notice_time = new DateTime();
 
+        internal static void ResetReconnectBackoff()
+        {
+            reconnectFailures = 0;
+            nextConnectAttempt = 0;
+        }
+
         static public void start()
         {
             long now = Environment.TickCount64;
@@ -226,8 +232,18 @@ namespace CCA
                                     return;
 
                                 //구글 인증 성공하고 게임서버에 한번도 로그인을 하지않으면 로그인시도한다. (LOGIN_REQ, 서버가 토큰 검증)
-                                if (!string.IsNullOrEmpty(User.Uid) && !string.IsNullOrEmpty(User.Token) && User.DBId == 0 )
-                                    NetProcess.SendLogin(User.Uid,User.Token);
+                                if (!string.IsNullOrEmpty(User.Uid) && !string.IsNullOrEmpty(User.Token) && User.DBId == 0)
+                                {
+                                    if (CCA.Droid.MainActivity.activity?.IsGoogleTokenExpired() == true)
+                                    {
+                                        client.ClearSocket();
+                                        CCA.Droid.MainActivity.activity.RefreshExpiredGoogleToken();
+                                    }
+                                    else
+                                    {
+                                        NetProcess.SendLogin(User.Uid, User.Token);
+                                    }
+                                }
                                 else if(User.DBId == 0)
                                 {
                                     client.ClearSocket();
@@ -256,10 +272,17 @@ namespace CCA
                                     nextConnectAttempt = 0;
                                     User.LoginSuccess = true;
                                 }
+                                else if (res.VarCode == ErrorCode.DataBaseError)
+                                {
+                                    // 일시적 DB 오류 시 저장된 세션을 유지한 채 재시도
+                                    client.ClearSocket();
+                                }
                                 else
                                 {
-                                    User.DBId = 0;
+                                    IsActivate = false;
+                                    User.ClearSavedSession();
                                     client.ClearSocket();
+                                    CCA.Droid.MainActivity.activity?.StartInteractiveSignInAfterSessionInvalid();
                                 }
                             }
                             break;
@@ -284,7 +307,13 @@ namespace CCA
                                     User.LoginSuccess = true;
 
                                     User.DBId = res.VarIndex;
-                                    User.EMail = res.VarEmail;
+                                    if (!string.IsNullOrEmpty(res.VarEmail))
+                                        User.EMail = res.VarEmail;
+                                    if (!string.IsNullOrEmpty(res.VarName))
+                                        User.Name = res.VarName;
+                                    if (!string.IsNullOrEmpty(res.VarToken))
+                                        User.Token = res.VarToken;
+                                    User.SaveSession();
 
                                     lock (TargetPlayerId) TargetPlayerId.Clear();
                                     DirectServer.DropAll();
@@ -295,7 +324,13 @@ namespace CCA
                                 else
                                 {  
                                     Mpeg2Stream = new ConcurrentQueue<StreamWrapper>();
+                                    User.LoginSuccess = false;
                                     client.ClearSocket();
+                                    if (res.VarCode == ErrorCode.LoginFailed ||
+                                        CCA.Droid.MainActivity.activity?.IsGoogleTokenExpired() == true)
+                                    {
+                                        CCA.Droid.MainActivity.activity?.RefreshExpiredGoogleToken();
+                                    }
                                 }
 
                             }
@@ -552,7 +587,7 @@ namespace CCA
                 }
                 catch (Exception ex)
                 {
-                    DependencyService.Get<MethodExt>().Notification(ex.StackTrace.ToString());
+                    DependencyService.Get<MethodExt>().Notification(ex.StackTrace?.ToString() ?? ex.Message);
                 }
 
                 data = null;
@@ -925,13 +960,13 @@ namespace CCA
 
             RECONNECT_REQ message = new RECONNECT_REQ
             {
-                VarMachineId = machineId,
-                VarMachineName = machineName,
-                VarEmail = email,
+                VarMachineId = machineId ?? "",
+                VarMachineName = machineName ?? "",
+                VarEmail = email ?? "",
                 VarIndex = Index,
-                VarToken = token,
-                VarName = name,
-                VarIp = client.LocalIp(),
+                VarToken = token ?? "",
+                VarName = name ?? "",
+                VarIp = client.LocalIp() ?? "",
                 VarDirectPort = DirectPortToReport()
             };
 

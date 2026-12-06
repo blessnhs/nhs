@@ -1,5 +1,9 @@
 ﻿#include "StdAfx.h"
 #include "PacketRegistry.h"
+#include <bcrypt.h>
+#include <objbase.h>
+#pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "ole32.lib")
 
 // =====================================================================
 // 계정 / 접속 패킷: VERSION, LOGIN, RECONNECT, CLIENT_LOGOUT, VERIFY_PURCHASE
@@ -9,6 +13,29 @@ using namespace google;
 
 namespace
 {
+	std::string GenerateSessionToken()
+	{
+		unsigned char bytes[32] = {};
+		if (BCryptGenRandom(NULL, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
+		{
+			GUID g1{}, g2{};
+			CoCreateGuid(&g1);
+			CoCreateGuid(&g2);
+			memcpy(bytes, &g1, sizeof(g1));
+			memcpy(bytes + sizeof(g1), &g2, sizeof(g2));
+		}
+
+		static const char kHex[] = "0123456789abcdef";
+		std::string token;
+		token.reserve(sizeof(bytes) * 2);
+		for (unsigned char b : bytes)
+		{
+			token.push_back(kHex[(b >> 4) & 0x0F]);
+			token.push_back(kHex[b & 0x0F]);
+		}
+		return token;
+	}
+
 	struct GoogleAuthInfo
 	{
 		bool valid = false;
@@ -151,13 +178,11 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 		if (!auth.valid)
 		{
 			PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
+			SYSLOG().Write("[HUB/auth] Google token validation failed (expired/invalid) sid=%lu\n", frontSid);
 
 			LOGIN_RES res;
-			res.set_var_code(DataBaseError);
+			res.set_var_code(LoginFailed);
 			REPLY(res);
-
-			CLIENT_KICK kick;
-			REPLY(kick);
 			return;
 		}
 
@@ -183,6 +208,18 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			if (nRet != 0)
 			{
 				PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
+				SYSLOG().Write("[HUB/auth] Login DB failed sid=%lu ret=%d\n", frontSid, nRet);
+
+				res.set_var_code(DataBaseError);
+				REPLY(res);
+				return;
+			}
+
+			std::string sessionToken = GenerateSessionToken();
+			if (db.UpsertDeviceSession(index, machineId, sessionToken, auth.email, auth.name) != 0)
+			{
+				PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
+				SYSLOG().Write("[HUB/auth] Device session upsert failed sid=%lu index=%lld\n", frontSid, index);
 
 				res.set_var_code(DataBaseError);
 				REPLY(res);
@@ -202,7 +239,7 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			pNewPlayer->SetPair(frontId);
 			pNewPlayer->m_AliveTime = GetTickCount();
 			pNewPlayer->m_Email = auth.email;
-			pNewPlayer->m_Token = token;
+			pNewPlayer->m_Token = sessionToken;
 			pNewPlayer->m_Ip = ip;
 			pNewPlayer->m_DirectPort = directPort;
 			pNewPlayer->m_PurchaseList = std::move(purchaselist);
@@ -234,19 +271,20 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 
 			res.set_var_code(Success);
 			res.set_var_index(index);
-			res.set_var_name(token);
+			res.set_var_name(auth.name);
 			res.set_var_email(auth.email);
 			res.set_var_machineid(machineId);
 			res.set_var_machinename(machineModel);
-			res.set_var_token(token);
+			res.set_var_token(sessionToken);
 			REPLY(res);
 
 			pNewPlayer->SetChannel(channel);
+			SYSLOG().Write("[HUB/auth] Login success sid=%lu index=%lld machineId=%s\n", frontSid, index, machineId.c_str());
 		});
 	});
 }
 
-// 재접속: 새 플레이어 등록, 기존 동일 기기 세션 교체/정리
+// 재접속: 기기별 장기 세션 토큰 검증(DB 워커) → 새 플레이어 등록, 기존 동일 기기 세션 교체/정리
 HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 {
 	if (Client == NULL || Client->GetConnected() == false)
@@ -255,47 +293,117 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 	const int dbQueueType = Client->GetMyDBTP();
 	const DWORD frontId = Client->GetId();
 	const INT64 index = req.var_index();
-	const std::string& machineId = req.var_machine_id();
+	std::string machineId = req.var_machine_id();
+	std::string machineName = req.var_machine_name();
+	std::string email = req.var_email();
+	std::string name = req.var_name();
+	std::string token = req.var_token();
+	std::string ip = req.var_ip();
+	const int directPort = req.var_direct_port();
 
-	PlayerPtr pNewPlayer = PLAYERMGR.Create();
-	pNewPlayer->Initialize();
-	pNewPlayer->SetMachineName(req.var_machine_name());
-	pNewPlayer->SetMachineId(machineId);
-	pNewPlayer->SetFront(frontId);
-	pNewPlayer->SetFrontSid(frontSid);
-	pNewPlayer->SetDBIndex(static_cast<DWORD>(index));
-	pNewPlayer->SetPair(frontId);
-	pNewPlayer->m_AliveTime = GetTickCount();
-	pNewPlayer->m_Email = req.var_email();
-	pNewPlayer->m_Token = req.var_token();
-	pNewPlayer->m_Ip = req.var_ip();
-	pNewPlayer->m_DirectPort = req.var_direct_port();
-
-	std::vector<PlayerPtr> replaced;
-	PLAYERMGR.ReplacePlayer(frontSid, pNewPlayer, replaced);
-	for (const auto& existClient : replaced)
+	if (index <= 0 || machineId.empty() || token.empty())
 	{
-		const DWORD existFrontId = existClient->GetFront();
-		const DWORD existFrontSid = existClient->GetFrontSid();
-		BLOG("2.Login Fail Exist player %s and session close\n", machineId.c_str());
-
-		PLAYERMGR.CleanupPlayer(existClient, dbQueueType);
-
-		if (existFrontId != frontId || existFrontSid != frontSid)
-		{
-			GSCLIENT_PTR pPair = SERVER.GetClient(existFrontId);
-			if (pPair != NULL)
-			{
-				CLIENT_KICK kick;
-				SEND_PROTO_BUFFER(kick, pPair, existFrontSid)
-			}
-		}
+		SYSLOG().Write("[HUB/auth] Reconnect rejected (missing fields) sid=%lu index=%lld\n", frontSid, index);
+		RECONNECT_RES res;
+		res.set_var_index(index);
+		res.set_var_code(LoginFailed);
+		REPLY(res);
+		return;
 	}
 
-	RECONNECT_RES res;
-	res.set_var_index(index);
-	res.set_var_code(Success);
-	REPLY(res);
+	const uint64_t loginGen = PLAYERMGR.BeginPendingLogin(frontSid, frontId);
+	if (loginGen == 0)
+		return;
+
+	Hub::PostDB(dbQueueType, [Client, dbQueueType, frontId, frontSid, loginGen, index, directPort,
+		machineId = std::move(machineId),
+		machineName = std::move(machineName),
+		email = std::move(email),
+		name = std::move(name),
+		token = std::move(token),
+		ip = std::move(ip)](MongoDB& db) mutable
+	{
+		RECONNECT_RES res;
+		res.set_var_index(index);
+
+		if (Client == NULL || Client->GetConnected() == false || !PLAYERMGR.IsPendingLoginActive(frontId, frontSid, loginGen))
+		{
+			PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
+			return;
+		}
+
+		std::string dbEmail;
+		std::string dbName;
+		const int validRet = db.ValidateDeviceSession(index, machineId, token, dbEmail, dbName);
+		if (!PLAYERMGR.IsPendingLoginActive(frontId, frontSid, loginGen))
+			return;
+
+		if (validRet < 0)
+		{
+			PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
+			SYSLOG().Write("[HUB/auth] Reconnect DB error sid=%lu index=%lld\n", frontSid, index);
+			res.set_var_code(DataBaseError);
+			REPLY(res);
+			return;
+		}
+
+		if (validRet != 0)
+		{
+			PLAYERMGR.CancelPendingLogin(frontId, frontSid, loginGen);
+			SYSLOG().Write("[HUB/auth] Reconnect failed (invalid session) sid=%lu index=%lld machineId=%s\n",
+				frontSid, index, machineId.c_str());
+			res.set_var_code(LoginFailed);
+			REPLY(res);
+			return;
+		}
+
+		std::list<std::string> purchaselist = db.GetPurchaseList(index);
+
+		PlayerPtr pNewPlayer = PLAYERMGR.Create();
+		pNewPlayer->Initialize();
+		pNewPlayer->SetName(!dbName.empty() ? dbName : name);
+		pNewPlayer->SetMachineName(machineName);
+		pNewPlayer->SetMachineId(machineId);
+		pNewPlayer->SetFront(frontId);
+		pNewPlayer->SetFrontSid(frontSid);
+		pNewPlayer->SetDBIndex(static_cast<DWORD>(index));
+		pNewPlayer->SetPair(frontId);
+		pNewPlayer->m_AliveTime = GetTickCount();
+		pNewPlayer->m_Email = !dbEmail.empty() ? dbEmail : email;
+		pNewPlayer->m_Token = token;
+		pNewPlayer->m_Ip = ip;
+		pNewPlayer->m_DirectPort = directPort;
+		pNewPlayer->m_PurchaseList = std::move(purchaselist);
+
+		PlayerPtr existClient;
+		if (!PLAYERMGR.CommitPendingLogin(frontId, frontSid, loginGen, pNewPlayer, existClient))
+			return;
+
+		if (existClient != NULL)
+		{
+			const DWORD existFrontId = existClient->GetFront();
+			const DWORD existFrontSid = existClient->GetFrontSid();
+			BLOG("2.Login Fail Exist player %s and session close\n", machineId.c_str());
+
+			PLAYERMGR.CleanupPlayer(existClient, dbQueueType);
+
+			if (existFrontId != frontId || existFrontSid != frontSid)
+			{
+				GSCLIENT_PTR pPair = SERVER.GetClient(existFrontId);
+				if (pPair != NULL)
+				{
+					CLIENT_KICK kick;
+					SEND_PROTO_BUFFER(kick, pPair, existFrontSid)
+				}
+			}
+		}
+
+		res.set_var_code(Success);
+		REPLY(res);
+
+		pNewPlayer->SetChannel(1);
+		SYSLOG().Write("[HUB/auth] Reconnect success sid=%lu index=%lld machineId=%s\n", frontSid, index, machineId.c_str());
+	});
 }
 
 // Front 가 유저 접속 종료 시 보내는 알림 (Reserve2 = 종료된 유저의 frontSid)
