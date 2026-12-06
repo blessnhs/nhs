@@ -114,7 +114,19 @@ namespace CCA.Page
         protected override void OnAppearing()
         {
             base.OnAppearing();
+            User.PlanChanged += OnPlanChanged;
             RefreshAccount();
+        }
+
+        protected override void OnDisappearing()
+        {
+            User.PlanChanged -= OnPlanChanged;
+            base.OnDisappearing();
+        }
+
+        private void OnPlanChanged()
+        {
+            MainThread.BeginInvokeOnMainThread(RefreshAccount);
         }
 
         private void RefreshAccount()
@@ -125,6 +137,14 @@ namespace CCA.Page
             vm.ImageUrl = User.ProfileUrl;
             State.Text = User.LoginSuccess ? "서버 연결됨" :
                 NetProcess.IsActivate ? "서버 로그인 대기 중" : "로그인 필요";
+            PlanLabel.Text = $"이용 중인 플랜  {SubscriptionPlan.FormatTierName(User.IsPremium)}";
+            PlanDetailLabel.Text =
+                $"카메라 최대 {User.MaxCameras}대 · 송출 {SubscriptionPlan.FormatStreamLimit(User.IsPremium, User.MaxStreamMinutes)} · {SubscriptionPlan.FormatQualityName(User.IsPremium)}";
+        }
+
+        private async void OnPremiumClicked(object sender, EventArgs e)
+        {
+            await PopupNavigation.Instance.PushAsync(new PremiumPage());
         }
 
         async void OnCheckVersion(object sender, System.EventArgs e)

@@ -21,6 +21,7 @@ namespace DependencyHelper
 
 
         void Notification(string message);
+        void ShowAlertNotification(string title, string message);
 
         void Logout();
 

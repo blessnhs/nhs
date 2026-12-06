@@ -249,14 +249,18 @@ namespace CCA.Droid
                 User.isSwitching = false;
                 NetProcess.ResetReconnectBackoff();
                 NetProcess.IsActivate = true;
+                Android.Util.Log.Info("CCA.GoogleSignIn", $"Google sign-in succeeded ({User.EMail}).");
+                Android.Widget.Toast.MakeText(this, $"구글 인증 완료 ({User.EMail}), 서버 연결 중...", Android.Widget.ToastLength.Short)?.Show();
             }
-            catch (System.OperationCanceledException)
+            catch (System.OperationCanceledException ex)
             {
-                Android.Util.Log.Info("CCA.GoogleSignIn", "Google sign-in canceled.");
+                Android.Util.Log.Warn("CCA.GoogleSignIn", $"Google sign-in canceled: {ex.Message}");
+                Android.Widget.Toast.MakeText(this, $"구글 로그인 취소됨: {ex.Message}", Android.Widget.ToastLength.Long)?.Show();
             }
             catch (Exception ex)
             {
-                Android.Util.Log.Warn("CCA.GoogleSignIn", $"Google sign-in failed ({ex.GetType().Name}).");
+                Android.Util.Log.Warn("CCA.GoogleSignIn", $"Google sign-in failed ({ex.GetType().Name}): {ex.Message}");
+                Android.Widget.Toast.MakeText(this, $"구글 로그인 실패: {ex.Message}", Android.Widget.ToastLength.Long)?.Show();
             }
             finally
             {
@@ -300,15 +304,18 @@ namespace CCA.Droid
 
             public void OnError(Java.Lang.Object error)
             {
-                var errorType = error?.Class?.Name;
+                var errorType = error?.Class?.Name ?? "unknown";
+                var errorMessage = error?.ToString() ?? "";
+                Android.Util.Log.Warn("CCA.GoogleSignIn", $"Credential Manager error: {errorType} - {errorMessage}");
+
                 if (errorType == "androidx.credentials.exceptions.GetCredentialCancellationException")
                 {
-                    result.TrySetCanceled();
+                    result.TrySetException(new System.OperationCanceledException(
+                        string.IsNullOrWhiteSpace(errorMessage) ? "GetCredentialCancellationException" : errorMessage));
                     return;
                 }
 
-                Android.Util.Log.Warn("CCA.GoogleSignIn", $"Credential Manager error type: {errorType ?? "unknown"}.");
-                result.TrySetException(new InvalidOperationException("Credential Manager reported an error."));
+                result.TrySetException(new InvalidOperationException($"{errorType}: {errorMessage}"));
             }
         }
 
@@ -359,6 +366,9 @@ namespace CCA.Droid
                 needed.Add(Manifest.Permission.RecordAudio);
             if (ContextCompat.CheckSelfPermission(this, Manifest.Permission.Camera) != Permission.Granted)
                 needed.Add(Manifest.Permission.Camera);
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu &&
+                ContextCompat.CheckSelfPermission(this, Manifest.Permission.PostNotifications) != Permission.Granted)
+                needed.Add(Manifest.Permission.PostNotifications);
 
             if (needed.Count == 0)
                 QueueStartupSignIn();

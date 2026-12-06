@@ -113,14 +113,62 @@ namespace DependencyHelper.Droid
             }
         }
 
-        // 알림 채널 "DE" 는 예전에 ServiceCamera 가 만들었다 (서비스 제거됨) → 여기서 만든다. 채널이 없으면 8.0+ 에서 알림이 안 뜸
+        // 알림 채널 "DE" (일반) / "CCA_ALERTS" (움직임·소리 감지 고우선순위)
         static bool channelCreated;
+        static bool alertChannelCreated;
+        static int nextAlertNotifyId = 1000;
+
         static void EnsureChannel(NotificationManager manager)
         {
             if (channelCreated || Build.VERSION.SdkInt < Android.OS.BuildVersionCodes.O)
                 return;
             manager.CreateNotificationChannel(new NotificationChannel("DE", "CCA", NotificationImportance.Default));
             channelCreated = true;
+        }
+
+        static void EnsureAlertChannel(NotificationManager manager)
+        {
+            if (alertChannelCreated || Build.VERSION.SdkInt < Android.OS.BuildVersionCodes.O)
+                return;
+            var channel = new NotificationChannel("CCA_ALERTS", "CCA 움직임·소리 감지 알림", NotificationImportance.High);
+            channel.EnableVibration(true);
+            manager.CreateNotificationChannel(channel);
+            alertChannelCreated = true;
+        }
+
+        public void ShowAlertNotification(string title, string message)
+        {
+            try
+            {
+                var manager = (NotificationManager)AndroidApp.Context.GetSystemService(AndroidApp.NotificationService);
+                EnsureAlertChannel(manager);
+
+                var intent = new Intent(AndroidApp.Context, typeof(MainActivity));
+                intent.AddFlags(ActivityFlags.SingleTop | ActivityFlags.ClearTop);
+                var pendingFlags = Build.VERSION.SdkInt >= BuildVersionCodes.M
+                    ? PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable
+                    : PendingIntentFlags.UpdateCurrent;
+                var pendingIntent = PendingIntent.GetActivity(AndroidApp.Context, 0, intent, pendingFlags);
+
+                var builder = Build.VERSION.SdkInt >= BuildVersionCodes.O
+                    ? new Notification.Builder(AndroidApp.Context, "CCA_ALERTS")
+                    : new Notification.Builder(AndroidApp.Context);
+
+                var notification = builder
+                    .SetContentTitle(title)
+                    .SetContentText(message)
+                    .SetSmallIcon(CCA.Droid.Resource.Drawable.xamagonBlue)
+                    .SetLargeIcon(BitmapFactory.DecodeResource(AndroidApp.Context.Resources, CCA.Droid.Resource.Drawable.xamagonBlue))
+                    .SetAutoCancel(true)
+                    .SetContentIntent(pendingIntent)
+                    .Build();
+
+                int notifyId = System.Threading.Interlocked.Increment(ref nextAlertNotifyId);
+                manager.Notify(notifyId, notification);
+            }
+            catch
+            {
+            }
         }
 
         public void Notification(string message)

@@ -121,12 +121,18 @@ enum PROTOCOL : int {
   ID_PKT_DIRECT_HELLO_REQ = 66,
   ID_PKT_DIRECT_HELLO_RES = 67,
   ID_PKT_UDP_RELAY_ALLOW = 68,
+  ID_PKT_TALK_AUDIO_REQ = 69,
+  ID_PKT_TALK_AUDIO_RES = 70,
+  ID_PKT_REGISTER_PUSH_TOKEN_REQ = 71,
+  ID_PKT_REGISTER_PUSH_TOKEN_RES = 72,
+  ID_PKT_CAMERA_ALERT_REQ = 73,
+  ID_PKT_CAMERA_ALERT_NTY = 74,
   PROTOCOL_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
   PROTOCOL_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
 };
 bool PROTOCOL_IsValid(int value);
 constexpr PROTOCOL PROTOCOL_MIN = ID_PKT_VERSION_REQ;
-constexpr PROTOCOL PROTOCOL_MAX = ID_PKT_UDP_RELAY_ALLOW;
+constexpr PROTOCOL PROTOCOL_MAX = ID_PKT_CAMERA_ALERT_NTY;
 constexpr int PROTOCOL_ARRAYSIZE = PROTOCOL_MAX + 1;
 
 const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* PROTOCOL_descriptor();
@@ -150,12 +156,13 @@ enum ErrorCode : int {
   SystemError = 3,
   LoginFailed = 4,
   Duplicate_Enter_Room = 5,
+  CameraLimitExceeded = 6,
   ErrorCode_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
   ErrorCode_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
 };
 bool ErrorCode_IsValid(int value);
 constexpr ErrorCode ErrorCode_MIN = Success;
-constexpr ErrorCode ErrorCode_MAX = Duplicate_Enter_Room;
+constexpr ErrorCode ErrorCode_MAX = CameraLimitExceeded;
 constexpr int ErrorCode_ARRAYSIZE = ErrorCode_MAX + 1;
 
 const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* ErrorCode_descriptor();
@@ -201,6 +208,31 @@ inline bool CameraControlType_Parse(
   return ::PROTOBUF_NAMESPACE_ID::internal::ParseNamedEnum<CameraControlType>(
     CameraControlType_descriptor(), name, value);
 }
+enum AlertEventType : int {
+  AlertMotion = 0,
+  AlertSound = 1,
+  AlertEventType_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
+  AlertEventType_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
+};
+bool AlertEventType_IsValid(int value);
+constexpr AlertEventType AlertEventType_MIN = AlertMotion;
+constexpr AlertEventType AlertEventType_MAX = AlertSound;
+constexpr int AlertEventType_ARRAYSIZE = AlertEventType_MAX + 1;
+
+const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* AlertEventType_descriptor();
+template<typename T>
+inline const std::string& AlertEventType_Name(T enum_t_value) {
+  static_assert(::std::is_same<T, AlertEventType>::value ||
+    ::std::is_integral<T>::value,
+    "Incorrect type passed to function AlertEventType_Name.");
+  return ::PROTOBUF_NAMESPACE_ID::internal::NameOfEnum(
+    AlertEventType_descriptor(), enum_t_value);
+}
+inline bool AlertEventType_Parse(
+    const std::string& name, AlertEventType* value) {
+  return ::PROTOBUF_NAMESPACE_ID::internal::ParseNamedEnum<AlertEventType>(
+    AlertEventType_descriptor(), name, value);
+}
 // ===================================================================
 
 
@@ -236,6 +268,11 @@ template <> struct is_proto_enum< ::CameraControlType> : ::std::true_type {};
 template <>
 inline const EnumDescriptor* GetEnumDescriptor< ::CameraControlType>() {
   return ::CameraControlType_descriptor();
+}
+template <> struct is_proto_enum< ::AlertEventType> : ::std::true_type {};
+template <>
+inline const EnumDescriptor* GetEnumDescriptor< ::AlertEventType>() {
+  return ::AlertEventType_descriptor();
 }
 
 PROTOBUF_NAMESPACE_CLOSE

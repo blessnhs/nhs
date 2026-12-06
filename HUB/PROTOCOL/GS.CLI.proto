@@ -30,6 +30,9 @@ message LOGIN_RES
 
    optional string   var_email       = 8;
    optional string   var_token       = 9;
+   optional bool     var_is_premium        = 10;
+   optional int32    var_max_cameras       = 11;
+   optional int32    var_max_stream_minutes = 12;
 
 }
 
@@ -216,6 +219,9 @@ message VERIFY_PURCHASE_RES
     optional string     var_package_name = 2;
     optional string     var_purchase_id        = 3;	
       optional  ErrorCode    var_code         = 4;
+    optional bool       var_is_premium        = 5;
+    optional int32      var_max_cameras       = 6;
+    optional int32      var_max_stream_minutes = 7;
 }
 
 message DEL_CAMERA_RES
@@ -230,6 +236,9 @@ message RECONNECT_RES
     optional PROTOCOL   id                  = 1 [default = ID_PKT_RECONNECT_RES ];
     optional  ErrorCode    var_code          = 2;
     optional  int64      var_index         = 3;	
+    optional bool       var_is_premium        = 4;
+    optional int32      var_max_cameras       = 5;
+    optional int32      var_max_stream_minutes = 6;
 }
 
 // HUB → Front 내부 전용. 이 토큰으로 등록한 카메라/시청자 UDP 주소끼리만 Front 가 중계한다 (30초 안에 등록)
@@ -254,4 +263,31 @@ message AV_FRAME_RES
     optional int32        var_height           = 4;
     optional int32        var_rotation         = 5;
     repeated AV_SAMPLE    var_samples          = 6;
+}
+
+// HUB → 카메라 양방향 음성(말하기) 전달
+message TALK_AUDIO_RES
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_TALK_AUDIO_RES];
+    optional int64      var_from_player_id  = 2;
+    optional int32      var_sample_rate     = 3;
+    optional bytes      var_data            = 4;
+    optional bool       var_end             = 5;
+}
+
+message REGISTER_PUSH_TOKEN_RES
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_REGISTER_PUSH_TOKEN_RES];
+    optional ErrorCode  var_code            = 2;
+}
+
+// HUB → 같은 계정 시청자 기기 실시간 움직임/소리 감지 알림
+message CAMERA_ALERT_NTY
+{
+    optional PROTOCOL       id              = 1 [default = ID_PKT_CAMERA_ALERT_NTY];
+    optional string         var_machine_id  = 2;
+    optional string         var_cam_name    = 3;
+    optional AlertEventType var_alert_type  = 4;
+    optional int32          var_level       = 5;
+    optional int64          var_timestamp   = 6;
 }

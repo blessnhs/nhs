@@ -25,10 +25,11 @@ namespace CCA.Droid
     /// </summary>
     public class AvStreamSender
     {
-        // 화상회의(구글 미트) 수준: 480p 이하, 24fps, 약 0.7Mbps (예전: 720p 15fps 1.4Mbps)
-        //  해상도를 낮춰 대역폭/인코딩 부담을 줄이고 대신 프레임을 늘려 움직임을 부드럽게
+        // 무료: SD 640x480 이하 / 프리미엄: HD 1280x720 이하 (24fps)
         public const int Fps = 24;
-        public const int MaxWidth = 640, MaxHeight = 480;      // CameraRenderer.ChoosePreviewSize 가 이 이하로 고른다
+        public const int MaxWidth = SubscriptionPlan.FreeMaxWidth, MaxHeight = SubscriptionPlan.FreeMaxHeight;
+        public static int CurrentMaxWidth => User.IsPremium ? SubscriptionPlan.PremiumMaxWidth : SubscriptionPlan.FreeMaxWidth;
+        public static int CurrentMaxHeight => User.IsPremium ? SubscriptionPlan.PremiumMaxHeight : SubscriptionPlan.FreeMaxHeight;
         // 3초 (예전 1초). 화면이 깨지거나 새 시청자가 붙거나 경로가 바뀌면 그때그때 키프레임을 요청하므로
         // 주기 키프레임은 안전망. 키프레임이 줄어든 만큼 같은 비트레이트에서 화질이 좋아진다
         public const int KeyFrameIntervalSec = 3;
@@ -51,7 +52,14 @@ namespace CCA.Droid
         volatile bool running;
         volatile int generation;                       // Stop 뒤 늦게 끝나는 이전 스레드가 새 세션에서 계속 돌지 않도록
         volatile bool audioEnabled = true;
+        volatile bool talkbackMuted;
         volatile bool hasViewers = true;
+
+        /// <summary>시청자 말하기 재생 중 하울링 방지를 위해 카메라 마이크 송신을 일시 음소거한다.</summary>
+        public void SetTalkbackMuted(bool muted) => talkbackMuted = muted;
+
+        /// <summary>녹음된 PCM 청크 콜백 (소리 감지 엔진 공유용 — 중복 AudioRecord 방지).</summary>
+        public Action<byte[], int> OnAudioPcm;
         volatile bool needKeyFrame;
         volatile int pendingBitrate;
         bool dropUntilKey;
@@ -84,8 +92,9 @@ namespace CCA.Droid
 
         public static int DefaultBitrate(int w, int h)
         {
-            int bps = (int)(w * (long)h * Fps / 10);          // 640x480@24 ≈ 0.74 Mbps, 640x360@24 ≈ 0.55 Mbps
-            return Math.Max(300000, Math.Min(1500000, bps));
+            int maxBps = User.IsPremium ? 2500000 : 1500000;
+            int bps = (int)(w * (long)h * Fps / 10);          // 640x480@24 ≈ 0.74 Mbps, 1280x720@24 ≈ 2.2 Mbps
+            return Math.Max(300000, Math.Min(maxBps, bps));
         }
 
         public void Start(int width, int height, int rotation)
@@ -468,6 +477,11 @@ namespace CCA.Droid
                     int n = recorder.Read(pcm, 0, pcm.Length);
                     if (n <= 0)
                         continue;
+
+                    if (talkbackMuted)
+                        continue;
+
+                    OnAudioPcm?.Invoke(pcm, n);
 
                     // 샘플 수 기준 pts (지터 없음). 첫 청크 녹음에 걸린 시간만큼 앞당겨 영상 시계에 맞춘다
                     if (startUs < 0)

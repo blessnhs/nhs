@@ -3,6 +3,7 @@
 #include <list>
 #include <string>
 #include <tuple>
+#include <vector>
 
 using namespace std;
 
@@ -107,9 +108,10 @@ public:
 	 * @param INDEX 소유자 계정의 고유 인덱스.
 	 * @param machine_id 등록할 카메라 기기의 고유 식별자.
 	 * @param machine_name 표시용 카메라 기기 이름.
-	 * @return 등록 성공 또는 이미 등록된 기기인 경우 0, 삽입 실패 또는 예외 발생 시 -1을 반환합니다.
+	 * @param max_cameras 계정당 허용 최대 카메라 수 (0 이하이면 제한 없음).
+	 * @return 등록 성공 또는 이미 등록된 기기인 경우 0, 최대 등록 수 초과 시 2, 삽입 실패 또는 예외 발생 시 -1을 반환합니다.
 	 */
-	int RegisterCamera(int64_t INDEX, const std::string& machine_id, const std::string& machine_name);
+	int RegisterCamera(int64_t INDEX, const std::string& machine_id, const std::string& machine_name, int max_cameras = 0);
 
 	/**
 	 * @brief CAMERA 컬렉션에서 지정한 사용자와 기기 ID에 일치하는 카메라 정보를 삭제합니다.
@@ -224,6 +226,26 @@ public:
 	 * @return 유효하면 0, 일치하는 세션이 없으면 1, DB 예외 발생 시 -1을 반환합니다.
 	 */
 	int ValidateDeviceSession(int64_t index, const std::string& machine_id, const std::string& token, std::string& out_email, std::string& out_name);
+
+	/**
+	 * @brief PUSH_TOKENS 컬렉션에 기기별 FCM 푸시 토큰을 저장(업서트)합니다.
+	 *
+	 * @param index 계정 고유 인덱스(INDEX).
+	 * @param machine_id 기기 고유 식별자.
+	 * @param fcm_token FCM 등록 토큰.
+	 * @param platform 플랫폼 식별자(예: "android").
+	 * @return 성공 시 0, 실패 또는 예외 발생 시 -1을 반환합니다.
+	 */
+	int UpsertPushToken(int64_t index, const std::string& machine_id, const std::string& fcm_token, const std::string& platform);
+
+	/**
+	 * @brief 지정한 계정에 등록된 다른 기기들의 FCM 푸시 토큰 목록을 조회합니다.
+	 *
+	 * @param index 계정 고유 인덱스(INDEX).
+	 * @param exclude_machine_id 제외할 송신 기기(카메라) ID.
+	 * @return FCM 토큰 문자열 목록. 예외 발생 시 빈 목록을 반환합니다.
+	 */
+	std::vector<std::string> GetAccountPushTokens(int64_t index, const std::string& exclude_machine_id);
 
 	/**
 	 * @brief 새 방 ID를 발급받아 ROOMS와 ROOM_USERS 컬렉션에 방 및 생성자 정보를 등록합니다.

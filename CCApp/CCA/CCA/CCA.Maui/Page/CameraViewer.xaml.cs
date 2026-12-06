@@ -18,6 +18,7 @@ namespace CCA.Page
         public string MachinId;
         public Int64 PlayerId;
         private readonly CCA.Droid.CameraPlaybackSurface playback;
+        private readonly CCA.Droid.TalkAudioSender talkSender = new();
         private bool micOn = true;
 
         // (2026-12-02 삭제) 같은 와이파이 P2P 직접 접속(Client, BITMAP_MESSAGE_REQ 수신) 경로 — 사용처 없음
@@ -42,6 +43,31 @@ namespace CCA.Page
             string route = DirectViewer.Active ? "직접 연결" : UdpLink.ViewerActive ? "UDP 중계" : "HUB 중계";
             ViewerStatus.Text = hasVideo ? $"{width} × {height}  ·  {route}  ·  {battery}" : $"영상 연결 중  ·  {battery}";
             UpdateRecordButton();
+            UpdateTalkButton();
+        }
+
+        private void UpdateTalkButton()
+        {
+            if (talkSender.IsTalking)
+            {
+                TalkButton.Text = "● 말하기 종료";
+                TalkButton.BackgroundColor = Color.FromArgb("#086653");
+                TalkButton.TextColor = Colors.White;
+            }
+            else
+            {
+                TalkButton.Text = User.IsPremium ? "말하기" : "말하기 (프리미엄)";
+                TalkButton.ClearValue(Button.BackgroundColorProperty);
+                TalkButton.ClearValue(Button.TextColorProperty);
+            }
+        }
+
+        private void StopTalk()
+        {
+            if (!talkSender.IsTalking)
+                return;
+            talkSender.Stop();
+            UpdateTalkButton();
         }
 
         internal void OnRecordingEndedUnexpectedly(CCA.Droid.RecordingResult result)
@@ -118,6 +144,28 @@ namespace CCA.Page
                         }
                     }
                     break;
+                case "talk":
+                    if (talkSender.IsTalking)
+                    {
+                        StopTalk();
+                    }
+                    else if (!User.IsPremium)
+                    {
+                        DependencyService.Get<MethodExt>()?.ShowToast("양방향 음성(말하기)은 프리미엄 전용 기능입니다.");
+                        _ = PopupNavigation.Instance.PushAsync(new PremiumPage());
+                    }
+                    else
+                    {
+                        if (talkSender.Start(PlayerId, out string talkError))
+                        {
+                            UpdateTalkButton();
+                        }
+                        else if (!string.IsNullOrEmpty(talkError))
+                        {
+                            DependencyService.Get<MethodExt>()?.ShowToast(talkError);
+                        }
+                    }
+                    break;
                 case "mic":
                     NetProcess.SendCameraControl(MachinId, PlayerId, CameraControlType.Mic);
                     micOn = !micOn;
@@ -151,12 +199,14 @@ namespace CCA.Page
             while (NetProcess.Mpeg2Stream.TryDequeue(out temp)) ;
             AV_FRAME_RES av;
             while (NetProcess.AvQueue.TryDequeue(out av)) ;
+            UpdateTalkButton();
         }
 
         protected override void OnDisappearing()
         {
             base.OnDisappearing();
 
+            StopTalk();
             StopRecordingAndNotify();
             DirectViewer.Close();
             UdpLink.CloseViewer();

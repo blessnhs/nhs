@@ -21,11 +21,36 @@ namespace CCA
         public MainPage()
         {
             InitializeComponent();
+            UpdatePlanSummary();
 
             NetworkProcess();
 
 
             // (2026-12-02 제거) 3초마다 도는 메모리 체크 타이머: 본문이 전부 주석이라 아무 일도 안 했음
+        }
+
+        protected override void OnAppearing()
+        {
+            base.OnAppearing();
+            User.PlanChanged += OnPlanChanged;
+            UpdatePlanSummary();
+        }
+
+        protected override void OnDisappearing()
+        {
+            User.PlanChanged -= OnPlanChanged;
+            base.OnDisappearing();
+        }
+
+        private void OnPlanChanged()
+        {
+            MainThread.BeginInvokeOnMainThread(UpdatePlanSummary);
+        }
+
+        private void UpdatePlanSummary()
+        {
+            PlanSummaryLabel.Text =
+                $"{SubscriptionPlan.FormatTierName(User.IsPremium)} · 카메라 {User.MaxCameras}대 · {SubscriptionPlan.FormatStreamLimit(User.IsPremium, User.MaxStreamMinutes)} · {(User.IsPremium ? "HD" : "SD")}";
         }
 
         protected override bool OnBackButtonPressed()
@@ -104,6 +129,9 @@ namespace CCA
                         break;
                     case "Setting":
                         await PopupNavigation.Instance.PushAsync(new SettingPage());
+                        break;
+                    case "Premium":
+                        await PopupNavigation.Instance.PushAsync(new PremiumPage());
                         break;
                     case "Notice":
                         NetProcess.SendNOTICE();

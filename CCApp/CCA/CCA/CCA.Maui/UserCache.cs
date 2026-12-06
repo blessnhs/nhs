@@ -21,10 +21,44 @@ namespace CCA
         private const string PrefName = "cca_session_name";
         private const string PrefUid = "cca_session_uid";
         private const string PrefProfileUrl = "cca_session_profile_url";
+        private const string PrefIsPremium = "cca_plan_is_premium";
+        private const string PrefMaxCameras = "cca_plan_max_cameras";
+        private const string PrefMaxStreamMinutes = "cca_plan_max_stream_minutes";
+
+        public static event Action PlanChanged;
+
+        static public void ApplyPlan(bool isPremium, int maxCameras, int maxStreamMinutes)
+        {
+            bool effectivePremium = SubscriptionPlan.ForceUnlockPremiumForTest || isPremium;
+            IsPremium = effectivePremium;
+            MaxCameras = effectivePremium
+                ? Math.Max(maxCameras, SubscriptionPlan.PremiumMaxCameras)
+                : (maxCameras > 0 ? maxCameras : SubscriptionPlan.FreeMaxCameras);
+            MaxStreamMinutes = effectivePremium
+                ? SubscriptionPlan.PremiumMaxStreamMinutes
+                : (maxStreamMinutes > 0 ? maxStreamMinutes : SubscriptionPlan.FreeMaxStreamMinutes);
+
+            Preferences.Default.Set(PrefIsPremium, IsPremium);
+            Preferences.Default.Set(PrefMaxCameras, MaxCameras);
+            Preferences.Default.Set(PrefMaxStreamMinutes, MaxStreamMinutes);
+
+            PlanChanged?.Invoke();
+        }
+
+        static public void ResetPlan()
+        {
+            IsPremium = SubscriptionPlan.ForceUnlockPremiumForTest;
+            MaxCameras = IsPremium ? SubscriptionPlan.PremiumMaxCameras : SubscriptionPlan.FreeMaxCameras;
+            MaxStreamMinutes = IsPremium ? SubscriptionPlan.PremiumMaxStreamMinutes : SubscriptionPlan.FreeMaxStreamMinutes;
+            Preferences.Default.Remove(PrefIsPremium);
+            Preferences.Default.Remove(PrefMaxCameras);
+            Preferences.Default.Remove(PrefMaxStreamMinutes);
+            PlanChanged?.Invoke();
+        }
 
         static public void SaveSession()
         {
-            if (DBId <= 0 || string.IsNullOrEmpty(Token))
+            if (DBId < 0 || string.IsNullOrEmpty(Token))
                 return;
 
             Preferences.Default.Set(PrefDbId, DBId);
@@ -33,13 +67,16 @@ namespace CCA
             Preferences.Default.Set(PrefName, Name ?? "");
             Preferences.Default.Set(PrefUid, Uid ?? "");
             Preferences.Default.Set(PrefProfileUrl, ProfileUrl ?? "");
+            Preferences.Default.Set(PrefIsPremium, IsPremium);
+            Preferences.Default.Set(PrefMaxCameras, MaxCameras);
+            Preferences.Default.Set(PrefMaxStreamMinutes, MaxStreamMinutes);
         }
 
         static public bool TryLoadSavedSession()
         {
-            long savedDbId = Preferences.Default.Get(PrefDbId, 0L);
+            long savedDbId = Preferences.Default.Get(PrefDbId, -1L);
             string savedToken = Preferences.Default.Get(PrefToken, "");
-            if (savedDbId <= 0 || string.IsNullOrEmpty(savedToken))
+            if (savedDbId < 0 || string.IsNullOrEmpty(savedToken))
                 return false;
 
             DBId = savedDbId;
@@ -49,6 +86,13 @@ namespace CCA
             Uid = Preferences.Default.Get(PrefUid, "");
             string profile = Preferences.Default.Get(PrefProfileUrl, "");
             ProfileUrl = string.IsNullOrEmpty(profile) ? null : profile;
+            IsPremium = SubscriptionPlan.ForceUnlockPremiumForTest || Preferences.Default.Get(PrefIsPremium, false);
+            MaxCameras = IsPremium
+                ? SubscriptionPlan.PremiumMaxCameras
+                : Preferences.Default.Get(PrefMaxCameras, SubscriptionPlan.FreeMaxCameras);
+            MaxStreamMinutes = IsPremium
+                ? SubscriptionPlan.PremiumMaxStreamMinutes
+                : Preferences.Default.Get(PrefMaxStreamMinutes, SubscriptionPlan.FreeMaxStreamMinutes);
             return true;
         }
 
@@ -61,7 +105,8 @@ namespace CCA
             Preferences.Default.Remove(PrefUid);
             Preferences.Default.Remove(PrefProfileUrl);
 
-            DBId = 0;
+            DBId = -1;
+            ResetPlan();
             Clear();
         }
 
@@ -96,7 +141,36 @@ namespace CCA
         static public string Token;
         static public string Name;
         static public string EMail;
-        static public long DBId;
+        static public long DBId = -1;
+
+        static public bool IsPremium = SubscriptionPlan.ForceUnlockPremiumForTest;
+        static public int MaxCameras = SubscriptionPlan.ForceUnlockPremiumForTest
+            ? SubscriptionPlan.PremiumMaxCameras
+            : SubscriptionPlan.FreeMaxCameras;
+        static public int MaxStreamMinutes = SubscriptionPlan.ForceUnlockPremiumForTest
+            ? SubscriptionPlan.PremiumMaxStreamMinutes
+            : SubscriptionPlan.FreeMaxStreamMinutes;
+        static public string FcmToken;
+
+        static public void SetFcmToken(string token)
+        {
+            if (string.IsNullOrWhiteSpace(token))
+                return;
+            FcmToken = token;
+            Preferences.Default.Set("cca_fcm_token", token);
+            if (LoginSuccess)
+                NetProcess.SendRegisterPushToken(token);
+        }
+
+        static public string GetSavedFcmToken()
+        {
+            if (!string.IsNullOrWhiteSpace(FcmToken))
+                return FcmToken;
+            string saved = Preferences.Default.Get("cca_fcm_token", "");
+            if (!string.IsNullOrWhiteSpace(saved))
+                FcmToken = saved;
+            return FcmToken;
+        }
 
         //내가 등록한 카메라 리스트
         static public Dictionary<string, RegCam> CamDic = new Dictionary<string, RegCam>();

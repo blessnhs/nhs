@@ -15,14 +15,14 @@
 // @@protoc_insertion_point(includes)
 #include <google/protobuf/port_def.inc>
 static constexpr ::PROTOBUF_NAMESPACE_ID::Metadata* file_level_metadata_Enum_2eproto = nullptr;
-static const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* file_level_enum_descriptors_Enum_2eproto[3];
+static const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* file_level_enum_descriptors_Enum_2eproto[4];
 static constexpr ::PROTOBUF_NAMESPACE_ID::ServiceDescriptor const** file_level_service_descriptors_Enum_2eproto = nullptr;
 const ::PROTOBUF_NAMESPACE_ID::uint32 TableStruct_Enum_2eproto::offsets[1] = {};
 static constexpr ::PROTOBUF_NAMESPACE_ID::internal::MigrationSchema* schemas = nullptr;
 static constexpr ::PROTOBUF_NAMESPACE_ID::Message* const* file_default_instances = nullptr;
 
 const char descriptor_table_protodef_Enum_2eproto[] PROTOBUF_SECTION_VARIABLE(protodesc_cold) =
-  "\n\nEnum.proto*\344\r\n\010PROTOCOL\022\026\n\022ID_PKT_VERS"
+  "\n\nEnum.proto*\234\017\n\010PROTOCOL\022\026\n\022ID_PKT_VERS"
   "ION_REQ\020\000\022\026\n\022ID_PKT_VERSION_RES\020\001\022\024\n\020ID_"
   "PKT_LOGIN_REQ\020\002\022\024\n\020ID_PKT_LOGIN_RES\020\003\022\032\n"
   "\026ID_PKT_CREATE_ROOM_REQ\020\004\022\032\n\026ID_PKT_CREA"
@@ -66,13 +66,20 @@ const char descriptor_table_protodef_Enum_2eproto[] PROTOBUF_SECTION_VARIABLE(pr
   "\022\027\n\023ID_PKT_AV_FRAME_RES\020\?\022\032\n\026ID_PKT_CLIE"
   "NT_ADDR_NTY\020A\022\033\n\027ID_PKT_DIRECT_HELLO_REQ"
   "\020B\022\033\n\027ID_PKT_DIRECT_HELLO_RES\020C\022\032\n\026ID_PK"
-  "T_UDP_RELAY_ALLOW\020D*{\n\tErrorCode\022\013\n\007Succ"
-  "ess\020\000\022\021\n\rDataBaseError\020\001\022\022\n\016LoginDuplica"
-  "te\020\002\022\017\n\013SystemError\020\003\022\017\n\013LoginFailed\020\004\022\030"
-  "\n\024Duplicate_Enter_Room\020\005*g\n\021CameraContro"
-  "lType\022\020\n\014SwitchCamera\020\000\022\r\n\tQualityUp\020\001\022\017"
-  "\n\013QualityDown\020\002\022\t\n\005Flash\020\003\022\014\n\010SaveFile\020\004"
-  "\022\007\n\003MIC\020\005B\002H\001b\006proto3"
+  "T_UDP_RELAY_ALLOW\020D\022\031\n\025ID_PKT_TALK_AUDIO"
+  "_REQ\020E\022\031\n\025ID_PKT_TALK_AUDIO_RES\020F\022\"\n\036ID_"
+  "PKT_REGISTER_PUSH_TOKEN_REQ\020G\022\"\n\036ID_PKT_"
+  "REGISTER_PUSH_TOKEN_RES\020H\022\033\n\027ID_PKT_CAME"
+  "RA_ALERT_REQ\020I\022\033\n\027ID_PKT_CAMERA_ALERT_NT"
+  "Y\020J*\224\001\n\tErrorCode\022\013\n\007Success\020\000\022\021\n\rDataBa"
+  "seError\020\001\022\022\n\016LoginDuplicate\020\002\022\017\n\013SystemE"
+  "rror\020\003\022\017\n\013LoginFailed\020\004\022\030\n\024Duplicate_Ent"
+  "er_Room\020\005\022\027\n\023CameraLimitExceeded\020\006*g\n\021Ca"
+  "meraControlType\022\020\n\014SwitchCamera\020\000\022\r\n\tQua"
+  "lityUp\020\001\022\017\n\013QualityDown\020\002\022\t\n\005Flash\020\003\022\014\n\010"
+  "SaveFile\020\004\022\007\n\003MIC\020\005*1\n\016AlertEventType\022\017\n"
+  "\013AlertMotion\020\000\022\016\n\nAlertSound\020\001B\002H\001b\006prot"
+  "o3"
   ;
 static const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable*const descriptor_table_Enum_2eproto_deps[1] = {
 };
@@ -81,7 +88,7 @@ static ::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase*const descriptor_table_Enu
 static ::PROTOBUF_NAMESPACE_ID::internal::once_flag descriptor_table_Enum_2eproto_once;
 static bool descriptor_table_Enum_2eproto_initialized = false;
 const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable descriptor_table_Enum_2eproto = {
-  &descriptor_table_Enum_2eproto_initialized, descriptor_table_protodef_Enum_2eproto, "Enum.proto", 2021,
+  &descriptor_table_Enum_2eproto_initialized, descriptor_table_protodef_Enum_2eproto, "Enum.proto", 2282,
   &descriptor_table_Enum_2eproto_once, descriptor_table_Enum_2eproto_sccs, descriptor_table_Enum_2eproto_deps, 0, 0,
   schemas, file_default_instances, TableStruct_Enum_2eproto::offsets,
   file_level_metadata_Enum_2eproto, 0, file_level_enum_descriptors_Enum_2eproto, file_level_service_descriptors_Enum_2eproto,
@@ -159,6 +166,12 @@ bool PROTOCOL_IsValid(int value) {
     case 66:
     case 67:
     case 68:
+    case 69:
+    case 70:
+    case 71:
+    case 72:
+    case 73:
+    case 74:
       return true;
     default:
       return false;
@@ -177,6 +190,7 @@ bool ErrorCode_IsValid(int value) {
     case 3:
     case 4:
     case 5:
+    case 6:
       return true;
     default:
       return false;
@@ -195,6 +209,20 @@ bool CameraControlType_IsValid(int value) {
     case 3:
     case 4:
     case 5:
+      return true;
+    default:
+      return false;
+  }
+}
+
+const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* AlertEventType_descriptor() {
+  ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&descriptor_table_Enum_2eproto);
+  return file_level_enum_descriptors_Enum_2eproto[3];
+}
+bool AlertEventType_IsValid(int value) {
+  switch (value) {
+    case 0:
+    case 1:
       return true;
     default:
       return false;

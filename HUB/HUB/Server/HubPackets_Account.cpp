@@ -276,10 +276,14 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			res.set_var_machineid(machineId);
 			res.set_var_machinename(machineModel);
 			res.set_var_token(sessionToken);
+			res.set_var_is_premium(pNewPlayer->IsPremium());
+			res.set_var_max_cameras(pNewPlayer->GetMaxCameras());
+			res.set_var_max_stream_minutes(pNewPlayer->GetMaxStreamMinutes());
 			REPLY(res);
 
 			pNewPlayer->SetChannel(channel);
-			SYSLOG().Write("[HUB/auth] Login success sid=%lu index=%lld machineId=%s\n", frontSid, index, machineId.c_str());
+			SYSLOG().Write("[HUB/auth] Login success sid=%lu index=%lld machineId=%s premium=%d\n",
+				frontSid, index, machineId.c_str(), pNewPlayer->IsPremium() ? 1 : 0);
 		});
 	});
 }
@@ -399,10 +403,14 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 		}
 
 		res.set_var_code(Success);
+		res.set_var_is_premium(pNewPlayer->IsPremium());
+		res.set_var_max_cameras(pNewPlayer->GetMaxCameras());
+		res.set_var_max_stream_minutes(pNewPlayer->GetMaxStreamMinutes());
 		REPLY(res);
 
 		pNewPlayer->SetChannel(1);
-		SYSLOG().Write("[HUB/auth] Reconnect success sid=%lu index=%lld machineId=%s\n", frontSid, index, machineId.c_str());
+		SYSLOG().Write("[HUB/auth] Reconnect success sid=%lu index=%lld machineId=%s premium=%d\n",
+			frontSid, index, machineId.c_str(), pNewPlayer->IsPremium() ? 1 : 0);
 	});
 }
 
@@ -446,11 +454,22 @@ HUB_PACKET(VERIFY_PURCHASE_REQ)
 		}
 
 		Hub::PostDB(dbQueueType, [Client, pPlayer, frontSid,
+			packageName = std::move(packageName),
 			purchaseId = std::move(purchaseId)](MongoDB& db)
 		{
 			VERIFY_PURCHASE_RES res;
+			res.set_var_package_name(packageName);
+			res.set_var_purchase_id(purchaseId);
 			int nRet = db.InsertPurchase(pPlayer->GetDBIndex(), purchaseId);
+			if (nRet == 0)
+			{
+				if (std::find(pPlayer->m_PurchaseList.begin(), pPlayer->m_PurchaseList.end(), purchaseId) == pPlayer->m_PurchaseList.end())
+					pPlayer->m_PurchaseList.push_back(purchaseId);
+			}
 			res.set_var_code(nRet == 0 ? Success : DataBaseError);
+			res.set_var_is_premium(pPlayer->IsPremium());
+			res.set_var_max_cameras(pPlayer->GetMaxCameras());
+			res.set_var_max_stream_minutes(pPlayer->GetMaxStreamMinutes());
 			REPLY(res);
 		});
 	});

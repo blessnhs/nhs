@@ -49,6 +49,125 @@ namespace
 			t = rng();
 		return t;
 	}
+
+	std::mutex g_alertCooldownLock;
+	std::unordered_map<std::string, ULONGLONG> g_alertCooldown;
+	constexpr ULONGLONG kAlertCooldownMs = 15000;
+
+	bool AllowAlertCooldown(const std::string& machineId, int alertType)
+	{
+		const std::string key = machineId + ":" + std::to_string(alertType);
+		const ULONGLONG now = GetTickCount64();
+		std::lock_guard<std::mutex> lock(g_alertCooldownLock);
+		auto it = g_alertCooldown.find(key);
+		if (it != g_alertCooldown.end() && now - it->second < kAlertCooldownMs)
+			return false;
+		g_alertCooldown[key] = now;
+		return true;
+	}
+
+	std::string ReadEnvString(const char* name)
+	{
+		char buf[1024] = {};
+		const DWORD len = GetEnvironmentVariableA(name, buf, sizeof(buf));
+		if (len == 0 || len >= sizeof(buf))
+			return {};
+		return std::string(buf, len);
+	}
+
+	void SendFcmNotifications(
+		const std::vector<std::string>& tokens,
+		const std::string& machineId,
+		const std::string& camName,
+		AlertEventType alertType,
+		int level)
+	{
+		if (tokens.empty())
+			return;
+
+		const std::string title = (alertType == AlertSound) ? "CCA 소리 감지" : "CCA 움직임 감지";
+		const std::string body = (camName.empty() ? std::string("카메라") : camName)
+			+ (alertType == AlertSound ? "에서 큰 소리가 감지되었습니다." : "에서 움직임이 감지되었습니다.")
+			+ " (" + std::to_string(level) + "%)";
+
+		const std::string webhookUrl = ReadEnvString("FCM_PUSH_WEBHOOK_URL");
+		if (!webhookUrl.empty())
+		{
+			try
+			{
+				web::http::client::http_client client(utility::conversions::to_string_t(webhookUrl));
+				web::json::value payload = web::json::value::object();
+				web::json::value tokArr = web::json::value::array(tokens.size());
+				for (size_t i = 0; i < tokens.size(); ++i)
+					tokArr[i] = web::json::value::string(utility::conversions::to_string_t(tokens[i]));
+				payload[U("tokens")] = tokArr;
+				payload[U("title")] = web::json::value::string(utility::conversions::to_string_t(title));
+				payload[U("body")] = web::json::value::string(utility::conversions::to_string_t(body));
+				payload[U("machineId")] = web::json::value::string(utility::conversions::to_string_t(machineId));
+				payload[U("alertType")] = web::json::value::number(static_cast<int>(alertType));
+				payload[U("level")] = web::json::value::number(level);
+
+				auto req = client.request(web::http::methods::POST, U(""), payload);
+				req.wait();
+				auto res = req.get();
+				SYSLOG().Write("[HUB/alert] FCM webhook status=%u tokens=%zu\n",
+					static_cast<unsigned>(res.status_code()), tokens.size());
+			}
+			catch (const std::exception&)
+			{
+				SYSLOG().Write("[HUB/alert] FCM webhook request failed\n");
+			}
+			return;
+		}
+
+		const std::string projectId = ReadEnvString("FCM_PROJECT_ID");
+		const std::string accessToken = ReadEnvString("FCM_ACCESS_TOKEN");
+		if (projectId.empty() || accessToken.empty())
+			return;
+
+		try
+		{
+			const std::string endpoint = "https://fcm.googleapis.com/v1/projects/" + projectId + "/messages:send";
+			web::http::client::http_client client(utility::conversions::to_string_t(endpoint));
+
+			for (const auto& token : tokens)
+			{
+				web::json::value notification = web::json::value::object();
+				notification[U("title")] = web::json::value::string(utility::conversions::to_string_t(title));
+				notification[U("body")] = web::json::value::string(utility::conversions::to_string_t(body));
+
+				web::json::value data = web::json::value::object();
+				data[U("machineId")] = web::json::value::string(utility::conversions::to_string_t(machineId));
+				data[U("camName")] = web::json::value::string(utility::conversions::to_string_t(camName));
+				data[U("alertType")] = web::json::value::string(utility::conversions::to_string_t(std::to_string(static_cast<int>(alertType))));
+				data[U("level")] = web::json::value::string(utility::conversions::to_string_t(std::to_string(level)));
+
+				web::json::value msg = web::json::value::object();
+				msg[U("token")] = web::json::value::string(utility::conversions::to_string_t(token));
+				msg[U("notification")] = notification;
+				msg[U("data")] = data;
+
+				web::json::value root = web::json::value::object();
+				root[U("message")] = msg;
+
+				web::http::http_request httpReq(web::http::methods::POST);
+				httpReq.headers().add(U("Authorization"), utility::conversions::to_string_t("Bearer " + accessToken));
+				httpReq.set_body(root);
+
+				auto task = client.request(httpReq);
+				task.wait();
+				auto res = task.get();
+				if (res.status_code() != web::http::status_codes::OK)
+				{
+					SYSLOG().Write("[HUB/alert] FCM HTTP v1 failed status=%u\n", static_cast<unsigned>(res.status_code()));
+				}
+			}
+		}
+		catch (const std::exception&)
+		{
+			SYSLOG().Write("[HUB/alert] FCM HTTP v1 exception\n");
+		}
+	}
 }
 
 namespace HubDirect
@@ -225,10 +344,10 @@ HUB_PACKET(CAMERA_CONTROL_REQ)
 	SEND_TO_PLAYER(res, pTarget)
 }
 
-// 등록 카메라 목록 (구매 이력 있으면 999 개, 없으면 5 개. 본인 기기 제외)
+// 등록 카메라 목록 (무료 1대, 프리미엄 5대. 본인 기기 제외)
 HUB_PACKET(CAMERA_LIST_REQ)
 {
-	const int count = (pPlayer->m_PurchaseList.size() > 0) ? 999 : 5;
+	const int count = pPlayer->GetMaxCameras();
 
 	Hub::PostDB(Client->GetMyDBTP(), [Client, pPlayer, frontSid, count](MongoDB& db)
 	{
@@ -257,18 +376,27 @@ HUB_PACKET(CAMERA_LIST_REQ)
 	});
 }
 
-// 카메라 등록
+// 카메라 등록 (등급별 최대 카메라 수 제한 적용: 무료 1대, 프리미엄 5대)
 HUB_PACKET(REG_CAMERA_REQ)
 {
 	std::string machineId = req.var_machine_id();
 	std::string camName = req.var_cam_name();
+	const int maxCameras = pPlayer->GetMaxCameras();
 
-	Hub::PostDB(Client->GetMyDBTP(), [Client, pPlayer, frontSid,
+	Hub::PostDB(Client->GetMyDBTP(), [Client, pPlayer, frontSid, maxCameras,
 		machineId = std::move(machineId),
 		camName = std::move(camName)](MongoDB& db)
 	{
 		REG_CAMERA_RES res;
-		db.RegisterCamera(pPlayer->GetDBIndex(), machineId, camName);
+		res.set_var_cam_name(camName);
+		res.set_var_machine_id(machineId);
+		const int ret = db.RegisterCamera(pPlayer->GetDBIndex(), machineId, camName, maxCameras);
+		if (ret == 0)
+			res.set_var_code(Success);
+		else if (ret == 2)
+			res.set_var_code(CameraLimitExceeded);
+		else
+			res.set_var_code(DataBaseError);
 		REPLY(res);
 	});
 }
@@ -307,4 +435,107 @@ HUB_PACKET(MACHINE_STATUS_REQ)
 
 	for (const auto pid : req.var_to_player_id())
 		SEND_TO_PLAYER(res, PLAYERMGR.Search(pid))
+}
+
+// 시청자 → 카메라 양방향 음성(말하기) 릴레이 (프리미엄 전용, 같은 계정 검증)
+HUB_PACKET(TALK_AUDIO_REQ)
+{
+	if (!pPlayer->IsPremium())
+		return;
+
+	if (req.var_data().size() > 16384)
+		return;
+
+	PlayerPtr pTarget = PLAYERMGR.Search(req.var_to_player_id());
+	if (pTarget == NULL || pTarget->GetDBIndex() != pPlayer->GetDBIndex())
+		return;
+
+	TALK_AUDIO_RES res;
+	res.set_var_from_player_id(pPlayer->GetId());
+	res.set_var_sample_rate(req.var_sample_rate());
+	res.set_var_data(req.var_data());
+	res.set_var_end(req.var_end());
+
+	const std::string bytes = res.SerializeAsString();
+	GSCLIENT_PTR pSession = SERVER.GetClient(pTarget->GetPair());
+	if (pSession && pSession->GetConnected() == TRUE)
+	{
+		pSession->GetTCPSocket()->WritePacketNoneCompress(static_cast<WORD>(res.id()), 0,
+			reinterpret_cast<const BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size()), pTarget->GetFrontSid());
+	}
+}
+
+// 클라이언트 FCM 푸시 토큰 등록 (MongoDB PUSH_TOKENS 저장)
+HUB_PACKET(REGISTER_PUSH_TOKEN_REQ)
+{
+	std::string machineId = req.var_machine_id().empty() ? pPlayer->GetMachineId() : req.var_machine_id();
+	std::string fcmToken = req.var_fcm_token();
+	std::string platform = req.var_platform().empty() ? "android" : req.var_platform();
+
+	if (machineId.empty() || fcmToken.empty() || fcmToken.size() > 1024)
+	{
+		REGISTER_PUSH_TOKEN_RES res;
+		res.set_var_code(SystemError);
+		REPLY(res);
+		return;
+	}
+
+	const INT64 dbIndex = pPlayer->GetDBIndex();
+	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, dbIndex,
+		machineId = std::move(machineId),
+		fcmToken = std::move(fcmToken),
+		platform = std::move(platform)](MongoDB& db)
+	{
+		REGISTER_PUSH_TOKEN_RES res;
+		const int ret = db.UpsertPushToken(dbIndex, machineId, fcmToken, platform);
+		res.set_var_code(ret == 0 ? Success : DataBaseError);
+		REPLY(res);
+	});
+}
+
+// 카메라 → HUB 움직임/소리 감지 알림 (프리미엄 전용): 같은 계정 온라인 기기 실시간 알림 + FCM 발송
+HUB_PACKET(CAMERA_ALERT_REQ)
+{
+	if (!pPlayer->IsPremium())
+		return;
+
+	std::string machineId = req.var_machine_id().empty() ? pPlayer->GetMachineId() : req.var_machine_id();
+	std::string camName = req.var_cam_name().empty() ? pPlayer->GetMachineName() : req.var_cam_name();
+	const AlertEventType alertType = req.var_alert_type();
+	const int level = req.var_level();
+	const INT64 timestamp = req.var_timestamp();
+
+	if (!AllowAlertCooldown(machineId, static_cast<int>(alertType)))
+		return;
+
+	CAMERA_ALERT_NTY nty;
+	nty.set_var_machine_id(machineId);
+	nty.set_var_cam_name(camName);
+	nty.set_var_alert_type(alertType);
+	nty.set_var_level(level);
+	nty.set_var_timestamp(timestamp);
+
+	const INT64 dbIndex = pPlayer->GetDBIndex();
+	PLAYERMGR.BroadCast(nty, dbIndex);
+
+	SYSLOG().Write("[HUB/alert] Camera alert index=%lld machineId=%s type=%d level=%d\n",
+		dbIndex, machineId.c_str(), static_cast<int>(alertType), level);
+
+	Hub::PostDB(Client->GetMyDBTP(), [dbIndex,
+		machineId = std::move(machineId),
+		camName = std::move(camName),
+		alertType, level](MongoDB& db) mutable
+	{
+		auto tokens = db.GetAccountPushTokens(dbIndex, machineId);
+		if (tokens.empty())
+			return;
+
+		Hub::PostHttp([tokens = std::move(tokens),
+			machineId = std::move(machineId),
+			camName = std::move(camName),
+			alertType, level]()
+		{
+			SendFcmNotifications(tokens, machineId, camName, alertType, level);
+		});
+	});
 }

@@ -210,3 +210,33 @@ message AV_FRAME_REQ
     optional int32        var_rotation         = 5;
     repeated AV_SAMPLE    var_samples          = 6;
 }
+
+// 시청자 → 카메라 양방향 음성(말하기) 전송 (프리미엄 전용, PCM 16kHz mono 16-bit)
+message TALK_AUDIO_REQ
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_TALK_AUDIO_REQ];
+    optional int64      var_to_player_id    = 2;
+    optional int32      var_sample_rate     = 3;
+    optional bytes      var_data            = 4;
+    optional bool       var_end             = 5;
+}
+
+// 클라이언트 → HUB FCM 푸시 토큰 등록
+message REGISTER_PUSH_TOKEN_REQ
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_REGISTER_PUSH_TOKEN_REQ];
+    optional string     var_machine_id      = 2;
+    optional string     var_fcm_token       = 3;
+    optional string     var_platform        = 4;
+}
+
+// 카메라 → HUB 움직임/소리 감지 알림 보고 (프리미엄 전용)
+message CAMERA_ALERT_REQ
+{
+    optional PROTOCOL       id              = 1 [default = ID_PKT_CAMERA_ALERT_REQ];
+    optional string         var_machine_id  = 2;
+    optional string         var_cam_name    = 3;
+    optional AlertEventType var_alert_type  = 4;
+    optional int32          var_level       = 5;
+    optional int64          var_timestamp   = 6;
+}

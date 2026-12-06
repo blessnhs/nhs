@@ -383,7 +383,7 @@ int MongoDB::InsertPurchase(int64_t INDEX, const std::string& purchase_id)
 	}
 }
 
-int MongoDB::RegisterCamera(int64_t INDEX, const std::string& machine_id, const std::string& machine_name)
+int MongoDB::RegisterCamera(int64_t INDEX, const std::string& machine_id, const std::string& machine_name, int max_cameras)
 {
 	try
 	{
@@ -401,6 +401,13 @@ int MongoDB::RegisterCamera(int64_t INDEX, const std::string& machine_id, const 
 		}
 		else
 		{
+			if (max_cameras > 0)
+			{
+				const auto current_count = collection.count_documents(document{} << "INDEX" << INDEX << finalize);
+				if (current_count >= static_cast<std::int64_t>(max_cameras))
+					return 2;
+			}
+
 			///////////////////////////////////////////////////////////
 			///////insert 
 			{
@@ -1273,6 +1280,91 @@ int MongoDB::ValidateDeviceSession(int64_t index, const std::string& machine_id,
 		printf("exception ValidateDeviceSession\n");
 		return -1;
 	}
+}
+
+int MongoDB::UpsertPushToken(int64_t index, const std::string& machine_id, const std::string& fcm_token, const std::string& platform)
+{
+	if (index < 0 || machine_id.empty() || fcm_token.empty())
+		return -1;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto collection = db["PUSH_TOKENS"];
+
+		mongocxx::options::update opts;
+		opts.upsert(true);
+
+		auto filter = make_document(
+			kvp("INDEX", index),
+			kvp("MachineId", machine_id));
+
+		auto update = make_document(
+			kvp("$set", make_document(
+				kvp("INDEX", index),
+				kvp("MachineId", machine_id),
+				kvp("FcmToken", fcm_token),
+				kvp("Platform", platform),
+				kvp("UpdatedAt", bsoncxx::types::b_date(std::chrono::system_clock::now())))));
+
+		auto result = collection.update_one(filter.view(), update.view(), opts);
+		return result ? 0 : -1;
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception UpsertPushToken: %s\n", e.what());
+		return -1;
+	}
+	catch (...)
+	{
+		printf("exception UpsertPushToken\n");
+		return -1;
+	}
+}
+
+std::vector<std::string> MongoDB::GetAccountPushTokens(int64_t index, const std::string& exclude_machine_id)
+{
+	std::vector<std::string> tokens;
+	if (index < 0)
+		return tokens;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto collection = db["PUSH_TOKENS"];
+
+		auto cursor = collection.find(document{} << "INDEX" << index << finalize);
+		for (auto doc : cursor)
+		{
+			if (!doc["FcmToken"] || doc["FcmToken"].type() != bsoncxx::type::k_utf8)
+				continue;
+
+			if (!exclude_machine_id.empty() && doc["MachineId"] && doc["MachineId"].type() == bsoncxx::type::k_utf8)
+			{
+				auto mid = doc["MachineId"].get_utf8().value;
+				if (exclude_machine_id.size() == mid.size() &&
+					std::memcmp(exclude_machine_id.data(), mid.data(), mid.size()) == 0)
+					continue;
+			}
+
+			auto tok = doc["FcmToken"].get_utf8().value;
+			if (!tok.empty())
+				tokens.emplace_back(tok.data(), tok.size());
+		}
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception GetAccountPushTokens: %s\n", e.what());
+	}
+	catch (...)
+	{
+		printf("exception GetAccountPushTokens\n");
+	}
+	return tokens;
 }
 
 

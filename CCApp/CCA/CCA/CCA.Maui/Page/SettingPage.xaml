@@ -18,6 +18,10 @@
                         </VerticalStackLayout>
                     </Grid>
                     <BoxView HeightRequest="1" Color="{StaticResource Line}" />
+                    <Label x:Name="PlanLabel" Text="이용 중인 플랜  무료 (Free)" Style="{StaticResource BodyText}" FontAttributes="Bold" />
+                    <Label x:Name="PlanDetailLabel" Text="카메라 1대 · 송출 30분 · SD (640×480)" Style="{StaticResource DetailText}" />
+                    <Button Text="요금제 · 구독 안내" Clicked="OnPremiumClicked" Style="{StaticResource SecondaryButton}" />
+                    <BoxView HeightRequest="1" Color="{StaticResource Line}" />
                     <Label Text="{Binding UID}" Style="{StaticResource DetailText}" />
                     <Label Text="{Binding Version, StringFormat='앱 버전  {0}'}" Style="{StaticResource DetailText}" />
                 </VerticalStackLayout>

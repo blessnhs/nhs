@@ -22,7 +22,7 @@ public static partial class EnumReflection {
   static EnumReflection() {
     byte[] descriptorData = global::System.Convert.FromBase64String(
         string.Concat(
-          "CgpFbnVtLnByb3RvKuQNCghQUk9UT0NPTBIWChJJRF9QS1RfVkVSU0lPTl9S",
+          "CgpFbnVtLnByb3RvKpwPCghQUk9UT0NPTBIWChJJRF9QS1RfVkVSU0lPTl9S",
           "RVEQABIWChJJRF9QS1RfVkVSU0lPTl9SRVMQARIUChBJRF9QS1RfTE9HSU5f",
           "UkVREAISFAoQSURfUEtUX0xPR0lOX1JFUxADEhoKFklEX1BLVF9DUkVBVEVf",
           "Uk9PTV9SRVEQBBIaChZJRF9QS1RfQ1JFQVRFX1JPT01fUkVTEAUSGQoVSURf",
@@ -61,15 +61,21 @@ public static partial class EnumReflection {
           "RF9QS1RfQVZfRlJBTUVfUkVRED4SFwoTSURfUEtUX0FWX0ZSQU1FX1JFUxA/",
           "EhoKFklEX1BLVF9DTElFTlRfQUREUl9OVFkQQRIbChdJRF9QS1RfRElSRUNU",
           "X0hFTExPX1JFURBCEhsKF0lEX1BLVF9ESVJFQ1RfSEVMTE9fUkVTEEMSGgoW",
-          "SURfUEtUX1VEUF9SRUxBWV9BTExPVxBEKnsKCUVycm9yQ29kZRILCgdTdWNj",
-          "ZXNzEAASEQoNRGF0YUJhc2VFcnJvchABEhIKDkxvZ2luRHVwbGljYXRlEAIS",
-          "DwoLU3lzdGVtRXJyb3IQAxIPCgtMb2dpbkZhaWxlZBAEEhgKFER1cGxpY2F0",
-          "ZV9FbnRlcl9Sb29tEAUqZwoRQ2FtZXJhQ29udHJvbFR5cGUSEAoMU3dpdGNo",
-          "Q2FtZXJhEAASDQoJUXVhbGl0eVVwEAESDwoLUXVhbGl0eURvd24QAhIJCgVG",
-          "bGFzaBADEgwKCFNhdmVGaWxlEAQSBwoDTUlDEAVCAkgBYgZwcm90bzM="));
+          "SURfUEtUX1VEUF9SRUxBWV9BTExPVxBEEhkKFUlEX1BLVF9UQUxLX0FVRElP",
+          "X1JFURBFEhkKFUlEX1BLVF9UQUxLX0FVRElPX1JFUxBGEiIKHklEX1BLVF9S",
+          "RUdJU1RFUl9QVVNIX1RPS0VOX1JFURBHEiIKHklEX1BLVF9SRUdJU1RFUl9Q",
+          "VVNIX1RPS0VOX1JFUxBIEhsKF0lEX1BLVF9DQU1FUkFfQUxFUlRfUkVREEkS",
+          "GwoXSURfUEtUX0NBTUVSQV9BTEVSVF9OVFkQSiqUAQoJRXJyb3JDb2RlEgsK",
+          "B1N1Y2Nlc3MQABIRCg1EYXRhQmFzZUVycm9yEAESEgoOTG9naW5EdXBsaWNh",
+          "dGUQAhIPCgtTeXN0ZW1FcnJvchADEg8KC0xvZ2luRmFpbGVkEAQSGAoURHVw",
+          "bGljYXRlX0VudGVyX1Jvb20QBRIXChNDYW1lcmFMaW1pdEV4Y2VlZGVkEAYq",
+          "ZwoRQ2FtZXJhQ29udHJvbFR5cGUSEAoMU3dpdGNoQ2FtZXJhEAASDQoJUXVh",
+          "bGl0eVVwEAESDwoLUXVhbGl0eURvd24QAhIJCgVGbGFzaBADEgwKCFNhdmVG",
+          "aWxlEAQSBwoDTUlDEAUqMQoOQWxlcnRFdmVudFR5cGUSDwoLQWxlcnRNb3Rp",
+          "b24QABIOCgpBbGVydFNvdW5kEAFCAkgBYgZwcm90bzM="));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { },
-        new pbr::GeneratedClrTypeInfo(new[] {typeof(global::PROTOCOL), typeof(global::ErrorCode), typeof(global::CameraControlType), }, null, null));
+        new pbr::GeneratedClrTypeInfo(new[] {typeof(global::PROTOCOL), typeof(global::ErrorCode), typeof(global::CameraControlType), typeof(global::AlertEventType), }, null, null));
   }
   #endregion
 
@@ -152,6 +158,27 @@ public enum PROTOCOL {
   /// HUB → Front 내부 전용: UDP 중계 허용 토큰 (Front 가 가로채고 클라이언트로 보내지 않음)
   /// </summary>
   [pbr::OriginalName("ID_PKT_UDP_RELAY_ALLOW")] IdPktUdpRelayAllow = 68,
+  /// <summary>
+  /// 시청자 → 카메라 양방향 음성(말하기) 전송 (프리미엄 전용)
+  /// </summary>
+  [pbr::OriginalName("ID_PKT_TALK_AUDIO_REQ")] IdPktTalkAudioReq = 69,
+  /// <summary>
+  /// HUB → 카메라 양방향 음성 전달
+  /// </summary>
+  [pbr::OriginalName("ID_PKT_TALK_AUDIO_RES")] IdPktTalkAudioRes = 70,
+  /// <summary>
+  /// 클라이언트 → HUB FCM 푸시 토큰 등록
+  /// </summary>
+  [pbr::OriginalName("ID_PKT_REGISTER_PUSH_TOKEN_REQ")] IdPktRegisterPushTokenReq = 71,
+  [pbr::OriginalName("ID_PKT_REGISTER_PUSH_TOKEN_RES")] IdPktRegisterPushTokenRes = 72,
+  /// <summary>
+  /// 카메라 → HUB 움직임/소리 감지 알림 보고 (프리미엄 전용)
+  /// </summary>
+  [pbr::OriginalName("ID_PKT_CAMERA_ALERT_REQ")] IdPktCameraAlertReq = 73,
+  /// <summary>
+  /// HUB → 같은 계정 다른 기기 실시간 알림 푸시
+  /// </summary>
+  [pbr::OriginalName("ID_PKT_CAMERA_ALERT_NTY")] IdPktCameraAlertNty = 74,
 }
 
 public enum ErrorCode {
@@ -161,6 +188,7 @@ public enum ErrorCode {
   [pbr::OriginalName("SystemError")] SystemError = 3,
   [pbr::OriginalName("LoginFailed")] LoginFailed = 4,
   [pbr::OriginalName("Duplicate_Enter_Room")] DuplicateEnterRoom = 5,
+  [pbr::OriginalName("CameraLimitExceeded")] CameraLimitExceeded = 6,
 }
 
 public enum CameraControlType {
@@ -170,6 +198,11 @@ public enum CameraControlType {
   [pbr::OriginalName("Flash")] Flash = 3,
   [pbr::OriginalName("SaveFile")] SaveFile = 4,
   [pbr::OriginalName("MIC")] Mic = 5,
+}
+
+public enum AlertEventType {
+  [pbr::OriginalName("AlertMotion")] AlertMotion = 0,
+  [pbr::OriginalName("AlertSound")] AlertSound = 1,
 }
 
 #endregion

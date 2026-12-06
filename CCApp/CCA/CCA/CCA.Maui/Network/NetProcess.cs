@@ -106,6 +106,69 @@ namespace CCA
         // H.264 + AAC 스트림 (AV_FRAME_RES). Network/PacketHandlers.cs 에서 채우고 플랫폼 플레이어가 소비
         public static ConcurrentQueue<AV_FRAME_RES> AvQueue = new ConcurrentQueue<AV_FRAME_RES>();
 
+        // 시청자 → 카메라 양방향 음성(말하기) 수신 큐 (TALK_AUDIO_RES)
+        public static ConcurrentQueue<TALK_AUDIO_RES> TalkQueue = new ConcurrentQueue<TALK_AUDIO_RES>();
+
+        static public void EnqueueTalkAudio(TALK_AUDIO_RES res)
+        {
+            if (TalkQueue.Count > 50)
+            {
+                while (TalkQueue.TryDequeue(out _)) { }
+            }
+            TalkQueue.Enqueue(res);
+        }
+
+        static public bool SendTalkAudio(long toPlayerId, int sampleRate, byte[] pcmData, bool end)
+        {
+            if (client == null || client.socket == null || client.socket.Connected == false)
+                return false;
+
+            var msg = new TALK_AUDIO_REQ
+            {
+                VarToPlayerId = toPlayerId,
+                VarSampleRate = sampleRate,
+                VarData = pcmData != null && pcmData.Length > 0 ? ByteString.CopyFrom(pcmData) : ByteString.Empty,
+                VarEnd = end,
+            };
+
+            byte[] bytes = msg.ToByteArray();
+            return client.WritePacket((int)PROTOCOL.IdPktTalkAudioReq, bytes, bytes.Length, false);
+        }
+
+        static public bool SendRegisterPushToken(string fcmToken)
+        {
+            if (string.IsNullOrWhiteSpace(fcmToken) || client == null || client.socket == null || client.socket.Connected == false)
+                return false;
+
+            string machineId = DependencyService.Get<MethodExt>()?.MachineId() ?? "";
+            var msg = new REGISTER_PUSH_TOKEN_REQ
+            {
+                VarMachineId = machineId,
+                VarFcmToken = fcmToken,
+                VarPlatform = "android",
+            };
+            byte[] bytes = msg.ToByteArray();
+            return client.WritePacket((int)PROTOCOL.IdPktRegisterPushTokenReq, bytes, bytes.Length);
+        }
+
+        static public bool SendCameraAlert(AlertEventType alertType, int level)
+        {
+            if (client == null || client.socket == null || client.socket.Connected == false)
+                return false;
+
+            string machineId = DependencyService.Get<MethodExt>()?.MachineId() ?? "";
+            var msg = new CAMERA_ALERT_REQ
+            {
+                VarMachineId = machineId,
+                VarCamName = DeviceInfo.Model ?? "카메라",
+                VarAlertType = alertType,
+                VarLevel = level,
+                VarTimestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            };
+            byte[] bytes = msg.ToByteArray();
+            return client.WritePacket((int)PROTOCOL.IdPktCameraAlertReq, bytes, bytes.Length);
+        }
+
         /// 수신한 AV_FRAME_RES 를 재생 큐에 넣는다 (HUB 릴레이 / 다이렉트 공통)
         static public void EnqueueAvFrame(AV_FRAME_RES res)
         {
@@ -232,7 +295,7 @@ namespace CCA
                                     return;
 
                                 //구글 인증 성공하고 게임서버에 한번도 로그인을 하지않으면 로그인시도한다. (LOGIN_REQ, 서버가 토큰 검증)
-                                if (!string.IsNullOrEmpty(User.Uid) && !string.IsNullOrEmpty(User.Token) && User.DBId == 0)
+                                if (!string.IsNullOrEmpty(User.Uid) && !string.IsNullOrEmpty(User.Token) && User.DBId < 0)
                                 {
                                     if (CCA.Droid.MainActivity.activity?.IsGoogleTokenExpired() == true)
                                     {
@@ -244,11 +307,11 @@ namespace CCA
                                         NetProcess.SendLogin(User.Uid, User.Token);
                                     }
                                 }
-                                else if(User.DBId == 0)
+                                else if (User.DBId < 0)
                                 {
                                     client.ClearSocket();
                                 }
-                                else if (User.DBId != 0)
+                                else if (User.DBId >= 0)
                                 {
 
                                     var machineid = DependencyService.Get<MethodExt>().MachineId();
@@ -271,6 +334,10 @@ namespace CCA
                                     reconnectFailures = 0;
                                     nextConnectAttempt = 0;
                                     User.LoginSuccess = true;
+                                    User.ApplyPlan(res.VarIsPremium, res.VarMaxCameras, res.VarMaxStreamMinutes);
+                                    var savedFcm = User.GetSavedFcmToken();
+                                    if (!string.IsNullOrEmpty(savedFcm))
+                                        SendRegisterPushToken(savedFcm);
                                 }
                                 else if (res.VarCode == ErrorCode.DataBaseError)
                                 {
@@ -313,7 +380,11 @@ namespace CCA
                                         User.Name = res.VarName;
                                     if (!string.IsNullOrEmpty(res.VarToken))
                                         User.Token = res.VarToken;
+                                    User.ApplyPlan(res.VarIsPremium, res.VarMaxCameras, res.VarMaxStreamMinutes);
                                     User.SaveSession();
+                                    var savedFcm = User.GetSavedFcmToken();
+                                    if (!string.IsNullOrEmpty(savedFcm))
+                                        SendRegisterPushToken(savedFcm);
 
                                     lock (TargetPlayerId) TargetPlayerId.Clear();
                                     DirectServer.DropAll();
@@ -371,9 +442,36 @@ namespace CCA
                                     {
                                         DependencyService.Get<MethodExt>().ShowToast("카메라 등록에 성공했습니다.");
                                     }
+                                    else if (res.VarCode == ErrorCode.CameraLimitExceeded)
+                                    {
+                                        string msg = User.IsPremium
+                                            ? $"프리미엄 플랜은 최대 {User.MaxCameras}대까지 카메라를 등록할 수 있습니다."
+                                            : $"무료 플랜은 카메라 {User.MaxCameras}대까지 등록 가능합니다. 프리미엄으로 업그레이드하면 최대 {SubscriptionPlan.PremiumMaxCameras}대까지 등록할 수 있습니다.";
+                                        DependencyService.Get<MethodExt>().ShowToast(msg);
+                                        if (!User.IsPremium)
+                                            _ = PopupNavigation.Instance.PushAsync(new PremiumPage());
+                                    }
                                     else
                                     {
                                         DependencyService.Get<MethodExt>().ShowToast("카메라 등록에 실패했습니다.");
+                                    }
+                                });
+                            }
+                            break;
+                        case (int)PROTOCOL.IdPktVerifyPurchaseRes:
+                            {
+                                VERIFY_PURCHASE_RES res = VERIFY_PURCHASE_RES.Parser.ParseFrom(data.Data);
+
+                                MainThread.BeginInvokeOnMainThread(() =>
+                                {
+                                    if (res.VarCode == ErrorCode.Success)
+                                    {
+                                        User.ApplyPlan(res.VarIsPremium, res.VarMaxCameras, res.VarMaxStreamMinutes);
+                                        DependencyService.Get<MethodExt>().ShowToast("프리미엄 플랜이 활성화되었습니다.");
+                                    }
+                                    else
+                                    {
+                                        DependencyService.Get<MethodExt>().ShowToast("구독 결제 검증에 실패했습니다.");
                                     }
                                 });
                             }

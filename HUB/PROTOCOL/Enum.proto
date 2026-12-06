@@ -99,6 +99,14 @@ enum PROTOCOL
 	ID_PKT_DIRECT_HELLO_RES = 67;
 
 	ID_PKT_UDP_RELAY_ALLOW = 68;		// HUB → Front 내부 전용: UDP 중계 허용 토큰 (Front 가 가로채고 클라이언트로 보내지 않음)
+
+	ID_PKT_TALK_AUDIO_REQ = 69;		// 시청자 → 카메라 양방향 음성(말하기) 전송 (프리미엄 전용)
+	ID_PKT_TALK_AUDIO_RES = 70;		// HUB → 카메라 양방향 음성 전달
+
+	ID_PKT_REGISTER_PUSH_TOKEN_REQ = 71;	// 클라이언트 → HUB FCM 푸시 토큰 등록
+	ID_PKT_REGISTER_PUSH_TOKEN_RES = 72;
+	ID_PKT_CAMERA_ALERT_REQ = 73;		// 카메라 → HUB 움직임/소리 감지 알림 보고 (프리미엄 전용)
+	ID_PKT_CAMERA_ALERT_NTY = 74;		// HUB → 같은 계정 다른 기기 실시간 알림 푸시
 };
 
 enum ErrorCode
@@ -109,6 +117,7 @@ enum ErrorCode
 	SystemError = 3;
 	LoginFailed = 4;
 	Duplicate_Enter_Room = 5;
+	CameraLimitExceeded = 6;
 };
 
 enum CameraControlType
@@ -119,4 +128,10 @@ enum CameraControlType
 	Flash = 3;
 	SaveFile = 4;
 	MIC = 5;
+};
+
+enum AlertEventType
+{
+	AlertMotion = 0;
+	AlertSound = 1;
 };

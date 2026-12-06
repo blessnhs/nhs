@@ -284,6 +284,17 @@ public:
 
 	std::list<std::string> m_PurchaseList;
 
+	static constexpr bool kForceUnlockPremiumForTest = true; // 테스트용 프리미엄 전체 해제 (출시 시 false 로 전환)
+	static constexpr const char* kPremiumProductId = "cca_premium_monthly";
+	static constexpr int kFreeMaxCameras = 1;
+	static constexpr int kPremiumMaxCameras = 5;
+	static constexpr int kFreeMaxStreamMinutes = 30;
+	static constexpr int kPremiumMaxStreamMinutes = 0;
+
+	bool IsPremium() const { return kForceUnlockPremiumForTest || !m_PurchaseList.empty(); }
+	int GetMaxCameras() const { return IsPremium() ? kPremiumMaxCameras : kFreeMaxCameras; }
+	int GetMaxStreamMinutes() const { return IsPremium() ? kPremiumMaxStreamMinutes : kFreeMaxStreamMinutes; }
+
 };
 
 typedef boost::shared_ptr<Player> PlayerPtr;

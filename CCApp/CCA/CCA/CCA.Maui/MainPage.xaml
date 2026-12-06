@@ -8,6 +8,7 @@
                 <VerticalStackLayout Spacing="10">
                     <Label Text="내 카메라" FontSize="26" FontAttributes="Bold" TextColor="White" />
                     <Label Text="등록한 기기의 실시간 영상을 확인하세요." TextColor="#CBEADF" FontSize="15" />
+                    <Label x:Name="PlanSummaryLabel" Text="무료 (Free) · 카메라 1대 · 30분 · SD" TextColor="#97E0C9" FontSize="13" FontAttributes="Bold" />
                     <Button Text="카메라 목록 열기" CommandParameter="MyCamera" Clicked="OnMenuClicked"
                             Style="{StaticResource SecondaryButton}" HorizontalOptions="Start" />
                 </VerticalStackLayout>
@@ -17,7 +18,8 @@
                 <Button Grid.Column="1" Text="공유 카메라" CommandParameter="Network" Clicked="OnMenuClicked" Style="{StaticResource SecondaryButton}" />
                 <Button Grid.Row="1" Text="공지" CommandParameter="Notice" Clicked="OnMenuClicked" Style="{StaticResource SecondaryButton}" />
                 <Button Grid.Row="1" Grid.Column="1" Text="문의" CommandParameter="Qna" Clicked="OnMenuClicked" Style="{StaticResource SecondaryButton}" />
-                <Button Grid.Row="2" Grid.ColumnSpan="2" Text="계정 및 설정" CommandParameter="Setting" Clicked="OnMenuClicked" Style="{StaticResource SecondaryButton}" />
+                <Button Grid.Row="2" Text="요금제 · 구독" CommandParameter="Premium" Clicked="OnMenuClicked" Style="{StaticResource PrimaryButton}" />
+                <Button Grid.Row="2" Grid.Column="1" Text="계정 및 설정" CommandParameter="Setting" Clicked="OnMenuClicked" Style="{StaticResource SecondaryButton}" />
             </Grid>
         </VerticalStackLayout>
     </ScrollView>
