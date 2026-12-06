@@ -1184,7 +1184,7 @@ std::list<tuple<int, string, string>> MongoDB::LoadRooms(int count)
 
 int MongoDB::UpsertDeviceSession(int64_t index, const std::string& machine_id, const std::string& token, const std::string& email, const std::string& name)
 {
-	if (index <= 0 || machine_id.empty() || token.empty())
+	if (index < 0 || machine_id.empty() || token.empty())
 		return -1;
 
 	try
@@ -1230,7 +1230,7 @@ int MongoDB::UpsertDeviceSession(int64_t index, const std::string& machine_id, c
 
 int MongoDB::ValidateDeviceSession(int64_t index, const std::string& machine_id, const std::string& token, std::string& out_email, std::string& out_name)
 {
-	if (index <= 0 || machine_id.empty() || token.empty())
+	if (index < 0 || machine_id.empty() || token.empty())
 		return 1;
 
 	try

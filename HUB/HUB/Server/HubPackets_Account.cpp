@@ -248,7 +248,7 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			PlayerPtr existClient;
 			if (!PLAYERMGR.CommitPendingLogin(frontId, frontSid, loginGen, pNewPlayer, existClient))
 			{
-				if (index > 0)
+				if (index >= 0)
 					db.ProcedureUserLogout(index);
 				return;
 			}
@@ -301,7 +301,7 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 	std::string ip = req.var_ip();
 	const int directPort = req.var_direct_port();
 
-	if (index <= 0 || machineId.empty() || token.empty())
+	if (index < 0 || machineId.empty() || token.empty())
 	{
 		SYSLOG().Write("[HUB/auth] Reconnect rejected (missing fields) sid=%lu index=%lld\n", frontSid, index);
 		RECONNECT_RES res;
