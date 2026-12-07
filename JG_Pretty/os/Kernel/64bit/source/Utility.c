@@ -3,20 +3,23 @@
  *  date    2009/01/17
  *  author  kkamagui 
  *          Copyright(c)2008 All rights reserved by kkamagui
- *  brief   OS¿¡¼­ »ç¿ëÇÒ À¯Æ¿¸®Æ¼ ÇÔ¼ö¿¡ °ü·ÃµÈ ÆÄÀÏ
+ *  brief   OSì—ì„œ ì‚¬ìš©í•  ìœ í‹¸ë¦¬í‹° í•¨ìˆ˜ì— ê´€ë ¨ëœ íŒŒì¼
  */
 
 #include "Utility.h"
 #include "AssemblyUtility.h"
 #include <stdarg.h>
 #include "VBE.h"
+#include "UEFIBootInfo.h"
+#include "Task.h"
+#include "MultiProcessor.h"
 #include "../../32bit/source/page.h"
 
-// PIT ÄÁÆ®·Ñ·¯°¡ ¹ß»ıÇÑ È½¼ö¸¦ ÀúÀåÇÒ Ä«¿îÅÍ
+// PIT ì»¨íŠ¸ë¡¤ëŸ¬ê°€ ë°œìƒí•œ íšŸìˆ˜ë¥¼ ì €ì¥í•  ì¹´ìš´í„°
 volatile QWORD g_qwTickCount = 0;
 
 /**
- *  ¸Ş¸ğ¸®¸¦ Æ¯Á¤ °ªÀ¸·Î Ã¤¿ò
+ *  ë©”ëª¨ë¦¬ë¥¼ íŠ¹ì • ê°’ìœ¼ë¡œ ì±„ì›€
  */
 
 
@@ -40,34 +43,32 @@ void *MemChr(const void *buf, int c, int n)
 
 void MemSet( void* pvDestination, BYTE bData, int iSize )
 {
-    int i;
-    QWORD qwData;
-    int iRemainByteStartOffset;
-    
-    // 8 ¹ÙÀÌÆ® µ¥ÀÌÅÍ¸¦ Ã¤¿ò
-    qwData = 0;
-    for( i = 0 ; i < 8 ; i++ )
-    {
-        qwData = ( qwData << 8 ) | bData;
-    }
-    
-    // 8 ¹ÙÀÌÆ®¾¿ ¸ÕÀú Ã¤¿ò
-    for( i = 0 ; i < ( iSize / 8 ) ; i++ )
-    {
-        ( ( QWORD* ) pvDestination )[ i ] = qwData;
-    }
-    
-    // 8 ¹ÙÀÌÆ®¾¿ Ã¤¿ì°í ³²Àº ºÎºĞÀ» ¸¶¹«¸®
-    iRemainByteStartOffset = i * 8;
-    for( i = 0 ; i < ( iSize % 8 ) ; i++ )
-    {
-        ( ( char* ) pvDestination )[ iRemainByteStartOffset++ ] = bData;
-    }
+    if( iSize <= 0 )
+        return;
+
+    QWORD qwData = ( QWORD ) bData;
+    qwData |= qwData << 8;
+    qwData |= qwData << 16;
+    qwData |= qwData << 32;
+
+    void* pDst = pvDestination;
+    QWORD qwQwords = ( QWORD ) iSize >> 3;
+    QWORD qwRemain = ( QWORD ) iSize & 7ULL;
+
+    __asm__ volatile (
+        "cld\n\t"
+        "rep stosq\n\t"
+        "mov %3, %%rcx\n\t"
+        "rep stosb"
+        : "+D"( pDst ), "+c"( qwQwords )
+        : "a"( qwData ), "r"( qwRemain )
+        : "memory"
+    );
 }
 
 /**
- *  ¸Ş¸ğ¸®¸¦ 16bit Æ¯Á¤ °ªÀ¸·Î Ã¤¿ò
- *      iSize´Â Ã¤¿ï 16bit µ¥ÀÌÅÍÀÇ °³¼ö¸¦ ÀÇ¹Ì
+ *  ë©”ëª¨ë¦¬ë¥¼ 16bit íŠ¹ì • ê°’ìœ¼ë¡œ ì±„ì›€
+ *      iSizeëŠ” ì±„ìš¸ 16bit ë°ì´í„°ì˜ ê°œìˆ˜ë¥¼ ì˜ë¯¸
  */
 inline void MemSetWord( void* pvDestination, WORD wData, int iWordSize )
 {
@@ -75,20 +76,20 @@ inline void MemSetWord( void* pvDestination, WORD wData, int iWordSize )
     QWORD qwData;
     int iRemainWordStartOffset;
     
-    // 8 ¹ÙÀÌÆ®¿¡ WORD µ¥ÀÌÅÍ¸¦ Ã¤¿ò
+    // 8 ë°”ì´íŠ¸ì— WORD ë°ì´í„°ë¥¼ ì±„ì›€
     qwData = 0;
     for( i = 0 ; i < 4 ; i++ )
     {
         qwData = ( qwData << 16 ) | wData;
     }
     
-    // 8 ¹ÙÀÌÆ®¾¿ ¸ÕÀú Ã¤¿ò, WORD µ¥ÀÌÅÍ¸¦ 4°³¾¿ ÇÑ²¨¹ø¿¡ Ã¤¿ï ¼ö ÀÖÀ½
+    // 8 ë°”ì´íŠ¸ì”© ë¨¼ì € ì±„ì›€, WORD ë°ì´í„°ë¥¼ 4ê°œì”© í•œêº¼ë²ˆì— ì±„ìš¸ ìˆ˜ ìˆìŒ
     for( i = 0 ; i < ( iWordSize / 4 ) ; i++ )
     {
         ( ( QWORD* ) pvDestination )[ i ] = qwData;
     }
     
-    // 8 ¹ÙÀÌÆ®¾¿ Ã¤¿ì°í ³²Àº ºÎºĞÀ» ¸¶¹«¸®
+    // 8 ë°”ì´íŠ¸ì”© ì±„ìš°ê³  ë‚¨ì€ ë¶€ë¶„ì„ ë§ˆë¬´ë¦¬
     iRemainWordStartOffset = i * 4;
     for( i = 0 ; i < ( iWordSize % 4 ) ; i++ )
     {
@@ -110,27 +111,27 @@ void MemSet( void* pvDestination, BYTE bData, int iSize )
 */
 
 /**
- *  ¸Ş¸ğ¸® º¹»ç
+ *  ë©”ëª¨ë¦¬ ë³µì‚¬
  */
 int MemCpy( void* pvDestination, const void* pvSource, int iSize )
 {
-    int i;
-    int iRemainByteStartOffset;
-    
-    // 8 ¹ÙÀÌÆ®¾¿ ¸ÕÀú º¹»ç
-    for( i = 0 ; i < ( iSize / 8 ) ; i++ )
-    {
-        ( ( QWORD* ) pvDestination )[ i ] = ( ( QWORD* ) pvSource )[ i ];
-    }
-    
-    // 8 ¹ÙÀÌÆ®¾¿ Ã¤¿ì°í ³²Àº ºÎºĞÀ» ¸¶¹«¸®
-    iRemainByteStartOffset = i * 8;
-    for( i = 0 ; i < ( iSize % 8 ) ; i++ )
-    {
-        ( ( char* ) pvDestination )[ iRemainByteStartOffset ] = 
-            ( ( char* ) pvSource )[ iRemainByteStartOffset ];
-        iRemainByteStartOffset++;
-    }
+    if( iSize <= 0 )
+        return 0;
+
+    void* pDst = pvDestination;
+    const void* pSrc = pvSource;
+    QWORD qwQwords = ( QWORD ) iSize >> 3;
+    QWORD qwRemain = ( QWORD ) iSize & 7ULL;
+
+    __asm__ volatile (
+        "cld\n\t"
+        "rep movsq\n\t"
+        "mov %3, %%rcx\n\t"
+        "rep movsb"
+        : "+D"( pDst ), "+S"( pSrc ), "+c"( qwQwords )
+        : "r"( qwRemain )
+        : "memory"
+    );
     return iSize;
 }
 
@@ -178,7 +179,7 @@ int MemCpy( void* pvDestination, const void* pvSource, int iSize )
 */
 
 /**
- *  ¸Ş¸ğ¸® ºñ±³
+ *  ë©”ëª¨ë¦¬ ë¹„êµ
  */
 int MemCmp( const void* pvDestination, const void* pvSource, int iSize )
 {
@@ -187,12 +188,12 @@ int MemCmp( const void* pvDestination, const void* pvSource, int iSize )
     QWORD qwValue;
     char cValue;
     
-    // 8 ¹ÙÀÌÆ®¾¿ ¸ÕÀú ºñ±³
+    // 8 ë°”ì´íŠ¸ì”© ë¨¼ì € ë¹„êµ
     for( i = 0 ; i < ( iSize / 8 ) ; i++ )
     {
         qwValue = ( ( QWORD* ) pvDestination )[ i ] - ( ( QWORD* ) pvSource )[ i ];
 
-        // Æ²¸° À§Ä¡¸¦ Á¤È®ÇÏ°Ô Ã£¾Æ¼­ ±× °ªÀ» ¹İÈ¯
+        // í‹€ë¦° ìœ„ì¹˜ë¥¼ ì •í™•í•˜ê²Œ ì°¾ì•„ì„œ ê·¸ ê°’ì„ ë°˜í™˜
         if( qwValue != 0 )
         {
             for( i = 0 ; i < 8 ; i++ )
@@ -205,7 +206,7 @@ int MemCmp( const void* pvDestination, const void* pvSource, int iSize )
         }
     }
     
-    // 8 ¹ÙÀÌÆ®¾¿ Ã¤¿ì°í ³²Àº ºÎºĞÀ» ¸¶¹«¸®
+    // 8 ë°”ì´íŠ¸ì”© ì±„ìš°ê³  ë‚¨ì€ ë¶€ë¶„ì„ ë§ˆë¬´ë¦¬
     iRemainByteStartOffset = i * 8;
     for( i = 0 ; i < ( iSize % 8 ) ; i++ )
     {
@@ -238,13 +239,13 @@ int MemCmp( const void* pvDestination, const void* pvSource, int iSize )
 */
 
 /**
- *  RFLAGS ·¹Áö½ºÅÍÀÇ ÀÎÅÍ·´Æ® ÇÃ·¡±×¸¦ º¯°æÇÏ°í ÀÌÀü ÀÎÅÍ·´Æ® ÇÃ·¡±×ÀÇ »óÅÂ¸¦ ¹İÈ¯
+ *  RFLAGS ë ˆì§€ìŠ¤í„°ì˜ ì¸í„°ëŸ½íŠ¸ í”Œë˜ê·¸ë¥¼ ë³€ê²½í•˜ê³  ì´ì „ ì¸í„°ëŸ½íŠ¸ í”Œë˜ê·¸ì˜ ìƒíƒœë¥¼ ë°˜í™˜
  */
 BOOL SetInterruptFlag( BOOL bEnableInterrupt )
 {
     QWORD qwRFLAGS;
     
-    // ÀÌÀüÀÇ RFLAGS ·¹Áö½ºÅÍ °ªÀ» ÀĞÀº µÚ¿¡ ÀÎÅÍ·´Æ® °¡´É/ºÒ°¡ Ã³¸®
+    // ì´ì „ì˜ RFLAGS ë ˆì§€ìŠ¤í„° ê°’ì„ ì½ì€ ë’¤ì— ì¸í„°ëŸ½íŠ¸ ê°€ëŠ¥/ë¶ˆê°€ ì²˜ë¦¬
     qwRFLAGS = ReadRFLAGS();
     if( bEnableInterrupt == TRUE )
     {
@@ -255,7 +256,7 @@ BOOL SetInterruptFlag( BOOL bEnableInterrupt )
         DisableInterrupt();
     }
     
-    // ÀÌÀü RFLAGS ·¹Áö½ºÅÍÀÇ IF ºñÆ®(ºñÆ® 9)¸¦ È®ÀÎÇÏ¿© ÀÌÀüÀÇ ÀÎÅÍ·´Æ® »óÅÂ¸¦ ¹İÈ¯
+    // ì´ì „ RFLAGS ë ˆì§€ìŠ¤í„°ì˜ IF ë¹„íŠ¸(ë¹„íŠ¸ 9)ë¥¼ í™•ì¸í•˜ì—¬ ì´ì „ì˜ ì¸í„°ëŸ½íŠ¸ ìƒíƒœë¥¼ ë°˜í™˜
     if( qwRFLAGS & 0x0200 )
     {
         return TRUE;
@@ -264,7 +265,7 @@ BOOL SetInterruptFlag( BOOL bEnableInterrupt )
 }
 
 /**
- *  ¹®ÀÚ¿­ÀÇ ±æÀÌ¸¦ ¹İÈ¯
+ *  ë¬¸ìì—´ì˜ ê¸¸ì´ë¥¼ ë°˜í™˜
  */
 int kStrLen( const char* pcBuffer )
 {
@@ -280,42 +281,55 @@ int kStrLen( const char* pcBuffer )
     return i;
 }
 
-// ·¥ÀÇ ÃÑ Å©±â(Mbyte ´ÜÀ§)
-static gs_qwTotalRAMMBSize = 0;
+// ë¨ì˜ ì´ í¬ê¸°(Mbyte ë‹¨ìœ„)
+static QWORD gs_qwTotalRAMMBSize = 0;
 
 /**
- *  64Mbyte ÀÌ»óÀÇ À§Ä¡ºÎÅÍ ·¥ Å©±â¸¦ Ã¼Å©
- *      ÃÖÃÊ ºÎÆÃ °úÁ¤¿¡¼­ ÇÑ¹ø¸¸ È£ÃâÇØ¾ß ÇÔ
+ *  64Mbyte ì´ìƒì˜ ìœ„ì¹˜ë¶€í„° ë¨ í¬ê¸°ë¥¼ ì²´í¬
+ *      UEFI ë¶€íŒ… ì‹œ UEFI Memory Mapì—ì„œ ì‚°ì¶œí•œ ì•ˆì „í•œ ì—°ì† ê°€ìš© RAM í¬ê¸°ë¥¼ ìš°ì„  ì‚¬ìš©
+ *      ìµœì´ˆ ë¶€íŒ… ê³¼ì •ì—ì„œ í•œë²ˆë§Œ í˜¸ì¶œí•´ì•¼ í•¨
  */
 void CheckTotalRAMSize( void )
 {
-    DWORD* pdwCurrentAddress;
+    volatile DWORD* pdwCurrentAddress;
     DWORD dwPreviousValue;
+    UEFIBOOTINFO* pstUEFIInfo;
+
+    // UEFI ë¶€íŒ… í™˜ê²½ì—ì„œëŠ” UEFI ë©”ëª¨ë¦¬ ë§µì˜ ê°€ìš© RAM í¬ê¸°ë¥¼ ì‚¬ìš©í•˜ì—¬
+    // ACPI/Runtime Services/MMIO ì˜ì—­ ì¹¨ë²”ì„ ë°©ì§€
+    pstUEFIInfo = GetUEFIBootInfo();
+    if( ( pstUEFIInfo != NULL ) &&
+        ( pstUEFIInfo->dwFlags & UEFI_BOOTFLAG_MEMMAP_VALID ) &&
+        ( pstUEFIInfo->qwTotalRAMMB >= 64 ) )
+    {
+        gs_qwTotalRAMMBSize = pstUEFIInfo->qwTotalRAMMB;
+        return ;
+    }
     
-    // 64Mbyte(0x4000000)ºÎÅÍ 4Mbyte´ÜÀ§·Î °Ë»ç ½ÃÀÛ
-    pdwCurrentAddress = ( DWORD* ) 0x4000000;
+    // 64Mbyte(0x4000000)ë¶€í„° 4Mbyteë‹¨ìœ„ë¡œ ê²€ì‚¬ ì‹œì‘
+    pdwCurrentAddress = ( volatile DWORD* ) 0x4000000;
     while( 1 )
     {
-        // ÀÌÀü¿¡ ¸Ş¸ğ¸®¿¡ ÀÖ´ø °ªÀ» ÀúÀå
+        // ì´ì „ì— ë©”ëª¨ë¦¬ì— ìˆë˜ ê°’ì„ ì €ì¥
         dwPreviousValue = *pdwCurrentAddress;
-        // 0x12345678À» ½á¼­ ÀĞ¾úÀ» ¶§ ¹®Á¦°¡ ¾ø´Â °÷±îÁö¸¦ À¯È¿ÇÑ ¸Ş¸ğ¸® 
-        // ¿µ¿ªÀ¸·Î ÀÎÁ¤
+        // 0x12345678ì„ ì¨ì„œ ì½ì—ˆì„ ë•Œ ë¬¸ì œê°€ ì—†ëŠ” ê³³ê¹Œì§€ë¥¼ ìœ íš¨í•œ ë©”ëª¨ë¦¬ 
+        // ì˜ì—­ìœ¼ë¡œ ì¸ì •
         *pdwCurrentAddress = 0x12345678;
         if( *pdwCurrentAddress != 0x12345678 )
         {
             break;
         }
-        // ÀÌÀü ¸Ş¸ğ¸® °ªÀ¸·Î º¹¿ø
+        // ì´ì „ ë©”ëª¨ë¦¬ ê°’ìœ¼ë¡œ ë³µì›
         *pdwCurrentAddress = dwPreviousValue;
-        // ´ÙÀ½ 4Mbyte À§Ä¡·Î ÀÌµ¿
+        // ë‹¤ìŒ 4Mbyte ìœ„ì¹˜ë¡œ ì´ë™
         pdwCurrentAddress += ( 0x400000 / 4 );
     }
-    // Ã¼Å©°¡ ¼º°øÇÑ ¾îµå·¹½º¸¦ 1Mbyte·Î ³ª´©¾î Mbyte ´ÜÀ§·Î °è»ê
+    // ì²´í¬ê°€ ì„±ê³µí•œ ì–´ë“œë ˆìŠ¤ë¥¼ 1Mbyteë¡œ ë‚˜ëˆ„ì–´ Mbyte ë‹¨ìœ„ë¡œ ê³„ì‚°
     gs_qwTotalRAMMBSize = ( QWORD ) pdwCurrentAddress / 0x100000;
 }   
 
 /**
- *  RAM Å©±â¸¦ ¹İÈ¯
+ *  RAM í¬ê¸°ë¥¼ ë°˜í™˜
  */
 QWORD GetTotalRAMSize( void )
 {
@@ -323,7 +337,7 @@ QWORD GetTotalRAMSize( void )
 }
 
 /**
- *  atoi() ÇÔ¼öÀÇ ³»ºÎ ±¸Çö
+ *  atoi() í•¨ìˆ˜ì˜ ë‚´ë¶€ êµ¬í˜„
  */
 long AToI( const char* pcBuffer, int iRadix )
 {
@@ -331,12 +345,12 @@ long AToI( const char* pcBuffer, int iRadix )
     
     switch( iRadix )
     {
-        // 16Áø¼ö
+        // 16ì§„ìˆ˜
     case 16:
         lReturn = HexStringToQword( pcBuffer );
         break;
         
-        // 10Áø¼ö ¶Ç´Â ±âÅ¸
+        // 10ì§„ìˆ˜ ë˜ëŠ” ê¸°íƒ€
     case 10:
     default:
         lReturn = DecimalStringToLong( pcBuffer );
@@ -346,14 +360,14 @@ long AToI( const char* pcBuffer, int iRadix )
 }
 
 /**
- *  16Áø¼ö ¹®ÀÚ¿­À» QWORD·Î º¯È¯ 
+ *  16ì§„ìˆ˜ ë¬¸ìì—´ì„ QWORDë¡œ ë³€í™˜ 
  */
 QWORD HexStringToQword( const char* pcBuffer )
 {
     QWORD qwValue = 0;
     int i;
     
-    // ¹®ÀÚ¿­À» µ¹¸é¼­ Â÷·Ê·Î º¯È¯
+    // ë¬¸ìì—´ì„ ëŒë©´ì„œ ì°¨ë¡€ë¡œ ë³€í™˜
     for( i = 0 ; pcBuffer[ i ] != '\0' ; i++ )
     {
         qwValue *= 16;
@@ -374,14 +388,14 @@ QWORD HexStringToQword( const char* pcBuffer )
 }
 
 /**
- *  10Áø¼ö ¹®ÀÚ¿­À» longÀ¸·Î º¯È¯
+ *  10ì§„ìˆ˜ ë¬¸ìì—´ì„ longìœ¼ë¡œ ë³€í™˜
  */
 long DecimalStringToLong( const char* pcBuffer )
 {
     long lValue = 0;
     int i;
     
-    // À½¼öÀÌ¸é -¸¦ Á¦¿ÜÇÏ°í ³ª¸ÓÁö¸¦ ¸ÕÀú longÀ¸·Î º¯È¯
+    // ìŒìˆ˜ì´ë©´ -ë¥¼ ì œì™¸í•˜ê³  ë‚˜ë¨¸ì§€ë¥¼ ë¨¼ì € longìœ¼ë¡œ ë³€í™˜
     if( pcBuffer[ 0 ] == '-' )
     {
         i = 1;
@@ -391,14 +405,14 @@ long DecimalStringToLong( const char* pcBuffer )
         i = 0;
     }
     
-    // ¹®ÀÚ¿­À» µ¹¸é¼­ Â÷·Ê·Î º¯È¯
+    // ë¬¸ìì—´ì„ ëŒë©´ì„œ ì°¨ë¡€ë¡œ ë³€í™˜
     for( ; pcBuffer[ i ] != '\0' ; i++ )
     {
         lValue *= 10;
         lValue += pcBuffer[ i ] - '0';
     }
     
-    // À½¼öÀÌ¸é - Ãß°¡
+    // ìŒìˆ˜ì´ë©´ - ì¶”ê°€
     if( pcBuffer[ 0 ] == '-' )
     {
         lValue = -lValue;
@@ -407,7 +421,7 @@ long DecimalStringToLong( const char* pcBuffer )
 }
 
 /**
- *  itoa() ÇÔ¼öÀÇ ³»ºÎ ±¸Çö
+ *  itoa() í•¨ìˆ˜ì˜ ë‚´ë¶€ êµ¬í˜„
  */
 int IToA( long lValue, char* pcBuffer, int iRadix )
 {
@@ -415,12 +429,12 @@ int IToA( long lValue, char* pcBuffer, int iRadix )
     
     switch( iRadix )
     {
-        // 16Áø¼ö
+        // 16ì§„ìˆ˜
     case 16:
         iReturn = HexToString( lValue, pcBuffer );
         break;
         
-        // 10Áø¼ö ¶Ç´Â ±âÅ¸
+        // 10ì§„ìˆ˜ ë˜ëŠ” ê¸°íƒ€
     case 10:
     default:
         iReturn = DecimalToString( lValue, pcBuffer );
@@ -431,14 +445,14 @@ int IToA( long lValue, char* pcBuffer, int iRadix )
 }
 
 /**
- *  16Áø¼ö °ªÀ» ¹®ÀÚ¿­·Î º¯È¯
+ *  16ì§„ìˆ˜ ê°’ì„ ë¬¸ìì—´ë¡œ ë³€í™˜
  */
 int HexToString( QWORD qwValue, char* pcBuffer )
 {
     QWORD i;
     QWORD qwCurrentValue;
 
-    // 0ÀÌ µé¾î¿À¸é ¹Ù·Î Ã³¸®
+    // 0ì´ ë“¤ì–´ì˜¤ë©´ ë°”ë¡œ ì²˜ë¦¬
     if( qwValue == 0 )
     {
         pcBuffer[ 0 ] = '0';
@@ -446,7 +460,7 @@ int HexToString( QWORD qwValue, char* pcBuffer )
         return 1;
     }
     
-    // ¹öÆÛ¿¡ 1ÀÇ ÀÚ¸®ºÎÅÍ 16, 256, ...ÀÇ ÀÚ¸® ¼ø¼­·Î ¼ıÀÚ »ğÀÔ
+    // ë²„í¼ì— 1ì˜ ìë¦¬ë¶€í„° 16, 256, ...ì˜ ìë¦¬ ìˆœì„œë¡œ ìˆ«ì ì‚½ì…
     for( i = 0 ; qwValue > 0 ; i++ )
     {
         qwCurrentValue = qwValue % 16;
@@ -463,19 +477,19 @@ int HexToString( QWORD qwValue, char* pcBuffer )
     }
     pcBuffer[ i ] = '\0';
     
-    // ¹öÆÛ¿¡ µé¾îÀÖ´Â ¹®ÀÚ¿­À» µÚÁı¾î¼­ ... 256, 16, 1ÀÇ ÀÚ¸® ¼ø¼­·Î º¯°æ
+    // ë²„í¼ì— ë“¤ì–´ìˆëŠ” ë¬¸ìì—´ì„ ë’¤ì§‘ì–´ì„œ ... 256, 16, 1ì˜ ìë¦¬ ìˆœì„œë¡œ ë³€ê²½
     ReverseString( pcBuffer );
     return i;
 }
 
 /**
- *  10Áø¼ö °ªÀ» ¹®ÀÚ¿­·Î º¯È¯
+ *  10ì§„ìˆ˜ ê°’ì„ ë¬¸ìì—´ë¡œ ë³€í™˜
  */
 int DecimalToString( long lValue, char* pcBuffer )
 {
     long i;
 
-    // 0ÀÌ µé¾î¿À¸é ¹Ù·Î Ã³¸®
+    // 0ì´ ë“¤ì–´ì˜¤ë©´ ë°”ë¡œ ì²˜ë¦¬
     if( lValue == 0 )
     {
         pcBuffer[ 0 ] = '0';
@@ -483,7 +497,7 @@ int DecimalToString( long lValue, char* pcBuffer )
         return 1;
     }
     
-    // ¸¸¾à À½¼öÀÌ¸é Ãâ·Â ¹öÆÛ¿¡ '-'¸¦ Ãß°¡ÇÏ°í ¾ç¼ö·Î º¯È¯
+    // ë§Œì•½ ìŒìˆ˜ì´ë©´ ì¶œë ¥ ë²„í¼ì— '-'ë¥¼ ì¶”ê°€í•˜ê³  ì–‘ìˆ˜ë¡œ ë³€í™˜
     if( lValue < 0 )
     {
         i = 1;
@@ -495,7 +509,7 @@ int DecimalToString( long lValue, char* pcBuffer )
         i = 0;
     }
 
-    // ¹öÆÛ¿¡ 1ÀÇ ÀÚ¸®ºÎÅÍ 10, 100, 1000 ...ÀÇ ÀÚ¸® ¼ø¼­·Î ¼ıÀÚ »ğÀÔ
+    // ë²„í¼ì— 1ì˜ ìë¦¬ë¶€í„° 10, 100, 1000 ...ì˜ ìë¦¬ ìˆœì„œë¡œ ìˆ«ì ì‚½ì…
     for( ; lValue > 0 ; i++ )
     {
         pcBuffer[ i ] = '0' + lValue % 10;        
@@ -503,10 +517,10 @@ int DecimalToString( long lValue, char* pcBuffer )
     }
     pcBuffer[ i ] = '\0';
     
-    // ¹öÆÛ¿¡ µé¾îÀÖ´Â ¹®ÀÚ¿­À» µÚÁı¾î¼­ ... 1000, 100, 10, 1ÀÇ ÀÚ¸® ¼ø¼­·Î º¯°æ
+    // ë²„í¼ì— ë“¤ì–´ìˆëŠ” ë¬¸ìì—´ì„ ë’¤ì§‘ì–´ì„œ ... 1000, 100, 10, 1ì˜ ìë¦¬ ìˆœì„œë¡œ ë³€ê²½
     if( pcBuffer[ 0 ] == '-' )
     {
-        // À½¼öÀÎ °æ¿ì´Â ºÎÈ£¸¦ Á¦¿ÜÇÏ°í ¹®ÀÚ¿­À» µÚÁıÀ½
+        // ìŒìˆ˜ì¸ ê²½ìš°ëŠ” ë¶€í˜¸ë¥¼ ì œì™¸í•˜ê³  ë¬¸ìì—´ì„ ë’¤ì§‘ìŒ
         ReverseString( &( pcBuffer[ 1 ] ) );
     }
     else
@@ -518,7 +532,7 @@ int DecimalToString( long lValue, char* pcBuffer )
 }
 
 /**
- *  ¹®ÀÚ¿­ÀÇ ¼ø¼­¸¦ µÚÁıÀ½
+ *  ë¬¸ìì—´ì˜ ìˆœì„œë¥¼ ë’¤ì§‘ìŒ
  */
 void ReverseString( char* pcBuffer )
 {
@@ -527,7 +541,7 @@ void ReverseString( char* pcBuffer )
    char cTemp;
    
    
-   // ¹®ÀÚ¿­ÀÇ °¡¿îµ¥¸¦ Áß½ÉÀ¸·Î ÁÂ/¿ì¸¦ ¹Ù²ã¼­ ¼ø¼­¸¦ µÚÁıÀ½
+   // ë¬¸ìì—´ì˜ ê°€ìš´ë°ë¥¼ ì¤‘ì‹¬ìœ¼ë¡œ ì¢Œ/ìš°ë¥¼ ë°”ê¿”ì„œ ìˆœì„œë¥¼ ë’¤ì§‘ìŒ
    iLength = kStrLen( pcBuffer );
    for( i = 0 ; i < iLength / 2 ; i++ )
    {
@@ -538,14 +552,14 @@ void ReverseString( char* pcBuffer )
 }
 
 /**
- *  sPrintf() ÇÔ¼öÀÇ ³»ºÎ ±¸Çö
+ *  sPrintf() í•¨ìˆ˜ì˜ ë‚´ë¶€ êµ¬í˜„
  */
 int SPrintf( char* pcBuffer, const char* pcFormatString, ... )
 {
     va_list ap;
     int iReturn;
     
-    // °¡º¯ ÀÎÀÚ¸¦ ²¨³»¼­ vsPrintf() ÇÔ¼ö¿¡ ³Ñ°ÜÁÜ
+    // ê°€ë³€ ì¸ìë¥¼ êº¼ë‚´ì„œ vsPrintf() í•¨ìˆ˜ì— ë„˜ê²¨ì¤Œ
     va_start( ap, pcFormatString );
     iReturn = VSPrintf( pcBuffer, pcFormatString, ap );
     va_end( ap );
@@ -554,8 +568,8 @@ int SPrintf( char* pcBuffer, const char* pcFormatString, ... )
 }
 
 /**
- *  vsPrintf() ÇÔ¼öÀÇ ³»ºÎ ±¸Çö
- *      ¹öÆÛ¿¡ Æ÷¸Ë ¹®ÀÚ¿­¿¡ µû¶ó µ¥ÀÌÅÍ¸¦ º¹»ç
+ *  vsPrintf() í•¨ìˆ˜ì˜ ë‚´ë¶€ êµ¬í˜„
+ *      ë²„í¼ì— í¬ë§· ë¬¸ìì—´ì— ë”°ë¼ ë°ì´í„°ë¥¼ ë³µì‚¬
  */
 int VSPrintf( char* pcBuffer, const char* pcFormatString, va_list ap )
 {
@@ -566,78 +580,213 @@ int VSPrintf( char* pcBuffer, const char* pcFormatString, va_list ap )
     QWORD qwValue;
     int iValue;
     double dValue;
-    
-    // Æ÷¸Ë ¹®ÀÚ¿­ÀÇ ±æÀÌ¸¦ ÀĞ¾î¼­ ¹®ÀÚ¿­ÀÇ ±æÀÌ¸¸Å­ µ¥ÀÌÅÍ¸¦ Ãâ·Â ¹öÆÛ¿¡ Ãâ·Â
+    char vcNumBuf[ 64 ];
+
+    // í¬ë§· ë¬¸ìì—´ì˜ ê¸¸ì´ë¥¼ ì½ì–´ì„œ ë¬¸ìì—´ì˜ ê¸¸ì´ë§Œí¼ ë°ì´í„°ë¥¼ ì¶œë ¥ ë²„í¼ì— ì¶œë ¥
     iFormatLength = kStrLen( pcFormatString );
-    for( i = 0 ; i < iFormatLength ; i++ ) 
+    for( i = 0 ; i < ( QWORD )iFormatLength ; i++ ) 
     {
-        // %·Î ½ÃÀÛÇÏ¸é µ¥ÀÌÅÍ Å¸ÀÔ ¹®ÀÚ·Î Ã³¸®
+        // %ë¡œ ì‹œì‘í•˜ë©´ ë°ì´í„° íƒ€ì… ë¬¸ìë¡œ ì²˜ë¦¬
         if( pcFormatString[ i ] == '%' ) 
         {
-            // % ´ÙÀ½ÀÇ ¹®ÀÚ·Î ÀÌµ¿
+            BOOL bLeftAlign = FALSE;
+            BOOL bZeroPad   = FALSE;
+            int  iWidth     = 0;
+            int  iPrecision = -1;
+            int  iLongCount = 0;
+
             i++;
+            if( pcFormatString[ i ] == '%' )
+            {
+                pcBuffer[ iBufferIndex++ ] = '%';
+                continue;
+            }
+
+            // 1) Flags (-, 0, +, space)
+            while( pcFormatString[ i ] == '-' || pcFormatString[ i ] == '0' ||
+                   pcFormatString[ i ] == '+' || pcFormatString[ i ] == ' ' )
+            {
+                if( pcFormatString[ i ] == '-' ) bLeftAlign = TRUE;
+                if( pcFormatString[ i ] == '0' ) bZeroPad   = TRUE;
+                i++;
+            }
+
+            // 2) Field width
+            while( pcFormatString[ i ] >= '0' && pcFormatString[ i ] <= '9' )
+            {
+                iWidth = ( iWidth * 10 ) + ( pcFormatString[ i ] - '0' );
+                i++;
+            }
+
+            // 3) Precision (.N)
+            if( pcFormatString[ i ] == '.' )
+            {
+                i++;
+                iPrecision = 0;
+                while( pcFormatString[ i ] >= '0' && pcFormatString[ i ] <= '9' )
+                {
+                    iPrecision = ( iPrecision * 10 ) + ( pcFormatString[ i ] - '0' );
+                    i++;
+                }
+            }
+
+            // 4) Length modifiers (h, hh, l, ll, z)
+            while( pcFormatString[ i ] == 'l' || pcFormatString[ i ] == 'h' || pcFormatString[ i ] == 'z' )
+            {
+                if( pcFormatString[ i ] == 'l' || pcFormatString[ i ] == 'z' )
+                    iLongCount++;
+                i++;
+            }
+
             switch( pcFormatString[ i ] ) 
             {
-                // ¹®ÀÚ¿­ Ãâ·Â  
+                // ë¬¸ìì—´ ì¶œë ¥  
             case 's':
-                // °¡º¯ ÀÎÀÚ¿¡ µé¾îÀÖ´Â ÆÄ¶ó¹ÌÅÍ¸¦ ¹®ÀÚ¿­ Å¸ÀÔÀ¸·Î º¯È¯
-                pcCopyString = ( char* ) ( va_arg(ap, char* ));
+                pcCopyString = ( char* ) ( va_arg( ap, char* ) );
+                if( pcCopyString == NULL )
+                    pcCopyString = "(null)";
                 iCopyLength = kStrLen( pcCopyString );
-                // ¹®ÀÚ¿­ÀÇ ±æÀÌ¸¸Å­À» Ãâ·Â ¹öÆÛ·Î º¹»çÇÏ°í Ãâ·ÂÇÑ ±æÀÌ¸¸Å­ 
-                // ¹öÆÛÀÇ ÀÎµ¦½º¸¦ ÀÌµ¿
+                if( iPrecision >= 0 && iCopyLength > iPrecision )
+                    iCopyLength = iPrecision;
+                if( !bLeftAlign && iWidth > iCopyLength )
+                {
+                    for( j = 0 ; j < ( QWORD )( iWidth - iCopyLength ) ; j++ )
+                        pcBuffer[ iBufferIndex++ ] = ' ';
+                }
                 MemCpy( pcBuffer + iBufferIndex, pcCopyString, iCopyLength );
                 iBufferIndex += iCopyLength;
+                if( bLeftAlign && iWidth > iCopyLength )
+                {
+                    for( j = 0 ; j < ( QWORD )( iWidth - iCopyLength ) ; j++ )
+                        pcBuffer[ iBufferIndex++ ] = ' ';
+                }
                 break;
                 
-                // ¹®ÀÚ Ãâ·Â
+                // ë¬¸ì ì¶œë ¥
             case 'c':
-                // °¡º¯ ÀÎÀÚ¿¡ µé¾îÀÖ´Â ÆÄ¶ó¹ÌÅÍ¸¦ ¹®ÀÚ Å¸ÀÔÀ¸·Î º¯È¯ÇÏ¿© 
-                // Ãâ·Â ¹öÆÛ¿¡ º¹»çÇÏ°í ¹öÆÛÀÇ ÀÎµ¦½º¸¦ 1¸¸Å­ ÀÌµ¿
-                pcBuffer[ iBufferIndex ] = ( char ) ( va_arg( ap, int ) );
-                iBufferIndex++;
+                pcBuffer[ iBufferIndex++ ] = ( char ) ( va_arg( ap, int ) );
                 break;
 
-                // Á¤¼ö Ãâ·Â
-            case 'u':
+                // ë¶€í˜¸ ìˆëŠ” 10ì§„ ì •ìˆ˜ ì¶œë ¥
             case 'd':
             case 'i':
-                // °¡º¯ ÀÎÀÚ¿¡ µé¾îÀÖ´Â ÆÄ¶ó¹ÌÅÍ¸¦ Á¤¼ö Å¸ÀÔÀ¸·Î º¯È¯ÇÏ¿©
-                // Ãâ·Â ¹öÆÛ¿¡ º¹»çÇÏ°í Ãâ·ÂÇÑ ±æÀÌ¸¸Å­ ¹öÆÛÀÇ ÀÎµ¦½º¸¦ ÀÌµ¿
-                iValue = ( int ) ( va_arg( ap, int ) );
-                iBufferIndex += IToA( iValue, pcBuffer + iBufferIndex, 10 );
+            {
+                long lSigned = ( iLongCount > 0 ) ? va_arg( ap, long ) : ( long )va_arg( ap, int );
+                int iNumLen = DecimalToString( lSigned, vcNumBuf );
+                int iPad = ( iWidth > iNumLen ) ? ( iWidth - iNumLen ) : 0;
+                if( !bLeftAlign && iPad > 0 )
+                {
+                    char cPad = bZeroPad ? '0' : ' ';
+                    int iStart = 0;
+                    if( bZeroPad && vcNumBuf[ 0 ] == '-' )
+                    {
+                        pcBuffer[ iBufferIndex++ ] = '-';
+                        iStart = 1;
+                        iNumLen--;
+                    }
+                    for( j = 0 ; j < ( QWORD )iPad ; j++ )
+                        pcBuffer[ iBufferIndex++ ] = cPad;
+                    MemCpy( pcBuffer + iBufferIndex, vcNumBuf + iStart, iNumLen );
+                    iBufferIndex += iNumLen;
+                }
+                else
+                {
+                    MemCpy( pcBuffer + iBufferIndex, vcNumBuf, iNumLen );
+                    iBufferIndex += iNumLen;
+                    for( j = 0 ; j < ( QWORD )iPad ; j++ )
+                        pcBuffer[ iBufferIndex++ ] = ' ';
+                }
                 break;
+            }
+
+                // ë¶€í˜¸ ì—†ëŠ” 10ì§„ ì •ìˆ˜ ì¶œë ¥
+            case 'u':
+            {
+                QWORD qwUnsigned = ( iLongCount > 0 ) ? va_arg( ap, QWORD ) : ( QWORD )va_arg( ap, DWORD );
+                int iNumLen = 0;
+                if( qwUnsigned == 0 )
+                {
+                    vcNumBuf[ iNumLen++ ] = '0';
+                }
+                else
+                {
+                    while( qwUnsigned > 0 )
+                    {
+                        vcNumBuf[ iNumLen++ ] = '0' + ( char )( qwUnsigned % 10 );
+                        qwUnsigned /= 10;
+                    }
+                }
+                vcNumBuf[ iNumLen ] = '\0';
+                ReverseString( vcNumBuf );
+                int iPad = ( iWidth > iNumLen ) ? ( iWidth - iNumLen ) : 0;
+                if( !bLeftAlign )
+                {
+                    char cPad = bZeroPad ? '0' : ' ';
+                    for( j = 0 ; j < ( QWORD )iPad ; j++ )
+                        pcBuffer[ iBufferIndex++ ] = cPad;
+                }
+                MemCpy( pcBuffer + iBufferIndex, vcNumBuf, iNumLen );
+                iBufferIndex += iNumLen;
+                if( bLeftAlign )
+                {
+                    for( j = 0 ; j < ( QWORD )iPad ; j++ )
+                        pcBuffer[ iBufferIndex++ ] = ' ';
+                }
+                break;
+            }
                 
-                // 4¹ÙÀÌÆ® Hex Ãâ·Â
+                // 4ë°”ì´íŠ¸/8ë°”ì´íŠ¸ Hex ì¶œë ¥
             case 'x':
             case 'X':
-                // °¡º¯ ÀÎÀÚ¿¡ µé¾îÀÖ´Â ÆÄ¶ó¹ÌÅÍ¸¦ DWORD Å¸ÀÔÀ¸·Î º¯È¯ÇÏ¿©
-                // Ãâ·Â ¹öÆÛ¿¡ º¹»çÇÏ°í Ãâ·ÂÇÑ ±æÀÌ¸¸Å­ ¹öÆÛÀÇ ÀÎµ¦½º¸¦ ÀÌµ¿
-                qwValue = ( DWORD ) ( va_arg( ap, DWORD ) ) & 0xFFFFFFFF;
-                iBufferIndex += IToA( qwValue, pcBuffer + iBufferIndex, 16 );
-                break;
-
-                // 8¹ÙÀÌÆ® Hex Ãâ·Â
             case 'q':
             case 'Q':
             case 'p':
-                // °¡º¯ ÀÎÀÚ¿¡ µé¾îÀÖ´Â ÆÄ¶ó¹ÌÅÍ¸¦ QWORD Å¸ÀÔÀ¸·Î º¯È¯ÇÏ¿©
-                // Ãâ·Â ¹öÆÛ¿¡ º¹»çÇÏ°í Ãâ·ÂÇÑ ±æÀÌ¸¸Å­ ¹öÆÛÀÇ ÀÎµ¦½º¸¦ ÀÌµ¿
-                qwValue = ( QWORD ) ( va_arg( ap, QWORD ) );
-                iBufferIndex += IToA( qwValue, pcBuffer + iBufferIndex, 16 );
+            {
+                BOOL bLower = ( pcFormatString[ i ] == 'x' || pcFormatString[ i ] == 'p' );
+                if( pcFormatString[ i ] == 'q' || pcFormatString[ i ] == 'Q' ||
+                    pcFormatString[ i ] == 'p' || iLongCount > 0 )
+                {
+                    qwValue = va_arg( ap, QWORD );
+                }
+                else
+                {
+                    qwValue = ( QWORD )( va_arg( ap, DWORD ) ) & 0xFFFFFFFFULL;
+                }
+                int iNumLen = HexToString( qwValue, vcNumBuf );
+                if( bLower )
+                {
+                    for( j = 0 ; j < ( QWORD )iNumLen ; j++ )
+                    {
+                        if( vcNumBuf[ j ] >= 'A' && vcNumBuf[ j ] <= 'F' )
+                            vcNumBuf[ j ] = ( char )( vcNumBuf[ j ] - 'A' + 'a' );
+                    }
+                }
+                int iPad = ( iWidth > iNumLen ) ? ( iWidth - iNumLen ) : 0;
+                if( !bLeftAlign )
+                {
+                    char cPad = bZeroPad ? '0' : ' ';
+                    for( j = 0 ; j < ( QWORD )iPad ; j++ )
+                        pcBuffer[ iBufferIndex++ ] = cPad;
+                }
+                MemCpy( pcBuffer + iBufferIndex, vcNumBuf, iNumLen );
+                iBufferIndex += iNumLen;
+                if( bLeftAlign )
+                {
+                    for( j = 0 ; j < ( QWORD )iPad ; j++ )
+                        pcBuffer[ iBufferIndex++ ] = ' ';
+                }
                 break;
+            }
             
-                // ¼Ò¼öÁ¡ µÑÂ° ÀÚ¸®±îÁö ½Ç¼ö¸¦ Ãâ·Â
+                // ì†Œìˆ˜ì  ë‘˜ì§¸ ìë¦¬ê¹Œì§€ ì‹¤ìˆ˜ë¥¼ ì¶œë ¥
             case 'f':
                 dValue = ( double) ( va_arg( ap, double ) );
-                // ¼ÂÂ° ÀÚ¸®¿¡¼­ ¹İ¿Ã¸² Ã³¸®
                 dValue += 0.005;
-                // ¼Ò¼öÁ¡ µÑÂ° ÀÚ¸®ºÎÅÍ Â÷·Ê·Î ÀúÀåÇÏ¿© ¹öÆÛ¸¦ µÚÁıÀ½
                 pcBuffer[ iBufferIndex ] = '0' + ( QWORD ) ( dValue * 100 ) % 10;
                 pcBuffer[ iBufferIndex + 1 ] = '0' + ( QWORD ) ( dValue * 10 ) % 10;
                 pcBuffer[ iBufferIndex + 2 ] = '.';
                 for( k = 0 ; ; k++ )
                 {
-                    // Á¤¼ö ºÎºĞÀÌ 0ÀÌ¸é Á¾·á
                     if( ( ( QWORD ) dValue == 0 ) && ( k != 0 ) )
                     {
                         break;
@@ -646,34 +795,30 @@ int VSPrintf( char* pcBuffer, const char* pcFormatString, va_list ap )
                     dValue = dValue / 10;
                 }
                 pcBuffer[ iBufferIndex + 3 + k ] = '\0';
-                // °ªÀÌ ÀúÀåµÈ ±æÀÌ¸¸Å­ µÚÁı°í ±æÀÌ¸¦ Áõ°¡½ÃÅ´
                 ReverseString( pcBuffer + iBufferIndex );
                 iBufferIndex += 3 + k;
                 break;
-                // À§¿¡ ÇØ´çÇÏÁö ¾ÊÀ¸¸é ¹®ÀÚ¸¦ ±×´ë·Î Ãâ·ÂÇÏ°í ¹öÆÛÀÇ ÀÎµ¦½º¸¦
-                // 1¸¸Å­ ÀÌµ¿
+
             default:
-                pcBuffer[ iBufferIndex ] = pcFormatString[ i ];
-                iBufferIndex++;
+                if( pcFormatString[ i ] != '\0' )
+                    pcBuffer[ iBufferIndex++ ] = pcFormatString[ i ];
                 break;
             }
         } 
-        // ÀÏ¹İ ¹®ÀÚ¿­ Ã³¸®
+        // ì¼ë°˜ ë¬¸ìì—´ ì²˜ë¦¬
         else
         {
-            // ¹®ÀÚ¸¦ ±×´ë·Î Ãâ·ÂÇÏ°í ¹öÆÛÀÇ ÀÎµ¦½º¸¦ 1¸¸Å­ ÀÌµ¿
             pcBuffer[ iBufferIndex ] = pcFormatString[ i ];
             iBufferIndex++;
         }
     }
     
-    // NULLÀ» Ãß°¡ÇÏ¿© ¿ÏÀüÇÑ ¹®ÀÚ¿­·Î ¸¸µé°í Ãâ·ÂÇÑ ¹®ÀÚÀÇ ±æÀÌ¸¦ ¹İÈ¯
     pcBuffer[ iBufferIndex ] = '\0';
     return iBufferIndex;
 }
 
 /**
- *  Tick Count¸¦ ¹İÈ¯
+ *  Tick Countë¥¼ ë°˜í™˜
  */
 QWORD GetTickCount( void )
 {
@@ -681,26 +826,43 @@ QWORD GetTickCount( void )
 }
 
 /**
- *  ¹Ğ¸®¼¼ÄÁµå(milisecond) µ¿¾È ´ë±â
+ *  ë°€ë¦¬ì„¸ì»¨ë“œ(milisecond) ë™ì•ˆ ëŒ€ê¸°
  */
 void Sleep( QWORD qwMillisecond )
 {
     QWORD qwLastTickCount;
+    QWORD qwRFlags;
     
     qwLastTickCount = g_qwTickCount;
     
     while( ( g_qwTickCount - qwLastTickCount ) <= qwMillisecond )
     {
         Schedule();
+        if( ( g_qwTickCount - qwLastTickCount ) > qwMillisecond )
+        {
+            break;
+        }
+        __asm__ volatile( "pushfq\n\tpop %0" : "=r"( qwRFlags ) );
+        if( qwRFlags & 0x200 )
+        {
+            BYTE bAPIC = GetAPICID();
+            SetProcessorHltSleepState( bAPIC, TRUE );
+            Hlt();
+            SetProcessorHltSleepState( GetAPICID(), FALSE );
+        }
+        else
+        {
+            Pause();
+        }
     }
 }
 
 /**
- *  ±×·¡ÇÈ ¸ğµåÀÎÁö ¿©ºÎ¸¦ ¹İÈ¯
+ *  ê·¸ë˜í”½ ëª¨ë“œì¸ì§€ ì—¬ë¶€ë¥¼ ë°˜í™˜
  */
 BOOL IsGraphicMode( void )
 {
-    // ±×·¡ÇÈ ¸ğµå ½ÃÀÛ ¿©ºÎ°¡ ÀúÀåµÈ ¾îµå·¹½º(0x7C0A)
+    // ê·¸ë˜í”½ ëª¨ë“œ ì‹œì‘ ì—¬ë¶€ê°€ ì €ì¥ëœ ì–´ë“œë ˆìŠ¤(0x7C0A)
     if( *( BYTE* ) VBE_STARTGRAPHICMODEFLAGADDRESS == 0 )
     {
         return FALSE;
@@ -742,7 +904,7 @@ unsigned long long *GetPhysAddr(void *virtualaddr)
 //	unsigned long ptindex  		= (unsigned long)virtualaddr >> 12 & 0x1ff;
 //	unsigned long offset   		= (unsigned long)virtualaddr & 0xfff;
 
-	//4´Ü°è±îÁö¸¸ »ç¿ë (pml4,pdp,pd)
+	//4ë‹¨ê³„ê¹Œì§€ë§Œ ì‚¬ìš© (pml4,pdp,pd)
 
 //	Printf("pml4 %d pdpindex %d pdindex %d \n",	pml4index,pdpindex,pdindex);
 

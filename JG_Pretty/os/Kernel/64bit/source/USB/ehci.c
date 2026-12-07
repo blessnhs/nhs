@@ -43,6 +43,11 @@ void ehci_install(pciDev_t* PCIdev)
     {
         e->bar = (uintptr_t)pci_aquireMemoryForMMIO(PCIdev->bar + i);
     }
+    if (!e->bar)
+    {
+        Printf("\nEHCI: No valid MMIO BAR found!");
+        return;
+    }
 
     e->CapRegs   = (ehci_CapRegs_t*) e->bar;
     e->OpRegs    = (ehci_OpRegs_t*)(e->bar + e->CapRegs->CAPLENGTH);
@@ -201,7 +206,7 @@ void ehci_resetHC(ehci_t* e)
     //    Attempting to reset an actively running host controller will result in undefined behavior.
     while (!(e->OpRegs->USBSTS & STS_HCHALTED))
     {
-        WaitUsingDirectPIT(10); // wait at least 16 microframes (= 16*125 micro-sec = 2 ms)
+        Sleep(2); // wait at least 16 microframes (= 16*125 micro-sec = 2 ms)
     }
 
     // 3. Program the USB2CMD.HostControllerReset bit to a 1.
@@ -328,7 +333,7 @@ void ehci_resetPort(ehci_t* e, uint8_t j)
     */
     // start reset sequence
     e->OpRegs->PORTSC[j] = (e->OpRegs->PORTSC[j] & ~PSTS_ENABLED) | PSTS_PORT_RESET;
-    WaitUsingDirectPIT(200);                   // do not delete this wait (FreeMemoryBSD: 250 ms, spec: 50 ms) <== 200 ms at 250 Hz!!!
+    Sleep(50);                   // USB 2.0 spec: 50 ms port reset
     e->OpRegs->PORTSC[j] &= ~PSTS_PORT_RESET; // stop reset sequence
 
     // wait and check, whether really zero
@@ -345,7 +350,6 @@ void ehci_resetPort(ehci_t* e, uint8_t j)
 
 void ehci_handler(pciDev_t* device)
 {
-	Printf("ehci_handler called\n");
     // Check if an EHCI controller issued this interrupt
     ehci_t* e = device->data;
     bool found = false;
@@ -487,7 +491,7 @@ void ehci_checkPortLineStatus(ehci_t* e, uint8_t j)
         return;
     }
 
-    WaitUsingDirectPIT(100); // Wait 100ms until power is stable (USB 2.0, 9.1.2)
+    Sleep(50); // Wait until power is stable (USB 2.0, 9.1.2)
 
     uint8_t lineStatus = (e->OpRegs->PORTSC[j]>>10) & 3; // bits 11:10
 
@@ -560,9 +564,10 @@ void ehci_setupTransfer(usb_transfer_t* transfer)
     if (transfer->type == USB_ISOCHRONOUS)
     {
         ehci_iTDchainTransfer_t* iTDchainTransfer = AllocateMemory(sizeof(ehci_iTDchainTransfer_t));
-        iTDchainTransfer->times = WORD2(*(uint32_t*)transfer->data);
-        iTDchainTransfer->numChain = WORD1(*(uint32_t*)transfer->data);
-        iTDchainTransfer->iTD = AllocateMemory(iTDchainTransfer->times * iTDchainTransfer->numChain * sizeof(ehci_iTD_t));/*malloc(iTDchainTransfer->times * iTDchainTransfer->numChain * sizeof(ehci_iTD_t), 32 | HEAP_CONTINUOUS, "EHCI-iTD")*/;
+        uint32_t cfg = transfer->data ? *(uint32_t*)transfer->data : ((1U << 16) | 1U);
+        iTDchainTransfer->times = WORD2(cfg) ? WORD2(cfg) : 1;
+        iTDchainTransfer->numChain = WORD1(cfg) ? WORD1(cfg) : 1;
+        iTDchainTransfer->iTD = AllocateMemory(iTDchainTransfer->times * iTDchainTransfer->numChain * sizeof(ehci_iTD_t));
 
         transfer->data = iTDchainTransfer;
 
@@ -704,7 +709,59 @@ void ehci_scheduleTransfer(usb_transfer_t* transfer)
 
 bool ehci_pollTransfer(usb_transfer_t* transfer)
 {
-    return false; // Not implemented
+    if (!transfer || transfer->type != USB_INTERRUPT)
+        return false;
+
+    bool completed = true;
+    bool ok = true;
+    element* elem;
+    for (elem = transfer->transactions.head; elem; elem = elem->next)
+    {
+        ehci_transaction_t* transaction = ((usb_transaction_t*)elem->data)->data;
+        if (!transaction || !transaction->qTD)
+            return false;
+
+        uint8_t status = transaction->qTD->token.status;
+        if (status & 0x80) // Active bit still set
+        {
+            completed = false;
+            break;
+        }
+        if (status & 0x78) // Halted | DataBufferError | Babble | TransactionError
+        {
+            ok = false;
+        }
+    }
+
+    if (!completed)
+        return false;
+
+    // Re-arm qTD and QH overlay for next periodic interrupt IN report
+    ehci_qhd_t* qh = (ehci_qhd_t*)transfer->data;
+    for (elem = transfer->transactions.head; elem; elem = elem->next)
+    {
+        ehci_transaction_t* transaction = ((usb_transaction_t*)elem->data)->data;
+        ehci_qtd_t* qtd = transaction->qTD;
+        qtd->token.status = 0x80; // Active
+        qtd->token.errorCounter = 3;
+        qtd->token.currPage = 0;
+        qtd->token.bytes = (uint16_t)transfer->packetSize;
+        if (ok)
+        {
+            qtd->token.dataToggle = transfer->endpoint->toggle;
+            transfer->endpoint->toggle = !transfer->endpoint->toggle;
+        }
+    }
+
+    ehci_transaction_t* firstTransaction = ((usb_transaction_t*)transfer->transactions.head->data)->data;
+    if (qh && firstTransaction && firstTransaction->qTD)
+    {
+        qh->qtd.next = (uint32_t)paging_getPhysAddr(firstTransaction->qTD);
+        qh->qtd.token.status = 0;
+    }
+
+    transfer->success = ok;
+    return ok;
 }
 
 void ehci_waitForTransfer(usb_transfer_t* transfer)
@@ -823,6 +880,23 @@ void ehci_destructTransfer(usb_transfer_t* transfer)
     else
     {
         Printf("\nTransfer failed.");
+    }
+}
+
+void ehci_pollDisk(port_t* dev)
+{
+    if (!dev || !dev->data) return;
+    ehci_t* e = (ehci_t*)((hc_port_t*)dev->data)->hc;
+    if (!e || !e->OpRegs || !e->enabledPortFlag) return;
+
+    uint32_t sts = e->OpRegs->USBSTS;
+    if (sts & STS_PORT_CHANGE)
+    {
+        e->OpRegs->USBSTS = STS_PORT_CHANGE;
+        if (!(sts & STS_HCHALTED))
+        {
+            ehci_portCheck(e);
+        }
     }
 }
 

@@ -3,32 +3,78 @@
  *  date    2009/04/20
  *  author  kkamagui 
  *          Copyright(c)2008 All rights reserved by kkamagui
- *  brief   ÇÏµå µğ½ºÅ© ÄÁÆ®·Ñ·¯¿¡ °ü·ÃµÈ ¼Ò½º ÆÄÀÏ
+ *  brief   í•˜ë“œ ë””ìŠ¤í¬ ì»¨íŠ¸ë¡¤ëŸ¬ì— ê´€ë ¨ëœ ì†ŒìŠ¤ íŒŒì¼
  */
 
 #include "HardDisk.h"
 
-// ÇÏµå µğ½ºÅ©¸¦ °ü¸®ÇÏ´Â ÀÚ·á±¸Á¶
+// í•˜ë“œ ë””ìŠ¤í¬ë¥¼ ê´€ë¦¬í•˜ëŠ” ìë£Œêµ¬ì¡°
 static HDDMANAGER gs_stHDDManager;
 
+// 256ì„¹í„°(128KB) Write-Through ì§ì‚¬ìƒ ì„¹í„° ì½ê¸° ìºì‹œ (ë©”íƒ€ë°ì´í„°/ë””ë ‰í„°ë¦¬ ìŠ¤ìº” ê³ ì†í™”)
+#define HDD_CACHE_SLOTS 256
+typedef struct
+{
+    BOOL  bValid;
+    BYTE  bDriveKey; // bit0=primary, bit1=master
+    DWORD dwLBA;
+    BYTE  vbData[ 512 ];
+} HDD_CACHE_ENTRY;
+
+static HDD_CACHE_ENTRY gs_vstHDDCache[ HDD_CACHE_SLOTS ];
+
+static inline void HDDCacheInvalidateAll( void )
+{
+    int i;
+    for( i = 0 ; i < HDD_CACHE_SLOTS ; i++ )
+        gs_vstHDDCache[ i ].bValid = FALSE;
+}
+
+static inline void InPortWords( WORD wPort, void* pvDst, QWORD qwWordCount )
+{
+    void* p = pvDst;
+    QWORD c = qwWordCount;
+    __asm__ volatile (
+        "cld\n\t"
+        "rep insw"
+        : "+D"( p ), "+c"( c )
+        : "d"( wPort )
+        : "memory"
+    );
+}
+
+static inline void OutPortWords( WORD wPort, const void* pvSrc, QWORD qwWordCount )
+{
+    const void* p = pvSrc;
+    QWORD c = qwWordCount;
+    __asm__ volatile (
+        "cld\n\t"
+        "rep outsw"
+        : "+S"( p ), "+c"( c )
+        : "d"( wPort )
+        : "memory"
+    );
+}
+
 /**
- *  ÇÏµå µğ½ºÅ© µğ¹ÙÀÌ½º µå¶óÀÌ¹ö¸¦ ÃÊ±âÈ­
+ *  í•˜ë“œ ë””ìŠ¤í¬ ë””ë°”ì´ìŠ¤ ë“œë¼ì´ë²„ë¥¼ ì´ˆê¸°í™”
  */
 BOOL InitializeHDD(void)
 {
-    // ¹ÂÅØ½º ÃÊ±âÈ­
+    // ë®¤í…ìŠ¤ ì´ˆê¸°í™”
     InitializeMutex( &( gs_stHDDManager.stMutex ) );
+    HDDCacheInvalidateAll();
 
-    // ÀÎÅÍ·´Æ® ÇÃ·¡±× ÃÊ±âÈ­
+    // ì¸í„°ëŸ½íŠ¸ í”Œë˜ê·¸ ì´ˆê¸°í™”
     gs_stHDDManager.bPrimaryInterruptOccur = FALSE;
     gs_stHDDManager.bSecondaryInterruptOccur = FALSE;
 
-    // Ã¹ ¹øÂ°¿Í µÎ ¹øÂ° PATA Æ÷Æ®ÀÇ µğÁöÅĞ Ãâ·Â ·¹Áö½ºÅÍ(Æ÷Æ® 0x3F6¿Í 0x376)¿¡ 0À»
-    // Ãâ·ÂÇÏ¿© ÇÏµå µğ½ºÅ© ÄÁÆ®·Ñ·¯ÀÇ ÀÎÅÍ·´Æ®¸¦ È°¼ºÈ­
+    // ì²« ë²ˆì§¸ì™€ ë‘ ë²ˆì§¸ PATA í¬íŠ¸ì˜ ë””ì§€í„¸ ì¶œë ¥ ë ˆì§€ìŠ¤í„°(í¬íŠ¸ 0x3F6ì™€ 0x376)ì— 0ì„
+    // ì¶œë ¥í•˜ì—¬ í•˜ë“œ ë””ìŠ¤í¬ ì»¨íŠ¸ë¡¤ëŸ¬ì˜ ì¸í„°ëŸ½íŠ¸ë¥¼ í™œì„±í™”
     OutPortByte( HDD_PORT_PRIMARYBASE + HDD_PORT_INDEX_DIGITALOUTPUT, 0 );
     OutPortByte( HDD_PORT_SECONDARYBASE + HDD_PORT_INDEX_DIGITALOUTPUT, 0 );
     
-    // ÇÏµå µğ½ºÅ© Á¤º¸ ¿äÃ»
+    // í•˜ë“œ ë””ìŠ¤í¬ ì •ë³´ ìš”ì²­
     if( ReadHDDInformation( TRUE, TRUE, &( gs_stHDDManager.stHDDInformation ) ) 
             == FALSE )
     {
@@ -37,51 +83,44 @@ BOOL InitializeHDD(void)
         return FALSE;
     }
 
-    // ÇÏµå µğ½ºÅ©°¡ °Ë»öµÇ¾úÀ¸¸é QEMU¿¡¼­¸¸ ¾µ ¼ö ÀÖµµ·Ï ¼³Á¤
+    // í•˜ë“œ ë””ìŠ¤í¬ê°€ ê²€ìƒ‰ë˜ì—ˆìœ¼ë©´ ì½ê¸°/ì“°ê¸° í—ˆìš© (ì‹¤ì œ PC ë° QEMU ëª¨ë‘ ì§€ì›)
     gs_stHDDManager.bHDDDetected = TRUE;
-    if( MemCmp( gs_stHDDManager.stHDDInformation.vwModelNumber, "QEMU", 4 ) == 0 )
-    {
-        gs_stHDDManager.bCanWrite = TRUE;
-    }
-    else
-    {
-        gs_stHDDManager.bCanWrite = FALSE;
-    }
+    gs_stHDDManager.bCanWrite = TRUE;
     return TRUE;
 }
 
 /**
- *  ÇÏµå µğ½ºÅ©ÀÇ »óÅÂ¸¦ ¹İÈ¯
+ *  í•˜ë“œ ë””ìŠ¤í¬ì˜ ìƒíƒœë¥¼ ë°˜í™˜
  */
 static BYTE ReadHDDStatus( BOOL bPrimary )
 {
     if( bPrimary == TRUE )
     {
-        // Ã¹ ¹øÂ° PATA Æ÷Æ®ÀÇ »óÅÂ ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F7)¿¡¼­ °ªÀ» ¹İÈ¯
+        // ì²« ë²ˆì§¸ PATA í¬íŠ¸ì˜ ìƒíƒœ ë ˆì§€ìŠ¤í„°(í¬íŠ¸ 0x1F7)ì—ì„œ ê°’ì„ ë°˜í™˜
         return InPortByte( HDD_PORT_PRIMARYBASE + HDD_PORT_INDEX_STATUS );
     }
-    // µÎ ¹øÂ° PATA Æ÷Æ®ÀÇ »óÅÂ ·¹Áö½ºÅÍ(Æ÷Æ® 0x177)¿¡¼­ °ªÀ» ¹İÈ¯
+    // ë‘ ë²ˆì§¸ PATA í¬íŠ¸ì˜ ìƒíƒœ ë ˆì§€ìŠ¤í„°(í¬íŠ¸ 0x177)ì—ì„œ ê°’ì„ ë°˜í™˜
     return InPortByte( HDD_PORT_SECONDARYBASE + HDD_PORT_INDEX_STATUS );
 }
 
 /**
- *  ÇÏµå µğ½ºÅ©ÀÇ Busy°¡ ÇØÁ¦µÉ ¶§±îÁö ÀÏÁ¤ ½Ã°£ µ¿¾È ´ë±â
+ *  í•˜ë“œ ë””ìŠ¤í¬ì˜ Busyê°€ í•´ì œë  ë•Œê¹Œì§€ ì¼ì • ì‹œê°„ ë™ì•ˆ ëŒ€ê¸°
  */
 static BOOL WaitForHDDNoBusy( BOOL bPrimary )
 {
     QWORD qwStartTickCount;
     BYTE bStatus;
 
-    // ´ë±â¸¦ ½ÃÀÛÇÑ ½Ã°£À» ÀúÀå
+    // ëŒ€ê¸°ë¥¼ ì‹œì‘í•œ ì‹œê°„ì„ ì €ì¥
     qwStartTickCount = GetTickCount();
 
-    // ÀÏÁ¤ ½Ã°£ µ¿¾È ÇÏµå µğ½ºÅ©ÀÇ Busy°¡ ÇØÁ¦µÉ ¶§±îÁö ´ë±â
+    // ì¼ì • ì‹œê°„ ë™ì•ˆ í•˜ë“œ ë””ìŠ¤í¬ì˜ Busyê°€ í•´ì œë  ë•Œê¹Œì§€ ëŒ€ê¸°
     while( ( GetTickCount() - qwStartTickCount ) <= HDD_WAITTIME )
     {
-        // HDDÀÇ »óÅÂ¸¦ ¹İÈ¯
+        // HDDì˜ ìƒíƒœë¥¼ ë°˜í™˜
         bStatus = ReadHDDStatus( bPrimary );
 
-        // Busy ºñÆ®(ºñÆ® 7)ÀÌ ¼³Á¤µÇ¾î ÀÖÁö ¾ÊÀ¸¸é Busy°¡ ÇØÁ¦µÈ °ÍÀÌ¹Ç·Î Á¾·á
+        // Busy ë¹„íŠ¸(ë¹„íŠ¸ 7)ì´ ì„¤ì •ë˜ì–´ ìˆì§€ ì•Šìœ¼ë©´ Busyê°€ í•´ì œëœ ê²ƒì´ë¯€ë¡œ ì¢…ë£Œ
         if( ( bStatus & HDD_STATUS_BUSY ) != HDD_STATUS_BUSY )
         {
             return TRUE;
@@ -92,24 +131,24 @@ static BOOL WaitForHDDNoBusy( BOOL bPrimary )
 }
 
 /**
- *  ÇÏµå µğ½ºÅ©°¡ ReadyµÉ ¶§±îÁö ÀÏÁ¤ ½Ã°£ µ¿¾È ´ë±â
+ *  í•˜ë“œ ë””ìŠ¤í¬ê°€ Readyë  ë•Œê¹Œì§€ ì¼ì • ì‹œê°„ ë™ì•ˆ ëŒ€ê¸°
  */
 static BOOL WaitForHDDReady(BOOL bPrimary)
 {
     QWORD qwStartTickCount;
     BYTE bStatus;
 
-    // ´ë±â¸¦ ½ÃÀÛÇÑ ½Ã°£À» ÀúÀå
+    // ëŒ€ê¸°ë¥¼ ì‹œì‘í•œ ì‹œê°„ì„ ì €ì¥
     qwStartTickCount = GetTickCount();
 
-    // ÀÏÁ¤ ½Ã°£ µ¿¾È ÇÏµå µğ½ºÅ©°¡ Ready°¡ µÉ ¶§±îÁö ´ë±â
+    // ì¼ì • ì‹œê°„ ë™ì•ˆ í•˜ë“œ ë””ìŠ¤í¬ê°€ Readyê°€ ë  ë•Œê¹Œì§€ ëŒ€ê¸°
     while( ( GetTickCount() - qwStartTickCount ) <= HDD_WAITTIME )
     {
-        // HDDÀÇ »óÅÂ¸¦ ¹İÈ¯
+        // HDDì˜ ìƒíƒœë¥¼ ë°˜í™˜
         bStatus = ReadHDDStatus( bPrimary );
 
-        // Ready ºñÆ®(ºñÆ® 6)ÀÌ ¼³Á¤µÇ¾î ÀÖÀ¸¸é µ¥ÀÌÅÍ¸¦ ¹ŞÀ» ÁØºñ°¡ µÈ °ÍÀÌ¹Ç·Î
-        // Á¾·á
+        // Ready ë¹„íŠ¸(ë¹„íŠ¸ 6)ì´ ì„¤ì •ë˜ì–´ ìˆìœ¼ë©´ ë°ì´í„°ë¥¼ ë°›ì„ ì¤€ë¹„ê°€ ëœ ê²ƒì´ë¯€ë¡œ
+        // ì¢…ë£Œ
         if( ( bStatus & HDD_STATUS_READY ) == HDD_STATUS_READY )
         {
             return TRUE;
@@ -121,7 +160,7 @@ static BOOL WaitForHDDReady(BOOL bPrimary)
 
 
 /**
- *  ÀÎÅÍ·´Æ® ¹ß»ı ¿©ºÎ¸¦ ¼³Á¤
+ *  ì¸í„°ëŸ½íŠ¸ ë°œìƒ ì—¬ë¶€ë¥¼ ì„¤ì •
  */
 void SetHDDInterruptFlag( BOOL bPrimary, BOOL bFlag )
 {
@@ -136,19 +175,20 @@ void SetHDDInterruptFlag( BOOL bPrimary, BOOL bFlag )
 }
 
 /**
- *  ÀÎÅÍ·´Æ®°¡ ¹ß»ıÇÒ ¶§±îÁö ´ë±â
+ *  ì¸í„°ëŸ½íŠ¸ê°€ ë°œìƒí•  ë•Œê¹Œì§€ ëŒ€ê¸°
  */
 static BOOL WaitForHDDInterrupt( BOOL bPrimary )
 {
     QWORD qwTickCount;
+    BYTE bStatus;
     
-    // ´ë±â¸¦ ½ÃÀÛÇÑ ½Ã°£À» ÀúÀå
+    // ëŒ€ê¸°ë¥¼ ì‹œì‘í•œ ì‹œê°„ì„ ì €ì¥
     qwTickCount = GetTickCount();
     
-    // ÀÏÁ¤ ½Ã°£ µ¿¾È ÇÏµå µğ½ºÅ©ÀÇ ÀÎÅÍ·´Æ®°¡ ¹ß»ıÇÒ ¶§±îÁö ´ë±â
+    // ì¼ì • ì‹œê°„ ë™ì•ˆ í•˜ë“œ ë””ìŠ¤í¬ì˜ ì¸í„°ëŸ½íŠ¸ ë˜ëŠ” DRQ/ì™„ë£Œ ìƒíƒœë¥¼ ëŒ€ê¸°
     while( GetTickCount() - qwTickCount <= HDD_WAITTIME )
     {
-        // ÇÏµå µğ½ºÅ© ÀÚ·á±¸Á¶¿¡ ÀÎÅÍ·´Æ® ¹ß»ı ÇÃ·¡±×¸¦ È®ÀÎ
+        // í•˜ë“œ ë””ìŠ¤í¬ ìë£Œêµ¬ì¡°ì— ì¸í„°ëŸ½íŠ¸ ë°œìƒ í”Œë˜ê·¸ë¥¼ í™•ì¸
         if( ( bPrimary == TRUE ) && 
             ( gs_stHDDManager.bPrimaryInterruptOccur == TRUE ) )
         {
@@ -159,11 +199,22 @@ static BOOL WaitForHDDInterrupt( BOOL bPrimary )
         {
             return TRUE;
         }
+        bStatus = ReadHDDStatus( bPrimary );
+        if( bStatus == 0xFF )
+        {
+            return FALSE;
+        }
+        if( !( bStatus & HDD_STATUS_BUSY ) &&
+            ( ( bStatus & HDD_STATUS_DATAREQUEST ) || ( bStatus & HDD_STATUS_ERROR ) ) )
+        {
+            return TRUE;
+        }
+        Sleep( 1 );
     }
     return FALSE;
 }
 /**
- *  ÇÏµå µğ½ºÅ©ÀÇ Á¤º¸¸¦ ÀĞÀ½
+ *  í•˜ë“œ ë””ìŠ¤í¬ì˜ ì •ë³´ë¥¼ ì½ìŒ
  */
 BOOL ReadHDDInformation( BOOL bPrimary, BOOL bMaster, HDDINFORMATION* pstHDDInformation )
 {
@@ -175,98 +226,98 @@ BOOL ReadHDDInformation( BOOL bPrimary, BOOL bMaster, HDDINFORMATION* pstHDDInfo
     WORD wTemp;
     BOOL bWaitResult;
 
-    // PATA Æ÷Æ®¿¡ µû¶ó¼­ I/O Æ÷Æ®ÀÇ ±âº» ¾îµå·¹½º¸¦ ¼³Á¤
+    // PATA í¬íŠ¸ì— ë”°ë¼ì„œ I/O í¬íŠ¸ì˜ ê¸°ë³¸ ì–´ë“œë ˆìŠ¤ë¥¼ ì„¤ì •
     if( bPrimary == TRUE )
     {
-        // Ã¹ ¹øÂ° PATA Æ÷Æ®ÀÌ¸é Æ÷Æ® 0x1F0À» ÀúÀå
+        // ì²« ë²ˆì§¸ PATA í¬íŠ¸ì´ë©´ í¬íŠ¸ 0x1F0ì„ ì €ì¥
         wPortBase = HDD_PORT_PRIMARYBASE;
     }
     else
     {
-        // µÎ ¹øÂ° PATA Æ÷Æ®ÀÌ¸é Æ÷Æ® 0x170À» ÀúÀå
+        // ë‘ ë²ˆì§¸ PATA í¬íŠ¸ì´ë©´ í¬íŠ¸ 0x170ì„ ì €ì¥
         wPortBase = HDD_PORT_SECONDARYBASE;
     }
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Lock( &(gs_stHDDManager.stMutex ) );
     
-    // ¾ÆÁ÷ ¼öÇà ÁßÀÎ Ä¿¸Çµå°¡ ÀÖ´Ù¸é ÀÏÁ¤ ½Ã°£ µ¿¾È ³¡³¯ ¶§±îÁö ´ë±â
+    // ì•„ì§ ìˆ˜í–‰ ì¤‘ì¸ ì»¤ë§¨ë“œê°€ ìˆë‹¤ë©´ ì¼ì • ì‹œê°„ ë™ì•ˆ ëë‚  ë•Œê¹Œì§€ ëŒ€ê¸°
     if( WaitForHDDNoBusy( bPrimary ) == FALSE )
     {
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         Unlock( &(gs_stHDDManager.stMutex ) );
         return FALSE;
     }
     
     //==========================================================================
-    //  LBA ¾îµå·¹½º¿Í µå¶óÀÌºê ¹× Çìµå¿¡ °ü·ÃµÈ ·¹Áö½ºÅÍ ¼³Á¤
-    //      µå¶óÀÌºê¿Í Çìµå Á¤º¸¸¸ ÀÖÀ¸¸é µÊ
+    //  LBA ì–´ë“œë ˆìŠ¤ì™€ ë“œë¼ì´ë¸Œ ë° í—¤ë“œì— ê´€ë ¨ëœ ë ˆì§€ìŠ¤í„° ì„¤ì •
+    //      ë“œë¼ì´ë¸Œì™€ í—¤ë“œ ì •ë³´ë§Œ ìˆìœ¼ë©´ ë¨
     //==========================================================================
-    // µå¶óÀÌºê¿Í Çìµå µ¥ÀÌÅÍ ¼³Á¤
+    // ë“œë¼ì´ë¸Œì™€ í—¤ë“œ ë°ì´í„° ì„¤ì •
     if( bMaster == TRUE )
     {
-        // ¸¶½ºÅÍÀÌ¸é LBA ÇÃ·¡±×¸¸ ¼³Á¤
+        // ë§ˆìŠ¤í„°ì´ë©´ LBA í”Œë˜ê·¸ë§Œ ì„¤ì •
         bDriveFlag = HDD_DRIVEANDHEAD_LBA;
     }
     else
     {
-        // ½½·¹ÀÌºêÀÌ¸é LBA ÇÃ·¡±×¿¡ ½½·¹ÀÌºê ÇÃ·¡±×µµ °°ÀÌ ¼³Á¤
+        // ìŠ¬ë ˆì´ë¸Œì´ë©´ LBA í”Œë˜ê·¸ì— ìŠ¬ë ˆì´ë¸Œ í”Œë˜ê·¸ë„ ê°™ì´ ì„¤ì •
         bDriveFlag = HDD_DRIVEANDHEAD_LBA | HDD_DRIVEANDHEAD_SLAVE;
     }
-    // µå¶óÀÌºê/Çìµå ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F6 ¶Ç´Â 0x176)¿¡ ¼³Á¤µÈ °ªÀ» Àü¼Û
+    // ë“œë¼ì´ë¸Œ/í—¤ë“œ ë ˆì§€ìŠ¤í„°(í¬íŠ¸ 0x1F6 ë˜ëŠ” 0x176)ì— ì„¤ì •ëœ ê°’ì„ ì „ì†¡
     OutPortByte( wPortBase + HDD_PORT_INDEX_DRIVEANDHEAD, bDriveFlag );
 
     //==========================================================================
-    //  Ä¿¸Çµå Àü¼Û ÈÄ, ÀÎÅÍ·´Æ® ´ë±â
+    //  ì»¤ë§¨ë“œ ì „ì†¡ í›„, ì¸í„°ëŸ½íŠ¸ ëŒ€ê¸°
     //==========================================================================
-    // Ä¿¸Çµå¸¦ ¹Ş¾ÆµéÀÏ ÁØºñ°¡ µÉ ¶§±îÁö ÀÏÁ¤ ½Ã°£ µ¿¾È ´ë±â
+    // ì»¤ë§¨ë“œë¥¼ ë°›ì•„ë“¤ì¼ ì¤€ë¹„ê°€ ë  ë•Œê¹Œì§€ ì¼ì • ì‹œê°„ ë™ì•ˆ ëŒ€ê¸°
     if( WaitForHDDReady( bPrimary ) == FALSE )
     {
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         Unlock( &(gs_stHDDManager.stMutex ) );
         return FALSE;
     }
 
-    // ÀÎÅÍ·´Æ® ÇÃ·¡±×¸¦ ÃÊ±âÈ­
+    // ì¸í„°ëŸ½íŠ¸ í”Œë˜ê·¸ë¥¼ ì´ˆê¸°í™”
     SetHDDInterruptFlag( bPrimary, FALSE );
     
-    // Ä¿¸Çµå ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F7 ¶Ç´Â 0x177)¿¡ µå¶óÀÌºê ÀÎ½Ä Ä¿¸Çµå(0xEC)¸¦ Àü¼Û
+    // ì»¤ë§¨ë“œ ë ˆì§€ìŠ¤í„°(í¬íŠ¸ 0x1F7 ë˜ëŠ” 0x177)ì— ë“œë¼ì´ë¸Œ ì¸ì‹ ì»¤ë§¨ë“œ(0xEC)ë¥¼ ì „ì†¡
     OutPortByte( wPortBase + HDD_PORT_INDEX_COMMAND, HDD_COMMAND_IDENTIFY );
 
-    // Ã³¸®°¡ ¿Ï·áµÉ ¶§±îÁö ÀÎÅÍ·´Æ® ¹ß»ıÀ» ±â´Ù¸²
+    // ì²˜ë¦¬ê°€ ì™„ë£Œë  ë•Œê¹Œì§€ ì¸í„°ëŸ½íŠ¸ ë°œìƒì„ ê¸°ë‹¤ë¦¼
     bWaitResult = WaitForHDDInterrupt( bPrimary );
-    // ¿¡·¯°¡ ¹ß»ıÇÏ°Å³ª ÀÎÅÍ·´Æ®°¡ ¹ß»ıÇÏÁö ¾ÊÀ¸¸é ¹®Á¦°¡ ¹ß»ıÇÑ °ÍÀÌ¹Ç·Î Á¾·á
+    // ì—ëŸ¬ê°€ ë°œìƒí•˜ê±°ë‚˜ ì¸í„°ëŸ½íŠ¸ê°€ ë°œìƒí•˜ì§€ ì•Šìœ¼ë©´ ë¬¸ì œê°€ ë°œìƒí•œ ê²ƒì´ë¯€ë¡œ ì¢…ë£Œ
     bStatus = ReadHDDStatus( bPrimary );
     if( ( bWaitResult == FALSE ) || 
         ( ( bStatus & HDD_STATUS_ERROR ) == HDD_STATUS_ERROR ) )
     {
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         Unlock( &( gs_stHDDManager.stMutex ) );
         return FALSE;
     }
 
     //==========================================================================
-    //  µ¥ÀÌÅÍ ¼ö½Å
+    //  ë°ì´í„° ìˆ˜ì‹ 
     //==========================================================================
-    // ÇÑ ¼½ÅÍ¸¦ ÀĞÀ½
+    // í•œ ì„¹í„°ë¥¼ ì½ìŒ
     for( i = 0; i < 512 / 2; i++ )
     {
         ( ( WORD* ) pstHDDInformation )[ i ] =
         InPortWord( wPortBase + HDD_PORT_INDEX_DATA );
     }
 
-    // ¹®ÀÚ¿­Àº ¹ÙÀÌÆ® ¼ø¼­·Î ´Ù½Ã º¯È¯
+    // ë¬¸ìì—´ì€ ë°”ì´íŠ¸ ìˆœì„œë¡œ ë‹¤ì‹œ ë³€í™˜
     SwapByteInWord( pstHDDInformation->vwModelNumber,
             sizeof( pstHDDInformation->vwModelNumber ) / 2 );
     SwapByteInWord( pstHDDInformation->vwSerialNumber,
             sizeof( pstHDDInformation->vwSerialNumber ) / 2 );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &(gs_stHDDManager.stMutex ) );
     return TRUE;
 }
 /**
- *  WORD ³»ÀÇ ¹ÙÀÌÆ® ¼ø¼­¸¦ ¹Ù²Ş
+ *  WORD ë‚´ì˜ ë°”ì´íŠ¸ ìˆœì„œë¥¼ ë°”ê¿ˆ
  */
 static void SwapByteInWord(WORD* pwData, int iWordCount)
 {
@@ -281,21 +332,59 @@ static void SwapByteInWord(WORD* pwData, int iWordCount)
 }
 
 /**
- *  ÇÏµå µğ½ºÅ©ÀÇ ¼½ÅÍ¸¦ ÀĞÀ½
- *      ÃÖ´ë 256°³ÀÇ ¼½ÅÍ¸¦ ÀĞÀ» ¼ö ÀÖÀ½
- *      ½ÇÁ¦·Î ÀĞÀº ¼½ÅÍ ¼ö¸¦ ¹İÈ¯
+ *  ATA 400ns ì§€ì—° í›„ BSY=0 ë° DRQ=1 ìƒíƒœê°€ ë  ë•Œê¹Œì§€ ëŒ€ê¸° (IRQ ë ˆì´ìŠ¤ ì—†ëŠ” í‘œì¤€ PIO í´ë§)
+ */
+static BOOL WaitForHDDDataRequest( BOOL bPrimary )
+{
+    WORD wAltStatusPort = bPrimary ? ( HDD_PORT_PRIMARYBASE + HDD_PORT_INDEX_DIGITALOUTPUT )
+                                   : ( HDD_PORT_SECONDARYBASE + HDD_PORT_INDEX_DIGITALOUTPUT );
+    QWORD qwStartTick = GetTickCount();
+    BYTE bStatus;
+    int iSpin = 0;
+
+    // í‘œì¤€ ATA 400ns ì§€ì—° (Alternate Status 4íšŒ ì½ê¸°)
+    InPortByte( wAltStatusPort );
+    InPortByte( wAltStatusPort );
+    InPortByte( wAltStatusPort );
+    InPortByte( wAltStatusPort );
+
+    while( ( GetTickCount() - qwStartTick ) <= HDD_WAITTIME )
+    {
+        bStatus = ReadHDDStatus( bPrimary );
+        if( ( bStatus & HDD_STATUS_BUSY ) != 0 )
+        {
+            if( ( ++iSpin & 0x3FF ) == 0 )
+                Sleep( 0 );
+            continue;
+        }
+        if( ( bStatus & HDD_STATUS_ERROR ) != 0 || ( bStatus & 0x20 ) != 0 )
+        {
+            return FALSE;
+        }
+        if( ( bStatus & HDD_STATUS_DATAREQUEST ) != 0 )
+        {
+            return TRUE;
+        }
+        if( ( ++iSpin & 0x3FF ) == 0 )
+            Sleep( 0 );
+    }
+    return FALSE;
+}
+
+/**
+ *  í•˜ë“œ ë””ìŠ¤í¬ì˜ ì„¹í„°ë¥¼ ì½ìŒ
+ *      ìµœëŒ€ 256ê°œì˜ ì„¹í„°ë¥¼ ì½ì„ ìˆ˜ ìˆìŒ
+ *      ì‹¤ì œë¡œ ì½ì€ ì„¹í„° ìˆ˜ë¥¼ ë°˜í™˜
  */
 int ReadHDDSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
         char* pcBuffer )
 {
     WORD wPortBase;
-    int i, j;
+    int i;
     BYTE bDriveFlag;
-    BYTE bStatus;
-    long lReadCount = 0;
-    BOOL bWaitResult;
+    BYTE bDriveKey = ( BYTE )( ( bPrimary ? 1 : 0 ) | ( bMaster ? 2 : 0 ) );
 
-    // ¹üÀ§ °Ë»ç. ÃÖ´ë 256 ¼½ÅÍ¸¦ Ã³¸®ÇÒ ¼ö ÀÖÀ½
+    // ë²”ìœ„ ê²€ì‚¬. ìµœëŒ€ 256 ì„¹í„°ë¥¼ ì²˜ë¦¬í•  ìˆ˜ ìˆìŒ
     if( ( gs_stHDDManager.bHDDDetected == FALSE ) ||
         ( iSectorCount <= 0 ) || ( 256 < iSectorCount ) ||
         ( ( dwLBA + iSectorCount ) >= gs_stHDDManager.stHDDInformation.dwTotalSectors ) )
@@ -303,267 +392,164 @@ int ReadHDDSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
         return 0;
     }
 
-    // PATA Æ÷Æ®¿¡ µû¶ó¼­ I/O Æ÷Æ®ÀÇ ±âº» ¾îµå·¹½º¸¦ ¼³Á¤
     if( bPrimary == TRUE )
-    {
-        // Ã¹ ¹øÂ° PATA Æ÷Æ®ÀÌ¸é Æ÷Æ® 0x1F0À» ÀúÀå
         wPortBase = HDD_PORT_PRIMARYBASE;
-    }
     else
-    {
-        // µÎ ¹øÂ° PATA Æ÷Æ®ÀÌ¸é Æ÷Æ® 0x170À» ÀúÀå
         wPortBase = HDD_PORT_SECONDARYBASE;
+
+    // ë™ê¸°í™” ì²˜ë¦¬
+    Lock( &( gs_stHDDManager.stMutex ) );
+
+    // 1. ìš”ì²­ëœ ëª¨ë“  ì„¹í„°ê°€ ì½ê¸° ìºì‹œì— ì ì¤‘í•˜ë©´ í¬íŠ¸ I/O ì—†ì´ ì¦‰ì‹œ ë©”ëª¨ë¦¬ ë°˜í™˜
+    {
+        BOOL bAllHit = TRUE;
+        for( i = 0 ; i < iSectorCount ; i++ )
+        {
+            DWORD lba = dwLBA + ( DWORD ) i;
+            HDD_CACHE_ENTRY* ent = &gs_vstHDDCache[ lba & ( HDD_CACHE_SLOTS - 1 ) ];
+            if( !ent->bValid || ent->bDriveKey != bDriveKey || ent->dwLBA != lba )
+            {
+                bAllHit = FALSE;
+                break;
+            }
+        }
+        if( bAllHit )
+        {
+            for( i = 0 ; i < iSectorCount ; i++ )
+            {
+                DWORD lba = dwLBA + ( DWORD ) i;
+                HDD_CACHE_ENTRY* ent = &gs_vstHDDCache[ lba & ( HDD_CACHE_SLOTS - 1 ) ];
+                MemCpy( pcBuffer + ( i * 512 ), ent->vbData, 512 );
+            }
+            Unlock( &( gs_stHDDManager.stMutex ) );
+            return iSectorCount;
+        }
     }
 
-    // µ¿±âÈ­ Ã³¸®
-    Lock( &( gs_stHDDManager.stMutex ) );
-    
-    // ¾ÆÁ÷ ¼öÇà ÁßÀÎ Ä¿¸Çµå°¡ ÀÖ´Ù¸é ÀÏÁ¤ ½Ã°£ µ¿¾È ³¡³¯ ¶§±îÁö ´ë±â
+    // 2. ìºì‹œ ë¯¸ìŠ¤: ATA PIO + ê³ ì† rep inswë¡œ ë””ìŠ¤í¬ì—ì„œ ì½ê¸°
     if( WaitForHDDNoBusy( bPrimary ) == FALSE )
     {
-        // µ¿±âÈ­ Ã³¸®
         Unlock( &( gs_stHDDManager.stMutex ) );
-        return FALSE;
+        return 0;
     }
 
-    //==========================================================================
-    //  µ¥ÀÌÅÍ ·¹Áö½ºÅÍ ¼³Á¤
-    //      LBA ¸ğµåÀÇ °æ¿ì, ¼½ÅÍ ¹øÈ£ -> ½Ç¸°´õ ¹øÈ£ -> Çìµå ¹øÈ£ÀÇ ¼øÀ¸·Î 
-    //      LBA ¾îµå·¹½º¸¦ ´ëÀÔ
-    //==========================================================================
-    // ¼½ÅÍ ¼ö ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F2 ¶Ç´Â 0x172)¿¡ ÀĞÀ» ¼½ÅÍ ¼ö¸¦ Àü¼Û
+    bDriveFlag = bMaster ? HDD_DRIVEANDHEAD_LBA : ( HDD_DRIVEANDHEAD_LBA | HDD_DRIVEANDHEAD_SLAVE );
+    OutPortByte( wPortBase + HDD_PORT_INDEX_DRIVEANDHEAD, bDriveFlag | ( ( dwLBA >> 24 ) & 0x0F ) );
     OutPortByte( wPortBase + HDD_PORT_INDEX_SECTORCOUNT, iSectorCount );
-    // ¼½ÅÍ ¹øÈ£ ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F3 ¶Ç´Â 0x173)¿¡ ÀĞÀ» ¼½ÅÍ À§Ä¡(LBA 0~7ºñÆ®)¸¦ Àü¼Û
     OutPortByte( wPortBase + HDD_PORT_INDEX_SECTORNUMBER, dwLBA );
-    // ½Ç¸°´õ LSB ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F4 ¶Ç´Â 0x174)¿¡ ÀĞÀ» ¼½ÅÍ À§Ä¡(LBA 8~15ºñÆ®)¸¦ Àü¼Û
     OutPortByte( wPortBase + HDD_PORT_INDEX_CYLINDERLSB, dwLBA >> 8 );
-    // ½Ç¸°´õ MSB ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F5 ¶Ç´Â 0x175)¿¡ ÀĞÀ» ¼½ÅÍ À§Ä¡(LBA 16~23ºñÆ®)¸¦ Àü¼Û
     OutPortByte( wPortBase + HDD_PORT_INDEX_CYLINDERMSB, dwLBA >> 16 );
-    // µå¶óÀÌºê¿Í Çìµå µ¥ÀÌÅÍ ¼³Á¤
-    if( bMaster == TRUE )
-    {
-        bDriveFlag = HDD_DRIVEANDHEAD_LBA;
-    }
-    else
-    {
-        bDriveFlag = HDD_DRIVEANDHEAD_LBA | HDD_DRIVEANDHEAD_SLAVE;
-    }
-    // µå¶óÀÌºê/Çìµå ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F6 ¶Ç´Â 0x176)¿¡ ÀĞÀ» ¼½ÅÍÀÇ À§Ä¡(LBA 24~27ºñÆ®)¿Í
-    // ¼³Á¤µÈ °ªÀ» °°ÀÌ Àü¼Û
-    OutPortByte( wPortBase + HDD_PORT_INDEX_DRIVEANDHEAD, bDriveFlag | ( (dwLBA
-            >> 24 ) & 0x0F ) );
 
-    //==========================================================================
-    //  Ä¿¸Çµå Àü¼Û
-    //==========================================================================
-    // Ä¿¸Çµå¸¦ ¹Ş¾ÆµéÀÏ ÁØºñ°¡ µÉ ¶§±îÁö ÀÏÁ¤ ½Ã°£ µ¿¾È ´ë±â
     if( WaitForHDDReady( bPrimary ) == FALSE )
     {
-        // µ¿±âÈ­ Ã³¸®
         Unlock( &( gs_stHDDManager.stMutex ) );
-        return FALSE;
+        return 0;
     }
 
-    // ÀÎÅÍ·´Æ® ÇÃ·¡±×¸¦ ÃÊ±âÈ­
     SetHDDInterruptFlag( bPrimary, FALSE );
-    
-    // Ä¿¸Çµå ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F7 ¶Ç´Â 0x177)¿¡ ÀĞ±â(0x20)À» Àü¼Û
     OutPortByte( wPortBase + HDD_PORT_INDEX_COMMAND, HDD_COMMAND_READ );
 
-    //==========================================================================
-    //  ÀÎÅÍ·´Æ® ´ë±â ÈÄ, µ¥ÀÌÅÍ ¼ö½Å
-    //==========================================================================
-    // ¼½ÅÍ ¼ö¸¸Å­ ·çÇÁ¸¦ µ¹¸é¼­ µ¥ÀÌÅÍ ¼ö½Å
     for( i = 0 ; i < iSectorCount ; i++ )
     {
-        // ¿¡·¯°¡ ¹ß»ıÇÏ¸é Á¾·á
-        bStatus = ReadHDDStatus( bPrimary );
-        if( ( bStatus & HDD_STATUS_ERROR ) == HDD_STATUS_ERROR )
+        if( WaitForHDDDataRequest( bPrimary ) == FALSE )
         {
-            Printf( "Error Occur\n" );
-            // µ¿±âÈ­ Ã³¸®
             Unlock( &( gs_stHDDManager.stMutex ) );
             return i;
         }
 
-        // DATAREQUEST ºñÆ®°¡ ¼³Á¤µÇÁö ¾Ê¾ÒÀ¸¸é µ¥ÀÌÅÍ°¡ ¼ö½ÅµÇ±æ ±â´Ù¸²
-        if( ( bStatus & HDD_STATUS_DATAREQUEST ) != HDD_STATUS_DATAREQUEST )
-        {
-            // Ã³¸®°¡ ¿Ï·áµÉ ¶§±îÁö ÀÏÁ¤ ½Ã°£ µ¿¾È ÀÎÅÍ·´Æ®¸¦ ±â´Ù¸²
-            bWaitResult = WaitForHDDInterrupt( bPrimary );
-            SetHDDInterruptFlag( bPrimary, FALSE );
-            // ÀÎÅÍ·´Æ®°¡ ¹ß»ıÇÏÁö ¾ÊÀ¸¸é ¹®Á¦°¡ ¹ß»ıÇÑ °ÍÀÌ¹Ç·Î Á¾·á
-            if( bWaitResult == FALSE )
-            {
-                Printf( "Interrupt Not Occur\n" );
-                // µ¿±âÈ­ Ã³¸®
-                Unlock( &( gs_stHDDManager.stMutex ) );
-                return FALSE;
-            }
-        }
-        
-        // ÇÑ ¼½ÅÍ¸¦ ÀĞÀ½
-        for( j = 0 ; j < 512 / 2 ; j++ )
-        {
-            ( ( WORD* ) pcBuffer )[ lReadCount++ ]
-                    = InPortWord( wPortBase + HDD_PORT_INDEX_DATA );
-        }
+        char* pSecDst = pcBuffer + ( i * 512 );
+        InPortWords( wPortBase + HDD_PORT_INDEX_DATA, pSecDst, 256 );
+
+        // ì½ì€ ì„¹í„°ë¥¼ ìºì‹œì— ì €ì¥
+        DWORD lba = dwLBA + ( DWORD ) i;
+        HDD_CACHE_ENTRY* ent = &gs_vstHDDCache[ lba & ( HDD_CACHE_SLOTS - 1 ) ];
+        ent->bValid = TRUE;
+        ent->bDriveKey = bDriveKey;
+        ent->dwLBA = lba;
+        MemCpy( ent->vbData, pSecDst, 512 );
     }
 
-    // µ¿±âÈ­ Ã³¸®
+    SetHDDInterruptFlag( bPrimary, FALSE );
     Unlock( &( gs_stHDDManager.stMutex ) );
     return i;
 }
 
 /**
- *  ÇÏµå µğ½ºÅ©¿¡ ¼½ÅÍ¸¦ ¾¸
- *      ÃÖ´ë 256°³ÀÇ ¼½ÅÍ¸¦ ¾µ ¼ö ÀÖÀ½
- *      ½ÇÁ¦·Î ¾´ ¼½ÅÍ ¼ö¸¦ ¹İÈ¯
+ *  í•˜ë“œ ë””ìŠ¤í¬ì— ì„¹í„°ë¥¼ ì”€
+ *      ìµœëŒ€ 256ê°œì˜ ì„¹í„°ë¥¼ ì“¸ ìˆ˜ ìˆìŒ
+ *      ì‹¤ì œë¡œ ì“´ ì„¹í„° ìˆ˜ë¥¼ ë°˜í™˜
  */
 int WriteHDDSector(BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
         char* pcBuffer)
 {
     WORD wPortBase;
-    WORD wTemp;
-    int i, j;
+    int i;
     BYTE bDriveFlag;
-    BYTE bStatus;
-    long lReadCount = 0;
-    BOOL bWaitResult;
+    BYTE bDriveKey = ( BYTE )( ( bPrimary ? 1 : 0 ) | ( bMaster ? 2 : 0 ) );
 
-    // ¹üÀ§ °Ë»ç. ÃÖ´ë 256 ¼½ÅÍ¸¦ Ã³¸®ÇÒ ¼ö ÀÖÀ½
-    if( ( gs_stHDDManager.bCanWrite == FALSE ) || 
+    // ë²”ìœ„ ê²€ì‚¬. ìµœëŒ€ 256 ì„¹í„°ë¥¼ ì²˜ë¦¬í•  ìˆ˜ ìˆìŒ
+    if( ( gs_stHDDManager.bCanWrite == FALSE ) ||
         ( iSectorCount <= 0 ) || ( 256 < iSectorCount ) ||
         ( ( dwLBA + iSectorCount ) >= gs_stHDDManager.stHDDInformation.dwTotalSectors ) )
-
     {
         return 0;
     }
 
-    // PATA Æ÷Æ®¿¡ µû¶ó¼­ I/O Æ÷Æ®ÀÇ ±âº» ¾îµå·¹½º¸¦ ¼³Á¤
     if( bPrimary == TRUE )
-    {
-        // Ã¹ ¹øÂ° PATA Æ÷Æ®ÀÌ¸é Æ÷Æ® 0x1F0À» ÀúÀå
         wPortBase = HDD_PORT_PRIMARYBASE;
-    }
     else
-    {
-        // µÎ ¹øÂ° PATA Æ÷Æ®ÀÌ¸é Æ÷Æ® 0x170À» ÀúÀå
         wPortBase = HDD_PORT_SECONDARYBASE;
-    }
 
-    // ¾ÆÁ÷ ¼öÇà ÁßÀÎ Ä¿¸Çµå°¡ ÀÖ´Ù¸é ÀÏÁ¤ ½Ã°£ µ¿¾È ³¡³¯ ¶§±îÁö ´ë±â
+    // ë™ê¸°í™” ì²˜ë¦¬
+    Lock( &( gs_stHDDManager.stMutex ) );
+
     if( WaitForHDDNoBusy( bPrimary ) == FALSE )
     {
-        return FALSE;
+        Unlock( &( gs_stHDDManager.stMutex ) );
+        return 0;
     }
 
-    // µ¿±âÈ­ Ã³¸®
-    Lock( &(gs_stHDDManager.stMutex ) );
-
-    //==========================================================================
-    //  µ¥ÀÌÅÍ ·¹Áö½ºÅÍ ¼³Á¤
-    //      LBA ¸ğµåÀÇ °æ¿ì, ¼½ÅÍ ¹øÈ£ -> ½Ç¸°´õ ¹øÈ£ -> Çìµå ¹øÈ£ÀÇ ¼øÀ¸·Î 
-    //      LBA ¾îµå·¹½º¸¦ ´ëÀÔ
-    //==========================================================================
-    // ¼½ÅÍ ¼ö ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F2 ¶Ç´Â 0x172)¿¡ ¾µ ¼½ÅÍ ¼ö¸¦ Àü¼Û
+    bDriveFlag = bMaster ? HDD_DRIVEANDHEAD_LBA : ( HDD_DRIVEANDHEAD_LBA | HDD_DRIVEANDHEAD_SLAVE );
+    OutPortByte( wPortBase + HDD_PORT_INDEX_DRIVEANDHEAD, bDriveFlag | ( ( dwLBA >> 24 ) & 0x0F ) );
     OutPortByte( wPortBase + HDD_PORT_INDEX_SECTORCOUNT, iSectorCount );
-    // ¼½ÅÍ ¹øÈ£ ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F3 ¶Ç´Â 0x173)¿¡ ¾µ ¼½ÅÍ À§Ä¡(LBA 0~7ºñÆ®)¸¦ Àü¼Û
     OutPortByte( wPortBase + HDD_PORT_INDEX_SECTORNUMBER, dwLBA );
-    // ½Ç¸°´õ LSB ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F4 ¶Ç´Â 0x174)¿¡ ¾µ ¼½ÅÍ À§Ä¡(LBA 8~15ºñÆ®)¸¦ Àü¼Û
     OutPortByte( wPortBase + HDD_PORT_INDEX_CYLINDERLSB, dwLBA >> 8 );
-    // ½Ç¸°´õ MSB ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F5 ¶Ç´Â 0x175)¿¡ ¾µ ¼½ÅÍ À§Ä¡(LBA 16~23ºñÆ®)¸¦ Àü¼Û
     OutPortByte( wPortBase + HDD_PORT_INDEX_CYLINDERMSB, dwLBA >> 16 );
-    // µå¶óÀÌºê¿Í Çìµå µ¥ÀÌÅÍ ¼³Á¤
-    if( bMaster == TRUE )
-    {
-        bDriveFlag = HDD_DRIVEANDHEAD_LBA;
-    }
-    else
-    {
-        bDriveFlag = HDD_DRIVEANDHEAD_LBA | HDD_DRIVEANDHEAD_SLAVE;
-    }
-    // µå¶óÀÌºê/Çìµå ·¹Áö½ºÅÍ(Æ÷Æ® 0x1F6 ¶Ç´Â 0x176)¿¡ ¾µ ¼½ÅÍÀÇ À§Ä¡(LBA 24~27ºñÆ®)¿Í
-    // ¼³Á¤µÈ °ªÀ» °°ÀÌ Àü¼Û
-    OutPortByte(wPortBase + HDD_PORT_INDEX_DRIVEANDHEAD, bDriveFlag | ( (dwLBA
-            >> 24 ) & 0x0F ) );
 
-    //==========================================================================
-    //  Ä¿¸Çµå Àü¼Û ÈÄ, µ¥ÀÌÅÍ ¼Û½ÅÀÌ °¡´ÉÇÒ ¶§±îÁö ´ë±â
-    //==========================================================================
-    // Ä¿¸Çµå¸¦ ¹Ş¾ÆµéÀÏ ÁØºñ°¡ µÉ ¶§±îÁö ÀÏÁ¤ ½Ã°£ µ¿¾È ´ë±â
     if( WaitForHDDReady( bPrimary ) == FALSE )
     {
-        // µ¿±âÈ­ Ã³¸®
         Unlock( &( gs_stHDDManager.stMutex ) );
-        return FALSE;
+        return 0;
     }
 
-    // Ä¿¸Çµå Àü¼Û
+    SetHDDInterruptFlag( bPrimary, FALSE );
     OutPortByte( wPortBase + HDD_PORT_INDEX_COMMAND, HDD_COMMAND_WRITE );
-    
-    // µ¥ÀÌÅÍ ¼Û½ÅÀÌ °¡´ÉÇÒ ¶§±îÁö ´ë±â
-    while( 1 )
-    {
-        bStatus = ReadHDDStatus( bPrimary );
-        // ¿¡·¯°¡ ¹ß»ıÇÏ¸é Á¾·á
-        if( ( bStatus & HDD_STATUS_ERROR ) == HDD_STATUS_ERROR )
-        {
-            // µ¿±âÈ­ Ã³¸®
-            Unlock( &(gs_stHDDManager.stMutex ) );
-            return 0;
-        }
-        
-        // Data RequestºñÆ®°¡ ¼³Á¤µÇ¾ú´Ù¸é µ¥ÀÌÅÍ ¼Û½Å °¡´É
-        if( ( bStatus & HDD_STATUS_DATAREQUEST ) == HDD_STATUS_DATAREQUEST )
-        {
-            break;
-        }
-        
-        Sleep( 1 );        
-    }
 
-    //==========================================================================
-    //  µ¥ÀÌÅÍ ¼Û½Å ÈÄ, ÀÎÅÍ·´Æ® ´ë±â
-    //==========================================================================
-    // ¼½ÅÍ ¼ö¸¸Å­ ·çÇÁ¸¦ µ¹¸é¼­ µ¥ÀÌÅÍ ¼Û½Å
-    for( i = 0 ; i < iSectorCount ; i++)
+    // ì„¹í„° ìˆ˜ë§Œí¼ BSY=0 & DRQ=1 í™•ì¸ í›„ ê³ ì† rep outsw ì „ì†¡ + Write-Through ìºì‹œ ê°±ì‹ 
+    for( i = 0 ; i < iSectorCount ; i++ )
     {
-        // ÀÎÅÍ·´Æ® ÇÃ·¡±×¸¦ ÃÊ±âÈ­ÇÏ°í ÇÑ ¼½ÅÍ¸¦ ¾¸
-        SetHDDInterruptFlag( bPrimary, FALSE );
-        for( j = 0 ; j < 512 / 2 ; j++ )
+        if( WaitForHDDDataRequest( bPrimary ) == FALSE )
         {
-            OutPortWord( wPortBase + HDD_PORT_INDEX_DATA,
-                         ( ( WORD* ) pcBuffer )[ lReadCount++ ]);
-        }
-        
-        // ¿¡·¯°¡ ¹ß»ıÇÏ¸é Á¾·á
-        bStatus = ReadHDDStatus( bPrimary );
-        if( ( bStatus & HDD_STATUS_ERROR ) == HDD_STATUS_ERROR )
-        {
-            // µ¿±âÈ­ Ã³¸®
-            Unlock( &(gs_stHDDManager.stMutex ) );
+            Unlock( &( gs_stHDDManager.stMutex ) );
             return i;
         }
-        
-        // DATAREQUEST ºñÆ®°¡ ¼³Á¤µÇÁö ¾Ê¾ÒÀ¸¸é µ¥ÀÌÅÍ°¡ Ã³¸®°¡ ¿Ï·áµÇ±æ ±â´Ù¸²
-        if( ( bStatus & HDD_STATUS_DATAREQUEST ) != HDD_STATUS_DATAREQUEST )
-        {
-            // Ã³¸®°¡ ¿Ï·áµÉ ¶§±îÁö ÀÏÁ¤ ½Ã°£ µ¿¾È ÀÎÅÍ·´Æ®¸¦ ±â´Ù¸²
-            bWaitResult = WaitForHDDInterrupt( bPrimary );
-            SetHDDInterruptFlag( bPrimary, FALSE );
-            // ÀÎÅÍ·´Æ®°¡ ¹ß»ıÇÏÁö ¾ÊÀ¸¸é ¹®Á¦°¡ ¹ß»ıÇÑ °ÍÀÌ¹Ç·Î Á¾·á
-            if( bWaitResult == FALSE )
-            {
-                // µ¿±âÈ­ Ã³¸®
-                Unlock( &( gs_stHDDManager.stMutex ) );
-                return FALSE;
-            }
-        }        
+
+        const char* pSecSrc = pcBuffer + ( i * 512 );
+        OutPortWords( wPortBase + HDD_PORT_INDEX_DATA, pSecSrc, 256 );
+
+        DWORD lba = dwLBA + ( DWORD ) i;
+        HDD_CACHE_ENTRY* ent = &gs_vstHDDCache[ lba & ( HDD_CACHE_SLOTS - 1 ) ];
+        ent->bValid = TRUE;
+        ent->bDriveKey = bDriveKey;
+        ent->dwLBA = lba;
+        MemCpy( ent->vbData, pSecSrc, 512 );
     }
-    
-    // µ¿±âÈ­ Ã³¸®
-    Unlock( &(gs_stHDDManager.stMutex ) );
+
+    // ë§ˆì§€ë§‰ ì„¹í„° ì“°ê¸° ì™„ë£Œ(BSY=0) ë³´ì¥
+    WaitForHDDNoBusy( bPrimary );
+    SetHDDInterruptFlag( bPrimary, FALSE );
+
+    Unlock( &( gs_stHDDManager.stMutex ) );
     return i;
 }
 
@@ -577,11 +563,11 @@ BOOL ReadUSBInformation( BOOL bPrimary, BOOL bMaster, HDDINFORMATION* pstHDDInfo
 	 WORD wTemp;
 	 BOOL bWaitResult;
 
-	 // µ¿±âÈ­ Ã³¸®
+	 // ë™ê¸°í™” ì²˜ë¦¬
 	 Lock( &(gs_stHDDManager.stMutex ) );
 
 
-	 // µ¿±âÈ­ Ã³¸®
+	 // ë™ê¸°í™” ì²˜ë¦¬
 	 Unlock( &(gs_stHDDManager.stMutex ) );
 	 return TRUE;
 }

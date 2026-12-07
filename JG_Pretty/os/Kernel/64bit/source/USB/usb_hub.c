@@ -81,29 +81,42 @@ void usb_setupHub(usb_device_t* device)
 
     usb_getHubStatus(device);
     uint8_t j=1;
+    // Power on all downstream ports first, then wait once for power-good
     for (j=1; j<=hub->hubDesc.numberPorts; j++)
     {
-        // handle hub ports
-        portStatusAndChange_t portStatusAndChange;
-
-        usb_getPortStatus(device, j, &portStatusAndChange);
-
         uint8_t num = hc_addPort(device);
         hub->portNumber[j-1] = num;
-
         usb_setPortFeature(device, PORT_POWER, 0, j);
-        WaitUsingDirectPIT(50);
-        usb_setPortFeature(device, PORT_RESET, 0, j);
-        WaitUsingDirectPIT(200);
+    }
+    Sleep(50);
 
-        if (usb_isHubPortConnected(device, j))
+    for (j=1; j<=hub->hubDesc.numberPorts; j++)
+    {
+        portStatusAndChange_t portStatusAndChange;
+        if (!usb_getPortStatus(device, j, &portStatusAndChange) || !portStatusAndChange.currentConnectStatus)
         {
+            continue;
+        }
+
+        uint8_t num = hub->portNumber[j-1];
+        usb_setPortFeature(device, PORT_RESET, 0, j);
+        Sleep(50);
+        usb_clearPortFeature(device, C_PORT_RESET, j);
+
+        if (usb_getPortStatus(device, j, &portStatusAndChange) && portStatusAndChange.currentConnectStatus)
+        {
+            usb_speed_t devSpeed = USB_FULLSPEED;
+            if (portStatusAndChange.lowSpeedDevAttached)
+                devSpeed = USB_LOWSPEED;
+            else if (portStatusAndChange.hiSpeedDevAttached)
+                devSpeed = USB_HIGHSPEED;
+
           #ifdef _USB_HUB_DIAGNOSIS_
-            Printf("\nEnumerating now device at port %u as: %u\n", j, num);
+            Printf("\nEnumerating now device at port %u as: %u (speed=%u)\n", j, num, devSpeed);
           #endif
-            hc_setupUSBDevice(((hc_port_t*)device->port->data)->hc, num, USB_HIGHSPEED); // TODO: Set correct speed
+            hc_setupUSBDevice(((hc_port_t*)device->port->data)->hc, num, devSpeed);
             usb_clearPortFeature(device, C_PORT_CONNECTION, j);
-            WaitUsingDirectPIT(100);
+            Sleep(20);
         }
     }
 

@@ -9,6 +9,8 @@
 #include "../Synchronization.h"
 #include "../storage/usb_msd.h"
 #include "../usb/uhci.h"
+#include "../usb/ohci.h"
+#include "../usb/ehci.h"
 #include "../usb/xhci.h"
 
 const portType_t FDD, USB_UHCI, USB_OHCI, USB_EHCI, USB_XHCI, RAM, HDD;
@@ -25,8 +27,8 @@ static MUTEX mutex = {
 
 const portType_t// FDD = {.motorOff = &flpydsk_motorOff, .pollDisk = 0},
             USB_UHCI = {.motorOff = 0,                 .pollDisk = &uhci_pollDisk},
-            USB_OHCI = {.motorOff = 0,                 .pollDisk = 0},
-            USB_EHCI = {.motorOff = 0,                 .pollDisk = 0},
+            USB_OHCI = {.motorOff = 0,                 .pollDisk = &ohci_pollDisk},
+            USB_EHCI = {.motorOff = 0,                 .pollDisk = &ehci_pollDisk},
             USB_XHCI = {.motorOff = 0,                 .pollDisk = &xhci_pollDisk},
             RAM      = {.motorOff = 0,                 .pollDisk = 0},
             HDD      = {.motorOff = 0,                 .pollDisk = 0};
@@ -82,23 +84,21 @@ void deviceManager_checkDrives(void)
 		size_t i = 0;
 		for (i = 0; i < ports.size; i++)
 		{
-			if (ports.data[i] != 0 && ports.data[i]->type->pollDisk != 0)
+			if (ports.data[i] != 0 && ports.data[i]->type != 0 && ports.data[i]->type->pollDisk != 0)
 			{
-
 				ports.data[i]->type->pollDisk(ports.data[i]);
-
-				if(ports.data[i]->insertedDisk == 0)
-					continue;
 			}
 
-
-			if (ports.data[i] != 0 && ports.data[i]->type->motorOff != 0 && ports.data[i]->insertedDisk->accessRemaining == 0)
+			if (ports.data[i] != 0 && ports.data[i]->type != 0 &&
+			    ports.data[i]->type->motorOff != 0 &&
+			    ports.data[i]->insertedDisk != 0 &&
+			    ports.data[i]->insertedDisk->accessRemaining == 0)
 			{
 				ports.data[i]->type->motorOff(ports.data[i]);
 			}
 		}
 
-		Schedule();
+		Sleep(50);
 	}
 }
 
@@ -137,6 +137,14 @@ static void removeDisk(disk_t* disk)
         }
     }
     Unlock(&mutex);
+}
+
+void deviceManager_destructDisk(disk_t* disk)
+{
+    if (!disk) return;
+    if (disk->port && disk->port->insertedDisk == disk)
+        disk->port->insertedDisk = 0;
+    removeDisk(disk);
 }
 
 disk_t *GetDisk(int index)

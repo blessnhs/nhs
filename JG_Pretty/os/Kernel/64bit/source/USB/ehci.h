@@ -6,7 +6,7 @@
 #include "../types.h"
 
 
-#define _EHCI_DIAGNOSIS_
+// #define _EHCI_DIAGNOSIS_
 
 /* ****** */
 /* USBCMD */
@@ -163,6 +163,7 @@ void ehci_scheduleTransfer(usb_transfer_t* transfer);
 bool ehci_pollTransfer(usb_transfer_t* transfer);
 void ehci_waitForTransfer(usb_transfer_t* transfer);
 void ehci_destructTransfer(usb_transfer_t* transfer);
+void ehci_pollDisk(port_t* dev);
 
 
 #endif

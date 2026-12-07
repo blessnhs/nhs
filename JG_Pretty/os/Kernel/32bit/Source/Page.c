@@ -2,13 +2,13 @@
 #include "Page.h"
 #include "../../64bit/Source/Task.h"
 
-// 02.Kernel64/Source/DynamicMemory.h¿¡ ÀÖ´Â µ¿Àû ¸Ş¸ğ¸® ¿µ¿ªÀÇ ½ÃÀÛ À§Ä¡¸¦ ¿Å°Ü¿È
-// µ¿Àû ¸Ş¸ğ¸®ÀÇ ½ÃÀÛ À§Ä¡°¡ ¼öÁ¤µÇ¸é ¿©±âµµ °°ÀÌ ¼öÁ¤ÇØ¾ß ÇÔ
+// 02.Kernel64/Source/DynamicMemory.hì— ìˆëŠ” ë™ì  ë©”ëª¨ë¦¬ ì˜ì—­ì˜ ì‹œì‘ ìœ„ì¹˜ë¥¼ ì˜®ê²¨ì˜´
+// ë™ì  ë©”ëª¨ë¦¬ì˜ ì‹œì‘ ìœ„ì¹˜ê°€ ìˆ˜ì •ë˜ë©´ ì—¬ê¸°ë„ ê°™ì´ ìˆ˜ì •í•´ì•¼ í•¨
 #define DYNAMICMEMORY_START_ADDRESS     ( ( TASK_STACKPOOLADDRESS + 0x1fffff ) & \
                                           0xffe00000 )
 
 /**
- *  IA-32e ¸ğµå Ä¿³ÎÀ» À§ÇÑ ÆäÀÌÁö Å×ÀÌºí »ı¼º
+ *  IA-32e ëª¨ë“œ ì»¤ë„ì„ ìœ„í•œ í˜ì´ì§€ í…Œì´ë¸” ìƒì„±
  */
 void InitializePageTables( void )
 {
@@ -19,9 +19,9 @@ void InitializePageTables( void )
     DWORD dwPageEntryFlags;
     int i;
 
-    // PML4 Å×ÀÌºí »ı¼º
+    // PML4 í…Œì´ë¸” ìƒì„±
      pstPML4TEntry = ( PML4TENTRY* ) 0x100000;
-    // ÆäÀÌÁö ¿£Æ®¸®¸¦ À¯Àú ·¹º§·Î ¼³Á¤ÇÏ¿© À¯Àú ·¹º§¿¡¼­ Á¢±Ù °¡´ÉÇÏµµ·Ï ¼³Á¤
+    // í˜ì´ì§€ ì—”íŠ¸ë¦¬ë¥¼ ìœ ì € ë ˆë²¨ë¡œ ì„¤ì •í•˜ì—¬ ìœ ì € ë ˆë²¨ì—ì„œ ì ‘ê·¼ ê°€ëŠ¥í•˜ë„ë¡ ì„¤ì •
     SetPageEntryData( &( pstPML4TEntry[ 0 ] ), 0x00, 0x101000,
             PAGE_FLAGS_DEFAULT | PAGE_FLAGS_US , 0 );
     for( i = 1 ; i < PAGE_MAXENTRYCOUNT ; i++ )
@@ -29,13 +29,13 @@ void InitializePageTables( void )
     	SetPageEntryData( &( pstPML4TEntry[ i ] ), 0, 0, 0, 0 );
     }
     
-    // ÆäÀÌÁö µğ·ºÅÍ¸® Æ÷ÀÎÅÍ Å×ÀÌºí »ı¼º
-    // ÇÏ³ªÀÇ PDPT·Î 512GByte±îÁö ¸ÅÇÎ °¡´ÉÇÏ¹Ç·Î ÇÏ³ª·Î ÃæºĞÇÔ
-    // 64°³ÀÇ ¿£Æ®¸®¸¦ ¼³Á¤ÇÏ¿© 64GByte±îÁö ¸ÅÇÎÇÔ
+    // í˜ì´ì§€ ë””ë ‰í„°ë¦¬ í¬ì¸í„° í…Œì´ë¸” ìƒì„±
+    // í•˜ë‚˜ì˜ PDPTë¡œ 512GByteê¹Œì§€ ë§¤í•‘ ê°€ëŠ¥í•˜ë¯€ë¡œ í•˜ë‚˜ë¡œ ì¶©ë¶„í•¨
+    // 64ê°œì˜ ì—”íŠ¸ë¦¬ë¥¼ ì„¤ì •í•˜ì—¬ 64GByteê¹Œì§€ ë§¤í•‘í•¨
     pstPDPTEntry = ( PDPTENTRY* ) 0x101000;
     for( i = 0 ; i < 64 ; i++ )
     {
-        // ÆäÀÌÁö ¿£Æ®¸®¸¦ À¯Àú ·¹º§·Î ¼³Á¤ÇÏ¿© À¯Àú ·¹º§¿¡¼­ Á¢±Ù °¡´ÉÇÏµµ·Ï ¼³Á¤
+        // í˜ì´ì§€ ì—”íŠ¸ë¦¬ë¥¼ ìœ ì € ë ˆë²¨ë¡œ ì„¤ì •í•˜ì—¬ ìœ ì € ë ˆë²¨ì—ì„œ ì ‘ê·¼ ê°€ëŠ¥í•˜ë„ë¡ ì„¤ì •
     	SetPageEntryData( &( pstPDPTEntry[ i ] ), 0, 0x102000 + ( i * PAGE_TABLESIZE ),
                 PAGE_FLAGS_DEFAULT | PAGE_FLAGS_US , 0 );
     }
@@ -44,27 +44,32 @@ void InitializePageTables( void )
     	SetPageEntryData( &( pstPDPTEntry[ i ] ), 0, 0, 0, 0 );
     }
     
-    // ÆäÀÌÁö µğ·ºÅÍ¸® Å×ÀÌºí »ı¼º
-    // ÇÏ³ªÀÇ ÆäÀÌÁö µğ·ºÅÍ¸®°¡ 1GByte±îÁö ¸ÅÇÎ °¡´É 
-    // ¿©À¯ÀÖ°Ô 64°³ÀÇ ÆäÀÌÁö µğ·ºÅÍ¸®¸¦ »ı¼ºÇÏ¿© ÃÑ 64GB±îÁö Áö¿ø
+    // í˜ì´ì§€ ë””ë ‰í„°ë¦¬ í…Œì´ë¸” ìƒì„±
+    // í•˜ë‚˜ì˜ í˜ì´ì§€ ë””ë ‰í„°ë¦¬ê°€ 1GByteê¹Œì§€ ë§¤í•‘ ê°€ëŠ¥ 
+    // ì—¬ìœ ìˆê²Œ 64ê°œì˜ í˜ì´ì§€ ë””ë ‰í„°ë¦¬ë¥¼ ìƒì„±í•˜ì—¬ ì´ 64GBê¹Œì§€ ì§€ì›
     pstPDEntry = ( PDENTRY* ) 0x102000;
     dwMappingAddress = 0;
     for( i = 0 ; i < PAGE_MAXENTRYCOUNT * 64 ; i++ )
     {
-        // ¿µ¿ª¿¡ µû¶ó ÆäÀÌÁö ¿£Æ®¸®ÀÇ ¼Ó¼ºÀ» ¼³Á¤
-        // µ¿Àû ¸Ş¸ğ¸® ¿µ¿ªÀÌ ½ÃÀÛÇÏ´Â ¿µ¿ª±îÁö´Â Ä¿³Î ¿µ¿ªÀÌ¹Ç·Î ÆäÀÌÁöÀÇ ¼Ó¼ºÀ»
-        // °ü¸®ÀÚ(Supervisor)·Î ¼³Á¤ÇÏ°í ±× ÀÌ»óÀº À¯Àú(User)·Î ¼³Á¤
+        // ì˜ì—­ì— ë”°ë¼ í˜ì´ì§€ ì—”íŠ¸ë¦¬ì˜ ì†ì„±ì„ ì„¤ì •:
+        // - ì»¤ë„ ì˜ì—­(< DYNAMICMEMORY_START_ADDRESS): Supervisor, Write-Back ìºì‹œ í™œì„±
+        // - ìœ ì € ë™ì  ë©”ëª¨ë¦¬ ì˜ì—­(< 3GB): User, Write-Back ìºì‹œ í™œì„±
+        // - 3GB ì´ìƒ(PCI MMIO, APIC, VBE í”„ë ˆì„ë²„í¼): ìºì‹œ ë¹„í™œì„±(PCD | PWT)
         if( i < ( ( DWORD ) DYNAMICMEMORY_START_ADDRESS / PAGE_DEFAULTSIZE ) )
         {
-            dwPageEntryFlags = PAGE_FLAGS_DEFAULT | PAGE_FLAGS_PS  | PAGE_FLAGS_PCD | PAGE_FLAGS_US;
+            dwPageEntryFlags = PAGE_FLAGS_DEFAULT | PAGE_FLAGS_PS;
+        }
+        else if( i < ( 0xC0000000U / PAGE_DEFAULTSIZE ) )
+        {
+            dwPageEntryFlags = PAGE_FLAGS_DEFAULT | PAGE_FLAGS_PS | PAGE_FLAGS_US;
         }
         else
         {
-            dwPageEntryFlags = PAGE_FLAGS_DEFAULT | PAGE_FLAGS_PS | PAGE_FLAGS_US | PAGE_FLAGS_PCD;
+            dwPageEntryFlags = PAGE_FLAGS_DEFAULT | PAGE_FLAGS_PS | PAGE_FLAGS_US | PAGE_FLAGS_PCD | PAGE_FLAGS_PWT;
         }
         
-        // 32ºñÆ®·Î´Â »óÀ§ ¾îµå·¹½º¸¦ Ç¥ÇöÇÒ ¼ö ¾øÀ¸¹Ç·Î, Mbyte ´ÜÀ§·Î °è»êÇÑ ´ÙÀ½
-        // ÃÖÁ¾ °á°ú¸¦ ´Ù½Ã 4Kbyte·Î ³ª´©¾î 32ºñÆ® ÀÌ»óÀÇ ¾îµå·¹½º¸¦ °è»êÇÔ
+        // 32ë¹„íŠ¸ë¡œëŠ” ìƒìœ„ ì–´ë“œë ˆìŠ¤ë¥¼ í‘œí˜„í•  ìˆ˜ ì—†ìœ¼ë¯€ë¡œ, Mbyte ë‹¨ìœ„ë¡œ ê³„ì‚°í•œ ë‹¤ìŒ
+        // ìµœì¢… ê²°ê³¼ë¥¼ ë‹¤ì‹œ 4Kbyteë¡œ ë‚˜ëˆ„ì–´ 32ë¹„íŠ¸ ì´ìƒì˜ ì–´ë“œë ˆìŠ¤ë¥¼ ê³„ì‚°í•¨
         SetPageEntryData( &( pstPDEntry[ i ] ),
                 ( i * ( PAGE_DEFAULTSIZE >> 20 ) ) >> 12, dwMappingAddress, 
                 dwPageEntryFlags, 0 );
@@ -75,7 +80,7 @@ void InitializePageTables( void )
 }
 
 /**
- *  ÆäÀÌÁö ¿£Æ®¸®¿¡ ±âÁØ ÁÖ¼Ò¿Í ¼Ó¼º ÇÃ·¡±×¸¦ ¼³Á¤
+ *  í˜ì´ì§€ ì—”íŠ¸ë¦¬ì— ê¸°ì¤€ ì£¼ì†Œì™€ ì†ì„± í”Œë˜ê·¸ë¥¼ ì„¤ì •
  */
 void SetPageEntryData( PTENTRY* pstEntry, DWORD dwUpperBaseAddress,
         DWORD dwLowerBaseAddress, DWORD dwLowerFlags, DWORD dwUpperFlags )

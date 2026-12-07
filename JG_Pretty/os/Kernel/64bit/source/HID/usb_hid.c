@@ -12,6 +12,7 @@
 
 static bool usb_getHidDescriptor(usb_device_t* device, uint8_t descType, uint8_t descIndex, uint16_t interfaceNum);
 static void parseMouseReport(usb_transfer_t* transfer, void* data);
+static void parseTabletReport(usb_transfer_t* transfer, void* data);
 static void parseKeyboardReport(usb_transfer_t* transfer, void* data);
 
 static const KEY_t usageIdToKey[] =
@@ -24,7 +25,7 @@ static const KEY_t usageIdToKey[] =
     USB_KEY_U,      USB_KEY_V,      USB_KEY_W,      USB_KEY_X,      USB_KEY_Y,      USB_KEY_Z,       USB_KEY_1,        USB_KEY_2,
     USB_KEY_3,      USB_KEY_4,      USB_KEY_5,      USB_KEY_6,      USB_KEY_7,      USB_KEY_8,       USB_KEY_9,        USB_KEY_0,      // 2
     USB_KEY_ENTER,  USB_KEY_ESC,    USB_KEY_BACK,   USB_KEY_TAB,    USB_KEY_SPACE,  USB_KEY_MINUS,   USB_KEY_EQUAL,    USB_KEY_OSQBRA,
-    USB_KEY_CSQBRA, USB_KEY_BACKSL, 0,          	USB_KEY_SEMI,   0,          	USB_KEY_ACC,     USB_KEY_COMMA,    USB_KEY_DOT,    // 3
+    USB_KEY_CSQBRA, USB_KEY_BACKSL, 0,          	USB_KEY_SEMI,   USB_KEY_APPOS,  USB_KEY_ACC,     USB_KEY_COMMA,    USB_KEY_DOT,    // 3
     USB_KEY_SLASH,  USB_KEY_CAPS,   USB_KEY_F1,     USB_KEY_F2,     USB_KEY_F3,     USB_KEY_F4,      USB_KEY_F5,       USB_KEY_F6,
     USB_KEY_F7,     USB_KEY_F8,     USB_KEY_F9,     USB_KEY_F10,    USB_KEY_F11,    USB_KEY_F12,     USB_KEY_PRINT,    USB_KEY_SCROLL, // 4
     USB_KEY_PAUSE,  USB_KEY_INS,    USB_KEY_HOME,   USB_KEY_PGUP,   USB_KEY_DEL,    USB_KEY_END,     USB_KEY_PGDWN,    USB_KEY_ARRR,
@@ -63,8 +64,9 @@ void usb_setupHID(usb_interface_t* interface)
     hid->buffer = 0;
     hid->LEDs = 0;
 
-    // Get interrupt endpoint (IN)
+    // Get interrupt endpoint (IN) matching this interface (supports composite USB HID devices)
     usb_endpoint_t* endpointInterrupt = 0;
+    uint16_t matchIndex = 0;
     element* el;
     for (el = interface->device->endpoints.head; el; el = el->next)
     {
@@ -72,7 +74,11 @@ void usb_setupHID(usb_interface_t* interface)
         if (ep->type == EP_INTERRUPT && ep->dir == EP_IN)
         {
             endpointInterrupt = ep;
-            break;
+            if (matchIndex == interface->descriptor.interfaceNumber)
+            {
+                break;
+            }
+            matchIndex++;
         }
     }
     if (!endpointInterrupt)
@@ -81,23 +87,43 @@ void usb_setupHID(usb_interface_t* interface)
         return;
     }
 
-     bool success = usb_getHidDescriptor(interface->device, DESC_HID, 0, interface->descriptor.interfaceNumber);
-    if (!success)
+    // Detect QEMU / standard USB HID Absolute Tablet (VID 0x0627 PID 0x0001 or protocol 0 with 6+ byte IN report)
+    bool isTablet = (interface->device->vendor == 0x0627 && interface->device->product == 0x0001) ||
+                    (interface->descriptor.interfaceProtocol == 0 && endpointInterrupt->mps >= 6);
+
+    // Optional HID descriptor query (non-fatal on virtual/QEMU HID devices)
+    usb_getHidDescriptor(interface->device, DESC_HID, 0, interface->descriptor.interfaceNumber);
+
+    // Put Boot Interface Keyboard/Mouse into Boot Protocol (0), but NEVER force Tablet into Boot Protocol!
+    if (!isTablet && interface->descriptor.interfaceSubclass == 1)
     {
-        Printf("\nHID-Descriptor could not be read!");
-        return;
+        usb_controlSet(interface->device, 0x21, HID_SET_PROTOCOL, 0, HID_PROTO_BOOT, interface->descriptor.interfaceNumber);
+        usb_controlSet(interface->device, 0x21, HID_SET_IDLE, 0, 0, interface->descriptor.interfaceNumber);
+    }
+    else if (isTablet)
+    {
+        usb_controlSet(interface->device, 0x21, HID_SET_IDLE, 0, 0, interface->descriptor.interfaceNumber);
     }
 
-    Printf("\nInterrupt endpoint: mps=%u, interval=%u", endpointInterrupt->mps, endpointInterrupt->interval);
+    Printf("\nInterrupt endpoint: ep=%u, mps=%u, interval=%u", endpointInterrupt->address, endpointInterrupt->mps, endpointInterrupt->interval);
     Printf("\nInterface protocol: ");
 
-    switch (interface->descriptor.interfaceProtocol)
+    if (isTablet)
+    {
+        Printf("Absolute Tablet (1:1 Pointer) ");
+        size_t size = (endpointInterrupt->mps >= 6) ? 6 : endpointInterrupt->mps;
+        hid->buffer = AllocateMemory(8);
+        MemSet(hid->buffer, 0, 8);
+        usb_startInterruptInTransfer(&hid->interruptTransfer, hid->interface->device, endpointInterrupt, hid->buffer, size, &parseTabletReport, hid, endpointInterrupt->interval);
+    }
+    else switch (interface->descriptor.interfaceProtocol)
     {
         case 1:
             Printf("Keyboard ");
             if (interface->descriptor.interfaceSubclass == 1)
             {
                 hid->buffer = AllocateMemory(8); // Keyboard sends reports of eight bytes
+                MemSet(hid->buffer, 0, 8);
                 usb_startInterruptInTransfer(&hid->interruptTransfer, hid->interface->device, endpointInterrupt, hid->buffer, 8, &parseKeyboardReport, hid, endpointInterrupt->interval);
             }
             break;
@@ -105,8 +131,9 @@ void usb_setupHID(usb_interface_t* interface)
         	Printf("Mouse ");
             if (interface->descriptor.interfaceSubclass == 1)
             {
-                size_t size = clamp(3, endpointInterrupt->mps, 8); // Mouse sends reports of three or more bytes. We are only interested in the first three.
+                size_t size = clamp(3, endpointInterrupt->mps, 8); // Mouse sends reports of 3+ bytes
                 hid->buffer = AllocateMemory(size);
+                MemSet(hid->buffer, 0, size);
                 usb_startInterruptInTransfer(&hid->interruptTransfer, hid->interface->device, endpointInterrupt, hid->buffer, size, &parseMouseReport, hid, endpointInterrupt->interval);
             }
             break;
@@ -131,18 +158,53 @@ void usb_destroyHID(usb_interface_t* interface)
 
 static void parseMouseReport(usb_transfer_t* transfer, void* data)
 {
+    static BYTE s_bPrevStatus = 0;
     usb_hid_t* hid = data;
 
     BYTE Status = 0;
 
+    // USB HID Boot Mouse standard: Bit0=Left, Bit1=Right, Bit2=Middle
     if(hid->buffer[0] & BIT(0))
-    	Status = MOUSE_LBUTTONDOWN;
-    else if(hid->buffer[0] & BIT(1))
-    	Status = MOUSE_MBUTTONDOWN;
-    else if(hid->buffer[0] & BIT(2))
-    	Status = MOUSE_RBUTTONDOWN;
+        Status |= MOUSE_LBUTTONDOWN;
+    if(hid->buffer[0] & BIT(1))
+        Status |= MOUSE_RBUTTONDOWN;
+    if(hid->buffer[0] & BIT(2))
+        Status |= MOUSE_MBUTTONDOWN;
 
-    AccumulateMouseDataAndPutQueueUSB(hid->buffer[1],hid->buffer[2],Status);
+    if (hid->buffer[1] != 0 || hid->buffer[2] != 0 || Status != s_bPrevStatus)
+    {
+        s_bPrevStatus = Status;
+        AccumulateMouseDataAndPutQueueUSB(hid->buffer[1], hid->buffer[2], Status);
+    }
+}
+
+static void parseTabletReport(usb_transfer_t* transfer, void* data)
+{
+    static WORD s_wPrevX = 0xFFFF;
+    static WORD s_wPrevY = 0xFFFF;
+    static BYTE s_bPrevStatus = 0;
+    (void)transfer;
+    usb_hid_t* hid = data;
+
+    // QEMU / Standard USB HID Tablet report (6 bytes):
+    // [0] buttons (bit0=L, bit1=R, bit2=M), [1..2] X (0..32767 LE), [3..4] Y (0..32767 LE), [5] wheel
+    BYTE Status = 0;
+    if (hid->buffer[0] & BIT(0)) Status |= MOUSE_LBUTTONDOWN;
+    if (hid->buffer[0] & BIT(1)) Status |= MOUSE_RBUTTONDOWN;
+    if (hid->buffer[0] & BIT(2)) Status |= MOUSE_MBUTTONDOWN;
+
+    WORD absX = (WORD)hid->buffer[1] | ((WORD)hid->buffer[2] << 8);
+    WORD absY = (WORD)hid->buffer[3] | ((WORD)hid->buffer[4] << 8);
+    if (absX > 32767) absX = 32767;
+    if (absY > 32767) absY = 32767;
+
+    if (absX != s_wPrevX || absY != s_wPrevY || Status != s_bPrevStatus)
+    {
+        s_wPrevX = absX;
+        s_wPrevY = absY;
+        s_bPrevStatus = Status;
+        AccumulateMouseDataAndPutQueueAbsolute(absX, absY, Status);
+    }
 }
 
 static void parseFlag(uint8_t flag, uint8_t bit, KEY_t key)
@@ -205,6 +267,8 @@ static void parseKeyboardReport(usb_transfer_t* transfer, void* data)
 	    for (i = 0; i < 6; i++)
 	    {
 	        KEY_t key = usageIdToKey[hid->buffer[2 + i]];
+	        if (key == _USB_KEY_INVALID)
+	            continue;
 	        keyboard_keyPressedEvent(key, true);
 	        if (key == USB_KEY_CAPS || key == USB_KEY_NUM || key == USB_KEY_SCROLL)
 	        {

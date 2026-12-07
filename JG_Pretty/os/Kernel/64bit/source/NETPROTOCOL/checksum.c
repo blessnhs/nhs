@@ -1,162 +1,110 @@
 /*
- *  ZeX/OS
- *  Copyright (C) 2008  Tomas 'ZeXx86' Jedrzejek (zexx86@zexos.org)
- *  Copyright (C) 2010  Tomas 'ZeXx86' Jedrzejek (zexx86@zexos.org)
- *
- *  This program is free software: you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation, either version 3 of the License, or
- *  (at your option) any later version.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
- *
- *  You should have received a copy of the GNU General Public License
- *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *  Thread-safe RFC 1071 / RFC 768 / RFC 2460 internet checksum routines
+ *  (No shared static buffers - safe for concurrent RX/TX across cores)
  */
 
-#include "if.h"
-#include "eth.h"
-#include "packet.h"
+#include "ip.h"
+#include "checksum.h"
 #include "../Utility.h"
 
-static char buf_prealloc[NET_PACKET_MTU + 64];
-
-unsigned short checksum16_ones (unsigned sum, const void *_buf, int len)
+static unsigned int checksum16_acc (unsigned int sum, const void *_buf, int len)
 {
-	const unsigned short *buf = _buf;
+	const unsigned char *p = (const unsigned char *) _buf;
 
-	while (len >= 2) {
-		sum += *buf ++;
-
-		if (sum & 0x80000000)
-			sum = (sum & 0xffff) + (sum >> 16);
-
+	while (len > 1) {
+		unsigned short word = (unsigned short) p[0] | ((unsigned short) p[1] << 8);
+		sum += word;
+		p += 2;
 		len -= 2;
 	}
 
-	if (len) {
-		unsigned char temp[2];
-
-		temp[0] = *(unsigned char *) buf;
-		temp[1] = 0;
-
-		sum += *(unsigned short *) temp;
+	if (len == 1) {
+		sum += (unsigned short) p[0];
 	}
-
-	while (sum >> 16)
-		sum = (sum & 0xffff) + (sum >> 16);
 
 	return sum;
 }
 
+static unsigned short checksum16_fold (unsigned int sum)
+{
+	while (sum >> 16)
+		sum = (sum & 0xffff) + (sum >> 16);
+
+	return (unsigned short) (~sum & 0xffff);
+}
+
+/* Standard 16-bit one's complement checksum (returns network byte order value) */
 unsigned short checksum16 (void *_buf, int len)
 {
-	return ~checksum16_ones (0, _buf, len);
-}
-
-unsigned short checksum16_2 (void *buf1, int len1, void *buf2, int len2)
-{
-	unsigned sum;
-
-	sum = checksum16_ones (0, buf1, len1);
-
-	return ~checksum16_ones (sum, buf2, len2);
-}
-
-/* pseudo-header for tcp checksum */
-typedef struct proto_tcp_pseudo_t {
-	unsigned ip_source;
-	unsigned ip_dest;	
-	unsigned char zero;
-	unsigned char proto;
-	unsigned short tcp_len;
-} proto_tcp_pseudo_t;
-
-unsigned short checksum16_tcp (unsigned ip_source, unsigned ip_dest, char *buf, unsigned short len)
-{
-	char *buf_pseudo = (char *) &buf_prealloc;
-
-	if (!buf_pseudo)
+	if (!_buf || len <= 0)
 		return 0;
 
-	proto_tcp_pseudo_t *pseudo = (proto_tcp_pseudo_t *) buf_pseudo;
-
-	pseudo->ip_source = ip_source;
-	pseudo->ip_dest = ip_dest;
-	pseudo->tcp_len = swap16 (len);
-	pseudo->proto = 0x6;
-	pseudo->zero = 0x0;
-
-	memcpy (buf_pseudo+12, buf, len);
-
-	buf_pseudo[len+12] = '\0';
-
-	unsigned short ret = checksum16 (buf_pseudo, len+12);
-
-	return ret;
+	return checksum16_fold (checksum16_acc (0, _buf, len));
 }
 
-unsigned short checksum16_udp (unsigned ip_source, unsigned ip_dest, char *buf, unsigned short len)
+/* IPv4 TCP checksum with pseudo-header */
+unsigned short checksum16_tcp (net_ipv4 ip_source, net_ipv4 ip_dest, void *tcp_buf, int len)
 {
-	char *buf_pseudo = (char *) &buf_prealloc;
-
-	if (!buf_pseudo)
+	if (!tcp_buf || len <= 0)
 		return 0;
 
-	proto_tcp_pseudo_t *pseudo = (proto_tcp_pseudo_t *) buf_pseudo;
+	unsigned char pseudo[12];
+	unsigned short nlen = swap16 ((unsigned short) len);
 
-	pseudo->ip_source = ip_source;
-	pseudo->ip_dest = ip_dest;
-	pseudo->tcp_len = swap16 (len);
-	pseudo->proto = 0x11;
-	pseudo->zero = 0x0;
+	memcpy (pseudo + 0, &ip_source, 4);
+	memcpy (pseudo + 4, &ip_dest, 4);
+	pseudo[8] = 0;
+	pseudo[9] = NET_PROTO_IP_TYPE_TCP;
+	memcpy (pseudo + 10, &nlen, 2);
 
-	memcpy (buf_pseudo+12, buf, len);
-
-	buf_pseudo[len+12] = '\0';
-
-	unsigned short ret = checksum16 (buf_pseudo, len+12);
-
-	return ret;
+	unsigned int sum = checksum16_acc (0, pseudo, 12);
+	sum = checksum16_acc (sum, tcp_buf, len);
+	return checksum16_fold (sum);
 }
 
-/* pseudo-header for icmp6 checksum */
-typedef struct proto_ipv6_pseudo_t {
-	unsigned short ip_source[8];
-	unsigned short ip_dest[8];
-	unsigned pl_len;
-	unsigned zero:24;
-	unsigned char next_head;
-} proto_ipv6_pseudo_t;
-
-unsigned short checksum16_ipv6 (unsigned short ip_source[8], unsigned short ip_dest[8], char *buf, unsigned len, unsigned char proto)
+/* IPv4 UDP checksum with pseudo-header (RFC 768: 0x0000 -> 0xFFFF) */
+unsigned short checksum16_udp (net_ipv4 ip_source, net_ipv4 ip_dest, void *udp_buf, int len)
 {
-	char *buf_pseudo = (char *) &buf_prealloc;
-
-	if (!buf_pseudo)
+	if (!udp_buf || len <= 0)
 		return 0;
 
-	proto_ipv6_pseudo_t *pseudo = (proto_ipv6_pseudo_t *) buf_pseudo;
+	unsigned char pseudo[12];
+	unsigned short nlen = swap16 ((unsigned short) len);
 
-	memcpy (pseudo->ip_source, ip_source, 16);
-	memcpy (pseudo->ip_dest, ip_dest, 16);
+	memcpy (pseudo + 0, &ip_source, 4);
+	memcpy (pseudo + 4, &ip_dest, 4);
+	pseudo[8] = 0;
+	pseudo[9] = NET_PROTO_IP_TYPE_UDP;
+	memcpy (pseudo + 10, &nlen, 2);
 
-	pseudo->pl_len = swap32 (len);
-	pseudo->zero = 0x0;
-	pseudo->next_head = proto;
+	unsigned int sum = checksum16_acc (0, pseudo, 12);
+	sum = checksum16_acc (sum, udp_buf, len);
+	unsigned short csum = checksum16_fold (sum);
+	return (csum == 0) ? 0xffff : csum;
+}
 
-	//Printf ("ipv6 source -> %x:%x:::\n", swap16 (pseudo->ip_source[0]), swap16 (pseudo->ip_source[1]));
-	//Printf ("ipv6 dest -> %x:%x:::\n", swap16 (pseudo->ip_dest[0]), swap16 (pseudo->ip_dest[1]));
-	//Printf ("proto_ipv6_pseudo_t size: %d\n", sizeof (proto_ipv6_pseudo_t));
+/* IPv6 upper-layer checksum (ICMPv6 / TCPv6 / UDPv6) with 40-byte pseudo-header */
+unsigned short checksum16_ipv6 (net_ipv6 ip_source, net_ipv6 ip_dest, void *buf, int len, unsigned char proto)
+{
+	if (!buf || len <= 0)
+		return 0;
 
-	memcpy (buf_pseudo+40, buf, len);
+	unsigned char pseudo[40];
+	unsigned int nlen = swap32 ((unsigned int) len);
 
-	buf_pseudo[len+40] = '\0';
+	memset (pseudo, 0, sizeof (pseudo));
+	memcpy (pseudo + 0, ip_source, 16);
+	memcpy (pseudo + 16, ip_dest, 16);
+	memcpy (pseudo + 32, &nlen, 4);
+	pseudo[39] = proto;
 
-	unsigned short ret = checksum16 (buf_pseudo, len+40);
+	unsigned int sum = checksum16_acc (0, pseudo, 40);
+	sum = checksum16_acc (sum, buf, len);
+	unsigned short csum = checksum16_fold (sum);
 
-	return ret;
+	/* RFC 2460 Section 8.1: IPv6 UDP checksum of 0 MUST be transmitted as 0xFFFF */
+	if (proto == NET_PROTO_IP_TYPE_UDP6 && csum == 0)
+		csum = 0xffff;
+
+	return csum;
 }

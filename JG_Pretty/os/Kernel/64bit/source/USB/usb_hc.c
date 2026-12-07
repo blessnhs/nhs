@@ -17,7 +17,7 @@ void usb_hc_install(pciDev_t* PCIdev)
     switch (PCIdev->interfaceID)
     {
         case XHCI:
-            //xhci_install(PCIdev);
+            xhci_install(PCIdev);
             break;
         case EHCI:
             ehci_install(PCIdev);
@@ -105,11 +105,12 @@ void usb_inTransaction(usb_transfer_t* transfer, bool controlHandshake, void* bu
     size_t clampedLength;
     uint16_t remainingTransactions;
 
-    if (transfer->type == USB_ISOCHRONOUS)
+    if (transfer->type == USB_ISOCHRONOUS ||
+        (transfer->device->port->type == &USB_XHCI && length <= 65536))
     {
-        // Do not use the clamped length system!
+        // Isochronous & xHCI TRBs handle up to 64KB in a single TRB and packetize in hardware!
         clampedLength = length;
-        length -= clampedLength; // 0
+        length = 0;
         remainingTransactions = 0;
     }
     else
@@ -158,17 +159,32 @@ void usb_inTransaction(usb_transfer_t* transfer, bool controlHandshake, void* bu
 
     if (remainingTransactions > 0)
     {
-        usb_inTransaction(transfer, transfer->endpoint->toggle, buffer + clampedLength, length);
+        usb_inTransaction(transfer, false, buffer + clampedLength, length);
     }
 }
 
 void usb_outTransaction(usb_transfer_t* transfer, bool controlHandshake, const void* buffer, size_t length)
 {
-    size_t clampedLength = min(transfer->packetSize, length);
-    length -= clampedLength;
-    uint16_t remainingTransactions = length / transfer->packetSize;
-    if (length % transfer->packetSize != 0)
-        remainingTransactions++;
+    size_t clampedLength;
+    uint16_t remainingTransactions;
+
+    if (transfer->type == USB_ISOCHRONOUS ||
+        (transfer->device->port->type == &USB_XHCI && length <= 65536))
+    {
+        clampedLength = length;
+        length = 0;
+        remainingTransactions = 0;
+    }
+    else
+    {
+        if (transfer->packetSize == 0)
+            return;
+        clampedLength = min(transfer->packetSize, length);
+        length -= clampedLength;
+        remainingTransactions = length / transfer->packetSize;
+        if (length % transfer->packetSize != 0)
+            remainingTransactions++;
+    }
 
     element* elem = list_alloc_elem(sizeof(usb_transaction_t), "usb_transaction_t");
     usb_transaction_t* transaction = elem->data;
@@ -207,7 +223,7 @@ void usb_outTransaction(usb_transfer_t* transfer, bool controlHandshake, const v
 
     if (remainingTransactions > 0)
     {
-        usb_outTransaction(transfer, transfer->endpoint->toggle, buffer + clampedLength, length);
+        usb_outTransaction(transfer, false, buffer + clampedLength, length);
     }
 }
 
@@ -331,19 +347,19 @@ static void hc_constructPort(hc_t* hc, uint8_t num, const portType_t* type)
 
     if (type == &USB_XHCI)
     {
-        MemCpy(port->port.name,  "xHCI-Port %u", 15);
+        SPrintf(port->port.name, "xHCI-Port %d", num + 1);
     }
     else if (type == &USB_EHCI)
     {
-    	MemCpy(port->port.name,  "EHCI-Port %u", 15);
+        SPrintf(port->port.name, "EHCI-Port %d", num + 1);
     }
     else if (type == &USB_OHCI)
     {
-    	MemCpy(port->port.name,  "OHCI-Port %u", 15);
+        SPrintf(port->port.name, "OHCI-Port %d", num + 1);
     }
     else if (type == &USB_UHCI)
     {
-    	MemCpy(port->port.name,  "UHCI-Port %u", 15);
+        SPrintf(port->port.name, "UHCI-Port %d", num + 1);
     }
     else
     {

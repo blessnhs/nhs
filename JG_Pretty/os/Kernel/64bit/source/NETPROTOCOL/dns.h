@@ -1,6 +1,8 @@
 #ifndef _DNS_H
 #define _DNS_H
 
+#include "ip.h"
+
 #define DEFAULT_DNS_PORT	53
 
 #define	__PACKED__ __attribute__ ((__packed__))
@@ -32,6 +34,10 @@ typedef struct proto_dns_t {
 } __PACKED__ proto_dns_t;
 
 /* externs */
+extern unsigned dns_addr (net_ipv4 dns);
+extern net_ipv4 dns_addr_get ();
+extern unsigned dns_addr2 (net_ipv4 dns);
+extern net_ipv4 dns_addr2_get ();
 extern int dns_send_request (char *hostname, void *ip, unsigned char type);
 extern int dns_cache_add (char *hostname, unsigned char len, void *ip, unsigned char type);
 extern int dns_cache_get (char *hostname, void *ip, unsigned char type);

@@ -1,25 +1,5 @@
-/*
- *  ZeX/OS
- *  Copyright (C) 2008  Tomas 'ZeXx86' Jedrzejek (zexx86@zexos.org)
- *
- *  This program is free software: you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation, either version 3 of the License, or
- *  (at your option) any later version.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
- *
- *  You should have received a copy of the GNU General Public License
- *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
- */
-
 #ifndef _IP_H
 #define _IP_H
-
-#include "if.h"
 
 typedef unsigned int net_ipv4;
 typedef unsigned short net_ipv6[8];
@@ -37,7 +17,6 @@ typedef unsigned short net_ipv6[8];
 
 #define NET_PROTO_IP_FLAG_TUNNEL 0x80
 
-
 typedef struct proto_ip_t {
 	unsigned char head_len:4;
 	unsigned char ver:4;
@@ -51,7 +30,7 @@ typedef struct proto_ip_t {
 	unsigned char flags;
 
 	unsigned char frag;
-	
+
 	unsigned char ttl;
 
 	unsigned char proto;
@@ -60,7 +39,7 @@ typedef struct proto_ip_t {
 
 	net_ipv4 ip_source;
 	net_ipv4 ip_dest;
-} __attribute__((packed))  proto_ip_t;
+} __attribute__((packed)) proto_ip_t;
 
 typedef struct proto_ipv6_t {
 	unsigned char ver;
@@ -68,25 +47,41 @@ typedef struct proto_ipv6_t {
 	unsigned short flabel;
 
 	unsigned short pl_len;
-  
+
 	unsigned char nhead;
 
 	unsigned char hop;
 
 	net_ipv6 ip_source;
 	net_ipv6 ip_dest;
-} __attribute__((packed))  proto_ipv6_t;
+} __attribute__((packed)) proto_ipv6_t;
 
-extern void NET_IPV6_TO_ADDR (net_ipv6 ip, unsigned short a, unsigned short b, unsigned short c, unsigned short d, 
-			  unsigned short e, unsigned short f, unsigned short g, unsigned short h);
-extern unsigned net_proto_ipv6_cmp (net_ipv6 ip, net_ipv6 ip2);
+#include "if.h"
+
+/* IPv4 helpers */
 extern void net_proto_ip_print (net_ipv4 ip);
 extern net_ipv4 net_proto_ip_convert (char *ip);
 extern unsigned net_proto_ip_network (net_ipv4 ip);
 extern unsigned net_proto_ip_convert2 (net_ipv4 ip, char *ip_addr);
-//extern unsigned net_proto_ip_esend (netif_t *netif, packet_t *packet, proto_ip_t *ip, char *buf, unsigned len);
-//extern unsigned net_proto_ip_send (netif_t *netif, net_ipv4 ip_addr, char *buf, unsigned len);
+extern unsigned inet_addr (const char *src);
+
+/* IPv6 helpers + IPv4/IPv6 dual-stack utilities */
+extern void NET_IPV6_TO_ADDR (net_ipv6 ip, unsigned short a, unsigned short b, unsigned short c, unsigned short d,
+	unsigned short e, unsigned short f, unsigned short g, unsigned short h);
+extern unsigned net_proto_ipv6_cmp (net_ipv6 ip, net_ipv6 ip2);
+extern void net_proto_ipv6_print (net_ipv6 ip);
+extern unsigned net_proto_ipv6_format (const net_ipv6 ip, char *out, int outlen);
+extern unsigned net_proto_ipv6_convert (net_ipv6 dest, char *ip);
+extern unsigned net_proto_ipv6_network (net_ipv6 ip);
+extern unsigned net_proto_ipv6_is_v4mapped (const net_ipv6 ip, net_ipv4 *out_v4);
+extern void net_proto_ipv6_make_v4mapped (net_ipv4 v4, net_ipv6 out_v6);
+extern unsigned net_proto_ipv6_is_linklocal (const net_ipv6 ip);
+extern unsigned net_proto_ipv6_is_unspecified (const net_ipv6 ip);
+extern unsigned net_proto_ipv6_is_multicast (const net_ipv6 ip);
+struct netif_context;
+extern unsigned net_proto_ipv6_is_local_addr (struct netif_context *netif, const net_ipv6 ip);
+extern void net_proto_ipv6_select_src (struct netif_context *netif, const net_ipv6 dest, net_ipv6 src_out);
+
 extern unsigned init_net_packet ();
-unsigned inet_addr (const char *src);
 
 #endif

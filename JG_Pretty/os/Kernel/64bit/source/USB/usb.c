@@ -6,6 +6,8 @@
 #include "usb.h"
 #include "usb_hc.h"
 #include "usb_hub.h"
+#include "usb_audio.h"
+#include "usb_video.h"
 #include "../DynamicMemory.h"
 #include "../storage/usb_msd.h"
 #include "../task.h"
@@ -26,6 +28,7 @@ static void showUnicodeStringDescriptor(const struct usb_stringDescriptorUnicode
 usb_device_t* usb_createDevice(port_t* port, usb_speed_t speed)
 {
     usb_device_t* device = AllocateMemory(sizeof(usb_device_t));
+    MemSet(device, 0, sizeof(usb_device_t));
     device->port = port;
     device->speed = speed;
     list_construct(&device->interfaces);
@@ -71,9 +74,16 @@ void usb_destroyDevice(usb_device_t* device)
             usb_destroyMSD(interface);
         else if (interface->descriptor.interfaceClass == 0x03) // HID
             usb_destroyHID(interface);
-/*        else if (interface->descriptor.interfaceClass == 0x0E && interface->descriptor.interfaceSubclass == 0x01) // Video Control
+        else if (interface->descriptor.interfaceClass == 0x01) // Audio (UAC)
+            usb_destroyAudio(interface);
+        else if (interface->descriptor.interfaceClass == 0x0E) // Video (UVC)
             usb_destroyVideo(interface);
-*/
+    }
+    if (device->totalConfigDescriptor)
+    {
+        FreeMemory(device->totalConfigDescriptor);
+        device->totalConfigDescriptor = 0;
+        device->totalConfigDescriptorSize = 0;
     }
     list_destruct(&device->interfaces);
     list_destruct(&device->endpoints);
@@ -123,6 +133,8 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
     }
 
     usb_setConfiguration(device, 1); // set first configuration
+    if (device->productStringID)
+        usb_getUnicodeStringDescriptor(device, device->productStringID); // fetch product name string
 
   #ifdef _USB_DIAGNOSIS_
     Printf("\nconfiguration: %u", usb_getConfiguration(device)); // check configuration
@@ -152,10 +164,17 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
                 foundSomething = true;
                 usb_setupHID(interface);
             }
-            else if (interface->descriptor.interfaceClass == 0x0E && interface->descriptor.interfaceSubclass == 0x01) // Video Control
+            else if (interface->descriptor.interfaceClass == 0x01) // Audio (UAC)
             {
                 foundSomething = true;
-                //???                 usb_setupVideo(interface);
+                if (interface->descriptor.alternateSetting == 0)
+                    usb_setupAudio(interface);
+            }
+            else if (interface->descriptor.interfaceClass == 0x0E) // Video (UVC)
+            {
+                foundSomething = true;
+                if (interface->descriptor.alternateSetting == 0)
+                    usb_setupVideo(interface);
             }
         }
         if (!foundSomething)
@@ -164,8 +183,12 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
         }
     }
 
-    FreeMemory(device->totalConfigDescriptor);
-    device->totalConfigDescriptor = 0;
+    if (device->totalConfigDescriptor)
+    {
+        FreeMemory(device->totalConfigDescriptor);
+        device->totalConfigDescriptor = 0;
+        device->totalConfigDescriptorSize = 0;
+    }
 }
 
 bool usb_controlIn(usb_device_t* device, void* buffer, uint8_t type, uint8_t req, uint8_t hiVal, uint8_t loVal, uint16_t index, uint16_t length)
@@ -279,21 +302,24 @@ bool usb_getConfigDescriptor(usb_device_t* device)
         Printf("\nconfig descriptor - total length: %u", configSize);
       #endif
         device->totalConfigDescriptor = AllocateMemory(configSize);
+        device->totalConfigDescriptorSize = configSize;
         MemCpy(device->totalConfigDescriptor, buffer, configSize);
 
       #ifdef _USB_TRANSFER_DIAGNOSIS_
         //memshow(buffer, configSize, false);
-        Printf('\n');
+        Printf("\n");
       #endif
 
         void* addr     = buffer;
         void* lastByte = addr + configSize; // totalLength (WORD)
 
         // Analyze descriptors
-        while ((uintptr_t)addr < (uintptr_t)lastByte)
+        while ((uintptr_t)addr + 2 <= (uintptr_t)lastByte)
         {
             uint8_t length  = *(uint8_t*)(addr+0);
             uint8_t type    = *(uint8_t*)(addr+1);
+            if (length < 2 || (uintptr_t)addr + length > (uintptr_t)lastByte)
+                break;
 
             if (length == 9 && type == CONFIGURATION) // CONFIGURATION descriptor
             {
@@ -317,7 +343,7 @@ bool usb_getConfigDescriptor(usb_device_t* device)
                 interface->data   = 0;
                 list_append_elem(&device->interfaces, elem);
             }
-            else if (length == 7 && type == ENDPOINT) // ENDPOINT descriptor
+            else if (length >= 7 && type == ENDPOINT) // ENDPOINT descriptor (7B standard, 9B UAC 1.0)
             {
                 struct usb_endpointDescriptor* descriptor = addr;
                 showEndpointDescriptor(descriptor);
@@ -816,7 +842,7 @@ static void showStringDescriptor(const struct usb_stringDescriptor* d)
                 }
             }
         }
-        Printf('\n');
+        Printf("\n");
     }
 }
 
@@ -846,7 +872,7 @@ static void showUnicodeStringDescriptor(const struct usb_stringDescriptorUnicode
         Printf('\t');
       #endif
 
-        if (stringIndex == 2) // product name
+        if (device->productStringID && stringIndex == device->productStringID) // product name
         {
             MemCpy(device->productName, asciichar, 15);
             device->productName[15] = 0;
@@ -855,7 +881,7 @@ static void showUnicodeStringDescriptor(const struct usb_stringDescriptorUnicode
             Printf(" product name: %s", device->productName);
           #endif
         }
-        else if (stringIndex == 3) // serial number
+        else if (device->serNumberStringID && stringIndex == device->serNumberStringID) // serial number
         {
             // take the last 12 characters:
 
@@ -886,8 +912,13 @@ void usb_pollInterruptTransfers()
 {
 	while(1)
 	{
-		element* e;
+		if (usb_interruptTransfers.head == 0)
+		{
+			Sleep(50);
+			continue;
+		}
 
+		element* e;
 		for (e = usb_interruptTransfers.head; e; e = e->next)
 		{
 			usb_transfer_t* transfer = e->data;
@@ -898,9 +929,85 @@ void usb_pollInterruptTransfers()
 			}
 		}
 
-		Schedule();
+		Sleep(1);
 	}
+}
 
+void usb_printDeviceList(void)
+{
+	extern array(port_t*) ports;
+	size_t i;
+	int found = 0;
+	Printf("================ USB Ports & Connected Devices ================\n");
+	for (i = 0; i < ports.size; i++)
+	{
+		port_t* p = ports.data[i];
+		if (!p || !p->type)
+			continue;
+		if (p->type != &USB_UHCI && p->type != &USB_OHCI &&
+		    p->type != &USB_EHCI && p->type != &USB_XHCI)
+			continue;
+
+		hc_port_t* hcp = (hc_port_t*)p->data;
+		const char* hcType = (p->type == &USB_UHCI) ? "UHCI" :
+		                     (p->type == &USB_OHCI) ? "OHCI" :
+		                     (p->type == &USB_EHCI) ? "EHCI" : "xHCI";
+		Printf("  [%s] %s : ", hcType, p->name);
+		if (hcp && hcp->connected && hcp->device)
+		{
+			usb_device_t* dev = hcp->device;
+			Printf("CONNECTED addr=%d VID=0x%X PID=0x%X class=0x%X",
+				dev->num, dev->vendor, dev->product, dev->usbClass);
+			if (dev->productName[0])
+				Printf(" (%s)", dev->productName);
+			element* el;
+			for (el = dev->interfaces.head; el; el = el->next)
+			{
+				usb_interface_t* iface = el->data;
+				if (iface->descriptor.interfaceClass == 0x03)
+				{
+					if (iface->descriptor.interfaceProtocol == 1)
+						Printf(" [HID:Keyboard]");
+					else if (iface->descriptor.interfaceProtocol == 2)
+						Printf(" [HID:Mouse]");
+					else
+						Printf(" [HID:Other]");
+				}
+				else if (iface->descriptor.interfaceClass == 0x08)
+					Printf(" [MassStorage]");
+				else if (iface->descriptor.interfaceClass == 0x09)
+					Printf(" [Hub]");
+				else if (iface->descriptor.interfaceClass == 0x01 && iface->descriptor.alternateSetting == 0)
+				{
+					if (iface->descriptor.interfaceSubclass == 0x01)
+						Printf(" [Audio:Control]");
+					else if (iface->descriptor.interfaceSubclass == 0x02)
+						Printf(" [Audio:Stream]");
+					else
+						Printf(" [Audio]");
+				}
+				else if (iface->descriptor.interfaceClass == 0x0E && iface->descriptor.alternateSetting == 0)
+				{
+					if (iface->descriptor.interfaceSubclass == 0x01)
+						Printf(" [Video:UVC-Ctrl]");
+					else if (iface->descriptor.interfaceSubclass == 0x02)
+						Printf(" [Video:UVC-Stream]");
+					else
+						Printf(" [Video:UVC]");
+				}
+			}
+			Printf("\n");
+			found++;
+		}
+		else
+		{
+			Printf("empty\n");
+		}
+	}
+	Printf("Active USB Interrupt Transfers: %d (Connected devices: %d)\n",
+		(int)list_getCount(&usb_interruptTransfers), found);
+	USB_Audio_PrintInfo();
+	USB_Video_PrintInfo();
 }
 
 void usb_IsochronousInTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, void* buffer, uint16_t times, uint16_t numChains)
@@ -916,6 +1023,18 @@ void usb_IsochronousInTransfer(usb_device_t* device, usb_endpoint_t* epIsochrono
     transfer.data = &numberITD;
     usb_constructTransfer(device, &transfer, USB_ISOCHRONOUS, epIsochronous);
     usb_inTransaction(&transfer, false, buffer, length);
+    usb_scheduleTransfer(&transfer);
+    usb_waitForTransfer(&transfer);
+    usb_destructTransfer(&transfer);
+}
+
+void usb_IsochronousOutTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, const void* buffer, uint16_t times, uint16_t numChains)
+{
+    usb_transfer_t transfer;
+    uint32_t numberITD = ((uint32_t)times << 16) | numChains;
+    transfer.data = &numberITD;
+    usb_constructTransfer(device, &transfer, USB_ISOCHRONOUS, epIsochronous);
+    usb_outTransaction(&transfer, false, buffer, length);
     usb_scheduleTransfer(&transfer);
     usb_waitForTransfer(&transfer);
     usb_destructTransfer(&transfer);

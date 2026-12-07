@@ -3,7 +3,7 @@
  *  date    2008/12/14
  *  author  kkamagui 
  *          Copyright(c)2008 All rights reserved by kkamagui
- *  brief   Ä¿³Î¿¡¼­ »ç¿ëÇÏ´Â °¢Á¾ Å¸ÀÔÀ» Á¤ÀÇÇÑ ÆÄÀÏ
+ *  brief   ì»¤ë„ì—ì„œ ì‚¬ìš©í•˜ëŠ” ê°ì¢… íƒ€ì…ì„ ì •ì˜í•œ íŒŒì¼
  */
 
 #ifndef __TYPES_H__
@@ -11,10 +11,10 @@
 
 ////////////////////////////////////////////////////////////////////////////////
 //
-// ¸ÅÅ©·Î
+// ë§¤í¬ë¡œ
 //
 ////////////////////////////////////////////////////////////////////////////////
-// ±âº» Å¸ÀÔ °ü·Ã ¸ÅÅ©·Î
+// ê¸°ë³¸ íƒ€ì… ê´€ë ¨ ë§¤í¬ë¡œ
 #define BYTE    unsigned char
 #define WORD    unsigned short
 #define DWORD   unsigned int
@@ -27,7 +27,6 @@
 #define true    1
 #define false   0
 
-typedef unsigned short      size_t;
 typedef unsigned long long  uint64_t;
 typedef unsigned int        uint32_t;
 typedef unsigned short      uint16_t;
@@ -37,7 +36,8 @@ typedef signed long long    int64_t;
 typedef signed int          int32_t;
 typedef signed short        int16_t;
 typedef signed char         int8_t;
-typedef uint32_t            uintptr_t;
+typedef uint64_t            size_t;
+typedef uint64_t            uintptr_t;
 typedef unsigned long       off_t;
 typedef unsigned long       time_t;
 typedef unsigned int        uid_t;
@@ -48,7 +48,7 @@ typedef unsigned int        mode_t;
 typedef unsigned int        blkcnt_t;
 typedef unsigned int        blksize_t;
 typedef unsigned int        nlink_t;
-typedef unsigned int        ssize_t;
+typedef int64_t             ssize_t;
 typedef char                wchar_t;
 
 #ifndef __bool_true_false_are_defined
@@ -58,7 +58,7 @@ typedef char                wchar_t;
   #define __bool_true_false_are_defined 1
 #endif
 
-// stddef.h Çì´õ¿¡ Æ÷ÇÔµÈ offsetof() ¸ÅÅ©·ÎÀÇ ³»¿ë
+// stddef.h í—¤ë”ì— í¬í•¨ëœ offsetof() ë§¤í¬ë¡œì˜ ë‚´ìš©
 //#define offsetof(TYPE, MEMBER) __builtin_offsetof (TYPE, MEMBER)
 #define BIT(n) (1U<<(n))
 
@@ -93,7 +93,7 @@ typedef char                wchar_t;
   #define getField(addr, byte, shift, len) ((((uint8_t*)(addr))[byte]>>(shift)) & (BIT(len)-1))
 
 #pragma pack( push, 1 )
-// ºñµğ¿À ¸ğµå Áß ÅØ½ºÆ® ¸ğµå È­¸éÀ» ±¸¼ºÇÏ´Â ÀÚ·á±¸Á¶
+// ë¹„ë””ì˜¤ ëª¨ë“œ ì¤‘ í…ìŠ¤íŠ¸ ëª¨ë“œ í™”ë©´ì„ êµ¬ì„±í•˜ëŠ” ìë£Œêµ¬ì¡°
 typedef struct kCharactorStruct
 {
     BYTE bCharactor;

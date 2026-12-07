@@ -1,13 +1,12 @@
 
-# ±âº»ÀûÀ¸·Î ºôµå¸¦ ¼öÇàÇÒ ¸ñ·Ï
+# ê¸°ë³¸ì ìœ¼ë¡œ ë¹Œë“œë¥¼ ìˆ˜í–‰í•  ëª©ë¡
 all: BootLoader Kernel32 Kernel64 ImageMaker Disk.img 
 
 
 ImageMaker:
+	make -C ThirdParty/ImageMaker
 
-	make -c ThirdParty/ImageMaker
-
-# ºÎÆ® ·Î´õ ºôµå¸¦ À§ÇØ ºÎÆ® ·Î´õ µğ·ºÅÍ¸®¿¡¼­ make ½ÇÇà
+# ë¶€íŠ¸ ë¡œë” ë¹Œë“œë¥¼ ìœ„í•´ ë¶€íŠ¸ ë¡œë” ë””ë ‰í„°ë¦¬ì—ì„œ make ì‹¤í–‰
 BootLoader:
 	@echo 
 	@echo ============== Build Boot Loader ===============
@@ -19,7 +18,7 @@ BootLoader:
 	@echo =============== Build Complete ===============
 	@echo 
 	
-# º¸È£ ¸ğµå Ä¿³Î ÀÌ¹ÌÁö¸¦ ºôµåÇÏ±â À§ÇØ º¸È£ ¸ğµå µğ·ºÅÍ¸®¿¡¼­ make ½ÇÇà
+# ë³´í˜¸ ëª¨ë“œ ì»¤ë„ ì´ë¯¸ì§€ë¥¼ ë¹Œë“œí•˜ê¸° ìœ„í•´ ë³´í˜¸ ëª¨ë“œ ë””ë ‰í„°ë¦¬ì—ì„œ make ì‹¤í–‰
 Kernel32:
 	@echo 
 	@echo ============== Build 32bit Kernel ===============
@@ -31,7 +30,7 @@ Kernel32:
 	@echo =============== Build Complete ===============
 	@echo 
 
-# IA-32e ¸ğµå Ä¿³Î ÀÌ¹ÌÁö¸¦ ºôµåÇÏ±â À§ÇØ IA-32e ¸ğµå µğ·ºÅÍ¸®¿¡¼­ make ½ÇÇà
+# IA-32e ëª¨ë“œ ì»¤ë„ ì´ë¯¸ì§€ë¥¼ ë¹Œë“œí•˜ê¸° ìœ„í•´ IA-32e ëª¨ë“œ ë””ë ‰í„°ë¦¬ì—ì„œ make ì‹¤í–‰
 Kernel64:
 	@echo 
 	@echo ============== Build 64bit Kernel ===============
@@ -44,7 +43,7 @@ Kernel64:
 	@echo 
 
 	
-# OS ÀÌ¹ÌÁö »ı¼º
+# OS ì´ë¯¸ì§€ ìƒì„±
 Disk.img: Boot/BootLoader.bin Kernel/32bit/Kernel32.bin Kernel/64bit/Kernel64.bin
 	@echo 
 	@echo =========== Disk Image Build Start ===========
@@ -56,11 +55,11 @@ Disk.img: Boot/BootLoader.bin Kernel/32bit/Kernel32.bin Kernel/64bit/Kernel64.bi
 	@echo ============= All Build Complete =============
 	@echo 
 	
-# ¼Ò½º ÆÄÀÏÀ» Á¦¿ÜÇÑ ³ª¸ÓÁö ÆÄÀÏ Á¤¸®	
+# ì†ŒìŠ¤ íŒŒì¼ì„ ì œì™¸í•œ ë‚˜ë¨¸ì§€ íŒŒì¼ ì •ë¦¬	
 clean:
-	make -C BootLoader clean
-	make -C Kernel32 clean
-	make -C Kernel64 clean
+	make -C Boot clean
+	make -C Kernel/32bit clean
+	make -C Kernel/64bit clean
 	make -C Application clean
-	make -C Utility clean
-	rm -f Disk.img	
+	make -C ThirdParty/ImageMaker clean
+	rm -f Disk.img

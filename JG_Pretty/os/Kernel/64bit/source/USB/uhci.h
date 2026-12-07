@@ -137,8 +137,8 @@ typedef struct
     uint32_t reserved4         :  1; //    20
     uint32_t maxLength         : 11; // 21-31
 
-    // TD BUFFER POINTER (DWORD 3)
-    uintptr_t        buffer;
+    // TD BUFFER POINTER (DWORD 3) - 32-bit UHCI HW descriptor
+    uint32_t         buffer;
 
     // RESERVED FOR SOFTWARE (DWORDS 4-7)
     uint32_t         dWord4;
@@ -153,16 +153,16 @@ typedef struct
 {
     // QUEUE HEAD LINK POINTER
     // inclusive control bits (DWORD 0)
-    uintptr_t   next;
+    uint32_t    next;
 
     // QUEUE ELEMENT LINK POINTER
     // inclusive control bits (DWORD 1)
-    uintptr_t   transfer;
+    uint32_t    transfer;
 } __attribute__((packed)) uhciQH_t;
 
 typedef struct
 {
-    uintptr_t frPtr[1024];
+    uint32_t frPtr[1024];
 } frPtr_t;
 
 
@@ -172,6 +172,7 @@ typedef struct
     pciDev_t*      PCIdevice;         // PCI device
     frPtr_t*       framelistAddrVirt; // virtual adress of frame list
     uhciQH_t*      qhPointerVirt;     // virtual adress of QH
+    uhciQH_t*      interruptQHHead;   // head of chained periodic interrupt QHs
     size_t         memSize;           // memory size of IO space
     uint16_t       bar;               // start of I/O space (base address register)
     bool           enabledPortFlag;   // root ports enabled

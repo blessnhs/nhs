@@ -83,9 +83,9 @@ enum
 
 typedef struct
 {
-    uint32_t baseAddress;
-    size_t   memorySize;
-    uint8_t  memoryType;
+    uintptr_t baseAddress;
+    size_t    memorySize;
+    uint8_t   memoryType;
 } pciBar_t;
 
 typedef struct pciDev

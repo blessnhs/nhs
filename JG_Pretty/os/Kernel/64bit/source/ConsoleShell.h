@@ -3,7 +3,7 @@
  *  date    2009/01/31
  *  author  kkamagui 
  *          Copyright(c)2008 All rights reserved by kkamagui
- *  brief   ÄÜ¼Ö ¼Ğ¿¡ °ü·ÃµÈ Çì´õ ÆÄÀÏ
+ *  brief   ì½˜ì†” ì…¸ì— ê´€ë ¨ëœ í—¤ë” íŒŒì¼
  */
 
 #ifndef __CONSOLESHELL_H__
@@ -13,73 +13,73 @@
 #include "fat32/fat_filelib.h"
 ////////////////////////////////////////////////////////////////////////////////
 //
-// ¸ÅÅ©·Î
+// ë§¤í¬ë¡œ
 //
 ////////////////////////////////////////////////////////////////////////////////
 #define CONSOLESHELL_MAXCOMMANDBUFFERCOUNT  300
 #define CONSOLESHELL_PROMPTMESSAGE          "JG64>"
 
-// ¹®ÀÚ¿­ Æ÷ÀÎÅÍ¸¦ ÆÄ¶ó¹ÌÅÍ·Î ¹Ş´Â ÇÔ¼ö Æ÷ÀÎÅÍ Å¸ÀÔ Á¤ÀÇ
+// ë¬¸ìì—´ í¬ì¸í„°ë¥¼ íŒŒë¼ë¯¸í„°ë¡œ ë°›ëŠ” í•¨ìˆ˜ í¬ì¸í„° íƒ€ì… ì •ì˜
 typedef void ( * CommandFunction ) ( const char* pcParameter );
 
-// ÆĞÅ°ÁöÀÇ ½Ã±×³ÊÃ³
+// íŒ¨í‚¤ì§€ì˜ ì‹œê·¸ë„ˆì²˜
 #define PACKAGESIGNATURE    "MINT64OSPACKAGE "
 
-// ÆÄÀÏ ÀÌ¸§ÀÇ ÃÖ´ë ±æÀÌ, Ä¿³ÎÀÇ FILESYSTEM_MAXFILENAMELENGTH¿Í °°À½
+// íŒŒì¼ ì´ë¦„ì˜ ìµœëŒ€ ê¸¸ì´, ì»¤ë„ì˜ FILESYSTEM_MAXFILENAMELENGTHì™€ ê°™ìŒ
 #define MAXFILENAMELENGTH   24
 
 
 
 ////////////////////////////////////////////////////////////////////////////////
 //
-// ±¸Á¶Ã¼
+// êµ¬ì¡°ì²´
 //
 ////////////////////////////////////////////////////////////////////////////////
-// 1¹ÙÀÌÆ®·Î Á¤·Ä
+// 1ë°”ì´íŠ¸ë¡œ ì •ë ¬
 #pragma pack( push, 1 )
 
-// ¼ĞÀÇ Ä¿¸Çµå¸¦ ÀúÀåÇÏ´Â ÀÚ·á±¸Á¶
+// ì…¸ì˜ ì»¤ë§¨ë“œë¥¼ ì €ì¥í•˜ëŠ” ìë£Œêµ¬ì¡°
 typedef struct kShellCommandEntryStruct
 {
-    // Ä¿¸Çµå ¹®ÀÚ¿­
+    // ì»¤ë§¨ë“œ ë¬¸ìì—´
     char* pcCommand;
-    // Ä¿¸ÇµåÀÇ µµ¿ò¸»
+    // ì»¤ë§¨ë“œì˜ ë„ì›€ë§
     char* pcHelp;
-    // Ä¿¸Çµå¸¦ ¼öÇàÇÏ´Â ÇÔ¼öÀÇ Æ÷ÀÎÅÍ
+    // ì»¤ë§¨ë“œë¥¼ ìˆ˜í–‰í•˜ëŠ” í•¨ìˆ˜ì˜ í¬ì¸í„°
     CommandFunction pfFunction;
 } SHELLCOMMANDENTRY;
 
-// ÆÄ¶ó¹ÌÅÍ¸¦ Ã³¸®ÇÏ±âÀ§ÇØ Á¤º¸¸¦ ÀúÀåÇÏ´Â ÀÚ·á±¸Á¶
+// íŒŒë¼ë¯¸í„°ë¥¼ ì²˜ë¦¬í•˜ê¸°ìœ„í•´ ì •ë³´ë¥¼ ì €ì¥í•˜ëŠ” ìë£Œêµ¬ì¡°
 typedef struct kParameterListStruct
 {
-    // ÆÄ¶ó¹ÌÅÍ ¹öÆÛÀÇ ¾îµå·¹½º
+    // íŒŒë¼ë¯¸í„° ë²„í¼ì˜ ì–´ë“œë ˆìŠ¤
     const char* pcBuffer;
-    // ÆÄ¶ó¹ÌÅÍÀÇ ±æÀÌ
+    // íŒŒë¼ë¯¸í„°ì˜ ê¸¸ì´
     int iLength;
-    // ÇöÀç Ã³¸®ÇÒ ÆÄ¶ó¹ÌÅÍ°¡ ½ÃÀÛÇÏ´Â À§Ä¡
+    // í˜„ì¬ ì²˜ë¦¬í•  íŒŒë¼ë¯¸í„°ê°€ ì‹œì‘í•˜ëŠ” ìœ„ì¹˜
     int iCurrentPosition;
 } PARAMETERLIST;
 
-// ÆĞÅ°Áö Çì´õ ³»ºÎÀÇ °¢ ÆÄÀÏ Á¤º¸¸¦ ±¸¼ºÇÏ´Â ÀÚ·á±¸Á¶
+// íŒ¨í‚¤ì§€ í—¤ë” ë‚´ë¶€ì˜ ê° íŒŒì¼ ì •ë³´ë¥¼ êµ¬ì„±í•˜ëŠ” ìë£Œêµ¬ì¡°
 typedef struct PackageItemStruct
 {
-    // ÆÄÀÏ ÀÌ¸§
+    // íŒŒì¼ ì´ë¦„
     char vcFileName[ MAXFILENAMELENGTH ];
 
-    // ÆÄÀÏÀÇ Å©±â
+    // íŒŒì¼ì˜ í¬ê¸°
     DWORD dwFileLength;
 } PACKAGEITEM;
 
-// ÆĞÅ°Áö Çì´õ ÀÚ·á±¸Á¶
+// íŒ¨í‚¤ì§€ í—¤ë” ìë£Œêµ¬ì¡°
 typedef struct PackageHeaderStruct
 {
-    // MINT64 OSÀÇ ÆĞÅ°Áö ÆÄÀÏÀ» ³ªÅ¸³»´Â ½Ã±×³ÊÃ³
+    // MINT64 OSì˜ íŒ¨í‚¤ì§€ íŒŒì¼ì„ ë‚˜íƒ€ë‚´ëŠ” ì‹œê·¸ë„ˆì²˜
     char vcSignature[ 16 ];
 
-    // ÆĞÅ°Áö Çì´õÀÇ ÀüÃ¼ Å©±â
+    // íŒ¨í‚¤ì§€ í—¤ë”ì˜ ì „ì²´ í¬ê¸°
     DWORD dwHeaderSize;
 
-    // ÆĞÅ°Áö ¾ÆÀÌÅÛÀÇ ½ÃÀÛ À§Ä¡
+    // íŒ¨í‚¤ì§€ ì•„ì´í…œì˜ ì‹œì‘ ìœ„ì¹˜
     PACKAGEITEM vstItem[ 0 ];
 } PACKAGEHEADER;
 
@@ -87,16 +87,16 @@ typedef struct PackageHeaderStruct
 
 ////////////////////////////////////////////////////////////////////////////////
 //
-// ÇÔ¼ö
+// í•¨ìˆ˜
 //
 ////////////////////////////////////////////////////////////////////////////////
-// ½ÇÁ¦ ¼Ğ ÄÚµå
+// ì‹¤ì œ ì…¸ ì½”ë“œ
 void StartConsoleShell( void );
 void ExecuteCommand( const char* pcCommandBuffer );
 void InitializeParameter( PARAMETERLIST* pstList, const char* pcParameter );
 int GetNextParameter( PARAMETERLIST* pstList, char* pcParameter );
 
-// Ä¿¸Çµå¸¦ Ã³¸®ÇÏ´Â ÇÔ¼ö
+// ì»¤ë§¨ë“œë¥¼ ì²˜ë¦¬í•˜ëŠ” í•¨ìˆ˜
 static void Help( const char* pcParameterBuffer );
 static void Cls( const char* pcParameterBuffer );
 static void ShowTotalRAMSize( const char* pcParameterBuffer );
@@ -137,5 +137,20 @@ static void CreateDirectory( const char* pcParameterBuffer );
 static void Ping(const char* pcParameterBuffer );
 static void SVR(const char* pcParameterBuffer );
 static void Cat(const char* pcParameterBuffer );
+static void ShowUSBInfo( const char* pcParameterBuffer );
+static void UsbAudioCmd( const char* pcParameterBuffer );
+static void UsbCamCmd( const char* pcParameterBuffer );
+static void ShowDrives( const char* pcParameterBuffer );
+static void RescanDrives( const char* pcParameterBuffer );
+static void VfsListDirCmd( const char* pcParameterBuffer );
+static void VfsReadFileCmd( const char* pcParameterBuffer );
+static void VfsWriteFileCmd( const char* pcParameterBuffer );
+static void VfsCopyFileCmd( const char* pcParameterBuffer );
+static void VfsDeleteFileCmd( const char* pcParameterBuffer );
+static void VfsCreateDirCmd( const char* pcParameterBuffer );
+static void IfConfig( const char* pcParameterBuffer );
+static void NetTest( const char* pcParameterBuffer );
+static void WinExecCmd( const char* pcParameterBuffer );
+static void VncCmd( const char* pcParameterBuffer );
 
 #endif /*__CONSOLESHELL_H__*/

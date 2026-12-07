@@ -55,6 +55,11 @@ void ohci_install(pciDev_t* PCIdev)
 
     }
 
+    if (!bar)
+    {
+        Printf("\nOHCI: No valid MMIO BAR found!");
+        return;
+    }
     o->OpRegs = (ohci_OpRegs_t*)bar;
 
 //    task_t* thread = create_cthread((void*)&ohci_start, str);
@@ -480,7 +485,7 @@ static void ohci_resetPort(ohci_t* o, uint8_t j)
 {
 	o->OpRegs->HcRhPortStatus[j] = OHCI_PORT_PRS; // reset
 
-    WAIT_FOR_CONDITION((o->OpRegs->HcRhPortStatus[j] & OHCI_PORT_PRS) == 0, 2000, 100, "\nTimeout Error: ohci port reset bit still set to 1");
+    WAIT_FOR_CONDITION((o->OpRegs->HcRhPortStatus[j] & OHCI_PORT_PRS) == 0, 50, 5, "\nTimeout Error: ohci port reset bit still set to 1");
 
     o->OpRegs->HcRhPortStatus[j] = OHCI_PORT_PES; // enable
 
@@ -1099,3 +1104,18 @@ static void ohci_toggleFrameInterval(ohci_t* o)
 * OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
 * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
+
+void ohci_pollDisk(port_t* dev)
+{
+    if (!dev || !dev->data) return;
+    ohci_t* o = (ohci_t*)((hc_port_t*)dev->data)->hc;
+    if (!o || !o->OpRegs || !o->enabledPortFlag) return;
+    uint8_t j;
+    for (j = 0; j < o->hc.rootPortCount; j++)
+    {
+        if (o->OpRegs->HcRhPortStatus[j] & OHCI_PORT_CSC)
+        {
+            ohci_analyzePortStatus(o, j);
+        }
+    }
+}

@@ -1,31 +1,17 @@
-/*
- *  ZeX/OS
- *  Copyright (C) 2008  Tomas 'ZeXx86' Jedrzejek (zexx86@zexos.org)
- *  Copyright (C) 2009  Tomas 'ZeXx86' Jedrzejek (zexx86@zexos.org)
- *
- *  This program is free software: you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation, either version 3 of the License, or
- *  (at your option) any later version.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
- *
- *  You should have received a copy of the GNU General Public License
- *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
- */
-
 #ifndef _NDP_H
 #define _NDP_H
 
 #include "ip.h"
+#include "packet.h"
 
-#define NET_NDP_TYPE_RSOL		0x85
-#define NET_NDP_TYPE_RADVERT		0x86
-#define NET_NDP_TYPE_NBSOL		0x87
-#define NET_NDP_TYPE_NBADVERT		0x88
+#define NET_NDP_TYPE_RSOL		0x85	/* 133: Router Solicitation */
+#define NET_NDP_TYPE_RADVERT		0x86	/* 134: Router Advertisement */
+#define NET_NDP_TYPE_NBSOL		0x87	/* 135: Neighbor Solicitation */
+#define NET_NDP_TYPE_NBADVERT		0x88	/* 136: Neighbor Advertisement */
+
+#define NET_NDP_OPT_SRC_LLADDR		1
+#define NET_NDP_OPT_TGT_LLADDR		2
+#define NET_NDP_OPT_PREFIX_INFO		3
 
 typedef struct ndp_cache_context {
 	struct ndp_cache_context *next, *prev;
@@ -34,8 +20,35 @@ typedef struct ndp_cache_context {
 	mac_addr_t mac;
 } ndp_cache_t;
 
-/* ICMP - NDP layer structure */
-typedef struct proto_icmp_ndp2_t {
+/* Neighbor Solicitation / Advertisement (with optional 8-byte link-layer option) */
+typedef struct proto_ndp_t {
+	unsigned char type;
+	unsigned char code;
+	unsigned short checksum;
+	unsigned flags;
+	net_ipv6 target;
+
+	/* ICMPv6 option (Type 1 = Source LLAddr, Type 2 = Target LLAddr) */
+	unsigned char ll_type;
+	unsigned char ll_length;
+	mac_addr_t ll_mac;
+} __attribute__((packed)) proto_ndp_t;
+
+/* Router Solicitation (RFC 4861 Section 4.1) */
+typedef struct proto_ndp_rsol_t {
+	unsigned char type;
+	unsigned char code;
+	unsigned short checksum;
+	unsigned reserved;
+
+	/* Source Link-Layer Address option */
+	unsigned char ll_type;
+	unsigned char ll_length;
+	mac_addr_t ll_mac;
+} __attribute__((packed)) proto_ndp_rsol_t;
+
+/* Router Advertisement base header (16 bytes) */
+typedef struct proto_ndp_radv_hdr_t {
 	unsigned char type;
 	unsigned char code;
 	unsigned short checksum;
@@ -44,36 +57,26 @@ typedef struct proto_icmp_ndp2_t {
 	unsigned short rlifetime;
 	unsigned reach_time;
 	unsigned retr_time;
-	
-	/* 1. ICMPv6 options */
-	unsigned char ptype;
+} __attribute__((packed)) proto_ndp_radv_hdr_t;
+
+/* Prefix Information option (Type 3, 32 bytes) */
+typedef struct proto_ndp_prefix_opt_t {
+	unsigned char type;
 	unsigned char length;
 	unsigned char prefix_len;
 	unsigned char pflags;
 	unsigned valid_ltime;
 	unsigned pref_ltime;
-	unsigned unused;
+	unsigned reserved2;
 	net_ipv6 prefix;
-	
-	/* 2. ICMPv6 options */
-	unsigned char ll_type;
-	unsigned char ll_length;
-	mac_addr_t ll_mac;
-} proto_icmp_ndp2_t;
+} __attribute__((packed)) proto_ndp_prefix_opt_t;
 
-typedef struct proto_ndp_t {
-	unsigned char type;
-	unsigned char code;
-	unsigned short checksum;
-	unsigned flags;
-	net_ipv6 target;
-	
-	/* ICMPv6 options */
-	unsigned char ll_type;
-	unsigned char ll_length;
-	mac_addr_t ll_mac;
-} proto_ndp_t;
-
+extern unsigned ndp_send_rrequest (netif_t *i);
+extern unsigned ndp_send_nbrequest (netif_t *i, net_ipv6 dest);
+extern unsigned ndp_send_nbreply (netif_t *i, net_ipv6 source, net_ipv6 target, mac_addr_t mac_dest);
+extern unsigned ndp_nbsol_handler (netif_t *i, packet_t *packet, net_ipv6 source, char *buf, unsigned len);
+extern unsigned ndp_nbadvert_handler (netif_t *i, net_ipv6 source, char *buf, unsigned len);
+extern unsigned ndp_radvert_handler (netif_t *i, packet_t *packet, net_ipv6 source, char *buf, unsigned len);
 extern unsigned ndp_cache_add (mac_addr_t mac, net_ipv6 ip);
 extern unsigned ndp_cache_get (net_ipv6 ip, mac_addr_t *mac);
 extern unsigned init_proto_ndp ();

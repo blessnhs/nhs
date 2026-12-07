@@ -3,36 +3,91 @@
  *  date    2009/09/28
  *  author  kkamagui
  *          Copyright(c)2008 All rights reserved by kkamagui
- *  brief   GUI ½Ã½ºÅÛ¿¡ °ü·ÃµÈ ÇÔ¼ö¸¦ Á¤ÀÇÇÑ ¼Ò½º ÆÄÀÏ
+ *  brief   GUI ì‹œìŠ¤í…œì— ê´€ë ¨ëœ í•¨ìˆ˜ë¥¼ ì •ì˜í•œ ì†ŒìŠ¤ íŒŒì¼
  */
 #include "Window.h"
 #include "VBE.h"
+#include "UEFIBootInfo.h"
 #include "Task.h"
 #include "Font.h"
 #include "DynamicMemory.h"
 #include "Utility.h"
 #include "JPEG.h"
 #include "fat32/fat_filelib.h"
-// GUI ½Ã½ºÅÛ °ü·Ã ÀÚ·á±¸Á¶
+// GUI ì‹œìŠ¤í…œ ê´€ë ¨ ìë£Œêµ¬ì¡°
 static WINDOWPOOLMANAGER gs_stWindowPoolManager;
-// À©µµ¿ì ¸Å´ÏÀú °ü·Ã ÀÚ·á±¸Á¶
+// ìœˆë„ìš° ë§¤ë‹ˆì € ê´€ë ¨ ìë£Œêµ¬ì¡°
 static WINDOWMANAGER gs_stWindowManager;
 
+/**
+ *  ë‚´ë¶€ 32ë¹„íŠ¸ TrueColor(0x00RRGGBB)ë¥¼ UEFI GOP 32ë¹„íŠ¸ í”½ì…€(BGRX8888/RGBX8888)ë¡œ ë³€í™˜
+ */
+static inline DWORD ConvertColorTo32Bit( COLOR stColor, DWORD dwPixelFormat )
+{
+    if( dwPixelFormat == UEFI_PIXELFORMAT_RGBX8888 )
+    {
+        DWORD dwR = ( stColor >> 16 ) & 0xFF;
+        DWORD dwG = ( stColor >> 8 ) & 0xFF;
+        DWORD dwB = stColor & 0xFF;
+        return ( dwB << 16 ) | ( dwG << 8 ) | dwR;
+    }
+    // í‘œì¤€ BGRX8888: 0x00RRGGBBì™€ ë©”ëª¨ë¦¬ ë ˆì´ì•„ì›ƒì´ ì™„ì „íˆ ì¼ì¹˜
+    return stColor;
+}
+
+/**
+ *  ë ˆê±°ì‹œ 16bpp VBE í˜¸í™˜ìš© 32ë¹„íŠ¸ TrueColor -> RGB565 ë³€í™˜
+ */
+static inline WORD ConvertColorToRGB565( COLOR stColor )
+{
+    WORD wR = ( WORD )( ( stColor >> 19 ) & 0x1F );
+    WORD wG = ( WORD )( ( stColor >> 10 ) & 0x3F );
+    WORD wB = ( WORD )( ( stColor >> 3 ) & 0x1F );
+    return ( WORD )( ( wR << 11 ) | ( wG << 5 ) | wB );
+}
+
+/**
+ *  í”„ë ˆì„ë²„í¼(32bpp UEFI GOP TrueColor ë˜ëŠ” ë ˆê±°ì‹œ 16bpp VBE)ì— 1í”½ì…€ ì§ì ‘ ì¶œë ¥
+ */
+static inline void DrawPixelToFrameBuffer( int iX, int iY, COLOR stColor )
+{
+    if( ( iX < gs_stWindowManager.stScreenArea.iX1 ) ||
+        ( iX > gs_stWindowManager.stScreenArea.iX2 ) ||
+        ( iY < gs_stWindowManager.stScreenArea.iY1 ) ||
+        ( iY > gs_stWindowManager.stScreenArea.iY2 ) )
+    {
+        return ;
+    }
+
+    if( gs_stWindowManager.dwBitsPerPixel == 32 )
+    {
+        DWORD* pdwFB = ( DWORD* ) gs_stWindowManager.qwVideoMemoryAddress;
+        pdwFB[ ( QWORD ) iY * gs_stWindowManager.dwPixelsPerScanLine + iX ] =
+            ConvertColorTo32Bit( stColor, gs_stWindowManager.dwPixelFormat );
+    }
+    else
+    {
+        WORD* pwFB = ( WORD* ) gs_stWindowManager.qwVideoMemoryAddress;
+        pwFB[ ( QWORD ) iY * gs_stWindowManager.dwPixelsPerScanLine + iX ] =
+            ConvertColorToRGB565( stColor );
+    }
+}
+
 //==============================================================================
-//  À©µµ¿ì Ç® °ü·Ã
+//  ìœˆë„ìš° í’€ ê´€ë ¨
 //==============================================================================
 /**
- *  À©µµ¿ì Ç®À» ÃÊ±âÈ­
+ *  ìœˆë„ìš° í’€ì„ ì´ˆê¸°í™”
  */
 static void InitializeWindowPool( void )
 {
     int i;
     void* pvWindowPoolAddress;
     
-    // ÀÚ·á±¸Á¶ ÃÊ±âÈ­
+    // ìë£Œêµ¬ì¡° ì´ˆê¸°í™”
     MemSet( &gs_stWindowPoolManager, 0, sizeof( gs_stWindowPoolManager ) );
     
-    // À©µµ¿ì Ç®ÀÇ ¸Ş¸ğ¸®¸¦ ÇÒ´ç
+    // ìœˆë„ìš° í’€ì˜ ë©”ëª¨ë¦¬ë¥¼ í• ë‹¹
     pvWindowPoolAddress = ( void* ) AllocateMemory( sizeof( WINDOW ) * WINDOW_MAXCOUNT );
     if( pvWindowPoolAddress == NULL )
     {
@@ -43,48 +98,48 @@ static void InitializeWindowPool( void )
         }
     }
     
-    // À©µµ¿ì Ç®ÀÇ ¾îµå·¹½º¸¦ ÁöÁ¤ÇÏ°í ÃÊ±âÈ­
+    // ìœˆë„ìš° í’€ì˜ ì–´ë“œë ˆìŠ¤ë¥¼ ì§€ì •í•˜ê³  ì´ˆê¸°í™”
     gs_stWindowPoolManager.pstStartAddress = ( WINDOW* ) pvWindowPoolAddress;
     MemSet( pvWindowPoolAddress, 0, sizeof( WINDOW ) * WINDOW_MAXCOUNT );
 
-    // À©µµ¿ì Ç®¿¡ ID¸¦ ÇÒ´ç
+    // ìœˆë„ìš° í’€ì— IDë¥¼ í• ë‹¹
     for( i = 0 ; i < WINDOW_MAXCOUNT ; i++ )
     {
         gs_stWindowPoolManager.pstStartAddress[ i ].stLink.qwID = i;
     }
     
-    // À©µµ¿ìÀÇ ÃÖ´ë °³¼ö¿Í ÇÒ´çµÈ È½¼ö¸¦ ÃÊ±âÈ­
+    // ìœˆë„ìš°ì˜ ìµœëŒ€ ê°œìˆ˜ì™€ í• ë‹¹ëœ íšŸìˆ˜ë¥¼ ì´ˆê¸°í™”
     gs_stWindowPoolManager.iMaxCount = WINDOW_MAXCOUNT;
     gs_stWindowPoolManager.iAllocatedCount = 1;
     
-    // ¹ÂÅØ½º ÃÊ±âÈ­
+    // ë®¤í…ìŠ¤ ì´ˆê¸°í™”
     InitializeMutex( &( gs_stWindowPoolManager.stLock ) );
 }
 
 
 /**
- *  À©µµ¿ì ÀÚ·á±¸Á¶¸¦ ÇÒ´ç
+ *  ìœˆë„ìš° ìë£Œêµ¬ì¡°ë¥¼ í• ë‹¹
  */
 static WINDOW* AllocateWindow( void )
 {
     WINDOW* pstEmptyWindow;
     int i;
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Lock( &( gs_stWindowPoolManager.stLock ) );
 
-    // À©µµ¿ì°¡ ¸ğµÎ ÇÒ´çµÇ¾úÀ¸¸é ½ÇÆĞ
+    // ìœˆë„ìš°ê°€ ëª¨ë‘ í• ë‹¹ë˜ì—ˆìœ¼ë©´ ì‹¤íŒ¨
     if( gs_stWindowPoolManager.iUseCount == gs_stWindowPoolManager.iMaxCount )
     {
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         Unlock( &gs_stWindowPoolManager.stLock );
         return NULL;
     }
 
-    // À©µµ¿ì Ç®À» ¸ğµÎ µ¹¸é¼­ ºó ¿µ¿ªÀ» °Ë»ö
+    // ìœˆë„ìš° í’€ì„ ëª¨ë‘ ëŒë©´ì„œ ë¹ˆ ì˜ì—­ì„ ê²€ìƒ‰
     for( i = 0 ; i < gs_stWindowPoolManager.iMaxCount ; i++ )
     {
-        // IDÀÇ »óÀ§ 32ºñÆ®°¡ 0ÀÌ¸é ºñ¾îÀÖ´Â À©µµ¿ì ÀÚ·á±¸Á¶ÀÓ
+        // IDì˜ ìƒìœ„ 32ë¹„íŠ¸ê°€ 0ì´ë©´ ë¹„ì–´ìˆëŠ” ìœˆë„ìš° ìë£Œêµ¬ì¡°ì„
         if( ( gs_stWindowPoolManager.pstStartAddress[ i ].stLink.qwID >> 32 ) == 0 )
         {
             pstEmptyWindow = &( gs_stWindowPoolManager.pstStartAddress[ i ] );
@@ -92,11 +147,11 @@ static WINDOW* AllocateWindow( void )
         }
     }
 
-    // »óÀ§ 32ºñÆ®¸¦ 0ÀÌ ¾Æ´Ñ °ªÀ¸·Î ¼³Á¤ÇØ¼­ ÇÒ´çµÈ À©µµ¿ì·Î ¼³Á¤
+    // ìƒìœ„ 32ë¹„íŠ¸ë¥¼ 0ì´ ì•„ë‹Œ ê°’ìœ¼ë¡œ ì„¤ì •í•´ì„œ í• ë‹¹ëœ ìœˆë„ìš°ë¡œ ì„¤ì •
     pstEmptyWindow->stLink.qwID =
         ( ( QWORD ) gs_stWindowPoolManager.iAllocatedCount << 32 ) | i;
 
-    // ÀÚ·á±¸Á¶°¡ »ç¿ë ÁßÀÎ °³¼ö¿Í ÇÒ´çµÈ È½¼ö¸¦ Áõ°¡
+    // ìë£Œêµ¬ì¡°ê°€ ì‚¬ìš© ì¤‘ì¸ ê°œìˆ˜ì™€ í• ë‹¹ëœ íšŸìˆ˜ë¥¼ ì¦ê°€
     gs_stWindowPoolManager.iUseCount++;
     gs_stWindowPoolManager.iAllocatedCount++;
     if( gs_stWindowPoolManager.iAllocatedCount == 0 )
@@ -104,78 +159,99 @@ static WINDOW* AllocateWindow( void )
         gs_stWindowPoolManager.iAllocatedCount = 1;
     }
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( gs_stWindowPoolManager.stLock ) );
 
-    // À©µµ¿ìÀÇ ¹ÂÅØ½º ÃÊ±âÈ­
+    // ìœˆë„ìš°ì˜ ë®¤í…ìŠ¤ ì´ˆê¸°í™”
     InitializeMutex( &( pstEmptyWindow->stLock ) );
 
     return pstEmptyWindow;
 }
 
 /**
- *  À©µµ¿ì ÀÚ·á±¸Á¶¸¦ ÇØÁ¦
+ *  ìœˆë„ìš° ìë£Œêµ¬ì¡°ë¥¼ í•´ì œ
  */
 static void FreeWindow( QWORD qwID )
 {
     int i;
 
-    // À©µµ¿ì ID·Î À©µµ¿ì Ç®ÀÇ ¿ÀÇÁ¼ÂÀ» °è»ê, À©µµ¿ì IDÀÇ ÇÏÀ§ 32ºñÆ®°¡ ÀÎµ¦½º ¿ªÇÒÀ» ÇÔ
+    // ìœˆë„ìš° IDë¡œ ìœˆë„ìš° í’€ì˜ ì˜¤í”„ì…‹ì„ ê³„ì‚°, ìœˆë„ìš° IDì˜ í•˜ìœ„ 32ë¹„íŠ¸ê°€ ì¸ë±ìŠ¤ ì—­í• ì„ í•¨
     i = GETWINDOWOFFSET( qwID );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Lock( &( gs_stWindowPoolManager.stLock ) );
     
-    // À©µµ¿ì ÀÚ·á±¸Á¶¸¦ ÃÊ±âÈ­ÇÏ°í ID ¼³Á¤
+    // ìœˆë„ìš° ìë£Œêµ¬ì¡°ë¥¼ ì´ˆê¸°í™”í•˜ê³  ID ì„¤ì •
     MemSet( &( gs_stWindowPoolManager.pstStartAddress[ i ] ), 0, sizeof( WINDOW ) );
     gs_stWindowPoolManager.pstStartAddress[ i ].stLink.qwID = i;
 
-    // »ç¿ë ÁßÀÎ ÀÚ·á±¸Á¶ÀÇ °³¼ö¸¦ °¨¼Ò
+    // ì‚¬ìš© ì¤‘ì¸ ìë£Œêµ¬ì¡°ì˜ ê°œìˆ˜ë¥¼ ê°ì†Œ
     gs_stWindowPoolManager.iUseCount--;
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( gs_stWindowPoolManager.stLock ) );
 }
 
 //==============================================================================
-//  À©µµ¿ì¿Í À©µµ¿ì ¸Å´ÏÀú °ü·Ã
+//  ìœˆë„ìš°ì™€ ìœˆë„ìš° ë§¤ë‹ˆì € ê´€ë ¨
 //==============================================================================
 /**
- *  GUI ½Ã½ºÅÛÀ» ÃÊ±âÈ­
+ *  GUI ì‹œìŠ¤í…œì„ ì´ˆê¸°í™”
  */
 void InitializeGUISystem( void )
 {
     VBEMODEINFOBLOCK* pstModeInfo;
+    UEFIBOOTINFO* pstUEFIInfo;
     QWORD qwBackgroundWindowID;
     EVENT* pstEventBuffer;
+    int iScreenWidth;
+    int iScreenHeight;
 
-    // À©µµ¿ì Ç®À» ÃÊ±âÈ­
+    // ìœˆë„ìš° í’€ì„ ì´ˆê¸°í™”
     InitializeWindowPool();
 
-    // VBE ¸ğµå Á¤º¸ ºí·ÏÀ» ¹İÈ¯
-    pstModeInfo = GetVBEModeInfoBlock();
+    // UEFI GOP ë˜ëŠ” ë ˆê±°ì‹œ VBE ëª¨ë“œ ì •ë³´ íšë“
+    pstUEFIInfo = GetUEFIBootInfo();
+    if( ( pstUEFIInfo != NULL ) && ( pstUEFIInfo->dwFlags & UEFI_BOOTFLAG_GOP_VALID ) )
+    {
+        gs_stWindowManager.qwVideoMemoryAddress = pstUEFIInfo->qwFramebufferBase;
+        gs_stWindowManager.pstVideoMemory = ( COLOR* ) pstUEFIInfo->qwFramebufferBase;
+        gs_stWindowManager.dwBitsPerPixel = pstUEFIInfo->dwBitsPerPixel;
+        gs_stWindowManager.dwPixelsPerScanLine = pstUEFIInfo->dwPixelsPerScanLine;
+        gs_stWindowManager.dwPixelFormat = pstUEFIInfo->dwPixelFormat;
+        iScreenWidth = ( int ) pstUEFIInfo->dwHorizontalResolution;
+        iScreenHeight = ( int ) pstUEFIInfo->dwVerticalResolution;
+    }
+    else
+    {
+        pstModeInfo = GetVBEModeInfoBlock();
+        gs_stWindowManager.qwVideoMemoryAddress =
+            ( ( QWORD ) pstModeInfo->dwPhysicalBasePointer & 0xFFFFFFFF );
+        gs_stWindowManager.pstVideoMemory = ( COLOR* ) gs_stWindowManager.qwVideoMemoryAddress;
+        gs_stWindowManager.dwBitsPerPixel = pstModeInfo->bBitsPerPixel;
+        gs_stWindowManager.dwPixelsPerScanLine = pstModeInfo->wXResolution;
+        gs_stWindowManager.dwPixelFormat = UEFI_PIXELFORMAT_RGB565;
+        iScreenWidth = pstModeInfo->wXResolution;
+        iScreenHeight = pstModeInfo->wYResolution;
+    }
 
-    // ºñµğ¿À ¸Ş¸ğ¸® ¾îµå·¹½º ¼³Á¤
-    gs_stWindowManager.pstVideoMemory = ( COLOR* )
-        ( ( QWORD ) pstModeInfo->dwPhysicalBasePointer & 0xFFFFFFFF );
+    // ë§ˆìš°ìŠ¤ ì»¤ì„œì˜ ì´ˆê¸° ìœ„ì¹˜ ì„¤ì •
+    gs_stWindowManager.iMouseX = iScreenWidth / 2;
+    gs_stWindowManager.iMouseY = iScreenHeight / 2;
 
-    // ¸¶¿ì½º Ä¿¼­ÀÇ ÃÊ±â À§Ä¡ ¼³Á¤
-    gs_stWindowManager.iMouseX = pstModeInfo->wXResolution / 2;
-    gs_stWindowManager.iMouseY = pstModeInfo->wYResolution / 2;
-
-    // È­¸é ¿µ¿ªÀÇ ¹üÀ§ ¼³Á¤
+    // í™”ë©´ ì˜ì—­ì˜ ë²”ìœ„ ì„¤ì •
     gs_stWindowManager.stScreenArea.iX1 = 0;
     gs_stWindowManager.stScreenArea.iY1 = 0;
-    gs_stWindowManager.stScreenArea.iX2 = pstModeInfo->wXResolution - 1;
-    gs_stWindowManager.stScreenArea.iY2 = pstModeInfo->wYResolution - 1;
+    gs_stWindowManager.stScreenArea.iX2 = iScreenWidth - 1;
+    gs_stWindowManager.stScreenArea.iY2 = iScreenHeight - 1;
 
-    // ¹ÂÅØ½º ÃÊ±âÈ­
+    // ë®¤í…ìŠ¤ ì´ˆê¸°í™”
     InitializeMutex( &( gs_stWindowManager.stLock ) );
 
-    // À©µµ¿ì ¸®½ºÆ® ÃÊ±âÈ­
+    // ìœˆë„ìš° ë¦¬ìŠ¤íŠ¸ ì´ˆê¸°í™”
     InitializeList( &( gs_stWindowManager.stWindowList ) );
     
-    // ÀÌº¥Æ® Å¥¿¡¼­ »ç¿ëÇÒ ÀÌº¥Æ® ÀÚ·á±¸Á¶ Ç®À» »ı¼º
+    // ì´ë²¤íŠ¸ íì—ì„œ ì‚¬ìš©í•  ì´ë²¤íŠ¸ ìë£Œêµ¬ì¡° í’€ì„ ìƒì„±
     pstEventBuffer = ( EVENT* ) AllocateMemory( sizeof( EVENT ) * 
         EVENTQUEUE_WNIDOWMANAGERMAXCOUNT );
     if( pstEventBuffer == NULL )
@@ -186,14 +262,14 @@ void InitializeGUISystem( void )
             ;
         }
     }
-    // ÀÌº¥Æ® Å¥¸¦ ÃÊ±âÈ­
+    // ì´ë²¤íŠ¸ íë¥¼ ì´ˆê¸°í™”
     InitializeQueue( &( gs_stWindowManager.stEventQueue ), pstEventBuffer, 
             EVENTQUEUE_WNIDOWMANAGERMAXCOUNT, sizeof( EVENT ) );
     
-    // È­¸éÀ» ¾÷µ¥ÀÌÆ®ÇÒ ¶§ »ç¿ëÇÒ ºñÆ®¸Ê ¹öÆÛ¸¦ »ı¼º
-    // ºñÆ®¸ÊÀº È­¸é ÀüÃ¼ Å©±â·Î »ı¼ºÇØ¼­ °ø¿ëÀ¸·Î »ç¿ëÇÏµµ·Ï ÇÔ
-    gs_stWindowManager.pbDrawBitmap = AllocateMemory( ( pstModeInfo->wXResolution * 
-        pstModeInfo->wYResolution + 7 ) / 8 );
+    // í™”ë©´ì„ ì—…ë°ì´íŠ¸í•  ë•Œ ì‚¬ìš©í•  ë¹„íŠ¸ë§µ ë²„í¼ë¥¼ ìƒì„±
+    // ë¹„íŠ¸ë§µì€ í™”ë©´ ì „ì²´ í¬ê¸°ë¡œ ìƒì„±í•´ì„œ ê³µìš©ìœ¼ë¡œ ì‚¬ìš©í•˜ë„ë¡ í•¨
+    gs_stWindowManager.pbDrawBitmap = AllocateMemory( ( iScreenWidth * 
+        iScreenHeight + 7 ) / 8 );
     if( gs_stWindowManager.pbDrawBitmap == NULL )
     {
         Printf( "Draw Bitmap Allocate Fail\n" );
@@ -203,36 +279,36 @@ void InitializeGUISystem( void )
         }
     }
     
-    // ¸¶¿ì½º ¹öÆ°ÀÇ »óÅÂ¿Í À©µµ¿ì ÀÌµ¿ ¿©ºÎ¸¦ ÃÊ±âÈ­
+    // ë§ˆìš°ìŠ¤ ë²„íŠ¼ì˜ ìƒíƒœì™€ ìœˆë„ìš° ì´ë™ ì—¬ë¶€ë¥¼ ì´ˆê¸°í™”
     gs_stWindowManager.bPreviousButtonStatus = 0;
     gs_stWindowManager.bWindowMoveMode = FALSE;
     gs_stWindowManager.qwMovingWindowID = WINDOW_INVALIDID;
 
-    // À©µµ¿ì Å©±â º¯°æ Á¤º¸¸¦ ÃÊ±âÈ­
+    // ìœˆë„ìš° í¬ê¸° ë³€ê²½ ì •ë³´ë¥¼ ì´ˆê¸°í™”
     gs_stWindowManager.bWindowResizeMode = FALSE;
     gs_stWindowManager.qwResizingWindowID = WINDOW_INVALIDID;
     MemSet( &( gs_stWindowManager.stResizingWindowArea ), 0, sizeof( RECT ) );
 
     //--------------------------------------------------------------------------
-    // ¹è°æ À©µµ¿ì »ı¼º
+    // ë°°ê²½ ìœˆë„ìš° ìƒì„±
     //--------------------------------------------------------------------------
-    // ÇÃ·¡±×¿¡ 0À» ³Ñ°Ü¼­ È­¸é¿¡ À©µµ¿ì¸¦ ±×¸®Áö ¾Êµµ·Ï ÇÔ. ¹è°æ À©µµ¿ì´Â À©µµ¿ì ³»¿¡ 
-    // ¹è°æ»öÀ» ¸ğµÎ Ä¥ÇÑ µÚ ³ªÅ¸³¿
-    qwBackgroundWindowID = CreateWindow( 0, 0, pstModeInfo->wXResolution, 
-            pstModeInfo->wYResolution, 0, WINDOW_BACKGROUNDWINDOWTITLE );
-    gs_stWindowManager.qwBackgoundWindowID = qwBackgroundWindowID; 
+    // í”Œë˜ê·¸ì— 0ì„ ë„˜ê²¨ì„œ í™”ë©´ì— ìœˆë„ìš°ë¥¼ ê·¸ë¦¬ì§€ ì•Šë„ë¡ í•¨. ë°°ê²½ ìœˆë„ìš°ëŠ” ìœˆë„ìš° ë‚´ì— 
+    // ë°°ê²½ìƒ‰ì„ ëª¨ë‘ ì¹ í•œ ë’¤ ë‚˜íƒ€ëƒ„
+    qwBackgroundWindowID = CreateWindow( 0, 0, iScreenWidth,
+            iScreenHeight, 0, WINDOW_BACKGROUNDWINDOWTITLE );
+    gs_stWindowManager.qwBackgoundWindowID = qwBackgroundWindowID;
 
-    // ¹è°æ À©µµ¿ì ³»ºÎ¿¡ ¹è°æ»öÀ» Ã¤¿ò
-    DrawRect( qwBackgroundWindowID, 0, 0, pstModeInfo->wXResolution - 1, 
-            pstModeInfo->wYResolution - 1, WINDOW_COLOR_SYSTEMBACKGROUND, TRUE );
+    // ë°°ê²½ ìœˆë„ìš° ë‚´ë¶€ì— ë°°ê²½ìƒ‰ì„ ì±„ì›€
+    DrawRect( qwBackgroundWindowID, 0, 0, iScreenWidth - 1,
+            iScreenHeight - 1, WINDOW_COLOR_SYSTEMBACKGROUND, TRUE );
     
     DrawBackgroundImage();
-    // ¹è°æ À©µµ¿ì¸¦ È­¸é¿¡ ³ªÅ¸³¿
+    // ë°°ê²½ ìœˆë„ìš°ë¥¼ í™”ë©´ì— ë‚˜íƒ€ëƒ„
     ShowWindow( qwBackgroundWindowID, TRUE );
 }
 
 /**
- *  À©µµ¿ì ¸Å´ÏÀú¸¦ ¹İÈ¯
+ *  ìœˆë„ìš° ë§¤ë‹ˆì €ë¥¼ ë°˜í™˜
  */
 WINDOWMANAGER* GetWindowManager( void )
 {
@@ -240,7 +316,7 @@ WINDOWMANAGER* GetWindowManager( void )
 }
 
 /**
- *  ¹è°æ À©µµ¿ìÀÇ ID¸¦ ¹İÈ¯
+ *  ë°°ê²½ ìœˆë„ìš°ì˜ IDë¥¼ ë°˜í™˜
  */
 QWORD GetBackgroundWindowID( void )
 {
@@ -248,7 +324,7 @@ QWORD GetBackgroundWindowID( void )
 }
 
 /**
- *  È­¸é ¿µ¿ªÀÇ Å©±â¸¦ ¹İÈ¯
+ *  í™”ë©´ ì˜ì—­ì˜ í¬ê¸°ë¥¼ ë°˜í™˜
  */
 void GetScreenArea( RECT* pstScreenArea )
 {
@@ -256,8 +332,8 @@ void GetScreenArea( RECT* pstScreenArea )
 }
 
 /**
- *  À©µµ¿ì¸¦ »ı¼º
- *      À©µµ¿ì ¼±ÅÃ°ú ¼±ÅÃ ÇØÁ¦ ÀÌº¥Æ®µµ °°ÀÌ Àü¼Û
+ *  ìœˆë„ìš°ë¥¼ ìƒì„±
+ *      ìœˆë„ìš° ì„ íƒê³¼ ì„ íƒ í•´ì œ ì´ë²¤íŠ¸ë„ ê°™ì´ ì „ì†¡
  */
 QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
         const char* pcTitle )
@@ -267,14 +343,14 @@ QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
     QWORD qwActiveWindowID;
     EVENT stEvent;
 
-    // Å©±â°¡ 0ÀÎ À©µµ¿ì´Â ¸¸µé ¼ö ¾øÀ½
+    // í¬ê¸°ê°€ 0ì¸ ìœˆë„ìš°ëŠ” ë§Œë“¤ ìˆ˜ ì—†ìŒ
     if( ( iWidth <= 0 ) || ( iHeight <= 0 ) )
     {
         return WINDOW_INVALIDID;
     }
     
-    // À©µµ¿ì¿¡ Á¦¸ñ Ç¥½ÃÁÙÀÌ ÀÖÀ» °æ¿ì ÃÖ¼Ò Å©±â º¯°æ ¹öÆ°°ú ´İ±â ¹öÆ°ÀÌ Ç¥½ÃµÉ ÀÚ¸®´Â
-    // ÇÊ¿äÇÏ¹Ç·Î ÃÖ¼Ò Å©±â ÀÌÇÏÀÏ °æ¿ì ±× ÀÌ»óÀ¸·Î ¼³Á¤
+    // ìœˆë„ìš°ì— ì œëª© í‘œì‹œì¤„ì´ ìˆì„ ê²½ìš° ìµœì†Œ í¬ê¸° ë³€ê²½ ë²„íŠ¼ê³¼ ë‹«ê¸° ë²„íŠ¼ì´ í‘œì‹œë  ìë¦¬ëŠ”
+    // í•„ìš”í•˜ë¯€ë¡œ ìµœì†Œ í¬ê¸° ì´í•˜ì¼ ê²½ìš° ê·¸ ì´ìƒìœ¼ë¡œ ì„¤ì •
     if( dwFlags & WINDOW_FLAGS_DRAWTITLE )
     {
         if( iWidth < WINDOW_WIDTH_MIN )
@@ -288,24 +364,24 @@ QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
         }
     }
 
-    // À©µµ¿ì ÀÚ·á±¸Á¶¸¦ ÇÒ´ç
+    // ìœˆë„ìš° ìë£Œêµ¬ì¡°ë¥¼ í• ë‹¹
     pstWindow = AllocateWindow();
     if( pstWindow == NULL )
     {
         return WINDOW_INVALIDID;
     }
 
-    // À©µµ¿ì ¿µ¿ª ¼³Á¤
+    // ìœˆë„ìš° ì˜ì—­ ì„¤ì •
     pstWindow->stArea.iX1 = iX;
     pstWindow->stArea.iY1 = iY;
     pstWindow->stArea.iX2 = iX + iWidth - 1;
     pstWindow->stArea.iY2 = iY + iHeight - 1;
     
-    // À©µµ¿ì Á¦¸ñ ÀúÀå
+    // ìœˆë„ìš° ì œëª© ì €ì¥
     MemCpy( pstWindow->vcWindowTitle, pcTitle, WINDOW_TITLEMAXLENGTH );
     pstWindow->vcWindowTitle[ WINDOW_TITLEMAXLENGTH ] = '\0';
 
-    // À©µµ¿ì È­¸é ¹öÆÛ¿Í ÀÌº¥Æ® Å¥¿¡¼­ »ç¿ëÇÒ ÀÌº¥Æ® ÀÚ·á±¸Á¶ Ç®À» »ı¼º
+    // ìœˆë„ìš° í™”ë©´ ë²„í¼ì™€ ì´ë²¤íŠ¸ íì—ì„œ ì‚¬ìš©í•  ì´ë²¤íŠ¸ ìë£Œêµ¬ì¡° í’€ì„ ìƒì„±
     pstWindow->pstWindowBuffer = ( COLOR* ) AllocateMemory( iWidth * iHeight *
             sizeof( COLOR ) );
     pstWindow->pstEventBuffer = ( EVENT* ) AllocateMemory(
@@ -313,63 +389,63 @@ QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
     if( ( pstWindow->pstWindowBuffer == NULL ) ||
         ( pstWindow->pstEventBuffer == NULL ) )
     {
-        // À©µµ¿ì ¹öÆÛ¿Í ÀÌº¥Æ® ÀÚ·á±¸Á¶ Ç®µµ ¸ğµÎ ¹İÈ¯
+        // ìœˆë„ìš° ë²„í¼ì™€ ì´ë²¤íŠ¸ ìë£Œêµ¬ì¡° í’€ë„ ëª¨ë‘ ë°˜í™˜
         FreeMemory( pstWindow->pstWindowBuffer );
         FreeMemory( pstWindow->pstEventBuffer );
 
-        // ¸Ş¸ğ¸® ÇÒ´ç¿¡ ½ÇÆĞÇÏ¸é À©µµ¿ì ÀÚ·á±¸Á¶ ¹İÈ¯
+        // ë©”ëª¨ë¦¬ í• ë‹¹ì— ì‹¤íŒ¨í•˜ë©´ ìœˆë„ìš° ìë£Œêµ¬ì¡° ë°˜í™˜
         FreeWindow( pstWindow->stLink.qwID );
         return WINDOW_INVALIDID;
     }
 
-    // ÀÌº¥Æ® Å¥¸¦ ÃÊ±âÈ­
+    // ì´ë²¤íŠ¸ íë¥¼ ì´ˆê¸°í™”
     InitializeQueue( &( pstWindow->stEventQueue ), pstWindow->pstEventBuffer,
             EVENTQUEUE_WINDOWMAXCOUNT, sizeof( EVENT ) );
 
-    // À©µµ¿ì¸¦ »ı¼ºÇÑ ÅÂ½ºÅ©ÀÇ ID¸¦ ÀúÀå
+    // ìœˆë„ìš°ë¥¼ ìƒì„±í•œ íƒœìŠ¤í¬ì˜ IDë¥¼ ì €ì¥
     pstTask = GetRunningTask( GetAPICID() );
     pstWindow->qwTaskID =  pstTask->stLink.qwID;
 
-    // À©µµ¿ì ¼Ó¼º ¼³Á¤
+    // ìœˆë„ìš° ì†ì„± ì„¤ì •
     pstWindow->dwFlags = dwFlags;
 
-    // À©µµ¿ì ¹è°æ ±×¸®±â
+    // ìœˆë„ìš° ë°°ê²½ ê·¸ë¦¬ê¸°
     DrawWindowBackground( pstWindow->stLink.qwID );
 
-    // À©µµ¿ì Å×µÎ¸® ±×¸®±â
+    // ìœˆë„ìš° í…Œë‘ë¦¬ ê·¸ë¦¬ê¸°
     if( dwFlags & WINDOW_FLAGS_DRAWFRAME )
     {
         DrawWindowFrame( pstWindow->stLink.qwID );
     }
 
-    // À©µµ¿ì Á¦¸ñ Ç¥½ÃÁÙ ±×¸®±â
+    // ìœˆë„ìš° ì œëª© í‘œì‹œì¤„ ê·¸ë¦¬ê¸°
     if( dwFlags & WINDOW_FLAGS_DRAWTITLE )
     {
         DrawWindowTitle( pstWindow->stLink.qwID, pcTitle, TRUE );
     }
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Lock( &( gs_stWindowManager.stLock ) );
 
-    // ÇöÀç ÃÖ»óÀ§¿¡ ÀÖ´Â À©µµ¿ì¸¦ ¹İÈ¯
+    // í˜„ì¬ ìµœìƒìœ„ì— ìˆëŠ” ìœˆë„ìš°ë¥¼ ë°˜í™˜
     qwActiveWindowID = GetTopWindowID();
     
-    // À©µµ¿ì ¸®½ºÆ®ÀÇ °¡Àå ¾Õ¿¡ Ãß°¡ÇÏ¿© ÃÖ»óÀ§ À©µµ¿ì·Î ¼³Á¤
+    // ìœˆë„ìš° ë¦¬ìŠ¤íŠ¸ì˜ ê°€ì¥ ì•ì— ì¶”ê°€í•˜ì—¬ ìµœìƒìœ„ ìœˆë„ìš°ë¡œ ì„¤ì •
     AddListToHeader( &gs_stWindowManager.stWindowList, pstWindow );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( gs_stWindowManager.stLock ) );
 
     //--------------------------------------------------------------------------
-    // À©µµ¿ì ÀÌº¥Æ® Àü¼Û
+    // ìœˆë„ìš° ì´ë²¤íŠ¸ ì „ì†¡
     //--------------------------------------------------------------------------
-    // À©µµ¿ì ¿µ¿ª¸¸Å­ È­¸é¿¡ ¾÷µ¥ÀÌÆ®ÇÏ°í ¼±ÅÃµÇ¾ú´Ù´Â ÀÌº¥Æ®¸¦ Àü¼Û
+    // ìœˆë„ìš° ì˜ì—­ë§Œí¼ í™”ë©´ì— ì—…ë°ì´íŠ¸í•˜ê³  ì„ íƒë˜ì—ˆë‹¤ëŠ” ì´ë²¤íŠ¸ë¥¼ ì „ì†¡
     UpdateScreenByID( pstWindow->stLink.qwID );
     SetWindowEvent( pstWindow->stLink.qwID, EVENT_WINDOW_SELECT, &stEvent );
     SendEventToWindow( pstWindow->stLink.qwID, &stEvent );
     
-    // ÀÌÀü¿¡ ÃÖ»óÀ§ À©µµ¿ì°¡ ¹è°æ À©µµ¿ì°¡ ¾Æ´Ï¸é ÀÌÀü ÃÖ»óÀ§ À©µµ¿ìÀÇ Á¦¸ñ Ç¥½ÃÁÙÀ»
-    // ¼±ÅÃµÇÁö ¾ÊÀº °ÍÀ¸·Î ¾÷µ¥ÀÌÆ®ÇÏ°í ¼±ÅÃ ÇØÁ¦µÇ¾ú´Ù´Â ÀÌº¥Æ®¸¦ Àü¼Û
+    // ì´ì „ì— ìµœìƒìœ„ ìœˆë„ìš°ê°€ ë°°ê²½ ìœˆë„ìš°ê°€ ì•„ë‹ˆë©´ ì´ì „ ìµœìƒìœ„ ìœˆë„ìš°ì˜ ì œëª© í‘œì‹œì¤„ì„
+    // ì„ íƒë˜ì§€ ì•Šì€ ê²ƒìœ¼ë¡œ ì—…ë°ì´íŠ¸í•˜ê³  ì„ íƒ í•´ì œë˜ì—ˆë‹¤ëŠ” ì´ë²¤íŠ¸ë¥¼ ì „ì†¡
     if( qwActiveWindowID != gs_stWindowManager.qwBackgoundWindowID )
     {
         UpdateWindowTitle( qwActiveWindowID, FALSE );
@@ -380,8 +456,8 @@ QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
 }
 
 /**
- *  À©µµ¿ì¸¦ »èÁ¦
- *      À©µµ¿ì ¼±ÅÃ ÀÌº¥Æ®µµ °°ÀÌ Àü¼Û
+ *  ìœˆë„ìš°ë¥¼ ì‚­ì œ
+ *      ìœˆë„ìš° ì„ íƒ ì´ë²¤íŠ¸ë„ ê°™ì´ ì „ì†¡
  */
 BOOL DeleteWindow( QWORD qwWindowID )
 {
@@ -391,25 +467,25 @@ BOOL DeleteWindow( QWORD qwWindowID )
     BOOL bActiveWindow;
     EVENT stEvent;
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Lock( &( gs_stWindowManager.stLock ) );
     
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         Unlock( &( gs_stWindowManager.stLock ) );
         return FALSE;
     }
 
-    // À©µµ¿ì¸¦ »èÁ¦ÇÏ±â Àü¿¡ ¿µ¿ªÀ» ÀúÀåÇØµÒ
+    // ìœˆë„ìš°ë¥¼ ì‚­ì œí•˜ê¸° ì „ì— ì˜ì—­ì„ ì €ì¥í•´ë‘ 
     MemCpy( &stArea, &( pstWindow->stArea ), sizeof( RECT ) );
 
-    // À©µµ¿ì ¸®½ºÆ®¿¡¼­ ¸¶Áö¸· À©µµ¿ì, Áï ÃÖ»óÀ§ À©µµ¿ì¸¦ ¹İÈ¯
+    // ìœˆë„ìš° ë¦¬ìŠ¤íŠ¸ì—ì„œ ë§ˆì§€ë§‰ ìœˆë„ìš°, ì¦‰ ìµœìƒìœ„ ìœˆë„ìš°ë¥¼ ë°˜í™˜
     qwActiveWindowID = GetTopWindowID();
 
-    // ÃÖ»óÀ§ À©µµ¿ì°¡ Áö¿öÁö´Â °æ¿ì ÇÃ·¡±×¸¦ ¼³Á¤
+    // ìµœìƒìœ„ ìœˆë„ìš°ê°€ ì§€ì›Œì§€ëŠ” ê²½ìš° í”Œë˜ê·¸ë¥¼ ì„¤ì •
     if( qwActiveWindowID == qwWindowID )
     {
         bActiveWindow = TRUE;
@@ -419,48 +495,48 @@ BOOL DeleteWindow( QWORD qwWindowID )
         bActiveWindow = FALSE;
     }
     
-    // À©µµ¿ì ¸®½ºÆ®¿¡¼­ À©µµ¿ì »èÁ¦
+    // ìœˆë„ìš° ë¦¬ìŠ¤íŠ¸ì—ì„œ ìœˆë„ìš° ì‚­ì œ
     if( RemoveList( &( gs_stWindowManager.stWindowList ), qwWindowID ) == NULL )
     {
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         Unlock( &( pstWindow->stLock ) );
         Unlock( &( gs_stWindowManager.stLock ) );
         return FALSE;
     }
 
     //--------------------------------------------------------------------------
-    // À©µµ¿ì È­¸é ¹öÆÛ¿Í ÀÌº¥Æ® Å¥ ¹öÆÛ¸¦ ¹İÈ¯
+    // ìœˆë„ìš° í™”ë©´ ë²„í¼ì™€ ì´ë²¤íŠ¸ í ë²„í¼ë¥¼ ë°˜í™˜
     //--------------------------------------------------------------------------
-    // À©µµ¿ì È­¸é ¹öÆÛ¸¦ ¹İÈ¯
+    // ìœˆë„ìš° í™”ë©´ ë²„í¼ë¥¼ ë°˜í™˜
     FreeMemory( pstWindow->pstWindowBuffer );
     pstWindow->pstWindowBuffer = NULL;
     
-    // À©µµ¿ì ÀÌº¥Æ® Å¥ ¹öÆÛ¸¦ ¹İÈ¯
+    // ìœˆë„ìš° ì´ë²¤íŠ¸ í ë²„í¼ë¥¼ ë°˜í™˜
     FreeMemory( pstWindow->pstEventBuffer );
     pstWindow->pstEventBuffer = NULL;
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( pstWindow->stLock ) );
 
-    // À©µµ¿ì ÀÚ·á±¸Á¶¸¦ ¹İÈ¯
+    // ìœˆë„ìš° ìë£Œêµ¬ì¡°ë¥¼ ë°˜í™˜
     FreeWindow( qwWindowID );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( gs_stWindowManager.stLock ) );
 
-    // »èÁ¦µÇ±â Àü¿¡ À©µµ¿ì°¡ ÀÖ´ø ¿µ¿ªÀ» È­¸é¿¡ ´Ù½Ã ¾÷µ¥ÀÌÆ®
+    // ì‚­ì œë˜ê¸° ì „ì— ìœˆë„ìš°ê°€ ìˆë˜ ì˜ì—­ì„ í™”ë©´ì— ë‹¤ì‹œ ì—…ë°ì´íŠ¸
     UpdateScreenByScreenArea( &stArea );
     
     //--------------------------------------------------------------------------
-    // ÃÖ»óÀ§ À©µµ¿ì°¡ Áö¿öÁ³´Ù¸é ÇöÀç ¸®½ºÆ®¿¡¼­ ÃÖ»óÀ§¿¡ ÀÖ´Â À©µµ¿ì¸¦ È°¼ºÈ­ÇÏ°í
-    // ¼±ÅÃµÇ¾ú´Ù´Â À©µµ¿ì ÀÌº¥Æ®¸¦ Àü¼Û
+    // ìµœìƒìœ„ ìœˆë„ìš°ê°€ ì§€ì›Œì¡Œë‹¤ë©´ í˜„ì¬ ë¦¬ìŠ¤íŠ¸ì—ì„œ ìµœìƒìœ„ì— ìˆëŠ” ìœˆë„ìš°ë¥¼ í™œì„±í™”í•˜ê³ 
+    // ì„ íƒë˜ì—ˆë‹¤ëŠ” ìœˆë„ìš° ì´ë²¤íŠ¸ë¥¼ ì „ì†¡
     //--------------------------------------------------------------------------
     if( bActiveWindow == TRUE )
     {
-        // À©µµ¿ì ¸®½ºÆ®¿¡¼­ ¸¶Áö¸· À©µµ¿ì, Áï ÃÖ»óÀ§ À©µµ¿ì¸¦ ¹İÈ¯
+        // ìœˆë„ìš° ë¦¬ìŠ¤íŠ¸ì—ì„œ ë§ˆì§€ë§‰ ìœˆë„ìš°, ì¦‰ ìµœìƒìœ„ ìœˆë„ìš°ë¥¼ ë°˜í™˜
         qwActiveWindowID = GetTopWindowID();
         
-        // ÃÖ»óÀ§ À©µµ¿ìÀÇ Á¦¸ñ Ç¥½ÃÁÙÀ» È°¼ºÈ­µÈ »óÅÂ·Î Ç¥½Ã
+        // ìµœìƒìœ„ ìœˆë„ìš°ì˜ ì œëª© í‘œì‹œì¤„ì„ í™œì„±í™”ëœ ìƒíƒœë¡œ í‘œì‹œ
         if( qwActiveWindowID != WINDOW_INVALIDID )
         {
             UpdateWindowTitle( qwActiveWindowID, TRUE );
@@ -473,53 +549,53 @@ BOOL DeleteWindow( QWORD qwWindowID )
 }
 
 /**
- *  ÅÂ½ºÅ© ID°¡ ÀÏÄ¡ÇÏ´Â ¸ğµç À©µµ¿ì¸¦ »èÁ¦
+ *  íƒœìŠ¤í¬ IDê°€ ì¼ì¹˜í•˜ëŠ” ëª¨ë“  ìœˆë„ìš°ë¥¼ ì‚­ì œ
  */
 BOOL DeleteAllWindowInTaskID( QWORD qwTaskID )
 {
     WINDOW* pstWindow;
     WINDOW* pstNextWindow;
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Lock( &( gs_stWindowManager.stLock ) );
 
-    // ¸®½ºÆ®¿¡¼­ Ã¹ ¹øÂ° À©µµ¿ì¸¦ ¹İÈ¯
+    // ë¦¬ìŠ¤íŠ¸ì—ì„œ ì²« ë²ˆì§¸ ìœˆë„ìš°ë¥¼ ë°˜í™˜
     pstWindow = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
     while( pstWindow != NULL )
     {
-        // ´ÙÀ½ À©µµ¿ì¸¦ ¹Ì¸® ±¸ÇÔ
+        // ë‹¤ìŒ ìœˆë„ìš°ë¥¼ ë¯¸ë¦¬ êµ¬í•¨
         pstNextWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ),
                 pstWindow );
 
-        // ¹è°æ À©µµ¿ì°¡ ¾Æ´Ï°í ÅÂ½ºÅ© ID°¡ ÀÏÄ¡ÇÏ¸é À©µµ¿ì »èÁ¦
+        // ë°°ê²½ ìœˆë„ìš°ê°€ ì•„ë‹ˆê³  íƒœìŠ¤í¬ IDê°€ ì¼ì¹˜í•˜ë©´ ìœˆë„ìš° ì‚­ì œ
         if( ( pstWindow->stLink.qwID != gs_stWindowManager.qwBackgoundWindowID ) &&
             ( pstWindow->qwTaskID == qwTaskID ) )
         {
             DeleteWindow( pstWindow->stLink.qwID );
         }
 
-        // ¹Ì¸® ±¸ÇØµĞ ´ÙÀ½ À©µµ¿ìÀÇ °ªÀ» ¼³Á¤
+        // ë¯¸ë¦¬ êµ¬í•´ë‘” ë‹¤ìŒ ìœˆë„ìš°ì˜ ê°’ì„ ì„¤ì •
         pstWindow = pstNextWindow;
     }
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( gs_stWindowManager.stLock ) );
 }
 
 /**
- *  À©µµ¿ì ID·Î À©µµ¿ì Æ÷ÀÎÅÍ¸¦ ¹İÈ¯
+ *  ìœˆë„ìš° IDë¡œ ìœˆë„ìš° í¬ì¸í„°ë¥¼ ë°˜í™˜
  */
 WINDOW* GetWindow( QWORD qwWindowID )
 {
     WINDOW* pstWindow;
 
-    // À©µµ¿ì IDÀÇ À¯È¿ ¹üÀ§ °Ë»ç
+    // ìœˆë„ìš° IDì˜ ìœ íš¨ ë²”ìœ„ ê²€ì‚¬
     if( GETWINDOWOFFSET( qwWindowID ) >= WINDOW_MAXCOUNT )
     {
         return NULL;
     }
 
-    // ID·Î À©µµ¿ì Æ÷ÀÎÅÍ¸¦ Ã£Àº µÚ ID°¡ ÀÏÄ¡ÇÏ¸é ¹İÈ¯
+    // IDë¡œ ìœˆë„ìš° í¬ì¸í„°ë¥¼ ì°¾ì€ ë’¤ IDê°€ ì¼ì¹˜í•˜ë©´ ë°˜í™˜
     pstWindow = &gs_stWindowPoolManager.pstStartAddress[ GETWINDOWOFFSET( qwWindowID )];
     if( pstWindow->stLink.qwID == qwWindowID )
     {
@@ -530,29 +606,29 @@ WINDOW* GetWindow( QWORD qwWindowID )
 }
 
 /**
- *  À©µµ¿ì ID·Î À©µµ¿ì Æ÷ÀÎÅÍ¸¦ Ã£¾Æ À©µµ¿ì ¹ÂÅØ½º¸¦ Àá±Ù µÚ ¹İÈ¯
+ *  ìœˆë„ìš° IDë¡œ ìœˆë„ìš° í¬ì¸í„°ë¥¼ ì°¾ì•„ ìœˆë„ìš° ë®¤í…ìŠ¤ë¥¼ ì ê·¼ ë’¤ ë°˜í™˜
  */
 WINDOW* GetWindowWithWindowLock( QWORD qwWindowID )
 {
     WINDOW* pstWindow;
     BOOL bResult;
 
-    // À©µµ¿ì¸¦ °Ë»ö
+    // ìœˆë„ìš°ë¥¼ ê²€ìƒ‰
     pstWindow = GetWindow( qwWindowID );
     if( pstWindow == NULL )
     {
         return NULL;
     }
     
-    // µ¿±âÈ­ Ã³¸®ÇÑ µÚ ´Ù½Ã À©µµ¿ì ID·Î À©µµ¿ì °Ë»ö
+    // ë™ê¸°í™” ì²˜ë¦¬í•œ ë’¤ ë‹¤ì‹œ ìœˆë„ìš° IDë¡œ ìœˆë„ìš° ê²€ìƒ‰
     Lock( &(pstWindow->stLock ) );
-    // À©µµ¿ì µ¿±âÈ­¸¦ ÇÑ µÚ¿¡ À©µµ¿ì ID·Î À©µµ¿ì¸¦ °Ë»öÇÒ ¼ö ¾ø´Ù¸é µµÁß¿¡ À©µµ¿ì°¡
-    // ¹Ù²ï °ÍÀÌ¹Ç·Î NULL ¹İÈ¯
+    // ìœˆë„ìš° ë™ê¸°í™”ë¥¼ í•œ ë’¤ì— ìœˆë„ìš° IDë¡œ ìœˆë„ìš°ë¥¼ ê²€ìƒ‰í•  ìˆ˜ ì—†ë‹¤ë©´ ë„ì¤‘ì— ìœˆë„ìš°ê°€
+    // ë°”ë€ ê²ƒì´ë¯€ë¡œ NULL ë°˜í™˜
     pstWindow = GetWindow( qwWindowID );
     if( ( pstWindow == NULL ) || ( pstWindow->pstEventBuffer == NULL ) ||
         ( pstWindow->pstWindowBuffer == NULL ) )                
     {
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         Unlock( &(pstWindow->stLock ) );
         return NULL;
     }
@@ -561,21 +637,21 @@ WINDOW* GetWindowWithWindowLock( QWORD qwWindowID )
 }
 
 /**
- *  À©µµ¿ì¸¦ È­¸é¿¡ ³ªÅ¸³»°Å³ª ¼û±è
+ *  ìœˆë„ìš°ë¥¼ í™”ë©´ì— ë‚˜íƒ€ë‚´ê±°ë‚˜ ìˆ¨ê¹€
  */
 BOOL ShowWindow( QWORD qwWindowID, BOOL bShow )
 {
     WINDOW* pstWindow;
     RECT stWindowArea;
 
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
     
-    // À©µµ¿ì ¼Ó¼º ¼³Á¤
+    // ìœˆë„ìš° ì†ì„± ì„¤ì •
     if( bShow == TRUE )
     {
         pstWindow->dwFlags |= WINDOW_FLAGS_SHOW;
@@ -585,10 +661,10 @@ BOOL ShowWindow( QWORD qwWindowID, BOOL bShow )
         pstWindow->dwFlags &= ~WINDOW_FLAGS_SHOW;
     }
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( pstWindow->stLock ) );
     
-    // À©µµ¿ì°¡ ÀÖ´ø ¿µ¿ªÀ» ´Ù½Ã ¾÷µ¥ÀÌÆ®ÇÔÀ¸·Î½á À©µµ¿ì¸¦ ³ªÅ¸³»°Å³ª ¼û±è
+    // ìœˆë„ìš°ê°€ ìˆë˜ ì˜ì—­ì„ ë‹¤ì‹œ ì—…ë°ì´íŠ¸í•¨ìœ¼ë¡œì¨ ìœˆë„ìš°ë¥¼ ë‚˜íƒ€ë‚´ê±°ë‚˜ ìˆ¨ê¹€
     if( bShow == TRUE )
     {
         UpdateScreenByID( qwWindowID );
@@ -602,8 +678,8 @@ BOOL ShowWindow( QWORD qwWindowID, BOOL bShow )
 }
 
 /**
- *  Æ¯Á¤ ¿µ¿ªÀ» Æ÷ÇÔÇÏ´Â À©µµ¿ì´Â ¸ğµÎ ±×¸²
- *      À©µµ¿ì ¸Å´ÏÀú°¡ È£ÃâÇÏ´Â ÇÔ¼ö, À¯Àú´Â kUpdateScreen()·ù ÇÔ¼ö¸¦ »ç¿ë
+ *  íŠ¹ì • ì˜ì—­ì„ í¬í•¨í•˜ëŠ” ìœˆë„ìš°ëŠ” ëª¨ë‘ ê·¸ë¦¼
+ *      ìœˆë„ìš° ë§¤ë‹ˆì €ê°€ í˜¸ì¶œí•˜ëŠ” í•¨ìˆ˜, ìœ ì €ëŠ” kUpdateScreen()ë¥˜ í•¨ìˆ˜ë¥¼ ì‚¬ìš©
  */
 BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
 {
@@ -620,7 +696,7 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
     int iMinAreaIndex;
     int i;
 
-    // È­¸é ¿µ¿ª°ú °ãÄ¡´Â ¿µ¿ªÀÌ ¾øÀ¸¸é ±×¸± ÇÊ¿ä°¡ ¾øÀ½
+    // í™”ë©´ ì˜ì—­ê³¼ ê²¹ì¹˜ëŠ” ì˜ì—­ì´ ì—†ìœ¼ë©´ ê·¸ë¦´ í•„ìš”ê°€ ì—†ìŒ
     if( GetOverlappedRectangle( &( gs_stWindowManager.stScreenArea ), pstArea,
             &stOverlappedArea ) == FALSE )
     {
@@ -628,40 +704,40 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
     }
 
     //--------------------------------------------------------------------------
-    // Z ¼ø¼­ÀÇ ÃÖ»óÀ§, Áï À©µµ¿ì ¸®½ºÆ®ÀÇ Ã¹ ¹øÂ°ºÎÅÍ ¸¶Áö¸·±îÁö ·çÇÁ¸¦ µ¹¸é¼­ 
-    // ¾÷µ¥ÀÌÆ®ÇÒ ¿µ¿ª°ú °ãÄ¡´Â À©µµ¿ì¸¦ Ã£¾Æ ºñµğ¿À ¸Ş¸ğ¸®·Î Àü¼Û
+    // Z ìˆœì„œì˜ ìµœìƒìœ„, ì¦‰ ìœˆë„ìš° ë¦¬ìŠ¤íŠ¸ì˜ ì²« ë²ˆì§¸ë¶€í„° ë§ˆì§€ë§‰ê¹Œì§€ ë£¨í”„ë¥¼ ëŒë©´ì„œ 
+    // ì—…ë°ì´íŠ¸í•  ì˜ì—­ê³¼ ê²¹ì¹˜ëŠ” ìœˆë„ìš°ë¥¼ ì°¾ì•„ ë¹„ë””ì˜¤ ë©”ëª¨ë¦¬ë¡œ ì „ì†¡
     //--------------------------------------------------------------------------
-    // È­¸é¿¡ ¾÷µ¥ÀÌÆ®ÇÒ ¿µ¿ªÀ» ±â·ÏÇÒ °ø°£À» ÃÊ±âÈ­
+    // í™”ë©´ì— ì—…ë°ì´íŠ¸í•  ì˜ì—­ì„ ê¸°ë¡í•  ê³µê°„ì„ ì´ˆê¸°í™”
     MemSet( viLargestOverlappedAreaSize, 0, sizeof( viLargestOverlappedAreaSize ) );
     MemSet( vstLargestOverlappedArea, 0, sizeof( vstLargestOverlappedArea ) );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Lock( &( gs_stWindowManager.stLock ) );
 
-    // È­¸é¿¡ ¾÷µ¥ÀÌÆ®ÇÒ ¿µ¿ªÀ» ÀúÀåÇÏ´Â ºñÆ®¸ÊÀ» »ı¼º
+    // í™”ë©´ì— ì—…ë°ì´íŠ¸í•  ì˜ì—­ì„ ì €ì¥í•˜ëŠ” ë¹„íŠ¸ë§µì„ ìƒì„±
     CreateDrawBitmap( &stOverlappedArea, &stDrawBitmap );
 
-    // ÇöÀç À©µµ¿ì ¸®½ºÆ®´Â Z ¼ø¼­¿¡ µû¶ó¼­ Á¤·Ä µÇ¾î ÀÖÀ¸¹Ç·Î, À©µµ¿ì ¸®½ºÆ®¸¦ Ã³À½ºÎÅÍ
-    // µû¶ó°¡¸é¼­ ¾÷µ¥ÀÌÆ®ÇÒ ¿µ¿ªÀ» Æ÷ÇÔÇÏ´Â À©µµ¿ì¸¦ Ã£¾Æ ¾Æ·¡·Î ³»·Á°¡¸ç È­¸é¿¡ Àü¼Û
+    // í˜„ì¬ ìœˆë„ìš° ë¦¬ìŠ¤íŠ¸ëŠ” Z ìˆœì„œì— ë”°ë¼ì„œ ì •ë ¬ ë˜ì–´ ìˆìœ¼ë¯€ë¡œ, ìœˆë„ìš° ë¦¬ìŠ¤íŠ¸ë¥¼ ì²˜ìŒë¶€í„°
+    // ë”°ë¼ê°€ë©´ì„œ ì—…ë°ì´íŠ¸í•  ì˜ì—­ì„ í¬í•¨í•˜ëŠ” ìœˆë„ìš°ë¥¼ ì°¾ì•„ ì•„ë˜ë¡œ ë‚´ë ¤ê°€ë©° í™”ë©´ì— ì „ì†¡
     pstWindow = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
     while( pstWindow != NULL )
     {
-        // À©µµ¿ì¸¦ È­¸é¿¡ ³ªÅ¸³»´Â ¿É¼ÇÀÌ ¼³Á¤µÇ¾îÀÖÀ¸¸ç,
-        // ¾÷µ¥ÀÌÆ®ÇÒ ºÎºĞ°ú À©µµ¿ì°¡ Â÷ÁöÇÏ´Â ¿µ¿ªÀÌ °ãÄ¡¸é °ãÄ¡´Â ¸¸Å­À» È­¸é¿¡ Àü¼Û
+        // ìœˆë„ìš°ë¥¼ í™”ë©´ì— ë‚˜íƒ€ë‚´ëŠ” ì˜µì…˜ì´ ì„¤ì •ë˜ì–´ìˆìœ¼ë©°,
+        // ì—…ë°ì´íŠ¸í•  ë¶€ë¶„ê³¼ ìœˆë„ìš°ê°€ ì°¨ì§€í•˜ëŠ” ì˜ì—­ì´ ê²¹ì¹˜ë©´ ê²¹ì¹˜ëŠ” ë§Œí¼ì„ í™”ë©´ì— ì „ì†¡
         if( ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) &&
             ( GetOverlappedRectangle( &( pstWindow->stArea ), &stOverlappedArea,
                                        &stTempOverlappedArea ) == TRUE ) )
         {
-            // À©µµ¿ì¿Í °ãÄ¡´Â ¿µ¿ªÀÇ ³ĞÀÌ¸¦ °è»ê
+            // ìœˆë„ìš°ì™€ ê²¹ì¹˜ëŠ” ì˜ì—­ì˜ ë„“ì´ë¥¼ ê³„ì‚°
             iTempOverlappedAreaSize = GetRectangleWidth( &stTempOverlappedArea ) * 
                 GetRectangleHeight( &stTempOverlappedArea );
             
-            // ÀÌÀü¿¡ ±â·ÏÇÑ À©µµ¿ì ¾÷µ¥ÀÌÆ® ¿µ¿ªÀ» °Ë»öÇÏ¿© ÀÌÀü ¿µ¿ª¿¡ Æ÷ÇÔµÇ´ÂÁö È®ÀÎ
+            // ì´ì „ì— ê¸°ë¡í•œ ìœˆë„ìš° ì—…ë°ì´íŠ¸ ì˜ì—­ì„ ê²€ìƒ‰í•˜ì—¬ ì´ì „ ì˜ì—­ì— í¬í•¨ë˜ëŠ”ì§€ í™•ì¸
             for( i = 0 ; i < WINDOW_OVERLAPPEDAREALOGMAXCOUNT ; i++ )
             {
-                // °ãÄ¡´Â ¿µ¿ªÀ» ÀÌÀü¿¡ ÀúÀåÇÑ ¿µ¿ª°ú ºñ±³ÇÏ¿© È­¸éÀ» ¾÷µ¥ÀÌÆ®ÇÒÁö 
-                // ¿©ºÎ¸¦ °áÁ¤
-                // ÀÌÀü¿¡ ¾÷µ¥ÀÌÆ®ÇÑ ¿µ¿ª Áß¿¡¼­ Å« ¿µ¿ª¿¡ Æ÷ÇÔµÇ¸é ¾÷µ¥ÀÌÆ®ÇÏÁö ¾ÊÀ½
+                // ê²¹ì¹˜ëŠ” ì˜ì—­ì„ ì´ì „ì— ì €ì¥í•œ ì˜ì—­ê³¼ ë¹„êµí•˜ì—¬ í™”ë©´ì„ ì—…ë°ì´íŠ¸í• ì§€ 
+                // ì—¬ë¶€ë¥¼ ê²°ì •
+                // ì´ì „ì— ì—…ë°ì´íŠ¸í•œ ì˜ì—­ ì¤‘ì—ì„œ í° ì˜ì—­ì— í¬í•¨ë˜ë©´ ì—…ë°ì´íŠ¸í•˜ì§€ ì•ŠìŒ
                 if( ( iTempOverlappedAreaSize <= viLargestOverlappedAreaSize[ i ] ) &&
                     ( IsInRectangle( &( vstLargestOverlappedArea[ i ] ), 
                       stTempOverlappedArea.iX1, stTempOverlappedArea.iY1 ) == TRUE ) &&
@@ -672,18 +748,18 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
                 }
             }
             
-            // ÀÏÄ¡ÇÏ´Â ¾÷µ¥ÀÌÆ® ¿µ¿ªÀ» Ã£¾Ò´Ù¸é ÀÌÀü¿¡ ¾÷µ¥ÀÌÆ® µÇ¾ú´Ù´Â ¶æÀÌ¹Ç·Î
-            // ´ÙÀ½ À©µµ¿ì·Î ÀÌµ¿        
+            // ì¼ì¹˜í•˜ëŠ” ì—…ë°ì´íŠ¸ ì˜ì—­ì„ ì°¾ì•˜ë‹¤ë©´ ì´ì „ì— ì—…ë°ì´íŠ¸ ë˜ì—ˆë‹¤ëŠ” ëœ»ì´ë¯€ë¡œ
+            // ë‹¤ìŒ ìœˆë„ìš°ë¡œ ì´ë™        
             if( i < WINDOW_OVERLAPPEDAREALOGMAXCOUNT )
             {
-                // ´ÙÀ½ À©µµ¿ì¸¦ Ã£À½
+                // ë‹¤ìŒ ìœˆë„ìš°ë¥¼ ì°¾ìŒ
                 pstWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ),
                         pstWindow );
                 continue;
             }           
             
-            // ÇöÀç ¿µ¿ªÀÌ ÀÌÀü¿¡ ¾÷µ¥ÀÌÆ®Çß´ø °¡Àå Å« ¿µ¿ª°ú ¿ÏÀüÈ÷ Æ÷ÇÔµÇÁö ¾Ê´Â´Ù¸é
-            // ³ĞÀÌ¸¦ ºñ±³ÇØ¼­ ÀÌÀü¿¡ ¾÷µ¥ÀÌÆ®ÇÑ ¿µ¿ª Áß °¡Àå ÀÛÀº ¿µ¿ªÀ» °Ë»ö
+            // í˜„ì¬ ì˜ì—­ì´ ì´ì „ì— ì—…ë°ì´íŠ¸í–ˆë˜ ê°€ì¥ í° ì˜ì—­ê³¼ ì™„ì „íˆ í¬í•¨ë˜ì§€ ì•ŠëŠ”ë‹¤ë©´
+            // ë„“ì´ë¥¼ ë¹„êµí•´ì„œ ì´ì „ì— ì—…ë°ì´íŠ¸í•œ ì˜ì—­ ì¤‘ ê°€ì¥ ì‘ì€ ì˜ì—­ì„ ê²€ìƒ‰
             iMinAreaSize = 0xFFFFFF;
             iMinAreaIndex = 0;
             for( i = 0 ; i < WINDOW_OVERLAPPEDAREALOGMAXCOUNT ; i++ )
@@ -695,8 +771,8 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
                 }
             }
             
-            // ÀúÀåµÈ ¿µ¿ª Áß¿¡ ÃÖ¼Ò Å©±âº¸´Ù ÇöÀç °ãÄ¡´Â ¿µ¿ªÀÇ ³ĞÀÌ°¡ Å©¸é ÇØ´ç À§Ä¡¸¦
-            // ±³Ã¼ÇÏ¿© ¿µ¿ª Å©±â ¼øÀ¸·Î 10°³¸¦ À¯Áö
+            // ì €ì¥ëœ ì˜ì—­ ì¤‘ì— ìµœì†Œ í¬ê¸°ë³´ë‹¤ í˜„ì¬ ê²¹ì¹˜ëŠ” ì˜ì—­ì˜ ë„“ì´ê°€ í¬ë©´ í•´ë‹¹ ìœ„ì¹˜ë¥¼
+            // êµì²´í•˜ì—¬ ì˜ì—­ í¬ê¸° ìˆœìœ¼ë¡œ 10ê°œë¥¼ ìœ ì§€
             if( iMinAreaSize < iTempOverlappedAreaSize )
             {
                 MemCpy( &( vstLargestOverlappedArea[ iMinAreaIndex ] ), 
@@ -704,49 +780,49 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
                 viLargestOverlappedAreaSize[ iMinAreaIndex ] = iTempOverlappedAreaSize;
             }
             
-            // µ¿±âÈ­ Ã³¸®
+            // ë™ê¸°í™” ì²˜ë¦¬
             Lock( &( pstWindow->stLock ) );
 
-            // À©µµ¿ì ID°¡ À¯È¿ÇÏ´Ù¸é ±× Àü±îÁö À©µµ¿ì´Â È­¸é¿¡ ±×¸®Áö ¾Ê°í 
-            // ¾÷µ¥ÀÌÆ® ºñÆ®¸Ê¸¸ ¾÷µ¥ÀÌÆ® ÇÑ °ÍÀ¸·Î º¯°æ
+            // ìœˆë„ìš° IDê°€ ìœ íš¨í•˜ë‹¤ë©´ ê·¸ ì „ê¹Œì§€ ìœˆë„ìš°ëŠ” í™”ë©´ì— ê·¸ë¦¬ì§€ ì•Šê³  
+            // ì—…ë°ì´íŠ¸ ë¹„íŠ¸ë§µë§Œ ì—…ë°ì´íŠ¸ í•œ ê²ƒìœ¼ë¡œ ë³€ê²½
             if( ( qwDrawWindowID != WINDOW_INVALIDID ) &&
                 ( qwDrawWindowID != pstWindow->stLink.qwID ) )
             {
-                // ºñÆ®¸Ê¸¸ ¾÷µ¥ÀÌÆ®
+                // ë¹„íŠ¸ë§µë§Œ ì—…ë°ì´íŠ¸
                 FillDrawBitmap( &stDrawBitmap, &( pstWindow->stArea ), FALSE );
             }
             else
             {
-                // À©µµ¿ì È­¸é ¹öÆÛ¸¦ ºñµğ¿À ¸Ş¸ğ¸®·Î Àü¼Û
+                // ìœˆë„ìš° í™”ë©´ ë²„í¼ë¥¼ ë¹„ë””ì˜¤ ë©”ëª¨ë¦¬ë¡œ ì „ì†¡
                 CopyWindowBufferToFrameBuffer( pstWindow, &stDrawBitmap );
             }
-            // µ¿±âÈ­ Ã³¸®
+            // ë™ê¸°í™” ì²˜ë¦¬
             Unlock( &( pstWindow->stLock ) );
         }
         
-        // ¸ğµç ¿µ¿ªÀÌ ´Ù ¾÷µ¥ÀÌÆ® µÇ¾úÀ¸¸é ´õ ÀÌ»ó ±×¸± ÇÊ¿ä ¾øÀ½
+        // ëª¨ë“  ì˜ì—­ì´ ë‹¤ ì—…ë°ì´íŠ¸ ë˜ì—ˆìœ¼ë©´ ë” ì´ìƒ ê·¸ë¦´ í•„ìš” ì—†ìŒ
         if( IsDrawBitmapAllOff( &stDrawBitmap ) == TRUE )
         {
             break;
         }
         
-        // ´ÙÀ½ À©µµ¿ì¸¦ Ã£À½
+        // ë‹¤ìŒ ìœˆë„ìš°ë¥¼ ì°¾ìŒ
         pstWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ),
                 pstWindow );
     }
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( gs_stWindowManager.stLock ) );
 
     //--------------------------------------------------------------------------
-    // ¸¶¿ì½º Ä¿¼­ ¿µ¿ªÀÌ Æ÷ÇÔµÇ¸é ¸¶¿ì½º Ä¿¼­µµ °°ÀÌ ±×¸²
+    // ë§ˆìš°ìŠ¤ ì»¤ì„œ ì˜ì—­ì´ í¬í•¨ë˜ë©´ ë§ˆìš°ìŠ¤ ì»¤ì„œë„ ê°™ì´ ê·¸ë¦¼
     //--------------------------------------------------------------------------
-    // ¸¶¿ì½º ¿µ¿ªÀ» RECT ÀÚ·á±¸Á¶¿¡ ¼³Á¤
+    // ë§ˆìš°ìŠ¤ ì˜ì—­ì„ RECT ìë£Œêµ¬ì¡°ì— ì„¤ì •
     SetRectangleData( gs_stWindowManager.iMouseX, gs_stWindowManager.iMouseY,
             gs_stWindowManager.iMouseX + MOUSE_CURSOR_WIDTH,
             gs_stWindowManager.iMouseY + MOUSE_CURSOR_HEIGHT, &stCursorArea );
     
-    // °ãÄ¡´ÂÁö È®ÀÎÇÏ¿© °ãÄ£´Ù¸é ¸¶¿ì½º Ä¿¼­µµ ±×¸²
+    // ê²¹ì¹˜ëŠ”ì§€ í™•ì¸í•˜ì—¬ ê²¹ì¹œë‹¤ë©´ ë§ˆìš°ìŠ¤ ì»¤ì„œë„ ê·¸ë¦¼
     if( IsRectangleOverlapped( &stOverlappedArea, &stCursorArea ) == TRUE )
     {
         DrawCursor( gs_stWindowManager.iMouseX, gs_stWindowManager.iMouseY );
@@ -754,7 +830,7 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
 }
 
 /**
- *  À©µµ¿ì È­¸é ¹öÆÛÀÇ ÀÏºÎ ¶Ç´Â ÀüÃ¼¸¦ ÇÁ·¹ÀÓ ¹öÆÛ·Î º¹»ç
+ *  ìœˆë„ìš° í™”ë©´ ë²„í¼ì˜ ì¼ë¶€ ë˜ëŠ” ì „ì²´ë¥¼ í”„ë ˆì„ ë²„í¼ë¡œ ë³µì‚¬
  */
 static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
         DRAWBITMAP* pstDrawBitmap )
@@ -776,62 +852,167 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
     int iLastBitOffset;
     int iBulkCount;
 
-    // Àü¼ÛÇØ¾ß ÇÏ´Â ¿µ¿ª°ú È­¸é ¿µ¿ªÀÌ °ãÄ¡´Â ºÎºĞÀ» ÀÓ½Ã·Î °è»ê
+    // ì „ì†¡í•´ì•¼ í•˜ëŠ” ì˜ì—­ê³¼ í™”ë©´ ì˜ì—­ì´ ê²¹ì¹˜ëŠ” ë¶€ë¶„ì„ ì„ì‹œë¡œ ê³„ì‚°
     if( GetOverlappedRectangle( &( gs_stWindowManager.stScreenArea ), 
             &( pstDrawBitmap->stArea ), &stTempArea ) == FALSE )
     {
         return ;
     }
 
-    // À©µµ¿ì ¿µ¿ª°ú ÀÓ½Ã·Î °è»êÇÑ ¿µ¿ªÀÌ °ãÄ¡´Â ºÎºĞÀ» ´Ù½Ã °è»ê
-    // µÎ ¿µ¿ªÀÌ °ãÄ¡Áö ¾Ê´Â´Ù¸é ºñµğ¿À ¸Ş¸ğ¸®·Î Àü¼ÛÇÒ ÇÊ¿ä ¾øÀ½
+    // ìœˆë„ìš° ì˜ì—­ê³¼ ì„ì‹œë¡œ ê³„ì‚°í•œ ì˜ì—­ì´ ê²¹ì¹˜ëŠ” ë¶€ë¶„ì„ ë‹¤ì‹œ ê³„ì‚°
+    // ë‘ ì˜ì—­ì´ ê²¹ì¹˜ì§€ ì•ŠëŠ”ë‹¤ë©´ ë¹„ë””ì˜¤ ë©”ëª¨ë¦¬ë¡œ ì „ì†¡í•  í•„ìš” ì—†ìŒ
     if( GetOverlappedRectangle( &stTempArea, &( pstWindow->stArea ),
             &stOverlappedArea ) == FALSE )
     {
         return ;
     }
 
-    // °¢ ¿µ¿ªÀÇ ³Êºñ¿Í ³ôÀÌ¸¦ °è»ê
-    iScreenWidth = GetRectangleWidth( &( gs_stWindowManager.stScreenArea ) );
+    // ê° ì˜ì—­ì˜ ë„ˆë¹„ì™€ ë†’ì´ë¥¼ ê³„ì‚°
+    iScreenWidth = ( int ) gs_stWindowManager.dwPixelsPerScanLine;
     iWindowWidth = GetRectangleWidth( &( pstWindow->stArea ) );
     iOverlappedWidth = GetRectangleWidth( &stOverlappedArea );
     iOverlappedHeight = GetRectangleHeight( &stOverlappedArea );
 
     //--------------------------------------------------------------------------
-    // °ãÄ¡´Â ¿µ¿ªÀÇ ³ôÀÌ¸¸Å­ Ãâ·ÂÇÏ´Â ·çÇÁ¸¦ ¹İº¹
+    // UEFI GOP 32bpp TrueColor í”„ë ˆì„ë²„í¼ ê²½ë¡œ (BGRX8888 ì§ì ‘ ê³ ì† ë³µì‚¬ + ScanLine Stride ë°˜ì˜)
     //--------------------------------------------------------------------------
+    if( gs_stWindowManager.dwBitsPerPixel == 32 )
+    {
+        DWORD* pdwCurrentVideoMemoryAddress;
+        DWORD dwPixelFormat = gs_stWindowManager.dwPixelFormat;
+        int iPixel;
+
+        for( iOffsetY = 0 ; iOffsetY < iOverlappedHeight ; iOffsetY++ )
+        {
+            if( GetStartPositionInDrawBitmap( pstDrawBitmap, stOverlappedArea.iX1,
+                    stOverlappedArea.iY1 + iOffsetY, &iByteOffset, &iBitOffset ) == FALSE )
+            {
+                break ;
+            }
+
+            pdwCurrentVideoMemoryAddress = ( DWORD* ) gs_stWindowManager.qwVideoMemoryAddress +
+                ( QWORD )( stOverlappedArea.iY1 + iOffsetY ) * iScreenWidth +
+                stOverlappedArea.iX1;
+
+            pstCurrentWindowBufferAddress = pstWindow->pstWindowBuffer +
+                ( stOverlappedArea.iY1 - pstWindow->stArea.iY1 + iOffsetY ) * iWindowWidth +
+                ( stOverlappedArea.iX1 - pstWindow->stArea.iX1 );
+
+            for( iOffsetX = 0 ; iOffsetX < iOverlappedWidth ; )
+            {
+                if( ( pstDrawBitmap->pbBitmap[ iByteOffset ] == 0xFF ) &&
+                    ( iBitOffset == 0x00 ) &&
+                    ( ( iOverlappedWidth - iOffsetX ) >= 8 ) )
+                {
+                    for( iBulkCount = 0 ;
+                         ( iBulkCount < ( ( iOverlappedWidth - iOffsetX ) >> 3 ) ) ;
+                         iBulkCount++ )
+                    {
+                        if( pstDrawBitmap->pbBitmap[ iByteOffset + iBulkCount ] != 0xFF )
+                        {
+                            break;
+                        }
+                    }
+
+                    int iPixelCount = iBulkCount << 3;
+                    if( dwPixelFormat != UEFI_PIXELFORMAT_RGBX8888 )
+                    {
+                        // 32ë¹„íŠ¸ TrueColor ì§ì ‘ 64ë¹„íŠ¸ ë‹¨ìœ„ ë²Œí¬ ì „ì†¡ (ë³€í™˜ ì˜¤ë²„í—¤ë“œ 0)
+                        MemCpy( pdwCurrentVideoMemoryAddress, pstCurrentWindowBufferAddress,
+                                iPixelCount * ( int ) sizeof( DWORD ) );
+                    }
+                    else
+                    {
+                        for( iPixel = 0 ; iPixel < iPixelCount ; iPixel++ )
+                        {
+                            pdwCurrentVideoMemoryAddress[ iPixel ] =
+                                ConvertColorTo32Bit( pstCurrentWindowBufferAddress[ iPixel ], dwPixelFormat );
+                        }
+                    }
+
+                    pdwCurrentVideoMemoryAddress += iPixelCount;
+                    pstCurrentWindowBufferAddress += iPixelCount;
+                    MemSet( pstDrawBitmap->pbBitmap + iByteOffset, 0x00, iBulkCount );
+
+                    iOffsetX += iPixelCount;
+                    iByteOffset += iBulkCount;
+                    iBitOffset = 0;
+                }
+                else if( ( pstDrawBitmap->pbBitmap[ iByteOffset ] == 0x00 ) &&
+                    ( iBitOffset == 0x00 ) &&
+                    ( ( iOverlappedWidth - iOffsetX ) >= 8 ) )
+                {
+                    for( iBulkCount = 0 ;
+                         ( iBulkCount < ( ( iOverlappedWidth - iOffsetX ) >> 3 ) ) ;
+                         iBulkCount++ )
+                    {
+                        if( pstDrawBitmap->pbBitmap[ iByteOffset + iBulkCount ] != 0x00 )
+                        {
+                            break;
+                        }
+                    }
+
+                    pdwCurrentVideoMemoryAddress += iBulkCount << 3;
+                    pstCurrentWindowBufferAddress += iBulkCount << 3;
+
+                    iOffsetX += iBulkCount << 3;
+                    iByteOffset += iBulkCount;
+                    iBitOffset = 0;
+                }
+                else
+                {
+                    bTempBitmap = pstDrawBitmap->pbBitmap[ iByteOffset ];
+                    iLastBitOffset = MIN( 8, iOverlappedWidth - iOffsetX + iBitOffset );
+
+                    for( i = iBitOffset ; i < iLastBitOffset ; i++ )
+                    {
+                        if( bTempBitmap & ( 0x01 << i ) )
+                        {
+                            *pdwCurrentVideoMemoryAddress =
+                                ConvertColorTo32Bit( *pstCurrentWindowBufferAddress, dwPixelFormat );
+                            bTempBitmap &= ~( 0x01 << i );
+                        }
+
+                        pdwCurrentVideoMemoryAddress++;
+                        pstCurrentWindowBufferAddress++;
+                    }
+
+                    iOffsetX += ( iLastBitOffset - iBitOffset );
+                    pstDrawBitmap->pbBitmap[ iByteOffset ] = bTempBitmap;
+                    iByteOffset++;
+                    iBitOffset = 0;
+                }
+            }
+        }
+        return ;
+    }
+
+    //--------------------------------------------------------------------------
+    // ë ˆê±°ì‹œ VBE 16bpp í”„ë ˆì„ë²„í¼ ê²½ë¡œ (32ë¹„íŠ¸ TrueColor -> 16ë¹„íŠ¸ RGB565 ë³€í™˜)
+    //--------------------------------------------------------------------------
+    WORD* pwCurrentVideoMemoryAddress;
     for( iOffsetY = 0 ; iOffsetY < iOverlappedHeight ; iOffsetY++ )
     {
-        // °ãÄ¡´Â ¿µ¿ªÀÌ È­¸é ¾÷µ¥ÀÌÆ® ºñÆ®¸Ê¿¡¼­ Á¸ÀçÇÏ´Â À§Ä¡¸¦ °è»ê
         if( GetStartPositionInDrawBitmap( pstDrawBitmap, stOverlappedArea.iX1,
                 stOverlappedArea.iY1 + iOffsetY, &iByteOffset, &iBitOffset ) == FALSE )
         {
             break ;
         }
 
-        // Àü¼ÛÀ» ½ÃÀÛÇÒ ºñµğ¿À ¸Ş¸ğ¸® ¾îµå·¹½º¿Í À©µµ¿ì È­¸é ¹öÆÛÀÇ ¾îµå·¹½º¸¦ °è»ê
-        pstCurrentVideoMemoryAddress = gs_stWindowManager.pstVideoMemory +
-            ( stOverlappedArea.iY1 + iOffsetY )* iScreenWidth + stOverlappedArea.iX1;
+        pwCurrentVideoMemoryAddress = ( WORD* ) gs_stWindowManager.qwVideoMemoryAddress +
+            ( stOverlappedArea.iY1 + iOffsetY ) * iScreenWidth + stOverlappedArea.iX1;
 
-        // À©µµ¿ì È­¸é ¹öÆÛ´Â È­¸é ÀüÃ¼°¡ ¾Æ´Ñ À©µµ¿ì¸¦ ±âÁØÀ¸·Î ÇÑ ÁÂÇ¥ÀÌ¹Ç·Î,
-        // °ãÄ¡´Â ¿µ¿ªÀ» À©µµ¿ì ³»ºÎ ÁÂÇ¥ ±âÁØÀ¸·Î º¯È¯
         pstCurrentWindowBufferAddress = pstWindow->pstWindowBuffer +
             ( stOverlappedArea.iY1 - pstWindow->stArea.iY1 + iOffsetY ) * iWindowWidth +
             ( stOverlappedArea.iX1 - pstWindow->stArea.iX1 );
-        
-        //----------------------------------------------------------------------
-        // °ãÄ£ ¿µ¿ªÀÇ ³Êºñ¸¸Å­ Ãâ·ÂÇÏ´Â ·çÇÁ¸¦ ¹İº¹
-        //----------------------------------------------------------------------
+
         for( iOffsetX = 0 ; iOffsetX < iOverlappedWidth ; )
-        {        
-            // 8°³ÀÇ ÇÈ¼¿À» ÇÑ¹ø¿¡ ¾÷µ¥ÀÌÆ®ÇÒ ¼ö ÀÖÀ¸¸é 8ÇÈ¼¿ ´ÜÀ§·Î Ã³¸®ÇÒ ¼ö ÀÖ´Â
-            // Å©±â¸¦ °è»êÇÏ¿© ÇÑ¹ø¿¡ Ã³¸®
-            if( ( pstDrawBitmap->pbBitmap[ iByteOffset ] == 0xFF ) && 
+        {
+            if( ( pstDrawBitmap->pbBitmap[ iByteOffset ] == 0xFF ) &&
                 ( iBitOffset == 0x00 ) &&
                 ( ( iOverlappedWidth - iOffsetX ) >= 8 ) )
             {
-                // ÇöÀç À§Ä¡¿¡¼­ 8ÇÈ¼¿ ´ÜÀ§·Î Ã³¸®ÇÒ ¼ö ÀÖ´Â ÃÖ´ë Å©±â¸¦ °è»ê
-                for( iBulkCount = 0 ; 
+                for( iBulkCount = 0 ;
                      ( iBulkCount < ( ( iOverlappedWidth - iOffsetX ) >> 3 ) ) ;
                      iBulkCount++ )
                 {
@@ -840,32 +1021,27 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
                         break;
                     }
                 }
-                
-                // 8ÇÈ¼¿ ´ÜÀ§·Î ÇÑ¹ø¿¡ Ã³¸®
-                MemCpy( pstCurrentVideoMemoryAddress, pstCurrentWindowBufferAddress,
-                        ( sizeof( COLOR ) * iBulkCount ) << 3 );                                
 
-                // ¸Ş¸ğ¸® ¾îµå·¹½º¿Í ºñÆ®¸Ê Á¤º¸¸¦ 8ÇÈ¼¿ ´ÜÀ§·Î ¾÷µ¥ÀÌÆ®                
-                pstCurrentVideoMemoryAddress += iBulkCount << 3;
-                pstCurrentWindowBufferAddress += iBulkCount << 3;
-                MemSet( pstDrawBitmap->pbBitmap + iByteOffset, 0x00, 
-                        iBulkCount );
-                
-                // ÀüÃ¼ °³¼ö¿¡¼­ 8ÇÈ¼¿ ´ÜÀ§·Î Àü¼ÛÇÑ ¼ö¸¸Å­ °ªÀ» ´õÇØÁÜ
-                iOffsetX += iBulkCount << 3;
-                
-                // ºñÆ®¸ÊÀÇ ¿ÀÇÁ¼ÂÀ» º¯°æ
+                int iPixelCount = iBulkCount << 3;
+                for( i = 0 ; i < iPixelCount ; i++ )
+                {
+                    pwCurrentVideoMemoryAddress[ i ] =
+                        ConvertColorToRGB565( pstCurrentWindowBufferAddress[ i ] );
+                }
+
+                pwCurrentVideoMemoryAddress += iPixelCount;
+                pstCurrentWindowBufferAddress += iPixelCount;
+                MemSet( pstDrawBitmap->pbBitmap + iByteOffset, 0x00, iBulkCount );
+
+                iOffsetX += iPixelCount;
                 iByteOffset += iBulkCount;
                 iBitOffset = 0;
             }
-            // ÇöÀç ¿µ¿ªÀÌ ÀÌ¹Ì ¾÷µ¥ÀÌÆ® µÇ¾î 8°³ÀÇ ÇÈ¼¿À» ÇÑ¹ø¿¡ Á¦¿ÜÇÒ ¼ö ÀÖÀ¸¸é
-            // 8ÇÈ¼¿ ´ÜÀ§·Î Ã³¸®ÇÒ ¼ö ÀÖ´Â Å©±â¸¦ °è»êÇÏ¿© ÇÑ¹ø¿¡ Ã³¸®
-            else if( ( pstDrawBitmap->pbBitmap[ iByteOffset ] == 0x00 ) && 
+            else if( ( pstDrawBitmap->pbBitmap[ iByteOffset ] == 0x00 ) &&
                 ( iBitOffset == 0x00 ) &&
                 ( ( iOverlappedWidth - iOffsetX ) >= 8 ) )
             {
-                // ÇöÀç À§Ä¡¿¡¼­ 8ÇÈ¼¿ ´ÜÀ§·Î Ã³¸®ÇÒ ¼ö ÀÖ´Â ÃÖ´ë Å©±â¸¦ °è»ê
-                for( iBulkCount = 0 ; 
+                for( iBulkCount = 0 ;
                      ( iBulkCount < ( ( iOverlappedWidth - iOffsetX ) >> 3 ) ) ;
                      iBulkCount++ )
                 {
@@ -874,47 +1050,33 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
                         break;
                     }
                 }
-                
-                // ¸Ş¸ğ¸® ¾îµå·¹½º¸¦ º¯°æµÈ °ÍÀ¸·Î ¾÷µ¥ÀÌÆ®                
-                pstCurrentVideoMemoryAddress += iBulkCount << 3;
+
+                pwCurrentVideoMemoryAddress += iBulkCount << 3;
                 pstCurrentWindowBufferAddress += iBulkCount << 3;
-                
-                // ÀüÃ¼ °³¼ö¿¡¼­ 8ÇÈ¼¿ ´ÜÀ§·Î Á¦¿ÜÇÑ ¼ö¸¸Å­ °ªÀ» ´õÇØÁÜ
+
                 iOffsetX += iBulkCount << 3;
-                
-                // ºñÆ®¸ÊÀÇ ¿ÀÇÁ¼ÂÀ» º¯°æ
                 iByteOffset += iBulkCount;
-                iBitOffset = 0;                
+                iBitOffset = 0;
             }
             else
             {
-                // ÇöÀç ¾÷µ¥ÀÌÆ®ÇÒ À§Ä¡ÀÇ ºñÆ®¸Ê
                 bTempBitmap = pstDrawBitmap->pbBitmap[ iByteOffset ];
-
-                // ÇöÀç ºñÆ®¸Ê¿¡¼­ Ãâ·ÂÇØ¾ß ÇÒ ¸¶Áö¸· ÇÈ¼¿ÀÇ ºñÆ® ¿ÀÇÁ¼ÂÀ» ±¸ÇÔ
                 iLastBitOffset = MIN( 8, iOverlappedWidth - iOffsetX + iBitOffset );
-                
-                // ÇÑ Á¡¾¿ ÀÌµ¿½ÃÅ´
+
                 for( i = iBitOffset ; i < iLastBitOffset ; i++ )
                 {
-                    // ºñÆ®¸ÊÀÌ 1·Î ¼³Á¤µÇ¾î ÀÖÀ¸¸é È­¸é¿¡ Ãâ·ÂÇÏ°í ÇØ´ç ºñÆ®¸¦ 0À¸·Î º¯°æ
                     if( bTempBitmap & ( 0x01 << i ) )
                     {
-                        *pstCurrentVideoMemoryAddress = *pstCurrentWindowBufferAddress;
-                        
-                        // ºñÆ®¸Ê Á¤º¸¸¦ º¯°æµÈ °ÍÀ¸·Î ¾÷µ¥ÀÌÆ®
+                        *pwCurrentVideoMemoryAddress =
+                            ConvertColorToRGB565( *pstCurrentWindowBufferAddress );
                         bTempBitmap &= ~( 0x01 << i );
                     }
-                    
-                    // ¸Ş¸ğ¸® ¾îµå·¹½º¸¦ º¯°æµÈ °ÍÀ¸·Î ¾÷µ¥ÀÌÆ®
-                    pstCurrentVideoMemoryAddress++;
+
+                    pwCurrentVideoMemoryAddress++;
                     pstCurrentWindowBufferAddress++;
                 }
-                
-                // ÀüÃ¼ °³¼ö¿¡¼­ 1ÇÈ¼¿ ´ÜÀ§·Î Àü¼ÛÇÑ ¼ö¸¸Å­À» °ªÀ» ´õÇØÁÜ
+
                 iOffsetX += ( iLastBitOffset - iBitOffset );
-                
-                // ºñÆ®¸Ê Á¤º¸¸¦ º¯°æµÈ °ÍÀ¸·Î ¾÷µ¥ÀÌÆ®
                 pstDrawBitmap->pbBitmap[ iByteOffset ] = bTempBitmap;
                 iByteOffset++;
                 iBitOffset = 0;
@@ -924,24 +1086,24 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
 }
 
 /**
- *  Æ¯Á¤ À§Ä¡¸¦ Æ÷ÇÔÇÏ´Â À©µµ¿ì Áß¿¡¼­ °¡Àå À§¿¡ ÀÖ´Â À©µµ¿ì¸¦ ¹İÈ¯
+ *  íŠ¹ì • ìœ„ì¹˜ë¥¼ í¬í•¨í•˜ëŠ” ìœˆë„ìš° ì¤‘ì—ì„œ ê°€ì¥ ìœ„ì— ìˆëŠ” ìœˆë„ìš°ë¥¼ ë°˜í™˜
  */
 QWORD FindWindowByPoint( int iX, int iY )
 {
     QWORD qwWindowID;
     WINDOW* pstWindow;
     
-    // ¸¶¿ì½º´Â ¹è°æ À©µµ¿ì¸¦ ¹ş¾î³ªÁö ¸øÇÏ¹Ç·Î, ±âº» °ªÀ» ¹è°æ À©µµ¿ì·Î ¼³Á¤
+    // ë§ˆìš°ìŠ¤ëŠ” ë°°ê²½ ìœˆë„ìš°ë¥¼ ë²—ì–´ë‚˜ì§€ ëª»í•˜ë¯€ë¡œ, ê¸°ë³¸ ê°’ì„ ë°°ê²½ ìœˆë„ìš°ë¡œ ì„¤ì •
     qwWindowID = gs_stWindowManager.qwBackgoundWindowID;
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Lock( &( gs_stWindowManager.stLock ) );
     
-    // ÃÖ»óÀ§ À©µµ¿ìºÎÅÍ °Ë»ö ½ÃÀÛ
+    // ìµœìƒìœ„ ìœˆë„ìš°ë¶€í„° ê²€ìƒ‰ ì‹œì‘
     pstWindow = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
     do
     {
-        // À©µµ¿ì°¡ È­¸é¿¡ º¸ÀÌ°í À©µµ¿ì°¡ X, Y ÁÂÇ¥¸¦ Æ÷ÇÔÇÑ´Ù¸é À©µµ¿ì ID ¾÷µ¥ÀÌÆ®
+        // ìœˆë„ìš°ê°€ í™”ë©´ì— ë³´ì´ê³  ìœˆë„ìš°ê°€ X, Y ì¢Œí‘œë¥¼ í¬í•¨í•œë‹¤ë©´ ìœˆë„ìš° ID ì—…ë°ì´íŠ¸
         if( ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) &&
             ( IsInRectangle( &( pstWindow->stArea ), iX, iY ) == TRUE ) )
         {
@@ -949,11 +1111,11 @@ QWORD FindWindowByPoint( int iX, int iY )
             break;
         }
         
-        // ´ÙÀ½ À©µµ¿ì¸¦ ¹İÈ¯
+        // ë‹¤ìŒ ìœˆë„ìš°ë¥¼ ë°˜í™˜
         pstWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstWindow );
     } while( pstWindow != NULL );
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( gs_stWindowManager.stLock ) );
     return qwWindowID;
 }
@@ -965,7 +1127,7 @@ QWORD GetBackgroundWindowId()
 }
 
 /**
- *  À©µµ¿ì Á¦¸ñÀÌ ÀÏÄ¡ÇÏ´Â À©µµ¿ì¸¦ ¹İÈ¯
+ *  ìœˆë„ìš° ì œëª©ì´ ì¼ì¹˜í•˜ëŠ” ìœˆë„ìš°ë¥¼ ë°˜í™˜
  */
 QWORD FindWindowByTitle( const char* pcTitle )
 {
@@ -976,14 +1138,14 @@ QWORD FindWindowByTitle( const char* pcTitle )
     qwWindowID = WINDOW_INVALIDID;
     iTitleLength = kStrLen( pcTitle );
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Lock( &( gs_stWindowManager.stLock ) );
     
-    // ¹è°æ À©µµ¿ìºÎÅÍ °Ë»ö ½ÃÀÛ
+    // ë°°ê²½ ìœˆë„ìš°ë¶€í„° ê²€ìƒ‰ ì‹œì‘
     pstWindow = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
     while( pstWindow != NULL )
     {
-        // À©µµ¿ì Á¦¸ñÀÌ ÀÏÄ¡ÇÏ¸é ·çÇÁ¸¦ ³ª°¡¼­ ÀÏÄ¡ÇÏ´Â À©µµ¿ìÀÇ ID¸¦ ¹İÈ¯
+        // ìœˆë„ìš° ì œëª©ì´ ì¼ì¹˜í•˜ë©´ ë£¨í”„ë¥¼ ë‚˜ê°€ì„œ ì¼ì¹˜í•˜ëŠ” ìœˆë„ìš°ì˜ IDë¥¼ ë°˜í™˜
         if( ( kStrLen( pstWindow->vcWindowTitle ) == iTitleLength ) &&
             ( MemCmp( pstWindow->vcWindowTitle, pcTitle, iTitleLength ) == 0 ) )
         {
@@ -991,22 +1153,22 @@ QWORD FindWindowByTitle( const char* pcTitle )
             break;
         }
         
-        // ´ÙÀ½ À©µµ¿ì¸¦ ¹İÈ¯
+        // ë‹¤ìŒ ìœˆë„ìš°ë¥¼ ë°˜í™˜
         pstWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ), 
                                       pstWindow );
     }
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( gs_stWindowManager.stLock ) );
     return qwWindowID;
 }
 
 /**
- *  À©µµ¿ì°¡ Á¸ÀçÇÏ´ÂÁö ¿©ºÎ¸¦ ¹İÈ¯
+ *  ìœˆë„ìš°ê°€ ì¡´ì¬í•˜ëŠ”ì§€ ì—¬ë¶€ë¥¼ ë°˜í™˜
  */
 BOOL IsWindowExist( QWORD qwWindowID )
 {
-    // À©µµ¿ì¸¦ °Ë»öÇÑ °á°ú°¡ NULLÀÌ¶ó¸é À©µµ¿ì°¡ Á¸ÀçÇÏÁö ¾ÊÀ½
+    // ìœˆë„ìš°ë¥¼ ê²€ìƒ‰í•œ ê²°ê³¼ê°€ NULLì´ë¼ë©´ ìœˆë„ìš°ê°€ ì¡´ì¬í•˜ì§€ ì•ŠìŒ
     if( GetWindow( qwWindowID ) == NULL )
     {
         return FALSE;
@@ -1015,17 +1177,17 @@ BOOL IsWindowExist( QWORD qwWindowID )
 }
 
 /**
- *  ÃÖ»óÀ§ À©µµ¿ìÀÇ ID¸¦ ¹İÈ¯
+ *  ìµœìƒìœ„ ìœˆë„ìš°ì˜ IDë¥¼ ë°˜í™˜
  */
 QWORD GetTopWindowID( void )
 {
     WINDOW* pstActiveWindow;
     QWORD qwActiveWindowID;
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Lock( &( gs_stWindowManager.stLock ) );
     
-    // À©µµ¿ì ¸®½ºÆ®ÀÇ °¡Àå ¾Õ¿¡ ÀÖ´Â À©µµ¿ì¸¦ ¹İÈ¯
+    // ìœˆë„ìš° ë¦¬ìŠ¤íŠ¸ì˜ ê°€ì¥ ì•ì— ìˆëŠ” ìœˆë„ìš°ë¥¼ ë°˜í™˜
     pstActiveWindow = ( WINDOW* ) GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
     if( pstActiveWindow != NULL )
     {
@@ -1036,15 +1198,15 @@ QWORD GetTopWindowID( void )
         qwActiveWindowID = WINDOW_INVALIDID;
     }
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( gs_stWindowManager.stLock ) );
     
     return qwActiveWindowID;
 }
 
 /**
- *  À©µµ¿ìÀÇ Z ¼ø¼­¸¦ ÃÖ»óÀ§·Î ¸¸µê
- *      À©µµ¿ì¸¦ ÃÖ»óÀ§·Î ÀÌµ¿½ÃÅ´°ú µ¿½Ã¿¡ À©µµ¿ì ¼±ÅÃ°ú ¼±ÅÃ ÇØÁ¦ ÀÌº¥Æ®¸¦ Àü¼Û
+ *  ìœˆë„ìš°ì˜ Z ìˆœì„œë¥¼ ìµœìƒìœ„ë¡œ ë§Œë“¦
+ *      ìœˆë„ìš°ë¥¼ ìµœìƒìœ„ë¡œ ì´ë™ì‹œí‚´ê³¼ ë™ì‹œì— ìœˆë„ìš° ì„ íƒê³¼ ì„ íƒ í•´ì œ ì´ë²¤íŠ¸ë¥¼ ì „ì†¡
  */
 BOOL MoveWindowToTop( QWORD qwWindowID )
 {
@@ -1054,67 +1216,67 @@ BOOL MoveWindowToTop( QWORD qwWindowID )
     QWORD qwTopWindowID;
     EVENT stEvent;
     
-    // ÇöÀç À©µµ¿ì ¸®½ºÆ®¿¡¼­ ÃÖ»óÀ§ À©µµ¿ì, Áï ¼±ÅÃµÈ À©µµ¿ìÀÇ ID¸¦ ¹İÈ¯
+    // í˜„ì¬ ìœˆë„ìš° ë¦¬ìŠ¤íŠ¸ì—ì„œ ìµœìƒìœ„ ìœˆë„ìš°, ì¦‰ ì„ íƒëœ ìœˆë„ìš°ì˜ IDë¥¼ ë°˜í™˜
     qwTopWindowID = GetTopWindowID();    
-    // ÃÖ»óÀ§ À©µµ¿ì°¡ ÀÚ½ÅÀÌ¸é ´õ ¼öÇàÇÒ ÇÊ¿ä ¾øÀ½
+    // ìµœìƒìœ„ ìœˆë„ìš°ê°€ ìì‹ ì´ë©´ ë” ìˆ˜í–‰í•  í•„ìš” ì—†ìŒ
     if( qwTopWindowID == qwWindowID )
     {
         return TRUE;
     }
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Lock( &( gs_stWindowManager.stLock ) );
     
-    // À©µµ¿ì ¸®½ºÆ®¿¡¼­ Á¦°ÅÇÏ¿© À©µµ¿ì ¸®½ºÆ®ÀÇ °¡Àå ¾ÕÀ¸·Î ÀÌµ¿
+    // ìœˆë„ìš° ë¦¬ìŠ¤íŠ¸ì—ì„œ ì œê±°í•˜ì—¬ ìœˆë„ìš° ë¦¬ìŠ¤íŠ¸ì˜ ê°€ì¥ ì•ìœ¼ë¡œ ì´ë™
     pstWindow = RemoveList( &( gs_stWindowManager.stWindowList ), qwWindowID );
     if( pstWindow != NULL )
     {
         AddListToHeader( &( gs_stWindowManager.stWindowList ), pstWindow );
         
-        // À©µµ¿ìÀÇ ¿µ¿ªÀ» À©µµ¿ì ³»ºÎ ÁÂÇ¥·Î º¯È¯ÇÏ¿© ÇÃ·¡±×¿Í ÇÔ²² ÀúÀåÇØµÒ
-        // ¾Æ·¡¿¡¼­ À©µµ¿ì È­¸éÀ» ¾÷µ¥ÀÌÆ®ÇÒ ¶§ »ç¿ë
+        // ìœˆë„ìš°ì˜ ì˜ì—­ì„ ìœˆë„ìš° ë‚´ë¶€ ì¢Œí‘œë¡œ ë³€í™˜í•˜ì—¬ í”Œë˜ê·¸ì™€ í•¨ê»˜ ì €ì¥í•´ë‘ 
+        // ì•„ë˜ì—ì„œ ìœˆë„ìš° í™”ë©´ì„ ì—…ë°ì´íŠ¸í•  ë•Œ ì‚¬ìš©
         ConvertRectScreenToClient( qwWindowID, &( pstWindow->stArea ), &stArea );
         dwFlags = pstWindow->dwFlags;
     }
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( gs_stWindowManager.stLock ) );
     
-    // À©µµ¿ì°¡ ÃÖ»óÀ§·Î ÀÌµ¿Çß´Ù¸é À©µµ¿ì Á¦¸ñ Ç¥½ÃÁÙÀ» È­¸é¿¡ ¾÷µ¥ÀÌÆ®ÇÏ°í
-    // ¼±ÅÃ/¼±ÅÃ ÇØÁ¦ À©µµ¿ì ÀÌº¥Æ®¸¦ °¢°¢ Àü¼Û
+    // ìœˆë„ìš°ê°€ ìµœìƒìœ„ë¡œ ì´ë™í–ˆë‹¤ë©´ ìœˆë„ìš° ì œëª© í‘œì‹œì¤„ì„ í™”ë©´ì— ì—…ë°ì´íŠ¸í•˜ê³ 
+    // ì„ íƒ/ì„ íƒ í•´ì œ ìœˆë„ìš° ì´ë²¤íŠ¸ë¥¼ ê°ê° ì „ì†¡
     if( pstWindow != NULL )
     {
         //----------------------------------------------------------------------
-        // ¼±ÅÃµÈ À©µµ¿ìÀÇ È­¸éÀ» ¾÷µ¥ÀÌÆ®ÇÏ°í À©µµ¿ì ÀÌº¥Æ® Àü¼Û
+        // ì„ íƒëœ ìœˆë„ìš°ì˜ í™”ë©´ì„ ì—…ë°ì´íŠ¸í•˜ê³  ìœˆë„ìš° ì´ë²¤íŠ¸ ì „ì†¡
         //----------------------------------------------------------------------
-        // ¼±ÅÃµÇ¾ú´Ù´Â ÀÌº¥Æ®¸¦ Àü¼Û
+        // ì„ íƒë˜ì—ˆë‹¤ëŠ” ì´ë²¤íŠ¸ë¥¼ ì „ì†¡
         SetWindowEvent( qwWindowID, EVENT_WINDOW_SELECT, &stEvent );
         SendEventToWindow( qwWindowID, &stEvent );   
-        // Á¦¸ñ Ç¥½ÃÁÙÀÌ ÀÖ´Ù¸é ÇöÀç À©µµ¿ìÀÇ Á¦¸ñ Ç¥½ÃÁÙÀº ¼±ÅÃµÈ °ÍÀ¸·Î ¸¸µé°í 
-        // È­¸é ¾÷µ¥ÀÌÆ®
+        // ì œëª© í‘œì‹œì¤„ì´ ìˆë‹¤ë©´ í˜„ì¬ ìœˆë„ìš°ì˜ ì œëª© í‘œì‹œì¤„ì€ ì„ íƒëœ ê²ƒìœ¼ë¡œ ë§Œë“¤ê³  
+        // í™”ë©´ ì—…ë°ì´íŠ¸
         if( dwFlags & WINDOW_FLAGS_DRAWTITLE )
         {
-            // À©µµ¿ì Á¦¸ñ Ç¥½ÃÁÙÀ» ¼±ÅÃµÈ »óÅÂ·Î ¾÷µ¥ÀÌÆ®
+            // ìœˆë„ìš° ì œëª© í‘œì‹œì¤„ì„ ì„ íƒëœ ìƒíƒœë¡œ ì—…ë°ì´íŠ¸
             UpdateWindowTitle( qwWindowID, TRUE );
-            // Á¦¸ñ Ç¥½ÃÁÙÀº À§¿¡¼­ ´Ù½Ã ±×·ÈÀ¸¹Ç·Î Á¦¸ñ Ç¥½ÃÁÙÀ» Á¦¿ÜÇÑ ³ª¸ÓÁö ºÎºĞ¸¸
-            // È­¸é ¾÷µ¥ÀÌÆ® ¼öÇà
+            // ì œëª© í‘œì‹œì¤„ì€ ìœ„ì—ì„œ ë‹¤ì‹œ ê·¸ë ¸ìœ¼ë¯€ë¡œ ì œëª© í‘œì‹œì¤„ì„ ì œì™¸í•œ ë‚˜ë¨¸ì§€ ë¶€ë¶„ë§Œ
+            // í™”ë©´ ì—…ë°ì´íŠ¸ ìˆ˜í–‰
             stArea.iY1 += WINDOW_TITLEBAR_HEIGHT;
             UpdateScreenByWindowArea( qwWindowID, &stArea );
         }
-        // Á¦¸ñ Ç¥½ÃÁÙÀÌ ¾ø´Ù¸é À©µµ¿ì ¿µ¿ª ÀüÃ¼¸¦ ¾÷µ¥ÀÌÆ®
+        // ì œëª© í‘œì‹œì¤„ì´ ì—†ë‹¤ë©´ ìœˆë„ìš° ì˜ì—­ ì „ì²´ë¥¼ ì—…ë°ì´íŠ¸
         else
         {
             UpdateScreenByID( qwWindowID );
         }
         
         //----------------------------------------------------------------------
-        // ÀÌÀü¿¡ È°¼ºÈ­µÇ¾ú´ø À©µµ¿ì´Â Á¦¸ñ Ç¥½ÃÁÙÀ» ºñÈ°¼ºÈ­·Î ¸¸µé°í ¼±ÅÃ ÇØÁ¦µÇ¾ú´Ù´Â
-        // ÀÌº¥Æ®¸¦ Àü¼Û
+        // ì´ì „ì— í™œì„±í™”ë˜ì—ˆë˜ ìœˆë„ìš°ëŠ” ì œëª© í‘œì‹œì¤„ì„ ë¹„í™œì„±í™”ë¡œ ë§Œë“¤ê³  ì„ íƒ í•´ì œë˜ì—ˆë‹¤ëŠ”
+        // ì´ë²¤íŠ¸ë¥¼ ì „ì†¡
         //----------------------------------------------------------------------
-        // ¼±ÅÃ ÇØÁ¦µÇ¾ú´Ù´Â ÀÌº¥Æ®¸¦ Àü¼Û
+        // ì„ íƒ í•´ì œë˜ì—ˆë‹¤ëŠ” ì´ë²¤íŠ¸ë¥¼ ì „ì†¡
         SetWindowEvent( qwTopWindowID, EVENT_WINDOW_DESELECT, &stEvent );
         SendEventToWindow( qwTopWindowID, &stEvent );   
-        // Á¦¸ñ Ç¥½ÃÁÙÀ» ¼±ÅÃµÇÁö ¾ÊÀº »óÅÂ·Î ¾÷µ¥ÀÌÆ®
+        // ì œëª© í‘œì‹œì¤„ì„ ì„ íƒë˜ì§€ ì•Šì€ ìƒíƒœë¡œ ì—…ë°ì´íŠ¸
         UpdateWindowTitle( qwTopWindowID, FALSE );
         return TRUE;
     }
@@ -1123,23 +1285,23 @@ BOOL MoveWindowToTop( QWORD qwWindowID )
 }
 
 /**
- *  X, YÁÂÇ¥°¡ À©µµ¿ìÀÇ Á¦¸ñ Ç¥½ÃÁÙ À§Ä¡¿¡ ÀÖ´ÂÁö¸¦ ¹İÈ¯
+ *  X, Yì¢Œí‘œê°€ ìœˆë„ìš°ì˜ ì œëª© í‘œì‹œì¤„ ìœ„ì¹˜ì— ìˆëŠ”ì§€ë¥¼ ë°˜í™˜
  */
 BOOL IsInTitleBar( QWORD qwWindowID, int iX, int iY )
 {
     WINDOW* pstWindow;
     
-    // À©µµ¿ì °Ë»ö
+    // ìœˆë„ìš° ê²€ìƒ‰
     pstWindow = GetWindow( qwWindowID );
     
-    // À©µµ¿ì°¡ ¾ø°Å³ª À©µµ¿ì°¡ Á¦¸ñ Ç¥½ÃÁÙÀ» °¡Áö°í ÀÖÁö ¾ÊÀ¸¸é Ã³¸®ÇÒ ÇÊ¿ä°¡ ¾øÀ½
+    // ìœˆë„ìš°ê°€ ì—†ê±°ë‚˜ ìœˆë„ìš°ê°€ ì œëª© í‘œì‹œì¤„ì„ ê°€ì§€ê³  ìˆì§€ ì•Šìœ¼ë©´ ì²˜ë¦¬í•  í•„ìš”ê°€ ì—†ìŒ
     if( ( pstWindow == NULL ) ||
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) == 0 ) )
     {
         return FALSE;
     }
     
-    // ÁÂÇ¥°¡ Á¦¸ñ Ç¥½ÃÁÙ ¿µ¿ª¿¡ ÀÖ´ÂÁö¸¦ ºñ±³
+    // ì¢Œí‘œê°€ ì œëª© í‘œì‹œì¤„ ì˜ì—­ì— ìˆëŠ”ì§€ë¥¼ ë¹„êµ
     if( ( pstWindow->stArea.iX1 <= iX ) && ( iX <= pstWindow->stArea.iX2 ) &&
         ( pstWindow->stArea.iY1 <= iY ) && 
         ( iY <= pstWindow->stArea.iY1 + WINDOW_TITLEBAR_HEIGHT ) )
@@ -1151,23 +1313,23 @@ BOOL IsInTitleBar( QWORD qwWindowID, int iX, int iY )
 }
 
 /**
- *  X, YÁÂÇ¥°¡ À©µµ¿ìÀÇ ´İ±â ¹öÆ° À§Ä¡¿¡ ÀÖ´ÂÁö¸¦ ¹İÈ¯
+ *  X, Yì¢Œí‘œê°€ ìœˆë„ìš°ì˜ ë‹«ê¸° ë²„íŠ¼ ìœ„ì¹˜ì— ìˆëŠ”ì§€ë¥¼ ë°˜í™˜
  */
 BOOL IsInCloseButton( QWORD qwWindowID, int iX, int iY )
 {
     WINDOW* pstWindow;
     
-    // À©µµ¿ì¸¦ °Ë»ö
+    // ìœˆë„ìš°ë¥¼ ê²€ìƒ‰
     pstWindow = GetWindow( qwWindowID );
     
-    // À©µµ¿ì°¡ ¾ø°Å³ª À©µµ¿ì°¡ Á¦¸ñ Ç¥½ÃÁÙÀ» °¡Áö°í ÀÖÁö ¾ÊÀ¸¸é Ã³¸®ÇÒ ÇÊ¿ä°¡ ¾øÀ½
+    // ìœˆë„ìš°ê°€ ì—†ê±°ë‚˜ ìœˆë„ìš°ê°€ ì œëª© í‘œì‹œì¤„ì„ ê°€ì§€ê³  ìˆì§€ ì•Šìœ¼ë©´ ì²˜ë¦¬í•  í•„ìš”ê°€ ì—†ìŒ
     if( ( pstWindow == NULL ) &&
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) == 0 ) )
     {
         return FALSE;
     }
     
-    // ÁÂÇ¥°¡ ´İ±â ¹öÆ° ¿µ¿ª¿¡ ÀÖ´ÂÁö¸¦ ºñ±³
+    // ì¢Œí‘œê°€ ë‹«ê¸° ë²„íŠ¼ ì˜ì—­ì— ìˆëŠ”ì§€ë¥¼ ë¹„êµ
     if( ( ( pstWindow->stArea.iX2 - WINDOW_XBUTTON_SIZE - 1 ) <= iX ) && 
           ( iX <= ( pstWindow->stArea.iX2 - 1 ) ) &&
           ( ( pstWindow->stArea.iY1 + 1 ) <= iY ) && 
@@ -1180,7 +1342,7 @@ BOOL IsInCloseButton( QWORD qwWindowID, int iX, int iY )
 }
 
 /**
- *  À©µµ¿ì¸¦ ÇØ´ç À§Ä¡·Î ÀÌµ¿
+ *  ìœˆë„ìš°ë¥¼ í•´ë‹¹ ìœ„ì¹˜ë¡œ ì´ë™
  */
 BOOL MoveWindow( QWORD qwWindowID, int iX, int iY )
 {
@@ -1190,33 +1352,33 @@ BOOL MoveWindow( QWORD qwWindowID, int iX, int iY )
     int iHeight;
     EVENT stEvent;
     
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
     
-    // ÀÌÀü¿¡ À©µµ¿ì°¡ ÀÖ´ø °÷À» ÀúÀå
+    // ì´ì „ì— ìœˆë„ìš°ê°€ ìˆë˜ ê³³ì„ ì €ì¥
     MemCpy( &stPreviousArea, &( pstWindow->stArea ), sizeof( RECT ) );
 
-    // ³ôÀÌ¿Í ³Êºñ °è»êÇÏ¿© ÇöÀç À©µµ¿ì À§Ä¡¸¦ º¯°æ
+    // ë†’ì´ì™€ ë„ˆë¹„ ê³„ì‚°í•˜ì—¬ í˜„ì¬ ìœˆë„ìš° ìœ„ì¹˜ë¥¼ ë³€ê²½
     iWidth = GetRectangleWidth( &stPreviousArea );
     iHeight = GetRectangleHeight( &stPreviousArea );
     SetRectangleData( iX, iY, iX + iWidth - 1, iY + iHeight - 1, 
             &( pstWindow->stArea ) );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( pstWindow->stLock ) );
 
     
-    // ÀÌÀü À©µµ¿ì°¡ ÀÖ´ø È­¸é ¿µ¿ªÀ» ¾÷µ¥ÀÌÆ®
+    // ì´ì „ ìœˆë„ìš°ê°€ ìˆë˜ í™”ë©´ ì˜ì—­ì„ ì—…ë°ì´íŠ¸
     UpdateScreenByScreenArea( &stPreviousArea );
 
-    // ÇöÀç À©µµ¿ì ¿µ¿ªÀ» È­¸é¿¡ ¾÷µ¥ÀÌÆ®
+    // í˜„ì¬ ìœˆë„ìš° ì˜ì—­ì„ í™”ë©´ì— ì—…ë°ì´íŠ¸
     UpdateScreenByID( qwWindowID );
     
-    // À©µµ¿ì ÀÌµ¿ ¸Ş½ÃÁö¸¦ Àü¼Û
+    // ìœˆë„ìš° ì´ë™ ë©”ì‹œì§€ë¥¼ ì „ì†¡
     SetWindowEvent( qwWindowID, EVENT_WINDOW_MOVE, &stEvent );
     SendEventToWindow( qwWindowID, &stEvent );
 
@@ -1224,30 +1386,30 @@ BOOL MoveWindow( QWORD qwWindowID, int iX, int iY )
 }
 
 /**
- *  À©µµ¿ì Á¦¸ñ Ç¥½ÃÁÙÀ» »õ·Î ±×¸²
+ *  ìœˆë„ìš° ì œëª© í‘œì‹œì¤„ì„ ìƒˆë¡œ ê·¸ë¦¼
  */
 static BOOL UpdateWindowTitle( QWORD qwWindowID, BOOL bSelectedTitle )
 {
     WINDOW* pstWindow;
     RECT stTitleBarArea;
     
-    // À©µµ¿ì¸¦ °Ë»ö
+    // ìœˆë„ìš°ë¥¼ ê²€ìƒ‰
     pstWindow = GetWindow( qwWindowID );
 
-    // À©µµ¿ì°¡ Á¸ÀçÇÏ¸é À©µµ¿ìÀÇ Á¦¸ñ Ç¥½ÃÁÙÀ» ´Ù½Ã ±×·Á¼­ È­¸é¿¡ ¾÷µ¥ÀÌÆ®    
+    // ìœˆë„ìš°ê°€ ì¡´ì¬í•˜ë©´ ìœˆë„ìš°ì˜ ì œëª© í‘œì‹œì¤„ì„ ë‹¤ì‹œ ê·¸ë ¤ì„œ í™”ë©´ì— ì—…ë°ì´íŠ¸    
     if( ( pstWindow != NULL ) &&
         ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) )
     {
-        // ¼±ÅÃ/¼±ÅÃ ÇØÁ¦ ¿©ºÎ¿¡ µû¶ó À©µµ¿ì Á¦¸ñ Ç¥½ÃÁÙÀ» ´Ù½Ã ±×¸²
+        // ì„ íƒ/ì„ íƒ í•´ì œ ì—¬ë¶€ì— ë”°ë¼ ìœˆë„ìš° ì œëª© í‘œì‹œì¤„ì„ ë‹¤ì‹œ ê·¸ë¦¼
         DrawWindowTitle( pstWindow->stLink.qwID, pstWindow->vcWindowTitle,
                           bSelectedTitle );
-        // À©µµ¿ì Á¦¸ñ Ç¥½ÃÁÙÀÇ À§Ä¡¸¦ À©µµ¿ì ³»ºÎ ÁÂÇ¥·Î ÀúÀå
+        // ìœˆë„ìš° ì œëª© í‘œì‹œì¤„ì˜ ìœ„ì¹˜ë¥¼ ìœˆë„ìš° ë‚´ë¶€ ì¢Œí‘œë¡œ ì €ì¥
         stTitleBarArea.iX1 = 0;
         stTitleBarArea.iY1 = 0;
         stTitleBarArea.iX2 = GetRectangleWidth( &( pstWindow->stArea ) ) - 1;
         stTitleBarArea.iY2 = WINDOW_TITLEBAR_HEIGHT;
 
-        // À©µµ¿ì ¿µ¿ª¸¸Å­ È­¸é¿¡ ¾÷µ¥ÀÌÆ®
+        // ìœˆë„ìš° ì˜ì—­ë§Œí¼ í™”ë©´ì— ì—…ë°ì´íŠ¸
         UpdateScreenByWindowArea( qwWindowID, &stTitleBarArea );
         
         return TRUE;
@@ -1257,7 +1419,7 @@ static BOOL UpdateWindowTitle( QWORD qwWindowID, BOOL bSelectedTitle )
 }
 
 /**
- *  À©µµ¿ìÀÇ Å©±â¸¦ º¯°æ
+ *  ìœˆë„ìš°ì˜ í¬ê¸°ë¥¼ ë³€ê²½
  */
 BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight )
 {
@@ -1266,15 +1428,15 @@ BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight )
     COLOR* pstOldWindowBuffer;
     RECT stPreviousArea;
 
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
     
-    // À©µµ¿ì¿¡ Á¦¸ñ Ç¥½ÃÁÙÀÌ ÀÖÀ» °æ¿ì ÃÖ¼Ò Å©±â º¯°æ ¹öÆ°°ú ´İ±â ¹öÆ°ÀÌ Ç¥½ÃµÉ ÀÚ¸®´Â
-    // ÇÊ¿äÇÏ¹Ç·Î ÃÖ¼Ò Å©±â ÀÌÇÏÀÏ °æ¿ì ±× ÀÌ»óÀ¸·Î ¼³Á¤
+    // ìœˆë„ìš°ì— ì œëª© í‘œì‹œì¤„ì´ ìˆì„ ê²½ìš° ìµœì†Œ í¬ê¸° ë³€ê²½ ë²„íŠ¼ê³¼ ë‹«ê¸° ë²„íŠ¼ì´ í‘œì‹œë  ìë¦¬ëŠ”
+    // í•„ìš”í•˜ë¯€ë¡œ ìµœì†Œ í¬ê¸° ì´í•˜ì¼ ê²½ìš° ê·¸ ì´ìƒìœ¼ë¡œ ì„¤ì •
     if( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE )
     {
         if( iWidth < WINDOW_WIDTH_MIN )
@@ -1288,53 +1450,53 @@ BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight )
         }
     }
 
-    // »õ·Î¿î Å©±âÀÇ È­¸é ¹öÆÛ¸¦ ÇÒ´ç
+    // ìƒˆë¡œìš´ í¬ê¸°ì˜ í™”ë©´ ë²„í¼ë¥¼ í• ë‹¹
     pstNewWindowBuffer = ( COLOR* ) AllocateMemory( iWidth * iHeight * 
                              sizeof( COLOR ) );
     if( pstNewWindowBuffer == NULL )
     {
-        // ¸Ş¸ğ¸® ÇÒ´ç¿¡ ½ÇÆĞÇÏ¸é Á¾·á
+        // ë©”ëª¨ë¦¬ í• ë‹¹ì— ì‹¤íŒ¨í•˜ë©´ ì¢…ë£Œ
         Unlock( &( pstWindow->stLock ) );
         return FALSE;
     }
 
-    // »õ·Î¿î È­¸é ¹öÆÛ¸¦ ¼³Á¤ÇÏ°í ÀÌÀü ¹öÆÛ¸¦ ÇØÁ¦
+    // ìƒˆë¡œìš´ í™”ë©´ ë²„í¼ë¥¼ ì„¤ì •í•˜ê³  ì´ì „ ë²„í¼ë¥¼ í•´ì œ
     pstOldWindowBuffer = pstWindow->pstWindowBuffer;
     pstWindow->pstWindowBuffer = pstNewWindowBuffer;
     FreeMemory( pstOldWindowBuffer );
     
-    // À©µµ¿ì Å©±â Á¤º¸¸¦ ÀúÀåÇÏ°í »õ·Î¿î Å©±â·Î º¯°æ
+    // ìœˆë„ìš° í¬ê¸° ì •ë³´ë¥¼ ì €ì¥í•˜ê³  ìƒˆë¡œìš´ í¬ê¸°ë¡œ ë³€ê²½
     MemCpy( &stPreviousArea, &( pstWindow->stArea ), sizeof( RECT ) );
     pstWindow->stArea.iX1 = iX;
     pstWindow->stArea.iY1 = iY;
     pstWindow->stArea.iX2 = iX + iWidth - 1;
     pstWindow->stArea.iY2 = iY + iHeight - 1;
     
-    // À©µµ¿ì ¹è°æ ±×¸®±â
+    // ìœˆë„ìš° ë°°ê²½ ê·¸ë¦¬ê¸°
     DrawWindowBackground( qwWindowID );
 
-    // À©µµ¿ì Å×µÎ¸® ±×¸®±â
+    // ìœˆë„ìš° í…Œë‘ë¦¬ ê·¸ë¦¬ê¸°
     if( pstWindow->dwFlags & WINDOW_FLAGS_DRAWFRAME )
     {
         DrawWindowFrame( qwWindowID );
     }
 
-    // À©µµ¿ì Á¦¸ñ Ç¥½ÃÁÙ ±×¸®±â
+    // ìœˆë„ìš° ì œëª© í‘œì‹œì¤„ ê·¸ë¦¬ê¸°
     if( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE )
     {
         DrawWindowTitle( qwWindowID, pstWindow->vcWindowTitle, TRUE );
     }
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( pstWindow->stLock ) );
 
-    // À©µµ¿ì¸¦ È­¸é¿¡ Ç¥½ÃÇÏ´Â ¼Ó¼ºÀÌ ÀÖÀ¸¸é À©µµ¿ì¸¦ È­¸é¿¡ ¾÷µ¥ÀÌÆ®
+    // ìœˆë„ìš°ë¥¼ í™”ë©´ì— í‘œì‹œí•˜ëŠ” ì†ì„±ì´ ìˆìœ¼ë©´ ìœˆë„ìš°ë¥¼ í™”ë©´ì— ì—…ë°ì´íŠ¸
     if( pstWindow->dwFlags & WINDOW_FLAGS_SHOW )
     {
-        // ÀÌÀü À©µµ¿ì ¿µ¿ªÀ» ´Ù½Ã ±×¸²
+        // ì´ì „ ìœˆë„ìš° ì˜ì—­ì„ ë‹¤ì‹œ ê·¸ë¦¼
         UpdateScreenByScreenArea( &stPreviousArea );
         
-        // »õ·Î¿î ¿µ¿ªÀ» ´Ù½Ã ±×¸²
+        // ìƒˆë¡œìš´ ì˜ì—­ì„ ë‹¤ì‹œ ê·¸ë¦¼
         ShowWindow( qwWindowID, TRUE );
     }
     
@@ -1342,16 +1504,16 @@ BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight )
 }
 
 /**
- *  X, YÁÂÇ¥°¡ À©µµ¿ìÀÇ Å©±â º¯°æ ¹öÆ° À§¿¡ ÀÖ´ÂÁö¸¦ ¹İÈ¯
+ *  X, Yì¢Œí‘œê°€ ìœˆë„ìš°ì˜ í¬ê¸° ë³€ê²½ ë²„íŠ¼ ìœ„ì— ìˆëŠ”ì§€ë¥¼ ë°˜í™˜
  */
 BOOL kIsInResizeButton( QWORD qwWindowID, int iX, int iY )
 {
     WINDOW* pstWindow;
     
-    // À©µµ¿ì¸¦ °Ë»ö
+    // ìœˆë„ìš°ë¥¼ ê²€ìƒ‰
     pstWindow = GetWindow( qwWindowID );
     
-    // À©µµ¿ì ¶Ç´Â Á¦¸ñ Ç¥½ÃÁÙÀÌ ¾ø°Å³ª Å©±â º¯°æ ¼Ó¼ºÀÌ ¾øÀ¸¸é Ã³¸®ÇÒ ÇÊ¿ä°¡ ¾øÀ½
+    // ìœˆë„ìš° ë˜ëŠ” ì œëª© í‘œì‹œì¤„ì´ ì—†ê±°ë‚˜ í¬ê¸° ë³€ê²½ ì†ì„±ì´ ì—†ìœ¼ë©´ ì²˜ë¦¬í•  í•„ìš”ê°€ ì—†ìŒ
     if( ( pstWindow == NULL ) ||
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) == 0 ) ||
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) == 0 ) )
@@ -1359,7 +1521,7 @@ BOOL kIsInResizeButton( QWORD qwWindowID, int iX, int iY )
         return FALSE;
     }
     
-    // ÁÂÇ¥°¡ À©µµ¿ì Å©±â º¯°æ ¹öÆ° ¿µ¿ª¿¡ ÀÖ´ÂÁö¸¦ ºñ±³
+    // ì¢Œí‘œê°€ ìœˆë„ìš° í¬ê¸° ë³€ê²½ ë²„íŠ¼ ì˜ì—­ì— ìˆëŠ”ì§€ë¥¼ ë¹„êµ
     if( ( ( pstWindow->stArea.iX2 - ( WINDOW_XBUTTON_SIZE * 2 ) - 2 ) <= iX ) && 
           ( iX <= ( pstWindow->stArea.iX2 - ( WINDOW_XBUTTON_SIZE * 1 ) - 2 ) ) &&
           ( ( pstWindow->stArea.iY1 + 1 ) <= iY ) && 
@@ -1373,39 +1535,39 @@ BOOL kIsInResizeButton( QWORD qwWindowID, int iX, int iY )
 
 
 //==============================================================================
-//  È­¸é ÁÂÇ¥ <--> À©µµ¿ì ÁÂÇ¥ º¯È¯ °ü·Ã ÇÔ¼ö
+//  í™”ë©´ ì¢Œí‘œ <--> ìœˆë„ìš° ì¢Œí‘œ ë³€í™˜ ê´€ë ¨ í•¨ìˆ˜
 //==============================================================================
 /**
- *  À©µµ¿ì ¿µ¿ªÀ» ¹İÈ¯
+ *  ìœˆë„ìš° ì˜ì—­ì„ ë°˜í™˜
  */
 BOOL GetWindowArea( QWORD qwWindowID, RECT* pstArea )
 {
     WINDOW* pstWindow;
     
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
 
-    // À©µµ¿ì ¿µ¿ªÀ» º¹»çÇØ¼­ ¹İÈ¯
+    // ìœˆë„ìš° ì˜ì—­ì„ ë³µì‚¬í•´ì„œ ë°˜í™˜
     MemCpy( pstArea, &( pstWindow->stArea ), sizeof( RECT ) );
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( pstWindow->stLock ) );
     return TRUE;
 }
 
 /**
- *  ÀüÃ¼ È­¸éÀ» ±âÁØÀ¸·Î ÇÑ X,Y ÁÂÇ¥¸¦ À©µµ¿ì ³»ºÎ ÁÂÇ¥·Î º¯È¯
+ *  ì „ì²´ í™”ë©´ì„ ê¸°ì¤€ìœ¼ë¡œ í•œ X,Y ì¢Œí‘œë¥¼ ìœˆë„ìš° ë‚´ë¶€ ì¢Œí‘œë¡œ ë³€í™˜
  */
 BOOL ConvertPointScreenToClient( QWORD qwWindowID, const POINT* pstXY, 
         POINT* pstXYInWindow )
 {
     RECT stArea;
     
-    // À©µµ¿ì ¿µ¿ªÀ» ¹İÈ¯
+    // ìœˆë„ìš° ì˜ì—­ì„ ë°˜í™˜
     if( GetWindowArea( qwWindowID, &stArea ) == FALSE )
     {
         return FALSE;
@@ -1417,14 +1579,14 @@ BOOL ConvertPointScreenToClient( QWORD qwWindowID, const POINT* pstXY,
 }
 
 /**
- *  À©µµ¿ì ³»ºÎ¸¦ ±âÁØÀ¸·Î ÇÑ X,Y ÁÂÇ¥¸¦ È­¸é ÁÂÇ¥·Î º¯È¯
+ *  ìœˆë„ìš° ë‚´ë¶€ë¥¼ ê¸°ì¤€ìœ¼ë¡œ í•œ X,Y ì¢Œí‘œë¥¼ í™”ë©´ ì¢Œí‘œë¡œ ë³€í™˜
  */
 BOOL ConvertPointClientToScreen( QWORD qwWindowID, const POINT* pstXY, 
         POINT* pstXYInScreen )
 {
     RECT stArea;
     
-    // À©µµ¿ì ¿µ¿ªÀ» ¹İÈ¯
+    // ìœˆë„ìš° ì˜ì—­ì„ ë°˜í™˜
     if( GetWindowArea( qwWindowID, &stArea ) == FALSE )
     {
         return FALSE;
@@ -1436,14 +1598,14 @@ BOOL ConvertPointClientToScreen( QWORD qwWindowID, const POINT* pstXY,
 }
 
 /**
- *  ÀüÃ¼ È­¸éÀ» ±âÁØÀ¸·Î ÇÑ »ç°¢Çü ÁÂÇ¥¸¦ À©µµ¿ì ³»ºÎ ÁÂÇ¥·Î º¯È¯
+ *  ì „ì²´ í™”ë©´ì„ ê¸°ì¤€ìœ¼ë¡œ í•œ ì‚¬ê°í˜• ì¢Œí‘œë¥¼ ìœˆë„ìš° ë‚´ë¶€ ì¢Œí‘œë¡œ ë³€í™˜
  */
 BOOL ConvertRectScreenToClient( QWORD qwWindowID, const RECT* pstArea, 
         RECT* pstAreaInWindow )
 {
     RECT stWindowArea;
     
-    // À©µµ¿ì ¿µ¿ªÀ» ¹İÈ¯
+    // ìœˆë„ìš° ì˜ì—­ì„ ë°˜í™˜
     if( GetWindowArea( qwWindowID, &stWindowArea ) == FALSE )
     {
         return FALSE;
@@ -1457,14 +1619,14 @@ BOOL ConvertRectScreenToClient( QWORD qwWindowID, const RECT* pstArea,
 }
 
 /**
- *  À©µµ¿ì ³»ºÎ¸¦ ±âÁØÀ¸·Î ÇÑ »ç°¢Çü ÁÂÇ¥¸¦ È­¸é ÁÂÇ¥·Î º¯È¯
+ *  ìœˆë„ìš° ë‚´ë¶€ë¥¼ ê¸°ì¤€ìœ¼ë¡œ í•œ ì‚¬ê°í˜• ì¢Œí‘œë¥¼ í™”ë©´ ì¢Œí‘œë¡œ ë³€í™˜
  */
 BOOL ConvertRectClientToScreen( QWORD qwWindowID, const RECT* pstArea, 
         RECT* pstAreaInScreen )
 {
     RECT stWindowArea;
     
-    // À©µµ¿ì ¿µ¿ªÀ» ¹İÈ¯
+    // ìœˆë„ìš° ì˜ì—­ì„ ë°˜í™˜
     if( GetWindowArea( qwWindowID, &stWindowArea ) == FALSE )
     {
         return FALSE;
@@ -1478,27 +1640,27 @@ BOOL ConvertRectClientToScreen( QWORD qwWindowID, const RECT* pstArea,
 }
 
 //==============================================================================
-//  ÅÂ½ºÅ©°¡ »ç¿ëÇÏ´Â È­¸é ¾÷µ¥ÀÌÆ® ÇÔ¼ö
+//  íƒœìŠ¤í¬ê°€ ì‚¬ìš©í•˜ëŠ” í™”ë©´ ì—…ë°ì´íŠ¸ í•¨ìˆ˜
 //==============================================================================
 /**
- *  À©µµ¿ì¸¦ È­¸é¿¡ ¾÷µ¥ÀÌÆ®
- *      ÅÂ½ºÅ©¿¡¼­ »ç¿ëÇÏ´Â ÇÔ¼ö
+ *  ìœˆë„ìš°ë¥¼ í™”ë©´ì— ì—…ë°ì´íŠ¸
+ *      íƒœìŠ¤í¬ì—ì„œ ì‚¬ìš©í•˜ëŠ” í•¨ìˆ˜
  */
 BOOL UpdateScreenByID( QWORD qwWindowID )
 {
     EVENT stEvent;
     WINDOW* pstWindow;
     
-    // À©µµ¿ì¸¦ °Ë»ö
+    // ìœˆë„ìš°ë¥¼ ê²€ìƒ‰
     pstWindow = GetWindow( qwWindowID );
-    // À©µµ¿ì°¡ ¾ø°Å³ª È­¸é¿¡ º¸ÀÌÁö ¾ÊÀ¸¸é ÀÌº¥Æ®¸¦ À©µµ¿ì ¸Å´ÏÀú·Î Àü´ŞÇÒ ÇÊ¿ä ¾øÀ½
+    // ìœˆë„ìš°ê°€ ì—†ê±°ë‚˜ í™”ë©´ì— ë³´ì´ì§€ ì•Šìœ¼ë©´ ì´ë²¤íŠ¸ë¥¼ ìœˆë„ìš° ë§¤ë‹ˆì €ë¡œ ì „ë‹¬í•  í•„ìš” ì—†ìŒ
     if( ( pstWindow == NULL ) &&
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) == 0 ) )
     {
         return FALSE; 
     }
     
-    // ÀÌº¥Æ® ÀÚ·á±¸Á¶¸¦ Ã¤¿ò. À©µµ¿ì ID¸¦ ÀúÀå
+    // ì´ë²¤íŠ¸ ìë£Œêµ¬ì¡°ë¥¼ ì±„ì›€. ìœˆë„ìš° IDë¥¼ ì €ì¥
     stEvent.qwType = EVENT_WINDOWMANAGER_UPDATESCREENBYID;
     stEvent.stWindowEvent.qwWindowID = qwWindowID;
     
@@ -1506,24 +1668,24 @@ BOOL UpdateScreenByID( QWORD qwWindowID )
 }
 
 /**
- *  À©µµ¿ìÀÇ ³»ºÎ¸¦ È­¸é¿¡ ¾÷µ¥ÀÌÆ®
- *      ÅÂ½ºÅ©¿¡¼­ »ç¿ëÇÏ´Â ÇÔ¼ö
+ *  ìœˆë„ìš°ì˜ ë‚´ë¶€ë¥¼ í™”ë©´ì— ì—…ë°ì´íŠ¸
+ *      íƒœìŠ¤í¬ì—ì„œ ì‚¬ìš©í•˜ëŠ” í•¨ìˆ˜
  */
 BOOL UpdateScreenByWindowArea( QWORD qwWindowID, const RECT* pstArea )
 {
     EVENT stEvent;
     WINDOW* pstWindow;
     
-    // À©µµ¿ì¸¦ °Ë»ö
+    // ìœˆë„ìš°ë¥¼ ê²€ìƒ‰
     pstWindow = GetWindow( qwWindowID );
-    // À©µµ¿ì°¡ ¾ø°Å³ª È­¸é¿¡ º¸ÀÌÁö ¾ÊÀ¸¸é ÀÌº¥Æ®¸¦ À©µµ¿ì ¸Å´ÏÀú·Î Àü´ŞÇÒ ÇÊ¿ä ¾øÀ½
+    // ìœˆë„ìš°ê°€ ì—†ê±°ë‚˜ í™”ë©´ì— ë³´ì´ì§€ ì•Šìœ¼ë©´ ì´ë²¤íŠ¸ë¥¼ ìœˆë„ìš° ë§¤ë‹ˆì €ë¡œ ì „ë‹¬í•  í•„ìš” ì—†ìŒ
     if( ( pstWindow == NULL ) &&
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) == 0 ) )
     {
         return FALSE; 
     }
     
-    // ÀÌº¥Æ® ÀÚ·á±¸Á¶¸¦ Ã¤¿ò. À©µµ¿ì ID¿Í À©µµ¿ì ³»ºÎ ¿µ¿ªÀ» ÀúÀå
+    // ì´ë²¤íŠ¸ ìë£Œêµ¬ì¡°ë¥¼ ì±„ì›€. ìœˆë„ìš° IDì™€ ìœˆë„ìš° ë‚´ë¶€ ì˜ì—­ì„ ì €ì¥
     stEvent.qwType = EVENT_WINDOWMANAGER_UPDATESCREENBYWINDOWAREA;
     stEvent.stWindowEvent.qwWindowID = qwWindowID;
     MemCpy( &( stEvent.stWindowEvent.stArea ), pstArea, sizeof( RECT ) );
@@ -1532,14 +1694,14 @@ BOOL UpdateScreenByWindowArea( QWORD qwWindowID, const RECT* pstArea )
 }
 
 /**
- *  È­¸é ÁÂÇ¥·Î È­¸éÀ» ¾÷µ¥ÀÌÆ®
- *      ÅÂ½ºÅ©¿¡¼­ »ç¿ëÇÏ´Â ÇÔ¼ö
+ *  í™”ë©´ ì¢Œí‘œë¡œ í™”ë©´ì„ ì—…ë°ì´íŠ¸
+ *      íƒœìŠ¤í¬ì—ì„œ ì‚¬ìš©í•˜ëŠ” í•¨ìˆ˜
  */
 BOOL UpdateScreenByScreenArea( const RECT* pstArea )
 {
     EVENT stEvent;
     
-    // ÀÌº¥Æ® ÀÚ·á±¸Á¶¸¦ Ã¤¿ò. À©µµ¿ì ID¿Í È­¸é ¿µ¿ªÀ» ÀúÀå
+    // ì´ë²¤íŠ¸ ìë£Œêµ¬ì¡°ë¥¼ ì±„ì›€. ìœˆë„ìš° IDì™€ í™”ë©´ ì˜ì—­ì„ ì €ì¥
     stEvent.qwType = EVENT_WINDOWMANAGER_UPDATESCREENBYSCREENAREA;
     stEvent.stWindowEvent.qwWindowID = WINDOW_INVALIDID;
     MemCpy( &( stEvent.stWindowEvent.stArea ), pstArea, sizeof( RECT ) );
@@ -1548,17 +1710,17 @@ BOOL UpdateScreenByScreenArea( const RECT* pstArea )
 }
 
 //==============================================================================
-//  ÀÌº¥Æ® Å¥ °ü·Ã ÇÔ¼ö
+//  ì´ë²¤íŠ¸ í ê´€ë ¨ í•¨ìˆ˜
 //==============================================================================
 /**
- *  À©µµ¿ì·Î ÀÌº¥Æ®¸¦ Àü¼Û
+ *  ìœˆë„ìš°ë¡œ ì´ë²¤íŠ¸ë¥¼ ì „ì†¡
  */
 BOOL SendEventToWindow( QWORD qwWindowID, const EVENT* pstEvent )
 {
     WINDOW* pstWindow;
     BOOL bResult;
     
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
@@ -1567,21 +1729,21 @@ BOOL SendEventToWindow( QWORD qwWindowID, const EVENT* pstEvent )
 
     bResult = PutQueue( &( pstWindow->stEventQueue ), pstEvent );
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( pstWindow->stLock ) );
 
     return bResult;
 }
 
 /**
- *  À©µµ¿ìÀÇ ÀÌº¥Æ® Å¥¿¡ ÀúÀåµÈ ÀÌº¥Æ®¸¦ ¼ö½Å
+ *  ìœˆë„ìš°ì˜ ì´ë²¤íŠ¸ íì— ì €ì¥ëœ ì´ë²¤íŠ¸ë¥¼ ìˆ˜ì‹ 
  */
 BOOL ReceiveEventFromWindowQueue( QWORD qwWindowID, EVENT* pstEvent )
 {
     WINDOW* pstWindow;
     BOOL bResult;
 
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
@@ -1590,56 +1752,56 @@ BOOL ReceiveEventFromWindowQueue( QWORD qwWindowID, EVENT* pstEvent )
     
     bResult = GetQueue( &( pstWindow->stEventQueue ), pstEvent );
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( pstWindow->stLock ) );
     
     return bResult;
 }
 
 /**
- *  À©µµ¿ì ¸Å´ÏÀú·Î ÀÌº¥Æ®¸¦ Àü¼Û
+ *  ìœˆë„ìš° ë§¤ë‹ˆì €ë¡œ ì´ë²¤íŠ¸ë¥¼ ì „ì†¡
  */
 BOOL SendEventToWindowManager( const EVENT* pstEvent )
 {
     BOOL bResult = FALSE;
     
-    // Å¥°¡ °¡µæ Â÷ ÀÖÁö ¾ÊÀ¸¸é µ¥ÀÌÅÍ¸¦ ³ÖÀ» ¼ö ÀÖÀ½
+    // íê°€ ê°€ë“ ì°¨ ìˆì§€ ì•Šìœ¼ë©´ ë°ì´í„°ë¥¼ ë„£ì„ ìˆ˜ ìˆìŒ
     if( IsQueueFull( &( gs_stWindowManager.stEventQueue ) ) == FALSE )
     {
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         Lock( &( gs_stWindowManager.stLock ) );
     
         bResult = PutQueue( &( gs_stWindowManager.stEventQueue ), pstEvent );
         
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         Unlock( &( gs_stWindowManager.stLock ) );
     }
     return bResult;    
 }
 
 /**
- *  À©µµ¿ì ¸Å´ÏÀúÀÇ ÀÌº¥Æ® Å¥¿¡ ÀúÀåµÈ ÀÌº¥Æ®¸¦ ¼ö½Å
+ *  ìœˆë„ìš° ë§¤ë‹ˆì €ì˜ ì´ë²¤íŠ¸ íì— ì €ì¥ëœ ì´ë²¤íŠ¸ë¥¼ ìˆ˜ì‹ 
  */
 BOOL ReceiveEventFromWindowManagerQueue( EVENT* pstEvent )
 {
     BOOL bResult = FALSE;
     
-    // Å¥°¡ ºñ¾îÀÖÁö ¾ÊÀ¸¸é µ¥ÀÌÅÍ¸¦ ²¨³¾ ¼ö ÀÖÀ½
+    // íê°€ ë¹„ì–´ìˆì§€ ì•Šìœ¼ë©´ ë°ì´í„°ë¥¼ êº¼ë‚¼ ìˆ˜ ìˆìŒ
     if( IsQueueEmpty( &( gs_stWindowManager.stEventQueue ) ) == FALSE )
     {
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         Lock( &( gs_stWindowManager.stLock ) );
 
         bResult = GetQueue( &( gs_stWindowManager.stEventQueue ), pstEvent );
 
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         Unlock( &( gs_stWindowManager.stLock ) );
     }    
     return bResult;
 }
 
 /**
- *  ¸¶¿ì½º ÀÌº¥Æ® ÀÚ·á±¸Á¶¸¦ ¼³Á¤
+ *  ë§ˆìš°ìŠ¤ ì´ë²¤íŠ¸ ìë£Œêµ¬ì¡°ë¥¼ ì„¤ì •
  */
 BOOL SetMouseEvent( QWORD qwWindowID, QWORD qwEventType, int iMouseX, int iMouseY, 
         BYTE bButtonStatus, EVENT* pstEvent )
@@ -1647,10 +1809,10 @@ BOOL SetMouseEvent( QWORD qwWindowID, QWORD qwEventType, int iMouseX, int iMouse
     POINT stMouseXYInWindow;
     POINT stMouseXY;
     
-    // ÀÌº¥Æ® Á¾·ù¸¦ È®ÀÎÇÏ¿© ¸¶¿ì½º ÀÌº¥Æ® »ı¼º
+    // ì´ë²¤íŠ¸ ì¢…ë¥˜ë¥¼ í™•ì¸í•˜ì—¬ ë§ˆìš°ìŠ¤ ì´ë²¤íŠ¸ ìƒì„±
     switch( qwEventType )
     {
-        // ¸¶¿ì½º ÀÌº¥Æ® Ã³¸®
+        // ë§ˆìš°ìŠ¤ ì´ë²¤íŠ¸ ì²˜ë¦¬
     case EVENT_MOUSE_MOVE:
     case EVENT_MOUSE_LBUTTONDOWN:
     case EVENT_MOUSE_LBUTTONUP:            
@@ -1658,24 +1820,24 @@ BOOL SetMouseEvent( QWORD qwWindowID, QWORD qwEventType, int iMouseX, int iMouse
     case EVENT_MOUSE_RBUTTONUP:
     case EVENT_MOUSE_MBUTTONDOWN:
     case EVENT_MOUSE_MBUTTONUP:
-        // ¸¶¿ì½ºÀÇ X, YÁÂÇ¥¸¦ ¼³Á¤
+        // ë§ˆìš°ìŠ¤ì˜ X, Yì¢Œí‘œë¥¼ ì„¤ì •
         stMouseXY.iX = iMouseX;
         stMouseXY.iY = iMouseY;
         
-        // ¸¶¿ì½º X, YÁÂÇ¥¸¦ À©µµ¿ì ³»ºÎ ÁÂÇ¥·Î º¯È¯
+        // ë§ˆìš°ìŠ¤ X, Yì¢Œí‘œë¥¼ ìœˆë„ìš° ë‚´ë¶€ ì¢Œí‘œë¡œ ë³€í™˜
         if( ConvertPointScreenToClient( qwWindowID, &stMouseXY, &stMouseXYInWindow ) 
                 == FALSE )
         {
             return FALSE;
         }
 
-        // ÀÌº¥Æ® Å¸ÀÔ ¼³Á¤
+        // ì´ë²¤íŠ¸ íƒ€ì… ì„¤ì •
         pstEvent->qwType = qwEventType;
-        // À©µµ¿ì ID ¼³Á¤
+        // ìœˆë„ìš° ID ì„¤ì •
         pstEvent->stMouseEvent.qwWindowID = qwWindowID;    
-        // ¸¶¿ì½º ¹öÆ°ÀÇ »óÅÂ ¼³Á¤
+        // ë§ˆìš°ìŠ¤ ë²„íŠ¼ì˜ ìƒíƒœ ì„¤ì •
         pstEvent->stMouseEvent.bButtonStatus = bButtonStatus;
-        // ¸¶¿ì½º Ä¿¼­ÀÇ ÁÂÇ¥¸¦ À©µµ¿ì ³»ºÎ ÁÂÇ¥·Î º¯È¯ÇÑ °ªÀ» ¼³Á¤
+        // ë§ˆìš°ìŠ¤ ì»¤ì„œì˜ ì¢Œí‘œë¥¼ ìœˆë„ìš° ë‚´ë¶€ ì¢Œí‘œë¡œ ë³€í™˜í•œ ê°’ì„ ì„¤ì •
         MemCpy( &( pstEvent->stMouseEvent.stPoint ), &stMouseXYInWindow, 
                 sizeof( POINT ) );
         break;
@@ -1688,32 +1850,32 @@ BOOL SetMouseEvent( QWORD qwWindowID, QWORD qwEventType, int iMouseX, int iMouse
 }
 
 /**
- *  À©µµ¿ì ÀÌº¥Æ® ÀÚ·á±¸Á¶¸¦ ¼³Á¤
+ *  ìœˆë„ìš° ì´ë²¤íŠ¸ ìë£Œêµ¬ì¡°ë¥¼ ì„¤ì •
  */
 BOOL SetWindowEvent( QWORD qwWindowID, QWORD qwEventType, EVENT* pstEvent )
 {
     RECT stArea;
     
-    // ÀÌº¥Æ® Á¾·ù¸¦ È®ÀÎÇÏ¿© À©µµ¿ì ÀÌº¥Æ® »ı¼º
+    // ì´ë²¤íŠ¸ ì¢…ë¥˜ë¥¼ í™•ì¸í•˜ì—¬ ìœˆë„ìš° ì´ë²¤íŠ¸ ìƒì„±
     switch( qwEventType )
     {
-        // À©µµ¿ì ÀÌº¥Æ® Ã³¸®
+        // ìœˆë„ìš° ì´ë²¤íŠ¸ ì²˜ë¦¬
     case EVENT_WINDOW_SELECT:
     case EVENT_WINDOW_DESELECT:
     case EVENT_WINDOW_MOVE:
     case EVENT_WINDOW_RESIZE:
     case EVENT_WINDOW_CLOSE:
-        // ÀÌº¥Æ® Å¸ÀÔ ¼³Á¤
+        // ì´ë²¤íŠ¸ íƒ€ì… ì„¤ì •
         pstEvent->qwType = qwEventType;
-        // À©µµ¿ì ID ¼³Á¤
+        // ìœˆë„ìš° ID ì„¤ì •
         pstEvent->stWindowEvent.qwWindowID = qwWindowID;
-        // À©µµ¿ì ¿µ¿ªÀ» ¹İÈ¯
+        // ìœˆë„ìš° ì˜ì—­ì„ ë°˜í™˜
         if( GetWindowArea( qwWindowID, &stArea ) == FALSE )
         {
             return FALSE;
         }
         
-        // À©µµ¿ìÀÇ ÇöÀç ÁÂÇ¥¸¦ ¼³Á¤
+        // ìœˆë„ìš°ì˜ í˜„ì¬ ì¢Œí‘œë¥¼ ì„¤ì •
         MemCpy( &( pstEvent->stWindowEvent.stArea ), &stArea, sizeof( RECT ) );
         break;
         
@@ -1725,11 +1887,11 @@ BOOL SetWindowEvent( QWORD qwWindowID, QWORD qwEventType, EVENT* pstEvent )
 }
 
 /**
- *  Å° ÀÌº¥Æ® ÀÚ·á±¸Á¶¸¦ ¼³Á¤
+ *  í‚¤ ì´ë²¤íŠ¸ ìë£Œêµ¬ì¡°ë¥¼ ì„¤ì •
  */
 void SetKeyEvent( QWORD qwWindow, const KEY_DATA* pstKEY_DATA, EVENT* pstEvent )
 {
-    // ´­¸² ¶Ç´Â ¶³¾îÁü Ã³¸®
+    // ëˆŒë¦¼ ë˜ëŠ” ë–¨ì–´ì§ ì²˜ë¦¬
     if( pstKEY_DATA->bFlags & KEY_FLAGS_DOWN )
     {
         pstEvent->qwType = EVENT_KEY_DOWN;
@@ -1739,17 +1901,17 @@ void SetKeyEvent( QWORD qwWindow, const KEY_DATA* pstKEY_DATA, EVENT* pstEvent )
         pstEvent->qwType = EVENT_KEY_UP;
     }
     
-    // Å°ÀÇ °¢ Á¤º¸¸¦ ¼³Á¤
+    // í‚¤ì˜ ê° ì •ë³´ë¥¼ ì„¤ì •
     pstEvent->stKeyEvent.bASCIICode = pstKEY_DATA->bASCIICode;
     pstEvent->stKeyEvent.bScanCode = pstKEY_DATA->bScanCode;
     pstEvent->stKeyEvent.bFlags = pstKEY_DATA->bFlags;
 }
 
 //==============================================================================
-//  À©µµ¿ì ³»ºÎ¿¡ ±×¸®´Â ÇÔ¼ö¿Í ¸¶¿ì½º Ä¿¼­ °ü·Ã
+//  ìœˆë„ìš° ë‚´ë¶€ì— ê·¸ë¦¬ëŠ” í•¨ìˆ˜ì™€ ë§ˆìš°ìŠ¤ ì»¤ì„œ ê´€ë ¨
 //==============================================================================
 /**
- *  À©µµ¿ì È­¸é ¹öÆÛ¿¡ À©µµ¿ì Å×µÎ¸® ±×¸®±â
+ *  ìœˆë„ìš° í™”ë©´ ë²„í¼ì— ìœˆë„ìš° í…Œë‘ë¦¬ ê·¸ë¦¬ê¸°
  */
 BOOL DrawWindowFrame( QWORD qwWindowID )
 {
@@ -1758,27 +1920,27 @@ BOOL DrawWindowFrame( QWORD qwWindowID )
     int iWidth;
     int iHeight;
 
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
     
-    // À©µµ¿ìÀÇ ³Êºñ¿Í ³ôÀÌ¸¦ °è»ê
+    // ìœˆë„ìš°ì˜ ë„ˆë¹„ì™€ ë†’ì´ë¥¼ ê³„ì‚°
     iWidth = GetRectangleWidth( &( pstWindow->stArea ) );
     iHeight = GetRectangleHeight( &( pstWindow->stArea ) );
-    // Å¬¸®ÇÎ ¿µ¿ª ¼³Á¤
+    // í´ë¦¬í•‘ ì˜ì—­ ì„¤ì •
     SetRectangleData( 0, 0, iWidth - 1, iHeight - 1, &stArea );
 
-    // À©µµ¿ì ÇÁ·¹ÀÓÀÇ °¡ÀåÀÚ¸®¸¦ ±×¸², 2 ÇÈ¼¿ µÎ²²
+    // ìœˆë„ìš° í”„ë ˆì„ì˜ ê°€ì¥ìë¦¬ë¥¼ ê·¸ë¦¼, 2 í”½ì…€ ë‘ê»˜
     InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
             0, 0, iWidth - 1, iHeight - 1, WINDOW_COLOR_FRAME, FALSE );
 
     InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
             1, 1, iWidth - 2, iHeight - 2, WINDOW_COLOR_FRAME, FALSE );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( pstWindow->stLock ) );
 
     return TRUE;
@@ -1786,7 +1948,7 @@ BOOL DrawWindowFrame( QWORD qwWindowID )
 
 
 /**
- *  À©µµ¿ì È­¸é ¹öÆÛ¿¡ ¹è°æ ±×¸®±â
+ *  ìœˆë„ìš° í™”ë©´ ë²„í¼ì— ë°°ê²½ ê·¸ë¦¬ê¸°
  */
 BOOL DrawWindowBackground( QWORD qwWindowID )
 {
@@ -1797,20 +1959,20 @@ BOOL DrawWindowBackground( QWORD qwWindowID )
     int iX;
     int iY;
 
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
 
-    // À©µµ¿ìÀÇ ³Êºñ¿Í ³ôÀÌ¸¦ °è»ê
+    // ìœˆë„ìš°ì˜ ë„ˆë¹„ì™€ ë†’ì´ë¥¼ ê³„ì‚°
     iWidth = GetRectangleWidth( &( pstWindow->stArea ) );
     iHeight = GetRectangleHeight( &( pstWindow->stArea ) );
-    // Å¬¸®ÇÎ ¿µ¿ª ¼³Á¤
+    // í´ë¦¬í•‘ ì˜ì—­ ì„¤ì •
     SetRectangleData( 0, 0, iWidth - 1, iHeight - 1, &stArea );
 
-    // À©µµ¿ì¿¡ Á¦¸ñ Ç¥½ÃÁÙÀÌ ÀÖÀ¸¸é ±× ¾Æ·¡ºÎÅÍ Ã¤¿ò
+    // ìœˆë„ìš°ì— ì œëª© í‘œì‹œì¤„ì´ ìˆìœ¼ë©´ ê·¸ ì•„ë˜ë¶€í„° ì±„ì›€
     if( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE )
     {
         iY = WINDOW_TITLEBAR_HEIGHT;
@@ -1820,7 +1982,7 @@ BOOL DrawWindowBackground( QWORD qwWindowID )
         iY = 0;
     }
 
-    // À©µµ¿ì Å×µÎ¸®¸¦ ±×¸®´Â ¿É¼ÇÀÌ ¼³Á¤µÇ¾î ÀÖÀ¸¸é Å×µÎ¸®¸¦ Á¦¿ÜÇÑ ¿µ¿ªÀ» Ã¤¿ò
+    // ìœˆë„ìš° í…Œë‘ë¦¬ë¥¼ ê·¸ë¦¬ëŠ” ì˜µì…˜ì´ ì„¤ì •ë˜ì–´ ìˆìœ¼ë©´ í…Œë‘ë¦¬ë¥¼ ì œì™¸í•œ ì˜ì—­ì„ ì±„ì›€
     if( pstWindow->dwFlags & WINDOW_FLAGS_DRAWFRAME )
     {
         iX = 2;
@@ -1830,19 +1992,19 @@ BOOL DrawWindowBackground( QWORD qwWindowID )
         iX = 0;
     }
 
-    // À©µµ¿ìÀÇ ³»ºÎ¸¦ Ã¤¿ò
+    // ìœˆë„ìš°ì˜ ë‚´ë¶€ë¥¼ ì±„ì›€
     InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
             iX, iY, iWidth - 1 - iX, iHeight - 1 - iX, WINDOW_COLOR_BACKGROUND, 
             TRUE );
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( pstWindow->stLock ) );
 
     return TRUE;
 }
 
 /**
- *  À©µµ¿ì È­¸é ¹öÆÛ¿¡ À©µµ¿ì Á¦¸ñ Ç¥½ÃÁÙ ±×¸®±â
+ *  ìœˆë„ìš° í™”ë©´ ë²„í¼ì— ìœˆë„ìš° ì œëª© í‘œì‹œì¤„ ê·¸ë¦¬ê¸°
  */
 BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle )
 {
@@ -1855,23 +2017,23 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
     RECT stButtonArea;
     COLOR stTitleBarColor;
 
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
     
-    // À©µµ¿ìÀÇ ³Êºñ¿Í ³ôÀÌ¸¦ °è»ê
+    // ìœˆë„ìš°ì˜ ë„ˆë¹„ì™€ ë†’ì´ë¥¼ ê³„ì‚°
     iWidth = GetRectangleWidth( &( pstWindow->stArea ) );
     iHeight = GetRectangleHeight( &( pstWindow->stArea ) );
-    // Å¬¸®ÇÎ ¿µ¿ª ¼³Á¤
+    // í´ë¦¬í•‘ ì˜ì—­ ì„¤ì •
     SetRectangleData( 0, 0, iWidth - 1, iHeight - 1, &stArea );
 
     //--------------------------------------------------------------------------
-    // Á¦¸ñ Ç¥½ÃÁÙ ±×¸®±â
+    // ì œëª© í‘œì‹œì¤„ ê·¸ë¦¬ê¸°
     //--------------------------------------------------------------------------
-    // Á¦¸ñ Ç¥½ÃÁÙÀ» Ã¤¿ò
+    // ì œëª© í‘œì‹œì¤„ì„ ì±„ì›€
     if( bSelectedTitle == TRUE )
     {
         stTitleBarColor = WINDOW_COLOR_TITLEBARACTIVEBACKGROUND;
@@ -1883,12 +2045,12 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
     InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
             0, 3, iWidth - 1, WINDOW_TITLEBAR_HEIGHT - 1, stTitleBarColor, TRUE );
 
-    // À©µµ¿ì Á¦¸ñÀ» Ç¥½Ã
+    // ìœˆë„ìš° ì œëª©ì„ í‘œì‹œ
     InternalDrawText( &stArea, pstWindow->pstWindowBuffer,
             6, 3, WINDOW_COLOR_TITLEBARTEXT, stTitleBarColor, pcTitle, 
             kStrLen( pcTitle ) );
 
-    // Á¦¸ñ Ç¥½ÃÁÙÀ» ÀÔÃ¼·Î º¸ÀÌ°Ô À§ÂÊÀÇ ¼±À» ±×¸², 2 ÇÈ¼¿ µÎ²²
+    // ì œëª© í‘œì‹œì¤„ì„ ì…ì²´ë¡œ ë³´ì´ê²Œ ìœ„ìª½ì˜ ì„ ì„ ê·¸ë¦¼, 2 í”½ì…€ ë‘ê»˜
     InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
             1, 1, iWidth - 1, 1, WINDOW_COLOR_TITLEBARBRIGHT1 );
     InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
@@ -1899,7 +2061,7 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
     InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
             2, 2, 2, WINDOW_TITLEBAR_HEIGHT - 1, WINDOW_COLOR_TITLEBARBRIGHT2 );
 
-    // Á¦¸ñ Ç¥½ÃÁÙÀÇ ¾Æ·¡ÂÊ¿¡ ¼±À» ±×¸²
+    // ì œëª© í‘œì‹œì¤„ì˜ ì•„ë˜ìª½ì— ì„ ì„ ê·¸ë¦¼
     InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
             2, WINDOW_TITLEBAR_HEIGHT - 2, iWidth - 2, WINDOW_TITLEBAR_HEIGHT - 2,
             WINDOW_COLOR_TITLEBARUNDERLINE );
@@ -1907,13 +2069,13 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
             2, WINDOW_TITLEBAR_HEIGHT - 1, iWidth - 2, WINDOW_TITLEBAR_HEIGHT - 1,
             WINDOW_COLOR_TITLEBARUNDERLINE );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( pstWindow->stLock ) );
 
     //--------------------------------------------------------------------------
-    // ´İ±â ¹öÆ° ±×¸®±â
+    // ë‹«ê¸° ë²„íŠ¼ ê·¸ë¦¬ê¸°
     //--------------------------------------------------------------------------
-    // ´İ±â ¹öÆ°À» ±×¸², ¿À¸¥ÂÊ À§¿¡ Ç¥½Ã
+    // ë‹«ê¸° ë²„íŠ¼ì„ ê·¸ë¦¼, ì˜¤ë¥¸ìª½ ìœ„ì— í‘œì‹œ
     stButtonArea.iX1 = iWidth - WINDOW_XBUTTON_SIZE - 1;
     stButtonArea.iY1 = 1;
     stButtonArea.iX2 = iWidth - 2;
@@ -1921,14 +2083,14 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
     DrawButton( qwWindowID, &stButtonArea, WINDOW_COLOR_BACKGROUND, "", 
             WINDOW_COLOR_BACKGROUND );
 
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
     
-    // ´İ±â ¹öÆ° ³»ºÎ¿¡ ´ë°¢¼± X¸¦ 3 ÇÈ¼¿·Î ±×¸²
+    // ë‹«ê¸° ë²„íŠ¼ ë‚´ë¶€ì— ëŒ€ê°ì„  Xë¥¼ 3 í”½ì…€ë¡œ ê·¸ë¦¼
     InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
             iWidth - 2 - 18 + 4, 1 + 4, iWidth - 2 - 4,
             WINDOW_TITLEBAR_HEIGHT - 6, WINDOW_COLOR_XBUTTONLINECOLOR );
@@ -1949,15 +2111,15 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
             iWidth - 2 - 18 + 4, 19 - 5, iWidth - 2 - 5, 1 + 4,
             WINDOW_COLOR_XBUTTONLINECOLOR );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( pstWindow->stLock ) );
 
     //--------------------------------------------------------------------------
-    // À©µµ¿ì Å©±â º¯°æ ¹öÆ° ±×¸®±â
+    // ìœˆë„ìš° í¬ê¸° ë³€ê²½ ë²„íŠ¼ ê·¸ë¦¬ê¸°
     //--------------------------------------------------------------------------
     if( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE )
     {
-        // Å©±â º¯°æ ¹öÆ°À» ±×¸², ¿À¸¥ÂÊ À§¿¡ ÀÖ´Â ´İ±â ¹öÆ° ¿·¿¡ ±×¸²
+        // í¬ê¸° ë³€ê²½ ë²„íŠ¼ì„ ê·¸ë¦¼, ì˜¤ë¥¸ìª½ ìœ„ì— ìˆëŠ” ë‹«ê¸° ë²„íŠ¼ ì˜†ì— ê·¸ë¦¼
         stButtonArea.iX1 = iWidth - ( WINDOW_XBUTTON_SIZE * 2 ) - 2;
         stButtonArea.iY1 = 1;
         stButtonArea.iX2 = iWidth - WINDOW_XBUTTON_SIZE - 2;
@@ -1965,15 +2127,15 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
         DrawButton( qwWindowID, &stButtonArea, WINDOW_COLOR_BACKGROUND, "", 
                 WINDOW_COLOR_BACKGROUND );
     
-        // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+        // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
         pstWindow = GetWindowWithWindowLock( qwWindowID );
         if( pstWindow == NULL )
         {
             return FALSE;
         }
         
-        // Å©±â º¯°æ ¹öÆ° ³»ºÎ¿¡ ´ë°¢¼± È­»ìÇ¥¸¦ 3ÇÈ¼¿·Î Ç¥½Ã
-        // °¡¿îµ¥ ¼± Ç¥½Ã
+        // í¬ê¸° ë³€ê²½ ë²„íŠ¼ ë‚´ë¶€ì— ëŒ€ê°ì„  í™”ì‚´í‘œë¥¼ 3í”½ì…€ë¡œ í‘œì‹œ
+        // ê°€ìš´ë° ì„  í‘œì‹œ
         InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
                 stButtonArea.iX1 + 4, stButtonArea.iY2 - 4, stButtonArea.iX2 - 5, 
                 stButtonArea.iY1 + 3, WINDOW_COLOR_XBUTTONLINECOLOR );
@@ -1984,7 +2146,7 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
                 stButtonArea.iX1 + 5, stButtonArea.iY2 - 3, stButtonArea.iX2 - 4, 
                 stButtonArea.iY1 + 4, WINDOW_COLOR_XBUTTONLINECOLOR );
     
-        // ¿À¸¥ÂÊ À§ÀÇ È­»ìÇ¥
+        // ì˜¤ë¥¸ìª½ ìœ„ì˜ í™”ì‚´í‘œ
         InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
                 stButtonArea.iX1 + 9, stButtonArea.iY1 + 3, stButtonArea.iX2 - 4, 
                 stButtonArea.iY1 + 3, WINDOW_COLOR_XBUTTONLINECOLOR );
@@ -1998,7 +2160,7 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
                 stButtonArea.iX2 - 5, stButtonArea.iY1 + 5, stButtonArea.iX2 - 5, 
                 stButtonArea.iY1 + 9, WINDOW_COLOR_XBUTTONLINECOLOR );
     
-        // ¿ŞÂÊ ¾Æ·¡ÀÇ È­»ìÇ¥
+        // ì™¼ìª½ ì•„ë˜ì˜ í™”ì‚´í‘œ
         InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
                 stButtonArea.iX1 + 4, stButtonArea.iY1 + 8, stButtonArea.iX1 + 4, 
                 stButtonArea.iY2 - 3, WINDOW_COLOR_XBUTTONLINECOLOR );
@@ -2012,14 +2174,14 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
                 stButtonArea.iX1 + 6, stButtonArea.iY2 - 3, stButtonArea.iX1 + 10, 
                 stButtonArea.iY2 - 3, WINDOW_COLOR_XBUTTONLINECOLOR );
         
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         Unlock( &( pstWindow->stLock ) );
     }
     return TRUE;
 }
 
 /**
- *  À©µµ¿ì ³»ºÎ¿¡ ¹öÆ° ±×¸®±â
+ *  ìœˆë„ìš° ë‚´ë¶€ì— ë²„íŠ¼ ê·¸ë¦¬ê¸°
  */
 BOOL DrawButton( QWORD qwWindowID, RECT* pstButtonArea, COLOR stBackgroundColor,
         const char* pcText, COLOR stTextColor )
@@ -2035,38 +2197,38 @@ BOOL DrawButton( QWORD qwWindowID, RECT* pstButtonArea, COLOR stBackgroundColor,
     int iTextX;
     int iTextY;
 
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
     
-    // À©µµ¿ìÀÇ ³Êºñ¿Í ³ôÀÌ¸¦ °è»ê
+    // ìœˆë„ìš°ì˜ ë„ˆë¹„ì™€ ë†’ì´ë¥¼ ê³„ì‚°
     iWindowWidth = GetRectangleWidth( &( pstWindow->stArea ) );
     iWindowHeight = GetRectangleHeight( &( pstWindow->stArea ) );
-    // Å¬¸®ÇÎ ¿µ¿ª ¼³Á¤
+    // í´ë¦¬í•‘ ì˜ì—­ ì„¤ì •
     SetRectangleData( 0, 0, iWindowWidth - 1, iWindowHeight - 1, &stArea );
 
-    // ¹öÆ°ÀÇ ¹è°æ»öÀ» Ç¥½Ã
+    // ë²„íŠ¼ì˜ ë°°ê²½ìƒ‰ì„ í‘œì‹œ
     InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
             pstButtonArea->iX1, pstButtonArea->iY1, pstButtonArea->iX2,
             pstButtonArea->iY2, stBackgroundColor, TRUE );
 
-    // ¹öÆ°°ú ÅØ½ºÆ®ÀÇ ³Êºñ¿Í ³ôÀÌ¸¦ °è»ê
+    // ë²„íŠ¼ê³¼ í…ìŠ¤íŠ¸ì˜ ë„ˆë¹„ì™€ ë†’ì´ë¥¼ ê³„ì‚°
     iButtonWidth = GetRectangleWidth( pstButtonArea );
     iButtonHeight = GetRectangleHeight( pstButtonArea );
     iTextLength = kStrLen( pcText );
     iTextWidth = iTextLength * FONT_ENGLISHWIDTH;
     
-    // ÅØ½ºÆ®°¡ ¹öÆ°ÀÇ °¡¿îµ¥¿¡ À§Ä¡ÇÏµµ·Ï Ãâ·ÂÇÔ
+    // í…ìŠ¤íŠ¸ê°€ ë²„íŠ¼ì˜ ê°€ìš´ë°ì— ìœ„ì¹˜í•˜ë„ë¡ ì¶œë ¥í•¨
     iTextX = ( pstButtonArea->iX1 + iButtonWidth / 2 ) - iTextWidth / 2;
     iTextY = ( pstButtonArea->iY1 + iButtonHeight / 2 ) - FONT_ENGLISHHEIGHT / 2;
     InternalDrawText( &stArea, pstWindow->pstWindowBuffer, iTextX, iTextY, 
             stTextColor, stBackgroundColor, pcText, iTextLength );      
     
-    // ¹öÆ°À» ÀÔÃ¼·Î º¸ÀÌ°Ô Å×µÎ¸®¸¦ ±×¸², 2 ÇÈ¼¿ µÎ²²·Î ±×¸²
-    // ¹öÆ°ÀÇ ¿ŞÂÊ°ú À§´Â ¹à°Ô Ç¥½Ã
+    // ë²„íŠ¼ì„ ì…ì²´ë¡œ ë³´ì´ê²Œ í…Œë‘ë¦¬ë¥¼ ê·¸ë¦¼, 2 í”½ì…€ ë‘ê»˜ë¡œ ê·¸ë¦¼
+    // ë²„íŠ¼ì˜ ì™¼ìª½ê³¼ ìœ„ëŠ” ë°ê²Œ í‘œì‹œ
     InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
             pstButtonArea->iX1, pstButtonArea->iY1, pstButtonArea->iX2,
             pstButtonArea->iY1, WINDOW_COLOR_BUTTONBRIGHT );
@@ -2080,7 +2242,7 @@ BOOL DrawButton( QWORD qwWindowID, RECT* pstButtonArea, COLOR stBackgroundColor,
             pstButtonArea->iX1 + 1, pstButtonArea->iY1, pstButtonArea->iX1 + 1,
             pstButtonArea->iY2 - 1, WINDOW_COLOR_BUTTONBRIGHT );
 
-    // ¹öÆ°ÀÇ ¿À¸¥ÂÊ°ú ¾Æ·¡´Â ¾îµÓ°Ô Ç¥½Ã
+    // ë²„íŠ¼ì˜ ì˜¤ë¥¸ìª½ê³¼ ì•„ë˜ëŠ” ì–´ë‘¡ê²Œ í‘œì‹œ
     InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
             pstButtonArea->iX1 + 1, pstButtonArea->iY2, pstButtonArea->iX2,
             pstButtonArea->iY2, WINDOW_COLOR_BUTTONDARK );
@@ -2094,13 +2256,13 @@ BOOL DrawButton( QWORD qwWindowID, RECT* pstButtonArea, COLOR stBackgroundColor,
             pstButtonArea->iX2 - 1, pstButtonArea->iY1 + 2, pstButtonArea->iX2 -1,
             pstButtonArea->iY2, WINDOW_COLOR_BUTTONDARK );
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( pstWindow->stLock ) );
 
     return TRUE;
 }
 
-// ¸¶¿ì½º Ä¿¼­ÀÇ ÀÌ¹ÌÁö¸¦ ÀúÀåÇÏ´Â µ¥ÀÌÅÍ
+// ë§ˆìš°ìŠ¤ ì»¤ì„œì˜ ì´ë¯¸ì§€ë¥¼ ì €ì¥í•˜ëŠ” ë°ì´í„°
 static BYTE gs_vwMouseBuffer[ MOUSE_CURSOR_WIDTH * MOUSE_CURSOR_HEIGHT ] =
 {
     1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -2126,7 +2288,7 @@ static BYTE gs_vwMouseBuffer[ MOUSE_CURSOR_WIDTH * MOUSE_CURSOR_HEIGHT ] =
 };
 
 /**
- *  X, Y À§Ä¡¿¡ ¸¶¿ì½º Ä¿¼­¸¦ Ãâ·Â
+ *  X, Y ìœ„ì¹˜ì— ë§ˆìš°ìŠ¤ ì»¤ì„œë¥¼ ì¶œë ¥
  */
 static void DrawCursor( int iX, int iY )
 {
@@ -2134,57 +2296,51 @@ static void DrawCursor( int iX, int iY )
     int j;
     BYTE* pbCurrentPos;
 
-    // Ä¿¼­ µ¥ÀÌÅÍÀÇ ½ÃÀÛ À§Ä¡¸¦ ¼³Á¤
+    // ì»¤ì„œ ë°ì´í„°ì˜ ì‹œì‘ ìœ„ì¹˜ë¥¼ ì„¤ì •
     pbCurrentPos = gs_vwMouseBuffer;
 
-    // Ä¿¼­ÀÇ ³Êºñ¿Í ³ôÀÌ¸¸Å­ ·çÇÁ¸¦ µ¹¸é¼­ ÇÈ¼¿À» È­¸é¿¡ Ãâ·Â
+    // ì»¤ì„œì˜ ë„ˆë¹„ì™€ ë†’ì´ë§Œí¼ ë£¨í”„ë¥¼ ëŒë©´ì„œ í”½ì…€ì„ í™”ë©´ì— ì¶œë ¥
     for( j = 0 ; j < MOUSE_CURSOR_HEIGHT ; j++ )
     {
         for( i = 0 ; i < MOUSE_CURSOR_WIDTH ; i++ )
         {
             switch( *pbCurrentPos )
             {
-                // 0Àº Ãâ·ÂÇÏÁö ¾ÊÀ½
+                // 0ì€ ì¶œë ¥í•˜ì§€ ì•ŠìŒ
             case 0:
                 // nothing
                 break;
 
-                // °¡Àå ¹Ù±ùÂÊ Å×µÎ¸®, °ËÀº»öÀ¸·Î Ãâ·Â
+                // ê°€ì¥ ë°”ê¹¥ìª½ í…Œë‘ë¦¬, ê²€ì€ìƒ‰ìœ¼ë¡œ ì¶œë ¥
             case 1:
-                InternalDrawPixel( &( gs_stWindowManager.stScreenArea ),
-                        gs_stWindowManager.pstVideoMemory, i + iX, j + iY,
-                        MOUSE_CURSOR_OUTERLINE );
+                DrawPixelToFrameBuffer( i + iX, j + iY, MOUSE_CURSOR_OUTERLINE );
                 break;
 
-                // ¾ÈÂÊ°ú ¹Ù±ùÂÊÀÇ °æ°è, ¾îµÎ¿î ³ì»öÀ¸·Î Ãâ·Â
+                // ì•ˆìª½ê³¼ ë°”ê¹¥ìª½ì˜ ê²½ê³„, ì–´ë‘ìš´ ë…¹ìƒ‰ìœ¼ë¡œ ì¶œë ¥
             case 2:
-                InternalDrawPixel( &( gs_stWindowManager.stScreenArea ),
-                        gs_stWindowManager.pstVideoMemory, i + iX, j + iY,
-                        MOUSE_CURSOR_OUTER );
+                DrawPixelToFrameBuffer( i + iX, j + iY, MOUSE_CURSOR_OUTER );
                 break;
 
-                // Ä¿¼­ÀÇ ¾È, ¹àÀº »öÀ¸·Î Ãâ·Â
+                // ì»¤ì„œì˜ ì•ˆ, ë°ì€ ìƒ‰ìœ¼ë¡œ ì¶œë ¥
             case 3:
-                InternalDrawPixel( &( gs_stWindowManager.stScreenArea ),
-                        gs_stWindowManager.pstVideoMemory, i + iX, j + iY,
-                        MOUSE_CURSOR_INNER );
+                DrawPixelToFrameBuffer( i + iX, j + iY, MOUSE_CURSOR_INNER );
                 break;
             }
 
-            // Ä¿¼­ÀÇ ÇÈ¼¿ÀÌ Ç¥½ÃµÊ¿¡ µû¶ó Ä¿¼­ µ¥ÀÌÅÍÀÇ À§Ä¡µµ °°ÀÌ ÀÌµ¿
+            // ì»¤ì„œì˜ í”½ì…€ì´ í‘œì‹œë¨ì— ë”°ë¼ ì»¤ì„œ ë°ì´í„°ì˜ ìœ„ì¹˜ë„ ê°™ì´ ì´ë™
             pbCurrentPos++;
         }
     }
 }
 
 /**
- *  ¸¶¿ì½º Ä¿¼­¸¦ ÇØ´ç À§Ä¡·Î ÀÌµ¿ÇØ¼­ ±×·ÁÁÜ
+ *  ë§ˆìš°ìŠ¤ ì»¤ì„œë¥¼ í•´ë‹¹ ìœ„ì¹˜ë¡œ ì´ë™í•´ì„œ ê·¸ë ¤ì¤Œ
  */
 void MoveCursor( int iX, int iY )
 {
     RECT stPreviousArea;
 
-    // ¸¶¿ì½º Ä¿¼­°¡ È­¸éÀ» ¹ş¾î³ªÁö ¸øÇÏµµ·Ï º¸Á¤
+    // ë§ˆìš°ìŠ¤ ì»¤ì„œê°€ í™”ë©´ì„ ë²—ì–´ë‚˜ì§€ ëª»í•˜ë„ë¡ ë³´ì •
     if( iX < gs_stWindowManager.stScreenArea.iX1 )
     {
         iX = gs_stWindowManager.stScreenArea.iX1;
@@ -2203,31 +2359,46 @@ void MoveCursor( int iX, int iY )
         iY = gs_stWindowManager.stScreenArea.iY2;
     }
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Lock( &( gs_stWindowManager.stLock ) );
-    
-    // ÀÌÀü¿¡ ¸¶¿ì½º Ä¿¼­°¡ ÀÖ´ø ÀÚ¸®¸¦ ÀúÀå
+
+    // ì¢Œí‘œ ë³€í™”ê°€ ì—†ìœ¼ë©´ ë¶ˆí•„ìš”í•œ VRAM ì¬ê·¸ë¦¬ê¸° ìƒëµ (ìµœì´ˆ ë¶€íŒ… ì‹œ 1íšŒëŠ” ë°˜ë“œì‹œ ê·¸ë¦¼)
+    static BOOL s_bInitialCursorDrawn = FALSE;
+    if( s_bInitialCursorDrawn == TRUE &&
+        gs_stWindowManager.iMouseX == iX && gs_stWindowManager.iMouseY == iY )
+    {
+        Unlock( &( gs_stWindowManager.stLock ) );
+        return;
+    }
+    s_bInitialCursorDrawn = TRUE;
+
+    // ì´ì „ì— ë§ˆìš°ìŠ¤ ì»¤ì„œê°€ ìˆë˜ ìë¦¬ë¥¼ ì €ì¥
     stPreviousArea.iX1 = gs_stWindowManager.iMouseX;
     stPreviousArea.iY1 = gs_stWindowManager.iMouseY;
     stPreviousArea.iX2 = gs_stWindowManager.iMouseX + MOUSE_CURSOR_WIDTH - 1;
     stPreviousArea.iY2 = gs_stWindowManager.iMouseY + MOUSE_CURSOR_HEIGHT - 1;
-    
-    // ¸¶¿ì½º Ä¿¼­ÀÇ »õ À§Ä¡¸¦ ÀúÀå
+
+    // ë§ˆìš°ìŠ¤ ì»¤ì„œì˜ ìƒˆ ìœ„ì¹˜ë¥¼ ì €ì¥
     gs_stWindowManager.iMouseX = iX;
     gs_stWindowManager.iMouseY = iY;
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &( gs_stWindowManager.stLock ) );
-    
-    // ¸¶¿ì½º°¡ ÀÌÀü¿¡ ÀÖ´ø ¿µ¿ªÀ» ´Ù½Ã ±×¸²
+
+    // ë§ˆìš°ìŠ¤ê°€ ì´ì „ì— ìˆë˜ ì˜ì—­ì„ ë‹¤ì‹œ ê·¸ë¦¼
+    // (ì´ì „ ì˜ì—­ê³¼ ìƒˆ ì»¤ì„œ ì˜ì—­ì´ ê²¹ì¹˜ë©´ RedrawWindowByAreaê°€ ì´ë¯¸ ì»¤ì„œë¥¼ ë‹¤ì‹œ ê·¸ë¦¬ë¯€ë¡œ ì¤‘ë³µ DrawCursor ìƒëµ)
+    RECT stNewCursorArea;
+    SetRectangleData( iX, iY, iX + MOUSE_CURSOR_WIDTH, iY + MOUSE_CURSOR_HEIGHT, &stNewCursorArea );
     RedrawWindowByArea( &stPreviousArea, WINDOW_INVALIDID );
 
-    // »õ·Î¿î À§Ä¡¿¡ ¸¶¿ì½º Ä¿¼­¸¦ Ãâ·Â
-    DrawCursor( iX, iY );
+    if( IsRectangleOverlapped( &stPreviousArea, &stNewCursorArea ) == FALSE )
+    {
+        DrawCursor( iX, iY );
+    }
 }
 
 /**
- *  ÇöÀç ¸¶¿ì½º Ä¿¼­ÀÇ À§Ä¡¸¦ ¹İÈ¯
+ *  í˜„ì¬ ë§ˆìš°ìŠ¤ ì»¤ì„œì˜ ìœ„ì¹˜ë¥¼ ë°˜í™˜
  */
 void GetCursorPosition( int* piX, int* piY )
 {
@@ -2236,29 +2407,29 @@ void GetCursorPosition( int* piX, int* piY )
 }
 
 /**
- *  À©µµ¿ì ³»ºÎ¿¡ Á¡ ±×¸®±â
+ *  ìœˆë„ìš° ë‚´ë¶€ì— ì  ê·¸ë¦¬ê¸°
  */
 BOOL DrawPixel( QWORD qwWindowID, int iX, int iY, COLOR stColor )
 {
     WINDOW* pstWindow;
     RECT stArea;
 
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
     
-    // À©µµ¿ì ½ÃÀÛ ÁÂÇ¥¸¦ 0,0À¸·Î ÇÏ´Â ÁÂÇ¥·Î ¿µ¿ªÀ» º¯È¯
+    // ìœˆë„ìš° ì‹œì‘ ì¢Œí‘œë¥¼ 0,0ìœ¼ë¡œ í•˜ëŠ” ì¢Œí‘œë¡œ ì˜ì—­ì„ ë³€í™˜
     SetRectangleData( 0, 0, pstWindow->stArea.iX2 - pstWindow->stArea.iX1, 
             pstWindow->stArea.iY2 - pstWindow->stArea.iY1, &stArea );
 
-    // ³»ºÎ ÇÔ¼ö¸¦ È£Ãâ
+    // ë‚´ë¶€ í•¨ìˆ˜ë¥¼ í˜¸ì¶œ
     InternalDrawPixel( &stArea, pstWindow->pstWindowBuffer, iX, iY,
             stColor );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &pstWindow->stLock );
 
     return TRUE;
@@ -2266,35 +2437,35 @@ BOOL DrawPixel( QWORD qwWindowID, int iX, int iY, COLOR stColor )
 
 
 /**
- *  À©µµ¿ì ³»ºÎ¿¡ Á÷¼± ±×¸®±â
+ *  ìœˆë„ìš° ë‚´ë¶€ì— ì§ì„  ê·¸ë¦¬ê¸°
  */
 BOOL DrawLine( QWORD qwWindowID, int iX1, int iY1, int iX2, int iY2, COLOR stColor )
 {
     WINDOW* pstWindow;
     RECT stArea;
 
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
     
-    // À©µµ¿ì ½ÃÀÛ ÁÂÇ¥¸¦ 0,0À¸·Î ÇÏ´Â À©µµ¿ì ±âÁØ ÁÂÇ¥·Î ¿µ¿ªÀ» º¯È¯
+    // ìœˆë„ìš° ì‹œì‘ ì¢Œí‘œë¥¼ 0,0ìœ¼ë¡œ í•˜ëŠ” ìœˆë„ìš° ê¸°ì¤€ ì¢Œí‘œë¡œ ì˜ì—­ì„ ë³€í™˜
     SetRectangleData( 0, 0, pstWindow->stArea.iX2 - pstWindow->stArea.iX1, 
             pstWindow->stArea.iY2 - pstWindow->stArea.iY1, &stArea );
     
-    // ³»ºÎ ÇÔ¼ö¸¦ È£Ãâ
+    // ë‚´ë¶€ í•¨ìˆ˜ë¥¼ í˜¸ì¶œ
     InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, iX1, iY1,
             iX2, iY2, stColor );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &pstWindow->stLock );
     return TRUE;
 }
 
 /**
- *  À©µµ¿ì ³»ºÎ¿¡ »ç°¢Çü ±×¸®±â
+ *  ìœˆë„ìš° ë‚´ë¶€ì— ì‚¬ê°í˜• ê·¸ë¦¬ê¸°
  */
 BOOL DrawRect( QWORD qwWindowID, int iX1, int iY1, int iX2, int iY2,
         COLOR stColor, BOOL bFill )
@@ -2302,28 +2473,28 @@ BOOL DrawRect( QWORD qwWindowID, int iX1, int iY1, int iX2, int iY2,
     WINDOW* pstWindow;
     RECT stArea;
     
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
 
-    // À©µµ¿ì ½ÃÀÛ ÁÂÇ¥¸¦ 0,0À¸·Î ÇÏ´Â À©µµ¿ì ±âÁØ ÁÂÇ¥·Î ¿µ¿ªÀ» º¯È¯
+    // ìœˆë„ìš° ì‹œì‘ ì¢Œí‘œë¥¼ 0,0ìœ¼ë¡œ í•˜ëŠ” ìœˆë„ìš° ê¸°ì¤€ ì¢Œí‘œë¡œ ì˜ì—­ì„ ë³€í™˜
     SetRectangleData( 0, 0, pstWindow->stArea.iX2 - pstWindow->stArea.iX1, 
             pstWindow->stArea.iY2 - pstWindow->stArea.iY1, &stArea );
     
-    // ³»ºÎ ÇÔ¼ö¸¦ È£Ãâ
+    // ë‚´ë¶€ í•¨ìˆ˜ë¥¼ í˜¸ì¶œ
     InternalDrawRect( &stArea, pstWindow->pstWindowBuffer, iX1, iY1,
             iX2, iY2, stColor, bFill );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &pstWindow->stLock );
     return TRUE;
 }
 
 /**
- *  À©µµ¿ì ³»ºÎ¿¡ ¿ø ±×¸®±â
+ *  ìœˆë„ìš° ë‚´ë¶€ì— ì› ê·¸ë¦¬ê¸°
  */
 BOOL DrawCircle( QWORD qwWindowID, int iX, int iY, int iRadius, COLOR stColor,
         BOOL bFill )
@@ -2331,28 +2502,28 @@ BOOL DrawCircle( QWORD qwWindowID, int iX, int iY, int iRadius, COLOR stColor,
     WINDOW* pstWindow;
     RECT stArea;
     
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
     
-    // À©µµ¿ì ½ÃÀÛ ÁÂÇ¥¸¦ 0,0À¸·Î ÇÏ´Â À©µµ¿ì ±âÁØ ÁÂÇ¥·Î ¿µ¿ªÀ» º¯È¯
+    // ìœˆë„ìš° ì‹œì‘ ì¢Œí‘œë¥¼ 0,0ìœ¼ë¡œ í•˜ëŠ” ìœˆë„ìš° ê¸°ì¤€ ì¢Œí‘œë¡œ ì˜ì—­ì„ ë³€í™˜
     SetRectangleData( 0, 0, pstWindow->stArea.iX2 - pstWindow->stArea.iX1, 
             pstWindow->stArea.iY2 - pstWindow->stArea.iY1, &stArea );
     
-    // ³»ºÎ ÇÔ¼ö¸¦ È£Ãâ
+    // ë‚´ë¶€ í•¨ìˆ˜ë¥¼ í˜¸ì¶œ
     InternalDrawCircle( &stArea, pstWindow->pstWindowBuffer,
             iX, iY, iRadius, stColor, bFill );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &pstWindow->stLock );
     return TRUE;
 }
 
 /**
- *  À©µµ¿ì ³»ºÎ¿¡ ¹®ÀÚ Ãâ·Â
+ *  ìœˆë„ìš° ë‚´ë¶€ì— ë¬¸ì ì¶œë ¥
  */
 BOOL DrawText( QWORD qwWindowID, int iX, int iY, COLOR stTextColor,
         COLOR stBackgroundColor, const char* pcString, int iLength )
@@ -2360,29 +2531,29 @@ BOOL DrawText( QWORD qwWindowID, int iX, int iY, COLOR stTextColor,
     WINDOW* pstWindow;
     RECT stArea;
 
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
     
-    // À©µµ¿ì ½ÃÀÛ ÁÂÇ¥¸¦ 0,0À¸·Î ÇÏ´Â À©µµ¿ì ±âÁØ ÁÂÇ¥·Î ¿µ¿ªÀ» º¯È¯
+    // ìœˆë„ìš° ì‹œì‘ ì¢Œí‘œë¥¼ 0,0ìœ¼ë¡œ í•˜ëŠ” ìœˆë„ìš° ê¸°ì¤€ ì¢Œí‘œë¡œ ì˜ì—­ì„ ë³€í™˜
     SetRectangleData( 0, 0, pstWindow->stArea.iX2 - pstWindow->stArea.iX1, 
             pstWindow->stArea.iY2 - pstWindow->stArea.iY1, &stArea );
     
-    // ³»ºÎ ÇÔ¼ö¸¦ È£Ãâ
+    // ë‚´ë¶€ í•¨ìˆ˜ë¥¼ í˜¸ì¶œ
     InternalDrawText( &stArea, pstWindow->pstWindowBuffer, iX, iY,
             stTextColor, stBackgroundColor, pcString, iLength );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &pstWindow->stLock );
     return TRUE;
 }
 
 /**
- *  À©µµ¿ì È­¸é ¹öÆÛ¿¡ ¹öÆÛÀÇ ³»¿ëÀ» ÇÑ¹ø¿¡ Àü¼Û
- *      X, Y ÁÂÇ¥´Â À©µµ¿ì ³»ºÎ ¹öÆÛ ±âÁØ
+ *  ìœˆë„ìš° í™”ë©´ ë²„í¼ì— ë²„í¼ì˜ ë‚´ìš©ì„ í•œë²ˆì— ì „ì†¡
+ *      X, Y ì¢Œí‘œëŠ” ìœˆë„ìš° ë‚´ë¶€ ë²„í¼ ê¸°ì¤€
  */
 BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth, 
         int iHeight )
@@ -2401,37 +2572,37 @@ BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth,
     int iStartX;
     int iStartY;
     
-    // À©µµ¿ì °Ë»ö°ú µ¿±âÈ­ Ã³¸®
+    // ìœˆë„ìš° ê²€ìƒ‰ê³¼ ë™ê¸°í™” ì²˜ë¦¬
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
     {
         return FALSE;
     }
     
-    // À©µµ¿ì ½ÃÀÛ ÁÂÇ¥¸¦ 0, 0À¸·Î ÇÏ´Â À©µµ¿ì ±âÁØ ÁÂÇ¥·Î ¿µ¿ªÀ» º¯È¯
+    // ìœˆë„ìš° ì‹œì‘ ì¢Œí‘œë¥¼ 0, 0ìœ¼ë¡œ í•˜ëŠ” ìœˆë„ìš° ê¸°ì¤€ ì¢Œí‘œë¡œ ì˜ì—­ì„ ë³€í™˜
     SetRectangleData( 0, 0, pstWindow->stArea.iX2 - pstWindow->stArea.iX1, 
             pstWindow->stArea.iY2 - pstWindow->stArea.iY1, &stWindowArea );
     
-    // ¹öÆÛ ¿µ¿ªÀÇ ÁÂÇ¥¸¦ ¼³Á¤
+    // ë²„í¼ ì˜ì—­ì˜ ì¢Œí‘œë¥¼ ì„¤ì •
     SetRectangleData( iX, iY, iX + iWidth - 1, iY + iHeight - 1, &stBufferArea );
     
-    // À©µµ¿ì ¿µ¿ª°ú ¹öÆÛ ¿µ¿ªÀÇ °ãÄ¡´Â ÁÂÇ¥¸¦ °è»ê
+    // ìœˆë„ìš° ì˜ì—­ê³¼ ë²„í¼ ì˜ì—­ì˜ ê²¹ì¹˜ëŠ” ì¢Œí‘œë¥¼ ê³„ì‚°
     if( GetOverlappedRectangle( &stWindowArea, &stBufferArea, &stOverlappedArea ) 
             == FALSE )
     {
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         Unlock( &pstWindow->stLock );
         return FALSE;
     }
     
-    // À©µµ¿ì ¿µ¿ª°ú °ãÄ¡´Â ¿µ¿ªÀÇ ³Êºñ¿Í ³ôÀÌ¸¦ °è»ê
+    // ìœˆë„ìš° ì˜ì—­ê³¼ ê²¹ì¹˜ëŠ” ì˜ì—­ì˜ ë„ˆë¹„ì™€ ë†’ì´ë¥¼ ê³„ì‚°
     iWindowWdith = GetRectangleWidth( &stWindowArea );
     iOverlappedWidth = GetRectangleWidth( &stOverlappedArea );
     iOverlappedHeight = GetRectangleHeight( &stOverlappedArea );
     
-    // ÀÌ¹ÌÁö Ãâ·ÂÀ» ½ÃÀÛÇÒ À§Ä¡¸¦ °áÁ¤
-    // À©µµ¿ìÀÇ ½ÃÀÛ ÁÂÇ¥¸¦ (0, 0)À¸·Î ¼³Á¤ÇßÀ¸¹Ç·Î Ãâ·ÂÀ» ½ÃÀÛÇÏ´Â ÁÂÇ¥°¡ À½¼öÀÌ¸é 
-    // ¹öÆÛÀÇ ÀÌ¹ÌÁö°¡ ±×¸¸Å­ Àß·Á¼­ Ãâ·ÂµÊ
+    // ì´ë¯¸ì§€ ì¶œë ¥ì„ ì‹œì‘í•  ìœ„ì¹˜ë¥¼ ê²°ì •
+    // ìœˆë„ìš°ì˜ ì‹œì‘ ì¢Œí‘œë¥¼ (0, 0)ìœ¼ë¡œ ì„¤ì •í–ˆìœ¼ë¯€ë¡œ ì¶œë ¥ì„ ì‹œì‘í•˜ëŠ” ì¢Œí‘œê°€ ìŒìˆ˜ì´ë©´ 
+    // ë²„í¼ì˜ ì´ë¯¸ì§€ê°€ ê·¸ë§Œí¼ ì˜ë ¤ì„œ ì¶œë ¥ë¨
     if( iX < 0 )
     {
         iStartX = iX;
@@ -2450,39 +2621,240 @@ BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth,
         iStartY = 0;
     }
     
-    // ³Êºñ¿Í ³ôÀÌ °è»ê
+    // ë„ˆë¹„ì™€ ë†’ì´ ê³„ì‚°
     for( j = 0 ; j < iOverlappedHeight ; j++ )
     {
-        // È­¸é ¹öÆÛ¿Í Àü¼ÛÇÒ ¹öÆÛÀÇ ½ÃÀÛ ¿ÀÇÁ¼ÂÀ» °è»ê
+        // í™”ë©´ ë²„í¼ì™€ ì „ì†¡í•  ë²„í¼ì˜ ì‹œì‘ ì˜¤í”„ì…‹ì„ ê³„ì‚°
         iWindowPosition = ( iWindowWdith * ( stOverlappedArea.iY1 + j ) ) + 
                             stOverlappedArea.iX1;        
         iBufferPosition = ( iWidth * j + iStartY ) + iStartX;
 
-        // ÇÑ ¶óÀÎ¾¿ º¹»ç
+        // í•œ ë¼ì¸ì”© ë³µì‚¬
         MemCpy( pstWindow->pstWindowBuffer + iWindowPosition, 
                 pstBuffer + iBufferPosition, iOverlappedWidth * sizeof( COLOR ) );
     }    
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     Unlock( &pstWindow->stLock );
     return TRUE;
 }
 
 
-// ¹è°æ È­¸é ÀÌ¹ÌÁö ÆÄÀÏÀÌ ÀúÀåµÈ µ¥ÀÌÅÍ ¹öÆÛ¿Í ¹öÆÛÀÇ Å©±â
+// ë°°ê²½ í™”ë©´ ì´ë¯¸ì§€ íŒŒì¼ì´ ì €ì¥ëœ ë°ì´í„° ë²„í¼ì™€ ë²„í¼ì˜ í¬ê¸°
 extern unsigned char g_vbWallPaper[0];
 extern unsigned int size_g_vbWallPaper;
 
 /**
- *  ¹è°æ È­¸é À©µµ¿ì¿¡ ¹è°æ È­¸é ÀÌ¹ÌÁö¸¦ Ãâ·Â
+ *  ì •ìˆ˜ ê¸°ë°˜ ì‚¬ì¸ ë£©ì—… í…Œì´ë¸” (0..63 -> -128..128)
+ */
+static int DesktopSin64( int idx )
+{
+    static const short kSin64[ 64 ] = {
+           0,   13,   25,   37,   49,   60,   71,   81,
+          91,   99,  106,  113,  118,  122,  126,  127,
+         128,  127,  126,  122,  118,  113,  106,   99,
+          91,   81,   71,   60,   49,   37,   25,   13,
+           0,  -13,  -25,  -37,  -49,  -60,  -71,  -81,
+         -91,  -99, -106, -113, -118, -122, -126, -127,
+        -128, -127, -126, -122, -118, -113, -106,  -99,
+         -91,  -81,  -71,  -60,  -49,  -37,  -25,  -13
+    };
+    return ( int ) kSin64[ idx & 63 ];
+}
+
+static inline int DesktopClamp( int v, int lo, int hi )
+{
+    if( v < lo ) return lo;
+    if( v > hi ) return hi;
+    return v;
+}
+
+/**
+ *  í”„ë¡œì‹œì €ëŸ´ ë¯¸ë“œë‚˜ì‡ ì˜¤ë¡œë¼ & ì‚°ë§¥ ë°”íƒ•í™”ë©´ ë Œë”ë§ (ìˆœìˆ˜ ì •ìˆ˜ ì—°ì‚°)
+ */
+static void DrawProceduralDesktopWallpaper( QWORD qwWindowID )
+{
+    WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
+    if( pstWindow == NULL )
+        return;
+
+    int w = GetRectangleWidth( &( pstWindow->stArea ) );
+    int h = GetRectangleHeight( &( pstWindow->stArea ) );
+    COLOR* buf = pstWindow->pstWindowBuffer;
+    int x, y;
+
+    // 1. í•˜ëŠ˜ ê·¸ë¼ë°ì´ì…˜ + ì˜¤ë¡œë¼ ì›¨ì´ë¸Œ + 3ê²¹ ì‚°ë§¥ ì‹¤ë£¨ì—£ + í˜¸ìˆ˜ ë°˜ì‚¬
+    for( y = 0 ; y < h ; y++ )
+    {
+        // ê¸°ë³¸ í•˜ëŠ˜ ê·¸ë¼ë°ì´ì…˜ (ìƒë‹¨ ë”¥ ì¸ë””ê³  -> ì¤‘ë‹¨ ë¡œì—´ ì‚¬íŒŒì´ì–´ -> í•˜ë‹¨ í‹¸ í˜¸ë¼ì´ì¦Œ)
+        int baseR, baseG, baseB;
+        int horizonY = ( h * 72 ) / 100; // ~553
+        if( y < horizonY )
+        {
+            int t = ( y * 256 ) / ( horizonY > 0 ? horizonY : 1 );
+            baseR = 10 + ( 20 * t ) / 256;
+            baseG = 16 + ( 46 * t ) / 256;
+            baseB = 42 + ( 66 * t ) / 256;
+        }
+        else
+        {
+            int span = h - horizonY;
+            int t = ( ( y - horizonY ) * 256 ) / ( span > 0 ? span : 1 );
+            baseR = 26 - ( 14 * t ) / 256;
+            baseG = 54 - ( 32 * t ) / 256;
+            baseB = 98 - ( 54 * t ) / 256;
+        }
+
+        COLOR* row = buf + ( QWORD ) y * w;
+
+        for( x = 0 ; x < w ; x++ )
+        {
+            int r = baseR;
+            int g = baseG;
+            int b = baseB;
+
+            // ì˜¤ë¡œë¼ ë¦¬ë³¸ 1 (ì—ë©”ë„ë“œ/ì‹œì•ˆ ê´‘ì±„)
+            if( y < horizonY )
+            {
+                int wave1 = ( h * 24 ) / 100
+                          + ( DesktopSin64( ( x * 64 ) / w ) * 36 ) / 128
+                          + ( DesktopSin64( ( x * 128 ) / w + 18 ) * 16 ) / 128;
+                int dist1 = y - wave1;
+                if( dist1 < 0 ) dist1 = -dist1;
+                if( dist1 < 130 )
+                {
+                    int strength = ( ( 130 - dist1 ) * ( 130 - dist1 ) ) / 280;
+                    // ì¢Œìš° ë¶€ë“œëŸ¬ìš´ ê°ì‡ 
+                    int xFade = 256 - ( ( ( x - w / 2 ) * ( x - w / 2 ) ) / ( ( w * w ) / 320 + 1 ) );
+                    if( xFade < 40 ) xFade = 40;
+                    strength = ( strength * xFade ) / 256;
+                    r += ( strength * 16 ) / 128;
+                    g += ( strength * 96 ) / 128;
+                    b += ( strength * 105 ) / 128;
+                }
+
+                // ì˜¤ë¡œë¼ ë¦¬ë³¸ 2 (ë¼ë²¤ë”/ë°”ì´ì˜¬ë › ë³´ì¡° ê´‘ì±„)
+                int wave2 = ( h * 36 ) / 100
+                          + ( DesktopSin64( ( x * 64 ) / w + 28 ) * 42 ) / 128
+                          + ( DesktopSin64( ( x * 192 ) / w + 7 ) * 14 ) / 128;
+                int dist2 = y - wave2;
+                if( dist2 < 0 ) dist2 = -dist2;
+                if( dist2 < 120 )
+                {
+                    int strength = ( ( 120 - dist2 ) * ( 120 - dist2 ) ) / 320;
+                    r += ( strength * 68 ) / 128;
+                    g += ( strength * 34 ) / 128;
+                    b += ( strength * 112 ) / 128;
+                }
+
+                // ìš°ì¸¡ ìƒë‹¨ ì€ì€í•œ ë‹¬ë¹› ê¸€ë¡œìš°
+                int mdx = x - ( w - 130 );
+                int mdy = y - 102;
+                int md2 = mdx * mdx + mdy * mdy;
+                if( md2 < 5600 )
+                {
+                    if( md2 < 400 )
+                    {
+                        // ë‹¬ ë³¸ì²´ (ë¶€ë“œëŸ¬ìš´ í¬ë¦¼ í™”ì´íŠ¸)
+                        r = 236; g = 242; b = 255;
+                    }
+                    else
+                    {
+                        int glow = ( 5600 - md2 ) / 68;
+                        r += glow;
+                        g += ( glow * 11 ) / 10;
+                        b += ( glow * 13 ) / 10;
+                    }
+                }
+            }
+
+            // 3ê²¹ ì‚°ë§¥ ì‹¤ë£¨ì—£ (ì›ê²½ -> ì¤‘ê²½ -> ê·¼ê²½)
+            int m1 = horizonY - 22
+                   - ( DesktopSin64( ( x * 64 ) / w + 10 ) * 36 ) / 128
+                   - ( DesktopSin64( ( x * 192 ) / w + 4 ) * 18 ) / 128;
+            int m2 = horizonY + 18
+                   - ( DesktopSin64( ( x * 96 ) / w + 33 ) * 30 ) / 128
+                   - ( DesktopSin64( ( x * 256 ) / w + 19 ) * 12 ) / 128;
+            int m3 = horizonY + 62
+                   - ( DesktopSin64( ( x * 64 ) / w + 48 ) * 22 ) / 128
+                   - ( DesktopSin64( ( x * 160 ) / w + 9 ) * 10 ) / 128;
+
+            if( y >= m3 )
+            {
+                // ê°€ì¥ ê°€ê¹Œìš´ ì‚° / í˜¸ìˆ˜ ê²½ê³„
+                int depth = y - m3;
+                r = 10 + ( depth > 60 ? 2 : 0 );
+                g = 18 + ( depth / 16 );
+                b = 36 + ( depth / 8 );
+                // ë¯¸ì„¸í•œ ìˆ˜ë©´ ë°˜ì§ì„
+                if( y > horizonY + 84 && ( ( y & 3 ) == 0 ) )
+                {
+                    int shim = DesktopSin64( ( x * 256 ) / w + y * 3 );
+                    if( shim > 96 )
+                    {
+                        r += 10; g += 22; b += 32;
+                    }
+                }
+            }
+            else if( y >= m2 )
+            {
+                int d = y - m2;
+                r = 16 + ( d < 2 ? 12 : 0 );
+                g = 28 + ( d < 2 ? 22 : 0 );
+                b = 56 + ( d < 2 ? 32 : 0 );
+            }
+            else if( y >= m1 )
+            {
+                int d = y - m1;
+                r = 22 + ( d < 2 ? 14 : 0 );
+                g = 38 + ( d < 2 ? 26 : 0 );
+                b = 74 + ( d < 2 ? 36 : 0 );
+            }
+
+            r = DesktopClamp( r, 0, 255 );
+            g = DesktopClamp( g, 0, 255 );
+            b = DesktopClamp( b, 0, 255 );
+            row[ x ] = RGB( r, g, b );
+        }
+    }
+
+    // 2. ë°¤í•˜ëŠ˜ ë³„ë¹› (ê²°ì •ì  ì˜ì‚¬ ë‚œìˆ˜ - ê¹œë¹¡ì„ ì—†ìŒ)
+    {
+        DWORD seed = 0x5A17C3E1U;
+        int i;
+        for( i = 0 ; i < 110 ; i++ )
+        {
+            seed = seed * 1664525U + 1013904223U;
+            int sx = ( int )( ( seed >> 8 ) % ( DWORD )( w - 4 ) ) + 2;
+            seed = seed * 1664525U + 1013904223U;
+            int sy = ( int )( ( seed >> 8 ) % ( DWORD )( ( h * 58 ) / 100 ) ) + 6;
+            int bright = ( int )( ( seed >> 24 ) & 0xFF );
+
+            COLOR starCol = ( bright > 190 ) ? RGB( 235, 245, 255 ) :
+                            ( bright > 110 ) ? RGB( 170, 200, 235 ) : RGB( 110, 140, 185 );
+            buf[ ( QWORD ) sy * w + sx ] = starCol;
+            if( bright > 215 )
+            {
+                COLOR halo = RGB( 125, 165, 215 );
+                buf[ ( QWORD ) sy * w + ( sx - 1 ) ] = halo;
+                buf[ ( QWORD ) sy * w + ( sx + 1 ) ] = halo;
+                buf[ ( QWORD )( sy - 1 ) * w + sx ] = halo;
+                buf[ ( QWORD )( sy + 1 ) * w + sx ] = halo;
+            }
+        }
+    }
+
+    Unlock( &( pstWindow->stLock ) );
+}
+
+/**
+ *  ë°°ê²½ í™”ë©´ ìœˆë„ìš°ì— ë°°ê²½ í™”ë©´ ì´ë¯¸ì§€ë¥¼ ì¶œë ¥
  */
 void DrawBackgroundImage( void )
 {
     JPEG* pstJpeg;
     COLOR* pstOutputBuffer;
     WINDOWMANAGER* pstWindowManager;
-    int i;
-    int j;
     int iMiddleX;
     int iMiddleY;
     int iScreenWidth;
@@ -2490,21 +2862,30 @@ void DrawBackgroundImage( void )
     FL_FILE* fp;
     BYTE* pbFileBuffer;
 
-    // À©µµ¿ì ¸Å´ÏÀú¸¦ ¹İÈ¯
+    // ìœˆë„ìš° ë§¤ë‹ˆì €ë¥¼ ë°˜í™˜
     pstWindowManager = GetWindowManager();
-    
-    // JPEG ÀÚ·á±¸Á¶¸¦ ÇÒ´ç
-    pstJpeg = ( JPEG* ) AllocateMemory( sizeof( JPEG ) );
-    
+
+    // ê¸°ë³¸ í”„ë¡œì‹œì €ëŸ´ ì˜¤ë¡œë¼ ë°”íƒ•í™”ë©´ì„ ë¨¼ì € ì•„ë¦„ë‹µê²Œ ë Œë”ë§
+    DrawProceduralDesktopWallpaper( pstWindowManager->qwBackgoundWindowID );
+
+    // ì‚¬ìš©ì ì»¤ìŠ¤í…€ /bgr.jpg íŒŒì¼ì´ ì¡´ì¬í•  ë•Œë§Œ ìœ„ì— ë§ê·¸ë¦¼
     fp = fl_fopen( "/bgr.jpg", "rb" );
     if( fp == NULL )
     {
-    	return ;
+        return ;
+    }
+
+    // JPEG ìë£Œêµ¬ì¡°ë¥¼ í• ë‹¹
+    pstJpeg = ( JPEG* ) AllocateMemory( sizeof( JPEG ) );
+    if( pstJpeg == NULL )
+    {
+        fl_fclose( fp );
+        return ;
     }
 
     pbFileBuffer = ( BYTE* ) AllocateMemory( fp->filelength );
 
-    // ÆÄÀÏÀ» ÀĞÀº ÈÄ JPEG ÆÄÀÏ Æ÷¸ËÀÎÁö È®ÀÎ
+    // íŒŒì¼ì„ ì½ì€ í›„ JPEG íŒŒì¼ í¬ë§·ì¸ì§€ í™•ì¸
     if( ( fl_fread( pbFileBuffer, 1, fp->filelength, fp ) != fp->filelength ) ||
            ( JPEGInit( pstJpeg, pbFileBuffer, fp->filelength ) == FALSE ) )
     {
@@ -2515,7 +2896,7 @@ void DrawBackgroundImage( void )
            return ;
     }
     
-    // µğÄÚµùÇÒ ¸Ş¸ğ¸® ÇÒ´ç
+    // ë””ì½”ë”©í•  ë©”ëª¨ë¦¬ í• ë‹¹
     pstOutputBuffer = ( COLOR* ) AllocateMemory( pstJpeg->width * pstJpeg->height *
                                                   sizeof( COLOR ) );
     if( pstOutputBuffer == NULL )
@@ -2524,29 +2905,29 @@ void DrawBackgroundImage( void )
         return ;
     }
     
-    // µğÄÚµù Ã³¸®
+    // ë””ì½”ë”© ì²˜ë¦¬
     if( JPEGDecode( pstJpeg, pstOutputBuffer ) == FALSE )
     {
-        // µğÄÚµùÀÌ ½ÇÆĞÇÏ¸é ÇÒ´ç¹Ş¾Ò´ø ¹öÆÛ¸¦ ¸ğµÎ ¹İÈ¯
+        // ë””ì½”ë”©ì´ ì‹¤íŒ¨í•˜ë©´ í• ë‹¹ë°›ì•˜ë˜ ë²„í¼ë¥¼ ëª¨ë‘ ë°˜í™˜
         FreeMemory( pstOutputBuffer );
         FreeMemory( pstJpeg );
         return ;
     }
     
-    // µğÄÚµùµÈ ÀÌ¹ÌÁö¸¦ À©µµ¿ì È­¸é °¡¿îµ¥¿¡ Ç¥½Ã
+    // ë””ì½”ë”©ëœ ì´ë¯¸ì§€ë¥¼ ìœˆë„ìš° í™”ë©´ ê°€ìš´ë°ì— í‘œì‹œ
     iScreenWidth = GetRectangleWidth( &( pstWindowManager->stScreenArea ) );
     iScreenHeight = GetRectangleHeight( &( pstWindowManager->stScreenArea ) );
 
     iMiddleX = ( iScreenWidth - pstJpeg->width ) / 2;
     iMiddleY = ( iScreenHeight - pstJpeg->height ) / 2;
     
-    // ¸Ş¸ğ¸®¿¡¼­ ¸Ş¸ğ¸®·Î ÇÑ²¨¹ø¿¡ º¹»ç
+    // ë©”ëª¨ë¦¬ì—ì„œ ë©”ëª¨ë¦¬ë¡œ í•œêº¼ë²ˆì— ë³µì‚¬
     BitBlt( pstWindowManager->qwBackgoundWindowID, iMiddleX, iMiddleY, 
             pstOutputBuffer, pstJpeg->width, pstJpeg->height );    
     
     FreeMemory( pbFileBuffer );
 
-    // ÇÒ´ç¹Ş¾Ò´ø ¹öÆÛ¸¦ ¸ğµÎ ¹İÈ¯
+    // í• ë‹¹ë°›ì•˜ë˜ ë²„í¼ë¥¼ ëª¨ë‘ ë°˜í™˜
     FreeMemory( pstOutputBuffer );
     FreeMemory( pstJpeg );
 
@@ -2554,29 +2935,29 @@ void DrawBackgroundImage( void )
 }
 
 //==============================================================================
-//  È­¸é ¾÷µ¥ÀÌÆ®¿¡ »ç¿ëÇÏ´Â È­¸é ¾÷µ¥ÀÌÆ® ºñÆ®¸Ê °ü·Ã
+//  í™”ë©´ ì—…ë°ì´íŠ¸ì— ì‚¬ìš©í•˜ëŠ” í™”ë©´ ì—…ë°ì´íŠ¸ ë¹„íŠ¸ë§µ ê´€ë ¨
 //==============================================================================
 /**
- *  È­¸é ¾÷µ¥ÀÌÆ®¿¡ »ç¿ëÇÒ ºñÆ®¸ÊÀ» »ı¼º
- *      ÁÂÇ¥´Â È­¸é ÁÂÇ¥¸¦ »ç¿ë
+ *  í™”ë©´ ì—…ë°ì´íŠ¸ì— ì‚¬ìš©í•  ë¹„íŠ¸ë§µì„ ìƒì„±
+ *      ì¢Œí‘œëŠ” í™”ë©´ ì¢Œí‘œë¥¼ ì‚¬ìš©
  */
 BOOL CreateDrawBitmap( const RECT* pstArea, DRAWBITMAP* pstDrawBitmap )
 {
-    // È­¸é ¿µ¿ª°ú °ãÄ¡´Â ºÎºĞÀÌ ¾øÀ¸¸é ºñÆ®¸ÊÀ» »ı¼ºÇÒ ÇÊ¿ä°¡ ¾øÀ½
+    // í™”ë©´ ì˜ì—­ê³¼ ê²¹ì¹˜ëŠ” ë¶€ë¶„ì´ ì—†ìœ¼ë©´ ë¹„íŠ¸ë§µì„ ìƒì„±í•  í•„ìš”ê°€ ì—†ìŒ
     if( GetOverlappedRectangle( &( gs_stWindowManager.stScreenArea ), pstArea,
             &( pstDrawBitmap->stArea ) ) == FALSE )
     {
         return FALSE;
     }
  
-    // À©µµ¿ì ¸Å´ÏÀú¿¡ ÀÖ´Â È­¸é ¾÷µ¥ÀÌÆ® ºñÆ®¸Ê ¹öÆÛ¸¦ ¼³Á¤
+    // ìœˆë„ìš° ë§¤ë‹ˆì €ì— ìˆëŠ” í™”ë©´ ì—…ë°ì´íŠ¸ ë¹„íŠ¸ë§µ ë²„í¼ë¥¼ ì„¤ì •
     pstDrawBitmap->pbBitmap = gs_stWindowManager.pbDrawBitmap;
     
     return FillDrawBitmap( pstDrawBitmap, &( pstDrawBitmap->stArea ), TRUE );
 }
 
 /**
- *  È­¸é¿¡ ¾÷µ¥ÀÌÆ®ÇÒ ºñÆ®¸Ê ¿µ¿ª°ú ÇöÀç ¿µ¿ªÀÌ °ãÄ¡´Â ºÎºĞ¿¡ °ªÀ» 0 ¶Ç´Â 1·Î Ã¤¿ò
+ *  í™”ë©´ì— ì—…ë°ì´íŠ¸í•  ë¹„íŠ¸ë§µ ì˜ì—­ê³¼ í˜„ì¬ ì˜ì—­ì´ ê²¹ì¹˜ëŠ” ë¶€ë¶„ì— ê°’ì„ 0 ë˜ëŠ” 1ë¡œ ì±„ì›€
  */
 static BOOL FillDrawBitmap( DRAWBITMAP* pstDrawBitmap, RECT* pstArea, BOOL bFill )
 {
@@ -2593,21 +2974,21 @@ static BOOL FillDrawBitmap( DRAWBITMAP* pstDrawBitmap, RECT* pstArea, BOOL bFill
     int iBulkCount;
     int iLastBitOffset;
     
-    // ¾÷µ¥ÀÌÆ®ÇÒ ¿µ¿ª°ú °ãÄ¡´Â ºÎºĞÀÌ ¾øÀ¸¸é ºñÆ®¸Ê ¹öÆÛ¿¡ °ªÀ» Ã¤¿ï ÇÊ¿ä ¾øÀ½
+    // ì—…ë°ì´íŠ¸í•  ì˜ì—­ê³¼ ê²¹ì¹˜ëŠ” ë¶€ë¶„ì´ ì—†ìœ¼ë©´ ë¹„íŠ¸ë§µ ë²„í¼ì— ê°’ì„ ì±„ìš¸ í•„ìš” ì—†ìŒ
     if( GetOverlappedRectangle( &( pstDrawBitmap->stArea ), pstArea,
             &stOverlappedArea ) == FALSE )
     {
         return FALSE;
     }
     
-    // °ãÄ¡´Â ¿µ¿ªÀÇ ³Êºñ¿Í ³ôÀÌ¸¦ °è»ê
+    // ê²¹ì¹˜ëŠ” ì˜ì—­ì˜ ë„ˆë¹„ì™€ ë†’ì´ë¥¼ ê³„ì‚°
     iOverlappedWidth = GetRectangleWidth( &stOverlappedArea );
     iOverlappedHeight = GetRectangleHeight( &stOverlappedArea );
     
-    // °ãÄ¡´Â ¿µ¿ªÀÇ ³ôÀÌ¸¸Å­ Ãâ·ÂÇÏ´Â ·çÇÁ¸¦ ¹İº¹
+    // ê²¹ì¹˜ëŠ” ì˜ì—­ì˜ ë†’ì´ë§Œí¼ ì¶œë ¥í•˜ëŠ” ë£¨í”„ë¥¼ ë°˜ë³µ
     for( iOffsetY = 0 ; iOffsetY < iOverlappedHeight ; iOffsetY++ )
     {
-        // ºñÆ®¸Ê ¹öÆÛ ³»¿¡ ¶óÀÎÀÇ ½ÃÀÛ À§Ä¡¸¦ ¹İÈ¯
+        // ë¹„íŠ¸ë§µ ë²„í¼ ë‚´ì— ë¼ì¸ì˜ ì‹œì‘ ìœ„ì¹˜ë¥¼ ë°˜í™˜
         if( GetStartPositionInDrawBitmap( pstDrawBitmap, stOverlappedArea.iX1,
                 stOverlappedArea.iY1 + iOffsetY, &iByteOffset, &iBitOffset ) == 
                     FALSE )
@@ -2616,17 +2997,17 @@ static BOOL FillDrawBitmap( DRAWBITMAP* pstDrawBitmap, RECT* pstArea, BOOL bFill
         }
     
         //----------------------------------------------------------------------
-        // °ãÄ£ ¿µ¿ªÀÇ ³Êºñ¸¸Å­ Ãâ·ÂÇÏ´Â ·çÇÁ¸¦ ¹İº¹
+        // ê²¹ì¹œ ì˜ì—­ì˜ ë„ˆë¹„ë§Œí¼ ì¶œë ¥í•˜ëŠ” ë£¨í”„ë¥¼ ë°˜ë³µ
         //----------------------------------------------------------------------
         for( iOffsetX = 0 ; iOffsetX < iOverlappedWidth ; )
         {        
-            // 8ÇÈ¼¿ ´ÜÀ§·Î Ã³¸®ÇÒ ¼ö ÀÖ´Â Å©±â¸¦ °è»êÇÏ¿© ÇÑ¹ø¿¡ Ã³¸®
+            // 8í”½ì…€ ë‹¨ìœ„ë¡œ ì²˜ë¦¬í•  ìˆ˜ ìˆëŠ” í¬ê¸°ë¥¼ ê³„ì‚°í•˜ì—¬ í•œë²ˆì— ì²˜ë¦¬
             if( ( iBitOffset == 0x00 ) && ( ( iOverlappedWidth - iOffsetX ) >= 8 ) )
             {
-                // ÇöÀç À§Ä¡¿¡¼­ 8ÇÈ¼¿ ´ÜÀ§·Î Ã³¸®ÇÒ ¼ö ÀÖ´Â ÃÖ´ë Å©±â¸¦ °è»ê
+                // í˜„ì¬ ìœ„ì¹˜ì—ì„œ 8í”½ì…€ ë‹¨ìœ„ë¡œ ì²˜ë¦¬í•  ìˆ˜ ìˆëŠ” ìµœëŒ€ í¬ê¸°ë¥¼ ê³„ì‚°
                 iBulkCount = ( iOverlappedWidth - iOffsetX ) >> 3;
                 
-                // 8ÇÈ¼¿ ´ÜÀ§·Î ÇÑ¹ø¿¡ Ã³¸®
+                // 8í”½ì…€ ë‹¨ìœ„ë¡œ í•œë²ˆì— ì²˜ë¦¬
                 if( bFill == TRUE )
                 {
                     MemSet( pstDrawBitmap->pbBitmap + iByteOffset, 0xFF, 
@@ -2638,29 +3019,29 @@ static BOOL FillDrawBitmap( DRAWBITMAP* pstDrawBitmap, RECT* pstArea, BOOL bFill
                             iBulkCount );
                 }
                 
-                // ÀüÃ¼ °³¼ö¿¡¼­ °³º°ÀûÀ¸·Î ¼³Á¤ÇÑ ºñÆ®¸ÊÀÇ ¼ö¸¸Å­À» °ªÀ» º¯°æÇØÁÜ
+                // ì „ì²´ ê°œìˆ˜ì—ì„œ ê°œë³„ì ìœ¼ë¡œ ì„¤ì •í•œ ë¹„íŠ¸ë§µì˜ ìˆ˜ë§Œí¼ì„ ê°’ì„ ë³€ê²½í•´ì¤Œ
                 iOffsetX += iBulkCount << 3;
                 
-                // ºñÆ®¸ÊÀÇ ¿ÀÇÁ¼ÂÀ» º¯°æ
+                // ë¹„íŠ¸ë§µì˜ ì˜¤í”„ì…‹ì„ ë³€ê²½
                 iByteOffset += iBulkCount;
                 iBitOffset = 0;
             }
             else
             {
-                // ÇöÀç ºñÆ®¸Ê¿¡¼­ Ãâ·ÂÇØ¾ß ÇÒ ¸¶Áö¸· ÇÈ¼¿ÀÇ ºñÆ® ¿ÀÇÁ¼ÂÀ» °è»ê
+                // í˜„ì¬ ë¹„íŠ¸ë§µì—ì„œ ì¶œë ¥í•´ì•¼ í•  ë§ˆì§€ë§‰ í”½ì…€ì˜ ë¹„íŠ¸ ì˜¤í”„ì…‹ì„ ê³„ì‚°
                 iLastBitOffset = MIN( 8, iOverlappedWidth - iOffsetX + iBitOffset );                
 
-                // ºñÆ®¸Ê »ı¼º
+                // ë¹„íŠ¸ë§µ ìƒì„±
                 bTempBitmap = 0;
                 for( i = iBitOffset ; i < iLastBitOffset ; i++ )
                 {
                     bTempBitmap |= ( 0x01 << i );
                 }
                 
-                // ÀüÃ¼ °³¼ö¿¡¼­ 8ÇÈ¼¿¾¿ ¼³Á¤ÇÑ ºñÆ®¸ÊÀÇ ¼ö¸¸Å­À» °ªÀ» º¯°æÇØÁÜ
+                // ì „ì²´ ê°œìˆ˜ì—ì„œ 8í”½ì…€ì”© ì„¤ì •í•œ ë¹„íŠ¸ë§µì˜ ìˆ˜ë§Œí¼ì„ ê°’ì„ ë³€ê²½í•´ì¤Œ
                 iOffsetX += ( iLastBitOffset - iBitOffset );
                 
-                // ºñÆ®¸Ê Á¤º¸¸¦ º¯°æµÈ °ÍÀ¸·Î ¾÷µ¥ÀÌÆ®
+                // ë¹„íŠ¸ë§µ ì •ë³´ë¥¼ ë³€ê²½ëœ ê²ƒìœ¼ë¡œ ì—…ë°ì´íŠ¸
                 if( bFill == TRUE )
                 {
                     pstDrawBitmap->pbBitmap[ iByteOffset ] |= bTempBitmap;
@@ -2678,9 +3059,9 @@ static BOOL FillDrawBitmap( DRAWBITMAP* pstDrawBitmap, RECT* pstArea, BOOL bFill
 }
 
 /**
- *  È­¸é ÁÂÇ¥°¡ È­¸é ¾÷µ¥ÀÌÆ® ºñÆ®¸Ê ³»ºÎ¿¡¼­ ½ÃÀÛÇÏ´Â ¹ÙÀÌÆ® ¿ÀÇÁ¼Â°ú ºñÆ® ¿ÀÇÁ¼ÂÀ»
- *  ¹İÈ¯
- *      ÁÂÇ¥´Â È­¸é ÁÂÇ¥¸¦ »ç¿ë
+ *  í™”ë©´ ì¢Œí‘œê°€ í™”ë©´ ì—…ë°ì´íŠ¸ ë¹„íŠ¸ë§µ ë‚´ë¶€ì—ì„œ ì‹œì‘í•˜ëŠ” ë°”ì´íŠ¸ ì˜¤í”„ì…‹ê³¼ ë¹„íŠ¸ ì˜¤í”„ì…‹ì„
+ *  ë°˜í™˜
+ *      ì¢Œí‘œëŠ” í™”ë©´ ì¢Œí‘œë¥¼ ì‚¬ìš©
  */
 inline BOOL GetStartPositionInDrawBitmap( const DRAWBITMAP* pstDrawBitmap, 
         int iX, int iY, int* piByteOffset, int* piBitOffset )
@@ -2689,28 +3070,28 @@ inline BOOL GetStartPositionInDrawBitmap( const DRAWBITMAP* pstDrawBitmap,
     int iOffsetX;
     int iOffsetY;
     
-    // ºñÆ®¸Ê ¿µ¿ª ³»ºÎ¿¡ ÁÂÇ¥°¡ Æ÷ÇÔµÇÁö ¾ÊÀ¸¸é Ã£À» ÇÊ¿ä ¾øÀ½
+    // ë¹„íŠ¸ë§µ ì˜ì—­ ë‚´ë¶€ì— ì¢Œí‘œê°€ í¬í•¨ë˜ì§€ ì•Šìœ¼ë©´ ì°¾ì„ í•„ìš” ì—†ìŒ
     if( IsInRectangle( &( pstDrawBitmap->stArea ), iX, iY ) == FALSE )
     {
         return FALSE;
     }
     
-    // ¾÷µ¥ÀÌÆ® ¿µ¿ª ³»ºÎÀÇ ¿ÀÇÁ¼ÂÀ» °è»ê
+    // ì—…ë°ì´íŠ¸ ì˜ì—­ ë‚´ë¶€ì˜ ì˜¤í”„ì…‹ì„ ê³„ì‚°
     iOffsetX = iX - pstDrawBitmap->stArea.iX1;
     iOffsetY = iY - pstDrawBitmap->stArea.iY1;
-    // ¾÷µ¥ÀÌÆ®ÇÒ ¿µ¿ªÀÇ ³Êºñ¸¦ °è»ê
+    // ì—…ë°ì´íŠ¸í•  ì˜ì—­ì˜ ë„ˆë¹„ë¥¼ ê³„ì‚°
     iWidth = GetRectangleWidth( &( pstDrawBitmap->stArea ) );
     
-    // ¹ÙÀÌÆ® ¿ÀÇÁ¼ÂÀº X, Y°¡ ±×¸± ¿µ¿ª¿¡¼­ À§Ä¡ÇÑ °÷À» 8(¹ÙÀÌÆ®´ç 8ÇÈ¼¿)·Î ³ª´©¾î °è»ê
+    // ë°”ì´íŠ¸ ì˜¤í”„ì…‹ì€ X, Yê°€ ê·¸ë¦´ ì˜ì—­ì—ì„œ ìœ„ì¹˜í•œ ê³³ì„ 8(ë°”ì´íŠ¸ë‹¹ 8í”½ì…€)ë¡œ ë‚˜ëˆ„ì–´ ê³„ì‚°
     *piByteOffset = ( iOffsetY * iWidth + iOffsetX ) >> 3;
-    // À§¿¡¼­ °è»êÇÑ ¹ÙÀÌÆ® ³»¿¡ ºñÆ® ¿ÀÇÁ¼ÂÀº 8·Î ³ª´« ³ª¸ÓÁö·Î °è»ê
+    // ìœ„ì—ì„œ ê³„ì‚°í•œ ë°”ì´íŠ¸ ë‚´ì— ë¹„íŠ¸ ì˜¤í”„ì…‹ì€ 8ë¡œ ë‚˜ëˆˆ ë‚˜ë¨¸ì§€ë¡œ ê³„ì‚°
     *piBitOffset = ( iOffsetY * iWidth + iOffsetX ) & 0x7;
     
     return TRUE;
 }
 
 /**
- *  È­¸é¿¡ ±×¸± ºñÆ®¸ÊÀÌ ¸ğµÎ 0À¸·Î ¼³Á¤µÇ¾î ´õÀÌ»ó ¾÷µ¥ÀÌÆ®ÇÒ °ÍÀÌ ¾ø´ÂÁö¸¦ ¹İÈ¯
+ *  í™”ë©´ì— ê·¸ë¦´ ë¹„íŠ¸ë§µì´ ëª¨ë‘ 0ìœ¼ë¡œ ì„¤ì •ë˜ì–´ ë”ì´ìƒ ì—…ë°ì´íŠ¸í•  ê²ƒì´ ì—†ëŠ”ì§€ë¥¼ ë°˜í™˜
  */
 inline BOOL IsDrawBitmapAllOff( const DRAWBITMAP* pstDrawBitmap )
 {
@@ -2722,15 +3103,15 @@ inline BOOL IsDrawBitmapAllOff( const DRAWBITMAP* pstDrawBitmap )
     BYTE* pbTempPosition;
     int iSize;
     
-    // ¾÷µ¥ÀÌÆ®ÇÒ ¿µ¿ªÀÇ ³Êºñ¿Í ³ôÀÌ¸¦ °è»ê
+    // ì—…ë°ì´íŠ¸í•  ì˜ì—­ì˜ ë„ˆë¹„ì™€ ë†’ì´ë¥¼ ê³„ì‚°
     iWidth = GetRectangleWidth( &( pstDrawBitmap->stArea) );
     iHeight = GetRectangleHeight( &( pstDrawBitmap->stArea ) );
     
-    // ºñÆ®¸ÊÀÇ ¹ÙÀÌÆ® ¼ö¸¦ °è»ê
+    // ë¹„íŠ¸ë§µì˜ ë°”ì´íŠ¸ ìˆ˜ë¥¼ ê³„ì‚°
     iSize = iWidth * iHeight;
     iByteCount = iSize >> 3;
     
-    // 8¹ÙÀÌÆ®¾¿ ÇÑ¹ø¿¡ ºñ±³
+    // 8ë°”ì´íŠ¸ì”© í•œë²ˆì— ë¹„êµ
     pbTempPosition = pstDrawBitmap->pbBitmap;
     for( i = 0 ; i < ( iByteCount >> 3 ) ; i++ )
     {
@@ -2741,7 +3122,7 @@ inline BOOL IsDrawBitmapAllOff( const DRAWBITMAP* pstDrawBitmap )
         pbTempPosition += 8;
     }
     
-    // 8¹ÙÀÌÆ® ´ÜÀ§·Î ¶³¾îÁöÁö ¾Ê´Â ³ª¸ÓÁö¸¦ ºñ±³
+    // 8ë°”ì´íŠ¸ ë‹¨ìœ„ë¡œ ë–¨ì–´ì§€ì§€ ì•ŠëŠ” ë‚˜ë¨¸ì§€ë¥¼ ë¹„êµ
     for( i = 0 ; i < ( iByteCount & 0x7 ) ; i++ )
     {
         if( *pbTempPosition != 0 )
@@ -2751,8 +3132,8 @@ inline BOOL IsDrawBitmapAllOff( const DRAWBITMAP* pstDrawBitmap )
         pbTempPosition++;
     }
     
-    // ÀüÃ¼ Å©±â°¡ 8·Î ³ª´©¾î ¶³¾îÁöÁö ¾Ê´Â´Ù¸é ÇÑ ¹ÙÀÌÆ®°¡ °¡µæ Â÷Áö ¾ÊÀº ¸¶Áö¸·
-    // ¹ÙÀÌÆ®°¡ ÀÖÀ¸¹Ç·Î ÀÌ¸¦ °Ë»ç
+    // ì „ì²´ í¬ê¸°ê°€ 8ë¡œ ë‚˜ëˆ„ì–´ ë–¨ì–´ì§€ì§€ ì•ŠëŠ”ë‹¤ë©´ í•œ ë°”ì´íŠ¸ê°€ ê°€ë“ ì°¨ì§€ ì•Šì€ ë§ˆì§€ë§‰
+    // ë°”ì´íŠ¸ê°€ ìˆìœ¼ë¯€ë¡œ ì´ë¥¼ ê²€ì‚¬
     iLastBitIndex = iSize & 0x7;
     for( i = 0 ; i < iLastBitIndex ; i++ )
     {

@@ -1,39 +1,97 @@
 /*
- *  ZeX/OS
- *  Copyright (C) 2007  Tomas 'ZeXx86' Jedrzejek (zexx86@zexos.org)
- *  Copyright (C) 2008  Tomas 'ZeXx86' Jedrzejek (zexx86@zexos.org)
- *  Copyright (C) 2009  Tomas 'ZeXx86' Jedrzejek (zexx86@zexos.org)
- *  Copyright (C) 2010  Tomas 'ZeXx86' Jedrzejek (zexx86@zexos.org)
- *
- *  This program is free software: you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation, either version 3 of the License, or
- *  (at your option) any later version.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
- *
- *  You should have received a copy of the GNU General Public License
- *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *  Dual-Stack IPv4 / IPv6 Socket Layer (POSIX-compatible AF_INET & AF_INET6)
+ *  Supports protocol=0 auto-inference, compressed IPv6, and IPv4-mapped IPv6 (::ffff:a.b.c.d)
  */
-
 
 #include "socket.h"
 #include "../task.h"
 #include "fd.h"
+#include "dns.h"
 #include "../errno.h"
 #include "../DynamicMemory.h"
+#include "../Utility.h"
 
 socket_t socket_list;
 
 socket_t *socket_getbyfd (int fd)
 {
-	socket_t *socket;
-	for (socket = socket_list.next; socket != &socket_list; socket = socket->next) {
-		if (socket->fd == fd)
-			return socket;
+	socket_t *sock;
+	for (sock = socket_list.next; sock != &socket_list; sock = sock->next) {
+		if (sock->fd == fd)
+			return sock;
+	}
+	return 0;
+}
+
+/* Convert AF_INET6 socket seamlessly into IPv4-mapped dual-stack mode */
+static int socket_enable_v4mapped (socket_t *sock)
+{
+	if (!sock || sock->family != AF_INET6)
+		return -1;
+	if (sock->v4mapped)
+		return 0;
+
+	fd_t *pfd = fd_get (sock->fd);
+	if (!pfd)
+		return -1;
+
+	/* Tear down unused IPv6 transport handle and create IPv4 handle on same fd */
+	int ret = -1;
+	if (sock->protocol == IPPROTO_TCP) {
+		net_proto_tcp6_close (sock->fd);
+		ret = net_proto_tcp_socket (pfd);
+	} else if (sock->protocol == IPPROTO_UDP) {
+		net_proto_udp6_close (sock->fd);
+		ret = net_proto_udp_socket (pfd);
+	}
+
+	if (ret != 0)
+		return -1;
+
+	sock->v4mapped = 1;
+	return 0;
+}
+
+int inet_pton (int af, const char *src, void *dst)
+{
+	if (!src || !dst)
+		return -1;
+
+	if (af == AF_INET) {
+		net_ipv4 v4 = net_proto_ip_convert ((char *) src);
+		if (v4 == 0 && strcmp (src, "0.0.0.0") != 0)
+			return 0;
+		memcpy (dst, &v4, sizeof (net_ipv4));
+		return 1;
+	} else if (af == AF_INET6) {
+		net_ipv6 v6;
+		if (!net_proto_ipv6_convert (v6, (char *) src))
+			return 0;
+		memcpy (dst, v6, sizeof (net_ipv6));
+		return 1;
+	}
+
+	return -1;
+}
+
+const char *inet_ntop (int af, const void *src, char *dst, socklen_t size)
+{
+	if (!src || !dst || size < 4)
+		return 0;
+
+	if (af == AF_INET) {
+		if (size < 16)
+			return 0;
+		net_ipv4 v4;
+		memcpy (&v4, src, sizeof (net_ipv4));
+		net_proto_ip_convert2 (v4, dst);
+		return dst;
+	} else if (af == AF_INET6) {
+		net_ipv6 v6;
+		memcpy (v6, src, sizeof (net_ipv6));
+		if (!net_proto_ipv6_format (v6, dst, (int) size))
+			return 0;
+		return dst;
 	}
 
 	return 0;
@@ -41,18 +99,28 @@ socket_t *socket_getbyfd (int fd)
 
 int socket (int family, int type, int protocol)
 {
-	/* alloc and init context */
-	socket_t *sock = (socket_t *) NEW (sizeof (socket_t));
+	if (family == AF_UNSPEC)
+		return -1;
 
+	/* Standard POSIX: infer TCP/UDP when protocol == 0 */
+	if (protocol == 0) {
+		if (type == SOCK_STREAM)
+			protocol = IPPROTO_TCP;
+		else if (type == SOCK_DGRAM)
+			protocol = IPPROTO_UDP;
+	}
+
+	socket_t *sock = (socket_t *) NEW (sizeof (socket_t));
 	if (!sock) {
 		errno_set (ENOMEM);
 		return -1;
 	}
 
+	memset (sock, 0, sizeof (socket_t));
 	sock->family = family;
 	sock->type = type;
 	sock->protocol = protocol;
-
+	sock->v4mapped = 0;
 
 	fd_t *fd = fd_create (FD_SOCK);
 	if (!fd) {
@@ -61,12 +129,10 @@ int socket (int family, int type, int protocol)
 	}
 
 	sock->fd = fd->id;
-	
-	int ret = 0;
+
+	int ret = -1;
 
 	switch (sock->family) {
-		case AF_UNSPEC:
-			return -1;
 		case AF_UNIX:
 			ret = net_proto_unix_socket (fd);
 			break;
@@ -94,129 +160,90 @@ int socket (int family, int type, int protocol)
 			ret = ips_socket (fd);
 			break;
 	}
-	
-	if (ret) {
+
+	if (ret != 0) {
+		int bad_fd = sock->fd;
 		DEL (sock);
 		fd_delete (fd);
-		
-		Printf("socket () -> %d : ERROR", sock->fd);
+		Printf ("socket () -> %d : ERROR\n", bad_fd);
 		return -1;
 	}
 
-	/* add into list */
 	sock->next = &socket_list;
 	sock->prev = socket_list.prev;
 	sock->prev->next = sock;
 	sock->next->prev = sock;
-
-/*	proc_t *proc = proc_find (_curr_task);
-
-//	 when it is process
-	if (proc) {
-		if (proc->task != _curr_task)
-			return;
-
-		fd->proc = proc;
-	} else {
-		// it is kernel socket
-		fd->proc = 0;
-	}
-*/
-//	Printf("socket () -> socket: %d", sock->fd);
 
 	return sock->fd;
 }
 
 hostent *gethostbyname (char *hostname)
 {
-	unsigned i = 0;
-	unsigned g = 0;
-	unsigned l = strlen (hostname);
+	if (!hostname || hostname[0] == '\0')
+		return 0;
 
-	/* TODO: make better checking, that it is IPv6 addresss */
-	while (i < l) {
-		if (hostname[i] == ':')
-			g ++;
-
-		i ++;
+	int has_colon = 0;
+	for (unsigned i = 0; hostname[i] != '\0'; i++) {
+		if (hostname[i] == ':') {
+			has_colon = 1;
+			break;
+		}
 	}
 
-	unsigned target = 0;
-	unsigned short targetv6[8];
+	net_ipv4 target4 = 0;
+	net_ipv6 target6;
+	int is_ipv6 = 0;
 
-	/* Is it an IPv6 address */
-	if (g == 7) {
-		if (!net_proto_ipv6_convert (targetv6, hostname))
+	if (has_colon) {
+		/* Supports compressed IPv6 (fec0::2, ::1, fe80::1) and ::ffff:a.b.c.d */
+		if (!net_proto_ipv6_convert (target6, hostname))
 			return 0;
+		is_ipv6 = 1;
 	} else {
-		i = 0;
-		g = 0;
-
-		/* TODO: make better checking, that it is IPv4 addresss */
-		while (i < l) {
-			if (hostname[i] == '.')
-				g ++;
-
-			i ++;
-		}
-
-		/* it is dns address */
-		if (g != 3) {
-
-			if (dns_cache_get (hostname, &target, 4) != 1)			/* check for ipv4 address */
-				if (dns_send_request (hostname, &target, 4) != 1) {
-					g = 7;
-					if (dns_cache_get (hostname, &targetv6, 16) != 1) {		/* check for ipv6 address */
-						if (dns_send_request (hostname, &targetv6, 16) != 1)
-							return 0;
-					}
+		/* Try literal IPv4 first */
+		target4 = net_proto_ip_convert (hostname);
+		if (target4 == 0 && strcmp (hostname, "0.0.0.0") != 0) {
+			/* Resolve via DNS: try IPv4 A record, then IPv6 AAAA record */
+			if (dns_cache_get (hostname, &target4, 4) != 1 &&
+				dns_send_request (hostname, &target4, 4) != 1) {
+				if (dns_cache_get (hostname, &target6, 16) != 1 &&
+					dns_send_request (hostname, &target6, 16) != 1) {
+					return 0;
+				}
+				is_ipv6 = 1;
 			}
-		} else
-			target = net_proto_ip_convert (hostname);
-
-		if (!target)
-			return 0;
+		}
 	}
 
 	hostent *host = (hostent *) NEW (sizeof (hostent));
-
 	if (!host)
 		return 0;
 
 	memset (host, 0, sizeof (hostent));
-
-	/* IPv4 or IPv6 ? */
-	if (g == 7)
-		host->h_length = 16;	/* IPv6 - 16 bytes */
-	else
-		host->h_length = 4;	/* IPv4 - 4 bytes */
-
-	host->h_addr = (char *) NEW (sizeof (char) * host->h_length);
-
+	host->h_addrtype = is_ipv6 ? AF_INET6 : AF_INET;
+	host->h_length = is_ipv6 ? 16 : 4;
+	host->h_addr = (char *) NEW (host->h_length);
 	if (!host->h_addr) {
 		DEL (host);
 		return 0;
 	}
 
-	if (g == 7)
-		memcpy (host->h_addr, &targetv6, host->h_length);
+	if (is_ipv6)
+		memcpy (host->h_addr, target6, 16);
 	else
-		memcpy (host->h_addr, &target, host->h_length);
+		memcpy (host->h_addr, &target4, 4);
+
 	return host;
 }
 
 int connect (int fd, sockaddr *addr, socklen_t len)
 {
-
-//	Printf("connect () -> socket: %d", fd);
+	(void) len;
 	socket_t *sock = socket_getbyfd (fd);
-
-	if (!sock)
+	if (!sock || !addr)
 		return -1;
 
 	switch (sock->family) {
-		case AF_UNSPEC:
-			return -1;
 		case AF_UNIX:
 			return net_proto_unix_connect (fd, addr);
 		case AF_INET:
@@ -224,39 +251,54 @@ int connect (int fd, sockaddr *addr, socklen_t len)
 				case IPPROTO_TCP:
 					return net_proto_tcp_connect (fd, (sockaddr_in *) addr);
 				case IPPROTO_UDP:
-					return net_proto_udp_connect (fd, addr);
+					return net_proto_udp_connect (fd, (sockaddr_in *) addr);
 			}
 			break;
-		case AF_INET6:
+		case AF_INET6: {
+			sockaddr_in6 *sa6 = (sockaddr_in6 *) addr;
+			net_ipv4 mapped_v4 = 0;
+
+			/* Dual-stack: handle IPv4-mapped IPv6 (::ffff:a.b.c.d) transparently */
+			if (net_proto_ipv6_is_v4mapped (sa6->sin6_addr, &mapped_v4)) {
+				if (socket_enable_v4mapped (sock) != 0)
+					return -1;
+				sockaddr_in sa4;
+				memset (&sa4, 0, sizeof (sa4));
+				sa4.sin_family = AF_INET;
+				sa4.sin_port = sa6->sin6_port;
+				sa4.sin_addr = mapped_v4;
+				if (sock->protocol == IPPROTO_TCP)
+					return net_proto_tcp_connect (fd, &sa4);
+				if (sock->protocol == IPPROTO_UDP)
+					return net_proto_udp_connect (fd, &sa4);
+				return -1;
+			}
+
 			switch (sock->protocol) {
 				case IPPROTO_TCP:
-					return net_proto_tcp6_connect (fd, (sockaddr_in *) addr);
+					return net_proto_tcp6_connect (fd, sa6);
 				case IPPROTO_UDP:
-					return net_proto_udp6_connect (fd, (sockaddr_in6 *) addr);
+					return net_proto_udp6_connect (fd, sa6);
 			}
 			break;
+		}
 		case AF_RS232:
 			return ips_connect (fd, addr);
 	}
-		
-	return 0;
+
+	return -1;
 }
 
 int send (int fd, char *msg, size_t size, int flags)
 {
+	(void) flags;
 	socket_t *sock = socket_getbyfd (fd);
-
 	if (!sock)
-	{
-		Printf("send socket_getbyfd %d fail\n", fd);
 		return -1;
-	}
 
-//	Printf("send (%d) -> %s", fd, msg);
+	int eff_family = (sock->family == AF_INET6 && sock->v4mapped) ? AF_INET : sock->family;
 
-	switch (sock->family) {
-		case AF_UNSPEC:
-			return -1;
+	switch (eff_family) {
 		case AF_UNIX:
 			return net_proto_unix_send (fd, msg, size);
 		case AF_INET:
@@ -275,68 +317,62 @@ int send (int fd, char *msg, size_t size, int flags)
 					return net_proto_udp6_send (fd, msg, size);
 			}
 			break;
-//		case AF_RS232:
-//			return ips_send (fd, msg, size);
+		case AF_RS232:
+			return ips_send22 (fd, msg, size);
 	}
 
-	return 0;
+	return -1;
 }
 
-int sendto (int fd, const void *msg, size_t len, int flags, sockaddr *to, socklen_t tolen)
+int sendto (int fd, char *msg, size_t size, int flags, sockaddr *to, socklen_t tolen)
 {
+	(void) flags;
+	(void) tolen;
 	socket_t *sock = socket_getbyfd (fd);
-
 	if (!sock)
 		return -1;
 
-//	Printf("sendto (%d) -> %s", fd, msg);
+	if (sock->protocol == IPPROTO_TCP)
+		return send (fd, msg, size, flags);
 
-	switch (sock->protocol) {
-		case IPPROTO_TCP:
-			switch (sock->family) {
-				case AF_UNSPEC:
+	if (sock->protocol == IPPROTO_UDP) {
+		if (sock->family == AF_INET)
+			return net_proto_udp_sendto (fd, msg, size, (sockaddr_in *) to);
+
+		if (sock->family == AF_INET6) {
+			sockaddr_in6 *sa6 = (sockaddr_in6 *) to;
+			net_ipv4 mapped_v4 = 0;
+
+			if (sa6 && net_proto_ipv6_is_v4mapped (sa6->sin6_addr, &mapped_v4)) {
+				if (socket_enable_v4mapped (sock) != 0)
 					return -1;
-				case AF_UNIX:
-					return -1;
-				case AF_INET:
-					return -1; // net_proto_tcp_sendto (fd, msg, len, to);
-				case AF_INET6:
-					return -1; // net_proto_tcp6_sendto (fd, msg, len, to);
-				case AF_RS232:
-					return -1;
+				sockaddr_in sa4;
+				memset (&sa4, 0, sizeof (sa4));
+				sa4.sin_family = AF_INET;
+				sa4.sin_port = sa6->sin6_port;
+				sa4.sin_addr = mapped_v4;
+				return net_proto_udp_sendto (fd, msg, size, &sa4);
 			}
-			break;
-		case IPPROTO_UDP:
-			switch (sock->family) {
-				case AF_UNSPEC:
-					return -1;
-				case AF_UNIX:
-					return -1;
-				case AF_INET:
-					return net_proto_udp_sendto (fd, msg, len, (sockaddr_in *) to);
-				case AF_INET6:
-					return net_proto_udp6_sendto (fd, msg, len, (sockaddr_in6 *) to);
-				case AF_RS232:
-					return -1;
-			}
-			break;
+			if (sock->v4mapped)
+				return net_proto_udp_sendto (fd, msg, size, (sockaddr_in *) to);
+
+			return net_proto_udp6_sendto (fd, msg, size, sa6);
+		}
 	}
 
-	return 0;
+	return -1;
 }
 
 int recv (int fd, char *msg, size_t size, int flags)
 {
+	(void) flags;
 	socket_t *sock = socket_getbyfd (fd);
-
 	if (!sock)
 		return -1;
 
-//	Printf("recv (%d)", fd);
+	int eff_family = (sock->family == AF_INET6 && sock->v4mapped) ? AF_INET : sock->family;
 
-	switch (sock->family) {
-		case AF_UNSPEC:
-			return -1;
+	switch (eff_family) {
 		case AF_UNIX:
 			return net_proto_unix_recv (fd, msg, size);
 		case AF_INET:
@@ -364,42 +400,35 @@ int recv (int fd, char *msg, size_t size, int flags)
 
 int recvfrom (int fd, char *msg, size_t size, int flags, sockaddr *from, socklen_t fromlen)
 {
+	(void) flags;
+	(void) fromlen;
 	socket_t *sock = socket_getbyfd (fd);
-
 	if (!sock)
 		return -1;
 
-//	Printf("recvfrom (%d)", fd);
+	if (sock->protocol == IPPROTO_TCP)
+		return recv (fd, msg, size, flags);
 
-	switch (sock->protocol) {
-		case IPPROTO_TCP:
-			switch (sock->family) {
-				case AF_UNSPEC:
-					return -1;
-				case AF_UNIX:
-					return -1;
-				case AF_INET:
-					return -1; //net_proto_tcp_recvfrom (fd, msg, size, from);
-				case AF_INET6:
-					return -1; //net_proto_tcp6_recvfrom (fd, msg, size, from);
-				case AF_RS232:
-					return -1;
+	if (sock->protocol == IPPROTO_UDP) {
+		if (sock->family == AF_INET)
+			return net_proto_udp_recvfrom (fd, msg, size, (sockaddr_in *) from);
+
+		if (sock->family == AF_INET6) {
+			if (sock->v4mapped) {
+				sockaddr_in sa4;
+				memset (&sa4, 0, sizeof (sa4));
+				int r = net_proto_udp_recvfrom (fd, msg, size, &sa4);
+				if (r >= 0 && from) {
+					sockaddr_in6 *sa6 = (sockaddr_in6 *) from;
+					memset (sa6, 0, sizeof (sockaddr_in6));
+					sa6->sin6_family = AF_INET6;
+					sa6->sin6_port = sa4.sin_port;
+					net_proto_ipv6_make_v4mapped (sa4.sin_addr, sa6->sin6_addr);
+				}
+				return r;
 			}
-			break;
-		case IPPROTO_UDP:
-			switch (sock->family) {
-				case AF_UNSPEC:
-					return -1;
-				case AF_UNIX:
-					return -1;
-				case AF_INET:
-					return net_proto_udp_recvfrom (fd, msg, size, (sockaddr_in *) from);
-				case AF_INET6:
-					return net_proto_udp6_recvfrom (fd, msg, size, (sockaddr_in6 *) from);
-				case AF_RS232:
-					return -1;
-			}
-			break;
+			return net_proto_udp6_recvfrom (fd, msg, size, (sockaddr_in6 *) from);
+		}
 	}
 
 	return -1;
@@ -408,15 +437,10 @@ int recvfrom (int fd, char *msg, size_t size, int flags, sockaddr *from, socklen
 int bind (int fd, sockaddr *addr, socklen_t len)
 {
 	socket_t *sock = socket_getbyfd (fd);
-
-	if (!sock)
+	if (!sock || !addr)
 		return -1;
 
-//	Printf("bind (%d)", fd);
-
 	switch (sock->family) {
-		case AF_UNSPEC:
-			return -1;
 		case AF_UNIX:
 			return net_proto_unix_bind (fd, (sockaddr_in *) addr, len);
 		case AF_INET:
@@ -427,14 +451,31 @@ int bind (int fd, sockaddr *addr, socklen_t len)
 					return net_proto_udp_bind (fd, (sockaddr_in *) addr, len);
 			}
 			break;
-		case AF_INET6:
+		case AF_INET6: {
+			sockaddr_in6 *sa6 = (sockaddr_in6 *) addr;
+			net_ipv4 mapped_v4 = 0;
+			if (net_proto_ipv6_is_v4mapped (sa6->sin6_addr, &mapped_v4)) {
+				if (socket_enable_v4mapped (sock) != 0)
+					return -1;
+				sockaddr_in sa4;
+				memset (&sa4, 0, sizeof (sa4));
+				sa4.sin_family = AF_INET;
+				sa4.sin_port = sa6->sin6_port;
+				sa4.sin_addr = mapped_v4;
+				if (sock->protocol == IPPROTO_TCP)
+					return net_proto_tcp_bind (fd, &sa4);
+				if (sock->protocol == IPPROTO_UDP)
+					return net_proto_udp_bind (fd, &sa4, sizeof (sa4));
+				return -1;
+			}
 			switch (sock->protocol) {
 				case IPPROTO_TCP:
-					return net_proto_tcp6_bind (fd, (sockaddr_in6 *) addr, len);
+					return net_proto_tcp6_bind (fd, sa6, len);
 				case IPPROTO_UDP:
-					return net_proto_udp6_bind (fd, (sockaddr_in6 *) addr, len);
+					return net_proto_udp6_bind (fd, sa6, len);
 			}
 			break;
+		}
 		case AF_RS232:
 			return ips_bind (fd, addr);
 	}
@@ -445,16 +486,12 @@ int bind (int fd, sockaddr *addr, socklen_t len)
 int listen (int fd, int backlog)
 {
 	socket_t *sock = socket_getbyfd (fd);
-
 	if (!sock)
 		return -1;
 
-//	Printf("listen (%d)", fd);
+	int eff_family = (sock->family == AF_INET6 && sock->v4mapped) ? AF_INET : sock->family;
 
-	switch (sock->family) {
-		case AF_UNSPEC:
-			
-			return -1;
+	switch (eff_family) {
 		case AF_UNIX:
 			return net_proto_unix_listen (fd, backlog);
 		case AF_INET:
@@ -471,18 +508,13 @@ int listen (int fd, int backlog)
 int accept (int fd, sockaddr *addr, socklen_t *addrlen)
 {
 	socket_t *servsock = socket_getbyfd (fd);
-
 	if (!servsock)
 		return -1;
 
-	//DPRINT (DBG_NET | DBG_SOCKET, "accept (%d)", fd);
+	int client = -1;
+	int eff_family = (servsock->family == AF_INET6 && servsock->v4mapped) ? AF_INET : servsock->family;
 
-	int client = 0;
-
-	switch (servsock->family) {
-		case AF_UNSPEC:
-			
-			return -1;
+	switch (eff_family) {
 		case AF_UNIX:
 			client = net_proto_unix_accept (fd, (sockaddr_in *) addr, addrlen);
 			break;
@@ -500,20 +532,17 @@ int accept (int fd, sockaddr *addr, socklen_t *addrlen)
 	if (client <= 0)
 		return client;
 
-	socket_t *sock;
-
-	/* alloc and init context */
-	sock = (socket_t *) NEW (sizeof (socket_t));
-
+	socket_t *sock = (socket_t *) NEW (sizeof (socket_t));
 	if (!sock)
-		return 0;
-	
+		return -1;
+
+	memset (sock, 0, sizeof (socket_t));
 	sock->fd = client;
 	sock->family = servsock->family;
 	sock->type = servsock->type;
 	sock->protocol = servsock->protocol;
+	sock->v4mapped = servsock->v4mapped;
 
-	/* add into list */
 	sock->next = &socket_list;
 	sock->prev = socket_list.prev;
 	sock->prev->next = sock;
@@ -525,67 +554,64 @@ int accept (int fd, sockaddr *addr, socklen_t *addrlen)
 int sclose (int fd)
 {
 	socket_t *sock = socket_getbyfd (fd);
-
 	if (!sock)
 		return -1;
 
-//	Printf("close (%d)", fd);
-
-	fd_t *pfd = fd_get (fd);
-	if (!pfd)
-	{
-		DEL (pfd);
-		DEL (sock);
-	}
-
-	/* delete old socket from socket_list */
-	sock->next->prev = sock->prev;
-	sock->prev->next = sock->next;
-
-	int family = sock->family;
+	int family = (sock->family == AF_INET6 && sock->v4mapped) ? AF_INET : sock->family;
 	int protocol = sock->protocol;
 
+	/* Unlink and free socket_t */
+	sock->next->prev = sock->prev;
+	sock->prev->next = sock->next;
 	DEL (sock);
+
+	int ret = -1;
 	switch (family) {
-		case AF_UNSPEC:
-			return -1;
 		case AF_UNIX:
-			return net_proto_unix_close (fd);
+			ret = net_proto_unix_close (fd);
+			break;
 		case AF_INET:
 			switch (protocol) {
 				case IPPROTO_TCP:
-					return net_proto_tcp_close (fd);
+					ret = net_proto_tcp_close (fd);
+					break;
 				case IPPROTO_UDP:
-					return net_proto_udp_close (fd);
+					ret = net_proto_udp_close (fd);
+					break;
 			}
 			break;
 		case AF_INET6:
 			switch (protocol) {
 				case IPPROTO_TCP:
-					return net_proto_tcp6_close (fd);
+					ret = net_proto_tcp6_close (fd);
+					break;
 				case IPPROTO_UDP:
-					return net_proto_udp6_close (fd);
+					ret = net_proto_udp6_close (fd);
+					break;
 			}
 			break;
 		case AF_RS232:
-			return ips_close (fd);
+			ret = ips_close (fd);
+			break;
 	}
 
-	return -1;
+	/* Properly release fd_t without leaking or double-freeing */
+	fd_t *pfd = fd_get (fd);
+	if (pfd)
+		fd_delete (pfd);
+
+	return ret;
 }
 
 int sfcntl (int fd, int cmd, long arg)
 {
 	socket_t *sock = socket_getbyfd (fd);
-
 	if (!sock)
 		return -1;
 
-//	Printf("fcntl (%d)", fd);
+	int eff_family = (sock->family == AF_INET6 && sock->v4mapped) ? AF_INET : sock->family;
 
-	switch (sock->family) {
-		case AF_UNSPEC:
-			return -1;
+	switch (eff_family) {
 		case AF_UNIX:
 			return net_proto_unix_fcntl (fd, cmd, arg);
 		case AF_INET:
@@ -607,32 +633,20 @@ int sfcntl (int fd, int cmd, long arg)
 		case AF_RS232:
 			return ips_fcntl (fd);
 	}
-  
+
 	return -1;
 }
 
-/* socket api select for specified socket */
 int sselect (int readfd, int writefd, int exceptfd)
 {
-	int fd = -1;
-  
-	if (readfd)
-		fd = readfd;
-	else if (writefd)
-		fd = writefd;
-	else if (exceptfd)
-		fd = exceptfd;
-	
+	int fd = readfd ? readfd : (writefd ? writefd : exceptfd);
 	socket_t *sock = socket_getbyfd (fd);
-
 	if (!sock)
 		return -1;
-		
-	switch (sock->family) {
-		/*case AF_UNSPEC:
-			return -1;
-		case AF_UNIX:
-			return net_proto_unix_select (readfd, writefd, exceptfd);*/
+
+	int eff_family = (sock->family == AF_INET6 && sock->v4mapped) ? AF_INET : sock->family;
+
+	switch (eff_family) {
 		case AF_INET:
 			switch (sock->protocol) {
 				case IPPROTO_TCP:
@@ -649,10 +663,8 @@ int sselect (int readfd, int writefd, int exceptfd)
 					return net_proto_udp6_select (readfd, writefd, exceptfd);
 			}
 			break;
-		/*case AF_RS232:
-			return ips_select (readfd, writefd, exceptfd);*/
 	}
-  
+
 	return -1;
 }
 
@@ -660,7 +672,5 @@ unsigned int init_socket ()
 {
 	socket_list.next = &socket_list;
 	socket_list.prev = &socket_list;
-
 	return 1;
 }
-

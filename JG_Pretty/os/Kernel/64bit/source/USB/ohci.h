@@ -185,9 +185,9 @@ typedef struct
     volatile uint32_t  errCnt             :  2;  // Number of errors occured - if 11b status is stored in field ohciTD_t::cond
     volatile uint32_t  cond               :  4;  // status of the last attempted transaction
 
-    volatile uintptr_t curBuffPtr;               // data ptr
-    volatile uintptr_t nextTD;                   // next TD
-    volatile uintptr_t buffEnd;                  // last byte in buffer
+    volatile uint32_t curBuffPtr;                // data ptr (32-bit OHCI HW descriptor)
+    volatile uint32_t nextTD;                    // next TD
+    volatile uint32_t buffEnd;                   // last byte in buffer
 } __attribute__((packed)) ohciTD_t;
 
 
@@ -218,5 +218,6 @@ void ohci_scheduleTransfer(usb_transfer_t* transfer);
 bool ohci_pollTransfer(usb_transfer_t* transfer);
 void ohci_waitForTransfer(usb_transfer_t* transfer);
 void ohci_destructTransfer(usb_transfer_t* transfer);
+void ohci_pollDisk(port_t* dev);
 
 #endif

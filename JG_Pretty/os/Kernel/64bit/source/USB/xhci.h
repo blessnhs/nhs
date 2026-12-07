@@ -138,9 +138,11 @@ typedef struct
     volatile uint32_t pagesize;            // 5.4.3 - Page size                                  0x08
     volatile uint32_t reserved1[2];        //                                                    0x0C
     volatile uint32_t devnotifctrl;        // 5.4.4 - Device Notification Control                0x14
-    volatile uint64_t crcr;                // 5.4.5 - Command Ring Control                       0x18
+    volatile uint32_t crcrLo;              // 5.4.5 - Command Ring Control Low (32-bit MMIO)     0x18
+    volatile uint32_t crcrHi;              // 5.4.5 - Command Ring Control High (32-bit MMIO)    0x1C
     volatile uint32_t reserved2[4];        //                                                    0x20
-    volatile uint64_t dcbaap;              // 5.4.6 - Device Context Base Address Array Pointer  0x30
+    volatile uint32_t dcbaapLo;            // 5.4.6 - DCBAAP Low (32-bit MMIO)                   0x30
+    volatile uint32_t dcbaapHi;            // 5.4.6 - DCBAAP High (32-bit MMIO)                  0x34
     volatile uint32_t config;              // 5.4.7 - Configure                                  0x38
     volatile uint32_t reserved3[241];      //                                                    0x3C  - 0x3FF
     volatile xhci_PortRegs_t PortReg[255]; // port 1-255                                         0x400 - 0x13FF
@@ -162,28 +164,14 @@ typedef struct
 
 typedef struct
 {
-    volatile uint32_t IP                                 :  1; // Interrupt Pending
-    volatile uint32_t IE                                 :  1; // Interrupt Enable
-    volatile uint32_t reserved1                          : 30;
-
-    volatile uint16_t interrupterModerationInterval;
-    volatile uint16_t interrupterModerationCounter;
-
-    volatile uint16_t eventRingSegmentTableSize;
-    volatile uint16_t reserved2;
-
-    volatile uint32_t reserved3;
-
-    //volatile uint32_t reserved4                          :  6;
-    volatile uint32_t eventRingSegmentTableBaseAddressLo; //: 26;
-
-    volatile uint32_t eventRingSegmentTableBaseAddressHi;
-
-    //volatile uint32_t DESI                               :  3;
-    //volatile uint32_t EHB                                :  1;
-    volatile uint32_t eventRingDequeuePointerLo;//          : 28;
-    volatile uint32_t eventRingDequeuePointerHi;
-
+    volatile uint32_t iman;                                  // 0x00: bit 0 = IP (RW1C), bit 1 = IE
+    volatile uint32_t imod;                                  // 0x04: bits 15:0 = Interval, bits 31:16 = Counter
+    volatile uint32_t erstsz;                                // 0x08: bits 15:0 = Event Ring Segment Table Size
+    volatile uint32_t reserved3;                             // 0x0C
+    volatile uint32_t eventRingSegmentTableBaseAddressLo;    // 0x10
+    volatile uint32_t eventRingSegmentTableBaseAddressHi;    // 0x14
+    volatile uint32_t eventRingDequeuePointerLo;             // 0x18
+    volatile uint32_t eventRingDequeuePointerHi;             // 0x1C
 } __attribute__((packed)) interrupterRegisterSet_t;
 
 typedef struct

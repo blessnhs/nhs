@@ -33,7 +33,14 @@
 
 #include "NETPROTOCOL/socket.h"
 #include "NETPROTOCOL/if.h"
+#include "NETPROTOCOL/icmp.h"
+#include "NETPROTOCOL/dns.h"
 #include "MODULE/ftp.h"
+#include "FS/vfs.h"
+#include "WIN32/PELoader.h"
+#include "VNCViewer.h"
+#include "USB/usb_audio.h"
+#include "USB/usb_video.h"
 // �뜝�럥�맶�뜝�럥�쑅�뜝�럥裕됵옙�쐻占쎈윞�굜�굩�삕占쎌맶�뜝�럥�쑅�뜝�럩�젉占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥夷⑨옙�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�맶�뜝�럥�쑅占쎈쐻占쎈짗占쎌굲占쎈쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅�뜝�럡�꺓�뜝�럥�맶�뜝�럥�쑅�뜝�룞�삕占쎈쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪占쎌죧占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲
 SHELLCOMMANDENTRY gs_vstCommandTable[] =
 {
@@ -79,9 +86,24 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
                 ExecuteApplicationProgram },
         { "installpackage", "Install Package To HDD", InstallPackage },
 		{"mkdir","make directory",CreateDirectory},
-		{"ping","ping test",Ping},
+		{"ping","Ping IPv4/IPv6 host, ex) ping 10.0.2.2 or ping fec0::2",Ping},
+		{"ifconfig","Show IPv4/IPv6 Network Interfaces & Stats",IfConfig},
+		{"nettest","Test IPv4/IPv6 ICMP, UDP, TCP & Dual-Stack, ex) nettest 10.0.2.2 fec0::2 9000",NetTest},
 		{"cat","cat file",Cat},
 		{"svr","svr",SVR},
+		{"usbinfo","Show USB Controllers & Connected Devices",ShowUSBInfo},
+		{"usbaudio","Show/Test USB Audio (UAC) Device, ex) usbaudio beep",UsbAudioCmd},
+		{"usbcam","Show USB Video / UVC Webcam Info & Formats",UsbCamCmd},
+		{"drives","Show NTFS/exFAT/FAT32 Mounted Volumes",ShowDrives},
+		{"rescan","Rescan SATA/IDE/USB Drives and Partitions",RescanDrives},
+		{"ls","List Directory, ex) ls C:/ or ls D:/",VfsListDirCmd},
+		{"vcat","Read File (NTFS/exFAT/FAT32), ex) vcat C:/README.txt",VfsReadFileCmd},
+		{"write","Write Text File, ex) write C:/note.txt Hello",VfsWriteFileCmd},
+		{"cp","Copy File or Folder Recursively, ex) cp C:/dir E:/dir",VfsCopyFileCmd},
+		{"rm","Delete File or Folder Recursively, ex) rm C:/dir",VfsDeleteFileCmd},
+		{"vmkdir","Create Directory (NTFS/exFAT/FAT32), ex) vmkdir C:/docs",VfsCreateDirCmd},
+		{"winexec","Run Windows 64-bit PE (.exe), ex) winexec D:/WinApps/hello.exe",WinExecCmd},
+		{"vnc","Open Remote Desktop (VNC), ex) vnc 10.0.2.2 5900",VncCmd},
 };
 
 //==============================================================================
@@ -255,8 +277,8 @@ int GetNextParameter( PARAMETERLIST* pstList, char* pcParameter )
     }
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉�熬곣뫗占쏙옙�쐻占쎈윞占쎄퐶癲ル슪�삕嶺뚮―�돪�뜮�빆�돺�뜝�룞�삕占쎈즰�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭒占쎈뼀占쎈뼗甕겹룇�삕�뤃�쉩�쐻占쎈짗占쎌굲占쎈쐻占쎈윪�뤃轅⑤쐻占쎈윥占쏙옙�뜝�럥�맶�뜝�럥吏쀥뜝�럩援뀐옙�쐻占쎈윥�댚�엺�쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쏙옙占쎈쐻占쎈짗占쎌굲癲ル슪�삕嶺뚮슡�뫒占쎄뎡�뜝�럩堉싦펺�뮋�삕占쎄뎡癲ル슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈읁占쎈쐻占쎈윥筌앸벝�삕筌륅옙�뛾占썼쥈�뫗援뀐옙�쐻占쎈윞占쎄퐶
-    MemCpy( pcParameter, pstList->pcBuffer + pstList->iCurrentPosition, i );
     iLength = i - pstList->iCurrentPosition;
+    MemCpy( pcParameter, pstList->pcBuffer + pstList->iCurrentPosition, iLength );
     pcParameter[ iLength ] = '\0';
 
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉�熬곣뫗占쏙옙�쐻占쎈윞占쎄퐶癲ル슪�삕嶺뚮―�돪�뜮�빆�돺�뜝�뜾紐닸�⑤㈇�렊�뜝�럥�맶�뜝�럥�쑅占쎈뙀�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝癲ル슢�뵩占쎈첍�뜝�럥�닖占쎈쐻占쎈윞占쎈릊占쎈쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쏙옙占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎄콣占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쎗�뜝�뜴�쐻�뜝占�
@@ -370,6 +392,11 @@ int ftpmain()
 	startFtpClient("", "");
 
 	return 0;
+}
+
+static void ShowUSBInfo( const char* pcParameterBuffer )
+{
+	usb_printDeviceList();
 }
 
 static void Ftp( const char* pcParameterBuffer )
@@ -1725,109 +1752,110 @@ static void SVR(const char* pcParameterBuffer )
 
 static void Ping(const char* pcParameterBuffer )
 {
-	int sock;
-	char sendBuffer[2048];
-	char recvBuffer[2048];
-
-	sock = connectServer2("54.180.123.125",1982 );
-
-	int idx = 0;
-	while(1)
-	{
-		send(sock,"0123456789",10,0);
-
-		int len = recv(sock, recvBuffer, 2048,0);
-
-		if(len <= 0)
-			continue;
-
-		recvBuffer[len] = 0;
-
-		Printf ("%d_%s\n",idx,recvBuffer);
-
-		idx++;
-
-	}
-
-	sclose(sock);
-	return;
-
 	PARAMETERLIST stList;
-	char ip[30];
+	char target_str[64];
+	memset(target_str, 0, sizeof(target_str));
  // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉�熬곣뫗占쏙옙�쐻占쎈윞占쎄퐶癲ル슪�삕嶺뚮―�돪�뜮�빆�돺�뜝�룞�삕占쎈즰�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷억옙�쐻占쎈윞�뙼占쏙옙�쐻占쎈윪占쎈��占쎈쐻占쎈짗占쎌굲
     InitializeParameter( &stList, pcParameterBuffer );
-    GetNextParameter( &stList, ip );
+    if (GetNextParameter( &stList, target_str ) == 0 || target_str[0] == '\0') {
+        Printf ("Usage: ping <IPv4 | IPv6 | hostname>\n");
+        Printf ("  ex) ping 10.0.2.2\n");
+        Printf ("  ex) ping fec0::2\n");
+        return;
+    }
 
-	netif_t *netif = netif_findbyname ("eth0");
+    netif_t *netif = netif_findbyname ("eth0");
+    if (!netif) {
+        Printf ("ping -> network interface eth0 does not exist\n");
+        return;
+    }
 
-		if (!netif) {
-			Printf ("ping -> network interface does not exists\n");
-			return ;
-		}
+    int has_colon = 0;
+    for (int k = 0; target_str[k] != '\0'; k++) {
+        if (target_str[k] == ':') {
+            has_colon = 1;
+            break;
+        }
+    }
 
-		unsigned char a;
-		unsigned char b;
-		unsigned char c;
-		unsigned char d;
+    if (has_colon) {
+        net_ipv6 target6;
+        if (!net_proto_ipv6_convert (target6, target_str)) {
+            Printf ("ping -> invalid IPv6 address: %s\n", target_str);
+            return;
+        }
 
-		unsigned g = 0;
-		unsigned i = 0;
-		unsigned y = strlen (ip);
+        net_ipv4 mapped4 = 0;
+        if (net_proto_ipv6_is_v4mapped (target6, &mapped4)) {
+            char v4str[20];
+            net_proto_ip_convert2 (mapped4, v4str);
+            Printf ("PING %s (IPv4-mapped %s):\n", target_str, v4str);
+            for (int i = 0; i < 4; i++) {
+                unsigned long t0 = GetTickCount ();
+                unsigned ret = net_proto_icmp_ping (netif, mapped4);
+                if (ret)
+                    Printf ("  Reply from %s: seq=%d time=%dms\n", v4str, i + 1, (int) (GetTickCount () - t0));
+                else
+                    Printf ("  Request timed out (seq=%d)\n", i + 1);
+                Sleep (100);
+            }
+            return;
+        }
 
-		if (!y) {
-			Printf ("ping -> wrong syntax, please specify address\n");
-			return ;
-		}
+        char v6str[48];
+        net_proto_ipv6_format (target6, v6str, sizeof (v6str));
+        Printf ("PING6 %s (%s):\n", target_str, v6str);
+        for (int i = 0; i < 4; i++) {
+            unsigned long t0 = GetTickCount ();
+            unsigned ret = net_proto_icmp6_ping (netif, target6);
+            if (ret)
+                Printf ("  Reply from %s: seq=%d time=%dms\n", v6str, i + 1, (int) (GetTickCount () - t0));
+            else
+                Printf ("  Request timed out (seq=%d)\n", i + 1);
+            Sleep (100);
+        }
+        return;
+    }
 
-		unsigned h[4];
+    net_ipv4 target4 = net_proto_ip_convert (target_str);
+    if (target4 == 0 && strcmp (target_str, "0.0.0.0") != 0) {
+        if (dns_cache_get (target_str, &target4, 4) != 1 &&
+            dns_send_request (target_str, &target4, 4) != 1) {
+            net_ipv6 target6;
+            if (dns_cache_get (target_str, &target6, 16) == 1 ||
+                dns_send_request (target_str, &target6, 16) == 1) {
+                char v6str[48];
+                net_proto_ipv6_format (target6, v6str, sizeof (v6str));
+                Printf ("PING6 %s (%s):\n", target_str, v6str);
+                for (int i = 0; i < 4; i++) {
+                    unsigned long t0 = GetTickCount ();
+                    unsigned ret = net_proto_icmp6_ping (netif, target6);
+                    if (ret)
+                        Printf ("  Reply from %s: seq=%d time=%dms\n", v6str, i + 1, (int) (GetTickCount () - t0));
+                    else
+                        Printf ("  Request timed out (seq=%d)\n", i + 1);
+                    Sleep (100);
+                }
+                return;
+            }
+            Printf ("ping -> unknown host or bad IP: %s\n", target_str);
+            return;
+        }
+    }
 
-		while (i < y) {
-			if (ip[i] == '.') {
-				ip[i] = '\0';
-				h[g] = i+1;
-				g ++;
-			}
+    char address[20];
+    net_proto_ip_convert2 (target4, address);
+    Printf ("PING %s (%s):\n", target_str, address);
 
-			i ++;
-		}
-
-		net_ipv4 target = 0;
-
-		if (g != 3) {
-
-			if (dns_cache_get (ip, &target, 4) != 1)
-				if (dns_send_request (ip, &target, 4) != 1) {
-					Printf ("ping -> bad hostname or ip address format, example: 192.168.1.1\n");
-					return ;
-				}
-		} else {
-			a = atoi (ip);
-			b = atoi (ip+h[0]);
-			c = atoi (ip+h[1]);
-			d = atoi (ip+h[2]);
-
-			target = NET_IPV4_TO_ADDR (a, b, c, d);
-		}
-
-		char address[20];
-		net_proto_ip_convert2 (target, address);
-
-		i = 0;
-
-		while (i < 8) {
-			unsigned long time_a = GetTickCount();
-			unsigned ret = net_proto_icmp_ping (netif, target);
-			if (ret) {
-				Printf ("ping -> %s (%s) - %ums\n", ip, address, (GetTickCount() - time_a));
-			} else {
-				Printf ("ping -> Host %s is unreachable\n", ip);
-				break;
-			}
-
-			i ++;
-		}
-
-		return 1;
+    for (int i = 0; i < 4; i++) {
+        unsigned long t0 = GetTickCount ();
+        unsigned ret = net_proto_icmp_ping (netif, target4);
+        if (ret)
+            Printf ("  Reply from %s: seq=%d time=%dms\n", address, i + 1, (int) (GetTickCount () - t0));
+        else
+            Printf ("  Request timed out (seq=%d)\n", i + 1);
+        Sleep (100);
+    }
 }
 
 /**
@@ -1941,3 +1969,459 @@ static void InstallPackage( const char* pcParameterBuffer )
    // FlushFileSystemCache();
 }
 
+
+static void ShowDrives( const char* pcParameterBuffer )
+{
+    VFS_PrintVolumes();
+}
+
+static void RescanDrives( const char* pcParameterBuffer )
+{
+    Printf( "Rescanning SATA / IDE / USB storage drives...\n" );
+    VFS_RescanAll();
+    VFS_PrintVolumes();
+}
+
+static void VfsListDirCmd( const char* pcParameterBuffer )
+{
+    PARAMETERLIST stList;
+    char vcPath[ VFS_MAX_PATH ];
+    VFS_DIRENTRY* entries;
+    int count, i;
+
+    InitializeParameter( &stList, pcParameterBuffer );
+    if( GetNextParameter( &stList, vcPath ) == 0 )
+    {
+        SPrintf( vcPath, "%c:/", VFS_GetDefaultDriveLetter() );
+    }
+
+    entries = ( VFS_DIRENTRY* ) AllocateMemory( sizeof( VFS_DIRENTRY ) * VFS_MAX_DIR_ENTRIES );
+    if( !entries )
+    {
+        Printf( "Memory allocation failed.\n" );
+        return;
+    }
+
+    count = VFS_ListDir( vcPath, entries, VFS_MAX_DIR_ENTRIES );
+    if( count < 0 )
+    {
+        Printf( "Cannot open directory: %s\n", vcPath );
+        FreeMemory( entries );
+        return;
+    }
+
+    Printf( "Directory of %s (%d items)\n", vcPath, count );
+    for( i = 0; i < count; i++ )
+    {
+        if( entries[ i ].isDir )
+            Printf( "  <DIR>        %s\n", entries[ i ].name );
+        else
+            Printf( "  %d bytes     %s\n", ( int ) entries[ i ].size, entries[ i ].name );
+    }
+    FreeMemory( entries );
+}
+
+static void VfsReadFileCmd( const char* pcParameterBuffer )
+{
+    PARAMETERLIST stList;
+    char vcPath[ VFS_MAX_PATH ];
+    BYTE* buf;
+    QWORD bytesRead = 0;
+
+    InitializeParameter( &stList, pcParameterBuffer );
+    if( GetNextParameter( &stList, vcPath ) == 0 )
+    {
+        Printf( "Usage: vcat <path>  (ex: vcat C:/README.txt)\n" );
+        return;
+    }
+
+    buf = ( BYTE* ) AllocateMemory( 65536 );
+    if( !buf )
+    {
+        Printf( "Memory allocation failed.\n" );
+        return;
+    }
+    MemSet( buf, 0, 65536 );
+
+    if( !VFS_ReadFile( vcPath, buf, 65535, &bytesRead ) )
+    {
+        Printf( "Read failed: %s\n", vcPath );
+        FreeMemory( buf );
+        return;
+    }
+
+    buf[ bytesRead ] = '\0';
+    Printf( "%s\n", ( char* ) buf );
+    FreeMemory( buf );
+}
+
+static void VfsWriteFileCmd( const char* pcParameterBuffer )
+{
+    PARAMETERLIST stList;
+    char vcPath[ VFS_MAX_PATH ];
+    const char* pText;
+
+    InitializeParameter( &stList, pcParameterBuffer );
+    if( GetNextParameter( &stList, vcPath ) == 0 )
+    {
+        Printf( "Usage: write <path> <text...>\n" );
+        return;
+    }
+
+    pText = pcParameterBuffer + stList.iCurrentPosition;
+    while( *pText == ' ' ) pText++;
+
+    if( VFS_WriteFile( vcPath, pText, strlen( pText ) ) )
+        Printf( "Wrote %d bytes to %s\n", ( int ) strlen( pText ), vcPath );
+    else
+        Printf( "Write failed: %s\n", vcPath );
+}
+
+static void VfsCopyFileCmd( const char* pcParameterBuffer )
+{
+    PARAMETERLIST stList;
+    char vcSrc[ VFS_MAX_PATH ];
+    char vcDst[ VFS_MAX_PATH ];
+    int files = 0, dirs = 0;
+
+    InitializeParameter( &stList, pcParameterBuffer );
+    if( GetNextParameter( &stList, vcSrc ) == 0 ||
+        GetNextParameter( &stList, vcDst ) == 0 )
+    {
+        Printf( "Usage: cp <srcPath> <dstPath>  (supports files & folders recursively)\n" );
+        return;
+    }
+
+    if( VFS_CopyRecursive( vcSrc, vcDst, &files, &dirs ) )
+        Printf( "Copied (%d dirs, %d files): %s -> %s\n", dirs, files, vcSrc, vcDst );
+    else
+        Printf( "Copy failed: %s -> %s\n", vcSrc, vcDst );
+}
+
+static void VfsDeleteFileCmd( const char* pcParameterBuffer )
+{
+    PARAMETERLIST stList;
+    char vcPath[ VFS_MAX_PATH ];
+    int files = 0, dirs = 0;
+
+    InitializeParameter( &stList, pcParameterBuffer );
+    if( GetNextParameter( &stList, vcPath ) == 0 )
+    {
+        Printf( "Usage: rm <path>  (supports files & folders recursively)\n" );
+        return;
+    }
+
+    if( VFS_DeleteRecursive( vcPath, &files, &dirs ) )
+        Printf( "Deleted (%d dirs, %d files): %s\n", dirs, files, vcPath );
+    else
+        Printf( "Delete failed: %s\n", vcPath );
+}
+
+static void VfsCreateDirCmd( const char* pcParameterBuffer )
+{
+    PARAMETERLIST stList;
+    char vcPath[ VFS_MAX_PATH ];
+
+    InitializeParameter( &stList, pcParameterBuffer );
+    if( GetNextParameter( &stList, vcPath ) == 0 )
+    {
+        Printf( "Usage: vmkdir <path>  (ex: vmkdir C:/docs)\n" );
+        return;
+    }
+
+    if( VFS_CreateDir( vcPath ) )
+        Printf( "Created directory: %s\n", vcPath );
+    else
+        Printf( "Create directory failed: %s\n", vcPath );
+}
+
+static void IfConfig( const char* pcParameterBuffer )
+{
+    (void) pcParameterBuffer;
+    iflist_display();
+}
+
+static void NetTest( const char* pcParameterBuffer )
+{
+    PARAMETERLIST stList;
+    char v4_host[32];
+    char v6_host[64];
+    char port_str[16];
+    int port = 9000;
+    int passed = 0;
+    int total = 7;
+
+    InitializeParameter( &stList, pcParameterBuffer );
+    if( GetNextParameter( &stList, v4_host ) == 0 )
+        strcpy( v4_host, "10.0.2.2" );
+    if( GetNextParameter( &stList, v6_host ) == 0 )
+        strcpy( v6_host, "fec0::2" );
+    if( GetNextParameter( &stList, port_str ) != 0 )
+        port = atoi( port_str );
+    if( port <= 0 || port > 65535 )
+        port = 9000;
+
+    netif_t *netif = netif_findbyname( "eth0" );
+    if( !netif )
+    {
+        Printf( "nettest -> eth0 not found!\n" );
+        return;
+    }
+
+    net_ipv4 ip4 = net_proto_ip_convert( v4_host );
+    net_ipv6 ip6;
+    net_proto_ipv6_convert( ip6, v6_host );
+
+    Printf( "=== JG OS Dual-Stack Network Test (v4=%s, v6=%s, port=%d) ===\n", v4_host, v6_host, port );
+
+    /* 1. ICMPv4 Ping */
+    {
+        unsigned long t0 = GetTickCount();
+        unsigned ok = net_proto_icmp_ping( netif, ip4 );
+        Printf( "[1/7] ICMPv4 Ping %s ... %s (%dms)\n", v4_host, ok ? "PASS" : "FAIL", (int)(GetTickCount() - t0) );
+        if( ok ) passed++;
+    }
+
+    /* 2. ICMPv6 Ping + NDP */
+    {
+        unsigned long t0 = GetTickCount();
+        unsigned ok = net_proto_icmp6_ping( netif, ip6 );
+        Printf( "[2/7] ICMPv6 Ping %s ... %s (%dms)\n", v6_host, ok ? "PASS" : "FAIL", (int)(GetTickCount() - t0) );
+        if( ok ) passed++;
+    }
+
+    /* 3. UDPv4 sendto / recvfrom (protocol=0 inference test) */
+    {
+        int ok = 0;
+        int fd = socket( AF_INET, SOCK_DGRAM, 0 );
+        if( fd >= 0 )
+        {
+            sockaddr_in sa, from;
+            memset( &sa, 0, sizeof(sa) );
+            sa.sin_family = AF_INET;
+            sa.sin_port = htons( (unsigned short)port );
+            sa.sin_addr = ip4;
+
+            char msg[] = "HELLO_UDPV4_JGOS";
+            char rx[64];
+            memset( rx, 0, sizeof(rx) );
+            if( sendto( fd, msg, strlen(msg), 0, (sockaddr *)&sa, sizeof(sa) ) > 0 )
+            {
+                int r = recvfrom( fd, rx, sizeof(rx) - 1, 0, (sockaddr *)&from, sizeof(from) );
+                if( r > 0 && strcmp( rx, msg ) == 0 )
+                    ok = 1;
+            }
+            sclose( fd );
+        }
+        Printf( "[3/7] UDPv4 Echo %s:%d ... %s\n", v4_host, port, ok ? "PASS" : "FAIL" );
+        if( ok ) passed++;
+    }
+
+    /* 4. UDPv6 sendto / recvfrom */
+    {
+        int ok = 0;
+        int fd = socket( AF_INET6, SOCK_DGRAM, 0 );
+        if( fd >= 0 )
+        {
+            sockaddr_in6 sa6, from6;
+            memset( &sa6, 0, sizeof(sa6) );
+            sa6.sin6_family = AF_INET6;
+            sa6.sin6_port = htons( (unsigned short)port );
+            memcpy( sa6.sin6_addr, ip6, sizeof(net_ipv6) );
+
+            char msg[] = "HELLO_UDPV6_JGOS";
+            char rx[64];
+            memset( rx, 0, sizeof(rx) );
+            if( sendto( fd, msg, strlen(msg), 0, (sockaddr *)&sa6, sizeof(sa6) ) > 0 )
+            {
+                int r = recvfrom( fd, rx, sizeof(rx) - 1, 0, (sockaddr *)&from6, sizeof(from6) );
+                if( r > 0 && strcmp( rx, msg ) == 0 )
+                    ok = 1;
+            }
+            sclose( fd );
+        }
+        Printf( "[4/7] UDPv6 Echo [%s]:%d ... %s\n", v6_host, port, ok ? "PASS" : "FAIL" );
+        if( ok ) passed++;
+    }
+
+    /* 5. TCPv4 connect / send / recv / sclose */
+    {
+        int ok = 0;
+        int fd = socket( AF_INET, SOCK_STREAM, 0 );
+        if( fd >= 0 )
+        {
+            sockaddr_in sa;
+            memset( &sa, 0, sizeof(sa) );
+            sa.sin_family = AF_INET;
+            sa.sin_port = htons( (unsigned short)port );
+            sa.sin_addr = ip4;
+
+            if( connect( fd, (sockaddr *)&sa, sizeof(sa) ) == 0 )
+            {
+                char msg[] = "HELLO_TCPV4_JGOS";
+                char rx[64];
+                memset( rx, 0, sizeof(rx) );
+                if( send( fd, msg, strlen(msg), 0 ) > 0 )
+                {
+                    int r = recv( fd, rx, sizeof(rx) - 1, 0 );
+                    if( r > 0 && strcmp( rx, msg ) == 0 )
+                        ok = 1;
+                }
+            }
+            sclose( fd );
+        }
+        Printf( "[5/7] TCPv4 Echo %s:%d ... %s\n", v4_host, port, ok ? "PASS" : "FAIL" );
+        if( ok ) passed++;
+    }
+
+    /* 6. TCPv6 connect / send / recv / sclose */
+    {
+        int ok = 0;
+        int fd = socket( AF_INET6, SOCK_STREAM, 0 );
+        if( fd >= 0 )
+        {
+            sockaddr_in6 sa6;
+            memset( &sa6, 0, sizeof(sa6) );
+            sa6.sin6_family = AF_INET6;
+            sa6.sin6_port = htons( (unsigned short)port );
+            memcpy( sa6.sin6_addr, ip6, sizeof(net_ipv6) );
+
+            if( connect( fd, (sockaddr *)&sa6, sizeof(sa6) ) == 0 )
+            {
+                char msg[] = "HELLO_TCPV6_JGOS";
+                char rx[64];
+                memset( rx, 0, sizeof(rx) );
+                if( send( fd, msg, strlen(msg), 0 ) > 0 )
+                {
+                    int r = recv( fd, rx, sizeof(rx) - 1, 0 );
+                    if( r > 0 && strcmp( rx, msg ) == 0 )
+                        ok = 1;
+                }
+            }
+            sclose( fd );
+        }
+        Printf( "[6/7] TCPv6 Echo [%s]:%d ... %s\n", v6_host, port, ok ? "PASS" : "FAIL" );
+        if( ok ) passed++;
+    }
+
+    /* 7. Dual-Stack AF_INET6 socket connecting to IPv4-mapped ::ffff:<v4_host> */
+    {
+        int ok = 0;
+        char mapped_str[48];
+        SPrintf( mapped_str, "::ffff:%s", v4_host );
+
+        int fd = socket( AF_INET6, SOCK_STREAM, 0 );
+        if( fd >= 0 )
+        {
+            sockaddr_in6 sa6;
+            memset( &sa6, 0, sizeof(sa6) );
+            sa6.sin6_family = AF_INET6;
+            sa6.sin6_port = htons( (unsigned short)port );
+            if( inet_pton( AF_INET6, mapped_str, sa6.sin6_addr ) == 1 )
+            {
+                if( connect( fd, (sockaddr *)&sa6, sizeof(sa6) ) == 0 )
+                {
+                    char msg[] = "HELLO_DUALSTACK_V4MAPPED";
+                    char rx[64];
+                    memset( rx, 0, sizeof(rx) );
+                    if( send( fd, msg, strlen(msg), 0 ) > 0 )
+                    {
+                        int r = recv( fd, rx, sizeof(rx) - 1, 0 );
+                        if( r > 0 && strcmp( rx, msg ) == 0 )
+                            ok = 1;
+                    }
+                }
+            }
+            sclose( fd );
+        }
+        Printf( "[7/7] Dual-Stack %s:%d ... %s\n", mapped_str, port, ok ? "PASS" : "FAIL" );
+        if( ok ) passed++;
+    }
+
+    Printf( "=== NetTest Result: %d/%d PASSED ===\n", passed, total );
+}
+
+static void WinExecCmd( const char* pcParameterBuffer )
+{
+    PARAMETERLIST stList;
+    char vcPath[ 256 ];
+    char vcArgs[ 256 ];
+    int iLen;
+
+    InitializeParameter( &stList, pcParameterBuffer );
+    iLen = GetNextParameter( &stList, vcPath );
+    if( iLen <= 0 )
+    {
+        Printf( "Usage: winexec <path-to-exe> [args]\n" );
+        Printf( "Example: winexec D:/WinApps/hello.exe\n" );
+        Printf( "         winexec D:/WinApps/wincalc.exe\n" );
+        return;
+    }
+
+    MemSet( vcArgs, 0, sizeof( vcArgs ) );
+    if( stList.iCurrentPosition < stList.iLength )
+    {
+        const char* rest = stList.pcBuffer + stList.iCurrentPosition;
+        while( *rest == ' ' ) rest++;
+        int rlen = ( int ) strlen( rest );
+        if( rlen >= ( int ) sizeof( vcArgs ) ) rlen = ( int ) sizeof( vcArgs ) - 1;
+        if( rlen > 0 ) MemCpy( vcArgs, rest, rlen );
+        vcArgs[ rlen ] = '\0';
+    }
+
+    Printf( "[Win32] Loading PE64 executable: %s\n", vcPath );
+    if( !Win32_ExecutePE( vcPath, vcArgs, TRUE ) )
+    {
+        Printf( "[Win32] Execution failed: %s\n", vcPath );
+    }
+}
+
+static void VncCmd( const char* pcParameterBuffer )
+{
+    PARAMETERLIST stList;
+    char vcHost[ 64 ];
+    char vcPort[ 16 ];
+    int iPort = 5900;
+
+    InitializeParameter( &stList, pcParameterBuffer );
+    if( GetNextParameter( &stList, vcHost ) <= 0 )
+    {
+        strcpy( vcHost, "10.0.2.2" );
+    }
+    if( GetNextParameter( &stList, vcPort ) > 0 )
+    {
+        iPort = atoi( vcPort );
+        if( iPort <= 0 ) iPort = 5900;
+    }
+
+    Printf( "[VNC] Launching Remote Desktop Viewer -> %s:%d\n", vcHost, iPort );
+    LaunchVNCViewer( vcHost, iPort );
+}
+
+static void UsbAudioCmd( const char* pcParameterBuffer )
+{
+    PARAMETERLIST stList;
+    char vcArg[ 32 ];
+
+    InitializeParameter( &stList, pcParameterBuffer );
+    if( GetNextParameter( &stList, vcArg ) > 0 && strcmp( vcArg, "beep" ) == 0 )
+    {
+        if( !USB_Audio_IsAvailable() )
+        {
+            Printf( "[USB-Audio] No USB Audio output device connected.\n" );
+            return;
+        }
+        Printf( "[USB-Audio] Playing 440Hz test tone (120ms)...\n" );
+        if( USB_Audio_PlayTone( 440, 120 ) )
+            Printf( "[USB-Audio] Tone sent successfully.\n" );
+        else
+            Printf( "[USB-Audio] Tone transfer failed.\n" );
+    }
+    USB_Audio_PrintInfo();
+}
+
+static void UsbCamCmd( const char* pcParameterBuffer )
+{
+    (void)pcParameterBuffer;
+    USB_Video_PrintInfo();
+}

@@ -721,20 +721,20 @@ namespace GooglePlayBilling
 					if (!item.is_object())
 						continue;
 					std::string itemProductId;
-					if (item.has_field(U("productId")) && item[U("productId")].is_string())
-						itemProductId = utility::conversions::to_utf8string(item[U("productId")].as_string());
+					if (item.has_field(U("productId")) && item.at(U("productId")).is_string())
+						itemProductId = utility::conversions::to_utf8string(item.at(U("productId")).as_string());
 
 					if (!expectedProductId.empty() && itemProductId != expectedProductId)
 						continue;
 
 					res.productId = itemProductId;
-					if (item.has_field(U("expiryTime")) && item[U("expiryTime")].is_string())
-						res.expiryTimeMs = ParseRfc3339ToEpochMs(utility::conversions::to_utf8string(item[U("expiryTime")].as_string()));
-					if (item.has_field(U("autoRenewingPlan")) && item[U("autoRenewingPlan")].is_object())
+					if (item.has_field(U("expiryTime")) && item.at(U("expiryTime")).is_string())
+						res.expiryTimeMs = ParseRfc3339ToEpochMs(utility::conversions::to_utf8string(item.at(U("expiryTime")).as_string()));
+					if (item.has_field(U("autoRenewingPlan")) && item.at(U("autoRenewingPlan")).is_object())
 					{
-						auto plan = item[U("autoRenewingPlan")];
-						if (plan.has_field(U("autoRenewEnabled")) && plan[U("autoRenewEnabled")].is_boolean())
-							res.autoRenewing = plan[U("autoRenewEnabled")].as_bool();
+						const auto& plan = item.at(U("autoRenewingPlan"));
+						if (plan.has_field(U("autoRenewEnabled")) && plan.at(U("autoRenewEnabled")).is_boolean())
+							res.autoRenewing = plan.at(U("autoRenewEnabled")).as_bool();
 					}
 					break;
 				}

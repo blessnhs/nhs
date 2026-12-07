@@ -7,65 +7,71 @@
 
 ////////////////////////////////////////////////////////////////////////////////
 //
-// ¸ÅÅ©·Î
+// ë§¤í¬ë¡œ
 //
 ////////////////////////////////////////////////////////////////////////////////
-// ¸¶¿ì½º Å¥¿¡ ´ëÇÑ ¸ÅÅ©·Î
-#define MOUSE_MAXQUEUECOUNT 100
+// ë§ˆìš°ìŠ¤ íì— ëŒ€í•œ ë§¤í¬ë¡œ
+#define MOUSE_MAXQUEUECOUNT 512
 
-// ¹öÆ°ÀÇ »óÅÂ¸¦ ³ªÅ¸³»´Â ¸ÅÅ©·Î
+// ë²„íŠ¼ì˜ ìƒíƒœë¥¼ ë‚˜íƒ€ë‚´ëŠ” ë§¤í¬ë¡œ
 #define MOUSE_LBUTTONDOWN   0x01
 #define MOUSE_RBUTTONDOWN   0x02
 #define MOUSE_MBUTTONDOWN   0x04
 
 ////////////////////////////////////////////////////////////////////////////////
 //
-// ±¸Á¶Ã¼
+// êµ¬ì¡°ì²´
 //
 ////////////////////////////////////////////////////////////////////////////////
-// 1¹ÙÀÌÆ®·Î Á¤·Ä
+// 1ë°”ì´íŠ¸ë¡œ ì •ë ¬
 #pragma pack( push, 1 )
 
-// PS/2 ¸¶¿ì½º ÆĞÅ¶À» ÀúÀåÇÏ´Â ÀÚ·á±¸Á¶, ¸¶¿ì½º Å¥¿¡ »ğÀÔÇÏ´Â µ¥ÀÌÅÍ
+// PS/2 ë§ˆìš°ìŠ¤ íŒ¨í‚·ì„ ì €ì¥í•˜ëŠ” ìë£Œêµ¬ì¡°, ë§ˆìš°ìŠ¤ íì— ì‚½ì…í•˜ëŠ” ë°ì´í„°
 typedef struct kMousePacketStruct
 {
-    // ¹öÆ° »óÅÂ¿Í X, Y °ª¿¡ °ü·ÃµÈ ÇÃ·¡±×
+    // ë²„íŠ¼ ìƒíƒœì™€ X, Y ê°’ì— ê´€ë ¨ëœ í”Œë˜ê·¸
     BYTE bButtonStatusAndFlag;    
-    // XÃà ÀÌµ¿°Å¸®
+    // Xì¶• ì´ë™ê±°ë¦¬
     BYTE bXMovement;    
-    // YÃà ÀÌµ¿°Å¸®
+    // Yì¶• ì´ë™ê±°ë¦¬
     BYTE bYMovement;
 
+    // 0 = PS/2 relative, 1 = USB relative, 2 = USB absolute tablet (0..32767)
     BYTE bUSBMouse;
+    WORD wAbsX;
+    WORD wAbsY;
 } MOUSEDATA;
 
 #pragma pack( pop )
 
-// ¸¶¿ì½ºÀÇ »óÅÂ¸¦ °ü¸®ÇÏ´Â ÀÚ·á±¸Á¶
+// ë§ˆìš°ìŠ¤ì˜ ìƒíƒœë¥¼ ê´€ë¦¬í•˜ëŠ” ìë£Œêµ¬ì¡°
 typedef struct kMouseManagerStruct
 {
-    // ÀÚ·á±¸Á¶ µ¿±âÈ­¸¦ À§ÇÑ ½ºÇÉ¶ô
+    // ìë£Œêµ¬ì¡° ë™ê¸°í™”ë¥¼ ìœ„í•œ ìŠ¤í•€ë½
     SPINLOCK stSpinLock;    
-    // ÇöÀç ¼ö½ÅµÈ µ¥ÀÌÅÍÀÇ °³¼ö, ¸¶¿ì½º µ¥ÀÌÅÍ°¡ 3°³ÀÌ¹Ç·Î 0~2ÀÇ ¹üÀ§¸¦ °è¼Ó ¹İº¹ÇÔ
+    // í˜„ì¬ ìˆ˜ì‹ ëœ ë°ì´í„°ì˜ ê°œìˆ˜, ë§ˆìš°ìŠ¤ ë°ì´í„°ê°€ 3ê°œì´ë¯€ë¡œ 0~2ì˜ ë²”ìœ„ë¥¼ ê³„ì† ë°˜ë³µí•¨
     int iByteCount;
-    // ÇöÀç ¼ö½Å ÁßÀÎ ¸¶¿ì½º µ¥ÀÌÅÍ
+    // í˜„ì¬ ìˆ˜ì‹  ì¤‘ì¸ ë§ˆìš°ìŠ¤ ë°ì´í„°
     MOUSEDATA stCurrentData;
 } MOUSEMANAGER;
 
 ////////////////////////////////////////////////////////////////////////////////
 //
-//  ÇÔ¼ö
+//  í•¨ìˆ˜
 //
 ////////////////////////////////////////////////////////////////////////////////
 BOOL InitializeMouse( void );
 BOOL AccumulateMouseDataAndPutQueue( BYTE bMouseData );
 
 BOOL AccumulateMouseDataAndPutQueueUSB( BYTE x, BYTE y, BYTE status);
+BOOL AccumulateMouseDataAndPutQueueAbsolute( WORD wAbsX, WORD wAbsY, BYTE status );
 
 BOOL ActivateMouse( void );
 void EnableMouseInterrupt( void );
 BOOL IsMouseDataInOutputBuffer( void );
 BOOL GetMouseDataFromMouseQueue( BYTE* pbButtonStatus, int* piRelativeX, 
         int* piRelativeY);
+BOOL GetMouseDataFromMouseQueueEx( BYTE* pbButtonStatus, int* piX,
+        int* piY, BOOL* pbIsAbsolute );
 
 #endif /*__MOUSE_H__*/

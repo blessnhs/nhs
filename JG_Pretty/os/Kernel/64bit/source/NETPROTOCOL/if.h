@@ -1,22 +1,3 @@
-/*
- *  ZeX/OS
- *  Copyright (C) 2008  Tomas 'ZeXx86' Jedrzejek (zexx86@zexos.org)
- *  Copyright (C) 2009  Tomas 'ZeXx86' Jedrzejek (zexx86@zexos.org)
- *
- *  This program is free software: you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation, either version 3 of the License, or
- *  (at your option) any later version.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
- *
- *  You should have received a copy of the GNU General Public License
- *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
- */
-
 #ifndef _IF_H
 #define _IF_H
 
@@ -24,21 +5,22 @@
 #include "net.h"
 #include "ip.h"
 
-/* type of the ip adddress configuration */
+/* type of the ip address configuration */
 #define IF_CFG_TYPE_STATIC	0
 #define IF_CFG_TYPE_DHCP	1
-#define IF_CFG_TYPE_RADVERT	2	/* ipv6 only */
+#define IF_CFG_TYPE_RADVERT	2	/* ipv6 SLAAC */
 
 /* Network interface structure */
 typedef struct netif_context {
 	struct netif_context *next, *prev;
 
-	//struct netaddr_t *addr;
 	struct netdev_t *dev;
 	net_ipv4 ip;
+	net_ipv4 netmask;
 	net_ipv4 gw;
-	net_ipv6 ipv6;
-	net_ipv6 gwv6;
+	net_ipv6 ipv6;		/* Global / site-local IPv6 (e.g. fec0::... or 2001:...) */
+	net_ipv6 ipv6_ll;	/* Link-local EUI-64 IPv6 (fe80::...) */
+	net_ipv6 gwv6;		/* IPv6 default router */
 	char buf_rx[2048 * 2];
 	char buf_tx[2048 * 2];
 	unsigned char cfg;
@@ -48,7 +30,9 @@ typedef struct netif_context {
 extern netif_t netif_list;
 
 unsigned netif_ip_addr (netif_t *netif, net_ipv4 ip, unsigned char cfg);
+unsigned netif_mask_addr (netif_t *netif, net_ipv4 mask);
 unsigned netif_ipv6_addr (netif_t *netif, net_ipv6 ip, unsigned char cfg);
+unsigned netif_ipv6_ll_addr (netif_t *netif, net_ipv6 ip);
 unsigned netif_gw_addr (netif_t *netif, net_ipv4 gw);
 unsigned netif_gwv6_addr (netif_t *netif, net_ipv6 gw);
 netif_t *netif_findbyname (char *name);

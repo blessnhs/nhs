@@ -19,6 +19,10 @@
 #include "SerialPort.h"
 #include "MultiProcessor.h"
 #include "VBE.h"
+#include "UEFIBootInfo.h"
+#include "ACPI.h"
+#include "LocalAPIC.h"
+#include "IOAPIC.h"
 #include "Graphics.h"
 #include "MPConfigurationTable.h"
 #include "WindowManagerTask.h"
@@ -27,23 +31,24 @@
 #include "usb/usb.h"
 #include "utility.h"
 #include "fat32/fat_filelib.h"
+#include "FS/vfs.h"
 #include "NETPROTOCOL/fd.h"
 #include "NETPROTOCOL/if.h"
 #include "NETPROTOCOL/socket.h"
 #include "MODULE/ftp.h"
 
-// Application Processor�� ���� Main �Լ�
+// Application Processor를 위한 Main 함수
 void MainForApplicationProcessor( void );
-// ��Ƽ �ھ� ���μ��� �Ǵ� ��Ƽ ���μ��� ���� ��ȯ�ϴ� �Լ�
+// 멀티 코어 프로세서 또는 멀티 프로세서 모드로 전환하는 함수
 BOOL kChangeToMultiCoreMode( void );
-// �׷��� ��带 �׽�Ʈ�ϴ� �Լ�
+// 그래픽 모드를 테스트하는 함수
 void StartGraphicModeTest( void );
 
 void InitNetwork( void );
 
 /**
- *  Bootstrap Processor�� C ��� Ŀ�� ��Ʈ�� ����Ʈ
- *      �Ʒ� �Լ��� C ��� Ŀ���� ���� �κ���
+ *  Bootstrap Processor용 C 언어 커널 엔트리 포인트
+ *      아래 함수는 C 언어 커널의 시작 부분임
  */
 void Main( void )
 {
@@ -52,24 +57,34 @@ void Main( void )
     int iX;
     int iY;
     
-    // ��Ʈ �δ��� �ִ� BSP �÷��׸� �о Application Processor�̸� 
-    // �ش� �ھ�� �ʱ�ȭ �Լ��� �̵�
+    // 부트 로더에 있는 BSP 플래그를 읽어서 Application Processor이면 
+    // 해당 코어용 초기화 함수로 이동
     if( *( ( BYTE* ) BOOTSTRAPPROCESSOR_FLAGADDRESS ) == 0 )
     {
         MainForApplicationProcessor();
     }
     
-    // Bootstrap Processor�� ������ �Ϸ������Ƿ�, 0x7C09�� �ִ� Bootstrap Processor��
-    // ��Ÿ���� �÷��׸� 0���� �����Ͽ� Application Processor������ �ڵ� ���� ��θ� ����
+    // Bootstrap Processor가 부팅을 완료했으므로, 0x7C09에 있는 Bootstrap Processor를
+    // 나타내는 플래그를 0으로 설정하여 Application Processor용으로 코드 실행 경로를 변경
     *( ( BYTE* ) BOOTSTRAPPROCESSOR_FLAGADDRESS ) = 0;
 
-    // �ܼ��� ���� �ʱ�ȭ�� ��, ���� �۾��� ����
-    InitializeConsole( 0, 10 );    
+    // 콘솔을 먼저 초기화한 후, 다음 작업을 수행
+    InitializeConsole( 0, 10 );
+    if( IsUEFIBoot() == TRUE )
+    {
+        UEFIBOOTINFO* pstUEFIInfo = GetUEFIBootInfo();
+        Printf( "UEFI Boot Mode Active (%dx%dx%d, Pitch=%d, FB=0x%Q)\n",
+                pstUEFIInfo->dwHorizontalResolution,
+                pstUEFIInfo->dwVerticalResolution,
+                pstUEFIInfo->dwBitsPerPixel,
+                pstUEFIInfo->dwPixelsPerScanLine,
+                pstUEFIInfo->qwFramebufferBase );
+    }
     Printf( "Switch To IA-32e Mode Success~!!\n" );
     Printf( "IA-32e C Language Kernel Start..............[Pass]\n" );
     Printf( "Initialize Console..........................[Pass]\n" );
     
-    // ���� ��Ȳ�� ȭ�鿡 ���
+    // 부팅 상황을 화면에 출력
     GetCursor( &iCursorX, &iCursorY );
     Printf( "GDT Initialize And Switch For IA-32e Mode...[    ]" );
     InitializeGDTTableAndTSS();
@@ -97,16 +112,16 @@ void Main( void )
     iCursorY++;
     InitializeScheduler();
     
-    // ���� �޸� �ʱ�ȭ
+    // 동적 메모리 초기화
     Printf( "Dynamic Memory Initialize...................[Pass]\n" );
     iCursorY++;
     InitializeDynamicMemory();
     
-    // 1ms�� �ѹ��� ���ͷ�Ʈ�� �߻��ϵ��� ����
+    // 1ms당 한번씩 인터럽트가 발생하도록 설정
     InitializePIT( MSTOCOUNT( 1 ), 1 );
     
     Printf( "Keyboard Activate And Queue Initialize......[    ]" );
-    // Ű���带 Ȱ��ȭ
+    // 키보드를 활성화
     if( InitializeKeyboard() == TRUE )
     {
         SetCursor( 45, iCursorY++ );
@@ -120,7 +135,7 @@ void Main( void )
     }
 
     Printf( "Mouse Activate And Queue Initialize.........[    ]" );
-    // ���콺�� Ȱ��ȭ
+    // 마우스를 활성화
     if( InitializeMouse() == TRUE )
     {
         EnableMouseInterrupt();
@@ -134,33 +149,40 @@ void Main( void )
     }
 
     Printf( "PIC Controller And Interrupt Initialize.....[    ]" );
-    // PIC ��Ʈ�ѷ� �ʱ�ȭ �� ��� ���ͷ�Ʈ Ȱ��ȭ
+    // PIC 컨트롤러 초기화 및 모든 인터럽트 활성화
     InitializePIC();
     MaskPICInterrupt( 0 );
     EnableInterrupt();
     SetCursor( 45, iCursorY++ );
     Printf( "Pass\n" );
     
-    // �ø��� ��Ʈ�� �ʱ�ȭ
+    // 시리얼 포트를 초기화
     Printf( "Serial Port Initialize......................[Pass]\n" );
     iCursorY++;
     InitializeSerialPort();
     
-    // ��Ƽ�ھ� ���μ��� ���� ��ȯ
-    // Application Processor Ȱ��ȭ, I/O ��� Ȱ��ȭ, ���ͷ�Ʈ�� �½�ũ ���� �л�
-    // ��� Ȱ��ȭ
+    // 멀티코어 프로세서 모드로 전환
+    // Application Processor 활성화, I/O 모드 활성화, 인터럽트와 태스크 부하 분산
+    // 기능 활성화
     Printf( "Change To MultiCore Processor Mode..........[    ]" );
     if( kChangeToMultiCoreMode() == TRUE )
     {
         SetCursor( 45, iCursorY++ );
         Printf( "Pass\n" );
+        if( IsACPIAvailable() == TRUE )
+        {
+            Printf( "ACPI MADT SMP: %d Cores (LAPIC=0x%Q, IOAPIC=0x%Q)\n",
+                    GetProcessorCount(), GetLocalAPICBaseAddress(),
+                    GetIOAPICBaseAddressOfISA() );
+            iCursorY++;
+        }
     }
     else
     {
         SetCursor( 45, iCursorY++ );
         Printf( "Fail\n" );
     }
-    // �ý��� �ݿ� ���õ� MSR�� �ʱ�ȭ
+    // 시스템 콜에 관련된 MSR을 초기화
     Printf( "System Call MSR Initialize..................[Pass]\n" );
     iCursorY++;
     InitializeSystemCall();
@@ -169,6 +191,12 @@ void Main( void )
 
     pci_scan();
 	pci_installDevices();
+
+	// Ensure 1ms periodic PIT timer remains active after PCI/USB controller resets
+	InitializePIT( MSTOCOUNT( 1 ), TRUE );
+
+	// Mount all SATA / IDE / USB storage partitions (NTFS, exFAT/FAT64, FAT32)
+	VFS_Initialize();
 
 
 	netif_t *netif = netif_findbyname ("eth0");
@@ -183,21 +211,21 @@ void Main( void )
 
 //	connectServer("ftp.twaren.net",21);
 
-    CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD , 0, 0,
-                     ( QWORD ) usb_pollInterruptTransfers, GetAPICID() );
+    CreateTask( TASK_FLAGS_HIGH | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
+                     ( QWORD ) usb_pollInterruptTransfers, TASK_LOADBALANCINGID );
 
-    //CreateTask( TASK_FLAGS_HIGHEST | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
-    //                 ( QWORD ) deviceManager_checkDrives, GetAPICID() );
+    CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
+                     ( QWORD ) deviceManager_checkDrives, TASK_LOADBALANCINGID );
 
     CreateTask( TASK_FLAGS_LOWEST | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM | TASK_FLAGS_IDLE, 0, 0,
                      ( QWORD ) IdleTask, GetAPICID() );
 
-    // �׷��� ��尡 �ƴϸ� �ܼ� �� ����
+    // 그래픽 모드가 아니면 콘솔 셸 실행
     if( *( BYTE* ) VBE_STARTGRAPHICMODEFLAGADDRESS == 0 )
     {
         StartConsoleShell();
     }
-    // �׷��� ����̸� ������ �Ŵ��� ���� ����
+    // 그래픽 모드이면 윈도우 매니저 루프 실행
     else
     {
         StartWindowManager();
@@ -205,52 +233,52 @@ void Main( void )
 }
 
 /**
- *  Application Processor�� C ��� Ŀ�� ��Ʈ�� ����Ʈ
- *      ��κ��� �ڷᱸ���� Bootstrap Processor�� ������ �������Ƿ� �ھ �����ϴ�
- *      �۾��� ��
+ *  Application Processor용 C 언어 커널 엔트리 포인트
+ *      대부분의 자료구조는 Bootstrap Processor가 생성해 놓았으므로 코어에 설정하는
+ *      작업만 함
  */
 void MainForApplicationProcessor( void )
 {
     QWORD qwTickCount;
 
-    // GDT ���̺��� ����
+    // GDT 테이블을 설정
     LoadGDTR( GDTR_STARTADDRESS );
 
-    // TSS ��ũ���͸� ����. TSS ���׸�Ʈ�� ��ũ���͸� Application Processor�� 
-    // ����ŭ ���������Ƿ�, APIC ID�� �̿��Ͽ� TSS ��ũ���͸� �Ҵ�
+    // TSS 디스크립터를 설정. TSS 세그먼트와 디스크립터를 Application Processor의 
+    // 수만큼 생성했으므로, APIC ID를 이용하여 TSS 디스크립터를 할당
     LoadTR( GDT_TSSSEGMENT + ( GetAPICID() * sizeof( GDTENTRY16 ) ) );
 
-    // IDT ���̺��� ����
+    // IDT 테이블을 설정
     LoadIDTR( IDTR_STARTADDRESS );
     
-    // �����ٷ� �ʱ�ȭ
+    // 스케줄러 초기화
     InitializeScheduler();
     
-    // ���� �ھ��� ���� APIC�� Ȱ��ȭ
+    // 현재 코어의 로컬 APIC를 활성화
     EnableSoftwareLocalAPIC();
 
-    // ��� ���ͷ�Ʈ�� ������ �� �ֵ��� �½�ũ �켱 ���� �������͸� 0���� ����
+    // 모든 인터럽트를 수신할 수 있도록 태스크 우선 순위 레지스터를 0으로 설정
     SetTaskPriority( 0 );
 
-    // ���� APIC�� ���� ���� ���̺��� �ʱ�ȭ
+    // 로컬 APIC의 로컬 벡터 테이블을 초기화
     InitializeLocalVectorTable();
 
-    // ���ͷ�Ʈ�� Ȱ��ȭ
+    // 인터럽트를 활성화
     EnableInterrupt();    
 
-    // �ý��� �ݿ� ���õ� MSR�� �ʱ�ȭ
+    // 시스템 콜에 관련된 MSR을 초기화
     InitializeSystemCall();
 
-    // ��Ī I/O ��� �׽�Ʈ�� ���� Application Processor�� ������ �� �ѹ��� ���
+    // 대칭 I/O 모드 테스트를 위해 Application Processor가 시작한 후 한번만 출력
     //Printf( "Application Processor[APIC ID: %d] Is Activated\n",
     //        GetAPICID() );
 
-    // ���� �½�ũ ����
+    // 유휴 태스크 실행
     IdleTask();
 }
 
 /**
- *  ��Ƽ�ھ� ���μ��� �Ǵ� ��Ƽ ���μ��� ���� ��ȯ�ϴ� �Լ�
+ *  멀티코어 프로세서 또는 멀티 프로세서 모드로 전환하는 함수
  */
 BOOL kChangeToMultiCoreMode( void )
 {
@@ -258,57 +286,57 @@ BOOL kChangeToMultiCoreMode( void )
     BOOL bInterruptFlag;
     int i;
 
-    // Application Processor Ȱ��ȭ
+    // Application Processor 활성화
     if( StartUpApplicationProcessor() == FALSE )
     {
         return FALSE;
     }
 
     //--------------------------------------------------------------------------
-    // ��Ī I/O ���� ��ȯ
+    // 대칭 I/O 모드로 전환
     //--------------------------------------------------------------------------
-    // MP ���� �Ŵ����� ã�Ƽ� PIC ����ΰ� Ȯ��
+    // MP 설정 매니저를 찾아서 PIC 모드인가 확인
     pstMPManager = kGetMPConfigurationManager();
     if( pstMPManager->bUsePICMode == TRUE )
     {
-        // PIC ����̸� I/O ��Ʈ ��巹�� 0x22�� 0x70�� ���� �����ϰ� 
-        // I/O ��Ʈ ��巹�� 0x23�� 0x01�� �����ϴ� ������� IMCR �������Ϳ� �����Ͽ�
-        // PIC ��� ��Ȱ��ȭ
+        // PIC 모드이면 I/O 포트 어드레스 0x22에 0x70을 먼저 전송하고 
+        // I/O 포트 어드레스 0x23에 0x01을 전송하는 방법으로 IMCR 레지스터에 접근하여
+        // PIC 모드 비활성화
         OutPortByte( 0x22, 0x70 );
         OutPortByte( 0x23, 0x01 );
     }
 
-    // PIC ��Ʈ�ѷ��� ���ͷ�Ʈ�� ��� ����ũ�Ͽ� ���ͷ�Ʈ�� �߻��� �� ������ ��
+    // PIC 컨트롤러의 인터럽트를 모두 마스크하여 인터럽트가 발생할 수 없도록 함
     MaskPICInterrupt( 0xFFFF );
 
-    // ���μ��� ��ü�� ���� APIC�� Ȱ��ȭ
+    // 프로세서 전체의 로컬 APIC를 활성화
     EnableGlobalLocalAPIC();
     
-    // ���� �ھ��� ���� APIC�� Ȱ��ȭ
+    // 현재 코어의 로컬 APIC를 활성화
     EnableSoftwareLocalAPIC();
 
-    // ���ͷ�Ʈ�� �Ұ��� ����
+    // 인터럽트를 불가로 설정
     bInterruptFlag = SetInterruptFlag( FALSE );
     
-    // ��� ���ͷ�Ʈ�� ������ �� �ֵ��� �½�ũ �켱 ���� �������͸� 0���� ����
+    // 모든 인터럽트를 수신할 수 있도록 태스크 우선 순위 레지스터를 0으로 설정
     SetTaskPriority( 0 );
 
-    // ���� APIC�� ���� ���� ���̺��� �ʱ�ȭ
+    // 로컬 APIC의 로컬 벡터 테이블을 초기화
     InitializeLocalVectorTable();
 
-    // ��Ī I/O ���� ����Ǿ����� ����
+    // 대칭 I/O 모드로 변경되었음을 설정
     SetSymmetricIOMode( TRUE );
     
-    // I/O APIC �ʱ�ȭ
+    // I/O APIC 초기화
     InitializeIORedirectionTable();
         
-    // ���� ���ͷ�Ʈ �÷��׸� ����
+    // 이전 인터럽트 플래그를 복원
     SetInterruptFlag( bInterruptFlag );
 
-    // ���ͷ�Ʈ ���� �л� ��� Ȱ��ȭ
+    // 인터럽트 부하 분산 기능 활성화
     SetInterruptLoadBalancing( TRUE );
 
-    // �½�ũ ���� �л� ��� Ȱ��ȭ
+    // 태스크 부하 분산 기능 활성화
     for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
     {
         SetTaskLoadBalancing( i, TRUE );

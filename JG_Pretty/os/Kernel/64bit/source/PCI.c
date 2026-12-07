@@ -7,9 +7,11 @@
 #include "usb/list2.h"
 #include "Synchronization.h"
 #include "AssemblyUtility.h"
+#include "DynamicMemory.h"
 #include "utility.h"
 #include "storage/ahci.h"
 #include "NETWORK/pcnet32.h"
+#include "AUDIO/ac97.h"
 
 list_t pci_devices = list_init();
 static  MUTEX pci_mutex;
@@ -219,15 +221,63 @@ void pci_switchToMSI(pciDev_t* dev)
     pci_configWrite_word(dev, MESSAGECONTROL, control | MSI_ENABLED);
 }
 
+static void pci_ensureIdentityMappedMMIO(uintptr_t physBase, size_t byteSize)
+{
+    // BootMain.c pre-maps 0..64GB (0x0 .. 0x1000000000ULL). Dynamically map any 64-bit MMIO BAR >= 64GB!
+    if (physBase < 0x1000000000ULL)
+        return;
+
+    if (byteSize < 0x200000ULL)
+        byteSize = 0x200000ULL;
+
+    uint64_t start2M = ((uint64_t)physBase) & ~0x1FFFFFULL;
+    uint64_t end2M   = (((uint64_t)physBase) + byteSize + 0x1FFFFFULL) & ~0x1FFFFFULL;
+    uint64_t* pml4   = (uint64_t*)(uintptr_t)(ReadCr3() & ~0xFFFULL);
+    uint64_t addr;
+
+    for (addr = start2M; addr < end2M; addr += 0x200000ULL)
+    {
+        uint64_t pml4Idx = (addr >> 39) & 0x1FFULL;
+        uint64_t pdptIdx = (addr >> 30) & 0x1FFULL;
+        uint64_t pdIdx   = (addr >> 21) & 0x1FFULL;
+
+        if (!(pml4[pml4Idx] & 0x01ULL))
+        {
+            uint8_t* raw = (uint8_t*)AllocateMemory(4096 + 4096);
+            if (!raw) return;
+            uint64_t* newPdpt = (uint64_t*)(((uintptr_t)raw + 4095ULL) & ~4095ULL);
+            MemSet(newPdpt, 0, 4096);
+            pml4[pml4Idx] = ((uint64_t)(uintptr_t)newPdpt) | 0x07ULL; // P | RW | US
+        }
+        uint64_t* pdpt = (uint64_t*)(uintptr_t)(pml4[pml4Idx] & ~0xFFFULL);
+
+        if (!(pdpt[pdptIdx] & 0x01ULL))
+        {
+            uint8_t* raw = (uint8_t*)AllocateMemory(4096 + 4096);
+            if (!raw) return;
+            uint64_t* newPd = (uint64_t*)(((uintptr_t)raw + 4095ULL) & ~4095ULL);
+            MemSet(newPd, 0, 4096);
+            pdpt[pdptIdx] = ((uint64_t)(uintptr_t)newPd) | 0x07ULL; // P | RW | US
+        }
+        uint64_t* pd = (uint64_t*)(uintptr_t)(pdpt[pdptIdx] & ~0xFFFULL);
+
+        // 2MB huge page, uncacheable MMIO (P | RW | US | PWT | PCD | PS)
+        pd[pdIdx] = addr | 0x9FULL;
+    }
+
+    // Flush TLB
+    {
+        uint64_t cr3Val = (uint64_t)ReadCr3();
+        __asm__ volatile("mov %0, %%cr3" : : "r"(cr3Val) : "memory");
+    }
+}
+
 void* pci_aquireMemoryForMMIO(pciBar_t* bar)
 {
-	return bar->baseAddress;
-	/*
-    if (bar->memoryType != PCI_MMIO)
+    if (!bar || bar->memoryType != PCI_MMIO || bar->baseAddress == 0)
         return 0;
-    size_t offset = bar->baseAddress % PAGE_DEAFALT_SIZE;
-    return paging_allocMMIO(bar->baseAddress - offset, alignUp(bar->memorySize + offset, PAGE_DEAFALT_SIZE) / PAGE_DEAFALT_SIZE) + offset;
-    */
+    pci_ensureIdentityMappedMMIO(bar->baseAddress, bar->memorySize);
+    return (void*)bar->baseAddress;
 }
 
 void pci_scanBus(uint8_t bus, int64_t* counter)
@@ -291,38 +341,82 @@ void pci_scanBus(uint8_t bus, int64_t* counter)
                     int64_t irqH = BYTE4(irqEFGH); ipc_setInt(">/irqH", &irqH, IPC_UINT);*/
                 }
 
-                // Read BARs
+                // Read BARs (supports both 32-bit and 64-bit MMIO BARs under UEFI/OVMF)
                 uint8_t i = 0;
                 for (i = 0; i < 6; i++)
                 {
                     if (i < 2 || !(headerType & 0x01)) // Devices with header type 0x00 have 6 bars
                     {
-                        PCIdev->bar[i].baseAddress = pci_configRead(PCIdev, PCI_BAR0 + i * 4, 4);
-                        if (PCIdev->bar[i].baseAddress) // Valid bar
+                        uint32_t rawLo = pci_configRead(PCIdev, PCI_BAR0 + i * 4, 4);
+                        bool isIO   = (rawLo & 0x01) != 0;
+                        bool is64   = (!isIO) && (((rawLo >> 1) & 0x03) == 0x02) && (i + 1 < 6);
+                        uint32_t rawHi = is64 ? pci_configRead(PCIdev, PCI_BAR0 + (i + 1) * 4, 4) : 0;
+
+                        if (is64)
                         {
-                            uint32_t mask;
+                            uint64_t fullBase = ((uint64_t)rawHi << 32) | (uint64_t)(rawLo & 0xFFFFFFF0U);
+                            if (fullBase != 0)
+                            {
+                                cli();
+                                uint16_t origCmd = (uint16_t)pci_configRead(PCIdev, PCI_COMMAND, 2);
+                                pci_configWrite_word(PCIdev, PCI_COMMAND, origCmd & ~(PCI_CMD_IO | PCI_CMD_MMIO));
+                                pci_configWrite_dword(PCIdev, PCI_BAR0 + 4 * i, 0xFFFFFFFFU);
+                                pci_configWrite_dword(PCIdev, PCI_BAR0 + 4 * (i + 1), 0xFFFFFFFFU);
+                                uint32_t szLo = pci_configRead(PCIdev, PCI_BAR0 + 4 * i, 4) & 0xFFFFFFF0U;
+                                uint32_t szHi = pci_configRead(PCIdev, PCI_BAR0 + 4 * (i + 1), 4);
+                                pci_configWrite_dword(PCIdev, PCI_BAR0 + 4 * i, rawLo);
+                                pci_configWrite_dword(PCIdev, PCI_BAR0 + 4 * (i + 1), rawHi);
+                                pci_configWrite_word(PCIdev, PCI_COMMAND, origCmd);
+                                sti();
 
-                            // Check memory type
-                            PCIdev->bar[i].memoryType = PCIdev->bar[i].baseAddress & 0x01;
-                            if (PCIdev->bar[i].memoryType == 0) // MMIO bar
-                                mask = 0xFFFFFFF0;
-                            else                                // IO bar
-                                mask = 0xFFFC;
+                                uint64_t szMask = ((uint64_t)szHi << 32) | (uint64_t)szLo;
+                                PCIdev->bar[i].baseAddress = (uintptr_t)fullBase;
+                                PCIdev->bar[i].memorySize  = (szMask != 0) ? (size_t)((~szMask) + 1ULL) : 0x10000;
+                                PCIdev->bar[i].memoryType  = PCI_MMIO;
+                            }
+                            else
+                            {
+                                PCIdev->bar[i].baseAddress = 0;
+                                PCIdev->bar[i].memorySize  = 0;
+                                PCIdev->bar[i].memoryType  = PCI_INVALIDBAR;
+                            }
+                            // Upper 32-bit slot of a 64-bit BAR is not an independent BAR
+                            PCIdev->bar[i + 1].baseAddress = 0;
+                            PCIdev->bar[i + 1].memorySize  = 0;
+                            PCIdev->bar[i + 1].memoryType  = PCI_INVALIDBAR;
+                            i++;
+                        }
+                        else if (rawLo != 0) // Valid 32-bit MMIO or I/O BAR
+                        {
+                            uint32_t mask = isIO ? 0xFFFCU : 0xFFFFFFF0U;
+                            PCIdev->bar[i].memoryType = isIO ? PCI_IO : PCI_MMIO;
 
-                            // Check Memory Size
                             cli();
-                            pci_configWrite_dword(PCIdev, PCI_BAR0 + 4 * i, mask | PCIdev->bar[i].baseAddress);
+                            uint16_t origCmd = (uint16_t)pci_configRead(PCIdev, PCI_COMMAND, 2);
+                            pci_configWrite_word(PCIdev, PCI_COMMAND, origCmd & ~(PCI_CMD_IO | PCI_CMD_MMIO));
+                            pci_configWrite_dword(PCIdev, PCI_BAR0 + 4 * i, mask | rawLo);
                             PCIdev->bar[i].memorySize = ((~pci_configRead(PCIdev, PCI_BAR0 + 4 * i, 4) & mask) | (~mask & 0x0F)) + 1;
-                            pci_configWrite_dword(PCIdev, PCI_BAR0 + 4 * i, PCIdev->bar[i].baseAddress);
+                            pci_configWrite_dword(PCIdev, PCI_BAR0 + 4 * i, rawLo);
+                            pci_configWrite_word(PCIdev, PCI_COMMAND, origCmd);
                             sti();
 
-                            PCIdev->bar[i].baseAddress &= mask;
+                            PCIdev->bar[i].baseAddress = (uintptr_t)(rawLo & mask);
+                            if (PCIdev->bar[i].baseAddress == 0)
+                                PCIdev->bar[i].memoryType = PCI_INVALIDBAR;
                         }
                         else
-                            PCIdev->bar[i].memoryType = PCI_INVALIDBAR;
+                        {
+                            PCIdev->bar[i].baseAddress = 0;
+                            PCIdev->bar[i].memorySize  = 0;
+                            PCIdev->bar[i].memoryType  = PCI_INVALIDBAR;
+                        }
                     }
                     else
-                        PCIdev->bar[i].memoryType = PCI_INVALIDBAR;
+                    {
+                        PCIdev->bar[i].baseAddress = 0;
+                        PCIdev->bar[i].memorySize  = 0;
+                        PCIdev->bar[i].memoryType  = PCI_INVALIDBAR;
+                    }
                 }
 
                 list_construct(&PCIdev->extendedCapabilities);
@@ -417,6 +511,10 @@ void pci_installDevices(void)
         else if (PCIdev->classID == 0x01 && PCIdev->subclassID == 0x06) // SATA
         {
         	ahca_installDevice(PCIdev);
+        }
+        else if (PCIdev->classID == 0x04 && PCIdev->subclassID == 0x01) // Intel AC97 Audio
+        {
+        	AC97_InstallDevice(PCIdev);
         }
  /*       else if (PCIdev->classID == 0x03)  // Graphics Adapter
             vga_installPCIDevice(PCIdev);

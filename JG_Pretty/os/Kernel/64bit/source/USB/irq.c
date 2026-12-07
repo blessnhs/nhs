@@ -145,6 +145,11 @@ void irq_uninstallHandler(IRQ_NUM_t irq, void* handler)
 
 uint32_t irq_handler(int irq)
 {
+    if (irq < 0 || irq >= 256)
+    {
+        return 0;
+    }
+
     interrupts[irq].calls++;
 
     if (interrupts[irq].handlerCount == 1) // One handler registered for this interrupt
@@ -155,12 +160,40 @@ uint32_t irq_handler(int irq)
                 //interrupts[irq].handler.handler.func.def(r); // Execute handler
                 break;
             case IHT_PCI:
-                //if (pci_deviceSentInterrupt(interrupts[r->int_no].handler.handler.data.pciDev)) // TODO: Why does it not work? Bit 3 of the PCI status register is not set at interrupt on VBox and real hardware
-                    interrupts[irq].handler.handler.func.pci(interrupts[irq].handler.handler.data.pciDev); // Execute PCI handler
+                interrupts[irq].handler.handler.func.pci(interrupts[irq].handler.handler.data.pciDev); // Execute PCI handler
                 break;
             case IHT_CDI:
                 interrupts[irq].handler.handler.func.cdi(interrupts[irq].handler.handler.data.cdiDev); // Execute CDI handler
                 break;
+        }
+    }
+    else if (interrupts[irq].handlerCount > 1) // Multiple handlers sharing this IRQ
+    {
+        element* elem;
+        for (elem = interrupts[irq].handler.handlers.head; elem != 0; elem = elem->next)
+        {
+            irq_handler_t* ih = (irq_handler_t*)elem->data;
+            if (!ih)
+            {
+                continue;
+            }
+            switch (ih->type)
+            {
+                case IHT_DEFAULT:
+                    break;
+                case IHT_PCI:
+                    if (ih->func.pci)
+                    {
+                        ih->func.pci(ih->data.pciDev);
+                    }
+                    break;
+                case IHT_CDI:
+                    if (ih->func.cdi)
+                    {
+                        ih->func.cdi(ih->data.cdiDev);
+                    }
+                    break;
+            }
         }
     }
 

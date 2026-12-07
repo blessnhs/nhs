@@ -1,8 +1,8 @@
-# file      BootLoader.asm
-# date      2017/09/15
-# author    blessnhs
-#           Copyright(c)2017 All rights reserved by blessnhs
-# brief     JG OS BootLoader
+; file      BootLoader.asm
+; date      2017/09/15
+; author    blessnhs
+;           Copyright(c)2017 All rights reserved by blessnhs
+; brief     JG OS BootLoader
 
 [ORG 0x00]
 [BITS 16]
@@ -22,7 +22,7 @@ LEVEL1:
     mov ax, 0x07C0  			;
     mov ds, ax      			; ds
     mov ax, 0xB800
-    mov es, ax      			; ES	segment address 0x07c0·Î º¯°æ
+    mov es, ax      			; ES	segment address 0x07c0ë¡œ ë³€ê²½
 
     mov ax, 0x0000
     mov ss, ax      			; init stack 0 ~ 0xfffe(64k)
@@ -34,7 +34,7 @@ LEVEL1:
 	mov ax, 0x1112
     int 0x10
 
-;	mov si,    0
+    mov si, 0
 
 .SCREENCLEARLOOP:   			;clear screen
 
@@ -46,11 +46,8 @@ LEVEL1:
     cmp si, 80 * 50 * 2
 
     jl .SCREENCLEARLOOP
-    push STARTUP_MESSAGE		; message
-    push 0						; x
-    push 0						; y
+    mov si, STARTUP_MESSAGE		; message
     call PRINT_STRING			; call print
-    add  sp, 6
 
  	mov si, IMAGE_LOADING_MESSAGE
     call PRINT_STRING
@@ -74,12 +71,12 @@ LEVEL2:
 
     mov     byte [ MAXHEAD ], dh        ; set max header count
     mov     al, cl                      ; sector track save info
-    and     al, 0x3f					; ÇÏÀ§ 6ºñÆ® ¼½ÅÍ Á¤º¸
+    and     al, 0x3f					; í•˜ìœ„ 6ë¹„íŠ¸ ì„¹í„° ì •ë³´
 
     mov     byte [ MAXSECTOR ], al      ;
-    mov     byte [ MAXTRACK ], ch       ; Æ®·¢ Á¤º¸ ÇÏÀ§ 8ºñÆ®
+    mov     byte [ MAXTRACK ], ch       ; íŠ¸ëž™ ì •ë³´ í•˜ìœ„ 8ë¹„íŠ¸
 
-    mov si, 0x1000						; º¹»çÇÒ ½ÃÀÛ ÁÖ¼Ò
+    mov si, 0x1000						; ë³µì‚¬í•  ì‹œìž‘ ì£¼ì†Œ
 
     mov es, si							; 0x1000:0000(0x10000)
     mov bx, 0x0000
@@ -90,40 +87,40 @@ LEVEL2:
 
 READDATA:
 
-    cmp di, 0							; Á¤ÇØÁø ¼½ÅÍ¸¦ ´Ù ÀÐ¾úÀ¸¸é Á¾·á
+    cmp di, 0							; ì •í•´ì§„ ì„¹í„°ë¥¼ ë‹¤ ì½ì—ˆìœ¼ë©´ ì¢…ë£Œ
     je  READEND
-    sub di, 0x1							; ÇÏ³ª Â÷°¨
+    sub di, 0x1							; í•˜ë‚˜ ì°¨ê°
 
-    mov ah, 0x02						; ¹ÙÀÌ¿À½º read ÇÔ¼ö È£Ãâ ¼­ºñ½º ¹øÈ£ 2¹ø read sector
-    mov al, 0x1							; sector 1 ÀÐ¾î¿À±â
-    mov ch, byte [ TRACKNUMBER ]		; Æ®·¢¹øÈ£
-    mov cl, byte [ SECTORNUMBER ]		; ¼½ÅÍ ¹øÈ£
-    mov dh, byte [ HEADNUMBER ]			; Çìµå ¹øÈ£
-    mov dl, byte [ BOOTDRIVE ]			; ºÎÆ® ¹øÈ£
+    mov ah, 0x02						; ë°”ì´ì˜¤ìŠ¤ read í•¨ìˆ˜ í˜¸ì¶œ ì„œë¹„ìŠ¤ ë²ˆí˜¸ 2ë²ˆ read sector
+    mov al, 0x1							; sector 1 ì½ì–´ì˜¤ê¸°
+    mov ch, byte [ TRACKNUMBER ]		; íŠ¸ëž™ë²ˆí˜¸
+    mov cl, byte [ SECTORNUMBER ]		; ì„¹í„° ë²ˆí˜¸
+    mov dh, byte [ HEADNUMBER ]			; í—¤ë“œ ë²ˆí˜¸
+    mov dl, byte [ BOOTDRIVE ]			; ë¶€íŠ¸ ë²ˆí˜¸
     int 0x13
     jc HANDLEDISKERROR
 
-    add si, 0x0020						;512¹ÙÀÌÆ® ÀÐ¾úÀ¸´Ï ´õÇÔ
-    mov es, si							;es ¼¼±×¸ÕÆ® ·¹Áö½ºÅÍ¿¡ ¹Ý¿µ
+    add si, 0x0020						;512ë°”ì´íŠ¸ ì½ì—ˆìœ¼ë‹ˆ ë”í•¨
+    mov es, si							;es ì„¸ê·¸ë¨¼íŠ¸ ë ˆì§€ìŠ¤í„°ì— ë°˜ì˜
 
-    mov al, byte [ SECTORNUMBER ]		;¼½ÅÍ ¹øÈ£ ÀúÀå
-    add al, 0x01						;¼½ÅÍ ¹øÈ£ Áõ°¡
-    mov byte [ SECTORNUMBER ], al		;Áõ°¡½ÃÅ² ¼½ÅÍ ¹øÈ£ ÀúÀå
-    cmp al, byte [ MAXSECTOR ]			;¸¶Áö¸· ¼½ÅÍ ¹øÈ£ ÀÎ°¡
+    mov al, byte [ SECTORNUMBER ]		;ì„¹í„° ë²ˆí˜¸ ì €ìž¥
+    add al, 0x01						;ì„¹í„° ë²ˆí˜¸ ì¦ê°€
+    mov byte [ SECTORNUMBER ], al		;ì¦ê°€ì‹œí‚¨ ì„¹í„° ë²ˆí˜¸ ì €ìž¥
+    cmp al, byte [ MAXSECTOR ]			;ë§ˆì§€ë§‰ ì„¹í„° ë²ˆí˜¸ ì¸ê°€
     jle READDATA
 
-    add byte [ HEADNUMBER ], 0x01		; ¸¶Áö¸· ¼½ÅÍ±îÁö ÀÐ¾ú´Ù¸é Çìµå Áõ°¡
+    add byte [ HEADNUMBER ], 0x01		; ë§ˆì§€ë§‰ ì„¹í„°ê¹Œì§€ ì½ì—ˆë‹¤ë©´ í—¤ë“œ ì¦ê°€
     mov byte [ SECTORNUMBER ], 0x01
 
     mov al, byte [ MAXHEAD ]			;
-    cmp byte [ HEADNUMBER ], al			; ¸¶Áö¸· Çìµå ¹øÈ£ÀÌ¸é Æ®·¢ Áõ°¡
+    cmp byte [ HEADNUMBER ], al			; ë§ˆì§€ë§‰ í—¤ë“œ ë²ˆí˜¸ì´ë©´ íŠ¸ëž™ ì¦ê°€
     jg .ADDTRACK
 
     jmp READDATA
 
 .ADDTRACK:
-    mov byte [ HEADNUMBER ], 0x00		; Çìµå ¹øÈ£¸¦ ÃÊ±âÈ­ ½ÃÅ°°í
-    add byte [ TRACKNUMBER ], 0x01		; Æ®·¢¹øÈ£¸¦ Áõ°¡ ½ÃÅ²´Ù.
+    mov byte [ HEADNUMBER ], 0x00		; í—¤ë“œ ë²ˆí˜¸ë¥¼ ì´ˆê¸°í™” ì‹œí‚¤ê³ 
+    add byte [ TRACKNUMBER ], 0x01		; íŠ¸ëž™ë²ˆí˜¸ë¥¼ ì¦ê°€ ì‹œí‚¨ë‹¤.
     jmp READDATA
 
 READEND:
@@ -131,9 +128,9 @@ READEND:
 	mov si, LOADING_COMPLETE_MESSAGE
     call PRINT_STRING
 
-	;ºñµð¿À ¸ðµå Á¤º¸ ¹ÙÀÌ¿À½º ÇÔ¼ö È£Ãâ
-    mov ax, 0x4F01						;ºñµð¿À ¸ðµå Á¤º¸ È£Ãâ ¹øÈ£
-    mov cx, 0x117						;1024x768 ÇØ»óµµ 16ºñÆ® ¼³Á¤
+	;ë¹„ë””ì˜¤ ëª¨ë“œ ì •ë³´ ë°”ì´ì˜¤ìŠ¤ í•¨ìˆ˜ í˜¸ì¶œ
+    mov ax, 0x4F01						;ë¹„ë””ì˜¤ ëª¨ë“œ ì •ë³´ í˜¸ì¶œ ë²ˆí˜¸
+    mov cx, 0x117						;1024x768 í•´ìƒë„ 16ë¹„íŠ¸ ì„¤ì •
     mov bx, 0x07E0
     mov es, bx
     mov di, 0x00
@@ -142,33 +139,28 @@ READEND:
     cmp ax, 0x004F
     jne VBEERROR
 
-    cmp byte [ ISGRAPHICMODE ], 0x00	;ºñµð¿À ¸ðµå·Î ½ÃÀÛÇÏÁö ¾Ê´Â´Ù¸é
-    je JUMPTOPROTECTEDMODE				;¹Ù·Î 32bit º¸È£ ¸ðµå·Î ½ÃÀÛ
+    cmp byte [ ISGRAPHICMODE ], 0x00	;ë¹„ë””ì˜¤ ëª¨ë“œë¡œ ì‹œìž‘í•˜ì§€ ì•ŠëŠ”ë‹¤ë©´
+    je JUMPTOPROTECTEDMODE				;ë°”ë¡œ 32bit ë³´í˜¸ ëª¨ë“œë¡œ ì‹œìž‘
 
-    mov ax, 0x4F02						;ºñµð¿À ¸ðµå ÀüÈ¯ È£Ãâ¹øÈ£
-    mov bx, 0x4117						;1024x768 ÇØ»óµµ 16ºñÆ®
+    mov ax, 0x4F02						;ë¹„ë””ì˜¤ ëª¨ë“œ ì „í™˜ í˜¸ì¶œë²ˆí˜¸
+    mov bx, 0x4117						;1024x768 í•´ìƒë„ 16ë¹„íŠ¸
 
     int 0x10
     cmp ax, 0x004F
-    jne VBEERROR						;¿¡·¯ ¹ß»ý½Ã ÀÌµ¿
+    jne VBEERROR						;ì—ëŸ¬ ë°œìƒì‹œ ì´ë™
 
     jmp JUMPTOPROTECTEDMODE
 
 VBEERROR:
-    push CHANGE_GRAPHIC_MODE_FAIL
-    push 2
-    push 0
+    mov si, CHANGE_GRAPHIC_MODE_FAIL
     call PRINT_STRING
-    add  sp, 6
     jmp $
 
 JUMPTOPROTECTEDMODE:
-    jmp 0x1000:0x0000		;64k À§Ä¡·Î ÀÌµ¿
+    jmp 0x1000:0x0000		;64k ìœ„ì¹˜ë¡œ ì´ë™
 
 HANDLEDISKERROR:
-    push DISK_ERROR_MESSAGE
-    push 1
-    push 20
+    mov si, DISK_ERROR_MESSAGE
     call PRINT_STRING
 
     jmp $
@@ -185,7 +177,7 @@ PRINT_STRING:
         ret
 
 
-STARTUP_MESSAGE:    		db  	'JG OS Boot Loader Begin.', 0 ; Ãâ·ÂÇÒ ¸Þ½ÃÁö Á¤ÀÇ
+STARTUP_MESSAGE:    		db  	'JG OS Boot Loader Begin.', 0 ; ì¶œë ¥í•  ë©”ì‹œì§€ ì •ì˜
 DISK_ERROR_MESSAGE:       	db  	'DISK Error', 0
 IMAGE_LOADING_MESSAGE:    	db  	'OS Image Loading...', 0
 LOADING_COMPLETE_MESSAGE: 	db  	'OS Image Complete', 0

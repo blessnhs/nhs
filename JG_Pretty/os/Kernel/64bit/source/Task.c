@@ -3,7 +3,7 @@
  *  date    2009/02/19
  *  author  kkamagui 
  *          Copyright(c)2008 All rights reserved by kkamagui
- *  brief   ÅÂ½ºÅ©¸¦ Ã³¸®ÇÏ´Â ÇÔ¼ö¿¡ °ü·ÃµÈ ÆÄÀÏ
+ *  brief   íƒœìŠ¤í¬ë¥¼ ì²˜ë¦¬í•˜ëŠ” í•¨ìˆ˜ì— ê´€ë ¨ëœ íŒŒì¼
  */
 
 #include "Task.h"
@@ -11,15 +11,15 @@
 #include "MultiProcessor.h"
 #include "DynamicMemory.h"
 
-// ½ºÄÉÁÙ·¯ °ü·Ã ÀÚ·á±¸Á¶
+// ìŠ¤ì¼€ì¤„ëŸ¬ ê´€ë ¨ ìë£Œêµ¬ì¡°
 static SCHEDULER gs_vstScheduler[ MAXPROCESSORCOUNT ];
 static TCBPOOLMANAGER gs_stTCBPoolManager;
 
 //==============================================================================
-//  ÅÂ½ºÅ© Ç®°ú ÅÂ½ºÅ© °ü·Ã
+//  íƒœìŠ¤í¬ í’€ê³¼ íƒœìŠ¤í¬ ê´€ë ¨
 //==============================================================================
 /**
- *  ÅÂ½ºÅ© Ç® ÃÊ±âÈ­
+ *  íƒœìŠ¤í¬ í’€ ì´ˆê¸°í™”
  */
 static void InitializeTCBPool( void )
 {
@@ -27,45 +27,45 @@ static void InitializeTCBPool( void )
     
     MemSet( &( gs_stTCBPoolManager ), 0, sizeof( gs_stTCBPoolManager ) );
     
-    // ÅÂ½ºÅ© Ç®ÀÇ ¾îµå·¹½º¸¦ ÁöÁ¤ÇÏ°í ÃÊ±âÈ­
+    // íƒœìŠ¤í¬ í’€ì˜ ì–´ë“œë ˆìŠ¤ë¥¼ ì§€ì •í•˜ê³  ì´ˆê¸°í™”
     gs_stTCBPoolManager.pstStartAddress = ( TCB* ) TASK_TCBPOOLADDRESS;
     MemSet( TASK_TCBPOOLADDRESS, 0, sizeof( TCB ) * TASK_MAXCOUNT );
 
-    // TCB¿¡ ID ÇÒ´ç
+    // TCBì— ID í• ë‹¹
     for( i = 0 ; i < TASK_MAXCOUNT ; i++ )
     {
         gs_stTCBPoolManager.pstStartAddress[ i ].stLink.qwID = i;
     }
     
-    // TCBÀÇ ÃÖ´ë °³¼ö¿Í ÇÒ´çµÈ È½¼ö¸¦ ÃÊ±âÈ­
+    // TCBì˜ ìµœëŒ€ ê°œìˆ˜ì™€ í• ë‹¹ëœ íšŸìˆ˜ë¥¼ ì´ˆê¸°í™”
     gs_stTCBPoolManager.iMaxCount = TASK_MAXCOUNT;
     gs_stTCBPoolManager.iAllocatedCount = 1;
     
-    // ½ºÇÉ¶ô ÃÊ±âÈ­
+    // ìŠ¤í•€ë½ ì´ˆê¸°í™”
     InitializeSpinLock( &gs_stTCBPoolManager.stSpinLock );
 }
 
 /**
- *  TCB¸¦ ÇÒ´ç ¹ŞÀ½
+ *  TCBë¥¼ í• ë‹¹ ë°›ìŒ
  */
 static TCB* AllocateTCB( void )
 {
     TCB* pstEmptyTCB;
     int i;
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     LockForSpinLock( &gs_stTCBPoolManager.stSpinLock );
     
     if( gs_stTCBPoolManager.iUseCount == gs_stTCBPoolManager.iMaxCount )
     {
-        // µ¿±âÈ­ Ã³¸®
+        // ë™ê¸°í™” ì²˜ë¦¬
         UnlockForSpinLock( &gs_stTCBPoolManager.stSpinLock );
         return NULL;
     }
 
     for( i = 0 ; i < gs_stTCBPoolManager.iMaxCount ; i++ )
     {
-        // IDÀÇ »óÀ§ 32ºñÆ®°¡ 0ÀÌ¸é ÇÒ´çµÇÁö ¾ÊÀº TCB
+        // IDì˜ ìƒìœ„ 32ë¹„íŠ¸ê°€ 0ì´ë©´ í• ë‹¹ë˜ì§€ ì•Šì€ TCB
         if( ( gs_stTCBPoolManager.pstStartAddress[ i ].stLink.qwID >> 32 ) == 0 )
         {
             pstEmptyTCB = &( gs_stTCBPoolManager.pstStartAddress[ i ] );
@@ -73,7 +73,7 @@ static TCB* AllocateTCB( void )
         }
     }
 
-    // »óÀ§ 32ºñÆ®¸¦ 0ÀÌ ¾Æ´Ñ °ªÀ¸·Î ¼³Á¤ÇØ¼­ ÇÒ´çµÈ TCB·Î ¼³Á¤
+    // ìƒìœ„ 32ë¹„íŠ¸ë¥¼ 0ì´ ì•„ë‹Œ ê°’ìœ¼ë¡œ ì„¤ì •í•´ì„œ í• ë‹¹ëœ TCBë¡œ ì„¤ì •
     pstEmptyTCB->stLink.qwID = ( ( QWORD ) gs_stTCBPoolManager.iAllocatedCount << 32 ) | i;
     gs_stTCBPoolManager.iUseCount++;
     gs_stTCBPoolManager.iAllocatedCount++;
@@ -82,41 +82,41 @@ static TCB* AllocateTCB( void )
         gs_stTCBPoolManager.iAllocatedCount = 1;
     }
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     UnlockForSpinLock( &gs_stTCBPoolManager.stSpinLock );
 
     return pstEmptyTCB;
 }
 
 /**
- *  TCB¸¦ ÇØÁ¦ÇÔ
+ *  TCBë¥¼ í•´ì œí•¨
  */
 static void FreeMemoryTCB( QWORD qwID )
 {
     int i;
     
-    // ÅÂ½ºÅ© IDÀÇ ÇÏÀ§ 32ºñÆ®°¡ ÀÎµ¦½º ¿ªÇÒÀ» ÇÔ
+    // íƒœìŠ¤í¬ IDì˜ í•˜ìœ„ 32ë¹„íŠ¸ê°€ ì¸ë±ìŠ¤ ì—­í• ì„ í•¨
     i = GETTCBOFFSET( qwID );
     
-    // TCB¸¦ ÃÊ±âÈ­ÇÏ°í ID ¼³Á¤
+    // TCBë¥¼ ì´ˆê¸°í™”í•˜ê³  ID ì„¤ì •
     MemSet( &( gs_stTCBPoolManager.pstStartAddress[ i ].stContext ), 0, sizeof( CONTEXT ) );
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     LockForSpinLock( &gs_stTCBPoolManager.stSpinLock );
     
     gs_stTCBPoolManager.pstStartAddress[ i ].stLink.qwID = i;
     
     gs_stTCBPoolManager.iUseCount--;
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     UnlockForSpinLock( &gs_stTCBPoolManager.stSpinLock );
 }
 
 /**
- *  ÅÂ½ºÅ©¸¦ »ı¼º
- *      ÅÂ½ºÅ© ID¿¡ µû¶ó¼­ ½ºÅÃ Ç®¿¡¼­ ½ºÅÃ ÀÚµ¿ ÇÒ´ç
- *      ÇÁ·Î¼¼½º ¹× ½º·¹µå ¸ğµÎ »ı¼º °¡´É
- *      bAffinity¿¡ ÅÂ½ºÅ©¸¦ ¼öÇàÇÏ°í ½ÍÀº ÄÚ¾îÀÇ ID¸¦ ¼³Á¤ °¡´É
+ *  íƒœìŠ¤í¬ë¥¼ ìƒì„±
+ *      íƒœìŠ¤í¬ IDì— ë”°ë¼ì„œ ìŠ¤íƒ í’€ì—ì„œ ìŠ¤íƒ ìë™ í• ë‹¹
+ *      í”„ë¡œì„¸ìŠ¤ ë° ìŠ¤ë ˆë“œ ëª¨ë‘ ìƒì„± ê°€ëŠ¥
+ *      bAffinityì— íƒœìŠ¤í¬ë¥¼ ìˆ˜í–‰í•˜ê³  ì‹¶ì€ ì½”ì–´ì˜ IDë¥¼ ì„¤ì • ê°€ëŠ¥
  */
 TCB* CreateTask( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize, 
                   QWORD qwEntryPointAddress, BYTE bAffinity )
@@ -125,17 +125,17 @@ TCB* CreateTask( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize,
     void* pvStackAddress;
     BYTE bCurrentAPICID;
     
-    // ÇöÀç ÄÚ¾îÀÇ ·ÎÄÃ APIC ID¸¦ È®ÀÎ
+    // í˜„ì¬ ì½”ì–´ì˜ ë¡œì»¬ APIC IDë¥¼ í™•ì¸
     bCurrentAPICID = GetAPICID();
     
-    // ÅÂ½ºÅ© ÀÚ·á±¸Á¶ ÇÒ´ç
+    // íƒœìŠ¤í¬ ìë£Œêµ¬ì¡° í• ë‹¹
     pstTask = AllocateTCB();
     if( pstTask == NULL )
     {
         return NULL;
     }
     
-    // µ¿Àû ¸Ş¸ğ¸® ¿µ¿ª¿¡¼­ ½ºÅÃ ÇÒ´ç
+    // ë™ì  ë©”ëª¨ë¦¬ ì˜ì—­ì—ì„œ ìŠ¤íƒ í• ë‹¹
     pvStackAddress = AllocateMemory( TASK_STACKSIZE );
     if( pvStackAddress == NULL )
     {
@@ -143,33 +143,33 @@ TCB* CreateTask( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize,
         return NULL;
     }
 
-    // ÀÓ°è ¿µ¿ª ½ÃÀÛ
+    // ì„ê³„ ì˜ì—­ ì‹œì‘
     LockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
     
-    // ÇöÀç ÇÁ·Î¼¼½º ¶Ç´Â ½º·¹µå°¡ ¼ÓÇÑ ÇÁ·Î¼¼½º¸¦ °Ë»ö
+    // í˜„ì¬ í”„ë¡œì„¸ìŠ¤ ë˜ëŠ” ìŠ¤ë ˆë“œê°€ ì†í•œ í”„ë¡œì„¸ìŠ¤ë¥¼ ê²€ìƒ‰
     pstProcess = GetProcessByThread( GetRunningTask( bCurrentAPICID ) );
-    // ¸¸¾à ÇÁ·Î¼¼½º°¡ ¾ø´Ù¸é ¾Æ¹«·± ÀÛ¾÷µµ ÇÏÁö ¾ÊÀ½
+    // ë§Œì•½ í”„ë¡œì„¸ìŠ¤ê°€ ì—†ë‹¤ë©´ ì•„ë¬´ëŸ° ì‘ì—…ë„ í•˜ì§€ ì•ŠìŒ
     if( pstProcess == NULL )
     {
         FreeMemoryTCB( pstTask->stLink.qwID );
         FreeMemory( pvStackAddress );
-        // ÀÓ°è ¿µ¿ª ³¡
+        // ì„ê³„ ì˜ì—­ ë
         UnlockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
         return NULL;
     }
 
-    // ½º·¹µå¸¦ »ı¼ºÇÏ´Â °æ¿ì¶ó¸é ³»°¡ ¼ÓÇÑ ÇÁ·Î¼¼½ºÀÇ ÀÚ½Ä ½º·¹µå ¸®½ºÆ®¿¡ ¿¬°áÇÔ
+    // ìŠ¤ë ˆë“œë¥¼ ìƒì„±í•˜ëŠ” ê²½ìš°ë¼ë©´ ë‚´ê°€ ì†í•œ í”„ë¡œì„¸ìŠ¤ì˜ ìì‹ ìŠ¤ë ˆë“œ ë¦¬ìŠ¤íŠ¸ì— ì—°ê²°í•¨
     if( qwFlags & TASK_FLAGS_THREAD )
     {
-        // ÇöÀç ½º·¹µåÀÇ ÇÁ·Î¼¼½º¸¦ Ã£¾Æ¼­ »ı¼ºÇÒ ½º·¹µå¿¡ ÇÁ·Î¼¼½º Á¤º¸¸¦ »ó¼Ó
+        // í˜„ì¬ ìŠ¤ë ˆë“œì˜ í”„ë¡œì„¸ìŠ¤ë¥¼ ì°¾ì•„ì„œ ìƒì„±í•  ìŠ¤ë ˆë“œì— í”„ë¡œì„¸ìŠ¤ ì •ë³´ë¥¼ ìƒì†
         pstTask->qwParentProcessID = pstProcess->stLink.qwID;
         pstTask->pvMemoryAddress = pstProcess->pvMemoryAddress;
         pstTask->qwMemorySize = pstProcess->qwMemorySize;
         
-        // ºÎ¸ğ ÇÁ·Î¼¼½ºÀÇ ÀÚ½Ä ½º·¹µå ¸®½ºÆ®¿¡ Ãß°¡
+        // ë¶€ëª¨ í”„ë¡œì„¸ìŠ¤ì˜ ìì‹ ìŠ¤ë ˆë“œ ë¦¬ìŠ¤íŠ¸ì— ì¶”ê°€
         AddListToTail( &( pstProcess->stChildThreadList ), &( pstTask->stThreadLink ) );
     }
-    // ÇÁ·Î¼¼½º´Â ÆÄ¶ó¹ÌÅÍ·Î ³Ñ¾î¿Â °ªÀ» ±×´ë·Î ¼³Á¤
+    // í”„ë¡œì„¸ìŠ¤ëŠ” íŒŒë¼ë¯¸í„°ë¡œ ë„˜ì–´ì˜¨ ê°’ì„ ê·¸ëŒ€ë¡œ ì„¤ì •
     else
     {
         pstTask->qwParentProcessID = pstProcess->stLink.qwID;
@@ -177,54 +177,54 @@ TCB* CreateTask( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize,
         pstTask->qwMemorySize = qwMemorySize;
     }
     
-    // ½º·¹µåÀÇ ID¸¦ ÅÂ½ºÅ© ID¿Í µ¿ÀÏÇÏ°Ô ¼³Á¤
+    // ìŠ¤ë ˆë“œì˜ IDë¥¼ íƒœìŠ¤í¬ IDì™€ ë™ì¼í•˜ê²Œ ì„¤ì •
     pstTask->stThreadLink.qwID = pstTask->stLink.qwID;    
-    // ÀÓ°è ¿µ¿ª ³¡
+    // ì„ê³„ ì˜ì—­ ë
     UnlockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
     
     
-    // TCB¸¦ ¼³Á¤ÇÑ ÈÄ ÁØºñ ¸®½ºÆ®¿¡ »ğÀÔÇÏ¿© ½ºÄÉÁÙ¸µµÉ ¼ö ÀÖµµ·Ï ÇÔ
+    // TCBë¥¼ ì„¤ì •í•œ í›„ ì¤€ë¹„ ë¦¬ìŠ¤íŠ¸ì— ì‚½ì…í•˜ì—¬ ìŠ¤ì¼€ì¤„ë§ë  ìˆ˜ ìˆë„ë¡ í•¨
     SetUpTask( pstTask, qwFlags, qwEntryPointAddress, pvStackAddress, 
             TASK_STACKSIZE );
 
-    // ÀÚ½Ä ½º·¹µå ¸®½ºÆ®¸¦ ÃÊ±âÈ­
+    // ìì‹ ìŠ¤ë ˆë“œ ë¦¬ìŠ¤íŠ¸ë¥¼ ì´ˆê¸°í™”
     InitializeList( &( pstTask->stChildThreadList ) );
     
-    // FPU »ç¿ë ¿©ºÎ¸¦ »ç¿ëÇÏÁö ¾ÊÀº °ÍÀ¸·Î ÃÊ±âÈ­
+    // FPU ì‚¬ìš© ì—¬ë¶€ë¥¼ ì‚¬ìš©í•˜ì§€ ì•Šì€ ê²ƒìœ¼ë¡œ ì´ˆê¸°í™”
     pstTask->bFPUUsed = FALSE;
     
-    // ÇöÀç ÄÚ¾îÀÇ ·ÎÄÃ APIC ID¸¦ ÅÂ½ºÅ©¿¡ ¼³Á¤
+    // í˜„ì¬ ì½”ì–´ì˜ ë¡œì»¬ APIC IDë¥¼ íƒœìŠ¤í¬ì— ì„¤ì •
     pstTask->bAPICID = bCurrentAPICID;
     
-    // ÇÁ·Î¼¼¼­ Ä£È­µµ(Affinity)¸¦ ¼³Á¤
+    // í”„ë¡œì„¸ì„œ ì¹œí™”ë„(Affinity)ë¥¼ ì„¤ì •
     pstTask->bAffinity = bAffinity;
 
-    // ºÎÇÏ ºĞ»êÀ» °í·ÁÇÏ¿© ½ºÄÉÁÙ·¯¿¡ ÅÂ½ºÅ©¸¦ Ãß°¡ 
+    // ë¶€í•˜ ë¶„ì‚°ì„ ê³ ë ¤í•˜ì—¬ ìŠ¤ì¼€ì¤„ëŸ¬ì— íƒœìŠ¤í¬ë¥¼ ì¶”ê°€ 
     AddTaskToSchedulerWithLoadBalancing( pstTask );
     return pstTask;
 }
 
 /**
- *  ÆÄ¶ó¹ÌÅÍ¸¦ ÀÌ¿ëÇØ¼­ TCB¸¦ ¼³Á¤
+ *  íŒŒë¼ë¯¸í„°ë¥¼ ì´ìš©í•´ì„œ TCBë¥¼ ì„¤ì •
  */
 static void SetUpTask( TCB* pstTCB, QWORD qwFlags, QWORD qwEntryPointAddress,
                  void* pvStackAddress, QWORD qwStackSize )
 {
-    // ÄÜÅØ½ºÆ® ÃÊ±âÈ­
+    // ì½˜í…ìŠ¤íŠ¸ ì´ˆê¸°í™”
     MemSet( pstTCB->stContext.vqRegister, 0, sizeof( pstTCB->stContext.vqRegister ) );
     
-    // ½ºÅÃ¿¡ °ü·ÃµÈ RSP, RBP ·¹Áö½ºÅÍ ¼³Á¤
+    // ìŠ¤íƒì— ê´€ë ¨ëœ RSP, RBP ë ˆì§€ìŠ¤í„° ì„¤ì •
     pstTCB->stContext.vqRegister[ TASK_RSPOFFSET ] = ( QWORD ) pvStackAddress + 
             qwStackSize - 8;
     pstTCB->stContext.vqRegister[ TASK_RBPOFFSET ] = ( QWORD ) pvStackAddress + 
             qwStackSize - 8;
     
-    // Return Address ¿µ¿ª¿¡ ExitTask() ÇÔ¼öÀÇ ¾îµå·¹½º¸¦ »ğÀÔÇÏ¿© ÅÂ½ºÅ©ÀÇ ¿£Æ®¸®
-    // Æ÷ÀÎÆ® ÇÔ¼ö¸¦ ºüÁ®³ª°¨°ú µ¿½Ã¿¡ ExitTask() ÇÔ¼ö·Î ÀÌµ¿ÇÏµµ·Ï ÇÔ
+    // Return Address ì˜ì—­ì— ExitTask() í•¨ìˆ˜ì˜ ì–´ë“œë ˆìŠ¤ë¥¼ ì‚½ì…í•˜ì—¬ íƒœìŠ¤í¬ì˜ ì—”íŠ¸ë¦¬
+    // í¬ì¸íŠ¸ í•¨ìˆ˜ë¥¼ ë¹ ì ¸ë‚˜ê°ê³¼ ë™ì‹œì— ExitTask() í•¨ìˆ˜ë¡œ ì´ë™í•˜ë„ë¡ í•¨
     *( QWORD * ) ( ( QWORD ) pvStackAddress + qwStackSize - 8 ) = ( QWORD ) ExitTask;
 
-    // ¼¼±×¸ÕÆ® ¼¿·ºÅÍ ¼³Á¤
-    // Ä¿³Î ÅÂ½ºÅ©ÀÎ °æ¿ì´Â Ä¿³Î ·¹º§ ¼¼±×¸ÕÆ® µğ½ºÅ©¸³ÅÍ¸¦ ¼³Á¤
+    // ì„¸ê·¸ë¨¼íŠ¸ ì…€ë ‰í„° ì„¤ì •
+    // ì»¤ë„ íƒœìŠ¤í¬ì¸ ê²½ìš°ëŠ” ì»¤ë„ ë ˆë²¨ ì„¸ê·¸ë¨¼íŠ¸ ë””ìŠ¤í¬ë¦½í„°ë¥¼ ì„¤ì •
     if( ( qwFlags & TASK_FLAGS_USERLEVEL ) == 0 )
     {
         pstTCB->stContext.vqRegister[ TASK_CSOFFSET ] = GDT_KERNELCODESEGMENT | SELECTOR_RPL_0;
@@ -234,7 +234,7 @@ static void SetUpTask( TCB* pstTCB, QWORD qwFlags, QWORD qwEntryPointAddress,
         pstTCB->stContext.vqRegister[ TASK_GSOFFSET ] = GDT_KERNELDATASEGMENT | SELECTOR_RPL_0;
         pstTCB->stContext.vqRegister[ TASK_SSOFFSET ] = GDT_KERNELDATASEGMENT | SELECTOR_RPL_0;
     }
-    // À¯Àú ÅÂ½ºÅ©ÀÎ °æ¿ì´Â À¯Àú ·¹º§ ¼¼±×¸ÕÆ® µğ½ºÅ©¸³ÅÍ¸¦ ¼³Á¤
+    // ìœ ì € íƒœìŠ¤í¬ì¸ ê²½ìš°ëŠ” ìœ ì € ë ˆë²¨ ì„¸ê·¸ë¨¼íŠ¸ ë””ìŠ¤í¬ë¦½í„°ë¥¼ ì„¤ì •
     else
     {
         pstTCB->stContext.vqRegister[ TASK_CSOFFSET ] = GDT_USERCODESEGMENT | SELECTOR_RPL_3;
@@ -245,25 +245,25 @@ static void SetUpTask( TCB* pstTCB, QWORD qwFlags, QWORD qwEntryPointAddress,
         pstTCB->stContext.vqRegister[ TASK_SSOFFSET ] = GDT_USERDATASEGMENT | SELECTOR_RPL_3;
     }
     
-    // RIP ·¹Áö½ºÅÍ¿Í ÀÎÅÍ·´Æ® ÇÃ·¡±× ¼³Á¤
+    // RIP ë ˆì§€ìŠ¤í„°ì™€ ì¸í„°ëŸ½íŠ¸ í”Œë˜ê·¸ ì„¤ì •
     pstTCB->stContext.vqRegister[ TASK_RIPOFFSET ] = qwEntryPointAddress;
 
-    // RFLAGS ·¹Áö½ºÅÍÀÇ IF ºñÆ®(ºñÆ® 9)¸¦ 1·Î ¼³Á¤ÇÏ¿© ÀÎÅÍ·´Æ® È°¼ºÈ­ÇÏ°í
-    // IOPL ºñÆ®(ºñÆ® 12~13)¸¦ 3À¸·Î ¼³Á¤ÇÏ¿© À¯Àú ·¹º§¿¡¼­µµ I/O Æ÷Æ®¿¡ Á¢±ÙÇÒ ¼ö ÀÖµµ·Ï ÇÔ
+    // RFLAGS ë ˆì§€ìŠ¤í„°ì˜ IF ë¹„íŠ¸(ë¹„íŠ¸ 9)ë¥¼ 1ë¡œ ì„¤ì •í•˜ì—¬ ì¸í„°ëŸ½íŠ¸ í™œì„±í™”í•˜ê³ 
+    // IOPL ë¹„íŠ¸(ë¹„íŠ¸ 12~13)ë¥¼ 3ìœ¼ë¡œ ì„¤ì •í•˜ì—¬ ìœ ì € ë ˆë²¨ì—ì„œë„ I/O í¬íŠ¸ì— ì ‘ê·¼í•  ìˆ˜ ìˆë„ë¡ í•¨
     pstTCB->stContext.vqRegister[ TASK_RFLAGSOFFSET ] |= 0x3200;
     
-    // ½ºÅÃ°ú ÇÃ·¡±× ÀúÀå
+    // ìŠ¤íƒê³¼ í”Œë˜ê·¸ ì €ì¥
     pstTCB->pvStackAddress = pvStackAddress;
     pstTCB->qwStackSize = qwStackSize;
     pstTCB->qwFlags = qwFlags;
 }
 
 //==============================================================================
-//  ½ºÄÉÁÙ·¯ °ü·Ã
+//  ìŠ¤ì¼€ì¤„ëŸ¬ ê´€ë ¨
 //==============================================================================
 /**
- *  ½ºÄÉÁÙ·¯¸¦ ÃÊ±âÈ­
- *      ½ºÄÉÁÙ·¯¸¦ ÃÊ±âÈ­ÇÏ´Âµ¥ ÇÊ¿äÇÑ TCB Ç®°ú init ÅÂ½ºÅ©µµ °°ÀÌ ÃÊ±âÈ­
+ *  ìŠ¤ì¼€ì¤„ëŸ¬ë¥¼ ì´ˆê¸°í™”
+ *      ìŠ¤ì¼€ì¤„ëŸ¬ë¥¼ ì´ˆê¸°í™”í•˜ëŠ”ë° í•„ìš”í•œ TCB í’€ê³¼ init íƒœìŠ¤í¬ë„ ê°™ì´ ì´ˆê¸°í™”
  */
 void InitializeScheduler( void )
 {
@@ -272,47 +272,47 @@ void InitializeScheduler( void )
     BYTE bCurrentAPICID;
     TCB* pstTask;
     
-    // ÇöÀç ÄÚ¾îÀÇ ·ÎÄÃ APIC ID È®ÀÎ
+    // í˜„ì¬ ì½”ì–´ì˜ ë¡œì»¬ APIC ID í™•ì¸
     bCurrentAPICID = GetAPICID();
 
-    // Bootstrap Processor¸¸ ÅÂ½ºÅ© Ç®°ú ½ºÄÉÁÙ·¯ ÀÚ·á±¸Á¶¸¦ ¸ğµÎ ÃÊ±âÈ­
+    // Bootstrap Processorë§Œ íƒœìŠ¤í¬ í’€ê³¼ ìŠ¤ì¼€ì¤„ëŸ¬ ìë£Œêµ¬ì¡°ë¥¼ ëª¨ë‘ ì´ˆê¸°í™”
     if( bCurrentAPICID == 0 )
     {
-        // ÅÂ½ºÅ© Ç® ÃÊ±âÈ­
+        // íƒœìŠ¤í¬ í’€ ì´ˆê¸°í™”
         InitializeTCBPool();
         
-        // ÁØºñ ¸®½ºÆ®¿Í ¿ì¼± ¼øÀ§º° ½ÇÇà È½¼ö¸¦ ÃÊ±âÈ­ÇÏ°í ´ë±â ¸®½ºÆ®¿Í ½ºÇÉ¶ôÀ» ÃÊ±âÈ­
+        // ì¤€ë¹„ ë¦¬ìŠ¤íŠ¸ì™€ ìš°ì„  ìˆœìœ„ë³„ ì‹¤í–‰ íšŸìˆ˜ë¥¼ ì´ˆê¸°í™”í•˜ê³  ëŒ€ê¸° ë¦¬ìŠ¤íŠ¸ì™€ ìŠ¤í•€ë½ì„ ì´ˆê¸°í™”
         for( j = 0 ; j < MAXPROCESSORCOUNT ; j++ )
         {
-            // ÁØºñ ¸®½ºÆ® ÃÊ±âÈ­
+            // ì¤€ë¹„ ë¦¬ìŠ¤íŠ¸ ì´ˆê¸°í™”
             for( i = 0 ; i < TASK_MAXREADYLISTCOUNT ; i++ )
             {
                 InitializeList( &( gs_vstScheduler[ j ].vstReadyList[ i ] ) );
                 gs_vstScheduler[ j ].viExecuteCount[ i ] = 0;
             }    
-            // ´ë±â ¸®½ºÆ® ÃÊ±âÈ­
+            // ëŒ€ê¸° ë¦¬ìŠ¤íŠ¸ ì´ˆê¸°í™”
             InitializeList( &( gs_vstScheduler[ j ].stWaitList ) );
 
-            // ½ºÇÉ¶ô ÃÊ±âÈ­
+            // ìŠ¤í•€ë½ ì´ˆê¸°í™”
             InitializeSpinLock( &( gs_vstScheduler[ j ].stSpinLock ) );
         }
     }    
     
-    // TCB¸¦ ÇÒ´ç ¹Ş¾Æ ºÎÆÃÀ» ¼öÇàÇÑ ÅÂ½ºÅ©¸¦ Ä¿³Î ÃÖÃÊÀÇ ÇÁ·Î¼¼½º·Î ¼³Á¤
+    // TCBë¥¼ í• ë‹¹ ë°›ì•„ ë¶€íŒ…ì„ ìˆ˜í–‰í•œ íƒœìŠ¤í¬ë¥¼ ì»¤ë„ ìµœì´ˆì˜ í”„ë¡œì„¸ìŠ¤ë¡œ ì„¤ì •
     pstTask = AllocateTCB();
     gs_vstScheduler[ bCurrentAPICID ].pstRunningTask = pstTask;
     
-    // BSPÀÇ ÄÜ¼Ö ½©ÀÌ³ª APÀÇ À¯ÈŞ ÅÂ½ºÅ©(Idle Task)´Â ¸ğµÎ ÇöÀç ÄÚ¾î¿¡¼­¸¸ ½ÇÇàÇÏµµ·Ï
-    // ·ÎÄÃ APIC ID¿Í ÇÁ·Î¼¼¼­ Ä£È­µµ¸¦ ÇöÀç ÄÚ¾îÀÇ ·ÎÄÃ APIC ID·Î ¼³Á¤
+    // BSPì˜ ì½˜ì†” ì‰˜ì´ë‚˜ APì˜ ìœ íœ´ íƒœìŠ¤í¬(Idle Task)ëŠ” ëª¨ë‘ í˜„ì¬ ì½”ì–´ì—ì„œë§Œ ì‹¤í–‰í•˜ë„ë¡
+    // ë¡œì»¬ APIC IDì™€ í”„ë¡œì„¸ì„œ ì¹œí™”ë„ë¥¼ í˜„ì¬ ì½”ì–´ì˜ ë¡œì»¬ APIC IDë¡œ ì„¤ì •
     pstTask->bAPICID = bCurrentAPICID;
     pstTask->bAffinity = bCurrentAPICID;
     
-    // Bootstrap Processor´Â ÄÜ¼Ö ¼ĞÀ» ½ÇÇà
+    // Bootstrap ProcessorëŠ” ì½˜ì†” ì…¸ì„ ì‹¤í–‰
     if( bCurrentAPICID == 0 )
     {
         pstTask->qwFlags = TASK_FLAGS_HIGHEST | TASK_FLAGS_PROCESS | TASK_FLAGS_SYSTEM;
     }
-    // Application Processor´Â Æ¯º°È÷ ±ä±ŞÇÑ ÅÂ½ºÅ©°¡ ¾øÀ¸¹Ç·Î À¯ÈŞ(Idle) ÅÂ½ºÅ©¸¦ ½ÇÇà
+    // Application ProcessorëŠ” íŠ¹ë³„íˆ ê¸´ê¸‰í•œ íƒœìŠ¤í¬ê°€ ì—†ìœ¼ë¯€ë¡œ ìœ íœ´(Idle) íƒœìŠ¤í¬ë¥¼ ì‹¤í–‰
     else
     {
         pstTask->qwFlags = TASK_FLAGS_LOWEST | TASK_FLAGS_PROCESS | TASK_FLAGS_SYSTEM | TASK_FLAGS_IDLE;
@@ -324,66 +324,69 @@ void InitializeScheduler( void )
     pstTask->pvStackAddress = ( void* ) 0x600000;
     pstTask->qwStackSize = 0x100000;
     
-    // ÇÁ·Î¼¼¼­ »ç¿ë·üÀ» °è»êÇÏ´Âµ¥ »ç¿ëÇÏ´Â ÀÚ·á±¸Á¶ ÃÊ±âÈ­
+    // í”„ë¡œì„¸ì„œ ì‚¬ìš©ë¥ ì„ ê³„ì‚°í•˜ëŠ”ë° ì‚¬ìš©í•˜ëŠ” ìë£Œêµ¬ì¡° ì´ˆê¸°í™”
     gs_vstScheduler[ bCurrentAPICID ].qwSpendProcessorTimeInIdleTask = 0;
     gs_vstScheduler[ bCurrentAPICID ].qwProcessorLoad = 0;
+    gs_vstScheduler[ bCurrentAPICID ].bInHltSleep = 0;
+    gs_vstScheduler[ bCurrentAPICID ].qwTotalTickWindow = 0;
+    gs_vstScheduler[ bCurrentAPICID ].qwIdleTickWindow = 0;
     
-    // FPU¸¦ »ç¿ëÇÑ ÅÂ½ºÅ© ID¸¦ À¯È¿ÇÏÁö ¾ÊÀº °ªÀ¸·Î ÃÊ±âÈ­
+    // FPUë¥¼ ì‚¬ìš©í•œ íƒœìŠ¤í¬ IDë¥¼ ìœ íš¨í•˜ì§€ ì•Šì€ ê°’ìœ¼ë¡œ ì´ˆê¸°í™”
     gs_vstScheduler[ bCurrentAPICID ].qwLastFPUUsedTaskID = TASK_INVALIDID;
 }
 
 /**
- *  ÇöÀç ¼öÇà ÁßÀÎ ÅÂ½ºÅ©¸¦ ¼³Á¤
+ *  í˜„ì¬ ìˆ˜í–‰ ì¤‘ì¸ íƒœìŠ¤í¬ë¥¼ ì„¤ì •
  */
 void SetRunningTask( BYTE bAPICID, TCB* pstTask )
 {
-    // ÀÓ°è ¿µ¿ª ½ÃÀÛ
+    // ì„ê³„ ì˜ì—­ ì‹œì‘
     LockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
 
     gs_vstScheduler[ bAPICID ].pstRunningTask = pstTask;
 
-    // ÀÓ°è ¿µ¿ª ³¡
+    // ì„ê³„ ì˜ì—­ ë
     UnlockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
 }
 
 /**
- *  ÇöÀç ¼öÇà ÁßÀÎ ÅÂ½ºÅ©¸¦ ¹İÈ¯
+ *  í˜„ì¬ ìˆ˜í–‰ ì¤‘ì¸ íƒœìŠ¤í¬ë¥¼ ë°˜í™˜
  */
 TCB* GetRunningTask( BYTE bAPICID )
 {
     TCB* pstRunningTask;
     
-    // ÀÓ°è ¿µ¿ª ½ÃÀÛ
+    // ì„ê³„ ì˜ì—­ ì‹œì‘
     LockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
     
     pstRunningTask = gs_vstScheduler[ bAPICID ].pstRunningTask;
     
-    // ÀÓ°è ¿µ¿ª ³¡
+    // ì„ê³„ ì˜ì—­ ë
     UnlockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
 
     return pstRunningTask;
 }
 
 /**
- *  ÅÂ½ºÅ© ¸®½ºÆ®¿¡¼­ ´ÙÀ½À¸·Î ½ÇÇàÇÒ ÅÂ½ºÅ©¸¦ ¾òÀ½
+ *  íƒœìŠ¤í¬ ë¦¬ìŠ¤íŠ¸ì—ì„œ ë‹¤ìŒìœ¼ë¡œ ì‹¤í–‰í•  íƒœìŠ¤í¬ë¥¼ ì–»ìŒ
  */
 static TCB* GetNextTaskToRun( BYTE bAPICID )
 {
     TCB* pstTarget = NULL;
     int iTaskCount, i, j;
     
-    // Å¥¿¡ ÅÂ½ºÅ©°¡ ÀÖÀ¸³ª ¸ğµç Å¥ÀÇ ÅÂ½ºÅ©°¡ 1È¸¾¿ ½ÇÇàµÈ °æ¿ì, ¸ğµç Å¥°¡ ÇÁ·Î¼¼¼­¸¦
-    // ¾çº¸ÇÏ¿© ÅÂ½ºÅ©¸¦ ¼±ÅÃÇÏÁö ¸øÇÒ ¼ö ÀÖÀ¸´Ï NULLÀÏ °æ¿ì ÇÑ¹ø ´õ ¼öÇà
+    // íì— íƒœìŠ¤í¬ê°€ ìˆìœ¼ë‚˜ ëª¨ë“  íì˜ íƒœìŠ¤í¬ê°€ 1íšŒì”© ì‹¤í–‰ëœ ê²½ìš°, ëª¨ë“  íê°€ í”„ë¡œì„¸ì„œë¥¼
+    // ì–‘ë³´í•˜ì—¬ íƒœìŠ¤í¬ë¥¼ ì„ íƒí•˜ì§€ ëª»í•  ìˆ˜ ìˆìœ¼ë‹ˆ NULLì¼ ê²½ìš° í•œë²ˆ ë” ìˆ˜í–‰
     for( j = 0 ; j < 2 ; j++ )
     {
-        // ³ôÀº ¿ì¼± ¼øÀ§¿¡¼­ ³·Àº ¿ì¼± ¼øÀ§±îÁö ¸®½ºÆ®¸¦ È®ÀÎÇÏ¿© ½ºÄÉÁÙ¸µÇÒ ÅÂ½ºÅ©¸¦ ¼±ÅÃ
+        // ë†’ì€ ìš°ì„  ìˆœìœ„ì—ì„œ ë‚®ì€ ìš°ì„  ìˆœìœ„ê¹Œì§€ ë¦¬ìŠ¤íŠ¸ë¥¼ í™•ì¸í•˜ì—¬ ìŠ¤ì¼€ì¤„ë§í•  íƒœìŠ¤í¬ë¥¼ ì„ íƒ
         for( i = 0 ; i < TASK_MAXREADYLISTCOUNT ; i++ )
         {
             iTaskCount = GetListCount( &( gs_vstScheduler[ bAPICID ].
                     vstReadyList[ i ] ) );
             
-            // ¸¸¾à ½ÇÇàÇÑ È½¼öº¸´Ù ¸®½ºÆ®ÀÇ ÅÂ½ºÅ© ¼ö°¡ ´õ ¸¹À¸¸é ÇöÀç ¿ì¼± ¼øÀ§ÀÇ
-            // ÅÂ½ºÅ©¸¦ ½ÇÇàÇÔ
+            // ë§Œì•½ ì‹¤í–‰í•œ íšŸìˆ˜ë³´ë‹¤ ë¦¬ìŠ¤íŠ¸ì˜ íƒœìŠ¤í¬ ìˆ˜ê°€ ë” ë§ìœ¼ë©´ í˜„ì¬ ìš°ì„  ìˆœìœ„ì˜
+            // íƒœìŠ¤í¬ë¥¼ ì‹¤í–‰í•¨
             if( gs_vstScheduler[ bAPICID ].viExecuteCount[ i ] < iTaskCount )
             {
                 pstTarget = ( TCB* ) RemoveListFromHeader( 
@@ -391,14 +394,14 @@ static TCB* GetNextTaskToRun( BYTE bAPICID )
                 gs_vstScheduler[ bAPICID ].viExecuteCount[ i ]++;
                 break;            
             }
-            // ¸¸¾à ½ÇÇàÇÑ È½¼ö°¡ ´õ ¸¹À¸¸é ½ÇÇà È½¼ö¸¦ ÃÊ±âÈ­ÇÏ°í ´ÙÀ½ ¿ì¼± ¼øÀ§·Î ¾çº¸ÇÔ
+            // ë§Œì•½ ì‹¤í–‰í•œ íšŸìˆ˜ê°€ ë” ë§ìœ¼ë©´ ì‹¤í–‰ íšŸìˆ˜ë¥¼ ì´ˆê¸°í™”í•˜ê³  ë‹¤ìŒ ìš°ì„  ìˆœìœ„ë¡œ ì–‘ë³´í•¨
             else
             {
                 gs_vstScheduler[ bAPICID ].viExecuteCount[ i ] = 0;
             }
         }
         
-        // ¸¸¾à ¼öÇàÇÒ ÅÂ½ºÅ©¸¦ Ã£¾ÒÀ¸¸é Á¾·á
+        // ë§Œì•½ ìˆ˜í–‰í•  íƒœìŠ¤í¬ë¥¼ ì°¾ì•˜ìœ¼ë©´ ì¢…ë£Œ
         if( pstTarget != NULL )
         {
             break;
@@ -408,7 +411,7 @@ static TCB* GetNextTaskToRun( BYTE bAPICID )
 }
 
 /**
- *  ÅÂ½ºÅ©¸¦ ½ºÄÉÁÙ·¯ÀÇ ÁØºñ ¸®½ºÆ®¿¡ »ğÀÔ
+ *  íƒœìŠ¤í¬ë¥¼ ìŠ¤ì¼€ì¤„ëŸ¬ì˜ ì¤€ë¹„ ë¦¬ìŠ¤íŠ¸ì— ì‚½ì…
  */
 static BOOL AddTaskToReadyList( BYTE bAPICID, TCB* pstTask )
 {
@@ -431,27 +434,27 @@ static BOOL AddTaskToReadyList( BYTE bAPICID, TCB* pstTask )
 }
 
 /**
- *  ÁØºñ Å¥¿¡¼­ ÅÂ½ºÅ©¸¦ Á¦°Å
+ *  ì¤€ë¹„ íì—ì„œ íƒœìŠ¤í¬ë¥¼ ì œê±°
  */
 static TCB* RemoveTaskFromReadyList( BYTE bAPICID, QWORD qwTaskID )
 {
     TCB* pstTarget;
     BYTE bPriority;
     
-    // ÅÂ½ºÅ© ID°¡ À¯È¿ÇÏÁö ¾ÊÀ¸¸é ½ÇÆĞ
+    // íƒœìŠ¤í¬ IDê°€ ìœ íš¨í•˜ì§€ ì•Šìœ¼ë©´ ì‹¤íŒ¨
     if( GETTCBOFFSET( qwTaskID ) >= TASK_MAXCOUNT )
     {
         return NULL;
     }
     
-    // TCB Ç®¿¡¼­ ÇØ´ç ÅÂ½ºÅ©ÀÇ TCB¸¦ Ã£¾Æ ½ÇÁ¦·Î ID°¡ ÀÏÄ¡ÇÏ´Â°¡ È®ÀÎ
+    // TCB í’€ì—ì„œ í•´ë‹¹ íƒœìŠ¤í¬ì˜ TCBë¥¼ ì°¾ì•„ ì‹¤ì œë¡œ IDê°€ ì¼ì¹˜í•˜ëŠ”ê°€ í™•ì¸
     pstTarget = &( gs_stTCBPoolManager.pstStartAddress[ GETTCBOFFSET( qwTaskID ) ] );
     if( pstTarget->stLink.qwID != qwTaskID )
     {
         return NULL;
     }
     
-    // ÅÂ½ºÅ©°¡ Á¸ÀçÇÏ´Â ÁØºñ ¸®½ºÆ®¿¡¼­ ÅÂ½ºÅ© Á¦°Å
+    // íƒœìŠ¤í¬ê°€ ì¡´ì¬í•˜ëŠ” ì¤€ë¹„ ë¦¬ìŠ¤íŠ¸ì—ì„œ íƒœìŠ¤í¬ ì œê±°
     bPriority = GETPRIORITY( pstTarget->qwFlags );
     if( bPriority >= TASK_MAXREADYLISTCOUNT )
     {
@@ -464,7 +467,7 @@ static TCB* RemoveTaskFromReadyList( BYTE bAPICID, QWORD qwTaskID )
 }
 
 /**
- *  ÅÂ½ºÅ©°¡ Æ÷ÇÔµÈ ½ºÄÉÁÙ·¯ÀÇ ID¸¦ ¹İÈ¯ÇÏ°í, ÇØ´ç ½ºÄÉÁÙ·¯ÀÇ ½ºÇÉ¶ôÀ» Àá±İ
+ *  íƒœìŠ¤í¬ê°€ í¬í•¨ëœ ìŠ¤ì¼€ì¤„ëŸ¬ì˜ IDë¥¼ ë°˜í™˜í•˜ê³ , í•´ë‹¹ ìŠ¤ì¼€ì¤„ëŸ¬ì˜ ìŠ¤í•€ë½ì„ ì ê¸ˆ
  */
 static BOOL FindSchedulerOfTaskAndLock( QWORD qwTaskID, BYTE* pbAPICID )
 {
@@ -473,31 +476,31 @@ static BOOL FindSchedulerOfTaskAndLock( QWORD qwTaskID, BYTE* pbAPICID )
     
     while( 1 )
     {
-        // ÅÂ½ºÅ© ID·Î ÅÂ½ºÅ© ÀÚ·á±¸Á¶¸¦ Ã£¾Æ¼­ ¾î´À ½ºÄÉÁÙ·¯¿¡¼­ ½ÇÇà ÁßÀÎÁö È®ÀÎ
+        // íƒœìŠ¤í¬ IDë¡œ íƒœìŠ¤í¬ ìë£Œêµ¬ì¡°ë¥¼ ì°¾ì•„ì„œ ì–´ëŠ ìŠ¤ì¼€ì¤„ëŸ¬ì—ì„œ ì‹¤í–‰ ì¤‘ì¸ì§€ í™•ì¸
         pstTarget = &( gs_stTCBPoolManager.pstStartAddress[ GETTCBOFFSET( qwTaskID ) ] );
         if( ( pstTarget == NULL ) || ( pstTarget->stLink.qwID != qwTaskID ) )
         {
             return FALSE;
         }
     
-        // ÇöÀç ÅÂ½ºÅ©°¡ ½ÇÇàµÇ´Â ÄÚ¾îÀÇ ID¸¦ È®ÀÎ
+        // í˜„ì¬ íƒœìŠ¤í¬ê°€ ì‹¤í–‰ë˜ëŠ” ì½”ì–´ì˜ IDë¥¼ í™•ì¸
         bAPICID = pstTarget->bAPICID;
         
-        // ÀÓ°è ¿µ¿ª ½ÃÀÛ
+        // ì„ê³„ ì˜ì—­ ì‹œì‘
         LockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
 
-        // ½ºÇÉ¶ôÀ» È¹µæÇÑ ÀÌÈÄ ´Ù½Ã È®ÀÎÇÏ¿© °°Àº ÄÚ¾î¿¡¼­ ½ÇÇàµÇ´ÂÁö È®ÀÎ
-        // ÅÂ½ºÅ©°¡ ¼öÇàµÇ´Â ÄÚ¾î¸¦ Ã£Àº ÈÄ Á¤È®ÇÏ°Ô ½ºÇÉ¶ôÀ» °É±â À§ÇØ 2ÁßÀ¸·Î °Ë»ç
+        // ìŠ¤í•€ë½ì„ íšë“í•œ ì´í›„ ë‹¤ì‹œ í™•ì¸í•˜ì—¬ ê°™ì€ ì½”ì–´ì—ì„œ ì‹¤í–‰ë˜ëŠ”ì§€ í™•ì¸
+        // íƒœìŠ¤í¬ê°€ ìˆ˜í–‰ë˜ëŠ” ì½”ì–´ë¥¼ ì°¾ì€ í›„ ì •í™•í•˜ê²Œ ìŠ¤í•€ë½ì„ ê±¸ê¸° ìœ„í•´ 2ì¤‘ìœ¼ë¡œ ê²€ì‚¬
         pstTarget = &( gs_stTCBPoolManager.pstStartAddress[ GETTCBOFFSET( qwTaskID ) ] );
         if( pstTarget->bAPICID == bAPICID )
         {
             break;
         }
         
-        // ÅÂ½ºÅ© ÀÚ·á±¸Á¶¿¡ ÀúÀåµÈ ·ÎÄÃ APIC IDÀÇ °ªÀÌ ½ºÇÉ¶ôÀ» È¹µæÇÏ±â Àü°ú ÈÄ°¡ 
-        // ´Ù¸£´Ù¸é, ½ºÇÉ¶ôÀ» È¹µæÇÏ´Â µ¿¾È ÅÂ½ºÅ©°¡ ´Ù¸¥ ÄÚ¾î·Î ¿Å°Ü°£ °ÍÀÓ
-        // µû¶ó¼­ ´Ù½Ã ½ºÇÉ¶ôÀ» ÇØÁ¦ÇÏ°í ¿Å°ÜÁø ÄÚ¾îÀÇ ½ºÇÉ¶ôÀ» È¹µæÇØ¾ß ÇÔ
-        // ÀÓ°è ¿µ¿ª ³¡
+        // íƒœìŠ¤í¬ ìë£Œêµ¬ì¡°ì— ì €ì¥ëœ ë¡œì»¬ APIC IDì˜ ê°’ì´ ìŠ¤í•€ë½ì„ íšë“í•˜ê¸° ì „ê³¼ í›„ê°€ 
+        // ë‹¤ë¥´ë‹¤ë©´, ìŠ¤í•€ë½ì„ íšë“í•˜ëŠ” ë™ì•ˆ íƒœìŠ¤í¬ê°€ ë‹¤ë¥¸ ì½”ì–´ë¡œ ì˜®ê²¨ê°„ ê²ƒì„
+        // ë”°ë¼ì„œ ë‹¤ì‹œ ìŠ¤í•€ë½ì„ í•´ì œí•˜ê³  ì˜®ê²¨ì§„ ì½”ì–´ì˜ ìŠ¤í•€ë½ì„ íšë“í•´ì•¼ í•¨
+        // ì„ê³„ ì˜ì—­ ë
         UnlockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
     }  
     
@@ -506,7 +509,7 @@ static BOOL FindSchedulerOfTaskAndLock( QWORD qwTaskID, BYTE* pbAPICID )
 }
 
 /**
- *  ÅÂ½ºÅ©ÀÇ ¿ì¼± ¼øÀ§¸¦ º¯°æ
+ *  íƒœìŠ¤í¬ì˜ ìš°ì„  ìˆœìœ„ë¥¼ ë³€ê²½
  */
 BOOL ChangePriority( QWORD qwTaskID, BYTE bPriority )
 {
@@ -518,52 +521,52 @@ BOOL ChangePriority( QWORD qwTaskID, BYTE bPriority )
         return FALSE;
     }
     
-    // ÅÂ½ºÅ©°¡ Æ÷ÇÔµÈ ÄÚ¾îÀÇ ·ÎÄÃ APIC ID¸¦ Ã£Àº ÈÄ, ½ºÇÉ¶ôÀ» Àá±İ
+    // íƒœìŠ¤í¬ê°€ í¬í•¨ëœ ì½”ì–´ì˜ ë¡œì»¬ APIC IDë¥¼ ì°¾ì€ í›„, ìŠ¤í•€ë½ì„ ì ê¸ˆ
     if( FindSchedulerOfTaskAndLock( qwTaskID, &bAPICID ) == FALSE )
     {
         return FALSE;
     }
     
-    // ½ÇÇàÁßÀÎ ÅÂ½ºÅ©ÀÌ¸é ¿ì¼± ¼øÀ§¸¸ º¯°æ
-    // PIT ÄÁÆ®·Ñ·¯ÀÇ ÀÎÅÍ·´Æ®(IRQ 0)°¡ ¹ß»ıÇÏ¿© ÅÂ½ºÅ© ÀüÈ¯ÀÌ ¼öÇàµÉ ¶§ º¯°æµÈ 
-    // ¿ì¼± ¼øÀ§ÀÇ ¸®½ºÆ®·Î ÀÌµ¿
+    // ì‹¤í–‰ì¤‘ì¸ íƒœìŠ¤í¬ì´ë©´ ìš°ì„  ìˆœìœ„ë§Œ ë³€ê²½
+    // PIT ì»¨íŠ¸ë¡¤ëŸ¬ì˜ ì¸í„°ëŸ½íŠ¸(IRQ 0)ê°€ ë°œìƒí•˜ì—¬ íƒœìŠ¤í¬ ì „í™˜ì´ ìˆ˜í–‰ë  ë•Œ ë³€ê²½ëœ 
+    // ìš°ì„  ìˆœìœ„ì˜ ë¦¬ìŠ¤íŠ¸ë¡œ ì´ë™
     pstTarget = gs_vstScheduler[ bAPICID ].pstRunningTask;
     if( pstTarget->stLink.qwID == qwTaskID )
     {
         SETPRIORITY( pstTarget->qwFlags, bPriority );
     }
-    // ½ÇÇàÁßÀÎ ÅÂ½ºÅ©°¡ ¾Æ´Ï¸é ÁØºñ ¸®½ºÆ®¿¡¼­ Ã£¾Æ¼­ ÇØ´ç ¿ì¼± ¼øÀ§ÀÇ ¸®½ºÆ®·Î ÀÌµ¿
+    // ì‹¤í–‰ì¤‘ì¸ íƒœìŠ¤í¬ê°€ ì•„ë‹ˆë©´ ì¤€ë¹„ ë¦¬ìŠ¤íŠ¸ì—ì„œ ì°¾ì•„ì„œ í•´ë‹¹ ìš°ì„  ìˆœìœ„ì˜ ë¦¬ìŠ¤íŠ¸ë¡œ ì´ë™
     else
     {
-        // ÁØºñ ¸®½ºÆ®¿¡¼­ ÅÂ½ºÅ©¸¦ Ã£Áö ¸øÇÏ¸é Á÷Á¢ ÅÂ½ºÅ©¸¦ Ã£¾Æ¼­ ¿ì¼± ¼øÀ§¸¦ ¼³Á¤
+        // ì¤€ë¹„ ë¦¬ìŠ¤íŠ¸ì—ì„œ íƒœìŠ¤í¬ë¥¼ ì°¾ì§€ ëª»í•˜ë©´ ì§ì ‘ íƒœìŠ¤í¬ë¥¼ ì°¾ì•„ì„œ ìš°ì„  ìˆœìœ„ë¥¼ ì„¤ì •
         pstTarget = RemoveTaskFromReadyList( bAPICID, qwTaskID );
         if( pstTarget == NULL )
         {
-            // ÅÂ½ºÅ© ID·Î Á÷Á¢ Ã£¾Æ¼­ ¼³Á¤
+            // íƒœìŠ¤í¬ IDë¡œ ì§ì ‘ ì°¾ì•„ì„œ ì„¤ì •
             pstTarget = GetTCBInTCBPool( GETTCBOFFSET( qwTaskID ) );
             if( pstTarget != NULL )
             {
-                // ¿ì¼± ¼øÀ§¸¦ ¼³Á¤
+                // ìš°ì„  ìˆœìœ„ë¥¼ ì„¤ì •
                 SETPRIORITY( pstTarget->qwFlags, bPriority );
             }
         }
         else
         {
-            // ¿ì¼± ¼øÀ§¸¦ ¼³Á¤ÇÏ°í ÁØºñ ¸®½ºÆ®¿¡ ´Ù½Ã »ğÀÔ
+            // ìš°ì„  ìˆœìœ„ë¥¼ ì„¤ì •í•˜ê³  ì¤€ë¹„ ë¦¬ìŠ¤íŠ¸ì— ë‹¤ì‹œ ì‚½ì…
             SETPRIORITY( pstTarget->qwFlags, bPriority );
             AddTaskToReadyList( bAPICID, pstTarget );
         }
     }
-    // ÀÓ°è ¿µ¿ª ³¡
+    // ì„ê³„ ì˜ì—­ ë
     UnlockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
     
     return TRUE;    
 }
 
 /**
- *  ´Ù¸¥ ÅÂ½ºÅ©¸¦ Ã£¾Æ¼­ ÀüÈ¯
- *      ÀÎÅÍ·´Æ®³ª ¿¹¿Ü°¡ ¹ß»ıÇßÀ» ¶§ È£ÃâÇÏ¸é ¾ÈµÊ
- *      ´Ü, ÀÎÅÍ·´Æ®³ª ¿¹¿Ü¿¡¼­ ÅÂ½ºÅ©¸¦ Á¾·áÇÏ´Â °æ¿ì´Â »ç¿ë °¡´É
+ *  ë‹¤ë¥¸ íƒœìŠ¤í¬ë¥¼ ì°¾ì•„ì„œ ì „í™˜
+ *      ì¸í„°ëŸ½íŠ¸ë‚˜ ì˜ˆì™¸ê°€ ë°œìƒí–ˆì„ ë•Œ í˜¸ì¶œí•˜ë©´ ì•ˆë¨
+ *      ë‹¨, ì¸í„°ëŸ½íŠ¸ë‚˜ ì˜ˆì™¸ì—ì„œ íƒœìŠ¤í¬ë¥¼ ì¢…ë£Œí•˜ëŠ” ê²½ìš°ëŠ” ì‚¬ìš© ê°€ëŠ¥
  */
 BOOL Schedule( void )
 {
@@ -571,45 +574,46 @@ BOOL Schedule( void )
     BOOL bPreviousInterrupt;
     BYTE bCurrentAPICID;
     
-    // ÀüÈ¯ÇÏ´Â µµÁß ÀÎÅÍ·´Æ®°¡ ¹ß»ıÇÏ¿© ÅÂ½ºÅ© ÀüÈ¯ÀÌ ¶Ç ÀÏ¾î³ª¸é °ï¶õÇÏ¹Ç·Î ÀüÈ¯ÇÏ´Â 
-    // µ¿¾È ÀÎÅÍ·´Æ®°¡ ¹ß»ıÇÏÁö ¸øÇÏµµ·Ï ¼³Á¤
+    // ì „í™˜í•˜ëŠ” ë„ì¤‘ ì¸í„°ëŸ½íŠ¸ê°€ ë°œìƒí•˜ì—¬ íƒœìŠ¤í¬ ì „í™˜ì´ ë˜ ì¼ì–´ë‚˜ë©´ ê³¤ë€í•˜ë¯€ë¡œ ì „í™˜í•˜ëŠ” 
+    // ë™ì•ˆ ì¸í„°ëŸ½íŠ¸ê°€ ë°œìƒí•˜ì§€ ëª»í•˜ë„ë¡ ì„¤ì •
     bPreviousInterrupt = SetInterruptFlag( FALSE );
     
-    // ÇöÀç ·ÎÄÃ APIC ID È®ÀÎ
+    // í˜„ì¬ ë¡œì»¬ APIC ID í™•ì¸
     bCurrentAPICID = GetAPICID();
     
-    // ÀüÈ¯ÇÒ ÅÂ½ºÅ©°¡ ÀÖ¾î¾ß ÇÔ
+    // ì „í™˜í•  íƒœìŠ¤í¬ê°€ ìˆì–´ì•¼ í•¨
     if( GetReadyTaskCount( bCurrentAPICID ) < 1 )
     {
         SetInterruptFlag( bPreviousInterrupt );
         return FALSE;
     }
     
-    // ÀÓ°è ¿µ¿ª ½ÃÀÛ
+    // ì„ê³„ ì˜ì—­ ì‹œì‘
     LockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
 
-    // ½ÇÇàÇÒ ´ÙÀ½ ÅÂ½ºÅ©¸¦ ¾òÀ½
+    // ì‹¤í–‰í•  ë‹¤ìŒ íƒœìŠ¤í¬ë¥¼ ì–»ìŒ
     pstNextTask = GetNextTaskToRun( bCurrentAPICID );
     if( pstNextTask == NULL )
     {
-        // ÀÓ°è ¿µ¿ª ³¡
+        // ì„ê³„ ì˜ì—­ ë
         UnlockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
         SetInterruptFlag( bPreviousInterrupt );
         return FALSE;
     }
     
-    // ÇöÀç ¼öÇàÁßÀÎ ÅÂ½ºÅ©ÀÇ Á¤º¸¸¦ ¼öÁ¤ÇÑ µÚ ÄÜÅØ½ºÆ® ÀüÈ¯
+    // í˜„ì¬ ìˆ˜í–‰ì¤‘ì¸ íƒœìŠ¤í¬ì˜ ì •ë³´ë¥¼ ìˆ˜ì •í•œ ë’¤ ì½˜í…ìŠ¤íŠ¸ ì „í™˜
     pstRunningTask = gs_vstScheduler[ bCurrentAPICID ].pstRunningTask; 
     gs_vstScheduler[ bCurrentAPICID ].pstRunningTask = pstNextTask;
+    gs_vstScheduler[ bCurrentAPICID ].bInHltSleep = 0;
 
-    // À¯ÈŞ ÅÂ½ºÅ©¿¡¼­ ÀüÈ¯µÇ¾ú´Ù¸é »ç¿ëÇÑ ÇÁ·Î¼¼¼­ ½Ã°£À» Áõ°¡½ÃÅ´
+    // ìœ íœ´ íƒœìŠ¤í¬ì—ì„œ ì „í™˜ë˜ì—ˆë‹¤ë©´ ì‚¬ìš©í•œ í”„ë¡œì„¸ì„œ ì‹œê°„ì„ ì¦ê°€ì‹œí‚´
     if( ( pstRunningTask->qwFlags & TASK_FLAGS_IDLE ) == TASK_FLAGS_IDLE )
     {
         gs_vstScheduler[ bCurrentAPICID ].qwSpendProcessorTimeInIdleTask += 
             TASK_PROCESSORTIME - gs_vstScheduler[ bCurrentAPICID ].iProcessorTime;
     }
 
-    // ´ÙÀ½¿¡ ¼öÇàÇÒ ÅÂ½ºÅ©°¡ FPU¸¦ ¾´ ÅÂ½ºÅ©°¡ ¾Æ´Ï¶ó¸é TS ºñÆ®¸¦ ¼³Á¤
+    // ë‹¤ìŒì— ìˆ˜í–‰í•  íƒœìŠ¤í¬ê°€ FPUë¥¼ ì“´ íƒœìŠ¤í¬ê°€ ì•„ë‹ˆë¼ë©´ TS ë¹„íŠ¸ë¥¼ ì„¤ì •
     if( gs_vstScheduler[ bCurrentAPICID ].qwLastFPUUsedTaskID != 
         pstNextTask->stLink.qwID )
     {
@@ -620,40 +624,40 @@ BOOL Schedule( void )
         ClearTS();
     }
 
-    // ÅÂ½ºÅ© Á¾·á ÇÃ·¡±×°¡ ¼³Á¤µÈ °æ¿ì ÄÜÅØ½ºÆ®¸¦ ÀúÀåÇÒ ÇÊ¿ä°¡ ¾øÀ¸¹Ç·Î, ´ë±â ¸®½ºÆ®¿¡
-    // »ğÀÔÇÏ°í ÄÜÅØ½ºÆ® ÀüÈ¯
+    // íƒœìŠ¤í¬ ì¢…ë£Œ í”Œë˜ê·¸ê°€ ì„¤ì •ëœ ê²½ìš° ì½˜í…ìŠ¤íŠ¸ë¥¼ ì €ì¥í•  í•„ìš”ê°€ ì—†ìœ¼ë¯€ë¡œ, ëŒ€ê¸° ë¦¬ìŠ¤íŠ¸ì—
+    // ì‚½ì…í•˜ê³  ì½˜í…ìŠ¤íŠ¸ ì „í™˜
     if( pstRunningTask->qwFlags & TASK_FLAGS_ENDTASK )
     {
         AddListToTail( &( gs_vstScheduler[ bCurrentAPICID ].stWaitList ), pstRunningTask );
 
-        // ÀÓ°è ¿µ¿ª ³¡
+        // ì„ê³„ ì˜ì—­ ë
         UnlockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
 
-        // ÅÂ½ºÅ© ÀüÈ¯
+        // íƒœìŠ¤í¬ ì „í™˜
         SwitchContext( NULL, &( pstNextTask->stContext ) );
     }
     else
     {
         AddTaskToReadyList( bCurrentAPICID, pstRunningTask );
         
-        // ÀÓ°è ¿µ¿ª ³¡
+        // ì„ê³„ ì˜ì—­ ë
         UnlockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
 
-        // ÅÂ½ºÅ© ÀüÈ¯
+        // íƒœìŠ¤í¬ ì „í™˜
         SwitchContext( &( pstRunningTask->stContext ), &( pstNextTask->stContext ) );
     }
 
-    // ÇÁ·Î¼¼¼­ »ç¿ë ½Ã°£À» ¾÷µ¥ÀÌÆ®
+    // í”„ë¡œì„¸ì„œ ì‚¬ìš© ì‹œê°„ì„ ì—…ë°ì´íŠ¸
     gs_vstScheduler[ bCurrentAPICID ].iProcessorTime = TASK_PROCESSORTIME;
     
-    // ÀÎÅÍ·´Æ® ÇÃ·¡±× º¹¿ø
+    // ì¸í„°ëŸ½íŠ¸ í”Œë˜ê·¸ ë³µì›
     SetInterruptFlag( bPreviousInterrupt );
     return FALSE;
 }
 
 /**
- *  ÀÎÅÍ·´Æ®°¡ ¹ß»ıÇßÀ» ¶§, ´Ù¸¥ ÅÂ½ºÅ©¸¦ Ã£¾Æ ÀüÈ¯
- *      ¹İµå½Ã ÀÎÅÍ·´Æ®³ª ¿¹¿Ü°¡ ¹ß»ıÇßÀ» ¶§ È£ÃâÇØ¾ß ÇÔ
+ *  ì¸í„°ëŸ½íŠ¸ê°€ ë°œìƒí–ˆì„ ë•Œ, ë‹¤ë¥¸ íƒœìŠ¤í¬ë¥¼ ì°¾ì•„ ì „í™˜
+ *      ë°˜ë“œì‹œ ì¸í„°ëŸ½íŠ¸ë‚˜ ì˜ˆì™¸ê°€ ë°œìƒí–ˆì„ ë•Œ í˜¸ì¶œí•´ì•¼ í•¨
  */
 BOOL ScheduleInInterrupt( void )
 {
@@ -662,54 +666,55 @@ BOOL ScheduleInInterrupt( void )
     BYTE bCurrentAPICID;
     QWORD qwISTStartAddress;
         
-    // ÇöÀç ·ÎÄÃ APIC ID È®ÀÎ
+    // í˜„ì¬ ë¡œì»¬ APIC ID í™•ì¸
     bCurrentAPICID = GetAPICID();
     
-    // ÀÓ°è ¿µ¿ª ½ÃÀÛ
+    // ì„ê³„ ì˜ì—­ ì‹œì‘
     LockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
         
-    // ÀüÈ¯ÇÒ ÅÂ½ºÅ©°¡ ¾øÀ¸¸é Á¾·á
+    // ì „í™˜í•  íƒœìŠ¤í¬ê°€ ì—†ìœ¼ë©´ ì¢…ë£Œ
     pstNextTask = GetNextTaskToRun( bCurrentAPICID );
     if( pstNextTask == NULL )
     {
-        // ÀÓ°è ¿µ¿ª ³¡
+        // ì„ê³„ ì˜ì—­ ë
         UnlockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
         return FALSE;
     }
     
     //==========================================================================
-    //  ÅÂ½ºÅ© ÀüÈ¯ Ã³¸®   
-    //      ÀÎÅÍ·´Æ® ÇÚµé·¯¿¡¼­ ÀúÀåÇÑ ÄÜÅØ½ºÆ®¸¦ ´Ù¸¥ ÄÜÅØ½ºÆ®·Î µ¤¾î¾²´Â ¹æ¹ıÀ¸·Î Ã³¸®
+    //  íƒœìŠ¤í¬ ì „í™˜ ì²˜ë¦¬   
+    //      ì¸í„°ëŸ½íŠ¸ í•¸ë“¤ëŸ¬ì—ì„œ ì €ì¥í•œ ì½˜í…ìŠ¤íŠ¸ë¥¼ ë‹¤ë¥¸ ì½˜í…ìŠ¤íŠ¸ë¡œ ë®ì–´ì“°ëŠ” ë°©ë²•ìœ¼ë¡œ ì²˜ë¦¬
     //==========================================================================
-    // ISTÀÇ ³¡ºÎºĞºÎÅÍ ÄÚ¾î 0 -> ÄÚ¾î 15 ¼øÀ¸·Î 64Kbyte¾¿ ¾²°í ÀÖÀ¸¹Ç·Î, ·ÎÄÃ APIC ID¸¦
-    // ÀÌ¿ëÇØ¼­ IST ¾îµå·¹½º¸¦ °è»ê
+    // ISTì˜ ëë¶€ë¶„ë¶€í„° ì½”ì–´ 0 -> ì½”ì–´ 15 ìˆœìœ¼ë¡œ 64Kbyteì”© ì“°ê³  ìˆìœ¼ë¯€ë¡œ, ë¡œì»¬ APIC IDë¥¼
+    // ì´ìš©í•´ì„œ IST ì–´ë“œë ˆìŠ¤ë¥¼ ê³„ì‚°
     qwISTStartAddress = IST_STARTADDRESS + IST_SIZE - 
                         ( IST_SIZE / MAXPROCESSORCOUNT * bCurrentAPICID );
     pcContextAddress = ( char* ) qwISTStartAddress - sizeof( CONTEXT );
     
     pstRunningTask = gs_vstScheduler[ bCurrentAPICID ].pstRunningTask;
     gs_vstScheduler[ bCurrentAPICID ].pstRunningTask = pstNextTask;
+    gs_vstScheduler[ bCurrentAPICID ].bInHltSleep = 0;
 
-    // À¯ÈŞ ÅÂ½ºÅ©¿¡¼­ ÀüÈ¯µÇ¾ú´Ù¸é »ç¿ëÇÑ Tick Count¸¦ Áõ°¡½ÃÅ´
+    // ìœ íœ´ íƒœìŠ¤í¬ì—ì„œ ì „í™˜ë˜ì—ˆë‹¤ë©´ ì‚¬ìš©í•œ Tick Countë¥¼ ì¦ê°€ì‹œí‚´
     if( ( pstRunningTask->qwFlags & TASK_FLAGS_IDLE ) == TASK_FLAGS_IDLE )
     {
         gs_vstScheduler[ bCurrentAPICID ].qwSpendProcessorTimeInIdleTask += TASK_PROCESSORTIME;
     }
     
-    // ÅÂ½ºÅ© Á¾·á ÇÃ·¡±×°¡ ¼³Á¤µÈ °æ¿ì, ÄÜÅØ½ºÆ®¸¦ ÀúÀåÇÏÁö ¾Ê°í ´ë±â ¸®½ºÆ®¿¡¸¸ »ğÀÔ
+    // íƒœìŠ¤í¬ ì¢…ë£Œ í”Œë˜ê·¸ê°€ ì„¤ì •ëœ ê²½ìš°, ì½˜í…ìŠ¤íŠ¸ë¥¼ ì €ì¥í•˜ì§€ ì•Šê³  ëŒ€ê¸° ë¦¬ìŠ¤íŠ¸ì—ë§Œ ì‚½ì…
     if( pstRunningTask->qwFlags & TASK_FLAGS_ENDTASK )
     {    
         AddListToTail( &( gs_vstScheduler[ bCurrentAPICID ].stWaitList ), 
                         pstRunningTask );
     }
-    // ÅÂ½ºÅ©°¡ Á¾·áµÇÁö ¾ÊÀ¸¸é IST¿¡ ÀÖ´Â ÄÜÅØ½ºÆ®¸¦ º¹»çÇÏ°í, ÇöÀç ÅÂ½ºÅ©¸¦ ÁØºñ ¸®½ºÆ®·Î
-    // ¿Å±è
+    // íƒœìŠ¤í¬ê°€ ì¢…ë£Œë˜ì§€ ì•Šìœ¼ë©´ ISTì— ìˆëŠ” ì½˜í…ìŠ¤íŠ¸ë¥¼ ë³µì‚¬í•˜ê³ , í˜„ì¬ íƒœìŠ¤í¬ë¥¼ ì¤€ë¹„ ë¦¬ìŠ¤íŠ¸ë¡œ
+    // ì˜®ê¹€
     else
     {
         MemCpy( &( pstRunningTask->stContext ), pcContextAddress, sizeof( CONTEXT ) );
     }
     
-    // ´ÙÀ½¿¡ ¼öÇàÇÒ ÅÂ½ºÅ©°¡ FPU¸¦ ¾´ ÅÂ½ºÅ©°¡ ¾Æ´Ï¶ó¸é TS bit ¼³Á¤
+    // ë‹¤ìŒì— ìˆ˜í–‰í•  íƒœìŠ¤í¬ê°€ FPUë¥¼ ì“´ íƒœìŠ¤í¬ê°€ ì•„ë‹ˆë¼ë©´ TS bit ì„¤ì •
     if( gs_vstScheduler[ bCurrentAPICID ].qwLastFPUUsedTaskID != 
         pstNextTask->stLink.qwID )
     {
@@ -720,28 +725,28 @@ BOOL ScheduleInInterrupt( void )
         ClearTS();
     }
     
-    // ÀÓ°è ¿µ¿ª ³¡
+    // ì„ê³„ ì˜ì—­ ë
     UnlockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
     
-    // ÀüÈ¯ÇØ¼­ ½ÇÇàÇÒ ÅÂ½ºÅ©¸¦ Running Task·Î ¼³Á¤ÇÏ°í ÄÜÅØ½ºÆ®¸¦ IST¿¡ º¹»çÇØ¼­
-    // ÀÚµ¿À¸·Î ÅÂ½ºÅ© ÀüÈ¯ÀÌ ÀÏ¾î³ªµµ·Ï ÇÔ
+    // ì „í™˜í•´ì„œ ì‹¤í–‰í•  íƒœìŠ¤í¬ë¥¼ Running Taskë¡œ ì„¤ì •í•˜ê³  ì½˜í…ìŠ¤íŠ¸ë¥¼ ISTì— ë³µì‚¬í•´ì„œ
+    // ìë™ìœ¼ë¡œ íƒœìŠ¤í¬ ì „í™˜ì´ ì¼ì–´ë‚˜ë„ë¡ í•¨
     MemCpy( pcContextAddress, &( pstNextTask->stContext ), sizeof( CONTEXT ) );
     
-    // Á¾·áÇÏ´Â ÅÂ½ºÅ©°¡ ¾Æ´Ï¸é ½ºÄÉÁÙ·¯¿¡ ÅÂ½ºÅ© Ãß°¡
+    // ì¢…ë£Œí•˜ëŠ” íƒœìŠ¤í¬ê°€ ì•„ë‹ˆë©´ ìŠ¤ì¼€ì¤„ëŸ¬ì— íƒœìŠ¤í¬ ì¶”ê°€
     if( ( pstRunningTask->qwFlags & TASK_FLAGS_ENDTASK ) != TASK_FLAGS_ENDTASK )
     {
-        // ½ºÄÉÁÙ·¯¿¡ ÅÂ½ºÅ©¸¦ Ãß°¡, ºÎÇÏ ºĞ»êÀ» °í·ÁÇÔ
+        // ìŠ¤ì¼€ì¤„ëŸ¬ì— íƒœìŠ¤í¬ë¥¼ ì¶”ê°€, ë¶€í•˜ ë¶„ì‚°ì„ ê³ ë ¤í•¨
         AddTaskToSchedulerWithLoadBalancing( pstRunningTask );
     }    
     
-    // ÇÁ·Î¼¼¼­ »ç¿ë ½Ã°£À» ¾÷µ¥ÀÌÆ®
+    // í”„ë¡œì„¸ì„œ ì‚¬ìš© ì‹œê°„ì„ ì—…ë°ì´íŠ¸
     gs_vstScheduler[ bCurrentAPICID ].iProcessorTime = TASK_PROCESSORTIME;
     
     return TRUE;
 }
 
 /**
- *  ÇÁ·Î¼¼¼­¸¦ »ç¿ëÇÒ ¼ö ÀÖ´Â ½Ã°£À» ÇÏ³ª ÁÙÀÓ
+ *  í”„ë¡œì„¸ì„œë¥¼ ì‚¬ìš©í•  ìˆ˜ ìˆëŠ” ì‹œê°„ì„ í•˜ë‚˜ ì¤„ì„
  */
 void DecreaseProcessorTime( BYTE bAPICID )
 {
@@ -749,7 +754,7 @@ void DecreaseProcessorTime( BYTE bAPICID )
 }
 
 /**
- *  ÇÁ·Î¼¼¼­¸¦ »ç¿ëÇÒ ¼ö ÀÖ´Â ½Ã°£ÀÌ ´Ù µÇ¾ú´ÂÁö ¿©ºÎ¸¦ ¹İÈ¯
+ *  í”„ë¡œì„¸ì„œë¥¼ ì‚¬ìš©í•  ìˆ˜ ìˆëŠ” ì‹œê°„ì´ ë‹¤ ë˜ì—ˆëŠ”ì§€ ì—¬ë¶€ë¥¼ ë°˜í™˜
  */
 BOOL IsProcessorTimeExpired( BYTE bAPICID )
 {
@@ -761,7 +766,7 @@ BOOL IsProcessorTimeExpired( BYTE bAPICID )
 }
 
 /**
- *  ÅÂ½ºÅ©¸¦ Á¾·á
+ *  íƒœìŠ¤í¬ë¥¼ ì¢…ë£Œ
  */
 BOOL EndTask( QWORD qwTaskID )
 {
@@ -769,28 +774,28 @@ BOOL EndTask( QWORD qwTaskID )
     BYTE bPriority;
     BYTE bAPICID;
     
-    // ÅÂ½ºÅ©°¡ Æ÷ÇÔµÈ ÄÚ¾îÀÇ ·ÎÄÃ APIC ID¸¦ Ã£Àº ÈÄ, ½ºÇÉ¶ôÀ» Àá±İ
+    // íƒœìŠ¤í¬ê°€ í¬í•¨ëœ ì½”ì–´ì˜ ë¡œì»¬ APIC IDë¥¼ ì°¾ì€ í›„, ìŠ¤í•€ë½ì„ ì ê¸ˆ
     if( FindSchedulerOfTaskAndLock( qwTaskID, &bAPICID ) == FALSE )
     {
         return FALSE;
     }
     
-    // ÇöÀç ½ÇÇàÁßÀÎ ÅÂ½ºÅ©ÀÌ¸é EndTask ºñÆ®¸¦ ¼³Á¤ÇÏ°í ÅÂ½ºÅ©¸¦ ÀüÈ¯
+    // í˜„ì¬ ì‹¤í–‰ì¤‘ì¸ íƒœìŠ¤í¬ì´ë©´ EndTask ë¹„íŠ¸ë¥¼ ì„¤ì •í•˜ê³  íƒœìŠ¤í¬ë¥¼ ì „í™˜
     pstTarget = gs_vstScheduler[ bAPICID ].pstRunningTask;
     if( pstTarget->stLink.qwID == qwTaskID )
     {
         pstTarget->qwFlags |= TASK_FLAGS_ENDTASK;
         SETPRIORITY( pstTarget->qwFlags, TASK_FLAGS_WAIT );
         
-        // ÀÓ°è ¿µ¿ª ³¡
+        // ì„ê³„ ì˜ì—­ ë
         UnlockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
         
-        // ÇöÀç ½ºÄÉÁÙ·¯¿¡¼­ ½ÇÇàÁßÀÎ ÅÂ½ºÅ©ÀÇ °æ¿ì¸¸ ¾Æ·¡¸¦ Àû¿ë
+        // í˜„ì¬ ìŠ¤ì¼€ì¤„ëŸ¬ì—ì„œ ì‹¤í–‰ì¤‘ì¸ íƒœìŠ¤í¬ì˜ ê²½ìš°ë§Œ ì•„ë˜ë¥¼ ì ìš©
         if( GetAPICID() == bAPICID )
         {
             Schedule();
 
-            // ÅÂ½ºÅ©°¡ ÀüÈ¯ µÇ¾úÀ¸¹Ç·Î ¾Æ·¡ ÄÚµå´Â Àı´ë ½ÇÇàµÇÁö ¾ÊÀ½
+            // íƒœìŠ¤í¬ê°€ ì „í™˜ ë˜ì—ˆìœ¼ë¯€ë¡œ ì•„ë˜ ì½”ë“œëŠ” ì ˆëŒ€ ì‹¤í–‰ë˜ì§€ ì•ŠìŒ
             while( 1 ) 
             {
                 ;
@@ -800,13 +805,13 @@ BOOL EndTask( QWORD qwTaskID )
         return TRUE;
     }
     
-    // ½ÇÇà ÁßÀÎ ÅÂ½ºÅ©°¡ ¾Æ´Ï¸é ÁØºñ Å¥¿¡¼­ Á÷Á¢ Ã£¾Æ¼­ ´ë±â ¸®½ºÆ®¿¡ ¿¬°á
-    // ÁØºñ ¸®½ºÆ®¿¡¼­ ÅÂ½ºÅ©¸¦ Ã£Áö ¸øÇÏ¸é Á÷Á¢ ÅÂ½ºÅ©¸¦ Ã£¾Æ¼­ ÅÂ½ºÅ© Á¾·á ºñÆ®¸¦
-    // ¼³Á¤
+    // ì‹¤í–‰ ì¤‘ì¸ íƒœìŠ¤í¬ê°€ ì•„ë‹ˆë©´ ì¤€ë¹„ íì—ì„œ ì§ì ‘ ì°¾ì•„ì„œ ëŒ€ê¸° ë¦¬ìŠ¤íŠ¸ì— ì—°ê²°
+    // ì¤€ë¹„ ë¦¬ìŠ¤íŠ¸ì—ì„œ íƒœìŠ¤í¬ë¥¼ ì°¾ì§€ ëª»í•˜ë©´ ì§ì ‘ íƒœìŠ¤í¬ë¥¼ ì°¾ì•„ì„œ íƒœìŠ¤í¬ ì¢…ë£Œ ë¹„íŠ¸ë¥¼
+    // ì„¤ì •
     pstTarget = RemoveTaskFromReadyList( bAPICID, qwTaskID );
     if( pstTarget == NULL )
     {
-        // ÅÂ½ºÅ© ID·Î Á÷Á¢ Ã£¾Æ¼­ ¼³Á¤
+        // íƒœìŠ¤í¬ IDë¡œ ì§ì ‘ ì°¾ì•„ì„œ ì„¤ì •
         pstTarget = GetTCBInTCBPool( GETTCBOFFSET( qwTaskID ) );
         if( pstTarget != NULL )
         {
@@ -814,7 +819,7 @@ BOOL EndTask( QWORD qwTaskID )
             SETPRIORITY( pstTarget->qwFlags, TASK_FLAGS_WAIT );
         }
         
-        // ÀÓ°è ¿µ¿ª ³¡
+        // ì„ê³„ ì˜ì—­ ë
         UnlockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
         return TRUE;
     }
@@ -823,13 +828,13 @@ BOOL EndTask( QWORD qwTaskID )
     SETPRIORITY( pstTarget->qwFlags, TASK_FLAGS_WAIT );
     AddListToTail( &( gs_vstScheduler[ bAPICID ].stWaitList ), pstTarget );
     
-    // ÀÓ°è ¿µ¿ª ³¡
+    // ì„ê³„ ì˜ì—­ ë
     UnlockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
     return TRUE;
 }
 
 /**
- *  ÅÂ½ºÅ©°¡ ÀÚ½ÅÀ» Á¾·áÇÔ
+ *  íƒœìŠ¤í¬ê°€ ìì‹ ì„ ì¢…ë£Œí•¨
  */
 void ExitTask( void )
 {
@@ -837,50 +842,50 @@ void ExitTask( void )
 }
 
 /**
- *  ÁØºñ Å¥¿¡ ÀÖ´Â ¸ğµç ÅÂ½ºÅ©ÀÇ ¼ö¸¦ ¹İÈ¯
+ *  ì¤€ë¹„ íì— ìˆëŠ” ëª¨ë“  íƒœìŠ¤í¬ì˜ ìˆ˜ë¥¼ ë°˜í™˜
  */
 int GetReadyTaskCount( BYTE bAPICID )
 {
     int iTotalCount = 0;
     int i;
 
-    // ÀÓ°è ¿µ¿ª ½ÃÀÛ
+    // ì„ê³„ ì˜ì—­ ì‹œì‘
     LockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
 
-    // ¸ğµç ÁØºñ Å¥¸¦ È®ÀÎÇÏ¿© ÅÂ½ºÅ© °³¼ö¸¦ ±¸ÇÔ
+    // ëª¨ë“  ì¤€ë¹„ íë¥¼ í™•ì¸í•˜ì—¬ íƒœìŠ¤í¬ ê°œìˆ˜ë¥¼ êµ¬í•¨
     for( i = 0 ; i < TASK_MAXREADYLISTCOUNT ; i++ )
     {
         iTotalCount += GetListCount( &( gs_vstScheduler[ bAPICID ].
                 vstReadyList[ i ] ) );
     }
     
-    // ÀÓ°è ¿µ¿ª ³¡
+    // ì„ê³„ ì˜ì—­ ë
     UnlockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
     return iTotalCount ;
 }
 
 /**
- *  ÀüÃ¼ ÅÂ½ºÅ©ÀÇ ¼ö¸¦ ¹İÈ¯
+ *  ì „ì²´ íƒœìŠ¤í¬ì˜ ìˆ˜ë¥¼ ë°˜í™˜
  */ 
 int GetTaskCount( BYTE bAPICID )
 {
     int iTotalCount;
     
-    // ÁØºñ Å¥ÀÇ ÅÂ½ºÅ© ¼ö¸¦ ±¸ÇÑ ÈÄ, ´ë±â Å¥ÀÇ ÅÂ½ºÅ© ¼ö¿Í ÇöÀç ¼öÇà ÁßÀÎ ÅÂ½ºÅ© ¼ö¸¦ ´õÇÔ
+    // ì¤€ë¹„ íì˜ íƒœìŠ¤í¬ ìˆ˜ë¥¼ êµ¬í•œ í›„, ëŒ€ê¸° íì˜ íƒœìŠ¤í¬ ìˆ˜ì™€ í˜„ì¬ ìˆ˜í–‰ ì¤‘ì¸ íƒœìŠ¤í¬ ìˆ˜ë¥¼ ë”í•¨
     iTotalCount = GetReadyTaskCount( bAPICID );
     
-    // ÀÓ°è ¿µ¿ª ½ÃÀÛ
+    // ì„ê³„ ì˜ì—­ ì‹œì‘
     LockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
     
     iTotalCount += GetListCount( &( gs_vstScheduler[ bAPICID ].stWaitList ) ) + 1;
 
-    // ÀÓ°è ¿µ¿ª ³¡
+    // ì„ê³„ ì˜ì—­ ë
     UnlockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
     return iTotalCount;
 }
 
 /**
- *  TCB Ç®¿¡¼­ ÇØ´ç ¿ÀÇÁ¼ÂÀÇ TCB¸¦ ¹İÈ¯
+ *  TCB í’€ì—ì„œ í•´ë‹¹ ì˜¤í”„ì…‹ì˜ TCBë¥¼ ë°˜í™˜
  */
 TCB* GetTCBInTCBPool( int iOffset )
 {
@@ -893,15 +898,15 @@ TCB* GetTCBInTCBPool( int iOffset )
 }
 
 /**
- *  ÅÂ½ºÅ©°¡ Á¸ÀçÇÏ´ÂÁö ¿©ºÎ¸¦ ¹İÈ¯
+ *  íƒœìŠ¤í¬ê°€ ì¡´ì¬í•˜ëŠ”ì§€ ì—¬ë¶€ë¥¼ ë°˜í™˜
  */
 BOOL IsTaskExist( QWORD qwID )
 {
     TCB* pstTCB;
     
-    // ID·Î TCB¸¦ ¹İÈ¯
+    // IDë¡œ TCBë¥¼ ë°˜í™˜
     pstTCB = GetTCBInTCBPool( GETTCBOFFSET( qwID ) );
-    // TCB°¡ ¾ø°Å³ª ID°¡ ÀÏÄ¡ÇÏÁö ¾ÊÀ¸¸é Á¸ÀçÇÏÁö ¾Ê´Â °ÍÀÓ
+    // TCBê°€ ì—†ê±°ë‚˜ IDê°€ ì¼ì¹˜í•˜ì§€ ì•Šìœ¼ë©´ ì¡´ì¬í•˜ì§€ ì•ŠëŠ” ê²ƒì„
     if( ( pstTCB == NULL ) || ( pstTCB->stLink.qwID != qwID ) )
     {
         return FALSE;
@@ -910,7 +915,7 @@ BOOL IsTaskExist( QWORD qwID )
 }
 
 /**
- *  ÇÁ·Î¼¼¼­ÀÇ »ç¿ë·üÀ» ¹İÈ¯
+ *  í”„ë¡œì„¸ì„œì˜ ì‚¬ìš©ë¥ ì„ ë°˜í™˜
  */
 QWORD GetProcessorLoad( BYTE bAPICID )
 {
@@ -918,23 +923,23 @@ QWORD GetProcessorLoad( BYTE bAPICID )
 }
 
 /**
- *  ½º·¹µå°¡ ¼Ò¼ÓµÈ ÇÁ·Î¼¼½º¸¦ ¹İÈ¯
+ *  ìŠ¤ë ˆë“œê°€ ì†Œì†ëœ í”„ë¡œì„¸ìŠ¤ë¥¼ ë°˜í™˜
  */
 static TCB* GetProcessByThread( TCB* pstThread )
 {
     TCB* pstProcess;
     
-    // ¸¸¾à ³»°¡ ÇÁ·Î¼¼½ºÀÌ¸é ÀÚ½ÅÀ» ¹İÈ¯
+    // ë§Œì•½ ë‚´ê°€ í”„ë¡œì„¸ìŠ¤ì´ë©´ ìì‹ ì„ ë°˜í™˜
     if( pstThread->qwFlags & TASK_FLAGS_PROCESS )
     {
         return pstThread;
     }
     
-    // ³»°¡ ÇÁ·Î¼¼½º°¡ ¾Æ´Ï¶ó¸é, ºÎ¸ğ ÇÁ·Î¼¼½º·Î ¼³Á¤µÈ ÅÂ½ºÅ© ID¸¦ ÅëÇØ 
-    // TCB Ç®¿¡¼­ ÅÂ½ºÅ© ÀÚ·á±¸Á¶ ÃßÃâ
+    // ë‚´ê°€ í”„ë¡œì„¸ìŠ¤ê°€ ì•„ë‹ˆë¼ë©´, ë¶€ëª¨ í”„ë¡œì„¸ìŠ¤ë¡œ ì„¤ì •ëœ íƒœìŠ¤í¬ IDë¥¼ í†µí•´ 
+    // TCB í’€ì—ì„œ íƒœìŠ¤í¬ ìë£Œêµ¬ì¡° ì¶”ì¶œ
     pstProcess = GetTCBInTCBPool( GETTCBOFFSET( pstThread->qwParentProcessID ) );
 
-    // ¸¸¾à ÇÁ·Î¼¼½º°¡ ¾ø°Å³ª, ÅÂ½ºÅ© ID°¡ ÀÏÄ¡ÇÏÁö ¾Ê´Â´Ù¸é NULLÀ» ¹İÈ¯
+    // ë§Œì•½ í”„ë¡œì„¸ìŠ¤ê°€ ì—†ê±°ë‚˜, íƒœìŠ¤í¬ IDê°€ ì¼ì¹˜í•˜ì§€ ì•ŠëŠ”ë‹¤ë©´ NULLì„ ë°˜í™˜
     if( ( pstProcess == NULL ) || ( pstProcess->stLink.qwID != pstThread->qwParentProcessID ) )
     {
         return NULL;
@@ -944,77 +949,92 @@ static TCB* GetProcessByThread( TCB* pstThread )
 }
 
 /**
- *  °¢ ½ºÄÉÁÙ·¯ÀÇ ÅÂ½ºÅ© ¼ö¸¦ ÀÌ¿ëÇÏ¿© ÀûÀıÇÑ ½ºÄÉÁÙ·¯¿¡ ÅÂ½ºÅ© Ãß°¡
- *      ºÎÇÏ ºĞ»ê ±â´ÉÀ» »ç¿ëÇÏÁö ¾Ê´Â °æ¿ì ÇöÀç ÄÚ¾î¿¡ »ğÀÔ
- *      ºÎÇÏ ºĞ»êÀ» »ç¿ëÇÏÁö ¾Ê´Â °æ¿ì, ÅÂ½ºÅ©°¡ ÇöÀç ¼öÇàµÇ´Â ÄÚ¾î¿¡¼­ °è¼Ó ¼öÇàÇÏ¹Ç·Î
- *      pstTask¿¡´Â Àû¾îµµ APIC ID°¡ ¼³Á¤µÇ¾î ÀÖ¾î¾ß ÇÔ
+ *  ê° ìŠ¤ì¼€ì¤„ëŸ¬ì˜ íƒœìŠ¤í¬ ìˆ˜ë¥¼ ì´ìš©í•˜ì—¬ ì ì ˆí•œ ìŠ¤ì¼€ì¤„ëŸ¬ì— íƒœìŠ¤í¬ ì¶”ê°€
+ *      ë¶€í•˜ ë¶„ì‚° ê¸°ëŠ¥ì„ ì‚¬ìš©í•˜ì§€ ì•ŠëŠ” ê²½ìš° í˜„ì¬ ì½”ì–´ì— ì‚½ì…
+ *      ë¶€í•˜ ë¶„ì‚°ì„ ì‚¬ìš©í•˜ì§€ ì•ŠëŠ” ê²½ìš°, íƒœìŠ¤í¬ê°€ í˜„ì¬ ìˆ˜í–‰ë˜ëŠ” ì½”ì–´ì—ì„œ ê³„ì† ìˆ˜í–‰í•˜ë¯€ë¡œ
+ *      pstTaskì—ëŠ” ì ì–´ë„ APIC IDê°€ ì„¤ì •ë˜ì–´ ìˆì–´ì•¼ í•¨
  */
 void AddTaskToSchedulerWithLoadBalancing( TCB* pstTask )
 {
     BYTE bCurrentAPICID;
     BYTE bTargetAPICID;
     
-    // ÅÂ½ºÅ©°¡ µ¿ÀÛÇÏ´ø ÄÚ¾îÀÇ APIC¸¦ È®ÀÎ
+    // íƒœìŠ¤í¬ê°€ ë™ì‘í•˜ë˜ ì½”ì–´ì˜ APICë¥¼ í™•ì¸
     bCurrentAPICID = pstTask->bAPICID;
     
-    // ºÎÇÏ ºĞ»ê ±â´ÉÀ» »ç¿ëÇÏ°í, ÇÁ·Î¼¼¼­ Ä£È­µµ(Affinity)°¡ ¸ğµç ÄÚ¾î(0xFF)·Î 
-    // ¼³Á¤µÇ¾úÀ¸¸é ºÎÇÏ ºĞ»ê ¼öÇà
+    // ë¶€í•˜ ë¶„ì‚° ê¸°ëŠ¥ì„ ì‚¬ìš©í•˜ê³ , í”„ë¡œì„¸ì„œ ì¹œí™”ë„(Affinity)ê°€ ëª¨ë“  ì½”ì–´(0xFF)ë¡œ 
+    // ì„¤ì •ë˜ì—ˆìœ¼ë©´ ë¶€í•˜ ë¶„ì‚° ìˆ˜í–‰
     if( ( gs_vstScheduler[ bCurrentAPICID ].bUseLoadBalancing == TRUE ) &&
         ( pstTask->bAffinity == TASK_LOADBALANCINGID ) )
     {
-        // ÅÂ½ºÅ©¸¦ Ãß°¡ÇÒ ½ºÄÉÁÙ·¯¸¦ ¼±ÅÃ
+        // íƒœìŠ¤í¬ë¥¼ ì¶”ê°€í•  ìŠ¤ì¼€ì¤„ëŸ¬ë¥¼ ì„ íƒ
         bTargetAPICID = FindSchedulerOfMinumumTaskCount( pstTask );
     }
-    // ÅÂ½ºÅ© ºÎÇÏ ºĞ»ê ±â´É°ú °ü°è ¾øÀÌ ÇÁ·Î¼¼¼­ Ä£È­µµ ÇÊµå¿¡ ´Ù¸¥ ÄÚ¾îÀÇ APIC ID°¡ 
-    // µé¾îÀÖÀ¸¸é ÇØ´ç ½ºÄÉÁÙ·¯·Î ¿Å°ÜÁÜ
+    // íƒœìŠ¤í¬ ë¶€í•˜ ë¶„ì‚° ê¸°ëŠ¥ê³¼ ê´€ê³„ ì—†ì´ í”„ë¡œì„¸ì„œ ì¹œí™”ë„ í•„ë“œì— ë‹¤ë¥¸ ì½”ì–´ì˜ APIC IDê°€ 
+    // ë“¤ì–´ìˆìœ¼ë©´ í•´ë‹¹ ìŠ¤ì¼€ì¤„ëŸ¬ë¡œ ì˜®ê²¨ì¤Œ
     else if( ( pstTask->bAffinity != bCurrentAPICID ) &&
              ( pstTask->bAffinity != TASK_LOADBALANCINGID ) )
     {
         bTargetAPICID = pstTask->bAffinity;
     }
-    // ºÎÇÏ ºĞ»ê ±â´ÉÀ» »ç¿ëÇÏÁö ¾Ê´Â °æ¿ì´Â ÇöÀç ½ºÄÉÁÙ·¯¿¡ ´Ù½Ã »ğÀÔ
+    // ë¶€í•˜ ë¶„ì‚° ê¸°ëŠ¥ì„ ì‚¬ìš©í•˜ì§€ ì•ŠëŠ” ê²½ìš°ëŠ” í˜„ì¬ ìŠ¤ì¼€ì¤„ëŸ¬ì— ë‹¤ì‹œ ì‚½ì…
     else
     {
         bTargetAPICID = bCurrentAPICID;
     }
     
-    // ÀÓ°è ¿µ¿ª ½ÃÀÛ
+    // ì„ê³„ ì˜ì—­ ì‹œì‘
     LockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
-    // ÅÂ½ºÅ©¸¦ Ãß°¡ÇÒ ½ºÄÉÁÙ·¯°¡ ÇöÀç ½ºÄÉÁÙ·¯¿Í ´Ù¸£´Ù¸é ÅÂ½ºÅ©¸¦ ÀÌµ¿ÇÔ.
-    // FPU´Â °øÀ¯µÇÁö ¾ÊÀ¸¹Ç·Î ÇöÀç ÅÂ½ºÅ©°¡ FPU¸¦ ¸¶Áö¸·À¸·Î ½è´Ù¸é FPU ÄÜÅØ½ºÆ®¸¦ 
-    // ¸Ş¸ğ¸®¿¡ ÀúÀåÇØ¾ß ÇÔ
+    // íƒœìŠ¤í¬ë¥¼ ì¶”ê°€í•  ìŠ¤ì¼€ì¤„ëŸ¬ê°€ í˜„ì¬ ìŠ¤ì¼€ì¤„ëŸ¬ì™€ ë‹¤ë¥´ë‹¤ë©´ íƒœìŠ¤í¬ë¥¼ ì´ë™í•¨.
+    // FPUëŠ” ê³µìœ ë˜ì§€ ì•Šìœ¼ë¯€ë¡œ í˜„ì¬ íƒœìŠ¤í¬ê°€ FPUë¥¼ ë§ˆì§€ë§‰ìœ¼ë¡œ ì¼ë‹¤ë©´ FPU ì½˜í…ìŠ¤íŠ¸ë¥¼ 
+    // ë©”ëª¨ë¦¬ì— ì €ì¥í•´ì•¼ í•¨
     if( ( bCurrentAPICID != bTargetAPICID ) &&
         ( pstTask->stLink.qwID == 
             gs_vstScheduler[ bCurrentAPICID ].qwLastFPUUsedTaskID ) )
     {
-        // FPU¸¦ ÀúÀåÇÏ±â Àü¿¡ TS bit¸¦ ²ôÁö ¾ÊÀ¸¸é, ¿¹¿Ü 7(Device Not Available)ÀÌ
-        // ¹ß»ıÇÏ¹Ç·Î ÁÖÀÇÇØ¾ß ÇÔ
+        // FPUë¥¼ ì €ì¥í•˜ê¸° ì „ì— TS bitë¥¼ ë„ì§€ ì•Šìœ¼ë©´, ì˜ˆì™¸ 7(Device Not Available)ì´
+        // ë°œìƒí•˜ë¯€ë¡œ ì£¼ì˜í•´ì•¼ í•¨
         ClearTS();
         SaveFPUContext( pstTask->vqwFPUContext );
         gs_vstScheduler[ bCurrentAPICID ].qwLastFPUUsedTaskID = TASK_INVALIDID;
     }
-    // ÀÓ°è ¿µ¿ª ³¡
+    // ì„ê³„ ì˜ì—­ ë
     UnlockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
 
-    // ÀÓ°è ¿µ¿ª ½ÃÀÛ
+    // ì„ê³„ ì˜ì—­ ì‹œì‘
     LockForSpinLock( &( gs_vstScheduler[ bTargetAPICID ].stSpinLock ) );    
  
-    // ÅÂ½ºÅ©¸¦ ¼öÇàÇÒ ÄÚ¾îÀÇ APIC ID¸¦ ¼³Á¤ÇÏ°í, ÇØ´ç ½ºÄÉÁÙ·¯¿¡ ÅÂ½ºÅ© »ğÀÔ
+    // íƒœìŠ¤í¬ë¥¼ ìˆ˜í–‰í•  ì½”ì–´ì˜ APIC IDë¥¼ ì„¤ì •í•˜ê³ , í•´ë‹¹ ìŠ¤ì¼€ì¤„ëŸ¬ì— íƒœìŠ¤í¬ ì‚½ì…
     pstTask->bAPICID = bTargetAPICID;
     AddTaskToReadyList( bTargetAPICID, pstTask );
     
-    // ÀÓ°è ¿µ¿ª ³¡
+    // ì„ê³„ ì˜ì—­ ë
     UnlockForSpinLock( &( gs_vstScheduler[ bTargetAPICID ].stSpinLock ) );
 }
 
 /**
- *  ÅÂ½ºÅ©¸¦ Ãß°¡ÇÒ ½ºÄÉÁÙ·¯ÀÇ ID¸¦ ¹İÈ¯
- *      ÆÄ¶ó¹ÌÅÍ·Î Àü´ŞµÈ ÅÂ½ºÅ© ÀÚ·á±¸Á¶¿¡´Â Àû¾îµµ ÇÃ·¡±×¿Í ÇÁ·Î¼¼¼­ Ä£È­µµ(Affinity) ÇÊµå°¡
- *      Ã¤¿öÁ®ÀÖ¾î¾ß ÇÔ
+ *  íƒœìŠ¤í¬ë¥¼ ì¶”ê°€í•  ìŠ¤ì¼€ì¤„ëŸ¬ì˜ IDë¥¼ ë°˜í™˜
+ *      íŒŒë¼ë¯¸í„°ë¡œ ì „ë‹¬ëœ íƒœìŠ¤í¬ ìë£Œêµ¬ì¡°ì—ëŠ” ì ì–´ë„ í”Œë˜ê·¸ì™€ í”„ë¡œì„¸ì„œ ì¹œí™”ë„(Affinity) í•„ë“œê°€
+ *      ì±„ì›Œì ¸ìˆì–´ì•¼ í•¨
  */
+static int CountCoreActiveTasks( BYTE bAPICID )
+{
+    int iTotal = 0;
+    int p;
+    for( p = 0 ; p < TASK_MAXREADYLISTCOUNT ; p++ )
+    {
+        iTotal += GetListCount( &( gs_vstScheduler[ bAPICID ].vstReadyList[ p ] ) );
+    }
+    TCB* pstRun = gs_vstScheduler[ bAPICID ].pstRunningTask;
+    if( pstRun != NULL && ( ( pstRun->qwFlags & TASK_FLAGS_IDLE ) == 0 ) )
+    {
+        iTotal++;
+    }
+    return iTotal;
+}
+
 static BYTE FindSchedulerOfMinumumTaskCount( const TCB* pstTask )
 {
-    BYTE bPriority;
     BYTE i;
     int iCurrentTaskCount;
     int iMinTaskCount;
@@ -1022,27 +1042,20 @@ static BYTE FindSchedulerOfMinumumTaskCount( const TCB* pstTask )
     int iTempTaskCount;
     int iProcessorCount;
     
-    // ÄÚ¾îÀÇ °³¼ö¸¦ È®ÀÎ
+    // ì½”ì–´ì˜ ê°œìˆ˜ë¥¼ í™•ì¸
     iProcessorCount = GetProcessorCount();
     
-    // ÄÚ¾î°¡ ÇÏ³ª¶ó¸é ÇöÀç ÄÚ¾î¿¡¼­ °è¼Ó ¼öÇà
-    if( iProcessorCount == 1 )
+    // ì½”ì–´ê°€ í•˜ë‚˜ë¼ë©´ í˜„ì¬ ì½”ì–´ì—ì„œ ê³„ì† ìˆ˜í–‰
+    if( iProcessorCount <= 1 )
     {
         return pstTask->bAPICID;
     }
     
-    // ¿ì¼± ¼øÀ§ ÃßÃâ
-    bPriority = GETPRIORITY( pstTask->qwFlags );
-
-    // ÅÂ½ºÅ©°¡ Æ÷ÇÔµÈ ½ºÄÉÁÙ·¯¿¡¼­ ÅÂ½ºÅ©¿Í °°Àº ¿ì¼± ¼øÀ§ÀÇ ÅÂ½ºÅ© ¼ö¸¦ È®ÀÎ
-    iCurrentTaskCount = GetListCount( &( gs_vstScheduler[ pstTask->bAPICID ].
-            vstReadyList[ bPriority ] ) );
-    
-    // ³ª¸ÓÁö ÄÚ¾î¿¡¼­ °°Àº ÇöÀç ÅÂ½ºÅ©¿Í °°Àº ·¹º§À» °Ë»ç
-    // ÀÚ½Å°ú ÅÂ½ºÅ©ÀÇ ¼ö°¡ Àû¾îµµ 2 ÀÌ»ó Â÷ÀÌ ³ª´Â °Í Áß¿¡¼­ °¡Àå ÅÂ½ºÅ© ¼ö°¡ ÀÛÀº
-    // ½ºÄÉÁÙ·¯ÀÇ ID¸¦ ¹İÈ¯
-    iMinTaskCount = TASK_MAXCOUNT;
+    // ì „ì²´ ìš°ì„ ìˆœìœ„ ê¸°ì¤€ í™œì„± íƒœìŠ¤í¬ ìˆ˜ë¡œ ëª¨ë“  ì½”ì–´ì— ê³ ë¥´ê²Œ ë¶€í•˜ ë¶„ì‚°
+    iCurrentTaskCount = CountCoreActiveTasks( pstTask->bAPICID );
+    iMinTaskCount = iCurrentTaskCount;
     bMinCoreIndex = pstTask->bAPICID;
+
     for( i = 0 ; i < iProcessorCount ; i++ )
     {
         if( i == pstTask->bAPICID )
@@ -1050,14 +1063,8 @@ static BYTE FindSchedulerOfMinumumTaskCount( const TCB* pstTask )
             continue;
         }
         
-        // ¸ğµç ½ºÄÉÁÙ·¯¸¦ µ¹¸é¼­ È®ÀÎ
-        iTempTaskCount = GetListCount( &( gs_vstScheduler[ i ].vstReadyList[ 
-            bPriority ] ) );
-        
-        // ÇöÀç ÄÚ¾î¿Í ÅÂ½ºÅ© ¼ö°¡ 2°³ ÀÌ»ó Â÷ÀÌ°¡ ³ª°í ÀÌÀü±îÁö ÅÂ½ºÅ© ¼ö°¡ °¡Àå ÀÛ¾Ò´ø
-        // ÄÚ¾îº¸´Ù ´õ ÀÛ´Ù¸é Á¤º¸¸¦ °»½ÅÇÔ
-        if( ( iTempTaskCount + 2 <= iCurrentTaskCount ) &&
-            ( iTempTaskCount < iMinTaskCount ) )
+        iTempTaskCount = CountCoreActiveTasks( i );
+        if( iTempTaskCount < iMinTaskCount )
         {
             bMinCoreIndex = i;
             iMinTaskCount = iTempTaskCount;
@@ -1067,8 +1074,53 @@ static BYTE FindSchedulerOfMinumumTaskCount( const TCB* pstTask )
     return bMinCoreIndex;
 }
 
+void SetProcessorHltSleepState( BYTE bAPICID, BOOL bSleeping )
+{
+    if( bAPICID < MAXPROCESSORCOUNT )
+    {
+        gs_vstScheduler[ bAPICID ].bInHltSleep = bSleeping ? 1 : 0;
+    }
+}
+
+void AccountProcessorLoadTick( BYTE bAPICID )
+{
+    if( bAPICID >= MAXPROCESSORCOUNT )
+        return;
+
+    SCHEDULER* pstSched = &( gs_vstScheduler[ bAPICID ] );
+    pstSched->qwTotalTickWindow++;
+
+    BOOL bIsIdle = FALSE;
+    if( pstSched->bInHltSleep != 0 )
+    {
+        bIsIdle = TRUE;
+    }
+    else if( pstSched->pstRunningTask != NULL &&
+             ( pstSched->pstRunningTask->qwFlags & TASK_FLAGS_IDLE ) == TASK_FLAGS_IDLE )
+    {
+        bIsIdle = TRUE;
+    }
+
+    if( bIsIdle == TRUE )
+    {
+        pstSched->qwIdleTickWindow++;
+    }
+
+    // 250ms ì°½ë§ˆë‹¤ ì •í™•í•œ ì½”ì–´ë³„ CPU ì‚¬ìš©ë¥  ê°±ì‹ 
+    if( pstSched->qwTotalTickWindow >= 250 )
+    {
+        QWORD qwBusy = ( pstSched->qwTotalTickWindow > pstSched->qwIdleTickWindow )
+            ? ( pstSched->qwTotalTickWindow - pstSched->qwIdleTickWindow ) : 0;
+        QWORD qwLoad = ( qwBusy * 100ULL ) / pstSched->qwTotalTickWindow;
+        if( qwLoad > 100 ) qwLoad = 100;
+        pstSched->qwProcessorLoad = qwLoad;
+        pstSched->qwTotalTickWindow = 0;
+        pstSched->qwIdleTickWindow = 0;
+    }
+}
+
 /**
- *  ÆÄ¶ó¹ÌÅÍ·Î Àü´ŞµÈ ÄÚ¾î¿¡ ÅÂ½ºÅ© ºÎÇÏ ºĞ»ê ±â´É »ç¿ë ¿©ºÎ¸¦ ¼³Á¤
+ *  íŒŒë¼ë¯¸í„°ë¡œ ì „ë‹¬ëœ ì½”ì–´ì— íƒœìŠ¤í¬ ë¶€í•˜ ë¶„ì‚° ê¸°ëŠ¥ ì‚¬ìš© ì—¬ë¶€ë¥¼ ì„¤ì •
  */
 void SetTaskLoadBalancing( BYTE bAPICID, BOOL bUseLoadBalancing )
 {
@@ -1076,54 +1128,54 @@ void SetTaskLoadBalancing( BYTE bAPICID, BOOL bUseLoadBalancing )
 }
 
 /**
- *  ÇÁ·Î¼¼¼­ Ä£È­µµ¸¦ º¯°æ
+ *  í”„ë¡œì„¸ì„œ ì¹œí™”ë„ë¥¼ ë³€ê²½
  */
 BOOL ChangeProcessorAffinity( QWORD qwTaskID, BYTE bAffinity )
 {
     TCB* pstTarget;
     BYTE bAPICID;
     
-    // ÅÂ½ºÅ©°¡ Æ÷ÇÔµÈ ÄÚ¾îÀÇ ·ÎÄÃ APIC ID¸¦ Ã£Àº ÈÄ, ½ºÇÉ¶ôÀ» Àá±İ
+    // íƒœìŠ¤í¬ê°€ í¬í•¨ëœ ì½”ì–´ì˜ ë¡œì»¬ APIC IDë¥¼ ì°¾ì€ í›„, ìŠ¤í•€ë½ì„ ì ê¸ˆ
     if( FindSchedulerOfTaskAndLock( qwTaskID, &bAPICID ) == FALSE )
     {
         return FALSE;
     }
     
-    // ÇöÀç ½ÇÇàÁßÀÎ ÅÂ½ºÅ©ÀÌ¸é ÇÁ·Î¼¼¼­ Ä£È­µµ¸¸ º¯°æ. ½ÇÁ¦ ÅÂ½ºÅ©°¡ ¿Å°ÜÁö´Â ½ÃÁ¡Àº
-    // ÅÂ½ºÅ© ÀüÈ¯ÀÌ ¼öÇàµÉ ¶§ÀÓ
+    // í˜„ì¬ ì‹¤í–‰ì¤‘ì¸ íƒœìŠ¤í¬ì´ë©´ í”„ë¡œì„¸ì„œ ì¹œí™”ë„ë§Œ ë³€ê²½. ì‹¤ì œ íƒœìŠ¤í¬ê°€ ì˜®ê²¨ì§€ëŠ” ì‹œì ì€
+    // íƒœìŠ¤í¬ ì „í™˜ì´ ìˆ˜í–‰ë  ë•Œì„
     pstTarget = gs_vstScheduler[ bAPICID ].pstRunningTask;
     if( pstTarget->stLink.qwID == qwTaskID )
     {
-        // ÇÁ·Î¼¼¼­ Ä£È­µµ º¯°æ
+        // í”„ë¡œì„¸ì„œ ì¹œí™”ë„ ë³€ê²½
         pstTarget->bAffinity = bAffinity;
 
-        // ÀÓ°è ¿µ¿ª ³¡
+        // ì„ê³„ ì˜ì—­ ë
         UnlockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
     }
-    // ½ÇÇàÁßÀÎ ÅÂ½ºÅ©°¡ ¾Æ´Ï¸é ÁØºñ ¸®½ºÆ®¿¡¼­ Ã£¾Æ¼­ Áï½Ã ÀÌµ¿
+    // ì‹¤í–‰ì¤‘ì¸ íƒœìŠ¤í¬ê°€ ì•„ë‹ˆë©´ ì¤€ë¹„ ë¦¬ìŠ¤íŠ¸ì—ì„œ ì°¾ì•„ì„œ ì¦‰ì‹œ ì´ë™
     else
     {
-        // ÁØºñ ¸®½ºÆ®¿¡¼­ ÅÂ½ºÅ©¸¦ Ã£Áö ¸øÇÏ¸é Á÷Á¢ ÅÂ½ºÅ©¸¦ Ã£¾Æ¼­ Ä£È­µµ¸¦ ¼³Á¤
+        // ì¤€ë¹„ ë¦¬ìŠ¤íŠ¸ì—ì„œ íƒœìŠ¤í¬ë¥¼ ì°¾ì§€ ëª»í•˜ë©´ ì§ì ‘ íƒœìŠ¤í¬ë¥¼ ì°¾ì•„ì„œ ì¹œí™”ë„ë¥¼ ì„¤ì •
         pstTarget = RemoveTaskFromReadyList( bAPICID, qwTaskID );
         if( pstTarget == NULL )
         {
             pstTarget = GetTCBInTCBPool( GETTCBOFFSET( qwTaskID ) );
             if( pstTarget != NULL )
             {
-                // ÇÁ·Î¼¼¼­ Ä£È­µµ º¯°æ
+                // í”„ë¡œì„¸ì„œ ì¹œí™”ë„ ë³€ê²½
                 pstTarget->bAffinity = bAffinity;
             }
         }
         else
         {
-            // ÇÁ·Î¼¼¼­ Ä£È­µµ º¯°æ
+            // í”„ë¡œì„¸ì„œ ì¹œí™”ë„ ë³€ê²½
             pstTarget->bAffinity = bAffinity;
         }
 
-        // ÀÓ°è ¿µ¿ª ³¡
+        // ì„ê³„ ì˜ì—­ ë
         UnlockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
         
-        // ÇÁ·Î¼¼¼­ ºÎÇÏ ºĞ»êÀ» °í·ÁÇØ¼­ ½ºÄÉÁÙ·¯¿¡ µî·Ï
+        // í”„ë¡œì„¸ì„œ ë¶€í•˜ ë¶„ì‚°ì„ ê³ ë ¤í•´ì„œ ìŠ¤ì¼€ì¤„ëŸ¬ì— ë“±ë¡
         AddTaskToSchedulerWithLoadBalancing( pstTarget );
     }
     
@@ -1131,11 +1183,11 @@ BOOL ChangeProcessorAffinity( QWORD qwTaskID, BYTE bAffinity )
 }
 
 //==============================================================================
-//  À¯ÈŞ ÅÂ½ºÅ© °ü·Ã
+//  ìœ íœ´ íƒœìŠ¤í¬ ê´€ë ¨
 //==============================================================================
 /**
- *  À¯ÈŞ ÅÂ½ºÅ©
- *      ´ë±â Å¥¿¡ »èÁ¦ ´ë±âÁßÀÎ ÅÂ½ºÅ©¸¦ Á¤¸®
+ *  ìœ íœ´ íƒœìŠ¤í¬
+ *      ëŒ€ê¸° íì— ì‚­ì œ ëŒ€ê¸°ì¤‘ì¸ íƒœìŠ¤í¬ë¥¼ ì •ë¦¬
  */
 void IdleTask( void )
 {
@@ -1148,53 +1200,31 @@ void IdleTask( void )
     BYTE bCurrentAPICID;
     BYTE bProcessAPICID;
     
-    // ÇöÀç ÄÚ¾îÀÇ ·ÎÄÃ APIC ID¸¦ È®ÀÎ
+    // í˜„ì¬ ì½”ì–´ì˜ ë¡œì»¬ APIC IDë¥¼ í™•ì¸
     bCurrentAPICID = GetAPICID();
     
-    // ÇÁ·Î¼¼¼­ »ç¿ë·® °è»êÀ» À§ÇØ ±âÁØ Á¤º¸¸¦ ÀúÀå
+    // í”„ë¡œì„¸ì„œ ì‚¬ìš©ëŸ‰ ê³„ì‚°ì„ ìœ„í•´ ê¸°ì¤€ ì •ë³´ë¥¼ ì €ì¥
     qwLastSpendTickInIdleTask = 
         gs_vstScheduler[ bCurrentAPICID ].qwSpendProcessorTimeInIdleTask;
     qwLastMeasureTickCount = GetTickCount();
     
     while( 1 )
     {
-        // ÇöÀç »óÅÂ¸¦ ÀúÀå
-        qwCurrentMeasureTickCount = GetTickCount();
-        qwCurrentSpendTickInIdleTask = 
-            gs_vstScheduler[ bCurrentAPICID ].qwSpendProcessorTimeInIdleTask;
-        
-        // ÇÁ·Î¼¼¼­ »ç¿ë·®À» °è»ê
-        // 100 - ( À¯ÈŞ ÅÂ½ºÅ©°¡ »ç¿ëÇÑ ÇÁ·Î¼¼¼­ ½Ã°£ ) * 100 / ( ½Ã½ºÅÛ ÀüÃ¼¿¡¼­ 
-        // »ç¿ëÇÑ ÇÁ·Î¼¼¼­ ½Ã°£ )
-        if( qwCurrentMeasureTickCount - qwLastMeasureTickCount == 0 )
-        {
-            gs_vstScheduler[ bCurrentAPICID ].qwProcessorLoad = 0;
-        }
-        else
-        {
-            gs_vstScheduler[ bCurrentAPICID ].qwProcessorLoad = 100 - 
-                ( qwCurrentSpendTickInIdleTask - qwLastSpendTickInIdleTask ) * 
-                100 /( qwCurrentMeasureTickCount - qwLastMeasureTickCount );
-        }
-        
-        // ÇöÀç »óÅÂ¸¦ ÀÌÀü »óÅÂ¿¡ º¸°ü
-        qwLastMeasureTickCount = qwCurrentMeasureTickCount;
-        qwLastSpendTickInIdleTask = qwCurrentSpendTickInIdleTask;
-
-        // ÇÁ·Î¼¼¼­ÀÇ ºÎÇÏ¿¡ µû¶ó ½¬°Ô ÇÔ
+        // í”„ë¡œì„¸ì„œ ë¶€í•˜ëŠ” TimerHandler -> AccountProcessorLoadTick()ì—ì„œ ì½”ì–´ë³„ë¡œ ì‹¤ì‹œê°„ ê³„ì‚°ë¨
+        // í”„ë¡œì„¸ì„œì˜ ë¶€í•˜ì— ë”°ë¼ ì‰¬ê²Œ í•¨
         HaltProcessorByLoad( bCurrentAPICID );
         
-        // ´ë±â Å¥¿¡ ´ë±âÁßÀÎ ÅÂ½ºÅ©°¡ ÀÖÀ¸¸é ÅÂ½ºÅ©¸¦ Á¾·áÇÔ
+        // ëŒ€ê¸° íì— ëŒ€ê¸°ì¤‘ì¸ íƒœìŠ¤í¬ê°€ ìˆìœ¼ë©´ íƒœìŠ¤í¬ë¥¼ ì¢…ë£Œí•¨
         if( GetListCount( &( gs_vstScheduler[ bCurrentAPICID ].stWaitList ) ) 
                 > 0 )
         {
             while( 1 )
             {
-                // ÀÓ°è ¿µ¿ª ½ÃÀÛ
+                // ì„ê³„ ì˜ì—­ ì‹œì‘
                 LockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
                 pstTask = RemoveListFromHeader( 
                     &( gs_vstScheduler[ bCurrentAPICID ].stWaitList ) );
-                // ÀÓ°è ¿µ¿ª ³¡
+                // ì„ê³„ ì˜ì—­ ë
                 UnlockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
                 
                 if( pstTask == NULL )
@@ -1204,63 +1234,63 @@ void IdleTask( void )
                 
                 if( pstTask->qwFlags & TASK_FLAGS_PROCESS )
                 {
-                    // ÇÁ·Î¼¼½º¸¦ Á¾·áÇÒ ¶§ ÀÚ½Ä ½º·¹µå°¡ Á¸ÀçÇÏ¸é ½º·¹µå¸¦ ¸ğµÎ 
-                    // Á¾·áÇÏ°í, ´Ù½Ã ÀÚ½Ä ½º·¹µå ¸®½ºÆ®¿¡ »ğÀÔ
+                    // í”„ë¡œì„¸ìŠ¤ë¥¼ ì¢…ë£Œí•  ë•Œ ìì‹ ìŠ¤ë ˆë“œê°€ ì¡´ì¬í•˜ë©´ ìŠ¤ë ˆë“œë¥¼ ëª¨ë‘ 
+                    // ì¢…ë£Œí•˜ê³ , ë‹¤ì‹œ ìì‹ ìŠ¤ë ˆë“œ ë¦¬ìŠ¤íŠ¸ì— ì‚½ì…
                     iCount = GetListCount( &( pstTask->stChildThreadList ) );
                     for( i = 0 ; i < iCount ; i++ )
                     {
-                        // ÀÓ°è ¿µ¿ª ½ÃÀÛ
+                        // ì„ê³„ ì˜ì—­ ì‹œì‘
                         LockForSpinLock( 
                             &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
-                        // ½º·¹µå ¸µÅ©ÀÇ ¾îµå·¹½º¿¡¼­ ²¨³» ½º·¹µå¸¦ Á¾·á½ÃÅ´
+                        // ìŠ¤ë ˆë“œ ë§í¬ì˜ ì–´ë“œë ˆìŠ¤ì—ì„œ êº¼ë‚´ ìŠ¤ë ˆë“œë¥¼ ì¢…ë£Œì‹œí‚´
                         pstThreadLink = ( TCB* ) RemoveListFromHeader( 
                                 &( pstTask->stChildThreadList ) );
                         if( pstThreadLink == NULL )
                         {
-                            // ÀÓ°è ¿µ¿ª ³¡
+                            // ì„ê³„ ì˜ì—­ ë
                             UnlockForSpinLock( 
                                 &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
                             break;
                         }
                         
-                        // ÀÚ½Ä ½º·¹µå ¸®½ºÆ®¿¡ ¿¬°áµÈ Á¤º¸´Â ÅÂ½ºÅ© ÀÚ·á±¸Á¶¿¡ ÀÖ´Â 
-                        // stThreadLinkÀÇ ½ÃÀÛ ¾îµå·¹½ºÀÌ¹Ç·Î, ÅÂ½ºÅ© ÀÚ·á±¸Á¶ÀÇ ½ÃÀÛ
-                        // ¾îµå·¹½º¸¦ ±¸ÇÏ·Á¸é º°µµÀÇ °è»êÀÌ ÇÊ¿äÇÔ
+                        // ìì‹ ìŠ¤ë ˆë“œ ë¦¬ìŠ¤íŠ¸ì— ì—°ê²°ëœ ì •ë³´ëŠ” íƒœìŠ¤í¬ ìë£Œêµ¬ì¡°ì— ìˆëŠ” 
+                        // stThreadLinkì˜ ì‹œì‘ ì–´ë“œë ˆìŠ¤ì´ë¯€ë¡œ, íƒœìŠ¤í¬ ìë£Œêµ¬ì¡°ì˜ ì‹œì‘
+                        // ì–´ë“œë ˆìŠ¤ë¥¼ êµ¬í•˜ë ¤ë©´ ë³„ë„ì˜ ê³„ì‚°ì´ í•„ìš”í•¨
                         pstChildThread = GETTCBFROMTHREADLINK( pstThreadLink );                        
 
-                        // ´Ù½Ã ÀÚ½Ä ½º·¹µå ¸®½ºÆ®¿¡ »ğÀÔÇÏ¿© ÇØ´ç ½º·¹µå°¡ Á¾·áµÉ ¶§
-                        // ÀÚ½Ä ½º·¹µå°¡ ÇÁ·Î¼¼½º¸¦ Ã£¾Æ ½º½º·Î ¸®½ºÆ®¿¡¼­ Á¦°ÅÇÏµµ·Ï ÇÔ
+                        // ë‹¤ì‹œ ìì‹ ìŠ¤ë ˆë“œ ë¦¬ìŠ¤íŠ¸ì— ì‚½ì…í•˜ì—¬ í•´ë‹¹ ìŠ¤ë ˆë“œê°€ ì¢…ë£Œë  ë•Œ
+                        // ìì‹ ìŠ¤ë ˆë“œê°€ í”„ë¡œì„¸ìŠ¤ë¥¼ ì°¾ì•„ ìŠ¤ìŠ¤ë¡œ ë¦¬ìŠ¤íŠ¸ì—ì„œ ì œê±°í•˜ë„ë¡ í•¨
                         AddListToTail( &( pstTask->stChildThreadList ),
                                 &( pstChildThread->stThreadLink ) );
                         qwChildThreadID = pstChildThread->stLink.qwID;
-                        // ÀÓ°è ¿µ¿ª ³¡
+                        // ì„ê³„ ì˜ì—­ ë
                         UnlockForSpinLock( 
                             &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
                         
-                        // ÀÚ½Ä ½º·¹µå¸¦ Ã£¾Æ¼­ Á¾·á
+                        // ìì‹ ìŠ¤ë ˆë“œë¥¼ ì°¾ì•„ì„œ ì¢…ë£Œ
                         EndTask( qwChildThreadID );
                     }
                     
-                    // ¾ÆÁ÷ ÀÚ½Ä ½º·¹µå°¡ ³²¾ÆÀÖ´Ù¸é ÀÚ½Ä ½º·¹µå°¡ ´Ù Á¾·áµÉ ¶§±îÁö
-                    // ±â´Ù·Á¾ß ÇÏ¹Ç·Î ´Ù½Ã ´ë±â ¸®½ºÆ®¿¡ »ğÀÔ
+                    // ì•„ì§ ìì‹ ìŠ¤ë ˆë“œê°€ ë‚¨ì•„ìˆë‹¤ë©´ ìì‹ ìŠ¤ë ˆë“œê°€ ë‹¤ ì¢…ë£Œë  ë•Œê¹Œì§€
+                    // ê¸°ë‹¤ë ¤ì•¼ í•˜ë¯€ë¡œ ë‹¤ì‹œ ëŒ€ê¸° ë¦¬ìŠ¤íŠ¸ì— ì‚½ì…
                     if( GetListCount( &( pstTask->stChildThreadList ) ) > 0 )
                     {
-                        // ÀÓ°è ¿µ¿ª ½ÃÀÛ
+                        // ì„ê³„ ì˜ì—­ ì‹œì‘
                         LockForSpinLock( 
                             &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
                         AddListToTail( 
                              &( gs_vstScheduler[ bCurrentAPICID ].stWaitList ), 
                              pstTask );
-                        // ÀÓ°è ¿µ¿ª ³¡
+                        // ì„ê³„ ì˜ì—­ ë
                         UnlockForSpinLock( 
                             &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
                         continue;
                     }
-                    // ÇÁ·Î¼¼½º¸¦ Á¾·áÇØ¾ß ÇÏ¹Ç·Î ÇÒ´ç ¹ŞÀº ¸Ş¸ğ¸® ¿µ¿ªÀ» »èÁ¦
+                    // í”„ë¡œì„¸ìŠ¤ë¥¼ ì¢…ë£Œí•´ì•¼ í•˜ë¯€ë¡œ í• ë‹¹ ë°›ì€ ë©”ëª¨ë¦¬ ì˜ì—­ì„ ì‚­ì œ
                     else
                     {
-                        // À¯Àú ·¹º§ ÇÁ·Î¼¼½º¶ó¸é ¸Ş¸ğ¸®¸¦ ÇÒ´ç ¹Ş¾ÒÀ» °ÍÀÌ¹Ç·Î ÇÒ´ç
-                        // ¹ŞÀº ¸Ş¸ğ¸®¸¦ »èÁ¦
+                        // ìœ ì € ë ˆë²¨ í”„ë¡œì„¸ìŠ¤ë¼ë©´ ë©”ëª¨ë¦¬ë¥¼ í• ë‹¹ ë°›ì•˜ì„ ê²ƒì´ë¯€ë¡œ í• ë‹¹
+                        // ë°›ì€ ë©”ëª¨ë¦¬ë¥¼ ì‚­ì œ
                         if( pstTask->qwFlags & TASK_FLAGS_USERLEVEL )
                         {
                             FreeMemory( pstTask->pvMemoryAddress );
@@ -1269,11 +1299,11 @@ void IdleTask( void )
                 }                
                 else if( pstTask->qwFlags & TASK_FLAGS_THREAD )
                 {
-                    // ½º·¹µå¶ó¸é ÇÁ·Î¼¼½ºÀÇ ÀÚ½Ä ½º·¹µå ¸®½ºÆ®¿¡¼­ Á¦°Å
+                    // ìŠ¤ë ˆë“œë¼ë©´ í”„ë¡œì„¸ìŠ¤ì˜ ìì‹ ìŠ¤ë ˆë“œ ë¦¬ìŠ¤íŠ¸ì—ì„œ ì œê±°
                     pstProcess = GetProcessByThread( pstTask );
                     if( pstProcess != NULL )
                     {
-                        // ÇÁ·Î¼¼½º ID·Î ÇÁ·Î¼¼½º°¡ ¼ÓÇÑ ½ºÄÉÁÙ·¯ÀÇ ID¸¦ Ã£°í ½ºÇÉ¶ô Àá±İ
+                        // í”„ë¡œì„¸ìŠ¤ IDë¡œ í”„ë¡œì„¸ìŠ¤ê°€ ì†í•œ ìŠ¤ì¼€ì¤„ëŸ¬ì˜ IDë¥¼ ì°¾ê³  ìŠ¤í•€ë½ ì ê¸ˆ
                         if( FindSchedulerOfTaskAndLock( pstProcess->stLink.qwID, 
                                 &bProcessAPICID ) == TRUE )
                         {
@@ -1285,14 +1315,14 @@ void IdleTask( void )
                     }
                 }
                 
-                // ¿©±â±îÁö ¿Ô´Ù¸é ÅÂ½ºÅ©°¡ Á¤»óÀûÀ¸·Î Á¾·áµÈ °ÍÀÌ¹Ç·Î, 
-                // ÅÂ½ºÅ© ÀÚ·á±¸Á¶(TCB)¿Í ½ºÅÃÀ» ¹İÈ¯
+                // ì—¬ê¸°ê¹Œì§€ ì™”ë‹¤ë©´ íƒœìŠ¤í¬ê°€ ì •ìƒì ìœ¼ë¡œ ì¢…ë£Œëœ ê²ƒì´ë¯€ë¡œ, 
+                // íƒœìŠ¤í¬ ìë£Œêµ¬ì¡°(TCB)ì™€ ìŠ¤íƒì„ ë°˜í™˜
                 qwTaskID = pstTask->stLink.qwID;
 
-                // ½ºÅÃÀ» ¹İÈ¯
+                // ìŠ¤íƒì„ ë°˜í™˜
                 FreeMemory( pstTask->pvStackAddress );
                  
-                // ÅÂ½ºÅ© ÀÚ·á±¸Á¶(TCB)¸¦ ¹İÈ¯
+                // íƒœìŠ¤í¬ ìë£Œêµ¬ì¡°(TCB)ë¥¼ ë°˜í™˜
                 FreeMemoryTCB( qwTaskID );                
  //               Printf( "IDLE: Task ID[0x%q] is completely ended.\n",
  //                       qwTaskID );
@@ -1304,7 +1334,7 @@ void IdleTask( void )
 }
 
 /**
- *  ÃøÁ¤µÈ ÇÁ·Î¼¼¼­ ºÎÇÏ¿¡ µû¶ó ÇÁ·Î¼¼¼­¸¦ ½¬°Ô ÇÔ
+ *  ì¸¡ì •ëœ í”„ë¡œì„¸ì„œ ë¶€í•˜ì— ë”°ë¼ í”„ë¡œì„¸ì„œë¥¼ ì‰¬ê²Œ í•¨
  */
 void HaltProcessorByLoad( BYTE bAPICID )
 {
@@ -1327,10 +1357,10 @@ void HaltProcessorByLoad( BYTE bAPICID )
 
 
 //==============================================================================
-//  FPU °ü·Ã
+//  FPU ê´€ë ¨
 //==============================================================================
 /**
- *  ¸¶Áö¸·À¸·Î FPU¸¦ »ç¿ëÇÑ ÅÂ½ºÅ© ID¸¦ ¹İÈ¯
+ *  ë§ˆì§€ë§‰ìœ¼ë¡œ FPUë¥¼ ì‚¬ìš©í•œ íƒœìŠ¤í¬ IDë¥¼ ë°˜í™˜
  */
 QWORD GetLastFPUUsedTaskID( BYTE bAPICID )
 {
@@ -1338,7 +1368,7 @@ QWORD GetLastFPUUsedTaskID( BYTE bAPICID )
 }
 
 /**
- *  ¸¶Áö¸·À¸·Î FPU¸¦ »ç¿ëÇÑ ÅÂ½ºÅ© ID¸¦ ¼³Á¤
+ *  ë§ˆì§€ë§‰ìœ¼ë¡œ FPUë¥¼ ì‚¬ìš©í•œ íƒœìŠ¤í¬ IDë¥¼ ì„¤ì •
  */
 void SetLastFPUUsedTaskID( BYTE bAPICID, QWORD qwTaskID )
 {

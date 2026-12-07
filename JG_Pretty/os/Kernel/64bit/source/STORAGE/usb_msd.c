@@ -2,6 +2,7 @@
 #include "../usb/usb_hc.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
+#include "../FS/vfs.h"
 
 
 static const uint32_t CSWMagicNotOK = 0x01010101;
@@ -12,6 +13,7 @@ static const uint32_t CBWMagic      = 0x43425355; // USBC
 static uint32_t showResultsRequestSense(const void* addr);
 static void     usb_bulkReset(usb_msd_t* msd);
 static void     usb_resetRecoveryMSD(usb_msd_t* msd);
+static bool     usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LBA, uint16_t TransferLength, void* dataBuffer, void* statusBuffer);
 
 
 void usb_setupMSD(usb_interface_t* interface)
@@ -75,13 +77,46 @@ void usb_setupMSD(usb_interface_t* interface)
         usb_getUnicodeStringDescriptor(interface->device, i);
     }
 
-//    testMSD(msd); // test with some SCSI commands
+    // Query device readiness and capacity via SCSI so VFS knows disk geometry
+    if (msd->endpointOutMSD && msd->endpointInMSD)
+    {
+        msd->endpointOutMSD->toggle = false;
+        msd->endpointInMSD->toggle = false;
+        char statusBuffer[13];
+        char senseBuf[18];
+        int tries;
+        for (tries = 0; tries < 3; tries++)
+        {
+            if (usb_sendSCSICommand(msd, 0x00, 0, 0, 0, statusBuffer)) // TEST UNIT READY
+                break;
+            usb_sendSCSICommand(msd, 0x03, 0, 18, senseBuf, 0); // REQUEST SENSE (clear Unit Attention)
+            Sleep(20);
+        }
+        uint32_t capacityBuffer[2];
+        MemSet(capacityBuffer, 0, sizeof(capacityBuffer));
+        if (usb_sendSCSICommand(msd, 0x25, 0, 8, capacityBuffer, 0)) // READ CAPACITY (10)
+        {
+            capacityBuffer[0] = htonl(capacityBuffer[0]);
+            capacityBuffer[1] = htonl(capacityBuffer[1]);
+            msd->disk.sectorSize = (capacityBuffer[1] != 0) ? capacityBuffer[1] : 512;
+            msd->disk.size = (((uint64_t)capacityBuffer[0]) + 1) * msd->disk.sectorSize;
+            Printf("\n[USB-MSD] Disk Ready: %u MB (%u bytes/sector)\n",
+                   (uint32_t)(msd->disk.size / (1024ULL * 1024ULL)), (uint32_t)msd->disk.sectorSize);
+        }
+    }
+
+    // Auto-mount newly attached USB hard disk into VFS immediately (hot-plug & post-init!)
+    if (VFS_IsInitialized() == TRUE)
+    {
+        VFS_RescanAll();
+        Printf("[USB-MSD] Auto-mounted USB drive into VFS (%d volumes active)\n", VFS_GetVolumeCount());
+    }
 }
 
 char buffer[515];
 void UsbReadSector2( int index )
 {
-    // ¸Ç À­ÁÙÀº µð¹ö±ë ¿ëÀ¸·Î »ç¿ëÇÏ¹Ç·Î È­¸éÀ» Áö¿î ÈÄ, ¶óÀÎ 1·Î Ä¿¼­ ÀÌµ¿
+    // ë§¨ ìœ—ì¤„ì€ ë””ë²„ê¹… ìš©ìœ¼ë¡œ ì‚¬ìš©í•˜ë¯€ë¡œ í™”ë©´ì„ ì§€ìš´ í›„, ë¼ì¸ 1ë¡œ ì»¤ì„œ ì´ë™
     //ClearScreen();
 
 	Printf("UsbReadSector Called usb_msd_count [%d]\n",index);
@@ -103,12 +138,17 @@ void UsbReadSector2( int index )
 
 void usb_destroyMSD(usb_interface_t* interface)
 {
-	Printf("usb_destroyMSD called \n");
+    Printf("usb_destroyMSD called \n");
 
-	usb_msd_t* msd = interface->data;
-//    deviceManager_destructDisk(&msd->disk);
-    interface->data = 0;
-    FreeMemory(msd);
+    usb_msd_t* msd = interface->data;
+    if (msd)
+    {
+        deviceManager_destructDisk(&msd->disk);
+        interface->data = 0;
+        FreeMemory(msd);
+        if (VFS_IsInitialized() == TRUE)
+            VFS_RescanAll();
+    }
 }
 
 // Bulk-Only Mass Storage get maximum number of Logical Units
@@ -437,15 +477,10 @@ static bool usb_sendSCSICommand_out(usb_msd_t* msd, uint8_t SCSIcommand, uint32_
 
         usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointOutMSD);
         usb_outTransaction(&transfer, false, &cbw, 31);
-        WaitUsingDirectPIT(10);
         usb_outTransaction(&transfer, false, dataBuffer, TransferLength);
-        WaitUsingDirectPIT(10);
         usb_scheduleTransfer(&transfer);
-        WaitUsingDirectPIT(10);
         usb_waitForTransfer(&transfer);
-        WaitUsingDirectPIT(10);
         usb_destructTransfer(&transfer);
-        WaitUsingDirectPIT(10);
         if (!transfer.success)
             return false;
     }
@@ -472,13 +507,9 @@ static bool usb_sendSCSICommand_out(usb_msd_t* msd, uint8_t SCSIcommand, uint32_
 
     usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointInMSD);
     usb_inTransaction(&transfer, false, statusBuffer, 13);
-    WaitUsingDirectPIT(10);
     usb_scheduleTransfer(&transfer);
-    WaitUsingDirectPIT(10);
     usb_waitForTransfer(&transfer);
-    WaitUsingDirectPIT(10);
     usb_destructTransfer(&transfer);
-    WaitUsingDirectPIT(10);
     return transfer.success;
 }
 
@@ -715,28 +746,48 @@ BOOL InitializeUSBHDD( DWORD dwTotalSectorCount )
 
 FS_ERROR usb_readSectors(uint32_t sector, void* buffer, uint32_t count, disk_t* device)
 {
-  #ifdef _USB_FUNCTION_DIAGNOSIS_
-    Printf("\n\n>SCSI: read sector: %u", sector);
-  #endif
+    if (!device || !device->data || !buffer || count == 0)
+        return CE_BAD_SECTOR_READ;
 
     usb_msd_t* msd = device->data;
+    uint32_t secSize = (device->sectorSize != 0) ? (uint32_t)device->sectorSize : 512;
+    uint8_t* p = (uint8_t*)buffer;
+    uint32_t remain = count;
+    uint32_t curLba = sector;
 
-    if (usb_sendSCSICommand(msd, 0x28 /*SCSI opcode*/, sector /*LBA*/, count*device->sectorSize /*Bytes In*/, buffer, 0))
-        return CE_GOOD;
-    return CE_BAD_SECTOR_READ;
+    while (remain > 0)
+    {
+        uint32_t chunk = (remain > 8) ? 8 : remain;
+        if (!usb_sendSCSICommand(msd, 0x28, curLba, (uint16_t)(chunk * secSize), p, 0))
+            return CE_BAD_SECTOR_READ;
+        p += chunk * secSize;
+        curLba += chunk;
+        remain -= chunk;
+    }
+    return CE_GOOD;
 }
 
 FS_ERROR usb_writeSectors(uint32_t sector, const void* buffer, uint32_t count, disk_t* device)
 {
-  #ifdef _USB_FUNCTION_DIAGNOSIS_
-    Printf("\n\n>>> SCSI: write sector: %u", sector);
-  #endif
+    if (!device || !device->data || !buffer || count == 0)
+        return CE_WRITE_ERROR;
 
     usb_msd_t* msd = device->data;
+    uint32_t secSize = (device->sectorSize != 0) ? (uint32_t)device->sectorSize : 512;
+    const uint8_t* p = (const uint8_t*)buffer;
+    uint32_t remain = count;
+    uint32_t curLba = sector;
 
-    if (usb_sendSCSICommand_out(msd, 0x2A /*SCSI opcode*/, sector /*LBA*/, count * device->sectorSize /*Bytes Out*/, buffer, 0))
-        return CE_GOOD;
-    return CE_WRITE_ERROR;
+    while (remain > 0)
+    {
+        uint32_t chunk = (remain > 8) ? 8 : remain;
+        if (!usb_sendSCSICommand_out(msd, 0x2A, curLba, (uint16_t)(chunk * secSize), p, 0))
+            return CE_WRITE_ERROR;
+        p += chunk * secSize;
+        curLba += chunk;
+        remain -= chunk;
+    }
+    return CE_GOOD;
 }
 
 static void usb_resetRecoveryMSD(usb_msd_t* msd)

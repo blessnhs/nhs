@@ -19,7 +19,24 @@ static inline uint32_t sysInLong( unsigned short port ){
     return ret;
 }
 
+typedef struct
+{
+	HBA_PORT* port;
+	HBA_MEM*  abar;
+	int       portNo;
+	QWORD     totalSectors;
+	char      model[41];
+} AHCI_DRIVE_INFO;
+
+static AHCI_DRIVE_INFO g_ahciDrives[AHCI_MAX_DRIVES];
+static int g_ahciDriveCount = 0;
+
 HBA_MEM *gabar;
+
+void probe_port(HBA_MEM *abar);
+void identify_port(HBA_MEM *abar, HBA_PORT *port, int portno);
+void start_cmd(HBA_PORT *port);
+void stop_cmd(HBA_PORT *port);
 
 unsigned long ReadWord (unsigned short bus, unsigned short slot,unsigned short func, unsigned short offset){
     uint32_t address;
@@ -38,12 +55,19 @@ unsigned long ReadWord (unsigned short bus, unsigned short slot,unsigned short f
 
 QWORD ahca_installDevice(pciDev_t* device)
 {
-	Printf("\nBUS[%d],DEVICE[%d],VENDOR[%d],DEVICE[%d]",device->bus,device->device,device->vendorID,device->deviceID);
-	Printf("\nRead_Address Bar 5=[%x]",ReadWord(device->bus,device->device,0,(0x24|0x0)));
-	Printf("\nRead_Address=[%x]",ReadWord(device->bus,device->device,0,(0x3c|0x0))& 0x000000000000ff00 );
-	QWORD bar = ReadWord(device->bus,device->device,0,(0x24|0x0));
+	uint16_t cmd = pci_configRead(device, PCI_COMMAND, 2);
+	pci_configWrite_word(device, PCI_COMMAND, cmd | PCI_CMD_MMIO | PCI_CMD_BUSMASTER);
 
-	probe_port((HBA_MEM *)(QWORD)bar);
+	QWORD bar = ReadWord(device->bus, device->device, device->func, 0x24) & ~0xFULL;
+	if (bar == 0 && device->bar[5].baseAddress != 0)
+		bar = device->bar[5].baseAddress;
+
+	if (bar != 0)
+	{
+		gabar = (HBA_MEM*)bar;
+		probe_port((HBA_MEM*)bar);
+	}
+	return bar;
 }
 
 // Check device type
@@ -74,79 +98,58 @@ int check_type(HBA_PORT *port)
 
 void probe_port(HBA_MEM *abar)
 {
-	// Search disk in impelemented ports
+	// Search disks across ALL implemented SATA ports (do not stop after port 0)
 	uint32_t pi = abar->pi;
 	int i = 0;
-	while (i<32)
+	while (i < 32)
 	{
 		if (pi & 1)
 		{
 			int dt = check_type(&abar->ports[i]);
 			if (dt == AHCI_DEV_SATA)
 			{
-
 				gabar = abar;
-				Printf("SATA drive found at port %d\n", i);
-				port_rebase(abar->ports, i);
-
-				identify();
-
-				return ;
-
-			}
-			else if (dt == AHCI_DEV_SATAPI)
-			{
-				Printf("SATAPI drive found at port %d\n", i);
-			}
-			else if (dt == AHCI_DEV_SEMB)
-			{
-				Printf("SEMB drive found at port %d\n", i);
-			}
-			else if (dt == AHCI_DEV_PM)
-			{
-				Printf("PM drive found at port %d\n", i);
-			}
-			else
-			{
-				Printf("No drive found at port %d\n", i);
+				port_rebase(&abar->ports[i], i);
+				identify_port(abar, &abar->ports[i], i);
 			}
 		}
 
 		pi >>= 1;
-		i ++;
+		i++;
 	}
 }
 
 void port_rebase(HBA_PORT *port, int portno)
 {
-	//stop_cmd(port);	// Stop command engine
+	stop_cmd(port);	// Stop command engine before rebasing DMA pointers
 
-	// Command list offset: 1K*portno
-	// Command list entry size = 32
-	// Command list entry maxim count = 32
-	// Command list maxim size = 32*32 = 1K per port
-	port->clb = AHCI_BASE + (portno<<10);
-	port->clbu = 0;
-	memset((void*)(port->clb), 0, 1024);
+	// Dynamically allocate 16KB aligned DMA memory per port (1KB CLB + 256B FB + 8KB CTBA)
+	// Avoids overwriting Kernel64 memory at hardcoded 0x400000
+	BYTE* pbRaw = (BYTE*)AllocateMemory(16 * 1024);
+	QWORD qwBase = ((QWORD)pbRaw + 0x3FFULL) & ~0x3FFULL;
 
-	// FIS offset: 32K+256*portno
-	// FIS entry size = 256 bytes per port
-	port->fb = AHCI_BASE + (32<<10) + (portno<<8);
-	port->fbu = 0;
-	memset((void*)(port->fb), 0, 256);
+	// Command list offset: 1K aligned (32 entries * 32 bytes = 1KB)
+	port->clb = (DWORD)(qwBase & 0xFFFFFFFFULL);
+	port->clbu = (DWORD)(qwBase >> 32);
+	memset((void*)qwBase, 0, 1024);
 
-	// Command table offset: 40K + 8K*portno
-	// Command table size = 256*32 = 8K per port
-	HBA_CMD_HEADER *cmdheader = (HBA_CMD_HEADER*)(port->clb);
+	// FIS offset: 256B aligned at +1KB
+	QWORD qwFB = qwBase + 1024;
+	port->fb = (DWORD)(qwFB & 0xFFFFFFFFULL);
+	port->fbu = (DWORD)(qwFB >> 32);
+	memset((void*)qwFB, 0, 256);
+
+	// Command table offset: 256B aligned at +2KB (32 entries * 256 bytes = 8KB)
+	QWORD qwCTBase = qwBase + 2048;
+	HBA_CMD_HEADER *cmdheader = (HBA_CMD_HEADER*)qwBase;
 	int i;
 	for (i=0; i<32; i++)
 	{
+		QWORD qwCT = qwCTBase + ((QWORD)i << 8);
 		cmdheader[i].prdtl = 8;	// 8 prdt entries per command table
-					// 256 bytes per command table, 64+16+48+16*8
-		// Command table offset: 40K + 8K*portno + cmdheader_index*256
-		cmdheader[i].ctba = AHCI_BASE + (40<<10) + (portno<<13) + (i<<8);
-		cmdheader[i].ctbau = 0;
-		memset((void*)cmdheader[i].ctba, 0, 256);
+		cmdheader[i].ctba = (DWORD)(qwCT & 0xFFFFFFFFULL);
+		cmdheader[i].ctbau = (DWORD)(qwCT >> 32);
+		memset((void*)qwCT, 0, 256);
 	}
 
 	start_cmd(port);	// Start command engine
@@ -223,52 +226,144 @@ void attach_ahci_disk(QWORD size)
 
 }
 
-void identify(HBA_PORT *port)
+void identify_port(HBA_MEM *abar, HBA_PORT *port, int portno)
 {
-	char buf[1024 * 16];
-	memset(buf,0,sizeof(buf));
+	BYTE *buf = (BYTE*)AllocateMemory(1024);
+	if (!buf)
+		return;
+	memset(buf, 0, 1024);
 
-	HBA_CMD_HEADER *cmdhead = (HBA_CMD_HEADER*)(port->clb);
-	cmdhead-> cfl = sizeof (FIS_REG_H2D) / 4;
-	cmdhead-> w = 0;
-	cmdhead-> prdtl = 1;
-	cmdhead-> p = 1;
+	port->is = (uint32_t)-1;
+	HBA_CMD_HEADER *cmdhead = (HBA_CMD_HEADER*)(((QWORD)port->clbu << 32) | port->clb);
+	cmdhead->cfl = sizeof(FIS_REG_H2D) / 4;
+	cmdhead->w = 0;
+	cmdhead->prdtl = 1;
+	cmdhead->p = 1;
 
-	HBA_CMD_TBL * cmdtbl = (HBA_CMD_TBL*)(cmdhead->ctba);
-	memset (cmdtbl, 0, sizeof (HBA_CMD_TBL));
+	HBA_CMD_TBL *cmdtbl = (HBA_CMD_TBL*)(((QWORD)cmdhead->ctbau << 32) | cmdhead->ctba);
+	memset(cmdtbl, 0, sizeof(HBA_CMD_TBL));
 
-	cmdtbl-> prdt_entry [0] .dba = buf;
-	cmdtbl-> prdt_entry [0] .dbc = 511;
-	cmdtbl-> prdt_entry [0] .i = 1;
+	QWORD qwBuf = (QWORD)buf;
+	cmdtbl->prdt_entry[0].dba = (DWORD)(qwBuf & 0xFFFFFFFFULL);
+	cmdtbl->prdt_entry[0].dbau = (DWORD)(qwBuf >> 32);
+	cmdtbl->prdt_entry[0].dbc = 511;
+	cmdtbl->prdt_entry[0].i = 1;
 
-	FIS_REG_H2D * cmdfis = (FIS_REG_H2D *) cmdtbl-> cfis;
-	cmdfis-> fis_type = FIS_TYPE_REG_H2D;
-	cmdfis-> c = 1;
-	cmdfis-> command = ATA_CMD_IDENTIFY;
+	FIS_REG_H2D *cmdfis = (FIS_REG_H2D*)cmdtbl->cfis;
+	cmdfis->fis_type = FIS_TYPE_REG_H2D;
+	cmdfis->c = 1;
+	cmdfis->command = ATA_CMD_IDENTIFY;
+
+	int spin = 0;
+	while ((port->tfd & (ATA_DEV_BUSY | ATA_DEV_DRQ)) && spin < 1000000)
+		spin++;
 
 	port->ci = 1;
 
-	while (1)
+	spin = 0;
+	while ((port->ci & 1) != 0 && spin < 5000000)
 	{
-	     if ((port-> ci & 1) == 0)
-	     {
-	            break;
-	     };
+		if (port->is & HBA_PxIS_TFES)
+			break;
+		spin++;
+	}
 
-	};
+	QWORD lba48 = *((QWORD*)(buf + ATA_IDENT_MAX_LBA_EXT));
+	DWORD lba28 = *((DWORD*)(buf + 120));
+	QWORD sectors = (lba48 != 0) ? lba48 : (QWORD)lba28;
 
-	QWORD size = * ((QWORD *) ((char *) buf + ATA_IDENT_MAX_LBA_EXT));
+	if (g_ahciDriveCount < AHCI_MAX_DRIVES && sectors > 0)
+	{
+		AHCI_DRIVE_INFO *info = &g_ahciDrives[g_ahciDriveCount];
+		info->port = port;
+		info->abar = abar;
+		info->portNo = portno;
+		info->totalSectors = sectors;
 
-	QWORD GigaSize = (size * 512) / 1024 / 1024 / 1024;
+		// ATA IDENTIFY model string: words 27..46 (byte offset 54, 40 bytes, byte-swapped)
+		int k;
+		for (k = 0; k < 40; k += 2)
+		{
+			info->model[k]     = (char)buf[54 + k + 1];
+			info->model[k + 1] = (char)buf[54 + k];
+		}
+		info->model[40] = '\0';
+		for (k = 39; k >= 0 && info->model[k] == ' '; k--)
+			info->model[k] = '\0';
 
-	Printf("\n[Total Sector Count : %q\t  %d GigaByte]\n", size, GigaSize);
+		g_ahciDriveCount++;
+	}
 
-	attach_ahci_disk(size * 512);
+	attach_ahci_disk(sectors * 512);
+	FreeMemory(buf);
+}
 
-    fl_init();
-    fl_attach_media(ahci_diskio_read,ahci_diskio_write);
+void identify(HBA_PORT *port)
+{
+	identify_port(gabar, port, 0);
+}
 
+int ahci_getDriveCount(void)
+{
+	return g_ahciDriveCount;
+}
 
+QWORD ahci_getDriveSectorCount(int idx)
+{
+	if (idx < 0 || idx >= g_ahciDriveCount)
+		return 0;
+	return g_ahciDrives[idx].totalSectors;
+}
+
+const char* ahci_getDriveModel(int idx)
+{
+	if (idx < 0 || idx >= g_ahciDriveCount)
+		return "";
+	return g_ahciDrives[idx].model;
+}
+
+BOOL ahci_readSectors(int idx, QWORD lba, DWORD count, void* buf)
+{
+	if (idx < 0 || idx >= g_ahciDriveCount || !buf || count == 0)
+		return FALSE;
+	HBA_PORT *port = g_ahciDrives[idx].port;
+	gabar = g_ahciDrives[idx].abar;
+
+	BYTE *p = (BYTE*)buf;
+	DWORD remain = count;
+	QWORD curLba = lba;
+	while (remain > 0)
+	{
+		DWORD chunk = (remain > 16) ? 16 : remain;
+		if (!ahci_read(port, curLba, chunk, (QWORD*)p))
+			return FALSE;
+		p += chunk * 512;
+		curLba += chunk;
+		remain -= chunk;
+	}
+	return TRUE;
+}
+
+BOOL ahci_writeSectors(int idx, QWORD lba, DWORD count, const void* buf)
+{
+	if (idx < 0 || idx >= g_ahciDriveCount || !buf || count == 0)
+		return FALSE;
+	HBA_PORT *port = g_ahciDrives[idx].port;
+	gabar = g_ahciDrives[idx].abar;
+
+	const BYTE *p = (const BYTE*)buf;
+	DWORD remain = count;
+	QWORD curLba = lba;
+	while (remain > 0)
+	{
+		DWORD chunk = (remain > 16) ? 16 : remain;
+		if (!ahci_write(port, curLba, chunk, (QWORD)p))
+			return FALSE;
+		p += chunk * 512;
+		curLba += chunk;
+		remain -= chunk;
+	}
+	return TRUE;
 }
 
 bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
@@ -279,29 +374,33 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
 	if (slot == -1)
 		return false;
 
-	HBA_CMD_HEADER *cmdheader = (HBA_CMD_HEADER*)port->clb;
+	HBA_CMD_HEADER *cmdheader = (HBA_CMD_HEADER*)(((QWORD)port->clbu << 32) | port->clb);
 	cmdheader += slot;
 	cmdheader->cfl = sizeof(FIS_REG_H2D)/sizeof(uint32_t);	// Command FIS size
 	cmdheader->w = 0;		// Read from device
 	cmdheader->prdtl = (uint16_t)((count-1)>>4) + 1;	// PRDT entries count
 
-	HBA_CMD_TBL *cmdtbl = (HBA_CMD_TBL*)(cmdheader->ctba);
+	HBA_CMD_TBL *cmdtbl = (HBA_CMD_TBL*)(((QWORD)cmdheader->ctbau << 32) | cmdheader->ctba);
 	memset(cmdtbl, 0, sizeof(HBA_CMD_TBL) +
  		(cmdheader->prdtl-1)*sizeof(HBA_PRDT_ENTRY));
 
+	QWORD qwRemain = count;
+	QWORD qwBufAddr = (QWORD)buf;
 	int i=0;
 	// 8K bytes (16 sectors) per PRDT
 	for (i=0; i<cmdheader->prdtl-1; i++)
 	{
-		cmdtbl->prdt_entry[i].dba = (uint32_t) buf;
-		cmdtbl->prdt_entry[i].dbc = 8*1024-1;	// 8K bytes (this value should always be set to 1 less than the actual value)
+		cmdtbl->prdt_entry[i].dba = (DWORD)(qwBufAddr & 0xFFFFFFFFULL);
+		cmdtbl->prdt_entry[i].dbau = (DWORD)(qwBufAddr >> 32);
+		cmdtbl->prdt_entry[i].dbc = 8*1024-1;	// 8K bytes (0-based)
 		cmdtbl->prdt_entry[i].i = 1;
-		buf += 4*1024;	// 4K words
-		count -= 16;	// 16 sectors
+		qwBufAddr += 8*1024;	// 8K bytes
+		qwRemain -= 16;	// 16 sectors
 	}
 	// Last entry
-	cmdtbl->prdt_entry[i].dba = (uint32_t) buf;
-	cmdtbl->prdt_entry[i].dbc = (count<<9)-1;	// 512 bytes per sector
+	cmdtbl->prdt_entry[i].dba = (DWORD)(qwBufAddr & 0xFFFFFFFFULL);
+	cmdtbl->prdt_entry[i].dbau = (DWORD)(qwBufAddr >> 32);
+	cmdtbl->prdt_entry[i].dbc = (DWORD)((qwRemain<<9)-1);	// 512 bytes per sector
 	cmdtbl->prdt_entry[i].i = 1;
 
 	// Setup command
@@ -371,37 +470,33 @@ int ahci_write(HBA_PORT *port, QWORD startl, QWORD count, QWORD buf)
         	Printf(" cant found cmdslot %d\n",port);
         	return 0;
         }
-        uint64_t addr = 0;
-     //   print("\n clb %x clbu %x", port->clb, port->clbu);
-        addr = (((addr | port->clbu) << 32) | port->clb);
-        HBA_CMD_HEADER *cmdheader = (HBA_CMD_HEADER*)port->clb;
+        uint64_t addr = (((uint64_t)port->clbu << 32) | port->clb);
+        HBA_CMD_HEADER *cmdheader = (HBA_CMD_HEADER*)addr;
 
-        //HBA_CMD_HEADER *cmdheader = (HBA_CMD_HEADER*)(port->clb);
         cmdheader += slot;
         cmdheader->cfl = sizeof(FIS_REG_H2D)/sizeof(DWORD);     // Command FIS size
-        cmdheader->w = 1;               // Read from device
-        cmdheader->c = 1;               // Read from device
-        cmdheader->p = 1;               // Read from device
+        cmdheader->w = 1;               // Write to device
+        cmdheader->c = 1;
+        cmdheader->p = 1;
         // 8K bytes (16 sectors) per PRDT
         cmdheader->prdtl = (WORD)((count-1)>>4) + 1;    // PRDT entries count
 
-        addr=0;
-        addr=(((addr | cmdheader->ctbau)<<32)|cmdheader->ctba);
+        addr = (((uint64_t)cmdheader->ctbau << 32) | cmdheader->ctba);
         HBA_CMD_TBL *cmdtbl = (HBA_CMD_TBL*)(addr);
-
-        //memset(cmdtbl, 0, sizeof(HBA_CMD_TBL) + (cmdheader->prdtl-1)*sizeof(HBA_PRDT_ENTRY));
+        memset(cmdtbl, 0, sizeof(HBA_CMD_TBL) + (cmdheader->prdtl - 1) * sizeof(HBA_PRDT_ENTRY));
+        QWORD qwRemain = count;
+        QWORD qwBufAddr = buf;
         int i = 0;
-    //    print("[PRDTL][%d]", cmdheader->prdtl);
         // 8K bytes (16 sectors) per PRDT
         for (i=0; i<cmdheader->prdtl-1; i++)
         {
-               cmdtbl->prdt_entry[i].dba = (DWORD)(buf & 0xFFFFFFFF);
-               cmdtbl->prdt_entry[i].dbau = (DWORD)((buf << 32) & 0xFFFFFFFF);
+               cmdtbl->prdt_entry[i].dba = (DWORD)(qwBufAddr & 0xFFFFFFFFULL);
+               cmdtbl->prdt_entry[i].dbau = (DWORD)(qwBufAddr >> 32);
                cmdtbl->prdt_entry[i].dbc = 8*1024-1;     // 8K bytes
                cmdtbl->prdt_entry[i].i = 0;
-               buf += 4*1024;  // 4K words
-               count -= 16;    // 16 sectors
-       }
+               qwBufAddr += 8*1024;  // 8K bytes
+               qwRemain -= 16;       // 16 sectors
+        }
         /**If the final Data FIS transfer in a command is for an odd number of 16-bit words, the transmitter�뜝�릯
 Transport layer is responsible for padding the final Dword of a FIS with zeros. If the HBA receives one
 more word than is indicated in the PRD table due to this padding requirement, the HBA shall not signal
@@ -411,9 +506,9 @@ number of words specified in the PRD table, ignoring any additional padding.**/
 
         // Last entry
 
-        cmdtbl->prdt_entry[i].dba = (DWORD)(buf & 0xFFFFFFFF);
-        cmdtbl->prdt_entry[i].dbau = (DWORD)((buf << 32) & 0xFFFFFFFF);
-        cmdtbl->prdt_entry[i].dbc = count << 9 ;   // 512 bytes per sector
+        cmdtbl->prdt_entry[i].dba = (DWORD)(qwBufAddr & 0xFFFFFFFFULL);
+        cmdtbl->prdt_entry[i].dbau = (DWORD)(qwBufAddr >> 32);
+        cmdtbl->prdt_entry[i].dbc = (DWORD)((qwRemain << 9) - 1);   // 512 bytes per sector (0-based)
         cmdtbl->prdt_entry[i].i = 0;
 
 
@@ -434,9 +529,9 @@ number of words specified in the PRD table, ignoring any additional padding.**/
         cmdfis->lba5 = (BYTE)(startl>>40);
 
         cmdfis->countl = count & 0xff;
-        cmdfis->counth = count>>8;
+        cmdfis->counth = (count>>8) & 0xff;
 
-        port->ci = 1;    // Issue command
+        port->ci = (1U << slot);    // Issue command on allocated slot
         // Wait for completion
         while (1)
         {

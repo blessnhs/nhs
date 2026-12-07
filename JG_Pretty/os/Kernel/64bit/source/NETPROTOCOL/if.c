@@ -1,55 +1,26 @@
-/*
- *  ZeX/OS
- *  Copyright (C) 2008  Tomas 'ZeXx86' Jedrzejek (zexx86@zexos.org)
- *  Copyright (C) 2009  Tomas 'ZeXx86' Jedrzejek (zexx86@zexos.org)
- *
- *  This program is free software: you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation, either version 3 of the License, or
- *  (at your option) any later version.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
- *
- *  You should have received a copy of the GNU General Public License
- *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
- */
-
-
 #include "eth.h"
 #include "net.h"
 #include "if.h"
 #include "ip.h"
-#include "tun.h"
-#include "../time.h"
+#include "arp.h"
+#include "ndp.h"
 #include "../DynamicMemory.h"
-#include "../utility.h"
+#include "../Utility.h"
+#include "../console.h"
 
 netif_t netif_list;
+static net_port netif_port = 49152;
 
-static net_port net_port_curr;
-
-#define DEFAULT_IP_ADDRESS	NET_IPV4_TO_ADDR (192,168,0,50)
-#define DEFAULT_GW_ADDRESS	NET_IPV4_TO_ADDR (192,168,0,1)
-
-/* type of the address config in text form */
-static char *if_cfg_type[] = { "Static", "DHCP", "Advert" };
-
+/* Find interface by device name (e.g. "eth0") */
 netif_t *netif_findbyname (char *name)
 {
+	if (!name)
+		return 0;
+
 	netif_t *netif;
-	for (netif = netif_list.next; netif != &netif_list; netif = netif->next)
-	{
-		if(netif == 0)
-		{
-			continue;
-		}
-
-		if (!strcmp (netif->dev->name, name))
+	for (netif = netif_list.next; netif != &netif_list; netif = netif->next) {
+		if (netif->dev && netif->dev->name && !strcmp (netif->dev->name, name))
 			return netif;
-
 	}
 
 	return 0;
@@ -62,7 +33,15 @@ unsigned netif_ip_addr (netif_t *netif, net_ipv4 ip, unsigned char cfg)
 
 	netif->ip = ip;
 	netif->cfg = cfg;
+	return 1;
+}
 
+unsigned netif_mask_addr (netif_t *netif, net_ipv4 mask)
+{
+	if (!netif)
+		return 0;
+
+	netif->netmask = mask;
 	return 1;
 }
 
@@ -73,7 +52,15 @@ unsigned netif_ipv6_addr (netif_t *netif, net_ipv6 ip, unsigned char cfg)
 
 	memcpy (netif->ipv6, ip, sizeof (net_ipv6));
 	netif->cfgv6 = cfg;
+	return 1;
+}
 
+unsigned netif_ipv6_ll_addr (netif_t *netif, net_ipv6 ip)
+{
+	if (!netif)
+		return 0;
+
+	memcpy (netif->ipv6_ll, ip, sizeof (net_ipv6));
 	return 1;
 }
 
@@ -83,7 +70,6 @@ unsigned netif_gw_addr (netif_t *netif, net_ipv4 gw)
 		return 0;
 
 	netif->gw = gw;
-
 	return 1;
 }
 
@@ -93,48 +79,52 @@ unsigned netif_gwv6_addr (netif_t *netif, net_ipv6 gw)
 		return 0;
 
 	memcpy (netif->gwv6, gw, sizeof (net_ipv6));
-
 	return 1;
 }
 
+/* Generate IEEE EUI-64 interface identifier from 6-byte MAC address */
+static void netif_make_eui64 (const mac_addr_t mac, unsigned short prefix0,
+	unsigned short prefix1, unsigned short prefix2, unsigned short prefix3, net_ipv6 out)
+{
+	unsigned short id4 = (unsigned short) ((((unsigned short) (mac[0] ^ 0x02)) << 8) | mac[1]);
+	unsigned short id5 = (unsigned short) ((((unsigned short) mac[2]) << 8) | 0xff);
+	unsigned short id6 = (unsigned short) ((0xfe << 8) | mac[3]);
+	unsigned short id7 = (unsigned short) ((((unsigned short) mac[4]) << 8) | mac[5]);
+
+	NET_IPV6_TO_ADDR (out, prefix0, prefix1, prefix2, prefix3, id4, id5, id6, id7);
+}
+
+/* Create new network interface */
 netif_t *netif_create (struct netdev_t *dev)
 {
 	if (!dev)
-	{
-		Printf("netif_create !dev fail \n");
 		return 0;
-	}
 
-	netif_t *netif;
-
-	/* alloc and init context */
-	netif = (netif_t *) NEW (sizeof (netif_t));
-
+	netif_t *netif = (netif_t *) NEW (sizeof (netif_t));
 	if (!netif)
-	{
-		Printf("netif_create !netif fail \n");
 		return 0;
-	}
 
+	memset (netif, 0, sizeof (netif_t));
 	netif->dev = dev;
 
-	if (!dev->dev_addr)
-	{
-		Printf("netif_create !dev_addr fail \n");
-		return 0;
-	}
+	/* Default IPv4 configuration (updated via DHCP) */
+	netif_ip_addr (netif, NET_IPV4_TO_ADDR (10, 0, 2, 15), IF_CFG_TYPE_STATIC);
+	netif_mask_addr (netif, NET_IPV4_TO_ADDR (255, 255, 255, 0));
+	netif_gw_addr (netif, NET_IPV4_TO_ADDR (10, 0, 2, 2));
 
-	netif_ip_addr (netif, DEFAULT_IP_ADDRESS, IF_CFG_TYPE_STATIC);
-	netif_gw_addr (netif, DEFAULT_GW_ADDRESS);
+	/* Auto-generate EUI-64 Link-Local IPv6 (fe80::...) from MAC */
+	net_ipv6 ll;
+	netif_make_eui64 (dev->dev_addr, 0xfe80, 0, 0, 0, ll);
+	netif_ipv6_ll_addr (netif, ll);
 
-	net_ipv6 ipv6;
-	NET_IPV6_TO_ADDR (ipv6, 0xfc00, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x10);
-	netif_ipv6_addr (netif, ipv6, IF_CFG_TYPE_STATIC);
+	/* Default SLAAC-compatible IPv6 fallback (updated automatically by Router Advertisement) */
+	net_ipv6 ipv6_def, gwv6_def;
+	netif_make_eui64 (dev->dev_addr, 0xfec0, 0, 0, 0, ipv6_def);
+	NET_IPV6_TO_ADDR (gwv6_def, 0xfec0, 0, 0, 0, 0, 0, 0, 0x0002);
+	netif_ipv6_addr (netif, ipv6_def, IF_CFG_TYPE_STATIC);
+	netif_gwv6_addr (netif, gwv6_def);
 
-	NET_IPV6_TO_ADDR (ipv6, 0xfc00, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x1);
-	netif_gwv6_addr (netif, ipv6);
-
-	/* add into list */
+	/* Add into interface list */
 	netif->next = &netif_list;
 	netif->prev = netif_list.prev;
 	netif->prev->next = netif;
@@ -143,40 +133,65 @@ netif_t *netif_create (struct netdev_t *dev)
 	return netif;
 }
 
-net_port netif_port_get ()
+static void print_hex2 (unsigned char v)
 {
-	return net_port_curr ++;
+	static const char hex[] = "0123456789abcdef";
+	char buf[3];
+	buf[0] = hex[(v >> 4) & 0xf];
+	buf[1] = hex[v & 0xf];
+	buf[2] = '\0';
+	Printf ("%s", buf);
 }
 
 void iflist_display ()
 {
 	netif_t *netif;
+	char ipv4_str[20];
+	char mask_str[20];
+	char gw4_str[20];
+	char ipv6_str[48];
+	char ipv6ll_str[48];
+	char gw6_str[48];
+
 	for (netif = netif_list.next; netif != &netif_list; netif = netif->next) {
-		if (!netif)
+		if (!netif->dev)
 			continue;
 
-		Printf ("if: %s - MAC addr: %x:%x:%x:%x:%x:%x\n\tRx bytes: %lu\tTx bytes: %d\n", netif->dev->name,
-		netif->dev->dev_addr[0], netif->dev->dev_addr[1], netif->dev->dev_addr[2],
-		netif->dev->dev_addr[3], netif->dev->dev_addr[4], netif->dev->dev_addr[5],
-		netif->dev->info_rx, netif->dev->info_tx);
-		Printf ("\tEthernet I/O base:\t0x%x\n", netif->dev->base_addr);
-		Printf ("\tEthernet IP address:\t"); net_proto_ip_print (netif->ip); Printf (" /%s", if_cfg_type[netif->cfg]);
-		Printf ("\n\t\t\t\t"); net_proto_ipv6_print (netif->ipv6); Printf (" /%s", if_cfg_type[netif->cfgv6]);
-		Printf ("\n\tGateway IP address:\t"); net_proto_ip_print (netif->gw);
-		Printf ("\n\t\t\t\t"); net_proto_ipv6_print (netif->gwv6);
-		Printf ("\nName : %s",netif->dev->name);
-		if (tun6_addr_get ()) {
-			Printf ("\n\tTunnel IP address:\t::"); net_proto_ip_print (tun6_addr_get ());
+		Printf ("%s\tLink encap: Ethernet  HWaddr ", netif->dev->name);
+		for (int m = 0; m < 6; m++) {
+			print_hex2 (netif->dev->dev_addr[m]);
+			if (m < 5)
+				Printf (":");
 		}
-
 		Printf ("\n");
+
+		net_proto_ip_convert2 (netif->ip, ipv4_str);
+		net_proto_ip_convert2 (netif->netmask, mask_str);
+		net_proto_ip_convert2 (netif->gw, gw4_str);
+		Printf ("\tinet addr: %s  Mask: %s  GW: %s (%s)\n",
+			ipv4_str, mask_str, gw4_str,
+			netif->cfg == IF_CFG_TYPE_DHCP ? "DHCP" : "Static");
+
+		net_proto_ipv6_format (netif->ipv6, ipv6_str, sizeof (ipv6_str));
+		net_proto_ipv6_format (netif->ipv6_ll, ipv6ll_str, sizeof (ipv6ll_str));
+		net_proto_ipv6_format (netif->gwv6, gw6_str, sizeof (gw6_str));
+		Printf ("\tinet6 addr: %s/64 (%s)\n",
+			ipv6_str, netif->cfgv6 == IF_CFG_TYPE_RADVERT ? "SLAAC" : "Static");
+		Printf ("\tinet6 link: %s/64  GW6: %s\n", ipv6ll_str, gw6_str);
+
+		Printf ("\tRX bytes: %d  TX bytes: %d\n\n",
+			(int) netif->dev->info_rx, (int) netif->dev->info_tx);
 	}
 }
 
-unsigned netif_read (struct netdev_t *dev, char *buf)
+/* Ephemeral port allocator (IANA dynamic range 49152..65534) */
+net_port netif_port_get ()
 {
+	netif_port++;
+	if (netif_port < 49152 || netif_port >= 65535)
+		netif_port = 49152;
 
-	return 1;
+	return netif_port;
 }
 
 unsigned init_netif ()
@@ -184,25 +199,13 @@ unsigned init_netif ()
 	netif_list.next = &netif_list;
 	netif_list.prev = &netif_list;
 
+	netif_port = 49152;
+
 	if (!init_proto_arp ())
-	{
-		Printf ("\n\init_proto_arp  fail");
 		return 0;
-	}
 
 	if (!init_proto_ndp ())
-	{
-		Printf ("\n\tinit_proto_ndp fail");
 		return 0;
-	}
-	
-	/* preset client-side port for new connections */
-/*	tm *t = rtc_getcurrtime ();
-	
-	if (t)
-		net_port_curr = (net_port) (t->__tm_gmtoff & 0xfff + 1024);
-	else*/
-		net_port_curr = 1024;
-	
+
 	return 1;
 }

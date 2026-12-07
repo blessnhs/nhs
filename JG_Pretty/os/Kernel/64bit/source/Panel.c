@@ -4,23 +4,31 @@
 #include "RTC.h"
 #include "Task.h"
 #include "GUITask.h"
+#include "FileExplorer.h"
+#include "FileViewer.h"
+#include "NetworkSettings.h"
+#include "VNCViewer.h"
 #include "vbe.h"
 
-// ¾ÖÇÃ¸®ÄÉÀÌ¼Ç Å×ÀÌºí
+// ì• í”Œë¦¬ì¼€ì´ì…˜ í…Œì´ë¸”
 APPLICATIONENTRY gs_vstApplicationTable[] =
 {
+        { "File Explorer", FileExplorerTask },
+        { "File Viewer", FileViewerTask },
+        { "Network Settings", NetworkSettingsTask },
         { "WindowManager GUITask", WindowManagerGUITask },
 //        { "Hello World GUI Task",  HelloWorldGUITask },
         { "System Monitor Task", SystemMonitorTask },
         { "Console Shell for GUI", GUIConsoleShellTask },
         { "Image Viewer Task", ImageViewerTask },
+        { "Remote Desktop (VNC)", VNCViewerTask },
 };
 
-// ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î¿¡¼­ »ç¿ëÇÏ´Â ÀÚ·á±¸Á¶
+// ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ì—ì„œ ì‚¬ìš©í•˜ëŠ” ìë£Œêµ¬ì¡°
 APPLICATIONPANELDATA gs_stApplicationPanelData;
 
 /**
- *  ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î ÅÂ½ºÅ©
+ *  ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ íƒœìŠ¤í¬
  */
 void ApplicationPanelGUITask( void )
 {
@@ -29,53 +37,59 @@ void ApplicationPanelGUITask( void )
     BOOL bApplicationListEventResult;
 
     //--------------------------------------------------------------------------
-    // ±×·¡ÇÈ ¸ğµå ÆÇ´Ü
+    // ê·¸ë˜í”½ ëª¨ë“œ íŒë‹¨
     //--------------------------------------------------------------------------
-    // MINT64 OS°¡ ±×·¡ÇÈ ¸ğµå·Î ½ÃÀÛÇß´ÂÁö È®ÀÎ
+    // MINT64 OSê°€ ê·¸ë˜í”½ ëª¨ë“œë¡œ ì‹œì‘í–ˆëŠ”ì§€ í™•ì¸
     if( IsGraphicMode() == FALSE )
     {        
-        // MINT64 OS°¡ ±×·¡ÇÈ ¸ğµå·Î ½ÃÀÛÇÏÁö ¾Ê¾Ò´Ù¸é ½ÇÆĞ
+        // MINT64 OSê°€ ê·¸ë˜í”½ ëª¨ë“œë¡œ ì‹œì‘í•˜ì§€ ì•Šì•˜ë‹¤ë©´ ì‹¤íŒ¨
         Printf( "This task can run only GUI mode~!!!\n" );
         return ;
     }
 
     //--------------------------------------------------------------------------
-    // À©µµ¿ì¸¦ »ı¼º
+    // ìœˆë„ìš°ë¥¼ ìƒì„±
     //--------------------------------------------------------------------------
-    // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î À©µµ¿ì¿Í ÀÀ¿ëÇÁ·Î±×·¥ ¸®½ºÆ® À©µµ¿ì¸¦ »ı¼º
-    if( ( CreateApplicationPanelWindow() == FALSE ) ||
-        ( CreateApplicationListWindow() == FALSE ) )
+    // í•˜ë‹¨ íŒ¨ë„ ìœˆë„ìš° ìƒì„± (ì¢Œì¸¡ í•˜ë‹¨ Application ë©”ë‰´ ë²„íŠ¼/íŒì—…ì€ ì œê±°ë¨)
+    gs_stApplicationPanelData.qwApplicationListID = WINDOW_INVALIDID;
+    gs_stApplicationPanelData.bApplicationWindowVisible = FALSE;
+    if( CreateApplicationPanelWindow() == FALSE )
     {
         return ;
     }
 
+    // ë°”íƒ•í™”ë©´ ì¤‘ì•™ì— ë¹ ë¥¸ ì‹¤í–‰ ë²„íŠ¼ ë° íˆì–´ë¡œ ë°°ë„ˆ ë Œë”ë§
+    InitializeDesktopLauncher();
+
     //--------------------------------------------------------------------------
-    // GUI ÅÂ½ºÅ©ÀÇ ÀÌº¥Æ® Ã³¸® ·çÇÁ
+    // GUI íƒœìŠ¤í¬ì˜ ì´ë²¤íŠ¸ ì²˜ë¦¬ ë£¨í”„
     //--------------------------------------------------------------------------
     while( 1 )
     {
-        // À©µµ¿ì ÀÌº¥Æ®¸¦ Ã³¸®
+        // ìœˆë„ìš° ì´ë²¤íŠ¸ë¥¼ ì²˜ë¦¬
         bApplicationPanelEventResult = ProcessApplicationPanelWindowEvent();
-        bApplicationListEventResult = ProcessApplicationListWindowEvent();
+        bApplicationListEventResult = FALSE;
+        BOOL bDesktopEventResult = ProcessDesktopWindowEvent();
         
-        // Ã³¸®ÇÑ ÀÌº¥Æ®°¡ ¾øÀ¸¸é ÇÁ·Î¼¼¼­¸¦ ¹İÈ¯
+        // ì²˜ë¦¬í•œ ì´ë²¤íŠ¸ê°€ ì—†ìœ¼ë©´ í”„ë¡œì„¸ì„œë¥¼ ë°˜í™˜ (CPU 100% ì ìœ  ë°©ì§€, 250Hz ì¦‰ê° ì‘ë‹µ ìœ ì§€)
         if( ( bApplicationPanelEventResult == FALSE ) &&
-            ( bApplicationListEventResult == FALSE ) )
+            ( bApplicationListEventResult == FALSE ) &&
+            ( bDesktopEventResult == FALSE ) )
         {
-            Sleep( 0 );
+            Sleep( 4 );
         }            
     }
 }
 
 /**
- *  ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î À©µµ¿ì¸¦ »ı¼º
+ *  ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ ìœˆë„ìš°ë¥¼ ìƒì„±
  */
 static BOOL CreateApplicationPanelWindow( void )
 {
     WINDOWMANAGER* pstWindowManager;
     QWORD qwWindowID;
     
-    // À©µµ¿ì ¸Å´ÏÀú¸¦ ¹İÈ¯
+    // ìœˆë„ìš° ë§¤ë‹ˆì €ë¥¼ ë°˜í™˜
     pstWindowManager = GetWindowManager();
     
     VBEMODEINFOBLOCK* pstModeInfo = GetVBEModeInfoBlock();;
@@ -84,39 +98,35 @@ static BOOL CreateApplicationPanelWindow( void )
     	return FALSE;
     }
 
-    // È­¸é À§ÂÊ¿¡ ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î À©µµ¿ì¸¦ »ı¼º, °¡·Î·Î °¡µæ Â÷µµ·Ï »ı¼º
+    // í™”ë©´ ìœ„ìª½ì— ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ ìœˆë„ìš°ë¥¼ ìƒì„±, ê°€ë¡œë¡œ ê°€ë“ ì°¨ë„ë¡ ìƒì„±
     qwWindowID = CreateWindow( 0, pstModeInfo->wYResolution - APPLICATIONPANEL_HEIGHT, pstWindowManager->stScreenArea.iX2 + 1,
         APPLICATIONPANEL_HEIGHT, NULL, APPLICATIONPANEL_TITLE );
-    // À©µµ¿ì¸¦ »ı¼ºÇÏÁö ¸øÇßÀ¸¸é ½ÇÆĞ
+    // ìœˆë„ìš°ë¥¼ ìƒì„±í•˜ì§€ ëª»í–ˆìœ¼ë©´ ì‹¤íŒ¨
     if( qwWindowID == WINDOW_INVALIDID )
     {
         return FALSE;
     }
     
-    int baseY = pstModeInfo->wYResolution - APPLICATIONPANEL_HEIGHT;
-
-    // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î À©µµ¿ìÀÇ Å×µÎ¸®¿Í ³»ºÎ¸¦ Ç¥½Ã
-    DrawRect( qwWindowID, 0, baseY , pstWindowManager->stScreenArea.iX2,
+    // ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ ìœˆë„ìš°ì˜ í…Œë‘ë¦¬ì™€ ë‚´ë¶€ë¥¼ í‘œì‹œ (ìœˆë„ìš° ë¡œì»¬ ì¢Œí‘œ 0..HEIGHT-1 ì‚¬ìš©)
+    DrawRect( qwWindowID, 0, 0, pstWindowManager->stScreenArea.iX2,
             APPLICATIONPANEL_HEIGHT - 1, APPLICATIONPANEL_COLOR_OUTERLINE, FALSE );   
-    DrawRect( qwWindowID, 1, baseY+1, pstWindowManager->stScreenArea.iX2 - 1,
+    DrawRect( qwWindowID, 1, 1, pstWindowManager->stScreenArea.iX2 - 1,
             APPLICATIONPANEL_HEIGHT - 2, APPLICATIONPANEL_COLOR_MIDDLELINE, FALSE );   
-    DrawRect( qwWindowID, 2, baseY+2, pstWindowManager->stScreenArea.iX2 - 2,
+    DrawRect( qwWindowID, 2, 2, pstWindowManager->stScreenArea.iX2 - 2,
             APPLICATIONPANEL_HEIGHT - 3, APPLICATIONPANEL_COLOR_INNERLINE, FALSE );  
-    DrawRect( qwWindowID, 3, baseY+3, pstWindowManager->stScreenArea.iX2 - 3,
+    DrawRect( qwWindowID, 3, 3, pstWindowManager->stScreenArea.iX2 - 3,
             APPLICATIONPANEL_HEIGHT - 4, APPLICATIONPANEL_COLOR_BACKGROUND, TRUE );
     
-    // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³ÎÀÇ ¿ŞÂÊ¿¡ GUI ÅÂ½ºÅ©ÀÇ ¸®½ºÆ®¸¦ º¸¿©ÁÖ´Â ¹öÆ°À» Ç¥½Ã
-    SetRectangleData( 5, 5, 120,  25, &( gs_stApplicationPanelData.stButtonArea ) );
-    DrawButton( qwWindowID, &( gs_stApplicationPanelData.stButtonArea ), 
-                 APPLICATIONPANEL_COLOR_ACTIVE, "Application", RGB( 255, 255, 255 ) );
+    // ì¢Œì¸¡ í•˜ë‹¨ Application ë©”ë‰´ ë²„íŠ¼ ì œê±° (ì˜ì—­ ë¹„í™œì„±í™”)
+    SetRectangleData( 0, 0, 0, 0, &( gs_stApplicationPanelData.stButtonArea ) );
     
-    // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î À©µµ¿ìÀÇ ¿À¸¥ÂÊ¿¡ ½Ã°è¸¦ Ç¥½Ã
+    // ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ ìœˆë„ìš°ì˜ ì˜¤ë¥¸ìª½ì— ì‹œê³„ë¥¼ í‘œì‹œ
     DrawDigitalClock( qwWindowID );
     
-    // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³ÎÀ» È­¸é¿¡ Ç¥½Ã
+    // ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ì„ í™”ë©´ì— í‘œì‹œ
     ShowWindow( qwWindowID, TRUE );    
     
-    // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î ÀÚ·á±¸Á¶¿¡ À©µµ¿ì ID ÀúÀå
+    // ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ ìë£Œêµ¬ì¡°ì— ìœˆë„ìš° ID ì €ì¥
     gs_stApplicationPanelData.qwApplicationPanelID = qwWindowID;
     
 //    GUIConsoleShellTask();
@@ -125,32 +135,43 @@ static BOOL CreateApplicationPanelWindow( void )
 }
 
 /**
- *  ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î¿¡ ½Ã°è¸¦ Ç¥½Ã
+ *  ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ì— ì‹œê³„ë¥¼ í‘œì‹œ
  */
 static void DrawDigitalClock( QWORD qwWindowID )
 {
     RECT stWindowArea;
     RECT stUpdateArea;
     static BYTE s_bPreviousHour, s_bPreviousMinute, s_bPreviousSecond;
+    static QWORD s_qwLastRTCCheckTick = 0;
+    static BOOL s_bClockInitialized = FALSE;
     BYTE bHour, bMinute, bSecond;
     char vcBuffer[ 10 ] = "00:00 AM";
 
-    // ÇöÀç ½Ã°£À» RTC¿¡¼­ ¹İÈ¯
+    // CMOS RTC í¬íŠ¸ I/O(0x70/0x71)ëŠ” ë¹„ìš©ì´ í¬ë¯€ë¡œ 500ms ì£¼ê¸°ë¡œë§Œ ì¡°íšŒ (ì´ˆë‹¹ ìˆ˜ë§Œ íšŒ í´ë§ ì œê±°)
+    QWORD qwNow = GetTickCount();
+    if( s_bClockInitialized == TRUE && ( qwNow - s_qwLastRTCCheckTick ) < 500 )
+    {
+        return ;
+    }
+    s_qwLastRTCCheckTick = qwNow;
+    s_bClockInitialized = TRUE;
+
+    // í˜„ì¬ ì‹œê°„ì„ RTCì—ì„œ ë°˜í™˜
     ReadRTCTime( &bHour, &bMinute, &bSecond );
     
-    // ÀÌÀü ½Ã°£°ú º¯È­°¡ ¾øÀ¸¸é ½Ã°è¸¦ Ç¥½ÃÇÒ ÇÊ¿ä ¾øÀ½
+    // ì´ì „ ì‹œê°„ê³¼ ë³€í™”ê°€ ì—†ìœ¼ë©´ ì‹œê³„ë¥¼ í‘œì‹œí•  í•„ìš” ì—†ìŒ
     if( ( s_bPreviousHour == bHour ) && ( s_bPreviousMinute == bMinute ) &&
         ( s_bPreviousSecond == bSecond ) )
     {
         return ;
     }
     
-    // ´ÙÀ½ ºñ±³¸¦ À§ÇØ ½Ã, ºĞ, ÃÊ¸¦ ¾÷µ¥ÀÌÆ®
+    // ë‹¤ìŒ ë¹„êµë¥¼ ìœ„í•´ ì‹œ, ë¶„, ì´ˆë¥¼ ì—…ë°ì´íŠ¸
     s_bPreviousHour = bHour;
     s_bPreviousMinute = bMinute;
     s_bPreviousSecond = bSecond;
 
-    // ½Ã°£ÀÌ 12½Ã°¡ ³ÑÀ¸¸é PMÀ¸·Î º¯°æ
+    // ì‹œê°„ì´ 12ì‹œê°€ ë„˜ìœ¼ë©´ PMìœ¼ë¡œ ë³€ê²½
     if( bHour >= 12 )
     {
         if( bHour > 12 )
@@ -160,14 +181,14 @@ static void DrawDigitalClock( QWORD qwWindowID )
         vcBuffer[ 6 ] = 'P';
     }
     
-    // ½Ã°£ ¼³Á¤
+    // ì‹œê°„ ì„¤ì •
     vcBuffer[ 0 ] = '0' + bHour / 10;
     vcBuffer[ 1 ] = '0' + bHour % 10;
-    // ºĞ ¼³Á¤
+    // ë¶„ ì„¤ì •
     vcBuffer[ 3 ] = '0' + bMinute / 10;
     vcBuffer[ 4 ] = '0' + bMinute % 10;
     
-    // ÃÊ¿¡ µû¶ó¼­ °¡¿îµ¥ :¸¦ ±ôºıÀÓ
+    // ì´ˆì— ë”°ë¼ì„œ ê°€ìš´ë° :ë¥¼ ê¹œë¹¡ì„
     if( ( bSecond % 2 ) == 1 )
     {
         vcBuffer[ 2 ] = ' ';
@@ -177,27 +198,27 @@ static void DrawDigitalClock( QWORD qwWindowID )
         vcBuffer[ 2 ] = ':';
     }
     
-    // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î À©µµ¿ìÀÇ À§Ä¡¸¦ ¹İÈ¯
+    // ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ ìœˆë„ìš°ì˜ ìœ„ì¹˜ë¥¼ ë°˜í™˜
     GetWindowArea( qwWindowID, &stWindowArea );
     
-    // ½Ã°è ¿µ¿ªÀÇ Å×µÎ¸®¸¦ Ç¥½Ã
+    // ì‹œê³„ ì˜ì—­ì˜ í…Œë‘ë¦¬ë¥¼ í‘œì‹œ
     SetRectangleData( stWindowArea.iX2 - APPLICATIONPANEL_CLOCKWIDTH - 13, 5,
                        stWindowArea.iX2 - 5, 25, &stUpdateArea );    
     DrawRect( qwWindowID, stUpdateArea.iX1, stUpdateArea.iY1, 
             stUpdateArea.iX2, stUpdateArea.iY2, APPLICATIONPANEL_COLOR_INNERLINE, 
             FALSE );
     
-    // ½Ã°è¸¦ Ç¥½Ã
+    // ì‹œê³„ë¥¼ í‘œì‹œ
     DrawText( qwWindowID, stUpdateArea.iX1 + 4, stUpdateArea.iY1 + 3, 
             RGB( 255, 255, 255 ), APPLICATIONPANEL_COLOR_BACKGROUND, vcBuffer,
             kStrLen( vcBuffer ) );
     
-    // ½Ã°è°¡ ±×·ÁÁø ¿µ¿ª¸¸ È­¸é¿¡ ¾÷µ¥ÀÌÆ®
+    // ì‹œê³„ê°€ ê·¸ë ¤ì§„ ì˜ì—­ë§Œ í™”ë©´ì— ì—…ë°ì´íŠ¸
     UpdateScreenByWindowArea( qwWindowID, &stUpdateArea );
 }
 
 /**
- *  ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î¿¡ ¼ö½ÅµÈ ÀÌº¥Æ®¸¦ Ã³¸®
+ *  ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ì— ìˆ˜ì‹ ëœ ì´ë²¤íŠ¸ë¥¼ ì²˜ë¦¬
  */
 static BOOL ProcessApplicationPanelWindowEvent( void )
 {
@@ -207,18 +228,18 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
     QWORD qwApplicationPanelID;
     QWORD qwApplicationListID;
 
-    // À©µµ¿ì ID ÀúÀå
+    // ìœˆë„ìš° ID ì €ì¥
     qwApplicationPanelID = gs_stApplicationPanelData.qwApplicationPanelID;
     qwApplicationListID = gs_stApplicationPanelData.qwApplicationListID;
     bProcessResult = FALSE;
     
-    // ÀÌº¥Æ®¸¦ Ã³¸®ÇÏ´Â ·çÇÁ
+    // ì´ë²¤íŠ¸ë¥¼ ì²˜ë¦¬í•˜ëŠ” ë£¨í”„
     while( 1 )
     {
-        // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î À©µµ¿ìÀÇ ¿À¸¥ÂÊ¿¡ ½Ã°è¸¦ Ç¥½Ã
+        // ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ ìœˆë„ìš°ì˜ ì˜¤ë¥¸ìª½ì— ì‹œê³„ë¥¼ í‘œì‹œ
         DrawDigitalClock( gs_stApplicationPanelData.qwApplicationPanelID );
         
-        // ÀÌº¥Æ® Å¥¿¡¼­ ÀÌº¥Æ®¸¦ ¼ö½Å
+        // ì´ë²¤íŠ¸ íì—ì„œ ì´ë²¤íŠ¸ë¥¼ ìˆ˜ì‹ 
         if( ReceiveEventFromWindowQueue( qwApplicationPanelID, &stReceivedEvent ) 
                 == FALSE )
         {
@@ -227,64 +248,9 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
 
         bProcessResult = TRUE;
         
-        // ¼ö½ÅµÈ ÀÌº¥Æ®¸¦ Å¸ÀÔ¿¡ µû¶ó ³ª´©¾î Ã³¸®
+        // ìˆ˜ì‹ ëœ ì´ë²¤íŠ¸ë¥¼ íƒ€ì…ì— ë”°ë¼ ë‚˜ëˆ„ì–´ ì²˜ë¦¬ (ì¢Œì¸¡ í•˜ë‹¨ Application ë©”ë‰´ ì œê±°ë¨)
         switch( stReceivedEvent.qwType )
         {
-            // ¸¶¿ì½º ¿ŞÂÊ ¹öÆ° Ã³¸®
-        case EVENT_MOUSE_LBUTTONDOWN:
-            pstMouseEvent = &( stReceivedEvent.stMouseEvent );
-            // ¸¶¿ì½º ¿ŞÂÊ ¹öÆ°ÀÌ ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³ÎÀÇ ¹öÆ° ³»ºÎ¿¡¼­ ´­·ÈÀ¸¸é
-            // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ¸®½ºÆ® À©µµ¿ì¸¦ Ç¥½Ã
-            if( IsInRectangle( &( gs_stApplicationPanelData.stButtonArea ), 
-                    pstMouseEvent->stPoint.iX, pstMouseEvent->stPoint.iY ) == FALSE )
-            {
-                break;
-            }
-            
-            // ¹öÆ°ÀÌ ¶³¾îÁø »óÅÂ¿¡¼­ ´­¸®´Â °æ¿ì
-            if( gs_stApplicationPanelData.bApplicationWindowVisible == FALSE )
-            {
-                // ¹öÆ°À» ´­¸° »óÅÂ·Î Ç¥½Ã
-                DrawButton( qwApplicationPanelID, &( gs_stApplicationPanelData.stButtonArea ),
-                             APPLICATIONPANEL_COLOR_BACKGROUND, "Application",
-                             RGB( 255, 255, 255 ) );
-                // ¹öÆ°ÀÌ ÀÖ´Â ¿µ¿ª¸¸ È­¸é ¾÷µ¥ÀÌÆ®
-                UpdateScreenByWindowArea( qwApplicationPanelID,
-                        &( gs_stApplicationPanelData.stButtonArea ) );
-        
-                // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ¸®½ºÆ® À©µµ¿ì¿¡ ¾Æ¹«°Íµµ ¼±ÅÃµÇÁö ¾ÊÀº °ÍÀ¸·Î ÃÊ±âÈ­ÇÏ°í 
-                // À©µµ¿ì¸¦ È­¸é¿¡ ÃÖ»óÀ§·Î Ç¥½Ã
-                if( gs_stApplicationPanelData.iPreviousMouseOverIndex != -1 )
-                {
-                    DrawApplicationListItem( 
-                        gs_stApplicationPanelData.iPreviousMouseOverIndex, FALSE );
-                    gs_stApplicationPanelData.iPreviousMouseOverIndex = -1;
-                }
-                MoveWindowToTop( gs_stApplicationPanelData.qwApplicationListID );
-                ShowWindow( gs_stApplicationPanelData.qwApplicationListID, TRUE );
-                // ÇÃ·¡±×´Â È­¸é¿¡ Ç¥½ÃµÈ °ÍÀ¸·Î ¼³Á¤
-                gs_stApplicationPanelData.bApplicationWindowVisible = TRUE;
-            }
-            // ¹öÆ°ÀÌ ´­¸° »óÅÂ¿¡¼­ ¶³¾îÁø °æ¿ì
-            else
-            {
-                // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³ÎÀÇ ¹öÆ°À» ¶³¾îÁø »óÅÂ·Î Ç¥½Ã
-                DrawButton( qwApplicationPanelID, 
-                         &( gs_stApplicationPanelData.stButtonArea ), 
-                         APPLICATIONPANEL_COLOR_ACTIVE, "Application", 
-                         RGB( 255, 255, 255 ) );
-                // ¹öÆ°ÀÌ ÀÖ´Â ¿µ¿ª¸¸ È­¸é ¾÷µ¥ÀÌÆ®
-                UpdateScreenByWindowArea( qwApplicationPanelID, 
-                         &( gs_stApplicationPanelData.stButtonArea ) );
-
-                // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ¸®½ºÆ® À©µµ¿ì¸¦ ¼û±è
-                ShowWindow( qwApplicationListID, FALSE );
-                // ÇÃ·¡±×´Â È­¸é¿¡ Ç¥½ÃµÇÁö ¾ÊÀº °ÍÀ¸·Î ¼³Á¤
-                gs_stApplicationPanelData.bApplicationWindowVisible = FALSE;            
-            }
-            break;
-            
-            // ±× ¿Ü ÀÌº¥Æ® Ã³¸®
         default:
             break;
         }
@@ -294,7 +260,7 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
 }
 
 /**
- *  ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ¸®½ºÆ® À©µµ¿ì¸¦ »ı¼º
+ *  ì• í”Œë¦¬ì¼€ì´ì…˜ ë¦¬ìŠ¤íŠ¸ ìœˆë„ìš°ë¥¼ ìƒì„±
  */
 static BOOL CreateApplicationListWindow( void )
 {
@@ -307,7 +273,7 @@ static BOOL CreateApplicationListWindow( void )
     int iY;
     int iWindowWidth;
     
-    // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç Å×ÀÌºí¿¡ Á¤ÀÇµÈ ÀÌ¸§ Áß¿¡¼­ °¡Àå ±ä °ÍÀ» °Ë»ö
+    // ì• í”Œë¦¬ì¼€ì´ì…˜ í…Œì´ë¸”ì— ì •ì˜ëœ ì´ë¦„ ì¤‘ì—ì„œ ê°€ì¥ ê¸´ ê²ƒì„ ê²€ìƒ‰
     iMaxNameLength = 0;
     iCount = sizeof( gs_vstApplicationTable ) / sizeof( APPLICATIONENTRY );
 
@@ -320,10 +286,10 @@ static BOOL CreateApplicationListWindow( void )
         }
     }
     
-    // À©µµ¿ìÀÇ ³Êºñ °è»ê, 20Àº ÁÂ¿ì 10ÇÈ¼¿ÀÇ ¿©À¯°ø°£
+    // ìœˆë„ìš°ì˜ ë„ˆë¹„ ê³„ì‚°, 20ì€ ì¢Œìš° 10í”½ì…€ì˜ ì—¬ìœ ê³µê°„
     iWindowWidth = iMaxNameLength * FONT_ENGLISHWIDTH + 20;
     
-    // À©µµ¿ìÀÇ À§Ä¡´Â ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³ÎÀÇ ¹öÆ° ¾Æ·¡·Î ¼³Á¤
+    // ìœˆë„ìš°ì˜ ìœ„ì¹˜ëŠ” ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ì˜ ë²„íŠ¼ ì•„ë˜ë¡œ ì„¤ì •
     iX = gs_stApplicationPanelData.stButtonArea.iX1;
     iY = gs_stApplicationPanelData.stButtonArea.iY2 + 5;
     
@@ -336,29 +302,29 @@ static BOOL CreateApplicationListWindow( void )
 
     int baseY = pstModeInfo->wYResolution - APPLICATIONPANEL_HEIGHT - iCount * APPLICATIONPANEL_LISTITEMHEIGHT + 1;
 
-    // ¾ÆÀÌÅÛÀÇ °³¼ö¿Í ÃÖ´ë ±æÀÌ·Î ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ¸®½ºÆ® À©µµ¿ì¸¦ »ı¼º
-    // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç À©µµ¿ì´Â À©µµ¿ì Á¦¸ñ Ç¥½ÃÁÙÀÌ ÇÊ¿ä ¾øÀ¸¹Ç·Î ¼Ó¼ºÀº NULL·Î Àü´Ş
+    // ì•„ì´í…œì˜ ê°œìˆ˜ì™€ ìµœëŒ€ ê¸¸ì´ë¡œ ì• í”Œë¦¬ì¼€ì´ì…˜ ë¦¬ìŠ¤íŠ¸ ìœˆë„ìš°ë¥¼ ìƒì„±
+    // ì• í”Œë¦¬ì¼€ì´ì…˜ ìœˆë„ìš°ëŠ” ìœˆë„ìš° ì œëª© í‘œì‹œì¤„ì´ í•„ìš” ì—†ìœ¼ë¯€ë¡œ ì†ì„±ì€ NULLë¡œ ì „ë‹¬
     qwWindowID = CreateWindow( iX, baseY, iWindowWidth,
         iCount * APPLICATIONPANEL_LISTITEMHEIGHT + 1, NULL, 
         APPLICATIONPANEL_LISTTITLE );
-    // À©µµ¿ì¸¦ »ı¼ºÇÏÁö ¸øÇßÀ¸¸é ½ÇÆĞ
+    // ìœˆë„ìš°ë¥¼ ìƒì„±í•˜ì§€ ëª»í–ˆìœ¼ë©´ ì‹¤íŒ¨
     if( qwWindowID == WINDOW_INVALIDID )
     {
         return FALSE;
     }
     
-    // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î ÀÚ·á±¸Á¶¿¡ À©µµ¿ìÀÇ ³Êºñ¸¦ ÀúÀå
+    // ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ ìë£Œêµ¬ì¡°ì— ìœˆë„ìš°ì˜ ë„ˆë¹„ë¥¼ ì €ì¥
     gs_stApplicationPanelData.iApplicationListWidth = iWindowWidth;
     
-    // ½ÃÀÛÇÒ ¶§ ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ¸®½ºÆ®´Â ¼û°Ü³õÀ½
+    // ì‹œì‘í•  ë•Œ ì• í”Œë¦¬ì¼€ì´ì…˜ ë¦¬ìŠ¤íŠ¸ëŠ” ìˆ¨ê²¨ë†“ìŒ
     gs_stApplicationPanelData.bApplicationWindowVisible = FALSE;
 
-    // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î ÀÚ·á±¸Á¶¿¡ À©µµ¿ì ID¸¦ ÀúÀåÇÏ°í ÀÌÀü¿¡ ¸¶¿ì½º°¡ À§Ä¡ÇÑ ¾ÆÀÌÅÛÀº 
-    // ¾ø´Â °ÍÀ¸·Î ¼³Á¤
+    // ì• í”Œë¦¬ì¼€ì´ì…˜ íŒ¨ë„ ìë£Œêµ¬ì¡°ì— ìœˆë„ìš° IDë¥¼ ì €ì¥í•˜ê³  ì´ì „ì— ë§ˆìš°ìŠ¤ê°€ ìœ„ì¹˜í•œ ì•„ì´í…œì€ 
+    // ì—†ëŠ” ê²ƒìœ¼ë¡œ ì„¤ì •
     gs_stApplicationPanelData.qwApplicationListID = qwWindowID;
     gs_stApplicationPanelData.iPreviousMouseOverIndex = -1;
 
-    // À©µµ¿ì ³»ºÎ¿¡ ÀÀ¿ëÇÁ·Î±×·¥ ÀÌ¸§°ú ¿µ¿ªÀ» Ç¥½Ã
+    // ìœˆë„ìš° ë‚´ë¶€ì— ì‘ìš©í”„ë¡œê·¸ë¨ ì´ë¦„ê³¼ ì˜ì—­ì„ í‘œì‹œ
     for( i = 0 ; i < iCount ; i++ )
     {
         DrawApplicationListItem( i, FALSE );
@@ -370,7 +336,7 @@ static BOOL CreateApplicationListWindow( void )
 }
 
 /**
- *  ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ¸®½ºÆ® À©µµ¿ì¿¡ GUI ÅÂ½ºÅ© ¾ÆÀÌÅÛÀ» Ç¥½Ã
+ *  ì• í”Œë¦¬ì¼€ì´ì…˜ ë¦¬ìŠ¤íŠ¸ ìœˆë„ìš°ì— GUI íƒœìŠ¤í¬ ì•„ì´í…œì„ í‘œì‹œ
  */
 static void DrawApplicationListItem( int iIndex, BOOL bMouseOver )
 {
@@ -379,11 +345,11 @@ static void DrawApplicationListItem( int iIndex, BOOL bMouseOver )
     COLOR stColor;
     RECT stItemArea;
     
-    // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ¸®½ºÆ® À©µµ¿ìÀÇ ID¿Í ³Êºñ
+    // ì• í”Œë¦¬ì¼€ì´ì…˜ ë¦¬ìŠ¤íŠ¸ ìœˆë„ìš°ì˜ IDì™€ ë„ˆë¹„
     qwWindowID = gs_stApplicationPanelData.qwApplicationListID;
     iWindowWidth = gs_stApplicationPanelData.iApplicationListWidth;
     
-    // ¸¶¿ì½º°¡ À§¿¡ ÀÖ´ÂÁö ¿©ºÎ¿¡ µû¶ó ³»ºÎ »öÀ» ´Ù¸£°Ô Ç¥½Ã
+    // ë§ˆìš°ìŠ¤ê°€ ìœ„ì— ìˆëŠ”ì§€ ì—¬ë¶€ì— ë”°ë¼ ë‚´ë¶€ ìƒ‰ì„ ë‹¤ë¥´ê²Œ í‘œì‹œ
     if( bMouseOver == TRUE )
     {
         stColor = APPLICATIONPANEL_COLOR_ACTIVE;
@@ -399,7 +365,7 @@ static void DrawApplicationListItem( int iIndex, BOOL bMouseOver )
         return FALSE;
     }
 
-    // ¸®½ºÆ® ¾ÆÀÌÅÛ¿¡ Å×µÎ¸®¸¦ Ç¥½Ã
+    // ë¦¬ìŠ¤íŠ¸ ì•„ì´í…œì— í…Œë‘ë¦¬ë¥¼ í‘œì‹œ
     SetRectangleData( 0,
 					(iIndex * APPLICATIONPANEL_LISTITEMHEIGHT),
 					iWindowWidth - 1,
@@ -410,22 +376,22 @@ static void DrawApplicationListItem( int iIndex, BOOL bMouseOver )
     DrawRect( qwWindowID, stItemArea.iX1, stItemArea.iY1, stItemArea.iX2, 
             stItemArea.iY2, APPLICATIONPANEL_COLOR_INNERLINE, FALSE );
     
-    // ¸®½ºÆ® ¾ÆÀÌÅÛÀÇ ³»ºÎ¸¦ Ã¤¿ò
+    // ë¦¬ìŠ¤íŠ¸ ì•„ì´í…œì˜ ë‚´ë¶€ë¥¼ ì±„ì›€
     DrawRect( qwWindowID, stItemArea.iX1 + 1, stItemArea.iY1 + 1, 
                stItemArea.iX2 - 1, stItemArea.iY2 - 1, stColor, TRUE );
     
-    // GUI ÅÂ½ºÅ©ÀÇ ÀÌ¸§À» Ç¥½Ã
+    // GUI íƒœìŠ¤í¬ì˜ ì´ë¦„ì„ í‘œì‹œ
     DrawText( qwWindowID, stItemArea.iX1 + 10, stItemArea.iY1 + 2, 
             RGB( 255, 255, 255 ), stColor,
             gs_vstApplicationTable[ iIndex ].pcApplicationName,
             kStrLen( gs_vstApplicationTable[ iIndex ].pcApplicationName ) );    
     
-    // ¾÷µ¥ÀÌÆ®µÈ ¾ÆÀÌÅÛÀ» È­¸é¿¡ ¾÷µ¥ÀÌÆ®
+    // ì—…ë°ì´íŠ¸ëœ ì•„ì´í…œì„ í™”ë©´ì— ì—…ë°ì´íŠ¸
     UpdateScreenByWindowArea( qwWindowID, &stItemArea );
 }
 
 /**
- *  ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ¸®½ºÆ®¿¡ ¼ö½ÅµÈ ÀÌº¥Æ®¸¦ Ã³¸®
+ *  ì• í”Œë¦¬ì¼€ì´ì…˜ ë¦¬ìŠ¤íŠ¸ì— ìˆ˜ì‹ ëœ ì´ë²¤íŠ¸ë¥¼ ì²˜ë¦¬
  */
 static BOOL ProcessApplicationListWindowEvent( void )
 {
@@ -437,15 +403,15 @@ static BOOL ProcessApplicationListWindowEvent( void )
     int iMouseOverIndex;
     EVENT stEvent;
     
-    // À©µµ¿ì ID ÀúÀå
+    // ìœˆë„ìš° ID ì €ì¥
     qwApplicationPanelID = gs_stApplicationPanelData.qwApplicationPanelID;
     qwApplicationListID = gs_stApplicationPanelData.qwApplicationListID;
     bProcessResult = FALSE;
     
-    // ÀÌº¥Æ®¸¦ Ã³¸®ÇÏ´Â ·çÇÁ
+    // ì´ë²¤íŠ¸ë¥¼ ì²˜ë¦¬í•˜ëŠ” ë£¨í”„
     while( 1 )
     {
-        // ÀÌº¥Æ® Å¥¿¡¼­ ÀÌº¥Æ®¸¦ ¼ö½Å
+        // ì´ë²¤íŠ¸ íì—ì„œ ì´ë²¤íŠ¸ë¥¼ ìˆ˜ì‹ 
         if( ReceiveEventFromWindowQueue( qwApplicationListID, &stReceivedEvent ) 
                 == FALSE )
         {
@@ -454,62 +420,65 @@ static BOOL ProcessApplicationListWindowEvent( void )
 
         bProcessResult = TRUE;
         
-        // ¼ö½ÅµÈ ÀÌº¥Æ®¸¦ Å¸ÀÔ¿¡ µû¶ó ³ª´©¾î Ã³¸®
+        // ìˆ˜ì‹ ëœ ì´ë²¤íŠ¸ë¥¼ íƒ€ì…ì— ë”°ë¼ ë‚˜ëˆ„ì–´ ì²˜ë¦¬
         switch( stReceivedEvent.qwType )
         {
-            // ¸¶¿ì½º ÀÌµ¿ Ã³¸®
+            // ë§ˆìš°ìŠ¤ ì´ë™ ì²˜ë¦¬
         case EVENT_MOUSE_MOVE:
             pstMouseEvent = &( stReceivedEvent.stMouseEvent );
 
-            // ¸¶¿ì½º°¡ À§Ä¡ÇÑ ¾ÆÀÌÅÛ °è»ê
+            // ë§ˆìš°ìŠ¤ê°€ ìœ„ì¹˜í•œ ì•„ì´í…œ ê³„ì‚°
             iMouseOverIndex = GetMouseOverItemIndex( pstMouseEvent->stPoint.iY );
             
-            // ÇöÀç ¸¶¿ì½º°¡ À§Ä¡ÇÑ ¾ÆÀÌÅÛ°ú ÀÌÀü¿¡ À§Ä¡ÇÑ ¾ÆÀÌÅÛÀÌ ´Ù¸¦ ¶§¸¸ ¼öÇà
+            // í˜„ì¬ ë§ˆìš°ìŠ¤ê°€ ìœ„ì¹˜í•œ ì•„ì´í…œê³¼ ì´ì „ì— ìœ„ì¹˜í•œ ì•„ì´í…œì´ ë‹¤ë¥¼ ë•Œë§Œ ìˆ˜í–‰
             if( ( iMouseOverIndex == gs_stApplicationPanelData.iPreviousMouseOverIndex ) ||
                 ( iMouseOverIndex == -1 ) )
             {
                 break;
             }
             
-            // ÀÌÀü¿¡ ¸¶¿ì½º°¡ À§Ä¡ÇÑ ¾ÆÀÌÅÛÀº ±âº» »óÅÂ·Î Ç¥½Ã
+            // ì´ì „ì— ë§ˆìš°ìŠ¤ê°€ ìœ„ì¹˜í•œ ì•„ì´í…œì€ ê¸°ë³¸ ìƒíƒœë¡œ í‘œì‹œ
             if( gs_stApplicationPanelData.iPreviousMouseOverIndex != -1 )
             {
                 DrawApplicationListItem( 
                     gs_stApplicationPanelData.iPreviousMouseOverIndex, FALSE );
             }
             
-            // Áö±İ ¸¶¿ì½º Ä¿¼­°¡ ÀÖ´Â À§Ä¡´Â ¸¶¿ì½º°¡ À§Ä¡ÇÑ »óÅÂ·Î Ç¥½Ã
+            // ì§€ê¸ˆ ë§ˆìš°ìŠ¤ ì»¤ì„œê°€ ìˆëŠ” ìœ„ì¹˜ëŠ” ë§ˆìš°ìŠ¤ê°€ ìœ„ì¹˜í•œ ìƒíƒœë¡œ í‘œì‹œ
             DrawApplicationListItem( iMouseOverIndex, TRUE );
             
-            // ¸¶¿ì½º°¡ À§Ä¡ÇÑ ¾ÆÀÌÅÛÀ» ÀúÀåÇØµÒ
+            // ë§ˆìš°ìŠ¤ê°€ ìœ„ì¹˜í•œ ì•„ì´í…œì„ ì €ì¥í•´ë‘ 
             gs_stApplicationPanelData.iPreviousMouseOverIndex = iMouseOverIndex;            
             break;
             
-            // ¸¶¿ì½º ¿ŞÂÊ ¹öÆ° Ã³¸®
+            // ë§ˆìš°ìŠ¤ ì™¼ìª½ ë²„íŠ¼ ì²˜ë¦¬
         case EVENT_MOUSE_LBUTTONDOWN:
             pstMouseEvent = &( stReceivedEvent.stMouseEvent );
             
-            // Áö±İ ¸¶¿ì½º Ä¿¼­°¡ ÀÖ´Â À§Ä¡´Â ¼±ÅÃµÈ °ÍÀ¸·Î Ç¥½Ã
+            // ì§€ê¸ˆ ë§ˆìš°ìŠ¤ ì»¤ì„œê°€ ìˆëŠ” ìœ„ì¹˜ëŠ” ì„ íƒëœ ê²ƒìœ¼ë¡œ í‘œì‹œ
             iMouseOverIndex = GetMouseOverItemIndex( pstMouseEvent->stPoint.iY );
             if( iMouseOverIndex == -1 )
             {
                 break;
             }
 
-            // ¼±ÅÃµÈ ¾ÆÀÌÅÛÀ» ½ÇÇà
+            // ì„ íƒëœ ì•„ì´í…œì„ ì‹¤í–‰
             CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, 
                     ( QWORD ) gs_vstApplicationTable[ iMouseOverIndex ].pvEntryPoint, 
                     TASK_LOADBALANCINGID );            
 
-            // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ÆĞ³Î¿¡ ¸¶¿ì½º ¿ŞÂÊ ¹öÆ°ÀÌ ´­·È´Ù´Â ¸Ş½ÃÁö¸¦ Àü¼ÛÇÏ¿© Ã³¸®
-            SetMouseEvent( qwApplicationPanelID, EVENT_MOUSE_LBUTTONDOWN,
-                    gs_stApplicationPanelData.stButtonArea.iX1 + 1, 
-                    gs_stApplicationPanelData.stButtonArea.iY1 + 1, 
-                    NULL, &stEvent );
-            SendEventToWindow( qwApplicationPanelID, &stEvent );            
+            // ì‹¤í–‰ í›„ ì• í”Œë¦¬ì¼€ì´ì…˜ ë¦¬ìŠ¤íŠ¸ íŒì—… ë©”ë‰´ë¥¼ ê¹”ë”í•˜ê²Œ ë‹«ìŒ
+            DrawButton( qwApplicationPanelID,
+                        &( gs_stApplicationPanelData.stButtonArea ),
+                        APPLICATIONPANEL_COLOR_ACTIVE, "Application",
+                        RGB( 255, 255, 255 ) );
+            UpdateScreenByWindowArea( qwApplicationPanelID,
+                        &( gs_stApplicationPanelData.stButtonArea ) );
+            ShowWindow( qwApplicationListID, FALSE );
+            gs_stApplicationPanelData.bApplicationWindowVisible = FALSE;
             break;
             
-            // ±× ¿Ü ÀÌº¥Æ® Ã³¸®
+            // ê·¸ ì™¸ ì´ë²¤íŠ¸ ì²˜ë¦¬
         default:
             break;
         }
@@ -527,19 +496,19 @@ RECT GetPannelButtonRect()
 
 
 /**
- *  ¸¶¿ì½º Ä¿¼­°¡ À§Ä¡ÇÑ ¾ÖÇÃ¸®ÄÉÀÌ¼Ç ¸®½ºÆ® À©µµ¿ìÀÇ ¾ÆÀÌÅÛ ÀÎµ¦½º¸¦ ¹İÈ¯
+ *  ë§ˆìš°ìŠ¤ ì»¤ì„œê°€ ìœ„ì¹˜í•œ ì• í”Œë¦¬ì¼€ì´ì…˜ ë¦¬ìŠ¤íŠ¸ ìœˆë„ìš°ì˜ ì•„ì´í…œ ì¸ë±ìŠ¤ë¥¼ ë°˜í™˜
  */
 static int GetMouseOverItemIndex( int iMouseY )
 {
     int iCount;
     int iItemIndex;
     
-    // ¾ÖÇÃ¸®ÄÉÀÌ¼Ç Å×ÀÌºíÀÇ ÃÑ ¾ÆÀÌÅÛ ¼ö
+    // ì• í”Œë¦¬ì¼€ì´ì…˜ í…Œì´ë¸”ì˜ ì´ ì•„ì´í…œ ìˆ˜
     iCount = sizeof( gs_vstApplicationTable ) / sizeof( APPLICATIONENTRY );
     
-    // ¸¶¿ì½º ÁÂÇ¥·Î ¾ÆÀÌÅÛÀÇ ÀÎµ¦½º¸¦ °è»ê
+    // ë§ˆìš°ìŠ¤ ì¢Œí‘œë¡œ ì•„ì´í…œì˜ ì¸ë±ìŠ¤ë¥¼ ê³„ì‚°
     iItemIndex = iMouseY / APPLICATIONPANEL_LISTITEMHEIGHT;
-    // ¹üÀ§¸¦ ¹ş¾î³ª¸é -1À» ¹İÈ¯
+    // ë²”ìœ„ë¥¼ ë²—ì–´ë‚˜ë©´ -1ì„ ë°˜í™˜
     if( ( iItemIndex < 0 ) || ( iItemIndex >= iCount ) )
     {
         return -1;
@@ -552,6 +521,423 @@ static int GetMouseOverItemIndex( int iMouseY )
 QWORD GetPannelButtondWindowId()
 {
 	return gs_stApplicationPanelData.qwApplicationPanelID;
+}
+
+// =============================================================================
+// ë°”íƒ•í™”ë©´ ì¤‘ì•™ ë¹ ë¥¸ ì‹¤í–‰ ë²„íŠ¼ (Desktop Quick Launch UI)
+// =============================================================================
+typedef struct
+{
+    int         appIndex;
+    const char* title;
+    const char* subtitle;
+    COLOR       accentColor;
+} DESKTOP_CARD_META;
+
+static const DESKTOP_CARD_META gs_vstDesktopCards[] =
+{
+    { 0, "File Explorer",    "NTFS / FAT32 / USB", RGB( 240, 186,  52 ) },
+    { 1, "File Viewer",      "Text & Hex Viewer",  RGB(  72, 178, 248 ) },
+    { 2, "Network Settings", "IPv4 / IPv6 & DNS",  RGB(  46, 208, 162 ) },
+    { 5, "Console Shell",    "Command Line",       RGB( 162, 118, 248 ) },
+    { 4, "System Monitor",   "CPU & Memory",       RGB( 248, 128,  72 ) },
+    { 3, "Window Manager",   "GUI Demo Window",    RGB(  56, 204, 224 ) },
+    { 6, "Image Viewer",     "JPEG Picture View",  RGB( 238, 108, 162 ) },
+    { 7, "Remote Desktop",   "Windows VNC Client", RGB(  68, 224, 132 ) },
+};
+
+static void DesktopBlendRect( QWORD qwWindowID, int x1, int y1, int x2, int y2,
+                              int tr, int tg, int tb, int alpha256 )
+{
+    WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
+    if( pstWindow == NULL )
+        return;
+
+    int w = GetRectangleWidth( &( pstWindow->stArea ) );
+    int h = GetRectangleHeight( &( pstWindow->stArea ) );
+    if( x1 < 0 ) x1 = 0;
+    if( y1 < 0 ) y1 = 0;
+    if( x2 >= w ) x2 = w - 1;
+    if( y2 >= h ) y2 = h - 1;
+
+    int inv = 256 - alpha256;
+    int x, y;
+    for( y = y1 ; y <= y2 ; y++ )
+    {
+        COLOR* row = pstWindow->pstWindowBuffer + ( QWORD ) y * w;
+        for( x = x1 ; x <= x2 ; x++ )
+        {
+            COLOR c = row[ x ];
+            int sr = ( c >> 16 ) & 0xFF;
+            int sg = ( c >> 8 ) & 0xFF;
+            int sb = c & 0xFF;
+
+            int nr = ( sr * inv + tr * alpha256 ) >> 8;
+            int ng = ( sg * inv + tg * alpha256 ) >> 8;
+            int nb = ( sb * inv + tb * alpha256 ) >> 8;
+            row[ x ] = RGB( nr, ng, nb );
+        }
+    }
+
+    Unlock( &( pstWindow->stLock ) );
+}
+
+static void DrawDesktopAppIcon( QWORD wid, int cx, int cy, int appIndex, COLOR accent )
+{
+    // ì•„ì´ì½˜ ì›í˜•/ë‘¥ê·¼ ë°°ì§€ ë°°ê²½
+    DrawCircle( wid, cx, cy, 24, RGB( 16, 28, 52 ), TRUE );
+    DrawCircle( wid, cx, cy, 24, accent, FALSE );
+
+    switch( appIndex )
+    {
+        case 0: // File Explorer â€” í™©ê¸ˆ í´ë” ì•„ì´ì½˜
+            DrawRect( wid, cx - 14, cy - 11, cx - 3, cy - 7, RGB( 236, 178, 42 ), TRUE );
+            DrawRect( wid, cx - 14, cy - 7, cx + 14, cy + 12, RGB( 246, 198, 64 ), TRUE );
+            DrawRect( wid, cx - 14, cy - 3, cx + 14, cy - 2, RGB( 255, 224, 120 ), TRUE );
+            DrawRect( wid, cx - 14, cy - 7, cx + 14, cy + 12, RGB( 175, 126, 24 ), FALSE );
+            break;
+
+        case 1: // File Viewer â€” ë¬¸ì„œ + í…ìŠ¤íŠ¸ ë¼ì¸ + ë‹ë³´ê¸°
+            DrawRect( wid, cx - 11, cy - 13, cx + 9, cy + 12, RGB( 236, 244, 255 ), TRUE );
+            DrawRect( wid, cx - 11, cy - 13, cx + 9, cy + 12, RGB( 72, 138, 206 ), FALSE );
+            DrawRect( wid, cx - 7, cy - 7, cx + 5, cy - 6, RGB( 54, 128, 210 ), TRUE );
+            DrawRect( wid, cx - 7, cy - 2, cx + 5, cy - 1, RGB( 95, 118, 150 ), TRUE );
+            DrawRect( wid, cx - 7, cy + 3, cx + 2, cy + 4, RGB( 95, 118, 150 ), TRUE );
+            DrawCircle( wid, cx + 8, cy + 7, 5, RGB( 34, 158, 240 ), TRUE );
+            DrawCircle( wid, cx + 8, cy + 7, 5, RGB( 255, 255, 255 ), FALSE );
+            DrawLine( wid, cx + 12, cy + 11, cx + 16, cy + 15, RGB( 220, 240, 255 ) );
+            break;
+
+        case 2: // Network Settings â€” ì§€êµ¬ë³¸ + ë„¤íŠ¸ì›Œí¬ ë§í¬
+            DrawCircle( wid, cx, cy, 13, RGB( 26, 126, 120 ), TRUE );
+            DrawCircle( wid, cx, cy, 13, RGB( 90, 236, 196 ), FALSE );
+            DrawLine( wid, cx - 12, cy, cx + 12, cy, RGB( 130, 246, 214 ) );
+            DrawLine( wid, cx - 10, cy - 6, cx + 10, cy - 6, RGB( 100, 220, 190 ) );
+            DrawLine( wid, cx - 10, cy + 6, cx + 10, cy + 6, RGB( 100, 220, 190 ) );
+            DrawLine( wid, cx, cy - 12, cx, cy + 12, RGB( 130, 246, 214 ) );
+            DrawCircle( wid, cx - 6, cy - 6, 2, RGB( 255, 255, 255 ), TRUE );
+            DrawCircle( wid, cx + 7, cy + 5, 2, RGB( 255, 255, 255 ), TRUE );
+            break;
+
+        case 5: // Console Shell â€” í„°ë¯¸ë„ >_ ì•„ì´ì½˜
+            DrawRect( wid, cx - 14, cy - 11, cx + 14, cy + 11, RGB( 12, 18, 30 ), TRUE );
+            DrawRect( wid, cx - 14, cy - 11, cx + 14, cy - 6, RGB( 116, 86, 196 ), TRUE );
+            DrawRect( wid, cx - 14, cy - 11, cx + 14, cy + 11, RGB( 176, 140, 255 ), FALSE );
+            DrawLine( wid, cx - 9, cy - 1, cx - 4, cy + 3, RGB( 98, 244, 146 ) );
+            DrawLine( wid, cx - 4, cy + 3, cx - 9, cy + 7, RGB( 98, 244, 146 ) );
+            DrawRect( wid, cx - 1, cy + 6, cx + 8, cy + 7, RGB( 98, 244, 146 ), TRUE );
+            break;
+
+        case 4: // System Monitor â€” ì‹¤ì‹œê°„ CPU íŒŒí˜•
+            DrawRect( wid, cx - 14, cy - 11, cx + 14, cy + 11, RGB( 18, 26, 42 ), TRUE );
+            DrawRect( wid, cx - 14, cy - 11, cx + 14, cy + 11, RGB( 248, 138, 80 ), FALSE );
+            DrawLine( wid, cx - 12, cy + 2, cx - 6, cy + 2, RGB( 255, 168, 92 ) );
+            DrawLine( wid, cx - 6, cy + 2, cx - 2, cy - 7, RGB( 255, 168, 92 ) );
+            DrawLine( wid, cx - 2, cy - 7, cx + 2, cy + 7, RGB( 255, 168, 92 ) );
+            DrawLine( wid, cx + 2, cy + 7, cx + 6, cy - 3, RGB( 255, 168, 92 ) );
+            DrawLine( wid, cx + 6, cy - 3, cx + 12, cy + 2, RGB( 255, 168, 92 ) );
+            break;
+
+        case 3: // Window Manager â€” ê²¹ì³ì§„ ë“€ì–¼ ìœˆë„ìš°
+            DrawRect( wid, cx - 14, cy - 11, cx + 4, cy + 5, RGB( 34, 62, 102 ), TRUE );
+            DrawRect( wid, cx - 14, cy - 11, cx + 4, cy - 6, RGB( 56, 178, 214 ), TRUE );
+            DrawRect( wid, cx - 14, cy - 11, cx + 4, cy + 5, RGB( 140, 224, 248 ), FALSE );
+            DrawRect( wid, cx - 4, cy - 3, cx + 14, cy + 12, RGB( 228, 240, 255 ), TRUE );
+            DrawRect( wid, cx - 4, cy - 3, cx + 14, cy + 2, RGB( 42, 142, 220 ), TRUE );
+            DrawRect( wid, cx - 4, cy - 3, cx + 14, cy + 12, RGB( 80, 190, 236 ), FALSE );
+            break;
+
+        case 6: // Image Viewer â€” í’ê²½ ì•¡ì ì•„ì´ì½˜
+            DrawRect( wid, cx - 14, cy - 11, cx + 14, cy + 11, RGB( 46, 86, 142 ), TRUE );
+            DrawRect( wid, cx - 14, cy - 11, cx + 14, cy + 11, RGB( 242, 134, 182 ), FALSE );
+            DrawCircle( wid, cx + 6, cy - 4, 3, RGB( 255, 222, 102 ), TRUE );
+            DrawLine( wid, cx - 12, cy + 9, cx - 3, cy - 1, RGB( 186, 226, 255 ) );
+            DrawLine( wid, cx - 3, cy - 1, cx + 4, cy + 9, RGB( 186, 226, 255 ) );
+            DrawLine( wid, cx + 1, cy + 9, cx + 7, cy + 2, RGB( 242, 172, 206 ) );
+            DrawLine( wid, cx + 7, cy + 2, cx + 12, cy + 9, RGB( 242, 172, 206 ) );
+            break;
+
+        case 7: // Remote Desktop (VNC) â€” ëª¨ë‹ˆí„° + ì›ê²© ì—°ê²° ì•„ì´ì½˜
+            DrawRect( wid, cx - 14, cy - 11, cx + 14, cy + 6, RGB( 18, 42, 68 ), TRUE );
+            DrawRect( wid, cx - 14, cy - 11, cx + 14, cy + 6, RGB( 68, 224, 132 ), FALSE );
+            DrawRect( wid, cx - 10, cy - 7, cx + 10, cy + 2, RGB( 34, 106, 178 ), TRUE );
+            DrawRect( wid, cx - 4, cy + 7, cx + 4, cy + 10, RGB( 140, 190, 220 ), TRUE );
+            DrawRect( wid, cx - 9, cy + 10, cx + 9, cy + 12, RGB( 180, 220, 240 ), TRUE );
+            DrawLine( wid, cx - 6, cy - 3, cx + 6, cy - 3, RGB( 120, 255, 175 ) );
+            DrawLine( wid, cx + 2, cy - 6, cx + 6, cy - 3, RGB( 120, 255, 175 ) );
+            DrawLine( wid, cx + 2, cy,     cx + 6, cy - 3, RGB( 120, 255, 175 ) );
+            break;
+
+        default:
+            DrawCircle( wid, cx, cy, 8, accent, TRUE );
+            break;
+    }
+}
+
+static void DrawDesktopLauncherButton( int iBtnIdx, int iState, BOOL bUpdateScreen )
+{
+    if( iBtnIdx < 0 || iBtnIdx >= gs_stApplicationPanelData.iDesktopButtonCount )
+        return;
+
+    QWORD wid = GetBackgroundWindowID();
+    RECT rc = gs_stApplicationPanelData.vstDesktopButtonArea[ iBtnIdx ];
+    const DESKTOP_CARD_META* meta = &gs_vstDesktopCards[ iBtnIdx ];
+
+    COLOR bg, border;
+    if( iState == 2 ) // Pressed
+    {
+        bg = RGB( 24, 54, 98 );
+        border = RGB( 160, 226, 255 );
+    }
+    else if( iState == 1 ) // Hover
+    {
+        bg = RGB( 34, 64, 112 );
+        border = RGB( 128, 212, 255 );
+    }
+    else // Normal
+    {
+        bg = RGB( 22, 36, 66 );
+        border = RGB( 66, 98, 148 );
+    }
+
+    // ì¹´ë“œ ë“œë¡­ ì„€ë„ìš° (ìš°í•˜ë‹¨ 2px)
+    DrawRect( wid, rc.iX1 + 2, rc.iY2 + 1, rc.iX2 + 2, rc.iY2 + 2, RGB( 8, 14, 28 ), TRUE );
+    DrawRect( wid, rc.iX2 + 1, rc.iY1 + 2, rc.iX2 + 2, rc.iY2 + 2, RGB( 8, 14, 28 ), TRUE );
+
+    // ì¹´ë“œ ë³¸ì²´ ë° ì™¸ê³½ì„ 
+    DrawRect( wid, rc.iX1, rc.iY1, rc.iX2, rc.iY2, bg, TRUE );
+    DrawRect( wid, rc.iX1, rc.iY1, rc.iX2, rc.iY2, border, FALSE );
+
+    // ìƒë‹¨ ì»¬ëŸ¬ í¬ì¸íŠ¸ ë°” (3px)
+    DrawRect( wid, rc.iX1 + 1, rc.iY1 + 1, rc.iX2 - 1, rc.iY1 + 3, meta->accentColor, TRUE );
+
+    // í˜¸ë²„ ì‹œ ë‚´ë¶€ ë¯¸ì„¸ ê¸€ë¡œìš° í…Œë‘ë¦¬
+    if( iState >= 1 )
+    {
+        DrawRect( wid, rc.iX1 + 1, rc.iY1 + 4, rc.iX2 - 1, rc.iY2 - 1, RGB( 84, 152, 224 ), FALSE );
+    }
+
+    // ì•„ì´ì½˜ (ì¹´ë“œ ìƒë‹¨ ì¤‘ì•™)
+    int cx = ( rc.iX1 + rc.iX2 ) / 2;
+    int iconY = rc.iY1 + 42;
+    DrawDesktopAppIcon( wid, cx, iconY, meta->appIndex, meta->accentColor );
+
+    // ì•± ì´ë¦„ ì¤‘ì•™ ì •ë ¬
+    int titleLen = kStrLen( meta->title );
+    int titleX = cx - ( titleLen * FONT_ENGLISHWIDTH ) / 2;
+    if( titleX < rc.iX1 + 6 ) titleX = rc.iX1 + 6;
+    DrawText( wid, titleX, rc.iY1 + 78, RGB( 245, 250, 255 ), bg, meta->title, titleLen );
+
+    // ë³´ì¡° ì„¤ëª… ì¤‘ì•™ ì •ë ¬
+    int subLen = kStrLen( meta->subtitle );
+    int subX = cx - ( subLen * FONT_ENGLISHWIDTH ) / 2;
+    if( subX < rc.iX1 + 4 ) subX = rc.iX1 + 4;
+    COLOR subColor = ( iState >= 1 ) ? RGB( 198, 224, 250 ) : RGB( 146, 174, 210 );
+    DrawText( wid, subX, rc.iY1 + 98, subColor, bg, meta->subtitle, subLen );
+
+    if( bUpdateScreen )
+    {
+        RECT upd;
+        SetRectangleData( rc.iX1, rc.iY1, rc.iX2 + 2, rc.iY2 + 2, &upd );
+        UpdateScreenByWindowArea( wid, &upd );
+    }
+}
+
+static void InitializeDesktopLauncher( void )
+{
+    QWORD wid = GetBackgroundWindowID();
+    RECT stScreen;
+    GetScreenArea( &stScreen );
+    int scrW = GetRectangleWidth( &stScreen );
+    int scrH = GetRectangleHeight( &stScreen ) - APPLICATIONPANEL_HEIGHT;
+
+    int count = ( int )( sizeof( gs_vstDesktopCards ) / sizeof( DESKTOP_CARD_META ) );
+    if( count > DESKTOP_MAX_BUTTONS ) count = DESKTOP_MAX_BUTTONS;
+    gs_stApplicationPanelData.iDesktopButtonCount = count;
+    gs_stApplicationPanelData.iDesktopHoverIndex = -1;
+
+    // 1. ìƒë‹¨ ì¤‘ì•™ JG OS íˆì–´ë¡œ íƒ€ì´í‹€ ë°°ë„ˆ (ë°˜íˆ¬ëª… ê¸€ë˜ìŠ¤)
+    int heroW = 620;
+    int heroH = 74;
+    int heroX1 = ( scrW - heroW ) / 2;
+    int heroY1 = ( scrH / 2 ) - 284;
+    if( heroY1 < 44 ) heroY1 = 44;
+    int heroX2 = heroX1 + heroW;
+    int heroY2 = heroY1 + heroH;
+
+    DesktopBlendRect( wid, heroX1, heroY1, heroX2, heroY2, 12, 22, 44, 168 );
+    DrawRect( wid, heroX1, heroY1, heroX2, heroY2, RGB( 74, 132, 198 ), FALSE );
+    DrawRect( wid, heroX1 + 1, heroY1 + 1, heroX2 - 1, heroY1 + 2, RGB( 72, 196, 228 ), TRUE );
+
+    const char* heroTitle = "JG OS 64-bit Desktop";
+    char heroSub[ 96 ];
+    WINDOWMANAGER* pstWM = GetWindowManager();
+    SPrintf( heroSub, "%dx%d %d-bit TrueColor  |  NTFS / FAT32 / exFAT  |  IPv4 & IPv6",
+             scrW, GetRectangleHeight( &stScreen ), ( int ) pstWM->dwBitsPerPixel );
+    int htLen = kStrLen( heroTitle );
+    int hsLen = kStrLen( heroSub );
+    COLOR heroTextBg = RGB( 16, 30, 56 );
+    DrawRect( wid, heroX1 + 16, heroY1 + 12, heroX2 - 16, heroY2 - 10, heroTextBg, TRUE );
+    DrawText( wid, ( scrW - htLen * FONT_ENGLISHWIDTH ) / 2, heroY1 + 18,
+              RGB( 242, 250, 255 ), heroTextBg, heroTitle, htLen );
+    DrawText( wid, ( scrW - hsLen * FONT_ENGLISHWIDTH ) / 2, heroY1 + 42,
+              RGB( 142, 206, 240 ), heroTextBg, heroSub, hsLen );
+
+    // 2. ì¤‘ì•™ ë¹ ë¥¸ ì‹¤í–‰ íŒ¨ë„ (ë°˜íˆ¬ëª… ê¸€ë˜ìŠ¤ ì»¨í…Œì´ë„ˆ)
+    int cardW = 172;
+    int cardH = 124;
+    int gapX  = 22;
+    int gapY  = 22;
+    int row1Cnt = 4;
+    int row2Cnt = count - row1Cnt;
+
+    int row1W = row1Cnt * cardW + ( row1Cnt - 1 ) * gapX;
+    int panelW = row1W + 64;
+    int panelH = cardH * 2 + gapY + 66;
+    int panelX1 = ( scrW - panelW ) / 2;
+    int panelY1 = heroY2 + 26;
+    int panelX2 = panelX1 + panelW;
+    int panelY2 = panelY1 + panelH;
+
+    DesktopBlendRect( wid, panelX1, panelY1, panelX2, panelY2, 10, 18, 38, 152 );
+    DrawRect( wid, panelX1, panelY1, panelX2, panelY2, RGB( 66, 114, 174 ), FALSE );
+    DrawRect( wid, panelX1 + 1, panelY1 + 1, panelX2 - 1, panelY1 + 1, RGB( 104, 178, 232 ), FALSE );
+
+    const char* panelHdr = "Quick Launch Applications";
+    int phLen = kStrLen( panelHdr );
+    COLOR hdrBg = RGB( 16, 28, 52 );
+    DrawRect( wid, ( scrW - phLen * FONT_ENGLISHWIDTH ) / 2 - 14, panelY1 + 10,
+              ( scrW + phLen * FONT_ENGLISHWIDTH ) / 2 + 14, panelY1 + 30, hdrBg, TRUE );
+    DrawText( wid, ( scrW - phLen * FONT_ENGLISHWIDTH ) / 2, panelY1 + 13,
+              RGB( 190, 224, 252 ), hdrBg, panelHdr, phLen );
+
+    // 3. 7ê°œ ì•± ë²„íŠ¼ ì¢Œí‘œ ê³„ì‚° (1í–‰ 4ê°œ + 2í–‰ 3ê°œ ì¤‘ì•™ ì •ë ¬)
+    int row1StartX = ( scrW - row1W ) / 2;
+    int row1Y = panelY1 + 42;
+    int row2W = ( row2Cnt > 0 ) ? ( row2Cnt * cardW + ( row2Cnt - 1 ) * gapX ) : 0;
+    int row2StartX = ( scrW - row2W ) / 2;
+    int row2Y = row1Y + cardH + gapY;
+
+    int i;
+    for( i = 0 ; i < count ; i++ )
+    {
+        int bx, by;
+        if( i < row1Cnt )
+        {
+            bx = row1StartX + i * ( cardW + gapX );
+            by = row1Y;
+        }
+        else
+        {
+            bx = row2StartX + ( i - row1Cnt ) * ( cardW + gapX );
+            by = row2Y;
+        }
+        SetRectangleData( bx, by, bx + cardW - 1, by + cardH - 1,
+                          &( gs_stApplicationPanelData.vstDesktopButtonArea[ i ] ) );
+        gs_stApplicationPanelData.viDesktopAppIndex[ i ] = gs_vstDesktopCards[ i ].appIndex;
+        DrawDesktopLauncherButton( i, 0, FALSE );
+    }
+
+    // 4. í•˜ë‹¨ ì•ˆë‚´ ë°°ì§€
+    const char* hint = "Click any application card above to launch";
+    int hintLen = kStrLen( hint );
+    int hintW = hintLen * FONT_ENGLISHWIDTH + 28;
+    int hx1 = ( scrW - hintW ) / 2;
+    int hy1 = panelY2 + 16;
+    if( hy1 + 24 < scrH )
+    {
+        COLOR hintBg = RGB( 14, 26, 48 );
+        DrawRect( wid, hx1, hy1, hx1 + hintW, hy1 + 24, hintBg, TRUE );
+        DrawRect( wid, hx1, hy1, hx1 + hintW, hy1 + 24, RGB( 54, 92, 144 ), FALSE );
+        DrawText( wid, hx1 + 14, hy1 + 5, RGB( 168, 204, 236 ), hintBg, hint, hintLen );
+    }
+
+    UpdateScreenByID( wid );
+}
+
+static int FindDesktopButtonAt( int mx, int my )
+{
+    int i;
+    for( i = 0 ; i < gs_stApplicationPanelData.iDesktopButtonCount ; i++ )
+    {
+        if( IsInRectangle( &( gs_stApplicationPanelData.vstDesktopButtonArea[ i ] ), mx, my ) )
+            return i;
+    }
+    return -1;
+}
+
+static BOOL ProcessDesktopWindowEvent( void )
+{
+    QWORD qwBgID = GetBackgroundWindowID();
+    EVENT stEvent;
+    BOOL bProcessed = FALSE;
+
+    while( ReceiveEventFromWindowQueue( qwBgID, &stEvent ) == TRUE )
+    {
+        bProcessed = TRUE;
+        switch( stEvent.qwType )
+        {
+            case EVENT_MOUSE_MOVE:
+            {
+                int mx = stEvent.stMouseEvent.stPoint.iX;
+                int my = stEvent.stMouseEvent.stPoint.iY;
+                int hit = FindDesktopButtonAt( mx, my );
+                int prev = gs_stApplicationPanelData.iDesktopHoverIndex;
+                if( hit != prev )
+                {
+                    if( prev != -1 )
+                        DrawDesktopLauncherButton( prev, 0, TRUE );
+                    if( hit != -1 )
+                        DrawDesktopLauncherButton( hit, 1, TRUE );
+                    gs_stApplicationPanelData.iDesktopHoverIndex = hit;
+                }
+                break;
+            }
+
+            case EVENT_MOUSE_LBUTTONDOWN:
+            {
+                int mx = stEvent.stMouseEvent.stPoint.iX;
+                int my = stEvent.stMouseEvent.stPoint.iY;
+
+                // ì¢Œì¸¡ í•˜ë‹¨ Application íŒì—… ë©”ë‰´ê°€ ì—´ë ¤ìˆìœ¼ë©´ ê¹”ë”í•˜ê²Œ ë‹«ìŒ
+                if( gs_stApplicationPanelData.bApplicationWindowVisible == TRUE )
+                {
+                    DrawButton( gs_stApplicationPanelData.qwApplicationPanelID,
+                                &( gs_stApplicationPanelData.stButtonArea ),
+                                APPLICATIONPANEL_COLOR_ACTIVE, "Application",
+                                RGB( 255, 255, 255 ) );
+                    UpdateScreenByWindowArea( gs_stApplicationPanelData.qwApplicationPanelID,
+                                              &( gs_stApplicationPanelData.stButtonArea ) );
+                    ShowWindow( gs_stApplicationPanelData.qwApplicationListID, FALSE );
+                    gs_stApplicationPanelData.bApplicationWindowVisible = FALSE;
+                }
+
+                int hit = FindDesktopButtonAt( mx, my );
+                if( hit != -1 )
+                {
+                    int appIdx = gs_stApplicationPanelData.viDesktopAppIndex[ hit ];
+                    int totalApps = ( int )( sizeof( gs_vstApplicationTable ) / sizeof( APPLICATIONENTRY ) );
+                    if( appIdx >= 0 && appIdx < totalApps )
+                    {
+                        // í´ë¦­ ì‹œê°ì  í”¼ë“œë°± í›„ ì•± ì‹¤í–‰
+                        DrawDesktopLauncherButton( hit, 2, TRUE );
+                        CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
+                                    ( QWORD ) gs_vstApplicationTable[ appIdx ].pvEntryPoint,
+                                    TASK_LOADBALANCINGID );
+                        Sleep( 40 );
+                        DrawDesktopLauncherButton( hit, 1, TRUE );
+                        gs_stApplicationPanelData.iDesktopHoverIndex = hit;
+                    }
+                }
+                break;
+            }
+
+            default:
+                break;
+        }
+    }
+
+    return bProcessed;
 }
 
 

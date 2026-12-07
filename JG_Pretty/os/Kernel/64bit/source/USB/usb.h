@@ -86,6 +86,7 @@ typedef struct
     char     productName[16];
     char     serialNumber[13];
     void*    totalConfigDescriptor;
+    uint16_t totalConfigDescriptorSize;
 } usb_device_t;
 
 struct usb_deviceDescriptor
@@ -230,7 +231,9 @@ bool usb_controlSet(usb_device_t* device, uint8_t type, uint8_t req, uint8_t hiV
 
 void usb_startInterruptInTransfer(usb_transfer_t* transfer, usb_device_t* device, usb_endpoint_t* epInterrupt, void* buffer, size_t length, void(*handler)(usb_transfer_t*, void*), void* handlerData, uint8_t frequency);
 void usb_pollInterruptTransfers(void);
+void usb_printDeviceList(void);
 void usb_IsochronousInTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, void* buffer, uint16_t times, uint16_t numChains);
+void usb_IsochronousOutTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, const void* buffer, uint16_t times, uint16_t numChains);
 
 uintptr_t  paging_getPhysAddr(void *address);
 
