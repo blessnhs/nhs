@@ -441,6 +441,47 @@ template<template<class T> class CreationPolicy> template<class TYPE> void Playe
 	}
 }
 
+template<template<class T> class CreationPolicy> template<class TYPE> void PlayerContainer<CreationPolicy>::BroadCastByEmails(
+	TYPE MSG, const std::vector<std::string>& emails)
+{
+	if (emails.empty())
+		return;
+
+	auto toLower = [](const std::string& s) {
+		std::string out = s;
+		for (char& c : out)
+			if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+		return out;
+	};
+
+	std::set<std::string> emailSet;
+	for (const auto& e : emails)
+		if (!e.empty())
+			emailSet.insert(toLower(e));
+	if (emailSet.empty())
+		return;
+
+	std::vector<PlayerPtr> players;
+	{
+		ReadLockGuard lock(m_PlayerMapLock);
+		players.reserve(m_PlayerMap.size());
+		for (const auto& kv : m_PlayerMap)
+		{
+			if (kv.second != NULL && !kv.second->m_Email.empty() && emailSet.count(toLower(kv.second->m_Email)) > 0)
+				players.push_back(kv.second);
+		}
+	}
+
+	for (const auto& pPlayer : players)
+	{
+		auto pPair = SERVER.GetClient(pPlayer->GetPair());
+		if (pPair != NULL)
+		{
+			SEND_PROTO_BUFFER(MSG, pPair, pPlayer->GetFrontSid())
+		}
+	}
+}
+
 template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::UpdateAccountPurchases(
 	INT64 INDEX, const std::list<std::string>& activePurchases, const std::string& packageName, const std::string& productId)
 {
@@ -468,6 +509,36 @@ template<template<class T> class CreationPolicy> void PlayerContainer<CreationPo
 			res.set_var_max_cameras(pPlayer->GetMaxCameras());
 			res.set_var_max_stream_minutes(pPlayer->GetMaxStreamMinutes());
 			SEND_PROTO_BUFFER(res, pPair, pPlayer->GetFrontSid())
+		}
+	}
+}
+
+template<template<class T> class CreationPolicy> void PlayerContainer<CreationPolicy>::KickAccountSessions(
+	INT64 INDEX, INT64 excludePlayerId, int dbQueueType)
+{
+	std::vector<PlayerPtr> targets;
+	{
+		ReadLockGuard lock(m_PlayerMapLock);
+		for (const auto& kv : m_PlayerMap)
+		{
+			if (kv.second != NULL && kv.second->GetDBIndex() == INDEX && kv.second->GetId() != excludePlayerId)
+				targets.push_back(kv.second);
+		}
+	}
+
+	for (auto& pPlayer : targets)
+	{
+		const DWORD frontId = pPlayer->GetFront();
+		const DWORD frontSid = pPlayer->GetFrontSid();
+		if (Del(pPlayer))
+		{
+			CleanupPlayer(pPlayer, dbQueueType);
+			GSCLIENT_PTR pPair = SERVER.GetClient(frontId);
+			if (pPair != NULL)
+			{
+				CLIENT_KICK kick;
+				SEND_PROTO_BUFFER(kick, pPair, frontSid)
+			}
 		}
 	}
 }

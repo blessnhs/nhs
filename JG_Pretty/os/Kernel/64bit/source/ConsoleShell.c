@@ -91,7 +91,7 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
 		{"nettest","Test IPv4/IPv6 ICMP, UDP, TCP & Dual-Stack, ex) nettest 10.0.2.2 fec0::2 9000",NetTest},
 		{"cat","cat file",Cat},
 		{"svr","svr",SVR},
-		{"usbinfo","Show USB Controllers & Connected Devices",ShowUSBInfo},
+		{"usbinfo","USB device manager, or usbinfo eject E:",ShowUSBInfo},
 		{"usbaudio","Show/Test USB Audio (UAC) Device, ex) usbaudio beep",UsbAudioCmd},
 		{"usbcam","Show USB Video / UVC Webcam Info & Formats",UsbCamCmd},
 		{"drives","Show NTFS/exFAT/FAT32 Mounted Volumes",ShowDrives},
@@ -102,7 +102,7 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
 		{"cp","Copy File or Folder Recursively, ex) cp C:/dir E:/dir",VfsCopyFileCmd},
 		{"rm","Delete File or Folder Recursively, ex) rm C:/dir",VfsDeleteFileCmd},
 		{"vmkdir","Create Directory (NTFS/exFAT/FAT32), ex) vmkdir C:/docs",VfsCreateDirCmd},
-		{"winexec","Run Windows 64-bit PE (.exe), ex) winexec D:/WinApps/hello.exe",WinExecCmd},
+		{"winexec","Run Windows PE32 or PE32+ executable, ex) winexec D:/WinApps/hello.exe",WinExecCmd},
 		{"vnc","Open Remote Desktop (VNC), ex) vnc 10.0.2.2 5900",VncCmd},
 };
 
@@ -396,7 +396,23 @@ int ftpmain()
 
 static void ShowUSBInfo( const char* pcParameterBuffer )
 {
-	usb_printDeviceList();
+    if (!pcParameterBuffer[0])
+    {
+        usb_printDeviceList();
+        VFS_PrintVolumes();
+        Printf("Safe removal: usbinfo eject <drive:>\n");
+        return;
+    }
+    if (strlen(pcParameterBuffer) != 8 || MemCmp(pcParameterBuffer, "eject ", 6) != 0 ||
+        pcParameterBuffer[7] != ':')
+    {
+        Printf("Usage: usbinfo [eject <drive:>]\n");
+        return;
+    }
+    if (VFS_EjectUSB(pcParameterBuffer[6]))
+        Printf("USB drive %c: is safe to unplug.\n", pcParameterBuffer[6]);
+    else
+        Printf("USB eject failed: drive unavailable or cache flush failed.\n");
 }
 
 static void Ftp( const char* pcParameterBuffer )
@@ -2369,7 +2385,7 @@ static void WinExecCmd( const char* pcParameterBuffer )
         vcArgs[ rlen ] = '\0';
     }
 
-    Printf( "[Win32] Loading PE64 executable: %s\n", vcPath );
+    Printf( "[Win32] Loading Windows executable: %s\n", vcPath );
     if( !Win32_ExecutePE( vcPath, vcArgs, TRUE ) )
     {
         Printf( "[Win32] Execution failed: %s\n", vcPath );

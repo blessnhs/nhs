@@ -85,9 +85,13 @@ namespace
 		if (tokens.empty())
 			return;
 
-		const std::string title = (alertType == AlertSound) ? "CCA 소리 감지" : "CCA 움직임 감지";
+		const std::string title = (alertType == AlertSound) ? "CCA 소리 감지"
+			: (alertType == AlertBatteryLow) ? "CCA 배터리 부족 경고"
+			: "CCA 움직임 감지";
 		const std::string body = (camName.empty() ? std::string("카메라") : camName)
-			+ (alertType == AlertSound ? "에서 큰 소리가 감지되었습니다." : "에서 움직임이 감지되었습니다.")
+			+ (alertType == AlertSound ? "에서 큰 소리가 감지되었습니다."
+				: alertType == AlertBatteryLow ? "의 배터리가 부족합니다."
+				: "에서 움직임이 감지되었습니다.")
 			+ " (" + std::to_string(level) + "%)";
 
 		const std::string webhookUrl = ReadEnvString("FCM_PUSH_WEBHOOK_URL");
@@ -263,112 +267,201 @@ HUB_PACKET(AV_FRAME_REQ)
 
 // (2026-12-02 삭제) BITMAP_MESSAGE_REQ / AUDIO_MESSAGE_REQ 릴레이 — 구버전 JPEG/PCM 스트림. 이제 들어와도 무시됨
 
-// 카메라 기동: 대상 카메라와 요청자 양쪽에 전달 + 다이렉트 연결 정보
+namespace
+{
+	void DispatchWakeUp(
+		const GSCLIENT_PTR& Client,
+		DWORD frontSid,
+		const PlayerPtr& pPlayer,
+		const PlayerPtr& pTarget,
+		const std::string& machineId,
+		int wakeType)
+	{
+		if (Client == NULL || Client->GetConnected() == false || pPlayer == NULL || pTarget == NULL)
+			return;
+
+		const std::string key = MakeDirectKey();
+		FrontRelay relay;
+		bool sharedFront = pTarget->GetFront() == Client->GetId();
+		{
+			std::lock_guard<std::mutex> lock(g_publicIpLock);
+			const auto cameraFront = g_frontRelays.find(pTarget->GetFront());
+			if (cameraFront != g_frontRelays.end())
+			{
+				relay = cameraFront->second;
+				const auto viewerFront = g_frontRelays.find(Client->GetId());
+				sharedFront = sharedFront || (!relay.instance.empty() && viewerFront != g_frontRelays.end() &&
+					viewerFront->second.instance == relay.instance);
+			}
+		}
+		const uint64_t udpToken = sharedFront || relay.port != 0 ? MakeUdpToken() : 0;
+		if (udpToken != 0)
+		{
+			UDP_RELAY_ALLOW allow;
+			allow.set_var_token(udpToken);
+			SEND_TO_PLAYER(allow, pTarget)
+		}
+
+		CAMERA_WAKE_UP_RES res;
+		res.set_var_machine_id(machineId);
+		res.set_var_type(wakeType);
+		res.set_var_direct_key(key);
+		res.set_var_udp_token(udpToken);
+		if (relay.port != 0)
+		{
+			res.set_var_front_udp_ip(relay.ip);
+			res.set_var_front_udp_port(relay.port);
+		}
+
+		// 카메라: 시청자 ID 전달
+		res.set_var_to_player_id(pPlayer->GetId());
+		SEND_TO_PLAYER(res, pTarget)
+
+		// 시청자: 카메라 ID + 다이렉트 접속 주소 전달
+		res.set_var_to_player_id(pTarget->GetId());
+		if (pTarget->m_DirectPort > 0)
+		{
+			res.set_var_direct_port(pTarget->m_DirectPort);
+			res.set_var_direct_local_ip(pTarget->m_Ip);
+			res.set_var_direct_public_ip(HubDirect::GetPublicIp(pTarget->GetFront(), pTarget->GetFrontSid()));
+		}
+		REPLY(res);
+	}
+}
+
+// 카메라 기동: 본인 계정 또는 가족 공유 권한이 있는 카메라 접속 허용
 HUB_PACKET(CAMERA_WAKE_UP_REQ)
 {
 	PlayerPtr pTarget = PLAYERMGR.Search(req.var_to_player_id());
 	if (pTarget == NULL)
 		return;
 
-	// 같은 구글 계정(DB INDEX)의 카메라만 볼 수 있다. (카메라 주소를 알려주므로 반드시 확인)
-	if (pTarget->GetDBIndex() != pPlayer->GetDBIndex())
+	if (pTarget->GetDBIndex() == pPlayer->GetDBIndex())
 	{
-		static std::atomic<unsigned long> s_deny{0};
-		HubPacket::LogLimited(s_deny, "[HubPacket] %s other account camera id=%u frontSid=%lu (count=%lu)\n",
-			"CAMERA_WAKE_UP_REQ", static_cast<unsigned>(req.var_to_player_id()), frontSid);
+		DispatchWakeUp(Client, frontSid, pPlayer, pTarget, req.var_machine_id(), req.var_type());
 		return;
 	}
 
-	const std::string key = MakeDirectKey();
-	FrontRelay relay;
-	bool sharedFront = pTarget->GetFront() == Client->GetId();
+	std::string machineId = req.var_machine_id().empty() ? pTarget->GetMachineId() : req.var_machine_id();
+	const int wakeType = req.var_type();
+	const INT64 viewerIndex = pPlayer->GetDBIndex();
+	const std::string viewerEmail = pPlayer->m_Email;
+	const INT64 ownerIndex = pTarget->GetDBIndex();
+
+	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, pPlayer, pTarget,
+		machineId = std::move(machineId), wakeType, viewerIndex, viewerEmail, ownerIndex](MongoDB& db)
 	{
-		std::lock_guard<std::mutex> lock(g_publicIpLock);
-		const auto cameraFront = g_frontRelays.find(pTarget->GetFront());
-		if (cameraFront != g_frontRelays.end())
+		bool canControl = false;
+		if (!db.CheckCameraAccess(viewerIndex, viewerEmail, ownerIndex, machineId, canControl))
 		{
-			relay = cameraFront->second;
-			const auto viewerFront = g_frontRelays.find(Client->GetId());
-			sharedFront = sharedFront || (!relay.instance.empty() && viewerFront != g_frontRelays.end() &&
-				viewerFront->second.instance == relay.instance);
+			static std::atomic<unsigned long> s_deny{0};
+			HubPacket::LogLimited(s_deny, "[HubPacket] %s unauthorized camera id=%u frontSid=%lu (count=%lu)\n",
+				"CAMERA_WAKE_UP_REQ", static_cast<unsigned>(pTarget->GetId()), frontSid);
+			return;
 		}
-	}
-	// Both clients register on the camera's Front.
-	const uint64_t udpToken = sharedFront || relay.port != 0 ? MakeUdpToken() : 0;
-	if (udpToken != 0)
-	{
-		UDP_RELAY_ALLOW allow;
-		allow.set_var_token(udpToken);
-		SEND_TO_PLAYER(allow, pTarget)
-	}
-
-	CAMERA_WAKE_UP_RES res;
-	res.set_var_machine_id(req.var_machine_id());
-	res.set_var_type(req.var_type());
-	res.set_var_direct_key(key);
-	res.set_var_udp_token(udpToken);
-	if (relay.port != 0)
-	{
-		res.set_var_front_udp_ip(relay.ip);
-		res.set_var_front_udp_port(relay.port);
-	}
-
-	// 요청을 받은 대상 (카메라): 키만 준다. 이 키로 들어오는 시청자(var_to_player_id)의 다이렉트 접속을 허용
-	res.set_var_to_player_id(pPlayer->GetId());
-	SEND_TO_PLAYER(res, pTarget)
-
-	// 요청한 대상: 뷰어 창을 띄울 타이밍 + 카메라 주소. 다이렉트 접속을 시도하고 안 되면 릴레이로 계속 받는다
-	res.set_var_to_player_id(pTarget->GetId());
-	if (pTarget->m_DirectPort > 0)
-	{
-		res.set_var_direct_port(pTarget->m_DirectPort);
-		res.set_var_direct_local_ip(pTarget->m_Ip);
-		res.set_var_direct_public_ip(HubDirect::GetPublicIp(pTarget->GetFront(), pTarget->GetFrontSid()));
-	}
-	REPLY(res);
+		DispatchWakeUp(Client, frontSid, pPlayer, pTarget, machineId, wakeType);
+	});
 }
 
-// 카메라 제어 명령을 대상 플레이어에게 릴레이
+// 카메라 제어 명령을 대상 플레이어에게 릴레이 (소유자 또는 제어 가능 가족 공유만 허용)
 HUB_PACKET(CAMERA_CONTROL_REQ)
 {
 	PlayerPtr pTarget = PLAYERMGR.Search(req.var_player_id());
 	if (pTarget == NULL)
 		return;
 
-	CAMERA_CONTROL_RES res;
-	res.set_var_code(Success);
-	res.set_var_type(req.var_type());
-	res.set_var_machine_id(req.var_machine_id());
-	res.set_var_player_id(req.var_player_id());
+	const CameraControlType ctrlType = req.var_type();
+	std::string machineId = req.var_machine_id().empty() ? pTarget->GetMachineId() : req.var_machine_id();
+	const INT64 targetId = req.var_player_id();
 
-	SEND_TO_PLAYER(res, pTarget)
+	if (pTarget->GetDBIndex() == pPlayer->GetDBIndex())
+	{
+		CAMERA_CONTROL_RES res;
+		res.set_var_code(Success);
+		res.set_var_type(ctrlType);
+		res.set_var_machine_id(machineId);
+		res.set_var_player_id(targetId);
+		SEND_TO_PLAYER(res, pTarget)
+		return;
+	}
+
+	const INT64 viewerIndex = pPlayer->GetDBIndex();
+	const std::string viewerEmail = pPlayer->m_Email;
+	const INT64 ownerIndex = pTarget->GetDBIndex();
+	Hub::PostDB(Client->GetMyDBTP(), [pTarget, ctrlType, machineId = std::move(machineId), targetId,
+		viewerIndex, viewerEmail, ownerIndex](MongoDB& db)
+	{
+		bool canControl = false;
+		if (!db.CheckCameraAccess(viewerIndex, viewerEmail, ownerIndex, machineId, canControl) || !canControl)
+			return;
+		CAMERA_CONTROL_RES res;
+		res.set_var_code(Success);
+		res.set_var_type(ctrlType);
+		res.set_var_machine_id(machineId);
+		res.set_var_player_id(targetId);
+		SEND_TO_PLAYER(res, pTarget)
+	});
 }
 
-// 등록 카메라 목록 (무료 1대, 프리미엄 5대. 본인 기기 제외)
+// 등록 카메라 목록 (본인 카메라 + 가족 공유받은 카메라, 온라인 여부 및 배터리 % 포함)
 HUB_PACKET(CAMERA_LIST_REQ)
 {
 	const int count = pPlayer->GetMaxCameras();
+	const std::string myEmail = pPlayer->m_Email;
 
-	Hub::PostDB(Client->GetMyDBTP(), [Client, pPlayer, frontSid, count](MongoDB& db)
+	Hub::PostDB(Client->GetMyDBTP(), [Client, pPlayer, frontSid, count, myEmail](MongoDB& db)
 	{
 		CAMERA_LIST_RES res;
 		res.set_var_code(Success);
 
+		std::set<std::string> addedMachines;
 		auto camList = db.RegCameraList(pPlayer->GetDBIndex(), count);
 		for (const auto& cam : camList)
 		{
-			if (pPlayer->GetMachineId() == std::get<1>(cam))
+			const std::string& mid = std::get<1>(cam);
+			if (pPlayer->GetMachineId() == mid)
 				continue;
 
+			addedMachines.insert(mid);
 			auto caminfo = res.add_var_camera();
 			caminfo->set_var_machine_name(std::get<2>(cam));
-			caminfo->set_var_machine_id(std::get<1>(cam));
+			caminfo->set_var_machine_id(mid);
+			caminfo->set_var_is_shared(false);
+			caminfo->set_var_can_control(true);
 
-			auto player = PLAYERMGR.SearchByMachineId(std::get<1>(cam));
+			auto player = PLAYERMGR.SearchByMachineId(mid);
 			if (player != NULL)
 			{
 				caminfo->set_var_player_id(player->GetId());
 				caminfo->set_var_ip(player->m_Ip);
+				caminfo->set_var_battery(player->m_BatteryLevel.load());
+			}
+		}
+
+		// 가족 공유받은 카메라 목록 추가
+		if (!myEmail.empty())
+		{
+			auto sharedList = db.GetSharedCamerasForGuest(myEmail);
+			for (const auto& sc : sharedList)
+			{
+				if (pPlayer->GetMachineId() == sc.machineId || addedMachines.count(sc.machineId) > 0)
+					continue;
+				addedMachines.insert(sc.machineId);
+
+				auto caminfo = res.add_var_camera();
+				caminfo->set_var_machine_name(sc.machineName);
+				caminfo->set_var_machine_id(sc.machineId);
+				caminfo->set_var_is_shared(true);
+				caminfo->set_var_can_control(sc.canControl);
+				caminfo->set_var_owner_email(sc.ownerEmail);
+
+				auto player = PLAYERMGR.SearchByMachineId(sc.machineId);
+				if (player != NULL)
+				{
+					caminfo->set_var_player_id(player->GetId());
+					caminfo->set_var_ip(player->m_Ip);
+					caminfo->set_var_battery(player->m_BatteryLevel.load());
+				}
 			}
 		}
 
@@ -417,19 +510,27 @@ HUB_PACKET(DEL_CAMERA_REQ)
 	});
 }
 
-// 스트림 중지: 같은 DB 계정의 모든 접속 세션에 브로드캐스트
+// 스트림 중지: 대상 카메라(공유 시청자 포함) 및 본인 계정 세션에 알림
 HUB_PACKET(STOP_STREAM_REQ)
 {
 	STOP_STREAM_RES res;
 	res.set_var_code(Success);
 	res.set_var_to_player_id(pPlayer->GetId());
 
+	if (req.var_to_player_id() > 0)
+	{
+		PlayerPtr pCam = PLAYERMGR.Search(req.var_to_player_id());
+		if (pCam != NULL && pCam->GetDBIndex() != pPlayer->GetDBIndex())
+			SEND_TO_PLAYER(res, pCam)
+	}
 	PLAYERMGR.BroadCast(res, pPlayer->GetDBIndex());
 }
 
-// 기기 배터리 상태를 대상 플레이어들에게 릴레이
+// 기기 배터리 상태를 저장 + 대상 플레이어들에게 릴레이
 HUB_PACKET(MACHINE_STATUS_REQ)
 {
+	pPlayer->m_BatteryLevel.store(req.var_battery());
+
 	MACHINE_STATUS_RES res;
 	res.set_var_battery(req.var_battery());
 
@@ -437,7 +538,7 @@ HUB_PACKET(MACHINE_STATUS_REQ)
 		SEND_TO_PLAYER(res, PLAYERMGR.Search(pid))
 }
 
-// 시청자 → 카메라 양방향 음성(말하기) 릴레이 (프리미엄 전용, 같은 계정 검증)
+// 시청자 → 카메라 양방향 음성(말하기) 릴레이 (프리미엄 전용, 소유자 또는 제어 가능 공유 게스트)
 HUB_PACKET(TALK_AUDIO_REQ)
 {
 	if (!pPlayer->IsPremium())
@@ -447,22 +548,49 @@ HUB_PACKET(TALK_AUDIO_REQ)
 		return;
 
 	PlayerPtr pTarget = PLAYERMGR.Search(req.var_to_player_id());
-	if (pTarget == NULL || pTarget->GetDBIndex() != pPlayer->GetDBIndex())
+	if (pTarget == NULL)
 		return;
 
-	TALK_AUDIO_RES res;
-	res.set_var_from_player_id(pPlayer->GetId());
-	res.set_var_sample_rate(req.var_sample_rate());
-	res.set_var_data(req.var_data());
-	res.set_var_end(req.var_end());
-
-	const std::string bytes = res.SerializeAsString();
-	GSCLIENT_PTR pSession = SERVER.GetClient(pTarget->GetPair());
-	if (pSession && pSession->GetConnected() == TRUE)
+	auto forwardTalk = [](const PlayerPtr& target, INT64 fromId, int sampleRate, const std::string& pcm, bool end)
 	{
-		pSession->GetTCPSocket()->WritePacketNoneCompress(static_cast<WORD>(res.id()), 0,
-			reinterpret_cast<const BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size()), pTarget->GetFrontSid());
+		TALK_AUDIO_RES res;
+		res.set_var_from_player_id(fromId);
+		res.set_var_sample_rate(sampleRate);
+		res.set_var_data(pcm);
+		res.set_var_end(end);
+
+		const std::string bytes = res.SerializeAsString();
+		GSCLIENT_PTR pSession = SERVER.GetClient(target->GetPair());
+		if (pSession && pSession->GetConnected() == TRUE)
+		{
+			pSession->GetTCPSocket()->WritePacketNoneCompress(static_cast<WORD>(res.id()), 0,
+				reinterpret_cast<const BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size()), target->GetFrontSid());
+		}
+	};
+
+	if (pTarget->GetDBIndex() == pPlayer->GetDBIndex())
+	{
+		forwardTalk(pTarget, pPlayer->GetId(), req.var_sample_rate(), req.var_data(), req.var_end());
+		return;
 	}
+
+	const INT64 viewerIndex = pPlayer->GetDBIndex();
+	const std::string viewerEmail = pPlayer->m_Email;
+	const INT64 ownerIndex = pTarget->GetDBIndex();
+	const std::string machineId = pTarget->GetMachineId();
+	const INT64 fromId = pPlayer->GetId();
+	const int sampleRate = req.var_sample_rate();
+	std::string pcm = req.var_data();
+	const bool end = req.var_end();
+
+	Hub::PostDB(Client->GetMyDBTP(), [pTarget, forwardTalk, viewerIndex, viewerEmail, ownerIndex, machineId,
+		fromId, sampleRate, pcm = std::move(pcm), end](MongoDB& db)
+	{
+		bool canControl = false;
+		if (!db.CheckCameraAccess(viewerIndex, viewerEmail, ownerIndex, machineId, canControl) || !canControl)
+			return;
+		forwardTalk(pTarget, fromId, sampleRate, pcm, end);
+	});
 }
 
 // 클라이언트 FCM 푸시 토큰 등록 (MongoDB PUSH_TOKENS 저장)
@@ -493,15 +621,15 @@ HUB_PACKET(REGISTER_PUSH_TOKEN_REQ)
 	});
 }
 
-// 카메라 → HUB 움직임/소리 감지 알림 (프리미엄 전용): 같은 계정 온라인 기기 실시간 알림 + FCM 발송
+// 카메라 → HUB 움직임/소리/배터리 부족 감지 알림: 본인 계정 온라인 기기 + 가족 공유 기기 + FCM 발송
 HUB_PACKET(CAMERA_ALERT_REQ)
 {
-	if (!pPlayer->IsPremium())
+	const AlertEventType alertType = req.var_alert_type();
+	if (alertType != AlertBatteryLow && !pPlayer->IsPremium())
 		return;
 
 	std::string machineId = req.var_machine_id().empty() ? pPlayer->GetMachineId() : req.var_machine_id();
 	std::string camName = req.var_cam_name().empty() ? pPlayer->GetMachineName() : req.var_cam_name();
-	const AlertEventType alertType = req.var_alert_type();
 	const int level = req.var_level();
 	const INT64 timestamp = req.var_timestamp();
 
@@ -521,11 +649,16 @@ HUB_PACKET(CAMERA_ALERT_REQ)
 	SYSLOG().Write("[HUB/alert] Camera alert index=%lld machineId=%s type=%d level=%d\n",
 		dbIndex, machineId.c_str(), static_cast<int>(alertType), level);
 
-	Hub::PostDB(Client->GetMyDBTP(), [dbIndex,
+	Hub::PostDB(Client->GetMyDBTP(), [dbIndex, nty,
 		machineId = std::move(machineId),
 		camName = std::move(camName),
 		alertType, level](MongoDB& db) mutable
 	{
+		// 가족 공유 게스트의 온라인 기기에도 실시간 알림 전송
+		auto guestEmails = db.GetSharedGuestEmails(dbIndex, machineId);
+		if (!guestEmails.empty())
+			PLAYERMGR.BroadCastByEmails(nty, guestEmails);
+
 		auto tokens = db.GetAccountPushTokens(dbIndex, machineId);
 		if (tokens.empty())
 			return;
@@ -537,5 +670,122 @@ HUB_PACKET(CAMERA_ALERT_REQ)
 		{
 			SendFcmNotifications(tokens, machineId, camName, alertType, level);
 		});
+	});
+}
+
+// 카메라 표시 이름 변경
+HUB_PACKET(RENAME_CAMERA_REQ)
+{
+	std::string machineId = req.var_machine_id();
+	std::string newName = req.var_cam_name();
+	if (machineId.empty() || newName.empty() || newName.size() > 64)
+	{
+		RENAME_CAMERA_RES res;
+		res.set_var_code(SystemError);
+		res.set_var_machine_id(machineId);
+		res.set_var_cam_name(newName);
+		REPLY(res);
+		return;
+	}
+
+	const INT64 dbIndex = pPlayer->GetDBIndex();
+	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, dbIndex,
+		machineId = std::move(machineId),
+		newName = std::move(newName)](MongoDB& db)
+	{
+		RENAME_CAMERA_RES res;
+		res.set_var_machine_id(machineId);
+		res.set_var_cam_name(newName);
+		const int ret = db.RenameCamera(dbIndex, machineId, newName);
+		res.set_var_code(ret == 0 ? Success : DataBaseError);
+		if (ret == 0)
+		{
+			auto camPlayer = PLAYERMGR.SearchByMachineId(machineId);
+			if (camPlayer != NULL && camPlayer->GetDBIndex() == dbIndex)
+				camPlayer->SetMachineName(newName);
+		}
+		REPLY(res);
+	});
+}
+
+// 가족 공유 추가 / 권한 변경
+HUB_PACKET(SHARE_CAMERA_REQ)
+{
+	std::string machineId = req.var_machine_id();
+	std::string guestEmail = req.var_guest_email();
+	const bool canControl = req.var_can_control();
+
+	if (machineId.empty() || guestEmail.empty() || guestEmail.size() > 128)
+	{
+		SHARE_CAMERA_RES res;
+		res.set_var_code(SystemError);
+		res.set_var_machine_id(machineId);
+		res.set_var_guest_email(guestEmail);
+		res.set_var_can_control(canControl);
+		REPLY(res);
+		return;
+	}
+
+	const INT64 ownerIndex = pPlayer->GetDBIndex();
+	const std::string ownerEmail = pPlayer->m_Email;
+	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, ownerIndex, ownerEmail,
+		machineId = std::move(machineId),
+		guestEmail = std::move(guestEmail),
+		canControl](MongoDB& db)
+	{
+		SHARE_CAMERA_RES res;
+		res.set_var_machine_id(machineId);
+		res.set_var_guest_email(guestEmail);
+		res.set_var_can_control(canControl);
+		const int ret = db.ShareCamera(ownerIndex, ownerEmail, machineId, guestEmail, canControl);
+		res.set_var_code(ret == 0 ? Success : (ret == 2 ? CameraLimitExceeded : SystemError));
+		REPLY(res);
+	});
+}
+
+// 가족 공유 해제 (소유자 해제 또는 게스트 자진 해제)
+HUB_PACKET(UNSHARE_CAMERA_REQ)
+{
+	std::string machineId = req.var_machine_id();
+	std::string guestEmail = req.var_guest_email();
+	const INT64 reqIndex = pPlayer->GetDBIndex();
+	const std::string reqEmail = pPlayer->m_Email;
+
+	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, reqIndex, reqEmail,
+		machineId = std::move(machineId),
+		guestEmail = std::move(guestEmail)](MongoDB& db)
+	{
+		UNSHARE_CAMERA_RES res;
+		res.set_var_machine_id(machineId);
+		res.set_var_guest_email(guestEmail);
+		const int ret = db.UnshareCamera(reqIndex, reqEmail, machineId, guestEmail);
+		res.set_var_code(ret == 0 ? Success : DataBaseError);
+		REPLY(res);
+	});
+}
+
+// 카메라별 가족 공유 구성원 목록 조회
+HUB_PACKET(SHARE_LIST_REQ)
+{
+	std::string machineId = req.var_machine_id();
+	const INT64 ownerIndex = pPlayer->GetDBIndex();
+
+	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, ownerIndex,
+		machineId = std::move(machineId)](MongoDB& db)
+	{
+		SHARE_LIST_RES res;
+		res.set_var_code(Success);
+		res.set_var_machine_id(machineId);
+
+		auto shares = db.GetCameraShares(ownerIndex, machineId);
+		for (const auto& s : shares)
+		{
+			auto item = res.add_var_shares();
+			item->set_var_machine_id(s.machineId);
+			item->set_var_guest_email(s.guestEmail);
+			item->set_var_can_control(s.canControl);
+			item->set_var_created_at(s.createdAtMs);
+		}
+		REPLY(res);
 	});
 }

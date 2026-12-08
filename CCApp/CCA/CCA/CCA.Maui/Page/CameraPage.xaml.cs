@@ -20,10 +20,19 @@ public partial class CameraPage : PopupPage
     private int burnInShiftStep;
     private static readonly TimeSpan AutoPowerSaveDelay = TimeSpan.FromSeconds(30);
 
-    public CameraPage()
+    public bool StandbyMode { get; }
+
+    public CameraPage() : this(standbyMode: false)
     {
+    }
+
+    public CameraPage(bool standbyMode)
+    {
+        StandbyMode = standbyMode;
         InitializeComponent();
-        DeviceLabel.Text = DeviceInfo.Model;
+        DeviceLabel.Text = standbyMode
+            ? $"{DeviceInfo.Model} · 상시 감시 모드"
+            : DeviceInfo.Model;
         PreviewHost.Children.Add(new CCA.Droid.CameraPreviewSurface(this));
     }
 
@@ -171,7 +180,7 @@ public partial class CameraPage : PopupPage
     private void StartMaxDurationWatcher()
     {
         StopMaxDurationWatcher();
-        if (Volatile.Read(ref maxDurationClosed) != 0)
+        if (StandbyMode || Volatile.Read(ref maxDurationClosed) != 0)
             return;
 
         if (CurrentMaxStreamDurationMs <= 0)
@@ -236,17 +245,32 @@ public partial class CameraPage : PopupPage
     }
 
     internal void UpdateStreamStatus(int viewers, int directPeers, int p2pUdpPeers, int udpRelayPeers, int width, int height,
-        int bitrate, bool microphoneEnabled, bool alertEnabled, int quality, int battery)
+        int bitrate, bool microphoneEnabled, bool alertEnabled, bool nightModeEnabled, bool recordingEventClip, int quality, int battery)
     {
         string tierTag = User.IsPremium ? "HD · 무제한" : $"SD · 최대 {User.MaxStreamMinutes}분";
+        string modeTag = StandbyMode ? " · 상시 대기" : "";
         string guardTag = alertEnabled ? " · 감지 ON" : "";
-        BroadcastLabel.Text = viewers == 0 ? $"시청자 대기 중 ({tierTag}{guardTag})" : $"시청 요청 {viewers}명 ({tierTag}{guardTag})";
+        string recTag = recordingEventClip ? " · ● 이벤트 녹화" : "";
+        BroadcastLabel.Text = viewers == 0
+            ? $"시청자 대기 중 ({tierTag}{modeTag}{guardTag}{recTag})"
+            : $"시청 요청 {viewers}명 ({tierTag}{modeTag}{guardTag}{recTag})";
         BatteryLabel.Text = battery >= 0 ? $"배터리 {battery}%" : "배터리 확인 중";
         VideoLabel.Text = viewers == 0 ? $"미리보기 {width} × {height}" :
             $"영상 {width} × {height}  ·  설정 비트레이트 {bitrate / 1000:N0} kbps";
         int hubRelayPeers = Math.Max(0, viewers - directPeers - p2pUdpPeers - udpRelayPeers);
         RouteLabel.Text = $"직접TCP {directPeers} · P2P {p2pUdpPeers} · UDP중계 {udpRelayPeers} · HUB {hubRelayPeers}";
-        MicButton.Text = microphoneEnabled ? "마이크 켜짐" : "마이크 꺼짐";
+        MicButton.Text = microphoneEnabled ? "마이크 ON" : "마이크 OFF";
+        NightButton.Text = nightModeEnabled ? "야간 ON" : "야간";
+        if (nightModeEnabled)
+        {
+            NightButton.BackgroundColor = Color.FromArgb("#1D4ED8");
+            NightButton.TextColor = Colors.White;
+        }
+        else
+        {
+            NightButton.ClearValue(Button.BackgroundColorProperty);
+            NightButton.ClearValue(Button.TextColorProperty);
+        }
         AlertButton.Text = alertEnabled ? "감지 ON" : "감지 OFF";
         if (alertEnabled)
         {

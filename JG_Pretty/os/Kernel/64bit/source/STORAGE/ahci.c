@@ -6,6 +6,7 @@
 #include "../fat32/fat_access.h"
 #include "../usb/devicemanager.h"
 #include "../dynamicmemory.h"
+#include "../Utility.h"
 
 static inline void sysOutLong( unsigned short port, uint32_t val ){
     __asm__ volatile( "outl %0, %1"
@@ -35,8 +36,7 @@ HBA_MEM *gabar;
 
 void probe_port(HBA_MEM *abar);
 void identify_port(HBA_MEM *abar, HBA_PORT *port, int portno);
-void start_cmd(HBA_PORT *port);
-void stop_cmd(HBA_PORT *port);
+static BOOL stop_cmd(HBA_PORT *port);
 
 unsigned long ReadWord (unsigned short bus, unsigned short slot,unsigned short func, unsigned short offset){
     uint32_t address;
@@ -109,8 +109,8 @@ void probe_port(HBA_MEM *abar)
 			if (dt == AHCI_DEV_SATA)
 			{
 				gabar = abar;
-				port_rebase(&abar->ports[i], i);
-				identify_port(abar, &abar->ports[i], i);
+				if (port_rebase(&abar->ports[i], i))
+					identify_port(abar, &abar->ports[i], i);
 			}
 		}
 
@@ -119,13 +119,18 @@ void probe_port(HBA_MEM *abar)
 	}
 }
 
-void port_rebase(HBA_PORT *port, int portno)
+BOOL port_rebase(HBA_PORT *port, int portno)
 {
-	stop_cmd(port);	// Stop command engine before rebasing DMA pointers
+	if (!stop_cmd(port))
+	{
+		Printf("[AHCI] Port %d did not stop; skipping it.\n", portno);
+		return FALSE;
+	}
 
 	// Dynamically allocate 16KB aligned DMA memory per port (1KB CLB + 256B FB + 8KB CTBA)
 	// Avoids overwriting Kernel64 memory at hardcoded 0x400000
 	BYTE* pbRaw = (BYTE*)AllocateMemory(16 * 1024);
+	if (!pbRaw) return FALSE;
 	QWORD qwBase = ((QWORD)pbRaw + 0x3FFULL) & ~0x3FFULL;
 
 	// Command list offset: 1K aligned (32 entries * 32 bytes = 1KB)
@@ -152,38 +157,28 @@ void port_rebase(HBA_PORT *port, int portno)
 		memset((void*)qwCT, 0, 256);
 	}
 
-	start_cmd(port);	// Start command engine
-}
-
-// Start command engine
-void start_cmd(HBA_PORT *port)
-{
-	// Wait until CR (bit15) is cleared
-	while (port->cmd & HBA_PxCMD_CR);
-
-	// Set FRE (bit4) and ST (bit0)
 	port->cmd |= HBA_PxCMD_FRE;
 	port->cmd |= HBA_PxCMD_ST;
+	return TRUE;
 }
 
-// Stop command engine
-void stop_cmd(HBA_PORT *port)
+static BOOL wait_command_clear(HBA_PORT *port, DWORD mask)
 {
-	// Clear ST (bit0)
-	port->cmd &= ~HBA_PxCMD_ST;
-
-	// Wait until FR (bit14), CR (bit15) are cleared
-	while(1)
+	for (unsigned i = 0; i < 1000000; i++)
 	{
-		if (port->cmd & HBA_PxCMD_FR)
-			continue;
-		if (port->cmd & HBA_PxCMD_CR)
-			continue;
-		break;
+		if (!(port->cmd & mask)) return TRUE;
+		__asm__ volatile("pause");
 	}
+	return FALSE;
+}
 
-	// Clear FRE (bit4)
+static BOOL stop_cmd(HBA_PORT *port)
+{
+	// CR follows ST, and FR follows FRE. Stop each engine before waiting for it.
+	port->cmd &= ~HBA_PxCMD_ST;
+	if (!wait_command_clear(port, HBA_PxCMD_CR)) return FALSE;
 	port->cmd &= ~HBA_PxCMD_FRE;
+	return wait_command_clear(port, HBA_PxCMD_FR);
 }
 
 // Find a free command list slot
@@ -462,8 +457,18 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
 
 int ahci_write(HBA_PORT *port, QWORD startl, QWORD count, QWORD buf)
 {
-		port->is = 0xffff;              // Clear pending interrupt bits
-     // int spin = 0;           // Spin lock timeout counter
+        if (count == 0 || count > 8 * 16 || port->ci != 0 || port->sact != 0)
+            return 0;
+
+        QWORD start = GetTickCount();
+        while (port->tfd & (ATA_DEV_BUSY | ATA_DEV_DRQ))
+        {
+            if (GetTickCount() - start >= 5000)
+                return 0;
+            Sleep(1);
+        }
+
+        port->is = (DWORD)-1; // Clear pending interrupt bits
         int slot = find_cmdslot(port);
         if (slot == -1)
         {
@@ -473,11 +478,18 @@ int ahci_write(HBA_PORT *port, QWORD startl, QWORD count, QWORD buf)
         uint64_t addr = (((uint64_t)port->clbu << 32) | port->clb);
         HBA_CMD_HEADER *cmdheader = (HBA_CMD_HEADER*)addr;
 
+        // Keep the DMA source owned by the driver if completion times out.
+        BYTE* dmaBuffer = AllocateMemory(count * 512);
+        if (!dmaBuffer)
+            return 0;
+        MemCpy(dmaBuffer, (void*)buf, count * 512);
+
         cmdheader += slot;
+        cmdheader->prdbc = 0;
         cmdheader->cfl = sizeof(FIS_REG_H2D)/sizeof(DWORD);     // Command FIS size
         cmdheader->w = 1;               // Write to device
-        cmdheader->c = 1;
-        cmdheader->p = 1;
+        cmdheader->c = 0;
+        cmdheader->p = 0;
         // 8K bytes (16 sectors) per PRDT
         cmdheader->prdtl = (WORD)((count-1)>>4) + 1;    // PRDT entries count
 
@@ -485,7 +497,7 @@ int ahci_write(HBA_PORT *port, QWORD startl, QWORD count, QWORD buf)
         HBA_CMD_TBL *cmdtbl = (HBA_CMD_TBL*)(addr);
         memset(cmdtbl, 0, sizeof(HBA_CMD_TBL) + (cmdheader->prdtl - 1) * sizeof(HBA_PRDT_ENTRY));
         QWORD qwRemain = count;
-        QWORD qwBufAddr = buf;
+        QWORD qwBufAddr = (QWORD)dmaBuffer;
         int i = 0;
         // 8K bytes (16 sectors) per PRDT
         for (i=0; i<cmdheader->prdtl-1; i++)
@@ -531,32 +543,22 @@ number of words specified in the PRD table, ignoring any additional padding.**/
         cmdfis->countl = count & 0xff;
         cmdfis->counth = (count>>8) & 0xff;
 
-        port->ci = (1U << slot);    // Issue command on allocated slot
-        // Wait for completion
-        while (1)
+        DWORD commandBit = 1U << slot;
+        port->ci = commandBit;
+        start = GetTickCount();
+        while (port->ci & commandBit)
         {
-                // In some longer duration reads, it may be helpful to spin on the DPS bit
-                // in the PxIS port field as well (1 << 5)
-                if ((port->ci & (1<<slot)) == 0)
-                        break;
-                if (port->is & HBA_PxIS_TFES)   // Task file error
-                {
-                        Printf("write disk error %d\n",startl);
-                        return 0;
-                }
+            if ((port->is & HBA_PxIS_TFES) || GetTickCount() - start >= 5000)
+            {
+                // Leave the in-flight buffer intact. A busy port rejects new writes.
+                Printf("AHCI write did not complete at sector %Q\n", startl);
+                return 0;
+            }
+            Sleep(1);
         }
 
-        // Check again
-        if (port->is & HBA_PxIS_TFES)
-        {
-        	Printf("write disk error %d\n",startl);
-            return 0;
-        }
-
-        while(port->ci != 0)
-        {
-
-        }
-        return 1;
+        int ok = (port->is & HBA_PxIS_TFES) == 0;
+        FreeMemory(dmaBuffer);
+        return ok;
 }
 

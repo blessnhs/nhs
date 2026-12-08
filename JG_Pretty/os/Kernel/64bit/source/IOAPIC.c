@@ -6,6 +6,7 @@
  *  brief   I/O APIC에 관련된 소스 파일
  */
 
+#include "LocalAPIC.h"
 #include "IOAPIC.h"
 #include "MPConfigurationTable.h"
 #include "PIC.h"
@@ -265,7 +266,8 @@ void InitializeIORedirectionTable( void )
             }
             else
             {
-                bDestination = 0x00;
+                bDestination = ( BYTE ) ( *( volatile DWORD* )
+                    ( GetLocalAPICBaseAddress() + APIC_REGISTER_APICID ) >> 24 );
             }
 
             SetIOAPICRedirectionEntry( &stIORedirectionEntry, bDestination,

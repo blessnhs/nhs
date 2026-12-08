@@ -6,6 +6,8 @@
  *  brief   윈도우 매니저에 관련된 함수를 정의한 소스 파일
  */
  
+#include "MultiProcessor.h"
+#include "Utility.h"
 #include "Types.h"
 #include "graphics.h"
 #include "Window.h"
@@ -17,6 +19,7 @@
 #include "Font.h"
 #include "Panel.h"
 #include "pci.h"
+#include "UEFIBootTrace.h"
 /**
  *  윈도우 매니저 태스크
  */
@@ -36,9 +39,13 @@ void StartWindowManager( void )
     GetCursorPosition( &iMouseX, &iMouseY );
     MoveCursor( iMouseX, iMouseY );
     
+    UEFIBootTraceMark( GetUEFIBootInfo(), 0xD );
+    if( GetTickCount() == 0 ) UEFIBootTraceDigit( GetUEFIBootInfo(), 16, 48, 0, 0x00FFFFFFU );
+
     // 애플리케이션 패널 태스크를 실행
-    CreateTask( TASK_FLAGS_SYSTEM | TASK_FLAGS_THREAD | TASK_FLAGS_LOW, 0, 0,
-            ( QWORD ) ApplicationPanelGUITask, TASK_LOADBALANCINGID );
+    if( CreateTask( TASK_FLAGS_SYSTEM | TASK_FLAGS_THREAD | TASK_FLAGS_LOW, 0, 0,
+            ( QWORD ) ApplicationPanelGUITask, GetAPICID() ) != NULL )
+        UEFIBootTraceMark( GetUEFIBootInfo(), 0xE );
     
     // 윈도우 매니저를 반환
     pstWindowManager = GetWindowManager();

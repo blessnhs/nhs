@@ -127,12 +127,22 @@ enum PROTOCOL : int {
   ID_PKT_REGISTER_PUSH_TOKEN_RES = 72,
   ID_PKT_CAMERA_ALERT_REQ = 73,
   ID_PKT_CAMERA_ALERT_NTY = 74,
+  ID_PKT_DELETE_ACCOUNT_REQ = 75,
+  ID_PKT_DELETE_ACCOUNT_RES = 76,
+  ID_PKT_RENAME_CAMERA_REQ = 77,
+  ID_PKT_RENAME_CAMERA_RES = 78,
+  ID_PKT_SHARE_CAMERA_REQ = 79,
+  ID_PKT_SHARE_CAMERA_RES = 80,
+  ID_PKT_UNSHARE_CAMERA_REQ = 81,
+  ID_PKT_UNSHARE_CAMERA_RES = 82,
+  ID_PKT_SHARE_LIST_REQ = 83,
+  ID_PKT_SHARE_LIST_RES = 84,
   PROTOCOL_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
   PROTOCOL_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
 };
 bool PROTOCOL_IsValid(int value);
 constexpr PROTOCOL PROTOCOL_MIN = ID_PKT_VERSION_REQ;
-constexpr PROTOCOL PROTOCOL_MAX = ID_PKT_CAMERA_ALERT_NTY;
+constexpr PROTOCOL PROTOCOL_MAX = ID_PKT_SHARE_LIST_RES;
 constexpr int PROTOCOL_ARRAYSIZE = PROTOCOL_MAX + 1;
 
 const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* PROTOCOL_descriptor();
@@ -186,12 +196,13 @@ enum CameraControlType : int {
   Flash = 3,
   SaveFile = 4,
   MIC = 5,
+  NightMode = 6,
   CameraControlType_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
   CameraControlType_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
 };
 bool CameraControlType_IsValid(int value);
 constexpr CameraControlType CameraControlType_MIN = SwitchCamera;
-constexpr CameraControlType CameraControlType_MAX = MIC;
+constexpr CameraControlType CameraControlType_MAX = NightMode;
 constexpr int CameraControlType_ARRAYSIZE = CameraControlType_MAX + 1;
 
 const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* CameraControlType_descriptor();
@@ -211,12 +222,13 @@ inline bool CameraControlType_Parse(
 enum AlertEventType : int {
   AlertMotion = 0,
   AlertSound = 1,
+  AlertBatteryLow = 2,
   AlertEventType_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
   AlertEventType_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
 };
 bool AlertEventType_IsValid(int value);
 constexpr AlertEventType AlertEventType_MIN = AlertMotion;
-constexpr AlertEventType AlertEventType_MAX = AlertSound;
+constexpr AlertEventType AlertEventType_MAX = AlertBatteryLow;
 constexpr int AlertEventType_ARRAYSIZE = AlertEventType_MAX + 1;
 
 const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* AlertEventType_descriptor();

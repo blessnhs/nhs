@@ -36,12 +36,114 @@ namespace FullCameraApp.Droid
         private int rotation;
         private int timerGeneration;
 
+        // 디지털 핀치 줌 & 드래그 팬 (1.0x ~ 4.0x, 더블탭 리셋)
+        private ScaleGestureDetector scaleDetector;
+        private GestureDetector gestureDetector;
+        private float zoomScale = 1.0f;
+        private float panX;
+        private float panY;
+
+        internal float ZoomScale => zoomScale;
+
         private void SetupUserInterface()
         {
             SetBackgroundColor(Android.Graphics.Color.Black);
             KeepScreenOn = true;
             videoView = new TextureView(Context) { SurfaceTextureListener = this };
             AddView(videoView, new FrameLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.MatchParent));
+
+            scaleDetector = new ScaleGestureDetector(Context, new PinchListener(this));
+            gestureDetector = new GestureDetector(Context, new PanDoubleTapListener(this));
+        }
+
+        public override bool OnTouchEvent(MotionEvent e)
+        {
+            bool handled = false;
+            if (scaleDetector != null)
+                handled |= scaleDetector.OnTouchEvent(e);
+            if (gestureDetector != null)
+                handled |= gestureDetector.OnTouchEvent(e);
+            return handled || base.OnTouchEvent(e);
+        }
+
+        private void ApplyZoomBy(float factor)
+        {
+            zoomScale = Math.Clamp(zoomScale * factor, 1.0f, 4.0f);
+            if (zoomScale <= 1.01f)
+            {
+                zoomScale = 1.0f;
+                panX = 0f;
+                panY = 0f;
+            }
+            else
+            {
+                ClampPan();
+            }
+            UpdateVideoTransform();
+        }
+
+        private void ApplyPanBy(float dx, float dy)
+        {
+            if (zoomScale <= 1.01f)
+                return;
+            panX += dx;
+            panY += dy;
+            ClampPan();
+            UpdateVideoTransform();
+        }
+
+        private void ToggleDoubleTapZoom()
+        {
+            if (zoomScale > 1.05f)
+            {
+                zoomScale = 1.0f;
+                panX = 0f;
+                panY = 0f;
+            }
+            else
+            {
+                zoomScale = 2.0f;
+                panX = 0f;
+                panY = 0f;
+            }
+            UpdateVideoTransform();
+        }
+
+        private void ClampPan()
+        {
+            if (videoView == null)
+                return;
+            float maxX = videoView.Width * (zoomScale - 1.0f) * 0.5f;
+            float maxY = videoView.Height * (zoomScale - 1.0f) * 0.5f;
+            panX = Math.Clamp(panX, -maxX, maxX);
+            panY = Math.Clamp(panY, -maxY, maxY);
+        }
+
+        private sealed class PinchListener(CameraViewerRenderer owner) : ScaleGestureDetector.SimpleOnScaleGestureListener
+        {
+            public override bool OnScale(ScaleGestureDetector detector)
+            {
+                if (detector != null && detector.ScaleFactor > 0f)
+                    owner.ApplyZoomBy(detector.ScaleFactor);
+                return true;
+            }
+        }
+
+        private sealed class PanDoubleTapListener(CameraViewerRenderer owner) : GestureDetector.SimpleOnGestureListener
+        {
+            public override bool OnDown(MotionEvent e) => true;
+
+            public override bool OnScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY)
+            {
+                owner.ApplyPanBy(-distanceX, -distanceY);
+                return true;
+            }
+
+            public override bool OnDoubleTap(MotionEvent e)
+            {
+                owner.ToggleDoubleTapZoom();
+                return true;
+            }
         }
 
         internal void RotateBy(int degrees)
@@ -139,6 +241,11 @@ namespace FullCameraApp.Droid
             using var m = new Android.Graphics.Matrix();
             m.SetScale(w * scale / vw, h * scale / vh, vw / 2, vh / 2);
             m.PostRotate(rot, vw / 2, vh / 2);
+            if (zoomScale > 1.001f)
+            {
+                m.PostScale(zoomScale, zoomScale, vw / 2, vh / 2);
+                m.PostTranslate(panX, panY);
+            }
             videoView.SetTransform(m);
         }
     }

@@ -51,8 +51,11 @@ typedef struct
 
 typedef enum { EP_OUT, EP_IN, EP_BIDIR } usb_endpointDir_t;
 typedef enum { EP_CONTROL, EP_ISOCHRONOUS, EP_BULK, EP_INTERRUPT } usb_endpointType_t;
+struct usb_interface;
+
 typedef struct
 {
+    const struct usb_interface* interface;
     usb_endpointDir_t   dir;
     usb_endpointType_t  type;
     uint8_t             address;
@@ -169,7 +172,7 @@ struct usb_stringDescriptorUnicode
 } __attribute__((packed));
 
 
-typedef struct
+typedef struct usb_interface
 {
     void*                          data;
     usb_device_t*                  device;
@@ -210,6 +213,7 @@ typedef struct
 
 usb_device_t* usb_createDevice(port_t* port, usb_speed_t speed);
 void usb_destroyDevice(usb_device_t* device);
+void usb_read_input_diagnostics(DWORD* values);
 void usb_setupDevice(usb_device_t* device, uint8_t address);
 uint8_t usb_setDeviceAddress(usb_device_t* device, uint8_t num);
 bool usb_getDeviceDescriptor(usb_device_t* device, uint8_t length, bool first);

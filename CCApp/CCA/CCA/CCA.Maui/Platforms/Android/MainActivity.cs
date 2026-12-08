@@ -78,6 +78,7 @@ namespace CCA.Droid
                 RequestPermissionsManually();
 
                 BatteryCheckReg();
+                CcaFirebaseMessagingService.FetchAndRegisterToken();
 
                 DeviceDisplay.KeepScreenOn = true;
             }
@@ -149,6 +150,28 @@ namespace CCA.Droid
         public void SwitchGoogleAccount()
         {
             RunOnUiThread(() => { _ = SignInAsync(true); });
+        }
+
+        internal void ClearGoogleCredentialAfterAccountDelete()
+        {
+            Interlocked.Exchange(ref googleTokenExpiry, 0);
+            RunOnUiThread(async () =>
+            {
+                try
+                {
+                    if (IsFinishing || IsDestroyed)
+                        return;
+                    using var cancellation = new CancellationSignal();
+                    var manager = CredentialManager.Create(this);
+                    var executor = ContextCompat.GetMainExecutor(this);
+                    var clearCallback = new CredentialCallback();
+                    manager.ClearCredentialStateAsync(new ClearCredentialStateRequest(), cancellation, executor, clearCallback);
+                    await clearCallback.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+                }
+                catch
+                {
+                }
+            });
         }
 
         internal bool IsGoogleTokenExpired()

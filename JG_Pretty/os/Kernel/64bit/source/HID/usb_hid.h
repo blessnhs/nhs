@@ -168,4 +168,6 @@ void usb_setupHID(usb_interface_t* interface);
 void usb_destroyHID(usb_interface_t* interface);
 
 
+void usb_read_keyboard_diagnostics(DWORD values[3]);
+
 #endif

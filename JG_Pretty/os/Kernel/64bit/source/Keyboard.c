@@ -708,6 +708,8 @@ static BYTE usbKeyToMintKeyCode(KEY_t key)
         case USB_KEY_LALT:
         case USB_KEY_ALTGR:  return KEY_LALT;
         case USB_KEY_CAPS:   return KEY_CAPSLOCK;
+        case USB_KEY_KPMIN:  return '-';
+        case USB_KEY_KPPLUS: return '+';
         case USB_KEY_NUM:    return KEY_NUMLOCK;
         case USB_KEY_SCROLL: return KEY_SCROLLLOCK;
         case USB_KEY_PRINT:  return KEY_PRINTSCREEN;

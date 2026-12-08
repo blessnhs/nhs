@@ -20,6 +20,8 @@ namespace CCA.Page
         private readonly CCA.Droid.CameraPlaybackSurface playback;
         private readonly CCA.Droid.TalkAudioSender talkSender = new();
         private bool micOn = true;
+        private bool nightOn;
+        private readonly bool canControl = true;
 
         // (2026-12-02 삭제) 같은 와이파이 P2P 직접 접속(Client, BITMAP_MESSAGE_REQ 수신) 경로 — 사용처 없음
         public CameraViewer(string _MachinId,Int64 playerId)
@@ -28,8 +30,23 @@ namespace CCA.Page
 
             MachinId = _MachinId;
             PlayerId = playerId;
-            if (User.CamDic.TryGetValue(MachinId, out var camera) && !string.IsNullOrWhiteSpace(camera.MachineName))
-                CameraTitle.Text = camera.MachineName;
+            if (User.CamDic.TryGetValue(MachinId, out var camera))
+            {
+                if (!string.IsNullOrWhiteSpace(camera.MachineName))
+                    CameraTitle.Text = camera.IsShared
+                        ? $"{camera.MachineName} ({(camera.CanControl ? "공유·제어" : "공유·시청전용")})"
+                        : camera.MachineName;
+                canControl = camera.CanControl;
+            }
+
+            if (!canControl)
+            {
+                RemoteControlRow1.IsVisible = false;
+                TalkButton.IsEnabled = false;
+                TalkButton.Text = "시청 전용";
+                QualityDownButton.IsEnabled = false;
+                QualityUpButton.IsEnabled = false;
+            }
 
             playback = new CCA.Droid.CameraPlaybackSurface(this);
             PlaybackHost.Children.Add(playback);
@@ -44,9 +61,12 @@ namespace CCA.Page
                 : UdpLink.ViewerP2pActive ? "P2P UDP"
                 : UdpLink.ViewerActive ? "UDP 중계"
                 : "HUB 중계";
-            ViewerStatus.Text = hasVideo ? $"{width} × {height}  ·  {route}  ·  {battery}" : $"영상 연결 중  ·  {battery}";
+            float zoom = playback.ZoomScale;
+            string zoomTag = zoom > 1.05f ? $"  ·  {zoom:0.0}x" : "";
+            ViewerStatus.Text = hasVideo ? $"{width} × {height}  ·  {route}{zoomTag}  ·  {battery}" : $"영상 연결 중  ·  {battery}";
             UpdateRecordButton();
-            UpdateTalkButton();
+            if (canControl)
+                UpdateTalkButton();
         }
 
         private void UpdateTalkButton()
@@ -148,6 +168,11 @@ namespace CCA.Page
                     }
                     break;
                 case "talk":
+                    if (!canControl)
+                    {
+                        DependencyService.Get<MethodExt>()?.ShowToast("시청 전용 공유 카메라에서는 말하기를 사용할 수 없습니다.");
+                        break;
+                    }
                     if (talkSender.IsTalking)
                     {
                         StopTalk();
@@ -170,15 +195,34 @@ namespace CCA.Page
                     }
                     break;
                 case "mic":
+                    if (!canControl) break;
                     NetProcess.SendCameraControl(MachinId, PlayerId, CameraControlType.Mic);
                     micOn = !micOn;
-                    MicButton.Text = micOn ? "마이크 켜짐" : "마이크 꺼짐";
+                    MicButton.Text = micOn ? "마이크 ON" : "마이크 OFF";
                     break;
                 case "switch":
+                    if (!canControl) break;
                     NetProcess.SendCameraControl(MachinId, PlayerId, CameraControlType.SwitchCamera);
                     break;
                 case "flash":
+                    if (!canControl) break;
                     NetProcess.SendCameraControl(MachinId, PlayerId, CameraControlType.Flash);
+                    break;
+                case "night":
+                    if (!canControl) break;
+                    NetProcess.SendCameraControl(MachinId, PlayerId, CameraControlType.NightMode);
+                    nightOn = !nightOn;
+                    NightButton.Text = nightOn ? "야간 ON" : "야간";
+                    break;
+                case "quality_up":
+                    if (!canControl) break;
+                    NetProcess.SendCameraControl(MachinId, PlayerId, CameraControlType.QualityUp);
+                    DependencyService.Get<MethodExt>()?.ShowToast("원격 화질 높임 요청");
+                    break;
+                case "quality_down":
+                    if (!canControl) break;
+                    NetProcess.SendCameraControl(MachinId, PlayerId, CameraControlType.QualityDown);
+                    DependencyService.Get<MethodExt>()?.ShowToast("원격 화질 낮춤 요청");
                     break;
                 case "left":
                     playback.RotateBy(-90);
@@ -213,7 +257,7 @@ namespace CCA.Page
             StopRecordingAndNotify();
             DirectViewer.Close();
             UdpLink.CloseViewer();
-            NetProcess.SendStopStream();
+            NetProcess.SendStopStream(PlayerId);
         }
     }
 }

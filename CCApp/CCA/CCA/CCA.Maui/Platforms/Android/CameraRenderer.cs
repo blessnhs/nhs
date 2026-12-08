@@ -75,6 +75,10 @@ namespace FullCameraApp.Droid
         private int previewHeight = 480;
         private bool flashAvailable;
         private bool flashEnabled;
+        private int aeCompMin;
+        private int aeCompMax;
+        private bool nightModeEnabled;
+        private bool lowBatteryAlertSent;
         private Android.Util.Range targetFpsRange;
         private bool continuousVideoAfSupported;
 
@@ -101,8 +105,21 @@ namespace FullCameraApp.Droid
 
             cameraManager = (CameraManager)context.GetSystemService(Context.CameraService);
 
-            detector.OnDetected = (alertType, level) => NetProcess.SendCameraAlert(alertType, level);
+            detector.OnDetected = (alertType, level) =>
+            {
+                string camName = DeviceInfo.Model ?? "카메라";
+                NetProcess.SendCameraAlert(alertType, level);
+                avSender.TriggerEventClip(alertType, level, camName);
+                string mid = DependencyService.Get<DependencyHelper.MethodExt>()?.MachineId() ?? "";
+                EventHistoryStore.Add(camName, mid, alertType, level);
+            };
             avSender.OnAudioPcm = (pcm, len) => detector.FeedPcm(pcm, len);
+
+            // 상시 감시 모드 진입 시(또는 이전 설정이 ON이면) 프리미엄 계정은 자동으로 감지 ON 시작
+            if (User.IsPremium && User.GetCameraGuardEnabled(defaultValue: owner.StandbyMode))
+            {
+                detector.SetEnabled(true);
+            }
 
             DirectServer.KeyFrameNeeded = () => avSender.RequestKeyFrame();
             DirectServer.Start();
@@ -147,7 +164,7 @@ namespace FullCameraApp.Droid
                     await PopupNavigation.Instance.RemovePageAsync(page, () =>
                     {
                         lock (NetProcess.TargetPlayerId)
-                            return !isDestroy && !detector.Enabled && NetProcess.TargetPlayerId.Count == 0;
+                            return !isDestroy && !page.StandbyMode && !detector.Enabled && NetProcess.TargetPlayerId.Count == 0;
                     });
             }
             finally
@@ -178,7 +195,14 @@ namespace FullCameraApp.Droid
                     break;
                 case "ALERT":
                     if (User.IsPremium)
-                        detector.SetEnabled(!detector.Enabled);
+                    {
+                        bool next = !detector.Enabled;
+                        detector.SetEnabled(next);
+                        User.SetCameraGuardEnabled(next);
+                    }
+                    break;
+                case "NIGHT":
+                    ToggleNightMode();
                     break;
             }
         }
@@ -223,6 +247,30 @@ namespace FullCameraApp.Droid
             }
         }
 
+        public void ToggleNightMode()
+        {
+            lock (cameraLock)
+            {
+                if (isDestroy || captureSession == null || previewRequestBuilder == null)
+                    return;
+
+                nightModeEnabled = !nightModeEnabled;
+                try
+                {
+                    int comp = nightModeEnabled && aeCompMax > 0
+                        ? Math.Max(1, (int)Math.Round(aeCompMax * 0.75))
+                        : 0;
+                    comp = Math.Clamp(comp, aeCompMin, aeCompMax);
+                    previewRequestBuilder.Set(CaptureRequest.ControlAeExposureCompensation, comp);
+                    captureSession.SetRepeatingRequest(previewRequestBuilder.Build(), null, backgroundHandler);
+                }
+                catch (Exception ex)
+                {
+                    Method_Android.NotificationException(ex);
+                }
+            }
+        }
+
         public void SwitchCamera()
         {
             if (isDestroy || surfaceTexture == null)
@@ -230,6 +278,7 @@ namespace FullCameraApp.Droid
 
             currentFacing = currentFacing == LensFacing.Front ? LensFacing.Back : LensFacing.Front;
             flashEnabled = false;
+            nightModeEnabled = false;
             CloseCameraHardwareOnly();
             OpenCamera2();
         }
@@ -240,7 +289,7 @@ namespace FullCameraApp.Droid
             {
                 if (!isDestroy)
                     page.UpdateStreamStatus(viewers, DirectServer.PeerCount, UdpLink.P2pSendingCount, UdpLink.RelaySendingCount, width, height,
-                        avSender.Bitrate, avSender.AudioEnabled, detector.Enabled, quality, MainActivity.BatteryLevel);
+                        avSender.Bitrate, avSender.AudioEnabled, detector.Enabled, nightModeEnabled, avSender.IsRecordingEventClip, quality, MainActivity.BatteryLevel);
             });
         }
 
@@ -398,6 +447,14 @@ namespace FullCameraApp.Droid
                 flashAvailable = flashObj?.BooleanValue() ?? false;
                 flashEnabled = false;
 
+                aeCompMin = 0;
+                aeCompMax = 0;
+                if (chars.Get(CameraCharacteristics.ControlAeCompensationRange) is Android.Util.Range aeRange)
+                {
+                    aeCompMin = (aeRange.Lower as Java.Lang.Integer)?.IntValue() ?? 0;
+                    aeCompMax = (aeRange.Upper as Java.Lang.Integer)?.IntValue() ?? 0;
+                }
+
                 continuousVideoAfSupported = false;
                 var afModes = chars.Get(CameraCharacteristics.ControlAfAvailableModes)?.ToArray<int>();
                 if (afModes != null && afModes.Contains((int)ControlAFMode.ContinuousVideo))
@@ -511,9 +568,9 @@ namespace FullCameraApp.Droid
 
                 long nowMs = Environment.TickCount64;
 
-                // 무료 플랜 최대 송출 시간(30분) 초과 시 종료 (프리미엄은 무제한)
+                // 무료 플랜 최대 송출 시간(30분) 초과 시 종료 (상시 대기 모드 및 프리미엄은 유지)
                 long maxDurationMs = CameraPage.CurrentMaxStreamDurationMs;
-                if (maxDurationMs > 0 && nowMs - startTickMs >= maxDurationMs)
+                if (!page.StandbyMode && maxDurationMs > 0 && nowMs - startTickMs >= maxDurationMs)
                 {
                     CloseByMaxDuration();
                     return;
@@ -523,10 +580,11 @@ namespace FullCameraApp.Droid
                 lock (NetProcess.TargetPlayerId)
                     viewers = NetProcess.TargetPlayerId.Count;
                 bool hasViewers = viewers > 0;
-                avSender.SetHasViewers(hasViewers);
+                bool needEncode = hasViewers || avSender.IsRecordingEventClip;
+                avSender.SetHasViewers(needEncode);
                 detector.SetHasViewers(hasViewers);
 
-                if (hasViewers || detector.Enabled)
+                if (hasViewers || page.StandbyMode || detector.Enabled || avSender.IsRecordingEventClip)
                 {
                     lastViewerTime = DateTime.Now;
                 }
@@ -543,7 +601,19 @@ namespace FullCameraApp.Droid
                 if (nowMs - lastBatteryCheckMs >= 5000)
                 {
                     lastBatteryCheckMs = nowMs;
-                    NetProcess.SendMachineStatus(MainActivity.BatteryLevel);
+                    int battery = MainActivity.BatteryLevel;
+                    NetProcess.SendMachineStatus(battery);
+                    if (battery >= 0 && battery <= 15 && !lowBatteryAlertSent)
+                    {
+                        lowBatteryAlertSent = true;
+                        NetProcess.SendCameraAlert(AlertEventType.AlertBatteryLow, battery);
+                        string mid = DependencyService.Get<DependencyHelper.MethodExt>()?.MachineId() ?? "";
+                        EventHistoryStore.Add(DeviceInfo.Model ?? "카메라", mid, AlertEventType.AlertBatteryLow, battery);
+                    }
+                    else if (battery >= 25)
+                    {
+                        lowBatteryAlertSent = false;
+                    }
                 }
 
                 if (nowMs - lastStatusCheckMs >= 1000)
@@ -557,8 +627,8 @@ namespace FullCameraApp.Droid
                     FeedMotionFromImage(image);
                 }
 
-                // 시청자가 없으면 YUV→NV21 변환 자체를 생략해 CPU/발열 절감
-                if (!hasViewers)
+                // 시청자도 없고 이벤트 클립 녹화 중도 아니면 YUV→NV21 변환 자체를 생략해 CPU/발열 절감
+                if (!needEncode)
                     return;
 
                 if (ConvertYuv420888ToNv21(image))

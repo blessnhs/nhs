@@ -21,6 +21,8 @@ public sealed class CameraPlaybackSurface(CameraViewer owner) : View
 
     public bool IsRecording => Handler?.PlatformView is CameraViewerRenderer renderer && renderer.IsRecording;
 
+    public float ZoomScale => Handler?.PlatformView is CameraViewerRenderer renderer ? renderer.ZoomScale : 1.0f;
+
     public DateTime? RecordingStartedAtUtc =>
         Handler?.PlatformView is CameraViewerRenderer renderer ? renderer.RecordingStartedAtUtc : null;
 

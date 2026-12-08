@@ -29,11 +29,28 @@ namespace CCA
             // (2026-12-02 제거) 3초마다 도는 메모리 체크 타이머: 본문이 전부 주석이라 아무 일도 안 했음
         }
 
+        private static int tutorialPromptedThisRun;
+
         protected override void OnAppearing()
         {
             base.OnAppearing();
             User.PlanChanged += OnPlanChanged;
             UpdatePlanSummary();
+
+            if (!TutorialPage.IsHiddenByUser && Interlocked.Exchange(ref tutorialPromptedThisRun, 1) == 0)
+            {
+                _ = ShowTutorialAfterLaunchAsync();
+            }
+        }
+
+        private async Task ShowTutorialAfterLaunchAsync()
+        {
+            await Task.Delay(350);
+            if (!TutorialPage.IsHiddenByUser &&
+                PopupNavigation.Instance.PopupStack.All(p => p is not TutorialPage))
+            {
+                await PopupNavigation.Instance.PushAsync(new TutorialPage(openedManually: false));
+            }
         }
 
         protected override void OnDisappearing()
@@ -121,6 +138,9 @@ namespace CCA
                             ?? throw new InvalidOperationException("Android services are unavailable.");
                         NetProcess.SendRegCamera(DeviceInfo.Model, platform.MachineId());
                         break;
+                    case "StartCameraMode":
+                        await StartCameraStandbyModeAsync();
+                        break;
                     case "MyCamera":
                         NetProcess.SendReqCameraList();
                         break;
@@ -136,14 +156,41 @@ namespace CCA
                     case "Notice":
                         NetProcess.SendNOTICE();
                         break;
+                    case "EventClips":
+                        await PopupNavigation.Instance.PushAsync(new EventClipsPage());
+                        break;
+                    case "Privacy":
+                        await PopupNavigation.Instance.PushAsync(new LegalDocumentPage(LegalDocumentKind.PrivacyPolicy));
+                        break;
+                    case "Terms":
+                        await PopupNavigation.Instance.PushAsync(new LegalDocumentPage(LegalDocumentKind.TermsOfService));
+                        break;
                     case "Network":
-                        DependencyService.Get<MethodExt>()?.ShowToast("곧 업데이트될 예정입니다.");
+                        NetProcess.SendReqCameraList();
                         break;
                 }
             }
             catch (Exception ex)
             {
                 Trace.TraceError("CCA menu action {0}: {1}", action, ex);
+            }
+        }
+
+        public static async Task StartCameraStandbyModeAsync()
+        {
+            if (!User.LoginSuccess)
+            {
+                DependencyService.Get<MethodExt>()?.ShowToast("서버 로그인 완료 후 카메라 모드를 시작할 수 있습니다.");
+                return;
+            }
+
+            var platform = DependencyService.Get<MethodExt>();
+            if (platform != null)
+                NetProcess.SendRegCamera(DeviceInfo.Model, platform.MachineId());
+
+            if (PopupNavigation.Instance.PopupStack.All(p => p is not CameraPage))
+            {
+                await PopupNavigation.Instance.PushAsync(new CameraPage(standbyMode: true));
             }
         }
     }

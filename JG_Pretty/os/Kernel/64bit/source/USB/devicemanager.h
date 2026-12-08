@@ -6,6 +6,7 @@
 #define PARTITIONARRAYSIZE 4
 
 struct port;
+struct disk;
 
 typedef struct
 {
@@ -42,6 +43,7 @@ typedef struct disk
     uint16_t headCount;      // Number of heads (if the disk is separated into heads)
     uint16_t optAccSecCount; // Number of sectors that should be accessed at once
     bool     alignedAccess;  // Accesses will be aligned by optAccSecCount
+    bool     ejected;       // Suppress remount until the device reconnects
     uint8_t  BIOS_driveNum;  // Number of this disk given by BIOS
 } disk_t;
 

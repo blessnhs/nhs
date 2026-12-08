@@ -1,5 +1,8 @@
+#include "HID/usb_hid.h"
 
 
+#include "USB/xhci.h"
+#include "USB/usb.h"
 #include "Panel.h"
 #include "RTC.h"
 #include "Task.h"
@@ -155,6 +158,22 @@ static void DrawDigitalClock( QWORD qwWindowID )
     }
     s_qwLastRTCCheckTick = qwNow;
     s_bClockInitialized = TRUE;
+
+    DWORD usb[12], input[4], keyboard[3];
+    char diagnostic[150];
+    xhci_read_diagnostics(usb);
+    usb_read_input_diagnostics(input);
+    usb_read_keyboard_diagnostics(keyboard);
+    SPrintf(diagnostic, "Tick:%Q K:%d/%d/%d USB:%d/%d/%d/%d Err:%d P:%d/%d/%d",
+            qwNow, keyboard[0], keyboard[1], keyboard[2],
+            input[0], input[1], input[2], input[3], usb[8], usb[9], usb[10], usb[11]);
+    const int diagnosticY = (APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT) / 2;
+    DrawRect(qwWindowID, 6, diagnosticY, 760, diagnosticY+FONT_ENGLISHHEIGHT-1,
+             APPLICATIONPANEL_COLOR_BACKGROUND, TRUE);
+    DrawText(qwWindowID, 6, diagnosticY, RGB(255,255,255), APPLICATIONPANEL_COLOR_BACKGROUND,
+             diagnostic, strlen(diagnostic));
+    SetRectangleData(6, diagnosticY, 760, diagnosticY+FONT_ENGLISHHEIGHT-1, &stUpdateArea);
+    UpdateScreenByWindowArea(qwWindowID, &stUpdateArea);
 
     // 현재 시간을 RTC에서 반환
     ReadRTCTime( &bHour, &bMinute, &bSecond );

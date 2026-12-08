@@ -6,6 +6,8 @@
 #include "../ConsoleShell.h"
 #include "../harddisk.h"
 
+BOOL USB_MSD_Flush(disk_t* disk);
+
 struct usb_CommandBlockWrapper
 {
     uint32_t  CBWSignature;

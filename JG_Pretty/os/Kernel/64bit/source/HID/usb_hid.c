@@ -14,6 +14,14 @@ static bool usb_getHidDescriptor(usb_device_t* device, uint8_t descType, uint8_t
 static void parseMouseReport(usb_transfer_t* transfer, void* data);
 static void parseTabletReport(usb_transfer_t* transfer, void* data);
 static void parseKeyboardReport(usb_transfer_t* transfer, void* data);
+static volatile DWORD keyboardInterfaces, keyboardBootProtocols, keyboardReports;
+
+void usb_read_keyboard_diagnostics(DWORD values[3])
+{
+    values[0] = keyboardInterfaces;
+    values[1] = keyboardBootProtocols;
+    values[2] = keyboardReports;
+}
 
 static const KEY_t usageIdToKey[] =
 {
@@ -58,27 +66,24 @@ void usb_setupHID(usb_interface_t* interface)
 {
     Printf("\n\nSetup HID...");
 
-    usb_hid_t* hid = AllocateMemory(sizeof(usb_hid_t));
-    interface->data = hid;
-    hid->interface = interface;
-    hid->buffer = 0;
-    hid->LEDs = 0;
+    if (interface->descriptor.alternateSetting != 0)
+        return;
+
+    bool isBootKeyboard = interface->descriptor.interfaceSubclass == 1 &&
+                          interface->descriptor.interfaceProtocol == 1;
+    if (isBootKeyboard)
+        keyboardInterfaces++;
 
     // Get interrupt endpoint (IN) matching this interface (supports composite USB HID devices)
     usb_endpoint_t* endpointInterrupt = 0;
-    uint16_t matchIndex = 0;
     element* el;
     for (el = interface->device->endpoints.head; el; el = el->next)
     {
         usb_endpoint_t* ep = el->data;
-        if (ep->type == EP_INTERRUPT && ep->dir == EP_IN)
+        if (ep->interface == interface && ep->type == EP_INTERRUPT && ep->dir == EP_IN)
         {
             endpointInterrupt = ep;
-            if (matchIndex == interface->descriptor.interfaceNumber)
-            {
-                break;
-            }
-            matchIndex++;
+            break;
         }
     }
     if (!endpointInterrupt)
@@ -87,18 +92,31 @@ void usb_setupHID(usb_interface_t* interface)
         return;
     }
 
-    // Detect QEMU / standard USB HID Absolute Tablet (VID 0x0627 PID 0x0001 or protocol 0 with 6+ byte IN report)
-    bool isTablet = (interface->device->vendor == 0x0627 && interface->device->product == 0x0001) ||
-                    (interface->descriptor.interfaceProtocol == 0 && endpointInterrupt->mps >= 6);
+    // The absolute report parser expects the QEMU tablet layout.
+    bool isTablet = interface->device->vendor == 0x0627 &&
+                    interface->device->product == 0x0001 &&
+                    interface->descriptor.interfaceProtocol == 0;
 
-    // Optional HID descriptor query (non-fatal on virtual/QEMU HID devices)
-    usb_getHidDescriptor(interface->device, DESC_HID, 0, interface->descriptor.interfaceNumber);
+    usb_hid_t* hid = AllocateMemory(sizeof(usb_hid_t));
+    if (!hid)
+        return;
+    interface->data = hid;
+    hid->interface = interface;
+    hid->buffer = 0;
+    hid->LEDs = 0;
 
     // Put Boot Interface Keyboard/Mouse into Boot Protocol (0), but NEVER force Tablet into Boot Protocol!
     if (!isTablet && interface->descriptor.interfaceSubclass == 1)
     {
-        usb_controlSet(interface->device, 0x21, HID_SET_PROTOCOL, 0, HID_PROTO_BOOT, interface->descriptor.interfaceNumber);
-        usb_controlSet(interface->device, 0x21, HID_SET_IDLE, 0, 0, interface->descriptor.interfaceNumber);
+        bool bootProtocol = usb_controlSet(interface->device, 0x21, HID_SET_PROTOCOL,
+                                           0, HID_PROTO_BOOT, interface->descriptor.interfaceNumber);
+        if (isBootKeyboard)
+        {
+            if (bootProtocol)
+                keyboardBootProtocols++;
+        }
+        else
+            usb_controlSet(interface->device, 0x21, HID_SET_IDLE, 0, 0, interface->descriptor.interfaceNumber);
     }
     else if (isTablet)
     {
@@ -148,6 +166,8 @@ void usb_setupHID(usb_interface_t* interface)
 void usb_destroyHID(usb_interface_t* interface)
 {
     usb_hid_t* hid = interface->data;
+    if (!hid)
+        return;
     if (hid->buffer)
     {
         usb_destructTransfer(&hid->interruptTransfer);
@@ -220,6 +240,7 @@ static void parseFlag(uint8_t flag, uint8_t bit, KEY_t key)
 
 static void parseKeyboardReport(usb_transfer_t* transfer, void* data)
 {
+    keyboardReports++;
  	 usb_hid_t* hid = data;
 
 	 // The first byte of the report consists of 8 flags indicating the status of the Ctrl, Shift, Alt and GUI Keys

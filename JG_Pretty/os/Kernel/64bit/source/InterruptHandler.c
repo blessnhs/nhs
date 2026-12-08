@@ -259,6 +259,13 @@ void KeyboardHandler( int iVectorNumber )
 /**
  *  타이머 인터럽트의 핸들러
  */
+static BYTE gs_bTimerBootstrapAPICID;
+
+void SetTimerBootstrapAPICID(BYTE bAPICID)
+{
+    gs_bTimerBootstrapAPICID = bAPICID;
+}
+
 void TimerHandler( int iVectorNumber )
 {
     char vcBuffer[] = "[INT:  , ]";
@@ -288,7 +295,7 @@ void TimerHandler( int iVectorNumber )
 
     // IRQ 0 인터럽트 처리는 Bootstrap Processor만 처리
     bCurrentAPICID = GetAPICID();
-    if( bCurrentAPICID == 0 )
+    if( bCurrentAPICID == gs_bTimerBootstrapAPICID )
     {
         // 타이머 발생 횟수를 증가
         g_qwTickCount++;

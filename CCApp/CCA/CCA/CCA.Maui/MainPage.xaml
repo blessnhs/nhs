@@ -7,20 +7,30 @@
             <Border StrokeThickness="0" StrokeShape="RoundRectangle 24" BackgroundColor="#153F37" Padding="20">
                 <VerticalStackLayout Spacing="10">
                     <Label Text="내 카메라" FontSize="26" FontAttributes="Bold" TextColor="White" />
-                    <Label Text="등록한 기기의 실시간 영상을 확인하세요." TextColor="#CBEADF" FontSize="15" />
+                    <Label Text="등록한 기기의 실시간 영상을 보거나, 이 폰을 상시 감시 카메라로 실행하세요." TextColor="#CBEADF" FontSize="15" />
                     <Label x:Name="PlanSummaryLabel" Text="무료 (Free) · 카메라 1대 · 30분 · SD" TextColor="#97E0C9" FontSize="13" FontAttributes="Bold" />
-                    <Button Text="카메라 목록 열기" CommandParameter="MyCamera" Clicked="OnMenuClicked"
-                            Style="{StaticResource SecondaryButton}" HorizontalOptions="Start" />
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                        <Button Text="카메라 목록 열기" CommandParameter="MyCamera" Clicked="OnMenuClicked"
+                                Style="{StaticResource SecondaryButton}" />
+                        <Button Grid.Column="1" Text="카메라 모드 시작" CommandParameter="StartCameraMode" Clicked="OnMenuClicked"
+                                BackgroundColor="#0B846B" TextColor="White" CornerRadius="14" FontSize="15" FontAttributes="Bold" MinimumHeightRequest="48" />
+                    </Grid>
                 </VerticalStackLayout>
             </Border>
             <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="10">
                 <Button Text="카메라 등록" CommandParameter="RegCamera" Clicked="OnMenuClicked" Style="{StaticResource SecondaryButton}" />
-                <Button Grid.Column="1" Text="공유 카메라" CommandParameter="Network" Clicked="OnMenuClicked" Style="{StaticResource SecondaryButton}" />
+                <Button Grid.Column="1" Text="감지 녹화 · 알림" CommandParameter="EventClips" Clicked="OnMenuClicked" Style="{StaticResource SecondaryButton}" />
                 <Button Grid.Row="1" Text="공지" CommandParameter="Notice" Clicked="OnMenuClicked" Style="{StaticResource SecondaryButton}" />
                 <Button Grid.Row="1" Grid.Column="1" Text="문의" CommandParameter="Qna" Clicked="OnMenuClicked" Style="{StaticResource SecondaryButton}" />
                 <Button Grid.Row="2" Text="요금제 · 구독" CommandParameter="Premium" Clicked="OnMenuClicked" Style="{StaticResource PrimaryButton}" />
                 <Button Grid.Row="2" Grid.Column="1" Text="계정 및 설정" CommandParameter="Setting" Clicked="OnMenuClicked" Style="{StaticResource SecondaryButton}" />
             </Grid>
+            <HorizontalStackLayout HorizontalOptions="Center" Spacing="16" Margin="0,4,0,0">
+                <Button Text="개인정보처리방침" CommandParameter="Privacy" Clicked="OnMenuClicked"
+                        BackgroundColor="Transparent" TextColor="{StaticResource Muted}" FontSize="12" Padding="4,2" />
+                <Button Text="이용약관" CommandParameter="Terms" Clicked="OnMenuClicked"
+                        BackgroundColor="Transparent" TextColor="{StaticResource Muted}" FontSize="12" Padding="4,2" />
+            </HorizontalStackLayout>
         </VerticalStackLayout>
     </ScrollView>
 </ContentPage>

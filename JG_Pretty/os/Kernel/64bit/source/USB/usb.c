@@ -35,6 +35,7 @@ usb_device_t* usb_createDevice(port_t* port, usb_speed_t speed)
     list_construct(&device->endpoints);
     element* ep0_elem = list_alloc_elem(sizeof(usb_endpoint_t), "usb_endpoint 0");
     usb_endpoint_t* ep0 = ep0_elem->data;
+    ep0->interface = 0;
     ep0->address = 0;
     switch (speed)
     {
@@ -90,6 +91,19 @@ void usb_destroyDevice(usb_device_t* device)
     FreeMemory(device);
 }
 
+static volatile DWORD gs_usbDescriptorsRead;
+static volatile DWORD gs_usbConfigurationsRead;
+static volatile DWORD gs_usbHIDInterfaces;
+static volatile DWORD gs_usbReports;
+
+void usb_read_input_diagnostics(DWORD* values)
+{
+    values[0] = gs_usbDescriptorsRead;
+    values[1] = gs_usbConfigurationsRead;
+    values[2] = gs_usbHIDInterfaces;
+    values[3] = gs_usbReports;
+}
+
 void usb_setupDevice(usb_device_t* device, uint8_t address)
 {
 
@@ -111,6 +125,7 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
         return;
     }
   
+    gs_usbDescriptorsRead++;
     device->num = usb_setDeviceAddress(device, address);
 
     if (startWith8)
@@ -132,6 +147,7 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
         return;
     }
 
+    gs_usbConfigurationsRead++;
     usb_setConfiguration(device, 1); // set first configuration
     if (device->productStringID)
         usb_getUnicodeStringDescriptor(device, device->productStringID); // fetch product name string
@@ -162,6 +178,7 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
             else if (interface->descriptor.interfaceClass == 0x03) // HID
             {
                 foundSomething = true;
+                gs_usbHIDInterfaces++;
                 usb_setupHID(interface);
             }
             else if (interface->descriptor.interfaceClass == 0x01) // Audio (UAC)
@@ -313,6 +330,8 @@ bool usb_getConfigDescriptor(usb_device_t* device)
         void* addr     = buffer;
         void* lastByte = addr + configSize; // totalLength (WORD)
 
+        usb_interface_t* currentInterface = 0;
+
         // Analyze descriptors
         while ((uintptr_t)addr + 2 <= (uintptr_t)lastByte)
         {
@@ -342,6 +361,7 @@ bool usb_getConfigDescriptor(usb_device_t* device)
                 interface->device = device;
                 interface->data   = 0;
                 list_append_elem(&device->interfaces, elem);
+                currentInterface = interface;
             }
             else if (length >= 7 && type == ENDPOINT) // ENDPOINT descriptor (7B standard, 9B UAC 1.0)
             {
@@ -356,6 +376,7 @@ bool usb_getConfigDescriptor(usb_device_t* device)
                 else
                     ep->dir = EP_OUT;
 
+                ep->interface = currentInterface;
                 ep->address  = descriptor->endpointAddress & 0xF;
                 ep->mps      = descriptor->maxPacketSize;
                 ep->interval = descriptor->interval;
@@ -925,7 +946,10 @@ void usb_pollInterruptTransfers()
 			if (usb_pollTransfer(transfer))
 			{
 				if (transfer->handler)
-					transfer->handler(transfer, transfer->handlerData);
+                {
+                    gs_usbReports++;
+                    transfer->handler(transfer, transfer->handlerData);
+                }
 			}
 		}
 
@@ -956,6 +980,10 @@ void usb_printDeviceList(void)
 		if (hcp && hcp->connected && hcp->device)
 		{
 			usb_device_t* dev = hcp->device;
+			static const char* speeds[] = {"Unknown", "Full 12 Mbps", "Low 1.5 Mbps",
+			                               "High 480 Mbps", "SuperSpeed"};
+			unsigned int speed = dev->speed;
+			Printf("%s ", speed < sizeof(speeds) / sizeof(speeds[0]) ? speeds[speed] : speeds[0]);
 			Printf("CONNECTED addr=%d VID=0x%X PID=0x%X class=0x%X",
 				dev->num, dev->vendor, dev->product, dev->usbClass);
 			if (dev->productName[0])
@@ -974,7 +1002,11 @@ void usb_printDeviceList(void)
 						Printf(" [HID:Other]");
 				}
 				else if (iface->descriptor.interfaceClass == 0x08)
-					Printf(" [MassStorage]");
+				{
+					disk_t* disk = p->insertedDisk;
+					Printf(" [MassStorage: %s]", !disk || !disk->size ? "not ready" :
+					       disk->ejected ? "safe to unplug" : "ready");
+				}
 				else if (iface->descriptor.interfaceClass == 0x09)
 					Printf(" [Hub]");
 				else if (iface->descriptor.interfaceClass == 0x01 && iface->descriptor.alternateSetting == 0)

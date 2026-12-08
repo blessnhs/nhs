@@ -343,6 +343,8 @@ namespace CCA
                                         SendRegisterPushToken(savedFcm);
                                     ErrorReporter.FlushPending();
                                     CCA.Droid.PlayBillingService.RestorePurchasesOnLogin();
+                                    if (User.AutoStartCameraMode)
+                                        MainThread.BeginInvokeOnMainThread(() => { _ = MainPage.StartCameraStandbyModeAsync(); });
                                 }
                                 else if (res.VarCode == ErrorCode.DataBaseError)
                                 {
@@ -373,7 +375,8 @@ namespace CCA
                                     {
                                         DependencyService.Get<MethodExt>().ShowToast("로그인 하셨습니다.");
 
-                                         _ = PopupNavigation.Instance.PopAllAsync();
+                                        if (PopupNavigation.Instance.PopupStack.All(p => p is not TutorialPage))
+                                            _ = PopupNavigation.Instance.PopAllAsync();
                                     });
 
                                     reconnectFailures = 0;
@@ -394,6 +397,8 @@ namespace CCA
                                         SendRegisterPushToken(savedFcm);
                                     ErrorReporter.FlushPending();
                                     CCA.Droid.PlayBillingService.RestorePurchasesOnLogin();
+                                    if (User.AutoStartCameraMode)
+                                        MainThread.BeginInvokeOnMainThread(() => { _ = MainPage.StartCameraStandbyModeAsync(); });
 
                                     lock (TargetPlayerId) TargetPlayerId.Clear();
                                     DirectServer.DropAll();
@@ -688,6 +693,15 @@ namespace CCA
                                                 case CameraControlType.Mic:
                                                     camera_page.ControlCamera("MIC");
                                                     break;
+                                                case CameraControlType.QualityUp:
+                                                    camera_page.ControlCamera("quality_up");
+                                                    break;
+                                                case CameraControlType.QualityDown:
+                                                    camera_page.ControlCamera("quality_down");
+                                                    break;
+                                                case CameraControlType.NightMode:
+                                                    camera_page.ControlCamera("NIGHT");
+                                                    break;
                                             }
 
                                         }
@@ -755,14 +769,14 @@ namespace CCA
 
         }
 
-        static public void SendStopStream()
+        static public void SendStopStream(long toPlayerId = 0)
         {
 
             if (client == null || client.socket == null || client.socket.Connected == false)
                 return;
             {
                 STOP_STREAM_REQ message = new STOP_STREAM_REQ();
-                message.VarToPlayerId = 0;
+                message.VarToPlayerId = toPlayerId;
               
 
                 client.WritePacket((int)PROTOCOL.IdPktStopStreamReq, message.ToByteArray(), message.ToByteArray().Length);
@@ -854,6 +868,86 @@ namespace CCA
 
                 client.WritePacket((int)PROTOCOL.IdPktPrayMessageReq, stream.ToArray(), stream.ToArray().Length);
             }
+        }
+
+        public static event Action<RENAME_CAMERA_RES> CameraRenamed;
+        public static event Action<SHARE_CAMERA_RES> CameraShared;
+        public static event Action<UNSHARE_CAMERA_RES> CameraUnshared;
+        public static event Action<SHARE_LIST_RES> ShareListReceived;
+
+        internal static void NotifyCameraRenamed(RENAME_CAMERA_RES res) => CameraRenamed?.Invoke(res);
+        internal static void NotifyCameraShared(SHARE_CAMERA_RES res) => CameraShared?.Invoke(res);
+        internal static void NotifyCameraUnshared(UNSHARE_CAMERA_RES res) => CameraUnshared?.Invoke(res);
+        internal static void NotifyShareListReceived(SHARE_LIST_RES res) => ShareListReceived?.Invoke(res);
+
+        static public bool SendRenameCamera(string machineId, string newName)
+        {
+            if (string.IsNullOrWhiteSpace(machineId) || string.IsNullOrWhiteSpace(newName) ||
+                client == null || client.socket == null || client.socket.Connected == false)
+                return false;
+
+            var msg = new RENAME_CAMERA_REQ { VarMachineId = machineId, VarCamName = newName.Trim() };
+            byte[] bytes = msg.ToByteArray();
+            return client.WritePacket((int)PROTOCOL.IdPktRenameCameraReq, bytes, bytes.Length);
+        }
+
+        static public bool SendShareCamera(string machineId, string guestEmail, bool canControl)
+        {
+            if (string.IsNullOrWhiteSpace(machineId) || string.IsNullOrWhiteSpace(guestEmail) ||
+                client == null || client.socket == null || client.socket.Connected == false)
+                return false;
+
+            var msg = new SHARE_CAMERA_REQ
+            {
+                VarMachineId = machineId,
+                VarGuestEmail = guestEmail.Trim(),
+                VarCanControl = canControl,
+            };
+            byte[] bytes = msg.ToByteArray();
+            return client.WritePacket((int)PROTOCOL.IdPktShareCameraReq, bytes, bytes.Length);
+        }
+
+        static public bool SendUnshareCamera(string machineId, string guestEmail)
+        {
+            if (string.IsNullOrWhiteSpace(machineId) ||
+                client == null || client.socket == null || client.socket.Connected == false)
+                return false;
+
+            var msg = new UNSHARE_CAMERA_REQ
+            {
+                VarMachineId = machineId,
+                VarGuestEmail = guestEmail?.Trim() ?? "",
+            };
+            byte[] bytes = msg.ToByteArray();
+            return client.WritePacket((int)PROTOCOL.IdPktUnshareCameraReq, bytes, bytes.Length);
+        }
+
+        static public bool SendShareList(string machineId)
+        {
+            if (string.IsNullOrWhiteSpace(machineId) ||
+                client == null || client.socket == null || client.socket.Connected == false)
+                return false;
+
+            var msg = new SHARE_LIST_REQ { VarMachineId = machineId };
+            byte[] bytes = msg.ToByteArray();
+            return client.WritePacket((int)PROTOCOL.IdPktShareListReq, bytes, bytes.Length);
+        }
+
+        public static event Action<ErrorCode> DeleteAccountCompleted;
+
+        internal static void NotifyDeleteAccountResult(ErrorCode code)
+        {
+            DeleteAccountCompleted?.Invoke(code);
+        }
+
+        static public bool SendDeleteAccount()
+        {
+            if (client == null || client.socket == null || client.socket.Connected == false)
+                return false;
+
+            var msg = new DELETE_ACCOUNT_REQ();
+            byte[] bytes = msg.ToByteArray();
+            return client.WritePacket((int)PROTOCOL.IdPktDeleteAccountReq, bytes, bytes.Length);
         }
 
         static public bool SendVerifyPurchase(string packageName, string purchaseId, string purchaseToken)

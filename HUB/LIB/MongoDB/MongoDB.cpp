@@ -257,32 +257,6 @@ std::list<tuple<INT64, string, string>> MongoDB::RegCameraList(int64_t INDEX,int
 	}
 }
 
-int MongoDB::DeleteCamera(int64_t INDEX, const std::string& machine_id)
-{
-	try
-	{
-		auto _client = GetPool().acquire();
-		mongocxx::client& client = *_client;
-
-		auto db = client[default_db_name];
-
-		mongocxx::collection collection = db["CAMERA"];
-		collection.delete_many(document{} << "INDEX" << INDEX << "MachineId" << machine_id << finalize);
-
-		return 0;
-	}
-	catch (const std::exception& e)
-	{
-		printf("exception DeleteCamera: %s\n", e.what());
-		return -1;
-	}
-	catch (...)
-	{
-		printf("exception DeleteCamera\n");
-		return -1;
-	}
-}
-
 namespace
 {
 	int64_t CurrentEpochMs()
@@ -299,6 +273,368 @@ namespace
 			state == "SUBSCRIPTION_STATE_IN_GRACE_PERIOD" ||
 			state == "SUBSCRIPTION_STATE_CANCELED";
 	}
+
+	std::string NormalizeEmail(const std::string& raw)
+	{
+		size_t start = 0;
+		while (start < raw.size() && (raw[start] == ' ' || raw[start] == '\t' || raw[start] == '\r' || raw[start] == '\n'))
+			++start;
+		size_t end = raw.size();
+		while (end > start && (raw[end - 1] == ' ' || raw[end - 1] == '\t' || raw[end - 1] == '\r' || raw[end - 1] == '\n'))
+			--end;
+		std::string out;
+		out.reserve(end - start);
+		for (size_t i = start; i < end; ++i)
+		{
+			char c = raw[i];
+			if (c >= 'A' && c <= 'Z')
+				c = static_cast<char>(c - 'A' + 'a');
+			out.push_back(c);
+		}
+		return out;
+	}
+}
+
+int MongoDB::DeleteCamera(int64_t INDEX, const std::string& machine_id)
+{
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+
+		auto db = client[default_db_name];
+
+		mongocxx::collection collection = db["CAMERA"];
+		collection.delete_many(document{} << "INDEX" << INDEX << "MachineId" << machine_id << finalize);
+		db["CAMERA_SHARES"].delete_many(document{} << "OwnerIndex" << INDEX << "MachineId" << machine_id << finalize);
+
+		return 0;
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception DeleteCamera: %s\n", e.what());
+		return -1;
+	}
+	catch (...)
+	{
+		printf("exception DeleteCamera\n");
+		return -1;
+	}
+}
+
+int MongoDB::RenameCamera(int64_t INDEX, const std::string& machine_id, const std::string& new_name)
+{
+	if (INDEX < 0 || machine_id.empty() || new_name.empty())
+		return -1;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto collection = db["CAMERA"];
+
+		auto filter = document{} << "INDEX" << INDEX << "MachineId" << machine_id << finalize;
+		auto updateDoc = document{}
+			<< "$set" << open_document
+				<< "MachineName" << new_name
+			<< close_document
+			<< finalize;
+
+		auto res = collection.update_one(filter.view(), updateDoc.view());
+		if (!res || res->matched_count() == 0)
+			return 1;
+		return 0;
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception RenameCamera: %s\n", e.what());
+		return -1;
+	}
+	catch (...)
+	{
+		printf("exception RenameCamera\n");
+		return -1;
+	}
+}
+
+int MongoDB::ShareCamera(int64_t ownerIndex, const std::string& ownerEmail, const std::string& machineId, const std::string& guestEmail, bool canControl)
+{
+	const std::string guest = NormalizeEmail(guestEmail);
+	const std::string owner = NormalizeEmail(ownerEmail);
+	if (ownerIndex < 0 || machineId.empty() || guest.empty() || guest.find('@') == std::string::npos || guest == owner)
+		return -1;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+
+		auto camDoc = db["CAMERA"].find_one(document{} << "INDEX" << ownerIndex << "MachineId" << machineId << finalize);
+		if (!camDoc)
+			return 1;
+
+		auto shares = db["CAMERA_SHARES"];
+		auto existing = shares.find_one(document{}
+			<< "OwnerIndex" << ownerIndex
+			<< "MachineId" << machineId
+			<< "GuestEmail" << guest
+			<< finalize);
+
+		if (!existing)
+		{
+			const int64_t currentCount = shares.count_documents(document{}
+				<< "OwnerIndex" << ownerIndex
+				<< "MachineId" << machineId
+				<< finalize);
+			if (currentCount >= 10)
+				return 2;
+		}
+
+		mongocxx::options::update opts;
+		opts.upsert(true);
+		const int64_t nowMs = CurrentEpochMs();
+
+		auto filter = document{}
+			<< "OwnerIndex" << ownerIndex
+			<< "MachineId" << machineId
+			<< "GuestEmail" << guest
+			<< finalize;
+		auto updateDoc = document{}
+			<< "$set" << open_document
+				<< "OwnerIndex" << ownerIndex
+				<< "OwnerEmail" << owner
+				<< "MachineId" << machineId
+				<< "GuestEmail" << guest
+				<< "CanControl" << canControl
+				<< "UpdatedAtMs" << nowMs
+			<< close_document
+			<< "$setOnInsert" << open_document
+				<< "CreatedAtMs" << nowMs
+			<< close_document
+			<< finalize;
+
+		shares.update_one(filter.view(), updateDoc.view(), opts);
+		return 0;
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception ShareCamera: %s\n", e.what());
+		return -1;
+	}
+	catch (...)
+	{
+		printf("exception ShareCamera\n");
+		return -1;
+	}
+}
+
+int MongoDB::UnshareCamera(int64_t requesterIndex, const std::string& requesterEmail, const std::string& machineId, const std::string& guestEmail)
+{
+	if (requesterIndex < 0 || machineId.empty())
+		return -1;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto shares = db["CAMERA_SHARES"];
+
+		const std::string guest = NormalizeEmail(guestEmail);
+		if (!guest.empty())
+		{
+			shares.delete_many(document{}
+				<< "OwnerIndex" << requesterIndex
+				<< "MachineId" << machineId
+				<< "GuestEmail" << guest
+				<< finalize);
+		}
+		else
+		{
+			const std::string me = NormalizeEmail(requesterEmail);
+			if (me.empty())
+				return -1;
+			shares.delete_many(document{}
+				<< "MachineId" << machineId
+				<< "GuestEmail" << me
+				<< finalize);
+		}
+		return 0;
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception UnshareCamera: %s\n", e.what());
+		return -1;
+	}
+	catch (...)
+	{
+		printf("exception UnshareCamera\n");
+		return -1;
+	}
+}
+
+std::vector<MongoDB::CameraShareRecord> MongoDB::GetCameraShares(int64_t ownerIndex, const std::string& machineId)
+{
+	std::vector<CameraShareRecord> list;
+	if (ownerIndex < 0 || machineId.empty())
+		return list;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto cursor = db["CAMERA_SHARES"].find(document{}
+			<< "OwnerIndex" << ownerIndex
+			<< "MachineId" << machineId
+			<< finalize);
+
+		for (auto doc : cursor)
+		{
+			CameraShareRecord rec;
+			rec.ownerIndex = ownerIndex;
+			rec.machineId = machineId;
+			if (doc["OwnerEmail"] && doc["OwnerEmail"].type() == bsoncxx::type::k_utf8)
+				rec.ownerEmail = std::string(doc["OwnerEmail"].get_utf8().value);
+			if (doc["GuestEmail"] && doc["GuestEmail"].type() == bsoncxx::type::k_utf8)
+				rec.guestEmail = std::string(doc["GuestEmail"].get_utf8().value);
+			if (doc["CanControl"] && doc["CanControl"].type() == bsoncxx::type::k_bool)
+				rec.canControl = doc["CanControl"].get_bool().value;
+			if (doc["CreatedAtMs"] && doc["CreatedAtMs"].type() == bsoncxx::type::k_int64)
+				rec.createdAtMs = doc["CreatedAtMs"].get_int64().value;
+			list.push_back(std::move(rec));
+		}
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception GetCameraShares: %s\n", e.what());
+	}
+	catch (...)
+	{
+		printf("exception GetCameraShares\n");
+	}
+	return list;
+}
+
+std::vector<MongoDB::CameraShareRecord> MongoDB::GetSharedCamerasForGuest(const std::string& guestEmail)
+{
+	std::vector<CameraShareRecord> list;
+	const std::string guest = NormalizeEmail(guestEmail);
+	if (guest.empty())
+		return list;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto camCol = db["CAMERA"];
+		auto cursor = db["CAMERA_SHARES"].find(document{} << "GuestEmail" << guest << finalize);
+
+		for (auto doc : cursor)
+		{
+			if (!doc["OwnerIndex"] || doc["OwnerIndex"].type() != bsoncxx::type::k_int64)
+				continue;
+			if (!doc["MachineId"] || doc["MachineId"].type() != bsoncxx::type::k_utf8)
+				continue;
+
+			CameraShareRecord rec;
+			rec.ownerIndex = doc["OwnerIndex"].get_int64().value;
+			rec.machineId = std::string(doc["MachineId"].get_utf8().value);
+			rec.guestEmail = guest;
+			if (doc["OwnerEmail"] && doc["OwnerEmail"].type() == bsoncxx::type::k_utf8)
+				rec.ownerEmail = std::string(doc["OwnerEmail"].get_utf8().value);
+			if (doc["CanControl"] && doc["CanControl"].type() == bsoncxx::type::k_bool)
+				rec.canControl = doc["CanControl"].get_bool().value;
+			if (doc["CreatedAtMs"] && doc["CreatedAtMs"].type() == bsoncxx::type::k_int64)
+				rec.createdAtMs = doc["CreatedAtMs"].get_int64().value;
+
+			auto camDoc = camCol.find_one(document{} << "INDEX" << rec.ownerIndex << "MachineId" << rec.machineId << finalize);
+			if (!camDoc)
+				continue;
+			auto view = camDoc->view();
+			if (view["MachineName"] && view["MachineName"].type() == bsoncxx::type::k_utf8)
+				rec.machineName = std::string(view["MachineName"].get_utf8().value);
+			else
+				rec.machineName = rec.machineId;
+
+			list.push_back(std::move(rec));
+		}
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception GetSharedCamerasForGuest: %s\n", e.what());
+	}
+	catch (...)
+	{
+		printf("exception GetSharedCamerasForGuest\n");
+	}
+	return list;
+}
+
+bool MongoDB::CheckCameraAccess(int64_t viewerIndex, const std::string& viewerEmail, int64_t cameraOwnerIndex, const std::string& machineId, bool& outCanControl)
+{
+	outCanControl = false;
+	if (viewerIndex >= 0 && viewerIndex == cameraOwnerIndex)
+	{
+		outCanControl = true;
+		return true;
+	}
+
+	const std::string guest = NormalizeEmail(viewerEmail);
+	if (guest.empty() || cameraOwnerIndex < 0 || machineId.empty())
+		return false;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto doc = db["CAMERA_SHARES"].find_one(document{}
+			<< "OwnerIndex" << cameraOwnerIndex
+			<< "MachineId" << machineId
+			<< "GuestEmail" << guest
+			<< finalize);
+		if (!doc)
+			return false;
+		auto view = doc->view();
+		if (view["CanControl"] && view["CanControl"].type() == bsoncxx::type::k_bool)
+			outCanControl = view["CanControl"].get_bool().value;
+		return true;
+	}
+	catch (...)
+	{
+		return false;
+	}
+}
+
+std::vector<std::string> MongoDB::GetSharedGuestEmails(int64_t ownerIndex, const std::string& machineId)
+{
+	std::vector<std::string> emails;
+	if (ownerIndex < 0 || machineId.empty())
+		return emails;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto cursor = db["CAMERA_SHARES"].find(document{}
+			<< "OwnerIndex" << ownerIndex
+			<< "MachineId" << machineId
+			<< finalize);
+		for (auto doc : cursor)
+		{
+			if (doc["GuestEmail"] && doc["GuestEmail"].type() == bsoncxx::type::k_utf8)
+				emails.push_back(std::string(doc["GuestEmail"].get_utf8().value));
+		}
+	}
+	catch (...)
+	{
+	}
+	return emails;
 }
 
 int MongoDB::UpsertSubscription(const SubscriptionRecord& rec)
@@ -1490,6 +1826,50 @@ int MongoDB::ValidateDeviceSession(int64_t index, const std::string& machine_id,
 	catch (...)
 	{
 		printf("exception ValidateDeviceSession\n");
+		return -1;
+	}
+}
+
+int MongoDB::DeleteAccountData(int64_t index)
+{
+	if (index < 0)
+		return -1;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+
+		auto filter = document{} << "INDEX" << index << finalize;
+		const char* collections[] = {
+			"CAMERA",
+			"DEVICE_SESSIONS",
+			"PUSH_TOKENS",
+			"CONCURRENTUSER",
+			"SUBSCRIPTIONS",
+			"PURCHASE",
+			"QNS",
+			"ACCOUNT"
+		};
+
+		for (const char* name : collections)
+		{
+			db[name].delete_many(filter.view());
+		}
+		db["CAMERA_SHARES"].delete_many(document{} << "OwnerIndex" << index << finalize);
+
+		printf("DeleteAccountData completed for index %lld\n", static_cast<long long>(index));
+		return 0;
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception DeleteAccountData: %s\n", e.what());
+		return -1;
+	}
+	catch (...)
+	{
+		printf("exception DeleteAccountData\n");
 		return -1;
 	}
 }

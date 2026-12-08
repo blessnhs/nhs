@@ -22,7 +22,7 @@ public static partial class EnumReflection {
   static EnumReflection() {
     byte[] descriptorData = global::System.Convert.FromBase64String(
         string.Concat(
-          "CgpFbnVtLnByb3RvKpwPCghQUk9UT0NPTBIWChJJRF9QS1RfVkVSU0lPTl9S",
+          "CgpFbnVtLnByb3RvKsQRCghQUk9UT0NPTBIWChJJRF9QS1RfVkVSU0lPTl9S",
           "RVEQABIWChJJRF9QS1RfVkVSU0lPTl9SRVMQARIUChBJRF9QS1RfTE9HSU5f",
           "UkVREAISFAoQSURfUEtUX0xPR0lOX1JFUxADEhoKFklEX1BLVF9DUkVBVEVf",
           "Uk9PTV9SRVEQBBIaChZJRF9QS1RfQ1JFQVRFX1JPT01fUkVTEAUSGQoVSURf",
@@ -65,14 +65,22 @@ public static partial class EnumReflection {
           "X1JFURBFEhkKFUlEX1BLVF9UQUxLX0FVRElPX1JFUxBGEiIKHklEX1BLVF9S",
           "RUdJU1RFUl9QVVNIX1RPS0VOX1JFURBHEiIKHklEX1BLVF9SRUdJU1RFUl9Q",
           "VVNIX1RPS0VOX1JFUxBIEhsKF0lEX1BLVF9DQU1FUkFfQUxFUlRfUkVREEkS",
-          "GwoXSURfUEtUX0NBTUVSQV9BTEVSVF9OVFkQSiqUAQoJRXJyb3JDb2RlEgsK",
-          "B1N1Y2Nlc3MQABIRCg1EYXRhQmFzZUVycm9yEAESEgoOTG9naW5EdXBsaWNh",
-          "dGUQAhIPCgtTeXN0ZW1FcnJvchADEg8KC0xvZ2luRmFpbGVkEAQSGAoURHVw",
-          "bGljYXRlX0VudGVyX1Jvb20QBRIXChNDYW1lcmFMaW1pdEV4Y2VlZGVkEAYq",
-          "ZwoRQ2FtZXJhQ29udHJvbFR5cGUSEAoMU3dpdGNoQ2FtZXJhEAASDQoJUXVh",
-          "bGl0eVVwEAESDwoLUXVhbGl0eURvd24QAhIJCgVGbGFzaBADEgwKCFNhdmVG",
-          "aWxlEAQSBwoDTUlDEAUqMQoOQWxlcnRFdmVudFR5cGUSDwoLQWxlcnRNb3Rp",
-          "b24QABIOCgpBbGVydFNvdW5kEAFCAkgBYgZwcm90bzM="));
+          "GwoXSURfUEtUX0NBTUVSQV9BTEVSVF9OVFkQShIdChlJRF9QS1RfREVMRVRF",
+          "X0FDQ09VTlRfUkVREEsSHQoZSURfUEtUX0RFTEVURV9BQ0NPVU5UX1JFUxBM",
+          "EhwKGElEX1BLVF9SRU5BTUVfQ0FNRVJBX1JFURBNEhwKGElEX1BLVF9SRU5B",
+          "TUVfQ0FNRVJBX1JFUxBOEhsKF0lEX1BLVF9TSEFSRV9DQU1FUkFfUkVREE8S",
+          "GwoXSURfUEtUX1NIQVJFX0NBTUVSQV9SRVMQUBIdChlJRF9QS1RfVU5TSEFS",
+          "RV9DQU1FUkFfUkVREFESHQoZSURfUEtUX1VOU0hBUkVfQ0FNRVJBX1JFUxBS",
+          "EhkKFUlEX1BLVF9TSEFSRV9MSVNUX1JFURBTEhkKFUlEX1BLVF9TSEFSRV9M",
+          "SVNUX1JFUxBUKpQBCglFcnJvckNvZGUSCwoHU3VjY2VzcxAAEhEKDURhdGFC",
+          "YXNlRXJyb3IQARISCg5Mb2dpbkR1cGxpY2F0ZRACEg8KC1N5c3RlbUVycm9y",
+          "EAMSDwoLTG9naW5GYWlsZWQQBBIYChREdXBsaWNhdGVfRW50ZXJfUm9vbRAF",
+          "EhcKE0NhbWVyYUxpbWl0RXhjZWVkZWQQBip2ChFDYW1lcmFDb250cm9sVHlw",
+          "ZRIQCgxTd2l0Y2hDYW1lcmEQABINCglRdWFsaXR5VXAQARIPCgtRdWFsaXR5",
+          "RG93bhACEgkKBUZsYXNoEAMSDAoIU2F2ZUZpbGUQBBIHCgNNSUMQBRINCglO",
+          "aWdodE1vZGUQBipGCg5BbGVydEV2ZW50VHlwZRIPCgtBbGVydE1vdGlvbhAA",
+          "Eg4KCkFsZXJ0U291bmQQARITCg9BbGVydEJhdHRlcnlMb3cQAkICSAFiBnBy",
+          "b3RvMw=="));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { },
         new pbr::GeneratedClrTypeInfo(new[] {typeof(global::PROTOCOL), typeof(global::ErrorCode), typeof(global::CameraControlType), typeof(global::AlertEventType), }, null, null));
@@ -179,6 +187,34 @@ public enum PROTOCOL {
   /// HUB → 같은 계정 다른 기기 실시간 알림 푸시
   /// </summary>
   [pbr::OriginalName("ID_PKT_CAMERA_ALERT_NTY")] IdPktCameraAlertNty = 74,
+  /// <summary>
+  /// 클라이언트 → HUB 계정 및 모든 데이터 영구 삭제 요청 (Google Play 필수)
+  /// </summary>
+  [pbr::OriginalName("ID_PKT_DELETE_ACCOUNT_REQ")] IdPktDeleteAccountReq = 75,
+  /// <summary>
+  /// HUB → 클라이언트 계정 삭제 결과
+  /// </summary>
+  [pbr::OriginalName("ID_PKT_DELETE_ACCOUNT_RES")] IdPktDeleteAccountRes = 76,
+  /// <summary>
+  /// 클라이언트 → HUB 카메라 표시 이름 변경
+  /// </summary>
+  [pbr::OriginalName("ID_PKT_RENAME_CAMERA_REQ")] IdPktRenameCameraReq = 77,
+  [pbr::OriginalName("ID_PKT_RENAME_CAMERA_RES")] IdPktRenameCameraRes = 78,
+  /// <summary>
+  /// 소유자 → HUB 가족 공유 추가/권한 변경 (이메일 기반)
+  /// </summary>
+  [pbr::OriginalName("ID_PKT_SHARE_CAMERA_REQ")] IdPktShareCameraReq = 79,
+  [pbr::OriginalName("ID_PKT_SHARE_CAMERA_RES")] IdPktShareCameraRes = 80,
+  /// <summary>
+  /// 소유자 또는 게스트 → HUB 가족 공유 해제
+  /// </summary>
+  [pbr::OriginalName("ID_PKT_UNSHARE_CAMERA_REQ")] IdPktUnshareCameraReq = 81,
+  [pbr::OriginalName("ID_PKT_UNSHARE_CAMERA_RES")] IdPktUnshareCameraRes = 82,
+  /// <summary>
+  /// 소유자 → HUB 카메라별 공유 목록 조회
+  /// </summary>
+  [pbr::OriginalName("ID_PKT_SHARE_LIST_REQ")] IdPktShareListReq = 83,
+  [pbr::OriginalName("ID_PKT_SHARE_LIST_RES")] IdPktShareListRes = 84,
 }
 
 public enum ErrorCode {
@@ -198,11 +234,13 @@ public enum CameraControlType {
   [pbr::OriginalName("Flash")] Flash = 3,
   [pbr::OriginalName("SaveFile")] SaveFile = 4,
   [pbr::OriginalName("MIC")] Mic = 5,
+  [pbr::OriginalName("NightMode")] NightMode = 6,
 }
 
 public enum AlertEventType {
   [pbr::OriginalName("AlertMotion")] AlertMotion = 0,
   [pbr::OriginalName("AlertSound")] AlertSound = 1,
+  [pbr::OriginalName("AlertBatteryLow")] AlertBatteryLow = 2,
 }
 
 #endregion

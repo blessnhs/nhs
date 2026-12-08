@@ -70,6 +70,17 @@ namespace CCA.Droid
         public int Bitrate { get; private set; }
         public bool AudioEnabled => audioEnabled;
         public bool IsRunning => running;
+        public bool IsRecordingEventClip => eventRecorder.IsRecording;
+
+        readonly EventClipRecorder eventRecorder = new EventClipRecorder();
+
+        public void TriggerEventClip(AlertEventType type, int level, string camName)
+        {
+            if (!running)
+                return;
+            eventRecorder.Trigger(type, level, camName, Width, Height, Rotation, videoConfig, audioConfig);
+            RequestKeyFrame();
+        }
 
         // 전체 공용 시계: 카메라 전환으로 Start 를 다시 해도 pts 가 계속 증가해야 시청자 쪽 재생이 안 멈춘다
         static readonly Stopwatch clock = Stopwatch.StartNew();
@@ -131,6 +142,7 @@ namespace CCA.Droid
 
         public void Stop()
         {
+            eventRecorder.Stop();
             if (!running)
                 return;
             running = false;
@@ -579,6 +591,7 @@ namespace CCA.Droid
                             hasVideo = true;
                     }
 
+                    eventRecorder.OnSamples(batch, Width, Height, Rotation);
                     NetProcess.SendAvFrame(batch, Width, Height, Rotation);
                     batch.Clear();
                 }

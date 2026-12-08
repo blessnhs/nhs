@@ -18,7 +18,7 @@ DESCRIPTOR = _descriptor.FileDescriptor(
   package='',
   syntax='proto2',
   serialized_options=b'H\001',
-  serialized_pb=b'\n\x0fStructure.proto\"a\n\x0cRoomUserInfo\x12\x10\n\x08var_name\x18\x01 \x01(\t\x12\x11\n\tvar_index\x18\x02 \x01(\x03\x12\x13\n\x0bpicture_uri\x18\x03 \x01(\t\x12\x17\n\x0fvar_room_number\x18\x04 \x01(\x05\"_\n\tRoomInfo2\x12\x0e\n\x06var_id\x18\x01 \x01(\x05\x12\x10\n\x08var_name\x18\x02 \x01(\t\x12\x19\n\x11var_current_count\x18\x03 \x01(\x05\x12\x15\n\rvar_max_count\x18\x04 \x01(\x05\"C\n\x08PrayInfo\x12\x10\n\x08var_name\x18\x01 \x01(\t\x12\x13\n\x0bvar_message\x18\x02 \x01(\t\x12\x10\n\x08var_time\x18\x03 \x01(\t\"C\n\nNotifyInfo\x12\x0e\n\x06var_id\x18\x01 \x01(\x03\x12\x13\n\x0bvar_content\x18\x02 \x01(\t\x12\x10\n\x08var_date\x18\x03 \x01(\t\"f\n\x08MailInfo\x12\x0e\n\x06var_id\x18\x01 \x01(\x03\x12\x11\n\tvar_title\x18\x02 \x01(\t\x12\x13\n\x0bvar_content\x18\x03 \x01(\t\x12\x10\n\x08var_date\x18\x04 \x01(\t\x12\x10\n\x08var_name\x18\x05 \x01(\t\"_\n\x0bRoomMessage\x12\x10\n\x08var_name\x18\x01 \x01(\t\x12\x13\n\x0bvar_message\x18\x02 \x01(\t\x12\x17\n\x0fvar_message_int\x18\x03 \x01(\x05\x12\x10\n\x08var_time\x18\x04 \x01(\t\"e\n\nCameraInfo\x12\x18\n\x10var_machine_name\x18\x01 \x01(\t\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x15\n\rvar_player_id\x18\x03 \x01(\x03\x12\x0e\n\x06var_ip\x18\x04 \x01(\t\"S\n\tAV_SAMPLE\x12\x10\n\x08var_kind\x18\x01 \x01(\x05\x12\x0f\n\x07var_pts\x18\x02 \x01(\x03\x12\x11\n\tvar_flags\x18\x03 \x01(\x05\x12\x10\n\x08var_data\x18\x04 \x01(\x0c\x42\x02H\x01'
+  serialized_pb=b'\n\x0fStructure.proto\"a\n\x0cRoomUserInfo\x12\x10\n\x08var_name\x18\x01 \x01(\t\x12\x11\n\tvar_index\x18\x02 \x01(\x03\x12\x13\n\x0bpicture_uri\x18\x03 \x01(\t\x12\x17\n\x0fvar_room_number\x18\x04 \x01(\x05\"_\n\tRoomInfo2\x12\x0e\n\x06var_id\x18\x01 \x01(\x05\x12\x10\n\x08var_name\x18\x02 \x01(\t\x12\x19\n\x11var_current_count\x18\x03 \x01(\x05\x12\x15\n\rvar_max_count\x18\x04 \x01(\x05\"C\n\x08PrayInfo\x12\x10\n\x08var_name\x18\x01 \x01(\t\x12\x13\n\x0bvar_message\x18\x02 \x01(\t\x12\x10\n\x08var_time\x18\x03 \x01(\t\"C\n\nNotifyInfo\x12\x0e\n\x06var_id\x18\x01 \x01(\x03\x12\x13\n\x0bvar_content\x18\x02 \x01(\t\x12\x10\n\x08var_date\x18\x03 \x01(\t\"f\n\x08MailInfo\x12\x0e\n\x06var_id\x18\x01 \x01(\x03\x12\x11\n\tvar_title\x18\x02 \x01(\t\x12\x13\n\x0bvar_content\x18\x03 \x01(\t\x12\x10\n\x08var_date\x18\x04 \x01(\t\x12\x10\n\x08var_name\x18\x05 \x01(\t\"_\n\x0bRoomMessage\x12\x10\n\x08var_name\x18\x01 \x01(\t\x12\x13\n\x0bvar_message\x18\x02 \x01(\t\x12\x17\n\x0fvar_message_int\x18\x03 \x01(\x05\x12\x10\n\x08var_time\x18\x04 \x01(\t\"\xd4\x01\n\nCameraInfo\x12\x18\n\x10var_machine_name\x18\x01 \x01(\t\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x15\n\rvar_player_id\x18\x03 \x01(\x03\x12\x0e\n\x06var_ip\x18\x04 \x01(\t\x12\x17\n\x0bvar_battery\x18\x05 \x01(\x05:\x02-1\x12\x1c\n\rvar_is_shared\x18\x06 \x01(\x08:\x05\x66\x61lse\x12\x1d\n\x0fvar_can_control\x18\x07 \x01(\x08:\x04true\x12\x17\n\x0fvar_owner_email\x18\x08 \x01(\t\"z\n\x0f\x43\x61meraShareInfo\x12\x16\n\x0evar_machine_id\x18\x01 \x01(\t\x12\x17\n\x0fvar_guest_email\x18\x02 \x01(\t\x12\x1e\n\x0fvar_can_control\x18\x03 \x01(\x08:\x05\x66\x61lse\x12\x16\n\x0evar_created_at\x18\x04 \x01(\x03\"S\n\tAV_SAMPLE\x12\x10\n\x08var_kind\x18\x01 \x01(\x05\x12\x0f\n\x07var_pts\x18\x02 \x01(\x03\x12\x11\n\tvar_flags\x18\x03 \x01(\x05\x12\x10\n\x08var_data\x18\x04 \x01(\x0c\x42\x02H\x01'
 )
 
 
@@ -364,6 +364,34 @@ _CAMERAINFO = _descriptor.Descriptor(
       message_type=None, enum_type=None, containing_type=None,
       is_extension=False, extension_scope=None,
       serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_battery', full_name='CameraInfo.var_battery', index=4,
+      number=5, type=5, cpp_type=1, label=1,
+      has_default_value=True, default_value=-1,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_is_shared', full_name='CameraInfo.var_is_shared', index=5,
+      number=6, type=8, cpp_type=7, label=1,
+      has_default_value=True, default_value=False,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_can_control', full_name='CameraInfo.var_can_control', index=6,
+      number=7, type=8, cpp_type=7, label=1,
+      has_default_value=True, default_value=True,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_owner_email', full_name='CameraInfo.var_owner_email', index=7,
+      number=8, type=9, cpp_type=9, label=1,
+      has_default_value=False, default_value=b"".decode('utf-8'),
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
   ],
   extensions=[
   ],
@@ -376,8 +404,60 @@ _CAMERAINFO = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=554,
-  serialized_end=655,
+  serialized_start=555,
+  serialized_end=767,
+)
+
+
+_CAMERASHAREINFO = _descriptor.Descriptor(
+  name='CameraShareInfo',
+  full_name='CameraShareInfo',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='var_machine_id', full_name='CameraShareInfo.var_machine_id', index=0,
+      number=1, type=9, cpp_type=9, label=1,
+      has_default_value=False, default_value=b"".decode('utf-8'),
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_guest_email', full_name='CameraShareInfo.var_guest_email', index=1,
+      number=2, type=9, cpp_type=9, label=1,
+      has_default_value=False, default_value=b"".decode('utf-8'),
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_can_control', full_name='CameraShareInfo.var_can_control', index=2,
+      number=3, type=8, cpp_type=7, label=1,
+      has_default_value=True, default_value=False,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_created_at', full_name='CameraShareInfo.var_created_at', index=3,
+      number=4, type=3, cpp_type=2, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=769,
+  serialized_end=891,
 )
 
 
@@ -428,8 +508,8 @@ _AV_SAMPLE = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=657,
-  serialized_end=740,
+  serialized_start=893,
+  serialized_end=976,
 )
 
 DESCRIPTOR.message_types_by_name['RoomUserInfo'] = _ROOMUSERINFO
@@ -439,6 +519,7 @@ DESCRIPTOR.message_types_by_name['NotifyInfo'] = _NOTIFYINFO
 DESCRIPTOR.message_types_by_name['MailInfo'] = _MAILINFO
 DESCRIPTOR.message_types_by_name['RoomMessage'] = _ROOMMESSAGE
 DESCRIPTOR.message_types_by_name['CameraInfo'] = _CAMERAINFO
+DESCRIPTOR.message_types_by_name['CameraShareInfo'] = _CAMERASHAREINFO
 DESCRIPTOR.message_types_by_name['AV_SAMPLE'] = _AV_SAMPLE
 _sym_db.RegisterFileDescriptor(DESCRIPTOR)
 
@@ -490,6 +571,13 @@ CameraInfo = _reflection.GeneratedProtocolMessageType('CameraInfo', (_message.Me
   # @@protoc_insertion_point(class_scope:CameraInfo)
   })
 _sym_db.RegisterMessage(CameraInfo)
+
+CameraShareInfo = _reflection.GeneratedProtocolMessageType('CameraShareInfo', (_message.Message,), {
+  'DESCRIPTOR' : _CAMERASHAREINFO,
+  '__module__' : 'Structure_pb2'
+  # @@protoc_insertion_point(class_scope:CameraShareInfo)
+  })
+_sym_db.RegisterMessage(CameraShareInfo)
 
 AV_SAMPLE = _reflection.GeneratedProtocolMessageType('AV_SAMPLE', (_message.Message,), {
   'DESCRIPTOR' : _AV_SAMPLE,

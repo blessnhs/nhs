@@ -21,15 +21,42 @@
                     <Label x:Name="PlanLabel" Text="이용 중인 플랜  무료 (Free)" Style="{StaticResource BodyText}" FontAttributes="Bold" />
                     <Label x:Name="PlanDetailLabel" Text="카메라 1대 · 송출 30분 · SD (640×480)" Style="{StaticResource DetailText}" />
                     <Button Text="요금제 · 구독 안내" Clicked="OnPremiumClicked" Style="{StaticResource SecondaryButton}" />
+                    <Button Text="사용 방법 · 튜토리얼 다시 보기" Clicked="OnTutorialClicked" Style="{StaticResource SecondaryButton}" />
+                    <BoxView HeightRequest="1" Color="{StaticResource Line}" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="이 기기를 카메라 전용으로 자동 시작" Style="{StaticResource BodyText}" FontAttributes="Bold" />
+                            <Label Text="앱 실행·재접속 시 자동으로 상시 감시(카메라) 모드로 진입합니다." Style="{StaticResource DetailText}" FontSize="12" />
+                        </VerticalStackLayout>
+                        <Switch Grid.Column="1" x:Name="AutoCameraSwitch" Toggled="OnAutoCameraToggled" VerticalOptions="Center" />
+                    </Grid>
                     <BoxView HeightRequest="1" Color="{StaticResource Line}" />
                     <Label Text="{Binding UID}" Style="{StaticResource DetailText}" />
                     <Label Text="{Binding Version, StringFormat='앱 버전  {0}'}" Style="{StaticResource DetailText}" />
+                </VerticalStackLayout>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="약관 및 개인정보" Style="{StaticResource BodyText}" FontAttributes="Bold" />
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                        <Button Text="개인정보처리방침" Clicked="OnPrivacyPolicyClicked" Style="{StaticResource SecondaryButton}" />
+                        <Button Grid.Column="1" Text="이용약관" Clicked="OnTermsOfServiceClicked" Style="{StaticResource SecondaryButton}" />
+                    </Grid>
                 </VerticalStackLayout>
             </Border>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                 <Button Text="계정 변경" Clicked="OnLogoutButtonClicked" Style="{StaticResource PrimaryButton}" />
                 <Button Grid.Column="1" Text="닫기" Clicked="OnCloseButtonClicked" Style="{StaticResource SecondaryButton}" />
             </Grid>
+            <Button x:Name="DeleteAccountButton"
+                    Text="계정 삭제 (탈퇴)"
+                    Clicked="OnDeleteAccountClicked"
+                    BackgroundColor="Transparent"
+                    BorderColor="#B91C1C"
+                    BorderWidth="1"
+                    TextColor="#B91C1C"
+                    CornerRadius="12"
+                    HeightRequest="46" />
         </VerticalStackLayout>
     </ScrollView>
 </nav:PopupPage>

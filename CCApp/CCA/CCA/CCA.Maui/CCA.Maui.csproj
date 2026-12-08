@@ -29,6 +29,8 @@
     <Compile Include="..\..\..\..\HUB\PROTOCOL\CSharp\Structure.cs" Link="Network\Protocol\Structure.cs" />
     <PackageReference Include="Xamarin.AndroidX.Credentials.PlayServicesAuth" Version="1.6.0.1" />
     <PackageReference Include="Xamarin.Android.Google.BillingClient" Version="7.1.1.4" />
+    <PackageReference Include="Xamarin.Firebase.Messaging" Version="125.0.1" />
+    <GoogleServicesJson Include="Platforms\Android\google-services.json" />
 
   </ItemGroup>
 </Project>

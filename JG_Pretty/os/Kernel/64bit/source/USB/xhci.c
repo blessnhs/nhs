@@ -55,8 +55,38 @@ static void xhci_Set_TR_DeqPointer_Command(xhci_t* x, uint8_t slotNr, uint8_t DC
 static uint8_t calculateDCI(usb_endpoint_t* endpoint);
 
 
+static volatile DWORD xhciDetectedControllers;
+static volatile DWORD xhciLastCommandError;
+static volatile DWORD xhciProbeCount, xhciSlotCount, xhciSetupCount;
+
+void xhci_read_diagnostics(DWORD* values)
+{
+    values[0] = xhciDetectedControllers;
+    for (int i = 1; i < 9; i++) values[i] = 0;
+    values[8] = xhciLastCommandError;
+    values[9] = xhciProbeCount;
+    values[10] = xhciSlotCount;
+    values[11] = xhciSetupCount;
+    for (element* item = xhci.head; item; item = item->next)
+    {
+        const xhci_t* controller = item->data;
+        values[1]++;
+        if (!(controller->OpRegs->status & STS_HCH)) values[2]++;
+        if (controller->CapRegs->hccparams1 & BIT(2)) values[3]++;
+        for (unsigned i = 0; i < controller->hc.rootPortCount; i++)
+        {
+            uint32_t state = controller->OpRegs->PortReg[i].portsc;
+            values[4]++;
+            if (state & PORT_PP) values[5]++;
+            if (state & PORT_CCS) values[6]++;
+            if (state & PORT_PED) values[7]++;
+        }
+    }
+}
+
 void xhci_install(pciDev_t* PCIdev)
 {
+    xhciDetectedControllers++;
     element* elem = list_alloc_elem(sizeof(xhci_t), "xhci");
     xhci_t* x             = elem->data;
     x->PCIdevice          = PCIdev;
@@ -100,6 +130,28 @@ void xhci_install(pciDev_t* PCIdev)
 //    task_passStackParameter(thread, &x, sizeof(x));
 //    scheduler_insertTask(thread);
 }
+static uint32_t xhci_portsc_preserve(uint32_t portsc)
+{
+    // Do not echo write-one-to-clear status or initiate another port operation.
+    return portsc & ~(0x00FE0000U | PORT_PED | PORT_PR | PORT_WPR | PORT_LWS);
+}
+
+static void xhci_power_root_ports(xhci_t* x)
+{
+    if (!(x->CapRegs->hccparams1 & BIT(3))) return; // Port Power Control
+    bool powered = false;
+    for (unsigned port = 0; port < x->hc.rootPortCount; port++)
+    {
+        uint32_t status = x->OpRegs->PortReg[port].portsc;
+        if (!(status & PORT_PP))
+        {
+            x->OpRegs->PortReg[port].portsc = xhci_portsc_preserve(status) | PORT_PP;
+            powered = true;
+        }
+    }
+    if (powered) WaitUsingDirectPIT(100);
+}
+
 static void xhci_start(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -116,11 +168,18 @@ static void xhci_start(xhci_t* x)
 
     xhci_initHC(x);
     xhci_resetHC(x);
+    WAIT_FOR_CONDITION(!(x->OpRegs->status & STS_CNR), 100, 10, "xHCI: controller not ready.");
+    if ((x->OpRegs->status & STS_CNR) || (x->OpRegs->command & CMD_RESET))
+    {
+        xhciLastCommandError = 258;
+        return;
+    }
     xhci_startHC(x);
 
     if (!(x->OpRegs->status & STS_HCH)) // HC not Halted
     {
         xhci_prepareSlotsForControlTransfers(x);
+        xhci_power_root_ports(x);
         // Probe all root ports for USB 2.0/3.0 devices already attached at boot!
         uint8_t p;
         for (p = 0; p < x->hc.rootPortCount; p++)
@@ -129,7 +188,7 @@ static void xhci_start(xhci_t* x)
             if (portsc & PORT_CCS)
             {
                 // Clear CSC without clearing PED (RW1CS bits must not be inadvertently cleared)
-                x->OpRegs->PortReg[p].portsc = (portsc & ~0x00FE0000U) | PORT_CSC;
+                x->OpRegs->PortReg[p].portsc = xhci_portsc_preserve(portsc) | PORT_CSC;
                 xhci_detectDevice(x, p);
             }
         }
@@ -304,20 +363,35 @@ static void xhci_startHC(xhci_t* x)
 
 static void xhci_detectDevice(xhci_t* x, uint8_t j)
 {
-    if (j >= x->hc.rootPortCount) return;
+    if (j >= x->hc.rootPortCount || x->portProbeAttempts[j] >= 3) return;
+    x->portProbeAttempts[j]++;
+    xhciProbeCount++;
 
     // Reset port first if not already enabled (USB 3.0 SuperSpeed ports auto-enable to PED=1!)
     uint32_t psc = x->OpRegs->PortReg[j].portsc;
     if (!(psc & PORT_PED))
     {
-        x->OpRegs->PortReg[j].portsc = (psc & ~0x00FE0000U) | PORT_PR;
-        WAIT_FOR_CONDITION(!(x->OpRegs->PortReg[j].portsc & PORT_PR), 30, 5, "\nxHCI: Port Reset timeout");
+        x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(psc) | PORT_PR;
+        // PR may clear before PED is asserted. Wait for the port to become usable.
+        QWORD resetStarted = GetTickCount();
+        for (unsigned attempt = 0; attempt < 2000; attempt++)
+        {
+            uint32_t state = x->OpRegs->PortReg[j].portsc;
+            if (!(state & PORT_CCS) || ((state & PORT_PED) && !(state & PORT_PR)))
+                break;
+            if (GetTickCount() - resetStarted >= 200) break;
+            WaitUsingDirectPIT(10);
+        }
         // Clear PRC
-        x->OpRegs->PortReg[j].portsc = (x->OpRegs->PortReg[j].portsc & ~0x00FE0000U) | PORT_PRC;
+        x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(x->OpRegs->PortReg[j].portsc) | PORT_PRC;
     }
 
-    if (!(x->OpRegs->PortReg[j].portsc & PORT_PP) || !(x->OpRegs->PortReg[j].portsc & PORT_PED))
+    psc = x->OpRegs->PortReg[j].portsc;
+    if (!(psc & PORT_PP) || !(psc & PORT_PED))
+    {
+        xhciLastCommandError = (psc & PORT_PP) ? 260 : 259;
         return;
+    }
 
     // Allocate/Enable a device slot dynamically if this port doesn't have one yet
     if (x->portSlotLink[j].slotNr == 0xFF || x->portSlotLink[j].slotNr == 0 ||
@@ -327,7 +401,11 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
         xhci_ringDoorbellAndWait_HC(x);
         if (x->portSlotLink[j].slotNr == 0xFF || x->portSlotLink[j].slotNr == 0 ||
             x->portSlotLink[j].slotNr > MAX_HC_SLOTS)
+        {
+            if (!xhciLastCommandError) xhciLastCommandError = 261;
             return;
+        }
+        xhciSlotCount++;
         xhci_resetSlot(x, x->portSlotLink[j].slotNr);
         x->portsEnabled[j] = true;
     }
@@ -365,12 +443,13 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
     xhci_Address_Device_Command(x, slotNr, 1); // BSR=1
     xhci_ringDoorbellAndWait_HC(x);
 
+    xhciSetupCount++;
     hc_setupUSBDevice(&x->hc, j, speed);
 }
 
 static void xhci_portCheck(xhci_t* x)
 {
-	 Printf("xhci_portCheck called!\n");
+
 
   #ifdef _XHCI_DIAGNOSIS_
     textColor(HEADLINE);
@@ -381,9 +460,11 @@ static void xhci_portCheck(xhci_t* x)
     uint8_t j;
     for (j=0; j<x->hc.rootPortCount; j++)
     {
-        if (x->OpRegs->PortReg[j].portsc & PORT_CSC) // TODO: clarify: ports or slots?
+        uint32_t status = x->OpRegs->PortReg[j].portsc;
+        if (!(status & PORT_CCS)) x->portProbeAttempts[j] = 0;
+        if (status & PORT_CSC)
         {
-            x->OpRegs->PortReg[j].portsc |= PORT_CSC; // clear CSC
+            x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(x->OpRegs->PortReg[j].portsc) | PORT_CSC; // clear CSC
 
             if (x->OpRegs->PortReg[j].portsc & PORT_CCS) // attached
             {
@@ -399,6 +480,8 @@ static void xhci_portCheck(xhci_t* x)
             {
             	Printf("Port: %u, no device attached", j+1);
 
+                if (!x->portSlotLink[j].slotNr || x->portSlotLink[j].slotNr > MAX_HC_SLOTS)
+                    continue;
                 // diasable slot (state: configured -> disabled)
                 Printf("\nDisableSlot port: %u slot: %u", j+1, x->portSlotLink[j].slotNr);
 
@@ -466,7 +549,7 @@ static xhci_LinkTRB_t* xhci_enqueueCommand(xhci_t* x, xhci_LinkTRB_t* pCmd)
 
     x->virtEnqCmdRingPtr++;
     x->CmdCounter++;
-    x->CmdPending++;
+    __atomic_add_fetch(&x->CmdPending, 1, __ATOMIC_RELAXED);
     showCounter(x, 0);
 
     // Found end of ring, goto start
@@ -509,6 +592,7 @@ static void xhci_ringDoorbell_Device(xhci_t* x, uint8_t slotNr, uint8_t target, 
     textColor(TEXT);
   #endif
 
+    __asm__ volatile("mfence" ::: "memory");
     x->DoorbellRegs[slotNr].dword = (target | (streamID<<16));
 }
 
@@ -517,18 +601,19 @@ static void xhci_ringDoorbellAndWait_HC(xhci_t* x)
     xhci_ringDoorbell_Device(x, 0, 0, 0); // 4.7, 4.6.1, 5.6
 
     uint16_t timeout = 5000;
-    while (x->CmdPending > 0)
+    while (__atomic_load_n(&x->CmdPending, __ATOMIC_ACQUIRE) > 0)
     {
         // Actively poll Event Ring so commands complete immediately even before IRQs settle
         if (x->OpRegs->status & STS_EINT)
             x->OpRegs->status = STS_EINT;
         xhci_parseEvents(x);
-        if (x->CmdPending == 0)
+        if (__atomic_load_n(&x->CmdPending, __ATOMIC_ACQUIRE) == 0)
             break;
         if (timeout == 0)
         {
+            xhciLastCommandError = 256;
             Printf("\nxHCI: Timeout; command did not finish.");
-            x->CmdPending = 0;
+            __atomic_store_n(&x->CmdPending, 0, __ATOMIC_RELEASE);
             break;
         }
         WaitUsingDirectPIT(1);
@@ -661,6 +746,7 @@ static void xhci_prepareSlotsForControlTransfers(xhci_t* x)
         x->portSlotLink[j].slotNr = 0xFF;
         x->portSlotLink[j].cmdPtr = 0;
         x->portsEnabled[j] = false;
+        x->portProbeAttempts[j] = 0;
     }
 }
 
@@ -694,6 +780,8 @@ static void updateEndpointInformation(xhci_t* x, uint8_t slotNr, usb_endpoint_t*
         if (ep->dir == EP_IN)
             pEP[DCI - 1].epType += 4;
         pEP[DCI - 1].maxPacketSize = ep->mps;
+        if (ep->type == EP_INTERRUPT)
+            pEP[DCI - 1].maxESITPayload = ep->mps;
         // This is a 占쎌릾ero-based占쏙옙value, where 0 to 15 represents burst sizes of 1 to 16, respectively.
         pEP[DCI - 1].maxBurstSize = 0; // max number of consecutive USB transactions that should be executed per scheduling opportunity.
 
@@ -715,6 +803,23 @@ static void updateEndpointInformation(xhci_t* x, uint8_t slotNr, usb_endpoint_t*
         pEP[DCI - 1].dcs = 1;         // This field shall be 占쏙옙占쏙옙if MaxPStreams > 占쏙옙占쏙옙
         pEP[DCI - 1].averageTRBLenghth = ep->mps / 2; // The value of this field shall be greater than 占쏙옙占쏙옙
     }
+}
+
+static unsigned xhci_periodic_interval(const usb_device_t* dev, const usb_endpoint_t* ep)
+{
+    unsigned interval = ep->interval;
+    if (!interval) interval = 1;
+    if (ep->type == EP_INTERRUPT &&
+        (dev->speed == USB_FULLSPEED || dev->speed == USB_LOWSPEED))
+    {
+        // Full/low-speed interrupt bInterval is in frames, not an exponent.
+        unsigned microframes = interval * 8;
+        unsigned exponent = 0;
+        while ((microframes >>= 1) != 0) exponent++;
+        return exponent;
+    }
+    if (interval > 16) interval = 16;
+    return interval - 1;
 }
 
 void xhci_updateEndpointInformation(hc_port_t* hc_port)
@@ -753,7 +858,7 @@ void xhci_updateEndpointInformation(hc_port_t* hc_port)
                 if (ep->type == EP_BULK || ep->type == EP_CONTROL)
                     pEP[dci - 1].interval = 0;
                 else
-                    pEP[dci - 1].interval = (ep->interval > 0 && ep->interval <= 16) ? (ep->interval - 1) : 3;
+                    pEP[dci - 1].interval = xhci_periodic_interval(dev, ep);
                 if (pEP[dci - 1].averageTRBLenghth == 0)
                     pEP[dci - 1].averageTRBLenghth = 8;
             }
@@ -842,7 +947,8 @@ static void xhci_parseEvents(xhci_t* x)
         x->EvtCounter++;
         showCounter(x, 0);
 
-        xhci_showCompletionCodeError(events->completionCode);
+        if (events->completionCode != 13)
+            xhci_showCompletionCodeError(events->completionCode);
 
         switch (events->TRBtype)
         {
@@ -908,16 +1014,15 @@ static void xhci_parseEvents(xhci_t* x)
                 textColor(TEXT);
               #endif
 
-                if (x->CmdPending > 0)
-                    x->CmdPending--;
-
+                if (events->completionCode != 1) xhciLastCommandError = events->completionCode;
                 uint8_t j=0;
                 for (j=0; j<MAX_HC_PORTS; j++)
                 {
                     if (x->portSlotLink[j].cmdPtr &&
                         paging_getPhysAddr(x->portSlotLink[j].cmdPtr) == events->eventDataLo)
                     {
-                        x->portSlotLink[j].slotNr = events->slot;
+                        if (events->completionCode == 1)
+                            x->portSlotLink[j].slotNr = events->slot;
                         x->portSlotLink[j].cmdPtr = 0;
 
                       #ifdef _XHCI_DIAGNOSIS_
@@ -925,6 +1030,10 @@ static void xhci_parseEvents(xhci_t* x)
                       #endif
                     }
                 }
+
+                // Publish the slot result before announcing command completion.
+                if (__atomic_load_n(&x->CmdPending, __ATOMIC_RELAXED) > 0)
+                    __atomic_sub_fetch(&x->CmdPending, 1, __ATOMIC_RELEASE);
 
               #ifdef _XHCI_DIAGNOSIS_
                 xhci_showTRBType(((xhci_LinkTRB_t*)paging_getVirtAddr(events->eventDataLo))->TRBtype);
@@ -1478,6 +1587,7 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
         }
         else
         {
+            xhciLastCommandError = 257;
             Printf("\nxHCI: Timeout waiting for transfer completion.");
             transfer->success = false;
             break;
@@ -1489,6 +1599,8 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
           (x->slots[slotNr-1]->endpoints[DCI-1].transferError == 13) ||  // short packet
           (x->slots[slotNr-1]->endpoints[DCI-1].transferError == 21)))   // event ring full
     {
+        if (transfer->success)
+            xhciLastCommandError = 512 + x->slots[slotNr-1]->endpoints[DCI-1].transferError;
         transfer->success = false;
     }
     else if (x->slots[slotNr-1]->endpoints[DCI-1].transferError == 21)
@@ -1651,6 +1763,7 @@ static void xhci_showStates(xhci_t* x, uint8_t slotNr, uint8_t portNr)
 
 static void showCounter(xhci_t* x, uint8_t slotNr)
 {
+#ifdef _XHCI_DIAGNOSIS_
     if (slotNr)
     {
         Printf("slot: %u Cmd: %u, Evt0: %u, Xfer: %u  %u %u  %u %u",
@@ -1669,6 +1782,7 @@ static void showCounter(xhci_t* x, uint8_t slotNr)
         Printf("xHC Cmd: %u Evt0: %u", x->CmdCounter, x->EvtCounter);
       #endif
     }
+#endif
 }
 
 static uint8_t calculateDCI(usb_endpoint_t* endpoint)
@@ -1908,21 +2022,13 @@ static void xhci_handler(pciDev_t* device)
         textColor(TEXT);
       #endif
 
-        xhci_parseEvents(x);
+        // Command, transfer, and device polling consume the event ring in task context.
     }
 
     if (val & STS_PCD)
     {
-        Printf("\nxhci-handler: Port Change Detect");
+        Printf("\nxhci-handler: Port Change Detect (deferred)");
 
-        if (!(val & STS_HCH))
-        {
-            xhci_portCheck(x);
-        }
-        else
-        {
-            Printf(" - not reset");
-        }
     }
 
     if (val & STS_SSS)
@@ -1963,13 +2069,18 @@ void xhci_pollDisk(port_t* dev)
         x->OpRegs->status = STS_EINT;
         xhci_parseEvents(x);
     }
-    if (val & STS_PCD)
+    if (val & STS_PCD) x->OpRegs->status = STS_PCD;
+    if (val & STS_HCH) return;
+
+    hc_port_t* port = dev->data;
+    // Scan changes once per controller cycle, even if the IRQ already cleared PCD.
+    if (port == hc_getPort(&x->hc, 0)) xhci_portCheck(x);
+    for (unsigned i = 0; i < x->hc.rootPortCount; i++)
     {
-        x->OpRegs->status = STS_PCD;
-        if (!(val & STS_HCH))
-        {
-            xhci_portCheck(x);
-        }
+        if (port != hc_getPort(&x->hc, i)) continue;
+        if ((x->OpRegs->PortReg[i].portsc & PORT_CCS) && !port->connected)
+            xhci_detectDevice(x, i);
+        break;
     }
 }
 

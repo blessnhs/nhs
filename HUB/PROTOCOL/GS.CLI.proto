@@ -291,3 +291,43 @@ message CAMERA_ALERT_NTY
     optional int32          var_level       = 5;
     optional int64          var_timestamp   = 6;
 }
+
+// HUB → 클라이언트 계정 삭제 결과
+message DELETE_ACCOUNT_RES
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_DELETE_ACCOUNT_RES];
+    optional ErrorCode  var_code            = 2;
+}
+
+message RENAME_CAMERA_RES
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_RENAME_CAMERA_RES];
+    optional ErrorCode  var_code            = 2;
+    optional string     var_machine_id      = 3;
+    optional string     var_cam_name        = 4;
+}
+
+message SHARE_CAMERA_RES
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_SHARE_CAMERA_RES];
+    optional ErrorCode  var_code            = 2;
+    optional string     var_machine_id      = 3;
+    optional string     var_guest_email     = 4;
+    optional bool       var_can_control     = 5;
+}
+
+message UNSHARE_CAMERA_RES
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_UNSHARE_CAMERA_RES];
+    optional ErrorCode  var_code            = 2;
+    optional string     var_machine_id      = 3;
+    optional string     var_guest_email     = 4;
+}
+
+message SHARE_LIST_RES
+{
+    optional PROTOCOL           id              = 1 [default = ID_PKT_SHARE_LIST_RES];
+    optional ErrorCode          var_code        = 2;
+    optional string             var_machine_id  = 3;
+    repeated CameraShareInfo    var_shares      = 4;
+}

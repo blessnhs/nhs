@@ -49,7 +49,7 @@ struct TableStruct_CLI_2eGS_2eproto {
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
   static const ::PROTOBUF_NAMESPACE_ID::internal::AuxillaryParseTableField aux[]
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
-  static const ::PROTOBUF_NAMESPACE_ID::internal::ParseTable schema[30]
+  static const ::PROTOBUF_NAMESPACE_ID::internal::ParseTable schema[35]
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
   static const ::PROTOBUF_NAMESPACE_ID::internal::FieldMetadata field_metadata[];
   static const ::PROTOBUF_NAMESPACE_ID::internal::SerializationTable serialization_table[];
@@ -80,6 +80,9 @@ extern CLIENT_LOGOUT_REQDefaultTypeInternal _CLIENT_LOGOUT_REQ_default_instance_
 class CREATE_ROOM_REQ;
 class CREATE_ROOM_REQDefaultTypeInternal;
 extern CREATE_ROOM_REQDefaultTypeInternal _CREATE_ROOM_REQ_default_instance_;
+class DELETE_ACCOUNT_REQ;
+class DELETE_ACCOUNT_REQDefaultTypeInternal;
+extern DELETE_ACCOUNT_REQDefaultTypeInternal _DELETE_ACCOUNT_REQ_default_instance_;
 class DEL_CAMERA_REQ;
 class DEL_CAMERA_REQDefaultTypeInternal;
 extern DEL_CAMERA_REQDefaultTypeInternal _DEL_CAMERA_REQ_default_instance_;
@@ -128,18 +131,30 @@ extern REG_CAMERA_REQDefaultTypeInternal _REG_CAMERA_REQ_default_instance_;
 class REG_REQ;
 class REG_REQDefaultTypeInternal;
 extern REG_REQDefaultTypeInternal _REG_REQ_default_instance_;
+class RENAME_CAMERA_REQ;
+class RENAME_CAMERA_REQDefaultTypeInternal;
+extern RENAME_CAMERA_REQDefaultTypeInternal _RENAME_CAMERA_REQ_default_instance_;
 class ROOM_LIST_REQ;
 class ROOM_LIST_REQDefaultTypeInternal;
 extern ROOM_LIST_REQDefaultTypeInternal _ROOM_LIST_REQ_default_instance_;
 class ROOM_PASS_THROUGH_REQ;
 class ROOM_PASS_THROUGH_REQDefaultTypeInternal;
 extern ROOM_PASS_THROUGH_REQDefaultTypeInternal _ROOM_PASS_THROUGH_REQ_default_instance_;
+class SHARE_CAMERA_REQ;
+class SHARE_CAMERA_REQDefaultTypeInternal;
+extern SHARE_CAMERA_REQDefaultTypeInternal _SHARE_CAMERA_REQ_default_instance_;
+class SHARE_LIST_REQ;
+class SHARE_LIST_REQDefaultTypeInternal;
+extern SHARE_LIST_REQDefaultTypeInternal _SHARE_LIST_REQ_default_instance_;
 class STOP_STREAM_REQ;
 class STOP_STREAM_REQDefaultTypeInternal;
 extern STOP_STREAM_REQDefaultTypeInternal _STOP_STREAM_REQ_default_instance_;
 class TALK_AUDIO_REQ;
 class TALK_AUDIO_REQDefaultTypeInternal;
 extern TALK_AUDIO_REQDefaultTypeInternal _TALK_AUDIO_REQ_default_instance_;
+class UNSHARE_CAMERA_REQ;
+class UNSHARE_CAMERA_REQDefaultTypeInternal;
+extern UNSHARE_CAMERA_REQDefaultTypeInternal _UNSHARE_CAMERA_REQ_default_instance_;
 class VERIFY_PURCHASE_REQ;
 class VERIFY_PURCHASE_REQDefaultTypeInternal;
 extern VERIFY_PURCHASE_REQDefaultTypeInternal _VERIFY_PURCHASE_REQ_default_instance_;
@@ -155,6 +170,7 @@ template<> ::CAMERA_WAKE_UP_REQ* Arena::CreateMaybeMessage<::CAMERA_WAKE_UP_REQ>
 template<> ::CLIENT_ADDR_NTY* Arena::CreateMaybeMessage<::CLIENT_ADDR_NTY>(Arena*);
 template<> ::CLIENT_LOGOUT_REQ* Arena::CreateMaybeMessage<::CLIENT_LOGOUT_REQ>(Arena*);
 template<> ::CREATE_ROOM_REQ* Arena::CreateMaybeMessage<::CREATE_ROOM_REQ>(Arena*);
+template<> ::DELETE_ACCOUNT_REQ* Arena::CreateMaybeMessage<::DELETE_ACCOUNT_REQ>(Arena*);
 template<> ::DEL_CAMERA_REQ* Arena::CreateMaybeMessage<::DEL_CAMERA_REQ>(Arena*);
 template<> ::DIRECT_HELLO_REQ* Arena::CreateMaybeMessage<::DIRECT_HELLO_REQ>(Arena*);
 template<> ::ENTER_ROOM_REQ* Arena::CreateMaybeMessage<::ENTER_ROOM_REQ>(Arena*);
@@ -171,10 +187,14 @@ template<> ::RECONNECT_REQ* Arena::CreateMaybeMessage<::RECONNECT_REQ>(Arena*);
 template<> ::REGISTER_PUSH_TOKEN_REQ* Arena::CreateMaybeMessage<::REGISTER_PUSH_TOKEN_REQ>(Arena*);
 template<> ::REG_CAMERA_REQ* Arena::CreateMaybeMessage<::REG_CAMERA_REQ>(Arena*);
 template<> ::REG_REQ* Arena::CreateMaybeMessage<::REG_REQ>(Arena*);
+template<> ::RENAME_CAMERA_REQ* Arena::CreateMaybeMessage<::RENAME_CAMERA_REQ>(Arena*);
 template<> ::ROOM_LIST_REQ* Arena::CreateMaybeMessage<::ROOM_LIST_REQ>(Arena*);
 template<> ::ROOM_PASS_THROUGH_REQ* Arena::CreateMaybeMessage<::ROOM_PASS_THROUGH_REQ>(Arena*);
+template<> ::SHARE_CAMERA_REQ* Arena::CreateMaybeMessage<::SHARE_CAMERA_REQ>(Arena*);
+template<> ::SHARE_LIST_REQ* Arena::CreateMaybeMessage<::SHARE_LIST_REQ>(Arena*);
 template<> ::STOP_STREAM_REQ* Arena::CreateMaybeMessage<::STOP_STREAM_REQ>(Arena*);
 template<> ::TALK_AUDIO_REQ* Arena::CreateMaybeMessage<::TALK_AUDIO_REQ>(Arena*);
+template<> ::UNSHARE_CAMERA_REQ* Arena::CreateMaybeMessage<::UNSHARE_CAMERA_REQ>(Arena*);
 template<> ::VERIFY_PURCHASE_REQ* Arena::CreateMaybeMessage<::VERIFY_PURCHASE_REQ>(Arena*);
 template<> ::VERSION_REQ* Arena::CreateMaybeMessage<::VERSION_REQ>(Arena*);
 PROTOBUF_NAMESPACE_CLOSE
@@ -5668,6 +5688,875 @@ class CAMERA_ALERT_REQ :
   int id_;
   friend struct ::TableStruct_CLI_2eGS_2eproto;
 };
+// -------------------------------------------------------------------
+
+class DELETE_ACCOUNT_REQ :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:DELETE_ACCOUNT_REQ) */ {
+ public:
+  DELETE_ACCOUNT_REQ();
+  virtual ~DELETE_ACCOUNT_REQ();
+
+  DELETE_ACCOUNT_REQ(const DELETE_ACCOUNT_REQ& from);
+  DELETE_ACCOUNT_REQ(DELETE_ACCOUNT_REQ&& from) noexcept
+    : DELETE_ACCOUNT_REQ() {
+    *this = ::std::move(from);
+  }
+
+  inline DELETE_ACCOUNT_REQ& operator=(const DELETE_ACCOUNT_REQ& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline DELETE_ACCOUNT_REQ& operator=(DELETE_ACCOUNT_REQ&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const DELETE_ACCOUNT_REQ& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const DELETE_ACCOUNT_REQ* internal_default_instance() {
+    return reinterpret_cast<const DELETE_ACCOUNT_REQ*>(
+               &_DELETE_ACCOUNT_REQ_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    30;
+
+  friend void swap(DELETE_ACCOUNT_REQ& a, DELETE_ACCOUNT_REQ& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(DELETE_ACCOUNT_REQ* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline DELETE_ACCOUNT_REQ* New() const final {
+    return CreateMaybeMessage<DELETE_ACCOUNT_REQ>(nullptr);
+  }
+
+  DELETE_ACCOUNT_REQ* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<DELETE_ACCOUNT_REQ>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const DELETE_ACCOUNT_REQ& from);
+  void MergeFrom(const DELETE_ACCOUNT_REQ& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(DELETE_ACCOUNT_REQ* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "DELETE_ACCOUNT_REQ";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_CLI_2eGS_2eproto);
+    return ::descriptor_table_CLI_2eGS_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kIdFieldNumber = 1,
+  };
+  // optional .PROTOCOL id = 1 [default = ID_PKT_DELETE_ACCOUNT_REQ];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::PROTOCOL id() const;
+  void set_id(::PROTOCOL value);
+  private:
+  ::PROTOCOL _internal_id() const;
+  void _internal_set_id(::PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:DELETE_ACCOUNT_REQ)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  int id_;
+  friend struct ::TableStruct_CLI_2eGS_2eproto;
+};
+// -------------------------------------------------------------------
+
+class RENAME_CAMERA_REQ :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:RENAME_CAMERA_REQ) */ {
+ public:
+  RENAME_CAMERA_REQ();
+  virtual ~RENAME_CAMERA_REQ();
+
+  RENAME_CAMERA_REQ(const RENAME_CAMERA_REQ& from);
+  RENAME_CAMERA_REQ(RENAME_CAMERA_REQ&& from) noexcept
+    : RENAME_CAMERA_REQ() {
+    *this = ::std::move(from);
+  }
+
+  inline RENAME_CAMERA_REQ& operator=(const RENAME_CAMERA_REQ& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline RENAME_CAMERA_REQ& operator=(RENAME_CAMERA_REQ&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const RENAME_CAMERA_REQ& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const RENAME_CAMERA_REQ* internal_default_instance() {
+    return reinterpret_cast<const RENAME_CAMERA_REQ*>(
+               &_RENAME_CAMERA_REQ_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    31;
+
+  friend void swap(RENAME_CAMERA_REQ& a, RENAME_CAMERA_REQ& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(RENAME_CAMERA_REQ* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline RENAME_CAMERA_REQ* New() const final {
+    return CreateMaybeMessage<RENAME_CAMERA_REQ>(nullptr);
+  }
+
+  RENAME_CAMERA_REQ* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<RENAME_CAMERA_REQ>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const RENAME_CAMERA_REQ& from);
+  void MergeFrom(const RENAME_CAMERA_REQ& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(RENAME_CAMERA_REQ* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "RENAME_CAMERA_REQ";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_CLI_2eGS_2eproto);
+    return ::descriptor_table_CLI_2eGS_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarMachineIdFieldNumber = 2,
+    kVarCamNameFieldNumber = 3,
+    kIdFieldNumber = 1,
+  };
+  // optional string var_machine_id = 2;
+  bool has_var_machine_id() const;
+  private:
+  bool _internal_has_var_machine_id() const;
+  public:
+  void clear_var_machine_id();
+  const std::string& var_machine_id() const;
+  void set_var_machine_id(const std::string& value);
+  void set_var_machine_id(std::string&& value);
+  void set_var_machine_id(const char* value);
+  void set_var_machine_id(const char* value, size_t size);
+  std::string* mutable_var_machine_id();
+  std::string* release_var_machine_id();
+  void set_allocated_var_machine_id(std::string* var_machine_id);
+  private:
+  const std::string& _internal_var_machine_id() const;
+  void _internal_set_var_machine_id(const std::string& value);
+  std::string* _internal_mutable_var_machine_id();
+  public:
+
+  // optional string var_cam_name = 3;
+  bool has_var_cam_name() const;
+  private:
+  bool _internal_has_var_cam_name() const;
+  public:
+  void clear_var_cam_name();
+  const std::string& var_cam_name() const;
+  void set_var_cam_name(const std::string& value);
+  void set_var_cam_name(std::string&& value);
+  void set_var_cam_name(const char* value);
+  void set_var_cam_name(const char* value, size_t size);
+  std::string* mutable_var_cam_name();
+  std::string* release_var_cam_name();
+  void set_allocated_var_cam_name(std::string* var_cam_name);
+  private:
+  const std::string& _internal_var_cam_name() const;
+  void _internal_set_var_cam_name(const std::string& value);
+  std::string* _internal_mutable_var_cam_name();
+  public:
+
+  // optional .PROTOCOL id = 1 [default = ID_PKT_RENAME_CAMERA_REQ];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::PROTOCOL id() const;
+  void set_id(::PROTOCOL value);
+  private:
+  ::PROTOCOL _internal_id() const;
+  void _internal_set_id(::PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:RENAME_CAMERA_REQ)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_machine_id_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_cam_name_;
+  int id_;
+  friend struct ::TableStruct_CLI_2eGS_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SHARE_CAMERA_REQ :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SHARE_CAMERA_REQ) */ {
+ public:
+  SHARE_CAMERA_REQ();
+  virtual ~SHARE_CAMERA_REQ();
+
+  SHARE_CAMERA_REQ(const SHARE_CAMERA_REQ& from);
+  SHARE_CAMERA_REQ(SHARE_CAMERA_REQ&& from) noexcept
+    : SHARE_CAMERA_REQ() {
+    *this = ::std::move(from);
+  }
+
+  inline SHARE_CAMERA_REQ& operator=(const SHARE_CAMERA_REQ& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SHARE_CAMERA_REQ& operator=(SHARE_CAMERA_REQ&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SHARE_CAMERA_REQ& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SHARE_CAMERA_REQ* internal_default_instance() {
+    return reinterpret_cast<const SHARE_CAMERA_REQ*>(
+               &_SHARE_CAMERA_REQ_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    32;
+
+  friend void swap(SHARE_CAMERA_REQ& a, SHARE_CAMERA_REQ& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SHARE_CAMERA_REQ* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SHARE_CAMERA_REQ* New() const final {
+    return CreateMaybeMessage<SHARE_CAMERA_REQ>(nullptr);
+  }
+
+  SHARE_CAMERA_REQ* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SHARE_CAMERA_REQ>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SHARE_CAMERA_REQ& from);
+  void MergeFrom(const SHARE_CAMERA_REQ& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SHARE_CAMERA_REQ* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SHARE_CAMERA_REQ";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_CLI_2eGS_2eproto);
+    return ::descriptor_table_CLI_2eGS_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarMachineIdFieldNumber = 2,
+    kVarGuestEmailFieldNumber = 3,
+    kVarCanControlFieldNumber = 4,
+    kIdFieldNumber = 1,
+  };
+  // optional string var_machine_id = 2;
+  bool has_var_machine_id() const;
+  private:
+  bool _internal_has_var_machine_id() const;
+  public:
+  void clear_var_machine_id();
+  const std::string& var_machine_id() const;
+  void set_var_machine_id(const std::string& value);
+  void set_var_machine_id(std::string&& value);
+  void set_var_machine_id(const char* value);
+  void set_var_machine_id(const char* value, size_t size);
+  std::string* mutable_var_machine_id();
+  std::string* release_var_machine_id();
+  void set_allocated_var_machine_id(std::string* var_machine_id);
+  private:
+  const std::string& _internal_var_machine_id() const;
+  void _internal_set_var_machine_id(const std::string& value);
+  std::string* _internal_mutable_var_machine_id();
+  public:
+
+  // optional string var_guest_email = 3;
+  bool has_var_guest_email() const;
+  private:
+  bool _internal_has_var_guest_email() const;
+  public:
+  void clear_var_guest_email();
+  const std::string& var_guest_email() const;
+  void set_var_guest_email(const std::string& value);
+  void set_var_guest_email(std::string&& value);
+  void set_var_guest_email(const char* value);
+  void set_var_guest_email(const char* value, size_t size);
+  std::string* mutable_var_guest_email();
+  std::string* release_var_guest_email();
+  void set_allocated_var_guest_email(std::string* var_guest_email);
+  private:
+  const std::string& _internal_var_guest_email() const;
+  void _internal_set_var_guest_email(const std::string& value);
+  std::string* _internal_mutable_var_guest_email();
+  public:
+
+  // optional bool var_can_control = 4 [default = false];
+  bool has_var_can_control() const;
+  private:
+  bool _internal_has_var_can_control() const;
+  public:
+  void clear_var_can_control();
+  bool var_can_control() const;
+  void set_var_can_control(bool value);
+  private:
+  bool _internal_var_can_control() const;
+  void _internal_set_var_can_control(bool value);
+  public:
+
+  // optional .PROTOCOL id = 1 [default = ID_PKT_SHARE_CAMERA_REQ];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::PROTOCOL id() const;
+  void set_id(::PROTOCOL value);
+  private:
+  ::PROTOCOL _internal_id() const;
+  void _internal_set_id(::PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SHARE_CAMERA_REQ)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_machine_id_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_guest_email_;
+  bool var_can_control_;
+  int id_;
+  friend struct ::TableStruct_CLI_2eGS_2eproto;
+};
+// -------------------------------------------------------------------
+
+class UNSHARE_CAMERA_REQ :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:UNSHARE_CAMERA_REQ) */ {
+ public:
+  UNSHARE_CAMERA_REQ();
+  virtual ~UNSHARE_CAMERA_REQ();
+
+  UNSHARE_CAMERA_REQ(const UNSHARE_CAMERA_REQ& from);
+  UNSHARE_CAMERA_REQ(UNSHARE_CAMERA_REQ&& from) noexcept
+    : UNSHARE_CAMERA_REQ() {
+    *this = ::std::move(from);
+  }
+
+  inline UNSHARE_CAMERA_REQ& operator=(const UNSHARE_CAMERA_REQ& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline UNSHARE_CAMERA_REQ& operator=(UNSHARE_CAMERA_REQ&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const UNSHARE_CAMERA_REQ& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const UNSHARE_CAMERA_REQ* internal_default_instance() {
+    return reinterpret_cast<const UNSHARE_CAMERA_REQ*>(
+               &_UNSHARE_CAMERA_REQ_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    33;
+
+  friend void swap(UNSHARE_CAMERA_REQ& a, UNSHARE_CAMERA_REQ& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(UNSHARE_CAMERA_REQ* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline UNSHARE_CAMERA_REQ* New() const final {
+    return CreateMaybeMessage<UNSHARE_CAMERA_REQ>(nullptr);
+  }
+
+  UNSHARE_CAMERA_REQ* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<UNSHARE_CAMERA_REQ>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const UNSHARE_CAMERA_REQ& from);
+  void MergeFrom(const UNSHARE_CAMERA_REQ& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(UNSHARE_CAMERA_REQ* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "UNSHARE_CAMERA_REQ";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_CLI_2eGS_2eproto);
+    return ::descriptor_table_CLI_2eGS_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarMachineIdFieldNumber = 2,
+    kVarGuestEmailFieldNumber = 3,
+    kIdFieldNumber = 1,
+  };
+  // optional string var_machine_id = 2;
+  bool has_var_machine_id() const;
+  private:
+  bool _internal_has_var_machine_id() const;
+  public:
+  void clear_var_machine_id();
+  const std::string& var_machine_id() const;
+  void set_var_machine_id(const std::string& value);
+  void set_var_machine_id(std::string&& value);
+  void set_var_machine_id(const char* value);
+  void set_var_machine_id(const char* value, size_t size);
+  std::string* mutable_var_machine_id();
+  std::string* release_var_machine_id();
+  void set_allocated_var_machine_id(std::string* var_machine_id);
+  private:
+  const std::string& _internal_var_machine_id() const;
+  void _internal_set_var_machine_id(const std::string& value);
+  std::string* _internal_mutable_var_machine_id();
+  public:
+
+  // optional string var_guest_email = 3;
+  bool has_var_guest_email() const;
+  private:
+  bool _internal_has_var_guest_email() const;
+  public:
+  void clear_var_guest_email();
+  const std::string& var_guest_email() const;
+  void set_var_guest_email(const std::string& value);
+  void set_var_guest_email(std::string&& value);
+  void set_var_guest_email(const char* value);
+  void set_var_guest_email(const char* value, size_t size);
+  std::string* mutable_var_guest_email();
+  std::string* release_var_guest_email();
+  void set_allocated_var_guest_email(std::string* var_guest_email);
+  private:
+  const std::string& _internal_var_guest_email() const;
+  void _internal_set_var_guest_email(const std::string& value);
+  std::string* _internal_mutable_var_guest_email();
+  public:
+
+  // optional .PROTOCOL id = 1 [default = ID_PKT_UNSHARE_CAMERA_REQ];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::PROTOCOL id() const;
+  void set_id(::PROTOCOL value);
+  private:
+  ::PROTOCOL _internal_id() const;
+  void _internal_set_id(::PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:UNSHARE_CAMERA_REQ)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_machine_id_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_guest_email_;
+  int id_;
+  friend struct ::TableStruct_CLI_2eGS_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SHARE_LIST_REQ :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:SHARE_LIST_REQ) */ {
+ public:
+  SHARE_LIST_REQ();
+  virtual ~SHARE_LIST_REQ();
+
+  SHARE_LIST_REQ(const SHARE_LIST_REQ& from);
+  SHARE_LIST_REQ(SHARE_LIST_REQ&& from) noexcept
+    : SHARE_LIST_REQ() {
+    *this = ::std::move(from);
+  }
+
+  inline SHARE_LIST_REQ& operator=(const SHARE_LIST_REQ& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SHARE_LIST_REQ& operator=(SHARE_LIST_REQ&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const SHARE_LIST_REQ& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const SHARE_LIST_REQ* internal_default_instance() {
+    return reinterpret_cast<const SHARE_LIST_REQ*>(
+               &_SHARE_LIST_REQ_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    34;
+
+  friend void swap(SHARE_LIST_REQ& a, SHARE_LIST_REQ& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(SHARE_LIST_REQ* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline SHARE_LIST_REQ* New() const final {
+    return CreateMaybeMessage<SHARE_LIST_REQ>(nullptr);
+  }
+
+  SHARE_LIST_REQ* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<SHARE_LIST_REQ>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const SHARE_LIST_REQ& from);
+  void MergeFrom(const SHARE_LIST_REQ& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(SHARE_LIST_REQ* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "SHARE_LIST_REQ";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_CLI_2eGS_2eproto);
+    return ::descriptor_table_CLI_2eGS_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarMachineIdFieldNumber = 2,
+    kIdFieldNumber = 1,
+  };
+  // optional string var_machine_id = 2;
+  bool has_var_machine_id() const;
+  private:
+  bool _internal_has_var_machine_id() const;
+  public:
+  void clear_var_machine_id();
+  const std::string& var_machine_id() const;
+  void set_var_machine_id(const std::string& value);
+  void set_var_machine_id(std::string&& value);
+  void set_var_machine_id(const char* value);
+  void set_var_machine_id(const char* value, size_t size);
+  std::string* mutable_var_machine_id();
+  std::string* release_var_machine_id();
+  void set_allocated_var_machine_id(std::string* var_machine_id);
+  private:
+  const std::string& _internal_var_machine_id() const;
+  void _internal_set_var_machine_id(const std::string& value);
+  std::string* _internal_mutable_var_machine_id();
+  public:
+
+  // optional .PROTOCOL id = 1 [default = ID_PKT_SHARE_LIST_REQ];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::PROTOCOL id() const;
+  void set_id(::PROTOCOL value);
+  private:
+  ::PROTOCOL _internal_id() const;
+  void _internal_set_id(::PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:SHARE_LIST_REQ)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_machine_id_;
+  int id_;
+  friend struct ::TableStruct_CLI_2eGS_2eproto;
+};
 // ===================================================================
 
 
@@ -10069,9 +10958,709 @@ inline void CAMERA_ALERT_REQ::set_var_timestamp(::PROTOBUF_NAMESPACE_ID::int64 v
   // @@protoc_insertion_point(field_set:CAMERA_ALERT_REQ.var_timestamp)
 }
 
+// -------------------------------------------------------------------
+
+// DELETE_ACCOUNT_REQ
+
+// optional .PROTOCOL id = 1 [default = ID_PKT_DELETE_ACCOUNT_REQ];
+inline bool DELETE_ACCOUNT_REQ::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool DELETE_ACCOUNT_REQ::has_id() const {
+  return _internal_has_id();
+}
+inline void DELETE_ACCOUNT_REQ::clear_id() {
+  id_ = 75;
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline ::PROTOCOL DELETE_ACCOUNT_REQ::_internal_id() const {
+  return static_cast< ::PROTOCOL >(id_);
+}
+inline ::PROTOCOL DELETE_ACCOUNT_REQ::id() const {
+  // @@protoc_insertion_point(field_get:DELETE_ACCOUNT_REQ.id)
+  return _internal_id();
+}
+inline void DELETE_ACCOUNT_REQ::_internal_set_id(::PROTOCOL value) {
+  assert(::PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000001u;
+  id_ = value;
+}
+inline void DELETE_ACCOUNT_REQ::set_id(::PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:DELETE_ACCOUNT_REQ.id)
+}
+
+// -------------------------------------------------------------------
+
+// RENAME_CAMERA_REQ
+
+// optional .PROTOCOL id = 1 [default = ID_PKT_RENAME_CAMERA_REQ];
+inline bool RENAME_CAMERA_REQ::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  return value;
+}
+inline bool RENAME_CAMERA_REQ::has_id() const {
+  return _internal_has_id();
+}
+inline void RENAME_CAMERA_REQ::clear_id() {
+  id_ = 77;
+  _has_bits_[0] &= ~0x00000004u;
+}
+inline ::PROTOCOL RENAME_CAMERA_REQ::_internal_id() const {
+  return static_cast< ::PROTOCOL >(id_);
+}
+inline ::PROTOCOL RENAME_CAMERA_REQ::id() const {
+  // @@protoc_insertion_point(field_get:RENAME_CAMERA_REQ.id)
+  return _internal_id();
+}
+inline void RENAME_CAMERA_REQ::_internal_set_id(::PROTOCOL value) {
+  assert(::PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000004u;
+  id_ = value;
+}
+inline void RENAME_CAMERA_REQ::set_id(::PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:RENAME_CAMERA_REQ.id)
+}
+
+// optional string var_machine_id = 2;
+inline bool RENAME_CAMERA_REQ::_internal_has_var_machine_id() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool RENAME_CAMERA_REQ::has_var_machine_id() const {
+  return _internal_has_var_machine_id();
+}
+inline void RENAME_CAMERA_REQ::clear_var_machine_id() {
+  var_machine_id_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const std::string& RENAME_CAMERA_REQ::var_machine_id() const {
+  // @@protoc_insertion_point(field_get:RENAME_CAMERA_REQ.var_machine_id)
+  return _internal_var_machine_id();
+}
+inline void RENAME_CAMERA_REQ::set_var_machine_id(const std::string& value) {
+  _internal_set_var_machine_id(value);
+  // @@protoc_insertion_point(field_set:RENAME_CAMERA_REQ.var_machine_id)
+}
+inline std::string* RENAME_CAMERA_REQ::mutable_var_machine_id() {
+  // @@protoc_insertion_point(field_mutable:RENAME_CAMERA_REQ.var_machine_id)
+  return _internal_mutable_var_machine_id();
+}
+inline const std::string& RENAME_CAMERA_REQ::_internal_var_machine_id() const {
+  return var_machine_id_.GetNoArena();
+}
+inline void RENAME_CAMERA_REQ::_internal_set_var_machine_id(const std::string& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void RENAME_CAMERA_REQ::set_var_machine_id(std::string&& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:RENAME_CAMERA_REQ.var_machine_id)
+}
+inline void RENAME_CAMERA_REQ::set_var_machine_id(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:RENAME_CAMERA_REQ.var_machine_id)
+}
+inline void RENAME_CAMERA_REQ::set_var_machine_id(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:RENAME_CAMERA_REQ.var_machine_id)
+}
+inline std::string* RENAME_CAMERA_REQ::_internal_mutable_var_machine_id() {
+  _has_bits_[0] |= 0x00000001u;
+  return var_machine_id_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* RENAME_CAMERA_REQ::release_var_machine_id() {
+  // @@protoc_insertion_point(field_release:RENAME_CAMERA_REQ.var_machine_id)
+  if (!_internal_has_var_machine_id()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000001u;
+  return var_machine_id_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void RENAME_CAMERA_REQ::set_allocated_var_machine_id(std::string* var_machine_id) {
+  if (var_machine_id != nullptr) {
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  var_machine_id_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_machine_id);
+  // @@protoc_insertion_point(field_set_allocated:RENAME_CAMERA_REQ.var_machine_id)
+}
+
+// optional string var_cam_name = 3;
+inline bool RENAME_CAMERA_REQ::_internal_has_var_cam_name() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool RENAME_CAMERA_REQ::has_var_cam_name() const {
+  return _internal_has_var_cam_name();
+}
+inline void RENAME_CAMERA_REQ::clear_var_cam_name() {
+  var_cam_name_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline const std::string& RENAME_CAMERA_REQ::var_cam_name() const {
+  // @@protoc_insertion_point(field_get:RENAME_CAMERA_REQ.var_cam_name)
+  return _internal_var_cam_name();
+}
+inline void RENAME_CAMERA_REQ::set_var_cam_name(const std::string& value) {
+  _internal_set_var_cam_name(value);
+  // @@protoc_insertion_point(field_set:RENAME_CAMERA_REQ.var_cam_name)
+}
+inline std::string* RENAME_CAMERA_REQ::mutable_var_cam_name() {
+  // @@protoc_insertion_point(field_mutable:RENAME_CAMERA_REQ.var_cam_name)
+  return _internal_mutable_var_cam_name();
+}
+inline const std::string& RENAME_CAMERA_REQ::_internal_var_cam_name() const {
+  return var_cam_name_.GetNoArena();
+}
+inline void RENAME_CAMERA_REQ::_internal_set_var_cam_name(const std::string& value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_cam_name_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void RENAME_CAMERA_REQ::set_var_cam_name(std::string&& value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_cam_name_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:RENAME_CAMERA_REQ.var_cam_name)
+}
+inline void RENAME_CAMERA_REQ::set_var_cam_name(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000002u;
+  var_cam_name_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:RENAME_CAMERA_REQ.var_cam_name)
+}
+inline void RENAME_CAMERA_REQ::set_var_cam_name(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000002u;
+  var_cam_name_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:RENAME_CAMERA_REQ.var_cam_name)
+}
+inline std::string* RENAME_CAMERA_REQ::_internal_mutable_var_cam_name() {
+  _has_bits_[0] |= 0x00000002u;
+  return var_cam_name_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* RENAME_CAMERA_REQ::release_var_cam_name() {
+  // @@protoc_insertion_point(field_release:RENAME_CAMERA_REQ.var_cam_name)
+  if (!_internal_has_var_cam_name()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000002u;
+  return var_cam_name_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void RENAME_CAMERA_REQ::set_allocated_var_cam_name(std::string* var_cam_name) {
+  if (var_cam_name != nullptr) {
+    _has_bits_[0] |= 0x00000002u;
+  } else {
+    _has_bits_[0] &= ~0x00000002u;
+  }
+  var_cam_name_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_cam_name);
+  // @@protoc_insertion_point(field_set_allocated:RENAME_CAMERA_REQ.var_cam_name)
+}
+
+// -------------------------------------------------------------------
+
+// SHARE_CAMERA_REQ
+
+// optional .PROTOCOL id = 1 [default = ID_PKT_SHARE_CAMERA_REQ];
+inline bool SHARE_CAMERA_REQ::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000008u) != 0;
+  return value;
+}
+inline bool SHARE_CAMERA_REQ::has_id() const {
+  return _internal_has_id();
+}
+inline void SHARE_CAMERA_REQ::clear_id() {
+  id_ = 79;
+  _has_bits_[0] &= ~0x00000008u;
+}
+inline ::PROTOCOL SHARE_CAMERA_REQ::_internal_id() const {
+  return static_cast< ::PROTOCOL >(id_);
+}
+inline ::PROTOCOL SHARE_CAMERA_REQ::id() const {
+  // @@protoc_insertion_point(field_get:SHARE_CAMERA_REQ.id)
+  return _internal_id();
+}
+inline void SHARE_CAMERA_REQ::_internal_set_id(::PROTOCOL value) {
+  assert(::PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000008u;
+  id_ = value;
+}
+inline void SHARE_CAMERA_REQ::set_id(::PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:SHARE_CAMERA_REQ.id)
+}
+
+// optional string var_machine_id = 2;
+inline bool SHARE_CAMERA_REQ::_internal_has_var_machine_id() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SHARE_CAMERA_REQ::has_var_machine_id() const {
+  return _internal_has_var_machine_id();
+}
+inline void SHARE_CAMERA_REQ::clear_var_machine_id() {
+  var_machine_id_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const std::string& SHARE_CAMERA_REQ::var_machine_id() const {
+  // @@protoc_insertion_point(field_get:SHARE_CAMERA_REQ.var_machine_id)
+  return _internal_var_machine_id();
+}
+inline void SHARE_CAMERA_REQ::set_var_machine_id(const std::string& value) {
+  _internal_set_var_machine_id(value);
+  // @@protoc_insertion_point(field_set:SHARE_CAMERA_REQ.var_machine_id)
+}
+inline std::string* SHARE_CAMERA_REQ::mutable_var_machine_id() {
+  // @@protoc_insertion_point(field_mutable:SHARE_CAMERA_REQ.var_machine_id)
+  return _internal_mutable_var_machine_id();
+}
+inline const std::string& SHARE_CAMERA_REQ::_internal_var_machine_id() const {
+  return var_machine_id_.GetNoArena();
+}
+inline void SHARE_CAMERA_REQ::_internal_set_var_machine_id(const std::string& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void SHARE_CAMERA_REQ::set_var_machine_id(std::string&& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:SHARE_CAMERA_REQ.var_machine_id)
+}
+inline void SHARE_CAMERA_REQ::set_var_machine_id(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:SHARE_CAMERA_REQ.var_machine_id)
+}
+inline void SHARE_CAMERA_REQ::set_var_machine_id(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:SHARE_CAMERA_REQ.var_machine_id)
+}
+inline std::string* SHARE_CAMERA_REQ::_internal_mutable_var_machine_id() {
+  _has_bits_[0] |= 0x00000001u;
+  return var_machine_id_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* SHARE_CAMERA_REQ::release_var_machine_id() {
+  // @@protoc_insertion_point(field_release:SHARE_CAMERA_REQ.var_machine_id)
+  if (!_internal_has_var_machine_id()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000001u;
+  return var_machine_id_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void SHARE_CAMERA_REQ::set_allocated_var_machine_id(std::string* var_machine_id) {
+  if (var_machine_id != nullptr) {
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  var_machine_id_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_machine_id);
+  // @@protoc_insertion_point(field_set_allocated:SHARE_CAMERA_REQ.var_machine_id)
+}
+
+// optional string var_guest_email = 3;
+inline bool SHARE_CAMERA_REQ::_internal_has_var_guest_email() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SHARE_CAMERA_REQ::has_var_guest_email() const {
+  return _internal_has_var_guest_email();
+}
+inline void SHARE_CAMERA_REQ::clear_var_guest_email() {
+  var_guest_email_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline const std::string& SHARE_CAMERA_REQ::var_guest_email() const {
+  // @@protoc_insertion_point(field_get:SHARE_CAMERA_REQ.var_guest_email)
+  return _internal_var_guest_email();
+}
+inline void SHARE_CAMERA_REQ::set_var_guest_email(const std::string& value) {
+  _internal_set_var_guest_email(value);
+  // @@protoc_insertion_point(field_set:SHARE_CAMERA_REQ.var_guest_email)
+}
+inline std::string* SHARE_CAMERA_REQ::mutable_var_guest_email() {
+  // @@protoc_insertion_point(field_mutable:SHARE_CAMERA_REQ.var_guest_email)
+  return _internal_mutable_var_guest_email();
+}
+inline const std::string& SHARE_CAMERA_REQ::_internal_var_guest_email() const {
+  return var_guest_email_.GetNoArena();
+}
+inline void SHARE_CAMERA_REQ::_internal_set_var_guest_email(const std::string& value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_guest_email_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void SHARE_CAMERA_REQ::set_var_guest_email(std::string&& value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_guest_email_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:SHARE_CAMERA_REQ.var_guest_email)
+}
+inline void SHARE_CAMERA_REQ::set_var_guest_email(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000002u;
+  var_guest_email_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:SHARE_CAMERA_REQ.var_guest_email)
+}
+inline void SHARE_CAMERA_REQ::set_var_guest_email(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000002u;
+  var_guest_email_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:SHARE_CAMERA_REQ.var_guest_email)
+}
+inline std::string* SHARE_CAMERA_REQ::_internal_mutable_var_guest_email() {
+  _has_bits_[0] |= 0x00000002u;
+  return var_guest_email_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* SHARE_CAMERA_REQ::release_var_guest_email() {
+  // @@protoc_insertion_point(field_release:SHARE_CAMERA_REQ.var_guest_email)
+  if (!_internal_has_var_guest_email()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000002u;
+  return var_guest_email_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void SHARE_CAMERA_REQ::set_allocated_var_guest_email(std::string* var_guest_email) {
+  if (var_guest_email != nullptr) {
+    _has_bits_[0] |= 0x00000002u;
+  } else {
+    _has_bits_[0] &= ~0x00000002u;
+  }
+  var_guest_email_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_guest_email);
+  // @@protoc_insertion_point(field_set_allocated:SHARE_CAMERA_REQ.var_guest_email)
+}
+
+// optional bool var_can_control = 4 [default = false];
+inline bool SHARE_CAMERA_REQ::_internal_has_var_can_control() const {
+  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  return value;
+}
+inline bool SHARE_CAMERA_REQ::has_var_can_control() const {
+  return _internal_has_var_can_control();
+}
+inline void SHARE_CAMERA_REQ::clear_var_can_control() {
+  var_can_control_ = false;
+  _has_bits_[0] &= ~0x00000004u;
+}
+inline bool SHARE_CAMERA_REQ::_internal_var_can_control() const {
+  return var_can_control_;
+}
+inline bool SHARE_CAMERA_REQ::var_can_control() const {
+  // @@protoc_insertion_point(field_get:SHARE_CAMERA_REQ.var_can_control)
+  return _internal_var_can_control();
+}
+inline void SHARE_CAMERA_REQ::_internal_set_var_can_control(bool value) {
+  _has_bits_[0] |= 0x00000004u;
+  var_can_control_ = value;
+}
+inline void SHARE_CAMERA_REQ::set_var_can_control(bool value) {
+  _internal_set_var_can_control(value);
+  // @@protoc_insertion_point(field_set:SHARE_CAMERA_REQ.var_can_control)
+}
+
+// -------------------------------------------------------------------
+
+// UNSHARE_CAMERA_REQ
+
+// optional .PROTOCOL id = 1 [default = ID_PKT_UNSHARE_CAMERA_REQ];
+inline bool UNSHARE_CAMERA_REQ::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  return value;
+}
+inline bool UNSHARE_CAMERA_REQ::has_id() const {
+  return _internal_has_id();
+}
+inline void UNSHARE_CAMERA_REQ::clear_id() {
+  id_ = 81;
+  _has_bits_[0] &= ~0x00000004u;
+}
+inline ::PROTOCOL UNSHARE_CAMERA_REQ::_internal_id() const {
+  return static_cast< ::PROTOCOL >(id_);
+}
+inline ::PROTOCOL UNSHARE_CAMERA_REQ::id() const {
+  // @@protoc_insertion_point(field_get:UNSHARE_CAMERA_REQ.id)
+  return _internal_id();
+}
+inline void UNSHARE_CAMERA_REQ::_internal_set_id(::PROTOCOL value) {
+  assert(::PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000004u;
+  id_ = value;
+}
+inline void UNSHARE_CAMERA_REQ::set_id(::PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:UNSHARE_CAMERA_REQ.id)
+}
+
+// optional string var_machine_id = 2;
+inline bool UNSHARE_CAMERA_REQ::_internal_has_var_machine_id() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool UNSHARE_CAMERA_REQ::has_var_machine_id() const {
+  return _internal_has_var_machine_id();
+}
+inline void UNSHARE_CAMERA_REQ::clear_var_machine_id() {
+  var_machine_id_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const std::string& UNSHARE_CAMERA_REQ::var_machine_id() const {
+  // @@protoc_insertion_point(field_get:UNSHARE_CAMERA_REQ.var_machine_id)
+  return _internal_var_machine_id();
+}
+inline void UNSHARE_CAMERA_REQ::set_var_machine_id(const std::string& value) {
+  _internal_set_var_machine_id(value);
+  // @@protoc_insertion_point(field_set:UNSHARE_CAMERA_REQ.var_machine_id)
+}
+inline std::string* UNSHARE_CAMERA_REQ::mutable_var_machine_id() {
+  // @@protoc_insertion_point(field_mutable:UNSHARE_CAMERA_REQ.var_machine_id)
+  return _internal_mutable_var_machine_id();
+}
+inline const std::string& UNSHARE_CAMERA_REQ::_internal_var_machine_id() const {
+  return var_machine_id_.GetNoArena();
+}
+inline void UNSHARE_CAMERA_REQ::_internal_set_var_machine_id(const std::string& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void UNSHARE_CAMERA_REQ::set_var_machine_id(std::string&& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:UNSHARE_CAMERA_REQ.var_machine_id)
+}
+inline void UNSHARE_CAMERA_REQ::set_var_machine_id(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:UNSHARE_CAMERA_REQ.var_machine_id)
+}
+inline void UNSHARE_CAMERA_REQ::set_var_machine_id(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:UNSHARE_CAMERA_REQ.var_machine_id)
+}
+inline std::string* UNSHARE_CAMERA_REQ::_internal_mutable_var_machine_id() {
+  _has_bits_[0] |= 0x00000001u;
+  return var_machine_id_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* UNSHARE_CAMERA_REQ::release_var_machine_id() {
+  // @@protoc_insertion_point(field_release:UNSHARE_CAMERA_REQ.var_machine_id)
+  if (!_internal_has_var_machine_id()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000001u;
+  return var_machine_id_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void UNSHARE_CAMERA_REQ::set_allocated_var_machine_id(std::string* var_machine_id) {
+  if (var_machine_id != nullptr) {
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  var_machine_id_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_machine_id);
+  // @@protoc_insertion_point(field_set_allocated:UNSHARE_CAMERA_REQ.var_machine_id)
+}
+
+// optional string var_guest_email = 3;
+inline bool UNSHARE_CAMERA_REQ::_internal_has_var_guest_email() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool UNSHARE_CAMERA_REQ::has_var_guest_email() const {
+  return _internal_has_var_guest_email();
+}
+inline void UNSHARE_CAMERA_REQ::clear_var_guest_email() {
+  var_guest_email_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline const std::string& UNSHARE_CAMERA_REQ::var_guest_email() const {
+  // @@protoc_insertion_point(field_get:UNSHARE_CAMERA_REQ.var_guest_email)
+  return _internal_var_guest_email();
+}
+inline void UNSHARE_CAMERA_REQ::set_var_guest_email(const std::string& value) {
+  _internal_set_var_guest_email(value);
+  // @@protoc_insertion_point(field_set:UNSHARE_CAMERA_REQ.var_guest_email)
+}
+inline std::string* UNSHARE_CAMERA_REQ::mutable_var_guest_email() {
+  // @@protoc_insertion_point(field_mutable:UNSHARE_CAMERA_REQ.var_guest_email)
+  return _internal_mutable_var_guest_email();
+}
+inline const std::string& UNSHARE_CAMERA_REQ::_internal_var_guest_email() const {
+  return var_guest_email_.GetNoArena();
+}
+inline void UNSHARE_CAMERA_REQ::_internal_set_var_guest_email(const std::string& value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_guest_email_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void UNSHARE_CAMERA_REQ::set_var_guest_email(std::string&& value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_guest_email_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:UNSHARE_CAMERA_REQ.var_guest_email)
+}
+inline void UNSHARE_CAMERA_REQ::set_var_guest_email(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000002u;
+  var_guest_email_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:UNSHARE_CAMERA_REQ.var_guest_email)
+}
+inline void UNSHARE_CAMERA_REQ::set_var_guest_email(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000002u;
+  var_guest_email_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:UNSHARE_CAMERA_REQ.var_guest_email)
+}
+inline std::string* UNSHARE_CAMERA_REQ::_internal_mutable_var_guest_email() {
+  _has_bits_[0] |= 0x00000002u;
+  return var_guest_email_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* UNSHARE_CAMERA_REQ::release_var_guest_email() {
+  // @@protoc_insertion_point(field_release:UNSHARE_CAMERA_REQ.var_guest_email)
+  if (!_internal_has_var_guest_email()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000002u;
+  return var_guest_email_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void UNSHARE_CAMERA_REQ::set_allocated_var_guest_email(std::string* var_guest_email) {
+  if (var_guest_email != nullptr) {
+    _has_bits_[0] |= 0x00000002u;
+  } else {
+    _has_bits_[0] &= ~0x00000002u;
+  }
+  var_guest_email_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_guest_email);
+  // @@protoc_insertion_point(field_set_allocated:UNSHARE_CAMERA_REQ.var_guest_email)
+}
+
+// -------------------------------------------------------------------
+
+// SHARE_LIST_REQ
+
+// optional .PROTOCOL id = 1 [default = ID_PKT_SHARE_LIST_REQ];
+inline bool SHARE_LIST_REQ::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool SHARE_LIST_REQ::has_id() const {
+  return _internal_has_id();
+}
+inline void SHARE_LIST_REQ::clear_id() {
+  id_ = 83;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::PROTOCOL SHARE_LIST_REQ::_internal_id() const {
+  return static_cast< ::PROTOCOL >(id_);
+}
+inline ::PROTOCOL SHARE_LIST_REQ::id() const {
+  // @@protoc_insertion_point(field_get:SHARE_LIST_REQ.id)
+  return _internal_id();
+}
+inline void SHARE_LIST_REQ::_internal_set_id(::PROTOCOL value) {
+  assert(::PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  id_ = value;
+}
+inline void SHARE_LIST_REQ::set_id(::PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:SHARE_LIST_REQ.id)
+}
+
+// optional string var_machine_id = 2;
+inline bool SHARE_LIST_REQ::_internal_has_var_machine_id() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool SHARE_LIST_REQ::has_var_machine_id() const {
+  return _internal_has_var_machine_id();
+}
+inline void SHARE_LIST_REQ::clear_var_machine_id() {
+  var_machine_id_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const std::string& SHARE_LIST_REQ::var_machine_id() const {
+  // @@protoc_insertion_point(field_get:SHARE_LIST_REQ.var_machine_id)
+  return _internal_var_machine_id();
+}
+inline void SHARE_LIST_REQ::set_var_machine_id(const std::string& value) {
+  _internal_set_var_machine_id(value);
+  // @@protoc_insertion_point(field_set:SHARE_LIST_REQ.var_machine_id)
+}
+inline std::string* SHARE_LIST_REQ::mutable_var_machine_id() {
+  // @@protoc_insertion_point(field_mutable:SHARE_LIST_REQ.var_machine_id)
+  return _internal_mutable_var_machine_id();
+}
+inline const std::string& SHARE_LIST_REQ::_internal_var_machine_id() const {
+  return var_machine_id_.GetNoArena();
+}
+inline void SHARE_LIST_REQ::_internal_set_var_machine_id(const std::string& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void SHARE_LIST_REQ::set_var_machine_id(std::string&& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:SHARE_LIST_REQ.var_machine_id)
+}
+inline void SHARE_LIST_REQ::set_var_machine_id(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:SHARE_LIST_REQ.var_machine_id)
+}
+inline void SHARE_LIST_REQ::set_var_machine_id(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000001u;
+  var_machine_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:SHARE_LIST_REQ.var_machine_id)
+}
+inline std::string* SHARE_LIST_REQ::_internal_mutable_var_machine_id() {
+  _has_bits_[0] |= 0x00000001u;
+  return var_machine_id_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* SHARE_LIST_REQ::release_var_machine_id() {
+  // @@protoc_insertion_point(field_release:SHARE_LIST_REQ.var_machine_id)
+  if (!_internal_has_var_machine_id()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000001u;
+  return var_machine_id_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void SHARE_LIST_REQ::set_allocated_var_machine_id(std::string* var_machine_id) {
+  if (var_machine_id != nullptr) {
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  var_machine_id_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_machine_id);
+  // @@protoc_insertion_point(field_set_allocated:SHARE_LIST_REQ.var_machine_id)
+}
+
 #ifdef __GNUC__
   #pragma GCC diagnostic pop
 #endif  // __GNUC__
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
 // -------------------------------------------------------------------
 
 // -------------------------------------------------------------------

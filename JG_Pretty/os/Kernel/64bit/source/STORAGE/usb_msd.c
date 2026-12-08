@@ -20,6 +20,8 @@ void usb_setupMSD(usb_interface_t* interface)
 {
 	Printf("usb_setupMSD called \n");
 	usb_msd_t* msd = AllocateMemory(sizeof(usb_msd_t));
+    if (!msd) return;
+    MemSet(msd, 0, sizeof(*msd));
     interface->data = msd;
     msd->interface = interface;
 
@@ -63,7 +65,6 @@ void usb_setupMSD(usb_interface_t* interface)
 
     msd->disk.secPerTrack     = 0;
 //    MemSet(msd->disk.partition, 0, sizeof(partition_t*) * PARTITIONARRAYSIZE);
-    deviceManager_attachDisk(&msd->disk);
 
 //    beep(800, 100);
 //    beep(1000, 100);
@@ -105,12 +106,7 @@ void usb_setupMSD(usb_interface_t* interface)
         }
     }
 
-    // Auto-mount newly attached USB hard disk into VFS immediately (hot-plug & post-init!)
-    if (VFS_IsInitialized() == TRUE)
-    {
-        VFS_RescanAll();
-        Printf("[USB-MSD] Auto-mounted USB drive into VFS (%d volumes active)\n", VFS_GetVolumeCount());
-    }
+    VFS_AttachUSBDisk(&msd->disk);
 }
 
 char buffer[515];
@@ -143,11 +139,9 @@ void usb_destroyMSD(usb_interface_t* interface)
     usb_msd_t* msd = interface->data;
     if (msd)
     {
-        deviceManager_destructDisk(&msd->disk);
+        VFS_DetachUSBDisk(&msd->disk);
         interface->data = 0;
         FreeMemory(msd);
-        if (VFS_IsInitialized() == TRUE)
-            VFS_RescanAll();
     }
 }
 
@@ -226,6 +220,9 @@ static void formatSCSICommand(uint8_t SCSIcommand, struct usb_CommandBlockWrappe
             cbw->commandByte[3]        = BYTE3(LBA);    // LBA
             cbw->commandByte[4]        = BYTE2(LBA);    // LBA
             cbw->commandByte[5]        = BYTE1(LBA);    // LBA LSB
+            break;
+        case 0x35: // SYNCHRONIZE CACHE(10), no data stage
+            cbw->CBWCBLength = 10;
             break;
         case 0x28: // read(10)
             cbw->CBWFlags               = 0x80;                  // Out: 0x00  In: 0x80
@@ -742,6 +739,15 @@ int WriteUSBSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA,int iSectorCount, c
 BOOL InitializeUSBHDD( DWORD dwTotalSectorCount )
 {
     return TRUE;
+}
+
+BOOL USB_MSD_Flush(disk_t* disk)
+{
+    usb_msd_t* msd = disk->data;
+    if (!msd || !msd->endpointInMSD || !msd->endpointOutMSD ||
+        msd->interface->descriptor.interfaceSubclass != 0x06)
+        return FALSE;
+    return usb_sendSCSICommand(msd, 0x35, 0, 0, 0, 0);
 }
 
 FS_ERROR usb_readSectors(uint32_t sector, void* buffer, uint32_t count, disk_t* device)

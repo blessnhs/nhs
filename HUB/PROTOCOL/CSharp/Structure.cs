@@ -34,11 +34,16 @@ public static partial class StructureReflection {
           "X2NvbnRlbnQYAyABKAkSEAoIdmFyX2RhdGUYBCABKAkSEAoIdmFyX25hbWUY",
           "BSABKAkiXwoLUm9vbU1lc3NhZ2USEAoIdmFyX25hbWUYASABKAkSEwoLdmFy",
           "X21lc3NhZ2UYAiABKAkSFwoPdmFyX21lc3NhZ2VfaW50GAMgASgFEhAKCHZh",
-          "cl90aW1lGAQgASgJImUKCkNhbWVyYUluZm8SGAoQdmFyX21hY2hpbmVfbmFt",
-          "ZRgBIAEoCRIWCg52YXJfbWFjaGluZV9pZBgCIAEoCRIVCg12YXJfcGxheWVy",
-          "X2lkGAMgASgDEg4KBnZhcl9pcBgEIAEoCSJTCglBVl9TQU1QTEUSEAoIdmFy",
-          "X2tpbmQYASABKAUSDwoHdmFyX3B0cxgCIAEoAxIRCgl2YXJfZmxhZ3MYAyAB",
-          "KAUSEAoIdmFyX2RhdGEYBCABKAxCAkgB"));
+          "cl90aW1lGAQgASgJItQBCgpDYW1lcmFJbmZvEhgKEHZhcl9tYWNoaW5lX25h",
+          "bWUYASABKAkSFgoOdmFyX21hY2hpbmVfaWQYAiABKAkSFQoNdmFyX3BsYXll",
+          "cl9pZBgDIAEoAxIOCgZ2YXJfaXAYBCABKAkSFwoLdmFyX2JhdHRlcnkYBSAB",
+          "KAU6Ai0xEhwKDXZhcl9pc19zaGFyZWQYBiABKAg6BWZhbHNlEh0KD3Zhcl9j",
+          "YW5fY29udHJvbBgHIAEoCDoEdHJ1ZRIXCg92YXJfb3duZXJfZW1haWwYCCAB",
+          "KAkiegoPQ2FtZXJhU2hhcmVJbmZvEhYKDnZhcl9tYWNoaW5lX2lkGAEgASgJ",
+          "EhcKD3Zhcl9ndWVzdF9lbWFpbBgCIAEoCRIeCg92YXJfY2FuX2NvbnRyb2wY",
+          "AyABKAg6BWZhbHNlEhYKDnZhcl9jcmVhdGVkX2F0GAQgASgDIlMKCUFWX1NB",
+          "TVBMRRIQCgh2YXJfa2luZBgBIAEoBRIPCgd2YXJfcHRzGAIgASgDEhEKCXZh",
+          "cl9mbGFncxgDIAEoBRIQCgh2YXJfZGF0YRgEIAEoDEICSAE="));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { },
         new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -48,7 +53,8 @@ public static partial class StructureReflection {
           new pbr::GeneratedClrTypeInfo(typeof(global::NotifyInfo), global::NotifyInfo.Parser, new[]{ "VarId", "VarContent", "VarDate" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::MailInfo), global::MailInfo.Parser, new[]{ "VarId", "VarTitle", "VarContent", "VarDate", "VarName" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::RoomMessage), global::RoomMessage.Parser, new[]{ "VarName", "VarMessage", "VarMessageInt", "VarTime" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::CameraInfo), global::CameraInfo.Parser, new[]{ "VarMachineName", "VarMachineId", "VarPlayerId", "VarIp" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::CameraInfo), global::CameraInfo.Parser, new[]{ "VarMachineName", "VarMachineId", "VarPlayerId", "VarIp", "VarBattery", "VarIsShared", "VarCanControl", "VarOwnerEmail" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::CameraShareInfo), global::CameraShareInfo.Parser, new[]{ "VarMachineId", "VarGuestEmail", "VarCanControl", "VarCreatedAt" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::AV_SAMPLE), global::AV_SAMPLE.Parser, new[]{ "VarKind", "VarPts", "VarFlags", "VarData" }, null, null, null, null)
         }));
   }
@@ -1631,6 +1637,10 @@ public sealed partial class CameraInfo : pb::IMessage<CameraInfo> {
     varMachineId_ = other.varMachineId_;
     varPlayerId_ = other.varPlayerId_;
     varIp_ = other.varIp_;
+    varBattery_ = other.varBattery_;
+    varIsShared_ = other.varIsShared_;
+    varCanControl_ = other.varCanControl_;
+    varOwnerEmail_ = other.varOwnerEmail_;
     _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
   }
 
@@ -1732,6 +1742,101 @@ public sealed partial class CameraInfo : pb::IMessage<CameraInfo> {
     varIp_ = null;
   }
 
+  /// <summary>Field number for the "var_battery" field.</summary>
+  public const int VarBatteryFieldNumber = 5;
+  private readonly static int VarBatteryDefaultValue = -1;
+
+  private int varBattery_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarBattery {
+    get { if ((_hasBits0 & 2) != 0) { return varBattery_; } else { return VarBatteryDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varBattery_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_battery" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarBattery {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_battery" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarBattery() {
+    _hasBits0 &= ~2;
+  }
+
+  /// <summary>Field number for the "var_is_shared" field.</summary>
+  public const int VarIsSharedFieldNumber = 6;
+  private readonly static bool VarIsSharedDefaultValue = false;
+
+  private bool varIsShared_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool VarIsShared {
+    get { if ((_hasBits0 & 4) != 0) { return varIsShared_; } else { return VarIsSharedDefaultValue; } }
+    set {
+      _hasBits0 |= 4;
+      varIsShared_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_is_shared" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarIsShared {
+    get { return (_hasBits0 & 4) != 0; }
+  }
+  /// <summary>Clears the value of the "var_is_shared" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarIsShared() {
+    _hasBits0 &= ~4;
+  }
+
+  /// <summary>Field number for the "var_can_control" field.</summary>
+  public const int VarCanControlFieldNumber = 7;
+  private readonly static bool VarCanControlDefaultValue = true;
+
+  private bool varCanControl_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool VarCanControl {
+    get { if ((_hasBits0 & 8) != 0) { return varCanControl_; } else { return VarCanControlDefaultValue; } }
+    set {
+      _hasBits0 |= 8;
+      varCanControl_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_can_control" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarCanControl {
+    get { return (_hasBits0 & 8) != 0; }
+  }
+  /// <summary>Clears the value of the "var_can_control" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarCanControl() {
+    _hasBits0 &= ~8;
+  }
+
+  /// <summary>Field number for the "var_owner_email" field.</summary>
+  public const int VarOwnerEmailFieldNumber = 8;
+  private readonly static string VarOwnerEmailDefaultValue = "";
+
+  private string varOwnerEmail_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarOwnerEmail {
+    get { return varOwnerEmail_ ?? VarOwnerEmailDefaultValue; }
+    set {
+      varOwnerEmail_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_owner_email" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarOwnerEmail {
+    get { return varOwnerEmail_ != null; }
+  }
+  /// <summary>Clears the value of the "var_owner_email" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarOwnerEmail() {
+    varOwnerEmail_ = null;
+  }
+
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public override bool Equals(object other) {
     return Equals(other as CameraInfo);
@@ -1749,6 +1854,10 @@ public sealed partial class CameraInfo : pb::IMessage<CameraInfo> {
     if (VarMachineId != other.VarMachineId) return false;
     if (VarPlayerId != other.VarPlayerId) return false;
     if (VarIp != other.VarIp) return false;
+    if (VarBattery != other.VarBattery) return false;
+    if (VarIsShared != other.VarIsShared) return false;
+    if (VarCanControl != other.VarCanControl) return false;
+    if (VarOwnerEmail != other.VarOwnerEmail) return false;
     return Equals(_unknownFields, other._unknownFields);
   }
 
@@ -1759,6 +1868,10 @@ public sealed partial class CameraInfo : pb::IMessage<CameraInfo> {
     if (HasVarMachineId) hash ^= VarMachineId.GetHashCode();
     if (HasVarPlayerId) hash ^= VarPlayerId.GetHashCode();
     if (HasVarIp) hash ^= VarIp.GetHashCode();
+    if (HasVarBattery) hash ^= VarBattery.GetHashCode();
+    if (HasVarIsShared) hash ^= VarIsShared.GetHashCode();
+    if (HasVarCanControl) hash ^= VarCanControl.GetHashCode();
+    if (HasVarOwnerEmail) hash ^= VarOwnerEmail.GetHashCode();
     if (_unknownFields != null) {
       hash ^= _unknownFields.GetHashCode();
     }
@@ -1788,6 +1901,22 @@ public sealed partial class CameraInfo : pb::IMessage<CameraInfo> {
       output.WriteRawTag(34);
       output.WriteString(VarIp);
     }
+    if (HasVarBattery) {
+      output.WriteRawTag(40);
+      output.WriteInt32(VarBattery);
+    }
+    if (HasVarIsShared) {
+      output.WriteRawTag(48);
+      output.WriteBool(VarIsShared);
+    }
+    if (HasVarCanControl) {
+      output.WriteRawTag(56);
+      output.WriteBool(VarCanControl);
+    }
+    if (HasVarOwnerEmail) {
+      output.WriteRawTag(66);
+      output.WriteString(VarOwnerEmail);
+    }
     if (_unknownFields != null) {
       _unknownFields.WriteTo(output);
     }
@@ -1807,6 +1936,18 @@ public sealed partial class CameraInfo : pb::IMessage<CameraInfo> {
     }
     if (HasVarIp) {
       size += 1 + pb::CodedOutputStream.ComputeStringSize(VarIp);
+    }
+    if (HasVarBattery) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarBattery);
+    }
+    if (HasVarIsShared) {
+      size += 1 + 1;
+    }
+    if (HasVarCanControl) {
+      size += 1 + 1;
+    }
+    if (HasVarOwnerEmail) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarOwnerEmail);
     }
     if (_unknownFields != null) {
       size += _unknownFields.CalculateSize();
@@ -1830,6 +1971,18 @@ public sealed partial class CameraInfo : pb::IMessage<CameraInfo> {
     }
     if (other.HasVarIp) {
       VarIp = other.VarIp;
+    }
+    if (other.HasVarBattery) {
+      VarBattery = other.VarBattery;
+    }
+    if (other.HasVarIsShared) {
+      VarIsShared = other.VarIsShared;
+    }
+    if (other.HasVarCanControl) {
+      VarCanControl = other.VarCanControl;
+    }
+    if (other.HasVarOwnerEmail) {
+      VarOwnerEmail = other.VarOwnerEmail;
     }
     _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
   }
@@ -1858,6 +2011,287 @@ public sealed partial class CameraInfo : pb::IMessage<CameraInfo> {
           VarIp = input.ReadString();
           break;
         }
+        case 40: {
+          VarBattery = input.ReadInt32();
+          break;
+        }
+        case 48: {
+          VarIsShared = input.ReadBool();
+          break;
+        }
+        case 56: {
+          VarCanControl = input.ReadBool();
+          break;
+        }
+        case 66: {
+          VarOwnerEmail = input.ReadString();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+public sealed partial class CameraShareInfo : pb::IMessage<CameraShareInfo> {
+  private static readonly pb::MessageParser<CameraShareInfo> _parser = new pb::MessageParser<CameraShareInfo>(() => new CameraShareInfo());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<CameraShareInfo> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::StructureReflection.Descriptor.MessageTypes[7]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public CameraShareInfo() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public CameraShareInfo(CameraShareInfo other) : this() {
+    _hasBits0 = other._hasBits0;
+    varMachineId_ = other.varMachineId_;
+    varGuestEmail_ = other.varGuestEmail_;
+    varCanControl_ = other.varCanControl_;
+    varCreatedAt_ = other.varCreatedAt_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public CameraShareInfo Clone() {
+    return new CameraShareInfo(this);
+  }
+
+  /// <summary>Field number for the "var_machine_id" field.</summary>
+  public const int VarMachineIdFieldNumber = 1;
+  private readonly static string VarMachineIdDefaultValue = "";
+
+  private string varMachineId_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarMachineId {
+    get { return varMachineId_ ?? VarMachineIdDefaultValue; }
+    set {
+      varMachineId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_machine_id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarMachineId {
+    get { return varMachineId_ != null; }
+  }
+  /// <summary>Clears the value of the "var_machine_id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarMachineId() {
+    varMachineId_ = null;
+  }
+
+  /// <summary>Field number for the "var_guest_email" field.</summary>
+  public const int VarGuestEmailFieldNumber = 2;
+  private readonly static string VarGuestEmailDefaultValue = "";
+
+  private string varGuestEmail_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarGuestEmail {
+    get { return varGuestEmail_ ?? VarGuestEmailDefaultValue; }
+    set {
+      varGuestEmail_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_guest_email" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarGuestEmail {
+    get { return varGuestEmail_ != null; }
+  }
+  /// <summary>Clears the value of the "var_guest_email" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarGuestEmail() {
+    varGuestEmail_ = null;
+  }
+
+  /// <summary>Field number for the "var_can_control" field.</summary>
+  public const int VarCanControlFieldNumber = 3;
+  private readonly static bool VarCanControlDefaultValue = false;
+
+  private bool varCanControl_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool VarCanControl {
+    get { if ((_hasBits0 & 1) != 0) { return varCanControl_; } else { return VarCanControlDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      varCanControl_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_can_control" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarCanControl {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "var_can_control" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarCanControl() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_created_at" field.</summary>
+  public const int VarCreatedAtFieldNumber = 4;
+  private readonly static long VarCreatedAtDefaultValue = 0L;
+
+  private long varCreatedAt_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public long VarCreatedAt {
+    get { if ((_hasBits0 & 2) != 0) { return varCreatedAt_; } else { return VarCreatedAtDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varCreatedAt_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_created_at" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarCreatedAt {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_created_at" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarCreatedAt() {
+    _hasBits0 &= ~2;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as CameraShareInfo);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(CameraShareInfo other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (VarMachineId != other.VarMachineId) return false;
+    if (VarGuestEmail != other.VarGuestEmail) return false;
+    if (VarCanControl != other.VarCanControl) return false;
+    if (VarCreatedAt != other.VarCreatedAt) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasVarMachineId) hash ^= VarMachineId.GetHashCode();
+    if (HasVarGuestEmail) hash ^= VarGuestEmail.GetHashCode();
+    if (HasVarCanControl) hash ^= VarCanControl.GetHashCode();
+    if (HasVarCreatedAt) hash ^= VarCreatedAt.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasVarMachineId) {
+      output.WriteRawTag(10);
+      output.WriteString(VarMachineId);
+    }
+    if (HasVarGuestEmail) {
+      output.WriteRawTag(18);
+      output.WriteString(VarGuestEmail);
+    }
+    if (HasVarCanControl) {
+      output.WriteRawTag(24);
+      output.WriteBool(VarCanControl);
+    }
+    if (HasVarCreatedAt) {
+      output.WriteRawTag(32);
+      output.WriteInt64(VarCreatedAt);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasVarMachineId) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarMachineId);
+    }
+    if (HasVarGuestEmail) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarGuestEmail);
+    }
+    if (HasVarCanControl) {
+      size += 1 + 1;
+    }
+    if (HasVarCreatedAt) {
+      size += 1 + pb::CodedOutputStream.ComputeInt64Size(VarCreatedAt);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(CameraShareInfo other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasVarMachineId) {
+      VarMachineId = other.VarMachineId;
+    }
+    if (other.HasVarGuestEmail) {
+      VarGuestEmail = other.VarGuestEmail;
+    }
+    if (other.HasVarCanControl) {
+      VarCanControl = other.VarCanControl;
+    }
+    if (other.HasVarCreatedAt) {
+      VarCreatedAt = other.VarCreatedAt;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 10: {
+          VarMachineId = input.ReadString();
+          break;
+        }
+        case 18: {
+          VarGuestEmail = input.ReadString();
+          break;
+        }
+        case 24: {
+          VarCanControl = input.ReadBool();
+          break;
+        }
+        case 32: {
+          VarCreatedAt = input.ReadInt64();
+          break;
+        }
       }
     }
   }
@@ -1876,7 +2310,7 @@ public sealed partial class AV_SAMPLE : pb::IMessage<AV_SAMPLE> {
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public static pbr::MessageDescriptor Descriptor {
-    get { return global::StructureReflection.Descriptor.MessageTypes[7]; }
+    get { return global::StructureReflection.Descriptor.MessageTypes[8]; }
   }
 
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]

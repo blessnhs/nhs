@@ -1,32 +1,43 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:nav="clr-namespace:CCA.Navigation"
-    x:Class="CCA.Page.CameraListPage" BackgroundColor="{StaticResource Canvas}" SafeAreaEdges="All">
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:nav="clr-namespace:CCA.Navigation"
+               x:Class="CCA.Page.CameraListPage"
+               BackgroundColor="{StaticResource Canvas}"
+               SafeAreaEdges="All">
     <Grid Padding="22,28" RowDefinitions="Auto,*,Auto" RowSpacing="16" MaximumWidthRequest="680">
-        <Label Text="내 카메라" Style="{StaticResource PageTitle}" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <Label Text="내 카메라 · 가족 공유" Style="{StaticResource PageTitle}" VerticalOptions="Center" />
+            <Button Grid.Column="1" Text="새로고침" Clicked="OnRefresh" Style="{StaticResource SecondaryButton}" />
+        </Grid>
+
         <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0">
-            <ListView x:Name="listView" HasUnevenRows="True" SeparatorColor="{StaticResource Line}" >
+            <ListView x:Name="listView" HasUnevenRows="True" SeparatorColor="{StaticResource Line}">
                 <ListView.Header>
-                    <Label x:Name="EmptyMessage" Text="등록된 카메라가 없습니다." IsVisible="False" Margin="16"
+                    <Label x:Name="EmptyMessage" Text="등록되거나 공유받은 카메라가 없습니다." IsVisible="False" Margin="16"
                            Style="{StaticResource DetailText}" />
                 </ListView.Header>
                 <ListView.ItemTemplate>
                     <DataTemplate>
                         <ViewCell>
-                            <Grid Padding="16,14" ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                                <VerticalStackLayout Spacing="4">
-                                    <Label Text="{Binding Name}" FontAttributes="Bold" Style="{StaticResource BodyText}" />
-                                    <Label Text="{Binding MachineId}" LineBreakMode="TailTruncation" Style="{StaticResource DetailText}" />
+                            <Grid Padding="16,14" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                <VerticalStackLayout Spacing="4" VerticalOptions="Center">
+                                    <Label Text="{Binding Name}" FontAttributes="Bold" Style="{StaticResource BodyText}" LineBreakMode="TailTruncation" />
+                                    <Label Text="{Binding Subtitle}" LineBreakMode="TailTruncation" Style="{StaticResource DetailText}" FontSize="12" />
                                 </VerticalStackLayout>
                                 <Border Grid.Column="1" StrokeThickness="0" StrokeShape="RoundRectangle 12"
                                         BackgroundColor="{StaticResource Tint}" Padding="9,5" VerticalOptions="Center">
-                                    <Label Text="{Binding Status}" Style="{StaticResource DetailText}" />
+                                    <Label Text="{Binding Status}" Style="{StaticResource DetailText}" FontSize="12" />
                                 </Border>
+                                <Button Grid.Column="2" Text="관리" Clicked="OnManageClicked" CommandParameter="{Binding MachineId}"
+                                        Style="{StaticResource SecondaryButton}" Padding="10,4" HeightRequest="36" VerticalOptions="Center" />
                             </Grid>
                         </ViewCell>
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
         </Border>
+
         <Button Grid.Row="2" Text="닫기" Clicked="OnClose" Style="{StaticResource SecondaryButton}" />
     </Grid>
 </nav:PopupPage>

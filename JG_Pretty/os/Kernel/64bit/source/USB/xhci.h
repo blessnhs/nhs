@@ -533,9 +533,11 @@ typedef struct
     xhci_slot_t*          slots[MAX_HC_SLOTS];
     bool                  portsEnabled[MAX_HC_PORTS];
     xhci_port_slot_Link_t portSlotLink[MAX_HC_PORTS];
+    uint8_t               portProbeAttempts[MAX_HC_PORTS];
 } xhci_t;
 
 
+void xhci_read_diagnostics(DWORD* values);
 void xhci_install(pciDev_t* PCIdev);
 void xhci_updateEndpointInformation(hc_port_t* hc_port);
 void xhci_pollDisk(port_t* dev);

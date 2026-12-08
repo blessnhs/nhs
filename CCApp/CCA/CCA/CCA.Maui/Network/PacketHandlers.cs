@@ -29,7 +29,7 @@ namespace CCA
             // 시청자 → 카메라 양방향 음성(말하기)
             On<TALK_AUDIO_RES>(NetProcess.EnqueueTalkAudio);
 
-            // 카메라 움직임/소리 감지 실시간 알림 (같은 계정 다른 기기에 고우선순위 알림 표시)
+            // 카메라 움직임/소리/배터리 부족 감지 실시간 알림 (같은 계정 및 가족 공유 기기에 고우선순위 알림 표시)
             On<CAMERA_ALERT_NTY>(nty =>
             {
                 var platform = DependencyService.Get<MethodExt>();
@@ -39,16 +39,78 @@ namespace CCA
                     return;
 
                 string camName = string.IsNullOrWhiteSpace(nty.VarCamName) ? "카메라" : nty.VarCamName;
-                bool isSound = nty.VarAlertType == AlertEventType.AlertSound;
-                string title = isSound ? "CCA 소리 감지" : "CCA 움직임 감지";
-                string body = isSound
+                string title = nty.VarAlertType == AlertEventType.AlertSound ? "CCA 소리 감지"
+                    : nty.VarAlertType == AlertEventType.AlertBatteryLow ? "CCA 배터리 부족 경고"
+                    : "CCA 움직임 감지";
+                string body = nty.VarAlertType == AlertEventType.AlertSound
                     ? $"{camName}에서 큰 소리가 감지되었습니다. ({nty.VarLevel}%)"
-                    : $"{camName}에서 움직임이 감지되었습니다. ({nty.VarLevel}%)";
+                    : nty.VarAlertType == AlertEventType.AlertBatteryLow
+                        ? $"{camName}의 배터리가 부족합니다. ({nty.VarLevel}%)"
+                        : $"{camName}에서 움직임이 감지되었습니다. ({nty.VarLevel}%)";
+
+                long tsMs = nty.VarTimestamp > 0 ? nty.VarTimestamp * 1000L : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                EventHistoryStore.Add(camName, nty.VarMachineId, nty.VarAlertType, nty.VarLevel, timestampUtcMs: tsMs);
 
                 MainThread.BeginInvokeOnMainThread(() =>
                 {
                     platform?.ShowAlertNotification(title, body);
                     platform?.ShowToast($"{title}: {camName}");
+                });
+            });
+
+            On<RENAME_CAMERA_RES>(res =>
+            {
+                if (res.VarCode == ErrorCode.Success && User.CamDic.TryGetValue(res.VarMachineId, out var cam))
+                    cam.MachineName = res.VarCamName;
+                MainThread.BeginInvokeOnMainThread(() => NetProcess.NotifyCameraRenamed(res));
+            });
+
+            On<SHARE_CAMERA_RES>(res =>
+            {
+                MainThread.BeginInvokeOnMainThread(() => NetProcess.NotifyCameraShared(res));
+            });
+
+            On<UNSHARE_CAMERA_RES>(res =>
+            {
+                MainThread.BeginInvokeOnMainThread(() => NetProcess.NotifyCameraUnshared(res));
+            });
+
+            On<SHARE_LIST_RES>(res =>
+            {
+                MainThread.BeginInvokeOnMainThread(() => NetProcess.NotifyShareListReceived(res));
+            });
+
+            // 계정 삭제(탈퇴) 응답 처리
+            On<DELETE_ACCOUNT_RES>(res =>
+            {
+                if (res.VarCode == ErrorCode.Success)
+                {
+                    NetProcess.IsActivate = false;
+                    lock (NetProcess.TargetPlayerId)
+                        NetProcess.TargetPlayerId.Clear();
+                    DirectServer.DropAll();
+                    DirectViewer.Close();
+                    UdpLink.DropAllSenders();
+                    UdpLink.CloseViewer();
+                    User.ClearSavedSession();
+                    NetProcess.client.ClearSocket();
+#if ANDROID
+                    CCA.Droid.MainActivity.activity?.ClearGoogleCredentialAfterAccountDelete();
+#endif
+                }
+
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    NetProcess.NotifyDeleteAccountResult(res.VarCode);
+                    if (res.VarCode == ErrorCode.Success)
+                    {
+                        DependencyService.Get<MethodExt>()?.ShowToast("계정 및 모든 데이터가 삭제되었습니다.");
+                        _ = CCA.Navigation.PopupNavigation.Instance.PopAllAsync();
+                    }
+                    else
+                    {
+                        DependencyService.Get<MethodExt>()?.ShowToast("계정 삭제에 실패했습니다. 잠시 후 다시 시도해 주세요.");
+                    }
                 });
             });
 

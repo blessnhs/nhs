@@ -19,7 +19,7 @@
 #include "SerialPort.h"
 #include "MultiProcessor.h"
 #include "VBE.h"
-#include "UEFIBootInfo.h"
+#include "UEFIBootTrace.h"
 #include "ACPI.h"
 #include "LocalAPIC.h"
 #include "IOAPIC.h"
@@ -69,6 +69,7 @@ void Main( void )
     *( ( BYTE* ) BOOTSTRAPPROCESSOR_FLAGADDRESS ) = 0;
 
     // 콘솔을 먼저 초기화한 후, 다음 작업을 수행
+    UEFIBootTraceMark( GetUEFIBootInfo(), 6 );
     InitializeConsole( 0, 10 );
     if( IsUEFIBoot() == TRUE )
     {
@@ -104,6 +105,7 @@ void Main( void )
     Printf( "Pass\n" );
     
     Printf( "Total RAM Size Check........................[    ]" );
+    UEFIBootTraceMark( GetUEFIBootInfo(), 0x7 );
     CheckTotalRAMSize();
     SetCursor( 45, iCursorY++ );
     Printf( "Pass], Size = %d MB\n", GetTotalRAMSize() );
@@ -122,6 +124,7 @@ void Main( void )
     
     Printf( "Keyboard Activate And Queue Initialize......[    ]" );
     // 키보드를 활성화
+    UEFIBootTraceMark( GetUEFIBootInfo(), 0x8 );
     if( InitializeKeyboard() == TRUE )
     {
         SetCursor( 45, iCursorY++ );
@@ -165,6 +168,7 @@ void Main( void )
     // Application Processor 활성화, I/O 모드 활성화, 인터럽트와 태스크 부하 분산
     // 기능 활성화
     Printf( "Change To MultiCore Processor Mode..........[    ]" );
+    UEFIBootTraceMark( GetUEFIBootInfo(), 0x9 );
     if( kChangeToMultiCoreMode() == TRUE )
     {
         SetCursor( 45, iCursorY++ );
@@ -189,13 +193,18 @@ void Main( void )
 
     InitNetwork();
 
+    UEFIBootTraceMark( GetUEFIBootInfo(), 0xa );
+    UEFIBootTraceDigit( GetUEFIBootInfo(), 16, 88, 1, 0x00FFFFFFU );
     pci_scan();
+    UEFIBootTraceDigit( GetUEFIBootInfo(), 16, 88, 0, 0x00FFFFFFU );
 	pci_installDevices();
+    UEFIBootTraceDigit( GetUEFIBootInfo(), 16, 88, 6, 0x00FFFFFFU );
 
 	// Ensure 1ms periodic PIT timer remains active after PCI/USB controller resets
 	InitializePIT( MSTOCOUNT( 1 ), TRUE );
 
 	// Mount all SATA / IDE / USB storage partitions (NTFS, exFAT/FAT64, FAT32)
+    UEFIBootTraceMark( GetUEFIBootInfo(), 0xb );
 	VFS_Initialize();
 
 
@@ -228,6 +237,7 @@ void Main( void )
     // 그래픽 모드이면 윈도우 매니저 루프 실행
     else
     {
+    UEFIBootTraceMark( GetUEFIBootInfo(), 0xc );
         StartWindowManager();
     }
 }
@@ -323,6 +333,8 @@ BOOL kChangeToMultiCoreMode( void )
 
     // 로컬 APIC의 로컬 벡터 테이블을 초기화
     InitializeLocalVectorTable();
+
+    SetTimerBootstrapAPICID( GetAPICID() );
 
     // 대칭 I/O 모드로 변경되었음을 설정
     SetSymmetricIOMode( TRUE );

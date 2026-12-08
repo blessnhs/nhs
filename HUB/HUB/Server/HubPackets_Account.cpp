@@ -475,3 +475,39 @@ HUB_PACKET(VERIFY_PURCHASE_REQ)
 		});
 	});
 }
+
+// 계정 탈퇴: 계정에 귀속된 모든 DB 데이터 삭제 + 다른 기기 세션 강제 종료
+HUB_PACKET(DELETE_ACCOUNT_REQ)
+{
+	const int dbQueueType = Client->GetMyDBTP();
+	const INT64 dbIndex = static_cast<INT64>(pPlayer->GetDBIndex());
+	const INT64 requesterId = pPlayer->GetId();
+	std::string email = pPlayer->m_Email;
+
+	Hub::PostDB(dbQueueType, [Client, pPlayer, dbQueueType, frontSid, dbIndex, requesterId,
+		email = std::move(email)](MongoDB& db)
+	{
+		DELETE_ACCOUNT_RES res;
+		const int ret = db.DeleteAccountData(dbIndex);
+		res.set_var_code(ret == 0 ? ErrorCode::Success : ErrorCode::DataBaseError);
+
+		if (Client != NULL && Client->GetConnected())
+		{
+			REPLY(res);
+		}
+
+		if (ret == 0)
+		{
+			SYSLOG().Write("[HUB/auth] Account deleted index=%lld email=%s\n",
+				static_cast<long long>(dbIndex), email.c_str());
+
+			// 같은 계정의 다른 접속 기기 모두 강제 로그아웃
+			PLAYERMGR.KickAccountSessions(dbIndex, requesterId, dbQueueType);
+
+			// 요청한 세션 자체도 메모리에서 정리
+			PlayerPtr self = pPlayer;
+			if (PLAYERMGR.Del(self))
+				PLAYERMGR.CleanupPlayer(self, dbQueueType);
+		}
+	});
+}

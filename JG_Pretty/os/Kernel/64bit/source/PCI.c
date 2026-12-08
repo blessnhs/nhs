@@ -3,6 +3,7 @@
 *  Lizenz und Haftungsausschluss f占� die Verwendung dieses Sourcecodes siehe unten
 */
 
+#include "UEFIBootTrace.h"
 #include "pci.h"
 #include "usb/list2.h"
 #include "Synchronization.h"
@@ -280,8 +281,21 @@ void* pci_aquireMemoryForMMIO(pciBar_t* bar)
     return (void*)bar->baseAddress;
 }
 
+static BOOL pciVisitedBus[256];
+
+static void pci_trace_device(unsigned driver, const pciDev_t* dev)
+{
+    const UEFIBOOTINFO* info = GetUEFIBootInfo();
+    unsigned fields[] = {driver, dev->bus >> 4, dev->bus & 15, dev->device >> 4,
+                         dev->device & 15, dev->func, dev->interfaceID >> 4, dev->interfaceID & 15};
+    for (unsigned i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
+        UEFIBootTraceDigit(info, 16 + 22 * i, 88, fields[i], 0x00FFFFFFU);
+}
+
 void pci_scanBus(uint8_t bus, int64_t* counter)
 {
+    if (pciVisitedBus[bus]) return;
+    pciVisitedBus[bus] = TRUE;
 	uint8_t device;
     for (device = 0; device < PCIDEVICES; ++device)
     {
@@ -298,6 +312,7 @@ void pci_scanBus(uint8_t bus, int64_t* counter)
             if (vendorID != 0xFFFF)
             {
                 element* elem = list_alloc_elem(sizeof(pciDev_t), "pciDev_t");
+                if (!elem) return;
                 pciDev_t* PCIdev = elem->data;
 
                 PCIdev->bus = bus;
@@ -318,7 +333,7 @@ void pci_scanBus(uint8_t bus, int64_t* counter)
                 {
                     uint8_t secondaryBus = pci_configRead(PCIdev, PCI_SECONDARY, 1);
                     Printf("\nPCI-to-PCI Bridge Device, secondary bus: %u", secondaryBus);
-                    pci_scanBus(secondaryBus, counter); // Scan recursively
+                    if (secondaryBus != 0) pci_scanBus(secondaryBus, counter);
                 }
                 else if ((PCIdev->classID == 0x06) && (PCIdev->subclassID == 0x01 || PCIdev->subclassID == 0x02) && (PCIdev->interfaceID == 0x00))
                 {
@@ -425,8 +440,13 @@ void pci_scanBus(uint8_t bus, int64_t* counter)
                 {
                     uint8_t xCP = pci_configRead(PCIdev, PCI_CAPLIST, 1);
 
-                    while (xCP) // 00h indicates end of the cap. list.
+                    // Conventional capabilities occupy aligned offsets 0x40 through 0xFC.
+                    QWORD seenCapabilities = 0;
+                    while (xCP >= 0x40 && xCP <= 0xFC && !(xCP & 3))
                     {
+                        QWORD bit = 1ULL << (xCP / 4);
+                        if (seenCapabilities & bit) break;
+                        seenCapabilities |= bit;
                         uint8_t xCP_id = pci_configRead(PCIdev, xCP, 1);
                         list_append(&PCIdev->extendedCapabilities, (void*)(uintptr_t)(xCP_id | (xCP << 8)));
 
@@ -488,6 +508,7 @@ void pci_scan(void)
 {
     Printf("\n   => PCI devices:\n");
     int64_t counter = 0;
+    MemSet(pciVisitedBus, 0, sizeof(pciVisitedBus));
     pci_scanBus(0, &counter); // Scan always bus 0, all others will be scanned recursively, if PCI-to-PCI bridges are found
     Printf("--------------------------------------------------------------------------------\n");
 }
@@ -502,19 +523,23 @@ void pci_installDevices(void)
         Printf("   => PCI devices:\n");
         if (PCIdev->classID == 0x0C && PCIdev->subclassID == 0x03)      // USB Host Controller
         {
-        	usb_hc_install(PCIdev);
+        	pci_trace_device(2, PCIdev);
+            usb_hc_install(PCIdev);
         }
         else if (PCIdev->classID == 0x02 && PCIdev->subclassID == 0x00) // Network Adapters
         {
-        	pcnet32_acthandler(DEV_ACT_INIT,0,0);
+        	pci_trace_device(3, PCIdev);
+            pcnet32_acthandler(DEV_ACT_INIT,0,0);
         }
         else if (PCIdev->classID == 0x01 && PCIdev->subclassID == 0x06) // SATA
         {
-        	ahca_installDevice(PCIdev);
+        	pci_trace_device(4, PCIdev);
+            ahca_installDevice(PCIdev);
         }
         else if (PCIdev->classID == 0x04 && PCIdev->subclassID == 0x01) // Intel AC97 Audio
         {
-        	AC97_InstallDevice(PCIdev);
+        	pci_trace_device(5, PCIdev);
+            AC97_InstallDevice(PCIdev);
         }
  /*       else if (PCIdev->classID == 0x03)  // Graphics Adapter
             vga_installPCIDevice(PCIdev);

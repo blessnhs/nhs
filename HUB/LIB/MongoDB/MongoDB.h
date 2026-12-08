@@ -122,6 +122,54 @@ public:
 	 */
 	int DeleteCamera(int64_t INDEX, const std::string& machine_id);
 
+	/**
+	 * @brief CAMERA 컬렉션에서 등록된 카메라의 표시 이름을 변경합니다.
+	 * @return 성공 시 0, 해당 카메라 없음 시 1, 예외 시 -1.
+	 */
+	int RenameCamera(int64_t INDEX, const std::string& machine_id, const std::string& new_name);
+
+	struct CameraShareRecord
+	{
+		int64_t ownerIndex = -1;
+		std::string ownerEmail;
+		std::string machineId;
+		std::string machineName;
+		std::string guestEmail;
+		bool canControl = false;
+		int64_t createdAtMs = 0;
+	};
+
+	/**
+	 * @brief 가족 공유 추가/권한 갱신 (CAMERA_SHARES). 최대 10명까지 공유 허용.
+	 * @return 0=성공, 1=카메라 소유 아님, 2=공유 인원 초과, -1=오류.
+	 */
+	int ShareCamera(int64_t ownerIndex, const std::string& ownerEmail, const std::string& machineId, const std::string& guestEmail, bool canControl);
+
+	/**
+	 * @brief 가족 공유 해제 (guestEmail 지정 시 소유자 해제, 빈 문자열이면 게스트 본인 탈퇴).
+	 */
+	int UnshareCamera(int64_t requesterIndex, const std::string& requesterEmail, const std::string& machineId, const std::string& guestEmail);
+
+	/**
+	 * @brief 소유자가 특정 카메라에 공유한 구성원 목록을 조회합니다.
+	 */
+	std::vector<CameraShareRecord> GetCameraShares(int64_t ownerIndex, const std::string& machineId);
+
+	/**
+	 * @brief 지정한 이메일로 공유받은 카메라 목록을 조회합니다.
+	 */
+	std::vector<CameraShareRecord> GetSharedCamerasForGuest(const std::string& guestEmail);
+
+	/**
+	 * @brief 시청자가 카메라에 접근 가능한지(소유자 또는 가족 공유) 및 제어 권한 여부를 확인합니다.
+	 */
+	bool CheckCameraAccess(int64_t viewerIndex, const std::string& viewerEmail, int64_t cameraOwnerIndex, const std::string& machineId, bool& outCanControl);
+
+	/**
+	 * @brief 특정 카메라를 공유받은 게스트 이메일 목록을 조회합니다 (감지 알림 전달용).
+	 */
+	std::vector<std::string> GetSharedGuestEmails(int64_t ownerIndex, const std::string& machineId);
+
 
 	struct SubscriptionRecord
 	{
@@ -264,6 +312,12 @@ public:
 	 * @return 유효하면 0, 일치하는 세션이 없으면 1, DB 예외 발생 시 -1을 반환합니다.
 	 */
 	int ValidateDeviceSession(int64_t index, const std::string& machine_id, const std::string& token, std::string& out_email, std::string& out_name);
+
+	/**
+	 * @brief 지정한 계정의 모든 개인 데이터(ACCOUNT, CAMERA, DEVICE_SESSIONS, PUSH_TOKENS, CONCURRENTUSER, SUBSCRIPTIONS, PURCHASE, QNS)를 영구 삭제합니다.
+	 * @return 성공 시 0, 실패/예외 시 -1.
+	 */
+	int DeleteAccountData(int64_t index);
 
 	/**
 	 * @brief PUSH_TOKENS 컬렉션에 기기별 FCM 푸시 토큰을 저장(업서트)합니다.

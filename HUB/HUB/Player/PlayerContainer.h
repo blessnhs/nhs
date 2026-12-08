@@ -175,9 +175,20 @@ public:
 	VOID BroadCast(TYPE MSG,INT64 INDEX);
 
 	/**
+	 * @brief 지정한 이메일 목록(소문자 정규화 비교)에 해당하는 접속 세션으로 Protobuf 메시지를 전송합니다 (가족 공유 알림용).
+	 */
+	template<class TYPE>
+	VOID BroadCastByEmails(TYPE MSG, const std::vector<std::string>& emails);
+
+	/**
 	 * @brief RTDN 웹훅 / 재검증 결과로 지정 계정의 접속 중인 모든 플레이어 세션의 구독 목록을 갱신하고 최신 플랜을 푸시합니다.
 	 */
 	void UpdateAccountPurchases(INT64 INDEX, const std::list<std::string>& activePurchases, const std::string& packageName, const std::string& productId);
+
+	/**
+	 * @brief 계정 탈퇴 시 해당 계정의 접속 중인 모든 기기 세션을 정리하고 CLIENT_KICK을 전송합니다.
+	 */
+	void KickAccountSessions(INT64 INDEX, INT64 excludePlayerId, int dbQueueType);
 
 	/**
 	 * @brief 비동기 응답 처리를 위한 콜백 진입점입니다.

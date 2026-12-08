@@ -138,6 +138,11 @@ namespace DependencyHelper.Droid
 
         public void ShowAlertNotification(string title, string message)
         {
+            ShowAlertNotificationStatic(title, message);
+        }
+
+        public static void ShowAlertNotificationStatic(string title, string message)
+        {
             try
             {
                 var manager = (NotificationManager)AndroidApp.Context.GetSystemService(AndroidApp.NotificationService);

@@ -802,12 +802,56 @@ namespace GooglePlayBilling
 		});
 	}
 
+	void HandleHttpGet(web::http::http_request req)
+	{
+		std::string path = utility::conversions::to_utf8string(req.request_uri().path());
+		std::string fileName;
+		if (path.find("privacy.html") != std::string::npos)
+			fileName = "privacy.html";
+		else if (path.find("terms.html") != std::string::npos)
+			fileName = "terms.html";
+		else if (path.find("account-deletion.html") != std::string::npos)
+			fileName = "account-deletion.html";
+
+		if (!fileName.empty())
+		{
+			std::string docsDir = ReadEnv("CCA_DOCS_DIR");
+			std::vector<std::string> candidates;
+			if (!docsDir.empty())
+				candidates.push_back(docsDir + "\\" + fileName);
+			candidates.push_back("..\\..\\docs\\" + fileName);
+			candidates.push_back("..\\docs\\" + fileName);
+			candidates.push_back("docs\\" + fileName);
+
+			for (const auto& candidate : candidates)
+			{
+				std::ifstream ifs(candidate, std::ios::binary);
+				if (ifs.is_open())
+				{
+					std::ostringstream oss;
+					oss << ifs.rdbuf();
+					web::http::http_response resp(web::http::status_codes::OK);
+					resp.headers().set_content_type(U("text/html; charset=utf-8"));
+					resp.set_body(oss.str(), "text/html; charset=utf-8");
+					req.reply(resp);
+					return;
+				}
+			}
+			req.reply(web::http::status_codes::NotFound, U("HTML document not found"));
+			return;
+		}
+
+		req.reply(web::http::status_codes::OK, U("CCA HUB HTTP OK (/cca/privacy.html, /cca/terms.html, /cca/account-deletion.html, POST /rtdn/)"));
+	}
+
 	void StartRtdnListener()
 	{
 		std::string listenUrl = ReadEnv("GOOGLE_PLAY_RTDN_LISTEN_URL");
 		if (listenUrl.empty())
+			listenUrl = ReadEnv("CCA_WEB_LISTEN_URL");
+		if (listenUrl.empty())
 		{
-			SYSLOG().Write("[HUB/rtdn] GOOGLE_PLAY_RTDN_LISTEN_URL not set; RTDN webhook listener disabled\n");
+			SYSLOG().Write("[HUB/rtdn] GOOGLE_PLAY_RTDN_LISTEN_URL / CCA_WEB_LISTEN_URL not set; HTTP listener disabled\n");
 			return;
 		}
 
@@ -820,17 +864,14 @@ namespace GooglePlayBilling
 			auto listener = std::make_unique<web::http::experimental::listener::http_listener>(
 				utility::conversions::to_string_t(listenUrl));
 			listener->support(web::http::methods::POST, HandleRtdnPost);
-			listener->support(web::http::methods::GET, [](web::http::http_request req)
-			{
-				req.reply(web::http::status_codes::OK, U("CCA HUB RTDN listener OK"));
-			});
+			listener->support(web::http::methods::GET, HandleHttpGet);
 			listener->open().wait();
 			g_rtdnListener = std::move(listener);
-			SYSLOG().Write("[HUB/rtdn] RTDN webhook listener started on %s\n", listenUrl.c_str());
+			SYSLOG().Write("[HUB/rtdn] HTTP listener (RTDN + Legal HTML) started on %s\n", listenUrl.c_str());
 		}
 		catch (const std::exception& ex)
 		{
-			SYSLOG().Write("[HUB/rtdn] Failed to start RTDN listener on %s: %s\n", listenUrl.c_str(), ex.what());
+			SYSLOG().Write("[HUB/rtdn] Failed to start HTTP listener on %s: %s\n", listenUrl.c_str(), ex.what());
 		}
 	}
 

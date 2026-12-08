@@ -23,12 +23,13 @@
                         <Label x:Name="RouteLabel" Style="{StaticResource MediaDetail}" />
                     </VerticalStackLayout>
                 </Border>
-                <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
+                <Grid ColumnDefinitions="*,*,*,*,*" ColumnSpacing="5">
                     <Button Text="전환" SemanticProperties.Description="전후면 카메라 전환" CommandParameter="switch_camera"
                             Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
                     <Button Grid.Column="1" Text="플래시" CommandParameter="Flash" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
-                    <Button Grid.Column="2" x:Name="MicButton" Text="마이크" CommandParameter="MIC" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
-                    <Button Grid.Column="3" x:Name="AlertButton" Text="감지" CommandParameter="ALERT" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
+                    <Button Grid.Column="2" x:Name="NightButton" Text="야간" CommandParameter="NIGHT" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
+                    <Button Grid.Column="3" x:Name="MicButton" Text="마이크" CommandParameter="MIC" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
+                    <Button Grid.Column="4" x:Name="AlertButton" Text="감지" CommandParameter="ALERT" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
                 </Grid>
                 <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="6">
                     <Button Text="화질 −" CommandParameter="quality_down" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />

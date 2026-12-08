@@ -17,14 +17,17 @@
                 <Button x:Name="RecordButton" Text="저장 시작" CommandParameter="record" Clicked="OnControl" Style="{StaticResource MediaButton}" />
                 <Button Grid.Column="1" x:Name="TalkButton" Text="말하기" CommandParameter="talk" Clicked="OnControl" Style="{StaticResource MediaButton}" />
             </Grid>
-            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
-                <Button x:Name="MicButton" Text="마이크 켜짐" CommandParameter="mic" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+            <Grid x:Name="RemoteControlRow1" ColumnDefinitions="*,*,*,*" ColumnSpacing="5">
+                <Button x:Name="MicButton" Text="마이크" CommandParameter="mic" Clicked="OnControl" Style="{StaticResource MediaButton}" />
                 <Button Grid.Column="1" Text="전환" SemanticProperties.Description="원격 카메라 전환" CommandParameter="switch" Clicked="OnControl" Style="{StaticResource MediaButton}" />
                 <Button Grid.Column="2" Text="플래시" CommandParameter="flash" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+                <Button Grid.Column="3" x:Name="NightButton" Text="야간" CommandParameter="night" Clicked="OnControl" Style="{StaticResource MediaButton}" />
             </Grid>
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                <Button Text="왼쪽으로 회전" CommandParameter="left" Clicked="OnControl" Style="{StaticResource MediaButton}" />
-                <Button Grid.Column="1" Text="오른쪽으로 회전" CommandParameter="right" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="5">
+                <Button x:Name="QualityDownButton" Text="화질 −" CommandParameter="quality_down" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+                <Button Grid.Column="1" x:Name="QualityUpButton" Text="화질 +" CommandParameter="quality_up" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+                <Button Grid.Column="2" Text="좌회전" CommandParameter="left" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+                <Button Grid.Column="3" Text="우회전" CommandParameter="right" Clicked="OnControl" Style="{StaticResource MediaButton}" />
             </Grid>
         </VerticalStackLayout>
     </Grid>

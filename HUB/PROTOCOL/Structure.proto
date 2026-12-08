@@ -55,6 +55,18 @@ message CameraInfo
 	optional string var_machine_id = 2  ;
 	optional int64 var_player_id = 3  ;
 	optional string var_ip = 4  ;
+	optional int32 var_battery = 5 [default = -1];
+	optional bool var_is_shared = 6 [default = false];
+	optional bool var_can_control = 7 [default = true];
+	optional string var_owner_email = 8;
+}
+
+message CameraShareInfo
+{
+	optional string var_machine_id = 1;
+	optional string var_guest_email = 2;
+	optional bool var_can_control = 3 [default = false];
+	optional int64 var_created_at = 4;
 }
 
 // H.264 / AAC 스트림 샘플 (AV_FRAME_REQ / AV_FRAME_RES)

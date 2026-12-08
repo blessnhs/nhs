@@ -308,7 +308,7 @@ typedef struct tagHBA_CMD_TBL
 
 #define AHCI_MAX_DRIVES 16
 
-void port_rebase(HBA_PORT *port, int portno);
+BOOL port_rebase(HBA_PORT *port, int portno);
 QWORD ahca_installDevice(pciDev_t* device);
 
 int ahci_write(HBA_PORT *port, QWORD startl, QWORD count, QWORD buf);

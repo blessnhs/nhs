@@ -11,6 +11,10 @@ namespace CCA
         public string MachineName;
         public string Ip;
         public Int64 PlayerId;
+        public int Battery = -1;
+        public bool IsShared;
+        public bool CanControl = true;
+        public string OwnerEmail;
     }
 
     public class User
@@ -104,8 +108,11 @@ namespace CCA
             Preferences.Default.Remove(PrefName);
             Preferences.Default.Remove(PrefUid);
             Preferences.Default.Remove(PrefProfileUrl);
+            Preferences.Default.Remove("cca_fcm_token");
 
             DBId = -1;
+            FcmToken = null;
+            CamDic.Clear();
             ResetPlan();
             Clear();
         }
@@ -151,6 +158,27 @@ namespace CCA
             ? SubscriptionPlan.PremiumMaxStreamMinutes
             : SubscriptionPlan.FreeMaxStreamMinutes;
         static public string FcmToken;
+
+        private const string PrefAutoStartCamera = "cca_auto_start_camera_mode";
+        private const string PrefCameraGuard = "cca_camera_guard_enabled";
+
+        static public bool AutoStartCameraMode
+        {
+            get => Preferences.Default.Get(PrefAutoStartCamera, false);
+            set => Preferences.Default.Set(PrefAutoStartCamera, value);
+        }
+
+        static public bool GetCameraGuardEnabled(bool defaultValue)
+        {
+            return Preferences.Default.ContainsKey(PrefCameraGuard)
+                ? Preferences.Default.Get(PrefCameraGuard, defaultValue)
+                : defaultValue;
+        }
+
+        static public void SetCameraGuardEnabled(bool enabled)
+        {
+            Preferences.Default.Set(PrefCameraGuard, enabled);
+        }
 
         static public void SetFcmToken(string token)
         {
