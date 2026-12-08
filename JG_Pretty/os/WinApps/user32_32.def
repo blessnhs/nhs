@@ -1,0 +1,10 @@
+LIBRARY user32.dll
+EXPORTS
+    _RegisterClassA@4
+    _CreateWindowExA@48
+    _ShowWindow@8
+    _PeekMessageA@20
+    _TranslateMessage@4
+    _DispatchMessageA@4
+    _DefWindowProcA@16
+    _PostQuitMessage@4

@@ -1,0 +1,2312 @@
+#include "Win32API.h"
+#include "PELoader.h"
+#include "WoW64.h"
+#include "../DynamicMemory.h"
+#include "../Utility.h"
+#include "../Window.h"
+#include "../Graphics.h"
+#include "../Font.h"
+#include "../Task.h"
+#include "../Keyboard.h"
+#include "../FS/vfs.h"
+
+#define H_HWND_BASE     0x2000ULL
+#define H_HDC_BASE      0x3000ULL
+#define H_GDI_BASE      0x4000ULL
+#define H_STOCK_BASE    0x5000ULL
+
+static int g_tolower(int c) { return (c >= 'A' && c <= 'Z') ? (c + 32) : c; }
+static int g_stricmp(const char* a, const char* b)
+{
+    while (*a && *b)
+    {
+        int d = g_tolower((unsigned char)*a) - g_tolower((unsigned char)*b);
+        if (d) return d;
+        a++; b++;
+    }
+    return g_tolower((unsigned char)*a) - g_tolower((unsigned char)*b);
+}
+
+static void g_strncpy(char* dst, const char* src, int maxLen)
+{
+    if (!dst || maxLen <= 0) return;
+    if (!src) { dst[0] = '\0'; return; }
+    int i = 0;
+    while (i < maxLen - 1 && src[i]) { dst[i] = src[i]; i++; }
+    dst[i] = '\0';
+}
+
+static int hwnd_to_idx(W32_HWND h)
+{
+    QWORD v = (QWORD)h;
+    if (v >= H_HWND_BASE && v < H_HWND_BASE + WIN32_MAX_WINDOWS)
+        return (int)(v - H_HWND_BASE);
+    return -1;
+}
+
+static W32_HWND idx_to_hwnd(int idx) { return (W32_HWND)(H_HWND_BASE + (QWORD)idx); }
+
+static int hdc_to_idx(W32_HDC h)
+{
+    QWORD v = (QWORD)h;
+    if (v >= H_HDC_BASE && v < H_HDC_BASE + WIN32_MAX_DCS)
+        return (int)(v - H_HDC_BASE);
+    return -1;
+}
+
+static BYTE jg_key_to_vk(BYTE ch)
+{
+    if (ch == KEY_BACKSPACE) return W32_VK_BACK;
+    if (ch == KEY_TAB)       return W32_VK_TAB;
+    if (ch == KEY_ENTER)     return W32_VK_RETURN;
+    if (ch == KEY_ESC)       return W32_VK_ESCAPE;
+    if (ch == KEY_CTRL)      return W32_VK_CONTROL;
+    if (ch == KEY_LSHIFT || ch == KEY_RSHIFT) return W32_VK_SHIFT;
+    if (ch == KEY_LALT)      return W32_VK_MENU;
+    if (ch == KEY_LEFT)      return W32_VK_LEFT;
+    if (ch == KEY_UP)        return W32_VK_UP;
+    if (ch == KEY_RIGHT)     return W32_VK_RIGHT;
+    if (ch == KEY_DOWN)      return W32_VK_DOWN;
+    if (ch == KEY_DEL)       return W32_VK_DELETE;
+    if (ch >= KEY_F1 && ch <= KEY_F10) return (BYTE)(W32_VK_F1 + (ch - KEY_F1));
+    if (ch == KEY_F11)       return W32_VK_F1 + 10;
+    if (ch == KEY_F12)       return W32_VK_F1 + 11;
+    if (ch >= 'a' && ch <= 'z') return (BYTE)(ch - 32);
+    return ch;
+}
+
+WIN32_WINDOW* Win32_GetWindowByHwnd(WIN32_PROCESS* pProc, W32_HWND hwnd)
+{
+    if (!pProc) return NULL;
+    int wi = hwnd_to_idx(hwnd);
+    if (wi < 0 || !pProc->windows[wi].used) return NULL;
+    return &pProc->windows[wi];
+}
+
+BOOL Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, int clientH)
+{
+    WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
+    if (!pWin || pWin->isChild || pWin->jgWinId == WINDOW_INVALIDID) return FALSE;
+    int newW = clientW + 4;
+    int newH = clientH + WINDOW_TITLEBAR_HEIGHT + 2;
+    RECT stScreen;
+    GetScreenArea(&stScreen);
+    int sw = GetRectangleWidth(&stScreen);
+    int sh = GetRectangleHeight(&stScreen);
+    int nx = (sw - newW) / 2;
+    int ny = (sh - newH) / 2;
+    if (nx < 8) nx = 8;
+    if (ny < 8) ny = 8;
+    if (!ResizeWindow(pWin->jgWinId, nx, ny, newW, newH))
+        return FALSE;
+    pWin->x = nx; pWin->y = ny;
+    pWin->w = newW; pWin->h = newH;
+    pWin->clientW = clientW; pWin->clientH = clientH;
+    DrawWindowTitle(pWin->jgWinId, pWin->title, TRUE);
+    DrawRect(pWin->jgWinId, 2, WINDOW_TITLEBAR_HEIGHT, newW - 3, newH - 3, RGB(0, 0, 0), TRUE);
+    ShowWindow(pWin->jgWinId, TRUE);
+    return TRUE;
+}
+
+// ============================================================================
+// Unified Pixel / Primitive Rendering onto either Window DC or Memory Bitmap DC
+// ============================================================================
+static void dc_put_pixel(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, COLOR col)
+{
+    if (dc->isMemDC)
+    {
+        if (dc->bitmapIdx < 0 || dc->bitmapIdx >= WIN32_MAX_BITMAPS) return;
+        WIN32_BITMAP* bm = &pProc->bitmaps[dc->bitmapIdx];
+        if (!bm->used || !bm->pixels) return;
+        if (x >= 0 && x < bm->w && y >= 0 && y < bm->h)
+            bm->pixels[y * bm->w + x] = col;
+    }
+    else
+    {
+        WIN32_WINDOW* pWin = &pProc->windows[dc->winIdx];
+        if (!pWin->used || pWin->jgWinId == WINDOW_INVALIDID) return;
+        DrawPixel(pWin->jgWinId, x, WINDOW_TITLEBAR_HEIGHT + y, col);
+    }
+}
+
+static COLOR dc_get_pixel(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y)
+{
+    if (dc->isMemDC)
+    {
+        if (dc->bitmapIdx < 0 || dc->bitmapIdx >= WIN32_MAX_BITMAPS) return 0;
+        WIN32_BITMAP* bm = &pProc->bitmaps[dc->bitmapIdx];
+        if (!bm->used || !bm->pixels) return 0;
+        if (x >= 0 && x < bm->w && y >= 0 && y < bm->h)
+            return bm->pixels[y * bm->w + x];
+    }
+    return 0;
+}
+
+static void dc_fill_rect(WIN32_PROCESS* pProc, WIN32_DC* dc, int x1, int y1, int x2, int y2, COLOR col)
+{
+    if (x2 < x1 || y2 < y1) return;
+    if (dc->isMemDC)
+    {
+        if (dc->bitmapIdx < 0 || dc->bitmapIdx >= WIN32_MAX_BITMAPS) return;
+        WIN32_BITMAP* bm = &pProc->bitmaps[dc->bitmapIdx];
+        if (!bm->used || !bm->pixels) return;
+        if (x1 < 0) x1 = 0;
+        if (y1 < 0) y1 = 0;
+        if (x2 >= bm->w) x2 = bm->w - 1;
+        if (y2 >= bm->h) y2 = bm->h - 1;
+        int y, x;
+        for (y = y1; y <= y2; y++)
+        {
+            DWORD* row = bm->pixels + y * bm->w;
+            for (x = x1; x <= x2; x++)
+                row[x] = col;
+        }
+    }
+    else
+    {
+        WIN32_WINDOW* pWin = &pProc->windows[dc->winIdx];
+        if (!pWin->used || pWin->jgWinId == WINDOW_INVALIDID) return;
+        int oy = WINDOW_TITLEBAR_HEIGHT;
+        DrawRect(pWin->jgWinId, x1, oy + y1, x2, oy + y2, col, TRUE);
+    }
+}
+
+static void dc_draw_line(WIN32_PROCESS* pProc, WIN32_DC* dc, int x0, int y0, int x1, int y1, COLOR col, int width)
+{
+    int dx = (x1 > x0) ? (x1 - x0) : (x0 - x1);
+    int sx = (x0 < x1) ? 1 : -1;
+    int dy = -((y1 > y0) ? (y1 - y0) : (y0 - y1));
+    int sy = (y0 < y1) ? 1 : -1;
+    int err = dx + dy;
+    int r = (width > 1) ? (width / 2) : 0;
+
+    while (1)
+    {
+        if (r == 0)
+            dc_put_pixel(pProc, dc, x0, y0, col);
+        else
+            dc_fill_rect(pProc, dc, x0 - r, y0 - r, x0 + r, y0 + r, col);
+
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const char* str, int c)
+{
+    if (!str || c <= 0) return;
+    COLOR fg = Win32_ColorRefToJG(dc->textColor);
+    COLOR bg = Win32_ColorRefToJG(dc->bkColor);
+    BOOL transp = (dc->bkMode == W32_TRANSPARENT);
+
+    if (!dc->isMemDC && !transp)
+    {
+        WIN32_WINDOW* pWin = &pProc->windows[dc->winIdx];
+        if (pWin->used && pWin->jgWinId != WINDOW_INVALIDID)
+            DrawText(pWin->jgWinId, x, WINDOW_TITLEBAR_HEIGHT + y, fg, bg, str, c);
+        return;
+    }
+
+    int i, row, col;
+    for (i = 0; i < c; i++)
+    {
+        unsigned char ch = (unsigned char)str[i];
+        int cx = x + i * FONT_ENGLISHWIDTH;
+        int baseIdx = (int)ch * FONT_ENGLISHHEIGHT;
+        for (row = 0; row < FONT_ENGLISHHEIGHT; row++)
+        {
+            unsigned char bits = g_vucEnglishFont[baseIdx + row];
+            for (col = 0; col < FONT_ENGLISHWIDTH; col++)
+            {
+                if (bits & (0x80 >> col))
+                    dc_put_pixel(pProc, dc, cx + col, y + row, fg);
+                else if (!transp)
+                    dc_put_pixel(pProc, dc, cx + col, y + row, bg);
+            }
+        }
+    }
+}
+
+static DWORD resolve_brush_color(WIN32_PROCESS* pProc, W32_HBRUSH hbr, DWORD fallback)
+{
+    QWORD v = (QWORD)hbr;
+    if (v >= H_GDI_BASE && v < H_GDI_BASE + WIN32_MAX_GDIOBJS)
+        return pProc->gdiObjs[(int)(v - H_GDI_BASE)].colorRef;
+    if (v == H_STOCK_BASE + W32_WHITE_BRUSH)  return 0x00FFFFFF;
+    if (v == H_STOCK_BASE + W32_LTGRAY_BRUSH) return 0x00C0C0C0;
+    if (v == H_STOCK_BASE + W32_GRAY_BRUSH)   return 0x00808080;
+    if (v == H_STOCK_BASE + W32_DKGRAY_BRUSH) return 0x00404040;
+    if (v == H_STOCK_BASE + W32_BLACK_BRUSH)  return 0x00000000;
+    return fallback;
+}
+
+// ============================================================================
+// Child Controls Rendering (BUTTON, STATIC, single/multi-line EDIT, LISTBOX)
+// ============================================================================
+void Win32_DrawWindowControls(WIN32_PROCESS* pProc, int winIdx)
+{
+    if (!pProc || winIdx < 0 || winIdx >= WIN32_MAX_WINDOWS) return;
+    WIN32_WINDOW* pWin = &pProc->windows[winIdx];
+    if (!pWin->used || pWin->isChild || pWin->jgWinId == WINDOW_INVALIDID) return;
+
+    int oy = WINDOW_TITLEBAR_HEIGHT;
+    int i;
+    for (i = 0; i < WIN32_MAX_CONTROLS; i++)
+    {
+        WIN32_CONTROL* c = &pProc->controls[i];
+        if (!c->used || c->parentIdx != winIdx) continue;
+
+        int x1 = c->x;
+        int y1 = oy + c->y;
+        int x2 = x1 + c->w - 1;
+        int y2 = y1 + c->h - 1;
+
+        if (c->ctrlType == 1) // BUTTON
+        {
+            RECT r;
+            r.iX1 = x1; r.iY1 = y1; r.iX2 = x2; r.iY2 = y2;
+            COLOR bg = c->disabled ? RGB(210, 214, 220) : (c->pressed ? RGB(175, 206, 240) : RGB(226, 232, 240));
+            COLOR fg = c->disabled ? RGB(130, 138, 148) : RGB(18, 24, 34);
+            DrawButton(pWin->jgWinId, &r, bg, c->text, fg);
+        }
+        else if (c->ctrlType == 2) // STATIC
+        {
+            COLOR bg = Win32_ColorRefToJG(pWin->bgColor);
+            DrawRect(pWin->jgWinId, x1, y1, x2, y2, bg, TRUE);
+            DrawText(pWin->jgWinId, x1 + 2, y1 + (c->h - FONT_ENGLISHHEIGHT) / 2,
+                     RGB(20, 24, 32), bg, c->text, (int)strlen(c->text));
+        }
+        else if (c->ctrlType == 3) // EDIT (Single-line or Multi-line!)
+        {
+            DrawRect(pWin->jgWinId, x1, y1, x2, y2, RGB(255, 255, 255), TRUE);
+            DrawRect(pWin->jgWinId, x1, y1, x2, y2,
+                     c->focused ? RGB(0, 120, 215) : RGB(130, 140, 155), FALSE);
+
+            if ((c->style & W32_ES_MULTILINE) && c->multiText)
+            {
+                int maxCols = (c->w - 14) / FONT_ENGLISHWIDTH;
+                int maxRows = (c->h - 12) / (FONT_ENGLISHHEIGHT + 2);
+                if (maxCols < 4) maxCols = 4;
+                if (maxRows < 1) maxRows = 1;
+
+                // Count total lines and render visible window
+                const char* src = c->multiText;
+                int lineStarts[256];
+                int lineLens[256];
+                int nLines = 0;
+                int idx = 0;
+                lineStarts[0] = 0;
+                while (src[idx] && nLines < 255)
+                {
+                    int col = 0;
+                    int start = idx;
+                    while (src[idx] && src[idx] != '\n' && col < maxCols)
+                    {
+                        if (src[idx] != '\r') col++;
+                        idx++;
+                    }
+                    lineStarts[nLines] = start;
+                    lineLens[nLines] = idx - start;
+                    if (src[idx] == '\n') idx++;
+                    nLines++;
+                }
+                if (nLines == 0 || (idx > 0 && src[idx - 1] == '\n'))
+                {
+                    if (nLines < 255)
+                    {
+                        lineStarts[nLines] = idx;
+                        lineLens[nLines] = 0;
+                        nLines++;
+                    }
+                }
+                int startLine = (nLines > maxRows) ? (nLines - maxRows) : 0;
+                int r;
+                for (r = 0; r < maxRows && (startLine + r) < nLines; r++)
+                {
+                    char lineBuf[128];
+                    int sOff = lineStarts[startLine + r];
+                    int lLen = lineLens[startLine + r];
+                    int outLen = 0, k;
+                    for (k = 0; k < lLen && outLen < 126; k++)
+                    {
+                        char ch = src[sOff + k];
+                        if (ch != '\r') lineBuf[outLen++] = ch;
+                    }
+                    lineBuf[outLen] = '\0';
+                    int ly = y1 + 6 + r * (FONT_ENGLISHHEIGHT + 2);
+                    if (outLen > 0)
+                        DrawText(pWin->jgWinId, x1 + 6, ly, RGB(15, 18, 24), RGB(255, 255, 255), lineBuf, outLen);
+                    // Draw blinking-style caret at end of last line when focused
+                    if (c->focused && (startLine + r) == (nLines - 1))
+                    {
+                        int cx = x1 + 6 + outLen * FONT_ENGLISHWIDTH;
+                        if (cx < x2 - 4)
+                            DrawRect(pWin->jgWinId, cx, ly, cx + 1, ly + FONT_ENGLISHHEIGHT - 1, RGB(0, 120, 215), TRUE);
+                    }
+                }
+            }
+            else
+            {
+                DrawText(pWin->jgWinId, x1 + 6, y1 + (c->h - FONT_ENGLISHHEIGHT) / 2,
+                         RGB(15, 18, 24), RGB(255, 255, 255), c->text, (int)strlen(c->text));
+            }
+        }
+        else if (c->ctrlType == 4) // LISTBOX
+        {
+            DrawRect(pWin->jgWinId, x1, y1, x2, y2, RGB(255, 255, 255), TRUE);
+            DrawRect(pWin->jgWinId, x1, y1, x2, y2, RGB(130, 140, 155), FALSE);
+            int rowH = 20;
+            int maxRows = (c->h - 4) / rowH;
+            int r;
+            for (r = 0; r < c->lbCount && r < maxRows; r++)
+            {
+                int ry1 = y1 + 2 + r * rowH;
+                int ry2 = ry1 + rowH - 1;
+                BOOL sel = (r == c->lbSelected);
+                COLOR bg = sel ? RGB(0, 120, 215) : RGB(255, 255, 255);
+                COLOR fg = sel ? RGB(255, 255, 255) : RGB(20, 24, 32);
+                DrawRect(pWin->jgWinId, x1 + 2, ry1, x2 - 2, ry2, bg, TRUE);
+                DrawText(pWin->jgWinId, x1 + 6, ry1 + 2, fg, bg, c->lbItems[r], (int)strlen(c->lbItems[r]));
+            }
+        }
+    }
+}
+
+// ============================================================================
+// GDI32.DLL Implementations (Full Offscreen Bitmap / Memory DC + Shapes)
+// ============================================================================
+static W32_HGDIOBJ WIN32_ABI w32_GetStockObject(int i)
+{
+    return (W32_HGDIOBJ)(H_STOCK_BASE + (QWORD)(i & 0xFF));
+}
+
+static W32_HBRUSH WIN32_ABI w32_CreateSolidBrush(W32_COLORREF color)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc) return NULL;
+    int i;
+    for (i = 0; i < WIN32_MAX_GDIOBJS; i++)
+    {
+        if (!pProc->gdiObjs[i].used)
+        {
+            pProc->gdiObjs[i].used = TRUE;
+            pProc->gdiObjs[i].objType = 1;
+            pProc->gdiObjs[i].colorRef = color;
+            return (W32_HBRUSH)(H_GDI_BASE + (QWORD)i);
+        }
+    }
+    return NULL;
+}
+
+static W32_HGDIOBJ WIN32_ABI w32_CreatePen(int iStyle, int cWidth, W32_COLORREF color)
+{
+    (void)iStyle;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc) return NULL;
+    int i;
+    for (i = 0; i < WIN32_MAX_GDIOBJS; i++)
+    {
+        if (!pProc->gdiObjs[i].used)
+        {
+            pProc->gdiObjs[i].used = TRUE;
+            pProc->gdiObjs[i].objType = 2;
+            pProc->gdiObjs[i].colorRef = color;
+            pProc->gdiObjs[i].penWidth = (cWidth > 0) ? cWidth : 1;
+            return (W32_HGDIOBJ)(H_GDI_BASE + (QWORD)i);
+        }
+    }
+    return NULL;
+}
+
+static W32_HGDIOBJ WIN32_ABI w32_CreateFontA(int h, int w, int esc, int ori, int wt,
+                                             DWORD it, DWORD ul, DWORD so, DWORD cs,
+                                             DWORD op, DWORD cp, DWORD q, DWORD paf, const char* face)
+{
+    (void)h;(void)w;(void)esc;(void)ori;(void)wt;(void)it;(void)ul;(void)so;
+    (void)cs;(void)op;(void)cp;(void)q;(void)paf;(void)face;
+    return (W32_HGDIOBJ)(H_STOCK_BASE + 16);
+}
+
+static W32_HDC WIN32_ABI w32_CreateCompatibleDC(W32_HDC hdc)
+{
+    (void)hdc;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc) return NULL;
+    int i;
+    for (i = 0; i < WIN32_MAX_DCS; i++)
+    {
+        if (!pProc->dcs[i].used)
+        {
+            MemSet(&pProc->dcs[i], 0, sizeof(WIN32_DC));
+            pProc->dcs[i].used = TRUE;
+            pProc->dcs[i].isMemDC = TRUE;
+            pProc->dcs[i].winIdx = -1;
+            pProc->dcs[i].bitmapIdx = -1;
+            pProc->dcs[i].textColor = 0x00000000;
+            pProc->dcs[i].bkColor = 0x00FFFFFF;
+            pProc->dcs[i].bkMode = W32_OPAQUE;
+            pProc->dcs[i].brushColor = 0x00FFFFFF;
+            pProc->dcs[i].penColor = 0x00000000;
+            pProc->dcs[i].penWidth = 1;
+            return (W32_HDC)(H_HDC_BASE + (QWORD)i);
+        }
+    }
+    return NULL;
+}
+
+static W32_BOOL WIN32_ABI w32_DeleteDC(W32_HDC hdc)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (pProc && dci >= 0) pProc->dcs[dci].used = FALSE;
+    return 1;
+}
+
+static W32_HBITMAP WIN32_ABI w32_CreateCompatibleBitmap(W32_HDC hdc, int cx, int cy)
+{
+    (void)hdc;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc || cx <= 0 || cy <= 0 || cx > 1920 || cy > 1200) return NULL;
+
+    int bi = -1, gi = -1, i;
+    for (i = 0; i < WIN32_MAX_BITMAPS; i++) if (!pProc->bitmaps[i].used) { bi = i; break; }
+    for (i = 0; i < WIN32_MAX_GDIOBJS; i++) if (!pProc->gdiObjs[i].used) { gi = i; break; }
+    if (bi < 0 || gi < 0) return NULL;
+
+    DWORD* px = (DWORD*)AllocateMemory((QWORD)cx * (QWORD)cy * 4ULL);
+    if (!px) return NULL;
+    MemSet(px, 0xFF, cx * cy * 4);
+
+    pProc->bitmaps[bi].used = TRUE;
+    pProc->bitmaps[bi].w = cx;
+    pProc->bitmaps[bi].h = cy;
+    pProc->bitmaps[bi].pixels = px;
+
+    pProc->gdiObjs[gi].used = TRUE;
+    pProc->gdiObjs[gi].objType = 3;
+    pProc->gdiObjs[gi].bitmapIdx = bi;
+    return (W32_HBITMAP)(H_GDI_BASE + (QWORD)gi);
+}
+
+static W32_HBITMAP WIN32_ABI w32_CreateDIBSection(W32_HDC hdc, const W32_BITMAPINFO* pbmi,
+                                                  W32_UINT usage, void** ppvBits,
+                                                  W32_HANDLE hSec, DWORD off)
+{
+    (void)usage; (void)hSec; (void)off;
+    if (!pbmi) return NULL;
+    int w = pbmi->bmiHeader.biWidth;
+    int h = pbmi->bmiHeader.biHeight;
+    if (h < 0) h = -h;
+    W32_HBITMAP hbm = w32_CreateCompatibleBitmap(hdc, w, h);
+    if (hbm && ppvBits)
+    {
+        WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+        int gi = (int)((QWORD)hbm - H_GDI_BASE);
+        *ppvBits = pProc->bitmaps[pProc->gdiObjs[gi].bitmapIdx].pixels;
+    }
+    return hbm;
+}
+
+static W32_HGDIOBJ WIN32_ABI w32_SelectObject(W32_HDC hdc, W32_HGDIOBJ hObj)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (!pProc || dci < 0 || !pProc->dcs[dci].used) return NULL;
+    WIN32_DC* dc = &pProc->dcs[dci];
+
+    QWORD v = (QWORD)hObj;
+    if (v >= H_STOCK_BASE && v < H_STOCK_BASE + 32)
+    {
+        int stock = (int)(v - H_STOCK_BASE);
+        if (stock == W32_WHITE_BRUSH)      { dc->brushColor = 0x00FFFFFF; dc->hasNullBrush = FALSE; }
+        else if (stock == W32_LTGRAY_BRUSH){ dc->brushColor = 0x00C0C0C0; dc->hasNullBrush = FALSE; }
+        else if (stock == W32_GRAY_BRUSH)  { dc->brushColor = 0x00808080; dc->hasNullBrush = FALSE; }
+        else if (stock == W32_DKGRAY_BRUSH){ dc->brushColor = 0x00404040; dc->hasNullBrush = FALSE; }
+        else if (stock == W32_BLACK_BRUSH) { dc->brushColor = 0x00000000; dc->hasNullBrush = FALSE; }
+        else if (stock == W32_NULL_BRUSH)  { dc->hasNullBrush = TRUE; }
+        else if (stock == W32_WHITE_PEN)   { dc->penColor = 0x00FFFFFF; dc->hasNullPen = FALSE; }
+        else if (stock == W32_BLACK_PEN)   { dc->penColor = 0x00000000; dc->hasNullPen = FALSE; }
+        return hObj;
+    }
+    if (v >= H_GDI_BASE && v < H_GDI_BASE + WIN32_MAX_GDIOBJS)
+    {
+        int gi = (int)(v - H_GDI_BASE);
+        if (pProc->gdiObjs[gi].used)
+        {
+            if (pProc->gdiObjs[gi].objType == 1)
+            {
+                dc->brushColor = pProc->gdiObjs[gi].colorRef;
+                dc->hasNullBrush = FALSE;
+            }
+            else if (pProc->gdiObjs[gi].objType == 2)
+            {
+                dc->penColor = pProc->gdiObjs[gi].colorRef;
+                dc->penWidth = pProc->gdiObjs[gi].penWidth;
+                dc->hasNullPen = FALSE;
+            }
+            else if (pProc->gdiObjs[gi].objType == 3)
+            {
+                dc->bitmapIdx = pProc->gdiObjs[gi].bitmapIdx;
+            }
+        }
+    }
+    return hObj;
+}
+
+static W32_BOOL WIN32_ABI w32_DeleteObject(W32_HGDIOBJ hObj)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    QWORD v = (QWORD)hObj;
+    if (pProc && v >= H_GDI_BASE && v < H_GDI_BASE + WIN32_MAX_GDIOBJS)
+    {
+        int gi = (int)(v - H_GDI_BASE);
+        if (pProc->gdiObjs[gi].used && pProc->gdiObjs[gi].objType == 3)
+        {
+            int bi = pProc->gdiObjs[gi].bitmapIdx;
+            if (bi >= 0 && bi < WIN32_MAX_BITMAPS && pProc->bitmaps[bi].used)
+            {
+                if (pProc->bitmaps[bi].pixels) FreeMemory(pProc->bitmaps[bi].pixels);
+                pProc->bitmaps[bi].pixels = NULL;
+                pProc->bitmaps[bi].used = FALSE;
+            }
+        }
+        pProc->gdiObjs[gi].used = FALSE;
+    }
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_BitBlt(W32_HDC hdcDst, int x, int y, int cx, int cy,
+                                     W32_HDC hdcSrc, int x1, int y1, DWORD rop)
+{
+    (void)rop;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dDst = hdc_to_idx(hdcDst);
+    int dSrc = hdc_to_idx(hdcSrc);
+    if (!pProc || dDst < 0 || dSrc < 0) return 0;
+    WIN32_DC* dst = &pProc->dcs[dDst];
+    WIN32_DC* src = &pProc->dcs[dSrc];
+    if (!src->isMemDC || src->bitmapIdx < 0) return 0;
+    WIN32_BITMAP* sbm = &pProc->bitmaps[src->bitmapIdx];
+    if (!sbm->used || !sbm->pixels) return 0;
+
+    if (!dst->isMemDC)
+    {
+        WIN32_WINDOW* pWin = &pProc->windows[dst->winIdx];
+        if (!pWin->used || pWin->jgWinId == WINDOW_INVALIDID) return 0;
+        if (x1 == 0 && y1 == 0 && cx == sbm->w && cy == sbm->h)
+        {
+            BitBlt(pWin->jgWinId, x, WINDOW_TITLEBAR_HEIGHT + y, (COLOR*)sbm->pixels, cx, cy);
+        }
+        else
+        {
+            int row, col;
+            for (row = 0; row < cy; row++)
+            {
+                int sy = y1 + row;
+                if (sy < 0 || sy >= sbm->h) continue;
+                for (col = 0; col < cx; col++)
+                {
+                    int sx = x1 + col;
+                    if (sx < 0 || sx >= sbm->w) continue;
+                    DrawPixel(pWin->jgWinId, x + col, WINDOW_TITLEBAR_HEIGHT + y + row, sbm->pixels[sy * sbm->w + sx]);
+                }
+            }
+        }
+        return 1;
+    }
+    else if (dst->bitmapIdx >= 0)
+    {
+        WIN32_BITMAP* dbm = &pProc->bitmaps[dst->bitmapIdx];
+        if (!dbm->used || !dbm->pixels) return 0;
+        int row, col;
+        for (row = 0; row < cy; row++)
+        {
+            int sy = y1 + row, dy = y + row;
+            if (sy < 0 || sy >= sbm->h || dy < 0 || dy >= dbm->h) continue;
+            for (col = 0; col < cx; col++)
+            {
+                int sx = x1 + col, dx = x + col;
+                if (sx < 0 || sx >= sbm->w || dx < 0 || dx >= dbm->w) continue;
+                dbm->pixels[dy * dbm->w + dx] = sbm->pixels[sy * sbm->w + sx];
+            }
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static W32_BOOL WIN32_ABI w32_StretchBlt(W32_HDC hdcDst, int dx, int dy, int dw, int dh,
+                                         W32_HDC hdcSrc, int sx, int sy, int sw, int sh, DWORD rop)
+{
+    (void)rop;
+    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return 0;
+    if (dw == sw && dh == sh) return w32_BitBlt(hdcDst, dx, dy, dw, dh, hdcSrc, sx, sy, rop);
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dDst = hdc_to_idx(hdcDst), dSrc = hdc_to_idx(hdcSrc);
+    if (!pProc || dDst < 0 || dSrc < 0) return 0;
+    WIN32_DC* dst = &pProc->dcs[dDst];
+    WIN32_DC* src = &pProc->dcs[dSrc];
+    if (!src->isMemDC || src->bitmapIdx < 0) return 0;
+    WIN32_BITMAP* sbm = &pProc->bitmaps[src->bitmapIdx];
+    int r, c;
+    for (r = 0; r < dh; r++)
+    {
+        int py = sy + (r * sh) / dh;
+        if (py < 0 || py >= sbm->h) continue;
+        for (c = 0; c < dw; c++)
+        {
+            int px = sx + (c * sw) / dw;
+            if (px < 0 || px >= sbm->w) continue;
+            dc_put_pixel(pProc, dst, dx + c, dy + r, sbm->pixels[py * sbm->w + px]);
+        }
+    }
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_PatBlt(W32_HDC hdc, int x, int y, int w, int h, DWORD rop)
+{
+    (void)rop;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (!pProc || dci < 0) return 0;
+    dc_fill_rect(pProc, &pProc->dcs[dci], x, y, x + w - 1, y + h - 1,
+                 Win32_ColorRefToJG(pProc->dcs[dci].brushColor));
+    return 1;
+}
+
+static W32_COLORREF WIN32_ABI w32_SetTextColor(W32_HDC hdc, W32_COLORREF color)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (!pProc || dci < 0) return 0;
+    W32_COLORREF prev = pProc->dcs[dci].textColor;
+    pProc->dcs[dci].textColor = color;
+    return prev;
+}
+
+static W32_COLORREF WIN32_ABI w32_SetBkColor(W32_HDC hdc, W32_COLORREF color)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (!pProc || dci < 0) return 0;
+    W32_COLORREF prev = pProc->dcs[dci].bkColor;
+    pProc->dcs[dci].bkColor = color;
+    return prev;
+}
+
+static int WIN32_ABI w32_SetBkMode(W32_HDC hdc, int mode)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (!pProc || dci < 0) return W32_OPAQUE;
+    int prev = pProc->dcs[dci].bkMode;
+    pProc->dcs[dci].bkMode = mode;
+    return prev;
+}
+
+static W32_BOOL WIN32_ABI w32_TextOutA(W32_HDC hdc, int x, int y, const char* lpStr, int c)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (!pProc || dci < 0 || !lpStr || c <= 0) return 0;
+    dc_draw_text(pProc, &pProc->dcs[dci], x, y, lpStr, c);
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_TextOutW(W32_HDC hdc, int x, int y, const W32_WCHAR* lpStr, int c)
+{
+    char buf[256];
+    int n = (c < 255) ? c : 255;
+    int i;
+    for (i = 0; i < n; i++) buf[i] = (char)(lpStr[i] & 0x7F);
+    buf[n] = '\0';
+    return w32_TextOutA(hdc, x, y, buf, n);
+}
+
+static W32_BOOL WIN32_ABI w32_GetTextExtentPoint32A(W32_HDC hdc, const char* lpStr, int c, W32_SIZE* psizl)
+{
+    (void)hdc;
+    if (!psizl) return 0;
+    int len = (c >= 0) ? c : (lpStr ? (int)strlen(lpStr) : 0);
+    psizl->cx = len * FONT_ENGLISHWIDTH;
+    psizl->cy = FONT_ENGLISHHEIGHT;
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_Rectangle(W32_HDC hdc, int left, int top, int right, int bottom)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (!pProc || dci < 0) return 0;
+    WIN32_DC* dc = &pProc->dcs[dci];
+    if (!dc->hasNullBrush)
+        dc_fill_rect(pProc, dc, left, top, right - 1, bottom - 1, Win32_ColorRefToJG(dc->brushColor));
+    if (!dc->hasNullPen)
+    {
+        COLOR pc = Win32_ColorRefToJG(dc->penColor);
+        dc_draw_line(pProc, dc, left, top, right - 1, top, pc, 1);
+        dc_draw_line(pProc, dc, right - 1, top, right - 1, bottom - 1, pc, 1);
+        dc_draw_line(pProc, dc, right - 1, bottom - 1, left, bottom - 1, pc, 1);
+        dc_draw_line(pProc, dc, left, bottom - 1, left, top, pc, 1);
+    }
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_RoundRect(W32_HDC hdc, int l, int t, int r, int b, int rw, int rh)
+{
+    (void)rw; (void)rh;
+    return w32_Rectangle(hdc, l, t, r, b);
+}
+
+static W32_BOOL WIN32_ABI w32_Ellipse(W32_HDC hdc, int left, int top, int right, int bottom)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (!pProc || dci < 0) return 0;
+    WIN32_DC* dc = &pProc->dcs[dci];
+    int cx = (left + right) / 2;
+    int cy = (top + bottom) / 2;
+    int rx = (right - left) / 2;
+    int ry = (bottom - top) / 2;
+    if (rx < 1) rx = 1;
+    if (ry < 1) ry = 1;
+    COLOR bc = Win32_ColorRefToJG(dc->brushColor);
+    COLOR pc = Win32_ColorRefToJG(dc->penColor);
+    int y, x;
+    long long rx2 = (long long)rx * rx;
+    long long ry2 = (long long)ry * ry;
+    long long lim = rx2 * ry2;
+    for (y = -ry; y <= ry; y++)
+    {
+        for (x = -rx; x <= rx; x++)
+        {
+            long long d = (long long)x * x * ry2 + (long long)y * y * rx2;
+            if (d <= lim)
+            {
+                if (!dc->hasNullBrush)
+                    dc_put_pixel(pProc, dc, cx + x, cy + y, bc);
+                if (!dc->hasNullPen && d >= (lim * 7) / 10)
+                    dc_put_pixel(pProc, dc, cx + x, cy + y, pc);
+            }
+        }
+    }
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_MoveToEx(W32_HDC hdc, int x, int y, W32_POINT* lpPrev)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (!pProc || dci < 0) return 0;
+    if (lpPrev) { lpPrev->x = pProc->dcs[dci].penX; lpPrev->y = pProc->dcs[dci].penY; }
+    pProc->dcs[dci].penX = x;
+    pProc->dcs[dci].penY = y;
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_LineTo(W32_HDC hdc, int x, int y)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (!pProc || dci < 0) return 0;
+    WIN32_DC* dc = &pProc->dcs[dci];
+    dc_draw_line(pProc, dc, dc->penX, dc->penY, x, y, Win32_ColorRefToJG(dc->penColor), dc->penWidth);
+    dc->penX = x;
+    dc->penY = y;
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_Polyline(W32_HDC hdc, const W32_POINT* apt, int cpt)
+{
+    if (!apt || cpt < 2) return 0;
+    w32_MoveToEx(hdc, apt[0].x, apt[0].y, NULL);
+    int i;
+    for (i = 1; i < cpt; i++) w32_LineTo(hdc, apt[i].x, apt[i].y);
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_Polygon(W32_HDC hdc, const W32_POINT* apt, int cpt)
+{
+    if (!apt || cpt < 3) return 0;
+    w32_Polyline(hdc, apt, cpt);
+    w32_LineTo(hdc, apt[0].x, apt[0].y);
+    return 1;
+}
+
+static W32_COLORREF WIN32_ABI w32_SetPixel(W32_HDC hdc, int x, int y, W32_COLORREF color)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (!pProc || dci < 0) return color;
+    dc_put_pixel(pProc, &pProc->dcs[dci], x, y, Win32_ColorRefToJG(color));
+    return color;
+}
+
+static W32_COLORREF WIN32_ABI w32_GetPixel(W32_HDC hdc, int x, int y)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (!pProc || dci < 0) return 0;
+    COLOR c = dc_get_pixel(pProc, &pProc->dcs[dci], x, y);
+    BYTE r = (BYTE)((c >> 16) & 0xFF), g = (BYTE)((c >> 8) & 0xFF), b = (BYTE)(c & 0xFF);
+    return (DWORD)r | ((DWORD)g << 8) | ((DWORD)b << 16);
+}
+
+// ============================================================================
+// USER32.DLL Implementations (Full Controls, Unicode *W, Capture, Keyboard)
+// ============================================================================
+static WORD WIN32_ABI w32_RegisterClassA(const W32_WNDCLASSA* lpWC)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc || !lpWC || !lpWC->lpszClassName) return 0;
+    int i;
+    for (i = 0; i < WIN32_MAX_CLASSES; i++)
+    {
+        if (!pProc->classes[i].used)
+        {
+            pProc->classes[i].used = TRUE;
+            g_strncpy(pProc->classes[i].className, lpWC->lpszClassName, 64);
+            pProc->classes[i].lpfnWndProc = lpWC->lpfnWndProc;
+            pProc->classes[i].hbrBackground = lpWC->hbrBackground;
+            return (WORD)(i + 1);
+        }
+    }
+    return 0;
+}
+
+static WORD WIN32_ABI w32_RegisterClassW(const W32_WNDCLASSW* lpWC)
+{
+    if (!lpWC || !lpWC->lpszClassName) return 0;
+    char cls[64];
+    Win32_WideToAscii(lpWC->lpszClassName, cls, sizeof(cls));
+    W32_WNDCLASSA a;
+    MemSet(&a, 0, sizeof(a));
+    a.style = lpWC->style; a.lpfnWndProc = lpWC->lpfnWndProc;
+    a.hInstance = lpWC->hInstance; a.hbrBackground = lpWC->hbrBackground;
+    a.lpszClassName = cls;
+    return w32_RegisterClassA(&a);
+}
+
+static WORD WIN32_ABI w32_RegisterClassExA(const W32_WNDCLASSEXA* lpWC)
+{
+    if (!lpWC) return 0;
+    W32_WNDCLASSA wc;
+    MemSet(&wc, 0, sizeof(wc));
+    wc.style = lpWC->style; wc.lpfnWndProc = lpWC->lpfnWndProc;
+    wc.hInstance = lpWC->hInstance; wc.hbrBackground = lpWC->hbrBackground;
+    wc.lpszClassName = lpWC->lpszClassName;
+    return w32_RegisterClassA(&wc);
+}
+
+static WORD WIN32_ABI w32_RegisterClassExW(const W32_WNDCLASSEXW* lpWC)
+{
+    if (!lpWC || !lpWC->lpszClassName) return 0;
+    char cls[64];
+    Win32_WideToAscii(lpWC->lpszClassName, cls, sizeof(cls));
+    W32_WNDCLASSA wc;
+    MemSet(&wc, 0, sizeof(wc));
+    wc.style = lpWC->style; wc.lpfnWndProc = lpWC->lpfnWndProc;
+    wc.hInstance = lpWC->hInstance; wc.hbrBackground = lpWC->hbrBackground;
+    wc.lpszClassName = cls;
+    return w32_RegisterClassA(&wc);
+}
+
+static W32_LRESULT WIN32_ABI w32_DefWindowProcA(W32_HWND hwnd, W32_UINT msg,
+                                                W32_WPARAM wParam, W32_LPARAM lParam);
+
+static W32_LRESULT invoke_wndproc(WIN32_PROCESS* pProc, W32_WNDPROC fn, W32_HWND hwnd,
+                                  W32_UINT msg, W32_WPARAM wParam, W32_LPARAM lParam)
+{
+    if (!fn) return 0;
+    if (pProc && pProc->isPE32 && fn != w32_DefWindowProcA)
+        return WoW64_CallWndProc32((DWORD)(QWORD)fn, hwnd, msg, wParam, lParam);
+    return fn(hwnd, msg, wParam, lParam);
+}
+
+static W32_LRESULT WIN32_ABI w32_DefWindowProcA(W32_HWND hwnd, W32_UINT msg,
+                                                W32_WPARAM wParam, W32_LPARAM lParam)
+{
+    (void)wParam; (void)lParam;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used) return 0;
+
+    if (msg == W32_WM_CLOSE)
+    {
+        WIN32_WINDOW* pWin = &pProc->windows[wi];
+        if (pWin->wndProc) invoke_wndproc(pProc, pWin->wndProc, hwnd, W32_WM_DESTROY, 0, 0);
+        if (!pWin->isChild && pWin->jgWinId != WINDOW_INVALIDID)
+        {
+            DeleteWindow(pWin->jgWinId);
+            pWin->jgWinId = WINDOW_INVALIDID;
+        }
+        pWin->used = FALSE;
+        return 0;
+    }
+    return 0;
+}
+
+static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpClassName,
+                                              const char* lpWindowName, DWORD dwStyle,
+                                              int x, int y, int w, int h,
+                                              W32_HWND hParent, W32_HMENU hMenu,
+                                              W32_HINSTANCE hInst, void* lpParam)
+{
+    (void)dwExStyle; (void)hInst; (void)lpParam;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc || !lpClassName) return NULL;
+
+    int wi = -1, i;
+    for (i = 0; i < WIN32_MAX_WINDOWS; i++) if (!pProc->windows[i].used) { wi = i; break; }
+    if (wi < 0) return NULL;
+
+    int ctrlType = 0;
+    if (g_stricmp(lpClassName, "BUTTON") == 0)       ctrlType = 1;
+    else if (g_stricmp(lpClassName, "STATIC") == 0)  ctrlType = 2;
+    else if (g_stricmp(lpClassName, "EDIT") == 0)    ctrlType = 3;
+    else if (g_stricmp(lpClassName, "LISTBOX") == 0) ctrlType = 4;
+
+    if (ctrlType != 0 && hParent != NULL)
+    {
+        int pi = hwnd_to_idx(hParent);
+        if (pi < 0 || !pProc->windows[pi].used) return NULL;
+
+        int ci = -1;
+        for (i = 0; i < WIN32_MAX_CONTROLS; i++) if (!pProc->controls[i].used) { ci = i; break; }
+        if (ci < 0) return NULL;
+
+        WIN32_CONTROL* c = &pProc->controls[ci];
+        MemSet(c, 0, sizeof(WIN32_CONTROL));
+        c->used = TRUE;
+        c->ctrlType = ctrlType;
+        c->ctrlId = (int)(QWORD)hMenu;
+        c->style = dwStyle;
+        c->x = x; c->y = y; c->w = w; c->h = h;
+        c->parentIdx = pi;
+        c->lbSelected = -1;
+        g_strncpy(c->text, lpWindowName ? lpWindowName : "", sizeof(c->text));
+
+        if (ctrlType == 3 && (dwStyle & W32_ES_MULTILINE))
+        {
+            c->multiText = (char*)AllocateMemory(WIN32_EDIT_MAX_BYTES);
+            if (c->multiText)
+            {
+                MemSet(c->multiText, 0, WIN32_EDIT_MAX_BYTES);
+                if (lpWindowName) g_strncpy(c->multiText, lpWindowName, WIN32_EDIT_MAX_BYTES);
+            }
+            c->focused = TRUE; // auto-focus primary multiline editor (like Notepad!)
+        }
+
+        WIN32_WINDOW* pW = &pProc->windows[wi];
+        MemSet(pW, 0, sizeof(WIN32_WINDOW));
+        pW->used = TRUE; pW->isChild = TRUE; pW->ctrlIdx = ci; pW->jgWinId = WINDOW_INVALIDID;
+        pProc->windows[pi].needsPaint = TRUE;
+        return idx_to_hwnd(wi);
+    }
+
+    W32_WNDPROC wndProc = w32_DefWindowProcA;
+    DWORD bgCol = 0x00F4F2F0;
+    for (i = 0; i < WIN32_MAX_CLASSES; i++)
+    {
+        if (pProc->classes[i].used && g_stricmp(pProc->classes[i].className, lpClassName) == 0)
+        {
+            if (pProc->classes[i].lpfnWndProc) wndProc = pProc->classes[i].lpfnWndProc;
+            bgCol = resolve_brush_color(pProc, pProc->classes[i].hbrBackground, bgCol);
+            break;
+        }
+    }
+
+    RECT stScreen;
+    GetScreenArea(&stScreen);
+    int sw = GetRectangleWidth(&stScreen), sh = GetRectangleHeight(&stScreen);
+    if (w == W32_CW_USEDEFAULT || w <= 0) w = 520;
+    if (h == W32_CW_USEDEFAULT || h <= 0) h = 380;
+    if (x == W32_CW_USEDEFAULT) x = (sw - w) / 2;
+    if (y == W32_CW_USEDEFAULT) y = (sh - h) / 2;
+    if (x < 10) x = 10;
+    if (y < 10) y = 10;
+
+    WIN32_WINDOW* pWin = &pProc->windows[wi];
+    MemSet(pWin, 0, sizeof(WIN32_WINDOW));
+    pWin->used = TRUE; pWin->isChild = FALSE; pWin->wndProc = wndProc;
+    pWin->x = x; pWin->y = y; pWin->w = w; pWin->h = h;
+    pWin->clientW = w - 4; pWin->clientH = h - WINDOW_TITLEBAR_HEIGHT - 2;
+    pWin->bgColor = bgCol;
+    pWin->style = dwStyle;
+    pWin->visible = (dwStyle & W32_WS_VISIBLE) ? TRUE : FALSE;
+    pWin->needsPaint = TRUE;
+    g_strncpy(pWin->title, lpWindowName ? lpWindowName : "Win32 Application", sizeof(pWin->title));
+
+    pWin->jgWinId = CreateWindow(x, y, w, h, WINDOW_FLAGS_DEFAULT, pWin->title);
+    if (pWin->jgWinId == WINDOW_INVALIDID) { pWin->used = FALSE; return NULL; }
+
+    DrawRect(pWin->jgWinId, 2, WINDOW_TITLEBAR_HEIGHT, w - 3, h - 3, Win32_ColorRefToJG(pWin->bgColor), TRUE);
+    W32_HWND hwnd = idx_to_hwnd(wi);
+    pProc->activeHwnd = hwnd;
+    if (pWin->wndProc) invoke_wndproc(pProc, pWin->wndProc, hwnd, W32_WM_CREATE, 0, 0);
+    Win32_DrawWindowControls(pProc, wi);
+    ShowWindow(pWin->jgWinId, TRUE);
+    return hwnd;
+}
+
+static W32_HWND WIN32_ABI w32_CreateWindowExW(DWORD ex, const W32_WCHAR* clsW, const W32_WCHAR* nameW,
+                                              DWORD style, int x, int y, int w, int h,
+                                              W32_HWND par, W32_HMENU menu, W32_HINSTANCE inst, void* param)
+{
+    char cls[64], name[128];
+    Win32_WideToAscii(clsW, cls, sizeof(cls));
+    Win32_WideToAscii(nameW, name, sizeof(name));
+    return w32_CreateWindowExA(ex, cls, name, style, x, y, w, h, par, menu, inst, param);
+}
+
+static W32_BOOL WIN32_ABI w32_ShowWindow(W32_HWND hwnd, int nCmdShow)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used) return 0;
+    WIN32_WINDOW* pWin = &pProc->windows[wi];
+    if (!pWin->isChild && pWin->jgWinId != WINDOW_INVALIDID)
+    {
+        pWin->visible = (nCmdShow != 0);
+        pWin->needsPaint = TRUE;
+        ShowWindow(pWin->jgWinId, pWin->visible);
+    }
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_UpdateWindow(W32_HWND hwnd)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used) return 0;
+    WIN32_WINDOW* pWin = &pProc->windows[wi];
+    if (!pWin->isChild && pWin->needsPaint && pWin->wndProc)
+    {
+        pWin->needsPaint = FALSE;
+        invoke_wndproc(pProc, pWin->wndProc, hwnd, W32_WM_PAINT, 0, 0);
+        Win32_DrawWindowControls(pProc, wi);
+        if (pWin->jgWinId != WINDOW_INVALIDID) UpdateScreenByID(pWin->jgWinId);
+    }
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_DestroyWindow(W32_HWND hwnd)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used) return 0;
+    WIN32_WINDOW* pWin = &pProc->windows[wi];
+    if (pWin->wndProc) invoke_wndproc(pProc, pWin->wndProc, hwnd, W32_WM_DESTROY, 0, 0);
+    if (!pWin->isChild && pWin->jgWinId != WINDOW_INVALIDID)
+    {
+        DeleteWindow(pWin->jgWinId);
+        pWin->jgWinId = WINDOW_INVALIDID;
+    }
+    pWin->used = FALSE;
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_SetWindowTextA(W32_HWND hwnd, const char* lpText)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used) return 0;
+    WIN32_WINDOW* pWin = &pProc->windows[wi];
+    if (pWin->isChild)
+    {
+        WIN32_CONTROL* c = &pProc->controls[pWin->ctrlIdx];
+        if (c->ctrlType == 3 && (c->style & W32_ES_MULTILINE) && c->multiText)
+            g_strncpy(c->multiText, lpText ? lpText : "", WIN32_EDIT_MAX_BYTES);
+        else
+            g_strncpy(c->text, lpText ? lpText : "", sizeof(c->text));
+        Win32_DrawWindowControls(pProc, c->parentIdx);
+        UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+    }
+    else
+    {
+        g_strncpy(pWin->title, lpText ? lpText : "", sizeof(pWin->title));
+        DrawWindowTitle(pWin->jgWinId, pWin->title, TRUE);
+        UpdateScreenByID(pWin->jgWinId);
+    }
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_SetWindowTextW(W32_HWND hwnd, const W32_WCHAR* lpText)
+{
+    char buf[256];
+    Win32_WideToAscii(lpText, buf, sizeof(buf));
+    return w32_SetWindowTextA(hwnd, buf);
+}
+
+static int WIN32_ABI w32_GetWindowTextA(W32_HWND hwnd, char* lpBuf, int nMax)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used || !lpBuf || nMax <= 0) return 0;
+    WIN32_WINDOW* pWin = &pProc->windows[wi];
+    const char* src;
+    if (pWin->isChild)
+    {
+        WIN32_CONTROL* c = &pProc->controls[pWin->ctrlIdx];
+        src = (c->ctrlType == 3 && (c->style & W32_ES_MULTILINE) && c->multiText) ? c->multiText : c->text;
+    }
+    else src = pWin->title;
+    g_strncpy(lpBuf, src, nMax);
+    return (int)strlen(lpBuf);
+}
+
+static int WIN32_ABI w32_GetWindowTextW(W32_HWND hwnd, W32_WCHAR* lpBuf, int nMax)
+{
+    char tmp[256];
+    int n = w32_GetWindowTextA(hwnd, tmp, sizeof(tmp));
+    Win32_AsciiToWide(tmp, lpBuf, nMax);
+    return (n < nMax) ? n : (nMax - 1);
+}
+
+static int WIN32_ABI w32_GetWindowTextLengthA(W32_HWND hwnd)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used) return 0;
+    WIN32_WINDOW* pWin = &pProc->windows[wi];
+    if (pWin->isChild)
+    {
+        WIN32_CONTROL* c = &pProc->controls[pWin->ctrlIdx];
+        const char* s = (c->ctrlType == 3 && (c->style & W32_ES_MULTILINE) && c->multiText) ? c->multiText : c->text;
+        return (int)strlen(s);
+    }
+    return (int)strlen(pWin->title);
+}
+
+static W32_HWND WIN32_ABI w32_GetDlgItem(W32_HWND hDlg, int nID)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int pi = hwnd_to_idx(hDlg);
+    if (!pProc || pi < 0) return NULL;
+    int i;
+    for (i = 0; i < WIN32_MAX_WINDOWS; i++)
+    {
+        if (pProc->windows[i].used && pProc->windows[i].isChild)
+        {
+            WIN32_CONTROL* c = &pProc->controls[pProc->windows[i].ctrlIdx];
+            if (c->parentIdx == pi && c->ctrlId == nID)
+                return idx_to_hwnd(i);
+        }
+    }
+    return NULL;
+}
+
+static W32_BOOL WIN32_ABI w32_SetDlgItemTextA(W32_HWND hDlg, int nID, const char* lpText)
+{
+    return w32_SetWindowTextA(w32_GetDlgItem(hDlg, nID), lpText);
+}
+
+static W32_UINT WIN32_ABI w32_GetDlgItemTextA(W32_HWND hDlg, int nID, char* lpBuf, int nMax)
+{
+    return (W32_UINT)w32_GetWindowTextA(w32_GetDlgItem(hDlg, nID), lpBuf, nMax);
+}
+
+static W32_BOOL WIN32_ABI w32_EnableWindow(W32_HWND hwnd, W32_BOOL bEnable)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used) return 0;
+    if (pProc->windows[wi].isChild)
+    {
+        WIN32_CONTROL* c = &pProc->controls[pProc->windows[wi].ctrlIdx];
+        c->disabled = !bEnable;
+        Win32_DrawWindowControls(pProc, c->parentIdx);
+        UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+    }
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_MoveWindow(W32_HWND hwnd, int x, int y, int w, int h, W32_BOOL bRepaint)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used) return 0;
+    WIN32_WINDOW* pWin = &pProc->windows[wi];
+    if (pWin->isChild)
+    {
+        WIN32_CONTROL* c = &pProc->controls[pWin->ctrlIdx];
+        c->x = x; c->y = y; c->w = w; c->h = h;
+        if (bRepaint)
+        {
+            Win32_DrawWindowControls(pProc, c->parentIdx);
+            UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+        }
+    }
+    else
+    {
+        pWin->x = x; pWin->y = y;
+        MoveWindow(pWin->jgWinId, x, y);
+    }
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_GetClientRect(W32_HWND hwnd, W32_RECT* lpRect)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used || !lpRect) return 0;
+    lpRect->left = 0; lpRect->top = 0;
+    lpRect->right = pProc->windows[wi].clientW;
+    lpRect->bottom = pProc->windows[wi].clientH;
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_GetWindowRect(W32_HWND hwnd, W32_RECT* lpRect)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used || !lpRect) return 0;
+    lpRect->left = pProc->windows[wi].x;
+    lpRect->top = pProc->windows[wi].y;
+    lpRect->right = pProc->windows[wi].x + pProc->windows[wi].w;
+    lpRect->bottom = pProc->windows[wi].y + pProc->windows[wi].h;
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_InvalidateRect(W32_HWND hwnd, const W32_RECT* lpRect, W32_BOOL bErase)
+{
+    (void)lpRect; (void)bErase;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (pProc && wi >= 0 && pProc->windows[wi].used)
+        pProc->windows[wi].needsPaint = TRUE;
+    return 1;
+}
+
+static W32_HWND WIN32_ABI w32_SetFocus(W32_HWND hwnd)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc) return NULL;
+    W32_HWND prev = pProc->focusHwnd;
+    pProc->focusHwnd = hwnd;
+    int wi = hwnd_to_idx(hwnd);
+    if (wi >= 0 && pProc->windows[wi].used && pProc->windows[wi].isChild)
+    {
+        int ci = pProc->windows[wi].ctrlIdx;
+        int pi = pProc->controls[ci].parentIdx;
+        int i;
+        for (i = 0; i < WIN32_MAX_CONTROLS; i++)
+            if (pProc->controls[i].used && pProc->controls[i].parentIdx == pi)
+                pProc->controls[i].focused = (i == ci);
+        Win32_DrawWindowControls(pProc, pi);
+        UpdateScreenByID(pProc->windows[pi].jgWinId);
+    }
+    return prev;
+}
+
+static W32_HWND WIN32_ABI w32_GetFocus(void)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    return pProc ? pProc->focusHwnd : NULL;
+}
+
+static W32_HWND WIN32_ABI w32_SetCapture(W32_HWND hwnd)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc) return NULL;
+    W32_HWND prev = pProc->captureHwnd;
+    pProc->captureHwnd = hwnd;
+    return prev;
+}
+
+static W32_BOOL WIN32_ABI w32_ReleaseCapture(void)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (pProc) pProc->captureHwnd = NULL;
+    return 1;
+}
+
+static short WIN32_ABI w32_GetAsyncKeyState(int vKey)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc || vKey < 0 || vKey >= 256) return 0;
+    return pProc->keyState[vKey] ? (short)0x8001 : 0;
+}
+
+static W32_HDC WIN32_ABI w32_GetDC(W32_HWND hwnd)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used) return NULL;
+    int i;
+    for (i = 0; i < WIN32_MAX_DCS; i++)
+    {
+        if (!pProc->dcs[i].used)
+        {
+            MemSet(&pProc->dcs[i], 0, sizeof(WIN32_DC));
+            pProc->dcs[i].used = TRUE;
+            pProc->dcs[i].isMemDC = FALSE;
+            pProc->dcs[i].winIdx = wi;
+            pProc->dcs[i].bitmapIdx = -1;
+            pProc->dcs[i].textColor = 0x00141820;
+            pProc->dcs[i].bkColor = pProc->windows[wi].bgColor;
+            pProc->dcs[i].bkMode = W32_OPAQUE;
+            pProc->dcs[i].brushColor = 0x00FFFFFF;
+            pProc->dcs[i].penColor = 0x00000000;
+            pProc->dcs[i].penWidth = 1;
+            return (W32_HDC)(H_HDC_BASE + (QWORD)i);
+        }
+    }
+    return NULL;
+}
+
+static int WIN32_ABI w32_ReleaseDC(W32_HWND hwnd, W32_HDC hdc)
+{
+    (void)hwnd;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (pProc && dci >= 0 && pProc->dcs[dci].used)
+    {
+        if (!pProc->dcs[dci].isMemDC)
+        {
+            int wi = pProc->dcs[dci].winIdx;
+            if (wi >= 0 && pProc->windows[wi].used && pProc->windows[wi].jgWinId != WINDOW_INVALIDID)
+                UpdateScreenByID(pProc->windows[wi].jgWinId);
+        }
+        pProc->dcs[dci].used = FALSE;
+    }
+    return 1;
+}
+
+static W32_HDC WIN32_ABI w32_BeginPaint(W32_HWND hwnd, W32_PAINTSTRUCT* lpPaint)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used || !lpPaint) return NULL;
+    WIN32_WINDOW* pWin = &pProc->windows[wi];
+    MemSet(lpPaint, 0, sizeof(W32_PAINTSTRUCT));
+    lpPaint->hdc = w32_GetDC(hwnd);
+    lpPaint->fErase = 1;
+    lpPaint->rcPaint.left = 0; lpPaint->rcPaint.top = 0;
+    lpPaint->rcPaint.right = pWin->clientW; lpPaint->rcPaint.bottom = pWin->clientH;
+    DrawRect(pWin->jgWinId, 2, WINDOW_TITLEBAR_HEIGHT, pWin->w - 3, pWin->h - 3,
+             Win32_ColorRefToJG(pWin->bgColor), TRUE);
+    return lpPaint->hdc;
+}
+
+static W32_BOOL WIN32_ABI w32_EndPaint(W32_HWND hwnd, const W32_PAINTSTRUCT* lpPaint)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (pProc && wi >= 0 && pProc->windows[wi].used)
+    {
+        Win32_DrawWindowControls(pProc, wi);
+        if (lpPaint && lpPaint->hdc) w32_ReleaseDC(hwnd, lpPaint->hdc);
+        else if (pProc->windows[wi].jgWinId != WINDOW_INVALIDID)
+            UpdateScreenByID(pProc->windows[wi].jgWinId);
+    }
+    return 1;
+}
+
+static int WIN32_ABI w32_FillRect(W32_HDC hdc, const W32_RECT* lprc, W32_HBRUSH hbr)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int dci = hdc_to_idx(hdc);
+    if (!pProc || dci < 0 || !lprc) return 0;
+    DWORD colRef = resolve_brush_color(pProc, hbr, pProc->dcs[dci].brushColor);
+    dc_fill_rect(pProc, &pProc->dcs[dci], lprc->left, lprc->top, lprc->right - 1, lprc->bottom - 1,
+                 Win32_ColorRefToJG(colRef));
+    return 1;
+}
+
+static int WIN32_ABI w32_DrawTextA(W32_HDC hdc, const char* lpStr, int cch,
+                                   W32_RECT* lprc, W32_UINT format)
+{
+    if (!lpStr || !lprc) return 0;
+    int len = (cch < 0) ? (int)strlen(lpStr) : cch;
+    int textW = len * FONT_ENGLISHWIDTH;
+    int x = lprc->left, y = lprc->top;
+    if (format & W32_DT_CENTER) x = lprc->left + ((lprc->right - lprc->left) - textW) / 2;
+    else if (format & W32_DT_RIGHT) x = lprc->right - textW;
+    if (format & W32_DT_VCENTER) y = lprc->top + ((lprc->bottom - lprc->top) - FONT_ENGLISHHEIGHT) / 2;
+    w32_TextOutA(hdc, x, y, lpStr, len);
+    return FONT_ENGLISHHEIGHT;
+}
+
+static int WIN32_ABI w32_DrawTextW(W32_HDC hdc, const W32_WCHAR* lpStr, int cch,
+                                   W32_RECT* lprc, W32_UINT format)
+{
+    char buf[256];
+    Win32_WideToAscii(lpStr, buf, sizeof(buf));
+    return w32_DrawTextA(hdc, buf, (cch < 0) ? -1 : cch, lprc, format);
+}
+
+static void WIN32_ABI w32_PostQuitMessage(int nExitCode)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc) return;
+    W32_MSG m;
+    MemSet(&m, 0, sizeof(m));
+    m.message = W32_WM_QUIT; m.wParam = (W32_WPARAM)nExitCode;
+    Win32_PostQueueMsg(pProc, &m);
+}
+
+static W32_BOOL WIN32_ABI w32_PostMessageA(W32_HWND hwnd, W32_UINT msg,
+                                           W32_WPARAM wParam, W32_LPARAM lParam)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc) return 0;
+    W32_MSG m;
+    MemSet(&m, 0, sizeof(m));
+    m.hwnd = hwnd; m.message = msg; m.wParam = wParam; m.lParam = lParam;
+    m.time = (DWORD)GetTickCount();
+    Win32_PostQueueMsg(pProc, &m);
+    return 1;
+}
+
+static W32_LRESULT WIN32_ABI w32_SendMessageA(W32_HWND hwnd, W32_UINT msg,
+                                              W32_WPARAM wParam, W32_LPARAM lParam)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int wi = hwnd_to_idx(hwnd);
+    if (!pProc || wi < 0 || !pProc->windows[wi].used) return 0;
+    WIN32_WINDOW* pWin = &pProc->windows[wi];
+
+    // Handle standard control messages directly (EDIT / LISTBOX)
+    if (pWin->isChild)
+    {
+        WIN32_CONTROL* c = &pProc->controls[pWin->ctrlIdx];
+        if (msg == W32_WM_SETTEXT) return w32_SetWindowTextA(hwnd, (const char*)lParam);
+        if (msg == W32_WM_GETTEXT) return w32_GetWindowTextA(hwnd, (char*)lParam, (int)wParam);
+        if (msg == W32_WM_GETTEXTLENGTH) return w32_GetWindowTextLengthA(hwnd);
+        if (c->ctrlType == 4) // LISTBOX
+        {
+            if (msg == W32_LB_ADDSTRING && lParam && c->lbCount < WIN32_MAX_LB_ITEMS)
+            {
+                g_strncpy(c->lbItems[c->lbCount], (const char*)lParam, 64);
+                int idx = c->lbCount++;
+                Win32_DrawWindowControls(pProc, c->parentIdx);
+                UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+                return idx;
+            }
+            if (msg == W32_LB_RESETCONTENT)
+            {
+                c->lbCount = 0; c->lbSelected = -1;
+                Win32_DrawWindowControls(pProc, c->parentIdx);
+                UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+                return 0;
+            }
+            if (msg == W32_LB_GETCURSEL) return c->lbSelected;
+            if (msg == W32_LB_SETCURSEL)
+            {
+                int idx = (int)wParam;
+                c->lbSelected = (idx >= 0 && idx < c->lbCount) ? idx : -1;
+                Win32_DrawWindowControls(pProc, c->parentIdx);
+                UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+                return c->lbSelected;
+            }
+            if (msg == W32_LB_GETCOUNT) return c->lbCount;
+            if (msg == W32_LB_GETTEXT && lParam)
+            {
+                int idx = (int)wParam;
+                if (idx >= 0 && idx < c->lbCount)
+                {
+                    strcpy((char*)lParam, c->lbItems[idx]);
+                    return (W32_LRESULT)strlen(c->lbItems[idx]);
+                }
+                return -1;
+            }
+        }
+        return 0;
+    }
+
+    if (pWin->wndProc) return invoke_wndproc(pProc, pWin->wndProc, hwnd, msg, wParam, lParam);
+    return 0;
+}
+
+static QWORD WIN32_ABI w32_SetTimer(W32_HWND hwnd, QWORD nIDEvent, W32_UINT uElapse, void* lpTimerFunc)
+{
+    (void)lpTimerFunc;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc) return 0;
+    int i;
+    for (i = 0; i < WIN32_MAX_TIMERS; i++)
+    {
+        if (!pProc->timers[i].used || (pProc->timers[i].hwnd == hwnd && pProc->timers[i].idEvent == nIDEvent))
+        {
+            pProc->timers[i].used = TRUE;
+            pProc->timers[i].hwnd = hwnd;
+            pProc->timers[i].idEvent = nIDEvent ? nIDEvent : (QWORD)(i + 1);
+            pProc->timers[i].elapseMs = uElapse ? uElapse : 20;
+            pProc->timers[i].lastTick = GetTickCount();
+            return pProc->timers[i].idEvent;
+        }
+    }
+    return 0;
+}
+
+static W32_BOOL WIN32_ABI w32_KillTimer(W32_HWND hwnd, QWORD nIDEvent)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc) return 0;
+    int i;
+    for (i = 0; i < WIN32_MAX_TIMERS; i++)
+    {
+        if (pProc->timers[i].used && pProc->timers[i].hwnd == hwnd && pProc->timers[i].idEvent == nIDEvent)
+        {
+            pProc->timers[i].used = FALSE;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemove)
+{
+    if (Win32_PeekQueueMsg(pProc, outMsg, bRemove))
+        return TRUE;
+
+    QWORD now = GetTickCount();
+    int i;
+    for (i = 0; i < WIN32_MAX_TIMERS; i++)
+    {
+        if (pProc->timers[i].used && (now - pProc->timers[i].lastTick) >= pProc->timers[i].elapseMs)
+        {
+            if (bRemove) pProc->timers[i].lastTick = now;
+            MemSet(outMsg, 0, sizeof(W32_MSG));
+            outMsg->hwnd = pProc->timers[i].hwnd;
+            outMsg->message = W32_WM_TIMER;
+            outMsg->wParam = pProc->timers[i].idEvent;
+            outMsg->time = (DWORD)now;
+            return TRUE;
+        }
+    }
+
+    for (i = 0; i < WIN32_MAX_WINDOWS; i++)
+    {
+        WIN32_WINDOW* pWin = &pProc->windows[i];
+        if (!pWin->used || pWin->isChild || pWin->jgWinId == WINDOW_INVALIDID)
+            continue;
+
+        EVENT ev;
+        if (ReceiveEventFromWindowQueue(pWin->jgWinId, &ev))
+        {
+            MemSet(outMsg, 0, sizeof(W32_MSG));
+            outMsg->hwnd = idx_to_hwnd(i);
+            outMsg->time = (DWORD)now;
+
+            if (ev.qwType == EVENT_WINDOW_CLOSE)
+            {
+                outMsg->message = W32_WM_CLOSE;
+                return TRUE;
+            }
+            else if (ev.qwType == EVENT_MOUSE_LBUTTONDOWN || ev.qwType == EVENT_MOUSE_LBUTTONUP ||
+                     ev.qwType == EVENT_MOUSE_RBUTTONDOWN || ev.qwType == EVENT_MOUSE_RBUTTONUP ||
+                     ev.qwType == EVENT_MOUSE_MOVE)
+            {
+                int cx = ev.stMouseEvent.stPoint.iX - 2;
+                int cy = ev.stMouseEvent.stPoint.iY - WINDOW_TITLEBAR_HEIGHT;
+                if (cx < 0) cx = 0;
+                if (cy < 0) cy = 0;
+                pProc->cursorX = pWin->x + 2 + cx;
+                pProc->cursorY = pWin->y + WINDOW_TITLEBAR_HEIGHT + cy;
+                BYTE bstat = ev.stMouseEvent.bButtonStatus;
+                pProc->keyState[W32_VK_LBUTTON] = (bstat & 1) ? 1 : 0;
+                pProc->keyState[W32_VK_RBUTTON] = (bstat & 2) ? 1 : 0;
+                W32_WPARAM mk = 0;
+                if (bstat & 1) mk |= W32_MK_LBUTTON;
+                if (bstat & 2) mk |= W32_MK_RBUTTON;
+                if (pProc->keyState[W32_VK_SHIFT])   mk |= W32_MK_SHIFT;
+                if (pProc->keyState[W32_VK_CONTROL]) mk |= W32_MK_CONTROL;
+                outMsg->lParam = (W32_LPARAM)(((cy & 0xFFFF) << 16) | (cx & 0xFFFF));
+                outMsg->wParam = mk;
+                outMsg->pt.x = cx; outMsg->pt.y = cy;
+
+                if (ev.qwType == EVENT_MOUSE_LBUTTONDOWN || ev.qwType == EVENT_MOUSE_LBUTTONUP)
+                {
+                    int ci;
+                    for (ci = 0; ci < WIN32_MAX_CONTROLS; ci++)
+                    {
+                        WIN32_CONTROL* c = &pProc->controls[ci];
+                        if (!c->used || c->parentIdx != i || c->disabled) continue;
+                        BOOL inside = (cx >= c->x && cx < c->x + c->w && cy >= c->y && cy < c->y + c->h);
+                        if (c->ctrlType == 1) // BUTTON
+                        {
+                            if (ev.qwType == EVENT_MOUSE_LBUTTONDOWN && inside)
+                            {
+                                c->pressed = TRUE;
+                                Win32_DrawWindowControls(pProc, i);
+                                UpdateScreenByID(pWin->jgWinId);
+                            }
+                            else if (ev.qwType == EVENT_MOUSE_LBUTTONUP && c->pressed)
+                            {
+                                c->pressed = FALSE;
+                                Win32_DrawWindowControls(pProc, i);
+                                UpdateScreenByID(pWin->jgWinId);
+                                if (inside)
+                                {
+                                    outMsg->message = W32_WM_COMMAND;
+                                    outMsg->wParam = (W32_WPARAM)(c->ctrlId & 0xFFFF);
+                                    return TRUE;
+                                }
+                            }
+                        }
+                        else if (c->ctrlType == 3 && ev.qwType == EVENT_MOUSE_LBUTTONDOWN)
+                        {
+                            c->focused = inside;
+                            Win32_DrawWindowControls(pProc, i);
+                            UpdateScreenByID(pWin->jgWinId);
+                        }
+                        else if (c->ctrlType == 4 && ev.qwType == EVENT_MOUSE_LBUTTONDOWN && inside)
+                        {
+                            int row = (cy - c->y - 2) / 20;
+                            if (row >= 0 && row < c->lbCount)
+                            {
+                                c->lbSelected = row;
+                                Win32_DrawWindowControls(pProc, i);
+                                UpdateScreenByID(pWin->jgWinId);
+                                outMsg->message = W32_WM_COMMAND;
+                                outMsg->wParam = (W32_WPARAM)((1 << 16) | (c->ctrlId & 0xFFFF)); // LBN_SELCHANGE
+                                return TRUE;
+                            }
+                        }
+                    }
+                }
+
+                if (ev.qwType == EVENT_MOUSE_LBUTTONDOWN) outMsg->message = W32_WM_LBUTTONDOWN;
+                else if (ev.qwType == EVENT_MOUSE_LBUTTONUP) outMsg->message = W32_WM_LBUTTONUP;
+                else if (ev.qwType == EVENT_MOUSE_RBUTTONDOWN) outMsg->message = W32_WM_RBUTTONDOWN;
+                else if (ev.qwType == EVENT_MOUSE_RBUTTONUP) outMsg->message = W32_WM_RBUTTONUP;
+                else outMsg->message = W32_WM_MOUSEMOVE;
+                return TRUE;
+            }
+            else if (ev.qwType == EVENT_KEY_DOWN || ev.qwType == EVENT_KEY_UP)
+            {
+                BYTE ch = ev.stKeyEvent.bASCIICode;
+                BYTE vk = jg_key_to_vk(ch);
+                pProc->keyState[vk] = (ev.qwType == EVENT_KEY_DOWN) ? 1 : 0;
+
+                if (ev.qwType == EVENT_KEY_DOWN)
+                {
+                    int ci;
+                    for (ci = 0; ci < WIN32_MAX_CONTROLS; ci++)
+                    {
+                        WIN32_CONTROL* c = &pProc->controls[ci];
+                        if (c->used && c->parentIdx == i && c->ctrlType == 3 && c->focused && !(c->style & W32_ES_READONLY))
+                        {
+                            BOOL isMulti = (c->style & W32_ES_MULTILINE) && c->multiText;
+                            char* buf = isMulti ? c->multiText : c->text;
+                            int cap = isMulti ? (WIN32_EDIT_MAX_BYTES - 1) : ((int)sizeof(c->text) - 1);
+                            int len = (int)strlen(buf);
+                            if (ch == KEY_BACKSPACE && len > 0)
+                            {
+                                buf[len - 1] = '\0';
+                            }
+                            else if (ch == KEY_ENTER && isMulti && len < cap)
+                            {
+                                buf[len] = '\n'; buf[len + 1] = '\0';
+                            }
+                            else if (ch == KEY_TAB && isMulti && len + 4 < cap)
+                            {
+                                buf[len] = ' '; buf[len+1] = ' '; buf[len+2] = ' '; buf[len+3] = ' '; buf[len+4] = '\0';
+                            }
+                            else if (ch >= 0x20 && ch < 0x7F && len < cap)
+                            {
+                                buf[len] = (char)ch; buf[len + 1] = '\0';
+                            }
+                            Win32_DrawWindowControls(pProc, i);
+                            UpdateScreenByID(pWin->jgWinId);
+                            break;
+                        }
+                    }
+                    outMsg->message = W32_WM_KEYDOWN;
+                    outMsg->wParam = (W32_WPARAM)vk;
+                    if (ch >= 0x20 && ch < 0x7F)
+                    {
+                        W32_MSG cm = *outMsg;
+                        cm.message = W32_WM_CHAR;
+                        cm.wParam = (W32_WPARAM)ch;
+                        Win32_PostQueueMsg(pProc, &cm);
+                    }
+                }
+                else
+                {
+                    outMsg->message = W32_WM_KEYUP;
+                    outMsg->wParam = (W32_WPARAM)vk;
+                }
+                return TRUE;
+            }
+        }
+
+        if (pWin->needsPaint)
+        {
+            if (bRemove) pWin->needsPaint = FALSE;
+            MemSet(outMsg, 0, sizeof(W32_MSG));
+            outMsg->hwnd = idx_to_hwnd(i);
+            outMsg->message = W32_WM_PAINT;
+            outMsg->time = (DWORD)now;
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static W32_BOOL WIN32_ABI w32_GetMessageA(W32_MSG* lpMsg, W32_HWND hwnd, W32_UINT minF, W32_UINT maxF)
+{
+    (void)hwnd; (void)minF; (void)maxF;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc || !lpMsg) return 0;
+    while (1)
+    {
+        if (w32_poll_jg_events(pProc, lpMsg, TRUE))
+            return (lpMsg->message == W32_WM_QUIT) ? 0 : 1;
+        Sleep(4);
+    }
+}
+
+static W32_BOOL WIN32_ABI w32_PeekMessageA(W32_MSG* lpMsg, W32_HWND hwnd, W32_UINT minF,
+                                           W32_UINT maxF, W32_UINT wRemove)
+{
+    (void)hwnd; (void)minF; (void)maxF;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc || !lpMsg) return 0;
+    return w32_poll_jg_events(pProc, lpMsg, (wRemove & 1) ? TRUE : FALSE) ? 1 : 0;
+}
+
+static W32_BOOL WIN32_ABI w32_TranslateMessage(const W32_MSG* lpMsg) { (void)lpMsg; return 1; }
+
+static W32_LRESULT WIN32_ABI w32_DispatchMessageA(const W32_MSG* lpMsg)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc || !lpMsg) return 0;
+    int wi = hwnd_to_idx(lpMsg->hwnd);
+    if (wi < 0 || !pProc->windows[wi].used) return 0;
+    WIN32_WINDOW* pWin = &pProc->windows[wi];
+    if (pWin->wndProc) return invoke_wndproc(pProc, pWin->wndProc, lpMsg->hwnd, lpMsg->message, lpMsg->wParam, lpMsg->lParam);
+    return w32_DefWindowProcA(lpMsg->hwnd, lpMsg->message, lpMsg->wParam, lpMsg->lParam);
+}
+
+static int WIN32_ABI w32_MessageBoxA(W32_HWND hwnd, const char* lpText,
+                                     const char* lpCaption, W32_UINT uType)
+{
+    (void)hwnd;
+    const char* title = lpCaption ? lpCaption : "Message";
+    const char* text = lpText ? lpText : "";
+
+    int winW = 420, winH = 175;
+    RECT stScreen;
+    GetScreenArea(&stScreen);
+    int x = (GetRectangleWidth(&stScreen) - winW) / 2;
+    int y = (GetRectangleHeight(&stScreen) - winH) / 2;
+
+    QWORD wid = CreateWindow(x, y, winW, winH, WINDOW_FLAGS_DEFAULT, title);
+    if (wid == WINDOW_INVALIDID) return W32_IDOK;
+
+    DrawRect(wid, 2, WINDOW_TITLEBAR_HEIGHT, winW - 3, winH - 3, RGB(246, 248, 252), TRUE);
+    DrawRect(wid, 2, winH - 48, winW - 3, winH - 3, RGB(232, 236, 242), TRUE);
+    DrawLine(wid, 2, winH - 48, winW - 3, winH - 48, RGB(200, 208, 220));
+    DrawCircle(wid, 36, WINDOW_TITLEBAR_HEIGHT + 38, 16, RGB(0, 120, 215), TRUE);
+    DrawText(wid, 32, WINDOW_TITLEBAR_HEIGHT + 30, RGB(255, 255, 255), RGB(0, 120, 215), "i", 1);
+
+    int line = 0;
+    const char* p = text;
+    while (*p && line < 4)
+    {
+        char lbuf[48]; int n = 0;
+        while (*p && *p != '\n' && n < 42) lbuf[n++] = *p++;
+        if (*p == '\n') p++;
+        lbuf[n] = '\0';
+        DrawText(wid, 66, WINDOW_TITLEBAR_HEIGHT + 20 + line * 18,
+                 RGB(20, 24, 32), RGB(246, 248, 252), lbuf, n);
+        line++;
+    }
+
+    W32_UINT btnType = uType & 0x0F;
+    RECT rBtn1, rBtn2;
+    BOOL hasBtn2 = FALSE;
+    int ret1 = W32_IDOK, ret2 = W32_IDCANCEL;
+    if (btnType == W32_MB_YESNO || btnType == W32_MB_YESNOCANCEL)
+    {
+        SetRectangleData(winW - 196, winH - 38, winW - 110, winH - 12, &rBtn1);
+        SetRectangleData(winW - 100, winH - 38, winW - 14,  winH - 12, &rBtn2);
+        DrawButton(wid, &rBtn1, RGB(0, 120, 215), "Yes", RGB(255, 255, 255));
+        DrawButton(wid, &rBtn2, RGB(220, 226, 236), "No", RGB(20, 24, 32));
+        hasBtn2 = TRUE; ret1 = W32_IDYES; ret2 = W32_IDNO;
+    }
+    else if (btnType == W32_MB_OKCANCEL)
+    {
+        SetRectangleData(winW - 196, winH - 38, winW - 110, winH - 12, &rBtn1);
+        SetRectangleData(winW - 100, winH - 38, winW - 14,  winH - 12, &rBtn2);
+        DrawButton(wid, &rBtn1, RGB(0, 120, 215), "OK", RGB(255, 255, 255));
+        DrawButton(wid, &rBtn2, RGB(220, 226, 236), "Cancel", RGB(20, 24, 32));
+        hasBtn2 = TRUE; ret1 = W32_IDOK; ret2 = W32_IDCANCEL;
+    }
+    else
+    {
+        SetRectangleData(winW - 110, winH - 38, winW - 16, winH - 12, &rBtn1);
+        DrawButton(wid, &rBtn1, RGB(0, 120, 215), "OK", RGB(255, 255, 255));
+    }
+    ShowWindow(wid, TRUE);
+
+    int result = ret1;
+    EVENT ev;
+    while (1)
+    {
+        if (!ReceiveEventFromWindowQueue(wid, &ev)) { Sleep(8); continue; }
+        if (ev.qwType == EVENT_WINDOW_CLOSE) { result = hasBtn2 ? ret2 : ret1; break; }
+        if (ev.qwType == EVENT_KEY_DOWN)
+        {
+            if (ev.stKeyEvent.bASCIICode == KEY_ENTER || ev.stKeyEvent.bASCIICode == ' ') { result = ret1; break; }
+            if (ev.stKeyEvent.bASCIICode == KEY_ESC) { result = hasBtn2 ? ret2 : ret1; break; }
+        }
+        if (ev.qwType == EVENT_MOUSE_LBUTTONDOWN)
+        {
+            if (IsInRectangle(&rBtn1, ev.stMouseEvent.stPoint.iX, ev.stMouseEvent.stPoint.iY)) { result = ret1; break; }
+            if (hasBtn2 && IsInRectangle(&rBtn2, ev.stMouseEvent.stPoint.iX, ev.stMouseEvent.stPoint.iY)) { result = ret2; break; }
+        }
+    }
+    DeleteWindow(wid);
+    return result;
+}
+
+static int WIN32_ABI w32_MessageBoxW(W32_HWND hwnd, const W32_WCHAR* txtW, const W32_WCHAR* capW, W32_UINT type)
+{
+    char txt[256], cap[128];
+    Win32_WideToAscii(txtW, txt, sizeof(txt));
+    Win32_WideToAscii(capW, cap, sizeof(cap));
+    return w32_MessageBoxA(hwnd, txt, cap, type);
+}
+
+static int WIN32_ABI w32_GetSystemMetrics(int nIndex)
+{
+    RECT r; GetScreenArea(&r);
+    if (nIndex == 0) return GetRectangleWidth(&r);
+    if (nIndex == 1) return GetRectangleHeight(&r);
+    return 0;
+}
+
+static W32_HCURSOR WIN32_ABI w32_LoadCursorA(W32_HINSTANCE h, const char* name) { (void)h; (void)name; return (W32_HCURSOR)1; }
+static W32_HICON   WIN32_ABI w32_LoadIconA(W32_HINSTANCE h, const char* name)   { (void)h; (void)name; return (W32_HICON)1; }
+static W32_BOOL    WIN32_ABI w32_MessageBeep(W32_UINT u) { (void)u; return 1; }
+
+// ============================================================================
+// COMDLG32.DLL — Interactive VFS File Open / Save Dialogs!
+// ============================================================================
+static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
+{
+    if (!ofn || !ofn->lpstrFile || ofn->nMaxFile < 16) return 0;
+
+    int winW = 460, winH = 340;
+    RECT scr; GetScreenArea(&scr);
+    int wx = (GetRectangleWidth(&scr) - winW) / 2;
+    int wy = (GetRectangleHeight(&scr) - winH) / 2;
+
+    const char* title = (ofn->lpstrTitle && ofn->lpstrTitle[0])
+        ? ofn->lpstrTitle : (isSave ? "Save File (Win32 ComDlg)" : "Open File (Win32 ComDlg)");
+    QWORD wid = CreateWindow(wx, wy, winW, winH, WINDOW_FLAGS_DEFAULT, title);
+    if (wid == WINDOW_INVALIDID) return 0;
+
+    char curDir[256];
+    if (ofn->lpstrInitialDir && ofn->lpstrInitialDir[0])
+        Win32_NormalizePath(ofn->lpstrInitialDir, curDir, sizeof(curDir));
+    else
+        strcpy(curDir, "C:/");
+    int dlen = (int)strlen(curDir);
+    if (dlen > 0 && curDir[dlen - 1] != '/') { curDir[dlen] = '/'; curDir[dlen + 1] = '\0'; }
+
+    char fileName[128];
+    if (ofn->lpstrFile[0])
+        g_strncpy(fileName, ofn->lpstrFile, sizeof(fileName));
+    else
+        strcpy(fileName, isSave ? "C:/untitled.txt" : "");
+
+    VFS_DIRENTRY* ents = (VFS_DIRENTRY*)AllocateMemory(sizeof(VFS_DIRENTRY) * 64);
+    int entCount = ents ? VFS_ListDir(curDir, ents, 64) : 0;
+    int selIdx = -1;
+
+    RECT rBtnC, rBtnD, rList, rEdit, rOk, rCancel;
+    SetRectangleData(14, WINDOW_TITLEBAR_HEIGHT + 8, 94, WINDOW_TITLEBAR_HEIGHT + 30, &rBtnC);
+    SetRectangleData(102, WINDOW_TITLEBAR_HEIGHT + 8, 182, WINDOW_TITLEBAR_HEIGHT + 30, &rBtnD);
+    SetRectangleData(14, WINDOW_TITLEBAR_HEIGHT + 38, winW - 14, winH - 90, &rList);
+    SetRectangleData(68, winH - 78, winW - 14, winH - 52, &rEdit);
+    SetRectangleData(winW - 196, winH - 40, winW - 110, winH - 12, &rOk);
+    SetRectangleData(winW - 100, winH - 40, winW - 14,  winH - 12, &rCancel);
+
+    W32_BOOL accepted = 0;
+    BOOL needRedraw = TRUE;
+    EVENT ev;
+    while (1)
+    {
+        if (needRedraw)
+        {
+            needRedraw = FALSE;
+            DrawRect(wid, 2, WINDOW_TITLEBAR_HEIGHT, winW - 3, winH - 3, RGB(242, 245, 250), TRUE);
+            DrawButton(wid, &rBtnC, RGB(218, 228, 242), "C: NTFS", RGB(18, 24, 34));
+            DrawButton(wid, &rBtnD, RGB(218, 228, 242), "D: FAT32", RGB(18, 24, 34));
+            DrawText(wid, 194, WINDOW_TITLEBAR_HEIGHT + 12, RGB(40, 56, 80), RGB(242, 245, 250), curDir, (int)strlen(curDir));
+
+            DrawRect(wid, rList.iX1, rList.iY1, rList.iX2, rList.iY2, RGB(255, 255, 255), TRUE);
+            DrawRect(wid, rList.iX1, rList.iY1, rList.iX2, rList.iY2, RGB(150, 160, 175), FALSE);
+            int maxRows = (rList.iY2 - rList.iY1 - 4) / 20;
+            int r;
+            for (r = 0; r < entCount && r < maxRows; r++)
+            {
+                int ry = rList.iY1 + 2 + r * 20;
+                BOOL sel = (r == selIdx);
+                COLOR bg = sel ? RGB(0, 120, 215) : RGB(255, 255, 255);
+                COLOR fg = sel ? RGB(255, 255, 255) : (ents[r].isDir ? RGB(18, 92, 180) : RGB(20, 24, 32));
+                DrawRect(wid, rList.iX1 + 2, ry, rList.iX2 - 2, ry + 19, bg, TRUE);
+                char rowTxt[80];
+                if (ents[r].isDir) SPrintf(rowTxt, "[DIR] %s", ents[r].name);
+                else SPrintf(rowTxt, "%s (%d B)", ents[r].name, (int)ents[r].size);
+                DrawText(wid, rList.iX1 + 8, ry + 2, fg, bg, rowTxt, (int)strlen(rowTxt));
+            }
+
+            DrawText(wid, 14, winH - 72, RGB(20, 26, 36), RGB(242, 245, 250), "File:", 5);
+            DrawRect(wid, rEdit.iX1, rEdit.iY1, rEdit.iX2, rEdit.iY2, RGB(255, 255, 255), TRUE);
+            DrawRect(wid, rEdit.iX1, rEdit.iY1, rEdit.iX2, rEdit.iY2, RGB(0, 120, 215), FALSE);
+            DrawText(wid, rEdit.iX1 + 6, rEdit.iY1 + 5, RGB(15, 18, 24), RGB(255, 255, 255), fileName, (int)strlen(fileName));
+
+            DrawButton(wid, &rOk, RGB(0, 120, 215), isSave ? "Save" : "Open", RGB(255, 255, 255));
+            DrawButton(wid, &rCancel, RGB(220, 226, 236), "Cancel", RGB(20, 24, 32));
+            ShowWindow(wid, TRUE);
+        }
+
+        if (!ReceiveEventFromWindowQueue(wid, &ev)) { Sleep(8); continue; }
+        if (ev.qwType == EVENT_WINDOW_CLOSE) break;
+        if (ev.qwType == EVENT_KEY_DOWN)
+        {
+            BYTE ch = ev.stKeyEvent.bASCIICode;
+            if (ch == KEY_ESC) break;
+            if (ch == KEY_ENTER && fileName[0]) { accepted = 1; break; }
+            int len = (int)strlen(fileName);
+            if (ch == KEY_BACKSPACE && len > 0) { fileName[len - 1] = '\0'; needRedraw = TRUE; }
+            else if (ch >= 0x20 && ch < 0x7F && len < 120) { fileName[len] = (char)ch; fileName[len + 1] = '\0'; needRedraw = TRUE; }
+        }
+        else if (ev.qwType == EVENT_MOUSE_LBUTTONDOWN)
+        {
+            int mx = ev.stMouseEvent.stPoint.iX, my = ev.stMouseEvent.stPoint.iY;
+            if (IsInRectangle(&rBtnC, mx, my))
+            {
+                strcpy(curDir, "C:/"); entCount = ents ? VFS_ListDir(curDir, ents, 64) : 0; selIdx = -1; needRedraw = TRUE;
+            }
+            else if (IsInRectangle(&rBtnD, mx, my))
+            {
+                strcpy(curDir, "D:/"); entCount = ents ? VFS_ListDir(curDir, ents, 64) : 0; selIdx = -1; needRedraw = TRUE;
+            }
+            else if (IsInRectangle(&rList, mx, my))
+            {
+                int row = (my - rList.iY1 - 2) / 20;
+                if (row >= 0 && row < entCount)
+                {
+                    if (ents[row].isDir)
+                    {
+                        SPrintf(curDir, "%s%s/", curDir, ents[row].name);
+                        entCount = ents ? VFS_ListDir(curDir, ents, 64) : 0;
+                        selIdx = -1;
+                    }
+                    else
+                    {
+                        selIdx = row;
+                        SPrintf(fileName, "%s%s", curDir, ents[row].name);
+                    }
+                    needRedraw = TRUE;
+                }
+            }
+            else if (IsInRectangle(&rOk, mx, my) && fileName[0]) { accepted = 1; break; }
+            else if (IsInRectangle(&rCancel, mx, my)) break;
+        }
+    }
+
+    if (accepted)
+        g_strncpy(ofn->lpstrFile, fileName, (int)ofn->nMaxFile);
+    if (ents) FreeMemory(ents);
+    DeleteWindow(wid);
+    return accepted;
+}
+
+static W32_BOOL WIN32_ABI w32_GetOpenFileNameA(W32_OPENFILENAMEA* ofn) { return w32_run_file_dialog(ofn, FALSE); }
+static W32_BOOL WIN32_ABI w32_GetSaveFileNameA(W32_OPENFILENAMEA* ofn) { return w32_run_file_dialog(ofn, TRUE); }
+
+// ============================================================================
+// Game Input & Window Management Extensions (StarCraft / DirectDraw Games)
+// ============================================================================
+static W32_BOOL WIN32_ABI w32_GetCursorPos(W32_POINT* lpPt)
+{
+    if (!lpPt) return 0;
+    int mx = 0, my = 0;
+    GetCursorPosition(&mx, &my);
+    lpPt->x = mx;
+    lpPt->y = my;
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_SetCursorPos(int x, int y)
+{
+    MoveCursor(x, y);
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_ScreenToClient(W32_HWND hwnd, W32_POINT* lpPt)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
+    if (!pWin || !lpPt) return 0;
+    RECT stArea;
+    if (pWin->jgWinId != WINDOW_INVALIDID && GetWindowArea(pWin->jgWinId, &stArea))
+    {
+        lpPt->x -= (stArea.iX1 + 2);
+        lpPt->y -= (stArea.iY1 + WINDOW_TITLEBAR_HEIGHT);
+    }
+    else
+    {
+        lpPt->x -= (pWin->x + 2);
+        lpPt->y -= (pWin->y + WINDOW_TITLEBAR_HEIGHT);
+    }
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_ClientToScreen(W32_HWND hwnd, W32_POINT* lpPt)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
+    if (!pWin || !lpPt) return 0;
+    RECT stArea;
+    if (pWin->jgWinId != WINDOW_INVALIDID && GetWindowArea(pWin->jgWinId, &stArea))
+    {
+        lpPt->x += (stArea.iX1 + 2);
+        lpPt->y += (stArea.iY1 + WINDOW_TITLEBAR_HEIGHT);
+    }
+    else
+    {
+        lpPt->x += (pWin->x + 2);
+        lpPt->y += (pWin->y + WINDOW_TITLEBAR_HEIGHT);
+    }
+    return 1;
+}
+
+static int WIN32_ABI w32_ShowCursor(W32_BOOL bShow)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc) return 0;
+    pProc->cursorShowCount += bShow ? 1 : -1;
+    return pProc->cursorShowCount;
+}
+
+static W32_BOOL WIN32_ABI w32_ClipCursor(const W32_RECT* lpRect) { (void)lpRect; return 1; }
+static W32_HCURSOR WIN32_ABI w32_SetCursor(W32_HCURSOR hCur) { return hCur; }
+
+static W32_BOOL WIN32_ABI w32_AdjustWindowRect(W32_RECT* lpRect, DWORD dwStyle, W32_BOOL bMenu)
+{
+    (void)dwStyle; (void)bMenu;
+    if (!lpRect) return 0;
+    lpRect->left -= 2;
+    lpRect->right += 2;
+    lpRect->top -= WINDOW_TITLEBAR_HEIGHT;
+    lpRect->bottom += 2;
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_AdjustWindowRectEx(W32_RECT* lpRect, DWORD dwStyle, W32_BOOL bMenu, DWORD dwExStyle)
+{ (void)dwExStyle; return w32_AdjustWindowRect(lpRect, dwStyle, bMenu); }
+
+static long long WIN32_ABI w32_GetWindowLongPtrA(W32_HWND hwnd, int nIndex)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
+    if (!pWin) return 0;
+    if (nIndex == -21) return (long long)pWin->userData; // GWLP_USERDATA
+    if (nIndex == -16) return (long long)pWin->style;    // GWL_STYLE
+    return 0;
+}
+
+static long long WIN32_ABI w32_SetWindowLongPtrA(W32_HWND hwnd, int nIndex, long long dwNew)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
+    if (!pWin) return 0;
+    long long prev = 0;
+    if (nIndex == -21) { prev = (long long)pWin->userData; pWin->userData = (QWORD)dwNew; }
+    else if (nIndex == -16) { prev = (long long)pWin->style; pWin->style = (DWORD)dwNew; }
+    return prev;
+}
+
+static W32_HWND WIN32_ABI w32_GetActiveWindow(void)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    return pProc ? pProc->activeHwnd : NULL;
+}
+
+static W32_BOOL WIN32_ABI w32_SetForegroundWindow(W32_HWND hwnd)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
+    if (!pWin || pWin->jgWinId == WINDOW_INVALIDID) return 0;
+    MoveWindowToTop(pWin->jgWinId);
+    pProc->activeHwnd = hwnd;
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_SetWindowPos(W32_HWND hwnd, W32_HWND hAfter, int x, int y, int cx, int cy, W32_UINT flags)
+{
+    (void)hAfter;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
+    if (!pWin || pWin->isChild || pWin->jgWinId == WINDOW_INVALIDID) return 0;
+    if (!(flags & 0x0002)) MoveWindow(pWin->jgWinId, x, y); // SWP_NOMOVE
+    if (!(flags & 0x0001) && cx > 4 && cy > WINDOW_TITLEBAR_HEIGHT + 2)
+        Win32_ResizeWindowClient(pProc, hwnd, cx - 4, cy - WINDOW_TITLEBAR_HEIGHT - 2);
+    return 1;
+}
+
+static W32_HWND WIN32_ABI w32_GetDesktopWindow(void) { return NULL; }
+
+static W32_BOOL WIN32_ABI w32_GetKeyboardState(BYTE* lpKeyState)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc || !lpKeyState) return 0;
+    int i;
+    for (i = 0; i < 256; i++) lpKeyState[i] = pProc->keyState[i] ? 0x80 : 0x00;
+    return 1;
+}
+
+static W32_UINT WIN32_ABI w32_MapVirtualKeyA(W32_UINT uCode, W32_UINT uMapType)
+{ (void)uMapType; return uCode; }
+
+static W32_BOOL WIN32_ABI w32_InvalidateRgn(W32_HWND hwnd, void* hRgn, W32_BOOL bErase)
+{ (void)hRgn; return w32_InvalidateRect(hwnd, NULL, bErase); }
+
+// ============================================================================
+// GUI / GDI / ComDlg32 Export Lookup Table
+// ============================================================================
+typedef struct { const char* name; void* func; } WIN32_GUI_EXPORT;
+
+static const WIN32_GUI_EXPORT gs_vGuiExports[] = {
+    // user32.dll
+    { "RegisterClassA",         (void*)w32_RegisterClassA },
+    { "RegisterClassW",         (void*)w32_RegisterClassW },
+    { "RegisterClassExA",       (void*)w32_RegisterClassExA },
+    { "RegisterClassExW",       (void*)w32_RegisterClassExW },
+    { "CreateWindowExA",        (void*)w32_CreateWindowExA },
+    { "CreateWindowExW",        (void*)w32_CreateWindowExW },
+    { "ShowWindow",             (void*)w32_ShowWindow },
+    { "UpdateWindow",           (void*)w32_UpdateWindow },
+    { "DestroyWindow",          (void*)w32_DestroyWindow },
+    { "SetWindowTextA",         (void*)w32_SetWindowTextA },
+    { "SetWindowTextW",         (void*)w32_SetWindowTextW },
+    { "GetWindowTextA",         (void*)w32_GetWindowTextA },
+    { "GetWindowTextW",         (void*)w32_GetWindowTextW },
+    { "GetWindowTextLengthA",   (void*)w32_GetWindowTextLengthA },
+    { "GetWindowTextLengthW",   (void*)w32_GetWindowTextLengthA },
+    { "GetDlgItem",             (void*)w32_GetDlgItem },
+    { "SetDlgItemTextA",        (void*)w32_SetDlgItemTextA },
+    { "GetDlgItemTextA",        (void*)w32_GetDlgItemTextA },
+    { "EnableWindow",           (void*)w32_EnableWindow },
+    { "MoveWindow",             (void*)w32_MoveWindow },
+    { "GetClientRect",          (void*)w32_GetClientRect },
+    { "GetWindowRect",          (void*)w32_GetWindowRect },
+    { "InvalidateRect",         (void*)w32_InvalidateRect },
+    { "SetFocus",               (void*)w32_SetFocus },
+    { "GetFocus",               (void*)w32_GetFocus },
+    { "SetCapture",             (void*)w32_SetCapture },
+    { "ReleaseCapture",         (void*)w32_ReleaseCapture },
+    { "GetAsyncKeyState",       (void*)w32_GetAsyncKeyState },
+    { "GetKeyState",            (void*)w32_GetAsyncKeyState },
+    { "GetDC",                  (void*)w32_GetDC },
+    { "ReleaseDC",              (void*)w32_ReleaseDC },
+    { "BeginPaint",             (void*)w32_BeginPaint },
+    { "EndPaint",               (void*)w32_EndPaint },
+    { "FillRect",               (void*)w32_FillRect },
+    { "DrawTextA",              (void*)w32_DrawTextA },
+    { "DrawTextW",              (void*)w32_DrawTextW },
+    { "GetMessageA",            (void*)w32_GetMessageA },
+    { "GetMessageW",            (void*)w32_GetMessageA },
+    { "PeekMessageA",           (void*)w32_PeekMessageA },
+    { "PeekMessageW",           (void*)w32_PeekMessageA },
+    { "TranslateMessage",       (void*)w32_TranslateMessage },
+    { "DispatchMessageA",       (void*)w32_DispatchMessageA },
+    { "DispatchMessageW",       (void*)w32_DispatchMessageA },
+    { "DefWindowProcA",         (void*)w32_DefWindowProcA },
+    { "DefWindowProcW",         (void*)w32_DefWindowProcA },
+    { "PostMessageA",           (void*)w32_PostMessageA },
+    { "PostMessageW",           (void*)w32_PostMessageA },
+    { "SendMessageA",           (void*)w32_SendMessageA },
+    { "SendMessageW",           (void*)w32_SendMessageA },
+    { "PostQuitMessage",        (void*)w32_PostQuitMessage },
+    { "MessageBoxA",            (void*)w32_MessageBoxA },
+    { "MessageBoxW",            (void*)w32_MessageBoxW },
+    { "SetTimer",               (void*)w32_SetTimer },
+    { "KillTimer",              (void*)w32_KillTimer },
+    { "GetSystemMetrics",       (void*)w32_GetSystemMetrics },
+    { "LoadCursorA",            (void*)w32_LoadCursorA },
+    { "LoadCursorW",            (void*)w32_LoadCursorA },
+    { "LoadIconA",              (void*)w32_LoadIconA },
+    { "LoadIconW",              (void*)w32_LoadIconA },
+    { "MessageBeep",            (void*)w32_MessageBeep },
+    { "GetCursorPos",           (void*)w32_GetCursorPos },
+    { "SetCursorPos",           (void*)w32_SetCursorPos },
+    { "ScreenToClient",         (void*)w32_ScreenToClient },
+    { "ClientToScreen",         (void*)w32_ClientToScreen },
+    { "ShowCursor",             (void*)w32_ShowCursor },
+    { "ClipCursor",             (void*)w32_ClipCursor },
+    { "SetCursor",              (void*)w32_SetCursor },
+    { "AdjustWindowRect",       (void*)w32_AdjustWindowRect },
+    { "AdjustWindowRectEx",     (void*)w32_AdjustWindowRectEx },
+    { "GetWindowLongA",         (void*)w32_GetWindowLongPtrA },
+    { "SetWindowLongA",         (void*)w32_SetWindowLongPtrA },
+    { "GetWindowLongPtrA",      (void*)w32_GetWindowLongPtrA },
+    { "SetWindowLongPtrA",      (void*)w32_SetWindowLongPtrA },
+    { "GetActiveWindow",        (void*)w32_GetActiveWindow },
+    { "GetForegroundWindow",    (void*)w32_GetActiveWindow },
+    { "SetForegroundWindow",    (void*)w32_SetForegroundWindow },
+    { "SetWindowPos",           (void*)w32_SetWindowPos },
+    { "GetDesktopWindow",       (void*)w32_GetDesktopWindow },
+    { "GetKeyboardState",       (void*)w32_GetKeyboardState },
+    { "MapVirtualKeyA",         (void*)w32_MapVirtualKeyA },
+    { "InvalidateRgn",          (void*)w32_InvalidateRgn },
+
+    // gdi32.dll
+    { "GetStockObject",         (void*)w32_GetStockObject },
+    { "CreateSolidBrush",       (void*)w32_CreateSolidBrush },
+    { "CreatePen",              (void*)w32_CreatePen },
+    { "CreateFontA",            (void*)w32_CreateFontA },
+    { "CreateFontW",            (void*)w32_CreateFontA },
+    { "CreateCompatibleDC",     (void*)w32_CreateCompatibleDC },
+    { "DeleteDC",               (void*)w32_DeleteDC },
+    { "CreateCompatibleBitmap", (void*)w32_CreateCompatibleBitmap },
+    { "CreateDIBSection",       (void*)w32_CreateDIBSection },
+    { "SelectObject",           (void*)w32_SelectObject },
+    { "DeleteObject",           (void*)w32_DeleteObject },
+    { "BitBlt",                 (void*)w32_BitBlt },
+    { "StretchBlt",             (void*)w32_StretchBlt },
+    { "PatBlt",                 (void*)w32_PatBlt },
+    { "SetTextColor",           (void*)w32_SetTextColor },
+    { "SetBkColor",             (void*)w32_SetBkColor },
+    { "SetBkMode",              (void*)w32_SetBkMode },
+    { "TextOutA",               (void*)w32_TextOutA },
+    { "TextOutW",               (void*)w32_TextOutW },
+    { "GetTextExtentPoint32A",  (void*)w32_GetTextExtentPoint32A },
+    { "Rectangle",              (void*)w32_Rectangle },
+    { "RoundRect",              (void*)w32_RoundRect },
+    { "Ellipse",                (void*)w32_Ellipse },
+    { "MoveToEx",               (void*)w32_MoveToEx },
+    { "LineTo",                 (void*)w32_LineTo },
+    { "Polyline",               (void*)w32_Polyline },
+    { "Polygon",                (void*)w32_Polygon },
+    { "SetPixel",               (void*)w32_SetPixel },
+    { "GetPixel",               (void*)w32_GetPixel },
+
+    // comdlg32.dll
+    { "GetOpenFileNameA",       (void*)w32_GetOpenFileNameA },
+    { "GetSaveFileNameA",       (void*)w32_GetSaveFileNameA },
+    { NULL, NULL }
+};
+
+void* Win32_ResolveGUIImport(const char* szFuncName)
+{
+    if (!szFuncName) return NULL;
+    int i;
+    for (i = 0; gs_vGuiExports[i].name != NULL; i++)
+    {
+        if (strcmp(gs_vGuiExports[i].name, szFuncName) == 0)
+            return gs_vGuiExports[i].func;
+    }
+    return NULL;
+}

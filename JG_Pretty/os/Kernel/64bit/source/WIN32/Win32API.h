@@ -1,0 +1,22 @@
+#ifndef __WIN32_API_H__
+#define __WIN32_API_H__
+
+#include "Win32Types.h"
+#include "PELoader.h"
+
+BOOL Win32_IsMissingImport(const void* fn);
+void* Win32_ResolveImport(const char* szDllName, const char* szFuncName);
+void* Win32_ResolveGUIImport(const char* szFuncName);
+void* Win32_ResolveDirectXImport(const char* szFuncName);
+void  Win32_CleanupDirectX(WIN32_PROCESS* pProc);
+DWORD Win32_ColorRefToJG(DWORD colorRef);
+void  Win32_DrawWindowControls(WIN32_PROCESS* pProc, int winIdx);
+WIN32_WINDOW* Win32_GetWindowByHwnd(WIN32_PROCESS* pProc, W32_HWND hwnd);
+BOOL  Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, int clientH);
+
+// Shared UTF-16LE <-> ASCII helpers
+void Win32_WideToAscii(const W32_WCHAR* src, char* dst, int maxDst);
+void Win32_AsciiToWide(const char* src, W32_WCHAR* dst, int maxDst);
+void Win32_NormalizePath(const char* inPath, char* outPath, int maxLen);
+
+#endif /* __WIN32_API_H__ */

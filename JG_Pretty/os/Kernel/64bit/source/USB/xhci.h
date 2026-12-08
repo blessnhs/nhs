@@ -524,6 +524,7 @@ typedef struct
     // cycle states
     bool                  CmdRingProducerCycleState; // PCS
     bool                  EvtRingConsumerCycleState; // CCS
+    bool                  eventConsumerBusy;
 
     // MSI, MSI-X
     bool                  msiCapEnabled;

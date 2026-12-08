@@ -1,0 +1,132 @@
+# file    makefile.uefi
+# brief   Build UEFI bootable disk image (UEFI_Disk.img) and run on QEMU + OVMF
+
+ESP_IMG     = UEFI_Disk.img
+ESP_SIZE_MB = 160
+
+OVMF_CODE ?= $(firstword $(wildcard \
+	/usr/share/OVMF/OVMF_CODE_4M.fd \
+	/usr/share/OVMF/OVMF_CODE.fd \
+	/usr/share/ovmf/OVMF.fd \
+	/usr/share/qemu/OVMF.fd))
+
+OVMF_VARS ?= $(firstword $(wildcard \
+	/usr/share/OVMF/OVMF_VARS_4M.fd \
+	/usr/share/OVMF/OVMF_VARS.fd))
+
+.PHONY: all BootUEFI Kernel64 WinApps image run run-headless clean
+
+all: BootUEFI Kernel64 WinApps image
+
+BootUEFI:
+	@echo "============== Build UEFI BootLoader (BOOTX64.EFI) =============="
+	$(MAKE) -C BootUEFI
+
+Kernel64:
+	@echo "============== Build 64-bit Kernel (Kernel64.bin) ==============="
+	$(MAKE) -C Kernel/64bit -f makefile.uefi
+
+WinApps:
+	@echo "============== Build Windows PE64 Sample Apps (.exe) ============"
+	$(MAKE) -C WinApps
+
+image: BootUEFI Kernel64 WinApps
+	@echo "============== Create UEFI GPT Image (ESP + NTFS) ($(ESP_IMG)) ========="
+	@if command -v sgdisk >/dev/null 2>&1 && command -v mkfs.ntfs >/dev/null 2>&1; then \
+		dd if=/dev/zero of=$(ESP_IMG) bs=1M count=$(ESP_SIZE_MB) status=none; \
+		sgdisk -Z $(ESP_IMG) >/dev/null 2>&1 || true; \
+		sgdisk -n 1:2048:83967 -t 1:ef00 -c 1:JGOS_ESP \
+		       -n 2:83968:325631 -t 2:0700 -c 2:JGOS_NTFS $(ESP_IMG) >/dev/null; \
+		dd if=/dev/zero of=/tmp/jgos_esp.img bs=512 count=81920 status=none; \
+		mkfs.vfat -F 32 -n JGOS_ESP /tmp/jgos_esp.img >/dev/null; \
+		mmd -i /tmp/jgos_esp.img ::/EFI ::/EFI/BOOT ::/EFI/JGOS ::/WinApps; \
+		mcopy -i /tmp/jgos_esp.img BootUEFI/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI; \
+		mcopy -i /tmp/jgos_esp.img Kernel/64bit/Kernel64.bin ::/EFI/JGOS/Kernel64.bin; \
+		if [ -f WinApps/hello.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/hello.exe ::/WinApps/hello.exe; fi; \
+		if [ -f WinApps/wincalc.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/wincalc.exe ::/WinApps/wincalc.exe; fi; \
+		if [ -f WinApps/winpad.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/winpad.exe ::/WinApps/winpad.exe; fi; \
+		if [ -f WinApps/winpaint.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/winpaint.exe ::/WinApps/winpaint.exe; fi; \
+		if [ -f WinApps/winsnake.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/winsnake.exe ::/WinApps/winsnake.exe; fi; \
+		if [ -f WinApps/starcraft.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/starcraft.exe ::/WinApps/starcraft.exe; fi; \
+		mcopy -i /tmp/jgos_esp.img WinApps/videoplayer.exe ::/WinApps/videoplayer.exe; \
+		if [ -f WinApps/retro32.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/retro32.exe ::/WinApps/retro32.exe; fi; \
+		dd if=/tmp/jgos_esp.img of=$(ESP_IMG) bs=512 seek=2048 conv=notrunc status=none; \
+		dd if=/dev/zero of=/tmp/jgos_ntfs.img bs=512 count=241664 status=none; \
+		mkfs.ntfs -F -Q -L JGOS_NTFS /tmp/jgos_ntfs.img >/dev/null 2>&1; \
+		dd if=/tmp/jgos_ntfs.img of=$(ESP_IMG) bs=512 seek=83968 conv=notrunc status=none; \
+		rm -f /tmp/jgos_esp.img /tmp/jgos_ntfs.img; \
+		echo "  [GPT] Part 1: FAT32 ESP (40MB) + Part 2: NTFS System Volume (118MB)"; \
+	else \
+		dd if=/dev/zero of=$(ESP_IMG) bs=1M count=64 status=none; \
+		mkfs.vfat -F 32 -n JGOS_ESP $(ESP_IMG) >/dev/null; \
+		mmd -i $(ESP_IMG) ::/EFI ::/EFI/BOOT ::/EFI/JGOS ::/WinApps; \
+		mcopy -i $(ESP_IMG) BootUEFI/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI; \
+		mcopy -i $(ESP_IMG) WinApps/videoplayer.exe ::/WinApps/videoplayer.exe; \
+		mcopy -i $(ESP_IMG) Kernel/64bit/Kernel64.bin ::/EFI/JGOS/Kernel64.bin; \
+	fi
+	@echo "============== UEFI Image Complete: $(ESP_IMG) =================="
+
+OVMF_VARS_COPY = /tmp/JGOS_OVMF_VARS.fd
+
+ifneq ($(OVMF_VARS),)
+QEMU_OVMF_VARS_ARG = -drive if=pflash,format=raw,file=$(OVMF_VARS_COPY)
+else
+QEMU_OVMF_VARS_ARG =
+endif
+
+QEMU_USB_ARGS = \
+	-device ich9-ahci,id=ahci \
+	-device piix3-usb-uhci,id=uhci \
+	-device usb-tablet,bus=uhci.0 \
+	-device usb-ehci,id=ehci \
+	-device qemu-xhci,id=xhci
+
+QEMU_AUDIO_ARGS ?= -audiodev none,id=snd0 -device AC97,audiodev=snd0
+
+QEMU_WSLG_ENV = $(shell if [ -d /mnt/wslg ]; then echo "DISPLAY=$${DISPLAY:-:0} WAYLAND_DISPLAY=$${WAYLAND_DISPLAY:-wayland-0} XDG_RUNTIME_DIR=$${XDG_RUNTIME_DIR:-/mnt/wslg/runtime-dir} PULSE_SERVER=$${PULSE_SERVER:-unix:/mnt/wslg/PulseServer}"; fi)
+
+QEMU_ACCEL_ARGS ?= $(shell if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then echo "-enable-kvm -cpu host -smp 4"; else echo "-smp 2"; fi)
+
+run: image
+	@if [ -z "$(OVMF_CODE)" ]; then \
+		echo "[ERROR] OVMF firmware not found. Install: sudo apt install ovmf"; \
+		exit 1; \
+	fi
+	@if [ -n "$(OVMF_VARS)" ]; then rm -f "$(OVMF_VARS_COPY)" && cp "$(OVMF_VARS)" "$(OVMF_VARS_COPY)"; fi
+	@echo "[QEMU] Accel/CPU flags: $(QEMU_ACCEL_ARGS)"
+	$(QEMU_WSLG_ENV) qemu-system-x86_64 \
+		-machine pc \
+		$(QEMU_ACCEL_ARGS) \
+		-m 512M \
+		-drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
+		$(QEMU_OVMF_VARS_ARG) \
+		-drive format=raw,file=$(ESP_IMG) \
+		-netdev user,id=net0,ipv4=on,ipv6=on \
+		-device pcnet,netdev=net0 \
+		$(QEMU_AUDIO_ARGS) \
+		$(QEMU_USB_ARGS) \
+		-serial stdio
+
+run-headless: image
+	@if [ -z "$(OVMF_CODE)" ]; then \
+		echo "[ERROR] OVMF firmware not found. Install: sudo apt install ovmf"; \
+		exit 1; \
+	fi
+	@if [ -n "$(OVMF_VARS)" ]; then rm -f "$(OVMF_VARS_COPY)" && cp "$(OVMF_VARS)" "$(OVMF_VARS_COPY)"; fi
+	qemu-system-x86_64 \
+		-machine pc \
+		$(QEMU_ACCEL_ARGS) \
+		-m 512M \
+		-drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
+		$(QEMU_OVMF_VARS_ARG) \
+		-drive format=raw,file=$(ESP_IMG) \
+		-netdev user,id=net0,ipv4=on,ipv6=on \
+		-device pcnet,netdev=net0 \
+		$(QEMU_USB_ARGS) \
+		-display none \
+		-serial stdio
+
+clean:
+	$(MAKE) -C BootUEFI clean
+	$(MAKE) -C Kernel/64bit -f makefile.uefi clean
+	rm -f $(ESP_IMG)

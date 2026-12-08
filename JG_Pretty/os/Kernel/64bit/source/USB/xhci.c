@@ -50,8 +50,6 @@ static void xhci_Address_Device_Command(xhci_t* x, uint8_t slotNr, bool BSR);
 static void xhci_Configure_Endpoint_Command(xhci_t* x, uint8_t slotNr, bool DC);
 static void xhci_Evaluate_Context_Command(xhci_t* x, uint8_t slotNr);
 static void xhci_Reset_Device_Command(xhci_t* x, uint8_t slotNr);
-static void xhci_Reset_Endpoint_Command(xhci_t* x, uint8_t slotNr, uint8_t DCI, bool TransferStatePreserve);
-static void xhci_Set_TR_DeqPointer_Command(xhci_t* x, uint8_t slotNr, uint8_t DCI, uintptr_t NewTRDeqPtrLo, uint16_t StreamID);
 static uint8_t calculateDCI(usb_endpoint_t* endpoint);
 
 
@@ -916,6 +914,7 @@ static void xhci_prepareEventRing(xhci_t* x)
 
     // Software CCS
     x->EvtRingConsumerCycleState = true;
+    x->eventConsumerBusy = false;
 
     // Switch to MSI interrupt mechanism if available
     if (x->msiCapEnabled)
@@ -939,9 +938,14 @@ static void xhci_parseEvents(xhci_t* x)
   //  Printf("\nparseEvents time: %u", timer_getMilliseconds());
   #endif
 
-    xhci_eventTRB_t* events = x->virtDeqEvtRingPtr;
+    // Storage waits, HID polling and port polling share one event ring.
+    if (__atomic_exchange_n(&x->eventConsumerBusy, true, __ATOMIC_ACQUIRE))
+        return;
 
-    while (events->cycle == x->EvtRingConsumerCycleState)
+    volatile xhci_eventTRB_t* events = x->virtDeqEvtRingPtr;
+    for (unsigned count = 0;
+         count < x->evtSegmentSize && events->cycle == x->EvtRingConsumerCycleState;
+         count++)
     {
         x->virtDeqEvtRingPtr++;
         x->EvtCounter++;
@@ -953,9 +957,13 @@ static void xhci_parseEvents(xhci_t* x)
         switch (events->TRBtype)
         {
             case TRB_EVENT_TRANSFER:
-                x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].pendingTransfer = false; // Feedback to doorbell
-                x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].timeEvent = 0;//???timer_getMilliseconds();
+                if (events->slot == 0 || events->slot > sizeof(x->slots) / sizeof(x->slots[0]) ||
+                    (events->byte3 & 0x1F) == 0)
+                    break;
+                x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].timeEvent = 0;
                 x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].transferError = events->completionCode;
+                __atomic_store_n(&x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].pendingTransfer,
+                                 false, __ATOMIC_RELEASE);
 
               #ifdef _XHCI_DIAGNOSIS_
                 Printf("\tslot:%u EP:%u ED:%u Addr: %X len:%u type:%s time: %u",
@@ -972,36 +980,6 @@ static void xhci_parseEvents(xhci_t* x)
                     x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].timeEvent);
               #endif
 
-                /*
-                4.8.3 Endpoint Context State
-                A Halt condition, e.g. a Stall Error, Invalid Stream Type Error, Invalid Stream ID Error, Babble Detected Error, Event Lost Error,
-                USB Transaction Error, or a Split Transaction Error detected on a USB pipe shall cause a Running Endpoint to transition to the Halted state.
-                A Reset Endpoint Command shall be used to clear the Halt condition on the endpoint and transition the endpoint to the Stopped state.
-                */
-                if ( ((events->completionCode == 3) || (events->completionCode == 6))      // babble or stall
-                        && (x->devContextPtr[events->slot-1]->endpointContext[0].epState == 1)  // EP0 running
-                        && (x->devContextPtr[events->slot-1]->slotContext.slotState == 3) )     // slot configured
-                {
-                    xhci_showStates(x, events->slot, events->slot - 1);
-
-                    Printf("\nReset_Endpoint_Command after HALTED, EP state: 2=>3");
-
-                    xhci_Reset_Endpoint_Command(x, events->slot, (events->byte3 & 0x1F), 0); // Transfer State Preserve (TSP) = 0
-                    // Cleared to 占쏙옙占쏙옙by software if the Reset operation resets the current transfer state of the endpoint,
-                    // i.e. The Data Toggle of a USB2 device or the Sequence Number of a USB3 device is cleared to 占쏙옙占쏙옙 cf 4.6.8.1.
-                    xhci_ringDoorbellAndWait_HC(x);
-
-                    xhci_showStates(x, events->slot, events->slot - 1);
-
-                    uintptr_t ptr = events->eventDataLo + sizeof(xhci_xfer_NormalTRB_t); //HACK  TODO: we need function regarding linkTRB
-                    xhci_Set_TR_DeqPointer_Command(x, events->slot, (events->byte3 & 0x1F), ptr, 0);
-
-                    Printf("\nringDoorbell_Device, EP state: 3=>1");
-                    xhci_ringDoorbell_Device(x, events->slot, (events->byte3 & 0x1F), 0);
-                    WaitUsingDirectPIT(20);
-
-                    xhci_showStates(x, events->slot, events->slot - 1);
-                }
                 break;
 
             case TRB_EVENT_CMD_COMPLETE:    // 6.4.2.2 - Command Completion Event TRB
@@ -1063,7 +1041,7 @@ static void xhci_parseEvents(xhci_t* x)
         {
             events = x->virtDeqEvtRingPtr = x->EvtRingbase;
 
-            Printf( "EvtRing reset - EvtCounter: %u DeqEvtRingPtr: %X EvtBase: %X", x->EvtCounter, x->virtDeqEvtRingPtr, x->EvtRingbase);
+
 
             x->EvtRingConsumerCycleState = !x->EvtRingConsumerCycleState;
         }
@@ -1075,6 +1053,7 @@ static void xhci_parseEvents(xhci_t* x)
     // that it has completed the processing of Event TRBs up to and including the Event TRB referenced by the ERDP.
     x->RuntimeRegs->IRS[0].eventRingDequeuePointerLo = paging_getPhysAddr(events) | BIT(3); // cycle bit mismatch has to be counted. // clear EHB, cf. 5.5.2.3.3 Event Ring Dequeue Pointer Register (ERDP)
     x->RuntimeRegs->IRS[0].eventRingDequeuePointerHi = 0;
+    __atomic_store_n(&x->eventConsumerBusy, false, __ATOMIC_RELEASE);
 
   #ifdef _XHCI_DIAGNOSIS_
     waitForKeyStroke();
@@ -1160,17 +1139,7 @@ static void xhci_Evaluate_Context_Command(xhci_t* x, uint8_t slotNr)
     xhci_setEnqueueCommandPtr(x);
 }
 
-static void xhci_Reset_Endpoint_Command(xhci_t* x, uint8_t slotNr, uint8_t DCI, bool TransferStatePreserve)
-{
-    xhci_cmd_ResetEndpointTRB_t cmdReset = {0};
-    cmdReset.TRBtype = TRB_TYPE_RESET_EP; // 6.4.3.7 Reset Endpoint Command TRB
-    cmdReset.SlotID = slotNr;
-    cmdReset.EndpointID = DCI;
-    cmdReset.TSP = TransferStatePreserve;
 
-    xhci_enqueueCommand(x, (xhci_LinkTRB_t*)&cmdReset);
-    xhci_setEnqueueCommandPtr(x);
-}
 
 /*
 static void xhci_Stop_Endpoint_Command(xhci_t* x, uint8_t slotNr, uint8_t DCI, bool Suspend)
@@ -1186,19 +1155,7 @@ static void xhci_Stop_Endpoint_Command(xhci_t* x, uint8_t slotNr, uint8_t DCI, b
 }
 */
 
-static void xhci_Set_TR_DeqPointer_Command(xhci_t* x, uint8_t slotNr, uint8_t DCI, uintptr_t NewTRDeqPtrLo, uint16_t StreamID)
-{
-    xhci_TR_DequeuePointerTRB_t cmdTRDeqPtr = {0};
-    cmdTRDeqPtr.NewTRDeqPtrLo = NewTRDeqPtrLo;
-    cmdTRDeqPtr.NewTRDeqPtrHi = 0;
-    cmdTRDeqPtr.StreamID = StreamID;
-    cmdTRDeqPtr.TRBtype = TRB_TYPE_SET_TR_DEQUEUE; // 6.4.3.9 Set TR Dequeue Pointer Command TRB
-    cmdTRDeqPtr.SlotID = slotNr;
-    cmdTRDeqPtr.EndpointID = DCI;
 
-    xhci_enqueueCommand(x, (xhci_LinkTRB_t*)&cmdTRDeqPtr);
-    xhci_setEnqueueCommandPtr(x);
-}
 
 static void xhci_Reset_Device_Command(xhci_t* x, uint8_t slotNr)
 {
@@ -1527,7 +1484,7 @@ bool xhci_pollTransfer(usb_transfer_t* transfer)
         x->OpRegs->status = STS_EINT;
     xhci_parseEvents(x);
 
-    if (x->slots[slotNr - 1]->endpoints[DCI - 1].pendingTransfer)
+    if (__atomic_load_n(&x->slots[slotNr - 1]->endpoints[DCI - 1].pendingTransfer, __ATOMIC_ACQUIRE))
         return false;
 
     bool ok = (x->slots[slotNr - 1]->endpoints[DCI - 1].transferError == 1 ||
@@ -1573,12 +1530,12 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
     transfer->success = true;
     uint16_t timeoutCounter = 5000;
 
-    while (x->slots[slotNr - 1]->endpoints[DCI - 1].pendingTransfer)
+    while (__atomic_load_n(&x->slots[slotNr - 1]->endpoints[DCI - 1].pendingTransfer, __ATOMIC_ACQUIRE))
     {
         if (x->OpRegs->status & STS_EINT)
             x->OpRegs->status = STS_EINT;
         xhci_parseEvents(x);
-        if (!x->slots[slotNr - 1]->endpoints[DCI - 1].pendingTransfer)
+        if (!__atomic_load_n(&x->slots[slotNr - 1]->endpoints[DCI - 1].pendingTransfer, __ATOMIC_ACQUIRE))
             break;
 
         if (timeoutCounter > 0)

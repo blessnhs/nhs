@@ -1,0 +1,83 @@
+#ifndef __FS_VFS_H__
+#define __FS_VFS_H__
+
+#include "../Types.h"
+#include "blockdev.h"
+
+#define VFS_MAX_VOLUMES     16
+#define VFS_MAX_NAME        128
+#define VFS_MAX_PATH        256
+#define VFS_MAX_DIR_ENTRIES 128
+
+typedef enum
+{
+    VFS_FS_UNKNOWN = 0,
+    VFS_FS_NTFS    = 1,
+    VFS_FS_EXFAT   = 2,
+    VFS_FS_FAT32   = 3,
+    VFS_FS_FAT16   = 4
+} VFS_FSTYPE;
+
+typedef struct tagVfsDirEntry
+{
+    char  name[VFS_MAX_NAME];
+    BOOL  isDir;
+    QWORD size;
+} VFS_DIRENTRY;
+
+typedef struct tagVfsVolumeInfo
+{
+    char         letter;          // 'C', 'D', 'E', ...
+    VFS_FSTYPE   fsType;
+    const char*  fsTypeName;      // "NTFS", "exFAT", "FAT32", "FAT16"
+    BLOCKDEV_BUS bus;
+    const char*  busName;         // "SATA", "IDE", "USB"
+    char         devName[24];
+    char         label[32];
+    QWORD        startLBA;
+    QWORD        sectorCount;
+    QWORD        sizeMB;
+    BOOL         isSystemDefault; // TRUE for default NTFS volume (or first volume)
+} VFS_VOLUME_INFO;
+
+void  VFS_Initialize(void);
+void  VFS_RescanAll(void);
+struct disk;
+void  VFS_AttachUSBDisk(struct disk* disk);
+void  VFS_DetachUSBDisk(struct disk* disk);
+BOOL  VFS_EjectUSB(char drive);
+BOOL  VFS_IsInitialized(void);
+DWORD VFS_GetGeneration(void);
+int   VFS_GetVolumeCount(void);
+BOOL VFS_GetVolumeInfo(int index, VFS_VOLUME_INFO* outInfo);
+char VFS_GetDefaultDriveLetter(void);
+
+// Path format: "C:/dir/file.txt" or "C:\dir\file.txt" or "/file.txt" (uses default drive)
+int  VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries);
+QWORD VFS_GetFileSize(const char* path);
+BOOL VFS_ReadFile(const char* path, void* buf, QWORD maxLen, QWORD* outBytesRead);
+BOOL VFS_WriteFile(const char* path, const void* buf, QWORD len);
+BOOL VFS_DeleteFile(const char* path);
+BOOL VFS_CreateDir(const char* path);
+BOOL VFS_DeleteDir(const char* path);
+BOOL VFS_IsDirectory(const char* path);
+typedef void (*VFS_PROGRESS_CALLBACK)(const char* currentItem,
+                                      QWORD bytesDone, QWORD bytesTotal,
+                                      int itemsDone, int itemsTotal,
+                                      void* userData);
+
+BOOL VFS_CopyFile(const char* srcPath, const char* dstPath, QWORD* outBytesCopied);
+BOOL VFS_CopyRecursive(const char* srcPath, const char* dstPath, int* outFilesCopied, int* outDirsCopied);
+BOOL VFS_CopyRecursiveWithProgress(const char* srcPath, const char* dstPath,
+                                   int* outFilesCopied, int* outDirsCopied,
+                                   VFS_PROGRESS_CALLBACK cb, void* userData);
+BOOL VFS_MoveRecursive(const char* srcPath, const char* dstPath, int* outFilesMoved, int* outDirsMoved);
+BOOL VFS_MoveRecursiveWithProgress(const char* srcPath, const char* dstPath,
+                                   int* outFilesMoved, int* outDirsMoved,
+                                   VFS_PROGRESS_CALLBACK cb, void* userData);
+BOOL VFS_DeleteRecursive(const char* path, int* outFilesDeleted, int* outDirsDeleted);
+
+// Diagnostics / Shell helper
+void VFS_PrintVolumes(void);
+
+#endif /* __FS_VFS_H__ */

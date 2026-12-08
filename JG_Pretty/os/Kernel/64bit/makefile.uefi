@@ -1,0 +1,93 @@
+# file    Kernel/64bit/makefile.uefi
+# brief   Build 64-bit Kernel (Kernel64.bin) for UEFI / Linux/WSL x86_64 GCC toolchain
+
+NASM64    ?= nasm -f elf64
+GCC64     ?= gcc -c -m64 -ffreestanding -fno-pic -fno-pie -mcmodel=small \
+             -fno-stack-protector -mno-red-zone -fcommon -fgnu89-inline -O1 \
+             -Wno-pointer-sign -Wno-int-conversion -Wno-incompatible-pointer-types \
+             -Wno-implicit-function-declaration -Wno-return-type
+LD64      ?= ld -melf_x86_64 -T ../elf_x86_64.x -nostdlib -z max-page-size=0x1000 -e Main -Ttext 0x200000
+OBJCOPY64 ?= objcopy -j .text -j .data -j .rodata -j .bss -S -O binary
+
+OBJECTDIRECTORY         = TempUEFI
+SOURCEDIRECTORY         = source
+USB_SOURCEDIRECTORY     = source/USB
+HID_SOURCEDIRECTORY     = source/HID
+STORAGE_SOURCEDIRECTORY = source/STORAGE
+NETWORK_SOURCEDIRECTORY = source/NETWORK
+NETPROTOCOL_SOURCEDIRECTORY = source/NETPROTOCOL
+FAT32_SOURCEDIRECTORY   = source/FAT32
+FS_SOURCEDIRECTORY      = source/FS
+MODULE_SOURCEDIRECTORY  = source/MODULE
+WIN32_SOURCEDIRECTORY   = source/WIN32
+AUDIO_SOURCEDIRECTORY   = source/AUDIO
+
+.PHONY: all prepare clean
+
+all: prepare Kernel64.bin
+
+prepare:
+	mkdir -p $(OBJECTDIRECTORY)
+
+ExecuteInternalBuild:
+	$(MAKE) -C $(OBJECTDIRECTORY) -f ../makefile.uefi Kernel64.elf
+
+Kernel64.bin: ExecuteInternalBuild
+	$(OBJCOPY64) $(OBJECTDIRECTORY)/Kernel64.elf $@
+
+clean:
+	rm -f Kernel64.bin
+	rm -rf $(OBJECTDIRECTORY)
+
+# ==============================================================================
+# Internal build rules executed inside TempUEFI/
+# ==============================================================================
+ENTRYPOINTSOURCEFILE = ../$(SOURCEDIRECTORY)/EntryPoint.s
+ENTRYPOINTOBJECTFILE = EntryPoint.o
+
+CSOURCEFILES        = $(wildcard ../$(SOURCEDIRECTORY)/*.c ../$(SOURCEDIRECTORY)/*/*.c)
+ASSEMBLYSOURCEFILES = $(wildcard ../$(SOURCEDIRECTORY)/*.asm)
+COBJECTFILES        = $(notdir $(patsubst %.c,%.o,$(CSOURCEFILES)))
+ASSEMBLYOBJECTFILES = $(notdir $(patsubst %.asm,%.o,$(ASSEMBLYSOURCEFILES)))
+
+$(ENTRYPOINTOBJECTFILE): $(ENTRYPOINTSOURCEFILE)
+	$(NASM64) -o $@ $<
+
+%.o: ../$(SOURCEDIRECTORY)/%.c
+	$(GCC64) -o $@ $<
+
+%.o: ../$(USB_SOURCEDIRECTORY)/%.c
+	$(GCC64) -o $@ $<
+
+%.o: ../$(HID_SOURCEDIRECTORY)/%.c
+	$(GCC64) -o $@ $<
+
+%.o: ../$(STORAGE_SOURCEDIRECTORY)/%.c
+	$(GCC64) -o $@ $<
+
+%.o: ../$(NETWORK_SOURCEDIRECTORY)/%.c
+	$(GCC64) -o $@ $<
+
+%.o: ../$(NETPROTOCOL_SOURCEDIRECTORY)/%.c
+	$(GCC64) -o $@ $<
+
+%.o: ../$(FAT32_SOURCEDIRECTORY)/%.c
+	$(GCC64) -o $@ $<
+
+%.o: ../$(FS_SOURCEDIRECTORY)/%.c
+	$(GCC64) -o $@ $<
+
+%.o: ../$(MODULE_SOURCEDIRECTORY)/%.c
+	$(GCC64) -o $@ $<
+
+%.o: ../$(WIN32_SOURCEDIRECTORY)/%.c
+	$(GCC64) -o $@ $<
+
+%.o: ../$(AUDIO_SOURCEDIRECTORY)/%.c
+	$(GCC64) -o $@ $<
+
+%.o: ../$(SOURCEDIRECTORY)/%.asm
+	$(NASM64) -o $@ $<
+
+Kernel64.elf: $(ENTRYPOINTOBJECTFILE) $(COBJECTFILES) $(ASSEMBLYOBJECTFILES)
+	$(LD64) -o $@ $^

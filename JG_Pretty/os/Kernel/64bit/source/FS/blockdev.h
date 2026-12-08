@@ -1,0 +1,53 @@
+#ifndef __FS_BLOCKDEV_H__
+#define __FS_BLOCKDEV_H__
+
+#include "../Types.h"
+
+#define BLOCKDEV_MAX_DEVICES    24
+#define BLOCKDEV_MAX_PARTITIONS 32
+
+typedef enum
+{
+    BLOCKDEV_BUS_SATA = 0,
+    BLOCKDEV_BUS_IDE  = 1,
+    BLOCKDEV_BUS_USB  = 2
+} BLOCKDEV_BUS;
+
+typedef struct tagBlockDev
+{
+    int          id;
+    BLOCKDEV_BUS bus;
+    char         name[24];
+    char         model[44];
+    DWORD        sectorSize;
+    QWORD        totalSectors;
+    void*        ctx;
+    int          index;
+    BOOL         bPrimary;
+    BOOL         bMaster;
+    BOOL (*readSectors)(struct tagBlockDev* dev, QWORD lba, DWORD count, void* buf);
+    BOOL (*writeSectors)(struct tagBlockDev* dev, QWORD lba, DWORD count, const void* buf);
+} BLOCKDEV;
+
+typedef struct tagPartitionInfo
+{
+    BLOCKDEV* dev;
+    QWORD     startLBA;
+    QWORD     sectorCount;
+    BYTE      mbrType;
+    BOOL      isGPT;
+    int       partIndex;
+} PARTITION_INFO;
+
+void BlockDev_ScanAll(void);
+int  BlockDev_GetCount(void);
+BLOCKDEV* BlockDev_Get(int index);
+const char* BlockDev_BusName(BLOCKDEV_BUS bus);
+
+BOOL BlockDev_Read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf);
+BOOL BlockDev_Write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf);
+
+// Partition table scanner (GPT, MBR, or Superfloppy LBA 0)
+int BlockDev_ScanPartitions(BLOCKDEV* dev, PARTITION_INFO* outParts, int maxParts);
+
+#endif /* __FS_BLOCKDEV_H__ */

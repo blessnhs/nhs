@@ -1,0 +1,161 @@
+; file    WoW64Trampoline.asm
+; brief   Hardware 64-bit <-> 32-bit x86 Compatibility Mode (WoW64) Bridge
+;         Allows JG OS 64-bit kernel to natively execute 32-bit PE32 (.exe)
+;         code and transparently dispatch 32-bit stdcall/cdecl API & COM calls
+;         into JG OS 64-bit Win32/DirectDraw/DirectSound implementations!
+
+SECTION .text
+
+extern WoW64_DispatchAPI
+
+global WoW64_Call32
+global WoW64_Thunk32To64
+
+; ============================================================================
+; DWORD WoW64_Call32(DWORD fn32 [rdi], DWORD argCount [rsi], const DWORD* args32 [rdx])
+;   Calls a 32-bit x86 function (entry point, WndProc, or ThreadProc) in
+;   hardware Compatibility Mode (CS=0x128, DS/ES/SS=0x130, FS=0x138 TEB32).
+;   Fully re-entrant (supports 64 -> 32 -> 64 -> 32 nested callbacks!).
+; ============================================================================
+[BITS 64]
+WoW64_Call32:
+    push rbp
+    mov  rbp, rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+
+    mov  r12d, edi          ; r12d = fn32 target address
+    mov  r13d, esi          ; r13d = argCount
+    mov  r14,  rdx          ; r14  = const DWORD* args32
+
+    ; Push 32-bit arguments onto stack in right-to-left order
+    test r13d, r13d
+    jz   .no_args
+    mov  ecx, r13d
+.push_loop:
+    dec  ecx
+    mov  eax, dword [r14 + rcx*4]
+    sub  rsp, 4
+    mov  dword [rsp], eax
+    test ecx, ecx
+    jnz  .push_loop
+.no_args:
+
+    ; Push 32-bit return address (32-bit code label in low 4GB .text)
+    mov  eax, wow64_ret_from_32
+    sub  rsp, 4
+    mov  dword [rsp], eax
+
+    ; Switch data & stack segments to 32-bit Compatibility Mode (D/B=1)
+    mov  ax, 0x130
+    mov  ds, ax
+    mov  es, ax
+    mov  ss, ax
+    mov  ax, 0x138          ; FS = 32-bit Windows TEB segment!
+    mov  fs, ax
+
+    ; Far return from 64-bit -> 32-bit CS (0x128) at fn32 (r12d)
+    mov  eax, r12d          ; zero-extend to rax
+    push qword 0x128
+    push rax
+    db   0x48, 0xCB         ; retfq (64-bit far return into 32-bit CS!)
+
+[BITS 32]
+wow64_ret_from_32:
+    ; Returned from 32-bit function with return value in EAX!
+    ; Far jump back to 64-bit kernel CS (0x08)
+    jmp  0x08:wow64_back_to_64
+
+[BITS 64]
+wow64_back_to_64:
+    ; Restore 64-bit kernel data/stack segments
+    mov  bx, 0x10
+    mov  ds, bx
+    mov  es, bx
+    mov  ss, bx
+    mov  fs, bx
+    mov  gs, bx
+
+    ; Restore saved 64-bit registers & stack frame (5 qwords below rbp = 40 bytes)
+    lea  rsp, [rbp - 40]
+    pop  r15
+    pop  r14
+    pop  r13
+    pop  r12
+    pop  rbx
+    pop  rbp
+    mov  eax, eax           ; zero-extend 32-bit return value into RAX
+    ret
+
+; ============================================================================
+; WoW64_Thunk32To64 (entered in 32-bit Compatibility Mode!)
+;   Per-API 10-byte stub executes:
+;     mov eax, <thunkIdx>
+;     jmp WoW64_Thunk32To64
+;   Stack at entry: [esp+0] = retAddr32, [esp+4] = arg0, [esp+8] = arg1, ...
+; ============================================================================
+[BITS 32]
+WoW64_Thunk32To64:
+    push ebp
+    push ebx
+    push esi
+    push edi
+    ; Stack now: [esp+0..12] = edi,esi,ebx,ebp; [esp+16] = retAddr32; [esp+20] = arg0
+    lea  edx, [esp + 20]    ; edx = DWORD* pArgs32
+    ; eax already holds thunkIdx!
+    jmp  0x08:wow64_thunk_enter64
+
+[BITS 64]
+wow64_thunk_enter64:
+    ; Restore 64-bit kernel segments
+    mov  bx, 0x10
+    mov  ds, bx
+    mov  es, bx
+    mov  ss, bx
+    mov  fs, bx
+    mov  gs, bx
+
+    ; Prepare System V AMD64 args for WoW64_DispatchAPI(DWORD thunkIdx, DWORD* pArgs32)
+    mov  esp, esp           ; guarantee upper 32 bits of RSP are zero
+    mov  edi, eax           ; zero-extended thunkIdx
+    mov  esi, edx           ; zero-extended pArgs32
+
+    ; Save exact 32-bit stack pointer in callee-saved rbx, align rsp to 16 bytes
+    mov  rbx, rsp
+    and  rsp, -16
+    call WoW64_DispatchAPI
+    mov  rsp, rbx           ; restore exact stack pointer!
+
+    ; Unpack 64-bit return: low 32 bits = retVal32, high 32 bits = stdcall popBytes
+    mov  edx, eax           ; edx = retVal32
+    mov  rcx, rax
+    shr  rcx, 32            ; ecx = popBytes (0 for cdecl, argCount*4 for stdcall)
+
+    ; Switch segments back to 32-bit Compatibility Mode
+    mov  bx, 0x130
+    mov  ds, bx
+    mov  es, bx
+    mov  ss, bx
+    mov  bx, 0x138          ; FS = TEB32
+    mov  fs, bx
+
+    ; Far return back to 32-bit thunk exit
+    push qword 0x128
+    mov  eax, wow64_thunk_exit32
+    push rax
+    db   0x48, 0xCB         ; retfq
+
+[BITS 32]
+wow64_thunk_exit32:
+    pop  edi
+    pop  esi
+    pop  ebx
+    pop  ebp
+    ; Stack now: [esp] = retAddr32
+    mov  eax, edx           ; EAX = 32-bit return value!
+    pop  edx                ; EDX = 32-bit return address
+    add  esp, ecx           ; clean up stdcall stack arguments!
+    jmp  edx                ; return directly to 32-bit PE32 caller!

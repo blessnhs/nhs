@@ -1,0 +1,822 @@
+#include "PELoader.h"
+#include "Win32API.h"
+#include "WoW64.h"
+#include "../DynamicMemory.h"
+#include "../Utility.h"
+#include "../Console.h"
+#include "../Window.h"
+#include "../Graphics.h"
+#include "../Font.h"
+#include "../Task.h"
+#include "../Synchronization.h"
+#include "../MultiProcessor.h"
+#include "../Keyboard.h"
+#include "../FS/vfs.h"
+
+static WIN32_PROCESS* gs_apWin32Procs[WIN32_MAX_PROCS];
+static BOOL           gs_bWin32Inited = FALSE;
+static MUTEX          gs_stWin32LaunchMutex;
+static WIN32_PROCESS* volatile gs_pPendingLaunch = NULL;
+
+static int w32_tolower(int c)
+{
+    if (c >= 'A' && c <= 'Z') return c + ('a' - 'A');
+    return c;
+}
+
+static int w32_stricmp(const char* a, const char* b)
+{
+    while (*a && *b)
+    {
+        int d = w32_tolower((unsigned char)*a) - w32_tolower((unsigned char)*b);
+        if (d != 0) return d;
+        a++; b++;
+    }
+    return w32_tolower((unsigned char)*a) - w32_tolower((unsigned char)*b);
+}
+
+void Win32_InitSubsystem(void)
+{
+    if (gs_bWin32Inited)
+        return;
+    MemSet(gs_apWin32Procs, 0, sizeof(gs_apWin32Procs));
+    InitializeMutex(&gs_stWin32LaunchMutex);
+    gs_pPendingLaunch = NULL;
+    gs_bWin32Inited = TRUE;
+}
+
+BOOL Win32_IsExeFileName(const char* szName)
+{
+    if (!szName) return FALSE;
+    int len = (int)strlen(szName);
+    if (len < 4) return FALSE;
+    return (w32_stricmp(szName + len - 4, ".exe") == 0) ? TRUE : FALSE;
+}
+
+WIN32_PROCESS* Win32_GetCurrentProcess(void)
+{
+    // Keep CPU selection and the running-task lookup on the same core.
+    BOOL interruptFlag = SetInterruptFlag(FALSE);
+    TCB* pTask = GetRunningTask(GetAPICID());
+    QWORD tid = pTask ? pTask->stLink.qwID : TASK_INVALIDID;
+    SetInterruptFlag(interruptFlag);
+    if (tid == TASK_INVALIDID) return NULL;
+    int i, t;
+    for (i = 0; i < WIN32_MAX_PROCS; i++)
+    {
+        WIN32_PROCESS* p = gs_apWin32Procs[i];
+        if (!p || !p->used) continue;
+        if (p->qwTaskID == tid)
+            return p;
+        for (t = 0; t < WIN32_MAX_THREADS; t++)
+        {
+            if (p->threads[t].used && !p->threads[t].exited && p->threads[t].qwTaskID == tid)
+                return p;
+        }
+    }
+    return NULL;
+}
+
+void Win32_PostQueueMsg(WIN32_PROCESS* pProc, const W32_MSG* msg)
+{
+    if (!pProc || !msg) return;
+    int nextTail = (pProc->msgTail + 1) % WIN32_MSG_QUEUE_SIZE;
+    if (nextTail == pProc->msgHead)
+        return;
+    pProc->msgQueue[pProc->msgTail] = *msg;
+    pProc->msgTail = nextTail;
+}
+
+BOOL Win32_PeekQueueMsg(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemove)
+{
+    if (!pProc || !outMsg) return FALSE;
+    if (pProc->msgHead == pProc->msgTail)
+        return FALSE;
+    *outMsg = pProc->msgQueue[pProc->msgHead];
+    if (bRemove)
+        pProc->msgHead = (pProc->msgHead + 1) % WIN32_MSG_QUEUE_SIZE;
+    return TRUE;
+}
+
+BOOL Win32_PopQueueMsg(WIN32_PROCESS* pProc, W32_MSG* outMsg)
+{
+    return Win32_PeekQueueMsg(pProc, outMsg, TRUE);
+}
+
+// ============================================================================
+// PE64 Export Directory Lookup (for external .dll loading)
+// ============================================================================
+void* Win32_LookupPEExport(BYTE* imageBase, DWORD imageSize, const char* szFuncName)
+{
+    if (!imageBase || !szFuncName || imageSize < sizeof(IMAGE_DOS_HEADER))
+        return NULL;
+    IMAGE_DOS_HEADER* pDos = (IMAGE_DOS_HEADER*)imageBase;
+    if (pDos->e_magic != IMAGE_DOS_SIGNATURE) return NULL;
+    IMAGE_NT_HEADERS64* pNt = (IMAGE_NT_HEADERS64*)(imageBase + pDos->e_lfanew);
+    if (pNt->Signature != IMAGE_NT_SIGNATURE) return NULL;
+
+    IMAGE_DATA_DIRECTORY expDir = pNt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+    if (expDir.VirtualAddress == 0 || expDir.VirtualAddress + sizeof(IMAGE_EXPORT_DIRECTORY) > imageSize)
+        return NULL;
+
+    IMAGE_EXPORT_DIRECTORY* pExp = (IMAGE_EXPORT_DIRECTORY*)(imageBase + expDir.VirtualAddress);
+    DWORD* pNames = (DWORD*)(imageBase + pExp->AddressOfNames);
+    WORD*  pOrds  = (WORD*)(imageBase + pExp->AddressOfNameOrdinals);
+    DWORD* pFuncs = (DWORD*)(imageBase + pExp->AddressOfFunctions);
+
+    DWORD i;
+    for (i = 0; i < pExp->NumberOfNames; i++)
+    {
+        if (pNames[i] < imageSize)
+        {
+            const char* name = (const char*)(imageBase + pNames[i]);
+            if (strcmp(name, szFuncName) == 0)
+            {
+                WORD ord = pOrds[i];
+                if (ord < pExp->NumberOfFunctions && pFuncs[ord] < imageSize)
+                    return (void*)(imageBase + pFuncs[ord]);
+            }
+        }
+    }
+    return NULL;
+}
+
+const char* Win32_PEString(const BYTE* image, DWORD size, QWORD rva)
+{
+    for (QWORD i = rva; i < size; i++)
+        if (!image[i]) return (const char*)(image + rva);
+    return NULL;
+}
+
+static void pe_copy_text(char* dst, int capacity, const char* text)
+{
+    if (!dst || capacity <= 0) return;
+    int i = 0;
+    while (i < capacity - 1 && text[i])
+    {
+        dst[i] = text[i];
+        i++;
+    }
+    dst[i] = '\0';
+}
+
+void Win32_SetImportError(WIN32_PROCESS* proc, const char* dll, const char* symbol, DWORD ordinal)
+{
+    char module[40], name[52];
+    pe_copy_text(module, sizeof(module), dll);
+    if (symbol)
+        pe_copy_text(name, sizeof(name), symbol);
+    else
+        SPrintf(name, "ordinal #%d", ordinal);
+    static const char* const builtIn[] = {
+        "kernel32.dll", "kernelbase.dll", "ntdll.dll", "user32.dll", "gdi32.dll",
+        "advapi32.dll", "ddraw.dll", "dsound.dll", "winmm.dll", "dinput.dll",
+        "dinput8.dll", "dplayx.dll", "wsock32.dll", "ws2_32.dll", "comdlg32.dll",
+        "shell32.dll", "msvcrt.dll", "ucrtbase.dll"
+    };
+    const char* kind = "Unsupported DLL/import";
+    for (int i = 0; i < sizeof(builtIn) / sizeof(builtIn[0]); i++)
+        if (w32_stricmp(dll, builtIn[i]) == 0)
+        {
+            kind = "Unsupported API";
+            break;
+        }
+    SPrintf(proc->loadError, "%s: %s!%s", kind, module, name);
+}
+
+static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
+                            BYTE** outImageBase, void** outRawAlloc,
+                            DWORD* outImageSize, DWORD* outEntryRva, WORD* outSubsystem,
+                            WIN32_PROCESS* pProc, BOOL checkImports)
+{
+    if (qwFileSize < sizeof(IMAGE_DOS_HEADER)) return FALSE;
+    const IMAGE_DOS_HEADER* pDos = (const IMAGE_DOS_HEADER*)pbFile;
+    if (pDos->e_magic != IMAGE_DOS_SIGNATURE || pDos->e_lfanew <= 0 ||
+        (QWORD)pDos->e_lfanew + sizeof(IMAGE_NT_HEADERS64) > qwFileSize)
+        return FALSE;
+
+    const IMAGE_NT_HEADERS64* pNt = (const IMAGE_NT_HEADERS64*)(pbFile + pDos->e_lfanew);
+    if (pNt->Signature != IMAGE_NT_SIGNATURE ||
+        pNt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
+        pNt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+        return FALSE;
+
+    DWORD sizeOfImage = pNt->OptionalHeader.SizeOfImage;
+    if (sizeOfImage == 0 || sizeOfImage > 16 * 1024 * 1024)
+        return FALSE;
+
+    void* rawAlloc = AllocateMemory((QWORD)sizeOfImage + 0x1000);
+    if (!rawAlloc) return FALSE;
+    BYTE* imageBase = (BYTE*)(((QWORD)rawAlloc + 0xFFFULL) & ~0xFFFULL);
+    MemSet(imageBase, 0, (int)sizeOfImage);
+
+    DWORD hdrSize = pNt->OptionalHeader.SizeOfHeaders;
+    if (hdrSize > qwFileSize) hdrSize = (DWORD)qwFileSize;
+    if (hdrSize > sizeOfImage) hdrSize = sizeOfImage;
+    MemCpy(imageBase, pbFile, (int)hdrSize);
+
+    const IMAGE_SECTION_HEADER* pSec = (const IMAGE_SECTION_HEADER*)((const BYTE*)&pNt->OptionalHeader + pNt->FileHeader.SizeOfOptionalHeader);
+    WORD s;
+    for (s = 0; s < pNt->FileHeader.NumberOfSections; s++)
+    {
+        if (pSec[s].SizeOfRawData > 0 &&
+            (QWORD)pSec[s].PointerToRawData + pSec[s].SizeOfRawData <= qwFileSize &&
+            (QWORD)pSec[s].VirtualAddress + pSec[s].SizeOfRawData <= sizeOfImage)
+        {
+            MemCpy(imageBase + pSec[s].VirtualAddress,
+                   pbFile + pSec[s].PointerToRawData,
+                   (int)pSec[s].SizeOfRawData);
+        }
+    }
+
+    // Relocations
+    long long delta = (long long)(QWORD)imageBase - (long long)pNt->OptionalHeader.ImageBase;
+    IMAGE_DATA_DIRECTORY relocDir = pNt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
+    if (delta != 0 && relocDir.VirtualAddress != 0 && relocDir.Size >= sizeof(IMAGE_BASE_RELOCATION))
+    {
+        DWORD offset = 0;
+        while (offset + sizeof(IMAGE_BASE_RELOCATION) <= relocDir.Size)
+        {
+            IMAGE_BASE_RELOCATION* pBlock = (IMAGE_BASE_RELOCATION*)(imageBase + relocDir.VirtualAddress + offset);
+            if (pBlock->SizeOfBlock < sizeof(IMAGE_BASE_RELOCATION)) break;
+            DWORD count = (pBlock->SizeOfBlock - sizeof(IMAGE_BASE_RELOCATION)) / sizeof(WORD);
+            WORD* entries = (WORD*)((BYTE*)pBlock + sizeof(IMAGE_BASE_RELOCATION));
+            DWORD k;
+            for (k = 0; k < count; k++)
+            {
+                WORD type = entries[k] >> 12;
+                WORD rvaOff = entries[k] & 0x0FFF;
+                QWORD patchRva = (QWORD)pBlock->VirtualAddress + rvaOff;
+                if (type == IMAGE_REL_BASED_DIR64 && patchRva + 8 <= sizeOfImage)
+                    *(QWORD*)(imageBase + patchRva) += (QWORD)delta;
+                else if (type == IMAGE_REL_BASED_HIGHLOW && patchRva + 4 <= sizeOfImage)
+                    *(DWORD*)(imageBase + patchRva) += (DWORD)delta;
+            }
+            offset += pBlock->SizeOfBlock;
+        }
+    }
+
+    IMAGE_DATA_DIRECTORY impDir = pNt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (impDir.VirtualAddress)
+    {
+        QWORD end = (QWORD)impDir.VirtualAddress + impDir.Size;
+        if (end > sizeOfImage) goto invalidImports;
+        BOOL terminated = FALSE;
+        for (QWORD offset = impDir.VirtualAddress; offset + sizeof(IMAGE_IMPORT_DESCRIPTOR) <= end;
+             offset += sizeof(IMAGE_IMPORT_DESCRIPTOR))
+        {
+            const IMAGE_IMPORT_DESCRIPTOR* desc = (const IMAGE_IMPORT_DESCRIPTOR*)(imageBase + offset);
+            if (!desc->Name) { terminated = TRUE; break; }
+            const char* dll = Win32_PEString(imageBase, sizeOfImage, desc->Name);
+            QWORD ilt = desc->OriginalFirstThunk ? desc->OriginalFirstThunk : desc->FirstThunk;
+            QWORD iat = desc->FirstThunk;
+            if (!dll || !ilt || !iat) goto invalidImports;
+
+            WIN32_DLL_ENTRY* external = NULL;
+            if (pProc)
+                for (int i = 0; i < WIN32_MAX_DLLS; i++)
+                    if (pProc->dlls[i].used && w32_stricmp(pProc->dlls[i].name, dll) == 0)
+                    {
+                        external = &pProc->dlls[i];
+                        break;
+                    }
+
+            for (;; ilt += sizeof(QWORD), iat += sizeof(QWORD))
+            {
+                if (ilt + sizeof(QWORD) > sizeOfImage || iat + sizeof(QWORD) > sizeOfImage)
+                    goto invalidImports;
+                QWORD import = *(QWORD*)(imageBase + ilt);
+                if (!import) break;
+                const char* symbol = NULL;
+                DWORD ordinal = (DWORD)(import & 0xFFFF);
+                if (!(import & IMAGE_ORDINAL_FLAG64))
+                {
+                    if (import >= sizeOfImage) goto invalidImports;
+                    symbol = Win32_PEString(imageBase, sizeOfImage, import + sizeof(WORD));
+                    if (!symbol) goto invalidImports;
+                }
+                void* fn = external && symbol ?
+                    Win32_LookupPEExport(external->imageBase, external->imageSize, symbol) : NULL;
+                if (!fn) fn = Win32_ResolveImport(dll, symbol);
+                if (checkImports && Win32_IsMissingImport(fn))
+                {
+                    Win32_SetImportError(pProc, dll, symbol, ordinal);
+                    FreeMemory(rawAlloc);
+                    return FALSE;
+                }
+                *(QWORD*)(imageBase + iat) = (QWORD)fn;
+            }
+        }
+        if (!terminated) goto invalidImports;
+    }
+
+    *outImageBase = imageBase;
+    *outRawAlloc  = rawAlloc;
+    *outImageSize = sizeOfImage;
+    *outEntryRva  = pNt->OptionalHeader.AddressOfEntryPoint;
+    *outSubsystem = pNt->OptionalHeader.Subsystem;
+    return TRUE;
+
+invalidImports:
+    if (checkImports) strcpy(pProc->loadError, "PE32+ import table is invalid");
+    FreeMemory(rawAlloc);
+    return FALSE;
+}
+
+W32_HMODULE Win32_LoadExternalDLL(WIN32_PROCESS* pProc, const char* szDllName)
+{
+    if (!pProc || !szDllName || !szDllName[0]) return NULL;
+
+    // Already loaded?
+    int i, freeSlot = -1;
+    for (i = 0; i < WIN32_MAX_DLLS; i++)
+    {
+        if (pProc->dlls[i].used && w32_stricmp(pProc->dlls[i].name, szDllName) == 0)
+            return (W32_HMODULE)pProc->dlls[i].imageBase;
+        if (!pProc->dlls[i].used && freeSlot < 0)
+            freeSlot = i;
+    }
+    if (freeSlot < 0) return NULL;
+
+    // Try reading from exact path, curDir, or D:/WinApps/
+    char tryPaths[3][256];
+    SPrintf(tryPaths[0], "%s", szDllName);
+    SPrintf(tryPaths[1], "%s%s", pProc->curDir, szDllName);
+    SPrintf(tryPaths[2], "D:/WinApps/%s", szDllName);
+
+    const QWORD MAX_DLL_SIZE = 2ULL * 1024 * 1024;
+    BYTE* pbFile = (BYTE*)AllocateMemory(MAX_DLL_SIZE);
+    if (!pbFile) return NULL;
+
+    QWORD qwSize = 0;
+    BOOL loaded = FALSE;
+    for (i = 0; i < 3; i++)
+    {
+        if (VFS_ReadFile(tryPaths[i], pbFile, MAX_DLL_SIZE, &qwSize) && qwSize > sizeof(IMAGE_DOS_HEADER))
+        {
+            loaded = TRUE;
+            break;
+        }
+    }
+    if (!loaded)
+    {
+        FreeMemory(pbFile);
+        return NULL;
+    }
+
+    BYTE* imgBase = NULL;
+    void* rawAlloc = NULL;
+    DWORD imgSize = 0, entryRva = 0;
+    WORD subsys = 0;
+    if (!pe_map_and_bind(pbFile, qwSize, &imgBase, &rawAlloc, &imgSize, &entryRva, &subsys, pProc, FALSE))
+    {
+        FreeMemory(pbFile);
+        return NULL;
+    }
+    FreeMemory(pbFile);
+
+    WIN32_DLL_ENTRY* d = &pProc->dlls[freeSlot];
+    d->used = TRUE;
+    int nlen = (int)strlen(szDllName);
+    if (nlen >= (int)sizeof(d->name)) nlen = (int)sizeof(d->name) - 1;
+    MemCpy(d->name, szDllName, nlen);
+    d->name[nlen] = '\0';
+    d->imageBase = imgBase;
+    d->rawAlloc  = rawAlloc;
+    d->imageSize = imgSize;
+
+    // Call DllMain(hinstDLL, DLL_PROCESS_ATTACH=1, NULL) if entry exists
+    if (entryRva != 0 && entryRva < imgSize)
+    {
+        typedef W32_BOOL (WIN32_ABI *DLLMAIN)(void*, DWORD, void*);
+        DLLMAIN fn = (DLLMAIN)(imgBase + entryRva);
+        fn(imgBase, 1, NULL);
+    }
+    return (W32_HMODULE)imgBase;
+}
+
+// ============================================================================
+// Built-in Win32 Console Window
+// ============================================================================
+#define W32_CON_WIN_W   (WIN32_CON_COLS * FONT_ENGLISHWIDTH + 24)
+#define W32_CON_WIN_H   (WINDOW_TITLEBAR_HEIGHT + WIN32_CON_LINES * FONT_ENGLISHHEIGHT + 18)
+
+static void Win32_EnsureConsoleWindow(WIN32_PROCESS* pProc)
+{
+    if (!pProc || !pProc->guiConsoleMode) return;
+    if (pProc->conWinId != WINDOW_INVALIDID && pProc->conWinId != 0) return;
+
+    RECT stScreen;
+    GetScreenArea(&stScreen);
+    int x = (GetRectangleWidth(&stScreen) - W32_CON_WIN_W) / 2;
+    int y = (GetRectangleHeight(&stScreen) - W32_CON_WIN_H) / 2;
+    if (x < 20) x = 20;
+    if (y < 20) y = 20;
+
+    pProc->conWinId = CreateWindow(x, y, W32_CON_WIN_W, W32_CON_WIN_H,
+                                   WINDOW_FLAGS_DEFAULT, pProc->conTitle);
+    if (pProc->conWinId != WINDOW_INVALIDID)
+        Win32_ConsoleRedraw(pProc);
+}
+
+void Win32_ConsoleRedraw(WIN32_PROCESS* pProc)
+{
+    if (!pProc || !pProc->guiConsoleMode) return;
+    if (pProc->conWinId == WINDOW_INVALIDID || pProc->conWinId == 0) return;
+
+    DrawRect(pProc->conWinId, 2, WINDOW_TITLEBAR_HEIGHT,
+             W32_CON_WIN_W - 3, W32_CON_WIN_H - 3,
+             RGB(16, 20, 28), TRUE);
+
+    int row;
+    for (row = 0; row < WIN32_CON_LINES; row++)
+    {
+        if (pProc->conBuf[row][0] != '\0')
+        {
+            DrawText(pProc->conWinId,
+                     10, WINDOW_TITLEBAR_HEIGHT + 8 + row * FONT_ENGLISHHEIGHT,
+                     RGB(228, 236, 245), RGB(16, 20, 28),
+                     pProc->conBuf[row], (int)strlen(pProc->conBuf[row]));
+        }
+    }
+    ShowWindow(pProc->conWinId, TRUE);
+}
+
+static void Win32_ConsoleScroll(WIN32_PROCESS* pProc)
+{
+    int r;
+    for (r = 0; r < WIN32_CON_LINES - 1; r++)
+        MemCpy(pProc->conBuf[r], pProc->conBuf[r + 1], WIN32_CON_COLS + 1);
+    MemSet(pProc->conBuf[WIN32_CON_LINES - 1], 0, WIN32_CON_COLS + 1);
+    pProc->conCurRow = WIN32_CON_LINES - 1;
+    pProc->conCurCol = 0;
+}
+
+void Win32_ConsoleWrite(WIN32_PROCESS* pProc, const char* data, DWORD len)
+{
+    if (!data || len == 0) return;
+
+    if (!pProc || !pProc->guiConsoleMode)
+    {
+        char tmp[256];
+        DWORD off = 0;
+        while (off < len)
+        {
+            DWORD chunk = len - off;
+            if (chunk > 255) chunk = 255;
+            MemCpy(tmp, data + off, (int)chunk);
+            tmp[chunk] = '\0';
+            Printf("%s", tmp);
+            off += chunk;
+        }
+        return;
+    }
+
+    Win32_EnsureConsoleWindow(pProc);
+
+    DWORD i;
+    for (i = 0; i < len; i++)
+    {
+        char ch = data[i];
+        if (ch == '\r') pProc->conCurCol = 0;
+        else if (ch == '\n')
+        {
+            pProc->conCurCol = 0;
+            pProc->conCurRow++;
+            if (pProc->conCurRow >= WIN32_CON_LINES) Win32_ConsoleScroll(pProc);
+        }
+        else if (ch == '\t')
+        {
+            int nextTab = (pProc->conCurCol + 4) & ~3;
+            while (pProc->conCurCol < nextTab && pProc->conCurCol < WIN32_CON_COLS)
+            {
+                pProc->conBuf[pProc->conCurRow][pProc->conCurCol++] = ' ';
+                pProc->conBuf[pProc->conCurRow][pProc->conCurCol] = '\0';
+            }
+        }
+        else if ((unsigned char)ch >= 0x20 && (unsigned char)ch < 0x7F)
+        {
+            if (pProc->conCurCol >= WIN32_CON_COLS)
+            {
+                pProc->conCurCol = 0;
+                pProc->conCurRow++;
+                if (pProc->conCurRow >= WIN32_CON_LINES) Win32_ConsoleScroll(pProc);
+            }
+            pProc->conBuf[pProc->conCurRow][pProc->conCurCol++] = ch;
+            pProc->conBuf[pProc->conCurRow][pProc->conCurCol] = '\0';
+        }
+    }
+    Win32_ConsoleRedraw(pProc);
+}
+
+// ============================================================================
+// Process Cleanup
+// ============================================================================
+void Win32_CleanupProcess(WIN32_PROCESS* pProc)
+{
+    if (!pProc) return;
+    int i;
+
+    for (i = 0; i < WIN32_MAX_FILES; i++)
+    {
+        if (pProc->files[i].used)
+        {
+            if (pProc->files[i].dirty && pProc->files[i].writable && pProc->files[i].data)
+                VFS_WriteFile(pProc->files[i].path, pProc->files[i].data, pProc->files[i].size);
+            if (pProc->files[i].data) FreeMemory(pProc->files[i].data);
+            pProc->files[i].used = FALSE;
+        }
+    }
+
+    for (i = 0; i < WIN32_MAX_CONTROLS; i++)
+    {
+        if (pProc->controls[i].used && pProc->controls[i].multiText)
+        {
+            FreeMemory(pProc->controls[i].multiText);
+            pProc->controls[i].multiText = NULL;
+        }
+        pProc->controls[i].used = FALSE;
+    }
+
+    for (i = 0; i < WIN32_MAX_BITMAPS; i++)
+    {
+        if (pProc->bitmaps[i].used && pProc->bitmaps[i].pixels)
+        {
+            FreeMemory(pProc->bitmaps[i].pixels);
+            pProc->bitmaps[i].pixels = NULL;
+        }
+        pProc->bitmaps[i].used = FALSE;
+    }
+
+    for (i = 0; i < WIN32_MAX_WINDOWS; i++)
+    {
+        if (pProc->windows[i].used && !pProc->windows[i].isChild)
+        {
+            if (pProc->windows[i].jgWinId != WINDOW_INVALIDID && pProc->windows[i].jgWinId != 0)
+                DeleteWindow(pProc->windows[i].jgWinId);
+            pProc->windows[i].used = FALSE;
+        }
+    }
+
+    for (i = 0; i < WIN32_MAX_THREADS; i++)
+    {
+        if (pProc->threads[i].used && !pProc->threads[i].exited && pProc->threads[i].qwTaskID != 0)
+        {
+            EndTask(pProc->threads[i].qwTaskID);
+            pProc->threads[i].exited = TRUE;
+        }
+        pProc->threads[i].used = FALSE;
+    }
+
+    Win32_CleanupDirectX(pProc);
+    WoW64_CleanupProcess(pProc);
+
+    for (i = 0; i < WIN32_MAX_MAPPINGS; i++)
+    {
+        if (pProc->mappings[i].used && pProc->mappings[i].ownedBuffer && pProc->mappings[i].viewPtr)
+            FreeMemory(pProc->mappings[i].viewPtr);
+        pProc->mappings[i].used = FALSE;
+    }
+
+    for (i = 0; i < WIN32_MAX_DLLS; i++)
+    {
+        if (pProc->dlls[i].used && pProc->dlls[i].rawAlloc)
+            FreeMemory(pProc->dlls[i].rawAlloc);
+        pProc->dlls[i].used = FALSE;
+    }
+
+    if (pProc->conWinId != WINDOW_INVALIDID && pProc->conWinId != 0)
+    {
+        DeleteWindow(pProc->conWinId);
+        pProc->conWinId = WINDOW_INVALIDID;
+    }
+
+    if (pProc->rawAlloc)
+    {
+        FreeMemory(pProc->rawAlloc);
+        pProc->rawAlloc = NULL;
+        pProc->imageBase = NULL;
+    }
+
+    for (i = 0; i < WIN32_MAX_PROCS; i++)
+    {
+        if (gs_apWin32Procs[i] == pProc)
+        {
+            gs_apWin32Procs[i] = NULL;
+            break;
+        }
+    }
+
+    pProc->used = FALSE;
+    FreeMemory(pProc);
+}
+
+// ============================================================================
+// MS x64 ABI Entry Trampoline
+// ============================================================================
+static DWORD CallPEEntryPointMSABI(void* pEntry, void* hInstance, const char* lpCmdLine)
+{
+    DWORD dwRet = 0;
+    __asm__ volatile (
+        "push %%rbp\n\t"
+        "mov %%rsp, %%rbp\n\t"
+        "and $-16, %%rsp\n\t"
+        "sub $32, %%rsp\n\t"
+        "mov %2, %%rcx\n\t"
+        "xor %%rdx, %%rdx\n\t"
+        "mov %3, %%r8\n\t"
+        "mov $1, %%r9d\n\t"
+        "call *%1\n\t"
+        "mov %%rbp, %%rsp\n\t"
+        "pop %%rbp\n\t"
+        : "=a"(dwRet)
+        : "r"(pEntry), "r"(hInstance), "r"(lpCmdLine)
+        : "rcx", "rdx", "r8", "r9", "r10", "r11", "memory"
+    );
+    return dwRet;
+}
+
+static void Win32_WaitConsoleWindowClose(WIN32_PROCESS* pProc)
+{
+    if (!pProc || !pProc->guiConsoleMode) return;
+    if (pProc->conWinId == WINDOW_INVALIDID || pProc->conWinId == 0) return;
+
+    char footer[96];
+    SPrintf(footer, "\n[Process exited (code %d) - Close window or press ESC]\n", (int)pProc->dwExitCode);
+    Win32_ConsoleWrite(pProc, footer, (DWORD)strlen(footer));
+
+    EVENT stEvent;
+    while (1)
+    {
+        if (ReceiveEventFromWindowQueue(pProc->conWinId, &stEvent) == FALSE)
+        {
+            Sleep(10);
+            continue;
+        }
+        if (stEvent.qwType == EVENT_WINDOW_CLOSE) break;
+        if (stEvent.qwType == EVENT_KEY_DOWN && stEvent.stKeyEvent.bASCIICode == KEY_ESC) break;
+    }
+}
+
+static void Win32_TaskTrampoline(void)
+{
+    WIN32_PROCESS* pProc = gs_pPendingLaunch;
+    if (!pProc) { ExitTask(); return; }
+
+    pProc->qwTaskID = GetRunningTask(GetAPICID())->stLink.qwID;
+    gs_pPendingLaunch = NULL;
+
+    if (pProc->guiConsoleMode && pProc->subsystem == IMAGE_SUBSYSTEM_WINDOWS_CUI)
+        Win32_EnsureConsoleWindow(pProc);
+
+    DWORD ret = pProc->isPE32
+        ? WoW64_RunEntry32(pProc)
+        : CallPEEntryPointMSABI(pProc->entryPoint, pProc->imageBase, pProc->cmdLine);
+    pProc->dwExitCode = ret;
+    pProc->bExited = TRUE;
+
+    if (pProc->guiConsoleMode && pProc->conWinId != WINDOW_INVALIDID && pProc->conWinId != 0)
+        Win32_WaitConsoleWindowClose(pProc);
+
+    Win32_CleanupProcess(pProc);
+    ExitTask();
+}
+
+static BOOL pe_launch_error(char* error, int errorSize, BOOL shell, const char* message)
+{
+    pe_copy_text(error, errorSize, message);
+    if (shell) Printf("[Win32] %s\n", message);
+    return FALSE;
+}
+
+BOOL Win32_ExecutePE(const char* path, const char* args, BOOL syncShell)
+{
+    return Win32_ExecutePEWithError(path, args, syncShell, NULL, 0);
+}
+
+BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bSyncShell,
+                             char* error, int errorSize)
+{
+    pe_copy_text(error, errorSize, "");
+    Win32_InitSubsystem();
+    if (!szVfsPath || !szVfsPath[0]) return pe_launch_error(error, errorSize, bSyncShell, "No executable path");
+
+    const QWORD MAX_PE_FILE_SIZE = 4ULL * 1024 * 1024;
+    BYTE* pbFile = (BYTE*)AllocateMemory(MAX_PE_FILE_SIZE);
+    if (!pbFile) return pe_launch_error(error, errorSize, bSyncShell, "Cannot allocate executable buffer");
+
+    QWORD qwFileSize = 0;
+    if (!VFS_ReadFile(szVfsPath, pbFile, MAX_PE_FILE_SIZE, &qwFileSize) || qwFileSize < sizeof(IMAGE_DOS_HEADER))
+    {
+        FreeMemory(pbFile);
+        return pe_launch_error(error, errorSize, bSyncShell, "Cannot read executable or file is too short");
+    }
+
+    WIN32_PROCESS* pProc = (WIN32_PROCESS*)AllocateMemory(sizeof(WIN32_PROCESS));
+    if (!pProc)
+    {
+        FreeMemory(pbFile);
+        return pe_launch_error(error, errorSize, bSyncShell, "Cannot allocate Win32 process");
+    }
+    MemSet(pProc, 0, sizeof(WIN32_PROCESS));
+    pProc->used = TRUE;
+    pProc->conWinId = WINDOW_INVALIDID;
+
+    // Set initial current directory from exe path
+    int plen = (int)strlen(szVfsPath);
+    if (plen >= (int)sizeof(pProc->exePath)) plen = (int)sizeof(pProc->exePath) - 1;
+    MemCpy(pProc->exePath, szVfsPath, plen);
+    pProc->exePath[plen] = '\0';
+
+    int lastSlash = -1, k;
+    for (k = 0; pProc->exePath[k]; k++)
+        if (pProc->exePath[k] == '/' || pProc->exePath[k] == '\\') lastSlash = k;
+    if (lastSlash >= 0)
+    {
+        MemCpy(pProc->curDir, pProc->exePath, lastSlash + 1);
+        pProc->curDir[lastSlash + 1] = '\0';
+    }
+    else
+    {
+        strcpy(pProc->curDir, "C:/");
+    }
+
+    BYTE* imageBase = NULL;
+    void* rawAlloc = NULL;
+    DWORD imageSize = 0, entryRva = 0;
+    WORD subsystem = 0;
+    if (WoW64_IsPE32File(pbFile, qwFileSize))
+    {
+        if (!WoW64_LoadPE32(pbFile, qwFileSize, pProc, bSyncShell))
+        {
+            pe_launch_error(error, errorSize, bSyncShell,
+                            pProc->loadError[0] ? pProc->loadError : "PE32 image mapping or WoW64 setup failed");
+            WoW64_CleanupProcess(pProc);
+            FreeMemory(pbFile);
+            FreeMemory(pProc);
+            return FALSE;
+        }
+        subsystem = pProc->subsystem;
+    }
+    else
+    {
+        if (!pe_map_and_bind(pbFile, qwFileSize, &imageBase, &rawAlloc, &imageSize, &entryRva, &subsystem, pProc, TRUE))
+        {
+            pe_launch_error(error, errorSize, bSyncShell,
+                            pProc->loadError[0] ? pProc->loadError : "Invalid or unsupported PE executable");
+            FreeMemory(pbFile);
+            FreeMemory(pProc);
+            return FALSE;
+        }
+        pProc->imageBase  = imageBase;
+        pProc->rawAlloc   = rawAlloc;
+        pProc->imageSize  = imageSize;
+        pProc->entryPoint = imageBase + entryRva;
+        pProc->subsystem  = subsystem;
+    }
+    FreeMemory(pbFile);
+
+    pProc->guiConsoleMode = (!bSyncShell) ? TRUE : FALSE;
+
+    if (szArgs && szArgs[0]) SPrintf(pProc->cmdLine, "%s %s", szVfsPath, szArgs);
+    else SPrintf(pProc->cmdLine, "%s", szVfsPath);
+
+    for (k = 0; k < 255 && pProc->cmdLine[k]; k++)
+        pProc->cmdLineW[k] = (W32_WCHAR)(unsigned char)pProc->cmdLine[k];
+    pProc->cmdLineW[k] = 0;
+
+    const char* baseName = (lastSlash >= 0) ? (pProc->exePath + lastSlash + 1) : pProc->exePath;
+    SPrintf(pProc->conTitle, "Win32 Console - %s", baseName);
+
+    int slot = -1, i;
+    for (i = 0; i < WIN32_MAX_PROCS; i++)
+    {
+        if (gs_apWin32Procs[i] == NULL) { gs_apWin32Procs[i] = pProc; slot = i; break; }
+    }
+    if (slot < 0)
+    {
+        Win32_CleanupProcess(pProc);
+        return pe_launch_error(error, errorSize, bSyncShell, "Too many concurrent Win32 processes");
+    }
+
+    Lock(&gs_stWin32LaunchMutex);
+    gs_pPendingLaunch = pProc;
+    TCB* pTask = CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
+                            (QWORD)Win32_TaskTrampoline, TASK_LOADBALANCINGID);
+    if (!pTask)
+    {
+        gs_pPendingLaunch = NULL;
+        Unlock(&gs_stWin32LaunchMutex);
+        Win32_CleanupProcess(pProc);
+        return pe_launch_error(error, errorSize, bSyncShell, "Cannot create Win32 task");
+    }
+    while (gs_pPendingLaunch != NULL) Sleep(2);
+    Unlock(&gs_stWin32LaunchMutex);
+
+    if (bSyncShell && subsystem == IMAGE_SUBSYSTEM_WINDOWS_CUI)
+    {
+        while (gs_apWin32Procs[slot] == pProc && !pProc->bExited)
+            Sleep(5);
+    }
+    return TRUE;
+}
