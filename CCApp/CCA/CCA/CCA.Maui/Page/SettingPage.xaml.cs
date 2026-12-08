@@ -232,17 +232,14 @@ namespace CCA.Page
 
         async void OnCheckVersion(object sender, System.EventArgs e)
         {
-            var currentVersion = VersionTracking.CurrentVersion;
-
-            double myversion;
-            double.TryParse(currentVersion,out myversion);
-            const Double Eps = 0.000000000000001;
-
-            if (Math.Abs(User.Version - myversion) > Eps)
+            if (AppUpdateHelper.IsUpdateRequired(User.Version))
             {
-                Browser.OpenAsync("https://play.google.com/store/apps/details?id=antioch.kor.pkg");
+                await AppUpdateHelper.OpenGooglePlayUpdatePageAsync();
                 return;
             }
+
+            double current = AppUpdateHelper.GetCurrentAppVersion();
+            DependencyService.Get<MethodExt>()?.ShowToast($"현재 최신 버전(v{current:0.##})을 사용 중입니다.");
         }
 
         private async void OnCloseButtonClicked(object sender, EventArgs e)

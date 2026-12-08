@@ -32,7 +32,10 @@
                     </Grid>
                     <BoxView HeightRequest="1" Color="{StaticResource Line}" />
                     <Label Text="{Binding UID}" Style="{StaticResource DetailText}" />
-                    <Label Text="{Binding Version, StringFormat='앱 버전  {0}'}" Style="{StaticResource DetailText}" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <Label Text="{Binding Version, StringFormat='앱 버전  {0}'}" Style="{StaticResource DetailText}" VerticalOptions="Center" />
+                        <Button Grid.Column="1" Text="업데이트 확인" Clicked="OnCheckVersion" Style="{StaticResource SecondaryButton}" Padding="12,4" HeightRequest="36" />
+                    </Grid>
                 </VerticalStackLayout>
             </Border>
             <Border Style="{StaticResource Card}">

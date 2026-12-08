@@ -14,14 +14,6 @@
 
 
 
-## 작업 디파인
-- 아메리카 버전 빌드 : Common\GlobalZero.h
-- 공통 : _GLOBAL_ZERO_VER
-- DevPre 서버 : _ZERO_DEV_PREPARE
-- Dev 서버 : _ZERO_DEV
-- Stage/Live 서버 : _ZERO_DEV_PREPARE, _ZERO_DEV 정의되어 있지 않다.
-
-
 
 ## 소스 형식
 - 소스 수정전에 파일 인코딩(CP949), LF / CRLF을 확인하여, 수정 후에도 이전 형식을 유지한다.
@@ -29,13 +21,6 @@
 
 
 ##  관련 데이터 경로
-- 존서버(ZoneProcess) 소스 경로 : C:\work\RO1\RagnarokServer\ZoneProcess\
-- Dev 서버 데이터 경로 : E:\국가\GlobalZero\서버\zone tw - 1
-- Stage/Live 서버 데이터 경로 : E:\국가\GlobalZero\glob.roz.live\server\zone
-- 로컬 테스트 서버 : E:\국가\GlobalZero\서버
-- 개발 DB 정보 : 192.168.5.152, sa/wleks
-- 어카운트 서버는 ServerSolution\ACCServer_ZERO_WORLD.sln로 빌드를 하고 있다.
-
-
-
-
+-C:\work\nhs\nhs
+-C:\work\nhs\nhs\CCApp
+-C:\work\nhs\nhs\HUB

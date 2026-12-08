@@ -266,29 +266,19 @@ namespace CCA
                                 VERSION_RES res = new VERSION_RES();
                                 res = VERSION_RES.Parser.ParseFrom(data.Data);
 
-                                var currentVersion = VersionTracking.CurrentVersion;
-
-                                double myversion;
-                                if(double.TryParse(currentVersion,out myversion) == false)
-                                { 
-                                }
-
-                                const Double Eps = 0.000000000000001;
-
                                 User.Version = res.VarVersion;
                                 ErrorReporter.FlushPending();
 
-                                if (Math.Abs(res.VarVersion - myversion) > Eps)
+                                if (AppUpdateHelper.IsUpdateRequired(res.VarVersion) && User.OnceVersionNotify == false)
                                 {
-                                    //첫 검수라 임시 주석 2번째 패치 부터는 활성화
-                                    if (DeviceInfo.Platform == DevicePlatform.Android && User.OnceVersionNotify == false)
+                                    User.OnceVersionNotify = true;
+                                    double myVersion = AppUpdateHelper.GetCurrentAppVersion();
+                                    MainThread.BeginInvokeOnMainThread(() =>
                                     {
-                                        MainThread.BeginInvokeOnMainThread(() =>
-                                        {
-                                            User.OnceVersionNotify = true;
-                                            DependencyService.Get<MethodExt>().Notification("New Version Updated");
-                                        });
-                                    }
+                                        var platform = DependencyService.Get<MethodExt>();
+                                        platform?.ShowToast($"새 버전(v{res.VarVersion:0.##})이 있습니다. Google Play 업데이트 페이지로 이동합니다. (현재 v{myVersion:0.##})");
+                                        _ = AppUpdateHelper.OpenGooglePlayUpdatePageAsync();
+                                    });
                                 }
 
 

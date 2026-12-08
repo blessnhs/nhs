@@ -3,6 +3,7 @@
 #include "Window.h"
 #include "Font.h"
 #include "Keyboard.h"
+#include "Mouse.h"
 #include "Task.h"
 #include "DynamicMemory.h"
 #include "Utility.h"
@@ -38,8 +39,12 @@
 #define FE_CTX_ITEM_COUNT    8
 #define FE_CTX_WIDTH         186
 #define FE_CTX_ITEM_H        22
-#define FE_MAX_VISIBLE_ROWS  13
 #define FE_ROW_HEIGHT        20
+#define FE_FILE_LIST_BOTTOM  490
+#define FE_FILE_LIST_TOP     104
+#define FE_MAX_VISIBLE_ROWS  ((FE_FILE_LIST_BOTTOM - FE_FILE_LIST_TOP) / FE_ROW_HEIGHT)
+#define FE_FILE_SCROLL_X1    (FE_WIN_WIDTH - 23)
+#define FE_FILE_SCROLL_X2    (FE_WIN_WIDTH - 8)
 
 #define FE_TREE_X1           6
 #define FE_TREE_X2           224
@@ -73,6 +78,9 @@ typedef struct
     int             entryCount;
     int             selectedIdx;
     int             scrollOffset;
+    RECT            fileScrollThumb;
+    BOOL            fileScrollDragging;
+    int             fileScrollDragOffset;
 
     // Collapsible directory tree state (left pane)
     char            expandedPaths[ FE_TREE_MAX_EXPANDED ][ VFS_MAX_PATH ];
@@ -92,8 +100,6 @@ typedef struct
     BOOL            clipIsMove;  // FALSE = Copy, TRUE = Move (Cut)
     BOOL            hasClip;
 
-    char            previewTitle[ VFS_MAX_NAME ];
-    char            previewText[ 1024 ];
     char            statusMsg[ 128 ];
     int             newFileCounter;
     int             newDirCounter;
@@ -362,46 +368,13 @@ static void fe_change_tree_expansion( FE_STATE* st, int idx, BOOL expand )
         fe_collapse_tree_node( st, idx );
 }
 
-static void fe_load_preview( FE_STATE* st, int idx )
-{
-    st->previewTitle[ 0 ] = '\0';
-    st->previewText[ 0 ] = '\0';
-    if( idx < 0 || idx >= st->entryCount )
-        return;
-
-    VFS_DIRENTRY* ent = &st->entries[ idx ];
-    MemCpy( st->previewTitle, ent->name, strlen( ent->name ) + 1 );
-    if( ent->isDir )
-    {
-        SPrintf( st->previewText, "[Directory] Double-click/Enter to open. Click drive/folder on left tree to expand/collapse." );
-        return;
-    }
-
-    char fullPath[ VFS_MAX_PATH ];
-    fe_build_child_path( st->curPath, ent->name, fullPath, sizeof( fullPath ) );
-
-    QWORD bytesRead = 0;
-    MemSet( st->previewText, 0, sizeof( st->previewText ) );
-    if( VFS_ReadFile( fullPath, st->previewText, sizeof( st->previewText ) - 1, &bytesRead ) )
-    {
-        st->previewText[ bytesRead ] = '\0';
-        if( bytesRead == 0 )
-            SPrintf( st->previewText, "(Empty file: 0 bytes)" );
-    }
-    else
-    {
-        SPrintf( st->previewText, "(Unable to read file preview)" );
-    }
-}
-
 static void fe_refresh_dir( FE_STATE* st )
 {
     st->entryCount = 0;
     st->selectedIdx = -1;
     st->scrollOffset = 0;
+    st->fileScrollDragging = FALSE;
     st->ctxVisible = FALSE;
-    st->previewTitle[ 0 ] = '\0';
-    st->previewText[ 0 ] = '\0';
 
     if( st->volCount == 0 )
         return;
@@ -416,10 +389,7 @@ static void fe_refresh_dir( FE_STATE* st )
     st->entryCount = cnt;
     fe_sort_entries( st->entries, st->entryCount );
     if( st->entryCount > 0 )
-    {
         st->selectedIdx = 0;
-        fe_load_preview( st, 0 );
-    }
 }
 
 static void fe_refresh_volumes( FE_STATE* st, BOOL doRescan )
@@ -449,8 +419,6 @@ static void fe_refresh_volumes( FE_STATE* st, BOOL doRescan )
         st->curVolIdx = -1;
         st->entryCount = 0;
         st->selectedIdx = -1;
-        st->previewTitle[ 0 ] = 0;
-        st->previewText[ 0 ] = 0;
     }
 
     if( st->curVolIdx >= 0 )
@@ -582,11 +550,10 @@ static void fe_open_or_view_selected( FE_STATE* st )
                 SPrintf( st->statusMsg, "Launched Windows executable: %s", ent->name );
             return;
         }
-        fe_load_preview( st, st->selectedIdx );
         if( LaunchFileViewer( fullPath ) )
             SPrintf( st->statusMsg, "Opened File Viewer: %s (%d B)", fullPath, ( int ) ent->size );
         else
-            SPrintf( st->statusMsg, "Previewing %s (%d B)", ent->name, ( int ) ent->size );
+            SPrintf( st->statusMsg, "Could not open File Viewer: %s", ent->name );
     }
 }
 
@@ -1159,6 +1126,20 @@ static void fe_draw_text_clipped( QWORD wid, int x, int y, COLOR fg, COLOR bg, c
     DrawText( wid, x, y, fg, bg, buf, len );
 }
 
+static BOOL fe_set_file_scroll( FE_STATE* st, int offset )
+{
+    int limit = st->entryCount - FE_MAX_VISIBLE_ROWS;
+    if( offset > limit )
+        offset = limit;
+    if( offset < 0 )
+        offset = 0;
+    if( offset == st->scrollOffset )
+        return FALSE;
+    st->scrollOffset = offset;
+    st->lastClickIdx = -1;
+    return TRUE;
+}
+
 static void fe_draw( FE_STATE* st )
 {
     QWORD wid = st->qwWindowID;
@@ -1283,19 +1264,22 @@ static void fe_draw( FE_STATE* st )
             fe_draw_text_clipped( wid, textX, ty1 + 2, fg, bg, node->label, maxChars );
     }
 
-    // 4. Right Top Pane: File List (x = 230..774, y = 80..366)
-    DrawRect( wid, FE_RIGHT_X1, 80, FE_WIN_WIDTH - 6, 366, FE_COLOR_WHITE, TRUE );
-    DrawRect( wid, FE_RIGHT_X1, 80, FE_WIN_WIDTH - 6, 366, FE_COLOR_BORDER, FALSE );
+    // 4. File list
+    DrawRect( wid, FE_RIGHT_X1, 80, FE_WIN_WIDTH - 6, FE_FILE_LIST_BOTTOM, FE_COLOR_WHITE, TRUE );
+    DrawRect( wid, FE_RIGHT_X1, 80, FE_WIN_WIDTH - 6, FE_FILE_LIST_BOTTOM, FE_COLOR_BORDER, FALSE );
     DrawRect( wid, FE_RIGHT_X1 + 1, 81, FE_WIN_WIDTH - 7, 101, FE_COLOR_HEADER_BG, TRUE );
     DrawText( wid, FE_RIGHT_X1 + 8, 84, FE_COLOR_TEXT, FE_COLOR_HEADER_BG, "Name (Right-click for menu)", 27 );
     DrawText( wid, 575, 84, FE_COLOR_TEXT, FE_COLOR_HEADER_BG, "Type", 4 );
     DrawText( wid, 655, 84, FE_COLOR_TEXT, FE_COLOR_HEADER_BG, "Size", 4 );
 
+    BOOL hasFileScroll = st->entryCount > FE_MAX_VISIBLE_ROWS;
+    int fileRowRight = hasFileScroll ? FE_FILE_SCROLL_X1 - 1 : FE_WIN_WIDTH - 8;
+    fe_set_file_scroll( st, st->scrollOffset );
     for( i = 0; i < FE_MAX_VISIBLE_ROWS; i++ )
     {
-        int ry1 = 104 + i * FE_ROW_HEIGHT;
+        int ry1 = FE_FILE_LIST_TOP + i * FE_ROW_HEIGHT;
         int ry2 = ry1 + FE_ROW_HEIGHT - 1;
-        SetRectangleData( FE_RIGHT_X1 + 2, ry1, FE_WIN_WIDTH - 8, ry2, &st->rowRects[ i ] );
+        SetRectangleData( FE_RIGHT_X1 + 2, ry1, fileRowRight, ry2, &st->rowRects[ i ] );
 
         int idx = st->scrollOffset + i;
         if( idx >= st->entryCount )
@@ -1320,7 +1304,7 @@ static void fe_draw( FE_STATE* st )
         else
             fg = FE_COLOR_TEXT;
 
-        DrawRect( wid, FE_RIGHT_X1 + 2, ry1, FE_WIN_WIDTH - 8, ry2, bg, TRUE );
+        DrawRect( wid, FE_RIGHT_X1 + 2, ry1, fileRowRight, ry2, bg, TRUE );
         if( st->entries[ idx ].isDir )
         {
             char dirName[ VFS_MAX_NAME + 12 ];
@@ -1358,37 +1342,22 @@ static void fe_draw( FE_STATE* st )
                   message, strlen( message ) );
     }
 
-    // 5. Right Bottom Pane: Quick File Preview (x = 230..774, y = 372..490)
-    DrawRect( wid, FE_RIGHT_X1, 372, FE_WIN_WIDTH - 6, 490, FE_COLOR_WHITE, TRUE );
-    DrawRect( wid, FE_RIGHT_X1, 372, FE_WIN_WIDTH - 6, 490, FE_COLOR_BORDER, FALSE );
-    DrawRect( wid, FE_RIGHT_X1 + 1, 373, FE_WIN_WIDTH - 7, 392, FE_COLOR_HEADER_BG, TRUE );
+    if( hasFileScroll )
     {
-        char prevHdr[ 88 ];
-        if( st->previewTitle[ 0 ] )
-            SPrintf( prevHdr, "Quick Preview: %s  (Click [View] for Text/Hex Viewer)", st->previewTitle );
-        else
-            SPrintf( prevHdr, "Quick Preview (Click [View] or double-click file for File Viewer)" );
-        fe_draw_text_clipped( wid, FE_RIGHT_X1 + 8, 375, FE_COLOR_TEXT, FE_COLOR_HEADER_BG, prevHdr, 66 );
-    }
-
-    {
-        const char* p = st->previewText;
-        int line;
-        for( line = 0; line < 5 && *p; line++ )
-        {
-            char lbuf[ 68 ];
-            int li = 0;
-            while( *p && *p != '\n' && *p != '\r' && li < 65 )
-            {
-                char ch = *p++;
-                lbuf[ li++ ] = ( ch >= 32 && ch < 127 ) ? ch : ' ';
-            }
-            if( *p == '\r' ) p++;
-            if( *p == '\n' ) p++;
-            lbuf[ li ] = '\0';
-            if( li > 0 )
-                DrawText( wid, FE_RIGHT_X1 + 8, 396 + line * 18, FE_COLOR_TEXT, FE_COLOR_WHITE, lbuf, li );
-        }
+        int trackHeight = FE_FILE_LIST_BOTTOM - FE_FILE_LIST_TOP;
+        int thumbHeight = trackHeight * FE_MAX_VISIBLE_ROWS / st->entryCount;
+        if( thumbHeight < 18 )
+            thumbHeight = 18;
+        int thumbTop = FE_FILE_LIST_TOP + ( trackHeight - thumbHeight ) * st->scrollOffset /
+                       ( st->entryCount - FE_MAX_VISIBLE_ROWS );
+        SetRectangleData( FE_FILE_SCROLL_X1, thumbTop, FE_FILE_SCROLL_X2,
+                          thumbTop + thumbHeight - 1, &st->fileScrollThumb );
+        DrawRect( wid, FE_FILE_SCROLL_X1, FE_FILE_LIST_TOP, FE_FILE_SCROLL_X2,
+                  FE_FILE_LIST_BOTTOM - 1, FE_COLOR_HEADER_BG, TRUE );
+        DrawRect( wid, FE_FILE_SCROLL_X1, thumbTop, FE_FILE_SCROLL_X2,
+                  thumbTop + thumbHeight - 1, FE_COLOR_BTN_BG, TRUE );
+        DrawRect( wid, FE_FILE_SCROLL_X1, thumbTop, FE_FILE_SCROLL_X2,
+                  thumbTop + thumbHeight - 1, FE_COLOR_BORDER, FALSE );
     }
 
     // 6. Status Bar (y = 494..516)
@@ -1615,8 +1584,30 @@ void FileExplorerTask( void )
             FreeMemory( st );
             return;
 
+        case EVENT_MOUSE_LBUTTONUP:
+            st->fileScrollDragging = FALSE;
+            break;
+
         case EVENT_MOUSE_MOVE:
         {
+            if( st->fileScrollDragging )
+            {
+                if( !( stEvent.stMouseEvent.bButtonStatus & MOUSE_LBUTTONDOWN ) ||
+                    st->entryCount <= FE_MAX_VISIBLE_ROWS )
+                {
+                    st->fileScrollDragging = FALSE;
+                    break;
+                }
+
+                int thumbHeight = st->fileScrollThumb.iY2 - st->fileScrollThumb.iY1 + 1;
+                int travel = FE_FILE_LIST_BOTTOM - FE_FILE_LIST_TOP - thumbHeight;
+                int pixel = stEvent.stMouseEvent.stPoint.iY - FE_FILE_LIST_TOP - st->fileScrollDragOffset;
+                int limit = st->entryCount - FE_MAX_VISIBLE_ROWS;
+                if( fe_set_file_scroll( st, ( pixel * limit + travel / 2 ) / travel ) )
+                    fe_draw( st );
+                break;
+            }
+
             if( st->ctxVisible )
             {
                 int mx = stEvent.stMouseEvent.stPoint.iX;
@@ -1687,7 +1678,6 @@ void FileExplorerTask( void )
                     if( IsInRectangle( &st->rowRects[ i ], mx, my ) )
                     {
                         st->selectedIdx = idx;
-                        fe_load_preview( st, idx );
                         VFS_DIRENTRY* ent = &st->entries[ idx ];
                         st->ctxHasTarget = TRUE;
                         st->ctxTargetIsDir = ent->isDir;
@@ -1712,7 +1702,7 @@ void FileExplorerTask( void )
             }
 
             // 3. Only open context menu inside tree pane or file list pane (not toolbar/title)
-            if( matched || ( mx >= FE_RIGHT_X1 && mx <= FE_WIN_WIDTH - 6 && my >= 102 && my <= 366 ) )
+            if( matched || ( mx >= FE_RIGHT_X1 && mx <= FE_WIN_WIDTH - 6 && my >= 102 && my <= FE_FILE_LIST_BOTTOM ) )
             {
                 fe_open_context_menu( st, mx, my );
                 fe_draw( st );
@@ -1751,6 +1741,25 @@ void FileExplorerTask( void )
                 if( !clickedItem )
                     st->ctxVisible = FALSE;
                 fe_draw( st );
+                break;
+            }
+
+            st->fileScrollDragging = FALSE;
+            if( st->entryCount > FE_MAX_VISIBLE_ROWS &&
+                mx >= FE_FILE_SCROLL_X1 && mx <= FE_FILE_SCROLL_X2 &&
+                my >= FE_FILE_LIST_TOP && my < FE_FILE_LIST_BOTTOM )
+            {
+                if( IsInRectangle( &st->fileScrollThumb, mx, my ) )
+                {
+                    st->fileScrollDragging = TRUE;
+                    st->fileScrollDragOffset = my - st->fileScrollThumb.iY1;
+                }
+                else
+                {
+                    int step = my < st->fileScrollThumb.iY1 ? -FE_MAX_VISIBLE_ROWS : FE_MAX_VISIBLE_ROWS;
+                    if( fe_set_file_scroll( st, st->scrollOffset + step ) )
+                        fe_draw( st );
+                }
                 break;
             }
 
@@ -1842,7 +1851,6 @@ void FileExplorerTask( void )
                             st->selectedIdx = idx;
                             st->lastClickIdx = idx;
                             st->lastClickTick = now;
-                            fe_load_preview( st, idx );
                             SPrintf( st->statusMsg, "Selected %s: %s (%d B) - Right-click for menu",
                                      st->entries[ idx ].isDir ? "folder" : "file",
                                      st->entries[ idx ].name,
@@ -1889,14 +1897,12 @@ void FileExplorerTask( void )
                 st->selectedIdx--;
                 if( st->selectedIdx < st->scrollOffset )
                     st->scrollOffset = st->selectedIdx;
-                fe_load_preview( st, st->selectedIdx );
             }
             else if( key == KEY_DOWN && st->selectedIdx + 1 < st->entryCount )
             {
                 st->selectedIdx++;
                 if( st->selectedIdx >= st->scrollOffset + FE_MAX_VISIBLE_ROWS )
                     st->scrollOffset = st->selectedIdx - FE_MAX_VISIBLE_ROWS + 1;
-                fe_load_preview( st, st->selectedIdx );
             }
             else if( key == KEY_ENTER )
             {
