@@ -14,6 +14,7 @@ public static class MauiProgram
         {
             handlers.AddHandler<CameraPreviewSurface, CameraPreviewHandler>();
             handlers.AddHandler<CameraPlaybackSurface, CameraPlaybackHandler>();
+            handlers.AddHandler<AdBannerView, AdBannerViewHandler>();
         });
         return builder.Build();
     }

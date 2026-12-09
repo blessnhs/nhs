@@ -28,6 +28,28 @@ static MUTEX      g_vfsMutex;
 static BOOL       g_vfsMutexInit = FALSE;
 static BOOL       g_vfsInitialized = FALSE;
 static volatile DWORD g_vfsGeneration = 0;
+static SPINLOCK g_volumeSnapshotLock;
+static VFS_VOLUME_INFO g_volumeSnapshot[VFS_MAX_VOLUMES];
+static int g_volumeSnapshotCount;
+
+static void vfs_publish_volume_snapshot(void)
+{
+    LockForSpinLock(&g_volumeSnapshotLock);
+    for (int i = 0; i < g_volumeCount; ++i)
+        g_volumeSnapshot[i] = g_volumes[i].info;
+    g_volumeSnapshotCount = g_volumeCount;
+    UnlockForSpinLock(&g_volumeSnapshotLock);
+    g_vfsGeneration++;
+}
+
+int VFS_CopyVolumeSnapshot(VFS_VOLUME_INFO* volumes)
+{
+    LockForSpinLock(&g_volumeSnapshotLock);
+    int count = g_volumeSnapshotCount;
+    MemCpy(volumes, g_volumeSnapshot, count * sizeof(*volumes));
+    UnlockForSpinLock(&g_volumeSnapshotLock);
+    return count;
+}
 
 static void vfs_lock(void)
 {
@@ -182,7 +204,7 @@ void VFS_RescanAll(void)
     }
 
     g_defaultDrive = (g_volumeCount > 0) ? g_volumes[0].info.letter : 'C';
-    g_vfsGeneration++;
+    vfs_publish_volume_snapshot();
 
     vfs_unlock();
 }
@@ -201,7 +223,7 @@ static void vfs_remove_usb_volumes(disk_t* disk)
     g_volumeCount = writeIndex;
     g_defaultDrive = writeIndex ? g_volumes[0].info.letter : 'C';
     if (writeIndex) g_volumes[0].info.isSystemDefault = TRUE;
-    g_vfsGeneration++;
+    vfs_publish_volume_snapshot();
 }
 
 void VFS_AttachUSBDisk(disk_t* disk)

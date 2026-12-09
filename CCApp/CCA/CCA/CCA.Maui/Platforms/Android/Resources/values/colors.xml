@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="launcher_background">#FFFFFF</color>
+    <color name="launcher_background">#0E1E20</color>
     <color name="colorPrimary">#153F37</color>
     <color name="colorPrimaryDark">#101F21</color>
     <color name="colorAccent">#086653</color>

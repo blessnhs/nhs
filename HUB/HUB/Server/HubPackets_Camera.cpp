@@ -1,5 +1,6 @@
 ﻿#include "StdAfx.h"
 #include "PacketRegistry.h"
+#include "GooglePlayBilling.h"
 
 // =====================================================================
 // 카메라 / 스트림 패킷
@@ -404,18 +405,41 @@ HUB_PACKET(CAMERA_CONTROL_REQ)
 }
 
 // 등록 카메라 목록 (본인 카메라 + 가족 공유받은 카메라, 온라인 여부 및 배터리 % 포함)
+// 조회 시 DB 구독 만료 여부를 재확인하여 만료 상태면 1대만 반환하고 만료 알림 플래그를 내려준다.
 HUB_PACKET(CAMERA_LIST_REQ)
 {
-	const int count = pPlayer->GetMaxCameras();
+	const int dbQueueType = Client->GetMyDBTP();
 	const std::string myEmail = pPlayer->m_Email;
 
-	Hub::PostDB(Client->GetMyDBTP(), [Client, pPlayer, frontSid, count, myEmail](MongoDB& db)
+	Hub::PostDB(dbQueueType, [Client, pPlayer, frontSid, dbQueueType, myEmail](MongoDB& db)
 	{
+		const INT64 dbIndex = pPlayer->GetDBIndex();
+		auto activePurchases = db.GetPurchaseList(dbIndex);
+		pPlayer->SetPurchaseList(activePurchases);
+
+		const bool isPremium = pPlayer->IsPremium();
+		const int maxCameras = pPlayer->GetMaxCameras();
+		const int maxStreamMinutes = pPlayer->GetMaxStreamMinutes();
+
+		bool subscriptionExpired = false;
+		if (!isPremium)
+		{
+			auto subs = db.GetSubscriptionsForUser(dbIndex);
+			if (!subs.empty())
+			{
+				subscriptionExpired = true;
+				GooglePlayBilling::RefreshUserSubscriptionsIfNeeded(dbIndex, dbQueueType);
+			}
+		}
+
 		CAMERA_LIST_RES res;
 		res.set_var_code(Success);
 
 		std::set<std::string> addedMachines;
-		auto camList = db.RegCameraList(pPlayer->GetDBIndex(), count);
+		int totalCameraCount = 0;
+		int ownAdded = 0;
+
+		auto camList = db.RegCameraList(dbIndex, 20);
 		for (const auto& cam : camList)
 		{
 			const std::string& mid = std::get<1>(cam);
@@ -423,6 +447,13 @@ HUB_PACKET(CAMERA_LIST_REQ)
 				continue;
 
 			addedMachines.insert(mid);
+			++totalCameraCount;
+
+			const bool canAdd = (ownAdded < maxCameras) && (!subscriptionExpired || res.var_camera_size() < 1);
+			if (!canAdd)
+				continue;
+
+			++ownAdded;
 			auto caminfo = res.add_var_camera();
 			caminfo->set_var_machine_name(std::get<2>(cam));
 			caminfo->set_var_machine_id(mid);
@@ -438,7 +469,7 @@ HUB_PACKET(CAMERA_LIST_REQ)
 			}
 		}
 
-		// 가족 공유받은 카메라 목록 추가
+		// 가족 공유받은 카메라 목록 추가 (구독 만료 상태면 전체 1대 제한 적용)
 		if (!myEmail.empty())
 		{
 			auto sharedList = db.GetSharedCamerasForGuest(myEmail);
@@ -447,6 +478,10 @@ HUB_PACKET(CAMERA_LIST_REQ)
 				if (pPlayer->GetMachineId() == sc.machineId || addedMachines.count(sc.machineId) > 0)
 					continue;
 				addedMachines.insert(sc.machineId);
+				++totalCameraCount;
+
+				if (subscriptionExpired && res.var_camera_size() >= 1)
+					continue;
 
 				auto caminfo = res.add_var_camera();
 				caminfo->set_var_machine_name(sc.machineName);
@@ -463,6 +498,18 @@ HUB_PACKET(CAMERA_LIST_REQ)
 					caminfo->set_var_battery(player->m_BatteryLevel.load());
 				}
 			}
+		}
+
+		res.set_var_subscription_expired(subscriptionExpired);
+		res.set_var_total_camera_count(totalCameraCount);
+		res.set_var_is_premium(isPremium);
+		res.set_var_max_cameras(maxCameras);
+		res.set_var_max_stream_minutes(maxStreamMinutes);
+
+		if (subscriptionExpired)
+		{
+			SYSLOG().Write("[HUB/billing] CAMERA_LIST_REQ subscription expired index=%lld totalCams=%d returned=%d\n",
+				static_cast<long long>(dbIndex), totalCameraCount, res.var_camera_size());
 		}
 
 		REPLY(res);

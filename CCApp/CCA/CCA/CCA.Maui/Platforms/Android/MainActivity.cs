@@ -19,7 +19,7 @@ using Microsoft.Maui.Controls;
 namespace CCA.Droid
 {
 
-    [Activity(Label = "CCA", Icon = "@mipmap/icon", Theme = "@style/Maui.MainTheme", MainLauncher = true, Exported = true, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize, ScreenOrientation = ScreenOrientation.UserPortrait)]
+    [Activity(Label = "CCA", Icon = "@mipmap/icon", RoundIcon = "@mipmap/icon_round", Theme = "@style/Maui.MainTheme", MainLauncher = true, Exported = true, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize, ScreenOrientation = ScreenOrientation.UserPortrait)]
     public class MainActivity : MauiAppCompatActivity
     {
         // (2026-12-02 제거) CPU/WiFi WakeLock: 앱은 KeepScreenOn 으로 항상 화면이 켜진 포그라운드에서만
@@ -56,6 +56,9 @@ namespace CCA.Droid
 
                 context = this;
                 activity = this;
+
+                AdMobService.Initialize(this);
+                AdMobService.PreloadStartupAd(this);
 
                 Window?.AddFlags(WindowManagerFlags.KeepScreenOn |
                  WindowManagerFlags.DismissKeyguard |
@@ -126,6 +129,31 @@ namespace CCA.Droid
 
         private void QueueStartupSignIn()
         {
+            _ = RunStartupAdThenLoginAsync();
+        }
+
+        private async Task RunStartupAdThenLoginAsync()
+        {
+            try
+            {
+                await AdMobService.ShowStartupAdBeforeLoginAsync(this, maxWaitMs: 4500);
+            }
+            catch (Exception ex)
+            {
+                Android.Util.Log.Warn("CCA.AdMob", $"Startup ad skipped due to error: {ex.Message}");
+            }
+
+            if (IsFinishing || IsDestroyed)
+                return;
+
+            RunOnUiThread(ProceedToLoginAfterStartupAd);
+        }
+
+        private void ProceedToLoginAfterStartupAd()
+        {
+            if (IsFinishing || IsDestroyed)
+                return;
+
             if (User.TryLoadSavedSession())
             {
                 User.isSwitching = false;

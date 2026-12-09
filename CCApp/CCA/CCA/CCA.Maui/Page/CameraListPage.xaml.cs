@@ -23,14 +23,28 @@ namespace CCA.Page
         }
 
         private readonly List<Contact> items = new();
+        private readonly bool subscriptionExpired;
+        private readonly int totalCameraCount;
 
-        public CameraListPage(RepeatedField<global::CameraInfo> recvCamList)
+        public CameraListPage(RepeatedField<global::CameraInfo> recvCamList, bool subscriptionExpired = false, int totalCameraCount = 0)
         {
             InitializeComponent();
+            this.subscriptionExpired = subscriptionExpired;
+            this.totalCameraCount = Math.Max(totalCameraCount, recvCamList.Count);
+
+            if (subscriptionExpired)
+            {
+                ExpiryNoticeBanner.IsVisible = true;
+                ExpiryNoticeDetail.Text = this.totalCameraCount > 1
+                    ? $"결제 만료로 전체 {this.totalCameraCount}대 중 1대만 표시됩니다. 구독을 갱신해 주세요."
+                    : "결제 만료로 카메라 1대까지 표시됩니다. 프리미엄 구독을 갱신해 주세요.";
+            }
 
             User.CamDic.Clear();
             foreach (var cam in recvCamList)
             {
+                if (subscriptionExpired && User.CamDic.Count >= 1)
+                    break;
                 var reg = new RegCam
                 {
                     Ip = cam.VarIp,
@@ -198,6 +212,11 @@ namespace CCA.Page
                     break;
                 }
             }
+        }
+
+        private async void OnRenewSubscriptionClicked(object sender, EventArgs e)
+        {
+            await PopupNavigation.Instance.PushAsync(new PremiumPage());
         }
 
         private void OnRefresh(object sender, EventArgs e)

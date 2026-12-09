@@ -492,9 +492,37 @@ namespace CCA
                                 res = CAMERA_LIST_RES.Parser.ParseFrom(data.Data);
 
                                 if (res.VarCode == ErrorCode.Success)
-                                    _ = PopupNavigation.Instance.ReplaceAllAsync(() => new CameraListPage(res.VarCamera));
+                                {
+                                    bool expired = res.HasVarSubscriptionExpired && res.VarSubscriptionExpired;
+                                    int totalCount = res.HasVarTotalCameraCount ? res.VarTotalCameraCount : res.VarCamera.Count;
+
+                                    if (res.HasVarIsPremium)
+                                    {
+                                        bool isPrem = res.VarIsPremium;
+                                        int maxCams = res.HasVarMaxCameras ? res.VarMaxCameras : (isPrem ? SubscriptionPlan.PremiumMaxCameras : SubscriptionPlan.FreeMaxCameras);
+                                        int maxMins = res.HasVarMaxStreamMinutes ? res.VarMaxStreamMinutes : (isPrem ? SubscriptionPlan.PremiumMaxStreamMinutes : SubscriptionPlan.FreeMaxStreamMinutes);
+                                        MainThread.BeginInvokeOnMainThread(() => User.ApplyPlan(isPrem, maxCams, maxMins));
+                                    }
+
+                                    if (expired)
+                                    {
+                                        string noticeBody = totalCount > 1
+                                            ? $"구독 결제가 만료되어 카메라 {totalCount}대 중 1대만 표시됩니다. 프리미엄 구독을 갱신해 주세요."
+                                            : "구독 결제가 만료되어 무료 플랜(카메라 1대)으로 전환되었습니다. 프리미엄 구독을 갱신해 주세요.";
+                                        MainThread.BeginInvokeOnMainThread(() =>
+                                        {
+                                            var platform = DependencyService.Get<MethodExt>();
+                                            platform?.ShowAlertNotification("CCA 구독 결제 만료", noticeBody);
+                                            platform?.ShowToast(noticeBody);
+                                        });
+                                    }
+
+                                    _ = PopupNavigation.Instance.ReplaceAllAsync(() => new CameraListPage(res.VarCamera, expired, totalCount));
+                                }
                                 else
+                                {
                                     _ = PopupNavigation.Instance.PopAllAsync();
+                                }
                             }
                             break;
                         case (int)PROTOCOL.IdPktMailListRes:

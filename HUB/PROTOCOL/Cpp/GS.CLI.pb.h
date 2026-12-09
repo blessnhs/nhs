@@ -4446,6 +4446,11 @@ class CAMERA_LIST_RES :
     kVarCameraFieldNumber = 3,
     kVarPlayerIdFieldNumber = 4,
     kVarCodeFieldNumber = 2,
+    kVarTotalCameraCountFieldNumber = 6,
+    kVarSubscriptionExpiredFieldNumber = 5,
+    kVarIsPremiumFieldNumber = 7,
+    kVarMaxCamerasFieldNumber = 8,
+    kVarMaxStreamMinutesFieldNumber = 9,
     kIdFieldNumber = 1,
   };
   // repeated .CameraInfo var_camera = 3;
@@ -4492,6 +4497,71 @@ class CAMERA_LIST_RES :
   void _internal_set_var_code(::ErrorCode value);
   public:
 
+  // optional int32 var_total_camera_count = 6;
+  bool has_var_total_camera_count() const;
+  private:
+  bool _internal_has_var_total_camera_count() const;
+  public:
+  void clear_var_total_camera_count();
+  ::PROTOBUF_NAMESPACE_ID::int32 var_total_camera_count() const;
+  void set_var_total_camera_count(::PROTOBUF_NAMESPACE_ID::int32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_total_camera_count() const;
+  void _internal_set_var_total_camera_count(::PROTOBUF_NAMESPACE_ID::int32 value);
+  public:
+
+  // optional bool var_subscription_expired = 5;
+  bool has_var_subscription_expired() const;
+  private:
+  bool _internal_has_var_subscription_expired() const;
+  public:
+  void clear_var_subscription_expired();
+  bool var_subscription_expired() const;
+  void set_var_subscription_expired(bool value);
+  private:
+  bool _internal_var_subscription_expired() const;
+  void _internal_set_var_subscription_expired(bool value);
+  public:
+
+  // optional bool var_is_premium = 7;
+  bool has_var_is_premium() const;
+  private:
+  bool _internal_has_var_is_premium() const;
+  public:
+  void clear_var_is_premium();
+  bool var_is_premium() const;
+  void set_var_is_premium(bool value);
+  private:
+  bool _internal_var_is_premium() const;
+  void _internal_set_var_is_premium(bool value);
+  public:
+
+  // optional int32 var_max_cameras = 8;
+  bool has_var_max_cameras() const;
+  private:
+  bool _internal_has_var_max_cameras() const;
+  public:
+  void clear_var_max_cameras();
+  ::PROTOBUF_NAMESPACE_ID::int32 var_max_cameras() const;
+  void set_var_max_cameras(::PROTOBUF_NAMESPACE_ID::int32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_max_cameras() const;
+  void _internal_set_var_max_cameras(::PROTOBUF_NAMESPACE_ID::int32 value);
+  public:
+
+  // optional int32 var_max_stream_minutes = 9;
+  bool has_var_max_stream_minutes() const;
+  private:
+  bool _internal_has_var_max_stream_minutes() const;
+  public:
+  void clear_var_max_stream_minutes();
+  ::PROTOBUF_NAMESPACE_ID::int32 var_max_stream_minutes() const;
+  void set_var_max_stream_minutes(::PROTOBUF_NAMESPACE_ID::int32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_max_stream_minutes() const;
+  void _internal_set_var_max_stream_minutes(::PROTOBUF_NAMESPACE_ID::int32 value);
+  public:
+
   // optional .PROTOCOL id = 1 [default = ID_PKT_CAMERA_LIST_RES];
   bool has_id() const;
   private:
@@ -4515,6 +4585,11 @@ class CAMERA_LIST_RES :
   ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::CameraInfo > var_camera_;
   ::PROTOBUF_NAMESPACE_ID::int64 var_player_id_;
   int var_code_;
+  ::PROTOBUF_NAMESPACE_ID::int32 var_total_camera_count_;
+  bool var_subscription_expired_;
+  bool var_is_premium_;
+  ::PROTOBUF_NAMESPACE_ID::int32 var_max_cameras_;
+  ::PROTOBUF_NAMESPACE_ID::int32 var_max_stream_minutes_;
   int id_;
   friend struct ::TableStruct_GS_2eCLI_2eproto;
 };
@@ -10949,7 +11024,7 @@ inline void STOP_STREAM_RES::set_var_to_player_id(::PROTOBUF_NAMESPACE_ID::int64
 
 // optional .PROTOCOL id = 1 [default = ID_PKT_CAMERA_LIST_RES];
 inline bool CAMERA_LIST_RES::_internal_has_id() const {
-  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  bool value = (_has_bits_[0] & 0x00000080u) != 0;
   return value;
 }
 inline bool CAMERA_LIST_RES::has_id() const {
@@ -10957,7 +11032,7 @@ inline bool CAMERA_LIST_RES::has_id() const {
 }
 inline void CAMERA_LIST_RES::clear_id() {
   id_ = 53;
-  _has_bits_[0] &= ~0x00000004u;
+  _has_bits_[0] &= ~0x00000080u;
 }
 inline ::PROTOCOL CAMERA_LIST_RES::_internal_id() const {
   return static_cast< ::PROTOCOL >(id_);
@@ -10968,7 +11043,7 @@ inline ::PROTOCOL CAMERA_LIST_RES::id() const {
 }
 inline void CAMERA_LIST_RES::_internal_set_id(::PROTOCOL value) {
   assert(::PROTOCOL_IsValid(value));
-  _has_bits_[0] |= 0x00000004u;
+  _has_bits_[0] |= 0x00000080u;
   id_ = value;
 }
 inline void CAMERA_LIST_RES::set_id(::PROTOCOL value) {
@@ -11067,6 +11142,146 @@ inline void CAMERA_LIST_RES::_internal_set_var_player_id(::PROTOBUF_NAMESPACE_ID
 inline void CAMERA_LIST_RES::set_var_player_id(::PROTOBUF_NAMESPACE_ID::int64 value) {
   _internal_set_var_player_id(value);
   // @@protoc_insertion_point(field_set:CAMERA_LIST_RES.var_player_id)
+}
+
+// optional bool var_subscription_expired = 5;
+inline bool CAMERA_LIST_RES::_internal_has_var_subscription_expired() const {
+  bool value = (_has_bits_[0] & 0x00000008u) != 0;
+  return value;
+}
+inline bool CAMERA_LIST_RES::has_var_subscription_expired() const {
+  return _internal_has_var_subscription_expired();
+}
+inline void CAMERA_LIST_RES::clear_var_subscription_expired() {
+  var_subscription_expired_ = false;
+  _has_bits_[0] &= ~0x00000008u;
+}
+inline bool CAMERA_LIST_RES::_internal_var_subscription_expired() const {
+  return var_subscription_expired_;
+}
+inline bool CAMERA_LIST_RES::var_subscription_expired() const {
+  // @@protoc_insertion_point(field_get:CAMERA_LIST_RES.var_subscription_expired)
+  return _internal_var_subscription_expired();
+}
+inline void CAMERA_LIST_RES::_internal_set_var_subscription_expired(bool value) {
+  _has_bits_[0] |= 0x00000008u;
+  var_subscription_expired_ = value;
+}
+inline void CAMERA_LIST_RES::set_var_subscription_expired(bool value) {
+  _internal_set_var_subscription_expired(value);
+  // @@protoc_insertion_point(field_set:CAMERA_LIST_RES.var_subscription_expired)
+}
+
+// optional int32 var_total_camera_count = 6;
+inline bool CAMERA_LIST_RES::_internal_has_var_total_camera_count() const {
+  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  return value;
+}
+inline bool CAMERA_LIST_RES::has_var_total_camera_count() const {
+  return _internal_has_var_total_camera_count();
+}
+inline void CAMERA_LIST_RES::clear_var_total_camera_count() {
+  var_total_camera_count_ = 0;
+  _has_bits_[0] &= ~0x00000004u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_LIST_RES::_internal_var_total_camera_count() const {
+  return var_total_camera_count_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_LIST_RES::var_total_camera_count() const {
+  // @@protoc_insertion_point(field_get:CAMERA_LIST_RES.var_total_camera_count)
+  return _internal_var_total_camera_count();
+}
+inline void CAMERA_LIST_RES::_internal_set_var_total_camera_count(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _has_bits_[0] |= 0x00000004u;
+  var_total_camera_count_ = value;
+}
+inline void CAMERA_LIST_RES::set_var_total_camera_count(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_set_var_total_camera_count(value);
+  // @@protoc_insertion_point(field_set:CAMERA_LIST_RES.var_total_camera_count)
+}
+
+// optional bool var_is_premium = 7;
+inline bool CAMERA_LIST_RES::_internal_has_var_is_premium() const {
+  bool value = (_has_bits_[0] & 0x00000010u) != 0;
+  return value;
+}
+inline bool CAMERA_LIST_RES::has_var_is_premium() const {
+  return _internal_has_var_is_premium();
+}
+inline void CAMERA_LIST_RES::clear_var_is_premium() {
+  var_is_premium_ = false;
+  _has_bits_[0] &= ~0x00000010u;
+}
+inline bool CAMERA_LIST_RES::_internal_var_is_premium() const {
+  return var_is_premium_;
+}
+inline bool CAMERA_LIST_RES::var_is_premium() const {
+  // @@protoc_insertion_point(field_get:CAMERA_LIST_RES.var_is_premium)
+  return _internal_var_is_premium();
+}
+inline void CAMERA_LIST_RES::_internal_set_var_is_premium(bool value) {
+  _has_bits_[0] |= 0x00000010u;
+  var_is_premium_ = value;
+}
+inline void CAMERA_LIST_RES::set_var_is_premium(bool value) {
+  _internal_set_var_is_premium(value);
+  // @@protoc_insertion_point(field_set:CAMERA_LIST_RES.var_is_premium)
+}
+
+// optional int32 var_max_cameras = 8;
+inline bool CAMERA_LIST_RES::_internal_has_var_max_cameras() const {
+  bool value = (_has_bits_[0] & 0x00000020u) != 0;
+  return value;
+}
+inline bool CAMERA_LIST_RES::has_var_max_cameras() const {
+  return _internal_has_var_max_cameras();
+}
+inline void CAMERA_LIST_RES::clear_var_max_cameras() {
+  var_max_cameras_ = 0;
+  _has_bits_[0] &= ~0x00000020u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_LIST_RES::_internal_var_max_cameras() const {
+  return var_max_cameras_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_LIST_RES::var_max_cameras() const {
+  // @@protoc_insertion_point(field_get:CAMERA_LIST_RES.var_max_cameras)
+  return _internal_var_max_cameras();
+}
+inline void CAMERA_LIST_RES::_internal_set_var_max_cameras(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _has_bits_[0] |= 0x00000020u;
+  var_max_cameras_ = value;
+}
+inline void CAMERA_LIST_RES::set_var_max_cameras(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_set_var_max_cameras(value);
+  // @@protoc_insertion_point(field_set:CAMERA_LIST_RES.var_max_cameras)
+}
+
+// optional int32 var_max_stream_minutes = 9;
+inline bool CAMERA_LIST_RES::_internal_has_var_max_stream_minutes() const {
+  bool value = (_has_bits_[0] & 0x00000040u) != 0;
+  return value;
+}
+inline bool CAMERA_LIST_RES::has_var_max_stream_minutes() const {
+  return _internal_has_var_max_stream_minutes();
+}
+inline void CAMERA_LIST_RES::clear_var_max_stream_minutes() {
+  var_max_stream_minutes_ = 0;
+  _has_bits_[0] &= ~0x00000040u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_LIST_RES::_internal_var_max_stream_minutes() const {
+  return var_max_stream_minutes_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 CAMERA_LIST_RES::var_max_stream_minutes() const {
+  // @@protoc_insertion_point(field_get:CAMERA_LIST_RES.var_max_stream_minutes)
+  return _internal_var_max_stream_minutes();
+}
+inline void CAMERA_LIST_RES::_internal_set_var_max_stream_minutes(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _has_bits_[0] |= 0x00000040u;
+  var_max_stream_minutes_ = value;
+}
+inline void CAMERA_LIST_RES::set_var_max_stream_minutes(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_set_var_max_stream_minutes(value);
+  // @@protoc_insertion_point(field_set:CAMERA_LIST_RES.var_max_stream_minutes)
 }
 
 // -------------------------------------------------------------------

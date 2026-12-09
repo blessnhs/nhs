@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:nav="clr-namespace:CCA.Navigation"
+               x:Class="CCA.Page.TutorialPage"
+               BackgroundColor="{StaticResource Canvas}"
+               SafeAreaEdges="All">
+    <Grid RowDefinitions="Auto,*,Auto" Padding="20,24,20,20" RowSpacing="14" MaximumWidthRequest="620">
+        <VerticalStackLayout Spacing="4">
+            <Label Text="CCA 빠른 시작 가이드" Style="{StaticResource PageTitle}" />
+            <Label Text="공기계를 CCTV로, 내 휴대폰을 실시간 뷰어로 바로 연결해 보세요." Style="{StaticResource DetailText}" />
+        </VerticalStackLayout>
+
+        <ScrollView Grid.Row="1">
+            <VerticalStackLayout Spacing="12" Padding="0,0,0,6">
+                <Border Style="{StaticResource Card}" Padding="16">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="1. 같은 Google 계정으로 로그인" TextColor="{StaticResource Accent}" FontSize="16" FontAttributes="Bold" />
+                        <Label Style="{StaticResource BodyText}" LineHeight="1.35"
+                               Text="카메라로 사용할 공기계와 영상을 볼 휴대폰 두 대 모두 같은 Google 계정으로 로그인해야 자동으로 연결됩니다." />
+                        <Label Style="{StaticResource DetailText}" FontSize="12"
+                               Text="※ 가족과 함께 보려면 [내 카메라 > 관리 > 가족 공유 관리]에서 가족의 Gmail을 초대할 수 있습니다." />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Padding="16">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="2. 카메라 등록 · 상시 감시 모드 시작" TextColor="{StaticResource Accent}" FontSize="16" FontAttributes="Bold" />
+                        <Label Style="{StaticResource BodyText}" LineHeight="1.35"
+                               Text="CCTV로 둘 휴대폰에서 [카메라 모드 시작] 버튼을 누르면 자동으로 카메라 등록 + 움직임/소리 감지 대기 상태가 시작됩니다." />
+                        <Label Style="{StaticResource DetailText}" FontSize="12"
+                               Text="※ 무료 1대 · 프리미엄 최대 5대 등록 가능. [계정 및 설정]에서 앱 실행 시 자동 카메라 모드 시작도 켤 수 있습니다." />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Padding="16">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="3. 실시간 시청 · 원격 제어" TextColor="{StaticResource Accent}" FontSize="16" FontAttributes="Bold" />
+                        <Label Style="{StaticResource BodyText}" LineHeight="1.35"
+                               Text="볼 휴대폰에서 [카메라 목록 열기] → 등록된 카메라를 누르면 실시간 영상이 시작됩니다." />
+                        <Label Style="{StaticResource DetailText}" FontSize="12"
+                               Text="• 두 손가락 핀치 줌(최대 4배) · 더블탭 확대/복원&#10;• 원격 전후면 전환, 플래시, 야간 보정, 화질 +/-, 양방향 말하기, MP4 녹화 지원" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Padding="16">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="4. 장시간 무인 운영 · 감지 자동 녹화" TextColor="{StaticResource Accent}" FontSize="16" FontAttributes="Bold" />
+                        <Label Style="{StaticResource BodyText}" LineHeight="1.35"
+                               Text="카메라 화면은 30초 후 검은 절전 화면(번인·발열 방지)으로 자동 전환되며 화면을 터치하면 해제됩니다." />
+                        <Label Style="{StaticResource DetailText}" FontSize="12"
+                               Text="• [감지 ON]을 켜두면 움직임·소리 감지 시 15초 클립이 자동 녹화되고 푸시 알림이 발송됩니다.&#10;• 충전기를 연결해 두시면 안정적이며, 배터리 15% 이하 시 경고 알림이 옵니다." />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Padding="16">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="5. 자동 최적 경로 연결" TextColor="{StaticResource Accent}" FontSize="16" FontAttributes="Bold" />
+                        <Label Style="{StaticResource BodyText}" LineHeight="1.35"
+                               Text="네트워크 환경에 맞춰 [직접 TCP → P2P UDP(홀펀칭) → UDP 중계 → HUB 중계] 순으로 가장 빠른 경로를 자동 선택합니다." />
+                    </VerticalStackLayout>
+                </Border>
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <VerticalStackLayout Grid.Row="2" Spacing="10">
+            <HorizontalStackLayout Spacing="6" VerticalOptions="Center">
+                <CheckBox x:Name="DontShowAgainCheckBox" Color="{StaticResource Accent}" VerticalOptions="Center" />
+                <Label Text="다시 보지 않기" Style="{StaticResource BodyText}" VerticalOptions="Center">
+                    <Label.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnToggleDontShowLabel" />
+                    </Label.GestureRecognizers>
+                </Label>
+            </HorizontalStackLayout>
+            <Button Text="확인 · 시작하기" Clicked="OnStartClicked" Style="{StaticResource PrimaryButton}" />
+        </VerticalStackLayout>
+    </Grid>
+</nav:PopupPage>

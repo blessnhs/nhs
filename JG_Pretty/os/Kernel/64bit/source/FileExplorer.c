@@ -5,9 +5,11 @@
 #include "Keyboard.h"
 #include "Mouse.h"
 #include "Task.h"
+#include "Synchronization.h"
 #include "DynamicMemory.h"
 #include "Utility.h"
 #include "FS/vfs.h"
+#include "USB/xhci.h"
 #include "WIN32/PELoader.h"
 
 #define FE_WIN_WIDTH         780
@@ -100,7 +102,7 @@ typedef struct
     BOOL            clipIsMove;  // FALSE = Copy, TRUE = Move (Cut)
     BOOL            hasClip;
 
-    char            statusMsg[ 128 ];
+    char            statusMsg[ 2 * VFS_MAX_PATH + 128 ];
     int             newFileCounter;
     int             newDirCounter;
 
@@ -138,6 +140,17 @@ typedef struct
     RECT            btnRects[ FE_BTN_COUNT ];
     RECT            rowRects[ FE_MAX_VISIBLE_ROWS ];
 } FE_STATE;
+
+static SPINLOCK g_exeLaunchLock;
+static struct
+{
+    BOOL active;
+    BOOL finished;
+    BOOL success;
+    QWORD windowID;
+    char path[VFS_MAX_PATH];
+    char error[160];
+} g_exeLaunch;
 
 static void fe_draw( FE_STATE* st );
 static void fe_draw_progress_only( FE_STATE* st );
@@ -261,63 +274,103 @@ static void fe_collapse_tree_node( FE_STATE* st, int nodeIdx )
         st->treeScroll = st->treeCount - 1;
 }
 
-static void fe_tree_append_children( FE_STATE* st, int volIdx, const char* parentPath, int depth )
+static char fe_find_log_drive( FE_STATE* st )
+{
+    char kernelPath[] = "?:/EFI/JGOS/Kernel64.bin";
+    for( int i = 0; i < st->volCount; ++i )
+    {
+        VFS_VOLUME_INFO* vol = &st->volumes[i];
+        if( vol->bus != BLOCKDEV_BUS_USB || vol->fsType != VFS_FS_FAT32 )
+            continue;
+        kernelPath[0] = vol->letter;
+        if( VFS_GetFileSize(kernelPath) > 0 )
+            return vol->letter;
+    }
+    return '?';
+}
+
+static int fe_list_directory( FE_STATE* st, const char* path, VFS_DIRENTRY* entries )
+{
+    SPrintf(st->statusMsg, "Reading %s...", path);
+    fe_draw(st);
+    int count = VFS_ListDir(path, entries, VFS_MAX_DIR_ENTRIES);
+    if( count >= 0 )
+        return count;
+
+    SPrintf(st->statusMsg, "Failed to read %s", path);
+    fe_draw(st);
+
+    char drive = fe_find_log_drive(st);
+    if( drive != '?' )
+    {
+        char logPath[] = "?:/FEERROR.TXT";
+        char message[VFS_MAX_PATH + 120];
+        DWORD usb[12];
+        logPath[0] = drive;
+        xhci_read_diagnostics(usb);
+        SPrintf(message, "Tick %Q: directory read failed %s, result %d, USB Err %d\r\n",
+                GetTickCount(), path, count, usb[8]);
+        VFS_WriteFile(logPath, message, strlen(message));
+    }
+    return count;
+}
+
+static void fe_insert_tree_children( FE_STATE* st, int volIdx, const char* parentPath,
+                                     int depth, int* insertAt,
+                                     const VFS_DIRENTRY* entries, int count );
+
+static BOOL fe_load_tree_children( FE_STATE* st, int volIdx, const char* parentPath,
+                                  int depth, int* insertAt )
 {
     if( depth > FE_TREE_MAX_DEPTH || st->treeCount >= FE_TREE_MAX_NODES )
-        return;
+        return FALSE;
 
-    VFS_DIRENTRY* tmp = ( VFS_DIRENTRY* ) AllocateMemory( sizeof( VFS_DIRENTRY ) * VFS_MAX_DIR_ENTRIES );
-    if( !tmp )
-        return;
+    VFS_DIRENTRY* entries = AllocateMemory(sizeof(*entries) * VFS_MAX_DIR_ENTRIES);
+    if( !entries )
+        return FALSE;
 
-    int cnt = VFS_ListDir( parentPath, tmp, VFS_MAX_DIR_ENTRIES );
-    if( cnt <= 0 )
+    int count = fe_list_directory(st, parentPath, entries);
+    if( count >= 0 )
     {
-        if( cnt < 0 )
-            SPrintf( st->statusMsg, "Failed to list folders in %s", parentPath );
-        else
-            SPrintf( st->statusMsg, "No entries in %s", parentPath );
-        FreeMemory( tmp );
-        return;
+        fe_sort_entries(entries, count);
+        fe_insert_tree_children(st, volIdx, parentPath, depth, insertAt, entries, count);
     }
+    FreeMemory(entries);
+    return count >= 0;
+}
 
-    int firstChild = st->treeCount;
-    fe_sort_entries( tmp, cnt );
+static void fe_insert_tree_children( FE_STATE* st, int volIdx, const char* parentPath,
+                                     int depth, int* insertAt,
+                                     const VFS_DIRENTRY* entries, int count )
+{
+    if( depth > FE_TREE_MAX_DEPTH )
+        return;
 
-    int i;
-    for( i = 0; i < cnt && st->treeCount < FE_TREE_MAX_NODES; i++ )
+    for( int i = 0; i < count && st->treeCount < FE_TREE_MAX_NODES; ++i )
     {
-        if( !tmp[ i ].isDir )
+        if( !entries[i].isDir )
             continue;
 
-        FE_TREE_NODE* node = &st->treeNodes[ st->treeCount ];
-        MemSet( node, 0, sizeof( FE_TREE_NODE ) );
+        for( int j = st->treeCount; j > *insertAt; --j )
+            st->treeNodes[j] = st->treeNodes[j - 1];
+
+        FE_TREE_NODE* node = &st->treeNodes[(*insertAt)++];
+        ++st->treeCount;
+        MemSet(node, 0, sizeof(*node));
         node->volIdx = volIdx;
         node->depth = depth;
-        node->isDrive = FALSE;
+        fe_build_child_path(parentPath, entries[i].name, node->path, VFS_MAX_PATH);
+        fe_ensure_trailing_slash(node->path, VFS_MAX_PATH);
 
-        fe_build_child_path( parentPath, tmp[ i ].name, node->path, VFS_MAX_PATH );
-        fe_ensure_trailing_slash( node->path, VFS_MAX_PATH );
-
-        int nlen = ( int ) strlen( tmp[ i ].name );
-        if( nlen >= ( int ) sizeof( node->label ) )
-            nlen = ( int ) sizeof( node->label ) - 1;
-        MemCpy( node->label, tmp[ i ].name, nlen );
-        node->label[ nlen ] = '\0';
+        int length = (int)strlen(entries[i].name);
+        if( length >= (int)sizeof(node->label) )
+            length = sizeof(node->label) - 1;
+        MemCpy(node->label, entries[i].name, length);
 
         node->hasChildren = depth < FE_TREE_MAX_DEPTH;
-        node->expanded = node->hasChildren && fe_is_expanded( st, node->path );
-        st->treeCount++;
-
-        if( node->expanded )
-        {
-            fe_tree_append_children( st, volIdx, node->path, depth + 1 );
-        }
+        if( node->hasChildren && fe_is_expanded(st, node->path) )
+            node->expanded = fe_load_tree_children(st, volIdx, node->path, depth + 1, insertAt);
     }
-
-    if( firstChild == st->treeCount )
-        SPrintf( st->statusMsg, "No subfolders in %s", parentPath );
-    FreeMemory( tmp );
 }
 
 static void fe_rebuild_tree( FE_STATE* st )
@@ -344,7 +397,8 @@ static void fe_rebuild_tree( FE_STATE* st )
 
         if( node->expanded )
         {
-            fe_tree_append_children( st, i, node->path, 1 );
+            int insertAt = st->treeCount;
+            node->expanded = fe_load_tree_children(st, i, node->path, 1, &insertAt);
         }
     }
 
@@ -361,14 +415,20 @@ static void fe_change_tree_expansion( FE_STATE* st, int idx, BOOL expand )
     SPrintf( st->statusMsg, "%s %s", expand ? "Expanded" : "Collapsed", node->path );
     if( expand )
     {
-        fe_set_expanded( st, node->path, TRUE );
-        fe_rebuild_tree( st );
+        int insertAt = idx + 1;
+        node->expanded = fe_load_tree_children(st, node->volIdx, node->path,
+                                               node->depth + 1, &insertAt);
+        if( node->expanded )
+        {
+            fe_set_expanded(st, node->path, TRUE);
+            SPrintf(st->statusMsg, "Expanded %s", node->path);
+        }
     }
     else
         fe_collapse_tree_node( st, idx );
 }
 
-static void fe_refresh_dir( FE_STATE* st )
+static BOOL fe_refresh_dir( FE_STATE* st )
 {
     st->entryCount = 0;
     st->selectedIdx = -1;
@@ -377,19 +437,20 @@ static void fe_refresh_dir( FE_STATE* st )
     st->ctxVisible = FALSE;
 
     if( st->volCount == 0 )
-        return;
+        return FALSE;
 
-    int cnt = VFS_ListDir( st->curPath, st->entries, VFS_MAX_DIR_ENTRIES );
+    int cnt = fe_list_directory( st, st->curPath, st->entries );
     if( cnt < 0 )
     {
         SPrintf( st->statusMsg, "Failed to read %s", st->curPath );
-        return;
+        return FALSE;
     }
 
     st->entryCount = cnt;
     fe_sort_entries( st->entries, st->entryCount );
     if( st->entryCount > 0 )
         st->selectedIdx = 0;
+    return TRUE;
 }
 
 static void fe_refresh_volumes( FE_STATE* st, BOOL doRescan )
@@ -397,12 +458,7 @@ static void fe_refresh_volumes( FE_STATE* st, BOOL doRescan )
     if( doRescan )
         VFS_RescanAll();
 
-    st->volCount = VFS_GetVolumeCount();
-    int i;
-    for( i = 0; i < st->volCount && i < VFS_MAX_VOLUMES; i++ )
-    {
-        VFS_GetVolumeInfo( i, &st->volumes[ i ] );
-    }
+    st->volCount = VFS_CopyVolumeSnapshot(st->volumes);
 
     if( st->volCount == 0 )
     {
@@ -443,7 +499,8 @@ static void fe_navigate_to_tree_node( FE_STATE* st, int nodeIdx, BOOL toggleExpa
 
     st->curVolIdx = volIdx;
     MemCpy( st->curPath, targetPath, VFS_MAX_PATH );
-    fe_refresh_dir( st );
+    if( !fe_refresh_dir(st) )
+        return;
 
     if( toggleExpand )
     {
@@ -454,8 +511,13 @@ static void fe_navigate_to_tree_node( FE_STATE* st, int nodeIdx, BOOL toggleExpa
             fe_collapse_tree_node( st, nodeIdx );
         else
         {
-            fe_set_expanded( st, targetPath, TRUE );
-            fe_rebuild_tree( st );
+            FE_TREE_NODE* node = &st->treeNodes[nodeIdx];
+            int insertAt = nodeIdx + 1;
+            fe_insert_tree_children(st, volIdx, targetPath, node->depth + 1,
+                                    &insertAt, st->entries, st->entryCount);
+            node->expanded = TRUE;
+            fe_set_expanded(st, targetPath, TRUE);
+            SPrintf(st->statusMsg, "Expanded %s (%d items)", targetPath, st->entryCount);
         }
     }
     else
@@ -518,6 +580,69 @@ static void fe_open_movie(FE_STATE* st, const char* path)
     SPrintf(st->statusMsg, "Video Player is missing from WinApps");
 }
 
+static void fe_exe_launch_task(void)
+{
+    BOOL success = Win32_ExecutePEWithError(g_exeLaunch.path, "", FALSE,
+                                          g_exeLaunch.error, sizeof(g_exeLaunch.error));
+
+    LockForSpinLock(&g_exeLaunchLock);
+    g_exeLaunch.success = success;
+    g_exeLaunch.finished = TRUE;
+    if( g_exeLaunch.windowID == WINDOW_INVALIDID )
+        g_exeLaunch.active = FALSE;
+    UnlockForSpinLock(&g_exeLaunchLock);
+    ExitTask();
+}
+
+static void fe_start_exe( FE_STATE* st, const char* path )
+{
+    LockForSpinLock(&g_exeLaunchLock);
+    if( g_exeLaunch.active )
+    {
+        UnlockForSpinLock(&g_exeLaunchLock);
+        SPrintf(st->statusMsg, "Another executable is still being loaded.");
+        return;
+    }
+
+    g_exeLaunch.active = TRUE;
+    g_exeLaunch.finished = FALSE;
+    g_exeLaunch.windowID = st->qwWindowID;
+    MemCpy(g_exeLaunch.path, path, strlen(path) + 1);
+    UnlockForSpinLock(&g_exeLaunchLock);
+
+    SPrintf(st->statusMsg, "Loading executable %s...", path);
+    if( !CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
+                    (QWORD)fe_exe_launch_task, TASK_LOADBALANCINGID) )
+    {
+        LockForSpinLock(&g_exeLaunchLock);
+        g_exeLaunch.active = FALSE;
+        UnlockForSpinLock(&g_exeLaunchLock);
+        SPrintf(st->statusMsg, "Cannot create the executable loader task.");
+    }
+}
+
+static BOOL fe_update_exe_launch( FE_STATE* st )
+{
+    LockForSpinLock(&g_exeLaunchLock);
+    if( !g_exeLaunch.active || g_exeLaunch.windowID != st->qwWindowID )
+    {
+        UnlockForSpinLock(&g_exeLaunchLock);
+        return FALSE;
+    }
+    if( !g_exeLaunch.finished )
+    {
+        UnlockForSpinLock(&g_exeLaunchLock);
+        return TRUE;
+    }
+
+    SPrintf(st->statusMsg, g_exeLaunch.success ? "Launched %s" : "Launch failed: %s",
+            g_exeLaunch.success ? g_exeLaunch.path : g_exeLaunch.error);
+    g_exeLaunch.active = FALSE;
+    UnlockForSpinLock(&g_exeLaunchLock);
+    fe_draw(st);
+    return FALSE;
+}
+
 static void fe_open_or_view_selected( FE_STATE* st )
 {
     if( st->selectedIdx < 0 || st->selectedIdx >= st->entryCount )
@@ -546,8 +671,7 @@ static void fe_open_or_view_selected( FE_STATE* st )
         }
         if( Win32_IsExeFileName( ent->name ) )
         {
-            if( Win32_ExecutePEWithError( fullPath, "", FALSE, st->statusMsg, sizeof( st->statusMsg ) ) )
-                SPrintf( st->statusMsg, "Launched Windows executable: %s", ent->name );
+            fe_start_exe(st, fullPath);
             return;
         }
         if( LaunchFileViewer( fullPath ) )
@@ -1167,7 +1291,7 @@ static void fe_draw( FE_STATE* st )
     DrawRect( wid, 6, 54, FE_WIN_WIDTH - 7, 76, FE_COLOR_WHITE, TRUE );
     DrawRect( wid, 6, 54, FE_WIN_WIDTH - 7, 76, FE_COLOR_BORDER, FALSE );
     {
-        char addrLine[ 128 ];
+        char addrLine[ VFS_MAX_PATH + 128 ];
         if( st->curVolIdx >= 0 && st->curVolIdx < st->volCount )
         {
             SPrintf( addrLine, "Path: %s   [%s | %s %s | %d MB]",
@@ -1474,7 +1598,7 @@ static void fe_draw_progress_only( FE_STATE* st )
     DrawText( wid, dx2 - 12 - pctLen * 8, dy1 + 5, RGB( 255, 255, 255 ), dlgTitle, pctHdr, pctLen );
 
     // Source & Destination paths
-    char lineBuf[ 96 ];
+    char lineBuf[ VFS_MAX_PATH + 16 ];
     SPrintf( lineBuf, "From: %s", st->progSrc );
     fe_draw_text_clipped( wid, dx1 + 14, dy1 + 34, FE_COLOR_TEXT, dlgBg, lineBuf, 54 );
 
@@ -1555,18 +1679,20 @@ void FileExplorerTask( void )
         return;
     }
 
-    fe_refresh_volumes( st, FALSE );
+    SPrintf(st->statusMsg, "Loading drives...");
+    fe_draw(st);
+    ShowWindow(st->qwWindowID, TRUE);
     st->vfsGen = VFS_GetGeneration();
-
+    fe_refresh_volumes( st, FALSE );
     fe_draw( st );
-    ShowWindow( st->qwWindowID, TRUE );
 
     EVENT stEvent;
     while( 1 )
     {
+        BOOL exeLoading = fe_update_exe_launch(st);
         if( ReceiveEventFromWindowQueue( st->qwWindowID, &stEvent ) == FALSE )
         {
-            if( VFS_GetGeneration() != st->vfsGen )
+            if( !exeLoading && VFS_GetGeneration() != st->vfsGen )
             {
                 st->vfsGen = VFS_GetGeneration();
                 fe_refresh_volumes( st, FALSE );
@@ -1577,9 +1703,20 @@ void FileExplorerTask( void )
             continue;
         }
 
+        if( exeLoading && stEvent.qwType != EVENT_WINDOW_CLOSE )
+            continue;
+
         switch( stEvent.qwType )
         {
         case EVENT_WINDOW_CLOSE:
+            LockForSpinLock(&g_exeLaunchLock);
+            if( g_exeLaunch.active && g_exeLaunch.windowID == st->qwWindowID )
+            {
+                g_exeLaunch.windowID = WINDOW_INVALIDID;
+                if( g_exeLaunch.finished )
+                    g_exeLaunch.active = FALSE;
+            }
+            UnlockForSpinLock(&g_exeLaunchLock);
             DeleteWindow( st->qwWindowID );
             FreeMemory( st );
             return;

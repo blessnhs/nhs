@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Shield silhouette with camera lens cutout (pure white + transparent for Android status bar) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,2 L4,5.2 V11.5 C4,16.6 7.4,20.9 12,22 C16.6,20.9 20,16.6 20,11.5 V5.2 Z M12,7.2 A4.3,4.3 0 1,0 12,15.8 A4.3,4.3 0 1,0 12,7.2 Z" />
+    <!-- Inner camera lens pupil -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,9.4 A2.1,2.1 0 1,0 12,13.6 A2.1,2.1 0 1,0 12,9.4 Z" />
+</vector>

@@ -46,6 +46,12 @@ namespace CCA
         private async Task ShowTutorialAfterLaunchAsync()
         {
             await Task.Delay(350);
+            int waited = 0;
+            while (CCA.Droid.AdMobService.IsStartupAdPendingOrShowing && waited < 60000)
+            {
+                await Task.Delay(300);
+                waited += 300;
+            }
             if (!TutorialPage.IsHiddenByUser &&
                 PopupNavigation.Instance.PopupStack.All(p => p is not TutorialPage))
             {
@@ -68,6 +74,8 @@ namespace CCA
         {
             PlanSummaryLabel.Text =
                 $"{SubscriptionPlan.FormatTierName(User.IsPremium)} · 카메라 {User.MaxCameras}대 · {SubscriptionPlan.FormatStreamLimit(User.IsPremium, User.MaxStreamMinutes)} · {(User.IsPremium ? "HD" : "SD")}";
+            if (BottomAdContainer != null)
+                BottomAdContainer.IsVisible = AdMobConfig.ShouldShowAds;
         }
 
         protected override bool OnBackButtonPressed()

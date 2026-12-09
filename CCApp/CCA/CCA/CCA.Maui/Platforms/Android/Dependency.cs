@@ -162,8 +162,8 @@ namespace DependencyHelper.Droid
                 var notification = builder
                     .SetContentTitle(title)
                     .SetContentText(message)
-                    .SetSmallIcon(CCA.Droid.Resource.Drawable.xamagonBlue)
-                    .SetLargeIcon(BitmapFactory.DecodeResource(AndroidApp.Context.Resources, CCA.Droid.Resource.Drawable.xamagonBlue))
+                    .SetSmallIcon(CCA.Droid.Resource.Drawable.ic_cca_notification)
+                    .SetLargeIcon(BitmapFactory.DecodeResource(AndroidApp.Context.Resources, CCA.Droid.Resource.Mipmap.icon))
                     .SetAutoCancel(true)
                     .SetContentIntent(pendingIntent)
                     .Build();
@@ -191,9 +191,8 @@ namespace DependencyHelper.Droid
                     var notification = new Notification.Builder(AndroidApp.Context, "DE")
                         .SetContentTitle(DateTime.Now.ToString() + " Notify!")
                         .SetContentText(message)
-                        .SetSmallIcon(CCA.Droid.Resource.Drawable.xamagonBlue)
-                        .SetLargeIcon(BitmapFactory.DecodeResource(AndroidApp.Context.Resources, CCA.Droid.Resource.Drawable.xamagonBlue))
-                        .SetSmallIcon(CCA.Droid.Resource.Drawable.xamagonBlue)
+                        .SetSmallIcon(CCA.Droid.Resource.Drawable.ic_cca_notification)
+                        .SetLargeIcon(BitmapFactory.DecodeResource(AndroidApp.Context.Resources, CCA.Droid.Resource.Mipmap.icon))
                         .Build();
 
                     manager.Notify(1, notification);
@@ -203,9 +202,8 @@ namespace DependencyHelper.Droid
                     var notification = new Notification.Builder(Android.App.Application.Context)
                                                  .SetContentTitle(DateTime.Now.ToString() + " Notify!")
                                                  .SetContentText(message)
-                                                 .SetSmallIcon(CCA.Droid.Resource.Drawable.xamagonBlue)
-                                                 .SetLargeIcon(BitmapFactory.DecodeResource(AndroidApp.Context.Resources, CCA.Droid.Resource.Drawable.xamagonBlue))
-                                                 .SetSmallIcon(CCA.Droid.Resource.Drawable.xamagonBlue)
+                                                 .SetSmallIcon(CCA.Droid.Resource.Drawable.ic_cca_notification)
+                                                 .SetLargeIcon(BitmapFactory.DecodeResource(AndroidApp.Context.Resources, CCA.Droid.Resource.Mipmap.icon))
                                                  .Build();
 
                     manager.Notify(1, notification);

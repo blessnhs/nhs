@@ -198,10 +198,15 @@ message STOP_STREAM_RES
 
 message CAMERA_LIST_RES
 {
-    optional PROTOCOL   id                   = 1 [default = ID_PKT_CAMERA_LIST_RES ];
-    optional  ErrorCode    var_code         = 2;
-    repeated CameraInfo var_camera       = 3;	
-    optional int64       var_player_id       	= 4;	
+    optional PROTOCOL   id                       = 1 [default = ID_PKT_CAMERA_LIST_RES ];
+    optional  ErrorCode    var_code              = 2;
+    repeated CameraInfo var_camera               = 3;	
+    optional int64       var_player_id           = 4;	
+    optional bool        var_subscription_expired = 5;
+    optional int32       var_total_camera_count  = 6;
+    optional bool        var_is_premium          = 7;
+    optional int32       var_max_cameras         = 8;
+    optional int32       var_max_stream_minutes  = 9;
 }
 
 message MACHINE_STATUS_RES

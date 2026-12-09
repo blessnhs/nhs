@@ -5,13 +5,29 @@
                x:Class="CCA.Page.CameraListPage"
                BackgroundColor="{StaticResource Canvas}"
                SafeAreaEdges="All">
-    <Grid Padding="22,28" RowDefinitions="Auto,*,Auto" RowSpacing="16" MaximumWidthRequest="680">
+    <Grid Padding="22,28" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="14" MaximumWidthRequest="680">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
             <Label Text="내 카메라 · 가족 공유" Style="{StaticResource PageTitle}" VerticalOptions="Center" />
             <Button Grid.Column="1" Text="새로고침" Clicked="OnRefresh" Style="{StaticResource SecondaryButton}" />
         </Grid>
 
-        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0">
+        <Border x:Name="ExpiryNoticeBanner" Grid.Row="1" IsVisible="False"
+                Stroke="#E07A5F" StrokeThickness="1.5" StrokeShape="RoundRectangle 16"
+                BackgroundColor="#FFF4F0" Padding="14,12">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <VerticalStackLayout Spacing="4" VerticalOptions="Center">
+                    <Label Text="구독 결제가 만료되었습니다" FontAttributes="Bold" FontSize="15" TextColor="#9B2C1B" />
+                    <Label x:Name="ExpiryNoticeDetail"
+                           Text="결제 만료로 카메라 1대만 표시됩니다. 구독을 갱신해 주세요."
+                           FontSize="13" TextColor="#6E2C22" />
+                </VerticalStackLayout>
+                <Button Grid.Column="1" Text="구독 갱신" Clicked="OnRenewSubscriptionClicked"
+                        BackgroundColor="#C84B31" TextColor="White" FontAttributes="Bold" FontSize="13"
+                        CornerRadius="12" Padding="12,6" HeightRequest="38" VerticalOptions="Center" />
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0">
             <ListView x:Name="listView" HasUnevenRows="True" SeparatorColor="{StaticResource Line}">
                 <ListView.Header>
                     <Label x:Name="EmptyMessage" Text="등록되거나 공유받은 카메라가 없습니다." IsVisible="False" Margin="16"
@@ -38,6 +54,6 @@
             </ListView>
         </Border>
 
-        <Button Grid.Row="2" Text="닫기" Clicked="OnClose" Style="{StaticResource SecondaryButton}" />
+        <Button Grid.Row="3" Text="닫기" Clicked="OnClose" Style="{StaticResource SecondaryButton}" />
     </Grid>
 </nav:PopupPage>

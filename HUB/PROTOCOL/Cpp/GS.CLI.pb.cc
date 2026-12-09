@@ -994,10 +994,20 @@ const ::PROTOBUF_NAMESPACE_ID::uint32 TableStruct_GS_2eCLI_2eproto::offsets[] PR
   PROTOBUF_FIELD_OFFSET(::CAMERA_LIST_RES, var_code_),
   PROTOBUF_FIELD_OFFSET(::CAMERA_LIST_RES, var_camera_),
   PROTOBUF_FIELD_OFFSET(::CAMERA_LIST_RES, var_player_id_),
-  2,
+  PROTOBUF_FIELD_OFFSET(::CAMERA_LIST_RES, var_subscription_expired_),
+  PROTOBUF_FIELD_OFFSET(::CAMERA_LIST_RES, var_total_camera_count_),
+  PROTOBUF_FIELD_OFFSET(::CAMERA_LIST_RES, var_is_premium_),
+  PROTOBUF_FIELD_OFFSET(::CAMERA_LIST_RES, var_max_cameras_),
+  PROTOBUF_FIELD_OFFSET(::CAMERA_LIST_RES, var_max_stream_minutes_),
+  7,
   1,
   ~0u,
   0,
+  3,
+  2,
+  4,
+  5,
+  6,
   PROTOBUF_FIELD_OFFSET(::MACHINE_STATUS_RES, _has_bits_),
   PROTOBUF_FIELD_OFFSET(::MACHINE_STATUS_RES, _internal_metadata_),
   ~0u,  // no _extensions_
@@ -1218,22 +1228,22 @@ static const ::PROTOBUF_NAMESPACE_ID::internal::MigrationSchema schemas[] PROTOB
   { 244, 253, sizeof(::MPEG2TS_MESSAGE_RES)},
   { 257, 266, sizeof(::REG_CAMERA_RES)},
   { 270, 278, sizeof(::STOP_STREAM_RES)},
-  { 281, 290, sizeof(::CAMERA_LIST_RES)},
-  { 294, 302, sizeof(::MACHINE_STATUS_RES)},
-  { 305, 317, sizeof(::VERIFY_PURCHASE_RES)},
-  { 324, 332, sizeof(::DEL_CAMERA_RES)},
-  { 335, 346, sizeof(::RECONNECT_RES)},
-  { 352, 359, sizeof(::UDP_RELAY_ALLOW)},
-  { 361, 368, sizeof(::DIRECT_HELLO_RES)},
-  { 370, 381, sizeof(::AV_FRAME_RES)},
-  { 387, 397, sizeof(::TALK_AUDIO_RES)},
-  { 402, 409, sizeof(::REGISTER_PUSH_TOKEN_RES)},
-  { 411, 422, sizeof(::CAMERA_ALERT_NTY)},
-  { 428, 435, sizeof(::DELETE_ACCOUNT_RES)},
-  { 437, 446, sizeof(::RENAME_CAMERA_RES)},
-  { 450, 460, sizeof(::SHARE_CAMERA_RES)},
-  { 465, 474, sizeof(::UNSHARE_CAMERA_RES)},
-  { 478, 487, sizeof(::SHARE_LIST_RES)},
+  { 281, 295, sizeof(::CAMERA_LIST_RES)},
+  { 304, 312, sizeof(::MACHINE_STATUS_RES)},
+  { 315, 327, sizeof(::VERIFY_PURCHASE_RES)},
+  { 334, 342, sizeof(::DEL_CAMERA_RES)},
+  { 345, 356, sizeof(::RECONNECT_RES)},
+  { 362, 369, sizeof(::UDP_RELAY_ALLOW)},
+  { 371, 378, sizeof(::DIRECT_HELLO_RES)},
+  { 380, 391, sizeof(::AV_FRAME_RES)},
+  { 397, 407, sizeof(::TALK_AUDIO_RES)},
+  { 412, 419, sizeof(::REGISTER_PUSH_TOKEN_RES)},
+  { 421, 432, sizeof(::CAMERA_ALERT_NTY)},
+  { 438, 445, sizeof(::DELETE_ACCOUNT_RES)},
+  { 447, 456, sizeof(::RENAME_CAMERA_RES)},
+  { 460, 470, sizeof(::SHARE_CAMERA_RES)},
+  { 475, 484, sizeof(::UNSHARE_CAMERA_RES)},
+  { 488, 497, sizeof(::SHARE_LIST_RES)},
 };
 
 static ::PROTOBUF_NAMESPACE_ID::Message const * const file_default_instances[] = {
@@ -1355,67 +1365,70 @@ const char descriptor_table_protodef_GS_2eCLI_2eproto[] PROTOBUF_SECTION_VARIABL
   "var_machine_id\030\004 \001(\t\"x\n\017STOP_STREAM_RES\022"
   "-\n\002id\030\001 \001(\0162\t.PROTOCOL:\026ID_PKT_STOP_STRE"
   "AM_RES\022\034\n\010var_code\030\002 \001(\0162\n.ErrorCode\022\030\n\020"
-  "var_to_player_id\030\003 \001(\003\"\226\001\n\017CAMERA_LIST_R"
+  "var_to_player_id\030\003 \001(\003\"\251\002\n\017CAMERA_LIST_R"
   "ES\022-\n\002id\030\001 \001(\0162\t.PROTOCOL:\026ID_PKT_CAMERA"
   "_LIST_RES\022\034\n\010var_code\030\002 \001(\0162\n.ErrorCode\022"
   "\037\n\nvar_camera\030\003 \003(\0132\013.CameraInfo\022\025\n\rvar_"
-  "player_id\030\004 \001(\003\"y\n\022MACHINE_STATUS_RES\0220\n"
-  "\002id\030\001 \001(\0162\t.PROTOCOL:\031ID_PKT_MACHINE_STA"
-  "TUS_RES\022\034\n\010var_code\030\002 \001(\0162\n.ErrorCode\022\023\n"
-  "\013var_battery\030\003 \001(\005\"\352\001\n\023VERIFY_PURCHASE_R"
-  "ES\0221\n\002id\030\001 \001(\0162\t.PROTOCOL:\032ID_PKT_VERIFY"
-  "_PURCHASE_RES\022\030\n\020var_package_name\030\002 \001(\t\022"
-  "\027\n\017var_purchase_id\030\003 \001(\t\022\034\n\010var_code\030\004 \001"
-  "(\0162\n.ErrorCode\022\026\n\016var_is_premium\030\005 \001(\010\022\027"
-  "\n\017var_max_cameras\030\006 \001(\005\022\036\n\026var_max_strea"
-  "m_minutes\030\007 \001(\005\"t\n\016DEL_CAMERA_RES\022,\n\002id\030"
-  "\001 \001(\0162\t.PROTOCOL:\025ID_PKT_DEL_CAMERA_RES\022"
-  "\034\n\010var_code\030\002 \001(\0162\n.ErrorCode\022\026\n\016var_mac"
-  "hine_id\030\003 \001(\t\"\276\001\n\rRECONNECT_RES\022+\n\002id\030\001 "
-  "\001(\0162\t.PROTOCOL:\024ID_PKT_RECONNECT_RES\022\034\n\010"
-  "var_code\030\002 \001(\0162\n.ErrorCode\022\021\n\tvar_index\030"
-  "\003 \001(\003\022\026\n\016var_is_premium\030\004 \001(\010\022\027\n\017var_max"
-  "_cameras\030\005 \001(\005\022\036\n\026var_max_stream_minutes"
-  "\030\006 \001(\005\"S\n\017UDP_RELAY_ALLOW\022-\n\002id\030\001 \001(\0162\t."
-  "PROTOCOL:\026ID_PKT_UDP_RELAY_ALLOW\022\021\n\tvar_"
-  "token\030\002 \001(\004\"`\n\020DIRECT_HELLO_RES\022.\n\002id\030\001 "
-  "\001(\0162\t.PROTOCOL:\027ID_PKT_DIRECT_HELLO_RES\022"
-  "\034\n\010var_code\030\002 \001(\0162\n.ErrorCode\"\264\001\n\014AV_FRA"
-  "ME_RES\022*\n\002id\030\001 \001(\0162\t.PROTOCOL:\023ID_PKT_AV"
-  "_FRAME_RES\022\032\n\022var_from_player_id\030\002 \001(\003\022\021"
-  "\n\tvar_width\030\003 \001(\005\022\022\n\nvar_height\030\004 \001(\005\022\024\n"
-  "\014var_rotation\030\005 \001(\005\022\037\n\013var_samples\030\006 \003(\013"
-  "2\n.AV_SAMPLE\"\226\001\n\016TALK_AUDIO_RES\022,\n\002id\030\001 "
-  "\001(\0162\t.PROTOCOL:\025ID_PKT_TALK_AUDIO_RES\022\032\n"
-  "\022var_from_player_id\030\002 \001(\003\022\027\n\017var_sample_"
-  "rate\030\003 \001(\005\022\020\n\010var_data\030\004 \001(\014\022\017\n\007var_end\030"
-  "\005 \001(\010\"n\n\027REGISTER_PUSH_TOKEN_RES\0225\n\002id\030\001"
-  " \001(\0162\t.PROTOCOL:\036ID_PKT_REGISTER_PUSH_TO"
-  "KEN_RES\022\034\n\010var_code\030\002 \001(\0162\n.ErrorCode\"\303\001"
-  "\n\020CAMERA_ALERT_NTY\022.\n\002id\030\001 \001(\0162\t.PROTOCO"
-  "L:\027ID_PKT_CAMERA_ALERT_NTY\022\026\n\016var_machin"
-  "e_id\030\002 \001(\t\022\024\n\014var_cam_name\030\003 \001(\t\022\'\n\016var_"
-  "alert_type\030\004 \001(\0162\017.AlertEventType\022\021\n\tvar"
-  "_level\030\005 \001(\005\022\025\n\rvar_timestamp\030\006 \001(\003\"d\n\022D"
-  "ELETE_ACCOUNT_RES\0220\n\002id\030\001 \001(\0162\t.PROTOCOL"
-  ":\031ID_PKT_DELETE_ACCOUNT_RES\022\034\n\010var_code\030"
-  "\002 \001(\0162\n.ErrorCode\"\220\001\n\021RENAME_CAMERA_RES\022"
-  "/\n\002id\030\001 \001(\0162\t.PROTOCOL:\030ID_PKT_RENAME_CA"
-  "MERA_RES\022\034\n\010var_code\030\002 \001(\0162\n.ErrorCode\022\026"
-  "\n\016var_machine_id\030\003 \001(\t\022\024\n\014var_cam_name\030\004"
-  " \001(\t\"\252\001\n\020SHARE_CAMERA_RES\022.\n\002id\030\001 \001(\0162\t."
-  "PROTOCOL:\027ID_PKT_SHARE_CAMERA_RES\022\034\n\010var"
-  "_code\030\002 \001(\0162\n.ErrorCode\022\026\n\016var_machine_i"
-  "d\030\003 \001(\t\022\027\n\017var_guest_email\030\004 \001(\t\022\027\n\017var_"
-  "can_control\030\005 \001(\010\"\225\001\n\022UNSHARE_CAMERA_RES"
-  "\0220\n\002id\030\001 \001(\0162\t.PROTOCOL:\031ID_PKT_UNSHARE_"
-  "CAMERA_RES\022\034\n\010var_code\030\002 \001(\0162\n.ErrorCode"
-  "\022\026\n\016var_machine_id\030\003 \001(\t\022\027\n\017var_guest_em"
-  "ail\030\004 \001(\t\"\232\001\n\016SHARE_LIST_RES\022,\n\002id\030\001 \001(\016"
-  "2\t.PROTOCOL:\025ID_PKT_SHARE_LIST_RES\022\034\n\010va"
-  "r_code\030\002 \001(\0162\n.ErrorCode\022\026\n\016var_machine_"
-  "id\030\003 \001(\t\022$\n\nvar_shares\030\004 \003(\0132\020.CameraSha"
-  "reInfoB\002H\001"
+  "player_id\030\004 \001(\003\022 \n\030var_subscription_expi"
+  "red\030\005 \001(\010\022\036\n\026var_total_camera_count\030\006 \001("
+  "\005\022\026\n\016var_is_premium\030\007 \001(\010\022\027\n\017var_max_cam"
+  "eras\030\010 \001(\005\022\036\n\026var_max_stream_minutes\030\t \001"
+  "(\005\"y\n\022MACHINE_STATUS_RES\0220\n\002id\030\001 \001(\0162\t.P"
+  "ROTOCOL:\031ID_PKT_MACHINE_STATUS_RES\022\034\n\010va"
+  "r_code\030\002 \001(\0162\n.ErrorCode\022\023\n\013var_battery\030"
+  "\003 \001(\005\"\352\001\n\023VERIFY_PURCHASE_RES\0221\n\002id\030\001 \001("
+  "\0162\t.PROTOCOL:\032ID_PKT_VERIFY_PURCHASE_RES"
+  "\022\030\n\020var_package_name\030\002 \001(\t\022\027\n\017var_purcha"
+  "se_id\030\003 \001(\t\022\034\n\010var_code\030\004 \001(\0162\n.ErrorCod"
+  "e\022\026\n\016var_is_premium\030\005 \001(\010\022\027\n\017var_max_cam"
+  "eras\030\006 \001(\005\022\036\n\026var_max_stream_minutes\030\007 \001"
+  "(\005\"t\n\016DEL_CAMERA_RES\022,\n\002id\030\001 \001(\0162\t.PROTO"
+  "COL:\025ID_PKT_DEL_CAMERA_RES\022\034\n\010var_code\030\002"
+  " \001(\0162\n.ErrorCode\022\026\n\016var_machine_id\030\003 \001(\t"
+  "\"\276\001\n\rRECONNECT_RES\022+\n\002id\030\001 \001(\0162\t.PROTOCO"
+  "L:\024ID_PKT_RECONNECT_RES\022\034\n\010var_code\030\002 \001("
+  "\0162\n.ErrorCode\022\021\n\tvar_index\030\003 \001(\003\022\026\n\016var_"
+  "is_premium\030\004 \001(\010\022\027\n\017var_max_cameras\030\005 \001("
+  "\005\022\036\n\026var_max_stream_minutes\030\006 \001(\005\"S\n\017UDP"
+  "_RELAY_ALLOW\022-\n\002id\030\001 \001(\0162\t.PROTOCOL:\026ID_"
+  "PKT_UDP_RELAY_ALLOW\022\021\n\tvar_token\030\002 \001(\004\"`"
+  "\n\020DIRECT_HELLO_RES\022.\n\002id\030\001 \001(\0162\t.PROTOCO"
+  "L:\027ID_PKT_DIRECT_HELLO_RES\022\034\n\010var_code\030\002"
+  " \001(\0162\n.ErrorCode\"\264\001\n\014AV_FRAME_RES\022*\n\002id\030"
+  "\001 \001(\0162\t.PROTOCOL:\023ID_PKT_AV_FRAME_RES\022\032\n"
+  "\022var_from_player_id\030\002 \001(\003\022\021\n\tvar_width\030\003"
+  " \001(\005\022\022\n\nvar_height\030\004 \001(\005\022\024\n\014var_rotation"
+  "\030\005 \001(\005\022\037\n\013var_samples\030\006 \003(\0132\n.AV_SAMPLE\""
+  "\226\001\n\016TALK_AUDIO_RES\022,\n\002id\030\001 \001(\0162\t.PROTOCO"
+  "L:\025ID_PKT_TALK_AUDIO_RES\022\032\n\022var_from_pla"
+  "yer_id\030\002 \001(\003\022\027\n\017var_sample_rate\030\003 \001(\005\022\020\n"
+  "\010var_data\030\004 \001(\014\022\017\n\007var_end\030\005 \001(\010\"n\n\027REGI"
+  "STER_PUSH_TOKEN_RES\0225\n\002id\030\001 \001(\0162\t.PROTOC"
+  "OL:\036ID_PKT_REGISTER_PUSH_TOKEN_RES\022\034\n\010va"
+  "r_code\030\002 \001(\0162\n.ErrorCode\"\303\001\n\020CAMERA_ALER"
+  "T_NTY\022.\n\002id\030\001 \001(\0162\t.PROTOCOL:\027ID_PKT_CAM"
+  "ERA_ALERT_NTY\022\026\n\016var_machine_id\030\002 \001(\t\022\024\n"
+  "\014var_cam_name\030\003 \001(\t\022\'\n\016var_alert_type\030\004 "
+  "\001(\0162\017.AlertEventType\022\021\n\tvar_level\030\005 \001(\005\022"
+  "\025\n\rvar_timestamp\030\006 \001(\003\"d\n\022DELETE_ACCOUNT"
+  "_RES\0220\n\002id\030\001 \001(\0162\t.PROTOCOL:\031ID_PKT_DELE"
+  "TE_ACCOUNT_RES\022\034\n\010var_code\030\002 \001(\0162\n.Error"
+  "Code\"\220\001\n\021RENAME_CAMERA_RES\022/\n\002id\030\001 \001(\0162\t"
+  ".PROTOCOL:\030ID_PKT_RENAME_CAMERA_RES\022\034\n\010v"
+  "ar_code\030\002 \001(\0162\n.ErrorCode\022\026\n\016var_machine"
+  "_id\030\003 \001(\t\022\024\n\014var_cam_name\030\004 \001(\t\"\252\001\n\020SHAR"
+  "E_CAMERA_RES\022.\n\002id\030\001 \001(\0162\t.PROTOCOL:\027ID_"
+  "PKT_SHARE_CAMERA_RES\022\034\n\010var_code\030\002 \001(\0162\n"
+  ".ErrorCode\022\026\n\016var_machine_id\030\003 \001(\t\022\027\n\017va"
+  "r_guest_email\030\004 \001(\t\022\027\n\017var_can_control\030\005"
+  " \001(\010\"\225\001\n\022UNSHARE_CAMERA_RES\0220\n\002id\030\001 \001(\0162"
+  "\t.PROTOCOL:\031ID_PKT_UNSHARE_CAMERA_RES\022\034\n"
+  "\010var_code\030\002 \001(\0162\n.ErrorCode\022\026\n\016var_machi"
+  "ne_id\030\003 \001(\t\022\027\n\017var_guest_email\030\004 \001(\t\"\232\001\n"
+  "\016SHARE_LIST_RES\022,\n\002id\030\001 \001(\0162\t.PROTOCOL:\025"
+  "ID_PKT_SHARE_LIST_RES\022\034\n\010var_code\030\002 \001(\0162"
+  "\n.ErrorCode\022\026\n\016var_machine_id\030\003 \001(\t\022$\n\nv"
+  "ar_shares\030\004 \003(\0132\020.CameraShareInfoB\002H\001"
   ;
 static const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable*const descriptor_table_GS_2eCLI_2eproto_deps[2] = {
   &::descriptor_table_Enum_2eproto,
@@ -1463,7 +1476,7 @@ static ::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase*const descriptor_table_GS_
 static ::PROTOBUF_NAMESPACE_ID::internal::once_flag descriptor_table_GS_2eCLI_2eproto_once;
 static bool descriptor_table_GS_2eCLI_2eproto_initialized = false;
 const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable descriptor_table_GS_2eCLI_2eproto = {
-  &descriptor_table_GS_2eCLI_2eproto_initialized, descriptor_table_protodef_GS_2eCLI_2eproto, "GS.CLI.proto", 5530,
+  &descriptor_table_GS_2eCLI_2eproto_initialized, descriptor_table_protodef_GS_2eCLI_2eproto, "GS.CLI.proto", 5677,
   &descriptor_table_GS_2eCLI_2eproto_once, descriptor_table_GS_2eCLI_2eproto_sccs, descriptor_table_GS_2eCLI_2eproto_deps, 37, 2,
   schemas, file_default_instances, TableStruct_GS_2eCLI_2eproto::offsets,
   file_level_metadata_GS_2eCLI_2eproto, 37, file_level_enum_descriptors_GS_2eCLI_2eproto, file_level_service_descriptors_GS_2eCLI_2eproto,
@@ -8420,13 +8433,28 @@ class CAMERA_LIST_RES::_Internal {
  public:
   using HasBits = decltype(std::declval<CAMERA_LIST_RES>()._has_bits_);
   static void set_has_id(HasBits* has_bits) {
-    (*has_bits)[0] |= 4u;
+    (*has_bits)[0] |= 128u;
   }
   static void set_has_var_code(HasBits* has_bits) {
     (*has_bits)[0] |= 2u;
   }
   static void set_has_var_player_id(HasBits* has_bits) {
     (*has_bits)[0] |= 1u;
+  }
+  static void set_has_var_subscription_expired(HasBits* has_bits) {
+    (*has_bits)[0] |= 8u;
+  }
+  static void set_has_var_total_camera_count(HasBits* has_bits) {
+    (*has_bits)[0] |= 4u;
+  }
+  static void set_has_var_is_premium(HasBits* has_bits) {
+    (*has_bits)[0] |= 16u;
+  }
+  static void set_has_var_max_cameras(HasBits* has_bits) {
+    (*has_bits)[0] |= 32u;
+  }
+  static void set_has_var_max_stream_minutes(HasBits* has_bits) {
+    (*has_bits)[0] |= 64u;
   }
 };
 
@@ -8453,8 +8481,8 @@ CAMERA_LIST_RES::CAMERA_LIST_RES(const CAMERA_LIST_RES& from)
 void CAMERA_LIST_RES::SharedCtor() {
   ::PROTOBUF_NAMESPACE_ID::internal::InitSCC(&scc_info_CAMERA_LIST_RES_GS_2eCLI_2eproto.base);
   ::memset(&var_player_id_, 0, static_cast<size_t>(
-      reinterpret_cast<char*>(&var_code_) -
-      reinterpret_cast<char*>(&var_player_id_)) + sizeof(var_code_));
+      reinterpret_cast<char*>(&var_max_stream_minutes_) -
+      reinterpret_cast<char*>(&var_player_id_)) + sizeof(var_max_stream_minutes_));
   id_ = 53;
 }
 
@@ -8483,10 +8511,10 @@ void CAMERA_LIST_RES::Clear() {
 
   var_camera_.Clear();
   cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x00000007u) {
+  if (cached_has_bits & 0x000000ffu) {
     ::memset(&var_player_id_, 0, static_cast<size_t>(
-        reinterpret_cast<char*>(&var_code_) -
-        reinterpret_cast<char*>(&var_player_id_)) + sizeof(var_code_));
+        reinterpret_cast<char*>(&var_max_stream_minutes_) -
+        reinterpret_cast<char*>(&var_player_id_)) + sizeof(var_max_stream_minutes_));
     id_ = 53;
   }
   _has_bits_.Clear();
@@ -8545,6 +8573,46 @@ const char* CAMERA_LIST_RES::_InternalParse(const char* ptr, ::PROTOBUF_NAMESPAC
           CHK_(ptr);
         } else goto handle_unusual;
         continue;
+      // optional bool var_subscription_expired = 5;
+      case 5:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 40)) {
+          _Internal::set_has_var_subscription_expired(&has_bits);
+          var_subscription_expired_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      // optional int32 var_total_camera_count = 6;
+      case 6:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 48)) {
+          _Internal::set_has_var_total_camera_count(&has_bits);
+          var_total_camera_count_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      // optional bool var_is_premium = 7;
+      case 7:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 56)) {
+          _Internal::set_has_var_is_premium(&has_bits);
+          var_is_premium_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      // optional int32 var_max_cameras = 8;
+      case 8:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 64)) {
+          _Internal::set_has_var_max_cameras(&has_bits);
+          var_max_cameras_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      // optional int32 var_max_stream_minutes = 9;
+      case 9:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 72)) {
+          _Internal::set_has_var_max_stream_minutes(&has_bits);
+          var_max_stream_minutes_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
       default: {
       handle_unusual:
         if ((tag & 7) == 4 || tag == 0) {
@@ -8574,7 +8642,7 @@ failure:
 
   cached_has_bits = _has_bits_[0];
   // optional .PROTOCOL id = 1 [default = ID_PKT_CAMERA_LIST_RES];
-  if (cached_has_bits & 0x00000004u) {
+  if (cached_has_bits & 0x00000080u) {
     target = stream->EnsureSpace(target);
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteEnumToArray(
       1, this->_internal_id(), target);
@@ -8601,6 +8669,36 @@ failure:
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt64ToArray(4, this->_internal_var_player_id(), target);
   }
 
+  // optional bool var_subscription_expired = 5;
+  if (cached_has_bits & 0x00000008u) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteBoolToArray(5, this->_internal_var_subscription_expired(), target);
+  }
+
+  // optional int32 var_total_camera_count = 6;
+  if (cached_has_bits & 0x00000004u) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt32ToArray(6, this->_internal_var_total_camera_count(), target);
+  }
+
+  // optional bool var_is_premium = 7;
+  if (cached_has_bits & 0x00000010u) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteBoolToArray(7, this->_internal_var_is_premium(), target);
+  }
+
+  // optional int32 var_max_cameras = 8;
+  if (cached_has_bits & 0x00000020u) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt32ToArray(8, this->_internal_var_max_cameras(), target);
+  }
+
+  // optional int32 var_max_stream_minutes = 9;
+  if (cached_has_bits & 0x00000040u) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt32ToArray(9, this->_internal_var_max_stream_minutes(), target);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::InternalSerializeUnknownFieldsToArray(
         _internal_metadata_.unknown_fields(), target, stream);
@@ -8625,7 +8723,7 @@ size_t CAMERA_LIST_RES::ByteSizeLong() const {
   }
 
   cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x00000007u) {
+  if (cached_has_bits & 0x000000ffu) {
     // optional int64 var_player_id = 4;
     if (cached_has_bits & 0x00000001u) {
       total_size += 1 +
@@ -8639,8 +8737,39 @@ size_t CAMERA_LIST_RES::ByteSizeLong() const {
         ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_var_code());
     }
 
-    // optional .PROTOCOL id = 1 [default = ID_PKT_CAMERA_LIST_RES];
+    // optional int32 var_total_camera_count = 6;
     if (cached_has_bits & 0x00000004u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
+          this->_internal_var_total_camera_count());
+    }
+
+    // optional bool var_subscription_expired = 5;
+    if (cached_has_bits & 0x00000008u) {
+      total_size += 1 + 1;
+    }
+
+    // optional bool var_is_premium = 7;
+    if (cached_has_bits & 0x00000010u) {
+      total_size += 1 + 1;
+    }
+
+    // optional int32 var_max_cameras = 8;
+    if (cached_has_bits & 0x00000020u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
+          this->_internal_var_max_cameras());
+    }
+
+    // optional int32 var_max_stream_minutes = 9;
+    if (cached_has_bits & 0x00000040u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::Int32Size(
+          this->_internal_var_max_stream_minutes());
+    }
+
+    // optional .PROTOCOL id = 1 [default = ID_PKT_CAMERA_LIST_RES];
+    if (cached_has_bits & 0x00000080u) {
       total_size += 1 +
         ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_id());
     }
@@ -8679,7 +8808,7 @@ void CAMERA_LIST_RES::MergeFrom(const CAMERA_LIST_RES& from) {
 
   var_camera_.MergeFrom(from.var_camera_);
   cached_has_bits = from._has_bits_[0];
-  if (cached_has_bits & 0x00000007u) {
+  if (cached_has_bits & 0x000000ffu) {
     if (cached_has_bits & 0x00000001u) {
       var_player_id_ = from.var_player_id_;
     }
@@ -8687,6 +8816,21 @@ void CAMERA_LIST_RES::MergeFrom(const CAMERA_LIST_RES& from) {
       var_code_ = from.var_code_;
     }
     if (cached_has_bits & 0x00000004u) {
+      var_total_camera_count_ = from.var_total_camera_count_;
+    }
+    if (cached_has_bits & 0x00000008u) {
+      var_subscription_expired_ = from.var_subscription_expired_;
+    }
+    if (cached_has_bits & 0x00000010u) {
+      var_is_premium_ = from.var_is_premium_;
+    }
+    if (cached_has_bits & 0x00000020u) {
+      var_max_cameras_ = from.var_max_cameras_;
+    }
+    if (cached_has_bits & 0x00000040u) {
+      var_max_stream_minutes_ = from.var_max_stream_minutes_;
+    }
+    if (cached_has_bits & 0x00000080u) {
       id_ = from.id_;
     }
     _has_bits_[0] |= cached_has_bits;
@@ -8718,6 +8862,11 @@ void CAMERA_LIST_RES::InternalSwap(CAMERA_LIST_RES* other) {
   var_camera_.InternalSwap(&other->var_camera_);
   swap(var_player_id_, other->var_player_id_);
   swap(var_code_, other->var_code_);
+  swap(var_total_camera_count_, other->var_total_camera_count_);
+  swap(var_subscription_expired_, other->var_subscription_expired_);
+  swap(var_is_premium_, other->var_is_premium_);
+  swap(var_max_cameras_, other->var_max_cameras_);
+  swap(var_max_stream_minutes_, other->var_max_stream_minutes_);
   swap(id_, other->id_);
 }
 

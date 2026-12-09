@@ -49,6 +49,7 @@ BOOL  VFS_EjectUSB(char drive);
 BOOL  VFS_IsInitialized(void);
 DWORD VFS_GetGeneration(void);
 int   VFS_GetVolumeCount(void);
+int   VFS_CopyVolumeSnapshot(VFS_VOLUME_INFO* volumes);
 BOOL VFS_GetVolumeInfo(int index, VFS_VOLUME_INFO* outInfo);
 char VFS_GetDefaultDriveLetter(void);
 

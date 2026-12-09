@@ -356,9 +356,9 @@ BOOL ProcessMouseData( void )
         }
     }        
     // 마우스 버튼이 변경되지 않았으면 마우스 이동 처리만 수행
-    else
+    else if( iMouseX != iPreviousMouseX || iMouseY != iPreviousMouseY )
     {
-        // 마우스 이동 이벤트를 전송
+        // Send movement only when the pointer position changes.
         SetMouseEvent( qwWindowIDUnderMouse, EVENT_MOUSE_MOVE, iMouseX, iMouseY, 
                     bButtonStatus, &stEvent );
         SendEventToWindow( qwWindowIDUnderMouse, &stEvent );
