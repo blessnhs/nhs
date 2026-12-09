@@ -834,6 +834,46 @@ BOOL EndTask( QWORD qwTaskID )
 }
 
 /**
+ *  [FIX] 태스크가 어느 코어에서도 실행 중이 아닐 때까지 대기
+ *      EndTask()는 대상이 다른 코어에서 실행 중이면 종료 플래그만 세우고 즉시 반환하므로,
+ *      대상은 그 코어의 다음 타이머 틱(스케줄)까지 계속 실행된다. 대상이 쓰던 메모리를
+ *      해제하기 전에 이 함수로 실제로 CPU에서 내려왔는지 확인해야 한다.
+ *      종료 플래그가 선 태스크는 준비 리스트로 돌아가지 않으므로 한 번 내려오면 다시 실행되지 않는다.
+ */
+void WaitForTaskOffCPU( QWORD qwTaskID )
+{
+    int i, iProcessorCount;
+    BOOL bRunning;
+    QWORD qwSelfID;
+
+    qwSelfID = GetRunningTask( GetAPICID() )->stLink.qwID;
+    if( qwTaskID == qwSelfID )
+    {
+        return;
+    }
+
+    iProcessorCount = GetProcessorCount();
+    while( 1 )
+    {
+        bRunning = FALSE;
+        for( i = 0 ; i < iProcessorCount ; i++ )
+        {
+            TCB* pstRun = gs_vstScheduler[ i ].pstRunningTask;
+            if( ( pstRun != NULL ) && ( pstRun->stLink.qwID == qwTaskID ) )
+            {
+                bRunning = TRUE;
+                break;
+            }
+        }
+        if( bRunning == FALSE )
+        {
+            return;
+        }
+        Sleep( 1 );
+    }
+}
+
+/**
  *  태스크가 자신을 종료함
  */
 void ExitTask( void )
@@ -997,6 +1037,13 @@ void AddTaskToSchedulerWithLoadBalancing( TCB* pstTask )
         ClearTS();
         SaveFPUContext( pstTask->vqwFPUContext );
         gs_vstScheduler[ bCurrentAPICID ].qwLastFPUUsedTaskID = TASK_INVALIDID;
+
+        // [FIX] ScheduleInInterrupt()는 이 함수보다 먼저 다음 태스크용 TS 비트를
+        // 결정한다. 위에서 ClearTS()를 한 채로 두면 이 코어에서 이어서 실행될
+        // 태스크가 #NM 없이 방금 이동한 태스크의 FPU/XMM 레지스터를 그대로 쓰게 된다.
+        // 마지막 FPU 사용자가 INVALID가 되었으므로 다음 태스크는 반드시 #NM을 받아
+        // 자기 FPU 콘텍스트를 복원해야 한다.
+        SetTS();
     }
     // 임계 영역 끝
     UnlockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );

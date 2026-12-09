@@ -86,6 +86,25 @@ void StartWindowManager( void )
 }
 
 /**
+ *  [FIX] 버튼 이벤트는 유실되면 "클릭이 안 먹는" 현상이 되므로, 윈도우 이벤트 큐가 가득 찼을 때
+ *  잠깐 재시도한다. (이동 이벤트는 다음 이동으로 대체되므로 재시도하지 않음)
+ */
+static BOOL SendButtonEventToWindow( QWORD qwWindowID, const EVENT* pstEvent )
+{
+    int iRetry;
+    for( iRetry = 0 ; iRetry < 20 ; iRetry++ )
+    {
+        if( SendEventToWindow( qwWindowID, pstEvent ) == TRUE )
+            return TRUE;
+        if( IsWindowExist( qwWindowID ) == FALSE )
+            break;
+        Sleep( 1 );
+    }
+    g_vdwMouseDiag[ 4 ]++;
+    return FALSE;
+}
+
+/**
  *  수신된 마우스 데이터를 처리
  */
 BOOL ProcessMouseData( void )
@@ -247,7 +266,8 @@ BOOL ProcessMouseData( void )
                 // 왼쪽 버튼 눌림 이벤트를 전송
                 SetMouseEvent( qwWindowIDUnderMouse, EVENT_MOUSE_LBUTTONDOWN,
                         iMouseX, iMouseY, bButtonStatus, &stEvent );
-                SendEventToWindow( qwWindowIDUnderMouse, &stEvent );
+                g_vdwMouseDiag[ 3 ]++;
+                SendButtonEventToWindow( qwWindowIDUnderMouse, &stEvent );
             }
         }
         // 왼쪽 버튼이 떨어진 경우 처리
@@ -289,7 +309,7 @@ BOOL ProcessMouseData( void )
                 // 왼쪽 버튼 떨어짐 이벤트를 전송
                 SetMouseEvent( qwWindowIDUnderMouse, EVENT_MOUSE_LBUTTONUP,
                         iMouseX, iMouseY, bButtonStatus, &stEvent );
-                SendEventToWindow( qwWindowIDUnderMouse, &stEvent );
+                SendButtonEventToWindow( qwWindowIDUnderMouse, &stEvent );
             }
         }
     }            

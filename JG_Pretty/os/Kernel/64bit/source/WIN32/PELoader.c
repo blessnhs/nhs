@@ -517,6 +517,47 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
     if (!pProc) return;
     int i;
 
+    // [FIX] 리소스를 해제하기 전에 먼저 전역 목록에서 제거한다. 다른 앱의 API 호출이
+    // Win32_GetCurrentProcess()로 해제 중/해제된 pProc을 집어가는 구간을 줄인다.
+    Lock(&gs_stWin32LaunchMutex);
+    for (i = 0; i < WIN32_MAX_PROCS; i++)
+    {
+        if (gs_apWin32Procs[i] == pProc)
+        {
+            gs_apWin32Procs[i] = NULL;
+            break;
+        }
+    }
+    Unlock(&gs_stWin32LaunchMutex);
+
+    // [FIX] 리소스를 해제하기 '전에' 이 프로세스의 다른 태스크를 모두 종료하고, 실제로 CPU에서
+    // 내려올 때까지 기다린다.
+    //  - 기존: 파일/윈도우/이미지를 먼저 해제한 뒤 스레드를 EndTask. 대상 스레드가 다른 코어에서
+    //    실행 중이면 EndTask는 플래그만 세우고 반환하므로, 스레드가 해제된 이미지 코드와 pProc을
+    //    계속 실행/참조했다(UAF).
+    //  - 기존: ExitProcess가 자식 스레드에서 호출되면 자기 자신에게 EndTask를 걸어 그 자리에서
+    //    전환되어 정리가 중단되고, 메인 스레드(pProc->qwTaskID)는 아예 종료되지 않았다.
+    {
+        QWORD selfTid = GetRunningTask(GetAPICID())->stLink.qwID;
+
+        for (i = 0; i < WIN32_MAX_THREADS; i++)
+        {
+            if (pProc->threads[i].used && !pProc->threads[i].exited &&
+                pProc->threads[i].qwTaskID != 0 && pProc->threads[i].qwTaskID != selfTid)
+            {
+                EndTask(pProc->threads[i].qwTaskID);
+                WaitForTaskOffCPU(pProc->threads[i].qwTaskID);
+            }
+            pProc->threads[i].exited = TRUE;
+        }
+
+        if (pProc->qwTaskID != 0 && pProc->qwTaskID != selfTid)
+        {
+            EndTask(pProc->qwTaskID);
+            WaitForTaskOffCPU(pProc->qwTaskID);
+        }
+    }
+
     for (i = 0; i < WIN32_MAX_FILES; i++)
     {
         if (pProc->files[i].used)
@@ -559,14 +600,7 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
     }
 
     for (i = 0; i < WIN32_MAX_THREADS; i++)
-    {
-        if (pProc->threads[i].used && !pProc->threads[i].exited && pProc->threads[i].qwTaskID != 0)
-        {
-            EndTask(pProc->threads[i].qwTaskID);
-            pProc->threads[i].exited = TRUE;
-        }
         pProc->threads[i].used = FALSE;
-    }
 
     Win32_CleanupDirectX(pProc);
     WoW64_CleanupProcess(pProc);
@@ -596,15 +630,6 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
         FreeMemory(pProc->rawAlloc);
         pProc->rawAlloc = NULL;
         pProc->imageBase = NULL;
-    }
-
-    for (i = 0; i < WIN32_MAX_PROCS; i++)
-    {
-        if (gs_apWin32Procs[i] == pProc)
-        {
-            gs_apWin32Procs[i] = NULL;
-            break;
-        }
     }
 
     pProc->used = FALSE;
@@ -788,18 +813,20 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
     const char* baseName = (lastSlash >= 0) ? (pProc->exePath + lastSlash + 1) : pProc->exePath;
     SPrintf(pProc->conTitle, "Win32 Console - %s", baseName);
 
+    // [FIX] 슬롯 검색/등록을 런치 뮤텍스 안에서 수행 (동시 실행 시 같은 슬롯 덮어쓰기 방지)
     int slot = -1, i;
+    Lock(&gs_stWin32LaunchMutex);
     for (i = 0; i < WIN32_MAX_PROCS; i++)
     {
         if (gs_apWin32Procs[i] == NULL) { gs_apWin32Procs[i] = pProc; slot = i; break; }
     }
     if (slot < 0)
     {
+        Unlock(&gs_stWin32LaunchMutex);
         Win32_CleanupProcess(pProc);
         return pe_launch_error(error, errorSize, bSyncShell, "Too many concurrent Win32 processes");
     }
 
-    Lock(&gs_stWin32LaunchMutex);
     gs_pPendingLaunch = pProc;
     TCB* pTask = CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                             (QWORD)Win32_TaskTrampoline, TASK_LOADBALANCINGID);

@@ -249,6 +249,7 @@ static TCB* RemoveTaskFromReadyList( BYTE bAPICID, QWORD qwTaskID );
 static BOOL FindSchedulerOfTaskAndLock( QWORD qwTaskID, BYTE* pbAPICID );
 BOOL ChangePriority( QWORD qwID, BYTE bPriority );
 BOOL EndTask( QWORD qwTaskID );
+void WaitForTaskOffCPU( QWORD qwTaskID );
 void ExitTask( void );
 int GetReadyTaskCount( BYTE bAPICID );
 int GetTaskCount( BYTE bAPICID );

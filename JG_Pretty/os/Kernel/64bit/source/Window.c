@@ -622,11 +622,14 @@ WINDOW* GetWindowWithWindowLock( QWORD qwWindowID )
     
     // 동기화 처리한 뒤 다시 윈도우 ID로 윈도우 검색
     Lock( &(pstWindow->stLock ) );
-    // 윈도우 동기화를 한 뒤에 윈도우 ID로 윈도우를 검색할 수 없다면 도중에 윈도우가
-    // 바뀐 것이므로 NULL 반환
-    pstWindow = GetWindow( qwWindowID );
-    if( ( pstWindow == NULL ) || ( pstWindow->pstEventBuffer == NULL ) ||
-        ( pstWindow->pstWindowBuffer == NULL ) )                
+    // 윈도우 동기화를 한 뒤에 ID가 바뀌었다면 도중에 윈도우가 삭제(또는 슬롯 재사용)된
+    // 것이므로 NULL 반환
+    // [FIX] 기존 코드는 재검색 결과(NULL)로 pstWindow를 덮어쓴 뒤 Unlock(&NULL->stLock)을
+    // 호출해, 실제로 잡은 락(재사용된 새 윈도우의 락일 수 있음)을 영구히 잠가버렸다.
+    // 잠근 포인터를 그대로 유지하고 ID 비교로 재검증한다.
+    if( ( pstWindow->stLink.qwID != qwWindowID ) ||
+        ( pstWindow->pstEventBuffer == NULL ) ||
+        ( pstWindow->pstWindowBuffer == NULL ) )
     {
         // 동기화 처리
         Unlock( &(pstWindow->stLock ) );

@@ -12,6 +12,9 @@
 #include "NetworkSettings.h"
 #include "VNCViewer.h"
 #include "vbe.h"
+#include "Mouse.h"
+
+void usb_read_led_diagnostics(DWORD values[2]);
 
 // 애플리케이션 테이블
 APPLICATIONENTRY gs_vstApplicationTable[] =
@@ -159,20 +162,25 @@ static void DrawDigitalClock( QWORD qwWindowID )
     s_qwLastRTCCheckTick = qwNow;
     s_bClockInitialized = TRUE;
 
-    DWORD usb[12], input[4], keyboard[3];
-    char diagnostic[150];
+    DWORD usb[12], input[4], keyboard[3], led[2];
+    char diagnostic[220];
     xhci_read_diagnostics(usb);
     usb_read_input_diagnostics(input);
     usb_read_keyboard_diagnostics(keyboard);
-    SPrintf(diagnostic, "Tick:%Q K:%d/%d/%d USB:%d/%d/%d/%d Err:%d P:%d/%d/%d",
+    usb_read_led_diagnostics(led);
+    // [DIAG] L:LED성공/실패  M:USB버튼변화/PS2패킷/큐유실/WM_DOWN/전송실패/바탕DOWN/실행실패
+    SPrintf(diagnostic, "Tick:%Q K:%d/%d/%d USB:%d/%d/%d/%d Err:%d P:%d/%d/%d L:%d/%d M:%d/%d/%d/%d/%d/%d/%d",
             qwNow, keyboard[0], keyboard[1], keyboard[2],
-            input[0], input[1], input[2], input[3], usb[8], usb[9], usb[10], usb[11]);
+            input[0], input[1], input[2], input[3], usb[8], usb[9], usb[10], usb[11],
+            led[0], led[1],
+            g_vdwMouseDiag[0], g_vdwMouseDiag[1], g_vdwMouseDiag[2], g_vdwMouseDiag[3],
+            g_vdwMouseDiag[4], g_vdwMouseDiag[5], g_vdwMouseDiag[6]);
     const int diagnosticY = (APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT) / 2;
-    DrawRect(qwWindowID, 6, diagnosticY, 760, diagnosticY+FONT_ENGLISHHEIGHT-1,
+    DrawRect(qwWindowID, 6, diagnosticY, 940, diagnosticY+FONT_ENGLISHHEIGHT-1,
              APPLICATIONPANEL_COLOR_BACKGROUND, TRUE);
     DrawText(qwWindowID, 6, diagnosticY, RGB(255,255,255), APPLICATIONPANEL_COLOR_BACKGROUND,
              diagnostic, strlen(diagnostic));
-    SetRectangleData(6, diagnosticY, 760, diagnosticY+FONT_ENGLISHHEIGHT-1, &stUpdateArea);
+    SetRectangleData(6, diagnosticY, 940, diagnosticY+FONT_ENGLISHHEIGHT-1, &stUpdateArea);
     UpdateScreenByWindowArea(qwWindowID, &stUpdateArea);
 
     // 현재 시간을 RTC에서 반환
@@ -917,6 +925,7 @@ static BOOL ProcessDesktopWindowEvent( void )
             {
                 int mx = stEvent.stMouseEvent.stPoint.iX;
                 int my = stEvent.stMouseEvent.stPoint.iY;
+                g_vdwMouseDiag[ 5 ]++;
 
                 // 좌측 하단 Application 팝업 메뉴가 열려있으면 깔끔하게 닫음
                 if( gs_stApplicationPanelData.bApplicationWindowVisible == TRUE )
@@ -940,9 +949,18 @@ static BOOL ProcessDesktopWindowEvent( void )
                     {
                         // 클릭 시각적 피드백 후 앱 실행
                         DrawDesktopLauncherButton( hit, 2, TRUE );
-                        CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
+                        // [FIX] 태스크 생성 실패(스택 128KB 할당 실패 등) 시 조용히 무시하지 않고
+                        // 잠시 후 한 번 더 시도하고, 실패는 진단 카운터에 기록한다.
+                        if( CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                                     ( QWORD ) gs_vstApplicationTable[ appIdx ].pvEntryPoint,
-                                    TASK_LOADBALANCINGID );
+                                    TASK_LOADBALANCINGID ) == NULL )
+                        {
+                            Sleep( 20 );
+                            if( CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
+                                        ( QWORD ) gs_vstApplicationTable[ appIdx ].pvEntryPoint,
+                                        TASK_LOADBALANCINGID ) == NULL )
+                                g_vdwMouseDiag[ 6 ]++;
+                        }
                         Sleep( 40 );
                         DrawDesktopLauncherButton( hit, 1, TRUE );
                         gs_stApplicationPanelData.iDesktopHoverIndex = hit;

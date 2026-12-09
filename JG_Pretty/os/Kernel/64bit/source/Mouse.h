@@ -64,6 +64,14 @@ BOOL InitializeMouse( void );
 BOOL AccumulateMouseDataAndPutQueue( BYTE bMouseData );
 
 BOOL AccumulateMouseDataAndPutQueueUSB( BYTE x, BYTE y, BYTE status);
+
+// [DIAG] 클릭 유실 추적용 카운터 (패널 하단 "M:" 표시)
+//  [0] USB 마우스 버튼 상태 변화 수   [1] PS/2 마우스 패킷 수
+//  [2] 마우스 큐 overflow 유실 수     [3] WM이 보낸 LBUTTONDOWN 수
+//  [4] WM 버튼 이벤트 전송 실패 수    [5] 바탕화면이 받은 LBUTTONDOWN 수
+//  [6] 바탕화면 앱 실행(CreateTask) 실패 수
+#define MOUSE_DIAG_COUNT 7
+extern volatile DWORD g_vdwMouseDiag[ MOUSE_DIAG_COUNT ];
 BOOL AccumulateMouseDataAndPutQueueAbsolute( WORD wAbsX, WORD wAbsY, BYTE status );
 
 BOOL ActivateMouse( void );

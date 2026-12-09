@@ -90,6 +90,7 @@ void xhci_install(pciDev_t* PCIdev)
     x->PCIdevice          = PCIdev;
     x->PCIdevice->data    = x;
     x->CmdPending         = 0;
+    InitializeMutex(&x->ringLock);
 
     // Get MMIO space
     x->bar = 0;
@@ -540,6 +541,12 @@ static xhci_LinkTRB_t* xhci_enqueueCommand(xhci_t* x, xhci_LinkTRB_t* pCmd)
     textColor(TEXT);
   #endif
 
+    // [FIX] 명령 링 직렬화. 모든 enqueue는 같은 태스크의 xhci_ringDoorbellAndWait_HC()와
+    // 짝을 이루며, 그 함수 끝에서 해제된다(재귀 뮤텍스라 연속 명령/제어 전송 중첩 허용).
+    // 기존에는 장치 열거·LED 요청·디스크 오류 복구가 동시에 명령 링 enqueue 포인터와
+    // CmdPending 카운터를 건드려 링이 깨지거나 남의 명령 완료를 자기 것으로 오인할 수 있었다.
+    Lock(&x->ringLock);
+
     pCmd->cycle = x->CmdRingProducerCycleState;
     MemCpy(x->virtEnqCmdRingPtr, pCmd, sizeof(xhci_LinkTRB_t));
 
@@ -617,6 +624,9 @@ static void xhci_ringDoorbellAndWait_HC(xhci_t* x)
         WaitUsingDirectPIT(1);
         timeout--;
     }
+
+    // [FIX] xhci_enqueueCommand()에서 잡은 명령 링 락 해제
+    Unlock(&x->ringLock);
 }
 
 static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTRB_t* pTransfer, uint8_t slotNr, uint8_t DCI)
@@ -626,6 +636,13 @@ static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTR
     Printf("\nsetEnqueueTransfer DCI: %u EnqPtr: %X (%X)", DCI, x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr, paging_getPhysAddr(x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr));
     textColor(TEXT);
   #endif
+
+    // [FIX] 유효한 cycle 비트를 가진 TRB를 링에 쓰기 '전에' pendingTransfer를 세운다.
+    // 기존에는 TRB 기록 후(scheduleTransfer/pollTransfer에서) pending=true를 했는데, 주기형
+    // 엔드포인트가 Running 상태면 xHC가 doorbell 전에 TRB를 처리할 수 있고, 다른 코어의
+    // 이벤트 소비자(저장장치 대기, 포트 폴링)가 완료 이벤트로 pending=false를 먼저 쓴 뒤
+    // 이쪽이 pending=true로 덮어써 영구 대기(HID 입력 정지, Err:257 타임아웃)가 될 수 있었다.
+    __atomic_store_n(&x->slots[slotNr-1]->endpoints[DCI-1].pendingTransfer, true, __ATOMIC_RELEASE);
 
     pTransfer->cycle = x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState;
     xhci_xfer_NormalTRB_t* destination = x->slots[slotNr-1]->endpoints[DCI - 1].virtEnqTransferRingPtr;
@@ -1114,6 +1131,45 @@ static void xhci_Address_Device_Command(xhci_t* x, uint8_t slotNr, bool BSR)
     xhci_setEnqueueCommandPtr(x);
 }
 
+// [FIX] Halted 엔드포인트 복구 (xHCI 4.6.8 Reset Endpoint + 4.6.10 Set TR Dequeue Pointer)
+// STALL(완료 코드 6) 등으로 엔드포인트가 Halted 상태가 되면 xHC는 이후 doorbell을 무시한다.
+// 기존 코드에는 복구 경로가 없어서, EP0가 한 번 STALL되면 그 장치의 모든 제어 전송
+// (키보드 LED SET_REPORT 등)이 매번 5초 타임아웃으로 실패했다.
+static uint8_t xhci_getEndpointState(xhci_t* x, uint8_t slotNr, uint8_t DCI)
+{
+    if (!x->devContextPtr[slotNr-1]) return 0;
+    return x->devContextPtr[slotNr-1]->endpointContext[DCI-1].epState;
+}
+
+static void xhci_recoverHaltedEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI)
+{
+    // 1) Reset Endpoint: Halted -> Stopped (TSP=0: 데이터 토글/시퀀스도 리셋)
+    xhci_cmd_ResetEndpointTRB_t cmdReset = {0};
+    cmdReset.TRBtype    = TRB_TYPE_RESET_EP;
+    cmdReset.TSP        = 0;
+    cmdReset.EndpointID = DCI;
+    cmdReset.SlotID     = slotNr;
+    xhci_enqueueCommand(x, (xhci_LinkTRB_t*)&cmdReset);
+    xhci_setEnqueueCommandPtr(x);
+    xhci_ringDoorbellAndWait_HC(x);
+
+    // 2) Set TR Dequeue Pointer: 남아 있는 미처리 TRB(STALL된 TD의 Data/Status 단계)를
+    //    건너뛰고, 소프트웨어 enqueue 위치와 현재 Producer Cycle State로 링을 다시 맞춘다.
+    uintptr_t enqPhys = paging_getPhysAddr(x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr);
+    xhci_TR_DequeuePointerTRB_t cmdDeq = {0};
+    cmdDeq.NewTRDeqPtrLo = (uint32_t)(enqPhys & ~0xFULL) |
+                           (x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState ? 1U : 0U); // DCS
+    cmdDeq.NewTRDeqPtrHi = (uint32_t)(((uint64_t)enqPhys) >> 32);
+    cmdDeq.TRBtype       = TRB_TYPE_SET_TR_DEQUEUE;
+    cmdDeq.EndpointID    = DCI;
+    cmdDeq.SlotID        = slotNr;
+    xhci_enqueueCommand(x, (xhci_LinkTRB_t*)&cmdDeq);
+    xhci_setEnqueueCommandPtr(x);
+    xhci_ringDoorbellAndWait_HC(x);
+
+    __atomic_store_n(&x->slots[slotNr-1]->endpoints[DCI-1].pendingTransfer, false, __ATOMIC_RELEASE);
+}
+
 static void xhci_Configure_Endpoint_Command(xhci_t* x, uint8_t slotNr, bool DC)
 {
     xhci_cmd_DeviceTRB_t cmdConfigEP = {0};
@@ -1185,6 +1241,14 @@ typedef struct
 void xhci_setupTransfer(usb_transfer_t* transfer)
 {
     transfer->data = 0;
+
+    // [FIX] EP0 링은 장치당 하나뿐인데 열거, LED 워커, MSD 리셋 등이 동시에 제어 전송을
+    // 만들 수 있다. Setup/Data/Status TRB가 섞이지 않도록 construct~destruct 전체를 잠근다.
+    if (transfer->type == USB_CONTROL)
+    {
+        xhci_t* xl = (xhci_t*)((hc_port_t*)transfer->device->port->data)->hc;
+        Lock(&xl->ringLock);
+    }
 
   #ifdef _XHCI_DIAGNOSIS_
     Printf("\nxhci_setupTransfer");
@@ -1455,7 +1519,8 @@ void xhci_scheduleTransfer(usb_transfer_t* transfer)
     lastXTransaction->TD->IOC = 1;
 
    //??? irq_resetCounter(x->irq);
-    x->slots[slotNr-1]->endpoints[DCI-1].pendingTransfer = true;
+    // [FIX] pendingTransfer는 xhci_enqueueTransfer()에서 TRB 기록 전에 이미 세워진다.
+    // 여기서 다시 true를 쓰면 그 사이 도착한 완료(pending=false)를 덮어쓸 수 있으므로 제거.
     xhci_setEnqueueTransferPtr(x, slotNr, DCI);
 
   #ifdef _XHCI_DIAGNOSIS_
@@ -1490,12 +1555,19 @@ bool xhci_pollTransfer(usb_transfer_t* transfer)
     bool ok = (x->slots[slotNr - 1]->endpoints[DCI - 1].transferError == 1 ||
                x->slots[slotNr - 1]->endpoints[DCI - 1].transferError == 13);
 
+    // [FIX] 인터럽트 IN이 STALL/Babble 등으로 Halted 되면 재등록한 TRB가 영원히 처리되지
+    // 않아 마우스/키보드가 완전히 멈춘다. 재등록 전에 엔드포인트를 복구한다.
+    if (!ok && xhci_getEndpointState(x, slotNr, DCI) == 2)
+        xhci_recoverHaltedEndpoint(x, slotNr, DCI);
+
+    bool requeued = false;
     element* elem;
     for (elem = transfer->transactions.head; elem != 0; elem = elem->next)
     {
         xhci_transaction_t* tr = ((usb_transaction_t*)elem->data)->data;
         if (tr && tr->inBuffer && tr->TDBuffer && tr->inLength > 0)
         {
+            requeued = true;
             if (ok) MemCpy(tr->inBuffer, tr->TDBuffer, tr->inLength);
             // Re-enqueue Normal IN TRB for next periodic interrupt report
             xhci_xfer_DataStageTRB_t TD = { 0 };
@@ -1508,7 +1580,10 @@ bool xhci_pollTransfer(usb_transfer_t* transfer)
             tr->TD = xhci_enqueueTransfer(x, (xhci_xfer_NormalTRB_t*)&TD, slotNr, DCI);
         }
     }
-    x->slots[slotNr - 1]->endpoints[DCI - 1].pendingTransfer = true;
+    // [FIX] 재등록한 경우 pending은 enqueue에서 이미 true. (기존처럼 여기서 다시 true를 쓰면
+    // 그 사이 다른 코어가 처리한 완료를 덮어써 HID 입력이 영구 정지할 수 있음)
+    if (!requeued)
+        x->slots[slotNr - 1]->endpoints[DCI - 1].pendingTransfer = true;
     xhci_setEnqueueTransferPtr(x, slotNr, DCI);
     xhci_ringDoorbell_Device(x, slotNr, DCI, 0);
     transfer->success = ok;
@@ -1565,6 +1640,12 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
         Printf("\nevent ring full");
     }
 
+    // [FIX] 실패 후 엔드포인트가 Halted(2)라면 복구해서 다음 전송이 가능하게 한다.
+    if (!transfer->success && xhci_getEndpointState(x, slotNr, DCI) == 2)
+    {
+        xhci_recoverHaltedEndpoint(x, slotNr, DCI);
+    }
+
     element* elem;
     for ( elem = transfer->transactions.head; elem != 0; elem = elem->next)
     {
@@ -1589,6 +1670,13 @@ void xhci_destructTransfer(usb_transfer_t* transfer)
   #ifdef _XHCI_DIAGNOSIS_
     Printf("\nxhci_destructTransfer");
   #endif
+
+    // [FIX] xhci_setupTransfer()에서 잡은 EP0 락 해제 (SET_ADDRESS 조기 반환보다 먼저)
+    if (transfer->type == USB_CONTROL)
+    {
+        xhci_t* xl = (xhci_t*)((hc_port_t*)transfer->device->port->data)->hc;
+        Unlock(&xl->ringLock);
+    }
 
     if ((uintptr_t)transfer->data == 5) // SET_ADDRESS
         return;

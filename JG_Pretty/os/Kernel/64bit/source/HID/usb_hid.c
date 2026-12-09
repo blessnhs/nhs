@@ -6,6 +6,8 @@
 #include "usb_hid.h"
 #include "../usb/usb_hc.h"
 #include "../DynamicMemory.h"
+#include "../Task.h"
+#include "../Utility.h"
 //#include "mouse.h"
 #include "../keyboard.h"
 #include "../mouse.h"
@@ -15,12 +17,66 @@ static void parseMouseReport(usb_transfer_t* transfer, void* data);
 static void parseTabletReport(usb_transfer_t* transfer, void* data);
 static void parseKeyboardReport(usb_transfer_t* transfer, void* data);
 static volatile DWORD keyboardInterfaces, keyboardBootProtocols, keyboardReports;
+static volatile DWORD keyboardLedOk, keyboardLedFail;
 
 void usb_read_keyboard_diagnostics(DWORD values[3])
 {
     values[0] = keyboardInterfaces;
     values[1] = keyboardBootProtocols;
     values[2] = keyboardReports;
+}
+
+void usb_read_led_diagnostics(DWORD values[2])
+{
+    values[0] = keyboardLedOk;
+    values[1] = keyboardLedFail;
+}
+
+//------------------------------------------------------------------------------
+// [FIX] 키보드 LED(SET_REPORT) 비동기 처리
+//  기존: parseKeyboardReport() 안(= usb_pollInterruptTransfers 폴링 태스크)에서 동기
+//  제어 전송을 수행. 전송이 실패/타임아웃되면 xhci_waitForTransfer가 최대 5초 동안
+//  바쁜 대기를 하므로 그동안 모든 USB 키보드/마우스 입력이 멈췄다.
+//  변경: 요청만 기록하고 별도 워커 태스크가 EP0 제어 전송을 수행한다.
+//------------------------------------------------------------------------------
+static usb_hid_t* volatile s_ledHid = 0;
+static volatile bool       s_ledPending = false;
+static volatile bool       s_ledWorkerStarted = false;
+
+static bool usb_hidSendLeds(usb_hid_t* hid, uint8_t leds)
+{
+    uint8_t report = leds;
+    bool ok = usb_controlOut(hid->interface->device, &report, 0x21, HID_SET_REPORT, 2, 0,
+                             hid->interface->descriptor.interfaceNumber, 1);
+    if (ok) keyboardLedOk++; else keyboardLedFail++;
+    return ok;
+}
+
+static void usb_hidLedWorker(void)
+{
+    while (1)
+    {
+        if (__atomic_exchange_n(&s_ledPending, false, __ATOMIC_ACQ_REL))
+        {
+            usb_hid_t* hid = s_ledHid;
+            if (hid && hid->interface)
+                usb_hidSendLeds(hid, keyboard_getHidLedReport());
+            continue;
+        }
+        Sleep(10);
+    }
+}
+
+static void usb_hidRequestLeds(usb_hid_t* hid)
+{
+    s_ledHid = hid;
+    __atomic_store_n(&s_ledPending, true, __ATOMIC_RELEASE);
+    if (!__atomic_exchange_n(&s_ledWorkerStarted, true, __ATOMIC_ACQ_REL))
+    {
+        if (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
+                       (QWORD)usb_hidLedWorker, TASK_LOADBALANCINGID) == NULL)
+            __atomic_store_n(&s_ledWorkerStarted, false, __ATOMIC_RELEASE);
+    }
 }
 
 static const KEY_t usageIdToKey[] =
@@ -142,6 +198,9 @@ void usb_setupHID(usb_interface_t* interface)
             {
                 hid->buffer = AllocateMemory(8); // Keyboard sends reports of eight bytes
                 MemSet(hid->buffer, 0, 8);
+                // [FIX] 부팅 시 현재 LED 상태(NumLock ON)를 키보드에 한 번 반영 (열거 중이므로 동기 전송)
+                hid->LEDs = keyboard_getHidLedReport();
+                usb_hidSendLeds(hid, hid->LEDs);
                 usb_startInterruptInTransfer(&hid->interruptTransfer, hid->interface->device, endpointInterrupt, hid->buffer, 8, &parseKeyboardReport, hid, endpointInterrupt->interval);
             }
             break;
@@ -168,6 +227,8 @@ void usb_destroyHID(usb_interface_t* interface)
     usb_hid_t* hid = interface->data;
     if (!hid)
         return;
+    if (s_ledHid == hid)
+        s_ledHid = 0;
     if (hid->buffer)
     {
         usb_destructTransfer(&hid->interruptTransfer);
@@ -293,13 +354,10 @@ static void parseKeyboardReport(usb_transfer_t* transfer, void* data)
 	        keyboard_keyPressedEvent(key, true);
 	        if (key == USB_KEY_CAPS || key == USB_KEY_NUM || key == USB_KEY_SCROLL)
 	        {
-	            if (key == USB_KEY_CAPS)
-	                hid->LEDs ^= BIT(1);
-	            else if (key == USB_KEY_NUM)
-	                hid->LEDs ^= BIT(0);
-	            else if (key == USB_KEY_SCROLL)
-	                hid->LEDs ^= BIT(2);
-	            usb_controlOut(hid->interface->device, &hid->LEDs, 0x21, HID_SET_REPORT, 2, 0, hid->interface->descriptor.interfaceNumber, 1);
+	            // [FIX] LED 상태는 Keyboard.c의 단일 상태에서 가져오고(키보드별 별도 토글로
+	            // 어긋나지 않게), 제어 전송은 워커 태스크로 넘겨 폴링 태스크를 막지 않는다.
+	            hid->LEDs = keyboard_getHidLedReport();
+	            usb_hidRequestLeds(hid);
 	        }
 	    }
 

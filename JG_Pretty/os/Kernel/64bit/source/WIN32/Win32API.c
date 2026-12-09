@@ -1297,10 +1297,20 @@ static W32_BOOL WIN32_ABI w32_TerminateThread(W32_HANDLE hThread, DWORD dwExitCo
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     int idx = thread_to_idx(hThread);
     if (!pProc || idx < 0 || !pProc->threads[idx].used) return 0;
-    if (!pProc->threads[idx].exited && pProc->threads[idx].qwTaskID != 0)
-        EndTask(pProc->threads[idx].qwTaskID);
+    QWORD tid = pProc->threads[idx].qwTaskID;
+    BOOL wasRunning = (!pProc->threads[idx].exited && tid != 0);
     pProc->threads[idx].exitCode = dwExitCode;
     pProc->threads[idx].exited = TRUE;
+    if (wasRunning)
+    {
+        // [FIX] 자기 자신이면 상태를 먼저 기록한 뒤 종료(기존엔 EndTask에서 바로 전환되어
+        // exited가 기록되지 않았음). 다른 코어에서 실행 중이면 실제로 내려올 때까지 대기해서
+        // 호출자가 곧바로 스레드가 쓰던 자원을 해제해도 안전하게 한다.
+        if (tid == GetRunningTask(GetAPICID())->stLink.qwID)
+            ExitTask();
+        EndTask(tid);
+        WaitForTaskOffCPU(tid);
+    }
     return 1;
 }
 

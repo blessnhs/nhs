@@ -142,6 +142,7 @@ typedef enum
 bool keyPressed(KEY_t key);
 void keyboard_keyPressedEvent(KEY_t key, bool make);
 char keyToASCII(KEY_t key);
+uint8_t keyboard_getHidLedReport(void);
 //usb keyboard end
 //--------------------------------------------------------------------------------------------------
 

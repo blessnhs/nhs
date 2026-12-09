@@ -690,7 +690,39 @@ BOOL GetKeyFromKeyQueue( KEY_DATA* pstData )
 
 //usb keyboard function
 static bool pressedKeys[_USB_KEY_LAST] = {false};
-static uint8_t LED = 0x00;
+// 내부 비트: BIT(0)=Scroll, BIT(1)=Num, BIT(2)=Caps
+// [FIX] 부팅 시 NumLock ON으로 시작 (기존에는 키패드가 NumLock과 무관하게 항상 숫자였으므로
+// 같은 동작을 유지하면서 LED도 실제 상태와 맞춘다)
+static uint8_t LED = 0x02;
+
+// USB HID 출력 리포트 형식(BIT0=Num, BIT1=Caps, BIT2=Scroll)으로 현재 LED 상태를 반환
+uint8_t keyboard_getHidLedReport(void)
+{
+    uint8_t report = 0;
+    if (LED & BIT(1)) report |= BIT(0); // Num Lock
+    if (LED & BIT(2)) report |= BIT(1); // Caps Lock
+    if (LED & BIT(0)) report |= BIT(2); // Scroll Lock
+    return report;
+}
+
+// [FIX] NumLock OFF일 때 키패드는 탐색 키로 동작 (PC 표준 동작)
+static BYTE usbKeypadNavigationKey(KEY_t key)
+{
+    switch (key)
+    {
+        case USB_KEY_KP7:   return KEY_HOME;
+        case USB_KEY_KP8:   return KEY_UP;
+        case USB_KEY_KP9:   return KEY_PAGEUP;
+        case USB_KEY_KP4:   return KEY_LEFT;
+        case USB_KEY_KP6:   return KEY_RIGHT;
+        case USB_KEY_KP1:   return KEY_END;
+        case USB_KEY_KP2:   return KEY_DOWN;
+        case USB_KEY_KP3:   return KEY_PAGEDOWN;
+        case USB_KEY_KP0:   return KEY_INS;
+        case USB_KEY_KPDOT: return KEY_DEL;
+        default:            return 0;
+    }
+}
 
 static BYTE usbKeyToMintKeyCode(KEY_t key)
 {
@@ -772,7 +804,17 @@ void keyboard_keyPressedEvent(KEY_t key, bool make)
         }
     }
 
-    BYTE bKeyCode = (BYTE)keyToASCII(key);
+    BYTE bKeyCode;
+    if ((key >= USB_KEY_KP0 && key <= USB_KEY_KP9) || key == USB_KEY_KPDOT)
+    {
+        // NumLock ON: 숫자/점, OFF: 탐색 키 (KP5는 OFF일 때 입력 없음)
+        bKeyCode = (LED & BIT(1)) ? (BYTE)keyToASCII(key) : usbKeypadNavigationKey(key);
+        if (bKeyCode != 0)
+            ScanCodeAndPutQueue((BYTE)key, bKeyCode, make ? KEY_FLAGS_DOWN : KEY_FLAGS_UP);
+        return;
+    }
+
+    bKeyCode = (BYTE)keyToASCII(key);
     if (bKeyCode == 0)
     {
         bKeyCode = usbKeyToMintKeyCode(key);

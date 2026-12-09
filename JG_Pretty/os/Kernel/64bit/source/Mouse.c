@@ -18,6 +18,8 @@ static MOUSEMANAGER gs_stMouseManager = { 0, };
 static QUEUE gs_stMouseQueue;
 static MOUSEDATA gs_vstMouseQueueBuffer[ MOUSE_MAXQUEUECOUNT ];
 
+volatile DWORD g_vdwMouseDiag[ MOUSE_DIAG_COUNT ];
+
 /**
  *  마우스 초기화
  */
@@ -194,10 +196,13 @@ BOOL AccumulateMouseDataAndPutQueue( BYTE bMouseData )
         LockForSpinLock( &( gs_stMouseManager.stSpinLock ) );
         
         gs_stMouseManager.stCurrentData.bUSBMouse = 0;
-        // 마우스 큐에 마우스 데이터 삽입 
-        bResult = PutQueue( &gs_stMouseQueue, &gs_stMouseManager.stCurrentData );    
+        // 마우스 큐에 마우스 데이터 삽입
+        bResult = PutQueue( &gs_stMouseQueue, &gs_stMouseManager.stCurrentData );
         // 임계 영역 끝
         UnlockForSpinLock( &( gs_stMouseManager.stSpinLock ) );
+        g_vdwMouseDiag[ 1 ]++;
+        if( bResult == FALSE )
+            g_vdwMouseDiag[ 2 ]++;
         // 수신된 바이트 수 초기화
         gs_stMouseManager.iByteCount = 0;
     }
@@ -209,6 +214,8 @@ BOOL AccumulateMouseDataAndPutQueueUSB( BYTE x, BYTE y, BYTE status )
 	MOUSEDATA stData;
 	BOOL bResult;
 
+	static BYTE s_bLastUSBStatus = 0;
+
 	stData.bButtonStatusAndFlag = status;
 	stData.bXMovement = x;
 	stData.bYMovement = y;
@@ -216,9 +223,17 @@ BOOL AccumulateMouseDataAndPutQueueUSB( BYTE x, BYTE y, BYTE status )
 	stData.wAbsX      = 0;
 	stData.wAbsY      = 0;
 
+	if( ( status ^ s_bLastUSBStatus ) & 0x07 )
+	{
+		g_vdwMouseDiag[ 0 ]++;
+		s_bLastUSBStatus = status;
+	}
+
 	LockForSpinLock( &( gs_stMouseManager.stSpinLock ) );
 	bResult = PutQueue( &gs_stMouseQueue, &stData );
 	UnlockForSpinLock( &( gs_stMouseManager.stSpinLock ) );
+	if( bResult == FALSE )
+		g_vdwMouseDiag[ 2 ]++;
 
 	return bResult;
 }

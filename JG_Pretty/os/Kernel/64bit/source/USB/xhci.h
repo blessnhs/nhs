@@ -4,6 +4,7 @@
 #include "../pci.h"
 #include "usb_hc.h"
 #include "../types.h"
+#include "../Synchronization.h"
 
 #define MAX_HC_SLOTS          16    // 6.1   - Max number of USB devices for any host controller
 #define MAX_HC_PORTS          16    // 5.3.3 - MaxPorts (HCSPARAMS1, Bit 24-31)
@@ -510,6 +511,11 @@ typedef struct
     xhci_LinkTRB_t*       CmdRingbase;
     uint32_t              CmdCounter;
     uint32_t              CmdPending;
+
+    // [FIX] 명령 링 + EP0(제어 전송) 링 직렬화용 재귀 뮤텍스.
+    //  - 명령: xhci_enqueueCommand()에서 잠그고 xhci_ringDoorbellAndWait_HC() 끝에서 해제
+    //  - 제어 전송: xhci_setupTransfer()에서 잠그고 xhci_destructTransfer()에서 해제
+    MUTEX                 ringLock;
 
     // event ring
     xhci_eventTRB_t*      virtDeqEvtRingPtr; // address of events
