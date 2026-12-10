@@ -11,9 +11,11 @@
 #include "MPConfigurationTable.h"
 #include "PIC.h"
 #include "ACPI.h"
+#include "Synchronization.h"
 
 // I/O APIC를 관리하는 자료구조
 static IOAPICMANAGER gs_stIOAPICManager;
+static SPINLOCK gs_stIOAPICRegisterLock;
 
 /**
  *  ISA 버스가 연결된 I/O APIC의 기준 어드레스를 반환
@@ -68,6 +70,7 @@ void ReadIOAPICRedirectionTable( int iINTIN, IOREDIRECTIONTABLE* pstEntry )
     QWORD qwIOAPICBaseAddress;
     
     // ISA 버스가 연결된 I/O APIC의 메모리 맵 I/O 어드레스
+    LockForSpinLock( &gs_stIOAPICRegisterLock );
     qwIOAPICBaseAddress = GetIOAPICBaseAddressOfISA();
     
     // I/O 리다이렉션 테이블은 8바이트이므로, 8바이트 정수로 변환해서 처리
@@ -80,11 +83,11 @@ void ReadIOAPICRedirectionTable( int iINTIN, IOREDIRECTIONTABLE* pstEntry )
     //--------------------------------------------------------------------------
     // I/O 레지스터 선택 레지스터(0xFEC00000)에 상위 I/O 리다이렉션 테이블 레지스터의
     // 인덱스를 전송
-    *( DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR ) = 
+    *( volatile DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR ) = 
         IOAPIC_REGISTERINDEX_HIGHIOREDIRECTIONTABLE + iINTIN * 2;
     // I/O 윈도우 레지스터(0xFEC00010)에서 상위 I/O 리다이렉션 테이블 레지스터의
     // 값을 읽음
-    *pqwData = *( DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW );
+    *pqwData = *( volatile DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW );
     *pqwData = *pqwData << 32;
     
     //--------------------------------------------------------------------------
@@ -94,11 +97,12 @@ void ReadIOAPICRedirectionTable( int iINTIN, IOREDIRECTIONTABLE* pstEntry )
     //--------------------------------------------------------------------------
     // I/O 레지스터 선택 레지스터(0xFEC00000)에 하위 I/O 리다이렉션 테이블 레지스터의
     // 인덱스를 전송
-    *( DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR ) =
+    *( volatile DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR ) =
         IOAPIC_REGISTERINDEX_LOWIOREDIRECTIONTABLE + iINTIN * 2 ;
     // I/O 윈도우 레지스터(0xFEC00010)에서 하위 I/O 리다이렉션 테이블 레지스터의
     // 값을 읽음
-    *pqwData |= *( DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW );
+    *pqwData |= *( volatile DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW );
+    UnlockForSpinLock( &gs_stIOAPICRegisterLock );
 }
 
 /**
@@ -110,6 +114,7 @@ void WriteIOAPICRedirectionTable( int iINTIN, IOREDIRECTIONTABLE* pstEntry )
     QWORD qwIOAPICBaseAddress;
     
     // ISA 버스가 연결된 I/O APIC의 메모리 맵 I/O 어드레스
+    LockForSpinLock( &gs_stIOAPICRegisterLock );
     qwIOAPICBaseAddress = GetIOAPICBaseAddressOfISA();
 
     // I/O 리다이렉션 테이블은 8바이트이므로, 8바이트 정수로 변환해서 처리
@@ -122,11 +127,11 @@ void WriteIOAPICRedirectionTable( int iINTIN, IOREDIRECTIONTABLE* pstEntry )
     //--------------------------------------------------------------------------
     // I/O 레지스터 선택 레지스터(0xFEC00000)에 상위 I/O 리다이렉션 테이블 레지스터의
     // 인덱스를 전송
-    *( DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR ) = 
+    *( volatile DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR ) = 
         IOAPIC_REGISTERINDEX_HIGHIOREDIRECTIONTABLE + iINTIN * 2;
     // I/O 윈도우 레지스터(0xFEC00010)에 상위 I/O 리다이렉션 테이블 레지스터의
     // 값을 씀
-    *( DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW ) = *pqwData >> 32;
+    *( volatile DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW ) = *pqwData >> 32;
     
     //--------------------------------------------------------------------------
     // I/O 리다이렉션 테이블에 하위 4바이트를 씀
@@ -135,11 +140,12 @@ void WriteIOAPICRedirectionTable( int iINTIN, IOREDIRECTIONTABLE* pstEntry )
     //--------------------------------------------------------------------------
     // I/O 레지스터 선택 레지스터(0xFEC00000)에 하위 I/O 리다이렉션 테이블 레지스터의
     // 인덱스를 전송
-    *( DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR ) =
+    *( volatile DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR ) =
         IOAPIC_REGISTERINDEX_LOWIOREDIRECTIONTABLE + iINTIN * 2 ;
     // I/O 윈도우 레지스터(0xFEC00010)에 하위 I/O 리다이렉션 테이블 레지스터의
     // 값을 씀
-    *( DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW ) = *pqwData;
+    *( volatile DWORD* ) ( qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW ) = *pqwData;
+    UnlockForSpinLock( &gs_stIOAPICRegisterLock );
 }
 
 /**
@@ -379,10 +385,13 @@ void RoutingIRQToAPICID( int iIRQ, BYTE bAPICID )
     }
     
     // 설정된 I/O 리다이렉션 테이블을 읽어서 목적지(Destination) 필드만 수정
+    // Keep the shared selector and window registers owned across the update.
+    LockForSpinLock( &gs_stIOAPICRegisterLock );
     ReadIOAPICRedirectionTable( gs_stIOAPICManager.vbIRQToINTINMap[ iIRQ ],
             &stEntry );
     stEntry.bDestination = bAPICID;
     WriteIOAPICRedirectionTable( gs_stIOAPICManager.vbIRQToINTINMap[ iIRQ ],
             &stEntry );
+    UnlockForSpinLock( &gs_stIOAPICRegisterLock );
 }
 

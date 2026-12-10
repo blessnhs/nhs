@@ -152,6 +152,9 @@ void usb_setupHID(usb_interface_t* interface)
     bool isTablet = interface->device->vendor == 0x0627 &&
                     interface->device->product == 0x0001 &&
                     interface->descriptor.interfaceProtocol == 0;
+    // QEMU PenPartner (056a:0000) rejects HID_SET_PROTOCOL; keep report protocol.
+    bool isWacomPenPartner = interface->device->vendor == 0x056A &&
+                             interface->device->product == 0x0000;
 
     usb_hid_t* hid = AllocateMemory(sizeof(usb_hid_t));
     if (!hid)
@@ -162,7 +165,7 @@ void usb_setupHID(usb_interface_t* interface)
     hid->LEDs = 0;
 
     // Put Boot Interface Keyboard/Mouse into Boot Protocol (0), but NEVER force Tablet into Boot Protocol!
-    if (!isTablet && interface->descriptor.interfaceSubclass == 1)
+    if (!isTablet && !isWacomPenPartner && interface->descriptor.interfaceSubclass == 1)
     {
         bool bootProtocol = usb_controlSet(interface->device, 0x21, HID_SET_PROTOCOL,
                                            0, HID_PROTO_BOOT, interface->descriptor.interfaceNumber);
@@ -174,7 +177,7 @@ void usb_setupHID(usb_interface_t* interface)
         else
             usb_controlSet(interface->device, 0x21, HID_SET_IDLE, 0, 0, interface->descriptor.interfaceNumber);
     }
-    else if (isTablet)
+    else if (isTablet || isWacomPenPartner)
     {
         usb_controlSet(interface->device, 0x21, HID_SET_IDLE, 0, 0, interface->descriptor.interfaceNumber);
     }

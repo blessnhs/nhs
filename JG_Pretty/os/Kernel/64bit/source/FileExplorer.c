@@ -643,6 +643,14 @@ static BOOL fe_update_exe_launch( FE_STATE* st )
     return FALSE;
 }
 
+static void fe_open_folder( FE_STATE* st, char* path )
+{
+    fe_ensure_trailing_slash(path, VFS_MAX_PATH);
+    MemCpy(st->curPath, path, strlen(path) + 1);
+    if( fe_refresh_dir(st) )
+        SPrintf(st->statusMsg, "Opened folder %s (%d items)", st->curPath, st->entryCount);
+}
+
 static void fe_open_or_view_selected( FE_STATE* st )
 {
     if( st->selectedIdx < 0 || st->selectedIdx >= st->entryCount )
@@ -654,13 +662,7 @@ static void fe_open_or_view_selected( FE_STATE* st )
 
     if( ent->isDir )
     {
-        /* Ensure parent is expanded in tree when entering a subfolder */
-        fe_set_expanded( st, st->curPath, TRUE );
-        fe_ensure_trailing_slash( fullPath, sizeof( fullPath ) );
-        MemCpy( st->curPath, fullPath, strlen( fullPath ) + 1 );
-        fe_refresh_dir( st );
-        fe_rebuild_tree( st );
-        SPrintf( st->statusMsg, "Opened folder %s (%d items)", st->curPath, st->entryCount );
+        fe_open_folder(st, fullPath);
     }
     else
     {
@@ -1176,12 +1178,7 @@ static void fe_exec_context_item( FE_STATE* st, int itemIdx )
             {
                 char openDir[ VFS_MAX_PATH ];
                 MemCpy( openDir, st->ctxTargetPath, VFS_MAX_PATH );
-                fe_ensure_trailing_slash( openDir, sizeof( openDir ) );
-                MemCpy( st->curPath, openDir, VFS_MAX_PATH );
-                fe_set_expanded( st, openDir, TRUE );
-                fe_refresh_dir( st );
-                fe_rebuild_tree( st );
-                SPrintf( st->statusMsg, "Opened folder %s (%d items)", st->curPath, st->entryCount );
+                fe_open_folder(st, openDir);
             }
             else
             {
