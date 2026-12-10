@@ -24,11 +24,13 @@ namespace
 	constexpr const char* kDefaultPackageName = "com.blessnhs.cca";
 	constexpr const char* kDefaultTokenUri = "https://oauth2.googleapis.com/token";
 	constexpr const char* kAndroidPublisherScope = "https://www.googleapis.com/auth/androidpublisher";
+	constexpr const char* kFirebaseMessagingScope = "https://www.googleapis.com/auth/firebase.messaging";
 
 	struct ServiceAccountConfig
 	{
 		bool loaded = false;
 		bool valid = false;
+		std::string projectId;
 		std::string clientEmail;
 		std::string privateKeyPem;
 		std::string tokenUri = kDefaultTokenUri;
@@ -44,6 +46,11 @@ namespace
 	ServiceAccountConfig g_saConfig;
 	CachedAccessToken g_cachedToken;
 	bool g_warnedNotConfigured = false;
+
+	std::mutex g_fcmAuthMutex;
+	ServiceAccountConfig g_fcmSaConfig;
+	CachedAccessToken g_fcmCachedToken;
+	bool g_warnedFcmNotConfigured = false;
 
 	std::mutex g_rtdnMutex;
 	std::unique_ptr<web::http::experimental::listener::http_listener> g_rtdnListener;
@@ -237,18 +244,13 @@ namespace
 		return ok;
 	}
 
-	bool LoadServiceAccountLocked()
+	bool ParseServiceAccountSource(const std::string& source, const char* logPrefix, ServiceAccountConfig& cfg)
 	{
-		if (g_saConfig.loaded)
-			return g_saConfig.valid;
-		g_saConfig.loaded = true;
-
-		std::string source = ReadEnv("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON");
 		if (source.empty())
 			return false;
 
 		std::string jsonText;
-		if (!source.empty() && source.front() == '{')
+		if (source.front() == '{')
 		{
 			jsonText = source;
 		}
@@ -257,7 +259,7 @@ namespace
 			std::ifstream ifs(source, std::ios::binary);
 			if (!ifs.is_open())
 			{
-				SYSLOG().Write("[HUB/billing] Failed to open service account JSON file: %s\n", source.c_str());
+				SYSLOG().Write("%s Failed to open service account JSON file: %s\n", logPrefix, source.c_str());
 				return false;
 			}
 			std::ostringstream oss;
@@ -268,25 +270,128 @@ namespace
 		try
 		{
 			auto doc = web::json::value::parse(utility::conversions::to_string_t(jsonText));
+			if (doc.has_field(U("project_id")) && doc[U("project_id")].is_string())
+				cfg.projectId = utility::conversions::to_utf8string(doc[U("project_id")].as_string());
 			if (doc.has_field(U("client_email")) && doc[U("client_email")].is_string())
-				g_saConfig.clientEmail = utility::conversions::to_utf8string(doc[U("client_email")].as_string());
+				cfg.clientEmail = utility::conversions::to_utf8string(doc[U("client_email")].as_string());
 			if (doc.has_field(U("private_key")) && doc[U("private_key")].is_string())
-				g_saConfig.privateKeyPem = utility::conversions::to_utf8string(doc[U("private_key")].as_string());
+				cfg.privateKeyPem = utility::conversions::to_utf8string(doc[U("private_key")].as_string());
 			if (doc.has_field(U("token_uri")) && doc[U("token_uri")].is_string())
-				g_saConfig.tokenUri = utility::conversions::to_utf8string(doc[U("token_uri")].as_string());
+				cfg.tokenUri = utility::conversions::to_utf8string(doc[U("token_uri")].as_string());
 
-			g_saConfig.valid = !g_saConfig.clientEmail.empty() && !g_saConfig.privateKeyPem.empty();
-			if (!g_saConfig.valid)
-				SYSLOG().Write("[HUB/billing] Service account JSON missing client_email or private_key\n");
+			cfg.valid = !cfg.clientEmail.empty() && !cfg.privateKeyPem.empty();
+			if (!cfg.valid)
+				SYSLOG().Write("%s Service account JSON missing client_email or private_key\n", logPrefix);
 			else
-				SYSLOG().Write("[HUB/billing] Loaded Google Play service account: %s\n", g_saConfig.clientEmail.c_str());
+				SYSLOG().Write("%s Loaded service account: %s (project=%s)\n", logPrefix, cfg.clientEmail.c_str(), cfg.projectId.c_str());
 		}
 		catch (const std::exception& ex)
 		{
-			SYSLOG().Write("[HUB/billing] Invalid service account JSON: %s\n", ex.what());
-			g_saConfig.valid = false;
+			SYSLOG().Write("%s Invalid service account JSON: %s\n", logPrefix, ex.what());
+			cfg.valid = false;
 		}
-		return g_saConfig.valid;
+		return cfg.valid;
+	}
+
+	bool LoadServiceAccountLocked()
+	{
+		if (g_saConfig.loaded)
+			return g_saConfig.valid;
+		g_saConfig.loaded = true;
+		return ParseServiceAccountSource(ReadEnv("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"), "[HUB/billing]", g_saConfig);
+	}
+
+	bool LoadFcmServiceAccountLocked()
+	{
+		if (g_fcmSaConfig.loaded)
+			return g_fcmSaConfig.valid;
+		g_fcmSaConfig.loaded = true;
+
+		std::string source = ReadEnv("FCM_SERVICE_ACCOUNT_JSON");
+		if (source.empty())
+			source = ReadEnv("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON");
+		if (source.empty())
+			source = ReadEnv("GOOGLE_APPLICATION_CREDENTIALS");
+		return ParseServiceAccountSource(source, "[HUB/fcm]", g_fcmSaConfig);
+	}
+
+	std::string ExchangeJwtForAccessToken(
+		const std::string& clientEmail,
+		const std::string& privateKeyPem,
+		const std::string& tokenUri,
+		const char* scope,
+		const char* logPrefix,
+		int64_t& outExpirySec,
+		std::string& outErr)
+	{
+		const int64_t iat = NowEpochSec();
+		const int64_t exp = iat + 3600;
+
+		web::json::value header = web::json::value::object();
+		header[U("alg")] = web::json::value::string(U("RS256"));
+		header[U("typ")] = web::json::value::string(U("JWT"));
+
+		web::json::value claims = web::json::value::object();
+		claims[U("iss")] = web::json::value::string(utility::conversions::to_string_t(clientEmail));
+		claims[U("scope")] = web::json::value::string(utility::conversions::to_string_t(scope));
+		claims[U("aud")] = web::json::value::string(utility::conversions::to_string_t(tokenUri));
+		claims[U("iat")] = web::json::value::number(iat);
+		claims[U("exp")] = web::json::value::number(exp);
+
+		const std::string headerUtf8 = utility::conversions::to_utf8string(header.serialize());
+		const std::string claimsUtf8 = utility::conversions::to_utf8string(claims.serialize());
+		const std::string signingInput = Base64UrlEncode(headerUtf8) + "." + Base64UrlEncode(claimsUtf8);
+
+		std::vector<BYTE> sig;
+		if (!SignRs256(signingInput, privateKeyPem, sig))
+		{
+			outErr = "jwt_rs256_sign_failed";
+			SYSLOG().Write("%s Failed to sign OAuth2 JWT with RS256\n", logPrefix);
+			return {};
+		}
+
+		const std::string jwt = signingInput + "." + Base64UrlEncode(sig.data(), sig.size());
+
+		try
+		{
+			web::http::client::http_client_config cfg;
+			cfg.set_timeout(utility::seconds(10));
+			web::http::client::http_client client(utility::conversions::to_string_t(tokenUri), cfg);
+
+			web::http::http_request req(web::http::methods::POST);
+			req.headers().set_content_type(U("application/x-www-form-urlencoded"));
+			std::string body = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=" + jwt;
+			req.set_body(body, "application/x-www-form-urlencoded");
+
+			auto resp = client.request(req).get();
+			if (resp.status_code() != web::http::status_codes::OK)
+			{
+				outErr = "oauth_token_http_" + std::to_string(resp.status_code());
+				SYSLOG().Write("%s OAuth2 token exchange failed HTTP=%u\n", logPrefix, static_cast<unsigned>(resp.status_code()));
+				return {};
+			}
+
+			auto json = resp.extract_json().get();
+			if (!json.has_field(U("access_token")) || !json[U("access_token")].is_string())
+			{
+				outErr = "oauth_missing_access_token";
+				return {};
+			}
+
+			std::string accessToken = utility::conversions::to_utf8string(json[U("access_token")].as_string());
+			int64_t expiresIn = 3600;
+			if (json.has_field(U("expires_in")) && json[U("expires_in")].is_number())
+				expiresIn = json[U("expires_in")].as_number().to_int64();
+
+			outExpirySec = NowEpochSec() + expiresIn;
+			return accessToken;
+		}
+		catch (const std::exception& ex)
+		{
+			outErr = std::string("oauth_exception:") + ex.what();
+			SYSLOG().Write("%s OAuth2 token exchange exception: %s\n", logPrefix, ex.what());
+			return {};
+		}
 	}
 
 	std::string AcquireAccessToken(std::string& outErr)
@@ -316,78 +421,17 @@ namespace
 			tokenUri = g_saConfig.tokenUri;
 		}
 
-		const int64_t iat = NowEpochSec();
-		const int64_t exp = iat + 3600;
-
-		web::json::value header = web::json::value::object();
-		header[U("alg")] = web::json::value::string(U("RS256"));
-		header[U("typ")] = web::json::value::string(U("JWT"));
-
-		web::json::value claims = web::json::value::object();
-		claims[U("iss")] = web::json::value::string(utility::conversions::to_string_t(clientEmail));
-		claims[U("scope")] = web::json::value::string(utility::conversions::to_string_t(kAndroidPublisherScope));
-		claims[U("aud")] = web::json::value::string(utility::conversions::to_string_t(tokenUri));
-		claims[U("iat")] = web::json::value::number(iat);
-		claims[U("exp")] = web::json::value::number(exp);
-
-		const std::string headerUtf8 = utility::conversions::to_utf8string(header.serialize());
-		const std::string claimsUtf8 = utility::conversions::to_utf8string(claims.serialize());
-		const std::string signingInput = Base64UrlEncode(headerUtf8) + "." + Base64UrlEncode(claimsUtf8);
-
-		std::vector<BYTE> sig;
-		if (!SignRs256(signingInput, privateKeyPem, sig))
+		int64_t expirySec = 0;
+		std::string accessToken = ExchangeJwtForAccessToken(
+			clientEmail, privateKeyPem, tokenUri,
+			kAndroidPublisherScope, "[HUB/billing]", expirySec, outErr);
+		if (!accessToken.empty())
 		{
-			outErr = "jwt_rs256_sign_failed";
-			SYSLOG().Write("[HUB/billing] Failed to sign OAuth2 JWT with RS256\n");
-			return {};
+			std::lock_guard<std::mutex> lock(g_authMutex);
+			g_cachedToken.token = accessToken;
+			g_cachedToken.expirySec = expirySec;
 		}
-
-		const std::string jwt = signingInput + "." + Base64UrlEncode(sig.data(), sig.size());
-
-		try
-		{
-			web::http::client::http_client_config cfg;
-			cfg.set_timeout(utility::seconds(10));
-			web::http::client::http_client client(utility::conversions::to_string_t(tokenUri), cfg);
-
-			web::http::http_request req(web::http::methods::POST);
-			req.headers().set_content_type(U("application/x-www-form-urlencoded"));
-			std::string body = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=" + jwt;
-			req.set_body(body, "application/x-www-form-urlencoded");
-
-			auto resp = client.request(req).get();
-			if (resp.status_code() != web::http::status_codes::OK)
-			{
-				outErr = "oauth_token_http_" + std::to_string(resp.status_code());
-				SYSLOG().Write("[HUB/billing] OAuth2 token exchange failed HTTP=%u\n", static_cast<unsigned>(resp.status_code()));
-				return {};
-			}
-
-			auto json = resp.extract_json().get();
-			if (!json.has_field(U("access_token")) || !json[U("access_token")].is_string())
-			{
-				outErr = "oauth_missing_access_token";
-				return {};
-			}
-
-			std::string accessToken = utility::conversions::to_utf8string(json[U("access_token")].as_string());
-			int64_t expiresIn = 3600;
-			if (json.has_field(U("expires_in")) && json[U("expires_in")].is_number())
-				expiresIn = json[U("expires_in")].as_number().to_int64();
-
-			{
-				std::lock_guard<std::mutex> lock(g_authMutex);
-				g_cachedToken.token = accessToken;
-				g_cachedToken.expirySec = NowEpochSec() + expiresIn;
-			}
-			return accessToken;
-		}
-		catch (const std::exception& ex)
-		{
-			outErr = std::string("oauth_exception:") + ex.what();
-			SYSLOG().Write("[HUB/billing] OAuth2 token exchange exception: %s\n", ex.what());
-			return {};
-		}
+		return accessToken;
 	}
 
 	// RFC3339 ("2026-12-31T23:59:59.123456Z") -> Unix epoch milliseconds
@@ -888,5 +932,62 @@ namespace GooglePlayBilling
 		{
 		}
 		g_rtdnListener.reset();
+	}
+
+	bool AcquireFcmAccessToken(std::string& outProjectId, std::string& outAccessToken, std::string& outErr)
+	{
+		std::string clientEmail;
+		std::string privateKeyPem;
+		std::string tokenUri;
+		std::string projectId = ReadEnv("FCM_PROJECT_ID");
+		{
+			std::lock_guard<std::mutex> lock(g_fcmAuthMutex);
+			if (!LoadFcmServiceAccountLocked())
+			{
+				if (!g_warnedFcmNotConfigured)
+				{
+					g_warnedFcmNotConfigured = true;
+					SYSLOG().Write("[HUB/fcm] FCM_SERVICE_ACCOUNT_JSON is not configured\n");
+				}
+				outErr = "fcm_service_account_not_configured";
+				return false;
+			}
+
+			if (projectId.empty())
+				projectId = g_fcmSaConfig.projectId;
+			if (projectId.empty())
+			{
+				outErr = "fcm_project_id_missing";
+				return false;
+			}
+
+			const int64_t nowSec = NowEpochSec();
+			if (!g_fcmCachedToken.token.empty() && nowSec + 120 < g_fcmCachedToken.expirySec)
+			{
+				outProjectId = projectId;
+				outAccessToken = g_fcmCachedToken.token;
+				return true;
+			}
+
+			clientEmail = g_fcmSaConfig.clientEmail;
+			privateKeyPem = g_fcmSaConfig.privateKeyPem;
+			tokenUri = g_fcmSaConfig.tokenUri;
+		}
+
+		int64_t expirySec = 0;
+		std::string accessToken = ExchangeJwtForAccessToken(
+			clientEmail, privateKeyPem, tokenUri,
+			kFirebaseMessagingScope, "[HUB/fcm]", expirySec, outErr);
+		if (accessToken.empty())
+			return false;
+
+		{
+			std::lock_guard<std::mutex> lock(g_fcmAuthMutex);
+			g_fcmCachedToken.token = accessToken;
+			g_fcmCachedToken.expirySec = expirySec;
+		}
+		outProjectId = projectId;
+		outAccessToken = accessToken;
+		return true;
 	}
 }

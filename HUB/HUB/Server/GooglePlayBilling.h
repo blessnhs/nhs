@@ -42,4 +42,9 @@ namespace GooglePlayBilling
 
 	void StartRtdnListener();
 	void StopRtdnListener();
+
+	// Acquires a cached OAuth2 access token for FCM HTTP v1 using RS256 service account JWT.
+	// Env vars: FCM_SERVICE_ACCOUNT_JSON (fallback: GOOGLE_PLAY_SERVICE_ACCOUNT_JSON, GOOGLE_APPLICATION_CREDENTIALS),
+	// optional override: FCM_PROJECT_ID.
+	bool AcquireFcmAccessToken(std::string& outProjectId, std::string& outAccessToken, std::string& outErr);
 }

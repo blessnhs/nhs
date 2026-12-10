@@ -328,7 +328,7 @@ public:
 	 * @param platform 플랫폼 식별자(예: "android").
 	 * @return 성공 시 0, 실패 또는 예외 발생 시 -1을 반환합니다.
 	 */
-	int UpsertPushToken(int64_t index, const std::string& machine_id, const std::string& fcm_token, const std::string& platform);
+	int UpsertPushToken(int64_t index, const std::string& machine_id, const std::string& fcm_token, const std::string& platform, const std::string& email = "");
 
 	/**
 	 * @brief 지정한 계정에 등록된 다른 기기들의 FCM 푸시 토큰 목록을 조회합니다.
@@ -338,6 +338,11 @@ public:
 	 * @return FCM 토큰 문자열 목록. 예외 발생 시 빈 목록을 반환합니다.
 	 */
 	std::vector<std::string> GetAccountPushTokens(int64_t index, const std::string& exclude_machine_id);
+
+	/**
+	 * @brief 가족 공유 게스트 등의 이메일 목록에 매핑된 FCM 푸시 토큰 목록을 조회합니다.
+	 */
+	std::vector<std::string> GetPushTokensForEmails(const std::vector<std::string>& emails, const std::string& exclude_machine_id = "");
 
 	/**
 	 * @brief 새 방 ID를 발급받아 ROOMS와 ROOM_USERS 컬렉션에 방 및 생성자 정보를 등록합니다.

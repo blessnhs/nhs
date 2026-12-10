@@ -231,6 +231,7 @@ typedef struct {
 void Win32_InitSubsystem(void);
 const char* Win32_PEString(const BYTE* image, DWORD size, QWORD rva);
 void Win32_SetImportError(WIN32_PROCESS* proc, const char* dll, const char* symbol, DWORD ordinal);
+void* Win32_LookupPEExportOrdinal(BYTE* imageBase, DWORD imageSize, DWORD ordinal);
 BOOL Win32_ExecutePEWithError(const char* path, const char* args, BOOL syncShell, char* error, int errorSize);
 BOOL Win32_ExecutePE(const char* szVfsPath, const char* szArgs, BOOL bSyncShell);
 BOOL Win32_IsExeFileName(const char* szName);

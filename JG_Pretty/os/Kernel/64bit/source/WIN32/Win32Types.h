@@ -471,6 +471,19 @@ typedef struct {
 } W32_FIND_DATAA;
 
 typedef struct {
+    DWORD        dwFileAttributes;
+    W32_FILETIME ftCreationTime;
+    W32_FILETIME ftLastAccessTime;
+    W32_FILETIME ftLastWriteTime;
+    DWORD        nFileSizeHigh;
+    DWORD        nFileSizeLow;
+    DWORD        dwReserved0;
+    DWORD        dwReserved1;
+    W32_WCHAR    cFileName[260];
+    W32_WCHAR    cAlternateFileName[14];
+} W32_FIND_DATAW;
+
+typedef struct {
     DWORD        lStructSize;
     W32_HWND     hwndOwner;
     W32_HINSTANCE hInstance;

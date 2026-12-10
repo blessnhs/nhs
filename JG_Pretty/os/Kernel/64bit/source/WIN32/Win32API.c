@@ -22,6 +22,68 @@
 
 static int k_tolower(int c) { return (c >= 'A' && c <= 'Z') ? (c + 32) : c; }
 static int k_toupper(int c) { return (c >= 'a' && c <= 'z') ? (c - 32) : c; }
+static int k_stricmp(const char* a, const char* b)
+{
+    if (!a || !b) return (a != NULL) - (b != NULL);
+    while (*a && *b)
+    {
+        int d = k_tolower((unsigned char)*a) - k_tolower((unsigned char)*b);
+        if (d) return d;
+        a++; b++;
+    }
+    return k_tolower((unsigned char)*a) - k_tolower((unsigned char)*b);
+}
+
+static BOOL w32_normalize_module_name(const char* src, char* dst, int capacity)
+{
+    if (!src || !dst || capacity < 5) return FALSE;
+    const char* base = src;
+    for (const char* p = src; *p; p++)
+        if (*p == '/' || *p == '\\') base = p + 1;
+    int len = (int)strlen(base);
+    if (len <= 0 || len >= capacity) return FALSE;
+    MemCpy(dst, base, len + 1);
+    BOOL hasExtension = FALSE;
+    for (int i = len - 1; i >= 0; i--)
+    {
+        if (dst[i] == '.') { hasExtension = TRUE; break; }
+    }
+    if (!hasExtension)
+    {
+        if (len + 4 >= capacity) return FALSE;
+        dst[len++] = '.';
+        dst[len++] = 'd';
+        dst[len++] = 'l';
+        dst[len++] = 'l';
+        dst[len] = '\0';
+    }
+    return TRUE;
+}
+
+static const char* const gs_builtinModuleNames[] = {
+    "kernel32.dll", "kernelbase.dll", "ntdll.dll", "user32.dll", "gdi32.dll",
+    "advapi32.dll", "ddraw.dll", "dsound.dll", "winmm.dll", "dinput.dll",
+    "dinput8.dll", "dplayx.dll", "wsock32.dll", "ws2_32.dll", "comdlg32.dll",
+    "shell32.dll", "msvcrt.dll", "ucrtbase.dll"
+};
+
+static W32_HMODULE w32_get_builtin_module(const char* name)
+{
+    if (!name) return NULL;
+    for (int i = 0; i < sizeof(gs_builtinModuleNames) / sizeof(gs_builtinModuleNames[0]); i++)
+        if (k_stricmp(name, gs_builtinModuleNames[i]) == 0)
+            return (W32_HMODULE)&gs_builtinModuleNames[i];
+    return NULL;
+}
+
+static const char* w32_get_builtin_name_from_handle(W32_HMODULE handle)
+{
+    if (!handle) return NULL;
+    for (int i = 0; i < sizeof(gs_builtinModuleNames) / sizeof(gs_builtinModuleNames[0]); i++)
+        if (handle == (W32_HMODULE)&gs_builtinModuleNames[i])
+            return gs_builtinModuleNames[i];
+    return NULL;
+}
 
 static void k_strncpy(char* dst, const char* src, int maxLen)
 {
@@ -507,6 +569,57 @@ static W32_BOOL WIN32_ABI w32_MoveFileA(const char* src, const char* dst)
     return VFS_MoveRecursive(ns, nd, &f, &d) ? 1 : 0;
 }
 
+static DWORD WIN32_ABI w32_GetFileAttributesW(const W32_WCHAR* pathW)
+{
+    char path[256];
+    if (!pathW) return W32_INVALID_FILE_ATTRIBUTES;
+    Win32_WideToAscii(pathW, path, sizeof(path));
+    return w32_GetFileAttributesA(path);
+}
+
+static W32_BOOL WIN32_ABI w32_DeleteFileW(const W32_WCHAR* pathW)
+{
+    char path[256];
+    if (!pathW) return 0;
+    Win32_WideToAscii(pathW, path, sizeof(path));
+    return w32_DeleteFileA(path);
+}
+
+static W32_BOOL WIN32_ABI w32_CreateDirectoryW(const W32_WCHAR* pathW, void* sec)
+{
+    char path[256];
+    if (!pathW) return 0;
+    Win32_WideToAscii(pathW, path, sizeof(path));
+    return w32_CreateDirectoryA(path, sec);
+}
+
+static W32_BOOL WIN32_ABI w32_RemoveDirectoryW(const W32_WCHAR* pathW)
+{
+    char path[256];
+    if (!pathW) return 0;
+    Win32_WideToAscii(pathW, path, sizeof(path));
+    return w32_RemoveDirectoryA(path);
+}
+
+static W32_BOOL WIN32_ABI w32_CopyFileW(const W32_WCHAR* srcW, const W32_WCHAR* dstW,
+                                        W32_BOOL failIfExists)
+{
+    char src[256], dst[256];
+    if (!srcW || !dstW) return 0;
+    Win32_WideToAscii(srcW, src, sizeof(src));
+    Win32_WideToAscii(dstW, dst, sizeof(dst));
+    return w32_CopyFileA(src, dst, failIfExists);
+}
+
+static W32_BOOL WIN32_ABI w32_MoveFileW(const W32_WCHAR* srcW, const W32_WCHAR* dstW)
+{
+    char src[256], dst[256];
+    if (!srcW || !dstW) return 0;
+    Win32_WideToAscii(srcW, src, sizeof(src));
+    Win32_WideToAscii(dstW, dst, sizeof(dst));
+    return w32_MoveFileA(src, dst);
+}
+
 // FindFirstFileA / FindNextFileA / FindClose
 static BOOL w32_fill_find_data(WIN32_FIND* fn, W32_FIND_DATAA* out)
 {
@@ -524,6 +637,21 @@ static BOOL w32_fill_find_data(WIN32_FIND* fn, W32_FIND_DATAA* out)
         }
     }
     return FALSE;
+}
+
+static void w32_find_data_a_to_w(const W32_FIND_DATAA* src, W32_FIND_DATAW* dst)
+{
+    MemSet(dst, 0, sizeof(*dst));
+    dst->dwFileAttributes = src->dwFileAttributes;
+    dst->ftCreationTime = src->ftCreationTime;
+    dst->ftLastAccessTime = src->ftLastAccessTime;
+    dst->ftLastWriteTime = src->ftLastWriteTime;
+    dst->nFileSizeHigh = src->nFileSizeHigh;
+    dst->nFileSizeLow = src->nFileSizeLow;
+    dst->dwReserved0 = src->dwReserved0;
+    dst->dwReserved1 = src->dwReserved1;
+    Win32_AsciiToWide(src->cFileName, dst->cFileName, 260);
+    Win32_AsciiToWide(src->cAlternateFileName, dst->cAlternateFileName, 14);
 }
 
 static W32_HANDLE WIN32_ABI w32_FindFirstFileA(const char* lpSpec, W32_FIND_DATAA* lpData)
@@ -561,12 +689,32 @@ static W32_HANDLE WIN32_ABI w32_FindFirstFileA(const char* lpSpec, W32_FIND_DATA
     return (W32_HANDLE)(H_FIND_BASE + (QWORD)slot);
 }
 
+static W32_HANDLE WIN32_ABI w32_FindFirstFileW(const W32_WCHAR* specW, W32_FIND_DATAW* dataW)
+{
+    if (!specW || !dataW) return W32_INVALID_HANDLE_VALUE;
+    char spec[256];
+    W32_FIND_DATAA dataA;
+    Win32_WideToAscii(specW, spec, sizeof(spec));
+    W32_HANDLE hFind = w32_FindFirstFileA(spec, &dataA);
+    if (hFind != W32_INVALID_HANDLE_VALUE) w32_find_data_a_to_w(&dataA, dataW);
+    return hFind;
+}
+
 static W32_BOOL WIN32_ABI w32_FindNextFileA(W32_HANDLE hFind, W32_FIND_DATAA* lpData)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     int idx = find_to_idx(hFind);
     if (!pProc || idx < 0 || !pProc->finds[idx].used || !lpData) return 0;
     return w32_fill_find_data(&pProc->finds[idx], lpData) ? 1 : 0;
+}
+
+static W32_BOOL WIN32_ABI w32_FindNextFileW(W32_HANDLE hFind, W32_FIND_DATAW* dataW)
+{
+    if (!dataW) return 0;
+    W32_FIND_DATAA dataA;
+    if (!w32_FindNextFileA(hFind, &dataA)) return 0;
+    w32_find_data_a_to_w(&dataA, dataW);
+    return 1;
 }
 
 static W32_BOOL WIN32_ABI w32_FindClose(W32_HANDLE hFind)
@@ -597,6 +745,28 @@ static W32_BOOL WIN32_ABI w32_SetCurrentDirectoryA(const char* lpPath)
         pProc->curDir[len] = '/'; pProc->curDir[len + 1] = '\0';
     }
     return 1;
+}
+
+static DWORD WIN32_ABI w32_GetCurrentDirectoryW(DWORD nBufLen, W32_WCHAR* lpBuf)
+{
+    char path[256];
+    DWORD len = w32_GetCurrentDirectoryA(sizeof(path), path);
+    if (!lpBuf || nBufLen == 0) return len + 1;
+    if (nBufLen <= len)
+    {
+        if (nBufLen > 0) lpBuf[0] = 0;
+        return len + 1;
+    }
+    Win32_AsciiToWide(path, lpBuf, (int)nBufLen);
+    return len;
+}
+
+static W32_BOOL WIN32_ABI w32_SetCurrentDirectoryW(const W32_WCHAR* pathW)
+{
+    char path[256];
+    if (!pathW) return 0;
+    Win32_WideToAscii(pathW, path, sizeof(path));
+    return w32_SetCurrentDirectoryA(path);
 }
 
 static DWORD WIN32_ABI w32_GetTempPathA(DWORD nBufLen, char* lpBuf)
@@ -720,9 +890,86 @@ static W32_BOOL WIN32_ABI w32_TlsFree(DWORD idx)
     return 1;
 }
 
-static void WIN32_ABI w32_InitCritSec(void* cs) { (void)cs; }
-static void WIN32_ABI w32_EnterCritSec(void* cs) { (void)cs; }
-static void WIN32_ABI w32_LeaveCritSec(void* cs) { (void)cs; }
+static QWORD w32_current_task_id(void)
+{
+    TCB* task = GetRunningTask(GetAPICID());
+    return task ? task->stLink.qwID : 0;
+}
+
+static void WIN32_ABI w32_InitCritSec(void* cs)
+{
+    if (!cs) return;
+    // Windows x64 CRITICAL_SECTION: LockCount at byte 8, recursion at 12,
+    // OwningThread at 16. -1 means unowned.
+    MemSet(cs, 0, 40);
+    *(volatile int*)((BYTE*)cs + 8) = -1;
+}
+
+static W32_BOOL w32_try_enter_critsec(void* cs, QWORD tid)
+{
+    if (!cs || !tid) return 0;
+    volatile int* lockCount = (volatile int*)((BYTE*)cs + 8);
+    volatile int* recursion = (volatile int*)((BYTE*)cs + 12);
+    volatile QWORD* owner = (volatile QWORD*)((BYTE*)cs + 16);
+
+    if (__atomic_load_n(owner, __ATOMIC_ACQUIRE) == tid)
+    {
+        (*recursion)++;
+        return 1;
+    }
+    if (!__sync_bool_compare_and_swap(lockCount, -1, 0)) return 0;
+    *recursion = 1;
+    __atomic_store_n(owner, tid, __ATOMIC_RELEASE);
+    return 1;
+}
+
+static void WIN32_ABI w32_EnterCritSec(void* cs)
+{
+    QWORD tid = w32_current_task_id();
+    while (!w32_try_enter_critsec(cs, tid))
+        __asm__ volatile("pause");
+}
+
+static W32_BOOL WIN32_ABI w32_TryEnterCritSec(void* cs)
+{
+    return w32_try_enter_critsec(cs, w32_current_task_id());
+}
+
+static void WIN32_ABI w32_LeaveCritSec(void* cs)
+{
+    if (!cs) return;
+    QWORD tid = w32_current_task_id();
+    volatile int* lockCount = (volatile int*)((BYTE*)cs + 8);
+    volatile int* recursion = (volatile int*)((BYTE*)cs + 12);
+    volatile QWORD* owner = (volatile QWORD*)((BYTE*)cs + 16);
+    if (!tid || __atomic_load_n(owner, __ATOMIC_ACQUIRE) != tid) return;
+    if (*recursion > 1)
+    {
+        (*recursion)--;
+        return;
+    }
+    *recursion = 0;
+    __atomic_store_n(owner, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(lockCount, -1, __ATOMIC_RELEASE);
+}
+
+static W32_BOOL WIN32_ABI w32_InitCritSecAndSpin(void* cs, DWORD spin)
+{
+    (void)spin;
+    w32_InitCritSec(cs);
+    return cs ? 1 : 0;
+}
+
+static W32_BOOL WIN32_ABI w32_InitCritSecEx(void* cs, DWORD spin, DWORD flags)
+{
+    (void)flags;
+    return w32_InitCritSecAndSpin(cs, spin);
+}
+
+static void WIN32_ABI w32_DeleteCritSec(void* cs)
+{
+    (void)cs;
+}
 
 static int WIN32_ABI w32_MultiByteToWideChar(W32_UINT cp, DWORD fl, const char* src, int cchSrc, W32_WCHAR* dst, int cchDst)
 {
@@ -764,49 +1011,98 @@ static const W32_WCHAR* WIN32_ABI w32_GetCommandLineW(void)
 static W32_HMODULE WIN32_ABI w32_GetModuleHandleA(const char* lpName)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
-    if (!lpName) return pProc ? (W32_HMODULE)pProc->imageBase : (W32_HMODULE)0x140000000ULL;
-    return (W32_HMODULE)lpName;
+    if (!pProc) return NULL;
+    if (!lpName) return (W32_HMODULE)pProc->imageBase;
+
+    char moduleName[128];
+    if (!w32_normalize_module_name(lpName, moduleName, sizeof(moduleName)))
+        return NULL;
+    for (int i = 0; i < WIN32_MAX_DLLS; i++)
+        if (pProc->dlls[i].used && pProc->dlls[i].imageBase &&
+            k_stricmp(pProc->dlls[i].name, moduleName) == 0)
+            return (W32_HMODULE)pProc->dlls[i].imageBase;
+    return w32_get_builtin_module(moduleName);
 }
 static W32_HMODULE WIN32_ABI w32_GetModuleHandleW(const W32_WCHAR* lpName)
 {
     if (!lpName) return w32_GetModuleHandleA(NULL);
-    return (W32_HMODULE)0x140000000ULL;
+    char buf[128];
+    Win32_WideToAscii(lpName, buf, sizeof(buf));
+    return w32_GetModuleHandleA(buf);
 }
 
 static W32_HMODULE WIN32_ABI w32_LoadLibraryA(const char* lpLib)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc || !lpLib || !lpLib[0])
+    {
+        if (pProc) pProc->dwLastError = 126; // ERROR_MOD_NOT_FOUND
+        return NULL;
+    }
+    char moduleName[128];
+    W32_HMODULE builtin = NULL;
+    if (w32_normalize_module_name(lpLib, moduleName, sizeof(moduleName)))
+        builtin = w32_get_builtin_module(moduleName);
+    if (builtin) return builtin;
     W32_HMODULE ext = Win32_LoadExternalDLL(pProc, lpLib);
     if (ext) return ext;
-    return (W32_HMODULE)lpLib;
+    pProc->dwLastError = 126; // ERROR_MOD_NOT_FOUND
+    return NULL;
 }
 static W32_HMODULE WIN32_ABI w32_LoadLibraryW(const W32_WCHAR* lpLibW)
 {
-    char buf[128]; Win32_WideToAscii(lpLibW, buf, sizeof(buf));
+    if (!lpLibW) return w32_LoadLibraryA(NULL);
+    char buf[128];
+    Win32_WideToAscii(lpLibW, buf, sizeof(buf));
     return w32_LoadLibraryA(buf);
 }
 
 static void* WIN32_ABI w32_GetProcAddress(W32_HMODULE hMod, const char* lpProcName)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
-    if (pProc && hMod)
+    if (!pProc || !hMod || !lpProcName) return NULL;
+
+    const char* builtinName = w32_get_builtin_name_from_handle(hMod);
+    if (builtinName)
     {
-        int i;
-        for (i = 0; i < WIN32_MAX_DLLS; i++)
-        {
-            if (pProc->dlls[i].used && (W32_HMODULE)pProc->dlls[i].imageBase == hMod)
-            {
-                void* fn = Win32_LookupPEExport(pProc->dlls[i].imageBase, pProc->dlls[i].imageSize, lpProcName);
-                if (fn) return fn;
-            }
-        }
+        if ((QWORD)lpProcName <= 0xFFFFULL) return NULL;
+        void* fn = Win32_ResolveImport(builtinName, lpProcName);
+        if (!Win32_IsMissingImport(fn)) return fn;
+        pProc->dwLastError = 127; // ERROR_PROC_NOT_FOUND
+        return NULL;
     }
-    return Win32_ResolveImport("kernel32.dll", lpProcName);
+
+    for (int i = 0; i < WIN32_MAX_DLLS; i++)
+    {
+        WIN32_DLL_ENTRY* module = &pProc->dlls[i];
+        if (!module->used || !module->imageBase ||
+            (W32_HMODULE)module->imageBase != hMod)
+            continue;
+
+        QWORD procValue = (QWORD)lpProcName;
+        void* fn = (procValue <= 0xFFFFULL) ?
+            Win32_LookupPEExportOrdinal(module->imageBase, module->imageSize, (DWORD)procValue) :
+            Win32_LookupPEExport(module->imageBase, module->imageSize, lpProcName);
+        if (fn) return fn;
+        pProc->dwLastError = 127; // ERROR_PROC_NOT_FOUND
+        return NULL;
+    }
+    if ((W32_HMODULE)pProc->imageBase == hMod)
+    {
+        QWORD procValue = (QWORD)lpProcName;
+        void* fn = (procValue <= 0xFFFFULL) ?
+            Win32_LookupPEExportOrdinal(pProc->imageBase, (DWORD)pProc->imageSize, (DWORD)procValue) :
+            Win32_LookupPEExport(pProc->imageBase, (DWORD)pProc->imageSize, lpProcName);
+        if (fn) return fn;
+    }
+    pProc->dwLastError = 126; // ERROR_MOD_NOT_FOUND
+    return NULL;
 }
 
 static DWORD WIN32_ABI w32_GetLastError(void) { WIN32_PROCESS* p = Win32_GetCurrentProcess(); return p ? p->dwLastError : 0; }
 static void  WIN32_ABI w32_SetLastError(DWORD e) { WIN32_PROCESS* p = Win32_GetCurrentProcess(); if (p) p->dwLastError = e; }
 static DWORD WIN32_ABI w32_GetCurrentProcessId(void) { WIN32_PROCESS* p = Win32_GetCurrentProcess(); return p ? (DWORD)(p->qwTaskID & 0xFFFFFFFFULL) : 1; }
+static DWORD WIN32_ABI w32_GetCurrentThreadId(void) { return (DWORD)(w32_current_task_id() & 0xFFFFFFFFULL); }
 static void  WIN32_ABI w32_OutputDebugStringA(const char* s) { if (s) Win32_ConsoleWrite(Win32_GetCurrentProcess(), s, (DWORD)strlen(s)); }
 
 static void WIN32_ABI w32_ExitProcess(W32_UINT uExitCode)
@@ -1658,7 +1954,20 @@ static void WIN32_ABI w32_GlobalMemoryStatus(W32_MEMORYSTATUS* lpBuf)
 }
 static void* WIN32_ABI w32_GlobalLock(W32_HANDLE hMem) { return hMem; }
 static W32_BOOL WIN32_ABI w32_GlobalUnlock(W32_HANDLE hMem) { (void)hMem; return 1; }
-static W32_BOOL WIN32_ABI w32_FreeLibrary(W32_HMODULE hMod) { (void)hMod; return 1; }
+static W32_BOOL WIN32_ABI w32_FreeLibrary(W32_HMODULE hMod)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc || !hMod) return 0;
+    if (w32_get_builtin_name_from_handle(hMod)) return 1;
+    for (int i = 0; i < WIN32_MAX_DLLS; i++)
+        if (pProc->dlls[i].used && pProc->dlls[i].imageBase == (BYTE*)hMod)
+        {
+            // DLLs stay pinned until process teardown while import tables may
+            // still reference their code; report success without unsafe unmap.
+            return 1;
+        }
+    return 0;
+}
 static W32_BOOL WIN32_ABI w32_VirtualProtect(void* addr, QWORD sz, DWORD newProt, DWORD* oldProt)
 {
     (void)addr; (void)sz; (void)newProt;
@@ -1693,16 +2002,26 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "SetFilePointer",            (void*)w32_SetFilePointer },
     { "GetFileSize",               (void*)w32_GetFileSize },
     { "GetFileAttributesA",        (void*)w32_GetFileAttributesA },
+    { "GetFileAttributesW",        (void*)w32_GetFileAttributesW },
     { "DeleteFileA",               (void*)w32_DeleteFileA },
+    { "DeleteFileW",               (void*)w32_DeleteFileW },
     { "CreateDirectoryA",          (void*)w32_CreateDirectoryA },
+    { "CreateDirectoryW",          (void*)w32_CreateDirectoryW },
     { "RemoveDirectoryA",          (void*)w32_RemoveDirectoryA },
+    { "RemoveDirectoryW",          (void*)w32_RemoveDirectoryW },
     { "CopyFileA",                 (void*)w32_CopyFileA },
+    { "CopyFileW",                 (void*)w32_CopyFileW },
     { "MoveFileA",                 (void*)w32_MoveFileA },
+    { "MoveFileW",                 (void*)w32_MoveFileW },
     { "FindFirstFileA",            (void*)w32_FindFirstFileA },
+    { "FindFirstFileW",            (void*)w32_FindFirstFileW },
     { "FindNextFileA",             (void*)w32_FindNextFileA },
+    { "FindNextFileW",             (void*)w32_FindNextFileW },
     { "FindClose",                 (void*)w32_FindClose },
     { "GetCurrentDirectoryA",      (void*)w32_GetCurrentDirectoryA },
+    { "GetCurrentDirectoryW",      (void*)w32_GetCurrentDirectoryW },
     { "SetCurrentDirectoryA",      (void*)w32_SetCurrentDirectoryA },
+    { "SetCurrentDirectoryW",      (void*)w32_SetCurrentDirectoryW },
     { "GetTempPathA",              (void*)w32_GetTempPathA },
     { "GetModuleFileNameA",        (void*)w32_GetModuleFileNameA },
     { "GetProcessHeap",            (void*)w32_GetProcessHeap },
@@ -1731,9 +2050,12 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "TlsSetValue",               (void*)w32_TlsSetValue },
     { "TlsFree",                   (void*)w32_TlsFree },
     { "InitializeCriticalSection", (void*)w32_InitCritSec },
+    { "InitializeCriticalSectionAndSpinCount", (void*)w32_InitCritSecAndSpin },
+    { "InitializeCriticalSectionEx", (void*)w32_InitCritSecEx },
     { "EnterCriticalSection",      (void*)w32_EnterCritSec },
+    { "TryEnterCriticalSection",   (void*)w32_TryEnterCritSec },
     { "LeaveCriticalSection",      (void*)w32_LeaveCritSec },
-    { "DeleteCriticalSection",     (void*)w32_InitCritSec },
+    { "DeleteCriticalSection",     (void*)w32_DeleteCritSec },
     { "MultiByteToWideChar",       (void*)w32_MultiByteToWideChar },
     { "WideCharToMultiByte",       (void*)w32_WideCharToMultiByte },
     { "GetCommandLineA",           (void*)w32_GetCommandLineA },
@@ -1746,7 +2068,7 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "GetLastError",              (void*)w32_GetLastError },
     { "SetLastError",              (void*)w32_SetLastError },
     { "GetCurrentProcessId",       (void*)w32_GetCurrentProcessId },
-    { "GetCurrentThreadId",        (void*)w32_GetCurrentProcessId },
+    { "GetCurrentThreadId",        (void*)w32_GetCurrentThreadId },
     { "OutputDebugStringA",        (void*)w32_OutputDebugStringA },
     { "ExitProcess",               (void*)w32_ExitProcess },
     { "lstrlenA",                  (void*)w32_lstrlenA },

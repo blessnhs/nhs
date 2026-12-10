@@ -125,10 +125,16 @@ namespace
 			return;
 		}
 
-		const std::string projectId = ReadEnvString("FCM_PROJECT_ID");
-		const std::string accessToken = ReadEnvString("FCM_ACCESS_TOKEN");
-		if (projectId.empty() || accessToken.empty())
-			return;
+		std::string projectId;
+		std::string accessToken;
+		std::string fcmErr;
+		if (!GooglePlayBilling::AcquireFcmAccessToken(projectId, accessToken, fcmErr))
+		{
+			projectId = ReadEnvString("FCM_PROJECT_ID");
+			accessToken = ReadEnvString("FCM_ACCESS_TOKEN");
+			if (projectId.empty() || accessToken.empty())
+				return;
+		}
 
 		try
 		{
@@ -656,13 +662,15 @@ HUB_PACKET(REGISTER_PUSH_TOKEN_REQ)
 	}
 
 	const INT64 dbIndex = pPlayer->GetDBIndex();
+	std::string email = pPlayer->m_Email;
 	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, dbIndex,
 		machineId = std::move(machineId),
 		fcmToken = std::move(fcmToken),
-		platform = std::move(platform)](MongoDB& db)
+		platform = std::move(platform),
+		email = std::move(email)](MongoDB& db)
 	{
 		REGISTER_PUSH_TOKEN_RES res;
-		const int ret = db.UpsertPushToken(dbIndex, machineId, fcmToken, platform);
+		const int ret = db.UpsertPushToken(dbIndex, machineId, fcmToken, platform, email);
 		res.set_var_code(ret == 0 ? Success : DataBaseError);
 		REPLY(res);
 	});
@@ -707,6 +715,16 @@ HUB_PACKET(CAMERA_ALERT_REQ)
 			PLAYERMGR.BroadCastByEmails(nty, guestEmails);
 
 		auto tokens = db.GetAccountPushTokens(dbIndex, machineId);
+		if (!guestEmails.empty())
+		{
+			auto guestTokens = db.GetPushTokensForEmails(guestEmails, machineId);
+			std::set<std::string> seen(tokens.begin(), tokens.end());
+			for (auto& gt : guestTokens)
+			{
+				if (seen.insert(gt).second)
+					tokens.push_back(std::move(gt));
+			}
+		}
 		if (tokens.empty())
 			return;
 

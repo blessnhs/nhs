@@ -1874,7 +1874,7 @@ int MongoDB::DeleteAccountData(int64_t index)
 	}
 }
 
-int MongoDB::UpsertPushToken(int64_t index, const std::string& machine_id, const std::string& fcm_token, const std::string& platform)
+int MongoDB::UpsertPushToken(int64_t index, const std::string& machine_id, const std::string& fcm_token, const std::string& platform, const std::string& email)
 {
 	if (index < 0 || machine_id.empty() || fcm_token.empty())
 		return -1;
@@ -1893,13 +1893,18 @@ int MongoDB::UpsertPushToken(int64_t index, const std::string& machine_id, const
 			kvp("INDEX", index),
 			kvp("MachineId", machine_id));
 
-		auto update = make_document(
-			kvp("$set", make_document(
-				kvp("INDEX", index),
-				kvp("MachineId", machine_id),
-				kvp("FcmToken", fcm_token),
-				kvp("Platform", platform),
-				kvp("UpdatedAt", bsoncxx::types::b_date(std::chrono::system_clock::now())))));
+		const std::string normalizedEmail = NormalizeEmail(email);
+		bsoncxx::builder::basic::document setDoc;
+		setDoc.append(
+			kvp("INDEX", index),
+			kvp("MachineId", machine_id),
+			kvp("FcmToken", fcm_token),
+			kvp("Platform", platform),
+			kvp("UpdatedAt", bsoncxx::types::b_date(std::chrono::system_clock::now())));
+		if (!normalizedEmail.empty())
+			setDoc.append(kvp("Email", normalizedEmail));
+
+		auto update = make_document(kvp("$set", setDoc.extract()));
 
 		auto result = collection.update_one(filter.view(), update.view(), opts);
 		return result ? 0 : -1;
@@ -1955,6 +1960,60 @@ std::vector<std::string> MongoDB::GetAccountPushTokens(int64_t index, const std:
 	catch (...)
 	{
 		printf("exception GetAccountPushTokens\n");
+	}
+	return tokens;
+}
+
+std::vector<std::string> MongoDB::GetPushTokensForEmails(const std::vector<std::string>& emails, const std::string& exclude_machine_id)
+{
+	std::vector<std::string> tokens;
+	if (emails.empty())
+		return tokens;
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+		auto collection = db["PUSH_TOKENS"];
+
+		std::set<std::string> seenTokens;
+		for (const auto& rawEmail : emails)
+		{
+			const std::string normalized = NormalizeEmail(rawEmail);
+			if (normalized.empty())
+				continue;
+
+			auto cursor = collection.find(document{} << "Email" << normalized << finalize);
+			for (auto doc : cursor)
+			{
+				if (!doc["FcmToken"] || doc["FcmToken"].type() != bsoncxx::type::k_utf8)
+					continue;
+
+				if (!exclude_machine_id.empty() && doc["MachineId"] && doc["MachineId"].type() == bsoncxx::type::k_utf8)
+				{
+					auto mid = doc["MachineId"].get_utf8().value;
+					if (exclude_machine_id.size() == mid.size() &&
+						std::memcmp(exclude_machine_id.data(), mid.data(), mid.size()) == 0)
+						continue;
+				}
+
+				auto tok = doc["FcmToken"].get_utf8().value;
+				if (tok.empty())
+					continue;
+				std::string tokenStr(tok.data(), tok.size());
+				if (seenTokens.insert(tokenStr).second)
+					tokens.push_back(std::move(tokenStr));
+			}
+		}
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception GetPushTokensForEmails: %s\n", e.what());
+	}
+	catch (...)
+	{
+		printf("exception GetPushTokensForEmails\n");
 	}
 	return tokens;
 }

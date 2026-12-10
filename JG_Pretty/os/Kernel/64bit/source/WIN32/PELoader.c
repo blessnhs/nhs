@@ -106,37 +106,79 @@ BOOL Win32_PopQueueMsg(WIN32_PROCESS* pProc, W32_MSG* outMsg)
 // ============================================================================
 // PE64 Export Directory Lookup (for external .dll loading)
 // ============================================================================
+static BOOL pe_rva_range(DWORD rva, QWORD bytes, DWORD imageSize)
+{
+    return (QWORD)rva <= imageSize && bytes <= (QWORD)imageSize - rva;
+}
+
+static IMAGE_EXPORT_DIRECTORY* pe_get_export_directory(BYTE* imageBase, DWORD imageSize)
+{
+    if (!imageBase || imageSize < sizeof(IMAGE_DOS_HEADER)) return NULL;
+    IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)imageBase;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0 ||
+        !pe_rva_range((DWORD)dos->e_lfanew, sizeof(IMAGE_NT_HEADERS64), imageSize))
+        return NULL;
+
+    IMAGE_NT_HEADERS64* nt = (IMAGE_NT_HEADERS64*)(imageBase + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE ||
+        nt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
+        nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+        return NULL;
+
+    IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+    if (!dir.VirtualAddress || dir.Size < sizeof(IMAGE_EXPORT_DIRECTORY) ||
+        !pe_rva_range(dir.VirtualAddress, sizeof(IMAGE_EXPORT_DIRECTORY), imageSize))
+        return NULL;
+    return (IMAGE_EXPORT_DIRECTORY*)(imageBase + dir.VirtualAddress);
+}
+
+static void* pe_export_at_index(BYTE* imageBase, DWORD imageSize,
+                                IMAGE_EXPORT_DIRECTORY* exp, DWORD index)
+{
+    if (!exp || index >= exp->NumberOfFunctions ||
+        !pe_rva_range(exp->AddressOfFunctions,
+                      (QWORD)exp->NumberOfFunctions * sizeof(DWORD), imageSize))
+        return NULL;
+
+    DWORD rva = ((DWORD*)(imageBase + exp->AddressOfFunctions))[index];
+    if (!rva || !pe_rva_range(rva, 1, imageSize)) return NULL;
+
+    // Forwarded exports need API-set/module forwarding support, not a raw RVA.
+    IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)imageBase;
+    IMAGE_NT_HEADERS64* nt = (IMAGE_NT_HEADERS64*)(imageBase + dos->e_lfanew);
+    IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+    if ((QWORD)rva >= dir.VirtualAddress &&
+        (QWORD)rva < (QWORD)dir.VirtualAddress + dir.Size)
+        return NULL;
+    return imageBase + rva;
+}
+
+void* Win32_LookupPEExportOrdinal(BYTE* imageBase, DWORD imageSize, DWORD ordinal)
+{
+    IMAGE_EXPORT_DIRECTORY* exp = pe_get_export_directory(imageBase, imageSize);
+    if (!exp || ordinal < exp->Base) return NULL;
+    return pe_export_at_index(imageBase, imageSize, exp, ordinal - exp->Base);
+}
+
 void* Win32_LookupPEExport(BYTE* imageBase, DWORD imageSize, const char* szFuncName)
 {
-    if (!imageBase || !szFuncName || imageSize < sizeof(IMAGE_DOS_HEADER))
-        return NULL;
-    IMAGE_DOS_HEADER* pDos = (IMAGE_DOS_HEADER*)imageBase;
-    if (pDos->e_magic != IMAGE_DOS_SIGNATURE) return NULL;
-    IMAGE_NT_HEADERS64* pNt = (IMAGE_NT_HEADERS64*)(imageBase + pDos->e_lfanew);
-    if (pNt->Signature != IMAGE_NT_SIGNATURE) return NULL;
-
-    IMAGE_DATA_DIRECTORY expDir = pNt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
-    if (expDir.VirtualAddress == 0 || expDir.VirtualAddress + sizeof(IMAGE_EXPORT_DIRECTORY) > imageSize)
+    if (!szFuncName) return NULL;
+    IMAGE_EXPORT_DIRECTORY* exp = pe_get_export_directory(imageBase, imageSize);
+    if (!exp ||
+        !pe_rva_range(exp->AddressOfNames,
+                      (QWORD)exp->NumberOfNames * sizeof(DWORD), imageSize) ||
+        !pe_rva_range(exp->AddressOfNameOrdinals,
+                      (QWORD)exp->NumberOfNames * sizeof(WORD), imageSize))
         return NULL;
 
-    IMAGE_EXPORT_DIRECTORY* pExp = (IMAGE_EXPORT_DIRECTORY*)(imageBase + expDir.VirtualAddress);
-    DWORD* pNames = (DWORD*)(imageBase + pExp->AddressOfNames);
-    WORD*  pOrds  = (WORD*)(imageBase + pExp->AddressOfNameOrdinals);
-    DWORD* pFuncs = (DWORD*)(imageBase + pExp->AddressOfFunctions);
-
-    DWORD i;
-    for (i = 0; i < pExp->NumberOfNames; i++)
+    DWORD* names = (DWORD*)(imageBase + exp->AddressOfNames);
+    WORD* ordinals = (WORD*)(imageBase + exp->AddressOfNameOrdinals);
+    for (DWORD i = 0; i < exp->NumberOfNames; i++)
     {
-        if (pNames[i] < imageSize)
-        {
-            const char* name = (const char*)(imageBase + pNames[i]);
-            if (strcmp(name, szFuncName) == 0)
-            {
-                WORD ord = pOrds[i];
-                if (ord < pExp->NumberOfFunctions && pFuncs[ord] < imageSize)
-                    return (void*)(imageBase + pFuncs[ord]);
-            }
-        }
+        if (!pe_rva_range(names[i], 1, imageSize)) continue;
+        const char* name = Win32_PEString(imageBase, imageSize, names[i]);
+        if (name && strcmp(name, szFuncName) == 0)
+            return pe_export_at_index(imageBase, imageSize, exp, ordinals[i]);
     }
     return NULL;
 }
@@ -295,9 +337,31 @@ static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
                     symbol = Win32_PEString(imageBase, sizeOfImage, import + sizeof(WORD));
                     if (!symbol) goto invalidImports;
                 }
-                void* fn = external && symbol ?
-                    Win32_LookupPEExport(external->imageBase, external->imageSize, symbol) : NULL;
+                void* fn = NULL;
+                if (external && external->imageBase)
+                    fn = symbol ?
+                        Win32_LookupPEExport(external->imageBase, external->imageSize, symbol) :
+                        Win32_LookupPEExportOrdinal(external->imageBase, external->imageSize, ordinal);
                 if (!fn) fn = Win32_ResolveImport(dll, symbol);
+                if (checkImports && pProc && Win32_IsMissingImport(fn))
+                {
+                    // Load app-local dependencies from the executable directory or D:/WinApps.
+                    W32_HMODULE hDll = Win32_LoadExternalDLL(pProc, dll);
+                    if (hDll)
+                    {
+                        for (int d = 0; d < WIN32_MAX_DLLS; d++)
+                        {
+                            WIN32_DLL_ENTRY* entry = &pProc->dlls[d];
+                            if (entry->used && (W32_HMODULE)entry->imageBase == hDll)
+                            {
+                                fn = symbol ?
+                                    Win32_LookupPEExport(entry->imageBase, entry->imageSize, symbol) :
+                                    Win32_LookupPEExportOrdinal(entry->imageBase, entry->imageSize, ordinal);
+                                break;
+                            }
+                        }
+                    }
+                }
                 if (checkImports && Win32_IsMissingImport(fn))
                 {
                     Win32_SetImportError(pProc, dll, symbol, ordinal);
@@ -327,22 +391,47 @@ W32_HMODULE Win32_LoadExternalDLL(WIN32_PROCESS* pProc, const char* szDllName)
 {
     if (!pProc || !szDllName || !szDllName[0]) return NULL;
 
+    // DLL identity is the case-insensitive basename, with .dll supplied for
+    // common LoadLibrary("name") calls that omit the suffix.
+    const char* moduleBase = szDllName;
+    for (const char* p = szDllName; *p; p++)
+        if (*p == '/' || *p == '\\') moduleBase = p + 1;
+    int moduleLen = (int)strlen(moduleBase);
+    if (moduleLen <= 0 || moduleLen >= 60) return NULL;
+    char moduleName[64];
+    MemCpy(moduleName, moduleBase, moduleLen + 1);
+    BOOL hasExtension = FALSE;
+    for (int c = moduleLen - 1; c >= 0; c--)
+    {
+        if (moduleName[c] == '.') { hasExtension = TRUE; break; }
+        if (moduleName[c] == '/' || moduleName[c] == '\\') break;
+    }
+    if (!hasExtension)
+    {
+        moduleName[moduleLen++] = '.';
+        moduleName[moduleLen++] = 'd';
+        moduleName[moduleLen++] = 'l';
+        moduleName[moduleLen++] = 'l';
+        moduleName[moduleLen] = '\0';
+    }
+
     // Already loaded?
     int i, freeSlot = -1;
     for (i = 0; i < WIN32_MAX_DLLS; i++)
     {
-        if (pProc->dlls[i].used && w32_stricmp(pProc->dlls[i].name, szDllName) == 0)
+        if (pProc->dlls[i].used && w32_stricmp(pProc->dlls[i].name, moduleName) == 0)
             return (W32_HMODULE)pProc->dlls[i].imageBase;
         if (!pProc->dlls[i].used && freeSlot < 0)
             freeSlot = i;
     }
     if (freeSlot < 0) return NULL;
 
-    // Try reading from exact path, curDir, or D:/WinApps/
-    char tryPaths[3][256];
+    // Search exact path first, then its .dll form, executable directory, and WinApps.
+    char tryPaths[4][256];
     SPrintf(tryPaths[0], "%s", szDllName);
-    SPrintf(tryPaths[1], "%s%s", pProc->curDir, szDllName);
-    SPrintf(tryPaths[2], "D:/WinApps/%s", szDllName);
+    SPrintf(tryPaths[1], "%s.dll", szDllName);
+    SPrintf(tryPaths[2], "%s%s", pProc->curDir, moduleName);
+    SPrintf(tryPaths[3], "D:/WinApps/%s", moduleName);
 
     const QWORD MAX_DLL_SIZE = 2ULL * 1024 * 1024;
     BYTE* pbFile = (BYTE*)AllocateMemory(MAX_DLL_SIZE);
@@ -350,7 +439,7 @@ W32_HMODULE Win32_LoadExternalDLL(WIN32_PROCESS* pProc, const char* szDllName)
 
     QWORD qwSize = 0;
     BOOL loaded = FALSE;
-    for (i = 0; i < 3; i++)
+    for (i = 0; i < 4; i++)
     {
         if (VFS_ReadFile(tryPaths[i], pbFile, MAX_DLL_SIZE, &qwSize) && qwSize > sizeof(IMAGE_DOS_HEADER))
         {
@@ -377,9 +466,9 @@ W32_HMODULE Win32_LoadExternalDLL(WIN32_PROCESS* pProc, const char* szDllName)
 
     WIN32_DLL_ENTRY* d = &pProc->dlls[freeSlot];
     d->used = TRUE;
-    int nlen = (int)strlen(szDllName);
+    int nlen = (int)strlen(moduleName);
     if (nlen >= (int)sizeof(d->name)) nlen = (int)sizeof(d->name) - 1;
-    MemCpy(d->name, szDllName, nlen);
+    MemCpy(d->name, moduleName, nlen);
     d->name[nlen] = '\0';
     d->imageBase = imgBase;
     d->rawAlloc  = rawAlloc;
