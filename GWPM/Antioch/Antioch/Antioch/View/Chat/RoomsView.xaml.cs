@@ -1,9 +1,9 @@
-﻿using Antioch.View.Chat;
+using Antioch.View.Chat;
 using MvvmHelpers;
 using System;
 using System.Collections.Generic;
 
-using Xamarin.Forms;
+using Microsoft.Maui.Controls;
 
 namespace Antioch
 {
@@ -24,7 +24,7 @@ namespace Antioch
             NetProcess.SendEnterRoom(id);
         }
 
-        void Handle_ItemSelected(object sender, Xamarin.Forms.SelectedItemChangedEventArgs e)
+        void Handle_ItemSelected(object sender, Microsoft.Maui.Controls.SelectedItemChangedEventArgs e)
         {
             //선택된 아이템을 Contact 타입으로 변환
             var contact = e.SelectedItem as RoomInfo;
@@ -89,6 +89,6 @@ namespace Antioch
 
     }
 
-  
+
 }
 

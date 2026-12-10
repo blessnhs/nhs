@@ -1,12 +1,12 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
 namespace Antioch.View
 {
@@ -32,13 +32,13 @@ namespace Antioch.View
 
             if (stream != null)
             {
-                if (Device.RuntimePlatform == Device.UWP)
+                if (DeviceInfo.Platform == DevicePlatform.WinUI)
                 {
                     Image1.Source = ImageSource.FromResource(path, Assembly.GetExecutingAssembly());
 
                     Image2.Source = "";
                 }
-                else 
+                else
                 {
                     Image1.Source = ImageSource.FromResource(path, Assembly.GetExecutingAssembly());
 

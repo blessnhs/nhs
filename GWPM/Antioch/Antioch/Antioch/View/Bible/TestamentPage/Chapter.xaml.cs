@@ -1,12 +1,12 @@
-﻿using Antioch.Util;
+using Antioch.Util;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
 namespace Antioch.TestamentPage
 {
@@ -16,14 +16,14 @@ namespace Antioch.TestamentPage
         void btn_Clicked(object sender, EventArgs e)
         {
             Button evtButton = sender as Button;
-            
+
             User.CacheData.Chapter = Convert.ToInt32(evtButton.Text);
 
             var grid = this.Parent as Grid;
 
             int MaxVerse = BibleInfo.GetVerseSize(User.CacheData.BibleName, User.CacheData.Chapter);
 
-            grid.Children.Add(new Verse(MaxVerse), 2, 0);
+            grid.Add(new Verse(MaxVerse), 2, 0);
 
             //parentPage.Children[2] = new Verse(MaxVerse);
 
@@ -42,18 +42,18 @@ namespace Antioch.TestamentPage
             {
                 Setters = {
                       new Setter { Property = Button.BackgroundColorProperty, Value = Color.FromHex ("#eee") },
-                      new Setter { Property = Button.TextColorProperty, Value = Color.Black },
-                      new Setter { Property = Button.BorderRadiusProperty, Value = 0 },
+                      new Setter { Property = Button.TextColorProperty, Value = Colors.Black },
+                      new Setter { Property = Button.CornerRadiusProperty, Value = 0 },
                       new Setter { Property = Button.FontSizeProperty, Value = 15 }
                 }
             };
-                     
+
             var controlGrid = new Grid { RowSpacing = 1, ColumnSpacing = 1 };
 
             controlGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
             controlGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
             controlGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
-            
+
             if (count == 0) count = 1;
             int RowCount = (count / 3);
             for (int i = 0; i < RowCount; i++)
@@ -66,10 +66,10 @@ namespace Antioch.TestamentPage
             //    Text = "0",
             //    HorizontalTextAlignment = TextAlignment.End,
             //    VerticalTextAlignment = TextAlignment.End,
-            //    TextColor = Color.White,
+            //    TextColor = Colors.White,
             //    FontSize = 15
             //};
-            //controlGrid.Children.Add(label, 0, 0);
+            //controlGrid.Add(label, 0, 0);
 
 
             //Grid.SetColumnSpan(label, 3);
@@ -86,7 +86,7 @@ namespace Antioch.TestamentPage
 
                 button.Clicked += btn_Clicked;
 
-                controlGrid.Children.Add(button, x, y);
+                controlGrid.Add(button, x, y);
             }
 
             stackLayout.Children.Add(controlGrid);

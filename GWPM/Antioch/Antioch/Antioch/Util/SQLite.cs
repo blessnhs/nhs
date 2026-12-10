@@ -1,4 +1,4 @@
-﻿using SQLite;
+using SQLite;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -6,9 +6,8 @@ using System.Linq;
 using System.Runtime.Serialization.Formatters.Binary;
 using System.Xml.Linq;
 using DependencyHelper;
-using Xamarin.Essentials;
-using Xamarin.Forms;
-using Xamarin.Forms.PlatformConfiguration;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.PlatformConfiguration;
 
 namespace Antioch
 {
@@ -115,9 +114,9 @@ namespace Antioch
             // Platform (Android)
             var platform = DeviceInfo.Platform;
 
-            if (platform == DevicePlatform.UWP)
+            if (platform == DevicePlatform.WinUI)
             {
-                return System.IO.Path.Combine(DependencyService.Get<FlatformPath>().GetPath(), "WBA.db");
+                return System.IO.Path.Combine(FileSystem.AppDataDirectory, "WBA.db");
             }
             else if (platform == DevicePlatform.Android)
             {

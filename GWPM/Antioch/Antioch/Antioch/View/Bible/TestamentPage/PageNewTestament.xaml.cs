@@ -1,12 +1,12 @@
-﻿using Antioch.TestamentPage;
+using Antioch.TestamentPage;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
 namespace Antioch
 {
@@ -17,10 +17,10 @@ namespace Antioch
 		{
             InitializeComponent();
 
-            main_grid.Children.Add(new BibleList(BibleSplite.NewTestament), 0, 0);
-            main_grid.Children.Add(new Chapter(1), 1, 0);
-            main_grid.Children.Add(new Verse(1), 2, 0);
-           
+            main_grid.Add(new BibleList(BibleSplite.NewTestament), 0, 0);
+            main_grid.Add(new Chapter(1), 1, 0);
+            main_grid.Add(new Verse(1), 2, 0);
+
         }
 	}
 }

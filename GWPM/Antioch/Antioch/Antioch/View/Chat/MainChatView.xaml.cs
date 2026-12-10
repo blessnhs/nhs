@@ -1,13 +1,12 @@
-﻿using Antioch.View;
+using Antioch.View;
 using Antioch.View.Chat;
-using Rg.Plugins.Popup.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-using Xamarin.Forms;
+using Microsoft.Maui.Controls;
 
 namespace Antioch
 {
@@ -48,10 +47,10 @@ namespace Antioch
             {
                 if (vm.Messages.Count > 0)
                 {
-                  
+
                         MessagesListView.ScrollTo(vm.Messages.Last(), ScrollToPosition.MakeVisible, false);
                 }
-              
+
             };
         }
 
@@ -67,7 +66,7 @@ namespace Antioch
                 vm.AddMessage(text, name,time, Message.type.Incoming);
             else
                 vm.AddMessage(text, name,time, Message.type.Outgoing);
-            
+
         }
 
         public void ScrollEnd()
@@ -101,18 +100,34 @@ namespace Antioch
 
         private async void Face_Clicked(object sender, EventArgs e)
         {
-            await PopupNavigation.Instance.PushAsync(new CameraPage());
+#if ANDROID
+            if (await Permissions.RequestAsync<Permissions.Camera>() != PermissionStatus.Granted ||
+                await Permissions.RequestAsync<Permissions.Microphone>() != PermissionStatus.Granted)
+                return;
+
+            await Navigation.PushModalAsync(new CameraPage());
+#else
+            await App.Current.Windows[0].Page.DisplayAlertAsync("Antioch", "Camera broadcasting is available on Android.", "OK");
+#endif
         }
 
         private async void Cam_Clicked(object sender, EventArgs e)
         {
-            await PopupNavigation.Instance.PushAsync(new QualityCam());
+#if ANDROID
+            if (await Permissions.RequestAsync<Permissions.Camera>() != PermissionStatus.Granted ||
+                await Permissions.RequestAsync<Permissions.Microphone>() != PermissionStatus.Granted)
+                return;
+
+            await Navigation.PushModalAsync(new QualityCam());
+#else
+            await App.Current.Windows[0].Page.DisplayAlertAsync("Antioch", "Camera broadcasting is available on Android.", "OK");
+#endif
         }
         private async void List_Clicked(object sender, EventArgs e)
         {
             var page = new ChatUserList(UserList);
 
-            await PopupNavigation.Instance.PushAsync(page);
+            await Navigation.PushModalAsync(page);
 
             return;
 
@@ -121,7 +136,7 @@ namespace Antioch
             //{
             //    WidthRequest = App.Current.MainPage.Width / 3,
             //    HeightRequest = App.Current.MainPage.Height,
-            //    BackgroundColor = Color.White,
+            //    BackgroundColor = Colors.White,
             //    HorizontalOptions = LayoutOptions.End,
             //    VerticalOptions = LayoutOptions.CenterAndExpand
 
@@ -131,7 +146,7 @@ namespace Antioch
             //    var DataTemplate = new DataTemplate(() =>
             //    {
             //        var grid = new Grid();
-            //        var nameLabel = new Label { FontAttributes = FontAttributes.Bold ,TextColor = Color.Black};
+            //        var nameLabel = new Label { FontAttributes = FontAttributes.Bold ,TextColor = Colors.Black};
             //        var ageLabel = new Label();
             //        var locationLabel = new Label { HorizontalTextAlignment = TextAlignment.End };
 
@@ -140,8 +155,8 @@ namespace Antioch
             //       // locationLabel.SetBinding(Label.TextProperty, "Location");
 
             //        grid.Children.Add(nameLabel);
-            //       // grid.Children.Add(ageLabel, 1, 0);
-            //      //  grid.Children.Add(locationLabel, 2, 0);
+            //       // grid.Add(ageLabel, 1, 0);
+            //      //  grid.Add(locationLabel, 2, 0);
 
             //        return new ViewCell { View = grid };
             //    });
@@ -159,8 +174,8 @@ namespace Antioch
             ////close button
             //{
             //    var closebutton = new Button();
-            //    closebutton.BackgroundColor = Color.White;
-            //    closebutton.TextColor = Color.Black;
+            //    closebutton.BackgroundColor = Colors.White;
+            //    closebutton.TextColor = Colors.Black;
             //    closebutton.Text = "Close";
             //    closebutton.Clicked += async (s, args) => await App.Current.MainPage.Navigation.PopModalAsync();
             //    layout.Children.Add(closebutton);
@@ -169,14 +184,14 @@ namespace Antioch
 
 
 
-            
+
             //await App.Current.MainPage.Navigation.PushModalAsync(
             //    new ContentPage
             //    {
             //        BackgroundColor = Color.Transparent,
             //        Content = layout,
             //    });
-            
+
 
             //     var cameraPage = new CameraPage();
             //    Application.Current.MainPage.Navigation.PushModalAsync(cameraPage);

@@ -1,5 +1,5 @@
-﻿<?xml version="1.0" encoding="UTF-8"?>
-<ContentView xmlns="http://xamarin.com/schemas/2014/forms" 
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="Antioch.View.LobbyView">
   <ContentView.Content>
@@ -18,8 +18,8 @@
                 <ColumnDefinition Width="3*" />
             </Grid.ColumnDefinitions>
 
-            
-            
+
+
             <Frame BorderColor="Gray" Grid.Row="0" Grid.Column="0" BackgroundColor="#D77186">
                 <StackLayout x:Name="Notice">
                     <Label  x:Name="Noti" Text=" Noti"   TextColor="White" FontSize="Large" FontAttributes="Bold" />
@@ -27,12 +27,12 @@
                     <StackLayout.GestureRecognizers>
                         <TapGestureRecognizer Tapped="OnTapped"/>
                     </StackLayout.GestureRecognizers>
-                 
+
 
                 </StackLayout>
             </Frame>
-            
-            
+
+
 
             <Frame BorderColor="Gray" Grid.Row="0" Grid.Column="1" BackgroundColor="#61A2DA">
                 <StackLayout x:Name="Bulletin">

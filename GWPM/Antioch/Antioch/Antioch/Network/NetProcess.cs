@@ -1,12 +1,11 @@
-﻿using Google.Protobuf;
+using Google.Protobuf;
 using System;
 using System.IO;
-using Xamarin.Essentials;
 using System.Text;
 using System.Net;
 using System.Threading;
 using System.Collections.Concurrent;
-using Xamarin.Forms;
+using Microsoft.Maui.Controls;
 using System.Linq;
 using Antioch.View;
 using static Antioch.MainChatView;
@@ -94,7 +93,7 @@ namespace Antioch
 
                                 double myversion;
                                 if(double.TryParse(currentVersion,out myversion) == false)
-                                { 
+                                {
                                 }
 
                                 const Double Eps = 0.000000000000001;
@@ -257,7 +256,7 @@ namespace Antioch
                             {
                                 ENTER_ROOM_RES res = new ENTER_ROOM_RES();
                                 res = ENTER_ROOM_RES.Parser.ParseFrom(data.Data);
-                                
+
                                 if (res.VarCode != ErrorCode.DuplicateEnterRoom && res.VarCode != ErrorCode.Success)
                                     break;
 
@@ -289,7 +288,7 @@ namespace Antioch
 
                                                 chatview.ScrollEnd();
                                             }
-                                            else  //이미 존재하는 방이면 해당 방에 넣는다. 
+                                            else  //이미 존재하는 방이면 해당 방에 넣는다.
                                             {
                                                 mainpage.LoadView(outivew);
                                                 outivew.ScrollEnd();

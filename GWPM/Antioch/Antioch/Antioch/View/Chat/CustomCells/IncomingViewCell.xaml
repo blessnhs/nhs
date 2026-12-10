@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<ViewCell xmlns="http://xamarin.com/schemas/2014/forms"
+<ViewCell xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="Antioch.IncomingViewCell"
             >
@@ -24,7 +24,7 @@
                 VerticalOptions="Center" Source="{Binding ProfileUrl}"/>-->
         <Frame Grid.Row="1"   HorizontalOptions="Start" VerticalOptions="Center" BackgroundColor="#03A9F4">
 			<Frame.HasShadow>
-                <OnPlatform x:TypeArguments="x:Boolean" iOS="false" Android="true"/>
+                <OnPlatform x:TypeArguments="x:Boolean" Default="False"><On Platform="Android" Value="True" /></OnPlatform>
 			</Frame.HasShadow>
 			<StackLayout>
 				<Image IsVisible="{Binding HasAttachement}" HeightRequest="175" WidthRequest="175" Source="{Binding AttachementUrl}" />

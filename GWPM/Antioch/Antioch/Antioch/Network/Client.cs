@@ -1,10 +1,10 @@
-﻿using Antioch.Network;
+using Antioch.Network;
 using System;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
-using Xamarin.Forms;
+using Microsoft.Maui.Controls;
 
 
 namespace Antioch
@@ -360,7 +360,7 @@ namespace Antioch
 
                     TempBuffer = null;
                 }
-            } 
+            }
 
             return true;
         }

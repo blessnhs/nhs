@@ -1,10 +1,10 @@
-﻿using Antioch.View.Chat.CustomCells;
+using Antioch.View.Chat.CustomCells;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Xamarin.Forms;
+using Microsoft.Maui.Controls;
 
 namespace Antioch
 {
@@ -39,7 +39,7 @@ namespace Antioch
 
 
             return null;
-           
+
         }
 
         private readonly DataTemplate incomingDataTemplate;

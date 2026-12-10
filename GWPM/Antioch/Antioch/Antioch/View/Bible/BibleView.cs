@@ -1,9 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
-using Xamarin.Essentials;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 using Antioch.Util;
 
 namespace Antioch
@@ -24,13 +23,13 @@ namespace Antioch
                         switch (data.Color)
                         {
                             case "빨강":
-                                labelText.BackgroundColor = Color.Red;
+                                labelText.BackgroundColor = Colors.Red;
                                 break;
                             case "노랑":
-                                labelText.BackgroundColor = Color.Yellow;
+                                labelText.BackgroundColor = Colors.Yellow;
                                 break;
                             case "녹색":
-                                labelText.BackgroundColor = Color.Green;
+                                labelText.BackgroundColor = Colors.Green;
                                 break;
                         }
                     }
@@ -46,7 +45,7 @@ namespace Antioch
         public void DrawMainText(StackLayout MainLayout, BibleType type = BibleType.KRV)
 #endif
         {
-            //db에 밑줄 저장 데이터가 있는지 로딩한다. 
+            //db에 밑줄 저장 데이터가 있는지 로딩한다.
             var list = SQLLiteDB.ReadUnderlining();
 
             MainTextLabel.Clear();
@@ -63,8 +62,8 @@ namespace Antioch
 
                 string TextEnglish = BibleInfo.GetContextText(BibleType.KJV, User.CacheData.BibleName, User.CacheData.Chapter, i);
 
-                var Label = new Label { Text = Text, FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Xamarin.Forms.Color.FromRgb(0, 0, 0) };
-                var LabelEnglish = new Label { Text = TextEnglish, FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Xamarin.Forms.Color.FromRgb(0, 0, 0) };
+                var Label = new Label { Text = Text, FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0) };
+                var LabelEnglish = new Label { Text = TextEnglish, FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0) };
 
                 //SQL DB에 저장되어 있는 데이터가 존재하면 해당 색으로 배경을 변경한다.
                 CheckUnderLine(list, Label,i);
@@ -104,7 +103,7 @@ namespace Antioch
                     //                    if (Dic._dictionary.TryGetValue(sub1, out outstr) == true)
                     //                    {
                     //                        help[sub1] = outstr;
-                                        
+
                     //                    }
                     //                    else
                     //                    {
@@ -164,19 +163,19 @@ namespace Antioch
                         switch (action)
                         {
                             case "red":
-                                labelText.BackgroundColor = Color.Red;
+                                labelText.BackgroundColor = Colors.Red;
                                 SQLLiteDB.InsertUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "빨강");
                                 break;
                             case "yellow":
-                                labelText.BackgroundColor = Color.Yellow;
+                                labelText.BackgroundColor = Colors.Yellow;
                                 SQLLiteDB.InsertUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "노랑");
                                 break;
                             case "blue":
-                                labelText.BackgroundColor = Color.Green;
+                                labelText.BackgroundColor = Colors.Green;
                                 SQLLiteDB.InsertUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "파랑");
                                 break;
                             case "cancel":
-                                labelText.BackgroundColor = Color.White;
+                                labelText.BackgroundColor = Colors.White;
                                 SQLLiteDB.DeleteUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "");
                                 break;
                         }
@@ -194,27 +193,27 @@ namespace Antioch
 
                 if(User.CacheData.EnalbeKJV == true)
                     TextLayout.Children.Add(LabelEnglish);
-                
+
             }
 
 
-            var LabelEndLine0 = new Label { Text = "", FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Xamarin.Forms.Color.FromRgb(0, 0, 0), HorizontalTextAlignment = TextAlignment.Center };
+            var LabelEndLine0 = new Label { Text = "", FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0), HorizontalTextAlignment = TextAlignment.Center };
             TextLayout.Children.Add(LabelEndLine0);
 
-            var LabelEndLine1 = new Label { Text = "성경전서 개역한글판의 저작권은", FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Xamarin.Forms.Color.FromRgb(0, 0, 0), HorizontalTextAlignment = TextAlignment.Center };
+            var LabelEndLine1 = new Label { Text = "성경전서 개역한글판의 저작권은", FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0), HorizontalTextAlignment = TextAlignment.Center };
             TextLayout.Children.Add(LabelEndLine1);
 
-            var LabelEndLine2 = new Label { Text = "( 재 ) 대한성서공회에 있습니다", FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Xamarin.Forms.Color.FromRgb(0, 0, 0), HorizontalTextAlignment = TextAlignment.Center };
+            var LabelEndLine2 = new Label { Text = "( 재 ) 대한성서공회에 있습니다", FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0), HorizontalTextAlignment = TextAlignment.Center };
             TextLayout.Children.Add(LabelEndLine2);
 
-            var LabelEndLine3 = new Label { Text = "", FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Xamarin.Forms.Color.FromRgb(0, 0, 0) };
+            var LabelEndLine3 = new Label { Text = "", FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0) };
             TextLayout.Children.Add(LabelEndLine3);
 
 
             MainLayout.Children.Add(TextLayout);
 
         }
- 
+
         //선택한 절로 이동하기
         private void GotoFocusLabel(ScrollView scrollView,int Verse)
         {
@@ -240,10 +239,10 @@ namespace Antioch
 #endif
             MainLayout.Children.Clear();
             DrawMainText(MainLayout);
-     
+
             SQLLiteDB.Upsert(User.CacheData);
- 
-            GotoFocusLabel(scrollView, User.CacheData.Verse);        
+
+            GotoFocusLabel(scrollView, User.CacheData.Verse);
         }
 
         public BibleView()
@@ -298,7 +297,7 @@ namespace Antioch
             }
             else
             {
-                //다음 성경 
+                //다음 성경
                string NextBible = User.CacheData.BibleName;
                int currentPos = 0;
                foreach( var bible in BibleInfo.List)
@@ -324,7 +323,7 @@ namespace Antioch
         {
             int CurrentMaxChapter = BibleInfo.GetChapterSize(User.CacheData.BibleName);
 
-            //최소 1장보다 커야한다. 
+            //최소 1장보다 커야한다.
             if (User.CacheData.Chapter - 1 < 0)
             {
                 User.CacheData.Chapter -= 1;
@@ -333,7 +332,7 @@ namespace Antioch
             }
             else
             {
-                //다음 성경 
+                //다음 성경
                 string NextBible = User.CacheData.BibleName;
                 int currentPos = 0;
                 foreach (var bible in BibleInfo.List)

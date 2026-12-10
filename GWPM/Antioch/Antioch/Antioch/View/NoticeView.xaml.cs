@@ -1,13 +1,12 @@
-﻿using Antioch.Util;
+using Antioch.Util;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Xamarin.Essentials;
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
 namespace Antioch.View
 {
@@ -20,7 +19,7 @@ namespace Antioch.View
         public int end_chapter;
     }
 
-  
+
 
     [XamlCompilation(XamlCompilationOptions.Compile)]
     public partial class NoticeView : ContentView
@@ -71,7 +70,7 @@ namespace Antioch.View
             }
             else
             {
-                //다음 성경 
+                //다음 성경
                 string NextBible = BibleName;
                 int currentPos = 0;
                 foreach (var bible in BibleInfo.List)
@@ -172,7 +171,7 @@ namespace Antioch.View
             {
                 var labelText = s as Label;
 
-                Device.OpenUri(new Uri("http://www.antiochi.net/jubo.pdf"));
+                Launcher.Default.OpenAsync(new Uri("http://www.antiochi.net/jubo.pdf"));
             };
 
             label_jubo.GestureRecognizers.Add(forgetPassword_tap);
@@ -285,7 +284,7 @@ namespace Antioch.View
                     string Text = week[i] + " " + info.begin_bibleName + " " + info.begin_chapter.ToString() + " 장" + "~ " + info.end_bibleName + " " + info.end_chapter.ToString() + " 장";
 
 #endif
-                    //한장씩 읽을때는 end_bibleName 없으므로 시작 만 출력해준다. 
+                    //한장씩 읽을때는 end_bibleName 없으므로 시작 만 출력해준다.
                     if (info.end_bibleName == "")
                     {
 #if GLOBAL
@@ -305,7 +304,7 @@ namespace Antioch.View
                         dayofPos = 6;
 
                     if (dayofPos == i)
-                        weekLabel[i].TextColor = Color.Red;
+                        weekLabel[i].TextColor = Colors.Red;
 
                     ShareTimeTable += Text += "\n";
 
@@ -375,15 +374,15 @@ namespace Antioch.View
 #else
                         var text = data.BibleName + " " + data.Chapter + " 장" + " " + data.Verse + "절 \n" + line;
 #endif
-                        var labelText = new Label { Text = text, LineBreakMode = LineBreakMode.WordWrap, TextColor = Xamarin.Forms.Color.FromRgb(0, 0, 0) };
+                        var labelText = new Label { Text = text, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0) };
 
                         var stackLayout = new StackLayout();
 
                         stackLayout.Children.Add(labelText);
-                        var frame = new Frame { BorderColor = Color.Black, Padding = new Thickness(3, 3, 3, 3) };
+                        var frame = new Frame { BorderColor = Colors.Black, Padding = new Thickness(3, 3, 3, 3) };
                         frame.Content = stackLayout;
 
-                        main_grid.Children.Add(frame, 0, startpos++);
+                        main_grid.Add(frame, 0, startpos++);
                         Grid.SetColumnSpan(frame, 2);
 
                     }

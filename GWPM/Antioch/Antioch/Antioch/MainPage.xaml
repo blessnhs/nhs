@@ -1,5 +1,5 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
-<ContentPage xmlns="http://xamarin.com/schemas/2014/forms"
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="Antioch.MainPage" BackgroundColor="White">
 
@@ -24,7 +24,7 @@
             <Grid Grid.Column="2" BackgroundColor="White" Grid.ColumnSpan="1">
                 <StackLayout Orientation="Horizontal" HorizontalOptions="End" Padding="0,0,0,0">
 
-                    <ImageButton x:Name="ico_mail" 
+                    <ImageButton x:Name="ico_mail"
                     BackgroundColor="Transparent"
                     WidthRequest="40"
                     HeightRequest="40"
@@ -35,17 +35,17 @@
                     </ImageButton>
 
 
-                    <ImageButton x:Name="ico_notify" 
+                    <ImageButton x:Name="ico_notify"
                     BackgroundColor="Transparent"
                     WidthRequest="40"
                     HeightRequest="40"
                     FlexLayout.AlignSelf="Center"
                     FlexLayout.Grow="1"
                     Clicked="ico_alarm_clicked"
-                    Aspect="AspectFit"> 
+                    Aspect="AspectFit">
                     </ImageButton>
 
-                    <ImageButton x:Name="ico_setting" 
+                    <ImageButton x:Name="ico_setting"
                     BackgroundColor="Transparent"
                     WidthRequest="40"
                     HeightRequest="40"
@@ -57,7 +57,7 @@
 
                 </StackLayout>
             </Grid>
-            
+
         </Grid>
 
         <!--second row-->

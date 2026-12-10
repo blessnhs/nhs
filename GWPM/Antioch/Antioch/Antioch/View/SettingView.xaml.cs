@@ -1,13 +1,12 @@
-﻿using Antioch.View.Chat.ViewModels;
+using Antioch.View.Chat.ViewModels;
 using DependencyHelper;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Xamarin.Essentials;
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
 namespace Antioch.View
 {
@@ -74,7 +73,7 @@ namespace Antioch.View
 
                     vm.BtnMessage = "Conncted";
                 });
-               
+
             }
 
             BindingContext = vm;
@@ -101,11 +100,11 @@ namespace Antioch.View
 
             if (Math.Abs(User.Version - myversion) > Eps)
             {
-                Xamarin.Essentials.Browser.OpenAsync("https://play.google.com/store/apps/details?id=antioch.kor.pkg");
+                Browser.OpenAsync("https://play.google.com/store/apps/details?id=antioch.kor.pkg");
                 return;
             }
         }
-        
+
         void OnToggledKJV(object sender, ToggledEventArgs e)
         {
 

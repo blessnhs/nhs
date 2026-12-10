@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -8,11 +8,9 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using MvvmHelpers;
-using Plugin.Geolocator;
-using Xamarin.Forms;
+using Microsoft.Maui.Controls;
 using System.Globalization;
 using Antioch.View;
-using Rg.Plugins.Popup.Services;
 
 namespace Antioch
 {
@@ -22,7 +20,7 @@ namespace Antioch
         public ObservableRangeCollection<Message> Messages { get; }
 
         public ObservableRangeCollection<ChatRoomUser> RoomUser { get; }
-        
+
 
         string outgoingText = string.Empty;
 
@@ -40,7 +38,7 @@ namespace Antioch
         public void AddMessage(string text,string name, Message.type type)
         {
             try
-            { 
+            {
                 var message = new Message
                 {
                     Text = text,
@@ -105,14 +103,14 @@ namespace Antioch
 
             SendCommand = new Command(() =>
             {
-                
+
             });
 
             ExitCommand = new Command(() =>
             {
-            
+
                 var mainpage = (MainPage)Application.Current.MainPage;
-                
+
                 NetProcess.SendLeaveRoom(User.CurrentChatViewNumber);
             });
 
@@ -120,7 +118,10 @@ namespace Antioch
             {
                 try
                 {
-                    var local = await CrossGeolocator.Current.GetPositionAsync();
+                    var local = await Geolocation.Default.GetLocationAsync(new GeolocationRequest(GeolocationAccuracy.Medium));
+                    if (local == null)
+                        return;
+
                     var map = $"https://maps.googleapis.com/maps/api/staticmap?center={local.Latitude.ToString(CultureInfo.InvariantCulture)},{local.Longitude.ToString(CultureInfo.InvariantCulture)}&zoom=17&size=400x400&maptype=street&markers=color:red%7Clabel:%7C{local.Latitude.ToString(CultureInfo.InvariantCulture)},{local.Longitude.ToString(CultureInfo.InvariantCulture)}&key=";
 
                     var message = new Message
@@ -142,5 +143,5 @@ namespace Antioch
         }
 
     }
-    
+
 }

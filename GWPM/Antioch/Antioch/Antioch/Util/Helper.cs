@@ -1,8 +1,8 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Text;
-using Xamarin.Forms;
+using Microsoft.Maui.Controls;
 
 namespace Antioch
 {
@@ -17,7 +17,7 @@ namespace Antioch
 
     static class Helper
     {
-       
+
         public static byte[] ToByteString(this string inStr, bool in64String = false)
         {
             if (string.IsNullOrEmpty(inStr) == true)
@@ -67,7 +67,7 @@ namespace Antioch
             var children = grid.Children.ToList();
             foreach (var child in children)
             {
-                int row = Grid.GetRow(child);
+                int row = grid.GetRow(child);
                 if (row >= pos)
                 {
                     grid.Children.Remove(child);

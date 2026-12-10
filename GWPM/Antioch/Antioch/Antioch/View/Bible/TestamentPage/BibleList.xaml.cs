@@ -1,4 +1,4 @@
-﻿using Antioch.Util;
+using Antioch.Util;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -8,9 +8,9 @@ using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 
-using Xamarin.Forms;
-using Xamarin.Forms.Internals;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Xaml;
 
 namespace Antioch.TestamentPage
 {
@@ -24,19 +24,19 @@ namespace Antioch.TestamentPage
     [XamlCompilation(XamlCompilationOptions.Compile)]
     public partial class BibleList : ContentView
     {
-       
-        void Handle_ItemSelected(object sender, Xamarin.Forms.SelectedItemChangedEventArgs e)
+
+        void Handle_ItemSelected(object sender, Microsoft.Maui.Controls.SelectedItemChangedEventArgs e)
         {
             //선택된 아이템을 Contact 타입으로 변환
             var contact = e.SelectedItem as BibleTableInfo;
 
             User.CacheData.BibleName = contact.Name;
-       
+
             var grid = this.Parent as Grid;
 
             int MaxChapterSize = BibleInfo.GetChapterSize(contact.Name);
 
-            grid.Children.Add(new Chapter(MaxChapterSize), 1, 0);
+            grid.Add(new Chapter(MaxChapterSize), 1, 0);
 
             //parentPage.Children[1] = new Chapter(MaxChapterSize);
 

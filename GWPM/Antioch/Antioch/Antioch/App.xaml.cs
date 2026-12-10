@@ -1,10 +1,10 @@
-﻿#define GLOBAL
+#define GLOBAL
 
 
 using System;
 using System.Threading.Tasks;
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
 
 namespace Antioch
@@ -13,13 +13,17 @@ namespace Antioch
     {
         public App()
         {
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
             InitializeComponent();
 
+            SQLitePCL.Batteries_V2.Init();
             SQLLiteDB.LoadCacheData();
 
-            MainPage = new MainPage();
+
         }
 
+
+        protected override Window CreateWindow(IActivationState activationState) => new Window(new MainPage());
 
         protected override void OnStart()
         {

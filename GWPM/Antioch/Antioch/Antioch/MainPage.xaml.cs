@@ -1,4 +1,4 @@
-﻿using Antioch.Util;
+using Antioch.Util;
 using Antioch.View;
 using DependencyHelper;
 using System;
@@ -10,13 +10,13 @@ using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Xamarin.Forms;
+using Microsoft.Maui.Controls;
 
 
 
 /*mvvm sample
 
-It is important you learn about MVVM pattern and how to perform the data binding. You can see this link: https://docs.microsoft.com/en-us/xamarin/xamarin-forms/xaml/xaml-basics/data-bindings-to-mvvm.
+It is important you learn about MVVM pattern and how to perform the data binding. You can see this link: https://docs.microsoft.com/en-us/xamarin/Microsoft.Maui.Controls/xaml/xaml-basics/data-bindings-to-mvvm.
 
 Basically, you can do this:
 
@@ -79,7 +79,7 @@ namespace Antioch
             InitializeComponent();
 
             LoadResourceData();
-            if (Device.RuntimePlatform == Device.UWP)
+            if (DeviceInfo.Platform == DevicePlatform.WinUI)
             {
                 ico_mail.Source = ImageSource.FromResource("Antioch.Resource.Image.Mail.png", Assembly.GetExecutingAssembly());
                 symbol_image.Source = ImageSource.FromResource("Antioch.Resource.Image.symbol.png", Assembly.GetExecutingAssembly());
@@ -94,13 +94,9 @@ namespace Antioch
                 ico_setting.Source = ImageSource.FromResource("Antioch.Resource.Image.IcoSetting.png", Assembly.GetExecutingAssembly());
             }
 
-            symbol_image.GestureRecognizers.Add(new TapGestureRecognizer
-            {
-                TappedCallback = (v, o) => {
-                    LoadView(lobby);
-                },
-                NumberOfTapsRequired = 1
-            }); 
+            var homeGesture = new TapGestureRecognizer { NumberOfTapsRequired = 1 };
+            homeGesture.Tapped += (_, _) => LoadView(lobby);
+            symbol_image.GestureRecognizers.Add(homeGesture);
 
             ContentViews.Children.Add(lobby);
 
@@ -117,10 +113,10 @@ namespace Antioch
                         if (User.OnceUpdate == false)
                         {
                         //    User.OnceUpdate = true;
-                        //    Xamarin.Essentials.Browser.OpenAsync("https://play.google.com/store/apps/details?id=antioch.kor.pkg");
+                        //    Browser.OpenAsync("https://play.google.com/store/apps/details?id=antioch.kor.pkg");
                         }
                     }
-                   
+
                 });
                 return false; // runs again, or false to stop
             });
@@ -144,7 +140,7 @@ namespace Antioch
 
                         }catch(Exception e)
                         {
-                            
+
                         }
                     }
                 });
@@ -157,11 +153,11 @@ namespace Antioch
             return true;
         }
 
-        public Xamarin.Forms.View CurrentView()
+        public Microsoft.Maui.Controls.View CurrentView()
         {
             foreach(var content in ContentViews.Children)
             {
-                return content;
+                return content as Microsoft.Maui.Controls.View;
             }
 
             return null;
@@ -169,7 +165,7 @@ namespace Antioch
 
         public bool LoadLobby()
         {
-           
+
 
             LoadView(lobby);
             return true;
@@ -204,7 +200,7 @@ namespace Antioch
         }
 
         void OnTapped(object sender, EventArgs e)
-        { 
+        {
         }
 
          public void LoadView(ContentView _view)
@@ -212,7 +208,7 @@ namespace Antioch
             ContentViews.Children.Clear();
             ContentViews.Children.Add(_view);
         }
-   
+
 
         private void LoadNoticeData()
         {

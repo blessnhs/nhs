@@ -1,13 +1,11 @@
-﻿using Rg.Plugins.Popup.Extensions;
-using Rg.Plugins.Popup.Pages;
 
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
 namespace Antioch.View
 {
     [XamlCompilation(XamlCompilationOptions.Compile)]
-    public partial class Confirm : PopupPage
+    public partial class Confirm : ContentPage
     {
     private    Confirm(string message)
         {
@@ -35,12 +33,12 @@ namespace Antioch.View
 
         void OnYesClicked(object sender, System.EventArgs e)
         {
-            Navigation.PopAllPopupAsync();
+            Navigation.PopModalAsync();
         }
 
         void OnNoClicked(object sender, System.EventArgs e)
         {
-             Navigation.PopAllPopupAsync();
+             Navigation.PopModalAsync();
         }
     }
 }

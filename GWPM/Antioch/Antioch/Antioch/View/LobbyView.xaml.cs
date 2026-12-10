@@ -1,13 +1,12 @@
-﻿using DependencyHelper;
+using DependencyHelper;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
-using Xamarin.Essentials;
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
 namespace Antioch.View
 {
@@ -38,7 +37,7 @@ namespace Antioch.View
         public LobbyView()
         {
             InitializeComponent();
-            if (Device.RuntimePlatform == Device.UWP)
+            if (DeviceInfo.Platform == DevicePlatform.WinUI)
             {
                 banner_image.Source = ImageSource.FromResource("Antioch.Resource.Image.banner.png", Assembly.GetExecutingAssembly());
             }
@@ -48,7 +47,7 @@ namespace Antioch.View
             }
 
 #if GLOBAL
- 
+
 #else
             Noti.Text = "공지";
             Bull.Text = "주보";
@@ -83,10 +82,10 @@ namespace Antioch.View
                         LoadView(new NoticeView());
                         break;
                     case "Bulletin":
-                        Device.OpenUri(new Uri("http://www.antiochi.net/jubo.pdf"));
+                        Launcher.Default.OpenAsync(new Uri("http://www.antiochi.net/jubo.pdf"));
                         break;
                     case "Sermon":
-                        Device.OpenUri(new Uri("http://www.antiochi.net"));
+                        Launcher.Default.OpenAsync(new Uri("http://www.antiochi.net"));
                         break;
                     case "Community":
                         break;
@@ -115,9 +114,9 @@ namespace Antioch.View
                             {
 #if GLOBAL
                                 if (Device.RuntimePlatform == Device.Android)
-                                    DependencyService.Get<Toast>().Show("need to log in");
+                                    DependencyService.Get<Toast>()?.Show("need to log in");
 #else
-                                DependencyService.Get<Toast>().Show("로그인해야 합니다");
+                                DependencyService.Get<Toast>()?.Show("로그인해야 합니다");
 #endif
                                 var mainpage = (MainPage)Application.Current.MainPage;
 
@@ -155,7 +154,7 @@ namespace Antioch.View
                         LoadView(new BibleView());
                         break;
                     case "HomePage":
-                        Device.OpenUri(new Uri("http://www.antiochi.net"));
+                        Launcher.Default.OpenAsync(new Uri("http://www.antiochi.net"));
                         break;
 
                     case "Evangelize":

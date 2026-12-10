@@ -1,4 +1,4 @@
-﻿using Antioch.View.Chat.Model;
+using Antioch.View.Chat.Model;
 using Antioch.View.Chat.ViewModels;
 using MvvmHelpers;
 using System;
@@ -7,12 +7,12 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
 namespace Antioch.View
 {
- 
+
 
     [XamlCompilation(XamlCompilationOptions.Compile)]
     public partial class PrayView : ContentView
@@ -24,7 +24,7 @@ namespace Antioch.View
             BindingContext = new PrayViewModel();
         }
 
-        void Handle_ItemSelected(object sender, Xamarin.Forms.SelectedItemChangedEventArgs e)
+        void Handle_ItemSelected(object sender, Microsoft.Maui.Controls.SelectedItemChangedEventArgs e)
         {
             var mainpage = (MainPage)Application.Current.MainPage;
 
@@ -36,7 +36,7 @@ namespace Antioch.View
 
         void Entry_TextChanged(object sender, TextChangedEventArgs e)
         {
-           
+
         }
 
         public void LoadPrayList(PRAY_MESSAGE_RES res)

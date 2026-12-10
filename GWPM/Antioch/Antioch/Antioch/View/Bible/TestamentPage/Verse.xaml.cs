@@ -1,12 +1,12 @@
-﻿using Antioch.View;
+using Antioch.View;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
 namespace Antioch.TestamentPage
 {
@@ -42,8 +42,8 @@ namespace Antioch.TestamentPage
             {
                 Setters = {
                       new Setter { Property = Button.BackgroundColorProperty, Value = Color.FromHex ("#eee") },
-                      new Setter { Property = Button.TextColorProperty, Value = Color.Black },
-                      new Setter { Property = Button.BorderRadiusProperty, Value = 0 },
+                      new Setter { Property = Button.TextColorProperty, Value = Colors.Black },
+                      new Setter { Property = Button.CornerRadiusProperty, Value = 0 },
                       new Setter { Property = Button.FontSizeProperty, Value = 15 }
                 }
             };
@@ -66,10 +66,10 @@ namespace Antioch.TestamentPage
             //    Text = "0",
             //    HorizontalTextAlignment = TextAlignment.End,
             //    VerticalTextAlignment = TextAlignment.End,
-            //    TextColor = Color.White,
+            //    TextColor = Colors.White,
             //    FontSize = 20
             //};
-            //controlGrid.Children.Add(label, 0, 0);
+            //controlGrid.Add(label, 0, 0);
 
 
             //Grid.SetColumnSpan(label, 3);
@@ -86,7 +86,7 @@ namespace Antioch.TestamentPage
 
                 button.Clicked += btn_Clicked;
 
-                controlGrid.Children.Add(button, x, y);
+                controlGrid.Add(button, x, y);
             }
 
             stackLayout.Children.Add(controlGrid);

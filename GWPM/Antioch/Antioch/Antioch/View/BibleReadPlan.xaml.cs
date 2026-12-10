@@ -1,12 +1,12 @@
-﻿using Antioch.Util;
+using Antioch.Util;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
 namespace Antioch.View
 {
@@ -71,13 +71,13 @@ namespace Antioch.View
                 if (search != null)
                 {
                     listView.SelectedItem = search;
-                    listView.TabIndex = search.Id;
+
                 }
 
                 StartTime.Date = plan.StartTime;
 
 
-                ShowInfomation(StartTime.Date, plan.Count);
+                ShowInfomation(StartTime.Date.GetValueOrDefault(DateTime.Today), plan.Count);
             }
         }
 
@@ -164,14 +164,14 @@ namespace Antioch.View
                 bool answer = await App.Current.MainPage.DisplayAlert("info", SelBibleName + " from " + "each day " + CountText  , "yes", "no");
                 if (answer == true)
                 {
-                    SQLLiteDB.InsertBibleReadPlan(StartTime.Date, SelBibleName, Count, Chapter_Start);
+                    SQLLiteDB.InsertBibleReadPlan(StartTime.Date.GetValueOrDefault(DateTime.Today), SelBibleName, Count, Chapter_Start);
 
-                    ShowInfomation(StartTime.Date, Count);
+                    ShowInfomation(StartTime.Date.GetValueOrDefault(DateTime.Today), Count);
                 }
 
             }
         }
-        void Handle_ItemSelected(object sender, Xamarin.Forms.SelectedItemChangedEventArgs e)
+        void Handle_ItemSelected(object sender, Microsoft.Maui.Controls.SelectedItemChangedEventArgs e)
         {
             //선택된 아이템을 Contact 타입으로 변환
             var contact = e.SelectedItem as BibleTableInfo;

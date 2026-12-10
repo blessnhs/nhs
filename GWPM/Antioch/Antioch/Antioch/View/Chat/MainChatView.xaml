@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ContentView 
-		xmlns="http://xamarin.com/schemas/2014/forms" 
-		xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" 
-		x:Class="Antioch.MainChatView" 
-		xmlns:local="clr-namespace:Antioch;assembly=Antioch" 
+<ContentView
+		xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+		xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+		x:Class="Antioch.MainChatView"
+		xmlns:local="clr-namespace:Antioch;assembly=Antioch"
 		BindingContext="{x:Static local:ViewModelLocator.MainChatViewModel}">
     <ContentView.Resources>
         <ResourceDictionary>
@@ -22,7 +22,7 @@
             <ColumnDefinition Width="8*" />
             <ColumnDefinition Width="2*" />
         </Grid.ColumnDefinitions>
-        
+
         <!-- Entry and Send button in Row 1 -->
         <StackLayout Padding="0,0,0,0"  Orientation="Horizontal" Grid.Column="0" Grid.Row="0" HorizontalOptions="End" Grid.ColumnSpan="2" BackgroundColor="White">
             <Label  x:Name="title_label"/>
@@ -37,31 +37,31 @@
 
         <!--Messages in Row 1 -->
         <ListView  Grid.Row="1"  Grid.Column="0" Grid.ColumnSpan="2" BackgroundColor="White"
-			x:Name="MessagesListView" 
-			ItemTemplate="{StaticResource MessageTemplateSelector}" 
-			ItemsSource="{Binding Messages}" 
-			HasUnevenRows="True" 
-			ItemSelected="MyListView_OnItemSelected" 
-			ItemTapped="MyListView_OnItemTapped" 
+			x:Name="MessagesListView"
+			ItemTemplate="{StaticResource MessageTemplateSelector}"
+			ItemsSource="{Binding Messages}"
+			HasUnevenRows="True"
+			ItemSelected="MyListView_OnItemSelected"
+			ItemTapped="MyListView_OnItemTapped"
 			SeparatorVisibility="None" />
 
 
         <!-- Entry and Send button in Row 1 -->
         <StackLayout Orientation="Horizontal" Grid.Column="0" Grid.Row="2"  Grid.ColumnSpan="2" BackgroundColor="#EFEFEF" Padding="0,0,0,0">
             <Editor x:Name="entry_message"
-			    HorizontalOptions="FillAndExpand" 
-				HeightRequest="25" 
-				Placeholder="Message" 
+			    HorizontalOptions="FillAndExpand"
+				HeightRequest="25"
+				Placeholder="Message"
 				Text="{Binding OutGoingText}"/>
-            <Button 
-				Text="Send" 
+            <Button
+				Text="Send"
 				Clicked="OnSendClicked" Style="{StaticResource buttonStyle}"/>
 
-        </StackLayout>        
+        </StackLayout>
     </Grid>
 
 
 
-    
+
 
 </ContentView>

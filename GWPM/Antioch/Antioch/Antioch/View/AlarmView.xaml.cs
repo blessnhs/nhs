@@ -1,4 +1,4 @@
-﻿using Antioch.View.Model;
+using Antioch.View.Model;
 using Antioch.View.ViewModels;
 using System;
 using System.Collections.Generic;
@@ -6,8 +6,8 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
 namespace Antioch.View
 {
@@ -21,12 +21,12 @@ namespace Antioch.View
 			BindingContext = new AlarmViewModel();
 		}
 
-		void Handle_ItemSelected(object sender, Xamarin.Forms.SelectedItemChangedEventArgs e)
+		void Handle_ItemSelected(object sender, Microsoft.Maui.Controls.SelectedItemChangedEventArgs e)
 		{
 			var mainpage = (MainPage)Application.Current.MainPage;
 
 			var item = e.SelectedItem as Alarm;
-			
+
 			if(item != null)
 				mainpage.LoadView(new PopupView(this, item.Content));
 		}

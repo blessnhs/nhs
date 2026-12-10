@@ -1,4 +1,4 @@
-﻿using Antioch.Util;
+using Antioch.Util;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -7,8 +7,8 @@ using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 
-using Xamarin.Forms;
-using Xamarin.Forms.Xaml;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
 namespace Antioch.View
 {
@@ -82,7 +82,7 @@ namespace Antioch.View
             return true;
         }
 
-        void Handle_ItemSelected(object sender, Xamarin.Forms.SelectedItemChangedEventArgs e)
+        void Handle_ItemSelected(object sender, Microsoft.Maui.Controls.SelectedItemChangedEventArgs e)
         {
             //선택된 아이템을 Contact 타입으로 변환
             var contact = e.SelectedItem as HymnTableInfo;
@@ -98,7 +98,7 @@ namespace Antioch.View
             var newText = e.NewTextValue;
 
             List<HymnTableInfo> hymnList = new List<HymnTableInfo>();
-     
+
             foreach (var page in DivideSong)
             {
                 if(page.Key.IndexOf(newText) != -1)
