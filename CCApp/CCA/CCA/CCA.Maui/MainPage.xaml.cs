@@ -46,12 +46,6 @@ namespace CCA
         private async Task ShowTutorialAfterLaunchAsync()
         {
             await Task.Delay(350);
-            int waited = 0;
-            while (CCA.Droid.AdMobService.IsStartupAdPendingOrShowing && waited < 60000)
-            {
-                await Task.Delay(300);
-                waited += 300;
-            }
             if (!TutorialPage.IsHiddenByUser &&
                 PopupNavigation.Instance.PopupStack.All(p => p is not TutorialPage))
             {

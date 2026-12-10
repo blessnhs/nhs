@@ -80,6 +80,7 @@ namespace CCA
         {
             public ulong Token;
             public long Viewer;
+            public byte[] CryptoKey;
             public DateTime LastReg = DateTime.MinValue;
             public DateTime Acked = DateTime.MinValue;      // 마지막 등록 확인 시각
             public int RegTries;
@@ -127,6 +128,7 @@ namespace CCA
         class Viewer
         {
             public ulong Token;
+            public byte[] CryptoKey;
             public DateTime CreatedAt = DateTime.UtcNow;
             public DateTime LastReg = DateTime.MinValue;
             public DateTime Acked = DateTime.MinValue;      // 마지막 등록 확인 시각
@@ -240,8 +242,8 @@ namespace CCA
         // 공개 API
         // =================================================================
 
-        /// 카메라: CAMERA_WAKE_UP_RES 수신 시. 이 시청자용 UDP 세션 등록 시작
-        public static void StartSender(ulong token, long viewerPlayerId, string relayIp, uint relayPort)
+        /// 카메라: CAMERA_WAKE_UP_RES 수신 시. 이 시청자용 UDP 세션 등록 시작 (sessionKey 로 E2EE 암호화)
+        public static void StartSender(ulong token, long viewerPlayerId, string relayIp, uint relayPort, string sessionKey = null)
         {
             var endpoint = token == 0 ? null : ResolveRelayEndpoint(relayIp, relayPort);
             if (endpoint == null)
@@ -249,6 +251,7 @@ namespace CCA
                 DropSender(viewerPlayerId);
                 return;
             }
+            byte[] cryptoKey = MediaCrypto.DeriveKey(sessionKey, "UDP:" + token);
             lock (sync)
             {
                 // 같은 시청자의 예전 세션은 정리
@@ -265,7 +268,9 @@ namespace CCA
 
                 relayEndpoints[token] = endpoint;
                 if (!senders.ContainsKey(token))
-                    senders[token] = new Sender { Token = token, Viewer = viewerPlayerId };
+                    senders[token] = new Sender { Token = token, Viewer = viewerPlayerId, CryptoKey = cryptoKey };
+                else if (cryptoKey != null)
+                    senders[token].CryptoKey = cryptoKey;
                 UpdateActiveSenderCountLocked();
                 EnsureStartedLocked();
             }
@@ -312,11 +317,12 @@ namespace CCA
             return ok;
         }
 
-        /// 카메라: AV_FRAME_RES 직렬화 바이트를 조각내서 보낸다
+        /// 카메라: AV_FRAME_RES 직렬화 바이트를 AES-256-GCM 으로 암호화한 뒤 조각내서 보낸다
         public static bool Send(long viewerPlayerId, byte[] avFrameRes)
         {
             ulong token;
             uint seq;
+            byte[] cryptoKey;
             lock (sync)
             {
                 var s = FindSenderLocked(viewerPlayerId);
@@ -324,9 +330,12 @@ namespace CCA
                     return false;
                 token = s.Token;
                 seq = s.FrameSeq++;
+                cryptoKey = s.CryptoKey;
             }
 
-            int count = (avFrameRes.Length + FragmentSize - 1) / FragmentSize;
+            byte[] wireBytes = cryptoKey != null ? MediaCrypto.Encrypt(cryptoKey, avFrameRes) : avFrameRes;
+
+            int count = (wireBytes.Length + FragmentSize - 1) / FragmentSize;
             if (count == 0)
                 count = 1;
             if (count > ushort.MaxValue)
@@ -336,13 +345,13 @@ namespace CCA
             for (int i = 0; i < count; i++)
             {
                 int off = i * FragmentSize;
-                int n = Math.Min(FragmentSize, avFrameRes.Length - off);
+                int n = Math.Min(FragmentSize, wireBytes.Length - off);
                 var p = new byte[FragHeaderSize + n];
                 Buffer.BlockCopy(BitConverter.GetBytes(token), 0, p, 0, 8);
                 Buffer.BlockCopy(BitConverter.GetBytes(seq), 0, p, 8, 4);
                 Buffer.BlockCopy(BitConverter.GetBytes((ushort)i), 0, p, 12, 2);
                 Buffer.BlockCopy(BitConverter.GetBytes((ushort)count), 0, p, 14, 2);
-                Buffer.BlockCopy(avFrameRes, off, p, FragHeaderSize, n);
+                Buffer.BlockCopy(wireBytes, off, p, FragHeaderSize, n);
                 parts[i] = p;
             }
 
@@ -508,9 +517,10 @@ namespace CCA
             }
         }
 
-        /// 시청자: CAMERA_WAKE_UP_RES 수신 시
-        public static void StartViewer(ulong token, string relayIp, uint relayPort)
+        /// 시청자: CAMERA_WAKE_UP_RES 수신 시 (sessionKey 로 E2EE 복호화)
+        public static void StartViewer(ulong token, string relayIp, uint relayPort, string sessionKey = null)
         {
+            byte[] cryptoKey = MediaCrypto.DeriveKey(sessionKey, "UDP:" + token);
             lock (sync)
             {
                 if (viewer != null)
@@ -519,7 +529,7 @@ namespace CCA
                     ForgetPort(viewer.Token);
                 }
                 var endpoint = token == 0 ? null : ResolveRelayEndpoint(relayIp, relayPort);
-                viewer = endpoint == null ? null : new Viewer { Token = token };
+                viewer = endpoint == null ? null : new Viewer { Token = token, CryptoKey = cryptoKey };
                 if (viewer != null)
                 {
                     relayEndpoints[token] = endpoint;
@@ -1525,10 +1535,17 @@ namespace CCA
         {
             if (frames == null)
                 return;
+            byte[] cryptoKey;
+            lock (sync)
+                cryptoKey = viewer?.CryptoKey;
+
             foreach (var bytes in frames)
             {
+                if (!MediaCrypto.TryDecrypt(cryptoKey, bytes, out byte[] plain))
+                    continue;
+
                 AV_FRAME_RES res;
-                try { res = AV_FRAME_RES.Parser.ParseFrom(bytes); }
+                try { res = AV_FRAME_RES.Parser.ParseFrom(plain); }
                 catch (Exception) { continue; }
 
                 bool lossMode;

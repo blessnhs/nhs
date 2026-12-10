@@ -44,8 +44,6 @@ namespace CCA.Page
                 RemoteControlRow1.IsVisible = false;
                 TalkButton.IsEnabled = false;
                 TalkButton.Text = "시청 전용";
-                QualityDownButton.IsEnabled = false;
-                QualityUpButton.IsEnabled = false;
             }
 
             playback = new CCA.Droid.CameraPlaybackSurface(this);
@@ -214,16 +212,6 @@ namespace CCA.Page
                     nightOn = !nightOn;
                     NightButton.Text = nightOn ? "야간 ON" : "야간";
                     break;
-                case "quality_up":
-                    if (!canControl) break;
-                    NetProcess.SendCameraControl(MachinId, PlayerId, CameraControlType.QualityUp);
-                    DependencyService.Get<MethodExt>()?.ShowToast("원격 화질 높임 요청");
-                    break;
-                case "quality_down":
-                    if (!canControl) break;
-                    NetProcess.SendCameraControl(MachinId, PlayerId, CameraControlType.QualityDown);
-                    DependencyService.Get<MethodExt>()?.ShowToast("원격 화질 낮춤 요청");
-                    break;
                 case "left":
                     playback.RotateBy(-90);
                     break;
@@ -257,6 +245,7 @@ namespace CCA.Page
             StopRecordingAndNotify();
             DirectViewer.Close();
             UdpLink.CloseViewer();
+            MediaSessionKeys.ClearViewerKey();
             NetProcess.SendStopStream(PlayerId);
         }
     }

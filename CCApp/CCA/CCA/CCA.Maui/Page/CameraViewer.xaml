@@ -23,11 +23,9 @@
                 <Button Grid.Column="2" Text="플래시" CommandParameter="flash" Clicked="OnControl" Style="{StaticResource MediaButton}" />
                 <Button Grid.Column="3" x:Name="NightButton" Text="야간" CommandParameter="night" Clicked="OnControl" Style="{StaticResource MediaButton}" />
             </Grid>
-            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="5">
-                <Button x:Name="QualityDownButton" Text="화질 −" CommandParameter="quality_down" Clicked="OnControl" Style="{StaticResource MediaButton}" />
-                <Button Grid.Column="1" x:Name="QualityUpButton" Text="화질 +" CommandParameter="quality_up" Clicked="OnControl" Style="{StaticResource MediaButton}" />
-                <Button Grid.Column="2" Text="좌회전" CommandParameter="left" Clicked="OnControl" Style="{StaticResource MediaButton}" />
-                <Button Grid.Column="3" Text="우회전" CommandParameter="right" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                <Button Text="좌회전" CommandParameter="left" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+                <Button Grid.Column="1" Text="우회전" CommandParameter="right" Clicked="OnControl" Style="{StaticResource MediaButton}" />
             </Grid>
         </VerticalStackLayout>
     </Grid>

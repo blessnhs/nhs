@@ -16,18 +16,47 @@ namespace CCA
             //     MainThread.BeginInvokeOnMainThread(() => { /* UI */ });
             // });
 
-            // 카메라 H.264+AAC 스트림. 디코딩/재생은 플랫폼 플레이어(Android: AvStreamPlayer)가 큐에서 꺼내 처리
+            // 카메라 H.264+AAC 스트림 (HUB 릴레이). 암호화된 샘플은 세션 키로 복호화 후 재생 큐로 전달
             On<AV_FRAME_RES>(res =>
             {
                 // 카메라에 다이렉트로 붙어 있으면 HUB 릴레이로 온 것은 버린다 (전환 직후 늦게 도착한 프레임과 섞이지 않게)
                 // UDP 중계로 받는 중이어도 마찬가지
                 if (DirectViewer.Active || UdpLink.ViewerActive)
                     return;
+
+                if (res.VarSamples.Count > 0 && MediaSessionKeys.TryGetViewerKey("RELAY", out byte[] relayKey))
+                {
+                    foreach (var s in res.VarSamples)
+                    {
+                        if (s.VarData.Length == 0)
+                            continue;
+                        byte[] raw = s.VarData.ToByteArray();
+                        if (!MediaCrypto.IsEncrypted(raw))
+                            continue;
+                        if (!MediaCrypto.TryDecrypt(relayKey, raw, out byte[] plain))
+                            return;
+                        s.VarData = Google.Protobuf.ByteString.CopyFrom(plain);
+                    }
+                }
                 NetProcess.EnqueueAvFrame(res);
             });
 
-            // 시청자 → 카메라 양방향 음성(말하기)
-            On<TALK_AUDIO_RES>(NetProcess.EnqueueTalkAudio);
+            // 시청자 → 카메라 양방향 음성(말하기) (E2EE 복호화 지원)
+            On<TALK_AUDIO_RES>(res =>
+            {
+                if (res.VarData.Length > 0)
+                {
+                    byte[] raw = res.VarData.ToByteArray();
+                    if (MediaCrypto.IsEncrypted(raw))
+                    {
+                        if (!MediaSessionKeys.TryGetCameraKey(res.VarFromPlayerId, "TALK", out byte[] talkKey) ||
+                            !MediaCrypto.TryDecrypt(talkKey, raw, out byte[] plain))
+                            return;
+                        res.VarData = Google.Protobuf.ByteString.CopyFrom(plain);
+                    }
+                }
+                NetProcess.EnqueueTalkAudio(res);
+            });
 
             // 카메라 움직임/소리/배터리 부족 감지 실시간 알림 (같은 계정 및 가족 공유 기기에 고우선순위 알림 표시)
             On<CAMERA_ALERT_NTY>(nty =>
@@ -92,6 +121,8 @@ namespace CCA
                     DirectViewer.Close();
                     UdpLink.DropAllSenders();
                     UdpLink.CloseViewer();
+                    MediaSessionKeys.ClearCameraKeys();
+                    MediaSessionKeys.ClearViewerKey();
                     User.ClearSavedSession();
                     NetProcess.client.ClearSocket();
 #if ANDROID

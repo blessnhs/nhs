@@ -116,6 +116,7 @@ namespace CCA
         {
             public long PlayerId;
             public Socket Sock;
+            public byte[] CryptoKey;
             public readonly object SendLock = new object();
         }
 
@@ -204,14 +205,15 @@ namespace CCA
                 Drop(pid);
         }
 
-        /// AV_FRAME_RES 를 다이렉트로 보낸다. 실패하면 연결을 끊고 false (→ 호출 측이 릴레이로 보냄)
+        /// AV_FRAME_RES 를 다이렉트로 보낸다 (AES-256-GCM 암호화). 실패하면 연결을 끊고 false (→ 호출 측이 릴레이로 보냄)
         public static bool Send(long playerId, byte[] avFrameRes)
         {
             Peer p;
             if (!peers.TryGetValue(playerId, out p))
                 return false;
 
-            if (DirectFrame.Write(p.Sock, p.SendLock, (int)PROTOCOL.IdPktAvFrameRes, avFrameRes))
+            byte[] wirePayload = p.CryptoKey != null ? MediaCrypto.Encrypt(p.CryptoKey, avFrameRes) : avFrameRes;
+            if (DirectFrame.Write(p.Sock, p.SendLock, (int)PROTOCOL.IdPktAvFrameRes, wirePayload))
                 return true;
 
             RemovePeer(p);
@@ -261,6 +263,7 @@ namespace CCA
             {
                 bool ok = false;
                 long viewer = 0;
+                string sessionKey = null;
                 try
                 {
                     s.NoDelay = true;
@@ -282,13 +285,19 @@ namespace CCA
                                 {
                                     ok = true;
                                     viewer = entry.Key;
+                                    sessionKey = hello.VarKey;
                                 }
                             }
                         }
                     }
 
                     var res = new DIRECT_HELLO_RES { VarCode = ok ? ErrorCode.Success : ErrorCode.LoginFailed };
-                    peer = new Peer { PlayerId = viewer, Sock = s };
+                    peer = new Peer
+                    {
+                        PlayerId = viewer,
+                        Sock = s,
+                        CryptoKey = ok ? MediaCrypto.DeriveKey(sessionKey, "DIRECT") : null,
+                    };
                     if (!DirectFrame.Write(s, peer.SendLock, (int)PROTOCOL.IdPktDirectHelloRes, res.ToByteArray()))
                         ok = false;
                 }
@@ -426,6 +435,7 @@ namespace CCA
                     return;
                 Active = true;
 
+                byte[] cryptoKey = MediaCrypto.DeriveKey(key, "DIRECT");
                 s.ReceiveTimeout = NoDataTimeoutMs;
                 while (Alive(gen))
                 {
@@ -436,7 +446,9 @@ namespace CCA
                     if (protocol != (int)PROTOCOL.IdPktAvFrameRes)
                         continue;
 
-                    NetProcess.EnqueueAvFrame(AV_FRAME_RES.Parser.ParseFrom(payload));
+                    if (!MediaCrypto.TryDecrypt(cryptoKey, payload, out byte[] plain))
+                        continue;
+                    NetProcess.EnqueueAvFrame(AV_FRAME_RES.Parser.ParseFrom(plain));
                 }
             }
             catch (Exception)

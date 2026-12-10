@@ -60,7 +60,7 @@
 
                     <Grid ColumnDefinitions="1.1*,1*,1.1*" ColumnSpacing="8">
                         <Label Text="광고" Style="{StaticResource BodyText}" />
-                        <Label Grid.Column="1" Text="배너 · 시작 광고" Style="{StaticResource DetailText}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                        <Label Grid.Column="1" Text="하단 배너 광고" Style="{StaticResource DetailText}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
                         <Label Grid.Column="2" Text="광고 완전 제거" TextColor="{StaticResource Accent}" FontSize="14" FontAttributes="Bold" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
                     </Grid>
 

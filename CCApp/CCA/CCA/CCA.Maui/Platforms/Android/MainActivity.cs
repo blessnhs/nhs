@@ -58,7 +58,6 @@ namespace CCA.Droid
                 activity = this;
 
                 AdMobService.Initialize(this);
-                AdMobService.PreloadStartupAd(this);
 
                 Window?.AddFlags(WindowManagerFlags.KeepScreenOn |
                  WindowManagerFlags.DismissKeyguard |
@@ -129,31 +128,6 @@ namespace CCA.Droid
 
         private void QueueStartupSignIn()
         {
-            _ = RunStartupAdThenLoginAsync();
-        }
-
-        private async Task RunStartupAdThenLoginAsync()
-        {
-            try
-            {
-                await AdMobService.ShowStartupAdBeforeLoginAsync(this, maxWaitMs: 4500);
-            }
-            catch (Exception ex)
-            {
-                Android.Util.Log.Warn("CCA.AdMob", $"Startup ad skipped due to error: {ex.Message}");
-            }
-
-            if (IsFinishing || IsDestroyed)
-                return;
-
-            RunOnUiThread(ProceedToLoginAfterStartupAd);
-        }
-
-        private void ProceedToLoginAfterStartupAd()
-        {
-            if (IsFinishing || IsDestroyed)
-                return;
-
             if (User.TryLoadSavedSession())
             {
                 User.isSwitching = false;
