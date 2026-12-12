@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include "SRWLock.h"
 #pragma warning(push)
@@ -83,6 +84,10 @@ public:
 	 * @return 현재 구현에서는 제거 처리 후 항상 FALSE를 반환합니다.
 	 */
 	bool RemovePlayer(PLAYER_PTR Player);
+
+    bool SetCallParticipation(PLAYER_PTR player, bool join, std::vector<PLAYER_PTR>& existingPeers);
+    std::vector<PLAYER_PTR> CallRecipients(PLAYER_PTR sender);
+    void PublishCallState(PLAYER_PTR extra = nullptr);
 
 	/**
 	 * @brief 현재 방에 참여 중인 플레이어 인원 수를 반환합니다.
@@ -184,6 +189,12 @@ public:
 
 	SRWLock														m_PlayerMapLock;
 	std::unordered_map<DWORD, PLAYER_PTR>						m_PlayerMap;
+
+private:
+    std::unordered_set<DWORD> callParticipants;
+    uint64_t callRevision = 0;
+
+public:
 
 	/**
 	 * @brief 방 채팅 메시지를 내부 메시지 캐시 목록에 추가합니다.

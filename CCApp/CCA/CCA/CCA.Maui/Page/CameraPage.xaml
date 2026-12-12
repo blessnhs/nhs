@@ -31,11 +31,6 @@
                     <Button Grid.Column="3" x:Name="MicButton" Text="마이크" CommandParameter="MIC" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
                     <Button Grid.Column="4" x:Name="AlertButton" Text="감지" CommandParameter="ALERT" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
                 </Grid>
-                <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="6">
-                    <Button Text="화질 −" CommandParameter="quality_down" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
-                    <Label Grid.Column="1" x:Name="QualityLabel" Text="65" Style="{StaticResource MediaDetail}" VerticalOptions="Center" />
-                    <Button Grid.Column="2" Text="화질 +" CommandParameter="quality_up" Clicked="OnCameraControl" Style="{StaticResource MediaButton}" />
-                </Grid>
             </VerticalStackLayout>
         </Grid>
 

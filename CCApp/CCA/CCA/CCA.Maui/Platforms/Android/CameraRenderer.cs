@@ -30,7 +30,7 @@ namespace FullCameraApp.Droid
     /// Android Camera2 기반 카메라 송출 렌더러.
     ///  - 구형 Android.Hardware.Camera(API 1)를 제거하고 Camera2 + 백그라운드 HandlerThread + ImageReader(YUV_420_888)로 동작
     ///  - 시청자가 없을 때는 YUV→NV21 변환을 생략해 CPU/발열 절감
-    ///  - 무료(SD 640×480 / 30분 제한) / 프리미엄(HD 1280×720 / 무제한) 및 양방향 음성(TalkAudioPlayer) 지원
+    ///  - 무료(SD 640×480 / 하루 누적 시청 30분) / 프리미엄(HD 1280×720 / 무제한) 및 양방향 음성(TalkAudioPlayer) 지원
     /// </summary>
     public class CameraPageRenderer : FrameLayout, TextureView.ISurfaceTextureListener
     {
@@ -79,6 +79,7 @@ namespace FullCameraApp.Droid
         private int aeCompMax;
         private bool nightModeEnabled;
         private bool lowBatteryAlertSent;
+        private bool manualGuardKeepOpen;
         private Android.Util.Range targetFpsRange;
         private bool continuousVideoAfSupported;
 
@@ -115,8 +116,9 @@ namespace FullCameraApp.Droid
             };
             avSender.OnAudioPcm = (pcm, len) => detector.FeedPcm(pcm, len);
 
-            // 상시 감시 모드 진입 시(또는 이전 설정이 ON이면) 프리미엄 계정은 자동으로 감지 ON 시작
-            if (User.IsPremium && User.GetCameraGuardEnabled(defaultValue: owner.StandbyMode))
+            // 상시 감시 모드 진입 및 시청자 원격 기동(WAKE_UP) 모두 기본적으로 감지 ON 시작
+            // (사용자가 명시적으로 감지 OFF 를 저장한 경우에만 꺼진 상태로 시작)
+            if (User.IsPremium && User.GetCameraGuardEnabled(defaultValue: true))
             {
                 detector.SetEnabled(true);
             }
@@ -142,11 +144,7 @@ namespace FullCameraApp.Droid
             page.OnControl -= Element_OnControl;
             ReleaseCamera();
         }
-
-        public void CloseByMaxDuration()
-        {
-            page?.TriggerMaxDurationClose();
-        }
+          
 
         public void CloseByNoViewer()
         {
@@ -164,7 +162,7 @@ namespace FullCameraApp.Droid
                     await PopupNavigation.Instance.RemovePageAsync(page, () =>
                     {
                         lock (NetProcess.TargetPlayerId)
-                            return !isDestroy && !page.StandbyMode && !detector.Enabled && NetProcess.TargetPlayerId.Count == 0;
+                            return !isDestroy && !page.StandbyMode && !manualGuardKeepOpen && !avSender.IsRecordingEventClip && NetProcess.TargetPlayerId.Count == 0;
                     });
             }
             finally
@@ -198,6 +196,7 @@ namespace FullCameraApp.Droid
                     {
                         bool next = !detector.Enabled;
                         detector.SetEnabled(next);
+                        manualGuardKeepOpen = next;
                         User.SetCameraGuardEnabled(next);
                     }
                     break;
@@ -568,23 +567,15 @@ namespace FullCameraApp.Droid
 
                 long nowMs = Environment.TickCount64;
 
-                // 무료 플랜 최대 송출 시간(30분) 초과 시 종료 (상시 대기 모드 및 프리미엄은 유지)
-                long maxDurationMs = CameraPage.CurrentMaxStreamDurationMs;
-                if (!page.StandbyMode && maxDurationMs > 0 && nowMs - startTickMs >= maxDurationMs)
-                {
-                    CloseByMaxDuration();
-                    return;
-                }
-
                 int viewers;
                 lock (NetProcess.TargetPlayerId)
                     viewers = NetProcess.TargetPlayerId.Count;
                 bool hasViewers = viewers > 0;
                 bool needEncode = hasViewers || avSender.IsRecordingEventClip;
                 avSender.SetHasViewers(needEncode);
-                detector.SetHasViewers(hasViewers);
+                detector.SetHasViewers(needEncode);
 
-                if (hasViewers || page.StandbyMode || detector.Enabled || avSender.IsRecordingEventClip)
+                if (hasViewers || page.StandbyMode || manualGuardKeepOpen || avSender.IsRecordingEventClip)
                 {
                     lastViewerTime = DateTime.Now;
                 }

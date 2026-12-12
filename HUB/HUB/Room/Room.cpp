@@ -52,6 +52,7 @@ Room::~Room(void)
 bool Room::RemovePlayer(PLAYER_PTR Player)
 {
 	PLAYER_PTR removed;
+    bool callChanged = false;
 	{
 		WriteLockGuard lock(m_PlayerMapLock);
 		auto iter = m_PlayerMap.find(Player->GetId());
@@ -59,9 +60,14 @@ bool Room::RemovePlayer(PLAYER_PTR Player)
 		{
 			removed = iter->second;
 			m_PlayerMap.erase(iter);
+            callChanged = callParticipants.erase(Player->GetId()) != 0;
+            if (callChanged)
+                ++callRevision;
 		}
 	}
 	Player->DelRoom(GetId());
+    if (callChanged)
+        PublishCallState();
 	return FALSE;
 }
 
@@ -154,4 +160,87 @@ void  Room::AddRoomMessage(RoomMessage msg)
 	m_MessageList.push_back(msg);
 
 	LeaveCriticalSection(&m_PublicLock);
+}
+
+
+bool Room::SetCallParticipation(PLAYER_PTR player, bool join, std::vector<PLAYER_PTR>& existingPeers)
+{
+    WriteLockGuard lock(m_PlayerMapLock);
+    const auto id = player->GetId();
+    const auto member = m_PlayerMap.find(id);
+    if (member == m_PlayerMap.end() || member->second != player)
+        return false;
+
+    if (join)
+    {
+        constexpr size_t maxCallParticipants = 8;
+        if (callParticipants.count(id) == 0 && callParticipants.size() >= maxCallParticipants)
+            return false;
+        if (callParticipants.insert(id).second)
+        {
+            ++callRevision;
+            for (const auto peer : callParticipants)
+            {
+                const auto it = m_PlayerMap.find(peer);
+                if (peer != id && it != m_PlayerMap.end() && it->second)
+                    existingPeers.push_back(it->second);
+            }
+        }
+    }
+    else if (callParticipants.erase(id) != 0)
+        ++callRevision;
+
+    return true;
+}
+
+std::vector<PLAYER_PTR> Room::CallRecipients(PLAYER_PTR sender)
+{
+    std::vector<PLAYER_PTR> recipients;
+    ReadLockGuard lock(m_PlayerMapLock);
+    const auto id = sender->GetId();
+    const auto member = m_PlayerMap.find(id);
+    if (member == m_PlayerMap.end() || member->second != sender || callParticipants.count(id) == 0)
+        return recipients;
+    for (const auto peer : callParticipants)
+    {
+        const auto it = m_PlayerMap.find(peer);
+        if (peer != id && it != m_PlayerMap.end() && it->second)
+            recipients.push_back(it->second);
+    }
+    return recipients;
+}
+
+void Room::PublishCallState(PLAYER_PTR extra)
+{
+    ROOM_CALL_STATE state;
+    state.set_var_room_id(GetId());
+    state.set_var_code(Success);
+    std::vector<PLAYER_PTR> recipients;
+    {
+        ReadLockGuard lock(m_PlayerMapLock);
+        state.set_var_revision(callRevision);
+        for (const auto id : callParticipants)
+        {
+            const auto it = m_PlayerMap.find(id);
+            if (it == m_PlayerMap.end() || !it->second)
+                continue;
+            auto* info = state.add_var_participants();
+            info->set_var_room_number(GetId());
+            info->set_var_index(id);
+            info->set_var_name(it->second->GetName());
+            recipients.push_back(it->second);
+        }
+        if (extra && callParticipants.count(extra->GetId()) == 0)
+            recipients.push_back(extra);
+    }
+
+    for (const auto& player : recipients)
+    {
+        state.set_var_self_player_id(player->GetId());
+        const auto bytes = state.SerializeAsString();
+        const auto session = SERVER.GetClient(player->GetFront());
+        if (session && session->GetConnected())
+            session->GetTCPSocket()->WritePacketNoneCompress(state.id(), 0,
+                reinterpret_cast<const BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size()), player->GetFrontSid());
+    }
 }

@@ -37,14 +37,7 @@ namespace Antioch.View
         public LobbyView()
         {
             InitializeComponent();
-            if (DeviceInfo.Platform == DevicePlatform.WinUI)
-            {
-                banner_image.Source = ImageSource.FromResource("Antioch.Resource.Image.banner.png", Assembly.GetExecutingAssembly());
-            }
-            else
-            {
-                banner_image.Source = ImageSource.FromResource("Antioch.Resource.Image.banner.png", Assembly.GetExecutingAssembly());
-            }
+            banner_image.Source = ImageSource.FromResource("Antioch.Resource.Image.banner.png", Assembly.GetExecutingAssembly());
 
 #if GLOBAL
 

@@ -22,7 +22,7 @@ static constexpr ::PROTOBUF_NAMESPACE_ID::internal::MigrationSchema* schemas = n
 static constexpr ::PROTOBUF_NAMESPACE_ID::Message* const* file_default_instances = nullptr;
 
 const char descriptor_table_protodef_Enum_2eproto[] PROTOBUF_SECTION_VARIABLE(protodesc_cold) =
-  "\n\nEnum.proto*\304\021\n\010PROTOCOL\022\026\n\022ID_PKT_VERS"
+  "\n\nEnum.proto*\346\022\n\010PROTOCOL\022\026\n\022ID_PKT_VERS"
   "ION_REQ\020\000\022\026\n\022ID_PKT_VERSION_RES\020\001\022\024\n\020ID_"
   "PKT_LOGIN_REQ\020\002\022\024\n\020ID_PKT_LOGIN_RES\020\003\022\032\n"
   "\026ID_PKT_CREATE_ROOM_REQ\020\004\022\032\n\026ID_PKT_CREA"
@@ -78,16 +78,21 @@ const char descriptor_table_protodef_Enum_2eproto[] PROTOBUF_SECTION_VARIABLE(pr
   "_PKT_SHARE_CAMERA_RES\020P\022\035\n\031ID_PKT_UNSHAR"
   "E_CAMERA_REQ\020Q\022\035\n\031ID_PKT_UNSHARE_CAMERA_"
   "RES\020R\022\031\n\025ID_PKT_SHARE_LIST_REQ\020S\022\031\n\025ID_P"
-  "KT_SHARE_LIST_RES\020T*\224\001\n\tErrorCode\022\013\n\007Suc"
-  "cess\020\000\022\021\n\rDataBaseError\020\001\022\022\n\016LoginDuplic"
-  "ate\020\002\022\017\n\013SystemError\020\003\022\017\n\013LoginFailed\020\004\022"
-  "\030\n\024Duplicate_Enter_Room\020\005\022\027\n\023CameraLimit"
-  "Exceeded\020\006*v\n\021CameraControlType\022\020\n\014Switc"
-  "hCamera\020\000\022\r\n\tQualityUp\020\001\022\017\n\013QualityDown\020"
-  "\002\022\t\n\005Flash\020\003\022\014\n\010SaveFile\020\004\022\007\n\003MIC\020\005\022\r\n\tN"
-  "ightMode\020\006*F\n\016AlertEventType\022\017\n\013AlertMot"
-  "ion\020\000\022\016\n\nAlertSound\020\001\022\023\n\017AlertBatteryLow"
-  "\020\002B\002H\001b\006proto3"
+  "KT_SHARE_LIST_RES\020T\022\030\n\024ID_PKT_ROOM_CALL_"
+  "REQ\020U\022\032\n\026ID_PKT_ROOM_CALL_STATE\020V\022\026\n\022ID_"
+  "PKT_ROOM_AV_REQ\020W\022\026\n\022ID_PKT_ROOM_AV_RES\020"
+  "X\022\034\n\030ID_PKT_VIEWING_QUOTA_REQ\020Y\022\034\n\030ID_PK"
+  "T_VIEWING_QUOTA_RES\020Z*\256\001\n\tErrorCode\022\013\n\007S"
+  "uccess\020\000\022\021\n\rDataBaseError\020\001\022\022\n\016LoginDupl"
+  "icate\020\002\022\017\n\013SystemError\020\003\022\017\n\013LoginFailed\020"
+  "\004\022\030\n\024Duplicate_Enter_Room\020\005\022\027\n\023CameraLim"
+  "itExceeded\020\006\022\030\n\024ViewingTimeExhausted\020\007*v"
+  "\n\021CameraControlType\022\020\n\014SwitchCamera\020\000\022\r\n"
+  "\tQualityUp\020\001\022\017\n\013QualityDown\020\002\022\t\n\005Flash\020\003"
+  "\022\014\n\010SaveFile\020\004\022\007\n\003MIC\020\005\022\r\n\tNightMode\020\006*F"
+  "\n\016AlertEventType\022\017\n\013AlertMotion\020\000\022\016\n\nAle"
+  "rtSound\020\001\022\023\n\017AlertBatteryLow\020\002B\002H\001b\006prot"
+  "o3"
   ;
 static const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable*const descriptor_table_Enum_2eproto_deps[1] = {
 };
@@ -96,7 +101,7 @@ static ::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase*const descriptor_table_Enu
 static ::PROTOBUF_NAMESPACE_ID::internal::once_flag descriptor_table_Enum_2eproto_once;
 static bool descriptor_table_Enum_2eproto_initialized = false;
 const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable descriptor_table_Enum_2eproto = {
-  &descriptor_table_Enum_2eproto_initialized, descriptor_table_protodef_Enum_2eproto, "Enum.proto", 2614,
+  &descriptor_table_Enum_2eproto_initialized, descriptor_table_protodef_Enum_2eproto, "Enum.proto", 2802,
   &descriptor_table_Enum_2eproto_once, descriptor_table_Enum_2eproto_sccs, descriptor_table_Enum_2eproto_deps, 0, 0,
   schemas, file_default_instances, TableStruct_Enum_2eproto::offsets,
   file_level_metadata_Enum_2eproto, 0, file_level_enum_descriptors_Enum_2eproto, file_level_service_descriptors_Enum_2eproto,
@@ -190,6 +195,12 @@ bool PROTOCOL_IsValid(int value) {
     case 82:
     case 83:
     case 84:
+    case 85:
+    case 86:
+    case 87:
+    case 88:
+    case 89:
+    case 90:
       return true;
     default:
       return false;
@@ -209,6 +220,7 @@ bool ErrorCode_IsValid(int value) {
     case 4:
     case 5:
     case 6:
+    case 7:
       return true;
     default:
       return false;

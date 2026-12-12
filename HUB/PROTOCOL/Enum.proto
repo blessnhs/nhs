@@ -1,4 +1,4 @@
-﻿syntax = "proto3";
+syntax = "proto3";
 option optimize_for = SPEED;
 
 enum PROTOCOL
@@ -120,6 +120,13 @@ enum PROTOCOL
 	ID_PKT_UNSHARE_CAMERA_RES = 82;
 	ID_PKT_SHARE_LIST_REQ = 83;		// 소유자 → HUB 카메라별 공유 목록 조회
 	ID_PKT_SHARE_LIST_RES = 84;
+    ID_PKT_ROOM_CALL_REQ = 85;
+    ID_PKT_ROOM_CALL_STATE = 86;
+    ID_PKT_ROOM_AV_REQ = 87;
+    ID_PKT_ROOM_AV_RES = 88;
+
+	ID_PKT_VIEWING_QUOTA_REQ = 89;
+	ID_PKT_VIEWING_QUOTA_RES = 90;
 };
 
 enum ErrorCode
@@ -131,6 +138,7 @@ enum ErrorCode
 	LoginFailed = 4;
 	Duplicate_Enter_Room = 5;
 	CameraLimitExceeded = 6;
+	ViewingTimeExhausted = 7;
 };
 
 enum CameraControlType

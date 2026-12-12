@@ -10,6 +10,8 @@ namespace CCA
     {
         static void RegisterAll()
         {
+            On<VIEWING_QUOTA_RES>(FreeViewingTime.Receive);
+
             // 예)
             // On<FOO_RES>(res =>
             // {

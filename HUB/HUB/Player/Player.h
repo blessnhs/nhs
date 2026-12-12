@@ -288,7 +288,7 @@ public:
 	mutable std::mutex m_PurchaseLock;
 	std::list<std::string> m_PurchaseList;
 
-	static constexpr bool kForceUnlockPremiumForTest = true; // 테스트용 프리미엄 전체 해제 (출시 시 false 로 전환)
+	static constexpr bool kForceUnlockPremiumForTest = false; // 테스트용 프리미엄 전체 해제 (출시 시 false 로 전환)
 	static constexpr const char* kPremiumProductId = "cca_premium_monthly";
 	static constexpr int kFreeMaxCameras = 1;
 	static constexpr int kPremiumMaxCameras = 5;

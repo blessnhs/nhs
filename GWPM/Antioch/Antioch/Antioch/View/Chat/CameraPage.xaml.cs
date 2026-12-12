@@ -15,9 +15,6 @@ namespace Antioch.View
 		public CameraPage ()
 		{
 			InitializeComponent();
-#if ANDROID
-            Content = new BroadcastView(this);
-#endif
 		}
 
 		public void DrawLayout()

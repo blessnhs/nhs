@@ -5,23 +5,26 @@
 
     <Grid BackgroundColor="White">
         <Grid.RowDefinitions>
-            <RowDefinition Height="0.5*"/>
-            <RowDefinition Height="9.5*"/>
+            <RowDefinition Height="48"/>
+            <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
         <!--first row-->
         <Grid x:Name="NavigationButtons" Grid.Row="0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="3*"/>
-                <ColumnDefinition Width="3*"/>
-                <ColumnDefinition Width="3*"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <Grid Grid.Column="0" BackgroundColor="White">
-                <Image x:Name="symbol_image"/>
-            </Grid>
+            <HorizontalStackLayout x:Name="HomeBrand" Padding="8,0" Spacing="8"
+                                   VerticalOptions="Fill" HorizontalOptions="Start">
+                <Image x:Name="symbol_image" WidthRequest="30" HeightRequest="30"
+                       Aspect="AspectFit" VerticalOptions="Center"/>
+                <Label Text="말씀마루" FontSize="18" FontAttributes="Bold"
+                       VerticalOptions="Center" TextColor="#10243B"/>
+            </HorizontalStackLayout>
 
-            <Grid Grid.Column="2" BackgroundColor="White" Grid.ColumnSpan="1">
+            <Grid Grid.Column="1" BackgroundColor="White">
                 <StackLayout Orientation="Horizontal" HorizontalOptions="End" Padding="0,0,0,0">
 
                     <ImageButton x:Name="ico_mail"

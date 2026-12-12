@@ -70,6 +70,8 @@ namespace CCA
                 $"{SubscriptionPlan.FormatTierName(User.IsPremium)} · 카메라 {User.MaxCameras}대 · {SubscriptionPlan.FormatStreamLimit(User.IsPremium, User.MaxStreamMinutes)} · {(User.IsPremium ? "HD" : "SD")}";
             if (BottomAdContainer != null)
                 BottomAdContainer.IsVisible = AdMobConfig.ShouldShowAds;
+            if (TopAdContainer != null)
+                TopAdContainer.IsVisible = AdMobConfig.ShouldShowAds;
         }
 
         protected override bool OnBackButtonPressed()

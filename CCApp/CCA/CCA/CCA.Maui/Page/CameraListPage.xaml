@@ -5,13 +5,26 @@
                x:Class="CCA.Page.CameraListPage"
                BackgroundColor="{StaticResource Canvas}"
                SafeAreaEdges="All">
-    <Grid Padding="22,28" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="14" MaximumWidthRequest="680">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-            <Label Text="내 카메라 · 가족 공유" Style="{StaticResource PageTitle}" VerticalOptions="Center" />
-            <Button Grid.Column="1" Text="새로고침" Clicked="OnRefresh" Style="{StaticResource SecondaryButton}" />
+    <Grid Padding="22,28" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="14" MaximumWidthRequest="680">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <Label Text="내 카메라 · 가족 공유" Style="{StaticResource PageTitle}" FontSize="24" VerticalOptions="Center" LineBreakMode="TailTruncation" />
+            <Button Grid.Column="1" Text="Drive 녹화" Clicked="OnOpenDriveClips" Style="{StaticResource PrimaryButton}" Padding="10,6" />
+            <Button Grid.Column="2" Text="새로고침" Clicked="OnRefresh" Style="{StaticResource SecondaryButton}" Padding="10,6" />
         </Grid>
 
-        <Border x:Name="ExpiryNoticeBanner" Grid.Row="1" IsVisible="False"
+        <Border Grid.Row="1" StrokeThickness="0" StrokeShape="RoundRectangle 16" BackgroundColor="{StaticResource Tint}" Padding="14,12">
+            <VerticalStackLayout Spacing="8">
+                <Grid ColumnDefinitions="*,Auto">
+                    <Label Text="오늘 시청 가능" FontAttributes="Bold" FontSize="15" TextColor="{StaticResource Ink}" VerticalOptions="Center" />
+                    <Label x:Name="ViewingTimeLabel" Grid.Column="1" Text="확인 중…" FontAttributes="Bold" FontSize="17" TextColor="{StaticResource Accent}" />
+                </Grid>
+                <Label Text="매일 자정에 기본 5분이 충전됩니다. 광고를 완료하면 시청 시간 10분을 추가로 받을 수 있으며, 보너스는 자정 이후에도 남습니다."
+                       FontSize="12" TextColor="{StaticResource Muted}" />
+                <Button Text="광고 보고 10분 받기" Clicked="OnWatchRewardAd" Style="{StaticResource PrimaryButton}" />
+            </VerticalStackLayout>
+        </Border>
+
+        <Border x:Name="ExpiryNoticeBanner" Grid.Row="2" IsVisible="False"
                 Stroke="#E07A5F" StrokeThickness="1.5" StrokeShape="RoundRectangle 16"
                 BackgroundColor="#FFF4F0" Padding="14,12">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
@@ -27,7 +40,7 @@
             </Grid>
         </Border>
 
-        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0">
+        <Border Grid.Row="3" Style="{StaticResource Card}" Padding="0">
             <ListView x:Name="listView" HasUnevenRows="True" SeparatorColor="{StaticResource Line}">
                 <ListView.Header>
                     <Label x:Name="EmptyMessage" Text="등록되거나 공유받은 카메라가 없습니다." IsVisible="False" Margin="16"
@@ -54,6 +67,6 @@
             </ListView>
         </Border>
 
-        <Button Grid.Row="3" Text="닫기" Clicked="OnClose" Style="{StaticResource SecondaryButton}" />
+        <Button Grid.Row="4" Text="닫기" Clicked="OnClose" Style="{StaticResource SecondaryButton}" />
     </Grid>
 </nav:PopupPage>

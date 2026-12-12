@@ -574,8 +574,35 @@ namespace CCA.Droid
         {
             var chOut = channels >= 2 ? ChannelOut.Stereo : ChannelOut.Mono;
             int minBuf = AudioTrack.GetMinBufferSize(sampleRate, chOut, Android.Media.Encoding.Pcm16bit);
-            var track = new AudioTrack(Android.Media.Stream.Music, sampleRate, chOut, Android.Media.Encoding.Pcm16bit,
-                Math.Max(minBuf * 2, 8192), AudioTrackMode.Stream);
+            int bufferSize = Math.Max(minBuf * 2, 8192);
+            AudioTrack track;
+            if (OperatingSystem.IsAndroidVersionAtLeast(29))
+            {
+                // Prevent Android Live Caption from capturing live camera audio.
+                using var attributesBuilder = new AudioAttributes.Builder();
+                using var attributes = attributesBuilder
+                    .SetUsage(AudioUsageKind.Media)
+                    .SetAllowedCapturePolicy(CapturePolicies.ByNone)
+                    .Build();
+                using var formatBuilder = new AudioFormat.Builder();
+                using var format = formatBuilder
+                    .SetSampleRate(sampleRate)
+                    .SetChannelMask(chOut)
+                    .SetEncoding(Android.Media.Encoding.Pcm16bit)
+                    .Build();
+                using var trackBuilder = new AudioTrack.Builder();
+                track = trackBuilder
+                    .SetAudioAttributes(attributes)
+                    .SetAudioFormat(format)
+                    .SetBufferSizeInBytes(bufferSize)
+                    .SetTransferMode(AudioTrackMode.Stream)
+                    .Build();
+            }
+            else
+            {
+                track = new AudioTrack(Android.Media.Stream.Music, sampleRate, chOut, Android.Media.Encoding.Pcm16bit,
+                    bufferSize, AudioTrackMode.Stream);
+            }
             if (track.State != AudioTrackState.Initialized)
             {
                 track.Release();

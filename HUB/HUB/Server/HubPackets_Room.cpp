@@ -239,3 +239,62 @@ HUB_PACKET(MPEG2TS_MESSAGE_REQ)
 	else
 		REPLY(res);
 }
+
+
+namespace HubRoomMedia
+{
+    void SetUpPeer(const PlayerPtr& viewer, const PlayerPtr& source, int roomId);
+}
+
+HUB_PACKET(ROOM_CALL_REQ)
+{
+    const auto room = ROOMMGR.Search(req.var_room_id());
+    std::vector<PLAYER_PTR> peers;
+    if (!room || !room->SetCallParticipation(pPlayer, req.var_join(), peers))
+    {
+        ROOM_CALL_STATE state;
+        state.set_var_room_id(req.var_room_id());
+        state.set_var_code(SystemError);
+        REPLY(state);
+        return;
+    }
+    room->PublishCallState(pPlayer);
+    for (const auto& peer : peers)
+    {
+        HubRoomMedia::SetUpPeer(pPlayer, peer, req.var_room_id());
+        HubRoomMedia::SetUpPeer(peer, pPlayer, req.var_room_id());
+    }
+}
+
+HUB_PACKET(ROOM_AV_REQ)
+{
+    // This is already encoded media. Bound one packet before copying or relaying it.
+    if (pBuffer->Length > 512 * 1024 || req.var_samples_size() == 0 ||
+        req.var_samples_size() > 32 || req.var_width() < 1 || req.var_width() > 1280 ||
+        req.var_height() < 1 || req.var_height() > 720)
+        return;
+    const auto room = ROOMMGR.Search(req.var_room_id());
+    if (!room)
+        return;
+    const auto recipients = room->CallRecipients(pPlayer);
+    if (recipients.empty())
+        return;
+
+    ROOM_AV_RES res;
+    res.set_var_room_id(req.var_room_id());
+    res.set_var_from_player_id(pPlayer->GetId());
+    res.set_var_width(req.var_width());
+    res.set_var_height(req.var_height());
+    res.set_var_rotation(req.var_rotation());
+    res.mutable_var_samples()->Swap(req.mutable_var_samples());
+    const auto bytes = res.SerializeAsString();
+    for (const auto& peer : recipients)
+    {
+        if (peer->GetId() != req.var_to_player_id())
+            continue;
+        const auto session = SERVER.GetClient(peer->GetFront());
+        if (session && session->GetConnected())
+            session->GetTCPSocket()->WritePacketNoneCompress(res.id(), 0,
+                reinterpret_cast<const BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size()), peer->GetFrontSid());
+    }
+}

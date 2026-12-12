@@ -3,8 +3,13 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:local="clr-namespace:CCA"
              x:Class="CCA.MainPage" BackgroundColor="{StaticResource Canvas}" SafeAreaEdges="All">
-    <Grid RowDefinitions="*,Auto">
-        <ScrollView Grid.Row="0">
+    <Grid RowDefinitions="Auto,*,Auto">
+        <Border x:Name="TopAdContainer" Grid.Row="0" Margin="8,8,8,2" Padding="4,6"
+                Stroke="{StaticResource Line}" StrokeThickness="1" StrokeShape="RoundRectangle 14"
+                BackgroundColor="{StaticResource Surface}" HorizontalOptions="Fill" MaximumWidthRequest="680">
+            <local:AdBannerView x:Name="TopBannerAd" HeightRequest="64" HorizontalOptions="Fill" />
+        </Border>
+        <ScrollView Grid.Row="1">
             <VerticalStackLayout Padding="22,28,22,20" Spacing="20" MaximumWidthRequest="680">
                 <Label Text="CCA" Style="{StaticResource PageTitle}" FontSize="42" />
                 <Border StrokeThickness="0" StrokeShape="RoundRectangle 24" BackgroundColor="#153F37" Padding="20">
@@ -37,7 +42,7 @@
             </VerticalStackLayout>
         </ScrollView>
 
-        <Border x:Name="BottomAdContainer" Grid.Row="1"
+        <Border x:Name="BottomAdContainer" Grid.Row="2"
                 Margin="8,4,8,8" Padding="4,6"
                 Stroke="{StaticResource Line}" StrokeThickness="1" StrokeShape="RoundRectangle 14"
                 BackgroundColor="{StaticResource Surface}" HorizontalOptions="Fill" MaximumWidthRequest="680">

@@ -15,7 +15,76 @@ namespace Antioch
 {
     public static class NetProcess
     {
-        static public Client client = new Client();
+        public static readonly Client client = new();
+        public const string ServerHost = "blessnhs.iptime.org";
+        public const int ServerPort = 20000;
+        public const int ServerUdpPort = ServerPort + 1;
+        public static string ServerIp => (client.socket?.RemoteEndPoint as IPEndPoint)?.Address.ToString();
+
+        private sealed record GoogleLogin(string Subject, string Token, long Expires);
+        private static GoogleLogin googleLogin;
+        private static GoogleLogin sentGoogleLogin;
+        private static System.Net.Sockets.Socket loginSocket;
+        private static System.Net.Sockets.Socket readySocket;
+        private static long handshakeDeadline;
+
+        public static void QueueGoogleLogin(string subject, string token, long expires) =>
+            Volatile.Write(ref googleLogin, new GoogleLogin(subject, token, expires));
+
+        private static void TrySendGoogleLogin()
+        {
+            var login = Volatile.Read(ref googleLogin);
+            var socket = client.socket;
+            if (login == null || socket == null || !ReferenceEquals(socket, readySocket) || User.LoginSuccess)
+                return;
+
+            if (login.Expires <= DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+            {
+                if (Interlocked.CompareExchange(ref googleLogin, null, login) == login)
+                    MainThread.BeginInvokeOnMainThread(() =>
+                        ((MainPage)Application.Current.Windows[0].Page).setting.UpdateLoginState("Google sign-in expired."));
+                return;
+            }
+
+            if (ReferenceEquals(socket, loginSocket) && ReferenceEquals(login, sentGoogleLogin))
+                return;
+
+            var data = new LOGIN_REQ
+            {
+                VarUid = login.Subject,
+                VarToken = login.Token,
+                VarCamName = DeviceInfo.Model,
+                VarMachineId = InstallationId,
+                VarIp = (socket.LocalEndPoint as IPEndPoint)?.Address.ToString() ?? "",
+#if ANDROID
+                VarDirectPort = DirectServer.Port
+#else
+                VarDirectPort = 0
+#endif
+            };
+            byte[] payload = data.ToByteArray();
+            if (client.WritePacket((int)data.Id, payload, payload.Length))
+            {
+                handshakeDeadline = Environment.TickCount64 + 30_000;
+                loginSocket = socket;
+                sentGoogleLogin = login;
+            }
+        }
+
+        private static string InstallationId
+        {
+            get
+            {
+                const string key = "HubInstallationId";
+                var id = Preferences.Default.Get(key, "");
+                if (string.IsNullOrEmpty(id))
+                {
+                    id = Guid.NewGuid().ToString("N");
+                    Preferences.Default.Set(key, id);
+                }
+                return id;
+            }
+        }
 
         public static string GetIPAddress(string hostname)
         {
@@ -39,19 +108,27 @@ namespace Antioch
 
         static public void start()
         {
+            var socket = client.socket;
+            if (socket?.Connected == true && Environment.TickCount64 >= handshakeDeadline &&
+                (!ReferenceEquals(readySocket, socket) || (!User.LoginSuccess && ReferenceEquals(loginSocket, socket))))
+            {
+                loginSocket = null;
+                client.Disconnect(socket);
+            }
+
             if (check_time < DateTime.Now)
             {
-                //string ip = "192.168.0.9";
-                string ip = GetIPAddress("blessnhs.iptime.org");
-
-                client.StartClient(ip, 20000);
-
                 check_time = DateTime.Now.AddSeconds(5);
+                if (client.socket?.Connected != true)
+                {
+                    client.StartClient(GetIPAddress(ServerHost), ServerPort);
+                    handshakeDeadline = Environment.TickCount64 + 30_000;
+                }
 
 
             }
 
-            if (notice_time < DateTime.Now)
+            if (User.LoginSuccess && notice_time < DateTime.Now)
             {
 
                 SendMailList();
@@ -66,10 +143,7 @@ namespace Antioch
             }
         }
 
-        public static ConcurrentQueue<StreamWrapper> JpegStream = new ConcurrentQueue<StreamWrapper>();
-        public static ConcurrentQueue<StreamWrapper> AudioStream = new ConcurrentQueue<StreamWrapper>();
 
-        public static ConcurrentQueue<StreamWrapper> Mpeg2Stream = new ConcurrentQueue<StreamWrapper>();
 
         static public void Loop()
         {
@@ -77,6 +151,7 @@ namespace Antioch
             if (client.socket == null || client.socket.Connected == false)
                 return;
 
+            TrySendGoogleLogin();
             CompletePacket data;
             if (client.PacketQueue.TryDequeue(out data) == true)
             {
@@ -108,15 +183,14 @@ namespace Antioch
                                         Device.BeginInvokeOnMainThread(() =>
                                         {
                                             User.OnceVersionNotify = true;
-                                            DependencyService.Get<Toast>().Notification("New Version Updated");
+                                            DependencyService.Get<Toast>()?.Notification("New Version Updated");
                                         });
                                     }
                                 }
 
 
-                                SQLLiteDB.LoadCacheData();
-                                if (User.CacheData.UserName != null)
-                                    NetProcess.SendLogin(User.CacheData.UserName, User.CacheData.Passwd);
+                                readySocket = client.socket;
+                                TrySendGoogleLogin();
                             }
                             break;
                         case (int)PROTOCOL.IdPktLoginRes:
@@ -130,13 +204,12 @@ namespace Antioch
                                 {
 
                                     User.LoginSuccess = true;
-                                    SQLLiteDB.Upsert(User.CacheData.FontSize, User.CacheData.BibleName, User.CacheData.Chapter, User.CacheData.Verse,
-                                        User.CacheData.UserName, User.CacheData.Passwd);
+                                    User.IsPremium = res.VarIsPremium;
+                                    User.CacheData.UserName = res.VarName;
 
                                     Device.BeginInvokeOnMainThread(() =>
                                     {
                                         mainpage.setting.UpdateLoginState("(Success)");
-                                        mainpage.setting.UpdateNameEntry(User.CacheData.UserName);
 
                                         var page = mainpage.CurrentView();
                                         var settingview = page as SettingView;
@@ -152,9 +225,12 @@ namespace Antioch
                                 {
                                     Device.BeginInvokeOnMainThread(() =>
                                     {
-                                        mainpage.setting.UpdateLoginState("(Failed)");
+                                        mainpage.setting.UpdateLoginState("HUB rejected the Google sign-in.");
                                     });
 
+                                    loginSocket = null;
+                                    Interlocked.CompareExchange(ref googleLogin, null, sentGoogleLogin);
+                                    sentGoogleLogin = null;
                                     User.LoginSuccess = false;
                                 }
                             }
@@ -363,51 +439,17 @@ namespace Antioch
                             }
                             break;
 
-                        case (int)PROTOCOL.IdPktAudioMessageRes:
-                            {
-                                AUDIO_MESSAGE_RES res = new AUDIO_MESSAGE_RES();
-                                res = AUDIO_MESSAGE_RES.Parser.ParseFrom(data.Data);
-
-                                foreach (var msg in res.VarMessage)
-                                {
-                                    StreamWrapper wra = new StreamWrapper();
-                                    wra.stream = new MemoryStream(msg.ToByteArray());
-                                    wra.pos = res.VarPos;
-                                    AudioStream.Enqueue(wra);
-                                }
-                            }
+#if ANDROID
+                        case (int)PROTOCOL.IdPktRoomCallState:
+                            RoomCallPage.ReceiveState(ROOM_CALL_STATE.Parser.ParseFrom(data.Data));
                             break;
-                        case (int)PROTOCOL.IdPktBitmapMessageRes:
-                            {
-                                BITMAP_MESSAGE_RES res = new BITMAP_MESSAGE_RES();
-                                res = BITMAP_MESSAGE_RES.Parser.ParseFrom(data.Data);
-
-                                foreach (var msg in res.VarMessage)
-                                {
-                                    StreamWrapper wra = new StreamWrapper();
-                                    wra.stream = new MemoryStream(msg.ToByteArray());
-                                    wra.pos = res.VarPos;
-                                    wra.type = res.VarType;
-                                    JpegStream.Enqueue(wra);
-                                }
-
-                            }
+                        case (int)PROTOCOL.IdPktRoomAvRes:
+                            RoomCallPage.ReceiveMedia(ROOM_AV_RES.Parser.ParseFrom(data.Data));
                             break;
-                        case (int)PROTOCOL.IdPktMpeg2TsMessageRes:
-                            {
-                                MPEG2TS_MESSAGE_RES res = new MPEG2TS_MESSAGE_RES();
-                                res = MPEG2TS_MESSAGE_RES.Parser.ParseFrom(data.Data);
-
-                                foreach (var msg in res.VarMessage)
-                                {
-                                    StreamWrapper wra = new StreamWrapper();
-                                    wra.stream = new MemoryStream(msg.ToByteArray());
-                                    wra.type = res.VarType;
-                                    Mpeg2Stream.Enqueue(wra);
-                                }
-
-                            }
+                        case (int)PROTOCOL.IdPktCameraWakeUpRes:
+                            RoomCallPage.ReceiveLink(CAMERA_WAKE_UP_RES.Parser.ParseFrom(data.Data));
                             break;
+#endif
                         case (int)PROTOCOL.IdPktNewUserInRoomNty:
                             {
                                 NEW_USER_IN_ROOM_NTY res = new NEW_USER_IN_ROOM_NTY();
@@ -459,86 +501,6 @@ namespace Antioch
                 person.WriteTo(stream);
 
                 client.WritePacket((int)PROTOCOL.IdPktVersionReq, stream.ToArray(), stream.ToArray().Length);
-            }
-        }
-
-        static public void SendRoomBITMAPMessage(ConcurrentQueue<System.IO.MemoryStream> list, int type)
-        {
-
-            if (client == null || client.socket == null || client.socket.Connected == false)
-                return;
-            {
-                BITMAP_MESSAGE_REQ message = new BITMAP_MESSAGE_REQ();
-                message.VarRoomNumber = User.CurrentChatViewNumber;
-                message.VarType = type;
-                foreach (var msg in list)
-                {
-                    message.VarMessage.Add(ByteString.CopyFrom(msg.ToArray()));
-                };
-
-
-                client.WritePacket((int)PROTOCOL.IdPktBitmapMessageReq, message.ToByteArray(), message.ToByteArray().Length);
-
-            }
-
-        }
-
-
-        static public void SendRoomMPEG2TSMessage(System.IO.MemoryStream stream, int type)
-        {
-
-            if (client == null || client.socket == null || client.socket.Connected == false)
-                return;
-            {
-                MPEG2TS_MESSAGE_REQ message = new MPEG2TS_MESSAGE_REQ();
-                message.VarRoomNumber = User.CurrentChatViewNumber;
-                message.VarType = type;
-                message.VarMessage.Add(ByteString.CopyFrom(stream.ToArray()));
-
-                client.WritePacket((int)PROTOCOL.IdPktMpeg2TsMessageReq, message.ToByteArray(), message.ToByteArray().Length);
-
-            }
-
-        }
-
-        static public void SendAudioMessage(ConcurrentQueue<System.IO.MemoryStream> list)
-        {
-
-            if (client == null || client.socket == null || client.socket.Connected == false)
-                return;
-            {
-                AUDIO_MESSAGE_REQ message = new AUDIO_MESSAGE_REQ();
-                message.VarRoomNumber = User.CurrentChatViewNumber;
-                foreach (var msg in list)
-                {
-                    message.VarMessage.Add(ByteString.CopyFrom(msg.ToArray()));
-                };
-
-                client.WritePacket((int)PROTOCOL.IdPktAudioMessageReq, message.ToByteArray(), message.ToByteArray().Length);
-
-            }
-
-        }
-
-        static public void SendLogin(string id, string pwd)
-        {
-            if (client == null || client.socket == null || client.socket.Connected == false)
-                return;
-
-
-            if (id == null || pwd == null || User.LoginSuccess == true)
-                return;
-
-            var data = new LOGIN_REQ
-            {
-                VarId = id,
-                VarPwd = pwd
-            };
-            using (MemoryStream stream = new MemoryStream())
-            {
-                data.WriteTo(stream);
-
-                client.WritePacket((int)PROTOCOL.IdPktLoginReq, stream.ToArray(), stream.ToArray().Length);
             }
         }
 
@@ -685,7 +647,7 @@ namespace Antioch
 
             LEAVE_ROOM_REQ person = new LEAVE_ROOM_REQ
             {
-                VarId = User.CacheData.Id,
+                VarId = 0,
                 VarRoomNumber = id
             };
             using (MemoryStream stream = new MemoryStream())

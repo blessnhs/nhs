@@ -15,9 +15,6 @@ namespace Antioch.View
         public QualityCam()
         {
             InitializeComponent();
-#if ANDROID
-            Content = new BroadcastView(this);
-#endif
         }
     }
 }

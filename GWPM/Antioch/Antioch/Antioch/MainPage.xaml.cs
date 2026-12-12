@@ -79,24 +79,14 @@ namespace Antioch
             InitializeComponent();
 
             LoadResourceData();
-            if (DeviceInfo.Platform == DevicePlatform.WinUI)
-            {
-                ico_mail.Source = ImageSource.FromResource("Antioch.Resource.Image.Mail.png", Assembly.GetExecutingAssembly());
-                symbol_image.Source = ImageSource.FromResource("Antioch.Resource.Image.symbol.png", Assembly.GetExecutingAssembly());
-                ico_notify.Source = ImageSource.FromResource("Antioch.Resource.Image.IcoNotify.png", Assembly.GetExecutingAssembly());
-                ico_setting.Source = ImageSource.FromResource("Antioch.Resource.Image.IcoSetting.png", Assembly.GetExecutingAssembly());
-            }
-            else
-            {
-                ico_mail.Source = ImageSource.FromResource("Antioch.Resource.Image.Mail.png", Assembly.GetExecutingAssembly());
-                symbol_image.Source = ImageSource.FromResource("Antioch.Resource.Image.symbol.png", Assembly.GetExecutingAssembly());
-                ico_notify.Source = ImageSource.FromResource("Antioch.Resource.Image.IcoNotify.png", Assembly.GetExecutingAssembly());
-                ico_setting.Source = ImageSource.FromResource("Antioch.Resource.Image.IcoSetting.png", Assembly.GetExecutingAssembly());
-            }
+            ico_mail.Source = ImageSource.FromResource("Antioch.Resource.Image.Mail.png", Assembly.GetExecutingAssembly());
+            symbol_image.Source = ImageSource.FromResource("Antioch.Resource.Image.symbol.png", Assembly.GetExecutingAssembly());
+            ico_notify.Source = ImageSource.FromResource("Antioch.Resource.Image.IcoNotify.png", Assembly.GetExecutingAssembly());
+            ico_setting.Source = ImageSource.FromResource("Antioch.Resource.Image.IcoSetting.png", Assembly.GetExecutingAssembly());
 
             var homeGesture = new TapGestureRecognizer { NumberOfTapsRequired = 1 };
             homeGesture.Tapped += (_, _) => LoadView(lobby);
-            symbol_image.GestureRecognizers.Add(homeGesture);
+            HomeBrand.GestureRecognizers.Add(homeGesture);
 
             ContentViews.Children.Add(lobby);
 
@@ -137,6 +127,8 @@ namespace Antioch
                             NetProcess.start();
                             NetProcess.client.PacketRecvSync();
                             NetProcess.Loop();
+                            for (int i = 0; i < 63 && !NetProcess.client.PacketQueue.IsEmpty; i++)
+                                NetProcess.Loop();
 
                         }catch(Exception e)
                         {

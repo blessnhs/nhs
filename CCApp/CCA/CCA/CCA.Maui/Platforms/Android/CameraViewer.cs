@@ -221,6 +221,7 @@ namespace FullCameraApp.Droid
 
         public void OnSurfaceTextureUpdated(Android.Graphics.SurfaceTexture surfaceTexture)
         {
+            page.OnVideoFrameRendered();
         }
 
         // 영상 회전(카메라 센서 방향 + 사용자 90/-90 버튼)과 화면 비율에 맞게 TextureView 를 변환

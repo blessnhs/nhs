@@ -22,7 +22,7 @@ public static partial class EnumReflection {
   static EnumReflection() {
     byte[] descriptorData = global::System.Convert.FromBase64String(
         string.Concat(
-          "CgpFbnVtLnByb3RvKsQRCghQUk9UT0NPTBIWChJJRF9QS1RfVkVSU0lPTl9S",
+          "CgpFbnVtLnByb3RvKuYSCghQUk9UT0NPTBIWChJJRF9QS1RfVkVSU0lPTl9S",
           "RVEQABIWChJJRF9QS1RfVkVSU0lPTl9SRVMQARIUChBJRF9QS1RfTE9HSU5f",
           "UkVREAISFAoQSURfUEtUX0xPR0lOX1JFUxADEhoKFklEX1BLVF9DUkVBVEVf",
           "Uk9PTV9SRVEQBBIaChZJRF9QS1RfQ1JFQVRFX1JPT01fUkVTEAUSGQoVSURf",
@@ -72,15 +72,19 @@ public static partial class EnumReflection {
           "GwoXSURfUEtUX1NIQVJFX0NBTUVSQV9SRVMQUBIdChlJRF9QS1RfVU5TSEFS",
           "RV9DQU1FUkFfUkVREFESHQoZSURfUEtUX1VOU0hBUkVfQ0FNRVJBX1JFUxBS",
           "EhkKFUlEX1BLVF9TSEFSRV9MSVNUX1JFURBTEhkKFUlEX1BLVF9TSEFSRV9M",
-          "SVNUX1JFUxBUKpQBCglFcnJvckNvZGUSCwoHU3VjY2VzcxAAEhEKDURhdGFC",
-          "YXNlRXJyb3IQARISCg5Mb2dpbkR1cGxpY2F0ZRACEg8KC1N5c3RlbUVycm9y",
-          "EAMSDwoLTG9naW5GYWlsZWQQBBIYChREdXBsaWNhdGVfRW50ZXJfUm9vbRAF",
-          "EhcKE0NhbWVyYUxpbWl0RXhjZWVkZWQQBip2ChFDYW1lcmFDb250cm9sVHlw",
-          "ZRIQCgxTd2l0Y2hDYW1lcmEQABINCglRdWFsaXR5VXAQARIPCgtRdWFsaXR5",
-          "RG93bhACEgkKBUZsYXNoEAMSDAoIU2F2ZUZpbGUQBBIHCgNNSUMQBRINCglO",
-          "aWdodE1vZGUQBipGCg5BbGVydEV2ZW50VHlwZRIPCgtBbGVydE1vdGlvbhAA",
-          "Eg4KCkFsZXJ0U291bmQQARITCg9BbGVydEJhdHRlcnlMb3cQAkICSAFiBnBy",
-          "b3RvMw=="));
+          "SVNUX1JFUxBUEhgKFElEX1BLVF9ST09NX0NBTExfUkVREFUSGgoWSURfUEtU",
+          "X1JPT01fQ0FMTF9TVEFURRBWEhYKEklEX1BLVF9ST09NX0FWX1JFURBXEhYK",
+          "EklEX1BLVF9ST09NX0FWX1JFUxBYEhwKGElEX1BLVF9WSUVXSU5HX1FVT1RB",
+          "X1JFURBZEhwKGElEX1BLVF9WSUVXSU5HX1FVT1RBX1JFUxBaKq4BCglFcnJv",
+          "ckNvZGUSCwoHU3VjY2VzcxAAEhEKDURhdGFCYXNlRXJyb3IQARISCg5Mb2dp",
+          "bkR1cGxpY2F0ZRACEg8KC1N5c3RlbUVycm9yEAMSDwoLTG9naW5GYWlsZWQQ",
+          "BBIYChREdXBsaWNhdGVfRW50ZXJfUm9vbRAFEhcKE0NhbWVyYUxpbWl0RXhj",
+          "ZWVkZWQQBhIYChRWaWV3aW5nVGltZUV4aGF1c3RlZBAHKnYKEUNhbWVyYUNv",
+          "bnRyb2xUeXBlEhAKDFN3aXRjaENhbWVyYRAAEg0KCVF1YWxpdHlVcBABEg8K",
+          "C1F1YWxpdHlEb3duEAISCQoFRmxhc2gQAxIMCghTYXZlRmlsZRAEEgcKA01J",
+          "QxAFEg0KCU5pZ2h0TW9kZRAGKkYKDkFsZXJ0RXZlbnRUeXBlEg8KC0FsZXJ0",
+          "TW90aW9uEAASDgoKQWxlcnRTb3VuZBABEhMKD0FsZXJ0QmF0dGVyeUxvdxAC",
+          "QgJIAWIGcHJvdG8z"));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { },
         new pbr::GeneratedClrTypeInfo(new[] {typeof(global::PROTOCOL), typeof(global::ErrorCode), typeof(global::CameraControlType), typeof(global::AlertEventType), }, null, null));
@@ -215,6 +219,12 @@ public enum PROTOCOL {
   /// </summary>
   [pbr::OriginalName("ID_PKT_SHARE_LIST_REQ")] IdPktShareListReq = 83,
   [pbr::OriginalName("ID_PKT_SHARE_LIST_RES")] IdPktShareListRes = 84,
+  [pbr::OriginalName("ID_PKT_ROOM_CALL_REQ")] IdPktRoomCallReq = 85,
+  [pbr::OriginalName("ID_PKT_ROOM_CALL_STATE")] IdPktRoomCallState = 86,
+  [pbr::OriginalName("ID_PKT_ROOM_AV_REQ")] IdPktRoomAvReq = 87,
+  [pbr::OriginalName("ID_PKT_ROOM_AV_RES")] IdPktRoomAvRes = 88,
+  [pbr::OriginalName("ID_PKT_VIEWING_QUOTA_REQ")] IdPktViewingQuotaReq = 89,
+  [pbr::OriginalName("ID_PKT_VIEWING_QUOTA_RES")] IdPktViewingQuotaRes = 90,
 }
 
 public enum ErrorCode {
@@ -225,6 +235,7 @@ public enum ErrorCode {
   [pbr::OriginalName("LoginFailed")] LoginFailed = 4,
   [pbr::OriginalName("Duplicate_Enter_Room")] DuplicateEnterRoom = 5,
   [pbr::OriginalName("CameraLimitExceeded")] CameraLimitExceeded = 6,
+  [pbr::OriginalName("ViewingTimeExhausted")] ViewingTimeExhausted = 7,
 }
 
 public enum CameraControlType {

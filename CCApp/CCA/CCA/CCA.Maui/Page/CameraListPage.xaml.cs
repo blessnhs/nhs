@@ -61,7 +61,7 @@ namespace CCA.Page
 
             RebuildList();
 
-            listView.ItemSelected += (object sender, SelectedItemChangedEventArgs e) =>
+            listView.ItemSelected += async (object sender, SelectedItemChangedEventArgs e) =>
             {
                 if (listView.SelectedItem == null)
                     return;
@@ -71,6 +71,19 @@ namespace CCA.Page
 
                 if (User.CamDic.TryGetValue(item.MachineId, out var camera))
                 {
+                    var quota = await FreeViewingTime.UpdateAsync();
+                    if (quota == null)
+                    {
+                        DependencyService.Get<MethodExt>()?.ShowToast("서버에서 시청 가능 시간을 확인하지 못했습니다.");
+                        return;
+                    }
+                    if (quota.VarCode == ErrorCode.ViewingTimeExhausted)
+                    {
+                        await DisplayAlert("시청 시간 소진",
+                            "오늘 더 이상 볼 수 있는 시간이 없습니다. 광고를 보면 시청 시간이 10분 늘어나고, 남은 광고 보너스 시간은 자정에 초기화되지 않습니다.",
+                            "확인");
+                        return;
+                    }
                     if (camera.PlayerId == 0)
                     {
                         DependencyService.Get<MethodExt>()?.ShowToast("현재 오프라인 상태인 카메라입니다.");
@@ -84,8 +97,62 @@ namespace CCA.Page
         protected override void OnAppearing()
         {
             base.OnAppearing();
+            RefreshViewingTime();
             NetProcess.CameraRenamed += OnCameraRenamed;
             NetProcess.CameraUnshared += OnCameraUnshared;
+        }
+
+        private async void RefreshViewingTime()
+        {
+            var quota = await FreeViewingTime.UpdateAsync();
+            ViewingTimeLabel.Text = quota == null ? "확인 불가" : quota.VarIsPremium
+                ? "무제한"
+                : $"{quota.VarRemainingSeconds / 60}분 {quota.VarRemainingSeconds % 60}초"
+                    + (quota.VarBonusSeconds > 0 ? $" (보너스 {quota.VarBonusSeconds}초 포함)" : "");
+        }
+
+        private async void OnWatchRewardAd(object sender, EventArgs e)
+        {
+            if (User.IsPremium)
+            {
+                await DisplayAlert("프리미엄 계정", "프리미엄 계정에는 시청 시간 제한이 없습니다.", "확인");
+                return;
+            }
+
+            var button = (Button)sender;
+            button.IsEnabled = false;
+            button.Text = "광고 준비 중…";
+            try
+            {
+                var quota = await FreeViewingTime.UpdateAsync();
+                if (quota == null || quota.VarIsPremium || quota.VarRemainingSeconds > 0)
+                {
+                    await DisplayAlert("광고 보상", quota == null ? "서버에 연결할 수 없습니다."
+                        : "시청 시간을 모두 사용한 뒤 광고 보상을 받을 수 있습니다.", "확인");
+                    return;
+                }
+                bool earned = await CCA.Droid.RewardedAdService.ShowAsync(CCA.Droid.MainActivity.activity);
+                if (earned)
+                {
+                    var reward = await FreeViewingTime.UpdateAsync(reward: true);
+                    if (reward?.VarRewardGranted != true)
+                    {
+                        await DisplayAlert("시간 추가 실패", "서버에서 광고 보상을 지급하지 못했습니다.", "확인");
+                        return;
+                    }
+                    RefreshViewingTime();
+                    await DisplayAlert("시간 추가", "시청 시간 10분을 추가했습니다. 보너스 시간은 자정 이후에도 유지됩니다.", "확인");
+                }
+                else
+                {
+                    await DisplayAlert("광고를 불러오지 못했습니다", "네트워크를 확인한 뒤 다시 시도해 주세요. 보상은 광고 시청이 완료되면 지급됩니다.", "확인");
+                }
+            }
+            finally
+            {
+                button.Text = "광고 보고 10분 받기";
+                button.IsEnabled = true;
+            }
         }
 
         protected override void OnDisappearing()
@@ -217,6 +284,11 @@ namespace CCA.Page
         private async void OnRenewSubscriptionClicked(object sender, EventArgs e)
         {
             await PopupNavigation.Instance.PushAsync(new PremiumPage());
+        }
+
+        private async void OnOpenDriveClips(object sender, EventArgs e)
+        {
+            await PopupNavigation.Instance.PushAsync(new EventClipsPage(startOnDriveTab: true));
         }
 
         private void OnRefresh(object sender, EventArgs e)

@@ -49,7 +49,7 @@ struct TableStruct_GS_2eCLI_2eproto {
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
   static const ::PROTOBUF_NAMESPACE_ID::internal::AuxillaryParseTableField aux[]
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
-  static const ::PROTOBUF_NAMESPACE_ID::internal::ParseTable schema[37]
+  static const ::PROTOBUF_NAMESPACE_ID::internal::ParseTable schema[40]
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
   static const ::PROTOBUF_NAMESPACE_ID::internal::FieldMetadata field_metadata[];
   static const ::PROTOBUF_NAMESPACE_ID::internal::SerializationTable serialization_table[];
@@ -137,6 +137,12 @@ extern REG_RESDefaultTypeInternal _REG_RES_default_instance_;
 class RENAME_CAMERA_RES;
 class RENAME_CAMERA_RESDefaultTypeInternal;
 extern RENAME_CAMERA_RESDefaultTypeInternal _RENAME_CAMERA_RES_default_instance_;
+class ROOM_AV_RES;
+class ROOM_AV_RESDefaultTypeInternal;
+extern ROOM_AV_RESDefaultTypeInternal _ROOM_AV_RES_default_instance_;
+class ROOM_CALL_STATE;
+class ROOM_CALL_STATEDefaultTypeInternal;
+extern ROOM_CALL_STATEDefaultTypeInternal _ROOM_CALL_STATE_default_instance_;
 class ROOM_LIST_RES;
 class ROOM_LIST_RESDefaultTypeInternal;
 extern ROOM_LIST_RESDefaultTypeInternal _ROOM_LIST_RES_default_instance_;
@@ -167,6 +173,9 @@ extern VERIFY_PURCHASE_RESDefaultTypeInternal _VERIFY_PURCHASE_RES_default_insta
 class VERSION_RES;
 class VERSION_RESDefaultTypeInternal;
 extern VERSION_RESDefaultTypeInternal _VERSION_RES_default_instance_;
+class VIEWING_QUOTA_RES;
+class VIEWING_QUOTA_RESDefaultTypeInternal;
+extern VIEWING_QUOTA_RESDefaultTypeInternal _VIEWING_QUOTA_RES_default_instance_;
 PROTOBUF_NAMESPACE_OPEN
 template<> ::AV_FRAME_RES* Arena::CreateMaybeMessage<::AV_FRAME_RES>(Arena*);
 template<> ::CAMERA_ALERT_NTY* Arena::CreateMaybeMessage<::CAMERA_ALERT_NTY>(Arena*);
@@ -195,6 +204,8 @@ template<> ::REGISTER_PUSH_TOKEN_RES* Arena::CreateMaybeMessage<::REGISTER_PUSH_
 template<> ::REG_CAMERA_RES* Arena::CreateMaybeMessage<::REG_CAMERA_RES>(Arena*);
 template<> ::REG_RES* Arena::CreateMaybeMessage<::REG_RES>(Arena*);
 template<> ::RENAME_CAMERA_RES* Arena::CreateMaybeMessage<::RENAME_CAMERA_RES>(Arena*);
+template<> ::ROOM_AV_RES* Arena::CreateMaybeMessage<::ROOM_AV_RES>(Arena*);
+template<> ::ROOM_CALL_STATE* Arena::CreateMaybeMessage<::ROOM_CALL_STATE>(Arena*);
 template<> ::ROOM_LIST_RES* Arena::CreateMaybeMessage<::ROOM_LIST_RES>(Arena*);
 template<> ::ROOM_PASS_THROUGH_RES* Arena::CreateMaybeMessage<::ROOM_PASS_THROUGH_RES>(Arena*);
 template<> ::SHARE_CAMERA_RES* Arena::CreateMaybeMessage<::SHARE_CAMERA_RES>(Arena*);
@@ -205,6 +216,7 @@ template<> ::UDP_RELAY_ALLOW* Arena::CreateMaybeMessage<::UDP_RELAY_ALLOW>(Arena
 template<> ::UNSHARE_CAMERA_RES* Arena::CreateMaybeMessage<::UNSHARE_CAMERA_RES>(Arena*);
 template<> ::VERIFY_PURCHASE_RES* Arena::CreateMaybeMessage<::VERIFY_PURCHASE_RES>(Arena*);
 template<> ::VERSION_RES* Arena::CreateMaybeMessage<::VERSION_RES>(Arena*);
+template<> ::VIEWING_QUOTA_RES* Arena::CreateMaybeMessage<::VIEWING_QUOTA_RES>(Arena*);
 PROTOBUF_NAMESPACE_CLOSE
 
 // ===================================================================
@@ -7484,6 +7496,701 @@ class SHARE_LIST_RES :
   int id_;
   friend struct ::TableStruct_GS_2eCLI_2eproto;
 };
+// -------------------------------------------------------------------
+
+class ROOM_CALL_STATE :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:ROOM_CALL_STATE) */ {
+ public:
+  ROOM_CALL_STATE();
+  virtual ~ROOM_CALL_STATE();
+
+  ROOM_CALL_STATE(const ROOM_CALL_STATE& from);
+  ROOM_CALL_STATE(ROOM_CALL_STATE&& from) noexcept
+    : ROOM_CALL_STATE() {
+    *this = ::std::move(from);
+  }
+
+  inline ROOM_CALL_STATE& operator=(const ROOM_CALL_STATE& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline ROOM_CALL_STATE& operator=(ROOM_CALL_STATE&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const ROOM_CALL_STATE& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const ROOM_CALL_STATE* internal_default_instance() {
+    return reinterpret_cast<const ROOM_CALL_STATE*>(
+               &_ROOM_CALL_STATE_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    37;
+
+  friend void swap(ROOM_CALL_STATE& a, ROOM_CALL_STATE& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(ROOM_CALL_STATE* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline ROOM_CALL_STATE* New() const final {
+    return CreateMaybeMessage<ROOM_CALL_STATE>(nullptr);
+  }
+
+  ROOM_CALL_STATE* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<ROOM_CALL_STATE>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const ROOM_CALL_STATE& from);
+  void MergeFrom(const ROOM_CALL_STATE& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(ROOM_CALL_STATE* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "ROOM_CALL_STATE";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_GS_2eCLI_2eproto);
+    return ::descriptor_table_GS_2eCLI_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarParticipantsFieldNumber = 4,
+    kVarRoomIdFieldNumber = 2,
+    kVarCodeFieldNumber = 3,
+    kVarRevisionFieldNumber = 5,
+    kVarSelfPlayerIdFieldNumber = 6,
+    kIdFieldNumber = 1,
+  };
+  // repeated .RoomUserInfo var_participants = 4;
+  int var_participants_size() const;
+  private:
+  int _internal_var_participants_size() const;
+  public:
+  void clear_var_participants();
+  ::RoomUserInfo* mutable_var_participants(int index);
+  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::RoomUserInfo >*
+      mutable_var_participants();
+  private:
+  const ::RoomUserInfo& _internal_var_participants(int index) const;
+  ::RoomUserInfo* _internal_add_var_participants();
+  public:
+  const ::RoomUserInfo& var_participants(int index) const;
+  ::RoomUserInfo* add_var_participants();
+  const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::RoomUserInfo >&
+      var_participants() const;
+
+  // required int32 var_room_id = 2;
+  bool has_var_room_id() const;
+  private:
+  bool _internal_has_var_room_id() const;
+  public:
+  void clear_var_room_id();
+  ::PROTOBUF_NAMESPACE_ID::int32 var_room_id() const;
+  void set_var_room_id(::PROTOBUF_NAMESPACE_ID::int32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_room_id() const;
+  void _internal_set_var_room_id(::PROTOBUF_NAMESPACE_ID::int32 value);
+  public:
+
+  // optional .ErrorCode var_code = 3;
+  bool has_var_code() const;
+  private:
+  bool _internal_has_var_code() const;
+  public:
+  void clear_var_code();
+  ::ErrorCode var_code() const;
+  void set_var_code(::ErrorCode value);
+  private:
+  ::ErrorCode _internal_var_code() const;
+  void _internal_set_var_code(::ErrorCode value);
+  public:
+
+  // optional uint64 var_revision = 5;
+  bool has_var_revision() const;
+  private:
+  bool _internal_has_var_revision() const;
+  public:
+  void clear_var_revision();
+  ::PROTOBUF_NAMESPACE_ID::uint64 var_revision() const;
+  void set_var_revision(::PROTOBUF_NAMESPACE_ID::uint64 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::uint64 _internal_var_revision() const;
+  void _internal_set_var_revision(::PROTOBUF_NAMESPACE_ID::uint64 value);
+  public:
+
+  // optional int64 var_self_player_id = 6;
+  bool has_var_self_player_id() const;
+  private:
+  bool _internal_has_var_self_player_id() const;
+  public:
+  void clear_var_self_player_id();
+  ::PROTOBUF_NAMESPACE_ID::int64 var_self_player_id() const;
+  void set_var_self_player_id(::PROTOBUF_NAMESPACE_ID::int64 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int64 _internal_var_self_player_id() const;
+  void _internal_set_var_self_player_id(::PROTOBUF_NAMESPACE_ID::int64 value);
+  public:
+
+  // optional .PROTOCOL id = 1 [default = ID_PKT_ROOM_CALL_STATE];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::PROTOCOL id() const;
+  void set_id(::PROTOCOL value);
+  private:
+  ::PROTOCOL _internal_id() const;
+  void _internal_set_id(::PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:ROOM_CALL_STATE)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::RoomUserInfo > var_participants_;
+  ::PROTOBUF_NAMESPACE_ID::int32 var_room_id_;
+  int var_code_;
+  ::PROTOBUF_NAMESPACE_ID::uint64 var_revision_;
+  ::PROTOBUF_NAMESPACE_ID::int64 var_self_player_id_;
+  int id_;
+  friend struct ::TableStruct_GS_2eCLI_2eproto;
+};
+// -------------------------------------------------------------------
+
+class ROOM_AV_RES :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:ROOM_AV_RES) */ {
+ public:
+  ROOM_AV_RES();
+  virtual ~ROOM_AV_RES();
+
+  ROOM_AV_RES(const ROOM_AV_RES& from);
+  ROOM_AV_RES(ROOM_AV_RES&& from) noexcept
+    : ROOM_AV_RES() {
+    *this = ::std::move(from);
+  }
+
+  inline ROOM_AV_RES& operator=(const ROOM_AV_RES& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline ROOM_AV_RES& operator=(ROOM_AV_RES&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const ROOM_AV_RES& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const ROOM_AV_RES* internal_default_instance() {
+    return reinterpret_cast<const ROOM_AV_RES*>(
+               &_ROOM_AV_RES_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    38;
+
+  friend void swap(ROOM_AV_RES& a, ROOM_AV_RES& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(ROOM_AV_RES* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline ROOM_AV_RES* New() const final {
+    return CreateMaybeMessage<ROOM_AV_RES>(nullptr);
+  }
+
+  ROOM_AV_RES* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<ROOM_AV_RES>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const ROOM_AV_RES& from);
+  void MergeFrom(const ROOM_AV_RES& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(ROOM_AV_RES* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "ROOM_AV_RES";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_GS_2eCLI_2eproto);
+    return ::descriptor_table_GS_2eCLI_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarSamplesFieldNumber = 7,
+    kVarFromPlayerIdFieldNumber = 3,
+    kVarRoomIdFieldNumber = 2,
+    kVarWidthFieldNumber = 4,
+    kVarHeightFieldNumber = 5,
+    kVarRotationFieldNumber = 6,
+    kIdFieldNumber = 1,
+  };
+  // repeated .AV_SAMPLE var_samples = 7;
+  int var_samples_size() const;
+  private:
+  int _internal_var_samples_size() const;
+  public:
+  void clear_var_samples();
+  ::AV_SAMPLE* mutable_var_samples(int index);
+  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::AV_SAMPLE >*
+      mutable_var_samples();
+  private:
+  const ::AV_SAMPLE& _internal_var_samples(int index) const;
+  ::AV_SAMPLE* _internal_add_var_samples();
+  public:
+  const ::AV_SAMPLE& var_samples(int index) const;
+  ::AV_SAMPLE* add_var_samples();
+  const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::AV_SAMPLE >&
+      var_samples() const;
+
+  // required int64 var_from_player_id = 3;
+  bool has_var_from_player_id() const;
+  private:
+  bool _internal_has_var_from_player_id() const;
+  public:
+  void clear_var_from_player_id();
+  ::PROTOBUF_NAMESPACE_ID::int64 var_from_player_id() const;
+  void set_var_from_player_id(::PROTOBUF_NAMESPACE_ID::int64 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int64 _internal_var_from_player_id() const;
+  void _internal_set_var_from_player_id(::PROTOBUF_NAMESPACE_ID::int64 value);
+  public:
+
+  // required int32 var_room_id = 2;
+  bool has_var_room_id() const;
+  private:
+  bool _internal_has_var_room_id() const;
+  public:
+  void clear_var_room_id();
+  ::PROTOBUF_NAMESPACE_ID::int32 var_room_id() const;
+  void set_var_room_id(::PROTOBUF_NAMESPACE_ID::int32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_room_id() const;
+  void _internal_set_var_room_id(::PROTOBUF_NAMESPACE_ID::int32 value);
+  public:
+
+  // optional int32 var_width = 4;
+  bool has_var_width() const;
+  private:
+  bool _internal_has_var_width() const;
+  public:
+  void clear_var_width();
+  ::PROTOBUF_NAMESPACE_ID::int32 var_width() const;
+  void set_var_width(::PROTOBUF_NAMESPACE_ID::int32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_width() const;
+  void _internal_set_var_width(::PROTOBUF_NAMESPACE_ID::int32 value);
+  public:
+
+  // optional int32 var_height = 5;
+  bool has_var_height() const;
+  private:
+  bool _internal_has_var_height() const;
+  public:
+  void clear_var_height();
+  ::PROTOBUF_NAMESPACE_ID::int32 var_height() const;
+  void set_var_height(::PROTOBUF_NAMESPACE_ID::int32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_height() const;
+  void _internal_set_var_height(::PROTOBUF_NAMESPACE_ID::int32 value);
+  public:
+
+  // optional int32 var_rotation = 6;
+  bool has_var_rotation() const;
+  private:
+  bool _internal_has_var_rotation() const;
+  public:
+  void clear_var_rotation();
+  ::PROTOBUF_NAMESPACE_ID::int32 var_rotation() const;
+  void set_var_rotation(::PROTOBUF_NAMESPACE_ID::int32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_rotation() const;
+  void _internal_set_var_rotation(::PROTOBUF_NAMESPACE_ID::int32 value);
+  public:
+
+  // optional .PROTOCOL id = 1 [default = ID_PKT_ROOM_AV_RES];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::PROTOCOL id() const;
+  void set_id(::PROTOCOL value);
+  private:
+  ::PROTOCOL _internal_id() const;
+  void _internal_set_id(::PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:ROOM_AV_RES)
+ private:
+  class _Internal;
+
+  // helper for ByteSizeLong()
+  size_t RequiredFieldsByteSizeFallback() const;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::AV_SAMPLE > var_samples_;
+  ::PROTOBUF_NAMESPACE_ID::int64 var_from_player_id_;
+  ::PROTOBUF_NAMESPACE_ID::int32 var_room_id_;
+  ::PROTOBUF_NAMESPACE_ID::int32 var_width_;
+  ::PROTOBUF_NAMESPACE_ID::int32 var_height_;
+  ::PROTOBUF_NAMESPACE_ID::int32 var_rotation_;
+  int id_;
+  friend struct ::TableStruct_GS_2eCLI_2eproto;
+};
+// -------------------------------------------------------------------
+
+class VIEWING_QUOTA_RES :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:VIEWING_QUOTA_RES) */ {
+ public:
+  VIEWING_QUOTA_RES();
+  virtual ~VIEWING_QUOTA_RES();
+
+  VIEWING_QUOTA_RES(const VIEWING_QUOTA_RES& from);
+  VIEWING_QUOTA_RES(VIEWING_QUOTA_RES&& from) noexcept
+    : VIEWING_QUOTA_RES() {
+    *this = ::std::move(from);
+  }
+
+  inline VIEWING_QUOTA_RES& operator=(const VIEWING_QUOTA_RES& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline VIEWING_QUOTA_RES& operator=(VIEWING_QUOTA_RES&& from) noexcept {
+    if (GetArenaNoVirtual() == from.GetArenaNoVirtual()) {
+      if (this != &from) InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet& unknown_fields() const {
+    return _internal_metadata_.unknown_fields();
+  }
+  inline ::PROTOBUF_NAMESPACE_ID::UnknownFieldSet* mutable_unknown_fields() {
+    return _internal_metadata_.mutable_unknown_fields();
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return GetMetadataStatic().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return GetMetadataStatic().reflection;
+  }
+  static const VIEWING_QUOTA_RES& default_instance();
+
+  static void InitAsDefaultInstance();  // FOR INTERNAL USE ONLY
+  static inline const VIEWING_QUOTA_RES* internal_default_instance() {
+    return reinterpret_cast<const VIEWING_QUOTA_RES*>(
+               &_VIEWING_QUOTA_RES_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    39;
+
+  friend void swap(VIEWING_QUOTA_RES& a, VIEWING_QUOTA_RES& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(VIEWING_QUOTA_RES* other) {
+    if (other == this) return;
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline VIEWING_QUOTA_RES* New() const final {
+    return CreateMaybeMessage<VIEWING_QUOTA_RES>(nullptr);
+  }
+
+  VIEWING_QUOTA_RES* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<VIEWING_QUOTA_RES>(arena);
+  }
+  void CopyFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void MergeFrom(const ::PROTOBUF_NAMESPACE_ID::Message& from) final;
+  void CopyFrom(const VIEWING_QUOTA_RES& from);
+  void MergeFrom(const VIEWING_QUOTA_RES& from);
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  inline void SharedCtor();
+  inline void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(VIEWING_QUOTA_RES* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "VIEWING_QUOTA_RES";
+  }
+  private:
+  inline ::PROTOBUF_NAMESPACE_ID::Arena* GetArenaNoVirtual() const {
+    return nullptr;
+  }
+  inline void* MaybeArenaPtr() const {
+    return nullptr;
+  }
+  public:
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+  private:
+  static ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadataStatic() {
+    ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&::descriptor_table_GS_2eCLI_2eproto);
+    return ::descriptor_table_GS_2eCLI_2eproto.file_level_metadata[kIndexInFileMessages];
+  }
+
+  public:
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kVarRequestIdFieldNumber = 3,
+    kVarCodeFieldNumber = 2,
+    kVarRemainingSecondsFieldNumber = 4,
+    kVarBonusSecondsFieldNumber = 5,
+    kVarRewardGrantedFieldNumber = 6,
+    kVarIsPremiumFieldNumber = 7,
+    kIdFieldNumber = 1,
+  };
+  // optional string var_request_id = 3;
+  bool has_var_request_id() const;
+  private:
+  bool _internal_has_var_request_id() const;
+  public:
+  void clear_var_request_id();
+  const std::string& var_request_id() const;
+  void set_var_request_id(const std::string& value);
+  void set_var_request_id(std::string&& value);
+  void set_var_request_id(const char* value);
+  void set_var_request_id(const char* value, size_t size);
+  std::string* mutable_var_request_id();
+  std::string* release_var_request_id();
+  void set_allocated_var_request_id(std::string* var_request_id);
+  private:
+  const std::string& _internal_var_request_id() const;
+  void _internal_set_var_request_id(const std::string& value);
+  std::string* _internal_mutable_var_request_id();
+  public:
+
+  // optional .ErrorCode var_code = 2;
+  bool has_var_code() const;
+  private:
+  bool _internal_has_var_code() const;
+  public:
+  void clear_var_code();
+  ::ErrorCode var_code() const;
+  void set_var_code(::ErrorCode value);
+  private:
+  ::ErrorCode _internal_var_code() const;
+  void _internal_set_var_code(::ErrorCode value);
+  public:
+
+  // optional int32 var_remaining_seconds = 4;
+  bool has_var_remaining_seconds() const;
+  private:
+  bool _internal_has_var_remaining_seconds() const;
+  public:
+  void clear_var_remaining_seconds();
+  ::PROTOBUF_NAMESPACE_ID::int32 var_remaining_seconds() const;
+  void set_var_remaining_seconds(::PROTOBUF_NAMESPACE_ID::int32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_remaining_seconds() const;
+  void _internal_set_var_remaining_seconds(::PROTOBUF_NAMESPACE_ID::int32 value);
+  public:
+
+  // optional int32 var_bonus_seconds = 5;
+  bool has_var_bonus_seconds() const;
+  private:
+  bool _internal_has_var_bonus_seconds() const;
+  public:
+  void clear_var_bonus_seconds();
+  ::PROTOBUF_NAMESPACE_ID::int32 var_bonus_seconds() const;
+  void set_var_bonus_seconds(::PROTOBUF_NAMESPACE_ID::int32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_bonus_seconds() const;
+  void _internal_set_var_bonus_seconds(::PROTOBUF_NAMESPACE_ID::int32 value);
+  public:
+
+  // optional bool var_reward_granted = 6;
+  bool has_var_reward_granted() const;
+  private:
+  bool _internal_has_var_reward_granted() const;
+  public:
+  void clear_var_reward_granted();
+  bool var_reward_granted() const;
+  void set_var_reward_granted(bool value);
+  private:
+  bool _internal_var_reward_granted() const;
+  void _internal_set_var_reward_granted(bool value);
+  public:
+
+  // optional bool var_is_premium = 7;
+  bool has_var_is_premium() const;
+  private:
+  bool _internal_has_var_is_premium() const;
+  public:
+  void clear_var_is_premium();
+  bool var_is_premium() const;
+  void set_var_is_premium(bool value);
+  private:
+  bool _internal_var_is_premium() const;
+  void _internal_set_var_is_premium(bool value);
+  public:
+
+  // optional .PROTOCOL id = 1 [default = ID_PKT_VIEWING_QUOTA_RES];
+  bool has_id() const;
+  private:
+  bool _internal_has_id() const;
+  public:
+  void clear_id();
+  ::PROTOCOL id() const;
+  void set_id(::PROTOCOL value);
+  private:
+  ::PROTOCOL _internal_id() const;
+  void _internal_set_id(::PROTOCOL value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:VIEWING_QUOTA_RES)
+ private:
+  class _Internal;
+
+  ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_request_id_;
+  int var_code_;
+  ::PROTOBUF_NAMESPACE_ID::int32 var_remaining_seconds_;
+  ::PROTOBUF_NAMESPACE_ID::int32 var_bonus_seconds_;
+  bool var_reward_granted_;
+  bool var_is_premium_;
+  int id_;
+  friend struct ::TableStruct_GS_2eCLI_2eproto;
+};
 // ===================================================================
 
 
@@ -13654,9 +14361,651 @@ SHARE_LIST_RES::var_shares() const {
   return var_shares_;
 }
 
+// -------------------------------------------------------------------
+
+// ROOM_CALL_STATE
+
+// optional .PROTOCOL id = 1 [default = ID_PKT_ROOM_CALL_STATE];
+inline bool ROOM_CALL_STATE::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000010u) != 0;
+  return value;
+}
+inline bool ROOM_CALL_STATE::has_id() const {
+  return _internal_has_id();
+}
+inline void ROOM_CALL_STATE::clear_id() {
+  id_ = 86;
+  _has_bits_[0] &= ~0x00000010u;
+}
+inline ::PROTOCOL ROOM_CALL_STATE::_internal_id() const {
+  return static_cast< ::PROTOCOL >(id_);
+}
+inline ::PROTOCOL ROOM_CALL_STATE::id() const {
+  // @@protoc_insertion_point(field_get:ROOM_CALL_STATE.id)
+  return _internal_id();
+}
+inline void ROOM_CALL_STATE::_internal_set_id(::PROTOCOL value) {
+  assert(::PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000010u;
+  id_ = value;
+}
+inline void ROOM_CALL_STATE::set_id(::PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:ROOM_CALL_STATE.id)
+}
+
+// required int32 var_room_id = 2;
+inline bool ROOM_CALL_STATE::_internal_has_var_room_id() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool ROOM_CALL_STATE::has_var_room_id() const {
+  return _internal_has_var_room_id();
+}
+inline void ROOM_CALL_STATE::clear_var_room_id() {
+  var_room_id_ = 0;
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 ROOM_CALL_STATE::_internal_var_room_id() const {
+  return var_room_id_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 ROOM_CALL_STATE::var_room_id() const {
+  // @@protoc_insertion_point(field_get:ROOM_CALL_STATE.var_room_id)
+  return _internal_var_room_id();
+}
+inline void ROOM_CALL_STATE::_internal_set_var_room_id(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_room_id_ = value;
+}
+inline void ROOM_CALL_STATE::set_var_room_id(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_set_var_room_id(value);
+  // @@protoc_insertion_point(field_set:ROOM_CALL_STATE.var_room_id)
+}
+
+// optional .ErrorCode var_code = 3;
+inline bool ROOM_CALL_STATE::_internal_has_var_code() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool ROOM_CALL_STATE::has_var_code() const {
+  return _internal_has_var_code();
+}
+inline void ROOM_CALL_STATE::clear_var_code() {
+  var_code_ = 0;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::ErrorCode ROOM_CALL_STATE::_internal_var_code() const {
+  return static_cast< ::ErrorCode >(var_code_);
+}
+inline ::ErrorCode ROOM_CALL_STATE::var_code() const {
+  // @@protoc_insertion_point(field_get:ROOM_CALL_STATE.var_code)
+  return _internal_var_code();
+}
+inline void ROOM_CALL_STATE::_internal_set_var_code(::ErrorCode value) {
+  assert(::ErrorCode_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  var_code_ = value;
+}
+inline void ROOM_CALL_STATE::set_var_code(::ErrorCode value) {
+  _internal_set_var_code(value);
+  // @@protoc_insertion_point(field_set:ROOM_CALL_STATE.var_code)
+}
+
+// repeated .RoomUserInfo var_participants = 4;
+inline int ROOM_CALL_STATE::_internal_var_participants_size() const {
+  return var_participants_.size();
+}
+inline int ROOM_CALL_STATE::var_participants_size() const {
+  return _internal_var_participants_size();
+}
+inline ::RoomUserInfo* ROOM_CALL_STATE::mutable_var_participants(int index) {
+  // @@protoc_insertion_point(field_mutable:ROOM_CALL_STATE.var_participants)
+  return var_participants_.Mutable(index);
+}
+inline ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::RoomUserInfo >*
+ROOM_CALL_STATE::mutable_var_participants() {
+  // @@protoc_insertion_point(field_mutable_list:ROOM_CALL_STATE.var_participants)
+  return &var_participants_;
+}
+inline const ::RoomUserInfo& ROOM_CALL_STATE::_internal_var_participants(int index) const {
+  return var_participants_.Get(index);
+}
+inline const ::RoomUserInfo& ROOM_CALL_STATE::var_participants(int index) const {
+  // @@protoc_insertion_point(field_get:ROOM_CALL_STATE.var_participants)
+  return _internal_var_participants(index);
+}
+inline ::RoomUserInfo* ROOM_CALL_STATE::_internal_add_var_participants() {
+  return var_participants_.Add();
+}
+inline ::RoomUserInfo* ROOM_CALL_STATE::add_var_participants() {
+  // @@protoc_insertion_point(field_add:ROOM_CALL_STATE.var_participants)
+  return _internal_add_var_participants();
+}
+inline const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::RoomUserInfo >&
+ROOM_CALL_STATE::var_participants() const {
+  // @@protoc_insertion_point(field_list:ROOM_CALL_STATE.var_participants)
+  return var_participants_;
+}
+
+// optional uint64 var_revision = 5;
+inline bool ROOM_CALL_STATE::_internal_has_var_revision() const {
+  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  return value;
+}
+inline bool ROOM_CALL_STATE::has_var_revision() const {
+  return _internal_has_var_revision();
+}
+inline void ROOM_CALL_STATE::clear_var_revision() {
+  var_revision_ = PROTOBUF_ULONGLONG(0);
+  _has_bits_[0] &= ~0x00000004u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint64 ROOM_CALL_STATE::_internal_var_revision() const {
+  return var_revision_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint64 ROOM_CALL_STATE::var_revision() const {
+  // @@protoc_insertion_point(field_get:ROOM_CALL_STATE.var_revision)
+  return _internal_var_revision();
+}
+inline void ROOM_CALL_STATE::_internal_set_var_revision(::PROTOBUF_NAMESPACE_ID::uint64 value) {
+  _has_bits_[0] |= 0x00000004u;
+  var_revision_ = value;
+}
+inline void ROOM_CALL_STATE::set_var_revision(::PROTOBUF_NAMESPACE_ID::uint64 value) {
+  _internal_set_var_revision(value);
+  // @@protoc_insertion_point(field_set:ROOM_CALL_STATE.var_revision)
+}
+
+// optional int64 var_self_player_id = 6;
+inline bool ROOM_CALL_STATE::_internal_has_var_self_player_id() const {
+  bool value = (_has_bits_[0] & 0x00000008u) != 0;
+  return value;
+}
+inline bool ROOM_CALL_STATE::has_var_self_player_id() const {
+  return _internal_has_var_self_player_id();
+}
+inline void ROOM_CALL_STATE::clear_var_self_player_id() {
+  var_self_player_id_ = PROTOBUF_LONGLONG(0);
+  _has_bits_[0] &= ~0x00000008u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int64 ROOM_CALL_STATE::_internal_var_self_player_id() const {
+  return var_self_player_id_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int64 ROOM_CALL_STATE::var_self_player_id() const {
+  // @@protoc_insertion_point(field_get:ROOM_CALL_STATE.var_self_player_id)
+  return _internal_var_self_player_id();
+}
+inline void ROOM_CALL_STATE::_internal_set_var_self_player_id(::PROTOBUF_NAMESPACE_ID::int64 value) {
+  _has_bits_[0] |= 0x00000008u;
+  var_self_player_id_ = value;
+}
+inline void ROOM_CALL_STATE::set_var_self_player_id(::PROTOBUF_NAMESPACE_ID::int64 value) {
+  _internal_set_var_self_player_id(value);
+  // @@protoc_insertion_point(field_set:ROOM_CALL_STATE.var_self_player_id)
+}
+
+// -------------------------------------------------------------------
+
+// ROOM_AV_RES
+
+// optional .PROTOCOL id = 1 [default = ID_PKT_ROOM_AV_RES];
+inline bool ROOM_AV_RES::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000020u) != 0;
+  return value;
+}
+inline bool ROOM_AV_RES::has_id() const {
+  return _internal_has_id();
+}
+inline void ROOM_AV_RES::clear_id() {
+  id_ = 88;
+  _has_bits_[0] &= ~0x00000020u;
+}
+inline ::PROTOCOL ROOM_AV_RES::_internal_id() const {
+  return static_cast< ::PROTOCOL >(id_);
+}
+inline ::PROTOCOL ROOM_AV_RES::id() const {
+  // @@protoc_insertion_point(field_get:ROOM_AV_RES.id)
+  return _internal_id();
+}
+inline void ROOM_AV_RES::_internal_set_id(::PROTOCOL value) {
+  assert(::PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000020u;
+  id_ = value;
+}
+inline void ROOM_AV_RES::set_id(::PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:ROOM_AV_RES.id)
+}
+
+// required int32 var_room_id = 2;
+inline bool ROOM_AV_RES::_internal_has_var_room_id() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool ROOM_AV_RES::has_var_room_id() const {
+  return _internal_has_var_room_id();
+}
+inline void ROOM_AV_RES::clear_var_room_id() {
+  var_room_id_ = 0;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 ROOM_AV_RES::_internal_var_room_id() const {
+  return var_room_id_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 ROOM_AV_RES::var_room_id() const {
+  // @@protoc_insertion_point(field_get:ROOM_AV_RES.var_room_id)
+  return _internal_var_room_id();
+}
+inline void ROOM_AV_RES::_internal_set_var_room_id(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _has_bits_[0] |= 0x00000002u;
+  var_room_id_ = value;
+}
+inline void ROOM_AV_RES::set_var_room_id(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_set_var_room_id(value);
+  // @@protoc_insertion_point(field_set:ROOM_AV_RES.var_room_id)
+}
+
+// required int64 var_from_player_id = 3;
+inline bool ROOM_AV_RES::_internal_has_var_from_player_id() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool ROOM_AV_RES::has_var_from_player_id() const {
+  return _internal_has_var_from_player_id();
+}
+inline void ROOM_AV_RES::clear_var_from_player_id() {
+  var_from_player_id_ = PROTOBUF_LONGLONG(0);
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int64 ROOM_AV_RES::_internal_var_from_player_id() const {
+  return var_from_player_id_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int64 ROOM_AV_RES::var_from_player_id() const {
+  // @@protoc_insertion_point(field_get:ROOM_AV_RES.var_from_player_id)
+  return _internal_var_from_player_id();
+}
+inline void ROOM_AV_RES::_internal_set_var_from_player_id(::PROTOBUF_NAMESPACE_ID::int64 value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_from_player_id_ = value;
+}
+inline void ROOM_AV_RES::set_var_from_player_id(::PROTOBUF_NAMESPACE_ID::int64 value) {
+  _internal_set_var_from_player_id(value);
+  // @@protoc_insertion_point(field_set:ROOM_AV_RES.var_from_player_id)
+}
+
+// optional int32 var_width = 4;
+inline bool ROOM_AV_RES::_internal_has_var_width() const {
+  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  return value;
+}
+inline bool ROOM_AV_RES::has_var_width() const {
+  return _internal_has_var_width();
+}
+inline void ROOM_AV_RES::clear_var_width() {
+  var_width_ = 0;
+  _has_bits_[0] &= ~0x00000004u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 ROOM_AV_RES::_internal_var_width() const {
+  return var_width_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 ROOM_AV_RES::var_width() const {
+  // @@protoc_insertion_point(field_get:ROOM_AV_RES.var_width)
+  return _internal_var_width();
+}
+inline void ROOM_AV_RES::_internal_set_var_width(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _has_bits_[0] |= 0x00000004u;
+  var_width_ = value;
+}
+inline void ROOM_AV_RES::set_var_width(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_set_var_width(value);
+  // @@protoc_insertion_point(field_set:ROOM_AV_RES.var_width)
+}
+
+// optional int32 var_height = 5;
+inline bool ROOM_AV_RES::_internal_has_var_height() const {
+  bool value = (_has_bits_[0] & 0x00000008u) != 0;
+  return value;
+}
+inline bool ROOM_AV_RES::has_var_height() const {
+  return _internal_has_var_height();
+}
+inline void ROOM_AV_RES::clear_var_height() {
+  var_height_ = 0;
+  _has_bits_[0] &= ~0x00000008u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 ROOM_AV_RES::_internal_var_height() const {
+  return var_height_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 ROOM_AV_RES::var_height() const {
+  // @@protoc_insertion_point(field_get:ROOM_AV_RES.var_height)
+  return _internal_var_height();
+}
+inline void ROOM_AV_RES::_internal_set_var_height(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _has_bits_[0] |= 0x00000008u;
+  var_height_ = value;
+}
+inline void ROOM_AV_RES::set_var_height(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_set_var_height(value);
+  // @@protoc_insertion_point(field_set:ROOM_AV_RES.var_height)
+}
+
+// optional int32 var_rotation = 6;
+inline bool ROOM_AV_RES::_internal_has_var_rotation() const {
+  bool value = (_has_bits_[0] & 0x00000010u) != 0;
+  return value;
+}
+inline bool ROOM_AV_RES::has_var_rotation() const {
+  return _internal_has_var_rotation();
+}
+inline void ROOM_AV_RES::clear_var_rotation() {
+  var_rotation_ = 0;
+  _has_bits_[0] &= ~0x00000010u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 ROOM_AV_RES::_internal_var_rotation() const {
+  return var_rotation_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 ROOM_AV_RES::var_rotation() const {
+  // @@protoc_insertion_point(field_get:ROOM_AV_RES.var_rotation)
+  return _internal_var_rotation();
+}
+inline void ROOM_AV_RES::_internal_set_var_rotation(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _has_bits_[0] |= 0x00000010u;
+  var_rotation_ = value;
+}
+inline void ROOM_AV_RES::set_var_rotation(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_set_var_rotation(value);
+  // @@protoc_insertion_point(field_set:ROOM_AV_RES.var_rotation)
+}
+
+// repeated .AV_SAMPLE var_samples = 7;
+inline int ROOM_AV_RES::_internal_var_samples_size() const {
+  return var_samples_.size();
+}
+inline int ROOM_AV_RES::var_samples_size() const {
+  return _internal_var_samples_size();
+}
+inline ::AV_SAMPLE* ROOM_AV_RES::mutable_var_samples(int index) {
+  // @@protoc_insertion_point(field_mutable:ROOM_AV_RES.var_samples)
+  return var_samples_.Mutable(index);
+}
+inline ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::AV_SAMPLE >*
+ROOM_AV_RES::mutable_var_samples() {
+  // @@protoc_insertion_point(field_mutable_list:ROOM_AV_RES.var_samples)
+  return &var_samples_;
+}
+inline const ::AV_SAMPLE& ROOM_AV_RES::_internal_var_samples(int index) const {
+  return var_samples_.Get(index);
+}
+inline const ::AV_SAMPLE& ROOM_AV_RES::var_samples(int index) const {
+  // @@protoc_insertion_point(field_get:ROOM_AV_RES.var_samples)
+  return _internal_var_samples(index);
+}
+inline ::AV_SAMPLE* ROOM_AV_RES::_internal_add_var_samples() {
+  return var_samples_.Add();
+}
+inline ::AV_SAMPLE* ROOM_AV_RES::add_var_samples() {
+  // @@protoc_insertion_point(field_add:ROOM_AV_RES.var_samples)
+  return _internal_add_var_samples();
+}
+inline const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::AV_SAMPLE >&
+ROOM_AV_RES::var_samples() const {
+  // @@protoc_insertion_point(field_list:ROOM_AV_RES.var_samples)
+  return var_samples_;
+}
+
+// -------------------------------------------------------------------
+
+// VIEWING_QUOTA_RES
+
+// optional .PROTOCOL id = 1 [default = ID_PKT_VIEWING_QUOTA_RES];
+inline bool VIEWING_QUOTA_RES::_internal_has_id() const {
+  bool value = (_has_bits_[0] & 0x00000040u) != 0;
+  return value;
+}
+inline bool VIEWING_QUOTA_RES::has_id() const {
+  return _internal_has_id();
+}
+inline void VIEWING_QUOTA_RES::clear_id() {
+  id_ = 90;
+  _has_bits_[0] &= ~0x00000040u;
+}
+inline ::PROTOCOL VIEWING_QUOTA_RES::_internal_id() const {
+  return static_cast< ::PROTOCOL >(id_);
+}
+inline ::PROTOCOL VIEWING_QUOTA_RES::id() const {
+  // @@protoc_insertion_point(field_get:VIEWING_QUOTA_RES.id)
+  return _internal_id();
+}
+inline void VIEWING_QUOTA_RES::_internal_set_id(::PROTOCOL value) {
+  assert(::PROTOCOL_IsValid(value));
+  _has_bits_[0] |= 0x00000040u;
+  id_ = value;
+}
+inline void VIEWING_QUOTA_RES::set_id(::PROTOCOL value) {
+  _internal_set_id(value);
+  // @@protoc_insertion_point(field_set:VIEWING_QUOTA_RES.id)
+}
+
+// optional .ErrorCode var_code = 2;
+inline bool VIEWING_QUOTA_RES::_internal_has_var_code() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool VIEWING_QUOTA_RES::has_var_code() const {
+  return _internal_has_var_code();
+}
+inline void VIEWING_QUOTA_RES::clear_var_code() {
+  var_code_ = 0;
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline ::ErrorCode VIEWING_QUOTA_RES::_internal_var_code() const {
+  return static_cast< ::ErrorCode >(var_code_);
+}
+inline ::ErrorCode VIEWING_QUOTA_RES::var_code() const {
+  // @@protoc_insertion_point(field_get:VIEWING_QUOTA_RES.var_code)
+  return _internal_var_code();
+}
+inline void VIEWING_QUOTA_RES::_internal_set_var_code(::ErrorCode value) {
+  assert(::ErrorCode_IsValid(value));
+  _has_bits_[0] |= 0x00000002u;
+  var_code_ = value;
+}
+inline void VIEWING_QUOTA_RES::set_var_code(::ErrorCode value) {
+  _internal_set_var_code(value);
+  // @@protoc_insertion_point(field_set:VIEWING_QUOTA_RES.var_code)
+}
+
+// optional string var_request_id = 3;
+inline bool VIEWING_QUOTA_RES::_internal_has_var_request_id() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool VIEWING_QUOTA_RES::has_var_request_id() const {
+  return _internal_has_var_request_id();
+}
+inline void VIEWING_QUOTA_RES::clear_var_request_id() {
+  var_request_id_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const std::string& VIEWING_QUOTA_RES::var_request_id() const {
+  // @@protoc_insertion_point(field_get:VIEWING_QUOTA_RES.var_request_id)
+  return _internal_var_request_id();
+}
+inline void VIEWING_QUOTA_RES::set_var_request_id(const std::string& value) {
+  _internal_set_var_request_id(value);
+  // @@protoc_insertion_point(field_set:VIEWING_QUOTA_RES.var_request_id)
+}
+inline std::string* VIEWING_QUOTA_RES::mutable_var_request_id() {
+  // @@protoc_insertion_point(field_mutable:VIEWING_QUOTA_RES.var_request_id)
+  return _internal_mutable_var_request_id();
+}
+inline const std::string& VIEWING_QUOTA_RES::_internal_var_request_id() const {
+  return var_request_id_.GetNoArena();
+}
+inline void VIEWING_QUOTA_RES::_internal_set_var_request_id(const std::string& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_request_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void VIEWING_QUOTA_RES::set_var_request_id(std::string&& value) {
+  _has_bits_[0] |= 0x00000001u;
+  var_request_id_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:VIEWING_QUOTA_RES.var_request_id)
+}
+inline void VIEWING_QUOTA_RES::set_var_request_id(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000001u;
+  var_request_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:VIEWING_QUOTA_RES.var_request_id)
+}
+inline void VIEWING_QUOTA_RES::set_var_request_id(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000001u;
+  var_request_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:VIEWING_QUOTA_RES.var_request_id)
+}
+inline std::string* VIEWING_QUOTA_RES::_internal_mutable_var_request_id() {
+  _has_bits_[0] |= 0x00000001u;
+  return var_request_id_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* VIEWING_QUOTA_RES::release_var_request_id() {
+  // @@protoc_insertion_point(field_release:VIEWING_QUOTA_RES.var_request_id)
+  if (!_internal_has_var_request_id()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000001u;
+  return var_request_id_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void VIEWING_QUOTA_RES::set_allocated_var_request_id(std::string* var_request_id) {
+  if (var_request_id != nullptr) {
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  var_request_id_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_request_id);
+  // @@protoc_insertion_point(field_set_allocated:VIEWING_QUOTA_RES.var_request_id)
+}
+
+// optional int32 var_remaining_seconds = 4;
+inline bool VIEWING_QUOTA_RES::_internal_has_var_remaining_seconds() const {
+  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  return value;
+}
+inline bool VIEWING_QUOTA_RES::has_var_remaining_seconds() const {
+  return _internal_has_var_remaining_seconds();
+}
+inline void VIEWING_QUOTA_RES::clear_var_remaining_seconds() {
+  var_remaining_seconds_ = 0;
+  _has_bits_[0] &= ~0x00000004u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 VIEWING_QUOTA_RES::_internal_var_remaining_seconds() const {
+  return var_remaining_seconds_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 VIEWING_QUOTA_RES::var_remaining_seconds() const {
+  // @@protoc_insertion_point(field_get:VIEWING_QUOTA_RES.var_remaining_seconds)
+  return _internal_var_remaining_seconds();
+}
+inline void VIEWING_QUOTA_RES::_internal_set_var_remaining_seconds(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _has_bits_[0] |= 0x00000004u;
+  var_remaining_seconds_ = value;
+}
+inline void VIEWING_QUOTA_RES::set_var_remaining_seconds(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_set_var_remaining_seconds(value);
+  // @@protoc_insertion_point(field_set:VIEWING_QUOTA_RES.var_remaining_seconds)
+}
+
+// optional int32 var_bonus_seconds = 5;
+inline bool VIEWING_QUOTA_RES::_internal_has_var_bonus_seconds() const {
+  bool value = (_has_bits_[0] & 0x00000008u) != 0;
+  return value;
+}
+inline bool VIEWING_QUOTA_RES::has_var_bonus_seconds() const {
+  return _internal_has_var_bonus_seconds();
+}
+inline void VIEWING_QUOTA_RES::clear_var_bonus_seconds() {
+  var_bonus_seconds_ = 0;
+  _has_bits_[0] &= ~0x00000008u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 VIEWING_QUOTA_RES::_internal_var_bonus_seconds() const {
+  return var_bonus_seconds_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 VIEWING_QUOTA_RES::var_bonus_seconds() const {
+  // @@protoc_insertion_point(field_get:VIEWING_QUOTA_RES.var_bonus_seconds)
+  return _internal_var_bonus_seconds();
+}
+inline void VIEWING_QUOTA_RES::_internal_set_var_bonus_seconds(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _has_bits_[0] |= 0x00000008u;
+  var_bonus_seconds_ = value;
+}
+inline void VIEWING_QUOTA_RES::set_var_bonus_seconds(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_set_var_bonus_seconds(value);
+  // @@protoc_insertion_point(field_set:VIEWING_QUOTA_RES.var_bonus_seconds)
+}
+
+// optional bool var_reward_granted = 6;
+inline bool VIEWING_QUOTA_RES::_internal_has_var_reward_granted() const {
+  bool value = (_has_bits_[0] & 0x00000010u) != 0;
+  return value;
+}
+inline bool VIEWING_QUOTA_RES::has_var_reward_granted() const {
+  return _internal_has_var_reward_granted();
+}
+inline void VIEWING_QUOTA_RES::clear_var_reward_granted() {
+  var_reward_granted_ = false;
+  _has_bits_[0] &= ~0x00000010u;
+}
+inline bool VIEWING_QUOTA_RES::_internal_var_reward_granted() const {
+  return var_reward_granted_;
+}
+inline bool VIEWING_QUOTA_RES::var_reward_granted() const {
+  // @@protoc_insertion_point(field_get:VIEWING_QUOTA_RES.var_reward_granted)
+  return _internal_var_reward_granted();
+}
+inline void VIEWING_QUOTA_RES::_internal_set_var_reward_granted(bool value) {
+  _has_bits_[0] |= 0x00000010u;
+  var_reward_granted_ = value;
+}
+inline void VIEWING_QUOTA_RES::set_var_reward_granted(bool value) {
+  _internal_set_var_reward_granted(value);
+  // @@protoc_insertion_point(field_set:VIEWING_QUOTA_RES.var_reward_granted)
+}
+
+// optional bool var_is_premium = 7;
+inline bool VIEWING_QUOTA_RES::_internal_has_var_is_premium() const {
+  bool value = (_has_bits_[0] & 0x00000020u) != 0;
+  return value;
+}
+inline bool VIEWING_QUOTA_RES::has_var_is_premium() const {
+  return _internal_has_var_is_premium();
+}
+inline void VIEWING_QUOTA_RES::clear_var_is_premium() {
+  var_is_premium_ = false;
+  _has_bits_[0] &= ~0x00000020u;
+}
+inline bool VIEWING_QUOTA_RES::_internal_var_is_premium() const {
+  return var_is_premium_;
+}
+inline bool VIEWING_QUOTA_RES::var_is_premium() const {
+  // @@protoc_insertion_point(field_get:VIEWING_QUOTA_RES.var_is_premium)
+  return _internal_var_is_premium();
+}
+inline void VIEWING_QUOTA_RES::_internal_set_var_is_premium(bool value) {
+  _has_bits_[0] |= 0x00000020u;
+  var_is_premium_ = value;
+}
+inline void VIEWING_QUOTA_RES::set_var_is_premium(bool value) {
+  _internal_set_var_is_premium(value);
+  // @@protoc_insertion_point(field_set:VIEWING_QUOTA_RES.var_is_premium)
+}
+
 #ifdef __GNUC__
   #pragma GCC diagnostic pop
 #endif  // __GNUC__
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
+// -------------------------------------------------------------------
+
 // -------------------------------------------------------------------
 
 // -------------------------------------------------------------------

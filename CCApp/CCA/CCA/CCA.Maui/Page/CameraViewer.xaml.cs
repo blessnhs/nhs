@@ -22,6 +22,12 @@ namespace CCA.Page
         private bool micOn = true;
         private bool nightOn;
         private readonly bool canControl = true;
+        private const int ViewingReportIntervalSeconds = 5;
+        private int viewingTimerGeneration;
+        private int pendingViewingSeconds;
+        private long lastRenderedFrame;
+
+        internal void OnVideoFrameRendered() => lastRenderedFrame = Environment.TickCount64;
 
         // (2026-12-02 삭제) 같은 와이파이 P2P 직접 접속(Client, BITMAP_MESSAGE_REQ 수신) 경로 — 사용처 없음
         public CameraViewer(string _MachinId,Int64 playerId)
@@ -221,6 +227,11 @@ namespace CCA.Page
             }
         }
 
+        private async void OnOpenDriveClips(object sender, EventArgs e)
+        {
+            await PopupNavigation.Instance.ReplaceTopAsync(this, () => new EventClipsPage(startOnDriveTab: true));
+        }
+
         private async void OnClose(object sender, EventArgs e)
         {
             await PopupNavigation.Instance.RemovePageAsync(this);
@@ -235,11 +246,21 @@ namespace CCA.Page
             AV_FRAME_RES av;
             while (NetProcess.AvQueue.TryDequeue(out av)) ;
             UpdateTalkButton();
+            lastRenderedFrame = 0;
+            StartViewingTimer();
         }
 
         protected override void OnDisappearing()
         {
             base.OnDisappearing();
+
+            viewingTimerGeneration++;
+            if (pendingViewingSeconds > 0)
+            {
+                int seconds = pendingViewingSeconds;
+                pendingViewingSeconds = 0;
+                _ = FreeViewingTime.UpdateAsync(seconds: seconds);
+            }
 
             StopTalk();
             StopRecordingAndNotify();
@@ -247,6 +268,39 @@ namespace CCA.Page
             UdpLink.CloseViewer();
             MediaSessionKeys.ClearViewerKey();
             NetProcess.SendStopStream(PlayerId);
+        }
+
+        private async void StartViewingTimer()
+        {
+            int generation = ++viewingTimerGeneration;
+            int reportAfterSeconds = ViewingReportIntervalSeconds;
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            while (await timer.WaitForNextTickAsync() && generation == viewingTimerGeneration)
+            {
+                if (lastRenderedFrame == 0 || Environment.TickCount64 - lastRenderedFrame > 1000)
+                    continue;
+                pendingViewingSeconds++;
+                if (pendingViewingSeconds < reportAfterSeconds)
+                    continue;
+
+                int seconds = pendingViewingSeconds;
+                pendingViewingSeconds = 0;
+                var quota = await FreeViewingTime.UpdateAsync(seconds: seconds);
+                if (generation != viewingTimerGeneration)
+                    return;
+                if (quota != null && (quota.VarIsPremium || quota.VarRemainingSeconds > 0))
+                {
+                    reportAfterSeconds = quota.VarIsPremium
+                        ? ViewingReportIntervalSeconds
+                        : Math.Min(ViewingReportIntervalSeconds, quota.VarRemainingSeconds);
+                    continue;
+                }
+                DependencyService.Get<MethodExt>()?.ShowToast(quota == null
+                    ? "서버에서 시청 시간을 확인하지 못했습니다."
+                    : "오늘의 시청 시간이 끝났습니다.");
+                await PopupNavigation.Instance.RemovePageAsync(this);
+                return;
+            }
         }
     }
 }

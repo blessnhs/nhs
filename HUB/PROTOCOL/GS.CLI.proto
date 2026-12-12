@@ -1,4 +1,4 @@
-﻿syntax = "proto2";
+syntax = "proto2";
 
 import "Enum.proto";
 import "Structure.proto";
@@ -335,4 +335,36 @@ message SHARE_LIST_RES
     optional ErrorCode          var_code        = 2;
     optional string             var_machine_id  = 3;
     repeated CameraShareInfo    var_shares      = 4;
+}
+
+message ROOM_CALL_STATE
+{
+    optional PROTOCOL id = 1 [default = ID_PKT_ROOM_CALL_STATE];
+    required int32 var_room_id = 2;
+    optional ErrorCode var_code = 3;
+    repeated RoomUserInfo var_participants = 4;
+    optional uint64 var_revision = 5;
+    optional int64 var_self_player_id = 6;
+}
+
+message ROOM_AV_RES
+{
+    optional PROTOCOL id = 1 [default = ID_PKT_ROOM_AV_RES];
+    required int32 var_room_id = 2;
+    required int64 var_from_player_id = 3;
+    optional int32 var_width = 4;
+    optional int32 var_height = 5;
+    optional int32 var_rotation = 6;
+    repeated AV_SAMPLE var_samples = 7;
+}
+
+message VIEWING_QUOTA_RES
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_VIEWING_QUOTA_RES];
+    optional ErrorCode    var_code             = 2;
+    optional string       var_request_id       = 3;
+    optional int32        var_remaining_seconds = 4;
+    optional int32        var_bonus_seconds    = 5;
+    optional bool         var_reward_granted   = 6;
+    optional bool         var_is_premium       = 7;
 }

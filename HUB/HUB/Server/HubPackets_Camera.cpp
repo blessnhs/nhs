@@ -282,7 +282,7 @@ namespace
 		const PlayerPtr& pPlayer,
 		const PlayerPtr& pTarget,
 		const std::string& machineId,
-		int wakeType)
+		int wakeType, int roomId = 0)
 	{
 		if (Client == NULL || Client->GetConnected() == false || pPlayer == NULL || pTarget == NULL)
 			return;
@@ -311,7 +311,9 @@ namespace
 
 		CAMERA_WAKE_UP_RES res;
 		res.set_var_machine_id(machineId);
-		res.set_var_type(wakeType);
+        res.set_var_type(wakeType);
+        if (roomId != 0)
+            res.set_var_room_number(roomId);
 		res.set_var_direct_key(key);
 		res.set_var_udp_token(udpToken);
 		if (relay.port != 0)
@@ -320,12 +322,17 @@ namespace
 			res.set_var_front_udp_port(relay.port);
 		}
 
-		// 카메라: 시청자 ID 전달
-		res.set_var_to_player_id(pPlayer->GetId());
+		// Room call signaling uses separate roles to support simultaneous sending and viewing.
+        if (roomId != 0)
+            res.set_var_type(101);
+        // 카메라: 시청자 ID 전달
+        res.set_var_to_player_id(pPlayer->GetId());
 		SEND_TO_PLAYER(res, pTarget)
 
-		// 시청자: 카메라 ID + 다이렉트 접속 주소 전달
-		res.set_var_to_player_id(pTarget->GetId());
+		if (roomId != 0)
+            res.set_var_type(102);
+        // 시청자: 카메라 ID + 다이렉트 접속 주소 전달
+        res.set_var_to_player_id(pTarget->GetId());
 		if (pTarget->m_DirectPort > 0)
 		{
 			res.set_var_direct_port(pTarget->m_DirectPort);
@@ -336,18 +343,22 @@ namespace
 	}
 }
 
+namespace HubRoomMedia
+{
+    void SetUpPeer(const PlayerPtr& viewer, const PlayerPtr& source, int roomId)
+    {
+        const auto front = SERVER.GetClient(viewer->GetFront());
+        if (front && front->GetConnected())
+            DispatchWakeUp(front, viewer->GetFrontSid(), viewer, source, source->GetMachineId(), 0, roomId);
+    }
+}
+
 // 카메라 기동: 본인 계정 또는 가족 공유 권한이 있는 카메라 접속 허용
 HUB_PACKET(CAMERA_WAKE_UP_REQ)
 {
 	PlayerPtr pTarget = PLAYERMGR.Search(req.var_to_player_id());
 	if (pTarget == NULL)
 		return;
-
-	if (pTarget->GetDBIndex() == pPlayer->GetDBIndex())
-	{
-		DispatchWakeUp(Client, frontSid, pPlayer, pTarget, req.var_machine_id(), req.var_type());
-		return;
-	}
 
 	std::string machineId = req.var_machine_id().empty() ? pTarget->GetMachineId() : req.var_machine_id();
 	const int wakeType = req.var_type();
@@ -358,8 +369,14 @@ HUB_PACKET(CAMERA_WAKE_UP_REQ)
 	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, pPlayer, pTarget,
 		machineId = std::move(machineId), wakeType, viewerIndex, viewerEmail, ownerIndex](MongoDB& db)
 	{
+		MongoDB::ViewingQuota quota;
+		if (!pPlayer->IsPremium() &&
+			(!db.UpdateViewingQuota(viewerIndex, 0, {}, quota) || quota.remainingSeconds == 0))
+			return;
+
 		bool canControl = false;
-		if (!db.CheckCameraAccess(viewerIndex, viewerEmail, ownerIndex, machineId, canControl))
+		if (viewerIndex != ownerIndex &&
+			!db.CheckCameraAccess(viewerIndex, viewerEmail, ownerIndex, machineId, canControl))
 		{
 			static std::atomic<unsigned long> s_deny{0};
 			HubPacket::LogLimited(s_deny, "[HubPacket] %s unauthorized camera id=%u frontSid=%lu (count=%lu)\n",

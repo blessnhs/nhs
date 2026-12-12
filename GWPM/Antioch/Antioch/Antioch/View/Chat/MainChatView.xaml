@@ -28,8 +28,7 @@
             <Label  x:Name="title_label"/>
             <Button Text="Member" Clicked="List_Clicked" Style="{StaticResource buttonStyle}"/>
             <Button Text="Exit" Command="{Binding ExitCommand}" Style="{StaticResource buttonStyle}"/>
-            <Button Text="Face" Clicked="Face_Clicked" Style="{StaticResource buttonStyle}"></Button>
-            <Button Text="Cam" Clicked="Cam_Clicked" Style="{StaticResource buttonStyle}"></Button>
+            <Button Text="영상 통화" Clicked="Cam_Clicked" Style="{StaticResource buttonStyle}"></Button>
 
         </StackLayout>
         <!--Messages in Row 1 -->

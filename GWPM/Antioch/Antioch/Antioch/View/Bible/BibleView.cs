@@ -46,7 +46,7 @@ namespace Antioch
 #endif
         {
             //db에 밑줄 저장 데이터가 있는지 로딩한다.
-            var list = SQLLiteDB.ReadUnderlining();
+            var list = LocalDataStore.ReadUnderlining();
 
             MainTextLabel.Clear();
 
@@ -164,19 +164,19 @@ namespace Antioch
                         {
                             case "red":
                                 labelText.BackgroundColor = Colors.Red;
-                                SQLLiteDB.InsertUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "빨강");
+                                LocalDataStore.InsertUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "빨강");
                                 break;
                             case "yellow":
                                 labelText.BackgroundColor = Colors.Yellow;
-                                SQLLiteDB.InsertUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "노랑");
+                                LocalDataStore.InsertUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "노랑");
                                 break;
                             case "blue":
                                 labelText.BackgroundColor = Colors.Green;
-                                SQLLiteDB.InsertUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "파랑");
+                                LocalDataStore.InsertUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "파랑");
                                 break;
                             case "cancel":
                                 labelText.BackgroundColor = Colors.White;
-                                SQLLiteDB.DeleteUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "");
+                                LocalDataStore.DeleteUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse);
                                 break;
                         }
                     }
@@ -240,7 +240,7 @@ namespace Antioch
             MainLayout.Children.Clear();
             DrawMainText(MainLayout);
 
-            SQLLiteDB.Upsert(User.CacheData);
+            LocalDataStore.Upsert(User.CacheData);
 
             GotoFocusLabel(scrollView, User.CacheData.Verse);
         }

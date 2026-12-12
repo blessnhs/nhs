@@ -93,7 +93,7 @@ namespace Antioch.View
         {
             MyPosToBibleRead readpos = new MyPosToBibleRead();
 
-            var data =  SQLLiteDB.ReadBibleReadPlan();
+            var data =  LocalDataStore.ReadBibleReadPlan();
             if (data == null)
             {
                 return null;
@@ -352,7 +352,7 @@ namespace Antioch.View
             {
                 Helper.RemoveRowGrid(main_grid, UnderliningPos);
 
-                var list = SQLLiteDB.ReadUnderlining();
+                var list = LocalDataStore.ReadUnderlining();
                 if (list != null)
                 {
                     int startpos = UnderliningPos;

@@ -6,11 +6,14 @@
     <RootNamespace>Antioch</RootNamespace>
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>
-    <ApplicationTitle>Antioch</ApplicationTitle>
+    <EmbedAssembliesIntoApk Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">true</EmbedAssembliesIntoApk>
+    <ApplicationTitle>말씀마루</ApplicationTitle>
     <ApplicationId>antioch.kor.pkg</ApplicationId>
     <ApplicationId Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">com.companyname.Antioch</ApplicationId>
     <ApplicationDisplayVersion>4.0</ApplicationDisplayVersion>
     <ApplicationVersion>4</ApplicationVersion>
+    <Version>4.0.0</Version>
+    <PackageVersion>4.0.0</PackageVersion>
     <WindowsPackageType>None</WindowsPackageType>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
@@ -19,17 +22,24 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
-    <PackageReference Include="Google.Protobuf" Version="3.17.2" />
+    <PackageReference Include="Google.Protobuf" Version="3.21.1" />
     <PackageReference Include="Humanizer" Version="2.8.25" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
     <PackageReference Include="Refractored.MvvmHelpers" Version="1.6.2" />
-    <PackageReference Include="sqlite-net-base" Version="1.9.172" />
-    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
-    <Compile Include="..\..\..\PROTOCOL\CSharp\CLIGS.cs" Link="Network\Protocol\CLIGS.cs" />
-    <Compile Include="..\..\..\PROTOCOL\CSharp\Enum.cs" Link="Network\Protocol\Enum.cs" />
-    <Compile Include="..\..\..\PROTOCOL\CSharp\GSCLI.cs" Link="Network\Protocol\GSCLI.cs" />
-    <Compile Include="..\..\..\PROTOCOL\CSharp\Structure.cs" Link="Network\Protocol\Structure.cs" />
+    <Compile Include="..\..\..\..\HUB\PROTOCOL\CSharp\CLIGS.cs" Link="Network\Protocol\CLIGS.cs" />
+    <Compile Include="..\..\..\..\HUB\PROTOCOL\CSharp\Enum.cs" Link="Network\Protocol\Enum.cs" />
+    <Compile Include="..\..\..\..\HUB\PROTOCOL\CSharp\GSCLI.cs" Link="Network\Protocol\GSCLI.cs" />
+    <Compile Include="..\..\..\..\HUB\PROTOCOL\CSharp\Structure.cs" Link="Network\Protocol\Structure.cs" />
     <EmbeddedResource Include="Resource\**\*.txt;Resource\**\*.png;Resource\**\*.jpg;Resource\**\*.gif" />
     <MauiIcon Include="Resources\AppIcon\antioch.png" />
+    <MauiSplashScreen Include="Resources\Splash\antioch_splash.png" Color="#10243B" BaseSize="160,160" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(GoogleWebClientId)' == ''">
+    <GoogleWebClientId>926850429943-envuu4ga9i133mbaq5hd77g1b9bdcrj5.apps.googleusercontent.com</GoogleWebClientId>
+  </PropertyGroup>
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <PackageReference Include="Xamarin.AndroidX.Credentials.PlayServicesAuth" Version="1.6.0.1" />
+    <AssemblyMetadata Include="GoogleWebClientId" Value="$(GoogleWebClientId)" />
+    <Compile Remove="Platforms/Android/AudioManager.cs;Platforms/Android/CameraPageRenderer.cs;Platforms/Android/CameraQualityBroad.cs;Platforms/Android/BroadcastViewHandler.cs" />
   </ItemGroup>
 </Project>

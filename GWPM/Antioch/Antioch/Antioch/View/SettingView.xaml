@@ -38,11 +38,7 @@
 
                     <Frame BorderColor="Gray" Grid.Row="2" Grid.Column="0">
                         <StackLayout VerticalOptions="StartAndExpand">
-                            <Label Text="It is registered as the first entered information." TextColor="Red" />
-                            <Label Text="id(ex hyunsoo)" />
-                            <Entry x:Name="usernameEntry" Placeholder="username" Text="{Binding Id}"/>
-                            <Label Text="password 4 numbers (ex 1155)" />
-                            <Entry x:Name="passwordEntry" IsPassword="true" />
+                            <Label x:Name="accountLabel" />
                             <Button  x:Name="loginbutton" Text="{Binding BtnMessage}" Clicked="login_btn"/>
                             <Label x:Name="messageLabel"  Text="{Binding Message}"/>
                         </StackLayout>

@@ -27,88 +27,57 @@ namespace Antioch
     public class Client
     {
 
+        private const int HeaderSize = 21;
+        private const int CompressionFlagOffset = 12;
+
         public Socket socket = null;
 
         public void StartClient(string address, int port)
         {
-            // Connect to a remote device.
+            if (socket?.Connected == true || !IPAddress.TryParse(address, out var ip))
+                return;
+
+            var candidate = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+            {
+                ReceiveTimeout = 500,
+                SendTimeout = 2000
+            };
             try
             {
-                IPAddress ip = IPAddress.Parse(address);
-
-                IPEndPoint remoteEP = new IPEndPoint(ip, port);
-
-                if (socket != null)
-                // Create a TCP/IP socket.
-                {
-                    if (socket.Connected == true)
-                    {
-                        //이미 접속은 했는데 로그인 실패면 다시 한다.
-                        if (User.LoginSuccess == true)
-                        {
-                            return;
-                        }
-                    }
-
-                    socket.Dispose();
-                    socket = null;
-                    socket = new Socket(AddressFamily.InterNetwork,
-                                SocketType.Stream, ProtocolType.Tcp);
-                }
-                else
-                {
-                    socket = new Socket(AddressFamily.InterNetwork,
-                         SocketType.Stream, ProtocolType.Tcp);
-                }
-
-
-                socket.ReceiveTimeout = 500;
-                socket.SendTimeout = 2000;
-
-                User.LoginSuccess = false;
-
-                var mainpage = (MainPage)Application.Current.MainPage;
-                mainpage.setting.UpdateLoginState("(dis connect)");
-
-
-                var result = socket.BeginConnect(remoteEP,null,null);
-
-                bool success = result.AsyncWaitHandle.WaitOne(500, true);
-                if (success)
-                {
-                    socket.EndConnect(result);
-                }
-
-                if (socket.Connected == true)
-                {
-                    NetProcess.SendVersion();
-                }
-
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                candidate.ConnectAsync(new IPEndPoint(ip, port), timeout.Token).AsTask().GetAwaiter().GetResult();
             }
-            catch (Exception e)
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException)
             {
-                Console.WriteLine(e.ToString());
+                candidate.Dispose();
+                return;
             }
+
+            lock (this)
+            {
+                socket?.Dispose();
+                socket = candidate;
+                m_RemainLength = 0;
+                PacketQueue.Clear();
+                User.LoginSuccess = false;
+            }
+
+            NetProcess.SendVersion();
         }
 
-        private void ConnectCallback(IAsyncResult ar)
+        internal void Disconnect(Socket current)
         {
-            try
+            lock (this)
             {
+                if (socket != current)
+                    return;
 
-                // Retrieve the socket from the state object.
-                Socket client = (Socket)ar.AsyncState;
-
-                // Complete the connection.
-                client.EndConnect(ar);
-
-                // Signal that the connection has been made.
-                //   NetProcess.SendVersion();
-
-            }
-            catch (Exception e)
-            {
-                Console.WriteLine(e.ToString());
+                socket = null;
+                current.Dispose();
+                User.LoginSuccess = false;
+#if ANDROID
+                RoomCallPage.CloseActiveCall();
+#endif
             }
         }
 
@@ -119,12 +88,12 @@ namespace Antioch
         {
             compressflag = 0;
 
-            if (m_RemainLength <= 4)
+            if (m_RemainLength < HeaderSize)
                 return false;
 
             Int32 PacketLength = BitConverter.ToInt32(m_PacketBuffer, 0);
 
-            if (PacketLength > RecvPacketBuffer.MTU || PacketLength <= 0) // Invalid Packet
+            if (PacketLength > RecvPacketBuffer.MTU || PacketLength < HeaderSize) // Invalid Packet
             {
                 m_RemainLength = 0;
                 return false;
@@ -132,13 +101,13 @@ namespace Antioch
 
             if (PacketLength <= m_RemainLength)         //제대로된 패킷이 왔다
             {
-                dataLength = PacketLength - sizeof(Int32) - sizeof(Int16) - sizeof(Int16) - sizeof(Int32);
+                dataLength = PacketLength - HeaderSize;
                 packet = new byte[dataLength];
 
                 protocol = BitConverter.ToInt16(m_PacketBuffer, sizeof(Int32));
-                compressflag = BitConverter.ToInt32(m_PacketBuffer, sizeof(Int32) + sizeof(Int16) + sizeof(Int16));
+                compressflag = m_PacketBuffer[CompressionFlagOffset];
 
-                Buffer.BlockCopy(m_PacketBuffer, sizeof(Int32) + sizeof(Int16) + sizeof(Int16) + sizeof(Int32), packet, 0, dataLength);
+                Buffer.BlockCopy(m_PacketBuffer, HeaderSize, packet, 0, dataLength);
 
                 if (m_RemainLength - PacketLength > 0)
                 {
@@ -160,84 +129,37 @@ namespace Antioch
 
         public void PacketRecvSync()
         {
+            var current = socket;
+            if (current?.Connected != true)
+            {
+                Thread.Sleep(100);
+                return;
+            }
+
             try
             {
-                if (socket == null || socket.Connected == false)
+                int bytesRead = current.Receive(state.buffer, 0, state.buffer.Length - m_RemainLength, SocketFlags.None);
+                if (bytesRead == 0)
+                {
+                    Disconnect(current);
                     return;
-
-                int bytesRead = socket.Receive(state.buffer);
-
-                if (bytesRead > 0)
-                {
-                    Buffer.BlockCopy(state.buffer, 0, m_PacketBuffer, m_RemainLength, bytesRead);
-
-                    m_RemainLength += bytesRead;
-
-                    OnRecvPacketProc();
                 }
+
+                Buffer.BlockCopy(state.buffer, 0, m_PacketBuffer, m_RemainLength, bytesRead);
+                m_RemainLength += bytesRead;
+                OnRecvPacketProc();
             }
-            catch (Exception e)
+            catch (SocketException ex) when (ex.SocketErrorCode is SocketError.TimedOut or SocketError.WouldBlock)
             {
-                Console.WriteLine(e.ToString());
+            }
+            catch (SocketException)
+            {
+                Disconnect(current);
+            }
+            catch (ObjectDisposedException)
+            {
             }
         }
-
-
-        public void PacketRecvSync2()
-        {
-            try
-            {
-                if (socket == null || socket.Connected == false)
-                    return;
-
-                var readEvent = new AutoResetEvent(false);
-                var recieveArgs = new SocketAsyncEventArgs()
-                {
-                    UserToken = readEvent
-                };
-
-
-                recieveArgs.SetBuffer(state.buffer, 0, RecvPacketBuffer.MTU);
-                recieveArgs.Completed += recieveArgs_Completed;
-                socket.ReceiveAsync(recieveArgs);
-
-                if (recieveArgs.BytesTransferred == 0)
-                {
-                    if (recieveArgs.SocketError != SocketError.Success)
-                        throw new SocketException((int)recieveArgs.SocketError);
-                    //        throw new CommunicationException();
-                }
-            }
-            catch (Exception e)
-            {
-                Console.WriteLine(e.ToString());
-            }
-        }
-
-        void recieveArgs_Completed(object sender, SocketAsyncEventArgs e)
-        {
-            try
-            {
-                lock (this)
-                {
-                    var are = (AutoResetEvent)e.UserToken;
-
-                    Buffer.BlockCopy(state.buffer, 0, m_PacketBuffer, m_RemainLength, e.BytesTransferred);
-
-                    m_RemainLength += e.BytesTransferred;
-
-                    OnRecvPacketProc();
-
-                    are.Set();
-                }
-            }
-            catch (Exception ee)
-            {
-                Console.WriteLine(ee.ToString());
-            }
-
-        }
-
 
         RecvPacketBuffer state = new RecvPacketBuffer();
 
@@ -279,90 +201,43 @@ namespace Antioch
             }
         }
 
-        private const int CheckCompressSize = 750;
-        private int mCompressFlag = 0;
-
-        public bool WritePacket(int protocol, byte[] packet, int payloadsize)
+        public bool WritePacket(int protocol, byte[] packet, int payloadsize, bool allowCompression = true)
         {
             lock (this)
             {
-                if (payloadsize > CheckCompressSize)
+                var current = socket;
+                if (current?.Connected != true)
+                    return false;
+
+                bool compressed = allowCompression && payloadsize > 750;
+                byte[] payload = compressed ? GZip.Compress(packet) : packet;
+                int length = compressed ? payload.Length : payloadsize;
+                var frame = new byte[HeaderSize + length];
+                var header = frame.AsSpan(0, HeaderSize);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header, frame.Length);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(header.Slice(4), (short)protocol);
+                header[CompressionFlagOffset] = compressed ? (byte)1 : (byte)0;
+                Buffer.BlockCopy(payload, 0, frame, HeaderSize, length);
+                try
                 {
-                    var compress = GZip.Compress(packet);
-
-                    Int32 PacketLength = sizeof(Int32) +
-                        sizeof(Int16) +
-                        sizeof(Int16) +
-                        sizeof(Int32) +
-                        compress.Length;
-
-                    mCompressFlag = 1;
-
-                    byte[] TempBuffer = new byte[PacketLength];
-
-                    byte[] byteslegnth = BitConverter.GetBytes((Int32)PacketLength);
-                    Buffer.BlockCopy(byteslegnth, 0, TempBuffer, 0, sizeof(Int32));
-
-                    byte[] bytesProtocol = BitConverter.GetBytes((Int16)protocol);
-                    Buffer.BlockCopy(bytesProtocol, 0, TempBuffer, sizeof(Int32), sizeof(Int16));
-
-                    byte[] bytesPacketNumber = BitConverter.GetBytes((Int32)mCompressFlag);
-                    Buffer.BlockCopy(bytesPacketNumber, 0, TempBuffer, sizeof(Int32) + sizeof(Int16) + sizeof(Int16), sizeof(Int32));
-
-                    Buffer.BlockCopy(compress, 0, TempBuffer, sizeof(Int32) + sizeof(Int16) + sizeof(Int16) + sizeof(Int32), compress.Length);
-
-                    try
+                    for (int offset = 0; offset < frame.Length;)
                     {
-                        socket.Send(TempBuffer);
+                        int sent = current.Send(frame.AsSpan(offset), SocketFlags.None);
+                        if (sent <= 0)
+                        {
+                            Disconnect(current);
+                            return false;
+                        }
+                        offset += sent;
                     }
-                    catch (SocketException e)
-                    {
-                        // 10035 == WSAEWOULDBLOCK
-                        if (!e.NativeErrorCode.Equals(10035))
-                            Console.Write("Disconnected: error code :" + e.NativeErrorCode + "(" + e.Message + ")");
-                    }
-
-                    TempBuffer = null;
+                    return true;
                 }
-                else
+                catch (SocketException)
                 {
-                    Int32 PacketLength = sizeof(Int32) +
-                        sizeof(Int16) +
-                        sizeof(Int16) +
-                        sizeof(Int32) +
-                       payloadsize;
-
-                    mCompressFlag = 0;
-
-                    byte[] TempBuffer = new byte[PacketLength];
-
-                    byte[] byteslegnth = BitConverter.GetBytes((Int32)PacketLength);
-                    Buffer.BlockCopy(byteslegnth, 0, TempBuffer, 0, sizeof(Int32));
-
-                    byte[] bytesProtocol = BitConverter.GetBytes((Int16)protocol);
-                    Buffer.BlockCopy(bytesProtocol, 0, TempBuffer, sizeof(Int32), sizeof(Int16));
-
-                    byte[] bytesPacketNumber = BitConverter.GetBytes((Int32)mCompressFlag);
-                    Buffer.BlockCopy(bytesPacketNumber, 0, TempBuffer, sizeof(Int32) + sizeof(Int16) + sizeof(Int16), sizeof(Int32));
-
-                    Buffer.BlockCopy(packet, 0, TempBuffer, sizeof(Int32) + sizeof(Int16) + sizeof(Int16) + sizeof(Int32), payloadsize);
-
-                    try
-                    {
-                        socket.Send(TempBuffer);
-                    }
-                    catch (SocketException e)
-                    {
-                        // 10035 == WSAEWOULDBLOCK
-                        if (!e.NativeErrorCode.Equals(10035))
-                            Console.Write("Disconnected: error code :" + e.NativeErrorCode + "(" + e.Message + ")");
-                    }
-
-                    TempBuffer = null;
+                    Disconnect(current);
+                    return false;
                 }
             }
-
-            return true;
         }
     }
 }

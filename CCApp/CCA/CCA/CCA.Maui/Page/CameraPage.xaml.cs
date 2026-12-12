@@ -4,18 +4,10 @@ namespace CCA.Page;
 
 public partial class CameraPage : PopupPage
 {
-    public static long CurrentMaxStreamDurationMs =>
-        User.IsPremium || User.MaxStreamMinutes <= 0
-            ? 0
-            : User.MaxStreamMinutes * 60_000L;
-
     public delegate void DoSomeDelegate(string parameter, Action<string> callback);
     public DoSomeDelegate OnControl;
 
-    private readonly long openedAtMs = Environment.TickCount64;
-    private CancellationTokenSource maxDurationCts;
     private CancellationTokenSource powerSaveCts;
-    private int maxDurationClosed;
     private bool powerSaveActive;
     private int burnInShiftStep;
     private static readonly TimeSpan AutoPowerSaveDelay = TimeSpan.FromSeconds(30);
@@ -39,13 +31,11 @@ public partial class CameraPage : PopupPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        StartMaxDurationWatcher();
         ScheduleAutoPowerSave();
     }
 
     protected override void OnDisappearing()
     {
-        StopMaxDurationWatcher();
         ExitPowerSave(reschedule: false);
         base.OnDisappearing();
     }
@@ -177,68 +167,6 @@ public partial class CameraPage : PopupPage
         ExitPowerSave(reschedule: true);
     }
 
-    private void StartMaxDurationWatcher()
-    {
-        StopMaxDurationWatcher();
-        if (StandbyMode || Volatile.Read(ref maxDurationClosed) != 0)
-            return;
-
-        if (CurrentMaxStreamDurationMs <= 0)
-            return;
-
-        var cts = new CancellationTokenSource();
-        maxDurationCts = cts;
-        _ = WatchMaxDurationAsync(cts.Token);
-    }
-
-    private void StopMaxDurationWatcher()
-    {
-        var cts = Interlocked.Exchange(ref maxDurationCts, null);
-        if (cts == null)
-            return;
-
-        try { cts.Cancel(); } catch { }
-        cts.Dispose();
-    }
-
-    private async Task WatchMaxDurationAsync(CancellationToken token)
-    {
-        try
-        {
-            long limitMs = CurrentMaxStreamDurationMs;
-            if (limitMs <= 0)
-                return;
-
-            long elapsedMs = Environment.TickCount64 - openedAtMs;
-            long remainingMs = limitMs - elapsedMs;
-            if (remainingMs > 0)
-                await Task.Delay(TimeSpan.FromMilliseconds(remainingMs), token);
-
-            if (!token.IsCancellationRequested && CurrentMaxStreamDurationMs > 0)
-                TriggerMaxDurationClose();
-        }
-        catch (OperationCanceledException)
-        {
-        }
-    }
-
-    internal void TriggerMaxDurationClose()
-    {
-        if (Interlocked.Exchange(ref maxDurationClosed, 1) != 0)
-            return;
-
-        StopMaxDurationWatcher();
-        _ = CloseByMaxDurationAsync();
-    }
-
-    private async Task CloseByMaxDurationAsync()
-    {
-        lock (NetProcess.TargetPlayerId)
-            NetProcess.TargetPlayerId.Clear();
-
-        await PopupNavigation.Instance.RemovePageAsync(this);
-    }
-
     public void ControlCamera(string command)
     {
         OnControl?.Invoke(command, _ => { });
@@ -247,7 +175,7 @@ public partial class CameraPage : PopupPage
     internal void UpdateStreamStatus(int viewers, int directPeers, int p2pUdpPeers, int udpRelayPeers, int width, int height,
         int bitrate, bool microphoneEnabled, bool alertEnabled, bool nightModeEnabled, bool recordingEventClip, int quality, int battery)
     {
-        string tierTag = User.IsPremium ? "HD · 무제한" : $"SD · 최대 {User.MaxStreamMinutes}분";
+        string tierTag = User.IsPremium ? "HD · 무제한" : "SD · 하루 시청 5분";
         string modeTag = StandbyMode ? " · 상시 대기" : "";
         string guardTag = alertEnabled ? " · 감지 ON" : "";
         string recTag = recordingEventClip ? " · ● 이벤트 녹화" : "";
@@ -282,7 +210,6 @@ public partial class CameraPage : PopupPage
             AlertButton.ClearValue(Button.BackgroundColorProperty);
             AlertButton.ClearValue(Button.TextColorProperty);
         }
-        QualityLabel.Text = quality.ToString();
     }
 
     internal void ShowCameraError()

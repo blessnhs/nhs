@@ -34,6 +34,17 @@ public sealed class PopupNavigation
                 await nav.PopModalAsync();
         });
 
+    public Task ReplaceTopAsync(MauiPage current, Func<PopupPage> createPage) =>
+        RunAsync(async nav =>
+        {
+            if (nav.ModalStack.LastOrDefault() != current)
+                return;
+
+            var next = createPage();
+            await nav.PopModalAsync(false);
+            await nav.PushModalAsync(next);
+        });
+
     public Task PopAllAsync(bool animate = true) =>
         RunAsync(nav => ClearAsync(nav, animate));
 

@@ -112,7 +112,17 @@ public static partial class CLIGSReflection {
           "GUlEX1BLVF9VTlNIQVJFX0NBTUVSQV9SRVESFgoOdmFyX21hY2hpbmVfaWQY",
           "AiABKAkSFwoPdmFyX2d1ZXN0X2VtYWlsGAMgASgJIlYKDlNIQVJFX0xJU1Rf",
           "UkVREiwKAmlkGAEgASgOMgkuUFJPVE9DT0w6FUlEX1BLVF9TSEFSRV9MSVNU",
-          "X1JFURIWCg52YXJfbWFjaGluZV9pZBgCIAEoCUICSAE="));
+          "X1JFURIWCg52YXJfbWFjaGluZV9pZBgCIAEoCSJjCg1ST09NX0NBTExfUkVR",
+          "EisKAmlkGAEgASgOMgkuUFJPVE9DT0w6FElEX1BLVF9ST09NX0NBTExfUkVR",
+          "EhMKC3Zhcl9yb29tX2lkGAIgAigFEhAKCHZhcl9qb2luGAMgAigIIsUBCgtS",
+          "T09NX0FWX1JFURIpCgJpZBgBIAEoDjIJLlBST1RPQ09MOhJJRF9QS1RfUk9P",
+          "TV9BVl9SRVESEwoLdmFyX3Jvb21faWQYAiACKAUSEQoJdmFyX3dpZHRoGAMg",
+          "ASgFEhIKCnZhcl9oZWlnaHQYBCABKAUSFAoMdmFyX3JvdGF0aW9uGAUgASgF",
+          "Eh8KC3Zhcl9zYW1wbGVzGAYgAygLMgouQVZfU0FNUExFEhgKEHZhcl90b19w",
+          "bGF5ZXJfaWQYByACKAMihQEKEVZJRVdJTkdfUVVPVEFfUkVREi8KAmlkGAEg",
+          "ASgOMgkuUFJPVE9DT0w6GElEX1BLVF9WSUVXSU5HX1FVT1RBX1JFURIWCg52",
+          "YXJfcmVxdWVzdF9pZBgCIAEoCRITCgt2YXJfc2Vjb25kcxgDIAEoBRISCgp2",
+          "YXJfcmV3YXJkGAQgASgIQgJIAQ=="));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { global::EnumReflection.Descriptor, global::StructureReflection.Descriptor, },
         new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -150,7 +160,10 @@ public static partial class CLIGSReflection {
           new pbr::GeneratedClrTypeInfo(typeof(global::RENAME_CAMERA_REQ), global::RENAME_CAMERA_REQ.Parser, new[]{ "Id", "VarMachineId", "VarCamName" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::SHARE_CAMERA_REQ), global::SHARE_CAMERA_REQ.Parser, new[]{ "Id", "VarMachineId", "VarGuestEmail", "VarCanControl" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::UNSHARE_CAMERA_REQ), global::UNSHARE_CAMERA_REQ.Parser, new[]{ "Id", "VarMachineId", "VarGuestEmail" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::SHARE_LIST_REQ), global::SHARE_LIST_REQ.Parser, new[]{ "Id", "VarMachineId" }, null, null, null, null)
+          new pbr::GeneratedClrTypeInfo(typeof(global::SHARE_LIST_REQ), global::SHARE_LIST_REQ.Parser, new[]{ "Id", "VarMachineId" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::ROOM_CALL_REQ), global::ROOM_CALL_REQ.Parser, new[]{ "Id", "VarRoomId", "VarJoin" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::ROOM_AV_REQ), global::ROOM_AV_REQ.Parser, new[]{ "Id", "VarRoomId", "VarWidth", "VarHeight", "VarRotation", "VarSamples", "VarToPlayerId" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::VIEWING_QUOTA_REQ), global::VIEWING_QUOTA_REQ.Parser, new[]{ "Id", "VarRequestId", "VarSeconds", "VarReward" }, null, null, null, null)
         }));
   }
   #endregion
@@ -8145,6 +8158,867 @@ public sealed partial class SHARE_LIST_REQ : pb::IMessage<SHARE_LIST_REQ> {
         }
         case 18: {
           VarMachineId = input.ReadString();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+public sealed partial class ROOM_CALL_REQ : pb::IMessage<ROOM_CALL_REQ> {
+  private static readonly pb::MessageParser<ROOM_CALL_REQ> _parser = new pb::MessageParser<ROOM_CALL_REQ>(() => new ROOM_CALL_REQ());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<ROOM_CALL_REQ> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::CLIGSReflection.Descriptor.MessageTypes[35]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public ROOM_CALL_REQ() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public ROOM_CALL_REQ(ROOM_CALL_REQ other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varRoomId_ = other.varRoomId_;
+    varJoin_ = other.varJoin_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public ROOM_CALL_REQ Clone() {
+    return new ROOM_CALL_REQ(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::PROTOCOL IdDefaultValue = global::PROTOCOL.IdPktRoomCallReq;
+
+  private global::PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_room_id" field.</summary>
+  public const int VarRoomIdFieldNumber = 2;
+  private readonly static int VarRoomIdDefaultValue = 0;
+
+  private int varRoomId_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarRoomId {
+    get { if ((_hasBits0 & 2) != 0) { return varRoomId_; } else { return VarRoomIdDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varRoomId_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_room_id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarRoomId {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_room_id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarRoomId() {
+    _hasBits0 &= ~2;
+  }
+
+  /// <summary>Field number for the "var_join" field.</summary>
+  public const int VarJoinFieldNumber = 3;
+  private readonly static bool VarJoinDefaultValue = false;
+
+  private bool varJoin_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool VarJoin {
+    get { if ((_hasBits0 & 4) != 0) { return varJoin_; } else { return VarJoinDefaultValue; } }
+    set {
+      _hasBits0 |= 4;
+      varJoin_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_join" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarJoin {
+    get { return (_hasBits0 & 4) != 0; }
+  }
+  /// <summary>Clears the value of the "var_join" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarJoin() {
+    _hasBits0 &= ~4;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as ROOM_CALL_REQ);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(ROOM_CALL_REQ other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (VarRoomId != other.VarRoomId) return false;
+    if (VarJoin != other.VarJoin) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarRoomId) hash ^= VarRoomId.GetHashCode();
+    if (HasVarJoin) hash ^= VarJoin.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarRoomId) {
+      output.WriteRawTag(16);
+      output.WriteInt32(VarRoomId);
+    }
+    if (HasVarJoin) {
+      output.WriteRawTag(24);
+      output.WriteBool(VarJoin);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarRoomId) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarRoomId);
+    }
+    if (HasVarJoin) {
+      size += 1 + 1;
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(ROOM_CALL_REQ other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarRoomId) {
+      VarRoomId = other.VarRoomId;
+    }
+    if (other.HasVarJoin) {
+      VarJoin = other.VarJoin;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 16: {
+          VarRoomId = input.ReadInt32();
+          break;
+        }
+        case 24: {
+          VarJoin = input.ReadBool();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+public sealed partial class ROOM_AV_REQ : pb::IMessage<ROOM_AV_REQ> {
+  private static readonly pb::MessageParser<ROOM_AV_REQ> _parser = new pb::MessageParser<ROOM_AV_REQ>(() => new ROOM_AV_REQ());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<ROOM_AV_REQ> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::CLIGSReflection.Descriptor.MessageTypes[36]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public ROOM_AV_REQ() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public ROOM_AV_REQ(ROOM_AV_REQ other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varRoomId_ = other.varRoomId_;
+    varWidth_ = other.varWidth_;
+    varHeight_ = other.varHeight_;
+    varRotation_ = other.varRotation_;
+    varSamples_ = other.varSamples_.Clone();
+    varToPlayerId_ = other.varToPlayerId_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public ROOM_AV_REQ Clone() {
+    return new ROOM_AV_REQ(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::PROTOCOL IdDefaultValue = global::PROTOCOL.IdPktRoomAvReq;
+
+  private global::PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_room_id" field.</summary>
+  public const int VarRoomIdFieldNumber = 2;
+  private readonly static int VarRoomIdDefaultValue = 0;
+
+  private int varRoomId_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarRoomId {
+    get { if ((_hasBits0 & 2) != 0) { return varRoomId_; } else { return VarRoomIdDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varRoomId_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_room_id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarRoomId {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_room_id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarRoomId() {
+    _hasBits0 &= ~2;
+  }
+
+  /// <summary>Field number for the "var_width" field.</summary>
+  public const int VarWidthFieldNumber = 3;
+  private readonly static int VarWidthDefaultValue = 0;
+
+  private int varWidth_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarWidth {
+    get { if ((_hasBits0 & 4) != 0) { return varWidth_; } else { return VarWidthDefaultValue; } }
+    set {
+      _hasBits0 |= 4;
+      varWidth_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_width" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarWidth {
+    get { return (_hasBits0 & 4) != 0; }
+  }
+  /// <summary>Clears the value of the "var_width" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarWidth() {
+    _hasBits0 &= ~4;
+  }
+
+  /// <summary>Field number for the "var_height" field.</summary>
+  public const int VarHeightFieldNumber = 4;
+  private readonly static int VarHeightDefaultValue = 0;
+
+  private int varHeight_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarHeight {
+    get { if ((_hasBits0 & 8) != 0) { return varHeight_; } else { return VarHeightDefaultValue; } }
+    set {
+      _hasBits0 |= 8;
+      varHeight_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_height" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarHeight {
+    get { return (_hasBits0 & 8) != 0; }
+  }
+  /// <summary>Clears the value of the "var_height" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarHeight() {
+    _hasBits0 &= ~8;
+  }
+
+  /// <summary>Field number for the "var_rotation" field.</summary>
+  public const int VarRotationFieldNumber = 5;
+  private readonly static int VarRotationDefaultValue = 0;
+
+  private int varRotation_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarRotation {
+    get { if ((_hasBits0 & 16) != 0) { return varRotation_; } else { return VarRotationDefaultValue; } }
+    set {
+      _hasBits0 |= 16;
+      varRotation_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_rotation" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarRotation {
+    get { return (_hasBits0 & 16) != 0; }
+  }
+  /// <summary>Clears the value of the "var_rotation" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarRotation() {
+    _hasBits0 &= ~16;
+  }
+
+  /// <summary>Field number for the "var_samples" field.</summary>
+  public const int VarSamplesFieldNumber = 6;
+  private static readonly pb::FieldCodec<global::AV_SAMPLE> _repeated_varSamples_codec
+      = pb::FieldCodec.ForMessage(50, global::AV_SAMPLE.Parser);
+  private readonly pbc::RepeatedField<global::AV_SAMPLE> varSamples_ = new pbc::RepeatedField<global::AV_SAMPLE>();
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public pbc::RepeatedField<global::AV_SAMPLE> VarSamples {
+    get { return varSamples_; }
+  }
+
+  /// <summary>Field number for the "var_to_player_id" field.</summary>
+  public const int VarToPlayerIdFieldNumber = 7;
+  private readonly static long VarToPlayerIdDefaultValue = 0L;
+
+  private long varToPlayerId_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public long VarToPlayerId {
+    get { if ((_hasBits0 & 32) != 0) { return varToPlayerId_; } else { return VarToPlayerIdDefaultValue; } }
+    set {
+      _hasBits0 |= 32;
+      varToPlayerId_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_to_player_id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarToPlayerId {
+    get { return (_hasBits0 & 32) != 0; }
+  }
+  /// <summary>Clears the value of the "var_to_player_id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarToPlayerId() {
+    _hasBits0 &= ~32;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as ROOM_AV_REQ);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(ROOM_AV_REQ other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (VarRoomId != other.VarRoomId) return false;
+    if (VarWidth != other.VarWidth) return false;
+    if (VarHeight != other.VarHeight) return false;
+    if (VarRotation != other.VarRotation) return false;
+    if(!varSamples_.Equals(other.varSamples_)) return false;
+    if (VarToPlayerId != other.VarToPlayerId) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarRoomId) hash ^= VarRoomId.GetHashCode();
+    if (HasVarWidth) hash ^= VarWidth.GetHashCode();
+    if (HasVarHeight) hash ^= VarHeight.GetHashCode();
+    if (HasVarRotation) hash ^= VarRotation.GetHashCode();
+    hash ^= varSamples_.GetHashCode();
+    if (HasVarToPlayerId) hash ^= VarToPlayerId.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarRoomId) {
+      output.WriteRawTag(16);
+      output.WriteInt32(VarRoomId);
+    }
+    if (HasVarWidth) {
+      output.WriteRawTag(24);
+      output.WriteInt32(VarWidth);
+    }
+    if (HasVarHeight) {
+      output.WriteRawTag(32);
+      output.WriteInt32(VarHeight);
+    }
+    if (HasVarRotation) {
+      output.WriteRawTag(40);
+      output.WriteInt32(VarRotation);
+    }
+    varSamples_.WriteTo(output, _repeated_varSamples_codec);
+    if (HasVarToPlayerId) {
+      output.WriteRawTag(56);
+      output.WriteInt64(VarToPlayerId);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarRoomId) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarRoomId);
+    }
+    if (HasVarWidth) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarWidth);
+    }
+    if (HasVarHeight) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarHeight);
+    }
+    if (HasVarRotation) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarRotation);
+    }
+    size += varSamples_.CalculateSize(_repeated_varSamples_codec);
+    if (HasVarToPlayerId) {
+      size += 1 + pb::CodedOutputStream.ComputeInt64Size(VarToPlayerId);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(ROOM_AV_REQ other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarRoomId) {
+      VarRoomId = other.VarRoomId;
+    }
+    if (other.HasVarWidth) {
+      VarWidth = other.VarWidth;
+    }
+    if (other.HasVarHeight) {
+      VarHeight = other.VarHeight;
+    }
+    if (other.HasVarRotation) {
+      VarRotation = other.VarRotation;
+    }
+    varSamples_.Add(other.varSamples_);
+    if (other.HasVarToPlayerId) {
+      VarToPlayerId = other.VarToPlayerId;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 16: {
+          VarRoomId = input.ReadInt32();
+          break;
+        }
+        case 24: {
+          VarWidth = input.ReadInt32();
+          break;
+        }
+        case 32: {
+          VarHeight = input.ReadInt32();
+          break;
+        }
+        case 40: {
+          VarRotation = input.ReadInt32();
+          break;
+        }
+        case 50: {
+          varSamples_.AddEntriesFrom(input, _repeated_varSamples_codec);
+          break;
+        }
+        case 56: {
+          VarToPlayerId = input.ReadInt64();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+public sealed partial class VIEWING_QUOTA_REQ : pb::IMessage<VIEWING_QUOTA_REQ> {
+  private static readonly pb::MessageParser<VIEWING_QUOTA_REQ> _parser = new pb::MessageParser<VIEWING_QUOTA_REQ>(() => new VIEWING_QUOTA_REQ());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<VIEWING_QUOTA_REQ> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::CLIGSReflection.Descriptor.MessageTypes[37]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public VIEWING_QUOTA_REQ() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public VIEWING_QUOTA_REQ(VIEWING_QUOTA_REQ other) : this() {
+    _hasBits0 = other._hasBits0;
+    id_ = other.id_;
+    varRequestId_ = other.varRequestId_;
+    varSeconds_ = other.varSeconds_;
+    varReward_ = other.varReward_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public VIEWING_QUOTA_REQ Clone() {
+    return new VIEWING_QUOTA_REQ(this);
+  }
+
+  /// <summary>Field number for the "id" field.</summary>
+  public const int IdFieldNumber = 1;
+  private readonly static global::PROTOCOL IdDefaultValue = global::PROTOCOL.IdPktViewingQuotaReq;
+
+  private global::PROTOCOL id_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public global::PROTOCOL Id {
+    get { if ((_hasBits0 & 1) != 0) { return id_; } else { return IdDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      id_ = value;
+    }
+  }
+  /// <summary>Gets whether the "id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasId {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearId() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_request_id" field.</summary>
+  public const int VarRequestIdFieldNumber = 2;
+  private readonly static string VarRequestIdDefaultValue = "";
+
+  private string varRequestId_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarRequestId {
+    get { return varRequestId_ ?? VarRequestIdDefaultValue; }
+    set {
+      varRequestId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_request_id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarRequestId {
+    get { return varRequestId_ != null; }
+  }
+  /// <summary>Clears the value of the "var_request_id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarRequestId() {
+    varRequestId_ = null;
+  }
+
+  /// <summary>Field number for the "var_seconds" field.</summary>
+  public const int VarSecondsFieldNumber = 3;
+  private readonly static int VarSecondsDefaultValue = 0;
+
+  private int varSeconds_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarSeconds {
+    get { if ((_hasBits0 & 2) != 0) { return varSeconds_; } else { return VarSecondsDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varSeconds_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_seconds" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarSeconds {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_seconds" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarSeconds() {
+    _hasBits0 &= ~2;
+  }
+
+  /// <summary>Field number for the "var_reward" field.</summary>
+  public const int VarRewardFieldNumber = 4;
+  private readonly static bool VarRewardDefaultValue = false;
+
+  private bool varReward_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool VarReward {
+    get { if ((_hasBits0 & 4) != 0) { return varReward_; } else { return VarRewardDefaultValue; } }
+    set {
+      _hasBits0 |= 4;
+      varReward_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_reward" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarReward {
+    get { return (_hasBits0 & 4) != 0; }
+  }
+  /// <summary>Clears the value of the "var_reward" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarReward() {
+    _hasBits0 &= ~4;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as VIEWING_QUOTA_REQ);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(VIEWING_QUOTA_REQ other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (Id != other.Id) return false;
+    if (VarRequestId != other.VarRequestId) return false;
+    if (VarSeconds != other.VarSeconds) return false;
+    if (VarReward != other.VarReward) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasId) hash ^= Id.GetHashCode();
+    if (HasVarRequestId) hash ^= VarRequestId.GetHashCode();
+    if (HasVarSeconds) hash ^= VarSeconds.GetHashCode();
+    if (HasVarReward) hash ^= VarReward.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasId) {
+      output.WriteRawTag(8);
+      output.WriteEnum((int) Id);
+    }
+    if (HasVarRequestId) {
+      output.WriteRawTag(18);
+      output.WriteString(VarRequestId);
+    }
+    if (HasVarSeconds) {
+      output.WriteRawTag(24);
+      output.WriteInt32(VarSeconds);
+    }
+    if (HasVarReward) {
+      output.WriteRawTag(32);
+      output.WriteBool(VarReward);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasId) {
+      size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Id);
+    }
+    if (HasVarRequestId) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarRequestId);
+    }
+    if (HasVarSeconds) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarSeconds);
+    }
+    if (HasVarReward) {
+      size += 1 + 1;
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(VIEWING_QUOTA_REQ other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasId) {
+      Id = other.Id;
+    }
+    if (other.HasVarRequestId) {
+      VarRequestId = other.VarRequestId;
+    }
+    if (other.HasVarSeconds) {
+      VarSeconds = other.VarSeconds;
+    }
+    if (other.HasVarReward) {
+      VarReward = other.VarReward;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          Id = (global::PROTOCOL) input.ReadEnum();
+          break;
+        }
+        case 18: {
+          VarRequestId = input.ReadString();
+          break;
+        }
+        case 24: {
+          VarSeconds = input.ReadInt32();
+          break;
+        }
+        case 32: {
+          VarReward = input.ReadBool();
           break;
         }
       }

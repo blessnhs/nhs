@@ -1,6 +1,6 @@
 # JG OS 수정 및 추가 내역
 
-작성 기준일은 2026년 12월 9일(KST)이다. 이 문서는 초기 UEFI 전환부터 USB 실기 진단, 동영상 플레이어, 최신 탐색기 스크롤바까지 설치·구현·검증 내역을 모은다. 과거 QEMU/KVM 결과는 기존 개발 기록을 인용했으며, 최신 실기 결과는 사용자가 보고한 화면과 동작을 기준으로 했다.
+작성 기준일은 2026년 12월 10일(KST)이다. 이 문서는 초기 UEFI 전환부터 USB 실기 진단, 동영상 플레이어, 최신 탐색기 스크롤바와 Windows API/DLL 호환성 확장까지 설치·구현·검증 내역을 모은다. 과거 QEMU/KVM 결과는 기존 개발 기록을 인용했으며, 최신 실기 결과는 사용자가 보고한 화면과 동작을 기준으로 했다.
 
 ## 1. Ubuntu/WSL 빌드 환경
 
@@ -87,6 +87,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\nhs\Documents\
 - `VNCViewer.c`에 RFB/VNC 클라이언트를 추가했다. 이 기능은 원격 시스템의 화면과 입력을 연결한다. 로컬 Win32 호환 실행과 별도의 사용 경로다.
 
 ## 9. Windows 실행 파일 호환과 오디오/비디오 장치
+
+- Windows API 확장 1차 변경: PE export 디렉터리 범위 검사와 export 이름/ordinal 조회를 추가했다. EXE가 기존 API 표에 없는 import를 요청하면 EXE 폴더 또는 D:/WinApps에서 DLL을 찾아 export를 연결한다. LoadLibraryA/W, GetModuleHandleA/W, GetProcAddress가 실제 외부 DLL 또는 내장 API 모듈 핸들을 사용하도록 바꾸고, 찾지 못한 모듈/함수는 NULL과 대응 오류 코드로 돌려준다.
+- 파일 API에 wide-character 경로를 추가했다: GetFileAttributesW, DeleteFileW, CreateDirectoryW, RemoveDirectoryW, CopyFileW, MoveFileW, FindFirstFileW/FindNextFileW, GetCurrentDirectoryW, SetCurrentDirectoryW. 현재 파일시스템 경로 처리는 ASCII 기반이어서 비ASCII 경로 변환은 아직 제한된다.
+- Critical Section의 초기화·진입·재귀 진입·TryEnter·해제 동작을 구현하고, GetCurrentThreadId가 프로세스 ID가 아니라 현재 커널 태스크 ID를 반환하도록 고쳤다.
+- DLL 제한: 외부 DLL은 현재 최대 2 MiB이고, DLL이 다시 요구하는 외부 DLL의 재귀 로딩, forwarded export/API-set 해결, 실제 FreeLibrary 메모리 회수는 미지원이다. FreeLibrary는 프로세스 종료 때까지 모듈을 고정해 import 포인터가 해제 메모리를 가리키지 않게 한다. 이번 확장은 호환 기반이며 Chrome 또는 일반 상용 프로그램 실행을 보장하지 않는다.
+- 2026-12-10 통합 확인: `make -f makefile.uefi all`에서 UEFI 부트로더·커널·WinApps 빌드 단계가 완료됐고 `Kernel64.bin`이 생성됐다. 전체 GPT 이미지 조립은 `/mnt/c` 공유 경로의 느린 쓰기로 끝까지 확인하지 못했다. 별도 QEMU 부팅에서는 OVMF가 EFI 부트로더를 실행하고 커널 이미지를 읽어 `Exiting UEFI Boot Services and launching Kernel64...`까지 도달했다. Headless QEMU에서는 GUI와 Windows EXE 실행 여부를 확인하지 못했다. 링커 경고는 WoW64Trampoline의 `.note.GNU-stack` 누락과 RWX LOAD segment였다.
+- 현재 WinApps 빌드 대상: hello.exe(콘솔 데모), wincalc.exe(계산기), winpad.exe(편집기), winpaint.exe(그림판), winsnake.exe(게임), retro32.exe(32-bit 데모), videoplayer.exe(동영상 플레이어), starcraft.exe(DirectDraw 데모). starcraft.exe는 사용자가 실기에서 멈춤을 보고했으므로 정상 실행을 확인한 앱으로 보지 않는다. Makefile에 있다는 사실은 실기 호환 확인을 뜻하지 않는다.
 
 - `WIN32/PELoader.c`에서 PE 실행 파일을 읽고 로딩·재배치·임포트 연결을 처리한다. `Win32API.c`, `Win32GUI.c`, `Win32DirectX.c`에 구현된 Windows API 일부를 노출한다.
 - x64 PE32+ 데모와 x86 PE32 실행을 위한 WoW64 호환 세그먼트·브리지를 추가했다. `WoW64.c`, `WoW64Trampoline.asm`, GDT 관련 코드에서 32·64비트 진입과 콜백 전환을 처리한다. 기존 KVM 기록에는 `retro32.exe`와 제한된 DirectDraw/DirectSound 데모 실행이 있다. 임의의 Windows 프로그램과 상용 게임의 완전한 호환은 검증 범위 밖이다.

@@ -15,6 +15,8 @@ namespace CCA
         public int AlertType { get; set; }      // 0=Motion, 1=Sound, 2=BatteryLow
         public int Level { get; set; }
         public string ClipPath { get; set; } = "";
+        public string DriveFileId { get; set; } = "";
+        public string DriveWebLink { get; set; } = "";
 
         public string AlertTitle => AlertType switch
         {
@@ -27,6 +29,7 @@ namespace CCA
             .ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
 
         public bool HasPlayableClip => !string.IsNullOrEmpty(ClipPath) && File.Exists(ClipPath);
+        public bool IsUploadedToDrive => !string.IsNullOrEmpty(DriveFileId);
     }
 
     public static class EventHistoryStore
@@ -87,6 +90,36 @@ namespace CCA
         {
             lock (Sync)
                 return LoadLocked();
+        }
+
+        public static void UpdateDriveInfo(string clipPath, string driveFileId, string driveWebLink)
+        {
+            if (string.IsNullOrEmpty(clipPath) || string.IsNullOrEmpty(driveFileId))
+                return;
+            bool updated = false;
+            lock (Sync)
+            {
+                try
+                {
+                    var list = LoadLocked();
+                    foreach (var item in list)
+                    {
+                        if (string.Equals(item.ClipPath, clipPath, StringComparison.Ordinal))
+                        {
+                            item.DriveFileId = driveFileId;
+                            item.DriveWebLink = driveWebLink ?? "";
+                            updated = true;
+                        }
+                    }
+                    if (updated)
+                        SaveLocked(list);
+                }
+                catch
+                {
+                }
+            }
+            if (updated)
+                Changed?.Invoke();
         }
 
         public static void Remove(EventHistoryEntry target)

@@ -808,6 +808,105 @@ std::vector<MongoDB::SubscriptionRecord> MongoDB::GetSubscriptionsForUser(int64_
 	return records;
 }
 
+bool MongoDB::UpdateViewingQuota(int64_t index, int seconds, const std::string& rewardId, ViewingQuota& result)
+{
+	constexpr int dailySeconds = 5 * 60;
+	constexpr int rewardSeconds = 600;
+	const auto koreanTime = std::chrono::system_clock::to_time_t(
+		std::chrono::system_clock::now() + std::chrono::hours(9));
+	std::tm date{};
+	if (gmtime_s(&date, &koreanTime) != 0)
+		return false;
+	char day[11]{};
+	if (std::strftime(day, sizeof(day), "%Y-%m-%d", &date) == 0)
+		return false;
+
+	try
+	{
+		auto client = GetPool().acquire();
+		auto collection = (*client)[default_db_name]["VIEWING_QUOTA"];
+		auto account = make_document(kvp("_id", index));
+		const std::string dayField = std::string("Days.") + day;
+		const std::string rewardField = "Rewards." + rewardId;
+		for (int attempt = 0; attempt < 8; ++attempt)
+		{
+			auto record = collection.find_one(account.view());
+			if (!record)
+			{
+				mongocxx::options::update options;
+				options.upsert(true);
+				try
+				{
+					auto initial = make_document(kvp("$setOnInsert", make_document(
+						kvp("INDEX", index), kvp("Revision", int64_t{0}), kvp("BonusSeconds", 0), kvp(dayField, 0))));
+					collection.update_one(account.view(), initial.view(), options);
+				}
+				catch (const std::exception&)
+				{
+					if (!collection.find_one(account.view()))
+						throw;
+				}
+				continue;
+			}
+
+			auto view = record->view();
+			int watched = 0;
+			bool hasToday = false;
+			if (auto days = view["Days"])
+			{
+				if (auto usage = days.get_document().view()[day])
+				{
+					watched = usage.get_int32().value;
+					hasToday = true;
+				}
+			}
+			const auto storedBonus = view["BonusSeconds"];
+			int bonus = storedBonus ? storedBonus.get_int32().value : 0;
+			const int freeLeft = watched < dailySeconds ? dailySeconds - watched : 0;
+			bool granted = false;
+			bool grantNew = false;
+			if (!rewardId.empty())
+			{
+				auto rewards = view["Rewards"];
+				granted = rewards && rewards.get_document().view()[rewardId];
+				grantNew = !granted && freeLeft == 0 && bonus == 0;
+				if (grantNew)
+					bonus += rewardSeconds;
+			}
+			const int used = seconds < freeLeft + bonus ? seconds : freeLeft + bonus;
+			watched += used;
+			if (used > freeLeft)
+				bonus -= used - freeLeft;
+
+			const auto storedRevision = view["Revision"];
+			if (used > 0 || grantNew || !hasToday || !storedBonus || !storedRevision)
+			{
+				const auto revision = storedRevision ? storedRevision.get_int64().value : int64_t{0};
+				auto filter = storedRevision
+					? make_document(kvp("_id", index), kvp("Revision", revision))
+					: make_document(kvp("_id", index), kvp("Revision", make_document(kvp("$exists", false))));
+				bsoncxx::builder::basic::document updates;
+				updates.append(kvp(dayField, watched), kvp("BonusSeconds", bonus), kvp("Revision", revision + 1));
+				if (grantNew)
+					updates.append(kvp(rewardField, std::string(day)));
+				auto update = make_document(kvp("$set", updates.view()));
+				auto changed = collection.update_one(filter.view(), update.view());
+				if (!changed || changed->matched_count() == 0)
+					continue;
+			}
+			result.remainingSeconds = (watched < dailySeconds ? dailySeconds - watched : 0) + bonus;
+			result.bonusSeconds = bonus;
+			result.rewardGranted = granted || grantNew;
+			return true;
+		}
+	}
+	catch (const std::exception& e)
+	{
+		printf("UpdateViewingQuota: %s\n", e.what());
+	}
+	return false;
+}
+
 std::list<string> MongoDB::GetPurchaseList(int64_t INDEX)
 {
 	try
@@ -1848,6 +1947,7 @@ int MongoDB::DeleteAccountData(int64_t index)
 			"PUSH_TOKENS",
 			"CONCURRENTUSER",
 			"SUBSCRIPTIONS",
+			"VIEWING_QUOTA",
 			"PURCHASE",
 			"QNS",
 			"ACCOUNT"

@@ -257,7 +257,10 @@ namespace CCA.Droid
             if (saved && !string.IsNullOrEmpty(savedPath) && File.Exists(savedPath))
             {
                 string machineId = DependencyService.Get<DependencyHelper.MethodExt>()?.MachineId() ?? "";
-                EventHistoryStore.Add(camName, machineId, type, level, savedPath);
+                long tsMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                EventHistoryStore.Add(camName, machineId, type, level, savedPath, tsMs);
+                _ = System.Threading.Tasks.Task.Run(() =>
+                    GoogleDriveClips.UploadLocalClipInBackgroundAsync(savedPath, camName, type, level, tsMs));
             }
         }
 

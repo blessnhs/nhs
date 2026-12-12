@@ -58,6 +58,7 @@ namespace CCA.Droid
                 activity = this;
 
                 AdMobService.Initialize(this);
+                GoogleDriveClips.Register(new GoogleDriveClipService());
 
                 Window?.AddFlags(WindowManagerFlags.KeepScreenOn |
                  WindowManagerFlags.DismissKeyguard |
@@ -113,11 +114,44 @@ namespace CCA.Droid
         }
 
         private const int StartupPermissionsRequestCode = 9002;
+        private const int DriveAuthRequestCode = 9015;
         private const string GoogleWebClientId = "926850429943-envuu4ga9i133mbaq5hd77g1b9bdcrj5.apps.googleusercontent.com";
         private CancellationTokenSource signInCancellation;
+        private TaskCompletionSource<Intent> driveAuthTcs;
         private bool startupSignInPending;
         private long googleTokenExpiry;
         private long lastRefreshAttemptMs;
+
+        internal Task<Intent> LaunchDriveAuthConsentAsync(PendingIntent pendingIntent)
+        {
+            var tcs = new TaskCompletionSource<Intent>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var prev = Interlocked.Exchange(ref driveAuthTcs, tcs);
+            prev?.TrySetResult(null);
+
+            RunOnUiThread(() =>
+            {
+                try
+                {
+                    StartIntentSenderForResult(pendingIntent.IntentSender, DriveAuthRequestCode, null, 0, 0, 0);
+                }
+                catch (Exception ex)
+                {
+                    if (Interlocked.CompareExchange(ref driveAuthTcs, null, tcs) == tcs)
+                        tcs.TrySetException(ex);
+                }
+            });
+            return tcs.Task;
+        }
+
+        protected override void OnActivityResult(int requestCode, Result resultCode, Intent data)
+        {
+            base.OnActivityResult(requestCode, resultCode, data);
+            if (requestCode == DriveAuthRequestCode)
+            {
+                var tcs = Interlocked.Exchange(ref driveAuthTcs, null);
+                tcs?.TrySetResult(resultCode == Result.Ok ? data : null);
+            }
+        }
 
         public override void OnRequestPermissionsResult(int requestCode, string[] permissions, [GeneratedEnum] Permission[] grantResults)
         {

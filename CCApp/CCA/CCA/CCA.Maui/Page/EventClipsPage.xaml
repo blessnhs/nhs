@@ -5,16 +5,48 @@
                x:Class="CCA.Page.EventClipsPage"
                BackgroundColor="{StaticResource Canvas}"
                SafeAreaEdges="All">
-    <Grid Padding="22,28" RowDefinitions="Auto,*,Auto" RowSpacing="14" MaximumWidthRequest="680">
+    <Grid Padding="20,24" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12" MaximumWidthRequest="680">
+        <!-- 헤더 -->
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
             <VerticalStackLayout Spacing="2">
-                <Label Text="감지 녹화 · 알림 기록" Style="{StaticResource PageTitle}" />
-                <Label Text="움직임/소리 감지 시 카메라 기기에 15초 클립이 자동 저장됩니다." Style="{StaticResource DetailText}" FontSize="12" />
+                <Label Text="감지 녹화 · 알림 기록" Style="{StaticResource PageTitle}" FontSize="26" />
+                <Label Text="감지 시 로컬에 15초 클립을 저장하고 Google Drive에 자동 백업합니다." Style="{StaticResource DetailText}" FontSize="12" />
             </VerticalStackLayout>
-            <Button Grid.Column="1" Text="전체 삭제" Clicked="OnClearAllClicked" Style="{StaticResource SecondaryButton}" VerticalOptions="Center" />
+            <Button Grid.Column="1" x:Name="ClearAllButton" Text="전체 삭제" Clicked="OnClearAllClicked"
+                    Style="{StaticResource SecondaryButton}" HeightRequest="40" Padding="10,6" VerticalOptions="Center" />
         </Grid>
 
-        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0">
+        <!-- Google Drive 권한 및 연동 상태 카드 -->
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="14,12">
+            <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
+                <VerticalStackLayout Spacing="2">
+                    <Label x:Name="DriveStatusTitle" Text="Google Drive 클라우드 연동" Style="{StaticResource BodyText}" FontAttributes="Bold" />
+                    <Label x:Name="DriveStatusDetail" Text="권한 연결 시 송신 카메라 클립이 자동 업로드되어 시청자도 함께 볼 수 있습니다."
+                           Style="{StaticResource DetailText}" FontSize="12" />
+                </VerticalStackLayout>
+                <Grid Grid.Row="1" ColumnDefinitions="*,*,Auto" ColumnSpacing="6">
+                    <Button x:Name="DriveAuthButton" Text="권한 연결" Clicked="OnDriveAuthClicked"
+                            Style="{StaticResource PrimaryButton}" FontSize="13" MinimumHeightRequest="38" HeightRequest="38" Padding="8,4" />
+                    <Button Grid.Column="1" x:Name="AutoUploadButton" Text="자동업로드 ON" Clicked="OnToggleAutoUploadClicked"
+                            Style="{StaticResource SecondaryButton}" FontSize="13" MinimumHeightRequest="38" HeightRequest="38" Padding="8,4" />
+                    <Button Grid.Column="2" Text="Drive 열기" Clicked="OnOpenDriveFolderClicked"
+                            Style="{StaticResource SecondaryButton}" FontSize="13" MinimumHeightRequest="38" HeightRequest="38" Padding="10,4" />
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- 로컬 / Google Drive 탭 바 -->
+        <Grid Grid.Row="2" ColumnDefinitions="*,*,Auto" ColumnSpacing="8">
+            <Button x:Name="LocalTabButton" Text="로컬 기록" Clicked="OnLocalTabClicked"
+                    Style="{StaticResource PrimaryButton}" FontSize="14" MinimumHeightRequest="40" HeightRequest="40" Padding="8,4" />
+            <Button Grid.Column="1" x:Name="DriveTabButton" Text="Google Drive" Clicked="OnDriveTabClicked"
+                    Style="{StaticResource SecondaryButton}" FontSize="14" MinimumHeightRequest="40" HeightRequest="40" Padding="8,4" />
+            <Button Grid.Column="2" x:Name="RefreshDriveButton" Text="새로고침" Clicked="OnRefreshDriveClicked"
+                    Style="{StaticResource SecondaryButton}" FontSize="13" MinimumHeightRequest="40" HeightRequest="40" Padding="10,4" />
+        </Grid>
+
+        <!-- 로컬 기록 리스트 -->
+        <Border x:Name="LocalListCard" Grid.Row="3" Style="{StaticResource Card}" Padding="0">
             <ListView x:Name="EventListView" HasUnevenRows="True" SeparatorColor="{StaticResource Line}">
                 <ListView.Header>
                     <Label x:Name="EmptyLabel" Text="저장된 감지 이벤트나 녹화 클립이 없습니다." Margin="16" Style="{StaticResource DetailText}" />
@@ -22,15 +54,17 @@
                 <ListView.ItemTemplate>
                     <DataTemplate>
                         <ViewCell>
-                            <Grid Padding="14,12" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <Grid Padding="14,12" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
                                 <VerticalStackLayout Spacing="3" VerticalOptions="Center">
                                     <Label Text="{Binding TitleLine}" Style="{StaticResource BodyText}" FontAttributes="Bold" LineBreakMode="TailTruncation" />
-                                    <Label Text="{Binding TimeDisplay}" Style="{StaticResource DetailText}" FontSize="12" />
+                                    <Label Text="{Binding TimeDisplay}" Style="{StaticResource DetailText}" FontSize="12" LineBreakMode="TailTruncation" />
                                 </VerticalStackLayout>
                                 <Button Grid.Column="1" Text="재생" IsVisible="{Binding HasClip}" Clicked="OnPlayClicked" CommandParameter="{Binding Entry}"
-                                        Style="{StaticResource PrimaryButton}" Padding="10,4" HeightRequest="34" VerticalOptions="Center" />
-                                <Button Grid.Column="2" Text="삭제" Clicked="OnDeleteClicked" CommandParameter="{Binding Entry}"
-                                        Style="{StaticResource SecondaryButton}" Padding="8,4" HeightRequest="34" VerticalOptions="Center" />
+                                        Style="{StaticResource PrimaryButton}" FontSize="12" MinimumHeightRequest="34" Padding="10,4" HeightRequest="34" VerticalOptions="Center" />
+                                <Button Grid.Column="2" Text="업로드" IsVisible="{Binding CanUpload}" Clicked="OnUploadLocalClipClicked" CommandParameter="{Binding Entry}"
+                                        Style="{StaticResource SecondaryButton}" FontSize="12" MinimumHeightRequest="34" Padding="8,4" HeightRequest="34" VerticalOptions="Center" />
+                                <Button Grid.Column="3" Text="삭제" Clicked="OnDeleteClicked" CommandParameter="{Binding Entry}"
+                                        Style="{StaticResource SecondaryButton}" FontSize="12" MinimumHeightRequest="34" Padding="8,4" HeightRequest="34" VerticalOptions="Center" />
                             </Grid>
                         </ViewCell>
                     </DataTemplate>
@@ -38,6 +72,40 @@
             </ListView>
         </Border>
 
-        <Button Grid.Row="2" Text="닫기" Clicked="OnCloseClicked" Style="{StaticResource SecondaryButton}" />
+        <!-- Google Drive 클라우드 리스트 -->
+        <Border x:Name="DriveListCard" Grid.Row="3" IsVisible="False" Style="{StaticResource Card}" Padding="0">
+            <Grid RowDefinitions="Auto,*">
+                <HorizontalStackLayout x:Name="DriveBusyBar" IsVisible="False" Spacing="10" Padding="16,12">
+                    <ActivityIndicator IsRunning="True" Color="{StaticResource Accent}" HeightRequest="20" WidthRequest="20" />
+                    <Label x:Name="DriveBusyLabel" Text="Google Drive 목록을 불러오는 중..." Style="{StaticResource DetailText}" VerticalOptions="Center" />
+                </HorizontalStackLayout>
+
+                <ListView x:Name="DriveListView" Grid.Row="1" HasUnevenRows="True" SeparatorColor="{StaticResource Line}">
+                    <ListView.Header>
+                        <Label x:Name="DriveEmptyLabel" Text="Google Drive(CCA_Events)에 저장된 감지 영상이 없습니다." Margin="16" Style="{StaticResource DetailText}" />
+                    </ListView.Header>
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <ViewCell>
+                                <Grid Padding="14,12" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+                                    <VerticalStackLayout Spacing="3" VerticalOptions="Center">
+                                        <Label Text="{Binding TitleLine}" Style="{StaticResource BodyText}" FontAttributes="Bold" LineBreakMode="TailTruncation" />
+                                        <Label Text="{Binding SubtitleDisplay}" Style="{StaticResource DetailText}" FontSize="12" LineBreakMode="TailTruncation" />
+                                    </VerticalStackLayout>
+                                    <Button Grid.Column="1" Text="재생" Clicked="OnPlayDriveClipClicked" CommandParameter="{Binding Item}"
+                                            Style="{StaticResource PrimaryButton}" FontSize="12" MinimumHeightRequest="34" Padding="10,4" HeightRequest="34" VerticalOptions="Center" />
+                                    <Button Grid.Column="2" Text="다운" Clicked="OnDownloadDriveClipClicked" CommandParameter="{Binding Item}"
+                                            Style="{StaticResource SecondaryButton}" FontSize="12" MinimumHeightRequest="34" Padding="8,4" HeightRequest="34" VerticalOptions="Center" />
+                                    <Button Grid.Column="3" Text="관리" Clicked="OnManageDriveClipClicked" CommandParameter="{Binding Item}"
+                                            Style="{StaticResource SecondaryButton}" FontSize="12" MinimumHeightRequest="34" Padding="8,4" HeightRequest="34" VerticalOptions="Center" />
+                                </Grid>
+                            </ViewCell>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+        </Border>
+
+        <Button Grid.Row="4" Text="닫기" Clicked="OnCloseClicked" Style="{StaticResource SecondaryButton}" />
     </Grid>
 </nav:PopupPage>

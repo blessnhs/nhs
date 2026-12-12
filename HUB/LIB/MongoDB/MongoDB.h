@@ -226,6 +226,14 @@ public:
 	 */
 	std::list<string> GetPurchaseList(int64_t INDEX);
 
+	struct ViewingQuota
+	{
+		int remainingSeconds = 0;
+		int bonusSeconds = 0;
+		bool rewardGranted = false;
+	};
+	bool UpdateViewingQuota(int64_t index, int seconds, const std::string& rewardId, ViewingQuota& result);
+
 	/**
 	 * @brief CAMERA 컬렉션에서 지정한 사용자의 등록 카메라 목록을 최신순으로 조회합니다.
 	 *

@@ -1,4 +1,4 @@
-﻿syntax = "proto2";
+syntax = "proto2";
 
 import "Enum.proto";
 import "Structure.proto";
@@ -277,4 +277,30 @@ message SHARE_LIST_REQ
 {
     optional PROTOCOL   id                  = 1 [default = ID_PKT_SHARE_LIST_REQ];
     optional string     var_machine_id      = 2;
+}
+
+message ROOM_CALL_REQ
+{
+    optional PROTOCOL id = 1 [default = ID_PKT_ROOM_CALL_REQ];
+    required int32 var_room_id = 2;
+    required bool var_join = 3;
+}
+
+message ROOM_AV_REQ
+{
+    optional PROTOCOL id = 1 [default = ID_PKT_ROOM_AV_REQ];
+    required int32 var_room_id = 2;
+    optional int32 var_width = 3;
+    optional int32 var_height = 4;
+    optional int32 var_rotation = 5;
+    repeated AV_SAMPLE var_samples = 6;
+    required int64 var_to_player_id = 7;
+}
+
+message VIEWING_QUOTA_REQ
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_VIEWING_QUOTA_REQ];
+    optional string       var_request_id       = 2;
+    optional int32        var_seconds          = 3;
+    optional bool         var_reward           = 4;
 }

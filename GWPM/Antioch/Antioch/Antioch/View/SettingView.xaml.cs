@@ -19,7 +19,7 @@ namespace Antioch.View
         {
             InitializeComponent();
 
-            vm.BtnMessage = "Login";
+            vm.BtnMessage = "Sign in with Google";
             vm.Version = "Newest version";
 
             {
@@ -49,46 +49,31 @@ namespace Antioch.View
 
                 TextSizeLabel.FontSize = (int)args.NewValue;
 
-                SQLLiteDB.Upsert(User.CacheData);
+                LocalDataStore.Upsert(User.CacheData);
 
                 Device.BeginInvokeOnMainThread(() =>
                 {
                     User.OnceVersionNotify = true;
-                    DependencyService.Get<Toast>().Notification("New Version Updated");
+                    DependencyService.Get<Toast>()?.Notification("New Version Updated");
                 });
             };
 
             KJVOption.IsToggled = User.CacheData.EnalbeKJV;
 
-            usernameEntry.Focus();
-
-            //이미 로그인 중이면 메세지 표시를 변경
-            if (User.LoginSuccess == true)
-            {
-                Device.BeginInvokeOnMainThread(() =>
-                {
-                    messageLabel.Text = "Conncted";
-                    usernameEntry.Text = User.CacheData.UserName;
-                    passwordEntry.Text = "****";
-
-                    vm.BtnMessage = "Conncted";
-                });
-
-            }
-
+            accountLabel.Text = User.CacheData.UserName;
+#if !ANDROID
+            loginbutton.IsEnabled = false;
+            vm.Message = "Google sign-in is available on Android.";
+#endif
             BindingContext = vm;
         }
 
         public void UpdateLoginState(string message)
         {
             vm.Message = message;
-            vm.BtnMessage = message;
+            accountLabel.Text = User.CacheData.UserName;
         }
 
-        public void UpdateNameEntry(string message)
-        {
-            usernameEntry.Text = message;
-        }
 
         async void OnCheckVersion(object sender, System.EventArgs e)
         {
@@ -107,23 +92,44 @@ namespace Antioch.View
 
         void OnToggledKJV(object sender, ToggledEventArgs e)
         {
-
-#if GLOBAL
-            User.CacheData.EnalbeKJV = true;
-#else
-    User.CacheData.EnalbeKJV = e.Value;
-#endif
-
-
-            //    SQLLiteDB.Upsert(User.CacheData);
+            User.CacheData.EnalbeKJV = e.Value;
+            LocalDataStore.Upsert(User.CacheData);
         }
 
-
-        async void login_btn(object sender, System.EventArgs e)
+        async void login_btn(object sender, EventArgs e)
         {
-            User.CacheData.UserName = usernameEntry.Text;
-            User.CacheData.Passwd = passwordEntry.Text;
-            NetProcess.SendLogin(usernameEntry.Text, passwordEntry.Text);
+#if ANDROID
+            if (User.LoginSuccess)
+                return;
+
+            loginbutton.IsEnabled = false;
+            try
+            {
+                var credential = await GoogleSignIn.RequestAsync();
+                NetProcess.QueueGoogleLogin(credential.Subject, credential.Token, credential.Expires);
+                UpdateLoginState("Signing in to HUB…");
+            }
+            catch (OperationCanceledException)
+            {
+                UpdateLoginState("Google sign-in canceled.");
+            }
+            catch (TimeoutException)
+            {
+                UpdateLoginState("Google sign-in timed out. Try again.");
+            }
+            catch (GoogleSignIn.CredentialFailure ex)
+            {
+                UpdateLoginState(ex.Message);
+            }
+            catch (Exception)
+            {
+                UpdateLoginState("Google sign-in failed. Verify the Android OAuth registration.");
+            }
+            finally
+            {
+                loginbutton.IsEnabled = true;
+            }
+#endif
         }
     }
 }

@@ -2,12 +2,13 @@
 <nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:nav="clr-namespace:CCA.Navigation"
     x:Class="CCA.Page.CameraViewer" BackgroundColor="{StaticResource MediaBackground}" SafeAreaEdges="All">
     <Grid Padding="16,16,16,18" RowDefinitions="Auto,*,Auto" RowSpacing="12">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
             <VerticalStackLayout Spacing="2" VerticalOptions="Center">
                 <Label x:Name="CameraTitle" Text="실시간 영상" Style="{StaticResource MediaTitle}" LineBreakMode="TailTruncation" />
                 <Label x:Name="ViewerStatus" Text="영상 연결 중" Style="{StaticResource MediaDetail}" />
             </VerticalStackLayout>
-            <Button Grid.Column="1" Text="닫기" Clicked="OnClose" Style="{StaticResource MediaButton}" />
+            <Button Grid.Column="1" Text="Drive 클립" Clicked="OnOpenDriveClips" Style="{StaticResource MediaButton}" />
+            <Button Grid.Column="2" Text="닫기" Clicked="OnClose" Style="{StaticResource MediaButton}" />
         </Grid>
         <Border Grid.Row="1" StrokeThickness="0" StrokeShape="RoundRectangle 20" BackgroundColor="Black">
             <Grid x:Name="PlaybackHost" IsClippedToBounds="True" />

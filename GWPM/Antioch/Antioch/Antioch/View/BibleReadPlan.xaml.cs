@@ -60,7 +60,7 @@ namespace Antioch.View
 
             listView.ItemSelected += OnItemSelected;
 
-            var plan = SQLLiteDB.ReadBibleReadPlan();
+            var plan = LocalDataStore.ReadBibleReadPlan();
             if (plan != null)
             {
                 ReadChapterCount.Text = plan.Count.ToString();
@@ -164,7 +164,7 @@ namespace Antioch.View
                 bool answer = await App.Current.MainPage.DisplayAlert("info", SelBibleName + " from " + "each day " + CountText  , "yes", "no");
                 if (answer == true)
                 {
-                    SQLLiteDB.InsertBibleReadPlan(StartTime.Date.GetValueOrDefault(DateTime.Today), SelBibleName, Count, Chapter_Start);
+                    LocalDataStore.InsertBibleReadPlan(StartTime.Date.GetValueOrDefault(DateTime.Today), SelBibleName, Count, Chapter_Start);
 
                     ShowInfomation(StartTime.Date.GetValueOrDefault(DateTime.Today), Count);
                 }

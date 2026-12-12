@@ -98,27 +98,16 @@ namespace Antioch
         public HashSet<string> UserList = new HashSet<string>();
 
 
-        private async void Face_Clicked(object sender, EventArgs e)
-        {
-#if ANDROID
-            if (await Permissions.RequestAsync<Permissions.Camera>() != PermissionStatus.Granted ||
-                await Permissions.RequestAsync<Permissions.Microphone>() != PermissionStatus.Granted)
-                return;
-
-            await Navigation.PushModalAsync(new CameraPage());
-#else
-            await App.Current.Windows[0].Page.DisplayAlertAsync("Antioch", "Camera broadcasting is available on Android.", "OK");
-#endif
-        }
-
         private async void Cam_Clicked(object sender, EventArgs e)
         {
 #if ANDROID
+            if (!User.LoginSuccess || User.CurrentChatViewNumber <= 0)
+                return;
             if (await Permissions.RequestAsync<Permissions.Camera>() != PermissionStatus.Granted ||
                 await Permissions.RequestAsync<Permissions.Microphone>() != PermissionStatus.Granted)
                 return;
 
-            await Navigation.PushModalAsync(new QualityCam());
+            await Navigation.PushModalAsync(new RoomCallPage(User.CurrentChatViewNumber));
 #else
             await App.Current.Windows[0].Page.DisplayAlertAsync("Antioch", "Camera broadcasting is available on Android.", "OK");
 #endif

@@ -17,12 +17,15 @@ namespace CCA
 
         // Google 공식 Android 테스트 배너 광고 단위 ID
         private const string TestBannerAdUnitId = "ca-app-pub-3940256099942544/6300978111";
+        private const string TestRewardedAdUnitId = "ca-app-pub-3940256099942544/5224354917";
 
         // TODO: 정식 출시 전 AdMob 콘솔에서 발급받은 실제 배너 광고 단위 ID 입력
         private const string ProdBannerAdUnitId = "ca-app-pub-XXXXXXXXXXXXXXXX/BBBBBBBBBB";
 
         public static string BannerAdUnitId =>
             UseTestAds ? TestBannerAdUnitId : ProdBannerAdUnitId;
+
+        public static string RewardedAdUnitId => TestRewardedAdUnitId;
 
         /// <summary>
         /// 현재 사용자에게 하단 배너 광고를 표시해야 하는지 여부.

@@ -137,12 +137,18 @@ enum PROTOCOL : int {
   ID_PKT_UNSHARE_CAMERA_RES = 82,
   ID_PKT_SHARE_LIST_REQ = 83,
   ID_PKT_SHARE_LIST_RES = 84,
+  ID_PKT_ROOM_CALL_REQ = 85,
+  ID_PKT_ROOM_CALL_STATE = 86,
+  ID_PKT_ROOM_AV_REQ = 87,
+  ID_PKT_ROOM_AV_RES = 88,
+  ID_PKT_VIEWING_QUOTA_REQ = 89,
+  ID_PKT_VIEWING_QUOTA_RES = 90,
   PROTOCOL_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
   PROTOCOL_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
 };
 bool PROTOCOL_IsValid(int value);
 constexpr PROTOCOL PROTOCOL_MIN = ID_PKT_VERSION_REQ;
-constexpr PROTOCOL PROTOCOL_MAX = ID_PKT_SHARE_LIST_RES;
+constexpr PROTOCOL PROTOCOL_MAX = ID_PKT_VIEWING_QUOTA_RES;
 constexpr int PROTOCOL_ARRAYSIZE = PROTOCOL_MAX + 1;
 
 const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* PROTOCOL_descriptor();
@@ -167,12 +173,13 @@ enum ErrorCode : int {
   LoginFailed = 4,
   Duplicate_Enter_Room = 5,
   CameraLimitExceeded = 6,
+  ViewingTimeExhausted = 7,
   ErrorCode_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
   ErrorCode_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
 };
 bool ErrorCode_IsValid(int value);
 constexpr ErrorCode ErrorCode_MIN = Success;
-constexpr ErrorCode ErrorCode_MAX = CameraLimitExceeded;
+constexpr ErrorCode ErrorCode_MAX = ViewingTimeExhausted;
 constexpr int ErrorCode_ARRAYSIZE = ErrorCode_MAX + 1;
 
 const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* ErrorCode_descriptor();
