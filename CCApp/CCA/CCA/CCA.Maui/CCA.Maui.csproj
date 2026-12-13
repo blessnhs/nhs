@@ -33,6 +33,7 @@
     <PackageReference Include="Xamarin.GooglePlayServices.Auth" Version="122.0.0.1" />
     <PackageReference Include="Xamarin.GooglePlayServices.Ads" Version="125.5.0" />
     <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.1" />
+    <MauiImage Include="Resources/ActionIcons/*.svg" BaseSize="20,20" />
     <GoogleServicesJson Include="Platforms\Android\google-services.json" />
 
   </ItemGroup>

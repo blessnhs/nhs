@@ -25,8 +25,8 @@ namespace CCA
         };
 
         public string TitleLine => Level > 0
-            ? $"{AlertTitle} ({Level}%) · {(string.IsNullOrWhiteSpace(CamName) ? "카메라" : CamName)}"
-            : $"{AlertTitle} · {(string.IsNullOrWhiteSpace(CamName) ? Name : CamName)}";
+            ? $"{(string.IsNullOrWhiteSpace(CamName) ? "카메라" : CamName)}({Level}%) + {AlertTitle}"
+            : $"{(string.IsNullOrWhiteSpace(CamName) ? Name : CamName)} + {AlertTitle}";
 
         public string TimeDisplay => CreatedUtcMs > 0
             ? DateTimeOffset.FromUnixTimeMilliseconds(CreatedUtcMs).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")

@@ -7,26 +7,26 @@
                 <Label x:Name="CameraTitle" Text="실시간 영상" Style="{StaticResource MediaTitle}" LineBreakMode="TailTruncation" />
                 <Label x:Name="ViewerStatus" Text="영상 연결 중" Style="{StaticResource MediaDetail}" />
             </VerticalStackLayout>
-            <Button Grid.Column="1" Text="Drive 클립" Clicked="OnOpenDriveClips" Style="{StaticResource MediaButton}" />
-            <Button Grid.Column="2" Text="닫기" Clicked="OnClose" Style="{StaticResource MediaButton}" />
+            <Button Grid.Column="1" Text="Drive 클립" ImageSource="cca_clips.png" Clicked="OnOpenDriveClips" Style="{StaticResource OutlineActionButton}" />
+            <Button Grid.Column="2" Text="닫기" Clicked="OnClose" Style="{StaticResource TextActionButton}" />
         </Grid>
         <Border Grid.Row="1" StrokeThickness="0" StrokeShape="RoundRectangle 20" BackgroundColor="Black">
             <Grid x:Name="PlaybackHost" IsClippedToBounds="True" />
         </Border>
         <VerticalStackLayout Grid.Row="2" Spacing="8">
             <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                <Button x:Name="RecordButton" Text="저장 시작" CommandParameter="record" Clicked="OnControl" Style="{StaticResource MediaButton}" />
-                <Button Grid.Column="1" x:Name="TalkButton" Text="말하기" CommandParameter="talk" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+                <Button x:Name="RecordButton" ImageSource="cca_record.png" Text="저장 시작" CommandParameter="record" Clicked="OnControl" Style="{StaticResource OutlineActionButton}" />
+                <Button Grid.Column="1" x:Name="TalkButton" ImageSource="cca_talk.png" Text="말하기" CommandParameter="talk" Clicked="OnControl" Style="{StaticResource OutlineActionButton}" />
             </Grid>
             <Grid x:Name="RemoteControlRow1" ColumnDefinitions="*,*,*,*" ColumnSpacing="5">
-                <Button x:Name="MicButton" Text="마이크" CommandParameter="mic" Clicked="OnControl" Style="{StaticResource MediaButton}" />
-                <Button Grid.Column="1" Text="전환" SemanticProperties.Description="원격 카메라 전환" CommandParameter="switch" Clicked="OnControl" Style="{StaticResource MediaButton}" />
-                <Button Grid.Column="2" Text="플래시" CommandParameter="flash" Clicked="OnControl" Style="{StaticResource MediaButton}" />
-                <Button Grid.Column="3" x:Name="NightButton" Text="야간" CommandParameter="night" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+                <Button x:Name="MicButton" Text="마이크" CommandParameter="mic" Clicked="OnControl" Style="{StaticResource OutlineActionButton}" />
+                <Button Grid.Column="1" Text="전환" SemanticProperties.Description="원격 카메라 전환" CommandParameter="switch" Clicked="OnControl" Style="{StaticResource OutlineActionButton}" />
+                <Button Grid.Column="2" Text="플래시" CommandParameter="flash" Clicked="OnControl" Style="{StaticResource OutlineActionButton}" />
+                <Button Grid.Column="3" x:Name="NightButton" Text="야간" CommandParameter="night" Clicked="OnControl" Style="{StaticResource OutlineActionButton}" />
             </Grid>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                <Button Text="좌회전" CommandParameter="left" Clicked="OnControl" Style="{StaticResource MediaButton}" />
-                <Button Grid.Column="1" Text="우회전" CommandParameter="right" Clicked="OnControl" Style="{StaticResource MediaButton}" />
+                <Button Text="좌회전" CommandParameter="left" Clicked="OnControl" Style="{StaticResource OutlineActionButton}" />
+                <Button Grid.Column="1" Text="우회전" CommandParameter="right" Clicked="OnControl" Style="{StaticResource OutlineActionButton}" />
             </Grid>
         </VerticalStackLayout>
     </Grid>

@@ -8,7 +8,7 @@ namespace CCA
     /// </summary>
     public static class SubscriptionPlan
     {
-        public const bool ForceUnlockPremiumForTest = false; // 테스트용 프리미엄 전체 해제 (출시 시 false 로 전환)
+        public const bool ForceUnlockPremiumForTest = false;
         public const string PremiumProductId = "cca_premium_monthly";
         public const string PremiumPriceDisplay = "월 4,900원";
 

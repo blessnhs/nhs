@@ -342,7 +342,8 @@ namespace FullCameraApp.Droid
 
         private static Size ChoosePreviewSize(StreamConfigurationMap map)
         {
-            int maxPixels = AvStreamSender.CurrentMaxWidth * AvStreamSender.CurrentMaxHeight;
+            int maxWidth = AvStreamSender.CurrentMaxWidth;
+            int maxHeight = AvStreamSender.CurrentMaxHeight;
             var yuvSizes = map?.GetOutputSizes((int)ImageFormatType.Yuv420888);
             var surfaceSizes = map?.GetOutputSizes(Java.Lang.Class.FromType(typeof(SurfaceTexture)));
 
@@ -362,7 +363,7 @@ namespace FullCameraApp.Droid
             if (list.Length == 0)
                 return new Size(640, 480);
 
-            var fit = list.Where(s => s.Width * s.Height <= maxPixels)
+            var fit = list.Where(s => s.Width <= maxWidth && s.Height <= maxHeight)
                           .OrderByDescending(s => (s.Width % 16 == 0 && s.Height % 16 == 0) ? 1 : 0)
                           .ThenByDescending(s => s.Width * s.Height)
                           .FirstOrDefault();

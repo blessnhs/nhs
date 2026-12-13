@@ -184,7 +184,7 @@ namespace CCA.Page
                     else if (!User.IsPremium)
                     {
                         DependencyService.Get<MethodExt>()?.ShowToast("양방향 음성(말하기)은 프리미엄 전용 기능입니다.");
-                        _ = PopupNavigation.Instance.PushAsync(new PremiumPage());
+                        _ = PopupNavigation.Instance.ReplaceTopAsync(this, () => new PremiumPage());
                     }
                     else
                     {

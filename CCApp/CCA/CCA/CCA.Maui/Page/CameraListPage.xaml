@@ -18,7 +18,7 @@
                     <Label Text="오늘 시청 가능" FontAttributes="Bold" FontSize="15" TextColor="{StaticResource Ink}" VerticalOptions="Center" />
                     <Label x:Name="ViewingTimeLabel" Grid.Column="1" Text="확인 중…" FontAttributes="Bold" FontSize="17" TextColor="{StaticResource Accent}" />
                 </Grid>
-                <Label Text="매일 자정에 기본 5분이 충전됩니다. 광고를 완료하면 시청 시간 10분을 추가로 받을 수 있으며, 보너스는 자정 이후에도 남습니다."
+                <Label Text="매일 자정에 기본 5분이 충전됩니다. 광고를 완료하면 시청 시간 10분을 추가로 받을 수 있으며, 남은 보너스 시간은 자정에 초기화됩니다."
                        FontSize="12" TextColor="{StaticResource Muted}" />
                 <Button Text="광고 보고 10분 받기" Clicked="OnWatchRewardAd" Style="{StaticResource PrimaryButton}" />
             </VerticalStackLayout>

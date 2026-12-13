@@ -14,9 +14,6 @@
             </ScrollView>
         </Border>
 
-        <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="10">
-            <Button Text="웹 페이지로 열기" Clicked="OnOpenWebClicked" Style="{StaticResource SecondaryButton}" />
-            <Button Grid.Column="1" Text="닫기" Clicked="OnCloseClicked" Style="{StaticResource PrimaryButton}" />
-        </Grid>
+        <Button Grid.Row="2" Text="닫기" Clicked="OnCloseClicked" Style="{StaticResource PrimaryButton}" />
     </Grid>
 </nav:PopupPage>

@@ -80,7 +80,7 @@ namespace CCA.Page
                     if (quota.VarCode == ErrorCode.ViewingTimeExhausted)
                     {
                         await DisplayAlert("시청 시간 소진",
-                            "오늘 더 이상 볼 수 있는 시간이 없습니다. 광고를 보면 시청 시간이 10분 늘어나고, 남은 광고 보너스 시간은 자정에 초기화되지 않습니다.",
+                            "오늘 더 이상 볼 수 있는 시간이 없습니다. 광고를 보면 시청 시간이 10분 늘어나고, 남은 광고 보너스 시간은 자정에 초기화됩니다.",
                             "확인");
                         return;
                     }
@@ -141,7 +141,7 @@ namespace CCA.Page
                         return;
                     }
                     RefreshViewingTime();
-                    await DisplayAlert("시간 추가", "시청 시간 10분을 추가했습니다. 보너스 시간은 자정 이후에도 유지됩니다.", "확인");
+                    await DisplayAlert("시간 추가", "시청 시간 10분을 추가했습니다. 남은 보너스 시간은 자정에 초기화됩니다.", "확인");
                 }
                 else
                 {

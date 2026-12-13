@@ -67,5 +67,22 @@
             <Setter Property="TextColor" Value="{StaticResource MediaInk}" />
             <Setter Property="FontSize" Value="14" />
         </Style>
+        <Style x:Key="OutlineActionButton" TargetType="Button" BasedOn="{StaticResource MediaButton}">
+            <Setter Property="BackgroundColor" Value="{StaticResource MediaBackground}" />
+            <Setter Property="BorderColor" Value="#557275" />
+            <Setter Property="BorderWidth" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="8,8" />
+            <Setter Property="ContentLayout" Value="Left,6" />
+        </Style>
+        <Style x:Key="MintActionButton" TargetType="Button" BasedOn="{StaticResource OutlineActionButton}">
+            <Setter Property="BackgroundColor" Value="#78EAC1" />
+            <Setter Property="TextColor" Value="{StaticResource MediaBackground}" />
+            <Setter Property="BorderWidth" Value="0" />
+        </Style>
+        <Style x:Key="TextActionButton" TargetType="Button" BasedOn="{StaticResource MediaButton}">
+            <Setter Property="BackgroundColor" Value="Transparent" />
+            <Setter Property="Padding" Value="8,8" />
+        </Style>
     </Application.Resources>
 </Application>
