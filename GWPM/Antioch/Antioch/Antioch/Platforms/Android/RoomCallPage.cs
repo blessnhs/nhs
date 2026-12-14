@@ -36,16 +36,75 @@ internal sealed class RoomCallPage : ContentPage
         }
     }
 
+    private sealed class ParticipantTile : Grid
+    {
+        private static readonly Color Idle = Color.FromArgb("#323843");
+        private static readonly Color Speaking = Color.FromArgb("#B5F477");
+        private long lastVoiceAt = -1000;
+        private bool highlighted;
+
+        public ParticipantTile(Microsoft.Maui.Controls.View surface, string name)
+        {
+            Padding = 2;
+            BackgroundColor = Idle;
+            var content = new Grid { BackgroundColor = Colors.Black, IsClippedToBounds = true };
+            content.Children.Add(surface);
+            content.Children.Add(new Label
+            {
+                Text = string.IsNullOrWhiteSpace(name) ? "참가자" : name,
+                TextColor = Colors.White, BackgroundColor = Color.FromArgb("#B3000000"),
+                HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.End,
+                FontSize = 11, LineBreakMode = LineBreakMode.TailTruncation,
+                Padding = new Thickness(5, 3)
+            });
+            Children.Add(content);
+        }
+
+        public void ObservePcm(byte[] pcm, int length)
+        {
+            // Android microphone and AAC decoder output signed, little-endian PCM16.
+            double sumSquares = 0;
+            int sampleCount = length / 2;
+            for (int i = 0; i < sampleCount * 2; i += 2)
+            {
+                int sample = unchecked((short)(pcm[i] | (pcm[i + 1] << 8)));
+                sumSquares += sample * sample;
+            }
+
+            // Roughly -40 dBFS. Keep brief pauses from flashing the outline.
+            if (sampleCount > 0 && sumSquares >= sampleCount * 328d * 328d)
+                System.Threading.Interlocked.Exchange(ref lastVoiceAt, Environment.TickCount64);
+        }
+
+        public void RefreshVoice(bool enabled = true)
+        {
+            bool speaking = enabled &&
+                Environment.TickCount64 - System.Threading.Interlocked.Read(ref lastVoiceAt) < 450;
+            if (speaking == highlighted)
+                return;
+
+            highlighted = speaking;
+            BackgroundColor = speaking ? Speaking : Idle;
+        }
+    }
+
     private static volatile RoomCallPage active;
     private readonly ConcurrentDictionary<long, Peer> peers = new();
-    private readonly Dictionary<long, Grid> remoteTiles = new();
+    private readonly Dictionary<long, ParticipantTile> remoteTiles = new();
     private readonly Dictionary<(long, int), CAMERA_WAKE_UP_RES> pendingLinks = new();
     private readonly int roomId;
     private readonly UdpLink sender;
     private readonly LocalCameraSurface camera;
-    private readonly Grid tiles = new() { RowSpacing = 8, ColumnSpacing = 8 };
-    private readonly Label status = new() { Text = "통화에 연결하는 중…" };
-    private readonly Grid localTile;
+    private const double TileGap = 6;
+    private readonly Grid tileArea = new();
+    private readonly Grid tiles = new()
+    {
+        RowSpacing = TileGap, ColumnSpacing = TileGap,
+        HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center
+    };
+    private readonly Microsoft.Maui.Dispatching.IDispatcherTimer voiceTimer;
+    private readonly Label status = new() { Text = "통화에 연결하는 중…", TextColor = Colors.White };
+    private readonly ParticipantTile localTile;
     private ulong revision;
     private volatile bool joined;
     private volatile bool closed;
@@ -61,7 +120,19 @@ internal sealed class RoomCallPage : ContentPage
         camera = new LocalCameraSurface(Send, () => peers.Count,
             () => status.Text = "카메라를 열 수 없습니다.", ReportCapture);
         camera.IsVisible = false;
-        localTile = MakeTile(camera, "나");
+        localTile = new ParticipantTile(camera, "나");
+        camera.AudioPcm = localTile.ObservePcm;
+        voiceTimer = Dispatcher.CreateTimer();
+        voiceTimer.Interval = TimeSpan.FromMilliseconds(100);
+        voiceTimer.Tick += (_, _) =>
+        {
+            localTile.RefreshVoice(audioOn);
+            foreach (var tile in remoteTiles.Values)
+                tile.RefreshVoice();
+        };
+        tileArea.Children.Add(tiles);
+        tileArea.SizeChanged += (_, _) => FitTiles();
+        BackgroundColor = Color.FromArgb("#171A20");
 
         Title = "영상 통화";
         var mic = new Button { Text = "마이크 끄기", IsEnabled = false };
@@ -69,6 +140,7 @@ internal sealed class RoomCallPage : ContentPage
         {
             audioOn = !audioOn;
             camera.Control("MIC");
+            localTile.RefreshVoice(audioOn);
             mic.Text = audioOn ? "마이크 끄기" : "마이크 켜기";
         };
         var video = new Button { Text = "카메라 끄기", IsEnabled = false };
@@ -108,7 +180,7 @@ internal sealed class RoomCallPage : ContentPage
             new RowDefinition(GridLength.Auto)
         }};
         layout.Add(status);
-        layout.Add(tiles, 0, 1);
+        layout.Add(tileArea, 0, 1);
         layout.Add(toolbar, 0, 2);
         Content = layout;
         LayoutTiles();
@@ -122,6 +194,7 @@ internal sealed class RoomCallPage : ContentPage
 
         requested = true;
         active = this;
+        voiceTimer.Start();
         if (!SendParticipation(true))
             status.Text = "HUB에 연결되어 있지 않습니다.";
         else
@@ -158,6 +231,7 @@ internal sealed class RoomCallPage : ContentPage
 
     private void DropMedia()
     {
+        voiceTimer.Stop();
         callLimit?.Cancel();
         camera.Deactivate();
         pendingLinks.Clear();
@@ -233,7 +307,10 @@ internal sealed class RoomCallPage : ContentPage
             if (remoteTiles.ContainsKey(participant.Key))
                 continue;
             var peer = peers.GetOrAdd(participant.Key, _ => new Peer());
-            remoteTiles.Add(participant.Key, MakeTile(new RemoteCameraSurface(peer.Frames), participant.Value));
+            var surface = new RemoteCameraSurface(peer.Frames);
+            var tile = new ParticipantTile(surface, participant.Value);
+            surface.AudioPcm = tile.ObservePcm;
+            remoteTiles.Add(participant.Key, tile);
             foreach (int role in new[] { 101, 102 })
                 if (pendingLinks.Remove((participant.Key, role), out var link))
                     ApplyLink(link);
@@ -256,7 +333,7 @@ internal sealed class RoomCallPage : ContentPage
         foreach (var child in tiles.Children.ToArray())
             if (child is Grid oldTile && !views.Contains(oldTile))
                 tiles.Children.Remove(child);
-        int columns = views.Length == 1 ? 1 : views.Length <= 4 ? 2 : 3;
+        int columns = views.Length switch { 1 => 1, <= 4 => 2, <= 6 => 3, _ => 4 };
         int rows = (views.Length + columns - 1) / columns;
         while (tiles.ColumnDefinitions.Count < columns) tiles.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         while (tiles.RowDefinitions.Count < rows) tiles.RowDefinitions.Add(new RowDefinition(GridLength.Star));
@@ -269,20 +346,26 @@ internal sealed class RoomCallPage : ContentPage
         }
         while (tiles.ColumnDefinitions.Count > columns) tiles.ColumnDefinitions.RemoveAt(tiles.ColumnDefinitions.Count - 1);
         while (tiles.RowDefinitions.Count > rows) tiles.RowDefinitions.RemoveAt(tiles.RowDefinitions.Count - 1);
+        FitTiles();
     }
 
-    private static Grid MakeTile(Microsoft.Maui.Controls.View surface, string name)
+    private void FitTiles()
     {
-        var tile = new Grid { BackgroundColor = Colors.Black, IsClippedToBounds = true };
-        tile.Children.Add(surface);
-        tile.Children.Add(new Label
-        {
-            Text = string.IsNullOrWhiteSpace(name) ? "참가자" : name,
-            TextColor = Colors.White, BackgroundColor = Color.FromArgb("#AD000000"),
-            HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.End,
-            Padding = new Thickness(8, 4)
-        });
-        return tile;
+        int columns = tiles.ColumnDefinitions.Count;
+        int rows = tiles.RowDefinitions.Count;
+        if (columns == 0 || rows == 0)
+            return;
+
+        double widthGaps = (columns - 1) * TileGap;
+        double heightGaps = (rows - 1) * TileGap;
+        double widthPerTile = (tileArea.Width - widthGaps) / columns;
+        double heightPerTile = (tileArea.Height - heightGaps) / rows;
+        double tileWidth = Math.Min(widthPerTile, heightPerTile * 16 / 9);
+        if (tileWidth <= 0)
+            return;
+
+        tiles.WidthRequest = columns * tileWidth + widthGaps;
+        tiles.HeightRequest = rows * tileWidth * 9 / 16 + heightGaps;
     }
 
     private async void StartCallLimit()

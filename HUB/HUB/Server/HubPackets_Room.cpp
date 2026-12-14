@@ -1,5 +1,8 @@
-﻿#include "StdAfx.h"
+#include "StdAfx.h"
 #include "PacketRegistry.h"
+#include <chrono>
+#include <map>
+#include <mutex>
 
 // =====================================================================
 // 방 패킷: CREATE / ENTER / LEAVE / LIST / PASS_THROUGH(채팅) / MPEG2TS
@@ -113,14 +116,11 @@ HUB_PACKET(ENTER_ROOM_REQ)
 				RoomUserInfo* userinfo = nty.mutable_var_room_user();
 
 				userinfo->set_var_index(pMember->GetId());
-				userinfo->set_var_name(pMember->m_Account.GetName());
+				userinfo->set_var_name(pMember->GetName());
+				userinfo->set_picture_uri(pMember->m_Account.GetPicture_url());
 				userinfo->set_var_room_number(targetRoom->GetId());
 
-				GSCLIENT_PTR pPair = SERVER.GetClient(pMember->GetFront());
-				if (pPair == NULL)
-					continue;
-
-				SEND_PROTO_BUFFER(nty, pPair, pMember->GetFrontSid())
+				SEND_PROTO_BUFFER(nty, Client, frontSid)
 			}
 		}
 
@@ -131,6 +131,8 @@ HUB_PACKET(ENTER_ROOM_REQ)
 			RoomUserInfo* userinfo = nty.mutable_var_room_user();
 
 			userinfo->set_var_index(pPlayer->GetId());
+			userinfo->set_var_name(pPlayer->GetName());
+			userinfo->set_picture_uri(pPlayer->m_Account.GetPicture_url());
 			userinfo->set_var_room_number(targetRoom->GetId());
 
 			targetRoom->SendToAll(nty);
@@ -168,58 +170,210 @@ HUB_PACKET(ROOM_LIST_REQ)
 	REPLY(res);
 }
 
-// 방 채팅: 방 전체 브로드캐스트 + DB 비동기 저장 (빈 메시지 / 1024 바이트 초과 무시)
+namespace
+{
+	constexpr size_t MaxRoomPhotoBytes = 2 * 1024 * 1024;
+	constexpr int MaxRoomPhotos = 5;
+	constexpr size_t MaxRoomVideoBytes = 8 * 1024 * 1024;
+	constexpr size_t RoomVideoChunkBytes = 48 * 1024;
+	constexpr auto PhotoLabel = "[\xEC\x82\xAC\xEC\xA7\x84]";
+	constexpr auto VideoLabel = "[\xEB\x8F\x99\xEC\x98\x81\xEC\x83\x81]";
+
+	struct RoomVideoUpload
+	{
+		std::string bytes;
+		size_t total;
+		std::chrono::steady_clock::time_point touched;
+	};
+
+	std::mutex uploadMutex;
+	std::map<std::tuple<int, INT64, std::string>, RoomVideoUpload> uploads;
+
+	bool IsRoomPhoto(const std::string& photo)
+	{
+		return (photo.size() >= 4 && photo.compare(0, 3, "\xFF\xD8\xFF") == 0) ||
+			(photo.size() >= 8 && photo.compare(0, 8, "\x89PNG\r\n\x1A\n") == 0) ||
+			(photo.size() >= 12 && photo.compare(0, 4, "RIFF") == 0 && photo.compare(8, 4, "WEBP") == 0);
+	}
+
+	bool IsRoomVideoId(const std::string& id)
+	{
+		return id.size() == 32 && id.find_first_not_of("0123456789abcdef") == std::string::npos;
+	}
+
+	bool ReceiveRoomVideo(const ROOM_PASS_THROUGH_REQ& req, INT64 player, std::string& complete)
+	{
+		const auto& chunk = req.video_chunk();
+		const size_t offset = req.video_offset();
+		const size_t total = req.video_total();
+		if (total < 12 || total > MaxRoomVideoBytes || offset >= total ||
+			chunk.size() != (std::min)(RoomVideoChunkBytes, total - offset))
+			return false;
+		if (offset == 0 && chunk.compare(4, 4, "ftyp") != 0)
+			return false;
+
+		const auto now = std::chrono::steady_clock::now();
+		const auto key = std::make_tuple(req.var_room_number(), player, req.video_id());
+		std::lock_guard<std::mutex> lock(uploadMutex);
+		for (auto it = uploads.begin(); it != uploads.end();)
+			if (now - it->second.touched > std::chrono::minutes(2))
+				it = uploads.erase(it);
+			else
+				++it;
+
+		auto it = uploads.find(key);
+		if (offset == 0)
+		{
+			if (it != uploads.end() || uploads.size() >= 12)
+				return false;
+			it = uploads.emplace(key, RoomVideoUpload{ {}, total, now }).first;
+		}
+		if (it == uploads.end() || it->second.total != total || it->second.bytes.size() != offset)
+			return false;
+
+		it->second.touched = now;
+		it->second.bytes.append(chunk);
+		if (it->second.bytes.size() == total)
+		{
+			complete = std::move(it->second.bytes);
+			uploads.erase(it);
+		}
+		return true;
+	}
+}
+
 HUB_PACKET(ROOM_PASS_THROUGH_REQ)
 {
-	if (req.var_message().length() > 1024 || req.var_message().empty())
+	ROOM_PTR room = ROOMMGR.Search(req.var_room_number());
+	if (!room || !room->FindPlayer(pPlayer))
 		return;
 
-	ROOM_PTR RoomPtr = ROOMMGR.Search(req.var_room_number());
-	if (RoomPtr == NULL)
-		return;
-
-	if (RoomPtr->FindPlayer(pPlayer) == FALSE)
-		return;
-
-	ROOM_PASS_THROUGH_RES res;
-	auto pass_msg = res.add_var_messages();
-	pass_msg->set_var_message(req.var_message());
-	pass_msg->set_var_message_int(req.var_message_int());
-	pass_msg->set_var_name(pPlayer->GetName());
-	pass_msg->set_var_time(req.var_time());
-
-	res.set_var_room_number(RoomPtr->GetId());
-	RoomPtr->SendToAll(res);
-
-	RoomPtr->AddRoomMessage(*pass_msg);
-
-	const int roomId = RoomPtr->GetId();
+	const int roomId = room->GetId();
 	const INT64 userId = pPlayer->GetId();
-	std::string userName = pPlayer->GetName();
-	std::string msgText = req.var_message();
+	const auto& videoId = req.video_id();
+	if (!videoId.empty() && !IsRoomVideoId(videoId))
+		return;
 
-	Hub::PostDB(Client->GetMyDBTP(), [roomId, userId,
-		userName = std::move(userName),
-		msgText = std::move(msgText)](MongoDB& db)
+	if (req.fetch_video())
 	{
-		std::time_t t = std::time(0);
-		std::tm now;
+		if (videoId.empty())
+			return;
+		Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, pPlayer, room, roomId, videoId](MongoDB& db)
+		{
+			if (!room->FindPlayer(pPlayer))
+				return;
+			const auto video = db.LoadRoomVideo(roomId, videoId);
+			ROOM_PASS_THROUGH_RES res;
+			res.set_var_room_number(roomId);
+			res.set_video_id(videoId);
+			if (video.empty())
+			{
+				res.set_var_code(SystemError);
+				REPLY(res);
+				return;
+			}
+			res.set_video_total(static_cast<uint32_t>(video.size()));
+			for (size_t offset = 0; offset < video.size() && Client->GetConnected(); offset += RoomVideoChunkBytes)
+			{
+				res.set_video_offset(static_cast<uint32_t>(offset));
+				res.set_video_chunk(video.data() + offset, (std::min)(RoomVideoChunkBytes, video.size() - offset));
+				REPLY(res);
+			}
+		});
+		return;
+	}
+
+	std::string video;
+	if (!videoId.empty())
+	{
+		if (req.photos_jpeg_size() != 0 || !req.image_jpeg_base64().empty() ||
+			!ReceiveRoomVideo(req, userId, video))
+		{
+			ROOM_PASS_THROUGH_RES error;
+			error.set_var_code(SystemError);
+			error.set_var_room_number(roomId);
+			error.set_video_id(videoId);
+			REPLY(error);
+			return;
+		}
+		if (video.empty())
+			return;
+	}
+
+	const auto& legacyImage = req.image_jpeg_base64();
+	std::vector<std::string> photos;
+	if (req.photos_jpeg_size() > MaxRoomPhotos || (!legacyImage.empty() && req.photos_jpeg_size() != 0))
+		return;
+	size_t photoBytes = 0;
+	for (const auto& photo : req.photos_jpeg())
+	{
+		if (photo.size() > MaxRoomPhotoBytes - photoBytes || !IsRoomPhoto(photo))
+			return;
+		photoBytes += photo.size();
+		photos.push_back(photo);
+	}
+
+	if (!legacyImage.empty() && (legacyImage.size() > 49152 || legacyImage.size() % 4 != 0 ||
+		legacyImage.compare(0, 4, "/9j/") != 0 ||
+		legacyImage.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") != std::string::npos))
+		return;
+
+	bool hasPhoto = !photos.empty() || !legacyImage.empty();
+	if (!hasPhoto && video.empty() &&
+		(req.var_message().empty() || req.var_message().size() > 1024 || req.var_message().front() == '\x01'))
+		return;
+
+	ROOM_PASS_THROUGH_RES response;
+	response.set_var_room_number(roomId);
+	auto message = response.add_var_messages();
+	message->set_var_name(pPlayer->GetName());
+	message->set_picture_uri(pPlayer->m_Account.GetPicture_url());
+	message->set_var_message(!video.empty() ? VideoLabel : hasPhoto ? PhotoLabel : req.var_message());
+	message->set_var_message_int(req.var_message_int());
+	message->set_var_time(req.var_time());
+	for (const auto& photo : photos)
+		message->add_photos_jpeg(photo);
+	if (!legacyImage.empty())
+		message->set_image_jpeg_base64(legacyImage);
+	if (!video.empty())
+		message->set_video_id(videoId);
+
+	const bool hasMedia = hasPhoto || !video.empty();
+	if (!hasMedia)
+	{
+		room->SendToAll(response);
+		room->AddRoomMessage(*message);
+	}
+
+	auto text = legacyImage.empty() ? message->var_message() : "\x01room-jpeg:" + legacyImage;
+	const auto name = message->var_name();
+	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, room, roomId, userId, name, videoId, hasMedia,
+		text = std::move(text), photos = std::move(photos), video = std::move(video),
+		response = std::move(response)](MongoDB& db)
+	{
+		std::time_t t = std::time(nullptr);
+		std::tm now{};
 		localtime_s(&now, &t);
+		char time[24]{};
+		std::strftime(time, sizeof(time), "%m/%d/%Y %H:%M:%S", &now);
 
-		std::string timeStr;
-		timeStr.append(std::to_string(now.tm_mon + 1));
-		timeStr.append("/");
-		timeStr.append(std::to_string(now.tm_mday));
-		timeStr.append("/");
-		timeStr.append(std::to_string(now.tm_year + 1900));
-		timeStr.append(" ");
-		timeStr.append(std::to_string(now.tm_hour));
-		timeStr.append(":");
-		timeStr.append(std::to_string(now.tm_min));
-		timeStr.append(":");
-		timeStr.append(std::to_string(now.tm_sec));
+		const int result = db.AddRoomMessage(roomId, userId, name, text, time, photos, videoId, video);
+		if (!hasMedia)
+			return;
 
-		db.AddRoomMessage(roomId, userId, userName, msgText, timeStr);
+		if (result == 0)
+		{
+			room->AddRoomMessage(response.var_messages(0));
+			room->SendToAll(response);
+		}
+		else
+		{
+			ROOM_PASS_THROUGH_RES error;
+			error.set_var_room_number(roomId);
+			error.set_video_id(videoId);
+			error.set_var_code(SystemError);
+			REPLY(error);
+		}
 	});
 }
 

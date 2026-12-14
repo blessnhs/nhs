@@ -1,4 +1,4 @@
-﻿#include "StdAfx.h"
+#include "StdAfx.h"
 #include "PacketRegistry.h"
 #include "GooglePlayBilling.h"
 #include <bcrypt.h>
@@ -196,6 +196,7 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			PlayerPtr pNewPlayer = PLAYERMGR.Create();
 			pNewPlayer->Initialize();
 			pNewPlayer->SetName(auth.name);
+			pNewPlayer->m_Account.SetPicture_url(auth.picture);
 			pNewPlayer->SetMachineName(machineModel);
 			pNewPlayer->SetMachineId(machineId);
 			pNewPlayer->SetFront(frontId);
@@ -236,6 +237,7 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 
 			res.set_var_code(Success);
 			res.set_var_index(index);
+			res.set_var_player_id(pNewPlayer->GetId());
 			res.set_var_name(auth.name);
 			res.set_var_email(auth.email);
 			res.set_var_machineid(machineId);

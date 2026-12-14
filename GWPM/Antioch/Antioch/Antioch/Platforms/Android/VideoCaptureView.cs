@@ -76,7 +76,7 @@ namespace Antioch
             page.EnabledChanged += OnEnabledChanged;
             page.CameraOrViewersChanged += OnCameraOrViewersChanged;
 
-            avSender = new AvStreamSender(owner.Send);
+            avSender = new AvStreamSender(owner.Send) { OnAudioPcm = owner.AudioPcm };
             cameraManager = (CameraManager)context.GetSystemService(Context.CameraService);
             SetupUserInterface();
             liveView.SurfaceTextureListener = this;

@@ -15,11 +15,8 @@ namespace Antioch.View
     {
         public RoomsPageView roompage = new RoomsPageView();
         public Dictionary<int,MainChatView> chatpage = new Dictionary<int, MainChatView>();
-        public PrayView praypage = new PrayView();
 
 
-        public Lecture lec1 = new Lecture();
-        public Lecture2 lec2 = new Lecture2();
 
         public MainChatView GetCurrentChatView()
         {
@@ -43,18 +40,11 @@ namespace Antioch.View
 
 #else
             Noti.Text = "공지";
-            Bull.Text = "주보";
-            Serm.Text = "말씀";
-            Lec1.Text = "강의1";
             LChat.Text = "채팅";
             LBible.Text = "성경";
-            Lec2.Text = "강의2";
-            LPray.Text = "기도";
 
             LPlan.Text = "계획";
-            Evan.Text = "전도";
 
-            Home.Text = "홈";
             LQnA.Text = "질문";
 
 #endif
@@ -66,41 +56,13 @@ namespace Antioch.View
         {
             try
             {
-                var sndObject = sender as StackLayout;
-                var grid = this.Parent as Grid;
+                var sndObject = (Frame)sender;
 
                 switch (sndObject.StyleId)
                 {
                     case "Notice":
                         LoadView(new NoticeView());
                         break;
-                    case "Bulletin":
-                        Launcher.Default.OpenAsync(new Uri("http://www.antiochi.net/jubo.pdf"));
-                        break;
-                    case "Sermon":
-                        Launcher.Default.OpenAsync(new Uri("http://www.antiochi.net"));
-                        break;
-                    case "Community":
-                        break;
-
-                    case "Lecture":
-
-                        lec1.Content = null;
-                        lec1 = null;
-                        lec1  = new Lecture();
-
-                        LoadView(lec1);
-                        break;
-
-                    case "Lecture2":
-
-                        lec2.Content = null;
-                        lec2 = null;
-                        lec2 = new Lecture2();
-
-                        LoadView(lec2);
-                        break;
-
                     case "Chat":
                         {
                             if (User.LoginSuccess == false)
@@ -130,32 +92,12 @@ namespace Antioch.View
                     case "Plan":
                         LoadView(new BibleReadPlan());
                         break;
-                    case "Worship":
-                      //  LoadView(new Hymn());
-                        break;
                     case "QnA":
 
                         LoadView(new QnAView());
                         break;
-                    case "Pray":
-                        {
-                            NetProcess.SendPrayList();
-                            LoadView(praypage);
-                        }
-                        break;
                     case "Bible":
                         LoadView(new BibleView());
-                        break;
-                    case "HomePage":
-                        Launcher.Default.OpenAsync(new Uri("http://www.antiochi.net"));
-                        break;
-
-                    case "Evangelize":
-                        Share.RequestAsync(new ShareTextRequest
-                        {
-                            Text = "https://youtu.be/Dm89UpFcHVQ",
-                            Title = "#전도 컨텐츠"
-                        });
                         break;
                 }
             }

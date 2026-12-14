@@ -13,6 +13,7 @@ public sealed class LocalCameraSurface(
     Func<int> viewerCount, Action showError,
     Action<int, int, int, int, bool> reportStatus) : MauiView
 {
+    internal Action<byte[], int> AudioPcm { get; set; }
     internal bool Active { get; private set; }
     private volatile bool videoEnabled = true;
     internal bool VideoEnabled => videoEnabled;
@@ -54,6 +55,7 @@ public sealed class LocalCameraSurface(
 public sealed class RemoteCameraSurface(ConcurrentQueue<AV_FRAME_RES> frames) : MauiView
 {
     internal ConcurrentQueue<AV_FRAME_RES> Frames { get; } = frames;
+    internal Action<byte[], int> AudioPcm { get; set; }
 }
 
 public sealed class LocalCameraHandler() : ViewHandler<LocalCameraSurface, VideoCaptureView>(ViewMapper)
@@ -69,7 +71,7 @@ public sealed class LocalCameraHandler() : ViewHandler<LocalCameraSurface, Video
 
 public sealed class RemoteCameraHandler() : ViewHandler<RemoteCameraSurface, VideoPlaybackView>(ViewMapper)
 {
-    protected override VideoPlaybackView CreatePlatformView() => new(Context, VirtualView.Frames);
+    protected override VideoPlaybackView CreatePlatformView() => new(Context, VirtualView.Frames, VirtualView.AudioPcm);
 
     protected override void DisconnectHandler(VideoPlaybackView platformView)
     {
@@ -84,9 +86,9 @@ public sealed class VideoPlaybackView : TextureView, TextureView.ISurfaceTexture
     private Surface surface;
     private bool closed;
 
-    public VideoPlaybackView(Context context, ConcurrentQueue<AV_FRAME_RES> frames) : base(context)
+    public VideoPlaybackView(Context context, ConcurrentQueue<AV_FRAME_RES> frames, Action<byte[], int> audioPcm) : base(context)
     {
-        player = new AvStreamPlayer(frames);
+        player = new AvStreamPlayer(frames) { AudioPcm = audioPcm };
         player.FormatChanged += (_, _, _) => MainThread.BeginInvokeOnMainThread(UpdateTransform);
         SurfaceTextureListener = this;
     }

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 using namespace std;
 
@@ -152,7 +152,7 @@ public:
 	 * @param count 조회할 최대 메시지 개수 (기본값: 100).
 	 * @return (사용자 ID, 작성자 이름, 방 ID, 시각 문자열, 메시지 본문) 튜플 목록.
 	 */
-	std::list<tuple<__int64, string, int, string, string>> LoadRoomMessage(int room_id, int count = 100);
+	std::list<RoomChatRecord> LoadRoomMessage(int room_id, int count = 100);
 
 	/**
 	 * @brief DB에 저장된 방 목록을 조회합니다.

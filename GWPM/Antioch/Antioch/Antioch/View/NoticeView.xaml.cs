@@ -163,20 +163,6 @@ namespace Antioch.View
         }
 
 
-        private void SetJuboLabel()
-        {
-            // Your label tap event
-            var forgetPassword_tap = new TapGestureRecognizer();
-            forgetPassword_tap.Tapped += async (s, e) =>
-            {
-                var labelText = s as Label;
-
-                Launcher.Default.OpenAsync(new Uri("http://www.antiochi.net/jubo.pdf"));
-            };
-
-            label_jubo.GestureRecognizers.Add(forgetPassword_tap);
-        }
-
         private void SetNoticeLabel()
         {
             string Message = "";
@@ -201,7 +187,8 @@ namespace Antioch.View
 
             }
 
-            notify.Text = Message;
+            notify.Text = Message.Trim();
+            NoticeCard.IsVisible = notify.Text.Length > 0;
         }
 
         private void SetWorshipLabel()
@@ -228,185 +215,87 @@ namespace Antioch.View
 
             }
 
-            worship.Text = Message;
+            worship.Text = Message.Trim();
+            WorshipCard.IsVisible = worship.Text.Length > 0;
         }
-        private void Set2020Message()
+        private string shareTimeTable;
+
+        private async void ShareSchedule(object sender, EventArgs e)
         {
-            //  Your label tap event
-            var tap = new TapGestureRecognizer();
-            tap.Tapped += async (s, e) =>
+            if (string.IsNullOrWhiteSpace(shareTimeTable))
+                return;
+
+            await Share.RequestAsync(new ShareTextRequest
             {
-                var labelText = s as Label;
-                await Share.RequestAsync(new ShareTextRequest
-                {
-                    Text = ShareTimeTable,
-                    Title = "Bible Read Share"
-                });
-            };
-
-            share_labal.GestureRecognizers.Add(tap);
+                Text = shareTimeTable,
+                Title = "주간 성경 읽기"
+            });
         }
-
-        string ShareTimeTable;
 
         private void SetWeeklyReadTable()
         {
-            try
+            Label[] labels = { label_mon, label_tue, label_wed, label_thu, label_fri, label_sat, label_sun };
+            Grid[] rows = { day_mon, day_tue, day_wed, day_thu, day_fri, day_sat, day_sun };
+            string[] days = { "월", "화", "수", "목", "금", "토", "일" };
+            int today = ((int)UtcToStandardTime().DayOfWeek + 6) % 7;
+            var schedule = new StringBuilder();
+
+            for (int i = 0; i < labels.Length; i++)
             {
-                ShareTimeTable = "";
-
-                Label[] weekLabel = new Label[7];
-
-                weekLabel[0] = label_mon;
-                weekLabel[1] = label_tue;
-                weekLabel[2] = label_wed;
-                weekLabel[3] = label_thu;
-                weekLabel[4] = label_fri;
-                weekLabel[5] = label_sat;
-                weekLabel[6] = label_sun;
-
-#if GLOBAL
-                string[] week = { "Mon", "Thu", "Wed", "Thur", "Fri", "Sat", "Sun" };
-#else
-                string[] week = { "월", "화", "수", "목", "금", "토", "일" };
-#endif
-                for (int i = 0; i < 7; i++)
+                var reading = CalculateTodayBibleChapter(i);
+                string text = "읽기 일정 없음";
+                if (!string.IsNullOrWhiteSpace(reading?.begin_bibleName))
                 {
-                    var info = CalculateTodayBibleChapter(i);
-                    if (info == null)
-                    {
-                        weekLabel[i].Text = week[i] + "| ";
-                        continue;
-                    }
-#if GLOBAL
-                    string Text = week[i] + " " + info.begin_bibleName + " " + info.begin_chapter.ToString() + " chapter" + "~ " + info.end_bibleName + " " + info.end_chapter.ToString() + " chapter";
-#else
-                    string Text = week[i] + " " + info.begin_bibleName + " " + info.begin_chapter.ToString() + " 장" + "~ " + info.end_bibleName + " " + info.end_chapter.ToString() + " 장";
-
-#endif
-                    //한장씩 읽을때는 end_bibleName 없으므로 시작 만 출력해준다.
-                    if (info.end_bibleName == "")
-                    {
-#if GLOBAL
-                        Text = week[i] + " | " + info.begin_bibleName + " " + info.begin_chapter.ToString() + " chapter";
-#else
-                        Text = week[i] + " " + info.begin_bibleName + " " + info.begin_chapter.ToString() + " 장";
-#endif
-                    }
-
-                    weekLabel[i].Text = Text;
-                    weekLabel[i].HorizontalTextAlignment = TextAlignment.Start;
-
-                    DateTime checkDay = UtcToStandardTime();
-
-                    int dayofPos = (int)checkDay.DayOfWeek - 1;
-                    if (dayofPos < 0)
-                        dayofPos = 6;
-
-                    if (dayofPos == i)
-                        weekLabel[i].TextColor = Colors.Red;
-
-                    ShareTimeTable += Text += "\n";
-
-
-                    // Your label tap event
-                    var table_tap = new TapGestureRecognizer();
-                    table_tap.Tapped += async (sender, e) =>
-                    {
-                        try
-                        {
-                            //var labelText = sender as Label;
-
-                            //var parentPage = this.Parent as TabbedPage;
-
-                            //string[] words = labelText.Text.Split(' ');
-
-                            //User.CacheData.BibleName = words[1];
-                            //User.CacheData.Chapter = Convert.ToInt32(words[2]);
-                            //User.CacheData.Verse = 1;
-
-                            //parentPage.CurrentPage = parentPage.Children[1];
-                        }
-                        catch (Exception)
-                        {
-
-                        }
-                    };
-
-                    weekLabel[i].GestureRecognizers.Add(table_tap);
+                    text = $"{reading.begin_bibleName} {reading.begin_chapter}장";
+                    if (!string.IsNullOrWhiteSpace(reading.end_bibleName))
+                        text += $" ~ {reading.end_bibleName} {reading.end_chapter}장";
+                    schedule.Append(days[i]).Append("요일  ").AppendLine(text);
                 }
 
-            }
-            catch (Exception e)
-            {
-
+                labels[i].Text = text;
+                rows[i].BackgroundColor = Color.FromArgb(i == today ? "#FFF2CF" : "#F6F8FA");
             }
 
+            shareTimeTable = schedule.ToString();
+            ShareButton.IsEnabled = schedule.Length > 0;
+            ShareButton.Opacity = ShareButton.IsEnabled ? 1 : 0.55;
         }
-        //밑줄 표시 grid row 시작 위치
-        static int UnderliningPos = 4;
 
         private void AddMarkWord()
         {
-            try
+            MarkedVerseCards.Children.Clear();
+            foreach (var data in LocalDataStore.ReadUnderlining())
             {
-                Helper.RemoveRowGrid(main_grid, UnderliningPos);
+#if GLOBAL
+                var context = BibleInfo.GetContextText(BibleType.KJV, data.BibleName, data.Chapter, data.Verse);
+#else
+                var context = BibleInfo.GetContextText(BibleType.KRV, data.BibleName, data.Chapter, data.Verse);
+#endif
+                if (string.IsNullOrWhiteSpace(context))
+                    continue;
+                Helper.SpliteVerseText(context, out _, out string line);
 
-                var list = LocalDataStore.ReadUnderlining();
-                if (list != null)
+                var content = new VerticalStackLayout { Spacing = 4 };
+                content.Children.Add(new Label
                 {
-                    int startpos = UnderliningPos;
-                    foreach (var data in list)
-                    {
-#if GLOBAL
-                          var contexttext = BibleInfo.GetContextText(BibleType.KJV, data.BibleName, data.Chapter, data.Verse);
-#else
-                        var contexttext = BibleInfo.GetContextText(BibleType.KRV, data.BibleName, data.Chapter, data.Verse);
-#endif
-
-
-                        int __verse;
-                        string line;
-                        Helper.SpliteVerseText(contexttext, out __verse, out line);
-
-#if GLOBAL
-                        var text = data.BibleName + " " + data.Chapter + " Chapter" + " " + data.Verse + "Verse \n" + line;
-#else
-                        var text = data.BibleName + " " + data.Chapter + " 장" + " " + data.Verse + "절 \n" + line;
-#endif
-                        var labelText = new Label { Text = text, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0) };
-
-                        var stackLayout = new StackLayout();
-
-                        stackLayout.Children.Add(labelText);
-                        var frame = new Frame { BorderColor = Colors.Black, Padding = new Thickness(3, 3, 3, 3) };
-                        frame.Content = stackLayout;
-
-                        main_grid.Add(frame, 0, startpos++);
-                        Grid.SetColumnSpan(frame, 2);
-
-                    }
-
-                }
+                    Text = $"{data.BibleName} {data.Chapter}장 {data.Verse}절", TextColor = Color.FromArgb("#14263B"),
+                    FontAttributes = FontAttributes.Bold
+                });
+                content.Children.Add(new Label { Text = line, TextColor = Color.FromArgb("#344A60"), LineBreakMode = LineBreakMode.WordWrap });
+                MarkedVerseCards.Children.Add(new Border
+                {
+                    Style = (Style)Resources["NoticeCard"],
+                    Content = content
+                });
             }
-            catch (Exception e)
-            {
-
-            }
+            MarkedVerses.IsVisible = MarkedVerseCards.Children.Count > 0;
         }
 
         public void RefreshData()
         {
-            SetJuboLabel();
-
             SetWeeklyReadTable();
-
-            Set2020Message();
-
             SetNoticeLabel();
-
             SetWorshipLabel();
-
             AddMarkWord();
         }
     }

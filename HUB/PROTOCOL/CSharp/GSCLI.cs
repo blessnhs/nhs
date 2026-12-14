@@ -25,155 +25,157 @@ public static partial class GSCLIReflection {
           "CgxHUy5DTEkucHJvdG8aCkVudW0ucHJvdG8aD1N0cnVjdHVyZS5wcm90byJr",
           "CgtWRVJTSU9OX1JFUxIpCgJpZBgBIAEoDjIJLlBST1RPQ09MOhJJRF9QS1Rf",
           "VkVSU0lPTl9SRVMSEwoLdmFyX3ZlcnNpb24YAiABKAISHAoIdmFyX2NvZGUY",
-          "AyABKA4yCi5FcnJvckNvZGUisgIKCUxPR0lOX1JFUxInCgJpZBgBIAEoDjIJ",
+          "AyABKA4yCi5FcnJvckNvZGUiyQIKCUxPR0lOX1JFUxInCgJpZBgBIAEoDjIJ",
           "LlBST1RPQ09MOhBJRF9QS1RfTE9HSU5fUkVTEhwKCHZhcl9jb2RlGAIgASgO",
           "MgouRXJyb3JDb2RlEhEKCXZhcl9pbmRleBgDIAEoAxISCgp2YXJfbG9jYWxl",
           "GAQgASgJEhAKCHZhcl9uYW1lGAUgASgJEhUKDXZhcl9tYWNoaW5lSWQYBiAB",
           "KAkSFwoPdmFyX21hY2hpbmVOYW1lGAcgASgJEhEKCXZhcl9lbWFpbBgIIAEo",
           "CRIRCgl2YXJfdG9rZW4YCSABKAkSFgoOdmFyX2lzX3ByZW1pdW0YCiABKAgS",
           "FwoPdmFyX21heF9jYW1lcmFzGAsgASgFEh4KFnZhcl9tYXhfc3RyZWFtX21p",
-          "bnV0ZXMYDCABKAUihQEKD0NSRUFURV9ST09NX1JFUxItCgJpZBgBIAEoDjIJ",
-          "LlBST1RPQ09MOhZJRF9QS1RfQ1JFQVRFX1JPT01fUkVTEhAKCHZhcl9uYW1l",
-          "GAIgASgJEhMKC3Zhcl9yb29tX2lkGAMgASgFEhwKCHZhcl9jb2RlGAQgASgO",
-          "MgouRXJyb3JDb2RlIqcBCg5FTlRFUl9ST09NX1JFUxIsCgJpZBgBIAEoDjIJ",
-          "LlBST1RPQ09MOhVJRF9QS1RfRU5URVJfUk9PTV9SRVMSEAoIdmFyX25hbWUY",
-          "AiABKAkSEwoLdmFyX3Jvb21faWQYAyABKAUSHAoIdmFyX2NvZGUYBCABKA4y",
-          "Ci5FcnJvckNvZGUSIgoMdmFyX21lc3NhZ2VzGAUgAygLMgwuUm9vbU1lc3Nh",
-          "Z2UioAEKFE5FV19VU0VSX0lOX1JPT01fTlRZEjIKAmlkGAEgASgOMgkuUFJP",
-          "VE9DT0w6G0lEX1BLVF9ORVdfVVNFUl9JTl9ST09NX05UWRIkCg12YXJfcm9v",
-          "bV91c2VyGAIgASgLMg0uUm9vbVVzZXJJbmZvEhwKCHZhcl9jb2RlGAMgASgO",
-          "MgouRXJyb3JDb2RlEhAKCHZhcl90eXBlGAQgASgFIpoBCg5MRUFWRV9ST09N",
-          "X1JFUxIsCgJpZBgBIAEoDjIJLlBST1RPQ09MOhVJRF9QS1RfTEVBVkVfUk9P",
-          "TV9SRVMSEAoIdmFyX25hbWUYAiABKAkSHAoIdmFyX2NvZGUYAyABKA4yCi5F",
-          "cnJvckNvZGUSEQoJdmFyX2luZGV4GAQgASgDEhcKD3Zhcl9yb29tX251bWJl",
-          "chgFIAEoBSJ9Cg1ST09NX0xJU1RfUkVTEisKAmlkGAEgASgOMgkuUFJPVE9D",
-          "T0w6FElEX1BLVF9ST09NX0xJU1RfUkVTEhwKCHZhcl9jb2RlGAIgASgOMgou",
-          "RXJyb3JDb2RlEiEKDXZhcl9yb29tX2xpc3QYAyADKAsyCi5Sb29tSW5mbzIi",
-          "pwEKFVJPT01fUEFTU19USFJPVUdIX1JFUxIzCgJpZBgBIAEoDjIJLlBST1RP",
-          "Q09MOhxJRF9QS1RfUk9PTV9QQVNTX1RIUk9VR0hfUkVTEhwKCHZhcl9jb2Rl",
-          "GAIgASgOMgouRXJyb3JDb2RlEiIKDHZhcl9tZXNzYWdlcxgDIAMoCzIMLlJv",
-          "b21NZXNzYWdlEhcKD3Zhcl9yb29tX251bWJlchgEIAEoBSJVCgpOT1RJQ0Vf",
-          "UkVTEigKAmlkGAEgASgOMgkuUFJPVE9DT0w6EUlEX1BLVF9OT1RJQ0VfUkVT",
-          "Eh0KCHZhcl9saXN0GAIgAygLMgsuTm90aWZ5SW5mbyJ9ChBQUkFZX01FU1NB",
-          "R0VfUkVTEi4KAmlkGAEgASgOMgkuUFJPVE9DT0w6F0lEX1BLVF9QUkFZX01F",
-          "U1NBR0VfUkVTEhwKCHZhcl9jb2RlGAIgASgOMgouRXJyb3JDb2RlEhsKCHZh",
-          "cl9saXN0GAMgAygLMgkuUHJheUluZm8ijwEKFFBSQVlfTUVTU0FHRV9SRUdf",
-          "UkVTEjIKAmlkGAEgASgOMgkuUFJPVE9DT0w6G0lEX1BLVF9QUkFZX01FU1NB",
-          "R0VfUkVHX1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9yQ29kZRITCgt2",
-          "YXJfbWVzc2FnZRgDIAEoCRIQCgh2YXJfdGltZRgEIAEoCSJOCgdRTkFfUkVT",
-          "EiUKAmlkGAEgASgOMgkuUFJPVE9DT0w6DklEX1BLVF9RTkFfUkVTEhwKCHZh",
-          "cl9jb2RlGAIgASgOMgouRXJyb3JDb2RlIncKDU1BSUxfTElTVF9SRVMSKwoC",
-          "aWQYASABKA4yCS5QUk9UT0NPTDoUSURfUEtUX01BSUxfTElTVF9SRVMSHAoI",
-          "dmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSGwoIdmFyX2xpc3QYAyADKAsy",
-          "CS5NYWlsSW5mbyJOCgdSRUdfUkVTEiUKAmlkGAEgASgOMgkuUFJPVE9DT0w6",
-          "DklEX1BLVF9SRUdfUkVTEhwKCHZhcl9jb2RlGAIgASgOMgouRXJyb3JDb2Rl",
-          "ImIKEUNMSUVOVF9MT0dPVVRfUkVTEi8KAmlkGAEgASgOMgkuUFJPVE9DT0w6",
-          "GElEX1BLVF9DTElFTlRfTE9HT1VUX1JFUxIcCgh2YXJfY29kZRgCIAEoDjIK",
-          "LkVycm9yQ29kZSJFCgtDTElFTlRfS0lDSxIpCgJpZBgBIAEoDjIJLlBST1RP",
-          "Q09MOhJJRF9QS1RfQ0xJRU5UX0tJQ0sSCwoDc2lkGAIgASgFIrkBChJDQU1F",
-          "UkFfQ09OVFJPTF9SRVMSMAoCaWQYASABKA4yCS5QUk9UT0NPTDoZSURfUEtU",
-          "X0NBTUVSQV9DT05UUk9MX1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9y",
-          "Q29kZRIkCgh2YXJfdHlwZRgDIAEoDjISLkNhbWVyYUNvbnRyb2xUeXBlEhYK",
-          "DnZhcl9tYWNoaW5lX2lkGAQgASgJEhUKDXZhcl9wbGF5ZXJfaWQYBSABKAMi",
-          "3AIKEkNBTUVSQV9XQUtFX1VQX1JFUxIwCgJpZBgBIAEoDjIJLlBST1RPQ09M",
-          "OhlJRF9QS1RfQ0FNRVJBX1dBS0VfVVBfUkVTEhAKCHZhcl90eXBlGAIgASgF",
-          "EhcKD3Zhcl9yb29tX251bWJlchgDIAEoBRIYChB2YXJfdG9fcGxheWVyX2lk",
-          "GAQgASgFEhYKDnZhcl9tYWNoaW5lX2lkGAUgASgJEhsKE3Zhcl9kaXJlY3Rf",
-          "bG9jYWxfaXAYBiABKAkSHAoUdmFyX2RpcmVjdF9wdWJsaWNfaXAYByABKAkS",
-          "FwoPdmFyX2RpcmVjdF9wb3J0GAggASgFEhYKDnZhcl9kaXJlY3Rfa2V5GAkg",
-          "ASgJEhUKDXZhcl91ZHBfdG9rZW4YCiABKAQSGAoQdmFyX2Zyb250X3VkcF9p",
-          "cBgLIAEoCRIaChJ2YXJfZnJvbnRfdWRwX3BvcnQYDCABKA0ijQEKE01QRUcy",
-          "VFNfTUVTU0FHRV9SRVMSMQoCaWQYASABKA4yCS5QUk9UT0NPTDoaSURfUEtU",
-          "X01QRUcyVFNfTUVTU0FHRV9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJv",
-          "ckNvZGUSEwoLdmFyX21lc3NhZ2UYAyADKAwSEAoIdmFyX3R5cGUYBCABKAUi",
-          "igEKDlJFR19DQU1FUkFfUkVTEiwKAmlkGAEgASgOMgkuUFJPVE9DT0w6FUlE",
-          "X1BLVF9SRUdfQ0FNRVJBX1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9y",
-          "Q29kZRIUCgx2YXJfY2FtX25hbWUYAyABKAkSFgoOdmFyX21hY2hpbmVfaWQY",
-          "BCABKAkieAoPU1RPUF9TVFJFQU1fUkVTEi0KAmlkGAEgASgOMgkuUFJPVE9D",
-          "T0w6FklEX1BLVF9TVE9QX1NUUkVBTV9SRVMSHAoIdmFyX2NvZGUYAiABKA4y",
-          "Ci5FcnJvckNvZGUSGAoQdmFyX3RvX3BsYXllcl9pZBgDIAEoAyKpAgoPQ0FN",
-          "RVJBX0xJU1RfUkVTEi0KAmlkGAEgASgOMgkuUFJPVE9DT0w6FklEX1BLVF9D",
-          "QU1FUkFfTElTVF9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUS",
-          "HwoKdmFyX2NhbWVyYRgDIAMoCzILLkNhbWVyYUluZm8SFQoNdmFyX3BsYXll",
-          "cl9pZBgEIAEoAxIgChh2YXJfc3Vic2NyaXB0aW9uX2V4cGlyZWQYBSABKAgS",
-          "HgoWdmFyX3RvdGFsX2NhbWVyYV9jb3VudBgGIAEoBRIWCg52YXJfaXNfcHJl",
-          "bWl1bRgHIAEoCBIXCg92YXJfbWF4X2NhbWVyYXMYCCABKAUSHgoWdmFyX21h",
-          "eF9zdHJlYW1fbWludXRlcxgJIAEoBSJ5ChJNQUNISU5FX1NUQVRVU19SRVMS",
-          "MAoCaWQYASABKA4yCS5QUk9UT0NPTDoZSURfUEtUX01BQ0hJTkVfU1RBVFVT",
-          "X1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9yQ29kZRITCgt2YXJfYmF0",
-          "dGVyeRgDIAEoBSLqAQoTVkVSSUZZX1BVUkNIQVNFX1JFUxIxCgJpZBgBIAEo",
-          "DjIJLlBST1RPQ09MOhpJRF9QS1RfVkVSSUZZX1BVUkNIQVNFX1JFUxIYChB2",
-          "YXJfcGFja2FnZV9uYW1lGAIgASgJEhcKD3Zhcl9wdXJjaGFzZV9pZBgDIAEo",
-          "CRIcCgh2YXJfY29kZRgEIAEoDjIKLkVycm9yQ29kZRIWCg52YXJfaXNfcHJl",
-          "bWl1bRgFIAEoCBIXCg92YXJfbWF4X2NhbWVyYXMYBiABKAUSHgoWdmFyX21h",
-          "eF9zdHJlYW1fbWludXRlcxgHIAEoBSJ0Cg5ERUxfQ0FNRVJBX1JFUxIsCgJp",
-          "ZBgBIAEoDjIJLlBST1RPQ09MOhVJRF9QS1RfREVMX0NBTUVSQV9SRVMSHAoI",
-          "dmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSFgoOdmFyX21hY2hpbmVfaWQY",
-          "AyABKAkivgEKDVJFQ09OTkVDVF9SRVMSKwoCaWQYASABKA4yCS5QUk9UT0NP",
-          "TDoUSURfUEtUX1JFQ09OTkVDVF9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5F",
-          "cnJvckNvZGUSEQoJdmFyX2luZGV4GAMgASgDEhYKDnZhcl9pc19wcmVtaXVt",
-          "GAQgASgIEhcKD3Zhcl9tYXhfY2FtZXJhcxgFIAEoBRIeChZ2YXJfbWF4X3N0",
-          "cmVhbV9taW51dGVzGAYgASgFIlMKD1VEUF9SRUxBWV9BTExPVxItCgJpZBgB",
-          "IAEoDjIJLlBST1RPQ09MOhZJRF9QS1RfVURQX1JFTEFZX0FMTE9XEhEKCXZh",
-          "cl90b2tlbhgCIAEoBCJgChBESVJFQ1RfSEVMTE9fUkVTEi4KAmlkGAEgASgO",
-          "MgkuUFJPVE9DT0w6F0lEX1BLVF9ESVJFQ1RfSEVMTE9fUkVTEhwKCHZhcl9j",
-          "b2RlGAIgASgOMgouRXJyb3JDb2RlIrQBCgxBVl9GUkFNRV9SRVMSKgoCaWQY",
-          "ASABKA4yCS5QUk9UT0NPTDoTSURfUEtUX0FWX0ZSQU1FX1JFUxIaChJ2YXJf",
-          "ZnJvbV9wbGF5ZXJfaWQYAiABKAMSEQoJdmFyX3dpZHRoGAMgASgFEhIKCnZh",
-          "cl9oZWlnaHQYBCABKAUSFAoMdmFyX3JvdGF0aW9uGAUgASgFEh8KC3Zhcl9z",
-          "YW1wbGVzGAYgAygLMgouQVZfU0FNUExFIpYBCg5UQUxLX0FVRElPX1JFUxIs",
-          "CgJpZBgBIAEoDjIJLlBST1RPQ09MOhVJRF9QS1RfVEFMS19BVURJT19SRVMS",
-          "GgoSdmFyX2Zyb21fcGxheWVyX2lkGAIgASgDEhcKD3Zhcl9zYW1wbGVfcmF0",
-          "ZRgDIAEoBRIQCgh2YXJfZGF0YRgEIAEoDBIPCgd2YXJfZW5kGAUgASgIIm4K",
-          "F1JFR0lTVEVSX1BVU0hfVE9LRU5fUkVTEjUKAmlkGAEgASgOMgkuUFJPVE9D",
-          "T0w6HklEX1BLVF9SRUdJU1RFUl9QVVNIX1RPS0VOX1JFUxIcCgh2YXJfY29k",
-          "ZRgCIAEoDjIKLkVycm9yQ29kZSLDAQoQQ0FNRVJBX0FMRVJUX05UWRIuCgJp",
-          "ZBgBIAEoDjIJLlBST1RPQ09MOhdJRF9QS1RfQ0FNRVJBX0FMRVJUX05UWRIW",
-          "Cg52YXJfbWFjaGluZV9pZBgCIAEoCRIUCgx2YXJfY2FtX25hbWUYAyABKAkS",
-          "JwoOdmFyX2FsZXJ0X3R5cGUYBCABKA4yDy5BbGVydEV2ZW50VHlwZRIRCgl2",
-          "YXJfbGV2ZWwYBSABKAUSFQoNdmFyX3RpbWVzdGFtcBgGIAEoAyJkChJERUxF",
-          "VEVfQUNDT1VOVF9SRVMSMAoCaWQYASABKA4yCS5QUk9UT0NPTDoZSURfUEtU",
-          "X0RFTEVURV9BQ0NPVU5UX1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9y",
-          "Q29kZSKQAQoRUkVOQU1FX0NBTUVSQV9SRVMSLwoCaWQYASABKA4yCS5QUk9U",
-          "T0NPTDoYSURfUEtUX1JFTkFNRV9DQU1FUkFfUkVTEhwKCHZhcl9jb2RlGAIg",
-          "ASgOMgouRXJyb3JDb2RlEhYKDnZhcl9tYWNoaW5lX2lkGAMgASgJEhQKDHZh",
-          "cl9jYW1fbmFtZRgEIAEoCSKqAQoQU0hBUkVfQ0FNRVJBX1JFUxIuCgJpZBgB",
-          "IAEoDjIJLlBST1RPQ09MOhdJRF9QS1RfU0hBUkVfQ0FNRVJBX1JFUxIcCgh2",
-          "YXJfY29kZRgCIAEoDjIKLkVycm9yQ29kZRIWCg52YXJfbWFjaGluZV9pZBgD",
-          "IAEoCRIXCg92YXJfZ3Vlc3RfZW1haWwYBCABKAkSFwoPdmFyX2Nhbl9jb250",
-          "cm9sGAUgASgIIpUBChJVTlNIQVJFX0NBTUVSQV9SRVMSMAoCaWQYASABKA4y",
-          "CS5QUk9UT0NPTDoZSURfUEtUX1VOU0hBUkVfQ0FNRVJBX1JFUxIcCgh2YXJf",
-          "Y29kZRgCIAEoDjIKLkVycm9yQ29kZRIWCg52YXJfbWFjaGluZV9pZBgDIAEo",
-          "CRIXCg92YXJfZ3Vlc3RfZW1haWwYBCABKAkimgEKDlNIQVJFX0xJU1RfUkVT",
-          "EiwKAmlkGAEgASgOMgkuUFJPVE9DT0w6FUlEX1BLVF9TSEFSRV9MSVNUX1JF",
-          "UxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9yQ29kZRIWCg52YXJfbWFjaGlu",
-          "ZV9pZBgDIAEoCRIkCgp2YXJfc2hhcmVzGAQgAygLMhAuQ2FtZXJhU2hhcmVJ",
-          "bmZvIs4BCg9ST09NX0NBTExfU1RBVEUSLQoCaWQYASABKA4yCS5QUk9UT0NP",
-          "TDoWSURfUEtUX1JPT01fQ0FMTF9TVEFURRITCgt2YXJfcm9vbV9pZBgCIAIo",
-          "BRIcCgh2YXJfY29kZRgDIAEoDjIKLkVycm9yQ29kZRInChB2YXJfcGFydGlj",
-          "aXBhbnRzGAQgAygLMg0uUm9vbVVzZXJJbmZvEhQKDHZhcl9yZXZpc2lvbhgF",
-          "IAEoBBIaChJ2YXJfc2VsZl9wbGF5ZXJfaWQYBiABKAMixwEKC1JPT01fQVZf",
-          "UkVTEikKAmlkGAEgASgOMgkuUFJPVE9DT0w6EklEX1BLVF9ST09NX0FWX1JF",
-          "UxITCgt2YXJfcm9vbV9pZBgCIAIoBRIaChJ2YXJfZnJvbV9wbGF5ZXJfaWQY",
-          "AyACKAMSEQoJdmFyX3dpZHRoGAQgASgFEhIKCnZhcl9oZWlnaHQYBSABKAUS",
-          "FAoMdmFyX3JvdGF0aW9uGAYgASgFEh8KC3Zhcl9zYW1wbGVzGAcgAygLMgou",
-          "QVZfU0FNUExFIugBChFWSUVXSU5HX1FVT1RBX1JFUxIvCgJpZBgBIAEoDjIJ",
-          "LlBST1RPQ09MOhhJRF9QS1RfVklFV0lOR19RVU9UQV9SRVMSHAoIdmFyX2Nv",
-          "ZGUYAiABKA4yCi5FcnJvckNvZGUSFgoOdmFyX3JlcXVlc3RfaWQYAyABKAkS",
-          "HQoVdmFyX3JlbWFpbmluZ19zZWNvbmRzGAQgASgFEhkKEXZhcl9ib251c19z",
-          "ZWNvbmRzGAUgASgFEhoKEnZhcl9yZXdhcmRfZ3JhbnRlZBgGIAEoCBIWCg52",
-          "YXJfaXNfcHJlbWl1bRgHIAEoCEICSAE="));
+          "bnV0ZXMYDCABKAUSFQoNdmFyX3BsYXllcl9pZBgNIAEoAyKFAQoPQ1JFQVRF",
+          "X1JPT01fUkVTEi0KAmlkGAEgASgOMgkuUFJPVE9DT0w6FklEX1BLVF9DUkVB",
+          "VEVfUk9PTV9SRVMSEAoIdmFyX25hbWUYAiABKAkSEwoLdmFyX3Jvb21faWQY",
+          "AyABKAUSHAoIdmFyX2NvZGUYBCABKA4yCi5FcnJvckNvZGUipwEKDkVOVEVS",
+          "X1JPT01fUkVTEiwKAmlkGAEgASgOMgkuUFJPVE9DT0w6FUlEX1BLVF9FTlRF",
+          "Ul9ST09NX1JFUxIQCgh2YXJfbmFtZRgCIAEoCRITCgt2YXJfcm9vbV9pZBgD",
+          "IAEoBRIcCgh2YXJfY29kZRgEIAEoDjIKLkVycm9yQ29kZRIiCgx2YXJfbWVz",
+          "c2FnZXMYBSADKAsyDC5Sb29tTWVzc2FnZSKgAQoUTkVXX1VTRVJfSU5fUk9P",
+          "TV9OVFkSMgoCaWQYASABKA4yCS5QUk9UT0NPTDobSURfUEtUX05FV19VU0VS",
+          "X0lOX1JPT01fTlRZEiQKDXZhcl9yb29tX3VzZXIYAiABKAsyDS5Sb29tVXNl",
+          "ckluZm8SHAoIdmFyX2NvZGUYAyABKA4yCi5FcnJvckNvZGUSEAoIdmFyX3R5",
+          "cGUYBCABKAUimgEKDkxFQVZFX1JPT01fUkVTEiwKAmlkGAEgASgOMgkuUFJP",
+          "VE9DT0w6FUlEX1BLVF9MRUFWRV9ST09NX1JFUxIQCgh2YXJfbmFtZRgCIAEo",
+          "CRIcCgh2YXJfY29kZRgDIAEoDjIKLkVycm9yQ29kZRIRCgl2YXJfaW5kZXgY",
+          "BCABKAMSFwoPdmFyX3Jvb21fbnVtYmVyGAUgASgFIn0KDVJPT01fTElTVF9S",
+          "RVMSKwoCaWQYASABKA4yCS5QUk9UT0NPTDoUSURfUEtUX1JPT01fTElTVF9S",
+          "RVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSIQoNdmFyX3Jvb21f",
+          "bGlzdBgDIAMoCzIKLlJvb21JbmZvMiL5AQoVUk9PTV9QQVNTX1RIUk9VR0hf",
+          "UkVTEjMKAmlkGAEgASgOMgkuUFJPVE9DT0w6HElEX1BLVF9ST09NX1BBU1Nf",
+          "VEhST1VHSF9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSIgoM",
+          "dmFyX21lc3NhZ2VzGAMgAygLMgwuUm9vbU1lc3NhZ2USEAoIdmlkZW9faWQY",
+          "BSABKAkSEwoLdmlkZW9fY2h1bmsYBiABKAwSFAoMdmlkZW9fb2Zmc2V0GAcg",
+          "ASgNEhMKC3ZpZGVvX3RvdGFsGAggASgNEhcKD3Zhcl9yb29tX251bWJlchgE",
+          "IAEoBSJVCgpOT1RJQ0VfUkVTEigKAmlkGAEgASgOMgkuUFJPVE9DT0w6EUlE",
+          "X1BLVF9OT1RJQ0VfUkVTEh0KCHZhcl9saXN0GAIgAygLMgsuTm90aWZ5SW5m",
+          "byJ9ChBQUkFZX01FU1NBR0VfUkVTEi4KAmlkGAEgASgOMgkuUFJPVE9DT0w6",
+          "F0lEX1BLVF9QUkFZX01FU1NBR0VfUkVTEhwKCHZhcl9jb2RlGAIgASgOMgou",
+          "RXJyb3JDb2RlEhsKCHZhcl9saXN0GAMgAygLMgkuUHJheUluZm8ijwEKFFBS",
+          "QVlfTUVTU0FHRV9SRUdfUkVTEjIKAmlkGAEgASgOMgkuUFJPVE9DT0w6G0lE",
+          "X1BLVF9QUkFZX01FU1NBR0VfUkVHX1JFUxIcCgh2YXJfY29kZRgCIAEoDjIK",
+          "LkVycm9yQ29kZRITCgt2YXJfbWVzc2FnZRgDIAEoCRIQCgh2YXJfdGltZRgE",
+          "IAEoCSJOCgdRTkFfUkVTEiUKAmlkGAEgASgOMgkuUFJPVE9DT0w6DklEX1BL",
+          "VF9RTkFfUkVTEhwKCHZhcl9jb2RlGAIgASgOMgouRXJyb3JDb2RlIncKDU1B",
+          "SUxfTElTVF9SRVMSKwoCaWQYASABKA4yCS5QUk9UT0NPTDoUSURfUEtUX01B",
+          "SUxfTElTVF9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSGwoI",
+          "dmFyX2xpc3QYAyADKAsyCS5NYWlsSW5mbyJOCgdSRUdfUkVTEiUKAmlkGAEg",
+          "ASgOMgkuUFJPVE9DT0w6DklEX1BLVF9SRUdfUkVTEhwKCHZhcl9jb2RlGAIg",
+          "ASgOMgouRXJyb3JDb2RlImIKEUNMSUVOVF9MT0dPVVRfUkVTEi8KAmlkGAEg",
+          "ASgOMgkuUFJPVE9DT0w6GElEX1BLVF9DTElFTlRfTE9HT1VUX1JFUxIcCgh2",
+          "YXJfY29kZRgCIAEoDjIKLkVycm9yQ29kZSJFCgtDTElFTlRfS0lDSxIpCgJp",
+          "ZBgBIAEoDjIJLlBST1RPQ09MOhJJRF9QS1RfQ0xJRU5UX0tJQ0sSCwoDc2lk",
+          "GAIgASgFIrkBChJDQU1FUkFfQ09OVFJPTF9SRVMSMAoCaWQYASABKA4yCS5Q",
+          "Uk9UT0NPTDoZSURfUEtUX0NBTUVSQV9DT05UUk9MX1JFUxIcCgh2YXJfY29k",
+          "ZRgCIAEoDjIKLkVycm9yQ29kZRIkCgh2YXJfdHlwZRgDIAEoDjISLkNhbWVy",
+          "YUNvbnRyb2xUeXBlEhYKDnZhcl9tYWNoaW5lX2lkGAQgASgJEhUKDXZhcl9w",
+          "bGF5ZXJfaWQYBSABKAMi3AIKEkNBTUVSQV9XQUtFX1VQX1JFUxIwCgJpZBgB",
+          "IAEoDjIJLlBST1RPQ09MOhlJRF9QS1RfQ0FNRVJBX1dBS0VfVVBfUkVTEhAK",
+          "CHZhcl90eXBlGAIgASgFEhcKD3Zhcl9yb29tX251bWJlchgDIAEoBRIYChB2",
+          "YXJfdG9fcGxheWVyX2lkGAQgASgFEhYKDnZhcl9tYWNoaW5lX2lkGAUgASgJ",
+          "EhsKE3Zhcl9kaXJlY3RfbG9jYWxfaXAYBiABKAkSHAoUdmFyX2RpcmVjdF9w",
+          "dWJsaWNfaXAYByABKAkSFwoPdmFyX2RpcmVjdF9wb3J0GAggASgFEhYKDnZh",
+          "cl9kaXJlY3Rfa2V5GAkgASgJEhUKDXZhcl91ZHBfdG9rZW4YCiABKAQSGAoQ",
+          "dmFyX2Zyb250X3VkcF9pcBgLIAEoCRIaChJ2YXJfZnJvbnRfdWRwX3BvcnQY",
+          "DCABKA0ijQEKE01QRUcyVFNfTUVTU0FHRV9SRVMSMQoCaWQYASABKA4yCS5Q",
+          "Uk9UT0NPTDoaSURfUEtUX01QRUcyVFNfTUVTU0FHRV9SRVMSHAoIdmFyX2Nv",
+          "ZGUYAiABKA4yCi5FcnJvckNvZGUSEwoLdmFyX21lc3NhZ2UYAyADKAwSEAoI",
+          "dmFyX3R5cGUYBCABKAUiigEKDlJFR19DQU1FUkFfUkVTEiwKAmlkGAEgASgO",
+          "MgkuUFJPVE9DT0w6FUlEX1BLVF9SRUdfQ0FNRVJBX1JFUxIcCgh2YXJfY29k",
+          "ZRgCIAEoDjIKLkVycm9yQ29kZRIUCgx2YXJfY2FtX25hbWUYAyABKAkSFgoO",
+          "dmFyX21hY2hpbmVfaWQYBCABKAkieAoPU1RPUF9TVFJFQU1fUkVTEi0KAmlk",
+          "GAEgASgOMgkuUFJPVE9DT0w6FklEX1BLVF9TVE9QX1NUUkVBTV9SRVMSHAoI",
+          "dmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSGAoQdmFyX3RvX3BsYXllcl9p",
+          "ZBgDIAEoAyKpAgoPQ0FNRVJBX0xJU1RfUkVTEi0KAmlkGAEgASgOMgkuUFJP",
+          "VE9DT0w6FklEX1BLVF9DQU1FUkFfTElTVF9SRVMSHAoIdmFyX2NvZGUYAiAB",
+          "KA4yCi5FcnJvckNvZGUSHwoKdmFyX2NhbWVyYRgDIAMoCzILLkNhbWVyYUlu",
+          "Zm8SFQoNdmFyX3BsYXllcl9pZBgEIAEoAxIgChh2YXJfc3Vic2NyaXB0aW9u",
+          "X2V4cGlyZWQYBSABKAgSHgoWdmFyX3RvdGFsX2NhbWVyYV9jb3VudBgGIAEo",
+          "BRIWCg52YXJfaXNfcHJlbWl1bRgHIAEoCBIXCg92YXJfbWF4X2NhbWVyYXMY",
+          "CCABKAUSHgoWdmFyX21heF9zdHJlYW1fbWludXRlcxgJIAEoBSJ5ChJNQUNI",
+          "SU5FX1NUQVRVU19SRVMSMAoCaWQYASABKA4yCS5QUk9UT0NPTDoZSURfUEtU",
+          "X01BQ0hJTkVfU1RBVFVTX1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9y",
+          "Q29kZRITCgt2YXJfYmF0dGVyeRgDIAEoBSLqAQoTVkVSSUZZX1BVUkNIQVNF",
+          "X1JFUxIxCgJpZBgBIAEoDjIJLlBST1RPQ09MOhpJRF9QS1RfVkVSSUZZX1BV",
+          "UkNIQVNFX1JFUxIYChB2YXJfcGFja2FnZV9uYW1lGAIgASgJEhcKD3Zhcl9w",
+          "dXJjaGFzZV9pZBgDIAEoCRIcCgh2YXJfY29kZRgEIAEoDjIKLkVycm9yQ29k",
+          "ZRIWCg52YXJfaXNfcHJlbWl1bRgFIAEoCBIXCg92YXJfbWF4X2NhbWVyYXMY",
+          "BiABKAUSHgoWdmFyX21heF9zdHJlYW1fbWludXRlcxgHIAEoBSJ0Cg5ERUxf",
+          "Q0FNRVJBX1JFUxIsCgJpZBgBIAEoDjIJLlBST1RPQ09MOhVJRF9QS1RfREVM",
+          "X0NBTUVSQV9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSFgoO",
+          "dmFyX21hY2hpbmVfaWQYAyABKAkivgEKDVJFQ09OTkVDVF9SRVMSKwoCaWQY",
+          "ASABKA4yCS5QUk9UT0NPTDoUSURfUEtUX1JFQ09OTkVDVF9SRVMSHAoIdmFy",
+          "X2NvZGUYAiABKA4yCi5FcnJvckNvZGUSEQoJdmFyX2luZGV4GAMgASgDEhYK",
+          "DnZhcl9pc19wcmVtaXVtGAQgASgIEhcKD3Zhcl9tYXhfY2FtZXJhcxgFIAEo",
+          "BRIeChZ2YXJfbWF4X3N0cmVhbV9taW51dGVzGAYgASgFIlMKD1VEUF9SRUxB",
+          "WV9BTExPVxItCgJpZBgBIAEoDjIJLlBST1RPQ09MOhZJRF9QS1RfVURQX1JF",
+          "TEFZX0FMTE9XEhEKCXZhcl90b2tlbhgCIAEoBCJgChBESVJFQ1RfSEVMTE9f",
+          "UkVTEi4KAmlkGAEgASgOMgkuUFJPVE9DT0w6F0lEX1BLVF9ESVJFQ1RfSEVM",
+          "TE9fUkVTEhwKCHZhcl9jb2RlGAIgASgOMgouRXJyb3JDb2RlIrQBCgxBVl9G",
+          "UkFNRV9SRVMSKgoCaWQYASABKA4yCS5QUk9UT0NPTDoTSURfUEtUX0FWX0ZS",
+          "QU1FX1JFUxIaChJ2YXJfZnJvbV9wbGF5ZXJfaWQYAiABKAMSEQoJdmFyX3dp",
+          "ZHRoGAMgASgFEhIKCnZhcl9oZWlnaHQYBCABKAUSFAoMdmFyX3JvdGF0aW9u",
+          "GAUgASgFEh8KC3Zhcl9zYW1wbGVzGAYgAygLMgouQVZfU0FNUExFIpYBCg5U",
+          "QUxLX0FVRElPX1JFUxIsCgJpZBgBIAEoDjIJLlBST1RPQ09MOhVJRF9QS1Rf",
+          "VEFMS19BVURJT19SRVMSGgoSdmFyX2Zyb21fcGxheWVyX2lkGAIgASgDEhcK",
+          "D3Zhcl9zYW1wbGVfcmF0ZRgDIAEoBRIQCgh2YXJfZGF0YRgEIAEoDBIPCgd2",
+          "YXJfZW5kGAUgASgIIm4KF1JFR0lTVEVSX1BVU0hfVE9LRU5fUkVTEjUKAmlk",
+          "GAEgASgOMgkuUFJPVE9DT0w6HklEX1BLVF9SRUdJU1RFUl9QVVNIX1RPS0VO",
+          "X1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9yQ29kZSLDAQoQQ0FNRVJB",
+          "X0FMRVJUX05UWRIuCgJpZBgBIAEoDjIJLlBST1RPQ09MOhdJRF9QS1RfQ0FN",
+          "RVJBX0FMRVJUX05UWRIWCg52YXJfbWFjaGluZV9pZBgCIAEoCRIUCgx2YXJf",
+          "Y2FtX25hbWUYAyABKAkSJwoOdmFyX2FsZXJ0X3R5cGUYBCABKA4yDy5BbGVy",
+          "dEV2ZW50VHlwZRIRCgl2YXJfbGV2ZWwYBSABKAUSFQoNdmFyX3RpbWVzdGFt",
+          "cBgGIAEoAyJkChJERUxFVEVfQUNDT1VOVF9SRVMSMAoCaWQYASABKA4yCS5Q",
+          "Uk9UT0NPTDoZSURfUEtUX0RFTEVURV9BQ0NPVU5UX1JFUxIcCgh2YXJfY29k",
+          "ZRgCIAEoDjIKLkVycm9yQ29kZSKQAQoRUkVOQU1FX0NBTUVSQV9SRVMSLwoC",
+          "aWQYASABKA4yCS5QUk9UT0NPTDoYSURfUEtUX1JFTkFNRV9DQU1FUkFfUkVT",
+          "EhwKCHZhcl9jb2RlGAIgASgOMgouRXJyb3JDb2RlEhYKDnZhcl9tYWNoaW5l",
+          "X2lkGAMgASgJEhQKDHZhcl9jYW1fbmFtZRgEIAEoCSKqAQoQU0hBUkVfQ0FN",
+          "RVJBX1JFUxIuCgJpZBgBIAEoDjIJLlBST1RPQ09MOhdJRF9QS1RfU0hBUkVf",
+          "Q0FNRVJBX1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9yQ29kZRIWCg52",
+          "YXJfbWFjaGluZV9pZBgDIAEoCRIXCg92YXJfZ3Vlc3RfZW1haWwYBCABKAkS",
+          "FwoPdmFyX2Nhbl9jb250cm9sGAUgASgIIpUBChJVTlNIQVJFX0NBTUVSQV9S",
+          "RVMSMAoCaWQYASABKA4yCS5QUk9UT0NPTDoZSURfUEtUX1VOU0hBUkVfQ0FN",
+          "RVJBX1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9yQ29kZRIWCg52YXJf",
+          "bWFjaGluZV9pZBgDIAEoCRIXCg92YXJfZ3Vlc3RfZW1haWwYBCABKAkimgEK",
+          "DlNIQVJFX0xJU1RfUkVTEiwKAmlkGAEgASgOMgkuUFJPVE9DT0w6FUlEX1BL",
+          "VF9TSEFSRV9MSVNUX1JFUxIcCgh2YXJfY29kZRgCIAEoDjIKLkVycm9yQ29k",
+          "ZRIWCg52YXJfbWFjaGluZV9pZBgDIAEoCRIkCgp2YXJfc2hhcmVzGAQgAygL",
+          "MhAuQ2FtZXJhU2hhcmVJbmZvIs4BCg9ST09NX0NBTExfU1RBVEUSLQoCaWQY",
+          "ASABKA4yCS5QUk9UT0NPTDoWSURfUEtUX1JPT01fQ0FMTF9TVEFURRITCgt2",
+          "YXJfcm9vbV9pZBgCIAIoBRIcCgh2YXJfY29kZRgDIAEoDjIKLkVycm9yQ29k",
+          "ZRInChB2YXJfcGFydGljaXBhbnRzGAQgAygLMg0uUm9vbVVzZXJJbmZvEhQK",
+          "DHZhcl9yZXZpc2lvbhgFIAEoBBIaChJ2YXJfc2VsZl9wbGF5ZXJfaWQYBiAB",
+          "KAMixwEKC1JPT01fQVZfUkVTEikKAmlkGAEgASgOMgkuUFJPVE9DT0w6EklE",
+          "X1BLVF9ST09NX0FWX1JFUxITCgt2YXJfcm9vbV9pZBgCIAIoBRIaChJ2YXJf",
+          "ZnJvbV9wbGF5ZXJfaWQYAyACKAMSEQoJdmFyX3dpZHRoGAQgASgFEhIKCnZh",
+          "cl9oZWlnaHQYBSABKAUSFAoMdmFyX3JvdGF0aW9uGAYgASgFEh8KC3Zhcl9z",
+          "YW1wbGVzGAcgAygLMgouQVZfU0FNUExFIugBChFWSUVXSU5HX1FVT1RBX1JF",
+          "UxIvCgJpZBgBIAEoDjIJLlBST1RPQ09MOhhJRF9QS1RfVklFV0lOR19RVU9U",
+          "QV9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUSFgoOdmFyX3Jl",
+          "cXVlc3RfaWQYAyABKAkSHQoVdmFyX3JlbWFpbmluZ19zZWNvbmRzGAQgASgF",
+          "EhkKEXZhcl9ib251c19zZWNvbmRzGAUgASgFEhoKEnZhcl9yZXdhcmRfZ3Jh",
+          "bnRlZBgGIAEoCBIWCg52YXJfaXNfcHJlbWl1bRgHIAEoCEICSAE="));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { global::EnumReflection.Descriptor, global::StructureReflection.Descriptor, },
         new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
           new pbr::GeneratedClrTypeInfo(typeof(global::VERSION_RES), global::VERSION_RES.Parser, new[]{ "Id", "VarVersion", "VarCode" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::LOGIN_RES), global::LOGIN_RES.Parser, new[]{ "Id", "VarCode", "VarIndex", "VarLocale", "VarName", "VarMachineId", "VarMachineName", "VarEmail", "VarToken", "VarIsPremium", "VarMaxCameras", "VarMaxStreamMinutes" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::LOGIN_RES), global::LOGIN_RES.Parser, new[]{ "Id", "VarCode", "VarIndex", "VarLocale", "VarName", "VarMachineId", "VarMachineName", "VarEmail", "VarToken", "VarIsPremium", "VarMaxCameras", "VarMaxStreamMinutes", "VarPlayerId" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::CREATE_ROOM_RES), global::CREATE_ROOM_RES.Parser, new[]{ "Id", "VarName", "VarRoomId", "VarCode" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::ENTER_ROOM_RES), global::ENTER_ROOM_RES.Parser, new[]{ "Id", "VarName", "VarRoomId", "VarCode", "VarMessages" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::NEW_USER_IN_ROOM_NTY), global::NEW_USER_IN_ROOM_NTY.Parser, new[]{ "Id", "VarRoomUser", "VarCode", "VarType" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::LEAVE_ROOM_RES), global::LEAVE_ROOM_RES.Parser, new[]{ "Id", "VarName", "VarCode", "VarIndex", "VarRoomNumber" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::ROOM_LIST_RES), global::ROOM_LIST_RES.Parser, new[]{ "Id", "VarCode", "VarRoomList" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::ROOM_PASS_THROUGH_RES), global::ROOM_PASS_THROUGH_RES.Parser, new[]{ "Id", "VarCode", "VarMessages", "VarRoomNumber" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::ROOM_PASS_THROUGH_RES), global::ROOM_PASS_THROUGH_RES.Parser, new[]{ "Id", "VarCode", "VarMessages", "VideoId", "VideoChunk", "VideoOffset", "VideoTotal", "VarRoomNumber" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::NOTICE_RES), global::NOTICE_RES.Parser, new[]{ "Id", "VarList" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::PRAY_MESSAGE_RES), global::PRAY_MESSAGE_RES.Parser, new[]{ "Id", "VarCode", "VarList" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::PRAY_MESSAGE_REG_RES), global::PRAY_MESSAGE_REG_RES.Parser, new[]{ "Id", "VarCode", "VarMessage", "VarTime" }, null, null, null, null),
@@ -477,6 +479,7 @@ public sealed partial class LOGIN_RES : pb::IMessage<LOGIN_RES> {
     varIsPremium_ = other.varIsPremium_;
     varMaxCameras_ = other.varMaxCameras_;
     varMaxStreamMinutes_ = other.varMaxStreamMinutes_;
+    varPlayerId_ = other.varPlayerId_;
     _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
   }
 
@@ -767,6 +770,30 @@ public sealed partial class LOGIN_RES : pb::IMessage<LOGIN_RES> {
     _hasBits0 &= ~32;
   }
 
+  /// <summary>Field number for the "var_player_id" field.</summary>
+  public const int VarPlayerIdFieldNumber = 13;
+  private readonly static long VarPlayerIdDefaultValue = 0L;
+
+  private long varPlayerId_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public long VarPlayerId {
+    get { if ((_hasBits0 & 64) != 0) { return varPlayerId_; } else { return VarPlayerIdDefaultValue; } }
+    set {
+      _hasBits0 |= 64;
+      varPlayerId_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_player_id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarPlayerId {
+    get { return (_hasBits0 & 64) != 0; }
+  }
+  /// <summary>Clears the value of the "var_player_id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarPlayerId() {
+    _hasBits0 &= ~64;
+  }
+
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public override bool Equals(object other) {
     return Equals(other as LOGIN_RES);
@@ -792,6 +819,7 @@ public sealed partial class LOGIN_RES : pb::IMessage<LOGIN_RES> {
     if (VarIsPremium != other.VarIsPremium) return false;
     if (VarMaxCameras != other.VarMaxCameras) return false;
     if (VarMaxStreamMinutes != other.VarMaxStreamMinutes) return false;
+    if (VarPlayerId != other.VarPlayerId) return false;
     return Equals(_unknownFields, other._unknownFields);
   }
 
@@ -810,6 +838,7 @@ public sealed partial class LOGIN_RES : pb::IMessage<LOGIN_RES> {
     if (HasVarIsPremium) hash ^= VarIsPremium.GetHashCode();
     if (HasVarMaxCameras) hash ^= VarMaxCameras.GetHashCode();
     if (HasVarMaxStreamMinutes) hash ^= VarMaxStreamMinutes.GetHashCode();
+    if (HasVarPlayerId) hash ^= VarPlayerId.GetHashCode();
     if (_unknownFields != null) {
       hash ^= _unknownFields.GetHashCode();
     }
@@ -871,6 +900,10 @@ public sealed partial class LOGIN_RES : pb::IMessage<LOGIN_RES> {
       output.WriteRawTag(96);
       output.WriteInt32(VarMaxStreamMinutes);
     }
+    if (HasVarPlayerId) {
+      output.WriteRawTag(104);
+      output.WriteInt64(VarPlayerId);
+    }
     if (_unknownFields != null) {
       _unknownFields.WriteTo(output);
     }
@@ -914,6 +947,9 @@ public sealed partial class LOGIN_RES : pb::IMessage<LOGIN_RES> {
     }
     if (HasVarMaxStreamMinutes) {
       size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarMaxStreamMinutes);
+    }
+    if (HasVarPlayerId) {
+      size += 1 + pb::CodedOutputStream.ComputeInt64Size(VarPlayerId);
     }
     if (_unknownFields != null) {
       size += _unknownFields.CalculateSize();
@@ -961,6 +997,9 @@ public sealed partial class LOGIN_RES : pb::IMessage<LOGIN_RES> {
     }
     if (other.HasVarMaxStreamMinutes) {
       VarMaxStreamMinutes = other.VarMaxStreamMinutes;
+    }
+    if (other.HasVarPlayerId) {
+      VarPlayerId = other.VarPlayerId;
     }
     _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
   }
@@ -1019,6 +1058,10 @@ public sealed partial class LOGIN_RES : pb::IMessage<LOGIN_RES> {
         }
         case 96: {
           VarMaxStreamMinutes = input.ReadInt32();
+          break;
+        }
+        case 104: {
+          VarPlayerId = input.ReadInt64();
           break;
         }
       }
@@ -2391,6 +2434,10 @@ public sealed partial class ROOM_PASS_THROUGH_RES : pb::IMessage<ROOM_PASS_THROU
     id_ = other.id_;
     varCode_ = other.varCode_;
     varMessages_ = other.varMessages_.Clone();
+    videoId_ = other.videoId_;
+    videoChunk_ = other.videoChunk_;
+    videoOffset_ = other.videoOffset_;
+    videoTotal_ = other.videoTotal_;
     varRoomNumber_ = other.varRoomNumber_;
     _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
   }
@@ -2458,6 +2505,100 @@ public sealed partial class ROOM_PASS_THROUGH_RES : pb::IMessage<ROOM_PASS_THROU
     get { return varMessages_; }
   }
 
+  /// <summary>Field number for the "video_id" field.</summary>
+  public const int VideoIdFieldNumber = 5;
+  private readonly static string VideoIdDefaultValue = "";
+
+  private string videoId_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VideoId {
+    get { return videoId_ ?? VideoIdDefaultValue; }
+    set {
+      videoId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "video_id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVideoId {
+    get { return videoId_ != null; }
+  }
+  /// <summary>Clears the value of the "video_id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVideoId() {
+    videoId_ = null;
+  }
+
+  /// <summary>Field number for the "video_chunk" field.</summary>
+  public const int VideoChunkFieldNumber = 6;
+  private readonly static pb::ByteString VideoChunkDefaultValue = pb::ByteString.Empty;
+
+  private pb::ByteString videoChunk_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public pb::ByteString VideoChunk {
+    get { return videoChunk_ ?? VideoChunkDefaultValue; }
+    set {
+      videoChunk_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "video_chunk" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVideoChunk {
+    get { return videoChunk_ != null; }
+  }
+  /// <summary>Clears the value of the "video_chunk" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVideoChunk() {
+    videoChunk_ = null;
+  }
+
+  /// <summary>Field number for the "video_offset" field.</summary>
+  public const int VideoOffsetFieldNumber = 7;
+  private readonly static uint VideoOffsetDefaultValue = 0;
+
+  private uint videoOffset_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public uint VideoOffset {
+    get { if ((_hasBits0 & 8) != 0) { return videoOffset_; } else { return VideoOffsetDefaultValue; } }
+    set {
+      _hasBits0 |= 8;
+      videoOffset_ = value;
+    }
+  }
+  /// <summary>Gets whether the "video_offset" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVideoOffset {
+    get { return (_hasBits0 & 8) != 0; }
+  }
+  /// <summary>Clears the value of the "video_offset" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVideoOffset() {
+    _hasBits0 &= ~8;
+  }
+
+  /// <summary>Field number for the "video_total" field.</summary>
+  public const int VideoTotalFieldNumber = 8;
+  private readonly static uint VideoTotalDefaultValue = 0;
+
+  private uint videoTotal_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public uint VideoTotal {
+    get { if ((_hasBits0 & 16) != 0) { return videoTotal_; } else { return VideoTotalDefaultValue; } }
+    set {
+      _hasBits0 |= 16;
+      videoTotal_ = value;
+    }
+  }
+  /// <summary>Gets whether the "video_total" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVideoTotal {
+    get { return (_hasBits0 & 16) != 0; }
+  }
+  /// <summary>Clears the value of the "video_total" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVideoTotal() {
+    _hasBits0 &= ~16;
+  }
+
   /// <summary>Field number for the "var_room_number" field.</summary>
   public const int VarRoomNumberFieldNumber = 4;
   private readonly static int VarRoomNumberDefaultValue = 0;
@@ -2498,6 +2639,10 @@ public sealed partial class ROOM_PASS_THROUGH_RES : pb::IMessage<ROOM_PASS_THROU
     if (Id != other.Id) return false;
     if (VarCode != other.VarCode) return false;
     if(!varMessages_.Equals(other.varMessages_)) return false;
+    if (VideoId != other.VideoId) return false;
+    if (VideoChunk != other.VideoChunk) return false;
+    if (VideoOffset != other.VideoOffset) return false;
+    if (VideoTotal != other.VideoTotal) return false;
     if (VarRoomNumber != other.VarRoomNumber) return false;
     return Equals(_unknownFields, other._unknownFields);
   }
@@ -2508,6 +2653,10 @@ public sealed partial class ROOM_PASS_THROUGH_RES : pb::IMessage<ROOM_PASS_THROU
     if (HasId) hash ^= Id.GetHashCode();
     if (HasVarCode) hash ^= VarCode.GetHashCode();
     hash ^= varMessages_.GetHashCode();
+    if (HasVideoId) hash ^= VideoId.GetHashCode();
+    if (HasVideoChunk) hash ^= VideoChunk.GetHashCode();
+    if (HasVideoOffset) hash ^= VideoOffset.GetHashCode();
+    if (HasVideoTotal) hash ^= VideoTotal.GetHashCode();
     if (HasVarRoomNumber) hash ^= VarRoomNumber.GetHashCode();
     if (_unknownFields != null) {
       hash ^= _unknownFields.GetHashCode();
@@ -2535,6 +2684,22 @@ public sealed partial class ROOM_PASS_THROUGH_RES : pb::IMessage<ROOM_PASS_THROU
       output.WriteRawTag(32);
       output.WriteInt32(VarRoomNumber);
     }
+    if (HasVideoId) {
+      output.WriteRawTag(42);
+      output.WriteString(VideoId);
+    }
+    if (HasVideoChunk) {
+      output.WriteRawTag(50);
+      output.WriteBytes(VideoChunk);
+    }
+    if (HasVideoOffset) {
+      output.WriteRawTag(56);
+      output.WriteUInt32(VideoOffset);
+    }
+    if (HasVideoTotal) {
+      output.WriteRawTag(64);
+      output.WriteUInt32(VideoTotal);
+    }
     if (_unknownFields != null) {
       _unknownFields.WriteTo(output);
     }
@@ -2550,6 +2715,18 @@ public sealed partial class ROOM_PASS_THROUGH_RES : pb::IMessage<ROOM_PASS_THROU
       size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) VarCode);
     }
     size += varMessages_.CalculateSize(_repeated_varMessages_codec);
+    if (HasVideoId) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VideoId);
+    }
+    if (HasVideoChunk) {
+      size += 1 + pb::CodedOutputStream.ComputeBytesSize(VideoChunk);
+    }
+    if (HasVideoOffset) {
+      size += 1 + pb::CodedOutputStream.ComputeUInt32Size(VideoOffset);
+    }
+    if (HasVideoTotal) {
+      size += 1 + pb::CodedOutputStream.ComputeUInt32Size(VideoTotal);
+    }
     if (HasVarRoomNumber) {
       size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarRoomNumber);
     }
@@ -2571,6 +2748,18 @@ public sealed partial class ROOM_PASS_THROUGH_RES : pb::IMessage<ROOM_PASS_THROU
       VarCode = other.VarCode;
     }
     varMessages_.Add(other.varMessages_);
+    if (other.HasVideoId) {
+      VideoId = other.VideoId;
+    }
+    if (other.HasVideoChunk) {
+      VideoChunk = other.VideoChunk;
+    }
+    if (other.HasVideoOffset) {
+      VideoOffset = other.VideoOffset;
+    }
+    if (other.HasVideoTotal) {
+      VideoTotal = other.VideoTotal;
+    }
     if (other.HasVarRoomNumber) {
       VarRoomNumber = other.VarRoomNumber;
     }
@@ -2599,6 +2788,22 @@ public sealed partial class ROOM_PASS_THROUGH_RES : pb::IMessage<ROOM_PASS_THROU
         }
         case 32: {
           VarRoomNumber = input.ReadInt32();
+          break;
+        }
+        case 42: {
+          VideoId = input.ReadString();
+          break;
+        }
+        case 50: {
+          VideoChunk = input.ReadBytes();
+          break;
+        }
+        case 56: {
+          VideoOffset = input.ReadUInt32();
+          break;
+        }
+        case 64: {
+          VideoTotal = input.ReadUInt32();
           break;
         }
       }

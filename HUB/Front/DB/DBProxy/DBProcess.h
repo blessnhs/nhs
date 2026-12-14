@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 using namespace std;
 
@@ -154,7 +154,7 @@ public:
 	 * @return (사용자 ID, 이름, 방 ID, 시각, 메시지 본문) 튜플 목록. 예외 발생 시 빈 목록을 반환합니다.
 	 * @note 하위 MongoDB::LoadRoomMessage 구현은 현재 room_id 필터 없이 전체 ROOM_MSG에서 최근 count건을 조회합니다.
 	 */
-	std::list<tuple<__int64, string, int, string, string>> LoadRoomMessage(int room_id, int count = 100);
+	std::list<RoomChatRecord> LoadRoomMessage(int room_id, int count = 100);
 
 	/**
 	 * @brief ROOMS 컬렉션에 등록된 방 목록을 조회합니다.

@@ -11,7 +11,7 @@ namespace Antioch;
 
 internal static class GoogleSignIn
 {
-    public static async Task<(string Subject, string Token, long Expires)> RequestAsync()
+    public static async Task<(string Subject, string Token, long Expires, string PictureUri)> RequestAsync(CancellationToken lifetime = default)
     {
         var activity = Platform.CurrentActivity ?? throw new InvalidOperationException("No active Android window.");
         var clientId = typeof(GoogleSignIn).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>();
@@ -25,7 +25,8 @@ internal static class GoogleSignIn
 
         var manager = CredentialManager.Create(activity);
         var executor = ContextCompat.GetMainExecutor(activity);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        timeout.CancelAfter(TimeSpan.FromMinutes(2));
         var option = new GetSignInWithGoogleOption.Builder(audience).Build();
         GetCredentialResponse response;
         try
@@ -44,7 +45,7 @@ internal static class GoogleSignIn
                 response = await RequestCredentialAsync(activity, manager, executor, picker, timeout.Token);
             }
         }
-        catch (System.OperationCanceledException) when (timeout.IsCancellationRequested)
+        catch (System.OperationCanceledException) when (timeout.IsCancellationRequested && !lifetime.IsCancellationRequested)
         {
             throw new TimeoutException("Google sign-in timed out.");
         }
@@ -67,7 +68,9 @@ internal static class GoogleSignIn
         if (string.IsNullOrWhiteSpace(subject) || expiry <= DateTimeOffset.UtcNow.ToUnixTimeSeconds())
             throw new FormatException("The Google ID token has expired or has no subject.");
 
-        return (subject, idToken, expiry);
+        string pictureUri = payload.TryGetProperty("picture", out var picture) &&
+            picture.ValueKind == JsonValueKind.String ? picture.GetString() : null;
+        return (subject, idToken, expiry, pictureUri);
     }
 
     private static async Task<GetCredentialResponse> RequestCredentialAsync(
@@ -107,7 +110,7 @@ internal static class GoogleSignIn
             Android.Util.Log.Warn("Antioch.GoogleSignIn",
                 $"Credential Manager returned {type}; reauthFailed={reauthFailed}.");
             string message = reauthFailed ? "Google could not verify the selected account."
-                : noCredential ? "No Google account is available for sign-in."
+                : noCredential ? "Google 로그인 정보를 가져오지 못했습니다. 기기의 Google 계정 재인증과 앱의 OAuth 등록을 확인해 주세요."
                 : "Google sign-in failed. Verify the Android OAuth registration.";
             Completion.TrySetException(new CredentialFailure(message, reauthFailed || noCredential));
         }

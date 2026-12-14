@@ -1,62 +1,88 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:ViewModels="clr-namespace:Antioch.View.Chat.ViewModels"
-             x:Class="Antioch.View.SettingView">
-  <ContentView.Content>
-        <StackLayout Orientation="Vertical" Spacing="10" Padding="20,20,20,20">
-            <ScrollView>
-                <Grid>
-                    <Grid.RowDefinitions BackgroundColor="White">
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Antioch.View.SettingView" BackgroundColor="#F6F4EF">
+    <ContentView.Resources>
+        <Style x:Key="SettingCard" TargetType="Border">
+            <Setter Property="BackgroundColor" Value="White"/>
+            <Setter Property="Stroke" Value="#DCE5ED"/>
+            <Setter Property="StrokeShape" Value="RoundRectangle 18"/>
+            <Setter Property="Padding" Value="16"/>
+        </Style>
+    </ContentView.Resources>
+    <ScrollView>
+        <VerticalStackLayout Padding="16,14,16,24" Spacing="12" MaximumWidthRequest="640">
+            <Label Text="설정" FontSize="24" FontAttributes="Bold" TextColor="#14263B"/>
+            <Border Style="{StaticResource SettingCard}">
+                <VerticalStackLayout Spacing="10">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Text="본문 글자 크기" TextColor="#14263B" FontAttributes="Bold" VerticalOptions="Center"/>
+                        <Label x:Name="TextSizeValue" Grid.Column="1" TextColor="#536679" VerticalOptions="Center"/>
+                    </Grid>
+                    <Slider x:Name="TextSizeSlider" Minimum="10" Maximum="50" MinimumHeightRequest="44"
+                            MinimumTrackColor="#14263B" MaximumTrackColor="#DCE5ED" ThumbColor="#14263B"
+                            SemanticProperties.Description="성경 본문 글자 크기"/>
+                    <Border BackgroundColor="#F6F4EF" StrokeThickness="0" StrokeShape="RoundRectangle 12" Padding="12,8">
+                        <Label x:Name="TextSizeLabel" Text="태초에 하나님이 천지를 창조하시니라"
+                               TextColor="#14263B" LineBreakMode="WordWrap"/>
+                    </Border>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <VerticalStackLayout Spacing="3" VerticalOptions="Center">
+                            <Label Text="영문 성경 (KJV)" TextColor="#14263B" FontAttributes="Bold"/>
+                            <Label Text="한글 본문 아래에 영문을 표시합니다." FontSize="12" TextColor="#536679"/>
+                        </VerticalStackLayout>
+                        <Switch Grid.Column="1" x:Name="KJVOption" IsToggled="true" Toggled="OnToggledKJV"
+                                OnColor="#446E93" ThumbColor="White" VerticalOptions="Center"
+                                SemanticProperties.Description="영문 성경 표시"/>
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+            <Border Padding="16" BackgroundColor="White"
+                    Stroke="#DCE5ED" StrokeShape="RoundRectangle 18">
+                <VerticalStackLayout Spacing="12">
+                    <Grid ColumnDefinitions="56,*" ColumnSpacing="12">
+                        <Border WidthRequest="56" HeightRequest="56" StrokeThickness="0"
+                                VerticalOptions="Center" StrokeShape="RoundRectangle 28"
+                                BackgroundColor="#E4EDF5">
+                            <Grid>
+                                <Label x:Name="accountInitial" FontSize="24" FontAttributes="Bold"
+                                       TextColor="#14263B" HorizontalTextAlignment="Center"
+                                       VerticalTextAlignment="Center"/>
+                                <Image x:Name="accountPhoto" Aspect="AspectFill" InputTransparent="True"/>
+                            </Grid>
+                        </Border>
+                        <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
+                            <Label Text="Google 계정" FontSize="12" TextColor="#536679"/>
+                            <Label x:Name="accountLabel" FontSize="19" FontAttributes="Bold"
+                                   TextColor="#14263B" MaxLines="1" LineBreakMode="TailTruncation"/>
+                            <Label x:Name="accountStatus" FontSize="12"/>
+                        </VerticalStackLayout>
+                    </Grid>
+                    <Button x:Name="loginbutton" Text="Google로 로그인" Clicked="login_btn"
+                            BackgroundColor="#14263B" TextColor="White" FontAttributes="Bold"
+                            CornerRadius="12" MinimumHeightRequest="44"/>
+                    <Label x:Name="messageLabel" Text="{Binding Message}" IsVisible="False"
+                           FontSize="13" TextColor="#536679"/>
+                    <Button x:Name="googleAccountSettings" Text="Google 계정 설정" IsVisible="False"
+                            Clicked="OnGoogleAccountSettingsClicked" BackgroundColor="#EDF2F7"
+                            TextColor="#14263B" CornerRadius="12" MinimumHeightRequest="44"/>
+                </VerticalStackLayout>
+            </Border>
 
-                    <Frame BorderColor="Gray" Grid.Row="0" Grid.Column="0">
-                        <StackLayout  BackgroundColor="White">
-                            <Label x:Name="TextSizeLabel" Text="  Font Size " HorizontalTextAlignment="Center" VerticalTextAlignment="Center"  TextColor="Black" />
-                            <Slider x:Name="TextSizeSlider" Maximum="50" Minimum="0" BackgroundColor="Gray"/>
-                        </StackLayout>
-                    </Frame>
 
-                    <Frame BorderColor="Gray" Grid.Row="1" Grid.Column="0">
-                        <StackLayout VerticalOptions="StartAndExpand">
-                            <Label Text="KJV  Bible" />
-                            <Switch x:Name="KJVOption"  IsToggled="true" Toggled="OnToggledKJV"/>
-
-                            <Button  x:Name="VersionBtn" Text="{Binding Version}" Clicked="OnCheckVersion"></Button>
-
-                        </StackLayout>
-
-
-                    </Frame>
-
-
-                    <Frame BorderColor="Gray" Grid.Row="2" Grid.Column="0">
-                        <StackLayout VerticalOptions="StartAndExpand">
-                            <Label x:Name="accountLabel" />
-                            <Button  x:Name="loginbutton" Text="{Binding BtnMessage}" Clicked="login_btn"/>
-                            <Label x:Name="messageLabel"  Text="{Binding Message}"/>
-                        </StackLayout>
-                    </Frame>
-
-
-                    <Frame BorderColor="Gray" Grid.Row="3" Grid.Column="0">
-                        <StackLayout  BackgroundColor="White">
-                            <Label  Text="성경전서 개역한글판의 저작권은" HorizontalTextAlignment="Center" VerticalTextAlignment="Center"  TextColor="Black"/>
-                            <Label  Text=" ( 재 ) 대한성서공회에 있습니다" HorizontalTextAlignment="Center" VerticalTextAlignment="Center"  TextColor="Black"/>
-                            <Label  Text="Last Build 2021-07-26 " HorizontalTextAlignment="Center" VerticalTextAlignment="Center"  TextColor="Black" />
-                            <Label  Text="admin E-mail: blessnhs@nate.com" HorizontalTextAlignment="Center" VerticalTextAlignment="Center"  TextColor="Black" />
-                        </StackLayout>
-                    </Frame>
-
-                </Grid>
-            </ScrollView>
-        </StackLayout>
-
-    </ContentView.Content>
+            <Border Style="{StaticResource SettingCard}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="앱 정보" FontAttributes="Bold" TextColor="#14263B"/>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <Label x:Name="CurrentVersionLabel" FontSize="13" TextColor="#536679" VerticalOptions="Center"/>
+                        <Button x:Name="VersionBtn" Grid.Column="1" Text="{Binding Version}" Clicked="OnCheckVersion"
+                                BackgroundColor="#EDF2F7" TextColor="#14263B" CornerRadius="12" MinimumHeightRequest="44"/>
+                    </Grid>
+                    <Label Text="성경전서 개역한글판의 저작권은 (재) 대한성서공회에 있습니다."
+                           FontSize="12" TextColor="#536679"/>
+                    <Label Text="문의  blessnhs@nate.com" FontSize="12" TextColor="#536679"/>
+                </VerticalStackLayout>
+            </Border>
+        </VerticalStackLayout>
+    </ScrollView>
 </ContentView>

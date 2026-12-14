@@ -14,80 +14,82 @@ namespace Antioch.View
     public partial class SettingView : ContentView
     {
         SettingViewModel vm = new SettingViewModel();
-        private double StepValue = 1.0;
         public SettingView()
         {
             InitializeComponent();
 
-            vm.BtnMessage = "Sign in with Google";
-            vm.Version = "Newest version";
 
+            TextSizeSlider.Value = Math.Clamp(User.CacheData.FontSize, 10, 50);
+            UpdateTextSizePreview((int)TextSizeSlider.Value);
+            TextSizeSlider.ValueChanged += (_, args) =>
             {
-                var currentVersion = VersionTracking.CurrentVersion;
-
-                double myversion = 0;
-                double.TryParse(currentVersion,out myversion);
-                const Double Eps = 0.000000000000001;
-
-                if (Math.Abs(User.Version - myversion) > Eps)
+                int size = (int)Math.Round(args.NewValue);
+                UpdateTextSizePreview(size);
+                if (size != User.CacheData.FontSize)
                 {
-                    vm.Version = "Updatable";
+                    User.CacheData.FontSize = size;
+                    LocalDataStore.Upsert(User.CacheData);
                 }
-            }
-
-            TextSizeSlider.Value = User.CacheData.FontSize;
-
-            TextSizeSlider.ValueChanged += (sender, args) =>
-            {
-                var newStep = Math.Round(args.NewValue / StepValue);
-
-                Slider SliderMain = sender as Slider;
-
-                SliderMain.Value = newStep * StepValue;
-
-                User.CacheData.FontSize = (int)args.NewValue;
-
-                TextSizeLabel.FontSize = (int)args.NewValue;
-
-                LocalDataStore.Upsert(User.CacheData);
-
-                Device.BeginInvokeOnMainThread(() =>
-                {
-                    User.OnceVersionNotify = true;
-                    DependencyService.Get<Toast>()?.Notification("New Version Updated");
-                });
             };
 
             KJVOption.IsToggled = User.CacheData.EnalbeKJV;
 
-            accountLabel.Text = User.CacheData.UserName;
 #if !ANDROID
             loginbutton.IsEnabled = false;
-            vm.Message = "Google sign-in is available on Android.";
+            vm.Message = "Android에서 Google 로그인을 이용할 수 있습니다.";
 #endif
             BindingContext = vm;
+            RefreshAccountCard();
+            RefreshVersion();
         }
 
         public void UpdateLoginState(string message)
         {
             vm.Message = message;
-            accountLabel.Text = User.CacheData.UserName;
+            RefreshAccountCard();
+        }
+
+        internal void RefreshAccountCard()
+        {
+            bool connected = User.LoginSuccess;
+            string name = User.CacheData.UserName;
+            accountLabel.Text = connected && !string.IsNullOrWhiteSpace(name) ? name : "Google 로그인";
+            accountInitial.Text = connected && !string.IsNullOrWhiteSpace(name)
+                ? System.Globalization.StringInfo.GetNextTextElement(name.Trim())
+                : "G";
+            accountPhoto.Source = connected ? ChatRoomUser.GooglePhoto(User.ProfilePictureUri) : null;
+            accountStatus.Text = connected ? "로그인됨" : "로그인 필요";
+            accountStatus.TextColor = Color.FromArgb(connected ? "#226443" : "#536679");
+            loginbutton.IsVisible = !connected;
+            messageLabel.IsVisible = !connected && !string.IsNullOrWhiteSpace(vm.Message);
+            if (connected)
+                googleAccountSettings.IsVisible = false;
         }
 
 
-        async void OnCheckVersion(object sender, System.EventArgs e)
+        private void UpdateTextSizePreview(int size)
         {
-            var currentVersion = VersionTracking.CurrentVersion;
+            TextSizeLabel.FontSize = size;
+            TextSizeValue.Text = size.ToString();
+        }
 
-            double myversion;
-            double.TryParse(currentVersion,out myversion);
-            const Double Eps = 0.000000000000001;
+        internal void RefreshVersion()
+        {
+            string version = VersionTracking.CurrentVersion;
+            CurrentVersionLabel.Text = $"현재 버전 {version}";
+            vm.Version = UpdateAvailable(version) ? "업데이트" : "버전 확인";
+        }
 
-            if (Math.Abs(User.Version - myversion) > Eps)
-            {
-                Browser.OpenAsync("https://play.google.com/store/apps/details?id=antioch.kor.pkg");
-                return;
-            }
+        private static bool UpdateAvailable(string version) =>
+            double.TryParse(version, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double current) && User.Version > current;
+
+        private async void OnCheckVersion(object sender, EventArgs e)
+        {
+            if (UpdateAvailable(VersionTracking.CurrentVersion))
+                await Browser.OpenAsync("https://play.google.com/store/apps/details?id=antioch.kor.pkg");
+            else
+                await App.Current.Windows[0].Page.DisplayAlertAsync("앱 버전", CurrentVersionLabel.Text, "확인");
         }
 
         void OnToggledKJV(object sender, ToggledEventArgs e)
@@ -96,40 +98,78 @@ namespace Antioch.View
             LocalDataStore.Upsert(User.CacheData);
         }
 
-        async void login_btn(object sender, EventArgs e)
+        private void OnGoogleAccountSettingsClicked(object sender, EventArgs e)
         {
 #if ANDROID
-            if (User.LoginSuccess)
+            var activity = Platform.CurrentActivity;
+            if (activity == null)
                 return;
 
-            loginbutton.IsEnabled = false;
             try
             {
-                var credential = await GoogleSignIn.RequestAsync();
-                NetProcess.QueueGoogleLogin(credential.Subject, credential.Token, credential.Expires);
-                UpdateLoginState("Signing in to HUB…");
+                using var intent = new Android.Content.Intent(Android.Provider.Settings.ActionSyncSettings);
+                activity.StartActivity(intent);
+            }
+            catch (Exception ex) when (ex is Android.Content.ActivityNotFoundException or Java.Lang.SecurityException)
+            {
+                UpdateLoginState("Android 설정에서 Google 계정을 확인한 뒤 다시 시도해 주세요.");
+            }
+#endif
+        }
+
+        private async void login_btn(object sender, EventArgs e)
+        {
+#if ANDROID
+            await SignInWithGoogleAsync();
+#endif
+        }
+
+#if ANDROID
+        internal async Task<bool> SignInWithGoogleAsync(System.Threading.CancellationToken token = default)
+        {
+            if (User.LoginSuccess || !loginbutton.IsEnabled || token.IsCancellationRequested)
+                return false;
+
+            loginbutton.IsEnabled = false;
+            googleAccountSettings.IsVisible = false;
+            try
+            {
+                var credential = await GoogleSignIn.RequestAsync(token);
+                token.ThrowIfCancellationRequested();
+                NetProcess.QueueGoogleLogin(credential.Subject, credential.Token, credential.Expires, credential.PictureUri);
+                UpdateLoginState("HUB에서 로그인 확인 중…");
+                return false;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return false;
             }
             catch (OperationCanceledException)
             {
-                UpdateLoginState("Google sign-in canceled.");
+                UpdateLoginState("Google 로그인을 취소했습니다.");
+                return false;
             }
             catch (TimeoutException)
             {
-                UpdateLoginState("Google sign-in timed out. Try again.");
+                UpdateLoginState("Google 로그인 시간이 초과됐습니다. 다시 시도해 주세요.");
+                return true;
             }
             catch (GoogleSignIn.CredentialFailure ex)
             {
                 UpdateLoginState(ex.Message);
+                googleAccountSettings.IsVisible = ex.RetryWithAccountPicker;
+                return true;
             }
             catch (Exception)
             {
-                UpdateLoginState("Google sign-in failed. Verify the Android OAuth registration.");
+                UpdateLoginState("Google 로그인에 실패했습니다. Android OAuth 등록을 확인해 주세요.");
+                return true;
             }
             finally
             {
                 loginbutton.IsEnabled = true;
             }
-#endif
         }
+#endif
     }
 }

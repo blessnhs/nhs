@@ -1,70 +1,45 @@
-<?xml version="1.0" encoding="utf-8" ?>
+<?xml version="1.0" encoding="UTF-8"?>
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Antioch"
              x:Class="Antioch.BibleView">
+    <ContentView.Resources>
+        <Style x:Key="ReadingAction" TargetType="Button">
+            <Setter Property="BackgroundColor" Value="#EDF2F7"/>
+            <Setter Property="TextColor" Value="#14263B"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontAttributes" Value="Bold"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="MinimumHeightRequest" Value="44"/>
+            <Setter Property="Padding" Value="8,0"/>
+        </Style>
+    </ContentView.Resources>
 
+    <Grid RowDefinitions="Auto,*" BackgroundColor="#F6F4EF">
+        <Grid BackgroundColor="White" Padding="14,10,14,12" RowDefinitions="Auto,Auto"
+              RowSpacing="8">
+            <Grid ColumnDefinitions="48,*,48" ColumnSpacing="8">
+                <Button Text="‹" FontSize="24" Clicked="Handle_Clicked_Prev"
+                        SemanticProperties.Description="이전 장" Style="{StaticResource ReadingAction}"/>
+                <Label x:Name="Title" Grid.Column="1" TextColor="#14263B" FontSize="24"
+                       FontAttributes="Bold" VerticalTextAlignment="Center" HorizontalTextAlignment="Center"
+                       SemanticProperties.HeadingLevel="Level1"/>
+                <Button Grid.Column="2" Text="›" FontSize="24" Clicked="Handle_Clicked_Next"
+                        SemanticProperties.Description="다음 장" Style="{StaticResource ReadingAction}"/>
+            </Grid>
+            <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                <Button x:Name="OldT" Text="구약" Clicked="Handle_Clicked_OldTestament"
+                        Style="{StaticResource ReadingAction}"/>
+                <Button x:Name="NewT" Grid.Column="1" Text="신약" Clicked="Handle_Clicked_NewTestament"
+                        Style="{StaticResource ReadingAction}"/>
+                <Button Grid.Column="2" Text="공유" Clicked="Handle_Clicked_Shared"
+                        Style="{StaticResource ReadingAction}" BackgroundColor="#14263B" TextColor="#FFDC86"/>
+            </Grid>
+        </Grid>
 
-    <Grid x:Name="main_grid" Padding="0,0,0,0"  >
-        <Grid.RowDefinitions BackgroundColor="White">
-            <RowDefinition Height="50" />
-            <RowDefinition Height="9*" />
-        </Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="1*" />
-            <ColumnDefinition Width="1*" />
-            <ColumnDefinition Width="1*" />
-            <ColumnDefinition Width="1*" />
-            <ColumnDefinition Width="1*" />
-            <ColumnDefinition Width="1*" />
-            <ColumnDefinition Width="1*" />
-            <ColumnDefinition Width="1*" />
-            <ColumnDefinition Width="1*" />
-            <ColumnDefinition Width="1*" />
-        </Grid.ColumnDefinitions>
-
-
-        <Button Grid.Row="0" Grid.Column="0" Text = "◁" Clicked="Handle_Clicked_Prev"  Style="{StaticResource buttonStyle2}">
-            <Button.GestureRecognizers>
-                <TapGestureRecognizer Tapped="Handle_Clicked_Prev"/>
-            </Button.GestureRecognizers>
-        </Button>
-
-        <Button x:Name="OldT" Grid.Row="0" Grid.Column="1" Text = "OldT" Grid.ColumnSpan="2" Clicked="Handle_Clicked_OldTestament" Style="{StaticResource buttonStyle2}">
-            <Button.GestureRecognizers>
-                <TapGestureRecognizer Tapped="Handle_Clicked_OldTestament"/>
-            </Button.GestureRecognizers>
-        </Button>
-
-        <Button x:Name="NewT" Grid.Row="0" Grid.Column="3" Text = "NewT" Grid.ColumnSpan="2"  Clicked="Handle_Clicked_NewTestament" Style="{StaticResource buttonStyle2}">
-            <Button.GestureRecognizers>
-                <TapGestureRecognizer Tapped="Handle_Clicked_NewTestament"/>
-            </Button.GestureRecognizers>
-        </Button>
-
-        <Label x:Name="Title"  Grid.Row="0" Grid.Column="5" Grid.ColumnSpan="3" FontSize="Body" BackgroundColor="White" VerticalOptions="Center" HorizontalOptions="Center" TextColor="Black"/>
-
-        <Button Grid.Row="0" Grid.Column="8" Text = "S" Clicked="Handle_Clicked_Shared" Style="{StaticResource buttonStyle2}">
-            <Button.GestureRecognizers>
-                <TapGestureRecognizer Tapped="Handle_Clicked_Shared"/>
-            </Button.GestureRecognizers>
-        </Button>
-
-
-        <Button Grid.Row="0" Grid.Column="9" Text = "▷" Clicked="Handle_Clicked_Next" Style="{StaticResource buttonStyle2}">
-            <Button.GestureRecognizers>
-                <TapGestureRecognizer Tapped="Handle_Clicked_Next"/>
-            </Button.GestureRecognizers>
-        </Button>
-
-
-        <ScrollView x:Name="scrollView"  Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="10">
-
-            <StackLayout  x:Name="MainLayout">
-            </StackLayout>
-
-        </ScrollView>
-
+        <local:BibleScrollView Grid.Row="1" x:Name="scrollView">
+            <StackLayout x:Name="MainLayout" Padding="14,12,14,20"
+                         MaximumWidthRequest="780" HorizontalOptions="Fill"/>
+        </local:BibleScrollView>
     </Grid>
-
-
 </ContentView>

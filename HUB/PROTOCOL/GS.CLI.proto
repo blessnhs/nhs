@@ -33,6 +33,7 @@ message LOGIN_RES
    optional bool     var_is_premium        = 10;
    optional int32    var_max_cameras       = 11;
    optional int32    var_max_stream_minutes = 12;
+   optional int64    var_player_id         = 13;
 
 }
 
@@ -83,7 +84,11 @@ message ROOM_PASS_THROUGH_RES
     optional PROTOCOL   id                        = 1 [default = ID_PKT_ROOM_PASS_THROUGH_RES    ];
     optional  ErrorCode    var_code         = 2;
 
-    repeated RoomMessage var_messages   = 3;		
+    repeated RoomMessage var_messages   = 3;
+    optional string video_id = 5;
+    optional bytes video_chunk = 6;
+    optional uint32 video_offset = 7;
+    optional uint32 video_total = 8;
     optional int32 var_room_number	       = 4;
 }
 

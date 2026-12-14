@@ -1,26 +1,37 @@
-<?xml version="1.0" encoding="utf-8" ?>
-<ContentPage
-
-    x:Class="Antioch.View.Chat.ChatUserList"
-    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-    xmlns:rg="http://rotorgames.com">
-    <StackLayout
-        Padding="20,20,20,20"
-        HorizontalOptions="FillAndExpand"
-        VerticalOptions="Center">
-        <StackLayout BackgroundColor="White">
-            <ListView x:Name="listView">
-                <ListView.ItemTemplate>
-                    <DataTemplate>
-                        <TextCell Text="{Binding .}" TextColor="Black" />
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
-        </StackLayout>
-        <Button
-            Clicked="OnClose"
-            Text="Close"
-            TextColor="#A9D1DE" />
-    </StackLayout>
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Antioch"
+             x:Class="Antioch.View.Chat.ChatUserList"
+             BackgroundColor="White">
+    <Grid RowDefinitions="Auto,Auto,*" Padding="18,14" RowSpacing="10">
+        <Grid ColumnDefinitions="*,Auto">
+            <Label x:Name="title" Text="참가자" FontSize="22" FontAttributes="Bold"
+                   TextColor="#14263B" VerticalOptions="Center"/>
+            <Button Grid.Column="1" Text="닫기" Clicked="OnClose" BackgroundColor="#EDF2F7"
+                    TextColor="#14263B" CornerRadius="12" MinimumHeightRequest="44"/>
+        </Grid>
+        <Border Grid.Row="1" Stroke="#D5DFE7" StrokeShape="RoundRectangle 18" BackgroundColor="#F6F8FA">
+            <SearchBar x:Name="search" Placeholder="이름 검색" TextChanged="SearchChanged"
+                       TextColor="#14263B" PlaceholderColor="#576675"/>
+        </Border>
+        <CollectionView Grid.Row="2" x:Name="listView" SelectionMode="None">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="local:ChatRoomUser">
+                    <Grid ColumnDefinitions="42,*" ColumnSpacing="12" Padding="4,7">
+                        <Border StrokeThickness="0" StrokeShape="RoundRectangle 21" HeightRequest="42"
+                                WidthRequest="42" BackgroundColor="#DCE7F0">
+                            <Grid>
+                                <Label Text="{Binding Initial}" TextColor="#132F48" FontAttributes="Bold"
+                                       HorizontalTextAlignment="Center" VerticalTextAlignment="Center"/>
+                                <Image Source="{Binding Photo}" Aspect="AspectFill"/>
+                            </Grid>
+                        </Border>
+                        <Label Grid.Column="1" Text="{Binding User}" TextColor="#14263B" FontSize="16"
+                               VerticalOptions="Center" LineBreakMode="TailTruncation" MaxLines="1"/>
+                    </Grid>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+    </Grid>
 </ContentPage>

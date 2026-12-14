@@ -1,4 +1,4 @@
-﻿syntax = "proto2";
+syntax = "proto2";
 
 option optimize_for = SPEED;
 
@@ -47,6 +47,10 @@ message RoomMessage
     	optional string     var_message    	     = 2;
     	optional int32     var_message_int       = 3;
 	optional string     var_time    	     = 4;
+	optional string     image_jpeg_base64    = 5;
+	optional string     picture_uri         = 6;
+	repeated bytes      photos_jpeg         = 7;
+	optional string     video_id            = 8;
 }
 
 message CameraInfo

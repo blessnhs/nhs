@@ -37,6 +37,7 @@ namespace Antioch
 
         /// (width, height, rotation) 이 바뀌면 호출 (영상 스레드에서 호출됨)
         public event Action<int, int, int> FormatChanged;
+        internal Action<byte[], int> AudioPcm { get; init; }
 
         /// 녹화 중 해상도/설정 변경 또는 오류로 자동 종료될 때 호출
         public event Action<RecordingResult> RecordingStoppedUnexpectedly;
@@ -548,6 +549,7 @@ namespace Antioch
                                     buf.Position(info.Offset);
                                     buf.Limit(info.Offset + info.Size);
                                     buf.Get(pcm, 0, info.Size);
+                                    AudioPcm?.Invoke(pcm, info.Size);
                                     track?.Write(pcm, 0, info.Size);
                                 }
                             }

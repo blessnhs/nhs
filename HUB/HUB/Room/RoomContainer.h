@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <unordered_map>
 #include <vector>
@@ -146,9 +146,21 @@ public:
 				for (const auto& chat : chatlist)
 				{
 					RoomMessage msg;
-					msg.set_var_message(std::get<4>(chat));
-					msg.set_var_name(std::get<1>(chat));
-					msg.set_var_time(std::get<3>(chat));
+					const auto& storedMessage = chat.text;
+					const std::string imagePrefix = "\x01room-jpeg:";
+					if (storedMessage.compare(0, imagePrefix.size(), imagePrefix) == 0)
+					{
+						msg.set_var_message("[\xEC\x82\xAC\xEC\xA7\x84]");
+						msg.set_image_jpeg_base64(storedMessage.substr(imagePrefix.size()));
+					}
+					else
+						msg.set_var_message(storedMessage);
+					msg.set_var_name(chat.name);
+					msg.set_var_time(chat.time);
+					for (const auto& photo : chat.photos)
+						msg.add_photos_jpeg(photo);
+					if (!chat.videoId.empty())
+						msg.set_video_id(chat.videoId);
 					roomPtr->AddRoomMessage(msg);
 				}
 			}

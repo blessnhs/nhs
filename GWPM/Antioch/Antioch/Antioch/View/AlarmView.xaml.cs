@@ -28,7 +28,10 @@ namespace Antioch.View
 			var item = e.SelectedItem as Alarm;
 
 			if(item != null)
-				mainpage.LoadView(new PopupView(this, item.Content));
+				{
+                listView.SelectedItem = null;
+                mainpage.LoadView(new PopupView(this, item.Content, item.Timestring));
+            }
 		}
 
 		public void LoadList(NOTICE_RES res)
@@ -43,6 +46,7 @@ namespace Antioch.View
 			}
 
 			listView.ItemsSource = prayList;
+            emptyMessage.IsVisible = prayList.Count == 0;
 
 		}
 	}

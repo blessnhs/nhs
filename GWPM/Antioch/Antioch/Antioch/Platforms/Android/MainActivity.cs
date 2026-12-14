@@ -19,6 +19,38 @@ public class MainActivity : MauiAppCompatActivity
         }
     }
 
+    private static bool startupSignInAttempted;
+    private readonly System.Threading.CancellationTokenSource signInLifetime = new();
+
+    public override void OnWindowFocusChanged(bool hasFocus)
+    {
+        base.OnWindowFocusChanged(hasFocus);
+        if (hasFocus)
+            TryStartupSignIn();
+    }
+
+    internal async void TryStartupSignIn()
+    {
+        if (startupSignInAttempted || User.LoginSuccess || !HasWindowFocus || IsFinishing || IsDestroyed)
+            return;
+
+        var windows = Microsoft.Maui.Controls.Application.Current?.Windows;
+        if (windows == null || windows.Count == 0 || windows[0].Page is not MainPage page)
+            return;
+
+        startupSignInAttempted = true;
+        bool needsAttention = await page.setting.SignInWithGoogleAsync(signInLifetime.Token);
+        if (needsAttention && !IsFinishing && !IsDestroyed && ReferenceEquals(page.CurrentView(), page.lobby))
+            page.LoadSetting();
+    }
+
+    protected override void OnDestroy()
+    {
+        signInLifetime.Cancel();
+        signInLifetime.Dispose();
+        base.OnDestroy();
+    }
+
     protected override void OnStop()
     {
         RoomCallPage.CloseActiveCall();

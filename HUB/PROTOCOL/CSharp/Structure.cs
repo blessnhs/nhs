@@ -32,18 +32,20 @@ public static partial class StructureReflection {
           "C3Zhcl9jb250ZW50GAIgASgJEhAKCHZhcl9kYXRlGAMgASgJImYKCE1haWxJ",
           "bmZvEg4KBnZhcl9pZBgBIAEoAxIRCgl2YXJfdGl0bGUYAiABKAkSEwoLdmFy",
           "X2NvbnRlbnQYAyABKAkSEAoIdmFyX2RhdGUYBCABKAkSEAoIdmFyX25hbWUY",
-          "BSABKAkiXwoLUm9vbU1lc3NhZ2USEAoIdmFyX25hbWUYASABKAkSEwoLdmFy",
-          "X21lc3NhZ2UYAiABKAkSFwoPdmFyX21lc3NhZ2VfaW50GAMgASgFEhAKCHZh",
-          "cl90aW1lGAQgASgJItQBCgpDYW1lcmFJbmZvEhgKEHZhcl9tYWNoaW5lX25h",
-          "bWUYASABKAkSFgoOdmFyX21hY2hpbmVfaWQYAiABKAkSFQoNdmFyX3BsYXll",
-          "cl9pZBgDIAEoAxIOCgZ2YXJfaXAYBCABKAkSFwoLdmFyX2JhdHRlcnkYBSAB",
-          "KAU6Ai0xEhwKDXZhcl9pc19zaGFyZWQYBiABKAg6BWZhbHNlEh0KD3Zhcl9j",
-          "YW5fY29udHJvbBgHIAEoCDoEdHJ1ZRIXCg92YXJfb3duZXJfZW1haWwYCCAB",
-          "KAkiegoPQ2FtZXJhU2hhcmVJbmZvEhYKDnZhcl9tYWNoaW5lX2lkGAEgASgJ",
-          "EhcKD3Zhcl9ndWVzdF9lbWFpbBgCIAEoCRIeCg92YXJfY2FuX2NvbnRyb2wY",
-          "AyABKAg6BWZhbHNlEhYKDnZhcl9jcmVhdGVkX2F0GAQgASgDIlMKCUFWX1NB",
-          "TVBMRRIQCgh2YXJfa2luZBgBIAEoBRIPCgd2YXJfcHRzGAIgASgDEhEKCXZh",
-          "cl9mbGFncxgDIAEoBRIQCgh2YXJfZGF0YRgEIAEoDEICSAE="));
+          "BSABKAkitgEKC1Jvb21NZXNzYWdlEhAKCHZhcl9uYW1lGAEgASgJEhMKC3Zh",
+          "cl9tZXNzYWdlGAIgASgJEhcKD3Zhcl9tZXNzYWdlX2ludBgDIAEoBRIQCgh2",
+          "YXJfdGltZRgEIAEoCRIZChFpbWFnZV9qcGVnX2Jhc2U2NBgFIAEoCRITCgtw",
+          "aWN0dXJlX3VyaRgGIAEoCRITCgtwaG90b3NfanBlZxgHIAMoDBIQCgh2aWRl",
+          "b19pZBgIIAEoCSLUAQoKQ2FtZXJhSW5mbxIYChB2YXJfbWFjaGluZV9uYW1l",
+          "GAEgASgJEhYKDnZhcl9tYWNoaW5lX2lkGAIgASgJEhUKDXZhcl9wbGF5ZXJf",
+          "aWQYAyABKAMSDgoGdmFyX2lwGAQgASgJEhcKC3Zhcl9iYXR0ZXJ5GAUgASgF",
+          "OgItMRIcCg12YXJfaXNfc2hhcmVkGAYgASgIOgVmYWxzZRIdCg92YXJfY2Fu",
+          "X2NvbnRyb2wYByABKAg6BHRydWUSFwoPdmFyX293bmVyX2VtYWlsGAggASgJ",
+          "InoKD0NhbWVyYVNoYXJlSW5mbxIWCg52YXJfbWFjaGluZV9pZBgBIAEoCRIX",
+          "Cg92YXJfZ3Vlc3RfZW1haWwYAiABKAkSHgoPdmFyX2Nhbl9jb250cm9sGAMg",
+          "ASgIOgVmYWxzZRIWCg52YXJfY3JlYXRlZF9hdBgEIAEoAyJTCglBVl9TQU1Q",
+          "TEUSEAoIdmFyX2tpbmQYASABKAUSDwoHdmFyX3B0cxgCIAEoAxIRCgl2YXJf",
+          "ZmxhZ3MYAyABKAUSEAoIdmFyX2RhdGEYBCABKAxCAkgB"));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { },
         new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -52,7 +54,7 @@ public static partial class StructureReflection {
           new pbr::GeneratedClrTypeInfo(typeof(global::PrayInfo), global::PrayInfo.Parser, new[]{ "VarName", "VarMessage", "VarTime" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::NotifyInfo), global::NotifyInfo.Parser, new[]{ "VarId", "VarContent", "VarDate" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::MailInfo), global::MailInfo.Parser, new[]{ "VarId", "VarTitle", "VarContent", "VarDate", "VarName" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::RoomMessage), global::RoomMessage.Parser, new[]{ "VarName", "VarMessage", "VarMessageInt", "VarTime" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::RoomMessage), global::RoomMessage.Parser, new[]{ "VarName", "VarMessage", "VarMessageInt", "VarTime", "ImageJpegBase64", "PictureUri", "PhotosJpeg", "VideoId" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::CameraInfo), global::CameraInfo.Parser, new[]{ "VarMachineName", "VarMachineId", "VarPlayerId", "VarIp", "VarBattery", "VarIsShared", "VarCanControl", "VarOwnerEmail" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::CameraShareInfo), global::CameraShareInfo.Parser, new[]{ "VarMachineId", "VarGuestEmail", "VarCanControl", "VarCreatedAt" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::AV_SAMPLE), global::AV_SAMPLE.Parser, new[]{ "VarKind", "VarPts", "VarFlags", "VarData" }, null, null, null, null)
@@ -1373,6 +1375,10 @@ public sealed partial class RoomMessage : pb::IMessage<RoomMessage> {
     varMessage_ = other.varMessage_;
     varMessageInt_ = other.varMessageInt_;
     varTime_ = other.varTime_;
+    imageJpegBase64_ = other.imageJpegBase64_;
+    pictureUri_ = other.pictureUri_;
+    photosJpeg_ = other.photosJpeg_.Clone();
+    videoId_ = other.videoId_;
     _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
   }
 
@@ -1474,6 +1480,85 @@ public sealed partial class RoomMessage : pb::IMessage<RoomMessage> {
     varTime_ = null;
   }
 
+  /// <summary>Field number for the "image_jpeg_base64" field.</summary>
+  public const int ImageJpegBase64FieldNumber = 5;
+  private readonly static string ImageJpegBase64DefaultValue = "";
+
+  private string imageJpegBase64_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string ImageJpegBase64 {
+    get { return imageJpegBase64_ ?? ImageJpegBase64DefaultValue; }
+    set {
+      imageJpegBase64_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "image_jpeg_base64" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasImageJpegBase64 {
+    get { return imageJpegBase64_ != null; }
+  }
+  /// <summary>Clears the value of the "image_jpeg_base64" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearImageJpegBase64() {
+    imageJpegBase64_ = null;
+  }
+
+  /// <summary>Field number for the "picture_uri" field.</summary>
+  public const int PictureUriFieldNumber = 6;
+  private readonly static string PictureUriDefaultValue = "";
+
+  private string pictureUri_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string PictureUri {
+    get { return pictureUri_ ?? PictureUriDefaultValue; }
+    set {
+      pictureUri_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "picture_uri" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasPictureUri {
+    get { return pictureUri_ != null; }
+  }
+  /// <summary>Clears the value of the "picture_uri" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearPictureUri() {
+    pictureUri_ = null;
+  }
+
+  /// <summary>Field number for the "photos_jpeg" field.</summary>
+  public const int PhotosJpegFieldNumber = 7;
+  private static readonly pb::FieldCodec<pb::ByteString> _repeated_photosJpeg_codec
+      = pb::FieldCodec.ForBytes(58);
+  private readonly pbc::RepeatedField<pb::ByteString> photosJpeg_ = new pbc::RepeatedField<pb::ByteString>();
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public pbc::RepeatedField<pb::ByteString> PhotosJpeg {
+    get { return photosJpeg_; }
+  }
+
+  /// <summary>Field number for the "video_id" field.</summary>
+  public const int VideoIdFieldNumber = 8;
+  private readonly static string VideoIdDefaultValue = "";
+
+  private string videoId_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VideoId {
+    get { return videoId_ ?? VideoIdDefaultValue; }
+    set {
+      videoId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "video_id" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVideoId {
+    get { return videoId_ != null; }
+  }
+  /// <summary>Clears the value of the "video_id" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVideoId() {
+    videoId_ = null;
+  }
+
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public override bool Equals(object other) {
     return Equals(other as RoomMessage);
@@ -1491,6 +1576,10 @@ public sealed partial class RoomMessage : pb::IMessage<RoomMessage> {
     if (VarMessage != other.VarMessage) return false;
     if (VarMessageInt != other.VarMessageInt) return false;
     if (VarTime != other.VarTime) return false;
+    if (ImageJpegBase64 != other.ImageJpegBase64) return false;
+    if (PictureUri != other.PictureUri) return false;
+    if(!photosJpeg_.Equals(other.photosJpeg_)) return false;
+    if (VideoId != other.VideoId) return false;
     return Equals(_unknownFields, other._unknownFields);
   }
 
@@ -1501,6 +1590,10 @@ public sealed partial class RoomMessage : pb::IMessage<RoomMessage> {
     if (HasVarMessage) hash ^= VarMessage.GetHashCode();
     if (HasVarMessageInt) hash ^= VarMessageInt.GetHashCode();
     if (HasVarTime) hash ^= VarTime.GetHashCode();
+    if (HasImageJpegBase64) hash ^= ImageJpegBase64.GetHashCode();
+    if (HasPictureUri) hash ^= PictureUri.GetHashCode();
+    hash ^= photosJpeg_.GetHashCode();
+    if (HasVideoId) hash ^= VideoId.GetHashCode();
     if (_unknownFields != null) {
       hash ^= _unknownFields.GetHashCode();
     }
@@ -1530,6 +1623,19 @@ public sealed partial class RoomMessage : pb::IMessage<RoomMessage> {
       output.WriteRawTag(34);
       output.WriteString(VarTime);
     }
+    if (HasImageJpegBase64) {
+      output.WriteRawTag(42);
+      output.WriteString(ImageJpegBase64);
+    }
+    if (HasPictureUri) {
+      output.WriteRawTag(50);
+      output.WriteString(PictureUri);
+    }
+    photosJpeg_.WriteTo(output, _repeated_photosJpeg_codec);
+    if (HasVideoId) {
+      output.WriteRawTag(66);
+      output.WriteString(VideoId);
+    }
     if (_unknownFields != null) {
       _unknownFields.WriteTo(output);
     }
@@ -1549,6 +1655,16 @@ public sealed partial class RoomMessage : pb::IMessage<RoomMessage> {
     }
     if (HasVarTime) {
       size += 1 + pb::CodedOutputStream.ComputeStringSize(VarTime);
+    }
+    if (HasImageJpegBase64) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(ImageJpegBase64);
+    }
+    if (HasPictureUri) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(PictureUri);
+    }
+    size += photosJpeg_.CalculateSize(_repeated_photosJpeg_codec);
+    if (HasVideoId) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VideoId);
     }
     if (_unknownFields != null) {
       size += _unknownFields.CalculateSize();
@@ -1572,6 +1688,16 @@ public sealed partial class RoomMessage : pb::IMessage<RoomMessage> {
     }
     if (other.HasVarTime) {
       VarTime = other.VarTime;
+    }
+    if (other.HasImageJpegBase64) {
+      ImageJpegBase64 = other.ImageJpegBase64;
+    }
+    if (other.HasPictureUri) {
+      PictureUri = other.PictureUri;
+    }
+    photosJpeg_.Add(other.photosJpeg_);
+    if (other.HasVideoId) {
+      VideoId = other.VideoId;
     }
     _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
   }
@@ -1598,6 +1724,22 @@ public sealed partial class RoomMessage : pb::IMessage<RoomMessage> {
         }
         case 34: {
           VarTime = input.ReadString();
+          break;
+        }
+        case 42: {
+          ImageJpegBase64 = input.ReadString();
+          break;
+        }
+        case 50: {
+          PictureUri = input.ReadString();
+          break;
+        }
+        case 58: {
+          photosJpeg_.AddEntriesFrom(input, _repeated_photosJpeg_codec);
+          break;
+        }
+        case 66: {
+          VideoId = input.ReadString();
           break;
         }
       }

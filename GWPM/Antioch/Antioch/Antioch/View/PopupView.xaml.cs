@@ -13,11 +13,12 @@ namespace Antioch.View
 	public partial class PopupView : ContentView
 	{
 		ContentView _prevWindow;
-		public PopupView (ContentView prevWindow,string Content)
+		public PopupView (ContentView prevWindow, string content, string date)
 		{
 			InitializeComponent ();
 
-			TextEditor.Text = Content;
+			TextEditor.Text = content;
+            DateLabel.Text = date;
 			_prevWindow = prevWindow;
 		}
 

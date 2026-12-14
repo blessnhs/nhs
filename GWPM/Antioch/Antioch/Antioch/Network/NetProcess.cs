@@ -5,6 +5,7 @@ using System.Text;
 using System.Net;
 using System.Threading;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using Microsoft.Maui.Controls;
 using System.Linq;
 using Antioch.View;
@@ -21,15 +22,15 @@ namespace Antioch
         public const int ServerUdpPort = ServerPort + 1;
         public static string ServerIp => (client.socket?.RemoteEndPoint as IPEndPoint)?.Address.ToString();
 
-        private sealed record GoogleLogin(string Subject, string Token, long Expires);
+        private sealed record GoogleLogin(string Subject, string Token, long Expires, string PictureUri);
         private static GoogleLogin googleLogin;
         private static GoogleLogin sentGoogleLogin;
         private static System.Net.Sockets.Socket loginSocket;
         private static System.Net.Sockets.Socket readySocket;
         private static long handshakeDeadline;
 
-        public static void QueueGoogleLogin(string subject, string token, long expires) =>
-            Volatile.Write(ref googleLogin, new GoogleLogin(subject, token, expires));
+        public static void QueueGoogleLogin(string subject, string token, long expires, string pictureUri) =>
+            Volatile.Write(ref googleLogin, new GoogleLogin(subject, token, expires, pictureUri));
 
         private static void TrySendGoogleLogin()
         {
@@ -42,7 +43,7 @@ namespace Antioch
             {
                 if (Interlocked.CompareExchange(ref googleLogin, null, login) == login)
                     MainThread.BeginInvokeOnMainThread(() =>
-                        ((MainPage)Application.Current.Windows[0].Page).setting.UpdateLoginState("Google sign-in expired."));
+                        ((MainPage)Application.Current.Windows[0].Page).setting.UpdateLoginState("로그인 요청이 만료됐습니다. 다시 시도해 주세요."));
                 return;
             }
 
@@ -135,8 +136,6 @@ namespace Antioch
 
                 SendAlaram();
 
-                SendPrayList();
-
                 SendRoomList();
 
                 notice_time = DateTime.Now.AddSeconds(10);
@@ -203,13 +202,15 @@ namespace Antioch
                                 if (res.VarCode == ErrorCode.Success)
                                 {
 
+                                    User.PlayerId = res.HasVarPlayerId ? res.VarPlayerId : null;
                                     User.LoginSuccess = true;
                                     User.IsPremium = res.VarIsPremium;
                                     User.CacheData.UserName = res.VarName;
+                                    User.ProfilePictureUri = sentGoogleLogin?.PictureUri;
 
                                     Device.BeginInvokeOnMainThread(() =>
                                     {
-                                        mainpage.setting.UpdateLoginState("(Success)");
+                                        mainpage.setting.UpdateLoginState(null);
 
                                         var page = mainpage.CurrentView();
                                         var settingview = page as SettingView;
@@ -225,12 +226,13 @@ namespace Antioch
                                 {
                                     Device.BeginInvokeOnMainThread(() =>
                                     {
-                                        mainpage.setting.UpdateLoginState("HUB rejected the Google sign-in.");
+                                        mainpage.setting.UpdateLoginState("HUB에서 Google 로그인을 승인하지 않았습니다.");
                                     });
 
                                     loginSocket = null;
                                     Interlocked.CompareExchange(ref googleLogin, null, sentGoogleLogin);
                                     sentGoogleLogin = null;
+                                    User.PlayerId = null;
                                     User.LoginSuccess = false;
                                 }
                             }
@@ -276,22 +278,6 @@ namespace Antioch
                                     var mainpage = (MainPage)Application.Current.MainPage;
 
                                     mainpage.mail.LoadList(res);
-                                });
-                            }
-                            break;
-                        case (int)PROTOCOL.IdPktPrayMessageRes:
-                            {
-
-                                PRAY_MESSAGE_RES res = new PRAY_MESSAGE_RES();
-                                res = PRAY_MESSAGE_RES.Parser.ParseFrom(data.Data);
-
-                                Device.BeginInvokeOnMainThread(() =>
-                                {
-                                    var mainpage = (MainPage)Application.Current.MainPage;
-
-                                    PrayView prayview = mainpage.lobby.praypage as PrayView;
-
-                                    prayview?.LoadPrayList(res);
                                 });
                             }
                             break;
@@ -359,7 +345,7 @@ namespace Antioch
 
                                                 foreach (var msg in res.VarMessages)
                                                 {
-                                                   chatview.ReceiveMessage(msg.VarMessage, msg.VarName, msg.VarTime);
+                                                   chatview.ReceiveMessage(msg);
                                                 }
 
                                                 chatview.ScrollEnd();
@@ -382,6 +368,8 @@ namespace Antioch
                             {
                                 ROOM_PASS_THROUGH_RES res = new ROOM_PASS_THROUGH_RES();
                                 res = ROOM_PASS_THROUGH_RES.Parser.ParseFrom(data.Data);
+                                if (RoomChatMedia.ReceiveVideoChunk(res))
+                                    break;
                                 Device.BeginInvokeOnMainThread(() =>
                                 {
                                     var mainpage = (MainPage)Application.Current.MainPage;
@@ -393,9 +381,17 @@ namespace Antioch
                                     if (outivew == null)
                                         return;
 
+                                    if (res.VarCode != ErrorCode.Success)
+                                    {
+                                        outivew.ReceiveMessage(string.IsNullOrEmpty(res.VideoId)
+                                            ? "첨부 파일을 전송하지 못했습니다."
+                                            : "동영상을 전송하지 못했습니다.", null, Message.type.Info);
+                                        return;
+                                    }
+
                                     foreach (var msg in res.VarMessages)
                                     {
-                                        outivew.ReceiveMessage(msg.VarMessage, msg.VarName, msg.VarTime);
+                                        outivew.ReceiveMessage(msg);
                                     }
 
                                     outivew.ScrollEnd();
@@ -404,36 +400,35 @@ namespace Antioch
                             break;
                         case (int)PROTOCOL.IdPktLeaveRoomRes:
                             {
-                                LEAVE_ROOM_RES res = new LEAVE_ROOM_RES();
-                                res = LEAVE_ROOM_RES.Parser.ParseFrom(data.Data);
-
-                                var mainpage = (MainPage)Application.Current.MainPage;
+                                var res = LEAVE_ROOM_RES.Parser.ParseFrom(data.Data);
+                                if (res.VarCode != ErrorCode.Success || !res.HasVarIndex)
+                                    break;
 
                                 Device.BeginInvokeOnMainThread(() =>
                                 {
+                                    var mainpage = (MainPage)Application.Current.MainPage;
+                                    var lobby = mainpage.lobby;
+                                    lobby.chatpage.TryGetValue(res.VarRoomNumber, out var chat);
 
-                                    MainChatView outivew;
-
-                                    mainpage.lobby.chatpage.TryGetValue(res.VarRoomNumber, out outivew);
-                                    if (outivew == null)
-                                        return;
-
-                                    outivew.UserList.Remove(res.VarName);
-
-                                    if (res.VarName == User.CacheData.UserName)
+                                    if (User.PlayerId == res.VarIndex)
                                     {
                                         User.RoomIdList.Remove(res.VarRoomNumber);
+                                        lobby.chatpage.Remove(res.VarRoomNumber);
 
-                                        mainpage.lobby.chatpage.Remove(res.VarRoomNumber);
-
-                                        mainpage.lobby.LoadRoomPageView();
+                                        if (User.CurrentChatViewNumber == res.VarRoomNumber)
+                                        {
+                                            User.CurrentChatViewNumber = 0;
+#if ANDROID
+                                            RoomCallPage.CloseActiveCall();
+#endif
+                                            if (chat != null && ReferenceEquals(mainpage.CurrentView(), chat))
+                                                lobby.LoadRoomPageView();
+                                        }
                                     }
-                                    else
+                                    else if (User.PlayerId.HasValue && chat != null)
                                     {
-                                        MainChatView chatpage = outivew as MainChatView;
-                                        chatpage.ReceiveMessage(res.VarName + " leaved.",
-                                               res.VarName, Message.type.Info);
-
+                                        chat.RemoveParticipant(res.VarIndex, res.VarName);
+                                        chat.ReceiveMessage($"{res.VarName}님이 나갔습니다.", res.VarName, Message.type.Info);
                                     }
                                 });
                             }
@@ -466,12 +461,12 @@ namespace Antioch
                                     if (outivew == null)
                                         return;
 
-                                    outivew.UserList.Add(res.VarRoomUser.VarName);
+                                    outivew.UpdateParticipant(res.VarRoomUser);
 
                                     if (res.VarType == 1)
                                     {
                                         if (res.VarRoomUser.VarName != User.CacheData.UserName)
-                                            outivew.ReceiveMessage(res.VarRoomUser.VarName + " entered.",
+                                            outivew.ReceiveMessage($"{res.VarRoomUser.VarName}님이 들어왔습니다.",
                                             res.VarRoomUser.VarName, Message.type.Info);
                                     }
 
@@ -518,40 +513,6 @@ namespace Antioch
                 data.WriteTo(stream);
 
                 client.WritePacket((int)PROTOCOL.IdPktRoomListReq, stream.ToArray(), stream.ToArray().Length);
-            }
-        }
-
-        static public void SendMakePray(string Content)
-        {
-            if (client == null || client.socket == null || client.socket.Connected == false)
-                return;
-
-            PRAY_MESSAGE_REG_REQ person = new PRAY_MESSAGE_REG_REQ
-            {
-                VarMessage = Content,
-            };
-            using (MemoryStream stream = new MemoryStream())
-            {
-                person.WriteTo(stream);
-
-                client.WritePacket((int)PROTOCOL.IdPktPrayMessageRegReq, stream.ToArray(), stream.ToArray().Length);
-            }
-        }
-
-        static public void SendPrayList()
-        {
-            if (client == null || client.socket == null || client.socket.Connected == false)
-                return;
-
-            var data = new PRAY_MESSAGE_REQ
-            {
-
-            };
-            using (MemoryStream stream = new MemoryStream())
-            {
-                data.WriteTo(stream);
-
-                client.WritePacket((int)PROTOCOL.IdPktPrayMessageReq, stream.ToArray(), stream.ToArray().Length);
             }
         }
 
@@ -658,30 +619,56 @@ namespace Antioch
             }
         }
 
-        static public void SendRoomMessage(string msg)
+        public static bool SendRoomMessage(string text, IReadOnlyList<byte[]> photos = null, int? room = null)
         {
-            if (client == null || client.socket == null || client.socket.Connected == false)
-                return;
-
-            // var bytearray = System.Text.Encoding.GetEncoding(949).GetBytes(msg);
-
-            // var bytearray = System.Text.Encoding.UTF8.GetBytes(msg);
-
-            ROOM_PASS_THROUGH_REQ message = new ROOM_PASS_THROUGH_REQ
-            {
-                VarMessage = msg,
-                VarMessageInt = 0,
-                VarRoomNumber = User.CurrentChatViewNumber,
-                VarTime = DateTime.Now.ToString("MM/dd/yyyy H:mm")
-            };
-
-            using (MemoryStream stream = new MemoryStream())
-            {
-                message.WriteTo(stream);
-
-                client.WritePacket((int)PROTOCOL.IdPktRoomPassThroughReq, stream.ToArray(), stream.ToArray().Length);
-            }
+            var message = NewRoomMessage(room ?? User.CurrentChatViewNumber, text);
+            if (photos != null)
+                foreach (var photo in photos)
+                    message.PhotosJpeg.Add(ByteString.CopyFrom(photo));
+            return WriteRoomMessage(message, allowCompression: photos == null);
         }
+
+        public static bool SendRoomVideo(int room, string id, byte[] video)
+        {
+            for (int offset = 0; offset < video.Length; offset += RoomChatMedia.VideoChunkBytes)
+            {
+                var message = NewRoomMessage(room, "[동영상]");
+                message.VideoId = id;
+                message.VideoOffset = (uint)offset;
+                message.VideoTotal = (uint)video.Length;
+                int size = Math.Min(RoomChatMedia.VideoChunkBytes, video.Length - offset);
+                message.VideoChunk = ByteString.CopyFrom(video, offset, size);
+                if (!WriteRoomMessage(message, allowCompression: false))
+                    return false;
+            }
+            return true;
+        }
+
+        public static bool FetchRoomVideo(int room, string id)
+        {
+            var message = NewRoomMessage(room, "");
+            message.VideoId = id;
+            message.FetchVideo = true;
+            return WriteRoomMessage(message, allowCompression: false);
+        }
+
+        private static ROOM_PASS_THROUGH_REQ NewRoomMessage(int room, string text) => new()
+        {
+            VarMessage = text,
+            VarMessageInt = 0,
+            VarRoomNumber = room,
+            VarTime = DateTime.Now.ToString("MM/dd/yyyy H:mm")
+        };
+
+        private static bool WriteRoomMessage(ROOM_PASS_THROUGH_REQ message, bool allowCompression)
+        {
+            if (message.VarRoomNumber <= 0 || client?.socket?.Connected != true)
+                return false;
+            var payload = message.ToByteArray();
+            return client.WritePacket((int)PROTOCOL.IdPktRoomPassThroughReq, payload, payload.Length, allowCompression);
+        }
+
+
     }
 }
 

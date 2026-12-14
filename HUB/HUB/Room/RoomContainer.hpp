@@ -1,4 +1,4 @@
-﻿
+
 template<template<class T> class CreationPolicy> bool RoomContainer<CreationPolicy>::Add(ROOM_PTR &pObj, PLAYER_PTR player)
 {
 	WriteLockGuard lock(m_RoomMapLock);
@@ -183,7 +183,7 @@ template<template<class T> class CreationPolicy> void RoomContainer<CreationPoli
 			res.set_var_index(pPlayer->GetId());
 			res.set_var_code(Success);
 			res.set_var_room_number(RoomPtr->GetId());
-			res.mutable_var_name()->assign(pPlayer->m_Account.GetName());
+			res.set_var_name(pPlayer->GetName());
 
 			RoomPtr->SendToAll(res);
 

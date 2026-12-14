@@ -1,73 +1,91 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             x:Class="Antioch.View.NoticeView">
-    <StackLayout Orientation="Vertical" Spacing="10" Padding="20,20,20,20">
-        <ScrollView>
-            <Grid x:Name="main_grid">
-                <Grid.RowDefinitions BackgroundColor="White">
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-
-                <Frame BorderColor="Gray" Grid.Row="0" Grid.Column="0">
-                    <StackLayout  BackgroundColor="White" Padding="3,3,3,3">
-                        <Label x:Name="share_labal" Text=" Share " HorizontalTextAlignment="Center" VerticalTextAlignment="Center"  TextColor="Black" />
-                    </StackLayout>
-                </Frame>
-
-                <Frame BorderColor="Gray" Grid.Row="0" Grid.Column="1">
-                    <StackLayout  BackgroundColor="White"  >
-                        <Label x:Name="label_jubo" Text=" Bulletin" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" TextColor="Black" Padding="3,3,3,3"/>
-                    </StackLayout>
-                </Frame>
-
-                <Frame BorderColor="Gray" Grid.Row="1" Grid.Column="0" VerticalOptions="Start" Grid.ColumnSpan="2">
-                    <StackLayout BackgroundColor= "White" Padding="3,3,3,3">
-                        <Label  Text=" Week Time Table " HorizontalTextAlignment="Center" VerticalTextAlignment="Center" TextColor="Black"/>
-                        <Frame BorderColor="Black"  Padding="3,3,3,3" >
-                            <Label x:Name="label_mon" Text=" Mon " HorizontalTextAlignment="Center" TextColor="Black" VerticalTextAlignment="Center"/>
-                        </Frame>
-                        <Frame BorderColor="Black"  Padding="3,3,3,3">
-                            <Label x:Name="label_tue" Text=" Thu " HorizontalTextAlignment="Center"  TextColor="Black" VerticalTextAlignment="Center"/>
-                        </Frame>
-                        <Frame BorderColor="Black" Padding="3,3,3,3">
-                            <Label x:Name="label_wed" Text=" Wed " HorizontalTextAlignment="Center"  TextColor="Black" VerticalTextAlignment="Center"/>
-                        </Frame>
-                        <Frame BorderColor="Black" Padding="3,3,3,3">
-                            <Label x:Name="label_thu" Text=" Thur " HorizontalTextAlignment="Center"  TextColor="Black" VerticalTextAlignment="Center"/>
-                        </Frame>
-                        <Frame BorderColor="Black" Padding="3,3,3,3">
-                            <Label x:Name="label_fri" Text=" Fri " HorizontalTextAlignment="Center"  TextColor="Black" VerticalTextAlignment="Center"/>
-                        </Frame>
-                        <Frame BorderColor="Black" Padding="3,3,3,3">
-                            <Label x:Name="label_sat" Text=" Sat " HorizontalTextAlignment="Center"  TextColor="Black" VerticalTextAlignment="Center"/>
-                        </Frame>
-                        <Frame BorderColor="Black" Padding="3,3,3,3">
-                            <Label x:Name="label_sun" Text=" Sun " HorizontalTextAlignment="Center"  TextColor="Black" VerticalTextAlignment="Center"/>
-                        </Frame>
-                    </StackLayout>
-                </Frame>
-
-                <Frame BorderColor="Gray"  CornerRadius="5"  Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2">
-                    <StackLayout BackgroundColor="White" Padding="3,3,3,3">
-                        <Label x:Name="notify" Text="Sub Notice" HorizontalTextAlignment="Start" VerticalTextAlignment="Center" TextColor="Black"/>
-                    </StackLayout>
-                </Frame>
-
-                <Frame BorderColor="Gray"  CornerRadius="5"  Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2">
-                    <StackLayout BackgroundColor="White" Padding="3,3,3,3">
-                        <Label x:Name="worship" Text="worship commissioner" HorizontalTextAlignment="Start" VerticalTextAlignment="Center" TextColor="Black"/>
-                    </StackLayout>
-                </Frame>
-
+             x:Class="Antioch.View.NoticeView" BackgroundColor="#F6F4EF">
+    <ContentView.Resources>
+        <Style x:Key="NoticeCard" TargetType="Border">
+            <Setter Property="BackgroundColor" Value="White"/>
+            <Setter Property="Stroke" Value="#DCE5ED"/>
+            <Setter Property="StrokeShape" Value="RoundRectangle 16"/>
+            <Setter Property="Padding" Value="14"/>
+        </Style>
+        <Style x:Key="WeekDay" TargetType="Label">
+            <Setter Property="FontAttributes" Value="Bold"/>
+            <Setter Property="TextColor" Value="#14263B"/>
+            <Setter Property="VerticalOptions" Value="Center"/>
+            <Setter Property="HorizontalTextAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="WeekReading" TargetType="Label">
+            <Setter Property="TextColor" Value="#536679"/>
+            <Setter Property="VerticalOptions" Value="Center"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="LineBreakMode" Value="WordWrap"/>
+        </Style>
+    </ContentView.Resources>
+    <ScrollView>
+        <VerticalStackLayout Padding="16,14,16,24" Spacing="12" MaximumWidthRequest="680">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <Label Text="공지" TextColor="#14263B" FontSize="24" FontAttributes="Bold" VerticalOptions="Center"/>
+                <Button Grid.Column="1" x:Name="ShareButton" Text="일정 공유" Clicked="ShareSchedule"
+                        BackgroundColor="#14263B" TextColor="#FFDC86" FontAttributes="Bold"
+                        CornerRadius="12" MinimumHeightRequest="44" Padding="12,0"/>
             </Grid>
-        </ScrollView>
-    </StackLayout>
+            <Border Style="{StaticResource NoticeCard}">
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="주간 성경 읽기" TextColor="#14263B" FontSize="17" FontAttributes="Bold" Margin="0,0,0,4"/>
+                    <Grid x:Name="day_mon" ColumnDefinitions="34,*" ColumnSpacing="8"
+                          BackgroundColor="#F6F8FA" Padding="6,7">
+                        <Label Text="월" Style="{StaticResource WeekDay}"/>
+                        <Label x:Name="label_mon" Grid.Column="1" Style="{StaticResource WeekReading}"/>
+                    </Grid>
+                    <Grid x:Name="day_tue" ColumnDefinitions="34,*" ColumnSpacing="8"
+                          BackgroundColor="#F6F8FA" Padding="6,7">
+                        <Label Text="화" Style="{StaticResource WeekDay}"/>
+                        <Label x:Name="label_tue" Grid.Column="1" Style="{StaticResource WeekReading}"/>
+                    </Grid>
+                    <Grid x:Name="day_wed" ColumnDefinitions="34,*" ColumnSpacing="8"
+                          BackgroundColor="#F6F8FA" Padding="6,7">
+                        <Label Text="수" Style="{StaticResource WeekDay}"/>
+                        <Label x:Name="label_wed" Grid.Column="1" Style="{StaticResource WeekReading}"/>
+                    </Grid>
+                    <Grid x:Name="day_thu" ColumnDefinitions="34,*" ColumnSpacing="8"
+                          BackgroundColor="#F6F8FA" Padding="6,7">
+                        <Label Text="목" Style="{StaticResource WeekDay}"/>
+                        <Label x:Name="label_thu" Grid.Column="1" Style="{StaticResource WeekReading}"/>
+                    </Grid>
+                    <Grid x:Name="day_fri" ColumnDefinitions="34,*" ColumnSpacing="8"
+                          BackgroundColor="#F6F8FA" Padding="6,7">
+                        <Label Text="금" Style="{StaticResource WeekDay}"/>
+                        <Label x:Name="label_fri" Grid.Column="1" Style="{StaticResource WeekReading}"/>
+                    </Grid>
+                    <Grid x:Name="day_sat" ColumnDefinitions="34,*" ColumnSpacing="8"
+                          BackgroundColor="#F6F8FA" Padding="6,7">
+                        <Label Text="토" Style="{StaticResource WeekDay}"/>
+                        <Label x:Name="label_sat" Grid.Column="1" Style="{StaticResource WeekReading}"/>
+                    </Grid>
+                    <Grid x:Name="day_sun" ColumnDefinitions="34,*" ColumnSpacing="8"
+                          BackgroundColor="#F6F8FA" Padding="6,7">
+                        <Label Text="일" Style="{StaticResource WeekDay}"/>
+                        <Label x:Name="label_sun" Grid.Column="1" Style="{StaticResource WeekReading}"/>
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+            <Border x:Name="NoticeCard" Style="{StaticResource NoticeCard}" IsVisible="False">
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="안내" TextColor="#14263B" FontAttributes="Bold"/>
+                    <Label x:Name="notify" TextColor="#344A60" LineBreakMode="WordWrap"/>
+                </VerticalStackLayout>
+            </Border>
+            <Border x:Name="WorshipCard" Style="{StaticResource NoticeCard}" IsVisible="False">
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="예배 안내" TextColor="#14263B" FontAttributes="Bold"/>
+                    <Label x:Name="worship" TextColor="#344A60" LineBreakMode="WordWrap"/>
+                </VerticalStackLayout>
+            </Border>
+            <VerticalStackLayout x:Name="MarkedVerses" Spacing="8" IsVisible="False">
+                <Label Text="표시한 말씀" TextColor="#14263B" FontSize="17" FontAttributes="Bold"/>
+                <VerticalStackLayout x:Name="MarkedVerseCards" Spacing="8"/>
+            </VerticalStackLayout>
+        </VerticalStackLayout>
+    </ScrollView>
 </ContentView>

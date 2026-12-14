@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <list>
 #include <string>
@@ -6,6 +6,12 @@
 #include <vector>
 
 using namespace std;
+
+struct RoomChatRecord
+{
+	std::string name, time, text, videoId;
+	std::vector<std::string> photos;
+};
 
 /**
  * @brief MongoDB 커넥션 풀을 통해 계정, 동시접속, 방, 채팅, 카메라, 구매 및 콘텐츠 데이터를 처리하는 클래스입니다.
@@ -394,7 +400,9 @@ public:
 	 * @param time 메시지 작성 시각 문자열.
 	 * @return 저장 성공 시 0, 삽입 실패 또는 예외 발생 시 -1을 반환합니다.
 	 */
-	int AddRoomMessage(int room_id, INT64 user_id, const std::string& user_name, const std::string& msg, const std::string& time);
+	int AddRoomMessage(int room_id, INT64 user_id, const std::string& user_name, const std::string& msg, const std::string& time,
+		const std::vector<std::string>& photos = {}, const std::string& videoId = {}, const std::string& video = {});
+	std::string LoadRoomVideo(int roomId, const std::string& videoId);
 
 	/**
 	 * @brief ROOM_MSG 컬렉션에서 최신순으로 방 채팅 메시지 목록을 조회합니다.
@@ -404,7 +412,7 @@ public:
 	 * @return (사용자 ID, 작성자 이름, 방 ID, 시각 문자열, 메시지 본문) 튜플 목록. 예외 발생 시 빈 목록을 반환합니다.
 	 * @note 현재 구현에서는 room_id 필터를 적용하지 않고 ROOM_MSG 전체에서 Time 내림차순으로 최대 count건을 조회합니다.
 	 */
-	std::list<tuple<__int64, string, int, string, string>> LoadRoomMessage(int room_id, int count = 100);
+	std::list<RoomChatRecord> LoadRoomMessage(int room_id, int count = 100);
 
 	/**
 	 * @brief ROOMS 컬렉션에 저장된 방 목록을 조회합니다.

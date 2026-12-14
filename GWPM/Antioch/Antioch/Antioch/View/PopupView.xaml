@@ -1,26 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             x:Class="Antioch.View.PopupView">
-  <ContentView.Content>
-                <Grid>
-                    <Grid.RowDefinitions BackgroundColor="White">
-                        <RowDefinition Height="9*" />
-                        <RowDefinition Height="1*" />
-                    </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="10*" />
-                    </Grid.ColumnDefinitions>
-
-                    <Frame BorderColor="Gray" Grid.Row="0" Grid.Column="0" BackgroundColor="Beige">
-                        <Label x:Name="TextEditor" Text="" TextColor="Black" LineBreakMode="WordWrap"/>
-                    </Frame>
-
-                    <Frame BorderColor="Gray" Grid.Row="1" Grid.Column="0">
-                             <Button  x:Name="closebutton" Text="닫기" Clicked="OnCloseButtonClicked" Style="{StaticResource buttonStyle2}" />
-                    </Frame>
-
-                </Grid>
-
-    </ContentView.Content>
+             x:Class="Antioch.View.PopupView" BackgroundColor="#F6F4EF">
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12" Padding="16">
+        <Label Text="알림 상세" FontSize="24" FontAttributes="Bold" TextColor="#14263B"/>
+        <ScrollView Grid.Row="1">
+            <Border Stroke="#DCE5ED" StrokeShape="RoundRectangle 16" BackgroundColor="White" Padding="16">
+                <VerticalStackLayout Spacing="12">
+                    <Label x:Name="DateLabel" FontSize="12" TextColor="#536679"/>
+                    <Label x:Name="TextEditor" FontSize="16" LineHeight="1.25" TextColor="#14263B" LineBreakMode="WordWrap"/>
+                </VerticalStackLayout>
+            </Border>
+        </ScrollView>
+        <Button Grid.Row="2" Text="목록으로" Clicked="OnCloseButtonClicked"
+                BackgroundColor="#14263B" TextColor="White" CornerRadius="12" MinimumHeightRequest="44"/>
+    </Grid>
 </ContentView>

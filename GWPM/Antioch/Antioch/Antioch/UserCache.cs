@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -11,6 +11,9 @@ namespace Antioch
         static public UserCacheData CacheData = new UserCacheData();
 
         static public bool LoginSuccess = false;
+        public static long? PlayerId;
+        public static string ProfilePictureUri;
+        public static bool IsPremium;
 
         static public HashSet<int> RoomIdList = new HashSet<int>();
 

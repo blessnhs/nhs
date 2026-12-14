@@ -1,8 +1,12 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <ViewCell xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             x:Class="Antioch.View.Chat.CustomCells.SysInfoCell">
-  <ViewCell.View>
-       <Label TextColor="Black" Text="{Binding Text}"  />
-  </ViewCell.View>
+          xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+          x:Class="Antioch.View.Chat.CustomCells.SysInfoCell">
+    <Grid Padding="16,8">
+        <Border HorizontalOptions="Center" StrokeThickness="0" StrokeShape="RoundRectangle 12"
+                BackgroundColor="#E8EDF1" Padding="12,6">
+            <Label Text="{Binding Text}" FontSize="12" TextColor="#425264"
+                   HorizontalTextAlignment="Center"/>
+        </Border>
+    </Grid>
 </ViewCell>

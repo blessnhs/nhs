@@ -10,7 +10,7 @@ inline std::string trim_right ( const std::string & source , const std::string &
 CDBProcessCer::CDBProcessCer(void)
 {
 	m_IsOpen = false;
-	// [LOCKFIX] »ç¿ëÇÏÁö ¾Ê´ø m_CS Á¦°Å
+	// [LOCKFIX] ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½Ê´ï¿½ m_CS ï¿½ï¿½ï¿½ï¿½
 
 	m_DB = new MongoDB("Front");
 	
@@ -102,7 +102,7 @@ int CDBProcessCer::AddRoomMessage(int room_id, INT64 user_id, string user_name, 
 	return m_DB->AddRoomMessage(room_id, user_id, user_name, msg, time);
 }
 
-std::list<tuple<__int64, string, int, string, string>> CDBProcessCer::LoadRoomMessage(int room_id, int count)
+std::list<RoomChatRecord> CDBProcessCer::LoadRoomMessage(int room_id, int count)
 {
 	return m_DB->LoadRoomMessage(room_id, count);
 }

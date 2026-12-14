@@ -778,11 +778,25 @@ const ::PROTOBUF_NAMESPACE_ID::uint32 TableStruct_CLI_2eGS_2eproto::offsets[] PR
   PROTOBUF_FIELD_OFFSET(::ROOM_PASS_THROUGH_REQ, var_message_int_),
   PROTOBUF_FIELD_OFFSET(::ROOM_PASS_THROUGH_REQ, var_room_number_),
   PROTOBUF_FIELD_OFFSET(::ROOM_PASS_THROUGH_REQ, var_time_),
-  4,
+  PROTOBUF_FIELD_OFFSET(::ROOM_PASS_THROUGH_REQ, image_jpeg_base64_),
+  PROTOBUF_FIELD_OFFSET(::ROOM_PASS_THROUGH_REQ, photos_jpeg_),
+  PROTOBUF_FIELD_OFFSET(::ROOM_PASS_THROUGH_REQ, video_id_),
+  PROTOBUF_FIELD_OFFSET(::ROOM_PASS_THROUGH_REQ, video_chunk_),
+  PROTOBUF_FIELD_OFFSET(::ROOM_PASS_THROUGH_REQ, video_offset_),
+  PROTOBUF_FIELD_OFFSET(::ROOM_PASS_THROUGH_REQ, video_total_),
+  PROTOBUF_FIELD_OFFSET(::ROOM_PASS_THROUGH_REQ, fetch_video_),
+  10,
   0,
-  2,
-  3,
+  5,
+  6,
   1,
+  2,
+  ~0u,
+  3,
+  4,
+  7,
+  8,
+  9,
   PROTOBUF_FIELD_OFFSET(::NOTICE_REQ, _has_bits_),
   PROTOBUF_FIELD_OFFSET(::NOTICE_REQ, _internal_metadata_),
   ~0u,  // no _extensions_
@@ -1150,38 +1164,38 @@ static const ::PROTOBUF_NAMESPACE_ID::internal::MigrationSchema schemas[] PROTOB
   { 35, 42, sizeof(::ENTER_ROOM_REQ)},
   { 44, 52, sizeof(::LEAVE_ROOM_REQ)},
   { 55, 61, sizeof(::ROOM_LIST_REQ)},
-  { 62, 72, sizeof(::ROOM_PASS_THROUGH_REQ)},
-  { 77, 83, sizeof(::NOTICE_REQ)},
-  { 84, 91, sizeof(::STOP_STREAM_REQ)},
-  { 93, 103, sizeof(::CAMERA_WAKE_UP_REQ)},
-  { 108, 114, sizeof(::PRAY_MESSAGE_REQ)},
-  { 115, 122, sizeof(::PRAY_MESSAGE_REG_REQ)},
-  { 124, 131, sizeof(::QNA_REQ)},
-  { 133, 139, sizeof(::MAIL_LIST_REQ)},
-  { 140, 147, sizeof(::REG_REQ)},
-  { 149, 155, sizeof(::CLIENT_LOGOUT_REQ)},
-  { 156, 165, sizeof(::CAMERA_CONTROL_REQ)},
-  { 169, 178, sizeof(::MPEG2TS_MESSAGE_REQ)},
-  { 182, 190, sizeof(::REG_CAMERA_REQ)},
-  { 193, 199, sizeof(::CAMERA_LIST_REQ)},
-  { 200, 208, sizeof(::MACHINE_STATUS_REQ)},
-  { 211, 220, sizeof(::VERIFY_PURCHASE_REQ)},
-  { 224, 231, sizeof(::DEL_CAMERA_REQ)},
-  { 233, 247, sizeof(::RECONNECT_REQ)},
-  { 256, 266, sizeof(::CLIENT_ADDR_NTY)},
-  { 271, 278, sizeof(::DIRECT_HELLO_REQ)},
-  { 280, 291, sizeof(::AV_FRAME_REQ)},
-  { 297, 307, sizeof(::TALK_AUDIO_REQ)},
-  { 312, 321, sizeof(::REGISTER_PUSH_TOKEN_REQ)},
-  { 325, 336, sizeof(::CAMERA_ALERT_REQ)},
-  { 342, 348, sizeof(::DELETE_ACCOUNT_REQ)},
-  { 349, 357, sizeof(::RENAME_CAMERA_REQ)},
-  { 360, 369, sizeof(::SHARE_CAMERA_REQ)},
-  { 373, 381, sizeof(::UNSHARE_CAMERA_REQ)},
-  { 384, 391, sizeof(::SHARE_LIST_REQ)},
-  { 393, 401, sizeof(::ROOM_CALL_REQ)},
-  { 404, 416, sizeof(::ROOM_AV_REQ)},
-  { 423, 432, sizeof(::VIEWING_QUOTA_REQ)},
+  { 62, 79, sizeof(::ROOM_PASS_THROUGH_REQ)},
+  { 91, 97, sizeof(::NOTICE_REQ)},
+  { 98, 105, sizeof(::STOP_STREAM_REQ)},
+  { 107, 117, sizeof(::CAMERA_WAKE_UP_REQ)},
+  { 122, 128, sizeof(::PRAY_MESSAGE_REQ)},
+  { 129, 136, sizeof(::PRAY_MESSAGE_REG_REQ)},
+  { 138, 145, sizeof(::QNA_REQ)},
+  { 147, 153, sizeof(::MAIL_LIST_REQ)},
+  { 154, 161, sizeof(::REG_REQ)},
+  { 163, 169, sizeof(::CLIENT_LOGOUT_REQ)},
+  { 170, 179, sizeof(::CAMERA_CONTROL_REQ)},
+  { 183, 192, sizeof(::MPEG2TS_MESSAGE_REQ)},
+  { 196, 204, sizeof(::REG_CAMERA_REQ)},
+  { 207, 213, sizeof(::CAMERA_LIST_REQ)},
+  { 214, 222, sizeof(::MACHINE_STATUS_REQ)},
+  { 225, 234, sizeof(::VERIFY_PURCHASE_REQ)},
+  { 238, 245, sizeof(::DEL_CAMERA_REQ)},
+  { 247, 261, sizeof(::RECONNECT_REQ)},
+  { 270, 280, sizeof(::CLIENT_ADDR_NTY)},
+  { 285, 292, sizeof(::DIRECT_HELLO_REQ)},
+  { 294, 305, sizeof(::AV_FRAME_REQ)},
+  { 311, 321, sizeof(::TALK_AUDIO_REQ)},
+  { 326, 335, sizeof(::REGISTER_PUSH_TOKEN_REQ)},
+  { 339, 350, sizeof(::CAMERA_ALERT_REQ)},
+  { 356, 362, sizeof(::DELETE_ACCOUNT_REQ)},
+  { 363, 371, sizeof(::RENAME_CAMERA_REQ)},
+  { 374, 383, sizeof(::SHARE_CAMERA_REQ)},
+  { 387, 395, sizeof(::UNSHARE_CAMERA_REQ)},
+  { 398, 405, sizeof(::SHARE_LIST_REQ)},
+  { 407, 415, sizeof(::ROOM_CALL_REQ)},
+  { 418, 430, sizeof(::ROOM_AV_REQ)},
+  { 437, 446, sizeof(::VIEWING_QUOTA_REQ)},
 };
 
 static ::PROTOBUF_NAMESPACE_ID::Message const * const file_default_instances[] = {
@@ -1241,104 +1255,108 @@ const char descriptor_table_protodef_CLI_2eGS_2eproto[] PROTOBUF_SECTION_VARIABL
   "(\0162\t.PROTOCOL:\025ID_PKT_LEAVE_ROOM_REQ\022\016\n\006"
   "var_id\030\002 \002(\005\022\027\n\017var_room_number\030\003 \002(\005\"<\n"
   "\rROOM_LIST_REQ\022+\n\002id\030\001 \001(\0162\t.PROTOCOL:\024I"
-  "D_PKT_ROOM_LIST_REQ\"\245\001\n\025ROOM_PASS_THROUG"
+  "D_PKT_ROOM_LIST_REQ\"\274\002\n\025ROOM_PASS_THROUG"
   "H_REQ\0223\n\002id\030\001 \001(\0162\t.PROTOCOL:\034ID_PKT_ROO"
   "M_PASS_THROUGH_REQ\022\023\n\013var_message\030\002 \002(\t\022"
   "\027\n\017var_message_int\030\003 \002(\005\022\027\n\017var_room_num"
-  "ber\030\004 \002(\005\022\020\n\010var_time\030\005 \002(\t\"6\n\nNOTICE_RE"
-  "Q\022(\n\002id\030\001 \001(\0162\t.PROTOCOL:\021ID_PKT_NOTICE_"
-  "REQ\"Z\n\017STOP_STREAM_REQ\022-\n\002id\030\001 \001(\0162\t.PRO"
-  "TOCOL:\026ID_PKT_STOP_STREAM_REQ\022\030\n\020var_to_"
-  "player_id\030\002 \002(\003\"\243\001\n\022CAMERA_WAKE_UP_REQ\0220"
-  "\n\002id\030\001 \001(\0162\t.PROTOCOL:\031ID_PKT_CAMERA_WAK"
-  "E_UP_REQ\022\020\n\010var_type\030\002 \002(\005\022\027\n\017var_room_n"
-  "umber\030\003 \002(\005\022\030\n\020var_to_player_id\030\004 \002(\003\022\026\n"
-  "\016var_machine_id\030\005 \002(\t\"B\n\020PRAY_MESSAGE_RE"
-  "Q\022.\n\002id\030\001 \001(\0162\t.PROTOCOL:\027ID_PKT_PRAY_ME"
-  "SSAGE_REQ\"_\n\024PRAY_MESSAGE_REG_REQ\0222\n\002id\030"
-  "\001 \001(\0162\t.PROTOCOL:\033ID_PKT_PRAY_MESSAGE_RE"
-  "G_REQ\022\023\n\013var_message\030\002 \001(\t\"E\n\007QNA_REQ\022%\n"
-  "\002id\030\001 \001(\0162\t.PROTOCOL:\016ID_PKT_QNA_REQ\022\023\n\013"
-  "var_message\030\002 \001(\t\"<\n\rMAIL_LIST_REQ\022+\n\002id"
-  "\030\001 \001(\0162\t.PROTOCOL:\024ID_PKT_MAIL_LIST_REQ\""
-  "@\n\007REG_REQ\022%\n\002id\030\001 \001(\0162\t.PROTOCOL:\016ID_PK"
-  "T_REG_REQ\022\016\n\006var_id\030\002 \002(\005\"D\n\021CLIENT_LOGO"
-  "UT_REQ\022/\n\002id\030\001 \001(\0162\t.PROTOCOL:\030ID_PKT_CL"
-  "IENT_LOGOUT_REQ\"\233\001\n\022CAMERA_CONTROL_REQ\0220"
-  "\n\002id\030\001 \001(\0162\t.PROTOCOL:\031ID_PKT_CAMERA_CON"
-  "TROL_REQ\022$\n\010var_type\030\002 \002(\0162\022.CameraContr"
-  "olType\022\026\n\016var_machine_id\030\003 \002(\t\022\025\n\rvar_pl"
-  "ayer_id\030\004 \002(\003\"\210\001\n\023MPEG2TS_MESSAGE_REQ\0221\n"
-  "\002id\030\001 \001(\0162\t.PROTOCOL:\032ID_PKT_MPEG2TS_MES"
-  "SAGE_REQ\022\023\n\013var_message\030\002 \003(\014\022\027\n\017var_roo"
-  "m_number\030\003 \002(\005\022\020\n\010var_type\030\004 \002(\005\"l\n\016REG_"
-  "CAMERA_REQ\022,\n\002id\030\001 \001(\0162\t.PROTOCOL:\025ID_PK"
-  "T_REG_CAMERA_REQ\022\024\n\014var_cam_name\030\002 \002(\t\022\026"
-  "\n\016var_machine_id\030\003 \002(\t\"@\n\017CAMERA_LIST_RE"
-  "Q\022-\n\002id\030\001 \001(\0162\t.PROTOCOL:\026ID_PKT_CAMERA_"
-  "LIST_REQ\"u\n\022MACHINE_STATUS_REQ\0220\n\002id\030\001 \001"
-  "(\0162\t.PROTOCOL:\031ID_PKT_MACHINE_STATUS_REQ"
-  "\022\030\n\020var_to_player_id\030\005 \003(\003\022\023\n\013var_batter"
-  "y\030\004 \002(\005\"\216\001\n\023VERIFY_PURCHASE_REQ\0221\n\002id\030\001 "
-  "\001(\0162\t.PROTOCOL:\032ID_PKT_VERIFY_PURCHASE_R"
-  "EQ\022\030\n\020var_package_name\030\002 \002(\t\022\027\n\017var_purc"
-  "hase_id\030\003 \002(\t\022\021\n\tvar_token\030\004 \002(\t\"V\n\016DEL_"
-  "CAMERA_REQ\022,\n\002id\030\001 \001(\0162\t.PROTOCOL:\025ID_PK"
-  "T_DEL_CAMERA_REQ\022\026\n\016var_machine_id\030\002 \002(\t"
-  "\"\342\001\n\rRECONNECT_REQ\022+\n\002id\030\001 \001(\0162\t.PROTOCO"
-  "L:\024ID_PKT_RECONNECT_REQ\022\026\n\016var_machine_i"
-  "d\030\002 \002(\t\022\030\n\020var_machine_name\030\003 \002(\t\022\021\n\tvar"
-  "_token\030\004 \002(\t\022\021\n\tvar_index\030\005 \002(\003\022\021\n\tvar_e"
-  "mail\030\006 \002(\t\022\020\n\010var_name\030\007 \002(\t\022\016\n\006var_ip\030\010"
-  " \001(\t\022\027\n\017var_direct_port\030\t \001(\005\"\254\001\n\017CLIENT"
-  "_ADDR_NTY\022-\n\002id\030\001 \001(\0162\t.PROTOCOL:\026ID_PKT"
-  "_CLIENT_ADDR_NTY\022\025\n\rvar_public_ip\030\002 \001(\t\022"
-  "\030\n\020var_front_udp_ip\030\003 \001(\t\022\032\n\022var_front_u"
-  "dp_port\030\004 \001(\r\022\035\n\025var_front_instance_id\030\005"
-  " \001(\014\"S\n\020DIRECT_HELLO_REQ\022.\n\002id\030\001 \001(\0162\t.P"
-  "ROTOCOL:\027ID_PKT_DIRECT_HELLO_REQ\022\017\n\007var_"
-  "key\030\002 \001(\t\"\262\001\n\014AV_FRAME_REQ\022*\n\002id\030\001 \001(\0162\t"
-  ".PROTOCOL:\023ID_PKT_AV_FRAME_REQ\022\030\n\020var_to"
-  "_player_id\030\002 \003(\003\022\021\n\tvar_width\030\003 \001(\005\022\022\n\nv"
-  "ar_height\030\004 \001(\005\022\024\n\014var_rotation\030\005 \001(\005\022\037\n"
-  "\013var_samples\030\006 \003(\0132\n.AV_SAMPLE\"\224\001\n\016TALK_"
-  "AUDIO_REQ\022,\n\002id\030\001 \001(\0162\t.PROTOCOL:\025ID_PKT"
-  "_TALK_AUDIO_REQ\022\030\n\020var_to_player_id\030\002 \001("
-  "\003\022\027\n\017var_sample_rate\030\003 \001(\005\022\020\n\010var_data\030\004"
-  " \001(\014\022\017\n\007var_end\030\005 \001(\010\"\225\001\n\027REGISTER_PUSH_"
-  "TOKEN_REQ\0225\n\002id\030\001 \001(\0162\t.PROTOCOL:\036ID_PKT"
-  "_REGISTER_PUSH_TOKEN_REQ\022\026\n\016var_machine_"
-  "id\030\002 \001(\t\022\025\n\rvar_fcm_token\030\003 \001(\t\022\024\n\014var_p"
-  "latform\030\004 \001(\t\"\303\001\n\020CAMERA_ALERT_REQ\022.\n\002id"
-  "\030\001 \001(\0162\t.PROTOCOL:\027ID_PKT_CAMERA_ALERT_R"
-  "EQ\022\026\n\016var_machine_id\030\002 \001(\t\022\024\n\014var_cam_na"
-  "me\030\003 \001(\t\022\'\n\016var_alert_type\030\004 \001(\0162\017.Alert"
-  "EventType\022\021\n\tvar_level\030\005 \001(\005\022\025\n\rvar_time"
-  "stamp\030\006 \001(\003\"F\n\022DELETE_ACCOUNT_REQ\0220\n\002id\030"
-  "\001 \001(\0162\t.PROTOCOL:\031ID_PKT_DELETE_ACCOUNT_"
-  "REQ\"r\n\021RENAME_CAMERA_REQ\022/\n\002id\030\001 \001(\0162\t.P"
-  "ROTOCOL:\030ID_PKT_RENAME_CAMERA_REQ\022\026\n\016var"
-  "_machine_id\030\002 \001(\t\022\024\n\014var_cam_name\030\003 \001(\t\""
-  "\223\001\n\020SHARE_CAMERA_REQ\022.\n\002id\030\001 \001(\0162\t.PROTO"
-  "COL:\027ID_PKT_SHARE_CAMERA_REQ\022\026\n\016var_mach"
-  "ine_id\030\002 \001(\t\022\027\n\017var_guest_email\030\003 \001(\t\022\036\n"
-  "\017var_can_control\030\004 \001(\010:\005false\"w\n\022UNSHARE"
-  "_CAMERA_REQ\0220\n\002id\030\001 \001(\0162\t.PROTOCOL:\031ID_P"
-  "KT_UNSHARE_CAMERA_REQ\022\026\n\016var_machine_id\030"
-  "\002 \001(\t\022\027\n\017var_guest_email\030\003 \001(\t\"V\n\016SHARE_"
-  "LIST_REQ\022,\n\002id\030\001 \001(\0162\t.PROTOCOL:\025ID_PKT_"
-  "SHARE_LIST_REQ\022\026\n\016var_machine_id\030\002 \001(\t\"c"
-  "\n\rROOM_CALL_REQ\022+\n\002id\030\001 \001(\0162\t.PROTOCOL:\024"
-  "ID_PKT_ROOM_CALL_REQ\022\023\n\013var_room_id\030\002 \002("
-  "\005\022\020\n\010var_join\030\003 \002(\010\"\305\001\n\013ROOM_AV_REQ\022)\n\002i"
-  "d\030\001 \001(\0162\t.PROTOCOL:\022ID_PKT_ROOM_AV_REQ\022\023"
-  "\n\013var_room_id\030\002 \002(\005\022\021\n\tvar_width\030\003 \001(\005\022\022"
-  "\n\nvar_height\030\004 \001(\005\022\024\n\014var_rotation\030\005 \001(\005"
-  "\022\037\n\013var_samples\030\006 \003(\0132\n.AV_SAMPLE\022\030\n\020var"
-  "_to_player_id\030\007 \002(\003\"\205\001\n\021VIEWING_QUOTA_RE"
-  "Q\022/\n\002id\030\001 \001(\0162\t.PROTOCOL:\030ID_PKT_VIEWING"
-  "_QUOTA_REQ\022\026\n\016var_request_id\030\002 \001(\t\022\023\n\013va"
-  "r_seconds\030\003 \001(\005\022\022\n\nvar_reward\030\004 \001(\010B\002H\001"
+  "ber\030\004 \002(\005\022\020\n\010var_time\030\005 \002(\t\022\031\n\021image_jpe"
+  "g_base64\030\006 \001(\t\022\023\n\013photos_jpeg\030\007 \003(\014\022\020\n\010v"
+  "ideo_id\030\010 \001(\t\022\023\n\013video_chunk\030\t \001(\014\022\024\n\014vi"
+  "deo_offset\030\n \001(\r\022\023\n\013video_total\030\013 \001(\r\022\023\n"
+  "\013fetch_video\030\014 \001(\010\"6\n\nNOTICE_REQ\022(\n\002id\030\001"
+  " \001(\0162\t.PROTOCOL:\021ID_PKT_NOTICE_REQ\"Z\n\017ST"
+  "OP_STREAM_REQ\022-\n\002id\030\001 \001(\0162\t.PROTOCOL:\026ID"
+  "_PKT_STOP_STREAM_REQ\022\030\n\020var_to_player_id"
+  "\030\002 \002(\003\"\243\001\n\022CAMERA_WAKE_UP_REQ\0220\n\002id\030\001 \001("
+  "\0162\t.PROTOCOL:\031ID_PKT_CAMERA_WAKE_UP_REQ\022"
+  "\020\n\010var_type\030\002 \002(\005\022\027\n\017var_room_number\030\003 \002"
+  "(\005\022\030\n\020var_to_player_id\030\004 \002(\003\022\026\n\016var_mach"
+  "ine_id\030\005 \002(\t\"B\n\020PRAY_MESSAGE_REQ\022.\n\002id\030\001"
+  " \001(\0162\t.PROTOCOL:\027ID_PKT_PRAY_MESSAGE_REQ"
+  "\"_\n\024PRAY_MESSAGE_REG_REQ\0222\n\002id\030\001 \001(\0162\t.P"
+  "ROTOCOL:\033ID_PKT_PRAY_MESSAGE_REG_REQ\022\023\n\013"
+  "var_message\030\002 \001(\t\"E\n\007QNA_REQ\022%\n\002id\030\001 \001(\016"
+  "2\t.PROTOCOL:\016ID_PKT_QNA_REQ\022\023\n\013var_messa"
+  "ge\030\002 \001(\t\"<\n\rMAIL_LIST_REQ\022+\n\002id\030\001 \001(\0162\t."
+  "PROTOCOL:\024ID_PKT_MAIL_LIST_REQ\"@\n\007REG_RE"
+  "Q\022%\n\002id\030\001 \001(\0162\t.PROTOCOL:\016ID_PKT_REG_REQ"
+  "\022\016\n\006var_id\030\002 \002(\005\"D\n\021CLIENT_LOGOUT_REQ\022/\n"
+  "\002id\030\001 \001(\0162\t.PROTOCOL:\030ID_PKT_CLIENT_LOGO"
+  "UT_REQ\"\233\001\n\022CAMERA_CONTROL_REQ\0220\n\002id\030\001 \001("
+  "\0162\t.PROTOCOL:\031ID_PKT_CAMERA_CONTROL_REQ\022"
+  "$\n\010var_type\030\002 \002(\0162\022.CameraControlType\022\026\n"
+  "\016var_machine_id\030\003 \002(\t\022\025\n\rvar_player_id\030\004"
+  " \002(\003\"\210\001\n\023MPEG2TS_MESSAGE_REQ\0221\n\002id\030\001 \001(\016"
+  "2\t.PROTOCOL:\032ID_PKT_MPEG2TS_MESSAGE_REQ\022"
+  "\023\n\013var_message\030\002 \003(\014\022\027\n\017var_room_number\030"
+  "\003 \002(\005\022\020\n\010var_type\030\004 \002(\005\"l\n\016REG_CAMERA_RE"
+  "Q\022,\n\002id\030\001 \001(\0162\t.PROTOCOL:\025ID_PKT_REG_CAM"
+  "ERA_REQ\022\024\n\014var_cam_name\030\002 \002(\t\022\026\n\016var_mac"
+  "hine_id\030\003 \002(\t\"@\n\017CAMERA_LIST_REQ\022-\n\002id\030\001"
+  " \001(\0162\t.PROTOCOL:\026ID_PKT_CAMERA_LIST_REQ\""
+  "u\n\022MACHINE_STATUS_REQ\0220\n\002id\030\001 \001(\0162\t.PROT"
+  "OCOL:\031ID_PKT_MACHINE_STATUS_REQ\022\030\n\020var_t"
+  "o_player_id\030\005 \003(\003\022\023\n\013var_battery\030\004 \002(\005\"\216"
+  "\001\n\023VERIFY_PURCHASE_REQ\0221\n\002id\030\001 \001(\0162\t.PRO"
+  "TOCOL:\032ID_PKT_VERIFY_PURCHASE_REQ\022\030\n\020var"
+  "_package_name\030\002 \002(\t\022\027\n\017var_purchase_id\030\003"
+  " \002(\t\022\021\n\tvar_token\030\004 \002(\t\"V\n\016DEL_CAMERA_RE"
+  "Q\022,\n\002id\030\001 \001(\0162\t.PROTOCOL:\025ID_PKT_DEL_CAM"
+  "ERA_REQ\022\026\n\016var_machine_id\030\002 \002(\t\"\342\001\n\rRECO"
+  "NNECT_REQ\022+\n\002id\030\001 \001(\0162\t.PROTOCOL:\024ID_PKT"
+  "_RECONNECT_REQ\022\026\n\016var_machine_id\030\002 \002(\t\022\030"
+  "\n\020var_machine_name\030\003 \002(\t\022\021\n\tvar_token\030\004 "
+  "\002(\t\022\021\n\tvar_index\030\005 \002(\003\022\021\n\tvar_email\030\006 \002("
+  "\t\022\020\n\010var_name\030\007 \002(\t\022\016\n\006var_ip\030\010 \001(\t\022\027\n\017v"
+  "ar_direct_port\030\t \001(\005\"\254\001\n\017CLIENT_ADDR_NTY"
+  "\022-\n\002id\030\001 \001(\0162\t.PROTOCOL:\026ID_PKT_CLIENT_A"
+  "DDR_NTY\022\025\n\rvar_public_ip\030\002 \001(\t\022\030\n\020var_fr"
+  "ont_udp_ip\030\003 \001(\t\022\032\n\022var_front_udp_port\030\004"
+  " \001(\r\022\035\n\025var_front_instance_id\030\005 \001(\014\"S\n\020D"
+  "IRECT_HELLO_REQ\022.\n\002id\030\001 \001(\0162\t.PROTOCOL:\027"
+  "ID_PKT_DIRECT_HELLO_REQ\022\017\n\007var_key\030\002 \001(\t"
+  "\"\262\001\n\014AV_FRAME_REQ\022*\n\002id\030\001 \001(\0162\t.PROTOCOL"
+  ":\023ID_PKT_AV_FRAME_REQ\022\030\n\020var_to_player_i"
+  "d\030\002 \003(\003\022\021\n\tvar_width\030\003 \001(\005\022\022\n\nvar_height"
+  "\030\004 \001(\005\022\024\n\014var_rotation\030\005 \001(\005\022\037\n\013var_samp"
+  "les\030\006 \003(\0132\n.AV_SAMPLE\"\224\001\n\016TALK_AUDIO_REQ"
+  "\022,\n\002id\030\001 \001(\0162\t.PROTOCOL:\025ID_PKT_TALK_AUD"
+  "IO_REQ\022\030\n\020var_to_player_id\030\002 \001(\003\022\027\n\017var_"
+  "sample_rate\030\003 \001(\005\022\020\n\010var_data\030\004 \001(\014\022\017\n\007v"
+  "ar_end\030\005 \001(\010\"\225\001\n\027REGISTER_PUSH_TOKEN_REQ"
+  "\0225\n\002id\030\001 \001(\0162\t.PROTOCOL:\036ID_PKT_REGISTER"
+  "_PUSH_TOKEN_REQ\022\026\n\016var_machine_id\030\002 \001(\t\022"
+  "\025\n\rvar_fcm_token\030\003 \001(\t\022\024\n\014var_platform\030\004"
+  " \001(\t\"\303\001\n\020CAMERA_ALERT_REQ\022.\n\002id\030\001 \001(\0162\t."
+  "PROTOCOL:\027ID_PKT_CAMERA_ALERT_REQ\022\026\n\016var"
+  "_machine_id\030\002 \001(\t\022\024\n\014var_cam_name\030\003 \001(\t\022"
+  "\'\n\016var_alert_type\030\004 \001(\0162\017.AlertEventType"
+  "\022\021\n\tvar_level\030\005 \001(\005\022\025\n\rvar_timestamp\030\006 \001"
+  "(\003\"F\n\022DELETE_ACCOUNT_REQ\0220\n\002id\030\001 \001(\0162\t.P"
+  "ROTOCOL:\031ID_PKT_DELETE_ACCOUNT_REQ\"r\n\021RE"
+  "NAME_CAMERA_REQ\022/\n\002id\030\001 \001(\0162\t.PROTOCOL:\030"
+  "ID_PKT_RENAME_CAMERA_REQ\022\026\n\016var_machine_"
+  "id\030\002 \001(\t\022\024\n\014var_cam_name\030\003 \001(\t\"\223\001\n\020SHARE"
+  "_CAMERA_REQ\022.\n\002id\030\001 \001(\0162\t.PROTOCOL:\027ID_P"
+  "KT_SHARE_CAMERA_REQ\022\026\n\016var_machine_id\030\002 "
+  "\001(\t\022\027\n\017var_guest_email\030\003 \001(\t\022\036\n\017var_can_"
+  "control\030\004 \001(\010:\005false\"w\n\022UNSHARE_CAMERA_R"
+  "EQ\0220\n\002id\030\001 \001(\0162\t.PROTOCOL:\031ID_PKT_UNSHAR"
+  "E_CAMERA_REQ\022\026\n\016var_machine_id\030\002 \001(\t\022\027\n\017"
+  "var_guest_email\030\003 \001(\t\"V\n\016SHARE_LIST_REQ\022"
+  ",\n\002id\030\001 \001(\0162\t.PROTOCOL:\025ID_PKT_SHARE_LIS"
+  "T_REQ\022\026\n\016var_machine_id\030\002 \001(\t\"c\n\rROOM_CA"
+  "LL_REQ\022+\n\002id\030\001 \001(\0162\t.PROTOCOL:\024ID_PKT_RO"
+  "OM_CALL_REQ\022\023\n\013var_room_id\030\002 \002(\005\022\020\n\010var_"
+  "join\030\003 \002(\010\"\305\001\n\013ROOM_AV_REQ\022)\n\002id\030\001 \001(\0162\t"
+  ".PROTOCOL:\022ID_PKT_ROOM_AV_REQ\022\023\n\013var_roo"
+  "m_id\030\002 \002(\005\022\021\n\tvar_width\030\003 \001(\005\022\022\n\nvar_hei"
+  "ght\030\004 \001(\005\022\024\n\014var_rotation\030\005 \001(\005\022\037\n\013var_s"
+  "amples\030\006 \003(\0132\n.AV_SAMPLE\022\030\n\020var_to_playe"
+  "r_id\030\007 \002(\003\"\205\001\n\021VIEWING_QUOTA_REQ\022/\n\002id\030\001"
+  " \001(\0162\t.PROTOCOL:\030ID_PKT_VIEWING_QUOTA_RE"
+  "Q\022\026\n\016var_request_id\030\002 \001(\t\022\023\n\013var_seconds"
+  "\030\003 \001(\005\022\022\n\nvar_reward\030\004 \001(\010B\002H\001"
   ;
 static const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable*const descriptor_table_CLI_2eGS_2eproto_deps[2] = {
   &::descriptor_table_Enum_2eproto,
@@ -1387,7 +1405,7 @@ static ::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase*const descriptor_table_CLI
 static ::PROTOBUF_NAMESPACE_ID::internal::once_flag descriptor_table_CLI_2eGS_2eproto_once;
 static bool descriptor_table_CLI_2eGS_2eproto_initialized = false;
 const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable descriptor_table_CLI_2eGS_2eproto = {
-  &descriptor_table_CLI_2eGS_2eproto_initialized, descriptor_table_protodef_CLI_2eGS_2eproto, "CLI.GS.proto", 4519,
+  &descriptor_table_CLI_2eGS_2eproto_initialized, descriptor_table_protodef_CLI_2eGS_2eproto, "CLI.GS.proto", 4670,
   &descriptor_table_CLI_2eGS_2eproto_once, descriptor_table_CLI_2eGS_2eproto_sccs, descriptor_table_CLI_2eGS_2eproto_deps, 38, 2,
   schemas, file_default_instances, TableStruct_CLI_2eGS_2eproto::offsets,
   file_level_metadata_CLI_2eGS_2eproto, 38, file_level_enum_descriptors_CLI_2eGS_2eproto, file_level_service_descriptors_CLI_2eGS_2eproto,
@@ -3111,19 +3129,37 @@ class ROOM_PASS_THROUGH_REQ::_Internal {
  public:
   using HasBits = decltype(std::declval<ROOM_PASS_THROUGH_REQ>()._has_bits_);
   static void set_has_id(HasBits* has_bits) {
-    (*has_bits)[0] |= 16u;
+    (*has_bits)[0] |= 1024u;
   }
   static void set_has_var_message(HasBits* has_bits) {
     (*has_bits)[0] |= 1u;
   }
   static void set_has_var_message_int(HasBits* has_bits) {
-    (*has_bits)[0] |= 4u;
+    (*has_bits)[0] |= 32u;
   }
   static void set_has_var_room_number(HasBits* has_bits) {
-    (*has_bits)[0] |= 8u;
+    (*has_bits)[0] |= 64u;
   }
   static void set_has_var_time(HasBits* has_bits) {
     (*has_bits)[0] |= 2u;
+  }
+  static void set_has_image_jpeg_base64(HasBits* has_bits) {
+    (*has_bits)[0] |= 4u;
+  }
+  static void set_has_video_id(HasBits* has_bits) {
+    (*has_bits)[0] |= 8u;
+  }
+  static void set_has_video_chunk(HasBits* has_bits) {
+    (*has_bits)[0] |= 16u;
+  }
+  static void set_has_video_offset(HasBits* has_bits) {
+    (*has_bits)[0] |= 128u;
+  }
+  static void set_has_video_total(HasBits* has_bits) {
+    (*has_bits)[0] |= 256u;
+  }
+  static void set_has_fetch_video(HasBits* has_bits) {
+    (*has_bits)[0] |= 512u;
   }
 };
 
@@ -3135,7 +3171,8 @@ ROOM_PASS_THROUGH_REQ::ROOM_PASS_THROUGH_REQ()
 ROOM_PASS_THROUGH_REQ::ROOM_PASS_THROUGH_REQ(const ROOM_PASS_THROUGH_REQ& from)
   : ::PROTOBUF_NAMESPACE_ID::Message(),
       _internal_metadata_(nullptr),
-      _has_bits_(from._has_bits_) {
+      _has_bits_(from._has_bits_),
+      photos_jpeg_(from.photos_jpeg_) {
   _internal_metadata_.MergeFrom(from._internal_metadata_);
   var_message_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   if (from._internal_has_var_message()) {
@@ -3144,6 +3181,18 @@ ROOM_PASS_THROUGH_REQ::ROOM_PASS_THROUGH_REQ(const ROOM_PASS_THROUGH_REQ& from)
   var_time_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   if (from._internal_has_var_time()) {
     var_time_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_time_);
+  }
+  image_jpeg_base64_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  if (from._internal_has_image_jpeg_base64()) {
+    image_jpeg_base64_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.image_jpeg_base64_);
+  }
+  video_id_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  if (from._internal_has_video_id()) {
+    video_id_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.video_id_);
+  }
+  video_chunk_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  if (from._internal_has_video_chunk()) {
+    video_chunk_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.video_chunk_);
   }
   ::memcpy(&var_message_int_, &from.var_message_int_,
     static_cast<size_t>(reinterpret_cast<char*>(&id_) -
@@ -3155,9 +3204,12 @@ void ROOM_PASS_THROUGH_REQ::SharedCtor() {
   ::PROTOBUF_NAMESPACE_ID::internal::InitSCC(&scc_info_ROOM_PASS_THROUGH_REQ_CLI_2eGS_2eproto.base);
   var_message_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   var_time_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  image_jpeg_base64_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  video_id_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  video_chunk_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   ::memset(&var_message_int_, 0, static_cast<size_t>(
-      reinterpret_cast<char*>(&var_room_number_) -
-      reinterpret_cast<char*>(&var_message_int_)) + sizeof(var_room_number_));
+      reinterpret_cast<char*>(&fetch_video_) -
+      reinterpret_cast<char*>(&var_message_int_)) + sizeof(fetch_video_));
   id_ = 17;
 }
 
@@ -3169,6 +3221,9 @@ ROOM_PASS_THROUGH_REQ::~ROOM_PASS_THROUGH_REQ() {
 void ROOM_PASS_THROUGH_REQ::SharedDtor() {
   var_message_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   var_time_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  image_jpeg_base64_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  video_id_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  video_chunk_.DestroyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
 }
 
 void ROOM_PASS_THROUGH_REQ::SetCachedSize(int size) const {
@@ -3186,19 +3241,34 @@ void ROOM_PASS_THROUGH_REQ::Clear() {
   // Prevent compiler warnings about cached_has_bits being unused
   (void) cached_has_bits;
 
+  photos_jpeg_.Clear();
   cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x00000003u) {
+  if (cached_has_bits & 0x0000001fu) {
     if (cached_has_bits & 0x00000001u) {
       var_message_.ClearNonDefaultToEmptyNoArena();
     }
     if (cached_has_bits & 0x00000002u) {
       var_time_.ClearNonDefaultToEmptyNoArena();
     }
+    if (cached_has_bits & 0x00000004u) {
+      image_jpeg_base64_.ClearNonDefaultToEmptyNoArena();
+    }
+    if (cached_has_bits & 0x00000008u) {
+      video_id_.ClearNonDefaultToEmptyNoArena();
+    }
+    if (cached_has_bits & 0x00000010u) {
+      video_chunk_.ClearNonDefaultToEmptyNoArena();
+    }
   }
-  if (cached_has_bits & 0x0000001cu) {
+  if (cached_has_bits & 0x000000e0u) {
     ::memset(&var_message_int_, 0, static_cast<size_t>(
-        reinterpret_cast<char*>(&var_room_number_) -
-        reinterpret_cast<char*>(&var_message_int_)) + sizeof(var_room_number_));
+        reinterpret_cast<char*>(&video_offset_) -
+        reinterpret_cast<char*>(&var_message_int_)) + sizeof(video_offset_));
+  }
+  if (cached_has_bits & 0x00000700u) {
+    ::memset(&video_total_, 0, static_cast<size_t>(
+        reinterpret_cast<char*>(&fetch_video_) -
+        reinterpret_cast<char*>(&video_total_)) + sizeof(fetch_video_));
     id_ = 17;
   }
   _has_bits_.Clear();
@@ -3263,6 +3333,73 @@ const char* ROOM_PASS_THROUGH_REQ::_InternalParse(const char* ptr, ::PROTOBUF_NA
           CHK_(ptr);
         } else goto handle_unusual;
         continue;
+      // optional string image_jpeg_base64 = 6;
+      case 6:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 50)) {
+          auto str = _internal_mutable_image_jpeg_base64();
+          ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
+          #ifndef NDEBUG
+          ::PROTOBUF_NAMESPACE_ID::internal::VerifyUTF8(str, "ROOM_PASS_THROUGH_REQ.image_jpeg_base64");
+          #endif  // !NDEBUG
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      // repeated bytes photos_jpeg = 7;
+      case 7:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 58)) {
+          ptr -= 1;
+          do {
+            ptr += 1;
+            auto str = _internal_add_photos_jpeg();
+            ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
+            CHK_(ptr);
+            if (!ctx->DataAvailable(ptr)) break;
+          } while (::PROTOBUF_NAMESPACE_ID::internal::ExpectTag<58>(ptr));
+        } else goto handle_unusual;
+        continue;
+      // optional string video_id = 8;
+      case 8:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 66)) {
+          auto str = _internal_mutable_video_id();
+          ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
+          #ifndef NDEBUG
+          ::PROTOBUF_NAMESPACE_ID::internal::VerifyUTF8(str, "ROOM_PASS_THROUGH_REQ.video_id");
+          #endif  // !NDEBUG
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      // optional bytes video_chunk = 9;
+      case 9:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 74)) {
+          auto str = _internal_mutable_video_chunk();
+          ptr = ::PROTOBUF_NAMESPACE_ID::internal::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      // optional uint32 video_offset = 10;
+      case 10:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 80)) {
+          _Internal::set_has_video_offset(&has_bits);
+          video_offset_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      // optional uint32 video_total = 11;
+      case 11:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 88)) {
+          _Internal::set_has_video_total(&has_bits);
+          video_total_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
+      // optional bool fetch_video = 12;
+      case 12:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 96)) {
+          _Internal::set_has_fetch_video(&has_bits);
+          fetch_video_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr);
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
       default: {
       handle_unusual:
         if ((tag & 7) == 4 || tag == 0) {
@@ -3292,7 +3429,7 @@ failure:
 
   cached_has_bits = _has_bits_[0];
   // optional .PROTOCOL id = 1 [default = ID_PKT_ROOM_PASS_THROUGH_REQ];
-  if (cached_has_bits & 0x00000010u) {
+  if (cached_has_bits & 0x00000400u) {
     target = stream->EnsureSpace(target);
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteEnumToArray(
       1, this->_internal_id(), target);
@@ -3309,13 +3446,13 @@ failure:
   }
 
   // required int32 var_message_int = 3;
-  if (cached_has_bits & 0x00000004u) {
+  if (cached_has_bits & 0x00000020u) {
     target = stream->EnsureSpace(target);
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt32ToArray(3, this->_internal_var_message_int(), target);
   }
 
   // required int32 var_room_number = 4;
-  if (cached_has_bits & 0x00000008u) {
+  if (cached_has_bits & 0x00000040u) {
     target = stream->EnsureSpace(target);
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt32ToArray(4, this->_internal_var_room_number(), target);
   }
@@ -3328,6 +3465,56 @@ failure:
       "ROOM_PASS_THROUGH_REQ.var_time");
     target = stream->WriteStringMaybeAliased(
         5, this->_internal_var_time(), target);
+  }
+
+  // optional string image_jpeg_base64 = 6;
+  if (cached_has_bits & 0x00000004u) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::VerifyUTF8StringNamedField(
+      this->_internal_image_jpeg_base64().data(), static_cast<int>(this->_internal_image_jpeg_base64().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::SERIALIZE,
+      "ROOM_PASS_THROUGH_REQ.image_jpeg_base64");
+    target = stream->WriteStringMaybeAliased(
+        6, this->_internal_image_jpeg_base64(), target);
+  }
+
+  // repeated bytes photos_jpeg = 7;
+  for (int i = 0, n = this->_internal_photos_jpeg_size(); i < n; i++) {
+    const auto& s = this->_internal_photos_jpeg(i);
+    target = stream->WriteBytes(7, s, target);
+  }
+
+  // optional string video_id = 8;
+  if (cached_has_bits & 0x00000008u) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::VerifyUTF8StringNamedField(
+      this->_internal_video_id().data(), static_cast<int>(this->_internal_video_id().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::SERIALIZE,
+      "ROOM_PASS_THROUGH_REQ.video_id");
+    target = stream->WriteStringMaybeAliased(
+        8, this->_internal_video_id(), target);
+  }
+
+  // optional bytes video_chunk = 9;
+  if (cached_has_bits & 0x00000010u) {
+    target = stream->WriteBytesMaybeAliased(
+        9, this->_internal_video_chunk(), target);
+  }
+
+  // optional uint32 video_offset = 10;
+  if (cached_has_bits & 0x00000080u) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteUInt32ToArray(10, this->_internal_video_offset(), target);
+  }
+
+  // optional uint32 video_total = 11;
+  if (cached_has_bits & 0x00000100u) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteUInt32ToArray(11, this->_internal_video_total(), target);
+  }
+
+  // optional bool fetch_video = 12;
+  if (cached_has_bits & 0x00000200u) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteBoolToArray(12, this->_internal_fetch_video(), target);
   }
 
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
@@ -3376,7 +3563,7 @@ size_t ROOM_PASS_THROUGH_REQ::ByteSizeLong() const {
 // @@protoc_insertion_point(message_byte_size_start:ROOM_PASS_THROUGH_REQ)
   size_t total_size = 0;
 
-  if (((_has_bits_[0] & 0x0000000f) ^ 0x0000000f) == 0) {  // All required fields are present.
+  if (((_has_bits_[0] & 0x00000063) ^ 0x00000063) == 0) {  // All required fields are present.
     // required string var_message = 2;
     total_size += 1 +
       ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
@@ -3404,13 +3591,65 @@ size_t ROOM_PASS_THROUGH_REQ::ByteSizeLong() const {
   // Prevent compiler warnings about cached_has_bits being unused
   (void) cached_has_bits;
 
-  // optional .PROTOCOL id = 1 [default = ID_PKT_ROOM_PASS_THROUGH_REQ];
-  cached_has_bits = _has_bits_[0];
-  if (cached_has_bits & 0x00000010u) {
-    total_size += 1 +
-      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_id());
+  // repeated bytes photos_jpeg = 7;
+  total_size += 1 *
+      ::PROTOBUF_NAMESPACE_ID::internal::FromIntSize(photos_jpeg_.size());
+  for (int i = 0, n = photos_jpeg_.size(); i < n; i++) {
+    total_size += ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::BytesSize(
+      photos_jpeg_.Get(i));
   }
 
+  cached_has_bits = _has_bits_[0];
+  if (cached_has_bits & 0x0000001cu) {
+    // optional string image_jpeg_base64 = 6;
+    if (cached_has_bits & 0x00000004u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+          this->_internal_image_jpeg_base64());
+    }
+
+    // optional string video_id = 8;
+    if (cached_has_bits & 0x00000008u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+          this->_internal_video_id());
+    }
+
+    // optional bytes video_chunk = 9;
+    if (cached_has_bits & 0x00000010u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::BytesSize(
+          this->_internal_video_chunk());
+    }
+
+  }
+  // optional uint32 video_offset = 10;
+  if (cached_has_bits & 0x00000080u) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::UInt32Size(
+        this->_internal_video_offset());
+  }
+
+  if (cached_has_bits & 0x00000700u) {
+    // optional uint32 video_total = 11;
+    if (cached_has_bits & 0x00000100u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::UInt32Size(
+          this->_internal_video_total());
+    }
+
+    // optional bool fetch_video = 12;
+    if (cached_has_bits & 0x00000200u) {
+      total_size += 1 + 1;
+    }
+
+    // optional .PROTOCOL id = 1 [default = ID_PKT_ROOM_PASS_THROUGH_REQ];
+    if (cached_has_bits & 0x00000400u) {
+      total_size += 1 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_id());
+    }
+
+  }
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     return ::PROTOBUF_NAMESPACE_ID::internal::ComputeUnknownFieldsSize(
         _internal_metadata_, total_size, &_cached_size_);
@@ -3442,8 +3681,9 @@ void ROOM_PASS_THROUGH_REQ::MergeFrom(const ROOM_PASS_THROUGH_REQ& from) {
   ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
   (void) cached_has_bits;
 
+  photos_jpeg_.MergeFrom(from.photos_jpeg_);
   cached_has_bits = from._has_bits_[0];
-  if (cached_has_bits & 0x0000001fu) {
+  if (cached_has_bits & 0x000000ffu) {
     if (cached_has_bits & 0x00000001u) {
       _has_bits_[0] |= 0x00000001u;
       var_message_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_message_);
@@ -3453,12 +3693,36 @@ void ROOM_PASS_THROUGH_REQ::MergeFrom(const ROOM_PASS_THROUGH_REQ& from) {
       var_time_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.var_time_);
     }
     if (cached_has_bits & 0x00000004u) {
-      var_message_int_ = from.var_message_int_;
+      _has_bits_[0] |= 0x00000004u;
+      image_jpeg_base64_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.image_jpeg_base64_);
     }
     if (cached_has_bits & 0x00000008u) {
-      var_room_number_ = from.var_room_number_;
+      _has_bits_[0] |= 0x00000008u;
+      video_id_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.video_id_);
     }
     if (cached_has_bits & 0x00000010u) {
+      _has_bits_[0] |= 0x00000010u;
+      video_chunk_.AssignWithDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), from.video_chunk_);
+    }
+    if (cached_has_bits & 0x00000020u) {
+      var_message_int_ = from.var_message_int_;
+    }
+    if (cached_has_bits & 0x00000040u) {
+      var_room_number_ = from.var_room_number_;
+    }
+    if (cached_has_bits & 0x00000080u) {
+      video_offset_ = from.video_offset_;
+    }
+    _has_bits_[0] |= cached_has_bits;
+  }
+  if (cached_has_bits & 0x00000700u) {
+    if (cached_has_bits & 0x00000100u) {
+      video_total_ = from.video_total_;
+    }
+    if (cached_has_bits & 0x00000200u) {
+      fetch_video_ = from.fetch_video_;
+    }
+    if (cached_has_bits & 0x00000400u) {
       id_ = from.id_;
     }
     _has_bits_[0] |= cached_has_bits;
@@ -3480,7 +3744,7 @@ void ROOM_PASS_THROUGH_REQ::CopyFrom(const ROOM_PASS_THROUGH_REQ& from) {
 }
 
 bool ROOM_PASS_THROUGH_REQ::IsInitialized() const {
-  if ((_has_bits_[0] & 0x0000000f) != 0x0000000f) return false;
+  if ((_has_bits_[0] & 0x00000063) != 0x00000063) return false;
   return true;
 }
 
@@ -3488,12 +3752,22 @@ void ROOM_PASS_THROUGH_REQ::InternalSwap(ROOM_PASS_THROUGH_REQ* other) {
   using std::swap;
   _internal_metadata_.Swap(&other->_internal_metadata_);
   swap(_has_bits_[0], other->_has_bits_[0]);
+  photos_jpeg_.InternalSwap(&other->photos_jpeg_);
   var_message_.Swap(&other->var_message_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
     GetArenaNoVirtual());
   var_time_.Swap(&other->var_time_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
     GetArenaNoVirtual());
+  image_jpeg_base64_.Swap(&other->image_jpeg_base64_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+    GetArenaNoVirtual());
+  video_id_.Swap(&other->video_id_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+    GetArenaNoVirtual());
+  video_chunk_.Swap(&other->video_chunk_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+    GetArenaNoVirtual());
   swap(var_message_int_, other->var_message_int_);
   swap(var_room_number_, other->var_room_number_);
+  swap(video_offset_, other->video_offset_);
+  swap(video_total_, other->video_total_);
+  swap(fetch_video_, other->fetch_video_);
   swap(id_, other->id_);
 }
 

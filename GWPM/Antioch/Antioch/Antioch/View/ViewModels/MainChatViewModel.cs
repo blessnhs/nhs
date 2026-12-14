@@ -35,54 +35,22 @@ namespace Antioch
         public ICommand ExitCommand { get; set; }
         public ICommand LocationCommand { get; set; }
 
-        public void AddMessage(string text,string name, Message.type type)
+        public void AddMessage(string text, string name, Message.type type) =>
+            AddMessage(text, name, null, type);
+
+        public void AddMessage(string text, string name, string timestring, Message.type type,
+            string pictureUri = null, IReadOnlyList<byte[]> photos = null, ICommand videoCommand = null)
         {
-            try
+            Messages.Add(new Message
             {
-                var message = new Message
-                {
-                    Text = text,
-                    MessageType = type,
-                    AttachementUrl = "",
-                    MessageDateTime = DateTime.Now,
-                    ProfileUrl = name// "https://lh4.googleusercontent.com/-MEdrkpWi6Yg/AAAAAAAAAAI/AAAAAAAAAAA/AMZuuckIeT9M_SOv920jGkFwWiOCWkZRJA/s96-c/photo.jpg"
-                };
-
-                Messages.Add(message);
-
-                OutGoingText = string.Empty;
-            }
-            catch (Exception e)
-            {
-
-            }
-        }
-
-        public void AddMessage(string text, string name, string timestring,Message.type type)
-        {
-            try
-            {
-                DateTime time;
-                if (DateTime.TryParse(timestring, out time) == false)
-                    time = DateTime.Now;
-
-                var message = new Message
-                {
-                    Text = text,
-                    MessageType = type,
-                    AttachementUrl = "",
-                    MessageDateTime = time,
-                    ProfileUrl = name// "https://lh4.googleusercontent.com/-MEdrkpWi6Yg/AAAAAAAAAAI/AAAAAAAAAAA/AMZuuckIeT9M_SOv920jGkFwWiOCWkZRJA/s96-c/photo.jpg"
-                };
-
-                Messages.Add(message);
-
-                OutGoingText = string.Empty;
-            }
-            catch(Exception e)
-            {
-
-            }
+                Text = text,
+                SenderName = name,
+                ProfileUrl = pictureUri,
+                Photos = photos,
+                VideoCommand = videoCommand,
+                MessageType = type,
+                MessageDateTime = DateTime.TryParse(timestring, out var time) ? time : DateTime.Now
+            });
         }
 
         public void AddChatUserMessage(string name)

@@ -57,6 +57,13 @@ message ROOM_PASS_THROUGH_REQ
     required int32       var_message_int         = 3;
     required int32       var_room_number        = 4;
     required string       var_time        = 5;
+    optional string       image_jpeg_base64 = 6;
+    repeated bytes        photos_jpeg = 7;
+    optional string       video_id = 8;
+    optional bytes        video_chunk = 9;
+    optional uint32       video_offset = 10;
+    optional uint32       video_total = 11;
+    optional bool         fetch_video = 12;
 }
 
 

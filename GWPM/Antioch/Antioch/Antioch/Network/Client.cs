@@ -59,6 +59,7 @@ namespace Antioch
                 socket = candidate;
                 m_RemainLength = 0;
                 PacketQueue.Clear();
+                User.PlayerId = null;
                 User.LoginSuccess = false;
             }
 
@@ -74,6 +75,7 @@ namespace Antioch
 
                 socket = null;
                 current.Dispose();
+                User.PlayerId = null;
                 User.LoginSuccess = false;
 #if ANDROID
                 RoomCallPage.CloseActiveCall();

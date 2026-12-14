@@ -1,4 +1,4 @@
-﻿#include "StdAfx.h"
+#include "StdAfx.h"
 #include "./Room.h"
 #include "../Server/GSHub.h"
 
@@ -137,15 +137,22 @@ VOID Room::GetMessageList(google::protobuf::RepeatedPtrField<RoomMessage>* List)
 	// [LOCKFIX] m_MessageList(std::list)는 AddRoomMessage와 동시에 접근될 수 있음 (Front별 로직 스레드, DB 스레드)
 	EnterCriticalSection(&m_PublicLock);
 
-	for each (auto& msg in m_MessageList)
+	// Reserve space for the packet header and return the newest messages in chronological order.
+	constexpr size_t historyBudget = 2560 * 1024;
+	size_t used = 0;
+	auto first = m_MessageList.end();
+	while (first != m_MessageList.begin())
 	{
-		RoomMessage* info = List->Add();
-		info->mutable_var_name()->assign(msg.var_name());
-
-		info->set_var_message(msg.var_message());
-		info->set_var_message_int(msg.var_message_int());
-		info->set_var_time(msg.var_time());
+		auto previous = first;
+		--previous;
+		const size_t cost = previous->ByteSizeLong() + 8;
+		if (cost > historyBudget - used)
+			break;
+		used += cost;
+		first = previous;
 	}
+	for (auto it = first; it != m_MessageList.end(); ++it)
+		List->Add()->CopyFrom(*it);
 
 	LeaveCriticalSection(&m_PublicLock);
 }

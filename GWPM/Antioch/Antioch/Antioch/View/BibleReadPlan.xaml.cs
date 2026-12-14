@@ -1,184 +1,123 @@
 using Antioch.Util;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-
 using Microsoft.Maui.Controls;
-using Microsoft.Maui.Controls.Xaml;
+using System.Linq;
 
-namespace Antioch.View
+namespace Antioch.View;
+
+public partial class BibleReadPlan : ContentView
 {
-    [XamlCompilation(XamlCompilationOptions.Compile)]
-     public partial class BibleReadPlan : ContentView
+    private bool ready;
+
+    public BibleReadPlan()
     {
-        public BibleReadPlan()
-        {
-            InitializeComponent();
+        InitializeComponent();
+        RefreshData();
+    }
 
-            RefreshData();
+    public void RefreshData()
+    {
+        ready = false;
+        var books = BibleInfo.List.Where(book => book.MaxChapterSize > 0).ToArray();
+        var plan = LocalDataStore.ReadBibleReadPlan();
+
+        Book.ItemDisplayBinding = new Binding(nameof(BibleTableInfo.Name));
+        Book.ItemsSource = books;
+        var savedBook = books.FirstOrDefault(book => book.Name == plan?.BibleName);
+        Book.SelectedItem = savedBook ?? books.FirstOrDefault();
+        StartTime.Date = plan?.StartTime.Date ?? DateTime.Today;
+        BeginChapter.Text = (savedBook != null && plan.BeginChapter > 0 ? plan.BeginChapter : 1).ToString();
+        ReadChapterCount.Text = (plan?.Count is >= 1 and <= 100 ? plan.Count : 3).ToString();
+
+        ready = true;
+        UpdatePreview();
+    }
+
+    private void BookChanged(object sender, EventArgs e)
+    {
+        if (!ready)
+            return;
+
+        BeginChapter.Text = "1";
+        UpdatePreview();
+    }
+
+    private void NumberChanged(object sender, TextChangedEventArgs e) => UpdatePreview();
+
+    private void DateChanged(object sender, DateChangedEventArgs e) => UpdatePreview();
+
+    private void UpdatePreview()
+    {
+        if (!ready)
+            return;
+
+        SaveStatus.IsVisible = false;
+        ChapterLabel.Text = Book.SelectedItem is BibleTableInfo book
+            ? $"시작 장 (1–{book.MaxChapterSize})"
+            : "시작 장";
+
+        var schedule = ReadSchedule(out string error);
+        ScheduleSaveButton.IsEnabled = schedule != null;
+        TotalLabel.Text = schedule == null ? "—" : $"{schedule.Chapters:N0}장";
+        EndDateLabel.Text = schedule == null ? "—" : $"{schedule.End:yyyy.MM.dd}";
+        SummaryLabel.Text = schedule == null
+            ? error
+            : $"{schedule.Book.Name} {schedule.FirstChapter}장부터 매일 {schedule.DailyCount}장 · {schedule.Days:N0}일";
+    }
+
+    private Schedule ReadSchedule(out string error)
+    {
+        if (Book.SelectedItem is not BibleTableInfo book)
+        {
+            error = "시작할 성경을 선택해 주세요.";
+            return null;
         }
 
-        protected void OnItemSelected(object sender, SelectedItemChangedEventArgs e)
+        if (!int.TryParse(BeginChapter.Text, out int first) || first < 1 || first > book.MaxChapterSize)
         {
-            listView.ScrollTo(e.SelectedItem, ScrollToPosition.MakeVisible, true);
+            error = $"시작 장은 1~{book.MaxChapterSize} 사이로 입력해 주세요.";
+            return null;
         }
 
-
-        private List<BibleTableInfo> LoadInfo = new List<BibleTableInfo>();
-        public void RefreshData()
+        if (!int.TryParse(ReadChapterCount.Text, out int daily) || daily < 1 || daily > 100)
         {
-            int idInc = 0;
-
-            if (LoadInfo.Count == 0)
-            {
-                foreach (var data in BibleInfo.ListOldTestament)
-                {
-                    BibleTableInfo info = new BibleTableInfo();
-
-                    info.Id = idInc++;
-                    info.Name = data;
-                    info.MaxChapterSize = BibleInfo.GetChapterSize(data);
-
-                    LoadInfo.Add(info);
-                }
-
-                foreach (var data in BibleInfo.ListNewTestament)
-                {
-                    BibleTableInfo info = new BibleTableInfo();
-
-                    info.Id = idInc++;
-                    info.Name = data;
-                    info.MaxChapterSize = BibleInfo.GetChapterSize(data);
-
-                    LoadInfo.Add(info);
-                }
-            }
-
-            listView.ItemsSource = LoadInfo;
-
-            listView.ItemSelected += OnItemSelected;
-
-            var plan = LocalDataStore.ReadBibleReadPlan();
-            if (plan != null)
-            {
-                ReadChapterCount.Text = plan.Count.ToString();
-
-                BeginChapter.Text = plan.BeginChapter.ToString();
-
-                var search = LoadInfo.Find(e => e.Name == plan.BibleName);
-                if (search != null)
-                {
-                    listView.SelectedItem = search;
-
-                }
-
-                StartTime.Date = plan.StartTime;
-
-
-                ShowInfomation(StartTime.Date.GetValueOrDefault(DateTime.Today), plan.Count);
-            }
+            error = "하루 분량은 1~100장 사이로 입력해 주세요.";
+            return null;
         }
 
-        private void ShowInfomation(DateTime StartTime, int Count)
+        if (StartTime.Date is not DateTime start)
         {
-            //읽기 정보 출력
-            int totalchapter = 0;
-            var search = BibleInfo.List.Find(e => e.Name == SelBibleName);
-            if (search == null)
-                return;
-
-            int accChapterSize = 0;
-            foreach (var bible in BibleInfo.List)
-            {
-                if (search.Id > bible.Id)
-                    continue;
-
-                totalchapter += bible.MaxChapterSize;
-            }
-
-            int enddays = totalchapter / Count;
-
-            int remainTime = totalchapter % Count;
-
-            if (remainTime > 0)
-                enddays += 1;
-
-            DateTime endTime = StartTime.AddDays(enddays);
-
-            Info.Text = "Read Chapter Count " + totalchapter.ToString() + "\n End Date " + endTime.ToLocalTime();
+            error = "시작일을 선택해 주세요.";
+            return null;
         }
 
-        private string SelBibleName = "";
+        int chapters = BibleInfo.List.Where(item => item.Id >= book.Id).Sum(item => item.MaxChapterSize) - first + 1;
+        int days = (chapters + daily - 1) / daily;
+        error = null;
+        return new Schedule(book, first, daily, start.Date, start.Date.AddDays(days - 1), chapters, days);
+    }
 
-        async void OnButtonClicked(object sender, EventArgs args)
+    private async void OnButtonClicked(object sender, EventArgs e)
+    {
+        var schedule = ReadSchedule(out _);
+        if (schedule == null)
+            return;
+
+        try
         {
-            if (SelBibleName == "")
-            {
-                await App.Current.MainPage.DisplayAlert("", "You must choose a testament.", "OK");
-            }
-            else
-            {
-                var searchBible = BibleInfo.List.Find(e => e.Name == SelBibleName);
-                if (searchBible == null)
-                    return;
-
-                var CountText = ReadChapterCount.Text;
-
-                if (CountText == null)
-                    CountText = "3";
-
-                if (Helper.IsNumber(CountText) == false)
-                {
-                    await App.Current.MainPage.DisplayAlert("", "Please write number ", "OK");
-                    return;
-                }
-
-                int Count = Convert.ToInt16(CountText);
-
-                if (Count > 100 || 0 >= Count)
-                {
-                    await App.Current.MainPage.DisplayAlert("", "Please write number.", "OK");
-                    return;
-                }
-
-
-                var ChapterStart = BeginChapter.Text;
-                if (Helper.IsNumber(ChapterStart) == false)
-                {
-                    await App.Current.MainPage.DisplayAlert("", "Please write begin chapter number ", "OK");
-                    return;
-                }
-
-                int Chapter_Start = Convert.ToInt16(ChapterStart);
-
-                if (searchBible.MaxChapterSize < Chapter_Start || 0 >= Chapter_Start)
-                {
-                    await App.Current.MainPage.DisplayAlert("", "Please write chapter number Range.", "OK");
-                    return;
-                }
-
-                int Chapter  = Convert.ToInt16(CountText);
-
-                bool answer = await App.Current.MainPage.DisplayAlert("info", SelBibleName + " from " + "each day " + CountText  , "yes", "no");
-                if (answer == true)
-                {
-                    LocalDataStore.InsertBibleReadPlan(StartTime.Date.GetValueOrDefault(DateTime.Today), SelBibleName, Count, Chapter_Start);
-
-                    ShowInfomation(StartTime.Date.GetValueOrDefault(DateTime.Today), Count);
-                }
-
-            }
+            LocalDataStore.InsertBibleReadPlan(schedule.Start, schedule.Book.Name, schedule.DailyCount, schedule.FirstChapter);
+            SaveStatus.Text = "읽기 계획을 저장했습니다.";
+            SaveStatus.IsVisible = true;
         }
-        void Handle_ItemSelected(object sender, Microsoft.Maui.Controls.SelectedItemChangedEventArgs e)
+        catch (System.IO.IOException)
         {
-            //선택된 아이템을 Contact 타입으로 변환
-            var contact = e.SelectedItem as BibleTableInfo;
-
-            SelBibleName = contact.Name;
-
+            await App.Current.Windows[0].Page.DisplayAlertAsync("계획 저장", "읽기 계획을 저장하지 못했습니다.", "확인");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            await App.Current.Windows[0].Page.DisplayAlertAsync("계획 저장", "읽기 계획을 저장하지 못했습니다.", "확인");
         }
     }
 
+    private sealed record Schedule(BibleTableInfo Book, int FirstChapter, int DailyCount,
+        DateTime Start, DateTime End, int Chapters, int Days);
 }

@@ -515,6 +515,7 @@ class LOGIN_RES :
     kVarIsPremiumFieldNumber = 10,
     kVarMaxCamerasFieldNumber = 11,
     kVarMaxStreamMinutesFieldNumber = 12,
+    kVarPlayerIdFieldNumber = 13,
     kIdFieldNumber = 1,
   };
   // optional string var_locale = 4;
@@ -702,6 +703,19 @@ class LOGIN_RES :
   void _internal_set_var_max_stream_minutes(::PROTOBUF_NAMESPACE_ID::int32 value);
   public:
 
+  // optional int64 var_player_id = 13;
+  bool has_var_player_id() const;
+  private:
+  bool _internal_has_var_player_id() const;
+  public:
+  void clear_var_player_id();
+  ::PROTOBUF_NAMESPACE_ID::int64 var_player_id() const;
+  void set_var_player_id(::PROTOBUF_NAMESPACE_ID::int64 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int64 _internal_var_player_id() const;
+  void _internal_set_var_player_id(::PROTOBUF_NAMESPACE_ID::int64 value);
+  public:
+
   // optional .PROTOCOL id = 1 [default = ID_PKT_LOGIN_RES];
   bool has_id() const;
   private:
@@ -733,6 +747,7 @@ class LOGIN_RES :
   bool var_is_premium_;
   ::PROTOBUF_NAMESPACE_ID::int32 var_max_cameras_;
   ::PROTOBUF_NAMESPACE_ID::int32 var_max_stream_minutes_;
+  ::PROTOBUF_NAMESPACE_ID::int64 var_player_id_;
   int id_;
   friend struct ::TableStruct_GS_2eCLI_2eproto;
 };
@@ -1825,8 +1840,12 @@ class ROOM_PASS_THROUGH_RES :
 
   enum : int {
     kVarMessagesFieldNumber = 3,
+    kVideoIdFieldNumber = 5,
+    kVideoChunkFieldNumber = 6,
     kVarCodeFieldNumber = 2,
     kVarRoomNumberFieldNumber = 4,
+    kVideoOffsetFieldNumber = 7,
+    kVideoTotalFieldNumber = 8,
     kIdFieldNumber = 1,
   };
   // repeated .RoomMessage var_messages = 3;
@@ -1846,6 +1865,46 @@ class ROOM_PASS_THROUGH_RES :
   ::RoomMessage* add_var_messages();
   const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::RoomMessage >&
       var_messages() const;
+
+  // optional string video_id = 5;
+  bool has_video_id() const;
+  private:
+  bool _internal_has_video_id() const;
+  public:
+  void clear_video_id();
+  const std::string& video_id() const;
+  void set_video_id(const std::string& value);
+  void set_video_id(std::string&& value);
+  void set_video_id(const char* value);
+  void set_video_id(const char* value, size_t size);
+  std::string* mutable_video_id();
+  std::string* release_video_id();
+  void set_allocated_video_id(std::string* video_id);
+  private:
+  const std::string& _internal_video_id() const;
+  void _internal_set_video_id(const std::string& value);
+  std::string* _internal_mutable_video_id();
+  public:
+
+  // optional bytes video_chunk = 6;
+  bool has_video_chunk() const;
+  private:
+  bool _internal_has_video_chunk() const;
+  public:
+  void clear_video_chunk();
+  const std::string& video_chunk() const;
+  void set_video_chunk(const std::string& value);
+  void set_video_chunk(std::string&& value);
+  void set_video_chunk(const char* value);
+  void set_video_chunk(const void* value, size_t size);
+  std::string* mutable_video_chunk();
+  std::string* release_video_chunk();
+  void set_allocated_video_chunk(std::string* video_chunk);
+  private:
+  const std::string& _internal_video_chunk() const;
+  void _internal_set_video_chunk(const std::string& value);
+  std::string* _internal_mutable_video_chunk();
+  public:
 
   // optional .ErrorCode var_code = 2;
   bool has_var_code() const;
@@ -1873,6 +1932,32 @@ class ROOM_PASS_THROUGH_RES :
   void _internal_set_var_room_number(::PROTOBUF_NAMESPACE_ID::int32 value);
   public:
 
+  // optional uint32 video_offset = 7;
+  bool has_video_offset() const;
+  private:
+  bool _internal_has_video_offset() const;
+  public:
+  void clear_video_offset();
+  ::PROTOBUF_NAMESPACE_ID::uint32 video_offset() const;
+  void set_video_offset(::PROTOBUF_NAMESPACE_ID::uint32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::uint32 _internal_video_offset() const;
+  void _internal_set_video_offset(::PROTOBUF_NAMESPACE_ID::uint32 value);
+  public:
+
+  // optional uint32 video_total = 8;
+  bool has_video_total() const;
+  private:
+  bool _internal_has_video_total() const;
+  public:
+  void clear_video_total();
+  ::PROTOBUF_NAMESPACE_ID::uint32 video_total() const;
+  void set_video_total(::PROTOBUF_NAMESPACE_ID::uint32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::uint32 _internal_video_total() const;
+  void _internal_set_video_total(::PROTOBUF_NAMESPACE_ID::uint32 value);
+  public:
+
   // optional .PROTOCOL id = 1 [default = ID_PKT_ROOM_PASS_THROUGH_RES];
   bool has_id() const;
   private:
@@ -1894,8 +1979,12 @@ class ROOM_PASS_THROUGH_RES :
   ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
   mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::RoomMessage > var_messages_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr video_id_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr video_chunk_;
   int var_code_;
   ::PROTOBUF_NAMESPACE_ID::int32 var_room_number_;
+  ::PROTOBUF_NAMESPACE_ID::uint32 video_offset_;
+  ::PROTOBUF_NAMESPACE_ID::uint32 video_total_;
   int id_;
   friend struct ::TableStruct_GS_2eCLI_2eproto;
 };
@@ -8294,7 +8383,7 @@ inline void VERSION_RES::set_var_code(::ErrorCode value) {
 
 // optional .PROTOCOL id = 1 [default = ID_PKT_LOGIN_RES];
 inline bool LOGIN_RES::_internal_has_id() const {
-  bool value = (_has_bits_[0] & 0x00000800u) != 0;
+  bool value = (_has_bits_[0] & 0x00001000u) != 0;
   return value;
 }
 inline bool LOGIN_RES::has_id() const {
@@ -8302,7 +8391,7 @@ inline bool LOGIN_RES::has_id() const {
 }
 inline void LOGIN_RES::clear_id() {
   id_ = 3;
-  _has_bits_[0] &= ~0x00000800u;
+  _has_bits_[0] &= ~0x00001000u;
 }
 inline ::PROTOCOL LOGIN_RES::_internal_id() const {
   return static_cast< ::PROTOCOL >(id_);
@@ -8313,7 +8402,7 @@ inline ::PROTOCOL LOGIN_RES::id() const {
 }
 inline void LOGIN_RES::_internal_set_id(::PROTOCOL value) {
   assert(::PROTOCOL_IsValid(value));
-  _has_bits_[0] |= 0x00000800u;
+  _has_bits_[0] |= 0x00001000u;
   id_ = value;
 }
 inline void LOGIN_RES::set_id(::PROTOCOL value) {
@@ -8886,6 +8975,34 @@ inline void LOGIN_RES::_internal_set_var_max_stream_minutes(::PROTOBUF_NAMESPACE
 inline void LOGIN_RES::set_var_max_stream_minutes(::PROTOBUF_NAMESPACE_ID::int32 value) {
   _internal_set_var_max_stream_minutes(value);
   // @@protoc_insertion_point(field_set:LOGIN_RES.var_max_stream_minutes)
+}
+
+// optional int64 var_player_id = 13;
+inline bool LOGIN_RES::_internal_has_var_player_id() const {
+  bool value = (_has_bits_[0] & 0x00000800u) != 0;
+  return value;
+}
+inline bool LOGIN_RES::has_var_player_id() const {
+  return _internal_has_var_player_id();
+}
+inline void LOGIN_RES::clear_var_player_id() {
+  var_player_id_ = PROTOBUF_LONGLONG(0);
+  _has_bits_[0] &= ~0x00000800u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int64 LOGIN_RES::_internal_var_player_id() const {
+  return var_player_id_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::int64 LOGIN_RES::var_player_id() const {
+  // @@protoc_insertion_point(field_get:LOGIN_RES.var_player_id)
+  return _internal_var_player_id();
+}
+inline void LOGIN_RES::_internal_set_var_player_id(::PROTOBUF_NAMESPACE_ID::int64 value) {
+  _has_bits_[0] |= 0x00000800u;
+  var_player_id_ = value;
+}
+inline void LOGIN_RES::set_var_player_id(::PROTOBUF_NAMESPACE_ID::int64 value) {
+  _internal_set_var_player_id(value);
+  // @@protoc_insertion_point(field_set:LOGIN_RES.var_player_id)
 }
 
 // -------------------------------------------------------------------
@@ -9685,7 +9802,7 @@ ROOM_LIST_RES::var_room_list() const {
 
 // optional .PROTOCOL id = 1 [default = ID_PKT_ROOM_PASS_THROUGH_RES];
 inline bool ROOM_PASS_THROUGH_RES::_internal_has_id() const {
-  bool value = (_has_bits_[0] & 0x00000004u) != 0;
+  bool value = (_has_bits_[0] & 0x00000040u) != 0;
   return value;
 }
 inline bool ROOM_PASS_THROUGH_RES::has_id() const {
@@ -9693,7 +9810,7 @@ inline bool ROOM_PASS_THROUGH_RES::has_id() const {
 }
 inline void ROOM_PASS_THROUGH_RES::clear_id() {
   id_ = 18;
-  _has_bits_[0] &= ~0x00000004u;
+  _has_bits_[0] &= ~0x00000040u;
 }
 inline ::PROTOCOL ROOM_PASS_THROUGH_RES::_internal_id() const {
   return static_cast< ::PROTOCOL >(id_);
@@ -9704,7 +9821,7 @@ inline ::PROTOCOL ROOM_PASS_THROUGH_RES::id() const {
 }
 inline void ROOM_PASS_THROUGH_RES::_internal_set_id(::PROTOCOL value) {
   assert(::PROTOCOL_IsValid(value));
-  _has_bits_[0] |= 0x00000004u;
+  _has_bits_[0] |= 0x00000040u;
   id_ = value;
 }
 inline void ROOM_PASS_THROUGH_RES::set_id(::PROTOCOL value) {
@@ -9714,7 +9831,7 @@ inline void ROOM_PASS_THROUGH_RES::set_id(::PROTOCOL value) {
 
 // optional .ErrorCode var_code = 2;
 inline bool ROOM_PASS_THROUGH_RES::_internal_has_var_code() const {
-  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  bool value = (_has_bits_[0] & 0x00000004u) != 0;
   return value;
 }
 inline bool ROOM_PASS_THROUGH_RES::has_var_code() const {
@@ -9722,7 +9839,7 @@ inline bool ROOM_PASS_THROUGH_RES::has_var_code() const {
 }
 inline void ROOM_PASS_THROUGH_RES::clear_var_code() {
   var_code_ = 0;
-  _has_bits_[0] &= ~0x00000001u;
+  _has_bits_[0] &= ~0x00000004u;
 }
 inline ::ErrorCode ROOM_PASS_THROUGH_RES::_internal_var_code() const {
   return static_cast< ::ErrorCode >(var_code_);
@@ -9733,7 +9850,7 @@ inline ::ErrorCode ROOM_PASS_THROUGH_RES::var_code() const {
 }
 inline void ROOM_PASS_THROUGH_RES::_internal_set_var_code(::ErrorCode value) {
   assert(::ErrorCode_IsValid(value));
-  _has_bits_[0] |= 0x00000001u;
+  _has_bits_[0] |= 0x00000004u;
   var_code_ = value;
 }
 inline void ROOM_PASS_THROUGH_RES::set_var_code(::ErrorCode value) {
@@ -9777,9 +9894,207 @@ ROOM_PASS_THROUGH_RES::var_messages() const {
   return var_messages_;
 }
 
+// optional string video_id = 5;
+inline bool ROOM_PASS_THROUGH_RES::_internal_has_video_id() const {
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool ROOM_PASS_THROUGH_RES::has_video_id() const {
+  return _internal_has_video_id();
+}
+inline void ROOM_PASS_THROUGH_RES::clear_video_id() {
+  video_id_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000001u;
+}
+inline const std::string& ROOM_PASS_THROUGH_RES::video_id() const {
+  // @@protoc_insertion_point(field_get:ROOM_PASS_THROUGH_RES.video_id)
+  return _internal_video_id();
+}
+inline void ROOM_PASS_THROUGH_RES::set_video_id(const std::string& value) {
+  _internal_set_video_id(value);
+  // @@protoc_insertion_point(field_set:ROOM_PASS_THROUGH_RES.video_id)
+}
+inline std::string* ROOM_PASS_THROUGH_RES::mutable_video_id() {
+  // @@protoc_insertion_point(field_mutable:ROOM_PASS_THROUGH_RES.video_id)
+  return _internal_mutable_video_id();
+}
+inline const std::string& ROOM_PASS_THROUGH_RES::_internal_video_id() const {
+  return video_id_.GetNoArena();
+}
+inline void ROOM_PASS_THROUGH_RES::_internal_set_video_id(const std::string& value) {
+  _has_bits_[0] |= 0x00000001u;
+  video_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void ROOM_PASS_THROUGH_RES::set_video_id(std::string&& value) {
+  _has_bits_[0] |= 0x00000001u;
+  video_id_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:ROOM_PASS_THROUGH_RES.video_id)
+}
+inline void ROOM_PASS_THROUGH_RES::set_video_id(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000001u;
+  video_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:ROOM_PASS_THROUGH_RES.video_id)
+}
+inline void ROOM_PASS_THROUGH_RES::set_video_id(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000001u;
+  video_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:ROOM_PASS_THROUGH_RES.video_id)
+}
+inline std::string* ROOM_PASS_THROUGH_RES::_internal_mutable_video_id() {
+  _has_bits_[0] |= 0x00000001u;
+  return video_id_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* ROOM_PASS_THROUGH_RES::release_video_id() {
+  // @@protoc_insertion_point(field_release:ROOM_PASS_THROUGH_RES.video_id)
+  if (!_internal_has_video_id()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000001u;
+  return video_id_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void ROOM_PASS_THROUGH_RES::set_allocated_video_id(std::string* video_id) {
+  if (video_id != nullptr) {
+    _has_bits_[0] |= 0x00000001u;
+  } else {
+    _has_bits_[0] &= ~0x00000001u;
+  }
+  video_id_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), video_id);
+  // @@protoc_insertion_point(field_set_allocated:ROOM_PASS_THROUGH_RES.video_id)
+}
+
+// optional bytes video_chunk = 6;
+inline bool ROOM_PASS_THROUGH_RES::_internal_has_video_chunk() const {
+  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool ROOM_PASS_THROUGH_RES::has_video_chunk() const {
+  return _internal_has_video_chunk();
+}
+inline void ROOM_PASS_THROUGH_RES::clear_video_chunk() {
+  video_chunk_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000002u;
+}
+inline const std::string& ROOM_PASS_THROUGH_RES::video_chunk() const {
+  // @@protoc_insertion_point(field_get:ROOM_PASS_THROUGH_RES.video_chunk)
+  return _internal_video_chunk();
+}
+inline void ROOM_PASS_THROUGH_RES::set_video_chunk(const std::string& value) {
+  _internal_set_video_chunk(value);
+  // @@protoc_insertion_point(field_set:ROOM_PASS_THROUGH_RES.video_chunk)
+}
+inline std::string* ROOM_PASS_THROUGH_RES::mutable_video_chunk() {
+  // @@protoc_insertion_point(field_mutable:ROOM_PASS_THROUGH_RES.video_chunk)
+  return _internal_mutable_video_chunk();
+}
+inline const std::string& ROOM_PASS_THROUGH_RES::_internal_video_chunk() const {
+  return video_chunk_.GetNoArena();
+}
+inline void ROOM_PASS_THROUGH_RES::_internal_set_video_chunk(const std::string& value) {
+  _has_bits_[0] |= 0x00000002u;
+  video_chunk_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void ROOM_PASS_THROUGH_RES::set_video_chunk(std::string&& value) {
+  _has_bits_[0] |= 0x00000002u;
+  video_chunk_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:ROOM_PASS_THROUGH_RES.video_chunk)
+}
+inline void ROOM_PASS_THROUGH_RES::set_video_chunk(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000002u;
+  video_chunk_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:ROOM_PASS_THROUGH_RES.video_chunk)
+}
+inline void ROOM_PASS_THROUGH_RES::set_video_chunk(const void* value, size_t size) {
+  _has_bits_[0] |= 0x00000002u;
+  video_chunk_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:ROOM_PASS_THROUGH_RES.video_chunk)
+}
+inline std::string* ROOM_PASS_THROUGH_RES::_internal_mutable_video_chunk() {
+  _has_bits_[0] |= 0x00000002u;
+  return video_chunk_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* ROOM_PASS_THROUGH_RES::release_video_chunk() {
+  // @@protoc_insertion_point(field_release:ROOM_PASS_THROUGH_RES.video_chunk)
+  if (!_internal_has_video_chunk()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000002u;
+  return video_chunk_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void ROOM_PASS_THROUGH_RES::set_allocated_video_chunk(std::string* video_chunk) {
+  if (video_chunk != nullptr) {
+    _has_bits_[0] |= 0x00000002u;
+  } else {
+    _has_bits_[0] &= ~0x00000002u;
+  }
+  video_chunk_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), video_chunk);
+  // @@protoc_insertion_point(field_set_allocated:ROOM_PASS_THROUGH_RES.video_chunk)
+}
+
+// optional uint32 video_offset = 7;
+inline bool ROOM_PASS_THROUGH_RES::_internal_has_video_offset() const {
+  bool value = (_has_bits_[0] & 0x00000010u) != 0;
+  return value;
+}
+inline bool ROOM_PASS_THROUGH_RES::has_video_offset() const {
+  return _internal_has_video_offset();
+}
+inline void ROOM_PASS_THROUGH_RES::clear_video_offset() {
+  video_offset_ = 0u;
+  _has_bits_[0] &= ~0x00000010u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint32 ROOM_PASS_THROUGH_RES::_internal_video_offset() const {
+  return video_offset_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint32 ROOM_PASS_THROUGH_RES::video_offset() const {
+  // @@protoc_insertion_point(field_get:ROOM_PASS_THROUGH_RES.video_offset)
+  return _internal_video_offset();
+}
+inline void ROOM_PASS_THROUGH_RES::_internal_set_video_offset(::PROTOBUF_NAMESPACE_ID::uint32 value) {
+  _has_bits_[0] |= 0x00000010u;
+  video_offset_ = value;
+}
+inline void ROOM_PASS_THROUGH_RES::set_video_offset(::PROTOBUF_NAMESPACE_ID::uint32 value) {
+  _internal_set_video_offset(value);
+  // @@protoc_insertion_point(field_set:ROOM_PASS_THROUGH_RES.video_offset)
+}
+
+// optional uint32 video_total = 8;
+inline bool ROOM_PASS_THROUGH_RES::_internal_has_video_total() const {
+  bool value = (_has_bits_[0] & 0x00000020u) != 0;
+  return value;
+}
+inline bool ROOM_PASS_THROUGH_RES::has_video_total() const {
+  return _internal_has_video_total();
+}
+inline void ROOM_PASS_THROUGH_RES::clear_video_total() {
+  video_total_ = 0u;
+  _has_bits_[0] &= ~0x00000020u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint32 ROOM_PASS_THROUGH_RES::_internal_video_total() const {
+  return video_total_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint32 ROOM_PASS_THROUGH_RES::video_total() const {
+  // @@protoc_insertion_point(field_get:ROOM_PASS_THROUGH_RES.video_total)
+  return _internal_video_total();
+}
+inline void ROOM_PASS_THROUGH_RES::_internal_set_video_total(::PROTOBUF_NAMESPACE_ID::uint32 value) {
+  _has_bits_[0] |= 0x00000020u;
+  video_total_ = value;
+}
+inline void ROOM_PASS_THROUGH_RES::set_video_total(::PROTOBUF_NAMESPACE_ID::uint32 value) {
+  _internal_set_video_total(value);
+  // @@protoc_insertion_point(field_set:ROOM_PASS_THROUGH_RES.video_total)
+}
+
 // optional int32 var_room_number = 4;
 inline bool ROOM_PASS_THROUGH_RES::_internal_has_var_room_number() const {
-  bool value = (_has_bits_[0] & 0x00000002u) != 0;
+  bool value = (_has_bits_[0] & 0x00000008u) != 0;
   return value;
 }
 inline bool ROOM_PASS_THROUGH_RES::has_var_room_number() const {
@@ -9787,7 +10102,7 @@ inline bool ROOM_PASS_THROUGH_RES::has_var_room_number() const {
 }
 inline void ROOM_PASS_THROUGH_RES::clear_var_room_number() {
   var_room_number_ = 0;
-  _has_bits_[0] &= ~0x00000002u;
+  _has_bits_[0] &= ~0x00000008u;
 }
 inline ::PROTOBUF_NAMESPACE_ID::int32 ROOM_PASS_THROUGH_RES::_internal_var_room_number() const {
   return var_room_number_;
@@ -9797,7 +10112,7 @@ inline ::PROTOBUF_NAMESPACE_ID::int32 ROOM_PASS_THROUGH_RES::var_room_number() c
   return _internal_var_room_number();
 }
 inline void ROOM_PASS_THROUGH_RES::_internal_set_var_room_number(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _has_bits_[0] |= 0x00000002u;
+  _has_bits_[0] |= 0x00000008u;
   var_room_number_ = value;
 }
 inline void ROOM_PASS_THROUGH_RES::set_var_room_number(::PROTOBUF_NAMESPACE_ID::int32 value) {

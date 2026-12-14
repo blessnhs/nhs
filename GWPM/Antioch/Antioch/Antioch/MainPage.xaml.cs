@@ -79,16 +79,19 @@ namespace Antioch
             InitializeComponent();
 
             LoadResourceData();
-            ico_mail.Source = ImageSource.FromResource("Antioch.Resource.Image.Mail.png", Assembly.GetExecutingAssembly());
+            ico_mail.Source = ImageSource.FromResource("Antioch.Resource.Image.HeaderMail.png", Assembly.GetExecutingAssembly());
             symbol_image.Source = ImageSource.FromResource("Antioch.Resource.Image.symbol.png", Assembly.GetExecutingAssembly());
-            ico_notify.Source = ImageSource.FromResource("Antioch.Resource.Image.IcoNotify.png", Assembly.GetExecutingAssembly());
-            ico_setting.Source = ImageSource.FromResource("Antioch.Resource.Image.IcoSetting.png", Assembly.GetExecutingAssembly());
+            ico_notify.Source = ImageSource.FromResource("Antioch.Resource.Image.HeaderBell.png", Assembly.GetExecutingAssembly());
+            ico_setting.Source = ImageSource.FromResource("Antioch.Resource.Image.HeaderSettings.png", Assembly.GetExecutingAssembly());
 
             var homeGesture = new TapGestureRecognizer { NumberOfTapsRequired = 1 };
             homeGesture.Tapped += (_, _) => LoadView(lobby);
             HomeBrand.GestureRecognizers.Add(homeGesture);
 
             ContentViews.Children.Add(lobby);
+#if ANDROID
+            Loaded += (_, _) => (Platform.CurrentActivity as MainActivity)?.TryStartupSignIn();
+#endif
 
             NetworkProcess();
 
@@ -165,6 +168,8 @@ namespace Antioch
 
         public bool LoadSetting()
         {
+            setting.RefreshAccountCard();
+            setting.RefreshVersion();
             LoadView(setting);
             return true;
         }
@@ -187,8 +192,7 @@ namespace Antioch
 
         void ico_setting_clicked(object sender, EventArgs e)
         {
-            ContentViews.Children.Clear();
-            ContentViews.Children.Add(setting);
+            LoadSetting();
         }
 
         void OnTapped(object sender, EventArgs e)

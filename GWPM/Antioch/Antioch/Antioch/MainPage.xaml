@@ -24,42 +24,17 @@
                        VerticalOptions="Center" TextColor="#10243B"/>
             </HorizontalStackLayout>
 
-            <Grid Grid.Column="1" BackgroundColor="White">
-                <StackLayout Orientation="Horizontal" HorizontalOptions="End" Padding="0,0,0,0">
-
-                    <ImageButton x:Name="ico_mail"
-                    BackgroundColor="Transparent"
-                    WidthRequest="40"
-                    HeightRequest="40"
-                    FlexLayout.AlignSelf="Center"
-                    FlexLayout.Grow="1"
-                    Clicked="ico_mail_clicked"
-                    Aspect="AspectFit">
-                    </ImageButton>
-
-
-                    <ImageButton x:Name="ico_notify"
-                    BackgroundColor="Transparent"
-                    WidthRequest="40"
-                    HeightRequest="40"
-                    FlexLayout.AlignSelf="Center"
-                    FlexLayout.Grow="1"
-                    Clicked="ico_alarm_clicked"
-                    Aspect="AspectFit">
-                    </ImageButton>
-
-                    <ImageButton x:Name="ico_setting"
-                    BackgroundColor="Transparent"
-                    WidthRequest="40"
-                    HeightRequest="40"
-                    FlexLayout.AlignSelf="Center"
-                    FlexLayout.Grow="1"
-                    Clicked="ico_setting_clicked"
-                    Aspect="AspectFit">
-                    </ImageButton>
-
-                </StackLayout>
-            </Grid>
+            <HorizontalStackLayout Grid.Column="1" Spacing="4" Padding="0,0,6,0" VerticalOptions="Center">
+                <ImageButton x:Name="ico_mail" Clicked="ico_mail_clicked" Aspect="AspectFit"
+                             WidthRequest="44" HeightRequest="44" Padding="10" CornerRadius="14"
+                             BackgroundColor="#EDF2F7" SemanticProperties.Description="편지함"/>
+                <ImageButton x:Name="ico_notify" Clicked="ico_alarm_clicked" Aspect="AspectFit"
+                             WidthRequest="44" HeightRequest="44" Padding="10" CornerRadius="14"
+                             BackgroundColor="#EDF2F7" SemanticProperties.Description="알림"/>
+                <ImageButton x:Name="ico_setting" Clicked="ico_setting_clicked" Aspect="AspectFit"
+                             WidthRequest="44" HeightRequest="44" Padding="10" CornerRadius="14"
+                             BackgroundColor="#EDF2F7" SemanticProperties.Description="설정"/>
+            </HorizontalStackLayout>
 
         </Grid>
 

@@ -1202,11 +1202,39 @@ class RoomMessage :
   // accessors -------------------------------------------------------
 
   enum : int {
+    kPhotosJpegFieldNumber = 7,
     kVarNameFieldNumber = 1,
     kVarMessageFieldNumber = 2,
     kVarTimeFieldNumber = 4,
+    kImageJpegBase64FieldNumber = 5,
+    kPictureUriFieldNumber = 6,
+    kVideoIdFieldNumber = 8,
     kVarMessageIntFieldNumber = 3,
   };
+  // repeated bytes photos_jpeg = 7;
+  int photos_jpeg_size() const;
+  private:
+  int _internal_photos_jpeg_size() const;
+  public:
+  void clear_photos_jpeg();
+  const std::string& photos_jpeg(int index) const;
+  std::string* mutable_photos_jpeg(int index);
+  void set_photos_jpeg(int index, const std::string& value);
+  void set_photos_jpeg(int index, std::string&& value);
+  void set_photos_jpeg(int index, const char* value);
+  void set_photos_jpeg(int index, const void* value, size_t size);
+  std::string* add_photos_jpeg();
+  void add_photos_jpeg(const std::string& value);
+  void add_photos_jpeg(std::string&& value);
+  void add_photos_jpeg(const char* value);
+  void add_photos_jpeg(const void* value, size_t size);
+  const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>& photos_jpeg() const;
+  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>* mutable_photos_jpeg();
+  private:
+  const std::string& _internal_photos_jpeg(int index) const;
+  std::string* _internal_add_photos_jpeg();
+  public:
+
   // optional string var_name = 1;
   bool has_var_name() const;
   private:
@@ -1267,6 +1295,66 @@ class RoomMessage :
   std::string* _internal_mutable_var_time();
   public:
 
+  // optional string image_jpeg_base64 = 5;
+  bool has_image_jpeg_base64() const;
+  private:
+  bool _internal_has_image_jpeg_base64() const;
+  public:
+  void clear_image_jpeg_base64();
+  const std::string& image_jpeg_base64() const;
+  void set_image_jpeg_base64(const std::string& value);
+  void set_image_jpeg_base64(std::string&& value);
+  void set_image_jpeg_base64(const char* value);
+  void set_image_jpeg_base64(const char* value, size_t size);
+  std::string* mutable_image_jpeg_base64();
+  std::string* release_image_jpeg_base64();
+  void set_allocated_image_jpeg_base64(std::string* image_jpeg_base64);
+  private:
+  const std::string& _internal_image_jpeg_base64() const;
+  void _internal_set_image_jpeg_base64(const std::string& value);
+  std::string* _internal_mutable_image_jpeg_base64();
+  public:
+
+  // optional string picture_uri = 6;
+  bool has_picture_uri() const;
+  private:
+  bool _internal_has_picture_uri() const;
+  public:
+  void clear_picture_uri();
+  const std::string& picture_uri() const;
+  void set_picture_uri(const std::string& value);
+  void set_picture_uri(std::string&& value);
+  void set_picture_uri(const char* value);
+  void set_picture_uri(const char* value, size_t size);
+  std::string* mutable_picture_uri();
+  std::string* release_picture_uri();
+  void set_allocated_picture_uri(std::string* picture_uri);
+  private:
+  const std::string& _internal_picture_uri() const;
+  void _internal_set_picture_uri(const std::string& value);
+  std::string* _internal_mutable_picture_uri();
+  public:
+
+  // optional string video_id = 8;
+  bool has_video_id() const;
+  private:
+  bool _internal_has_video_id() const;
+  public:
+  void clear_video_id();
+  const std::string& video_id() const;
+  void set_video_id(const std::string& value);
+  void set_video_id(std::string&& value);
+  void set_video_id(const char* value);
+  void set_video_id(const char* value, size_t size);
+  std::string* mutable_video_id();
+  std::string* release_video_id();
+  void set_allocated_video_id(std::string* video_id);
+  private:
+  const std::string& _internal_video_id() const;
+  void _internal_set_video_id(const std::string& value);
+  std::string* _internal_mutable_video_id();
+  public:
+
   // optional int32 var_message_int = 3;
   bool has_var_message_int() const;
   private:
@@ -1287,9 +1375,13 @@ class RoomMessage :
   ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
   ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
   mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string> photos_jpeg_;
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_name_;
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_message_;
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_time_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr image_jpeg_base64_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr picture_uri_;
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr video_id_;
   ::PROTOBUF_NAMESPACE_ID::int32 var_message_int_;
   friend struct ::TableStruct_Structure_2eproto;
 };
@@ -3180,7 +3272,7 @@ inline void RoomMessage::set_allocated_var_message(std::string* var_message) {
 
 // optional int32 var_message_int = 3;
 inline bool RoomMessage::_internal_has_var_message_int() const {
-  bool value = (_has_bits_[0] & 0x00000008u) != 0;
+  bool value = (_has_bits_[0] & 0x00000040u) != 0;
   return value;
 }
 inline bool RoomMessage::has_var_message_int() const {
@@ -3188,7 +3280,7 @@ inline bool RoomMessage::has_var_message_int() const {
 }
 inline void RoomMessage::clear_var_message_int() {
   var_message_int_ = 0;
-  _has_bits_[0] &= ~0x00000008u;
+  _has_bits_[0] &= ~0x00000040u;
 }
 inline ::PROTOBUF_NAMESPACE_ID::int32 RoomMessage::_internal_var_message_int() const {
   return var_message_int_;
@@ -3198,7 +3290,7 @@ inline ::PROTOBUF_NAMESPACE_ID::int32 RoomMessage::var_message_int() const {
   return _internal_var_message_int();
 }
 inline void RoomMessage::_internal_set_var_message_int(::PROTOBUF_NAMESPACE_ID::int32 value) {
-  _has_bits_[0] |= 0x00000008u;
+  _has_bits_[0] |= 0x00000040u;
   var_message_int_ = value;
 }
 inline void RoomMessage::set_var_message_int(::PROTOBUF_NAMESPACE_ID::int32 value) {
@@ -3275,6 +3367,293 @@ inline void RoomMessage::set_allocated_var_time(std::string* var_time) {
   }
   var_time_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_time);
   // @@protoc_insertion_point(field_set_allocated:RoomMessage.var_time)
+}
+
+// optional string image_jpeg_base64 = 5;
+inline bool RoomMessage::_internal_has_image_jpeg_base64() const {
+  bool value = (_has_bits_[0] & 0x00000008u) != 0;
+  return value;
+}
+inline bool RoomMessage::has_image_jpeg_base64() const {
+  return _internal_has_image_jpeg_base64();
+}
+inline void RoomMessage::clear_image_jpeg_base64() {
+  image_jpeg_base64_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000008u;
+}
+inline const std::string& RoomMessage::image_jpeg_base64() const {
+  // @@protoc_insertion_point(field_get:RoomMessage.image_jpeg_base64)
+  return _internal_image_jpeg_base64();
+}
+inline void RoomMessage::set_image_jpeg_base64(const std::string& value) {
+  _internal_set_image_jpeg_base64(value);
+  // @@protoc_insertion_point(field_set:RoomMessage.image_jpeg_base64)
+}
+inline std::string* RoomMessage::mutable_image_jpeg_base64() {
+  // @@protoc_insertion_point(field_mutable:RoomMessage.image_jpeg_base64)
+  return _internal_mutable_image_jpeg_base64();
+}
+inline const std::string& RoomMessage::_internal_image_jpeg_base64() const {
+  return image_jpeg_base64_.GetNoArena();
+}
+inline void RoomMessage::_internal_set_image_jpeg_base64(const std::string& value) {
+  _has_bits_[0] |= 0x00000008u;
+  image_jpeg_base64_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void RoomMessage::set_image_jpeg_base64(std::string&& value) {
+  _has_bits_[0] |= 0x00000008u;
+  image_jpeg_base64_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:RoomMessage.image_jpeg_base64)
+}
+inline void RoomMessage::set_image_jpeg_base64(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000008u;
+  image_jpeg_base64_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:RoomMessage.image_jpeg_base64)
+}
+inline void RoomMessage::set_image_jpeg_base64(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000008u;
+  image_jpeg_base64_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:RoomMessage.image_jpeg_base64)
+}
+inline std::string* RoomMessage::_internal_mutable_image_jpeg_base64() {
+  _has_bits_[0] |= 0x00000008u;
+  return image_jpeg_base64_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* RoomMessage::release_image_jpeg_base64() {
+  // @@protoc_insertion_point(field_release:RoomMessage.image_jpeg_base64)
+  if (!_internal_has_image_jpeg_base64()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000008u;
+  return image_jpeg_base64_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void RoomMessage::set_allocated_image_jpeg_base64(std::string* image_jpeg_base64) {
+  if (image_jpeg_base64 != nullptr) {
+    _has_bits_[0] |= 0x00000008u;
+  } else {
+    _has_bits_[0] &= ~0x00000008u;
+  }
+  image_jpeg_base64_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), image_jpeg_base64);
+  // @@protoc_insertion_point(field_set_allocated:RoomMessage.image_jpeg_base64)
+}
+
+// optional string picture_uri = 6;
+inline bool RoomMessage::_internal_has_picture_uri() const {
+  bool value = (_has_bits_[0] & 0x00000010u) != 0;
+  return value;
+}
+inline bool RoomMessage::has_picture_uri() const {
+  return _internal_has_picture_uri();
+}
+inline void RoomMessage::clear_picture_uri() {
+  picture_uri_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000010u;
+}
+inline const std::string& RoomMessage::picture_uri() const {
+  // @@protoc_insertion_point(field_get:RoomMessage.picture_uri)
+  return _internal_picture_uri();
+}
+inline void RoomMessage::set_picture_uri(const std::string& value) {
+  _internal_set_picture_uri(value);
+  // @@protoc_insertion_point(field_set:RoomMessage.picture_uri)
+}
+inline std::string* RoomMessage::mutable_picture_uri() {
+  // @@protoc_insertion_point(field_mutable:RoomMessage.picture_uri)
+  return _internal_mutable_picture_uri();
+}
+inline const std::string& RoomMessage::_internal_picture_uri() const {
+  return picture_uri_.GetNoArena();
+}
+inline void RoomMessage::_internal_set_picture_uri(const std::string& value) {
+  _has_bits_[0] |= 0x00000010u;
+  picture_uri_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void RoomMessage::set_picture_uri(std::string&& value) {
+  _has_bits_[0] |= 0x00000010u;
+  picture_uri_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:RoomMessage.picture_uri)
+}
+inline void RoomMessage::set_picture_uri(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000010u;
+  picture_uri_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:RoomMessage.picture_uri)
+}
+inline void RoomMessage::set_picture_uri(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000010u;
+  picture_uri_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:RoomMessage.picture_uri)
+}
+inline std::string* RoomMessage::_internal_mutable_picture_uri() {
+  _has_bits_[0] |= 0x00000010u;
+  return picture_uri_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* RoomMessage::release_picture_uri() {
+  // @@protoc_insertion_point(field_release:RoomMessage.picture_uri)
+  if (!_internal_has_picture_uri()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000010u;
+  return picture_uri_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void RoomMessage::set_allocated_picture_uri(std::string* picture_uri) {
+  if (picture_uri != nullptr) {
+    _has_bits_[0] |= 0x00000010u;
+  } else {
+    _has_bits_[0] &= ~0x00000010u;
+  }
+  picture_uri_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), picture_uri);
+  // @@protoc_insertion_point(field_set_allocated:RoomMessage.picture_uri)
+}
+
+// repeated bytes photos_jpeg = 7;
+inline int RoomMessage::_internal_photos_jpeg_size() const {
+  return photos_jpeg_.size();
+}
+inline int RoomMessage::photos_jpeg_size() const {
+  return _internal_photos_jpeg_size();
+}
+inline void RoomMessage::clear_photos_jpeg() {
+  photos_jpeg_.Clear();
+}
+inline std::string* RoomMessage::add_photos_jpeg() {
+  // @@protoc_insertion_point(field_add_mutable:RoomMessage.photos_jpeg)
+  return _internal_add_photos_jpeg();
+}
+inline const std::string& RoomMessage::_internal_photos_jpeg(int index) const {
+  return photos_jpeg_.Get(index);
+}
+inline const std::string& RoomMessage::photos_jpeg(int index) const {
+  // @@protoc_insertion_point(field_get:RoomMessage.photos_jpeg)
+  return _internal_photos_jpeg(index);
+}
+inline std::string* RoomMessage::mutable_photos_jpeg(int index) {
+  // @@protoc_insertion_point(field_mutable:RoomMessage.photos_jpeg)
+  return photos_jpeg_.Mutable(index);
+}
+inline void RoomMessage::set_photos_jpeg(int index, const std::string& value) {
+  // @@protoc_insertion_point(field_set:RoomMessage.photos_jpeg)
+  photos_jpeg_.Mutable(index)->assign(value);
+}
+inline void RoomMessage::set_photos_jpeg(int index, std::string&& value) {
+  // @@protoc_insertion_point(field_set:RoomMessage.photos_jpeg)
+  photos_jpeg_.Mutable(index)->assign(std::move(value));
+}
+inline void RoomMessage::set_photos_jpeg(int index, const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  photos_jpeg_.Mutable(index)->assign(value);
+  // @@protoc_insertion_point(field_set_char:RoomMessage.photos_jpeg)
+}
+inline void RoomMessage::set_photos_jpeg(int index, const void* value, size_t size) {
+  photos_jpeg_.Mutable(index)->assign(
+    reinterpret_cast<const char*>(value), size);
+  // @@protoc_insertion_point(field_set_pointer:RoomMessage.photos_jpeg)
+}
+inline std::string* RoomMessage::_internal_add_photos_jpeg() {
+  return photos_jpeg_.Add();
+}
+inline void RoomMessage::add_photos_jpeg(const std::string& value) {
+  photos_jpeg_.Add()->assign(value);
+  // @@protoc_insertion_point(field_add:RoomMessage.photos_jpeg)
+}
+inline void RoomMessage::add_photos_jpeg(std::string&& value) {
+  photos_jpeg_.Add(std::move(value));
+  // @@protoc_insertion_point(field_add:RoomMessage.photos_jpeg)
+}
+inline void RoomMessage::add_photos_jpeg(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  photos_jpeg_.Add()->assign(value);
+  // @@protoc_insertion_point(field_add_char:RoomMessage.photos_jpeg)
+}
+inline void RoomMessage::add_photos_jpeg(const void* value, size_t size) {
+  photos_jpeg_.Add()->assign(reinterpret_cast<const char*>(value), size);
+  // @@protoc_insertion_point(field_add_pointer:RoomMessage.photos_jpeg)
+}
+inline const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>&
+RoomMessage::photos_jpeg() const {
+  // @@protoc_insertion_point(field_list:RoomMessage.photos_jpeg)
+  return photos_jpeg_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>*
+RoomMessage::mutable_photos_jpeg() {
+  // @@protoc_insertion_point(field_mutable_list:RoomMessage.photos_jpeg)
+  return &photos_jpeg_;
+}
+
+// optional string video_id = 8;
+inline bool RoomMessage::_internal_has_video_id() const {
+  bool value = (_has_bits_[0] & 0x00000020u) != 0;
+  return value;
+}
+inline bool RoomMessage::has_video_id() const {
+  return _internal_has_video_id();
+}
+inline void RoomMessage::clear_video_id() {
+  video_id_.ClearToEmptyNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+  _has_bits_[0] &= ~0x00000020u;
+}
+inline const std::string& RoomMessage::video_id() const {
+  // @@protoc_insertion_point(field_get:RoomMessage.video_id)
+  return _internal_video_id();
+}
+inline void RoomMessage::set_video_id(const std::string& value) {
+  _internal_set_video_id(value);
+  // @@protoc_insertion_point(field_set:RoomMessage.video_id)
+}
+inline std::string* RoomMessage::mutable_video_id() {
+  // @@protoc_insertion_point(field_mutable:RoomMessage.video_id)
+  return _internal_mutable_video_id();
+}
+inline const std::string& RoomMessage::_internal_video_id() const {
+  return video_id_.GetNoArena();
+}
+inline void RoomMessage::_internal_set_video_id(const std::string& value) {
+  _has_bits_[0] |= 0x00000020u;
+  video_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), value);
+}
+inline void RoomMessage::set_video_id(std::string&& value) {
+  _has_bits_[0] |= 0x00000020u;
+  video_id_.SetNoArena(
+    &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::move(value));
+  // @@protoc_insertion_point(field_set_rvalue:RoomMessage.video_id)
+}
+inline void RoomMessage::set_video_id(const char* value) {
+  GOOGLE_DCHECK(value != nullptr);
+  _has_bits_[0] |= 0x00000020u;
+  video_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), ::std::string(value));
+  // @@protoc_insertion_point(field_set_char:RoomMessage.video_id)
+}
+inline void RoomMessage::set_video_id(const char* value, size_t size) {
+  _has_bits_[0] |= 0x00000020u;
+  video_id_.SetNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
+      ::std::string(reinterpret_cast<const char*>(value), size));
+  // @@protoc_insertion_point(field_set_pointer:RoomMessage.video_id)
+}
+inline std::string* RoomMessage::_internal_mutable_video_id() {
+  _has_bits_[0] |= 0x00000020u;
+  return video_id_.MutableNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline std::string* RoomMessage::release_video_id() {
+  // @@protoc_insertion_point(field_release:RoomMessage.video_id)
+  if (!_internal_has_video_id()) {
+    return nullptr;
+  }
+  _has_bits_[0] &= ~0x00000020u;
+  return video_id_.ReleaseNonDefaultNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
+}
+inline void RoomMessage::set_allocated_video_id(std::string* video_id) {
+  if (video_id != nullptr) {
+    _has_bits_[0] |= 0x00000020u;
+  } else {
+    _has_bits_[0] &= ~0x00000020u;
+  }
+  video_id_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), video_id);
+  // @@protoc_insertion_point(field_set_allocated:RoomMessage.video_id)
 }
 
 // -------------------------------------------------------------------

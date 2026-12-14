@@ -12,6 +12,7 @@ public static class MauiProgram
         {
             handlers.AddHandler<LocalCameraSurface, LocalCameraHandler>();
             handlers.AddHandler<RemoteCameraSurface, RemoteCameraHandler>();
+            handlers.AddHandler<BibleScrollView, BibleScrollHandler>();
         })
 #endif
         .Build();

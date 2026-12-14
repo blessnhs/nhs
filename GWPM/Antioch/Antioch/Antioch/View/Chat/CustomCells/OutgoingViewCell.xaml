@@ -1,39 +1,35 @@
-<?xml version="1.0" encoding="utf-8" ?>
+<?xml version="1.0" encoding="UTF-8"?>
 <ViewCell xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             x:Class="Antioch.OutgoingViewCell">
-  <Grid ColumnSpacing="2" Padding="5">
-    <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="*"></ColumnDefinition>
-    </Grid.ColumnDefinitions>
-    <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"></RowDefinition>
-            <RowDefinition Height="*"></RowDefinition>
-            <RowDefinition Height="Auto"></RowDefinition>
-        </Grid.RowDefinitions>
-        <Label TextColor="Black" BackgroundColor="White" Grid.Row="0" Text="{Binding ProfileUrl}" HorizontalOptions="End" VerticalOptions="Center"/>
-    <!--<Image
-                      Grid.Row="0"
-                      Grid.Column="2"
-                      HeightRequest="35"
-                      WidthRequest="35"
-                      Aspect="AspectFill"
-                      HorizontalOptions="Center"                     
-                      VerticalOptions="Center" Source="{Binding ProfileUrl}" ></Image>-->
-        <Frame Grid.Row="1"   HorizontalOptions="End" VerticalOptions="Center">
-		<Frame.HasShadow>
-            <OnPlatform x:TypeArguments="x:Boolean" Default="False"><On Platform="Android" Value="True" /></OnPlatform>
-        </Frame.HasShadow>
-		<Frame.BackgroundColor>
-            <OnPlatform x:TypeArguments="Color" Default="White"><On Platform="iOS" Value="#F5F5F5" /></OnPlatform>
-		</Frame.BackgroundColor>
-			<StackLayout>
-                <Image IsVisible="{Binding HasAttachement}" WidthRequest="175" HeightRequest="175" Source="{Binding AttachementUrl}" />
-                <Label TextColor="Black"  Text="{Binding Text}" />
-            </StackLayout>
-        </Frame>
-
-        <Label Grid.Row="2" FontSize="Micro" HorizontalTextAlignment="End"  HorizontalOptions="End" Text="{Binding MessageDateTime, StringFormat='{0:MM/dd/yyyy hh:mm tt}'}" TextColor="Gray"></Label>
-    
-  </Grid>
+          xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+          xmlns:local="clr-namespace:Antioch"
+          x:DataType="local:Message"
+          x:Class="Antioch.OutgoingViewCell">
+    <Grid Padding="12,5" ColumnDefinitions="*,38" ColumnSpacing="8">
+        <Border Grid.Column="1" WidthRequest="38" HeightRequest="38" VerticalOptions="Start"
+                StrokeThickness="0" StrokeShape="RoundRectangle 19" BackgroundColor="#DCE7F0">
+            <Grid>
+                <Label Text="{Binding Initial}" TextColor="#132F48" FontAttributes="Bold"
+                       HorizontalTextAlignment="Center" VerticalTextAlignment="Center"/>
+                <Image Source="{Binding Photo}" Aspect="AspectFill"/>
+            </Grid>
+        </Border>
+        <VerticalStackLayout HorizontalOptions="End" Spacing="4">
+            <Label Text="{Binding SenderName}" HorizontalOptions="End"
+                   MaxLines="1" LineBreakMode="TailTruncation" TextColor="#314559" FontSize="12" FontAttributes="Bold"/>
+            <Border HorizontalOptions="End" MaximumWidthRequest="272"
+                    BackgroundColor="#FFE5A2" StrokeThickness="0"
+                    StrokeShape="RoundRectangle 13,4,13,13" Padding="10,7">
+                <VerticalStackLayout>
+                    <local:ChatPhotoGrid Photos="{Binding Photos}" IsVisible="{Binding HasPhotos}"/>
+                    <Button Text="▶ 동영상 재생" Command="{Binding VideoCommand}" IsVisible="{Binding HasVideo}"
+                            BackgroundColor="#14263B" TextColor="White" MinimumHeightRequest="44"
+                            CornerRadius="10" Padding="12,0"/>
+                    <Label IsVisible="{Binding HasText}" Text="{Binding Text}" TextColor="#14263B"
+                           FontSize="15" LineBreakMode="CharacterWrap"/>
+                </VerticalStackLayout>
+            </Border>
+            <Label HorizontalOptions="End" TextColor="#485D70" FontSize="11"
+                   Text="{Binding MessageDateTime, StringFormat='{0:HH:mm}'}"/>
+        </VerticalStackLayout>
+    </Grid>
 </ViewCell>

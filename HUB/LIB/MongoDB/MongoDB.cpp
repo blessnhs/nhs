@@ -1,4 +1,4 @@
-﻿// MongoDB.cpp : Defines the functions for the static library.
+// MongoDB.cpp : Defines the functions for the static library.
 //
 
 #include "pch.h"
@@ -10,6 +10,7 @@
 #pragma comment(lib, "Rpcrt4.lib")
 
 #include <array>
+#include <bsoncxx/builder/basic/array.hpp>
 #include <memory>
 #include <mutex>
 #include <mongocxx/options/update.hpp>
@@ -838,7 +839,7 @@ bool MongoDB::UpdateViewingQuota(int64_t index, int seconds, const std::string& 
 				try
 				{
 					auto initial = make_document(kvp("$setOnInsert", make_document(
-						kvp("INDEX", index), kvp("Revision", int64_t{0}), kvp("BonusSeconds", 0), kvp(dayField, 0))));
+						kvp("INDEX", index), kvp("Revision", int64_t{0}), kvp("BonusSeconds", 0), kvp("BonusDay", std::string(day)), kvp(dayField, 0))));
 					collection.update_one(account.view(), initial.view(), options);
 				}
 				catch (const std::exception&)
@@ -861,15 +862,43 @@ bool MongoDB::UpdateViewingQuota(int64_t index, int seconds, const std::string& 
 				}
 			}
 			const auto storedBonus = view["BonusSeconds"];
+			const auto storedBonusDay = view["BonusDay"];
+			const auto rewards = view["Rewards"];
+			const auto isToday = [&day](const auto& field)
+			{
+				if (!field || field.type() != bsoncxx::type::k_utf8)
+					return false;
+				const auto value = field.get_utf8().value;
+				return std::string(value.data(), value.size()) == day;
+			};
+			const bool bonusDayNeedsUpdate = !isToday(storedBonusDay);
 			int bonus = storedBonus ? storedBonus.get_int32().value : 0;
+			if (bonusDayNeedsUpdate)
+			{
+				// Preserve a legacy balance only when its reward was earned today.
+				bool earnedToday = false;
+				if (!storedBonusDay && bonus > 0 && rewards)
+				{
+					for (const auto& reward : rewards.get_document().view())
+					{
+						if (isToday(reward))
+						{
+							earnedToday = true;
+							break;
+						}
+					}
+				}
+				if (!earnedToday)
+					bonus = 0;
+			}
 			const int freeLeft = watched < dailySeconds ? dailySeconds - watched : 0;
 			bool granted = false;
 			bool grantNew = false;
 			if (!rewardId.empty())
 			{
-				auto rewards = view["Rewards"];
-				granted = rewards && rewards.get_document().view()[rewardId];
-				grantNew = !granted && freeLeft == 0 && bonus == 0;
+				const auto previousReward = rewards ? rewards.get_document().view()[rewardId] : bsoncxx::document::element{};
+				granted = isToday(previousReward);
+				grantNew = !previousReward && freeLeft == 0 && bonus == 0;
 				if (grantNew)
 					bonus += rewardSeconds;
 			}
@@ -879,14 +908,15 @@ bool MongoDB::UpdateViewingQuota(int64_t index, int seconds, const std::string& 
 				bonus -= used - freeLeft;
 
 			const auto storedRevision = view["Revision"];
-			if (used > 0 || grantNew || !hasToday || !storedBonus || !storedRevision)
+			if (used > 0 || grantNew || !hasToday || !storedBonus || !storedRevision || bonusDayNeedsUpdate)
 			{
 				const auto revision = storedRevision ? storedRevision.get_int64().value : int64_t{0};
 				auto filter = storedRevision
 					? make_document(kvp("_id", index), kvp("Revision", revision))
 					: make_document(kvp("_id", index), kvp("Revision", make_document(kvp("$exists", false))));
 				bsoncxx::builder::basic::document updates;
-				updates.append(kvp(dayField, watched), kvp("BonusSeconds", bonus), kvp("Revision", revision + 1));
+				updates.append(kvp(dayField, watched), kvp("BonusSeconds", bonus),
+					kvp("BonusDay", std::string(day)), kvp("Revision", revision + 1));
 				if (grantNew)
 					updates.append(kvp(rewardField, std::string(day)));
 				auto update = make_document(kvp("$set", updates.view()));
@@ -1685,7 +1715,9 @@ int MongoDB::LeaveRoom(int room_id, INT64 user_id, const std::string& user_name)
 	}
 }
 
-int MongoDB::AddRoomMessage(int room_id, INT64 user_id, const std::string& user_name, const std::string& msg, const std::string& time)
+int MongoDB::AddRoomMessage(int room_id, INT64 user_id, const std::string& user_name,
+	const std::string& msg, const std::string& time, const std::vector<std::string>& photos,
+	const std::string& videoId, const std::string& video)
 {
 	try
 	{
@@ -1696,14 +1728,25 @@ int MongoDB::AddRoomMessage(int room_id, INT64 user_id, const std::string& user_
 
 		mongocxx::collection room_collection = db["ROOM_MSG"];
 
-		auto builder = bsoncxx::builder::stream::document{};
-		bsoncxx::document::value doc_value = builder
-			<< "UserId" << user_id
-			<< "Name" << user_name
-			<< "RoomId" << room_id
-			<< "Time" << time
-			<< "Msg" << msg
-			<< bsoncxx::builder::stream::finalize;
+		auto binary = [](const std::string& bytes)
+		{
+			return bsoncxx::types::b_binary{ bsoncxx::binary_sub_type::k_binary,
+				static_cast<uint32_t>(bytes.size()), reinterpret_cast<const uint8_t*>(bytes.data()) };
+		};
+
+		bsoncxx::builder::basic::document builder;
+		builder.append(kvp("UserId", user_id), kvp("Name", user_name), kvp("RoomId", room_id),
+			kvp("Time", time), kvp("Msg", msg));
+		if (!photos.empty())
+		{
+			bsoncxx::builder::basic::array array;
+			for (const auto& photo : photos)
+				array.append(binary(photo));
+			builder.append(kvp("Photos", array.view()));
+		}
+		if (!video.empty())
+			builder.append(kvp("VideoId", videoId), kvp("Video", binary(video)));
+		auto doc_value = builder.extract();
 
 		bsoncxx::document::view view = doc_value.view();
 
@@ -1728,50 +1771,77 @@ int MongoDB::AddRoomMessage(int room_id, INT64 user_id, const std::string& user_
 }
 
 
-std::list<tuple<__int64, string, int, string, string>> MongoDB::LoadRoomMessage(int room_id, int count)
+std::list<RoomChatRecord> MongoDB::LoadRoomMessage(int room_id, int count)
 {
-	std::list<tuple<__int64, string, int, string, string>> list;
-
+	std::list<RoomChatRecord> messages;
 	try
 	{
-		auto _client = GetPool().acquire();
-		mongocxx::client& client = *_client;
-
-		auto db = client[default_db_name];
-
-		auto collection = db["ROOM_MSG"];
-
-		auto order = bsoncxx::builder::stream::document{} << "Time" << -1 << bsoncxx::builder::stream::finalize;
-
+		auto client = GetPool().acquire();
+		auto collection = (*client)[default_db_name]["ROOM_MSG"];
+		auto order = make_document(kvp("_id", -1));
+		auto projection = make_document(kvp("Video", 0));
+		auto filter = make_document(kvp("RoomId", room_id));
 		auto opts = mongocxx::options::find{};
 		opts.sort(order.view());
 		opts.limit(count);
+		opts.projection(projection.view());
 
-		auto cursor = collection.find({}, opts);
-
-		for (auto doc : cursor)
+		for (auto doc : collection.find(filter.view(), opts))
 		{
-			auto userid = doc["UserId"].get_int64().value;
-			auto name = doc["Name"].get_utf8().value;
+			RoomChatRecord record;
+			record.name = doc["Name"].get_utf8().value.to_string();
+			record.time = doc["Time"].get_utf8().value.to_string();
+			record.text = doc["Msg"].get_utf8().value.to_string();
+			auto videoId = doc["VideoId"];
+			if (videoId && videoId.type() == bsoncxx::type::k_utf8)
+				record.videoId = videoId.get_utf8().value.to_string();
 
-			auto loaded_room_id = doc["RoomId"].get_int32().value;
-
-			auto time = doc["Time"].get_utf8().value;
-			auto msg = doc["Msg"].get_utf8().value;
-
-			list.push_back(tuple<__int64, string, int, string, string>(userid, name, loaded_room_id, time, msg));
+			auto photos = doc["Photos"];
+			if (photos && photos.type() == bsoncxx::type::k_array)
+			{
+				for (auto item : photos.get_array().value)
+				{
+					if (item.type() != bsoncxx::type::k_binary)
+						continue;
+					auto binary = item.get_binary();
+					if (binary.size > 0 && binary.size <= 2 * 1024 * 1024 && record.photos.size() < 5)
+						record.photos.emplace_back(reinterpret_cast<const char*>(binary.bytes), binary.size);
+				}
+			}
+			messages.push_front(std::move(record));
 		}
 	}
 	catch (const std::exception& e)
 	{
 		printf("exception LoadRoomMessage: %s\n", e.what());
 	}
-	catch (...)
-	{
-		printf("exception LoadRoomMessage\n");
-	}
+	return messages;
+}
 
-	return list;
+std::string MongoDB::LoadRoomVideo(int roomId, const std::string& videoId)
+{
+	try
+	{
+		auto client = GetPool().acquire();
+		auto collection = (*client)[default_db_name]["ROOM_MSG"];
+		auto filter = make_document(kvp("RoomId", roomId), kvp("VideoId", videoId));
+		auto doc = collection.find_one(filter.view());
+		if (doc)
+		{
+			auto value = doc->view()["Video"];
+			if (value && value.type() == bsoncxx::type::k_binary)
+			{
+				auto binary = value.get_binary();
+				if (binary.size <= 8 * 1024 * 1024)
+					return std::string(reinterpret_cast<const char*>(binary.bytes), binary.size);
+			}
+		}
+	}
+	catch (const std::exception& e)
+	{
+		printf("exception LoadRoomVideo: %s\n", e.what());
+	}
+	return {};
 }
 
 /*std::set<int> LoadRooms(INT64 user_id,int count = 100)

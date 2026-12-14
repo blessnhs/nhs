@@ -7,221 +7,152 @@ using Antioch.Util;
 
 namespace Antioch
 {
+    public sealed class BibleScrollView : ScrollView
+    {
+        internal Action<double> ZoomBy { get; set; }
+    }
 
     [XamlCompilation(XamlCompilationOptions.Compile)]
     public partial class BibleView : ContentView
     {
-        private void CheckUnderLine(List<Underlining> list,Label labelText,int verse)
-        {
-            if(list != null)
-            {
-                foreach (var data in list)
-                {
-                    if(data.BibleName == User.CacheData.BibleName && data.Chapter == User.CacheData.Chapter && data.Verse == verse)
-                    {
+        private readonly Dictionary<int, Grid> verseRows = new();
+        private readonly List<(Label Label, double Offset)> zoomLabels = new();
+        private double readerFontSize;
 
-                        switch (data.Color)
-                        {
-                            case "빨강":
-                                labelText.BackgroundColor = Colors.Red;
-                                break;
-                            case "노랑":
-                                labelText.BackgroundColor = Colors.Yellow;
-                                break;
-                            case "녹색":
-                                labelText.BackgroundColor = Colors.Green;
-                                break;
-                        }
-                    }
+        public void DrawMainText(StackLayout layout, BibleType type = BibleType.KRV)
+        {
+            string book = User.CacheData.BibleName;
+            int chapter = User.CacheData.Chapter;
+            double fontSize = readerFontSize;
+            bool showKjv = User.CacheData.EnalbeKJV;
+            int verseCount = BibleInfo.GetVerseSize(book, chapter, type);
+            if (showKjv)
+                verseCount = Math.Max(verseCount, BibleInfo.GetVerseSize(book, chapter, BibleType.KJV));
+
+            var highlights = new Dictionary<int, string>();
+            foreach (var item in LocalDataStore.ReadUnderlining())
+                if (item.BibleName == book && item.Chapter == chapter)
+                    highlights[item.Verse] = item.Color;
+
+            verseRows.Clear();
+            zoomLabels.Clear();
+            var content = new VerticalStackLayout { Spacing = 0, Padding = new Thickness(14, 4) };
+            for (int verse = 1; verse <= verseCount; verse++)
+            {
+                int verseNumber = verse;
+                string primary = WithoutVerseNumber(BibleInfo.GetContextText(type, book, chapter, verse), verse);
+                string english = showKjv
+                    ? WithoutVerseNumber(BibleInfo.GetContextText(BibleType.KJV, book, chapter, verse), verse)
+                    : string.Empty;
+                if (primary.Length == 0 && english.Length == 0)
+                    continue;
+
+                var row = new Grid
+                {
+                    ColumnDefinitions = { new ColumnDefinition(new GridLength(30)), new ColumnDefinition(GridLength.Star) },
+                    ColumnSpacing = 8,
+                    Padding = new Thickness(0, 11)
+                };
+                row.Add(new Label
+                {
+                    Text = verse.ToString(), FontSize = 13, FontAttributes = FontAttributes.Bold,
+                    TextColor = Color.FromArgb("#795B24"), HorizontalTextAlignment = TextAlignment.End,
+                    Margin = new Thickness(0, 4, 0, 0)
+                });
+
+                var body = new VerticalStackLayout { Spacing = 7 };
+                row.Add(body, 1);
+                if (primary.Length > 0)
+                {
+                    var label = new Label
+                    {
+                        Text = primary, FontSize = fontSize, LineHeight = 1.26,
+                        TextColor = Color.FromArgb("#14263B"), LineBreakMode = LineBreakMode.WordWrap
+                    };
+                    highlights.TryGetValue(verse, out string color);
+                    label.BackgroundColor = HighlightColor(color);
+                    var tap = new TapGestureRecognizer();
+                    tap.Tapped += async (_, _) => await EditHighlight(label, book, chapter, verseNumber);
+                    label.GestureRecognizers.Add(tap);
+                    body.Children.Add(label);
+                    zoomLabels.Add((label, 0));
                 }
+
+                if (english.Length > 0)
+                {
+                    var translation = new Label
+                    {
+                        Text = english, FontSize = Math.Max(12, fontSize - 2), LineHeight = 1.22,
+                        TextColor = Color.FromArgb("#536679"), LineBreakMode = LineBreakMode.WordWrap
+                    };
+                    body.Children.Add(translation);
+                    zoomLabels.Add((translation, -2));
+                }
+
+                if (verseRows.Count > 0)
+                    content.Children.Add(new BoxView { HeightRequest = 1, Color = Color.FromArgb("#ECE8DE") });
+                verseRows[verse] = row;
+                content.Children.Add(row);
             }
+
+            layout.Children.Add(new Border
+            {
+                Stroke = Color.FromArgb("#E5E0D4"),
+                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 },
+                BackgroundColor = Colors.White,
+                Content = content
+            });
+            layout.Children.Add(new Label
+            {
+                Text = "성경전서 개역한글판의 저작권은\n(재) 대한성서공회에 있습니다.",
+                FontSize = 12, TextColor = Color.FromArgb("#536679"),
+                HorizontalTextAlignment = TextAlignment.Center, Margin = new Thickness(0, 16, 0, 0)
+            });
         }
 
-        //자동이동을 위해 Label을 dictionary에 저장
-        private Dictionary<int, Label> MainTextLabel = new Dictionary<int, Label>();
-#if GLOBAL
-        public void DrawMainText(StackLayout MainLayout, BibleType type = BibleType.KRV)
-#else
-        public void DrawMainText(StackLayout MainLayout, BibleType type = BibleType.KRV)
-#endif
+        private static string WithoutVerseNumber(string text, int verse)
         {
-            //db에 밑줄 저장 데이터가 있는지 로딩한다.
-            var list = LocalDataStore.ReadUnderlining();
+            text = text.Trim();
+            string number = verse.ToString();
+            return text.StartsWith(number, StringComparison.Ordinal) && text.Length > number.Length &&
+                char.IsWhiteSpace(text[number.Length]) ? text[number.Length..].TrimStart() : text;
+        }
 
-            MainTextLabel.Clear();
+        private static Color HighlightColor(string color) => color switch
+        {
+            "빨강" => Color.FromArgb("#FADBD9"),
+            "노랑" => Color.FromArgb("#FFF0B3"),
+            "녹색" or "파랑" => Color.FromArgb("#DEF0C9"),
+            _ => Colors.Transparent
+        };
 
-            var TextLayout = new StackLayout { Orientation = StackOrientation.Vertical, Spacing = 5 };
-            int verseSize = BibleInfo.GetVerseSize(User.CacheData.BibleName, User.CacheData.Chapter);
-            int verseSizeEng = BibleInfo.GetVerseSize(User.CacheData.BibleName, User.CacheData.Chapter,BibleType.KJV);
-
-            int size = verseSize > verseSizeEng ? verseSize : verseSizeEng;
-
-            for (int i = 1; i <= size; i++)
+        private static async Task EditHighlight(Label label, string book, int chapter, int verse)
+        {
+            const string remove = "표시 지우기";
+            string action = await App.Current.Windows[0].Page.DisplayActionSheetAsync(
+                $"{book} {chapter}:{verse}", "취소", null, "빨강", "노랑", "녹색", remove);
+            switch (action)
             {
-                string Text = BibleInfo.GetContextText(type, User.CacheData.BibleName, User.CacheData.Chapter, i);
-
-                string TextEnglish = BibleInfo.GetContextText(BibleType.KJV, User.CacheData.BibleName, User.CacheData.Chapter, i);
-
-                var Label = new Label { Text = Text, FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0) };
-                var LabelEnglish = new Label { Text = TextEnglish, FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0) };
-
-                //SQL DB에 저장되어 있는 데이터가 존재하면 해당 색으로 배경을 변경한다.
-                CheckUnderLine(list, Label,i);
-
-                //자동이동을 위해 따로 저장한다.
-                MainTextLabel[i] = Label;
-
-                // Your label tap event
-                var englishlabeltab = new TapGestureRecognizer();
-                englishlabeltab.Tapped += async (s, e) =>
-                {
-                    //try
-                    //{
-                    //    var labelText = s as Label;
-
-                    //    string Context = labelText.Text;
-
-                    //    string[] words = Context.Split(' ');
-
-                    //    Dictionary<string, string> help = new Dictionary<string, string>();
-                    //    if (words != null || words.Length > 0)
-                    //    {
-                    //        for (int k = 0; k < words.Length; k++)
-                    //        {
-                    //            words[k] = words[k].ToLower();
-                    //            string outstr;
-                    //            if (Dic._dictionary.TryGetValue(words[k], out outstr) == true)
-                    //            {
-                    //                help[words[k]] = outstr;
-                    //            }
-                    //            else
-                    //            {
-                    //                if (words[k].Length > 3)
-                    //                {
-                    //                    //끝에 하나버림
-                    //                    string sub1 = words[k].Substring(0, words[k].Length - 1);
-                    //                    if (Dic._dictionary.TryGetValue(sub1, out outstr) == true)
-                    //                    {
-                    //                        help[sub1] = outstr;
-
-                    //                    }
-                    //                    else
-                    //                    {
-                    //                        //끝에 두개버림
-                    //                        sub1 = words[k].Substring(0, words[k].Length - 2);
-                    //                        if (Dic._dictionary.TryGetValue(sub1, out outstr) == true)
-                    //                        {
-                    //                            help[sub1] = outstr;
-                    //                        }
-                    //                    }
-                    //                    }
-
-                    //                }
-                    //            }
-                    //        }
-                    //    }
-
-                    //    string context = "";
-                    //    foreach( var str in help)
-                    //    {
-                    //        context += str.Key;
-                    //        context += " : ";
-                    //        context += str.Value;
-                    //        context += "\n\n";
-                    //    }
-
-                    //    await App.Current.MainPage.DisplayAlert("Help", context, "OK");
-                    //}
-                    //catch (Exception)
-                    //{
-
-                    //}
-
-                };
-
-                var labeltab = new TapGestureRecognizer();
-                labeltab.Tapped += async (s, e) =>
-                {
-                    var labelText = s as Label;
-
-                    try
-                    {
-                        string action = await App.Current.MainPage.DisplayActionSheet("Line", "cancel", null, "red", "yellow", "blue");
-
-                        //선택한 라벨의 절수를 가져온다.
-                        int iverse = 1;
-                        string verse = labelText.Text;
-                        if (verse != null)
-                        {
-                            string[] header = verse.Split(' ');
-                            if (header.Length > 0)
-                            {
-                                iverse = Convert.ToInt32(header[0]);
-                            }
-                        }
-
-                        switch (action)
-                        {
-                            case "red":
-                                labelText.BackgroundColor = Colors.Red;
-                                LocalDataStore.InsertUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "빨강");
-                                break;
-                            case "yellow":
-                                labelText.BackgroundColor = Colors.Yellow;
-                                LocalDataStore.InsertUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "노랑");
-                                break;
-                            case "blue":
-                                labelText.BackgroundColor = Colors.Green;
-                                LocalDataStore.InsertUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse, "파랑");
-                                break;
-                            case "cancel":
-                                labelText.BackgroundColor = Colors.White;
-                                LocalDataStore.DeleteUnderlining(User.CacheData.BibleName, User.CacheData.Chapter, iverse);
-                                break;
-                        }
-                    }
-                    catch(Exception)
-                    {
-
-                    }
-                };
-
-                Label.GestureRecognizers.Add(labeltab);
-                LabelEnglish.GestureRecognizers.Add(englishlabeltab);
-
-                TextLayout.Children.Add(Label);
-
-                if(User.CacheData.EnalbeKJV == true)
-                    TextLayout.Children.Add(LabelEnglish);
-
+                case "빨강":
+                case "노랑":
+                case "녹색":
+                    LocalDataStore.InsertUnderlining(book, chapter, verse, action);
+                    label.BackgroundColor = HighlightColor(action);
+                    break;
+                case remove:
+                    LocalDataStore.DeleteUnderlining(book, chapter, verse);
+                    label.BackgroundColor = Colors.Transparent;
+                    break;
             }
-
-
-            var LabelEndLine0 = new Label { Text = "", FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0), HorizontalTextAlignment = TextAlignment.Center };
-            TextLayout.Children.Add(LabelEndLine0);
-
-            var LabelEndLine1 = new Label { Text = "성경전서 개역한글판의 저작권은", FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0), HorizontalTextAlignment = TextAlignment.Center };
-            TextLayout.Children.Add(LabelEndLine1);
-
-            var LabelEndLine2 = new Label { Text = "( 재 ) 대한성서공회에 있습니다", FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0), HorizontalTextAlignment = TextAlignment.Center };
-            TextLayout.Children.Add(LabelEndLine2);
-
-            var LabelEndLine3 = new Label { Text = "", FontSize = User.CacheData.FontSize, LineBreakMode = LineBreakMode.WordWrap, TextColor = Color.FromRgb(0, 0, 0) };
-            TextLayout.Children.Add(LabelEndLine3);
-
-
-            MainLayout.Children.Add(TextLayout);
-
         }
 
         //선택한 절로 이동하기
         private void GotoFocusLabel(ScrollView scrollView,int Verse)
         {
-            Label Focus = null;
-            if(MainTextLabel.TryGetValue(Verse, out Focus) == true)
-            {
-                scrollView.ScrollToAsync(Focus, ScrollToPosition.Start, true);
-            }
+            if (Verse == 1)
+                _ = scrollView.ScrollToAsync(0, 0, false);
+            else if (verseRows.TryGetValue(Verse, out var row))
+                _ = scrollView.ScrollToAsync(row, ScrollToPosition.Start, false);
         }
 
         //ui 갱신
@@ -248,8 +179,32 @@ namespace Antioch
         public BibleView()
         {
             InitializeComponent();
-
+            readerFontSize = Math.Clamp(User.CacheData.FontSize, 12, 56);
+            scrollView.ZoomBy = ZoomText;
+#if !ANDROID
+            var pinch = new PinchGestureRecognizer();
+            pinch.PinchUpdated += (_, e) =>
+            {
+                if (e.Status == GestureStatus.Running)
+                    ZoomText(e.Scale);
+            };
+            scrollView.GestureRecognizers.Add(pinch);
+#endif
             RefreshData();
+        }
+
+        private void ZoomText(double scale)
+        {
+            if (!double.IsFinite(scale) || scale <= 0)
+                return;
+
+            double size = Math.Clamp(readerFontSize * scale, 12, 56);
+            if (size == readerFontSize)
+                return;
+
+            readerFontSize = size;
+            foreach (var (label, offset) in zoomLabels)
+                label.FontSize = Math.Max(12, size + offset);
         }
 
         //구약 성경 버튼 클릭
