@@ -61,8 +61,8 @@ videoplayer.exe: videoplayer.obj $(VIDEO_CODEC_OBJECTS) kernel32.lib user32.lib 
 ws2_32.lib: ws2_32.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
 
-webbrowser.exe: webbrowser.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib msvcrt.lib
-	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ webbrowser.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib msvcrt.lib
+webbrowser.exe: webbrowser.obj tls_client.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ webbrowser.obj tls_client.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib msvcrt.lib
 
 clean:
 	rm -f *.obj *.lib *.exp *.exe $(VIDEO_CODEC_OBJECTS)
