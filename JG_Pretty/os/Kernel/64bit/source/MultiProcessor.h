@@ -3,7 +3,7 @@
  *  date    2009/06/29
  *  author  kkamagui 
  *          Copyright(c)2008 All rights reserved by kkamagui
- *  brief   ¸ÖÆ¼ ÇÁ·Î¼¼¼­ ¶Ç´Â ¸ÖÆ¼ÄÚ¾î ÇÁ·Î¼¼¼­¿¡ °ü·ÃµÈ Çì´õ ÆÄÀÏ
+ *  brief   ë©€í‹° í”„ë¡œì„¸ì„œ ë˜ëŠ” ë©€í‹°ì½”ì–´ í”„ë¡œì„¸ì„œì— ê´€ë ¨ëœ í—¤ë” íŒŒì¼
  */
 
 #ifndef __MULTIPROCESSOR_H__
@@ -13,22 +13,26 @@
 
 ////////////////////////////////////////////////////////////////////////////////
 //
-// ¸ÅÅ©·Î
+// ë§¤í¬ë¡œ
 //
 ////////////////////////////////////////////////////////////////////////////////
-// MultiProcessor °ü·Ã ¸ÅÅ©·Î
+// MultiProcessor ê´€ë ¨ ë§¤í¬ë¡œ
 #define BOOTSTRAPPROCESSOR_FLAGADDRESS      0x7C09
-// Áö¿ø °¡´ÉÇÑ ÃÖ´ë ÇÁ·Î¼¼¼­ ¶Ç´Â ÄÚ¾îÀÇ °³¼ö
+// ì§€ì› ê°€ëŠ¥í•œ ìµœëŒ€ í”„ë¡œì„¸ì„œ ë˜ëŠ” ì½”ì–´ì˜ ê°œìˆ˜
 #define MAXPROCESSORCOUNT                   16
 
 
 ////////////////////////////////////////////////////////////////////////////////
 //
-//  ÇÔ¼ö
+//  í•¨ìˆ˜
 //
 ////////////////////////////////////////////////////////////////////////////////
 BOOL StartUpApplicationProcessor( void );
 BYTE GetAPICID( void );
+void RegisterOnlineAPICID( BYTE bAPICID );
+BOOL IsOnlineAPICID( BYTE bAPICID );
+int GetOnlineProcessorCount( void );
+BYTE GetOnlineAPICIDByIndex( int iIndex );
 static BOOL WakeUpApplicationProcessor( void );
 
 #endif /*__MULTIPROCESSOR_H__*/

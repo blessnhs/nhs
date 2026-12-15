@@ -1,6 +1,7 @@
 #include "fat32_vfs.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
+#include "../DebugLog.h"
 
 #pragma pack(push, 1)
 typedef struct
@@ -173,12 +174,18 @@ static QWORD fat_cluster_lba(const FAT_VOLUME* vol, DWORD cluster)
 
 static DWORD fat_get_entry(const FAT_VOLUME* vol, DWORD cluster)
 {
-    BYTE* sec = (BYTE*)AllocateMemory(vol->bytesPerSector);
-    if (!sec) return 0x0FFFFFFFU;
+    if (cluster < 2 || cluster >= vol->totalClusters + 2)
+        return 0x0FFFFFFFU;
 
     DWORD byteOff = vol->isFAT32 ? (cluster * 4) : (cluster * 2);
     DWORD secOff = byteOff / vol->bytesPerSector;
+    if (secOff >= vol->fatSizeSectors)
+        return 0x0FFFFFFFU;
     DWORD inSec = byteOff % vol->bytesPerSector;
+
+    BYTE* sec = (BYTE*)AllocateMemory(vol->bytesPerSector);
+    if (!sec) return 0x0FFFFFFFU;
+
     QWORD lba = vol->partStartLBA + vol->fatStartLBA + secOff;
     DWORD val = 0x0FFFFFFFU;
     if (BlockDev_Read(vol->dev, lba, 1, sec))
@@ -443,7 +450,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
         }
         else
         {
-            if (curCluster < 2 || fat_is_eoc(vol, curCluster))
+            if (curCluster < 2 || curCluster >= vol->totalClusters + 2 || fat_is_eoc(vol, curCluster))
                 break;
             lba = fat_cluster_lba(vol, curCluster) + secInClus;
             secInClus++;
@@ -456,7 +463,16 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
         guard++;
 
         if (!BlockDev_Read(vol->dev, lba, 1, sec))
+        {
+            DebugLog_Write("FAT", "DIR_READ_FAIL dirCl=%u curCl=%u lba=%lu guard=%d",
+                           dirCluster, curCluster, lba, guard);
+            if (guard == 1 && !findName)
+            {
+                FreeMemory(sec);
+                return -1;
+            }
             break;
+        }
 
         DWORD slots = vol->bytesPerSector / 32;
         DWORD s;
@@ -540,8 +556,18 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
                 outEntries[count].isDir = isDir;
                 outEntries[count].size = isDir ? 0 : ent->fileSize;
                 count++;
+                if (count >= maxEntries)
+                {
+                    FreeMemory(sec);
+                    return count;
+                }
             }
         }
+    }
+
+    if (guard >= 4096)
+    {
+        DebugLog_Write("FAT", "DIR_GUARD_HIT dirCl=%u curCl=%u cnt=%d", dirCluster, curCluster, count);
     }
 
     FreeMemory(sec);
@@ -1106,4 +1132,29 @@ BOOL FATVFS_DeleteDir(FAT_VOLUME* vol, const char* relPath)
     }
     FreeMemory(sec);
     return ok;
+}
+
+int FATVFS_GetFileSectorMap(FAT_VOLUME* vol, const char* relPath, QWORD* outLBAs, int maxSectors)
+{
+    if (!vol || !relPath || !outLBAs || maxSectors <= 0)
+        return 0;
+
+    FAT_ITEM item;
+    if (!fat_resolve_path(vol, relPath, &item) || item.isDir || item.firstCluster < 2)
+        return 0;
+
+    int count = 0;
+    DWORD cur = item.firstCluster;
+    int guard = 0;
+    while (cur >= 2 && cur < vol->totalClusters + 2 && !fat_is_eoc(vol, cur) &&
+           count < maxSectors && guard < 4096)
+    {
+        QWORD base = fat_cluster_lba(vol, cur);
+        DWORD s;
+        for (s = 0; s < vol->sectorsPerCluster && count < maxSectors; s++)
+            outLBAs[count++] = base + s;
+        cur = fat_get_entry(vol, cur);
+        guard++;
+    }
+    return count;
 }

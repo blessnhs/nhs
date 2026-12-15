@@ -1,6 +1,7 @@
 #include "ntfs.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
+#include "../DebugLog.h"
 
 // =============================================================================
 // On-disk NTFS structures (packed, little-endian)
@@ -313,11 +314,16 @@ static int ntfs_decode_runs(const BYTE* runData, DWORD maxBytes, NTFS_RUN* runs,
             for (i = 0; i < offSize; i++)
                 delta |= ((long long)runData[pos++]) << (i * 8);
             // Sign-extend
-            if (delta & (1LL << (offSize * 8 - 1)))
+            if (offSize < 8 && (delta & (1LL << (offSize * 8 - 1))))
                 delta |= (~0ULL << (offSize * 8));
         }
 
-        curLCN += delta;
+        if (offSize > 0)
+        {
+            curLCN += delta;
+            if (curLCN < 0)
+                break;
+        }
         runs[count].lcn = (offSize == 0) ? 0 : (QWORD)curLCN;
         runs[count].length = runLen;
         count++;
@@ -373,12 +379,26 @@ static DWORD ntfs_encode_runs(const NTFS_RUN* runs, int runCount, BYTE* outBuf, 
 
 static BOOL ntfs_read_clusters(NTFS_VOLUME* vol, QWORD lcn, DWORD count, void* buf)
 {
+    if (!vol || !vol->dev || count == 0 || vol->sectorsPerCluster == 0)
+        return FALSE;
+    if (lcn >= vol->totalClusters || (QWORD)count > vol->totalClusters - lcn)
+    {
+        DebugLog_Write("NTFS", "READ_CL_OOB lcn=%lu cnt=%u total=%lu", lcn, count, vol->totalClusters);
+        return FALSE;
+    }
     QWORD lba = vol->partStartLBA + lcn * vol->sectorsPerCluster;
     return BlockDev_Read(vol->dev, lba, count * vol->sectorsPerCluster, buf);
 }
 
 static BOOL ntfs_write_clusters(NTFS_VOLUME* vol, QWORD lcn, DWORD count, const void* buf)
 {
+    if (!vol || !vol->dev || count == 0 || vol->sectorsPerCluster == 0)
+        return FALSE;
+    if (lcn >= vol->totalClusters || (QWORD)count > vol->totalClusters - lcn)
+    {
+        DebugLog_Write("NTFS", "WRITE_CL_OOB lcn=%lu cnt=%u total=%lu", lcn, count, vol->totalClusters);
+        return FALSE;
+    }
     QWORD lba = vol->partStartLBA + lcn * vol->sectorsPerCluster;
     return BlockDev_Write(vol->dev, lba, count * vol->sectorsPerCluster, buf);
 }
@@ -502,20 +522,34 @@ static BOOL ntfs_read_mft_record(NTFS_VOLUME* vol, QWORD mftNum, BYTE* outBuf)
     if (vol->mftRunCount > 0)
     {
         if (!ntfs_read_runs(vol, vol->mftRuns, vol->mftRunCount, byteOff, vol->mftRecordSize, outBuf))
+        {
+            DebugLog_Write("NTFS", "MFT_READ_FAIL mft=%lu runs=%d mftSz=%lu", mftNum, vol->mftRunCount, vol->mftSizeBytes);
             return FALSE;
+        }
     }
     else
     {
         QWORD lba = vol->partStartLBA + vol->mftCluster * vol->sectorsPerCluster + (byteOff / vol->bytesPerSector);
         DWORD secs = vol->mftRecordSize / vol->bytesPerSector;
         if (!BlockDev_Read(vol->dev, lba, secs, outBuf))
+        {
+            DebugLog_Write("NTFS", "MFT_RAW_FAIL mft=%lu lba=%lu", mftNum, lba);
             return FALSE;
+        }
     }
 
     NTFS_MFT_HEADER* hdr = (NTFS_MFT_HEADER*)outBuf;
     if (MemCmp(hdr->magic, "FILE", 4) != 0)
+    {
+        DebugLog_Write("NTFS", "MFT_BAD_MAGIC mft=%lu", mftNum);
         return FALSE;
-    return ntfs_apply_fixup_read(outBuf, vol->mftRecordSize, hdr->usaOffset, hdr->usaCount);
+    }
+    if (!ntfs_apply_fixup_read(outBuf, vol->mftRecordSize, hdr->usaOffset, hdr->usaCount))
+    {
+        DebugLog_Write("NTFS", "MFT_FIXUP_FAIL mft=%lu usaOff=%u usaCnt=%u", mftNum, hdr->usaOffset, hdr->usaCount);
+        return FALSE;
+    }
+    return TRUE;
 }
 
 static BOOL ntfs_write_mft_record(NTFS_VOLUME* vol, QWORD mftNum, const BYTE* inBuf)
@@ -1068,6 +1102,9 @@ BOOL NTFS_Mount(NTFS_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD secto
     }
 
     FreeMemory(rec);
+    DebugLog_Write("NTFS", "MOUNT lba=%lu clSz=%u totCl=%lu mftRuns=%d mftSz=%lu label=%s ok=%d",
+                   partStartLBA, vol->clusterSize, vol->totalClusters, vol->mftRunCount,
+                   vol->mftSizeBytes, vol->label, (vol->mftRunCount > 0) ? 1 : 0);
     return (vol->mftRunCount > 0);
 }
 
@@ -1104,20 +1141,32 @@ typedef struct
 static void ntfs_scan_index_entries(NTFS_VOLUME* vol, const BYTE* nodeStart, DWORD entriesOffset,
                                     DWORD totalSize, DWORD maxBufSize, NTFS_ENUM_CTX* ctx)
 {
+    if (entriesOffset > maxBufSize)
+        return;
+    if (totalSize > maxBufSize)
+        totalSize = maxBufSize;
+
     DWORD off = entriesOffset;
-    while (off + sizeof(NTFS_INDEX_ENTRY) <= totalSize && off + sizeof(NTFS_INDEX_ENTRY) <= maxBufSize)
+    while (off + sizeof(NTFS_INDEX_ENTRY) <= totalSize)
     {
+        if (!ctx->findName && ctx->entries && ctx->count >= ctx->maxEntries)
+            return;
+
         const NTFS_INDEX_ENTRY* ent = (const NTFS_INDEX_ENTRY*)(nodeStart + off);
-        if (ent->entryLength < sizeof(NTFS_INDEX_ENTRY))
+        if (ent->entryLength < sizeof(NTFS_INDEX_ENTRY) || off + ent->entryLength > maxBufSize)
             break;
         if (ent->flags & 0x02) // Last entry
             break;
 
-        if (ent->keyLength >= sizeof(NTFS_FILENAME_ATTR) - 2)
+        if (ent->keyLength >= sizeof(NTFS_FILENAME_ATTR) - 2 &&
+            off + sizeof(NTFS_INDEX_ENTRY) + ent->keyLength <= maxBufSize)
         {
             const NTFS_FILENAME_ATTR* fn = (const NTFS_FILENAME_ATTR*)(nodeStart + off + sizeof(NTFS_INDEX_ENTRY));
             QWORD mftNum = ent->mftRef & 0x0000FFFFFFFFFFFFULL;
-            if (fn->nameNamespace != 2 && fn->nameLength > 0) // skip pure DOS 8.3 alias
+            DWORD fnBytes = 66 + (DWORD)fn->nameLength * 2;
+            if (fn->nameNamespace != 2 && fn->nameLength > 0 &&
+                fnBytes <= ent->keyLength &&
+                off + sizeof(NTFS_INDEX_ENTRY) + fnBytes <= maxBufSize) // skip pure DOS 8.3 alias
             {
                 char nameBuf[VFS_MAX_NAME];
                 ntfs_utf16_to_ascii(fn->name, fn->nameLength, nameBuf, sizeof(nameBuf));
@@ -1154,7 +1203,12 @@ static void ntfs_scan_index_entries(NTFS_VOLUME* vol, const BYTE* nodeStart, DWO
                             MemSet(out, 0, sizeof(*out));
                             MemCpy(out->name, nameBuf, strlen(nameBuf) + 1);
                             out->isDir = isDir;
-                            out->size = isDir ? 0 : ntfs_get_file_real_size(vol, mftNum, fn->realSize);
+                            if (isDir)
+                                out->size = 0;
+                            else if (fn->realSize > 0 || fn->allocSize == 0)
+                                out->size = fn->realSize;
+                            else
+                                out->size = ntfs_get_file_real_size(vol, mftNum, fn->realSize);
                         }
                     }
                 }
@@ -1166,10 +1220,12 @@ static void ntfs_scan_index_entries(NTFS_VOLUME* vol, const BYTE* nodeStart, DWO
 
 static BOOL ntfs_walk_dir(NTFS_VOLUME* vol, QWORD dirMft, NTFS_ENUM_CTX* ctx)
 {
+    QWORD walkStart = GetTickCount();
     BYTE* rec = (BYTE*)AllocateMemory(vol->mftRecordSize);
     if (!rec) return FALSE;
     if (!ntfs_read_mft_record(vol, dirMft, rec))
     {
+        DebugLog_Write("NTFS", "WALK_MFT_FAIL dirMft=%lu", dirMft);
         FreeMemory(rec);
         return FALSE;
     }
@@ -1177,6 +1233,18 @@ static BOOL ntfs_walk_dir(NTFS_VOLUME* vol, QWORD dirMft, NTFS_ENUM_CTX* ctx)
     NTFS_ATTR_HEADER* irAttr = ntfs_find_attr(rec, vol->mftRecordSize, NTFS_ATTR_INDEX_ROOT, FALSE);
     if (!irAttr || irAttr->nonResident)
     {
+        DebugLog_Write("NTFS", "WALK_NO_IR dirMft=%lu", dirMft);
+        FreeMemory(rec);
+        return FALSE;
+    }
+
+    DWORD irAttrOff = (DWORD)((BYTE*)irAttr - rec);
+    if (irAttr->res.valueLength < sizeof(NTFS_INDEX_ROOT) ||
+        (DWORD)irAttr->res.valueOffset + irAttr->res.valueLength > irAttr->length ||
+        irAttrOff + (DWORD)irAttr->res.valueOffset + irAttr->res.valueLength > vol->mftRecordSize)
+    {
+        DebugLog_Write("NTFS", "WALK_BAD_IR dirMft=%lu valLen=%u valOff=%u attrLen=%u",
+                       dirMft, irAttr->res.valueLength, irAttr->res.valueOffset, irAttr->length);
         FreeMemory(rec);
         return FALSE;
     }
@@ -1186,7 +1254,8 @@ static BOOL ntfs_walk_dir(NTFS_VOLUME* vol, QWORD dirMft, NTFS_ENUM_CTX* ctx)
     ntfs_scan_index_entries(vol, irBody + 16, ir->entriesOffset, ir->totalSize,
                             irAttr->res.valueLength - 16, ctx);
 
-    if (ctx->findName && ctx->found)
+    if ((ctx->findName && ctx->found) ||
+        (!ctx->findName && ctx->entries && ctx->count >= ctx->maxEntries))
     {
         FreeMemory(rec);
         return TRUE;
@@ -1194,22 +1263,47 @@ static BOOL ntfs_walk_dir(NTFS_VOLUME* vol, QWORD dirMft, NTFS_ENUM_CTX* ctx)
 
     // If large directory, also scan $INDEX_ALLOCATION INDX blocks
     NTFS_ATTR_HEADER* iaAttr = ntfs_find_attr(rec, vol->mftRecordSize, NTFS_ATTR_INDEX_ALLOC, FALSE);
-    if (iaAttr && iaAttr->nonResident)
+    if (iaAttr && iaAttr->nonResident && iaAttr->nonRes.runOffset < iaAttr->length && vol->indexBlockSize >= 48)
     {
         NTFS_RUN iaRuns[NTFS_MAX_RUNS];
         int iaRunCount = ntfs_decode_runs((BYTE*)iaAttr + iaAttr->nonRes.runOffset,
                                           iaAttr->length - iaAttr->nonRes.runOffset,
                                           iaRuns, NTFS_MAX_RUNS);
+        QWORD maxRunBytes = 0;
+        int r;
+        for (r = 0; r < iaRunCount; r++)
+            maxRunBytes += iaRuns[r].length * vol->clusterSize;
+
         QWORD totalBytes = iaAttr->nonRes.realSize;
+        if (totalBytes > maxRunBytes)
+            totalBytes = maxRunBytes;
         QWORD numBlocks = totalBytes / vol->indexBlockSize;
-        BYTE* blk = (BYTE*)AllocateMemory(vol->indexBlockSize);
+        QWORD blockLimit = ctx->findName ? 4096ULL : 1024ULL;
+        if (numBlocks > blockLimit)
+        {
+            DebugLog_Write("NTFS", "WALK_CLAMP dirMft=%lu blocks=%lu limit=%lu runs=%d",
+                           dirMft, numBlocks, blockLimit, iaRunCount);
+            numBlocks = blockLimit;
+        }
+
+        BYTE* blk = (iaRunCount > 0 && numBlocks > 0) ? (BYTE*)AllocateMemory(vol->indexBlockSize) : NULL;
         if (blk)
         {
             QWORD b;
+            int ioErrors = 0;
             for (b = 0; b < numBlocks; b++)
             {
                 if (!ntfs_read_runs(vol, iaRuns, iaRunCount, b * vol->indexBlockSize, vol->indexBlockSize, blk))
+                {
+                    if (++ioErrors >= 4)
+                    {
+                        DebugLog_Write("NTFS", "WALK_IO_ABORT dirMft=%lu blk=%lu/%lu runs=%d",
+                                       dirMft, b, numBlocks, iaRunCount);
+                        break;
+                    }
                     continue;
+                }
+                ioErrors = 0;
                 NTFS_INDX_HEADER* ih = (NTFS_INDX_HEADER*)blk;
                 if (MemCmp(ih->magic, "INDX", 4) != 0)
                     continue;
@@ -1219,9 +1313,18 @@ static BOOL ntfs_walk_dir(NTFS_VOLUME* vol, QWORD dirMft, NTFS_ENUM_CTX* ctx)
                                         vol->indexBlockSize - 24, ctx);
                 if (ctx->findName && ctx->found)
                     break;
+                if (!ctx->findName && ctx->entries && ctx->count >= ctx->maxEntries)
+                    break;
             }
             FreeMemory(blk);
         }
+    }
+
+    QWORD walkDt = GetTickCount() - walkStart;
+    if (walkDt >= 200)
+    {
+        DebugLog_Write("NTFS", "WALK_SLOW dirMft=%lu dt=%lums cnt=%d find=%s",
+                       dirMft, walkDt, ctx->count, ctx->findName ? ctx->findName : "-");
     }
 
     FreeMemory(rec);
@@ -1258,7 +1361,10 @@ static BOOL ntfs_resolve_path(NTFS_VOLUME* vol, const char* relPath, QWORD* outM
         MemSet(&ctx, 0, sizeof(ctx));
         ctx.findName = comp;
         if (!ntfs_walk_dir(vol, curMft, &ctx) || !ctx.found)
+        {
+            DebugLog_Write("NTFS", "RESOLVE_FAIL rel=%s comp=%s curMft=%lu", relPath, comp, curMft);
             return FALSE;
+        }
 
         curMft = ctx.foundMftNum;
         curIsDir = ctx.foundIsDir;

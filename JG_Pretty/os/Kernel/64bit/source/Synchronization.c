@@ -3,18 +3,19 @@
  *  date    2009/03/13
  *  author  kkamagui 
  *          Copyright(c)2008 All rights reserved by kkamagui 
- *  brief   µ¿±âÈ­¸¦ Ã³¸®ÇÏ´Â ÇÔ¼ö¿¡ °ü·ÃµÈ ÆÄÀÏ
+ *  brief   ë™ê¸°í™”ë¥¼ ì²˜ë¦¬í•˜ëŠ” í•¨ìˆ˜ì— ê´€ë ¨ëœ íŒŒì¼
  */
 
 #include "Synchronization.h"
 #include "Utility.h"
 #include "Task.h"
 #include "AssemblyUtility.h"
+#include "DebugLog.h"
 
-// ½ºÇÉ¶ô µµÀÔ ÀÌÀü¿¡ »ç¿ëÇÏ´ø ÇÔ¼öµé
+// ìŠ¤í•€ë½ ë„ìž… ì´ì „ì— ì‚¬ìš©í•˜ë˜ í•¨ìˆ˜ë“¤
 #if 0
 /**
- *  ½Ã½ºÅÛ Àü¿ª¿¡¼­ »ç¿ëÇÏ´Â µ¥ÀÌÅÍ¸¦ À§ÇÑ Àá±Ý ÇÔ¼ö
+ *  ì‹œìŠ¤í…œ ì „ì—­ì—ì„œ ì‚¬ìš©í•˜ëŠ” ë°ì´í„°ë¥¼ ìœ„í•œ ìž ê¸ˆ í•¨ìˆ˜
  */
 BOOL LockForSystemData( void )
 {
@@ -22,7 +23,7 @@ BOOL LockForSystemData( void )
 }
 
 /**
- *  ½Ã½ºÅÛ Àü¿ª¿¡¼­ »ç¿ëÇÏ´Â µ¥ÀÌÅÍ¸¦ À§ÇÑ Àá±Ý ÇØÁ¦ ÇÔ¼ö
+ *  ì‹œìŠ¤í…œ ì „ì—­ì—ì„œ ì‚¬ìš©í•˜ëŠ” ë°ì´í„°ë¥¼ ìœ„í•œ ìž ê¸ˆ í•´ì œ í•¨ìˆ˜
  */
 void UnlockForSystemData( BOOL bInterruptFlag )
 {
@@ -31,154 +32,212 @@ void UnlockForSystemData( BOOL bInterruptFlag )
 #endif
 
 /**
- *  ¹ÂÅØ½º¸¦ ÃÊ±âÈ­ 
+ *  ë®¤í…ìŠ¤ë¥¼ ì´ˆê¸°í™” 
  */
 void InitializeMutex( MUTEX* pstMutex )
 {
-    // Àá±è ÇÃ·¡±×¿Í È½¼ö, ±×¸®°í ÅÂ½ºÅ© ID¸¦ ÃÊ±âÈ­
+    // ìž ê¹€ í”Œëž˜ê·¸ì™€ íšŸìˆ˜, ê·¸ë¦¬ê³  íƒœìŠ¤í¬ IDë¥¼ ì´ˆê¸°í™”
     pstMutex->bLockFlag = FALSE;
     pstMutex->dwLockCount = 0;
     pstMutex->qwTaskID = TASK_INVALIDID;
+    pstMutex->qwOwnerRIP = 0;
+    pstMutex->qwAcquireTick = 0;
 }
 
 
 /**
- *  ÅÂ½ºÅ© »çÀÌ¿¡¼­ »ç¿ëÇÏ´Â µ¥ÀÌÅÍ¸¦ À§ÇÑ Àá±Ý ÇÔ¼ö
+ *  íƒœìŠ¤í¬ ì‚¬ì´ì—ì„œ ì‚¬ìš©í•˜ëŠ” ë°ì´í„°ë¥¼ ìœ„í•œ ìž ê¸ˆ í•¨ìˆ˜
  */
 void Lock( MUTEX* pstMutex )
 {
     BYTE bCurrentAPICID;
     BOOL bInterruptFlag;
+    QWORD qwCallerRIP = ( QWORD ) __builtin_return_address( 0 );
 
-    // ÀÎÅÍ·´Æ®¸¦ ºñÈ°¼ºÈ­
+    // ì¸í„°ëŸ½íŠ¸ë¥¼ ë¹„í™œì„±í™”
     bInterruptFlag = SetInterruptFlag( FALSE );
 
-    // ÇöÀç ÄÚ¾îÀÇ ·ÎÄÃ APIC ID¸¦ È®ÀÎ
+    // í˜„ìž¬ ì½”ì–´ì˜ ë¡œì»¬ APIC IDë¥¼ í™•ì¸
     bCurrentAPICID = GetAPICID();
     
-    // ÀÌ¹Ì Àá°Ü ÀÖ´Ù¸é ³»°¡ Àá°¬´ÂÁö È®ÀÎÇÏ°í Àá±Ù È½¼ö¸¦ Áõ°¡½ÃÅ² µÚ Á¾·á
+    // ì´ë¯¸ ìž ê²¨ ìžˆë‹¤ë©´ ë‚´ê°€ ìž ê°”ëŠ”ì§€ í™•ì¸í•˜ê³  ìž ê·¼ íšŸìˆ˜ë¥¼ ì¦ê°€ì‹œí‚¨ ë’¤ ì¢…ë£Œ
     if( CMPXCHG(&( pstMutex->bLockFlag ), 0, 1 ) == FALSE )
     {
-        // ÀÚ½ÅÀÌ Àá°¬´Ù¸é È½¼ö¸¸ Áõ°¡½ÃÅ´
+        // ìžì‹ ì´ ìž ê°”ë‹¤ë©´ íšŸìˆ˜ë§Œ ì¦ê°€ì‹œí‚´
         if( pstMutex->qwTaskID == GetRunningTask( bCurrentAPICID )->stLink.qwID ) 
         {
-            // ÀÎÅÍ·´Æ®¸¦ º¹¿ø
+            // ì¸í„°ëŸ½íŠ¸ë¥¼ ë³µì›
             SetInterruptFlag( bInterruptFlag );
             pstMutex->dwLockCount++;
             return ;
         }
         
-        // ÀÚ½ÅÀÌ ¾Æ´Ñ °æ¿ì´Â Àá±ä °ÍÀÌ ÇØÁ¦µÉ ¶§±îÁö ´ë±â
-        while( CMPXCHG( &( pstMutex->bLockFlag ), 0, 1 ) == FALSE )
+        // ìžì‹ ì´ ì•„ë‹Œ ê²½ìš°ëŠ” ìž ê¸´ ê²ƒì´ í•´ì œë  ë•Œê¹Œì§€ ëŒ€ê¸°
         {
-            Schedule();
+            QWORD qwWaitStart = GetTickCount();
+            QWORD qwNextReportTick = qwWaitStart + 2500;
+            int iReportCount = 0;
+            while( CMPXCHG( &( pstMutex->bLockFlag ), 0, 1 ) == FALSE )
+            {
+                QWORD qwNow = GetTickCount();
+                if( iReportCount < 3 && qwNow >= qwNextReportTick )
+                {
+                    iReportCount++;
+                    qwNextReportTick = qwNow + 5000;
+                    QWORD qwOwnerRIP = pstMutex->qwOwnerRIP;
+                    QWORD qwOwnerTask = pstMutex->qwTaskID;
+                    QWORD qwWaiterTask = GetRunningTask( GetAPICID() )->stLink.qwID;
+                    DebugLog_ReportDeadlock( "MUTEX_STALL", ( QWORD ) pstMutex,
+                                             qwCallerRIP, qwOwnerRIP,
+                                             GetAPICID(), 0xFF,
+                                             qwWaiterTask, qwOwnerTask,
+                                             qwNow - qwWaitStart );
+                }
+                Schedule();
+            }
         }
     }
        
-    // Àá±è ¼³Á¤, Àá±è ÇÃ·¡±×´Â À§ÀÇ CMPXCHG() ÇÔ¼ö¿¡¼­ Ã³¸®ÇÔ
+    // ìž ê¹€ ì„¤ì •, ìž ê¹€ í”Œëž˜ê·¸ëŠ” ìœ„ì˜ CMPXCHG() í•¨ìˆ˜ì—ì„œ ì²˜ë¦¬í•¨
+    // Schedule() ëŒ€ê¸° ì¤‘ ì½”ì–´ê°€ ë°”ë€” ìˆ˜ ìžˆìœ¼ë¯€ë¡œ APIC IDë¥¼ ë‹¤ì‹œ ì¡°íšŒ
     pstMutex->dwLockCount = 1;
-    pstMutex->qwTaskID = GetRunningTask( bCurrentAPICID )->stLink.qwID;
-    // ÀÎÅÍ·´Æ®¸¦ º¹¿ø
+    pstMutex->qwTaskID = GetRunningTask( GetAPICID() )->stLink.qwID;
+    pstMutex->qwOwnerRIP = qwCallerRIP;
+    pstMutex->qwAcquireTick = GetTickCount();
+    // ì¸í„°ëŸ½íŠ¸ë¥¼ ë³µì›
     SetInterruptFlag( bInterruptFlag );
 }
 
 /**
- *  ÅÂ½ºÅ© »çÀÌ¿¡¼­ »ç¿ëÇÏ´Â µ¥ÀÌÅÍ¸¦ À§ÇÑ Àá±Ý ÇØÁ¦ ÇÔ¼ö
+ *  íƒœìŠ¤í¬ ì‚¬ì´ì—ì„œ ì‚¬ìš©í•˜ëŠ” ë°ì´í„°ë¥¼ ìœ„í•œ ìž ê¸ˆ í•´ì œ í•¨ìˆ˜
  */
 void Unlock( MUTEX* pstMutex )
 {
     BOOL bInterruptFlag;
 
-    // ÀÎÅÍ·´Æ®¸¦ ºñÈ°¼ºÈ­
+    // ì¸í„°ëŸ½íŠ¸ë¥¼ ë¹„í™œì„±í™”
     bInterruptFlag = SetInterruptFlag( FALSE );
     
-    // ¹ÂÅØ½º¸¦ Àá±Ù ÅÂ½ºÅ©°¡ ¾Æ´Ï¸é ½ÇÆÐ
+    // ë®¤í…ìŠ¤ë¥¼ ìž ê·¼ íƒœìŠ¤í¬ê°€ ì•„ë‹ˆë©´ ì‹¤íŒ¨
     if( ( pstMutex->bLockFlag == FALSE ) ||
         ( pstMutex->qwTaskID != GetRunningTask( GetAPICID() )->stLink.qwID ) )
     {
-        // ÀÎÅÍ·´Æ®¸¦ º¹¿ø
+        // ì¸í„°ëŸ½íŠ¸ë¥¼ ë³µì›
         SetInterruptFlag( bInterruptFlag );
         return ;
     }
     
-    // ¹ÂÅØ½º¸¦ Áßº¹À¸·Î Àá°¬À¸¸é Àá±ä È½¼ö¸¸ °¨¼Ò
+    // ë®¤í…ìŠ¤ë¥¼ ì¤‘ë³µìœ¼ë¡œ ìž ê°”ìœ¼ë©´ ìž ê¸´ íšŸìˆ˜ë§Œ ê°ì†Œ
     if( pstMutex->dwLockCount > 1 )
     {
         pstMutex->dwLockCount--;
     }
     else
     {
-        // ÇØÁ¦µÈ °ÍÀ¸·Î ¼³Á¤, Àá±è ÇÃ·¡±×¸¦ °¡Àå ³ªÁß¿¡ ÇØÁ¦ÇØ¾ß ÇÔ
+        // í•´ì œëœ ê²ƒìœ¼ë¡œ ì„¤ì •, ìž ê¹€ í”Œëž˜ê·¸ë¥¼ ê°€ìž¥ ë‚˜ì¤‘ì— í•´ì œí•´ì•¼ í•¨
+        pstMutex->qwOwnerRIP = 0;
+        pstMutex->qwAcquireTick = 0;
         pstMutex->qwTaskID = TASK_INVALIDID;
         pstMutex->dwLockCount = 0;
         pstMutex->bLockFlag = FALSE;
     }
-    // ÀÎÅÍ·´Æ®¸¦ º¹¿ø
+    // ì¸í„°ëŸ½íŠ¸ë¥¼ ë³µì›
     SetInterruptFlag( bInterruptFlag );
 }
 
 /**
- *  ½ºÇÉ¶ôÀ» ÃÊ±âÈ­
+ *  ìŠ¤í•€ë½ì„ ì´ˆê¸°í™”
  */
 void InitializeSpinLock( SPINLOCK* pstSpinLock )
 {
-    // Àá±è ÇÃ·¡±×¿Í È½¼ö, APIC ID, ÀÎÅÍ·´Æ® ÇÃ·¡±×¸¦ ÃÊ±âÈ­
+    // ìž ê¹€ í”Œëž˜ê·¸ì™€ íšŸìˆ˜, APIC ID, ì¸í„°ëŸ½íŠ¸ í”Œëž˜ê·¸ë¥¼ ì´ˆê¸°í™”
     pstSpinLock->bLockFlag = FALSE;
     pstSpinLock->dwLockCount = 0;
     pstSpinLock->bAPICID = 0xFF;
     pstSpinLock->bInterruptFlag = FALSE;
+    pstSpinLock->qwOwnerRIP = 0;
+    pstSpinLock->qwAcquireTick = 0;
 }
 
 /**
- *  ½Ã½ºÅÛ Àü¿ª¿¡¼­ »ç¿ëÇÏ´Â µ¥ÀÌÅÍ¸¦ À§ÇÑ Àá±Ý ÇÔ¼ö
+ *  ì‹œìŠ¤í…œ ì „ì—­ì—ì„œ ì‚¬ìš©í•˜ëŠ” ë°ì´í„°ë¥¼ ìœ„í•œ ìž ê¸ˆ í•¨ìˆ˜
  */
 void LockForSpinLock( SPINLOCK* pstSpinLock )
 {
     BOOL bInterruptFlag;
+    QWORD qwCallerRIP = ( QWORD ) __builtin_return_address( 0 );
     
-    // ÀÎÅÍ·´Æ®¸¦ ¸ÕÀú ºñÈ°¼ºÈ­
+    // ì¸í„°ëŸ½íŠ¸ë¥¼ ë¨¼ì € ë¹„í™œì„±í™”
     bInterruptFlag = SetInterruptFlag( FALSE );
 
-    // ÀÌ¹Ì Àá°Ü ÀÖ´Ù¸é ³»°¡ Àá°¬´ÂÁö È®ÀÎÇÏ°í ±×·¸´Ù¸é Àá±Ù È½¼ö¸¦ Áõ°¡½ÃÅ² µÚ Á¾·á
+    // ì´ë¯¸ ìž ê²¨ ìžˆë‹¤ë©´ ë‚´ê°€ ìž ê°”ëŠ”ì§€ í™•ì¸í•˜ê³  ê·¸ë ‡ë‹¤ë©´ ìž ê·¼ íšŸìˆ˜ë¥¼ ì¦ê°€ì‹œí‚¨ ë’¤ ì¢…ë£Œ
     if( CMPXCHG(&( pstSpinLock->bLockFlag ), 0, 1 ) == FALSE )
     {
-        // ÀÚ½ÅÀÌ Àá°¬´Ù¸é È½¼ö¸¸ Áõ°¡½ÃÅ´
+        // ìžì‹ ì´ ìž ê°”ë‹¤ë©´ íšŸìˆ˜ë§Œ ì¦ê°€ì‹œí‚´
         if( pstSpinLock->bAPICID == GetAPICID() )
         {
             pstSpinLock->dwLockCount++;
             return ;
         }
         
-        // ÀÚ½ÅÀÌ ¾Æ´Ñ °æ¿ì´Â Àá±ä °ÍÀÌ ÇØÁ¦µÉ ¶§±îÁö ´ë±â
-        while( CMPXCHG( &( pstSpinLock->bLockFlag ), 0, 1 ) == FALSE )
+        // ìžì‹ ì´ ì•„ë‹Œ ê²½ìš°ëŠ” ìž ê¸´ ê²ƒì´ í•´ì œë  ë•Œê¹Œì§€ ëŒ€ê¸° (ìž¥ì‹œê°„ êµì°© ì‹œ ë°ë“œë½ ë³´ê³ )
         {
-            // CMPXCHG() ÇÔ¼ö¸¦ °è¼Ó È£ÃâÇÏ¿© ¸Þ¸ð¸® ¹ö½º°¡ Lock µÇ´Â °ÍÀ» ¹æÁö
-            while( pstSpinLock->bLockFlag == TRUE )
+            QWORD qwSpins = 0;
+            QWORD qwStartTSC = ReadTSC();
+            QWORD qwStartTick = GetTickCount();
+            BOOL bReported = FALSE;
+            while( CMPXCHG( &( pstSpinLock->bLockFlag ), 0, 1 ) == FALSE )
             {
-                Pause();
+                // CMPXCHG() í•¨ìˆ˜ë¥¼ ê³„ì† í˜¸ì¶œí•˜ì—¬ ë©”ëª¨ë¦¬ ë²„ìŠ¤ê°€ Lock ë˜ëŠ” ê²ƒì„ ë°©ì§€
+                while( pstSpinLock->bLockFlag == TRUE )
+                {
+                    Pause();
+                    qwSpins++;
+                    if( !bReported && ( qwSpins & 0xFFFFULL ) == 0 )
+                    {
+                        QWORD qwDeltaTick = GetTickCount() - qwStartTick;
+                        QWORD qwDeltaTSC = ReadTSC() - qwStartTSC;
+                        if( qwDeltaTick >= 2000ULL || qwSpins >= 40000000ULL || qwDeltaTSC >= 3500000000ULL )
+                        {
+                            bReported = TRUE;
+                            BYTE bWaiterCore = GetAPICID();
+                            BYTE bOwnerCore = pstSpinLock->bAPICID;
+                            QWORD qwOwnerRIP = pstSpinLock->qwOwnerRIP;
+                            TCB* pstCur = GetRunningTask( bWaiterCore );
+                            QWORD qwWaiterTask = pstCur ? pstCur->stLink.qwID : TASK_INVALIDID;
+                            DebugLog_ReportDeadlock( "SPINLOCK_DEADLOCK", ( QWORD ) pstSpinLock,
+                                                     qwCallerRIP, qwOwnerRIP,
+                                                     bWaiterCore, bOwnerCore,
+                                                     qwWaiterTask, TASK_INVALIDID,
+                                                     qwDeltaTick ? qwDeltaTick : 2000ULL );
+                        }
+                    }
+                }
             }
         }
     }
     
-    // Àá±è ¼³Á¤, Àá±è ÇÃ·¡±×´Â À§ÀÇ CMPXCHG() ÇÔ¼ö¿¡¼­ Ã³¸®ÇÔ
+    // ìž ê¹€ ì„¤ì •, ìž ê¹€ í”Œëž˜ê·¸ëŠ” ìœ„ì˜ CMPXCHG() í•¨ìˆ˜ì—ì„œ ì²˜ë¦¬í•¨
     pstSpinLock->dwLockCount = 1;
     pstSpinLock->bAPICID = GetAPICID();
+    pstSpinLock->qwOwnerRIP = qwCallerRIP;
+    pstSpinLock->qwAcquireTick = GetTickCount();
 
-    // ÀÎÅÍ·´Æ® ÇÃ·¡±×¸¦ ÀúÀåÇÏ¿© Unlock ¼öÇà ½Ã º¹¿ø
+    // ì¸í„°ëŸ½íŠ¸ í”Œëž˜ê·¸ë¥¼ ì €ìž¥í•˜ì—¬ Unlock ìˆ˜í–‰ ì‹œ ë³µì›
     pstSpinLock->bInterruptFlag = bInterruptFlag;
 }
 
 /**
- *  ½Ã½ºÅÛ Àü¿ª¿¡¼­ »ç¿ëÇÏ´Â µ¥ÀÌÅÍ¸¦ À§ÇÑ Àá±Ý ÇØÁ¦ ÇÔ¼ö
+ *  ì‹œìŠ¤í…œ ì „ì—­ì—ì„œ ì‚¬ìš©í•˜ëŠ” ë°ì´í„°ë¥¼ ìœ„í•œ ìž ê¸ˆ í•´ì œ í•¨ìˆ˜
  */
 void UnlockForSpinLock( SPINLOCK* pstSpinLock )
 {
     BOOL bInterruptFlag;
     
-    // ÀÎÅÍ·´Æ®¸¦ ¸ÕÀú ºñÈ°¼ºÈ­
+    // ì¸í„°ëŸ½íŠ¸ë¥¼ ë¨¼ì € ë¹„í™œì„±í™”
     bInterruptFlag = SetInterruptFlag( FALSE );
 
-    // ½ºÇÉ¶ôÀ» Àá±Ù ÅÂ½ºÅ©°¡ ¾Æ´Ï¸é ½ÇÆÐ
+    // ìŠ¤í•€ë½ì„ ìž ê·¼ íƒœìŠ¤í¬ê°€ ì•„ë‹ˆë©´ ì‹¤íŒ¨
     if( ( pstSpinLock->bLockFlag == FALSE ) ||
         ( pstSpinLock->bAPICID != GetAPICID() ) )
     {
@@ -186,16 +245,18 @@ void UnlockForSpinLock( SPINLOCK* pstSpinLock )
         return ;
     }
     
-    // ½ºÇÉ¶ôÀ» Áßº¹À¸·Î Àá°¬À¸¸é Àá±ä È½¼ö¸¸ °¨¼Ò
+    // ìŠ¤í•€ë½ì„ ì¤‘ë³µìœ¼ë¡œ ìž ê°”ìœ¼ë©´ ìž ê¸´ íšŸìˆ˜ë§Œ ê°ì†Œ
     if( pstSpinLock->dwLockCount > 1 )
     {
         pstSpinLock->dwLockCount--;
         return ;
     }
     
-    // ½ºÇÉ¶ôÀ» ÇØÁ¦µÈ °ÍÀ¸·Î ¼³Á¤ÇÏ°í ÀÎÅÍ·´Æ® ÇÃ·¡±×¸¦ º¹¿ø
-    // ÀÎÅÍ·´Æ® ÇÃ·¡±×´Â ¹Ì¸® ÀúÀåÇØµÎ¾ú´Ù°¡ »ç¿ë
-    bInterruptFlag = pstSpinLock->bInterruptFlag;    
+    // ìŠ¤í•€ë½ì„ í•´ì œëœ ê²ƒìœ¼ë¡œ ì„¤ì •í•˜ê³  ì¸í„°ëŸ½íŠ¸ í”Œëž˜ê·¸ë¥¼ ë³µì›
+    // ì¸í„°ëŸ½íŠ¸ í”Œëž˜ê·¸ëŠ” ë¯¸ë¦¬ ì €ìž¥í•´ë‘ì—ˆë‹¤ê°€ ì‚¬ìš©
+    bInterruptFlag = pstSpinLock->bInterruptFlag;
+    pstSpinLock->qwOwnerRIP = 0;
+    pstSpinLock->qwAcquireTick = 0;
     pstSpinLock->bAPICID = 0xFF;
     pstSpinLock->dwLockCount = 0;
     pstSpinLock->bInterruptFlag = FALSE;

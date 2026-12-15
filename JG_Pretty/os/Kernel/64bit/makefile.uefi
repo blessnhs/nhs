@@ -3,7 +3,7 @@
 
 NASM64    ?= nasm -f elf64
 GCC64     ?= gcc -c -m64 -ffreestanding -fno-pic -fno-pie -mcmodel=small \
-             -fno-stack-protector -mno-red-zone -fcommon -fgnu89-inline -O1 \
+             -fno-stack-protector -mno-red-zone -mincoming-stack-boundary=3 -fcommon -fgnu89-inline -O1 \
              -Wno-pointer-sign -Wno-int-conversion -Wno-incompatible-pointer-types \
              -Wno-implicit-function-declaration -Wno-return-type
 LD64      ?= ld -melf_x86_64 -T ../elf_x86_64.x -nostdlib -z max-page-size=0x1000 -e Main -Ttext 0x200000
@@ -89,5 +89,20 @@ $(ENTRYPOINTOBJECTFILE): $(ENTRYPOINTSOURCEFILE)
 %.o: ../$(SOURCEDIRECTORY)/%.asm
 	$(NASM64) -o $@ $<
 
-Kernel64.elf: $(ENTRYPOINTOBJECTFILE) $(COBJECTFILES) $(ASSEMBLYOBJECTFILES)
+KernelSymbolsStub.c:
+	printf '#include "../source/Types.h"\ntypedef struct { DWORD dwAddr; DWORD dwNameOffset; } KERNEL_SYM_ENTRY;\nconst DWORD g_dwKernelSymbolCount = 0U;\nconst KERNEL_SYM_ENTRY g_vstKernelSymbols[] = { { 0U, 0U } };\nconst char g_vcKernelSymbolNames[] = "\\0";\n' > $@
+
+KernelSymbolsStub.o: KernelSymbolsStub.c
+	$(GCC64) -o $@ $<
+
+Kernel64.pass1.elf: $(ENTRYPOINTOBJECTFILE) $(COBJECTFILES) $(ASSEMBLYOBJECTFILES) KernelSymbolsStub.o
+	$(LD64) -o $@ $^
+
+KernelSymbols.c: Kernel64.pass1.elf ../gen_ksyms.py
+	python3 ../gen_ksyms.py Kernel64.pass1.elf $@
+
+KernelSymbols.o: KernelSymbols.c
+	$(GCC64) -o $@ $<
+
+Kernel64.elf: $(ENTRYPOINTOBJECTFILE) $(COBJECTFILES) $(ASSEMBLYOBJECTFILES) KernelSymbols.o
 	$(LD64) -o $@ $^

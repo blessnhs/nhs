@@ -1,6 +1,7 @@
 #include "exfat.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
+#include "../DebugLog.h"
 
 #pragma pack(push, 1)
 typedef struct
@@ -404,6 +405,7 @@ typedef struct
 } EXFAT_ITEM;
 
 static int exfat_scan_dir(EXFAT_VOLUME* vol, DWORD dirCluster, BOOL dirNoFatChain,
+                          QWORD dirDataLength,
                           const char* findName, EXFAT_ITEM* foundItem,
                           VFS_DIRENTRY* outEntries, int maxEntries)
 {
@@ -413,16 +415,32 @@ static int exfat_scan_dir(EXFAT_VOLUME* vol, DWORD dirCluster, BOOL dirNoFatChai
     int count = 0;
     DWORD cur = dirCluster;
     int guard = 0;
+    int maxGuard = 256;
+    if (dirNoFatChain && dirDataLength > 0 && vol->clusterSize > 0)
+    {
+        QWORD clLimit = (dirDataLength + vol->clusterSize - 1) / vol->clusterSize;
+        if (clLimit < (QWORD)maxGuard)
+            maxGuard = (int)clLimit;
+    }
     DWORD slotsPerCluster = vol->clusterSize / 32;
 
     BOOL inSet = FALSE;
     EXFAT_ITEM curItem;
     int secExpected = 0, secSeen = 0, namePos = 0, nameTargetLen = 0;
 
-    while (cur >= 2 && cur != EXFAT_EOC && guard < 256)
+    while (cur >= 2 && cur != EXFAT_EOC && guard < maxGuard)
     {
         if (!exfat_read_cluster(vol, cur, clBuf))
+        {
+            DebugLog_Write("EXFAT", "DIR_READ_FAIL dirCl=%u curCl=%u noFat=%d guard=%d/%d",
+                           dirCluster, cur, dirNoFatChain ? 1 : 0, guard, maxGuard);
+            if (guard == 0 && !findName)
+            {
+                FreeMemory(clBuf);
+                return -1;
+            }
             break;
+        }
 
         DWORD s;
         for (s = 0; s < slotsPerCluster; s++)
@@ -494,6 +512,11 @@ static int exfat_scan_dir(EXFAT_VOLUME* vol, DWORD dirCluster, BOOL dirNoFatChai
                         outEntries[count].isDir = curItem.isDir;
                         outEntries[count].size = curItem.isDir ? 0 : curItem.dataLength;
                         count++;
+                        if (count >= maxEntries)
+                        {
+                            FreeMemory(clBuf);
+                            return count;
+                        }
                     }
                 }
                 continue;
@@ -507,6 +530,12 @@ static int exfat_scan_dir(EXFAT_VOLUME* vol, DWORD dirCluster, BOOL dirNoFatChai
 
         cur = exfat_next_cluster(vol, cur, dirNoFatChain);
         guard++;
+    }
+
+    if (guard >= maxGuard && cur >= 2 && cur != EXFAT_EOC)
+    {
+        DebugLog_Write("EXFAT", "DIR_GUARD_HIT dirCl=%u curCl=%u guard=%d cnt=%d",
+                       dirCluster, cur, guard, count);
     }
 
     FreeMemory(clBuf);
@@ -537,7 +566,7 @@ static BOOL exfat_resolve_path(EXFAT_VOLUME* vol, const char* relPath, EXFAT_ITE
             continue;
 
         EXFAT_ITEM next;
-        int r = exfat_scan_dir(vol, outItem->firstCluster, outItem->noFatChain, comp, &next, NULL, 0);
+        int r = exfat_scan_dir(vol, outItem->firstCluster, outItem->noFatChain, outItem->dataLength, comp, &next, NULL, 0);
         if (r != 1)
             return FALSE;
         *outItem = next;
@@ -585,7 +614,7 @@ int EXFAT_ListDir(EXFAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* entries,
     EXFAT_ITEM dir;
     if (!exfat_resolve_path(vol, relPath, &dir) || !dir.isDir)
         return -1;
-    return exfat_scan_dir(vol, dir.firstCluster, dir.noFatChain, NULL, NULL, entries, maxEntries);
+    return exfat_scan_dir(vol, dir.firstCluster, dir.noFatChain, dir.dataLength, NULL, NULL, entries, maxEntries);
 }
 
 BOOL EXFAT_ReadFile(EXFAT_VOLUME* vol, const char* relPath, void* buf, QWORD maxLen, QWORD* outRead)
@@ -633,7 +662,7 @@ BOOL EXFAT_DeleteFile(EXFAT_VOLUME* vol, const char* relPath)
         return FALSE;
 
     EXFAT_ITEM item;
-    if (exfat_scan_dir(vol, parent.firstCluster, parent.noFatChain, leaf, &item, NULL, 0) != 1 || item.isDir)
+    if (exfat_scan_dir(vol, parent.firstCluster, parent.noFatChain, parent.dataLength, leaf, &item, NULL, 0) != 1 || item.isDir)
         return FALSE;
 
     // Free cluster chain
@@ -683,7 +712,7 @@ BOOL EXFAT_WriteFile(EXFAT_VOLUME* vol, const char* relPath, const void* buf, QW
 
     // If file already exists, delete it first to overwrite cleanly
     EXFAT_ITEM existing;
-    if (exfat_scan_dir(vol, parent.firstCluster, parent.noFatChain, leaf, &existing, NULL, 0) == 1)
+    if (exfat_scan_dir(vol, parent.firstCluster, parent.noFatChain, parent.dataLength, leaf, &existing, NULL, 0) == 1)
     {
         if (existing.isDir)
             return FALSE;
@@ -991,7 +1020,7 @@ BOOL EXFAT_DeleteDir(EXFAT_VOLUME* vol, const char* relPath)
         return FALSE;
 
     EXFAT_ITEM item;
-    if (exfat_scan_dir(vol, parent.firstCluster, parent.noFatChain, leaf, &item, NULL, 0) != 1 || !item.isDir)
+    if (exfat_scan_dir(vol, parent.firstCluster, parent.noFatChain, parent.dataLength, leaf, &item, NULL, 0) != 1 || !item.isDir)
         return FALSE;
 
     exfat_free_chain(vol, item.firstCluster, item.dataLength, item.noFatChain);

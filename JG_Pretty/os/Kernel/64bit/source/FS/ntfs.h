@@ -4,7 +4,7 @@
 #include "vfs.h"
 #include "blockdev.h"
 
-#define NTFS_MAX_RUNS 64
+#define NTFS_MAX_RUNS 256
 
 typedef struct
 {

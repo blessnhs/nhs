@@ -299,9 +299,14 @@ typedef struct tagHBA_CMD_TBL
 #define HBA_PORT_DET_PRESENT 3
 
 
+#define ATA_DEV_ERR  0x01
 #define ATA_DEV_BUSY 0x80
-#define ATA_DEV_DRQ 0x08
-#define HBA_PxIS_TFES   (1 << 30)       /* TFES - Task File Error Status */
+#define ATA_DEV_DRQ  0x08
+#define HBA_PxIS_IFS    (1U << 27)      /* IFS  - Interface Fatal Error Status */
+#define HBA_PxIS_HBDS   (1U << 28)      /* HBDS - Host Bus Data Error Status */
+#define HBA_PxIS_HBFS   (1U << 29)      /* HBFS - Host Bus Fatal Error Status */
+#define HBA_PxIS_TFES   (1U << 30)      /* TFES - Task File Error Status */
+#define HBA_PxIS_ERR_MASK (HBA_PxIS_TFES | HBA_PxIS_HBFS | HBA_PxIS_HBDS | HBA_PxIS_IFS)
 #define ATA_CMD_READ_DMA_EX     0x25
 #define ATA_CMD_WRITE_DMA_EX     0x35
 #define ATA_CMD_IDENTIFY 0xEC

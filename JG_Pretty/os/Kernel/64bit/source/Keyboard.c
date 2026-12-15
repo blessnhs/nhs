@@ -5,6 +5,7 @@
 #include "Queue.h"
 #include "Synchronization.h"
 #include "./HID/keyboard_US.h"
+#include "DebugLog.h"
 
 ////////////////////////////////////////////////////////////////////////////////
 //
@@ -636,6 +637,11 @@ BOOL ConvertScanCodeAndPutQueue( BYTE bScanCode )
     if( ConvertScanCodeToASCIICode( bScanCode, &( stData.bASCIICode ), 
             &( stData.bFlags ) ) == TRUE )
     {
+        // F12 키 눌림: 멈춤/프리징 즉시 진단 덤프 (화면 배너 + JGOSDBG.LOG)
+        if( stData.bASCIICode == KEY_F12 && ( stData.bFlags & KEY_FLAGS_DOWN ) )
+        {
+            DebugLog_TriggerFreezeDump( "F12_PS2_DUMP" );
+        }
 
         // 임계 영역 시작
         LockForSpinLock( &( gs_stKeyboardManager.stSpinLock ) );
@@ -790,6 +796,10 @@ void keyboard_keyPressedEvent(KEY_t key, bool make)
 
     if (make)
     {
+        if (key == USB_KEY_F12)
+        {
+            DebugLog_TriggerFreezeDump( "F12_USB_DUMP" );
+        }
         if (key == USB_KEY_CAPS)
         {
             LED ^= BIT(2);

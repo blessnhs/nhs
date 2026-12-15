@@ -7,36 +7,36 @@
 
 ////////////////////////////////////////////////////////////////////////////////
 //
-//  ¸ÅÅ©·Î
+//  ë§¤í¬ë¡œ
 //
 ////////////////////////////////////////////////////////////////////////////////
-// ÀÎÅÍ·´Æ® º¤ÅÍÀÇ ÃÖ´ë °³¼ö, ISA ¹ö½ºÀÇ ÀÎÅÍ·´Æ®¸¸ Ã³¸®ÇÏ¹Ç·Î 16
+// ì¸í„°ëŸ½íŠ¸ ë²¡í„°ì˜ ìµœëŒ€ ê°œìˆ˜, ISA ë²„ìŠ¤ì˜ ì¸í„°ëŸ½íŠ¸ë§Œ ì²˜ë¦¬í•˜ë¯€ë¡œ 16
 #define INTERRUPT_MAXVECTORCOUNT            16
-// ÀÎÅÍ·´Æ® ºÎÇÏ ºĞ»êÀ» ¼öÇàÇÏ´Â ½ÃÁ¡, ÀÎÅÍ·´Æ® Ã³¸® È½¼ö°¡ 10ÀÇ ¹è¼ö°¡ µÇ´Â ½ÃÁ¡
+// ì¸í„°ëŸ½íŠ¸ ë¶€í•˜ ë¶„ì‚°ì„ ìˆ˜í–‰í•˜ëŠ” ì‹œì , ì¸í„°ëŸ½íŠ¸ ì²˜ë¦¬ íšŸìˆ˜ê°€ 10ì˜ ë°°ìˆ˜ê°€ ë˜ëŠ” ì‹œì 
 #define INTERRUPT_LOADBALANCINGDIVIDOR      10
 
 ////////////////////////////////////////////////////////////////////////////////
 //
-//  ±¸Á¶Ã¼
+//  êµ¬ì¡°ì²´
 //
 ////////////////////////////////////////////////////////////////////////////////
-// ÀÎÅÍ·´Æ®¿¡ °ü·ÃµÈ Á¤º¸¸¦ ÀúÀåÇÏ´Â ÀÚ·á±¸Á¶
+// ì¸í„°ëŸ½íŠ¸ì— ê´€ë ¨ëœ ì •ë³´ë¥¼ ì €ì¥í•˜ëŠ” ìë£Œêµ¬ì¡°
 typedef struct kInterruptManagerStruct
 {
-    // ÄÚ¾î º° ÀÎÅÍ·´Æ® Ã³¸® È½¼ö, ÃÖ´ë ÄÚ¾î °³¼ö X ÃÖ´ë ÀÎÅÍ·´Æ® º¤ÅÍ °³¼ö·Î Á¤ÀÇµÈ 2Â÷¿ø ¹è¿­
+    // ì½”ì–´ ë³„ ì¸í„°ëŸ½íŠ¸ ì²˜ë¦¬ íšŸìˆ˜, ìµœëŒ€ ì½”ì–´ ê°œìˆ˜ X ìµœëŒ€ ì¸í„°ëŸ½íŠ¸ ë²¡í„° ê°œìˆ˜ë¡œ ì •ì˜ëœ 2ì°¨ì› ë°°ì—´
     QWORD vvqwCoreInterruptCount[ MAXPROCESSORCOUNT ][ INTERRUPT_MAXVECTORCOUNT ];
     
-    // ºÎÇÏ ºĞ»ê ±â´É »ç¿ë ¿©ºÎ
+    // ë¶€í•˜ ë¶„ì‚° ê¸°ëŠ¥ ì‚¬ìš© ì—¬ë¶€
     BOOL bUseLoadBalancing;
     
-    // ´ëÄª I/O ¸ğµå(Symmetric I/O Mode) »ç¿ë ¿©ºÎ
+    // ëŒ€ì¹­ I/O ëª¨ë“œ(Symmetric I/O Mode) ì‚¬ìš© ì—¬ë¶€
     BOOL bSymmetricIOMode;
 } INTERRUPTMANAGER;
 
 
 ////////////////////////////////////////////////////////////////////////////////
 //
-// ÇÔ¼ö
+// í•¨ìˆ˜
 //
 ////////////////////////////////////////////////////////////////////////////////
 void SetSymmetricIOMode( BOOL bSymmetricIOMode );
@@ -46,11 +46,11 @@ void SendEOI( int iIRQ );
 INTERRUPTMANAGER* kGetInterruptManager( void );
 void ProcessLoadBalancing( int iIRQ );
 
-void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode );
+void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFrame );
 void CommonInterruptHandler( int iVectorNumber );
 void KeyboardHandler( int iVectorNumber );
 void SetTimerBootstrapAPICID(BYTE bAPICID);
-void TimerHandler( int iVectorNumber );
+void TimerHandler( int iVectorNumber, QWORD* pqwFrame );
 void DeviceNotAvailableHandler( int iVectorNumber );
 void HDDHandler( int iVectorNumber );
 void MouseHandler( int iVectorNumber );

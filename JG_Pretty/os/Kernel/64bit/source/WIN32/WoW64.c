@@ -8,6 +8,9 @@
 #include "../Task.h"
 #include "../MultiProcessor.h"
 #include "../FS/vfs.h"
+#include "../DebugLog.h"
+
+static volatile BOOL gs_bFixed4MBInUse = FALSE;
 
 #define WOW64_MAX_THUNKS     384
 #define WOW64_THUNK_SIZE     16
@@ -831,6 +834,13 @@ BOOL WoW64_LoadPE32(const BYTE* pbFile, QWORD qwFileSize, WIN32_PROCESS* pProc, 
     // Non-relocatable 1998 PE32 binaries at 0x00400000 (up to 2MB) map directly in free 4MB..6MB region!
     if (!hasReloc && prefBase == 0x00400000U && sizeOfImage <= 0x200000U)
     {
+        if (__sync_lock_test_and_set(&gs_bFixed4MBInUse, TRUE))
+        {
+            strcpy(pProc->loadError, "Another non-relocatable 32-bit PE32 app is already running");
+            DebugLog_Write("WOW64", "FIXED4MB_BUSY path=%s", pProc->exePath);
+            DebugLog_Flush();
+            return FALSE;
+        }
         imageBase = (BYTE*)0x00400000ULL;
         usedFixed4MB = TRUE;
     }
@@ -888,7 +898,12 @@ BOOL WoW64_LoadPE32(const BYTE* pbFile, QWORD qwFileSize, WIN32_PROCESS* pProc, 
 
     // Allocate WoW64 per-process state (TEB32, PEB32, executable thunk pool, COM32 wrappers)
     WOW64_STATE* st = (WOW64_STATE*)AllocateMemory(sizeof(WOW64_STATE));
-    if (!st) { if (rawAlloc) FreeMemory(rawAlloc); return FALSE; }
+    if (!st)
+    {
+        if (usedFixed4MB) __sync_lock_release(&gs_bFixed4MBInUse);
+        if (rawAlloc) FreeMemory(rawAlloc);
+        return FALSE;
+    }
     MemSet(st, 0, sizeof(WOW64_STATE));
     pProc->wow64State = st;
     st->usedFixed4MB = usedFixed4MB;
@@ -898,6 +913,7 @@ BOOL WoW64_LoadPE32(const BYTE* pbFile, QWORD qwFileSize, WIN32_PROCESS* pProc, 
     st->comObjs      = (WOW64_COM32_OBJ*)AllocateMemory(sizeof(WOW64_COM32_OBJ) * WOW64_MAX_COM32);
     if (!st->teb32 || !st->peb32 || !st->thunkCodeBuf || !st->comObjs)
     {
+        WoW64_CleanupProcess(pProc);
         if (rawAlloc) FreeMemory(rawAlloc);
         return FALSE;
     }
@@ -971,11 +987,17 @@ BOOL WoW64_LoadPE32(const BYTE* pbFile, QWORD qwFileSize, WIN32_PROCESS* pProc, 
     if (bSyncShell)
         Printf("[WoW64] Loaded 32-bit PE32: %s @ 0x%X (Entry 0x%X, %d thunks)\n",
                pProc->exePath, (DWORD)(QWORD)imageBase, (DWORD)(QWORD)pProc->entryPoint, st->thunkCount);
+    DebugLog_Write("WOW64", "LOAD_OK path=%s base=0x%X entry=0x%X thunks=%d fixed4m=%d",
+                   pProc->exePath, (DWORD)(QWORD)imageBase, (DWORD)(QWORD)pProc->entryPoint,
+                   st->thunkCount, usedFixed4MB ? 1 : 0);
     return TRUE;
 
 invalidImports:
     strcpy(pProc->loadError, "PE32 import table is invalid");
 bindFailed:
+    DebugLog_Write("WOW64", "LOAD_FAIL path=%s err=%s", pProc->exePath, pProc->loadError);
+    DebugLog_Flush();
+    WoW64_CleanupProcess(pProc);
     if (rawAlloc) FreeMemory(rawAlloc);
     return FALSE;
 }
@@ -1002,6 +1024,7 @@ void WoW64_CleanupProcess(WIN32_PROCESS* pProc)
 {
     if (!pProc || !pProc->wow64State) return;
     WOW64_STATE* st = (WOW64_STATE*)pProc->wow64State;
+    BOOL releaseFixed = st->usedFixed4MB;
     if (st->teb32)        FreeMemory(st->teb32);
     if (st->peb32)        FreeMemory(st->peb32);
     if (st->thunkCodeBuf) FreeMemory(st->thunkCodeBuf);
@@ -1013,4 +1036,6 @@ void WoW64_CleanupProcess(WIN32_PROCESS* pProc)
     if (st->vtblDSBuf32)  FreeMemory(st->vtblDSBuf32);
     FreeMemory(st);
     pProc->wow64State = NULL;
+    if (releaseFixed)
+        __sync_lock_release(&gs_bFixed4MBInUse);
 }

@@ -20,6 +20,7 @@
 #include "Panel.h"
 #include "pci.h"
 #include "UEFIBootTrace.h"
+#include "DebugLog.h"
 /**
  *  윈도우 매니저 태스크
  */
@@ -54,6 +55,9 @@ void StartWindowManager( void )
     // 윈도우 매니저 태스크 루프
     while( 1 )
     {
+        // 멀티코어 워치독용 윈도우 매니저 생존 신호 갱신
+        DebugLog_HeartbeatWM();
+
         // 마우스 데이터를 처리
         bMouseDataResult = ProcessMouseData();
         

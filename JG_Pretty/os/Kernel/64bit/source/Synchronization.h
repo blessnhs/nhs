@@ -3,7 +3,7 @@
  *  date    2009/03/13
  *  author  kkamagui 
  *          Copyright(c)2008 All rights reserved by kkamagui 
- *  brief   µ¿±âÈ­¸¦ Ã³¸®ÇÏ´Â ÇÔ¼ö¿¡ °ü·ÃµÈ ÆÄÀÏ
+ *  brief   ë™ê¸°í™”ë¥¼ ì²˜ë¦¬í•˜ëŠ” í•¨ìˆ˜ì— ê´€ë ¨ëœ íŒŒì¼
  */
 
 #ifndef __SYNCHRONIZATION_H__
@@ -13,48 +13,56 @@
 
 ////////////////////////////////////////////////////////////////////////////////
 //
-// ±¸Á¶Ã¼
+// êµ¬ì¡°ì²´
 //
 ////////////////////////////////////////////////////////////////////////////////
-// 1¹ÙÀÌÆ®·Î Á¤·Ä
+// 1ë°”ì´íŠ¸ë¡œ ì •ë ¬
 #pragma pack( push, 1 )
 
-// ¹ÂÅØ½º ÀÚ·á±¸Á¶
+// ë®¤í…ìŠ¤ ìë£Œêµ¬ì¡°
 typedef struct kMutexStruct
 {
-    // ÅÂ½ºÅ© ID¿Í Àá±İÀ» ¼öÇàÇÑ È½¼ö
+    // íƒœìŠ¤í¬ IDì™€ ì ê¸ˆì„ ìˆ˜í–‰í•œ íšŸìˆ˜
     volatile QWORD qwTaskID;
     volatile DWORD dwLockCount;
 
-    // Àá±İ ÇÃ·¡±×
+    // ì ê¸ˆ í”Œë˜ê·¸
     volatile BOOL bLockFlag;
     
-    // ÀÚ·á±¸Á¶ÀÇ Å©±â¸¦ 8¹ÙÀÌÆ® ´ÜÀ§·Î ¸ÂÃß·Á°í Ãß°¡ÇÑ ÇÊµå
+    // ìë£Œêµ¬ì¡°ì˜ í¬ê¸°ë¥¼ 8ë°”ì´íŠ¸ ë‹¨ìœ„ë¡œ ë§ì¶”ë ¤ê³  ì¶”ê°€í•œ í•„ë“œ
     BYTE vbPadding[ 3 ];
+
+    // ë°ë“œë½ ì¶”ì ìš© ì†Œìœ ì í˜¸ì¶œ ì£¼ì†Œ(RIP) ë° íšë“ í‹±
+    volatile QWORD qwOwnerRIP;
+    volatile QWORD qwAcquireTick;
 } MUTEX;
 
-// ½ºÇÉ¶ô ÀÚ·á±¸Á¶
+// ìŠ¤í•€ë½ ìë£Œêµ¬ì¡°
 typedef struct kSpinLockStruct
 {
-    // ·ÎÄÃ APIC ID¿Í Àá±İÀ» ¼öÇàÇÑ È½¼ö
+    // ë¡œì»¬ APIC IDì™€ ì ê¸ˆì„ ìˆ˜í–‰í•œ íšŸìˆ˜
     volatile DWORD dwLockCount;
     volatile BYTE bAPICID;
 
-    // Àá±İ ÇÃ·¡±×
+    // ì ê¸ˆ í”Œë˜ê·¸
     volatile BOOL bLockFlag;
     
-    // ÀÎÅÍ·´Æ® ÇÃ·¡±×
+    // ì¸í„°ëŸ½íŠ¸ í”Œë˜ê·¸
     volatile BOOL bInterruptFlag;
     
-    // ÀÚ·á±¸Á¶ÀÇ Å©±â¸¦ 8¹ÙÀÌÆ® ´ÜÀ§·Î ¸ÂÃß·Á°í Ãß°¡ÇÑ ÇÊµå
+    // ìë£Œêµ¬ì¡°ì˜ í¬ê¸°ë¥¼ 8ë°”ì´íŠ¸ ë‹¨ìœ„ë¡œ ë§ì¶”ë ¤ê³  ì¶”ê°€í•œ í•„ë“œ
     BYTE vbPadding[ 1 ];
+
+    // ë°ë“œë½ ì¶”ì ìš© ì†Œìœ ì í˜¸ì¶œ ì£¼ì†Œ(RIP) ë° íšë“ í‹±
+    volatile QWORD qwOwnerRIP;
+    volatile QWORD qwAcquireTick;
 } SPINLOCK;
 
 #pragma pack( pop )
 
 ////////////////////////////////////////////////////////////////////////////////
 //
-// ÇÔ¼ö
+// í•¨ìˆ˜
 //
 ////////////////////////////////////////////////////////////////////////////////
 #if 0
@@ -70,6 +78,6 @@ void InitializeMutex( MUTEX* pstMutex );
 void Lock( MUTEX* pstMutex );
 void Unlock( MUTEX* pstMutex );
 
-#define MUTEX_CREATE(name) MUTEX name = { .bLockFlag = 0,.dwLockCount = 0,.qwTaskID = 0xFFFFFFFFFFFFFFFF }
+#define MUTEX_CREATE(name) MUTEX name = { .bLockFlag = 0, .dwLockCount = 0, .qwTaskID = 0xFFFFFFFFFFFFFFFFULL, .qwOwnerRIP = 0, .qwAcquireTick = 0 }
 
 #endif /*__SYNCHRONIZATION_H__*/

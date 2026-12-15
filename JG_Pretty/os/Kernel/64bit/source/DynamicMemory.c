@@ -3,16 +3,17 @@
  *  date    2009/04/11
  *  author  kkamagui 
  *          Copyright(c)2008 All rights reserved by kkamagui
- *  brief   µ¿Àû ¸Ş¸ğ¸® ÇÒ´ç°ú ÇØÁ¦¿¡ °ü·ÃµÈ ¼Ò½º ÆÄÀÏ
+ *  brief   ë™ì  ë©”ëª¨ë¦¬ í• ë‹¹ê³¼ í•´ì œì— ê´€ë ¨ëœ ì†ŒìŠ¤ íŒŒì¼
  */
 #include "DynamicMemory.h"
 #include "Utility.h"
 #include "Task.h"
+#include "DebugLog.h"
 
 static DYNAMICMEMORY gs_stDynamicMemory;
 
 /**
- *  µ¿Àû ¸Ş¸ğ¸® ¿µ¿ª ÃÊ±âÈ­    
+ *  ë™ì  ë©”ëª¨ë¦¬ ì˜ì—­ ì´ˆê¸°í™”    
  */
 void InitializeDynamicMemory( void )
 {
@@ -21,17 +22,17 @@ void InitializeDynamicMemory( void )
     BYTE* pbCurrentBitmapPosition;
     int iBlockCountOfLevel, iMetaBlockCount;
 
-    // µ¿Àû ¸Ş¸ğ¸® ¿µ¿ªÀ¸·Î »ç¿ëÇÒ ¸Ş¸ğ¸® Å©±â¸¦ ÀÌ¿ëÇÏ¿© ºí·ÏÀ» °ü¸®ÇÏ´Âµ¥
-    // ÇÊ¿äÇÑ ¸Ş¸ğ¸® Å©±â¸¦ ÃÖ¼Ò ºí·Ï ´ÜÀ§·Î °è»ê
+    // ë™ì  ë©”ëª¨ë¦¬ ì˜ì—­ìœ¼ë¡œ ì‚¬ìš©í•  ë©”ëª¨ë¦¬ í¬ê¸°ë¥¼ ì´ìš©í•˜ì—¬ ë¸”ë¡ì„ ê´€ë¦¬í•˜ëŠ”ë°
+    // í•„ìš”í•œ ë©”ëª¨ë¦¬ í¬ê¸°ë¥¼ ìµœì†Œ ë¸”ë¡ ë‹¨ìœ„ë¡œ ê³„ì‚°
     qwDynamicMemorySize = kCalculateDynamicMemorySize();
     iMetaBlockCount = CalculateMetaBlockCount( qwDynamicMemorySize );
 
-    // ÀüÃ¼ ºí·Ï °³¼ö¿¡¼­ °ü¸®¿¡ ÇÊ¿äÇÑ ¸ŞÅ¸ºí·ÏÀÇ °³¼ö¸¦ Á¦¿ÜÇÑ ³ª¸ÓÁö ¿µ¿ª¿¡ ´ëÇØ¼­
-    // ¸ŞÅ¸ Á¤º¸¸¦ ±¸¼º
+    // ì „ì²´ ë¸”ë¡ ê°œìˆ˜ì—ì„œ ê´€ë¦¬ì— í•„ìš”í•œ ë©”íƒ€ë¸”ë¡ì˜ ê°œìˆ˜ë¥¼ ì œì™¸í•œ ë‚˜ë¨¸ì§€ ì˜ì—­ì— ëŒ€í•´ì„œ
+    // ë©”íƒ€ ì •ë³´ë¥¼ êµ¬ì„±
     gs_stDynamicMemory.iBlockCountOfSmallestBlock = 
         ( qwDynamicMemorySize / DYNAMICMEMORY_MIN_SIZE ) - iMetaBlockCount;
 
-    // ÃÖ´ë ¸î °³ÀÇ ºí·Ï ¸®½ºÆ®·Î ±¸¼ºµÇ´ÂÁö¸¦ °è»ê
+    // ìµœëŒ€ ëª‡ ê°œì˜ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ë¡œ êµ¬ì„±ë˜ëŠ”ì§€ë¥¼ ê³„ì‚°
     for( i = 0 ; ( gs_stDynamicMemory.iBlockCountOfSmallestBlock >> i ) > 0 ; i++ )
     {
         //DO Nothing
@@ -39,40 +40,40 @@ void InitializeDynamicMemory( void )
     }
     gs_stDynamicMemory.iMaxLevelCount = i;
     
-    // ÇÒ´çµÈ ¸Ş¸ğ¸®°¡ ¼ÓÇÑ ºí·Ï ¸®½ºÆ®ÀÇ ÀÎµ¦½º¸¦ ÀúÀåÇÏ´Â ¿µ¿ªÀ» ÃÊ±âÈ­
+    // í• ë‹¹ëœ ë©”ëª¨ë¦¬ê°€ ì†í•œ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ì¸ë±ìŠ¤ë¥¼ ì €ì¥í•˜ëŠ” ì˜ì—­ì„ ì´ˆê¸°í™”
     gs_stDynamicMemory.pbAllocatedBlockListIndex = ( BYTE* ) DYNAMICMEMORY_START_ADDRESS;
     for( i = 0 ; i < gs_stDynamicMemory.iBlockCountOfSmallestBlock ; i++ )
     {
         gs_stDynamicMemory.pbAllocatedBlockListIndex[ i ] = 0xFF;
     }
     
-    // ºñÆ®¸Ê ÀÚ·á±¸Á¶ÀÇ ½ÃÀÛ ¾îµå·¹½º ÁöÁ¤
+    // ë¹„íŠ¸ë§µ ìë£Œêµ¬ì¡°ì˜ ì‹œì‘ ì–´ë“œë ˆìŠ¤ ì§€ì •
     gs_stDynamicMemory.pstBitmapOfLevel = ( BITMAP* ) ( DYNAMICMEMORY_START_ADDRESS +
         ( sizeof( BYTE ) * gs_stDynamicMemory.iBlockCountOfSmallestBlock ) );
-    // ½ÇÁ¦ ºñÆ®¸ÊÀÇ ¾îµå·¹½º¸¦ ÁöÁ¤
+    // ì‹¤ì œ ë¹„íŠ¸ë§µì˜ ì–´ë“œë ˆìŠ¤ë¥¼ ì§€ì •
     pbCurrentBitmapPosition = ( ( BYTE* ) gs_stDynamicMemory.pstBitmapOfLevel ) + 
         ( sizeof( BITMAP ) * gs_stDynamicMemory.iMaxLevelCount );
-    // ºí·Ï ¸®½ºÆ® º°·Î ·çÇÁ¸¦ µ¹¸é¼­ ºñÆ®¸ÊÀ» »ı¼º 
-    // ÃÊ±â »óÅÂ´Â °¡Àå Å« ºí·Ï°ú ÀÚÅõ¸® ºí·Ï¸¸ Á¸ÀçÇÏ¹Ç·Î ³ª¸ÓÁö´Â ºñ¾îÀÖ´Â °ÍÀ¸·Î ¼³Á¤
+    // ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ ë³„ë¡œ ë£¨í”„ë¥¼ ëŒë©´ì„œ ë¹„íŠ¸ë§µì„ ìƒì„± 
+    // ì´ˆê¸° ìƒíƒœëŠ” ê°€ì¥ í° ë¸”ë¡ê³¼ ìíˆ¬ë¦¬ ë¸”ë¡ë§Œ ì¡´ì¬í•˜ë¯€ë¡œ ë‚˜ë¨¸ì§€ëŠ” ë¹„ì–´ìˆëŠ” ê²ƒìœ¼ë¡œ ì„¤ì •
     for( j = 0 ; j < gs_stDynamicMemory.iMaxLevelCount ; j++ )
     {
         gs_stDynamicMemory.pstBitmapOfLevel[ j ].pbBitmap = pbCurrentBitmapPosition;
         gs_stDynamicMemory.pstBitmapOfLevel[ j ].qwExistBitCount = 0;
         iBlockCountOfLevel = gs_stDynamicMemory.iBlockCountOfSmallestBlock >> j;
 
-        // 8°³ ÀÌ»ó ³²¾ÒÀ¸¸é »óÀ§ ºí·ÏÀ¸·Î ¸ğµÎ °áÇÕÇÒ ¼ö ÀÖÀ¸¹Ç·Î, ¸ğµÎ ºñ¾îÀÖ´Â °ÍÀ¸·Î ¼³Á¤
+        // 8ê°œ ì´ìƒ ë‚¨ì•˜ìœ¼ë©´ ìƒìœ„ ë¸”ë¡ìœ¼ë¡œ ëª¨ë‘ ê²°í•©í•  ìˆ˜ ìˆìœ¼ë¯€ë¡œ, ëª¨ë‘ ë¹„ì–´ìˆëŠ” ê²ƒìœ¼ë¡œ ì„¤ì •
         for( i = 0 ; i < iBlockCountOfLevel / 8 ; i++ )
         {
             *pbCurrentBitmapPosition = 0x00;
             pbCurrentBitmapPosition++;
         }
 
-        // 8·Î ³ª´©¾î ¶³¾îÁöÁö ¾Ê´Â ³ª¸ÓÁö ºí·Ïµé¿¡ ´ëÇÑ Ã³¸®
+        // 8ë¡œ ë‚˜ëˆ„ì–´ ë–¨ì–´ì§€ì§€ ì•ŠëŠ” ë‚˜ë¨¸ì§€ ë¸”ë¡ë“¤ì— ëŒ€í•œ ì²˜ë¦¬
         if( ( iBlockCountOfLevel % 8 ) != 0 )
         {
             *pbCurrentBitmapPosition = 0x00;
-            // ³²Àº ºí·ÏÀÌ È¦¼ö¶ó¸é ¸¶Áö¸· ÇÑ ºí·ÏÀº °áÇÕµÇ¾î »óÀ§ ºí·ÏÀ¸·Î ÀÌµ¿ÇÏÁö ¸øÇÔ
-            // µû¶ó¼­ ¸¶Áö¸· ºí·ÏÀº ÇöÀç ºí·Ï ¸®½ºÆ®¿¡ Á¸ÀçÇÏ´Â ÀÚÅõ¸® ºí·ÏÀ¸·Î ¼³Á¤
+            // ë‚¨ì€ ë¸”ë¡ì´ í™€ìˆ˜ë¼ë©´ ë§ˆì§€ë§‰ í•œ ë¸”ë¡ì€ ê²°í•©ë˜ì–´ ìƒìœ„ ë¸”ë¡ìœ¼ë¡œ ì´ë™í•˜ì§€ ëª»í•¨
+            // ë”°ë¼ì„œ ë§ˆì§€ë§‰ ë¸”ë¡ì€ í˜„ì¬ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì— ì¡´ì¬í•˜ëŠ” ìíˆ¬ë¦¬ ë¸”ë¡ìœ¼ë¡œ ì„¤ì •
             i = iBlockCountOfLevel % 8;
             if( ( i % 2 ) == 1 )
             {
@@ -83,26 +84,26 @@ void InitializeDynamicMemory( void )
         }
     }        
     
-    // ºí·Ï Ç®ÀÇ ¾îµå·¹½º¿Í »ç¿ëµÈ ¸Ş¸ğ¸® Å©±â ¼³Á¤
+    // ë¸”ë¡ í’€ì˜ ì–´ë“œë ˆìŠ¤ì™€ ì‚¬ìš©ëœ ë©”ëª¨ë¦¬ í¬ê¸° ì„¤ì •
     gs_stDynamicMemory.qwStartAddress = DYNAMICMEMORY_START_ADDRESS + 
         iMetaBlockCount * DYNAMICMEMORY_MIN_SIZE;
     gs_stDynamicMemory.qwEndAddress = kCalculateDynamicMemorySize() + 
         DYNAMICMEMORY_START_ADDRESS;
     gs_stDynamicMemory.qwUsedSize = 0;
     
-    // ½ºÇÉ¶ô ÃÊ±âÈ­
+    // ìŠ¤í•€ë½ ì´ˆê¸°í™”
     InitializeSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
 }
 
 /**
- *  µ¿Àû ¸Ş¸ğ¸® ¿µ¿ªÀÇ Å©±â¸¦ °è»ê  
+ *  ë™ì  ë©”ëª¨ë¦¬ ì˜ì—­ì˜ í¬ê¸°ë¥¼ ê³„ì‚°  
  */
 static QWORD kCalculateDynamicMemorySize( void )
 {
     QWORD qwRAMSize;
     
-    // 3GB ÀÌ»óÀÇ ¸Ş¸ğ¸®¿¡´Â ºñµğ¿À ¸Ş¸ğ¸®¿Í ÇÁ·Î¼¼¼­°¡ »ç¿ëÇÏ´Â ·¹Áö½ºÅÍ°¡
-    // Á¸ÀçÇÏ¹Ç·Î ÃÖ´ë 3GB±îÁö¸¸ »ç¿ë
+    // 3GB ì´ìƒì˜ ë©”ëª¨ë¦¬ì—ëŠ” ë¹„ë””ì˜¤ ë©”ëª¨ë¦¬ì™€ í”„ë¡œì„¸ì„œê°€ ì‚¬ìš©í•˜ëŠ” ë ˆì§€ìŠ¤í„°ê°€
+    // ì¡´ì¬í•˜ë¯€ë¡œ ìµœëŒ€ 3GBê¹Œì§€ë§Œ ì‚¬ìš©
     qwRAMSize = ( GetTotalRAMSize() * 1024 * 1024 );
     if( qwRAMSize > ( QWORD ) 3 * 1024 * 1024 * 1024 )
     {
@@ -113,8 +114,8 @@ static QWORD kCalculateDynamicMemorySize( void )
 }
 
 /**
- *  µ¿Àû ¸Ş¸ğ¸® ¿µ¿ªÀ» °ü¸®ÇÏ´Âµ¥ ÇÊ¿äÇÑ Á¤º¸°¡ Â÷ÁöÇÏ´Â °ø°£À» °è»ê
- *      ÃÖ¼Ò ºí·Ï ´ÜÀ§·Î Á¤·ÄÇØ¼­ ¹İÈ¯
+ *  ë™ì  ë©”ëª¨ë¦¬ ì˜ì—­ì„ ê´€ë¦¬í•˜ëŠ”ë° í•„ìš”í•œ ì •ë³´ê°€ ì°¨ì§€í•˜ëŠ” ê³µê°„ì„ ê³„ì‚°
+ *      ìµœì†Œ ë¸”ë¡ ë‹¨ìœ„ë¡œ ì •ë ¬í•´ì„œ ë°˜í™˜
  */
 static int CalculateMetaBlockCount( QWORD qwDynamicRAMSize )
 {
@@ -123,29 +124,29 @@ static int CalculateMetaBlockCount( QWORD qwDynamicRAMSize )
     DWORD dwSizeOfBitmap;
     long i;
     
-    // °¡Àå Å©±â°¡ ÀÛÀº ºí·ÏÀÇ °³¼ö¸¦ °è»êÇÏ¿© ÀÌ¸¦ ±âÁØÀ¸·Î ºñÆ®¸Ê ¿µ¿ª°ú 
-    // ÇÒ´çµÈ Å©±â¸¦ ÀúÀåÇÏ´Â ¿µ¿ªÀ» °è»ê
+    // ê°€ì¥ í¬ê¸°ê°€ ì‘ì€ ë¸”ë¡ì˜ ê°œìˆ˜ë¥¼ ê³„ì‚°í•˜ì—¬ ì´ë¥¼ ê¸°ì¤€ìœ¼ë¡œ ë¹„íŠ¸ë§µ ì˜ì—­ê³¼ 
+    // í• ë‹¹ëœ í¬ê¸°ë¥¼ ì €ì¥í•˜ëŠ” ì˜ì—­ì„ ê³„ì‚°
     lBlockCountOfSmallestBlock = qwDynamicRAMSize / DYNAMICMEMORY_MIN_SIZE;
-    // ÇÒ´çµÈ ºí·ÏÀÌ ¼ÓÇÑ ºí·Ï ¸®½ºÆ®ÀÇ ÀÎµ¦½º¸¦ ÀúÀåÇÏ´Âµ¥ ÇÊ¿äÇÑ ¿µ¿ªÀ» °è»ê
+    // í• ë‹¹ëœ ë¸”ë¡ì´ ì†í•œ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ì¸ë±ìŠ¤ë¥¼ ì €ì¥í•˜ëŠ”ë° í•„ìš”í•œ ì˜ì—­ì„ ê³„ì‚°
     dwSizeOfAllocatedBlockListIndex = lBlockCountOfSmallestBlock * sizeof( BYTE );
     
-    // ºñÆ®¸ÊÀ» ÀúÀåÇÏ´Âµ¥ ÇÊ¿äÇÑ °ø°£ °è»ê
+    // ë¹„íŠ¸ë§µì„ ì €ì¥í•˜ëŠ”ë° í•„ìš”í•œ ê³µê°„ ê³„ì‚°
     dwSizeOfBitmap = 0;
     for( i = 0 ; ( lBlockCountOfSmallestBlock >> i ) > 0 ; i++ )
     {
-        // ºí·Ï ¸®½ºÆ®ÀÇ ºñÆ®¸Ê Æ÷ÀÎÅÍ¸¦ À§ÇÑ °ø°£
+        // ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ë¹„íŠ¸ë§µ í¬ì¸í„°ë¥¼ ìœ„í•œ ê³µê°„
         dwSizeOfBitmap += sizeof( BITMAP );
-        // ºí·Ï ¸®½ºÆ®ÀÇ ºñÆ®¸Ê Å©±â, ¹ÙÀÌÆ® ´ÜÀ§·Î ¿Ã¸² Ã³¸®
+        // ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ë¹„íŠ¸ë§µ í¬ê¸°, ë°”ì´íŠ¸ ë‹¨ìœ„ë¡œ ì˜¬ë¦¼ ì²˜ë¦¬
         dwSizeOfBitmap += ( ( lBlockCountOfSmallestBlock >> i ) + 7 ) / 8;
     }
     
-    // »ç¿ëÇÑ ¸Ş¸ğ¸® ¿µ¿ªÀÇ Å©±â¸¦ ÃÖ¼Ò ºí·Ï Å©±â·Î ¿Ã¸²ÇØ¼­ ¹İÈ¯
+    // ì‚¬ìš©í•œ ë©”ëª¨ë¦¬ ì˜ì—­ì˜ í¬ê¸°ë¥¼ ìµœì†Œ ë¸”ë¡ í¬ê¸°ë¡œ ì˜¬ë¦¼í•´ì„œ ë°˜í™˜
     return ( dwSizeOfAllocatedBlockListIndex + dwSizeOfBitmap + 
         DYNAMICMEMORY_MIN_SIZE - 1 ) / DYNAMICMEMORY_MIN_SIZE;
 }
 
 /**
- *  ¸Ş¸ğ¸®¸¦ ÇÒ´ç
+ *  ë©”ëª¨ë¦¬ë¥¼ í• ë‹¹
  */
 void* AllocateMemory( QWORD qwSize )
 {
@@ -155,43 +156,54 @@ void* AllocateMemory( QWORD qwSize )
     int iSizeArrayOffset;
     int iIndexOfBlockList;
 
-    // ¸Ş¸ğ¸® Å©±â¸¦ ¹öµğ ºí·ÏÀÇ Å©±â·Î ¸ÂÃã
+    // ë©”ëª¨ë¦¬ í¬ê¸°ë¥¼ ë²„ë”” ë¸”ë¡ì˜ í¬ê¸°ë¡œ ë§ì¶¤
     qwAlignedSize = GetBuddyBlockSize( qwSize );
     if( qwAlignedSize == 0 )
     {
         return NULL;
     }
-    
-    // ¸¸¾à ¿©À¯ °ø°£ÀÌ ÃæºĞÇÏÁö ¾ÊÀ¸¸é ½ÇÆĞ
+
+    // ë©€í‹°ì½”ì–´ í™˜ê²½ì—ì„œ qwUsedSize / pbAllocatedBlockListIndex ê²½í•©ì„ ë§‰ê¸° ìœ„í•´ ì „ì²´ êµ¬ê°„ì„ ë³´í˜¸
+    LockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
+
+    // ë§Œì•½ ì—¬ìœ  ê³µê°„ì´ ì¶©ë¶„í•˜ì§€ ì•Šìœ¼ë©´ ì‹¤íŒ¨
     if( gs_stDynamicMemory.qwStartAddress + gs_stDynamicMemory.qwUsedSize +
             qwAlignedSize > gs_stDynamicMemory.qwEndAddress )
     {
+        QWORD usedNow = gs_stDynamicMemory.qwUsedSize;
+        UnlockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
+        DebugLog_Write( "HEAP", "ALLOC_OOM req=%lu aligned=%lu used=%luKB", qwSize, qwAlignedSize, usedNow / 1024 );
         return NULL;
     }
 
-    // ¹öµğ ºí·Ï ÇÒ´çÇÏ°í ÇÒ´çµÈ ºí·ÏÀÌ ¼ÓÇÑ ºí·Ï ¸®½ºÆ®ÀÇ ÀÎµ¦½º¸¦ ¹İÈ¯
+    // ë²„ë”” ë¸”ë¡ í• ë‹¹í•˜ê³  í• ë‹¹ëœ ë¸”ë¡ì´ ì†í•œ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ì¸ë±ìŠ¤ë¥¼ ë°˜í™˜
     lOffset = AllocationBuddyBlock( qwAlignedSize );
     if( lOffset == -1 )
     {
+        QWORD usedNow = gs_stDynamicMemory.qwUsedSize;
+        UnlockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
+        DebugLog_Write( "HEAP", "ALLOC_NO_BUDDY req=%lu aligned=%lu used=%luKB", qwSize, qwAlignedSize, usedNow / 1024 );
         return NULL;
     }
-    
+
     iIndexOfBlockList = GetBlockListIndexOfMatchSize( qwAlignedSize );
-    
-    // ºí·Ï Å©±â¸¦ ÀúÀåÇÏ´Â ¿µ¿ª¿¡ ½ÇÁ¦·Î ÇÒ´çµÈ ¹öµğ ºí·ÏÀÌ ¼ÓÇÑ ºí·° ¸®½ºÆ®ÀÇ 
-    // ÀÎµ¦½º¸¦ ÀúÀå
-    // ¸Ş¸ğ¸®¸¦ ÇØÁ¦ÇÒ ¶§ ºí·Ï ¸®½ºÆ®ÀÇ ÀÎµ¦½º¸¦ »ç¿ë
+
+    // ë¸”ë¡ í¬ê¸°ë¥¼ ì €ì¥í•˜ëŠ” ì˜ì—­ì— ì‹¤ì œë¡œ í• ë‹¹ëœ ë²„ë”” ë¸”ë¡ì´ ì†í•œ ë¸”ëŸ­ ë¦¬ìŠ¤íŠ¸ì˜ 
+    // ì¸ë±ìŠ¤ë¥¼ ì €ì¥
+    // ë©”ëª¨ë¦¬ë¥¼ í•´ì œí•  ë•Œ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ì¸ë±ìŠ¤ë¥¼ ì‚¬ìš©
     qwRelativeAddress = qwAlignedSize * lOffset;
-    iSizeArrayOffset = qwRelativeAddress / DYNAMICMEMORY_MIN_SIZE;
+    iSizeArrayOffset = ( int )( qwRelativeAddress / DYNAMICMEMORY_MIN_SIZE );
     gs_stDynamicMemory.pbAllocatedBlockListIndex[ iSizeArrayOffset ] = 
         ( BYTE ) iIndexOfBlockList;
     gs_stDynamicMemory.qwUsedSize += qwAlignedSize;
-    
+
+    UnlockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
+
     return ( void* ) ( qwRelativeAddress + gs_stDynamicMemory.qwStartAddress );
 }
 
 /**
- *  °¡Àå °¡±î¿î ¹öµğ ºí·ÏÀÇ Å©±â·Î Á¤·ÄµÈ Å©±â¸¦ ¹İÈ¯
+ *  ê°€ì¥ ê°€ê¹Œìš´ ë²„ë”” ë¸”ë¡ì˜ í¬ê¸°ë¡œ ì •ë ¬ëœ í¬ê¸°ë¥¼ ë°˜í™˜
  */
 static QWORD GetBuddyBlockSize( QWORD qwSize )
 {
@@ -208,28 +220,28 @@ static QWORD GetBuddyBlockSize( QWORD qwSize )
 }
 
 /**
- *  ¹öµğ ºí·Ï ¾Ë°í¸®ÁòÀ¸·Î ¸Ş¸ğ¸® ºí·ÏÀ» ÇÒ´ç
- *      ¸Ş¸ğ¸® Å©±â´Â ¹öµğ ºí·ÏÀÇ Å©±â·Î ¿äÃ»ÇØ¾ß ÇÔ
+ *  ë²„ë”” ë¸”ë¡ ì•Œê³ ë¦¬ì¦˜ìœ¼ë¡œ ë©”ëª¨ë¦¬ ë¸”ë¡ì„ í• ë‹¹
+ *      ë©”ëª¨ë¦¬ í¬ê¸°ëŠ” ë²„ë”” ë¸”ë¡ì˜ í¬ê¸°ë¡œ ìš”ì²­í•´ì•¼ í•¨
  */
 static int AllocationBuddyBlock( QWORD qwAlignedSize )
 {
     int iBlockListIndex, iFreeOffset;
     int i;
 
-    // ºí·Ï Å©±â¸¦ ¸¸Á·ÇÏ´Â ºí·Ï ¸®½ºÆ®ÀÇ ÀÎµ¦½º¸¦ °Ë»ö
+    // ë¸”ë¡ í¬ê¸°ë¥¼ ë§Œì¡±í•˜ëŠ” ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ì¸ë±ìŠ¤ë¥¼ ê²€ìƒ‰
     iBlockListIndex = GetBlockListIndexOfMatchSize( qwAlignedSize );
     if( iBlockListIndex == -1 )
     {
         return -1;
     }
     
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     LockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
     
-    // ¸¸Á·ÇÏ´Â ºí·Ï ¸®½ºÆ®ºÎÅÍ ÃÖ»óÀ§ ºí·Ï ¸®½ºÆ®±îÁö °Ë»öÇÏ¿© ºí·ÏÀ» ¼±ÅÃ
+    // ë§Œì¡±í•˜ëŠ” ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ë¶€í„° ìµœìƒìœ„ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ê¹Œì§€ ê²€ìƒ‰í•˜ì—¬ ë¸”ë¡ì„ ì„ íƒ
     for( i = iBlockListIndex ; i< gs_stDynamicMemory.iMaxLevelCount ; i++ )
     {
-        // ºí·Ï ¸®½ºÆ®ÀÇ ºñÆ®¸ÊÀ» È®ÀÎÇÏ¿© ºí·ÏÀÌ Á¸ÀçÇÏ´ÂÁö È®ÀÎ
+        // ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ë¹„íŠ¸ë§µì„ í™•ì¸í•˜ì—¬ ë¸”ë¡ì´ ì¡´ì¬í•˜ëŠ”ì§€ í™•ì¸
         iFreeOffset = FindFreeBlockInBitmap( i );
         if( iFreeOffset != -1 )
         {
@@ -237,28 +249,28 @@ static int AllocationBuddyBlock( QWORD qwAlignedSize )
         }
     }
     
-    // ¸¶Áö¸· ºí·Ï ¸®½ºÆ®±îÁö °Ë»öÇß´Âµ¥µµ ¾øÀ¸¸é ½ÇÆĞ
+    // ë§ˆì§€ë§‰ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ê¹Œì§€ ê²€ìƒ‰í–ˆëŠ”ë°ë„ ì—†ìœ¼ë©´ ì‹¤íŒ¨
     if( iFreeOffset == -1 )
     {
         UnlockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
         return -1;
     }
 
-    // ºí·ÏÀ» Ã£¾ÒÀ¸´Ï ºó °ÍÀ¸·Î Ç¥½Ã
+    // ë¸”ë¡ì„ ì°¾ì•˜ìœ¼ë‹ˆ ë¹ˆ ê²ƒìœ¼ë¡œ í‘œì‹œ
     SetFlagInBitmap( i, iFreeOffset, DYNAMICMEMORY_EMPTY );
 
-    // »óÀ§ ºí·Ï¿¡¼­ ºí·ÏÀ» Ã£¾Ò´Ù¸é »óÀ§ ºí·ÏÀ» ºĞÇÒ
+    // ìƒìœ„ ë¸”ë¡ì—ì„œ ë¸”ë¡ì„ ì°¾ì•˜ë‹¤ë©´ ìƒìœ„ ë¸”ë¡ì„ ë¶„í• 
     if( i > iBlockListIndex )
     {
-        // °Ë»öµÈ ºí·Ï ¸®½ºÆ®¿¡¼­ °Ë»öÀ» ½ÃÀÛÇÑ ºí·Ï ¸®½ºÆ®±îÁö ³»·Á°¡¸é¼­ ¿ŞÂÊ ºí·ÏÀº
-        // ºó °ÍÀ¸·Î Ç¥½ÃÇÏ°í ¿À¸¥ÂÊ ºí·ÏÀº Á¸ÀçÇÏ´Â °ÍÀ¸·Î Ç¥½ÃÇÔ
+        // ê²€ìƒ‰ëœ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì—ì„œ ê²€ìƒ‰ì„ ì‹œì‘í•œ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ê¹Œì§€ ë‚´ë ¤ê°€ë©´ì„œ ì™¼ìª½ ë¸”ë¡ì€
+        // ë¹ˆ ê²ƒìœ¼ë¡œ í‘œì‹œí•˜ê³  ì˜¤ë¥¸ìª½ ë¸”ë¡ì€ ì¡´ì¬í•˜ëŠ” ê²ƒìœ¼ë¡œ í‘œì‹œí•¨
         for( i = i - 1 ; i >= iBlockListIndex ; i-- )
         {
-            // ¿ŞÂÊ ºí·ÏÀº ºó °ÍÀ¸·Î Ç¥½Ã
+            // ì™¼ìª½ ë¸”ë¡ì€ ë¹ˆ ê²ƒìœ¼ë¡œ í‘œì‹œ
             SetFlagInBitmap( i, iFreeOffset * 2, DYNAMICMEMORY_EMPTY );
-            // ¿À¸¥ÂÊ ºí·ÏÀº Á¸ÀçÇÏ´Â °ÍÀ¸·Î Ç¥½Ã
+            // ì˜¤ë¥¸ìª½ ë¸”ë¡ì€ ì¡´ì¬í•˜ëŠ” ê²ƒìœ¼ë¡œ í‘œì‹œ
             SetFlagInBitmap( i, iFreeOffset * 2 + 1, DYNAMICMEMORY_EXIST ); 
-            // ¿ŞÂÊ ºí·ÏÀ» ´Ù½Ã ºĞÇÒ
+            // ì™¼ìª½ ë¸”ë¡ì„ ë‹¤ì‹œ ë¶„í• 
             iFreeOffset = iFreeOffset * 2;
         }
     }    
@@ -268,7 +280,7 @@ static int AllocationBuddyBlock( QWORD qwAlignedSize )
 }
 
 /**
- *  Àü´ŞµÈ Å©±â¿Í °¡Àå ±ÙÁ¢ÇÑ ºí·Ï ¸®½ºÆ®ÀÇ ÀÎµ¦½º¸¦ ¹İÈ¯
+ *  ì „ë‹¬ëœ í¬ê¸°ì™€ ê°€ì¥ ê·¼ì ‘í•œ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ì¸ë±ìŠ¤ë¥¼ ë°˜í™˜
  */
 static int GetBlockListIndexOfMatchSize( QWORD qwAlignedSize )
 {
@@ -285,7 +297,7 @@ static int GetBlockListIndexOfMatchSize( QWORD qwAlignedSize )
 }
 
 /**
- *  ºí·Ï ¸®½ºÆ®ÀÇ ºñÆ®¸Ê¸¦ °Ë»öÇÑ ÈÄ, ºí·ÏÀÌ Á¸ÀçÇÏ¸é ºí·ÏÀÇ ¿ÀÇÁ¼ÂÀ» ¹İÈ¯
+ *  ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ë¹„íŠ¸ë§µë¥¼ ê²€ìƒ‰í•œ í›„, ë¸”ë¡ì´ ì¡´ì¬í•˜ë©´ ë¸”ë¡ì˜ ì˜¤í”„ì…‹ì„ ë°˜í™˜
  */
 static int FindFreeBlockInBitmap( int iBlockListIndex )
 {
@@ -293,23 +305,23 @@ static int FindFreeBlockInBitmap( int iBlockListIndex )
     BYTE* pbBitmap;
     QWORD* pqwBitmap;
 
-    // ºñÆ®¸Ê¿¡ µ¥ÀÌÅÍ°¡ Á¸ÀçÇÏÁö ¾Ê´Â´Ù¸é ½ÇÆĞ
+    // ë¹„íŠ¸ë§µì— ë°ì´í„°ê°€ ì¡´ì¬í•˜ì§€ ì•ŠëŠ”ë‹¤ë©´ ì‹¤íŒ¨
     if( gs_stDynamicMemory.pstBitmapOfLevel[ iBlockListIndex ].qwExistBitCount == 0 )
     {
         return -1;
     }
     
-    // ºí·Ï ¸®½ºÆ®¿¡ Á¸ÀçÇÏ´Â ÃÑ ºí·ÏÀÇ ¼ö¸¦ ±¸ÇÑ ÈÄ, ±× °³¼ö¸¸Å­ ºñÆ®¸ÊÀ» °Ë»ö
+    // ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì— ì¡´ì¬í•˜ëŠ” ì´ ë¸”ë¡ì˜ ìˆ˜ë¥¼ êµ¬í•œ í›„, ê·¸ ê°œìˆ˜ë§Œí¼ ë¹„íŠ¸ë§µì„ ê²€ìƒ‰
     iMaxCount = gs_stDynamicMemory.iBlockCountOfSmallestBlock >> iBlockListIndex;
     pbBitmap = gs_stDynamicMemory.pstBitmapOfLevel[ iBlockListIndex ].pbBitmap;
     for( i = 0 ; i < iMaxCount ; )
     {
-        // QWORD´Â 8 * 8ºñÆ® => 64ºñÆ®ÀÌ¹Ç·Î, 64ºñÆ®¸¦ ÇÑ²¨¹ø¿¡ °Ë»çÇØ¼­ 1ÀÎ ºñÆ®°¡
-        // ÀÖ´Â Áö È®ÀÎÇÔ
+        // QWORDëŠ” 8 * 8ë¹„íŠ¸ => 64ë¹„íŠ¸ì´ë¯€ë¡œ, 64ë¹„íŠ¸ë¥¼ í•œêº¼ë²ˆì— ê²€ì‚¬í•´ì„œ 1ì¸ ë¹„íŠ¸ê°€
+        // ìˆëŠ” ì§€ í™•ì¸í•¨
         if( ( ( iMaxCount - i ) / 64 ) > 0 )
         {
             pqwBitmap = ( QWORD* ) &( pbBitmap[ i / 8 ] );
-            // ¸¸¾à 8¹ÙÀÌÆ®°¡ ¸ğµÎ 0ÀÌ¸é 8¹ÙÀÌÆ® ¸ğµÎ Á¦¿Ü
+            // ë§Œì•½ 8ë°”ì´íŠ¸ê°€ ëª¨ë‘ 0ì´ë©´ 8ë°”ì´íŠ¸ ëª¨ë‘ ì œì™¸
             if( *pqwBitmap == 0 )
             {
                 i += 64;
@@ -327,7 +339,7 @@ static int FindFreeBlockInBitmap( int iBlockListIndex )
 }
 
 /**
- *  ºñÆ®¸Ê¿¡ ÇÃ·¡±×¸¦ ¼³Á¤
+ *  ë¹„íŠ¸ë§µì— í”Œë˜ê·¸ë¥¼ ì„¤ì •
  */
 static void SetFlagInBitmap( int iBlockListIndex, int iOffset, BYTE bFlag )
 {
@@ -336,7 +348,7 @@ static void SetFlagInBitmap( int iBlockListIndex, int iOffset, BYTE bFlag )
     pbBitmap = gs_stDynamicMemory.pstBitmapOfLevel[ iBlockListIndex ].pbBitmap;
     if( bFlag == DYNAMICMEMORY_EXIST )
     {
-        // ÇØ´ç À§Ä¡¿¡ µ¥ÀÌÅÍ°¡ ºñ¾î ÀÖ´Ù¸é °³¼ö Áõ°¡
+        // í•´ë‹¹ ìœ„ì¹˜ì— ë°ì´í„°ê°€ ë¹„ì–´ ìˆë‹¤ë©´ ê°œìˆ˜ ì¦ê°€
         if( ( pbBitmap[ iOffset / 8 ] & ( 0x01 << ( iOffset % 8 ) ) ) == 0 )
         {
             gs_stDynamicMemory.pstBitmapOfLevel[ iBlockListIndex ].qwExistBitCount++;
@@ -345,7 +357,7 @@ static void SetFlagInBitmap( int iBlockListIndex, int iOffset, BYTE bFlag )
     }
     else 
     {
-        // ÇØ´ç À§Ä¡¿¡ µ¥ÀÌÅÍ°¡ Á¸ÀçÇÑ´Ù¸é °³¼ö °¨¼Ò
+        // í•´ë‹¹ ìœ„ì¹˜ì— ë°ì´í„°ê°€ ì¡´ì¬í•œë‹¤ë©´ ê°œìˆ˜ ê°ì†Œ
         if( ( pbBitmap[ iOffset / 8 ] & ( 0x01 << ( iOffset % 8 ) ) ) != 0 )
         {
             gs_stDynamicMemory.pstBitmapOfLevel[ iBlockListIndex ].qwExistBitCount--;
@@ -355,10 +367,11 @@ static void SetFlagInBitmap( int iBlockListIndex, int iOffset, BYTE bFlag )
 }
 
 /**
- *  ÇÒ´ç ¹ŞÀº ¸Ş¸ğ¸®¸¦ ÇØÁ¦
+ *  í• ë‹¹ ë°›ì€ ë©”ëª¨ë¦¬ë¥¼ í•´ì œ
  */
 BOOL FreeMemory( void* pvAddress )
 {
+    QWORD qwAddr;
     QWORD qwRelativeAddress;
     int iSizeArrayOffset;
     QWORD qwBlockSize;
@@ -370,37 +383,102 @@ BOOL FreeMemory( void* pvAddress )
         return FALSE;
     }
 
-    // ³Ñ°Ü ¹ŞÀº ¾îµå·¹½º¸¦ ºí·Ï Ç®À» ±âÁØÀ¸·Î ÇÏ´Â ¾îµå·¹½º·Î º¯È¯ÇÏ¿© ÇÒ´çÇß´ø
-    // ºí·ÏÀÇ Å©±â¸¦ °Ë»ö
-    qwRelativeAddress = ( ( QWORD ) pvAddress ) - gs_stDynamicMemory.qwStartAddress;
-    iSizeArrayOffset = qwRelativeAddress / DYNAMICMEMORY_MIN_SIZE;
+    LockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
 
-    // ÇÒ´çµÇ¾îÀÖÁö ¾ÊÀ¸¸é ¹İÈ¯ ¾È ÇÔ
-    if( gs_stDynamicMemory.pbAllocatedBlockListIndex[ iSizeArrayOffset ] == 0xFF )
+    qwAddr = ( QWORD ) pvAddress;
+    if( qwAddr < gs_stDynamicMemory.qwStartAddress ||
+        qwAddr >= gs_stDynamicMemory.qwEndAddress )
     {
+        UnlockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
+        DebugLog_Write( "HEAP", "FREE_OOB ptr=0x%Q range=0x%Q..0x%Q",
+                        qwAddr, gs_stDynamicMemory.qwStartAddress, gs_stDynamicMemory.qwEndAddress );
         return FALSE;
     }
 
-    // ÇÒ´çµÈ ºí·ÏÀÌ ¼ÓÇÑ ºí·Ï ¸®½ºÆ®ÀÇ ÀÎµ¦½º°¡ ÀúÀåµÈ °÷À» ÃÊ±âÈ­ÇÏ°í, ÇÒ´çµÈ 
-    // ºí·ÏÀÌ Æ÷ÇÔµÈ ºí·Ï ¸®½ºÆ®¸¦ °Ë»ö
-    iBlockListIndex = ( int ) gs_stDynamicMemory.pbAllocatedBlockListIndex[ iSizeArrayOffset ];
-    gs_stDynamicMemory.pbAllocatedBlockListIndex[ iSizeArrayOffset ] = 0xFF;
-    // ¹öµğ ºí·ÏÀÇ ÃÖ¼Ò Å©±â¸¦ ºí·Ï ¸®½ºÆ® ÀÎµ¦½º·Î ½ÃÇÁÆ®ÇÏ¿© ÇÒ´çµÈ ºí·ÏÀÇ Å©±â °è»ê
-    qwBlockSize = DYNAMICMEMORY_MIN_SIZE << iBlockListIndex;
+    // ë„˜ê²¨ ë°›ì€ ì–´ë“œë ˆìŠ¤ë¥¼ ë¸”ë¡ í’€ì„ ê¸°ì¤€ìœ¼ë¡œ í•˜ëŠ” ì–´ë“œë ˆìŠ¤ë¡œ ë³€í™˜í•˜ì—¬ í• ë‹¹í–ˆë˜
+    // ë¸”ë¡ì˜ í¬ê¸°ë¥¼ ê²€ìƒ‰
+    qwRelativeAddress = qwAddr - gs_stDynamicMemory.qwStartAddress;
+    iSizeArrayOffset = ( int )( qwRelativeAddress / DYNAMICMEMORY_MIN_SIZE );
+    if( iSizeArrayOffset < 0 ||
+        iSizeArrayOffset >= gs_stDynamicMemory.iBlockCountOfSmallestBlock )
+    {
+        UnlockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
+        return FALSE;
+    }
 
-    // ºí·Ï ¸®½ºÆ® ³»ÀÇ ºí·Ï ¿ÀÇÁ¼ÂÀ» ±¸ÇØ¼­ ºí·Ï ÇØÁ¦
-    iBitmapOffset = qwRelativeAddress / qwBlockSize;
+    // í• ë‹¹ë˜ì–´ìˆì§€ ì•Šìœ¼ë©´ ë°˜í™˜ ì•ˆ í•¨
+    if( gs_stDynamicMemory.pbAllocatedBlockListIndex[ iSizeArrayOffset ] == 0xFF )
+    {
+        UnlockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
+        return FALSE;
+    }
+
+    // í• ë‹¹ëœ ë¸”ë¡ì´ ì†í•œ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ì¸ë±ìŠ¤ê°€ ì €ì¥ëœ ê³³ì„ ì´ˆê¸°í™”í•˜ê³ , í• ë‹¹ëœ 
+    // ë¸”ë¡ì´ í¬í•¨ëœ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ë¥¼ ê²€ìƒ‰
+    iBlockListIndex = ( int ) gs_stDynamicMemory.pbAllocatedBlockListIndex[ iSizeArrayOffset ];
+    if( iBlockListIndex < 0 || iBlockListIndex >= gs_stDynamicMemory.iMaxLevelCount )
+    {
+        UnlockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
+        return FALSE;
+    }
+    gs_stDynamicMemory.pbAllocatedBlockListIndex[ iSizeArrayOffset ] = 0xFF;
+    // ë²„ë”” ë¸”ë¡ì˜ ìµœì†Œ í¬ê¸°ë¥¼ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ ì¸ë±ìŠ¤ë¡œ ì‹œí”„íŠ¸í•˜ì—¬ í• ë‹¹ëœ ë¸”ë¡ì˜ í¬ê¸° ê³„ì‚°
+    qwBlockSize = ( QWORD ) DYNAMICMEMORY_MIN_SIZE << iBlockListIndex;
+
+    // ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ ë‚´ì˜ ë¸”ë¡ ì˜¤í”„ì…‹ì„ êµ¬í•´ì„œ ë¸”ë¡ í•´ì œ
+    iBitmapOffset = ( int )( qwRelativeAddress / qwBlockSize );
     if( FreeBuddyBlock( iBlockListIndex, iBitmapOffset ) == TRUE )
     {
-        gs_stDynamicMemory.qwUsedSize -= qwBlockSize;
+        if( gs_stDynamicMemory.qwUsedSize >= qwBlockSize )
+            gs_stDynamicMemory.qwUsedSize -= qwBlockSize;
+        else
+            gs_stDynamicMemory.qwUsedSize = 0;
+        UnlockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
         return TRUE;
     }
-    
+
+    UnlockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
     return FALSE;
 }
 
+QWORD GetAllocatedBlockSize( void* pvAddress )
+{
+    QWORD qwAddr, qwRelativeAddress;
+    int iSizeArrayOffset;
+    BYTE bIndex;
+
+    if( pvAddress == NULL )
+        return 0;
+
+    LockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
+    qwAddr = ( QWORD ) pvAddress;
+    if( qwAddr < gs_stDynamicMemory.qwStartAddress ||
+        qwAddr >= gs_stDynamicMemory.qwEndAddress )
+    {
+        UnlockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
+        return 0;
+    }
+
+    qwRelativeAddress = qwAddr - gs_stDynamicMemory.qwStartAddress;
+    iSizeArrayOffset = ( int )( qwRelativeAddress / DYNAMICMEMORY_MIN_SIZE );
+    if( iSizeArrayOffset < 0 ||
+        iSizeArrayOffset >= gs_stDynamicMemory.iBlockCountOfSmallestBlock )
+    {
+        UnlockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
+        return 0;
+    }
+
+    bIndex = gs_stDynamicMemory.pbAllocatedBlockListIndex[ iSizeArrayOffset ];
+    UnlockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
+
+    if( bIndex == 0xFF || ( int ) bIndex >= gs_stDynamicMemory.iMaxLevelCount )
+        return 0;
+
+    return ( QWORD ) DYNAMICMEMORY_MIN_SIZE << bIndex;
+}
+
 /**
- *  ºí·Ï ¸®½ºÆ®ÀÇ ¹öµğ ºí·ÏÀ» ÇØÁ¦
+ *  ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ë²„ë”” ë¸”ë¡ì„ í•´ì œ
  */
 static BOOL FreeBuddyBlock( int iBlockListIndex, int iBlockOffset )
 {
@@ -408,17 +486,17 @@ static BOOL FreeBuddyBlock( int iBlockListIndex, int iBlockOffset )
     int i;
     BOOL bFlag;
 
-    // µ¿±âÈ­ Ã³¸®
+    // ë™ê¸°í™” ì²˜ë¦¬
     LockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
     
-    // ºí·Ï ¸®½ºÆ®ÀÇ ³¡±îÁö ÀÎÁ¢ÇÑ ºí·ÏÀ» °Ë»çÇÏ¿© °áÇÕÇÒ ¼ö ¾øÀ» ¶§±îÁö ¹İº¹
+    // ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ëê¹Œì§€ ì¸ì ‘í•œ ë¸”ë¡ì„ ê²€ì‚¬í•˜ì—¬ ê²°í•©í•  ìˆ˜ ì—†ì„ ë•Œê¹Œì§€ ë°˜ë³µ
     for( i = iBlockListIndex ; i < gs_stDynamicMemory.iMaxLevelCount ; i++ )
     {
-        // ÇöÀç ºí·ÏÀº Á¸ÀçÇÏ´Â »óÅÂ·Î ¼³Á¤
+        // í˜„ì¬ ë¸”ë¡ì€ ì¡´ì¬í•˜ëŠ” ìƒíƒœë¡œ ì„¤ì •
         SetFlagInBitmap( i, iBlockOffset, DYNAMICMEMORY_EXIST );
         
-        // ºí·ÏÀÇ ¿ÀÇÁ¼ÂÀÌ Â¦¼ö(¿ŞÂÊ)ÀÌ¸é È¦¼ö(¿À¸¥ÂÊ)À» °Ë»çÇÏ°í, È¦¼öÀÌ¸é Â¦¼öÀÇ
-        // ºñÆ®¸ÊÀ» °Ë»çÇÏ¿© ÀÎÁ¢ÇÑ ºí·ÏÀÌ Á¸ÀçÇÑ´Ù¸é °áÇÕ
+        // ë¸”ë¡ì˜ ì˜¤í”„ì…‹ì´ ì§ìˆ˜(ì™¼ìª½)ì´ë©´ í™€ìˆ˜(ì˜¤ë¥¸ìª½)ì„ ê²€ì‚¬í•˜ê³ , í™€ìˆ˜ì´ë©´ ì§ìˆ˜ì˜
+        // ë¹„íŠ¸ë§µì„ ê²€ì‚¬í•˜ì—¬ ì¸ì ‘í•œ ë¸”ë¡ì´ ì¡´ì¬í•œë‹¤ë©´ ê²°í•©
         if( ( iBlockOffset % 2 ) == 0 )
         {
             iBuddyBlockOffset = iBlockOffset + 1;
@@ -429,19 +507,19 @@ static BOOL FreeBuddyBlock( int iBlockListIndex, int iBlockOffset )
         }
         bFlag = GetFlagInBitmap( i, iBuddyBlockOffset );
 
-        // ºí·ÏÀÌ ºñ¾îÀÖÀ¸¸é Á¾·á
+        // ë¸”ë¡ì´ ë¹„ì–´ìˆìœ¼ë©´ ì¢…ë£Œ
         if( bFlag == DYNAMICMEMORY_EMPTY )
         {
             break;
         }
         
-        // ¿©±â±îÁö ¿Ô´Ù¸é ÀÎÁ¢ÇÑ ºí·ÏÀÌ Á¸ÀçÇÏ¹Ç·Î, ºí·ÏÀ» °áÇÕ
-        // ºí·ÏÀ» ¸ğµÎ ºó °ÍÀ¸·Î ¸¸µé°í »óÀ§ ºí·ÏÀ¸·Î ÀÌµ¿
+        // ì—¬ê¸°ê¹Œì§€ ì™”ë‹¤ë©´ ì¸ì ‘í•œ ë¸”ë¡ì´ ì¡´ì¬í•˜ë¯€ë¡œ, ë¸”ë¡ì„ ê²°í•©
+        // ë¸”ë¡ì„ ëª¨ë‘ ë¹ˆ ê²ƒìœ¼ë¡œ ë§Œë“¤ê³  ìƒìœ„ ë¸”ë¡ìœ¼ë¡œ ì´ë™
         SetFlagInBitmap( i, iBuddyBlockOffset, DYNAMICMEMORY_EMPTY );
         SetFlagInBitmap( i, iBlockOffset, DYNAMICMEMORY_EMPTY );
         
-        // »óÀ§ ºí·Ï ¸®½ºÆ®ÀÇ ºí·Ï ¿ÀÇÁ¼ÂÀ¸·Î º¯°æÇÏ°í, À§ÀÇ °úÁ¤À» »óÀ§ ºí·Ï¿¡¼­
-        // ´Ù½Ã ¹İº¹
+        // ìƒìœ„ ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ ë¸”ë¡ ì˜¤í”„ì…‹ìœ¼ë¡œ ë³€ê²½í•˜ê³ , ìœ„ì˜ ê³¼ì •ì„ ìƒìœ„ ë¸”ë¡ì—ì„œ
+        // ë‹¤ì‹œ ë°˜ë³µ
         iBlockOffset = iBlockOffset/ 2;
     }
     
@@ -450,7 +528,7 @@ static BOOL FreeBuddyBlock( int iBlockListIndex, int iBlockOffset )
 }
 
 /**
- *  ºí·Ï ¸®½ºÆ®ÀÇ ÇØ´ç À§Ä¡¿¡ ºñÆ®¸ÊÀ» ¹İÈ¯
+ *  ë¸”ë¡ ë¦¬ìŠ¤íŠ¸ì˜ í•´ë‹¹ ìœ„ì¹˜ì— ë¹„íŠ¸ë§µì„ ë°˜í™˜
 */
 static BYTE GetFlagInBitmap( int iBlockListIndex, int iOffset )
 {
@@ -466,7 +544,7 @@ static BYTE GetFlagInBitmap( int iBlockListIndex, int iOffset )
 }
 
 /**
- *  µ¿Àû ¸Ş¸ğ¸® ¿µ¿ª¿¡ ´ëÇÑ Á¤º¸¸¦ ¹İÈ¯
+ *  ë™ì  ë©”ëª¨ë¦¬ ì˜ì—­ì— ëŒ€í•œ ì •ë³´ë¥¼ ë°˜í™˜
  */
 void GetDynamicMemoryInformation( QWORD* pqwDynamicMemoryStartAddress, 
         QWORD* pqwDynamicMemoryTotalSize, QWORD* pqwMetaDataSize, 
@@ -480,7 +558,7 @@ void GetDynamicMemoryInformation( QWORD* pqwDynamicMemoryStartAddress,
 }
 
 /**
- *  µ¿Àû ¸Ş¸ğ¸® ¿µ¿ªÀ» °ü¸®ÇÏ´Â ÀÚ·á±¸Á¶¸¦ ¹İÈ¯
+ *  ë™ì  ë©”ëª¨ë¦¬ ì˜ì—­ì„ ê´€ë¦¬í•˜ëŠ” ìë£Œêµ¬ì¡°ë¥¼ ë°˜í™˜
  */
 DYNAMICMEMORY* kGetDynamicMemoryManager( void )
 {

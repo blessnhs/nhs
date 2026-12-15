@@ -3,6 +3,7 @@
 #include "../DynamicMemory.h"
 #include "../Utility.h"
 #include "../Console.h"
+#include "../DebugLog.h"
 
 static usb_audio_device_t gs_audioDevices[USB_AUDIO_MAX_DEVICES];
 static BOOL gs_audioInit = FALSE;
@@ -367,6 +368,9 @@ BOOL USB_Audio_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WOR
     DWORD inFrames = byteLen / inFrameBytes;
     if (inFrames == 0) return FALSE;
 
+    if (audio->retryAfterTick && GetTickCount() < audio->retryAfterTick)
+        return FALSE;
+
     // Limit single synchronous burst to ~250ms so UI never stalls
     DWORD outFrames = (DWORD)(((QWORD)inFrames * outRate) / sampleRate);
     DWORD maxFrames = outRate / 4;
@@ -419,18 +423,32 @@ BOOL USB_Audio_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WOR
         }
     }
 
-    // Stream in 1ms-sized Isochronous OUT transfers
+    // Stream in 1ms-sized Isochronous OUT transfers with timeout/failure abort
     DWORD offset = 0;
+    QWORD startTick = GetTickCount();
     while (offset < totalOutBytes)
     {
         DWORD chunk = totalOutBytes - offset;
         if (chunk > packetBytes) chunk = packetBytes;
-        usb_IsochronousOutTransfer(audio->device, audio->outEndpoint, chunk, outBuf + offset, 1, 1);
+        BOOL ok = usb_IsochronousOutTransfer(audio->device, audio->outEndpoint, chunk, outBuf + offset, 1, 1);
+        QWORD elapsed = GetTickCount() - startTick;
+        if (!ok || elapsed > 350ULL)
+        {
+            audio->failCount++;
+            audio->retryAfterTick = GetTickCount() + 5000ULL;
+            DebugLog_Write("USBAUDIO", "ISOCH_ABORT ok=%d ep=0x%X off=%u/%u dt=%ums fail=%u",
+                           ok ? 1 : 0, (DWORD)audio->outEpAddr, offset, totalOutBytes,
+                           (DWORD)elapsed, audio->failCount);
+            DebugLog_Flush();
+            FreeMemory(outBuf);
+            return FALSE;
+        }
         audio->packetsSent++;
         audio->bytesSent += chunk;
         offset += chunk;
     }
 
+    audio->retryAfterTick = 0;
     FreeMemory(outBuf);
     return TRUE;
 }

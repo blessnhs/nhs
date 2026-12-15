@@ -1121,8 +1121,13 @@ static W32_BOOL WIN32_ABI w32_SetWindowTextA(W32_HWND hwnd, const char* lpText)
             g_strncpy(c->multiText, lpText ? lpText : "", WIN32_EDIT_MAX_BYTES);
         else
             g_strncpy(c->text, lpText ? lpText : "", sizeof(c->text));
-        Win32_DrawWindowControls(pProc, c->parentIdx);
-        UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+        if (c->parentIdx >= 0 && c->parentIdx < WIN32_MAX_WINDOWS &&
+            pProc->windows[c->parentIdx].used &&
+            pProc->windows[c->parentIdx].jgWinId != WINDOW_INVALIDID)
+        {
+            Win32_DrawWindowControls(pProc, c->parentIdx);
+            UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+        }
     }
     else
     {
@@ -1478,19 +1483,28 @@ static W32_LRESULT WIN32_ABI w32_SendMessageA(W32_HWND hwnd, W32_UINT msg,
         if (msg == W32_WM_GETTEXTLENGTH) return w32_GetWindowTextLengthA(hwnd);
         if (c->ctrlType == 4) // LISTBOX
         {
+            BOOL validPar = (c->parentIdx >= 0 && c->parentIdx < WIN32_MAX_WINDOWS &&
+                             pProc->windows[c->parentIdx].used &&
+                             pProc->windows[c->parentIdx].jgWinId != WINDOW_INVALIDID) ? TRUE : FALSE;
             if (msg == W32_LB_ADDSTRING && lParam && c->lbCount < WIN32_MAX_LB_ITEMS)
             {
                 g_strncpy(c->lbItems[c->lbCount], (const char*)lParam, 64);
                 int idx = c->lbCount++;
-                Win32_DrawWindowControls(pProc, c->parentIdx);
-                UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+                if (validPar)
+                {
+                    Win32_DrawWindowControls(pProc, c->parentIdx);
+                    UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+                }
                 return idx;
             }
             if (msg == W32_LB_RESETCONTENT)
             {
                 c->lbCount = 0; c->lbSelected = -1;
-                Win32_DrawWindowControls(pProc, c->parentIdx);
-                UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+                if (validPar)
+                {
+                    Win32_DrawWindowControls(pProc, c->parentIdx);
+                    UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+                }
                 return 0;
             }
             if (msg == W32_LB_GETCURSEL) return c->lbSelected;
@@ -1498,8 +1512,11 @@ static W32_LRESULT WIN32_ABI w32_SendMessageA(W32_HWND hwnd, W32_UINT msg,
             {
                 int idx = (int)wParam;
                 c->lbSelected = (idx >= 0 && idx < c->lbCount) ? idx : -1;
-                Win32_DrawWindowControls(pProc, c->parentIdx);
-                UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+                if (validPar)
+                {
+                    Win32_DrawWindowControls(pProc, c->parentIdx);
+                    UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
+                }
                 return c->lbSelected;
             }
             if (msg == W32_LB_GETCOUNT) return c->lbCount;
@@ -1595,6 +1612,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
             if (ev.qwType == EVENT_WINDOW_CLOSE)
             {
                 outMsg->message = W32_WM_CLOSE;
+                if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
                 return TRUE;
             }
             else if (ev.qwType == EVENT_MOUSE_LBUTTONDOWN || ev.qwType == EVENT_MOUSE_LBUTTONUP ||
@@ -1644,6 +1662,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                                 {
                                     outMsg->message = W32_WM_COMMAND;
                                     outMsg->wParam = (W32_WPARAM)(c->ctrlId & 0xFFFF);
+                                    if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
                                     return TRUE;
                                 }
                             }
@@ -1664,6 +1683,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                                 UpdateScreenByID(pWin->jgWinId);
                                 outMsg->message = W32_WM_COMMAND;
                                 outMsg->wParam = (W32_WPARAM)((1 << 16) | (c->ctrlId & 0xFFFF)); // LBN_SELCHANGE
+                                if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
                                 return TRUE;
                             }
                         }
@@ -1675,6 +1695,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                 else if (ev.qwType == EVENT_MOUSE_RBUTTONDOWN) outMsg->message = W32_WM_RBUTTONDOWN;
                 else if (ev.qwType == EVENT_MOUSE_RBUTTONUP) outMsg->message = W32_WM_RBUTTONUP;
                 else outMsg->message = W32_WM_MOUSEMOVE;
+                if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
                 return TRUE;
             }
             else if (ev.qwType == EVENT_KEY_DOWN || ev.qwType == EVENT_KEY_UP)
@@ -1731,6 +1752,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                     outMsg->message = W32_WM_KEYUP;
                     outMsg->wParam = (W32_WPARAM)vk;
                 }
+                if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
                 return TRUE;
             }
         }
@@ -1757,6 +1779,27 @@ static W32_BOOL WIN32_ABI w32_GetMessageA(W32_MSG* lpMsg, W32_HWND hwnd, W32_UIN
     {
         if (w32_poll_jg_events(pProc, lpMsg, TRUE))
             return (lpMsg->message == W32_WM_QUIT) ? 0 : 1;
+        // If all top-level windows were already created and closed, avoid spinning forever.
+        if (pProc->activeHwnd != NULL)
+        {
+            BOOL hasTopWin = FALSE;
+            int i;
+            for (i = 0; i < WIN32_MAX_WINDOWS; i++)
+            {
+                if (pProc->windows[i].used && !pProc->windows[i].isChild &&
+                    pProc->windows[i].jgWinId != WINDOW_INVALIDID)
+                {
+                    hasTopWin = TRUE;
+                    break;
+                }
+            }
+            if (!hasTopWin)
+            {
+                MemSet(lpMsg, 0, sizeof(W32_MSG));
+                lpMsg->message = W32_WM_QUIT;
+                return 0;
+            }
+        }
         Sleep(4);
     }
 }

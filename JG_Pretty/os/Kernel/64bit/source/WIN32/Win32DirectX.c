@@ -7,6 +7,7 @@
 #include "../Window.h"
 #include "../Graphics.h"
 #include "../Synchronization.h"
+#include "../DebugLog.h"
 
 #define DX_MAX_SURFACES   16
 #define DX_MAX_PALETTES   8
@@ -190,7 +191,12 @@ static void dd_present_surface(W32_DDSURF_IMPL* pSurf)
     if (!pWin || pWin->jgWinId == WINDOW_INVALIDID) return;
 
     WINDOW* pstJgWin = GetWindowWithWindowLock(pWin->jgWinId);
-    if (!pstJgWin || !pstJgWin->pstWindowBuffer) return;
+    if (!pstJgWin) return;
+    if (!pstJgWin->pstWindowBuffer)
+    {
+        Unlock(&pstJgWin->stLock);
+        return;
+    }
 
     int winW = GetRectangleWidth(&pstJgWin->stArea);
     int winH = GetRectangleHeight(&pstJgWin->stArea);
@@ -407,7 +413,7 @@ static W32_HRESULT WIN32_ABI dds_Blt(W32_DDSURF_IMPL* self, W32_RECT* lpDestRect
             {
                 const BYTE* srow = lpSrc->pixels + (QWORD)sy * lpSrc->pitch;
                 BYTE* drow = self->pixels + (QWORD)(dy0 + y) * self->pitch + dx0;
-                if (sw == dw && !useKey)
+                if (sw == dw && !useKey && sx0 >= 0 && sx0 + dw <= lpSrc->width)
                 {
                     MemCpy(drow, srow + sx0, dw);
                 }
@@ -427,7 +433,7 @@ static W32_HRESULT WIN32_ABI dds_Blt(W32_DDSURF_IMPL* self, W32_RECT* lpDestRect
             {
                 const DWORD* srow = (const DWORD*)(lpSrc->pixels + (QWORD)sy * lpSrc->pitch);
                 DWORD* drow = (DWORD*)(self->pixels + (QWORD)(dy0 + y) * self->pitch) + dx0;
-                if (sw == dw && !useKey)
+                if (sw == dw && !useKey && sx0 >= 0 && sx0 + dw <= lpSrc->width)
                 {
                     MemCpy(drow, srow + sx0, dw * 4);
                 }
@@ -665,7 +671,12 @@ static W32_DDSURF_IMPL* dd_alloc_surface(W32_DD_OBJ* pDD, int w, int h, int bpp,
             int pitch = ((w * bytesPerPx) + 3) & ~3;
             QWORD total = (QWORD)pitch * h;
             BYTE* buf = (BYTE*)AllocateMemory(total);
-            if (!buf) return NULL;
+            if (!buf)
+            {
+                DebugLog_Write("WIN32DX", "DD_SURF_OOM w=%d h=%d bpp=%d bytes=%u", w, h, bpp, (DWORD)total);
+                DebugLog_Flush();
+                return NULL;
+            }
             MemSet(buf, 0, (int)total);
             s->lpVtbl = gs_vDDSurfVtbl;
             s->refCount = 1;

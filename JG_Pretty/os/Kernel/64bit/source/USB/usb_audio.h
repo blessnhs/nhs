@@ -79,9 +79,11 @@ typedef struct
     uint8_t         inBitDepth;
     uint32_t        inSampleRate;
 
-    // Telemetry
+    // Telemetry & fault backoff
     uint32_t        packetsSent;
     uint32_t        bytesSent;
+    uint32_t        failCount;
+    QWORD           retryAfterTick;
 } usb_audio_device_t;
 
 void usb_setupAudio(usb_interface_t* interface);

@@ -9,6 +9,7 @@
 #include "AssemblyUtility.h"
 #include "HardDisk.h"
 #include "Mouse.h"
+#include "DebugLog.h"
 
 // 인터럽트 핸들러 자료구조
 static INTERRUPTMANAGER gs_stInterruptManager;
@@ -94,12 +95,15 @@ void ProcessLoadBalancing( int iIRQ )
         return ;
     }
     
-    // 코어의 개수를 구해서 루프를 수행하며 인터럽트 처리 횟수가 가장 작은 코어를 
-    // 선택
-    iMinCountCoreIndex = 0;
-    iCoreCount = GetProcessorCount();
-    for( i = 0 ; i < iCoreCount ; i++ )
+    // 실제로 부팅된 온라인 코어의 APIC ID만 순회하여 인터럽트 처리 횟수가 가장 작은 코어 선택
+    // (비연속 APIC ID 0,2,4,6 환경에서 존재하지 않는 APIC ID 1,3으로 IRQ가 유실되는 것을 방지)
+    iMinCountCoreIndex = ( int ) bAPICID;
+    for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
     {
+        if( IsOnlineAPICID( ( BYTE ) i ) == FALSE )
+        {
+            continue;
+        }
         if( ( gs_stInterruptManager.vvqwCoreInterruptCount[ i ][ iIRQ ] <
                 qwMinCount ) )
         {
@@ -121,61 +125,102 @@ void ProcessLoadBalancing( int iIRQ )
     // 변경
     if( bResetCount == TRUE )
     {
-        for( i = 0 ; i < iCoreCount ; i++ )
+        for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
         {
             gs_stInterruptManager.vvqwCoreInterruptCount[ i ][ iIRQ ] = 0;
         }
     }
 }
 
+static const char* GetExceptionName( int iVectorNumber )
+{
+    static const char* const kNames[ 21 ] = {
+        "DE:DivideError", "DB:Debug", "NMI", "BP:Breakpoint", "OF:Overflow",
+        "BR:BoundRange", "UD:InvalidOpcode", "NM:DeviceNotAvail", "DF:DoubleFault",
+        "CSO:CoprocOverrun", "TS:InvalidTSS", "NP:SegNotPresent", "SS:StackFault",
+        "GP:GeneralProt", "PF:PageFault", "RES15", "MF:FPUError",
+        "AC:AlignCheck", "MC:MachineCheck", "XM:SIMDError", "ETC:Reserved"
+    };
+    if( iVectorNumber >= 0 && iVectorNumber <= 20 )
+        return kNames[ iVectorNumber ];
+    return "UNKNOWN";
+}
+
 /**
  *  공통으로 사용하는 예외 핸들러
  */
-void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode )
+void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFrame )
 {
-    char vcBuffer[ 100 ];
+    char vcBuffer[ 128 ];
     BYTE bAPICID;
     TCB* pstTask;
-    
+    QWORD qwTaskID = TASK_INVALIDID;
+    QWORD qwRIP = 0, qwCS = 0, qwRFLAGS = 0, qwRSP = 0, qwCR2 = 0;
+
+    __asm__ volatile( "mov %%cr2, %0" : "=r"( qwCR2 ) );
+
+    if( pqwFrame != NULL )
+    {
+        BOOL bHasErrCode = ( iVectorNumber == 8 || iVectorNumber == 10 ||
+                             iVectorNumber == 11 || iVectorNumber == 12 ||
+                             iVectorNumber == 13 || iVectorNumber == 14 ||
+                             iVectorNumber == 17 );
+        int idx = bHasErrCode ? 2 : 1;
+        qwRIP    = pqwFrame[ idx + 0 ];
+        qwCS     = pqwFrame[ idx + 1 ];
+        qwRFLAGS = pqwFrame[ idx + 2 ];
+        qwRSP    = pqwFrame[ idx + 3 ];
+    }
+
     // 현재 예외가 발생한 코어를 반환
     bAPICID = GetAPICID();
     // 현재 코어에서 실행 중인 태스크를 반환
     pstTask = GetRunningTask( bAPICID );
-    
+    if( pstTask != NULL )
+        qwTaskID = pstTask->stLink.qwID;
 
-    // 메시지 출력
+    const char* pcName = GetExceptionName( iVectorNumber );
+    char stage[ 96 ], path[ 256 ], sym[ 96 ];
+    DebugLog_GetStage( stage, sizeof( stage ), path, sizeof( path ) );
+    DebugLog_ResolveSymbol( qwRIP, sym, sizeof( sym ) );
+
+    DebugLog_Write( "EXCEPT", "Vec=#%d(%s) Err=0x%Q Core=%u Task=0x%Q RIP=0x%016Q(%s) CS=0x%Q RSP=0x%016Q RFLAGS=0x%Q CR2=0x%016Q",
+                    iVectorNumber, pcName, qwErrorCode, ( DWORD ) bAPICID, qwTaskID,
+                    qwRIP, sym, qwCS, qwRSP, qwRFLAGS, qwCR2 );
+    DebugLog_Write( "EXCEPT", "LastStage='%s' LastPath='%s'", stage, path );
+
+    // UEFI GOP 그래픽 모드에서도 크래시 즉시 육안 확인 가능하도록 화면 상단에 표시
+    DebugLog_DrawCrashOverlay( iVectorNumber, pcName, qwErrorCode,
+                               qwRIP, qwRSP, qwRFLAGS, qwCR2, bAPICID, qwTaskID );
+
+    // 가능하면 USB JGOSDBG.LOG에도 즉시 플러시
+    DebugLog_EmergencyFlushFromException();
+
+    // 텍스트 모드용 레거시 출력도 유지
     PrintStringXY( 0, 0, "====================================================" );
     PrintStringXY( 0, 1, "                 Exception Occur~!!!!               " );
-    // 예외 벡터와 코어 ID, 에러코드를 출력
-    SPrintf( vcBuffer,   "     Vector:%d     Core ID:0x%X     ErrorCode:0x%X  ", 
-            iVectorNumber, bAPICID, qwErrorCode );            
-    PrintStringXY( 0, 2, vcBuffer );    
-    // 태스크 ID를 출력
-    SPrintf( vcBuffer,   "                Task ID:0x%Q", pstTask->stLink.qwID );
+    SPrintf( vcBuffer,   "     Vector:%d(%s) Core:0x%X Err:0x%X",
+            iVectorNumber, pcName, bAPICID, qwErrorCode );
+    PrintStringXY( 0, 2, vcBuffer );
+    SPrintf( vcBuffer,   "     Task:0x%Q RIP:0x%Q CR2:0x%Q", qwTaskID, qwRIP, qwCR2 );
     PrintStringXY( 0, 3, vcBuffer );
     PrintStringXY( 0, 4, "====================================================" );
 
     // 유저 레벨 태스크의 경우는 무한 루프를 수행하지 않고 태스크를 종료시키고 다른
     // 태스크로 전환
-    if( pstTask->qwFlags & TASK_FLAGS_USERLEVEL )
+    if( pstTask != NULL && ( pstTask->qwFlags & TASK_FLAGS_USERLEVEL ) )
     {
-        // 태스크 종료
         EndTask( pstTask->stLink.qwID );
-        
-        // 무한 루프 수행 
-        // EndTask() 함수에서 다른 태스크로 전환하므로 실제로 여기는 수행되지 않음
         while( 1 )
         {
             ;
         }
     }
-    // 커널 레벨인 경우는 무한 루프 수행
     else
     {
-        // 무한 루프 수행
         while( 1 )
         {
-            ;
+            __asm__ volatile( "hlt" );
         }
     }
 }
@@ -266,12 +311,20 @@ void SetTimerBootstrapAPICID(BYTE bAPICID)
     gs_bTimerBootstrapAPICID = bAPICID;
 }
 
-void TimerHandler( int iVectorNumber )
+void TimerHandler( int iVectorNumber, QWORD* pqwFrame )
 {
     char vcBuffer[] = "[INT:  , ]";
     static int g_iTimerInterruptCount = 0;
     int iIRQ;
     BYTE bCurrentAPICID;
+    QWORD qwRIP = 0, qwRFLAGS = 0, qwRSP = 0;
+
+    if( pqwFrame != NULL )
+    {
+        qwRIP    = pqwFrame[ 1 ];
+        qwRFLAGS = pqwFrame[ 3 ];
+        qwRSP    = pqwFrame[ 4 ];
+    }
 
     //=========================================================================
     // 인터럽트가 발생했음을 알리려고 메시지를 출력하는 부분
@@ -303,6 +356,13 @@ void TimerHandler( int iVectorNumber )
 
     // 코어별 실시간 CPU 부하(Idle/Hlt 포함) 집계
     AccountProcessorLoadTick( bCurrentAPICID );
+
+    // 멀티코어 행(Hang) 워치독 및 코어별 최신 RIP/Task 스냅샷 기록
+    {
+        TCB* pstCurTask = GetRunningTask( bCurrentAPICID );
+        QWORD qwCurTaskID = pstCurTask ? pstCurTask->stLink.qwID : TASK_INVALIDID;
+        DebugLog_OnTimerTick( bCurrentAPICID, qwRIP, qwRSP, qwRFLAGS, qwCurTaskID );
+    }
 
     // 태스크가 사용한 프로세서의 시간을 줄임
     DecreaseProcessorTime( bCurrentAPICID );

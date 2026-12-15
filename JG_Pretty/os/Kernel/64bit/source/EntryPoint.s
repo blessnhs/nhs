@@ -24,9 +24,10 @@ START:
     mov gs, ax          ; GS 세그먼트 셀렉터에 설정
 
     ; 스택을 0x600000~0x6FFFFF 영역에 1MB 크기로 생성
+    ; x86-64 SysV ABI: call 직전 RSP가 16바이트 정렬(0x6FFFF0)이어야 Main 진입 시 RSP%16==8이 된다
     mov ss, ax          ; SS 세그먼트 셀렉터에 설정
-    mov rsp, 0x6FFFF8   ; RSP 레지스터의 어드레스를 0x6FFFF8로 설정
-    mov rbp, 0x6FFFF8   ; RBP 레지스터의 어드레스를 0x6FFFF8로 설정
+    mov rsp, 0x6FFFF0   ; RSP 레지스터의 어드레스를 0x6FFFF0으로 설정 (16바이트 정렬)
+    mov rbp, 0x6FFFF0   ; RBP 레지스터의 어드레스를 0x6FFFF0으로 설정
 	
 	; 부트 로더 영역의 Bootstrap Processor 플래그를 확인하여, Bootstrap Processor이면
 	; 바로 Main 함수로 이동

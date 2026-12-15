@@ -11,6 +11,7 @@
 #include "FS/vfs.h"
 #include "USB/xhci.h"
 #include "WIN32/PELoader.h"
+#include "DebugLog.h"
 
 #define FE_WIN_WIDTH         780
 #define FE_WIN_HEIGHT        520
@@ -51,8 +52,8 @@
 #define FE_TREE_X1           6
 #define FE_TREE_X2           224
 #define FE_RIGHT_X1          230
-#define FE_TREE_MAX_NODES    128
-#define FE_TREE_MAX_EXPANDED 64
+#define FE_TREE_MAX_NODES    512
+#define FE_TREE_MAX_EXPANDED 128
 #define FE_TREE_MAX_DEPTH    5
 #define FE_TREE_VISIBLE_ROWS 18
 #define FE_TREE_ROW_H        21
@@ -271,47 +272,41 @@ static void fe_collapse_tree_node( FE_STATE* st, int nodeIdx )
     }
     st->treeCount = dest;
     if( st->treeScroll >= st->treeCount )
-        st->treeScroll = st->treeCount - 1;
-}
-
-static char fe_find_log_drive( FE_STATE* st )
-{
-    char kernelPath[] = "?:/EFI/JGOS/Kernel64.bin";
-    for( int i = 0; i < st->volCount; ++i )
-    {
-        VFS_VOLUME_INFO* vol = &st->volumes[i];
-        if( vol->bus != BLOCKDEV_BUS_USB || vol->fsType != VFS_FS_FAT32 )
-            continue;
-        kernelPath[0] = vol->letter;
-        if( VFS_GetFileSize(kernelPath) > 0 )
-            return vol->letter;
-    }
-    return '?';
+        st->treeScroll = ( st->treeCount > 0 ) ? ( st->treeCount - 1 ) : 0;
+    if( st->treeScroll < 0 )
+        st->treeScroll = 0;
 }
 
 static int fe_list_directory( FE_STATE* st, const char* path, VFS_DIRENTRY* entries )
 {
     SPrintf(st->statusMsg, "Reading %s...", path);
     fe_draw(st);
+
+    DebugLog_SetStage("FE:list_begin", path);
+    DebugLog_Write("FE", "LIST_BEGIN path='%s' volIdx=%d tree=%d exp=%d",
+                   path, st->curVolIdx, st->treeCount, st->expandedCount);
+    // Flush BEFORE VFS_ListDir so if the PC hangs inside disk/FS I/O, the exact path is already on USB!
+    DebugLog_Flush();
+
+    QWORD t0 = GetTickCount();
     int count = VFS_ListDir(path, entries, VFS_MAX_DIR_ENTRIES);
+    QWORD dt = GetTickCount() - t0;
+
+    DWORD usb[12];
+    xhci_read_diagnostics(usb);
+    QWORD dStart = 0, dTotal = 0, dMeta = 0, dUsed = 0;
+    GetDynamicMemoryInformation(&dStart, &dTotal, &dMeta, &dUsed);
+
+    DebugLog_SetStage("FE:list_end", path);
+    DebugLog_Write("FE", "LIST_END path='%s' count=%d dt=%lums usbErr=%u heap=%luKB",
+                   path, count, dt, usb[8], dUsed / 1024);
+    DebugLog_Flush();
+
     if( count >= 0 )
         return count;
 
-    SPrintf(st->statusMsg, "Failed to read %s", path);
+    SPrintf(st->statusMsg, "Failed to read %s (err=%d, USB=%d)", path, count, (int)usb[8]);
     fe_draw(st);
-
-    char drive = fe_find_log_drive(st);
-    if( drive != '?' )
-    {
-        char logPath[] = "?:/FEERROR.TXT";
-        char message[VFS_MAX_PATH + 120];
-        DWORD usb[12];
-        logPath[0] = drive;
-        xhci_read_diagnostics(usb);
-        SPrintf(message, "Tick %Q: directory read failed %s, result %d, USB Err %d\r\n",
-                GetTickCount(), path, count, usb[8]);
-        VFS_WriteFile(logPath, message, strlen(message));
-    }
     return count;
 }
 
@@ -441,10 +436,7 @@ static BOOL fe_refresh_dir( FE_STATE* st )
 
     int cnt = fe_list_directory( st, st->curPath, st->entries );
     if( cnt < 0 )
-    {
-        SPrintf( st->statusMsg, "Failed to read %s", st->curPath );
         return FALSE;
-    }
 
     st->entryCount = cnt;
     fe_sort_entries( st->entries, st->entryCount );
@@ -582,11 +574,31 @@ static void fe_open_movie(FE_STATE* st, const char* path)
 
 static void fe_exe_launch_task(void)
 {
-    BOOL success = Win32_ExecutePEWithError(g_exeLaunch.path, "", FALSE,
-                                          g_exeLaunch.error, sizeof(g_exeLaunch.error));
+    char localPath[VFS_MAX_PATH];
+    char localErr[128];
+    MemSet(localPath, 0, sizeof(localPath));
+    MemSet(localErr, 0, sizeof(localErr));
+
+    LockForSpinLock(&g_exeLaunchLock);
+    MemCpy(localPath, g_exeLaunch.path, sizeof(localPath));
+    localPath[sizeof(localPath) - 1] = '\0';
+    UnlockForSpinLock(&g_exeLaunchLock);
+
+    DebugLog_SetStage("FE_EXE_LAUNCH", localPath);
+    DebugLog_Write("FE", "EXE_START path=%s", localPath);
+    DebugLog_Flush();
+
+    BOOL success = Win32_ExecutePEWithError(localPath, "", FALSE,
+                                            localErr, sizeof(localErr));
+
+    DebugLog_Write("FE", "EXE_DONE ok=%d path=%s err=%s",
+                   success ? 1 : 0, localPath, success ? "ok" : localErr);
+    DebugLog_Flush();
 
     LockForSpinLock(&g_exeLaunchLock);
     g_exeLaunch.success = success;
+    MemCpy(g_exeLaunch.error, localErr, sizeof(g_exeLaunch.error));
+    g_exeLaunch.error[sizeof(g_exeLaunch.error) - 1] = '\0';
     g_exeLaunch.finished = TRUE;
     if( g_exeLaunch.windowID == WINDOW_INVALIDID )
         g_exeLaunch.active = FALSE;
@@ -611,13 +623,21 @@ static void fe_start_exe( FE_STATE* st, const char* path )
     UnlockForSpinLock(&g_exeLaunchLock);
 
     SPrintf(st->statusMsg, "Loading executable %s...", path);
-    if( !CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
-                    (QWORD)fe_exe_launch_task, TASK_LOADBALANCINGID) )
+    TCB* pstLoader = CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_PROCESS, 0, 0,
+                                (QWORD)fe_exe_launch_task, TASK_LOADBALANCINGID);
+    if( !pstLoader )
     {
         LockForSpinLock(&g_exeLaunchLock);
         g_exeLaunch.active = FALSE;
         UnlockForSpinLock(&g_exeLaunchLock);
+        DebugLog_Write("FE", "EXE_TASK_FAIL path=%s", path);
+        DebugLog_Flush();
         SPrintf(st->statusMsg, "Cannot create the executable loader task.");
+    }
+    else
+    {
+        DebugLog_Write("FE", "EXE_QUEUED path=%s task=0x%Q apic=%u",
+                       path, pstLoader->stLink.qwID, (DWORD)pstLoader->bAPICID);
     }
 }
 
@@ -1679,10 +1699,15 @@ void FileExplorerTask( void )
     SPrintf(st->statusMsg, "Loading drives...");
     fe_draw(st);
     ShowWindow(st->qwWindowID, TRUE);
+    DebugLog_Init();
     st->vfsGen = VFS_GetGeneration();
     fe_refresh_volumes( st, FALSE );
     fe_draw( st );
+    DebugLog_Write("FE", "EXPLORER_OPEN vols=%d tree=%d logDrive=%c",
+                   st->volCount, st->treeCount, DebugLog_GetDriveLetter());
+    DebugLog_Flush();
 
+    QWORD lastPeriodicFlush = GetTickCount();
     EVENT stEvent;
     while( 1 )
     {
@@ -1692,9 +1717,17 @@ void FileExplorerTask( void )
             if( !exeLoading && VFS_GetGeneration() != st->vfsGen )
             {
                 st->vfsGen = VFS_GetGeneration();
+                DebugLog_Write("FE", "VFS_GEN_CHANGED gen=%u", st->vfsGen);
                 fe_refresh_volumes( st, FALSE );
                 SPrintf( st->statusMsg, "USB / Storage updated: %d volumes mounted", st->volCount );
                 fe_draw( st );
+                DebugLog_Flush();
+            }
+            else if( !exeLoading && DebugLog_HasPending() &&
+                     GetTickCount() - lastPeriodicFlush >= 2000 )
+            {
+                lastPeriodicFlush = GetTickCount();
+                DebugLog_Flush();
             }
             Sleep( 1 );
             continue;
@@ -1735,6 +1768,8 @@ void FileExplorerTask( void )
 
                 int thumbHeight = st->fileScrollThumb.iY2 - st->fileScrollThumb.iY1 + 1;
                 int travel = FE_FILE_LIST_BOTTOM - FE_FILE_LIST_TOP - thumbHeight;
+                if( travel <= 0 )
+                    break;
                 int pixel = stEvent.stMouseEvent.stPoint.iY - FE_FILE_LIST_TOP - st->fileScrollDragOffset;
                 int limit = st->entryCount - FE_MAX_VISIBLE_ROWS;
                 if( fe_set_file_scroll( st, ( pixel * limit + travel / 2 ) / travel ) )
@@ -1950,6 +1985,8 @@ void FileExplorerTask( void )
                                                IsInRectangle( &st->treeToggleRects[ i ], mx, my ) );
 
                         MemCpy( st->treeFocusPath, node->path, VFS_MAX_PATH );
+                        DebugLog_Write("FE", "TREE_CLICK idx=%d path='%s' toggle=%d exp=%d",
+                                       idx, node->path, clickedToggle ? 1 : 0, node->expanded ? 1 : 0);
                         if( clickedToggle )
                             fe_change_tree_expansion( st, idx, !node->expanded );
                         else
@@ -1958,6 +1995,7 @@ void FileExplorerTask( void )
                             BOOL canToggle = ( node->isDrive || node->hasChildren );
                             fe_navigate_to_tree_node( st, idx, canToggle );
                         }
+                        DebugLog_Flush();
                         needRedraw = TRUE;
                         break;
                     }

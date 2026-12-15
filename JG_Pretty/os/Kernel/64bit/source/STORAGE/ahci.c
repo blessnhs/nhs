@@ -7,6 +7,7 @@
 #include "../usb/devicemanager.h"
 #include "../dynamicmemory.h"
 #include "../Utility.h"
+#include "../DebugLog.h"
 
 static inline void sysOutLong( unsigned short port, uint32_t val ){
     __asm__ volatile( "outl %0, %1"
@@ -157,6 +158,8 @@ BOOL port_rebase(HBA_PORT *port, int portno)
 		memset((void*)qwCT, 0, 256);
 	}
 
+	port->serr = (uint32_t)-1;
+	port->is = (uint32_t)-1;
 	port->cmd |= HBA_PxCMD_FRE;
 	port->cmd |= HBA_PxCMD_ST;
 	return TRUE;
@@ -181,26 +184,59 @@ static BOOL stop_cmd(HBA_PORT *port)
 	return wait_command_clear(port, HBA_PxCMD_FR);
 }
 
+static BOOL ahci_recover_port(HBA_PORT *port)
+{
+	DWORD oldCmd = port->cmd, oldTfd = port->tfd, oldIs = port->is;
+	DWORD oldSerr = port->serr, oldCi = port->ci, oldSact = port->sact;
+
+	// AHCI 1.3.1 section 6.2.2.1: clear PxCMD.ST, wait for PxCMD.CR == 0,
+	// clear error/interrupt status, then restart PxCMD.ST.
+	port->cmd &= ~HBA_PxCMD_ST;
+	if (!wait_command_clear(port, HBA_PxCMD_CR))
+	{
+		DebugLog_Write("AHCI", "RECOVER_FAIL CR_STUCK cmd=0x%X tfd=0x%X is=0x%X serr=0x%X ci=0x%X sact=0x%X",
+		               oldCmd, oldTfd, oldIs, oldSerr, oldCi, oldSact);
+		return FALSE;
+	}
+
+	port->serr = (uint32_t)-1;
+	port->is = (uint32_t)-1;
+
+	QWORD start = GetTickCount();
+	unsigned fallback = 0;
+	while ((port->tfd & (ATA_DEV_BUSY | ATA_DEV_DRQ)) && fallback < 200000)
+	{
+		if (GetTickCount() - start >= 500)
+			break;
+		__asm__ volatile("pause");
+		fallback++;
+	}
+
+	port->cmd |= HBA_PxCMD_ST;
+	DebugLog_Write("AHCI", "RECOVER_OK old(is=0x%X tfd=0x%X serr=0x%X ci=0x%X) new(tfd=0x%X ci=0x%X)",
+	               oldIs, oldTfd, oldSerr, oldCi, port->tfd, port->ci);
+	return TRUE;
+}
+
 // Find a free command list slot
 int find_cmdslot(HBA_PORT *port)
 {
     DWORD slots = (port->sact | port->ci);
-    int num_of_slots= (gabar->cap & 0x0f00)>>8 ; // Bit 8-12
+    int num_of_slots = gabar ? (int)(((gabar->cap >> 8) & 0x1F) + 1) : 32;
+    if (num_of_slots < 1) num_of_slots = 1;
+    if (num_of_slots > 32) num_of_slots = 32;
 
     int i;
-    for (i=0; i<num_of_slots; i++)
+    for (i = 0; i < num_of_slots; i++)
     {
-
-       if ((slots&1) == 0)
-       {
+        if ((slots & 1) == 0)
+        {
             return i;
-       }
-
-       slots >>= 1;
+        }
+        slots >>= 1;
     }
 
     return -1;
-
 }
 
 #define ATA_IDENT_MAX_LBA_EXT 200
@@ -321,6 +357,12 @@ BOOL ahci_readSectors(int idx, QWORD lba, DWORD count, void* buf)
 {
 	if (idx < 0 || idx >= g_ahciDriveCount || !buf || count == 0)
 		return FALSE;
+	QWORD total = g_ahciDrives[idx].totalSectors;
+	if (total > 0 && (lba >= total || (QWORD)count > total - lba))
+	{
+		DebugLog_Write("AHCI", "READ_OOB idx=%d lba=%lu cnt=%u total=%lu", idx, lba, count, total);
+		return FALSE;
+	}
 	HBA_PORT *port = g_ahciDrives[idx].port;
 	gabar = g_ahciDrives[idx].abar;
 
@@ -343,6 +385,12 @@ BOOL ahci_writeSectors(int idx, QWORD lba, DWORD count, const void* buf)
 {
 	if (idx < 0 || idx >= g_ahciDriveCount || !buf || count == 0)
 		return FALSE;
+	QWORD total = g_ahciDrives[idx].totalSectors;
+	if (total > 0 && (lba >= total || (QWORD)count > total - lba))
+	{
+		DebugLog_Write("AHCI", "WRITE_OOB idx=%d lba=%lu cnt=%u total=%lu", idx, lba, count, total);
+		return FALSE;
+	}
 	HBA_PORT *port = g_ahciDrives[idx].port;
 	gabar = g_ahciDrives[idx].abar;
 
@@ -363,16 +411,66 @@ BOOL ahci_writeSectors(int idx, QWORD lba, DWORD count, const void* buf)
 
 bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
 {
-	port->is = (uint32_t) -1;		// Clear pending interrupt bits
-	int spin = 0; // Spin lock timeout counter
+	if (!port || !buf || count == 0 || count > 8 * 16)
+		return false;
+
+	// If a previous command left error status set, recover the port first.
+	if (port->is & HBA_PxIS_ERR_MASK)
+		ahci_recover_port(port);
+
+	// Wait until the port is no longer busy before issuing a new command
+	{
+		QWORD start = GetTickCount();
+		unsigned spin = 0;
+		while (port->tfd & (ATA_DEV_BUSY | ATA_DEV_DRQ))
+		{
+			if (GetTickCount() - start >= 5000 || spin >= 2000000)
+			{
+				DebugLog_Write("AHCI", "READ_BUSY_TIMEOUT lba=%lu cnt=%lu tfd=0x%X is=0x%X ci=0x%X",
+				               startl, count, port->tfd, port->is, port->ci);
+				ahci_recover_port(port);
+				if (port->tfd & (ATA_DEV_BUSY | ATA_DEV_DRQ))
+				{
+					Printf("Port is hung\n");
+					return false;
+				}
+				break;
+			}
+			if (spin > 4000)
+				Schedule();
+			else
+				__asm__ volatile("pause");
+			spin++;
+		}
+	}
+
+	port->serr = (uint32_t)-1;
+	port->is = (uint32_t)-1;		// Clear pending interrupt bits
 	int slot = find_cmdslot(port);
 	if (slot == -1)
+	{
+		ahci_recover_port(port);
+		slot = find_cmdslot(port);
+		if (slot == -1)
+			return false;
+	}
+
+	// Driver-owned DMA bounce buffer prevents DMA-after-free if a read times out.
+	BYTE *dmaBuffer = (BYTE*)AllocateMemory(count * 512);
+	if (!dmaBuffer)
 		return false;
 
 	HBA_CMD_HEADER *cmdheader = (HBA_CMD_HEADER*)(((QWORD)port->clbu << 32) | port->clb);
 	cmdheader += slot;
 	cmdheader->cfl = sizeof(FIS_REG_H2D)/sizeof(uint32_t);	// Command FIS size
+	cmdheader->a = 0;
 	cmdheader->w = 0;		// Read from device
+	cmdheader->p = 0;
+	cmdheader->r = 0;
+	cmdheader->b = 0;
+	cmdheader->c = 0;
+	cmdheader->pmp = 0;
+	cmdheader->prdbc = 0;
 	cmdheader->prdtl = (uint16_t)((count-1)>>4) + 1;	// PRDT entries count
 
 	HBA_CMD_TBL *cmdtbl = (HBA_CMD_TBL*)(((QWORD)cmdheader->ctbau << 32) | cmdheader->ctba);
@@ -380,7 +478,7 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
  		(cmdheader->prdtl-1)*sizeof(HBA_PRDT_ENTRY));
 
 	QWORD qwRemain = count;
-	QWORD qwBufAddr = (QWORD)buf;
+	QWORD qwBufAddr = (QWORD)dmaBuffer;
 	int i=0;
 	// 8K bytes (16 sectors) per PRDT
 	for (i=0; i<cmdheader->prdtl-1; i++)
@@ -388,7 +486,7 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
 		cmdtbl->prdt_entry[i].dba = (DWORD)(qwBufAddr & 0xFFFFFFFFULL);
 		cmdtbl->prdt_entry[i].dbau = (DWORD)(qwBufAddr >> 32);
 		cmdtbl->prdt_entry[i].dbc = 8*1024-1;	// 8K bytes (0-based)
-		cmdtbl->prdt_entry[i].i = 1;
+		cmdtbl->prdt_entry[i].i = 0;
 		qwBufAddr += 8*1024;	// 8K bytes
 		qwRemain -= 16;	// 16 sectors
 	}
@@ -396,7 +494,7 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
 	cmdtbl->prdt_entry[i].dba = (DWORD)(qwBufAddr & 0xFFFFFFFFULL);
 	cmdtbl->prdt_entry[i].dbau = (DWORD)(qwBufAddr >> 32);
 	cmdtbl->prdt_entry[i].dbc = (DWORD)((qwRemain<<9)-1);	// 512 bytes per sector
-	cmdtbl->prdt_entry[i].i = 1;
+	cmdtbl->prdt_entry[i].i = 0;
 
 	// Setup command
 	FIS_REG_H2D *cmdfis = (FIS_REG_H2D*)(&cmdtbl->cfis);
@@ -417,40 +515,63 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
 	cmdfis->countl = count & 0xFF;
 	cmdfis->counth = (count >> 8) & 0xFF;
 
-	// The below loop waits until the port is no longer busy before issuing a new command
-	while ((port->tfd & (ATA_DEV_BUSY | ATA_DEV_DRQ)) && spin < 1000000)
-	{
-		spin++;
-	}
-	if (spin == 1000000)
-	{
-		Printf("Port is hung\n");
-		return FALSE;
-	}
+	DWORD commandBit = 1U << slot;
+	__asm__ volatile("mfence" ::: "memory");
+	port->ci = commandBit;	// Issue command
 
-	port->ci = 1<<slot;	// Issue command
-
-	// Wait for completion
-	while (1)
+	// Wait for completion with fast-spin then tick-based timeout
+	QWORD start = GetTickCount();
+	unsigned loops = 0;
+	bool ok = true;
+	while ((port->ci & commandBit) != 0)
 	{
-		// In some longer duration reads, it may be helpful to spin on the DPS bit
-		// in the PxIS port field as well (1 << 5)
-		if ((port->ci & (1<<slot)) == 0)
-			break;
-		if (port->is & HBA_PxIS_TFES)	// Task file error
+		if (port->is & HBA_PxIS_ERR_MASK)
 		{
+			DebugLog_Write("AHCI", "READ_ERR lba=%lu cnt=%lu slot=%d is=0x%X tfd=0x%X serr=0x%X ci=0x%X",
+			               startl, count, slot, port->is, port->tfd, port->serr, port->ci);
 			Printf("Read disk error\n");
-			return FALSE;
+			ok = false;
+			break;
 		}
+		if (GetTickCount() - start >= 5000 || loops >= 20000000)
+		{
+			DebugLog_Write("AHCI", "READ_TIMEOUT lba=%lu cnt=%lu slot=%d dt=%lums is=0x%X tfd=0x%X serr=0x%X ci=0x%X",
+			               startl, count, slot, GetTickCount() - start, port->is, port->tfd, port->serr, port->ci);
+			Printf("AHCI read timeout at sector %Q\n", startl);
+			ok = false;
+			break;
+		}
+		if (loops > 4000)
+			Schedule();
+		else
+			__asm__ volatile("pause");
+		loops++;
 	}
 
-	// Check again
-	if (port->is & HBA_PxIS_TFES)
+	if (ok && (port->is & HBA_PxIS_ERR_MASK))
 	{
+		DebugLog_Write("AHCI", "READ_POST_ERR lba=%lu cnt=%lu is=0x%X tfd=0x%X serr=0x%X",
+		               startl, count, port->is, port->tfd, port->serr);
 		Printf("Read disk error\n");
-		return FALSE;
+		ok = false;
 	}
 
+	QWORD elapsed = GetTickCount() - start;
+	if (ok && elapsed >= 500)
+	{
+		DebugLog_Write("AHCI", "READ_SLOW lba=%lu cnt=%lu dt=%lums", startl, count, elapsed);
+	}
+
+	if (!ok)
+	{
+		bool recovered = ahci_recover_port(port);
+		if (recovered && (port->ci & commandBit) == 0)
+			FreeMemory(dmaBuffer);
+		return false;
+	}
+
+	MemCpy(buf, dmaBuffer, (int)(count * 512));
+	FreeMemory(dmaBuffer);
 	return true;
 }
 
@@ -544,20 +665,26 @@ number of words specified in the PRD table, ignoring any additional padding.**/
         cmdfis->counth = (count>>8) & 0xff;
 
         DWORD commandBit = 1U << slot;
+        __asm__ volatile("mfence" ::: "memory");
         port->ci = commandBit;
         start = GetTickCount();
         while (port->ci & commandBit)
         {
-            if ((port->is & HBA_PxIS_TFES) || GetTickCount() - start >= 5000)
+            if ((port->is & HBA_PxIS_ERR_MASK) || GetTickCount() - start >= 5000)
             {
-                // Leave the in-flight buffer intact. A busy port rejects new writes.
+                DebugLog_Write("AHCI", "WRITE_ERR_OR_TIMEOUT lba=%lu cnt=%lu dt=%lums is=0x%X tfd=0x%X serr=0x%X ci=0x%X",
+                               startl, count, GetTickCount() - start, port->is, port->tfd, port->serr, port->ci);
                 Printf("AHCI write did not complete at sector %Q\n", startl);
+                if (ahci_recover_port(port) && (port->ci & commandBit) == 0)
+                    FreeMemory(dmaBuffer);
                 return 0;
             }
             Sleep(1);
         }
 
-        int ok = (port->is & HBA_PxIS_TFES) == 0;
+        int ok = (port->is & HBA_PxIS_ERR_MASK) == 0;
+        if (!ok)
+            ahci_recover_port(port);
         FreeMemory(dmaBuffer);
         return ok;
 }

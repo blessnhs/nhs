@@ -249,4 +249,8 @@ void Win32_PostQueueMsg(WIN32_PROCESS* pProc, const W32_MSG* msg);
 BOOL Win32_PopQueueMsg(WIN32_PROCESS* pProc, W32_MSG* outMsg);
 BOOL Win32_PeekQueueMsg(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemove);
 
+// Lock-free diagnostic helpers (safe from ISR / exception / watchdog)
+BOOL Win32_ResolveAddress(QWORD addr, char* out, int outCap);
+void Win32_FormatActiveApps(char* out, int outCap);
+
 #endif /* __WIN32_PELOADER_H__ */

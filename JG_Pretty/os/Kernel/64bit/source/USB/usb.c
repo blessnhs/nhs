@@ -515,7 +515,8 @@ void usb_clearFeatureHALT(usb_device_t* device, usb_endpoint_t* endpoint)
     textColor(TEXT);
   #endif
 
-    usb_controlSet(device, 0x02, CLEAR_FEATURE, 0, 0, endpoint->address);
+    uint16_t epAddr = (uint16_t)(endpoint->address | ((endpoint->dir == EP_IN) ? 0x80U : 0U));
+    usb_controlSet(device, 0x02, CLEAR_FEATURE, 0, 0, epAddr);
 
   #ifdef _USB_DIAGNOSIS_
     Printf("\nclear HALT at dev: %X endpoint: %u", device, endpoint);
@@ -1042,7 +1043,7 @@ void usb_printDeviceList(void)
 	USB_Video_PrintInfo();
 }
 
-void usb_IsochronousInTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, void* buffer, uint16_t times, uint16_t numChains)
+bool usb_IsochronousInTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, void* buffer, uint16_t times, uint16_t numChains)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_CYAN);
@@ -1057,10 +1058,12 @@ void usb_IsochronousInTransfer(usb_device_t* device, usb_endpoint_t* epIsochrono
     usb_inTransaction(&transfer, false, buffer, length);
     usb_scheduleTransfer(&transfer);
     usb_waitForTransfer(&transfer);
+    bool ok = transfer.success;
     usb_destructTransfer(&transfer);
+    return ok;
 }
 
-void usb_IsochronousOutTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, const void* buffer, uint16_t times, uint16_t numChains)
+bool usb_IsochronousOutTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, const void* buffer, uint16_t times, uint16_t numChains)
 {
     usb_transfer_t transfer;
     uint32_t numberITD = ((uint32_t)times << 16) | numChains;
@@ -1069,7 +1072,9 @@ void usb_IsochronousOutTransfer(usb_device_t* device, usb_endpoint_t* epIsochron
     usb_outTransaction(&transfer, false, buffer, length);
     usb_scheduleTransfer(&transfer);
     usb_waitForTransfer(&transfer);
+    bool ok = transfer.success;
     usb_destructTransfer(&transfer);
+    return ok;
 }
 
 uintptr_t  paging_getPhysAddr(void* address)

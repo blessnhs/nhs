@@ -12,10 +12,12 @@
 #include "../MultiProcessor.h"
 #include "../Keyboard.h"
 #include "../FS/vfs.h"
+#include "../DebugLog.h"
 
 static WIN32_PROCESS* gs_apWin32Procs[WIN32_MAX_PROCS];
 static BOOL           gs_bWin32Inited = FALSE;
 static MUTEX          gs_stWin32LaunchMutex;
+static SPINLOCK       gs_stWin32ProcLock;
 static WIN32_PROCESS* volatile gs_pPendingLaunch = NULL;
 
 static int w32_tolower(int c)
@@ -41,6 +43,7 @@ void Win32_InitSubsystem(void)
         return;
     MemSet(gs_apWin32Procs, 0, sizeof(gs_apWin32Procs));
     InitializeMutex(&gs_stWin32LaunchMutex);
+    InitializeSpinLock(&gs_stWin32ProcLock);
     gs_pPendingLaunch = NULL;
     gs_bWin32Inited = TRUE;
 }
@@ -55,25 +58,36 @@ BOOL Win32_IsExeFileName(const char* szName)
 
 WIN32_PROCESS* Win32_GetCurrentProcess(void)
 {
-    // Keep CPU selection and the running-task lookup on the same core.
-    BOOL interruptFlag = SetInterruptFlag(FALSE);
+    if (!gs_bWin32Inited) return NULL;
+    // Keep CPU selection and process table lookup atomic so cleanup cannot UAF pProc.
+    LockForSpinLock(&gs_stWin32ProcLock);
     TCB* pTask = GetRunningTask(GetAPICID());
     QWORD tid = pTask ? pTask->stLink.qwID : TASK_INVALIDID;
-    SetInterruptFlag(interruptFlag);
-    if (tid == TASK_INVALIDID) return NULL;
+    if (tid == TASK_INVALIDID)
+    {
+        UnlockForSpinLock(&gs_stWin32ProcLock);
+        return NULL;
+    }
     int i, t;
     for (i = 0; i < WIN32_MAX_PROCS; i++)
     {
         WIN32_PROCESS* p = gs_apWin32Procs[i];
         if (!p || !p->used) continue;
         if (p->qwTaskID == tid)
+        {
+            UnlockForSpinLock(&gs_stWin32ProcLock);
             return p;
+        }
         for (t = 0; t < WIN32_MAX_THREADS; t++)
         {
             if (p->threads[t].used && !p->threads[t].exited && p->threads[t].qwTaskID == tid)
+            {
+                UnlockForSpinLock(&gs_stWin32ProcLock);
                 return p;
+            }
         }
     }
+    UnlockForSpinLock(&gs_stWin32ProcLock);
     return NULL;
 }
 
@@ -606,9 +620,12 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
     if (!pProc) return;
     int i;
 
-    // [FIX] 리소스를 해제하기 전에 먼저 전역 목록에서 제거한다. 다른 앱의 API 호출이
-    // Win32_GetCurrentProcess()로 해제 중/해제된 pProc을 집어가는 구간을 줄인다.
+    DebugLog_Write("WIN32", "CLEANUP_BEGIN exe='%s' exit=%u task=0x%Q",
+                   pProc->exePath, pProc->dwExitCode, pProc->qwTaskID);
+
+    // [FIX] 리소스를 해제하기 전에 먼저 전역 목록에서 원자적으로 제거한다.
     Lock(&gs_stWin32LaunchMutex);
+    LockForSpinLock(&gs_stWin32ProcLock);
     for (i = 0; i < WIN32_MAX_PROCS; i++)
     {
         if (gs_apWin32Procs[i] == pProc)
@@ -617,17 +634,16 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
             break;
         }
     }
+    UnlockForSpinLock(&gs_stWin32ProcLock);
     Unlock(&gs_stWin32LaunchMutex);
 
     // [FIX] 리소스를 해제하기 '전에' 이 프로세스의 다른 태스크를 모두 종료하고, 실제로 CPU에서
     // 내려올 때까지 기다린다.
-    //  - 기존: 파일/윈도우/이미지를 먼저 해제한 뒤 스레드를 EndTask. 대상 스레드가 다른 코어에서
-    //    실행 중이면 EndTask는 플래그만 세우고 반환하므로, 스레드가 해제된 이미지 코드와 pProc을
-    //    계속 실행/참조했다(UAF).
-    //  - 기존: ExitProcess가 자식 스레드에서 호출되면 자기 자신에게 EndTask를 걸어 그 자리에서
-    //    전환되어 정리가 중단되고, 메인 스레드(pProc->qwTaskID)는 아예 종료되지 않았다.
     {
-        QWORD selfTid = GetRunningTask(GetAPICID())->stLink.qwID;
+        BOOL bPrevInt = SetInterruptFlag(FALSE);
+        TCB* selfTask = GetRunningTask(GetAPICID());
+        QWORD selfTid = selfTask ? selfTask->stLink.qwID : 0;
+        SetInterruptFlag(bPrevInt);
 
         for (i = 0; i < WIN32_MAX_THREADS; i++)
         {
@@ -774,11 +790,21 @@ static void Win32_WaitConsoleWindowClose(WIN32_PROCESS* pProc)
 
 static void Win32_TaskTrampoline(void)
 {
-    WIN32_PROCESS* pProc = gs_pPendingLaunch;
+    WIN32_PROCESS* pProc = __atomic_load_n(&gs_pPendingLaunch, __ATOMIC_ACQUIRE);
     if (!pProc) { ExitTask(); return; }
 
-    pProc->qwTaskID = GetRunningTask(GetAPICID())->stLink.qwID;
-    gs_pPendingLaunch = NULL;
+    {
+        BOOL bPrevInt = SetInterruptFlag(FALSE);
+        TCB* selfTask = GetRunningTask(GetAPICID());
+        pProc->qwTaskID = selfTask ? selfTask->stLink.qwID : 0;
+        SetInterruptFlag(bPrevInt);
+    }
+    __atomic_store_n(&gs_pPendingLaunch, NULL, __ATOMIC_RELEASE);
+
+    DebugLog_SetStage("WIN32:run", pProc->exePath);
+    DebugLog_Write("WIN32", "ENTER exe='%s' task=0x%Q pe32=%d base=0x%Q entry=0x%Q",
+                   pProc->exePath, pProc->qwTaskID, pProc->isPE32 ? 1 : 0,
+                   (QWORD)pProc->imageBase, (QWORD)pProc->entryPoint);
 
     if (pProc->guiConsoleMode && pProc->subsystem == IMAGE_SUBSYSTEM_WINDOWS_CUI)
         Win32_EnsureConsoleWindow(pProc);
@@ -788,6 +814,8 @@ static void Win32_TaskTrampoline(void)
         : CallPEEntryPointMSABI(pProc->entryPoint, pProc->imageBase, pProc->cmdLine);
     pProc->dwExitCode = ret;
     pProc->bExited = TRUE;
+
+    DebugLog_Write("WIN32", "RETURN exe='%s' exit=%u", pProc->exePath, ret);
 
     if (pProc->guiConsoleMode && pProc->conWinId != WINDOW_INVALIDID && pProc->conWinId != 0)
         Win32_WaitConsoleWindowClose(pProc);
@@ -814,6 +842,10 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
     pe_copy_text(error, errorSize, "");
     Win32_InitSubsystem();
     if (!szVfsPath || !szVfsPath[0]) return pe_launch_error(error, errorSize, bSyncShell, "No executable path");
+
+    DebugLog_SetStage("WIN32:load", szVfsPath);
+    DebugLog_Write("WIN32", "LAUNCH_BEGIN path='%s' sync=%d", szVfsPath, bSyncShell ? 1 : 0);
+    DebugLog_Flush();
 
     const QWORD MAX_PE_FILE_SIZE = 4ULL * 1024 * 1024;
     BYTE* pbFile = (BYTE*)AllocateMemory(MAX_PE_FILE_SIZE);
@@ -902,32 +934,54 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
     const char* baseName = (lastSlash >= 0) ? (pProc->exePath + lastSlash + 1) : pProc->exePath;
     SPrintf(pProc->conTitle, "Win32 Console - %s", baseName);
 
-    // [FIX] 슬롯 검색/등록을 런치 뮤텍스 안에서 수행 (동시 실행 시 같은 슬롯 덮어쓰기 방지)
+    // [FIX] 슬롯 검색/등록을 런치 뮤텍스 + 스핀락 안에서 수행 (동시 실행/조회 경합 방지)
     int slot = -1, i;
     Lock(&gs_stWin32LaunchMutex);
+    LockForSpinLock(&gs_stWin32ProcLock);
     for (i = 0; i < WIN32_MAX_PROCS; i++)
     {
         if (gs_apWin32Procs[i] == NULL) { gs_apWin32Procs[i] = pProc; slot = i; break; }
     }
+    UnlockForSpinLock(&gs_stWin32ProcLock);
     if (slot < 0)
     {
         Unlock(&gs_stWin32LaunchMutex);
+        DebugLog_Write("WIN32", "LAUNCH_FAIL_MAXPROCS path='%s'", szVfsPath);
         Win32_CleanupProcess(pProc);
         return pe_launch_error(error, errorSize, bSyncShell, "Too many concurrent Win32 processes");
     }
 
-    gs_pPendingLaunch = pProc;
-    TCB* pTask = CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
+    __atomic_store_n(&gs_pPendingLaunch, pProc, __ATOMIC_RELEASE);
+    // Win32 앱은 독립 프로세스(TASK_FLAGS_PROCESS)로 생성해 파일 탐색기를 닫아도
+    // 실행 중인 Win32 앱이 뮤텍스를 쥔 채 강제 종료되지 않도록 보호한다.
+    TCB* pTask = CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_PROCESS, 0, 0,
                             (QWORD)Win32_TaskTrampoline, TASK_LOADBALANCINGID);
     if (!pTask)
     {
-        gs_pPendingLaunch = NULL;
+        __atomic_store_n(&gs_pPendingLaunch, NULL, __ATOMIC_RELEASE);
         Unlock(&gs_stWin32LaunchMutex);
+        DebugLog_Write("WIN32", "LAUNCH_FAIL_CREATETASK path='%s'", szVfsPath);
         Win32_CleanupProcess(pProc);
         return pe_launch_error(error, errorSize, bSyncShell, "Cannot create Win32 task");
     }
-    while (gs_pPendingLaunch != NULL) Sleep(2);
+    {
+        QWORD waitStart = GetTickCount();
+        while (__atomic_load_n(&gs_pPendingLaunch, __ATOMIC_ACQUIRE) != NULL)
+        {
+            if (GetTickCount() - waitStart >= 5000)
+            {
+                DebugLog_Write("WIN32", "LAUNCH_HANDSHAKE_TIMEOUT path='%s' task=0x%Q",
+                               szVfsPath, pTask->stLink.qwID);
+                __atomic_store_n(&gs_pPendingLaunch, NULL, __ATOMIC_RELEASE);
+                break;
+            }
+            Sleep(2);
+        }
+    }
     Unlock(&gs_stWin32LaunchMutex);
+    DebugLog_Write("WIN32", "LAUNCH_OK path='%s' slot=%d pe32=%d subsys=%u",
+                   szVfsPath, slot, pProc->isPE32 ? 1 : 0, (DWORD)subsystem);
+    DebugLog_Flush();
 
     if (bSyncShell && subsystem == IMAGE_SUBSYSTEM_WINDOWS_CUI)
     {
@@ -935,4 +989,93 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
             Sleep(5);
     }
     return TRUE;
+}
+
+static const char* win32_path_basename(const char* path)
+{
+    if (!path) return "";
+    const char* base = path;
+    const char* p = path;
+    while (*p)
+    {
+        if (*p == '/' || *p == '\\')
+            base = p + 1;
+        p++;
+    }
+    return base;
+}
+
+BOOL Win32_ResolveAddress(QWORD addr, char* out, int outCap)
+{
+    if (!out || outCap < 8 || !gs_bWin32Inited || addr == 0)
+        return FALSE;
+
+    int i, d;
+    for (i = 0; i < WIN32_MAX_PROCS; i++)
+    {
+        WIN32_PROCESS* p = gs_apWin32Procs[i];
+        if (!p || !p->used)
+            continue;
+        QWORD base = (QWORD)p->imageBase;
+        if (base && p->imageSize > 0 && addr >= base && addr < base + (QWORD)p->imageSize)
+        {
+            char tmp[96];
+            SPrintf(tmp, "%s+0x%X", win32_path_basename(p->exePath), (DWORD)(addr - base));
+            int len = (int)strlen(tmp);
+            if (len >= outCap) len = outCap - 1;
+            MemCpy(out, tmp, len);
+            out[len] = '\0';
+            return TRUE;
+        }
+        for (d = 0; d < WIN32_MAX_DLLS; d++)
+        {
+            if (!p->dlls[d].used || !p->dlls[d].imageBase || p->dlls[d].imageSize == 0)
+                continue;
+            QWORD dbase = (QWORD)p->dlls[d].imageBase;
+            if (addr >= dbase && addr < dbase + (QWORD)p->dlls[d].imageSize)
+            {
+                char tmp[96];
+                SPrintf(tmp, "%s+0x%X", p->dlls[d].name, (DWORD)(addr - dbase));
+                int len = (int)strlen(tmp);
+                if (len >= outCap) len = outCap - 1;
+                MemCpy(out, tmp, len);
+                out[len] = '\0';
+                return TRUE;
+            }
+        }
+    }
+    return FALSE;
+}
+
+void Win32_FormatActiveApps(char* out, int outCap)
+{
+    if (!out || outCap < 8)
+        return;
+    out[0] = '\0';
+    if (!gs_bWin32Inited)
+    {
+        MemCpy(out, "none", 5);
+        return;
+    }
+
+    int pos = 0;
+    int count = 0;
+    int i;
+    for (i = 0; i < WIN32_MAX_PROCS; i++)
+    {
+        WIN32_PROCESS* p = gs_apWin32Procs[i];
+        if (!p || !p->used || p->bExited)
+            continue;
+        char item[80];
+        int ilen = SPrintf(item, "%s%s(0x%Q)", count ? ", " : "",
+                           win32_path_basename(p->exePath), p->qwTaskID);
+        if (pos + ilen >= outCap - 1)
+            break;
+        MemCpy(out + pos, item, ilen);
+        pos += ilen;
+        out[pos] = '\0';
+        count++;
+    }
+    if (count == 0)
+        MemCpy(out, "none", 5);
 }

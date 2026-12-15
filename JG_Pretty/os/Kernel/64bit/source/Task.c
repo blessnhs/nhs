@@ -143,31 +143,40 @@ TCB* CreateTask( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize,
         return NULL;
     }
 
-    // 임계 영역 시작
-    LockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
-    
-    // 현재 프로세스 또는 스레드가 속한 프로세스를 검색
-    pstProcess = GetProcessByThread( GetRunningTask( bCurrentAPICID ) );
+    // 현재 실행 중인 태스크가 속한 프로세스 정보를 안전하게 조회
+    {
+        BOOL bPrevInt = SetInterruptFlag( FALSE );
+        bCurrentAPICID = GetAPICID();
+        pstProcess = GetProcessByThread( GetRunningTask( bCurrentAPICID ) );
+        SetInterruptFlag( bPrevInt );
+    }
     // 만약 프로세스가 없다면 아무런 작업도 하지 않음
     if( pstProcess == NULL )
     {
         FreeMemoryTCB( pstTask->stLink.qwID );
         FreeMemory( pvStackAddress );
-        // 임계 영역 끝
-        UnlockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
         return NULL;
     }
 
-    // 스레드를 생성하는 경우라면 내가 속한 프로세스의 자식 스레드 리스트에 연결함
+    // 스레드의 ID를 태스크 ID와 동일하게 설정
+    pstTask->stThreadLink.qwID = pstTask->stLink.qwID;
+
+    // 스레드를 생성하는 경우라면 부모 프로세스가 속한 스케줄러 스핀락(IdleTask와 동일 락)으로
+    // stChildThreadList를 보호하며 연결한다 (멀티코어 리스트 손상 방지)
     if( qwFlags & TASK_FLAGS_THREAD )
     {
-        // 현재 스레드의 프로세스를 찾아서 생성할 스레드에 프로세스 정보를 상속
+        BYTE bProcessAPICID = 0;
+        if( FindSchedulerOfTaskAndLock( pstProcess->stLink.qwID, &bProcessAPICID ) == FALSE )
+        {
+            FreeMemoryTCB( pstTask->stLink.qwID );
+            FreeMemory( pvStackAddress );
+            return NULL;
+        }
         pstTask->qwParentProcessID = pstProcess->stLink.qwID;
         pstTask->pvMemoryAddress = pstProcess->pvMemoryAddress;
         pstTask->qwMemorySize = pstProcess->qwMemorySize;
-        
-        // 부모 프로세스의 자식 스레드 리스트에 추가
         AddListToTail( &( pstProcess->stChildThreadList ), &( pstTask->stThreadLink ) );
+        UnlockForSpinLock( &( gs_vstScheduler[ bProcessAPICID ].stSpinLock ) );
     }
     // 프로세스는 파라미터로 넘어온 값을 그대로 설정
     else
@@ -176,11 +185,6 @@ TCB* CreateTask( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize,
         pstTask->pvMemoryAddress = pvMemoryAddress;
         pstTask->qwMemorySize = qwMemorySize;
     }
-    
-    // 스레드의 ID를 태스크 ID와 동일하게 설정
-    pstTask->stThreadLink.qwID = pstTask->stLink.qwID;    
-    // 임계 영역 끝
-    UnlockForSpinLock( &( gs_vstScheduler[ bCurrentAPICID ].stSpinLock ) );
     
     
     // TCB를 설정한 후 준비 리스트에 삽입하여 스케줄링될 수 있도록 함
@@ -333,6 +337,9 @@ void InitializeScheduler( void )
     
     // FPU를 사용한 태스크 ID를 유효하지 않은 값으로 초기화
     gs_vstScheduler[ bCurrentAPICID ].qwLastFPUUsedTaskID = TASK_INVALIDID;
+
+    // 스케줄러 초기화가 완료된 실제 온라인 코어로 등록 (비연속 APIC ID 안전성)
+    RegisterOnlineAPICID( bCurrentAPICID );
 }
 
 /**
@@ -613,6 +620,19 @@ BOOL Schedule( void )
             TASK_PROCESSORTIME - gs_vstScheduler[ bCurrentAPICID ].iProcessorTime;
     }
 
+    // SMP 코어 마이그레이션 안전성: 현재 코어에서 FPU/SSE를 사용한 태스크가 전환되면
+    // 즉시 vqwFPUContext에 저장하고 소유권을 해제해야 다른 코어로 옮겨가도 XMM 상태가 깨지지 않음
+    if( gs_vstScheduler[ bCurrentAPICID ].qwLastFPUUsedTaskID == pstRunningTask->stLink.qwID )
+    {
+        if( ( pstRunningTask->qwFlags & TASK_FLAGS_ENDTASK ) == 0 )
+        {
+            ClearTS();
+            SaveFPUContext( pstRunningTask->vqwFPUContext );
+            pstRunningTask->bFPUUsed = TRUE;
+        }
+        gs_vstScheduler[ bCurrentAPICID ].qwLastFPUUsedTaskID = TASK_INVALIDID;
+    }
+
     // 다음에 수행할 태스크가 FPU를 쓴 태스크가 아니라면 TS 비트를 설정
     if( gs_vstScheduler[ bCurrentAPICID ].qwLastFPUUsedTaskID != 
         pstNextTask->stLink.qwID )
@@ -714,6 +734,19 @@ BOOL ScheduleInInterrupt( void )
         MemCpy( &( pstRunningTask->stContext ), pcContextAddress, sizeof( CONTEXT ) );
     }
     
+    // SMP 코어 마이그레이션 안전성: LoadBalancing으로 다른 코어로 옮겨가기 전에
+    // 현재 코어가 쥐고 있던 FPU/SSE(XMM) 레지스터를 반드시 TCB에 저장한다
+    if( gs_vstScheduler[ bCurrentAPICID ].qwLastFPUUsedTaskID == pstRunningTask->stLink.qwID )
+    {
+        if( ( pstRunningTask->qwFlags & TASK_FLAGS_ENDTASK ) == 0 )
+        {
+            ClearTS();
+            SaveFPUContext( pstRunningTask->vqwFPUContext );
+            pstRunningTask->bFPUUsed = TRUE;
+        }
+        gs_vstScheduler[ bCurrentAPICID ].qwLastFPUUsedTaskID = TASK_INVALIDID;
+    }
+
     // 다음에 수행할 태스크가 FPU를 쓴 태스크가 아니라면 TS bit 설정
     if( gs_vstScheduler[ bCurrentAPICID ].qwLastFPUUsedTaskID != 
         pstNextTask->stLink.qwID )
@@ -852,12 +885,15 @@ void WaitForTaskOffCPU( QWORD qwTaskID )
         return;
     }
 
-    iProcessorCount = GetProcessorCount();
     while( 1 )
     {
         bRunning = FALSE;
-        for( i = 0 ; i < iProcessorCount ; i++ )
+        for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
         {
+            if( IsOnlineAPICID( ( BYTE ) i ) == FALSE )
+            {
+                continue;
+            }
             TCB* pstRun = gs_vstScheduler[ i ].pstRunningTask;
             if( ( pstRun != NULL ) && ( pstRun->stLink.qwID == qwTaskID ) )
             {
@@ -929,7 +965,7 @@ int GetTaskCount( BYTE bAPICID )
  */
 TCB* GetTCBInTCBPool( int iOffset )
 {
-    if( ( iOffset < -1 ) && ( iOffset > TASK_MAXCOUNT ) )
+    if( ( iOffset < 0 ) || ( iOffset >= TASK_MAXCOUNT ) )
     {
         return NULL;
     }
@@ -1011,11 +1047,18 @@ void AddTaskToSchedulerWithLoadBalancing( TCB* pstTask )
         bTargetAPICID = FindSchedulerOfMinumumTaskCount( pstTask );
     }
     // 태스크 부하 분산 기능과 관계 없이 프로세서 친화도 필드에 다른 코어의 APIC ID가 
-    // 들어있으면 해당 스케줄러로 옮겨줌
+    // 들어있으면 해당 온라인 스케줄러로 옮겨줌 (존재하지 않는 APIC ID면 현재 코어 유지)
     else if( ( pstTask->bAffinity != bCurrentAPICID ) &&
              ( pstTask->bAffinity != TASK_LOADBALANCINGID ) )
     {
-        bTargetAPICID = pstTask->bAffinity;
+        if( IsOnlineAPICID( pstTask->bAffinity ) )
+        {
+            bTargetAPICID = pstTask->bAffinity;
+        }
+        else
+        {
+            bTargetAPICID = bCurrentAPICID;
+        }
     }
     // 부하 분산 기능을 사용하지 않는 경우는 현재 스케줄러에 다시 삽입
     else
@@ -1082,38 +1125,48 @@ static int CountCoreActiveTasks( BYTE bAPICID )
 
 static BYTE FindSchedulerOfMinumumTaskCount( const TCB* pstTask )
 {
-    BYTE i;
+    int i;
     int iCurrentTaskCount;
     int iMinTaskCount;
     BYTE bMinCoreIndex;
     int iTempTaskCount;
-    int iProcessorCount;
+    int iOnlineCount;
     
-    // 코어의 개수를 확인
-    iProcessorCount = GetProcessorCount();
-    
-    // 코어가 하나라면 현재 코어에서 계속 수행
-    if( iProcessorCount <= 1 )
+    // 실제로 부팅되어 스케줄러가 초기화된 온라인 코어만 대상으로 부하 분산
+    // (실제 PC에서는 4코어라도 APIC ID가 0, 2, 4, 6처럼 비연속일 수 있음)
+    iOnlineCount = GetOnlineProcessorCount();
+    if( iOnlineCount <= 1 )
     {
-        return pstTask->bAPICID;
+        return IsOnlineAPICID( pstTask->bAPICID ) ? pstTask->bAPICID : GetOnlineAPICIDByIndex( 0 );
     }
     
-    // 전체 우선순위 기준 활성 태스크 수로 모든 코어에 고르게 부하 분산
-    iCurrentTaskCount = CountCoreActiveTasks( pstTask->bAPICID );
-    iMinTaskCount = iCurrentTaskCount;
-    bMinCoreIndex = pstTask->bAPICID;
-
-    for( i = 0 ; i < iProcessorCount ; i++ )
+    if( IsOnlineAPICID( pstTask->bAPICID ) )
     {
-        if( i == pstTask->bAPICID )
+        iCurrentTaskCount = CountCoreActiveTasks( pstTask->bAPICID );
+        iMinTaskCount = iCurrentTaskCount;
+        bMinCoreIndex = pstTask->bAPICID;
+    }
+    else
+    {
+        iMinTaskCount = 0x7FFFFFFF;
+        bMinCoreIndex = GetOnlineAPICIDByIndex( 0 );
+    }
+
+    for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
+    {
+        if( IsOnlineAPICID( ( BYTE ) i ) == FALSE )
+        {
+            continue;
+        }
+        if( ( BYTE ) i == pstTask->bAPICID )
         {
             continue;
         }
         
-        iTempTaskCount = CountCoreActiveTasks( i );
+        iTempTaskCount = CountCoreActiveTasks( ( BYTE ) i );
         if( iTempTaskCount < iMinTaskCount )
         {
-            bMinCoreIndex = i;
+            bMinCoreIndex = ( BYTE ) i;
             iMinTaskCount = iTempTaskCount;
         }
     }

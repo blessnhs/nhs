@@ -7,6 +7,7 @@
 #include "irq.h"
 #include "../utility.h"
 #include "../dynamicmemory.h"
+#include "../DebugLog.h"
 
 static list_t xhci = list_init();
 
@@ -467,16 +468,13 @@ static void xhci_portCheck(xhci_t* x)
 
             if (x->OpRegs->PortReg[j].portsc & PORT_CCS) // attached
             {
-                // xhci_showPortStatus(x, j);
-
-            	xhci_detectDevice(x,j);
-//                task_t* thread = create_cthread((void*)&xhci_detectDevice, "xhci_detectDevice");
-  //              task_passStackParameter(thread, &x, sizeof(x));
-  //              task_passStackParameter(thread, &j, sizeof(j));
-  //              scheduler_insertTask(thread);
+                DebugLog_Write("XHCI", "PORT_ATTACH port=%u portsc=0x%X", j + 1, x->OpRegs->PortReg[j].portsc);
+                xhci_detectDevice(x,j);
             }
             else // detached
             {
+                DebugLog_Write("XHCI", "PORT_DETACH port=%u slot=%u portsc=0x%X",
+                               j + 1, x->portSlotLink[j].slotNr, x->OpRegs->PortReg[j].portsc);
             	Printf("Port: %u, no device attached", j+1);
 
                 if (!x->portSlotLink[j].slotNr || x->portSlotLink[j].slotNr > MAX_HC_SLOTS)
@@ -496,17 +494,25 @@ static void xhci_portCheck(xhci_t* x)
 
                 // Reset Slot/EP-Transferring
                 uint16_t i=0;
+                uint8_t slotNr = x->portSlotLink[j].slotNr;
                 for (i=0; i<NUM_ENDPOINTS; i++)
                 {
-                    uint8_t slotNr = x->portSlotLink[j].slotNr;
                     xhci_xfer_NormalTRB_t* trb = x->trb[slotNr-1][i];
                     MemSet(trb, 0, 256 * sizeof(xhci_xfer_NormalTRB_t));
+                    // Restore Link TRB at the end of the ring so replugged devices wrap cleanly
+                    xhci_LinkTRB_t* linkTrb = (xhci_LinkTRB_t*)(trb + 255);
+                    linkTrb->RingSegmentPtrLo = paging_getPhysAddr(trb);
+                    linkTrb->RingSegmentPtrHi = (uint32_t)(((uint64_t)paging_getPhysAddr(trb)) >> 32);
+                    linkTrb->IntTarget = 0;
+                    linkTrb->TC = 1;
+                    linkTrb->TRBtype = TRB_TYPE_LINK;
                     // Software uses and maintains private copies of the Enqueue and Dequeue Pointers for each Transfer Ring.
                     x->slots[slotNr-1]->endpoints[i].virtEnqTransferRingPtr = x->slots[slotNr-1]->endpoints[i].virtDeqTransferRingPtr = trb;
                     x->slots[slotNr-1]->endpoints[i].TransferRingProducerCycleState = true; // PCS
                     x->slots[slotNr-1]->endpoints[i].TransferCounter = 0; // Reset Transfer Counter
                     x->slots[slotNr-1]->endpoints[i].timeEvent = 0;
                     x->slots[slotNr-1]->endpoints[i].TransferRingbase = trb;
+                    x->slots[slotNr-1]->endpoints[i].pendingTransfer = false;
                 }
 
                 // destroy port-slot-Link
@@ -560,12 +566,10 @@ static xhci_LinkTRB_t* xhci_enqueueCommand(xhci_t* x, xhci_LinkTRB_t* pCmd)
     // Found end of ring, goto start
     if (x->virtEnqCmdRingPtr->TRBtype == TRB_TYPE_LINK)
     {
+        __asm__ volatile("sfence" ::: "memory");
         x->virtEnqCmdRingPtr->cycle = x->CmdRingProducerCycleState;
         x->virtEnqCmdRingPtr = x->CmdRingbase;
         x->CmdRingProducerCycleState = !x->CmdRingProducerCycleState;
-
-        Printf("LinkTRB Cmd found - CmdCounter: %u", x->CmdCounter);
-        Printf("LinkTRB Cmd found - CmdCounter: %u", x->CmdCounter);
     }
     return CmdRingPtr;
 }
@@ -605,7 +609,8 @@ static void xhci_ringDoorbellAndWait_HC(xhci_t* x)
 {
     xhci_ringDoorbell_Device(x, 0, 0, 0); // 4.7, 4.6.1, 5.6
 
-    uint16_t timeout = 5000;
+    QWORD startTick = GetTickCount();
+    unsigned loops = 0;
     while (__atomic_load_n(&x->CmdPending, __ATOMIC_ACQUIRE) > 0)
     {
         // Actively poll Event Ring so commands complete immediately even before IRQs settle
@@ -614,15 +619,22 @@ static void xhci_ringDoorbellAndWait_HC(xhci_t* x)
         xhci_parseEvents(x);
         if (__atomic_load_n(&x->CmdPending, __ATOMIC_ACQUIRE) == 0)
             break;
-        if (timeout == 0)
+
+        if (GetTickCount() - startTick >= 5000 || loops >= 500000)
         {
+            DebugLog_Write("XHCI", "CMD_TIMEOUT pending=%u status=0x%X cmdCnt=%u evtCnt=%u dt=%lums loops=%u",
+                           (unsigned)__atomic_load_n(&x->CmdPending, __ATOMIC_RELAXED),
+                           x->OpRegs->status, x->CmdCounter, x->EvtCounter,
+                           GetTickCount() - startTick, loops);
             xhciLastCommandError = 256;
-            Printf("\nxHCI: Timeout; command did not finish.");
             __atomic_store_n(&x->CmdPending, 0, __ATOMIC_RELEASE);
             break;
         }
-        WaitUsingDirectPIT(1);
-        timeout--;
+        if (loops > 2000)
+            Schedule();
+        else
+            __asm__ volatile("pause");
+        loops++;
     }
 
     // [FIX] xhci_enqueueCommand()에서 잡은 명령 링 락 해제
@@ -638,15 +650,19 @@ static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTR
   #endif
 
     // [FIX] 유효한 cycle 비트를 가진 TRB를 링에 쓰기 '전에' pendingTransfer를 세운다.
-    // 기존에는 TRB 기록 후(scheduleTransfer/pollTransfer에서) pending=true를 했는데, 주기형
-    // 엔드포인트가 Running 상태면 xHC가 doorbell 전에 TRB를 처리할 수 있고, 다른 코어의
-    // 이벤트 소비자(저장장치 대기, 포트 폴링)가 완료 이벤트로 pending=false를 먼저 쓴 뒤
-    // 이쪽이 pending=true로 덮어써 영구 대기(HID 입력 정지, Err:257 타임아웃)가 될 수 있었다.
     __atomic_store_n(&x->slots[slotNr-1]->endpoints[DCI-1].pendingTransfer, true, __ATOMIC_RELEASE);
 
     pTransfer->cycle = x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState;
     xhci_xfer_NormalTRB_t* destination = x->slots[slotNr-1]->endpoints[DCI - 1].virtEnqTransferRingPtr;
-    MemCpy(destination, pTransfer, sizeof(xhci_xfer_NormalTRB_t));
+    // xHCI 4.11.1.1: write DWORDs 0..2 first, then DWORD 3 (containing cycle bit) last.
+    uint32_t srcDw[4];
+    MemCpy(srcDw, pTransfer, sizeof(srcDw));
+    volatile uint32_t* dstDw = (volatile uint32_t*)(uintptr_t)destination;
+    dstDw[0] = srcDw[0];
+    dstDw[1] = srcDw[1];
+    dstDw[2] = srcDw[2];
+    __asm__ volatile("sfence" ::: "memory");
+    dstDw[3] = srcDw[3];
 
     x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr++;
     x->slots[slotNr-1]->endpoints[DCI-1].TransferCounter++;
@@ -655,10 +671,17 @@ static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTR
     // Found end of ring, goto start
     if (x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr->TRBtype == TRB_TYPE_LINK)
     {
+        __asm__ volatile("sfence" ::: "memory");
         x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr->cycle = x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState;
         x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr = x->slots[slotNr-1]->endpoints[DCI-1].TransferRingbase;
         x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState = !x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState;
-        Printf( "slot: %u DCI: %u LinkTRB found - TransferCounter: %u", slotNr, DCI, x->slots[slotNr-1]->endpoints[DCI-1].TransferCounter);
+        uint32_t xferCnt = x->slots[slotNr-1]->endpoints[DCI-1].TransferCounter;
+        if (xferCnt == 255 || (xferCnt % 10200) == 0)
+        {
+            DebugLog_Write("XHCI", "RING_WRAP slot=%u dci=%u cnt=%u pcs=%u",
+                           slotNr, DCI, xferCnt,
+                           x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState ? 1 : 0);
+        }
     }
     return destination;
 }
@@ -960,22 +983,27 @@ static void xhci_parseEvents(xhci_t* x)
         return;
 
     volatile xhci_eventTRB_t* events = x->virtDeqEvtRingPtr;
+    unsigned processed = 0;
     for (unsigned count = 0;
          count < x->evtSegmentSize && events->cycle == x->EvtRingConsumerCycleState;
          count++)
     {
+        processed++;
         x->virtDeqEvtRingPtr++;
         x->EvtCounter++;
         showCounter(x, 0);
 
+      #ifdef _XHCI_DIAGNOSIS_
         if (events->completionCode != 13)
             xhci_showCompletionCodeError(events->completionCode);
+      #endif
 
         switch (events->TRBtype)
         {
             case TRB_EVENT_TRANSFER:
                 if (events->slot == 0 || events->slot > sizeof(x->slots) / sizeof(x->slots[0]) ||
-                    (events->byte3 & 0x1F) == 0)
+                    !x->slots[events->slot - 1] ||
+                    (events->byte3 & 0x1F) == 0 || (events->byte3 & 0x1F) > NUM_ENDPOINTS)
                     break;
                 x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].timeEvent = 0;
                 x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].transferError = events->completionCode;
@@ -1066,10 +1094,15 @@ static void xhci_parseEvents(xhci_t* x)
             events++;
     }//while
 
-    // System software shall write the Event Ring Dequeue Pointer (ERDP) register to inform the xHC
-    // that it has completed the processing of Event TRBs up to and including the Event TRB referenced by the ERDP.
-    x->RuntimeRegs->IRS[0].eventRingDequeuePointerLo = paging_getPhysAddr(events) | BIT(3); // cycle bit mismatch has to be counted. // clear EHB, cf. 5.5.2.3.3 Event Ring Dequeue Pointer Register (ERDP)
-    x->RuntimeRegs->IRS[0].eventRingDequeuePointerHi = 0;
+    // Only advance ERDP when events were consumed or EHB/IP needs clearing.
+    if (processed > 0 || (x->RuntimeRegs->IRS[0].iman & 0x1U))
+    {
+        uint64_t erdpPhys = (uint64_t)paging_getPhysAddr((void*)events);
+        x->RuntimeRegs->IRS[0].eventRingDequeuePointerLo = (uint32_t)(erdpPhys & 0xFFFFFFFFULL) | BIT(3);
+        x->RuntimeRegs->IRS[0].eventRingDequeuePointerHi = (uint32_t)(erdpPhys >> 32);
+        if (x->RuntimeRegs->IRS[0].iman & 0x1U)
+            x->RuntimeRegs->IRS[0].iman = x->RuntimeRegs->IRS[0].iman | 0x1U;
+    }
     __atomic_store_n(&x->eventConsumerBusy, false, __ATOMIC_RELEASE);
 
   #ifdef _XHCI_DIAGNOSIS_
@@ -1143,6 +1176,9 @@ static uint8_t xhci_getEndpointState(xhci_t* x, uint8_t slotNr, uint8_t DCI)
 
 static void xhci_recoverHaltedEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI)
 {
+    uint8_t stateBefore = xhci_getEndpointState(x, slotNr, DCI);
+    DebugLog_Write("XHCI", "RECOVER_HALTED slot=%u dci=%u epState=%u", slotNr, DCI, stateBefore);
+
     // 1) Reset Endpoint: Halted -> Stopped (TSP=0: 데이터 토글/시퀀스도 리셋)
     xhci_cmd_ResetEndpointTRB_t cmdReset = {0};
     cmdReset.TRBtype    = TRB_TYPE_RESET_EP;
@@ -1168,6 +1204,53 @@ static void xhci_recoverHaltedEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI)
     xhci_ringDoorbellAndWait_HC(x);
 
     __atomic_store_n(&x->slots[slotNr-1]->endpoints[DCI-1].pendingTransfer, false, __ATOMIC_RELEASE);
+}
+
+static bool xhci_stopAndFlushEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI)
+{
+    uint8_t state = xhci_getEndpointState(x, slotNr, DCI);
+    DebugLog_Write("XHCI", "STOP_FLUSH_BEGIN slot=%u dci=%u epState=%u", slotNr, DCI, state);
+    if (state == 2) // Halted
+    {
+        xhci_recoverHaltedEndpoint(x, slotNr, DCI);
+        return true;
+    }
+    if (state == 1) // Running -> Stop Endpoint first so in-flight DMA stops before freeing TDBuffer
+    {
+        xhci_cmd_StopEndpointTRB_t cmdStop = {0};
+        cmdStop.TRBtype    = TRB_TYPE_STOP_EP;
+        cmdStop.SlotID     = slotNr;
+        cmdStop.EndpointID = DCI;
+        cmdStop.SP         = 0;
+        xhci_enqueueCommand(x, (xhci_LinkTRB_t*)&cmdStop);
+        xhci_setEnqueueCommandPtr(x);
+        xhci_ringDoorbellAndWait_HC(x);
+    }
+
+    state = xhci_getEndpointState(x, slotNr, DCI);
+    if (state == 2) // Became Halted while stopping
+    {
+        xhci_recoverHaltedEndpoint(x, slotNr, DCI);
+        return true;
+    }
+    if (state == 3) // Stopped -> advance TR Dequeue Pointer past the timed-out TRB
+    {
+        uintptr_t enqPhys = paging_getPhysAddr(x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr);
+        xhci_TR_DequeuePointerTRB_t cmdDeq = {0};
+        cmdDeq.NewTRDeqPtrLo = (uint32_t)(enqPhys & ~0xFULL) |
+                               (x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState ? 1U : 0U);
+        cmdDeq.NewTRDeqPtrHi = (uint32_t)(((uint64_t)enqPhys) >> 32);
+        cmdDeq.TRBtype       = TRB_TYPE_SET_TR_DEQUEUE;
+        cmdDeq.EndpointID    = DCI;
+        cmdDeq.SlotID        = slotNr;
+        xhci_enqueueCommand(x, (xhci_LinkTRB_t*)&cmdDeq);
+        xhci_setEnqueueCommandPtr(x);
+        xhci_ringDoorbellAndWait_HC(x);
+        __atomic_store_n(&x->slots[slotNr-1]->endpoints[DCI-1].pendingTransfer, false, __ATOMIC_RELEASE);
+        return true;
+    }
+    DebugLog_Write("XHCI", "STOP_FLUSH_FAIL slot=%u dci=%u epState=%u", slotNr, DCI, state);
+    return false;
 }
 
 static void xhci_Configure_Endpoint_Command(xhci_t* x, uint8_t slotNr, bool DC)
@@ -1371,6 +1454,8 @@ void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransactio
         return;
 
     xhci_transaction_t* xTransaction = uTransaction->data = AllocateMemory(sizeof(xhci_transaction_t));
+    if (!xTransaction)
+        return;
     xTransaction->inBuffer = buffer;
     xTransaction->inLength = length;
     xTransaction->TDBuffer = 0;
@@ -1393,11 +1478,17 @@ void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransactio
         if (transfer->type == USB_CONTROL)
             TD.TRBtype = TRB_TYPE_DATA_STAGE;
         else if (transfer->type == USB_ISOCHRONOUS)
+        {
             TD.TRBtype = TRB_TYPE_ISOCH;
+            TD.DIR = 0; // Bit 16 is TLBPC in Isoch TRB (xHCI 6.4.1.3)
+            ((uint32_t*)&TD)[3] |= (1U << 31); // SIA = 1 (Start Isoch ASAP)
+        }
         else
             TD.TRBtype = TRB_TYPE_NORMAL;
 
         xTransaction->TDBuffer = AllocateMemory(length);
+        if (!xTransaction->TDBuffer)
+            return;
         MemSet(xTransaction->TDBuffer, 0, length);
 
         TD.dataBufferPtrLo = paging_getPhysAddr(xTransaction->TDBuffer);
@@ -1433,6 +1524,8 @@ void xhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
         return;
 
     xhci_transaction_t* xTransaction = uTransaction->data = AllocateMemory(sizeof(xhci_transaction_t));
+    if (!xTransaction)
+        return;
     xTransaction->inBuffer = 0;
     xTransaction->inLength = 0;
     xTransaction->TDBuffer = 0;
@@ -1459,12 +1552,17 @@ void xhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
     if (buffer != 0 && length != 0) // Out transaction
     {
         xTransaction->TDBuffer = AllocateMemory(length);
+        if (!xTransaction->TDBuffer)
+            return;
         MemCpy(xTransaction->TDBuffer, buffer, length);
 
         if (transfer->type == USB_CONTROL)
             TD.TRBtype = TRB_TYPE_DATA_STAGE;
         else if (transfer->type == USB_ISOCHRONOUS)
+        {
             TD.TRBtype = TRB_TYPE_ISOCH;
+            ((uint32_t*)&TD)[3] |= (1U << 31); // SIA = 1 (Start Isoch ASAP)
+        }
         else
             TD.TRBtype = TRB_TYPE_NORMAL;
 
@@ -1557,8 +1655,14 @@ bool xhci_pollTransfer(usb_transfer_t* transfer)
 
     // [FIX] 인터럽트 IN이 STALL/Babble 등으로 Halted 되면 재등록한 TRB가 영원히 처리되지
     // 않아 마우스/키보드가 완전히 멈춘다. 재등록 전에 엔드포인트를 복구한다.
-    if (!ok && xhci_getEndpointState(x, slotNr, DCI) == 2)
-        xhci_recoverHaltedEndpoint(x, slotNr, DCI);
+    if (!ok)
+    {
+        uint8_t epSt = xhci_getEndpointState(x, slotNr, DCI);
+        DebugLog_Write("XHCI", "POLL_ERR slot=%u dci=%u err=%u epState=%u",
+                       slotNr, DCI, x->slots[slotNr - 1]->endpoints[DCI - 1].transferError, epSt);
+        if (epSt == 2)
+            xhci_recoverHaltedEndpoint(x, slotNr, DCI);
+    }
 
     bool requeued = false;
     element* elem;
@@ -1603,7 +1707,9 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
     uint8_t DCI = calculateDCI(transfer->endpoint);
 
     transfer->success = true;
-    uint16_t timeoutCounter = 5000;
+    bool timedOut = false;
+    QWORD startTick = GetTickCount();
+    unsigned loops = 0;
 
     while (__atomic_load_n(&x->slots[slotNr - 1]->endpoints[DCI - 1].pendingTransfer, __ATOMIC_ACQUIRE))
     {
@@ -1613,37 +1719,57 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
         if (!__atomic_load_n(&x->slots[slotNr - 1]->endpoints[DCI - 1].pendingTransfer, __ATOMIC_ACQUIRE))
             break;
 
-        if (timeoutCounter > 0)
+        if (GetTickCount() - startTick >= 5000 || loops >= 500000)
         {
-            WaitUsingDirectPIT(1);
-        }
-        else
-        {
+            DebugLog_Write("XHCI", "XFER_TIMEOUT slot=%u dci=%u type=%u epState=%u status=0x%X dt=%lums loops=%u",
+                           slotNr, DCI, (unsigned)transfer->type, xhci_getEndpointState(x, slotNr, DCI),
+                           x->OpRegs->status, GetTickCount() - startTick, loops);
             xhciLastCommandError = 257;
-            Printf("\nxHCI: Timeout waiting for transfer completion.");
             transfer->success = false;
+            timedOut = true;
             break;
         }
-        timeoutCounter--;
+        if (loops > 2000)
+            Schedule();
+        else
+            __asm__ volatile("pause");
+        loops++;
     }
 
-    if (!((x->slots[slotNr-1]->endpoints[DCI-1].transferError ==  1) ||  // success
+    if (!timedOut &&
+        !((x->slots[slotNr-1]->endpoints[DCI-1].transferError ==  1) ||  // success
           (x->slots[slotNr-1]->endpoints[DCI-1].transferError == 13) ||  // short packet
           (x->slots[slotNr-1]->endpoints[DCI-1].transferError == 21)))   // event ring full
     {
-        if (transfer->success)
-            xhciLastCommandError = 512 + x->slots[slotNr-1]->endpoints[DCI-1].transferError;
+        DebugLog_Write("XHCI", "XFER_ERR slot=%u dci=%u type=%u err=%u epState=%u",
+                       slotNr, DCI, (unsigned)transfer->type,
+                       x->slots[slotNr-1]->endpoints[DCI-1].transferError,
+                       xhci_getEndpointState(x, slotNr, DCI));
+        xhciLastCommandError = 512 + x->slots[slotNr-1]->endpoints[DCI-1].transferError;
         transfer->success = false;
     }
-    else if (x->slots[slotNr-1]->endpoints[DCI-1].transferError == 21)
-    {
-        Printf("\nevent ring full");
-    }
 
-    // [FIX] 실패 후 엔드포인트가 Halted(2)라면 복구해서 다음 전송이 가능하게 한다.
-    if (!transfer->success && xhci_getEndpointState(x, slotNr, DCI) == 2)
+    // [FIX] 실패/타임아웃 후 엔드포인트가 Running 또는 Halted라면 정지/복구해서
+    // 미완료 TRB가 해제된 TDBuffer에 DMA를 쓰거나 다음 전송과 어긋나지 않게 한다.
+    if (!transfer->success)
     {
-        xhci_recoverHaltedEndpoint(x, slotNr, DCI);
+        bool safeToFree = true;
+        if (timedOut)
+            safeToFree = xhci_stopAndFlushEndpoint(x, slotNr, DCI);
+        else if (xhci_getEndpointState(x, slotNr, DCI) == 2)
+            xhci_recoverHaltedEndpoint(x, slotNr, DCI);
+
+        if (!safeToFree)
+        {
+            // Keep DMA buffer pinned if HC refused to stop the endpoint.
+            element* elem;
+            for (elem = transfer->transactions.head; elem != 0; elem = elem->next)
+            {
+                xhci_transaction_t* tr = ((usb_transaction_t*)elem->data)->data;
+                if (tr) tr->TDBuffer = 0;
+            }
+        }
+        return;
     }
 
     element* elem;
@@ -1651,7 +1777,7 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
     {
         xhci_transaction_t* transaction = ((usb_transaction_t*) elem->data)->data;
 
-        if (transaction->inBuffer != 0 && transaction->inLength != 0)
+        if (transaction && transaction->inBuffer != 0 && transaction->inLength != 0 && transaction->TDBuffer != 0)
         {
           #ifdef _XHCI_DIAGNOSIS_
             textColor(GREEN);
@@ -2042,16 +2168,20 @@ static void xhci_handler(pciDev_t* device)
     if ((val & STS_INTMASK) == 0) // Interrupt came from another xHCI device
         return;
 
-    // Software sets a bit to 占쏙옙占쏙옙in this register by writing a 占쏙옙占쏙옙to it (RW1C).
+    // Software sets a bit to 1 in this register by writing a 1 to it (RW1C).
     x->OpRegs->status = val; // reset interrupt
+    if (x->RuntimeRegs && (x->RuntimeRegs->IRS[0].iman & 0x1U))
+        x->RuntimeRegs->IRS[0].iman = x->RuntimeRegs->IRS[0].iman | 0x1U;
 
     if (val & STS_HCH)
     {
+        DebugLog_Write("XHCI", "IRQ_FATAL STS_HCH val=0x%X", val);
         Printf("\nxhci-handler: HC Halted (RO)");
     }
 
     if (val & STS_HSE)
     {
+        DebugLog_Write("XHCI", "IRQ_FATAL STS_HSE val=0x%X", val);
         Printf("\nxhci-handler: Host System Error");
         pci_analyzeHostSystemError(x->PCIdevice);
     }
@@ -2098,6 +2228,7 @@ static void xhci_handler(pciDev_t* device)
 
     if (val & STS_HCE)
     {
+        DebugLog_Write("XHCI", "IRQ_FATAL STS_HCE val=0x%X", val);
         Printf("xhci-handler: Host Controller Error (RO)");
     }
 }

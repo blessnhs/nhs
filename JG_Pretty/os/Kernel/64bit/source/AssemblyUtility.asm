@@ -354,6 +354,10 @@ CMPXCHG:
 ;   PAPAM: 없음
 InitializeFPU:
     finit               ; FPU 초기화를 수행
+    sub rsp, 8
+    mov dword [ rsp ], 0x1F80  ; SSE MXCSR 기본값 (예외 마스크, 최근접 반올림)
+    ldmxcsr [ rsp ]
+    add rsp, 8
     ret
     
 ; FPU 관련 레지스터를 콘텍스트 버퍼에 저장

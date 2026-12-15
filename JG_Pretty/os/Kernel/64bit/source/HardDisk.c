@@ -7,6 +7,7 @@
  */
 
 #include "HardDisk.h"
+#include "DebugLog.h"
 
 // 하드 디스크를 관리하는 자료구조
 static HDDMANAGER gs_stHDDManager;
@@ -429,6 +430,7 @@ int ReadHDDSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
     // 2. 캐시 미스: ATA PIO + 고속 rep insw로 디스크에서 읽기
     if( WaitForHDDNoBusy( bPrimary ) == FALSE )
     {
+        DebugLog_Write( "IDE", "READ_BUSY_TIMEOUT lba=%u cnt=%d st=0x%X", dwLBA, iSectorCount, ReadHDDStatus( bPrimary ) );
         Unlock( &( gs_stHDDManager.stMutex ) );
         return 0;
     }
@@ -442,6 +444,7 @@ int ReadHDDSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
 
     if( WaitForHDDReady( bPrimary ) == FALSE )
     {
+        DebugLog_Write( "IDE", "READ_READY_TIMEOUT lba=%u cnt=%d st=0x%X", dwLBA, iSectorCount, ReadHDDStatus( bPrimary ) );
         Unlock( &( gs_stHDDManager.stMutex ) );
         return 0;
     }
@@ -453,6 +456,7 @@ int ReadHDDSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
     {
         if( WaitForHDDDataRequest( bPrimary ) == FALSE )
         {
+            DebugLog_Write( "IDE", "READ_DRQ_FAIL lba=%u sec=%d/%d st=0x%X", dwLBA, i, iSectorCount, ReadHDDStatus( bPrimary ) );
             Unlock( &( gs_stHDDManager.stMutex ) );
             return i;
         }
@@ -505,6 +509,7 @@ int WriteHDDSector(BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
 
     if( WaitForHDDNoBusy( bPrimary ) == FALSE )
     {
+        DebugLog_Write( "IDE", "WRITE_BUSY_TIMEOUT lba=%u cnt=%d st=0x%X", dwLBA, iSectorCount, ReadHDDStatus( bPrimary ) );
         Unlock( &( gs_stHDDManager.stMutex ) );
         return 0;
     }
@@ -518,6 +523,7 @@ int WriteHDDSector(BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
 
     if( WaitForHDDReady( bPrimary ) == FALSE )
     {
+        DebugLog_Write( "IDE", "WRITE_READY_TIMEOUT lba=%u cnt=%d st=0x%X", dwLBA, iSectorCount, ReadHDDStatus( bPrimary ) );
         Unlock( &( gs_stHDDManager.stMutex ) );
         return 0;
     }
@@ -530,6 +536,7 @@ int WriteHDDSector(BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
     {
         if( WaitForHDDDataRequest( bPrimary ) == FALSE )
         {
+            DebugLog_Write( "IDE", "WRITE_DRQ_FAIL lba=%u sec=%d/%d st=0x%X", dwLBA, i, iSectorCount, ReadHDDStatus( bPrimary ) );
             Unlock( &( gs_stHDDManager.stMutex ) );
             return i;
         }

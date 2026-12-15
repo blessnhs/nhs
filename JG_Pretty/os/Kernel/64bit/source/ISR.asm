@@ -99,6 +99,8 @@ ISRDivideError:
     
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 0
+    xor rsi, rsi
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -110,6 +112,8 @@ ISRDebug:
     
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 1
+    xor rsi, rsi
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -121,6 +125,8 @@ ISRNMI:
     
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 2
+    xor rsi, rsi
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -132,6 +138,8 @@ ISRBreakPoint:
     
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 3
+    xor rsi, rsi
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -143,6 +151,8 @@ ISROverflow:
     
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 4
+    xor rsi, rsi
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -154,6 +164,8 @@ ISRBoundRangeExceeded:
     
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 5
+    xor rsi, rsi
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -165,6 +177,8 @@ ISRInvalidOpcode:
     
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 6
+    xor rsi, rsi
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -188,6 +202,7 @@ ISRDoubleFault:
     ; 핸들러에 예외 번호와 에러 코드를 삽입하고 핸들러 호출
     mov rdi, 8
     mov rsi, qword [ rbp + 8 ]
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -200,6 +215,8 @@ ISRCoprocessorSegmentOverrun:
     
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 9
+    xor rsi, rsi
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -212,6 +229,7 @@ ISRInvalidTSS:
     ; 핸들러에 예외 번호와 에러 코드를 삽입하고 핸들러 호출
     mov rdi, 10
     mov rsi, qword [ rbp + 8 ]
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -225,6 +243,7 @@ ISRSegmentNotPresent:
     ; 핸들러에 예외 번호와 에러 코드를 삽입하고 핸들러 호출
     mov rdi, 11
     mov rsi, qword [ rbp + 8 ]
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -238,6 +257,7 @@ ISRStackSegmentFault:
     ; 핸들러에 예외 번호와 에러 코드를 삽입하고 핸들러 호출
     mov rdi, 12
     mov rsi, qword [ rbp + 8 ]
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -251,6 +271,7 @@ ISRGeneralProtection:
     ; 핸들러에 예외 번호와 에러 코드를 삽입하고 핸들러 호출
     mov rdi, 13
     mov rsi, qword [ rbp + 8 ]
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -264,6 +285,7 @@ ISRPageFault:
     ; 핸들러에 예외 번호와 에러 코드를 삽입하고 핸들러 호출
     mov rdi, 14
     mov rsi, qword [ rbp + 8 ]
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -276,6 +298,8 @@ ISR15:
     
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 15
+    xor rsi, rsi
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -287,6 +311,8 @@ ISRFPUError:
     
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 16
+    xor rsi, rsi
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -299,6 +325,7 @@ ISRAlignmentCheck:
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 17
     mov rsi, qword [ rbp + 8 ]
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -311,6 +338,8 @@ ISRMachineCheck:
     
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 18
+    xor rsi, rsi
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -322,6 +351,8 @@ ISRSIMDError:
     
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 19
+    xor rsi, rsi
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -333,6 +364,8 @@ ISRETCException:
     
     ; 핸들러에 예외 번호를 삽입하고 핸들러 호출
     mov rdi, 20
+    xor rsi, rsi
+    mov rdx, rbp
     call CommonExceptionHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원
@@ -348,8 +381,9 @@ ISRETCException:
 ISRTimer:
     SAVECONTEXT    ; 콘텍스트를 저장한 뒤 셀렉터를 커널 데이터 디스크립터로 교체
     
-    ; 핸들러에 인터럽트 번호를 삽입하고 핸들러 호출
+    ; 핸들러에 인터럽트 번호와 인터럽트 프레임(rbp)을 전달
     mov rdi, 32    
+    mov rsi, rbp
     call TimerHandler
     
     LOADCONTEXT    ; 콘텍스트를 복원

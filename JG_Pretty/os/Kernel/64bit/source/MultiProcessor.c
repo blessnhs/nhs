@@ -16,6 +16,59 @@
 volatile int g_iWakeUpApplicationProcessorCount = 0;
 // APIC ID 레지스터의 어드레스
 volatile QWORD g_qwAPICIDAddress = 0;
+// 실제로 부팅되어 스케줄러가 초기화된 코어의 APIC ID 마스크 (비연속 APIC ID 예: 0,2,4,6 지원)
+static volatile BYTE gs_vbOnlineAPICMask[ MAXPROCESSORCOUNT ] = { 0 };
+
+void RegisterOnlineAPICID( BYTE bAPICID )
+{
+    if( bAPICID < MAXPROCESSORCOUNT )
+    {
+        __atomic_store_n( &gs_vbOnlineAPICMask[ bAPICID ], 1, __ATOMIC_RELEASE );
+    }
+}
+
+BOOL IsOnlineAPICID( BYTE bAPICID )
+{
+    if( bAPICID >= MAXPROCESSORCOUNT )
+    {
+        return FALSE;
+    }
+    return __atomic_load_n( &gs_vbOnlineAPICMask[ bAPICID ], __ATOMIC_ACQUIRE ) ? TRUE : FALSE;
+}
+
+int GetOnlineProcessorCount( void )
+{
+    int i, iCount = 0;
+    for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
+    {
+        if( __atomic_load_n( &gs_vbOnlineAPICMask[ i ], __ATOMIC_ACQUIRE ) )
+        {
+            iCount++;
+        }
+    }
+    return ( iCount > 0 ) ? iCount : 1;
+}
+
+BYTE GetOnlineAPICIDByIndex( int iIndex )
+{
+    int i, iSeen = 0;
+    if( iIndex < 0 )
+    {
+        return 0;
+    }
+    for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
+    {
+        if( __atomic_load_n( &gs_vbOnlineAPICMask[ i ], __ATOMIC_ACQUIRE ) )
+        {
+            if( iSeen == iIndex )
+            {
+                return ( BYTE ) i;
+            }
+            iSeen++;
+        }
+    }
+    return 0;
+}
 
 /**
  *  로컬 APIC를 활성화하고 AP(Application Processor)를 활성화

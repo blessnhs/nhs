@@ -795,10 +795,18 @@ static void* WIN32_ABI w32_HeapAlloc(W32_HANDLE h, DWORD f, QWORD n)
 }
 static void* WIN32_ABI w32_HeapReAlloc(W32_HANDLE h, DWORD f, void* m, QWORD n)
 {
-    (void)h; void* p = AllocateMemory(n ? n : 16);
+    (void)h;
+    QWORD req = n ? n : 16;
+    void* p = AllocateMemory(req);
     if (!p) return NULL;
-    if (f & 0x08) MemSet(p, 0, (int)(n ? n : 16));
-    if (m) { MemCpy(p, m, (int)n); FreeMemory(m); }
+    if (f & 0x08) MemSet(p, 0, (int)req);
+    if (m)
+    {
+        QWORD oldSz = GetAllocatedBlockSize(m);
+        QWORD copySz = (oldSz > 0 && oldSz < req) ? oldSz : req;
+        MemCpy(p, m, (int)copySz);
+        FreeMemory(m);
+    }
     return p;
 }
 static W32_BOOL WIN32_ABI w32_HeapFree(W32_HANDLE h, DWORD f, void* m) { (void)h;(void)f; if (m) FreeMemory(m); return 1; }
@@ -892,8 +900,11 @@ static W32_BOOL WIN32_ABI w32_TlsFree(DWORD idx)
 
 static QWORD w32_current_task_id(void)
 {
+    BOOL bPrevInt = SetInterruptFlag(FALSE);
     TCB* task = GetRunningTask(GetAPICID());
-    return task ? task->stLink.qwID : 0;
+    QWORD tid = task ? task->stLink.qwID : 0;
+    SetInterruptFlag(bPrevInt);
+    return tid;
 }
 
 static void WIN32_ABI w32_InitCritSec(void* cs)
@@ -926,8 +937,19 @@ static W32_BOOL w32_try_enter_critsec(void* cs, QWORD tid)
 static void WIN32_ABI w32_EnterCritSec(void* cs)
 {
     QWORD tid = w32_current_task_id();
+    unsigned spin = 0;
     while (!w32_try_enter_critsec(cs, tid))
-        __asm__ volatile("pause");
+    {
+        if (spin < 256)
+        {
+            __asm__ volatile("pause");
+            spin++;
+        }
+        else
+        {
+            Schedule();
+        }
+    }
 }
 
 static W32_BOOL WIN32_ABI w32_TryEnterCritSec(void* cs)
@@ -1478,13 +1500,14 @@ static void* WIN32_ABI w32_gethostbyname(const char* name)
 // KERNEL32.DLL — SMP Multithreading, Sync Primitives, Interlocked, FileMapping
 // ============================================================================
 static WIN32_THREAD_ENTRY* volatile gs_pPendingWin32Thread = NULL;
+static volatile BYTE gs_bWin32ThreadLaunchLock = 0;
 
 static void Win32_ChildThreadTrampoline(void)
 {
-    WIN32_THREAD_ENTRY* pThr = gs_pPendingWin32Thread;
+    WIN32_THREAD_ENTRY* pThr = __atomic_load_n(&gs_pPendingWin32Thread, __ATOMIC_ACQUIRE);
     if (!pThr) { ExitTask(); return; }
-    pThr->qwTaskID = GetRunningTask(GetAPICID())->stLink.qwID;
-    gs_pPendingWin32Thread = NULL;
+    pThr->qwTaskID = w32_current_task_id();
+    __atomic_store_n(&gs_pPendingWin32Thread, NULL, __ATOMIC_RELEASE);
 
     DWORD ret = 0;
     if (pThr->entry)
@@ -1513,7 +1536,7 @@ static void Win32_ChildThreadTrampoline(void)
         }
     }
     pThr->exitCode = ret;
-    pThr->exited = TRUE;
+    __atomic_store_n(&pThr->exited, TRUE, __ATOMIC_RELEASE);
     ExitTask();
 }
 
@@ -1543,17 +1566,31 @@ static W32_HANDLE WIN32_ABI w32_CreateThread(void* lpSec, QWORD dwStackSize,
     t->param = lpParam;
     t->ownerProc = pProc;
 
-    while (gs_pPendingWin32Thread != NULL) Sleep(1);
-    gs_pPendingWin32Thread = t;
+    while (__atomic_exchange_n(&gs_bWin32ThreadLaunchLock, 1, __ATOMIC_ACQUIRE) != 0)
+        Sleep(1);
+    __atomic_store_n(&gs_pPendingWin32Thread, t, __ATOMIC_RELEASE);
     TCB* pTask = CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                             (QWORD)Win32_ChildThreadTrampoline, TASK_LOADBALANCINGID);
     if (!pTask)
     {
-        gs_pPendingWin32Thread = NULL;
+        __atomic_store_n(&gs_pPendingWin32Thread, NULL, __ATOMIC_RELEASE);
+        __atomic_store_n(&gs_bWin32ThreadLaunchLock, 0, __ATOMIC_RELEASE);
         t->used = FALSE;
         return NULL;
     }
-    while (gs_pPendingWin32Thread != NULL) Sleep(1);
+    {
+        QWORD waitStart = GetTickCount();
+        while (__atomic_load_n(&gs_pPendingWin32Thread, __ATOMIC_ACQUIRE) != NULL)
+        {
+            if (GetTickCount() - waitStart >= 5000)
+            {
+                __atomic_store_n(&gs_pPendingWin32Thread, NULL, __ATOMIC_RELEASE);
+                break;
+            }
+            Sleep(1);
+        }
+    }
+    __atomic_store_n(&gs_bWin32ThreadLaunchLock, 0, __ATOMIC_RELEASE);
     if (lpThreadId) *lpThreadId = (DWORD)(t->qwTaskID & 0xFFFFFFFFULL);
     return (W32_HANDLE)(H_THREAD_BASE + (QWORD)slot);
 }
@@ -1561,7 +1598,7 @@ static W32_HANDLE WIN32_ABI w32_CreateThread(void* lpSec, QWORD dwStackSize,
 static void WIN32_ABI w32_ExitThread(DWORD dwExitCode)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
-    QWORD tid = GetRunningTask(GetAPICID())->stLink.qwID;
+    QWORD tid = w32_current_task_id();
     if (pProc)
     {
         int i;
@@ -1570,7 +1607,7 @@ static void WIN32_ABI w32_ExitThread(DWORD dwExitCode)
             if (pProc->threads[i].used && pProc->threads[i].qwTaskID == tid)
             {
                 pProc->threads[i].exitCode = dwExitCode;
-                pProc->threads[i].exited = TRUE;
+                __atomic_store_n(&pProc->threads[i].exited, TRUE, __ATOMIC_RELEASE);
                 break;
             }
         }
@@ -1602,7 +1639,7 @@ static W32_BOOL WIN32_ABI w32_TerminateThread(W32_HANDLE hThread, DWORD dwExitCo
         // [FIX] 자기 자신이면 상태를 먼저 기록한 뒤 종료(기존엔 EndTask에서 바로 전환되어
         // exited가 기록되지 않았음). 다른 코어에서 실행 중이면 실제로 내려올 때까지 대기해서
         // 호출자가 곧바로 스레드가 쓰던 자원을 해제해도 안전하게 한다.
-        if (tid == GetRunningTask(GetAPICID())->stLink.qwID)
+        if (tid == w32_current_task_id())
             ExitTask();
         EndTask(tid);
         WaitForTaskOffCPU(tid);
@@ -1676,7 +1713,7 @@ static W32_HANDLE WIN32_ABI w32_CreateMutexA(void* lpSec, W32_BOOL bInitialOwner
     WIN32_SYNC_OBJ* o = &pProc->syncObjs[slot];
     MemSet(o, 0, sizeof(WIN32_SYNC_OBJ));
     o->used = TRUE; o->kind = 2; o->signaled = bInitialOwner ? 0 : 1;
-    if (bInitialOwner) o->ownerTaskID = GetRunningTask(GetAPICID())->stLink.qwID;
+    if (bInitialOwner) o->ownerTaskID = w32_current_task_id();
     if (lpName) k_strncpy(o->name, lpName, sizeof(o->name));
     return (W32_HANDLE)(H_SYNC_BASE + (QWORD)slot);
 }
@@ -1693,8 +1730,8 @@ static W32_BOOL WIN32_ABI w32_ReleaseMutex(W32_HANDLE hMutex)
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     int idx = sync_to_idx(hMutex);
     if (!pProc || idx < 0 || !pProc->syncObjs[idx].used) return 0;
-    pProc->syncObjs[idx].signaled = 1;
-    pProc->syncObjs[idx].ownerTaskID = 0;
+    __atomic_store_n(&pProc->syncObjs[idx].ownerTaskID, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&pProc->syncObjs[idx].signaled, 1, __ATOMIC_RELEASE);
     return 1;
 }
 
@@ -1737,30 +1774,30 @@ static BOOL sync_try_acquire(WIN32_PROCESS* pProc, W32_HANDLE hObj)
         WIN32_SYNC_OBJ* o = &pProc->syncObjs[sidx];
         if (o->kind == 1) // Event
         {
-            if (o->signaled)
-            {
-                if (!o->manualReset) o->signaled = 0;
-                return TRUE;
-            }
-            return FALSE;
+            if (o->manualReset)
+                return __atomic_load_n(&o->signaled, __ATOMIC_ACQUIRE) ? TRUE : FALSE;
+            return __sync_bool_compare_and_swap(&o->signaled, 1, 0) ? TRUE : FALSE;
         }
         else if (o->kind == 2) // Mutex
         {
-            QWORD tid = GetRunningTask(GetAPICID())->stLink.qwID;
-            if (o->signaled || o->ownerTaskID == tid)
+            QWORD tid = w32_current_task_id();
+            if (__atomic_load_n(&o->ownerTaskID, __ATOMIC_ACQUIRE) == tid)
+                return TRUE;
+            if (__sync_bool_compare_and_swap(&o->signaled, 1, 0))
             {
-                o->signaled = 0;
-                o->ownerTaskID = tid;
+                __atomic_store_n(&o->ownerTaskID, tid, __ATOMIC_RELEASE);
                 return TRUE;
             }
             return FALSE;
         }
         else if (o->kind == 3) // Semaphore
         {
-            if (o->signaled > 0)
+            int cur = __atomic_load_n(&o->signaled, __ATOMIC_ACQUIRE);
+            while (cur > 0)
             {
-                o->signaled--;
-                return TRUE;
+                if (__sync_bool_compare_and_swap(&o->signaled, cur, cur - 1))
+                    return TRUE;
+                cur = __atomic_load_n(&o->signaled, __ATOMIC_ACQUIRE);
             }
             return FALSE;
         }

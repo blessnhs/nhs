@@ -3,6 +3,7 @@
 #include "../DynamicMemory.h"
 #include "../Utility.h"
 #include "../FS/vfs.h"
+#include "../DebugLog.h"
 
 
 static const uint32_t CSWMagicNotOK = 0x01010101;
@@ -101,6 +102,10 @@ void usb_setupMSD(usb_interface_t* interface)
             capacityBuffer[1] = htonl(capacityBuffer[1]);
             msd->disk.sectorSize = (capacityBuffer[1] != 0) ? capacityBuffer[1] : 512;
             msd->disk.size = (((uint64_t)capacityBuffer[0]) + 1) * msd->disk.sectorSize;
+            DebugLog_Write("USBMSD", "READY sizeMB=%u secSize=%u totalSec=%lu",
+                           (uint32_t)(msd->disk.size / (1024ULL * 1024ULL)),
+                           (uint32_t)msd->disk.sectorSize,
+                           (QWORD)capacityBuffer[0] + 1ULL);
             Printf("\n[USB-MSD] Disk Ready: %u MB (%u bytes/sector)\n",
                    (uint32_t)(msd->disk.size / (1024ULL * 1024ULL)), (uint32_t)msd->disk.sectorSize);
         }
@@ -139,6 +144,7 @@ void usb_destroyMSD(usb_interface_t* interface)
     usb_msd_t* msd = interface->data;
     if (msd)
     {
+        DebugLog_Write("USBMSD", "DESTROY sizeMB=%u", (uint32_t)(msd->disk.size / (1024ULL * 1024ULL)));
         VFS_DetachUSBDisk(&msd->disk);
         interface->data = 0;
         FreeMemory(msd);
@@ -313,11 +319,13 @@ static int checkSCSICommand(void* MSDStatus, usb_msd_t* msd, uint16_t TransferLe
     }
     else if (CSWsignature == CSWMagicNotOK)
     {
+        DebugLog_Write("USBMSD", "CSW_SIG_NOTOK cmd=0x%X sig=0x%X", SCSIOpcode, CSWsignature);
         Printf("\nCSW signature wrong (not processed)");
         return -1;
     }
     else
     {
+        DebugLog_Write("USBMSD", "CSW_SIG_BAD cmd=0x%X sig=0x%X", SCSIOpcode, CSWsignature);
         Printf("\nCSW signature wrong (processed, but wrong value)");
         error = -2;
     }
@@ -335,6 +343,7 @@ static int checkSCSICommand(void* MSDStatus, usb_msd_t* msd, uint16_t TransferLe
     }
     else
     {
+        DebugLog_Write("USBMSD", "CSW_TAG_BAD cmd=0x%X tag=0x%X", SCSIOpcode, CSWtag);
         Printf("\nError: CSW tag wrong");
         error = -3;
     }
@@ -351,6 +360,7 @@ static int checkSCSICommand(void* MSDStatus, usb_msd_t* msd, uint16_t TransferLe
     }
     else
     {
+        DebugLog_Write("USBMSD", "CSW_RESIDUE cmd=0x%X res=%u reqLen=%u", SCSIOpcode, CSWDataResidue, TransferLength);
         Printf("\nCSW data residue: %u", CSWDataResidue);
     }
 
@@ -365,14 +375,17 @@ static int checkSCSICommand(void* MSDStatus, usb_msd_t* msd, uint16_t TransferLe
           #endif
             break;
         case 0x01:
+            DebugLog_Write("USBMSD", "CSW_CMD_FAIL cmd=0x%X res=%u", SCSIOpcode, CSWDataResidue);
             Printf("\nCommand %yh failed.", SCSIOpcode);
             return -4;
         case 0x02:
+            DebugLog_Write("USBMSD", "CSW_PHASE_ERR cmd=0x%X -> resetRecovery", SCSIOpcode);
             Printf("\nPhase Error. ");
             Printf("Reset recovery is needed.");
             usb_resetRecoveryMSD(msd);
             return -5;
         default:
+            DebugLog_Write("USBMSD", "CSW_STATUS_BAD cmd=0x%X st=0x%X", SCSIOpcode, CSWstatusByte);
             Printf("\nCSW status byte: undefined value (error).");
             return -6;
     }
@@ -415,7 +428,10 @@ static bool usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LB
     }
 
     if (!transfer.success)
+    {
+        DebugLog_Write("USBMSD", "IN_CBW_FAIL cmd=0x%X lba=%u len=%u", SCSIcommand, LBA, TransferLength);
         return false;
+    }
 
   /**************************************************************************************************************************************/
 
@@ -427,17 +443,51 @@ static bool usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LB
     if (statusBuffer == 0)
         statusBuffer = tempStatusBuffer;
 
-    usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointInMSD);
+    // [FIX] BBB 규격에 따라 Data IN과 CSW IN을 별도 전송으로 분리한다.
+    // 단일 전송에 묶으면 Data IN의 Short Packet/STALL 이벤트가 CSW 완료 전에
+    // pendingTransfer를 해제해 버려 이후 전송이 영구히 어긋날 수 있다.
+    bool dataOk = true;
     if (TransferLength > 0)
     {
+        usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointInMSD);
         usb_inTransaction(&transfer, false, dataBuffer, TransferLength);
+        usb_scheduleTransfer(&transfer);
+        usb_waitForTransfer(&transfer);
+        usb_destructTransfer(&transfer);
+        dataOk = transfer.success;
+        if (!dataOk && !UFI)
+        {
+            DebugLog_Write("USBMSD", "IN_DATA_FAIL cmd=0x%X lba=%u len=%u", SCSIcommand, LBA, TransferLength);
+            usb_clearFeatureHALT(msd->interface->device, msd->endpointInMSD);
+        }
     }
+
     if (!UFI)
+    {
+        MemSet(statusBuffer, 0, 13);
+        usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointInMSD);
         usb_inTransaction(&transfer, false, statusBuffer, 13);
-    usb_scheduleTransfer(&transfer);
-    usb_waitForTransfer(&transfer);
-    usb_destructTransfer(&transfer);
-    if (!transfer.success)
+        usb_scheduleTransfer(&transfer);
+        usb_waitForTransfer(&transfer);
+        usb_destructTransfer(&transfer);
+        if (!transfer.success)
+        {
+            DebugLog_Write("USBMSD", "IN_CSW_RETRY cmd=0x%X lba=%u", SCSIcommand, LBA);
+            usb_clearFeatureHALT(msd->interface->device, msd->endpointInMSD);
+            usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointInMSD);
+            usb_inTransaction(&transfer, false, statusBuffer, 13);
+            usb_scheduleTransfer(&transfer);
+            usb_waitForTransfer(&transfer);
+            usb_destructTransfer(&transfer);
+            if (!transfer.success)
+            {
+                DebugLog_Write("USBMSD", "IN_CSW_FAIL cmd=0x%X lba=%u", SCSIcommand, LBA);
+                return false;
+            }
+        }
+    }
+
+    if (!dataOk)
         return false;
 
 
@@ -474,12 +524,29 @@ static bool usb_sendSCSICommand_out(usb_msd_t* msd, uint8_t SCSIcommand, uint32_
 
         usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointOutMSD);
         usb_outTransaction(&transfer, false, &cbw, 31);
-        usb_outTransaction(&transfer, false, dataBuffer, TransferLength);
         usb_scheduleTransfer(&transfer);
         usb_waitForTransfer(&transfer);
         usb_destructTransfer(&transfer);
         if (!transfer.success)
+        {
+            DebugLog_Write("USBMSD", "OUT_CBW_FAIL cmd=0x%X lba=%u len=%u", SCSIcommand, LBA, TransferLength);
             return false;
+        }
+
+        if (TransferLength > 0)
+        {
+            usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointOutMSD);
+            usb_outTransaction(&transfer, false, dataBuffer, TransferLength);
+            usb_scheduleTransfer(&transfer);
+            usb_waitForTransfer(&transfer);
+            usb_destructTransfer(&transfer);
+            if (!transfer.success)
+            {
+                DebugLog_Write("USBMSD", "OUT_DATA_FAIL cmd=0x%X lba=%u len=%u", SCSIcommand, LBA, TransferLength);
+                usb_clearFeatureHALT(msd->interface->device, msd->endpointOutMSD);
+                return false;
+            }
+        }
     }
     else // UFI
     {
@@ -502,12 +569,19 @@ static bool usb_sendSCSICommand_out(usb_msd_t* msd, uint8_t SCSIcommand, uint32_
     if (statusBuffer == 0)
         statusBuffer = tempStatusBuffer;
 
+    MemSet(statusBuffer, 0, 13);
     usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointInMSD);
     usb_inTransaction(&transfer, false, statusBuffer, 13);
     usb_scheduleTransfer(&transfer);
     usb_waitForTransfer(&transfer);
     usb_destructTransfer(&transfer);
-    return transfer.success;
+    if (!transfer.success)
+    {
+        DebugLog_Write("USBMSD", "OUT_CSW_FAIL cmd=0x%X lba=%u", SCSIcommand, LBA);
+        usb_clearFeatureHALT(msd->interface->device, msd->endpointInMSD);
+        return false;
+    }
+    return checkSCSICommand(statusBuffer, msd, TransferLength, SCSIcommand) == 0;
 }
 
 static uint8_t testDeviceReady(usb_msd_t* msd)
@@ -757,6 +831,13 @@ FS_ERROR usb_readSectors(uint32_t sector, void* buffer, uint32_t count, disk_t* 
 
     usb_msd_t* msd = device->data;
     uint32_t secSize = (device->sectorSize != 0) ? (uint32_t)device->sectorSize : 512;
+    uint64_t totalSectors = device->size / secSize;
+    if (totalSectors > 0 && ((uint64_t)sector >= totalSectors || (uint64_t)count > totalSectors - sector))
+    {
+        DebugLog_Write("USBMSD", "READ_OOB lba=%u cnt=%u total=%lu", sector, count, totalSectors);
+        return CE_BAD_SECTOR_READ;
+    }
+
     uint8_t* p = (uint8_t*)buffer;
     uint32_t remain = count;
     uint32_t curLba = sector;
@@ -765,7 +846,16 @@ FS_ERROR usb_readSectors(uint32_t sector, void* buffer, uint32_t count, disk_t* 
     {
         uint32_t chunk = (remain > 8) ? 8 : remain;
         if (!usb_sendSCSICommand(msd, 0x28, curLba, (uint16_t)(chunk * secSize), p, 0))
-            return CE_BAD_SECTOR_READ;
+        {
+            // Retry once after lightweight BBB recovery in case of transient STALL/phase glitch
+            DebugLog_Write("USBMSD", "READ_RETRY lba=%u chunk=%u", curLba, chunk);
+            usb_resetRecoveryMSD(msd);
+            if (!usb_sendSCSICommand(msd, 0x28, curLba, (uint16_t)(chunk * secSize), p, 0))
+            {
+                DebugLog_Write("USBMSD", "READ_FAIL lba=%u chunk=%u", curLba, chunk);
+                return CE_BAD_SECTOR_READ;
+            }
+        }
         p += chunk * secSize;
         curLba += chunk;
         remain -= chunk;
@@ -780,6 +870,13 @@ FS_ERROR usb_writeSectors(uint32_t sector, const void* buffer, uint32_t count, d
 
     usb_msd_t* msd = device->data;
     uint32_t secSize = (device->sectorSize != 0) ? (uint32_t)device->sectorSize : 512;
+    uint64_t totalSectors = device->size / secSize;
+    if (totalSectors > 0 && ((uint64_t)sector >= totalSectors || (uint64_t)count > totalSectors - sector))
+    {
+        DebugLog_Write("USBMSD", "WRITE_OOB lba=%u cnt=%u total=%lu", sector, count, totalSectors);
+        return CE_WRITE_ERROR;
+    }
+
     const uint8_t* p = (const uint8_t*)buffer;
     uint32_t remain = count;
     uint32_t curLba = sector;
@@ -788,7 +885,10 @@ FS_ERROR usb_writeSectors(uint32_t sector, const void* buffer, uint32_t count, d
     {
         uint32_t chunk = (remain > 8) ? 8 : remain;
         if (!usb_sendSCSICommand_out(msd, 0x2A, curLba, (uint16_t)(chunk * secSize), p, 0))
+        {
+            DebugLog_Write("USBMSD", "WRITE_FAIL lba=%u chunk=%u", curLba, chunk);
             return CE_WRITE_ERROR;
+        }
         p += chunk * secSize;
         curLba += chunk;
         remain -= chunk;
@@ -798,35 +898,15 @@ FS_ERROR usb_writeSectors(uint32_t sector, const void* buffer, uint32_t count, d
 
 static void usb_resetRecoveryMSD(usb_msd_t* msd)
 {
-    // Reset Interface
+    DebugLog_Write("USBMSD", "RESET_RECOVERY");
+    // USB Mass Storage Bulk-Only Transport 5.3.4 Reset Recovery:
+    // 1) Bulk-Only Mass Storage Reset, 2) Clear Feature HALT on Bulk-In, 3) Clear Feature HALT on Bulk-Out.
+    // Do NOT call SET_CONFIGURATION here (reconfiguring endpoints breaks xHCI ring state).
     usb_bulkReset(msd);
-
-    // TEST ////////////////////////////////////
-    //usbSetFeatureHALT(device, device->numEndpointInMSD);
-    //usbSetFeatureHALT(device, device->numEndpointOutMSD);
-
-    // Clear Feature HALT to the Bulk-In  endpoint
-    Printf("\nGetStatus: %u", usb_getStatus(msd->interface->device, msd->endpointInMSD));
     usb_clearFeatureHALT(msd->interface->device, msd->endpointInMSD);
-    Printf("\nGetStatus: %u", usb_getStatus(msd->interface->device, msd->endpointInMSD));
-
-    // Clear Feature HALT to the Bulk-Out endpoint
-    Printf("\nGetStatus: %u", usb_getStatus(msd->interface->device, msd->endpointOutMSD));
     usb_clearFeatureHALT(msd->interface->device, msd->endpointOutMSD);
-    Printf("\nGetStatus: %u", usb_getStatus(msd->interface->device, msd->endpointOutMSD));
-
-    // set configuration to 1 and endpoint IN/OUT toggles to 0
-    usb_setConfiguration(msd->interface->device, 1); // set first configuration
-    uint8_t config = usb_getConfiguration(msd->interface->device);
-    if (config != 1)
-    {
-        Printf("\tconfiguration: %u (to be: 1)", config);
-    }
-
-    // start with correct endpoint toggles and reset interface
     msd->endpointOutMSD->toggle = false;
     msd->endpointInMSD->toggle = false;
-    usb_bulkReset(msd); // Reset Interface
 }
 
 static uint32_t showResultsRequestSense(const void* addr)

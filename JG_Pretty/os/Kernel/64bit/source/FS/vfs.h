@@ -80,5 +80,8 @@ BOOL VFS_DeleteRecursive(const char* path, int* outFilesDeleted, int* outDirsDel
 
 // Diagnostics / Shell helper
 void VFS_PrintVolumes(void);
+BOOL VFS_IsLocked(void);
+int  VFS_GetFileSectorMap(const char* path, BLOCKDEV** outDev, QWORD* outLBAs, int maxSectors);
+BOOL VFS_WriteRawSectors(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf);
 
 #endif /* __FS_VFS_H__ */

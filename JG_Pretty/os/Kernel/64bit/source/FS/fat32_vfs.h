@@ -33,5 +33,6 @@ BOOL FATVFS_WriteFile(FAT_VOLUME* vol, const char* relPath, const void* buf, QWO
 BOOL FATVFS_DeleteFile(FAT_VOLUME* vol, const char* relPath);
 BOOL FATVFS_CreateDir(FAT_VOLUME* vol, const char* relPath);
 BOOL FATVFS_DeleteDir(FAT_VOLUME* vol, const char* relPath);
+int  FATVFS_GetFileSectorMap(FAT_VOLUME* vol, const char* relPath, QWORD* outLBAs, int maxSectors);
 
 #endif /* __FS_FAT32_VFS_H__ */

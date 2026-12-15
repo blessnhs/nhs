@@ -32,6 +32,7 @@
 #include "utility.h"
 #include "fat32/fat_filelib.h"
 #include "FS/vfs.h"
+#include "DebugLog.h"
 #include "NETPROTOCOL/fd.h"
 #include "NETPROTOCOL/if.h"
 #include "NETPROTOCOL/socket.h"
@@ -206,6 +207,7 @@ void Main( void )
 	// Mount all SATA / IDE / USB storage partitions (NTFS, exFAT/FAT64, FAT32)
     UEFIBootTraceMark( GetUEFIBootInfo(), 0xb );
 	VFS_Initialize();
+	DebugLog_Init();
 
 
 	netif_t *netif = netif_findbyname ("eth0");
@@ -225,6 +227,9 @@ void Main( void )
 
     CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
                      ( QWORD ) deviceManager_checkDrives, TASK_LOADBALANCINGID );
+
+    CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
+                     ( QWORD ) DebugLog_FlushTask, TASK_LOADBALANCINGID );
 
     CreateTask( TASK_FLAGS_LOWEST | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM | TASK_FLAGS_IDLE, 0, 0,
                      ( QWORD ) IdleTask, GetAPICID() );

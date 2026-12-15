@@ -14,7 +14,7 @@ OVMF_VARS ?= $(firstword $(wildcard \
 	/usr/share/OVMF/OVMF_VARS_4M.fd \
 	/usr/share/OVMF/OVMF_VARS.fd))
 
-.PHONY: all BootUEFI Kernel64 WinApps image run run-headless clean
+.PHONY: all BootUEFI Kernel64 WinApps image run run-headless clean run-explorer-test
 
 all: BootUEFI Kernel64 WinApps image
 
@@ -87,6 +87,13 @@ QEMU_WSLG_ENV = $(shell if [ -d /mnt/wslg ]; then echo "DISPLAY=$${DISPLAY:-:0} 
 
 QEMU_ACCEL_ARGS ?= $(shell if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then echo "-enable-kvm -cpu host -smp 4"; else echo "-smp 2"; fi)
 
+EXPLORER_FIXTURE_DIR ?= /var/tmp/jgos-explorer-fixture
+
+run-explorer-test: ESP_IMG = /tmp/JGOS_EXPLORER_OS-$(shell id -u).img
+run-explorer-test: OVMF_VARS_COPY = /tmp/JGOS_EXPLORER_OVMF_VARS-$(shell id -u).fd
+run-explorer-test: QEMU_FIXTURE_ARGS = -drive if=none,id=tree-sata,format=raw,snapshot=on,file="$(EXPLORER_FIXTURE_DIR)/sata.img" -device ide-hd,bus=ahci.0,drive=tree-sata -drive if=none,id=tree-usb,format=raw,snapshot=on,file="$(EXPLORER_FIXTURE_DIR)/usb.img" -device usb-storage,bus=xhci.0,drive=tree-usb
+run-explorer-test: run
+
 run: image
 	@if [ -z "$(OVMF_CODE)" ]; then \
 		echo "[ERROR] OVMF firmware not found. Install: sudo apt install ovmf"; \
@@ -105,6 +112,8 @@ run: image
 		-device pcnet,netdev=net0 \
 		$(QEMU_AUDIO_ARGS) \
 		$(QEMU_USB_ARGS) \
+		$(QEMU_FIXTURE_ARGS) \
+		$(QEMU_EXTRA_ARGS) \
 		-serial stdio
 
 run-headless: image
@@ -123,6 +132,7 @@ run-headless: image
 		-netdev user,id=net0,ipv4=on,ipv6=on \
 		-device pcnet,netdev=net0 \
 		$(QEMU_USB_ARGS) \
+		$(QEMU_EXTRA_ARGS) \
 		-display none \
 		-serial stdio
 

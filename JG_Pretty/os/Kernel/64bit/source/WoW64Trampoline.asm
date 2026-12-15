@@ -50,6 +50,8 @@ WoW64_Call32:
     mov  dword [rsp], eax
 
     ; Switch data & stack segments to 32-bit Compatibility Mode (D/B=1)
+    ; Keep interrupts disabled across CS/SS/DS/ES/FS transition so no IRQ sees mismatched segments.
+    cli
     mov  ax, 0x130
     mov  ds, ax
     mov  es, ax
@@ -57,16 +59,22 @@ WoW64_Call32:
     mov  ax, 0x138          ; FS = 32-bit Windows TEB segment!
     mov  fs, ax
 
-    ; Far return from 64-bit -> 32-bit CS (0x128) at fn32 (r12d)
-    mov  eax, r12d          ; zero-extend to rax
+    ; Far return from 64-bit -> 32-bit CS (0x128) via sti trampoline into fn32 (edx)
+    mov  edx, r12d          ; edx = fn32 target address (caller-saved in x86)
     push qword 0x128
+    mov  eax, wow64_enter32_sti
     push rax
     db   0x48, 0xCB         ; retfq (64-bit far return into 32-bit CS!)
 
 [BITS 32]
+wow64_enter32_sti:
+    sti
+    jmp  edx
+
 wow64_ret_from_32:
     ; Returned from 32-bit function with return value in EAX!
-    ; Far jump back to 64-bit kernel CS (0x08)
+    ; Far jump back to 64-bit kernel CS (0x08) with IRQs masked until segments match
+    cli
     jmp  0x08:wow64_back_to_64
 
 [BITS 64]
@@ -78,6 +86,7 @@ wow64_back_to_64:
     mov  ss, bx
     mov  fs, bx
     mov  gs, bx
+    sti
 
     ; Restore saved 64-bit registers & stack frame (5 qwords below rbp = 40 bytes)
     lea  rsp, [rbp - 40]
@@ -106,6 +115,7 @@ WoW64_Thunk32To64:
     ; Stack now: [esp+0..12] = edi,esi,ebx,ebp; [esp+16] = retAddr32; [esp+20] = arg0
     lea  edx, [esp + 20]    ; edx = DWORD* pArgs32
     ; eax already holds thunkIdx!
+    cli
     jmp  0x08:wow64_thunk_enter64
 
 [BITS 64]
@@ -117,6 +127,7 @@ wow64_thunk_enter64:
     mov  ss, bx
     mov  fs, bx
     mov  gs, bx
+    sti
 
     ; Prepare System V AMD64 args for WoW64_DispatchAPI(DWORD thunkIdx, DWORD* pArgs32)
     mov  esp, esp           ; guarantee upper 32 bits of RSP are zero
@@ -135,6 +146,7 @@ wow64_thunk_enter64:
     shr  rcx, 32            ; ecx = popBytes (0 for cdecl, argCount*4 for stdcall)
 
     ; Switch segments back to 32-bit Compatibility Mode
+    cli
     mov  bx, 0x130
     mov  ds, bx
     mov  es, bx
@@ -150,6 +162,7 @@ wow64_thunk_enter64:
 
 [BITS 32]
 wow64_thunk_exit32:
+    sti
     pop  edi
     pop  esi
     pop  ebx

@@ -7,6 +7,7 @@
 #include "../Synchronization.h"
 #include "../Utility.h"
 #include "../Console.h"
+#include "../DebugLog.h"
 #include "../STORAGE/usb_msd.h"
 
 typedef struct
@@ -236,10 +237,12 @@ void VFS_AttachUSBDisk(disk_t* disk)
 
 void VFS_DetachUSBDisk(disk_t* disk)
 {
+    DebugLog_DetachUSBDisk(disk);
     vfs_lock();
     deviceManager_destructDisk(disk);
     vfs_remove_usb_volumes(disk);
     vfs_unlock();
+    DebugLog_Write("VFS", "USB disk detached ptr=0x%Q vols=%d", (QWORD)disk, g_volumeCount);
 }
 
 BOOL VFS_EjectUSB(char drive)
@@ -250,6 +253,7 @@ BOOL VFS_EjectUSB(char drive)
     {
         disk_t* disk = g_volumes[i].usbDisk;
         if (g_volumes[i].info.letter != vfs_toupper(drive) || !disk) continue;
+        DebugLog_DetachUSBDisk(disk);
         if (USB_MSD_Flush(disk))
         {
             disk->ejected = true;
@@ -310,12 +314,16 @@ static VFS_VOLUME* vfs_resolve_volume(const char* path, const char** outRelPath)
 
 int VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries)
 {
+    const char* safePath = path ? path : "";
+    DebugLog_SetStage("VFS_ListDir:lock", safePath);
+    QWORD t0 = GetTickCount();
     vfs_lock();
     const char* rel = NULL;
-    VFS_VOLUME* vol = vfs_resolve_volume(path ? path : "", &rel);
+    VFS_VOLUME* vol = vfs_resolve_volume(safePath, &rel);
     int res = -1;
     if (vol)
     {
+        DebugLog_SetStage("VFS_ListDir:fs", safePath);
         switch (vol->info.fsType)
         {
             case VFS_FS_NTFS:
@@ -333,7 +341,21 @@ int VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries)
                 break;
         }
     }
+    else
+    {
+        DebugLog_Write("VFS", "ListDir volume not found path='%s' volCount=%d", safePath, g_volumeCount);
+    }
     vfs_unlock();
+    QWORD elapsed = GetTickCount() - t0;
+    if (res < 0 || elapsed >= 150)
+    {
+        DebugLog_Write("VFS", "ListDir path='%s' fs=%s bus=%s res=%d dt=%lums",
+                       safePath,
+                       vol ? vol->info.fsTypeName : "NONE",
+                       vol ? vol->info.busName : "NONE",
+                       res, elapsed);
+    }
+    DebugLog_SetStage("VFS_ListDir:done", safePath);
     return res;
 }
 
@@ -919,4 +941,36 @@ BOOL VFS_MoveRecursiveWithProgress(const char* srcPath, const char* dstPath,
 BOOL VFS_MoveRecursive(const char* srcPath, const char* dstPath, int* outFilesMoved, int* outDirsMoved)
 {
     return VFS_MoveRecursiveWithProgress(srcPath, dstPath, outFilesMoved, outDirsMoved, NULL, NULL);
+}
+
+BOOL VFS_IsLocked(void)
+{
+    return g_vfsMutexInit ? g_vfsMutex.bLockFlag : FALSE;
+}
+
+int VFS_GetFileSectorMap(const char* path, BLOCKDEV** outDev, QWORD* outLBAs, int maxSectors)
+{
+    if (!path || !outDev || !outLBAs || maxSectors <= 0)
+        return 0;
+    vfs_lock();
+    const char* rel = NULL;
+    VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
+    int res = 0;
+    if (vol && (vol->info.fsType == VFS_FS_FAT32 || vol->info.fsType == VFS_FS_FAT16))
+    {
+        *outDev = vol->fs.fat.dev;
+        res = FATVFS_GetFileSectorMap(&vol->fs.fat, rel, outLBAs, maxSectors);
+    }
+    vfs_unlock();
+    return res;
+}
+
+BOOL VFS_WriteRawSectors(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
+{
+    if (!dev || !buf || count == 0)
+        return FALSE;
+    vfs_lock();
+    BOOL ok = BlockDev_Write(dev, lba, count, buf);
+    vfs_unlock();
+    return ok;
 }
