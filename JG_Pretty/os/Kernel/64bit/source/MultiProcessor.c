@@ -10,30 +10,76 @@
 #include "MPConfigurationTable.h"
 #include "AssemblyUtility.h"
 #include "LocalAPIC.h"
+#include "Descriptor.h"
+#include "DynamicMemory.h"
 #include "PIT.h"
+#include "Utility.h"
 
 // 활성화된 Application Processor의 개수
 volatile int g_iWakeUpApplicationProcessorCount = 0;
-// APIC ID 레지스터의 어드레스
+// APIC ID 레지스터의 어드레스 (레거시 참조 호환)
 volatile QWORD g_qwAPICIDAddress = 0;
-// 실제로 부팅되어 스케줄러가 초기화된 코어의 APIC ID 마스크 (비연속 APIC ID 예: 0,2,4,6 지원)
-static volatile BYTE gs_vbOnlineAPICMask[ MAXPROCESSORCOUNT ] = { 0 };
 
-void RegisterOnlineAPICID( BYTE bAPICID )
+// EntryPoint.s에서 AP 코어가 참조하는 순차 슬롯 배정 / 동적 스택 풀 / 초과 코어 파킹 변수
+volatile DWORD g_dwNextCoreSlot = 1;
+volatile DWORD g_dwMaxBootableCores = 1;
+volatile QWORD g_qwAPStackBase = 0;
+volatile DWORD g_dwParkedCoreCount = 0;
+
+static volatile BOOL  gs_bCoreIndexReady = FALSE;
+static volatile BYTE  gs_vbOnlineCoreMask[ MAXPROCESSORCOUNT ] = { 0 };
+static volatile DWORD gs_vdwCoreToHwAPIC[ MAXPROCESSORCOUNT ] = { 0 };
+static volatile QWORD gs_qwAPISTBase = 0;
+
+static inline WORD mp_read_tr( void )
 {
-    if( bAPICID < MAXPROCESSORCOUNT )
+    WORD wTR = 0;
+    __asm__ volatile( "str %0" : "=r"( wTR ) );
+    return wTR;
+}
+
+void SetCoreIndexReady( BOOL bReady )
+{
+    __atomic_store_n( &gs_bCoreIndexReady, bReady ? TRUE : FALSE, __ATOMIC_RELEASE );
+}
+
+void RegisterCoreAPICMapping( WORD wCoreIndex, DWORD dwHwAPICID )
+{
+    if( wCoreIndex < MAXPROCESSORCOUNT )
     {
-        __atomic_store_n( &gs_vbOnlineAPICMask[ bAPICID ], 1, __ATOMIC_RELEASE );
+        __atomic_store_n( &gs_vdwCoreToHwAPIC[ wCoreIndex ], dwHwAPICID, __ATOMIC_RELEASE );
     }
 }
 
-BOOL IsOnlineAPICID( BYTE bAPICID )
+DWORD GetHardwareAPICIDOfCore( WORD wCoreIndex )
 {
-    if( bAPICID >= MAXPROCESSORCOUNT )
+    if( wCoreIndex >= MAXPROCESSORCOUNT )
+    {
+        return 0;
+    }
+    return __atomic_load_n( &gs_vdwCoreToHwAPIC[ wCoreIndex ], __ATOMIC_ACQUIRE );
+}
+
+DWORD GetHardwareAPICID( void )
+{
+    return ReadLocalAPICHardwareID();
+}
+
+void RegisterOnlineAPICID( WORD wCoreIndex )
+{
+    if( wCoreIndex < MAXPROCESSORCOUNT )
+    {
+        __atomic_store_n( &gs_vbOnlineCoreMask[ wCoreIndex ], 1, __ATOMIC_RELEASE );
+    }
+}
+
+BOOL IsOnlineAPICID( WORD wCoreIndex )
+{
+    if( wCoreIndex >= MAXPROCESSORCOUNT )
     {
         return FALSE;
     }
-    return __atomic_load_n( &gs_vbOnlineAPICMask[ bAPICID ], __ATOMIC_ACQUIRE ) ? TRUE : FALSE;
+    return __atomic_load_n( &gs_vbOnlineCoreMask[ wCoreIndex ], __ATOMIC_ACQUIRE ) ? TRUE : FALSE;
 }
 
 int GetOnlineProcessorCount( void )
@@ -41,7 +87,7 @@ int GetOnlineProcessorCount( void )
     int i, iCount = 0;
     for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
     {
-        if( __atomic_load_n( &gs_vbOnlineAPICMask[ i ], __ATOMIC_ACQUIRE ) )
+        if( __atomic_load_n( &gs_vbOnlineCoreMask[ i ], __ATOMIC_ACQUIRE ) )
         {
             iCount++;
         }
@@ -49,7 +95,7 @@ int GetOnlineProcessorCount( void )
     return ( iCount > 0 ) ? iCount : 1;
 }
 
-BYTE GetOnlineAPICIDByIndex( int iIndex )
+WORD GetOnlineAPICIDByIndex( int iIndex )
 {
     int i, iSeen = 0;
     if( iIndex < 0 )
@@ -58,11 +104,11 @@ BYTE GetOnlineAPICIDByIndex( int iIndex )
     }
     for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
     {
-        if( __atomic_load_n( &gs_vbOnlineAPICMask[ i ], __ATOMIC_ACQUIRE ) )
+        if( __atomic_load_n( &gs_vbOnlineCoreMask[ i ], __ATOMIC_ACQUIRE ) )
         {
             if( iSeen == iIndex )
             {
-                return ( BYTE ) i;
+                return ( WORD ) i;
             }
             iSeen++;
         }
@@ -70,16 +116,82 @@ BYTE GetOnlineAPICIDByIndex( int iIndex )
     return 0;
 }
 
+DWORD GetParkedCoreCount( void )
+{
+    return __atomic_load_n( &g_dwParkedCoreCount, __ATOMIC_ACQUIRE );
+}
+
+DWORD GetMaxBootableCores( void )
+{
+    return __atomic_load_n( &g_dwMaxBootableCores, __ATOMIC_ACQUIRE );
+}
+
+/**
+ *  AP 코어용 커널 스택(코어당 32KB)과 IST1 인터럽트 스택(코어당 16KB)을 동적 할당한다.
+ *  RAM이 부족할 경우 할당 가능한 코어 수로 안전하게 낮추고, 초과 코어는 EntryPoint.s에서 HLT 파킹된다.
+ */
+static void PrepareApplicationProcessorStacks( int iDetectedCount )
+{
+    int iTarget = iDetectedCount;
+    if( iTarget < 1 ) iTarget = 1;
+    if( iTarget > MAXPROCESSORCOUNT ) iTarget = MAXPROCESSORCOUNT;
+
+    g_dwNextCoreSlot = 1;
+    g_dwParkedCoreCount = 0;
+    g_qwAPStackBase = 0;
+    gs_qwAPISTBase = 0;
+
+    if( iTarget <= 1 )
+    {
+        g_dwMaxBootableCores = 1;
+        return;
+    }
+
+    // 동적 메모리의 절반을 넘지 않는 범위에서 AP 스택(32KB) + IST1(16KB) 할당
+    while( iTarget > 1 )
+    {
+        QWORD qwAPCount = ( QWORD ) ( iTarget - 1 );
+        QWORD qwStackBytes = qwAPCount * ( QWORD ) AP_CORE_STACK_SIZE;
+        QWORD qwISTBytes   = qwAPCount * ( QWORD ) AP_CORE_IST_SIZE;
+        BYTE* pbStacks = ( BYTE* ) AllocateMemory( qwStackBytes );
+        if( pbStacks != NULL )
+        {
+            BYTE* pbISTs = ( BYTE* ) AllocateMemory( qwISTBytes );
+            if( pbISTs != NULL )
+            {
+                int c;
+                g_qwAPStackBase = ( QWORD ) pbStacks;
+                gs_qwAPISTBase  = ( QWORD ) pbISTs;
+                for( c = 1 ; c < iTarget ; c++ )
+                {
+                    QWORD qwISTTop = ( QWORD ) pbISTs + ( ( QWORD ) c * ( QWORD ) AP_CORE_IST_SIZE );
+                    SetCoreISTAddress( ( WORD ) c, qwISTTop );
+                }
+                g_dwMaxBootableCores = ( DWORD ) iTarget;
+                return;
+            }
+            FreeMemory( pbStacks );
+        }
+        // RAM이 작으면 코어 한도를 단계적으로 낮춰 안전 부팅 보장 (나머지 코어는 자동 파킹)
+        iTarget = 1 + ( ( iTarget - 1 ) / 2 );
+    }
+
+    g_dwMaxBootableCores = 1;
+}
+
 /**
  *  로컬 APIC를 활성화하고 AP(Application Processor)를 활성화
  */
 BOOL StartUpApplicationProcessor( void )
 {
-    // MP 설정 테이블 분석
+    // MP/ACPI 설정 테이블 분석
     if( AnalysisMPConfigurationTable() == FALSE )
     {
         return FALSE;
     }
+
+    // BSP(코어 0)의 실제 하드웨어 APIC ID 매핑 등록
+    RegisterCoreAPICMapping( 0, ReadLocalAPICHardwareID() );
     
     // 모든 프로세서에서 로컬 APIC를 사용하도록 활성화
     EnableGlobalLocalAPIC();
@@ -102,88 +214,70 @@ BOOL StartUpApplicationProcessor( void )
 static BOOL WakeUpApplicationProcessor( void )
 {
     MPCONFIGRUATIONMANAGER* pstMPManager;
-    MPCONFIGURATIONTABLEHEADER* pstMPHeader;
     QWORD qwLocalAPICBaseAddress;
     BOOL bInterruptFlag;
     int i;
+    int iDetectedCount;
 
     // 인터럽트를 불가로 설정
     bInterruptFlag = SetInterruptFlag( FALSE );
 
-    // MP 설정 테이블 헤더에 저장된 로컬 APIC의 메모리 맵 I/O 어드레스를 사용
-    pstMPManager = kGetMPConfigurationManager(); 
-    pstMPHeader = pstMPManager->pstMPConfigurationTableHeader;
-    qwLocalAPICBaseAddress = pstMPHeader->dwMemoryMapIOAddressOfLocalAPIC;
-
-    // APIC ID 레지스터의 어드레스(0xFEE00020)를 저장하여, Application Processor가
-    // 자신의 APIC ID를 읽을 수 있게 함
+    pstMPManager = kGetMPConfigurationManager();
+    qwLocalAPICBaseAddress = GetLocalAPICBaseAddress();
     g_qwAPICIDAddress = qwLocalAPICBaseAddress + APIC_REGISTER_APICID;
 
-    // 단일 코어 시스템이면 INIT/SIPI를 전송할 필요 없음
-    if( pstMPManager->iProcessorCount <= 1 )
+    iDetectedCount = GetProcessorCount();
+    if( iDetectedCount <= 1 )
+    {
+        g_dwMaxBootableCores = 1;
+        SetInterruptFlag( bInterruptFlag );
+        return TRUE;
+    }
+
+    // AP 깨우기 전에 코어별 전용 스택(32KB)과 IST1(16KB)을 준비
+    PrepareApplicationProcessorStacks( iDetectedCount );
+    if( g_dwMaxBootableCores <= 1 )
     {
         SetInterruptFlag( bInterruptFlag );
         return TRUE;
     }
     
     //--------------------------------------------------------------------------
-    // 하위 인터럽트 커맨드 레지스터(Lower Interrupt Command Register, 0xFEE00300)에
-    // 초기화(INIT) IPI와 시작(Start Up) IPI를 전송하여 AP를 깨움
+    // 초기화(INIT) IPI 전송 (xAPIC MMIO 및 x2APIC MSR 모두 지원)
     //--------------------------------------------------------------------------
-    //--------------------------------------------------------------------------
-    // 초기화(INIT) IPI 전송
-    //--------------------------------------------------------------------------
-    // 하위 인터럽트 커맨드 레지스터(0xFEE00300)을 사용해서 BSP(Bootstrap Processor)를
-    // 제외한 나머지 코어에 INIT IPI를 전송
-    // AP(Application Processor)는 보호 모드 커널(0x10000)에서 시작
-    // All Excluding Self, Edge Trigger, Assert, Physical Destination, INIT
-    *( DWORD* )( qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER ) = 
+    SendLocalAPICICRBroadcast(
         APIC_DESTINATIONSHORTHAND_ALLEXCLUDINGSELF | APIC_TRIGGERMODE_EDGE |
-        APIC_LEVEL_ASSERT | APIC_DESTINATIONMODE_PHYSICAL | APIC_DELIVERYMODE_INIT;
+        APIC_LEVEL_ASSERT | APIC_DESTINATIONMODE_PHYSICAL | APIC_DELIVERYMODE_INIT );
     
     // PIT를 직접 제어하여 10ms 동안 대기
     WaitUsingDirectPIT( MSTOCOUNT( 10 ) );
         
-    // 하위 인터럽트 커맨드 레지스터(0xFEE00300)에서 전달 상태 비트(비트 12)를 
-    // 확인하여 성공 여부 판별
-    if( *( DWORD* )( qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER ) &
-            APIC_DELIVERYSTATUS_PENDING )
+    if( !IsX2APICEnabled() &&
+        ( *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER ) &
+          APIC_DELIVERYSTATUS_PENDING ) )
     {
-        // 타이머 인터럽트가 1초에 1000번 발생하도록 재설정
         InitializePIT( MSTOCOUNT( 1 ), TRUE );
-        
-        // 인터럽트 플래그를 복원
         SetInterruptFlag( bInterruptFlag );
         return FALSE;
     }
     
     //--------------------------------------------------------------------------
-    // 시작(Start Up) IPI 전송, 2회 반복 전송함
+    // 시작(Start Up) IPI 전송, 2회 반복 전송함 (벡터 0x10 = 0x10000)
     //--------------------------------------------------------------------------
     for( i = 0 ; i < 2 ; i++ )
     {
-        // 하위 인터럽트 커맨드 레지스터(0xFEE00300)을 사용해서 BSP를 제외한 
-        // 나머지 코어에 SIPI 메시지를 전송
-        // 보호 모드 커널이 시작하는 0x10000에서 실행시키려고 0x10(0x10000 / 4Kbyte)를
-        // 인터럽트 벡터로 설정
-        // All Excluding Self, Edge Trigger, Assert, Physical Destination, Start Up
-        *( DWORD* )( qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER ) = 
+        SendLocalAPICICRBroadcast(
             APIC_DESTINATIONSHORTHAND_ALLEXCLUDINGSELF | APIC_TRIGGERMODE_EDGE |
-            APIC_LEVEL_ASSERT | APIC_DESTINATIONMODE_PHYSICAL | 
-            APIC_DELIVERYMODE_STARTUP | 0x10;
+            APIC_LEVEL_ASSERT | APIC_DESTINATIONMODE_PHYSICAL |
+            APIC_DELIVERYMODE_STARTUP | 0x10 );
         
-        // PIT를 직접 제어하여 200us 동안 대기
         WaitUsingDirectPIT( USTOCOUNT( 200 ) );
             
-        // 하위 인터럽트 커맨드 레지스터(0xFEE00300)에서 전달 상태 비트(비트 12)를 
-        // 확인하여 성공 여부 판별
-        if( *( DWORD* )( qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER ) &
-                APIC_DELIVERYSTATUS_PENDING )
+        if( !IsX2APICEnabled() &&
+            ( *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER ) &
+              APIC_DELIVERYSTATUS_PENDING ) )
         {
-            // 타이머 인터럽트가 1초에 1000번 발생하도록 재설정
             InitializePIT( MSTOCOUNT( 1 ), TRUE );
-            
-            // 인터럽트 플래그를 복원
             SetInterruptFlag( bInterruptFlag );
             return FALSE;
         }
@@ -195,44 +289,40 @@ static BOOL WakeUpApplicationProcessor( void )
     // 인터럽트 플래그를 복원
     SetInterruptFlag( bInterruptFlag );
     
-    // Application Processor가 모두 깨어날 때까지 대기 (최대 1초 타임아웃)
-    for( i = 0 ; i < 20 ; i++ )
+    // 허용된 Application Processor가 모두 깨어날 때까지 대기 (대규모 코어 환경 고려 최대 2초)
     {
-        if( g_iWakeUpApplicationProcessorCount >= ( pstMPManager->iProcessorCount - 1 ) )
+        int iExpectedAPs = ( int ) g_dwMaxBootableCores - 1;
+        for( i = 0 ; i < 40 ; i++ )
         {
-            break;
+            if( g_iWakeUpApplicationProcessorCount >= iExpectedAPs )
+            {
+                break;
+            }
+            Sleep( 50 );
         }
-        Sleep( 50 );
     }
     return TRUE;
 }
 
 /**
- *  APIC ID 레지스터에서 APIC ID를 반환
+ *  현재 CPU의 순차 논리 코어 인덱스(0 .. MAXPROCESSORCOUNT-1)를 O(1)로 반환
+ *  (LoadTR 이후 TR = GDT_TSSSEGMENT + coreIndex * 16 이므로 str 명령 1회로 정확히 복원)
  */
-BYTE GetAPICID( void )
+WORD GetAPICID( void )
 {
-    MPCONFIGURATIONTABLEHEADER* pstMPHeader;
-    QWORD qwLocalAPICBaseAddress;
-
-    // APIC ID 어드레스의 값이 설정되지 않았으면, MP 설정 테이블에서 값을 읽어서 설정
-    if( g_qwAPICIDAddress == 0 )
+    if( __atomic_load_n( &gs_bCoreIndexReady, __ATOMIC_ACQUIRE ) == FALSE )
     {
-        // MP 설정 테이블 헤더에 저장된 로컬 APIC의 메모리 맵 I/O 어드레스를 사용
-        pstMPHeader = kGetMPConfigurationManager()->pstMPConfigurationTableHeader;
-        if( pstMPHeader == NULL )
-        {
-            return 0;
-        }
-        
-        // APIC ID 레지스터의 어드레스((0xFEE00020)를 저장하여, 자신의 APIC ID를
-        // 읽을 수 있게 함
-        qwLocalAPICBaseAddress = pstMPHeader->dwMemoryMapIOAddressOfLocalAPIC;
-        g_qwAPICIDAddress = qwLocalAPICBaseAddress + APIC_REGISTER_APICID;
+        return 0;
     }
-    
-    BYTE APIC = *( ( DWORD* ) g_qwAPICIDAddress ) >> 24;
-
-    // APIC ID 레지스터의 Bit 24~31의 값을 반환    
-    return APIC % MAXPROCESSORCOUNT;
+    WORD wTR = mp_read_tr();
+    if( wTR < GDT_TSSSEGMENT )
+    {
+        return 0;
+    }
+    WORD wCoreIndex = ( WORD ) ( ( wTR - GDT_TSSSEGMENT ) >> 4 );
+    if( wCoreIndex >= MAXPROCESSORCOUNT )
+    {
+        return 0;
+    }
+    return wCoreIndex;
 }

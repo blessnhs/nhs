@@ -10,7 +10,7 @@ CFLAGS32 = -target i386-unknown-windows -ffreestanding -fno-stack-protector \
 
 .PHONY: all clean
 
-all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe retro32.exe videoplayer.exe
+all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe retro32.exe videoplayer.exe webbrowser.exe
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -57,6 +57,12 @@ videoplayer.obj: videoplayer.c
 
 videoplayer.exe: videoplayer.obj $(VIDEO_CODEC_OBJECTS) kernel32.lib user32.lib ddraw.lib winmm.lib comdlg32.lib
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+ws2_32.lib: ws2_32.def
+	$(LLD_LINK) /def:$< /machine:x64 /out:$@
+
+webbrowser.exe: webbrowser.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ webbrowser.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib msvcrt.lib
 
 clean:
 	rm -f *.obj *.lib *.exp *.exe $(VIDEO_CODEC_OBJECTS)

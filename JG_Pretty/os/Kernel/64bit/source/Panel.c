@@ -11,6 +11,15 @@
 #include "FileViewer.h"
 #include "NetworkSettings.h"
 #include "VNCViewer.h"
+#include "SettingsApp.h"
+#include "WebBrowser.h"
+#include "CameraApp.h"
+#include "HangulIME.h"
+#include "MultiProcessor.h"
+#include "STORAGE/nvme.h"
+#include "AUDIO/hda.h"
+#include "NETWORK/e1000.h"
+#include "NETWORK/rtl8169.h"
 #include "vbe.h"
 #include "Mouse.h"
 
@@ -28,6 +37,9 @@ APPLICATIONENTRY gs_vstApplicationTable[] =
         { "Console Shell for GUI", GUIConsoleShellTask },
         { "Image Viewer Task", ImageViewerTask },
         { "Remote Desktop (VNC)", VNCViewerTask },
+        { "System Settings", SettingsAppTask },
+        { "Web Browser", WebBrowserTask },
+        { "USB Camera", CameraAppTask },
 };
 
 // 애플리케이션 패널에서 사용하는 자료구조
@@ -140,6 +152,176 @@ static BOOL CreateApplicationPanelWindow( void )
     return TRUE;
 }
 
+#define TASKBAR_MAX_SLOTS 10
+typedef struct
+{
+    QWORD qwWindowID;
+    DWORD dwFlags;
+    BOOL  bIsTop;
+    RECT  stArea;
+    char  vcTitle[ 24 ];
+} TASKBAR_SLOT;
+
+static TASKBAR_SLOT gs_vstTaskbarSlots[ TASKBAR_MAX_SLOTS ];
+static int  gs_iTaskbarSlotCount = 0;
+static RECT gs_stIMEButtonArea;
+static RECT gs_stSysButtonArea;
+static int  gs_iLastTaskbarTheme = -1;
+static BOOL gs_bLastTaskbarKorean = FALSE;
+static DWORD gs_dwLastTaskbarHash = 0;
+
+static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
+{
+    RECT stWindowArea;
+    if( GetWindowArea( qwWindowID, &stWindowArea ) == FALSE ) return;
+    int W = GetRectangleWidth( &stWindowArea );
+
+    int iTheme = GetGUITheme();
+    const GUI_THEME_PALETTE* pal = GetGUIThemePalette( iTheme );
+    BOOL bKor = HangulIME_IsKorean();
+
+    WINDOW_SNAPSHOT vstSnap[ TASKBAR_MAX_SLOTS ];
+    int iWinCount = GetWindowListSnapshot( vstSnap, TASKBAR_MAX_SLOTS );
+
+    // Compute simple state hash so we only redraw taskbar when needed
+    DWORD dwHash = ( DWORD ) iWinCount ^ ( ( DWORD ) iTheme << 8 ) ^ ( bKor ? 0x10000U : 0U );
+    for( int i = 0 ; i < iWinCount ; i++ )
+    {
+        dwHash = dwHash * 33U + ( DWORD )( vstSnap[ i ].qwWindowID & 0xFFFF )
+                 + ( vstSnap[ i ].bIsTop ? 7U : 0U )
+                 + ( ( vstSnap[ i ].dwFlags & WINDOW_FLAGS_MINIMIZED ) ? 13U : 0U );
+    }
+
+    static QWORD s_qwLastIdleStatTick = 0;
+    QWORD qwNow = GetTickCount();
+    BOOL bIdleTickRefresh = ( iWinCount == 0 && ( qwNow - s_qwLastIdleStatTick ) >= 1000 );
+    if( !bForce && !bIdleTickRefresh &&
+        dwHash == gs_dwLastTaskbarHash &&
+        iTheme == gs_iLastTaskbarTheme &&
+        bKor == gs_bLastTaskbarKorean )
+    {
+        return;
+    }
+    gs_dwLastTaskbarHash = dwHash;
+    gs_iLastTaskbarTheme = iTheme;
+    gs_bLastTaskbarKorean = bKor;
+    if( iWinCount == 0 ) s_qwLastIdleStatTick = qwNow;
+
+    int clockX1 = W - APPLICATIONPANEL_CLOCKWIDTH - 16;
+    SetRectangleData( clockX1 - 46, 4, clockX1 - 6, APPLICATIONPANEL_HEIGHT - 5, &gs_stIMEButtonArea );
+    SetRectangleData( clockX1 - 92, 4, clockX1 - 50, APPLICATIONPANEL_HEIGHT - 5, &gs_stSysButtonArea );
+
+    // Redraw taskbar chrome if theme changed or forced
+    DrawRect( qwWindowID, 0, 0, W - 1, APPLICATIONPANEL_HEIGHT - 1, pal->stPanelBorder, FALSE );
+    DrawRect( qwWindowID, 1, 1, W - 2, APPLICATIONPANEL_HEIGHT - 2, pal->stPanelBg, TRUE );
+
+    int tabsRightLimit = gs_stSysButtonArea.iX1 - 8;
+    gs_iTaskbarSlotCount = 0;
+
+    if( iWinCount > 0 )
+    {
+        int availW = tabsRightLimit - 8;
+        int tabW = availW / iWinCount - 4;
+        if( tabW > 152 ) tabW = 152;
+        if( tabW < 64 ) tabW = 64;
+
+        int curX = 6;
+        for( int i = 0 ; i < iWinCount && curX + 48 <= tabsRightLimit ; i++ )
+        {
+            int x2 = curX + tabW - 1;
+            if( x2 > tabsRightLimit ) x2 = tabsRightLimit;
+
+            BOOL bMin = ( vstSnap[ i ].dwFlags & WINDOW_FLAGS_MINIMIZED ) ? TRUE : FALSE;
+            BOOL bTop = vstSnap[ i ].bIsTop;
+            COLOR bg = bTop ? pal->stPanelActive : ( bMin ? RGB( 22, 30, 44 ) : RGB( 30, 48, 82 ) );
+            COLOR bd = bTop ? pal->stDesktopAccent : pal->stPanelBorder;
+            COLOR fg = bTop ? RGB( 255, 255, 255 ) : ( bMin ? RGB( 150, 168, 192 ) : pal->stPanelText );
+
+            DrawRect( qwWindowID, curX, 4, x2, APPLICATIONPANEL_HEIGHT - 5, bg, TRUE );
+            DrawRect( qwWindowID, curX, 4, x2, APPLICATIONPANEL_HEIGHT - 5, bd, FALSE );
+            if( bTop )
+            {
+                DrawRect( qwWindowID, curX + 1, APPLICATIONPANEL_HEIGHT - 6, x2 - 1,
+                          APPLICATIONPANEL_HEIGHT - 5, pal->stDesktopAccent, TRUE );
+            }
+
+            char label[ 24 ];
+            int maxChars = ( ( x2 - curX ) - 10 ) / FONT_ENGLISHWIDTH;
+            if( maxChars > 20 ) maxChars = 20;
+            if( maxChars < 3 ) maxChars = 3;
+            int idx = 0;
+            if( bMin && maxChars >= 5 )
+            {
+                label[ idx++ ] = '_';
+                label[ idx++ ] = ' ';
+            }
+            for( int k = 0 ; vstSnap[ i ].vcTitle[ k ] != '\0' && idx < maxChars ; k++ )
+            {
+                label[ idx++ ] = vstSnap[ i ].vcTitle[ k ];
+            }
+            label[ idx ] = '\0';
+
+            DrawText( qwWindowID, curX + 5, 7, fg, bg, label, idx );
+
+            gs_vstTaskbarSlots[ gs_iTaskbarSlotCount ].qwWindowID = vstSnap[ i ].qwWindowID;
+            gs_vstTaskbarSlots[ gs_iTaskbarSlotCount ].dwFlags = vstSnap[ i ].dwFlags;
+            gs_vstTaskbarSlots[ gs_iTaskbarSlotCount ].bIsTop = bTop;
+            SetRectangleData( curX, 4, x2, APPLICATIONPANEL_HEIGHT - 5,
+                              &( gs_vstTaskbarSlots[ gs_iTaskbarSlotCount ].stArea ) );
+            MemCpy( gs_vstTaskbarSlots[ gs_iTaskbarSlotCount ].vcTitle, label, sizeof( label ) );
+            gs_iTaskbarSlotCount++;
+
+            curX = x2 + 5;
+        }
+    }
+    else
+    {
+        // Compact system status bar when desktop is clean
+        char status[ 128 ];
+        const char* nic = e1000_isAvailable() ? "e1000" : ( rtl8169_isAvailable() ? "RTL8169" : "PCnet" );
+        SPrintf( status, "JG OS 64-bit | CPU:%d | NVMe:%d | HDA:%s | NIC:%s | Alt+Tab / Shift+Space",
+                 GetOnlineProcessorCount(), nvme_getDriveCount(),
+                 HDA_IsAvailable() ? "ON" : "OFF", nic );
+        int maxC = ( tabsRightLimit - 12 ) / FONT_ENGLISHWIDTH;
+        int slen = kStrLen( status );
+        if( slen > maxC && maxC > 0 ) slen = maxC;
+        DrawText( qwWindowID, 8, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
+                  pal->stPanelText, pal->stPanelBg, status, slen );
+    }
+
+    // [SYS] quick Settings button
+    COLOR sysBg = RGB( 36, 62, 108 );
+    DrawRect( qwWindowID, gs_stSysButtonArea.iX1, gs_stSysButtonArea.iY1,
+              gs_stSysButtonArea.iX2, gs_stSysButtonArea.iY2, sysBg, TRUE );
+    DrawRect( qwWindowID, gs_stSysButtonArea.iX1, gs_stSysButtonArea.iY1,
+              gs_stSysButtonArea.iX2, gs_stSysButtonArea.iY2, pal->stPanelBorder, FALSE );
+    DrawText( qwWindowID, gs_stSysButtonArea.iX1 + 8, gs_stSysButtonArea.iY1 + 3,
+              RGB( 224, 240, 255 ), sysBg, "SYS", 3 );
+
+    // [EN] / [KO] 2-Beolsik Korean IME indicator & toggle pill
+    COLOR imeBg = bKor ? RGB( 32, 142, 92 ) : RGB( 46, 66, 102 );
+    DrawRect( qwWindowID, gs_stIMEButtonArea.iX1, gs_stIMEButtonArea.iY1,
+              gs_stIMEButtonArea.iX2, gs_stIMEButtonArea.iY2, imeBg, TRUE );
+    DrawRect( qwWindowID, gs_stIMEButtonArea.iX1, gs_stIMEButtonArea.iY1,
+              gs_stIMEButtonArea.iX2, gs_stIMEButtonArea.iY2, pal->stDesktopAccent, FALSE );
+    if( bKor )
+    {
+        // KS X 1001 '한' = 0xC7D1
+        char han[ 3 ] = { ( char ) 0xC7, ( char ) 0xD1, '\0' };
+        DrawText( qwWindowID, gs_stIMEButtonArea.iX1 + 11, gs_stIMEButtonArea.iY1 + 3,
+                  RGB( 255, 255, 255 ), imeBg, han, 2 );
+    }
+    else
+    {
+        DrawText( qwWindowID, gs_stIMEButtonArea.iX1 + 11, gs_stIMEButtonArea.iY1 + 3,
+                  RGB( 240, 248, 255 ), imeBg, "EN", 2 );
+    }
+
+    RECT upd;
+    SetRectangleData( 0, 0, clockX1 - 2, APPLICATIONPANEL_HEIGHT - 1, &upd );
+    UpdateScreenByWindowArea( qwWindowID, &upd );
+}
+
 /**
  *  애플리케이션 패널에 시계를 표시
  */
@@ -150,97 +332,62 @@ static void DrawDigitalClock( QWORD qwWindowID )
     static BYTE s_bPreviousHour, s_bPreviousMinute, s_bPreviousSecond;
     static QWORD s_qwLastRTCCheckTick = 0;
     static BOOL s_bClockInitialized = FALSE;
+    static int s_iClockTheme = -1;
     BYTE bHour, bMinute, bSecond;
     char vcBuffer[ 10 ] = "00:00 AM";
 
-    // CMOS RTC 포트 I/O(0x70/0x71)는 비용이 크므로 500ms 주기로만 조회 (초당 수만 회 폴링 제거)
+    // 태스크바 윈도우 목록 & 한/영 배지 갱신
+    DrawTaskbarContents( qwWindowID, FALSE );
+
+    // CMOS RTC 포트 I/O(0x70/0x71)는 비용이 크므로 500ms 주기로만 조회
     QWORD qwNow = GetTickCount();
-    if( s_bClockInitialized == TRUE && ( qwNow - s_qwLastRTCCheckTick ) < 500 )
+    int curTheme = GetGUITheme();
+    if( s_bClockInitialized == TRUE && s_iClockTheme == curTheme &&
+        ( qwNow - s_qwLastRTCCheckTick ) < 500 )
     {
         return ;
     }
     s_qwLastRTCCheckTick = qwNow;
     s_bClockInitialized = TRUE;
 
-    DWORD usb[12], input[4], keyboard[3], led[2];
-    char diagnostic[220];
-    xhci_read_diagnostics(usb);
-    usb_read_input_diagnostics(input);
-    usb_read_keyboard_diagnostics(keyboard);
-    usb_read_led_diagnostics(led);
-    // [DIAG] L:LED성공/실패  M:USB버튼변화/PS2패킷/큐유실/WM_DOWN/전송실패/바탕DOWN/실행실패
-    SPrintf(diagnostic, "Tick:%Q K:%d/%d/%d USB:%d/%d/%d/%d Err:%d P:%d/%d/%d L:%d/%d M:%d/%d/%d/%d/%d/%d/%d",
-            qwNow, keyboard[0], keyboard[1], keyboard[2],
-            input[0], input[1], input[2], input[3], usb[8], usb[9], usb[10], usb[11],
-            led[0], led[1],
-            g_vdwMouseDiag[0], g_vdwMouseDiag[1], g_vdwMouseDiag[2], g_vdwMouseDiag[3],
-            g_vdwMouseDiag[4], g_vdwMouseDiag[5], g_vdwMouseDiag[6]);
-    const int diagnosticY = (APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT) / 2;
-    DrawRect(qwWindowID, 6, diagnosticY, 940, diagnosticY+FONT_ENGLISHHEIGHT-1,
-             APPLICATIONPANEL_COLOR_BACKGROUND, TRUE);
-    DrawText(qwWindowID, 6, diagnosticY, RGB(255,255,255), APPLICATIONPANEL_COLOR_BACKGROUND,
-             diagnostic, strlen(diagnostic));
-    SetRectangleData(6, diagnosticY, 940, diagnosticY+FONT_ENGLISHHEIGHT-1, &stUpdateArea);
-    UpdateScreenByWindowArea(qwWindowID, &stUpdateArea);
-
     // 현재 시간을 RTC에서 반환
     ReadRTCTime( &bHour, &bMinute, &bSecond );
     
     // 이전 시간과 변화가 없으면 시계를 표시할 필요 없음
-    if( ( s_bPreviousHour == bHour ) && ( s_bPreviousMinute == bMinute ) &&
+    if( s_iClockTheme == curTheme &&
+        ( s_bPreviousHour == bHour ) && ( s_bPreviousMinute == bMinute ) &&
         ( s_bPreviousSecond == bSecond ) )
     {
         return ;
     }
     
-    // 다음 비교를 위해 시, 분, 초를 업데이트
+    s_iClockTheme = curTheme;
     s_bPreviousHour = bHour;
     s_bPreviousMinute = bMinute;
     s_bPreviousSecond = bSecond;
 
-    // 시간이 12시가 넘으면 PM으로 변경
     if( bHour >= 12 )
     {
         if( bHour > 12 )
-        {
             bHour -= 12;
-        }
         vcBuffer[ 6 ] = 'P';
     }
-    
-    // 시간 설정
     vcBuffer[ 0 ] = '0' + bHour / 10;
     vcBuffer[ 1 ] = '0' + bHour % 10;
-    // 분 설정
     vcBuffer[ 3 ] = '0' + bMinute / 10;
     vcBuffer[ 4 ] = '0' + bMinute % 10;
+    vcBuffer[ 2 ] = ( ( bSecond % 2 ) == 1 ) ? ' ' : ':';
     
-    // 초에 따라서 가운데 :를 깜빡임
-    if( ( bSecond % 2 ) == 1 )
-    {
-        vcBuffer[ 2 ] = ' ';
-    }
-    else
-    {
-        vcBuffer[ 2 ] = ':';
-    }
-    
-    // 애플리케이션 패널 윈도우의 위치를 반환
+    const GUI_THEME_PALETTE* pal = GetGUIThemePalette( curTheme );
     GetWindowArea( qwWindowID, &stWindowArea );
-    
-    // 시계 영역의 테두리를 표시
-    SetRectangleData( stWindowArea.iX2 - APPLICATIONPANEL_CLOCKWIDTH - 13, 5,
-                       stWindowArea.iX2 - 5, 25, &stUpdateArea );    
+    SetRectangleData( stWindowArea.iX2 - APPLICATIONPANEL_CLOCKWIDTH - 13, 4,
+                      stWindowArea.iX2 - 5, APPLICATIONPANEL_HEIGHT - 5, &stUpdateArea );
+    DrawRect( qwWindowID, stUpdateArea.iX1, stUpdateArea.iY1,
+              stUpdateArea.iX2, stUpdateArea.iY2, pal->stPanelBg, TRUE );
     DrawRect( qwWindowID, stUpdateArea.iX1, stUpdateArea.iY1, 
-            stUpdateArea.iX2, stUpdateArea.iY2, APPLICATIONPANEL_COLOR_INNERLINE, 
-            FALSE );
-    
-    // 시계를 표시
+              stUpdateArea.iX2, stUpdateArea.iY2, pal->stPanelBorder, FALSE );
     DrawText( qwWindowID, stUpdateArea.iX1 + 4, stUpdateArea.iY1 + 3, 
-            RGB( 255, 255, 255 ), APPLICATIONPANEL_COLOR_BACKGROUND, vcBuffer,
-            kStrLen( vcBuffer ) );
-    
-    // 시계가 그려진 영역만 화면에 업데이트
+              pal->stPanelText, pal->stPanelBg, vcBuffer, kStrLen( vcBuffer ) );
     UpdateScreenByWindowArea( qwWindowID, &stUpdateArea );
 }
 
@@ -253,31 +400,69 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
     MOUSEEVENT* pstMouseEvent;
     BOOL bProcessResult;
     QWORD qwApplicationPanelID;
-    QWORD qwApplicationListID;
 
-    // 윈도우 ID 저장
     qwApplicationPanelID = gs_stApplicationPanelData.qwApplicationPanelID;
-    qwApplicationListID = gs_stApplicationPanelData.qwApplicationListID;
     bProcessResult = FALSE;
     
-    // 이벤트를 처리하는 루프
     while( 1 )
     {
-        // 애플리케이션 패널 윈도우의 오른쪽에 시계를 표시
-        DrawDigitalClock( gs_stApplicationPanelData.qwApplicationPanelID );
+        DrawDigitalClock( qwApplicationPanelID );
         
-        // 이벤트 큐에서 이벤트를 수신
-        if( ReceiveEventFromWindowQueue( qwApplicationPanelID, &stReceivedEvent ) 
-                == FALSE )
+        if( ReceiveEventFromWindowQueue( qwApplicationPanelID, &stReceivedEvent ) == FALSE )
         {
             break;
         }
 
         bProcessResult = TRUE;
         
-        // 수신된 이벤트를 타입에 따라 나누어 처리 (좌측 하단 Application 메뉴 제거됨)
         switch( stReceivedEvent.qwType )
         {
+        case EVENT_MOUSE_LBUTTONDOWN:
+        {
+            pstMouseEvent = &( stReceivedEvent.stMouseEvent );
+            int mx = pstMouseEvent->stPoint.iX;
+            int my = pstMouseEvent->stPoint.iY;
+
+            // [EN]/[한] IME 토글 클릭
+            if( IsInRectangle( &gs_stIMEButtonArea, mx, my ) )
+            {
+                HangulIME_Toggle();
+                DrawTaskbarContents( qwApplicationPanelID, TRUE );
+                break;
+            }
+
+            // [SYS] 시스템 설정 실행 클릭
+            if( IsInRectangle( &gs_stSysButtonArea, mx, my ) )
+            {
+                CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
+                            ( QWORD ) SettingsAppTask, TASK_LOADBALANCINGID );
+                break;
+            }
+
+            // 실행 중인 윈도우 탭 클릭 -> 최소화/복원/최상위 전환
+            for( int i = 0 ; i < gs_iTaskbarSlotCount ; i++ )
+            {
+                if( IsInRectangle( &( gs_vstTaskbarSlots[ i ].stArea ), mx, my ) )
+                {
+                    QWORD targetID = gs_vstTaskbarSlots[ i ].qwWindowID;
+                    if( gs_vstTaskbarSlots[ i ].dwFlags & WINDOW_FLAGS_MINIMIZED )
+                    {
+                        RestoreWindow( targetID );
+                    }
+                    else if( gs_vstTaskbarSlots[ i ].bIsTop )
+                    {
+                        MinimizeWindow( targetID );
+                    }
+                    else
+                    {
+                        MoveWindowToTop( targetID );
+                    }
+                    DrawTaskbarContents( qwApplicationPanelID, TRUE );
+                    break;
+                }
+            }
+            break;
+        }
         default:
             break;
         }
@@ -563,14 +748,16 @@ typedef struct
 
 static const DESKTOP_CARD_META gs_vstDesktopCards[] =
 {
-    { 0, "File Explorer",    "NTFS / FAT32 / USB", RGB( 240, 186,  52 ) },
-    { 1, "File Viewer",      "Text & Hex Viewer",  RGB(  72, 178, 248 ) },
-    { 2, "Network Settings", "IPv4 / IPv6 & DNS",  RGB(  46, 208, 162 ) },
-    { 5, "Console Shell",    "Command Line",       RGB( 162, 118, 248 ) },
-    { 4, "System Monitor",   "CPU & Memory",       RGB( 248, 128,  72 ) },
-    { 3, "Window Manager",   "GUI Demo Window",    RGB(  56, 204, 224 ) },
-    { 6, "Image Viewer",     "JPEG Picture View",  RGB( 238, 108, 162 ) },
-    { 7, "Remote Desktop",   "Windows VNC Client", RGB(  68, 224, 132 ) },
+    { 0,  "File Explorer",    "NVMe / NTFS / USB",  RGB( 240, 186,  52 ) },
+    { 9,  "Web Browser",      "HTTP/1.1 & HTML",    RGB(  66, 198, 255 ) },
+    { 8,  "System Settings",  "HW / Audio / Theme", RGB(  98, 204, 248 ) },
+    { 10, "USB Camera",       "UVC Live & BMP",     RGB( 246, 118, 134 ) },
+    { 5,  "Console Shell",    "Command & wget",     RGB( 162, 118, 248 ) },
+    { 1,  "File Viewer",      "Text & Hex Viewer",  RGB(  72, 178, 248 ) },
+    { 2,  "Network Settings", "e1000/RTL & IPv4/6", RGB(  46, 208, 162 ) },
+    { 4,  "System Monitor",   "2048-Core & RAM",    RGB( 248, 128,  72 ) },
+    { 6,  "Image Viewer",     "JPEG Picture View",  RGB( 238, 108, 162 ) },
+    { 7,  "Remote Desktop",   "Windows VNC Client", RGB(  68, 224, 132 ) },
 };
 
 static void DesktopBlendRect( QWORD qwWindowID, int x1, int y1, int x2, int y2,
@@ -695,6 +882,34 @@ static void DrawDesktopAppIcon( QWORD wid, int cx, int cy, int appIndex, COLOR a
             DrawLine( wid, cx + 2, cy,     cx + 6, cy - 3, RGB( 120, 255, 175 ) );
             break;
 
+        case 8: // System Settings — 기어 아이콘
+            DrawCircle( wid, cx, cy, 11, RGB( 52, 148, 212 ), TRUE );
+            DrawCircle( wid, cx, cy, 11, RGB( 170, 232, 255 ), FALSE );
+            DrawCircle( wid, cx, cy, 5, RGB( 16, 28, 52 ), TRUE );
+            DrawCircle( wid, cx, cy, 5, RGB( 170, 232, 255 ), FALSE );
+            DrawRect( wid, cx - 2, cy - 15, cx + 2, cy - 11, RGB( 170, 232, 255 ), TRUE );
+            DrawRect( wid, cx - 2, cy + 11, cx + 2, cy + 15, RGB( 170, 232, 255 ), TRUE );
+            DrawRect( wid, cx - 15, cy - 2, cx - 11, cy + 2, RGB( 170, 232, 255 ), TRUE );
+            DrawRect( wid, cx + 11, cy - 2, cx + 15, cy + 2, RGB( 170, 232, 255 ), TRUE );
+            break;
+
+        case 9: // Web Browser — 웹 나침반/지구본 아이콘
+            DrawCircle( wid, cx, cy, 13, RGB( 24, 108, 186 ), TRUE );
+            DrawCircle( wid, cx, cy, 13, RGB( 116, 220, 255 ), FALSE );
+            DrawLine( wid, cx - 12, cy, cx + 12, cy, RGB( 150, 234, 255 ) );
+            DrawLine( wid, cx, cy - 12, cx, cy + 12, RGB( 150, 234, 255 ) );
+            DrawCircle( wid, cx, cy, 7, RGB( 150, 234, 255 ), FALSE );
+            break;
+
+        case 10: // USB Camera — 카메라 렌즈 아이콘
+            DrawRect( wid, cx - 14, cy - 8, cx + 14, cy + 10, RGB( 62, 42, 68 ), TRUE );
+            DrawRect( wid, cx - 14, cy - 8, cx + 14, cy + 10, RGB( 246, 136, 152 ), FALSE );
+            DrawRect( wid, cx - 6, cy - 12, cx + 6, cy - 8, RGB( 246, 136, 152 ), TRUE );
+            DrawCircle( wid, cx, cy + 1, 7, RGB( 24, 48, 86 ), TRUE );
+            DrawCircle( wid, cx, cy + 1, 7, RGB( 255, 188, 200 ), FALSE );
+            DrawCircle( wid, cx - 2, cy - 1, 2, RGB( 220, 245, 255 ), TRUE );
+            break;
+
         default:
             DrawCircle( wid, cx, cy, 8, accent, TRUE );
             break;
@@ -810,16 +1025,16 @@ static void InitializeDesktopLauncher( void )
     DrawText( wid, ( scrW - hsLen * FONT_ENGLISHWIDTH ) / 2, heroY1 + 42,
               RGB( 142, 206, 240 ), heroTextBg, heroSub, hsLen );
 
-    // 2. 중앙 빠른 실행 패널 (반투명 글래스 컨테이너)
-    int cardW = 172;
+    // 2. 중앙 빠른 실행 패널 (반투명 글래스 컨테이너 — 최대 2x5 그리드 자동 맞춤)
+    int row1Cnt = ( count > 8 ) ? 5 : 4;
+    int cardW = ( count > 8 ) ? 156 : 172;
     int cardH = 124;
-    int gapX  = 22;
-    int gapY  = 22;
-    int row1Cnt = 4;
+    int gapX  = ( count > 8 ) ? 14 : 22;
+    int gapY  = 20;
     int row2Cnt = count - row1Cnt;
 
     int row1W = row1Cnt * cardW + ( row1Cnt - 1 ) * gapX;
-    int panelW = row1W + 64;
+    int panelW = row1W + 48;
     int panelH = cardH * 2 + gapY + 66;
     int panelX1 = ( scrW - panelW ) / 2;
     int panelY1 = heroY2 + 26;

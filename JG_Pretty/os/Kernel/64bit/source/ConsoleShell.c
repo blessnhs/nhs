@@ -35,6 +35,7 @@
 #include "NETPROTOCOL/if.h"
 #include "NETPROTOCOL/icmp.h"
 #include "NETPROTOCOL/dns.h"
+#include "NETPROTOCOL/http.h"
 #include "MODULE/ftp.h"
 #include "FS/vfs.h"
 #include "WIN32/PELoader.h"
@@ -104,6 +105,8 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
 		{"vmkdir","Create Directory (NTFS/exFAT/FAT32), ex) vmkdir C:/docs",VfsCreateDirCmd},
 		{"winexec","Run Windows PE32 or PE32+ executable, ex) winexec D:/WinApps/hello.exe",WinExecCmd},
 		{"vnc","Open Remote Desktop (VNC), ex) vnc 10.0.2.2 5900",VncCmd},
+		{"http","Fetch HTTP/1.1 URL and display text, ex) http http://example.com/",HttpCmd},
+		{"wget","Download HTTP/1.1 URL to VFS file, ex) wget http://example.com/ C:/index.html",WgetCmd},
 };
 
 //==============================================================================
@@ -602,7 +605,7 @@ static void ShowTaskList( const char* pcParameterBuffer )
         // 占쎈쐻占쎈윥鸚롤껊쐻占쎈윥筌앸ŀ�쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�뤈�뜝�럩援뀐옙�쐻占쎈윥�댆�뿥�쐻占쎈윪�뤃轅⑺벖占쎌돳�몭�뉖눀�솒占썹댚恝�삕占쎌맶�뜝�럥�쑋嶺뚮쪋�삕 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁⑹굲占쎈쐻占쎈윥�댚管�뒍甕곗슦�뒭占쎄뎡 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛�뜝�럩紐긷뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉��뜝�럩�뭶�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲 占쎈쐻占쎈윥鸚롤껊쐻占쎈윥筌앸뱺�쐪筌먲퐢猷뤷뜝�럩援뀐옙�쐻占쎈윥�눧袁ъ삕占쎌맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
         for( i = 0 ; i < iProcessorCount ; i++ )
         {
-            BYTE bAPIC = GetOnlineAPICIDByIndex( i );
+            WORD bAPIC = GetOnlineAPICIDByIndex( i );
             if( ( i != 0 ) && ( ( i % 4 ) == 0 ) )
             {
                 Printf( "\n" );
@@ -744,7 +747,7 @@ static void CPULoad( const char* pcParameterBuffer )
     // 占쎈쐻占쎈윥鸚롤껊쐻占쎈윥筌앸ŀ�쐻占쎈윪�뤃占� �뜝�럥�맶�뜝�럥�쐾�뜝�룞�삕占쎈쐻占쎈윞�뙼占쏙옙�쐻占쎈윪占쎈츛占쎈쐻占쎈윞占쎈쭡 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁⑹굲占쎈쐻占쎈윥�댚管�뒍甕곗슦�뒭占쎄뎡 �뜝�럥�맶�뜝�럥�쐾占쎈쇊�뜝�뜴�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃轅⑤쐻占쎈윥占쏙옙�뜝�럥�맶�뜝�럥吏쀥뜝�럩援뀐┼�슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
     for( i = 0 ; i < GetOnlineProcessorCount() ; i++ )
     {
-        BYTE bAPIC = GetOnlineAPICIDByIndex( i );
+        WORD bAPIC = GetOnlineAPICIDByIndex( i );
         if( ( i != 0 ) && ( ( i % 4 ) == 0 ) )
         {
             Printf( "\n" );
@@ -1600,7 +1603,7 @@ static void ChangeTaskAffinity( const char* pcParameterBuffer )
     char vcID[ 30 ];
     char vcAffinity[ 30 ];
     QWORD qwID;
-    BYTE bAffinity;
+    WORD bAffinity;
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉�熬곣뫗占쏙옙�쐻占쎈윞占쎄퐶癲ル슪�삕嶺뚮―�돪�뜮�빆�돺�뜝�룞�삕占쎈즰�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷억옙�쐻占쎈윞�뙼占쏙옙�쐻占쎈윪占쎈��占쎈쐻占쎈짗占쎌굲
     InitializeParameter( &stList, pcParameterBuffer );
@@ -2442,4 +2445,63 @@ static void UsbCamCmd( const char* pcParameterBuffer )
 {
     (void)pcParameterBuffer;
     USB_Video_PrintInfo();
+}
+
+static void HttpCmd( const char* pcParameterBuffer )
+{
+    PARAMETERLIST stList;
+    char vcUrl[ 256 ];
+    InitializeParameter( &stList, pcParameterBuffer );
+    if( GetNextParameter( &stList, vcUrl ) <= 0 )
+    {
+        Printf( "Usage: http <http://host[:port]/path>\n" );
+        return;
+    }
+
+    HTTP_RESPONSE resp;
+    Printf( "[HTTP] GET %s ...\n", vcUrl );
+    if( !HTTP_Get( vcUrl, &resp, 6000 ) )
+    {
+        Printf( "[HTTP] Error: %s\n", resp.errorMsg );
+        HTTP_FreeResponse( &resp );
+        return;
+    }
+    Printf( "[HTTP] Status: %d | Length: %d bytes | Type: %s\n",
+            resp.statusCode, ( int ) resp.bodyLen,
+            resp.contentType[ 0 ] ? resp.contentType : "unknown" );
+    DWORD show = resp.bodyLen;
+    if( show > 600 ) show = 600;
+    for( DWORD i = 0 ; i < show ; i++ )
+    {
+        char ch = ( char ) resp.body[ i ];
+        if( ch == '\r' ) continue;
+        if( ch == '\n' || ( ch >= 0x20 && ch <= 0x7E ) ) Printf( "%c", ch );
+    }
+    Printf( "\n" );
+    HTTP_FreeResponse( &resp );
+}
+
+static void WgetCmd( const char* pcParameterBuffer )
+{
+    PARAMETERLIST stList;
+    char vcUrl[ 256 ];
+    char vcOut[ 128 ];
+    InitializeParameter( &stList, pcParameterBuffer );
+    if( GetNextParameter( &stList, vcUrl ) <= 0 )
+    {
+        Printf( "Usage: wget <http://url> [C:/output.html]\n" );
+        return;
+    }
+    if( GetNextParameter( &stList, vcOut ) <= 0 )
+        strcpy( vcOut, "C:/download.html" );
+
+    int status = 0;
+    DWORD bytes = 0;
+    char err[ 128 ];
+    err[ 0 ] = '\0';
+    Printf( "[WGET] Downloading %s -> %s ...\n", vcUrl, vcOut );
+    if( HTTP_DownloadToFile( vcUrl, vcOut, &status, &bytes, err, sizeof( err ) ) )
+        Printf( "[WGET] OK! HTTP %d, saved %d bytes to %s\n", status, ( int ) bytes, vcOut );
+    else
+        Printf( "[WGET] Failed: %s\n", err[ 0 ] ? err : "unknown error" );
 }

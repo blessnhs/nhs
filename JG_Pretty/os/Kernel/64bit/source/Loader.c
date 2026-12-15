@@ -13,7 +13,7 @@
  *  응용프로그램을 실행
  */
 QWORD ExecuteProgram( const char* pcFileName, const char* pcArgumentString, 
-        BYTE bAffinity )
+        WORD bAffinity )
 {
     DWORD dwFileSize;
     BYTE* pbTempFileBuffer;
@@ -520,7 +520,7 @@ static void AddArgumentStringToTask( TCB* pstTask, const char* pcArgumentString 
 /**
  *  응용프로그램에서 동작하는 스레드를 생성
  */
-QWORD CreateThread( QWORD qwEntryPoint, QWORD qwArgument, BYTE bAffinity, 
+QWORD CreateThread( QWORD qwEntryPoint, QWORD qwArgument, WORD bAffinity, 
         QWORD qwExitFunction )
 {
     TCB* pstTask;

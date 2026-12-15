@@ -49,7 +49,7 @@ void ProcessLoadBalancing( int iIRQ );
 void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFrame );
 void CommonInterruptHandler( int iVectorNumber );
 void KeyboardHandler( int iVectorNumber );
-void SetTimerBootstrapAPICID(BYTE bAPICID);
+void SetTimerBootstrapAPICID( WORD wCoreIndex );
 void TimerHandler( int iVectorNumber, QWORD* pqwFrame );
 void DeviceNotAvailableHandler( int iVectorNumber );
 void HDDHandler( int iVectorNumber );

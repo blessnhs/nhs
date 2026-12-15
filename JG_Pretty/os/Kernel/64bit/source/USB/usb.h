@@ -197,6 +197,7 @@ typedef struct usb_transfer
     void*              data;
     uint8_t            frequency;
     bool               success;
+    uint32_t           actualLength;
 } usb_transfer_t;
 
 typedef enum
@@ -237,6 +238,7 @@ void usb_startInterruptInTransfer(usb_transfer_t* transfer, usb_device_t* device
 void usb_pollInterruptTransfers(void);
 void usb_printDeviceList(void);
 bool usb_IsochronousInTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, void* buffer, uint16_t times, uint16_t numChains);
+bool usb_IsochronousInTransferEx(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, void* buffer, uint16_t times, uint16_t numChains, uint32_t* outActualLen);
 bool usb_IsochronousOutTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, const void* buffer, uint16_t times, uint16_t numChains);
 
 uintptr_t  paging_getPhysAddr(void *address);

@@ -82,7 +82,7 @@ void ProcessLoadBalancing( int iIRQ )
     int iCoreCount;
     int i;
     BOOL bResetCount = FALSE;
-    BYTE bAPICID;
+    WORD bAPICID;
     
     bAPICID = GetAPICID();
 
@@ -95,12 +95,16 @@ void ProcessLoadBalancing( int iIRQ )
         return ;
     }
     
-    // 실제로 부팅된 온라인 코어의 APIC ID만 순회하여 인터럽트 처리 횟수가 가장 작은 코어 선택
-    // (비연속 APIC ID 0,2,4,6 환경에서 존재하지 않는 APIC ID 1,3으로 IRQ가 유실되는 것을 방지)
+    // 실제로 부팅된 온라인 코어 중 레거시 8비트 I/O APIC 물리 목적지(하드웨어 APIC ID < 255)로
+    // 전달 가능한 코어만 대상으로 부하 분산 수행 (2048코어/비연속 APIC ID 환경 모두 안전)
     iMinCountCoreIndex = ( int ) bAPICID;
     for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
     {
-        if( IsOnlineAPICID( ( BYTE ) i ) == FALSE )
+        if( IsOnlineAPICID( ( WORD ) i ) == FALSE )
+        {
+            continue;
+        }
+        if( GetHardwareAPICIDOfCore( ( WORD ) i ) >= 255U )
         {
             continue;
         }
@@ -118,8 +122,14 @@ void ProcessLoadBalancing( int iIRQ )
         }
     }
     
-    // I/O 리다이렉션 테이블을 변경하여 가장 인터럽트를 처리한 횟수가 작은 로컬 APIC로 전달
-    RoutingIRQToAPICID( iIRQ, iMinCountCoreIndex );
+    // 선택된 논리 코어의 실제 하드웨어 APIC ID로 I/O APIC 리다이렉션 설정
+    {
+        DWORD dwTargetHwAPIC = GetHardwareAPICIDOfCore( ( WORD ) iMinCountCoreIndex );
+        if( dwTargetHwAPIC < 255U )
+        {
+            RoutingIRQToAPICID( iIRQ, ( BYTE ) dwTargetHwAPIC );
+        }
+    }
     
     // 처리한 코어의 카운트가 최댓값에 근접했다면 전체 카운트를 다시 0에서 시작하도록
     // 변경
@@ -152,7 +162,7 @@ static const char* GetExceptionName( int iVectorNumber )
 void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFrame )
 {
     char vcBuffer[ 128 ];
-    BYTE bAPICID;
+    WORD bAPICID;
     TCB* pstTask;
     QWORD qwTaskID = TASK_INVALIDID;
     QWORD qwRIP = 0, qwCS = 0, qwRFLAGS = 0, qwRSP = 0, qwCR2 = 0;
@@ -304,11 +314,11 @@ void KeyboardHandler( int iVectorNumber )
 /**
  *  타이머 인터럽트의 핸들러
  */
-static BYTE gs_bTimerBootstrapAPICID;
+static WORD gs_bTimerBootstrapAPICID;
 
-void SetTimerBootstrapAPICID(BYTE bAPICID)
+void SetTimerBootstrapAPICID( WORD wCoreIndex )
 {
-    gs_bTimerBootstrapAPICID = bAPICID;
+    gs_bTimerBootstrapAPICID = wCoreIndex;
 }
 
 void TimerHandler( int iVectorNumber, QWORD* pqwFrame )
@@ -316,7 +326,7 @@ void TimerHandler( int iVectorNumber, QWORD* pqwFrame )
     char vcBuffer[] = "[INT:  , ]";
     static int g_iTimerInterruptCount = 0;
     int iIRQ;
-    BYTE bCurrentAPICID;
+    WORD bCurrentAPICID;
     QWORD qwRIP = 0, qwRFLAGS = 0, qwRSP = 0;
 
     if( pqwFrame != NULL )
@@ -380,7 +390,7 @@ void DeviceNotAvailableHandler( int iVectorNumber )
 {
     TCB* pstFPUTask, * pstCurrentTask;
     QWORD qwLastFPUTaskID;
-    BYTE bCurrentAPICID;
+    WORD bCurrentAPICID;
 
     //=========================================================================
     // FPU 예외가 발생했음을 알리려고 메시지를 출력하는 부분

@@ -40,9 +40,19 @@
 #define WINDOW_FLAGS_DRAWTITLE          0x00000004
 // 윈도우 크기 변경 버튼을 그림
 #define WINDOW_FLAGS_RESIZABLE          0x00000008
+// 윈도우 최소화 / 최대화 상태
+#define WINDOW_FLAGS_MINIMIZED          0x00000010
+#define WINDOW_FLAGS_MAXIMIZED          0x00000020
 // 윈도우 기본 속성, 제목 표시줄과 프레임을 모두 그리고 화면에 윈도우를 보이게 설정
 #define WINDOW_FLAGS_DEFAULT        ( WINDOW_FLAGS_SHOW | WINDOW_FLAGS_DRAWFRAME | \
                                       WINDOW_FLAGS_DRAWTITLE )
+
+// 글로벌 UI 테마 ID
+#define GUI_THEME_MIDNIGHT          0
+#define GUI_THEME_LIGHT             1
+#define GUI_THEME_OCEAN             2
+#define GUI_THEME_EMERALD           3
+#define GUI_THEME_COUNT             4
 
 // 제목 표시줄의 높이
 #define WINDOW_TITLEBAR_HEIGHT      21
@@ -207,6 +217,9 @@ typedef struct kWindowStruct
     // 윈도우 속성
     DWORD dwFlags;
 
+    // 최대화 이전 복원 영역
+    RECT stRestoreArea;
+
     // 이벤트 큐와 큐에서 사용할 버퍼
     QUEUE stEventQueue;
     EVENT* pstEventBuffer;
@@ -279,6 +292,30 @@ typedef struct kWindowManagerStruct
 } WINDOWMANAGER;
 
 
+// 태스크바 윈도우 스냅샷 정보
+typedef struct kWindowSnapshotStruct
+{
+    QWORD qwWindowID;
+    DWORD dwFlags;
+    BOOL  bIsTop;
+    char  vcTitle[ WINDOW_TITLEMAXLENGTH + 1 ];
+} WINDOW_SNAPSHOT;
+
+// 글로벌 UI 테마 팔레트
+typedef struct kGUIThemePaletteStruct
+{
+    const char* pcName;
+    COLOR stTitleActive;
+    COLOR stTitleInactive;
+    COLOR stTitleText;
+    COLOR stTitleUnderline;
+    COLOR stPanelBg;
+    COLOR stPanelBorder;
+    COLOR stPanelActive;
+    COLOR stPanelText;
+    COLOR stDesktopAccent;
+} GUI_THEME_PALETTE;
+
 // 화면에 업데이트할 영역의 비트맵 정보을 저장하는 자료구조
 typedef struct kDrawBitmapStruct
 {
@@ -321,6 +358,17 @@ QWORD GetTopWindowID( void );
 BOOL MoveWindowToTop( QWORD qwWindowID );
 BOOL IsInTitleBar( QWORD qwWindowID, int iX, int iY );
 BOOL IsInCloseButton( QWORD qwWindowID, int iX, int iY );
+BOOL kIsInResizeButton( QWORD qwWindowID, int iX, int iY );
+BOOL IsInMaximizeButton( QWORD qwWindowID, int iX, int iY );
+BOOL IsInMinimizeButton( QWORD qwWindowID, int iX, int iY );
+BOOL MinimizeWindow( QWORD qwWindowID );
+BOOL RestoreWindow( QWORD qwWindowID );
+BOOL ToggleMaximizeWindow( QWORD qwWindowID );
+BOOL SwitchToNextWindow( void );
+int  GetWindowListSnapshot( WINDOW_SNAPSHOT* pstOut, int iMaxCount );
+int  GetGUITheme( void );
+const GUI_THEME_PALETTE* GetGUIThemePalette( int iTheme );
+void SetGUITheme( int iTheme );
 BOOL MoveWindow( QWORD qwWindowID, int iX, int iY );
 static BOOL UpdateWindowTitle( QWORD qwWindowID, BOOL bSelectedTitle );
 BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight );

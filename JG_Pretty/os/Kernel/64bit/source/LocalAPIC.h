@@ -76,12 +76,30 @@
 #define APIC_POLARITY_ACTIVEHIGH                    0x000000
 
 
+// x2APIC MSR 주소 (IA32_APIC_BASE bit 10 = EXTD 활성화 시 사용)
+#define IA32_APIC_BASE_MSR                          0x0000001B
+#define IA32_APIC_BASE_EXTD_BIT                     ( 1ULL << 10 )
+#define X2APIC_MSR_APICID                           0x802
+#define X2APIC_MSR_TPR                              0x808
+#define X2APIC_MSR_EOI                              0x80B
+#define X2APIC_MSR_SVR                              0x80F
+#define X2APIC_MSR_ICR                              0x830
+#define X2APIC_MSR_LVT_TIMER                        0x832
+#define X2APIC_MSR_LVT_THERMAL                      0x833
+#define X2APIC_MSR_LVT_PMC                          0x834
+#define X2APIC_MSR_LVT_LINT0                        0x835
+#define X2APIC_MSR_LVT_LINT1                        0x836
+#define X2APIC_MSR_LVT_ERROR                        0x837
+
 ////////////////////////////////////////////////////////////////////////////////
 //
 //  함수
 //
 ////////////////////////////////////////////////////////////////////////////////
 QWORD GetLocalAPICBaseAddress( void );
+BOOL IsX2APICEnabled( void );
+DWORD ReadLocalAPICHardwareID( void );
+BOOL SendLocalAPICICRBroadcast( DWORD dwLowFlags );
 void EnableSoftwareLocalAPIC( void );
 void SendEOIToLocalAPIC( void );
 void SetTaskPriority( BYTE bPriority );

@@ -817,14 +817,20 @@ static void updateEndpointInformation(xhci_t* x, uint8_t slotNr, usb_endpoint_t*
         }
         if (ep->dir == EP_IN)
             pEP[DCI - 1].epType += 4;
-        pEP[DCI - 1].maxPacketSize = ep->mps;
-        if (ep->type == EP_INTERRUPT)
-            pEP[DCI - 1].maxESITPayload = ep->mps;
+        uint16_t rawMps  = ep->mps;
+        uint16_t baseMps = rawMps & 0x07FFU;
+        uint8_t  burst   = (ep->type == EP_ISOCHRONOUS || ep->type == EP_INTERRUPT)
+                           ? (uint8_t)((rawMps >> 11) & 0x03U) : 0;
+        if (baseMps == 0) baseMps = 8;
+        pEP[DCI - 1].maxPacketSize = baseMps;
+        if (ep->type == EP_INTERRUPT || ep->type == EP_ISOCHRONOUS)
+            pEP[DCI - 1].maxESITPayload = (uint16_t)(baseMps * (burst + 1));
         // This is a 占쎌릾ero-based占쏙옙value, where 0 to 15 represents burst sizes of 1 to 16, respectively.
-        pEP[DCI - 1].maxBurstSize = 0; // max number of consecutive USB transactions that should be executed per scheduling opportunity.
+        pEP[DCI - 1].maxBurstSize = burst;
 
         //???????????
-        pEP[DCI - 1].TRdequeuePtrLo = paging_getPhysAddr(x->slots[slotNr-1]->endpoints[DCI - 1].virtDeqTransferRingPtr) >> 4; // Start address of first segment of ... EP Transfer (bits 63:4 !!)
+        uint64_t trDeqPhys = (uint64_t)paging_getPhysAddr(x->slots[slotNr-1]->endpoints[DCI - 1].virtEnqTransferRingPtr);
+        pEP[DCI - 1].TRdequeuePtrLo = (uint32_t)(trDeqPhys >> 4);
 
       #ifdef _XHCI_DIAGNOSIS_
         textColor(IMPORTANT);
@@ -832,14 +838,16 @@ static void updateEndpointInformation(xhci_t* x, uint8_t slotNr, usb_endpoint_t*
         textColor(TEXT);
       #endif
 
-        pEP[DCI - 1].TRdequeuePtrHi = 0;
+        pEP[DCI - 1].TRdequeuePtrHi = (uint32_t)(trDeqPhys >> 32);
         // For SuperSpeed bulk and control endpoints, the Interval field shall not be used by the xHC.
         pEP[DCI - 1].interval = ep->interval; // The Interval field defines the Interval for polling endpoint for data transfers, expressed in 125 �뿙s units.
         pEP[DCI - 1].maxPStreams = 0; // 占쏙옙占쏙옙indicates that Streams are not supported by this endpoint and the Endpoint Context TR Dequeue Pointer field references a Transfer Ring.
         pEP[DCI - 1].mult = 0;        // This field shall be 占쏙옙占쏙옙for all endpoint types except for SS Isochronous.
-        pEP[DCI - 1].errCount = 3;    // 3;
-        pEP[DCI - 1].dcs = 1;         // This field shall be 占쏙옙占쏙옙if MaxPStreams > 占쏙옙占쏙옙
-        pEP[DCI - 1].averageTRBLenghth = ep->mps / 2; // The value of this field shall be greater than 占쏙옙占쏙옙
+        pEP[DCI - 1].errCount = (ep->type == EP_ISOCHRONOUS) ? 0 : 3;
+        pEP[DCI - 1].dcs = x->slots[slotNr-1]->endpoints[DCI - 1].TransferRingProducerCycleState ? 1 : 0;
+        pEP[DCI - 1].averageTRBLenghth = (ep->type == EP_ISOCHRONOUS)
+                                         ? (uint16_t)(baseMps * (burst + 1))
+                                         : (uint16_t)((baseMps >= 16) ? (baseMps / 2) : 8);
     }
 }
 
@@ -847,6 +855,13 @@ static unsigned xhci_periodic_interval(const usb_device_t* dev, const usb_endpoi
 {
     unsigned interval = ep->interval;
     if (!interval) interval = 1;
+    if (ep->type == EP_ISOCHRONOUS && dev->speed == USB_FULLSPEED)
+    {
+        // xHCI Table 6-12: Full-Speed Isoch bInterval (1..16) is 2^(bInterval-1) ms frames
+        // = 2^(bInterval-1)*8 microframes -> xHCI Interval = bInterval + 2 (range 3..18).
+        if (interval > 16) interval = 16;
+        return interval + 2;
+    }
     if (ep->type == EP_INTERRUPT &&
         (dev->speed == USB_FULLSPEED || dev->speed == USB_LOWSPEED))
     {
@@ -1005,8 +1020,13 @@ static void xhci_parseEvents(xhci_t* x)
                     !x->slots[events->slot - 1] ||
                     (events->byte3 & 0x1F) == 0 || (events->byte3 & 0x1F) > NUM_ENDPOINTS)
                     break;
+                // [FIX] xHCI 4.10.3.1: Ring Underrun (14) and Ring Overrun (15) have TRB Pointer == 0
+                // and do NOT complete an in-flight TRB! Never clear pendingTransfer on them!
+                if (events->completionCode == 14 || events->completionCode == 15)
+                    break;
                 x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].timeEvent = 0;
                 x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].transferError = events->completionCode;
+                x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].transferResidual = events->transferLength;
                 __atomic_store_n(&x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].pendingTransfer,
                                  false, __ATOMIC_RELEASE);
 
@@ -1266,6 +1286,53 @@ static void xhci_Configure_Endpoint_Command(xhci_t* x, uint8_t slotNr, bool DC)
     xhci_setEnqueueCommandPtr(x);
 }
 
+// Reconfigure a single endpoint (e.g. UVC/UAC Isoch AltSetting switch after SET_INTERFACE)
+void xhci_reconfigureEndpoint(usb_device_t* dev, usb_endpoint_t* ep)
+{
+    if (!dev || !dev->port || dev->port->type != &USB_XHCI || !ep)
+        return;
+    hc_port_t* hc_port = (hc_port_t*)dev->port->data;
+    if (!hc_port || !hc_port->hc)
+        return;
+    xhci_t* x = (xhci_t*)hc_port->hc;
+    uint8_t portNr = (uint8_t)(size_t)hc_port->data;
+    if (portNr == 0 || portNr > MAX_HC_PORTS)
+        return;
+    uint8_t slotNr = x->portSlotLink[portNr - 1].slotNr;
+    if (slotNr == 0 || slotNr == 0xFF || !x->slots[slotNr - 1] || !x->devInputContextPtr[slotNr - 1])
+        return;
+
+    uint8_t dci = calculateDCI(ep);
+    if (dci < 2 || dci > NUM_ENDPOINTS)
+        return;
+
+    uint8_t epSt = xhci_getEndpointState(x, slotNr, dci);
+    if (epSt == 1 || epSt == 2)
+        xhci_stopAndFlushEndpoint(x, slotNr, dci);
+
+    xhci_InputContext_t* inputContext = x->devInputContextPtr[slotNr - 1];
+    inputContext->ICC.D = BIT(dci);
+    inputContext->ICC.A = BIT(0) | BIT(dci);
+    if (inputContext->DC.slotContext.contextEntries < dci)
+        inputContext->DC.slotContext.contextEntries = dci;
+
+    updateEndpointInformation(x, slotNr, ep);
+    xhci_endpointContext_t* pEP = inputContext->DC.endpointContext;
+    if (ep->type == EP_BULK || ep->type == EP_CONTROL)
+        pEP[dci - 1].interval = 0;
+    else
+        pEP[dci - 1].interval = xhci_periodic_interval(dev, ep);
+
+    xhci_Configure_Endpoint_Command(x, slotNr, false);
+    xhci_ringDoorbellAndWait_HC(x);
+
+    inputContext->ICC.D = 0;
+    DebugLog_Write("XHCI", "RECFG_EP slot=%u dci=%u mps=%u burst=%u esit=%u iv=%u st=%u",
+                   slotNr, dci, (unsigned)pEP[dci - 1].maxPacketSize,
+                   (unsigned)pEP[dci - 1].maxBurstSize, (unsigned)pEP[dci - 1].maxESITPayload,
+                   (unsigned)pEP[dci - 1].interval, (unsigned)xhci_getEndpointState(x, slotNr, dci));
+}
+
 static void xhci_Evaluate_Context_Command(xhci_t* x, uint8_t slotNr)
 {
     xhci_cmd_DeviceTRB_t cmdEvalContext = {0};
@@ -1482,6 +1549,15 @@ void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransactio
             TD.TRBtype = TRB_TYPE_ISOCH;
             TD.DIR = 0; // Bit 16 is TLBPC in Isoch TRB (xHCI 6.4.1.3)
             ((uint32_t*)&TD)[3] |= (1U << 31); // SIA = 1 (Start Isoch ASAP)
+            // xHCI 4.11.2.3: Isoch TD Transfer Size must be <= Max ESIT Payload
+            uint16_t rawMps = transfer->endpoint ? transfer->endpoint->mps : 0;
+            uint32_t maxEsit = (uint32_t)(rawMps & 0x07FFU) * (1U + (uint32_t)((rawMps >> 11) & 0x03U));
+            if (maxEsit > 0 && length > maxEsit)
+            {
+                length = maxEsit;
+                TD.transferLength = length;
+                xTransaction->inLength = length;
+            }
         }
         else
             TD.TRBtype = TRB_TYPE_NORMAL;
@@ -1491,8 +1567,9 @@ void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransactio
             return;
         MemSet(xTransaction->TDBuffer, 0, length);
 
-        TD.dataBufferPtrLo = paging_getPhysAddr(xTransaction->TDBuffer);
-        TD.dataBufferPtrHi = 0;
+        uint64_t bufPhys = (uint64_t)paging_getPhysAddr(xTransaction->TDBuffer);
+        TD.dataBufferPtrLo = (uint32_t)(bufPhys & 0xFFFFFFFFULL);
+        TD.dataBufferPtrHi = (uint32_t)(bufPhys >> 32);
     }
     else // Status transaction
     {
@@ -1567,7 +1644,9 @@ void xhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
             TD.TRBtype = TRB_TYPE_NORMAL;
 
         TD.transferLength = length;
-        TD.dataBufferPtrLo = paging_getPhysAddr(xTransaction->TDBuffer);
+        uint64_t outPhys = (uint64_t)paging_getPhysAddr(xTransaction->TDBuffer);
+        TD.dataBufferPtrLo = (uint32_t)(outPhys & 0xFFFFFFFFULL);
+        TD.dataBufferPtrHi = (uint32_t)(outPhys >> 32);
     }
     else // Status transaction
     {
@@ -1719,11 +1798,19 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
         if (!__atomic_load_n(&x->slots[slotNr - 1]->endpoints[DCI - 1].pendingTransfer, __ATOMIC_ACQUIRE))
             break;
 
-        if (GetTickCount() - startTick >= 5000 || loops >= 500000)
+        QWORD timeoutMs = (transfer->type == USB_ISOCHRONOUS) ? 150ULL : 5000ULL;
+        unsigned maxLoops = (transfer->type == USB_ISOCHRONOUS) ? 30000U : 500000U;
+        if (GetTickCount() - startTick >= timeoutMs || loops >= maxLoops)
         {
-            DebugLog_Write("XHCI", "XFER_TIMEOUT slot=%u dci=%u type=%u epState=%u status=0x%X dt=%lums loops=%u",
-                           slotNr, DCI, (unsigned)transfer->type, xhci_getEndpointState(x, slotNr, DCI),
-                           x->OpRegs->status, GetTickCount() - startTick, loops);
+            static QWORD s_lastIsoToTick = 0;
+            QWORD nowT = GetTickCount();
+            if (transfer->type != USB_ISOCHRONOUS || (nowT - s_lastIsoToTick) >= 500ULL)
+            {
+                if (transfer->type == USB_ISOCHRONOUS) s_lastIsoToTick = nowT;
+                DebugLog_Write("XHCI", "XFER_TIMEOUT slot=%u dci=%u type=%u epState=%u status=0x%X dt=%lums loops=%u",
+                               slotNr, DCI, (unsigned)transfer->type, xhci_getEndpointState(x, slotNr, DCI),
+                               x->OpRegs->status, nowT - startTick, loops);
+            }
             xhciLastCommandError = 257;
             transfer->success = false;
             timedOut = true;
@@ -1741,10 +1828,16 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
           (x->slots[slotNr-1]->endpoints[DCI-1].transferError == 13) ||  // short packet
           (x->slots[slotNr-1]->endpoints[DCI-1].transferError == 21)))   // event ring full
     {
-        DebugLog_Write("XHCI", "XFER_ERR slot=%u dci=%u type=%u err=%u epState=%u",
-                       slotNr, DCI, (unsigned)transfer->type,
-                       x->slots[slotNr-1]->endpoints[DCI-1].transferError,
-                       xhci_getEndpointState(x, slotNr, DCI));
+        static QWORD s_lastIsoErrTick = 0;
+        QWORD nowE = GetTickCount();
+        if (transfer->type != USB_ISOCHRONOUS || (nowE - s_lastIsoErrTick) >= 500ULL)
+        {
+            if (transfer->type == USB_ISOCHRONOUS) s_lastIsoErrTick = nowE;
+            DebugLog_Write("XHCI", "XFER_ERR slot=%u dci=%u type=%u err=%u epState=%u",
+                           slotNr, DCI, (unsigned)transfer->type,
+                           x->slots[slotNr-1]->endpoints[DCI-1].transferError,
+                           xhci_getEndpointState(x, slotNr, DCI));
+        }
         xhciLastCommandError = 512 + x->slots[slotNr-1]->endpoints[DCI-1].transferError;
         transfer->success = false;
     }
@@ -1772,6 +1865,8 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
         return;
     }
 
+    uint32_t residual = x->slots[slotNr-1]->endpoints[DCI-1].transferResidual;
+    uint32_t totalActual = 0;
     element* elem;
     for ( elem = transfer->transactions.head; elem != 0; elem = elem->next)
     {
@@ -1779,16 +1874,20 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
 
         if (transaction && transaction->inBuffer != 0 && transaction->inLength != 0 && transaction->TDBuffer != 0)
         {
-          #ifdef _XHCI_DIAGNOSIS_
-            textColor(GREEN);
-            Printf("\nIN transaction->inLength: ");
-            textColor(IMPORTANT);
-            Printf("%u ", transaction->inLength);
-            textColor(TEXT);
-          #endif
-            MemCpy(transaction->inBuffer, transaction->TDBuffer, transaction->inLength);
+            uint32_t copyLen = (uint32_t)transaction->inLength;
+            if (transfer->type == USB_ISOCHRONOUS || transfer->type == USB_BULK)
+            {
+                if (residual >= copyLen)
+                    copyLen = 0;
+                else
+                    copyLen -= residual;
+            }
+            if (copyLen > 0)
+                MemCpy(transaction->inBuffer, transaction->TDBuffer, copyLen);
+            totalActual += copyLen;
         }
     }
+    transfer->actualLength = totalActual;
 }
 
 void xhci_destructTransfer(usb_transfer_t* transfer)
@@ -1815,18 +1914,18 @@ void xhci_destructTransfer(usb_transfer_t* transfer)
     element* elem;
     for (elem = transfer->transactions.head; elem != 0; elem = elem->next)
     {
-        xhci_transaction_t* transaction = ((usb_transaction_t*)elem->data)->data;
-        FreeMemory(transaction->TDBuffer);
+        usb_transaction_t* ut = (usb_transaction_t*)elem->data;
+        if (!ut || ((QWORD)ut >> 48) != 0) continue;
+        xhci_transaction_t* transaction = (xhci_transaction_t*)ut->data;
+        if (!transaction || ((QWORD)transaction >> 48) != 0) continue;
+        if (transaction->TDBuffer)
+            FreeMemory(transaction->TDBuffer);
         FreeMemory(transaction);
+        ut->data = 0;
     }
 
-  #ifdef _XHCI_DIAGNOSIS_
-    Printf("\nafter Xfer: ");
-    xhci_showStates(x, slotNr, slotNr-1);
-    Printf("\nDCI: %u transfer: %u ms event: %u ms", DCI, x->slots[slotNr-1]->endpoints[DCI-1].timeTransfer, x->slots[slotNr-1]->endpoints[DCI-1].timeEvent);
-  #endif
-
-    x->slots[slotNr-1]->endpoints[DCI-1].timeTransfer = x->slots[slotNr-1]->endpoints[DCI-1].timeEvent = 0; // reset
+    if (slotNr > 0 && slotNr <= MAX_HC_SLOTS && x->slots[slotNr-1] && DCI > 0 && DCI <= NUM_ENDPOINTS)
+        x->slots[slotNr-1]->endpoints[DCI-1].timeTransfer = x->slots[slotNr-1]->endpoints[DCI-1].timeEvent = 0;
 }
 
 

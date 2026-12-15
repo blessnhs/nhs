@@ -1043,24 +1043,27 @@ void usb_printDeviceList(void)
 	USB_Video_PrintInfo();
 }
 
-bool usb_IsochronousInTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, void* buffer, uint16_t times, uint16_t numChains)
+bool usb_IsochronousInTransferEx(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, void* buffer, uint16_t times, uint16_t numChains, uint32_t* outActualLen)
 {
-  #ifdef _USB_FUNCTION_DIAGNOSIS_
-    textColor(LIGHT_CYAN);
-    Printf("\n\nUSB: usb_IsochronousTransfer, dev: %X", device);
-    textColor(TEXT);
-  #endif
-
+    if (outActualLen) *outActualLen = 0;
     usb_transfer_t transfer;
-    uint32_t numberITD = times<<16 | numChains;
+    MemSet(&transfer, 0, sizeof(transfer));
+    uint32_t numberITD = ((uint32_t)times << 16) | numChains;
     transfer.data = &numberITD;
     usb_constructTransfer(device, &transfer, USB_ISOCHRONOUS, epIsochronous);
     usb_inTransaction(&transfer, false, buffer, length);
     usb_scheduleTransfer(&transfer);
     usb_waitForTransfer(&transfer);
     bool ok = transfer.success;
+    if (ok && outActualLen)
+        *outActualLen = transfer.actualLength;
     usb_destructTransfer(&transfer);
     return ok;
+}
+
+bool usb_IsochronousInTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, void* buffer, uint16_t times, uint16_t numChains)
+{
+    return usb_IsochronousInTransferEx(device, epIsochronous, length, buffer, times, numChains, 0);
 }
 
 bool usb_IsochronousOutTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, const void* buffer, uint16_t times, uint16_t numChains)

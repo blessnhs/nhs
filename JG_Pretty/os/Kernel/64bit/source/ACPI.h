@@ -18,6 +18,7 @@
 #define ACPI_MADT_TYPE_NMI_SOURCE           3
 #define ACPI_MADT_TYPE_LOCAL_APIC_NMI       4
 #define ACPI_MADT_TYPE_LOCAL_APIC_OVERRIDE  5
+#define ACPI_MADT_TYPE_LOCAL_X2APIC         9
 
 // MADT Flags
 #define ACPI_MADT_FLAG_PCAT_COMPAT          ( 1U << 0 )
@@ -116,6 +117,15 @@ typedef struct kACPIMADTLocalAPICOverrideStruct
     QWORD qwLocalAPICAddress;
 } ACPI_MADT_LOCAL_APIC_OVERRIDE;
 
+typedef struct kACPIMADTLocalX2APICStruct
+{
+    ACPI_MADT_RECORD_HEADER stHeader;
+    WORD  wReserved;
+    DWORD dwX2APICID;
+    DWORD dwFlags;
+    DWORD dwACPIProcessorUID;
+} ACPI_MADT_LOCAL_X2APIC;
+
 #pragma pack( pop )
 
 typedef struct kACPIISAOverrideStruct
@@ -135,7 +145,8 @@ typedef struct kACPIInfoStruct
     BYTE  bIOAPICID;
     DWORD dwIOAPICGSIBase;
     int   iProcessorCount;
-    BYTE  vbAPICIDs[ MAXPROCESSORCOUNT ];
+    int   iTotalDetectedProcessors;
+    DWORD vdwAPICIDs[ MAXPROCESSORCOUNT ];
     ACPI_ISA_OVERRIDE vstISAOverride[ ACPI_MAX_ISA_IRQ ];
 } ACPIINFO;
 

@@ -21,6 +21,7 @@
 #include "pci.h"
 #include "UEFIBootTrace.h"
 #include "DebugLog.h"
+#include "HangulIME.h"
 /**
  *  윈도우 매니저 태스크
  */
@@ -212,8 +213,9 @@ BOOL ProcessMouseData( void )
         if( bButtonStatus & MOUSE_LBUTTONDOWN )
         {
             // 마우스로 윈도우를 선택한 것이므로, 마우스 아래에 있는 윈도우가
-            // 배경 윈도우가 아닌 경우 최상위로 올려줌
-            if( qwWindowIDUnderMouse != pstWindowManager->qwBackgoundWindowID )
+            // 배경 윈도우나 하단 태스크바가 아닌 경우 최상위로 올려줌 (태스크바 클릭 시 활성 앱 포커스 유지)
+            if( qwWindowIDUnderMouse != pstWindowManager->qwBackgoundWindowID &&
+                qwWindowIDUnderMouse != GetPannelButtondWindowId() )
             {
                 // 선택된 윈도우를 최상위로 만듦
                 // 윈도우를 최상위로 만들면서 동시에 윈도우 선택과 선택 해제 이벤트도
@@ -253,6 +255,16 @@ BOOL ProcessMouseData( void )
                     // 윈도우 크기 변경 표식을 표시
                     DrawResizeMarker( &( pstWindowManager->stResizingWindowArea ), 
                             TRUE );
+                }
+                // 최대화 버튼 클릭
+                else if( IsInMaximizeButton( qwWindowIDUnderMouse, iMouseX, iMouseY ) == TRUE )
+                {
+                    ToggleMaximizeWindow( qwWindowIDUnderMouse );
+                }
+                // 최소화 버튼 클릭
+                else if( IsInMinimizeButton( qwWindowIDUnderMouse, iMouseX, iMouseY ) == TRUE )
+                {
+                    MinimizeWindow( qwWindowIDUnderMouse );
                 }
                 // 닫기 버튼이 아니면 윈도우 이동 모드로 변경
                 else
@@ -432,6 +444,8 @@ BOOL ProcessMouseData( void )
  */
 BOOL ProcessKeyData( void )
 {
+    static BOOL s_bAltDown = FALSE;
+    static BOOL s_bShiftDown = FALSE;
 	KEY_DATA stKeyData;
     EVENT stEvent;
     QWORD qwAcitveWindowID;
@@ -440,6 +454,52 @@ BOOL ProcessKeyData( void )
     if( GetKeyFromKeyQueue( &stKeyData ) == FALSE )
     {
         return FALSE;
+    }
+
+    // 조합 키 상태 추적 (Alt / Shift)
+    if( stKeyData.bASCIICode == KEY_LALT || stKeyData.bScanCode == 0x38 )
+    {
+        // 확장 스캔코드(0xE0 0x38) = Right Alt -> 한/영 전환
+        if( ( stKeyData.bFlags & KEY_FLAGS_EXTENDEDKEY ) && ( stKeyData.bFlags & KEY_FLAGS_DOWN ) )
+        {
+            HangulIME_Toggle();
+            return TRUE;
+        }
+        s_bAltDown = ( stKeyData.bFlags & KEY_FLAGS_DOWN ) ? TRUE : FALSE;
+    }
+    else if( stKeyData.bASCIICode == KEY_LSHIFT || stKeyData.bASCIICode == KEY_RSHIFT )
+    {
+        s_bShiftDown = ( stKeyData.bFlags & KEY_FLAGS_DOWN ) ? TRUE : FALSE;
+    }
+
+    // 전용 한/영 키(0x72) 또는 Shift+Space -> 2벌식 한글 IME 전환
+    if( ( stKeyData.bFlags & KEY_FLAGS_DOWN ) &&
+        ( stKeyData.bScanCode == 0x72 ||
+          ( s_bShiftDown && stKeyData.bASCIICode == ' ' ) ) )
+    {
+        HangulIME_Toggle();
+        return TRUE;
+    }
+
+    // Alt + Tab -> 열린 윈도우 순환 전환
+    if( s_bAltDown && ( stKeyData.bFlags & KEY_FLAGS_DOWN ) && stKeyData.bASCIICode == KEY_TAB )
+    {
+        SwitchToNextWindow();
+        return TRUE;
+    }
+
+    // Alt + F4 -> 최상위 일반 윈도우 닫기
+    if( s_bAltDown && ( stKeyData.bFlags & KEY_FLAGS_DOWN ) && stKeyData.bASCIICode == KEY_F4 )
+    {
+        qwAcitveWindowID = GetTopWindowID();
+        if( qwAcitveWindowID != WINDOW_INVALIDID &&
+            qwAcitveWindowID != GetBackgroundWindowID() &&
+            qwAcitveWindowID != GetPannelButtondWindowId() )
+        {
+            SetWindowEvent( qwAcitveWindowID, EVENT_WINDOW_CLOSE, &stEvent );
+            SendEventToWindow( qwAcitveWindowID, &stEvent );
+            return TRUE;
+        }
     }
 
     // 최상위 윈도우, 즉 선택된 윈도우로 메시지를 전송

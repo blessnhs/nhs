@@ -47,28 +47,28 @@ void InitializeGDTTableAndTSS( void )
     SetGDTEntry8( &( pstEntry[ 4 ] ), 0, 0xFFFFF, GDT_FLAGS_UPPER_CODE, 
             GDT_FLAGS_LOWER_USERCODE, GDT_TYPE_CODE );
     
-    // 16개 코어 지원을 위해 16개의 TSS 디스크립터를 생성
+    // 32-bit x86 Compatibility Mode (WoW64) descriptors at fixed indices 5, 6, 7 (0x28, 0x30, 0x38)
+    SetGDTEntry8( &( pstEntry[ 5 ] ), 0, 0xFFFFF,
+            GDT_FLAGS_UPPER_G | GDT_FLAGS_UPPER_DB,
+            GDT_FLAGS_LOWER_KERNELCODE, GDT_TYPE_CODE );
+    SetGDTEntry8( &( pstEntry[ 6 ] ), 0, 0xFFFFF,
+            GDT_FLAGS_UPPER_G | GDT_FLAGS_UPPER_DB,
+            GDT_FLAGS_LOWER_KERNELDATA, GDT_TYPE_DATA );
+    SetGDTEntry8( &( pstEntry[ 7 ] ), 0, 0x00FFF,
+            GDT_FLAGS_UPPER_DB,
+            GDT_FLAGS_LOWER_KERNELDATA, GDT_TYPE_DATA );
+
+    // 최대 2048개 코어 지원을 위해 인덱스 8(0x40)부터 MAXPROCESSORCOUNT개의 TSS 디스크립터 생성
+    int tssBaseIdx = GDT_MAXENTRY8COUNT + GDT_COMPAT32_ENTRYCOUNT;
     for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
     {
         // TSS는 16바이트이므로, SetGDTEntry16() 함수 사용
         // pstEntry는 8바이트이므로 2개를 합쳐서 하나로 사용
-        SetGDTEntry16( ( GDTENTRY16* ) &( pstEntry[ GDT_MAXENTRY8COUNT + 
-                ( i * 2 ) ] ), ( QWORD ) pstTSS + ( i * sizeof( TSSSEGMENT ) ), 
-                sizeof( TSSSEGMENT ) - 1, GDT_FLAGS_UPPER_TSS, 
-                GDT_FLAGS_LOWER_TSS, GDT_TYPE_TSS ); 
+        SetGDTEntry16( ( GDTENTRY16* ) &( pstEntry[ tssBaseIdx +
+                ( i * 2 ) ] ), ( QWORD ) pstTSS + ( ( QWORD ) i * sizeof( TSSSEGMENT ) ),
+                sizeof( TSSSEGMENT ) - 1, GDT_FLAGS_UPPER_TSS,
+                GDT_FLAGS_LOWER_TSS, GDT_TYPE_TSS );
     }
-
-    // 32-bit x86 Compatibility Mode (WoW64) descriptors right after TSS (0x128, 0x130, 0x138)
-    int compatBaseIdx = GDT_MAXENTRY8COUNT + ( MAXPROCESSORCOUNT * 2 );
-    SetGDTEntry8( &( pstEntry[ compatBaseIdx + 0 ] ), 0, 0xFFFFF,
-            GDT_FLAGS_UPPER_G | GDT_FLAGS_UPPER_DB,
-            GDT_FLAGS_LOWER_KERNELCODE, GDT_TYPE_CODE );
-    SetGDTEntry8( &( pstEntry[ compatBaseIdx + 1 ] ), 0, 0xFFFFF,
-            GDT_FLAGS_UPPER_G | GDT_FLAGS_UPPER_DB,
-            GDT_FLAGS_LOWER_KERNELDATA, GDT_TYPE_DATA );
-    SetGDTEntry8( &( pstEntry[ compatBaseIdx + 2 ] ), 0, 0x00FFF,
-            GDT_FLAGS_UPPER_DB,
-            GDT_FLAGS_LOWER_KERNELDATA, GDT_TYPE_DATA );
     
     // TSS 초기화, GDT 이하 영역을 사용함
     InitializeTSSSegment( pstTSS );    
@@ -77,10 +77,29 @@ void InitializeGDTTableAndTSS( void )
 void SetGDTCompat32FSBase( DWORD dwBaseAddress )
 {
     GDTENTRY8* pstEntry = ( GDTENTRY8* ) ( GDTR_STARTADDRESS + sizeof( GDTR ) );
-    int fsIdx = GDT_MAXENTRY8COUNT + ( MAXPROCESSORCOUNT * 2 ) + 2;
-    SetGDTEntry8( &( pstEntry[ fsIdx ] ), dwBaseAddress, 0x00FFF,
+    SetGDTEntry8( &( pstEntry[ 7 ] ), dwBaseAddress, 0x00FFF,
             GDT_FLAGS_UPPER_DB,
             GDT_FLAGS_LOWER_KERNELDATA, GDT_TYPE_DATA );
+}
+
+void SetCoreISTAddress( WORD wCoreIndex, QWORD qwISTTop )
+{
+    if( wCoreIndex >= MAXPROCESSORCOUNT )
+    {
+        return;
+    }
+    TSSSEGMENT* pstTSS = ( TSSSEGMENT* ) ( GDTR_STARTADDRESS + sizeof( GDTR ) + GDT_TABLESIZE );
+    pstTSS[ wCoreIndex ].qwIST[ 0 ] = qwISTTop & ~0xFULL;
+}
+
+QWORD GetCoreISTTop( WORD wCoreIndex )
+{
+    if( wCoreIndex >= MAXPROCESSORCOUNT )
+    {
+        wCoreIndex = 0;
+    }
+    TSSSEGMENT* pstTSS = ( TSSSEGMENT* ) ( GDTR_STARTADDRESS + sizeof( GDTR ) + GDT_TABLESIZE );
+    return pstTSS[ wCoreIndex ].qwIST[ 0 ];
 }
 
 /**
@@ -125,20 +144,13 @@ void InitializeTSSSegment( TSSSEGMENT* pstTSS )
     int i;
     
     // 최대 프로세서 또는 코어의 수만큼 루프를 돌면서 생성
+    // BSP(코어 0)는 정적 IST(0x700000..0x800000) 최상단을 사용하며,
+    // AP(코어 1..N-1)는 부팅 직전 동적 할당된 전용 16KB IST1 스택이 SetCoreISTAddress()로 설정됨
     for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
     {
-        // 0으로 초기화
         MemSet( pstTSS, 0, sizeof( TSSSEGMENT ) );
-
-        // IST의 뒤에서부터 잘라서 할당함. (주의, IST는 16바이트 단위로 정렬해야 함)
-        pstTSS->qwIST[ 0 ] = IST_STARTADDRESS + IST_SIZE - 
-            ( IST_SIZE / MAXPROCESSORCOUNT * i );
-        
-        // IO Map의 기준 주소를 TSS 디스크립터의 Limit 필드보다 크게 설정함으로써 
-        // IO Map을 사용하지 않도록 함
+        pstTSS->qwIST[ 0 ] = IST_STARTADDRESS + IST_SIZE;
         pstTSS->wIOMapBaseAddress = 0xFFFF;
-
-        // 다음 엔트리로 이동
         pstTSS++;
     }
 }

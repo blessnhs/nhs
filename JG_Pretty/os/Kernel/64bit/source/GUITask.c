@@ -517,8 +517,8 @@ void SystemMonitorTask( void )
     int i;
     int iWindowWidth;
     int iProcessorCount;
-    DWORD vdwLastCPULoad[ MAXPROCESSORCOUNT ];
-    int viLastTaskCount[ MAXPROCESSORCOUNT ];
+    DWORD vdwLastCPULoad[ 16 ];
+    int viLastTaskCount[ 16 ];
     QWORD qwLastTickCount;
     EVENT stReceivedEvent;
     WINDOWEVENT* pstWindowEvent;
@@ -545,8 +545,12 @@ void SystemMonitorTask( void )
     // 화면 영역의 크기를 반환
     GetScreenArea( &stScreenArea );
     
-    // 실제 온라인 프로세서의 개수로 윈도우의 너비를 계산
+    // 실제 온라인 프로세서의 개수로 윈도우의 너비를 계산 (화면 표시 최대 16코어 컬럼)
     iProcessorCount = GetOnlineProcessorCount();
+    if( iProcessorCount > 16 )
+    {
+        iProcessorCount = 16;
+    }
     iWindowWidth = iProcessorCount * ( SYSTEMMONITOR_PROCESSOR_WIDTH + 
             SYSTEMMONITOR_PROCESSOR_MARGIN ) + SYSTEMMONITOR_PROCESSOR_MARGIN;
     
@@ -642,7 +646,7 @@ void SystemMonitorTask( void )
         // 프로세서 수만큼 부하와 태스크 수를 확인하여 달라진 점이 있으면 화면에 업데이트
         for( i = 0 ; i < iProcessorCount ; i++ )
         {
-            BYTE bAPIC = GetOnlineAPICIDByIndex( i );
+            WORD bAPIC = GetOnlineAPICIDByIndex( i );
             bChanged = FALSE;
             
             // 프로세서 부하 검사
@@ -691,7 +695,7 @@ void SystemMonitorTask( void )
  *  개별 프로세서의 정보를 화면에 표시
  */
 static void DrawProcessorInformation( QWORD qwWindowID, int iX, int iY, 
-        BYTE bAPICID )
+        WORD bAPICID )
 {
     char vcBuffer[ 100 ];
     RECT stArea;

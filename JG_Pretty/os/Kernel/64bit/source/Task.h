@@ -48,9 +48,9 @@
 #define TASK_RSPOFFSET          22
 #define TASK_SSOFFSET           23
 
-// 태스크 풀의 어드레스
+// 태스크 풀의 어드레스 (2048 코어 + 애플리케이션 동시 실행을 위해 4096 TCB 지원)
 #define TASK_TCBPOOLADDRESS     0x800000
-#define TASK_MAXCOUNT           1024
+#define TASK_MAXCOUNT           4096
 
 // 스택 풀과 스택의 크기
 #define TASK_STACKPOOLADDRESS   ( TASK_TCBPOOLADDRESS + sizeof( TCB ) * TASK_MAXCOUNT )
@@ -94,8 +94,8 @@
                                       stThreadLink ) )
 
 // 프로세서 친화도 필드에 아래의 값이 설정되면, 해당 태스크는 특별한 요구사항이 없는 
-// 것으로 판단하고 태스크 부하 분산 수행
-#define TASK_LOADBALANCINGID    0xFF
+// 것으로 판단하고 태스크 부하 분산 수행 (최대 2048 코어용 16비트 상수)
+#define TASK_LOADBALANCINGID    0xFFFF
 
 ////////////////////////////////////////////////////////////////////////////////
 //
@@ -149,14 +149,14 @@ typedef struct kTaskControlBlockStruct
     // FPU 사용 여부
     BOOL bFPUUsed;
     
-    // 프로세서 친화도(Affinity)
-    BYTE bAffinity; 
+    // 프로세서 친화도(Affinity) — 2048 코어 지원을 위해 WORD 사용
+    WORD bAffinity; 
     
-    // 현재 태스크를 수행하는 코어의 로컬 APIC ID
-    BYTE bAPICID;
+    // 현재 태스크를 수행하는 코어의 순차 논리 인덱스 (0..2047)
+    WORD bAPICID;
 
     // TCB 전체를 16바이트 배수로 맞추기 위한 패딩
-    char vcPadding[ 9 ];
+    char vcPadding[ 7 ];
 } TCB;
 
 // TCB 풀의 상태를 관리하는 자료구조
@@ -227,7 +227,7 @@ static void InitializeTCBPool( void );
 static TCB* AllocateTCB( void );
 static void FreeTCB( QWORD qwID );
 TCB* CreateTask( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize, 
-                  QWORD qwEntryPointAddress, BYTE bAffinity );
+                  QWORD qwEntryPointAddress, WORD bAffinity );
 static void SetUpTask( TCB* pstTCB, QWORD qwFlags, QWORD qwEntryPointAddress,
         void* pvStackAddress, QWORD qwStackSize );
 
@@ -235,43 +235,43 @@ static void SetUpTask( TCB* pstTCB, QWORD qwFlags, QWORD qwEntryPointAddress,
 //  스케줄러 관련
 //==============================================================================
 void InitializeScheduler( void );
-void SetRunningTask( BYTE bAPICID, TCB* pstTask );
-TCB* GetRunningTask( BYTE bAPICID );
-static TCB* GetNextTaskToRun( BYTE bAPICID );
-static BOOL AddTaskToReadyList( BYTE bAPICID, TCB* pstTask );
+void SetRunningTask( WORD bAPICID, TCB* pstTask );
+TCB* GetRunningTask( WORD bAPICID );
+static TCB* GetNextTaskToRun( WORD bAPICID );
+static BOOL AddTaskToReadyList( WORD bAPICID, TCB* pstTask );
 BOOL Schedule( void );
 BOOL ScheduleInInterrupt( void );
-void DecreaseProcessorTime( BYTE bAPICID );
-BOOL IsProcessorTimeExpired( BYTE bAPICID );
-void SetProcessorHltSleepState( BYTE bAPICID, BOOL bSleeping );
-void AccountProcessorLoadTick( BYTE bAPICID );
-static TCB* RemoveTaskFromReadyList( BYTE bAPICID, QWORD qwTaskID );
-static BOOL FindSchedulerOfTaskAndLock( QWORD qwTaskID, BYTE* pbAPICID );
+void DecreaseProcessorTime( WORD bAPICID );
+BOOL IsProcessorTimeExpired( WORD bAPICID );
+void SetProcessorHltSleepState( WORD bAPICID, BOOL bSleeping );
+void AccountProcessorLoadTick( WORD bAPICID );
+static TCB* RemoveTaskFromReadyList( WORD bAPICID, QWORD qwTaskID );
+static BOOL FindSchedulerOfTaskAndLock( QWORD qwTaskID, WORD* pbAPICID );
 BOOL ChangePriority( QWORD qwID, BYTE bPriority );
 BOOL EndTask( QWORD qwTaskID );
 void WaitForTaskOffCPU( QWORD qwTaskID );
 void ExitTask( void );
-int GetReadyTaskCount( BYTE bAPICID );
-int GetTaskCount( BYTE bAPICID );
+int GetReadyTaskCount( WORD bAPICID );
+int GetTaskCount( WORD bAPICID );
 TCB* GetTCBInTCBPool( int iOffset );
 BOOL IsTaskExist( QWORD qwID );
-QWORD GetProcessorLoad( BYTE bAPICID );
+QWORD GetProcessorLoad( WORD bAPICID );
 static TCB* GetProcessByThread( TCB* pstThread );
 void AddTaskToSchedulerWithLoadBalancing( TCB* pstTask );
-static BYTE FindSchedulerOfMinumumTaskCount( const TCB* pstTask );
-void SetTaskLoadBalancing( BYTE bAPICID, BOOL bUseLoadBalancing );
-BOOL ChangeProcessorAffinity( QWORD qwTaskID, BYTE bAffinity );
+static WORD FindSchedulerOfMinumumTaskCount( const TCB* pstTask );
+void SetTaskLoadBalancing( WORD bAPICID, BOOL bUseLoadBalancing );
+BOOL ChangeProcessorAffinity( QWORD qwTaskID, WORD bAffinity );
 
 //==============================================================================
 //  유휴 태스크 관련
 //==============================================================================
 void IdleTask( void );
-void HaltProcessorByLoad( BYTE bAPICID );
+void HaltProcessorByLoad( WORD bAPICID );
 
 //==============================================================================
 //  FPU 관련
 //==============================================================================
-QWORD GetLastFPUUsedTaskID( BYTE bAPICID );
-void SetLastFPUUsedTaskID( BYTE bAPICID, QWORD qwTaskID );
+QWORD GetLastFPUUsedTaskID( WORD bAPICID );
+void SetLastFPUUsedTaskID( WORD bAPICID, QWORD qwTaskID );
 
 #endif /*__TASK_H__*/

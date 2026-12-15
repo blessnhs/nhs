@@ -265,7 +265,7 @@ void PrintMPConfigurationTable( void )
         Printf( "Processor Count : %d\n", pstACPI->iProcessorCount );
         for( i = 0 ; i < pstACPI->iProcessorCount ; i++ )
         {
-            Printf( "  CPU[%d] Local APIC ID = %d\n", i, pstACPI->vbAPICIDs[ i ] );
+            Printf( "  CPU[%d] Local APIC ID = %d\n", i, ( int ) pstACPI->vdwAPICIDs[ i ] );
         }
         return ;
     }

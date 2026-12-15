@@ -1,6 +1,7 @@
 #include "Win32DirectX.h"
 #include "Win32API.h"
 #include "../AUDIO/ac97.h"
+#include "../AUDIO/hda.h"
 #include "../USB/usb_audio.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
@@ -976,6 +977,8 @@ static W32_HRESULT WIN32_ABI dsb_Play(W32_DSBUF_IMPL* self, DWORD rsv, DWORD pri
         DWORD rate = self->freq ? self->freq : 22050;
         WORD ch    = self->fmt.nChannels ? self->fmt.nChannels : 1;
         WORD bits  = self->fmt.wBitsPerSample ? self->fmt.wBitsPerSample : 8;
+        if (HDA_IsAvailable())
+            HDA_PlayPCM(self->data, self->size, rate, ch, bits);
         if (AC97_IsAvailable())
             AC97_PlayPCM(self->data, self->size, rate, ch, bits);
         if (USB_Audio_IsAvailable())
@@ -1177,13 +1180,17 @@ static DWORD WIN32_ABI w32_timeSetEvent(DWORD delay, DWORD res, void* cb, QWORD 
 { (void)delay;(void)res;(void)cb;(void)user;(void)flags; return 1; }
 static DWORD WIN32_ABI w32_timeKillEvent(DWORD id) { (void)id; return 0; }
 
-static DWORD WIN32_ABI w32_waveOutGetNumDevs(void) { return 1; }
+static DWORD WIN32_ABI w32_waveOutGetNumDevs(void)
+{
+    return (HDA_IsAvailable() || AC97_IsAvailable() || USB_Audio_IsAvailable()) ? 1 : 0;
+}
 static DWORD WIN32_ABI w32_waveOutOpen(W32_HANDLE* phwo, DWORD devId, const W32_WAVEFORMATEX* pwfx,
                                        QWORD cb, QWORD inst, DWORD fdwOpen)
 {
     (void)devId; (void)cb; (void)inst; (void)fdwOpen;
     WIN32_PROCESS* process = Win32_GetCurrentProcess();
-    if (!process || !phwo || !pwfx || !AC97_IsAvailable()) return 6;
+    if (!process || !phwo || !pwfx) return 6;
+    if (!HDA_IsAvailable() && !AC97_IsAvailable() && !USB_Audio_IsAvailable()) return 6;
     if (pwfx->wFormatTag != 1 || (pwfx->nChannels != 1 && pwfx->nChannels != 2) ||
         (pwfx->wBitsPerSample != 8 && pwfx->wBitsPerSample != 16) ||
         pwfx->nSamplesPerSec < 4000 || pwfx->nSamplesPerSec > 96000) return 32;
@@ -1201,8 +1208,17 @@ static DWORD WIN32_ABI w32_waveOutWrite(W32_HANDLE hwo, W32_WAVEHDR* pwh, DWORD 
     WIN32_PROCESS* process = Win32_GetCurrentProcess();
     if (hwo != (W32_HANDLE)0x9100ULL || !process || !process->waveRate) return 5;
     if (!pwh || !(pwh->dwFlags & 2) || !pwh->lpData || !pwh->dwBufferLength) return 11;
-    if (!AC97_PlayPCM(pwh->lpData, pwh->dwBufferLength, process->waveRate,
-                       process->waveChannels, process->waveBits)) return 1;
+    BOOL ok = FALSE;
+    if (HDA_IsAvailable())
+        ok = HDA_PlayPCM(pwh->lpData, pwh->dwBufferLength, process->waveRate,
+                         process->waveChannels, process->waveBits);
+    if (!ok && AC97_IsAvailable())
+        ok = AC97_PlayPCM(pwh->lpData, pwh->dwBufferLength, process->waveRate,
+                          process->waveChannels, process->waveBits);
+    if (!ok && USB_Audio_IsAvailable())
+        ok = USB_Audio_PlayPCM(pwh->lpData, pwh->dwBufferLength, process->waveRate,
+                               process->waveChannels, process->waveBits);
+    if (!ok) return 1;
     pwh->dwFlags |= 1;
     return 0;
 }
@@ -1219,7 +1235,13 @@ static DWORD WIN32_ABI w32_waveOutClose(W32_HANDLE hwo)
 static DWORD WIN32_ABI w32_waveOutGetVolume(W32_HANDLE hwo, DWORD* vol) { (void)hwo; if (vol) *vol = 0xFFFFFFFFU; return 0; }
 static DWORD WIN32_ABI w32_waveOutSetVolume(W32_HANDLE hwo, DWORD vol) { (void)hwo;(void)vol; return 0; }
 static W32_BOOL WIN32_ABI w32_PlaySoundA(const char* pszSound, W32_HMODULE hmod, DWORD fdwSound)
-{ (void)pszSound;(void)hmod;(void)fdwSound; if (AC97_IsAvailable()) AC97_PlayTone(660, 80); return 1; }
+{
+    (void)pszSound;(void)hmod;(void)fdwSound;
+    if (HDA_IsAvailable()) HDA_PlayTone(660, 80);
+    else if (AC97_IsAvailable()) AC97_PlayTone(660, 80);
+    else if (USB_Audio_IsAvailable()) USB_Audio_PlayTone(660, 80);
+    return 1;
+}
 static DWORD WIN32_ABI w32_mciSendCommandA(DWORD id, DWORD msg, QWORD p1, QWORD p2)
 { (void)id;(void)msg;(void)p1;(void)p2; return 0; }
 static DWORD WIN32_ABI w32_mciSendStringA(const char* cmd, char* ret, DWORD retLen, W32_HWND cb)

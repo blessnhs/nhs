@@ -19,6 +19,98 @@ static WINDOWPOOLMANAGER gs_stWindowPoolManager;
 // 윈도우 매니저 관련 자료구조
 static WINDOWMANAGER gs_stWindowManager;
 
+// 글로벌 UI 테마 팔레트 테이블
+static volatile int gs_iCurrentGUITheme = GUI_THEME_MIDNIGHT;
+static const GUI_THEME_PALETTE gs_vstGUIThemes[ GUI_THEME_COUNT ] = {
+    {
+        "Midnight Aurora",
+        RGB( 22, 42, 82 ),    // Title Active
+        RGB( 68, 78, 98 ),    // Title Inactive
+        RGB( 245, 250, 255 ), // Title Text
+        RGB( 72, 178, 248 ),  // Title Underline
+        RGB( 14, 24, 46 ),    // Panel Bg
+        RGB( 68, 128, 198 ),  // Panel Border
+        RGB( 36, 102, 186 ),  // Panel Active
+        RGB( 240, 248, 255 ), // Panel Text
+        RGB( 72, 196, 228 )   // Desktop Accent
+    },
+    {
+        "Classic Light",
+        RGB( 34, 96, 172 ),   // Title Active
+        RGB( 132, 140, 152 ), // Title Inactive
+        RGB( 255, 255, 255 ), // Title Text
+        RGB( 24, 68, 128 ),   // Title Underline
+        RGB( 226, 232, 240 ), // Panel Bg
+        RGB( 148, 162, 184 ), // Panel Border
+        RGB( 52, 122, 206 ),  // Panel Active
+        RGB( 20, 28, 42 ),    // Panel Text
+        RGB( 52, 132, 224 )   // Desktop Accent
+    },
+    {
+        "Ocean Deep",
+        RGB( 12, 88, 118 ),   // Title Active
+        RGB( 56, 86, 98 ),    // Title Inactive
+        RGB( 235, 252, 255 ), // Title Text
+        RGB( 46, 208, 214 ),  // Title Underline
+        RGB( 10, 36, 52 ),    // Panel Bg
+        RGB( 38, 148, 172 ),  // Panel Border
+        RGB( 22, 128, 156 ),  // Panel Active
+        RGB( 224, 248, 255 ), // Panel Text
+        RGB( 46, 208, 214 )   // Desktop Accent
+    },
+    {
+        "Emerald Dark",
+        RGB( 18, 92, 66 ),    // Title Active
+        RGB( 62, 84, 74 ),    // Title Inactive
+        RGB( 238, 255, 246 ), // Title Text
+        RGB( 64, 214, 142 ),  // Title Underline
+        RGB( 12, 32, 26 ),    // Panel Bg
+        RGB( 46, 152, 108 ),  // Panel Border
+        RGB( 28, 132, 88 ),   // Panel Active
+        RGB( 230, 255, 242 ), // Panel Text
+        RGB( 68, 224, 132 )   // Desktop Accent
+    }
+};
+
+int GetGUITheme( void )
+{
+    int t = gs_iCurrentGUITheme;
+    if( t < 0 || t >= GUI_THEME_COUNT ) t = 0;
+    return t;
+}
+
+const GUI_THEME_PALETTE* GetGUIThemePalette( int iTheme )
+{
+    if( iTheme < 0 || iTheme >= GUI_THEME_COUNT ) iTheme = GetGUITheme();
+    return &gs_vstGUIThemes[ iTheme ];
+}
+
+void SetGUITheme( int iTheme )
+{
+    if( iTheme < 0 || iTheme >= GUI_THEME_COUNT ) return;
+    gs_iCurrentGUITheme = iTheme;
+
+    // 모든 열린 제목표시줄 윈도우의 타이틀바를 새 테마로 즉시 갱신
+    QWORD vqwIDs[ 64 ];
+    int iCount = 0;
+    QWORD qwTop = GetTopWindowID();
+
+    Lock( &( gs_stWindowManager.stLock ) );
+    WINDOW* pstW = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
+    while( pstW != NULL && iCount < 64 )
+    {
+        if( pstW->dwFlags & WINDOW_FLAGS_DRAWTITLE )
+            vqwIDs[ iCount++ ] = pstW->stLink.qwID;
+        pstW = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstW );
+    }
+    Unlock( &( gs_stWindowManager.stLock ) );
+
+    for( int i = 0 ; i < iCount ; i++ )
+    {
+        UpdateWindowTitle( vqwIDs[ i ], ( vqwIDs[ i ] == qwTop ) ? TRUE : FALSE );
+    }
+}
+
 /**
  *  내부 32비트 TrueColor(0x00RRGGBB)를 UEFI GOP 32비트 픽셀(BGRX8888/RGBX8888)로 변환
  */
@@ -717,6 +809,49 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
     // 동기화 처리
     Lock( &( gs_stWindowManager.stLock ) );
 
+    // [60fps Fast-Path] 최상위 32bpp BGRX8888 윈도우가 자기 자신의 영역만 갱신할 때:
+    // 비트맵 마스크 할당/비트스캔 없이 직접 64비트 스캔라인 고속 복사!
+    pstWindow = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
+    if( pstWindow != NULL &&
+        qwDrawWindowID != WINDOW_INVALIDID &&
+        pstWindow->stLink.qwID == qwDrawWindowID &&
+        ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) &&
+        gs_stWindowManager.dwBitsPerPixel == 32 &&
+        gs_stWindowManager.dwPixelFormat != UEFI_PIXELFORMAT_RGBX8888 )
+    {
+        RECT stFastArea;
+        if( GetOverlappedRectangle( &( pstWindow->stArea ), &stOverlappedArea, &stFastArea ) == TRUE )
+        {
+            Lock( &( pstWindow->stLock ) );
+            int iScrStride = ( int ) gs_stWindowManager.dwPixelsPerScanLine;
+            int iWinW = GetRectangleWidth( &( pstWindow->stArea ) );
+            int iCopyW = GetRectangleWidth( &stFastArea );
+            int iCopyH = GetRectangleHeight( &stFastArea );
+            int iSrcX = stFastArea.iX1 - pstWindow->stArea.iX1;
+            int iSrcY = stFastArea.iY1 - pstWindow->stArea.iY1;
+            DWORD* pdwFB = ( DWORD* ) gs_stWindowManager.qwVideoMemoryAddress +
+                           ( QWORD ) stFastArea.iY1 * ( QWORD ) iScrStride + stFastArea.iX1;
+            COLOR* pstSrc = pstWindow->pstWindowBuffer + ( QWORD ) iSrcY * ( QWORD ) iWinW + iSrcX;
+            int iRowBytes = iCopyW * ( int ) sizeof( DWORD );
+
+            for( int y = 0 ; y < iCopyH ; y++ )
+            {
+                MemCpy( pdwFB, pstSrc, iRowBytes );
+                pdwFB += iScrStride;
+                pstSrc += iWinW;
+            }
+            Unlock( &( pstWindow->stLock ) );
+            Unlock( &( gs_stWindowManager.stLock ) );
+
+            SetRectangleData( gs_stWindowManager.iMouseX, gs_stWindowManager.iMouseY,
+                    gs_stWindowManager.iMouseX + MOUSE_CURSOR_WIDTH,
+                    gs_stWindowManager.iMouseY + MOUSE_CURSOR_HEIGHT, &stCursorArea );
+            if( IsRectangleOverlapped( &stFastArea, &stCursorArea ) == TRUE )
+                DrawCursor( gs_stWindowManager.iMouseX, gs_stWindowManager.iMouseY );
+            return TRUE;
+        }
+    }
+
     // 화면에 업데이트할 영역을 저장하는 비트맵을 생성
     CreateDrawBitmap( &stOverlappedArea, &stDrawBitmap );
 
@@ -1326,7 +1461,7 @@ BOOL IsInCloseButton( QWORD qwWindowID, int iX, int iY )
     pstWindow = GetWindow( qwWindowID );
     
     // 윈도우가 없거나 윈도우가 제목 표시줄을 가지고 있지 않으면 처리할 필요가 없음
-    if( ( pstWindow == NULL ) &&
+    if( ( pstWindow == NULL ) ||
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) == 0 ) )
     {
         return FALSE;
@@ -1534,6 +1669,224 @@ BOOL kIsInResizeButton( QWORD qwWindowID, int iX, int iY )
     }
     
     return FALSE;
+}
+
+/**
+ *  최대화 버튼(□) 히트 테스트 (WINDOW_FLAGS_RESIZABLE 윈도우 전용)
+ */
+BOOL IsInMaximizeButton( QWORD qwWindowID, int iX, int iY )
+{
+    WINDOW* pstWindow = GetWindow( qwWindowID );
+    if( ( pstWindow == NULL ) ||
+        ( ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) == 0 ) ||
+        ( ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) == 0 ) )
+    {
+        return FALSE;
+    }
+    int iWidth = GetRectangleWidth( &( pstWindow->stArea ) );
+    if( iWidth < 110 ) return FALSE;
+
+    int x1 = pstWindow->stArea.iX2 - ( WINDOW_XBUTTON_SIZE * 3 ) - 3;
+    int x2 = pstWindow->stArea.iX2 - ( WINDOW_XBUTTON_SIZE * 2 ) - 3;
+    int y1 = pstWindow->stArea.iY1 + 1;
+    int y2 = pstWindow->stArea.iY1 + 1 + WINDOW_XBUTTON_SIZE;
+    return ( x1 <= iX && iX <= x2 && y1 <= iY && iY <= y2 ) ? TRUE : FALSE;
+}
+
+/**
+ *  최소화 버튼(_) 히트 테스트 (모든 제목 표시줄 윈도우 지원)
+ */
+BOOL IsInMinimizeButton( QWORD qwWindowID, int iX, int iY )
+{
+    WINDOW* pstWindow = GetWindow( qwWindowID );
+    if( ( pstWindow == NULL ) ||
+        ( ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) == 0 ) )
+    {
+        return FALSE;
+    }
+    int iWidth = GetRectangleWidth( &( pstWindow->stArea ) );
+    int iSlot = ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) ? 4 : 2;
+    if( iWidth < iSlot * WINDOW_XBUTTON_SIZE + 28 ) return FALSE;
+
+    int x1 = pstWindow->stArea.iX2 - ( WINDOW_XBUTTON_SIZE * iSlot ) - iSlot;
+    int x2 = pstWindow->stArea.iX2 - ( WINDOW_XBUTTON_SIZE * ( iSlot - 1 ) ) - iSlot;
+    int y1 = pstWindow->stArea.iY1 + 1;
+    int y2 = pstWindow->stArea.iY1 + 1 + WINDOW_XBUTTON_SIZE;
+    return ( x1 <= iX && iX <= x2 && y1 <= iY && iY <= y2 ) ? TRUE : FALSE;
+}
+
+/**
+ *  윈도우 최소화 (화면을 숨기고 태스크바에 유지)
+ */
+BOOL MinimizeWindow( QWORD qwWindowID )
+{
+    if( qwWindowID == WINDOW_INVALIDID ||
+        qwWindowID == gs_stWindowManager.qwBackgoundWindowID ||
+        qwWindowID == GetPannelButtondWindowId() )
+        return FALSE;
+
+    WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
+    if( pstWindow == NULL ) return FALSE;
+
+    RECT stArea = pstWindow->stArea;
+    pstWindow->dwFlags |= WINDOW_FLAGS_MINIMIZED;
+    pstWindow->dwFlags &= ~WINDOW_FLAGS_SHOW;
+    Unlock( &( pstWindow->stLock ) );
+
+    // 화면에서 지우고 다른 표시 중인 최상위 윈도우 활성화
+    UpdateScreenByScreenArea( &stArea );
+
+    // 다음 표시 가능한 일반 윈도우를 찾아 최상위로 전환
+    QWORD qwNextID = WINDOW_INVALIDID;
+    QWORD qwPanelID = GetPannelButtondWindowId();
+    Lock( &( gs_stWindowManager.stLock ) );
+    WINDOW* pstCur = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
+    while( pstCur != NULL )
+    {
+        QWORD cid = pstCur->stLink.qwID;
+        if( cid != qwWindowID && cid != gs_stWindowManager.qwBackgoundWindowID &&
+            cid != qwPanelID && ( pstCur->dwFlags & WINDOW_FLAGS_SHOW ) )
+        {
+            qwNextID = cid;
+            break;
+        }
+        pstCur = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstCur );
+    }
+    Unlock( &( gs_stWindowManager.stLock ) );
+
+    if( qwNextID != WINDOW_INVALIDID )
+    {
+        MoveWindowToTop( qwNextID );
+    }
+    return TRUE;
+}
+
+/**
+ *  최소화된 윈도우 복원 및 최상위 포커스
+ */
+BOOL RestoreWindow( QWORD qwWindowID )
+{
+    WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
+    if( pstWindow == NULL ) return FALSE;
+
+    pstWindow->dwFlags &= ~WINDOW_FLAGS_MINIMIZED;
+    pstWindow->dwFlags |= WINDOW_FLAGS_SHOW;
+    Unlock( &( pstWindow->stLock ) );
+
+    MoveWindowToTop( qwWindowID );
+    UpdateScreenByID( qwWindowID );
+    return TRUE;
+}
+
+/**
+ *  윈도우 최대화 / 원래 크기 토글 (하단 태스크바 영역 31px 보존)
+ */
+BOOL ToggleMaximizeWindow( QWORD qwWindowID )
+{
+    WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
+    if( pstWindow == NULL ) return FALSE;
+    if( ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) == 0 )
+    {
+        Unlock( &( pstWindow->stLock ) );
+        return FALSE;
+    }
+
+    BOOL bIsMax = ( pstWindow->dwFlags & WINDOW_FLAGS_MAXIMIZED ) ? TRUE : FALSE;
+    RECT stTarget;
+    if( !bIsMax )
+    {
+        pstWindow->stRestoreArea = pstWindow->stArea;
+        pstWindow->dwFlags |= WINDOW_FLAGS_MAXIMIZED;
+        stTarget.iX1 = 0;
+        stTarget.iY1 = 0;
+        stTarget.iX2 = gs_stWindowManager.stScreenArea.iX2;
+        stTarget.iY2 = gs_stWindowManager.stScreenArea.iY2 - 31;
+        if( stTarget.iY2 < WINDOW_HEIGHT_MIN ) stTarget.iY2 = gs_stWindowManager.stScreenArea.iY2;
+    }
+    else
+    {
+        pstWindow->dwFlags &= ~WINDOW_FLAGS_MAXIMIZED;
+        stTarget = pstWindow->stRestoreArea;
+        if( GetRectangleWidth( &stTarget ) < WINDOW_WIDTH_MIN ||
+            GetRectangleHeight( &stTarget ) < WINDOW_HEIGHT_MIN )
+        {
+            SetRectangleData( 80, 60, 720, 540, &stTarget );
+        }
+    }
+    Unlock( &( pstWindow->stLock ) );
+
+    int w = GetRectangleWidth( &stTarget );
+    int h = GetRectangleHeight( &stTarget );
+    if( ResizeWindow( qwWindowID, stTarget.iX1, stTarget.iY1, w, h ) == TRUE )
+    {
+        EVENT stEvent;
+        SetWindowEvent( qwWindowID, EVENT_WINDOW_RESIZE, &stEvent );
+        SendEventToWindow( qwWindowID, &stEvent );
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/**
+ *  Alt+Tab용 다음 일반 윈도우 전환
+ */
+BOOL SwitchToNextWindow( void )
+{
+    WINDOW_SNAPSHOT vstSnap[ 32 ];
+    int iCount = GetWindowListSnapshot( vstSnap, 32 );
+    if( iCount <= 0 ) return FALSE;
+
+    // 1개뿐이고 최소화되어 있으면 복원
+    if( iCount == 1 )
+    {
+        if( vstSnap[ 0 ].dwFlags & WINDOW_FLAGS_MINIMIZED )
+            return RestoreWindow( vstSnap[ 0 ].qwWindowID );
+        return MoveWindowToTop( vstSnap[ 0 ].qwWindowID );
+    }
+
+    // 현재 최상위(인덱스 0) 다음 윈도우를 최상위로 올림
+    QWORD qwTarget = vstSnap[ 1 ].qwWindowID;
+    if( vstSnap[ 1 ].dwFlags & WINDOW_FLAGS_MINIMIZED )
+        return RestoreWindow( qwTarget );
+    return MoveWindowToTop( qwTarget );
+}
+
+/**
+ *  태스크바 윈도우 스위처용 일반 애플리케이션 윈도우 목록 스냅샷 반환
+ */
+int GetWindowListSnapshot( WINDOW_SNAPSHOT* pstOut, int iMaxCount )
+{
+    if( pstOut == NULL || iMaxCount <= 0 ) return 0;
+
+    int iCount = 0;
+    QWORD qwBgID = gs_stWindowManager.qwBackgoundWindowID;
+    QWORD qwPanelID = GetPannelButtondWindowId();
+    QWORD qwTopAppID = WINDOW_INVALIDID;
+
+    Lock( &( gs_stWindowManager.stLock ) );
+    WINDOW* pstW = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
+    while( pstW != NULL && iCount < iMaxCount )
+    {
+        QWORD wid = pstW->stLink.qwID;
+        if( wid != qwBgID && wid != qwPanelID &&
+            ( pstW->dwFlags & WINDOW_FLAGS_DRAWTITLE ) &&
+            ( ( pstW->dwFlags & WINDOW_FLAGS_SHOW ) || ( pstW->dwFlags & WINDOW_FLAGS_MINIMIZED ) ) )
+        {
+            if( qwTopAppID == WINDOW_INVALIDID && ( pstW->dwFlags & WINDOW_FLAGS_SHOW ) )
+                qwTopAppID = wid;
+
+            pstOut[ iCount ].qwWindowID = wid;
+            pstOut[ iCount ].dwFlags = pstW->dwFlags;
+            pstOut[ iCount ].bIsTop = ( wid == qwTopAppID ) ? TRUE : FALSE;
+            MemCpy( pstOut[ iCount ].vcTitle, pstW->vcWindowTitle, WINDOW_TITLEMAXLENGTH );
+            pstOut[ iCount ].vcTitle[ WINDOW_TITLEMAXLENGTH ] = '\0';
+            iCount++;
+        }
+        pstW = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstW );
+    }
+    Unlock( &( gs_stWindowManager.stLock ) );
+
+    return iCount;
 }
 
 
@@ -2034,23 +2387,23 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
     SetRectangleData( 0, 0, iWidth - 1, iHeight - 1, &stArea );
 
     //--------------------------------------------------------------------------
-    // 제목 표시줄 그리기
+    // 제목 표시줄 그리기 (글로벌 UI 테마 적용)
     //--------------------------------------------------------------------------
-    // 제목 표시줄을 채움
+    const GUI_THEME_PALETTE* pstTheme = GetGUIThemePalette( GetGUITheme() );
     if( bSelectedTitle == TRUE )
     {
-        stTitleBarColor = WINDOW_COLOR_TITLEBARACTIVEBACKGROUND;
+        stTitleBarColor = pstTheme->stTitleActive;
     }
     else
     {
-        stTitleBarColor = WINDOW_COLOR_TITLEBARINACTIVEBACKGROUND;
+        stTitleBarColor = pstTheme->stTitleInactive;
     }
     InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
             0, 3, iWidth - 1, WINDOW_TITLEBAR_HEIGHT - 1, stTitleBarColor, TRUE );
 
     // 윈도우 제목을 표시
     InternalDrawText( &stArea, pstWindow->pstWindowBuffer,
-            6, 3, WINDOW_COLOR_TITLEBARTEXT, stTitleBarColor, pcTitle, 
+            6, 3, pstTheme->stTitleText, stTitleBarColor, pcTitle, 
             kStrLen( pcTitle ) );
 
     // 제목 표시줄을 입체로 보이게 위쪽의 선을 그림, 2 픽셀 두께
@@ -2067,10 +2420,10 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
     // 제목 표시줄의 아래쪽에 선을 그림
     InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
             2, WINDOW_TITLEBAR_HEIGHT - 2, iWidth - 2, WINDOW_TITLEBAR_HEIGHT - 2,
-            WINDOW_COLOR_TITLEBARUNDERLINE );
+            pstTheme->stTitleUnderline );
     InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
             2, WINDOW_TITLEBAR_HEIGHT - 1, iWidth - 2, WINDOW_TITLEBAR_HEIGHT - 1,
-            WINDOW_COLOR_TITLEBARUNDERLINE );
+            pstTheme->stTitleUnderline );
 
     // 동기화 처리
     Unlock( &( pstWindow->stLock ) );
@@ -2179,6 +2532,66 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
         
         // 동기화 처리
         Unlock( &( pstWindow->stLock ) );
+    }
+
+    //--------------------------------------------------------------------------
+    // 최대화 버튼(□) 그리기 (RESIZABLE 윈도우 전용)
+    //--------------------------------------------------------------------------
+    pstWindow = GetWindow( qwWindowID );
+    if( pstWindow != NULL && ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) && iWidth >= 110 )
+    {
+        stButtonArea.iX1 = iWidth - ( WINDOW_XBUTTON_SIZE * 3 ) - 3;
+        stButtonArea.iY1 = 1;
+        stButtonArea.iX2 = iWidth - ( WINDOW_XBUTTON_SIZE * 2 ) - 3;
+        stButtonArea.iY2 = WINDOW_XBUTTON_SIZE - 1;
+        DrawButton( qwWindowID, &stButtonArea, WINDOW_COLOR_BACKGROUND, "",
+                WINDOW_COLOR_BACKGROUND );
+
+        pstWindow = GetWindowWithWindowLock( qwWindowID );
+        if( pstWindow != NULL )
+        {
+            InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
+                    stButtonArea.iX1 + 4, stButtonArea.iY1 + 4,
+                    stButtonArea.iX2 - 4, stButtonArea.iY2 - 4,
+                    WINDOW_COLOR_XBUTTONLINECOLOR, FALSE );
+            InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
+                    stButtonArea.iX1 + 4, stButtonArea.iY1 + 5,
+                    stButtonArea.iX2 - 4, stButtonArea.iY1 + 5,
+                    WINDOW_COLOR_XBUTTONLINECOLOR );
+            Unlock( &( pstWindow->stLock ) );
+        }
+    }
+
+    //--------------------------------------------------------------------------
+    // 최소화 버튼(_) 그리기 (모든 제목 표시줄 윈도우)
+    //--------------------------------------------------------------------------
+    pstWindow = GetWindow( qwWindowID );
+    if( pstWindow != NULL )
+    {
+        int iSlot = ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) ? 4 : 2;
+        if( iWidth >= iSlot * WINDOW_XBUTTON_SIZE + 28 )
+        {
+            stButtonArea.iX1 = iWidth - ( WINDOW_XBUTTON_SIZE * iSlot ) - iSlot;
+            stButtonArea.iY1 = 1;
+            stButtonArea.iX2 = iWidth - ( WINDOW_XBUTTON_SIZE * ( iSlot - 1 ) ) - iSlot;
+            stButtonArea.iY2 = WINDOW_XBUTTON_SIZE - 1;
+            DrawButton( qwWindowID, &stButtonArea, WINDOW_COLOR_BACKGROUND, "",
+                    WINDOW_COLOR_BACKGROUND );
+
+            pstWindow = GetWindowWithWindowLock( qwWindowID );
+            if( pstWindow != NULL )
+            {
+                InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
+                        stButtonArea.iX1 + 4, stButtonArea.iY2 - 5,
+                        stButtonArea.iX2 - 4, stButtonArea.iY2 - 5,
+                        WINDOW_COLOR_XBUTTONLINECOLOR );
+                InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
+                        stButtonArea.iX1 + 4, stButtonArea.iY2 - 4,
+                        stButtonArea.iX2 - 4, stButtonArea.iY2 - 4,
+                        WINDOW_COLOR_XBUTTONLINECOLOR );
+                Unlock( &( pstWindow->stLock ) );
+            }
+        }
     }
     return TRUE;
 }
@@ -2608,7 +3021,7 @@ BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth,
     // 버퍼의 이미지가 그만큼 잘려서 출력됨
     if( iX < 0 )
     {
-        iStartX = iX;
+        iStartX = -iX;
     }
     else
     {
@@ -2617,7 +3030,7 @@ BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth,
     
     if( iY < 0 )
     {
-        iStartY = iY;
+        iStartY = -iY;
     }
     else
     {
@@ -2630,7 +3043,7 @@ BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth,
         // 화면 버퍼와 전송할 버퍼의 시작 오프셋을 계산
         iWindowPosition = ( iWindowWdith * ( stOverlappedArea.iY1 + j ) ) + 
                             stOverlappedArea.iX1;        
-        iBufferPosition = ( iWidth * j + iStartY ) + iStartX;
+        iBufferPosition = ( iWidth * ( j + iStartY ) ) + iStartX;
 
         // 한 라인씩 복사
         MemCpy( pstWindow->pstWindowBuffer + iWindowPosition, 

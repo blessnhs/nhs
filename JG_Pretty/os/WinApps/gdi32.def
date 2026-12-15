@@ -12,6 +12,8 @@ EXPORTS
     DeleteObject
     BitBlt
     StretchBlt
+    StretchDIBits
+    SetDIBitsToDevice
     PatBlt
     SetTextColor
     SetBkColor

@@ -158,9 +158,26 @@ BOOL InitializeACPI( void )
                 ACPI_MADT_LOCAL_APIC* pstLAPIC = ( ACPI_MADT_LOCAL_APIC* ) pbCurrent;
                 if( ( pstLAPIC->dwFlags & ( ACPI_LAPIC_FLAG_ENABLED | ACPI_LAPIC_FLAG_ONLINE_CAPABLE ) ) != 0 )
                 {
+                    gs_stACPIInfo.iTotalDetectedProcessors++;
                     if( gs_stACPIInfo.iProcessorCount < MAXPROCESSORCOUNT )
                     {
-                        gs_stACPIInfo.vbAPICIDs[ gs_stACPIInfo.iProcessorCount ] = pstLAPIC->bAPICID;
+                        gs_stACPIInfo.vdwAPICIDs[ gs_stACPIInfo.iProcessorCount ] = ( DWORD ) pstLAPIC->bAPICID;
+                        gs_stACPIInfo.iProcessorCount++;
+                    }
+                }
+            }
+            break;
+
+        case ACPI_MADT_TYPE_LOCAL_X2APIC:
+            {
+                ACPI_MADT_LOCAL_X2APIC* pstX2 = ( ACPI_MADT_LOCAL_X2APIC* ) pbCurrent;
+                if( pstRec->bLength >= sizeof( ACPI_MADT_LOCAL_X2APIC ) &&
+                    ( pstX2->dwFlags & ( ACPI_LAPIC_FLAG_ENABLED | ACPI_LAPIC_FLAG_ONLINE_CAPABLE ) ) != 0 )
+                {
+                    gs_stACPIInfo.iTotalDetectedProcessors++;
+                    if( gs_stACPIInfo.iProcessorCount < MAXPROCESSORCOUNT )
+                    {
+                        gs_stACPIInfo.vdwAPICIDs[ gs_stACPIInfo.iProcessorCount ] = pstX2->dwX2APICID;
                         gs_stACPIInfo.iProcessorCount++;
                     }
                 }

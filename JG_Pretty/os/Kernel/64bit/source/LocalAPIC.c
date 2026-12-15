@@ -9,6 +9,55 @@
 #include "MPConfigurationTable.h"
 #include "ACPI.h"
 
+static inline QWORD lapic_rdmsr( DWORD msr )
+{
+    DWORD lo, hi;
+    __asm__ volatile( "rdmsr" : "=a"( lo ), "=d"( hi ) : "c"( msr ) );
+    return ( ( QWORD ) hi << 32 ) | ( QWORD ) lo;
+}
+
+static inline void lapic_wrmsr( DWORD msr, QWORD val )
+{
+    DWORD lo = ( DWORD ) ( val & 0xFFFFFFFFULL );
+    DWORD hi = ( DWORD ) ( val >> 32 );
+    __asm__ volatile( "wrmsr" : : "c"( msr ), "a"( lo ), "d"( hi ) );
+}
+
+BOOL IsX2APICEnabled( void )
+{
+    return ( ( lapic_rdmsr( IA32_APIC_BASE_MSR ) & IA32_APIC_BASE_EXTD_BIT ) != 0 ) ? TRUE : FALSE;
+}
+
+DWORD ReadLocalAPICHardwareID( void )
+{
+    if( IsX2APICEnabled() )
+    {
+        return ( DWORD ) lapic_rdmsr( X2APIC_MSR_APICID );
+    }
+    QWORD qwBase = GetLocalAPICBaseAddress();
+    if( qwBase == 0 )
+    {
+        return 0;
+    }
+    return ( *( volatile DWORD* ) ( qwBase + APIC_REGISTER_APICID ) ) >> 24;
+}
+
+BOOL SendLocalAPICICRBroadcast( DWORD dwLowFlags )
+{
+    if( IsX2APICEnabled() )
+    {
+        lapic_wrmsr( X2APIC_MSR_ICR, ( QWORD ) dwLowFlags );
+        return TRUE;
+    }
+    QWORD qwBase = GetLocalAPICBaseAddress();
+    if( qwBase == 0 )
+    {
+        return FALSE;
+    }
+    *( volatile DWORD* ) ( qwBase + APIC_REGISTER_ICR_LOWER ) = dwLowFlags;
+    return TRUE;
+}
+
 /**
  *  로컬 APIC의 메모리 맵 I/O 어드레스를 반환
  */
@@ -23,6 +72,10 @@ QWORD GetLocalAPICBaseAddress( void )
     
     // MP 설정 테이블 헤더에 저장된 로컬 APIC의 메모리 맵 I/O 어드레스를 사용
     pstMPHeader = kGetMPConfigurationManager()->pstMPConfigurationTableHeader;
+    if( pstMPHeader == NULL )
+    {
+        return 0xFEE00000ULL;
+    }
     return pstMPHeader->dwMemoryMapIOAddressOfLocalAPIC;
 }
 
@@ -32,18 +85,22 @@ QWORD GetLocalAPICBaseAddress( void )
  */
 void EnableSoftwareLocalAPIC( void )
 {
-    QWORD qwLocalAPICBaseAddress;
-    
-    // MP 설정 테이블 헤더에 저장된 로컬 APIC의 메모리 맵 I/O 어드레스를 사용
-    qwLocalAPICBaseAddress = GetLocalAPICBaseAddress();
+    if( IsX2APICEnabled() )
+    {
+        QWORD svr = lapic_rdmsr( X2APIC_MSR_SVR );
+        lapic_wrmsr( X2APIC_MSR_SVR, svr | 0x100ULL );
+        return;
+    }
+
+    QWORD qwLocalAPICBaseAddress = GetLocalAPICBaseAddress();
     
     // Flat Logical Destination 모드 설정 (I/O APIC Logical Broadcast 0xFF 수신용)
-    *( DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_DFR ) = 0xFFFFFFFF;
-    *( DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_LDR ) = 0xFF000000;
+    *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_DFR ) = 0xFFFFFFFF;
+    *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_LDR ) = 0xFF000000;
 
     // 의사 인터럽트 벡터 레지스터(Spurious Interrupt Vector Register, 0xFEE000F0)의 
     // APIC 소프트웨어 활성/비활성 필드(비트 8)를 1로 설정해서 로컬 APIC를 활성화
-    *( DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_SVR ) |= 0x100;
+    *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_SVR ) |= 0x100;
 }
 
 /**
@@ -51,13 +108,14 @@ void EnableSoftwareLocalAPIC( void )
  */
 void SendEOIToLocalAPIC( void )
 {
-    QWORD qwLocalAPICBaseAddress;
-    
-    // MP 설정 테이블 헤더에 저장된 로컬 APIC의 메모리 맵 I/O 어드레스를 사용
-    qwLocalAPICBaseAddress = GetLocalAPICBaseAddress();
-    
-    // EOI 레지스터(0xFEE000B0)에 0x00을 출력하여 EOI를 전송
-    *( DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_EOI ) = 0;
+    if( IsX2APICEnabled() )
+    {
+        lapic_wrmsr( X2APIC_MSR_EOI, 0 );
+        return;
+    }
+
+    QWORD qwLocalAPICBaseAddress = GetLocalAPICBaseAddress();
+    *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_EOI ) = 0;
 }
 
 /*
@@ -65,13 +123,14 @@ void SendEOIToLocalAPIC( void )
  */
 void SetTaskPriority( BYTE bPriority )
 {
-    QWORD qwLocalAPICBaseAddress;
-    
-    // MP 설정 테이블 헤더에 저장된 로컬 APIC의 메모리 맵 I/O 어드레스를 사용
-    qwLocalAPICBaseAddress = GetLocalAPICBaseAddress();
-    
-    // 태스크 우선 순위 레지스터(0xFEE00080)에 우선 순위 값을 전송
-    *( DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_TASKPRIORITY ) = bPriority;
+    if( IsX2APICEnabled() )
+    {
+        lapic_wrmsr( X2APIC_MSR_TPR, ( QWORD ) bPriority );
+        return;
+    }
+
+    QWORD qwLocalAPICBaseAddress = GetLocalAPICBaseAddress();
+    *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_TASKPRIORITY ) = bPriority;
 }
 
 /**
@@ -79,36 +138,26 @@ void SetTaskPriority( BYTE bPriority )
  */
 void InitializeLocalVectorTable( void )
 {
-    QWORD qwLocalAPICBaseAddress;
-    DWORD dwTempValue;
-    
-    // MP 설정 테이블 헤더에 저장된 로컬 APIC의 메모리 맵 I/O 어드레스를 사용
-    qwLocalAPICBaseAddress = GetLocalAPICBaseAddress();
+    if( IsX2APICEnabled() )
+    {
+        lapic_wrmsr( X2APIC_MSR_LVT_TIMER,   lapic_rdmsr( X2APIC_MSR_LVT_TIMER ) | APIC_INTERRUPT_MASK );
+        lapic_wrmsr( X2APIC_MSR_LVT_LINT0,   lapic_rdmsr( X2APIC_MSR_LVT_LINT0 ) | APIC_INTERRUPT_MASK );
+        lapic_wrmsr( X2APIC_MSR_LVT_LINT1,   APIC_TRIGGERMODE_EDGE | APIC_POLARITY_ACTIVEHIGH | APIC_DELIVERYMODE_NMI );
+        lapic_wrmsr( X2APIC_MSR_LVT_ERROR,   lapic_rdmsr( X2APIC_MSR_LVT_ERROR ) | APIC_INTERRUPT_MASK );
+        lapic_wrmsr( X2APIC_MSR_LVT_PMC,     lapic_rdmsr( X2APIC_MSR_LVT_PMC ) | APIC_INTERRUPT_MASK );
+        lapic_wrmsr( X2APIC_MSR_LVT_THERMAL, lapic_rdmsr( X2APIC_MSR_LVT_THERMAL ) | APIC_INTERRUPT_MASK );
+        return;
+    }
 
-    // 타이머 인터럽트가 발생하지 않도록 기존 값에 마스크 값을 더해서 
-    // LVT 타이머 레지스터(0xFEE00320)에 저장
-    *( DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_TIMER ) |= APIC_INTERRUPT_MASK;
-    
-    // LINT0 인터럽트가 발생하지 않도록 기존 값에 마스크 값을 더해서
-    // LVT LINT0 레지스터(0xFEE00350)에 저장
-    *( DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_LINT0 ) |= APIC_INTERRUPT_MASK;
+    QWORD qwLocalAPICBaseAddress = GetLocalAPICBaseAddress();
 
-    // LINT1 인터럽트는 NMI가 발생하도록 NMI로 설정하여 LVT LINT1 
-    // 레지스터(0xFEE00360)에 저장
-    *( DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_LINT1 ) = APIC_TRIGGERMODE_EDGE | 
+    *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_TIMER ) |= APIC_INTERRUPT_MASK;
+    *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_LINT0 ) |= APIC_INTERRUPT_MASK;
+    *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_LINT1 ) = APIC_TRIGGERMODE_EDGE | 
         APIC_POLARITY_ACTIVEHIGH | APIC_DELIVERYMODE_NMI;
-
-    // 에러 인터럽트가 발생하지 않도록 기존 값에 마스크 값을 더해서
-    // LVT 에러 레지스터(0xFEE00370)에 저장
-    *( DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_ERROR ) |= APIC_INTERRUPT_MASK;
-
-    // 성능 모니터링 카운터 인터럽트가 발생하지 않도록 기존 값에 마스크 값을 더해서
-    // LVT 성능 모니터링 카운터 레지스터(0xFEE00340)에 저장
-    *( DWORD* ) ( qwLocalAPICBaseAddress + 
+    *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_ERROR ) |= APIC_INTERRUPT_MASK;
+    *( volatile DWORD* ) ( qwLocalAPICBaseAddress + 
             APIC_REGISTER_PERFORMANCEMONITORINGCOUNTER ) |= APIC_INTERRUPT_MASK;
-
-    // 온도 센서 인터럽트가 발생하지 않도록 기존 값에 마스크 값을 더해서
-    // LVT 온도 센서 레지스터(0xFEE00330)에 저장
-    *( DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_THERMALSENSOR ) |= 
+    *( volatile DWORD* ) ( qwLocalAPICBaseAddress + APIC_REGISTER_THERMALSENSOR ) |= 
         APIC_INTERRUPT_MASK;
 }

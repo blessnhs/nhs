@@ -54,4 +54,9 @@ EXPORTS
     ScreenToClient
     ShowCursor
     AdjustWindowRect
+    OpenClipboard
+    CloseClipboard
+    EmptyClipboard
+    SetClipboardData
+    GetClipboardData
     wsprintfA

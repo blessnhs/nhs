@@ -26,15 +26,15 @@ char DebugLog_GetDriveLetter(void);
 void DebugLog_ResolveSymbol(QWORD addr, char* out, int outCap);
 void DebugLog_DrawCrashOverlay(int vector, const char* vecName, QWORD errCode,
                                QWORD rip, QWORD rsp, QWORD rflags, QWORD cr2,
-                               BYTE apicId, QWORD taskId);
+                               WORD apicId, QWORD taskId);
 void DebugLog_EmergencyFlushFromException(void);
 
 // Freeze / deadlock / watchdog diagnostics & F12 manual dump
 void DebugLog_HeartbeatWM(void);
-void DebugLog_OnTimerTick(BYTE apicId, QWORD rip, QWORD rsp, QWORD rflags, QWORD taskId);
+void DebugLog_OnTimerTick(WORD apicId, QWORD rip, QWORD rsp, QWORD rflags, QWORD taskId);
 void DebugLog_ReportDeadlock(const char* kind, QWORD lockAddr,
                              QWORD waiterRIP, QWORD ownerRIP,
-                             BYTE waiterCore, BYTE ownerCore,
+                             WORD waiterCore, WORD ownerCore,
                              QWORD waiterTask, QWORD ownerTask,
                              QWORD waitMs);
 void DebugLog_TriggerFreezeDump(const char* reason);

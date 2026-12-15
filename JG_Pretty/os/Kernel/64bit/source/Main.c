@@ -38,8 +38,8 @@
 #include "NETPROTOCOL/socket.h"
 #include "MODULE/ftp.h"
 
-// Application Processor를 위한 Main 함수
-void MainForApplicationProcessor( void );
+// Application Processor를 위한 Main 함수 (EntryPoint.s에서 RDI=wCoreIndex 전달)
+void MainForApplicationProcessor( WORD wCoreIndex );
 // 멀티 코어 프로세서 또는 멀티 프로세서 모드로 전환하는 함수
 BOOL kChangeToMultiCoreMode( void );
 // 그래픽 모드를 테스트하는 함수
@@ -62,7 +62,7 @@ void Main( void )
     // 해당 코어용 초기화 함수로 이동
     if( *( ( BYTE* ) BOOTSTRAPPROCESSOR_FLAGADDRESS ) == 0 )
     {
-        MainForApplicationProcessor();
+        while( 1 ) { __asm__ volatile( "cli; hlt" ); }
     }
     
     // Bootstrap Processor가 부팅을 완료했으므로, 0x7C09에 있는 Bootstrap Processor를
@@ -96,6 +96,7 @@ void Main( void )
     
     Printf( "TSS Segment Load............................[    ]" );
     LoadTR( GDT_TSSSEGMENT );
+    SetCoreIndexReady( TRUE );
     SetCursor( 45, iCursorY++ );
     Printf( "Pass\n" );
     
@@ -252,21 +253,26 @@ void Main( void )
  *      대부분의 자료구조는 Bootstrap Processor가 생성해 놓았으므로 코어에 설정하는
  *      작업만 함
  */
-void MainForApplicationProcessor( void )
+void MainForApplicationProcessor( WORD wCoreIndex )
 {
-    QWORD qwTickCount;
+    if( wCoreIndex == 0 || wCoreIndex >= MAXPROCESSORCOUNT )
+    {
+        while( 1 ) { __asm__ volatile( "cli; hlt" ); }
+    }
 
     // GDT 테이블을 설정
     LoadGDTR( GDTR_STARTADDRESS );
 
-    // TSS 디스크립터를 설정. TSS 세그먼트와 디스크립터를 Application Processor의 
-    // 수만큼 생성했으므로, APIC ID를 이용하여 TSS 디스크립터를 할당
-    LoadTR( GDT_TSSSEGMENT + ( GetAPICID() * sizeof( GDTENTRY16 ) ) );
+    // TSS 디스크립터를 설정 (순차 논리 코어 인덱스 1..2047 -> GDT_TSSSEGMENT + wCoreIndex * 16)
+    LoadTR( ( WORD ) ( GDT_TSSSEGMENT + ( ( QWORD ) wCoreIndex * sizeof( GDTENTRY16 ) ) ) );
+
+    // 이 코어의 실제 하드웨어 APIC/x2APIC ID를 매핑 테이블에 기록
+    RegisterCoreAPICMapping( wCoreIndex, ReadLocalAPICHardwareID() );
 
     // IDT 테이블을 설정
     LoadIDTR( IDTR_STARTADDRESS );
     
-    // 스케줄러 초기화
+    // 스케줄러 초기화 (GetAPICID()가 str을 통해 wCoreIndex를 반환)
     InitializeScheduler();
     
     // 현재 코어의 로컬 APIC를 활성화
@@ -283,10 +289,6 @@ void MainForApplicationProcessor( void )
 
     // 시스템 콜에 관련된 MSR을 초기화
     InitializeSystemCall();
-
-    // 대칭 I/O 모드 테스트를 위해 Application Processor가 시작한 후 한번만 출력
-    //Printf( "Application Processor[APIC ID: %d] Is Activated\n",
-    //        GetAPICID() );
 
     // 유휴 태스크 실행
     IdleTask();
@@ -356,7 +358,7 @@ BOOL kChangeToMultiCoreMode( void )
     // 태스크 부하 분산 기능 활성화
     for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
     {
-        SetTaskLoadBalancing( i, TRUE );
+        SetTaskLoadBalancing( ( WORD ) i, TRUE );
     }
     
     return TRUE;

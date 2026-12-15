@@ -54,15 +54,18 @@
 #define GDT_FLAGS_UPPER_TSS ( GDT_FLAGS_UPPER_G )
 
 // 세그먼트 디스크립터 오프셋
+// 고정 8바이트 엔트리 8개(0x00~0x38) 뒤에 2048개 TSS(0x40~0x8030)를 배치하여
+// MAXPROCESSORCOUNT를 2048까지 확장해도 WoW64 셀렉터가 이동하지 않고 GDT 한계(64KB) 내 유지
 #define GDT_KERNELCODESEGMENT   0x08
 #define GDT_KERNELDATASEGMENT   0x10
 #define GDT_USERDATASEGMENT     0x18
 #define GDT_USERCODESEGMENT     0x20
-#define GDT_TSSSEGMENT          0x28
-// 32-bit Compatibility Mode (WoW64) selectors placed after 16 TSS descriptors
-#define GDT_COMPAT32_CODE       0x128
-#define GDT_COMPAT32_DATA       0x130
-#define GDT_COMPAT32_FS         0x138
+// 32-bit Compatibility Mode (WoW64) selectors placed right after User Code
+#define GDT_COMPAT32_CODE       0x28
+#define GDT_COMPAT32_DATA       0x30
+#define GDT_COMPAT32_FS         0x38
+// 2048개의 16바이트 TSS 디스크립터 시작 오프셋 (0x40 .. 0x8030)
+#define GDT_TSSSEGMENT          0x40
 
 // 세그먼트 셀렉터에 설정할 RPL
 #define SELECTOR_RPL_0          0x00
@@ -198,6 +201,8 @@ typedef struct kIDTEntryStruct
 ////////////////////////////////////////////////////////////////////////////////
 void InitializeGDTTableAndTSS( void );
 void SetGDTCompat32FSBase( DWORD dwBaseAddress );
+void SetCoreISTAddress( WORD wCoreIndex, QWORD qwISTTop );
+QWORD GetCoreISTTop( WORD wCoreIndex );
 void SetGDTEntry8( GDTENTRY8* pstEntry, DWORD dwBaseAddress, DWORD dwLimit,
         BYTE bUpperFlags, BYTE bLowerFlags, BYTE bType );
 void SetGDTEntry16( GDTENTRY16* pstEntry, QWORD qwBaseAddress, DWORD dwLimit,

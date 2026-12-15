@@ -44,7 +44,18 @@
 #define UVC_STREAM_ERR                  0x40
 
 #define USB_VIDEO_MAX_DEVICES           4
-#define USB_VIDEO_MAX_FRAMES            12
+#define USB_VIDEO_MAX_FRAMES            16
+#define USB_VIDEO_MAX_ALTS              16
+
+typedef struct
+{
+    uint8_t  altSetting;
+    uint8_t  epAddr;
+    uint8_t  epType;
+    uint16_t mps;
+    uint16_t rawMps;
+    uint8_t  interval;
+} uvc_alt_desc_t;
 
 typedef enum
 {
@@ -104,7 +115,13 @@ typedef struct
     uint8_t           vsEpAddr;
     uint8_t           vsEpType;         // EP_ISOCHRONOUS or EP_BULK
     uint16_t          vsEpMps;
+    uint16_t          vsEpRawMps;       // Raw wMaxPacketSize (bits 10:0 = MPS, bits 12:11 = additional tx/uframe)
+    uint8_t           vsEpInterval;
     usb_endpoint_t*   vsEndpoint;
+
+    // Supported VS alternate settings (for matching dwMaxPayloadTransferSize)
+    uvc_alt_desc_t    alts[USB_VIDEO_MAX_ALTS];
+    int               altCount;
 
     // Supported frames
     uvc_frame_desc_t  frames[USB_VIDEO_MAX_FRAMES];
@@ -117,6 +134,11 @@ typedef struct
     uint8_t*          rawFrameBuf;
     uint32_t          rawFrameBufSize;
     uint32_t          framesCaptured;
+    uint32_t          lastPkts;
+    uint32_t          lastNonEmpty;
+    uint32_t          lastBytes;
+    uint32_t          lastFailCount;
+    BOOL              loggedFirstCapture;
 } usb_video_device_t;
 
 void usb_setupVideo(usb_interface_t* interface);
@@ -128,6 +150,7 @@ BOOL USB_Video_StartStream(int devIndex);
 void USB_Video_StopStream(int devIndex);
 BOOL USB_Video_CaptureFrame(int devIndex, DWORD* outRGB32, int maxW, int maxH, int* outW, int* outH);
 void USB_Video_ConvertYUY2ToRGB32(const uint8_t* yuy2, DWORD* rgb32, int width, int height);
+void USB_Video_GetDebugStatus(int devIndex, char* outBuf, int cap);
 void USB_Video_PrintInfo(void);
 
 #endif /* USB_VIDEO_H */

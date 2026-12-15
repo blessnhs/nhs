@@ -119,11 +119,11 @@ static void FreeMemoryTCB( QWORD qwID )
  *      bAffinity에 태스크를 수행하고 싶은 코어의 ID를 설정 가능
  */
 TCB* CreateTask( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize, 
-                  QWORD qwEntryPointAddress, BYTE bAffinity )
+                  QWORD qwEntryPointAddress, WORD bAffinity )
 {
     TCB* pstTask, * pstProcess;
     void* pvStackAddress;
-    BYTE bCurrentAPICID;
+    WORD bCurrentAPICID;
     
     // 현재 코어의 로컬 APIC ID를 확인
     bCurrentAPICID = GetAPICID();
@@ -165,7 +165,7 @@ TCB* CreateTask( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize,
     // stChildThreadList를 보호하며 연결한다 (멀티코어 리스트 손상 방지)
     if( qwFlags & TASK_FLAGS_THREAD )
     {
-        BYTE bProcessAPICID = 0;
+        WORD bProcessAPICID = 0;
         if( FindSchedulerOfTaskAndLock( pstProcess->stLink.qwID, &bProcessAPICID ) == FALSE )
         {
             FreeMemoryTCB( pstTask->stLink.qwID );
@@ -273,7 +273,7 @@ void InitializeScheduler( void )
 {
     int i;
     int j;
-    BYTE bCurrentAPICID;
+    WORD bCurrentAPICID;
     TCB* pstTask;
     
     // 현재 코어의 로컬 APIC ID 확인
@@ -345,7 +345,7 @@ void InitializeScheduler( void )
 /**
  *  현재 수행 중인 태스크를 설정
  */
-void SetRunningTask( BYTE bAPICID, TCB* pstTask )
+void SetRunningTask( WORD bAPICID, TCB* pstTask )
 {
     // 임계 영역 시작
     LockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
@@ -359,7 +359,7 @@ void SetRunningTask( BYTE bAPICID, TCB* pstTask )
 /**
  *  현재 수행 중인 태스크를 반환
  */
-TCB* GetRunningTask( BYTE bAPICID )
+TCB* GetRunningTask( WORD bAPICID )
 {
     TCB* pstRunningTask;
     
@@ -377,7 +377,7 @@ TCB* GetRunningTask( BYTE bAPICID )
 /**
  *  태스크 리스트에서 다음으로 실행할 태스크를 얻음
  */
-static TCB* GetNextTaskToRun( BYTE bAPICID )
+static TCB* GetNextTaskToRun( WORD bAPICID )
 {
     TCB* pstTarget = NULL;
     int iTaskCount, i, j;
@@ -420,7 +420,7 @@ static TCB* GetNextTaskToRun( BYTE bAPICID )
 /**
  *  태스크를 스케줄러의 준비 리스트에 삽입
  */
-static BOOL AddTaskToReadyList( BYTE bAPICID, TCB* pstTask )
+static BOOL AddTaskToReadyList( WORD bAPICID, TCB* pstTask )
 {
     BYTE bPriority;
     
@@ -443,7 +443,7 @@ static BOOL AddTaskToReadyList( BYTE bAPICID, TCB* pstTask )
 /**
  *  준비 큐에서 태스크를 제거
  */
-static TCB* RemoveTaskFromReadyList( BYTE bAPICID, QWORD qwTaskID )
+static TCB* RemoveTaskFromReadyList( WORD bAPICID, QWORD qwTaskID )
 {
     TCB* pstTarget;
     BYTE bPriority;
@@ -476,10 +476,10 @@ static TCB* RemoveTaskFromReadyList( BYTE bAPICID, QWORD qwTaskID )
 /**
  *  태스크가 포함된 스케줄러의 ID를 반환하고, 해당 스케줄러의 스핀락을 잠금
  */
-static BOOL FindSchedulerOfTaskAndLock( QWORD qwTaskID, BYTE* pbAPICID )
+static BOOL FindSchedulerOfTaskAndLock( QWORD qwTaskID, WORD* pbAPICID )
 {
     TCB* pstTarget;
-    BYTE bAPICID;
+    WORD bAPICID;
     
     while( 1 )
     {
@@ -521,7 +521,7 @@ static BOOL FindSchedulerOfTaskAndLock( QWORD qwTaskID, BYTE* pbAPICID )
 BOOL ChangePriority( QWORD qwTaskID, BYTE bPriority )
 {
     TCB* pstTarget;
-    BYTE bAPICID;
+    WORD bAPICID;
     
     if( bPriority > TASK_MAXREADYLISTCOUNT )
     {
@@ -579,7 +579,7 @@ BOOL Schedule( void )
 {
     TCB* pstRunningTask, * pstNextTask;
     BOOL bPreviousInterrupt;
-    BYTE bCurrentAPICID;
+    WORD bCurrentAPICID;
     
     // 전환하는 도중 인터럽트가 발생하여 태스크 전환이 또 일어나면 곤란하므로 전환하는 
     // 동안 인터럽트가 발생하지 못하도록 설정
@@ -683,7 +683,7 @@ BOOL ScheduleInInterrupt( void )
 {
     TCB* pstRunningTask, * pstNextTask;
     char* pcContextAddress;
-    BYTE bCurrentAPICID;
+    WORD bCurrentAPICID;
     QWORD qwISTStartAddress;
         
     // 현재 로컬 APIC ID 확인
@@ -705,10 +705,8 @@ BOOL ScheduleInInterrupt( void )
     //  태스크 전환 처리   
     //      인터럽트 핸들러에서 저장한 콘텍스트를 다른 콘텍스트로 덮어쓰는 방법으로 처리
     //==========================================================================
-    // IST의 끝부분부터 코어 0 -> 코어 15 순으로 64Kbyte씩 쓰고 있으므로, 로컬 APIC ID를
-    // 이용해서 IST 어드레스를 계산
-    qwISTStartAddress = IST_STARTADDRESS + IST_SIZE - 
-                        ( IST_SIZE / MAXPROCESSORCOUNT * bCurrentAPICID );
+    // 각 코어(0..2047)의 TSS에 설정된 전용 IST1 최상단 어드레스를 조회
+    qwISTStartAddress = GetCoreISTTop( bCurrentAPICID );
     pcContextAddress = ( char* ) qwISTStartAddress - sizeof( CONTEXT );
     
     pstRunningTask = gs_vstScheduler[ bCurrentAPICID ].pstRunningTask;
@@ -781,7 +779,7 @@ BOOL ScheduleInInterrupt( void )
 /**
  *  프로세서를 사용할 수 있는 시간을 하나 줄임
  */
-void DecreaseProcessorTime( BYTE bAPICID )
+void DecreaseProcessorTime( WORD bAPICID )
 {
     gs_vstScheduler[ bAPICID ].iProcessorTime--;
 }
@@ -789,7 +787,7 @@ void DecreaseProcessorTime( BYTE bAPICID )
 /**
  *  프로세서를 사용할 수 있는 시간이 다 되었는지 여부를 반환
  */
-BOOL IsProcessorTimeExpired( BYTE bAPICID )
+BOOL IsProcessorTimeExpired( WORD bAPICID )
 {
     if( gs_vstScheduler[ bAPICID ].iProcessorTime <= 0 )
     {
@@ -805,7 +803,7 @@ BOOL EndTask( QWORD qwTaskID )
 {
     TCB* pstTarget;
     BYTE bPriority;
-    BYTE bAPICID;
+    WORD bAPICID;
     
     // 태스크가 포함된 코어의 로컬 APIC ID를 찾은 후, 스핀락을 잠금
     if( FindSchedulerOfTaskAndLock( qwTaskID, &bAPICID ) == FALSE )
@@ -890,7 +888,7 @@ void WaitForTaskOffCPU( QWORD qwTaskID )
         bRunning = FALSE;
         for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
         {
-            if( IsOnlineAPICID( ( BYTE ) i ) == FALSE )
+            if( IsOnlineAPICID( ( WORD ) i ) == FALSE )
             {
                 continue;
             }
@@ -920,7 +918,7 @@ void ExitTask( void )
 /**
  *  준비 큐에 있는 모든 태스크의 수를 반환
  */
-int GetReadyTaskCount( BYTE bAPICID )
+int GetReadyTaskCount( WORD bAPICID )
 {
     int iTotalCount = 0;
     int i;
@@ -943,7 +941,7 @@ int GetReadyTaskCount( BYTE bAPICID )
 /**
  *  전체 태스크의 수를 반환
  */ 
-int GetTaskCount( BYTE bAPICID )
+int GetTaskCount( WORD bAPICID )
 {
     int iTotalCount;
     
@@ -993,7 +991,7 @@ BOOL IsTaskExist( QWORD qwID )
 /**
  *  프로세서의 사용률을 반환
  */
-QWORD GetProcessorLoad( BYTE bAPICID )
+QWORD GetProcessorLoad( WORD bAPICID )
 {
     return gs_vstScheduler[ bAPICID ].qwProcessorLoad;
 }
@@ -1032,8 +1030,8 @@ static TCB* GetProcessByThread( TCB* pstThread )
  */
 void AddTaskToSchedulerWithLoadBalancing( TCB* pstTask )
 {
-    BYTE bCurrentAPICID;
-    BYTE bTargetAPICID;
+    WORD bCurrentAPICID;
+    WORD bTargetAPICID;
     
     // 태스크가 동작하던 코어의 APIC를 확인
     bCurrentAPICID = pstTask->bAPICID;
@@ -1107,7 +1105,7 @@ void AddTaskToSchedulerWithLoadBalancing( TCB* pstTask )
  *      파라미터로 전달된 태스크 자료구조에는 적어도 플래그와 프로세서 친화도(Affinity) 필드가
  *      채워져있어야 함
  */
-static int CountCoreActiveTasks( BYTE bAPICID )
+static int CountCoreActiveTasks( WORD bAPICID )
 {
     int iTotal = 0;
     int p;
@@ -1123,17 +1121,16 @@ static int CountCoreActiveTasks( BYTE bAPICID )
     return iTotal;
 }
 
-static BYTE FindSchedulerOfMinumumTaskCount( const TCB* pstTask )
+static WORD FindSchedulerOfMinumumTaskCount( const TCB* pstTask )
 {
     int i;
     int iCurrentTaskCount;
     int iMinTaskCount;
-    BYTE bMinCoreIndex;
+    WORD bMinCoreIndex;
     int iTempTaskCount;
     int iOnlineCount;
     
-    // 실제로 부팅되어 스케줄러가 초기화된 온라인 코어만 대상으로 부하 분산
-    // (실제 PC에서는 4코어라도 APIC ID가 0, 2, 4, 6처럼 비연속일 수 있음)
+    // 실제로 부팅되어 스케줄러가 초기화된 온라인 코어만 대상으로 부하 분산 (최대 2048 코어)
     iOnlineCount = GetOnlineProcessorCount();
     if( iOnlineCount <= 1 )
     {
@@ -1154,19 +1151,19 @@ static BYTE FindSchedulerOfMinumumTaskCount( const TCB* pstTask )
 
     for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
     {
-        if( IsOnlineAPICID( ( BYTE ) i ) == FALSE )
+        if( IsOnlineAPICID( ( WORD ) i ) == FALSE )
         {
             continue;
         }
-        if( ( BYTE ) i == pstTask->bAPICID )
+        if( ( WORD ) i == pstTask->bAPICID )
         {
             continue;
         }
         
-        iTempTaskCount = CountCoreActiveTasks( ( BYTE ) i );
+        iTempTaskCount = CountCoreActiveTasks( ( WORD ) i );
         if( iTempTaskCount < iMinTaskCount )
         {
-            bMinCoreIndex = ( BYTE ) i;
+            bMinCoreIndex = ( WORD ) i;
             iMinTaskCount = iTempTaskCount;
         }
     }
@@ -1174,7 +1171,7 @@ static BYTE FindSchedulerOfMinumumTaskCount( const TCB* pstTask )
     return bMinCoreIndex;
 }
 
-void SetProcessorHltSleepState( BYTE bAPICID, BOOL bSleeping )
+void SetProcessorHltSleepState( WORD bAPICID, BOOL bSleeping )
 {
     if( bAPICID < MAXPROCESSORCOUNT )
     {
@@ -1182,7 +1179,7 @@ void SetProcessorHltSleepState( BYTE bAPICID, BOOL bSleeping )
     }
 }
 
-void AccountProcessorLoadTick( BYTE bAPICID )
+void AccountProcessorLoadTick( WORD bAPICID )
 {
     if( bAPICID >= MAXPROCESSORCOUNT )
         return;
@@ -1222,18 +1219,21 @@ void AccountProcessorLoadTick( BYTE bAPICID )
 /**
  *  파라미터로 전달된 코어에 태스크 부하 분산 기능 사용 여부를 설정
  */
-void SetTaskLoadBalancing( BYTE bAPICID, BOOL bUseLoadBalancing )
+void SetTaskLoadBalancing( WORD bAPICID, BOOL bUseLoadBalancing )
 {
-    gs_vstScheduler[ bAPICID ].bUseLoadBalancing = bUseLoadBalancing;
+    if( bAPICID < MAXPROCESSORCOUNT )
+    {
+        gs_vstScheduler[ bAPICID ].bUseLoadBalancing = bUseLoadBalancing;
+    }
 }
 
 /**
  *  프로세서 친화도를 변경
  */
-BOOL ChangeProcessorAffinity( QWORD qwTaskID, BYTE bAffinity )
+BOOL ChangeProcessorAffinity( QWORD qwTaskID, WORD bAffinity )
 {
     TCB* pstTarget;
-    BYTE bAPICID;
+    WORD bAPICID;
     
     // 태스크가 포함된 코어의 로컬 APIC ID를 찾은 후, 스핀락을 잠금
     if( FindSchedulerOfTaskAndLock( qwTaskID, &bAPICID ) == FALSE )
@@ -1297,8 +1297,8 @@ void IdleTask( void )
     QWORD qwTaskID, qwChildThreadID;
     int i, iCount;
     void* pstThreadLink;
-    BYTE bCurrentAPICID;
-    BYTE bProcessAPICID;
+    WORD bCurrentAPICID;
+    WORD bProcessAPICID;
     
     // 현재 코어의 로컬 APIC ID를 확인
     bCurrentAPICID = GetAPICID();
@@ -1436,7 +1436,7 @@ void IdleTask( void )
 /**
  *  측정된 프로세서 부하에 따라 프로세서를 쉬게 함
  */
-void HaltProcessorByLoad( BYTE bAPICID )
+void HaltProcessorByLoad( WORD bAPICID )
 {
     if( gs_vstScheduler[ bAPICID ].qwProcessorLoad < 40 )
     {
@@ -1462,7 +1462,7 @@ void HaltProcessorByLoad( BYTE bAPICID )
 /**
  *  마지막으로 FPU를 사용한 태스크 ID를 반환
  */
-QWORD GetLastFPUUsedTaskID( BYTE bAPICID )
+QWORD GetLastFPUUsedTaskID( WORD bAPICID )
 {
     return gs_vstScheduler[ bAPICID ].qwLastFPUUsedTaskID;
 }
@@ -1470,7 +1470,7 @@ QWORD GetLastFPUUsedTaskID( BYTE bAPICID )
 /**
  *  마지막으로 FPU를 사용한 태스크 ID를 설정
  */
-void SetLastFPUUsedTaskID( BYTE bAPICID, QWORD qwTaskID )
+void SetLastFPUUsedTaskID( WORD bAPICID, QWORD qwTaskID )
 {
     gs_vstScheduler[ bAPICID ].qwLastFPUUsedTaskID = qwTaskID;
 }

@@ -14,7 +14,7 @@ global WoW64_Thunk32To64
 ; ============================================================================
 ; DWORD WoW64_Call32(DWORD fn32 [rdi], DWORD argCount [rsi], const DWORD* args32 [rdx])
 ;   Calls a 32-bit x86 function (entry point, WndProc, or ThreadProc) in
-;   hardware Compatibility Mode (CS=0x128, DS/ES/SS=0x130, FS=0x138 TEB32).
+;   hardware Compatibility Mode (CS=0x28, DS/ES/SS=0x30, FS=0x38 TEB32).
 ;   Fully re-entrant (supports 64 -> 32 -> 64 -> 32 nested callbacks!).
 ; ============================================================================
 [BITS 64]
@@ -52,16 +52,16 @@ WoW64_Call32:
     ; Switch data & stack segments to 32-bit Compatibility Mode (D/B=1)
     ; Keep interrupts disabled across CS/SS/DS/ES/FS transition so no IRQ sees mismatched segments.
     cli
-    mov  ax, 0x130
+    mov  ax, 0x30
     mov  ds, ax
     mov  es, ax
     mov  ss, ax
-    mov  ax, 0x138          ; FS = 32-bit Windows TEB segment!
+    mov  ax, 0x38          ; FS = 32-bit Windows TEB segment!
     mov  fs, ax
 
-    ; Far return from 64-bit -> 32-bit CS (0x128) via sti trampoline into fn32 (edx)
+    ; Far return from 64-bit -> 32-bit CS (0x28) via sti trampoline into fn32 (edx)
     mov  edx, r12d          ; edx = fn32 target address (caller-saved in x86)
-    push qword 0x128
+    push qword 0x28
     mov  eax, wow64_enter32_sti
     push rax
     db   0x48, 0xCB         ; retfq (64-bit far return into 32-bit CS!)
@@ -147,15 +147,15 @@ wow64_thunk_enter64:
 
     ; Switch segments back to 32-bit Compatibility Mode
     cli
-    mov  bx, 0x130
+    mov  bx, 0x30
     mov  ds, bx
     mov  es, bx
     mov  ss, bx
-    mov  bx, 0x138          ; FS = TEB32
+    mov  bx, 0x38          ; FS = TEB32
     mov  fs, bx
 
     ; Far return back to 32-bit thunk exit
-    push qword 0x128
+    push qword 0x28
     mov  eax, wow64_thunk_exit32
     push rax
     db   0x48, 0xCB         ; retfq

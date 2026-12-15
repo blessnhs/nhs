@@ -13,6 +13,11 @@
 #include "storage/ahci.h"
 #include "NETWORK/pcnet32.h"
 #include "AUDIO/ac97.h"
+#include "AUDIO/hda.h"
+#include "STORAGE/nvme.h"
+#include "NETWORK/e1000.h"
+#include "NETWORK/rtl8169.h"
+#include "DebugLog.h"
 
 list_t pci_devices = list_init();
 static  MUTEX pci_mutex;
@@ -222,10 +227,10 @@ void pci_switchToMSI(pciDev_t* dev)
     pci_configWrite_word(dev, MESSAGECONTROL, control | MSI_ENABLED);
 }
 
-static void pci_ensureIdentityMappedMMIO(uintptr_t physBase, size_t byteSize)
+void pci_mapMMIO(uintptr_t physBase, size_t byteSize)
 {
     // BootMain.c pre-maps 0..64GB (0x0 .. 0x1000000000ULL). Dynamically map any 64-bit MMIO BAR >= 64GB!
-    if (physBase < 0x1000000000ULL)
+    if (physBase < 0x1000000ULL)
         return;
 
     if (byteSize < 0x200000ULL)
@@ -250,7 +255,8 @@ static void pci_ensureIdentityMappedMMIO(uintptr_t physBase, size_t byteSize)
             MemSet(newPdpt, 0, 4096);
             pml4[pml4Idx] = ((uint64_t)(uintptr_t)newPdpt) | 0x07ULL; // P | RW | US
         }
-        uint64_t* pdpt = (uint64_t*)(uintptr_t)(pml4[pml4Idx] & ~0xFFFULL);
+        uint64_t* pdpt = (uint64_t*)(uintptr_t)(pml4[pml4Idx] & 0x000FFFFFFFFFF000ULL);
+        if ((pdpt[pdptIdx] & 0x01ULL) && (pdpt[pdptIdx] & 0x80ULL)) continue;
 
         if (!(pdpt[pdptIdx] & 0x01ULL))
         {
@@ -260,7 +266,8 @@ static void pci_ensureIdentityMappedMMIO(uintptr_t physBase, size_t byteSize)
             MemSet(newPd, 0, 4096);
             pdpt[pdptIdx] = ((uint64_t)(uintptr_t)newPd) | 0x07ULL; // P | RW | US
         }
-        uint64_t* pd = (uint64_t*)(uintptr_t)(pdpt[pdptIdx] & ~0xFFFULL);
+        uint64_t* pd = (uint64_t*)(uintptr_t)(pdpt[pdptIdx] & 0x000FFFFFFFFFF000ULL);
+        if (pd[pdIdx] & 0x01ULL) continue;
 
         // 2MB huge page, uncacheable MMIO (P | RW | US | PWT | PCD | PS)
         pd[pdIdx] = addr | 0x9FULL;
@@ -277,7 +284,7 @@ void* pci_aquireMemoryForMMIO(pciBar_t* bar)
 {
     if (!bar || bar->memoryType != PCI_MMIO || bar->baseAddress == 0)
         return 0;
-    pci_ensureIdentityMappedMMIO(bar->baseAddress, bar->memorySize);
+    pci_mapMMIO(bar->baseAddress, bar->memorySize);
     return (void*)bar->baseAddress;
 }
 
@@ -333,7 +340,13 @@ void pci_scanBus(uint8_t bus, int64_t* counter)
                 {
                     uint8_t secondaryBus = pci_configRead(PCIdev, PCI_SECONDARY, 1);
                     Printf("\nPCI-to-PCI Bridge Device, secondary bus: %u", secondaryBus);
-                    if (secondaryBus != 0) pci_scanBus(secondaryBus, counter);
+                    uint8_t subordinateBus = pci_configRead(PCIdev, 0x1A, 1);
+                    if (secondaryBus != 0)
+                    {
+                        uint8_t endBus = (subordinateBus >= secondaryBus) ? subordinateBus : secondaryBus;
+                        for (uint16_t b = secondaryBus; b <= endBus; b++)
+                            pci_scanBus((uint8_t)b, counter);
+                    }
                 }
                 else if ((PCIdev->classID == 0x06) && (PCIdev->subclassID == 0x01 || PCIdev->subclassID == 0x02) && (PCIdev->interfaceID == 0x00))
                 {
@@ -529,17 +542,34 @@ void pci_installDevices(void)
         else if (PCIdev->classID == 0x02 && PCIdev->subclassID == 0x00) // Network Adapters
         {
         	pci_trace_device(3, PCIdev);
-            pcnet32_acthandler(DEV_ACT_INIT,0,0);
+            DebugLog_Write("PCI", "NIC %u:%u.%u ven=0x%X dev=0x%X rev=0x%X irq=%u",
+                           (DWORD)PCIdev->bus, (DWORD)PCIdev->device, (DWORD)PCIdev->func,
+                           (DWORD)PCIdev->vendorID, (DWORD)PCIdev->deviceID,
+                           (DWORD)PCIdev->revID, (DWORD)PCIdev->irq);
+            if (PCIdev->vendorID == 0x8086)
+                e1000_installDevice(PCIdev);
+            else if (PCIdev->vendorID == 0x10EC)
+                rtl8169_installDevice(PCIdev);
+            else
+                pcnet32_acthandler(DEV_ACT_INIT,0,0);
         }
         else if (PCIdev->classID == 0x01 && PCIdev->subclassID == 0x06) // SATA
         {
         	pci_trace_device(4, PCIdev);
             ahca_installDevice(PCIdev);
         }
+        else if (PCIdev->classID == 0x01 && PCIdev->subclassID == 0x08) // NVMe SSD
+        {
+            nvme_installDevice(PCIdev);
+        }
         else if (PCIdev->classID == 0x04 && PCIdev->subclassID == 0x01) // Intel AC97 Audio
         {
         	pci_trace_device(5, PCIdev);
             AC97_InstallDevice(PCIdev);
+        }
+        else if (PCIdev->classID == 0x04 && PCIdev->subclassID == 0x03) // Intel HD Audio
+        {
+            HDA_InstallDevice(PCIdev);
         }
  /*       else if (PCIdev->classID == 0x03)  // Graphics Adapter
             vga_installPCIDevice(PCIdev);

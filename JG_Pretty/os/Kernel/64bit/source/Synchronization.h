@@ -37,21 +37,18 @@ typedef struct kMutexStruct
     volatile QWORD qwAcquireTick;
 } MUTEX;
 
-// 스핀락 자료구조
+// 스핀락 자료구조 (최대 2048 코어 지원을 위해 WORD wAPICID 사용)
 typedef struct kSpinLockStruct
 {
-    // 로컬 APIC ID와 잠금을 수행한 횟수
+    // 잠금을 수행한 횟수와 논리 코어 ID (0xFFFF = 미잠금)
     volatile DWORD dwLockCount;
-    volatile BYTE bAPICID;
+    volatile WORD bAPICID;
 
     // 잠금 플래그
     volatile BOOL bLockFlag;
     
     // 인터럽트 플래그
     volatile BOOL bInterruptFlag;
-    
-    // 자료구조의 크기를 8바이트 단위로 맞추려고 추가한 필드
-    BYTE vbPadding[ 1 ];
 
     // 데드락 추적용 소유자 호출 주소(RIP) 및 획득 틱
     volatile QWORD qwOwnerRIP;

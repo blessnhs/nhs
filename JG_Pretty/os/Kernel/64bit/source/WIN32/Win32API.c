@@ -12,6 +12,7 @@
 #include "../MultiProcessor.h"
 #include "../FS/vfs.h"
 #include "../NETPROTOCOL/socket.h"
+#include "../NETPROTOCOL/fcntl.h"
 
 #define H_FILE_BASE     0x1000ULL
 #define H_FIND_BASE     0x1800ULL
@@ -865,7 +866,8 @@ static void WIN32_ABI w32_GetSystemInfo(W32_SYSTEM_INFO* si)
     MemSet(si, 0, sizeof(W32_SYSTEM_INFO));
     si->wProcessorArchitecture = 9; // PROCESSOR_ARCHITECTURE_AMD64
     si->dwPageSize = 4096;
-    si->dwNumberOfProcessors = (DWORD)GetProcessorCount();
+    int online = GetOnlineProcessorCount();
+    si->dwNumberOfProcessors = (DWORD)(online > 0 ? online : 1);
     si->dwAllocationGranularity = 65536;
 }
 
@@ -1477,7 +1479,9 @@ static int WIN32_ABI w32_setsockopt(int s, int level, int optname, const char* o
 }
 static int WIN32_ABI w32_ioctlsocket(int s, int cmd, DWORD* argp)
 {
-    (void)s; (void)cmd; (void)argp;
+    // FIONBIO = 0x8004667E (standard Winsock2 non-blocking mode ioctl)
+    if ((DWORD)cmd == 0x8004667EU && argp)
+        return sfcntl(s, 4 /* F_SETFL */, (*argp != 0) ? O_NONBLOCK : 0);
     return 0;
 }
 static int WIN32_ABI w32_select(int nfds, void* r, void* w, void* e, void* tv)
@@ -1490,10 +1494,38 @@ static int WIN32_ABI w32_gethostname(char* name, int namelen)
     if (name && namelen > 0) k_strncpy(name, "jg-os-pc", namelen);
     return 0;
 }
+
+typedef struct {
+    char*  h_name;
+    char** h_aliases;
+    short  h_addrtype;
+    short  h_length;
+    char** h_addr_list;
+} W32_HOSTENT;
+
+static W32_HOSTENT gs_w32HostEnt;
+static char  gs_w32HostName[128];
+static BYTE  gs_w32HostAddr[4];
+static char* gs_w32HostAddrList[2];
+static char* gs_w32HostAliases[1] = { NULL };
+
 static void* WIN32_ABI w32_gethostbyname(const char* name)
 {
-    (void)name;
-    return NULL;
+    if (!name || !name[0]) return NULL;
+    hostent* he = gethostbyname((char*)name);
+    if (!he || !he->h_addr || he->h_length < 4) return NULL;
+    k_strncpy(gs_w32HostName, name, sizeof(gs_w32HostName));
+    MemCpy(gs_w32HostAddr, he->h_addr, 4);
+    FreeMemory(he->h_addr);
+    FreeMemory(he);
+    gs_w32HostAddrList[0] = (char*)gs_w32HostAddr;
+    gs_w32HostAddrList[1] = NULL;
+    gs_w32HostEnt.h_name = gs_w32HostName;
+    gs_w32HostEnt.h_aliases = gs_w32HostAliases;
+    gs_w32HostEnt.h_addrtype = (short)AF_INET;
+    gs_w32HostEnt.h_length = 4;
+    gs_w32HostEnt.h_addr_list = gs_w32HostAddrList;
+    return &gs_w32HostEnt;
 }
 
 // ============================================================================
@@ -1991,6 +2023,48 @@ static void WIN32_ABI w32_GlobalMemoryStatus(W32_MEMORYSTATUS* lpBuf)
 }
 static void* WIN32_ABI w32_GlobalLock(W32_HANDLE hMem) { return hMem; }
 static W32_BOOL WIN32_ABI w32_GlobalUnlock(W32_HANDLE hMem) { (void)hMem; return 1; }
+static QWORD WIN32_ABI w32_GlobalSize(W32_HANDLE hMem) { return hMem ? 4096ULL : 0ULL; }
+static W32_HANDLE WIN32_ABI w32_GlobalReAlloc(W32_HANDLE hMem, QWORD dwBytes, DWORD uFlags)
+{
+    (void)uFlags;
+    return w32_HeapReAlloc(H_HEAP_MAGIC, 0, hMem, dwBytes);
+}
+static void WIN32_ABI w32_GetSystemTimeAsFileTime(QWORD* lpFT)
+{
+    if (!lpFT) return;
+    // Epoch offset + ticks in 100ns units
+    *lpFT = 134100000000000000ULL + GetTickCount() * 10000ULL;
+}
+static DWORD WIN32_ABI w32_GetEnvironmentVariableA(const char* lpName, char* lpBuf, DWORD nSize)
+{
+    if (!lpName) return 0;
+    const char* val = NULL;
+    if (k_stricmp(lpName, "PATH") == 0) val = "C:\\Windows\\System32;C:\\Windows;C:\\WinApps";
+    else if (k_stricmp(lpName, "TEMP") == 0 || k_stricmp(lpName, "TMP") == 0) val = "C:\\Temp";
+    else if (k_stricmp(lpName, "USERNAME") == 0) val = "JGUser";
+    else if (k_stricmp(lpName, "COMPUTERNAME") == 0) val = "JGOS-PC";
+    else if (k_stricmp(lpName, "OS") == 0) val = "Windows_NT";
+    if (!val) return 0;
+    DWORD len = (DWORD)strlen(val);
+    if (lpBuf && nSize > 0) k_strncpy(lpBuf, val, (int)nSize);
+    return len;
+}
+static W32_BOOL WIN32_ABI w32_GetComputerNameA(char* lpBuf, DWORD* lpnSize)
+{
+    const char* s = "JGOS-PC";
+    if (!lpBuf || !lpnSize || *lpnSize < 8) return 0;
+    strcpy(lpBuf, s);
+    *lpnSize = 7;
+    return 1;
+}
+static W32_BOOL WIN32_ABI w32_GetUserNameA(char* lpBuf, DWORD* lpnSize)
+{
+    const char* s = "JGUser";
+    if (!lpBuf || !lpnSize || *lpnSize < 7) return 0;
+    strcpy(lpBuf, s);
+    *lpnSize = 6;
+    return 1;
+}
 static W32_BOOL WIN32_ABI w32_FreeLibrary(W32_HMODULE hMod)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2240,6 +2314,12 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "GlobalMemoryStatus",        (void*)w32_GlobalMemoryStatus },
     { "GlobalLock",                (void*)w32_GlobalLock },
     { "GlobalUnlock",              (void*)w32_GlobalUnlock },
+    { "GlobalSize",                (void*)w32_GlobalSize },
+    { "GlobalReAlloc",             (void*)w32_GlobalReAlloc },
+    { "GetSystemTimeAsFileTime",   (void*)w32_GetSystemTimeAsFileTime },
+    { "GetEnvironmentVariableA",   (void*)w32_GetEnvironmentVariableA },
+    { "GetComputerNameA",          (void*)w32_GetComputerNameA },
+    { "GetUserNameA",              (void*)w32_GetUserNameA },
     { "FreeLibrary",               (void*)w32_FreeLibrary },
     { "VirtualProtect",            (void*)w32_VirtualProtect },
     { "FindResourceA",             (void*)w32_FindResourceA },

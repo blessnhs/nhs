@@ -1,5 +1,6 @@
 #include "blockdev.h"
 #include "../STORAGE/ahci.h"
+#include "../STORAGE/nvme.h"
 #include "../HardDisk.h"
 #include "../USB/devicemanager.h"
 #include "../USB/array.h"
@@ -18,8 +19,19 @@ const char* BlockDev_BusName(BLOCKDEV_BUS bus)
         case BLOCKDEV_BUS_SATA: return "SATA";
         case BLOCKDEV_BUS_IDE:  return "IDE";
         case BLOCKDEV_BUS_USB:  return "USB";
+        case BLOCKDEV_BUS_NVME: return "NVMe";
         default:                return "DISK";
     }
+}
+
+static BOOL nvme_read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
+{
+    return nvme_readSectors(dev->index, lba, count, buf);
+}
+
+static BOOL nvme_write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
+{
+    return nvme_writeSectors(dev->index, lba, count, buf);
 }
 
 static BOOL sata_read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
@@ -98,9 +110,33 @@ void BlockDev_ScanAll(void)
     g_blockDevCount = 0;
     MemSet(g_blockDevs, 0, sizeof(g_blockDevs));
 
+    // 0. Scan all NVMe SSD drives
+    int nvmeCount = nvme_getDriveCount();
+    int i;
+    for (i = 0; i < nvmeCount; i++)
+    {
+        QWORD sectors = nvme_getDriveSectorCount(i);
+        if (sectors == 0)
+            continue;
+        BLOCKDEV bd;
+        MemSet(&bd, 0, sizeof(bd));
+        bd.bus = BLOCKDEV_BUS_NVME;
+        bd.sectorSize = 512;
+        bd.totalSectors = sectors;
+        bd.index = i;
+        SPrintf(bd.name, "NVME%d", i);
+        const char* m = nvme_getDriveModel(i);
+        if (m && m[0])
+            MemCpy(bd.model, m, 40);
+        else
+            SPrintf(bd.model, "NVMe SSD %d", i);
+        bd.readSectors = nvme_read;
+        bd.writeSectors = nvme_write;
+        addBlockDev(&bd);
+    }
+
     // 1. Scan all AHCI SATA drives
     int sataCount = ahci_getDriveCount();
-    int i;
     for (i = 0; i < sataCount; i++)
     {
         QWORD sectors = ahci_getDriveSectorCount(i);

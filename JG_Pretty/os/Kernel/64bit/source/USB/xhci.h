@@ -470,6 +470,7 @@ typedef struct
    uint8_t   epState;
    bool      pendingTransfer;  // 0: event occurred  1: waiting for event
    uint8_t   transferError;    // cf. 6.4.5 TRB Completion Codes
+   uint32_t  transferResidual; // residual bytes not transferred (xHCI Table 91)
 
    // transfer ring
    bool                   TransferRingProducerCycleState; // PCS
@@ -547,6 +548,7 @@ typedef struct
 void xhci_read_diagnostics(DWORD* values);
 void xhci_install(pciDev_t* PCIdev);
 void xhci_updateEndpointInformation(hc_port_t* hc_port);
+void xhci_reconfigureEndpoint(usb_device_t* dev, usb_endpoint_t* ep);
 void xhci_pollDisk(port_t* dev);
 
 void xhci_setupTransfer(usb_transfer_t* transfer);

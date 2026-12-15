@@ -11,6 +11,8 @@
 #include "FS/vfs.h"
 #include "FS/blockdev.h"
 #include "STORAGE/ahci.h"
+#include "STORAGE/nvme.h"
+#include "AUDIO/hda.h"
 #include "USB/xhci.h"
 #include "USB/usb.h"
 #include "Task.h"
@@ -98,11 +100,9 @@ static void dbg_lock_release(BOOL bInt)
     SetInterruptFlag(bInt);
 }
 
-static BYTE dbg_safe_apic_id(void)
+static WORD dbg_safe_apic_id(void)
 {
-    if (IsACPIAvailable() || kGetMPConfigurationManager()->pstMPConfigurationTableHeader != NULL)
-        return GetAPICID();
-    return 0;
+    return GetAPICID();
 }
 
 static void dbg_mark_dirty_range(DWORD startOff, DWORD len)
@@ -221,7 +221,7 @@ void DebugLog_Write(const char* tag, const char* fmt, ...)
 
     char line[480];
     QWORD tick = GetTickCount();
-    BYTE core = dbg_safe_apic_id();
+    WORD core = dbg_safe_apic_id();
 
     BOOL bInt = dbg_lock_acquire();
     dbg_ensure_buf_locked();
@@ -320,16 +320,21 @@ void DebugLog_Init(void)
                    drive, DEBUGLOG_FILENAME, secCount,
                    GetTotalRAMSize(), dynUsed / 1024, dynTotal / 1024);
     {
-        char apicBuf[64];
+        char apicBuf[96];
         int apPos = 0, apCnt = GetOnlineProcessorCount(), ai;
         apicBuf[0] = '\0';
-        for (ai = 0; ai < apCnt && apPos < 56; ai++)
+        for (ai = 0; ai < apCnt && ai < 12 && apPos < 80; ai++)
         {
-            BYTE aid = GetOnlineAPICIDByIndex(ai);
-            apPos += SPrintf(apicBuf + apPos, "%s%u", ai ? "," : "", (DWORD)aid);
+            WORD cid = GetOnlineAPICIDByIndex(ai);
+            DWORD hwid = GetHardwareAPICIDOfCore(cid);
+            apPos += SPrintf(apicBuf + apPos, "%s%u(hw%u)", ai ? "," : "", (DWORD)cid, hwid);
         }
-        DebugLog_Write("BOOT", "CPUs=%d(online=%d APICs=%s) AHCI=%d xHCI(ctrl=%u run=%u ports=%u pwr=%u conn=%u ped=%u err=%u probe=%u slot=%u setup=%u)",
-                       GetProcessorCount(), apCnt, apicBuf, ahci_getDriveCount(),
+        if (apCnt > 12 && apPos < 90)
+            apPos += SPrintf(apicBuf + apPos, ",...");
+        DebugLog_Write("BOOT", "CPUs=%d(online=%d max=%u parked=%u x2apic=%d cores=[%s]) NVMe=%d AHCI=%d HDA=%d xHCI(ctrl=%u run=%u ports=%u pwr=%u conn=%u ped=%u err=%u probe=%u slot=%u setup=%u)",
+                       GetProcessorCount(), apCnt, GetMaxBootableCores(), GetParkedCoreCount(),
+                       IsX2APICEnabled() ? 1 : 0, apicBuf, nvme_getDriveCount(), ahci_getDriveCount(),
+                       HDA_IsAvailable() ? 1 : 0,
                        xhciDiag[0], xhciDiag[2], xhciDiag[4], xhciDiag[5],
                        xhciDiag[6], xhciDiag[7], xhciDiag[8], xhciDiag[9],
                        xhciDiag[10], xhciDiag[11]);
@@ -584,7 +589,7 @@ static void dbg_gop_text(UEFIBOOTINFO* uefi, int x, int y, DWORD fg, DWORD bg, c
 
 void DebugLog_DrawCrashOverlay(int vector, const char* vecName, QWORD errCode,
                                QWORD rip, QWORD rsp, QWORD rflags, QWORD cr2,
-                               BYTE apicId, QWORD taskId)
+                               WORD apicId, QWORD taskId)
 {
     UEFIBOOTINFO* uefi = GetUEFIBootInfo();
     if (!uefi || !(uefi->dwFlags & UEFI_BOOTFLAG_GOP_VALID) || !uefi->qwFramebufferBase)
@@ -805,8 +810,8 @@ void DebugLog_TriggerFreezeDump(const char* reason)
                    dynUsed / 1024, dynTotal / 1024, usb[8], g_dwKernelSymbolCount);
     DebugLog_Write("FREEZE", "LastStage='%s' LastPath='%s' Win32='%s'", stage, path, apps);
 
-    int c;
-    for (c = 0; c < MAXPROCESSORCOUNT; c++)
+    int c, logged = 0;
+    for (c = 0; c < MAXPROCESSORCOUNT && logged < 16; c++)
     {
         if (!g_coreSnap[c].active)
             continue;
@@ -816,8 +821,9 @@ void DebugLog_TriggerFreezeDump(const char* reason)
         QWORD tid = g_coreSnap[c].lastTaskID;
         QWORD age = (now >= g_coreSnap[c].lastTick) ? (now - g_coreSnap[c].lastTick) : 0;
         DebugLog_ResolveSymbol(rip, sym, sizeof(sym));
-        DebugLog_Write("FREEZE", "Core%d RIP=0x%016Q(%s) RSP=0x%016Q Task=0x%Q age=%lums",
-                       c, rip, sym, rsp, tid, age);
+        DebugLog_Write("FREEZE", "Core%d(hw%u) RIP=0x%016Q(%s) RSP=0x%016Q Task=0x%Q age=%lums",
+                       c, GetHardwareAPICIDOfCore((WORD)c), rip, sym, rsp, tid, age);
+        logged++;
     }
 
     dbg_draw_freeze_banner(reason ? reason : "DUMP", NULL, NULL);
@@ -830,7 +836,7 @@ void DebugLog_TriggerFreezeDump(const char* reason)
 
 void DebugLog_ReportDeadlock(const char* kind, QWORD lockAddr,
                              QWORD waiterRIP, QWORD ownerRIP,
-                             BYTE waiterCore, BYTE ownerCore,
+                             WORD waiterCore, WORD ownerCore,
                              QWORD waiterTask, QWORD ownerTask,
                              QWORD waitMs)
 {
@@ -858,7 +864,7 @@ void DebugLog_ReportDeadlock(const char* kind, QWORD lockAddr,
     __atomic_store_n(&g_dbgUrgentFlush, 1, __ATOMIC_RELEASE);
 }
 
-void DebugLog_OnTimerTick(BYTE apicId, QWORD rip, QWORD rsp, QWORD rflags, QWORD taskId)
+void DebugLog_OnTimerTick(WORD apicId, QWORD rip, QWORD rsp, QWORD rflags, QWORD taskId)
 {
     QWORD now = GetTickCount();
     if (apicId < MAXPROCESSORCOUNT)

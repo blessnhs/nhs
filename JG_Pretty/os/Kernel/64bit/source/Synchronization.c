@@ -10,6 +10,7 @@
 #include "Utility.h"
 #include "Task.h"
 #include "AssemblyUtility.h"
+#include "MultiProcessor.h"
 #include "DebugLog.h"
 
 // 스핀락 도입 이전에 사용하던 함수들
@@ -50,7 +51,7 @@ void InitializeMutex( MUTEX* pstMutex )
  */
 void Lock( MUTEX* pstMutex )
 {
-    BYTE bCurrentAPICID;
+    WORD bCurrentAPICID;
     BOOL bInterruptFlag;
     QWORD qwCallerRIP = ( QWORD ) __builtin_return_address( 0 );
 
@@ -89,7 +90,7 @@ void Lock( MUTEX* pstMutex )
                     QWORD qwWaiterTask = GetRunningTask( GetAPICID() )->stLink.qwID;
                     DebugLog_ReportDeadlock( "MUTEX_STALL", ( QWORD ) pstMutex,
                                              qwCallerRIP, qwOwnerRIP,
-                                             GetAPICID(), 0xFF,
+                                             GetAPICID(), INVALID_CORE_INDEX,
                                              qwWaiterTask, qwOwnerTask,
                                              qwNow - qwWaitStart );
                 }
@@ -153,7 +154,7 @@ void InitializeSpinLock( SPINLOCK* pstSpinLock )
     // 잠김 플래그와 횟수, APIC ID, 인터럽트 플래그를 초기화
     pstSpinLock->bLockFlag = FALSE;
     pstSpinLock->dwLockCount = 0;
-    pstSpinLock->bAPICID = 0xFF;
+    pstSpinLock->bAPICID = INVALID_CORE_INDEX;
     pstSpinLock->bInterruptFlag = FALSE;
     pstSpinLock->qwOwnerRIP = 0;
     pstSpinLock->qwAcquireTick = 0;
@@ -200,8 +201,8 @@ void LockForSpinLock( SPINLOCK* pstSpinLock )
                         if( qwDeltaTick >= 2000ULL || qwSpins >= 40000000ULL || qwDeltaTSC >= 3500000000ULL )
                         {
                             bReported = TRUE;
-                            BYTE bWaiterCore = GetAPICID();
-                            BYTE bOwnerCore = pstSpinLock->bAPICID;
+                            WORD bWaiterCore = GetAPICID();
+                            WORD bOwnerCore = pstSpinLock->bAPICID;
                             QWORD qwOwnerRIP = pstSpinLock->qwOwnerRIP;
                             TCB* pstCur = GetRunningTask( bWaiterCore );
                             QWORD qwWaiterTask = pstCur ? pstCur->stLink.qwID : TASK_INVALIDID;
@@ -257,7 +258,7 @@ void UnlockForSpinLock( SPINLOCK* pstSpinLock )
     bInterruptFlag = pstSpinLock->bInterruptFlag;
     pstSpinLock->qwOwnerRIP = 0;
     pstSpinLock->qwAcquireTick = 0;
-    pstSpinLock->bAPICID = 0xFF;
+    pstSpinLock->bAPICID = INVALID_CORE_INDEX;
     pstSpinLock->dwLockCount = 0;
     pstSpinLock->bInterruptFlag = FALSE;
     pstSpinLock->bLockFlag = FALSE;  

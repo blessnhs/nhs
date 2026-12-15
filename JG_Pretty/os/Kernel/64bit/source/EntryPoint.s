@@ -9,9 +9,10 @@
 SECTION .text       ; text 섹션(세그먼트)을 정의
 
 ; 외부에서 정의된 함수를 쓸 수 있도록 선언함(Import)
-extern Main
-; APIC ID 레지스터의 어드레스와 깨어난 코어의 개수
-extern g_qwAPICIDAddress, g_iWakeUpApplicationProcessorCount
+extern Main, MainForApplicationProcessor
+; APIC 코어 슬롯 배정, 스택 풀, 깨어난/파킹된 코어 카운터
+extern g_iWakeUpApplicationProcessorCount
+extern g_dwNextCoreSlot, g_dwMaxBootableCores, g_qwAPStackBase, g_dwParkedCoreCount
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;	코드 영역
@@ -23,44 +24,56 @@ START:
     mov fs, ax          ; FS 세그먼트 셀렉터에 설정
     mov gs, ax          ; GS 세그먼트 셀렉터에 설정
 
-    ; 스택을 0x600000~0x6FFFFF 영역에 1MB 크기로 생성
-    ; x86-64 SysV ABI: call 직전 RSP가 16바이트 정렬(0x6FFFF0)이어야 Main 진입 시 RSP%16==8이 된다
-    mov ss, ax          ; SS 세그먼트 셀렉터에 설정
-    mov rsp, 0x6FFFF0   ; RSP 레지스터의 어드레스를 0x6FFFF0으로 설정 (16바이트 정렬)
-    mov rbp, 0x6FFFF0   ; RBP 레지스터의 어드레스를 0x6FFFF0으로 설정
-	
-	; 부트 로더 영역의 Bootstrap Processor 플래그를 확인하여, Bootstrap Processor이면
-	; 바로 Main 함수로 이동
-	cmp byte [ 0x7C09 ], 0x01
-	je .BOOTSTRAPPROCESSORSTARTPOINT
-	
-    ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-    ; Application Processor만 실행하는 영역
-    ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-    ; 스택의 꼭대기(Top)는 APIC ID를 이용해서 0x700000 이하로 이동
-    ; 최대 16개 코어까지 지원 가능하므로 스택 영역인 1M를 16으로 나눈 값인 
-    ; 64Kbyte(0x10000)만큼씩 아래로 이동하면서 설정 
-    ; 로컬 APIC의 APIC ID 레지스터에서 ID를 추출. ID는 Bit 24~31에 위치함
-    mov rax, 0                              ; RAX 레지스터 초기화
-    mov rbx, qword [ g_qwAPICIDAddress ]    ; APIC ID 레지스터의 어드레스를 읽음
-    mov eax, dword [ rbx ] ; APIC ID 레지스터에서 APIC ID를 읽음(비트 24~31)
-    shr rax, 24            ; 비트 24~31에 존재하는 APIC ID를 시프트 시켜서 비트 0~7로 이동
-	
-	; 추출한 APIC ID에 64Kbyte(0x10000)을 곱하여 스택의 꼭대기를 이동시킬 거리를 계산
-    mov rbx, 0x10000       ; RBX 레지스터에 스택의 크기(64Kbyte)를 저장
-    mul rbx                ; RAX 레지스터에 저장된 APIC ID와 RBX 레지스터의 스택 값을 곱함
-    
-    sub rsp, rax   ; RSP와 RBP 레지스터에서 RAX 레지스터에 저장된 값(스택의 꼭대기를
-    sub rbp, rax   ; 이동시킬 거리)을 빼서 각 코어 별 스택을 할당해줌
+    ; 부트 로더 영역의 Bootstrap Processor 플래그를 먼저 확인 (AP는 BSP 스택을 절대 건드리지 않음)
+    cmp byte [ 0x7C09 ], 0x01
+    jne .APPLICATIONPROCESSORSTARTPOINT
 
-	; 깨어난 Application Processor 수를 1 증가시킴. lock 명령어를 사용하여 변수에
-	; 배타적(Exclusive) 접근이 가능하도록 함
-	lock inc dword [ g_iWakeUpApplicationProcessorCount ]
-	
-	;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-	; Bootstrap Processor와 Application Processor가 공통으로 실행하는 영역
-	;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-.BOOTSTRAPPROCESSORSTARTPOINT:
-    call Main           ; C 언어 엔트리 포인트 함수(Main) 호출
-	
-	jmp $
+    ; BSP 전용 스택: 0x600000~0x6FFFFF 영역 (SysV ABI 16바이트 정렬: call 전 RSP%16==0)
+    mov ss, ax
+    mov rsp, 0x6FFFF0
+    mov rbp, 0x6FFFF0
+    call Main
+    jmp .PARK_LOOP
+
+    ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+    ; Application Processor만 실행하는 영역 (최대 2048 코어 + 초과 코어 안전 파킹)
+    ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+.APPLICATIONPROCESSORSTARTPOINT:
+    ; 스택을 전혀 사용하지 않은 상태에서 원자적으로 순차 코어 번호(1, 2, ..., 2047) 획득
+    mov eax, 1
+    lock xadd dword [ g_dwNextCoreSlot ], eax
+
+    ; 최대 허용 코어 수(2048 또는 RAM 한계) 초과 시 스택/메모리 접근 없이 즉시 안전 파킹
+    cmp eax, dword [ g_dwMaxBootableCores ]
+    jae .PARK_EXCESS_CORE
+
+    ; 동적 할당된 AP 전용 32KB(0x8000) 스택 풀에서 이 코어의 최상단 주소 계산
+    mov rbx, qword [ g_qwAPStackBase ]
+    test rbx, rbx
+    jz .PARK_EXCESS_CORE
+
+    mov rdi, rax                ; RDI = wCoreIndex (1..2047) -> MainForApplicationProcessor 인자
+    shl rax, 15                 ; rax = coreIndex * 32768 (0x8000)
+    add rax, rbx
+    sub rax, 0x10               ; 16바이트 정렬 (SysV ABI)
+
+    mov cx, 0x10                ; 커널 데이터 세그먼트 설정
+    mov ss, cx
+    mov rsp, rax
+    mov rbp, rax
+
+    ; 깨어난 Application Processor 수를 1 증가시킴
+    lock inc dword [ g_iWakeUpApplicationProcessorCount ]
+
+    ; C 언어 AP 엔트리 포인트 호출: void MainForApplicationProcessor( WORD wCoreIndex )
+    call MainForApplicationProcessor
+    jmp .PARK_LOOP
+
+.PARK_EXCESS_CORE:
+    ; 최대 코어 수(2048) 초과 또는 스택 부족 코어는 안전하게 카운트 후 영구 HLT 파킹
+    lock inc dword [ g_dwParkedCoreCount ]
+
+.PARK_LOOP:
+    cli
+    hlt
+    jmp .PARK_LOOP

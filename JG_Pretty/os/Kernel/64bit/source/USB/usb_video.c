@@ -1,8 +1,11 @@
 #include "usb_video.h"
 #include "usb_hc.h"
+#include "xhci.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
 #include "../Console.h"
+#include "../DebugLog.h"
+#include "../JPEG.h"
 
 static usb_video_device_t gs_videoDevices[USB_VIDEO_MAX_DEVICES];
 static BOOL gs_videoInit = FALSE;
@@ -183,14 +186,29 @@ static void video_parse_config_descriptor(usb_video_device_t* vid)
                 {
                     uint16_t rawMps = epd->maxPacketSize;
                     uint16_t mps    = (rawMps & 0x07FF) * (1 + ((rawMps >> 11) & 0x03));
-                    // Choose a reasonable streaming alt-setting (prefer highest MPS <= 1024 for broad HC compatibility)
-                    if (!vid->hasStream || (mps > vid->vsEpMps && mps <= 1024))
+                    uint8_t  intv   = epd->interval ? epd->interval : 1;
+
+                    if (vid->altCount < USB_VIDEO_MAX_ALTS)
+                    {
+                        uvc_alt_desc_t* a = &vid->alts[vid->altCount++];
+                        a->altSetting = curAltSet;
+                        a->epAddr     = epd->endpointAddress;
+                        a->epType     = xferType;
+                        a->mps        = mps;
+                        a->rawMps     = rawMps;
+                        a->interval   = intv;
+                    }
+
+                    // Initial fallback selection (will be refined in StartStream against dwMaxPayloadTransferSize)
+                    if (!vid->hasStream || (mps > vid->vsEpMps && mps <= 3072))
                     {
                         vid->hasStream    = TRUE;
                         vid->vsAltSetting = curAltSet;
                         vid->vsEpAddr     = epd->endpointAddress;
                         vid->vsEpType     = xferType;
                         vid->vsEpMps      = mps;
+                        vid->vsEpRawMps   = rawMps;
+                        vid->vsEpInterval = intv;
                         vid->vsEndpoint   = video_find_in_endpoint(dev, epNum);
                     }
                 }
@@ -200,16 +218,40 @@ static void video_parse_config_descriptor(usb_video_device_t* vid)
         ptr += len;
     }
 
-    // Pick preferred default frame: YUY2 320x240 or 640x480 if available, otherwise frame 0
+    // Pick preferred default frame:
+    // 1) YUY2 320x240 (fast, zero-decode, small bandwidth)
+    // 2) MJPEG 640x480 or 320x240
+    // 3) YUY2 640x480
+    // 4) smallest available resolution
     vid->selectedFrame = 0;
     int i;
+    int bestScore = -1;
     for (i = 0; i < vid->frameCount; i++)
     {
-        if (vid->frames[i].pixelFormat == UVC_FMT_YUY2 &&
-            (vid->frames[i].width == 320 || vid->frames[i].width == 640))
+        uvc_frame_desc_t* fr = &vid->frames[i];
+        int score = 0;
+        if (fr->pixelFormat == UVC_FMT_YUY2)
         {
+            if (fr->width == 320 && fr->height == 240) score = 100;
+            else if (fr->width == 640 && fr->height == 480) score = 80;
+            else if (fr->width <= 640) score = 70;
+            else score = 40;
+        }
+        else if (fr->pixelFormat == UVC_FMT_MJPEG)
+        {
+            if (fr->width == 640 && fr->height == 480) score = 90;
+            else if (fr->width == 320 && fr->height == 240) score = 88;
+            else if (fr->width <= 800) score = 75;
+            else score = 50;
+        }
+        else
+        {
+            score = 10;
+        }
+        if (score > bestScore)
+        {
+            bestScore = score;
             vid->selectedFrame = i;
-            if (vid->frames[i].width == 320) break;
         }
     }
 }
@@ -352,18 +394,61 @@ BOOL USB_Video_StartStream(int devIndex)
 
     vid->probeState = probe;
 
-    // Activate streaming alternate setting (for Isochronous endpoints)
+    // Select the optimal VS Alternate Setting matching negotiated dwMaxPayloadTransferSize (UVC 1.1 §4.3.1.1)
+    if (vid->altCount > 0 && vid->vsEpType == EP_ISOCHRONOUS)
+    {
+        uint32_t needMps = probe.dwMaxPayloadTransferSize;
+        int bestAlt = -1;
+        int largestAlt = 0;
+        for (int a = 0; a < vid->altCount; a++)
+        {
+            if (vid->alts[a].mps > vid->alts[largestAlt].mps)
+                largestAlt = a;
+            if (needMps > 0 && vid->alts[a].mps >= needMps)
+            {
+                if (bestAlt < 0 || vid->alts[a].mps < vid->alts[bestAlt].mps)
+                    bestAlt = a;
+            }
+        }
+        int chosen = (bestAlt >= 0) ? bestAlt : largestAlt;
+        vid->vsAltSetting = vid->alts[chosen].altSetting;
+        vid->vsEpAddr     = vid->alts[chosen].epAddr;
+        vid->vsEpType     = vid->alts[chosen].epType;
+        vid->vsEpMps      = vid->alts[chosen].mps;
+        vid->vsEpRawMps   = vid->alts[chosen].rawMps;
+        vid->vsEpInterval = vid->alts[chosen].interval;
+        vid->vsEndpoint   = video_find_in_endpoint(vid->device, vid->vsEpAddr & 0x0F);
+    }
+
+    // Activate streaming alternate setting (for Isochronous endpoints) & sync xHCI Endpoint Context!
+    if (vid->vsEndpoint && vid->vsEpRawMps != 0)
+    {
+        vid->vsEndpoint->mps      = vid->vsEpRawMps;
+        vid->vsEndpoint->interval = vid->vsEpInterval ? vid->vsEpInterval : 1;
+    }
     if (vid->vsAltSetting > 0)
         usb_setInterface(vid->device, vid->vsAltSetting, vid->vsInterfaceNum);
+    if (vid->vsEndpoint && vid->device && vid->device->port && vid->device->port->type == &USB_XHCI)
+        xhci_reconfigureEndpoint(vid->device, vid->vsEndpoint);
+
+    {
+        int fw = (vid->frameCount > 0) ? vid->frames[vid->selectedFrame].width : 0;
+        int fh = (vid->frameCount > 0) ? vid->frames[vid->selectedFrame].height : 0;
+        int fm = (vid->frameCount > 0) ? (int)vid->frames[vid->selectedFrame].pixelFormat : 0;
+        DebugLog_Write("UVC", "STREAM_START alt=%u/%d ep=0x%X rawMps=0x%X mps=%u need=%u maxFrame=%u fmt=%d %dx%d",
+                       (DWORD)vid->vsAltSetting, vid->altCount, (DWORD)vid->vsEpAddr,
+                       (DWORD)vid->vsEpRawMps, (DWORD)vid->vsEpMps,
+                       probe.dwMaxPayloadTransferSize, probe.dwMaxVideoFrameSize, fm, fw, fh);
+    }
 
     // Allocate raw capture buffer
     uint32_t bufSz = probe.dwMaxVideoFrameSize;
     if (bufSz == 0 && vid->frameCount > 0)
         bufSz = vid->frames[vid->selectedFrame].maxFrameBytes;
     if (bufSz == 0)
-        bufSz = 320 * 240 * 2;
-    if (bufSz > 1024 * 1024)
-        bufSz = 1024 * 1024;
+        bufSz = 640 * 480 * 2;
+    if (bufSz > 2 * 1024 * 1024)
+        bufSz = 2 * 1024 * 1024;
 
     if (!vid->rawFrameBuf || vid->rawFrameBufSize < bufSz)
     {
@@ -425,6 +510,138 @@ void USB_Video_ConvertYUY2ToRGB32(const uint8_t* yuy2, DWORD* rgb32, int width, 
     }
 }
 
+// Standard JPEG Annex K Huffman Table (420 bytes) required for UVC MJPEG streams that omit DHT
+static const uint8_t gs_mjpegStdDHT[420] = {
+    0xFF, 0xC4, 0x01, 0xA2,
+    0x00, 0x00, 0x01, 0x05, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B,
+    0x01, 0x00, 0x03, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B,
+    0x10, 0x00, 0x02, 0x01, 0x03, 0x03, 0x02, 0x04, 0x03, 0x05, 0x05, 0x04, 0x04, 0x00, 0x00, 0x01, 0x7D,
+    0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07,
+    0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xA1, 0x08, 0x23, 0x42, 0xB1, 0xC1, 0x15, 0x52, 0xD1, 0xF0,
+    0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0A, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x25, 0x26, 0x27, 0x28,
+    0x29, 0x2A, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
+    0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
+    0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89,
+    0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7,
+    0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4, 0xC5,
+    0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xE1, 0xE2,
+    0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8,
+    0xF9, 0xFA,
+    0x11, 0x00, 0x02, 0x01, 0x02, 0x04, 0x04, 0x03, 0x04, 0x07, 0x05, 0x04, 0x04, 0x00, 0x01, 0x02, 0x77,
+    0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71,
+    0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xA1, 0xB1, 0xC1, 0x09, 0x23, 0x33, 0x52, 0xF0,
+    0x15, 0x62, 0x72, 0xD1, 0x0A, 0x16, 0x24, 0x34, 0xE1, 0x25, 0xF1, 0x17, 0x18, 0x19, 0x1A, 0x26,
+    0x27, 0x28, 0x29, 0x2A, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
+    0x49, 0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
+    0x69, 0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
+    0x88, 0x89, 0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5,
+    0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3,
+    0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA,
+    0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8,
+    0xF9, 0xFA
+};
+
+static void scale_rgb32_fit(const DWORD* src, int sw, int sh, DWORD* dst, int maxW, int maxH, int* outW, int* outH)
+{
+    int dw = sw, dh = sh;
+    if (dw > maxW) { dh = (dh * maxW) / dw; dw = maxW; }
+    if (dh > maxH) { dw = (dw * maxH) / dh; dh = maxH; }
+    if (dw < 1) dw = 1;
+    if (dh < 1) dh = 1;
+
+    for (int y = 0; y < dh; y++)
+    {
+        int sy = (y * sh) / dh;
+        const DWORD* sr = src + sy * sw;
+        DWORD* dr = dst + y * dw;
+        for (int x = 0; x < dw; x++)
+            dr[x] = sr[(x * sw) / dw];
+    }
+    if (outW) *outW = dw;
+    if (outH) *outH = dh;
+}
+
+static BOOL decode_mjpeg_frame(const uint8_t* data, uint32_t len, DWORD* outRGB32, int maxW, int maxH, int* outW, int* outH)
+{
+    if (!data || len < 16) return FALSE;
+    // Locate SOI (0xFF 0xD8)
+    uint32_t soi = 0;
+    while (soi + 1 < len && !(data[soi] == 0xFF && data[soi + 1] == 0xD8)) soi++;
+    if (soi + 16 >= len) return FALSE;
+    data += soi;
+    len -= soi;
+
+    // Scan JPEG markers to check for DHT (0xFF 0xC4) and locate SOS (0xFF 0xDA)
+    BOOL hasDHT = FALSE;
+    uint32_t sosPos = 0;
+    uint32_t p = 2;
+    while (p + 3 < len)
+    {
+        if (data[p] != 0xFF) { p++; continue; }
+        while (p < len && data[p] == 0xFF) p++;
+        if (p >= len) break;
+        uint8_t marker = data[p++];
+        if (marker == 0xD9) break; // EOI
+        if (marker == 0x00 || (marker >= 0xD0 && marker <= 0xD8)) continue;
+        if (marker == 0xC4) hasDHT = TRUE;
+        if (marker == 0xDA) { sosPos = p - 2; break; }
+        if (p + 2 > len) break;
+        uint16_t segLen = ((uint16_t)data[p] << 8) | data[p + 1];
+        if (segLen < 2) break;
+        p += segLen;
+    }
+
+    const uint8_t* jpgData = data;
+    uint32_t jpgLen = len;
+    uint8_t* patched = 0;
+    if (!hasDHT && sosPos > 2 && sosPos < len)
+    {
+        jpgLen = len + sizeof(gs_mjpegStdDHT);
+        patched = (uint8_t*)AllocateMemory(jpgLen);
+        if (patched)
+        {
+            MemCpy(patched, data, sosPos);
+            MemCpy(patched + sosPos, gs_mjpegStdDHT, sizeof(gs_mjpegStdDHT));
+            MemCpy(patched + sosPos + sizeof(gs_mjpegStdDHT), data + sosPos, len - sosPos);
+            jpgData = patched;
+        }
+    }
+
+    BOOL decoded = FALSE;
+    JPEG* jpg = (JPEG*)AllocateMemory(sizeof(JPEG));
+    if (jpg)
+    {
+        MemSet(jpg, 0, sizeof(JPEG));
+        if (JPEGInit(jpg, (BYTE*)jpgData, jpgLen) && jpg->width > 0 && jpg->height > 0 &&
+            jpg->width <= 1920 && jpg->height <= 1080)
+        {
+            if (jpg->width <= maxW && jpg->height <= maxH)
+            {
+                JPEGDecode(jpg, (COLOR*)outRGB32);
+                if (outW) *outW = jpg->width;
+                if (outH) *outH = jpg->height;
+                decoded = TRUE;
+            }
+            else
+            {
+                DWORD* tmp = (DWORD*)AllocateMemory((QWORD)jpg->width * (QWORD)jpg->height * sizeof(DWORD));
+                if (tmp)
+                {
+                    JPEGDecode(jpg, (COLOR*)tmp);
+                    scale_rgb32_fit(tmp, jpg->width, jpg->height, outRGB32, maxW, maxH, outW, outH);
+                    FreeMemory(tmp);
+                    decoded = TRUE;
+                }
+            }
+        }
+        FreeMemory(jpg);
+    }
+    if (patched) FreeMemory(patched);
+    return decoded;
+}
+
 BOOL USB_Video_CaptureFrame(int devIndex, DWORD* outRGB32, int maxW, int maxH, int* outW, int* outH)
 {
     video_ensure_init();
@@ -437,64 +654,217 @@ BOOL USB_Video_CaptureFrame(int devIndex, DWORD* outRGB32, int maxW, int maxH, i
     if (!vid->streaming && !USB_Video_StartStream(devIndex))
         return FALSE;
 
-    int w = (vid->frameCount > 0) ? vid->frames[vid->selectedFrame].width  : 320;
-    int h = (vid->frameCount > 0) ? vid->frames[vid->selectedFrame].height : 240;
-    if (w > maxW) w = maxW;
-    if (h > maxH) h = maxH;
+    int srcW = (vid->frameCount > 0) ? vid->frames[vid->selectedFrame].width  : 320;
+    int srcH = (vid->frameCount > 0) ? vid->frames[vid->selectedFrame].height : 240;
+    uvc_pixel_format_t pixFmt = (vid->frameCount > 0) ? vid->frames[vid->selectedFrame].pixelFormat : UVC_FMT_YUY2;
 
-    uint32_t pktSize = vid->vsEpMps ? vid->vsEpMps : 512;
+    // Match Isoch TRB transfer size strictly to negotiated endpoint ESIT payload (xHCI 4.11.2.3)
+    uint32_t pktSize = vid->vsEpMps ? vid->vsEpMps : 1024;
+    if (vid->vsEpType == EP_BULK && pktSize < 4096)
+        pktSize = 4096;
     uint8_t* pktBuf = (uint8_t*)AllocateMemory(pktSize);
     if (!pktBuf)
         return FALSE;
 
     uint32_t dstPos = 0;
+    uint32_t nonEmptyPkts = 0;
+    uint32_t totalPkts = 0;
+    uint32_t failPkts = 0;
     BOOL gotEof = FALSE;
-    int maxPackets = 256;
-    int p;
-    for (p = 0; p < maxPackets && dstPos < vid->rawFrameBufSize && !gotEof; p++)
+    BOOL synced = FALSE;
+    int  lastFid = -1;
+    int  activeFid = -1;
+    int  consecFail = 0;
+    QWORD startTick = GetTickCount();
+
+    uint32_t expectedBytes = (pixFmt == UVC_FMT_YUY2) ? (uint32_t)(srcW * srcH * 2) : vid->rawFrameBufSize;
+    if (expectedBytes > vid->rawFrameBufSize) expectedBytes = vid->rawFrameBufSize;
+
+    for (int p = 0; p < 1600 && !gotEof; p++)
     {
-        MemSet(pktBuf, 0, pktSize);
+        if ((GetTickCount() - startTick) >= 450ULL)
+            break;
+
+        uint32_t actualLen = 0;
+        BOOL ok = FALSE;
         if (vid->vsEpType == EP_ISOCHRONOUS)
         {
-            usb_IsochronousInTransfer(vid->device, vid->vsEndpoint, pktSize, pktBuf, 1, 1);
+            ok = usb_IsochronousInTransferEx(vid->device, vid->vsEndpoint, pktSize, pktBuf, 1, 1, &actualLen);
+            if (!ok)
+            {
+                failPkts++;
+                if (++consecFail >= 8)
+                    break;
+                continue;
+            }
+            consecFail = 0;
         }
         else
         {
             usb_transfer_t xfer;
+            MemSet(&xfer, 0, sizeof(xfer));
             usb_constructTransfer(vid->device, &xfer, USB_BULK, vid->vsEndpoint);
             usb_inTransaction(&xfer, false, pktBuf, pktSize);
             usb_scheduleTransfer(&xfer);
             usb_waitForTransfer(&xfer);
+            ok = xfer.success;
+            actualLen = xfer.actualLength;
             usb_destructTransfer(&xfer);
-            if (!xfer.success)
-                break;
+            if (!ok) { failPkts++; break; }
+        }
+        totalPkts++;
+
+        if (actualLen < 2)
+            continue;
+
+        uint8_t hdrLen  = pktBuf[0];
+        uint8_t hdrInfo = pktBuf[1];
+        if (hdrLen < 2 || hdrLen > actualLen || (hdrInfo & UVC_STREAM_ERR))
+            continue;
+
+        int fid = hdrInfo & UVC_STREAM_FID;
+        BOOL isEof = (hdrInfo & UVC_STREAM_EOF) ? TRUE : FALSE;
+        uint32_t payloadLen = actualLen - hdrLen;
+
+        // Frame boundary synchronization: wait for EOF or FID flip (or MJPEG SOI 0xFF 0xD8)
+        if (!synced)
+        {
+            if (pixFmt == UVC_FMT_MJPEG && payloadLen >= 2 &&
+                pktBuf[hdrLen] == 0xFF && pktBuf[hdrLen + 1] == 0xD8)
+            {
+                synced = TRUE;
+                activeFid = fid;
+            }
+            else if (lastFid >= 0 && fid != lastFid)
+            {
+                synced = TRUE;
+                activeFid = fid;
+            }
+            else if (isEof)
+            {
+                lastFid = fid;
+                synced = TRUE;
+                activeFid = -1; // next packet starts new frame
+                continue;
+            }
+            else if (p >= 220 && payloadLen > 0)
+            {
+                // Fallback if camera doesn't toggle FID
+                synced = TRUE;
+                activeFid = fid;
+            }
+            else
+            {
+                lastFid = fid;
+                continue;
+            }
         }
 
-        uint8_t hdrLen = pktBuf[0];
-        uint8_t hdrInfo = (pktSize >= 2) ? pktBuf[1] : 0;
-        if (hdrLen >= 2 && hdrLen < pktSize && !(hdrInfo & UVC_STREAM_ERR))
+        if (activeFid < 0 && payloadLen > 0)
+            activeFid = fid;
+        else if (activeFid >= 0 && fid != activeFid && dstPos > 0)
         {
-            uint32_t payloadLen = pktSize - hdrLen;
-            if (dstPos + payloadLen > vid->rawFrameBufSize)
-                payloadLen = vid->rawFrameBufSize - dstPos;
-            MemCpy(vid->rawFrameBuf + dstPos, pktBuf + hdrLen, payloadLen);
-            dstPos += payloadLen;
-            if (hdrInfo & UVC_STREAM_EOF)
-                gotEof = TRUE;
+            // Next frame started before EOF flag was seen
+            gotEof = TRUE;
+            break;
         }
+
+        if (payloadLen > 0)
+        {
+            nonEmptyPkts++;
+            uint32_t copyLen = payloadLen;
+            if (dstPos + copyLen > vid->rawFrameBufSize)
+                copyLen = vid->rawFrameBufSize - dstPos;
+            if (copyLen > 0)
+            {
+                MemCpy(vid->rawFrameBuf + dstPos, pktBuf + hdrLen, copyLen);
+                dstPos += copyLen;
+            }
+        }
+
+        if (isEof && dstPos > 0)
+            gotEof = TRUE;
+        if (pixFmt == UVC_FMT_YUY2 && dstPos >= expectedBytes)
+            gotEof = TRUE;
     }
 
     FreeMemory(pktBuf);
 
+    vid->lastPkts      = totalPkts;
+    vid->lastNonEmpty  = nonEmptyPkts;
+    vid->lastBytes     = dstPos;
+    vid->lastFailCount = failPkts;
+
+    BOOL okDecode = FALSE;
+    int finalW = srcW, finalH = srcH;
     if (dstPos > 0)
     {
-        USB_Video_ConvertYUY2ToRGB32(vid->rawFrameBuf, outRGB32, w, h);
+        if (pixFmt == UVC_FMT_MJPEG)
+        {
+            okDecode = decode_mjpeg_frame(vid->rawFrameBuf, dstPos, outRGB32, maxW, maxH, &finalW, &finalH);
+        }
+        else
+        {
+            if (srcW <= maxW && srcH <= maxH)
+            {
+                USB_Video_ConvertYUY2ToRGB32(vid->rawFrameBuf, outRGB32, srcW, srcH);
+                finalW = srcW; finalH = srcH;
+                okDecode = TRUE;
+            }
+            else
+            {
+                DWORD* tmp = (DWORD*)AllocateMemory((QWORD)srcW * (QWORD)srcH * sizeof(DWORD));
+                if (tmp)
+                {
+                    USB_Video_ConvertYUY2ToRGB32(vid->rawFrameBuf, tmp, srcW, srcH);
+                    scale_rgb32_fit(tmp, srcW, srcH, outRGB32, maxW, maxH, &finalW, &finalH);
+                    FreeMemory(tmp);
+                    okDecode = TRUE;
+                }
+            }
+        }
+    }
+
+    if (!vid->loggedFirstCapture)
+    {
+        vid->loggedFirstCapture = TRUE;
+        DebugLog_Write("UVC", "FIRST_CAP pkts=%u data=%u fail=%u bytes=%u eof=%d fmt=%d ok=%d %dx%d hdr=%02X%02X",
+                       totalPkts, nonEmptyPkts, failPkts, dstPos, gotEof ? 1 : 0, (int)pixFmt,
+                       okDecode ? 1 : 0, finalW, finalH,
+                       (dstPos >= 1) ? vid->rawFrameBuf[0] : 0,
+                       (dstPos >= 2) ? vid->rawFrameBuf[1] : 0);
+    }
+
+    if (okDecode)
+    {
         vid->framesCaptured++;
-        if (outW) *outW = w;
-        if (outH) *outH = h;
+        if (outW) *outW = finalW;
+        if (outH) *outH = finalH;
         return TRUE;
     }
     return FALSE;
+}
+
+void USB_Video_GetDebugStatus(int devIndex, char* outBuf, int cap)
+{
+    if (!outBuf || cap <= 0) return;
+    outBuf[0] = '\0';
+    video_ensure_init();
+    if (devIndex < 0 || devIndex >= USB_VIDEO_MAX_DEVICES || !gs_videoDevices[devIndex].active)
+        return;
+    usb_video_device_t* v = &gs_videoDevices[devIndex];
+    const char* fn = "RAW";
+    int fw = 0, fh = 0;
+    if (v->frameCount > 0)
+    {
+        uvc_frame_desc_t* fr = &v->frames[v->selectedFrame];
+        fn = (fr->pixelFormat == UVC_FMT_YUY2) ? "YUY2" :
+             (fr->pixelFormat == UVC_FMT_NV12) ? "NV12" : "MJPEG";
+        fw = fr->width; fh = fr->height;
+    }
+    SPrintf(outBuf, "UVC %s %dx%d alt=%u mps=%u | pkts=%u/%u B=%u fail=%u ok=%u",
+            fn, fw, fh, (DWORD)v->vsAltSetting, (DWORD)v->vsEpMps,
+            v->lastNonEmpty, v->lastPkts, v->lastBytes, v->lastFailCount, v->framesCaptured);
 }
 
 void USB_Video_PrintInfo(void)

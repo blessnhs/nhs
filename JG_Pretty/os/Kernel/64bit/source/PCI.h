@@ -125,5 +125,6 @@ bool     pci_getExtendedCapability(pciDev_t* dev, uint8_t id, uint8_t* value);
 bool     pci_trySetMSIVector(pciDev_t* dev, IRQ_NUM_t irq);
 void     pci_switchToMSI(pciDev_t* dev);
 void*    pci_aquireMemoryForMMIO(pciBar_t* bar); // Calls paging_allocMMIO() with correct alignment and size, allocating the entire BAR
+void     pci_mapMMIO(uintptr_t physBase, size_t byteSize);
 pciDev_t *pcidev_find (unsigned short vendor, unsigned short device);
 #endif
