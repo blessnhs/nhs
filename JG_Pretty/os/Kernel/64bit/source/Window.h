@@ -117,6 +117,7 @@
 #define EVENT_WINDOWMANAGER_UPDATESCREENBYID            15
 #define EVENT_WINDOWMANAGER_UPDATESCREENBYWINDOWAREA    16
 #define EVENT_WINDOWMANAGER_UPDATESCREENBYSCREENAREA    17
+#define EVENT_MOUSE_WHEEL                               18
 
 // 화면에 업데이트할 때 이전에 업데이트한 영역을 저장해둘 개수
 #define WINDOW_OVERLAPPEDAREALOGMAXCOUNT                20
@@ -135,6 +136,7 @@ typedef struct kMouseEventStruct
     // 마우스 X,Y좌표와 버튼의 상태
     POINT stPoint;
     BYTE bButtonStatus;
+    int iWheelDelta;
 } MOUSEEVENT;
 
 // 키 이벤트 자료구조
@@ -268,6 +270,16 @@ typedef struct kWindowManagerStruct
     DWORD dwPixelsPerScanLine;
     DWORD dwPixelFormat;
 
+    // 물리 UEFI GOP 디스플레이 원본 정보 및 런타임 해상도 스케일링 상태
+    QWORD  qwPhysVideoMemoryAddress;
+    DWORD  dwPhysBitsPerPixel;
+    DWORD  dwPhysPixelsPerScanLine;
+    DWORD  dwPhysPixelFormat;
+    int    iPhysWidth;
+    int    iPhysHeight;
+    BOOL   bScaledDisplay;
+    DWORD* pdwLogicalFB;
+
     // 배경 윈도우의 ID
     QWORD qwBackgoundWindowID;
     
@@ -340,6 +352,8 @@ void InitializeGUISystem( void );
 WINDOWMANAGER* GetWindowManager( void );
 QWORD GetBackgroundWindowID( void );
 void GetScreenArea( RECT* pstScreenArea );
+void GetPhysicalDisplayResolution( int* piWidth, int* piHeight );
+BOOL SetDisplayResolution( int iWidth, int iHeight );
 QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
         const char* pcTitle );
 BOOL DeleteWindow( QWORD qwWindowID );

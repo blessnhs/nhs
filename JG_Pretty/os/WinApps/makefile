@@ -10,7 +10,7 @@ CFLAGS32 = -target i386-unknown-windows -ffreestanding -fno-stack-protector \
 
 .PHONY: all clean
 
-all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe retro32.exe videoplayer.exe webbrowser.exe
+all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe retro32.exe videoplayer.exe webbrowser.exe devmgr.exe display.exe explorer.exe wifimgr.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -47,7 +47,17 @@ retro32.exe: retro32.obj kernel32_32.lib user32_32.lib ddraw_32.lib dsound_32.li
 
 VIDEO_CODEC_SOURCES = $(wildcard VideoCodecs/*.c VideoCodecs/h264bsd/*.c VideoCodecs/helix/*.c)
 VIDEO_CODEC_OBJECTS = $(VIDEO_CODEC_SOURCES:.c=.obj)
-VIDEO_FLAGS = -IVideoCodecs/compat -DUSE_DEFAULT_STDLIB -DJG_VIDEO_X64 -fno-builtin -ffunction-sections -fdata-sections
+BROWSER_HELIX_SOURCES = $(wildcard VideoCodecs/helix/*.c)
+BROWSER_HELIX_OBJECTS = $(BROWSER_HELIX_SOURCES:.c=.obj)
+EDGE264_OBJ = VideoCodecs/edge264/edge264.obj
+EDGE264_FLAGS = -std=gnu11 -O2 -msse2 -flax-vector-conversions -Wno-override-init -Wno-unused-function \
+                -IVideoCodecs/edge264/compat -IVideoCodecs/edge264 \
+                -DCOMMIT_ID='"jgos"' -DTARGET_TRIPLE='"x86_64-win"' -DTARGET_CPU='"x86-64"' \
+                -DVARIANTS='""' -DCFLAGS='""'
+VIDEO_FLAGS = -IVideoCodecs/compat -IVideoCodecs/edge264/compat -DUSE_DEFAULT_STDLIB -DJG_VIDEO_X64 -fno-builtin -ffunction-sections -fdata-sections
+
+$(EDGE264_OBJ): VideoCodecs/edge264/src/edge264.c VideoCodecs/edge264/edge264.h
+	$(CLANG) -target x86_64-unknown-windows -ffreestanding -fno-stack-protector -fno-stack-check -mno-stack-arg-probe -mno-red-zone -fno-builtin $(EDGE264_FLAGS) -c -o $@ $<
 
 $(VIDEO_CODEC_OBJECTS): %.obj: %.c
 	$(CLANG) $(CFLAGS) $(VIDEO_FLAGS) -c -o $@ $<
@@ -61,8 +71,35 @@ videoplayer.exe: videoplayer.obj $(VIDEO_CODEC_OBJECTS) kernel32.lib user32.lib 
 ws2_32.lib: ws2_32.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
 
-webbrowser.exe: webbrowser.obj tls_client.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib msvcrt.lib
-	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ webbrowser.obj tls_client.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib msvcrt.lib
+web_video.obj: web_video.c web_video.h
+	$(CLANG) $(CFLAGS) -O2 -msse2 $(VIDEO_FLAGS) -c -o $@ $<
+
+js_engine.obj: js_engine.c js_engine.h
+	$(CLANG) $(CFLAGS) -c -o $@ $<
+
+web_auth.obj: web_auth.c web_auth.h
+	$(CLANG) $(CFLAGS) -c -o $@ $<
+
+webbrowser.exe: webbrowser.obj tls_client.obj img_decode.obj js_engine.obj web_video.obj web_auth.obj $(EDGE264_OBJ) $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib winmm.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+devmgr.exe: devmgr.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ devmgr.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+
+display.exe: display.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ display.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+
+explorer.exe: explorer.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ explorer.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+
+wifimgr.exe: wifimgr.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ wifimgr.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+
+Drivers/%.obj: Drivers/%.c
+	$(CLANG) $(CFLAGS) -c -o $@ $<
+
+Drivers/%.sys: Drivers/%.obj
+	$(LLD_LINK) /subsystem:native /driver /nodefaultlib /entry:DriverEntry /out:$@ $<
 
 clean:
 	rm -f *.obj *.lib *.exp *.exe $(VIDEO_CODEC_OBJECTS)

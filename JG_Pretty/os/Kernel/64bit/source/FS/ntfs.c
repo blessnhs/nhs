@@ -195,20 +195,55 @@ static void ntfs_utf16_to_ascii(const WORD* src, int len, char* dst, int dstMax)
     for (i = 0; i < len && out < dstMax - 1; i++)
     {
         WORD ch = src[i];
-        dst[out++] = (ch < 0x80) ? (char)ch : '?';
+        if (ch < 0x80)
+        {
+            dst[out++] = (char)ch;
+        }
+        else if (ch < 0x800)
+        {
+            if (out + 2 >= dstMax) break;
+            dst[out++] = (char)(0xC0 | (ch >> 6));
+            dst[out++] = (char)(0x80 | (ch & 0x3F));
+        }
+        else
+        {
+            if (out + 3 >= dstMax) break;
+            dst[out++] = (char)(0xE0 | (ch >> 12));
+            dst[out++] = (char)(0x80 | ((ch >> 6) & 0x3F));
+            dst[out++] = (char)(0x80 | (ch & 0x3F));
+        }
     }
     dst[out] = '\0';
 }
 
 static int ntfs_ascii_to_utf16(const char* src, WORD* dst, int maxChars)
 {
-    int i = 0;
-    while (src[i] && i < maxChars)
+    int i = 0, out = 0;
+    while (src[i] && out < maxChars)
     {
-        dst[i] = (WORD)(BYTE)src[i];
-        i++;
+        BYTE c = (BYTE)src[i];
+        if (c < 0x80)
+        {
+            dst[out++] = (WORD)c;
+            i++;
+        }
+        else if ((c & 0xE0) == 0xC0 && src[i + 1])
+        {
+            dst[out++] = (WORD)(((c & 0x1F) << 6) | ((BYTE)src[i + 1] & 0x3F));
+            i += 2;
+        }
+        else if ((c & 0xF0) == 0xE0 && src[i + 1] && src[i + 2])
+        {
+            dst[out++] = (WORD)(((c & 0x0F) << 12) | (((BYTE)src[i + 1] & 0x3F) << 6) | ((BYTE)src[i + 2] & 0x3F));
+            i += 3;
+        }
+        else
+        {
+            dst[out++] = (WORD)'?';
+            i++;
+        }
     }
-    return i;
+    return out;
 }
 
 static int ntfs_stricmp(const char* a, const char* b)
@@ -428,9 +463,36 @@ static BOOL ntfs_read_runs(NTFS_VOLUME* vol, const NTFS_RUN* runs, int runCount,
         QWORD offInRun = targetOff - curVcnByte;
         QWORD clIdx = offInRun / vol->clusterSize;
         DWORD offInCl = (DWORD)(offInRun % vol->clusterSize);
+        DWORD maxBatchCl = 65536U / vol->clusterSize;
+        if (maxBatchCl < 1) maxBatchCl = 1;
 
         while (clIdx < runs[r].length && remaining > 0)
         {
+            // Fast path: batch-read contiguous full clusters directly into dst (up to 64KB = 128 sectors)
+            if (offInCl == 0 && remaining >= vol->clusterSize)
+            {
+                QWORD remRunCl = runs[r].length - clIdx;
+                QWORD remFullCl = remaining / vol->clusterSize;
+                DWORD batchCl = (DWORD)((remRunCl < remFullCl) ? remRunCl : remFullCl);
+                if (batchCl > maxBatchCl) batchCl = maxBatchCl;
+                QWORD batchBytes = (QWORD)batchCl * vol->clusterSize;
+
+                if (runs[r].lcn == 0)
+                {
+                    MemSet(out, 0, (size_t)batchBytes);
+                }
+                else if (!ntfs_read_clusters(vol, runs[r].lcn + clIdx, batchCl, out))
+                {
+                    FreeMemory(clBuf);
+                    return FALSE;
+                }
+                out += batchBytes;
+                targetOff += batchBytes;
+                remaining -= batchBytes;
+                clIdx += batchCl;
+                continue;
+            }
+
             if (runs[r].lcn == 0)
             {
                 MemSet(clBuf, 0, vol->clusterSize);
@@ -481,9 +543,32 @@ static BOOL ntfs_write_runs(NTFS_VOLUME* vol, const NTFS_RUN* runs, int runCount
         QWORD offInRun = targetOff - curVcnByte;
         QWORD clIdx = offInRun / vol->clusterSize;
         DWORD offInCl = (DWORD)(offInRun % vol->clusterSize);
+        DWORD maxBatchCl = 65536U / vol->clusterSize;
+        if (maxBatchCl < 1) maxBatchCl = 1;
 
         while (clIdx < runs[r].length && remaining > 0)
         {
+            // Fast path: batch-write contiguous full clusters (up to 64KB = 128 sectors)
+            if (offInCl == 0 && remaining >= vol->clusterSize)
+            {
+                QWORD remRunCl = runs[r].length - clIdx;
+                QWORD remFullCl = remaining / vol->clusterSize;
+                DWORD batchCl = (DWORD)((remRunCl < remFullCl) ? remRunCl : remFullCl);
+                if (batchCl > maxBatchCl) batchCl = maxBatchCl;
+                QWORD batchBytes = (QWORD)batchCl * vol->clusterSize;
+
+                if (!ntfs_write_clusters(vol, runs[r].lcn + clIdx, batchCl, in))
+                {
+                    FreeMemory(clBuf);
+                    return FALSE;
+                }
+                in += batchBytes;
+                targetOff += batchBytes;
+                remaining -= batchBytes;
+                clIdx += batchCl;
+                continue;
+            }
+
             DWORD avail = vol->clusterSize - offInCl;
             DWORD toCopy = (remaining < avail) ? (DWORD)remaining : avail;
             if (offInCl != 0 || toCopy < vol->clusterSize)

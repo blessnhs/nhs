@@ -39,7 +39,7 @@ image: BootUEFI Kernel64 WinApps
 		       -n 2:83968:325631 -t 2:0700 -c 2:JGOS_NTFS $(ESP_IMG) >/dev/null; \
 		dd if=/dev/zero of=/tmp/jgos_esp.img bs=512 count=81920 status=none; \
 		mkfs.vfat -F 32 -n JGOS_ESP /tmp/jgos_esp.img >/dev/null; \
-		mmd -i /tmp/jgos_esp.img ::/EFI ::/EFI/BOOT ::/EFI/JGOS ::/WinApps; \
+		mmd -i /tmp/jgos_esp.img ::/EFI ::/EFI/BOOT ::/EFI/JGOS ::/WinApps ::/WinApps/Drivers; \
 		mcopy -i /tmp/jgos_esp.img BootUEFI/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI; \
 		mcopy -i /tmp/jgos_esp.img Kernel/64bit/Kernel64.bin ::/EFI/JGOS/Kernel64.bin; \
 		if [ -f WinApps/hello.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/hello.exe ::/WinApps/hello.exe; fi; \
@@ -50,6 +50,16 @@ image: BootUEFI Kernel64 WinApps
 		if [ -f WinApps/starcraft.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/starcraft.exe ::/WinApps/starcraft.exe; fi; \
 		mcopy -i /tmp/jgos_esp.img WinApps/videoplayer.exe ::/WinApps/videoplayer.exe; \
 		if [ -f WinApps/retro32.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/retro32.exe ::/WinApps/retro32.exe; fi; \
+		if [ -f WinApps/explorer.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/explorer.exe ::/WinApps/explorer.exe; fi; \
+		if [ -f WinApps/wifimgr.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/wifimgr.exe ::/WinApps/wifimgr.exe; fi; \
+		if [ -f WinApps/webbrowser.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/webbrowser.exe ::/WinApps/webbrowser.exe; fi; \
+		if [ -f WinApps/devmgr.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/devmgr.exe ::/WinApps/devmgr.exe; fi; \
+		if [ -f WinApps/display.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/display.exe ::/WinApps/display.exe; fi; \
+		if [ -f WinApps/google_oauth.cfg.example ]; then mcopy -i /tmp/jgos_esp.img WinApps/google_oauth.cfg.example ::/WinApps/google_oauth.cfg.example; fi; \
+		if [ -f WinApps/google_oauth.cfg ]; then mcopy -i /tmp/jgos_esp.img WinApps/google_oauth.cfg ::/WinApps/google_oauth.cfg; fi; \
+		if [ -f WinApps/cookies.txt.example ]; then mcopy -i /tmp/jgos_esp.img WinApps/cookies.txt.example ::/WinApps/cookies.txt.example; fi; \
+		if [ -f WinApps/cookies.txt ]; then mcopy -i /tmp/jgos_esp.img WinApps/cookies.txt ::/WinApps/cookies.txt; fi; \
+		for drv in WinApps/Drivers/*.sys WinApps/Drivers/*.inf; do if [ -f "$$drv" ]; then mcopy -i /tmp/jgos_esp.img "$$drv" ::/WinApps/Drivers/; fi; done; \
 		dd if=/tmp/jgos_esp.img of=$(ESP_IMG) bs=512 seek=2048 conv=notrunc status=none; \
 		dd if=/dev/zero of=/tmp/jgos_ntfs.img bs=512 count=241664 status=none; \
 		mkfs.ntfs -F -Q -L JGOS_NTFS /tmp/jgos_ntfs.img >/dev/null 2>&1; \

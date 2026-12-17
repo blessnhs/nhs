@@ -17,6 +17,7 @@
 // Stream Descriptor Register Offsets (relative to stream base)
 #define HDA_SD_CTL          0x00    // 24-bit (bit 0=SRST, bit 1=RUN, bits 23:20=STRM)
 #define HDA_SD_STS          0x03    // 8-bit Status
+#define HDA_SD_LPIB         0x04    // 32-bit Link Position in Buffer (hardware DMA read byte offset)
 #define HDA_SD_CBL          0x08    // 32-bit Cyclic Buffer Length
 #define HDA_SD_LVI          0x0C    // 16-bit Last Valid Index
 #define HDA_SD_FMT          0x12    // 16-bit Stream Format
@@ -37,8 +38,10 @@
 #define HDA_PARAM_FUNC_GROUP_TYPE   0x05
 #define HDA_PARAM_AUDIO_WIDGET_CAP  0x09
 
-#define HDA_BDL_COUNT       4
-#define HDA_BUF_BYTES       4096    // 1024 stereo 16-bit frames = ~21.3ms @ 48kHz
+#define HDA_BDL_COUNT       16
+#define HDA_BUF_BYTES       16384   // 16 * 16KB = 256KB contiguous ring (~1.365s @ 48kHz stereo 16-bit)
+#define HDA_RING_BYTES      (HDA_BDL_COUNT * HDA_BUF_BYTES)
+#define HDA_RING_FRAMES     (HDA_RING_BYTES / 4)
 #define HDA_STREAM_TAG      1
 #define HDA_FMT_48K_16_ST   0x0011  // 48kHz, 16-bit, 2 channels
 
@@ -57,8 +60,10 @@ static int            gs_hdaCodecAddr = -1;
 static int            gs_hdaDacNid = -1;
 static int            gs_hdaPinNid = -1;
 static HDA_BDL_ENTRY* gs_hdaBDL = NULL;
-static BYTE*          gs_hdaBufs[HDA_BDL_COUNT];
-static int            gs_hdaNextBuf = 0;
+static BYTE*          gs_hdaRing = NULL;
+static DWORD          gs_hdaWritePos = 0;   // Byte offset in [0 .. HDA_RING_BYTES-4]
+static DWORD          gs_hdaLastLpib = 0;   // Last observed hardware LPIB
+static BOOL           gs_hdaStreaming = FALSE;
 static DWORD          gs_hdaFramesPlayed = 0;
 static MUTEX          gs_hdaMutex;
 static char           gs_hdaInfo[64] = "Not detected";
@@ -247,24 +252,29 @@ void HDA_InstallDevice(pciDev_t* pciDev)
     if (gs_hdaCodecAddr < 0)
         return;
 
-    // Allocate 128-byte aligned BDL + 4 * 4KB PCM buffers
+    // Allocate 128-byte aligned BDL + contiguous 256KB DMA ring buffer (16 * 16KB)
     void* rawBDL = AllocateMemory(256 + sizeof(HDA_BDL_ENTRY) * HDA_BDL_COUNT);
     if (!rawBDL)
         return;
     gs_hdaBDL = (HDA_BDL_ENTRY*)(((QWORD)rawBDL + 127ULL) & ~127ULL);
     MemSet(gs_hdaBDL, 0, sizeof(HDA_BDL_ENTRY) * HDA_BDL_COUNT);
 
+    void* rawRing = AllocateMemory(HDA_RING_BYTES + 256);
+    if (!rawRing)
+        return;
+    gs_hdaRing = (BYTE*)(((QWORD)rawRing + 127ULL) & ~127ULL);
+    MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+
     int i;
     for (i = 0; i < HDA_BDL_COUNT; i++)
     {
-        void* rawB = AllocateMemory(HDA_BUF_BYTES + 128);
-        if (!rawB) return;
-        gs_hdaBufs[i] = (BYTE*)(((QWORD)rawB + 127ULL) & ~127ULL);
-        MemSet(gs_hdaBufs[i], 0, HDA_BUF_BYTES);
-        gs_hdaBDL[i].addr = (QWORD)gs_hdaBufs[i];
+        gs_hdaBDL[i].addr = (QWORD)(gs_hdaRing + (QWORD)i * HDA_BUF_BYTES);
         gs_hdaBDL[i].len  = HDA_BUF_BYTES;
         gs_hdaBDL[i].ioc  = 0;
     }
+    gs_hdaWritePos = 0;
+    gs_hdaLastLpib = 0;
+    gs_hdaStreaming = FALSE;
 
     // Reset Output Stream Descriptor
     DWORD sd = gs_hdaOutStreamOff;
@@ -304,9 +314,44 @@ DWORD HDA_GetFramesPlayed(void)
     return gs_hdaFramesPlayed;
 }
 
+static void hda_zero_ring_span(DWORD startByte, DWORD countBytes)
+{
+    if (!gs_hdaRing || countBytes == 0) return;
+    if (countBytes >= HDA_RING_BYTES)
+    {
+        MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+        return;
+    }
+    startByte %= HDA_RING_BYTES;
+    DWORD first = HDA_RING_BYTES - startByte;
+    if (first >= countBytes)
+    {
+        MemSet(gs_hdaRing + startByte, 0, countBytes);
+    }
+    else
+    {
+        MemSet(gs_hdaRing + startByte, 0, first);
+        MemSet(gs_hdaRing, 0, countBytes - first);
+    }
+}
+
+void HDA_Stop(void)
+{
+    if (!gs_hdaReady || !gs_hdaRing) return;
+    Lock(&gs_hdaMutex);
+    MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+    __asm__ __volatile__("sfence" ::: "memory");
+    DWORD sd = gs_hdaOutStreamOff;
+    DWORD lpib = (hda_rd32(sd + HDA_SD_LPIB) % HDA_RING_BYTES) & ~3U;
+    gs_hdaLastLpib = lpib;
+    gs_hdaWritePos = (lpib + 7680U) % HDA_RING_BYTES;
+    gs_hdaStreaming = FALSE;
+    Unlock(&gs_hdaMutex);
+}
+
 BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD channels, WORD bitsPerSample)
 {
-    if (!gs_hdaReady || !pcmData || byteLen == 0)
+    if (!gs_hdaReady || !gs_hdaRing || !pcmData || byteLen == 0)
         return FALSE;
     if (sampleRate == 0) sampleRate = 48000;
     if (channels == 0) channels = 2;
@@ -317,63 +362,103 @@ BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD chan
     DWORD inFrames = byteLen / bytesPerInFrame;
     if (inFrames == 0) return FALSE;
 
-    // Resample to 48kHz 16-bit stereo into our cyclic BDL buffers (cap single burst to 250ms)
-    DWORD outFrames = (DWORD)(((QWORD)inFrames * 48000ULL) / sampleRate);
-    if (outFrames > 12000) outFrames = 12000;
+    // Resample to 48kHz 16-bit stereo continuously into the 256KB DMA ring (cap single write to 500ms)
+    DWORD outFrames = (DWORD)(((QWORD)inFrames * 48000ULL + (sampleRate / 2U)) / sampleRate);
+    if (outFrames > 24000) outFrames = 24000;
     if (outFrames == 0) return FALSE;
+    DWORD outBytes = outFrames * 4U;
 
     Lock(&gs_hdaMutex);
     DWORD sd = gs_hdaOutStreamOff;
-    DWORD produced = 0;
+    BOOL running = ((hda_rd8(sd + HDA_SD_CTL) & 0x02) != 0);
+    DWORD lpib = running ? ((hda_rd32(sd + HDA_SD_LPIB) % HDA_RING_BYTES) & ~3U) : 0U;
 
-    while (produced < outFrames)
+    if (!running)
     {
-        int bi = gs_hdaNextBuf;
-        gs_hdaNextBuf = (gs_hdaNextBuf + 1) % HDA_BDL_COUNT;
-        short* dst = (short*)gs_hdaBufs[bi];
-        DWORD chunkFrames = outFrames - produced;
-        if (chunkFrames > (HDA_BUF_BYTES / 4))
-            chunkFrames = HDA_BUF_BYTES / 4;
+        MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+        gs_hdaLastLpib = 0;
+        gs_hdaWritePos = 7680U; // 40ms safe initial lead ahead of DMA read cursor
+        gs_hdaStreaming = TRUE;
+    }
+    else
+    {
+        // Clear already-played audio behind hardware LPIB so old samples can NEVER echo/loop
+        DWORD played = (lpib + HDA_RING_BYTES - gs_hdaLastLpib) % HDA_RING_BYTES;
+        if (played > 0 && played < HDA_RING_BYTES)
+            hda_zero_ring_span(gs_hdaLastLpib, played);
+        gs_hdaLastLpib = lpib;
 
-        DWORD f;
-        for (f = 0; f < chunkFrames; f++)
+        DWORD queued = (gs_hdaWritePos + HDA_RING_BYTES - lpib) % HDA_RING_BYTES;
+        // If underrun/idle (hardware passed old write cursor) or first packet after silence, re-anchor 40ms ahead
+        if (!gs_hdaStreaming || queued < 1920U || queued > (HDA_RING_BYTES - 32768U))
         {
-            DWORD srcIdx = (DWORD)(((QWORD)(produced + f) * sampleRate) / 48000ULL);
-            if (srcIdx >= inFrames) srcIdx = inFrames - 1;
-            int sL = 0, sR = 0;
-            if (bitsPerSample == 8)
-            {
-                const BYTE* s = ((const BYTE*)pcmData) + srcIdx * channels;
-                sL = ((int)s[0] - 128) << 8;
-                sR = (channels >= 2) ? (((int)s[1] - 128) << 8) : sL;
-            }
-            else
-            {
-                const short* s = ((const short*)pcmData) + srcIdx * channels;
-                sL = s[0];
-                sR = (channels >= 2) ? s[1] : sL;
-            }
-            dst[f * 2]     = (short)sL;
-            dst[f * 2 + 1] = (short)sR;
+            gs_hdaWritePos = (lpib + 7680U) % HDA_RING_BYTES;
+            queued = 7680U;
+            gs_hdaStreaming = TRUE;
         }
-        // Pad remainder of buffer with silence
-        for (f = chunkFrames; f < (HDA_BUF_BYTES / 4); f++)
+        // Prevent lapping hardware playhead if caller writes >1.1s ahead
+        if (queued + outBytes > (HDA_RING_BYTES - 24576U))
         {
-            dst[f * 2]     = 0;
-            dst[f * 2 + 1] = 0;
+            Unlock(&gs_hdaMutex);
+            return TRUE;
         }
-
-        // Start RUN bit if not already running
-        if ((hda_rd8(sd + HDA_SD_CTL) & 0x02) == 0)
-        {
-            hda_wr8(sd + HDA_SD_CTL + 2, (BYTE)(HDA_STREAM_TAG << 4));
-            hda_wr8(sd + HDA_SD_CTL, 0x02);
-        }
-
-        produced += chunkFrames;
-        gs_hdaFramesPlayed += chunkFrames;
     }
 
+    // Continuous linear-interpolated 48kHz stereo write with zero inter-frame gaps
+    short* ring = (short*)gs_hdaRing;
+    DWORD wFrame = gs_hdaWritePos >> 2;
+    QWORD phaseStep = ((QWORD)sampleRate << 16) / 48000ULL;
+    QWORD phase = 0;
+
+    for (DWORD f = 0; f < outFrames; f++)
+    {
+        DWORD i0 = (DWORD)(phase >> 16);
+        DWORD frac = (DWORD)(phase & 0xFFFFU);
+        phase += phaseStep;
+        if (i0 >= inFrames) i0 = inFrames - 1;
+        DWORD i1 = (i0 + 1 < inFrames) ? (i0 + 1) : i0;
+
+        int s0L, s0R, s1L, s1R;
+        if (bitsPerSample == 8)
+        {
+            const BYTE* p0 = ((const BYTE*)pcmData) + i0 * channels;
+            const BYTE* p1 = ((const BYTE*)pcmData) + i1 * channels;
+            s0L = ((int)p0[0] - 128) << 8;
+            s0R = (channels >= 2) ? (((int)p0[1] - 128) << 8) : s0L;
+            s1L = ((int)p1[0] - 128) << 8;
+            s1R = (channels >= 2) ? (((int)p1[1] - 128) << 8) : s1L;
+        }
+        else
+        {
+            const short* p0 = ((const short*)pcmData) + i0 * channels;
+            const short* p1 = ((const short*)pcmData) + i1 * channels;
+            s0L = p0[0];
+            s0R = (channels >= 2) ? p0[1] : s0L;
+            s1L = p1[0];
+            s1R = (channels >= 2) ? p1[1] : s1L;
+        }
+
+        int outL = s0L + (int)(((long)(s1L - s0L) * (long)frac) >> 16);
+        int outR = s0R + (int)(((long)(s1R - s0R) * (long)frac) >> 16);
+
+        ring[wFrame * 2]     = (short)outL;
+        ring[wFrame * 2 + 1] = (short)outR;
+        wFrame = (wFrame + 1U) & (HDA_RING_FRAMES - 1U);
+    }
+
+    gs_hdaWritePos = wFrame << 2;
+    // Always maintain a 100ms (19,200-byte) silence tail right after write cursor so stops/pauses never echo
+    hda_zero_ring_span(gs_hdaWritePos, 19200U);
+    __asm__ __volatile__("sfence" ::: "memory");
+
+    // Start DMA RUN bit if not already running
+    if (!running)
+    {
+        hda_wr8(sd + HDA_SD_CTL + 2, (BYTE)(HDA_STREAM_TAG << 4));
+        hda_wr8(sd + HDA_SD_CTL, 0x02);
+    }
+
+    gs_hdaFramesPlayed += outFrames;
     Unlock(&gs_hdaMutex);
     return TRUE;
 }

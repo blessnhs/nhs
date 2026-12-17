@@ -84,6 +84,7 @@ typedef struct kApplicationEntryStruct
 //
 ////////////////////////////////////////////////////////////////////////////////
 void ApplicationPanelGUITask( void );
+void Panel_OnResolutionChanged( int iNewWidth, int iNewHeight );
 
 static void DrawClockInApplicationPanel( QWORD qwApplicationPanelID );
 static BOOL CreateApplicationPanelWindow( void );

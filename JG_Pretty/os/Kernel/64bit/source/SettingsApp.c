@@ -125,7 +125,15 @@ static void DrawSettingsUI( QWORD qwWinID, int iActiveTab,
         SPrintf( line, "Total RAM    : %d MB  |  Kernel Heap: %d MB used / %d MB total",
                  ( int ) totalMB, ( int )( dynUsed / ( 1024 * 1024 ) ), ( int )( dynTotal / ( 1024 * 1024 ) ) );
         DrawText( qwWinID, x, y, txtMain, bgCard, line, kStrLen( line ) );
-        y += 28;
+        y += 20;
+
+        WINDOWMANAGER* pstWM = GetWindowManager();
+        SPrintf( line, "Display      : %dx%d %d-bit TrueColor | DirectDraw/GDI: 16-bit RGB565 & 32-bit",
+                 GetRectangleWidth( &( pstWM->stScreenArea ) ),
+                 GetRectangleHeight( &( pstWM->stScreenArea ) ),
+                 ( int ) pstWM->dwBitsPerPixel );
+        DrawText( qwWinID, x, y, txtSub, bgCard, line, kStrLen( line ) );
+        y += 24;
 
         // Storage Devices
         int devCount = BlockDev_GetCount();

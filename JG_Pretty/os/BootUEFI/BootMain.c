@@ -11,6 +11,12 @@
 #include "../Kernel/64bit/source/UEFIBootTrace.h"
 #include "APTrampolineBin.h"
 
+// UEFI Secure Boot SBAT metadata section (required by Microsoft-signed shim 15.8+)
+__attribute__((section(".sbat"), used))
+static const char g_szSbatMetadata[] =
+    "sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md\n"
+    "jgos,1,JG OS,jgos,1.0,https://jgos.local\n";
+
 // Legacy compatibility addresses read by Kernel64
 #define LEGACY_BSP_FLAG_ADDR        0x7C09ULL
 #define LEGACY_GRAPHIC_FLAG_ADDR    0x7C0AULL

@@ -107,10 +107,10 @@ netif_t *netif_create (struct netdev_t *dev)
 	memset (netif, 0, sizeof (netif_t));
 	netif->dev = dev;
 
-	/* Default IPv4 configuration (updated via DHCP) */
-	netif_ip_addr (netif, NET_IPV4_TO_ADDR (10, 0, 2, 15), IF_CFG_TYPE_STATIC);
+	/* Default IPv4 configuration (updated via DHCP if available) */
+	netif_ip_addr (netif, NET_IPV4_TO_ADDR (192, 168, 0, 25), IF_CFG_TYPE_STATIC);
 	netif_mask_addr (netif, NET_IPV4_TO_ADDR (255, 255, 255, 0));
-	netif_gw_addr (netif, NET_IPV4_TO_ADDR (10, 0, 2, 2));
+	netif_gw_addr (netif, NET_IPV4_TO_ADDR (192, 168, 0, 1));
 
 	/* Auto-generate EUI-64 Link-Local IPv6 (fe80::...) from MAC */
 	net_ipv6 ll;

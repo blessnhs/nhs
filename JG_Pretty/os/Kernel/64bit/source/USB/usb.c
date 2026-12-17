@@ -15,6 +15,21 @@
 
 list_t usb_interruptTransfers = list_init();
 
+#define USB_MAX_REGISTERED_DEVICES 32
+static usb_device_t* gs_usbRegisteredDevices[USB_MAX_REGISTERED_DEVICES];
+
+int usb_getRegisteredDevices(usb_device_t** outBuf, int maxCount)
+{
+    if (!outBuf || maxCount <= 0) return 0;
+    int n = 0;
+    for (int i = 0; i < USB_MAX_REGISTERED_DEVICES && n < maxCount; i++)
+    {
+        if (gs_usbRegisteredDevices[i] != 0)
+            outBuf[n++] = gs_usbRegisteredDevices[i];
+    }
+    return n;
+}
+
 
 static void analyzeDeviceDescriptor(const struct usb_deviceDescriptor* d, usb_device_t* usbDev);
 static void showDevice(const usb_device_t* usbDev, bool first);
@@ -55,6 +70,14 @@ usb_device_t* usb_createDevice(port_t* port, usb_speed_t speed)
     ep0->interval = 0;
     list_append_elem(&device->endpoints, ep0_elem);
     MemSet(device->serialNumber, 0, 13);
+    for (int i = 0; i < USB_MAX_REGISTERED_DEVICES; i++)
+    {
+        if (gs_usbRegisteredDevices[i] == 0)
+        {
+            gs_usbRegisteredDevices[i] = device;
+            break;
+        }
+    }
     return (device);
 }
 
@@ -62,6 +85,15 @@ void usb_destroyDevice(usb_device_t* device)
 {
     if (!device)
         return;
+
+    for (int i = 0; i < USB_MAX_REGISTERED_DEVICES; i++)
+    {
+        if (gs_usbRegisteredDevices[i] == device)
+        {
+            gs_usbRegisteredDevices[i] = 0;
+            break;
+        }
+    }
 
     if (device->usbClass == 0x09) // Hub
         usb_destroyHub(device);

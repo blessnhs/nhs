@@ -13,8 +13,8 @@ net_ipv4 dns_ip;
 net_ipv4 dns_ip2;
 unsigned short dns_trans = 1024;
 
-#define DEFAULT_DNS_ADDRESS   NET_IPV4_TO_ADDR (10, 0, 2, 3)
-#define DEFAULT_DNS2_ADDRESS  NET_IPV4_TO_ADDR (8, 8, 8, 8)
+#define DEFAULT_DNS_ADDRESS   NET_IPV4_TO_ADDR (164, 124, 101, 2)
+#define DEFAULT_DNS2_ADDRESS  NET_IPV4_TO_ADDR (203, 248, 252, 2)
 
 int dns_cache_add (char *hostname, unsigned char len, void *ip, unsigned char type);
 

@@ -13,6 +13,7 @@
 
 // 마우스 상태를 관리하는 마우스 매니저
 static MOUSEMANAGER gs_stMouseManager = { 0, };
+static BOOL gs_bPS2HasWheel = FALSE;
 
 // 마우스를 저장하는 큐와 버퍼 정의
 static QUEUE gs_stMouseQueue;
@@ -94,6 +95,21 @@ BOOL ActivateMouse( void )
 
     if( bResult == TRUE )
     {
+        // PS/2 IntelliMouse wheel activation sequence: Set Sample Rate 200 -> 100 -> 80, then Get Device ID (0xF2)
+        SendMouseCommand( 0xF3 ); SendMouseCommand( 200 );
+        SendMouseCommand( 0xF3 ); SendMouseCommand( 100 );
+        SendMouseCommand( 0xF3 ); SendMouseCommand( 80 );
+        SendMouseCommand( 0xF2 );
+        for( i = 0 ; i < 0xFFFF ; i++ )
+        {
+            if( IsOutputBufferFull() == TRUE )
+            {
+                BYTE bId = InPortByte( 0x60 );
+                if( bId == 0x03 || bId == 0x04 )
+                    gs_bPS2HasWheel = TRUE;
+                break;
+            }
+        }
         // PS/2 샘플 레이트 200Hz (기본 100Hz -> 2배 부드러움, 해상도는 기본 1:1 정밀 유지)
         SendMouseCommand( 0xF3 );
         SendMouseCommand( 200 );
@@ -180,6 +196,17 @@ BOOL AccumulateMouseDataAndPutQueue( BYTE bMouseData )
         // 바이트 3에 데이터 설정
     case 2:
         gs_stMouseManager.stCurrentData.bYMovement = bMouseData;
+        gs_stMouseManager.stCurrentData.cWheel = 0;
+        gs_stMouseManager.iByteCount++;
+        break;
+
+        // 바이트 4: PS/2 IntelliMouse 휠 Z축 (하위 4비트 부호 확장, 위로 굴리면 음수 -> 표준 양수로 반전)
+    case 3:
+        {
+            int z = ( int )( bMouseData & 0x0F );
+            if( z & 0x08 ) z |= -16;
+            gs_stMouseManager.stCurrentData.cWheel = ( signed char )( -z );
+        }
         gs_stMouseManager.iByteCount++;
         break;
         
@@ -189,8 +216,9 @@ BOOL AccumulateMouseDataAndPutQueue( BYTE bMouseData )
         break;
     }
     
-    // 3바이트가 모두 수신되었으면 마우스 큐에 삽입하고 수신된 횟수를 초기화
-    if( gs_stMouseManager.iByteCount >= 3 )
+    // 3바이트(또는 IntelliMouse 4바이트)가 모두 수신되었으면 마우스 큐에 삽입
+    int iPacketLen = gs_bPS2HasWheel ? 4 : 3;
+    if( gs_stMouseManager.iByteCount >= iPacketLen )
     {
         // 임계 영역 시작
         LockForSpinLock( &( gs_stMouseManager.stSpinLock ) );
@@ -209,7 +237,7 @@ BOOL AccumulateMouseDataAndPutQueue( BYTE bMouseData )
     return bResult;
 }
 
-BOOL AccumulateMouseDataAndPutQueueUSB( BYTE x, BYTE y, BYTE status )
+BOOL AccumulateMouseDataAndPutQueueUSBWheel( BYTE x, BYTE y, BYTE status, signed char wheel )
 {
 	MOUSEDATA stData;
 	BOOL bResult;
@@ -222,6 +250,7 @@ BOOL AccumulateMouseDataAndPutQueueUSB( BYTE x, BYTE y, BYTE status )
 	stData.bUSBMouse  = 1;
 	stData.wAbsX      = 0;
 	stData.wAbsY      = 0;
+	stData.cWheel     = wheel;
 
 	if( ( status ^ s_bLastUSBStatus ) & 0x07 )
 	{
@@ -238,7 +267,12 @@ BOOL AccumulateMouseDataAndPutQueueUSB( BYTE x, BYTE y, BYTE status )
 	return bResult;
 }
 
-BOOL AccumulateMouseDataAndPutQueueAbsolute( WORD wAbsX, WORD wAbsY, BYTE status )
+BOOL AccumulateMouseDataAndPutQueueUSB( BYTE x, BYTE y, BYTE status )
+{
+	return AccumulateMouseDataAndPutQueueUSBWheel( x, y, status, 0 );
+}
+
+BOOL AccumulateMouseDataAndPutQueueAbsoluteWheel( WORD wAbsX, WORD wAbsY, BYTE status, signed char wheel )
 {
 	MOUSEDATA stData;
 	BOOL bResult;
@@ -249,6 +283,7 @@ BOOL AccumulateMouseDataAndPutQueueAbsolute( WORD wAbsX, WORD wAbsY, BYTE status
 	stData.bUSBMouse  = 2;
 	stData.wAbsX      = wAbsX;
 	stData.wAbsY      = wAbsY;
+	stData.cWheel     = wheel;
 
 	LockForSpinLock( &( gs_stMouseManager.stSpinLock ) );
 	bResult = PutQueue( &gs_stMouseQueue, &stData );
@@ -257,11 +292,16 @@ BOOL AccumulateMouseDataAndPutQueueAbsolute( WORD wAbsX, WORD wAbsY, BYTE status
 	return bResult;
 }
 
+BOOL AccumulateMouseDataAndPutQueueAbsolute( WORD wAbsX, WORD wAbsY, BYTE status )
+{
+	return AccumulateMouseDataAndPutQueueAbsoluteWheel( wAbsX, wAbsY, status, 0 );
+}
+
 /**
- *  마우스 큐에서 마우스 데이터를 꺼냄 (절대좌표/상대좌표 모두 지원)
+ *  마우스 큐에서 마우스 데이터를 꺼냄 (절대좌표/상대좌표/휠 모두 지원)
  */
-BOOL GetMouseDataFromMouseQueueEx( BYTE* pbButtonStatus, int* piX,
-        int* piY, BOOL* pbIsAbsolute )
+BOOL GetMouseDataFromMouseQueueWheel( BYTE* pbButtonStatus, int* piX,
+        int* piY, BOOL* pbIsAbsolute, int* piWheel )
 {
     MOUSEDATA stData;
     BOOL bResult;
@@ -269,6 +309,10 @@ BOOL GetMouseDataFromMouseQueueEx( BYTE* pbButtonStatus, int* piX,
     if( pbIsAbsolute != NULL )
     {
         *pbIsAbsolute = FALSE;
+    }
+    if( piWheel != NULL )
+    {
+        *piWheel = 0;
     }
 
     // 큐가 비어있으면 데이터를 꺼낼 수 없음
@@ -288,6 +332,11 @@ BOOL GetMouseDataFromMouseQueueEx( BYTE* pbButtonStatus, int* piX,
     if( bResult == FALSE )
     {
         return FALSE;
+    }
+
+    if( piWheel != NULL )
+    {
+        *piWheel = ( int ) stData.cWheel;
     }
 
     if( stData.bUSBMouse == 2 )
@@ -356,10 +405,16 @@ BOOL GetMouseDataFromMouseQueueEx( BYTE* pbButtonStatus, int* piX,
     return TRUE;
 }
 
+BOOL GetMouseDataFromMouseQueueEx( BYTE* pbButtonStatus, int* piX,
+        int* piY, BOOL* pbIsAbsolute )
+{
+    return GetMouseDataFromMouseQueueWheel( pbButtonStatus, piX, piY, pbIsAbsolute, NULL );
+}
+
 BOOL GetMouseDataFromMouseQueue( BYTE* pbButtonStatus, int* piRelativeX, 
         int* piRelativeY)
 {
-    return GetMouseDataFromMouseQueueEx( pbButtonStatus, piRelativeX, piRelativeY, NULL );
+    return GetMouseDataFromMouseQueueWheel( pbButtonStatus, piRelativeX, piRelativeY, NULL, NULL );
 }
 
 /**

@@ -19,6 +19,7 @@ EXPORTS
     GetDlgItemTextA
     EnableWindow
     MoveWindow
+    SetWindowPos
     GetClientRect
     GetWindowRect
     InvalidateRect

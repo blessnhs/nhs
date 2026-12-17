@@ -12,6 +12,9 @@ EXPORTS
     GetFileSize
     DeleteFileA
     CreateDirectoryA
+    RemoveDirectoryA
+    CopyFileA
+    MoveFileA
     GetProcessHeap
     HeapAlloc
     HeapReAlloc
@@ -29,3 +32,24 @@ EXPORTS
     CreateEventA
     SetEvent
     ExitProcess
+    FindFirstFileA
+    FindNextFileA
+    FindClose
+    GetLogicalDrives
+    JG_EnumHardwareDevices
+    JG_BindWinDriver
+    JG_GetDisplayInfo
+    JG_SetDisplayResolution
+    JG_GetVolumes
+    JG_ListDir
+    JG_FileOp
+    JG_LaunchFile
+    JG_UsbEnumDevices
+    JG_UsbGetEndpoints
+    JG_UsbControlTransfer
+    JG_UsbBulkTransfer
+    JG_NetTapRegister
+    JG_NetTapRx
+    JG_NetTapTxPop
+    JG_NetGetIfInfo
+    JG_NetRunDhcp

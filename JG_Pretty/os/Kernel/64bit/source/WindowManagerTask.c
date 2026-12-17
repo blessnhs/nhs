@@ -141,6 +141,7 @@ BOOL ProcessMouseData( void )
 
     int iTotalDX = 0;
     int iTotalDY = 0;
+    int iTotalWheel = 0;
     BOOL bHasAbsolute = FALSE;
     int iAbsScreenX = iMouseX;
     int iAbsScreenY = iMouseY;
@@ -150,12 +151,14 @@ BOOL ProcessMouseData( void )
     for( i = 0 ; i < WINDOWMANAGER_DATAACCUMULATECOUNT ; i++ )
     {
         BOOL bIsAbs = FALSE;
-        if( GetMouseDataFromMouseQueueEx( &bButtonStatus, &iRelativeX, &iRelativeY, &bIsAbs ) == FALSE )
+        int iWheel = 0;
+        if( GetMouseDataFromMouseQueueWheel( &bButtonStatus, &iRelativeX, &iRelativeY, &bIsAbs, &iWheel ) == FALSE )
         {
             if( i == 0 )
                 return FALSE;
             break;
         }
+        iTotalWheel += iWheel;
 
         if( bIsAbs == TRUE )
         {
@@ -377,6 +380,15 @@ BOOL ProcessMouseData( void )
         // Send movement only when the pointer position changes.
         SetMouseEvent( qwWindowIDUnderMouse, EVENT_MOUSE_MOVE, iMouseX, iMouseY, 
                     bButtonStatus, &stEvent );
+        SendEventToWindow( qwWindowIDUnderMouse, &stEvent );
+    }
+
+    // 마우스 휠 스크롤 이벤트 전송 (커서 아래 윈도우로 전달)
+    if( iTotalWheel != 0 )
+    {
+        SetMouseEvent( qwWindowIDUnderMouse, EVENT_MOUSE_WHEEL, iMouseX, iMouseY,
+                bButtonStatus, &stEvent );
+        stEvent.stMouseEvent.iWheelDelta = iTotalWheel;
         SendEventToWindow( qwWindowIDUnderMouse, &stEvent );
     }
 

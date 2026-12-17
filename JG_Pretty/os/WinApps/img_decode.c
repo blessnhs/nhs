@@ -664,8 +664,8 @@ static void idct_8x8(const int coef[64], img_u8 out[64])
         int x1a = t1 + t2 + 512, x2a = t1 - t2 + 512;
 
         t0 = x7; t1 = x5; t2 = x3; t3 = x1;
-        p1 = t0 + t2; p2 = t1 + t3; p3 = t0 + t3;
-        int p4 = t1 + t2;
+        p1 = t0 + t3; p2 = t1 + t2; p3 = t0 + t2;
+        int p4 = t1 + t3;
         int p5 = (p3 + p4) * 4816;
         t0 *= 1223; t1 *= 8410; t2 *= 12586; t3 *= 6149;
         p1 *= -3685; p2 *= -10497; p3 *= -8034; p4 *= -1597;
@@ -702,8 +702,8 @@ static void idct_8x8(const int coef[64], img_u8 out[64])
         int x2a = t1 - t2 + 65536 + (128 << 17);
 
         t0 = x7; t1 = x5; t2 = x3; t3 = x1;
-        p1 = t0 + t2; p2 = t1 + t3; p3 = t0 + t3;
-        int p4 = t1 + t2;
+        p1 = t0 + t3; p2 = t1 + t2; p3 = t0 + t2;
+        int p4 = t1 + t3;
         int p5 = (p3 + p4) * 4816;
         t0 *= 1223; t1 *= 8410; t2 *= 12586; t3 *= 6149;
         p1 *= -3685; p2 *= -10497; p3 *= -8034; p4 *= -1597;
@@ -880,7 +880,7 @@ static int decode_jpeg(const img_u8* data, img_u32 len, int maxDim,
     int mcusY = (j->h + mcuH - 1) / mcuH;
     int mcuCount = 0;
 
-    img_u8 yBlk[4][64], cbBlk[64], crBlk[64];
+    img_u8 compBlk[3][4][64];
     for (int my = 0; my < mcusY; my++)
     {
         for (int mx = 0; mx < mcusX; mx++)
@@ -896,13 +896,11 @@ static int decode_jpeg(const img_u8* data, img_u32 len, int maxDim,
             }
             mcuCount++;
 
-            int yn = j->hsamp[0] * j->vsamp[0];
-            if (yn > 4) yn = 4;
-            for (int b = 0; b < yn; b++) jpg_decode_block(j, 0, yBlk[b]);
-            if (j->ncomp == 3)
+            for (int c = 0; c < j->ncomp; c++)
             {
-                jpg_decode_block(j, 1, cbBlk);
-                jpg_decode_block(j, 2, crBlk);
+                int cn = j->hsamp[c] * j->vsamp[c];
+                if (cn > 4) cn = 4;
+                for (int b = 0; b < cn; b++) jpg_decode_block(j, c, compBlk[c][b]);
             }
 
             for (int py = 0; py < mcuH; py++)
@@ -914,17 +912,19 @@ static int decode_jpeg(const img_u8* data, img_u32 len, int maxDim,
                 {
                     int xx = mx * mcuW + px;
                     if (xx >= j->w) break;
-                    int bx = px >> 3, by = py >> 3;
-                    int bi = by * j->hsamp[0] + bx;
-                    if (bi >= yn) bi = 0;
-                    int Y = yBlk[bi][((py & 7) << 3) | (px & 7)];
+                    int yx = (px * j->hsamp[0]) / j->maxH;
+                    int yy2 = (py * j->vsamp[0]) / j->maxV;
+                    int ybi = (yy2 >> 3) * j->hsamp[0] + (yx >> 3);
+                    int Y = compBlk[0][ybi & 3][((yy2 & 7) << 3) | (yx & 7)];
                     img_u8 r, g, b;
                     if (j->ncomp == 3)
                     {
-                        int cx = (px * j->hsamp[1]) / j->maxH;
-                        int cy = (py * j->vsamp[1]) / j->maxV;
-                        int Cb = (int)cbBlk[(cy << 3) | cx] - 128;
-                        int Cr = (int)crBlk[(cy << 3) | cx] - 128;
+                        int cbx = (px * j->hsamp[1]) / j->maxH, cby = (py * j->vsamp[1]) / j->maxV;
+                        int cbi = (cby >> 3) * j->hsamp[1] + (cbx >> 3);
+                        int crx = (px * j->hsamp[2]) / j->maxH, cry = (py * j->vsamp[2]) / j->maxV;
+                        int cri = (cry >> 3) * j->hsamp[2] + (crx >> 3);
+                        int Cb = (int)compBlk[1][cbi & 3][((cby & 7) << 3) | (cbx & 7)] - 128;
+                        int Cr = (int)compBlk[2][cri & 3][((cry & 7) << 3) | (crx & 7)] - 128;
                         r = clamp8(Y + ((359 * Cr) >> 8));
                         g = clamp8(Y - ((88 * Cb + 183 * Cr) >> 8));
                         b = clamp8(Y + ((454 * Cb) >> 8));

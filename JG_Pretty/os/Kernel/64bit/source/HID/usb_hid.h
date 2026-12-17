@@ -161,6 +161,7 @@ typedef struct
     usb_transfer_t   interruptTransfer;
     uint8_t*         buffer;
     uint8_t          LEDs;
+    uint8_t          reportSize;
 } usb_hid_t;
 
 

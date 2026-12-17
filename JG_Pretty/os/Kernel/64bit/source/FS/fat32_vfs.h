@@ -22,6 +22,7 @@ typedef struct tagFatVol
     DWORD     dataStartLBA;
     DWORD     rootCluster;       // FAT32 root cluster
     DWORD     totalClusters;
+    DWORD     nextAllocCluster;  // Hint for fast linear cluster allocation
     char      label[32];
 } FAT_VOLUME;
 

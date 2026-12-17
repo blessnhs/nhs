@@ -22,13 +22,82 @@
 #include "NETWORK/rtl8169.h"
 #include "vbe.h"
 #include "Mouse.h"
+#include "FS/vfs.h"
+#include "WIN32/PELoader.h"
 
 void usb_read_led_diagnostics(DWORD values[2]);
+
+static void DeviceManagerLauncherTask( void )
+{
+    VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
+    int cnt = VFS_CopyVolumeSnapshot( vols );
+    char path[ 64 ];
+    // Prefer USB/removable volumes first (where WinApps/devmgr.exe is deployed), then all others
+    for( int pass = 0 ; pass < 2 ; pass++ )
+    {
+        for( int i = 0 ; i < cnt ; i++ )
+        {
+            BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
+            if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
+            SPrintf( path, "%c:/WinApps/devmgr.exe", vols[ i ].letter );
+            if( VFS_GetFileSize( path ) > 0 )
+            {
+                Win32_ExecutePE( path, "", FALSE );
+                return;
+            }
+        }
+    }
+    Printf( "[DeviceManager] WinApps/devmgr.exe not found on any volume.\n" );
+}
+
+static void DisplaySettingsLauncherTask( void )
+{
+    VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
+    int cnt = VFS_CopyVolumeSnapshot( vols );
+    char path[ 64 ];
+    for( int pass = 0 ; pass < 2 ; pass++ )
+    {
+        for( int i = 0 ; i < cnt ; i++ )
+        {
+            BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
+            if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
+            SPrintf( path, "%c:/WinApps/display.exe", vols[ i ].letter );
+            if( VFS_GetFileSize( path ) > 0 )
+            {
+                Win32_ExecutePE( path, "", FALSE );
+                return;
+            }
+        }
+    }
+    Printf( "[Display] WinApps/display.exe not found on any volume.\n" );
+}
+
+static void FileExplorerLauncherTask( void )
+{
+    VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
+    int cnt = VFS_CopyVolumeSnapshot( vols );
+    char path[ 64 ];
+    for( int pass = 0 ; pass < 2 ; pass++ )
+    {
+        for( int i = 0 ; i < cnt ; i++ )
+        {
+            BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
+            if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
+            SPrintf( path, "%c:/WinApps/explorer.exe", vols[ i ].letter );
+            if( VFS_GetFileSize( path ) > 0 )
+            {
+                Win32_ExecutePE( path, "", FALSE );
+                return;
+            }
+        }
+    }
+    FileExplorerTask();
+}
 
 // 애플리케이션 테이블
 APPLICATIONENTRY gs_vstApplicationTable[] =
 {
-        { "File Explorer", FileExplorerTask },
+        { "File Explorer", FileExplorerLauncherTask },
         { "File Viewer", FileViewerTask },
         { "Network Settings", NetworkSettingsTask },
         { "WindowManager GUITask", WindowManagerGUITask },
@@ -40,6 +109,8 @@ APPLICATIONENTRY gs_vstApplicationTable[] =
         { "System Settings", SettingsAppTask },
         { "Web Browser", WebBrowserTask },
         { "USB Camera", CameraAppTask },
+        { "Device Manager", DeviceManagerLauncherTask },
+        { "Display Resolution", DisplaySettingsLauncherTask },
 };
 
 // 애플리케이션 패널에서 사용하는 자료구조
@@ -749,7 +820,6 @@ typedef struct
 static const DESKTOP_CARD_META gs_vstDesktopCards[] =
 {
     { 0,  "File Explorer",    "NVMe / NTFS / USB",  RGB( 240, 186,  52 ) },
-    { 9,  "Web Browser",      "HTTP/1.1 & HTML",    RGB(  66, 198, 255 ) },
     { 8,  "System Settings",  "HW / Audio / Theme", RGB(  98, 204, 248 ) },
     { 10, "USB Camera",       "UVC Live & BMP",     RGB( 246, 118, 134 ) },
     { 5,  "Console Shell",    "Command & wget",     RGB( 162, 118, 248 ) },
@@ -758,6 +828,8 @@ static const DESKTOP_CARD_META gs_vstDesktopCards[] =
     { 4,  "System Monitor",   "2048-Core & RAM",    RGB( 248, 128,  72 ) },
     { 6,  "Image Viewer",     "JPEG Picture View",  RGB( 238, 108, 162 ) },
     { 7,  "Remote Desktop",   "Windows VNC Client", RGB(  68, 224, 132 ) },
+    { 11, "Device Manager",   "Win INF & HW List",  RGB(  76, 224, 182 ) },
+    { 12, "Display",          "Resolution & Scale", RGB(  96, 178, 255 ) },
 };
 
 static void DesktopBlendRect( QWORD qwWindowID, int x1, int y1, int x2, int y2,
@@ -910,6 +982,35 @@ static void DrawDesktopAppIcon( QWORD wid, int cx, int cy, int appIndex, COLOR a
             DrawCircle( wid, cx - 2, cy - 1, 2, RGB( 220, 245, 255 ), TRUE );
             break;
 
+        case 11: // Device Manager — 하드웨어 칩셋/드라이버 아이콘
+            DrawRect( wid, cx - 10, cy - 10, cx + 10, cy + 10, RGB( 18, 56, 52 ), TRUE );
+            DrawRect( wid, cx - 10, cy - 10, cx + 10, cy + 10, RGB( 96, 240, 198 ), FALSE );
+            DrawRect( wid, cx - 5, cy - 5, cx + 5, cy + 5, RGB( 52, 196, 156 ), TRUE );
+            DrawLine( wid, cx - 6, cy - 14, cx - 6, cy - 11, RGB( 160, 250, 220 ) );
+            DrawLine( wid, cx,     cy - 14, cx,     cy - 11, RGB( 160, 250, 220 ) );
+            DrawLine( wid, cx + 6, cy - 14, cx + 6, cy - 11, RGB( 160, 250, 220 ) );
+            DrawLine( wid, cx - 6, cy + 11, cx - 6, cy + 14, RGB( 160, 250, 220 ) );
+            DrawLine( wid, cx,     cy + 11, cx,     cy + 14, RGB( 160, 250, 220 ) );
+            DrawLine( wid, cx + 6, cy + 11, cx + 6, cy + 14, RGB( 160, 250, 220 ) );
+            DrawLine( wid, cx - 14, cy - 5, cx - 11, cy - 5, RGB( 160, 250, 220 ) );
+            DrawLine( wid, cx - 14, cy + 5, cx - 11, cy + 5, RGB( 160, 250, 220 ) );
+            DrawLine( wid, cx + 11, cy - 5, cx + 14, cy - 5, RGB( 160, 250, 220 ) );
+            DrawLine( wid, cx + 11, cy + 5, cx + 14, cy + 5, RGB( 160, 250, 220 ) );
+            break;
+
+        case 12: // Display Resolution — 모니터 + 해상도 화살표 아이콘
+            DrawRect( wid, cx - 15, cy - 11, cx + 15, cy + 6, RGB( 18, 44, 82 ), TRUE );
+            DrawRect( wid, cx - 15, cy - 11, cx + 15, cy + 6, RGB( 116, 204, 255 ), FALSE );
+            DrawRect( wid, cx - 12, cy - 8, cx + 12, cy + 3, RGB( 34, 92, 168 ), TRUE );
+            DrawLine( wid, cx - 9, cy - 5, cx + 9, cy + 1, RGB( 190, 240, 255 ) );
+            DrawLine( wid, cx - 9, cy - 5, cx - 5, cy - 5, RGB( 190, 240, 255 ) );
+            DrawLine( wid, cx - 9, cy - 5, cx - 9, cy - 1, RGB( 190, 240, 255 ) );
+            DrawLine( wid, cx + 9, cy + 1, cx + 5, cy + 1, RGB( 190, 240, 255 ) );
+            DrawLine( wid, cx + 9, cy + 1, cx + 9, cy - 3, RGB( 190, 240, 255 ) );
+            DrawRect( wid, cx - 4, cy + 7, cx + 4, cy + 10, RGB( 140, 196, 236 ), TRUE );
+            DrawRect( wid, cx - 9, cy + 10, cx + 9, cy + 12, RGB( 186, 224, 250 ), TRUE );
+            break;
+
         default:
             DrawCircle( wid, cx, cy, 8, accent, TRUE );
             break;
@@ -1025,12 +1126,14 @@ static void InitializeDesktopLauncher( void )
     DrawText( wid, ( scrW - hsLen * FONT_ENGLISHWIDTH ) / 2, heroY1 + 42,
               RGB( 142, 206, 240 ), heroTextBg, heroSub, hsLen );
 
-    // 2. 중앙 빠른 실행 패널 (반투명 글래스 컨테이너 — 최대 2x5 그리드 자동 맞춤)
-    int row1Cnt = ( count > 8 ) ? 5 : 4;
-    int cardW = ( count > 8 ) ? 156 : 172;
-    int cardH = 124;
-    int gapX  = ( count > 8 ) ? 14 : 22;
-    int gapY  = 20;
+    // 2. 중앙 빠른 실행 패널 (반투명 글래스 컨테이너 — 화면 폭에 맞춰 자동 맞춤)
+    int row1Cnt = ( count > 10 ) ? 6 : ( ( count > 8 ) ? 5 : 4 );
+    int cardW = ( count > 10 ) ? 142 : ( ( count > 8 ) ? 156 : 172 );
+    int gapX  = ( count > 10 ) ? 12 : ( ( count > 8 ) ? 14 : 22 );
+    if( scrW < 1000 && row1Cnt >= 6 ) { cardW = 114; gapX = 8; }
+    else if( scrW < 1100 && row1Cnt >= 6 ) { cardW = 128; gapX = 10; }
+    int cardH = ( scrH < 640 ) ? 108 : 124;
+    int gapY  = ( scrH < 640 ) ? 12 : 20;
     int row2Cnt = count - row1Cnt;
 
     int row1W = row1Cnt * cardW + ( row1Cnt - 1 ) * gapX;
@@ -1190,6 +1293,27 @@ static BOOL ProcessDesktopWindowEvent( void )
     }
 
     return bProcessed;
+}
+
+void Panel_OnResolutionChanged( int iNewWidth, int iNewHeight )
+{
+    QWORD qwPanelID = gs_stApplicationPanelData.qwApplicationPanelID;
+    if( qwPanelID != WINDOW_INVALIDID )
+    {
+        ResizeWindow( qwPanelID, 0, iNewHeight - APPLICATIONPANEL_HEIGHT,
+                      iNewWidth, APPLICATIONPANEL_HEIGHT );
+        DrawRect( qwPanelID, 0, 0, iNewWidth - 1,
+                  APPLICATIONPANEL_HEIGHT - 1, APPLICATIONPANEL_COLOR_OUTERLINE, FALSE );
+        DrawRect( qwPanelID, 1, 1, iNewWidth - 2,
+                  APPLICATIONPANEL_HEIGHT - 2, APPLICATIONPANEL_COLOR_MIDDLELINE, FALSE );
+        DrawRect( qwPanelID, 2, 2, iNewWidth - 3,
+                  APPLICATIONPANEL_HEIGHT - 3, APPLICATIONPANEL_COLOR_INNERLINE, FALSE );
+        DrawRect( qwPanelID, 3, 3, iNewWidth - 4,
+                  APPLICATIONPANEL_HEIGHT - 4, APPLICATIONPANEL_COLOR_BACKGROUND, TRUE );
+        DrawDigitalClock( qwPanelID );
+        ShowWindow( qwPanelID, TRUE );
+    }
+    InitializeDesktopLauncher();
 }
 
 

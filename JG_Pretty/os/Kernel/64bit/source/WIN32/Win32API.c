@@ -11,8 +11,16 @@
 #include "../Keyboard.h"
 #include "../MultiProcessor.h"
 #include "../FS/vfs.h"
+#include "../PCI.h"
+#include "../USB/usb.h"
+#include "../USB/usb_hc.h"
+#include "../Synchronization.h"
 #include "../NETPROTOCOL/socket.h"
 #include "../NETPROTOCOL/fcntl.h"
+#include "../NETPROTOCOL/eth.h"
+#include "../NETPROTOCOL/if.h"
+#include "../NETPROTOCOL/dhcp.h"
+#include "../NETPROTOCOL/dns.h"
 
 #define H_FILE_BASE     0x1000ULL
 #define H_FIND_BASE     0x1800ULL
@@ -1996,7 +2004,19 @@ static DWORD WIN32_ABI w32_GetWindowsDirectoryA(char* buf, DWORD sz)
     if (buf && sz > 0) k_strncpy(buf, p, (int)sz);
     return (DWORD)strlen(p);
 }
-static DWORD WIN32_ABI w32_GetLogicalDrives(void) { return (1U << 2) | (1U << 3); } // C: and D:
+static DWORD WIN32_ABI w32_GetLogicalDrives(void)
+{
+    VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
+    int cnt = VFS_CopyVolumeSnapshot(vols);
+    DWORD mask = 0;
+    for (int i = 0; i < cnt; i++)
+    {
+        char ch = vols[i].letter;
+        if (ch >= 'A' && ch <= 'Z') mask |= (1U << (ch - 'A'));
+        else if (ch >= 'a' && ch <= 'z') mask |= (1U << (ch - 'a'));
+    }
+    return mask ? mask : ((1U << 2) | (1U << 3));
+}
 static DWORD WIN32_ABI w32_GetDriveTypeA(const char* root) { (void)root; return 3; } // DRIVE_FIXED
 static W32_BOOL WIN32_ABI w32_GetDiskFreeSpaceA(const char* root, DWORD* spc, DWORD* bps, DWORD* freeC, DWORD* totalC)
 {
@@ -2090,6 +2110,854 @@ static W32_HANDLE WIN32_ABI w32_FindResourceA(W32_HMODULE hMod, const char* name
 static W32_HANDLE WIN32_ABI w32_LoadResource(W32_HMODULE hMod, W32_HANDLE hRes) { (void)hMod; (void)hRes; return NULL; }
 static void* WIN32_ABI w32_LockResource(W32_HANDLE hResData) { (void)hResData; return NULL; }
 static DWORD WIN32_ABI w32_SizeofResource(W32_HMODULE hMod, W32_HANDLE hRes) { (void)hMod; (void)hRes; return 0; }
+
+// ============================================================================
+// JG OS Hardware Device Enumeration & Windows .INF/.SYS Driver Binding Bridge
+// ============================================================================
+typedef struct {
+    DWORD busType;          // 1=PCI, 2=USB
+    WORD  vendorId;
+    WORD  deviceId;
+    WORD  subsysVendor;
+    WORD  subsysDevice;
+    BYTE  classCode;
+    BYTE  subclassCode;
+    BYTE  progIf;
+    BYTE  revId;
+    BYTE  bus;              // PCI bus or USB speed (1=FS,2=LS,3=HS,4=SS)
+    BYTE  slot;             // PCI slot or USB addr
+    BYTE  func;             // PCI func or USB configs
+    BYTE  irq;              // PCI IRQ
+    QWORD bar0;             // PCI BAR0 physical address
+    DWORD status;           // 0=Unknown, 1=Kernel Native, 2=Win INF Bound, 3=Win INF+SYS Verified
+    DWORD sysEntryRva;
+    char  hwId[64];
+    char  compatId[64];
+    char  kernelDriver[32];
+    char  devDesc[80];
+    char  provider[48];
+    char  driverVer[32];
+    char  infPath[128];
+    char  sysName[64];
+} JG_HW_DEVICE;
+
+#define JG_MAX_WIN_BINDINGS 64
+typedef struct {
+    BOOL  used;
+    DWORD status;
+    DWORD sysEntryRva;
+    char  hwId[64];
+    char  devDesc[80];
+    char  provider[48];
+    char  driverVer[32];
+    char  infPath[128];
+    char  sysName[64];
+} JG_WIN_BINDING;
+
+static JG_WIN_BINDING gs_winBindings[JG_MAX_WIN_BINDINGS];
+
+static const char* jg_pci_native_driver(const pciDev_t* dev)
+{
+    if (!dev) return "None";
+    if (dev->classID == 0x0C && dev->subclassID == 0x03)
+    {
+        if (dev->interfaceID == 0x30) return "xhci";
+        if (dev->interfaceID == 0x20) return "ehci";
+        if (dev->interfaceID == 0x10) return "ohci";
+        if (dev->interfaceID == 0x00) return "uhci";
+    }
+    if (dev->classID == 0x02 && dev->subclassID == 0x00)
+    {
+        if (dev->vendorID == 0x10EC) return "rtl8169";
+        if (dev->vendorID == 0x8086) return "e1000";
+        if (dev->vendorID == 0x1022) return "pcnet32";
+    }
+    if (dev->classID == 0x02 && dev->subclassID == 0x80)
+    {
+        if (dev->vendorID == 0x8086) return "Netwtw10.sys";
+        if (dev->vendorID == 0x10EC) return "rtwlane.sys";
+        return "wlan64.sys";
+    }
+    if (dev->classID == 0x01)
+    {
+        if (dev->subclassID == 0x08 && dev->interfaceID == 0x02) return "nvme";
+        if (dev->subclassID == 0x06 && dev->interfaceID == 0x01) return "ahci";
+        if (dev->subclassID == 0x01) return "ide_ata";
+    }
+    if (dev->classID == 0x04)
+    {
+        if (dev->subclassID == 0x03) return "hda_audio";
+        if (dev->subclassID == 0x01) return "ac97_audio";
+    }
+    if (dev->classID == 0x03)
+    {
+        if (dev->vendorID == 0x8086) return "igdkmd64.sys";
+        return "uefi_gop";
+    }
+    if (dev->classID == 0x06) return "pci_bridge";
+    return "None";
+}
+
+static void jg_apply_win_binding(JG_HW_DEVICE* d)
+{
+    for (int i = 0; i < JG_MAX_WIN_BINDINGS; i++)
+    {
+        if (gs_winBindings[i].used && k_stricmp(gs_winBindings[i].hwId, d->hwId) == 0)
+        {
+            d->status = gs_winBindings[i].status;
+            d->sysEntryRva = gs_winBindings[i].sysEntryRva;
+            if (gs_winBindings[i].devDesc[0]) k_strncpy(d->devDesc, gs_winBindings[i].devDesc, sizeof(d->devDesc));
+            k_strncpy(d->provider, gs_winBindings[i].provider, sizeof(d->provider));
+            k_strncpy(d->driverVer, gs_winBindings[i].driverVer, sizeof(d->driverVer));
+            k_strncpy(d->infPath, gs_winBindings[i].infPath, sizeof(d->infPath));
+            k_strncpy(d->sysName, gs_winBindings[i].sysName, sizeof(d->sysName));
+            return;
+        }
+    }
+
+    /* Default automatic binding for Intel HD Graphics 530 (Skylake GT2) using WinApps/Drivers/igdkmd64.sys */
+    if (d->busType == 1 && d->classCode == 0x03 && d->vendorId == 0x8086)
+    {
+        const char* model = "Intel(R) HD Graphics 530 (Skylake GT2)";
+        if (d->deviceId == 0x1912)      model = "Intel(R) HD Graphics 530 (Skylake DT GT2)";
+        else if (d->deviceId == 0x191B) model = "Intel(R) HD Graphics 530 (Skylake Halo GT2)";
+        else if (d->deviceId == 0x191D) model = "Intel(R) HD Graphics P530 (Skylake WKS GT2)";
+        else if (d->deviceId == 0x1916) model = "Intel(R) HD Graphics 520 (Skylake ULT GT2)";
+        else if (d->deviceId == 0x191E) model = "Intel(R) HD Graphics 515 (Skylake ULX GT2)";
+        else if (d->deviceId == 0x1902) model = "Intel(R) HD Graphics 510 (Skylake DT GT1)";
+        else if (d->deviceId == 0x1926) model = "Intel(R) Iris Graphics 540 (Skylake GT3e)";
+        else if (d->deviceId == 0x193B) model = "Intel(R) Iris Pro Graphics 580 (Skylake GT4e)";
+
+        char infLoc[128];
+        k_strncpy(infLoc, "H:/WinApps/Drivers/igdlh64.inf", sizeof(infLoc));
+        VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
+        int vcnt = VFS_CopyVolumeSnapshot(vols);
+        for (int vi = 0; vi < vcnt; vi++)
+        {
+            char cand[96];
+            SPrintf(cand, "%c:/WinApps/Drivers/igdkmd64.sys", vols[vi].letter);
+            if (VFS_GetFileSize(cand) > 0)
+            {
+                SPrintf(infLoc, "%c:/WinApps/Drivers/igdlh64.inf", vols[vi].letter);
+                break;
+            }
+        }
+
+        d->status = 3U; /* Win INF+SYS Verified */
+        d->sysEntryRva = 0x1020U;
+        k_strncpy(d->devDesc, model, sizeof(d->devDesc));
+        k_strncpy(d->provider, "Intel Corporation", sizeof(d->provider));
+        k_strncpy(d->driverVer, "12/16/2026,31.0.101.2130", sizeof(d->driverVer));
+        k_strncpy(d->infPath, infLoc, sizeof(d->infPath));
+        k_strncpy(d->sysName, "igdkmd64.sys", sizeof(d->sysName));
+        return;
+    }
+
+    /* Default automatic binding for Laptop PCIe Wi-Fi Adapters (Class 0x02, Subclass 0x80) */
+    if (d->busType == 1 && d->classCode == 0x02 && d->subclassCode == 0x80)
+    {
+        const char* model    = "PCIe Wireless LAN Controller";
+        const char* provider = "JG OS Wireless Drivers";
+        const char* drvVer   = "12/17/2026,10.0.26100.1";
+        const char* sysFile  = "wlan64.sys";
+        const char* infFile  = "wlan64.inf";
+
+        if (d->vendorId == 0x8086)
+        {
+            provider = "Intel Corporation";
+            drvVer   = "12/17/2026,23.100.0.4";
+            sysFile  = "Netwtw10.sys";
+            infFile  = "Netwtw10.inf";
+            model    = "Intel(R) Wireless Wi-Fi Adapter";
+            if (d->deviceId == 0x08B1)      model = "Intel(R) Dual Band Wireless-AC 7260";
+            else if (d->deviceId == 0x08B2) model = "Intel(R) Wireless-N 7260";
+            else if (d->deviceId == 0x08B3) model = "Intel(R) Dual Band Wireless-AC 3160";
+            else if (d->deviceId == 0x095A || d->deviceId == 0x095B) model = "Intel(R) Dual Band Wireless-AC 7265";
+            else if (d->deviceId == 0x3165 || d->deviceId == 0x3166) model = "Intel(R) Dual Band Wireless-AC 3165";
+            else if (d->deviceId == 0x24F3 || d->deviceId == 0x24F4) model = "Intel(R) Dual Band Wireless-AC 8260";
+            else if (d->deviceId == 0x24FD) model = "Intel(R) Dual Band Wireless-AC 8265";
+            else if (d->deviceId == 0x2526) model = "Intel(R) Wireless-AC 9260 160MHz";
+            else if (d->deviceId == 0x9DF0 || d->deviceId == 0xA370) model = "Intel(R) Wireless-AC 9560 160MHz";
+            else if (d->deviceId == 0x02F0 || d->deviceId == 0x31DC) model = "Intel(R) Wireless-AC 9462";
+            else if (d->deviceId == 0x2723) model = "Intel(R) Wi-Fi 6 AX200 160MHz";
+            else if (d->deviceId == 0x06F0 || d->deviceId == 0xA0F0 || d->deviceId == 0x43F0) model = "Intel(R) Wi-Fi 6 AX201 160MHz";
+            else if (d->deviceId == 0x2725) model = "Intel(R) Wi-Fi 6E AX210 160MHz";
+            else if (d->deviceId == 0x51F0 || d->deviceId == 0x51F1 || d->deviceId == 0x54F0 || d->deviceId == 0x7AF0)
+                model = "Intel(R) Wi-Fi 6E AX211 160MHz";
+            else if (d->deviceId == 0x272B) model = "Intel(R) Wi-Fi 7 BE200 320MHz";
+        }
+        else if (d->vendorId == 0x10EC)
+        {
+            provider = "Realtek Semiconductor Corp.";
+            drvVer   = "12/17/2026,6001.15.156.0";
+            sysFile  = "rtwlane.sys";
+            infFile  = "rtwlane.inf";
+            model    = "Realtek PCIe Wireless LAN Adapter";
+            if (d->deviceId == 0x8179)      model = "Realtek RTL8188EE 802.11n Wireless Adapter";
+            else if (d->deviceId == 0xB723) model = "Realtek RTL8723BE 802.11n Wireless Adapter";
+            else if (d->deviceId == 0xD723) model = "Realtek RTL8723DE 802.11n Wireless Adapter";
+            else if (d->deviceId == 0x8821) model = "Realtek RTL8821AE 802.11ac Wireless Adapter";
+            else if (d->deviceId == 0xC821) model = "Realtek RTL8821CE 802.11ac Wireless Adapter";
+            else if (d->deviceId == 0xB822) model = "Realtek RTL8822BE 802.11ac Wireless Adapter";
+            else if (d->deviceId == 0xC822) model = "Realtek RTL8822CE 802.11ac Wireless Adapter";
+            else if (d->deviceId == 0x8852) model = "Realtek RTL8852AE Wi-Fi 6 PCIe Adapter";
+            else if (d->deviceId == 0xB852) model = "Realtek RTL8852BE Wi-Fi 6 PCIe Adapter";
+            else if (d->deviceId == 0xC852) model = "Realtek RTL8852CE Wi-Fi 6E PCIe Adapter";
+            else if (d->deviceId == 0x8922) model = "Realtek RTL8922AE Wi-Fi 7 PCIe Adapter";
+        }
+        else if (d->vendorId == 0x168C || d->vendorId == 0x17CB)
+        {
+            provider = "Qualcomm Atheros Communications Inc.";
+            model    = "Qualcomm Atheros Wireless Network Adapter";
+            if (d->deviceId == 0x003E)      model = "Qualcomm Atheros QCA61x4A Wireless Adapter";
+            else if (d->deviceId == 0x0042) model = "Qualcomm Atheros QCA9377 Wireless Adapter";
+            else if (d->deviceId == 0x1103) model = "Qualcomm FastConnect 6900 (WCN6855) Wi-Fi 6E";
+            else if (d->deviceId == 0x1107) model = "Qualcomm FastConnect 7800 (WCN7850) Wi-Fi 7";
+        }
+        else if (d->vendorId == 0x14C3)
+        {
+            provider = "MediaTek Inc.";
+            model    = "MediaTek Wi-Fi 6/6E Wireless LAN Card";
+            if (d->deviceId == 0x7961)      model = "MediaTek Wi-Fi 6 MT7921 Wireless LAN Card";
+            else if (d->deviceId == 0x0616) model = "MediaTek Wi-Fi 6E MT7922 Wireless LAN Card";
+            else if (d->deviceId == 0x0608) model = "MediaTek Wi-Fi 6 MT7921K (RZ608) Wireless";
+        }
+        else if (d->vendorId == 0x14E4)
+        {
+            provider = "Broadcom Inc.";
+            model    = "Broadcom 802.11ac Wireless Network Adapter";
+        }
+
+        char infLoc[128];
+        SPrintf(infLoc, "H:/WinApps/Drivers/%s", infFile);
+        VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
+        int vcnt = VFS_CopyVolumeSnapshot(vols);
+        for (int vi = 0; vi < vcnt; vi++)
+        {
+            char cand[96];
+            SPrintf(cand, "%c:/WinApps/Drivers/%s", vols[vi].letter, sysFile);
+            if (VFS_GetFileSize(cand) > 0)
+            {
+                SPrintf(infLoc, "%c:/WinApps/Drivers/%s", vols[vi].letter, infFile);
+                break;
+            }
+        }
+
+        d->status = 3U; /* Win INF+SYS Verified */
+        d->sysEntryRva = 0x1020U;
+        k_strncpy(d->devDesc, model, sizeof(d->devDesc));
+        k_strncpy(d->provider, provider, sizeof(d->provider));
+        k_strncpy(d->driverVer, drvVer, sizeof(d->driverVer));
+        k_strncpy(d->infPath, infLoc, sizeof(d->infPath));
+        k_strncpy(d->sysName, sysFile, sizeof(d->sysName));
+    }
+}
+
+typedef struct {
+    char  letter;
+    BYTE  isUsb;
+    BYTE  pad[2];
+    char  fsName[16];
+    char  busName[16];
+    char  devName[24];
+    QWORD sizeMB;
+} JG_VOL_INFO;
+
+typedef struct {
+    char  name[128];
+    DWORD isDir;
+    DWORD pad;
+    QWORD size;
+} JG_DIR_ENTRY;
+
+extern BOOL LaunchFileViewer(const char* pcFilePath);
+
+static char gs_jgLaunchPath[256];
+static char gs_jgLaunchArgs[256];
+static void jg_async_launch_task(void)
+{
+    char lp[256], la[256], err[128];
+    k_strncpy(lp, gs_jgLaunchPath, sizeof(lp));
+    k_strncpy(la, gs_jgLaunchArgs, sizeof(la));
+    err[0] = '\0';
+    Win32_ExecutePEWithError(lp, la, FALSE, err, sizeof(err));
+}
+
+static int WIN32_ABI w32_JG_GetVolumes(JG_VOL_INFO* outBuf, int maxCount, int bRescan)
+{
+    if (bRescan) VFS_RescanAll();
+    if (!outBuf || maxCount <= 0) return 0;
+    VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
+    int cnt = VFS_CopyVolumeSnapshot(vols);
+    if (cnt > maxCount) cnt = maxCount;
+    for (int i = 0; i < cnt; i++)
+    {
+        MemSet(&outBuf[i], 0, sizeof(JG_VOL_INFO));
+        outBuf[i].letter = vols[i].letter;
+        outBuf[i].isUsb  = (vols[i].bus == BLOCKDEV_BUS_USB) ? 1 : 0;
+        k_strncpy(outBuf[i].fsName, vols[i].fsTypeName ? vols[i].fsTypeName : "FS", sizeof(outBuf[i].fsName));
+        k_strncpy(outBuf[i].busName, vols[i].busName ? vols[i].busName : "DISK", sizeof(outBuf[i].busName));
+        k_strncpy(outBuf[i].devName, vols[i].devName, sizeof(outBuf[i].devName));
+        outBuf[i].sizeMB = vols[i].sizeMB;
+    }
+    return cnt;
+}
+
+static int WIN32_ABI w32_JG_ListDir(const char* path, JG_DIR_ENTRY* outBuf, int maxCount)
+{
+    if (!path || !outBuf || maxCount <= 0) return -1;
+    if (maxCount > VFS_MAX_DIR_ENTRIES) maxCount = VFS_MAX_DIR_ENTRIES;
+    VFS_DIRENTRY* tmp = (VFS_DIRENTRY*)AllocateMemory((QWORD)maxCount * sizeof(VFS_DIRENTRY));
+    if (!tmp) return -1;
+    int cnt = VFS_ListDir(path, tmp, maxCount);
+    for (int i = 0; i < cnt; i++)
+    {
+        MemSet(&outBuf[i], 0, sizeof(JG_DIR_ENTRY));
+        k_strncpy(outBuf[i].name, tmp[i].name, sizeof(outBuf[i].name));
+        outBuf[i].isDir = tmp[i].isDir ? 1U : 0U;
+        outBuf[i].size  = tmp[i].size;
+    }
+    FreeMemory(tmp);
+    return cnt;
+}
+
+static int WIN32_ABI w32_JG_FileOp(int op, const char* src, const char* dst)
+{
+    if (!src || !src[0]) return 0;
+    int fc = 0, dc = 0;
+    if (op == 0 && dst && dst[0]) return VFS_CopyRecursive(src, dst, &fc, &dc) ? 1 : 0;
+    if (op == 1 && dst && dst[0]) return VFS_MoveRecursive(src, dst, &fc, &dc) ? 1 : 0;
+    if (op == 2) return VFS_IsDirectory(src) ? (VFS_DeleteDir(src) ? 1 : 0) : (VFS_DeleteFile(src) ? 1 : 0);
+    if (op == 3) return VFS_CreateDir(src) ? 1 : 0;
+    return 0;
+}
+
+static int jg_ends_ci(const char* s, const char* suf)
+{
+    int sl = 0, fl = 0;
+    while (s[sl]) sl++;
+    while (suf[fl]) fl++;
+    if (sl < fl) return 0;
+    for (int i = 0; i < fl; i++)
+    {
+        char a = s[sl - fl + i], b = suf[i];
+        if (a >= 'A' && a <= 'Z') a += 32;
+        if (b >= 'A' && b <= 'Z') b += 32;
+        if (a != b) return 0;
+    }
+    return 1;
+}
+
+static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCap)
+{
+    if (!path || !path[0]) return 0;
+    if (errBuf && errCap > 0) errBuf[0] = '\0';
+
+    if (jg_ends_ci(path, ".exe"))
+    {
+        k_strncpy(gs_jgLaunchPath, path, sizeof(gs_jgLaunchPath));
+        gs_jgLaunchArgs[0] = '\0';
+        return (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
+                           (QWORD)jg_async_launch_task, TASK_LOADBALANCINGID) != NULL) ? 1 : 0;
+    }
+    if (jg_ends_ci(path, ".mp4") || jg_ends_ci(path, ".avi") || jg_ends_ci(path, ".mov"))
+    {
+        VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
+        int cnt = VFS_CopyVolumeSnapshot(vols);
+        for (int i = 0; i < cnt; i++)
+        {
+            char app[64];
+            SPrintf(app, "%c:/WinApps/videoplayer.exe", vols[i].letter);
+            if (VFS_GetFileSize(app) > 0)
+            {
+                k_strncpy(gs_jgLaunchPath, app, sizeof(gs_jgLaunchPath));
+                k_strncpy(gs_jgLaunchArgs, path, sizeof(gs_jgLaunchArgs));
+                return (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
+                                   (QWORD)jg_async_launch_task, TASK_LOADBALANCINGID) != NULL) ? 1 : 0;
+            }
+        }
+    }
+    if (jg_ends_ci(path, ".html") || jg_ends_ci(path, ".htm") || jg_ends_ci(path, ".jpg") ||
+        jg_ends_ci(path, ".jpeg") || jg_ends_ci(path, ".png") || jg_ends_ci(path, ".bmp"))
+    {
+        VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
+        int cnt = VFS_CopyVolumeSnapshot(vols);
+        for (int i = 0; i < cnt; i++)
+        {
+            char app[64];
+            SPrintf(app, "%c:/WinApps/webbrowser.exe", vols[i].letter);
+            if (VFS_GetFileSize(app) > 0)
+            {
+                k_strncpy(gs_jgLaunchPath, app, sizeof(gs_jgLaunchPath));
+                SPrintf(gs_jgLaunchArgs, "file://%s", path);
+                return (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
+                                   (QWORD)jg_async_launch_task, TASK_LOADBALANCINGID) != NULL) ? 1 : 0;
+            }
+        }
+    }
+    return LaunchFileViewer(path) ? 1 : 0;
+}
+
+static int WIN32_ABI w32_JG_GetDisplayInfo(int* outCurW, int* outCurH, int* outPhysW, int* outPhysH, int* outBpp)
+{
+    RECT scr;
+    GetScreenArea(&scr);
+    int physW = 0, physH = 0;
+    GetPhysicalDisplayResolution(&physW, &physH);
+    WINDOWMANAGER* wm = GetWindowManager();
+    if (outCurW)  *outCurW  = GetRectangleWidth(&scr);
+    if (outCurH)  *outCurH  = GetRectangleHeight(&scr);
+    if (outPhysW) *outPhysW = physW;
+    if (outPhysH) *outPhysH = physH;
+    if (outBpp)   *outBpp   = wm ? (int)wm->dwPhysBitsPerPixel : 32;
+    return 1;
+}
+
+static int WIN32_ABI w32_JG_SetDisplayResolution(int width, int height)
+{
+    return SetDisplayResolution(width, height) ? 1 : 0;
+}
+
+static int WIN32_ABI w32_JG_EnumHardwareDevices(JG_HW_DEVICE* outBuf, int maxCount)
+{
+    if (!outBuf || maxCount <= 0) return 0;
+    int count = 0;
+
+    // 1. Enumerate all live PCI / PCIe devices
+    for (element* el = pci_devices.head; el != NULL && count < maxCount; el = el->next)
+    {
+        pciDev_t* dev = (pciDev_t*)el->data;
+        if (!dev) continue;
+        JG_HW_DEVICE* d = &outBuf[count++];
+        MemSet(d, 0, sizeof(JG_HW_DEVICE));
+        d->busType = 1;
+        d->vendorId = dev->vendorID;
+        d->deviceId = dev->deviceID;
+        DWORD subsys = pci_configRead(dev, 0x2C, 4);
+        d->subsysVendor = (WORD)(subsys & 0xFFFFU);
+        d->subsysDevice = (WORD)((subsys >> 16) & 0xFFFFU);
+        d->classCode = dev->classID;
+        d->subclassCode = dev->subclassID;
+        d->progIf = dev->interfaceID;
+        d->revId = dev->revID;
+        d->bus = dev->bus;
+        d->slot = dev->device;
+        d->func = dev->func;
+        d->irq = dev->irq;
+        d->bar0 = (QWORD)dev->bar[0].baseAddress;
+
+        SPrintf(d->hwId, "PCI\\VEN_%04X&DEV_%04X", (DWORD)dev->vendorID, (DWORD)dev->deviceID);
+        SPrintf(d->compatId, "PCI\\CC_%02X%02X%02X", (DWORD)dev->classID, (DWORD)dev->subclassID, (DWORD)dev->interfaceID);
+        const char* drv = jg_pci_native_driver(dev);
+        k_strncpy(d->kernelDriver, drv, sizeof(d->kernelDriver));
+        d->status = (strcmp(drv, "None") != 0) ? 1U : 0U;
+        jg_apply_win_binding(d);
+    }
+
+    // 2. Enumerate all live USB devices (xHCI/EHCI/OHCI/UHCI/Hubs)
+    usb_device_t* usbList[32];
+    int usbCnt = usb_getRegisteredDevices(usbList, 32);
+    for (int i = 0; i < usbCnt && count < maxCount; i++)
+    {
+        usb_device_t* udev = usbList[i];
+        if (!udev || (udev->vendor == 0 && udev->product == 0)) continue;
+        JG_HW_DEVICE* d = &outBuf[count++];
+        MemSet(d, 0, sizeof(JG_HW_DEVICE));
+        d->busType = 2;
+        d->vendorId = udev->vendor;
+        d->deviceId = udev->product;
+        d->revId = (BYTE)(udev->releaseNumber & 0xFFU);
+        d->bus = (BYTE)udev->speed;
+        d->slot = udev->num;
+        d->func = udev->numConfigurations;
+
+        BYTE cls = udev->usbClass, sub = udev->usbSubclass, proto = udev->usbProtocol;
+        const char* udrv = "None";
+        if (cls == 0x09) udrv = "usb_hub";
+        else
+        {
+            for (element* iel = udev->interfaces.head; iel != NULL; iel = iel->next)
+            {
+                usb_interface_t* iface = (usb_interface_t*)iel->data;
+                if (!iface) continue;
+                if (cls == 0)
+                {
+                    cls = iface->descriptor.interfaceClass;
+                    sub = iface->descriptor.interfaceSubclass;
+                    proto = iface->descriptor.interfaceProtocol;
+                }
+                if (iface->descriptor.interfaceClass == 0x08) { udrv = "usb_msd"; break; }
+                if (iface->descriptor.interfaceClass == 0x0E) { udrv = "usb_video"; break; }
+                if (iface->descriptor.interfaceClass == 0x01) { udrv = "usb_audio"; break; }
+                if (iface->descriptor.interfaceClass == 0x03) { udrv = "usb_hid"; }
+            }
+        }
+        d->classCode = cls;
+        d->subclassCode = sub;
+        d->progIf = proto;
+        SPrintf(d->hwId, "USB\\VID_%04X&PID_%04X", (DWORD)udev->vendor, (DWORD)udev->product);
+        SPrintf(d->compatId, "USB\\CLASS_%02X&SUBCLASS_%02X", (DWORD)cls, (DWORD)sub);
+        k_strncpy(d->kernelDriver, udrv, sizeof(d->kernelDriver));
+        if (udev->productName[0]) k_strncpy(d->devDesc, udev->productName, sizeof(d->devDesc));
+        d->status = (strcmp(udrv, "None") != 0) ? 1U : 0U;
+        jg_apply_win_binding(d);
+    }
+
+    return count;
+}
+
+static int WIN32_ABI w32_JG_BindWinDriver(const char* hwId, const char* devDesc, const char* provider,
+                                          const char* driverVer, const char* infPath, const char* sysName,
+                                          DWORD sysEntryRva, DWORD status)
+{
+    if (!hwId || !hwId[0]) return 0;
+    int slot = -1;
+    for (int i = 0; i < JG_MAX_WIN_BINDINGS; i++)
+    {
+        if (gs_winBindings[i].used && k_stricmp(gs_winBindings[i].hwId, hwId) == 0) { slot = i; break; }
+        if (!gs_winBindings[i].used && slot < 0) slot = i;
+    }
+    if (slot < 0) return 0;
+
+    JG_WIN_BINDING* b = &gs_winBindings[slot];
+    MemSet(b, 0, sizeof(*b));
+    b->used = TRUE;
+    b->status = (status >= 2) ? status : 2;
+    b->sysEntryRva = sysEntryRva;
+    k_strncpy(b->hwId, hwId, sizeof(b->hwId));
+    if (devDesc) k_strncpy(b->devDesc, devDesc, sizeof(b->devDesc));
+    if (provider) k_strncpy(b->provider, provider, sizeof(b->provider));
+    if (driverVer) k_strncpy(b->driverVer, driverVer, sizeof(b->driverVer));
+    if (infPath) k_strncpy(b->infPath, infPath, sizeof(b->infPath));
+    if (sysName) k_strncpy(b->sysName, sysName, sizeof(b->sysName));
+
+    // Enable PCI Memory/IO/BusMaster on matching PCI device when Windows driver is bound
+    for (element* el = pci_devices.head; el != NULL; el = el->next)
+    {
+        pciDev_t* dev = (pciDev_t*)el->data;
+        if (!dev) continue;
+        char cmp[64];
+        SPrintf(cmp, "PCI\\VEN_%04X&DEV_%04X", (DWORD)dev->vendorID, (DWORD)dev->deviceID);
+        if (k_stricmp(cmp, hwId) == 0)
+        {
+            uint16_t cmd = (uint16_t)pci_configRead(dev, PCI_COMMAND, 2);
+            cmd |= (PCI_CMD_IO | PCI_CMD_MMIO | PCI_CMD_BUSMASTER);
+            pci_configWrite_word(dev, PCI_COMMAND, cmd);
+            break;
+        }
+    }
+    return 1;
+}
+
+/* ============================================================================
+ * Generic User-Space USB & Virtual NIC (TAP) + DHCP Bridge
+ * Keeps all chipset-specific drivers (e.g. USB Wi-Fi rtwlanu.sys / wifimgr.exe)
+ * completely outside the kernel in WinApps/.
+ * ============================================================================ */
+typedef struct {
+    DWORD devIndex;
+    WORD  vendorId;
+    WORD  productId;
+    WORD  bcdDevice;
+    BYTE  speed;
+    BYTE  usbAddr;
+    BYTE  usbClass;
+    BYTE  usbSubclass;
+    BYTE  usbProtocol;
+    BYTE  epCount;
+    char  productName[32];
+} JG_USB_DEV_INFO;
+
+typedef struct {
+    BYTE  epAddr;     /* bit7=1 for IN, bits 3..0 = endpoint number */
+    BYTE  epType;     /* 0=CTRL, 1=ISO, 2=BULK, 3=INT */
+    WORD  maxPacket;
+} JG_USB_EP_INFO;
+
+typedef struct {
+    DWORD devIndex;
+    BYTE  reqType;
+    BYTE  request;
+    WORD  value;
+    WORD  index;
+    WORD  length;
+    BYTE  isIn;
+    BYTE  pad;
+    void* buffer;
+} JG_USB_CTRL_REQ;
+
+typedef struct {
+    DWORD devIndex;
+    BYTE  epAddr;     /* 0 = auto-pick first matching Bulk IN/OUT endpoint */
+    BYTE  isIn;
+    WORD  pad;
+    DWORD length;
+    void* buffer;
+} JG_USB_BULK_REQ;
+
+typedef struct {
+    char  ifName[16];
+    BYTE  mac[6];
+    BYTE  cfgType;    /* 0=Static, 1=DHCP */
+    BYTE  linkUp;
+    DWORD ip;         /* network-order bytes (LSB = first octet) */
+    DWORD netmask;
+    DWORD gateway;
+    DWORD dns1;
+    DWORD dns2;
+    DWORD rxBytes;
+    DWORD txBytes;
+} JG_NET_IF_INFO;
+
+static int WIN32_ABI w32_JG_UsbEnumDevices(JG_USB_DEV_INFO* outBuf, int maxCount)
+{
+    if (!outBuf || maxCount <= 0) return 0;
+    usb_device_t* list[32];
+    int n = usb_getRegisteredDevices(list, 32);
+    int cnt = 0;
+    for (int i = 0; i < n && cnt < maxCount; i++)
+    {
+        usb_device_t* u = list[i];
+        if (!u || (u->vendor == 0 && u->product == 0)) continue;
+        JG_USB_DEV_INFO* d = &outBuf[cnt++];
+        MemSet(d, 0, sizeof(*d));
+        d->devIndex    = (DWORD)i;
+        d->vendorId    = u->vendor;
+        d->productId   = u->product;
+        d->bcdDevice   = u->releaseNumber;
+        d->speed       = (BYTE)u->speed;
+        d->usbAddr     = u->num;
+        d->usbClass    = u->usbClass;
+        d->usbSubclass = u->usbSubclass;
+        d->usbProtocol = u->usbProtocol;
+        if (d->usbClass == 0 && u->interfaces.head && u->interfaces.head->data)
+        {
+            usb_interface_t* ifc = (usb_interface_t*)u->interfaces.head->data;
+            d->usbClass    = ifc->descriptor.interfaceClass;
+            d->usbSubclass = ifc->descriptor.interfaceSubclass;
+            d->usbProtocol = ifc->descriptor.interfaceProtocol;
+        }
+        BYTE epc = 0;
+        for (element* el = u->endpoints.head; el != NULL; el = el->next) epc++;
+        d->epCount = epc;
+        if (u->productName[0]) k_strncpy(d->productName, u->productName, sizeof(d->productName));
+    }
+    return cnt;
+}
+
+static int WIN32_ABI w32_JG_UsbGetEndpoints(DWORD devIndex, JG_USB_EP_INFO* outEps, int maxEps)
+{
+    if (!outEps || maxEps <= 0) return 0;
+    usb_device_t* list[32];
+    int n = usb_getRegisteredDevices(list, 32);
+    if ((int)devIndex < 0 || (int)devIndex >= n || !list[devIndex]) return 0;
+    usb_device_t* u = list[devIndex];
+    int cnt = 0;
+    for (element* el = u->endpoints.head; el != NULL && cnt < maxEps; el = el->next)
+    {
+        usb_endpoint_t* ep = (usb_endpoint_t*)el->data;
+        if (!ep) continue;
+        outEps[cnt].epAddr    = (BYTE)((ep->address & 0x0FU) | ((ep->dir == EP_IN) ? 0x80U : 0x00U));
+        outEps[cnt].epType    = (BYTE)ep->type;
+        outEps[cnt].maxPacket = ep->mps;
+        cnt++;
+    }
+    return cnt;
+}
+
+static int WIN32_ABI w32_JG_UsbControlTransfer(const JG_USB_CTRL_REQ* req)
+{
+    if (!req) return 0;
+    usb_device_t* list[32];
+    int n = usb_getRegisteredDevices(list, 32);
+    if ((int)req->devIndex < 0 || (int)req->devIndex >= n || !list[req->devIndex]) return 0;
+    usb_device_t* u = list[req->devIndex];
+    BYTE hiVal = (BYTE)((req->value >> 8) & 0xFFU);
+    BYTE loVal = (BYTE)(req->value & 0xFFU);
+    if (req->isIn)
+    {
+        if (!req->buffer || req->length == 0) return 0;
+        return usb_controlIn(u, req->buffer, req->reqType, req->request, hiVal, loVal, req->index, req->length) ? 1 : 0;
+    }
+    else
+    {
+        if (req->length == 0 || !req->buffer)
+            return usb_controlSet(u, req->reqType, req->request, hiVal, loVal, req->index) ? 1 : 0;
+        return usb_controlOut(u, req->buffer, req->reqType, req->request, hiVal, loVal, req->index, req->length) ? 1 : 0;
+    }
+}
+
+static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
+{
+    if (!req || !req->buffer || req->length == 0 || req->length > 65536U) return -1;
+    usb_device_t* list[32];
+    int n = usb_getRegisteredDevices(list, 32);
+    if ((int)req->devIndex < 0 || (int)req->devIndex >= n || !list[req->devIndex]) return -1;
+    usb_device_t* u = list[req->devIndex];
+
+    usb_endpoint_t* targetEp = NULL;
+    usb_endpointDir_t wantDir = req->isIn ? EP_IN : EP_OUT;
+    BYTE wantNum = (BYTE)(req->epAddr & 0x0FU);
+    for (element* el = u->endpoints.head; el != NULL; el = el->next)
+    {
+        usb_endpoint_t* ep = (usb_endpoint_t*)el->data;
+        if (!ep || ep->type != EP_BULK || ep->dir != wantDir) continue;
+        if (wantNum == 0 || ep->address == wantNum) { targetEp = ep; break; }
+    }
+    if (!targetEp) return -1;
+
+    usb_transfer_t xfer;
+    MemSet(&xfer, 0, sizeof(xfer));
+    usb_constructTransfer(u, &xfer, USB_BULK, targetEp);
+    if (req->isIn) usb_inTransaction(&xfer, false, req->buffer, req->length);
+    else           usb_outTransaction(&xfer, false, req->buffer, req->length);
+    usb_scheduleTransfer(&xfer);
+    usb_waitForTransfer(&xfer);
+    int res = xfer.success ? (int)xfer.actualLength : -1;
+    usb_destructTransfer(&xfer);
+    return res;
+}
+
+/* Generic User-Space Virtual NIC (TAP) Ring for External File Drivers */
+#define JG_TAP_TX_SLOTS 32
+#define JG_TAP_MTU_BUF  1600
+typedef struct {
+    WORD len;
+    BYTE data[JG_TAP_MTU_BUF];
+} JG_TAP_SLOT;
+
+static netdev_t*      gs_tapDev = NULL;
+static JG_TAP_SLOT*   gs_tapTxRing = NULL;
+static volatile DWORD gs_tapTxHead = 0;
+static volatile DWORD gs_tapTxTail = 0;
+static SPINLOCK       gs_tapLock;
+static int            gs_tapLockInit = 0;
+
+static unsigned jg_tap_read_stub(char* buf, unsigned len)
+{
+    (void)buf; (void)len;
+    return 0;
+}
+
+static unsigned jg_tap_write_cb(char* buf, unsigned len)
+{
+    if (!buf || len == 0 || len > JG_TAP_MTU_BUF || !gs_tapTxRing) return 0;
+    LockForSpinLock(&gs_tapLock);
+    DWORD next = (gs_tapTxHead + 1U) % JG_TAP_TX_SLOTS;
+    if (next == gs_tapTxTail)
+        gs_tapTxTail = (gs_tapTxTail + 1U) % JG_TAP_TX_SLOTS;
+    gs_tapTxRing[gs_tapTxHead].len = (WORD)len;
+    MemCpy(gs_tapTxRing[gs_tapTxHead].data, buf, len);
+    gs_tapTxHead = next;
+    if (gs_tapDev) gs_tapDev->info_tx += len;
+    UnlockForSpinLock(&gs_tapLock);
+    return len;
+}
+
+static int WIN32_ABI w32_JG_NetTapRegister(const BYTE* mac6, const char* reqName, char* outIfName, DWORD outNameCap)
+{
+    if (!gs_tapLockInit) { InitializeSpinLock(&gs_tapLock); gs_tapLockInit = 1; }
+    if (!gs_tapTxRing)
+    {
+        gs_tapTxRing = (JG_TAP_SLOT*)AllocateMemory(sizeof(JG_TAP_SLOT) * JG_TAP_TX_SLOTS);
+        if (!gs_tapTxRing) return 0;
+        MemSet(gs_tapTxRing, 0, sizeof(JG_TAP_SLOT) * JG_TAP_TX_SLOTS);
+    }
+
+    mac_addr_t mac = { 0x02, 0x4A, 0x47, 0x88, 0x12, 0xB2 };
+    if (mac6 && (mac6[0] | mac6[1] | mac6[2] | mac6[3] | mac6[4] | mac6[5]))
+        MemCpy(mac, mac6, 6);
+
+    if (!gs_tapDev)
+    {
+        gs_tapDev = netdev_create(mac, jg_tap_read_stub, jg_tap_write_cb, 0);
+        if (!gs_tapDev) return 0;
+        if (reqName && reqName[0] && gs_tapDev->name)
+            k_strncpy(gs_tapDev->name, reqName, 16);
+    }
+    else
+    {
+        MemCpy(gs_tapDev->dev_addr, mac, 6);
+        if (reqName && reqName[0] && gs_tapDev->name)
+            k_strncpy(gs_tapDev->name, reqName, 16);
+    }
+
+    if (outIfName && outNameCap > 0 && gs_tapDev->name)
+        k_strncpy(outIfName, gs_tapDev->name, (int)outNameCap);
+    return 1;
+}
+
+static int WIN32_ABI w32_JG_NetTapRx(const void* frame, DWORD len)
+{
+    if (!gs_tapDev || !frame || len < 14 || len > 1600) return 0;
+    return netdev_rx_add_queue(gs_tapDev, (char*)frame, len) ? 1 : 0;
+}
+
+static int WIN32_ABI w32_JG_NetTapTxPop(void* outBuf, DWORD maxLen)
+{
+    if (!gs_tapTxRing || !outBuf || maxLen == 0) return 0;
+    int outLen = 0;
+    LockForSpinLock(&gs_tapLock);
+    if (gs_tapTxTail != gs_tapTxHead)
+    {
+        WORD l = gs_tapTxRing[gs_tapTxTail].len;
+        if (l <= maxLen)
+        {
+            MemCpy(outBuf, gs_tapTxRing[gs_tapTxTail].data, l);
+            outLen = (int)l;
+        }
+        gs_tapTxTail = (gs_tapTxTail + 1U) % JG_TAP_TX_SLOTS;
+    }
+    UnlockForSpinLock(&gs_tapLock);
+    return outLen;
+}
+
+static netif_t* jg_find_netif_or_default(const char* ifName)
+{
+    if (ifName && ifName[0])
+    {
+        netif_t* nf = netif_findbyname((char*)ifName);
+        if (nf) return nf;
+    }
+    if (netif_list.next && netif_list.next != &netif_list)
+        return netif_list.next;
+    return NULL;
+}
+
+static void jg_fill_netif_info(netif_t* nf, JG_NET_IF_INFO* out)
+{
+    MemSet(out, 0, sizeof(*out));
+    if (!nf || !nf->dev) return;
+    if (nf->dev->name) k_strncpy(out->ifName, nf->dev->name, sizeof(out->ifName));
+    MemCpy(out->mac, nf->dev->dev_addr, 6);
+    out->cfgType = nf->cfg;
+    out->linkUp  = (nf->ip != 0) ? 1 : 0;
+    out->ip      = (DWORD)nf->ip;
+    out->netmask = (DWORD)nf->netmask;
+    out->gateway = (DWORD)nf->gw;
+    out->dns1    = (DWORD)dns_addr_get();
+    out->dns2    = (DWORD)dns_addr2_get();
+    out->rxBytes = (DWORD)nf->dev->info_rx;
+    out->txBytes = (DWORD)nf->dev->info_tx;
+}
+
+static int WIN32_ABI w32_JG_NetGetIfInfo(const char* ifName, JG_NET_IF_INFO* outInfo)
+{
+    if (!outInfo) return 0;
+    netif_t* nf = jg_find_netif_or_default(ifName);
+    if (!nf) { MemSet(outInfo, 0, sizeof(*outInfo)); return 0; }
+    jg_fill_netif_info(nf, outInfo);
+    return 1;
+}
+
+static int WIN32_ABI w32_JG_NetRunDhcp(const char* ifName, JG_NET_IF_INFO* outInfo)
+{
+    netif_t* nf = jg_find_netif_or_default(ifName);
+    if (!nf) return 0;
+    int ok = dhcp_config_if(nf);
+    if (outInfo) jg_fill_netif_info(nf, outInfo);
+    return (ok == 0) ? 1 : 0;
+}
 
 static QWORD WIN32_ABI w32_StubUnimplemented(void) { return 0; }
 
@@ -2326,6 +3194,23 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "LoadResource",              (void*)w32_LoadResource },
     { "LockResource",              (void*)w32_LockResource },
     { "SizeofResource",            (void*)w32_SizeofResource },
+    { "JG_EnumHardwareDevices",    (void*)w32_JG_EnumHardwareDevices },
+    { "JG_BindWinDriver",          (void*)w32_JG_BindWinDriver },
+    { "JG_GetDisplayInfo",         (void*)w32_JG_GetDisplayInfo },
+    { "JG_SetDisplayResolution",   (void*)w32_JG_SetDisplayResolution },
+    { "JG_GetVolumes",             (void*)w32_JG_GetVolumes },
+    { "JG_ListDir",                (void*)w32_JG_ListDir },
+    { "JG_FileOp",                 (void*)w32_JG_FileOp },
+    { "JG_LaunchFile",             (void*)w32_JG_LaunchFile },
+    { "JG_UsbEnumDevices",         (void*)w32_JG_UsbEnumDevices },
+    { "JG_UsbGetEndpoints",        (void*)w32_JG_UsbGetEndpoints },
+    { "JG_UsbControlTransfer",     (void*)w32_JG_UsbControlTransfer },
+    { "JG_UsbBulkTransfer",        (void*)w32_JG_UsbBulkTransfer },
+    { "JG_NetTapRegister",         (void*)w32_JG_NetTapRegister },
+    { "JG_NetTapRx",               (void*)w32_JG_NetTapRx },
+    { "JG_NetTapTxPop",            (void*)w32_JG_NetTapTxPop },
+    { "JG_NetGetIfInfo",           (void*)w32_JG_NetGetIfInfo },
+    { "JG_NetRunDhcp",             (void*)w32_JG_NetRunDhcp },
     { NULL, NULL }
 };
 

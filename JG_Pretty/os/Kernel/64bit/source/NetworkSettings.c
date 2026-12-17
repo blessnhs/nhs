@@ -134,8 +134,15 @@ static void ns_load_from_netif( NS_STATE* st )
     netif_t* eth = netif_findbyname( "eth0" );
     if( !eth )
     {
+        st->v4ManualIP = TRUE;
+        st->v4ManualDNS = TRUE;
+        ns_ipv4_to_octets( NET_IPV4_TO_ADDR( 192, 168, 0, 25 ), st->v4Octets[ NS_V4_FIELD_IP ] );
+        ns_ipv4_to_octets( NET_IPV4_TO_ADDR( 255, 255, 255, 0 ), st->v4Octets[ NS_V4_FIELD_MASK ] );
+        ns_ipv4_to_octets( NET_IPV4_TO_ADDR( 192, 168, 0, 1 ), st->v4Octets[ NS_V4_FIELD_GW ] );
+        ns_ipv4_to_octets( dns_addr_get(), st->v4Octets[ NS_V4_FIELD_DNS1 ] );
+        ns_ipv4_to_octets( dns_addr2_get(), st->v4Octets[ NS_V4_FIELD_DNS2 ] );
         SPrintf( st->statusLine1, "No network adapter (eth0) detected." );
-        st->statusLine2[ 0 ] = '\0';
+        SPrintf( st->statusLine2, "Showing OS default TCP/IPv4 settings." );
         st->statusColor = NS_COLOR_ERR;
         return;
     }

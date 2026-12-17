@@ -117,41 +117,119 @@ static void fat_sfn_to_str(const char sfn[11], char* out)
     out[p] = '\0';
 }
 
+static int fat_utf8_to_utf16(const char* src, WORD* dst, int maxChars)
+{
+    int i = 0, out = 0;
+    while (src[i] && out < maxChars)
+    {
+        BYTE c = (BYTE)src[i];
+        if (c < 0x80)
+        {
+            // Sanitize illegal FAT filename chars
+            if (c == '?' || c == '*' || c == ':' || c == '<' || c == '>' || c == '|' || c == '"')
+                dst[out++] = (WORD)'_';
+            else
+                dst[out++] = (WORD)c;
+            i++;
+        }
+        else if ((c & 0xE0) == 0xC0 && src[i + 1])
+        {
+            dst[out++] = (WORD)(((c & 0x1F) << 6) | ((BYTE)src[i + 1] & 0x3F));
+            i += 2;
+        }
+        else if ((c & 0xF0) == 0xE0 && src[i + 1] && src[i + 2])
+        {
+            dst[out++] = (WORD)(((c & 0x0F) << 12) | (((BYTE)src[i + 1] & 0x3F) << 6) | ((BYTE)src[i + 2] & 0x3F));
+            i += 3;
+        }
+        else
+        {
+            dst[out++] = (WORD)'_';
+            i++;
+        }
+    }
+    return out;
+}
+
+static void fat_utf16_to_utf8(const WORD* src, int len, char* dst, int dstMax)
+{
+    int i, out = 0;
+    for (i = 0; i < len && out < dstMax - 1; i++)
+    {
+        WORD ch = src[i];
+        if (ch == 0x0000 || ch == 0xFFFF) break;
+        if (ch < 0x80)
+        {
+            dst[out++] = (char)ch;
+        }
+        else if (ch < 0x800)
+        {
+            if (out + 2 >= dstMax) break;
+            dst[out++] = (char)(0xC0 | (ch >> 6));
+            dst[out++] = (char)(0x80 | (ch & 0x3F));
+        }
+        else
+        {
+            if (out + 3 >= dstMax) break;
+            dst[out++] = (char)(0xE0 | (ch >> 12));
+            dst[out++] = (char)(0x80 | ((ch >> 6) & 0x3F));
+            dst[out++] = (char)(0x80 | (ch & 0x3F));
+        }
+    }
+    dst[out] = '\0';
+}
+
+static BOOL fat_is_valid_sfn_char(BYTE c)
+{
+    if (c >= 'A' && c <= 'Z') return TRUE;
+    if (c >= '0' && c <= '9') return TRUE;
+    if (c == '_' || c == '-' || c == '$' || c == '~' || c == '!' || c == '#' || c == '%' || c == '&' || c == '(' || c == ')')
+        return TRUE;
+    return FALSE;
+}
+
 static void fat_make_sfn(const char* name, char outSfn[11], BOOL* outNeedsLFN)
 {
+    static const char hex[] = "0123456789ABCDEF";
     MemSet(outSfn, ' ', 11);
     *outNeedsLFN = FALSE;
 
     int len = (int)strlen(name);
+    BYTE hash = 0x5A;
     int dot = -1, i;
-    for (i = len - 1; i >= 0; i--)
+    for (i = 0; i < len; i++)
     {
-        if (name[i] == '.')
-        {
-            dot = i;
-            break;
-        }
+        hash = (BYTE)((hash * 33U) ^ (BYTE)name[i]);
+        if (name[i] == '.') dot = i;
     }
 
     int baseLen = (dot >= 0) ? dot : len;
     int extLen  = (dot >= 0) ? (len - dot - 1) : 0;
-
     if (baseLen > 8 || extLen > 3)
         *outNeedsLFN = TRUE;
 
     int bi = 0;
     for (i = 0; i < baseLen && bi < 8; i++)
     {
-        char c = name[i];
-        if (c == ' ' || c == '.') { *outNeedsLFN = TRUE; continue; }
-        if (c >= 'a' && c <= 'z') { *outNeedsLFN = TRUE; c = (char)(c - 'a' + 'A'); }
-        outSfn[bi++] = c;
+        BYTE c = (BYTE)name[i];
+        if (c >= 'a' && c <= 'z') { *outNeedsLFN = TRUE; c = (BYTE)(c - 'a' + 'A'); }
+        if (!fat_is_valid_sfn_char(c)) { *outNeedsLFN = TRUE; continue; }
+        outSfn[bi++] = (char)c;
     }
 
-    if (*outNeedsLFN && baseLen > 8)
+    if (bi == 0)
     {
-        outSfn[6] = '~';
-        outSfn[7] = '1';
+        outSfn[0] = 'F'; outSfn[1] = 'I'; outSfn[2] = 'L'; outSfn[3] = 'E';
+        bi = 4;
+        *outNeedsLFN = TRUE;
+    }
+
+    if (*outNeedsLFN)
+    {
+        int p = (bi > 5) ? 5 : bi;
+        outSfn[p]     = '~';
+        outSfn[p + 1] = hex[(hash >> 4) & 0x0F];
+        outSfn[p + 2] = hex[hash & 0x0F];
     }
 
     int ei = 0;
@@ -159,10 +237,10 @@ static void fat_make_sfn(const char* name, char outSfn[11], BOOL* outNeedsLFN)
     {
         for (i = dot + 1; i < len && ei < 3; i++)
         {
-            char c = name[i];
-            if (c == ' ') { *outNeedsLFN = TRUE; continue; }
-            if (c >= 'a' && c <= 'z') { *outNeedsLFN = TRUE; c = (char)(c - 'a' + 'A'); }
-            outSfn[8 + ei++] = c;
+            BYTE c = (BYTE)name[i];
+            if (c >= 'a' && c <= 'z') { *outNeedsLFN = TRUE; c = (BYTE)(c - 'a' + 'A'); }
+            if (!fat_is_valid_sfn_char(c)) { *outNeedsLFN = TRUE; continue; }
+            outSfn[8 + ei++] = (char)c;
         }
     }
 }
@@ -249,54 +327,210 @@ static DWORD fat_eoc_val(const FAT_VOLUME* vol)
     return vol->isFAT32 ? 0x0FFFFFFFU : 0xFFFFU;
 }
 
-static DWORD fat_alloc_cluster(FAT_VOLUME* vol)
+static BOOL fat_flush_window(const FAT_VOLUME* vol, DWORD winSec, DWORD winCount, const BYTE* winBuf)
 {
-    BYTE* sec = (BYTE*)AllocateMemory(vol->bytesPerSector);
-    if (!sec) return 0;
+    DWORD f;
+    for (f = 0; f < vol->numFATs; f++)
+    {
+        QWORD lba = vol->partStartLBA + vol->fatStartLBA + (QWORD)f * vol->fatSizeSectors + winSec;
+        if (!BlockDev_Write(vol->dev, lba, winCount, winBuf))
+            return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL fat_alloc_chain(FAT_VOLUME* vol, DWORD count, DWORD* outClusters)
+{
+    if (!vol || count == 0 || !outClusters)
+        return FALSE;
+
+    const DWORD kWinMaxSecs = 32; // 16KB FAT window per USB SCSI I/O
+    BYTE* winBuf = (BYTE*)AllocateMemory((size_t)kWinMaxSecs * vol->bytesPerSector);
+    if (!winBuf)
+        return FALSE;
 
     DWORD entriesPerSec = vol->isFAT32 ? (vol->bytesPerSector / 4) : (vol->bytesPerSector / 2);
-    DWORD s;
-    for (s = 0; s < vol->fatSizeSectors; s++)
+    DWORD hint = (vol->nextAllocCluster >= 2 && vol->nextAllocCluster < vol->totalClusters + 2)
+                 ? vol->nextAllocCluster : 2;
+    DWORD startSec = hint / entriesPerSec;
+    if (startSec >= vol->fatSizeSectors)
+        startSec = 0;
+
+    // Phase 1: Linearly scan FAT in 32-sector chunks to find `count` free clusters
+    DWORD found = 0;
+    int pass;
+    for (pass = 0; pass < 2 && found < count; pass++)
     {
-        QWORD lba = vol->partStartLBA + vol->fatStartLBA + s;
-        if (!BlockDev_Read(vol->dev, lba, 1, sec))
-            break;
-        DWORD i;
-        for (i = 0; i < entriesPerSec; i++)
+        DWORD sBegin = (pass == 0) ? startSec : 0;
+        DWORD sEnd   = (pass == 0) ? vol->fatSizeSectors : startSec;
+        DWORD s = sBegin;
+        while (s < sEnd && found < count)
         {
-            DWORD cl = s * entriesPerSec + i;
-            if (cl < 2) continue;
-            if (cl >= vol->totalClusters + 2)
+            DWORD chunkSecs = sEnd - s;
+            if (chunkSecs > kWinMaxSecs) chunkSecs = kWinMaxSecs;
+            QWORD lba = vol->partStartLBA + vol->fatStartLBA + s;
+            if (!BlockDev_Read(vol->dev, lba, chunkSecs, winBuf))
             {
-                FreeMemory(sec);
-                return 0;
+                FreeMemory(winBuf);
+                return FALSE;
             }
-            DWORD val = vol->isFAT32 ? ((*(DWORD*)(sec + i * 4)) & 0x0FFFFFFFU) : (*(WORD*)(sec + i * 2));
-            if (val == 0)
+            DWORD secIdx;
+            for (secIdx = 0; secIdx < chunkSecs && found < count; secIdx++)
             {
-                FreeMemory(sec);
-                if (fat_set_entry(vol, cl, fat_eoc_val(vol)))
-                    return cl;
-                return 0;
+                const BYTE* secPtr = winBuf + (size_t)secIdx * vol->bytesPerSector;
+                DWORD baseCl = (s + secIdx) * entriesPerSec;
+                DWORD i;
+                for (i = 0; i < entriesPerSec && found < count; i++)
+                {
+                    DWORD cl = baseCl + i;
+                    if (cl < 2) continue;
+                    if (pass == 0 && cl < hint) continue;
+                    if (cl >= vol->totalClusters + 2) break;
+                    DWORD val = vol->isFAT32 ? ((*(const DWORD*)(secPtr + i * 4)) & 0x0FFFFFFFU)
+                                             : (*(const WORD*)(secPtr + i * 2));
+                    if (val == 0)
+                        outClusters[found++] = cl;
+                }
             }
+            s += chunkSecs;
         }
     }
 
-    FreeMemory(sec);
+    if (found < count)
+    {
+        FreeMemory(winBuf);
+        return FALSE;
+    }
+
+    // Phase 2: Commit the full cluster chain in batched 32-sector FAT windows
+    DWORD eoc = fat_eoc_val(vol);
+    DWORD curWinSec = 0xFFFFFFFFU;
+    DWORD curWinCount = 0;
+    BOOL dirty = FALSE;
+
+    DWORD idx;
+    for (idx = 0; idx < count; idx++)
+    {
+        DWORD cl = outClusters[idx];
+        DWORD nextVal = (idx + 1 < count) ? outClusters[idx + 1] : eoc;
+        DWORD secOff = cl / entriesPerSec;
+        DWORD inSecIdx = cl % entriesPerSec;
+
+        if (curWinSec == 0xFFFFFFFFU || secOff < curWinSec || secOff >= curWinSec + curWinCount)
+        {
+            if (dirty)
+            {
+                if (!fat_flush_window(vol, curWinSec, curWinCount, winBuf))
+                {
+                    FreeMemory(winBuf);
+                    return FALSE;
+                }
+                dirty = FALSE;
+            }
+            curWinSec = secOff;
+            curWinCount = vol->fatSizeSectors - curWinSec;
+            if (curWinCount > kWinMaxSecs) curWinCount = kWinMaxSecs;
+            QWORD lba = vol->partStartLBA + vol->fatStartLBA + curWinSec;
+            if (!BlockDev_Read(vol->dev, lba, curWinCount, winBuf))
+            {
+                FreeMemory(winBuf);
+                return FALSE;
+            }
+        }
+
+        BYTE* secPtr = winBuf + (size_t)(secOff - curWinSec) * vol->bytesPerSector;
+        if (vol->isFAT32)
+        {
+            DWORD old = *(DWORD*)(secPtr + inSecIdx * 4);
+            *(DWORD*)(secPtr + inSecIdx * 4) = (old & 0xF0000000U) | (nextVal & 0x0FFFFFFFU);
+        }
+        else
+        {
+            *(WORD*)(secPtr + inSecIdx * 2) = (WORD)(nextVal & 0xFFFFU);
+        }
+        dirty = TRUE;
+    }
+
+    if (dirty)
+    {
+        if (!fat_flush_window(vol, curWinSec, curWinCount, winBuf))
+        {
+            FreeMemory(winBuf);
+            return FALSE;
+        }
+    }
+
+    vol->nextAllocCluster = outClusters[count - 1] + 1;
+    if (vol->nextAllocCluster >= vol->totalClusters + 2)
+        vol->nextAllocCluster = 2;
+
+    FreeMemory(winBuf);
+    return TRUE;
+}
+
+static DWORD fat_alloc_cluster(FAT_VOLUME* vol)
+{
+    DWORD cl = 0;
+    if (fat_alloc_chain(vol, 1, &cl))
+        return cl;
     return 0;
 }
 
 static void fat_free_chain(FAT_VOLUME* vol, DWORD firstCluster)
 {
+    BYTE* sec = (BYTE*)AllocateMemory(vol->bytesPerSector);
+    if (!sec) return;
+
+    DWORD entriesPerSec = vol->isFAT32 ? (vol->bytesPerSector / 4) : (vol->bytesPerSector / 2);
+    DWORD cachedSec = 0xFFFFFFFFU;
+    BOOL dirty = FALSE;
     DWORD cur = firstCluster;
     int guard = 0;
-    while (cur >= 2 && !fat_is_eoc(vol, cur) && guard < 65536)
+
+    while (cur >= 2 && cur < vol->totalClusters + 2 && !fat_is_eoc(vol, cur) && guard < 262144)
     {
-        DWORD nxt = fat_get_entry(vol, cur);
-        fat_set_entry(vol, cur, 0);
+        if (cur < vol->nextAllocCluster)
+            vol->nextAllocCluster = cur;
+
+        DWORD secOff = cur / entriesPerSec;
+        DWORD inSecIdx = cur % entriesPerSec;
+        if (secOff >= vol->fatSizeSectors)
+            break;
+
+        if (secOff != cachedSec)
+        {
+            if (dirty)
+            {
+                fat_flush_window(vol, cachedSec, 1, sec);
+                dirty = FALSE;
+            }
+            QWORD lba = vol->partStartLBA + vol->fatStartLBA + secOff;
+            if (!BlockDev_Read(vol->dev, lba, 1, sec))
+                break;
+            cachedSec = secOff;
+        }
+
+        DWORD nxt;
+        if (vol->isFAT32)
+        {
+            DWORD old = *(DWORD*)(sec + inSecIdx * 4);
+            nxt = old & 0x0FFFFFFFU;
+            *(DWORD*)(sec + inSecIdx * 4) = (old & 0xF0000000U);
+        }
+        else
+        {
+            nxt = (DWORD)(*(WORD*)(sec + inSecIdx * 2));
+            *(WORD*)(sec + inSecIdx * 2) = 0;
+        }
+        dirty = TRUE;
         cur = nxt;
         guard++;
     }
+
+    if (dirty && cachedSec != 0xFFFFFFFFU)
+        fat_flush_window(vol, cachedSec, 1, sec);
+
+    FreeMemory(sec);
 }
 
 // =============================================================================
@@ -366,6 +600,7 @@ BOOL FATVFS_Mount(FAT_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sect
     vol->totalClusters = dataSecs / vol->sectorsPerCluster;
     vol->isFAT32 = (vol->totalClusters >= 65525 || bpb->fatSize16 == 0);
     vol->rootCluster = vol->isFAT32 ? bpb->rootCluster : 0;
+    vol->nextAllocCluster = 2;
 
     // Extract volume label
     const char* rawLabel = vol->isFAT32 ? bpb->volumeLabel : (const char*)(sec + 43);
@@ -396,10 +631,10 @@ typedef struct
     int   lfnCount;
 } FAT_ITEM;
 
-static void fat_extract_lfn_part(const FAT_LFN_ENT* lfn, char* lfnBuf, int bufMax)
+static void fat_extract_lfn_part(const FAT_LFN_ENT* lfn, WORD* lfnWBuf, int maxW)
 {
     int seq = (lfn->ord & 0x3F) - 1;
-    if (seq < 0 || seq * 13 >= bufMax - 1)
+    if (seq < 0 || seq * 13 >= maxW - 1)
         return;
     int base = seq * 13;
     WORD chars[13];
@@ -408,14 +643,14 @@ static void fat_extract_lfn_part(const FAT_LFN_ENT* lfn, char* lfnBuf, int bufMa
     for (i = 0; i < 6; i++) chars[5 + i] = lfn->name2[i];
     for (i = 0; i < 2; i++) chars[11 + i] = lfn->name3[i];
 
-    for (i = 0; i < 13 && base + i < bufMax - 1; i++)
+    for (i = 0; i < 13 && base + i < maxW - 1; i++)
     {
         if (chars[i] == 0x0000 || chars[i] == 0xFFFF)
         {
-            lfnBuf[base + i] = '\0';
+            lfnWBuf[base + i] = 0x0000;
             break;
         }
-        lfnBuf[base + i] = (chars[i] < 0x80) ? (char)chars[i] : '?';
+        lfnWBuf[base + i] = chars[i];
     }
 }
 
@@ -427,10 +662,10 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
     if (!sec) return -1;
 
     int count = 0;
-    char lfnBuf[VFS_MAX_NAME];
+    WORD lfnWBuf[VFS_MAX_NAME];
     BOOL hasLFN = FALSE;
     int lfnCount = 0;
-    MemSet(lfnBuf, 0, sizeof(lfnBuf));
+    MemSet(lfnWBuf, 0, sizeof(lfnWBuf));
 
     BOOL fixedRoot = (!vol->isFAT32 && dirCluster == 0);
     DWORD curCluster = dirCluster;
@@ -490,7 +725,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
             {
                 hasLFN = FALSE;
                 lfnCount = 0;
-                MemSet(lfnBuf, 0, sizeof(lfnBuf));
+                MemSet(lfnWBuf, 0, sizeof(lfnWBuf));
                 continue;
             }
             if (ent->attr == FAT_ATTR_LFN)
@@ -498,10 +733,10 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
                 const FAT_LFN_ENT* lfn = (const FAT_LFN_ENT*)ent;
                 if (lfn->ord & 0x40)
                 {
-                    MemSet(lfnBuf, 0, sizeof(lfnBuf));
+                    MemSet(lfnWBuf, 0, sizeof(lfnWBuf));
                     lfnCount = 0;
                 }
-                fat_extract_lfn_part(lfn, lfnBuf, sizeof(lfnBuf));
+                fat_extract_lfn_part(lfn, lfnWBuf, VFS_MAX_NAME);
                 hasLFN = TRUE;
                 lfnCount++;
                 continue;
@@ -514,15 +749,15 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
             }
 
             char nm[VFS_MAX_NAME];
-            if (hasLFN && lfnBuf[0] != '\0')
-                MemCpy(nm, lfnBuf, strlen(lfnBuf) + 1);
+            if (hasLFN && lfnWBuf[0] != 0)
+                fat_utf16_to_utf8(lfnWBuf, VFS_MAX_NAME - 1, nm, sizeof(nm));
             else
                 fat_sfn_to_str(ent->name, nm);
 
             int curLfnCount = hasLFN ? lfnCount : 0;
             hasLFN = FALSE;
             lfnCount = 0;
-            MemSet(lfnBuf, 0, sizeof(lfnBuf));
+            MemSet(lfnWBuf, 0, sizeof(lfnWBuf));
 
             if ((nm[0] == '.' && nm[1] == '\0') || (nm[0] == '.' && nm[1] == '.' && nm[2] == '\0'))
                 continue;
@@ -661,28 +896,71 @@ BOOL FATVFS_ReadFile(FAT_VOLUME* vol, const char* relPath, void* buf, QWORD maxL
     if (toRead == 0)
         return TRUE;
 
-    BYTE* clBuf = (BYTE*)AllocateMemory(vol->clusterSize);
-    if (!clBuf) return FALSE;
+    DWORD maxRunClusters = 32768U / vol->clusterSize;
+    if (maxRunClusters < 1) maxRunClusters = 1;
+    BYTE* runBuf = (BYTE*)AllocateMemory((size_t)maxRunClusters * vol->clusterSize);
+    BYTE* fatSec = (BYTE*)AllocateMemory(vol->bytesPerSector);
+    if (!runBuf || !fatSec)
+    {
+        if (runBuf) FreeMemory(runBuf);
+        if (fatSec) FreeMemory(fatSec);
+        return FALSE;
+    }
 
+    DWORD entriesPerSec = vol->isFAT32 ? (vol->bytesPerSector / 4) : (vol->bytesPerSector / 2);
+    DWORD cachedFatSec = 0xFFFFFFFFU;
     BYTE* out = (BYTE*)buf;
     QWORD remaining = toRead;
     DWORD cur = item.firstCluster;
 
-    while (remaining > 0 && cur >= 2 && !fat_is_eoc(vol, cur))
+    while (remaining > 0 && cur >= 2 && cur < vol->totalClusters + 2 && !fat_is_eoc(vol, cur))
     {
-        if (!BlockDev_Read(vol->dev, fat_cluster_lba(vol, cur), vol->sectorsPerCluster, clBuf))
+        DWORD runStart = cur;
+        DWORD runClusters = 0;
+        DWORD maxNeeded = (DWORD)((remaining + vol->clusterSize - 1) / vol->clusterSize);
+        if (maxNeeded > maxRunClusters) maxNeeded = maxRunClusters;
+
+        while (runClusters < maxNeeded && cur >= 2 && cur < vol->totalClusters + 2 && !fat_is_eoc(vol, cur))
         {
-            FreeMemory(clBuf);
+            if (runClusters > 0 && cur != runStart + runClusters)
+                break;
+            runClusters++;
+            DWORD secOff = cur / entriesPerSec;
+            DWORD inSecIdx = cur % entriesPerSec;
+            if (secOff >= vol->fatSizeSectors)
+            {
+                cur = 0x0FFFFFFFU;
+                break;
+            }
+            if (secOff != cachedFatSec)
+            {
+                if (!BlockDev_Read(vol->dev, vol->partStartLBA + vol->fatStartLBA + secOff, 1, fatSec))
+                {
+                    FreeMemory(fatSec);
+                    FreeMemory(runBuf);
+                    return FALSE;
+                }
+                cachedFatSec = secOff;
+            }
+            cur = vol->isFAT32 ? ((*(const DWORD*)(fatSec + inSecIdx * 4)) & 0x0FFFFFFFU)
+                               : (DWORD)(*(const WORD*)(fatSec + inSecIdx * 2));
+        }
+
+        if (!BlockDev_Read(vol->dev, fat_cluster_lba(vol, runStart), runClusters * vol->sectorsPerCluster, runBuf))
+        {
+            FreeMemory(fatSec);
+            FreeMemory(runBuf);
             return FALSE;
         }
-        DWORD chunk = (remaining < vol->clusterSize) ? (DWORD)remaining : vol->clusterSize;
-        MemCpy(out, clBuf, chunk);
+        QWORD runBytes = (QWORD)runClusters * vol->clusterSize;
+        DWORD chunk = (remaining < runBytes) ? (DWORD)remaining : (DWORD)runBytes;
+        MemCpy(out, runBuf, chunk);
         out += chunk;
         remaining -= chunk;
-        cur = fat_get_entry(vol, cur);
     }
 
-    FreeMemory(clBuf);
+    FreeMemory(fatSec);
+    FreeMemory(runBuf);
     if (outRead) *outRead = toRead - remaining;
     return (remaining == 0);
 }
@@ -736,57 +1014,80 @@ BOOL FATVFS_WriteFile(FAT_VOLUME* vol, const char* relPath, const void* buf, QWO
         FATVFS_DeleteFile(vol, relPath);
     }
 
-    // 1. Allocate clusters and write data
+    // 1. Batch-allocate entire cluster chain in one FAT pass and write contiguous runs up to 32KB
     DWORD firstClus = 0;
-    DWORD prevClus = 0;
     if (len > 0)
     {
-        BYTE* clBuf = (BYTE*)AllocateMemory(vol->clusterSize);
-        if (!clBuf) return FALSE;
+        DWORD numClusters = (DWORD)((len + vol->clusterSize - 1) / vol->clusterSize);
+        DWORD* clList = (DWORD*)AllocateMemory((size_t)numClusters * sizeof(DWORD));
+        if (!clList) return FALSE;
+
+        if (!fat_alloc_chain(vol, numClusters, clList))
+        {
+            FreeMemory(clList);
+            return FALSE;
+        }
+        firstClus = clList[0];
+
+        DWORD maxRunClusters = 32768U / vol->clusterSize;
+        if (maxRunClusters < 1) maxRunClusters = 1;
+        BYTE* runBuf = (BYTE*)AllocateMemory((size_t)maxRunClusters * vol->clusterSize);
+        if (!runBuf)
+        {
+            fat_free_chain(vol, firstClus);
+            FreeMemory(clList);
+            return FALSE;
+        }
+
         const BYTE* in = (const BYTE*)buf;
         QWORD remaining = len;
+        DWORD idx = 0;
 
-        while (remaining > 0)
+        while (idx < numClusters)
         {
-            DWORD cl = fat_alloc_cluster(vol);
-            if (cl == 0)
+            DWORD runStart = clList[idx];
+            DWORD runLen = 1;
+            while (idx + runLen < numClusters && runLen < maxRunClusters &&
+                   clList[idx + runLen] == runStart + runLen)
             {
-                if (firstClus >= 2) fat_free_chain(vol, firstClus);
-                FreeMemory(clBuf);
-                return FALSE;
+                runLen++;
             }
-            if (firstClus == 0)
-                firstClus = cl;
-            else
-                fat_set_entry(vol, prevClus, cl);
-            prevClus = cl;
 
-            DWORD chunk = (remaining < vol->clusterSize) ? (DWORD)remaining : vol->clusterSize;
-            MemSet(clBuf, 0, vol->clusterSize);
-            MemCpy(clBuf, in, chunk);
-            if (!BlockDev_Write(vol->dev, fat_cluster_lba(vol, cl), vol->sectorsPerCluster, clBuf))
+            DWORD runBytes = runLen * vol->clusterSize;
+            DWORD copyBytes = (remaining < (QWORD)runBytes) ? (DWORD)remaining : runBytes;
+            if (copyBytes < runBytes)
+                MemSet(runBuf + copyBytes, 0, runBytes - copyBytes);
+            MemCpy(runBuf, in, copyBytes);
+
+            if (!BlockDev_Write(vol->dev, fat_cluster_lba(vol, runStart), runLen * vol->sectorsPerCluster, runBuf))
             {
                 fat_free_chain(vol, firstClus);
-                FreeMemory(clBuf);
+                FreeMemory(runBuf);
+                FreeMemory(clList);
                 return FALSE;
             }
-            in += chunk;
-            remaining -= chunk;
+
+            in += copyBytes;
+            remaining -= copyBytes;
+            idx += runLen;
         }
-        FreeMemory(clBuf);
+
+        FreeMemory(runBuf);
+        FreeMemory(clList);
     }
 
-    // 2. Build directory entries (LFN entries + 1 SFN entry)
+    // 2. Build directory entries (UTF-16LE LFN entries + 1 SFN entry)
     char sfn[11];
     BOOL needsLFN = FALSE;
     fat_make_sfn(leaf, sfn, &needsLFN);
 
-    int nameLen = (int)strlen(leaf);
+    WORD wLeaf[160];
+    int nameLen = fat_utf8_to_utf16(leaf, wLeaf, 156);
     int lfnCount = needsLFN ? ((nameLen + 12) / 13) : 0;
-    if (lfnCount > 10) lfnCount = 10;
+    if (lfnCount > 12) lfnCount = 12;
     int totalSlots = lfnCount + 1;
 
-    BYTE entBuf[32 * 12];
+    BYTE entBuf[32 * 14];
     MemSet(entBuf, 0, (size_t)totalSlots * 32);
     BYTE chk = fat_lfn_checksum(sfn);
 
@@ -807,7 +1108,7 @@ BOOL FATVFS_WriteFile(FAT_VOLUME* vol, const char* relPath, const void* buf, QWO
         for (k = 0; k < 13; k++)
         {
             int idx = base + k;
-            if (idx < nameLen) w[k] = (WORD)(BYTE)leaf[idx];
+            if (idx < nameLen) w[k] = wLeaf[idx];
             else if (idx == nameLen) w[k] = 0x0000;
             else w[k] = 0xFFFF;
         }
@@ -969,17 +1270,18 @@ BOOL FATVFS_CreateDir(FAT_VOLUME* vol, const char* relPath)
     }
     FreeMemory(clBuf);
 
-    // 2. Build LFN + SFN directory entry for parent
+    // 2. Build UTF-16LE LFN + SFN directory entry for parent
     char sfn[11];
     BOOL needsLFN = FALSE;
     fat_make_sfn(leaf, sfn, &needsLFN);
 
-    int nameLen = (int)strlen(leaf);
+    WORD wLeaf[160];
+    int nameLen = fat_utf8_to_utf16(leaf, wLeaf, 156);
     int lfnCount = needsLFN ? ((nameLen + 12) / 13) : 0;
-    if (lfnCount > 10) lfnCount = 10;
+    if (lfnCount > 12) lfnCount = 12;
     int totalSlots = lfnCount + 1;
 
-    BYTE entBuf[32 * 12];
+    BYTE entBuf[32 * 14];
     MemSet(entBuf, 0, (size_t)totalSlots * 32);
     BYTE chk = fat_lfn_checksum(sfn);
 
@@ -997,7 +1299,7 @@ BOOL FATVFS_CreateDir(FAT_VOLUME* vol, const char* relPath)
         for (k = 0; k < 13; k++)
         {
             int idx = base + k;
-            if (idx < nameLen) w[k] = (WORD)(BYTE)leaf[idx];
+            if (idx < nameLen) w[k] = wLeaf[idx];
             else if (idx == nameLen) w[k] = 0x0000;
             else w[k] = 0xFFFF;
         }

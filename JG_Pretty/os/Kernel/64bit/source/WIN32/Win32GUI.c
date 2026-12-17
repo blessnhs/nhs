@@ -610,17 +610,29 @@ static W32_BOOL WIN32_ABI w32_BitBlt(W32_HDC hdcDst, int x, int y, int cx, int c
         }
         else
         {
-            int row, col;
-            for (row = 0; row < cy; row++)
+            WINDOW* pstWindow = GetWindowWithWindowLock(pWin->jgWinId);
+            if (pstWindow)
             {
-                int sy = y1 + row;
-                if (sy < 0 || sy >= sbm->h) continue;
-                for (col = 0; col < cx; col++)
+                int winW = pstWindow->stArea.iX2 - pstWindow->stArea.iX1 + 1;
+                int winH = pstWindow->stArea.iY2 - pstWindow->stArea.iY1 + 1;
+                for (int row = 0; row < cy; row++)
                 {
-                    int sx = x1 + col;
-                    if (sx < 0 || sx >= sbm->w) continue;
-                    DrawPixel(pWin->jgWinId, x + col, WINDOW_TITLEBAR_HEIGHT + y + row, sbm->pixels[sy * sbm->w + sx]);
+                    int sy = y1 + row;
+                    int dy = WINDOW_TITLEBAR_HEIGHT + y + row;
+                    if (sy < 0 || sy >= sbm->h || dy < 0 || dy >= winH) continue;
+                    int sx = x1, dx = x, w = cx;
+                    if (sx < 0) { w += sx; dx -= sx; sx = 0; }
+                    if (dx < 0) { w += dx; sx -= dx; dx = 0; }
+                    if (sx + w > sbm->w) w = sbm->w - sx;
+                    if (dx + w > winW)   w = winW - dx;
+                    if (w > 0)
+                    {
+                        MemCpy(pstWindow->pstWindowBuffer + (QWORD)dy * (QWORD)winW + dx,
+                               sbm->pixels + (QWORD)sy * (QWORD)sbm->w + sx,
+                               (QWORD)w * sizeof(COLOR));
+                    }
                 }
+                Unlock(&pstWindow->stLock);
             }
         }
         return 1;
@@ -1621,6 +1633,22 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
             if (ev.qwType == EVENT_WINDOW_CLOSE)
             {
                 outMsg->message = W32_WM_CLOSE;
+                if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
+                return TRUE;
+            }
+            else if (ev.qwType == EVENT_MOUSE_WHEEL)
+            {
+                int cx = ev.stMouseEvent.stPoint.iX - 2;
+                int cy = ev.stMouseEvent.stPoint.iY - WINDOW_TITLEBAR_HEIGHT;
+                if (cx < 0) cx = 0;
+                if (cy < 0) cy = 0;
+                int delta = ev.stMouseEvent.iWheelDelta * 120;
+                if (delta > 3600) delta = 3600;
+                if (delta < -3600) delta = -3600;
+                outMsg->message = W32_WM_MOUSEWHEEL;
+                outMsg->wParam = ((W32_WPARAM)(WORD)(short)delta) << 16;
+                outMsg->lParam = (W32_LPARAM)(((cy & 0xFFFF) << 16) | (cx & 0xFFFF));
+                outMsg->pt.x = cx; outMsg->pt.y = cy;
                 if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
                 return TRUE;
             }
@@ -2638,11 +2666,44 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
     BOOL topDown = (bmH < 0);
     if (bmH < 0) bmH = -bmH;
     int bpp = lpbmi->bmiHeader.biBitCount;
-    if (bmW <= 0 || bmH <= 0 || (bpp != 8 && bpp != 24 && bpp != 32)) return 0;
+    if (bmW <= 0 || bmH <= 0 || (bpp != 8 && bpp != 16 && bpp != 24 && bpp != 32)) return 0;
 
     int stride = ((bmW * bpp + 31) / 32) * 4;
     const BYTE* bits = (const BYTE*)lpBits;
     const DWORD* pal = (const DWORD*)((const BYTE*)lpbmi + lpbmi->bmiHeader.biSize);
+    BOOL isRgb565 = (bpp == 16 && lpbmi->bmiHeader.biCompression == 3 && pal[0] == 0xF800);
+
+    /* Ultra-fast 32-bit BGRA -> MemDC direct row blit (zero per-pixel division or function calls) */
+    if (dc->isMemDC && bpp == 32 && dc->bitmapIdx >= 0 && dc->bitmapIdx < WIN32_MAX_BITMAPS)
+    {
+        WIN32_BITMAP* bm = &pProc->bitmaps[dc->bitmapIdx];
+        if (!bm->used || !bm->pixels) return 0;
+        int dyStart = (yDest < 0) ? -yDest : 0;
+        int dyEnd = (yDest + dstH > bm->h) ? (bm->h - yDest) : dstH;
+        int dxStart = (xDest < 0) ? -xDest : 0;
+        int dxEnd = (xDest + dstW > bm->w) ? (bm->w - xDest) : dstW;
+        if (dyStart >= dyEnd || dxStart >= dxEnd) return srcH;
+
+        QWORD xStep = ((QWORD)srcW << 16) / (QWORD)dstW;
+        QWORD uStart = (QWORD)dxStart * xStep;
+        for (int dy = dyStart; dy < dyEnd; dy++)
+        {
+            int sy = ySrc + (int)(((QWORD)dy * (QWORD)srcH) / (QWORD)dstH);
+            if (sy < 0 || sy >= bmH) continue;
+            int rowIdx = topDown ? sy : (bmH - 1 - sy);
+            const DWORD* srcRow = (const DWORD*)(bits + (QWORD)rowIdx * (QWORD)stride);
+            COLOR* dstRow = bm->pixels + (QWORD)(yDest + dy) * (QWORD)bm->w;
+            QWORD u = uStart;
+            for (int dx = dxStart; dx < dxEnd; dx++)
+            {
+                int sx = xSrc + (int)(u >> 16);
+                u += xStep;
+                if ((unsigned)sx < (unsigned)bmW)
+                    dstRow[xDest + dx] = srcRow[sx] & 0x00FFFFFFU;
+            }
+        }
+        return srcH;
+    }
 
     for (int dy = 0; dy < dstH; dy++)
     {
@@ -2664,6 +2725,24 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
             {
                 const BYTE* p = row + sx * 3;
                 col = RGB(p[2], p[1], p[0]);
+            }
+            else if (bpp == 16)
+            {
+                WORD px = ((const WORD*)row)[sx];
+                if (isRgb565)
+                {
+                    BYTE r5 = (BYTE)((px >> 11) & 0x1F);
+                    BYTE g6 = (BYTE)((px >> 5)  & 0x3F);
+                    BYTE b5 = (BYTE)(px & 0x1F);
+                    col = RGB((r5 << 3) | (r5 >> 2), (g6 << 2) | (g6 >> 4), (b5 << 3) | (b5 >> 2));
+                }
+                else
+                {
+                    BYTE r5 = (BYTE)((px >> 10) & 0x1F);
+                    BYTE g5 = (BYTE)((px >> 5)  & 0x1F);
+                    BYTE b5 = (BYTE)(px & 0x1F);
+                    col = RGB((r5 << 3) | (r5 >> 2), (g5 << 3) | (g5 >> 2), (b5 << 3) | (b5 >> 2));
+                }
             }
             else if (bpp == 8)
             {

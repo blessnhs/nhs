@@ -844,7 +844,7 @@ FS_ERROR usb_readSectors(uint32_t sector, void* buffer, uint32_t count, disk_t* 
 
     while (remain > 0)
     {
-        uint32_t chunk = (remain > 8) ? 8 : remain;
+        uint32_t chunk = (remain > 64) ? 64 : remain;
         if (!usb_sendSCSICommand(msd, 0x28, curLba, (uint16_t)(chunk * secSize), p, 0))
         {
             // Retry once after lightweight BBB recovery in case of transient STALL/phase glitch
@@ -883,11 +883,16 @@ FS_ERROR usb_writeSectors(uint32_t sector, const void* buffer, uint32_t count, d
 
     while (remain > 0)
     {
-        uint32_t chunk = (remain > 8) ? 8 : remain;
+        uint32_t chunk = (remain > 64) ? 64 : remain;
         if (!usb_sendSCSICommand_out(msd, 0x2A, curLba, (uint16_t)(chunk * secSize), p, 0))
         {
-            DebugLog_Write("USBMSD", "WRITE_FAIL lba=%u chunk=%u", curLba, chunk);
-            return CE_WRITE_ERROR;
+            DebugLog_Write("USBMSD", "WRITE_RETRY lba=%u chunk=%u", curLba, chunk);
+            usb_resetRecoveryMSD(msd);
+            if (!usb_sendSCSICommand_out(msd, 0x2A, curLba, (uint16_t)(chunk * secSize), p, 0))
+            {
+                DebugLog_Write("USBMSD", "WRITE_FAIL lba=%u chunk=%u", curLba, chunk);
+                return CE_WRITE_ERROR;
+            }
         }
         p += chunk * secSize;
         curLba += chunk;

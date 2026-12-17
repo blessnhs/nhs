@@ -1,0 +1,60 @@
+; Standard Windows Network Adapter Driver INF Pack for JG OS
+[Version]
+Signature   = "$Windows NT$"
+Class       = Net
+ClassGUID   = {4d36e972-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+DriverVer   = 12/16/2026,10.72.524.2026
+
+[Manufacturer]
+%Realtek% = Realtek, NTamd64
+%Intel%   = Intel, NTamd64
+%AMD%     = AMD, NTamd64
+
+[Realtek.NTamd64]
+%RTL8168.Desc% = RTL8168.ndi, PCI\VEN_10EC&DEV_8168
+%RTL8169.Desc% = RTL8168.ndi, PCI\VEN_10EC&DEV_8169
+%RTL8136.Desc% = RTL8168.ndi, PCI\VEN_10EC&DEV_8136
+%RTL8125.Desc% = RTL8168.ndi, PCI\VEN_10EC&DEV_8125
+
+[Intel.NTamd64]
+%E1000.Desc%   = E1000.ndi, PCI\VEN_8086&DEV_100E
+%E1000E.Desc%  = E1000.ndi, PCI\VEN_8086&DEV_10D3
+%I219V.Desc%   = E1000.ndi, PCI\VEN_8086&DEV_15B8
+%I219LM.Desc%  = E1000.ndi, PCI\VEN_8086&DEV_15B7
+
+[AMD.NTamd64]
+%PCNET.Desc%   = PCNET.ndi, PCI\VEN_1022&DEV_2000
+
+[RTL8168.ndi.Services]
+AddService = rt640x64, 2, RTL8168.Service
+
+[RTL8168.Service]
+ServiceBinary = %12%\rt640x64.sys
+
+[E1000.ndi.Services]
+AddService = e1dexpress, 2, E1000.Service
+
+[E1000.Service]
+ServiceBinary = %12%\e1d68x64.sys
+
+[PCNET.ndi.Services]
+AddService = pcntpci5, 2, PCNET.Service
+
+[PCNET.Service]
+ServiceBinary = %12%\pcntpci5.sys
+
+[Strings]
+ProviderName = "Realtek / Intel / Microsoft"
+Realtek      = "Realtek"
+Intel        = "Intel Corporation"
+AMD          = "AMD"
+RTL8168.Desc = "Realtek PCIe GbE Family Controller"
+RTL8169.Desc = "Realtek RTL8169 Gigabit Ethernet Adapter"
+RTL8136.Desc = "Realtek PCIe FE Family Controller"
+RTL8125.Desc = "Realtek Gaming 2.5GbE Family Controller"
+E1000.Desc   = "Intel(R) PRO/1000 MT Network Connection"
+E1000E.Desc  = "Intel(R) 82574L Gigabit Network Connection"
+I219V.Desc   = "Intel(R) Ethernet Connection (2) I219-V"
+I219LM.Desc  = "Intel(R) Ethernet Connection (2) I219-LM"
+PCNET.Desc   = "AMD PCNET Family PCI Ethernet Adapter"

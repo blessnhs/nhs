@@ -40,6 +40,8 @@ typedef struct kMousePacketStruct
     BYTE bUSBMouse;
     WORD wAbsX;
     WORD wAbsY;
+    // Scroll wheel delta (+1 = up, -1 = down)
+    signed char cWheel;
 } MOUSEDATA;
 
 #pragma pack( pop )
@@ -64,6 +66,7 @@ BOOL InitializeMouse( void );
 BOOL AccumulateMouseDataAndPutQueue( BYTE bMouseData );
 
 BOOL AccumulateMouseDataAndPutQueueUSB( BYTE x, BYTE y, BYTE status);
+BOOL AccumulateMouseDataAndPutQueueUSBWheel( BYTE x, BYTE y, BYTE status, signed char wheel );
 
 // [DIAG] 클릭 유실 추적용 카운터 (패널 하단 "M:" 표시)
 //  [0] USB 마우스 버튼 상태 변화 수   [1] PS/2 마우스 패킷 수
@@ -73,6 +76,7 @@ BOOL AccumulateMouseDataAndPutQueueUSB( BYTE x, BYTE y, BYTE status);
 #define MOUSE_DIAG_COUNT 7
 extern volatile DWORD g_vdwMouseDiag[ MOUSE_DIAG_COUNT ];
 BOOL AccumulateMouseDataAndPutQueueAbsolute( WORD wAbsX, WORD wAbsY, BYTE status );
+BOOL AccumulateMouseDataAndPutQueueAbsoluteWheel( WORD wAbsX, WORD wAbsY, BYTE status, signed char wheel );
 
 BOOL ActivateMouse( void );
 void EnableMouseInterrupt( void );
@@ -81,5 +85,7 @@ BOOL GetMouseDataFromMouseQueue( BYTE* pbButtonStatus, int* piRelativeX,
         int* piRelativeY);
 BOOL GetMouseDataFromMouseQueueEx( BYTE* pbButtonStatus, int* piX,
         int* piY, BOOL* pbIsAbsolute );
+BOOL GetMouseDataFromMouseQueueWheel( BYTE* pbButtonStatus, int* piX,
+        int* piY, BOOL* pbIsAbsolute, int* piWheel );
 
 #endif /*__MOUSE_H__*/

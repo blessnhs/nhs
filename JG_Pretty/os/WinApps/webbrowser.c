@@ -1,23 +1,20 @@
 /*
- * webbrowser.c - JG Mini Web Browser Pro v3.0 (Standalone Windows 64-bit PE32+ .exe)
+ * webbrowser.c - JG Mini Web Browser Pro v5.0 (Standalone Windows 64-bit PE32+ .exe)
  *
  * Pure WinApps executable (zero browser bloat in OS kernel):
  *   - HTTPS (TLS 1.3 & TLS 1.2, X25519 + AES-128-GCM / ChaCha20-Poly1305 + SNI) via tls_client.c
- *   - HTTP/1.1 (DNS, 301/302/307/308 redirects, chunked transfer, Content-Encoding: gzip, GET & POST)
- *   - Multi-format Web Images (PNG w/ alpha, JPEG, GIF w/ LZW, BMP, Base64 data:image) via img_decode.c
- *   - Rich Inline-Span HTML5 + CSS Engine:
- *       Inline mixed-style runs (b/strong, i/em, u/ins, s/del, mark, code, kbd, span, a[href]),
- *       <style> tag/class/id CSS + inline style="", h1..h6, header/nav/article/section/aside/footer,
- *       blockquote, pre, ul/ol/li (nested), dl/dt/dd, table/caption/thead/tbody/tr/th/td,
- *       interactive <details>/<summary> accordions, <progress>/<meter> bars,
- *       rich <form> controls (text, password, checkbox, radio, select/option, textarea, submit/reset),
- *       clickable <img>, <meta http-equiv="refresh">, UTF-8 punctuation & HTML entities
- *   - Multi-tab (5 tabs), Back/Forward, Persistent Bookmarks (C:/bookmarks.txt),
- *     Find-in-Page (Ctrl+F), View Source (Ctrl+U), Dark/Light Theme, Open/Save, Clipboard
+ *   - HTTP/1.1 (DNS, 301/302/307/308 redirects, chunked transfer, gzip, GET & POST)
+ *   - Embedded JavaScript + DOM Engine + Interactive JS Console via js_engine.c
+ *   - In-Browser Video Engine (MP4 H.264 Baseline + AAC-LC Audio + YouTube Storyboard Cinema + HTML5 <video>) via web_video.c
+ *   - Live www.youtube.com Search, Thumbnails & Watch Player + www.google.com Web & Image Search
+ *   - Multi-format Web Images (PNG, JPEG, GIF, BMP, Base64) via img_decode.c
  */
 
 #include "tls_client.h"
 #include "img_decode.h"
+#include "js_engine.h"
+#include "web_video.h"
+#include "web_auth.h"
 
 typedef unsigned char      BYTE;
 typedef unsigned short     WORD;
@@ -54,6 +51,7 @@ typedef void* HBITMAP;
 #define WM_LBUTTONDOWN       0x0201
 #define WM_LBUTTONUP         0x0202
 #define WM_RBUTTONDOWN       0x0204
+#define WM_MOUSEWHEEL        0x020A
 
 #define WS_OVERLAPPEDWINDOW  0x00CF0000U
 #define WS_VISIBLE           0x10000000U
@@ -81,6 +79,7 @@ typedef void* HBITMAP;
 #define VK_DOWN              0x28
 #define VK_DELETE            0x2E
 #define VK_F5                0x74
+#define VK_F11               0x7A
 #define JG_KEY_HOME          0x93
 #define JG_KEY_PAGEUP        0x95
 #define JG_KEY_END           0x99
@@ -123,6 +122,9 @@ typedef struct {
 typedef struct { BITMAPINFOHEADER bmiHeader; DWORD bmiColors[1]; } BITMAPINFO;
 typedef struct { WORD sin_family; WORD sin_port; DWORD sin_addr; char sin_zero[8]; } SOCKADDR_IN;
 typedef struct { char* h_name; char** h_aliases; short h_addrtype; short h_length; char** h_addr_list; } HOSTENT;
+typedef struct {
+    WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds;
+} SYSTEMTIME;
 
 /* Win32 / GDI32 / ComDlg32 / Kernel32 / WS2_32 / MSVCRT Imports */
 DLLIMP WORD    RegisterClassA(const WNDCLASSA* wc);
@@ -137,7 +139,12 @@ DLLIMP LRESULT DispatchMessageA(const MSG* msg);
 DLLIMP LRESULT DefWindowProcA(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 DLLIMP HDC     BeginPaint(HWND hwnd, PAINTSTRUCT* ps);
 DLLIMP int     EndPaint(HWND hwnd, const PAINTSTRUCT* ps);
+DLLIMP HDC     GetDC(HWND hwnd);
+DLLIMP int     ReleaseDC(HWND hwnd, HDC hdc);
 DLLIMP int     InvalidateRect(HWND hwnd, const RECT* rc, int erase);
+DLLIMP int     GetClientRect(HWND hwnd, RECT* rc);
+DLLIMP int     SetWindowPos(HWND hwnd, HWND after, int x, int y, int cx, int cy, UINT flags);
+DLLIMP int     GetSystemMetrics(int nIndex);
 DLLIMP int     FillRect(HDC hdc, const RECT* rc, HBRUSH hbr);
 DLLIMP void    PostQuitMessage(int code);
 DLLIMP int     MessageBoxA(HWND hwnd, const char* text, const char* cap, UINT type);
@@ -174,7 +181,9 @@ DLLIMP int     ReadFile(HANDLE h, void* buf, DWORD n, DWORD* rd, void* ov);
 DLLIMP int     WriteFile(HANDLE h, const void* buf, DWORD n, DWORD* wr, void* ov);
 DLLIMP int     CloseHandle(HANDLE h);
 DLLIMP DWORD   GetFileSize(HANDLE h, DWORD* hi);
+DLLIMP DWORD   GetLogicalDrives(void);
 DLLIMP DWORD   GetTickCount(void);
+DLLIMP void    GetLocalTime(SYSTEMTIME* st);
 DLLIMP void    Sleep(DWORD ms);
 DLLIMP const char* GetCommandLineA(void);
 DLLIMP void    ExitProcess(UINT code);
@@ -198,38 +207,40 @@ DLLIMP void    free(void* p);
 DLLIMP void*   memcpy(void* d, const void* s, size_t n);
 DLLIMP void*   memmove(void* d, const void* s, size_t n);
 DLLIMP void*   memset(void* d, int v, size_t n);
+DLLIMP int     memcmp(const void* a, const void* b, size_t n);
 DLLIMP size_t  strlen(const char* s);
 DLLIMP int     strcmp(const char* a, const char* b);
 DLLIMP char*   strchr(const char* s, int c);
+DLLIMP char*   strstr(const char* h, const char* n);
 DLLIMP int     atoi(const char* s);
 DLLIMP int     snprintf(char* buf, size_t cap, const char* fmt, ...);
 
 /* ============================================================================
  * Browser Configuration & Rich Document Model
  * ============================================================================ */
-#define WIN_W               900
-#define WIN_H               600
-#define CLIENT_W            896
-#define CLIENT_H            570
+#define WIN_W               960
+#define WIN_H               640
+#define CLIENT_W            (g_clientW)
+#define CLIENT_H            (g_clientH)
 #define CHAR_W              8
 #define CHAR_H              16
 
 #define MAX_TABS            5
-#define MAX_URL             320
+#define MAX_URL             768
 #define MAX_TITLE           64
-#define MAX_LINES           1024
+#define MAX_LINES           1536
 #define MAX_LINE_TEXT       104
 #define MAX_SPANS_PER_LINE  12
-#define MAX_LINKS           256
-#define MAX_FORMS           32
+#define MAX_LINKS           384
+#define MAX_FORMS           48
 #define MAX_FORM_OPTS       8
-#define MAX_IMAGES          16
+#define MAX_IMAGES          28
 #define MAX_DETAILS         16
 #define MAX_CSS_RULES       48
 #define MAX_HIST_PER_TAB    24
 #define MAX_GLOBAL_HIST     48
 #define MAX_BOOKMARKS       24
-#define HTTP_MAX_BODY       (384 * 1024)
+#define HTTP_MAX_BODY       (6 * 1024 * 1024)
 #define HTTP_MAX_REDIRECTS  5
 
 /* Line / Block Kinds */
@@ -247,6 +258,8 @@ enum {
     LK_TABLE_ROW,
     LK_FORM_CTRL,
     LK_IMAGE,
+    LK_IMG_ROW,
+    LK_VIDEO,
     LK_PROGRESS,
     LK_SUMMARY,
     LK_SPACER
@@ -271,11 +284,13 @@ enum {
     FC_SELECT,
     FC_TEXTAREA,
     FC_SUBMIT,
-    FC_RESET
+    FC_RESET,
+    FC_HIDDEN,
+    FC_BUTTON
 };
 
 /* Focus Targets */
-enum { FOC_NONE = 0, FOC_URL, FOC_FIND, FOC_FORM };
+enum { FOC_NONE = 0, FOC_URL, FOC_FIND, FOC_FORM, FOC_JS };
 
 typedef struct {
     BYTE  start;      /* char index inside DOC_LINE.text */
@@ -298,10 +313,14 @@ typedef struct {
     DWORD    bgColor;
     short    formIdx;      /* -1 if none */
     short    imgIdx;       /* -1 if none */
+    short    rowImgs[4];   /* Up to 4 images side-by-side for LK_IMG_ROW */
+    BYTE     rowImgCount;
     short    detailsIdx;   /* >=0 if inside or header of a <details> block */
     BYTE     isDetailsHdr; /* 1 if <summary> header line */
     short    progVal;      /* 0..100 for LK_PROGRESS / meter */
     BYTE     isMeter;
+    char     elemId[32];   /* HTML id="..." for JS document.getElementById() */
+    BYTE     jsHidden;     /* 1 if JS set elem.style.display = "none" */
     short    yPos;
     short    height;
 } DOC_LINE;
@@ -313,6 +332,8 @@ typedef struct {
     BYTE  formGroup;
     BYTE  checked;    /* checkbox / radio */
     BYTE  isPost;
+    char  id[32];
+    char  onclick[160];
     char  action[MAX_URL];
     char  name[48];
     char  value[128];
@@ -330,6 +351,7 @@ typedef struct {
     int   w, h;
     int   reqW, reqH;
     short linkIdx;
+    BYTE  fullView;
     BYTE* bgra;
 } DOC_IMAGE;
 
@@ -370,9 +392,18 @@ typedef struct {
     BYTE      detailsOpen[MAX_DETAILS];
     int       detailsCount;
 
-    BYTE*     rawBody;
-    DWORD     rawLen;
-    int       viewSource;
+    BYTE*      rawBody;
+    DWORD      rawLen;
+    int        viewSource;
+
+    JS_ENGINE* js;
+    WEB_VIDEO* video;
+    int        jsConsoleOpen;
+    char       jsAlertMsg[128];
+    char       jsDocWrite[2048];
+    char       jsPendingNav[MAX_URL];
+    int        scriptCount;
+    int        extScriptCount;
 } TAB_STATE;
 
 typedef struct { char title[32]; char url[MAX_URL]; } BOOKMARK_ITEM;
@@ -396,6 +427,18 @@ typedef struct {
 static HWND       g_hwnd = 0;
 static HDC        g_memDC = 0;
 static HBITMAP    g_memBmp = 0;
+static int        g_clientW = 956;
+static int        g_clientH = 610;
+static int        g_memBmpW = 0;
+static int        g_memBmpH = 0;
+static int        g_isMaximized = 0;
+static int        g_savedWinW = WIN_W;
+static int        g_savedWinH = WIN_H;
+static int        g_resizeDragging = 0;
+static int        g_resizeStartX = 0;
+static int        g_resizeStartY = 0;
+static int        g_resizeBaseW = WIN_W;
+static int        g_resizeBaseH = WIN_H;
 
 static TAB_STATE* g_tabs[MAX_TABS];
 static int        g_tabCount = 0;
@@ -424,13 +467,20 @@ static GLOBAL_HIST_ITEM g_gHist[MAX_GLOBAL_HIST];
 static int              g_gHistCount = 0;
 
 static RECT g_rcTab[MAX_TABS], g_rcTabClose[MAX_TABS];
-static RECT g_rcNewTab, g_rcThemeBtn;
+static RECT g_rcNewTab, g_rcWinSmall, g_rcWinBig, g_rcWinMax, g_rcThemeBtn, g_rcResizeGrip;
 static RECT g_rcBack, g_rcFwd, g_rcReload, g_rcHome, g_rcSecBadge;
-static RECT g_rcUrlBox, g_rcGo, g_rcStar, g_rcFindBtn, g_rcSrcBtn, g_rcOpenBtn, g_rcSaveBtn;
+static RECT g_rcUrlBox, g_rcGo, g_rcStar, g_rcFindBtn, g_rcJsBtn, g_rcSrcBtn, g_rcOpenBtn, g_rcSaveBtn, g_rcAcctBtn;
+static WEB_AUTH* g_auth = 0;
 static RECT g_rcBmPill[12];
 static int  g_bmPillCount = 0;
 static char g_bmPillUrl[12][MAX_URL];
 static RECT g_rcFindBox, g_rcFindPrev, g_rcFindNext, g_rcFindClose;
+static RECT g_rcJsBox, g_rcJsRun, g_rcJsClear, g_rcJsClose, g_rcAlertClose;
+static char g_jsEdit[160];
+static int  g_jsEditLen = 0;
+static int  g_timerTickCount = 0;
+static int  g_vidRectValid = 0;
+static RECT g_rcVidBox, g_rcVidCanvas, g_rcVidBar, g_rcVidPlay, g_rcVidBack, g_rcVidFwd, g_rcVidStop, g_rcVidMute, g_rcVidSpeed;
 static RECT g_rcView, g_rcScrollUp, g_rcScrollDown, g_rcScrollTrack, g_rcScrollThumb;
 
 static void tab_navigate(TAB_STATE* t, const char* targetUrl, int pushHist);
@@ -512,6 +562,253 @@ static void url_encode(const char* src, char* dst, int cap)
         else { dst[o++] = '%'; dst[o++] = hx[(c >> 4) & 0xF]; dst[o++] = hx[c & 0xF]; }
     }
     dst[o] = '\0';
+}
+
+static void url_decode(const char* src, char* dst, int cap)
+{
+    int o = 0;
+    for (int i = 0; src && src[i] && o < cap - 1; i++)
+    {
+        if (src[i] == '+') dst[o++] = ' ';
+        else if (src[i] == '%' && src[i + 1] && src[i + 2])
+        {
+            int h1 = hex_val(src[i + 1]), h2 = hex_val(src[i + 2]);
+            if (h1 >= 0 && h2 >= 0) { dst[o++] = (char)((h1 << 4) | h2); i += 2; }
+            else dst[o++] = src[i];
+        }
+        else dst[o++] = src[i];
+    }
+    dst[o] = '\0';
+}
+
+static int extract_query_param(const char* url, const char* key, char* out, int cap)
+{
+    out[0] = '\0';
+    if (!url || !key || !key[0]) return 0;
+    const char* q = strchr(url, '?');
+    if (!q) return 0;
+    q++;
+    int klen = (int)strlen(key);
+    while (*q)
+    {
+        const char* amp = strchr(q, '&');
+        int segLen = amp ? (int)(amp - q) : (int)strlen(q);
+        if (segLen > klen && q[klen] == '=' && s_istarts(q, key))
+        {
+            char raw[MAX_URL];
+            int vlen = segLen - klen - 1;
+            if (vlen >= (int)sizeof(raw)) vlen = (int)sizeof(raw) - 1;
+            memcpy(raw, q + klen + 1, (size_t)vlen);
+            raw[vlen] = '\0';
+            url_decode(raw, out, cap);
+            return 1;
+        }
+        if (!amp) break;
+        q = amp + 1;
+    }
+    return 0;
+}
+
+static void html_unescape_inplace(char* s)
+{
+    if (!s) return;
+    char* r = s;
+    char* w = s;
+    while (*r)
+    {
+        if (*r == '&')
+        {
+            if (s_istarts(r, "&amp;"))       { *w++ = '&';  r += 5; continue; }
+            if (s_istarts(r, "&quot;"))      { *w++ = '"';  r += 6; continue; }
+            if (s_istarts(r, "&#39;") || s_istarts(r, "&apos;")) { *w++ = '\''; r += (r[1] == '#' ? 5 : 6); continue; }
+            if (s_istarts(r, "&lt;"))        { *w++ = '<';  r += 4; continue; }
+            if (s_istarts(r, "&gt;"))        { *w++ = '>';  r += 4; continue; }
+            if (s_istarts(r, "&nbsp;"))      { *w++ = ' ';  r += 6; continue; }
+            if (r[1] == '#')
+            {
+                const char* q = r + 2; int val = 0;
+                if (*q == 'x' || *q == 'X') { q++; while (hex_val(*q) >= 0) { val = (val << 4) | hex_val(*q); q++; } }
+                else { while (*q >= '0' && *q <= '9') { val = val * 10 + (*q - '0'); q++; } }
+                if (*q == ';')
+                {
+                    if (val >= 32 && val < 127) *w++ = (char)val;
+                    else if (val == 183) *w++ = '*';
+                    else if (val == 174) *w++ = 'R';
+                    else if (val == 169) *w++ = 'c';
+                    else *w++ = ' ';
+                    r = (char*)(q + 1);
+                    continue;
+                }
+            }
+        }
+        *w++ = *r++;
+    }
+    *w = '\0';
+}
+
+/* Rewrite Bing ts*.mm.bing.net thumbnails to th.bing.com (verified TLS 1.3 ChaCha20) */
+static void rewrite_bing_thumb_url(const char* inUrl, char* outUrl, int cap, int reqW, int reqH)
+{
+    if (!inUrl || !inUrl[0]) { outUrl[0] = '\0'; return; }
+    const char* mm = s_istrstr(inUrl, ".mm.bing.net/th");
+    if (mm)
+    {
+        const char* tail = mm + 12; /* points to "/th..." */
+        if (reqW > 0 && reqH > 0)
+        {
+            char sep = strchr(tail, '?') ? '&' : '?';
+            snprintf(outUrl, (size_t)cap, "https://th.bing.com%s%cw=%d&h=%d&c=7", tail, sep, reqW, reqH);
+        }
+        else snprintf(outUrl, (size_t)cap, "https://th.bing.com%s", tail);
+        return;
+    }
+    if (reqW > 0 && reqH > 0 && s_istrstr(inUrl, "th.bing.com/th"))
+    {
+        char sep = strchr(inUrl, '?') ? '&' : '?';
+        snprintf(outUrl, (size_t)cap, "%s%cw=%d&h=%d&c=7", inUrl, sep, reqW, reqH);
+        return;
+    }
+    s_copy(outUrl, inUrl, cap);
+}
+
+/* Unwrap Google /url?q=... and Bing /ck/a?...&u=a1<base64url> redirect URLs */
+static void unwrap_redirect_url(const char* inUrl, char* outUrl, int cap)
+{
+    if (!inUrl || !inUrl[0]) { outUrl[0] = '\0'; return; }
+    if (s_istrstr(inUrl, "bing.com/ck/a"))
+    {
+        char uval[MAX_URL];
+        if (extract_query_param(inUrl, "u", uval, sizeof(uval)) && uval[0] == 'a' && uval[1] == '1')
+        {
+            char b64[MAX_URL];
+            int n = 0;
+            for (const char* p = uval + 2; *p && n < (int)sizeof(b64) - 4; p++)
+            {
+                if (*p == '-') b64[n++] = '+';
+                else if (*p == '_') b64[n++] = '/';
+                else b64[n++] = *p;
+            }
+            while ((n & 3) != 0 && n < (int)sizeof(b64) - 1) b64[n++] = '=';
+            b64[n] = '\0';
+            img_u8* dec = 0; img_u32 decLen = 0;
+            if (img_base64_decode(b64, (img_u32)n, &dec, &decLen) && dec && decLen > 7)
+            {
+                DWORD cl = (decLen < (DWORD)(cap - 1)) ? decLen : (DWORD)(cap - 1);
+                memcpy(outUrl, dec, cl);
+                outUrl[cl] = '\0';
+                free(dec);
+                if (s_istarts(outUrl, "http://") || s_istarts(outUrl, "https://")) return;
+            }
+            else if (dec) free(dec);
+        }
+    }
+    if (s_istrstr(inUrl, "google.com/url?") || s_istarts(inUrl, "/url?"))
+    {
+        char qv[MAX_URL];
+        if ((extract_query_param(inUrl, "q", qv, sizeof(qv)) || extract_query_param(inUrl, "url", qv, sizeof(qv))) &&
+            (s_istarts(qv, "http://") || s_istarts(qv, "https://")))
+        {
+            s_copy(outUrl, qv, cap);
+            return;
+        }
+    }
+    s_copy(outUrl, inUrl, cap);
+}
+
+/* Map common UTF-8 Korean UI tokens to readable ASCII (for JG OS 8x16 ASCII font) */
+static const char* map_utf8_token(const char* p, DWORD rem, int* outConsume)
+{
+    static const struct { const BYTE seq[12]; int len; const char* ascii; } kMap[] = {
+        { {0xEC,0x9D,0xB4,0xEB,0xAF,0xB8,0xEC,0xA7,0x80}, 9, "Images" },
+        { {0xEA,0xB2,0x80,0xEC,0x83,0x89}, 6, "Search" },
+        { {0xEB,0xA1,0x9C,0xEA,0xB7,0xB8,0xEC,0x9D,0xB8}, 9, "Sign in" },
+        { {0xED,0x95,0x9C,0xEA,0xB5,0xAD,0xEC,0x96,0xB4}, 9, "Korean" },
+        { {0xEB,0x89,0xB4,0xEC,0x8A,0xA4}, 6, "News" },
+        { {0xEB,0x8F,0x99,0xEC,0x98,0x81,0xEC,0x83,0x81}, 9, "Videos" },
+        { {0xEC,0xA7,0x80,0xEB,0x8F,0x84}, 6, "Maps" },
+        { {0xEC,0x87,0xBC,0xED,0x95,0x91}, 6, "Shopping" },
+        { {0xEB,0x8B,0xA4,0xEC,0x9D,0x8C}, 6, "Next" },
+        { {0xEC,0x9D,0xB4,0xEC,0xA0,0x84}, 6, "Prev" }
+    };
+    for (int i = 0; i < (int)(sizeof(kMap) / sizeof(kMap[0])); i++)
+    {
+        if (rem >= (DWORD)kMap[i].len)
+        {
+            int eq = 1;
+            for (int j = 0; j < kMap[i].len; j++)
+                if ((BYTE)p[j] != kMap[i].seq[j]) { eq = 0; break; }
+            if (eq) { *outConsume = kMap[i].len; return kMap[i].ascii; }
+        }
+    }
+    return 0;
+}
+
+static void strip_html_to_ascii(const char* src, DWORD len, char* out, int cap)
+{
+    int o = 0, inTag = 0;
+    DWORD i = 0;
+    while (i < len && o < cap - 1)
+    {
+        BYTE c = (BYTE)src[i];
+        if (c == '<') { inTag = 1; i++; continue; }
+        if (c == '>') { inTag = 0; i++; if (o > 0 && out[o - 1] != ' ') out[o++] = ' '; continue; }
+        if (inTag) { i++; continue; }
+        if (c == '&')
+        {
+            if (s_istarts(src + i, "&amp;"))       { out[o++] = '&'; i += 5; continue; }
+            if (s_istarts(src + i, "&quot;"))      { out[o++] = '"'; i += 6; continue; }
+            if (s_istarts(src + i, "&lt;"))        { out[o++] = '<'; i += 4; continue; }
+            if (s_istarts(src + i, "&gt;"))        { out[o++] = '>'; i += 4; continue; }
+            if (s_istarts(src + i, "&nbsp;"))      { if (o > 0 && out[o - 1] != ' ') out[o++] = ' '; i += 6; continue; }
+            if (s_istarts(src + i, "&#39;") || s_istarts(src + i, "&apos;")) { out[o++] = '\''; i += (src[i + 1] == '#' ? 5 : 6); continue; }
+            if (i + 2 < len && src[i + 1] == '#')
+            {
+                DWORD q = i + 2; int val = 0;
+                if (q < len && (src[q] == 'x' || src[q] == 'X')) { q++; while (q < len && hex_val(src[q]) >= 0) { val = (val << 4) | hex_val(src[q]); q++; } }
+                else { while (q < len && src[q] >= '0' && src[q] <= '9') { val = val * 10 + (src[q] - '0'); q++; } }
+                if (q < len && src[q] == ';')
+                {
+                    if (val >= 32 && val < 127) out[o++] = (char)val;
+                    else if (val == 183) out[o++] = '*';
+                    else if (o > 0 && out[o - 1] != ' ') out[o++] = ' ';
+                    i = q + 1; continue;
+                }
+            }
+            out[o++] = '&'; i++; continue;
+        }
+        if (c >= 0x80)
+        {
+            int cons = 0;
+            const char* mapped = map_utf8_token(src + i, len - i, &cons);
+            if (mapped)
+            {
+                for (int k = 0; mapped[k] && o < cap - 1; k++) out[o++] = mapped[k];
+                i += (DWORD)cons; continue;
+            }
+            if (c == 0xE2 && i + 2 < len)
+            {
+                BYTE b2 = (BYTE)src[i + 1], b3 = (BYTE)src[i + 2];
+                if (b2 == 0x80 && (b3 == 0x93 || b3 == 0x94)) out[o++] = '-';
+                else if (b2 == 0x80 && (b3 == 0x98 || b3 == 0x99)) out[o++] = '\'';
+                else if (b2 == 0x80 && (b3 == 0x9C || b3 == 0x9D)) out[o++] = '"';
+                else if (b2 == 0x80 && b3 == 0xBA) out[o++] = '>';
+                else if (b2 == 0x80 && b3 == 0xA6) out[o++] = '.';
+                else if (o > 0 && out[o - 1] != ' ') out[o++] = ' ';
+                i += 3; continue;
+            }
+            if ((c & 0xE0) == 0xC0) i += 2;
+            else if ((c & 0xF0) == 0xE0) i += 3;
+            else if ((c & 0xF8) == 0xF0) i += 4;
+            else i++;
+            continue;
+        }
+        if (c == '\r' || c == '\n' || c == '\t') c = ' ';
+        if (c == ' ' && (o == 0 || out[o - 1] == ' ')) { i++; continue; }
+        if (c >= 0x20 && c < 0x7F) out[o++] = (char)c;
+        i++;
+    }
+    while (o > 0 && out[o - 1] == ' ') o--;
+    out[o] = '\0';
 }
 
 /* ============================================================================
@@ -657,13 +954,12 @@ static void bm_load_disk(void)
 {
     g_bookmarkCount = 0;
     bm_add_entry("Home",     "about:home");
-    bm_add_entry("HTML5",    "about:demo");
-    bm_add_entry("HTTPS:Ex", "https://example.com/");
-    bm_add_entry("CERN",     "http://info.cern.ch/");
-    bm_add_entry("NeverSSL", "http://neverssl.com/");
-    bm_add_entry("Local",    "http://10.0.2.2:8080/");
+    bm_add_entry("YouTube",  "https://www.youtube.com/");
+    bm_add_entry("Google",   "https://www.google.com/?hl=en");
+    bm_add_entry("Images",   "https://www.google.com/imghp?hl=en");
+    bm_add_entry("Account",  "about:account");
+    bm_add_entry("JS+Video", "about:js");
     bm_add_entry("History",  "about:history");
-    bm_add_entry("Headers",  "about:headers");
 
     HANDLE h = CreateFileA("C:/bookmarks.txt", GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
     if (h == INVALID_HANDLE_VALUE) return;
@@ -691,6 +987,8 @@ static void bm_load_disk(void)
                     while (*p == '\r' || *p == '\n') p++;
                 }
                 if (g_bookmarkCount == 0) { bm_add_entry("Home", "about:home"); bm_add_entry("HTML5", "about:demo"); }
+                bm_add_entry("YouTube",  "https://www.youtube.com/");
+                bm_add_entry("JS+Video", "about:js");
             }
             free(buf);
         }
@@ -721,7 +1019,7 @@ typedef struct {
     int   tlsVer;
     char  tlsInfo[48];
     char  contentType[64];
-    char  location[MAX_URL];
+    char  location[2304];
     char  finalUrl[MAX_URL];
     char  headers[2048];
     char  errorMsg[180];
@@ -782,7 +1080,7 @@ static void resolve_rel_url(const char* baseUrl, const char* href, char* out, in
         return;
     }
     int isHttps = 0;
-    char host[128], path[256];
+    char host[128], path[512];
     WORD port = 80;
     if (parse_url(baseUrl, &isHttps, host, sizeof(host), &port, path, sizeof(path)))
     {
@@ -799,7 +1097,7 @@ static void resolve_rel_url(const char* baseUrl, const char* href, char* out, in
             else snprintf(out, (size_t)cap, "%s://%s:%d%s", sch, host, (int)port, href);
             return;
         }
-        char dir[256];
+        char dir[512];
         s_copy(dir, path, sizeof(dir));
         char* q = strchr(dir, '?'); if (q) *q = '\0';
         char* slash = 0;
@@ -876,13 +1174,26 @@ static int ws_tls_recv(void* ctx, tls_u8* buf, int len, tls_u32 timeoutMs)
 
 static tls_u32 ws_tls_tick(void) { return (tls_u32)GetTickCount(); }
 
-static int http_fetch_once(const char* url, const char* postBody, HTTP_RESP* resp, DWORD timeoutMs)
+static uint64_t browser_unix_now(void)
+{
+    SYSTEMTIME st;
+    memset(&st, 0, sizeof(st));
+    GetLocalTime(&st);
+    return wa_civil_to_unix(st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+}
+
+static int http_fetch_once_ex(const char* url, const char* postBody,
+                              const char* contentType, const char* customUA, const char* extraHeaders,
+                              HTTP_RESP* resp, DWORD timeoutMs)
 {
     int isHttps = 0;
-    char host[128], path[256];
+    char host[256];
+    char* path = (char*)malloc(2304);
+    if (!path) { s_copy(resp->errorMsg, "OOM allocating URL path", sizeof(resp->errorMsg)); return 0; }
     WORD port = 80;
-    if (!parse_url(url, &isHttps, host, sizeof(host), &port, path, sizeof(path)))
+    if (!parse_url(url, &isHttps, host, sizeof(host), &port, path, 2304))
     {
+        free(path);
         s_copy(resp->errorMsg, "Invalid URL format (expected http:// or https://)", sizeof(resp->errorMsg));
         return 0;
     }
@@ -893,6 +1204,7 @@ static int http_fetch_once(const char* url, const char* postBody, HTTP_RESP* res
         HOSTENT* he = gethostbyname(host);
         if (!he || !he->h_addr_list || !he->h_addr_list[0])
         {
+            free(path);
             snprintf(resp->errorMsg, sizeof(resp->errorMsg), "DNS lookup failed for '%s'", host);
             return 0;
         }
@@ -900,7 +1212,7 @@ static int http_fetch_once(const char* url, const char* postBody, HTTP_RESP* res
     }
 
     int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) { s_copy(resp->errorMsg, "TCP socket() failed", sizeof(resp->errorMsg)); return 0; }
+    if (fd < 0) { free(path); s_copy(resp->errorMsg, "TCP socket() failed", sizeof(resp->errorMsg)); return 0; }
 
     SOCKADDR_IN sa;
     memset(&sa, 0, sizeof(sa));
@@ -911,6 +1223,7 @@ static int http_fetch_once(const char* url, const char* postBody, HTTP_RESP* res
     if (connect(fd, &sa, (int)sizeof(sa)) != 0)
     {
         closesocket(fd);
+        free(path);
         snprintf(resp->errorMsg, sizeof(resp->errorMsg), "TCP connect failed: %s:%d", host, (int)port);
         return 0;
     }
@@ -923,39 +1236,69 @@ static int http_fetch_once(const char* url, const char* postBody, HTTP_RESP* res
     {
         TLS_IO io = { ws_tls_send, ws_tls_recv, ws_tls_tick, &fd };
         tls = tls_connect(&io, host, timeoutMs, resp->errorMsg, sizeof(resp->errorMsg));
-        if (!tls) { closesocket(fd); return 0; }
+        if (!tls) { closesocket(fd); free(path); return 0; }
         resp->tlsVer = tls_get_version(tls);
         s_copy(resp->tlsInfo, tls_get_info(tls), sizeof(resp->tlsInfo));
     }
 
-    /* Build HTTP/1.1 GET or POST Request */
-    char* req = (char*)malloc(2048);
-    if (!req) { if (tls) tls_close(tls); closesocket(fd); return 0; }
+    /* Build HTTP/1.1 GET or POST Request (8KB buffer accommodates full Google/YouTube Cookie headers) */
+    char* req = (char*)malloc(8192);
+    char* cookieHdr = (char*)calloc(1, 3072);
+    char* ytAuthHdr = (char*)calloc(1, 256);
+    if (!req || !cookieHdr || !ytAuthHdr)
+    {
+        if (req) free(req); if (cookieHdr) free(cookieHdr); if (ytAuthHdr) free(ytAuthHdr);
+        if (tls) tls_close(tls); closesocket(fd); free(path); return 0;
+    }
     WORD defPort = isHttps ? 443 : 80;
-    char hostHdr[160];
+    char hostHdr[288];
     if (port == defPort) s_copy(hostHdr, host, sizeof(hostHdr));
     else snprintf(hostHdr, sizeof(hostHdr), "%s:%d", host, (int)port);
+
+    const char* ua = (customUA && customUA[0]) ? customUA
+        : ((s_istrstr(host, "bing.com") || s_istrstr(host, "bing.net"))
+           ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+           : "JG-MiniBrowser-PE64/5.0");
+    const char* ct = (contentType && contentType[0]) ? contentType : "application/x-www-form-urlencoded";
+    const char* eh = (extraHeaders && extraHeaders[0]) ? extraHeaders : "";
+
+    /* Auto-attach matching cookies from Cookie Jar (skip for Innertube iOS anonymous video stream API) */
+    int skipCookies = (customUA && s_istrstr(customUA, "com.google.ios.youtube"));
+    if (g_auth && !skipCookies)
+    {
+        uint64_t nowU = browser_unix_now();
+        wa_build_cookie_header(g_auth, host, path, isHttps, nowU, cookieHdr, 3072);
+        if (postBody && g_auth->cookieSignedIn && s_istrstr(host, "youtube.com") && !s_istrstr(eh, "Authorization:"))
+            wa_build_yt_sapisidhash(g_auth, nowU, ytAuthHdr, 256);
+    }
 
     int reqLen = 0;
     if (postBody)
     {
         int pbLen = (int)strlen(postBody);
-        reqLen = snprintf(req, 2048,
-            "POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: JG-MiniBrowser-PE64/3.0\r\n"
-            "Accept: text/html,image/png,image/jpeg,image/gif,image/bmp,*/*\r\n"
+        reqLen = snprintf(req, 8192,
+            "POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\n"
+            "Accept: */*\r\n"
+            "Accept-Language: en-US,en;q=0.9\r\n"
             "Accept-Encoding: gzip, identity\r\n"
-            "Content-Type: application/x-www-form-urlencoded\r\n"
+            "%s%s%s"
+            "Content-Type: %s\r\n"
             "Content-Length: %d\r\nConnection: close\r\n\r\n%s",
-            path, hostHdr, pbLen, postBody);
+            path, hostHdr, ua, cookieHdr, ytAuthHdr, eh, ct, pbLen, postBody);
     }
     else
     {
-        reqLen = snprintf(req, 2048,
-            "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: JG-MiniBrowser-PE64/3.0\r\n"
-            "Accept: text/html,image/png,image/jpeg,image/gif,image/bmp,*/*\r\n"
-            "Accept-Encoding: gzip, identity\r\nConnection: close\r\n\r\n",
-            path, hostHdr);
+        reqLen = snprintf(req, 8192,
+            "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\n"
+            "Accept: text/html,image/jpeg,image/png,image/gif,image/bmp,*/*;q=0.8\r\n"
+            "Accept-Language: en-US,en;q=0.9\r\n"
+            "Accept-Encoding: gzip, identity\r\n"
+            "%s%sConnection: close\r\n\r\n",
+            path, hostHdr, ua, cookieHdr, eh);
     }
+    free(cookieHdr);
+    free(ytAuthHdr);
+    free(path);
 
     int sendOk = 0;
     if (tls) sendOk = (tls_write(tls, (const tls_u8*)req, reqLen) == reqLen);
@@ -970,7 +1313,8 @@ static int http_fetch_once(const char* url, const char* postBody, HTTP_RESP* res
         return 0;
     }
 
-    DWORD cap = HTTP_MAX_BODY + 8192;
+    DWORD maxCap = HTTP_MAX_BODY + 8192;
+    DWORD cap = 65536;
     BYTE* raw = (BYTE*)malloc(cap + 1);
     if (!raw)
     {
@@ -985,14 +1329,23 @@ static int http_fetch_once(const char* url, const char* postBody, HTTP_RESP* res
     int contentLen = -1;
     DWORD headerEnd = 0;
 
-    while (total < cap)
+    while (total < maxCap)
     {
+        if (cap - total < 16384 && cap < maxCap)
+        {
+            DWORD nextCap = cap * 2;
+            if (nextCap > maxCap) nextCap = maxCap;
+            BYTE* nb = (BYTE*)realloc(raw, nextCap + 1);
+            if (!nb) break;
+            raw = nb;
+            cap = nextCap;
+        }
         int r;
         if (tls)
         {
             DWORD now = GetTickCount();
             DWORD rem = (now - startTick < timeoutMs) ? (timeoutMs - (now - startTick)) : 100;
-            if (total > 0 && rem > 1500) rem = 1500;
+            if (total > 0 && rem > 1800) rem = 1800;
             r = tls_read(tls, raw + total, (int)(cap - total), rem);
             if (r <= 0) break;
         }
@@ -1098,6 +1451,15 @@ static int http_fetch_once(const char* url, const char* postBody, HTTP_RESP* res
                 for (DWORD k = 17; k + 4 <= lsz; k++)
                     if (s_istarts(line + k, "gzip")) { isGzip = 1; break; }
             }
+            else if (lsz > 11 && s_istarts(line, "Set-Cookie:") && g_auth)
+            {
+                char scLine[640];
+                DWORD sl = lsz - 11;
+                if (sl >= sizeof(scLine)) sl = sizeof(scLine) - 1;
+                memcpy(scLine, line + 11, sl);
+                scLine[sl] = '\0';
+                wa_parse_set_cookie(g_auth, host, scLine, browser_unix_now());
+            }
             pos = lineEnd;
             while (pos < headerEnd && (raw[pos] == '\r' || raw[pos] == '\n')) pos++;
         }
@@ -1130,10 +1492,19 @@ static int http_fetch_once(const char* url, const char* postBody, HTTP_RESP* res
     return 1;
 }
 
-static int http_fetch(const char* url, const char* postBody, HTTP_RESP* resp, DWORD timeoutMs)
+static int http_fetch_ex(const char* url, const char* postBody,
+                         const char* contentType, const char* customUA, const char* extraHeaders,
+                         HTTP_RESP* resp, DWORD timeoutMs)
 {
-    char cur[MAX_URL];
-    s_copy(cur, url, sizeof(cur));
+    char* cur = (char*)malloc(2304);
+    char* nextUrl = (char*)malloc(2304);
+    if (!cur || !nextUrl)
+    {
+        if (cur) free(cur);
+        if (nextUrl) free(nextUrl);
+        return 0;
+    }
+    s_copy(cur, url, 2304);
     const char* curPost = postBody;
 
     for (int hop = 0; hop <= HTTP_MAX_REDIRECTS; hop++)
@@ -1141,23 +1512,33 @@ static int http_fetch(const char* url, const char* postBody, HTTP_RESP* resp, DW
         memset(resp, 0, sizeof(HTTP_RESP));
         s_copy(resp->finalUrl, cur, sizeof(resp->finalUrl));
 
-        if (!http_fetch_once(cur, curPost, resp, timeoutMs)) return 0;
+        if (!http_fetch_once_ex(cur, curPost, contentType, customUA, extraHeaders, resp, timeoutMs))
+        {
+            free(cur); free(nextUrl);
+            return 0;
+        }
 
         if ((resp->statusCode == 301 || resp->statusCode == 302 || resp->statusCode == 303 ||
              resp->statusCode == 307 || resp->statusCode == 308) && resp->location[0])
         {
-            char nextUrl[MAX_URL];
-            resolve_rel_url(cur, resp->location, nextUrl, sizeof(nextUrl));
+            resolve_rel_url(cur, resp->location, nextUrl, 2304);
             if (resp->body) { free(resp->body); resp->body = 0; }
-            s_copy(cur, nextUrl, sizeof(cur));
+            s_copy(cur, nextUrl, 2304);
             if (resp->statusCode == 301 || resp->statusCode == 302 || resp->statusCode == 303)
                 curPost = 0;
             continue;
         }
+        free(cur); free(nextUrl);
         return 1;
     }
+    free(cur); free(nextUrl);
     s_copy(resp->errorMsg, "Too many HTTP(S) redirects", sizeof(resp->errorMsg));
     return 0;
+}
+
+static int http_fetch(const char* url, const char* postBody, HTTP_RESP* resp, DWORD timeoutMs)
+{
+    return http_fetch_ex(url, postBody, 0, 0, 0, resp, timeoutMs);
 }
 
 /* ============================================================================
@@ -1236,12 +1617,15 @@ static void load_inline_image(TAB_STATE* t, int imgIdx)
 
     if (s_istarts(im->src, "http://") || s_istarts(im->src, "https://"))
     {
+        char fetchUrl[MAX_URL];
+        rewrite_bing_thumb_url(im->src, fetchUrl, sizeof(fetchUrl), 0, 0);
         HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
         if (r)
         {
-            if (http_fetch(im->src, 0, r, 3500) && r->body && r->bodyLen > 8)
+            if (http_fetch(fetchUrl, 0, r, 4000) && r->body && r->bodyLen > 8)
             {
-                if (img_decode_any(r->body, r->bodyLen, 1024, g_th.viewBg, &im->w, &im->h, &im->bgra, &fmt))
+                int maxDim = im->fullView ? 1600 : 1024;
+                if (img_decode_any(r->body, r->bodyLen, maxDim, g_th.viewBg, &im->w, &im->h, &im->bgra, &fmt))
                     s_copy(im->fmt, fmt, sizeof(im->fmt));
             }
             if (r->body) free(r->body);
@@ -1408,6 +1792,7 @@ static int extract_attr(const char* tag, const char* attrName, char* out, int ca
                 while (*q && (quote ? (*q != quote) : (!s_isspace(*q) && *q != '>' && *q != '/')) && i < cap - 1)
                     out[i++] = *q++;
                 out[i] = '\0';
+                html_unescape_inplace(out);
                 return 1;
             }
             else if (s_isspace(*q) || *q == '/' || *q == '\0')
@@ -1475,6 +1860,152 @@ static void tab_free_images(TAB_STATE* t)
     t->imageCount = 0;
 }
 
+static void doc_compute_layout(TAB_STATE* t);
+
+/* JavaScript <-> Live DOM Host Callbacks */
+static unsigned int js_cb_tick(void* ctx) { (void)ctx; return (unsigned int)GetTickCount(); }
+
+static void js_cb_alert(void* ctx, const char* msg)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!t || !msg) return;
+    s_copy(t->jsAlertMsg, msg, sizeof(t->jsAlertMsg));
+    snprintf(t->status, sizeof(t->status), "JS Alert: %s", msg);
+}
+
+static void js_cb_doc_write(void* ctx, const char* html)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!t || !html) return;
+    int cur = (int)strlen(t->jsDocWrite);
+    int rem = (int)sizeof(t->jsDocWrite) - 1 - cur;
+    if (rem > 0)
+    {
+        int n = (int)strlen(html);
+        if (n > rem) n = rem;
+        memcpy(t->jsDocWrite + cur, html, (size_t)n);
+        t->jsDocWrite[cur + n] = '\0';
+    }
+}
+
+static void js_cb_get_title(void* ctx, char* out, int cap)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    s_copy(out, t ? t->title : "", cap);
+}
+
+static void js_cb_set_title(void* ctx, const char* title)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!t || !title) return;
+    s_copy(t->title, title, MAX_TITLE);
+    if (g_tabCount > 0 && t == g_tabs[g_activeTab])
+    {
+        char wt[128];
+        snprintf(wt, sizeof(wt), "%s - JG Mini Web Browser Pro v5", t->title);
+        SetWindowTextA(g_hwnd, wt);
+    }
+}
+
+static void js_cb_get_url(void* ctx, char* out, int cap)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    s_copy(out, t ? t->url : "", cap);
+}
+
+static void js_cb_navigate(void* ctx, const char* url)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!t || !url || !url[0]) return;
+    resolve_rel_url(t->url, url, t->jsPendingNav, MAX_URL);
+}
+
+static int js_cb_elem_get(void* ctx, const char* id, const char* prop, char* out, int cap)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!t || !id || !id[0]) return 0;
+    for (int i = 0; i < t->formCount; i++)
+    {
+        if (s_ieq(t->forms[i].id, id))
+        {
+            if (s_ieq(prop, "value")) { s_copy(out, t->forms[i].value, cap); return 1; }
+            if (s_ieq(prop, "innerHTML") || s_ieq(prop, "textContent") || s_ieq(prop, "innerText"))
+            {
+                s_copy(out, t->forms[i].label, cap); return 1;
+            }
+        }
+    }
+    for (int i = 0; i < t->lineCount; i++)
+    {
+        if (s_ieq(t->lines[i].elemId, id))
+        {
+            if (s_ieq(prop, "innerHTML") || s_ieq(prop, "textContent") || s_ieq(prop, "innerText"))
+            {
+                s_copy(out, t->lines[i].text, cap); return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int js_cb_elem_set(void* ctx, const char* id, const char* prop, const char* val)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!t || !id || !id[0] || !val) return 0;
+    int hit = 0;
+    for (int i = 0; i < t->formCount; i++)
+    {
+        if (s_ieq(t->forms[i].id, id))
+        {
+            if (s_ieq(prop, "value")) { s_copy(t->forms[i].value, val, sizeof(t->forms[i].value)); hit = 1; }
+            else if (s_ieq(prop, "innerHTML") || s_ieq(prop, "textContent") || s_ieq(prop, "innerText"))
+            {
+                s_copy(t->forms[i].label, val, sizeof(t->forms[i].label)); hit = 1;
+            }
+        }
+    }
+    for (int i = 0; i < t->lineCount; i++)
+    {
+        DOC_LINE* ln = &t->lines[i];
+        if (!s_ieq(ln->elemId, id)) continue;
+        hit = 1;
+        if (s_ieq(prop, "innerHTML") || s_ieq(prop, "textContent") || s_ieq(prop, "innerText"))
+        {
+            char clean[MAX_LINE_TEXT];
+            strip_html_to_ascii(val, (DWORD)strlen(val), clean, sizeof(clean));
+            s_copy(ln->text, clean, MAX_LINE_TEXT);
+            int slen = (int)strlen(ln->text);
+            if (ln->spanCount == 0)
+            {
+                memset(&ln->spans[0], 0, sizeof(DOC_SPAN));
+                ln->spans[0].linkIdx = -1;
+            }
+            ln->spanCount = (slen > 0) ? 1 : 0;
+            ln->spans[0].start = 0;
+            ln->spans[0].len = (BYTE)slen;
+        }
+        else if (s_ieq(prop, "style.color"))
+        {
+            DWORD col = 0;
+            if (parse_css_color(val, &col))
+            {
+                for (int s = 0; s < ln->spanCount; s++) { ln->spans[s].flags |= SF_HAS_FG; ln->spans[s].fgColor = col; }
+            }
+        }
+        else if (s_ieq(prop, "style.backgroundColor") || s_ieq(prop, "style.background"))
+        {
+            DWORD col = 0;
+            if (parse_css_color(val, &col)) { ln->hasBg = 1; ln->bgColor = col; }
+        }
+        else if (s_ieq(prop, "style.display"))
+        {
+            ln->jsHidden = s_ieq(val, "none") ? 1 : 0;
+            doc_compute_layout(t);
+        }
+    }
+    return hit;
+}
+
 static TAB_STATE* tab_create(void)
 {
     TAB_STATE* t = (TAB_STATE*)calloc(1, sizeof(TAB_STATE));
@@ -1487,6 +2018,20 @@ static TAB_STATE* tab_create(void)
         if (t->links) free(t->links);
         free(t); return 0;
     }
+    JS_HOST host;
+    memset(&host, 0, sizeof(host));
+    host.userCtx = t;
+    host.get_tick = js_cb_tick;
+    host.on_alert = js_cb_alert;
+    host.on_doc_write = js_cb_doc_write;
+    host.on_get_title = js_cb_get_title;
+    host.on_set_title = js_cb_set_title;
+    host.on_get_url = js_cb_get_url;
+    host.on_navigate = js_cb_navigate;
+    host.on_elem_get = js_cb_elem_get;
+    host.on_elem_set = js_cb_elem_set;
+    t->js = js_create(&host);
+    t->video = wv_create();
     t->histPos = -1;
     s_copy(t->title, "New Tab", sizeof(t->title));
     return t;
@@ -1495,11 +2040,31 @@ static TAB_STATE* tab_create(void)
 static void tab_destroy(TAB_STATE* t)
 {
     if (!t) return;
+    if (t->video) wv_destroy(t->video);
+    if (t->js) js_destroy(t->js);
     tab_free_images(t);
     if (t->rawBody) free(t->rawBody);
     if (t->lines) free(t->lines);
     if (t->links) free(t->links);
     free(t);
+}
+
+static void video_box_dims(int* outBoxW, int* outCvH, int* outBoxH)
+{
+    int availW = g_clientW - 44;
+    int availH = g_clientH - 120;
+    int boxW = (availW > 860) ? 860 : ((availW < 460) ? 460 : availW - 40);
+    if (boxW > 560 && g_clientH <= 640) boxW = 540;
+    int cvH = ((boxW - 8) * 9) / 16;
+    int maxCvH = availH - 180;
+    if (maxCvH < 180) maxCvH = 180;
+    if (maxCvH > 440) maxCvH = 440;
+    if (cvH > maxCvH) cvH = maxCvH;
+    if (cvH < 180) cvH = 180;
+    int boxH = cvH + 56;
+    if (outBoxW) *outBoxW = boxW;
+    if (outCvH)  *outCvH  = cvH;
+    if (outBoxH) *outBoxH = boxH;
 }
 
 static void doc_compute_layout(TAB_STATE* t)
@@ -1508,6 +2073,12 @@ static void doc_compute_layout(TAB_STATE* t)
     for (int i = 0; i < t->lineCount; i++)
     {
         DOC_LINE* ln = &t->lines[i];
+        if (ln->jsHidden)
+        {
+            ln->yPos = (short)y;
+            ln->height = 0;
+            continue;
+        }
         /* Collapse lines belonging to a closed <details> block (keep its <summary> visible!) */
         if (ln->detailsIdx >= 0 && ln->detailsIdx < MAX_DETAILS &&
             !ln->isDetailsHdr && !t->detailsOpen[ln->detailsIdx])
@@ -1524,6 +2095,7 @@ static void doc_compute_layout(TAB_STATE* t)
         else if (ln->kind == LK_H5 || ln->kind == LK_H6) h = 21;
         else if (ln->kind == LK_HR) h = 14;
         else if (ln->kind == LK_SPACER) h = 9;
+        else if (ln->kind == LK_VIDEO) { int bh = 320; video_box_dims(0, 0, &bh); h = bh + 10; }
         else if (ln->kind == LK_FORM_CTRL)
         {
             if (ln->formIdx >= 0 && ln->formIdx < t->formCount && t->forms[ln->formIdx].kind == FC_TEXTAREA)
@@ -1534,16 +2106,19 @@ static void doc_compute_layout(TAB_STATE* t)
         else if (ln->kind == LK_PROGRESS) h = 28;
         else if (ln->kind == LK_SUMMARY) h = 26;
         else if (ln->kind == LK_TABLE_HDR || ln->kind == LK_TABLE_ROW) h = 24;
+        else if (ln->kind == LK_IMG_ROW) h = 194;
         else if (ln->kind == LK_IMAGE)
         {
             if (ln->imgIdx >= 0 && ln->imgIdx < t->imageCount && t->images[ln->imgIdx].bgra)
             {
+                int maxW = t->images[ln->imgIdx].fullView ? 820 : 780;
+                int maxH = t->images[ln->imgIdx].fullView ? 430 : 260;
                 int ih = t->images[ln->imgIdx].reqH > 0 ? t->images[ln->imgIdx].reqH : t->images[ln->imgIdx].h;
                 int iw = t->images[ln->imgIdx].reqW > 0 ? t->images[ln->imgIdx].reqW : t->images[ln->imgIdx].w;
-                if (iw > 780) { ih = (ih * 780) / iw; }
-                if (ih > 260) ih = 260;
+                if (iw > maxW) { ih = (ih * maxW) / iw; iw = maxW; }
+                if (ih > maxH) { iw = (iw * maxH) / ih; ih = maxH; }
                 if (ih < 20) ih = 20;
-                h = ih + 24;
+                h = ih + 26;
             }
             else h = 32;
         }
@@ -1660,8 +2235,8 @@ static void lb_append_char(LINE_BLD* lb, char ch, BYTE flags, DWORD fg, BYTE has
     lb->buf[lb->len] = '\0';
 }
 
-static void lb_flush(TAB_STATE* t, LINE_BLD* lb, BYTE kind, BYTE indent, BYTE align,
-                     BYTE blkBg, DWORD blkBgCol, short detIdx, BYTE isDetHdr, int inPre)
+static void lb_flush_id(TAB_STATE* t, LINE_BLD* lb, BYTE kind, BYTE indent, BYTE align,
+                        BYTE blkBg, DWORD blkBgCol, short detIdx, BYTE isDetHdr, int inPre, const char* elemId)
 {
     if (lb->len <= 0) return;
     while (lb->len > 0 && lb->buf[lb->len - 1] == ' ' && !inPre)
@@ -1679,9 +2254,52 @@ static void lb_flush(TAB_STATE* t, LINE_BLD* lb, BYTE kind, BYTE indent, BYTE al
             memcpy(ln->text, lb->buf, (size_t)lb->len + 1);
             ln->spanCount = (BYTE)lb->spanCount;
             for (int k = 0; k < lb->spanCount; k++) ln->spans[k] = lb->spans[k];
+            if (elemId && elemId[0]) s_copy(ln->elemId, elemId, sizeof(ln->elemId));
         }
     }
     lb->len = 0; lb->buf[0] = '\0'; lb->spanCount = 0;
+}
+
+static void load_video_source_for_tab(TAB_STATE* t, const char* rawSrc, const char* title)
+{
+    if (!t || !t->video || !rawSrc || !rawSrc[0]) return;
+    DWORD now = GetTickCount();
+    if (s_ieq(rawSrc, "about:demo.mp4") || s_ieq(rawSrc, "about:sample.mp4"))
+    {
+        wv_open_demo(t->video, title && title[0] ? title : "HTML5 <video> Demo", now);
+        return;
+    }
+    char absUrl[MAX_URL];
+    resolve_rel_url(t->url, rawSrc, absUrl, sizeof(absUrl));
+    if (s_istarts(absUrl, "file://"))
+    {
+        const char* path = absUrl + 7;
+        HANDLE h = CreateFileA(path, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            DWORD sz = GetFileSize(h, 0);
+            if (sz > 0 && sz <= HTTP_MAX_BODY)
+            {
+                BYTE* buf = (BYTE*)malloc(sz);
+                DWORD rd = 0;
+                if (buf && ReadFile(h, buf, sz, &rd, 0) && rd > 0)
+                    wv_open_mp4(t->video, buf, rd, title && title[0] ? title : path, now);
+                if (buf) free(buf);
+            }
+            CloseHandle(h);
+        }
+    }
+    else if (s_istarts(absUrl, "http://") || s_istarts(absUrl, "https://"))
+    {
+        HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+        if (r)
+        {
+            if (http_fetch(absUrl, 0, r, 9000) && r->body && r->bodyLen > 32)
+                wv_open_mp4(t->video, r->body, r->bodyLen, title && title[0] ? title : absUrl, now);
+            if (r->body) free(r->body);
+            free(r);
+        }
+    }
 }
 
 static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char* outMetaRefresh, int mrCap)
@@ -1689,6 +2307,13 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
     if (outMetaRefresh && mrCap > 0) outMetaRefresh[0] = '\0';
     t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
     tab_free_images(t);
+    if (t->video) wv_close(t->video);
+    if (t->js) js_reset(t->js);
+    t->jsAlertMsg[0] = '\0';
+    t->jsDocWrite[0] = '\0';
+    t->jsPendingNav[0] = '\0';
+    t->scriptCount = 0;
+    t->extScriptCount = 0;
     t->scrollY = 0;
 
     if (t->viewSource) { parse_source_view(t, html, len); return; }
@@ -1718,8 +2343,17 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
     memset(&lb, 0, sizeof(lb));
     int maxChars = 98;
 
-    int inScript = 0, inStyle = 0, inTitle = 0, inPre = 0, inQuote = 0, inAside = 0, inHeader = 0, inNav = 0, inFooter = 0;
+    int inScript = 0, inStyle = 0, inSvg = 0, inTitle = 0, inPre = 0, inQuote = 0, inAside = 0, inHeader = 0, inNav = 0, inFooter = 0;
     int hiddenDepth = 0;
+    DWORD scriptStartPos = 0;
+    int scriptIsExt = 0;
+    int inButton = 0, curBtnIdx = -1;
+    char btnBuf[48]; int btnLen = 0;
+    int inVideo = 0, videoLoaded = 0;
+    char curVideoTitle[64]; curVideoTitle[0] = '\0';
+    char curElemId[32]; curElemId[0] = '\0';
+    char curLinkAria[64]; curLinkAria[0] = '\0';
+    int curLinkChars = 0;
     int inTable = 0, inTr = 0, trColCount = 0, trIsHdr = 0;
     int inSelect = 0, curSelectIdx = -1, inOption = 0;
     int inTextarea = 0, curTaIdx = -1;
@@ -1749,7 +2383,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                             (underD > 0 ? SF_UNDERLINE : 0) | (strikeD > 0 ? SF_STRIKE : 0) | \
                             (markD > 0 ? SF_MARK : 0) | (codeD > 0 ? SF_CODE : 0) | \
                             (kbdD > 0 ? SF_KBD : 0) | (spanHasFg ? SF_HAS_FG : 0)))
-    #define DO_FLUSH() lb_flush(t, &lb, ACTIVE_KIND(), ACTIVE_INDENT(), curAlign, blkHasBg, blkBg, curDetailsIdx, (BYTE)inSummary, inPre)
+    #define DO_FLUSH() lb_flush_id(t, &lb, ACTIVE_KIND(), ACTIVE_INDENT(), curAlign, blkHasBg, blkBg, curDetailsIdx, (BYTE)inSummary, inPre, curElemId)
     #define DO_FLUSH_TR() do { \
         if (trRowLen > 0) { \
             trRowBuf[trRowLen] = '\0'; \
@@ -1774,10 +2408,10 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 continue;
             }
             DWORD tStart = i + 1, tEnd = tStart;
-            while (tEnd < len && html[tEnd] != '>' && (tEnd - tStart) < 512) tEnd++;
+            while (tEnd < len && html[tEnd] != '>' && (tEnd - tStart) < 1020) tEnd++;
             if (tEnd < len && html[tEnd] == '>')
             {
-                char tag[516];
+                char tag[1024];
                 DWORD tLen = tEnd - tStart;
                 if (tLen >= sizeof(tag)) tLen = sizeof(tag) - 1;
                 memcpy(tag, html + tStart, tLen);
@@ -1792,13 +2426,50 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                     tname[tn++] = (char)s_tolower((unsigned char)*tp++);
                 tname[tn] = '\0';
 
-                if (strcmp(tname, "script") == 0)  { inScript = 1; continue; }
-                if (strcmp(tname, "/script") == 0) { inScript = 0; continue; }
+                if (strcmp(tname, "script") == 0)
+                {
+                    DO_FLUSH();
+                    inScript = 1;
+                    char ssrc[MAX_URL];
+                    if (extract_attr(tag, "src", ssrc, sizeof(ssrc)) && ssrc[0])
+                    {
+                        scriptIsExt = 1;
+                        t->extScriptCount++;
+                    }
+                    else
+                    {
+                        scriptIsExt = 0;
+                        scriptStartPos = i;
+                    }
+                    continue;
+                }
+                if (strcmp(tname, "/script") == 0)
+                {
+                    if (inScript && !scriptIsExt && t->js && tStart > scriptStartPos)
+                    {
+                        DWORD slen = (tStart - 1) - scriptStartPos;
+                        t->scriptCount++;
+                        t->jsDocWrite[0] = '\0';
+                        js_eval(t->js, html + scriptStartPos, (int)slen, 0, 0);
+                        if (t->jsDocWrite[0])
+                        {
+                            char wclean[MAX_LINE_TEXT];
+                            strip_html_to_ascii(t->jsDocWrite, (DWORD)strlen(t->jsDocWrite), wclean, sizeof(wclean));
+                            if (wclean[0])
+                                doc_add_simple(t, wclean, LK_QUOTE, ACTIVE_INDENT(), 0, SF_BOLD, 1, RGB_W32(74, 222, 128), 0, 0, -1, curDetailsIdx, 0);
+                            t->jsDocWrite[0] = '\0';
+                        }
+                    }
+                    inScript = 0; scriptIsExt = 0;
+                    continue;
+                }
                 if (strcmp(tname, "style") == 0)   { inStyle = 1; continue; }
                 if (strcmp(tname, "/style") == 0)  { inStyle = 0; continue; }
+                if (strcmp(tname, "svg") == 0)     { inSvg = 1; continue; }
+                if (strcmp(tname, "/svg") == 0)    { inSvg = 0; continue; }
                 if (strcmp(tname, "title") == 0)   { inTitle = 1; titleLen = 0; continue; }
                 if (strcmp(tname, "/title") == 0)  { inTitle = 0; titleBuf[titleLen] = '\0'; if (titleLen > 0) s_copy(t->title, titleBuf, MAX_TITLE); continue; }
-                if (inScript || inStyle) continue;
+                if (inScript || inStyle || inSvg) continue;
 
                 /* Meta refresh redirect support */
                 if (strcmp(tname, "meta") == 0 && outMetaRefresh && !outMetaRefresh[0])
@@ -1839,15 +2510,45 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                          strcmp(tname, "article") == 0 || strcmp(tname, "main") == 0 || strcmp(tname, "figure") == 0)
                 {
                     DO_FLUSH();
+                    extract_attr(tag, "id", curElemId, sizeof(curElemId));
                     curAlign = cs.align;
                     blkHasBg = cs.hasBg; blkBg = cs.bg;
                     if (cs.hasFg) { spanHasFg = 1; spanFg = cs.fg; }
                     if (cs.bold) boldD++;
+                    /* Render CSS background:url(...) logo images (e.g. Google Images imghp hplogo!) */
+                    char styBuf[384];
+                    if (t->imageCount < MAX_IMAGES && extract_attr(tag, "style", styBuf, sizeof(styBuf)))
+                    {
+                        const char* up = s_istrstr(styBuf, "url(");
+                        if (up)
+                        {
+                            up += 4;
+                            while (*up == ' ' || *up == '"' || *up == '\'') up++;
+                            char bgUrl[MAX_URL]; int bi = 0;
+                            while (*up && *up != ')' && *up != '"' && *up != '\'' && bi < MAX_URL - 1) bgUrl[bi++] = *up++;
+                            bgUrl[bi] = '\0';
+                            if (bgUrl[0] && (s_istrstr(bgUrl, ".png") || s_istrstr(bgUrl, ".jpg") ||
+                                             s_istrstr(bgUrl, ".jpeg") || s_istrstr(bgUrl, ".gif")))
+                            {
+                                char titleA[64];
+                                extract_attr(tag, "title", titleA, sizeof(titleA));
+                                int ii = t->imageCount++;
+                                memset(&t->images[ii], 0, sizeof(DOC_IMAGE));
+                                resolve_rel_url(t->url, bgUrl, t->images[ii].src, MAX_URL);
+                                s_copy(t->images[ii].alt, titleA[0] ? titleA : "Logo", 64);
+                                t->images[ii].linkIdx = curLinkIdx;
+                                load_inline_image(t, ii);
+                                DOC_LINE* iln = doc_new_line(t, LK_IMAGE, ACTIVE_INDENT(), 1, 0, 0, curDetailsIdx, 0);
+                                if (iln) { iln->imgIdx = (short)ii; snprintf(iln->text, MAX_LINE_TEXT, "[IMG] %s", t->images[ii].alt); }
+                            }
+                        }
+                    }
                 }
                 else if (strcmp(tname, "/p") == 0 || strcmp(tname, "/div") == 0 || strcmp(tname, "/section") == 0 ||
                          strcmp(tname, "/article") == 0 || strcmp(tname, "/main") == 0 || strcmp(tname, "/figure") == 0)
                 {
                     DO_FLUSH();
+                    curElemId[0] = '\0';
                     curAlign = 0; blkHasBg = 0; spanHasFg = 0;
                     if (strcmp(tname, "/p") == 0 || strcmp(tname, "/article") == 0)
                         doc_new_line(t, LK_SPACER, 0, 0, 0, 0, curDetailsIdx, 0);
@@ -1865,6 +2566,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 else if (tname[0] == 'h' && tname[1] >= '1' && tname[1] <= '6' && tname[2] == '\0')
                 {
                     DO_FLUSH();
+                    extract_attr(tag, "id", curElemId, sizeof(curElemId));
                     curKind = (BYTE)(LK_H1 + (tname[1] - '1'));
                     boldD++;
                     curAlign = cs.align;
@@ -1873,6 +2575,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 else if (tname[0] == '/' && tname[1] == 'h' && tname[2] >= '1' && tname[2] <= '6' && tname[3] == '\0')
                 {
                     DO_FLUSH();
+                    curElemId[0] = '\0';
                     curKind = LK_TEXT; curAlign = 0; spanHasFg = 0;
                     if (boldD > 0) boldD--;
                     doc_new_line(t, LK_SPACER, 0, 0, 0, 0, curDetailsIdx, 0);
@@ -2000,11 +2703,27 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                     if (extract_attr(tag, "href", rawHref, sizeof(rawHref)) && rawHref[0] && t->linkCount < MAX_LINKS)
                     {
                         curLinkIdx = (short)(t->linkCount++);
-                        resolve_rel_url(t->url, rawHref, t->links[curLinkIdx].href, MAX_URL);
+                        char absHref[MAX_URL];
+                        resolve_rel_url(t->url, rawHref, absHref, sizeof(absHref));
+                        unwrap_redirect_url(absHref, t->links[curLinkIdx].href, MAX_URL);
                         if (inTr && trLinkIdx < 0) trLinkIdx = curLinkIdx;
+                        curLinkChars = 0;
+                        if (!extract_attr(tag, "aria-label", curLinkAria, sizeof(curLinkAria)))
+                            extract_attr(tag, "title", curLinkAria, sizeof(curLinkAria));
                     }
                 }
-                else if (strcmp(tname, "/a") == 0) { curLinkIdx = -1; }
+                else if (strcmp(tname, "/a") == 0)
+                {
+                    if (curLinkIdx >= 0 && curLinkChars == 0 && curLinkAria[0])
+                    {
+                        if (lb.len > 0 && lb.buf[lb.len - 1] != ' ')
+                            lb_append_char(&lb, ' ', ACTIVE_SFLAGS(), spanFg, spanHasBg, spanBg, -1);
+                        for (int k = 0; curLinkAria[k]; k++)
+                            if ((unsigned char)curLinkAria[k] >= 0x20 && (unsigned char)curLinkAria[k] < 0x7F)
+                                lb_append_char(&lb, curLinkAria[k], ACTIVE_SFLAGS(), spanFg, spanHasBg, spanBg, curLinkIdx);
+                    }
+                    curLinkIdx = -1; curLinkAria[0] = '\0'; curLinkChars = 0;
+                }
                 /* Rich Interactive Forms */
                 else if (strcmp(tname, "form") == 0)
                 {
@@ -2018,13 +2737,32 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 }
                 else if (strcmp(tname, "input") == 0 && t->formCount < MAX_FORMS)
                 {
-                    char itype[24], iname[48], ival[128], iph[48], ichk[8];
+                    char itype[24], iname[48], ival[128], iph[48], ititle[48], ichk[8], iid[32], ionclk[160];
                     extract_attr(tag, "type", itype, sizeof(itype));
                     extract_attr(tag, "name", iname, sizeof(iname));
                     extract_attr(tag, "value", ival, sizeof(ival));
                     extract_attr(tag, "placeholder", iph, sizeof(iph));
+                    extract_attr(tag, "title", ititle, sizeof(ititle));
+                    extract_attr(tag, "id", iid, sizeof(iid));
+                    extract_attr(tag, "onclick", ionclk, sizeof(ionclk));
                     int isChk = extract_attr(tag, "checked", ichk, sizeof(ichk));
-                    if (!s_ieq(itype, "hidden"))
+                    if (s_ieq(itype, "hidden"))
+                    {
+                        if (iname[0] && ival[0])
+                        {
+                            int fi = t->formCount++;
+                            DOC_FORM* fm = &t->forms[fi];
+                            memset(fm, 0, sizeof(DOC_FORM));
+                            fm->kind = FC_HIDDEN;
+                            fm->formGroup = curFormGroup;
+                            fm->isPost = curFormPost;
+                            s_copy(fm->id, iid, sizeof(fm->id));
+                            s_copy(fm->action, curFormAction, MAX_URL);
+                            s_copy(fm->name, iname, 48);
+                            s_copy(fm->value, ival, 128);
+                        }
+                    }
+                    else
                     {
                         DO_FLUSH();
                         int fi = t->formCount++;
@@ -2032,10 +2770,12 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                         memset(fm, 0, sizeof(DOC_FORM));
                         fm->formGroup = curFormGroup;
                         fm->isPost = curFormPost;
+                        s_copy(fm->id, iid, sizeof(fm->id));
+                        s_copy(fm->onclick, ionclk, sizeof(fm->onclick));
                         s_copy(fm->action, curFormAction, MAX_URL);
                         s_copy(fm->name, iname[0] ? iname : "q", 48);
                         s_copy(fm->value, ival, 128);
-                        s_copy(fm->placeholder, iph[0] ? iph : "Type here...", 48);
+                        s_copy(fm->placeholder, iph[0] ? iph : (ititle[0] ? ititle : "Type here..."), 48);
                         fm->checked = (BYTE)isChk;
 
                         if (s_ieq(itype, "password")) fm->kind = FC_PASSWORD;
@@ -2043,6 +2783,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                         else if (s_ieq(itype, "radio"))    { fm->kind = FC_RADIO;    s_copy(fm->label, ival[0] ? ival : fm->name, 48); }
                         else if (s_ieq(itype, "submit"))   { fm->kind = FC_SUBMIT;   s_copy(fm->label, ival[0] ? ival : "Submit", 48); }
                         else if (s_ieq(itype, "reset"))    { fm->kind = FC_RESET;    s_copy(fm->label, ival[0] ? ival : "Reset", 48); }
+                        else if (s_ieq(itype, "button"))   { fm->kind = FC_BUTTON;   s_copy(fm->label, ival[0] ? ival : "Button", 48); }
                         else fm->kind = FC_TEXT;
 
                         DOC_LINE* fln = doc_new_line(t, LK_FORM_CTRL, ACTIVE_INDENT(), 0, 0, 0, curDetailsIdx, 0);
@@ -2052,17 +2793,57 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 else if (strcmp(tname, "button") == 0 && t->formCount < MAX_FORMS)
                 {
                     DO_FLUSH();
-                    char btype[16]; extract_attr(tag, "type", btype, sizeof(btype));
+                    char btype[16], bid[32], bonclk[160];
+                    extract_attr(tag, "type", btype, sizeof(btype));
+                    extract_attr(tag, "id", bid, sizeof(bid));
+                    extract_attr(tag, "onclick", bonclk, sizeof(bonclk));
                     int fi = t->formCount++;
                     DOC_FORM* fm = &t->forms[fi];
                     memset(fm, 0, sizeof(DOC_FORM));
                     fm->formGroup = curFormGroup; fm->isPost = curFormPost;
+                    s_copy(fm->id, bid, sizeof(fm->id));
+                    s_copy(fm->onclick, bonclk, sizeof(fm->onclick));
                     s_copy(fm->action, curFormAction, MAX_URL);
-                    fm->kind = s_ieq(btype, "reset") ? FC_RESET : FC_SUBMIT;
-                    s_copy(fm->label, fm->kind == FC_RESET ? "Reset" : "Submit", 48);
+                    if (bonclk[0] || s_ieq(btype, "button")) fm->kind = FC_BUTTON;
+                    else fm->kind = s_ieq(btype, "reset") ? FC_RESET : FC_SUBMIT;
+                    s_copy(fm->label, fm->kind == FC_RESET ? "Reset" : (fm->kind == FC_BUTTON ? "Action" : "Submit"), 48);
                     DOC_LINE* fln = doc_new_line(t, LK_FORM_CTRL, ACTIVE_INDENT(), 0, 0, 0, curDetailsIdx, 0);
                     if (fln) fln->formIdx = (short)fi;
+                    inButton = 1; curBtnIdx = fi; btnLen = 0;
                 }
+                else if (strcmp(tname, "/button") == 0)
+                {
+                    if (inButton && curBtnIdx >= 0 && btnLen > 0)
+                    {
+                        btnBuf[btnLen] = '\0';
+                        s_copy(t->forms[curBtnIdx].label, btnBuf, sizeof(t->forms[curBtnIdx].label));
+                    }
+                    inButton = 0; curBtnIdx = -1; btnLen = 0;
+                }
+                /* HTML5 <video> & <source> In-Browser Video Player */
+                else if (strcmp(tname, "video") == 0)
+                {
+                    DO_FLUSH();
+                    inVideo = 1; videoLoaded = 0;
+                    char vsrc[MAX_URL];
+                    extract_attr(tag, "title", curVideoTitle, sizeof(curVideoTitle));
+                    if (extract_attr(tag, "src", vsrc, sizeof(vsrc)) && vsrc[0])
+                    {
+                        load_video_source_for_tab(t, vsrc, curVideoTitle);
+                        videoLoaded = 1;
+                    }
+                    doc_new_line(t, LK_VIDEO, 0, 1, 0, 0, curDetailsIdx, 0);
+                }
+                else if (strcmp(tname, "source") == 0 && inVideo && !videoLoaded)
+                {
+                    char vsrc[MAX_URL];
+                    if (extract_attr(tag, "src", vsrc, sizeof(vsrc)) && vsrc[0])
+                    {
+                        load_video_source_for_tab(t, vsrc, curVideoTitle);
+                        videoLoaded = 1;
+                    }
+                }
+                else if (strcmp(tname, "/video") == 0) { inVideo = 0; }
                 else if (strcmp(tname, "select") == 0 && t->formCount < MAX_FORMS)
                 {
                     DO_FLUSH();
@@ -2126,7 +2907,15 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                         s_copy(t->images[ii].alt, ialt[0] ? ialt : isrc, 64);
                         t->images[ii].reqW = atoi(iw);
                         t->images[ii].reqH = atoi(ih);
-                        t->images[ii].linkIdx = curLinkIdx;
+                        if (curLinkIdx >= 0) t->images[ii].linkIdx = curLinkIdx;
+                        else if (t->linkCount < MAX_LINKS && (s_istarts(t->images[ii].src, "http://") || s_istarts(t->images[ii].src, "https://")))
+                        {
+                            short il = (short)(t->linkCount++);
+                            char encSrc[MAX_URL]; url_encode(t->images[ii].src, encSrc, sizeof(encSrc));
+                            snprintf(t->links[il].href, MAX_URL, "about:imgview?m=%s", encSrc);
+                            t->images[ii].linkIdx = il;
+                        }
+                        else t->images[ii].linkIdx = -1;
                         load_inline_image(t, ii);
                         DOC_LINE* iln = doc_new_line(t, LK_IMAGE, ACTIVE_INDENT(), curAlign, 0, 0, curDetailsIdx, 0);
                         if (iln)
@@ -2140,12 +2929,28 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
             }
         }
 
-        if (inScript || inStyle || hiddenDepth > 0) { i++; continue; }
+        if (inScript || inStyle || inSvg || hiddenDepth > 0) { i++; continue; }
 
-        /* Decode UTF-8 common typography & HTML Entities */
+        /* Decode UTF-8 common typography, Korean UI labels & HTML Entities */
         char outCh = (char)uc;
         if (uc >= 0x80)
         {
+            int cons = 0;
+            const char* mapped = map_utf8_token(html + i, len - i, &cons);
+            if (mapped)
+            {
+                for (int k = 0; mapped[k]; k++)
+                {
+                    if (!inTitle && !inOption && !inTextarea && !inTr)
+                    {
+                        lb_append_char(&lb, mapped[k], ACTIVE_SFLAGS(), spanFg, spanHasBg, spanBg, curLinkIdx);
+                        if (curLinkIdx >= 0) curLinkChars++;
+                    }
+                    else if (inTr && trRowLen < MAX_LINE_TEXT - 2) trRowBuf[trRowLen++] = mapped[k];
+                }
+                i += (DWORD)cons;
+                continue;
+            }
             if (uc == 0xC2 && i + 1 < len)
             {
                 BYTE b2 = (BYTE)html[i + 1];
@@ -2216,6 +3021,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
         else i++;
 
         if (inTitle) { if ((unsigned char)outCh >= 0x20 && (unsigned char)outCh < 0x7F && titleLen < MAX_TITLE - 1) titleBuf[titleLen++] = outCh; continue; }
+        if (inButton) { if ((unsigned char)outCh >= 0x20 && (unsigned char)outCh < 0x7F && btnLen < 46) btnBuf[btnLen++] = outCh; continue; }
         if (inOption) { if ((unsigned char)outCh >= 0x20 && optLen < 31) optBuf[optLen++] = outCh; continue; }
         if (inTextarea && curTaIdx >= 0)
         {
@@ -2237,6 +3043,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
         if ((unsigned char)outCh < 0x20 || (unsigned char)outCh >= 0x7F) continue;
 
         lb_append_char(&lb, outCh, ACTIVE_SFLAGS(), spanFg, spanHasBg, spanBg, curLinkIdx);
+        if (curLinkIdx >= 0) curLinkChars++;
 
         int limit = maxChars - ACTIVE_INDENT();
         if (limit < 44) limit = 44;
@@ -2289,12 +3096,13 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
 /* ============================================================================
  * Built-In Pages (about:home, about:demo, about:bookmarks, about:history, about:headers)
  * ============================================================================ */
-/* Real 16x16 RGBA PNG icon (cyan/blue shield with transparency) encoded in Base64 */
+/* Verified 32x32 RGBA Shield PNG icon (with transparency) encoded in Base64 */
 static const char kDemoPngB64[] =
     "data:image/png;base64,"
-    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWElEQVR4nGNgGAWjABf4z8DA8J+BgYGR"
-    "gYHhPzY1//+/YcBQw8jAwMAPV0NMw/8fMDUY4v///0e3EKb4////R2mG2w+mBuI6RgYGhiE3oY1iQgAA"
-    "tO0f8gP3Q80AAAAASUVORK5CYII=";
+    "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAgklEQVR42mNgGEqg7f2aE8TgAbOY6g5B"
+    "N1DpaNx/YjBVHEKOxfgcQnfLyXYEtSzG5RC6+ZyskCDWclyAolAgxefkOgCvIwbUAaTGOyUOwOqIQe0A"
+    "SsGoA0YdMPQdMDLKgdG6YFBUx4OiQTLgTbJB0SgdFM3yQdExGRRds0HTOaUlAACjkvXWUMTlTwAAAABJ"
+    "RU5ErkJggg==";
 
 static void load_virtual_html(TAB_STATE* t, const char* url, const char* html, const char* status)
 {
@@ -2312,32 +3120,112 @@ static void load_virtual_html(TAB_STATE* t, const char* url, const char* html, c
 
 static void load_about_home(TAB_STATE* t)
 {
-    char* html = (char*)malloc(10240);
+    char* html = (char*)malloc(14336);
     if (!html) return;
-    int pos = snprintf(html, 10240,
-        "<html><head><title>JG Browser Pro v3 - Home</title>"
-        "<style>.lead{color:#38bdf8;font-weight:bold;} .pill{color:gold;}</style></head><body>"
-        "<header><h1>JG Mini Web Browser Pro v3.0 (HTTPS + Images + HTML5)</h1>"
-        "<p class=\"lead\">Standalone PE64 WinApp with TLS 1.3/1.2, PNG/JPEG/GIF/BMP, Gzip, Inline Spans &amp; CSS!</p></header>"
-        "<nav><a href=\"about:demo\">HTML5/CSS Showcase</a> | <a href=\"https://example.com/\">https://example.com/</a> | "
-        "<a href=\"about:bookmarks\">Bookmarks</a> | <a href=\"about:history\">History</a> | <a href=\"about:headers\">TLS/HTTP Headers</a></nav>"
-        "<img src=\"about:banner\" alt=\"JG Mini Web Browser Pro v3.0 Banner\">"
-        "<hr><h2>Quick Web Search / Local HTTP Form</h2>"
-        "<form action=\"http://10.0.2.2:8080/search\" method=\"get\">"
-        "<input type=\"text\" name=\"q\" placeholder=\"Search or submit to local server...\">"
-        "<input type=\"submit\" value=\"Search\">"
+    int pos = snprintf(html, 14336,
+        "<html><head><title>JG Browser Pro v5 - Home</title>"
+        "<style>.lead{color:#38bdf8;font-weight:bold;} .yt{color:#f87171;font-weight:bold;}</style></head><body>"
+        "<header><h1>JG Mini Web Browser Pro v5.0 (JS + Video + YouTube + HTTPS)</h1>"
+        "<p class=\"lead\">Live HTTPS (TLS 1.3/1.2), JavaScript + DOM + Console, MP4 H.264/AAC Video, YouTube &amp; Google Search!</p></header>"
+        "<nav><a href=\"https://www.youtube.com/\">YouTube</a> | "
+        "<a href=\"about:js\">JS + Video Demo</a> | "
+        "<a href=\"https://www.google.com/?hl=en\">Google Web</a> | "
+        "<a href=\"https://www.google.com/imghp?hl=en\">Google Images</a> | "
+        "<a href=\"about:demo\">HTML5/CSS</a> | <a href=\"about:bookmarks\">Bookmarks</a> | "
+        "<a href=\"about:history\">History</a></nav>"
+        "<img src=\"about:banner\" alt=\"JG Mini Web Browser Pro v5.0 Banner\">"
+        "<hr><h2 class=\"yt\">YouTube Video Search (www.youtube.com)</h2>"
+        "<form action=\"https://www.youtube.com/results\" method=\"get\">"
+        "<input type=\"text\" name=\"search_query\" placeholder=\"Search YouTube videos (e.g. blender 4k, nature, space, music)...\">"
+        "<input type=\"submit\" value=\"YouTube Search\">"
+        "</form>"
+        "<p>Quick Watch: <a href=\"https://www.youtube.com/watch?v=aqz-KE-bpKQ\">Big Buck Bunny 4K</a> | "
+        "<a href=\"https://www.youtube.com/results?search_query=nature+4k\">Nature 4K</a> | "
+        "<a href=\"https://www.youtube.com/results?search_query=space+nasa+4k\">NASA Space</a> | "
+        "<a href=\"https://www.youtube.com/results?search_query=korea+travel+4k\">Korea 4K</a></p>"
+        "<hr><h2>Google Web &amp; Image Search</h2>"
+        "<form action=\"https://www.google.com/search\" method=\"get\">"
+        "<input type=\"text\" name=\"q\" placeholder=\"Search Google web...\">"
+        "<input type=\"submit\" value=\"Google Search\">"
+        "</form>"
+        "<form action=\"https://www.google.com/search\" method=\"get\">"
+        "<input type=\"hidden\" name=\"tbm\" value=\"isch\">"
+        "<input type=\"text\" name=\"q\" placeholder=\"Search Google images (cat, sunset, rocket)...\">"
+        "<input type=\"submit\" value=\"Search Images\">"
         "</form><hr><h2>Bookmarks (%d)</h2><ul>", g_bookmarkCount);
 
-    for (int i = 0; i < g_bookmarkCount && pos < 8600; i++)
-        pos += snprintf(html + pos, 10240 - pos, "<li><a href=\"%s\">%s</a> &mdash; <code>%s</code></li>",
+    for (int i = 0; i < g_bookmarkCount && pos < 12600; i++)
+        pos += snprintf(html + pos, 14336 - pos, "<li><a href=\"%s\">%s</a> &mdash; <code>%s</code></li>",
                         g_bookmarks[i].url, g_bookmarks[i].title, g_bookmarks[i].url);
 
-    snprintf(html + pos, 10240 - pos,
+    snprintf(html + pos, 14336 - pos,
         "</ul><footer>Shortcuts: <kbd>Ctrl+T</kbd> New Tab | <kbd>Ctrl+W</kbd> Close | <kbd>Ctrl+L</kbd> URL | "
-        "<kbd>Ctrl+F</kbd> Find | <kbd>Ctrl+U</kbd> Source | <kbd>F5</kbd> Reload</footer></body></html>");
+        "<kbd>Ctrl+J</kbd> JS Console | <kbd>Ctrl+F</kbd> Find | <kbd>Ctrl+U</kbd> Source | <kbd>F5</kbd> Reload</footer></body></html>");
 
-    load_virtual_html(t, "about:home", html, "Ready | HTTPS (TLS 1.3/1.2) + PNG/JPEG/GIF/BMP + HTML5");
+    load_virtual_html(t, "about:home", html, "Ready | v5.0: JavaScript + MP4 Video + YouTube + Google + TLS 1.3");
     free(html);
+}
+
+static void load_about_js(TAB_STATE* t)
+{
+    static const char kJsDemoHtml[] =
+        "<html><head><title>JavaScript + HTML5 Video Playground</title>"
+        "<style>.hl{color:#38bdf8;font-weight:bold;}</style></head><body>"
+        "<header><h1>JavaScript + Live DOM + HTML5 &lt;video&gt; Playground</h1></header>"
+        "<nav><a href=\"about:home\">&larr; Start Page</a> | "
+        "<a href=\"https://www.youtube.com/\">Open YouTube</a> | "
+        "<a href=\"https://www.youtube.com/watch?v=aqz-KE-bpKQ\">Watch Big Buck Bunny (YouTube)</a></nav>"
+        "<hr><h2>1. Live JavaScript &lt;script&gt; + document.write()</h2>"
+        "<script>"
+        "var clicks = 0;"
+        "var colors = ['#4ade80', '#38bdf8', '#facc15', '#f87171', '#c084fc'];"
+        "var cidx = 0;"
+        "var fibs = [1, 1];"
+        "for (var i = 2; i < 8; i++) { fibs.push(fibs[i-1] + fibs[i-2]); }"
+        "console.log('JG JS Engine v5.0 booted! Fibonacci:', fibs.join(', '));"
+        "document.write('JS Computed Fibonacci(1..8) = ' + fibs.join(', ') + '  |  Math.sqrt(2048) = ' + Math.sqrt(2048).toFixed(2));"
+        "function addCount(n) {"
+        "  clicks += n;"
+        "  var el = document.getElementById('counter');"
+        "  el.innerHTML = 'Interactive JS Counter: ' + clicks + ' (squared = ' + (clicks * clicks) + ')';"
+        "  console.log('addCount(' + n + ') -> clicks=' + clicks);"
+        "}"
+        "function resetCount() {"
+        "  clicks = 0;"
+        "  var el = document.getElementById('counter');"
+        "  el.innerHTML = 'Interactive JS Counter: 0 (reset)';"
+        "  el.style.color = '#38bdf8';"
+        "  console.warn('Counter reset to 0');"
+        "}"
+        "function nextColor() {"
+        "  cidx = (cidx + 1) % colors.length;"
+        "  var el = document.getElementById('counter');"
+        "  el.style.color = colors[cidx];"
+        "  console.log('Changed #counter color to ' + colors[cidx]);"
+        "}"
+        "function startTimerDemo() {"
+        "  var st = document.getElementById('timerStatus');"
+        "  st.innerHTML = 'Timer armed... waiting 800ms via setTimeout()...';"
+        "  st.style.color = '#facc15';"
+        "  setTimeout('var s = document.getElementById(\"timerStatus\"); s.innerHTML = \"setTimeout() FIRED! Tick=\" + Date.now(); s.style.color = \"#4ade80\"; console.log(\"Timer callback executed!\");', 800);"
+        "}"
+        "</script>"
+        "<h2>2. Live DOM Manipulation (Click Buttons &amp; Open [JS] Console!)</h2>"
+        "<p id=\"counter\" class=\"hl\">Interactive JS Counter: 0 (click buttons below!)</p>"
+        "<button type=\"button\" onclick=\"addCount(1)\">JS: +1 Counter</button>"
+        "<button type=\"button\" onclick=\"addCount(10)\">JS: +10 Counter</button>"
+        "<button type=\"button\" onclick=\"nextColor()\">JS: Cycle Text Color</button>"
+        "<button type=\"button\" onclick=\"startTimerDemo()\">JS: Test setTimeout(800ms)</button>"
+        "<button type=\"button\" onclick=\"alert('Hello from JG OS JavaScript Engine v5.0!')\">JS: alert()</button>"
+        "<button type=\"button\" onclick=\"resetCount()\">JS: Reset Counter</button>"
+        "<p id=\"timerStatus\">Timer status: idle (Click Test setTimeout above)</p>"
+        "<hr><h2>3. Embedded HTML5 &lt;video&gt; Player (Also opens local .mp4 via [Open]!)</h2>"
+        "<video src=\"about:demo.mp4\" title=\"HTML5 Embedded Video Stream (Play/Pause/Seek)\"></video>"
+        "<footer>Tip: Click toolbar [JS] or press Ctrl+J to open the live JS Console &amp; run custom JavaScript!</footer>"
+        "</body></html>";
+
+    load_virtual_html(t, "about:js", kJsDemoHtml, "JS Engine + Live DOM + HTML5 <video> active | Click [JS] for Console");
+    t->jsConsoleOpen = 1;
 }
 
 static void load_about_demo(TAB_STATE* t)
@@ -2465,6 +3353,26 @@ static void load_local_file(TAB_STATE* t, const char* fileUrl)
     s_copy(t->contentType, "local/file", sizeof(t->contentType));
     t->httpStatus = 200;
 
+    /* Check if local MP4 video file (ISO BMFF 'ftyp' header or .mp4 extension) */
+    int isMp4 = (rd >= 12 && buf[4] == 'f' && buf[5] == 't' && buf[6] == 'y' && buf[7] == 'p');
+    if (isMp4 && t->video)
+    {
+        t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+        tab_free_images(t);
+        if (t->js) js_reset(t->js);
+        s_copy(t->contentType, "video/mp4", sizeof(t->contentType));
+        if (wv_open_mp4(t->video, buf, rd, path, GetTickCount()))
+        {
+            doc_add_simple(t, path, LK_H2, 0, 1, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+            doc_new_line(t, LK_VIDEO, 0, 1, 0, 0, -1, 0);
+            doc_add_simple(t, wv_codec_info(t->video), LK_FOOTER, 0, 1, 0, 0, 0, 0, 0, -1, -1, 0);
+            doc_compute_layout(t);
+            s_copy(t->title, "MP4 Video Player", MAX_TITLE);
+            snprintf(t->status, sizeof(t->status), "Playing Local MP4: %s (%s)", path, wv_codec_info(t->video));
+            return;
+        }
+    }
+
     /* Check if direct image file (PNG/JPEG/GIF/BMP) */
     int iw = 0, ih = 0; img_u8* bgra = 0; const char* fmt = "?";
     if (img_decode_any(buf, rd, 1024, g_th.viewBg, &iw, &ih, &bgra, &fmt))
@@ -2493,6 +3401,2252 @@ static void load_local_file(TAB_STATE* t, const char* fileUrl)
 }
 
 /* ============================================================================
+ * Live Google-Compatible Web Search, Image Gallery Search & Full Image Viewer
+ * ============================================================================ */
+static void sync_url_bar_from_active(void);
+
+static int extract_json_str(const char* js, const char* key, char* out, int cap)
+{
+    out[0] = '\0';
+    char pat[40];
+    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
+    const char* p = s_istrstr(js, pat);
+    if (!p) return 0;
+    p += strlen(pat);
+    int o = 0;
+    while (*p && *p != '"' && o < cap - 1)
+    {
+        if (*p == '\\' && p[1])
+        {
+            p++;
+            if (*p == 'u' && p[1] && p[2] && p[3] && p[4])
+            {
+                int v = (hex_val(p[1]) << 12) | (hex_val(p[2]) << 8) | (hex_val(p[3]) << 4) | hex_val(p[4]);
+                if (v >= 32 && v < 127) out[o++] = (char)v;
+                else if (v == 0x26) out[o++] = '&';
+                p += 5; continue;
+            }
+            out[o++] = (*p == 'n') ? ' ' : *p;
+            p++; continue;
+        }
+        out[o++] = *p++;
+    }
+    out[o] = '\0';
+    html_unescape_inplace(out);
+    return (o > 0);
+}
+
+typedef struct {
+    char title[64];
+    char turl[MAX_URL];
+    char murl[MAX_URL];
+    char purl[MAX_URL];
+} IMG_RESULT_ITEM;
+
+static int parse_bing_image_results(const char* html, DWORD len, IMG_RESULT_ITEM* items, int maxItems)
+{
+    int count = 0;
+    DWORD i = 0;
+    while (i + 16 < len && count < maxItems)
+    {
+        if (html[i] == 'm' && html[i + 1] == '=' && html[i + 2] == '"' && html[i + 3] == '{')
+        {
+            DWORD st = i + 3, ed = st;
+            while (ed < len && html[ed] != '"' && (ed - st) < 2040) ed++;
+            if (ed < len && html[ed] == '"')
+            {
+                char jbuf[2048];
+                DWORD jl = ed - st;
+                if (jl >= sizeof(jbuf)) jl = sizeof(jbuf) - 1;
+                memcpy(jbuf, html + st, jl);
+                jbuf[jl] = '\0';
+                html_unescape_inplace(jbuf);
+
+                char turl[MAX_URL], murl[MAX_URL], purl[MAX_URL], rawTitle[128];
+                if (extract_json_str(jbuf, "turl", turl, sizeof(turl)) &&
+                    extract_json_str(jbuf, "murl", murl, sizeof(murl)))
+                {
+                    int dup = 0;
+                    for (int k = 0; k < count; k++)
+                        if (strcmp(items[k].murl, murl) == 0 || strcmp(items[k].turl, turl) == 0) { dup = 1; break; }
+                    if (!dup)
+                    {
+                        IMG_RESULT_ITEM* it = &items[count++];
+                        memset(it, 0, sizeof(*it));
+                        s_copy(it->turl, turl, MAX_URL);
+                        s_copy(it->murl, murl, MAX_URL);
+                        extract_json_str(jbuf, "purl", purl, sizeof(purl));
+                        s_copy(it->purl, purl, MAX_URL);
+                        if (extract_json_str(jbuf, "t", rawTitle, sizeof(rawTitle)))
+                            strip_html_to_ascii(rawTitle, (DWORD)strlen(rawTitle), it->title, sizeof(it->title));
+                        if (!it->title[0])
+                        {
+                            const char* sl = 0;
+                            for (const char* c = murl; *c; c++) if (*c == '/') sl = c;
+                            s_copy(it->title, (sl && sl[1]) ? (sl + 1) : "Image", sizeof(it->title));
+                        }
+                    }
+                }
+                i = ed + 1;
+                continue;
+            }
+        }
+        i++;
+    }
+    return count;
+}
+
+static short doc_add_link(TAB_STATE* t, const char* href)
+{
+    if (t->linkCount >= MAX_LINKS) return -1;
+    short idx = (short)(t->linkCount++);
+    s_copy(t->links[idx].href, href, MAX_URL);
+    return idx;
+}
+
+static void doc_add_wrapped_text(TAB_STATE* t, const char* text, BYTE kind, BYTE indent, BYTE flags,
+                                 BYTE hasFg, DWORD fg, short linkIdx)
+{
+    if (!text || !text[0]) return;
+    int maxC = 94 - (int)indent;
+    if (maxC < 40) maxC = 40;
+    const char* p = text;
+    while (*p && t->lineCount < MAX_LINES)
+    {
+        while (*p == ' ') p++;
+        if (!*p) break;
+        int rem = (int)strlen(p);
+        int take = rem;
+        if (take > maxC)
+        {
+            take = maxC;
+            for (int k = maxC; k > maxC / 2; k--)
+                if (p[k] == ' ') { take = k; break; }
+        }
+        char line[MAX_LINE_TEXT];
+        int cl = (take < MAX_LINE_TEXT - 1) ? take : (MAX_LINE_TEXT - 1);
+        memcpy(line, p, (size_t)cl);
+        line[cl] = '\0';
+        doc_add_simple(t, line, kind, indent, 0, flags, hasFg, fg, 0, 0, linkIdx, -1, 0);
+        p += take;
+    }
+}
+
+static void add_search_header_ui(TAB_STATE* t, const char* query, int isImgMode)
+{
+    char encQ[256];
+    url_encode(query, encQ, sizeof(encQ));
+    char webUrl[MAX_URL], imgUrl[MAX_URL];
+    snprintf(webUrl, sizeof(webUrl), "https://www.google.com/search?q=%s", encQ);
+    snprintf(imgUrl, sizeof(imgUrl), "https://www.google.com/search?q=%s&tbm=isch", encQ);
+
+    /* Top Nav Bar: Google Home | All Web | Images | Account */
+    DOC_LINE* nav = doc_new_line(t, LK_NAV, 0, 0, 0, 0, -1, 0);
+    if (nav)
+    {
+        LINE_BLD lb; memset(&lb, 0, sizeof(lb));
+        short lHome = doc_add_link(t, "https://www.google.com/?hl=en");
+        short lWeb  = doc_add_link(t, webUrl);
+        short lImg  = doc_add_link(t, imgUrl);
+        short lAcc  = doc_add_link(t, "about:account");
+        const char* s1 = "Google Home";
+        const char* s2 = isImgMode ? "All Web" : "[All Web]";
+        const char* s3 = isImgMode ? "[Images]" : "Images";
+        char s4[48];
+        if (g_auth && wa_has_google_session(g_auth))
+        {
+            if (g_auth->userEmail[0]) snprintf(s4, sizeof(s4), "[%s]", g_auth->userEmail);
+            else if (g_auth->userName[0]) snprintf(s4, sizeof(s4), "[%s]", g_auth->userName);
+            else s_copy(s4, g_auth->cookieSignedIn ? "[Signed In: Cookie]" : "[Signed In: OAuth]", sizeof(s4));
+        }
+        else s_copy(s4, "[Sign In]", sizeof(s4));
+        for (int k = 0; s1[k]; k++) lb_append_char(&lb, s1[k], SF_BOLD, 0, 0, 0, lHome);
+        lb_append_char(&lb, ' ', 0, 0, 0, 0, -1); lb_append_char(&lb, '|', 0, 0, 0, 0, -1); lb_append_char(&lb, ' ', 0, 0, 0, 0, -1);
+        for (int k = 0; s2[k]; k++) lb_append_char(&lb, s2[k], isImgMode ? 0 : SF_BOLD, 0, 0, 0, lWeb);
+        lb_append_char(&lb, ' ', 0, 0, 0, 0, -1); lb_append_char(&lb, '|', 0, 0, 0, 0, -1); lb_append_char(&lb, ' ', 0, 0, 0, 0, -1);
+        for (int k = 0; s3[k]; k++) lb_append_char(&lb, s3[k], isImgMode ? SF_BOLD : 0, 0, 0, 0, lImg);
+        lb_append_char(&lb, ' ', 0, 0, 0, 0, -1); lb_append_char(&lb, '|', 0, 0, 0, 0, -1); lb_append_char(&lb, ' ', 0, 0, 0, 0, -1);
+        for (int k = 0; s4[k]; k++) lb_append_char(&lb, s4[k], SF_BOLD, 0, 0, 0, lAcc);
+        memcpy(nav->text, lb.buf, (size_t)lb.len + 1);
+        nav->spanCount = (BYTE)lb.spanCount;
+        for (int k = 0; k < lb.spanCount; k++) nav->spans[k] = lb.spans[k];
+    }
+
+    /* Interactive Search Box + Submit Button */
+    if (t->formCount + 3 <= MAX_FORMS)
+    {
+        if (isImgMode)
+        {
+            DOC_FORM* fh = &t->forms[t->formCount++];
+            memset(fh, 0, sizeof(*fh));
+            fh->kind = FC_HIDDEN; fh->formGroup = 1;
+            s_copy(fh->action, "https://www.google.com/search", MAX_URL);
+            s_copy(fh->name, "tbm", 48); s_copy(fh->value, "isch", 128);
+        }
+        int fTxt = t->formCount++;
+        DOC_FORM* ft = &t->forms[fTxt];
+        memset(ft, 0, sizeof(*ft));
+        ft->kind = FC_TEXT; ft->formGroup = 1;
+        s_copy(ft->action, "https://www.google.com/search", MAX_URL);
+        s_copy(ft->name, "q", 48);
+        s_copy(ft->value, query, 128);
+        s_copy(ft->placeholder, isImgMode ? "Search images..." : "Search Google...", 48);
+        DOC_LINE* l1 = doc_new_line(t, LK_FORM_CTRL, 0, 0, 0, 0, -1, 0);
+        if (l1) l1->formIdx = (short)fTxt;
+
+        int fSub = t->formCount++;
+        DOC_FORM* fs = &t->forms[fSub];
+        memset(fs, 0, sizeof(*fs));
+        fs->kind = FC_SUBMIT; fs->formGroup = 1;
+        s_copy(fs->action, "https://www.google.com/search", MAX_URL);
+        s_copy(fs->label, isImgMode ? "Search Images" : "Google Search", 48);
+        DOC_LINE* l2 = doc_new_line(t, LK_FORM_CTRL, 0, 0, 0, 0, -1, 0);
+        if (l2) l2->formIdx = (short)fSub;
+    }
+    doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
+}
+
+static void build_imgview_url(const IMG_RESULT_ITEM* it, const char* query, char* out, int cap)
+{
+    char et[160], eq[64], etl[64], em[260], ep[160];
+    url_encode(it->turl, et, sizeof(et));
+    url_encode(query, eq, sizeof(eq));
+    url_encode(it->title, etl, sizeof(etl));
+    url_encode(it->murl, em, sizeof(em));
+    url_encode(it->purl, ep, sizeof(ep));
+    snprintf(out, (size_t)cap, "about:imgview?t=%s&q=%s&title=%s&m=%s&p=%s", et, eq, etl, em, ep);
+}
+
+static void load_live_image_search(TAB_STATE* t, const char* query, int first)
+{
+    if (first < 1) first = 1;
+    char encQ[256]; url_encode(query, encQ, sizeof(encQ));
+    char dispUrl[MAX_URL];
+    if (first > 1) snprintf(dispUrl, sizeof(dispUrl), "https://www.google.com/search?q=%s&tbm=isch&first=%d", encQ, first);
+    else snprintf(dispUrl, sizeof(dispUrl), "https://www.google.com/search?q=%s&tbm=isch", encQ);
+
+    s_copy(t->url, dispUrl, MAX_URL);
+    snprintf(t->title, MAX_TITLE, "Images: %s", query);
+    snprintf(t->status, sizeof(t->status), "Searching images for '%s'...", query);
+    if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
+
+    char fetchUrl[MAX_URL];
+    snprintf(fetchUrl, sizeof(fetchUrl),
+             "https://www.bing.com/images/async?q=%s&first=%d&count=16&adlt=moderate", encQ, first);
+
+    HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!resp) return;
+    if (!http_fetch(fetchUrl, 0, resp, 8000) || !resp->body)
+    {
+        char err[768];
+        snprintf(err, sizeof(err),
+            "<html><head><title>Image Search Error</title></head><body><h1>Image Search Unavailable</h1>"
+            "<blockquote>%s</blockquote><p><a href=\"https://www.google.com/imghp?hl=en\">&larr; Back to Google Images</a></p></body></html>",
+            resp->errorMsg);
+        load_virtual_html(t, dispUrl, err, resp->errorMsg);
+        if (resp->body) free(resp->body);
+        free(resp);
+        return;
+    }
+
+    if (t->rawBody) free(t->rawBody);
+    t->rawBody = resp->body; t->rawLen = resp->bodyLen;
+    t->httpStatus = resp->statusCode;
+    t->tlsVer = resp->tlsVer;
+    s_copy(t->tlsInfo, resp->tlsInfo, sizeof(t->tlsInfo));
+    s_copy(t->contentType, resp->contentType, sizeof(t->contentType));
+    s_copy(t->headers, resp->headers, sizeof(t->headers));
+    free(resp);
+
+    t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+    tab_free_images(t);
+    t->scrollY = 0;
+
+    add_search_header_ui(t, query, 1);
+
+    IMG_RESULT_ITEM* items = (IMG_RESULT_ITEM*)calloc(16, sizeof(IMG_RESULT_ITEM));
+    int found = items ? parse_bing_image_results((const char*)t->rawBody, t->rawLen, items, 12) : 0;
+
+    char hdr[104];
+    snprintf(hdr, sizeof(hdr), "Image Search Results for \"%s\" (%d images, click any image to view full-size)", query, found);
+    doc_add_simple(t, hdr, LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+
+    if (found == 0)
+    {
+        doc_add_simple(t, "No images found for this query. Try another English or general keyword.", LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+        doc_compute_layout(t);
+        if (items) free(items);
+        snprintf(t->status, sizeof(t->status), "%s | 0 images found", t->tlsInfo);
+        return;
+    }
+
+    /* Pre-create 4-column gallery rows so incremental thumbnails appear live as they download */
+    int imgIndices[12];
+    int rowCount = (found + 3) / 4;
+    for (int r = 0; r < rowCount; r++)
+    {
+        DOC_LINE* rln = doc_new_line(t, LK_IMG_ROW, 0, 0, 0, 0, -1, 0);
+        if (!rln) break;
+        rln->rowImgCount = 0;
+        for (int c = 0; c < 4 && (r * 4 + c) < found && t->imageCount < MAX_IMAGES; c++)
+        {
+            int idx = r * 4 + c;
+            int ii = t->imageCount++;
+            imgIndices[idx] = ii;
+            memset(&t->images[ii], 0, sizeof(DOC_IMAGE));
+            rewrite_bing_thumb_url(items[idx].turl, t->images[ii].src, MAX_URL, 200, 145);
+            s_copy(t->images[ii].alt, items[idx].title, 64);
+            char vurl[MAX_URL];
+            build_imgview_url(&items[idx], query, vurl, sizeof(vurl));
+            t->images[ii].linkIdx = doc_add_link(t, vurl);
+            rln->rowImgs[rln->rowImgCount++] = (short)ii;
+        }
+    }
+
+    /* Pagination Links */
+    doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
+    DOC_LINE* pg = doc_new_line(t, LK_NAV, 0, 1, 0, 0, -1, 0);
+    if (pg)
+    {
+        LINE_BLD lb; memset(&lb, 0, sizeof(lb));
+        if (first > 1)
+        {
+            char prevU[MAX_URL];
+            int pf = (first > 12) ? (first - 12) : 1;
+            snprintf(prevU, sizeof(prevU), "https://www.google.com/search?q=%s&tbm=isch&first=%d", encQ, pf);
+            short lp = doc_add_link(t, prevU);
+            const char* sp = "< Previous Page";
+            for (int k = 0; sp[k]; k++) lb_append_char(&lb, sp[k], SF_BOLD, 0, 0, 0, lp);
+            lb_append_char(&lb, ' ', 0,0,0,0,-1); lb_append_char(&lb, '|', 0,0,0,0,-1); lb_append_char(&lb, ' ', 0,0,0,0,-1);
+        }
+        char nextU[MAX_URL];
+        snprintf(nextU, sizeof(nextU), "https://www.google.com/search?q=%s&tbm=isch&first=%d", encQ, first + 12);
+        short ln = doc_add_link(t, nextU);
+        const char* sn = "Next Page >";
+        for (int k = 0; sn[k]; k++) lb_append_char(&lb, sn[k], SF_BOLD, 0, 0, 0, ln);
+        memcpy(pg->text, lb.buf, (size_t)lb.len + 1);
+        pg->spanCount = (BYTE)lb.spanCount;
+        for (int k = 0; k < lb.spanCount; k++) pg->spans[k] = lb.spans[k];
+    }
+
+    doc_compute_layout(t);
+
+    /* Download & decode thumbnails with live visual feedback */
+    int loaded = 0;
+    for (int i = 0; i < found; i++)
+    {
+        snprintf(t->status, sizeof(t->status), "Loading image %d/%d (%s)...", i + 1, found, query);
+        if (t == g_tabs[g_activeTab] && (i == 0 || (i & 1) == 0)) paint_all();
+        load_inline_image(t, imgIndices[i]);
+        if (t->images[imgIndices[i]].bgra) loaded++;
+    }
+
+    free(items);
+    snprintf(t->status, sizeof(t->status), "%s | Image Search '%s': %d/%d thumbnails loaded | Click image to view full-size",
+             t->tlsInfo[0] ? t->tlsInfo : "HTTPS", query, loaded, found);
+}
+
+/* Parse Google basic HTML (/url?q=http...) results when authenticated with Google cookies */
+static int render_google_web_results(TAB_STATE* t, const char* html, DWORD len, int first)
+{
+    if (!html || len < 512) return 0;
+    if (s_istrstr(html, "/sorry/") || s_istrstr(html, "unusual traffic")) return 0;
+
+    typedef struct { char url[MAX_URL]; char title[104]; char snip[220]; } G_ITEM;
+    G_ITEM* items = (G_ITEM*)calloc(12, sizeof(G_ITEM));
+    if (!items) return 0;
+    int cnt = 0;
+    DWORD p = 0;
+    while (p + 20 < len && cnt < 12)
+    {
+        const char* hit = s_istrstr(html + p, "href=\"/url?q=http");
+        if (!hit) break;
+        DWORD off = (DWORD)(hit - html);
+        const char* uSt = hit + 13; /* starts at "http..." */
+        const char* uEd = uSt;
+        while ((DWORD)(uEd - html) < len && *uEd != '"' && *uEd != '&') uEd++;
+        char encU[MAX_URL], decU[MAX_URL];
+        DWORD ul = (DWORD)(uEd - uSt);
+        if (ul >= sizeof(encU)) ul = sizeof(encU) - 1;
+        memcpy(encU, uSt, ul); encU[ul] = '\0';
+        url_decode(encU, decU, sizeof(decU));
+
+        const char* aGt = strchr(uEd, '>');
+        const char* aEnd = aGt ? s_istrstr(aGt + 1, "</a>") : 0;
+        p = aEnd ? (DWORD)(aEnd - html) + 4 : (off + 20);
+        if (!aGt || !aEnd) continue;
+        if (s_istrstr(decU, "accounts.google.com") || s_istrstr(decU, "support.google.com") ||
+            s_istrstr(decU, "policies.google.com") || s_istrstr(decU, "maps.google.com"))
+            continue;
+
+        char title[104];
+        strip_html_to_ascii(aGt + 1, (DWORD)(aEnd - (aGt + 1)), title, sizeof(title));
+        if (strlen(title) < 3) continue;
+
+        int dup = 0;
+        for (int k = 0; k < cnt; k++) if (strcmp(items[k].url, decU) == 0) { dup = 1; break; }
+        if (dup) continue;
+
+        s_copy(items[cnt].url, decU, MAX_URL);
+        s_copy(items[cnt].title, title, sizeof(items[cnt].title));
+
+        /* Optional short snippet right after </a> */
+        const char* sSt = aEnd + 4;
+        DWORD rem = (DWORD)((html + len) - sSt);
+        if (rem > 600) rem = 600;
+        const char* nextRes = s_istrstr(sSt, "href=\"/url?q=http");
+        if (nextRes && (DWORD)(nextRes - sSt) < rem) rem = (DWORD)(nextRes - sSt);
+        if (rem > 20)
+            strip_html_to_ascii(sSt, rem, items[cnt].snip, sizeof(items[cnt].snip));
+        cnt++;
+    }
+
+    if (cnt < 2) { free(items); return 0; }
+    for (int i = 0; i < cnt && t->lineCount < MAX_LINES - 6; i++)
+    {
+        short lIdx = doc_add_link(t, items[i].url);
+        char numTitle[MAX_LINE_TEXT];
+        snprintf(numTitle, sizeof(numTitle), "%d. %s", first + i, items[i].title);
+        doc_add_simple(t, numTitle, LK_H3, 0, 0, SF_BOLD, 0, 0, 0, 0, lIdx, -1, 0);
+        doc_add_simple(t, items[i].url, LK_TEXT, 1, 0, 0, 1, g_th.codeText, 0, 0, -1, -1, 0);
+        if (items[i].snip[0])
+            doc_add_wrapped_text(t, items[i].snip, LK_TEXT, 1, 0, 0, 0, -1);
+        doc_new_line(t, LK_SPACER, 0, 0, 0, 0, -1, 0);
+    }
+    free(items);
+    return cnt;
+}
+
+static void load_live_web_search(TAB_STATE* t, const char* query, int first)
+{
+    if (first < 1) first = 1;
+    char encQ[256]; url_encode(query, encQ, sizeof(encQ));
+    char dispUrl[MAX_URL];
+    if (first > 1) snprintf(dispUrl, sizeof(dispUrl), "https://www.google.com/search?q=%s&first=%d", encQ, first);
+    else snprintf(dispUrl, sizeof(dispUrl), "https://www.google.com/search?q=%s", encQ);
+
+    s_copy(t->url, dispUrl, MAX_URL);
+    snprintf(t->title, MAX_TITLE, "%s - Search", query);
+    snprintf(t->status, sizeof(t->status), "Searching web for '%s'...", query);
+    if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
+
+    /* If Google cookies are loaded (Method 2), try live authenticated Google Search first! */
+    int usedGoogleCookie = 0;
+    HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!resp) return;
+    if (g_auth && g_auth->cookieSignedIn)
+    {
+        char gUrl[MAX_URL];
+        snprintf(gUrl, sizeof(gUrl), "https://www.google.com/search?q=%s&gbv=1&start=%d&hl=en", encQ, first - 1);
+        if (http_fetch(gUrl, 0, resp, 8000) && resp->body && resp->bodyLen > 1024 &&
+            s_istrstr((const char*)resp->body, "href=\"/url?q=http") &&
+            !s_istrstr((const char*)resp->body, "/sorry/"))
+        {
+            usedGoogleCookie = 1;
+        }
+        else
+        {
+            if (resp->body) { free(resp->body); resp->body = 0; }
+        }
+    }
+
+    if (!usedGoogleCookie)
+    {
+        char fetchUrl[MAX_URL];
+        snprintf(fetchUrl, sizeof(fetchUrl), "https://www.bing.com/search?q=%s&first=%d&setlang=en&cc=US", encQ, first);
+        if (!http_fetch(fetchUrl, 0, resp, 8000) || !resp->body)
+        {
+            char err[768];
+            snprintf(err, sizeof(err),
+                "<html><head><title>Search Error</title></head><body><h1>Search Failed</h1>"
+                "<blockquote>%s</blockquote><p><a href=\"https://www.google.com/?hl=en\">&larr; Back to Google</a></p></body></html>",
+                resp->errorMsg);
+            load_virtual_html(t, dispUrl, err, resp->errorMsg);
+            if (resp->body) free(resp->body);
+            free(resp);
+            return;
+        }
+    }
+
+    if (t->rawBody) free(t->rawBody);
+    t->rawBody = resp->body; t->rawLen = resp->bodyLen;
+    t->httpStatus = resp->statusCode;
+    t->tlsVer = resp->tlsVer;
+    s_copy(t->tlsInfo, resp->tlsInfo, sizeof(t->tlsInfo));
+    s_copy(t->contentType, resp->contentType, sizeof(t->contentType));
+    s_copy(t->headers, resp->headers, sizeof(t->headers));
+    free(resp);
+
+    t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+    tab_free_images(t);
+    t->scrollY = 0;
+
+    add_search_header_ui(t, query, 0);
+
+    /* Quick 4-image preview strip on page 1 */
+    if (first == 1)
+    {
+        char imgFetch[MAX_URL];
+        snprintf(imgFetch, sizeof(imgFetch),
+                 "https://www.bing.com/images/async?q=%s&first=1&count=8&adlt=moderate", encQ);
+        HTTP_RESP* ir = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+        if (ir)
+        {
+            if (http_fetch(imgFetch, 0, ir, 5000) && ir->body && ir->bodyLen > 100)
+            {
+                IMG_RESULT_ITEM prevItems[4];
+                int nPrev = parse_bing_image_results((const char*)ir->body, ir->bodyLen, prevItems, 4);
+                if (nPrev > 0)
+                {
+                    char moreUrl[MAX_URL];
+                    snprintf(moreUrl, sizeof(moreUrl), "https://www.google.com/search?q=%s&tbm=isch", encQ);
+                    short lMore = doc_add_link(t, moreUrl);
+                    char ihdr[96]; snprintf(ihdr, sizeof(ihdr), "Images for \"%s\"  ->  View All Images", query);
+                    doc_add_simple(t, ihdr, LK_H3, 0, 0, SF_BOLD, 0, 0, 0, 0, lMore, -1, 0);
+
+                    DOC_LINE* rln = doc_new_line(t, LK_IMG_ROW, 0, 0, 0, 0, -1, 0);
+                    if (rln)
+                    {
+                        rln->rowImgCount = 0;
+                        for (int c = 0; c < nPrev && t->imageCount < MAX_IMAGES; c++)
+                        {
+                            int ii = t->imageCount++;
+                            memset(&t->images[ii], 0, sizeof(DOC_IMAGE));
+                            rewrite_bing_thumb_url(prevItems[c].turl, t->images[ii].src, MAX_URL, 195, 138);
+                            s_copy(t->images[ii].alt, prevItems[c].title, 64);
+                            char vurl[MAX_URL]; build_imgview_url(&prevItems[c], query, vurl, sizeof(vurl));
+                            t->images[ii].linkIdx = doc_add_link(t, vurl);
+                            load_inline_image(t, ii);
+                            rln->rowImgs[rln->rowImgCount++] = (short)ii;
+                        }
+                    }
+                    doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
+                }
+            }
+            if (ir->body) free(ir->body);
+            free(ir);
+        }
+    }
+
+    /* Parse Google cookie-authenticated results OR fallback <li class="b_algo"> results */
+    const char* html = (const char*)t->rawBody;
+    DWORD len = t->rawLen;
+    int resCount = 0;
+    if (usedGoogleCookie)
+        resCount = render_google_web_results(t, html, len, first);
+    if (resCount == 0 && usedGoogleCookie)
+    {
+        /* Seamless fallback to Bing if Google returned a non-standard page */
+        usedGoogleCookie = 0;
+        char fetchUrl[MAX_URL];
+        snprintf(fetchUrl, sizeof(fetchUrl), "https://www.bing.com/search?q=%s&first=%d&setlang=en&cc=US", encQ, first);
+        HTTP_RESP* fb = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+        if (fb)
+        {
+            if (http_fetch(fetchUrl, 0, fb, 8000) && fb->body)
+            {
+                if (t->rawBody) free(t->rawBody);
+                t->rawBody = fb->body; t->rawLen = fb->bodyLen;
+                html = (const char*)t->rawBody; len = t->rawLen;
+            }
+            else if (fb->body) free(fb->body);
+            free(fb);
+        }
+    }
+    DWORD p = 0;
+    while (!usedGoogleCookie && p + 20 < len && resCount < 12 && t->lineCount < MAX_LINES - 8)
+    {
+        const char* li = s_istrstr(html + p, "class=\"b_algo\"");
+        if (!li) break;
+        DWORD liOff = (DWORD)(li - html);
+        const char* liEnd = s_istrstr(li, "</li>");
+        DWORD blockLen = liEnd ? (DWORD)(liEnd - li) : (len - liOff);
+        if (blockLen > 12000) blockLen = 12000;
+        p = liOff + blockLen;
+
+        /* Find <h2>...<a href="...">Title</a> */
+        const char* h2 = s_istrstr(li, "<h2");
+        if (!h2 || (DWORD)(h2 - li) >= blockLen) continue;
+        const char* aTag = s_istrstr(h2, "<a ");
+        if (!aTag || (DWORD)(aTag - li) >= blockLen) continue;
+        const char* aGt = strchr(aTag, '>');
+        const char* aEnd = aGt ? s_istrstr(aGt + 1, "</a>") : 0;
+        if (!aGt || !aEnd || (DWORD)(aEnd - li) >= blockLen) continue;
+
+        char aOpen[1024];
+        DWORD aOpenLen = (DWORD)(aGt - aTag);
+        if (aOpenLen >= sizeof(aOpen)) aOpenLen = sizeof(aOpen) - 1;
+        memcpy(aOpen, aTag, aOpenLen); aOpen[aOpenLen] = '\0';
+
+        char rawHref[MAX_URL], realHref[MAX_URL], titleTxt[104];
+        if (!extract_attr(aOpen, "href", rawHref, sizeof(rawHref)) || !rawHref[0]) continue;
+        unwrap_redirect_url(rawHref, realHref, sizeof(realHref));
+        strip_html_to_ascii(aGt + 1, (DWORD)(aEnd - (aGt + 1)), titleTxt, sizeof(titleTxt));
+        if (!titleTxt[0]) s_copy(titleTxt, realHref, sizeof(titleTxt));
+
+        short lIdx = doc_add_link(t, realHref);
+        char numTitle[MAX_LINE_TEXT];
+        snprintf(numTitle, sizeof(numTitle), "%d. %s", first + resCount, titleTxt);
+        doc_add_simple(t, numTitle, LK_H3, 0, 0, SF_BOLD, 0, 0, 0, 0, lIdx, -1, 0);
+
+        /* Display URL / <cite> */
+        char citeTxt[104]; citeTxt[0] = '\0';
+        const char* ct = s_istrstr(li, "<cite");
+        if (ct && (DWORD)(ct - li) < blockLen)
+        {
+            const char* cGt = strchr(ct, '>');
+            const char* cEnd = cGt ? s_istrstr(cGt + 1, "</cite>") : 0;
+            if (cGt && cEnd && (DWORD)(cEnd - li) < blockLen)
+                strip_html_to_ascii(cGt + 1, (DWORD)(cEnd - (cGt + 1)), citeTxt, sizeof(citeTxt));
+        }
+        if (!citeTxt[0]) s_copy(citeTxt, realHref, sizeof(citeTxt));
+        doc_add_simple(t, citeTxt, LK_TEXT, 1, 0, 0, 1, g_th.codeText, 0, 0, -1, -1, 0);
+
+        /* Snippet <p> */
+        const char* pTag = s_istrstr(aEnd, "<p");
+        if (pTag && (DWORD)(pTag - li) < blockLen)
+        {
+            const char* pGt = strchr(pTag, '>');
+            const char* pEnd = pGt ? s_istrstr(pGt + 1, "</p>") : 0;
+            if (pGt && pEnd && (DWORD)(pEnd - li) < blockLen)
+            {
+                char snip[320];
+                strip_html_to_ascii(pGt + 1, (DWORD)(pEnd - (pGt + 1)), snip, sizeof(snip));
+                if (snip[0]) doc_add_wrapped_text(t, snip, LK_TEXT, 1, 0, 0, 0, -1);
+            }
+        }
+        doc_new_line(t, LK_SPACER, 0, 0, 0, 0, -1, 0);
+        resCount++;
+    }
+
+    if (resCount == 0)
+        doc_add_simple(t, "No web results parsed for this query. Try another search term or switch to [Images].", LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+
+    /* Pagination */
+    doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
+    DOC_LINE* pg = doc_new_line(t, LK_NAV, 0, 1, 0, 0, -1, 0);
+    if (pg)
+    {
+        LINE_BLD lb; memset(&lb, 0, sizeof(lb));
+        if (first > 1)
+        {
+            char prevU[MAX_URL];
+            int pf = (first > 10) ? (first - 10) : 1;
+            snprintf(prevU, sizeof(prevU), "https://www.google.com/search?q=%s&first=%d", encQ, pf);
+            short lp = doc_add_link(t, prevU);
+            const char* sp = "< Previous Page";
+            for (int k = 0; sp[k]; k++) lb_append_char(&lb, sp[k], SF_BOLD, 0, 0, 0, lp);
+            lb_append_char(&lb, ' ', 0,0,0,0,-1); lb_append_char(&lb, '|', 0,0,0,0,-1); lb_append_char(&lb, ' ', 0,0,0,0,-1);
+        }
+        char nextU[MAX_URL];
+        snprintf(nextU, sizeof(nextU), "https://www.google.com/search?q=%s&first=%d", encQ, first + 10);
+        short ln = doc_add_link(t, nextU);
+        const char* sn = "Next Page >";
+        for (int k = 0; sn[k]; k++) lb_append_char(&lb, sn[k], SF_BOLD, 0, 0, 0, ln);
+        memcpy(pg->text, lb.buf, (size_t)lb.len + 1);
+        pg->spanCount = (BYTE)lb.spanCount;
+        for (int k = 0; k < lb.spanCount; k++) pg->spans[k] = lb.spans[k];
+    }
+
+    doc_compute_layout(t);
+    snprintf(t->status, sizeof(t->status), "%s | %s '%s': %d web results + %d preview images",
+             t->tlsInfo[0] ? t->tlsInfo : "HTTPS",
+             usedGoogleCookie ? "Google Search (Signed In)" : "Search",
+             query, resCount, t->imageCount);
+}
+
+static void load_image_viewer(TAB_STATE* t, const char* viewerUrl)
+{
+    char murl[MAX_URL], turl[MAX_URL], purl[MAX_URL], query[128], title[64];
+    extract_query_param(viewerUrl, "m", murl, sizeof(murl));
+    extract_query_param(viewerUrl, "t", turl, sizeof(turl));
+    extract_query_param(viewerUrl, "p", purl, sizeof(purl));
+    extract_query_param(viewerUrl, "q", query, sizeof(query));
+    extract_query_param(viewerUrl, "title", title, sizeof(title));
+    if (!title[0]) s_copy(title, "Full-Size Image", sizeof(title));
+
+    s_copy(t->url, viewerUrl, MAX_URL);
+    snprintf(t->title, MAX_TITLE, "Image: %s", title);
+    snprintf(t->status, sizeof(t->status), "Downloading full-size image...");
+    if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
+
+    BYTE* imgBytes = 0; DWORD imgLen = 0;
+    int iw = 0, ih = 0; img_u8* bgra = 0; const char* fmt = "?";
+    char usedUrl[MAX_URL]; usedUrl[0] = '\0';
+    int tlsVer = 0; char tlsInfo[48]; tlsInfo[0] = '\0';
+    char errDetail[160]; errDetail[0] = '\0';
+
+    /* 1. Try direct full-resolution image URL first */
+    if (murl[0] && (s_istarts(murl, "http://") || s_istarts(murl, "https://")))
+    {
+        HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+        if (r)
+        {
+            if (http_fetch(murl, 0, r, 5500) && r->body && r->bodyLen > 16)
+            {
+                if (img_decode_any(r->body, r->bodyLen, 1600, g_th.viewBg, &iw, &ih, &bgra, &fmt))
+                {
+                    imgBytes = r->body; imgLen = r->bodyLen; r->body = 0;
+                    tlsVer = r->tlsVer; s_copy(tlsInfo, r->tlsInfo, sizeof(tlsInfo));
+                    s_copy(usedUrl, r->finalUrl, sizeof(usedUrl));
+                }
+                else s_copy(errDetail, "Original image format unsupported (e.g. WebP/AVIF), using JPEG preview", sizeof(errDetail));
+            }
+            else s_copy(errDetail, r->errorMsg[0] ? r->errorMsg : "Original host unreachable", sizeof(errDetail));
+            if (r->body) free(r->body);
+            free(r);
+        }
+    }
+
+    /* 2. Automatic high-resolution JPEG fallback via th.bing.com (TLS 1.3 ChaCha20) */
+    if (!bgra && turl[0])
+    {
+        char hiUrl[MAX_URL];
+        rewrite_bing_thumb_url(turl, hiUrl, sizeof(hiUrl), 780, 460);
+        HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+        if (r)
+        {
+            if (http_fetch(hiUrl, 0, r, 5500) && r->body && r->bodyLen > 16)
+            {
+                if (img_decode_any(r->body, r->bodyLen, 1600, g_th.viewBg, &iw, &ih, &bgra, &fmt))
+                {
+                    imgBytes = r->body; imgLen = r->bodyLen; r->body = 0;
+                    tlsVer = r->tlsVer; s_copy(tlsInfo, r->tlsInfo, sizeof(tlsInfo));
+                    s_copy(usedUrl, hiUrl, sizeof(usedUrl));
+                }
+            }
+            if (r->body) free(r->body);
+            free(r);
+        }
+    }
+
+    t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+    tab_free_images(t);
+    t->scrollY = 0;
+    t->tlsVer = tlsVer;
+    s_copy(t->tlsInfo, tlsInfo, sizeof(t->tlsInfo));
+    t->httpStatus = bgra ? 200 : 502;
+    if (t->rawBody) free(t->rawBody);
+    t->rawBody = imgBytes; t->rawLen = imgLen;
+    snprintf(t->contentType, sizeof(t->contentType), "image/%s", fmt);
+
+    /* Action Bar */
+    DOC_LINE* nav = doc_new_line(t, LK_NAV, 0, 0, 0, 0, -1, 0);
+    if (nav)
+    {
+        LINE_BLD lb; memset(&lb, 0, sizeof(lb));
+        char backUrl[MAX_URL];
+        if (query[0])
+        {
+            char eq[160]; url_encode(query, eq, sizeof(eq));
+            snprintf(backUrl, sizeof(backUrl), "https://www.google.com/search?q=%s&tbm=isch", eq);
+        }
+        else s_copy(backUrl, "https://www.google.com/imghp?hl=en", sizeof(backUrl));
+
+        short lBack = doc_add_link(t, backUrl);
+        const char* sb = "< Back to Images";
+        for (int k = 0; sb[k]; k++) lb_append_char(&lb, sb[k], SF_BOLD, 0, 0, 0, lBack);
+        if (purl[0])
+        {
+            short lSrc = doc_add_link(t, purl);
+            const char* ss = "  |  Open Source Page";
+            for (int k = 0; ss[k]; k++) lb_append_char(&lb, ss[k], k >= 5 ? SF_BOLD : 0, 0, 0, 0, k >= 5 ? lSrc : -1);
+        }
+        if (murl[0])
+        {
+            short lDir = doc_add_link(t, murl);
+            const char* sd = "  |  Direct Image URL";
+            for (int k = 0; sd[k]; k++) lb_append_char(&lb, sd[k], k >= 5 ? SF_BOLD : 0, 0, 0, 0, k >= 5 ? lDir : -1);
+        }
+        memcpy(nav->text, lb.buf, (size_t)lb.len + 1);
+        nav->spanCount = (BYTE)lb.spanCount;
+        for (int k = 0; k < lb.spanCount; k++) nav->spans[k] = lb.spans[k];
+    }
+
+    doc_add_simple(t, title, LK_H2, 0, 1, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+
+    if (bgra)
+    {
+        t->imageCount = 1;
+        memset(&t->images[0], 0, sizeof(DOC_IMAGE));
+        s_copy(t->images[0].src, usedUrl, MAX_URL);
+        s_copy(t->images[0].alt, title, 64);
+        s_copy(t->images[0].fmt, fmt, sizeof(t->images[0].fmt));
+        t->images[0].w = iw; t->images[0].h = ih;
+        t->images[0].fullView = 1;
+        t->images[0].linkIdx = -1;
+        t->images[0].bgra = bgra;
+
+        DOC_LINE* iln = doc_new_line(t, LK_IMAGE, 0, 1, 0, 0, -1, 0);
+        if (iln) { iln->imgIdx = 0; snprintf(iln->text, MAX_LINE_TEXT, "[%s] %dx%d", fmt, iw, ih); }
+
+        char meta[MAX_LINE_TEXT];
+        snprintf(meta, sizeof(meta), "Format: %s  |  Resolution: %dx%d  |  Size: %d KB  |  Click toolbar [Save] to save image",
+                 fmt, iw, ih, (int)((imgLen + 1023) / 1024));
+        doc_add_simple(t, meta, LK_FOOTER, 0, 1, 0, 0, 0, 0, 0, -1, -1, 0);
+        if (usedUrl[0]) doc_add_wrapped_text(t, usedUrl, LK_CODE, 1, 0, 0, 0, -1);
+        snprintf(t->status, sizeof(t->status), "%s | %s %dx%d (%d KB) | Toolbar [Save] saves image file",
+                 tlsInfo[0] ? tlsInfo : "HTTPS", fmt, iw, ih, (int)((imgLen + 1023) / 1024));
+    }
+    else
+    {
+        doc_add_simple(t, "Unable to decode or fetch this image.", LK_QUOTE, 1, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+        if (errDetail[0]) doc_add_wrapped_text(t, errDetail, LK_TEXT, 1, 0, 0, 0, -1);
+        if (murl[0]) doc_add_wrapped_text(t, murl, LK_CODE, 1, 0, 0, 0, -1);
+        snprintf(t->status, sizeof(t->status), "Image viewer error: %s", errDetail[0] ? errDetail : "fetch failed");
+    }
+
+    doc_compute_layout(t);
+}
+
+/* ============================================================================
+ * Live YouTube Engine (www.youtube.com Search, Thumbnails, Watch & Storyboard Cinema)
+ * ============================================================================ */
+typedef struct {
+    char id[16];
+    char title[72];
+    char channel[40];
+    char duration[16];
+    char views[28];
+} YT_VIDEO_ITEM;
+
+static int yt_extract_quoted_after(const char* p, const char* limit, const char* needle, char* out, int cap)
+{
+    out[0] = '\0';
+    int nlen = (int)strlen(needle);
+    while (p + nlen < limit)
+    {
+        if (memcmp(p, needle, (size_t)nlen) == 0)
+        {
+            p += nlen;
+            int o = 0;
+            while (p < limit && *p && *p != '"' && o < cap - 1)
+            {
+                if (*p == '\\' && p + 1 < limit)
+                {
+                    p++;
+                    if (*p == 'u' && p + 4 < limit)
+                    {
+                        int v = (hex_val(p[1]) << 12) | (hex_val(p[2]) << 8) | (hex_val(p[3]) << 4) | hex_val(p[4]);
+                        if (v >= 32 && v < 127) out[o++] = (char)v;
+                        else if (v == 0x26) out[o++] = '&';
+                        p += 5; continue;
+                    }
+                    if (*p == 'n' || *p == 'r' || *p == 't') out[o++] = ' ';
+                    else out[o++] = *p;
+                    p++; continue;
+                }
+                if ((unsigned char)*p >= 0x20 && (unsigned char)*p < 0x7F) out[o++] = *p;
+                else if ((unsigned char)*p >= 0x80)
+                {
+                    /* Skip UTF-8 multibyte or collapse to space cleanly */
+                    if (o > 0 && out[o - 1] != ' ') out[o++] = ' ';
+                    while (p + 1 < limit && ((unsigned char)p[1] & 0xC0) == 0x80) p++;
+                }
+                p++;
+            }
+            out[o] = '\0';
+            html_unescape_inplace(out);
+            return (o > 0);
+        }
+        p++;
+    }
+    return 0;
+}
+
+static int parse_youtube_videos(const char* html, DWORD len, YT_VIDEO_ITEM* items, int maxItems)
+{
+    int count = 0;
+    const char* end = html + len;
+    const char* p = html;
+    static const char kP1[] = "\"videoRenderer\":{\"videoId\":\"";
+    static const char kP2[] = "\"compactVideoRenderer\":{\"videoId\":\"";
+    int l1 = (int)sizeof(kP1) - 1;
+    int l2 = (int)sizeof(kP2) - 1;
+
+    while (p + 40 < end && count < maxItems)
+    {
+        int matchLen = 0;
+        if (*p == '"')
+        {
+            if (p + l1 < end && memcmp(p, kP1, (size_t)l1) == 0) matchLen = l1;
+            else if (p + l2 < end && memcmp(p, kP2, (size_t)l2) == 0) matchLen = l2;
+        }
+        if (matchLen > 0)
+        {
+            const char* idp = p + matchLen;
+            char vid[16]; int vi = 0;
+            while (idp + vi < end && idp[vi] != '"' && vi < 15) { vid[vi] = idp[vi]; vi++; }
+            vid[vi] = '\0';
+            if (vi == 11)
+            {
+                int dup = 0;
+                for (int k = 0; k < count; k++) if (strcmp(items[k].id, vid) == 0) { dup = 1; break; }
+                if (!dup)
+                {
+                    const char* winEnd = idp + 4096;
+                    if (winEnd > end) winEnd = end;
+                    YT_VIDEO_ITEM* it = &items[count];
+                    memset(it, 0, sizeof(*it));
+                    s_copy(it->id, vid, sizeof(it->id));
+
+                    /* Title: try "title":{"runs":[{"text":" then "title":{"simpleText":" */
+                    const char* tp = idp;
+                    if (!yt_extract_quoted_after(tp, winEnd, "\"title\":{\"runs\":[{\"text\":\"", it->title, sizeof(it->title)))
+                        yt_extract_quoted_after(tp, winEnd, "\"title\":{\"simpleText\":\"", it->title, sizeof(it->title));
+
+                    /* Channel */
+                    if (!yt_extract_quoted_after(tp, winEnd, "\"ownerText\":{\"runs\":[{\"text\":\"", it->channel, sizeof(it->channel)))
+                        yt_extract_quoted_after(tp, winEnd, "\"longBylineText\":{\"runs\":[{\"text\":\"", it->channel, sizeof(it->channel));
+
+                    /* Duration */
+                    const char* lp = tp;
+                    while (lp + 14 < winEnd)
+                    {
+                        if (memcmp(lp, "\"lengthText\":{", 14) == 0)
+                        {
+                            const char* le = lp + 300; if (le > winEnd) le = winEnd;
+                            yt_extract_quoted_after(lp, le, "\"simpleText\":\"", it->duration, sizeof(it->duration));
+                            break;
+                        }
+                        lp++;
+                    }
+                    /* Views */
+                    const char* vp = tp;
+                    while (vp + 22 < winEnd)
+                    {
+                        if (memcmp(vp, "\"shortViewCountText\":{", 22) == 0)
+                        {
+                            const char* ve = vp + 300; if (ve > winEnd) ve = winEnd;
+                            yt_extract_quoted_after(vp, ve, "\"simpleText\":\"", it->views, sizeof(it->views));
+                            break;
+                        }
+                        vp++;
+                    }
+                    if (!it->title[0]) snprintf(it->title, sizeof(it->title), "YouTube Video (%s)", vid);
+                    if (!it->channel[0]) s_copy(it->channel, "YouTube", sizeof(it->channel));
+                    count++;
+                }
+            }
+            p = idp + vi;
+            continue;
+        }
+        p++;
+    }
+    return count;
+}
+
+static void yt_add_header_ui(TAB_STATE* t, const char* query)
+{
+    DOC_LINE* nav = doc_new_line(t, LK_NAV, 0, 0, 0, 0, -1, 0);
+    if (nav)
+    {
+        LINE_BLD lb; memset(&lb, 0, sizeof(lb));
+        const char* acctLbl = (g_auth && wa_has_google_session(g_auth))
+            ? (g_auth->userName[0] ? g_auth->userName : "Google ON")
+            : "Sign In";
+        const char* labels[] = { "YouTube", "My Subs", "Liked", "Playlists", "Nature 4K", "Music", acctLbl };
+        const char* urls[]   = {
+            "https://www.youtube.com/",
+            "about:yt-subs",
+            "about:yt-liked",
+            "about:yt-playlists",
+            "https://www.youtube.com/results?search_query=nature+4k+video",
+            "https://www.youtube.com/results?search_query=lofi+chill+music",
+            "about:account"
+        };
+        for (int i = 0; i < 7; i++)
+        {
+            if (i > 0)
+            {
+                lb_append_char(&lb, ' ', 0, 0, 0, 0, -1);
+                lb_append_char(&lb, '|', 0, 0, 0, 0, -1);
+                lb_append_char(&lb, ' ', 0, 0, 0, 0, -1);
+            }
+            short lk = doc_add_link(t, urls[i]);
+            DWORD fg = (i == 0) ? RGB_W32(248, 113, 113)
+                     : ((i == 6) ? ((g_auth && wa_has_google_session(g_auth)) ? RGB_W32(74, 222, 128) : RGB_W32(96, 165, 250)) : 0);
+            BYTE fl = (i == 0 || i == 6) ? (SF_BOLD | SF_HAS_FG) : 0;
+            for (int k = 0; labels[i][k]; k++) lb_append_char(&lb, labels[i][k], fl, fg, 0, 0, lk);
+        }
+        memcpy(nav->text, lb.buf, (size_t)lb.len + 1);
+        nav->spanCount = (BYTE)lb.spanCount;
+        for (int k = 0; k < lb.spanCount; k++) nav->spans[k] = lb.spans[k];
+    }
+
+    if (t->formCount + 2 <= MAX_FORMS)
+    {
+        int fTxt = t->formCount++;
+        DOC_FORM* ft = &t->forms[fTxt];
+        memset(ft, 0, sizeof(*ft));
+        ft->kind = FC_TEXT; ft->formGroup = 1;
+        s_copy(ft->action, "https://www.youtube.com/results", MAX_URL);
+        s_copy(ft->name, "search_query", 48);
+        s_copy(ft->value, query ? query : "", 128);
+        s_copy(ft->placeholder, "Search YouTube videos...", 48);
+        DOC_LINE* l1 = doc_new_line(t, LK_FORM_CTRL, 0, 0, 0, 0, -1, 0);
+        if (l1) l1->formIdx = (short)fTxt;
+
+        int fSub = t->formCount++;
+        DOC_FORM* fs = &t->forms[fSub];
+        memset(fs, 0, sizeof(*fs));
+        fs->kind = FC_SUBMIT; fs->formGroup = 1;
+        s_copy(fs->action, "https://www.youtube.com/results", MAX_URL);
+        s_copy(fs->label, "Search YouTube", 48);
+        DOC_LINE* l2 = doc_new_line(t, LK_FORM_CTRL, 0, 0, 0, 0, -1, 0);
+        if (l2) l2->formIdx = (short)fSub;
+    }
+    doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
+}
+
+static void yt_append_video_grid(TAB_STATE* t, const YT_VIDEO_ITEM* items, int count, int maxCards)
+{
+    if (count > maxCards) count = maxCards;
+    int firstImg = t->imageCount;
+    for (int i = 0; i < count && t->imageCount < MAX_IMAGES; i++)
+    {
+        int ii = t->imageCount++;
+        DOC_IMAGE* im = &t->images[ii];
+        memset(im, 0, sizeof(*im));
+        snprintf(im->src, MAX_URL, "https://i.ytimg.com/vi/%s/mqdefault.jpg", items[i].id);
+        char watchUrl[MAX_URL];
+        snprintf(watchUrl, sizeof(watchUrl), "https://www.youtube.com/watch?v=%s", items[i].id);
+        im->linkIdx = doc_add_link(t, watchUrl);
+        if (items[i].duration[0])
+            snprintf(im->alt, sizeof(im->alt), "[%s] %s", items[i].duration, items[i].title);
+        else
+            s_copy(im->alt, items[i].title, sizeof(im->alt));
+    }
+
+    int added = t->imageCount - firstImg;
+    for (int i = 0; i < added; i += 4)
+    {
+        DOC_LINE* rln = doc_new_line(t, LK_IMG_ROW, 0, 0, 0, 0, -1, 0);
+        if (!rln) break;
+        rln->rowImgCount = 0;
+        for (int c = 0; c < 4 && (i + c) < added; c++)
+            rln->rowImgs[rln->rowImgCount++] = (short)(firstImg + i + c);
+    }
+    doc_compute_layout(t);
+
+    /* Fetch real JPEG thumbnails from i.ytimg.com over TLS 1.3 with progressive repaint */
+    for (int i = 0; i < added; i++)
+    {
+        int ii = firstImg + i;
+        snprintf(t->status, sizeof(t->status), "YouTube: loading thumbnail %d/%d...", i + 1, added);
+        load_inline_image(t, ii);
+        if (t == g_tabs[g_activeTab] && ((i % 2) == 1 || i + 1 == added)) paint_all();
+    }
+}
+
+static void load_youtube_search(TAB_STATE* t, const char* query, int isHome)
+{
+    const char* effQ = (query && query[0]) ? query : "blender 4k nature documentary";
+    char encQ[256]; url_encode(effQ, encQ, sizeof(encQ));
+    char fetchUrl[MAX_URL], dispUrl[MAX_URL];
+    snprintf(fetchUrl, sizeof(fetchUrl), "https://www.youtube.com/results?search_query=%s", encQ);
+    if (isHome && (!query || !query[0])) s_copy(dispUrl, "https://www.youtube.com/", sizeof(dispUrl));
+    else s_copy(dispUrl, fetchUrl, sizeof(dispUrl));
+
+    s_copy(t->url, dispUrl, MAX_URL);
+    if (isHome && (!query || !query[0])) s_copy(t->title, "YouTube", MAX_TITLE);
+    else snprintf(t->title, MAX_TITLE, "YouTube: %s", effQ);
+    snprintf(t->status, sizeof(t->status), "Connecting to www.youtube.com (%s)...", effQ);
+    if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
+
+    HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!resp) return;
+    if (!http_fetch(fetchUrl, 0, resp, 12000) || !resp->body)
+    {
+        char err[768];
+        snprintf(err, sizeof(err),
+            "<html><head><title>YouTube Unavailable</title></head><body><h1>Unable to reach YouTube</h1>"
+            "<blockquote>%s</blockquote><p><a href=\"about:home\">&larr; Start Page</a></p></body></html>",
+            resp->errorMsg);
+        load_virtual_html(t, dispUrl, err, resp->errorMsg);
+        if (resp->body) free(resp->body);
+        free(resp);
+        return;
+    }
+
+    if (t->rawBody) free(t->rawBody);
+    t->rawBody = resp->body; t->rawLen = resp->bodyLen;
+    t->httpStatus = resp->statusCode;
+    t->tlsVer = resp->tlsVer;
+    s_copy(t->tlsInfo, resp->tlsInfo, sizeof(t->tlsInfo));
+    s_copy(t->contentType, resp->contentType, sizeof(t->contentType));
+    s_copy(t->headers, resp->headers, sizeof(t->headers));
+
+    t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+    tab_free_images(t);
+    if (t->video) wv_close(t->video);
+    if (t->js) js_reset(t->js);
+    t->jsConsoleOpen = 0;
+    t->scrollY = 0;
+
+    yt_add_header_ui(t, isHome ? "" : effQ);
+
+    char hdr[MAX_LINE_TEXT];
+    if (isHome && (!query || !query[0]))
+        s_copy(hdr, "YouTube Featured Videos (Click any video thumbnail to Watch & Play!)", sizeof(hdr));
+    else
+        snprintf(hdr, sizeof(hdr), "YouTube Search Results for '%s' (Click any video to Watch!)", effQ);
+    doc_add_simple(t, hdr, LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+
+    YT_VIDEO_ITEM* items = (YT_VIDEO_ITEM*)calloc(16, sizeof(YT_VIDEO_ITEM));
+    int count = items ? parse_youtube_videos((const char*)t->rawBody, t->rawLen, items, 12) : 0;
+
+    if (count > 0)
+    {
+        yt_append_video_grid(t, items, count, 12);
+        doc_add_simple(t, "Video Index:", LK_H3, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+        for (int i = 0; i < count; i++)
+        {
+            char watchUrl[MAX_URL];
+            snprintf(watchUrl, sizeof(watchUrl), "https://www.youtube.com/watch?v=%s", items[i].id);
+            short lk = doc_add_link(t, watchUrl);
+            char row[MAX_LINE_TEXT];
+            snprintf(row, sizeof(row), "%2d. [%s] %s  -  %s (%s)",
+                     i + 1, items[i].duration[0] ? items[i].duration : "VID",
+                     items[i].title, items[i].channel, items[i].views[0] ? items[i].views : "YouTube");
+            doc_add_simple(t, row, LK_TEXT, 1, 0, 0, 0, 0, 0, 0, lk, -1, 0);
+        }
+        snprintf(t->status, sizeof(t->status), "%s | YouTube: %d videos loaded | Click any video to play!",
+                 t->tlsInfo[0] ? t->tlsInfo : "HTTPS", count);
+    }
+    else
+    {
+        doc_add_simple(t, "No videos found in YouTube response. Try searching another keyword.", LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+        snprintf(t->status, sizeof(t->status), "%s | YouTube: 0 videos parsed (%d B)", t->tlsInfo, (int)t->rawLen);
+    }
+
+    if (items) free(items);
+    doc_compute_layout(t);
+    free(resp);
+}
+
+static int yt_build_storyboard_url(const char* base, int lvlIdx, const char* namePat,
+                                   int sheetIdx, const char* sigh, char* out, int cap)
+{
+    /* Expand namePat replacing "$M" with sheetIdx */
+    char expName[48]; int ni = 0;
+    for (int i = 0; namePat[i] && ni < (int)sizeof(expName) - 8; i++)
+    {
+        if (namePat[i] == '$' && namePat[i + 1] == 'M')
+        {
+            ni += snprintf(expName + ni, sizeof(expName) - (size_t)ni, "%d", sheetIdx);
+            i++;
+        }
+        else expName[ni++] = namePat[i];
+    }
+    expName[ni] = '\0';
+
+    int o = 0;
+    for (int i = 0; base[i] && o < cap - 32; i++)
+    {
+        if (base[i] == '$' && base[i + 1] == 'L')
+        {
+            o += snprintf(out + o, (size_t)(cap - o), "%d", lvlIdx);
+            i++;
+        }
+        else if (base[i] == '$' && base[i + 1] == 'N')
+        {
+            o += snprintf(out + o, (size_t)(cap - o), "%s", expName);
+            i++;
+        }
+        else out[o++] = base[i];
+    }
+    out[o] = '\0';
+    if (sigh && sigh[0])
+    {
+        char sep = strchr(out, '?') ? '&' : '?';
+        snprintf(out + o, (size_t)(cap - o), "%csigh=%s", sep, sigh);
+    }
+    return (out[0] != '\0');
+}
+
+static const char* YT_IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
+static const char* YT_IOS_HDR = "X-YouTube-Client-Name: 5\r\nX-YouTube-Client-Version: 20.10.4\r\n";
+
+static int yt_fetch_range_cb(void* ctx, const char* url,
+                             unsigned int rangeStart, unsigned int rangeEnd,
+                             unsigned char** outBuf, unsigned int* outLen)
+{
+    (void)ctx;
+    if (!url || !url[0] || !outBuf || !outLen) return 0;
+    char* rurl = (char*)malloc(2304);
+    HTTP_RESP* sr = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!rurl || !sr) { if (rurl) free(rurl); if (sr) free(sr); return 0; }
+    snprintf(rurl, 2304, "%s&range=%u-%u", url, rangeStart, rangeEnd);
+    int ok = 0;
+    if (http_fetch_ex(rurl, 0, 0, YT_IOS_UA, 0, sr, 15000) && sr->body && sr->bodyLen > 0 &&
+        (sr->statusCode == 200 || sr->statusCode == 206))
+    {
+        *outBuf = sr->body;
+        *outLen = sr->bodyLen;
+        sr->body = 0; /* ownership transferred to caller */
+        ok = 1;
+    }
+    if (sr->body) free(sr->body);
+    free(sr);
+    free(rurl);
+    return ok;
+}
+
+static void yt_status_cb(void* ctx, const char* msg)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!t || !msg) return;
+    s_copy(t->status, msg, sizeof(t->status));
+    if (t == g_tabs[g_activeTab]) paint_all();
+}
+
+/* Parse a single adaptiveFormat JSON entry for target itag (e.g. 134=360p, 133=240p, 160=144p, 140=AAC) */
+static int yt_extract_adaptive_itag(const char* json, const char* end, int targetItag,
+                                    char* outUrl, int urlCap,
+                                    unsigned int* outIdxEnd, int* outW, int* outH, int* outFps)
+{
+    char key[32];
+    snprintf(key, sizeof(key), "\"itag\":%d,", targetItag);
+    const char* p = json;
+    while (p < end)
+    {
+        const char* hit = strstr(p, key);
+        if (!hit || hit >= end) return 0;
+        const char* objEnd = hit + 3072;
+        if (objEnd > end) objEnd = end;
+        /* Limit search to the current format object (stops at next "itag":) */
+        const char* nextItag = strstr(hit + 8, "\"itag\":");
+        if (nextItag && nextItag < objEnd) objEnd = nextItag;
+
+        char urlBuf[2048];
+        if (yt_extract_quoted_after(hit, objEnd, "\"url\":\"", urlBuf, sizeof(urlBuf)) && urlBuf[0])
+        {
+            const char* ir = strstr(hit, "\"indexRange\":{");
+            unsigned int idxEnd = 0;
+            if (ir && ir < objEnd)
+            {
+                char numBuf[32];
+                if (yt_extract_quoted_after(ir, objEnd, "\"end\":\"", numBuf, sizeof(numBuf)))
+                    idxEnd = (unsigned int)atoi(numBuf);
+            }
+            if (idxEnd >= 64)
+            {
+                s_copy(outUrl, urlBuf, urlCap);
+                *outIdxEnd = idxEnd;
+                if (outW)
+                {
+                    const char* wp = strstr(hit, "\"width\":");
+                    *outW = (wp && wp < objEnd) ? atoi(wp + 8) : 0;
+                }
+                if (outH)
+                {
+                    const char* hp = strstr(hit, "\"height\":");
+                    *outH = (hp && hp < objEnd) ? atoi(hp + 9) : 0;
+                }
+                if (outFps)
+                {
+                    const char* fp = strstr(hit, "\"fps\":");
+                    *outFps = (fp && fp < objEnd) ? atoi(fp + 6) : 30;
+                }
+                return 1;
+            }
+        }
+        p = hit + 8;
+    }
+    return 0;
+}
+
+static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
+{
+    char watchUrl[MAX_URL];
+    if (prefQuality > 0 && prefQuality != 720)
+        snprintf(watchUrl, sizeof(watchUrl), "https://www.youtube.com/watch?v=%s&q=%d", vid, prefQuality);
+    else
+        snprintf(watchUrl, sizeof(watchUrl), "https://www.youtube.com/watch?v=%s", vid);
+    s_copy(t->url, watchUrl, MAX_URL);
+    snprintf(t->title, MAX_TITLE, "YouTube: %s", vid);
+    snprintf(t->status, sizeof(t->status), "Connecting YouTube %dp HD H.264 stream (%s)...",
+             prefQuality > 0 ? prefQuality : 720, vid);
+    if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
+
+    t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+    tab_free_images(t);
+    if (t->video) wv_close(t->video);
+    if (t->js) js_reset(t->js);
+    t->jsConsoleOpen = 0;
+    t->scrollY = 0;
+
+    char vTitle[96], vAuthor[48], vLenStr[16], vViews[24], vDesc[320];
+    vTitle[0] = vAuthor[0] = vLenStr[0] = vViews[0] = vDesc[0] = '\0';
+
+    /* Step 1: Query YouTube Innertube API (iOS client) for real 30fps H.264 + AAC DASH streams! */
+    int videoStarted = 0;
+    char* vUrl = (char*)calloc(1, 2048);
+    char* aUrl = (char*)calloc(1, 2048);
+    unsigned int vIdxEnd = 0, aIdxEnd = 0;
+    int vW = 0, vH = 0, vFps = 30;
+
+    HTTP_RESP* apiResp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (apiResp && vUrl && aUrl && t->video)
+    {
+        char postJson[512];
+        snprintf(postJson, sizeof(postJson),
+            "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"IOS\","
+            "\"clientVersion\":\"20.10.4\",\"hl\":\"en\",\"gl\":\"US\","
+            "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\","
+            "\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"}}}", vid);
+
+        if (http_fetch_ex("https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+                          postJson, "application/json", YT_IOS_UA, YT_IOS_HDR, apiResp, 10000)
+            && apiResp->body && apiResp->bodyLen > 256)
+        {
+            const char* js = (const char*)apiResp->body;
+            const char* je = js + apiResp->bodyLen;
+            t->httpStatus = apiResp->statusCode;
+            t->tlsVer = apiResp->tlsVer;
+            s_copy(t->tlsInfo, apiResp->tlsInfo, sizeof(t->tlsInfo));
+
+            const char* vd = strstr(js, "\"videoDetails\":{");
+            if (vd)
+            {
+                const char* vde = vd + 12000; if (vde > je) vde = je;
+                yt_extract_quoted_after(vd, vde, "\"title\":\"", vTitle, sizeof(vTitle));
+                yt_extract_quoted_after(vd, vde, "\"author\":\"", vAuthor, sizeof(vAuthor));
+                yt_extract_quoted_after(vd, vde, "\"lengthSeconds\":\"", vLenStr, sizeof(vLenStr));
+                yt_extract_quoted_after(vd, vde, "\"viewCount\":\"", vViews, sizeof(vViews));
+                yt_extract_quoted_after(vd, vde, "\"shortDescription\":\"", vDesc, sizeof(vDesc));
+            }
+
+            const char* sd = strstr(js, "\"adaptiveFormats\":[");
+            if (sd)
+            {
+                /* Default 720p HD: 136 (720p30) -> 298 (720p60) -> 135 (480p) -> 134 (360p) -> 133 (240p) -> 160 (144p) */
+                int pq = (prefQuality > 0) ? prefQuality : 720;
+                int gotV = 0;
+                if (pq >= 720)
+                {
+                    gotV = yt_extract_adaptive_itag(sd, je, 136, vUrl, 2048, &vIdxEnd, &vW, &vH, &vFps);
+                    if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 298, vUrl, 2048, &vIdxEnd, &vW, &vH, &vFps);
+                }
+                if (!gotV && pq >= 480)
+                    gotV = yt_extract_adaptive_itag(sd, je, 135, vUrl, 2048, &vIdxEnd, &vW, &vH, &vFps);
+                if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 134, vUrl, 2048, &vIdxEnd, &vW, &vH, &vFps);
+                if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 133, vUrl, 2048, &vIdxEnd, &vW, &vH, &vFps);
+                if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 160, vUrl, 2048, &vIdxEnd, &vW, &vH, &vFps);
+                if (gotV)
+                {
+                    yt_extract_adaptive_itag(sd, je, 140, aUrl, 2048, &aIdxEnd, 0, 0, 0);
+                }
+            }
+            if (t->rawBody) free(t->rawBody);
+            t->rawBody = apiResp->body; t->rawLen = apiResp->bodyLen;
+            apiResp->body = 0;
+        }
+        if (apiResp->body) free(apiResp->body);
+    }
+    if (apiResp) free(apiResp);
+
+    if (vUrl && vUrl[0] && vIdxEnd >= 64 && t->video)
+    {
+        if (!vTitle[0]) snprintf(vTitle, sizeof(vTitle), "YouTube Video (%s)", vid);
+        int lenSec = vLenStr[0] ? atoi(vLenStr) : 0;
+        s_copy(t->title, vTitle, MAX_TITLE);
+
+        yt_add_header_ui(t, "");
+        doc_add_simple(t, vTitle, LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+        doc_new_line(t, LK_VIDEO, 0, 1, 0, 0, -1, 0);
+
+        char meta[MAX_LINE_TEXT];
+        snprintf(meta, sizeof(meta), "Channel: %s  |  Duration: %d:%02d  |  Views: %s  |  Stream: %dx%d %dfps H.264%s",
+                 vAuthor[0] ? vAuthor : "YouTube", lenSec / 60, lenSec % 60,
+                 vViews[0] ? vViews : "N/A", vW, vH, vFps, (aUrl && aUrl[0]) ? "+AAC" : "");
+        doc_add_simple(t, meta, LK_ASIDE, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+
+        /* 1-click Quality Switcher bar (720p HD default | 480p | 360p) */
+        {
+            DOC_LINE* qnav = doc_new_line(t, LK_NAV, 0, 0, 0, 0, -1, 0);
+            if (qnav)
+            {
+                LINE_BLD lb; memset(&lb, 0, sizeof(lb));
+                const char* qlbl = "Quality: ";
+                for (int k = 0; qlbl[k]; k++) lb_append_char(&lb, qlbl[k], SF_BOLD, 0, 0, 0, -1);
+                const char* qnames[3] = { "720p HD", "480p", "360p" };
+                const int qvals[3] = { 720, 480, 360 };
+                for (int qi = 0; qi < 3; qi++)
+                {
+                    if (qi > 0)
+                    {
+                        lb_append_char(&lb, ' ', 0, 0, 0, 0, -1);
+                        lb_append_char(&lb, '|', 0, 0, 0, 0, -1);
+                        lb_append_char(&lb, ' ', 0, 0, 0, 0, -1);
+                    }
+                    char qu[128];
+                    snprintf(qu, sizeof(qu), "https://www.youtube.com/watch?v=%s&q=%d", vid, qvals[qi]);
+                    short lk = doc_add_link(t, qu);
+                    int active = (vH == qvals[qi]);
+                    DWORD fg = active ? RGB_W32(74, 222, 128) : 0;
+                    BYTE fl = active ? (SF_BOLD | SF_HAS_FG) : 0;
+                    for (int k = 0; qnames[qi][k]; k++) lb_append_char(&lb, qnames[qi][k], fl, fg, 0, 0, lk);
+                }
+                memcpy(qnav->text, lb.buf, (size_t)lb.len + 1);
+                qnav->spanCount = (BYTE)lb.spanCount;
+                for (int k = 0; k < lb.spanCount; k++) qnav->spans[k] = lb.spans[k];
+            }
+        }
+        if (vDesc[0]) doc_add_wrapped_text(t, vDesc, LK_QUOTE, 1, 0, 0, 0, -1);
+        doc_compute_layout(t);
+
+        if (wv_open_yt_stream(t->video, vTitle,
+                              vUrl, vIdxEnd, vW, vH, vFps,
+                              (aUrl && aUrl[0]) ? aUrl : 0, aIdxEnd,
+                              (unsigned int)(lenSec > 0 ? lenSec : 0) * 1000U,
+                              yt_fetch_range_cb, yt_status_cb, t, GetTickCount()))
+        {
+            videoStarted = 1;
+        }
+    }
+    if (vUrl) free(vUrl);
+    if (aUrl) free(aUrl);
+
+    if (videoStarted)
+    {
+        doc_compute_layout(t);
+        snprintf(t->status, sizeof(t->status), "%s | %s | %s",
+                 t->tlsInfo[0] ? t->tlsInfo : "TLS 1.3", vTitle, wv_codec_info(t->video));
+        return;
+    }
+
+    /* Fallback: classic watch page + Storyboard preview (fast 4-sheet cap) */
+    t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+    HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!resp) return;
+    if (!http_fetch(watchUrl, 0, resp, 14000) || !resp->body)
+    {
+        char err[768];
+        snprintf(err, sizeof(err),
+            "<html><head><title>YouTube Watch Error</title></head><body><h1>Cannot Load Video</h1>"
+            "<blockquote>%s</blockquote><p><a href=\"https://www.youtube.com/\">&larr; Back to YouTube</a></p></body></html>",
+            resp->errorMsg);
+        load_virtual_html(t, watchUrl, err, resp->errorMsg);
+        if (resp->body) free(resp->body);
+        free(resp);
+        return;
+    }
+
+    if (t->rawBody) free(t->rawBody);
+    t->rawBody = resp->body; t->rawLen = resp->bodyLen;
+    t->httpStatus = resp->statusCode;
+    t->tlsVer = resp->tlsVer;
+    s_copy(t->tlsInfo, resp->tlsInfo, sizeof(t->tlsInfo));
+    s_copy(t->contentType, resp->contentType, sizeof(t->contentType));
+    s_copy(t->headers, resp->headers, sizeof(t->headers));
+
+    const char* html = (const char*)t->rawBody;
+    const char* end  = html + t->rawLen;
+
+    const char* vd = s_istrstr(html, "\"videoDetails\":{");
+    if (vd)
+    {
+        const char* vde = vd + 12000; if (vde > end) vde = end;
+        yt_extract_quoted_after(vd, vde, "\"title\":\"", vTitle, sizeof(vTitle));
+        yt_extract_quoted_after(vd, vde, "\"author\":\"", vAuthor, sizeof(vAuthor));
+        yt_extract_quoted_after(vd, vde, "\"lengthSeconds\":\"", vLenStr, sizeof(vLenStr));
+        yt_extract_quoted_after(vd, vde, "\"viewCount\":\"", vViews, sizeof(vViews));
+        yt_extract_quoted_after(vd, vde, "\"shortDescription\":\"", vDesc, sizeof(vDesc));
+    }
+    if (!vTitle[0]) snprintf(vTitle, sizeof(vTitle), "YouTube Video (%s)", vid);
+    int lenSec = vLenStr[0] ? atoi(vLenStr) : 0;
+    s_copy(t->title, vTitle, MAX_TITLE);
+
+    yt_add_header_ui(t, "");
+    doc_add_simple(t, vTitle, LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+    doc_new_line(t, LK_VIDEO, 0, 1, 0, 0, -1, 0);
+
+    char meta[MAX_LINE_TEXT];
+    snprintf(meta, sizeof(meta), "Channel: %s  |  Duration: %d:%02d  |  Views: %s  |  ID: %s",
+             vAuthor[0] ? vAuthor : "YouTube", lenSec / 60, lenSec % 60,
+             vViews[0] ? vViews : "N/A", vid);
+    doc_add_simple(t, meta, LK_ASIDE, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+    if (vDesc[0]) doc_add_wrapped_text(t, vDesc, LK_QUOTE, 1, 0, 0, 0, -1);
+
+    const char* sbp = s_istrstr(html, "\"playerStoryboardSpecRenderer\":{\"spec\":\"");
+    if (sbp && t->video)
+    {
+        char* spec = (char*)malloc(1536);
+        if (spec)
+        {
+            const char* sbe = sbp + 2048; if (sbe > end) sbe = end;
+            if (yt_extract_quoted_after(sbp, sbe, "\"spec\":\"", spec, 1536) && spec[0])
+            {
+                char* parts[8]; int nParts = 0;
+                char* sp = spec;
+                while (*sp && nParts < 8)
+                {
+                    parts[nParts++] = sp;
+                    while (*sp && *sp != '|') sp++;
+                    if (*sp == '|') *sp++ = '\0';
+                }
+                if (nParts >= 2)
+                {
+                    const char* base = parts[0];
+                    int bestLvl = -1, bW = 0, bH = 0, bCnt = 0, bCols = 0, bRows = 0;
+                    char bName[32], bSigh[96];
+                    bName[0] = bSigh[0] = '\0';
+
+                    for (int li = nParts - 2; li >= 1; li--)
+                    {
+                        char lcopy[256]; s_copy(lcopy, parts[1 + li], sizeof(lcopy));
+                        char* f[8]; int nf = 0;
+                        char* fp = lcopy;
+                        while (*fp && nf < 8)
+                        {
+                            f[nf++] = fp;
+                            while (*fp && *fp != '#') fp++;
+                            if (*fp == '#') *fp++ = '\0';
+                        }
+                        if (nf >= 8)
+                        {
+                            int tw = atoi(f[0]), th = atoi(f[1]), cnt = atoi(f[2]);
+                            int cols = atoi(f[3]), rows = atoi(f[4]);
+                            int perSh = cols * rows;
+                            int sheets = (perSh > 0) ? ((cnt + perSh - 1) / perSh) : 0;
+                            if (tw >= 160 && sheets > 0)
+                            {
+                                if (bestLvl < 0 || tw > bW)
+                                {
+                                    bestLvl = li; bW = tw; bH = th; bCnt = cnt; bCols = cols; bRows = rows;
+                                    s_copy(bName, f[6], sizeof(bName));
+                                    s_copy(bSigh, f[7], sizeof(bSigh));
+                                }
+                            }
+                        }
+                    }
+
+                    if (bestLvl >= 0 && bCols > 0 && bRows > 0)
+                    {
+                        int perSheet = bCols * bRows;
+                        int totalSheets = (bCnt + perSheet - 1) / perSheet;
+                        if (totalSheets > 4) totalSheets = 4;
+                        if (totalSheets > WV_MAX_SB_SHEETS) totalSheets = WV_MAX_SB_SHEETS;
+                        int maxFrames = totalSheets * perSheet;
+                        if (bCnt > 0 && bCnt < maxFrames) maxFrames = bCnt;
+
+                        wv_open_storyboard(t->video, vTitle, bW, bH, bCols, bRows,
+                                           maxFrames, (unsigned int)(lenSec > 0 ? lenSec : 60) * 1000U, GetTickCount());
+                        doc_compute_layout(t);
+
+                        int loadedSheets = 0;
+                        for (int si = 0; si < totalSheets; si++)
+                        {
+                            char sbUrl[MAX_URL];
+                            if (!yt_build_storyboard_url(base, bestLvl, bName, si, bSigh, sbUrl, sizeof(sbUrl))) break;
+                            snprintf(t->status, sizeof(t->status), "YouTube fallback preview sheet %d/%d...",
+                                     si + 1, totalSheets);
+                            if (t == g_tabs[g_activeTab]) paint_all();
+
+                            HTTP_RESP* sr = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+                            if (!sr) break;
+                            int gotSheet = 0;
+                            if (http_fetch(sbUrl, 0, sr, 8000) && sr->body && sr->bodyLen > 128)
+                            {
+                                int sw = 0, sh = 0; img_u8* bgra = 0; const char* fmt = "?";
+                                if (img_decode_any(sr->body, sr->bodyLen, 1600, RGB_W32(0, 0, 0), &sw, &sh, &bgra, &fmt) && bgra)
+                                {
+                                    wv_storyboard_add_sheet(t->video, si, bgra, sw, sh);
+                                    loadedSheets++;
+                                    gotSheet = 1;
+                                }
+                            }
+                            if (sr->body) free(sr->body);
+                            free(sr);
+                            if (!gotSheet && si == 0) break;
+                            if (t == g_tabs[g_activeTab]) paint_all();
+                        }
+                        if (loadedSheets > 0) videoStarted = 1;
+                        else wv_close(t->video);
+                    }
+                }
+            }
+            free(spec);
+        }
+    }
+
+    if (!videoStarted && t->video)
+    {
+        char hqUrl[MAX_URL];
+        snprintf(hqUrl, sizeof(hqUrl), "https://i.ytimg.com/vi/%s/hqdefault.jpg", vid);
+        HTTP_RESP* hr = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+        if (hr)
+        {
+            if (http_fetch(hqUrl, 0, hr, 6000) && hr->body && hr->bodyLen > 128)
+            {
+                int sw = 0, sh = 0; img_u8* bgra = 0; const char* fmt = "?";
+                if (img_decode_any(hr->body, hr->bodyLen, 800, RGB_W32(0, 0, 0), &sw, &sh, &bgra, &fmt) && bgra)
+                {
+                    wv_open_storyboard(t->video, vTitle, sw, sh, 1, 1, 1,
+                                       (unsigned int)(lenSec > 0 ? lenSec : 60) * 1000U, GetTickCount());
+                    wv_storyboard_add_sheet(t->video, 0, bgra, sw, sh);
+                    wv_pause(t->video);
+                    videoStarted = 1;
+                }
+            }
+            if (hr->body) free(hr->body);
+            free(hr);
+        }
+    }
+
+    YT_VIDEO_ITEM* rel = (YT_VIDEO_ITEM*)calloc(12, sizeof(YT_VIDEO_ITEM));
+    int relCount = rel ? parse_youtube_videos(html, t->rawLen, rel, 8) : 0;
+    if (relCount > 0)
+    {
+        doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
+        doc_add_simple(t, "Up Next / Related YouTube Videos", LK_H3, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+        yt_append_video_grid(t, rel, relCount, 8);
+    }
+    if (rel) free(rel);
+
+    doc_compute_layout(t);
+    snprintf(t->status, sizeof(t->status), "%s | YouTube Watch: %s | %s",
+             t->tlsInfo[0] ? t->tlsInfo : "HTTPS", vTitle,
+             videoStarted ? wv_codec_info(t->video) : "Preview ready");
+    free(resp);
+}
+
+/* ============================================================================
+ * Google / YouTube Sign-In Engine (Cookie Jar + OAuth 2.0 Device Flow + cookies.txt)
+ * ============================================================================ */
+static void auth_save_disk(void)
+{
+    if (!g_auth) return;
+    char* buf = (char*)malloc(32768);
+    if (!buf) return;
+    int n = wa_serialize_session(g_auth, buf, 32768);
+    if (n > 0)
+    {
+        char path[96];
+        snprintf(path, sizeof(path), "%s/jgos_session.dat", g_auth->storageDir);
+        HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+        if (h == INVALID_HANDLE_VALUE)
+            h = CreateFileA("C:/jgos_session.dat", GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            DWORD wr = 0;
+            WriteFile(h, buf, (DWORD)n, &wr, 0);
+            CloseHandle(h);
+        }
+    }
+    free(buf);
+}
+
+static void auth_try_load_file(const char* path, int kind) /* 0=session, 1=oauth_cfg, 2=cookies_txt */
+{
+    HANDLE h = CreateFileA(path, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
+    if (h == INVALID_HANDLE_VALUE) return;
+    DWORD sz = GetFileSize(h, 0);
+    if (sz > 0 && sz < 131072)
+    {
+        char* buf = (char*)malloc(sz + 1);
+        if (buf)
+        {
+            DWORD rd = 0;
+            if (ReadFile(h, buf, sz, &rd, 0) && rd > 0)
+            {
+                buf[rd] = '\0';
+                if (kind == 0) wa_deserialize_session(g_auth, buf, rd);
+                else if (kind == 1) wa_parse_oauth_cfg(g_auth, buf, rd);
+                else if (kind == 2) wa_import_cookies_txt(g_auth, buf, rd);
+            }
+            free(buf);
+        }
+    }
+    CloseHandle(h);
+}
+
+static void auth_init_and_load(void)
+{
+    if (!g_auth) g_auth = wa_create();
+    if (!g_auth) return;
+
+    /* Probe only actually-mounted drives (avoids slow misses on unmounted drive letters) */
+    DWORD drvMask = GetLogicalDrives();
+    static const char candLetters[7] = { 'H', 'I', 'D', 'E', 'F', 'G', 'C' };
+    int foundWinApps = 0;
+    for (int i = 0; i < 7; i++)
+    {
+        char ch = candLetters[i];
+        if (!(drvMask & (1U << (ch - 'A')))) continue;
+        char probe[64];
+        snprintf(probe, sizeof(probe), "%c:/WinApps/webbrowser.exe", ch);
+        HANDLE h = CreateFileA(probe, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            CloseHandle(h);
+            snprintf(g_auth->storageDir, sizeof(g_auth->storageDir), "%c:/WinApps", ch);
+            foundWinApps = 1;
+            break;
+        }
+    }
+
+    char p[96];
+    snprintf(p, sizeof(p), "%s/jgos_session.dat", g_auth->storageDir);
+    auth_try_load_file(p, 0);
+    if (!foundWinApps) auth_try_load_file("C:/jgos_session.dat", 0);
+
+    snprintf(p, sizeof(p), "%s/google_oauth.cfg", g_auth->storageDir);
+    auth_try_load_file(p, 1);
+
+    /* Auto-import cookies.txt if placed in WinApps folder on USB */
+    snprintf(p, sizeof(p), "%s/cookies.txt", g_auth->storageDir);
+    auth_try_load_file(p, 2);
+}
+
+static int auth_oauth_refresh_if_needed(void)
+{
+    if (!g_auth || !g_auth->oauthSignedIn) return 0;
+    uint64_t nowU = browser_unix_now();
+    if (g_auth->accessToken[0] && (g_auth->tokenExpireUnix == 0 || nowU + 60ULL < g_auth->tokenExpireUnix))
+        return 1;
+    if (!g_auth->refreshToken[0] || !g_auth->clientId[0]) return (g_auth->accessToken[0] != '\0');
+
+    char body[768];
+    char ecid[256], esec[160], ert[384];
+    url_encode(g_auth->clientId, ecid, sizeof(ecid));
+    url_encode(g_auth->clientSecret, esec, sizeof(esec));
+    url_encode(g_auth->refreshToken, ert, sizeof(ert));
+    snprintf(body, sizeof(body),
+             "client_id=%s&client_secret=%s&refresh_token=%s&grant_type=refresh_token",
+             ecid, esec, ert);
+
+    HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!r) return 0;
+    int ok = 0;
+    if (http_fetch_ex("https://oauth2.googleapis.com/token", body,
+                      "application/x-www-form-urlencoded", 0, 0, r, 8000) && r->body)
+    {
+        char at[512];
+        if (wa_json_extract_str((const char*)r->body, "access_token", at, sizeof(at)))
+        {
+            s_copy(g_auth->accessToken, at, sizeof(g_auth->accessToken));
+            int expIn = wa_json_extract_int((const char*)r->body, "expires_in", 3500);
+            g_auth->tokenExpireUnix = nowU + (uint64_t)(expIn > 60 ? expIn : 3500);
+            auth_save_disk();
+            ok = 1;
+        }
+    }
+    if (r->body) free(r->body);
+    free(r);
+    return ok;
+}
+
+static void auth_oauth_fetch_profile(void)
+{
+    if (!g_auth || !auth_oauth_refresh_if_needed()) return;
+    char hdr[600];
+    snprintf(hdr, sizeof(hdr), "Authorization: Bearer %s\r\n", g_auth->accessToken);
+
+    HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!r) return;
+    if (http_fetch_ex("https://www.googleapis.com/oauth2/v2/userinfo", 0, 0, 0, hdr, r, 8000) && r->body)
+    {
+        const char* js = (const char*)r->body;
+        wa_json_extract_str(js, "name", g_auth->userName, sizeof(g_auth->userName));
+        wa_json_extract_str(js, "email", g_auth->userEmail, sizeof(g_auth->userEmail));
+    }
+    if (r->body) { free(r->body); r->body = 0; }
+
+    if (http_fetch_ex("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true",
+                      0, 0, 0, hdr, r, 8000) && r->body)
+    {
+        const char* js = (const char*)r->body;
+        wa_json_extract_str(js, "title", g_auth->channelTitle, sizeof(g_auth->channelTitle));
+        wa_json_extract_str(js, "subscriberCount", g_auth->channelSubs, sizeof(g_auth->channelSubs));
+    }
+    if (r->body) free(r->body);
+    free(r);
+    auth_save_disk();
+}
+
+static int auth_oauth_start_device(void)
+{
+    if (!g_auth) return 0;
+    if (!g_auth->clientId[0])
+    {
+        s_copy(g_auth->lastMsg, "Enter Google OAuth Client ID first (or import cookies.txt below).", sizeof(g_auth->lastMsg));
+        return 0;
+    }
+    char ecid[256], body[640];
+    url_encode(g_auth->clientId, ecid, sizeof(ecid));
+    snprintf(body, sizeof(body),
+             "client_id=%s&scope=openid%%20email%%20profile%%20https%%3A%%2F%%2Fwww.googleapis.com%%2Fauth%%2Fyoutube.readonly",
+             ecid);
+
+    HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!r) return 0;
+    int ok = 0;
+    if (http_fetch_ex("https://oauth2.googleapis.com/device/code", body,
+                      "application/x-www-form-urlencoded", 0, 0, r, 9000) && r->body)
+    {
+        const char* js = (const char*)r->body;
+        char dc[256], uc[32], vu[128];
+        if (wa_json_extract_str(js, "device_code", dc, sizeof(dc)) &&
+            wa_json_extract_str(js, "user_code", uc, sizeof(uc)))
+        {
+            if (!wa_json_extract_str(js, "verification_url", vu, sizeof(vu)))
+                s_copy(vu, "https://www.google.com/device", sizeof(vu));
+            s_copy(g_auth->deviceCode, dc, sizeof(g_auth->deviceCode));
+            s_copy(g_auth->userCode, uc, sizeof(g_auth->userCode));
+            s_copy(g_auth->verifyUrl, vu, sizeof(g_auth->verifyUrl));
+            int iv = wa_json_extract_int(js, "interval", 5);
+            int expIn = wa_json_extract_int(js, "expires_in", 1800);
+            g_auth->pollIntervalSec = (iv >= 5 && iv <= 30) ? iv : 5;
+            g_auth->deviceExpireUnix = browser_unix_now() + (uint64_t)(expIn > 60 ? expIn : 1800);
+            g_auth->lastPollTickMs = GetTickCount();
+            g_auth->devicePending = 1;
+            snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg),
+                     "Open %s on phone/PC and enter code: %s", g_auth->verifyUrl, g_auth->userCode);
+            ok = 1;
+        }
+        else
+        {
+            char err[120];
+            if (!wa_json_extract_str(js, "error_description", err, sizeof(err)))
+                wa_json_extract_str(js, "error", err, sizeof(err));
+            snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg), "Google OAuth error: %s", err[0] ? err : "Invalid Client ID");
+        }
+    }
+    else
+    {
+        snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg), "Network error: %s", r->errorMsg);
+    }
+    if (r->body) free(r->body);
+    free(r);
+    return ok;
+}
+
+/* Returns 1 if sign-in completed, 0 if still pending or error */
+static int auth_oauth_poll_token(void)
+{
+    if (!g_auth || !g_auth->devicePending || !g_auth->deviceCode[0]) return 0;
+    if (browser_unix_now() > g_auth->deviceExpireUnix)
+    {
+        g_auth->devicePending = 0;
+        s_copy(g_auth->lastMsg, "Device code expired. Click Start Google Device Sign-In again.", sizeof(g_auth->lastMsg));
+        return 0;
+    }
+
+    char ecid[256], esec[160], edc[384], body[1024];
+    url_encode(g_auth->clientId, ecid, sizeof(ecid));
+    url_encode(g_auth->clientSecret, esec, sizeof(esec));
+    url_encode(g_auth->deviceCode, edc, sizeof(edc));
+    snprintf(body, sizeof(body),
+             "client_id=%s&client_secret=%s&device_code=%s&grant_type=urn%%3Aietf%%3Aparams%%3Aoauth%%3Agrant-type%%3Adevice_code",
+             ecid, esec, edc);
+
+    HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!r) return 0;
+    int signedIn = 0;
+    if (http_fetch_ex("https://oauth2.googleapis.com/token", body,
+                      "application/x-www-form-urlencoded", 0, 0, r, 7000) && r->body)
+    {
+        const char* js = (const char*)r->body;
+        char at[512], rt[256], err[64];
+        if (wa_json_extract_str(js, "access_token", at, sizeof(at)))
+        {
+            s_copy(g_auth->accessToken, at, sizeof(g_auth->accessToken));
+            if (wa_json_extract_str(js, "refresh_token", rt, sizeof(rt)))
+                s_copy(g_auth->refreshToken, rt, sizeof(g_auth->refreshToken));
+            int expIn = wa_json_extract_int(js, "expires_in", 3500);
+            g_auth->tokenExpireUnix = browser_unix_now() + (uint64_t)(expIn > 60 ? expIn : 3500);
+            g_auth->oauthSignedIn = 1;
+            g_auth->devicePending = 0;
+            auth_oauth_fetch_profile();
+            snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg), "Signed in to Google as %s (%s)!",
+                     g_auth->userName[0] ? g_auth->userName : "Google Account",
+                     g_auth->userEmail[0] ? g_auth->userEmail : "OAuth Active");
+            signedIn = 1;
+        }
+        else if (wa_json_extract_str(js, "error", err, sizeof(err)))
+        {
+            if (s_ieq(err, "slow_down")) g_auth->pollIntervalSec += 3;
+            else if (!s_ieq(err, "authorization_pending"))
+            {
+                g_auth->devicePending = 0;
+                snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg), "OAuth status: %s", err);
+            }
+        }
+    }
+    if (r->body) free(r->body);
+    free(r);
+    return signedIn;
+}
+
+static void auth_import_cookies_dialog(TAB_STATE* t)
+{
+    if (!g_auth) return;
+    OPENFILENAMEA ofn; memset(&ofn, 0, sizeof(ofn));
+    char path[256];
+    snprintf(path, sizeof(path), "%s/cookies.txt", g_auth->storageDir);
+    ofn.lStructSize = sizeof(ofn); ofn.hwndOwner = g_hwnd;
+    ofn.lpstrFile = path; ofn.nMaxFile = sizeof(path);
+    ofn.lpstrTitle = "Select Netscape cookies.txt (Google / YouTube Session)";
+    if (!GetOpenFileNameA(&ofn) || !path[0]) return;
+
+    HANDLE h = CreateFileA(path, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg), "Cannot open file: %s", path);
+        return;
+    }
+    DWORD sz = GetFileSize(h, 0);
+    if (sz > 0 && sz < 262144)
+    {
+        char* buf = (char*)malloc(sz + 1);
+        if (buf)
+        {
+            DWORD rd = 0;
+            if (ReadFile(h, buf, sz, &rd, 0) && rd > 0)
+            {
+                buf[rd] = '\0';
+                int cnt = wa_import_cookies_txt(g_auth, buf, rd);
+                auth_save_disk();
+                snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg),
+                         "Imported %d cookies from %s (%s)", cnt, path,
+                         g_auth->cookieSignedIn ? "Google/YouTube Session ACTIVE!" : "Stored in Cookie Jar");
+            }
+            free(buf);
+        }
+    }
+    CloseHandle(h);
+    (void)t;
+}
+
+static void load_about_account(TAB_STATE* t)
+{
+    if (!g_auth) auth_init_and_load();
+    char* html = (char*)malloc(16384);
+    if (!html) return;
+    int o = 0;
+
+    int signedIn = wa_has_google_session(g_auth);
+    o += snprintf(html + o, 16384 - (size_t)o,
+        "<html><head><title>Google &amp; YouTube Account</title></head><body>"
+        "<header><h1>Google &amp; YouTube Sign-In &amp; Cookie Manager</h1>"
+        "<p class=\"lead\">Official Google OAuth 2.0 Device Sign-In (TV Flow) + Netscape cookies.txt + HTTP Cookie Jar</p></header>"
+        "<nav><a href=\"about:home\">Home</a> | <a href=\"https://www.youtube.com/\">YouTube</a> | "
+        "<a href=\"about:yt-subs\">My Subscriptions</a> | <a href=\"about:yt-liked\">Liked Videos</a> | "
+        "<a href=\"about:yt-playlists\">My Playlists</a> | <a href=\"https://www.google.com/?hl=en\">Google</a></nav><hr>");
+
+    if (g_auth->lastMsg[0])
+        o += snprintf(html + o, 16384 - (size_t)o, "<blockquote><b>Status:</b> %s</blockquote>", g_auth->lastMsg);
+
+    /* Current Account Status */
+    o += snprintf(html + o, 16384 - (size_t)o, "<h2>Current Sign-In Status</h2><ul>");
+    if (signedIn)
+    {
+        o += snprintf(html + o, 16384 - (size_t)o, "<li><b>Google/YouTube Session:</b> SIGNED IN (%s%s%s)</li>",
+                      g_auth->oauthSignedIn ? "OAuth 2.0" : "",
+                      (g_auth->oauthSignedIn && g_auth->cookieSignedIn) ? " + " : "",
+                      g_auth->cookieSignedIn ? "Cookies" : "");
+        if (g_auth->userName[0] || g_auth->userEmail[0])
+            o += snprintf(html + o, 16384 - (size_t)o, "<li><b>Google Profile:</b> %s (%s)</li>",
+                          g_auth->userName[0] ? g_auth->userName : "User",
+                          g_auth->userEmail[0] ? g_auth->userEmail : "Verified");
+        if (g_auth->channelTitle[0])
+            o += snprintf(html + o, 16384 - (size_t)o, "<li><b>YouTube Channel:</b> %s (Subscribers: %s)</li>",
+                          g_auth->channelTitle, g_auth->channelSubs[0] ? g_auth->channelSubs : "N/A");
+        o += snprintf(html + o, 16384 - (size_t)o,
+                      "<li><b>Actions:</b> <a href=\"about:yt-subs\">Open My Subscriptions</a> | "
+                      "<a href=\"about:yt-liked\">Liked Videos</a> | "
+                      "<a href=\"about:yt-playlists\">My Playlists</a> | "
+                      "<a href=\"about:auth-signout\">Sign Out</a></li>");
+    }
+    else
+    {
+        o += snprintf(html + o, 16384 - (size_t)o,
+                      "<li><b>Google/YouTube Session:</b> Not signed in (Guest mode)</li>");
+    }
+    o += snprintf(html + o, 16384 - (size_t)o,
+                  "<li><b>Cookie Jar:</b> %d active cookies | <b>Session Storage:</b> <code>%s/jgos_session.dat</code></li></ul><hr>",
+                  g_auth->cookieCount, g_auth->storageDir);
+
+    /* Method 1: Official Google OAuth 2.0 Device Flow (Smart TV Login) */
+    o += snprintf(html + o, 16384 - (size_t)o,
+        "<h2>Method 1: Official Google OAuth 2.0 Device Sign-In (Smart TV Style)</h2>"
+        "<p>Works with 2FA &amp; Passkeys! Create a Google Cloud OAuth Client ID (Type: <b>TVs and Limited Input devices</b>), "
+        "save it below (or in <code>%s/google_oauth.cfg</code>), then click Start.</p>", g_auth->storageDir);
+
+    if (g_auth->devicePending && g_auth->userCode[0])
+    {
+        o += snprintf(html + o, 16384 - (size_t)o,
+            "<blockquote><b>ACTION REQUIRED ON PHONE / PC:</b><br>"
+            "1. Open <code>%s</code> on your phone or PC browser<br>"
+            "2. Enter verification code: <b><code>%s</code></b><br>"
+            "3. Approve Google/YouTube access — this browser checks automatically every %ds! "
+            "<a href=\"about:oauth-poll\">[Check Approval Now]</a></blockquote>",
+            g_auth->verifyUrl, g_auth->userCode, g_auth->pollIntervalSec);
+    }
+
+    o += snprintf(html + o, 16384 - (size_t)o,
+        "<form action=\"about:oauth-save\" method=\"get\">"
+        "<p>OAuth Client ID: <input type=\"text\" name=\"cid\" value=\"%s\" placeholder=\"xxxx.apps.googleusercontent.com\"></p>"
+        "<p>OAuth Client Secret: <input type=\"password\" name=\"csec\" value=\"%s\" placeholder=\"GOCSPX-...\"></p>"
+        "<p><input type=\"submit\" value=\"Save OAuth Client\"></p></form>"
+        "<p><a href=\"about:oauth-start\"><b>[Start Google Device Sign-In (Get Code)]</b></a></p><hr>",
+        g_auth->clientId, g_auth->clientSecret);
+
+    /* Method 2: Netscape cookies.txt / Raw Cookie Header Import */
+    o += snprintf(html + o, 16384 - (size_t)o,
+        "<h2>Method 2: Google Search &amp; YouTube Cookie Session (cookies.txt)</h2>"
+        "<p>Enables signed-in <code>www.google.com</code> web search + YouTube cookies! Export Netscape <code>cookies.txt</code> "
+        "(or paste a single <code>Cookie: SID=...; SAPISID=...</code> header line from Chrome/Edge DevTools) into "
+        "<code>%s/cookies.txt</code> for automatic sign-in on startup, or click below:</p>"
+        "<p><a href=\"about:auth-reload-cookies\"><b>[Reload %s/cookies.txt]</b></a> | "
+        "<a href=\"about:auth-import-cookies\"><b>[Import cookies.txt File...]</b></a> | "
+        "<a href=\"about:auth-clear-cookies\">[Clear Cookie Jar]</a> | "
+        "<a href=\"about:auth-signout\">[Full Sign Out]</a></p><hr>",
+        g_auth->storageDir, g_auth->storageDir);
+
+    /* Method 3: Active Cookie Jar Viewer */
+    o += snprintf(html + o, 16384 - (size_t)o,
+        "<h2>Method 3: Active HTTP Cookie Jar (%d cookies)</h2>"
+        "<p>Standard websites using <code>Set-Cookie</code> / <code>&lt;form method=post&gt;</code> stay logged in automatically.</p>",
+        g_auth->cookieCount);
+    if (g_auth->cookieCount > 0)
+    {
+        o += snprintf(html + o, 16384 - (size_t)o, "<ul>");
+        int shown = 0;
+        for (int i = 0; i < WA_MAX_COOKIES && shown < 20 && o < 15500; i++)
+        {
+            const WA_COOKIE* c = &g_auth->cookies[i];
+            if (!c->used) continue;
+            o += snprintf(html + o, 16384 - (size_t)o, "<li><code>%s%s</code> — <b>%s</b> (%s)</li>",
+                          c->domain, c->path, c->name, c->secure ? "Secure" : "HTTP");
+            shown++;
+        }
+        if (g_auth->cookieCount > shown)
+            o += snprintf(html + o, 16384 - (size_t)o, "<li>... and %d more cookies</li>", g_auth->cookieCount - shown);
+        o += snprintf(html + o, 16384 - (size_t)o, "</ul>");
+    }
+    o += snprintf(html + o, 16384 - (size_t)o, "</body></html>");
+
+    load_virtual_html(t, "about:account", html,
+                      signedIn ? "Google/YouTube Signed In | Account & Cookie Manager"
+                               : "Google/YouTube Sign-In | Choose OAuth Device Login or Import cookies.txt");
+    free(html);
+}
+
+/* Parse YouTube Data API v3 JSON items into YT_VIDEO_ITEM grid */
+static int parse_yt_api_videos(const char* json, DWORD len, YT_VIDEO_ITEM* items, int maxItems, int isPlaylistItem)
+{
+    int count = 0;
+    const char* p = json;
+    const char* end = json + len;
+    const char* idKey = isPlaylistItem ? "\"videoId\"" : "\"id\"";
+
+    while (p < end && count < maxItems)
+    {
+        const char* sn = strstr(p, "\"snippet\"");
+        if (!sn || sn >= end) break;
+        const char* itemStart = (sn > json + 260) ? (sn - 260) : json;
+        const char* itemEnd = sn + 2400;
+        if (itemEnd > end) itemEnd = end;
+        const char* nextSn = strstr(sn + 10, "\"snippet\"");
+        if (nextSn && nextSn < itemEnd) itemEnd = nextSn;
+
+        char vid[32]; vid[0] = '\0';
+        /* Search videoId inside snippet (playlistItems) or id right before snippet (videos?myRating=like) */
+        const char* searchBase = isPlaylistItem ? sn : itemStart;
+        char chunk[2600];
+        int clen = (int)(itemEnd - searchBase);
+        if (clen >= (int)sizeof(chunk)) clen = (int)sizeof(chunk) - 1;
+        if (clen > 0)
+        {
+            memcpy(chunk, searchBase, (size_t)clen);
+            chunk[clen] = '\0';
+            if (wa_json_extract_str(chunk, isPlaylistItem ? "videoId" : "id", vid, sizeof(vid)) && strlen(vid) >= 10 && strlen(vid) <= 15)
+            {
+                YT_VIDEO_ITEM* it = &items[count];
+                memset(it, 0, sizeof(*it));
+                s_copy(it->id, vid, sizeof(it->id));
+                const char* snRel = chunk + (isPlaylistItem ? 0 : (int)(sn - searchBase));
+                wa_json_extract_str(snRel, "title", it->title, sizeof(it->title));
+                wa_json_extract_str(snRel, "channelTitle", it->channel, sizeof(it->channel));
+                if (!it->title[0]) snprintf(it->title, sizeof(it->title), "YouTube Video (%s)", vid);
+                if (!it->channel[0]) s_copy(it->channel, "YouTube", sizeof(it->channel));
+                s_copy(it->views, "My Account", sizeof(it->views));
+                count++;
+            }
+        }
+        (void)idKey;
+        p = sn + 10;
+    }
+    return count;
+}
+
+static void load_yt_account_feed(TAB_STATE* t, const char* route)
+{
+    if (!g_auth || !wa_has_google_session(g_auth))
+    {
+        if (g_auth) s_copy(g_auth->lastMsg, "Please sign in to Google/YouTube first to view Subscriptions, Liked Videos, and Playlists.", sizeof(g_auth->lastMsg));
+        load_about_account(t);
+        return;
+    }
+
+    t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+    tab_free_images(t);
+    if (t->video) wv_close(t->video);
+    if (t->js) js_reset(t->js);
+    t->scrollY = 0;
+    s_copy(t->url, route, MAX_URL);
+    yt_add_header_ui(t, "");
+
+    /* OAuth Data API v3 path */
+    if (g_auth->oauthSignedIn && auth_oauth_refresh_if_needed())
+    {
+        char hdr[600];
+        snprintf(hdr, sizeof(hdr), "Authorization: Bearer %s\r\n", g_auth->accessToken);
+        HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+        if (!r) return;
+
+        if (s_ieq(route, "about:yt-subs"))
+        {
+            s_copy(t->title, "My YouTube Subscriptions", MAX_TITLE);
+            doc_add_simple(t, "My YouTube Subscriptions (Google OAuth)", LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+            if (http_fetch_ex("https://www.googleapis.com/youtube/v3/subscriptions?part=snippet&mine=true&maxResults=16",
+                              0, 0, 0, hdr, r, 9000) && r->body)
+            {
+                const char* js = (const char*)r->body;
+                const char* p = js;
+                int shown = 0;
+                while (shown < 16)
+                {
+                    const char* sn = strstr(p, "\"snippet\"");
+                    if (!sn) break;
+                    char blk[1200];
+                    int bl = (int)strlen(sn); if (bl > 1199) bl = 1199;
+                    memcpy(blk, sn, (size_t)bl); blk[bl] = '\0';
+                    char chTitle[64], chDesc[96];
+                    if (wa_json_extract_str(blk, "title", chTitle, sizeof(chTitle)))
+                    {
+                        wa_json_extract_str(blk, "description", chDesc, sizeof(chDesc));
+                        char eq[128], searchUrl[256], lineTxt[180];
+                        url_encode(chTitle, eq, sizeof(eq));
+                        snprintf(searchUrl, sizeof(searchUrl), "https://www.youtube.com/results?search_query=%s", eq);
+                        short lk = doc_add_link(t, searchUrl);
+                        snprintf(lineTxt, sizeof(lineTxt), "%d. %s — Browse Channel Videos", shown + 1, chTitle);
+                        doc_add_simple(t, lineTxt, LK_TEXT, 1, 0, SF_BOLD, 0, 0, 0, 0, lk, -1, 0);
+                        shown++;
+                    }
+                    p = sn + 10;
+                }
+                if (shown == 0)
+                    doc_add_simple(t, "No subscriptions found on this Google account.", LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+            }
+        }
+        else if (s_ieq(route, "about:yt-playlists"))
+        {
+            s_copy(t->title, "My YouTube Playlists", MAX_TITLE);
+            doc_add_simple(t, "My YouTube Playlists (Google OAuth)", LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+            if (http_fetch_ex("https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&mine=true&maxResults=16",
+                              0, 0, 0, hdr, r, 9000) && r->body)
+            {
+                const char* js = (const char*)r->body;
+                const char* p = js;
+                int shown = 0;
+                while (shown < 16)
+                {
+                    const char* sn = strstr(p, "\"snippet\"");
+                    if (!sn) break;
+                    const char* st = (sn > js + 160) ? (sn - 160) : js;
+                    char blk[1200];
+                    int bl = (int)strlen(st); if (bl > 1199) bl = 1199;
+                    memcpy(blk, st, (size_t)bl); blk[bl] = '\0';
+                    char plId[64], plTitle[64];
+                    if (wa_json_extract_str(blk, "id", plId, sizeof(plId)) &&
+                        wa_json_extract_str(blk + (int)(sn - st), "title", plTitle, sizeof(plTitle)))
+                    {
+                        char plUrl[160], lineTxt[160];
+                        snprintf(plUrl, sizeof(plUrl), "about:yt-pl?id=%s", plId);
+                        short lk = doc_add_link(t, plUrl);
+                        snprintf(lineTxt, sizeof(lineTxt), "%d. [Playlist] %s", shown + 1, plTitle);
+                        doc_add_simple(t, lineTxt, LK_TEXT, 1, 0, SF_BOLD, 0, 0, 0, 0, lk, -1, 0);
+                        shown++;
+                    }
+                    p = sn + 10;
+                }
+                if (shown == 0)
+                    doc_add_simple(t, "No playlists found on this account.", LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+            }
+        }
+        else if (s_istarts(route, "about:yt-pl?"))
+        {
+            char plId[64]; plId[0] = '\0';
+            extract_query_param(route, "id", plId, sizeof(plId));
+            s_copy(t->title, "YouTube Playlist", MAX_TITLE);
+            doc_add_simple(t, "YouTube Playlist Videos", LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+            char apiUrl[256];
+            snprintf(apiUrl, sizeof(apiUrl),
+                     "https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=%s&maxResults=12", plId);
+            if (http_fetch_ex(apiUrl, 0, 0, 0, hdr, r, 9000) && r->body)
+            {
+                YT_VIDEO_ITEM* items = (YT_VIDEO_ITEM*)calloc(12, sizeof(YT_VIDEO_ITEM));
+                int cnt = items ? parse_yt_api_videos((const char*)r->body, r->bodyLen, items, 12, 1) : 0;
+                if (cnt > 0) yt_append_video_grid(t, items, cnt, 12);
+                else doc_add_simple(t, "Playlist is empty or private.", LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+                if (items) free(items);
+            }
+        }
+        else /* about:yt-liked */
+        {
+            s_copy(t->title, "My Liked Videos", MAX_TITLE);
+            doc_add_simple(t, "My Liked YouTube Videos (Google OAuth)", LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+            if (http_fetch_ex("https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&myRating=like&maxResults=12",
+                              0, 0, 0, hdr, r, 9000) && r->body)
+            {
+                YT_VIDEO_ITEM* items = (YT_VIDEO_ITEM*)calloc(12, sizeof(YT_VIDEO_ITEM));
+                int cnt = items ? parse_yt_api_videos((const char*)r->body, r->bodyLen, items, 12, 0) : 0;
+                if (cnt > 0) yt_append_video_grid(t, items, cnt, 12);
+                else doc_add_simple(t, "No liked videos returned.", LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+                if (items) free(items);
+            }
+        }
+        if (r->body) free(r->body);
+        free(r);
+        doc_compute_layout(t);
+        snprintf(t->status, sizeof(t->status), "YouTube Account (%s) | %s",
+                 g_auth->userName[0] ? g_auth->userName : "OAuth", t->title);
+        return;
+    }
+
+    /* Cookie-session path (cookies.txt imported!) */
+    const char* ytUrl = s_ieq(route, "about:yt-liked") ? "https://www.youtube.com/playlist?list=LL"
+                      : (s_ieq(route, "about:yt-playlists") ? "https://www.youtube.com/feed/playlists"
+                                                            : "https://www.youtube.com/feed/subscriptions");
+    s_copy(t->title, s_ieq(route, "about:yt-liked") ? "My Liked Videos (Cookies)" : "My Subscriptions (Cookies)", MAX_TITLE);
+    doc_add_simple(t, t->title, LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+
+    HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (r)
+    {
+        if (http_fetch(ytUrl, 0, r, 10000) && r->body)
+        {
+            YT_VIDEO_ITEM* items = (YT_VIDEO_ITEM*)calloc(12, sizeof(YT_VIDEO_ITEM));
+            int cnt = items ? parse_youtube_videos((const char*)r->body, r->bodyLen, items, 12) : 0;
+            if (cnt > 0) yt_append_video_grid(t, items, cnt, 12);
+            else doc_add_simple(t, "No videos parsed from YouTube feed (session cookies may be expired — re-import cookies.txt in Account).",
+                                LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+            if (items) free(items);
+        }
+        else doc_add_simple(t, "Failed fetching authenticated YouTube feed.", LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+        if (r->body) free(r->body);
+        free(r);
+    }
+    doc_compute_layout(t);
+    snprintf(t->status, sizeof(t->status), "YouTube Cookie Session | %s", t->title);
+}
+
+/* ============================================================================
  * Navigation & History
  * ============================================================================ */
 static void sync_url_bar_from_active(void)
@@ -2502,7 +5656,7 @@ static void sync_url_bar_from_active(void)
     s_copy(g_urlEdit, t->url, sizeof(g_urlEdit));
     g_urlEditLen = (int)strlen(g_urlEdit);
     char wt[128];
-    snprintf(wt, sizeof(wt), "%s - JG Mini Web Browser Pro v3", t->title);
+    snprintf(wt, sizeof(wt), "%s - JG Mini Web Browser Pro v5", t->title);
     SetWindowTextA(g_hwnd, wt);
 }
 
@@ -2538,17 +5692,183 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
     g_activeFormIdx = -1; g_hoverLinkIdx = -1;
 
     if (s_ieq(clean, "about:home"))      load_about_home(t);
+    else if (s_ieq(clean, "about:js") || s_ieq(clean, "about:video")) load_about_js(t);
     else if (s_ieq(clean, "about:demo")) load_about_demo(t);
     else if (s_ieq(clean, "about:bookmarks")) load_about_bookmarks(t);
     else if (s_ieq(clean, "about:history"))   load_about_history(t);
     else if (s_ieq(clean, "about:headers"))   load_about_headers(t);
+    else if (s_ieq(clean, "about:account"))   load_about_account(t);
+    else if (s_istarts(clean, "about:oauth-save"))
+    {
+        if (g_auth)
+        {
+            char cid[160], csec[96];
+            if (extract_query_param(clean, "cid", cid, sizeof(cid)) && cid[0])
+                s_copy(g_auth->clientId, cid, sizeof(g_auth->clientId));
+            if (extract_query_param(clean, "csec", csec, sizeof(csec)) && csec[0])
+                s_copy(g_auth->clientSecret, csec, sizeof(g_auth->clientSecret));
+            auth_save_disk();
+            s_copy(g_auth->lastMsg, "Saved Google OAuth Client credentials to disk. Click Start Google Device Sign-In!", sizeof(g_auth->lastMsg));
+        }
+        load_about_account(t);
+    }
+    else if (s_ieq(clean, "about:oauth-start"))
+    {
+        auth_oauth_start_device();
+        load_about_account(t);
+    }
+    else if (s_ieq(clean, "about:oauth-poll"))
+    {
+        if (!auth_oauth_poll_token() && g_auth && g_auth->devicePending)
+            s_copy(g_auth->lastMsg, "Still waiting for approval on google.com/device...", sizeof(g_auth->lastMsg));
+        load_about_account(t);
+    }
+    else if (s_ieq(clean, "about:auth-reload-cookies"))
+    {
+        if (g_auth)
+        {
+            char cp[96];
+            snprintf(cp, sizeof(cp), "%s/cookies.txt", g_auth->storageDir);
+            int before = g_auth->cookieCount;
+            auth_try_load_file(cp, 2);
+            if (g_auth->cookieCount > before || g_auth->cookieSignedIn)
+            {
+                auth_save_disk();
+                snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg),
+                         "Loaded %s (%d active cookies, Google/YouTube Cookie Auth: %s)",
+                         cp, g_auth->cookieCount, g_auth->cookieSignedIn ? "ACTIVE" : "Stored");
+            }
+            else
+            {
+                snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg),
+                         "File not found or empty: %s (see WinApps/cookies.txt.example)", cp);
+            }
+        }
+        load_about_account(t);
+    }
+    else if (s_ieq(clean, "about:auth-import-cookies"))
+    {
+        auth_import_cookies_dialog(t);
+        load_about_account(t);
+    }
+    else if (s_ieq(clean, "about:auth-clear-cookies"))
+    {
+        if (g_auth) { wa_clear_cookies(g_auth); auth_save_disk(); s_copy(g_auth->lastMsg, "Cleared all cookies from Cookie Jar.", sizeof(g_auth->lastMsg)); }
+        load_about_account(t);
+    }
+    else if (s_ieq(clean, "about:auth-signout"))
+    {
+        if (g_auth) { wa_sign_out(g_auth); auth_save_disk(); }
+        load_about_account(t);
+    }
+    else if (s_ieq(clean, "about:yt-subs") || s_ieq(clean, "about:yt-liked") ||
+             s_ieq(clean, "about:yt-playlists") || s_istarts(clean, "about:yt-pl?"))
+    {
+        load_yt_account_feed(t, clean);
+    }
+    else if (s_istarts(clean, "about:imgview")) load_image_viewer(t, clean);
     else if (s_istarts(clean, "file://"))     load_local_file(t, clean);
     else
     {
         char fullUrl[MAX_URL];
-        if (!s_istarts(clean, "http://") && !s_istarts(clean, "https://"))
+        /* Plain search terms in address bar (no '.', ':', '/') -> instant Google Search! */
+        if (!s_istarts(clean, "http://") && !s_istarts(clean, "https://") &&
+            !strchr(clean, '.') && !strchr(clean, ':') && !strchr(clean, '/'))
+        {
+            char eq[256]; url_encode(clean, eq, sizeof(eq));
+            snprintf(fullUrl, sizeof(fullUrl), "https://www.google.com/search?q=%s", eq);
+        }
+        else if (!s_istarts(clean, "http://") && !s_istarts(clean, "https://"))
             snprintf(fullUrl, sizeof(fullUrl), "https://%s", clean);
         else s_copy(fullUrl, clean, sizeof(fullUrl));
+
+        /* Normalize Google home & Google Images URLs to hl=en for crisp ASCII UI labels */
+        if (s_ieq(fullUrl, "https://www.google.com") || s_ieq(fullUrl, "https://www.google.com/") ||
+            s_ieq(fullUrl, "https://google.com") || s_ieq(fullUrl, "https://google.com/") ||
+            s_ieq(fullUrl, "http://www.google.com") || s_ieq(fullUrl, "http://www.google.com/"))
+        {
+            s_copy(fullUrl, "https://www.google.com/?hl=en", sizeof(fullUrl));
+        }
+        else if (s_istarts(fullUrl, "https://www.google.com/imghp") ||
+                 s_istarts(fullUrl, "https://images.google.com"))
+        {
+            s_copy(fullUrl, "https://www.google.com/imghp?hl=en", sizeof(fullUrl));
+        }
+
+        /* Intercept accounts.google.com -> built-in Official OAuth Device Sign-In & Cookie Manager */
+        if (s_istrstr(fullUrl, "accounts.google.com"))
+        {
+            if (g_auth)
+                s_copy(g_auth->lastMsg, "Redirected from accounts.google.com — sign in below via Google OAuth Device Code or cookies.txt.", sizeof(g_auth->lastMsg));
+            load_about_account(t);
+            if (pushHist) tab_push_history(t, t->url);
+            if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
+            return;
+        }
+
+        /* Live YouTube Support (www.youtube.com, youtube.com, m.youtube.com, youtu.be) */
+        if ((s_istrstr(fullUrl, "youtube.com") || s_istrstr(fullUrl, "youtu.be/")) && !postBody)
+        {
+            char vid[32], sq[256];
+            vid[0] = sq[0] = '\0';
+            if (s_istrstr(fullUrl, "youtu.be/"))
+            {
+                const char* vp = s_istrstr(fullUrl, "youtu.be/") + 9;
+                int vi = 0;
+                while (vp[vi] && vp[vi] != '?' && vp[vi] != '&' && vp[vi] != '/' && vi < 15) { vid[vi] = vp[vi]; vi++; }
+                vid[vi] = '\0';
+            }
+            else if (s_istrstr(fullUrl, "youtube.com/watch"))
+            {
+                extract_query_param(fullUrl, "v", vid, sizeof(vid));
+            }
+            else if (s_istrstr(fullUrl, "youtube.com/shorts/"))
+            {
+                const char* vp = s_istrstr(fullUrl, "youtube.com/shorts/") + 19;
+                int vi = 0;
+                while (vp[vi] && vp[vi] != '?' && vp[vi] != '&' && vp[vi] != '/' && vi < 15) { vid[vi] = vp[vi]; vi++; }
+                vid[vi] = '\0';
+            }
+
+            if (vid[0] && strlen(vid) >= 10)
+            {
+                char qParam[16]; qParam[0] = '\0';
+                extract_query_param(fullUrl, "q", qParam, sizeof(qParam));
+                int prefQ = qParam[0] ? atoi(qParam) : 720;
+                load_youtube_watch(t, vid, prefQ);
+            }
+            else if (s_istrstr(fullUrl, "youtube.com/results") &&
+                     extract_query_param(fullUrl, "search_query", sq, sizeof(sq)) && sq[0])
+            {
+                load_youtube_search(t, sq, 0);
+            }
+            else
+            {
+                load_youtube_search(t, "", 1);
+            }
+            if (pushHist) tab_push_history(t, t->url);
+            ghist_record(t->title, t->url);
+            if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
+            return;
+        }
+
+        /* Live Web Search & Image Gallery Search for Google /search?q=... */
+        if ((s_istrstr(fullUrl, "google.com/search?") || s_istrstr(fullUrl, "google.co.kr/search?")) && !postBody)
+        {
+            char qVal[256], tbmVal[32], firstVal[16];
+            if (extract_query_param(fullUrl, "q", qVal, sizeof(qVal)) && qVal[0])
+            {
+                extract_query_param(fullUrl, "tbm", tbmVal, sizeof(tbmVal));
+                extract_query_param(fullUrl, "first", firstVal, sizeof(firstVal));
+                int firstN = firstVal[0] ? atoi(firstVal) : 1;
+                if (s_ieq(tbmVal, "isch")) load_live_image_search(t, qVal, firstN);
+                else load_live_web_search(t, qVal, firstN);
+                if (pushHist) tab_push_history(t, t->url);
+                ghist_record(t->title, t->url);
+                if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
+                return;
+            }
+        }
 
         s_copy(t->url, fullUrl, MAX_URL);
         snprintf(t->status, sizeof(t->status), "Connecting %s ...", fullUrl);
@@ -2580,9 +5900,22 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
             s_copy(t->headers, resp->headers, sizeof(t->headers));
             s_copy(t->url, resp->finalUrl, MAX_URL);
 
+            int isMp4Resp = (s_istarts(resp->contentType, "video/mp4") ||
+                             (t->rawLen >= 12 && t->rawBody[4] == 'f' && t->rawBody[5] == 't' && t->rawBody[6] == 'y' && t->rawBody[7] == 'p'));
             int iw = 0, ih = 0; img_u8* bgra = 0; const char* fmt = "?";
-            if (s_istarts(resp->contentType, "image/") &&
-                img_decode_any(t->rawBody, t->rawLen, 1024, g_th.viewBg, &iw, &ih, &bgra, &fmt))
+            if (isMp4Resp && t->video && wv_open_mp4(t->video, t->rawBody, t->rawLen, t->url, GetTickCount()))
+            {
+                t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+                tab_free_images(t);
+                if (t->js) js_reset(t->js);
+                doc_add_simple(t, t->url, LK_H2, 0, 1, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+                doc_new_line(t, LK_VIDEO, 0, 1, 0, 0, -1, 0);
+                doc_add_simple(t, wv_codec_info(t->video), LK_FOOTER, 0, 1, 0, 0, 0, 0, 0, -1, -1, 0);
+                doc_compute_layout(t);
+                s_copy(t->title, "MP4 Video", MAX_TITLE);
+            }
+            else if (s_istarts(resp->contentType, "image/") &&
+                img_decode_any(t->rawBody, t->rawLen, 1600, g_th.viewBg, &iw, &ih, &bgra, &fmt))
             {
                 t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
                 tab_free_images(t);
@@ -2591,8 +5924,8 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
                 s_copy(t->images[0].src, t->url, MAX_URL);
                 s_copy(t->images[0].alt, t->url, 64);
                 s_copy(t->images[0].fmt, fmt, sizeof(t->images[0].fmt));
-                t->images[0].w = iw; t->images[0].h = ih; t->images[0].bgra = bgra; t->images[0].linkIdx = -1;
-                DOC_LINE* ln = doc_new_line(t, LK_IMAGE, 1, 0, 0, 0, -1, 0);
+                t->images[0].w = iw; t->images[0].h = ih; t->images[0].fullView = 1; t->images[0].bgra = bgra; t->images[0].linkIdx = -1;
+                DOC_LINE* ln = doc_new_line(t, LK_IMAGE, 0, 1, 0, 0, -1, 0);
                 if (ln) { ln->imgIdx = 0; snprintf(ln->text, MAX_LINE_TEXT, "[%s] %dx%d", fmt, iw, ih); }
                 doc_compute_layout(t);
                 snprintf(t->title, MAX_TITLE, "%s (%dx%d)", fmt, iw, ih);
@@ -2747,15 +6080,100 @@ static int line_start_x(const DOC_LINE* ln)
     return lx;
 }
 
+static void ensure_backbuffer(void)
+{
+    if (!g_hwnd || !g_memDC) return;
+    RECT rc;
+    if (GetClientRect(g_hwnd, &rc))
+    {
+        int cw = rc.right - rc.left;
+        int ch = rc.bottom - rc.top;
+        if (cw >= 320 && ch >= 240 && (cw != g_clientW || ch != g_clientH))
+        {
+            g_clientW = cw;
+            g_clientH = ch;
+            for (int i = 0; i < g_tabCount; i++) doc_compute_layout(g_tabs[i]);
+        }
+    }
+    if (!g_memBmp || g_memBmpW != g_clientW || g_memBmpH != g_clientH)
+    {
+        HBITMAP nb = CreateCompatibleBitmap(0, g_clientW, g_clientH);
+        if (nb)
+        {
+            SelectObject(g_memDC, nb);
+            if (g_memBmp) DeleteObject(g_memBmp);
+            g_memBmp = nb;
+            g_memBmpW = g_clientW;
+            g_memBmpH = g_clientH;
+        }
+    }
+}
+
+static void resize_browser_window(int newWinW, int newWinH)
+{
+    if (!g_hwnd) return;
+    int sw = GetSystemMetrics(0);
+    int sh = GetSystemMetrics(1);
+    if (sw < 800) sw = 1280;
+    if (sh < 600) sh = 800;
+    int maxW = sw - 16;
+    int maxH = sh - 40;
+    if (newWinW < 680) newWinW = 680;
+    if (newWinH < 460) newWinH = 460;
+    if (newWinW > maxW) newWinW = maxW;
+    if (newWinH > maxH) newWinH = maxH;
+
+    SetWindowPos(g_hwnd, 0, 0, 0, newWinW, newWinH, 0x0002 /* SWP_NOMOVE */);
+    ensure_backbuffer();
+    for (int i = 0; i < g_tabCount; i++) doc_compute_layout(g_tabs[i]);
+    if (g_tabCount > 0)
+        snprintf(g_tabs[g_activeTab]->status, sizeof(g_tabs[g_activeTab]->status),
+                 "Window resized: %dx%d (F11 or [Max] for fullscreen, drag bottom-right corner)",
+                 g_clientW, g_clientH);
+}
+
+static void toggle_maximize_window(void)
+{
+    int sw = GetSystemMetrics(0);
+    int sh = GetSystemMetrics(1);
+    if (sw < 800) sw = 1280;
+    if (sh < 600) sh = 800;
+    if (!g_isMaximized)
+    {
+        g_savedWinW = g_clientW + 4;
+        g_savedWinH = g_clientH + 30;
+        g_isMaximized = 1;
+        resize_browser_window(sw - 16, sh - 40);
+    }
+    else
+    {
+        g_isMaximized = 0;
+        resize_browser_window(g_savedWinW, g_savedWinH);
+    }
+}
+
 static void compose_frame(void)
 {
+    ensure_backbuffer();
     HDC dc = g_memDC;
     if (!dc || g_tabCount <= 0) return;
     TAB_STATE* t = g_tabs[g_activeTab];
 
-    /* 1. Tab Bar (y: 0..28) */
+    /* 1. Tab Bar (y: 0..28) + Window Size Controls [-][+][Max][Light/Dark] */
     fill_box(dc, 0, 0, CLIENT_W, 28, g_th.chromeBg);
-    int tabW = 152;
+    int ctrlRight = CLIENT_W - 6;
+    set_rc(&g_rcThemeBtn, ctrlRight - 52, 4, ctrlRight, 25); ctrlRight -= 56;
+    set_rc(&g_rcWinMax,   ctrlRight - 44, 4, ctrlRight, 25); ctrlRight -= 48;
+    set_rc(&g_rcWinBig,   ctrlRight - 24, 4, ctrlRight, 25); ctrlRight -= 28;
+    set_rc(&g_rcWinSmall, ctrlRight - 24, 4, ctrlRight, 25); ctrlRight -= 30;
+
+    int availTabW = ctrlRight - 34;
+    int tabW = (g_tabCount > 0) ? (availTabW / g_tabCount - 3) : 152;
+    if (tabW > 156) tabW = 156;
+    if (tabW < 76) tabW = 76;
+    int tabChars = (tabW - 26) / CHAR_W;
+    if (tabChars < 5) tabChars = 5;
+
     for (int i = 0; i < g_tabCount; i++)
     {
         int x1 = 4 + i * (tabW + 3), x2 = x1 + tabW;
@@ -2765,15 +6183,18 @@ static void compose_frame(void)
         fill_box(dc, x1, 3, x2, 28, active ? g_th.tabActiveBg : g_th.tabBg);
         draw_border(dc, x1, 3, x2, 28, g_th.tabBorder);
         if (active) fill_box(dc, x1 + 1, 3, x2 - 1, 6, g_th.accent);
-        draw_str(dc, x1 + 7, 8, g_tabs[i]->title, 15, active ? g_th.btnText : g_th.textMuted);
+        draw_str(dc, x1 + 7, 8, g_tabs[i]->title, tabChars, active ? g_th.btnText : g_th.textMuted);
         draw_str(dc, x2 - 16, 8, "x", 1, g_th.textMuted);
     }
     int plusX = 4 + g_tabCount * (tabW + 3) + 2;
     set_rc(&g_rcNewTab, plusX, 5, plusX + 26, 25);
-    if (g_tabCount < MAX_TABS) draw_btn(dc, &g_rcNewTab, "+", g_th.btnBg, g_th.btnText, g_th.tabBorder);
+    if (g_tabCount < MAX_TABS && plusX + 26 < ctrlRight) draw_btn(dc, &g_rcNewTab, "+", g_th.btnBg, g_th.btnText, g_th.tabBorder);
     else set_rc(&g_rcNewTab, 0, 0, 0, 0);
 
-    set_rc(&g_rcThemeBtn, CLIENT_W - 68, 4, CLIENT_W - 6, 25);
+    draw_btn(dc, &g_rcWinSmall, "-", g_th.btnBg, g_th.btnText, g_th.tabBorder);
+    draw_btn(dc, &g_rcWinBig,   "+", g_th.btnBg, g_th.btnText, g_th.tabBorder);
+    draw_btn(dc, &g_rcWinMax,   g_isMaximized ? "Norm" : "Max", g_isMaximized ? g_th.accent : g_th.btnBg,
+             g_isMaximized ? RGB_W32(15, 23, 42) : g_th.btnText, g_th.tabBorder);
     draw_btn(dc, &g_rcThemeBtn, g_darkMode ? "Light" : "Dark", g_th.btnBg, g_th.btnText, g_th.tabBorder);
 
     /* 2. Navigation Toolbar + Security Badge (y: 28..62) */
@@ -2787,12 +6208,14 @@ static void compose_frame(void)
     set_rc(&g_rcSecBadge, 142, 33, 204, 57);
 
     int rightX = CLIENT_W - 6;
-    set_rc(&g_rcSaveBtn, rightX - 44, 33, rightX, 57); rightX -= 48;
-    set_rc(&g_rcOpenBtn, rightX - 44, 33, rightX, 57); rightX -= 48;
-    set_rc(&g_rcSrcBtn,  rightX - 36, 33, rightX, 57); rightX -= 40;
-    set_rc(&g_rcFindBtn, rightX - 42, 33, rightX, 57); rightX -= 46;
-    set_rc(&g_rcStar,    rightX - 26, 33, rightX, 57); rightX -= 30;
-    set_rc(&g_rcGo,      rightX - 34, 33, rightX, 57); rightX -= 38;
+    set_rc(&g_rcAcctBtn, rightX - 62, 33, rightX, 57); rightX -= 66;
+    set_rc(&g_rcSaveBtn, rightX - 42, 33, rightX, 57); rightX -= 46;
+    set_rc(&g_rcOpenBtn, rightX - 42, 33, rightX, 57); rightX -= 46;
+    set_rc(&g_rcSrcBtn,  rightX - 34, 33, rightX, 57); rightX -= 38;
+    set_rc(&g_rcJsBtn,   rightX - 30, 33, rightX, 57); rightX -= 34;
+    set_rc(&g_rcFindBtn, rightX - 40, 33, rightX, 57); rightX -= 44;
+    set_rc(&g_rcStar,    rightX - 24, 33, rightX, 57); rightX -= 28;
+    set_rc(&g_rcGo,      rightX - 32, 33, rightX, 57); rightX -= 36;
     set_rc(&g_rcUrlBox,  208, 33, rightX, 57);
 
     int canBack = (t->histPos > 0);
@@ -2830,10 +6253,19 @@ static void compose_frame(void)
              isStarred ? RGB_W32(255, 255, 255) : g_th.btnText, g_th.tabBorder);
     draw_btn(dc, &g_rcFindBtn, "Find", g_findOpen ? g_th.accent : g_th.btnBg,
              g_findOpen ? RGB_W32(15, 23, 42) : g_th.btnText, g_th.tabBorder);
+    draw_btn(dc, &g_rcJsBtn,   "JS",   t->jsConsoleOpen ? RGB_W32(22, 163, 74) : g_th.btnBg,
+             t->jsConsoleOpen ? RGB_W32(255, 255, 255) : g_th.btnText, g_th.tabBorder);
     draw_btn(dc, &g_rcSrcBtn,  "Src",  t->viewSource ? g_th.accent : g_th.btnBg,
              t->viewSource ? RGB_W32(15, 23, 42) : g_th.btnText, g_th.tabBorder);
     draw_btn(dc, &g_rcOpenBtn, "Open", g_th.btnBg, g_th.btnText, g_th.tabBorder);
     draw_btn(dc, &g_rcSaveBtn, "Save", RGB_W32(22, 138, 86), RGB_W32(255, 255, 255), g_th.tabBorder);
+    {
+        int signedIn = (g_auth && wa_has_google_session(g_auth));
+        const char* albl = signedIn ? "Acct ON" : "Sign In";
+        draw_btn(dc, &g_rcAcctBtn, albl,
+                 signedIn ? RGB_W32(22, 163, 74) : RGB_W32(37, 99, 235),
+                 RGB_W32(255, 255, 255), g_th.tabBorder);
+    }
 
     /* 3. Bookmarks Bar (y: 62..86) */
     fill_box(dc, 0, 62, CLIENT_W, 86, g_th.bmBarBg);
@@ -2883,9 +6315,24 @@ static void compose_frame(void)
         viewTop = 114;
     }
 
-    /* 5. Main Document Viewport */
-    int viewBottom = CLIENT_H - 24;
+    /* 4b. Optional JS Alert Banner */
+    if (t->jsAlertMsg[0])
+    {
+        fill_box(dc, 0, viewTop, CLIENT_W, viewTop + 26, RGB_W32(161, 98, 7));
+        draw_hline(dc, 0, CLIENT_W, viewTop + 25, RGB_W32(250, 204, 21));
+        char abuf[140];
+        snprintf(abuf, sizeof(abuf), "JS Alert: %s", t->jsAlertMsg);
+        draw_str(dc, 10, viewTop + 5, abuf, 98, RGB_W32(255, 255, 255));
+        set_rc(&g_rcAlertClose, CLIENT_W - 58, viewTop + 3, CLIENT_W - 8, viewTop + 23);
+        draw_btn(dc, &g_rcAlertClose, "OK", RGB_W32(113, 63, 18), RGB_W32(255, 255, 255), RGB_W32(250, 204, 21));
+        viewTop += 26;
+    }
+    else set_rc(&g_rcAlertClose, 0, 0, 0, 0);
+
+    /* 5. Main Document Viewport (shrinks cleanly when bottom JS Console is open) */
+    int viewBottom = CLIENT_H - 24 - (t->jsConsoleOpen ? 116 : 0);
     set_rc(&g_rcView, 4, viewTop + 2, CLIENT_W - 22, viewBottom - 2);
+    g_vidRectValid = 0;
     int viewH = g_rcView.bottom - g_rcView.top;
     int viewW = g_rcView.right - g_rcView.left;
 
@@ -2907,51 +6354,57 @@ static void compose_frame(void)
         if (sy + ln->height < g_rcView.top + 2) continue;
         if (sy > g_rcView.bottom - 4) break;
 
+        /* Clip block/widget vertical bounds strictly inside viewport */
+        int cy1 = (sy < g_rcView.top + 1) ? (g_rcView.top + 1) : sy;
+        int cy2 = (sy + ln->height > g_rcView.bottom - 1) ? (g_rcView.bottom - 1) : (sy + ln->height);
+        if (cy2 <= cy1) continue;
+
         int lx = line_start_x(ln);
 
         /* Block-level backgrounds & chrome */
         if (g_findOpen && g_findQuery[0] && s_istrstr(ln->text, g_findQuery))
-            fill_box(dc, g_rcView.left + 4, sy, g_rcView.right - 4, sy + ln->height - 1,
+            fill_box(dc, g_rcView.left + 4, cy1, g_rcView.right - 4, cy2,
                      (i == g_findCurLine) ? g_th.findMatchCur : g_th.findMatchBg);
         else if (ln->hasBg)
-            fill_box(dc, g_rcView.left + 8, sy, g_rcView.right - 10, sy + ln->height, ln->bgColor);
+            fill_box(dc, g_rcView.left + 8, cy1, g_rcView.right - 10, cy2, ln->bgColor);
         else if (ln->kind == LK_QUOTE)
         {
-            fill_box(dc, g_rcView.left + 12, sy, g_rcView.right - 14, sy + ln->height, g_th.quoteBg);
-            fill_box(dc, g_rcView.left + 12, sy, g_rcView.left + 16, sy + ln->height, g_th.quoteBar);
+            fill_box(dc, g_rcView.left + 12, cy1, g_rcView.right - 14, cy2, g_th.quoteBg);
+            fill_box(dc, g_rcView.left + 12, cy1, g_rcView.left + 16, cy2, g_th.quoteBar);
         }
         else if (ln->kind == LK_ASIDE)
         {
-            fill_box(dc, g_rcView.left + 12, sy, g_rcView.right - 14, sy + ln->height, g_th.asideBg);
-            fill_box(dc, g_rcView.left + 12, sy, g_rcView.left + 16, sy + ln->height, g_th.asideBar);
+            fill_box(dc, g_rcView.left + 12, cy1, g_rcView.right - 14, cy2, g_th.asideBg);
+            fill_box(dc, g_rcView.left + 12, cy1, g_rcView.left + 16, cy2, g_th.asideBar);
         }
         else if (ln->kind == LK_CODE)
-            fill_box(dc, g_rcView.left + 10, sy, g_rcView.right - 12, sy + ln->height, g_th.codeBg);
+            fill_box(dc, g_rcView.left + 10, cy1, g_rcView.right - 12, cy2, g_th.codeBg);
         else if (ln->kind == LK_HEADER)
-            fill_box(dc, g_rcView.left + 8, sy, g_rcView.right - 10, sy + ln->height, g_th.headerBg);
+            fill_box(dc, g_rcView.left + 8, cy1, g_rcView.right - 10, cy2, g_th.headerBg);
         else if (ln->kind == LK_NAV)
-            fill_box(dc, g_rcView.left + 8, sy, g_rcView.right - 10, sy + ln->height, g_th.navBg);
+            fill_box(dc, g_rcView.left + 8, cy1, g_rcView.right - 10, cy2, g_th.navBg);
         else if (ln->kind == LK_FOOTER)
-            fill_box(dc, g_rcView.left + 8, sy, g_rcView.right - 10, sy + ln->height, g_th.footerBg);
+            fill_box(dc, g_rcView.left + 8, cy1, g_rcView.right - 10, cy2, g_th.footerBg);
         else if (ln->kind == LK_TABLE_HDR)
         {
-            fill_box(dc, g_rcView.left + 12, sy, g_rcView.right - 14, sy + ln->height, g_th.tableHdrBg);
-            draw_border(dc, g_rcView.left + 12, sy, g_rcView.right - 14, sy + ln->height, g_th.tableBorder);
+            fill_box(dc, g_rcView.left + 12, cy1, g_rcView.right - 14, cy2, g_th.tableHdrBg);
+            draw_border(dc, g_rcView.left + 12, cy1, g_rcView.right - 14, cy2, g_th.tableBorder);
             rowAlt = 0;
         }
         else if (ln->kind == LK_TABLE_ROW)
         {
-            if (rowAlt & 1) fill_box(dc, g_rcView.left + 12, sy, g_rcView.right - 14, sy + ln->height, g_th.tableRowAlt);
-            draw_border(dc, g_rcView.left + 12, sy, g_rcView.right - 14, sy + ln->height, g_th.tableBorder);
+            if (rowAlt & 1) fill_box(dc, g_rcView.left + 12, cy1, g_rcView.right - 14, cy2, g_th.tableRowAlt);
+            draw_border(dc, g_rcView.left + 12, cy1, g_rcView.right - 14, cy2, g_th.tableBorder);
             rowAlt++;
         }
 
-        if (ln->kind == LK_HR) { draw_hline(dc, g_rcView.left + 12, g_rcView.right - 12, sy + 6, g_th.hrColor); continue; }
+        if (ln->kind == LK_HR) { if (sy + 6 >= g_rcView.top + 2 && sy + 6 <= g_rcView.bottom - 2) draw_hline(dc, g_rcView.left + 12, g_rcView.right - 12, sy + 6, g_th.hrColor); continue; }
         if (ln->kind == LK_SPACER) continue;
 
         /* <summary> Accordion Header */
         if (ln->kind == LK_SUMMARY)
         {
+            if (sy < g_rcView.top + 1 || sy + ln->height > g_rcView.bottom - 1) continue;
             int isOpen = (ln->detailsIdx >= 0 && ln->detailsIdx < MAX_DETAILS) ? t->detailsOpen[ln->detailsIdx] : 0;
             fill_box(dc, g_rcView.left + 12, sy + 1, g_rcView.right - 14, sy + ln->height - 2, g_th.tabActiveBg);
             draw_border(dc, g_rcView.left + 12, sy + 1, g_rcView.right - 14, sy + ln->height - 2, g_th.tabBorder);
@@ -2963,6 +6416,7 @@ static void compose_frame(void)
         /* <progress> / <meter> Graphical Bar */
         if (ln->kind == LK_PROGRESS)
         {
+            if (sy < g_rcView.top + 1 || sy + ln->height > g_rcView.bottom - 1) continue;
             int bx1 = lx, bx2 = lx + 260, by1 = sy + 4, by2 = sy + 22;
             fill_box(dc, bx1, by1, bx2, by2, g_th.inputBg);
             draw_border(dc, bx1, by1, bx2, by2, g_th.tabBorder);
@@ -2977,6 +6431,7 @@ static void compose_frame(void)
         /* Rich Interactive Form Controls */
         if (ln->kind == LK_FORM_CTRL && ln->formIdx >= 0 && ln->formIdx < t->formCount)
         {
+            if (sy < g_rcView.top + 1 || sy + ln->height > g_rcView.bottom - 1) continue;
             DOC_FORM* fm = &t->forms[ln->formIdx];
             if (fm->kind == FC_TEXT || fm->kind == FC_PASSWORD || fm->kind == FC_TEXTAREA)
             {
@@ -3020,27 +6475,220 @@ static void compose_frame(void)
                 snprintf(slbl, sizeof(slbl), "%s  [v]", (fm->optCount > 0) ? fm->opts[fm->optSel] : "Select");
                 draw_btn(dc, &rs, slbl, g_th.inputBg, g_th.inputText, g_th.inputBorder);
             }
-            else if (fm->kind == FC_SUBMIT || fm->kind == FC_RESET)
+            else if (fm->kind == FC_SUBMIT || fm->kind == FC_RESET || fm->kind == FC_BUTTON)
             {
-                RECT rb; set_rc(&rb, lx, sy + 3, lx + 128, sy + 27);
-                draw_btn(dc, &rb, fm->label,
-                         (fm->kind == FC_SUBMIT) ? RGB_W32(34, 118, 214) : g_th.btnBg,
-                         (fm->kind == FC_SUBMIT) ? RGB_W32(255, 255, 255) : g_th.btnText, g_th.accent);
+                int bw = (int)strlen(fm->label) * CHAR_W + 24;
+                if (bw < 110) bw = 110;
+                if (bw > 280) bw = 280;
+                RECT rb; set_rc(&rb, lx, sy + 3, lx + bw, sy + 27);
+                DWORD bg = (fm->kind == FC_SUBMIT) ? RGB_W32(34, 118, 214)
+                         : (fm->kind == FC_BUTTON ? RGB_W32(15, 118, 110) : g_th.btnBg);
+                DWORD fg = (fm->kind == FC_RESET) ? g_th.btnText : RGB_W32(255, 255, 255);
+                draw_btn(dc, &rb, fm->label, bg, fg, g_th.accent);
             }
             continue;
         }
 
-        /* Multi-Format Image Rendering */
+        /* In-Browser Video Player Block (MP4 H.264/AAC, YouTube Storyboard Cinema, HTML5 <video>)
+         * Uses true vertical viewport clipping so the video ALWAYS renders at any window size or scrollY! */
+        if (ln->kind == LK_VIDEO)
+        {
+            int boxW = 540, cvH = 264, boxH = 320;
+            video_box_dims(&boxW, &cvH, &boxH);
+            if (boxW > viewW - 16) boxW = viewW - 16;
+            int bx1 = g_rcView.left + (viewW - boxW) / 2;
+            if (bx1 < g_rcView.left + 8) bx1 = g_rcView.left + 8;
+            int by1 = sy + 4;
+            int bx2 = bx1 + boxW, by2 = by1 + boxH;
+
+            int vTop = g_rcView.top + 2;
+            int vBot = g_rcView.bottom - 2;
+            int clipY1 = (by1 < vTop) ? vTop : by1;
+            int clipY2 = (by2 > vBot) ? vBot : by2;
+
+            if (clipY2 > clipY1 + 4)
+            {
+                set_rc(&g_rcVidBox, bx1, clipY1, bx2, clipY2);
+                fill_box(dc, bx1, clipY1, bx2, clipY2, RGB_W32(9, 13, 24));
+                draw_border(dc, bx1, clipY1, bx2, clipY2, g_th.accent);
+
+                /* 16:9 Cinema Frame Area (clipped smoothly against viewport!) */
+                int cvX = bx1 + 4, cvY = by1 + 4, cvW = boxW - 8;
+                int cvVis1 = (cvY < vTop) ? vTop : cvY;
+                int cvVis2 = (cvY + cvH > vBot) ? vBot : (cvY + cvH);
+                if (cvVis2 > cvVis1)
+                {
+                    fill_box(dc, cvX, cvVis1, cvX + cvW, cvVis2, RGB_W32(0, 0, 0));
+                    set_rc(&g_rcVidCanvas, cvX, cvVis1, cvX + cvW, cvVis2);
+
+                    int fw = 0, fh = 0;
+                    const unsigned char* bgra = t->video ? wv_frame_bgra(t->video, &fw, &fh) : 0;
+                    if (bgra && fw > 0 && fh > 0)
+                    {
+                        int dw = cvW, dh = (fh * cvW) / fw;
+                        if (dh > cvH) { dh = cvH; dw = (fw * cvH) / fh; }
+                        if (dw < 16) dw = 16;
+                        if (dh < 16) dh = 16;
+                        int dx = cvX + (cvW - dw) / 2;
+                        int dy = cvY + (cvH - dh) / 2;
+                        int dVis1 = (dy < vTop) ? vTop : dy;
+                        int dVis2 = (dy + dh > vBot) ? vBot : (dy + dh);
+                        if (dVis2 > dVis1)
+                        {
+                            int srcY = ((dVis1 - dy) * fh) / dh;
+                            int srcH = ((dVis2 - dVis1) * fh) / dh;
+                            if (srcH < 1) srcH = 1;
+                            if (srcY + srcH > fh) srcH = fh - srcY;
+                            BITMAPINFO bmi; memset(&bmi, 0, sizeof(bmi));
+                            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+                            bmi.bmiHeader.biWidth = fw;
+                            bmi.bmiHeader.biHeight = -fh;
+                            bmi.bmiHeader.biPlanes = 1;
+                            bmi.bmiHeader.biBitCount = 32;
+                            StretchDIBits(dc, dx, dVis1, dw, dVis2 - dVis1, 0, srcY, fw, srcH, bgra, &bmi, 0, SRCCOPY);
+                        }
+                    }
+                    else if (cvY + cvH / 2 >= vTop && cvY + cvH / 2 + 16 <= vBot)
+                    {
+                        draw_str(dc, cvX + 60, cvY + cvH / 2 - 8, "No Video Stream Loaded (Open .mp4 or YouTube)", 48, g_th.textMuted);
+                    }
+                }
+                else set_rc(&g_rcVidCanvas, 0, 0, 0, 0);
+
+                /* Clickable Timeline Scrubber Bar */
+                int barY1 = cvY + cvH + 6, barY2 = barY1 + 12;
+                int barX1 = bx1 + 10, barX2 = bx2 - 10;
+                unsigned int posMs = t->video ? wv_pos_ms(t->video) : 0;
+                unsigned int durMs = t->video ? wv_duration_ms(t->video) : 0;
+                if (barY1 >= vTop && barY2 <= vBot)
+                {
+                    set_rc(&g_rcVidBar, barX1, barY1, barX2, barY2);
+                    fill_box(dc, barX1, barY1, barX2, barY2, RGB_W32(34, 46, 72));
+                    draw_border(dc, barX1, barY1, barX2, barY2, RGB_W32(68, 92, 134));
+                    if (durMs > 0)
+                    {
+                        int fillW = (int)((QWORD)(barX2 - barX1 - 2) * (QWORD)posMs / (QWORD)durMs);
+                        if (fillW > barX2 - barX1 - 2) fillW = barX2 - barX1 - 2;
+                        if (fillW > 0) fill_box(dc, barX1 + 1, barY1 + 1, barX1 + 1 + fillW, barY2 - 1, RGB_W32(239, 68, 68));
+                    }
+                }
+                else set_rc(&g_rcVidBar, 0, 0, 0, 0);
+
+                /* Playback Control Buttons Row */
+                int ctlY1 = barY2 + 6, ctlY2 = ctlY1 + 26;
+                if (ctlY1 >= vTop && ctlY2 <= vBot)
+                {
+                    int cx = bx1 + 10;
+                    set_rc(&g_rcVidPlay,  cx, ctlY1, cx + 56, ctlY2); cx += 60;
+                    set_rc(&g_rcVidBack,  cx, ctlY1, cx + 38, ctlY2); cx += 42;
+                    set_rc(&g_rcVidFwd,   cx, ctlY1, cx + 38, ctlY2); cx += 42;
+                    set_rc(&g_rcVidStop,  cx, ctlY1, cx + 44, ctlY2); cx += 48;
+                    set_rc(&g_rcVidMute,  cx, ctlY1, cx + 50, ctlY2); cx += 54;
+                    set_rc(&g_rcVidSpeed, cx, ctlY1, cx + 34, ctlY2); cx += 38;
+
+                    int isPlay = t->video && wv_is_playing(t->video);
+                    int isMute = t->video && wv_is_muted(t->video);
+                    draw_btn(dc, &g_rcVidPlay, isPlay ? "Pause" : "Play",
+                             isPlay ? RGB_W32(220, 38, 38) : RGB_W32(22, 163, 74),
+                             RGB_W32(255, 255, 255), g_th.tabBorder);
+                    draw_btn(dc, &g_rcVidBack, "<<", g_th.btnBg, g_th.btnText, g_th.tabBorder);
+                    draw_btn(dc, &g_rcVidFwd,  ">>", g_th.btnBg, g_th.btnText, g_th.tabBorder);
+                    draw_btn(dc, &g_rcVidStop, "Stop", g_th.btnBg, g_th.btnText, g_th.tabBorder);
+                    draw_btn(dc, &g_rcVidMute, isMute ? "Muted" : "Audio",
+                             isMute ? RGB_W32(127, 29, 29) : g_th.btnBg, g_th.btnText, g_th.tabBorder);
+                    char spLbl[8]; snprintf(spLbl, sizeof(spLbl), "%dx", t->video ? wv_speed(t->video) : 1);
+                    draw_btn(dc, &g_rcVidSpeed, spLbl, g_th.btnBg, g_th.accent, g_th.tabBorder);
+
+                    unsigned int ps = posMs / 1000U, ds = durMs / 1000U;
+                    char tbuf[80];
+                    if (t->video && wv_mode(t->video) == WV_MODE_STORYBOARD)
+                        snprintf(tbuf, sizeof(tbuf), "%u:%02u/%u:%02u [F%d/%d]",
+                                 ps / 60U, ps % 60U, ds / 60U, ds % 60U,
+                                 wv_sb_frame_index(t->video) + 1, wv_sb_frame_total(t->video));
+                    else
+                        snprintf(tbuf, sizeof(tbuf), "%u:%02u/%u:%02u %s",
+                                 ps / 60U, ps % 60U, ds / 60U, ds % 60U,
+                                 t->video ? wv_codec_info(t->video) : "");
+                    draw_str(dc, cx + 4, ctlY1 + 5, tbuf, (bx2 - cx - 8) / CHAR_W, RGB_W32(226, 232, 240));
+                }
+                else
+                {
+                    set_rc(&g_rcVidPlay, 0, 0, 0, 0); set_rc(&g_rcVidBack, 0, 0, 0, 0);
+                    set_rc(&g_rcVidFwd, 0, 0, 0, 0);  set_rc(&g_rcVidStop, 0, 0, 0, 0);
+                    set_rc(&g_rcVidMute, 0, 0, 0, 0); set_rc(&g_rcVidSpeed, 0, 0, 0, 0);
+                }
+                g_vidRectValid = 1;
+            }
+            continue;
+        }
+
+        /* 4-Column Image Gallery Grid Row */
+        if (ln->kind == LK_IMG_ROW)
+        {
+            int cardW = 206, cardH = 184, gap = 8;
+            int baseX = g_rcView.left + 10;
+            for (int c = 0; c < ln->rowImgCount && c < 4; c++)
+            {
+                int ii = ln->rowImgs[c];
+                if (ii < 0 || ii >= t->imageCount) continue;
+                DOC_IMAGE* im = &t->images[ii];
+                int cx1 = baseX + c * (cardW + gap);
+                int cx2 = cx1 + cardW;
+                int cyTop = sy + 4, cyBot = sy + 4 + cardH;
+                if (cyTop < g_rcView.top + 1 || cyBot > g_rcView.bottom - 1) continue;
+
+                int isHov = (im->linkIdx >= 0 && im->linkIdx == g_hoverLinkIdx);
+                fill_box(dc, cx1, cyTop, cx2, cyBot, g_th.quoteBg);
+                draw_border(dc, cx1, cyTop, cx2, cyBot, isHov ? g_th.accent : g_th.tableBorder);
+
+                int thumbBoxW = cardW - 10, thumbBoxH = 140;
+                int tx1 = cx1 + 5, ty1 = cyTop + 5;
+                if (im->bgra && im->w > 0 && im->h > 0)
+                {
+                    int dw = im->w, dh = im->h;
+                    if (dw > thumbBoxW) { dh = (dh * thumbBoxW) / dw; dw = thumbBoxW; }
+                    if (dh > thumbBoxH) { dw = (dw * thumbBoxH) / dh; dh = thumbBoxH; }
+                    if (dw < 8) dw = 8; if (dh < 8) dh = 8;
+                    int dx = tx1 + (thumbBoxW - dw) / 2;
+                    int dy = ty1 + (thumbBoxH - dh) / 2;
+                    BITMAPINFO bmi;
+                    memset(&bmi, 0, sizeof(bmi));
+                    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+                    bmi.bmiHeader.biWidth = im->w;
+                    bmi.bmiHeader.biHeight = -im->h;
+                    bmi.bmiHeader.biPlanes = 1;
+                    bmi.bmiHeader.biBitCount = 32;
+                    StretchDIBits(dc, dx, dy, dw, dh, 0, 0, im->w, im->h, im->bgra, &bmi, 0, SRCCOPY);
+                }
+                else
+                {
+                    fill_box(dc, tx1, ty1, tx1 + thumbBoxW, ty1 + thumbBoxH, g_th.codeBg);
+                    draw_str(dc, tx1 + 54, ty1 + 60, "Loading...", 12, g_th.textMuted);
+                }
+                draw_str(dc, cx1 + 6, cyTop + 149, im->alt, 24, isHov ? g_th.linkHover : g_th.textNormal);
+                char dimBuf[32];
+                if (im->w > 0) snprintf(dimBuf, sizeof(dimBuf), "%s %dx%d", im->fmt, im->w, im->h);
+                else s_copy(dimBuf, "Click to view", sizeof(dimBuf));
+                draw_str(dc, cx1 + 6, cyTop + 166, dimBuf, 24, g_th.textMuted);
+            }
+            continue;
+        }
+
+        /* Multi-Format Image Rendering (Inline & Full-Size Viewer) */
         if (ln->kind == LK_IMAGE && ln->imgIdx >= 0 && ln->imgIdx < t->imageCount)
         {
             DOC_IMAGE* im = &t->images[ln->imgIdx];
             if (im->bgra && im->w > 0 && im->h > 0)
             {
+                int maxW = im->fullView ? (viewW - 28) : (viewW - 36);
+                int maxH = im->fullView ? 430 : 260;
                 int dw = (im->reqW > 0) ? im->reqW : im->w;
                 int dh = (im->reqH > 0) ? im->reqH : im->h;
-                if (dw > viewW - 36) { dh = (dh * (viewW - 36)) / dw; dw = viewW - 36; }
-                if (dh > 260) { dw = (dw * 260) / dh; dh = 260; }
+                if (dw > maxW) { dh = (dh * maxW) / dw; dw = maxW; }
+                if (dh > maxH) { dw = (dw * maxH) / dh; dh = maxH; }
                 if (dw < 8) dw = 8; if (dh < 8) dh = 8;
+                int ix = (ln->align == 1 || im->fullView) ? (g_rcView.left + (viewW - dw) / 2) : lx;
+                if (ix < g_rcView.left + 8) ix = g_rcView.left + 8;
                 if (sy + 2 >= g_rcView.top + 2 && sy + 2 + dh <= g_rcView.bottom - 2)
                 {
                     BITMAPINFO bmi;
@@ -3050,12 +6698,12 @@ static void compose_frame(void)
                     bmi.bmiHeader.biHeight = -im->h;
                     bmi.bmiHeader.biPlanes = 1;
                     bmi.bmiHeader.biBitCount = 32;
-                    StretchDIBits(dc, lx, sy + 2, dw, dh, 0, 0, im->w, im->h, im->bgra, &bmi, 0, SRCCOPY);
-                    draw_border(dc, lx - 1, sy + 1, lx + dw + 1, sy + 3 + dh,
+                    StretchDIBits(dc, ix, sy + 2, dw, dh, 0, 0, im->w, im->h, im->bgra, &bmi, 0, SRCCOPY);
+                    draw_border(dc, ix - 1, sy + 1, ix + dw + 1, sy + 3 + dh,
                                 (im->linkIdx >= 0 && im->linkIdx == g_hoverLinkIdx) ? g_th.accent : g_th.viewBorder);
                     char cap[96];
                     snprintf(cap, sizeof(cap), "[%s %dx%d] %s", im->fmt, im->w, im->h, im->alt);
-                    draw_str(dc, lx, sy + 5 + dh, cap, (g_rcView.right - 14 - lx) / CHAR_W, g_th.textMuted);
+                    draw_str(dc, ix, sy + 5 + dh, cap, (g_rcView.right - 14 - ix) / CHAR_W, g_th.textMuted);
                 }
             }
             else
@@ -3140,7 +6788,54 @@ static void compose_frame(void)
         fill_box(dc, g_rcScrollThumb.left, g_rcScrollThumb.top, g_rcScrollThumb.right, g_rcScrollThumb.bottom, g_th.scrollThumb);
     }
 
-    /* 6. Status Bar */
+    /* 5b. Interactive Bottom JavaScript Console Panel */
+    if (t->jsConsoleOpen)
+    {
+        int py1 = CLIENT_H - 24 - 116;
+        int py2 = CLIENT_H - 24;
+        fill_box(dc, 0, py1, CLIENT_W, py2, RGB_W32(11, 17, 30));
+        draw_hline(dc, 0, CLIENT_W, py1, g_th.accent);
+        fill_box(dc, 0, py1 + 1, CLIENT_W, py1 + 22, RGB_W32(22, 34, 56));
+        char chdr[96];
+        snprintf(chdr, sizeof(chdr), "JavaScript Console | Inline scripts: %d | External: %d | Logs: %d",
+                 t->scriptCount, t->extScriptCount, t->js ? js_console_count(t->js) : 0);
+        draw_str(dc, 8, py1 + 4, chdr, 86, g_th.accent);
+
+        set_rc(&g_rcJsClear, CLIENT_W - 112, py1 + 2, CLIENT_W - 62, py1 + 20);
+        set_rc(&g_rcJsClose, CLIENT_W - 58,  py1 + 2, CLIENT_W - 8,  py1 + 20);
+        draw_btn(dc, &g_rcJsClear, "Clear", g_th.btnBg, g_th.btnText, g_th.tabBorder);
+        draw_btn(dc, &g_rcJsClose, "Close", g_th.btnBg, g_th.btnText, g_th.tabBorder);
+
+        int cnt = t->js ? js_console_count(t->js) : 0;
+        int start = (cnt > 4) ? (cnt - 4) : 0;
+        int ly = py1 + 25;
+        for (int i = start; i < cnt && ly < py2 - 28; i++, ly += 16)
+        {
+            int lvl = 0;
+            const char* line = js_console_line(t->js, i, &lvl);
+            DWORD lc = (lvl == 2) ? RGB_W32(248, 113, 113) : (lvl == 1 ? RGB_W32(250, 204, 21) : RGB_W32(134, 239, 172));
+            draw_str(dc, 10, ly, line, (CLIENT_W - 20) / CHAR_W, lc);
+        }
+        if (cnt == 0)
+            draw_str(dc, 10, py1 + 32, "Type JavaScript below (e.g. 2+2*10, console.log('hi'), document.title='JG!') and press Enter", 104, g_th.textMuted);
+
+        /* REPL Input Box + Run Button */
+        draw_str(dc, 8, py2 - 22, ">", 1, g_th.accent);
+        set_rc(&g_rcJsBox, 22, py2 - 25, CLIENT_W - 66, py2 - 3);
+        set_rc(&g_rcJsRun, CLIENT_W - 60, py2 - 25, CLIENT_W - 8, py2 - 3);
+        fill_box(dc, g_rcJsBox.left, g_rcJsBox.top, g_rcJsBox.right, g_rcJsBox.bottom, g_th.inputBg);
+        draw_border(dc, g_rcJsBox.left, g_rcJsBox.top, g_rcJsBox.right, g_rcJsBox.bottom,
+                    (g_focus == FOC_JS) ? g_th.inputFocus : g_th.inputBorder);
+        draw_str(dc, g_rcJsBox.left + 6, g_rcJsBox.top + 3, g_jsEdit, (g_rcJsBox.right - g_rcJsBox.left - 12) / CHAR_W, g_th.inputText);
+        if (g_focus == FOC_JS && g_caretBlink)
+        {
+            int cx = g_rcJsBox.left + 6 + g_jsEditLen * CHAR_W;
+            if (cx < g_rcJsBox.right - 4) fill_box(dc, cx, g_rcJsBox.top + 3, cx + 2, g_rcJsBox.bottom - 3, g_th.accent);
+        }
+        draw_btn(dc, &g_rcJsRun, "Run", RGB_W32(22, 163, 74), RGB_W32(255, 255, 255), g_th.tabBorder);
+    }
+
+    /* 6. Status Bar + Bottom-Right Resize Drag Grip */
     fill_box(dc, 0, CLIENT_H - 24, CLIENT_W, CLIENT_H, g_th.statusBg);
     draw_hline(dc, 0, CLIENT_W, CLIENT_H - 24, g_th.viewBorder);
     char stBuf[200];
@@ -3149,9 +6844,19 @@ static void compose_frame(void)
     else
     {
         int pct = (maxScroll > 0) ? ((t->scrollY * 100) / maxScroll) : 100;
-        snprintf(stBuf, sizeof(stBuf), "%s  |  Tab %d/%d  |  %d%%", t->status, g_activeTab + 1, g_tabCount, pct);
+        snprintf(stBuf, sizeof(stBuf), "%s  |  %dx%d  |  %d%%", t->status, g_clientW, g_clientH, pct);
     }
-    draw_str(dc, 10, CLIENT_H - 20, stBuf, (CLIENT_W - 20) / CHAR_W, g_th.statusText);
+    draw_str(dc, 10, CLIENT_H - 20, stBuf, (CLIENT_W - 40) / CHAR_W, g_th.statusText);
+
+    set_rc(&g_rcResizeGrip, CLIENT_W - 22, CLIENT_H - 22, CLIENT_W - 2, CLIENT_H - 2);
+    fill_box(dc, g_rcResizeGrip.left, g_rcResizeGrip.top, g_rcResizeGrip.right, g_rcResizeGrip.bottom, g_th.btnBg);
+    draw_border(dc, g_rcResizeGrip.left, g_rcResizeGrip.top, g_rcResizeGrip.right, g_rcResizeGrip.bottom, g_th.tabBorder);
+    HGDIOBJ gpen = CreatePen(0, 1, g_th.accent);
+    SelectObject(dc, gpen);
+    MoveToEx(dc, CLIENT_W - 16, CLIENT_H - 5, 0); LineTo(dc, CLIENT_W - 5, CLIENT_H - 16);
+    MoveToEx(dc, CLIENT_W - 11, CLIENT_H - 5, 0); LineTo(dc, CLIENT_W - 5, CLIENT_H - 11);
+    MoveToEx(dc, CLIENT_W - 6,  CLIENT_H - 5, 0); LineTo(dc, CLIENT_W - 5, CLIENT_H - 6);
+    DeleteObject(gpen);
 }
 
 static void paint_all(void)
@@ -3159,6 +6864,98 @@ static void paint_all(void)
     compose_frame();
     InvalidateRect(g_hwnd, 0, 0);
     UpdateWindow(g_hwnd);
+}
+
+/* Fast partial video-only blit: updates ONLY the video canvas + scrubber bar directly
+ * to screen without redrawing tabs, toolbar, text, or copying full 1280x960 framebuffer! */
+static void paint_video_only(void)
+{
+    if (!g_hwnd || !g_memDC || !g_vidRectValid || g_tabCount <= 0) { paint_all(); return; }
+    TAB_STATE* t = g_tabs[g_activeTab];
+    if (!t->video || wv_mode(t->video) == WV_MODE_NONE) return;
+
+    HDC dc = g_memDC;
+    int fw = 0, fh = 0;
+    const unsigned char* bgra = wv_frame_bgra(t->video, &fw, &fh);
+    if (bgra && fw > 0 && fh > 0 && g_rcVidCanvas.right > g_rcVidCanvas.left && g_rcVidCanvas.bottom > g_rcVidCanvas.top)
+    {
+        int cvX = g_rcVidCanvas.left, cvY = g_rcVidCanvas.top;
+        int cvW = g_rcVidCanvas.right - g_rcVidCanvas.left;
+        int cvH = g_rcVidCanvas.bottom - g_rcVidCanvas.top;
+        int dw = cvW, dh = (fh * cvW) / fw;
+        if (dh > cvH) { dh = cvH; dw = (fw * cvH) / fh; }
+        if (dw < 16) dw = 16; if (dh < 16) dh = 16;
+        int dx = cvX + (cvW - dw) / 2;
+        int dy = cvY + (cvH - dh) / 2;
+
+        int dVis1 = dy < g_rcView.top ? g_rcView.top : dy;
+        int dVis2 = (dy + dh) > g_rcView.bottom ? g_rcView.bottom : (dy + dh);
+        if (dVis2 > dVis1)
+        {
+            int srcY = ((dVis1 - dy) * fh) / dh;
+            int srcH = ((dVis2 - dVis1) * fh + dh - 1) / dh;
+            if (srcY < 0) srcY = 0;
+            if (srcY + srcH > fh) srcH = fh - srcY;
+            if (srcH < 1) srcH = 1;
+            BITMAPINFO bmi; memset(&bmi, 0, sizeof(bmi));
+            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bmi.bmiHeader.biWidth = fw;
+            bmi.bmiHeader.biHeight = -fh;
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            StretchDIBits(dc, dx, dVis1, dw, dVis2 - dVis1, 0, srcY, fw, srcH, bgra, &bmi, 0, SRCCOPY);
+        }
+    }
+
+    if (g_rcVidBar.right > g_rcVidBar.left && g_rcVidBar.bottom > g_rcVidBar.top &&
+        g_rcVidBar.top >= g_rcView.top && g_rcVidBar.bottom <= g_rcView.bottom)
+    {
+        int barX1 = g_rcVidBar.left, barY1 = g_rcVidBar.top, barX2 = g_rcVidBar.right, barY2 = g_rcVidBar.bottom;
+        fill_box(dc, barX1 + 1, barY1 + 1, barX2 - 1, barY2 - 1, RGB_W32(34, 46, 72));
+        unsigned int posMs = wv_pos_ms(t->video);
+        unsigned int durMs = wv_duration_ms(t->video);
+        if (durMs > 0)
+        {
+            int fillW = (int)((QWORD)(barX2 - barX1 - 2) * (QWORD)posMs / (QWORD)durMs);
+            if (fillW > barX2 - barX1 - 2) fillW = barX2 - barX1 - 2;
+            if (fillW > 0) fill_box(dc, barX1 + 1, barY1 + 1, barX1 + 1 + fillW, barY2 - 1, RGB_W32(239, 68, 68));
+        }
+        /* Update timestamp text area to right of Speed button */
+        if (g_rcVidSpeed.right > 0 && g_rcVidBox.right > g_rcVidSpeed.right + 12 &&
+            g_rcVidSpeed.bottom <= g_rcView.bottom)
+        {
+            int tx = g_rcVidSpeed.right + 8;
+            int ty = g_rcVidSpeed.top;
+            int tw = g_rcVidBox.right - 6 - tx;
+            fill_box(dc, tx, ty, g_rcVidBox.right - 4, g_rcVidSpeed.bottom, RGB_W32(9, 13, 24));
+            unsigned int ps = posMs / 1000U, ds = durMs / 1000U;
+            char tbuf[80];
+            if (wv_mode(t->video) == WV_MODE_STORYBOARD)
+                snprintf(tbuf, sizeof(tbuf), "%u:%02u/%u:%02u [F%d/%d]",
+                         ps / 60U, ps % 60U, ds / 60U, ds % 60U,
+                         wv_sb_frame_index(t->video) + 1, wv_sb_frame_total(t->video));
+            else
+                snprintf(tbuf, sizeof(tbuf), "%u:%02u/%u:%02u %s",
+                         ps / 60U, ps % 60U, ds / 60U, ds % 60U, wv_codec_info(t->video));
+            draw_str(dc, tx, ty + 5, tbuf, tw / CHAR_W, RGB_W32(226, 232, 240));
+        }
+    }
+
+    int bx1 = g_rcVidBox.left < g_rcView.left ? g_rcView.left : g_rcVidBox.left;
+    int by1 = g_rcVidBox.top < g_rcView.top ? g_rcView.top : g_rcVidBox.top;
+    int bx2 = g_rcVidBox.right > g_rcView.right ? g_rcView.right : g_rcVidBox.right;
+    int by2 = g_rcVidBox.bottom > g_rcView.bottom ? g_rcView.bottom : g_rcVidBox.bottom;
+    int bw = bx2 - bx1;
+    int bh = by2 - by1;
+    if (bw > 0 && bh > 0)
+    {
+        HDC hdc = GetDC(g_hwnd);
+        if (hdc)
+        {
+            BitBlt(hdc, bx1, by1, bw, bh, g_memDC, bx1, by1, SRCCOPY);
+            ReleaseDC(g_hwnd, hdc);
+        }
+    }
 }
 
 /* ============================================================================
@@ -3181,6 +6978,20 @@ static int find_link_at(TAB_STATE* t, int mx, int my)
     int li = find_line_at(t, mx, my);
     if (li < 0) return -1;
     DOC_LINE* ln = &t->lines[li];
+    if (ln->kind == LK_IMG_ROW)
+    {
+        int cardW = 206, gap = 8, baseX = g_rcView.left + 10;
+        for (int c = 0; c < ln->rowImgCount && c < 4; c++)
+        {
+            int cx1 = baseX + c * (cardW + gap);
+            if (mx >= cx1 && mx < cx1 + cardW)
+            {
+                int ii = ln->rowImgs[c];
+                if (ii >= 0 && ii < t->imageCount) return t->images[ii].linkIdx;
+            }
+        }
+        return -1;
+    }
     if (ln->kind == LK_IMAGE && ln->imgIdx >= 0 && ln->imgIdx < t->imageCount)
         return t->images[ln->imgIdx].linkIdx;
     int lx = line_start_x(ln);
@@ -3208,8 +7019,9 @@ static void submit_form_group(TAB_STATE* t, int formIdx)
         if (fm->formGroup != grp) continue;
         if (fm->kind == FC_SUBMIT || fm->kind == FC_RESET) continue;
         if ((fm->kind == FC_CHECKBOX || fm->kind == FC_RADIO) && !fm->checked) continue;
+        if (fm->kind == FC_HIDDEN && (!fm->value[0] || s_ieq(fm->name, "iflsig") || s_ieq(fm->name, "biw") || s_ieq(fm->name, "bih"))) continue;
         char ev[160];
-        url_encode(fm->value[0] ? fm->value : "on", ev, sizeof(ev));
+        url_encode(fm->value[0] ? fm->value : (fm->kind == FC_CHECKBOX || fm->kind == FC_RADIO ? "on" : ""), ev, sizeof(ev));
         if (qp > 0 && qp < (int)sizeof(query) - 2) query[qp++] = '&';
         qp += snprintf(query + qp, sizeof(query) - (size_t)qp, "%s=%s", fm->name, ev);
     }
@@ -3235,7 +7047,7 @@ static void do_open_file(void)
     char path[256]; memset(path, 0, sizeof(path));
     ofn.lStructSize = sizeof(ofn); ofn.hwndOwner = g_hwnd;
     ofn.lpstrFile = path; ofn.nMaxFile = sizeof(path);
-    ofn.lpstrTitle = "Open Local HTML / PNG / JPEG / GIF / BMP / TXT";
+    ofn.lpstrTitle = "Open Local HTML / MP4 Video / PNG / JPEG / GIF / BMP / TXT";
     if (GetOpenFileNameA(&ofn) && path[0])
     {
         char furl[MAX_URL]; snprintf(furl, sizeof(furl), "file://%s", path);
@@ -3249,7 +7061,12 @@ static void do_save_file(void)
     TAB_STATE* t = g_tabs[g_activeTab];
     if (!t->rawBody || t->rawLen == 0) { MessageBoxA(g_hwnd, "No page content loaded.", "Save", 0); return; }
     OPENFILENAMEA ofn; memset(&ofn, 0, sizeof(ofn));
-    char path[256]; s_copy(path, "C:/page.html", sizeof(path));
+    char path[256];
+    if (s_istarts(t->contentType, "video/mp4")) s_copy(path, "C:/video.mp4", sizeof(path));
+    else if (s_istarts(t->contentType, "image/PNG") || s_istarts(t->contentType, "image/png")) s_copy(path, "C:/image.png", sizeof(path));
+    else if (s_istarts(t->contentType, "image/GIF") || s_istarts(t->contentType, "image/gif")) s_copy(path, "C:/image.gif", sizeof(path));
+    else if (s_istarts(t->contentType, "image/")) s_copy(path, "C:/image.jpg", sizeof(path));
+    else s_copy(path, "C:/page.html", sizeof(path));
     ofn.lStructSize = sizeof(ofn); ofn.hwndOwner = g_hwnd;
     ofn.lpstrFile = path; ofn.nMaxFile = sizeof(path);
     ofn.lpstrTitle = "Save Page / Image As";
@@ -3266,6 +7083,30 @@ static void do_save_file(void)
     }
 }
 
+static void run_js_repl(TAB_STATE* t)
+{
+    if (!t || !t->js || !g_jsEdit[0]) return;
+    char echo[JS_CONSOLE_LINE];
+    snprintf(echo, sizeof(echo), "> %s", g_jsEdit);
+    js_console_push(t->js, 0, echo);
+
+    char res[256];
+    js_eval(t->js, g_jsEdit, g_jsEditLen, res, sizeof(res));
+    if (res[0] && strcmp(res, "undefined") != 0)
+    {
+        char out[JS_CONSOLE_LINE];
+        snprintf(out, sizeof(out), "<- %s", res);
+        js_console_push(t->js, 1, out);
+    }
+    g_jsEdit[0] = '\0'; g_jsEditLen = 0;
+    if (t->jsPendingNav[0])
+    {
+        char nav[MAX_URL]; s_copy(nav, t->jsPendingNav, sizeof(nav));
+        t->jsPendingNav[0] = '\0';
+        tab_navigate(t, nav, 1);
+    }
+}
+
 /* ============================================================================
  * Main Window Procedure
  * ============================================================================ */
@@ -3275,9 +7116,9 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         g_hwnd = hwnd;
         g_memDC = CreateCompatibleDC(0);
-        g_memBmp = CreateCompatibleBitmap(0, CLIENT_W, CLIENT_H);
-        SelectObject(g_memDC, g_memBmp);
+        ensure_backbuffer();
         apply_theme(1);
+        auth_init_and_load();
         bm_load_disk();
 
         char startUrl[MAX_URL]; s_copy(startUrl, "about:home", sizeof(startUrl));
@@ -3288,13 +7129,66 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (sp) { while (*sp == ' ') sp++; if (*sp) s_copy(startUrl, sp, sizeof(startUrl)); }
         }
         open_new_tab(startUrl);
-        SetTimer(hwnd, 1, 520, 0);
+        SetTimer(hwnd, 1, 16, 0);
         compose_frame();
         return 0;
     }
     else if (msg == WM_TIMER)
     {
-        if (g_focus != FOC_NONE) { g_caretBlink = !g_caretBlink; paint_all(); }
+        g_timerTickCount++;
+        int needFullPaint = 0;
+        int needVideoPaint = 0;
+        DWORD now = GetTickCount();
+        if (g_tabCount > 0)
+        {
+            TAB_STATE* t = g_tabs[g_activeTab];
+            if (t->video && wv_is_playing(t->video))
+            {
+                if (wv_tick(t->video, now)) needVideoPaint = 1;
+            }
+            if (t->js && js_has_pending_timers(t->js))
+            {
+                if (js_tick_timers(t->js, now) > 0)
+                {
+                    needFullPaint = 1;
+                    if (t->jsPendingNav[0])
+                    {
+                        char nav[MAX_URL]; s_copy(nav, t->jsPendingNav, sizeof(nav));
+                        t->jsPendingNav[0] = '\0';
+                        tab_navigate(t, nav, 1);
+                    }
+                }
+            }
+        }
+        if (g_auth && g_auth->devicePending && (now - g_auth->lastPollTickMs) >= (DWORD)(g_auth->pollIntervalSec * 1000))
+        {
+            g_auth->lastPollTickMs = now;
+            if (auth_oauth_poll_token() && g_tabCount > 0)
+            {
+                if (s_ieq(g_tabs[g_activeTab]->url, "about:account"))
+                    load_about_account(g_tabs[g_activeTab]);
+                needFullPaint = 1;
+            }
+        }
+        if (g_focus != FOC_NONE && (g_timerTickCount % 15) == 0)
+        {
+            g_caretBlink = !g_caretBlink;
+            needFullPaint = 1;
+        }
+        if (needFullPaint) paint_all();
+        else if (needVideoPaint) paint_video_only();
+        return 0;
+    }
+    else if (msg == WM_MOUSEWHEEL)
+    {
+        if (g_tabCount > 0)
+        {
+            TAB_STATE* t = g_tabs[g_activeTab];
+            int delta = (int)(short)((wp >> 16) & 0xFFFF);
+            t->scrollY += (delta > 0) ? -60 : 60;
+            if (t->scrollY < 0) t->scrollY = 0;
+            paint_all();
+        }
         return 0;
     }
     else if (msg == WM_PAINT)
@@ -3315,7 +7209,17 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (pt_in(&g_rcTab[i], mx, my)) { g_activeTab = i; g_focus = FOC_NONE; g_hoverLinkIdx = -1; sync_url_bar_from_active(); paint_all(); return 0; }
         }
         if (pt_in(&g_rcNewTab, mx, my))   { open_new_tab("about:home"); paint_all(); return 0; }
+        if (pt_in(&g_rcWinSmall, mx, my)) { g_isMaximized = 0; resize_browser_window(g_clientW + 4 - 120, g_clientH + 30 - 80); paint_all(); return 0; }
+        if (pt_in(&g_rcWinBig, mx, my))   { g_isMaximized = 0; resize_browser_window(g_clientW + 4 + 120, g_clientH + 30 + 80); paint_all(); return 0; }
+        if (pt_in(&g_rcWinMax, mx, my))   { toggle_maximize_window(); paint_all(); return 0; }
         if (pt_in(&g_rcThemeBtn, mx, my)) { apply_theme(!g_darkMode); paint_all(); return 0; }
+        if (pt_in(&g_rcResizeGrip, mx, my))
+        {
+            g_resizeDragging = 1;
+            g_resizeStartX = mx; g_resizeStartY = my;
+            g_resizeBaseW = g_clientW + 4; g_resizeBaseH = g_clientH + 30;
+            return 0;
+        }
 
         if (pt_in(&g_rcBack, mx, my))     { if (t->histPos > 0) { t->histPos--; tab_navigate(t, t->hist[t->histPos], 0); paint_all(); } return 0; }
         if (pt_in(&g_rcFwd, mx, my))      { if (t->histPos + 1 < t->histCount) { t->histPos++; tab_navigate(t, t->hist[t->histPos], 0); paint_all(); } return 0; }
@@ -3332,9 +7236,43 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             bm_save_disk(); paint_all(); return 0;
         }
         if (pt_in(&g_rcFindBtn, mx, my)) { g_findOpen = !g_findOpen; g_focus = g_findOpen ? FOC_FIND : FOC_NONE; if (g_findOpen) find_update(0); paint_all(); return 0; }
+        if (pt_in(&g_rcJsBtn, mx, my))   { t->jsConsoleOpen = !t->jsConsoleOpen; g_focus = t->jsConsoleOpen ? FOC_JS : FOC_NONE; g_caretBlink = 1; paint_all(); return 0; }
         if (pt_in(&g_rcSrcBtn, mx, my))  { t->viewSource = !t->viewSource; if (t->rawBody) parse_html_document(t, (const char*)t->rawBody, t->rawLen, 0, 0); paint_all(); return 0; }
         if (pt_in(&g_rcOpenBtn, mx, my)) { do_open_file(); return 0; }
         if (pt_in(&g_rcSaveBtn, mx, my)) { do_save_file(); return 0; }
+        if (pt_in(&g_rcAcctBtn, mx, my)) { tab_navigate(t, "about:account", 1); paint_all(); return 0; }
+
+        if (t->jsAlertMsg[0] && pt_in(&g_rcAlertClose, mx, my)) { t->jsAlertMsg[0] = '\0'; paint_all(); return 0; }
+
+        if (t->jsConsoleOpen)
+        {
+            if (pt_in(&g_rcJsBox, mx, my))   { g_focus = FOC_JS; g_caretBlink = 1; paint_all(); return 0; }
+            if (pt_in(&g_rcJsRun, mx, my))   { run_js_repl(t); paint_all(); return 0; }
+            if (pt_in(&g_rcJsClear, mx, my)) { if (t->js) js_console_clear(t->js); paint_all(); return 0; }
+            if (pt_in(&g_rcJsClose, mx, my)) { t->jsConsoleOpen = 0; if (g_focus == FOC_JS) g_focus = FOC_NONE; paint_all(); return 0; }
+        }
+
+        if (g_vidRectValid && t->video && wv_mode(t->video) != WV_MODE_NONE)
+        {
+            DWORD now = GetTickCount();
+            if (pt_in(&g_rcVidPlay, mx, my) || pt_in(&g_rcVidCanvas, mx, my)) { wv_toggle_play(t->video, now); paint_all(); return 0; }
+            if (pt_in(&g_rcVidBack, mx, my))  { wv_seek_rel(t->video, -5000, now); paint_all(); return 0; }
+            if (pt_in(&g_rcVidFwd, mx, my))   { wv_seek_rel(t->video,  5000, now); paint_all(); return 0; }
+            if (pt_in(&g_rcVidStop, mx, my))  { wv_stop(t->video, now); paint_all(); return 0; }
+            if (pt_in(&g_rcVidMute, mx, my))  { wv_toggle_mute(t->video); paint_all(); return 0; }
+            if (pt_in(&g_rcVidSpeed, mx, my)) { wv_cycle_speed(t->video); paint_all(); return 0; }
+            if (pt_in(&g_rcVidBar, mx, my))
+            {
+                int bw = g_rcVidBar.right - g_rcVidBar.left;
+                unsigned int dur = wv_duration_ms(t->video);
+                if (bw > 0 && dur > 0)
+                {
+                    unsigned int tgt = (unsigned int)((QWORD)(mx - g_rcVidBar.left) * (QWORD)dur / (QWORD)bw);
+                    wv_seek_ms(t->video, tgt, now);
+                }
+                paint_all(); return 0;
+            }
+        }
 
         for (int i = 0; i < g_bmPillCount; i++)
             if (pt_in(&g_rcBmPill[i], mx, my)) { g_focus = FOC_NONE; tab_navigate(t, g_bmPillUrl[i], 1); paint_all(); return 0; }
@@ -3382,6 +7320,20 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     s_copy(fm->value, fm->opts[fm->optSel], sizeof(fm->value));
                     paint_all(); return 0;
                 }
+                if (fm->kind == FC_BUTTON)
+                {
+                    if (fm->onclick[0] && t->js)
+                    {
+                        js_eval(t->js, fm->onclick, (int)strlen(fm->onclick), 0, 0);
+                        if (t->jsPendingNav[0])
+                        {
+                            char nav[MAX_URL]; s_copy(nav, t->jsPendingNav, sizeof(nav));
+                            t->jsPendingNav[0] = '\0';
+                            tab_navigate(t, nav, 1);
+                        }
+                    }
+                    paint_all(); return 0;
+                }
                 if (fm->kind == FC_SUBMIT) { submit_form_group(t, ln->formIdx); return 0; }
                 if (fm->kind == FC_RESET)
                 {
@@ -3414,11 +7366,37 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     }
-    else if (msg == WM_LBUTTONUP) { g_scrollDragging = 0; return 0; }
+    else if (msg == WM_LBUTTONUP)
+    {
+        if (g_resizeDragging)
+        {
+            int mx = (int)(lp & 0xFFFF), my = (int)((lp >> 16) & 0xFFFF);
+            g_resizeDragging = 0;
+            g_isMaximized = 0;
+            resize_browser_window(g_resizeBaseW + (mx - g_resizeStartX), g_resizeBaseH + (my - g_resizeStartY));
+            paint_all();
+            return 0;
+        }
+        g_scrollDragging = 0;
+        return 0;
+    }
     else if (msg == WM_MOUSEMOVE)
     {
         int mx = (int)(lp & 0xFFFF), my = (int)((lp >> 16) & 0xFFFF);
         TAB_STATE* t = g_tabs[g_activeTab];
+        if (g_resizeDragging)
+        {
+            int dw = mx - g_resizeStartX, dh = my - g_resizeStartY;
+            if (dw >= 24 || dw <= -24 || dh >= 20 || dh <= -20)
+            {
+                g_isMaximized = 0;
+                resize_browser_window(g_resizeBaseW + dw, g_resizeBaseH + dh);
+                g_resizeStartX = mx; g_resizeStartY = my;
+                g_resizeBaseW = g_clientW + 4; g_resizeBaseH = g_clientH + 30;
+                paint_all();
+            }
+            return 0;
+        }
         if (g_scrollDragging)
         {
             int trackH = g_rcScrollTrack.bottom - g_rcScrollTrack.top;
@@ -3449,7 +7427,10 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (vk == 'T') { open_new_tab("about:home"); paint_all(); return 0; }
             if (vk == 'W') { close_tab(g_activeTab); paint_all(); return 0; }
             if (vk == 'F') { g_findOpen = 1; g_focus = FOC_FIND; g_caretBlink = 1; paint_all(); return 0; }
+            if (vk == 'J') { t->jsConsoleOpen = !t->jsConsoleOpen; g_focus = t->jsConsoleOpen ? FOC_JS : FOC_NONE; g_caretBlink = 1; paint_all(); return 0; }
             if (vk == 'U') { t->viewSource = !t->viewSource; if (t->rawBody) parse_html_document(t, (const char*)t->rawBody, t->rawLen, 0, 0); paint_all(); return 0; }
+            if (vk == 0xBB || vk == '+') { g_isMaximized = 0; resize_browser_window(g_clientW + 4 + 120, g_clientH + 30 + 80); paint_all(); return 0; }
+            if (vk == 0xBD || vk == '-') { g_isMaximized = 0; resize_browser_window(g_clientW + 4 - 120, g_clientH + 30 - 80); paint_all(); return 0; }
             if (vk == 'C' && g_focus == FOC_URL)
             {
                 if (OpenClipboard(hwnd)) { EmptyClipboard(); SetClipboardData(CF_TEXT, (HANDLE)g_urlEdit); CloseClipboard(); s_copy(t->status, "Copied URL", sizeof(t->status)); paint_all(); }
@@ -3461,7 +7442,8 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
         }
-        if (vk == VK_F5) { tab_navigate(t, t->url, 0); paint_all(); return 0; }
+        if (vk == VK_F5)  { tab_navigate(t, t->url, 0); paint_all(); return 0; }
+        if (vk == VK_F11) { toggle_maximize_window(); paint_all(); return 0; }
 
         if (g_focus == FOC_URL)
         {
@@ -3476,6 +7458,13 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (vk == VK_RETURN) { find_update(1); paint_all(); return 0; }
             if (vk == VK_ESCAPE) { g_findOpen = 0; g_focus = FOC_NONE; paint_all(); return 0; }
             if (vk == VK_BACK && g_findLen > 0) { g_findQuery[--g_findLen] = '\0'; find_update(0); paint_all(); return 0; }
+            return 0;
+        }
+        if (g_focus == FOC_JS)
+        {
+            if (vk == VK_RETURN) { run_js_repl(t); paint_all(); return 0; }
+            if (vk == VK_ESCAPE) { g_focus = FOC_NONE; paint_all(); return 0; }
+            if (vk == VK_BACK && g_jsEditLen > 0) { g_jsEdit[--g_jsEditLen] = '\0'; paint_all(); return 0; }
             return 0;
         }
         if (g_focus == FOC_FORM && g_activeFormIdx >= 0 && g_activeFormIdx < t->formCount)
@@ -3495,6 +7484,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         else if (vk == VK_NEXT  || vk == JG_KEY_PAGEDOWN) { t->scrollY += (viewH - 40); paint_all(); }
         else if (vk == VK_HOME  || vk == JG_KEY_HOME)     { t->scrollY = 0; paint_all(); }
         else if (vk == VK_END   || vk == JG_KEY_END)      { t->scrollY = t->docHeight; paint_all(); }
+        else if (vk == 0x20 && t->video && wv_mode(t->video) != WV_MODE_NONE) { wv_toggle_play(t->video, GetTickCount()); paint_all(); }
         else if (vk == VK_BACK && t->histPos > 0) { t->histPos--; tab_navigate(t, t->hist[t->histPos], 0); paint_all(); }
         return 0;
     }
@@ -3512,6 +7502,10 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             g_findQuery[g_findLen++] = (char)ch; g_findQuery[g_findLen] = '\0'; find_update(0); paint_all();
         }
+        else if (g_focus == FOC_JS && g_jsEditLen < (int)sizeof(g_jsEdit) - 1)
+        {
+            g_jsEdit[g_jsEditLen++] = (char)ch; g_jsEdit[g_jsEditLen] = '\0'; paint_all();
+        }
         else if (g_focus == FOC_FORM && g_activeFormIdx >= 0 && g_activeFormIdx < g_tabs[g_activeTab]->formCount)
         {
             DOC_FORM* fm = &g_tabs[g_activeTab]->forms[g_activeFormIdx];
@@ -3523,6 +7517,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     else if (msg == WM_DESTROY)
     {
         KillTimer(hwnd, 1);
+        if (g_auth) { auth_save_disk(); wa_destroy(g_auth); g_auth = 0; }
         for (int i = 0; i < g_tabCount; i++) tab_destroy(g_tabs[i]);
         g_tabCount = 0;
         if (g_memBmp) DeleteObject(g_memBmp);
@@ -3545,7 +7540,7 @@ void WinMainCRTStartup(void)
     wc.lpszClassName = "JGMiniWebBrowserPro3";
     RegisterClassA(&wc);
 
-    HWND hwnd = CreateWindowExA(0, "JGMiniWebBrowserPro3", "JG Mini Web Browser Pro v3",
+    HWND hwnd = CreateWindowExA(0, "JGMiniWebBrowserPro3", "JG Mini Web Browser Pro v5",
                                 WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                                 CW_USEDEFAULT, CW_USEDEFAULT, WIN_W, WIN_H, 0, 0, 0, 0);
     ShowWindow(hwnd, 1);

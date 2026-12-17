@@ -76,7 +76,7 @@ void Lock( MUTEX* pstMutex )
         // 자신이 아닌 경우는 잠긴 것이 해제될 때까지 대기
         {
             QWORD qwWaitStart = GetTickCount();
-            QWORD qwNextReportTick = qwWaitStart + 2500;
+            QWORD qwNextReportTick = qwWaitStart + 15000;
             int iReportCount = 0;
             while( CMPXCHG( &( pstMutex->bLockFlag ), 0, 1 ) == FALSE )
             {
@@ -84,7 +84,7 @@ void Lock( MUTEX* pstMutex )
                 if( iReportCount < 3 && qwNow >= qwNextReportTick )
                 {
                     iReportCount++;
-                    qwNextReportTick = qwNow + 5000;
+                    qwNextReportTick = qwNow + 10000;
                     QWORD qwOwnerRIP = pstMutex->qwOwnerRIP;
                     QWORD qwOwnerTask = pstMutex->qwTaskID;
                     QWORD qwWaiterTask = GetRunningTask( GetAPICID() )->stLink.qwID;

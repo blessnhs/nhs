@@ -661,7 +661,11 @@ QWORD VFS_GetFileSize(const char* path)
     QWORD sz = 0;
     for (i = 0; i < cnt; i++)
     {
-        if (!entries[i].isDir && strcmp(entries[i].name, leaf) == 0)
+        if (entries[i].isDir) continue;
+        const char* a = entries[i].name;
+        const char* b = leaf;
+        while (*a && *b && vfs_toupper(*a) == vfs_toupper(*b)) { a++; b++; }
+        if (*a == '\0' && *b == '\0')
         {
             sz = entries[i].size;
             break;
@@ -717,14 +721,22 @@ static BOOL vfs_copy_file_progress(const char* srcPath, const char* dstPath,
 
     vfs_emit_progress(prog, srcPath, 0);
 
-    QWORD bufCap = 4ULL * 1024ULL * 1024ULL;
+    QWORD fileSize = VFS_GetFileSize(srcPath);
+    QWORD bufCap = (fileSize > 0) ? fileSize : (4ULL * 1024ULL * 1024ULL);
+    if (bufCap > 64ULL * 1024ULL * 1024ULL)
+        bufCap = 64ULL * 1024ULL * 1024ULL;
     BYTE* buf = (BYTE*)AllocateMemory((size_t)bufCap);
     if (!buf)
     {
-        bufCap = 512ULL * 1024ULL;
+        bufCap = 4ULL * 1024ULL * 1024ULL;
         buf = (BYTE*)AllocateMemory((size_t)bufCap);
         if (!buf)
-            return FALSE;
+        {
+            bufCap = 512ULL * 1024ULL;
+            buf = (BYTE*)AllocateMemory((size_t)bufCap);
+            if (!buf)
+                return FALSE;
+        }
     }
 
     QWORD bytesRead = 0;

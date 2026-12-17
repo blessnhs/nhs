@@ -249,9 +249,12 @@ static void dd_present_surface(W32_DDSURF_IMPL* pSurf)
             for (x = 0; x < copyW; x++)
             {
                 WORD px = srcRow[x];
-                BYTE r = (BYTE)(((px >> 11) & 0x1F) << 3);
-                BYTE g = (BYTE)(((px >> 5)  & 0x3F) << 2);
-                BYTE b = (BYTE)((px & 0x1F) << 3);
+                BYTE r5 = (BYTE)((px >> 11) & 0x1F);
+                BYTE g6 = (BYTE)((px >> 5)  & 0x3F);
+                BYTE b5 = (BYTE)(px & 0x1F);
+                BYTE r = (BYTE)((r5 << 3) | (r5 >> 2));
+                BYTE g = (BYTE)((g6 << 2) | (g6 >> 4));
+                BYTE b = (BYTE)((b5 << 3) | (b5 >> 2));
                 dstRow[x] = RGB(r, g, b);
             }
         }
@@ -425,6 +428,26 @@ static W32_HRESULT WIN32_ABI dds_Blt(W32_DDSURF_IMPL* self, W32_RECT* lpDestRect
                         int sx = sx0 + (x * sw) / dw;
                         if (sx < 0 || sx >= lpSrc->width) continue;
                         BYTE px = srow[sx];
+                        if (useKey && px >= lpSrc->srcKeyLow && px <= lpSrc->srcKeyHigh) continue;
+                        drow[x] = px;
+                    }
+                }
+            }
+            else if (self->bpp == 16 && lpSrc->bpp == 16)
+            {
+                const WORD* srow = (const WORD*)(lpSrc->pixels + (QWORD)sy * lpSrc->pitch);
+                WORD* drow = (WORD*)(self->pixels + (QWORD)(dy0 + y) * self->pitch) + dx0;
+                if (sw == dw && !useKey && sx0 >= 0 && sx0 + dw <= lpSrc->width)
+                {
+                    MemCpy(drow, srow + sx0, dw * 2);
+                }
+                else
+                {
+                    for (x = 0; x < dw; x++)
+                    {
+                        int sx = sx0 + (x * sw) / dw;
+                        if (sx < 0 || sx >= lpSrc->width) continue;
+                        WORD px = srow[sx];
                         if (useKey && px >= lpSrc->srcKeyLow && px <= lpSrc->srcKeyHigh) continue;
                         drow[x] = px;
                     }
@@ -793,9 +816,27 @@ static W32_HRESULT WIN32_ABI dd_GetDisplayMode(W32_DD_OBJ* self, W32_DDSURFACEDE
     lpDesc->dwFlags = DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT;
     lpDesc->dwWidth = (DWORD)self->dispW;
     lpDesc->dwHeight = (DWORD)self->dispH;
+    MemSet(&lpDesc->ddpfPixelFormat, 0, sizeof(W32_DDPIXELFORMAT));
     lpDesc->ddpfPixelFormat.dwSize = sizeof(W32_DDPIXELFORMAT);
     lpDesc->ddpfPixelFormat.dwRGBBitCount = (DWORD)self->dispBpp;
-    lpDesc->ddpfPixelFormat.dwFlags = (self->dispBpp == 8) ? (DDPF_RGB | DDPF_PALETTEINDEXED8) : DDPF_RGB;
+    if (self->dispBpp == 8)
+    {
+        lpDesc->ddpfPixelFormat.dwFlags = DDPF_RGB | DDPF_PALETTEINDEXED8;
+    }
+    else if (self->dispBpp == 16)
+    {
+        lpDesc->ddpfPixelFormat.dwFlags = DDPF_RGB;
+        lpDesc->ddpfPixelFormat.dwRBitMask = 0xF800;
+        lpDesc->ddpfPixelFormat.dwGBitMask = 0x07E0;
+        lpDesc->ddpfPixelFormat.dwBBitMask = 0x001F;
+    }
+    else
+    {
+        lpDesc->ddpfPixelFormat.dwFlags = DDPF_RGB;
+        lpDesc->ddpfPixelFormat.dwRBitMask = 0x00FF0000;
+        lpDesc->ddpfPixelFormat.dwGBitMask = 0x0000FF00;
+        lpDesc->ddpfPixelFormat.dwBBitMask = 0x000000FF;
+    }
     return DD_OK;
 }
 static W32_HRESULT WIN32_ABI dd_GetFourCCCodes(W32_DD_OBJ* self, DWORD* num, DWORD* codes)
@@ -876,7 +917,7 @@ static W32_HRESULT WIN32_ABI w32_DirectDrawCreate(W32_GUID* lpGUID, W32_DD_OBJ**
         dd->ownerProc = pProc;
         dd->dispW = 640;
         dd->dispH = 480;
-        dd->dispBpp = 8;
+        dd->dispBpp = 16;
         st->ddObj = dd;
     }
     else
@@ -1224,11 +1265,17 @@ static DWORD WIN32_ABI w32_waveOutWrite(W32_HANDLE hwo, W32_WAVEHDR* pwh, DWORD 
 }
 static DWORD WIN32_ABI w32_waveOutUnprepareHeader(W32_HANDLE hwo, W32_WAVEHDR* pwh, DWORD cb)
 { (void)hwo;(void)cb; if (pwh) pwh->dwFlags &= ~2U; return 0; }
-static DWORD WIN32_ABI w32_waveOutReset(W32_HANDLE hwo) { (void)hwo; return 0; }
+static DWORD WIN32_ABI w32_waveOutReset(W32_HANDLE hwo)
+{
+    (void)hwo;
+    if (HDA_IsAvailable()) HDA_Stop();
+    return 0;
+}
 static DWORD WIN32_ABI w32_waveOutClose(W32_HANDLE hwo)
 {
     WIN32_PROCESS* process = Win32_GetCurrentProcess();
     if (hwo != (W32_HANDLE)0x9100ULL || !process || !process->waveRate) return 5;
+    if (HDA_IsAvailable()) HDA_Stop();
     process->waveRate = 0;
     return 0;
 }

@@ -262,6 +262,7 @@ typedef unsigned int W32_UINT;
 #define W32_WM_TIMER             0x0113
 #define W32_WM_MOUSEMOVE         0x0200
 #define W32_WM_LBUTTONDOWN       0x0201
+#define W32_WM_MOUSEWHEEL        0x020A
 #define W32_WM_LBUTTONUP         0x0202
 #define W32_WM_RBUTTONDOWN       0x0204
 #define W32_WM_RBUTTONUP         0x0205

@@ -163,6 +163,7 @@ void usb_setupHID(usb_interface_t* interface)
     hid->interface = interface;
     hid->buffer = 0;
     hid->LEDs = 0;
+    hid->reportSize = 0;
 
     // Put Boot Interface Keyboard/Mouse into Boot Protocol (0), but NEVER force Tablet into Boot Protocol!
     if (!isTablet && !isWacomPenPartner && interface->descriptor.interfaceSubclass == 1)
@@ -189,6 +190,7 @@ void usb_setupHID(usb_interface_t* interface)
     {
         Printf("Absolute Tablet (1:1 Pointer) ");
         size_t size = (endpointInterrupt->mps >= 6) ? 6 : endpointInterrupt->mps;
+        hid->reportSize = (uint8_t)size;
         hid->buffer = AllocateMemory(8);
         MemSet(hid->buffer, 0, 8);
         usb_startInterruptInTransfer(&hid->interruptTransfer, hid->interface->device, endpointInterrupt, hid->buffer, size, &parseTabletReport, hid, endpointInterrupt->interval);
@@ -211,7 +213,8 @@ void usb_setupHID(usb_interface_t* interface)
         	Printf("Mouse ");
             if (interface->descriptor.interfaceSubclass == 1)
             {
-                size_t size = clamp(3, endpointInterrupt->mps, 8); // Mouse sends reports of 3+ bytes
+                size_t size = clamp(3, endpointInterrupt->mps, 8); // Mouse sends reports of 3+ bytes (byte 3 = wheel)
+                hid->reportSize = (uint8_t)size;
                 hid->buffer = AllocateMemory(size);
                 MemSet(hid->buffer, 0, size);
                 usb_startInterruptInTransfer(&hid->interruptTransfer, hid->interface->device, endpointInterrupt, hid->buffer, size, &parseMouseReport, hid, endpointInterrupt->interval);
@@ -255,10 +258,14 @@ static void parseMouseReport(usb_transfer_t* transfer, void* data)
     if(hid->buffer[0] & BIT(2))
         Status |= MOUSE_MBUTTONDOWN;
 
-    if (hid->buffer[1] != 0 || hid->buffer[2] != 0 || Status != s_bPrevStatus)
+    signed char wheel = (hid->reportSize >= 4) ? (signed char)hid->buffer[3] : 0;
+    if (wheel > 15 || wheel < -15) wheel = 0;
+    if (hid->reportSize >= 4) hid->buffer[3] = 0;
+
+    if (hid->buffer[1] != 0 || hid->buffer[2] != 0 || Status != s_bPrevStatus || wheel != 0)
     {
         s_bPrevStatus = Status;
-        AccumulateMouseDataAndPutQueueUSB(hid->buffer[1], hid->buffer[2], Status);
+        AccumulateMouseDataAndPutQueueUSBWheel(hid->buffer[1], hid->buffer[2], Status, wheel);
     }
 }
 
@@ -282,12 +289,16 @@ static void parseTabletReport(usb_transfer_t* transfer, void* data)
     if (absX > 32767) absX = 32767;
     if (absY > 32767) absY = 32767;
 
-    if (absX != s_wPrevX || absY != s_wPrevY || Status != s_bPrevStatus)
+    signed char wheel = (hid->reportSize >= 6) ? (signed char)hid->buffer[5] : 0;
+    if (wheel > 15 || wheel < -15) wheel = 0;
+    if (hid->reportSize >= 6) hid->buffer[5] = 0;
+
+    if (absX != s_wPrevX || absY != s_wPrevY || Status != s_bPrevStatus || wheel != 0)
     {
         s_wPrevX = absX;
         s_wPrevY = absY;
         s_bPrevStatus = Status;
-        AccumulateMouseDataAndPutQueueAbsolute(absX, absY, Status);
+        AccumulateMouseDataAndPutQueueAbsoluteWheel(absX, absY, Status, wheel);
     }
 }
 

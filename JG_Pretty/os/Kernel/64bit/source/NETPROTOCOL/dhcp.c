@@ -79,6 +79,7 @@ int dhcp_config_if (netif_t *netif)
 	net_ipv4 config_gw = 0x00000000;
 	net_ipv4 config_ip = 0x00000000;
 	net_ipv4 config_dns = 0x00000000;
+	net_ipv4 config_dns2 = 0x00000000;
 	net_ipv4 config_mask = NET_IPV4_TO_ADDR (255, 255, 255, 0);
 	net_ipv4 config_dhcp = 0x00000000;
 	unsigned int config_lease_time = 0;
@@ -145,6 +146,7 @@ recv_dhcpoffer:
 	config_ip = 0;
 	config_gw = 0;
 	config_dns = 0;
+	config_dns2 = 0;
 	config_dhcp = 0;
 
 	if ((recv_ret = recv (sock, request.buffer, DHCP_REQUEST_MAX_LEN, 0)) < (int) sizeof (dhcp_bootp_header_t)) {
@@ -217,6 +219,8 @@ recv_dhcpoffer:
 			case DHCP_OPTION_DNS_SERVER:
 				if (option_len >= 4)
 					memcpy (&config_dns, request.buffer + pos, sizeof (net_ipv4));
+				if (option_len >= 8)
+					memcpy (&config_dns2, request.buffer + pos + 4, sizeof (net_ipv4));
 				break;
 			case DHCP_OPTION_DHCP_SERVER:
 				if (option_len >= 4)
@@ -321,6 +325,8 @@ recv_dhcpack:
 			case DHCP_OPTION_DNS_SERVER:
 				if (option_len >= 4)
 					memcpy (&config_dns, request.buffer + pos, sizeof (net_ipv4));
+				if (option_len >= 8)
+					memcpy (&config_dns2, request.buffer + pos + 4, sizeof (net_ipv4));
 				break;
 			case DHCP_OPTION_LEASE_TIME:
 				if (option_len >= 4) {
@@ -352,6 +358,8 @@ configure:
 		netif_gw_addr (netif, config_gw);
 	if (config_dns)
 		dns_addr (config_dns);
+	if (config_dns2)
+		dns_addr2 (config_dns2);
 
 clear:
 	/* Send one more IPv6 Router Solicitation if SLAAC hasn't completed yet */

@@ -214,6 +214,7 @@ typedef struct
 
 usb_device_t* usb_createDevice(port_t* port, usb_speed_t speed);
 void usb_destroyDevice(usb_device_t* device);
+int  usb_getRegisteredDevices(usb_device_t** outBuf, int maxCount);
 void usb_read_input_diagnostics(DWORD* values);
 void usb_setupDevice(usb_device_t* device, uint8_t address);
 uint8_t usb_setDeviceAddress(usb_device_t* device, uint8_t num);
