@@ -67,6 +67,57 @@ static BOOL           gs_hdaStreaming = FALSE;
 static DWORD          gs_hdaFramesPlayed = 0;
 static MUTEX          gs_hdaMutex;
 static char           gs_hdaInfo[64] = "Not detected";
+static volatile int   gs_hdaVolumePct = 80;
+static volatile BOOL  gs_hdaMuted = FALSE;
+
+static int hda_volume_gain256(void)
+{
+    if (gs_hdaMuted) return 0;
+    int v = gs_hdaVolumePct;
+    if (v <= 0) return 0;
+    if (v >= 100) return 256;
+    /* Smooth perceptual blend: 50% feels like half loudness, 10% stays clearly audible */
+    int lin = (v * 256) / 100;
+    int quad = (v * v * 256) / 10000;
+    return (lin + quad) >> 1;
+}
+
+void HDA_SetVolume(int pct)
+{
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    gs_hdaVolumePct = pct;
+    if (pct > 0 && gs_hdaMuted) gs_hdaMuted = FALSE;
+    if (pct == 0 && gs_hdaReady && gs_hdaRing)
+    {
+        Lock(&gs_hdaMutex);
+        MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+        __asm__ __volatile__("sfence" ::: "memory");
+        Unlock(&gs_hdaMutex);
+    }
+}
+
+int HDA_GetVolume(void)
+{
+    return gs_hdaVolumePct;
+}
+
+void HDA_SetMute(BOOL mute)
+{
+    gs_hdaMuted = mute ? TRUE : FALSE;
+    if (gs_hdaMuted && gs_hdaReady && gs_hdaRing)
+    {
+        Lock(&gs_hdaMutex);
+        MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+        __asm__ __volatile__("sfence" ::: "memory");
+        Unlock(&gs_hdaMutex);
+    }
+}
+
+BOOL HDA_IsMuted(void)
+{
+    return gs_hdaMuted;
+}
 
 static inline BYTE  hda_rd8(DWORD off)  { return *(volatile BYTE*)(gs_hdaMmio + off); }
 static inline WORD  hda_rd16(DWORD off) { return *(volatile WORD*)(gs_hdaMmio + off); }
@@ -440,6 +491,18 @@ BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD chan
 
         int outL = s0L + (int)(((long)(s1L - s0L) * (long)frac) >> 16);
         int outR = s0R + (int)(((long)(s1R - s0R) * (long)frac) >> 16);
+
+        int gain256 = hda_volume_gain256();
+        if (gain256 == 0)
+        {
+            outL = 0;
+            outR = 0;
+        }
+        else if (gain256 < 256)
+        {
+            outL = (outL * gain256) >> 8;
+            outR = (outR * gain256) >> 8;
+        }
 
         ring[wFrame * 2]     = (short)outL;
         ring[wFrame * 2 + 1] = (short)outR;

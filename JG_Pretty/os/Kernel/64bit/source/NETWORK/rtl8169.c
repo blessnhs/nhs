@@ -66,7 +66,7 @@
 #define RTL_PHYST_1000M     0x10
 #define RTL_PHYST_2500M     0x40
 
-#define RTL_RX_COUNT        64
+#define RTL_RX_COUNT        128
 #define RTL_TX_COUNT        32
 #define RTL_BUF_SIZE        2048
 
@@ -364,7 +364,7 @@ static void rtl_rx_poll_task(void)
                 DebugLog_Write("NET", "RTL_LINK_CHG %s", gs_rtlInfo);
             }
         }
-        Sleep(2);
+        Sleep(1);
     }
     ExitTask();
 }

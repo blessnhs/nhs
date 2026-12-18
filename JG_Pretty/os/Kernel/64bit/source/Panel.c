@@ -94,6 +94,80 @@ static void FileExplorerLauncherTask( void )
     FileExplorerTask();
 }
 
+static void WallpaperLauncherTask( void )
+{
+    VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
+    int cnt = VFS_CopyVolumeSnapshot( vols );
+    char path[ 64 ];
+    for( int pass = 0 ; pass < 2 ; pass++ )
+    {
+        for( int i = 0 ; i < cnt ; i++ )
+        {
+            BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
+            if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
+            SPrintf( path, "%c:/WinApps/wallpaper.exe", vols[ i ].letter );
+            if( VFS_GetFileSize( path ) > 0 )
+            {
+                Win32_ExecutePE( path, "", FALSE );
+                return;
+            }
+        }
+    }
+    Printf( "[Wallpaper] WinApps/wallpaper.exe not found on any volume.\n" );
+}
+
+static void LoadDesktopConfigOnBoot( void )
+{
+    VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
+    int cnt = VFS_CopyVolumeSnapshot( vols );
+    char path[ 64 ];
+    for( int pass = 0 ; pass < 2 ; pass++ )
+    {
+        for( int i = 0 ; i < cnt ; i++ )
+        {
+            BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
+            if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
+            SPrintf( path, "%c:/WinApps/desktop_cfg.ini", vols[ i ].letter );
+            QWORD fsz = VFS_GetFileSize( path );
+            if( fsz > 0 && fsz < 1024 )
+            {
+                char buf[ 1024 ];
+                MemSet( buf, 0, sizeof( buf ) );
+                int rd = VFS_ReadFile( path, buf, ( int ) fsz );
+                if( rd > 0 )
+                {
+                    buf[ rd < 1023 ? rd : 1023 ] = '\0';
+                    const char* p = buf;
+                    while( *p )
+                    {
+                        if( kMemCmp( p, "vol=", 4 ) == 0 )
+                        {
+                            int v = 0; p += 4;
+                            while( *p >= '0' && *p <= '9' ) { v = v * 10 + ( *p - '0' ); p++; }
+                            HDA_SetVolume( v );
+                        }
+                        else if( kMemCmp( p, "muted=", 6 ) == 0 )
+                        {
+                            p += 6;
+                            HDA_SetMute( ( *p == '1' ) ? TRUE : FALSE );
+                        }
+                        else if( kMemCmp( p, "style=", 6 ) == 0 )
+                        {
+                            int s = 0; p += 6;
+                            while( *p >= '0' && *p <= '9' ) { s = s * 10 + ( *p - '0' ); p++; }
+                            if( s >= 0 && s < DESKTOP_WALLPAPER_COUNT )
+                                SetDesktopWallpaperStyle( s );
+                        }
+                        while( *p && *p != '\n' ) p++;
+                        if( *p == '\n' ) p++;
+                    }
+                    return;
+                }
+            }
+        }
+    }
+}
+
 // 애플리케이션 테이블
 APPLICATIONENTRY gs_vstApplicationTable[] =
 {
@@ -111,6 +185,7 @@ APPLICATIONENTRY gs_vstApplicationTable[] =
         { "USB Camera", CameraAppTask },
         { "Device Manager", DeviceManagerLauncherTask },
         { "Display Resolution", DisplaySettingsLauncherTask },
+        { "Wallpaper & Audio", WallpaperLauncherTask },
 };
 
 // 애플리케이션 패널에서 사용하는 자료구조
@@ -149,6 +224,8 @@ void ApplicationPanelGUITask( void )
 
     // 바탕화면 중앙에 빠른 실행 버튼 및 히어로 배너 렌더링
     InitializeDesktopLauncher();
+    // 저장된 볼륨/바탕화면 설정 복원 (X:/WinApps/desktop_cfg.ini)
+    LoadDesktopConfigOnBoot();
 
     //--------------------------------------------------------------------------
     // GUI 태스크의 이벤트 처리 루프
@@ -237,8 +314,14 @@ static TASKBAR_SLOT gs_vstTaskbarSlots[ TASKBAR_MAX_SLOTS ];
 static int  gs_iTaskbarSlotCount = 0;
 static RECT gs_stIMEButtonArea;
 static RECT gs_stSysButtonArea;
+static RECT gs_stVolUpArea;
+static RECT gs_stVolMuteArea;
+static RECT gs_stVolDownArea;
+static RECT gs_stBgButtonArea;
 static int  gs_iLastTaskbarTheme = -1;
 static BOOL gs_bLastTaskbarKorean = FALSE;
+static int  gs_iLastTaskbarVol = -1;
+static BOOL gs_bLastTaskbarMute = FALSE;
 static DWORD gs_dwLastTaskbarHash = 0;
 
 static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
@@ -250,12 +333,15 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     int iTheme = GetGUITheme();
     const GUI_THEME_PALETTE* pal = GetGUIThemePalette( iTheme );
     BOOL bKor = HangulIME_IsKorean();
+    int iVol = HDA_GetVolume();
+    BOOL bMuted = HDA_IsMuted();
 
     WINDOW_SNAPSHOT vstSnap[ TASKBAR_MAX_SLOTS ];
     int iWinCount = GetWindowListSnapshot( vstSnap, TASKBAR_MAX_SLOTS );
 
     // Compute simple state hash so we only redraw taskbar when needed
-    DWORD dwHash = ( DWORD ) iWinCount ^ ( ( DWORD ) iTheme << 8 ) ^ ( bKor ? 0x10000U : 0U );
+    DWORD dwHash = ( DWORD ) iWinCount ^ ( ( DWORD ) iTheme << 8 ) ^ ( bKor ? 0x10000U : 0U )
+                 ^ ( ( DWORD ) iVol << 18 ) ^ ( bMuted ? 0x80000000U : 0U );
     for( int i = 0 ; i < iWinCount ; i++ )
     {
         dwHash = dwHash * 33U + ( DWORD )( vstSnap[ i ].qwWindowID & 0xFFFF )
@@ -269,24 +355,32 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     if( !bForce && !bIdleTickRefresh &&
         dwHash == gs_dwLastTaskbarHash &&
         iTheme == gs_iLastTaskbarTheme &&
-        bKor == gs_bLastTaskbarKorean )
+        bKor == gs_bLastTaskbarKorean &&
+        iVol == gs_iLastTaskbarVol &&
+        bMuted == gs_bLastTaskbarMute )
     {
         return;
     }
     gs_dwLastTaskbarHash = dwHash;
     gs_iLastTaskbarTheme = iTheme;
     gs_bLastTaskbarKorean = bKor;
+    gs_iLastTaskbarVol = iVol;
+    gs_bLastTaskbarMute = bMuted;
     if( iWinCount == 0 ) s_qwLastIdleStatTick = qwNow;
 
     int clockX1 = W - APPLICATIONPANEL_CLOCKWIDTH - 16;
-    SetRectangleData( clockX1 - 46, 4, clockX1 - 6, APPLICATIONPANEL_HEIGHT - 5, &gs_stIMEButtonArea );
-    SetRectangleData( clockX1 - 92, 4, clockX1 - 50, APPLICATIONPANEL_HEIGHT - 5, &gs_stSysButtonArea );
+    SetRectangleData( clockX1 - 46,  4, clockX1 - 6,   APPLICATIONPANEL_HEIGHT - 5, &gs_stIMEButtonArea );
+    SetRectangleData( clockX1 - 92,  4, clockX1 - 50,  APPLICATIONPANEL_HEIGHT - 5, &gs_stSysButtonArea );
+    SetRectangleData( clockX1 - 116, 4, clockX1 - 96,  APPLICATIONPANEL_HEIGHT - 5, &gs_stVolUpArea );
+    SetRectangleData( clockX1 - 190, 4, clockX1 - 118, APPLICATIONPANEL_HEIGHT - 5, &gs_stVolMuteArea );
+    SetRectangleData( clockX1 - 212, 4, clockX1 - 192, APPLICATIONPANEL_HEIGHT - 5, &gs_stVolDownArea );
+    SetRectangleData( clockX1 - 252, 4, clockX1 - 216, APPLICATIONPANEL_HEIGHT - 5, &gs_stBgButtonArea );
 
     // Redraw taskbar chrome if theme changed or forced
     DrawRect( qwWindowID, 0, 0, W - 1, APPLICATIONPANEL_HEIGHT - 1, pal->stPanelBorder, FALSE );
     DrawRect( qwWindowID, 1, 1, W - 2, APPLICATIONPANEL_HEIGHT - 2, pal->stPanelBg, TRUE );
 
-    int tabsRightLimit = gs_stSysButtonArea.iX1 - 8;
+    int tabsRightLimit = gs_stBgButtonArea.iX1 - 8;
     gs_iTaskbarSlotCount = 0;
 
     if( iWinCount > 0 )
@@ -358,6 +452,60 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
         if( slen > maxC && maxC > 0 ) slen = maxC;
         DrawText( qwWindowID, 8, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
                   pal->stPanelText, pal->stPanelBg, status, slen );
+    }
+
+    // [BG] quick Wallpaper & Audio app shortcut
+    {
+        COLOR bgBtn = RGB( 46, 56, 98 );
+        DrawRect( qwWindowID, gs_stBgButtonArea.iX1, gs_stBgButtonArea.iY1,
+                  gs_stBgButtonArea.iX2, gs_stBgButtonArea.iY2, bgBtn, TRUE );
+        DrawRect( qwWindowID, gs_stBgButtonArea.iX1, gs_stBgButtonArea.iY1,
+                  gs_stBgButtonArea.iX2, gs_stBgButtonArea.iY2, pal->stPanelBorder, FALSE );
+        DrawText( qwWindowID, gs_stBgButtonArea.iX1 + 10, gs_stBgButtonArea.iY1 + 3,
+                  RGB( 250, 224, 148 ), bgBtn, "BG", 2 );
+    }
+
+    // [-] [VOL 80%] [+] Master Audio Volume control group (click VOL=mute, wheel=+/-5%)
+    {
+        COLOR stepBg = RGB( 28, 48, 84 );
+        DrawRect( qwWindowID, gs_stVolDownArea.iX1, gs_stVolDownArea.iY1,
+                  gs_stVolDownArea.iX2, gs_stVolDownArea.iY2, stepBg, TRUE );
+        DrawRect( qwWindowID, gs_stVolDownArea.iX1, gs_stVolDownArea.iY1,
+                  gs_stVolDownArea.iX2, gs_stVolDownArea.iY2, pal->stPanelBorder, FALSE );
+        DrawText( qwWindowID, gs_stVolDownArea.iX1 + 6, gs_stVolDownArea.iY1 + 3,
+                  RGB( 235, 245, 255 ), stepBg, "-", 1 );
+
+        COLOR volBg = bMuted ? RGB( 116, 36, 44 ) : RGB( 20, 38, 68 );
+        DrawRect( qwWindowID, gs_stVolMuteArea.iX1, gs_stVolMuteArea.iY1,
+                  gs_stVolMuteArea.iX2, gs_stVolMuteArea.iY2, volBg, TRUE );
+        // Bottom live volume bar gauge
+        if( !bMuted && iVol > 0 )
+        {
+            int barW = ( ( gs_stVolMuteArea.iX2 - gs_stVolMuteArea.iX1 - 2 ) * iVol ) / 100;
+            if( barW > 0 )
+            {
+                DrawRect( qwWindowID, gs_stVolMuteArea.iX1 + 1, gs_stVolMuteArea.iY2 - 3,
+                          gs_stVolMuteArea.iX1 + 1 + barW, gs_stVolMuteArea.iY2 - 1,
+                          RGB( 74, 222, 128 ), TRUE );
+            }
+        }
+        DrawRect( qwWindowID, gs_stVolMuteArea.iX1, gs_stVolMuteArea.iY1,
+                  gs_stVolMuteArea.iX2, gs_stVolMuteArea.iY2,
+                  bMuted ? RGB( 248, 113, 113 ) : pal->stDesktopAccent, FALSE );
+        char vtxt[ 12 ];
+        if( bMuted || iVol == 0 ) SPrintf( vtxt, "MUTE" );
+        else SPrintf( vtxt, "VOL %d%%", iVol );
+        int vlen = kStrLen( vtxt );
+        int vx = gs_stVolMuteArea.iX1 + ( ( gs_stVolMuteArea.iX2 - gs_stVolMuteArea.iX1 + 1 ) - vlen * FONT_ENGLISHWIDTH ) / 2;
+        DrawText( qwWindowID, vx, gs_stVolMuteArea.iY1 + 2,
+                  bMuted ? RGB( 255, 210, 210 ) : RGB( 226, 248, 255 ), volBg, vtxt, vlen );
+
+        DrawRect( qwWindowID, gs_stVolUpArea.iX1, gs_stVolUpArea.iY1,
+                  gs_stVolUpArea.iX2, gs_stVolUpArea.iY2, stepBg, TRUE );
+        DrawRect( qwWindowID, gs_stVolUpArea.iX1, gs_stVolUpArea.iY1,
+                  gs_stVolUpArea.iX2, gs_stVolUpArea.iY2, pal->stPanelBorder, FALSE );
+        DrawText( qwWindowID, gs_stVolUpArea.iX1 + 6, gs_stVolUpArea.iY1 + 3,
+                  RGB( 235, 245, 255 ), stepBg, "+", 1 );
     }
 
     // [SYS] quick Settings button
@@ -502,6 +650,42 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
                 break;
             }
 
+            // [BG] 바탕화면 & 오디오 앱 실행 클릭
+            if( IsInRectangle( &gs_stBgButtonArea, mx, my ) )
+            {
+                CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
+                            ( QWORD ) WallpaperLauncherTask, TASK_LOADBALANCINGID );
+                break;
+            }
+
+            // [-] 볼륨 감소 (-10%)
+            if( IsInRectangle( &gs_stVolDownArea, mx, my ) )
+            {
+                int nv = HDA_GetVolume() - 10;
+                if( nv < 0 ) nv = 0;
+                HDA_SetVolume( nv );
+                DrawTaskbarContents( qwApplicationPanelID, TRUE );
+                break;
+            }
+
+            // [+] 볼륨 증가 (+10%)
+            if( IsInRectangle( &gs_stVolUpArea, mx, my ) )
+            {
+                int nv = HDA_GetVolume() + 10;
+                if( nv > 100 ) nv = 100;
+                HDA_SetVolume( nv );
+                DrawTaskbarContents( qwApplicationPanelID, TRUE );
+                break;
+            }
+
+            // [VOL] 클릭 -> 음소거 토글
+            if( IsInRectangle( &gs_stVolMuteArea, mx, my ) )
+            {
+                HDA_SetMute( !HDA_IsMuted() );
+                DrawTaskbarContents( qwApplicationPanelID, TRUE );
+                break;
+            }
+
             // [SYS] 시스템 설정 실행 클릭
             if( IsInRectangle( &gs_stSysButtonArea, mx, my ) )
             {
@@ -531,6 +715,20 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
                     DrawTaskbarContents( qwApplicationPanelID, TRUE );
                     break;
                 }
+            }
+            break;
+        }
+        case EVENT_MOUSE_WHEEL:
+        {
+            pstMouseEvent = &( stReceivedEvent.stMouseEvent );
+            int delta = pstMouseEvent->iWheelDelta;
+            if( delta != 0 )
+            {
+                int nv = HDA_GetVolume() + ( ( delta > 0 ) ? 5 : -5 );
+                if( nv < 0 ) nv = 0;
+                if( nv > 100 ) nv = 100;
+                HDA_SetVolume( nv );
+                DrawTaskbarContents( qwApplicationPanelID, TRUE );
             }
             break;
         }
@@ -830,6 +1028,7 @@ static const DESKTOP_CARD_META gs_vstDesktopCards[] =
     { 7,  "Remote Desktop",   "Windows VNC Client", RGB(  68, 224, 132 ) },
     { 11, "Device Manager",   "Win INF & HW List",  RGB(  76, 224, 182 ) },
     { 12, "Display",          "Resolution & Scale", RGB(  96, 178, 255 ) },
+    { 13, "Wallpaper",        "BG & Volume Mix",    RGB( 250, 186,  92 ) },
 };
 
 static void DesktopBlendRect( QWORD qwWindowID, int x1, int y1, int x2, int y2,
@@ -1009,6 +1208,16 @@ static void DrawDesktopAppIcon( QWORD wid, int cx, int cy, int appIndex, COLOR a
             DrawLine( wid, cx + 9, cy + 1, cx + 9, cy - 3, RGB( 190, 240, 255 ) );
             DrawRect( wid, cx - 4, cy + 7, cx + 4, cy + 10, RGB( 140, 196, 236 ), TRUE );
             DrawRect( wid, cx - 9, cy + 10, cx + 9, cy + 12, RGB( 186, 224, 250 ), TRUE );
+            break;
+
+        case 13: // Wallpaper & Audio — 노을 산맥 액자 + 팔레트 아이콘
+            DrawRect( wid, cx - 14, cy - 11, cx + 14, cy + 11, RGB( 48, 32, 74 ), TRUE );
+            DrawRect( wid, cx - 14, cy - 11, cx + 14, cy + 11, RGB( 252, 198, 102 ), FALSE );
+            DrawCircle( wid, cx + 6, cy - 5, 4, RGB( 255, 206, 86 ), TRUE );
+            DrawLine( wid, cx - 12, cy + 9, cx - 3, cy - 1, RGB( 246, 152, 112 ) );
+            DrawLine( wid, cx - 3, cy - 1, cx + 5, cy + 9, RGB( 246, 152, 112 ) );
+            DrawLine( wid, cx + 1, cy + 9, cx + 8, cy + 2, RGB( 120, 222, 236 ) );
+            DrawLine( wid, cx + 8, cy + 2, cx + 12, cy + 9, RGB( 120, 222, 236 ) );
             break;
 
         default:
@@ -1293,6 +1502,11 @@ static BOOL ProcessDesktopWindowEvent( void )
     }
 
     return bProcessed;
+}
+
+void Panel_RedrawDesktop( void )
+{
+    InitializeDesktopLauncher();
 }
 
 void Panel_OnResolutionChanged( int iNewWidth, int iNewHeight )

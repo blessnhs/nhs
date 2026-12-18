@@ -433,6 +433,10 @@ void GetCursorPosition( int* piX, int* piY );
 BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth, 
         int iHeight );
 void DrawBackgroundImage( void );
+#define DESKTOP_WALLPAPER_COUNT 6
+int  GetDesktopWallpaperStyle( void );
+BOOL SetDesktopWallpaperStyle( int iStyle );
+BOOL SetDesktopWallpaperPixels( const DWORD* pdwBgra, int iWidth, int iHeight );
 
 //  화면 업데이트에 사용하는 화면 업데이트 비트맵 관련
 BOOL CreateDrawBitmap( const RECT* pstArea, DRAWBITMAP* pstDrawBitmap );

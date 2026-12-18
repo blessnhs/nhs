@@ -27,8 +27,12 @@ typedef struct WEB_VIDEO WEB_VIDEO;
  * from a stream URL. Must allocate *outBuf with malloc() (caller frees it).
  * Returns 1 on success, 0 on failure. */
 typedef int (*WV_FETCH_RANGE_FN)(void* ctx, const char* url,
-                                 unsigned int rangeStart, unsigned int rangeEnd,
+                                 unsigned long long rangeStart, unsigned long long rangeEnd,
                                  unsigned char** outBuf, unsigned int* outLen);
+
+/* Optional callback to refresh YouTube stream URLs mid-playback (e.g. on HTTP 403 / expiry).
+ * Returns 1 if fresh URL(s) were written to outVideoUrl / outAudioUrl. */
+typedef int (*WV_REFRESH_FN)(void* ctx, char* outVideoUrl, int vCap, char* outAudioUrl, int aCap);
 
 /* Optional status notification callback for progress text while buffering segments */
 typedef void (*WV_STATUS_FN)(void* ctx, const char* msg);
@@ -36,6 +40,7 @@ typedef void (*WV_STATUS_FN)(void* ctx, const char* msg);
 WEB_VIDEO* wv_create(void);
 void       wv_destroy(WEB_VIDEO* v);
 void       wv_close(WEB_VIDEO* v);
+void       wv_set_refresh_fn(WEB_VIDEO* v, WV_REFRESH_FN fn);
 
 /* Open real MP4 (H.264 Baseline/Main/High + optional AAC-LC) from memory buffer.
  * Copies buffer internally so caller may free or keep rawBody independently. */

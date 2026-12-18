@@ -5,7 +5,7 @@
 #include "../Utility.h"
 #include "../console.h"
 
-#define ETH_RX_RING_SLOTS 32
+#define ETH_RX_RING_SLOTS 256
 #define ETH_RX_SLOT_SIZE  2048
 
 typedef struct {

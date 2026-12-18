@@ -67,6 +67,7 @@ static unsigned waveOutWrite(WV_HANDLE o, WV_WAVEHDR* h, unsigned s) { (void)o;(
 static unsigned waveOutUnprepareHeader(WV_HANDLE o, WV_WAVEHDR* h, unsigned s) { (void)o;(void)h;(void)s; return 0; }
 static unsigned waveOutReset(WV_HANDLE o) { (void)o; return 0; }
 static unsigned waveOutClose(WV_HANDLE o) { (void)o; return 0; }
+static void wv_sleep_ms(unsigned ms) { (void)ms; }
 #include <stdio.h>
 #else
 #define WV_DLLIMP __declspec(dllimport)
@@ -94,14 +95,18 @@ WV_DLLIMP unsigned waveOutWrite(WV_HANDLE out, WV_WAVEHDR* hdr, unsigned size);
 WV_DLLIMP unsigned waveOutUnprepareHeader(WV_HANDLE out, WV_WAVEHDR* hdr, unsigned size);
 WV_DLLIMP unsigned waveOutReset(WV_HANDLE out);
 WV_DLLIMP unsigned waveOutClose(WV_HANDLE out);
+WV_DLLIMP WV_HANDLE CreateThread(void* sec, size_t stackSz, uint32_t (*fn)(void*), void* param, uint32_t flags, uint32_t* tid);
+WV_DLLIMP int      CloseHandle(WV_HANDLE h);
+WV_DLLIMP void     Sleep(uint32_t ms);
 WV_DLLIMP int      snprintf(char* buf, size_t cap, const char* fmt, ...);
+static void wv_sleep_ms(unsigned ms) { Sleep(ms); }
 #endif
 
 #define WV_MAX_MP4_BYTES    (16U * 1024U * 1024U)
 #define WV_MAX_PACKET       (2U * 1024U * 1024U)
 #define WV_MAX_SAMPLES      180000U
 #define WV_YT_MAX_URL       2048
-#define WV_YT_MAX_SEGS      1024
+#define WV_YT_MAX_SEGS      4096
 #define WV_YT_MAX_SPS_PPS   16
 #define WV_YT_SEGS_PER_GET  2   /* Fetch up to 2 segments (~8-10s) per range request */
 
@@ -112,7 +117,7 @@ typedef struct {
 } SB_SHEET;
 
 typedef struct {
-    unsigned int offset;
+    uint64_t     offset;
     unsigned int size;
     unsigned int startMs;
     unsigned int durMs;
@@ -173,6 +178,7 @@ struct WEB_VIDEO {
     char              ytVideoUrl[WV_YT_MAX_URL];
     char              ytAudioUrl[WV_YT_MAX_URL];
     WV_FETCH_RANGE_FN ytFetchFn;
+    WV_REFRESH_FN     ytRefreshFn;
     WV_STATUS_FN      ytStatusFn;
     void*             ytCbCtx;
     int               ytWidth;
@@ -181,6 +187,7 @@ struct WEB_VIDEO {
     int               ytHasAudio;
     int               ytJustBuffered;
     int               ytDecodeErrs;
+    int               ytRefreshTried;
 
     /* Video fMP4 track metadata + sidx + current buffered window */
     unsigned int   ytVTimescale;
@@ -214,6 +221,28 @@ struct WEB_VIDEO {
     unsigned int   ytASampleCount;
     unsigned int   ytASampleCap;
     unsigned int   ytASampleIdx;
+
+    /* Background double-buffered DASH prefetch worker (eliminates playback stalls) */
+    volatile int   pfRunning;
+    volatile int   pfCancel;
+    volatile int   pfKind;        /* 1=video, 2=audio */
+    int            pfStartSeg;
+    volatile int   pfVReady;
+    unsigned char* pfVBuf;
+    unsigned int   pfVBufLen;
+    FMP4_SAMPLE*   pfVSamples;
+    unsigned int   pfVSampleCount;
+    unsigned int   pfVSampleCap;
+    int            pfVNextSegIdx;
+    volatile int   pfAReady;
+    unsigned char* pfABuf;
+    unsigned int   pfABufLen;
+    FMP4_SAMPLE*   pfASamples;
+    unsigned int   pfASampleCount;
+    unsigned int   pfASampleCap;
+    int            pfANextSegIdx;
+    unsigned int   pfCooldownUntilMs;
+    volatile int   pfLastFailed;
 
     /* YouTube Storyboard Cinema fallback state */
     SB_SHEET       sheets[WV_MAX_SB_SHEETS];
@@ -285,6 +314,121 @@ static void init_clamp_lut(void)
     g_clampInit = 1;
 }
 
+/* High-precision integer YUV420p -> 32-bit BGRA with 2D bilinear chroma upsampling.
+ * Compile-time matrix constants let GCC -O2 constant-fold all coefficients (BT.709 for HD, BT.601 for SD). */
+static inline void yuv420_to_bgra_kernel(
+    const uint8_t* yPlane, const uint8_t* uPlane, const uint8_t* vPlane,
+    int sY, int sC, int w, int h, int wC, int hC,
+    uint8_t* frameBgra, const unsigned char* cl,
+    int crR, int cbG, int crG, int cbB)
+{
+    int y = 0;
+    for (; y + 1 < h; y += 2)
+    {
+        int cy0 = y >> 1;
+        if (cy0 >= hC) cy0 = hC - 1;
+        int cy1 = (cy0 + 1 < hC) ? (cy0 + 1) : cy0;
+        const uint8_t* yRow0 = yPlane + (size_t)y * (size_t)sY;
+        const uint8_t* yRow1 = yRow0 + (size_t)sY;
+        const uint8_t* uRow0 = uPlane + (size_t)cy0 * (size_t)sC;
+        const uint8_t* vRow0 = vPlane + (size_t)cy0 * (size_t)sC;
+        const uint8_t* uRow1 = uPlane + (size_t)cy1 * (size_t)sC;
+        const uint8_t* vRow1 = vPlane + (size_t)cy1 * (size_t)sC;
+        uint32_t* dst0 = (uint32_t*)(frameBgra + (size_t)y * (size_t)w * 4U);
+        uint32_t* dst1 = dst0 + w;
+
+        int x = 0;
+        for (; x + 1 < w; x += 2)
+        {
+            int cx0 = x >> 1;
+            if (cx0 >= wC) cx0 = wC - 1;
+            int cx1 = (cx0 + 1 < wC) ? (cx0 + 1) : cx0;
+
+            int u00 = (int)uRow0[cx0], u10 = (int)uRow0[cx1];
+            int u01 = (int)uRow1[cx0], u11 = (int)uRow1[cx1];
+            int v00 = (int)vRow0[cx0], v10 = (int)vRow0[cx1];
+            int v01 = (int)vRow1[cx0], v11 = (int)vRow1[cx1];
+
+            /* Top-left (x, y) */
+            {
+                int cb = u00 - 128, cr = v00 - 128;
+                int yy = (298 * ((int)yRow0[x] - 16) + 128) >> 8;
+                dst0[x] = 0xFF000000U |
+                          ((uint32_t)cl[yy + ((crR * cr + 128) >> 8)] << 16) |
+                          ((uint32_t)cl[yy + ((cbG * cb + crG * cr + 128) >> 8)] << 8) |
+                          cl[yy + ((cbB * cb + 128) >> 8)];
+            }
+            /* Top-right (x+1, y): horizontally interpolated chroma */
+            {
+                int cb = ((u00 + u10 + 1) >> 1) - 128, cr = ((v00 + v10 + 1) >> 1) - 128;
+                int yy = (298 * ((int)yRow0[x + 1] - 16) + 128) >> 8;
+                dst0[x + 1] = 0xFF000000U |
+                              ((uint32_t)cl[yy + ((crR * cr + 128) >> 8)] << 16) |
+                              ((uint32_t)cl[yy + ((cbG * cb + crG * cr + 128) >> 8)] << 8) |
+                              cl[yy + ((cbB * cb + 128) >> 8)];
+            }
+            /* Bottom-left (x, y+1): vertically interpolated chroma */
+            {
+                int cb = ((u00 + u01 + 1) >> 1) - 128, cr = ((v00 + v01 + 1) >> 1) - 128;
+                int yy = (298 * ((int)yRow1[x] - 16) + 128) >> 8;
+                dst1[x] = 0xFF000000U |
+                          ((uint32_t)cl[yy + ((crR * cr + 128) >> 8)] << 16) |
+                          ((uint32_t)cl[yy + ((cbG * cb + crG * cr + 128) >> 8)] << 8) |
+                          cl[yy + ((cbB * cb + 128) >> 8)];
+            }
+            /* Bottom-right (x+1, y+1): 2D bilinear interpolated chroma */
+            {
+                int cb = ((u00 + u10 + u01 + u11 + 2) >> 2) - 128;
+                int cr = ((v00 + v10 + v01 + v11 + 2) >> 2) - 128;
+                int yy = (298 * ((int)yRow1[x + 1] - 16) + 128) >> 8;
+                dst1[x + 1] = 0xFF000000U |
+                              ((uint32_t)cl[yy + ((crR * cr + 128) >> 8)] << 16) |
+                              ((uint32_t)cl[yy + ((cbG * cb + crG * cr + 128) >> 8)] << 8) |
+                              cl[yy + ((cbB * cb + 128) >> 8)];
+            }
+        }
+        if (x < w)
+        {
+            int cx = x >> 1;
+            if (cx >= wC) cx = wC - 1;
+            int cb0 = (int)uRow0[cx] - 128, cr0 = (int)vRow0[cx] - 128;
+            int cb1 = (((int)uRow0[cx] + (int)uRow1[cx] + 1) >> 1) - 128;
+            int cr1 = (((int)vRow0[cx] + (int)vRow1[cx] + 1) >> 1) - 128;
+            int yy0 = (298 * ((int)yRow0[x] - 16) + 128) >> 8;
+            dst0[x] = 0xFF000000U |
+                      ((uint32_t)cl[yy0 + ((crR * cr0 + 128) >> 8)] << 16) |
+                      ((uint32_t)cl[yy0 + ((cbG * cb0 + crG * cr0 + 128) >> 8)] << 8) |
+                      cl[yy0 + ((cbB * cb0 + 128) >> 8)];
+            int yy1 = (298 * ((int)yRow1[x] - 16) + 128) >> 8;
+            dst1[x] = 0xFF000000U |
+                      ((uint32_t)cl[yy1 + ((crR * cr1 + 128) >> 8)] << 16) |
+                      ((uint32_t)cl[yy1 + ((cbG * cb1 + crG * cr1 + 128) >> 8)] << 8) |
+                      cl[yy1 + ((cbB * cb1 + 128) >> 8)];
+        }
+    }
+    if (y < h)
+    {
+        int cy = y >> 1;
+        if (cy >= hC) cy = hC - 1;
+        const uint8_t* yRow0 = yPlane + (size_t)y * (size_t)sY;
+        const uint8_t* uRow  = uPlane + (size_t)cy * (size_t)sC;
+        const uint8_t* vRow  = vPlane + (size_t)cy * (size_t)sC;
+        uint32_t* dst0 = (uint32_t*)(frameBgra + (size_t)y * (size_t)w * 4U);
+        for (int x = 0; x < w; x++)
+        {
+            int cx = x >> 1;
+            if (cx >= wC) cx = wC - 1;
+            int cb = (int)uRow[cx] - 128;
+            int cr = (int)vRow[cx] - 128;
+            int yy = (298 * ((int)yRow0[x] - 16) + 128) >> 8;
+            dst0[x] = 0xFF000000U |
+                      ((uint32_t)cl[yy + ((crR * cr + 128) >> 8)] << 16) |
+                      ((uint32_t)cl[yy + ((cbG * cb + crG * cr + 128) >> 8)] << 8) |
+                      cl[yy + ((cbB * cb + 128) >> 8)];
+        }
+    }
+}
+
 static void edge264_frame_to_bgra(WEB_VIDEO* v, const Edge264Frame* f)
 {
     if (!v || !f || !f->samples[0] || !f->samples[1] || !f->samples[2]) return;
@@ -304,74 +448,11 @@ static void edge264_frame_to_bgra(WEB_VIDEO* v, const Edge264Frame* f)
     int wC = f->width_C > 0 ? f->width_C : (w >> 1);
     int hC = f->height_C > 0 ? f->height_C : (h >> 1);
 
-    /* Fast BT.601/709 integer conversion processing 2x2 pixel blocks per chroma sample (50% less chroma work!) */
-    int y = 0;
-    for (; y + 1 < h; y += 2)
-    {
-        int cy = y >> 1;
-        if (cy >= hC) cy = hC - 1;
-        const uint8_t* yRow0 = yPlane + (size_t)y * (size_t)sY;
-        const uint8_t* yRow1 = yRow0 + (size_t)sY;
-        const uint8_t* uRow  = uPlane + (size_t)cy * (size_t)sC;
-        const uint8_t* vRow  = vPlane + (size_t)cy * (size_t)sC;
-        uint32_t* dst0 = (uint32_t*)(v->frameBgra + (size_t)y * (size_t)w * 4U);
-        uint32_t* dst1 = dst0 + w;
-
-        int x = 0;
-        for (; x + 1 < w; x += 2)
-        {
-            int cx = x >> 1;
-            if (cx >= wC) cx = wC - 1;
-            int cb = (int)uRow[cx] - 128;
-            int cr = (int)vRow[cx] - 128;
-            int rAdd = (409 * cr + 128) >> 8;
-            int gAdd = (-100 * cb - 208 * cr + 128) >> 8;
-            int bAdd = (516 * cb + 128) >> 8;
-
-            int yy = (298 * ((int)yRow0[x] - 16)) >> 8;
-            dst0[x]     = 0xFF000000U | ((uint32_t)cl[yy + rAdd] << 16) | ((uint32_t)cl[yy + gAdd] << 8) | cl[yy + bAdd];
-            yy = (298 * ((int)yRow0[x + 1] - 16)) >> 8;
-            dst0[x + 1] = 0xFF000000U | ((uint32_t)cl[yy + rAdd] << 16) | ((uint32_t)cl[yy + gAdd] << 8) | cl[yy + bAdd];
-            yy = (298 * ((int)yRow1[x] - 16)) >> 8;
-            dst1[x]     = 0xFF000000U | ((uint32_t)cl[yy + rAdd] << 16) | ((uint32_t)cl[yy + gAdd] << 8) | cl[yy + bAdd];
-            yy = (298 * ((int)yRow1[x + 1] - 16)) >> 8;
-            dst1[x + 1] = 0xFF000000U | ((uint32_t)cl[yy + rAdd] << 16) | ((uint32_t)cl[yy + gAdd] << 8) | cl[yy + bAdd];
-        }
-        if (x < w)
-        {
-            int cx = x >> 1;
-            if (cx >= wC) cx = wC - 1;
-            int cb = (int)uRow[cx] - 128;
-            int cr = (int)vRow[cx] - 128;
-            int rAdd = (409 * cr + 128) >> 8;
-            int gAdd = (-100 * cb - 208 * cr + 128) >> 8;
-            int bAdd = (516 * cb + 128) >> 8;
-            int yy = (298 * ((int)yRow0[x] - 16)) >> 8;
-            dst0[x] = 0xFF000000U | ((uint32_t)cl[yy + rAdd] << 16) | ((uint32_t)cl[yy + gAdd] << 8) | cl[yy + bAdd];
-            yy = (298 * ((int)yRow1[x] - 16)) >> 8;
-            dst1[x] = 0xFF000000U | ((uint32_t)cl[yy + rAdd] << 16) | ((uint32_t)cl[yy + gAdd] << 8) | cl[yy + bAdd];
-        }
-    }
-    if (y < h)
-    {
-        int cy = y >> 1;
-        if (cy >= hC) cy = hC - 1;
-        const uint8_t* yRow0 = yPlane + (size_t)y * (size_t)sY;
-        const uint8_t* uRow  = uPlane + (size_t)cy * (size_t)sC;
-        const uint8_t* vRow  = vPlane + (size_t)cy * (size_t)sC;
-        uint32_t* dst0 = (uint32_t*)(v->frameBgra + (size_t)y * (size_t)w * 4U);
-        for (int x = 0; x < w; x++)
-        {
-            int cx = x >> 1;
-            if (cx >= wC) cx = wC - 1;
-            int cb = (int)uRow[cx] - 128;
-            int cr = (int)vRow[cx] - 128;
-            int yy = (298 * ((int)yRow0[x] - 16)) >> 8;
-            dst0[x] = 0xFF000000U | ((uint32_t)cl[yy + ((409 * cr + 128) >> 8)] << 16) |
-                      ((uint32_t)cl[yy + ((-100 * cb - 208 * cr + 128) >> 8)] << 8) |
-                      cl[yy + ((516 * cb + 128) >> 8)];
-        }
-    }
+    /* Use ITU-R BT.709 for HD (>= 720p) and BT.601 for SD (< 720p) */
+    if (w >= 1024 || h >= 720)
+        yuv420_to_bgra_kernel(yPlane, uPlane, vPlane, sY, sC, w, h, wC, hC, v->frameBgra, cl, 459, -55, -136, 541);
+    else
+        yuv420_to_bgra_kernel(yPlane, uPlane, vPlane, sY, sC, w, h, wC, hC, v->frameBgra, cl, 409, -100, -208, 516);
 }
 
 static int e264_reset_decoder(WEB_VIDEO* v)
@@ -833,7 +914,7 @@ static void fmp4_walk_init(const unsigned char* buf, unsigned int start, unsigne
                     off += 12;
                     uint32_t segSize = w0 & 0x7FFFFFFFU;
                     if (segSize == 0) continue;
-                    outSegs[n].offset  = (unsigned int)curByte;
+                    outSegs[n].offset  = curByte;
                     outSegs[n].size    = segSize;
                     outSegs[n].startMs = (unsigned int)(curTime * 1000ULL / sidxTs);
                     outSegs[n].durMs   = (unsigned int)((uint64_t)dur * 1000ULL / sidxTs);
@@ -977,23 +1058,46 @@ static int yt_init_h264_decoder(WEB_VIDEO* v)
     return 1;
 }
 
+static int yt_try_refresh_urls(WEB_VIDEO* v)
+{
+    if (!v || !v->ytRefreshFn) return 0;
+    wv_notify(v, "YouTube: refreshing stream URL...");
+    char* newV = (char*)calloc(1, WV_YT_MAX_URL);
+    char* newA = (char*)calloc(1, WV_YT_MAX_URL);
+    int ok = 0;
+    if (newV && newA && v->ytRefreshFn(v->ytCbCtx, newV, WV_YT_MAX_URL, newA, WV_YT_MAX_URL))
+    {
+        if (newV[0])
+        {
+            wv_scopy(v->ytVideoUrl, newV, sizeof(v->ytVideoUrl));
+            ok = 1;
+        }
+        if (newA[0])
+            wv_scopy(v->ytAudioUrl, newA, sizeof(v->ytAudioUrl));
+    }
+    if (newV) free(newV);
+    if (newA) free(newA);
+    return ok;
+}
+
 static int yt_fetch_video_window(WEB_VIDEO* v, int startSeg, int resetDecoder)
 {
     if (!v || !v->ytFetchFn || startSeg < 0 || startSeg >= v->ytVSegCount) return 0;
-    /* For 720p initial startup segment, fetch 1 segment so playback starts fast (~1s);
-     * for subsequent fetches, batch up to 2 segments within 2.2 MB */
-    int wantSegs = (v->ytHeight >= 720 && resetDecoder) ? 1 : WV_YT_SEGS_PER_GET;
+    /* For 1080p or 720p initial startup segment, fetch 1 segment so playback starts fast;
+     * for subsequent 720p/SD fetches, batch up to 2 segments within budget */
+    int wantSegs = (v->ytHeight >= 1080 || (v->ytHeight >= 720 && resetDecoder)) ? 1 : WV_YT_SEGS_PER_GET;
     int endSeg = startSeg + wantSegs - 1;
     if (endSeg >= v->ytVSegCount) endSeg = v->ytVSegCount - 1;
 
-    unsigned int maxRangeBytes = (v->ytHeight >= 720) ? (2200U * 1024U) : (1500U * 1024U);
-    unsigned int rStart = v->ytVSegs[startSeg].offset;
-    unsigned int rEnd = rStart + v->ytVSegs[startSeg].size - 1U;
+    unsigned int maxRangeBytes = (v->ytHeight >= 1080) ? (3800U * 1024U)
+                               : ((v->ytHeight >= 720) ? (2200U * 1024U) : (1500U * 1024U));
+    uint64_t rStart = v->ytVSegs[startSeg].offset;
+    uint64_t rEnd = rStart + (uint64_t)v->ytVSegs[startSeg].size - 1ULL;
     int actualEnd = startSeg;
     for (int s = startSeg + 1; s <= endSeg; s++)
     {
-        unsigned int candEnd = v->ytVSegs[s].offset + v->ytVSegs[s].size - 1U;
-        if (candEnd - rStart + 1U > maxRangeBytes) break;
+        uint64_t candEnd = v->ytVSegs[s].offset + (uint64_t)v->ytVSegs[s].size - 1ULL;
+        if (candEnd - rStart + 1ULL > (uint64_t)maxRangeBytes) break;
         rEnd = candEnd;
         actualEnd = s;
     }
@@ -1005,12 +1109,39 @@ static int yt_fetch_video_window(WEB_VIDEO* v, int startSeg, int resetDecoder)
 
     unsigned char* buf = NULL;
     unsigned int len = 0;
-    if (!v->ytFetchFn(v->ytCbCtx, v->ytVideoUrl, rStart, rEnd, &buf, &len) || !buf || len < 32)
+    int got = (v->ytFetchFn(v->ytCbCtx, v->ytVideoUrl, rStart, rEnd, &buf, &len) && buf && len >= 32);
+
+    /* Fallback 1: if 2-segment batch failed, retry single segment only */
+    if (!got && actualEnd > startSeg)
+    {
+        if (buf) { free(buf); buf = NULL; }
+        len = 0;
+        actualEnd = startSeg;
+        rEnd = rStart + (uint64_t)v->ytVSegs[startSeg].size - 1ULL;
+        got = (v->ytFetchFn(v->ytCbCtx, v->ytVideoUrl, rStart, rEnd, &buf, &len) && buf && len >= 32);
+    }
+
+    /* Fallback 2: on HTTP 403 / expired stream URL, refresh stream URLs once and retry */
+    if (!got && v->ytRefreshFn && !v->ytRefreshTried)
+    {
+        if (buf) { free(buf); buf = NULL; }
+        len = 0;
+        v->ytRefreshTried = 1;
+        if (yt_try_refresh_urls(v))
+        {
+            actualEnd = startSeg;
+            rEnd = rStart + (uint64_t)v->ytVSegs[startSeg].size - 1ULL;
+            got = (v->ytFetchFn(v->ytCbCtx, v->ytVideoUrl, rStart, rEnd, &buf, &len) && buf && len >= 32);
+        }
+    }
+
+    if (!got)
     {
         if (buf) free(buf);
         return 0;
     }
 
+    v->ytRefreshTried = 0;
     if (v->ytVBuf) free(v->ytVBuf);
     v->ytVBuf = buf;
     v->ytVBufLen = len;
@@ -1034,8 +1165,8 @@ static int yt_fetch_audio_window(WEB_VIDEO* v, int startSeg)
     if (startSeg < 0 || startSeg >= v->ytASegCount) return 0;
 
     /* Each YouTube AAC segment is already ~10 seconds (~160KB), fetch 1 segment at a time */
-    unsigned int rStart = v->ytASegs[startSeg].offset;
-    unsigned int rEnd = rStart + v->ytASegs[startSeg].size - 1U;
+    uint64_t rStart = v->ytASegs[startSeg].offset;
+    uint64_t rEnd = rStart + (uint64_t)v->ytASegs[startSeg].size - 1ULL;
 
     unsigned char* buf = NULL;
     unsigned int len = 0;
@@ -1067,9 +1198,149 @@ static int yt_find_seg_for_ms(const FMP4_SEG* segs, int count, unsigned int targ
     return best;
 }
 
+static void yt_stop_prefetch(WEB_VIDEO* v)
+{
+    if (!v) return;
+    v->pfCancel = 1;
+    __sync_synchronize();
+    int guard = 0;
+    while (v->pfRunning && guard < 2000)
+    {
+        wv_sleep_ms(5);
+        guard++;
+    }
+    if (v->pfVBuf) { free(v->pfVBuf); v->pfVBuf = NULL; v->pfVBufLen = 0; }
+    if (v->pfABuf) { free(v->pfABuf); v->pfABuf = NULL; v->pfABufLen = 0; }
+    v->pfVReady = 0; v->pfVSampleCount = 0;
+    v->pfAReady = 0; v->pfASampleCount = 0;
+    v->pfCancel = 0;
+    v->pfCooldownUntilMs = 0;
+    v->pfLastFailed = 0;
+}
+
+#ifndef WV_NATIVE_TEST
+static uint32_t yt_prefetch_worker(void* arg)
+{
+    WEB_VIDEO* v = (WEB_VIDEO*)arg;
+    if (!v) return 0;
+
+    if (v->pfKind == 1 && !v->pfCancel)
+    {
+        int startSeg = v->pfStartSeg;
+        if (startSeg >= 0 && startSeg < v->ytVSegCount && v->ytFetchFn)
+        {
+            int pfSegs = (v->ytHeight >= 1080) ? 1 : WV_YT_SEGS_PER_GET;
+            int endSeg = startSeg + pfSegs - 1;
+            if (endSeg >= v->ytVSegCount) endSeg = v->ytVSegCount - 1;
+            unsigned int maxRangeBytes = (v->ytHeight >= 1080) ? (3800U * 1024U)
+                                       : ((v->ytHeight >= 720) ? (2200U * 1024U) : (1500U * 1024U));
+            uint64_t rStart = v->ytVSegs[startSeg].offset;
+            uint64_t rEnd = rStart + (uint64_t)v->ytVSegs[startSeg].size - 1ULL;
+            int actualEnd = startSeg;
+            for (int s = startSeg + 1; s <= endSeg; s++)
+            {
+                uint64_t candEnd = v->ytVSegs[s].offset + (uint64_t)v->ytVSegs[s].size - 1ULL;
+                if (candEnd - rStart + 1ULL > (uint64_t)maxRangeBytes) break;
+                rEnd = candEnd;
+                actualEnd = s;
+            }
+            unsigned char* buf = NULL;
+            unsigned int len = 0;
+            if (!v->pfCancel && v->ytFetchFn(v->ytCbCtx, v->ytVideoUrl, rStart, rEnd, &buf, &len) && buf && len >= 32)
+            {
+                if (!v->pfCancel && fmp4_parse_fragments(buf, len, v->ytVTimescale, v->ytVDefDur, v->ytVDefSize,
+                                                         &v->pfVSamples, &v->pfVSampleCount, &v->pfVSampleCap))
+                {
+                    if (v->pfVBuf) free(v->pfVBuf);
+                    v->pfVBuf = buf;
+                    v->pfVBufLen = len;
+                    v->pfVNextSegIdx = actualEnd + 1;
+                    __sync_synchronize();
+                    v->pfVReady = 1;
+                    buf = NULL;
+                }
+            }
+            if (buf) free(buf);
+            if (!v->pfVReady && !v->pfCancel) v->pfLastFailed = 1;
+        }
+    }
+    else if (v->pfKind == 2 && !v->pfCancel)
+    {
+        int startSeg = v->pfStartSeg;
+        if (startSeg >= 0 && startSeg < v->ytASegCount && v->ytFetchFn && v->ytAudioUrl[0])
+        {
+            uint64_t rStart = v->ytASegs[startSeg].offset;
+            uint64_t rEnd = rStart + (uint64_t)v->ytASegs[startSeg].size - 1ULL;
+            unsigned char* buf = NULL;
+            unsigned int len = 0;
+            if (!v->pfCancel && v->ytFetchFn(v->ytCbCtx, v->ytAudioUrl, rStart, rEnd, &buf, &len) && buf && len >= 32)
+            {
+                if (!v->pfCancel && fmp4_parse_fragments(buf, len, v->ytATimescale, v->ytADefDur, v->ytADefSize,
+                                                         &v->pfASamples, &v->pfASampleCount, &v->pfASampleCap))
+                {
+                    if (v->pfABuf) free(v->pfABuf);
+                    v->pfABuf = buf;
+                    v->pfABufLen = len;
+                    v->pfANextSegIdx = startSeg + 1;
+                    __sync_synchronize();
+                    v->pfAReady = 1;
+                    buf = NULL;
+                }
+            }
+            if (buf) free(buf);
+            if (!v->pfAReady && !v->pfCancel) v->pfLastFailed = 1;
+        }
+    }
+
+    __sync_synchronize();
+    v->pfRunning = 0;
+    return 0;
+}
+
+static void yt_maybe_start_prefetch(WEB_VIDEO* v, unsigned int nowMs)
+{
+    if (!v || v->pfRunning || v->pfCancel || !v->ytFetchFn) return;
+    if (v->pfLastFailed)
+    {
+        v->pfLastFailed = 0;
+        v->pfCooldownUntilMs = nowMs + 3000U; /* 3s backoff prevents thread storms on transient errors */
+    }
+    if (v->pfCooldownUntilMs != 0 && (int)(nowMs - v->pfCooldownUntilMs) < 0) return;
+
+    int wantKind = 0, wantSeg = 0;
+
+    if (!v->pfVReady && v->ytVNextSegIdx < v->ytVSegCount &&
+        v->ytVSampleCount > 0 && v->ytVSampleIdx * 3U >= v->ytVSampleCount)
+    {
+        wantKind = 1;
+        wantSeg = v->ytVNextSegIdx;
+    }
+    else if (!v->pfAReady && v->ytHasAudio && v->ytAudioUrl[0] &&
+             v->ytANextSegIdx < v->ytASegCount &&
+             v->ytASampleCount > 0 && v->ytASampleIdx * 2U >= v->ytASampleCount)
+    {
+        wantKind = 2;
+        wantSeg = v->ytANextSegIdx;
+    }
+    if (!wantKind) return;
+
+    v->pfKind = wantKind;
+    v->pfStartSeg = wantSeg;
+    v->pfLastFailed = 0;
+    v->pfRunning = 1;
+    __sync_synchronize();
+    WV_HANDLE h = CreateThread(NULL, 0, yt_prefetch_worker, v, 0, NULL);
+    if (h) CloseHandle(h);
+    else   { v->pfRunning = 0; v->pfCooldownUntilMs = nowMs + 3000U; }
+}
+#else
+static void yt_maybe_start_prefetch(WEB_VIDEO* v, unsigned int nowMs) { (void)v; (void)nowMs; }
+#endif
+
 static void yt_seek_internal(WEB_VIDEO* v, unsigned int targetMs, unsigned int nowMs)
 {
     if (!v || v->mode != WV_MODE_YT_STREAM || v->ytVSegCount <= 0) return;
+    yt_stop_prefetch(v);
 
     int vSeg = yt_find_seg_for_ms(v->ytVSegs, v->ytVSegCount, targetMs);
     if (!yt_fetch_video_window(v, vSeg, 1)) return;
@@ -1337,6 +1608,7 @@ WEB_VIDEO* wv_create(void)
 void wv_close(WEB_VIDEO* v)
 {
     if (!v) return;
+    yt_stop_prefetch(v);
     if (v->waveOut) { waveOutReset(v->waveOut); waveOutClose(v->waveOut); v->waveOut = NULL; }
     if (v->aac) { AACFreeDecoder(v->aac); v->aac = NULL; }
     if (v->e264) { edge264_close(&v->e264); v->e264 = NULL; }
@@ -1380,6 +1652,8 @@ void wv_destroy(WEB_VIDEO* v)
     wv_close(v);
     if (v->ytVSamples) free(v->ytVSamples);
     if (v->ytASamples) free(v->ytASamples);
+    if (v->pfVSamples) free(v->pfVSamples);
+    if (v->pfASamples) free(v->pfASamples);
     if (v->sbTmpTile) free(v->sbTmpTile);
     if (v->sbNextTile) free(v->sbNextTile);
     if (v->frameBgra) free(v->frameBgra);
@@ -1611,11 +1885,34 @@ int wv_open_demo(WEB_VIDEO* v, const char* title, unsigned int nowMs)
     return 1;
 }
 
+void wv_set_refresh_fn(WEB_VIDEO* v, WV_REFRESH_FN fn)
+{
+    if (!v) return;
+    v->ytRefreshFn = fn;
+    v->ytRefreshTried = 0;
+}
+
 void wv_play(WEB_VIDEO* v, unsigned int nowMs)
 {
     if (!v || v->mode == WV_MODE_NONE) return;
-    if (v->mode == WV_MODE_YT_STREAM && v->ytVSampleIdx >= v->ytVSampleCount && v->ytVNextSegIdx >= v->ytVSegCount)
-        yt_seek_internal(v, 0, nowMs);
+    v->pfCooldownUntilMs = 0;
+    v->pfLastFailed = 0;
+    v->ytRefreshTried = 0;
+    if (v->mode == WV_MODE_YT_STREAM)
+    {
+        if (v->ytVSampleIdx >= v->ytVSampleCount && v->ytVNextSegIdx >= v->ytVSegCount)
+            yt_seek_internal(v, 0, nowMs);
+        else if (v->ytVSampleIdx >= v->ytVSampleCount && v->ytVNextSegIdx < v->ytVSegCount)
+        {
+            yt_stop_prefetch(v);
+            if (!yt_fetch_video_window(v, v->ytVNextSegIdx, 0))
+            {
+                v->playing = 0;
+                wv_notify(v, "YouTube stream unavailable (403/network) - press R to reload");
+                return;
+            }
+        }
+    }
     else if (v->mode == WV_MODE_MP4 && v->vIndex >= mp4_count(v, 0))
         mp4_seek_internal(v, 0);
     v->playing = 1;
@@ -1743,40 +2040,91 @@ int wv_tick(WEB_VIDEO* v, unsigned int nowMs)
 
         unsigned int elapsed = (nowMs - v->playOriginTick) * (unsigned int)(v->speed > 0 ? v->speed : 1);
         unsigned int targetMs = v->playOriginMs + elapsed;
+        /* Prevent clock-drift spiral of death: if video fell >280ms behind wall clock,
+         * re-anchor smoothly so decoding never piles up into multi-frame stalls! */
+        if (targetMs > v->posMs + 280U)
+        {
+            v->playOriginTick = nowMs;
+            v->playOriginMs = v->posMs;
+            targetMs = v->posMs + 34U;
+        }
         int updated = 0;
 
-        /* Pump AAC audio frames ahead of current playback clock (180ms smooth buffer at 1x speed) */
+        /* Kick off background prefetch of next video/audio segment while current one plays */
+        yt_maybe_start_prefetch(v, nowMs);
+
+        /* Pump AAC audio frames locked to video clock (v->posMs + 180ms) so audio & video never diverge */
+        unsigned int audioTargetMs = v->posMs + 180U;
         if (v->ytHasAudio && !v->muted && v->speed == 1)
         {
-            for (int k = 0; k < 8; k++)
+            for (int k = 0; k < 6; k++)
             {
                 if (v->ytASampleIdx >= v->ytASampleCount)
                 {
-                    if (v->ytANextSegIdx < v->ytASegCount)
+                    if (v->pfAReady)
                     {
+                        /* Instant 0ms swap from prefetched audio buffer! */
+                        if (v->ytABuf) free(v->ytABuf);
+                        v->ytABuf = v->pfABuf; v->ytABufLen = v->pfABufLen;
+                        v->pfABuf = NULL; v->pfABufLen = 0;
+                        FMP4_SAMPLE* tmpS = v->ytASamples; unsigned int tmpC = v->ytASampleCap;
+                        v->ytASamples = v->pfASamples; v->ytASampleCount = v->pfASampleCount; v->ytASampleCap = v->pfASampleCap;
+                        v->pfASamples = tmpS; v->pfASampleCap = tmpC; v->pfASampleCount = 0;
+                        v->ytASampleIdx = 0;
+                        v->ytANextSegIdx = v->pfANextSegIdx;
+                        v->pfAReady = 0;
+                    }
+                    else if (v->pfRunning && v->pfKind == 2)
+                    {
+                        break; /* Background audio prefetch almost ready; don't stall UI */
+                    }
+                    else if (v->ytANextSegIdx < v->ytASegCount)
+                    {
+                        yt_stop_prefetch(v);
                         if (!yt_fetch_audio_window(v, v->ytANextSegIdx)) break;
                     }
                     else break;
                 }
                 FMP4_SAMPLE as = v->ytASamples[v->ytASampleIdx];
-                if (as.timeMs > targetMs + 180U) break;
+                if (as.timeMs > audioTargetMs) break;
                 aac_play_raw_frame(v, v->ytABuf + as.offset, as.size);
                 v->ytASampleIdx++;
             }
         }
 
-        /* Decode video frames up to targetMs (up to 6 samples per tick for smooth 720p30/60 catch-up) */
-        for (int k = 0; k < 6; k++)
+        /* Decode at most 2 video samples per tick so UI & mouse/keyboard ALWAYS stay responsive! */
+        for (int k = 0; k < 2; k++)
         {
             if (v->ytVSampleIdx >= v->ytVSampleCount)
             {
-                if (v->ytVNextSegIdx < v->ytVSegCount)
+                if (v->pfVReady)
                 {
+                    /* Instant 0ms seamless swap from prefetched video buffer! */
+                    if (v->ytVBuf) free(v->ytVBuf);
+                    v->ytVBuf = v->pfVBuf; v->ytVBufLen = v->pfVBufLen;
+                    v->pfVBuf = NULL; v->pfVBufLen = 0;
+                    FMP4_SAMPLE* tmpS = v->ytVSamples; unsigned int tmpC = v->ytVSampleCap;
+                    v->ytVSamples = v->pfVSamples; v->ytVSampleCount = v->pfVSampleCount; v->ytVSampleCap = v->pfVSampleCap;
+                    v->pfVSamples = tmpS; v->pfVSampleCap = tmpC; v->pfVSampleCount = 0;
+                    v->ytVSampleIdx = 0;
+                    v->ytVNextSegIdx = v->pfVNextSegIdx;
+                    v->pfVReady = 0;
+                    yt_maybe_start_prefetch(v, nowMs);
+                }
+                else if (v->pfRunning && v->pfKind == 1)
+                {
+                    /* Background prefetch in progress — keep UI responsive and pause clock until ready */
+                    v->ytJustBuffered = 1;
+                    break;
+                }
+                else if (v->ytVNextSegIdx < v->ytVSegCount)
+                {
+                    yt_stop_prefetch(v);
                     if (!yt_fetch_video_window(v, v->ytVNextSegIdx, 0))
                     {
                         v->playing = 0;
-                        wv_scopy(v->status, "Stream paused (network fetch failed)", sizeof(v->status));
-                        return updated;
+                        wv_notify(v, "Stream paused (HTTP 403 / network error - Click Play to retry or R to reload)");
+                        return 1;
                     }
                     /* Clock will re-sync on next tick; break immediately so we don't jump ahead */
                     break;
@@ -1793,7 +2141,7 @@ int wv_tick(WEB_VIDEO* v, unsigned int nowMs)
             FMP4_SAMPLE vs = v->ytVSamples[v->ytVSampleIdx];
             if (vs.timeMs > targetMs) break;
 
-            int isLast = (k == 5 || v->ytVSampleIdx + 1U >= v->ytVSampleCount ||
+            int isLast = (k == 1 || v->ytVSampleIdx + 1U >= v->ytVSampleCount ||
                           v->ytVSamples[v->ytVSampleIdx + 1U].timeMs > targetMs);
             int popped = e264_decode_avcc_sample(v, v->ytVBuf + vs.offset, vs.size,
                                                  v->ytVNalLenSize, isLast);
@@ -1809,6 +2157,12 @@ int wv_tick(WEB_VIDEO* v, unsigned int nowMs)
     {
         unsigned int elapsed = (nowMs - v->playOriginTick) * (unsigned int)(v->speed > 0 ? v->speed : 1);
         unsigned int targetMs = v->playOriginMs + elapsed;
+        if (targetMs > v->posMs + 280U)
+        {
+            v->playOriginTick = nowMs;
+            v->playOriginMs = v->posMs;
+            targetMs = v->posMs + 34U;
+        }
         int updated = 0;
         unsigned int totalV = mp4_count(v, 0);
         unsigned int prefix = v->demux.track[v->videoTrack].CodecDescription.avc1.lengthSizeMinusOne + 1U;
@@ -1816,20 +2170,21 @@ int wv_tick(WEB_VIDEO* v, unsigned int nowMs)
         unsigned int totalA = mp4_count(v, 1);
         if (v->speed == 1)
         {
-            for (int k = 0; k < 8 && v->aIndex < totalA; k++)
+            unsigned int audioTargetMs = v->posMs + 180U;
+            for (int k = 0; k < 6 && v->aIndex < totalA; k++)
             {
                 MP4_SAMPLE as = mp4_sample_at(v, 1, v->aIndex, NULL);
-                if (as.timeMs > targetMs + 180U) break;
+                if (as.timeMs > audioTargetMs) break;
                 aac_play_raw_frame(v, v->mp4Data + as.offset, as.size);
                 v->aIndex++;
             }
         }
 
-        for (int k = 0; k < 4 && v->vIndex < totalV; k++)
+        for (int k = 0; k < 2 && v->vIndex < totalV; k++)
         {
             MP4_SAMPLE vs = mp4_sample_at(v, 0, v->vIndex, NULL);
             if (vs.timeMs > targetMs) break;
-            int isLast = (k == 3 || v->vIndex + 1U >= totalV ||
+            int isLast = (k == 1 || v->vIndex + 1U >= totalV ||
                           mp4_sample_at(v, 0, v->vIndex + 1U, NULL).timeMs > targetMs);
             int popped = e264_decode_avcc_sample(v, v->mp4Data + vs.offset, vs.size, prefix, isLast);
             v->posMs = vs.timeMs;

@@ -53,3 +53,8 @@ EXPORTS
     JG_NetTapTxPop
     JG_NetGetIfInfo
     JG_NetRunDhcp
+    JG_GetAudioVolume
+    JG_SetAudioVolume
+    JG_GetWallpaperStyle
+    JG_SetWallpaperStyle
+    JG_SetWallpaperPixels

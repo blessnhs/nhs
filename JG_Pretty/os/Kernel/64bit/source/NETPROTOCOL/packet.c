@@ -8,6 +8,7 @@
 
 extern netif_t netif_list;
 extern unsigned long timer_ticks;
+extern void net_proto_tcp_flush_acks (void);
 
 static SPINLOCK g_tx_pkt_lock;
 static int g_tx_pkt_lock_init = 0;
@@ -88,27 +89,36 @@ unsigned net_packet_handler (char *buf, unsigned len)
 	return 1;
 }
 
-/* Background task polling received frames from NIC ring */
+/* Background task polling received frames from NIC ring (batch-drained for high throughput) */
 unsigned task_net_packet ()
 {
 	netif_t *netif;
 
 	while (1) {
-		BOOL bReceived = FALSE;
-		for (netif = netif_list.next; netif != &netif_list; netif = netif->next) {
-			if (netif != 0 && netif->dev != 0) {
-				int ret = netdev_rx (netif->dev, netif->buf_rx, 2048);
-				if (ret > 0) {
-					bReceived = TRUE;
-					net_packet_handler (netif->buf_rx, (unsigned) ret);
+		int processed = 0;
+		for (int burst = 0; burst < 32; burst++) {
+			BOOL gotAny = FALSE;
+			for (netif = netif_list.next; netif != &netif_list; netif = netif->next) {
+				if (netif != 0 && netif->dev != 0) {
+					int ret = netdev_rx (netif->dev, netif->buf_rx, 2048);
+					if (ret > 0) {
+						gotAny = TRUE;
+						processed++;
+						net_packet_handler (netif->buf_rx, (unsigned) ret);
+					}
 				}
 			}
+			if (!gotAny)
+				break;
 		}
 
-		if (bReceived)
+		/* Flush any coalesced TCP ACKs immediately at end of RX burst (0ms delay) */
+		if (processed > 0) {
+			net_proto_tcp_flush_acks ();
 			Schedule ();
-		else
+		} else {
 			Sleep (1);
+		}
 	}
 
 	return 1;
@@ -158,7 +168,7 @@ unsigned init_packet ()
 		return 0;
 	}
 
-	TCB *task_netcore = CreateTask (TASK_FLAGS_THREAD | TASK_FLAGS_MEDIUM, 0, 0,
+	TCB *task_netcore = CreateTask (TASK_FLAGS_THREAD | TASK_FLAGS_HIGH, 0, 0,
 		(QWORD) task_net_packet, TASK_LOADBALANCINGID);
 
 	if (!task_netcore)

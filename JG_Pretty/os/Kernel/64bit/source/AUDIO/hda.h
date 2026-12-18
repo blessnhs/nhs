@@ -11,5 +11,9 @@ void HDA_Stop(void);
 void HDA_PlayTone(DWORD freqHz, DWORD durationMs);
 DWORD HDA_GetFramesPlayed(void);
 const char* HDA_GetCodecInfo(void);
+void HDA_SetVolume(int pct);
+int  HDA_GetVolume(void);
+void HDA_SetMute(BOOL mute);
+BOOL HDA_IsMuted(void);
 
 #endif /* __AUDIO_HDA_H__ */

@@ -47,7 +47,7 @@
 #define E1000_TCTL_EN       (1U << 1)
 #define E1000_TCTL_PSP      (1U << 3)
 
-#define E1000_RX_DESC_COUNT 32
+#define E1000_RX_DESC_COUNT 128
 #define E1000_TX_DESC_COUNT 16
 #define E1000_BUF_SIZE      2048
 
@@ -192,7 +192,7 @@ static void e1000_rx_poll_task(void)
     while (gs_e1000Ready)
     {
         e1000_pollRx();
-        Sleep(2);
+        Sleep(1);
     }
     ExitTask();
 }

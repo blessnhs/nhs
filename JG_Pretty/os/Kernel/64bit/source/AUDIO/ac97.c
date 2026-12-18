@@ -1,4 +1,5 @@
 #include "ac97.h"
+#include "hda.h"
 #include "../AssemblyUtility.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
@@ -225,6 +226,17 @@ BOOL AC97_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD cha
                     L = src16[sf * 2];
                     R = src16[sf * 2 + 1];
                 }
+            }
+            int vol = HDA_IsMuted() ? 0 : HDA_GetVolume();
+            if (vol <= 0)
+            {
+                L = 0; R = 0;
+            }
+            else if (vol < 100)
+            {
+                int g256 = (((vol * 256) / 100) + ((vol * vol * 256) / 10000)) >> 1;
+                L = (short)(((int)L * g256) >> 8);
+                R = (short)(((int)R * g256) >> 8);
             }
             dst[i * 2]     = L;
             dst[i * 2 + 1] = R;

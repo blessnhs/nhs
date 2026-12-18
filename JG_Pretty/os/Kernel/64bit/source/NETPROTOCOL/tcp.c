@@ -25,6 +25,19 @@ proto_tcp_backlog_t proto_tcp_backlog_list;
 static unsigned proto_tcp_seq = 1;
 static MUTEX mutex_tcp;
 static int mutex_tcp_init = 0;
+static proto_tcp_conn_t *gs_ackPendingConn = NULL;
+static unsigned gs_ackPendingPkts = 0;
+
+void net_proto_tcp_flush_acks (void)
+{
+	proto_tcp_conn_t *c = gs_ackPendingConn;
+	if (c != NULL && gs_ackPendingPkts > 0) {
+		gs_ackPendingConn = NULL;
+		gs_ackPendingPkts = 0;
+		if (c->fState == TCP_SOCKET_STATE_OPEN || c->fState == TCP_SOCKET_STATE_FIN_SENT)
+			_Ack (c);
+	}
+}
 
 static void tcp_ensure_lock (void)
 {
@@ -164,6 +177,10 @@ int net_proto_tcp_close (int fd)
 	if (!conn)
 		return -1;
 
+	if (gs_ackPendingConn == conn) {
+		gs_ackPendingConn = NULL;
+		gs_ackPendingPkts = 0;
+	}
 	return Close (conn);
 }
 
@@ -465,7 +482,7 @@ int net_proto_tcp_conn_invite (proto_tcp_conn_t *conn, net_ipv4 ip, net_port por
 	tcp.res = 0;
 	tcp.data_offset = 5;
 	tcp.flags = TCP_SYN | TCP_ACK;
-	tcp.window = htons (8192);
+	tcp.window = htons (65535);
 	tcp.checksum = 0;
 
 	int ret = net_proto_tcp_write (conn->netif, ip, &tcp, 0, 0);
@@ -675,7 +692,7 @@ bool ProvidesSequenceNumber (struct TCPPacket *packet, uint32_t sequenceNumber)
 
 int WindowSize ()
 {
-	return 32768;
+	return 65535;
 }
 
 int Send (netif_t *eth, uint16_t sourcePort, net_ipv4 destinationAddress,
@@ -921,14 +938,19 @@ void ProcessPacket (struct proto_tcp_conn_context *context, struct TCPPacket *pa
 			}
 		}
 
-		/* Advance cumulative ACK across contiguous queued segments */
-		struct TCPPacket *scan = context->fFirstPacket;
-		while (scan != NULL) {
-			if (scan->fSequenceNumber <= context->ack &&
-				scan->fSequenceNumber + (uint32_t) scan->fSize > context->ack) {
-				context->ack = scan->fSequenceNumber + (uint32_t) scan->fSize;
+		uint32_t old_ack = context->ack;
+		/* Fast O(1) ACK advance for in-order tail appends; full scan only on OOO fill */
+		if (pkt_seq == context->ack && packet->fNext == NULL) {
+			context->ack = pkt_seq + pkt_len;
+		} else {
+			struct TCPPacket *scan = context->fFirstPacket;
+			while (scan != NULL) {
+				if (scan->fSequenceNumber <= context->ack &&
+					scan->fSequenceNumber + (uint32_t) scan->fSize > context->ack) {
+					context->ack = scan->fSequenceNumber + (uint32_t) scan->fSize;
+				}
+				scan = scan->fNext;
 			}
-			scan = scan->fNext;
 		}
 
 		Unlock (&mutex_tcp);
@@ -939,10 +961,26 @@ void ProcessPacket (struct proto_tcp_conn_context *context, struct TCPPacket *pa
 				context->ack++;
 			if (context->fState == TCP_SOCKET_STATE_FIN_SENT)
 				context->fState = TCP_SOCKET_STATE_CLOSED;
+			if (gs_ackPendingConn == context) { gs_ackPendingConn = NULL; gs_ackPendingPkts = 0; }
+			_Ack (context);
+			return;
 		}
 
-		/* Immediately ACK received data (and FIN if present) */
-		_Ack (context);
+		/* Coalesce ACKs during RX bursts (every 4 segments, or immediately on OOO/burst end) */
+		if (pkt_seq != old_ack) {
+			if (gs_ackPendingConn == context) { gs_ackPendingConn = NULL; gs_ackPendingPkts = 0; }
+			_Ack (context);
+		} else {
+			if (gs_ackPendingConn != NULL && gs_ackPendingConn != context)
+				net_proto_tcp_flush_acks ();
+			gs_ackPendingConn = context;
+			gs_ackPendingPkts++;
+			if (gs_ackPendingPkts >= 4) {
+				gs_ackPendingConn = NULL;
+				gs_ackPendingPkts = 0;
+				_Ack (context);
+			}
+		}
 		return;
 	}
 

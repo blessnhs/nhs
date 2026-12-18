@@ -511,6 +511,19 @@ void InternalDrawText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
 /**
  *  영문자 문자 출력
  */
+extern const unsigned char g_vucEnglishFontAA[];
+
+static inline COLOR BlendColorAA( COLOR bg, COLOR fg, BYTE a )
+{
+    if( a == 0 ) return bg;
+    if( a == 255 ) return fg;
+    DWORD inv = 255U - ( DWORD )a;
+    DWORD r = ( ( ( ( fg >> 16 ) & 0xFFU ) * ( DWORD )a ) + ( ( ( bg >> 16 ) & 0xFFU ) * inv ) + 127U ) >> 8;
+    DWORD g = ( ( ( ( fg >> 8 )  & 0xFFU ) * ( DWORD )a ) + ( ( ( bg >> 8 )  & 0xFFU ) * inv ) + 127U ) >> 8;
+    DWORD b = ( ( ( fg           & 0xFFU ) * ( DWORD )a ) + ( ( bg           & 0xFFU ) * inv ) + 127U ) >> 8;
+    return ( COLOR )( ( r << 16 ) | ( g << 8 ) | b );
+}
+
 void InternalDrawEnglishText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
         int iX, int iY, COLOR stTextColor, COLOR stBackgroundColor, 
         const char* pcString, int iLength )
@@ -537,8 +550,7 @@ void InternalDrawEnglishText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress
     // 문자의 개수만큼 반복
     for( k = 0 ; k < iLength ; k++ )
     {
-        // 문자를 출력할 위치의 Y좌표를 구함
-        iCurrentY = iY * iMemoryAreaWidth;
+        unsigned char ucChar = ( unsigned char )pcString[ k ];
 
         // 현재 폰트를 표시하는 영역을 RECT 자료구조에 설정
         SetRectangleData( iCurrentX, iY, iCurrentX + FONT_ENGLISHWIDTH - 1,
@@ -548,56 +560,49 @@ void InternalDrawEnglishText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress
         if( GetOverlappedRectangle( pstMemoryArea, &stFontArea, 
                                      &stOverlappedArea ) == FALSE )
         {
-            // 문자 하나를 뛰어넘었으므로 폰트의 너비만큼 x좌표를 이동하여 다음 문자를 출력
             iCurrentX += FONT_ENGLISHWIDTH;
             continue;
         }
-        
-        // 비트맵 폰트 데이터에서 출력할 문자의 비트맵이 시작하는 위치를 계산
-        // 1바이트 * FONT_HEIGHT로 구성되어 있으므로 문자의 비트맵 위치는
-        // 아래와 같이 계산 가능
-        iBitmapStartIndex = pcString[ k ] * FONT_ENGLISHHEIGHT;
 
-        // 문자를 출력할 영역과 메모리 영역이 겹치는 부분을 이용하여 x, y오프셋과
-        // 출력할 너비, 높이를 계산
         iStartXOffset = stOverlappedArea.iX1 - iCurrentX;
         iStartYOffset = stOverlappedArea.iY1 - iY;
         iOverlappedWidth = GetRectangleWidth( &stOverlappedArea );
         iOverlappedHeight = GetRectangleHeight( &stOverlappedArea );
+        iCurrentY = ( iY + iStartYOffset ) * iMemoryAreaWidth;
 
-        // 출력에서 제외된 y오프셋만큼 비트맵 데이터를 제외
-        iBitmapStartIndex += iStartYOffset;        
-        
-        // 문자 출력
-        // 겹치는 영역의 y오프셋부터 높이만큼 출력
-        for( j = iStartYOffset ; j < iOverlappedHeight ; j++ )
+        // Printable ASCII (0x20..0x7E): 256-level Anti-Aliased TrueType rendering (Consolas Bold)
+        if( ucChar >= 0x20 && ucChar <= 0x7E )
         {
-            // 이번 라인에서 출력할 폰트 비트맵과 비트 오프셋 계산
-            bBitmap = g_vucEnglishFont[ iBitmapStartIndex++ ];
-            bCurrentBitmask = 0x01 << ( FONT_ENGLISHWIDTH - 1 - iStartXOffset );
-            
-            // 겹치는 영역의 x오프셋부터 너비만큼 현재 라인에 출력
-            for( i = iStartXOffset ; i < iOverlappedWidth ; i++ )
+            const unsigned char* pucGlyph = &g_vucEnglishFontAA[ ( int )( ucChar - 0x20 ) * 128 ];
+            for( j = 0 ; j < iOverlappedHeight ; j++ )
             {
-                // 비트가 설정되어있으면 화면에 문자색을 표시
-                if( bBitmap & bCurrentBitmask )
+                const unsigned char* pucRow = pucGlyph + ( iStartYOffset + j ) * FONT_ENGLISHWIDTH + iStartXOffset;
+                COLOR* pDst = &pstMemoryAddress[ iCurrentY + iCurrentX + iStartXOffset ];
+                for( i = 0 ; i < iOverlappedWidth ; i++ )
                 {
-                    pstMemoryAddress[ iCurrentY + iCurrentX + i ] = stTextColor;
+                    pDst[ i ] = BlendColorAA( stBackgroundColor, stTextColor, pucRow[ i ] );
                 }
-                // 비트가 설정되어있지 않으면 화면에 배경색을 표시
-                else
-                {
-                    pstMemoryAddress[ iCurrentY + iCurrentX + i ] = stBackgroundColor;
-                }
-                
-                bCurrentBitmask = bCurrentBitmask >> 1;
+                iCurrentY += iMemoryAreaWidth;
             }
-            
-            // 다음 라인으로 이동해야 하므로, 현재 y좌표에 메모리 영역의 너비만큼 더해줌
-            iCurrentY += iMemoryAreaWidth;
         }
-        
-        // 문자 하나를 다 출력했으면 폰트의 넓이만큼 X 좌표를 이동하여 다음 문자를 출력
+        else
+        {
+            // Control / box-drawing / extended glyphs: 1-bit bitmap fallback
+            iBitmapStartIndex = ( int )ucChar * FONT_ENGLISHHEIGHT + iStartYOffset;
+            for( j = 0 ; j < iOverlappedHeight ; j++ )
+            {
+                bBitmap = g_vucEnglishFont[ iBitmapStartIndex++ ];
+                bCurrentBitmask = 0x01 << ( FONT_ENGLISHWIDTH - 1 - iStartXOffset );
+                COLOR* pDst = &pstMemoryAddress[ iCurrentY + iCurrentX + iStartXOffset ];
+                for( i = 0 ; i < iOverlappedWidth ; i++ )
+                {
+                    pDst[ i ] = ( bBitmap & bCurrentBitmask ) ? stTextColor : stBackgroundColor;
+                    bCurrentBitmask >>= 1;
+                }
+                iCurrentY += iMemoryAreaWidth;
+            }
+        }
+
         iCurrentX += FONT_ENGLISHWIDTH;
     }
 }

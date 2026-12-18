@@ -2959,6 +2959,36 @@ static int WIN32_ABI w32_JG_NetRunDhcp(const char* ifName, JG_NET_IF_INFO* outIn
     return (ok == 0) ? 1 : 0;
 }
 
+static int WIN32_ABI w32_JG_GetAudioVolume(int* outVol, int* outMuted)
+{
+    if (outVol)   *outVol   = HDA_GetVolume();
+    if (outMuted) *outMuted = HDA_IsMuted() ? 1 : 0;
+    return 1;
+}
+
+static int WIN32_ABI w32_JG_SetAudioVolume(int vol, int muted)
+{
+    if (vol >= 0 && vol <= 100) HDA_SetVolume(vol);
+    if (muted == 0) HDA_SetMute(FALSE);
+    else if (muted == 1) HDA_SetMute(TRUE);
+    return 1;
+}
+
+static int WIN32_ABI w32_JG_GetWallpaperStyle(void)
+{
+    return GetDesktopWallpaperStyle();
+}
+
+static int WIN32_ABI w32_JG_SetWallpaperStyle(int style)
+{
+    return SetDesktopWallpaperStyle(style) ? 1 : 0;
+}
+
+static int WIN32_ABI w32_JG_SetWallpaperPixels(const DWORD* bgra, int width, int height)
+{
+    return SetDesktopWallpaperPixels(bgra, width, height) ? 1 : 0;
+}
+
 static QWORD WIN32_ABI w32_StubUnimplemented(void) { return 0; }
 
 // ============================================================================
@@ -3211,6 +3241,11 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_NetTapTxPop",            (void*)w32_JG_NetTapTxPop },
     { "JG_NetGetIfInfo",           (void*)w32_JG_NetGetIfInfo },
     { "JG_NetRunDhcp",             (void*)w32_JG_NetRunDhcp },
+    { "JG_GetAudioVolume",         (void*)w32_JG_GetAudioVolume },
+    { "JG_SetAudioVolume",         (void*)w32_JG_SetAudioVolume },
+    { "JG_GetWallpaperStyle",      (void*)w32_JG_GetWallpaperStyle },
+    { "JG_SetWallpaperStyle",      (void*)w32_JG_SetWallpaperStyle },
+    { "JG_SetWallpaperPixels",     (void*)w32_JG_SetWallpaperPixels },
     { NULL, NULL }
 };
 

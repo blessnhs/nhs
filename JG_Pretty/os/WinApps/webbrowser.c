@@ -398,6 +398,8 @@ typedef struct {
 
     JS_ENGINE* js;
     WEB_VIDEO* video;
+    char       ytVidId[24];
+    int        ytPrefQuality;
     int        jsConsoleOpen;
     char       jsAlertMsg[128];
     char       jsDocWrite[2048];
@@ -1262,8 +1264,12 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
     const char* ct = (contentType && contentType[0]) ? contentType : "application/x-www-form-urlencoded";
     const char* eh = (extraHeaders && extraHeaders[0]) ? extraHeaders : "";
 
-    /* Auto-attach matching cookies from Cookie Jar (skip for Innertube iOS anonymous video stream API) */
-    int skipCookies = (customUA && s_istrstr(customUA, "com.google.ios.youtube"));
+    /* Auto-attach matching cookies from Cookie Jar (skip for anonymous Innertube VR/VisionOS/iOS stream APIs) */
+    int skipCookies = (s_istrstr(eh, "X-YouTube-Client-Name: 5") ||
+                       s_istrstr(eh, "X-YouTube-Client-Name: 28") ||
+                       s_istrstr(eh, "X-YouTube-Client-Name: 101") ||
+                       (customUA && (s_istrstr(customUA, "com.google.ios.youtube") ||
+                                     s_istrstr(customUA, "youtube.vr.oculus"))));
     if (g_auth && !skipCookies)
     {
         uint64_t nowU = browser_unix_now();
@@ -1345,7 +1351,7 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
         {
             DWORD now = GetTickCount();
             DWORD rem = (now - startTick < timeoutMs) ? (timeoutMs - (now - startTick)) : 100;
-            if (total > 0 && rem > 1800) rem = 1800;
+            if (total > 0 && rem > 4500) rem = 4500;
             r = tls_read(tls, raw + total, (int)(cap - total), rem);
             if (r <= 0) break;
         }
@@ -1381,6 +1387,16 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
                             const char* vp = (const char*)(raw + j + 15);
                             while (*vp == ' ' || *vp == '\t') vp++;
                             contentLen = atoi(vp);
+                            if (contentLen > 0)
+                            {
+                                DWORD needCap = headerEnd + (DWORD)contentLen;
+                                if (needCap > maxCap) needCap = maxCap;
+                                if (needCap > cap)
+                                {
+                                    BYTE* nb = (BYTE*)realloc(raw, needCap + 1);
+                                    if (nb) { raw = nb; cap = needCap; }
+                                }
+                            }
                             break;
                         }
                     }
@@ -2053,14 +2069,22 @@ static void video_box_dims(int* outBoxW, int* outCvH, int* outBoxH)
 {
     int availW = g_clientW - 44;
     int availH = g_clientH - 120;
-    int boxW = (availW > 860) ? 860 : ((availW < 460) ? 460 : availW - 40);
-    if (boxW > 560 && g_clientH <= 640) boxW = 540;
+    /* Allow up to 1280x720 exact 1:1 native HD canvas when browser window is maximized */
+    int boxW = availW - 24;
+    if (boxW > 1288) boxW = 1288;
+    if (boxW < 460) boxW = 460;
+    int maxCvH = availH - 108;
+    if (maxCvH < 200) maxCvH = 200;
+    if (maxCvH > 720) maxCvH = 720;
     int cvH = ((boxW - 8) * 9) / 16;
-    int maxCvH = availH - 180;
-    if (maxCvH < 180) maxCvH = 180;
-    if (maxCvH > 440) maxCvH = 440;
-    if (cvH > maxCvH) cvH = maxCvH;
-    if (cvH < 180) cvH = 180;
+    if (cvH > maxCvH)
+    {
+        cvH = maxCvH;
+        boxW = (cvH * 16) / 9 + 8;
+        if (boxW > availW - 16) boxW = availW - 16;
+        if (boxW < 460) boxW = 460;
+    }
+    if (cvH < 200) cvH = 200;
     int boxH = cvH + 56;
     if (outBoxW) *outBoxW = boxW;
     if (outCvH)  *outCvH  = cvH;
@@ -4336,15 +4360,30 @@ static int parse_youtube_videos(const char* html, DWORD len, YT_VIDEO_ITEM* item
     return count;
 }
 
+static int str_is_printable_ascii(const char* s)
+{
+    if (!s || !s[0]) return 0;
+    for (int i = 0; s[i]; i++)
+    {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 0x20 || c > 0x7E) return 0;
+    }
+    return 1;
+}
+
 static void yt_add_header_ui(TAB_STATE* t, const char* query)
 {
     DOC_LINE* nav = doc_new_line(t, LK_NAV, 0, 0, 0, 0, -1, 0);
     if (nav)
     {
         LINE_BLD lb; memset(&lb, 0, sizeof(lb));
-        const char* acctLbl = (g_auth && wa_has_google_session(g_auth))
-            ? (g_auth->userName[0] ? g_auth->userName : "Google ON")
-            : "Sign In";
+        const char* acctLbl = "Sign In";
+        if (g_auth && wa_has_google_session(g_auth))
+        {
+            if (str_is_printable_ascii(g_auth->userName)) acctLbl = g_auth->userName;
+            else if (str_is_printable_ascii(g_auth->userEmail)) acctLbl = g_auth->userEmail;
+            else acctLbl = "Google ON";
+        }
         const char* labels[] = { "YouTube", "My Subs", "Liked", "Playlists", "Nature 4K", "Music", acctLbl };
         const char* urls[]   = {
             "https://www.youtube.com/",
@@ -4565,30 +4604,263 @@ static int yt_build_storyboard_url(const char* base, int lvlIdx, const char* nam
     return (out[0] != '\0');
 }
 
-static const char* YT_IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
-static const char* YT_IOS_HDR = "X-YouTube-Client-Name: 5\r\nX-YouTube-Client-Version: 20.10.4\r\n";
+static const char* YT_VR_UA       = "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+static const char* YT_VR_HDR      = "X-YouTube-Client-Name: 28\r\nX-YouTube-Client-Version: 1.61.48\r\n";
+static const char* YT_VISIONOS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+static const char* YT_VISIONOS_HDR= "X-YouTube-Client-Name: 101\r\nX-YouTube-Client-Version: 1.02\r\n";
+static const char* YT_TV_UA       = "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36";
+static const char* YT_TV_HDR      = "X-YouTube-Client-Name: 7\r\nX-YouTube-Client-Version: 7.20250923.13.00\r\n";
+static const char* YT_IOS_UA      = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
+static const char* YT_IOS_HDR     = "X-YouTube-Client-Name: 5\r\nX-YouTube-Client-Version: 20.10.4\r\n";
+static const char* g_ytStreamUA   = "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+
+/* Persistent HTTP/1.1 Keep-Alive TLS connection cache for YouTube googlevideo.com DASH segments.
+ * Protected by atomic g_ytKaLock so background prefetch thread and main UI thread NEVER race! */
+static volatile int g_ytKaLock = 0;
+static int       g_ytKaFd = -1;
+static TLS_CONN* g_ytKaTls = 0;
+static char      g_ytKaHost[128] = "";
+static WORD      g_ytKaPort = 0;
+static DWORD     g_ytKaLastTick = 0;
+static int       g_ytLastHttpStatus = 0;
+
+static void yt_ka_close_locked(void)
+{
+    if (g_ytKaTls) { tls_close(g_ytKaTls); g_ytKaTls = 0; }
+    if (g_ytKaFd >= 0) { closesocket(g_ytKaFd); g_ytKaFd = -1; }
+    g_ytKaHost[0] = '\0';
+    g_ytKaPort = 0;
+}
+
+static void yt_ka_close(void)
+{
+    int guard = 0;
+    while (__sync_lock_test_and_set(&g_ytKaLock, 1) != 0)
+    {
+        if (++guard > 400) return;
+        Sleep(5);
+    }
+    yt_ka_close_locked();
+    __sync_lock_release(&g_ytKaLock);
+}
+
+static int yt_ka_fetch_once_locked(const char* url, unsigned char** outBuf, unsigned int* outLen, int* outNeedFallback)
+{
+    *outNeedFallback = 0;
+    g_ytLastHttpStatus = 0;
+    int isHttps = 0;
+    WORD port = 443;
+    char host[128];
+    char* path = (char*)malloc(2304);
+    if (!path) return 0;
+    if (!parse_url(url, &isHttps, host, sizeof(host), &port, path, 2304) || !isHttps)
+    {
+        free(path);
+        *outNeedFallback = 1;
+        return 0;
+    }
+
+    DWORD nowTick = GetTickCount();
+    if (!g_ytKaTls || g_ytKaFd < 0 ||
+        !s_ieq(g_ytKaHost, host) || g_ytKaPort != port ||
+        (nowTick - g_ytKaLastTick) > 25000U)
+    {
+        yt_ka_close_locked();
+        DWORD ip4 = inet_addr(host);
+        if (ip4 == 0xFFFFFFFFU)
+        {
+            HOSTENT* he = gethostbyname(host);
+            if (!he || !he->h_addr_list || !he->h_addr_list[0]) { free(path); return 0; }
+            memcpy(&ip4, he->h_addr_list[0], 4);
+        }
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (fd < 0) { free(path); return 0; }
+        SOCKADDR_IN sa;
+        memset(&sa, 0, sizeof(sa));
+        sa.sin_family = AF_INET;
+        sa.sin_port = htons(port);
+        sa.sin_addr = ip4;
+        if (connect(fd, &sa, (int)sizeof(sa)) != 0)
+        {
+            closesocket(fd);
+            free(path);
+            return 0;
+        }
+        DWORD nb = 1;
+        ioctlsocket(fd, (int)FIONBIO, &nb);
+        g_ytKaFd = fd;
+        char errTmp[96];
+        TLS_IO io = { ws_tls_send, ws_tls_recv, ws_tls_tick, &g_ytKaFd };
+        g_ytKaTls = tls_connect(&io, host, 10000, errTmp, sizeof(errTmp));
+        if (!g_ytKaTls)
+        {
+            closesocket(g_ytKaFd);
+            g_ytKaFd = -1;
+            free(path);
+            return 0;
+        }
+        s_copy(g_ytKaHost, host, sizeof(g_ytKaHost));
+        g_ytKaPort = port;
+    }
+
+    char* req = (char*)malloc(3072);
+    if (!req) { free(path); return 0; }
+    int reqLen = snprintf(req, 3072,
+        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\nAccept: */*\r\nConnection: keep-alive\r\n\r\n",
+        path, host, g_ytStreamUA);
+    free(path);
+
+    if (tls_write(g_ytKaTls, (const tls_u8*)req, reqLen) != reqLen)
+    {
+        free(req);
+        yt_ka_close_locked();
+        return 0;
+    }
+    free(req);
+
+    /* Read HTTP response headers first (tight 5s timeout detects stale Keep-Alive quickly) */
+    BYTE hdrBuf[4096];
+    DWORD hdrTotal = 0, hdrEnd = 0;
+    DWORD t0 = GetTickCount();
+    while (hdrTotal < sizeof(hdrBuf) - 1 && hdrEnd == 0)
+    {
+        DWORD el = GetTickCount() - t0;
+        if (el >= 5000U) break;
+        int r = tls_read(g_ytKaTls, hdrBuf + hdrTotal, (int)(sizeof(hdrBuf) - 1 - hdrTotal), 5000U - el);
+        if (r <= 0) break;
+        hdrTotal += (DWORD)r;
+        hdrBuf[hdrTotal] = '\0';
+        for (DWORD i = 0; i + 3 < hdrTotal; i++)
+        {
+            if (hdrBuf[i] == '\r' && hdrBuf[i + 1] == '\n' && hdrBuf[i + 2] == '\r' && hdrBuf[i + 3] == '\n')
+            {
+                hdrEnd = i + 4;
+                break;
+            }
+        }
+    }
+    if (hdrEnd == 0) { yt_ka_close_locked(); return 0; }
+
+    /* Parse status code, Content-Length, and Connection: close */
+    int statusCode = 0, contentLen = -1, serverClose = 0;
+    const char* sp = strchr((const char*)hdrBuf, ' ');
+    if (sp) statusCode = atoi(sp + 1);
+    g_ytLastHttpStatus = statusCode;
+    for (DWORD j = 0; j < hdrEnd; j++)
+    {
+        if (j == 0 || hdrBuf[j - 1] == '\n')
+        {
+            const char* ln = (const char*)(hdrBuf + j);
+            if (s_istarts(ln, "Content-Length:"))
+            {
+                const char* vp = ln + 15;
+                while (*vp == ' ' || *vp == '\t') vp++;
+                contentLen = atoi(vp);
+            }
+            else if (s_istarts(ln, "Connection:"))
+            {
+                const char* vp = ln + 11;
+                while (*vp == ' ' || *vp == '\t') vp++;
+                if (s_istarts(vp, "close")) serverClose = 1;
+            }
+        }
+    }
+
+    if ((statusCode != 200 && statusCode != 206) || contentLen <= 0 || (DWORD)contentLen > HTTP_MAX_BODY)
+    {
+        yt_ka_close_locked();
+        if (statusCode == 301 || statusCode == 302 || statusCode == 303 || statusCode == 307 || statusCode == 308)
+            *outNeedFallback = 1;
+        else if (statusCode == 403 || statusCode == 404 || statusCode == 410)
+            *outNeedFallback = 2; /* Hard HTTP error: skip redundant retries and let player refresh URL */
+        return 0;
+    }
+
+    /* Single exact-size allocation for the DASH segment body (zero realloc copies!) */
+    unsigned char* body = (unsigned char*)malloc((DWORD)contentLen + 1);
+    if (!body) { yt_ka_close_locked(); return 0; }
+
+    DWORD got = hdrTotal - hdrEnd;
+    if (got > (DWORD)contentLen) got = (DWORD)contentLen;
+    if (got > 0) memcpy(body, hdrBuf + hdrEnd, got);
+
+    while (got < (DWORD)contentLen)
+    {
+        DWORD el = GetTickCount() - t0;
+        if (el >= 14000U) break;
+        DWORD rem = 14000U - el;
+        if (rem > 3500U) rem = 3500U;
+        int r = tls_read(g_ytKaTls, body + got, (int)((DWORD)contentLen - got), rem);
+        if (r <= 0) break;
+        got += (DWORD)r;
+    }
+
+    if (got < (DWORD)contentLen)
+    {
+        free(body);
+        yt_ka_close_locked();
+        return 0;
+    }
+
+    body[got] = '\0';
+    g_ytKaLastTick = GetTickCount();
+    if (serverClose) yt_ka_close_locked();
+
+    *outBuf = body;
+    *outLen = got;
+    return 1;
+}
 
 static int yt_fetch_range_cb(void* ctx, const char* url,
-                             unsigned int rangeStart, unsigned int rangeEnd,
+                             unsigned long long rangeStart, unsigned long long rangeEnd,
                              unsigned char** outBuf, unsigned int* outLen)
 {
     (void)ctx;
     if (!url || !url[0] || !outBuf || !outLen) return 0;
     char* rurl = (char*)malloc(2304);
-    HTTP_RESP* sr = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
-    if (!rurl || !sr) { if (rurl) free(rurl); if (sr) free(sr); return 0; }
-    snprintf(rurl, 2304, "%s&range=%u-%u", url, rangeStart, rangeEnd);
-    int ok = 0;
-    if (http_fetch_ex(rurl, 0, 0, YT_IOS_UA, 0, sr, 15000) && sr->body && sr->bodyLen > 0 &&
-        (sr->statusCode == 200 || sr->statusCode == 206))
+    if (!rurl) return 0;
+    snprintf(rurl, 2304, "%s&range=%llu-%llu", url, rangeStart, rangeEnd);
+
+    /* Fast path: reuse persistent Keep-Alive TLS connection if lock is free (zero thread race!) */
+    int needFb = 0;
+    if (__sync_lock_test_and_set(&g_ytKaLock, 1) == 0)
     {
-        *outBuf = sr->body;
-        *outLen = sr->bodyLen;
-        sr->body = 0; /* ownership transferred to caller */
-        ok = 1;
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            if (yt_ka_fetch_once_locked(rurl, outBuf, outLen, &needFb))
+            {
+                __sync_lock_release(&g_ytKaLock);
+                free(rurl);
+                return 1;
+            }
+            if (needFb != 0) break;
+        }
+        __sync_lock_release(&g_ytKaLock);
+        if (needFb == 2)
+        {
+            /* Hard HTTP 403/404/410: fail fast so web_video.c can refresh URLs immediately */
+            free(rurl);
+            return 0;
+        }
     }
-    if (sr->body) free(sr->body);
-    free(sr);
+
+    /* Independent one-shot fallback path (handles concurrent thread, 302 redirects, chunked) */
+    HTTP_RESP* sr = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    int ok = 0;
+    if (sr)
+    {
+        if (http_fetch_ex(rurl, 0, 0, g_ytStreamUA, 0, sr, 15000) && sr->body && sr->bodyLen > 0 &&
+            (sr->statusCode == 200 || sr->statusCode == 206))
+        {
+            *outBuf = sr->body;
+            *outLen = sr->bodyLen;
+            sr->body = 0;
+            ok = 1;
+        }
+        if (sr->statusCode > 0) g_ytLastHttpStatus = sr->statusCode;
+        if (sr->body) free(sr->body);
+        free(sr);
+    }
     free(rurl);
     return ok;
 }
@@ -4657,6 +4929,172 @@ static int yt_extract_adaptive_itag(const char* json, const char* end, int targe
     return 0;
 }
 
+/* Multi-client Innertube query: tries unrestricted full-length clients first
+ * (ANDROID_VR -> VISIONOS -> authenticated TVHTML5 -> IOS fallback) to avoid YouTube's
+ * 60-second anonymous iOS HTTP 403 PO-token cap! */
+static int yt_query_player_streams(const char* vid, int prefQuality,
+                                   char* vUrl, int vCap, unsigned int* vIdxEnd, int* vW, int* vH, int* vFps,
+                                   char* aUrl, int aCap, unsigned int* aIdxEnd,
+                                   char* vTitle, int titleCap, char* vAuthor, int authCap,
+                                   char* vLenStr, int lenCap, char* vViews, int viewsCap,
+                                   char* vDesc, int descCap,
+                                   const char** outClientTag, TAB_STATE* t)
+{
+    if (!vid || !vid[0] || !vUrl || !aUrl) return 0;
+    vUrl[0] = '\0'; aUrl[0] = '\0';
+    if (vIdxEnd) *vIdxEnd = 0;
+    if (aIdxEnd) *aIdxEnd = 0;
+    if (outClientTag) *outClientTag = "";
+
+    typedef struct {
+        const char* tag;
+        const char* ua;
+        const char* hdr;
+        int         needCookies;
+    } YT_CLIENT_SPEC;
+
+    const YT_CLIENT_SPEC clients[4] = {
+        { "VR",       YT_VR_UA,       YT_VR_HDR,       0 },
+        { "VisionOS", YT_VISIONOS_UA, YT_VISIONOS_HDR, 0 },
+        { "TV",       YT_TV_UA,       YT_TV_HDR,       1 },
+        { "iOS",      YT_IOS_UA,      YT_IOS_HDR,      0 },
+    };
+
+    HTTP_RESP* apiResp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!apiResp) return 0;
+
+    int pq = (prefQuality > 0) ? prefQuality : 720;
+    int gotAny = 0;
+
+    for (int ci = 0; ci < 4; ci++)
+    {
+        if (clients[ci].needCookies && (!g_auth || !g_auth->cookieSignedIn))
+            continue;
+
+        char postJson[640];
+        if (ci == 0)
+        {
+            snprintf(postJson, sizeof(postJson),
+                "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\","
+                "\"clientVersion\":\"1.61.48\",\"hl\":\"en\",\"gl\":\"US\","
+                "\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\","
+                "\"osName\":\"Android\",\"osVersion\":\"12L\",\"androidSdkVersion\":32}}}", vid);
+        }
+        else if (ci == 1)
+        {
+            snprintf(postJson, sizeof(postJson),
+                "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"VISIONOS\","
+                "\"clientVersion\":\"1.02\",\"hl\":\"en\",\"gl\":\"US\","
+                "\"deviceMake\":\"Apple\",\"deviceModel\":\"RealityDevice17,1\","
+                "\"osName\":\"visionOS\",\"osVersion\":\"26.5.23O471\"}}}", vid);
+        }
+        else if (ci == 2)
+        {
+            snprintf(postJson, sizeof(postJson),
+                "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"TVHTML5\","
+                "\"clientVersion\":\"7.20250923.13.00\",\"hl\":\"en\",\"gl\":\"US\","
+                "\"deviceMake\":\"Samsung\",\"deviceModel\":\"Tizen\","
+                "\"osName\":\"Tizen\",\"osVersion\":\"6.5\"}}}", vid);
+        }
+        else
+        {
+            snprintf(postJson, sizeof(postJson),
+                "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"IOS\","
+                "\"clientVersion\":\"20.10.4\",\"hl\":\"en\",\"gl\":\"US\","
+                "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\","
+                "\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"}}}", vid);
+        }
+
+        if (http_fetch_ex("https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+                          postJson, "application/json", clients[ci].ua, clients[ci].hdr, apiResp, 8500)
+            && apiResp->body && apiResp->bodyLen > 256)
+        {
+            const char* js = (const char*)apiResp->body;
+            const char* je = js + apiResp->bodyLen;
+
+            if (vTitle && !vTitle[0])
+            {
+                const char* vd = strstr(js, "\"videoDetails\":{");
+                if (vd)
+                {
+                    const char* vde = vd + 12000; if (vde > je) vde = je;
+                    yt_extract_quoted_after(vd, vde, "\"title\":\"", vTitle, titleCap);
+                    if (vAuthor) yt_extract_quoted_after(vd, vde, "\"author\":\"", vAuthor, authCap);
+                    if (vLenStr) yt_extract_quoted_after(vd, vde, "\"lengthSeconds\":\"", vLenStr, lenCap);
+                    if (vViews)  yt_extract_quoted_after(vd, vde, "\"viewCount\":\"", vViews, viewsCap);
+                    if (vDesc)   yt_extract_quoted_after(vd, vde, "\"shortDescription\":\"", vDesc, descCap);
+                }
+            }
+
+            const char* sd = strstr(js, "\"adaptiveFormats\":[");
+            if (sd)
+            {
+                unsigned int ie = 0; int w = 0, h = 0, fps = 30;
+                int gotV = 0;
+                if (pq >= 1080)
+                {
+                    gotV = yt_extract_adaptive_itag(sd, je, 137, vUrl, vCap, &ie, &w, &h, &fps);
+                    if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 299, vUrl, vCap, &ie, &w, &h, &fps);
+                }
+                if (!gotV && pq >= 720)
+                {
+                    gotV = yt_extract_adaptive_itag(sd, je, 136, vUrl, vCap, &ie, &w, &h, &fps);
+                    if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 298, vUrl, vCap, &ie, &w, &h, &fps);
+                }
+                if (!gotV && pq >= 480)
+                    gotV = yt_extract_adaptive_itag(sd, je, 135, vUrl, vCap, &ie, &w, &h, &fps);
+                if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 134, vUrl, vCap, &ie, &w, &h, &fps);
+                if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 133, vUrl, vCap, &ie, &w, &h, &fps);
+                if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 160, vUrl, vCap, &ie, &w, &h, &fps);
+                if (gotV && ie >= 64)
+                {
+                    if (vIdxEnd) *vIdxEnd = ie;
+                    if (vW) *vW = w;
+                    if (vH) *vH = h;
+                    if (vFps) *vFps = fps;
+                    unsigned int aie = 0;
+                    if (yt_extract_adaptive_itag(sd, je, 140, aUrl, aCap, &aie, 0, 0, 0) && aIdxEnd)
+                        *aIdxEnd = aie;
+                    g_ytStreamUA = clients[ci].ua;
+                    yt_ka_close();
+                    if (outClientTag) *outClientTag = clients[ci].tag;
+                    if (t)
+                    {
+                        t->httpStatus = apiResp->statusCode;
+                        t->tlsVer = apiResp->tlsVer;
+                        s_copy(t->tlsInfo, apiResp->tlsInfo, sizeof(t->tlsInfo));
+                        if (t->rawBody) free(t->rawBody);
+                        t->rawBody = apiResp->body; t->rawLen = apiResp->bodyLen;
+                        apiResp->body = 0;
+                    }
+                    gotAny = 1;
+                }
+            }
+            if (apiResp->body) { free(apiResp->body); apiResp->body = 0; }
+            if (gotAny) break;
+        }
+        else if (apiResp->body)
+        {
+            free(apiResp->body);
+            apiResp->body = 0;
+        }
+    }
+
+    free(apiResp);
+    return gotAny;
+}
+
+static int yt_refresh_stream_cb(void* ctx, char* outVideoUrl, int vCap, char* outAudioUrl, int aCap)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!t || !t->ytVidId[0]) return 0;
+    return yt_query_player_streams(t->ytVidId, t->ytPrefQuality,
+                                   outVideoUrl, vCap, 0, 0, 0, 0,
+                                   outAudioUrl, aCap, 0,
+                                   0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                   0, 0);
+}
+
 static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
 {
     char watchUrl[MAX_URL];
@@ -4665,9 +5103,11 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
     else
         snprintf(watchUrl, sizeof(watchUrl), "https://www.youtube.com/watch?v=%s", vid);
     s_copy(t->url, watchUrl, MAX_URL);
+    s_copy(t->ytVidId, vid, sizeof(t->ytVidId));
+    t->ytPrefQuality = (prefQuality > 0) ? prefQuality : 720;
     snprintf(t->title, MAX_TITLE, "YouTube: %s", vid);
     snprintf(t->status, sizeof(t->status), "Connecting YouTube %dp HD H.264 stream (%s)...",
-             prefQuality > 0 ? prefQuality : 720, vid);
+             t->ytPrefQuality, vid);
     if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
 
     t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
@@ -4680,72 +5120,24 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
     char vTitle[96], vAuthor[48], vLenStr[16], vViews[24], vDesc[320];
     vTitle[0] = vAuthor[0] = vLenStr[0] = vViews[0] = vDesc[0] = '\0';
 
-    /* Step 1: Query YouTube Innertube API (iOS client) for real 30fps H.264 + AAC DASH streams! */
+    /* Step 1: Query YouTube Innertube API (VR / VisionOS / TV / iOS cascade) for H.264 + AAC DASH streams */
     int videoStarted = 0;
     char* vUrl = (char*)calloc(1, 2048);
     char* aUrl = (char*)calloc(1, 2048);
     unsigned int vIdxEnd = 0, aIdxEnd = 0;
     int vW = 0, vH = 0, vFps = 30;
+    const char* clientTag = "";
 
-    HTTP_RESP* apiResp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
-    if (apiResp && vUrl && aUrl && t->video)
+    if (vUrl && aUrl && t->video)
     {
-        char postJson[512];
-        snprintf(postJson, sizeof(postJson),
-            "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"IOS\","
-            "\"clientVersion\":\"20.10.4\",\"hl\":\"en\",\"gl\":\"US\","
-            "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\","
-            "\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"}}}", vid);
-
-        if (http_fetch_ex("https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
-                          postJson, "application/json", YT_IOS_UA, YT_IOS_HDR, apiResp, 10000)
-            && apiResp->body && apiResp->bodyLen > 256)
-        {
-            const char* js = (const char*)apiResp->body;
-            const char* je = js + apiResp->bodyLen;
-            t->httpStatus = apiResp->statusCode;
-            t->tlsVer = apiResp->tlsVer;
-            s_copy(t->tlsInfo, apiResp->tlsInfo, sizeof(t->tlsInfo));
-
-            const char* vd = strstr(js, "\"videoDetails\":{");
-            if (vd)
-            {
-                const char* vde = vd + 12000; if (vde > je) vde = je;
-                yt_extract_quoted_after(vd, vde, "\"title\":\"", vTitle, sizeof(vTitle));
-                yt_extract_quoted_after(vd, vde, "\"author\":\"", vAuthor, sizeof(vAuthor));
-                yt_extract_quoted_after(vd, vde, "\"lengthSeconds\":\"", vLenStr, sizeof(vLenStr));
-                yt_extract_quoted_after(vd, vde, "\"viewCount\":\"", vViews, sizeof(vViews));
-                yt_extract_quoted_after(vd, vde, "\"shortDescription\":\"", vDesc, sizeof(vDesc));
-            }
-
-            const char* sd = strstr(js, "\"adaptiveFormats\":[");
-            if (sd)
-            {
-                /* Default 720p HD: 136 (720p30) -> 298 (720p60) -> 135 (480p) -> 134 (360p) -> 133 (240p) -> 160 (144p) */
-                int pq = (prefQuality > 0) ? prefQuality : 720;
-                int gotV = 0;
-                if (pq >= 720)
-                {
-                    gotV = yt_extract_adaptive_itag(sd, je, 136, vUrl, 2048, &vIdxEnd, &vW, &vH, &vFps);
-                    if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 298, vUrl, 2048, &vIdxEnd, &vW, &vH, &vFps);
-                }
-                if (!gotV && pq >= 480)
-                    gotV = yt_extract_adaptive_itag(sd, je, 135, vUrl, 2048, &vIdxEnd, &vW, &vH, &vFps);
-                if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 134, vUrl, 2048, &vIdxEnd, &vW, &vH, &vFps);
-                if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 133, vUrl, 2048, &vIdxEnd, &vW, &vH, &vFps);
-                if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 160, vUrl, 2048, &vIdxEnd, &vW, &vH, &vFps);
-                if (gotV)
-                {
-                    yt_extract_adaptive_itag(sd, je, 140, aUrl, 2048, &aIdxEnd, 0, 0, 0);
-                }
-            }
-            if (t->rawBody) free(t->rawBody);
-            t->rawBody = apiResp->body; t->rawLen = apiResp->bodyLen;
-            apiResp->body = 0;
-        }
-        if (apiResp->body) free(apiResp->body);
+        yt_query_player_streams(vid, prefQuality,
+                                vUrl, 2048, &vIdxEnd, &vW, &vH, &vFps,
+                                aUrl, 2048, &aIdxEnd,
+                                vTitle, sizeof(vTitle), vAuthor, sizeof(vAuthor),
+                                vLenStr, sizeof(vLenStr), vViews, sizeof(vViews),
+                                vDesc, sizeof(vDesc),
+                                &clientTag, t);
     }
-    if (apiResp) free(apiResp);
 
     if (vUrl && vUrl[0] && vIdxEnd >= 64 && t->video)
     {
@@ -4758,12 +5150,13 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
         doc_new_line(t, LK_VIDEO, 0, 1, 0, 0, -1, 0);
 
         char meta[MAX_LINE_TEXT];
-        snprintf(meta, sizeof(meta), "Channel: %s  |  Duration: %d:%02d  |  Views: %s  |  Stream: %dx%d %dfps H.264%s",
+        snprintf(meta, sizeof(meta), "Channel: %s | %d:%02d | %s views | %dx%d %dfps H.264%s [%s]",
                  vAuthor[0] ? vAuthor : "YouTube", lenSec / 60, lenSec % 60,
-                 vViews[0] ? vViews : "N/A", vW, vH, vFps, (aUrl && aUrl[0]) ? "+AAC" : "");
+                 vViews[0] ? vViews : "N/A", vW, vH, vFps, (aUrl && aUrl[0]) ? "+AAC" : "",
+                 (clientTag && clientTag[0]) ? clientTag : "YT");
         doc_add_simple(t, meta, LK_ASIDE, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
 
-        /* 1-click Quality Switcher bar (720p HD default | 480p | 360p) */
+        /* 1-click Quality Switcher bar (1080p FHD | 720p HD default | 480p | 360p) */
         {
             DOC_LINE* qnav = doc_new_line(t, LK_NAV, 0, 0, 0, 0, -1, 0);
             if (qnav)
@@ -4771,9 +5164,9 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
                 LINE_BLD lb; memset(&lb, 0, sizeof(lb));
                 const char* qlbl = "Quality: ";
                 for (int k = 0; qlbl[k]; k++) lb_append_char(&lb, qlbl[k], SF_BOLD, 0, 0, 0, -1);
-                const char* qnames[3] = { "720p HD", "480p", "360p" };
-                const int qvals[3] = { 720, 480, 360 };
-                for (int qi = 0; qi < 3; qi++)
+                const char* qnames[4] = { "1080p FHD", "720p HD", "480p", "360p" };
+                const int qvals[4] = { 1080, 720, 480, 360 };
+                for (int qi = 0; qi < 4; qi++)
                 {
                     if (qi > 0)
                     {
@@ -4803,6 +5196,7 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
                               (unsigned int)(lenSec > 0 ? lenSec : 0) * 1000U,
                               yt_fetch_range_cb, yt_status_cb, t, GetTickCount()))
         {
+            wv_set_refresh_fn(t->video, yt_refresh_stream_cb);
             videoStarted = 1;
         }
     }
@@ -7129,7 +7523,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (sp) { while (*sp == ' ') sp++; if (*sp) s_copy(startUrl, sp, sizeof(startUrl)); }
         }
         open_new_tab(startUrl);
-        SetTimer(hwnd, 1, 16, 0);
+        SetTimer(hwnd, 1, 25, 0);
         compose_frame();
         return 0;
     }

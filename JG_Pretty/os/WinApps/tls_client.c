@@ -41,6 +41,10 @@ static tls_u32 rd_be32(const tls_u8* p)
 {
     return ((tls_u32)p[0] << 24) | ((tls_u32)p[1] << 16) | ((tls_u32)p[2] << 8) | (tls_u32)p[3];
 }
+static tls_u64 rd_be64(const tls_u8* p)
+{
+    return ((tls_u64)rd_be32(p) << 32) | (tls_u64)rd_be32(p + 4);
+}
 static tls_u16 rd_be16(const tls_u8* p)
 {
     return (tls_u16)(((tls_u16)p[0] << 8) | (tls_u16)p[1]);
@@ -478,30 +482,70 @@ static void aes128_encrypt_block(const tls_u8 rk[176], const tls_u8 in[16], tls_
     memcpy(out, s, 16);
 }
 
-static void ghash_mul(tls_u8 X[16], const tls_u8 H[16])
+/* Fast 64-bit 4-bit Shoup table GHASH (NIST SP 800-38D) — ~30-40x faster than bit-by-bit */
+typedef struct {
+    tls_u64 hi[16];
+    tls_u64 lo[16];
+} GHASH_TBL;
+
+static const tls_u16 g_ghashR4[16] = {
+    0x0000, 0x1C20, 0x3840, 0x2460, 0x7080, 0x6CA0, 0x48C0, 0x54E0,
+    0xE100, 0xFD20, 0xD940, 0xC560, 0x9180, 0x8DA0, 0xA9C0, 0xB5E0
+};
+
+static void ghash_init_table(GHASH_TBL* t, const tls_u8 H[16])
 {
-    tls_u8 Z[16], V[16];
-    memset(Z, 0, 16);
-    memcpy(V, H, 16);
-    for (int i = 0; i < 128; i++)
+    tls_u64 hh = rd_be64(H);
+    tls_u64 hl = rd_be64(H + 8);
+    t->hi[0] = 0; t->lo[0] = 0;
+    t->hi[8] = hh; t->lo[8] = hl;
+    for (int p = 4; p >= 1; p >>= 1)
     {
-        if (X[i >> 3] & (0x80 >> (i & 7)))
-            for (int j = 0; j < 16; j++) Z[j] ^= V[j];
-        int lsb = V[15] & 1;
-        for (int j = 15; j > 0; j--) V[j] = (tls_u8)((V[j] >> 1) | ((V[j - 1] & 1) << 7));
-        V[0] >>= 1;
-        if (lsb) V[0] ^= 0xE1;
+        tls_u64 ph = t->hi[p << 1], pl = t->lo[p << 1];
+        tls_u64 lsb = pl & 1ULL;
+        t->lo[p] = (pl >> 1) | (ph << 63);
+        t->hi[p] = (ph >> 1) ^ (lsb ? 0xE100000000000000ULL : 0ULL);
     }
-    memcpy(X, Z, 16);
+    for (int i = 2; i < 16; i <<= 1)
+    {
+        for (int j = 1; j < i; j++)
+        {
+            t->hi[i + j] = t->hi[i] ^ t->hi[j];
+            t->lo[i + j] = t->lo[i] ^ t->lo[j];
+        }
+    }
 }
 
-static void ghash_update(tls_u8 Y[16], const tls_u8 H[16], const tls_u8* data, tls_u32 len)
+static void ghash_mul_fast(tls_u8 X[16], const GHASH_TBL* t)
+{
+    tls_u64 zh = 0, zl = 0;
+    for (int i = 15; i >= 0; i--)
+    {
+        tls_u8 b = X[i];
+        tls_u32 loN = b & 0x0FU;
+        tls_u32 hiN = (b >> 4) & 0x0FU;
+
+        tls_u32 rem = (tls_u32)(zl & 0x0FULL);
+        zl = (zl >> 4) | (zh << 60);
+        zh = (zh >> 4) ^ ((tls_u64)g_ghashR4[rem] << 48);
+        zh ^= t->hi[loN]; zl ^= t->lo[loN];
+
+        rem = (tls_u32)(zl & 0x0FULL);
+        zl = (zl >> 4) | (zh << 60);
+        zh = (zh >> 4) ^ ((tls_u64)g_ghashR4[rem] << 48);
+        zh ^= t->hi[hiN]; zl ^= t->lo[hiN];
+    }
+    wr_be64(X, zh);
+    wr_be64(X + 8, zl);
+}
+
+static void ghash_update(tls_u8 Y[16], const GHASH_TBL* t, const tls_u8* data, tls_u32 len)
 {
     while (len > 0)
     {
         tls_u32 take = (len >= 16) ? 16 : len;
         for (tls_u32 i = 0; i < take; i++) Y[i] ^= data[i];
-        ghash_mul(Y, H);
+        ghash_mul_fast(Y, t);
         data += take; len -= take;
     }
 }
@@ -512,17 +556,19 @@ static void aes128_gcm_crypt(const tls_u8 key[16], const tls_u8 nonce[12],
                              tls_u8 tag[16], int encrypt)
 {
     tls_u8 rk[176], H[16], J0[16], ctr[16], ks[16], Y[16];
+    GHASH_TBL gtbl;
     aes128_expand_key(key, rk);
     memset(H, 0, 16);
     aes128_encrypt_block(rk, H, H);
+    ghash_init_table(&gtbl, H);
 
     memcpy(J0, nonce, 12);
     J0[12] = 0; J0[13] = 0; J0[14] = 0; J0[15] = 1;
     memcpy(ctr, J0, 16);
 
     memset(Y, 0, 16);
-    ghash_update(Y, H, aad, aadLen);
-    if (!encrypt) ghash_update(Y, H, in, len);
+    ghash_update(Y, &gtbl, aad, aadLen);
+    if (!encrypt) ghash_update(Y, &gtbl, in, len);
 
     tls_u32 off = 0;
     while (off < len)
@@ -536,12 +582,12 @@ static void aes128_gcm_crypt(const tls_u8 key[16], const tls_u8 nonce[12],
         off += take;
     }
 
-    if (encrypt) ghash_update(Y, H, out, len);
+    if (encrypt) ghash_update(Y, &gtbl, out, len);
 
     tls_u8 lens[16];
     wr_be64(lens, (tls_u64)aadLen * 8ULL);
     wr_be64(lens + 8, (tls_u64)len * 8ULL);
-    ghash_update(Y, H, lens, 16);
+    ghash_update(Y, &gtbl, lens, 16);
 
     aes128_encrypt_block(rk, J0, ks);
     for (int i = 0; i < 16; i++) tag[i] = Y[i] ^ ks[i];
@@ -1026,14 +1072,15 @@ static tls_u32 build_client_hello(TLS_CONN* c, const char* sni, tls_u8* out)
     out[p++] = 32;
     tls_random(&c->io, out + p, 32); p += 32;
 
-    /* Cipher Suites (TLS 1.3 + TLS 1.2 ECDHE X25519) */
+    /* Cipher Suites: prefer ChaCha20-Poly1305 first (fast pure-C software AEAD on x86-64 without AES-NI),
+     * with fast 4-bit table AES-128-GCM as second choice */
     static const tls_u16 suites[] = {
-        0x1301, /* TLS_AES_128_GCM_SHA256 */
         0x1303, /* TLS_CHACHA20_POLY1305_SHA256 */
-        0xC02F, /* TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 */
-        0xC02B, /* TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 */
+        0x1301, /* TLS_AES_128_GCM_SHA256 */
         0xCCA8, /* TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 */
-        0xCCA9  /* TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 */
+        0xCCA9, /* TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 */
+        0xC02F, /* TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 */
+        0xC02B  /* TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 */
     };
     wr_be16(out + p, (tls_u16)(sizeof(suites))); p += 2;
     for (int i = 0; i < (int)(sizeof(suites) / sizeof(suites[0])); i++)

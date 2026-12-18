@@ -3357,8 +3357,144 @@ BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth,
 
 
 // 배경 화면 이미지 파일이 저장된 데이터 버퍼와 버퍼의 크기
+#include "Panel.h"
 extern unsigned char g_vbWallPaper[0];
 extern unsigned int size_g_vbWallPaper;
+
+static int    gs_iDesktopWallpaperStyle = 0;
+static COLOR* gs_pCustomWallpaper = NULL;
+static int    gs_iCustomWpW = 0;
+static int    gs_iCustomWpH = 0;
+
+static inline COLOR wp_lerp_swar( COLOR c0, COLOR c1, DWORD f )
+{
+    DWORD inv = 256U - f;
+    DWORD rb = ((((c0 & 0x00FF00FFU) * inv) + ((c1 & 0x00FF00FFU) * f) + 0x00800080U) >> 8) & 0x00FF00FFU;
+    DWORD g  = ((((c0 & 0x0000FF00U) * inv) + ((c1 & 0x0000FF00U) * f) + 0x00008000U) >> 8) & 0x0000FF00U;
+    return rb | g;
+}
+
+static void DrawCustomWallpaperToWindow( QWORD qwWindowID )
+{
+    if( gs_pCustomWallpaper == NULL || gs_iCustomWpW <= 0 || gs_iCustomWpH <= 0 )
+        return;
+    WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
+    if( pstWindow == NULL ) return;
+
+    int dstW = GetRectangleWidth( &( pstWindow->stArea ) );
+    int dstH = GetRectangleHeight( &( pstWindow->stArea ) );
+    COLOR* dst = pstWindow->pstWindowBuffer;
+    int srcW = gs_iCustomWpW;
+    int srcH = gs_iCustomWpH;
+
+    /* Aspect-fill (cover) crop so any aspect ratio fills the entire desktop cleanly */
+    int cropX = 0, cropY = 0, cropW = srcW, cropH = srcH;
+    if( ( long long ) srcW * dstH > ( long long ) dstW * srcH )
+    {
+        cropW = ( int )( ( ( long long ) srcH * dstW ) / dstH );
+        if( cropW < 1 ) cropW = 1;
+        cropX = ( srcW - cropW ) / 2;
+    }
+    else if( ( long long ) srcW * dstH < ( long long ) dstW * srcH )
+    {
+        cropH = ( int )( ( ( long long ) srcW * dstH ) / dstW );
+        if( cropH < 1 ) cropH = 1;
+        cropY = ( srcH - cropH ) / 2;
+    }
+
+    long long xStep = ( ( long long ) cropW << 16 ) / ( dstW > 0 ? dstW : 1 );
+    long long yStep = ( ( long long ) cropH << 16 ) / ( dstH > 0 ? dstH : 1 );
+    int maxSx = srcW - 1, maxSy = srcH - 1;
+
+    for( int dy = 0 ; dy < dstH ; dy++ )
+    {
+        long long vPos = ( ( long long ) dy * yStep ) + ( yStep >> 1 ) - 32768LL;
+        int sy0 = cropY + ( int )( vPos >> 16 );
+        DWORD fy = ( DWORD )( ( vPos >> 8 ) & 0xFF );
+        if( vPos < 0 ) { sy0 = cropY; fy = 0; }
+        int sy1 = sy0 + 1;
+        if( sy0 < 0 ) { sy0 = 0; fy = 0; }
+        else if( sy0 >= maxSy ) { sy0 = maxSy; sy1 = maxSy; fy = 0; }
+        if( sy1 > maxSy ) sy1 = maxSy;
+
+        const COLOR* row0 = gs_pCustomWallpaper + ( QWORD ) sy0 * ( QWORD ) srcW;
+        const COLOR* row1 = gs_pCustomWallpaper + ( QWORD ) sy1 * ( QWORD ) srcW;
+        COLOR* outRow = dst + ( QWORD ) dy * ( QWORD ) dstW;
+
+        long long uPos = ( xStep >> 1 ) - 32768LL;
+        for( int dx = 0 ; dx < dstW ; dx++ )
+        {
+            int sx0 = cropX + ( int )( uPos >> 16 );
+            DWORD fx = ( DWORD )( ( uPos >> 8 ) & 0xFF );
+            uPos += xStep;
+            if( sx0 < 0 ) { sx0 = 0; fx = 0; }
+            int sx1 = sx0 + 1;
+            if( sx0 >= maxSx ) { sx0 = maxSx; sx1 = maxSx; fx = 0; }
+            if( sx1 > maxSx ) sx1 = maxSx;
+
+            COLOR c0 = wp_lerp_swar( row0[ sx0 ], row0[ sx1 ], fx );
+            COLOR c1 = wp_lerp_swar( row1[ sx0 ], row1[ sx1 ], fx );
+            outRow[ dx ] = wp_lerp_swar( c0, c1, fy );
+        }
+    }
+
+    Unlock( &( pstWindow->stLock ) );
+}
+
+int GetDesktopWallpaperStyle( void )
+{
+    if( gs_pCustomWallpaper != NULL ) return -1;
+    return gs_iDesktopWallpaperStyle;
+}
+
+BOOL SetDesktopWallpaperStyle( int iStyle )
+{
+    if( iStyle < 0 || iStyle >= DESKTOP_WALLPAPER_COUNT ) return FALSE;
+    if( gs_pCustomWallpaper != NULL )
+    {
+        FreeMemory( gs_pCustomWallpaper );
+        gs_pCustomWallpaper = NULL;
+        gs_iCustomWpW = 0;
+        gs_iCustomWpH = 0;
+    }
+    gs_iDesktopWallpaperStyle = iStyle;
+    DrawBackgroundImage();
+    Panel_RedrawDesktop();
+    return TRUE;
+}
+
+BOOL SetDesktopWallpaperPixels( const DWORD* pdwBgra, int iWidth, int iHeight )
+{
+    if( pdwBgra == NULL || iWidth <= 0 || iHeight <= 0 || iWidth > 2560 || iHeight > 1600 )
+    {
+        if( gs_pCustomWallpaper != NULL )
+        {
+            FreeMemory( gs_pCustomWallpaper );
+            gs_pCustomWallpaper = NULL;
+            gs_iCustomWpW = 0;
+            gs_iCustomWpH = 0;
+        }
+        DrawBackgroundImage();
+        Panel_RedrawDesktop();
+        return TRUE;
+    }
+
+    QWORD pxCount = ( QWORD ) iWidth * ( QWORD ) iHeight;
+    COLOR* copy = ( COLOR* ) AllocateMemory( pxCount * sizeof( COLOR ) );
+    if( copy == NULL ) return FALSE;
+    for( QWORD i = 0 ; i < pxCount ; i++ )
+        copy[ i ] = pdwBgra[ i ] & 0x00FFFFFFU;
+
+    COLOR* old = gs_pCustomWallpaper;
+    gs_pCustomWallpaper = copy;
+    gs_iCustomWpW = iWidth;
+    gs_iCustomWpH = iHeight;
+    if( old != NULL ) FreeMemory( old );
+
+    DrawBackgroundImage();
+    Panel_RedrawDesktop();
+    return TRUE;
+}
 
 /**
  *  정수 기반 사인 룩업 테이블 (0..63 -> -128..128)
@@ -3398,8 +3534,120 @@ static void DrawProceduralDesktopWallpaper( QWORD qwWindowID )
     int h = GetRectangleHeight( &( pstWindow->stArea ) );
     COLOR* buf = pstWindow->pstWindowBuffer;
     int x, y;
+    int style = gs_iDesktopWallpaperStyle;
 
-    // 1. 하늘 그라데이션 + 오로라 웨이브 + 3겹 산맥 실루엣 + 호수 반사
+    // 스타일 1..5: Sunset / Cyber Grid / Emerald Forest / Minimal Slate / Ocean Breeze
+    if( style >= 1 && style < DESKTOP_WALLPAPER_COUNT )
+    {
+        int horizonY = ( h * 68 ) / 100;
+        if( horizonY < 1 ) horizonY = 1;
+        for( y = 0 ; y < h ; y++ )
+        {
+            COLOR* row = buf + ( QWORD ) y * w;
+            int t = ( y * 256 ) / ( h > 1 ? h - 1 : 1 );
+            for( x = 0 ; x < w ; x++ )
+            {
+                int r = 16, g = 24, b = 42;
+                if( style == 1 ) // Sunset Horizon
+                {
+                    if( y < horizonY )
+                    {
+                        int st = ( y * 256 ) / horizonY;
+                        r = 26 + ( 206 * st ) / 256;
+                        g = 18 + ( 98 * st ) / 256;
+                        b = 58 + ( 24 * st ) / 256 - ( 46 * st * st ) / 65536;
+                        int sdx = x - w / 2, sdy = y - ( horizonY - 38 );
+                        int sd2 = sdx * sdx + sdy * sdy;
+                        if( sd2 < 2800 ) { r = 255; g = 228; b = 156; }
+                        else if( sd2 < 24000 )
+                        {
+                            int gl = ( 24000 - sd2 ) / 210;
+                            r += gl; g += ( gl * 7 ) / 10; b += gl / 4;
+                        }
+                    }
+                    else
+                    {
+                        int wt = ( ( y - horizonY ) * 256 ) / ( h - horizonY > 0 ? h - horizonY : 1 );
+                        r = 120 - ( 94 * wt ) / 256;
+                        g = 52 - ( 36 * wt ) / 256;
+                        b = 56 - ( 20 * wt ) / 256;
+                        int cx = x - w / 2; if( cx < 0 ) cx = -cx;
+                        if( cx < 90 + ( y - horizonY ) / 2 && ( ( y & 3 ) == 0 ) )
+                        {
+                            int sh = DesktopSin64( ( x * 192 ) / w + y * 5 );
+                            if( sh > 48 ) { r += 44; g += 24; b += 8; }
+                        }
+                    }
+                    int m1 = horizonY - 8 - ( DesktopSin64( ( x * 64 ) / w + 14 ) * 32 ) / 128
+                           - ( DesktopSin64( ( x * 160 ) / w + 6 ) * 14 ) / 128;
+                    if( y >= m1 && y < horizonY + 18 ) { r = 34; g = 18; b = 34; }
+                }
+                else if( style == 2 ) // Cyber Matrix Grid
+                {
+                    if( y < horizonY )
+                    {
+                        int st = ( y * 256 ) / horizonY;
+                        r = 12 + ( 68 * st ) / 256;
+                        g = 8 + ( 16 * st ) / 256;
+                        b = 38 + ( 84 * st ) / 256;
+                        int sdx = x - w / 2, sdy = y - ( horizonY - 46 );
+                        int sd2 = sdx * sdx + sdy * sdy;
+                        if( sd2 < 5600 && ( ( y / 8 ) & 1 || y < horizonY - 46 ) )
+                        {
+                            int st2 = ( y * 256 ) / horizonY;
+                            r = 250; g = 210 - ( 140 * st2 ) / 256; b = 120;
+                        }
+                    }
+                    else
+                    {
+                        int dy = y - horizonY + 8;
+                        r = 14; g = 10; b = 36;
+                        int gx = ( ( x - w / 2 ) * 160 ) / dy;
+                        int gz = ( 2400 ) / dy;
+                        int mx = gx & 63; if( mx < 0 ) mx += 64;
+                        int mz = gz & 31;
+                        if( mx < 3 || mz < 2 ) { r = 24; g = 218; b = 236; }
+                    }
+                }
+                else if( style == 3 ) // Emerald Forest Mist
+                {
+                    r = 8 + ( 14 * t ) / 256;
+                    g = 28 + ( 62 * t ) / 256;
+                    b = 30 + ( 44 * t ) / 256;
+                    int r1 = ( h * 54 ) / 100 - ( DesktopSin64( ( x * 64 ) / w + 8 ) * 34 ) / 128;
+                    int r2 = ( h * 68 ) / 100 - ( DesktopSin64( ( x * 96 ) / w + 26 ) * 28 ) / 128;
+                    int r3 = ( h * 82 ) / 100 - ( DesktopSin64( ( x * 80 ) / w + 44 ) * 22 ) / 128;
+                    if( y >= r3 ) { r = 8; g = 26; b = 22; }
+                    else if( y >= r2 ) { r = 12; g = 42; b = 36; }
+                    else if( y >= r1 ) { r = 18; g = 62; b = 52; }
+                }
+                else if( style == 4 ) // Minimal Slate Dark
+                {
+                    r = 18 + ( 14 * t ) / 256;
+                    g = 22 + ( 18 * t ) / 256;
+                    b = 30 + ( 24 * t ) / 256;
+                    int diag = ( x + y * 2 ) % 220;
+                    if( diag < 2 ) { r += 10; g += 16; b += 24; }
+                }
+                else // style == 5: Ocean Breeze Light
+                {
+                    int hx = ( x * 256 ) / ( w > 1 ? w - 1 : 1 );
+                    r = 126 + ( 72 * t ) / 256 - ( 24 * hx ) / 256;
+                    g = 188 + ( 38 * t ) / 256 - ( 14 * hx ) / 256;
+                    b = 232 + ( 14 * t ) / 256;
+                    int w1 = ( h * 76 ) / 100 + ( DesktopSin64( ( x * 96 ) / w + 10 ) * 16 ) / 128;
+                    int w2 = ( h * 86 ) / 100 + ( DesktopSin64( ( x * 128 ) / w + 32 ) * 12 ) / 128;
+                    if( y >= w2 ) { r = 36; g = 122; b = 172; }
+                    else if( y >= w1 ) { r = 64; g = 156; b = 204; }
+                }
+                row[ x ] = RGB( DesktopClamp( r, 0, 255 ), DesktopClamp( g, 0, 255 ), DesktopClamp( b, 0, 255 ) );
+            }
+        }
+        Unlock( &( pstWindow->stLock ) );
+        return;
+    }
+
+    // 스타일 0 (기본): 하늘 그라데이션 + 오로라 웨이브 + 3겹 산맥 실루엣 + 호수 반사
     for( y = 0 ; y < h ; y++ )
     {
         // 기본 하늘 그라데이션 (상단 딥 인디고 -> 중단 로열 사파이어 -> 하단 틸 호라이즌)
@@ -3581,7 +3829,14 @@ void DrawBackgroundImage( void )
     // 윈도우 매니저를 반환
     pstWindowManager = GetWindowManager();
 
-    // 기본 프로시저럴 오로라 바탕화면을 먼저 아름답게 렌더링
+    // 커스텀 이미지 배경화면이 설정되어 있으면 우선 렌더링 (SWAR 바이리니어)
+    if( gs_pCustomWallpaper != NULL && gs_iCustomWpW > 0 && gs_iCustomWpH > 0 )
+    {
+        DrawCustomWallpaperToWindow( pstWindowManager->qwBackgoundWindowID );
+        return;
+    }
+
+    // 기본 프로시저럴 바탕화면을 렌더링
     DrawProceduralDesktopWallpaper( pstWindowManager->qwBackgoundWindowID );
 
     // 사용자 커스텀 /bgr.jpg 파일이 존재할 때만 위에 덧그림

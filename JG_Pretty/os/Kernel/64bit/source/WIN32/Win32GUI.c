@@ -203,6 +203,19 @@ static void dc_draw_line(WIN32_PROCESS* pProc, WIN32_DC* dc, int x0, int y0, int
     }
 }
 
+extern const unsigned char g_vucEnglishFontAA[];
+
+static inline COLOR w32_blend_aa(COLOR bg, COLOR fg, BYTE a)
+{
+    if (a == 0) return bg;
+    if (a == 255) return fg;
+    DWORD inv = 255U - (DWORD)a;
+    DWORD r = ((((fg >> 16) & 0xFFU) * (DWORD)a) + (((bg >> 16) & 0xFFU) * inv) + 127U) >> 8;
+    DWORD g = ((((fg >> 8)  & 0xFFU) * (DWORD)a) + (((bg >> 8)  & 0xFFU) * inv) + 127U) >> 8;
+    DWORD b = (((fg         & 0xFFU) * (DWORD)a) + ((bg         & 0xFFU) * inv) + 127U) >> 8;
+    return (COLOR)((r << 16) | (g << 8) | b);
+}
+
 static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const char* str, int c)
 {
     if (!str || c <= 0) return;
@@ -218,21 +231,99 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
         return;
     }
 
+    /* Fast direct-buffer Anti-Aliased path for Memory Bitmap DCs (webbrowser, explorer, wifimgr, devmgr, display) */
+    if (dc->isMemDC)
+    {
+        if (dc->bitmapIdx < 0 || dc->bitmapIdx >= WIN32_MAX_BITMAPS) return;
+        WIN32_BITMAP* bm = &pProc->bitmaps[dc->bitmapIdx];
+        if (!bm->used || !bm->pixels) return;
+        int bw = bm->w, bh = bm->h;
+        for (int i = 0; i < c; i++)
+        {
+            unsigned char ch = (unsigned char)str[i];
+            int cx = x + i * FONT_ENGLISHWIDTH;
+            if (cx >= bw) break;
+            if (cx + FONT_ENGLISHWIDTH <= 0) continue;
+
+            if (ch >= 0x20 && ch <= 0x7E)
+            {
+                const unsigned char* glyph = &g_vucEnglishFontAA[(int)(ch - 0x20) * 128];
+                for (int row = 0; row < FONT_ENGLISHHEIGHT; row++)
+                {
+                    int py = y + row;
+                    if (py < 0 || py >= bh) continue;
+                    COLOR* dstRow = &bm->pixels[py * bw];
+                    const unsigned char* gRow = glyph + row * FONT_ENGLISHWIDTH;
+                    for (int col = 0; col < FONT_ENGLISHWIDTH; col++)
+                    {
+                        int px = cx + col;
+                        if (px < 0 || px >= bw) continue;
+                        BYTE a = gRow[col];
+                        if (a == 255) dstRow[px] = fg;
+                        else if (a > 0) dstRow[px] = w32_blend_aa(transp ? dstRow[px] : bg, fg, a);
+                        else if (!transp) dstRow[px] = bg;
+                    }
+                }
+            }
+            else
+            {
+                int baseIdx = (int)ch * FONT_ENGLISHHEIGHT;
+                for (int row = 0; row < FONT_ENGLISHHEIGHT; row++)
+                {
+                    int py = y + row;
+                    if (py < 0 || py >= bh) continue;
+                    COLOR* dstRow = &bm->pixels[py * bw];
+                    unsigned char bits = g_vucEnglishFont[baseIdx + row];
+                    for (int col = 0; col < FONT_ENGLISHWIDTH; col++)
+                    {
+                        int px = cx + col;
+                        if (px < 0 || px >= bw) continue;
+                        if (bits & (0x80 >> col)) dstRow[px] = fg;
+                        else if (!transp) dstRow[px] = bg;
+                    }
+                }
+            }
+        }
+        return;
+    }
+
     int i, row, col;
     for (i = 0; i < c; i++)
     {
         unsigned char ch = (unsigned char)str[i];
         int cx = x + i * FONT_ENGLISHWIDTH;
-        int baseIdx = (int)ch * FONT_ENGLISHHEIGHT;
-        for (row = 0; row < FONT_ENGLISHHEIGHT; row++)
+        if (ch >= 0x20 && ch <= 0x7E)
         {
-            unsigned char bits = g_vucEnglishFont[baseIdx + row];
-            for (col = 0; col < FONT_ENGLISHWIDTH; col++)
+            const unsigned char* glyph = &g_vucEnglishFontAA[(int)(ch - 0x20) * 128];
+            for (row = 0; row < FONT_ENGLISHHEIGHT; row++)
             {
-                if (bits & (0x80 >> col))
-                    dc_put_pixel(pProc, dc, cx + col, y + row, fg);
-                else if (!transp)
-                    dc_put_pixel(pProc, dc, cx + col, y + row, bg);
+                const unsigned char* gRow = glyph + row * FONT_ENGLISHWIDTH;
+                for (col = 0; col < FONT_ENGLISHWIDTH; col++)
+                {
+                    BYTE a = gRow[col];
+                    if (a == 255) dc_put_pixel(pProc, dc, cx + col, y + row, fg);
+                    else if (a > 0)
+                    {
+                        COLOR dst = transp ? dc_get_pixel(pProc, dc, cx + col, y + row) : bg;
+                        dc_put_pixel(pProc, dc, cx + col, y + row, w32_blend_aa(dst, fg, a));
+                    }
+                    else if (!transp) dc_put_pixel(pProc, dc, cx + col, y + row, bg);
+                }
+            }
+        }
+        else
+        {
+            int baseIdx = (int)ch * FONT_ENGLISHHEIGHT;
+            for (row = 0; row < FONT_ENGLISHHEIGHT; row++)
+            {
+                unsigned char bits = g_vucEnglishFont[baseIdx + row];
+                for (col = 0; col < FONT_ENGLISHWIDTH; col++)
+                {
+                    if (bits & (0x80 >> col))
+                        dc_put_pixel(pProc, dc, cx + col, y + row, fg);
+                    else if (!transp)
+                        dc_put_pixel(pProc, dc, cx + col, y + row, bg);
+                }
             }
         }
     }
@@ -586,6 +677,8 @@ static W32_BOOL WIN32_ABI w32_DeleteObject(W32_HGDIOBJ hObj)
     return 1;
 }
 
+static int gs_lastSubBltDci = -1;
+
 static W32_BOOL WIN32_ABI w32_BitBlt(W32_HDC hdcDst, int x, int y, int cx, int cy,
                                      W32_HDC hdcSrc, int x1, int y1, DWORD rop)
 {
@@ -633,6 +726,13 @@ static W32_BOOL WIN32_ABI w32_BitBlt(W32_HDC hdcDst, int x, int y, int cx, int c
                     }
                 }
                 Unlock(&pstWindow->stLock);
+                RECT dirtyArea;
+                dirtyArea.iX1 = x;
+                dirtyArea.iY1 = WINDOW_TITLEBAR_HEIGHT + y;
+                dirtyArea.iX2 = x + cx - 1;
+                dirtyArea.iY2 = WINDOW_TITLEBAR_HEIGHT + y + cy - 1;
+                UpdateScreenByWindowArea(pWin->jgWinId, &dirtyArea);
+                gs_lastSubBltDci = dDst;
             }
         }
         return 1;
@@ -1392,9 +1492,16 @@ static int WIN32_ABI w32_ReleaseDC(W32_HWND hwnd, W32_HDC hdc)
     {
         if (!pProc->dcs[dci].isMemDC)
         {
-            int wi = pProc->dcs[dci].winIdx;
-            if (wi >= 0 && pProc->windows[wi].used && pProc->windows[wi].jgWinId != WINDOW_INVALIDID)
-                UpdateScreenByID(pProc->windows[wi].jgWinId);
+            if (gs_lastSubBltDci == dci)
+            {
+                gs_lastSubBltDci = -1;
+            }
+            else
+            {
+                int wi = pProc->dcs[dci].winIdx;
+                if (wi >= 0 && pProc->windows[wi].used && pProc->windows[wi].jgWinId != WINDOW_INVALIDID)
+                    UpdateScreenByID(pProc->windows[wi].jgWinId);
+            }
         }
         pProc->dcs[dci].used = FALSE;
     }
@@ -1603,20 +1710,8 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
 
     QWORD now = GetTickCount();
     int i;
-    for (i = 0; i < WIN32_MAX_TIMERS; i++)
-    {
-        if (pProc->timers[i].used && (now - pProc->timers[i].lastTick) >= pProc->timers[i].elapseMs)
-        {
-            if (bRemove) pProc->timers[i].lastTick = now;
-            MemSet(outMsg, 0, sizeof(W32_MSG));
-            outMsg->hwnd = pProc->timers[i].hwnd;
-            outMsg->message = W32_WM_TIMER;
-            outMsg->wParam = pProc->timers[i].idEvent;
-            outMsg->time = (DWORD)now;
-            return TRUE;
-        }
-    }
 
+    /* Drain real user input & window events FIRST so heavy WM_TIMER work can NEVER starve clicks/keys/close! */
     for (i = 0; i < WIN32_MAX_WINDOWS; i++)
     {
         WIN32_WINDOW* pWin = &pProc->windows[i];
@@ -1800,6 +1895,21 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
             MemSet(outMsg, 0, sizeof(W32_MSG));
             outMsg->hwnd = idx_to_hwnd(i);
             outMsg->message = W32_WM_PAINT;
+            outMsg->time = (DWORD)now;
+            return TRUE;
+        }
+    }
+
+    /* Low-priority WM_TIMER dispatch (matches real Windows message priority: never starves UI input) */
+    for (i = 0; i < WIN32_MAX_TIMERS; i++)
+    {
+        if (pProc->timers[i].used && (now - pProc->timers[i].lastTick) >= pProc->timers[i].elapseMs)
+        {
+            if (bRemove) pProc->timers[i].lastTick = now;
+            MemSet(outMsg, 0, sizeof(W32_MSG));
+            outMsg->hwnd = pProc->timers[i].hwnd;
+            outMsg->message = W32_WM_TIMER;
+            outMsg->wParam = pProc->timers[i].idEvent;
             outMsg->time = (DWORD)now;
             return TRUE;
         }
@@ -2650,6 +2760,19 @@ static W32_BOOL WIN32_ABI w32_ShowScrollBar(W32_HWND hwnd, int wBar, W32_BOOL bS
 { (void)hwnd; (void)wBar; (void)bShow; return 1; }
 
 // --- GDI DIB & Frame / Metrics Additions ---
+static inline DWORD w32_avg2_swar(DWORD a, DWORD b)
+{
+    return ((a & 0x00FEFEFEU) >> 1) + ((b & 0x00FEFEFEU) >> 1) + (a & b & 0x00010101U);
+}
+
+static inline DWORD w32_lerp_swar(DWORD c0, DWORD c1, DWORD f)
+{
+    DWORD inv = 256U - f;
+    DWORD rb = ((((c0 & 0x00FF00FFU) * inv) + ((c1 & 0x00FF00FFU) * f) + 0x00800080U) >> 8) & 0x00FF00FFU;
+    DWORD g  = ((((c0 & 0x0000FF00U) * inv) + ((c1 & 0x0000FF00U) * f) + 0x00008000U) >> 8) & 0x0000FF00U;
+    return rb | g;
+}
+
 static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int dstW, int dstH,
                                        int xSrc, int ySrc, int srcW, int srcH,
                                        const void* lpBits, const W32_BITMAPINFO* lpbmi,
@@ -2673,7 +2796,10 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
     const DWORD* pal = (const DWORD*)((const BYTE*)lpbmi + lpbmi->bmiHeader.biSize);
     BOOL isRgb565 = (bpp == 16 && lpbmi->bmiHeader.biCompression == 3 && pal[0] == 0xF800);
 
-    /* Ultra-fast 32-bit BGRA -> MemDC direct row blit (zero per-pixel division or function calls) */
+    /* High-quality 32-bit BGRA -> MemDC direct row blit:
+     * 1) 1:1 exact pixel copy when src == dst
+     * 2) 4-tap SWAR supersampled box filter when downscaling >= 1.5x (crisp, zero grass/edge aliasing)
+     * 3) Centered 2x2 SWAR bilinear interpolation for mild downscale / upscale */
     if (dc->isMemDC && bpp == 32 && dc->bitmapIdx >= 0 && dc->bitmapIdx < WIN32_MAX_BITMAPS)
     {
         WIN32_BITMAP* bm = &pProc->bitmaps[dc->bitmapIdx];
@@ -2684,22 +2810,109 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
         int dxEnd = (xDest + dstW > bm->w) ? (bm->w - xDest) : dstW;
         if (dyStart >= dyEnd || dxStart >= dxEnd) return srcH;
 
-        QWORD xStep = ((QWORD)srcW << 16) / (QWORD)dstW;
-        QWORD uStart = (QWORD)dxStart * xStep;
+        int maxSx = bmW - 1;
+        int maxSy = bmH - 1;
+
+        if (dstW == srcW && dstH == srcH)
+        {
+            for (int dy = dyStart; dy < dyEnd; dy++)
+            {
+                int sy = ySrc + dy;
+                if ((unsigned)sy >= (unsigned)bmH) continue;
+                int rowIdx = topDown ? sy : (bmH - 1 - sy);
+                const DWORD* srcRow = (const DWORD*)(bits + (QWORD)rowIdx * (QWORD)stride);
+                COLOR* dstRow = bm->pixels + (QWORD)(yDest + dy) * (QWORD)bm->w;
+                for (int dx = dxStart; dx < dxEnd; dx++)
+                {
+                    int sx = xSrc + dx;
+                    if ((unsigned)sx < (unsigned)bmW)
+                        dstRow[xDest + dx] = srcRow[sx] & 0x00FFFFFFU;
+                }
+            }
+            return srcH;
+        }
+
+        if (srcW * 2 >= dstW * 3 || srcH * 2 >= dstH * 3)
+        {
+            /* 4-tap supersampled box downscaler (samples at 0.25 and 0.75 of each dst pixel's src footprint) */
+            QWORD xStep = ((QWORD)srcW << 16) / (QWORD)dstW;
+            QWORD yStep = ((QWORD)srcH << 16) / (QWORD)dstH;
+            QWORD xQ1 = xStep >> 2;
+            QWORD xQ3 = xQ1 + (xStep >> 1);
+            QWORD yQ1 = yStep >> 2;
+            QWORD yQ3 = yQ1 + (yStep >> 1);
+            QWORD uBaseStart = (QWORD)dxStart * xStep;
+
+            for (int dy = dyStart; dy < dyEnd; dy++)
+            {
+                QWORD vBase = (QWORD)dy * yStep;
+                int sy0 = ySrc + (int)((vBase + yQ1) >> 16);
+                int sy1 = ySrc + (int)((vBase + yQ3) >> 16);
+                if (sy0 < 0) sy0 = 0;
+                else if (sy0 > maxSy) sy0 = maxSy;
+                if (sy1 < 0) sy1 = 0;
+                else if (sy1 > maxSy) sy1 = maxSy;
+
+                int r0 = topDown ? sy0 : (bmH - 1 - sy0);
+                int r1 = topDown ? sy1 : (bmH - 1 - sy1);
+                const DWORD* srcRow0 = (const DWORD*)(bits + (QWORD)r0 * (QWORD)stride);
+                const DWORD* srcRow1 = (const DWORD*)(bits + (QWORD)r1 * (QWORD)stride);
+                COLOR* dstRow = bm->pixels + (QWORD)(yDest + dy) * (QWORD)bm->w;
+
+                QWORD uBase = uBaseStart;
+                for (int dx = dxStart; dx < dxEnd; dx++)
+                {
+                    int sx0 = xSrc + (int)((uBase + xQ1) >> 16);
+                    int sx1 = xSrc + (int)((uBase + xQ3) >> 16);
+                    uBase += xStep;
+                    if (sx0 < 0) sx0 = 0;
+                    else if (sx0 > maxSx) sx0 = maxSx;
+                    if (sx1 < 0) sx1 = 0;
+                    else if (sx1 > maxSx) sx1 = maxSx;
+
+                    DWORD topAvg = w32_avg2_swar(srcRow0[sx0] & 0x00FFFFFFU, srcRow0[sx1] & 0x00FFFFFFU);
+                    DWORD botAvg = w32_avg2_swar(srcRow1[sx0] & 0x00FFFFFFU, srcRow1[sx1] & 0x00FFFFFFU);
+                    dstRow[xDest + dx] = w32_avg2_swar(topAvg, botAvg);
+                }
+            }
+            return srcH;
+        }
+
+        /* Centered-pixel 2x2 SWAR Bilinear Filter for smooth scaling */
+        long long xStep = ((long long)srcW << 16) / (long long)dstW;
+        long long yStep = ((long long)srcH << 16) / (long long)dstH;
+        long long uStart = ((long long)dxStart * xStep) + (xStep >> 1) - 32768LL;
         for (int dy = dyStart; dy < dyEnd; dy++)
         {
-            int sy = ySrc + (int)(((QWORD)dy * (QWORD)srcH) / (QWORD)dstH);
-            if (sy < 0 || sy >= bmH) continue;
-            int rowIdx = topDown ? sy : (bmH - 1 - sy);
-            const DWORD* srcRow = (const DWORD*)(bits + (QWORD)rowIdx * (QWORD)stride);
+            long long vPos = ((long long)dy * yStep) + (yStep >> 1) - 32768LL;
+            int sy0 = ySrc + (int)(vPos >> 16);
+            DWORD fy = (DWORD)((vPos >> 8) & 0xFF);
+            if (vPos < 0) { sy0 = ySrc; fy = 0; }
+            int sy1 = sy0 + 1;
+            if (sy0 < 0) { sy0 = 0; fy = 0; }
+            else if (sy0 >= maxSy) { sy0 = maxSy; sy1 = maxSy; fy = 0; }
+            if (sy1 > maxSy) sy1 = maxSy;
+
+            int r0 = topDown ? sy0 : (bmH - 1 - sy0);
+            int r1 = topDown ? sy1 : (bmH - 1 - sy1);
+            const DWORD* srcRow0 = (const DWORD*)(bits + (QWORD)r0 * (QWORD)stride);
+            const DWORD* srcRow1 = (const DWORD*)(bits + (QWORD)r1 * (QWORD)stride);
             COLOR* dstRow = bm->pixels + (QWORD)(yDest + dy) * (QWORD)bm->w;
-            QWORD u = uStart;
+
+            long long uPos = uStart;
             for (int dx = dxStart; dx < dxEnd; dx++)
             {
-                int sx = xSrc + (int)(u >> 16);
-                u += xStep;
-                if ((unsigned)sx < (unsigned)bmW)
-                    dstRow[xDest + dx] = srcRow[sx] & 0x00FFFFFFU;
+                int sx0 = xSrc + (int)(uPos >> 16);
+                DWORD fx = (DWORD)((uPos >> 8) & 0xFF);
+                uPos += xStep;
+                if (sx0 < 0) { sx0 = 0; fx = 0; }
+                int sx1 = sx0 + 1;
+                if (sx0 >= maxSx) { sx0 = maxSx; sx1 = maxSx; fx = 0; }
+                if (sx1 > maxSx) sx1 = maxSx;
+
+                DWORD c0 = w32_lerp_swar(srcRow0[sx0] & 0x00FFFFFFU, srcRow0[sx1] & 0x00FFFFFFU, fx);
+                DWORD c1 = w32_lerp_swar(srcRow1[sx0] & 0x00FFFFFFU, srcRow1[sx1] & 0x00FFFFFFU, fx);
+                dstRow[xDest + dx] = w32_lerp_swar(c0, c1, fy);
             }
         }
         return srcH;
