@@ -77,7 +77,7 @@ unsigned net_proto_icmp_handler (packet_t *packet, proto_ip_t *ip, char *buf, un
 	if (!packet || !ip || !buf || len < sizeof (proto_icmp_t))
 		return 0;
 
-	netif_t *netif = netif_findbyname ("eth0");
+	netif_t *netif = netif_get_default ();
 	if (!netif)
 		return 0;
 

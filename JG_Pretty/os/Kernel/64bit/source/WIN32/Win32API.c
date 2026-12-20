@@ -21,6 +21,8 @@
 #include "../NETPROTOCOL/if.h"
 #include "../NETPROTOCOL/dhcp.h"
 #include "../NETPROTOCOL/dns.h"
+#include "../DebugLog.h"
+#include "../HangulIME.h"
 
 #define H_FILE_BASE     0x1000ULL
 #define H_FIND_BASE     0x1800ULL
@@ -384,11 +386,16 @@ static W32_HANDLE WIN32_ABI w32_CreateFileA(const char* lpFileName, DWORD dwAcce
     f->writable = (dwAccess & W32_GENERIC_WRITE) ? TRUE : FALSE;
 
     QWORD initCap = 131072; // Existing default file buffer
-    BOOL wholeFile = !f->writable && dwDisp == W32_OPEN_EXISTING && (dwFlags & 0x08000000U);
+    BOOL wholeFile = !f->writable && dwDisp == W32_OPEN_EXISTING;
     if (wholeFile)
     {
-        initCap = VFS_GetFileSize(f->path);
-        if (initCap == 0 || initCap > 32ULL * 1024 * 1024) return W32_INVALID_HANDLE_VALUE;
+        QWORD realSz = VFS_GetFileSize(f->path);
+        if (realSz > 0 && realSz <= 32ULL * 1024 * 1024)
+            initCap = realSz;
+        else if (realSz > 0 && (dwFlags & 0x08000000U))
+            return W32_INVALID_HANDLE_VALUE;
+        else
+            wholeFile = FALSE;
     }
     f->data = (BYTE*)AllocateMemory(initCap);
     if (!f->data) return W32_INVALID_HANDLE_VALUE;
@@ -1492,6 +1499,141 @@ static int WIN32_ABI w32_ioctlsocket(int s, int cmd, DWORD* argp)
         return sfcntl(s, 4 /* F_SETFL */, (*argp != 0) ? O_NONBLOCK : 0);
     return 0;
 }
+static int WIN32_ABI w32_WSAGetLastError(void)
+{
+    WIN32_PROCESS* p = Win32_GetCurrentProcess();
+    return p ? (int)p->dwLastError : 0;
+}
+static void WIN32_ABI w32_WSASetLastError(int err)
+{
+    WIN32_PROCESS* p = Win32_GetCurrentProcess();
+    if (p) p->dwLastError = (DWORD)err;
+}
+static int WIN32_ABI w32_listen(int s, int backlog) { return listen(s, backlog); }
+static int WIN32_ABI w32_accept(int s, void* addr, int* addrlen)
+{
+    socklen_t sl = addrlen ? (socklen_t)(*addrlen) : 0;
+    int r = accept(s, (struct sockaddr*)addr, addrlen ? &sl : NULL);
+    if (addrlen) *addrlen = (int)sl;
+    return r;
+}
+static int WIN32_ABI w32_WSASocketA(int af, int type, int proto, void* lpProtocolInfo, DWORD g, DWORD flags)
+{
+    (void)lpProtocolInfo; (void)g; (void)flags;
+    return socket(af, type, proto);
+}
+
+typedef struct W32_SOCKADDR_IN {
+    short sin_family;
+    WORD  sin_port;
+    DWORD sin_addr;
+    char  sin_zero[8];
+} W32_SOCKADDR_IN;
+
+typedef struct W32_ADDRINFOA {
+    int                   ai_flags;
+    int                   ai_family;
+    int                   ai_socktype;
+    int                   ai_protocol;
+    QWORD                 ai_addrlen;
+    char*                 ai_canonname;
+    struct W32_SOCKADDR_IN* ai_addr;
+    struct W32_ADDRINFOA* ai_next;
+} W32_ADDRINFOA;
+
+static int parse_atoi_simple(const char* s)
+{
+    int v = 0;
+    if (!s) return 0;
+    while (*s >= '0' && *s <= '9') { v = v * 10 + (*s - '0'); s++; }
+    return v;
+}
+
+static int parse_ipv4_dotted(const char* s, DWORD* outNetOrder)
+{
+    if (!s || !outNetOrder) return 0;
+    BYTE b[4] = {0, 0, 0, 0};
+    const char* p = s;
+    for (int i = 0; i < 4; i++)
+    {
+        if (*p < '0' || *p > '9') return 0;
+        int v = 0;
+        while (*p >= '0' && *p <= '9') { v = v * 10 + (*p - '0'); p++; }
+        if (v < 0 || v > 255) return 0;
+        b[i] = (BYTE)v;
+        if (i < 3) { if (*p != '.') return 0; p++; }
+    }
+    if (*p != '\0') return 0;
+    MemCpy(outNetOrder, b, 4);
+    return 1;
+}
+
+static int WIN32_ABI w32_getaddrinfo(const char* node, const char* service,
+                                     const W32_ADDRINFOA* hints, W32_ADDRINFOA** res)
+{
+    if (!res) return -1;
+    *res = NULL;
+    DWORD ip = 0;
+    if (!node || !node[0])
+    {
+        if (hints && (hints->ai_flags & 1)) ip = 0; /* AI_PASSIVE -> INADDR_ANY */
+        else { BYTE lo[4] = {127, 0, 0, 1}; MemCpy(&ip, lo, 4); }
+    }
+    else if (!parse_ipv4_dotted(node, &ip))
+    {
+        hostent* he = gethostbyname((char*)node);
+        if (!he || !he->h_addr || he->h_length < 4) return 11001; /* WSAHOST_NOT_FOUND */
+        MemCpy(&ip, he->h_addr, 4);
+        FreeMemory(he->h_addr);
+        FreeMemory(he);
+    }
+    int port = service ? parse_atoi_simple(service) : 0;
+    W32_ADDRINFOA* ai = (W32_ADDRINFOA*)AllocateMemory(sizeof(W32_ADDRINFOA));
+    W32_SOCKADDR_IN* sa = (W32_SOCKADDR_IN*)AllocateMemory(sizeof(W32_SOCKADDR_IN));
+    if (!ai || !sa)
+    {
+        if (ai) FreeMemory(ai);
+        if (sa) FreeMemory(sa);
+        return 8; /* WSA_NOT_ENOUGH_MEMORY */
+    }
+    MemSet(ai, 0, sizeof(*ai));
+    MemSet(sa, 0, sizeof(*sa));
+    sa->sin_family = (short)AF_INET;
+    sa->sin_port = htons((WORD)port);
+    sa->sin_addr = ip;
+    ai->ai_family = (int)AF_INET;
+    ai->ai_socktype = hints ? hints->ai_socktype : 1; /* SOCK_STREAM */
+    ai->ai_protocol = hints ? hints->ai_protocol : 6; /* IPPROTO_TCP */
+    ai->ai_addrlen = sizeof(W32_SOCKADDR_IN);
+    ai->ai_addr = sa;
+    ai->ai_next = NULL;
+    *res = ai;
+    return 0;
+}
+
+static void WIN32_ABI w32_freeaddrinfo(W32_ADDRINFOA* ai)
+{
+    while (ai)
+    {
+        W32_ADDRINFOA* next = ai->ai_next;
+        if (ai->ai_addr) FreeMemory(ai->ai_addr);
+        if (ai->ai_canonname) FreeMemory(ai->ai_canonname);
+        FreeMemory(ai);
+        ai = next;
+    }
+}
+static WORD  WIN32_ABI w32_ntohs(WORD v) { return ntohs(v); }
+static DWORD WIN32_ABI w32_ntohl(DWORD v) { return ntohl(v); }
+static int WIN32_ABI w32_shutdown(int s, int how) { (void)s; (void)how; return 0; }
+static int WIN32_ABI w32_getpeername(int s, void* name, int* namelen) { (void)s; (void)name; if (namelen) *namelen = 0; return -1; }
+static int WIN32_ABI w32_getsockname(int s, void* name, int* namelen) { (void)s; (void)name; if (namelen) *namelen = 0; return -1; }
+static char* WIN32_ABI w32_inet_ntoa(DWORD addr)
+{
+    static char ipBuf[20];
+    BYTE* b = (BYTE*)&addr;
+    SPrintf(ipBuf, "%u.%u.%u.%u", (DWORD)b[0], (DWORD)b[1], (DWORD)b[2], (DWORD)b[3]);
+    return ipBuf;
+}
 static int WIN32_ABI w32_select(int nfds, void* r, void* w, void* e, void* tv)
 {
     (void)nfds; (void)r; (void)w; (void)e; (void)tv;
@@ -2448,6 +2590,23 @@ static int jg_ends_ci(const char* s, const char* suf)
     return 1;
 }
 
+static int WIN32_ABI w32_JG_WriteNewFile(const char* path, const void* data, DWORD size)
+{
+    if (!path || !data || strlen(path) >= VFS_MAX_PATH || size > 32U * 1024 * 1024)
+        return 0;
+    char normalized[VFS_MAX_PATH];
+    Win32_NormalizePath(path, normalized, sizeof(normalized));
+    return VFS_WriteNewFile(normalized, data, size) ? 1 : 0;
+}
+
+static int WIN32_ABI w32_JG_CreateNewDirectory(const char* path)
+{
+    if (!path || strlen(path) >= VFS_MAX_PATH) return 0;
+    char normalized[VFS_MAX_PATH];
+    Win32_NormalizePath(path, normalized, sizeof(normalized));
+    return VFS_CreateNewDir(normalized) ? 1 : 0;
+}
+
 static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCap)
 {
     if (!path || !path[0]) return 0;
@@ -2460,14 +2619,14 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
         return (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                            (QWORD)jg_async_launch_task, TASK_LOADBALANCINGID) != NULL) ? 1 : 0;
     }
-    if (jg_ends_ci(path, ".mp4") || jg_ends_ci(path, ".avi") || jg_ends_ci(path, ".mov"))
+    if (jg_ends_ci(path, ".zip") || jg_ends_ci(path, ".mp4") || jg_ends_ci(path, ".avi") || jg_ends_ci(path, ".mov"))
     {
         VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
         int cnt = VFS_CopyVolumeSnapshot(vols);
         for (int i = 0; i < cnt; i++)
         {
             char app[64];
-            SPrintf(app, "%c:/WinApps/videoplayer.exe", vols[i].letter);
+            SPrintf(app, "%c:/WinApps/%s", vols[i].letter, jg_ends_ci(path, ".zip") ? "zipmgr.exe" : "videoplayer.exe");
             if (VFS_GetFileSize(app) > 0)
             {
                 k_strncpy(gs_jgLaunchPath, app, sizeof(gs_jgLaunchPath));
@@ -2809,6 +2968,7 @@ static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
     usb_transfer_t xfer;
     MemSet(&xfer, 0, sizeof(xfer));
     usb_constructTransfer(u, &xfer, USB_BULK, targetEp);
+    xfer.timeoutMs = req->pad; /* 0 = default 5000ms, >0 = custom ms timeout */
     if (req->isIn) usb_inTransaction(&xfer, false, req->buffer, req->length);
     else           usb_outTransaction(&xfer, false, req->buffer, req->length);
     usb_scheduleTransfer(&xfer);
@@ -2987,6 +3147,202 @@ static int WIN32_ABI w32_JG_SetWallpaperStyle(int style)
 static int WIN32_ABI w32_JG_SetWallpaperPixels(const DWORD* bgra, int width, int height)
 {
     return SetDesktopWallpaperPixels(bgra, width, height) ? 1 : 0;
+}
+
+/* ============================================================================
+ * Task Manager, Live Network Stats, Debug Log Viewer & Hangul IME Bridge
+ * ============================================================================ */
+typedef struct {
+    DWORD cpuCount;
+    DWORD cpuLoadPct;
+    DWORD taskCount;
+    DWORD uptimeMs;
+    QWORD memTotalBytes;
+    QWORD memUsedBytes;
+    QWORD memFreeBytes;
+    DWORD netLinkUp;
+    DWORD netIp;
+    DWORD netRxBytes;
+    DWORD netTxBytes;
+    char  netIfName[16];
+    int   audioVol;
+    int   audioMuted;
+    int   imeKorean;
+} JG_SYS_STATS;
+
+typedef struct {
+    QWORD taskId;
+    QWORD flags;
+    WORD  coreId;
+    BYTE  priority;
+    BYTE  isCurrent;
+    QWORD stackSize;
+    QWORD memSize;
+} JG_TASK_INFO;
+
+static int WIN32_ABI w32_JG_GetSystemStats(JG_SYS_STATS* out)
+{
+    if (!out) return 0;
+    MemSet(out, 0, sizeof(*out));
+    int online = GetOnlineProcessorCount();
+    if (online < 1) online = 1;
+    out->cpuCount = (DWORD)online;
+    QWORD loadSum = 0;
+    int totalTasks = 0;
+    int maxScan = (online < 64) ? online : 64;
+    for (int c = 0; c < maxScan; c++)
+    {
+        loadSum += GetProcessorLoad((WORD)c);
+        totalTasks += GetTaskCount((WORD)c);
+    }
+    out->cpuLoadPct = (DWORD)(loadSum / (QWORD)maxScan);
+    if (out->cpuLoadPct > 100U) out->cpuLoadPct = 100U;
+    out->taskCount = (DWORD)totalTasks;
+    out->uptimeMs = (DWORD)GetTickCount();
+
+    QWORD start = 0, total = 0, meta = 0, used = 0;
+    GetDynamicMemoryInformation(&start, &total, &meta, &used);
+    out->memTotalBytes = total;
+    out->memUsedBytes  = used;
+    out->memFreeBytes  = (total > used) ? (total - used) : 0;
+
+    netif_t* nf = jg_find_netif_or_default(NULL);
+    if (nf && nf->dev)
+    {
+        if (nf->dev->name) k_strncpy(out->netIfName, nf->dev->name, sizeof(out->netIfName));
+        out->netLinkUp  = (nf->ip != 0) ? 1U : 0U;
+        out->netIp      = (DWORD)nf->ip;
+        out->netRxBytes = (DWORD)nf->dev->info_rx;
+        out->netTxBytes = (DWORD)nf->dev->info_tx;
+    }
+    out->audioVol   = HDA_GetVolume();
+    out->audioMuted = HDA_IsMuted() ? 1 : 0;
+    out->imeKorean  = HangulIME_IsKorean() ? 1 : 0;
+    return 1;
+}
+
+static int WIN32_ABI w32_JG_EnumTasks(JG_TASK_INFO* outBuf, int maxCount)
+{
+    if (!outBuf || maxCount <= 0) return 0;
+    QWORD curTid = w32_current_task_id();
+    int cnt = 0;
+    for (int i = 0; i < TASK_MAXCOUNT && cnt < maxCount; i++)
+    {
+        TCB* t = GetTCBInTCBPool(i);
+        if (!t || t->stLink.qwID == 0) continue;
+        if ((t->stLink.qwID >> 32) == 0) continue;
+        JG_TASK_INFO* dst = &outBuf[cnt++];
+        dst->taskId    = t->stLink.qwID;
+        dst->flags     = t->qwFlags;
+        dst->coreId    = t->bAPICID;
+        dst->priority  = (BYTE)GETPRIORITY(t->qwFlags);
+        dst->isCurrent = (t->stLink.qwID == curTid) ? 1 : 0;
+        dst->stackSize = t->qwStackSize;
+        dst->memSize   = t->qwMemorySize;
+    }
+    return cnt;
+}
+
+static int WIN32_ABI w32_JG_KillTask(QWORD taskId)
+{
+    if (taskId == 0 || taskId == w32_current_task_id()) return 0;
+    return EndTask(taskId) ? 1 : 0;
+}
+
+static int WIN32_ABI w32_JG_ReadDebugLog(char* outBuf, DWORD cap, DWORD* outLen)
+{
+    if (!outBuf || cap == 0) return 0;
+    DWORD n = DebugLog_CopyTail(outBuf, cap);
+    if (outLen) *outLen = n;
+    return 1;
+}
+
+static int WIN32_ABI w32_JG_ImeIsKorean(void) { return HangulIME_IsKorean() ? 1 : 0; }
+static int WIN32_ABI w32_JG_ImeToggle(void)   { return HangulIME_Toggle() ? 1 : 0; }
+
+/* ============================================================================
+ * Minimal I/O Completion Port (IOCP) Queue for Windows Server Apps (hub.exe / front.exe)
+ * ============================================================================ */
+#define JG_IOCP_MAX_PORTS 8
+#define JG_IOCP_MAX_QUEUE 64
+typedef struct {
+    DWORD      bytes;
+    QWORD      key;
+    void*      overlapped;
+} JG_IOCP_ITEM;
+typedef struct {
+    BOOL         used;
+    volatile int lock;
+    int          head, tail, count;
+    JG_IOCP_ITEM q[JG_IOCP_MAX_QUEUE];
+} JG_IOCP_PORT;
+static JG_IOCP_PORT gs_iocpPorts[JG_IOCP_MAX_PORTS];
+
+static W32_HANDLE WIN32_ABI w32_CreateIoCompletionPort(W32_HANDLE fileH, W32_HANDLE existingPort,
+                                                       QWORD compKey, DWORD maxConc)
+{
+    (void)fileH; (void)compKey; (void)maxConc;
+    if (existingPort) return existingPort;
+    for (int i = 0; i < JG_IOCP_MAX_PORTS; i++)
+    {
+        if (!gs_iocpPorts[i].used)
+        {
+            MemSet(&gs_iocpPorts[i], 0, sizeof(JG_IOCP_PORT));
+            gs_iocpPorts[i].used = TRUE;
+            return (W32_HANDLE)(0x9A00ULL + (QWORD)i);
+        }
+    }
+    return NULL;
+}
+
+static W32_BOOL WIN32_ABI w32_PostQueuedCompletionStatus(W32_HANDLE port, DWORD bytes, QWORD key, void* ov)
+{
+    QWORD v = (QWORD)port;
+    if (v < 0x9A00ULL || v >= 0x9A00ULL + JG_IOCP_MAX_PORTS) return 0;
+    JG_IOCP_PORT* p = &gs_iocpPorts[v - 0x9A00ULL];
+    if (!p->used) return 0;
+    while (__sync_lock_test_and_set(&p->lock, 1) != 0) __asm__ volatile("pause");
+    int ok = 0;
+    if (p->count < JG_IOCP_MAX_QUEUE)
+    {
+        p->q[p->head].bytes = bytes;
+        p->q[p->head].key = key;
+        p->q[p->head].overlapped = ov;
+        p->head = (p->head + 1) % JG_IOCP_MAX_QUEUE;
+        p->count++;
+        ok = 1;
+    }
+    __sync_lock_release(&p->lock);
+    return ok;
+}
+
+static W32_BOOL WIN32_ABI w32_GetQueuedCompletionStatus(W32_HANDLE port, DWORD* lpBytes,
+                                                        QWORD* lpKey, void** lpOv, DWORD ms)
+{
+    QWORD v = (QWORD)port;
+    if (v < 0x9A00ULL || v >= 0x9A00ULL + JG_IOCP_MAX_PORTS) return 0;
+    JG_IOCP_PORT* p = &gs_iocpPorts[v - 0x9A00ULL];
+    if (!p->used) return 0;
+    QWORD start = GetTickCount();
+    while (1)
+    {
+        while (__sync_lock_test_and_set(&p->lock, 1) != 0) __asm__ volatile("pause");
+        if (p->count > 0)
+        {
+            JG_IOCP_ITEM it = p->q[p->tail];
+            p->tail = (p->tail + 1) % JG_IOCP_MAX_QUEUE;
+            p->count--;
+            __sync_lock_release(&p->lock);
+            if (lpBytes) *lpBytes = it.bytes;
+            if (lpKey)   *lpKey   = it.key;
+            if (lpOv)    *lpOv    = it.overlapped;
+            return 1;
+        }
+        __sync_lock_release(&p->lock);
+        if (ms == 0) return 0;
+        if (ms != W32_INFINITE && (GetTickCount() - start) >= ms) return 0;
+        Sleep(1);
+    }
 }
 
 static QWORD WIN32_ABI w32_StubUnimplemented(void) { return 0; }
@@ -3232,6 +3588,8 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_ListDir",                (void*)w32_JG_ListDir },
     { "JG_FileOp",                 (void*)w32_JG_FileOp },
     { "JG_LaunchFile",             (void*)w32_JG_LaunchFile },
+    { "JG_WriteNewFile",          (void*)w32_JG_WriteNewFile },
+    { "JG_CreateNewDirectory",    (void*)w32_JG_CreateNewDirectory },
     { "JG_UsbEnumDevices",         (void*)w32_JG_UsbEnumDevices },
     { "JG_UsbGetEndpoints",        (void*)w32_JG_UsbGetEndpoints },
     { "JG_UsbControlTransfer",     (void*)w32_JG_UsbControlTransfer },
@@ -3246,6 +3604,29 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_GetWallpaperStyle",      (void*)w32_JG_GetWallpaperStyle },
     { "JG_SetWallpaperStyle",      (void*)w32_JG_SetWallpaperStyle },
     { "JG_SetWallpaperPixels",     (void*)w32_JG_SetWallpaperPixels },
+    { "JG_GetSystemStats",         (void*)w32_JG_GetSystemStats },
+    { "JG_EnumTasks",              (void*)w32_JG_EnumTasks },
+    { "JG_KillTask",               (void*)w32_JG_KillTask },
+    { "JG_ReadDebugLog",           (void*)w32_JG_ReadDebugLog },
+    { "JG_ImeIsKorean",            (void*)w32_JG_ImeIsKorean },
+    { "JG_ImeToggle",              (void*)w32_JG_ImeToggle },
+    { "CreateIoCompletionPort",    (void*)w32_CreateIoCompletionPort },
+    { "PostQueuedCompletionStatus",(void*)w32_PostQueuedCompletionStatus },
+    { "GetQueuedCompletionStatus", (void*)w32_GetQueuedCompletionStatus },
+    { "GetSystemTimePreciseAsFileTime", (void*)w32_GetSystemTimeAsFileTime },
+    { "WSAGetLastError",           (void*)w32_WSAGetLastError },
+    { "WSASetLastError",           (void*)w32_WSASetLastError },
+    { "WSASocketA",                (void*)w32_WSASocketA },
+    { "listen",                    (void*)w32_listen },
+    { "accept",                    (void*)w32_accept },
+    { "getaddrinfo",               (void*)w32_getaddrinfo },
+    { "freeaddrinfo",              (void*)w32_freeaddrinfo },
+    { "ntohs",                     (void*)w32_ntohs },
+    { "ntohl",                     (void*)w32_ntohl },
+    { "inet_ntoa",                 (void*)w32_inet_ntoa },
+    { "shutdown",                  (void*)w32_shutdown },
+    { "getpeername",               (void*)w32_getpeername },
+    { "getsockname",               (void*)w32_getsockname },
     { NULL, NULL }
 };
 

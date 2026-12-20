@@ -546,16 +546,17 @@ static BOOL fe_is_movie(const char* name)
     return strcmp(ext, "avi") == 0 || strcmp(ext, "mp4") == 0;
 }
 
-static void fe_open_movie(FE_STATE* st, const char* path)
+static void fe_open_with(FE_STATE* st, const char* path, const char* executable, const char* label)
 {
-    char app[] = "C:/WinApps/videoplayer.exe";
+    char app[64];
+    SPrintf(app, "C:/WinApps/%s", executable);
     char args[VFS_MAX_PATH + 3];
     if (strlen(path) >= VFS_MAX_PATH)
     {
-        SPrintf(st->statusMsg, "Video path is too long");
+        SPrintf(st->statusMsg, "File path is too long");
         return;
     }
-    SPrintf(args, "\"%s\"", path);
+    SPrintf(args, strcmp(executable, "zipmgr.exe") == 0 ? "%s" : "\"%s\"", path);
     for (int i = 0; i < st->volCount; i++)
     {
         BYTE signature[2];
@@ -565,11 +566,11 @@ static void fe_open_movie(FE_STATE* st, const char* path)
             signature[0] == 'M' && signature[1] == 'Z')
         {
             if (Win32_ExecutePEWithError(app, args, FALSE, st->statusMsg, sizeof(st->statusMsg)))
-                SPrintf(st->statusMsg, "Opened Video Player");
+                SPrintf(st->statusMsg, "Opened %s", label);
             return;
         }
     }
-    SPrintf(st->statusMsg, "Video Player is missing from WinApps");
+    SPrintf(st->statusMsg, "%s is missing from WinApps", label);
 }
 
 static void fe_exe_launch_task(void)
@@ -688,7 +689,16 @@ static void fe_open_or_view_selected( FE_STATE* st )
     {
         if( fe_is_movie( ent->name ) )
         {
-            fe_open_movie( st, fullPath );
+            fe_open_with(st, fullPath, "videoplayer.exe", "Video Player");
+            return;
+        }
+        size_t nameLength = strlen(ent->name);
+        if (nameLength >= 4 && ent->name[nameLength - 4] == '.' &&
+            (ent->name[nameLength - 3] | 32) == 'z' &&
+            (ent->name[nameLength - 2] | 32) == 'i' &&
+            (ent->name[nameLength - 1] | 32) == 'p')
+        {
+            fe_open_with(st, fullPath, "zipmgr.exe", "ZIP Manager");
             return;
         }
         if( Win32_IsExeFileName( ent->name ) )

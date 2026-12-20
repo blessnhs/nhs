@@ -50,7 +50,7 @@ BOOL InitializeMouse( void )
 /**
  *  마우스를 활성화 함
  */
-static void SendMouseCommand( BYTE bCmd )
+static BOOL SendMouseCommand( BYTE bCmd )
 {
     int i;
     OutPortByte( 0x64, 0xD4 );
@@ -60,7 +60,7 @@ static void SendMouseCommand( BYTE bCmd )
             break;
     }
     OutPortByte( 0x60, bCmd );
-    WaitForACKAndPutOtherScanCode();
+    return WaitForACKAndPutOtherScanCode();
 }
 
 BOOL ActivateMouse( void )
@@ -68,6 +68,11 @@ BOOL ActivateMouse( void )
     int i;
     BOOL bPreviousInterrupt;
     BOOL bResult;
+
+    if( InPortByte( 0x64 ) == 0xFF )
+    {
+        return FALSE;
+    }
     
     // 인터럽트 불가
     bPreviousInterrupt = SetInterruptFlag( FALSE );
@@ -93,21 +98,22 @@ BOOL ActivateMouse( void )
     // ACK가 올 때까지 대기함
     bResult = WaitForACKAndPutOtherScanCode();
 
-    if( bResult == TRUE )
+    if( bResult == TRUE && SendMouseCommand( 0xF3 ) == TRUE && SendMouseCommand( 200 ) == TRUE )
     {
         // PS/2 IntelliMouse wheel activation sequence: Set Sample Rate 200 -> 100 -> 80, then Get Device ID (0xF2)
-        SendMouseCommand( 0xF3 ); SendMouseCommand( 200 );
         SendMouseCommand( 0xF3 ); SendMouseCommand( 100 );
         SendMouseCommand( 0xF3 ); SendMouseCommand( 80 );
-        SendMouseCommand( 0xF2 );
-        for( i = 0 ; i < 0xFFFF ; i++ )
+        if( SendMouseCommand( 0xF2 ) == TRUE )
         {
-            if( IsOutputBufferFull() == TRUE )
+            for( i = 0 ; i < 0x1800 ; i++ )
             {
-                BYTE bId = InPortByte( 0x60 );
-                if( bId == 0x03 || bId == 0x04 )
-                    gs_bPS2HasWheel = TRUE;
-                break;
+                if( IsOutputBufferFull() == TRUE )
+                {
+                    BYTE bId = InPortByte( 0x60 );
+                    if( bId == 0x03 || bId == 0x04 )
+                        gs_bPS2HasWheel = TRUE;
+                    break;
+                }
             }
         }
         // PS/2 샘플 레이트 200Hz (기본 100Hz -> 2배 부드러움, 해상도는 기본 1:1 정밀 유지)

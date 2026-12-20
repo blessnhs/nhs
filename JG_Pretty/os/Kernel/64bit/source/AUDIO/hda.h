@@ -8,6 +8,7 @@ void HDA_InstallDevice(pciDev_t* pciDev);
 BOOL HDA_IsAvailable(void);
 BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD channels, WORD bitsPerSample);
 void HDA_Stop(void);
+void HDA_WatchdogTick(void);
 void HDA_PlayTone(DWORD freqHz, DWORD durationMs);
 DWORD HDA_GetFramesPlayed(void);
 const char* HDA_GetCodecInfo(void);

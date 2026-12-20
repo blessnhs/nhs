@@ -204,6 +204,7 @@ static void dc_draw_line(WIN32_PROCESS* pProc, WIN32_DC* dc, int x0, int y0, int
 }
 
 extern const unsigned char g_vucEnglishFontAA[];
+extern unsigned short g_vusHangulFont[];
 
 static inline COLOR w32_blend_aa(COLOR bg, COLOR fg, BYTE a)
 {
@@ -261,6 +262,50 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
                         BYTE a = gRow[col];
                         if (a == 255) dstRow[px] = fg;
                         else if (a > 0) dstRow[px] = w32_blend_aa(transp ? dstRow[px] : bg, fg, a);
+                        else if (!transp) dstRow[px] = bg;
+                    }
+                }
+            }
+            else if (ch >= 0x80 && i + 1 < c)
+            {
+                WORD wHangul = ((WORD)ch << 8) | (BYTE)str[i + 1];
+                int hIdx = -1;
+                if (wHangul >= 0xB0A1 && wHangul <= 0xC8FE)
+                    hIdx = (int)((((wHangul - 0xB0A1) >> 8) & 0xFF) * 94 + ((wHangul - 0xB0A1) & 0xFF) + 51);
+                else if (wHangul >= 0xA4A1 && wHangul <= 0xA4D3)
+                    hIdx = (int)(wHangul - 0xA4A1);
+                if (hIdx >= 0 && hIdx < 2401)
+                {
+                    const unsigned short* hg = &g_vusHangulFont[hIdx * FONT_HANGULHEIGHT];
+                    for (int row = 0; row < FONT_HANGULHEIGHT; row++)
+                    {
+                        int py = y + row;
+                        if (py < 0 || py >= bh) continue;
+                        COLOR* dstRow = &bm->pixels[py * bw];
+                        WORD bits = hg[row];
+                        for (int col = 0; col < FONT_HANGULWIDTH; col++)
+                        {
+                            int px = cx + col;
+                            if (px < 0 || px >= bw) continue;
+                            if (bits & (0x8000U >> col)) dstRow[px] = fg;
+                            else if (!transp) dstRow[px] = bg;
+                        }
+                    }
+                    i++;
+                    continue;
+                }
+                int baseIdx = (int)ch * FONT_ENGLISHHEIGHT;
+                for (int row = 0; row < FONT_ENGLISHHEIGHT; row++)
+                {
+                    int py = y + row;
+                    if (py < 0 || py >= bh) continue;
+                    COLOR* dstRow = &bm->pixels[py * bw];
+                    unsigned char bits = g_vucEnglishFont[baseIdx + row];
+                    for (int col = 0; col < FONT_ENGLISHWIDTH; col++)
+                    {
+                        int px = cx + col;
+                        if (px < 0 || px >= bw) continue;
+                        if (bits & (0x80 >> col)) dstRow[px] = fg;
                         else if (!transp) dstRow[px] = bg;
                     }
                 }
@@ -363,12 +408,12 @@ void Win32_DrawWindowControls(WIN32_PROCESS* pProc, int winIdx)
         int x2 = x1 + c->w - 1;
         int y2 = y1 + c->h - 1;
 
-        if (c->ctrlType == 1) // BUTTON
+        if (c->ctrlType == 1) // BUTTON (Modern Fluent style)
         {
             RECT r;
             r.iX1 = x1; r.iY1 = y1; r.iX2 = x2; r.iY2 = y2;
-            COLOR bg = c->disabled ? RGB(210, 214, 220) : (c->pressed ? RGB(175, 206, 240) : RGB(226, 232, 240));
-            COLOR fg = c->disabled ? RGB(130, 138, 148) : RGB(18, 24, 34);
+            COLOR bg = c->disabled ? RGB(204, 210, 220) : (c->pressed ? RGB(42, 118, 214) : RGB(236, 242, 250));
+            COLOR fg = c->disabled ? RGB(130, 138, 148) : (c->pressed ? RGB(255, 255, 255) : RGB(18, 26, 40));
             DrawButton(pWin->jgWinId, &r, bg, c->text, fg);
         }
         else if (c->ctrlType == 2) // STATIC
@@ -376,13 +421,15 @@ void Win32_DrawWindowControls(WIN32_PROCESS* pProc, int winIdx)
             COLOR bg = Win32_ColorRefToJG(pWin->bgColor);
             DrawRect(pWin->jgWinId, x1, y1, x2, y2, bg, TRUE);
             DrawText(pWin->jgWinId, x1 + 2, y1 + (c->h - FONT_ENGLISHHEIGHT) / 2,
-                     RGB(20, 24, 32), bg, c->text, (int)strlen(c->text));
+                     RGB(20, 24, 32), COLOR_TRANSPARENT, c->text, (int)strlen(c->text));
         }
         else if (c->ctrlType == 3) // EDIT (Single-line or Multi-line!)
         {
             DrawRect(pWin->jgWinId, x1, y1, x2, y2, RGB(255, 255, 255), TRUE);
             DrawRect(pWin->jgWinId, x1, y1, x2, y2,
-                     c->focused ? RGB(0, 120, 215) : RGB(130, 140, 155), FALSE);
+                     c->focused ? RGB(56, 152, 248) : RGB(148, 163, 184), FALSE);
+            if (c->focused)
+                DrawLine(pWin->jgWinId, x1 + 1, y2 - 1, x2 - 1, y2 - 1, RGB(56, 152, 248));
 
             if ((c->style & W32_ES_MULTILINE) && c->multiText)
             {
@@ -2878,10 +2925,28 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
             return srcH;
         }
 
-        /* Centered-pixel 2x2 SWAR Bilinear Filter for smooth scaling */
+        /* Centered-pixel 2x2 SWAR Bilinear Filter for smooth scaling (branchless interior 32-bit fixed point) */
         long long xStep = ((long long)srcW << 16) / (long long)dstW;
         long long yStep = ((long long)srcH << 16) / (long long)dstH;
         long long uStart = ((long long)dxStart * xStep) + (xStep >> 1) - 32768LL;
+
+        int dxLeftEnd = dxStart;
+        {
+            long long uT = uStart;
+            while (dxLeftEnd < dxEnd && (xSrc + (int)(uT >> 16)) < 0)
+            {
+                uT += xStep;
+                dxLeftEnd++;
+            }
+        }
+        int dxFastEnd = dxEnd;
+        while (dxFastEnd > dxLeftEnd)
+        {
+            long long uLast = uStart + (long long)(dxFastEnd - 1 - dxStart) * xStep;
+            if ((xSrc + (int)(uLast >> 16)) < maxSx) break;
+            dxFastEnd--;
+        }
+
         for (int dy = dyStart; dy < dyEnd; dy++)
         {
             long long vPos = ((long long)dy * yStep) + (yStep >> 1) - 32768LL;
@@ -2900,7 +2965,30 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
             COLOR* dstRow = bm->pixels + (QWORD)(yDest + dy) * (QWORD)bm->w;
 
             long long uPos = uStart;
-            for (int dx = dxStart; dx < dxEnd; dx++)
+            int dx = dxStart;
+            for (; dx < dxLeftEnd; dx++)
+            {
+                uPos += xStep;
+                DWORD c0 = srcRow0[0] & 0x00FFFFFFU;
+                DWORD c1 = srcRow1[0] & 0x00FFFFFFU;
+                dstRow[xDest + dx] = w32_lerp_swar(c0, c1, fy);
+            }
+            if (dx < dxFastEnd && xSrc >= 0 && uPos >= 0)
+            {
+                DWORD u32 = (DWORD)uPos + ((DWORD)xSrc << 16);
+                DWORD xS32 = (DWORD)xStep;
+                for (; dx < dxFastEnd; dx++)
+                {
+                    int sx0 = (int)(u32 >> 16);
+                    DWORD fx = (u32 >> 8) & 0xFFU;
+                    u32 += xS32;
+                    DWORD c0 = w32_lerp_swar(srcRow0[sx0] & 0x00FFFFFFU, srcRow0[sx0 + 1] & 0x00FFFFFFU, fx);
+                    DWORD c1 = w32_lerp_swar(srcRow1[sx0] & 0x00FFFFFFU, srcRow1[sx0 + 1] & 0x00FFFFFFU, fx);
+                    dstRow[xDest + dx] = w32_lerp_swar(c0, c1, fy);
+                }
+                uPos = (long long)u32 - ((long long)xSrc << 16);
+            }
+            for (; dx < dxEnd; dx++)
             {
                 int sx0 = xSrc + (int)(uPos >> 16);
                 DWORD fx = (DWORD)((uPos >> 8) & 0xFF);

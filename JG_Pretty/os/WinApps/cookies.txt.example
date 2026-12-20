@@ -1,0 +1,16 @@
+# Netscape HTTP Cookie File (Method 2: Google Search + YouTube Cookie Sign-In)
+#
+# Save your exported cookies as: WinApps/cookies.txt
+# JG Mini Web Browser auto-loads WinApps/cookies.txt at startup (and via about:account -> Reload).
+#
+# Two supported formats:
+#
+# Option A (Recommended): Netscape cookies.txt exported from Chrome/Edge extension
+#   (e.g. "Get cookies.txt LOCALLY" while signed into https://www.google.com & https://www.youtube.com)
+#   Example line (7 tab-separated columns):
+#   .google.com	TRUE	/	TRUE	1893456000	SID	YOUR_SID_VALUE
+#
+# Option B (No extension needed): Copy the "cookie:" request header from Chrome/Edge DevTools
+#   (F12 -> Network -> reload www.google.com -> Request Headers -> copy "cookie:" value)
+#   Paste it as a single line into WinApps/cookies.txt:
+#   Cookie: SID=...; HSID=...; SSID=...; APISID=...; SAPISID=...; __Secure-1PSID=...; __Secure-3PSID=...

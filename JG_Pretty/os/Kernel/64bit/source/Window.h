@@ -54,28 +54,28 @@
 #define GUI_THEME_EMERALD           3
 #define GUI_THEME_COUNT             4
 
-// 제목 표시줄의 높이
-#define WINDOW_TITLEBAR_HEIGHT      21
-// 윈도우의 닫기 버튼의 크기
-#define WINDOW_XBUTTON_SIZE         19
+// 제목 표시줄의 높이 (Win32 CLI_H = WIN_H - 30 정합: 28 + 하단 2px 프레임)
+#define WINDOW_TITLEBAR_HEIGHT      28
+// 윈도우 제목 표시줄 버튼 크기
+#define WINDOW_XBUTTON_SIZE         20
 // 윈도우의 최소 너비, 버튼 2개의 너비에 30픽셀의 여유 공간 확보
-#define WINDOW_WIDTH_MIN            ( WINDOW_XBUTTON_SIZE * 2 + 30 )
+#define WINDOW_WIDTH_MIN            ( WINDOW_XBUTTON_SIZE * 2 + 48 )
 // 윈도우의 최소 높이, 제목 표시줄의 높이에 30픽셀의 여유 공간 확보
 #define WINDOW_HEIGHT_MIN           ( WINDOW_TITLEBAR_HEIGHT + 30 )
 
-// 윈도우의 색깔
-#define WINDOW_COLOR_FRAME                      RGB( 0, 0, 0 )
-#define WINDOW_COLOR_BACKGROUND                 RGB( 255, 255, 255 )
-#define WINDOW_COLOR_TITLEBARTEXT               RGB( 255, 255, 255 )
-#define WINDOW_COLOR_TITLEBARACTIVEBACKGROUND   RGB( 0, 0, 0 )
-#define WINDOW_COLOR_TITLEBARINACTIVEBACKGROUND RGB( 128, 128, 128 )
-#define WINDOW_COLOR_TITLEBARBRIGHT1            RGB( 128, 128, 128 )
-#define WINDOW_COLOR_TITLEBARBRIGHT2            RGB( 128, 128, 128 )
-#define WINDOW_COLOR_TITLEBARUNDERLINE          RGB( 46, 59, 30 )
-#define WINDOW_COLOR_BUTTONBRIGHT               RGB( 229, 229, 229 )
-#define WINDOW_COLOR_BUTTONDARK                 RGB( 86, 86, 86 )
-#define WINDOW_COLOR_SYSTEMBACKGROUND           RGB( 111, 73, 130)
-#define WINDOW_COLOR_XBUTTONLINECOLOR           RGB( 0, 0, 0 )
+// 윈도우의 색깔 (Fluent Modern Slate)
+#define WINDOW_COLOR_FRAME                      RGB( 56, 84, 128 )
+#define WINDOW_COLOR_BACKGROUND                 RGB( 244, 247, 252 )
+#define WINDOW_COLOR_TITLEBARTEXT               RGB( 245, 250, 255 )
+#define WINDOW_COLOR_TITLEBARACTIVEBACKGROUND   RGB( 18, 32, 58 )
+#define WINDOW_COLOR_TITLEBARINACTIVEBACKGROUND RGB( 48, 58, 78 )
+#define WINDOW_COLOR_TITLEBARBRIGHT1            RGB( 84, 134, 198 )
+#define WINDOW_COLOR_TITLEBARBRIGHT2            RGB( 48, 78, 122 )
+#define WINDOW_COLOR_TITLEBARUNDERLINE          RGB( 56, 189, 248 )
+#define WINDOW_COLOR_BUTTONBRIGHT               RGB( 116, 146, 192 )
+#define WINDOW_COLOR_BUTTONDARK                 RGB( 36, 54, 84 )
+#define WINDOW_COLOR_SYSTEMBACKGROUND           RGB( 15, 23, 42 )
+#define WINDOW_COLOR_XBUTTONLINECOLOR           RGB( 248, 250, 255 )
 
 // 배경 윈도우의 제목
 #define WINDOW_BACKGROUNDWINDOWTITLE            "SYS_BACKGROUND"
@@ -85,10 +85,10 @@
 #define MOUSE_CURSOR_WIDTH                  20
 #define MOUSE_CURSOR_HEIGHT                 20
 
-// 커서 이미지의 색깔
-#define MOUSE_CURSOR_OUTERLINE              RGB( 128, 0, 255 )
-#define MOUSE_CURSOR_OUTER                  RGB( 128, 0, 255 )
-#define MOUSE_CURSOR_INNER                  RGB( 128, 0, 255 )
+// 커서 이미지의 색깔 (깔끔한 화이트 포인터 + 네이비 외곽선)
+#define MOUSE_CURSOR_OUTERLINE              RGB( 15, 23, 42 )
+#define MOUSE_CURSOR_OUTER                  RGB( 186, 230, 253 )
+#define MOUSE_CURSOR_INNER                  RGB( 252, 254, 255 )
 
 // 이벤트 큐의 크기
 #define EVENTQUEUE_WINDOWMAXCOUNT           100

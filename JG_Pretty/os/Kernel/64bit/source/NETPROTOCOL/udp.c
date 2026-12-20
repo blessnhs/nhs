@@ -52,7 +52,7 @@ int net_proto_udp_connect (int fd, sockaddr_in *addr)
 	if (!conn)
 		return -1;
 
-	netif_t *netif = netif_findbyname ("eth0");
+	netif_t *netif = netif_get_default ();
 	if (!netif)
 		return -1;
 
@@ -68,7 +68,7 @@ int net_proto_udp_send (int fd, char *msg, unsigned size)
 		return -1;
 
 	if (!conn->netif)
-		conn->netif = netif_findbyname ("eth0");
+		conn->netif = netif_get_default ();
 	if (!conn->netif)
 		return -1;
 
@@ -86,7 +86,7 @@ int net_proto_udp_sendto (int fd, char *msg, unsigned size, sockaddr_in *to)
 		return -1;
 
 	if (!conn->netif) {
-		conn->netif = netif_findbyname ("eth0");
+		conn->netif = netif_get_default ();
 		if (!conn->netif)
 			return -1;
 	}
@@ -191,7 +191,7 @@ int net_proto_udp_bind (int fd, sockaddr_in *addr, socklen_t len)
 	if (!conn)
 		return -1;
 
-	netif_t *netif = netif_findbyname ("eth0");
+	netif_t *netif = netif_get_default ();
 	if (!netif)
 		return -1;
 
@@ -219,6 +219,16 @@ int net_proto_udp_port (int fd, net_port port)
 		return -1;
 
 	conn->port_source = port;
+	return 0;
+}
+
+int net_proto_udp_set_netif (int fd, netif_t *netif)
+{
+	proto_udp_conn_t *conn = net_proto_udp_conn_find (fd);
+	if (!conn || !netif)
+		return -1;
+
+	conn->netif = netif;
 	return 0;
 }
 
@@ -312,7 +322,7 @@ int net_proto_udp_write (proto_udp_conn_t *conn, char *data, unsigned len)
 		return 0;
 
 	if (!conn->netif)
-		conn->netif = netif_findbyname ("eth0");
+		conn->netif = netif_get_default ();
 	if (!conn->netif || !conn->netif->dev)
 		return 0;
 

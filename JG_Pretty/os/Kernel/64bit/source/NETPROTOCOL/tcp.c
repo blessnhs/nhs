@@ -84,7 +84,7 @@ int net_proto_tcp_connect (int fd, sockaddr_in *addr)
 	if (!conn)
 		return -1;
 
-	netif_t *netif = netif_findbyname ("eth0");
+	netif_t *netif = netif_get_default ();
 	if (!netif)
 		return -1;
 
@@ -209,7 +209,7 @@ int net_proto_tcp_bind (int fd, sockaddr_in *addr)
 	if (!conn)
 		return -1;
 
-	netif_t *netif = netif_findbyname ("eth0");
+	netif_t *netif = netif_get_default ();
 	if (!netif)
 		return -1;
 
@@ -1044,7 +1044,7 @@ int ___Send (net_ipv4 destination, uint8_t protocol, struct ChainBuffer *buffer)
 	if (!buffer)
 		return -1;
 
-	netif_t *netif = netif_findbyname ("eth0");
+	netif_t *netif = netif_get_default ();
 	if (!netif)
 		return -1;
 
@@ -1097,7 +1097,7 @@ int ESend (mac_addr_t destination, uint16_t protocol, struct ChainBuffer *buffer
 	if (dataSize > ETHER_MAX_TRANSFER_UNIT)
 		return -1;
 
-	netif_t *netif = netif_findbyname ("eth0");
+	netif_t *netif = netif_get_default ();
 	if (!netif || !netif->dev)
 		return -1;
 
@@ -1131,7 +1131,7 @@ int ESend (mac_addr_t destination, uint16_t protocol, struct ChainBuffer *buffer
 
 int SSend (struct proto_tcp_conn_context *context, struct TCPPacket *packet, bool enqueue)
 {
-	netif_t *netif = context->netif ? context->netif : netif_findbyname ("eth0");
+	netif_t *netif = context->netif ? context->netif : netif_get_default ();
 	if (!netif)
 		return -1;
 
@@ -1155,7 +1155,7 @@ int SSend (struct proto_tcp_conn_context *context, struct TCPPacket *packet, boo
 
 int _ResendQueue (struct proto_tcp_conn_context *context)
 {
-	netif_t *netif = context->netif ? context->netif : netif_findbyname ("eth0");
+	netif_t *netif = context->netif ? context->netif : netif_get_default ();
 	if (!netif)
 		return -1;
 

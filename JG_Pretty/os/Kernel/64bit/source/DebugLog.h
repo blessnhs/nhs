@@ -39,5 +39,6 @@ void DebugLog_ReportDeadlock(const char* kind, QWORD lockAddr,
                              QWORD waitMs);
 void DebugLog_TriggerFreezeDump(const char* reason);
 void DebugLog_FlushTask(void);
+DWORD DebugLog_CopyTail(char* outBuf, DWORD cap);
 
 #endif /* __DEBUGLOG_H__ */

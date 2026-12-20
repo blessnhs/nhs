@@ -22,6 +22,7 @@
 #include "UEFIBootTrace.h"
 #include "DebugLog.h"
 #include "HangulIME.h"
+#include "AUDIO/hda.h"
 /**
  *  윈도우 매니저 태스크
  */
@@ -58,6 +59,7 @@ void StartWindowManager( void )
     {
         // 멀티코어 워치독용 윈도우 매니저 생존 신호 갱신
         DebugLog_HeartbeatWM();
+        HDA_WatchdogTick();
 
         // 마우스 데이터를 처리
         bMouseDataResult = ProcessMouseData();

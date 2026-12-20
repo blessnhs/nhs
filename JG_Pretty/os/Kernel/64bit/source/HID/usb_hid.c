@@ -199,19 +199,21 @@ void usb_setupHID(usb_interface_t* interface)
     {
         case 1:
             Printf("Keyboard ");
-            if (interface->descriptor.interfaceSubclass == 1)
+            if (interface->descriptor.interfaceSubclass == 1 || endpointInterrupt->mps >= 8)
             {
-                hid->buffer = AllocateMemory(8); // Keyboard sends reports of eight bytes
-                MemSet(hid->buffer, 0, 8);
+                size_t ksz = clamp(8, endpointInterrupt->mps, 16);
+                hid->reportSize = (uint8_t)ksz;
+                hid->buffer = AllocateMemory(ksz); // Keyboard sends reports of 8+ bytes
+                MemSet(hid->buffer, 0, ksz);
                 // [FIX] 부팅 시 현재 LED 상태(NumLock ON)를 키보드에 한 번 반영 (열거 중이므로 동기 전송)
                 hid->LEDs = keyboard_getHidLedReport();
                 usb_hidSendLeds(hid, hid->LEDs);
-                usb_startInterruptInTransfer(&hid->interruptTransfer, hid->interface->device, endpointInterrupt, hid->buffer, 8, &parseKeyboardReport, hid, endpointInterrupt->interval);
+                usb_startInterruptInTransfer(&hid->interruptTransfer, hid->interface->device, endpointInterrupt, hid->buffer, ksz, &parseKeyboardReport, hid, endpointInterrupt->interval);
             }
             break;
         case 2:
         	Printf("Mouse ");
-            if (interface->descriptor.interfaceSubclass == 1)
+            if (interface->descriptor.interfaceSubclass == 1 || endpointInterrupt->mps >= 3)
             {
                 size_t size = clamp(3, endpointInterrupt->mps, 8); // Mouse sends reports of 3+ bytes (byte 3 = wheel)
                 hid->reportSize = (uint8_t)size;

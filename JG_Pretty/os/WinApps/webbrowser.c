@@ -15,6 +15,7 @@
 #include "js_engine.h"
 #include "web_video.h"
 #include "web_auth.h"
+#include "utf8_euckr.h"
 
 typedef unsigned char      BYTE;
 typedef unsigned short     WORD;
@@ -214,6 +215,8 @@ DLLIMP char*   strchr(const char* s, int c);
 DLLIMP char*   strstr(const char* h, const char* n);
 DLLIMP int     atoi(const char* s);
 DLLIMP int     snprintf(char* buf, size_t cap, const char* fmt, ...);
+DLLIMP int     JG_ImeIsKorean(void);
+DLLIMP int     JG_ImeToggle(void);
 
 /* ============================================================================
  * Browser Configuration & Rich Document Model
@@ -469,7 +472,7 @@ static GLOBAL_HIST_ITEM g_gHist[MAX_GLOBAL_HIST];
 static int              g_gHistCount = 0;
 
 static RECT g_rcTab[MAX_TABS], g_rcTabClose[MAX_TABS];
-static RECT g_rcNewTab, g_rcWinSmall, g_rcWinBig, g_rcWinMax, g_rcThemeBtn, g_rcResizeGrip;
+static RECT g_rcNewTab, g_rcWinSmall, g_rcWinBig, g_rcWinMax, g_rcThemeBtn, g_rcResizeGrip, g_rcImeBtn;
 static RECT g_rcBack, g_rcFwd, g_rcReload, g_rcHome, g_rcSecBadge;
 static RECT g_rcUrlBox, g_rcGo, g_rcStar, g_rcFindBtn, g_rcJsBtn, g_rcSrcBtn, g_rcOpenBtn, g_rcSaveBtn, g_rcAcctBtn;
 static WEB_AUTH* g_auth = 0;
@@ -554,13 +557,49 @@ static void url_encode(const char* src, char* dst, int cap)
 {
     static const char hx[] = "0123456789ABCDEF";
     int o = 0;
-    for (int i = 0; src[i] && o < cap - 4; i++)
+    for (int i = 0; src[i] && o < cap - 10; i++)
     {
         unsigned char c = (unsigned char)src[i];
         if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
             c == '-' || c == '_' || c == '.' || c == '~')
             dst[o++] = (char)c;
         else if (c == ' ') dst[o++] = '+';
+        else if ((c & 0xF0U) == 0xE0U && src[i + 1] && src[i + 2] &&
+                 (((unsigned char)src[i + 1] & 0xC0U) == 0x80U) &&
+                 (((unsigned char)src[i + 2] & 0xC0U) == 0x80U))
+        {
+            /* Already valid 3-byte UTF-8 (e.g. decoded from URL query param): percent-encode verbatim */
+            for (int k = 0; k < 3; k++)
+            {
+                unsigned char b = (unsigned char)src[i + k];
+                dst[o++] = '%'; dst[o++] = hx[(b >> 4) & 0xF]; dst[o++] = hx[b & 0xF];
+            }
+            i += 2;
+        }
+        else if ((c & 0xE0U) == 0xC0U && src[i + 1] && (((unsigned char)src[i + 1] & 0xC0U) == 0x80U))
+        {
+            for (int k = 0; k < 2; k++)
+            {
+                unsigned char b = (unsigned char)src[i + k];
+                dst[o++] = '%'; dst[o++] = hx[(b >> 4) & 0xF]; dst[o++] = hx[b & 0xF];
+            }
+            i += 1;
+        }
+        else if (jg_euckr_is_lead(c) && src[i + 1])
+        {
+            unsigned short ek = ((unsigned short)c << 8) | (unsigned char)src[i + 1];
+            unsigned short ucs = jg_euckr_to_ucs(ek);
+            if (ucs >= 0x0800U)
+            {
+                unsigned char u[3] = {
+                    (unsigned char)(0xE0U | (ucs >> 12)),
+                    (unsigned char)(0x80U | ((ucs >> 6) & 0x3FU)),
+                    (unsigned char)(0x80U | (ucs & 0x3FU))
+                };
+                for (int k = 0; k < 3; k++) { dst[o++] = '%'; dst[o++] = hx[(u[k] >> 4) & 0xF]; dst[o++] = hx[u[k] & 0xF]; }
+            }
+            i++;
+        }
         else { dst[o++] = '%'; dst[o++] = hx[(c >> 4) & 0xF]; dst[o++] = hx[c & 0xF]; }
     }
     dst[o] = '\0';
@@ -780,28 +819,14 @@ static void strip_html_to_ascii(const char* src, DWORD len, char* out, int cap)
         }
         if (c >= 0x80)
         {
-            int cons = 0;
-            const char* mapped = map_utf8_token(src + i, len - i, &cons);
-            if (mapped)
+            char tmp[4]; int cons = 0;
+            int w = jg_utf8_step_to_euckr(src + i, len - i, tmp, sizeof(tmp), &cons);
+            if (cons <= 0) cons = 1;
+            if (w > 0 && o + w < cap)
             {
-                for (int k = 0; mapped[k] && o < cap - 1; k++) out[o++] = mapped[k];
-                i += (DWORD)cons; continue;
+                for (int k = 0; k < w; k++) out[o++] = tmp[k];
             }
-            if (c == 0xE2 && i + 2 < len)
-            {
-                BYTE b2 = (BYTE)src[i + 1], b3 = (BYTE)src[i + 2];
-                if (b2 == 0x80 && (b3 == 0x93 || b3 == 0x94)) out[o++] = '-';
-                else if (b2 == 0x80 && (b3 == 0x98 || b3 == 0x99)) out[o++] = '\'';
-                else if (b2 == 0x80 && (b3 == 0x9C || b3 == 0x9D)) out[o++] = '"';
-                else if (b2 == 0x80 && b3 == 0xBA) out[o++] = '>';
-                else if (b2 == 0x80 && b3 == 0xA6) out[o++] = '.';
-                else if (o > 0 && out[o - 1] != ' ') out[o++] = ' ';
-                i += 3; continue;
-            }
-            if ((c & 0xE0) == 0xC0) i += 2;
-            else if ((c & 0xF0) == 0xE0) i += 3;
-            else if ((c & 0xF8) == 0xF0) i += 4;
-            else i++;
+            i += (DWORD)cons;
             continue;
         }
         if (c == '\r' || c == '\n' || c == '\t') c = ' ';
@@ -956,6 +981,7 @@ static void bm_load_disk(void)
 {
     g_bookmarkCount = 0;
     bm_add_entry("Home",     "about:home");
+    bm_add_entry("Naver",    "https://www.naver.com/");
     bm_add_entry("YouTube",  "https://www.youtube.com/");
     bm_add_entry("Google",   "https://www.google.com/?hl=en");
     bm_add_entry("Images",   "https://www.google.com/imghp?hl=en");
@@ -989,6 +1015,7 @@ static void bm_load_disk(void)
                     while (*p == '\r' || *p == '\n') p++;
                 }
                 if (g_bookmarkCount == 0) { bm_add_entry("Home", "about:home"); bm_add_entry("HTML5", "about:demo"); }
+                bm_add_entry("Naver",    "https://www.naver.com/");
                 bm_add_entry("YouTube",  "https://www.youtube.com/");
                 bm_add_entry("JS+Video", "about:js");
             }
@@ -1170,7 +1197,7 @@ static int ws_tls_recv(void* ctx, tls_u8* buf, int len, tls_u32 timeoutMs)
         if (r > 0) return r;
         if (r < 0) return -1;
         if (GetTickCount() - start >= timeoutMs) return -1;
-        Sleep(4);
+        Sleep(1);
     }
 }
 
@@ -1258,7 +1285,8 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
     else snprintf(hostHdr, sizeof(hostHdr), "%s:%d", host, (int)port);
 
     const char* ua = (customUA && customUA[0]) ? customUA
-        : ((s_istrstr(host, "bing.com") || s_istrstr(host, "bing.net"))
+        : ((s_istrstr(host, "bing.com") || s_istrstr(host, "bing.net") ||
+            s_istrstr(host, "naver.com") || s_istrstr(host, "pstatic.net"))
            ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
            : "JG-MiniBrowser-PE64/5.0");
     const char* ct = (contentType && contentType[0]) ? contentType : "application/x-www-form-urlencoded";
@@ -1525,10 +1553,23 @@ static int http_fetch_ex(const char* url, const char* postBody,
 
     for (int hop = 0; hop <= HTTP_MAX_REDIRECTS; hop++)
     {
-        memset(resp, 0, sizeof(HTTP_RESP));
-        s_copy(resp->finalUrl, cur, sizeof(resp->finalUrl));
+        int ok = 0;
+        int maxTry = curPost ? 1 : 2;
+        for (int attempt = 0; attempt < maxTry; attempt++)
+        {
+            memset(resp, 0, sizeof(HTTP_RESP));
+            s_copy(resp->finalUrl, cur, sizeof(resp->finalUrl));
 
-        if (!http_fetch_once_ex(cur, curPost, contentType, customUA, extraHeaders, resp, timeoutMs))
+            if (http_fetch_once_ex(cur, curPost, contentType, customUA, extraHeaders, resp, timeoutMs))
+            {
+                ok = 1;
+                break;
+            }
+            if (resp->body) { free(resp->body); resp->body = 0; }
+            if (resp->statusCode != 0 || attempt + 1 >= maxTry) break;
+            Sleep(120);
+        }
+        if (!ok)
         {
             free(cur); free(nextUrl);
             return 0;
@@ -2955,64 +2996,17 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
 
         if (inScript || inStyle || inSvg || hiddenDepth > 0) { i++; continue; }
 
-        /* Decode UTF-8 common typography, Korean UI labels & HTML Entities */
+        /* Decode UTF-8 (full KS X 1001 Korean Hangul -> EUC-KR) & HTML Entities */
         char outCh = (char)uc;
+        char mbBuf[4]; int mbLen = 0;
         if (uc >= 0x80)
         {
             int cons = 0;
-            const char* mapped = map_utf8_token(html + i, len - i, &cons);
-            if (mapped)
-            {
-                for (int k = 0; mapped[k]; k++)
-                {
-                    if (!inTitle && !inOption && !inTextarea && !inTr)
-                    {
-                        lb_append_char(&lb, mapped[k], ACTIVE_SFLAGS(), spanFg, spanHasBg, spanBg, curLinkIdx);
-                        if (curLinkIdx >= 0) curLinkChars++;
-                    }
-                    else if (inTr && trRowLen < MAX_LINE_TEXT - 2) trRowBuf[trRowLen++] = mapped[k];
-                }
-                i += (DWORD)cons;
-                continue;
-            }
-            if (uc == 0xC2 && i + 1 < len)
-            {
-                BYTE b2 = (BYTE)html[i + 1];
-                if (b2 == 0xA0) outCh = ' ';
-                else if (b2 == 0xA9) outCh = 'c';
-                else if (b2 == 0xAE) outCh = 'R';
-                else if (b2 == 0xB7) outCh = '*';
-                else outCh = ' ';
-                i += 2;
-            }
-            else if (uc == 0xC3 && i + 1 < len)
-            {
-                BYTE b2 = (BYTE)html[i + 1];
-                outCh = (b2 == 0x97) ? 'x' : '?';
-                i += 2;
-            }
-            else if (uc == 0xE2 && i + 2 < len)
-            {
-                BYTE b2 = (BYTE)html[i + 1], b3 = (BYTE)html[i + 2];
-                if (b2 == 0x80 && (b3 == 0x93 || b3 == 0x94)) outCh = '-';
-                else if (b2 == 0x80 && (b3 == 0x98 || b3 == 0x99)) outCh = '\'';
-                else if (b2 == 0x80 && (b3 == 0x9C || b3 == 0x9D)) outCh = '"';
-                else if (b2 == 0x80 && b3 == 0xA2) outCh = '*';
-                else if (b2 == 0x80 && b3 == 0xA6) outCh = '.';
-                else if (b2 == 0x86 && b3 == 0x92) outCh = '>';
-                else if (b2 == 0x86 && b3 == 0x90) outCh = '<';
-                else outCh = ' ';
-                i += 3;
-            }
-            else
-            {
-                /* Skip other multibyte UTF-8 sequence cleanly */
-                if ((uc & 0xE0) == 0xC0) i += 2;
-                else if ((uc & 0xF0) == 0xE0) i += 3;
-                else if ((uc & 0xF8) == 0xF0) i += 4;
-                else i++;
-                continue;
-            }
+            mbLen = jg_utf8_step_to_euckr(html + i, len - i, mbBuf, sizeof(mbBuf), &cons);
+            if (cons <= 0) cons = 1;
+            i += (DWORD)cons;
+            if (mbLen <= 0) continue;
+            if (mbLen == 1) { outCh = mbBuf[0]; mbLen = 0; }
         }
         else if (uc == '&')
         {
@@ -3037,12 +3031,47 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 const char* q = ep + 2; int val = 0;
                 if (*q == 'x' || *q == 'X') { q++; while (hex_val(*q) >= 0) { val = (val << 4) | hex_val(*q); q++; } }
                 else { while (*q >= '0' && *q <= '9') { val = val * 10 + (*q - '0'); q++; } }
-                if (*q == ';') { outCh = (val >= 32 && val < 127) ? (char)val : ' '; i = (DWORD)(q - html) + 1; }
+                if (*q == ';')
+                {
+                    if (val >= 32 && val < 127) outCh = (char)val;
+                    else
+                    {
+                        unsigned short ek = jg_ucs_to_euckr((unsigned int)val);
+                        if (ek) { mbBuf[0] = (char)((ek >> 8) & 0xFF); mbBuf[1] = (char)(ek & 0xFF); mbLen = 2; }
+                        else outCh = ' ';
+                    }
+                    i = (DWORD)(q - html) + 1;
+                }
                 else i++;
             }
             else i++;
         }
         else i++;
+
+        if (mbLen > 0)
+        {
+            if (inTitle) { if (titleLen + mbLen < MAX_TITLE - 1) { memcpy(titleBuf + titleLen, mbBuf, (size_t)mbLen); titleLen += mbLen; } continue; }
+            if (inButton) { if (btnLen + mbLen < 46) { memcpy(btnBuf + btnLen, mbBuf, (size_t)mbLen); btnLen += mbLen; } continue; }
+            if (inOption) { if (optLen + mbLen < 31) { memcpy(optBuf + optLen, mbBuf, (size_t)mbLen); optLen += mbLen; } continue; }
+            if (inTextarea && curTaIdx >= 0)
+            {
+                int vl = (int)strlen(t->forms[curTaIdx].value);
+                if (vl + mbLen < 126) { memcpy(t->forms[curTaIdx].value + vl, mbBuf, (size_t)mbLen); t->forms[curTaIdx].value[vl + mbLen] = '\0'; }
+                continue;
+            }
+            if (inTr)
+            {
+                if (trRowLen + mbLen < MAX_LINE_TEXT - 2) { memcpy(trRowBuf + trRowLen, mbBuf, (size_t)mbLen); trRowLen += mbLen; }
+                continue;
+            }
+            int limit = maxChars - ACTIVE_INDENT();
+            if (limit < 44) limit = 44;
+            if (lb.len + mbLen > limit) DO_FLUSH();
+            for (int k = 0; k < mbLen; k++)
+                lb_append_char(&lb, mbBuf[k], ACTIVE_SFLAGS(), spanFg, spanHasBg, spanBg, curLinkIdx);
+            if (curLinkIdx >= 0) curLinkChars += mbLen;
+            continue;
+        }
 
         if (inTitle) { if ((unsigned char)outCh >= 0x20 && (unsigned char)outCh < 0x7F && titleLen < MAX_TITLE - 1) titleBuf[titleLen++] = outCh; continue; }
         if (inButton) { if ((unsigned char)outCh >= 0x20 && (unsigned char)outCh < 0x7F && btnLen < 46) btnBuf[btnLen++] = outCh; continue; }
@@ -3543,12 +3572,14 @@ static void doc_add_wrapped_text(TAB_STATE* t, const char* text, BYTE kind, BYTE
         int take = rem;
         if (take > maxC)
         {
-            take = maxC;
-            for (int k = maxC; k > maxC / 2; k--)
+            take = jg_euckr_safe_len(p, maxC);
+            for (int k = take - 1; k > maxC / 2; k--)
                 if (p[k] == ' ') { take = k; break; }
+            if (take <= 0) take = jg_euckr_safe_len(p, MAX_LINE_TEXT - 1);
+            if (take <= 0) take = 1;
         }
         char line[MAX_LINE_TEXT];
-        int cl = (take < MAX_LINE_TEXT - 1) ? take : (MAX_LINE_TEXT - 1);
+        int cl = (take < MAX_LINE_TEXT - 1) ? take : jg_euckr_safe_len(p, MAX_LINE_TEXT - 1);
         memcpy(line, p, (size_t)cl);
         line[cl] = '\0';
         doc_add_simple(t, line, kind, indent, 0, flags, hasFg, fg, 0, 0, linkIdx, -1, 0);
@@ -4254,20 +4285,34 @@ static int yt_extract_quoted_after(const char* p, const char* limit, const char*
                         int v = (hex_val(p[1]) << 12) | (hex_val(p[2]) << 8) | (hex_val(p[3]) << 4) | hex_val(p[4]);
                         if (v >= 32 && v < 127) out[o++] = (char)v;
                         else if (v == 0x26) out[o++] = '&';
+                        else
+                        {
+                            unsigned short ek = jg_ucs_to_euckr((unsigned int)v);
+                            if (ek && o + 2 < cap)
+                            {
+                                out[o++] = (char)((ek >> 8) & 0xFF);
+                                out[o++] = (char)(ek & 0xFF);
+                            }
+                        }
                         p += 5; continue;
                     }
                     if (*p == 'n' || *p == 'r' || *p == 't') out[o++] = ' ';
                     else out[o++] = *p;
                     p++; continue;
                 }
-                if ((unsigned char)*p >= 0x20 && (unsigned char)*p < 0x7F) out[o++] = *p;
+                if ((unsigned char)*p >= 0x20 && (unsigned char)*p < 0x7F) out[o++] = *p++;
                 else if ((unsigned char)*p >= 0x80)
                 {
-                    /* Skip UTF-8 multibyte or collapse to space cleanly */
-                    if (o > 0 && out[o - 1] != ' ') out[o++] = ' ';
-                    while (p + 1 < limit && ((unsigned char)p[1] & 0xC0) == 0x80) p++;
+                    char tmp[4]; int cons = 0;
+                    int w = jg_utf8_step_to_euckr(p, (unsigned int)(limit - p), tmp, sizeof(tmp), &cons);
+                    if (cons <= 0) cons = 1;
+                    if (w > 0 && o + w < cap)
+                    {
+                        for (int k = 0; k < w; k++) out[o++] = tmp[k];
+                    }
+                    p += cons;
                 }
-                p++;
+                else p++;
             }
             out[o] = '\0';
             html_unescape_inplace(out);
@@ -4481,6 +4526,8 @@ static void yt_append_video_grid(TAB_STATE* t, const YT_VIDEO_ITEM* items, int c
 static void load_youtube_search(TAB_STATE* t, const char* query, int isHome)
 {
     const char* effQ = (query && query[0]) ? query : "blender 4k nature documentary";
+    char dispQ[256];
+    jg_utf8_to_euckr_copy(effQ, (int)strlen(effQ), dispQ, (int)sizeof(dispQ));
     char encQ[256]; url_encode(effQ, encQ, sizeof(encQ));
     char fetchUrl[MAX_URL], dispUrl[MAX_URL];
     snprintf(fetchUrl, sizeof(fetchUrl), "https://www.youtube.com/results?search_query=%s", encQ);
@@ -4489,8 +4536,8 @@ static void load_youtube_search(TAB_STATE* t, const char* query, int isHome)
 
     s_copy(t->url, dispUrl, MAX_URL);
     if (isHome && (!query || !query[0])) s_copy(t->title, "YouTube", MAX_TITLE);
-    else snprintf(t->title, MAX_TITLE, "YouTube: %s", effQ);
-    snprintf(t->status, sizeof(t->status), "Connecting to www.youtube.com (%s)...", effQ);
+    else snprintf(t->title, MAX_TITLE, "YouTube: %s", dispQ);
+    snprintf(t->status, sizeof(t->status), "Connecting to www.youtube.com (%s)...", dispQ);
     if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
 
     HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
@@ -4784,15 +4831,20 @@ static int yt_ka_fetch_once_locked(const char* url, unsigned char** outBuf, unsi
     if (got > (DWORD)contentLen) got = (DWORD)contentLen;
     if (got > 0) memcpy(body, hdrBuf + hdrEnd, got);
 
+    DWORD lastProgTick = t0;
     while (got < (DWORD)contentLen)
     {
-        DWORD el = GetTickCount() - t0;
-        if (el >= 14000U) break;
-        DWORD rem = 14000U - el;
+        DWORD now = GetTickCount();
+        DWORD el = now - t0;
+        DWORD idle = now - lastProgTick;
+        if (idle >= 5000U || el >= 28000U) break;
+        DWORD rem = 5000U - idle;
+        if (28000U - el < rem) rem = 28000U - el;
         if (rem > 3500U) rem = 3500U;
         int r = tls_read(g_ytKaTls, body + got, (int)((DWORD)contentLen - got), rem);
         if (r <= 0) break;
         got += (DWORD)r;
+        lastProgTick = GetTickCount();
     }
 
     if (got < (DWORD)contentLen)
@@ -4825,7 +4877,9 @@ static int yt_fetch_range_cb(void* ctx, const char* url,
     int needFb = 0;
     if (__sync_lock_test_and_set(&g_ytKaLock, 1) == 0)
     {
-        for (int attempt = 0; attempt < 2; attempt++)
+        int hadKa = (g_ytKaTls != 0 && g_ytKaFd >= 0);
+        int maxAtt = hadKa ? 2 : 1;
+        for (int attempt = 0; attempt < maxAtt; attempt++)
         {
             if (yt_ka_fetch_once_locked(rurl, outBuf, outLen, &needFb))
             {
@@ -4844,12 +4898,13 @@ static int yt_fetch_range_cb(void* ctx, const char* url,
         }
     }
 
-    /* Independent one-shot fallback path (handles concurrent thread, 302 redirects, chunked) */
+    /* Independent single-shot fallback path (handles concurrent thread, 302 redirects, chunked) */
     HTTP_RESP* sr = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
     int ok = 0;
     if (sr)
     {
-        if (http_fetch_ex(rurl, 0, 0, g_ytStreamUA, 0, sr, 15000) && sr->body && sr->bodyLen > 0 &&
+        memset(sr, 0, sizeof(HTTP_RESP));
+        if (http_fetch_once_ex(rurl, 0, 0, g_ytStreamUA, 0, sr, 14000) && sr->body && sr->bodyLen > 0 &&
             (sr->statusCode == 200 || sr->statusCode == 206))
         {
             *outBuf = sr->body;
@@ -4954,10 +5009,10 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
     } YT_CLIENT_SPEC;
 
     const YT_CLIENT_SPEC clients[4] = {
+        { "iOS",      YT_IOS_UA,      YT_IOS_HDR,      0 },
         { "VR",       YT_VR_UA,       YT_VR_HDR,       0 },
         { "VisionOS", YT_VISIONOS_UA, YT_VISIONOS_HDR, 0 },
         { "TV",       YT_TV_UA,       YT_TV_HDR,       1 },
-        { "iOS",      YT_IOS_UA,      YT_IOS_HDR,      0 },
     };
 
     HTTP_RESP* apiResp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
@@ -4975,12 +5030,20 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
         if (ci == 0)
         {
             snprintf(postJson, sizeof(postJson),
+                "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"IOS\","
+                "\"clientVersion\":\"20.10.4\",\"hl\":\"en\",\"gl\":\"US\","
+                "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\","
+                "\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"}}}", vid);
+        }
+        else if (ci == 1)
+        {
+            snprintf(postJson, sizeof(postJson),
                 "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\","
                 "\"clientVersion\":\"1.61.48\",\"hl\":\"en\",\"gl\":\"US\","
                 "\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\","
                 "\"osName\":\"Android\",\"osVersion\":\"12L\",\"androidSdkVersion\":32}}}", vid);
         }
-        else if (ci == 1)
+        else if (ci == 2)
         {
             snprintf(postJson, sizeof(postJson),
                 "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"VISIONOS\","
@@ -4988,21 +5051,13 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
                 "\"deviceMake\":\"Apple\",\"deviceModel\":\"RealityDevice17,1\","
                 "\"osName\":\"visionOS\",\"osVersion\":\"26.5.23O471\"}}}", vid);
         }
-        else if (ci == 2)
+        else
         {
             snprintf(postJson, sizeof(postJson),
                 "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"TVHTML5\","
                 "\"clientVersion\":\"7.20250923.13.00\",\"hl\":\"en\",\"gl\":\"US\","
                 "\"deviceMake\":\"Samsung\",\"deviceModel\":\"Tizen\","
                 "\"osName\":\"Tizen\",\"osVersion\":\"6.5\"}}}", vid);
-        }
-        else
-        {
-            snprintf(postJson, sizeof(postJson),
-                "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"IOS\","
-                "\"clientVersion\":\"20.10.4\",\"hl\":\"en\",\"gl\":\"US\","
-                "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\","
-                "\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"}}}", vid);
         }
 
         if (http_fetch_ex("https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
@@ -5088,6 +5143,7 @@ static int yt_refresh_stream_cb(void* ctx, char* outVideoUrl, int vCap, char* ou
 {
     TAB_STATE* t = (TAB_STATE*)ctx;
     if (!t || !t->ytVidId[0]) return 0;
+    yt_ka_close();
     return yt_query_player_streams(t->ytVidId, t->ytPrefQuality,
                                    outVideoUrl, vCap, 0, 0, 0, 0,
                                    outAudioUrl, aCap, 0,
@@ -6041,6 +6097,393 @@ static void load_yt_account_feed(TAB_STATE* t, const char* route)
 }
 
 /* ============================================================================
+ * Live Naver Portal Engine (www.naver.com EAGER-DATA SSR + Real Thumbnails)
+ * ============================================================================ */
+static void naver_u8(const char* u8, char* dst, int cap)
+{
+    jg_utf8_to_euckr_copy(u8, u8 ? (unsigned int)strlen(u8) : 0U, dst, cap);
+}
+
+static void naver_lb_u8(LINE_BLD* lb, const char* u8, BYTE flags, DWORD fg, BYTE hasBg, DWORD bg, short linkIdx)
+{
+    char ek[128];
+    naver_u8(u8, ek, sizeof(ek));
+    for (int i = 0; ek[i]; i++)
+        lb_append_char(lb, ek[i], flags, fg, hasBg, bg, linkIdx);
+}
+
+static int naver_extract_raw_str(const char* p, const char* limit, const char* needle, char* out, int cap)
+{
+    out[0] = '\0';
+    int nlen = (int)strlen(needle);
+    while (p + nlen < limit)
+    {
+        if (memcmp(p, needle, (size_t)nlen) == 0)
+        {
+            p += nlen;
+            int o = 0;
+            while (p < limit && *p && *p != '"' && o < cap - 1)
+            {
+                if (*p == '\\' && p + 1 < limit)
+                {
+                    p++;
+                    if (*p == 'u' && p + 4 < limit)
+                    {
+                        int v = (hex_val(p[1]) << 12) | (hex_val(p[2]) << 8) | (hex_val(p[3]) << 4) | hex_val(p[4]);
+                        if (v >= 32 && v < 127) out[o++] = (char)v;
+                        p += 5; continue;
+                    }
+                    if (*p == '/') out[o++] = '/';
+                    else if (*p == '\\') out[o++] = '\\';
+                    else if (*p == '"') out[o++] = '"';
+                    p++; continue;
+                }
+                out[o++] = *p++;
+            }
+            out[o] = '\0';
+            return (o > 0);
+        }
+        p++;
+    }
+    return 0;
+}
+
+static int naver_is_home_url(const char* url)
+{
+    int isHttps = 0;
+    char host[128], path[512];
+    WORD port = 443;
+    if (!parse_url(url, &isHttps, host, sizeof(host), &port, path, sizeof(path)))
+        return 0;
+    if (!s_ieq(host, "www.naver.com") && !s_ieq(host, "naver.com") && !s_ieq(host, "m.naver.com"))
+        return 0;
+    return (path[0] == '\0' || strcmp(path, "/") == 0 || (path[0] == '/' && path[1] == '?'));
+}
+
+static void naver_add_header_ui(TAB_STATE* t)
+{
+    DWORD naverGreen = RGB_W32(3, 199, 90);
+    DWORD hdrBg = g_darkMode ? RGB_W32(8, 36, 22) : RGB_W32(230, 250, 238);
+
+    /* Top Naver Service Bar */
+    DOC_LINE* nav = doc_new_line(t, LK_NAV, 0, 0, 1, hdrBg, -1, 0);
+    if (nav)
+    {
+        LINE_BLD lb; memset(&lb, 0, sizeof(lb));
+        struct { const char* lbl; const char* url; } kSvcs[] = {
+            { "NAVER", "https://www.naver.com/" },
+            { "메일", "https://mail.naver.com/" },
+            { "카페", "https://section.cafe.naver.com/" },
+            { "블로그", "https://section.blog.naver.com/" },
+            { "쇼핑", "https://shopping.naver.com/" },
+            { "뉴스", "https://news.naver.com/" },
+            { "증권", "https://finance.naver.com/" },
+            { "부동산", "https://land.naver.com/" },
+            { "지도", "https://map.naver.com/" },
+            { "웹툰", "https://comic.naver.com/" },
+            { "로그인", "https://nid.naver.com/nidlogin.login" }
+        };
+        for (int i = 0; i < (int)(sizeof(kSvcs) / sizeof(kSvcs[0])); i++)
+        {
+            if (i > 0) naver_lb_u8(&lb, " | ", 0, 0, 0, 0, -1);
+            short lk = doc_add_link(t, kSvcs[i].url);
+            BYTE fl = (i == 0) ? (SF_BOLD | SF_HAS_FG) : 0;
+            DWORD fg = (i == 0) ? naverGreen : 0;
+            naver_lb_u8(&lb, kSvcs[i].lbl, fl, fg, 0, 0, lk);
+        }
+        memcpy(nav->text, lb.buf, (size_t)lb.len + 1);
+        nav->spanCount = (BYTE)lb.spanCount;
+        for (int k = 0; k < lb.spanCount; k++) nav->spans[k] = lb.spans[k];
+    }
+
+    /* Brand Header */
+    {
+        char hbuf[96];
+        naver_u8("NAVER - 네이버 메인 (실시간 포털)", hbuf, sizeof(hbuf));
+        doc_add_simple(t, hbuf, LK_H1, 0, 0, SF_BOLD, 1, naverGreen, 1, hdrBg, -1, -1, 0);
+    }
+
+    /* Live Search Form -> https://search.naver.com/search.naver?query=... */
+    if (t->formCount + 2 <= MAX_FORMS)
+    {
+        int fTxt = t->formCount++;
+        DOC_FORM* ft = &t->forms[fTxt];
+        memset(ft, 0, sizeof(*ft));
+        ft->kind = FC_TEXT; ft->formGroup = 1;
+        s_copy(ft->action, "https://search.naver.com/search.naver", MAX_URL);
+        s_copy(ft->name, "query", 48);
+        naver_u8("검색어를 입력해 주세요", ft->placeholder, sizeof(ft->placeholder));
+        DOC_LINE* l1 = doc_new_line(t, LK_FORM_CTRL, 0, 0, 0, 0, -1, 0);
+        if (l1) l1->formIdx = (short)fTxt;
+
+        int fSub = t->formCount++;
+        DOC_FORM* fs = &t->forms[fSub];
+        memset(fs, 0, sizeof(*fs));
+        fs->kind = FC_SUBMIT; fs->formGroup = 1;
+        s_copy(fs->action, "https://search.naver.com/search.naver", MAX_URL);
+        naver_u8("검색", fs->label, sizeof(fs->label));
+        DOC_LINE* l2 = doc_new_line(t, LK_FORM_CTRL, 0, 0, 0, 0, -1, 0);
+        if (l2) l2->formIdx = (short)fSub;
+    }
+    doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
+}
+
+static void load_naver_home(TAB_STATE* t, const char* reqUrl)
+{
+    const char* fetchUrl = "https://www.naver.com/";
+    s_copy(t->url, reqUrl && reqUrl[0] ? reqUrl : fetchUrl, MAX_URL);
+    s_copy(t->title, "NAVER", MAX_TITLE);
+    snprintf(t->status, sizeof(t->status), "Connecting to www.naver.com (TLS 1.3)...");
+    if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
+
+    HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!resp) return;
+    if (!http_fetch(fetchUrl, 0, resp, 12000) || !resp->body || resp->bodyLen < 256)
+    {
+        char err[768];
+        snprintf(err, sizeof(err),
+            "<html><head><title>NAVER Error</title></head><body><h1>Unable to reach www.naver.com</h1>"
+            "<blockquote>%s</blockquote><p><a href=\"about:home\">&larr; Start Page</a></p></body></html>",
+            resp->errorMsg);
+        load_virtual_html(t, fetchUrl, err, resp->errorMsg);
+        if (resp->body) free(resp->body);
+        free(resp);
+        return;
+    }
+
+    if (t->rawBody) free(t->rawBody);
+    t->rawBody = resp->body; t->rawLen = resp->bodyLen;
+    t->httpStatus = resp->statusCode;
+    t->tlsVer = resp->tlsVer;
+    s_copy(t->tlsInfo, resp->tlsInfo, sizeof(t->tlsInfo));
+    s_copy(t->contentType, resp->contentType, sizeof(t->contentType));
+    s_copy(t->headers, resp->headers, sizeof(t->headers));
+    free(resp);
+
+    const char* html = (const char*)t->rawBody;
+    const char* end  = html + t->rawLen;
+
+    /* If Naver ever stops embedding EAGER-DATA JSON, fall back to upgraded Hangul HTML parser */
+    if (!strstr(html, "window[\"EAGER-DATA\"]"))
+    {
+        char mr[MAX_URL];
+        parse_html_document(t, html, t->rawLen, mr, sizeof(mr));
+        snprintf(t->status, sizeof(t->status), "%s | %s | %d B", t->tlsInfo, t->title, (int)t->rawLen);
+        return;
+    }
+
+    t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+    tab_free_images(t);
+    if (t->video) wv_close(t->video);
+    if (t->js) js_reset(t->js);
+    t->jsConsoleOpen = 0;
+    t->scrollY = 0;
+    s_copy(t->title, "NAVER", MAX_TITLE);
+
+    naver_add_header_ui(t);
+    DWORD naverGreen = RGB_W32(3, 199, 90);
+    int newsCount = 0, pressCount = 0, feedCount = 0;
+
+    /* 1. Live Breaking News (PC-NEWSSTAND-YONHAP) */
+    const char* yPos = strstr(html, "window[\"EAGER-DATA\"][\"PC-NEWSSTAND-YONHAP\"]");
+    if (yPos)
+    {
+        const char* yEnd = strstr(yPos + 40, "window[\"EAGER-DATA\"]");
+        if (!yEnd || yEnd > end) yEnd = yPos + 12000;
+        if (yEnd > end) yEnd = end;
+
+        char hdr[96];
+        naver_u8("[실시간 연합뉴스 속보]", hdr, sizeof(hdr));
+        doc_add_simple(t, hdr, LK_H2, 0, 0, SF_BOLD, 1, naverGreen, 0, 0, -1, -1, 0);
+
+        const char* p = yPos;
+        while (p < yEnd && newsCount < 10)
+        {
+            const char* hit = strstr(p, "\"MATERIAL-PC-NEWS-ONELINE\"");
+            if (!hit || hit >= yEnd) break;
+            const char* objEnd = hit + 900;
+            if (objEnd > yEnd) objEnd = yEnd;
+            char nTitle[120], nUrl[MAX_URL];
+            if (yt_extract_quoted_after(hit, objEnd, "\"title\":\"", nTitle, sizeof(nTitle)) &&
+                naver_extract_raw_str(hit, objEnd, "\"url\":\"", nUrl, sizeof(nUrl)))
+            {
+                short lk = doc_add_link(t, nUrl);
+                char row[MAX_LINE_TEXT];
+                int pre = snprintf(row, sizeof(row), "%2d. ", newsCount + 1);
+                int maxT = jg_euckr_safe_len(nTitle, MAX_LINE_TEXT - pre - 1);
+                if (maxT > 0) memcpy(row + pre, nTitle, (size_t)maxT);
+                row[pre + maxT] = '\0';
+                doc_add_simple(t, row, LK_TEXT, 1, 0, 0, 0, 0, 0, 0, lk, -1, 0);
+                newsCount++;
+            }
+            p = hit + 26;
+        }
+        doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
+    }
+
+    /* 2. Newsstand Category Tabs + Press Outlets (CAS-MINICONTENT-PC-TAB-META + PC-MEDIA-WRAPPER) */
+    const char* tPos = strstr(html, "window[\"EAGER-DATA\"][\"CAS-MINICONTENT-PC-TAB-META\"]");
+    if (tPos)
+    {
+        const char* tEnd = strstr(tPos + 40, "window[\"EAGER-DATA\"]");
+        if (!tEnd || tEnd > end) tEnd = tPos + 6000;
+        if (tEnd > end) tEnd = end;
+        DOC_LINE* tabLn = doc_new_line(t, LK_ASIDE, 0, 0, 0, 0, -1, 0);
+        if (tabLn)
+        {
+            LINE_BLD lb; memset(&lb, 0, sizeof(lb));
+            naver_lb_u8(&lb, "뉴스스탠드: ", SF_BOLD, naverGreen, 0, 0, -1);
+            const char* p = tPos;
+            int tc = 0;
+            while (p < tEnd && tc < 10)
+            {
+                const char* hit = strstr(p, "\"name\":\"");
+                if (!hit || hit >= tEnd) break;
+                char tName[32];
+                if (yt_extract_quoted_after(hit, tEnd, "\"name\":\"", tName, sizeof(tName)) && tName[0])
+                {
+                    if (tc > 0) naver_lb_u8(&lb, " | ", 0, 0, 0, 0, -1);
+                    for (int k = 0; tName[k]; k++)
+                        lb_append_char(&lb, tName[k], 0, 0, 0, 0, -1);
+                    tc++;
+                }
+                p = hit + 8;
+            }
+            memcpy(tabLn->text, lb.buf, (size_t)lb.len + 1);
+            tabLn->spanCount = (BYTE)lb.spanCount;
+            for (int k = 0; k < lb.spanCount; k++) tabLn->spans[k] = lb.spans[k];
+        }
+    }
+
+    const char* mPos = strstr(html, "window[\"EAGER-DATA\"][\"PC-MEDIA-WRAPPER\"]");
+    if (mPos)
+    {
+        const char* mEnd = strstr(mPos + 40, "window[\"EAGER-DATA\"]");
+        if (!mEnd || mEnd > end) mEnd = end;
+        char hdr[96];
+        naver_u8("[주요 언론사] (클릭하여 네이버 뉴스 이동)", hdr, sizeof(hdr));
+        doc_add_simple(t, hdr, LK_H3, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+
+        LINE_BLD lb; memset(&lb, 0, sizeof(lb));
+        const char* p = mPos;
+        int col = 0;
+        while (p < mEnd && pressCount < 24)
+        {
+            const char* hit = strstr(p, "\"PC-NEWSSTAND-PRESS-BLOCK\"");
+            if (!hit || hit >= mEnd) break;
+            const char* objEnd = hit + 700;
+            if (objEnd > mEnd) objEnd = mEnd;
+            char pName[40], pId[16];
+            if (yt_extract_quoted_after(hit, objEnd, "\"name\":\"", pName, sizeof(pName)))
+            {
+                naver_extract_raw_str(hit, objEnd, "\"pid\":\"", pId, sizeof(pId));
+                char pUrl[MAX_URL];
+                if (pId[0]) snprintf(pUrl, sizeof(pUrl), "https://news.naver.com/main/list.naver?mode=LPOD&mid=sec&oid=%s", pId);
+                else s_copy(pUrl, "https://news.naver.com/", sizeof(pUrl));
+                short lk = doc_add_link(t, pUrl);
+                if (col > 0) naver_lb_u8(&lb, "  |  ", 0, 0, 0, 0, -1);
+                int take = jg_euckr_safe_len(pName, 20);
+                for (int k = 0; k < take; k++)
+                    lb_append_char(&lb, pName[k], 0, 0, 0, 0, lk);
+                col++; pressCount++;
+                if (col >= 4 || lb.len >= 76)
+                {
+                    lb_flush_id(t, &lb, LK_TEXT, 1, 0, 0, 0, -1, 0, 0, 0);
+                    col = 0;
+                }
+            }
+            p = hit + 26;
+        }
+        if (lb.len > 0) lb_flush_id(t, &lb, LK_TEXT, 1, 0, 0, 0, -1, 0, 0, 0);
+        doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
+    }
+
+    /* 3. Live Interest Feed / Webtoon Cards with Real JPEG/PNG Thumbnails (PC-FEED-WRAPPER) */
+    const char* fPos = strstr(html, "window[\"EAGER-DATA\"][\"PC-FEED-WRAPPER\"]");
+    int firstImg = t->imageCount;
+    if (fPos)
+    {
+        const char* fEnd = strstr(fPos + 40, "window[\"EAGER-DATA\"]");
+        if (!fEnd || fEnd > end) fEnd = end;
+        char hdr[96];
+        naver_u8("[추천*관심사 피드 & 웹툰]", hdr, sizeof(hdr));
+        doc_add_simple(t, hdr, LK_H2, 0, 0, SF_BOLD, 1, naverGreen, 0, 0, -1, -1, 0);
+
+        char fTitles[12][96];
+        char fUrls[12][MAX_URL];
+        const char* p = fPos;
+        while (p < fEnd && feedCount < 12)
+        {
+            const char* hit = strstr(p, "\"MATERIAL-PC-FEED\"");
+            if (!hit || hit >= fEnd) break;
+            const char* objEnd = hit + 2048;
+            if (objEnd > fEnd) objEnd = fEnd;
+            char fTitle[120], fUrl[MAX_URL], imgUrl[MAX_URL];
+            fUrl[0] = imgUrl[0] = '\0';
+            if (yt_extract_quoted_after(hit, objEnd, "\"title\":\"", fTitle, sizeof(fTitle)) &&
+                naver_extract_raw_str(hit, objEnd, "\"url\":\"", fUrl, sizeof(fUrl)))
+            {
+                const char* imgObj = strstr(hit, "\"image\":{");
+                if (imgObj && imgObj < objEnd)
+                    naver_extract_raw_str(imgObj, objEnd, "\"url\":\"", imgUrl, sizeof(imgUrl));
+
+                s_copy(fTitles[feedCount], fTitle, sizeof(fTitles[0]));
+                s_copy(fUrls[feedCount], fUrl, sizeof(fUrls[0]));
+
+                if (imgUrl[0] && (t->imageCount - firstImg) < 8 && t->imageCount < MAX_IMAGES)
+                {
+                    int ii = t->imageCount++;
+                    DOC_IMAGE* im = &t->images[ii];
+                    memset(im, 0, sizeof(*im));
+                    s_copy(im->src, imgUrl, MAX_URL);
+                    im->linkIdx = doc_add_link(t, fUrl);
+                    int altLen = jg_euckr_safe_len(fTitle, (int)sizeof(im->alt) - 1);
+                    memcpy(im->alt, fTitle, (size_t)altLen);
+                    im->alt[altLen] = '\0';
+                }
+                feedCount++;
+            }
+            p = hit + 18;
+        }
+
+        int added = t->imageCount - firstImg;
+        for (int i = 0; i < added; i += 4)
+        {
+            DOC_LINE* rln = doc_new_line(t, LK_IMG_ROW, 0, 0, 0, 0, -1, 0);
+            if (!rln) break;
+            rln->rowImgCount = 0;
+            for (int c = 0; c < 4 && (i + c) < added; c++)
+                rln->rowImgs[rln->rowImgCount++] = (short)(firstImg + i + c);
+        }
+
+        for (int i = 0; i < feedCount; i++)
+        {
+            short lk = doc_add_link(t, fUrls[i]);
+            char row[MAX_LINE_TEXT];
+            int pre = snprintf(row, sizeof(row), "%2d. ", i + 1);
+            int maxT = jg_euckr_safe_len(fTitles[i], MAX_LINE_TEXT - pre - 1);
+            if (maxT > 0) memcpy(row + pre, fTitles[i], (size_t)maxT);
+            row[pre + maxT] = '\0';
+            doc_add_simple(t, row, LK_TEXT, 1, 0, 0, 0, 0, 0, 0, lk, -1, 0);
+        }
+    }
+
+    doc_compute_layout(t);
+
+    /* Progressive load of live JPEG/PNG thumbnails from s.pstatic.net */
+    int addedImgs = t->imageCount - firstImg;
+    for (int i = 0; i < addedImgs; i++)
+    {
+        snprintf(t->status, sizeof(t->status), "NAVER: loading thumbnail %d/%d...", i + 1, addedImgs);
+        load_inline_image(t, firstImg + i);
+        if (t == g_tabs[g_activeTab] && ((i % 2) == 1 || i + 1 == addedImgs)) paint_all();
+    }
+
+    snprintf(t->status, sizeof(t->status), "%s | NAVER (%d news, %d press, %d feed, %d B)",
+             t->tlsInfo[0] ? t->tlsInfo : "TLS 1.3", newsCount, pressCount, feedCount, (int)t->rawLen);
+}
+
+/* ============================================================================
  * Navigation & History
  * ============================================================================ */
 static void sync_url_bar_from_active(void)
@@ -6196,6 +6639,20 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
                 s_copy(g_auth->lastMsg, "Redirected from accounts.google.com — sign in below via Google OAuth Device Code or cookies.txt.", sizeof(g_auth->lastMsg));
             load_about_account(t);
             if (pushHist) tab_push_history(t, t->url);
+            if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
+            return;
+        }
+
+        /* Stop active video prefetch & Keep-Alive socket BEFORE opening a new page TLS connection */
+        if (t->video) wv_close(t->video);
+        yt_ka_close();
+
+        /* Live Naver Portal Support (www.naver.com / naver.com / m.naver.com) */
+        if (naver_is_home_url(fullUrl) && !postBody)
+        {
+            load_naver_home(t, fullUrl);
+            if (pushHist) tab_push_history(t, t->url);
+            ghist_record(t->title, t->url);
             if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
             return;
         }
@@ -6447,7 +6904,8 @@ static void draw_str(HDC dc, int x, int y, const char* s, int maxChars, DWORD co
 {
     if (!s || !s[0] || maxChars <= 0) return;
     int len = (int)strlen(s);
-    if (len > maxChars) len = maxChars;
+    if (len > maxChars) len = jg_euckr_safe_len(s, maxChars);
+    if (len <= 0) return;
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, col);
     TextOutA(dc, x, y, s, len);
@@ -6668,7 +7126,7 @@ static void compose_frame(void)
     int bx = 6;
     for (int i = 0; i < g_bookmarkCount && g_bmPillCount < 10; i++)
     {
-        int tlen = (int)strlen(g_bookmarks[i].title); if (tlen > 11) tlen = 11;
+        int tlen = jg_euckr_safe_len(g_bookmarks[i].title, 11);
         int pw = tlen * CHAR_W + 14;
         if (bx + pw > CLIENT_W - 8) break;
         set_rc(&g_rcBmPill[g_bmPillCount], bx, 65, bx + pw, 83);
@@ -7120,7 +7578,8 @@ static void compose_frame(void)
             int sx = lx + sp->start * CHAR_W;
             int maxC = (g_rcView.right - 10 - sx) / CHAR_W;
             if (maxC <= 0) break;
-            int drawLen = (sp->len < maxC) ? sp->len : maxC;
+            int drawLen = (sp->len < maxC) ? sp->len : jg_euckr_safe_len(ln->text + sp->start, maxC);
+            if (drawLen <= 0) continue;
             int sw = drawLen * CHAR_W;
 
             /* Per-span background pills (<mark>, <code>, <kbd>, inline bg) */
@@ -7240,7 +7699,16 @@ static void compose_frame(void)
         int pct = (maxScroll > 0) ? ((t->scrollY * 100) / maxScroll) : 100;
         snprintf(stBuf, sizeof(stBuf), "%s  |  %dx%d  |  %d%%", t->status, g_clientW, g_clientH, pct);
     }
-    draw_str(dc, 10, CLIENT_H - 20, stBuf, (CLIENT_W - 40) / CHAR_W, g_th.statusText);
+    draw_str(dc, 10, CLIENT_H - 20, stBuf, (CLIENT_W - 88) / CHAR_W, g_th.statusText);
+
+    set_rc(&g_rcImeBtn, CLIENT_W - 68, CLIENT_H - 22, CLIENT_W - 26, CLIENT_H - 2);
+    {
+        int kr = JG_ImeIsKorean();
+        draw_btn(dc, &g_rcImeBtn, kr ? "KR" : "EN",
+                 kr ? RGB_W32(37, 99, 235) : g_th.btnBg,
+                 kr ? RGB_W32(255, 255, 255) : g_th.statusText,
+                 g_th.tabBorder);
+    }
 
     set_rc(&g_rcResizeGrip, CLIENT_W - 22, CLIENT_H - 22, CLIENT_W - 2, CLIENT_H - 2);
     fill_box(dc, g_rcResizeGrip.left, g_rcResizeGrip.top, g_rcResizeGrip.right, g_rcResizeGrip.bottom, g_th.btnBg);
@@ -7264,6 +7732,8 @@ static void paint_all(void)
  * to screen without redrawing tabs, toolbar, text, or copying full 1280x960 framebuffer! */
 static void paint_video_only(void)
 {
+    static unsigned int s_lastBlitMs = 0;
+    unsigned int tBlit0 = GetTickCount();
     if (!g_hwnd || !g_memDC || !g_vidRectValid || g_tabCount <= 0) { paint_all(); return; }
     TAB_STATE* t = g_tabs[g_activeTab];
     if (!t->video || wv_mode(t->video) == WV_MODE_NONE) return;
@@ -7329,8 +7799,17 @@ static void paint_video_only(void)
                          ps / 60U, ps % 60U, ds / 60U, ds % 60U,
                          wv_sb_frame_index(t->video) + 1, wv_sb_frame_total(t->video));
             else
-                snprintf(tbuf, sizeof(tbuf), "%u:%02u/%u:%02u %s",
-                         ps / 60U, ps % 60U, ds / 60U, ds % 60U, wv_codec_info(t->video));
+            {
+                unsigned int pfFps = 0, pfDec = 0, pfYuv = 0;
+                wv_get_perf(t->video, &pfFps, &pfDec, &pfYuv);
+                if (pfFps > 0 || pfDec > 0)
+                    snprintf(tbuf, sizeof(tbuf), "%u:%02u/%u:%02u %ufps d:%u y:%u b:%ums",
+                             ps / 60U, ps % 60U, ds / 60U, ds % 60U,
+                             pfFps, pfDec, pfYuv, s_lastBlitMs);
+                else
+                    snprintf(tbuf, sizeof(tbuf), "%u:%02u/%u:%02u %s",
+                             ps / 60U, ps % 60U, ds / 60U, ds % 60U, wv_codec_info(t->video));
+            }
             draw_str(dc, tx, ty + 5, tbuf, tw / CHAR_W, RGB_W32(226, 232, 240));
         }
     }
@@ -7350,6 +7829,7 @@ static void paint_video_only(void)
             ReleaseDC(g_hwnd, hdc);
         }
     }
+    s_lastBlitMs = GetTickCount() - tBlit0;
 }
 
 /* ============================================================================
@@ -7506,6 +7986,7 @@ static void run_js_repl(TAB_STATE* t)
  * ============================================================================ */
 static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
+    static JG_HANGUL_IME g_ime = { -1, -1, 0, 0, 0 };
     if (msg == WM_CREATE)
     {
         g_hwnd = hwnd;
@@ -7523,7 +8004,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (sp) { while (*sp == ' ') sp++; if (*sp) s_copy(startUrl, sp, sizeof(startUrl)); }
         }
         open_new_tab(startUrl);
-        SetTimer(hwnd, 1, 25, 0);
+        SetTimer(hwnd, 1, 10, 0);
         compose_frame();
         return 0;
     }
@@ -7607,6 +8088,14 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (pt_in(&g_rcWinBig, mx, my))   { g_isMaximized = 0; resize_browser_window(g_clientW + 4 + 120, g_clientH + 30 + 80); paint_all(); return 0; }
         if (pt_in(&g_rcWinMax, mx, my))   { toggle_maximize_window(); paint_all(); return 0; }
         if (pt_in(&g_rcThemeBtn, mx, my)) { apply_theme(!g_darkMode); paint_all(); return 0; }
+        if (pt_in(&g_rcImeBtn, mx, my))
+        {
+            jg_ime_commit(&g_ime);
+            int kr = JG_ImeToggle();
+            snprintf(t->status, sizeof(t->status), "IME: %s (Shift+Space / Han-Eng)", kr ? "Korean (2-Beolsik)" : "English");
+            paint_all();
+            return 0;
+        }
         if (pt_in(&g_rcResizeGrip, mx, my))
         {
             g_resizeDragging = 1;
@@ -7813,15 +8302,26 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         int vk = (int)(wp & 0xFF);
         int ctrl = (GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0;
+        int shift = (GetKeyState(0x10 /* VK_SHIFT */) & 0x8000) ? 1 : 0;
         TAB_STATE* t = g_tabs[g_activeTab];
+
+        /* Korean / English toggle: VK_HANGUL (0x15) or Shift+Space */
+        if (vk == 0x15 || (shift && vk == 0x20))
+        {
+            jg_ime_commit(&g_ime);
+            int kr = JG_ImeToggle();
+            snprintf(t->status, sizeof(t->status), "IME: %s (Shift+Space to switch)", kr ? "Korean (Hangul)" : "English");
+            paint_all();
+            return 0;
+        }
 
         if (ctrl)
         {
-            if (vk == 'L') { g_focus = FOC_URL; g_caretBlink = 1; paint_all(); return 0; }
-            if (vk == 'T') { open_new_tab("about:home"); paint_all(); return 0; }
-            if (vk == 'W') { close_tab(g_activeTab); paint_all(); return 0; }
-            if (vk == 'F') { g_findOpen = 1; g_focus = FOC_FIND; g_caretBlink = 1; paint_all(); return 0; }
-            if (vk == 'J') { t->jsConsoleOpen = !t->jsConsoleOpen; g_focus = t->jsConsoleOpen ? FOC_JS : FOC_NONE; g_caretBlink = 1; paint_all(); return 0; }
+            if (vk == 'L') { jg_ime_commit(&g_ime); g_focus = FOC_URL; g_caretBlink = 1; paint_all(); return 0; }
+            if (vk == 'T') { jg_ime_commit(&g_ime); open_new_tab("about:home"); paint_all(); return 0; }
+            if (vk == 'W') { jg_ime_commit(&g_ime); close_tab(g_activeTab); paint_all(); return 0; }
+            if (vk == 'F') { jg_ime_commit(&g_ime); g_findOpen = 1; g_focus = FOC_FIND; g_caretBlink = 1; paint_all(); return 0; }
+            if (vk == 'J') { jg_ime_commit(&g_ime); t->jsConsoleOpen = !t->jsConsoleOpen; g_focus = t->jsConsoleOpen ? FOC_JS : FOC_NONE; g_caretBlink = 1; paint_all(); return 0; }
             if (vk == 'U') { t->viewSource = !t->viewSource; if (t->rawBody) parse_html_document(t, (const char*)t->rawBody, t->rawLen, 0, 0); paint_all(); return 0; }
             if (vk == 0xBB || vk == '+') { g_isMaximized = 0; resize_browser_window(g_clientW + 4 + 120, g_clientH + 30 + 80); paint_all(); return 0; }
             if (vk == 0xBD || vk == '-') { g_isMaximized = 0; resize_browser_window(g_clientW + 4 - 120, g_clientH + 30 - 80); paint_all(); return 0; }
@@ -7832,32 +8332,32 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             if (vk == 'V' && g_focus == FOC_URL)
             {
-                if (OpenClipboard(hwnd)) { const char* c = (const char*)GetClipboardData(CF_TEXT); if (c && c[0]) { s_copy(g_urlEdit, c, sizeof(g_urlEdit)); g_urlEditLen = (int)strlen(g_urlEdit); } CloseClipboard(); paint_all(); }
+                if (OpenClipboard(hwnd)) { const char* c = (const char*)GetClipboardData(CF_TEXT); if (c && c[0]) { jg_ime_commit(&g_ime); s_copy(g_urlEdit, c, sizeof(g_urlEdit)); g_urlEditLen = (int)strlen(g_urlEdit); } CloseClipboard(); paint_all(); }
                 return 0;
             }
         }
-        if (vk == VK_F5)  { tab_navigate(t, t->url, 0); paint_all(); return 0; }
+        if (vk == VK_F5)  { jg_ime_commit(&g_ime); tab_navigate(t, t->url, 0); paint_all(); return 0; }
         if (vk == VK_F11) { toggle_maximize_window(); paint_all(); return 0; }
 
         if (g_focus == FOC_URL)
         {
-            if (vk == VK_RETURN) { g_focus = FOC_NONE; tab_navigate(t, g_urlEdit, 1); paint_all(); return 0; }
-            if (vk == VK_ESCAPE) { g_focus = FOC_NONE; sync_url_bar_from_active(); paint_all(); return 0; }
-            if (vk == VK_BACK && g_urlEditLen > 0) { g_urlEdit[--g_urlEditLen] = '\0'; paint_all(); return 0; }
-            if (vk == VK_DELETE) { g_urlEdit[0] = '\0'; g_urlEditLen = 0; paint_all(); return 0; }
+            if (vk == VK_RETURN) { jg_ime_commit(&g_ime); g_focus = FOC_NONE; tab_navigate(t, g_urlEdit, 1); paint_all(); return 0; }
+            if (vk == VK_ESCAPE) { jg_ime_commit(&g_ime); g_focus = FOC_NONE; sync_url_bar_from_active(); paint_all(); return 0; }
+            if (vk == VK_BACK && g_urlEditLen > 0) { jg_ime_backspace(&g_ime, g_urlEdit, MAX_URL, &g_urlEditLen); paint_all(); return 0; }
+            if (vk == VK_DELETE) { jg_ime_commit(&g_ime); g_urlEdit[0] = '\0'; g_urlEditLen = 0; paint_all(); return 0; }
             return 0;
         }
         if (g_focus == FOC_FIND)
         {
-            if (vk == VK_RETURN) { find_update(1); paint_all(); return 0; }
-            if (vk == VK_ESCAPE) { g_findOpen = 0; g_focus = FOC_NONE; paint_all(); return 0; }
-            if (vk == VK_BACK && g_findLen > 0) { g_findQuery[--g_findLen] = '\0'; find_update(0); paint_all(); return 0; }
+            if (vk == VK_RETURN) { jg_ime_commit(&g_ime); find_update(1); paint_all(); return 0; }
+            if (vk == VK_ESCAPE) { jg_ime_commit(&g_ime); g_findOpen = 0; g_focus = FOC_NONE; paint_all(); return 0; }
+            if (vk == VK_BACK && g_findLen > 0) { jg_ime_backspace(&g_ime, g_findQuery, (int)sizeof(g_findQuery), &g_findLen); find_update(0); paint_all(); return 0; }
             return 0;
         }
         if (g_focus == FOC_JS)
         {
-            if (vk == VK_RETURN) { run_js_repl(t); paint_all(); return 0; }
-            if (vk == VK_ESCAPE) { g_focus = FOC_NONE; paint_all(); return 0; }
+            if (vk == VK_RETURN) { jg_ime_commit(&g_ime); run_js_repl(t); paint_all(); return 0; }
+            if (vk == VK_ESCAPE) { jg_ime_commit(&g_ime); g_focus = FOC_NONE; paint_all(); return 0; }
             if (vk == VK_BACK && g_jsEditLen > 0) { g_jsEdit[--g_jsEditLen] = '\0'; paint_all(); return 0; }
             return 0;
         }
@@ -7865,15 +8365,17 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             DOC_FORM* fm = &t->forms[g_activeFormIdx];
             int fl = (int)strlen(fm->value);
-            if (vk == VK_RETURN) { submit_form_group(t, g_activeFormIdx); return 0; }
-            if (vk == VK_ESCAPE) { g_focus = FOC_NONE; g_activeFormIdx = -1; paint_all(); return 0; }
-            if (vk == VK_BACK && fl > 0) { fm->value[fl - 1] = '\0'; paint_all(); return 0; }
+            if (vk == VK_RETURN) { jg_ime_commit(&g_ime); submit_form_group(t, g_activeFormIdx); return 0; }
+            if (vk == VK_ESCAPE) { jg_ime_commit(&g_ime); g_focus = FOC_NONE; g_activeFormIdx = -1; paint_all(); return 0; }
+            if (vk == VK_BACK && fl > 0) { jg_ime_backspace(&g_ime, fm->value, (int)sizeof(fm->value), &fl); paint_all(); return 0; }
             return 0;
         }
 
         int viewH = g_rcView.bottom - g_rcView.top;
         if (vk == VK_UP)   { t->scrollY -= 32; paint_all(); }
         else if (vk == VK_DOWN) { t->scrollY += 32; paint_all(); }
+        else if (vk == 0x25 && t->video && wv_mode(t->video) != WV_MODE_NONE) { wv_seek_rel(t->video, -10000, GetTickCount()); paint_all(); }
+        else if (vk == 0x27 && t->video && wv_mode(t->video) != WV_MODE_NONE) { wv_seek_rel(t->video, 10000, GetTickCount()); paint_all(); }
         else if (vk == VK_PRIOR || vk == JG_KEY_PAGEUP)   { t->scrollY -= (viewH - 40); paint_all(); }
         else if (vk == VK_NEXT  || vk == JG_KEY_PAGEDOWN) { t->scrollY += (viewH - 40); paint_all(); }
         else if (vk == VK_HOME  || vk == JG_KEY_HOME)     { t->scrollY = 0; paint_all(); }
@@ -7887,14 +8389,15 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         int ch = (int)(wp & 0xFF);
         int ctrl = (GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0;
         if (ctrl || ch < 0x20 || ch >= 0x7F) return 0;
+        int kr = JG_ImeIsKorean();
 
-        if (g_focus == FOC_URL && g_urlEditLen < MAX_URL - 1)
+        if (g_focus == FOC_URL)
         {
-            g_urlEdit[g_urlEditLen++] = (char)ch; g_urlEdit[g_urlEditLen] = '\0'; paint_all();
+            if (jg_ime_input_char(&g_ime, g_urlEdit, MAX_URL, &g_urlEditLen, ch, kr)) paint_all();
         }
-        else if (g_focus == FOC_FIND && g_findLen < (int)sizeof(g_findQuery) - 1)
+        else if (g_focus == FOC_FIND)
         {
-            g_findQuery[g_findLen++] = (char)ch; g_findQuery[g_findLen] = '\0'; find_update(0); paint_all();
+            if (jg_ime_input_char(&g_ime, g_findQuery, (int)sizeof(g_findQuery), &g_findLen, ch, kr)) { find_update(0); paint_all(); }
         }
         else if (g_focus == FOC_JS && g_jsEditLen < (int)sizeof(g_jsEdit) - 1)
         {
@@ -7904,7 +8407,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             DOC_FORM* fm = &g_tabs[g_activeTab]->forms[g_activeFormIdx];
             int fl = (int)strlen(fm->value);
-            if (fl < (int)sizeof(fm->value) - 1) { fm->value[fl] = (char)ch; fm->value[fl + 1] = '\0'; paint_all(); }
+            if (jg_ime_input_char(&g_ime, fm->value, (int)sizeof(fm->value), &fl, ch, kr)) paint_all();
         }
         return 0;
     }

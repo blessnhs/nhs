@@ -81,18 +81,19 @@ unsigned net_proto_arp_handler (packet_t *packet, char *buf, unsigned len)
 	if (arp->hard_size != 6 || arp->prot_size != 4)
 		return 0;
 
-	netif_t *netif = netif_findbyname ("eth0");
-	if (!netif)
-		return 0;
-
 	/* Passively learn sender MAC -> IP mapping */
 	if (arp->sender_ipv4 != 0)
 		arp_cache_add (arp->sender_ethernet, arp->sender_ipv4);
 
 	switch (arp->op) {
 		case ARP_OP_REQUEST:
-			if (arp->target_ipv4 == netif->ip && netif->ip != 0)
-				arp_send_reply (netif, arp->sender_ethernet, arp->sender_ipv4);
+			if (arp->target_ipv4 != 0) {
+				netif_t *netif;
+				for (netif = netif_list.next; netif != &netif_list; netif = netif->next) {
+					if (netif->dev && netif->ip == arp->target_ipv4)
+						arp_send_reply (netif, arp->sender_ethernet, arp->sender_ipv4);
+				}
+			}
 			break;
 		case ARP_OP_REPLY:
 			break;
@@ -142,7 +143,7 @@ unsigned arp_cache_get (net_ipv4 ip, mac_addr_t *mac)
 
 	net_ipv4 lookup_ip = ip;
 	if (net_proto_ip_network (ip)) {
-		netif_t *eth = netif_findbyname ("eth0");
+		netif_t *eth = netif_get_default ();
 		if (!eth || eth->gw == 0)
 			return 0;
 		lookup_ip = eth->gw;

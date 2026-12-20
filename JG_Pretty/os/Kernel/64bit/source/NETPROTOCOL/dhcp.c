@@ -103,6 +103,7 @@ int dhcp_config_if (netif_t *netif)
 		goto clear;
 	}
 
+	net_proto_udp_set_netif (sock, netif);
 	net_proto_udp_anycast (sock);
 	net_proto_udp_port (sock, htons (68));
 
@@ -133,23 +134,29 @@ int dhcp_config_if (netif_t *netif)
 	while (pos < 300)
 		request.buffer[pos++] = 0;
 
-	int recv_ret;
+	int recv_ret = -1;
+	for (int attempt = 0; attempt < 2; attempt++) {
+		Printf ("DHCP client -> sending DISCOVER (%s try %d)\n",
+			netif->dev->name ? netif->dev->name : "if", attempt + 1);
+		if (send (sock, request.buffer, pos, 0) < 0) {
+			Printf ("DHCP client -> Can't send DISCOVER.\n");
+			ret = DHCP_CANT_SEND_REQUEST;
+			goto clear;
+		}
 
-	Printf ("DHCP client -> sending DISCOVER\n");
-	if (send (sock, request.buffer, pos, 0) < 0) {
-		Printf ("DHCP client -> Can't send DISCOVER.\n");
-		ret = DHCP_CANT_SEND_REQUEST;
-		goto clear;
+	recv_dhcpoffer:
+		config_ip = 0;
+		config_gw = 0;
+		config_dns = 0;
+		config_dns2 = 0;
+		config_dhcp = 0;
+
+		recv_ret = recv (sock, request.buffer, DHCP_REQUEST_MAX_LEN, 0);
+		if (recv_ret >= (int) sizeof (dhcp_bootp_header_t))
+			break;
 	}
 
-recv_dhcpoffer:
-	config_ip = 0;
-	config_gw = 0;
-	config_dns = 0;
-	config_dns2 = 0;
-	config_dhcp = 0;
-
-	if ((recv_ret = recv (sock, request.buffer, DHCP_REQUEST_MAX_LEN, 0)) < (int) sizeof (dhcp_bootp_header_t)) {
+	if (recv_ret < (int) sizeof (dhcp_bootp_header_t)) {
 		Printf ("DHCP client -> Can't receive OFFER (%d)\n", recv_ret);
 		ret = DHCP_CANT_RECV_RESPONSE;
 		goto clear;
@@ -356,6 +363,7 @@ configure:
 		netif_mask_addr (netif, config_mask);
 	if (config_gw)
 		netif_gw_addr (netif, config_gw);
+	netif_set_default (netif);
 	if (config_dns)
 		dns_addr (config_dns);
 	if (config_dns2)

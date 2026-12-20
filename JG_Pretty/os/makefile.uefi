@@ -49,21 +49,24 @@ image: BootUEFI Kernel64 WinApps
 		if [ -f WinApps/winsnake.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/winsnake.exe ::/WinApps/winsnake.exe; fi; \
 		if [ -f WinApps/starcraft.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/starcraft.exe ::/WinApps/starcraft.exe; fi; \
 		mcopy -i /tmp/jgos_esp.img WinApps/videoplayer.exe ::/WinApps/videoplayer.exe; \
+		if [ -f WinApps/zipmgr.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/zipmgr.exe ::/WinApps/zipmgr.exe; fi; \
 		if [ -f WinApps/retro32.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/retro32.exe ::/WinApps/retro32.exe; fi; \
 		if [ -f WinApps/explorer.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/explorer.exe ::/WinApps/explorer.exe; fi; \
 		if [ -f WinApps/wifimgr.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/wifimgr.exe ::/WinApps/wifimgr.exe; fi; \
 		if [ -f WinApps/webbrowser.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/webbrowser.exe ::/WinApps/webbrowser.exe; fi; \
 		if [ -f WinApps/devmgr.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/devmgr.exe ::/WinApps/devmgr.exe; fi; \
 		if [ -f WinApps/display.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/display.exe ::/WinApps/display.exe; fi; \
+		if [ -f WinApps/wallpaper.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/wallpaper.exe ::/WinApps/wallpaper.exe; fi; \
+		if [ -f WinApps/taskmgr.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/taskmgr.exe ::/WinApps/taskmgr.exe; fi; \
 		if [ -f WinApps/google_oauth.cfg.example ]; then mcopy -i /tmp/jgos_esp.img WinApps/google_oauth.cfg.example ::/WinApps/google_oauth.cfg.example; fi; \
 		if [ -f WinApps/google_oauth.cfg ]; then mcopy -i /tmp/jgos_esp.img WinApps/google_oauth.cfg ::/WinApps/google_oauth.cfg; fi; \
 		if [ -f WinApps/cookies.txt.example ]; then mcopy -i /tmp/jgos_esp.img WinApps/cookies.txt.example ::/WinApps/cookies.txt.example; fi; \
 		if [ -f WinApps/cookies.txt ]; then mcopy -i /tmp/jgos_esp.img WinApps/cookies.txt ::/WinApps/cookies.txt; fi; \
-		for drv in WinApps/Drivers/*.sys WinApps/Drivers/*.inf; do if [ -f "$$drv" ]; then mcopy -i /tmp/jgos_esp.img "$$drv" ::/WinApps/Drivers/; fi; done; \
-		dd if=/tmp/jgos_esp.img of=$(ESP_IMG) bs=512 seek=2048 conv=notrunc status=none; \
-		dd if=/dev/zero of=/tmp/jgos_ntfs.img bs=512 count=241664 status=none; \
+		for drv in WinApps/Drivers/*.sys WinApps/Drivers/*.inf WinApps/Drivers/*.bin; do if [ -f "$$drv" ]; then mcopy -i /tmp/jgos_esp.img "$$drv" ::/WinApps/Drivers/; fi; done; \
+		dd if=/tmp/jgos_esp.img of=$(ESP_IMG) bs=1M seek=1 conv=notrunc status=none; \
+		dd if=/dev/zero of=/tmp/jgos_ntfs.img bs=1M count=118 status=none; \
 		mkfs.ntfs -F -Q -L JGOS_NTFS /tmp/jgos_ntfs.img >/dev/null 2>&1; \
-		dd if=/tmp/jgos_ntfs.img of=$(ESP_IMG) bs=512 seek=83968 conv=notrunc status=none; \
+		dd if=/tmp/jgos_ntfs.img of=$(ESP_IMG) bs=1M seek=41 conv=notrunc status=none; \
 		rm -f /tmp/jgos_esp.img /tmp/jgos_ntfs.img; \
 		echo "  [GPT] Part 1: FAT32 ESP (40MB) + Part 2: NTFS System Volume (118MB)"; \
 	else \
@@ -72,6 +75,7 @@ image: BootUEFI Kernel64 WinApps
 		mmd -i $(ESP_IMG) ::/EFI ::/EFI/BOOT ::/EFI/JGOS ::/WinApps; \
 		mcopy -i $(ESP_IMG) BootUEFI/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI; \
 		mcopy -i $(ESP_IMG) WinApps/videoplayer.exe ::/WinApps/videoplayer.exe; \
+		if [ -f WinApps/zipmgr.exe ]; then mcopy -i $(ESP_IMG) WinApps/zipmgr.exe ::/WinApps/zipmgr.exe; fi; \
 		mcopy -i $(ESP_IMG) Kernel/64bit/Kernel64.bin ::/EFI/JGOS/Kernel64.bin; \
 	fi
 	@echo "============== UEFI Image Complete: $(ESP_IMG) =================="

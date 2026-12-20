@@ -177,23 +177,23 @@ DLLIMP int     snprintf(char* buf, size_t cap, const char* fmt, ...);
 #define STATUS_H           24
 #define LEFT_W             246
 
-#define COL_BG             RGB_W32(242, 245, 250)
-#define COL_WHITE          RGB_W32(255, 255, 255)
-#define COL_BORDER         RGB_W32(162, 172, 186)
-#define COL_HDR_BG         RGB_W32(226, 233, 244)
-#define COL_BTN_BG         RGB_W32(216, 225, 239)
-#define COL_SEL_BG         RGB_W32(0, 120, 215)
-#define COL_DRV_SEL        RGB_W32(204, 228, 248)
-#define COL_TEXT           RGB_W32(20, 24, 32)
-#define COL_DIM            RGB_W32(92, 100, 114)
-#define COL_DIR            RGB_W32(18, 92, 182)
-#define COL_FOLDER         RGB_W32(228, 174, 46)
-#define COL_STATUS_BG      RGB_W32(228, 233, 241)
-#define COL_SCR_TRACK      RGB_W32(232, 236, 242)
-#define COL_SCR_THUMB      RGB_W32(156, 168, 186)
-#define COL_SCR_THUMB_ACT  RGB_W32(96, 122, 164)
-#define COL_MENU_BG        RGB_W32(252, 253, 255)
-#define COL_MENU_HOVER     RGB_W32(204, 228, 248)
+#define COL_BG             RGB_W32(15, 23, 42)
+#define COL_WHITE          RGB_W32(20, 30, 52)
+#define COL_BORDER         RGB_W32(58, 86, 130)
+#define COL_HDR_BG         RGB_W32(26, 40, 70)
+#define COL_BTN_BG         RGB_W32(34, 52, 88)
+#define COL_SEL_BG         RGB_W32(37, 99, 235)
+#define COL_DRV_SEL        RGB_W32(30, 64, 118)
+#define COL_TEXT           RGB_W32(238, 244, 255)
+#define COL_DIM            RGB_W32(148, 170, 204)
+#define COL_DIR            RGB_W32(96, 196, 255)
+#define COL_FOLDER         RGB_W32(250, 204, 21)
+#define COL_STATUS_BG      RGB_W32(18, 28, 50)
+#define COL_SCR_TRACK      RGB_W32(14, 22, 40)
+#define COL_SCR_THUMB      RGB_W32(58, 86, 132)
+#define COL_SCR_THUMB_ACT  RGB_W32(56, 189, 248)
+#define COL_MENU_BG        RGB_W32(24, 36, 62)
+#define COL_MENU_HOVER     RGB_W32(37, 99, 235)
 
 typedef struct {
     int  volIdx;
@@ -336,8 +336,18 @@ static void draw_str(HDC dc, int x, int y, const char* s, int maxCh, DWORD col)
 
 static void draw_btn(HDC dc, const RECT* r, const char* lbl, DWORD bg, DWORD fg)
 {
-    fill_box(dc, r->left, r->top, r->right, r->bottom, bg);
-    draw_rect_outline(dc, r->left, r->top, r->right, r->bottom, COL_BORDER);
+    int x1 = r->left, y1 = r->top, x2 = r->right, y2 = r->bottom;
+    fill_box(dc, x1 + 1, y1, x2 - 1, y2, bg);
+    fill_box(dc, x1, y1 + 1, x2, y2 - 1, bg);
+    draw_rect_outline(dc, x1, y1, x2, y2, COL_BORDER);
+    if (x2 - x1 > 6 && y2 - y1 > 4)
+    {
+        HGDIOBJ pen = CreatePen(0, 1, RGB_W32(92, 132, 192));
+        HGDIOBJ old = SelectObject(dc, pen);
+        MoveToEx(dc, x1 + 2, y1 + 1, 0); LineTo(dc, x2 - 2, y1 + 1);
+        SelectObject(dc, old);
+        DeleteObject(pen);
+    }
     int len = (int)strlen(lbl);
     int tx = r->left + ((r->right - r->left) - len * CHAR_W) / 2;
     int ty = r->top + ((r->bottom - r->top) - 16) / 2;
@@ -828,20 +838,20 @@ static void compose_ui(APP_STATE* a)
         if (sel)
             fill_box(dc, rightX1 + 1, ry, fileContentX2 - 1, ry + ROW_H, COL_SEL_BG);
         else if (r & 1)
-            fill_box(dc, rightX1 + 1, ry, fileContentX2 - 1, ry + ROW_H, RGB_W32(248, 250, 253));
+            fill_box(dc, rightX1 + 1, ry, fileContentX2 - 1, ry + ROW_H, RGB_W32(24, 36, 62));
 
-        DWORD fg = sel ? COL_WHITE : (e->isDir ? COL_DIR : COL_TEXT);
+        DWORD fg = sel ? COL_TEXT : (e->isDir ? COL_DIR : COL_TEXT);
         if (e->isDir)
             fill_box(dc, rightX1 + 8, ry + 5, rightX1 + 20, ry + 15, COL_FOLDER);
         else
-            draw_rect_outline(dc, rightX1 + 9, ry + 4, rightX1 + 19, ry + 16, sel ? COL_WHITE : COL_DIM);
+            draw_rect_outline(dc, rightX1 + 9, ry + 4, rightX1 + 19, ry + 16, sel ? COL_TEXT : COL_DIM);
 
         char nameDisp[140];
         if (e->isDir) snprintf(nameDisp, sizeof(nameDisp), "[%s]", e->name);
         else s_copy(nameDisp, e->name, sizeof(nameDisp));
 
         draw_str(dc, rightX1 + 26, ry + 3, nameDisp, (colTypeX - rightX1 - 30) / CHAR_W, fg);
-        draw_str(dc, colTypeX + 4, ry + 3, file_type_label(e), 10, sel ? COL_WHITE : COL_DIM);
+        draw_str(dc, colTypeX + 4, ry + 3, file_type_label(e), 10, sel ? COL_TEXT : COL_DIM);
         if (!e->isDir)
         {
             char szBuf[24];
@@ -851,7 +861,7 @@ static void compose_ui(APP_STATE* a)
                 snprintf(szBuf, sizeof(szBuf), "%u KB", (unsigned)(e->size / 1024ULL));
             else
                 snprintf(szBuf, sizeof(szBuf), "%u B", (unsigned)e->size);
-            draw_str(dc, colSizeX + 4, ry + 3, szBuf, 10, sel ? COL_WHITE : COL_DIM);
+            draw_str(dc, colSizeX + 4, ry + 3, szBuf, 10, sel ? COL_TEXT : COL_DIM);
         }
     }
 

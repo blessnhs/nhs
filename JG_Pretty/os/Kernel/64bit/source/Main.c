@@ -35,7 +35,9 @@
 #include "DebugLog.h"
 #include "NETPROTOCOL/fd.h"
 #include "NETPROTOCOL/if.h"
+#include "NETPROTOCOL/dhcp.h"
 #include "NETPROTOCOL/socket.h"
+#include "NETWORK/rtl8169.h"
 #include "MODULE/ftp.h"
 
 // Application Processor를 위한 Main 함수 (EntryPoint.s에서 RDI=wCoreIndex 전달)
@@ -46,6 +48,20 @@ BOOL kChangeToMultiCoreMode( void );
 void StartGraphicModeTest( void );
 
 void InitNetwork( void );
+
+static void BootNetworkDhcpTask( void )
+{
+    netif_t *netif = netif_findbyname( "eth0" );
+    if( netif != 0 )
+    {
+        // Skip blocking DHCP broadcast if Realtek Ethernet cable is unplugged (rtl_rx_poll_task handles hot-plug)
+        if( !rtl8169_isAvailable() || rtl8169_isLinkUp() )
+        {
+            dhcp_config_if( netif );
+        }
+    }
+    ExitTask();
+}
 
 /**
  *  Bootstrap Processor용 C 언어 커널 엔트리 포인트
@@ -211,14 +227,8 @@ void Main( void )
 	DebugLog_Init();
 
 
-	netif_t *netif = netif_findbyname ("eth0");
-	if(netif != 0)
-		dhcp_config_if(netif);
-	else
-		Printf( " Fail dhcp_config_if\n");
-
-	//init end
-	iflist_display();
+    CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
+                     ( QWORD ) BootNetworkDhcpTask, TASK_LOADBALANCINGID );
 
 
 //	connectServer("ftp.twaren.net",21);

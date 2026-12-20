@@ -400,6 +400,41 @@ void HDA_Stop(void)
     Unlock(&gs_hdaMutex);
 }
 
+void HDA_WatchdogTick(void)
+{
+    static QWORD gs_lastWatchdogMs = 0;
+    if (!gs_hdaReady || !gs_hdaRing || !gs_hdaStreaming) return;
+    QWORD now = GetTickCount();
+    if (now - gs_lastWatchdogMs < 60ULL) return;
+    gs_lastWatchdogMs = now;
+
+    Lock(&gs_hdaMutex);
+    if (!gs_hdaStreaming) { Unlock(&gs_hdaMutex); return; }
+    DWORD sd = gs_hdaOutStreamOff;
+    BOOL running = ((hda_rd8(sd + HDA_SD_CTL) & 0x02) != 0);
+    if (!running)
+    {
+        gs_hdaStreaming = FALSE;
+        Unlock(&gs_hdaMutex);
+        return;
+    }
+    DWORD lpib = (hda_rd32(sd + HDA_SD_LPIB) % HDA_RING_BYTES) & ~3U;
+    DWORD played = (lpib + HDA_RING_BYTES - gs_hdaLastLpib) % HDA_RING_BYTES;
+    if (played > 0 && played < HDA_RING_BYTES)
+        hda_zero_ring_span(gs_hdaLastLpib, played);
+    gs_hdaLastLpib = lpib;
+
+    DWORD queued = (gs_hdaWritePos + HDA_RING_BYTES - lpib) % HDA_RING_BYTES;
+    /* If hardware read cursor caught/passed gs_hdaWritePos (no new PCM fed), silence ring cleanly */
+    if (queued == 0 || queued > (HDA_RING_BYTES - 16384U))
+    {
+        MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+        gs_hdaStreaming = FALSE;
+    }
+    __asm__ __volatile__("sfence" ::: "memory");
+    Unlock(&gs_hdaMutex);
+}
+
 BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD channels, WORD bitsPerSample)
 {
     if (!gs_hdaReady || !gs_hdaRing || !pcmData || byteLen == 0)

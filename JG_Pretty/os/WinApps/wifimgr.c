@@ -12,11 +12,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "wifi_wpa2.h"
 
-typedef unsigned char  BYTE;
-typedef unsigned short WORD;
-typedef unsigned int   DWORD;
-typedef unsigned long long QWORD;
 typedef int            BOOL;
 typedef unsigned int   UINT;
 typedef long long      LRESULT;
@@ -109,18 +106,6 @@ typedef struct {
 } JG_USB_EP_INFO;
 
 typedef struct {
-    DWORD devIndex;
-    BYTE  reqType;
-    BYTE  request;
-    WORD  value;
-    WORD  index;
-    WORD  length;
-    BYTE  isIn;
-    BYTE  pad;
-    void* buffer;
-} JG_USB_CTRL_REQ;
-
-typedef struct {
     char  ifName[16];
     BYTE  mac[6];
     BYTE  cfgType;
@@ -176,7 +161,11 @@ DLLIMP int     ReadFile(HANDLE h, void* buf, DWORD n, DWORD* rd, void* ov);
 DLLIMP int     WriteFile(HANDLE h, const void* buf, DWORD n, DWORD* wr, void* ov);
 DLLIMP int     CloseHandle(HANDLE h);
 DLLIMP DWORD   GetFileSize(HANDLE h, DWORD* hi);
+DLLIMP DWORD   SetFilePointer(HANDLE h, long lDist, long* lpDistHi, DWORD method);
 DLLIMP DWORD   GetLogicalDrives(void);
+DLLIMP HANDLE  CreateThread(void* sa, size_t stack, DWORD (*fn)(void*), void* param, DWORD flags, DWORD* tid);
+DLLIMP DWORD   WaitForSingleObject(HANDLE h, DWORD ms);
+DLLIMP void    Sleep(DWORD dwMilliseconds);
 DLLIMP DWORD   GetTickCount(void);
 DLLIMP void    ExitProcess(UINT code);
 
@@ -185,7 +174,6 @@ DLLIMP int     JG_BindWinDriver(const char* hwId, const char* devDesc, const cha
                                 DWORD sysEntryRva, DWORD status);
 DLLIMP int     JG_UsbEnumDevices(JG_USB_DEV_INFO* outBuf, int maxCount);
 DLLIMP int     JG_UsbGetEndpoints(DWORD devIndex, JG_USB_EP_INFO* outEps, int maxEps);
-DLLIMP int     JG_UsbControlTransfer(const JG_USB_CTRL_REQ* req);
 DLLIMP int     JG_NetTapRegister(const BYTE* mac6, const char* reqName, char* outIfName, DWORD outNameCap);
 DLLIMP int     JG_NetGetIfInfo(const char* ifName, JG_NET_IF_INFO* outInfo);
 DLLIMP int     JG_NetRunDhcp(const char* ifName, JG_NET_IF_INFO* outInfo);
@@ -225,7 +213,7 @@ typedef struct {
 } WIFI_NET;
 
 #define MAX_NETS 24
-#define MAX_LOGS 8
+#define MAX_LOGS 128
 
 typedef struct {
     WORD        vid;
@@ -251,7 +239,7 @@ static const KNOWN_USB_WIFI g_knownUsbWifi[] = {
 
 /* Global Application State */
 static HWND     g_hwnd = 0;
-static int      g_winW = 900, g_winH = 600;
+static int      g_winW = 920, g_winH = 660;
 static HDC      g_memDC = 0;
 static HBITMAP  g_memBmp = 0;
 static int      g_bufW = 0, g_bufH = 0;
@@ -279,6 +267,14 @@ static DWORD    g_drvEntryRva = 0;
 static int      g_fwBlobPresent = 0;
 static char     g_ifName[16] = "wlan0";
 
+/* Stage-2 RTL8812BU Driver + 802.11 WPA2-PSK Supplicant + Background Data Pump */
+static RTW_USB_CTX   g_rtwHw;
+static WIFI_SUPP_CTX g_supp;
+static HANDLE        g_pumpThread = 0;
+static volatile int  g_pumpRun = 0;
+static BYTE          g_rxThreadScratch[16384];
+static char          g_stage2State[64] = "Stage-2 Standby";
+
 /* Wi-Fi Networks & Form Fields */
 static WIFI_NET g_nets[MAX_NETS];
 static int      g_netCount = 0;
@@ -299,6 +295,11 @@ static JG_NET_IF_INFO g_netInfo;
 
 static char     g_logs[MAX_LOGS][120];
 static int      g_logCount = 0;
+static int      g_logScroll = 0;
+static int      g_logFollowTail = 1;
+static int      g_logDragThumb = 0;
+static RECT     g_logAreaRc = {0, 0, 0, 0};
+static RECT     g_logTrackRc = {0, 0, 0, 0};
 
 /* Clickable UI Regions */
 typedef struct { int id; RECT rc; } HIT_BOX;
@@ -317,6 +318,9 @@ typedef struct { int id; RECT rc; } HIT_BOX;
 #define HIT_SEC_BASE     20  /* 20..23 */
 #define HIT_SCROLL_UP    30
 #define HIT_SCROLL_DN    31
+#define HIT_LOG_UP       32
+#define HIT_LOG_DN       33
+#define HIT_LOG_TRACK    34
 #define HIT_NET_BASE     100 /* 100..123 */
 
 static HIT_BOX  g_hits[64];
@@ -333,6 +337,31 @@ static void s_copy(char* dst, const char* src, int cap)
     dst[i] = '\0';
 }
 
+static int g_logDiskReady = 0;
+
+static int get_log_h(void)
+{
+    int h = 186;
+    if (g_winH < 520) h = 148;
+    return h;
+}
+
+static int get_log_vis_rows(void)
+{
+    int vis = (get_log_h() - 32) / 16;
+    return (vis < 4) ? 4 : vis;
+}
+
+static void clamp_log_scroll(void)
+{
+    int vis = get_log_vis_rows();
+    int maxS = g_logCount - vis;
+    if (maxS < 0) maxS = 0;
+    if (g_logScroll < 0) g_logScroll = 0;
+    if (g_logScroll > maxS) g_logScroll = maxS;
+    g_logFollowTail = (g_logScroll >= maxS) ? 1 : 0;
+}
+
 static void add_log(const char* msg)
 {
     if (!msg) return;
@@ -345,6 +374,34 @@ static void add_log(const char* msg)
         for (int i = 0; i < MAX_LOGS - 1; i++)
             memcpy(g_logs[i], g_logs[i + 1], 120);
         s_copy(g_logs[MAX_LOGS - 1], msg, 120);
+    }
+    if (g_logFollowTail)
+    {
+        int vis = get_log_vis_rows();
+        g_logScroll = (g_logCount > vis) ? (g_logCount - vis) : 0;
+    }
+    else
+    {
+        clamp_log_scroll();
+    }
+    if (g_winAppsDir[0])
+    {
+        char lp[96];
+        snprintf(lp, sizeof(lp), "%s/wifi_stage2.log", g_winAppsDir);
+        HANDLE h = CreateFileA(lp, GENERIC_WRITE, 0, 0, g_logDiskReady ? 4U : 2U, 0, 0);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            g_logDiskReady = 1;
+            SetFilePointer(h, 0, 0, 2U);
+            char line[132];
+            int n = snprintf(line, sizeof(line), "%s\r\n", msg);
+            if (n > 0)
+            {
+                DWORD wr = 0;
+                WriteFile(h, line, (DWORD)n, &wr, 0);
+            }
+            CloseHandle(h);
+        }
     }
 }
 
@@ -461,11 +518,47 @@ static int probe_realtek_usb_regs(DWORD devIdx)
     return 0;
 }
 
+static void supp_log_bridge(void* user, const char* msg)
+{
+    (void)user;
+    add_log(msg);
+}
+
+static DWORD wifi_pump_worker(void* param)
+{
+    (void)param;
+    while (g_pumpRun && g_supp.connected)
+    {
+        if (wifi_data_pump_step(&g_supp, g_rxThreadScratch, sizeof(g_rxThreadScratch)) == 0)
+            Sleep(1);
+    }
+    return 0;
+}
+
+static void stop_pump_thread(void)
+{
+    g_pumpRun = 0;
+    if (g_pumpThread)
+    {
+        WaitForSingleObject(g_pumpThread, 1500);
+        CloseHandle(g_pumpThread);
+        g_pumpThread = 0;
+    }
+}
+
+static void start_pump_thread(void)
+{
+    stop_pump_thread();
+    g_pumpRun = 1;
+    DWORD tid = 0;
+    g_pumpThread = CreateThread(0, 0, wifi_pump_worker, 0, 0, &tid);
+}
+
 static void check_firmware_blob(void)
 {
     char fwPath[128];
     snprintf(fwPath, sizeof(fwPath), "%s/Drivers/rtw8822b_fw.bin", g_winAppsDir);
-    HANDLE h = CreateFileA(fwPath, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
+    HANDLE h = CreateFileA(fwPath, GENERIC_READ, 0, 0, OPEN_EXISTING, 0x08000000U, 0);
     if (h != INVALID_HANDLE_VALUE)
     {
         DWORD sz = GetFileSize(h, 0);
@@ -473,6 +566,70 @@ static void check_firmware_blob(void)
         g_fwBlobPresent = (sz > 8192) ? 1 : 0;
     }
     else g_fwBlobPresent = 0;
+}
+
+static int ensure_stage2_hw_ready(void)
+{
+    if (g_rtwHw.hwReady && g_rtwHw.fwReady) return 1;
+    if (g_wifiUsbIdx < 0) return 0;
+
+    check_firmware_blob();
+    if (!g_fwBlobPresent)
+    {
+        add_log("[FW] Missing WinApps/Drivers/rtw8822b_fw.bin for Stage-2 RF boot.");
+        s_copy(g_stage2State, "FW Missing", sizeof(g_stage2State));
+        return 0;
+    }
+
+    char fwPath[128];
+    snprintf(fwPath, sizeof(fwPath), "%s/Drivers/rtw8822b_fw.bin", g_winAppsDir);
+    HANDLE h = CreateFileA(fwPath, GENERIC_READ, 0, 0, OPEN_EXISTING, 0x08000000U, 0);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+
+    DWORD fwSz = GetFileSize(h, 0);
+    if (fwSz < 1024 || fwSz > 512 * 1024) { CloseHandle(h); return 0; }
+    BYTE* fwBuf = (BYTE*)malloc(fwSz);
+    if (!fwBuf) { CloseHandle(h); return 0; }
+    DWORD rd = 0;
+    int readOk = ReadFile(h, fwBuf, fwSz, &rd, 0) && rd == fwSz;
+    CloseHandle(h);
+    if (!readOk) { free(fwBuf); return 0; }
+
+    memset(&g_rtwHw, 0, sizeof(g_rtwHw));
+    g_rtwHw.usbDevIdx = g_usbDevs[g_wifiUsbIdx].devIndex;
+    g_rtwHw.usbSpeed  = (int)g_usbDevs[g_wifiUsbIdx].speed;
+    for (int i = 0; i < g_epCount; i++)
+    {
+        if (g_eps[i].epType == 2) /* BULK */
+        {
+            if (g_eps[i].epAddr & 0x80U)
+            {
+                if (!g_rtwHw.bulkInEp) g_rtwHw.bulkInEp = g_eps[i].epAddr;
+            }
+            else if (g_rtwHw.numBulkOut < 4)
+            {
+                g_rtwHw.bulkOutEp[g_rtwHw.numBulkOut++] = g_eps[i].epAddr;
+            }
+        }
+    }
+
+    int rc = rtw8822b_init_stage2(&g_rtwHw, fwBuf, fwSz, supp_log_bridge, 0);
+    free(fwBuf);
+    if (rc < 0)
+    {
+        s_copy(g_stage2State, "HW Init Failed", sizeof(g_stage2State));
+        return 0;
+    }
+
+    memcpy(g_mac, g_rtwHw.macAddr, 6);
+    char regIf[16];
+    if (JG_NetTapRegister(g_mac, "wlan0", regIf, sizeof(regIf)))
+        s_copy(g_ifName, regIf, sizeof(g_ifName));
+
+    wifi_supp_init(&g_supp, &g_rtwHw, supp_log_bridge, 0);
+    snprintf(g_stage2State, sizeof(g_stage2State), "LIVE (FW v%u.%u)",
+             (unsigned)g_rtwHw.fwVersion, (unsigned)g_rtwHw.fwSubVer);
+    return 1;
 }
 
 static void load_external_driver(const char* customPath)
@@ -756,6 +913,71 @@ static void refresh_net_status(void)
     else if (hasW) g_netInfo = winfo;
 }
 
+static void do_scan_wifi(void)
+{
+    scan_usb_adapters();
+    if (g_wifiUsbIdx >= 0 && g_fwBlobPresent)
+    {
+        stop_pump_thread();
+        if (ensure_stage2_hw_ready())
+        {
+            const char* probeSsid = g_editSsid[0] ? g_editSsid : 0;
+            int found = wifi_scan_channels(&g_supp, probeSsid);
+            if (found > 0)
+            {
+                g_netCount = 0;
+                for (int i = 0; i < g_supp.scanCount && g_netCount < MAX_NETS; i++)
+                {
+                    RTW_BSS_INFO* b = &g_supp.scanList[i];
+                    WIFI_NET* w = &g_nets[g_netCount++];
+                    memset(w, 0, sizeof(*w));
+                    s_copy(w->ssid, b->ssid, sizeof(w->ssid));
+                    snprintf(w->bssid, sizeof(w->bssid), "%02X:%02X:%02X:%02X:%02X:%02X",
+                             b->bssid[0], b->bssid[1], b->bssid[2],
+                             b->bssid[3], b->bssid[4], b->bssid[5]);
+                    w->rssi    = b->rssiDbm;
+                    w->channel = b->channel;
+                    w->is5Ghz  = (b->channel > 14) ? 1 : 0;
+                    w->secType = b->secMode;
+                }
+                /* Sort strongest signal first */
+                for (int a = 0; a < g_netCount; a++)
+                    for (int b = a + 1; b < g_netCount; b++)
+                        if (g_nets[b].rssi > g_nets[a].rssi)
+                        {
+                            WIFI_NET tmp = g_nets[a];
+                            g_nets[a] = g_nets[b];
+                            g_nets[b] = tmp;
+                        }
+                load_profiles_from_disk();
+                if (g_selNet >= g_netCount) g_selNet = 0;
+                return;
+            }
+        }
+    }
+    load_profiles_from_disk();
+    add_log("[SCAN] Wi-Fi list refreshed (saved profiles + default AC1300 entries).");
+}
+
+static void parse_bssid_str(const char* s, BYTE out[6])
+{
+    memset(out, 0, 6);
+    if (!s || strlen(s) < 17) return;
+    for (int i = 0; i < 6; i++)
+    {
+        unsigned int val = 0;
+        for (int k = 0; k < 2; k++)
+        {
+            char c = s[i * 3 + k];
+            unsigned int d = (c >= '0' && c <= '9') ? (unsigned int)(c - '0') :
+                             (c >= 'A' && c <= 'F') ? (unsigned int)(c - 'A' + 10) :
+                             (c >= 'a' && c <= 'f') ? (unsigned int)(c - 'a' + 10) : 0U;
+            val = (val << 4) | d;
+        }
+        out[i] = (BYTE)val;
+    }
+}
+
 static void do_connect(void)
 {
     if (!g_driverLoaded)
@@ -779,6 +1001,8 @@ static void do_connect(void)
         return;
     }
 
+    stop_pump_thread();
+
     /* Update or append selected network profile */
     int idx = -1;
     for (int i = 0; i < g_netCount; i++)
@@ -789,7 +1013,7 @@ static void do_connect(void)
         memset(&g_nets[idx], 0, sizeof(WIFI_NET));
         s_copy(g_nets[idx].ssid, g_editSsid, sizeof(g_nets[idx].ssid));
         s_copy(g_nets[idx].bssid, "Custom SSID", sizeof(g_nets[idx].bssid));
-        g_nets[idx].rssi = -48; g_nets[idx].channel = 36; g_nets[idx].is5Ghz = 1;
+        g_nets[idx].rssi = -48; g_nets[idx].channel = 0; g_nets[idx].is5Ghz = 1;
     }
     if (idx >= 0)
     {
@@ -803,28 +1027,38 @@ static void do_connect(void)
     save_profiles_to_disk();
 
     char msg[120];
-    snprintf(msg, sizeof(msg), "[WIFI] Profile saved: '%s' (%s%s%s)",
-             g_editSsid, g_secNames[g_editSec],
-             (g_editSec == SEC_WPA2_EAP) ? ", ID=" : "",
-             (g_editSec == SEC_WPA2_EAP) ? g_editId : "");
+    snprintf(msg, sizeof(msg), "[WIFI] Profile saved: '%s' (%s)", g_editSsid, g_secNames[g_editSec]);
     add_log(msg);
 
-    if (g_wifiUsbIdx < 0)
+    const char* dhcpIf = "";
+    if (g_wifiUsbIdx >= 0 && ensure_stage2_hw_ready())
     {
-        add_log("[STAGE1] No physical RTL8812BU dongle plugged in; testing kernel DHCP uplink...");
+        BYTE targetBssid[6];
+        BYTE targetCh = (idx >= 0) ? (BYTE)g_nets[idx].channel : 0;
+        parse_bssid_str((idx >= 0) ? g_nets[idx].bssid : 0, targetBssid);
+        if (wifi_connect_ap(&g_supp, g_editSsid, targetBssid, targetCh, g_editSec, g_editPass) < 0)
+        {
+            add_log("[WIFI] Stage-2 RF association/handshake did not complete.");
+            refresh_net_status();
+            return;
+        }
+        start_pump_thread();
+        dhcpIf = g_ifName;
     }
-    else if (!g_fwBlobPresent)
+    else if (g_wifiUsbIdx < 0)
     {
-        add_log("[STAGE1] USB dongle bound via rtwlanu.sys; RF firmware (rtw8822b_fw.bin) is Stage 2.");
+        add_log("[STAGE2] No USB Wi-Fi dongle plugged in; probing default kernel uplink...");
     }
 
     /* Run real kernel DHCP client for Automatic IP acquisition */
     if (g_autoDhcp)
     {
-        add_log("[DHCP] Requesting Automatic IP (DISCOVER -> OFFER -> REQUEST -> ACK)...");
+        snprintf(msg, sizeof(msg), "[DHCP] Requesting IP on %s (DISCOVER -> OFFER -> ACK)...",
+                 dhcpIf[0] ? dhcpIf : "eth0");
+        add_log(msg);
         JG_NET_IF_INFO res;
         memset(&res, 0, sizeof(res));
-        int dhcpOk = JG_NetRunDhcp("", &res);
+        int dhcpOk = JG_NetRunDhcp(dhcpIf, &res);
         if (dhcpOk && res.ip != 0)
         {
             g_netInfo = res;
@@ -835,23 +1069,45 @@ static void do_connect(void)
             fmt_ipv4(res.ip, ipS, sizeof(ipS));
             fmt_ipv4(res.gateway, gwS, sizeof(gwS));
             fmt_ipv4(res.dns1, dnsS, sizeof(dnsS));
-            snprintf(msg, sizeof(msg), "[DHCP] OK on %s! IP=%s GW=%s DNS=%s", res.ifName, ipS, gwS, dnsS);
+            snprintf(msg, sizeof(msg), "[DHCP] ONLINE on %s! IP=%s GW=%s DNS=%s", res.ifName, ipS, gwS, dnsS);
             add_log(msg);
         }
         else
         {
             refresh_net_status();
-            add_log("[DHCP] No DHCP reply yet (needs Stage-2 RF firmware on RTL8812BU or wired link).");
+            add_log("[DHCP] Timed out waiting for router DHCP reply.");
+            JG_NET_IF_INFO winfo;
+            memset(&winfo, 0, sizeof(winfo));
+            if (dhcpIf[0]) JG_NetGetIfInfo(dhcpIf, &winfo);
+            snprintf(msg, sizeof(msg), "[DHCP] TAP Stats (%s): airTX=%u airRX=%u kernRX=%u kernTX=%u",
+                     dhcpIf[0] ? dhcpIf : "eth0",
+                     (unsigned)g_supp.txFrames, (unsigned)g_supp.rxFrames,
+                     (unsigned)winfo.rxBytes, (unsigned)winfo.txBytes);
+            add_log(msg);
+            snprintf(msg, sizeof(msg), "[DHCP] RX Diag: raw=%d data=%d bss=%d decF=%d llcF=%d (%02X/%02X k=%02X l=%u)",
+                     g_supp.dbgRxRaw, g_supp.dbgRxData, g_supp.dbgRxBssid,
+                     g_supp.dbgRxDecFail, g_supp.dbgRxLlcFail,
+                     (unsigned)g_supp.dbgFailFc0, (unsigned)g_supp.dbgFailFc1,
+                     (unsigned)g_supp.dbgFailKeyId, (unsigned)g_supp.dbgFailEncLen);
+            add_log(msg);
         }
+    }
+    else if (g_supp.connected)
+    {
+        g_isConnected = 1;
+        s_copy(g_connSsid, g_editSsid, sizeof(g_connSsid));
+        if (idx >= 0) g_nets[idx].connected = 1;
     }
 }
 
 static void do_disconnect(void)
 {
+    stop_pump_thread();
+    wifi_disconnect(&g_supp);
     g_isConnected = 0;
     g_connSsid[0] = '\0';
     for (int i = 0; i < g_netCount; i++) g_nets[i].connected = 0;
-    add_log("[WIFI] Disconnected.");
+    add_log("[WIFI] Disconnected cleanly.");
 }
 
 /* ============================================================================
@@ -899,11 +1155,20 @@ static void add_hit(int id, int x, int y, int w, int h)
 
 static void draw_button(HDC hdc, int hitId, int x, int y, int w, int h, const char* label, DWORD bg, DWORD fg, DWORD bdr)
 {
-    fill_box(hdc, x, y, w, h, bg);
+    fill_box(hdc, x + 1, y, w - 2, h, bg);
+    fill_box(hdc, x, y + 1, w, h - 2, bg);
     draw_border(hdc, x, y, w, h, bdr);
+    if (w > 8 && h > 4)
+    {
+        HPEN pen = (HPEN)CreatePen(PS_SOLID, 1, RGB(120, 165, 224));
+        HGDIOBJ old = SelectObject(hdc, pen);
+        MoveToEx(hdc, x + 2, y + 1, 0); LineTo(hdc, x + w - 2, y + 1);
+        SelectObject(hdc, old);
+        DeleteObject(pen);
+    }
     int tx = x + (w - (int)strlen(label) * 8) / 2;
     if (tx < x + 6) tx = x + 6;
-    draw_text(hdc, tx, y + (h - 14) / 2, label, fg);
+    draw_text(hdc, tx, y + (h - 15) / 2, label, fg);
     add_hit(hitId, x, y, w, h);
 }
 
@@ -925,16 +1190,16 @@ static void render_ui(HDC winDC)
     g_hitCount = 0;
     SetBkMode(dc, TRANSPARENT);
 
-    DWORD colBg      = RGB(18, 24, 38);
-    DWORD colPanel   = RGB(26, 35, 54);
-    DWORD colCard    = RGB(32, 44, 68);
-    DWORD colBorder  = RGB(64, 86, 124);
-    DWORD colAccent  = RGB(56, 152, 255);
-    DWORD colGreen   = RGB(46, 196, 116);
-    DWORD colYellow  = RGB(248, 200, 74);
-    DWORD colText    = RGB(236, 242, 252);
-    DWORD colMuted   = RGB(154, 172, 202);
-    DWORD colInput   = RGB(15, 21, 33);
+    DWORD colBg      = RGB(13, 19, 34);
+    DWORD colPanel   = RGB(20, 29, 50);
+    DWORD colCard    = RGB(26, 38, 66);
+    DWORD colBorder  = RGB(54, 78, 118);
+    DWORD colAccent  = RGB(56, 189, 248);
+    DWORD colGreen   = RGB(52, 211, 153);
+    DWORD colYellow  = RGB(251, 191, 36);
+    DWORD colText    = RGB(238, 244, 255);
+    DWORD colMuted   = RGB(148, 168, 198);
+    DWORD colInput   = RGB(11, 16, 28);
 
     fill_box(dc, 0, 0, g_winW, g_winH, colBg);
 
@@ -944,16 +1209,17 @@ static void render_ui(HDC winDC)
 
     char hdr[128];
     snprintf(hdr, sizeof(hdr), "USB Wi-Fi Adapter: %s  [%s]", g_adapterName, g_adapterHwId);
-    draw_text(dc, 20, 16, hdr, g_wifiUsbIdx >= 0 ? colGreen : colYellow);
+    draw_text(dc, 20, 15, hdr, g_wifiUsbIdx >= 0 ? colGreen : colYellow);
 
-    char drvLine[140];
+    char drvLine[144];
     if (g_driverLoaded)
-        snprintf(drvLine, sizeof(drvLine), "External Driver: %s (%u B, Entry 0x%X) | Tap: %s | RF FW: %s",
-                 g_drvSysPath, (unsigned)g_drvSysSize, (unsigned)g_drvEntryRva, g_ifName,
-                 g_fwBlobPresent ? "READY" : "Stage-2 Pending");
+        snprintf(drvLine, sizeof(drvLine), "Driver: %s (%u B) | %s | Stage-2: %s | Air RX:%d TX:%d",
+                 g_drvSysPath, (unsigned)g_drvSysSize, g_ifName,
+                 g_rtwHw.hwReady ? g_stage2State : (g_fwBlobPresent ? "FW Ready" : "FW Missing"),
+                 (int)g_supp.rxFrames, (int)g_supp.txFrames);
     else
         snprintf(drvLine, sizeof(drvLine), "External Driver: NOT LOADED (Click [Install Driver .inf/.sys])");
-    draw_text(dc, 20, 36, drvLine, g_driverLoaded ? colText : RGB(255, 130, 120));
+    draw_text(dc, 20, 35, drvLine, g_driverLoaded ? colText : RGB(255, 130, 120));
 
     draw_button(dc, HIT_RESCAN_USB, 20, 56, 118, 22, "Rescan USB", RGB(42, 62, 98), colText, colBorder);
     draw_button(dc, HIT_LOAD_DRV,  146, 56, 186, 22, "Install Driver (.inf/.sys)", RGB(42, 86, 138), colText, colAccent);
@@ -962,7 +1228,7 @@ static void render_ui(HDC winDC)
 
     /* 2. Main Split Area (Left: Wi-Fi Network List, Right: Security + ID/PW + Auto DHCP) */
     int mainY = 90;
-    int logH = 128;
+    int logH = get_log_h();
     int mainH = g_winH - mainY - logH - 14;
     if (mainH < 240) mainH = 240;
     int leftW = (g_winW - 30) * 46 / 100;
@@ -1021,22 +1287,22 @@ static void render_ui(HDC winDC)
 
     int fx = rightX + 12;
     int fw = rightW - 24;
-    int fy = mainY + 32;
+    int fy = mainY + 28;
 
     /* SSID Field */
     draw_text(dc, fx, fy, "Network Name (SSID):", colMuted);
-    fy += 17;
+    fy += 16;
     fill_box(dc, fx, fy, fw, 24, colInput);
     draw_border(dc, fx, fy, fw, 24, (g_focusField == 0) ? colAccent : colBorder);
     char dispSsid[56];
     snprintf(dispSsid, sizeof(dispSsid), "%s%s", g_editSsid, (g_focusField == 0) ? "_" : "");
     draw_text(dc, fx + 6, fy + 5, dispSsid, colText);
     add_hit(HIT_FIELD_SSID, fx, fy, fw, 24);
-    fy += 32;
+    fy += 29;
 
     /* Security / Connection Type Selector */
     draw_text(dc, fx, fy, "Connection / Security Type:", colMuted);
-    fy += 18;
+    fy += 16;
     int bw = (fw - 12) / 4;
     const char* shortSec[4] = { "Open", "WPA2-PSK", "WPA3-SAE", "802.1X ID" };
     for (int s = 0; s < 4; s++)
@@ -1045,25 +1311,25 @@ static void render_ui(HDC winDC)
         draw_button(dc, HIT_SEC_BASE + s, fx + s * (bw + 4), fy, bw, 24, shortSec[s],
                     sel ? RGB(38, 102, 198) : colCard, colText, sel ? colYellow : colBorder);
     }
-    fy += 32;
+    fy += 29;
 
     /* Identity / ID Input */
     char idLbl[64];
     snprintf(idLbl, sizeof(idLbl), "User ID / Identity (%s):",
              (g_editSec == SEC_WPA2_EAP) ? "Required for 802.1X" : "Optional");
     draw_text(dc, fx, fy, idLbl, (g_editSec == SEC_WPA2_EAP) ? colYellow : colMuted);
-    fy += 17;
+    fy += 16;
     fill_box(dc, fx, fy, fw, 24, colInput);
     draw_border(dc, fx, fy, fw, 24, (g_focusField == 1) ? colAccent : colBorder);
     char dispId[56];
     snprintf(dispId, sizeof(dispId), "%s%s", g_editId, (g_focusField == 1) ? "_" : "");
     draw_text(dc, fx + 6, fy + 5, dispId, colText);
     add_hit(HIT_FIELD_ID, fx, fy, fw, 24);
-    fy += 32;
+    fy += 29;
 
     /* Password Input + Show Toggle */
     draw_text(dc, fx, fy, "Password / Pre-Shared Key:", colMuted);
-    fy += 17;
+    fy += 16;
     int pwW = fw - 66;
     fill_box(dc, fx, fy, pwW, 24, colInput);
     draw_border(dc, fx, fy, pwW, 24, (g_focusField == 2) ? colAccent : colBorder);
@@ -1083,7 +1349,7 @@ static void render_ui(HDC winDC)
     draw_text(dc, fx + 6, fy + 5, dispPw, colText);
     add_hit(HIT_FIELD_PASS, fx, fy, pwW, 24);
     draw_button(dc, HIT_TOGGLE_SHOW, fx + pwW + 6, fy, 60, 24, g_showPass ? "Hide" : "Show", colCard, colText, colBorder);
-    fy += 32;
+    fy += 29;
 
     /* Auto IP (DHCP) Toggle & Action Buttons */
     char dhcpLbl[64];
@@ -1091,13 +1357,13 @@ static void render_ui(HDC winDC)
     draw_button(dc, HIT_TOGGLE_DHCP, fx, fy, fw, 24, dhcpLbl,
                 g_autoDhcp ? RGB(28, 72, 54) : colCard, g_autoDhcp ? colGreen : colMuted,
                 g_autoDhcp ? colGreen : colBorder);
-    fy += 32;
+    fy += 29;
 
     int actW = (fw - 12) / 3;
-    draw_button(dc, HIT_CONNECT,    fx,                 fy, actW + 24, 28, "Connect (Auto IP)", RGB(34, 128, 76), colText, colGreen);
-    draw_button(dc, HIT_DISCONNECT, fx + actW + 30,     fy, actW - 12, 28, "Disconnect",        RGB(130, 48, 52), colText, RGB(220, 90, 90));
-    draw_button(dc, HIT_RENEW_DHCP, fx + actW * 2 + 24, fy, actW - 12, 28, "Renew DHCP",        RGB(44, 78, 132), colText, colAccent);
-    fy += 36;
+    draw_button(dc, HIT_CONNECT,    fx,                 fy, actW + 24, 26, "Connect (Auto IP)", RGB(34, 128, 76), colText, colGreen);
+    draw_button(dc, HIT_DISCONNECT, fx + actW + 30,     fy, actW - 12, 26, "Disconnect",        RGB(130, 48, 52), colText, RGB(220, 90, 90));
+    draw_button(dc, HIT_RENEW_DHCP, fx + actW * 2 + 24, fy, actW - 12, 26, "Renew DHCP",        RGB(44, 78, 132), colText, colAccent);
+    fy += 32;
 
     /* Live IP / DHCP Box */
     int ipBoxH = (mainY + mainH) - fy - 8;
@@ -1123,15 +1389,77 @@ static void render_ui(HDC winDC)
         if (ipBoxH >= 58) draw_text(dc, fx + 8, fy + 40, l3, colMuted);
     }
 
-    /* 3. Bottom Diagnostics Log */
+    /* 3. Bottom Diagnostics Log (Scrollable Pane + Scrollbar) */
     int logY = g_winH - logH - 6;
+    g_logAreaRc.left = 10; g_logAreaRc.top = logY;
+    g_logAreaRc.right = g_winW - 10; g_logAreaRc.bottom = logY + logH;
     fill_box(dc, 10, logY, g_winW - 20, logH, colInput);
     draw_border(dc, 10, logY, g_winW - 20, logH, colBorder);
-    draw_text(dc, 18, logY + 5, "External Driver & Wi-Fi Connection Log:", colYellow);
-    for (int i = 0; i < g_logCount && i < 6; i++)
+
+    int visLogs = get_log_vis_rows();
+    if (g_logFollowTail)
     {
-        int li = (g_logCount > 6) ? (g_logCount - 6 + i) : i;
-        draw_text(dc, 18, logY + 23 + i * 16, g_logs[li], colText);
+        g_logScroll = (g_logCount > visLogs) ? (g_logCount - visLogs) : 0;
+    }
+    clamp_log_scroll();
+
+    int maxLogScroll = g_logCount - visLogs;
+    if (maxLogScroll < 0) maxLogScroll = 0;
+
+    char logHdr[96];
+    if (g_logCount > 0)
+    {
+        int firstShown = g_logScroll + 1;
+        int lastShown = g_logScroll + visLogs;
+        if (lastShown > g_logCount) lastShown = g_logCount;
+        snprintf(logHdr, sizeof(logHdr), "External Driver & Wi-Fi Connection Log (%d-%d / %d, Wheel/Bar Scroll):",
+                 firstShown, lastShown, g_logCount);
+    }
+    else
+    {
+        snprintf(logHdr, sizeof(logHdr), "External Driver & Wi-Fi Connection Log:");
+    }
+    draw_text(dc, 18, logY + 5, logHdr, colYellow);
+
+    for (int i = 0; i < visLogs; i++)
+    {
+        int li = g_logScroll + i;
+        if (li >= g_logCount) break;
+        DWORD lc = colText;
+        if (strstr(g_logs[li], "[ERR]") || strstr(g_logs[li], "timed out") || strstr(g_logs[li], "Timed out") || strstr(g_logs[li], "Poll timeout"))
+            lc = RGB(255, 136, 128);
+        else if (strstr(g_logs[li], "[HW]") || strstr(g_logs[li], "[FW]") || strstr(g_logs[li], "[DRV]"))
+            lc = colAccent;
+        else if (strstr(g_logs[li], "OK") || strstr(g_logs[li], "ready") || strstr(g_logs[li], "Connected"))
+            lc = colGreen;
+        draw_text(dc, 18, logY + 24 + i * 16, g_logs[li], lc);
+    }
+
+    /* Log Pane Vertical Scrollbar (Up / Track + Thumb / Down) */
+    int lsbW = 18;
+    int lsbX = g_winW - 10 - lsbW - 4;
+    int lsbTop = logY + 22;
+    int lsbH = logH - 26;
+    fill_box(dc, lsbX, lsbTop, lsbW, lsbH, colPanel);
+    draw_border(dc, lsbX, lsbTop, lsbW, lsbH, colBorder);
+    draw_button(dc, HIT_LOG_UP, lsbX, lsbTop, lsbW, 18, "^", colCard, colText, colBorder);
+    draw_button(dc, HIT_LOG_DN, lsbX, lsbTop + lsbH - 18, lsbW, 18, "v", colCard, colText, colBorder);
+
+    int trkTop = lsbTop + 19;
+    int trkH = lsbH - 38;
+    g_logTrackRc.left = lsbX; g_logTrackRc.top = trkTop;
+    g_logTrackRc.right = lsbX + lsbW; g_logTrackRc.bottom = trkTop + trkH;
+    if (trkH > 8)
+    {
+        add_hit(HIT_LOG_TRACK, lsbX, trkTop, lsbW, trkH);
+        int thumbH = (g_logCount > visLogs) ? (trkH * visLogs / g_logCount) : trkH;
+        if (thumbH < 20) thumbH = 20;
+        if (thumbH > trkH) thumbH = trkH;
+        int thumbY = trkTop;
+        if (maxLogScroll > 0 && trkH > thumbH)
+            thumbY = trkTop + ((trkH - thumbH) * g_logScroll) / maxLogScroll;
+        fill_box(dc, lsbX + 2, thumbY, lsbW - 4, thumbH, maxLogScroll > 0 ? RGB(74, 128, 198) : colCard);
+        draw_border(dc, lsbX + 2, thumbY, lsbW - 4, thumbH, maxLogScroll > 0 ? colAccent : colBorder);
     }
 
     BitBlt(winDC, 0, 0, g_winW, g_winH, dc, 0, 0, SRCCOPY);
@@ -1147,6 +1475,20 @@ static void paint_now(void)
 /* ============================================================================
  * Input Handling & Window Procedure
  * ============================================================================ */
+static void set_log_scroll_from_track_y(int y)
+{
+    int vis = get_log_vis_rows();
+    int maxS = g_logCount - vis;
+    if (maxS <= 0) { g_logScroll = 0; g_logFollowTail = 1; return; }
+    int trkH = g_logTrackRc.bottom - g_logTrackRc.top;
+    if (trkH <= 1) return;
+    int rel = y - g_logTrackRc.top;
+    if (rel < 0) rel = 0;
+    if (rel > trkH) rel = trkH;
+    g_logScroll = (rel * maxS + trkH / 2) / trkH;
+    clamp_log_scroll();
+}
+
 static void handle_click(int x, int y)
 {
     for (int i = 0; i < g_hitCount; i++)
@@ -1172,9 +1514,7 @@ static void handle_click(int x, int y)
             }
             else if (id == HIT_SCAN_WIFI)
             {
-                scan_usb_adapters();
-                load_profiles_from_disk();
-                add_log("[SCAN] Wi-Fi list refreshed (2.4GHz + 5GHz AC1300 bands).");
+                do_scan_wifi();
             }
             else if (id == HIT_ADD_SSID)
             {
@@ -1188,7 +1528,8 @@ static void handle_click(int x, int y)
             else if (id == HIT_RENEW_DHCP)
             {
                 JG_NET_IF_INFO res;
-                if (JG_NetRunDhcp("", &res) && res.ip != 0)
+                const char* targetIf = (g_supp.connected && g_ifName[0]) ? g_ifName : "";
+                if (JG_NetRunDhcp(targetIf, &res) && res.ip != 0)
                 {
                     g_netInfo = res;
                     char ipS[20]; fmt_ipv4(res.ip, ipS, sizeof(ipS));
@@ -1205,6 +1546,21 @@ static void handle_click(int x, int y)
             else if (id >= HIT_SEC_BASE && id < HIT_SEC_BASE + 4) g_editSec = id - HIT_SEC_BASE;
             else if (id == HIT_SCROLL_UP) { if (g_listScroll > 0) g_listScroll--; }
             else if (id == HIT_SCROLL_DN) { g_listScroll++; }
+            else if (id == HIT_LOG_UP)
+            {
+                g_logScroll -= 2;
+                clamp_log_scroll();
+            }
+            else if (id == HIT_LOG_DN)
+            {
+                g_logScroll += 2;
+                clamp_log_scroll();
+            }
+            else if (id == HIT_LOG_TRACK)
+            {
+                g_logDragThumb = 1;
+                set_log_scroll_from_track_y(y);
+            }
             else if (id >= HIT_NET_BASE && id < HIT_NET_BASE + MAX_NETS)
             {
                 select_network(id - HIT_NET_BASE);
@@ -1213,6 +1569,29 @@ static void handle_click(int x, int y)
             return;
         }
     }
+}
+
+static void maybe_log_pump_stats(void)
+{
+    static DWORD s_lastTick = 0;
+    static int s_lastRx = -1, s_lastTx = -1, s_lastDecF = -1, s_lastLlcF = -1;
+    if (!g_supp.connected || !g_isConnected) return;
+    DWORD now = GetTickCount();
+    if (s_lastTick != 0 && (now - s_lastTick) < 3000) return;
+    if (g_supp.rxFrames == s_lastRx && g_supp.txFrames == s_lastTx &&
+        g_supp.dbgRxDecFail == s_lastDecF && g_supp.dbgRxLlcFail == s_lastLlcF)
+        return;
+    s_lastTick = now;
+    s_lastRx = g_supp.rxFrames;
+    s_lastTx = g_supp.txFrames;
+    s_lastDecF = g_supp.dbgRxDecFail;
+    s_lastLlcF = g_supp.dbgRxLlcFail;
+    char msg[120];
+    snprintf(msg, sizeof(msg), "[PUMP] rx=%u tx=%u raw=%d bss=%d decF=%d llcF=%d (%02X/%02X l=%u)",
+             (unsigned)s_lastRx, (unsigned)s_lastTx, g_supp.dbgRxRaw, g_supp.dbgRxBssid,
+             s_lastDecF, s_lastLlcF, (unsigned)g_supp.dbgFailKeyId,
+             (unsigned)g_supp.dbgFailFc1, (unsigned)g_supp.dbgFailEncLen);
+    add_log(msg);
 }
 
 static void handle_char(char ch)
@@ -1268,11 +1647,36 @@ static LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         handle_click(x, y);
         return 0;
     }
+    if (msg == WM_MOUSEMOVE)
+    {
+        if (g_logDragThumb)
+        {
+            int y = (int)(short)((lp >> 16) & 0xFFFF);
+            set_log_scroll_from_track_y(y);
+            paint_now();
+        }
+        return 0;
+    }
+    if (msg == WM_LBUTTONUP)
+    {
+        g_logDragThumb = 0;
+        return 0;
+    }
     if (msg == WM_MOUSEWHEEL)
     {
         int delta = (int)(short)((wp >> 16) & 0xFFFF);
-        if (delta > 0 && g_listScroll > 0) g_listScroll--;
-        else if (delta < 0) g_listScroll++;
+        int my = (int)(short)((lp >> 16) & 0xFFFF);
+        if (my >= g_logAreaRc.top)
+        {
+            if (delta > 0) g_logScroll -= 2;
+            else if (delta < 0) g_logScroll += 2;
+            clamp_log_scroll();
+        }
+        else
+        {
+            if (delta > 0 && g_listScroll > 0) g_listScroll--;
+            else if (delta < 0) g_listScroll++;
+        }
         paint_now();
         return 0;
     }
@@ -1292,11 +1696,14 @@ static LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     if (msg == WM_TIMER)
     {
         refresh_net_status();
+        maybe_log_pump_stats();
         paint_now();
         return 0;
     }
     if (msg == WM_CLOSE || msg == WM_DESTROY)
     {
+        stop_pump_thread();
+        wifi_disconnect(&g_supp);
         KillTimer(hwnd, 1);
         PostQuitMessage(0);
         return 0;
@@ -1325,12 +1732,12 @@ void WinMainCRTStartup(void)
     g_hwnd = CreateWindowExA(0, "JG_WiFiMgrClass",
                              "JG OS Wi-Fi Manager (NEXTU AC1300 USB / External Driver)",
                              WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                             80, 50, g_winW, g_winH, 0, 0, 0, 0);
+                             60, 24, g_winW, g_winH, 0, 0, 0, 0);
     if (!g_hwnd) ExitProcess(1);
 
     ShowWindow(g_hwnd, SW_SHOW);
     UpdateWindow(g_hwnd);
-    SetTimer(g_hwnd, 1, 2000, 0);
+    SetTimer(g_hwnd, 1, 800, 0);
 
     MSG msg;
     while (GetMessageA(&msg, 0, 0, 0) > 0)

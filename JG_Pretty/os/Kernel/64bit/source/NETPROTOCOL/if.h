@@ -36,6 +36,8 @@ unsigned netif_ipv6_ll_addr (netif_t *netif, net_ipv6 ip);
 unsigned netif_gw_addr (netif_t *netif, net_ipv4 gw);
 unsigned netif_gwv6_addr (netif_t *netif, net_ipv6 gw);
 netif_t *netif_findbyname (char *name);
+netif_t *netif_get_default (void);
+void netif_set_default (netif_t *netif);
 netif_t *netif_create (struct netdev_t *dev);
 void iflist_display ();
 net_port netif_port_get ();

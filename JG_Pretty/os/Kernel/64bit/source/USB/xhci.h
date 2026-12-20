@@ -6,8 +6,8 @@
 #include "../types.h"
 #include "../Synchronization.h"
 
-#define MAX_HC_SLOTS          16    // 6.1   - Max number of USB devices for any host controller
-#define MAX_HC_PORTS          16    // 5.3.3 - MaxPorts (HCSPARAMS1, Bit 24-31)
+#define MAX_HC_SLOTS          32    // 6.1   - Max number of USB devices for any host controller
+#define MAX_HC_PORTS          64    // 5.3.3 - MaxPorts + downstream hub ports
 #define NUM_ENDPOINTS         31    // EP0 (IN and OUT), EP1 OUT, EP1 IN, ..., EP15 OUT, EP15 IN
 
 #define APICIRQ                3
@@ -549,6 +549,9 @@ void xhci_read_diagnostics(DWORD* values);
 void xhci_install(pciDev_t* PCIdev);
 void xhci_updateEndpointInformation(hc_port_t* hc_port);
 void xhci_reconfigureEndpoint(usb_device_t* dev, usb_endpoint_t* ep);
+void xhci_configureHubSlot(usb_device_t* hubDev, uint8_t numPorts, uint8_t ttt, uint8_t mtt);
+bool xhci_setupHubChildDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed, usb_device_t* parentHub, uint8_t hubPort);
+void xhci_destroyHubChildDevice(hc_t* hc, uint8_t portNumber);
 void xhci_pollDisk(port_t* dev);
 
 void xhci_setupTransfer(usb_transfer_t* transfer);

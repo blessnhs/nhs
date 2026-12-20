@@ -12,6 +12,7 @@
 #include "../usb/ohci.h"
 #include "../usb/ehci.h"
 #include "../usb/xhci.h"
+#include "../usb/usb_hub.h"
 
 const portType_t FDD, USB_UHCI, USB_OHCI, USB_EHCI, USB_XHCI, RAM, HDD;
 const diskType_t FLOPPYDISK, USB_MSD, RAMDISK, HDDDISK;
@@ -79,6 +80,7 @@ void deviceManager_destructPort(port_t* port)
 
 void deviceManager_checkDrives(void)
 {
+	unsigned int hubTick = 0;
 	while(1)
 	{
 		size_t i = 0;
@@ -96,6 +98,12 @@ void deviceManager_checkDrives(void)
 			{
 				ports.data[i]->type->motorOff(ports.data[i]);
 			}
+		}
+
+		/* Poll downstream USB Hub ports every ~350ms for hot-plugged Keyboard/Mouse/Wi-Fi */
+		if ((hubTick++ % 7U) == 0)
+		{
+			usb_hubWatchdog();
 		}
 
 		Sleep(50);

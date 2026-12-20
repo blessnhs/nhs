@@ -936,3 +936,34 @@ void DebugLog_FlushTask(void)
         Sleep(250);
     }
 }
+
+DWORD DebugLog_CopyTail(char* outBuf, DWORD cap)
+{
+    if (!outBuf || cap == 0) return 0;
+    BOOL bInt = dbg_lock_acquire();
+    dbg_ensure_buf_locked();
+    DWORD wpos = g_dbgWritePos;
+    DWORD wrapped = g_dbgWrapCount;
+    DWORD avail = wrapped ? DEBUGLOG_SIZE : wpos;
+    DWORD take = (avail < (cap - 1)) ? avail : (cap - 1);
+    if (take == 0)
+    {
+        outBuf[0] = '\0';
+        dbg_lock_release(bInt);
+        return 0;
+    }
+    DWORD start = (wpos + DEBUGLOG_SIZE - take) % DEBUGLOG_SIZE;
+    DWORD first = DEBUGLOG_SIZE - start;
+    if (first >= take)
+    {
+        MemCpy(outBuf, g_dbgBuf + start, (int)take);
+    }
+    else
+    {
+        MemCpy(outBuf, g_dbgBuf + start, (int)first);
+        MemCpy(outBuf + first, g_dbgBuf, (int)(take - first));
+    }
+    outBuf[take] = '\0';
+    dbg_lock_release(bInt);
+    return take;
+}

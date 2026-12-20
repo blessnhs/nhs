@@ -1258,10 +1258,12 @@ TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutM
 
     /* 2. Receive ServerHello */
     tls_u8 mtype = 0; tls_u8* mbody = 0; tls_u32 mlen = 0;
-    if (hs_next_msg(c, &hs, &mtype, &mbody, &mlen, timeoutMs) != 0 || mtype != 2 || mlen < 38)
+    int shErr = hs_next_msg(c, &hs, &mtype, &mbody, &mlen, timeoutMs);
+    if (shErr != 0 || mtype != 2 || mlen < 38)
     {
         free(hs.buf); tls_close(c);
-        tls_err(errBuf, errCap, "TLS ServerHello failed or rejected");
+        snprintf(errBuf, (size_t)errCap, "TLS ServerHello failed (err=%d mt=%u len=%u)",
+                 shErr, (unsigned)mtype, (unsigned)mlen);
         return 0;
     }
     sha256_update(&c->transcript, hs.buf, 4 + mlen);
@@ -1341,7 +1343,8 @@ TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutM
             if (rr != 0)
             {
                 free(hs.buf); tls_close(c);
-                snprintf(errBuf, (size_t)errCap, "TLS 1.3 handshake recv err %d", rr);
+                snprintf(errBuf, (size_t)errCap, "TLS 1.3 handshake recv err %d (hs=%u seq=%u)",
+                         rr, (unsigned)hs.len, (unsigned)c->sSeq);
                 return 0;
             }
             if (mtype == 20) /* Finished */

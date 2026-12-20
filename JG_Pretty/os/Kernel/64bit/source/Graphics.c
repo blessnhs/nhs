@@ -571,6 +571,7 @@ void InternalDrawEnglishText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress
         iCurrentY = ( iY + iStartYOffset ) * iMemoryAreaWidth;
 
         // Printable ASCII (0x20..0x7E): 256-level Anti-Aliased TrueType rendering (Consolas Bold)
+        BOOL bTransp = ( ( stBackgroundColor & 0xFF000000U ) != 0 );
         if( ucChar >= 0x20 && ucChar <= 0x7E )
         {
             const unsigned char* pucGlyph = &g_vucEnglishFontAA[ ( int )( ucChar - 0x20 ) * 128 ];
@@ -580,7 +581,16 @@ void InternalDrawEnglishText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress
                 COLOR* pDst = &pstMemoryAddress[ iCurrentY + iCurrentX + iStartXOffset ];
                 for( i = 0 ; i < iOverlappedWidth ; i++ )
                 {
-                    pDst[ i ] = BlendColorAA( stBackgroundColor, stTextColor, pucRow[ i ] );
+                    BYTE a = pucRow[ i ];
+                    if( bTransp )
+                    {
+                        if( a == 255 ) pDst[ i ] = stTextColor;
+                        else if( a > 0 ) pDst[ i ] = BlendColorAA( pDst[ i ], stTextColor, a );
+                    }
+                    else
+                    {
+                        pDst[ i ] = BlendColorAA( stBackgroundColor, stTextColor, a );
+                    }
                 }
                 iCurrentY += iMemoryAreaWidth;
             }
@@ -596,7 +606,10 @@ void InternalDrawEnglishText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress
                 COLOR* pDst = &pstMemoryAddress[ iCurrentY + iCurrentX + iStartXOffset ];
                 for( i = 0 ; i < iOverlappedWidth ; i++ )
                 {
-                    pDst[ i ] = ( bBitmap & bCurrentBitmask ) ? stTextColor : stBackgroundColor;
+                    if( bBitmap & bCurrentBitmask )
+                        pDst[ i ] = stTextColor;
+                    else if( !bTransp )
+                        pDst[ i ] = stBackgroundColor;
                     bCurrentBitmask >>= 1;
                 }
                 iCurrentY += iMemoryAreaWidth;
@@ -704,13 +717,11 @@ void InternalDrawHangulText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
             // 겹치는 영역의 x오프셋부터 너비만큼 현재 라인에 출력
             for( i = iStartXOffset ; i < iOverlappedWidth ; i++ )
             {
-                // 비트가 설정되어있으면 화면에 문자색을 표시
                 if( wBitmap & wCurrentBitmask )
                 {
                     pstMemoryAddress[ iCurrentY + iCurrentX + i ] = stTextColor;
                 }
-                // 비트가 설정되어있지 않으면 화면에 배경색을 표시
-                else
+                else if( ( stBackgroundColor & 0xFF000000U ) == 0 )
                 {
                     pstMemoryAddress[ iCurrentY + iCurrentX + i ] = stBackgroundColor;
                 }

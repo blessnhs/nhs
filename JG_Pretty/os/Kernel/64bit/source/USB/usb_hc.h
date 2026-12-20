@@ -23,6 +23,8 @@ typedef struct
     struct hc*    hc;
     usb_device_t* device;
     void*         data;
+    usb_device_t* parentHub;
+    uint8_t       hubPort;   // 1-based port index on parentHub (0 if root port)
     bool          connected;
 } hc_port_t;
 
@@ -45,9 +47,11 @@ void usb_waitForTransfer(usb_transfer_t* transfer);
 void usb_destructTransfer(usb_transfer_t* transfer);
 
 void hc_setupUSBDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed);
+void hc_setupHubChildDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed, usb_device_t* parentHub, uint8_t hubPort);
 void hc_updateEndpointInformation(hc_port_t* port);
 void hc_constructRootPorts(hc_t* hc, uint8_t rootPortCount, const portType_t* type);
 uint8_t hc_addPort(usb_device_t* usbDevice);
+uint8_t hc_addHubPort(usb_device_t* usbDevice, uint8_t hubPort);
 hc_port_t* hc_getPort(hc_t* hc, uint8_t num);
 void hc_destroyPort(hc_t* hc, uint8_t num);
 

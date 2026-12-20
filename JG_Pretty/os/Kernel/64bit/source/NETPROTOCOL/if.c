@@ -10,6 +10,7 @@
 
 netif_t netif_list;
 static net_port netif_port = 49152;
+static netif_t *g_default_netif = 0;
 
 /* Find interface by device name (e.g. "eth0") */
 netif_t *netif_findbyname (char *name)
@@ -22,6 +23,38 @@ netif_t *netif_findbyname (char *name)
 		if (netif->dev && netif->dev->name && !strcmp (netif->dev->name, name))
 			return netif;
 	}
+
+	return 0;
+}
+
+void netif_set_default (netif_t *netif)
+{
+	if (netif && netif->dev)
+		g_default_netif = netif;
+}
+
+netif_t *netif_get_default (void)
+{
+	netif_t *netif;
+	if (g_default_netif && g_default_netif->dev) {
+		for (netif = netif_list.next; netif != &netif_list; netif = netif->next) {
+			if (netif == g_default_netif)
+				return g_default_netif;
+		}
+	}
+
+	/* Prefer any active DHCP-configured interface (e.g. wlan0) over static fallback */
+	for (netif = netif_list.next; netif != &netif_list; netif = netif->next) {
+		if (netif->dev && netif->cfg == IF_CFG_TYPE_DHCP && netif->ip != 0)
+			return netif;
+	}
+
+	netif = netif_findbyname ("eth0");
+	if (netif)
+		return netif;
+
+	if (netif_list.next != &netif_list)
+		return netif_list.next;
 
 	return 0;
 }

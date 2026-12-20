@@ -62,6 +62,7 @@ typedef struct
     uint16_t            mps;
     bool                toggle;
     uint8_t             interval;
+    uint8_t             maxBurst;
 } usb_endpoint_t;
 
 typedef enum { USB_FULLSPEED = 1, USB_LOWSPEED = 2, USB_HIGHSPEED = 3, USB_SUPERSPEED = 4 } usb_speed_t;
@@ -197,6 +198,7 @@ typedef struct usb_transfer
     void*              data;
     uint8_t            frequency;
     bool               success;
+    uint16_t           timeoutMs;
     uint32_t           actualLength;
 } usb_transfer_t;
 

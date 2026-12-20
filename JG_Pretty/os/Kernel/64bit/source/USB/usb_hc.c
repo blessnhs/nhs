@@ -8,6 +8,7 @@
 #include "ohci.h"
 #include "ehci.h"
 #include "xhci.h"
+#include "usb_hub.h"
 #include "../DynamicMemory.h"
 #include "devicemanager.h"
 #include "../Utility.h"
@@ -308,21 +309,45 @@ void hc_setupUSBDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed)
 
     if (port->port.type == &USB_XHCI)
     {
-        port->data = (void*)(uintptr_t)(portNumber+1); // helpful? TODO: check at xhci.c, xhci_setupTransaction etc.
-        bool atHub = portNumber >= hc->rootPortCount;
-        if (atHub)
-        {
-            usb_setupDevice(port->device, portNumber+1); /// ???
-        }
-        else
-        {
-            uint8_t slotNr = ((xhci_t*)port->hc)->portSlotLink[portNumber].slotNr;
-            usb_setupDevice(port->device, slotNr);
-        }
+        port->data = (void*)(uintptr_t)(portNumber+1);
+        port->parentHub = 0;
+        port->hubPort = 0;
+        uint8_t slotNr = ((xhci_t*)port->hc)->portSlotLink[portNumber].slotNr;
+        usb_setupDevice(port->device, slotNr);
     }
     else
     {
+        port->parentHub = 0;
+        port->hubPort = 0;
         usb_setupDevice(port->device, portNumber+1);
+    }
+}
+
+void hc_setupHubChildDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed, usb_device_t* parentHub, uint8_t hubPort)
+{
+    hc_port_t* port = hc_getPort(hc, portNumber);
+    if (!port) return;
+    port->parentHub = parentHub;
+    port->hubPort   = hubPort;
+    port->data      = (void*)(uintptr_t)(portNumber + 1);
+    port->connected = true;
+    port->device    = usb_createDevice(&port->port, speed);
+
+    if (port->port.type == &USB_XHCI)
+    {
+        if (!xhci_setupHubChildDevice(hc, portNumber, speed, parentHub, hubPort))
+        {
+            usb_destroyDevice(port->device);
+            port->device = 0;
+            port->connected = false;
+            return;
+        }
+        uint8_t slotNr = ((xhci_t*)port->hc)->portSlotLink[portNumber].slotNr;
+        usb_setupDevice(port->device, slotNr);
+    }
+    else
+    {
+        usb_setupDevice(port->device, portNumber + 1);
     }
 }
 
@@ -341,6 +366,9 @@ static void hc_constructPort(hc_t* hc, uint8_t num, const portType_t* type)
     port->connected = false;
     port->hc = hc;
     port->device = 0;
+    port->parentHub = 0;
+    port->hubPort = 0;
+    port->data = (void*)(uintptr_t)(num + 1);
     port->port.data = port;
     port->port.insertedDisk = 0;
     port->port.type = type;
@@ -415,6 +443,19 @@ uint8_t hc_addPort(usb_device_t* usbDevice)
     Printf("\nhc_addPort: %u", num+1);
   #endif
 
+    return num;
+}
+
+uint8_t hc_addHubPort(usb_device_t* usbDevice, uint8_t hubPort)
+{
+    uint8_t num = hc_addPort(usbDevice);
+    hc_t* hc = ((hc_port_t*)usbDevice->port->data)->hc;
+    hc_port_t* port = hc_getPort(hc, num);
+    if (port)
+    {
+        port->parentHub = usbDevice;
+        port->hubPort   = hubPort;
+    }
     return num;
 }
 

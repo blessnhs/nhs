@@ -44,6 +44,8 @@ EXPORTS
     JG_ListDir
     JG_FileOp
     JG_LaunchFile
+    JG_WriteNewFile
+    JG_CreateNewDirectory
     JG_UsbEnumDevices
     JG_UsbGetEndpoints
     JG_UsbControlTransfer
@@ -58,3 +60,13 @@ EXPORTS
     JG_GetWallpaperStyle
     JG_SetWallpaperStyle
     JG_SetWallpaperPixels
+    GetSystemInfo
+    JG_GetSystemStats
+    JG_EnumTasks
+    JG_KillTask
+    JG_ReadDebugLog
+    JG_ImeIsKorean
+    JG_ImeToggle
+    CreateIoCompletionPort
+    PostQueuedCompletionStatus
+    GetQueuedCompletionStatus

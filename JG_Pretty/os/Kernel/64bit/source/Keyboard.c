@@ -50,24 +50,31 @@ BOOL WaitForACKAndPutOtherScanCode( void )
     BYTE bData;
     BOOL bResult = FALSE;
     BOOL bMouseData;
+
+    if( InPortByte( 0x64 ) == 0xFF )
+    {
+        return FALSE;
+    }
     
     // ACK가 오기 전에 키보드 출력 버퍼(포트 0x60)에 키 데이터가 저장되어 있을 수 있으므로
-    // 키보드에서 전달된 데이터를 최대 100개까지 수신하여 ACK를 확인
-    for( j = 0 ; j < 100 ; j++ )
+    // 실제 출력 버퍼에 데이터가 도착하는 동안에만 최대 16바이트까지 수신하여 ACK를 확인
+    for( j = 0 ; j < 16 ; j++ )
     {
-        // 0xFFFF만큼 루프를 수행할 시간이면 충분히 커맨드의 응답이 올 수 있음
-        // 0xFFFF 루프를 수행한 이후에도 출력 버퍼(포트 0x60)가 차 있지 않으면 무시하고 읽음
-        for( i = 0 ; i < 0xFFFF ; i++ )
+        BOOL bReady = FALSE;
+        for( i = 0 ; i < 0x1800 ; i++ )
         {
-            // 출력 버퍼(포트 0x60)가 차있으면 데이터를 읽을 수 있음
             if( IsOutputBufferFull() == TRUE )
             {
+                bReady = TRUE;
                 break;
             }
-        }    
+        }
+        // 타임아웃 시 빈 포트(0x60)를 읽어 큐에 쓰레기 데이터를 넣거나 100회 반복하지 않고 즉시 종료!
+        if( bReady == FALSE )
+        {
+            break;
+        }
              
-        // 출력 버퍼(포트 0x60을 읽기 전에 먼저 상태 레지스터(포트 0x64)를 읽어서
-        // 마우스 데이터인지를 확인
         if( IsMouseDataInOutputBuffer() == TRUE )
         {
             bMouseData = TRUE;
@@ -77,14 +84,16 @@ BOOL WaitForACKAndPutOtherScanCode( void )
             bMouseData = FALSE;
         }
             
-        // 출력 버퍼(포트 0x60)에서 읽은 데이터가 ACK(0xFA)이면 성공
         bData = InPortByte( 0x60 );
         if( bData == 0xFA )
         {
             bResult = TRUE;
             break;
         }
-        // ACK(0xFA)가 아니면 데이터가 수신된 디바이스에 따라 키보드 큐나 마우스 큐에 삽입
+        else if( bData == 0xFE || bData == 0xFF )
+        {
+            break;
+        }
         else
         {
             if( bMouseData == FALSE )
@@ -105,9 +114,14 @@ BOOL WaitForACKAndPutOtherScanCode( void )
  */
 BOOL ActivateKeyboard( void )
 {
-    int i, j;
+    int i;
     BOOL bPreviousInterrupt;
     BOOL bResult;
+
+    if( InPortByte( 0x64 ) == 0xFF )
+    {
+        return FALSE;
+    }
     
     // 인터럽트 불가
     bPreviousInterrupt = SetInterruptFlag( FALSE );
@@ -115,12 +129,8 @@ BOOL ActivateKeyboard( void )
     // 컨트롤 레지스터(포트 0x64)에 키보드 활성화 커맨드(0xAE)를 전달하여 키보드 디바이스 활성화
     OutPortByte( 0x64, 0xAE );
         
-    // 입력 버퍼(포트 0x60)가 빌 때까지 기다렸다가 키보드에 활성화 커맨드를 전송
-    // 0xFFFF만큼 루프를 수행할 시간이면 충분히 커맨드가 전송될 수 있음
-    // 0xFFFF 루프를 수행한 이후에도 입력 버퍼(포트 0x60)가 비지 않으면 무시하고 전송
-    for( i = 0 ; i < 0xFFFF ; i++ )
+    for( i = 0 ; i < 0x1800 ; i++ )
     {
-        // 입력 버퍼(포트 0x60)가 비어있으면 키보드 커맨드 전송 가능
         if( IsInputBufferFull() == FALSE )
         {
             break;

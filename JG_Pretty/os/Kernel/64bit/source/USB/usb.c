@@ -145,7 +145,7 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
     bool success = false;
 
 
-    bool startWith8 = device->speed == USB_FULLSPEED; // Start with 8 bytes, since MPS is unknown
+    bool startWith8 = (device->speed == USB_FULLSPEED || device->speed == USB_LOWSPEED); // Start with 8 bytes, since MPS is unknown
     success = usb_getDeviceDescriptor(device, startWith8?8:18, true);
     if (!success)
     {
@@ -363,6 +363,7 @@ bool usb_getConfigDescriptor(usb_device_t* device)
         void* lastByte = addr + configSize; // totalLength (WORD)
 
         usb_interface_t* currentInterface = 0;
+        usb_endpoint_t*  lastEndpoint     = 0;
 
         // Analyze descriptors
         while ((uintptr_t)addr + 2 <= (uintptr_t)lastByte)
@@ -394,6 +395,7 @@ bool usb_getConfigDescriptor(usb_device_t* device)
                 interface->data   = 0;
                 list_append_elem(&device->interfaces, elem);
                 currentInterface = interface;
+                lastEndpoint = 0;
             }
             else if (length >= 7 && type == ENDPOINT) // ENDPOINT descriptor (7B standard, 9B UAC 1.0)
             {
@@ -414,12 +416,18 @@ bool usb_getConfigDescriptor(usb_device_t* device)
                 ep->interval = descriptor->interval;
                 ep->toggle   = false;
                 ep->type     = descriptor->attributes & 0x3;
+                ep->maxBurst = 0;
 
               #ifdef _USB_TRANSFER_DIAGNOSIS_
                 Printf("\nep address: %u", ep->address);
               #endif
 
                 list_append_elem(&device->endpoints, elem);
+                lastEndpoint = ep;
+            }
+            else if (length >= 6 && type == 0x30 && lastEndpoint != 0) // SuperSpeed Endpoint Companion
+            {
+                lastEndpoint->maxBurst = *(uint8_t*)(addr + 2);
             }
             else
             {
@@ -575,10 +583,16 @@ static void analyzeDeviceDescriptor(const struct usb_deviceDescriptor* d, usb_de
     usbDev->usbSubclass          = d->deviceSubclass;
     usbDev->usbProtocol          = d->deviceProtocol;
     usb_endpoint_t* ep0 = usbDev->endpoints.head->data;
-    bool changedMPS = ep0->mps != d->maxPacketSize;
+    uint16_t rawMps = d->maxPacketSize;
+    uint16_t ep0Mps = rawMps;
+    if (d->bcdUSB >= 0x0300 && rawMps > 0 && rawMps <= 16)
+        ep0Mps = (uint16_t)(1U << rawMps); // USB 3.0 stores bMaxPacketSize0 as log2(MPS) e.g. 9 -> 512
+    else if (ep0Mps == 0)
+        ep0Mps = 8;
+    bool changedMPS = ep0->mps != ep0Mps;
     if (changedMPS)
     {
-        ep0->mps = d->maxPacketSize;
+        ep0->mps = ep0Mps;
         hc_updateEndpointInformation(usbDev->port->data);
     }
     if (d->length > 8)
@@ -597,7 +611,7 @@ static void showDevice(const usb_device_t* usbDev, bool first)
 {
     if (usbDev->usbSpec == 0x0100 || usbDev->usbSpec == 0x0110 ||
         usbDev->usbSpec == 0x0200 || usbDev->usbSpec == 0x0201 || usbDev->usbSpec == 0x0210 || usbDev->usbSpec == 0x0213 ||
-        usbDev->usbSpec == 0x0300 || usbDev->usbSpec == 0x0310)
+        usbDev->usbSpec == 0x0300 || usbDev->usbSpec == 0x0310 || usbDev->usbSpec == 0x0320)
     {
         if (first)
         {

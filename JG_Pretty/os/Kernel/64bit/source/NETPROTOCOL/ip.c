@@ -92,7 +92,7 @@ unsigned net_proto_ip_network (net_ipv4 ip)
 	if ((ip & 0xff) == 127)
 		return 0;
 
-	netif_t *eth = netif_findbyname ("eth0");
+	netif_t *eth = netif_get_default ();
 	if (!eth || eth->ip == 0 || eth->netmask == 0) {
 		unsigned char a = (unsigned char) (ip & 0xff);
 		if (a == 192 || a == 10 || a == 127 || a == 255)

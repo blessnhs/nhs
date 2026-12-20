@@ -6,6 +6,7 @@
  *  brief   GUI 시스템에 관련된 함수를 정의한 소스 파일
  */
 #include "Window.h"
+#include "Panel.h"
 #include "VBE.h"
 #include "UEFIBootInfo.h"
 #include "Task.h"
@@ -1745,30 +1746,28 @@ BOOL IsInTitleBar( QWORD qwWindowID, int iX, int iY )
 /**
  *  X, Y좌표가 윈도우의 닫기 버튼 위치에 있는지를 반환
  */
+static inline void GetTitleButtonRect( int iWidth, int iSlot, RECT* pstRect )
+{
+    // slot 1=Close, 2=Resize (or Min if non-resizable), 3=Maximize, 4=Minimize
+    int x2 = iWidth - 6 - 24 * ( iSlot - 1 );
+    int x1 = x2 - 21;
+    SetRectangleData( x1, 4, x2, WINDOW_TITLEBAR_HEIGHT - 5, pstRect );
+}
+
 BOOL IsInCloseButton( QWORD qwWindowID, int iX, int iY )
 {
-    WINDOW* pstWindow;
-    
-    // 윈도우를 검색
-    pstWindow = GetWindow( qwWindowID );
-    
-    // 윈도우가 없거나 윈도우가 제목 표시줄을 가지고 있지 않으면 처리할 필요가 없음
+    WINDOW* pstWindow = GetWindow( qwWindowID );
     if( ( pstWindow == NULL ) ||
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) == 0 ) )
     {
         return FALSE;
     }
-    
-    // 좌표가 닫기 버튼 영역에 있는지를 비교
-    if( ( ( pstWindow->stArea.iX2 - WINDOW_XBUTTON_SIZE - 1 ) <= iX ) && 
-          ( iX <= ( pstWindow->stArea.iX2 - 1 ) ) &&
-          ( ( pstWindow->stArea.iY1 + 1 ) <= iY ) && 
-          ( iY <= ( pstWindow->stArea.iY1 + 1 + WINDOW_XBUTTON_SIZE ) ) )
-    {
-        return TRUE;
-    }
-    
-    return FALSE;
+    int iWidth = GetRectangleWidth( &( pstWindow->stArea ) );
+    RECT rc;
+    GetTitleButtonRect( iWidth, 1, &rc );
+    int lx = iX - pstWindow->stArea.iX1;
+    int ly = iY - pstWindow->stArea.iY1;
+    return IsInRectangle( &rc, lx, ly );
 }
 
 /**
@@ -1938,29 +1937,19 @@ BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight )
  */
 BOOL kIsInResizeButton( QWORD qwWindowID, int iX, int iY )
 {
-    WINDOW* pstWindow;
-    
-    // 윈도우를 검색
-    pstWindow = GetWindow( qwWindowID );
-    
-    // 윈도우 또는 제목 표시줄이 없거나 크기 변경 속성이 없으면 처리할 필요가 없음
+    WINDOW* pstWindow = GetWindow( qwWindowID );
     if( ( pstWindow == NULL ) ||
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) == 0 ) ||
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) == 0 ) )
     {
         return FALSE;
     }
-    
-    // 좌표가 윈도우 크기 변경 버튼 영역에 있는지를 비교
-    if( ( ( pstWindow->stArea.iX2 - ( WINDOW_XBUTTON_SIZE * 2 ) - 2 ) <= iX ) && 
-          ( iX <= ( pstWindow->stArea.iX2 - ( WINDOW_XBUTTON_SIZE * 1 ) - 2 ) ) &&
-          ( ( pstWindow->stArea.iY1 + 1 ) <= iY ) && 
-          ( iY <= ( pstWindow->stArea.iY1 + 1 + WINDOW_XBUTTON_SIZE ) ) )
-    {
-        return TRUE;
-    }
-    
-    return FALSE;
+    int iWidth = GetRectangleWidth( &( pstWindow->stArea ) );
+    RECT rc;
+    GetTitleButtonRect( iWidth, 2, &rc );
+    int lx = iX - pstWindow->stArea.iX1;
+    int ly = iY - pstWindow->stArea.iY1;
+    return IsInRectangle( &rc, lx, ly );
 }
 
 /**
@@ -1976,13 +1965,13 @@ BOOL IsInMaximizeButton( QWORD qwWindowID, int iX, int iY )
         return FALSE;
     }
     int iWidth = GetRectangleWidth( &( pstWindow->stArea ) );
-    if( iWidth < 110 ) return FALSE;
+    if( iWidth < 130 ) return FALSE;
 
-    int x1 = pstWindow->stArea.iX2 - ( WINDOW_XBUTTON_SIZE * 3 ) - 3;
-    int x2 = pstWindow->stArea.iX2 - ( WINDOW_XBUTTON_SIZE * 2 ) - 3;
-    int y1 = pstWindow->stArea.iY1 + 1;
-    int y2 = pstWindow->stArea.iY1 + 1 + WINDOW_XBUTTON_SIZE;
-    return ( x1 <= iX && iX <= x2 && y1 <= iY && iY <= y2 ) ? TRUE : FALSE;
+    RECT rc;
+    GetTitleButtonRect( iWidth, 3, &rc );
+    int lx = iX - pstWindow->stArea.iX1;
+    int ly = iY - pstWindow->stArea.iY1;
+    return IsInRectangle( &rc, lx, ly );
 }
 
 /**
@@ -1998,13 +1987,13 @@ BOOL IsInMinimizeButton( QWORD qwWindowID, int iX, int iY )
     }
     int iWidth = GetRectangleWidth( &( pstWindow->stArea ) );
     int iSlot = ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) ? 4 : 2;
-    if( iWidth < iSlot * WINDOW_XBUTTON_SIZE + 28 ) return FALSE;
+    if( iWidth < iSlot * 24 + 40 ) return FALSE;
 
-    int x1 = pstWindow->stArea.iX2 - ( WINDOW_XBUTTON_SIZE * iSlot ) - iSlot;
-    int x2 = pstWindow->stArea.iX2 - ( WINDOW_XBUTTON_SIZE * ( iSlot - 1 ) ) - iSlot;
-    int y1 = pstWindow->stArea.iY1 + 1;
-    int y2 = pstWindow->stArea.iY1 + 1 + WINDOW_XBUTTON_SIZE;
-    return ( x1 <= iX && iX <= x2 && y1 <= iY && iY <= y2 ) ? TRUE : FALSE;
+    RECT rc;
+    GetTitleButtonRect( iWidth, iSlot, &rc );
+    int lx = iX - pstWindow->stArea.iX1;
+    int ly = iY - pstWindow->stArea.iY1;
+    return IsInRectangle( &rc, lx, ly );
 }
 
 /**
@@ -2092,7 +2081,7 @@ BOOL ToggleMaximizeWindow( QWORD qwWindowID )
         stTarget.iX1 = 0;
         stTarget.iY1 = 0;
         stTarget.iX2 = gs_stWindowManager.stScreenArea.iX2;
-        stTarget.iY2 = gs_stWindowManager.stScreenArea.iY2 - 31;
+        stTarget.iY2 = gs_stWindowManager.stScreenArea.iY2 - APPLICATIONPANEL_HEIGHT;
         if( stTarget.iY2 < WINDOW_HEIGHT_MIN ) stTarget.iY2 = gs_stWindowManager.stScreenArea.iY2;
     }
     else
@@ -2565,34 +2554,23 @@ void SetKeyEvent( QWORD qwWindow, const KEY_DATA* pstKEY_DATA, EVENT* pstEvent )
  */
 BOOL DrawWindowFrame( QWORD qwWindowID )
 {
-    WINDOW* pstWindow;
-    RECT stArea;
-    int iWidth;
-    int iHeight;
-
-    // 윈도우 검색과 동기화 처리
-    pstWindow = GetWindowWithWindowLock( qwWindowID );
+    WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
-    {
         return FALSE;
-    }
-    
-    // 윈도우의 너비와 높이를 계산
-    iWidth = GetRectangleWidth( &( pstWindow->stArea ) );
-    iHeight = GetRectangleHeight( &( pstWindow->stArea ) );
-    // 클리핑 영역 설정
+
+    int iWidth = GetRectangleWidth( &( pstWindow->stArea ) );
+    int iHeight = GetRectangleHeight( &( pstWindow->stArea ) );
+    RECT stArea;
     SetRectangleData( 0, 0, iWidth - 1, iHeight - 1, &stArea );
 
-    // 윈도우 프레임의 가장자리를 그림, 2 픽셀 두께
+    const GUI_THEME_PALETTE* pstTheme = GetGUIThemePalette( GetGUITheme() );
+    // 모던 1px 컬러 프레임 + 미세 내부 하이라이트
     InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
-            0, 0, iWidth - 1, iHeight - 1, WINDOW_COLOR_FRAME, FALSE );
-
+            0, 0, iWidth - 1, iHeight - 1, pstTheme->stPanelBorder, FALSE );
     InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
-            1, 1, iWidth - 2, iHeight - 2, WINDOW_COLOR_FRAME, FALSE );
+            1, 1, iWidth - 2, iHeight - 2, RGB( 34, 50, 78 ), FALSE );
 
-    // 동기화 처리
     Unlock( &( pstWindow->stLock ) );
-
     return TRUE;
 }
 
@@ -2656,242 +2634,133 @@ BOOL DrawWindowBackground( QWORD qwWindowID )
 /**
  *  윈도우 화면 버퍼에 윈도우 제목 표시줄 그리기
  */
+static void DrawTitlePillButton( const RECT* pstArea, COLOR* pBuf, const RECT* pBtn, COLOR bg, COLOR border )
+{
+    // 둥근 모서리 효과를 낸 플랫 캡션 버튼
+    InternalDrawRect( pstArea, pBuf, pBtn->iX1 + 1, pBtn->iY1, pBtn->iX2 - 1, pBtn->iY2, bg, TRUE );
+    InternalDrawRect( pstArea, pBuf, pBtn->iX1, pBtn->iY1 + 1, pBtn->iX2, pBtn->iY2 - 1, bg, TRUE );
+    InternalDrawLine( pstArea, pBuf, pBtn->iX1 + 1, pBtn->iY1, pBtn->iX2 - 1, pBtn->iY1, border );
+    InternalDrawLine( pstArea, pBuf, pBtn->iX1 + 1, pBtn->iY2, pBtn->iX2 - 1, pBtn->iY2, border );
+    InternalDrawLine( pstArea, pBuf, pBtn->iX1, pBtn->iY1 + 1, pBtn->iX1, pBtn->iY2 - 1, border );
+    InternalDrawLine( pstArea, pBuf, pBtn->iX2, pBtn->iY1 + 1, pBtn->iX2, pBtn->iY2 - 1, border );
+}
+
 BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle )
 {
     WINDOW* pstWindow;
     int iWidth;
     int iHeight;
-    int iX;
-    int iY;
     RECT stArea;
     RECT stButtonArea;
-    COLOR stTitleBarColor;
+    COLOR stTitleTop, stTitleBot;
 
-    // 윈도우 검색과 동기화 처리
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
-    {
         return FALSE;
-    }
-    
-    // 윈도우의 너비와 높이를 계산
+
     iWidth = GetRectangleWidth( &( pstWindow->stArea ) );
     iHeight = GetRectangleHeight( &( pstWindow->stArea ) );
-    // 클리핑 영역 설정
     SetRectangleData( 0, 0, iWidth - 1, iHeight - 1, &stArea );
 
-    //--------------------------------------------------------------------------
-    // 제목 표시줄 그리기 (글로벌 UI 테마 적용)
-    //--------------------------------------------------------------------------
     const GUI_THEME_PALETTE* pstTheme = GetGUIThemePalette( GetGUITheme() );
     if( bSelectedTitle == TRUE )
     {
-        stTitleBarColor = pstTheme->stTitleActive;
+        stTitleTop = BlendPixelsFast( pstTheme->stTitleActive, RGB( 255, 255, 255 ), 28 );
+        stTitleBot = BlendPixelsFast( pstTheme->stTitleActive, RGB( 6, 12, 24 ), 44 );
     }
     else
     {
-        stTitleBarColor = pstTheme->stTitleInactive;
+        stTitleTop = BlendPixelsFast( pstTheme->stTitleInactive, RGB( 255, 255, 255 ), 12 );
+        stTitleBot = BlendPixelsFast( pstTheme->stTitleInactive, RGB( 8, 12, 20 ), 36 );
     }
-    InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
-            0, 3, iWidth - 1, WINDOW_TITLEBAR_HEIGHT - 1, stTitleBarColor, TRUE );
 
-    // 윈도우 제목을 표시
+    // 부드러운 세로 그라데이션 타이틀바 (높이 28px)
+    int ySpan = WINDOW_TITLEBAR_HEIGHT - 4;
+    for( int y = 1 ; y < WINDOW_TITLEBAR_HEIGHT - 2 ; y++ )
+    {
+        DWORD w = ( ySpan > 1 ) ? ( DWORD )( ( ( y - 1 ) * 255 ) / ySpan ) : 0;
+        COLOR rowCol = BlendPixelsFast( stTitleTop, stTitleBot, w );
+        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, 1, y, iWidth - 2, y, rowCol );
+    }
+
+    // 상단 미세 스페큘러 하이라이트 라인 & 하단 액센트 라인
+    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
+            1, 1, iWidth - 2, 1,
+            bSelectedTitle ? BlendPixelsFast( pstTheme->stTitleUnderline, RGB( 255, 255, 255 ), 96 ) : RGB( 96, 108, 128 ) );
+    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
+            1, WINDOW_TITLEBAR_HEIGHT - 2, iWidth - 2, WINDOW_TITLEBAR_HEIGHT - 2,
+            bSelectedTitle ? pstTheme->stTitleUnderline : pstTheme->stPanelBorder );
+    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
+            1, WINDOW_TITLEBAR_HEIGHT - 1, iWidth - 2, WINDOW_TITLEBAR_HEIGHT - 1,
+            bSelectedTitle ? pstTheme->stTitleUnderline : pstTheme->stPanelBorder );
+
+    // 좌측 상태 액센트 점 + 투명 AA 타이틀 텍스트 (그라데이션 위 깔끔한 출력)
+    COLOR dotCol = bSelectedTitle ? pstTheme->stDesktopAccent : RGB( 130, 145, 168 );
+    InternalDrawRect( &stArea, pstWindow->pstWindowBuffer, 9, 10, 12, 17, dotCol, TRUE );
+    int iTextY = ( WINDOW_TITLEBAR_HEIGHT - FONT_ENGLISHHEIGHT ) / 2;
     InternalDrawText( &stArea, pstWindow->pstWindowBuffer,
-            6, 3, pstTheme->stTitleText, stTitleBarColor, pcTitle, 
+            18, iTextY, pstTheme->stTitleText, COLOR_TRANSPARENT, pcTitle,
             kStrLen( pcTitle ) );
 
-    // 제목 표시줄을 입체로 보이게 위쪽의 선을 그림, 2 픽셀 두께
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            1, 1, iWidth - 1, 1, WINDOW_COLOR_TITLEBARBRIGHT1 );
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            1, 2, iWidth - 1, 2, WINDOW_COLOR_TITLEBARBRIGHT2 );
+    COLOR glyphCol = RGB( 246, 250, 255 );
+    COLOR btnBg    = bSelectedTitle ? BlendPixelsFast( stTitleBot, RGB( 255, 255, 255 ), 28 ) : RGB( 74, 84, 104 );
+    COLOR btnBdr   = bSelectedTitle ? pstTheme->stPanelBorder : RGB( 98, 108, 128 );
 
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            1, 2, 1, WINDOW_TITLEBAR_HEIGHT - 1, WINDOW_COLOR_TITLEBARBRIGHT1 );
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            2, 2, 2, WINDOW_TITLEBAR_HEIGHT - 1, WINDOW_COLOR_TITLEBARBRIGHT2 );
+    // 1) 닫기 버튼 (모던 코랄 레드)
+    GetTitleButtonRect( iWidth, 1, &stButtonArea );
+    COLOR closeBg  = bSelectedTitle ? RGB( 214, 60, 74 ) : RGB( 128, 64, 72 );
+    COLOR closeBdr = bSelectedTitle ? RGB( 248, 113, 128 ) : RGB( 148, 86, 94 );
+    DrawTitlePillButton( &stArea, pstWindow->pstWindowBuffer, &stButtonArea, closeBg, closeBdr );
+    int cx = ( stButtonArea.iX1 + stButtonArea.iX2 ) / 2;
+    int cy = ( stButtonArea.iY1 + stButtonArea.iY2 ) / 2;
+    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, cx - 4, cy - 4, cx + 4, cy + 4, glyphCol );
+    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, cx - 3, cy - 4, cx + 4, cy + 3, glyphCol );
+    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, cx - 4, cy + 4, cx + 4, cy - 4, glyphCol );
+    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, cx - 3, cy + 4, cx + 4, cy - 3, glyphCol );
 
-    // 제목 표시줄의 아래쪽에 선을 그림
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            2, WINDOW_TITLEBAR_HEIGHT - 2, iWidth - 2, WINDOW_TITLEBAR_HEIGHT - 2,
-            pstTheme->stTitleUnderline );
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            2, WINDOW_TITLEBAR_HEIGHT - 1, iWidth - 2, WINDOW_TITLEBAR_HEIGHT - 1,
-            pstTheme->stTitleUnderline );
+    // 2) 크기 변경 / 3) 최대화 버튼 (RESIZABLE 윈도우 전용)
+    DWORD dwFlags = pstWindow->dwFlags;
+    if( dwFlags & WINDOW_FLAGS_RESIZABLE )
+    {
+        GetTitleButtonRect( iWidth, 2, &stButtonArea );
+        DrawTitlePillButton( &stArea, pstWindow->pstWindowBuffer, &stButtonArea, btnBg, btnBdr );
+        cx = ( stButtonArea.iX1 + stButtonArea.iX2 ) / 2;
+        cy = ( stButtonArea.iY1 + stButtonArea.iY2 ) / 2;
+        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, cx - 4, cy + 4, cx + 4, cy - 4, glyphCol );
+        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, cx + 1, cy - 4, cx + 4, cy - 4, glyphCol );
+        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, cx + 4, cy - 4, cx + 4, cy - 1, glyphCol );
+        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, cx - 4, cy + 1, cx - 4, cy + 4, glyphCol );
+        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, cx - 4, cy + 4, cx - 1, cy + 4, glyphCol );
 
-    // 동기화 처리
+        if( iWidth >= 130 )
+        {
+            GetTitleButtonRect( iWidth, 3, &stButtonArea );
+            DrawTitlePillButton( &stArea, pstWindow->pstWindowBuffer, &stButtonArea, btnBg, btnBdr );
+            cx = ( stButtonArea.iX1 + stButtonArea.iX2 ) / 2;
+            cy = ( stButtonArea.iY1 + stButtonArea.iY2 ) / 2;
+            InternalDrawRect( &stArea, pstWindow->pstWindowBuffer, cx - 4, cy - 4, cx + 4, cy + 4, glyphCol, FALSE );
+            InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, cx - 4, cy - 3, cx + 4, cy - 3, glyphCol );
+        }
+    }
+
+    // 4) 최소화 버튼 (모든 제목 표시줄 윈도우)
+    int iSlot = ( dwFlags & WINDOW_FLAGS_RESIZABLE ) ? 4 : 2;
+    if( iWidth >= iSlot * 24 + 40 )
+    {
+        GetTitleButtonRect( iWidth, iSlot, &stButtonArea );
+        DrawTitlePillButton( &stArea, pstWindow->pstWindowBuffer, &stButtonArea, btnBg, btnBdr );
+        cx = ( stButtonArea.iX1 + stButtonArea.iX2 ) / 2;
+        cy = ( stButtonArea.iY1 + stButtonArea.iY2 ) / 2;
+        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, cx - 4, cy + 3, cx + 4, cy + 3, glyphCol );
+        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, cx - 4, cy + 4, cx + 4, cy + 4, glyphCol );
+    }
+
     Unlock( &( pstWindow->stLock ) );
-
-    //--------------------------------------------------------------------------
-    // 닫기 버튼 그리기
-    //--------------------------------------------------------------------------
-    // 닫기 버튼을 그림, 오른쪽 위에 표시
-    stButtonArea.iX1 = iWidth - WINDOW_XBUTTON_SIZE - 1;
-    stButtonArea.iY1 = 1;
-    stButtonArea.iX2 = iWidth - 2;
-    stButtonArea.iY2 = WINDOW_XBUTTON_SIZE - 1;
-    DrawButton( qwWindowID, &stButtonArea, WINDOW_COLOR_BACKGROUND, "", 
-            WINDOW_COLOR_BACKGROUND );
-
-    // 윈도우 검색과 동기화 처리
-    pstWindow = GetWindowWithWindowLock( qwWindowID );
-    if( pstWindow == NULL )
-    {
-        return FALSE;
-    }
-    
-    // 닫기 버튼 내부에 대각선 X를 3 픽셀로 그림
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            iWidth - 2 - 18 + 4, 1 + 4, iWidth - 2 - 4,
-            WINDOW_TITLEBAR_HEIGHT - 6, WINDOW_COLOR_XBUTTONLINECOLOR );
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            iWidth - 2 - 18 + 5, 1 + 4, iWidth - 2 - 4,
-            WINDOW_TITLEBAR_HEIGHT - 7, WINDOW_COLOR_XBUTTONLINECOLOR );
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            iWidth - 2 - 18 + 4, 1 + 5, iWidth - 2 - 5,
-            WINDOW_TITLEBAR_HEIGHT - 6, WINDOW_COLOR_XBUTTONLINECOLOR );
-
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            iWidth - 2 - 18 + 4, 19 - 4, iWidth - 2 - 4, 1 + 4,
-            WINDOW_COLOR_XBUTTONLINECOLOR );
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            iWidth - 2 - 18 + 5, 19 - 4, iWidth - 2 - 4, 1 + 5,
-            WINDOW_COLOR_XBUTTONLINECOLOR );
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            iWidth - 2 - 18 + 4, 19 - 5, iWidth - 2 - 5, 1 + 4,
-            WINDOW_COLOR_XBUTTONLINECOLOR );
-
-    // 동기화 처리
-    Unlock( &( pstWindow->stLock ) );
-
-    //--------------------------------------------------------------------------
-    // 윈도우 크기 변경 버튼 그리기
-    //--------------------------------------------------------------------------
-    if( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE )
-    {
-        // 크기 변경 버튼을 그림, 오른쪽 위에 있는 닫기 버튼 옆에 그림
-        stButtonArea.iX1 = iWidth - ( WINDOW_XBUTTON_SIZE * 2 ) - 2;
-        stButtonArea.iY1 = 1;
-        stButtonArea.iX2 = iWidth - WINDOW_XBUTTON_SIZE - 2;
-        stButtonArea.iY2 = WINDOW_XBUTTON_SIZE - 1;
-        DrawButton( qwWindowID, &stButtonArea, WINDOW_COLOR_BACKGROUND, "", 
-                WINDOW_COLOR_BACKGROUND );
-    
-        // 윈도우 검색과 동기화 처리
-        pstWindow = GetWindowWithWindowLock( qwWindowID );
-        if( pstWindow == NULL )
-        {
-            return FALSE;
-        }
-        
-        // 크기 변경 버튼 내부에 대각선 화살표를 3픽셀로 표시
-        // 가운데 선 표시
-        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                stButtonArea.iX1 + 4, stButtonArea.iY2 - 4, stButtonArea.iX2 - 5, 
-                stButtonArea.iY1 + 3, WINDOW_COLOR_XBUTTONLINECOLOR );
-        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                stButtonArea.iX1 + 4, stButtonArea.iY2 - 3, stButtonArea.iX2 - 4, 
-                stButtonArea.iY1 + 3, WINDOW_COLOR_XBUTTONLINECOLOR );
-        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                stButtonArea.iX1 + 5, stButtonArea.iY2 - 3, stButtonArea.iX2 - 4, 
-                stButtonArea.iY1 + 4, WINDOW_COLOR_XBUTTONLINECOLOR );
-    
-        // 오른쪽 위의 화살표
-        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                stButtonArea.iX1 + 9, stButtonArea.iY1 + 3, stButtonArea.iX2 - 4, 
-                stButtonArea.iY1 + 3, WINDOW_COLOR_XBUTTONLINECOLOR );
-        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                stButtonArea.iX1 + 9, stButtonArea.iY1 + 4, stButtonArea.iX2 - 4, 
-                stButtonArea.iY1 + 4, WINDOW_COLOR_XBUTTONLINECOLOR );
-        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                stButtonArea.iX2 - 4, stButtonArea.iY1 + 5, stButtonArea.iX2 - 4, 
-                stButtonArea.iY1 + 9, WINDOW_COLOR_XBUTTONLINECOLOR );
-        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                stButtonArea.iX2 - 5, stButtonArea.iY1 + 5, stButtonArea.iX2 - 5, 
-                stButtonArea.iY1 + 9, WINDOW_COLOR_XBUTTONLINECOLOR );
-    
-        // 왼쪽 아래의 화살표
-        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                stButtonArea.iX1 + 4, stButtonArea.iY1 + 8, stButtonArea.iX1 + 4, 
-                stButtonArea.iY2 - 3, WINDOW_COLOR_XBUTTONLINECOLOR );
-        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                stButtonArea.iX1 + 5, stButtonArea.iY1 + 8, stButtonArea.iX1 + 5, 
-                stButtonArea.iY2 - 3, WINDOW_COLOR_XBUTTONLINECOLOR );
-        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                stButtonArea.iX1 + 6, stButtonArea.iY2 - 4, stButtonArea.iX1 + 10, 
-                stButtonArea.iY2 - 4, WINDOW_COLOR_XBUTTONLINECOLOR );
-        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                stButtonArea.iX1 + 6, stButtonArea.iY2 - 3, stButtonArea.iX1 + 10, 
-                stButtonArea.iY2 - 3, WINDOW_COLOR_XBUTTONLINECOLOR );
-        
-        // 동기화 처리
-        Unlock( &( pstWindow->stLock ) );
-    }
-
-    //--------------------------------------------------------------------------
-    // 최대화 버튼(□) 그리기 (RESIZABLE 윈도우 전용)
-    //--------------------------------------------------------------------------
-    pstWindow = GetWindow( qwWindowID );
-    if( pstWindow != NULL && ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) && iWidth >= 110 )
-    {
-        stButtonArea.iX1 = iWidth - ( WINDOW_XBUTTON_SIZE * 3 ) - 3;
-        stButtonArea.iY1 = 1;
-        stButtonArea.iX2 = iWidth - ( WINDOW_XBUTTON_SIZE * 2 ) - 3;
-        stButtonArea.iY2 = WINDOW_XBUTTON_SIZE - 1;
-        DrawButton( qwWindowID, &stButtonArea, WINDOW_COLOR_BACKGROUND, "",
-                WINDOW_COLOR_BACKGROUND );
-
-        pstWindow = GetWindowWithWindowLock( qwWindowID );
-        if( pstWindow != NULL )
-        {
-            InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
-                    stButtonArea.iX1 + 4, stButtonArea.iY1 + 4,
-                    stButtonArea.iX2 - 4, stButtonArea.iY2 - 4,
-                    WINDOW_COLOR_XBUTTONLINECOLOR, FALSE );
-            InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                    stButtonArea.iX1 + 4, stButtonArea.iY1 + 5,
-                    stButtonArea.iX2 - 4, stButtonArea.iY1 + 5,
-                    WINDOW_COLOR_XBUTTONLINECOLOR );
-            Unlock( &( pstWindow->stLock ) );
-        }
-    }
-
-    //--------------------------------------------------------------------------
-    // 최소화 버튼(_) 그리기 (모든 제목 표시줄 윈도우)
-    //--------------------------------------------------------------------------
-    pstWindow = GetWindow( qwWindowID );
-    if( pstWindow != NULL )
-    {
-        int iSlot = ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) ? 4 : 2;
-        if( iWidth >= iSlot * WINDOW_XBUTTON_SIZE + 28 )
-        {
-            stButtonArea.iX1 = iWidth - ( WINDOW_XBUTTON_SIZE * iSlot ) - iSlot;
-            stButtonArea.iY1 = 1;
-            stButtonArea.iX2 = iWidth - ( WINDOW_XBUTTON_SIZE * ( iSlot - 1 ) ) - iSlot;
-            stButtonArea.iY2 = WINDOW_XBUTTON_SIZE - 1;
-            DrawButton( qwWindowID, &stButtonArea, WINDOW_COLOR_BACKGROUND, "",
-                    WINDOW_COLOR_BACKGROUND );
-
-            pstWindow = GetWindowWithWindowLock( qwWindowID );
-            if( pstWindow != NULL )
-            {
-                InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                        stButtonArea.iX1 + 4, stButtonArea.iY2 - 5,
-                        stButtonArea.iX2 - 4, stButtonArea.iY2 - 5,
-                        WINDOW_COLOR_XBUTTONLINECOLOR );
-                InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-                        stButtonArea.iX1 + 4, stButtonArea.iY2 - 4,
-                        stButtonArea.iX2 - 4, stButtonArea.iY2 - 4,
-                        WINDOW_COLOR_XBUTTONLINECOLOR );
-                Unlock( &( pstWindow->stLock ) );
-            }
-        }
-    }
     return TRUE;
 }
 
 /**
- *  윈도우 내부에 버튼 그리기
+ *  윈도우 내부에 버튼 그리기 (모던 플랫 스타일)
  */
 BOOL DrawButton( QWORD qwWindowID, RECT* pstButtonArea, COLOR stBackgroundColor,
         const char* pcText, COLOR stTextColor )
@@ -2907,68 +2776,44 @@ BOOL DrawButton( QWORD qwWindowID, RECT* pstButtonArea, COLOR stBackgroundColor,
     int iTextX;
     int iTextY;
 
-    // 윈도우 검색과 동기화 처리
     pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL )
-    {
         return FALSE;
-    }
-    
-    // 윈도우의 너비와 높이를 계산
+
     iWindowWidth = GetRectangleWidth( &( pstWindow->stArea ) );
     iWindowHeight = GetRectangleHeight( &( pstWindow->stArea ) );
-    // 클리핑 영역 설정
     SetRectangleData( 0, 0, iWindowWidth - 1, iWindowHeight - 1, &stArea );
 
-    // 버튼의 배경색을 표시
+    // 채우기 + 모던 1px 테두리 + 상단 미세 하이라이트
     InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
             pstButtonArea->iX1, pstButtonArea->iY1, pstButtonArea->iX2,
             pstButtonArea->iY2, stBackgroundColor, TRUE );
 
-    // 버튼과 텍스트의 너비와 높이를 계산
+    COLOR bdrCol = BlendPixelsFast( stBackgroundColor, RGB( 100, 140, 198 ), 120 );
+    COLOR hiCol  = BlendPixelsFast( stBackgroundColor, RGB( 255, 255, 255 ), 56 );
+    InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
+            pstButtonArea->iX1, pstButtonArea->iY1, pstButtonArea->iX2,
+            pstButtonArea->iY2, bdrCol, FALSE );
+    if( ( pstButtonArea->iX2 - pstButtonArea->iX1 ) > 4 && ( pstButtonArea->iY2 - pstButtonArea->iY1 ) > 4 )
+    {
+        InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
+                pstButtonArea->iX1 + 1, pstButtonArea->iY1 + 1, pstButtonArea->iX2 - 1,
+                pstButtonArea->iY1 + 1, hiCol );
+    }
+
     iButtonWidth = GetRectangleWidth( pstButtonArea );
     iButtonHeight = GetRectangleHeight( pstButtonArea );
     iTextLength = kStrLen( pcText );
     iTextWidth = iTextLength * FONT_ENGLISHWIDTH;
-    
-    // 텍스트가 버튼의 가운데에 위치하도록 출력함
     iTextX = ( pstButtonArea->iX1 + iButtonWidth / 2 ) - iTextWidth / 2;
     iTextY = ( pstButtonArea->iY1 + iButtonHeight / 2 ) - FONT_ENGLISHHEIGHT / 2;
-    InternalDrawText( &stArea, pstWindow->pstWindowBuffer, iTextX, iTextY, 
-            stTextColor, stBackgroundColor, pcText, iTextLength );      
-    
-    // 버튼을 입체로 보이게 테두리를 그림, 2 픽셀 두께로 그림
-    // 버튼의 왼쪽과 위는 밝게 표시
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            pstButtonArea->iX1, pstButtonArea->iY1, pstButtonArea->iX2,
-            pstButtonArea->iY1, WINDOW_COLOR_BUTTONBRIGHT );
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            pstButtonArea->iX1, pstButtonArea->iY1 + 1, pstButtonArea->iX2 - 1,
-            pstButtonArea->iY1 + 1, WINDOW_COLOR_BUTTONBRIGHT );
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            pstButtonArea->iX1, pstButtonArea->iY1, pstButtonArea->iX1,
-            pstButtonArea->iY2, WINDOW_COLOR_BUTTONBRIGHT );
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            pstButtonArea->iX1 + 1, pstButtonArea->iY1, pstButtonArea->iX1 + 1,
-            pstButtonArea->iY2 - 1, WINDOW_COLOR_BUTTONBRIGHT );
+    if( iTextLength > 0 )
+    {
+        InternalDrawText( &stArea, pstWindow->pstWindowBuffer, iTextX, iTextY,
+                stTextColor, COLOR_TRANSPARENT, pcText, iTextLength );
+    }
 
-    // 버튼의 오른쪽과 아래는 어둡게 표시
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            pstButtonArea->iX1 + 1, pstButtonArea->iY2, pstButtonArea->iX2,
-            pstButtonArea->iY2, WINDOW_COLOR_BUTTONDARK );
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            pstButtonArea->iX1 + 2, pstButtonArea->iY2 - 1, pstButtonArea->iX2,
-            pstButtonArea->iY2 - 1, WINDOW_COLOR_BUTTONDARK );
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            pstButtonArea->iX2, pstButtonArea->iY1 + 1, pstButtonArea->iX2,
-            pstButtonArea->iY2, WINDOW_COLOR_BUTTONDARK );
-    InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
-            pstButtonArea->iX2 - 1, pstButtonArea->iY1 + 2, pstButtonArea->iX2 -1,
-            pstButtonArea->iY2, WINDOW_COLOR_BUTTONDARK );
-    
-    // 동기화 처리
     Unlock( &( pstWindow->stLock ) );
-
     return TRUE;
 }
 

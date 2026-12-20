@@ -22,6 +22,7 @@
 #define RESET_TT                9
 #define GET_TT_STATE           10
 #define STOP_TT                11
+#define SET_HUB_DEPTH          12
 
 
 // Table 11-17. Hub Class Feature Selectors
@@ -43,6 +44,7 @@
 #define C_PORT_RESET           20
 #define PORT_TEST              21
 #define PORT_INDICATOR         22
+#define C_PORT_BH_PORT_RESET   29
 
 
 typedef struct // cf. 11.23.2.1 Hub Descriptor, Table 11-13

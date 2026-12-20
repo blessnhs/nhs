@@ -1,0 +1,11 @@
+# Google OAuth 2.0 Device Flow Configuration for JG Mini Web Browser
+#
+# How to get a free Client ID (takes ~2 minutes):
+#   1. Open https://console.cloud.google.com/ -> Create Project
+#   2. Enable "YouTube Data API v3"
+#   3. APIs & Services -> Credentials -> Create Credentials -> OAuth client ID
+#   4. Application type: "TVs and Limited Input devices"
+#   5. Rename this file to google_oauth.cfg (in WinApps/) and paste values below:
+#
+client_id=YOUR_CLIENT_ID.apps.googleusercontent.com
+client_secret=YOUR_CLIENT_SECRET

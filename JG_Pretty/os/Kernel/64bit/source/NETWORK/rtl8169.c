@@ -9,6 +9,8 @@
 #include "../DebugLog.h"
 #include "../NETPROTOCOL/net.h"
 #include "../NETPROTOCOL/eth.h"
+#include "../NETPROTOCOL/if.h"
+#include "../NETPROTOCOL/dhcp.h"
 
 // ============================================================================
 // Realtek PCIe GbE Family Controller Driver
@@ -346,6 +348,19 @@ static void rtl_irq_handler(pciDev_t* pciDev)
     }
 }
 
+static volatile BOOL gs_rtlDhcpInFlight = FALSE;
+
+static void rtl_auto_dhcp_task(void)
+{
+    netif_t* netif = netif_findbyname("eth0");
+    if (netif && netif->cfg != IF_CFG_TYPE_DHCP && rtl8169_isLinkUp())
+    {
+        dhcp_config_if(netif);
+    }
+    gs_rtlDhcpInFlight = FALSE;
+    ExitTask();
+}
+
 static void rtl_rx_poll_task(void)
 {
     BOOL prevLink = rtl8169_isLinkUp();
@@ -362,6 +377,16 @@ static void rtl_rx_poll_task(void)
                 prevLink = curLink;
                 rtl_update_info_string();
                 DebugLog_Write("NET", "RTL_LINK_CHG %s", gs_rtlInfo);
+                if (curLink && !gs_rtlDhcpInFlight)
+                {
+                    netif_t* netif = netif_findbyname("eth0");
+                    if (netif && netif->cfg != IF_CFG_TYPE_DHCP)
+                    {
+                        gs_rtlDhcpInFlight = TRUE;
+                        CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM, 0, 0,
+                                   (QWORD)rtl_auto_dhcp_task, TASK_LOADBALANCINGID);
+                    }
+                }
             }
         }
         Sleep(1);
@@ -578,13 +603,14 @@ BOOL rtl8169_installDevice(pciDev_t* pciDev)
         }
     }
 
-    // Wait briefly (up to 2.5s) for PHY Link Up so boot-time DHCP succeeds immediately
+    // Non-blocking boot: check link briefly (up to 60ms); if cable is unplugged or still negotiating,
+    // rtl_rx_poll_task will detect link-up asynchronously in the background and run DHCP automatically!
     QWORD linkWaitStart = GetTickCount();
     while (!(rtl_rd8(RTL_REG_PHYSTATUS) & RTL_PHYST_LINK))
     {
-        if (GetTickCount() - linkWaitStart >= 2500ULL)
+        if (GetTickCount() - linkWaitStart >= 60ULL)
             break;
-        Sleep(20);
+        Sleep(10);
     }
 
     // 8. Register with JG OS network stack (eth0)

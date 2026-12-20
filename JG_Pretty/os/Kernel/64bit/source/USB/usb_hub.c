@@ -22,6 +22,28 @@ static MUTEX mutex = {
 //static void usb_showHubPortStatus(usb_device_t* device);
 
 
+static uint8_t usb_getHubDepth(usb_device_t* device)
+{
+    uint8_t depth = 0;
+    hc_port_t* p = (device && device->port) ? (hc_port_t*)device->port->data : 0;
+    while (p && p->parentHub != 0 && depth < 5)
+    {
+        depth++;
+        p = (p->parentHub->port) ? (hc_port_t*)p->parentHub->port->data : 0;
+    }
+    return depth;
+}
+
+static bool usb_tryGetHubDescriptor(usb_device_t* device, usb_hubDescriptor_t* hd, uint8_t descType, uint16_t len)
+{
+    MemSet(hd, 0, sizeof(usb_hubDescriptor_t));
+    bool ok = usb_controlIn(device, hd, GET_HUB, GET_DESCRIPTOR, descType, 0, 0, len);
+    DebugLog_Write("HUB", "GET_DESC vid=0x%X pid=0x%X spec=0x%X spd=%u dt=0x%X len=%u ok=%u -> bLen=%u bType=%u ports=%u pwr=%u",
+                   device->vendor, device->product, device->usbSpec, (unsigned)device->speed,
+                   descType, len, ok ? 1U : 0U, hd->length, hd->descriptorType, hd->numberPorts, hd->pwrOn2PwrGood);
+    return (ok && hd->length >= 7 && hd->numberPorts > 0);
+}
+
 static bool usb_getHubDescriptor(usb_device_t* device)
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
@@ -29,12 +51,39 @@ static bool usb_getHubDescriptor(usb_device_t* device)
   #endif
 
     usb_hubDescriptor_t* hd = &(((usb_hub_t*)device->hub)->hubDesc);
+    bool isSS = (device->speed == USB_SUPERSPEED || device->usbSpec >= 0x0300);
 
-    bool success = usb_controlIn(device, hd, GET_HUB, GET_DESCRIPTOR, 0x29, 0, 0, 9);
+    if (isSS)
+    {
+        uint8_t depth = usb_getHubDepth(device);
+        usb_controlSet(device, SET_HUB, SET_HUB_DEPTH, 0, depth, 0);
+    }
+
+    uint8_t descType = isSS ? 0x2A : 0x29;
+    bool success = false;
+    if (!isSS)
+        success = usb_tryGetHubDescriptor(device, hd, 0x29, 7);
+    if (!success)
+        success = usb_tryGetHubDescriptor(device, hd, descType, 9);
+    if (!success && isSS)
+        success = usb_tryGetHubDescriptor(device, hd, 0x29, 9);
+    if (!success)
+        success = usb_tryGetHubDescriptor(device, hd, 0x29, 7);
+    if (!success)
+        success = usb_tryGetHubDescriptor(device, hd, 0x29, 15);
+    if (!success && hd->numberPorts == 0)
+    {
+        // Safe fallback: if hub descriptor transfer returned 0 ports, probe up to 4 ports
+        hd->numberPorts = 4;
+        hd->pwrOn2PwrGood = 50;
+        success = true;
+        DebugLog_Write("HUB", "FALLBACK_4PORTS vid=0x%X pid=0x%X", device->vendor, device->product);
+    }
 
     if (success)
     {
-        Printf("\nNumber of Ports:  %u\n", hd->numberPorts);
+        if (hd->numberPorts > 16) hd->numberPorts = 16;
+        Printf("\nNumber of Ports:  %u (SS=%u)\n", hd->numberPorts, isSS ? 1 : 0);
     }
     else
     {
@@ -42,6 +91,36 @@ static bool usb_getHubDescriptor(usb_device_t* device)
     }
 
     return success;
+}
+
+static usb_speed_t usb_hubDetectPortSpeed(usb_device_t* hubDev, const portStatusAndChange_t* st)
+{
+    if (hubDev && (hubDev->speed == USB_SUPERSPEED || hubDev->usbSpec >= 0x0300))
+        return USB_SUPERSPEED;
+    if (st->lowSpeedDevAttached)
+        return USB_LOWSPEED;
+    if (st->hiSpeedDevAttached)
+        return USB_HIGHSPEED;
+    return USB_FULLSPEED;
+}
+
+static bool usb_hubWaitPortReset(usb_device_t* device, uint8_t port, portStatusAndChange_t* outStatus)
+{
+    usb_setPortFeature(device, PORT_RESET, 0, port);
+    for (int t = 0; t < 30; t++)
+    {
+        Sleep(10);
+        if (usb_getPortStatus(device, port, outStatus))
+        {
+            if (!outStatus->reset && (!outStatus->currentConnectStatus || outStatus->portEnabledDisabled))
+                break;
+        }
+    }
+    usb_clearPortFeature(device, C_PORT_RESET, port);
+    if (device->speed == USB_SUPERSPEED || device->usbSpec >= 0x0300)
+        usb_clearPortFeature(device, C_PORT_BH_PORT_RESET, port);
+    usb_clearPortFeature(device, C_PORT_CONNECTION, port);
+    return usb_getPortStatus(device, port, outStatus) && outStatus->currentConnectStatus && outStatus->portEnabledDisabled;
 }
 
 void usb_setupHub(usb_device_t* device)
@@ -54,9 +133,9 @@ void usb_setupHub(usb_device_t* device)
 
     // init usb_hub_t
     usb_hub_t* hub = AllocateMemory(sizeof(usb_hub_t));
+    MemSet(hub, 0, sizeof(usb_hub_t));
     device->hub = hub;
     hub->device = device;
-    MemSet(hub->portNumber, 0, 16 * sizeof(*hub->portNumber));
 
     // Get interrupt endpoint
     hub->endpointInterrupt = 0;
@@ -79,43 +158,55 @@ void usb_setupHub(usb_device_t* device)
     }
     Printf("\nThe hub owns %u downstream ports.",  hub->hubDesc.numberPorts);
 
+    if (device->port && device->port->type == &USB_XHCI)
+        xhci_configureHubSlot(device, hub->hubDesc.numberPorts, (uint8_t)hub->hubDesc.ttThinkTime, (device->usbProtocol == 2) ? 1 : 0);
+
     usb_getHubStatus(device);
     uint8_t j=1;
     // Power on all downstream ports first, then wait once for power-good
     for (j=1; j<=hub->hubDesc.numberPorts; j++)
     {
-        uint8_t num = hc_addPort(device);
+        uint8_t num = hc_addHubPort(device, j);
         hub->portNumber[j-1] = num;
         usb_setPortFeature(device, PORT_POWER, 0, j);
     }
-    Sleep(50);
+    uint32_t pwrWait = (uint32_t)hub->hubDesc.pwrOn2PwrGood * 2U;
+    if (pwrWait < 50U) pwrWait = 50U;
+    if (pwrWait > 250U) pwrWait = 250U;
+    Sleep(pwrWait);
 
     for (j=1; j<=hub->hubDesc.numberPorts; j++)
     {
         portStatusAndChange_t portStatusAndChange;
-        if (!usb_getPortStatus(device, j, &portStatusAndChange) || !portStatusAndChange.currentConnectStatus)
+        bool stOk = usb_getPortStatus(device, j, &portStatusAndChange);
+        if (stOk && !portStatusAndChange.portPower)
+        {
+            usb_setPortFeature(device, PORT_POWER, 0, j);
+            Sleep(20);
+            stOk = usb_getPortStatus(device, j, &portStatusAndChange);
+        }
+        DebugLog_Write("HUB", "PORT_STAT p=%u ok=%u conn=%u en=%u pwr=%u ls=%u hs=%u",
+                       j, stOk ? 1U : 0U,
+                       stOk ? portStatusAndChange.currentConnectStatus : 0U,
+                       stOk ? portStatusAndChange.portEnabledDisabled : 0U,
+                       stOk ? portStatusAndChange.portPower : 0U,
+                       stOk ? portStatusAndChange.lowSpeedDevAttached : 0U,
+                       stOk ? portStatusAndChange.hiSpeedDevAttached : 0U);
+        if (!stOk || !portStatusAndChange.currentConnectStatus)
         {
             continue;
         }
 
         uint8_t num = hub->portNumber[j-1];
-        usb_setPortFeature(device, PORT_RESET, 0, j);
-        Sleep(50);
-        usb_clearPortFeature(device, C_PORT_RESET, j);
-
-        if (usb_getPortStatus(device, j, &portStatusAndChange) && portStatusAndChange.currentConnectStatus)
+        if (usb_hubWaitPortReset(device, j, &portStatusAndChange))
         {
-            usb_speed_t devSpeed = USB_FULLSPEED;
-            if (portStatusAndChange.lowSpeedDevAttached)
-                devSpeed = USB_LOWSPEED;
-            else if (portStatusAndChange.hiSpeedDevAttached)
-                devSpeed = USB_HIGHSPEED;
+            usb_speed_t devSpeed = usb_hubDetectPortSpeed(device, &portStatusAndChange);
+            DebugLog_Write("HUB", "PORT_ENUM p=%u num=%u spd=%u", j, num, (unsigned)devSpeed);
 
           #ifdef _USB_HUB_DIAGNOSIS_
             Printf("\nEnumerating now device at port %u as: %u (speed=%u)\n", j, num, devSpeed);
           #endif
-            hc_setupUSBDevice(((hc_port_t*)device->port->data)->hc, num, devSpeed);
-            usb_clearPortFeature(device, C_PORT_CONNECTION, j);
+            hc_setupHubChildDevice(((hc_port_t*)device->port->data)->hc, num, devSpeed, device, j);
             Sleep(20);
         }
     }
@@ -150,8 +241,12 @@ void usb_destroyHub(usb_device_t* device)
     for (j=1; j<=(((usb_hub_t*)device->hub)->hubDesc).numberPorts; j++)
     {
         uint8_t num = ((usb_hub_t*)device->hub)->portNumber[j - 1];
-
-        hc_destroyPort(hc, num);
+        if (num > 0)
+        {
+            if (device->port && device->port->type == &USB_XHCI)
+                xhci_destroyHubChildDevice(hc, num);
+            hc_destroyPort(hc, num);
+        }
     }
 
     FreeMemory(device->hub); // usb_hub_t
@@ -444,50 +539,40 @@ void usb_hubWatchdog(void)
         {
             // check hub ports
             portStatusAndChange_t portStatusAndChange;
-            usb_getPortStatus(device, j, &portStatusAndChange);
+            if (!usb_getPortStatus(device, j, &portStatusAndChange))
+                continue;
 
-            if (portStatusAndChange.connectStatusChange)
+            hc_t* hc = ((hc_port_t*)device->port->data)->hc;
+            uint8_t portNumber = hub->portNumber[j-1];
+            hc_port_t* port = hc_getPort(hc, portNumber);
+            if (!port) continue;
+
+            bool val = portStatusAndChange.currentConnectStatus;
+            if (portStatusAndChange.connectStatusChange || (val && !port->connected) || (!val && port->connected))
             {
-                hc_t* hc = ((hc_port_t*)device->port->data)->hc;
-                hc_port_t* port = hc_getPort(hc, hub->portNumber[j-1]);
-
-                bool val = portStatusAndChange.currentConnectStatus;
-
                 if (val && !port->connected) // attached
                 {
-                    uint8_t portNumber = hub->portNumber[j-1];
-
-                    usb_speed_t speed = USB_HIGHSPEED; // TODO: set correct speed from LS/HS info
-                    port->device = usb_createDevice(&port->port, speed);
-
-                    // handle hub port
-                    usb_setPortFeature(device, PORT_POWER, 0, j);
-
-                    //usb_getPortStatus(device, j, &portStatusAndChange);
-
-                    usb_setPortFeature(device, PORT_RESET, 0, j);
-                    WaitUsingDirectPIT(50);
-
-                    //usb_getPortStatus(device, j, &portStatusAndChange);
-
-                    usb_setupDevice(port->device, portNumber+1);
-                    port->connected = true;
-
-                    WaitUsingDirectPIT(50);
+                    if (usb_hubWaitPortReset(device, j, &portStatusAndChange))
+                    {
+                        usb_speed_t speed = usb_hubDetectPortSpeed(device, &portStatusAndChange);
+                        hc_setupHubChildDevice(hc, portNumber, speed, device, j);
+                    }
                 }
-                else if (!val && port->connected) //detached
+                else if (!val && port->connected) // detached
                 {
                     Printf("\nDevice detached at hub port: %u", j);
-
-                  #ifdef _USB_HUB_DIAGNOSIS_
-                    Printf("\nDevice now to be destroyed: %X", port->device);
-                  #endif
-
                     port->port.insertedDisk = 0;
                     port->connected = false;
-                    usb_destroyDevice(port->device);
+                    if (port->device)
+                    {
+                        usb_destroyDevice(port->device);
+                        port->device = 0;
+                    }
+                    if (port->port.type == &USB_XHCI)
+                        xhci_destroyHubChildDevice(hc, portNumber);
                 }
-                usb_clearPortFeature(device, C_PORT_CONNECTION, j);
+                if (portStatusAndChange.connectStatusChange)
+                    usb_clearPortFeature(device, C_PORT_CONNECTION, j);
             }
         }
     }

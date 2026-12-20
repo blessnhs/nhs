@@ -23,6 +23,7 @@ typedef DWORD               COLOR;
 #define RGB( r, g, b )      ( ( ( ( DWORD )( BYTE )( r ) ) << 16 ) | \
                               ( ( ( DWORD )( BYTE )( g ) ) << 8 )  | \
                               ( ( DWORD )( BYTE )( b ) ) )
+#define COLOR_TRANSPARENT   0xFF000000U
 
 
 ////////////////////////////////////////////////////////////////////////////////

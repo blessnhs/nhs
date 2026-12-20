@@ -169,8 +169,17 @@ static void draw_str(HDC dc, int x, int y, const char* s, int maxC, DWORD col)
 
 static void draw_btn(HDC dc, const RECT* r, const char* lbl, DWORD bg, DWORD fg, DWORD bdr)
 {
-    fill_box(dc, r->left, r->top, r->right, r->bottom, bg);
-    draw_border(dc, r->left, r->top, r->right, r->bottom, bdr);
+    int x1 = r->left, y1 = r->top, x2 = r->right, y2 = r->bottom;
+    fill_box(dc, x1 + 1, y1, x2 - 1, y2, bg);
+    fill_box(dc, x1, y1 + 1, x2, y2 - 1, bg);
+    draw_border(dc, x1, y1, x2, y2, bdr);
+    if (x2 - x1 > 6 && y2 - y1 > 4)
+    {
+        HGDIOBJ pen = CreatePen(0, 1, RGB_W32(104, 146, 206));
+        SelectObject(dc, pen);
+        MoveToEx(dc, x1 + 2, y1 + 1, 0); LineTo(dc, x2 - 2, y1 + 1);
+        DeleteObject(pen);
+    }
     int len = (int)strlen(lbl);
     int tx = r->left + ((r->right - r->left) - len * CHAR_W) / 2;
     int ty = r->top + ((r->bottom - r->top) - CHAR_H) / 2;

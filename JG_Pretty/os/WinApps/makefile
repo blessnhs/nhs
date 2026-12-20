@@ -10,7 +10,7 @@ CFLAGS32 = -target i386-unknown-windows -ffreestanding -fno-stack-protector \
 
 .PHONY: all clean
 
-all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe retro32.exe videoplayer.exe webbrowser.exe devmgr.exe display.exe explorer.exe wifimgr.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
+all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe retro32.exe videoplayer.exe webbrowser.exe devmgr.exe display.exe explorer.exe wifimgr.exe wallpaper.exe taskmgr.exe zipmgr.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -56,7 +56,7 @@ EDGE264_FLAGS = -std=gnu11 -O2 -msse2 -flax-vector-conversions -Wno-override-ini
                 -DVARIANTS='""' -DCFLAGS='""'
 VIDEO_FLAGS = -IVideoCodecs/compat -IVideoCodecs/edge264/compat -DUSE_DEFAULT_STDLIB -DJG_VIDEO_X64 -fno-builtin -ffunction-sections -fdata-sections
 
-$(EDGE264_OBJ): VideoCodecs/edge264/src/edge264.c VideoCodecs/edge264/edge264.h
+$(EDGE264_OBJ): VideoCodecs/edge264/src/edge264.c VideoCodecs/edge264/edge264.h VideoCodecs/edge264/compat/pthread.h
 	$(CLANG) -target x86_64-unknown-windows -ffreestanding -fno-stack-protector -fno-stack-check -mno-stack-arg-probe -mno-red-zone -fno-builtin $(EDGE264_FLAGS) -c -o $@ $<
 
 $(VIDEO_CODEC_OBJECTS): %.obj: %.c
@@ -95,8 +95,24 @@ display.exe: display.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 explorer.exe: explorer.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ explorer.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 
-wifimgr.exe: wifimgr.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
-	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ wifimgr.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+rtw8822b_drv.obj: rtw8822b_drv.c rtw8822b_drv.h rtw8822b_tables.h
+	$(CLANG) $(CFLAGS) -O2 -c -o $@ $<
+
+wifi_wpa2.obj: wifi_wpa2.c wifi_wpa2.h rtw8822b_drv.h
+	$(CLANG) $(CFLAGS) -O2 -c -o $@ $<
+
+wifimgr.exe: wifimgr.obj rtw8822b_drv.obj wifi_wpa2.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+wallpaper.exe: wallpaper.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib winmm.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+taskmgr.exe: taskmgr.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+zipmgr.obj: zipmgr.c img_decode.h
+zipmgr.exe: zipmgr.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 Drivers/%.obj: Drivers/%.c
 	$(CLANG) $(CFLAGS) -c -o $@ $<

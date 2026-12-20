@@ -417,6 +417,56 @@ BOOL VFS_WriteFile(const char* path, const void* buf, QWORD len)
     return ok;
 }
 
+static BOOL vfs_create_new(const char* path, const void* buf, QWORD len, BOOL directory)
+{
+    if (!path) return FALSE;
+    char parent[VFS_MAX_PATH];
+    int split = -1;
+    int length = (int)strlen(path);
+    if (length >= sizeof(parent)) return FALSE;
+    for (int i = 0; i < length; ++i)
+        if (path[i] == '/' || path[i] == '\\') split = i;
+    if (split < 0 || split == length - 1 || length - split - 1 >= VFS_MAX_NAME)
+        return FALSE;
+
+    MemCpy(parent, path, split + 1);
+    parent[split + 1] = '\0';
+    const char* leaf = path + split + 1;
+    VFS_DIRENTRY* entries = (VFS_DIRENTRY*)AllocateMemory(sizeof(*entries) * VFS_MAX_DIR_ENTRIES);
+    if (!entries) return FALSE;
+
+    // Hold the recursive VFS mutex across lookup and write.
+    vfs_lock();
+    int count = VFS_ListDir(parent, entries, VFS_MAX_DIR_ENTRIES);
+    BOOL available = count >= 0 && count < VFS_MAX_DIR_ENTRIES;
+    for (int i = 0; available && i < count; ++i)
+    {
+        const char* a = entries[i].name;
+        const char* b = leaf;
+        while (*a && *b && vfs_toupper(*a) == vfs_toupper(*b)) { ++a; ++b; }
+        if (!*a && !*b) available = FALSE;
+    }
+    BYTE probe;
+    QWORD bytesRead;
+    // Detect aliases that may be absent from the directory listing.
+    if (available && (VFS_IsDirectory(path) || VFS_ReadFile(path, &probe, 0, &bytesRead)))
+        available = FALSE;
+    BOOL ok = available && (directory ? VFS_CreateDir(path) : VFS_WriteFile(path, buf, len));
+    vfs_unlock();
+    FreeMemory(entries);
+    return ok;
+}
+
+BOOL VFS_WriteNewFile(const char* path, const void* buf, QWORD len)
+{
+    return vfs_create_new(path, buf, len, FALSE);
+}
+
+BOOL VFS_CreateNewDir(const char* path)
+{
+    return vfs_create_new(path, NULL, 0, TRUE);
+}
+
 BOOL VFS_DeleteFile(const char* path)
 {
     vfs_lock();
