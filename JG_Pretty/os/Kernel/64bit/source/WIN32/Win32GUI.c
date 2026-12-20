@@ -2869,11 +2869,18 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
                 int rowIdx = topDown ? sy : (bmH - 1 - sy);
                 const DWORD* srcRow = (const DWORD*)(bits + (QWORD)rowIdx * (QWORD)stride);
                 COLOR* dstRow = bm->pixels + (QWORD)(yDest + dy) * (QWORD)bm->w;
-                for (int dx = dxStart; dx < dxEnd; dx++)
+                if (xSrc + dxStart >= 0 && xSrc + dxEnd <= bmW)
                 {
-                    int sx = xSrc + dx;
-                    if ((unsigned)sx < (unsigned)bmW)
-                        dstRow[xDest + dx] = srcRow[sx] & 0x00FFFFFFU;
+                    MemCpy(dstRow + xDest + dxStart, srcRow + xSrc + dxStart, (QWORD)(dxEnd - dxStart) * 4);
+                }
+                else
+                {
+                    for (int dx = dxStart; dx < dxEnd; dx++)
+                    {
+                        int sx = xSrc + dx;
+                        if ((unsigned)sx < (unsigned)bmW)
+                            dstRow[xDest + dx] = srcRow[sx] & 0x00FFFFFFU;
+                    }
                 }
             }
             return srcH;
@@ -2982,9 +2989,11 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
                     int sx0 = (int)(u32 >> 16);
                     DWORD fx = (u32 >> 8) & 0xFFU;
                     u32 += xS32;
-                    DWORD c0 = w32_lerp_swar(srcRow0[sx0] & 0x00FFFFFFU, srcRow0[sx0 + 1] & 0x00FFFFFFU, fx);
-                    DWORD c1 = w32_lerp_swar(srcRow1[sx0] & 0x00FFFFFFU, srcRow1[sx0 + 1] & 0x00FFFFFFU, fx);
-                    dstRow[xDest + dx] = w32_lerp_swar(c0, c1, fy);
+                    DWORD p00 = srcRow0[sx0], p01 = srcRow0[sx0 + 1];
+                    DWORD p10 = srcRow1[sx0], p11 = srcRow1[sx0 + 1];
+                    DWORD c0 = w32_lerp_swar(p00, p01, fx);
+                    DWORD c1 = w32_lerp_swar(p10, p11, fx);
+                    dstRow[xDest + dx] = w32_lerp_swar(c0, c1, fy) & 0x00FFFFFFU;
                 }
                 uPos = (long long)u32 - ((long long)xSrc << 16);
             }

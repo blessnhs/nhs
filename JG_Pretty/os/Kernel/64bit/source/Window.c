@@ -19,6 +19,7 @@
 static WINDOWPOOLMANAGER gs_stWindowPoolManager;
 // 윈도우 매니저 관련 자료구조
 static WINDOWMANAGER gs_stWindowManager;
+static MUTEX gs_stWmQueueLock;
 
 // 논리 해상도 <-> 물리 UEFI GOP 고속 바이리니어 안티앨리어싱 스케일링 LUT (최대 4096x2160)
 #define DISPLAY_LUT_MAX_W   4096
@@ -440,6 +441,108 @@ static void FreeWindow( QWORD qwID )
 /**
  *  GUI 시스템을 초기화
  */
+static inline QWORD wm_rdmsr( DWORD msr )
+{
+    DWORD lo = 0, hi = 0;
+    __asm__ volatile ( "rdmsr" : "=a"( lo ), "=d"( hi ) : "c"( msr ) );
+    return ( ( QWORD ) hi << 32 ) | ( QWORD ) lo;
+}
+
+static inline void wm_wrmsr( DWORD msr, QWORD val )
+{
+    DWORD lo = ( DWORD )( val & 0xFFFFFFFFULL );
+    DWORD hi = ( DWORD )( val >> 32 );
+    __asm__ volatile ( "wrmsr" : : "c"( msr ), "a"( lo ), "d"( hi ) );
+}
+
+/* Enable hardware Write-Combining (MTRR type 0x01) on the UEFI GOP framebuffer
+ * so CPU writes burst over PCIe at ~2 GB/s instead of ~30 MB/s uncached (~90ms -> ~2ms). */
+static void EnableFramebufferWriteCombining( QWORD qwBase, QWORD qwSize )
+{
+    if( qwBase == 0 || ( qwBase & 0xFFFULL ) != 0 || qwSize == 0 )
+        return;
+
+    QWORD cap = wm_rdmsr( 0xFE ); /* IA32_MTRRCAP */
+    int vcnt = ( int )( cap & 0xFFULL );
+    int hasWC = ( int )( ( cap >> 10 ) & 1ULL );
+    if( !hasWC || vcnt <= 0 || vcnt > 32 )
+        return;
+
+    QWORD defType = wm_rdmsr( 0x2FF ); /* IA32_MTRR_DEF_TYPE */
+    if( ( defType & ( 1ULL << 11 ) ) == 0 )
+        return;
+
+    DWORD maxExt = 0, eax = 0, ebx = 0, ecx = 0, edx = 0;
+    __asm__ volatile ( "cpuid" : "=a"( maxExt ), "=b"( ebx ), "=c"( ecx ), "=d"( edx ) : "a"( 0x80000000U ) );
+    int physBits = 36;
+    if( maxExt >= 0x80000008U )
+    {
+        __asm__ volatile ( "cpuid" : "=a"( eax ), "=b"( ebx ), "=c"( ecx ), "=d"( edx ) : "a"( 0x80000008U ) );
+        int pb = ( int )( eax & 0xFFU );
+        if( pb >= 32 && pb <= 52 ) physBits = pb;
+    }
+    QWORD physMask = ( ( physBits >= 52 ) ? 0x000FFFFFFFFFF000ULL : ( ( 1ULL << physBits ) - 1ULL ) ) & ~0xFFFULL;
+
+    /* Round size up to power of two (8MB..256MB), require natural alignment of qwBase */
+    QWORD sz = 8ULL * 1024ULL * 1024ULL;
+    while( sz < qwSize && sz < ( 256ULL * 1024ULL * 1024ULL ) )
+        sz <<= 1;
+    if( ( qwBase & ( sz - 1ULL ) ) != 0 )
+        return;
+
+    int freeIdx = -1;
+    for( int i = 0 ; i < vcnt ; i++ )
+    {
+        QWORD base = wm_rdmsr( 0x200U + ( DWORD )( i * 2 ) );
+        QWORD mask = wm_rdmsr( 0x201U + ( DWORD )( i * 2 ) );
+        if( ( mask & ( 1ULL << 11 ) ) == 0 )
+        {
+            if( freeIdx < 0 ) freeIdx = i;
+        }
+        else if( ( base & physMask ) == ( qwBase & physMask ) )
+        {
+            /* Already mapped by an MTRR entry; skip if already WC or don't conflict */
+            return;
+        }
+    }
+    if( freeIdx < 0 )
+        return;
+
+    BOOL bInt = SetInterruptFlag( FALSE );
+    QWORD cr0 = 0, cr4 = 0, cr3 = 0;
+    __asm__ volatile ( "mov %%cr0, %0" : "=r"( cr0 ) );
+    __asm__ volatile ( "mov %%cr4, %0" : "=r"( cr4 ) );
+    __asm__ volatile ( "mov %%cr3, %0" : "=r"( cr3 ) );
+
+    /* Intel SDM 11.11.8: CD=1, NW=0, wbinvd, clear PGE, flush TLB, disable MTRRs */
+    QWORD newCr0 = ( cr0 | ( 1ULL << 30 ) ) & ~( 1ULL << 29 );
+    __asm__ volatile ( "mov %0, %%cr0\n\twbinvd" : : "r"( newCr0 ) : "memory" );
+    if( cr4 & ( 1ULL << 7 ) )
+        __asm__ volatile ( "mov %0, %%cr4" : : "r"( cr4 & ~( 1ULL << 7 ) ) : "memory" );
+    __asm__ volatile ( "mov %0, %%cr3" : : "r"( cr3 ) : "memory" );
+
+    wm_wrmsr( 0x2FF, defType & ~( 1ULL << 11 ) );
+    wm_wrmsr( 0x200U + ( DWORD )( freeIdx * 2 ), ( qwBase & physMask ) | 0x01ULL ); /* WC */
+    wm_wrmsr( 0x201U + ( DWORD )( freeIdx * 2 ), ( ( ~( sz - 1ULL ) ) & physMask ) | ( 1ULL << 11 ) );
+    wm_wrmsr( 0x2FF, defType );
+
+    __asm__ volatile ( "wbinvd\n\tmov %0, %%cr3" : : "r"( cr3 ) : "memory" );
+    if( cr4 & ( 1ULL << 7 ) )
+        __asm__ volatile ( "mov %0, %%cr4" : : "r"( cr4 ) : "memory" );
+    __asm__ volatile ( "mov %0, %%cr0" : : "r"( cr0 ) : "memory" );
+
+    SetInterruptFlag( bInt );
+}
+
+void EnableCurrentCPUFramebufferWC( void )
+{
+    UEFIBOOTINFO* pstUEFIInfo = GetUEFIBootInfo();
+    if( ( pstUEFIInfo != NULL ) && ( pstUEFIInfo->dwFlags & UEFI_BOOTFLAG_GOP_VALID ) )
+    {
+        EnableFramebufferWriteCombining( pstUEFIInfo->qwFramebufferBase, pstUEFIInfo->qwFramebufferSize );
+    }
+}
+
 void InitializeGUISystem( void )
 {
     VBEMODEINFOBLOCK* pstModeInfo;
@@ -463,6 +566,7 @@ void InitializeGUISystem( void )
         gs_stWindowManager.dwPixelFormat = pstUEFIInfo->dwPixelFormat;
         iScreenWidth = ( int ) pstUEFIInfo->dwHorizontalResolution;
         iScreenHeight = ( int ) pstUEFIInfo->dwVerticalResolution;
+        EnableFramebufferWriteCombining( pstUEFIInfo->qwFramebufferBase, pstUEFIInfo->qwFramebufferSize );
     }
     else
     {
@@ -499,6 +603,7 @@ void InitializeGUISystem( void )
 
     // 뮤텍스 초기화
     InitializeMutex( &( gs_stWindowManager.stLock ) );
+    InitializeMutex( &gs_stWmQueueLock );
 
     // 윈도우 리스트 초기화
     InitializeList( &( gs_stWindowManager.stWindowList ) );
@@ -1067,6 +1172,43 @@ BOOL ShowWindow( QWORD qwWindowID, BOOL bShow )
  *  특정 영역을 포함하는 윈도우는 모두 그림
  *      윈도우 매니저가 호출하는 함수, 유저는 kUpdateScreen()류 함수를 사용
  */
+static void CopyRowToFB( void* pvDst, const void* pvSrc, int iBytes )
+{
+    BYTE* d = ( BYTE* ) pvDst;
+    const BYTE* s = ( const BYTE* ) pvSrc;
+    int left = iBytes;
+    if( left >= 64 )
+    {
+        int head = ( int )( ( 16ULL - ( ( QWORD ) d & 15ULL ) ) & 15ULL );
+        if( head > 0 )
+        {
+            MemCpy( d, s, head );
+            d += head;
+            s += head;
+            left -= head;
+        }
+        int blocks = left >> 4;
+        if( blocks > 0 )
+        {
+            __asm__ volatile (
+                "1:\n\t"
+                "movdqu (%1), %%xmm0\n\t"
+                "movntdq %%xmm0, (%0)\n\t"
+                "add $16, %0\n\t"
+                "add $16, %1\n\t"
+                "dec %2\n\t"
+                "jnz 1b\n\t"
+                : "+r"( d ), "+r"( s ), "+r"( blocks )
+                :
+                : "xmm0", "memory", "cc"
+            );
+            left &= 15;
+        }
+    }
+    if( left > 0 )
+        MemCpy( d, s, left );
+}
+
 BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
 {
     WINDOW* pstWindow;
@@ -1127,10 +1269,11 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
 
             for( int y = 0 ; y < iCopyH ; y++ )
             {
-                MemCpy( pdwFB, pstSrc, iRowBytes );
+                CopyRowToFB( pdwFB, pstSrc, iRowBytes );
                 pdwFB += iScrStride;
                 pstSrc += iWinW;
             }
+            __asm__ volatile ( "sfence" ::: "memory" );
             Unlock( &( pstWindow->stLock ) );
             Unlock( &( gs_stWindowManager.stLock ) );
 
@@ -2405,13 +2548,12 @@ BOOL SendEventToWindowManager( const EVENT* pstEvent )
     // 큐가 가득 차 있지 않으면 데이터를 넣을 수 있음
     if( IsQueueFull( &( gs_stWindowManager.stEventQueue ) ) == FALSE )
     {
-        // 동기화 처리
-        Lock( &( gs_stWindowManager.stLock ) );
-    
+        // 큐 전용 경량 락 사용: RedrawWindowByArea의 VBE 복사와 분리해 UI 블릿 블로킹 방지
+        Lock( &gs_stWmQueueLock );
+
         bResult = PutQueue( &( gs_stWindowManager.stEventQueue ), pstEvent );
-        
-        // 동기화 처리
-        Unlock( &( gs_stWindowManager.stLock ) );
+
+        Unlock( &gs_stWmQueueLock );
     }
     return bResult;    
 }
@@ -2426,13 +2568,12 @@ BOOL ReceiveEventFromWindowManagerQueue( EVENT* pstEvent )
     // 큐가 비어있지 않으면 데이터를 꺼낼 수 있음
     if( IsQueueEmpty( &( gs_stWindowManager.stEventQueue ) ) == FALSE )
     {
-        // 동기화 처리
-        Lock( &( gs_stWindowManager.stLock ) );
+        // 큐 전용 경량 락 사용
+        Lock( &gs_stWmQueueLock );
 
         bResult = GetQueue( &( gs_stWindowManager.stEventQueue ), pstEvent );
 
-        // 동기화 처리
-        Unlock( &( gs_stWindowManager.stLock ) );
+        Unlock( &gs_stWmQueueLock );
     }    
     return bResult;
 }

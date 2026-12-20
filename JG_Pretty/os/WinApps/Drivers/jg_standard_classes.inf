@@ -1,0 +1,91 @@
+; Standard Windows Storage, USB & Audio Class Driver INF Pack for JG OS
+[Version]
+Signature   = "$Windows NT$"
+Class       = System
+Provider    = %MSFT%
+DriverVer   = 12/16/2026,10.0.22621.1
+
+[Manufacturer]
+%MSFT% = Standard, NTamd64
+
+[Standard.NTamd64]
+%NVME.Desc%   = NVME.Inst,   PCI\CC_010802
+%AHCI.Desc%   = AHCI.Inst,   PCI\CC_010601
+%XHCI.Desc%   = XHCI.Inst,   PCI\CC_0C0330
+%EHCI.Desc%   = EHCI.Inst,   PCI\CC_0C0320
+%HDA.Desc%    = HDA.Inst,    PCI\CC_040300
+%VGA.Desc%    = VGA.Inst,    PCI\CC_030000
+%USBMSD.Desc% = USBMSD.Inst, USB\CLASS_08&SUBCLASS_06
+%USBHID.Desc% = USBHID.Inst, USB\CLASS_03
+%USBUVC.Desc% = USBUVC.Inst, USB\CLASS_0E
+%USBAUD.Desc% = USBAUD.Inst, USB\CLASS_01
+%USBHUB.Desc% = USBHUB.Inst, USB\CLASS_09
+
+[NVME.Inst.Services]
+AddService = stornvme, 2, NVME.Svc
+[NVME.Svc]
+ServiceBinary = %12%\stornvme.sys
+
+[AHCI.Inst.Services]
+AddService = storahci, 2, AHCI.Svc
+[AHCI.Svc]
+ServiceBinary = %12%\storahci.sys
+
+[XHCI.Inst.Services]
+AddService = USBXHCI, 2, XHCI.Svc
+[XHCI.Svc]
+ServiceBinary = %12%\USBXHCI.SYS
+
+[EHCI.Inst.Services]
+AddService = usbehci, 2, EHCI.Svc
+[EHCI.Svc]
+ServiceBinary = %12%\usbehci.sys
+
+[HDA.Inst.Services]
+AddService = HDAudBus, 2, HDA.Svc
+[HDA.Svc]
+ServiceBinary = %12%\hdaudbus.sys
+
+[VGA.Inst.Services]
+AddService = BasicDisplay, 2, VGA.Svc
+[VGA.Svc]
+ServiceBinary = %12%\BasicDisplay.sys
+
+[USBMSD.Inst.Services]
+AddService = USBSTOR, 2, USBMSD.Svc
+[USBMSD.Svc]
+ServiceBinary = %12%\USBSTOR.SYS
+
+[USBHID.Inst.Services]
+AddService = HidUsb, 2, USBHID.Svc
+[USBHID.Svc]
+ServiceBinary = %12%\hidusb.sys
+
+[USBUVC.Inst.Services]
+AddService = usbvideo, 2, USBUVC.Svc
+[USBUVC.Svc]
+ServiceBinary = %12%\usbvideo.sys
+
+[USBAUD.Inst.Services]
+AddService = usbaudio, 2, USBAUD.Svc
+[USBAUD.Svc]
+ServiceBinary = %12%\usbaudio.sys
+
+[USBHUB.Inst.Services]
+AddService = USBHUB3, 2, USBHUB.Svc
+[USBHUB.Svc]
+ServiceBinary = %12%\USBHUB3.SYS
+
+[Strings]
+MSFT        = "Microsoft Standard Windows Drivers"
+NVME.Desc   = "Standard NVM Express Controller"
+AHCI.Desc   = "Standard SATA AHCI Controller"
+XHCI.Desc   = "USB xHCI Compliant Host Controller"
+EHCI.Desc   = "Standard Enhanced PCI to USB Host Controller"
+HDA.Desc    = "High Definition Audio Controller"
+VGA.Desc    = "Microsoft Basic Display Adapter (UEFI GOP)"
+USBMSD.Desc = "USB Mass Storage Device"
+USBHID.Desc = "USB Input Device (HID)"
+USBUVC.Desc = "USB Video Device (UVC Camera)"
+USBAUD.Desc = "USB Audio Device"
+USBHUB.Desc = "Generic USB Hub"

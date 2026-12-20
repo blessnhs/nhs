@@ -546,6 +546,25 @@ static BOOL fe_is_movie(const char* name)
     return strcmp(ext, "avi") == 0 || strcmp(ext, "mp4") == 0;
 }
 
+static BOOL fe_is_image(const char* name)
+{
+    const char* extension = NULL;
+    for (; *name; ++name)
+        if (*name == '.') extension = name + 1;
+    if (!extension) return FALSE;
+    char lower[5];
+    int i = 0;
+    for (; extension[i] && i < 4; ++i)
+    {
+        char c = extension[i];
+        lower[i] = (c >= 'A' && c <= 'Z') ? c + ('a' - 'A') : c;
+    }
+    if (extension[i]) return FALSE;
+    lower[i] = 0;
+    return strcmp(lower, "jpg") == 0 || strcmp(lower, "jpeg") == 0 ||
+           strcmp(lower, "png") == 0 || strcmp(lower, "bmp") == 0;
+}
+
 static void fe_open_with(FE_STATE* st, const char* path, const char* executable, const char* label)
 {
     char app[64];
@@ -556,7 +575,7 @@ static void fe_open_with(FE_STATE* st, const char* path, const char* executable,
         SPrintf(st->statusMsg, "File path is too long");
         return;
     }
-    SPrintf(args, strcmp(executable, "zipmgr.exe") == 0 ? "%s" : "\"%s\"", path);
+    SPrintf(args, strcmp(executable, "videoplayer.exe") == 0 ? "\"%s\"" : "%s", path);
     for (int i = 0; i < st->volCount; i++)
     {
         BYTE signature[2];
@@ -692,7 +711,35 @@ static void fe_open_or_view_selected( FE_STATE* st )
             fe_open_with(st, fullPath, "videoplayer.exe", "Video Player");
             return;
         }
+        if (fe_is_image(ent->name))
+        {
+            fe_open_with(st, fullPath, "imageviewer.exe", "Image Viewer");
+            return;
+        }
         size_t nameLength = strlen(ent->name);
+        if (nameLength >= 5 && ent->name[nameLength - 5] == '.' &&
+            (ent->name[nameLength - 1] | 32) == 'x')
+        {
+            const char* ext = ent->name + nameLength - 4;
+            if ((ext[0] | 32) == 'd' && (ext[1] | 32) == 'o' && (ext[2] | 32) == 'c')
+            {
+                fe_open_with(st, fullPath, "jgdoc.exe", "Document Editor");
+                return;
+            }
+            if ((ext[0] | 32) == 'x' && (ext[1] | 32) == 'l' && (ext[2] | 32) == 's')
+            {
+                fe_open_with(st, fullPath, "jgsheet.exe", "Sheet Editor");
+                return;
+            }
+        }
+        if (nameLength >= 4 && ent->name[nameLength - 4] == '.' &&
+            (ent->name[nameLength - 3] | 32) == 'p' &&
+            (ent->name[nameLength - 2] | 32) == 'd' &&
+            (ent->name[nameLength - 1] | 32) == 'f')
+        {
+            fe_open_with(st, fullPath, "pdfviewer.exe", "PDF Viewer");
+            return;
+        }
         if (nameLength >= 4 && ent->name[nameLength - 4] == '.' &&
             (ent->name[nameLength - 3] | 32) == 'z' &&
             (ent->name[nameLength - 2] | 32) == 'i' &&

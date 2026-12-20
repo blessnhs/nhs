@@ -26,6 +26,7 @@
 #include "Graphics.h"
 #include "MPConfigurationTable.h"
 #include "WindowManagerTask.h"
+#include "Window.h"
 #include "SystemCall.h"
 #include "PCI.h"
 #include "usb/usb.h"
@@ -293,6 +294,9 @@ void MainForApplicationProcessor( WORD wCoreIndex )
 
     // 로컬 APIC의 로컬 벡터 테이블을 초기화
     InitializeLocalVectorTable();
+
+    // AP 코어에서도 UEFI GOP 프레임버퍼 MTRR을 Write-Combining(0x01)으로 설정
+    EnableCurrentCPUFramebufferWC();
 
     // 인터럽트를 활성화
     EnableInterrupt();    

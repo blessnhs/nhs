@@ -15,6 +15,7 @@
 #include "WebBrowser.h"
 #include "CameraApp.h"
 #include "HangulIME.h"
+#include "ACPI.h"
 #include "MultiProcessor.h"
 #include "STORAGE/nvme.h"
 #include "AUDIO/hda.h"
@@ -92,6 +93,13 @@ static void FileExplorerLauncherTask( void )
         }
     }
     FileExplorerTask();
+}
+
+static void LaunchWinAppPreferUSB( const char* exeName );
+
+static void ImageViewerLauncherTask(void)
+{
+    LaunchWinAppPreferUSB("imageviewer.exe");
 }
 
 static void WallpaperLauncherTask( void )
@@ -215,7 +223,7 @@ APPLICATIONENTRY gs_vstApplicationTable[] =
 //        { "Hello World GUI Task",  HelloWorldGUITask },
         { "Task Manager", TaskManagerLauncherTask },
         { "Console Shell for GUI", GUIConsoleShellTask },
-        { "Image Viewer Task", ImageViewerTask },
+        { "Image Viewer", ImageViewerLauncherTask },
         { "Remote Desktop (VNC)", VNCViewerTask },
         { "System Settings", SettingsAppTask },
         { "Web Browser", WebBrowserLauncherTask },
@@ -350,6 +358,8 @@ typedef struct
 
 static TASKBAR_SLOT gs_vstTaskbarSlots[ TASKBAR_MAX_SLOTS ];
 static int  gs_iTaskbarSlotCount = 0;
+static RECT gs_stShutdownButtonArea;
+static RECT gs_stRestartButtonArea;
 static RECT gs_stIMEButtonArea;
 static RECT gs_stSysButtonArea;
 static RECT gs_stVolUpArea;
@@ -426,6 +436,8 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     if( iWinCount == 0 ) s_qwLastIdleStatTick = qwNow;
 
     int clockX1 = W - APPLICATIONPANEL_CLOCKWIDTH - 22;
+    SetRectangleData( 6,   5, 72,  APPLICATIONPANEL_HEIGHT - 6, &gs_stShutdownButtonArea );
+    SetRectangleData( 78,  5, 160, APPLICATIONPANEL_HEIGHT - 6, &gs_stRestartButtonArea );
     SetRectangleData( clockX1 - 48,  5, clockX1 - 6,   APPLICATIONPANEL_HEIGHT - 6, &gs_stIMEButtonArea );
     SetRectangleData( clockX1 - 96,  5, clockX1 - 52,  APPLICATIONPANEL_HEIGHT - 6, &gs_stSysButtonArea );
     SetRectangleData( clockX1 - 122, 5, clockX1 - 100, APPLICATIONPANEL_HEIGHT - 6, &gs_stVolUpArea );
@@ -445,17 +457,64 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     DrawLine( qwWindowID, 0, 1, W - 1, 1, PanelBlendColor( barTop, RGB( 255, 255, 255 ), 24 ) );
     DrawLine( qwWindowID, 0, APPLICATIONPANEL_HEIGHT - 1, W - 1, APPLICATIONPANEL_HEIGHT - 1, RGB( 8, 14, 26 ) );
 
+    // 좌측 하단 [종료] 및 [재시작] 버튼 렌더링
+    {
+        int pwrTextY = ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2;
+
+        // 1) [종료] 버튼 (x = 6..72) + 전원(⏻) 벡터 아이콘
+        DrawTaskbarPill( qwWindowID, gs_stShutdownButtonArea.iX1, gs_stShutdownButtonArea.iY1,
+                         gs_stShutdownButtonArea.iX2, gs_stShutdownButtonArea.iY2,
+                         RGB( 126, 28, 38 ), RGB( 248, 113, 113 ) );
+        int pcx = gs_stShutdownButtonArea.iX1 + 12;
+        int pcy = APPLICATIONPANEL_HEIGHT / 2;
+        COLOR pwrIconCol = RGB( 255, 224, 228 );
+        DrawLine( qwWindowID, pcx - 3, pcy - 2, pcx - 4, pcy + 1, pwrIconCol );
+        DrawLine( qwWindowID, pcx - 4, pcy + 1, pcx - 2, pcy + 4, pwrIconCol );
+        DrawLine( qwWindowID, pcx - 2, pcy + 4, pcx + 2, pcy + 4, pwrIconCol );
+        DrawLine( qwWindowID, pcx + 2, pcy + 4, pcx + 4, pcy + 1, pwrIconCol );
+        DrawLine( qwWindowID, pcx + 4, pcy + 1, pcx + 3, pcy - 2, pwrIconCol );
+        DrawLine( qwWindowID, pcx, pcy - 5, pcx, pcy, RGB( 255, 255, 255 ) );
+        /* "종료" in EUC-KR: 0xC1 0xBE 0xB7 0xE1 */
+        char szOff[ 5 ] = { ( char ) 0xC1, ( char ) 0xBE, ( char ) 0xB7, ( char ) 0xE1, '\0' };
+        DrawText( qwWindowID, gs_stShutdownButtonArea.iX1 + 24, pwrTextY,
+                  RGB( 255, 245, 245 ), COLOR_TRANSPARENT, szOff, 4 );
+
+        // 2) [재시작] 버튼 (x = 78..160) + 순환 화살표(↻) 벡터 아이콘
+        DrawTaskbarPill( qwWindowID, gs_stRestartButtonArea.iX1, gs_stRestartButtonArea.iY1,
+                         gs_stRestartButtonArea.iX2, gs_stRestartButtonArea.iY2,
+                         RGB( 28, 64, 118 ), RGB( 96, 165, 250 ) );
+        int rcx = gs_stRestartButtonArea.iX1 + 12;
+        int rcy = APPLICATIONPANEL_HEIGHT / 2;
+        COLOR rstIconCol = RGB( 186, 230, 253 );
+        DrawLine( qwWindowID, rcx - 2, rcy - 4, rcx + 2, rcy - 4, rstIconCol );
+        DrawLine( qwWindowID, rcx + 2, rcy - 4, rcx + 4, rcy - 1, rstIconCol );
+        DrawLine( qwWindowID, rcx + 4, rcy - 1, rcx + 2, rcy + 4, rstIconCol );
+        DrawLine( qwWindowID, rcx + 2, rcy + 4, rcx - 2, rcy + 4, rstIconCol );
+        DrawLine( qwWindowID, rcx - 2, rcy + 4, rcx - 4, rcy + 1, rstIconCol );
+        /* 화살촉 */
+        DrawLine( qwWindowID, rcx + 2, rcy - 6, rcx + 4, rcy - 3, RGB( 255, 255, 255 ) );
+        DrawLine( qwWindowID, rcx + 1, rcy - 2, rcx + 4, rcy - 3, RGB( 255, 255, 255 ) );
+        /* "재시작" in EUC-KR: 0xC0 0xE7 0xBD 0xC3 0xC0 0xDB */
+        char szRst[ 7 ] = { ( char ) 0xC0, ( char ) 0xE7, ( char ) 0xBD, ( char ) 0xC3, ( char ) 0xC0, ( char ) 0xDB, '\0' };
+        DrawText( qwWindowID, gs_stRestartButtonArea.iX1 + 24, pwrTextY,
+                  RGB( 240, 249, 255 ), COLOR_TRANSPARENT, szRst, 6 );
+
+        // 구분선
+        DrawLine( qwWindowID, 167, 7, 167, APPLICATIONPANEL_HEIGHT - 8, RGB( 54, 78, 118 ) );
+    }
+
+    int leftStart = 174;
     int tabsRightLimit = gs_stBgButtonArea.iX1 - 10;
     gs_iTaskbarSlotCount = 0;
 
     if( iWinCount > 0 )
     {
-        int availW = tabsRightLimit - 10;
-        int tabW = availW / iWinCount - 6;
+        int availW = tabsRightLimit - leftStart;
+        int tabW = ( availW > 0 ) ? ( availW / iWinCount - 6 ) : 72;
         if( tabW > 172 ) tabW = 172;
         if( tabW < 72 ) tabW = 72;
 
-        int curX = 8;
+        int curX = leftStart;
         for( int i = 0 ; i < iWinCount && curX + 48 <= tabsRightLimit ; i++ )
         {
             int x2 = curX + tabW - 1;
@@ -509,11 +568,14 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
         const char* nic = e1000_isAvailable() ? "e1000" : ( rtl8169_isAvailable() ? "RTL8169" : "Wi-Fi Ready" );
         SPrintf( status, "JG OS 64-bit  |  CPU: %d Cores  |  Audio: %s  |  NET: %s  |  Alt+Tab / Shift+Space",
                  GetOnlineProcessorCount(), HDA_IsAvailable() ? "HD Audio" : "OFF", nic );
-        int maxC = ( tabsRightLimit - 14 ) / FONT_ENGLISHWIDTH;
+        int maxC = ( tabsRightLimit - leftStart - 4 ) / FONT_ENGLISHWIDTH;
         int slen = kStrLen( status );
         if( slen > maxC && maxC > 0 ) slen = maxC;
-        DrawText( qwWindowID, 12, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
-                  RGB( 192, 214, 240 ), COLOR_TRANSPARENT, status, slen );
+        if( maxC > 0 )
+        {
+            DrawText( qwWindowID, leftStart + 2, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
+                      RGB( 192, 214, 240 ), COLOR_TRANSPARENT, status, slen );
+        }
     }
 
     int btnTextY = ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2;
@@ -691,6 +753,34 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
             pstMouseEvent = &( stReceivedEvent.stMouseEvent );
             int mx = pstMouseEvent->stPoint.iX;
             int my = pstMouseEvent->stPoint.iY;
+
+            // 좌측 하단 [종료] 버튼 클릭 -> ACPI S5 하드웨어 전원 종료
+            if( IsInRectangle( &gs_stShutdownButtonArea, mx, my ) )
+            {
+                DrawTaskbarPill( qwApplicationPanelID, gs_stShutdownButtonArea.iX1, gs_stShutdownButtonArea.iY1,
+                                 gs_stShutdownButtonArea.iX2, gs_stShutdownButtonArea.iY2,
+                                 RGB( 185, 28, 28 ), RGB( 255, 200, 200 ) );
+                DrawText( qwApplicationPanelID, gs_stShutdownButtonArea.iX1 + 14,
+                          ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
+                          RGB( 255, 255, 255 ), COLOR_TRANSPARENT, "OFF..", 5 );
+                UpdateScreenByWindowArea( qwApplicationPanelID, &gs_stShutdownButtonArea );
+                ACPI_Shutdown();
+                break;
+            }
+
+            // 좌측 하단 [재시작] 버튼 클릭 -> ACPI / PCI 0xCF9 하드웨어 재부팅
+            if( IsInRectangle( &gs_stRestartButtonArea, mx, my ) )
+            {
+                DrawTaskbarPill( qwApplicationPanelID, gs_stRestartButtonArea.iX1, gs_stRestartButtonArea.iY1,
+                                 gs_stRestartButtonArea.iX2, gs_stRestartButtonArea.iY2,
+                                 RGB( 37, 99, 235 ), RGB( 191, 219, 254 ) );
+                DrawText( qwApplicationPanelID, gs_stRestartButtonArea.iX1 + 16,
+                          ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
+                          RGB( 255, 255, 255 ), COLOR_TRANSPARENT, "RST..", 5 );
+                UpdateScreenByWindowArea( qwApplicationPanelID, &gs_stRestartButtonArea );
+                ACPI_Reboot();
+                break;
+            }
 
             // [EN]/[한] IME 토글 클릭
             if( IsInRectangle( &gs_stIMEButtonArea, mx, my ) )
@@ -1079,7 +1169,7 @@ static const DESKTOP_CARD_META gs_vstDesktopCards[] =
     { 1,  "File Viewer",      "Text & Hex Viewer",    RGB(  56, 189, 248 ) },
     { 2,  "Network Settings", "LAN / IPv4 & IPv6",    RGB(  52, 211, 153 ) },
     { 4,  "Task Manager",     "CPU / Net / Logs",     RGB( 251, 146,  60 ) },
-    { 6,  "Image Viewer",     "JPEG Picture View",    RGB( 244, 114, 182 ) },
+    { 6,  "Image Viewer",     "PNG / JPEG / BMP",    RGB( 244, 114, 182 ) },
     { 7,  "Remote Desktop",   "Windows VNC Client",   RGB(  74, 222, 128 ) },
 };
 

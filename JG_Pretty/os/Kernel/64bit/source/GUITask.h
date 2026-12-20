@@ -53,11 +53,4 @@ static void DrawMemoryInformation( QWORD qwWindowID, int iY, int iWindowWidth );
 void GUIConsoleShellTask( void );
 static void ProcessConsoleBuffer( QWORD qwWindowID );
 
-// 이미지 뷰어 태스크 함수
-void ImageViewerTask( void );
-static void DrawFileName( QWORD qwWindowID, RECT* pstArea, char *pcFileName, 
-        int iNameLength );
-static BOOL CreateImageViewerWindowAndExecute( QWORD qwMainWindowID, 
-        const char* pcFileName );
-
 #endif /*__GUITASK_H__*/

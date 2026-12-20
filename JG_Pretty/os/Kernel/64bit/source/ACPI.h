@@ -153,5 +153,7 @@ typedef struct kACPIInfoStruct
 BOOL InitializeACPI( void );
 BOOL IsACPIAvailable( void );
 ACPIINFO* GetACPIInfo( void );
+void ACPI_Shutdown( void );
+void ACPI_Reboot( void );
 
 #endif /* __ACPI_H__ */

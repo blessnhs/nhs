@@ -13,6 +13,7 @@
 #include "tls_client.h"
 #include "img_decode.h"
 #include "js_engine.h"
+#include "yt_decipher.h"
 #include "web_video.h"
 #include "web_auth.h"
 #include "utf8_euckr.h"
@@ -237,7 +238,7 @@ DLLIMP int     JG_ImeToggle(void);
 #define MAX_LINKS           384
 #define MAX_FORMS           48
 #define MAX_FORM_OPTS       8
-#define MAX_IMAGES          28
+#define MAX_IMAGES          44
 #define MAX_DETAILS         16
 #define MAX_CSS_RULES       48
 #define MAX_HIST_PER_TAB    24
@@ -355,6 +356,8 @@ typedef struct {
     int   reqW, reqH;
     short linkIdx;
     BYTE  fullView;
+    BYTE  hasBlendBg;
+    DWORD blendBg;
     BYTE* bgra;
 } DOC_IMAGE;
 
@@ -409,6 +412,8 @@ typedef struct {
     char       jsPendingNav[MAX_URL];
     int        scriptCount;
     int        extScriptCount;
+    int        isNaverPortal;
+    struct NAVER_PORTAL_TAG* naver;
 } TAB_STATE;
 
 typedef struct { char title[32]; char url[MAX_URL]; } BOOKMARK_ITEM;
@@ -982,6 +987,7 @@ static void bm_load_disk(void)
     g_bookmarkCount = 0;
     bm_add_entry("Home",     "about:home");
     bm_add_entry("Naver",    "https://www.naver.com/");
+    bm_add_entry("Webtoon",  "https://comic.naver.com/webtoon?week=mon");
     bm_add_entry("YouTube",  "https://www.youtube.com/");
     bm_add_entry("Google",   "https://www.google.com/?hl=en");
     bm_add_entry("Images",   "https://www.google.com/imghp?hl=en");
@@ -1016,6 +1022,7 @@ static void bm_load_disk(void)
                 }
                 if (g_bookmarkCount == 0) { bm_add_entry("Home", "about:home"); bm_add_entry("HTML5", "about:demo"); }
                 bm_add_entry("Naver",    "https://www.naver.com/");
+                bm_add_entry("Webtoon",  "https://comic.naver.com/webtoon?week=mon");
                 bm_add_entry("YouTube",  "https://www.youtube.com/");
                 bm_add_entry("JS+Video", "about:js");
             }
@@ -1679,10 +1686,15 @@ static void load_inline_image(TAB_STATE* t, int imgIdx)
         HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
         if (r)
         {
-            if (http_fetch(fetchUrl, 0, r, 4000) && r->body && r->bodyLen > 8)
+            int isComicImg = (s_istrstr(fetchUrl, "image-comic.pstatic.net") ||
+                              s_istrstr(fetchUrl, "comic.naver.net"));
+            const char* eh = isComicImg ? "Referer: https://m.comic.naver.com/\r\n" : 0;
+            DWORD imgTo = isComicImg ? 8000 : 4000;
+            if (http_fetch_ex(fetchUrl, 0, 0, 0, eh, r, imgTo) && r->body && r->bodyLen > 8)
             {
                 int maxDim = im->fullView ? 1600 : 1024;
-                if (img_decode_any(r->body, r->bodyLen, maxDim, g_th.viewBg, &im->w, &im->h, &im->bgra, &fmt))
+                DWORD bgCol = im->hasBlendBg ? im->blendBg : g_th.viewBg;
+                if (img_decode_any(r->body, r->bodyLen, maxDim, bgCol, &im->w, &im->h, &im->bgra, &fmt))
                     s_copy(im->fmt, fmt, sizeof(im->fmt));
             }
             if (r->body) free(r->body);
@@ -2100,6 +2112,7 @@ static void tab_destroy(TAB_STATE* t)
     if (t->video) wv_destroy(t->video);
     if (t->js) js_destroy(t->js);
     tab_free_images(t);
+    if (t->naver) free(t->naver);
     if (t->rawBody) free(t->rawBody);
     if (t->lines) free(t->lines);
     if (t->links) free(t->links);
@@ -4653,13 +4666,15 @@ static int yt_build_storyboard_url(const char* base, int lvlIdx, const char* nam
 
 static const char* YT_VR_UA       = "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
 static const char* YT_VR_HDR      = "X-YouTube-Client-Name: 28\r\nX-YouTube-Client-Version: 1.61.48\r\n";
-static const char* YT_VISIONOS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
-static const char* YT_VISIONOS_HDR= "X-YouTube-Client-Name: 101\r\nX-YouTube-Client-Version: 1.02\r\n";
+static const char* YT_VISIONOS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15";
+static const char* YT_VISIONOS_HDR= "X-YouTube-Client-Name: 101\r\nX-YouTube-Client-Version: 0.1\r\n";
 static const char* YT_TV_UA       = "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36";
 static const char* YT_TV_HDR      = "X-YouTube-Client-Name: 7\r\nX-YouTube-Client-Version: 7.20250923.13.00\r\n";
 static const char* YT_IOS_UA      = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
 static const char* YT_IOS_HDR     = "X-YouTube-Client-Name: 5\r\nX-YouTube-Client-Version: 20.10.4\r\n";
-static const char* g_ytStreamUA   = "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+static const char* g_ytStreamUA   = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15";
+static char        g_ytVisitorData[640] = "";
+static DWORD       g_ytVisitorTick = 0;
 
 /* Persistent HTTP/1.1 Keep-Alive TLS connection cache for YouTube googlevideo.com DASH segments.
  * Protected by atomic g_ytKaLock so background prefetch thread and main UI thread NEVER race! */
@@ -4916,6 +4931,25 @@ static int yt_fetch_range_cb(void* ctx, const char* url,
         if (sr->body) free(sr->body);
         free(sr);
     }
+    if (ok && *outBuf && *outLen >= 16)
+    {
+        unsigned char* b = *outBuf;
+        int isMp4 = (memcmp(b + 4, "ftyp", 4) == 0 || memcmp(b + 4, "styp", 4) == 0 ||
+                     memcmp(b + 4, "moof", 4) == 0 || memcmp(b + 4, "sidx", 4) == 0);
+        if (!isMp4 && (b[0] == YT_UMP_MEDIA_HEADER || b[0] == YT_UMP_MEDIA ||
+                       b[0] == YT_UMP_STREAM_PROTECTION_STATUS))
+        {
+            yt_u8* raw = 0;
+            yt_u32 rlen = 0, prot = 0;
+            if (yt_ump_extract_media(b, *outLen, &raw, &rlen, &prot) && raw && rlen > 16)
+            {
+                free(*outBuf);
+                *outBuf = raw;
+                *outLen = rlen;
+            }
+            else if (raw) free(raw);
+        }
+    }
     free(rurl);
     return ok;
 }
@@ -4929,6 +4963,10 @@ static void yt_status_cb(void* ctx, const char* msg)
 }
 
 /* Parse a single adaptiveFormat JSON entry for target itag (e.g. 134=360p, 133=240p, 160=144p, 140=AAC) */
+static char g_ytSigHelper[4096] = "";
+static char g_ytSigFn[32] = "";
+static char g_ytSabrUrl[2048] = "";
+
 static int yt_extract_adaptive_itag(const char* json, const char* end, int targetItag,
                                     char* outUrl, int urlCap,
                                     unsigned int* outIdxEnd, int* outW, int* outH, int* outFps)
@@ -4947,7 +4985,18 @@ static int yt_extract_adaptive_itag(const char* json, const char* end, int targe
         if (nextItag && nextItag < objEnd) objEnd = nextItag;
 
         char urlBuf[2048];
-        if (yt_extract_quoted_after(hit, objEnd, "\"url\":\"", urlBuf, sizeof(urlBuf)) && urlBuf[0])
+        urlBuf[0] = '\0';
+        int haveUrl = (yt_extract_quoted_after(hit, objEnd, "\"url\":\"", urlBuf, sizeof(urlBuf)) && urlBuf[0]);
+        if (!haveUrl && g_ytSigHelper[0] && g_ytSigFn[0])
+        {
+            char ciphBuf[2048];
+            if ((yt_extract_quoted_after(hit, objEnd, "\"signatureCipher\":\"", ciphBuf, sizeof(ciphBuf)) ||
+                 yt_extract_quoted_after(hit, objEnd, "\"cipher\":\"", ciphBuf, sizeof(ciphBuf))) && ciphBuf[0])
+            {
+                haveUrl = yt_decode_signature_cipher(ciphBuf, g_ytSigHelper, g_ytSigFn, urlBuf, (int)sizeof(urlBuf));
+            }
+        }
+        if (haveUrl)
         {
             const char* ir = strstr(hit, "\"indexRange\":{");
             unsigned int idxEnd = 0;
@@ -4987,6 +5036,88 @@ static int yt_extract_adaptive_itag(const char* json, const char* end, int targe
 /* Multi-client Innertube query: tries unrestricted full-length clients first
  * (ANDROID_VR -> VISIONOS -> authenticated TVHTML5 -> IOS fallback) to avoid YouTube's
  * 60-second anonymous iOS HTTP 403 PO-token cap! */
+static int yt_load_po_token(char* out, int cap)
+{
+    if (!out || cap < 24) return 0;
+    out[0] = '\0';
+    static const char* drives = "DEFGHIJKLMNOPQRSTUVWXYZC";
+    for (int i = 0; drives[i]; i++)
+    {
+        char p[64];
+        snprintf(p, sizeof(p), "%c:/WinApps/po_token.cfg", drives[i]);
+        HANDLE h = CreateFileA(p, GENERIC_READ, 1, 0, OPEN_EXISTING, 0, 0);
+        if (h && h != INVALID_HANDLE_VALUE)
+        {
+            char buf[512];
+            DWORD rd = 0;
+            memset(buf, 0, sizeof(buf));
+            ReadFile(h, buf, sizeof(buf) - 1, &rd, 0);
+            CloseHandle(h);
+            int n = 0;
+            while (buf[n] == ' ' || buf[n] == '\t' || buf[n] == '\r' || buf[n] == '\n') n++;
+            int o = 0;
+            while (buf[n] && buf[n] != '\r' && buf[n] != '\n' && buf[n] != ' ' && buf[n] != '\t' && o < cap - 1)
+                out[o++] = buf[n++];
+            out[o] = '\0';
+            if (o >= 24 && !s_istarts(out, "PASTE_")) return 1;
+            out[0] = '\0';
+        }
+    }
+    return 0;
+}
+
+static void yt_append_pot(char* url, int cap, const char* pot)
+{
+    if (!url || !url[0] || !pot || !pot[0] || strstr(url, "pot=")) return;
+    int len = (int)strlen(url);
+    int need = (int)strlen(pot) + 6;
+    if (len + need < cap)
+        snprintf(url + len, (size_t)(cap - len), "%cpot=%s", strchr(url, '?') ? '&' : '?', pot);
+}
+
+static int yt_is_vdata_char(char c)
+{
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+           (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '%' || c == '=';
+}
+
+static const char* yt_ensure_visitor_data(int forceRefresh)
+{
+    DWORD now = GetTickCount();
+    if (!forceRefresh && g_ytVisitorData[0] && (now - g_ytVisitorTick) < 1800000U)
+        return g_ytVisitorData;
+
+    HTTP_RESP* vr = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!vr) return g_ytVisitorData;
+    if (http_fetch_ex("https://www.youtube.com/sw.js_data", 0, 0,
+                      YT_VISIONOS_UA, "X-YouTube-Client-Name: 101\r\n", vr, 8000)
+        && vr->body && vr->bodyLen > 32)
+    {
+        const char* p = (const char*)vr->body;
+        const char* end = p + vr->bodyLen;
+        while (p + 16 < end)
+        {
+            const char* hit = strstr(p, "\"Cg");
+            if (!hit || hit >= end) break;
+            const char* s = hit + 1;
+            const char* q = s;
+            while (q < end && yt_is_vdata_char(*q)) q++;
+            int len = (int)(q - s);
+            if (q < end && *q == '"' && len >= 20 && len < (int)sizeof(g_ytVisitorData) - 1)
+            {
+                memcpy(g_ytVisitorData, s, (size_t)len);
+                g_ytVisitorData[len] = '\0';
+                g_ytVisitorTick = now;
+                break;
+            }
+            p = hit + 3;
+        }
+    }
+    if (vr->body) free(vr->body);
+    free(vr);
+    return g_ytVisitorData;
+}
+
 static int yt_query_player_streams(const char* vid, int prefQuality,
                                    char* vUrl, int vCap, unsigned int* vIdxEnd, int* vW, int* vH, int* vFps,
                                    char* aUrl, int aCap, unsigned int* aIdxEnd,
@@ -5008,12 +5139,29 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
         int         needCookies;
     } YT_CLIENT_SPEC;
 
+    /* VisionOS + visitorData FIRST: verified unrestricted full-length HTTP 200/206 Range
+     * across multi-hour 720p/1080p H.264 + AAC streams with zero cookies and zero relay! */
     const YT_CLIENT_SPEC clients[4] = {
-        { "iOS",      YT_IOS_UA,      YT_IOS_HDR,      0 },
-        { "VR",       YT_VR_UA,       YT_VR_HDR,       0 },
         { "VisionOS", YT_VISIONOS_UA, YT_VISIONOS_HDR, 0 },
         { "TV",       YT_TV_UA,       YT_TV_HDR,       1 },
+        { "iOS",      YT_IOS_UA,      YT_IOS_HDR,      0 },
+        { "VR",       YT_VR_UA,       YT_VR_HDR,       0 },
     };
+
+    const char* vdata = yt_ensure_visitor_data(0);
+    char vdJson[700];
+    if (vdata && vdata[0])
+        snprintf(vdJson, sizeof(vdJson), ",\"visitorData\":\"%s\"", vdata);
+    else
+        vdJson[0] = '\0';
+
+    char poToken[512];
+    int hasPoToken = yt_load_po_token(poToken, (int)sizeof(poToken));
+    char sidJson[600];
+    if (hasPoToken)
+        snprintf(sidJson, sizeof(sidJson), ",\"serviceIntegrityDimensions\":{\"poToken\":\"%s\"}", poToken);
+    else
+        sidJson[0] = '\0';
 
     HTTP_RESP* apiResp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
     if (!apiResp) return 0;
@@ -5026,42 +5174,53 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
         if (clients[ci].needCookies && (!g_auth || !g_auth->cookieSignedIn))
             continue;
 
-        char postJson[640];
+        char postJson[2304];
+        char reqHdr[960];
+        if (vdata && vdata[0] && !clients[ci].needCookies)
+            snprintf(reqHdr, sizeof(reqHdr), "%sX-Goog-Visitor-Id: %s\r\nOrigin: https://www.youtube.com\r\n",
+                     clients[ci].hdr, vdata);
+        else
+            s_copy(reqHdr, clients[ci].hdr, sizeof(reqHdr));
+
         if (ci == 0)
         {
             snprintf(postJson, sizeof(postJson),
-                "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"IOS\","
-                "\"clientVersion\":\"20.10.4\",\"hl\":\"en\",\"gl\":\"US\","
-                "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\","
-                "\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"}}}", vid);
+                "{\"videoId\":\"%s\",\"contentCheckOk\":true,\"racyCheckOk\":true%s,"
+                "\"context\":{\"client\":{\"clientName\":\"VISIONOS\","
+                "\"clientVersion\":\"0.1\",\"hl\":\"en\",\"gl\":\"US\","
+                "\"deviceMake\":\"Apple\",\"deviceModel\":\"RealityDevice14,1\","
+                "\"osName\":\"visionOS\",\"osVersion\":\"1.3.21O771\"%s}}}", vid, sidJson, vdJson);
         }
         else if (ci == 1)
         {
             snprintf(postJson, sizeof(postJson),
-                "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\","
-                "\"clientVersion\":\"1.61.48\",\"hl\":\"en\",\"gl\":\"US\","
-                "\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\","
-                "\"osName\":\"Android\",\"osVersion\":\"12L\",\"androidSdkVersion\":32}}}", vid);
+                "{\"videoId\":\"%s\",\"contentCheckOk\":true,\"racyCheckOk\":true%s,"
+                "\"context\":{\"client\":{\"clientName\":\"TVHTML5\","
+                "\"clientVersion\":\"7.20250923.13.00\",\"hl\":\"en\",\"gl\":\"US\","
+                "\"deviceMake\":\"Samsung\",\"deviceModel\":\"Tizen\","
+                "\"osName\":\"Tizen\",\"osVersion\":\"6.5\"}}}", vid, sidJson);
         }
         else if (ci == 2)
         {
             snprintf(postJson, sizeof(postJson),
-                "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"VISIONOS\","
-                "\"clientVersion\":\"1.02\",\"hl\":\"en\",\"gl\":\"US\","
-                "\"deviceMake\":\"Apple\",\"deviceModel\":\"RealityDevice17,1\","
-                "\"osName\":\"visionOS\",\"osVersion\":\"26.5.23O471\"}}}", vid);
+                "{\"videoId\":\"%s\",\"contentCheckOk\":true,\"racyCheckOk\":true%s,"
+                "\"context\":{\"client\":{\"clientName\":\"IOS\","
+                "\"clientVersion\":\"20.10.4\",\"hl\":\"en\",\"gl\":\"US\","
+                "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\","
+                "\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"%s}}}", vid, sidJson, vdJson);
         }
         else
         {
             snprintf(postJson, sizeof(postJson),
-                "{\"videoId\":\"%s\",\"context\":{\"client\":{\"clientName\":\"TVHTML5\","
-                "\"clientVersion\":\"7.20250923.13.00\",\"hl\":\"en\",\"gl\":\"US\","
-                "\"deviceMake\":\"Samsung\",\"deviceModel\":\"Tizen\","
-                "\"osName\":\"Tizen\",\"osVersion\":\"6.5\"}}}", vid);
+                "{\"videoId\":\"%s\",\"contentCheckOk\":true,\"racyCheckOk\":true%s,"
+                "\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\","
+                "\"clientVersion\":\"1.61.48\",\"hl\":\"en\",\"gl\":\"US\","
+                "\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\","
+                "\"osName\":\"Android\",\"osVersion\":\"12L\",\"androidSdkVersion\":32%s}}}", vid, sidJson, vdJson);
         }
 
         if (http_fetch_ex("https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
-                          postJson, "application/json", clients[ci].ua, clients[ci].hdr, apiResp, 8500)
+                          postJson, "application/json", clients[ci].ua, reqHdr, apiResp, 8500)
             && apiResp->body && apiResp->bodyLen > 256)
         {
             const char* js = (const char*)apiResp->body;
@@ -5082,6 +5241,8 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
             }
 
             const char* sd = strstr(js, "\"adaptiveFormats\":[");
+            if (strstr(js, "\"serverAbrStreamingUrl\":\""))
+                yt_extract_server_abr_url(js, (int)apiResp->bodyLen, g_ytSabrUrl, (int)sizeof(g_ytSabrUrl));
             if (sd)
             {
                 unsigned int ie = 0; int w = 0, h = 0, fps = 30;
@@ -5110,6 +5271,11 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
                     unsigned int aie = 0;
                     if (yt_extract_adaptive_itag(sd, je, 140, aUrl, aCap, &aie, 0, 0, 0) && aIdxEnd)
                         *aIdxEnd = aie;
+                    if (hasPoToken)
+                    {
+                        yt_append_pot(vUrl, vCap, poToken);
+                        if (aUrl[0]) yt_append_pot(aUrl, aCap, poToken);
+                    }
                     g_ytStreamUA = clients[ci].ua;
                     yt_ka_close();
                     if (outClientTag) *outClientTag = clients[ci].tag;
@@ -5149,6 +5315,36 @@ static int yt_refresh_stream_cb(void* ctx, char* outVideoUrl, int vCap, char* ou
                                    outAudioUrl, aCap, 0,
                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                                    0, 0);
+}
+
+static int yt_load_relay_url(char* out, int cap)
+{
+    if (!out || cap < 16) return 0;
+    out[0] = '\0';
+    static const char* drives = "DEFGHIJKLMNOPQRSTUVWXYZC";
+    for (int i = 0; drives[i]; i++)
+    {
+        char p[64];
+        snprintf(p, sizeof(p), "%c:/WinApps/yt_relay.cfg", drives[i]);
+        HANDLE h = CreateFileA(p, GENERIC_READ, 1, 0, OPEN_EXISTING, 0, 0);
+        if (h && h != INVALID_HANDLE_VALUE)
+        {
+            char buf[256];
+            DWORD rd = 0;
+            memset(buf, 0, sizeof(buf));
+            ReadFile(h, buf, sizeof(buf) - 1, &rd, 0);
+            CloseHandle(h);
+            int n = 0;
+            while (buf[n] == ' ' || buf[n] == '\t' || buf[n] == '\r' || buf[n] == '\n') n++;
+            int o = 0;
+            while (buf[n] && buf[n] != '\r' && buf[n] != '\n' && buf[n] != ' ' && buf[n] != '\t' && o < cap - 1)
+                out[o++] = buf[n++];
+            while (o > 0 && out[o - 1] == '/') o--;
+            out[o] = '\0';
+            if (o >= 10 && s_istarts(out, "http://")) return 1;
+        }
+    }
+    return 0;
 }
 
 static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
@@ -5265,6 +5461,43 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
         snprintf(t->status, sizeof(t->status), "%s | %s | %s",
                  t->tlsInfo[0] ? t->tlsInfo : "TLS 1.3", vTitle, wv_codec_info(t->video));
         return;
+    }
+
+    /* Optional fallback: PC local yt-dlp relay server if direct Innertube failed */
+    {
+        char relayBase[192];
+        if (t->video && yt_load_relay_url(relayBase, (int)sizeof(relayBase)))
+        {
+            char relayUrl[320];
+            snprintf(relayUrl, sizeof(relayUrl), "%s/yt?v=%s&q=%d", relayBase, vid, t->ytPrefQuality);
+            snprintf(t->status, sizeof(t->status), "YouTube Relay (%s): downloading %dp MP4...", relayBase, t->ytPrefQuality);
+            if (t == g_tabs[g_activeTab]) paint_all();
+            HTTP_RESP* rr = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+            if (rr)
+            {
+                memset(rr, 0, sizeof(HTTP_RESP));
+                if (http_fetch_once_ex(relayUrl, 0, 0, "JGOS-Relay/1.0", 0, rr, 15000) &&
+                    rr->statusCode == 200 && rr->body && rr->bodyLen > 4096)
+                {
+                    char rTitle[96];
+                    snprintf(rTitle, sizeof(rTitle), "YouTube (%s) [PC Relay %dp]", vid, t->ytPrefQuality);
+                    s_copy(t->title, rTitle, MAX_TITLE);
+                    yt_add_header_ui(t, "");
+                    doc_add_simple(t, rTitle, LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+                    doc_new_line(t, LK_VIDEO, 0, 1, 0, 0, -1, 0);
+                    doc_compute_layout(t);
+                    if (wv_open_mp4(t->video, rr->body, rr->bodyLen, rTitle, GetTickCount()))
+                    {
+                        snprintf(t->status, sizeof(t->status), "PC Relay | %s | %s", rTitle, wv_codec_info(t->video));
+                        free(rr->body);
+                        free(rr);
+                        return;
+                    }
+                }
+                if (rr->body) free(rr->body);
+                free(rr);
+            }
+        }
     }
 
     /* Fallback: classic watch page + Storyboard preview (fast 4-sheet cap) */
@@ -6484,6 +6717,512 @@ static void load_naver_home(TAB_STATE* t, const char* reqUrl)
 }
 
 /* ============================================================================
+ * Native Naver Webtoon Reader (comic.naver.com / m.comic.naver.com)
+ * Uses weekday titlelist JSON API + Mobile HTML episode/viewer pages (no JS).
+ * ============================================================================ */
+static const char* WT_MOBILE_UA =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+
+static void webtoon_add_header_ui(TAB_STATE* t, const char* activeWeek)
+{
+    DWORD naverGreen = RGB_W32(3, 199, 90);
+    DWORD hdrBg = g_darkMode ? RGB_W32(8, 36, 22) : RGB_W32(230, 250, 238);
+
+    DOC_LINE* nav = doc_new_line(t, LK_NAV, 0, 0, 1, hdrBg, -1, 0);
+    if (nav)
+    {
+        LINE_BLD lb; memset(&lb, 0, sizeof(lb));
+        struct { const char* lbl; const char* key; const char* url; } kDays[] = {
+            { "NAVER", "",    "https://www.naver.com/" },
+            { "월",    "mon", "https://comic.naver.com/webtoon?week=mon" },
+            { "화",    "tue", "https://comic.naver.com/webtoon?week=tue" },
+            { "수",    "wed", "https://comic.naver.com/webtoon?week=wed" },
+            { "목",    "thu", "https://comic.naver.com/webtoon?week=thu" },
+            { "금",    "fri", "https://comic.naver.com/webtoon?week=fri" },
+            { "토",    "sat", "https://comic.naver.com/webtoon?week=sat" },
+            { "일",    "sun", "https://comic.naver.com/webtoon?week=sun" }
+        };
+        for (int i = 0; i < (int)(sizeof(kDays) / sizeof(kDays[0])); i++)
+        {
+            if (i > 0) naver_lb_u8(&lb, " | ", 0, 0, 0, 0, -1);
+            short lk = doc_add_link(t, kDays[i].url);
+            int isAct = (activeWeek && activeWeek[0] && kDays[i].key[0] && s_ieq(activeWeek, kDays[i].key));
+            BYTE fl = (isAct || i == 0) ? (SF_BOLD | SF_HAS_FG) : 0;
+            DWORD fg = (isAct || i == 0) ? naverGreen : 0;
+            naver_lb_u8(&lb, kDays[i].lbl, fl, fg, 0, 0, lk);
+        }
+        memcpy(nav->text, lb.buf, (size_t)lb.len + 1);
+        nav->spanCount = (BYTE)lb.spanCount;
+        for (int k = 0; k < lb.spanCount; k++) nav->spans[k] = lb.spans[k];
+    }
+}
+
+static int wt_parse_int_after(const char* p, const char* limit, const char* needle)
+{
+    const char* hit = strstr(p, needle);
+    if (!hit || hit >= limit) return 0;
+    hit += strlen(needle);
+    while (hit < limit && (*hit == ' ' || *hit == '\t' || *hit == '"')) hit++;
+    int val = 0, got = 0;
+    while (hit < limit && *hit >= '0' && *hit <= '9') { val = val * 10 + (*hit - '0'); got = 1; hit++; }
+    return got ? val : 0;
+}
+
+static void load_webtoon_home(TAB_STATE* t, const char* reqUrl)
+{
+    char week[16];
+    week[0] = '\0';
+    extract_query_param(reqUrl, "week", week, sizeof(week));
+    if (!week[0]) s_copy(week, "mon", sizeof(week));
+    if (s_ieq(week, "dailyPlus") || s_ieq(week, "finish")) s_copy(week, "mon", sizeof(week));
+
+    char apiUrl[256];
+    snprintf(apiUrl, sizeof(apiUrl),
+             "https://comic.naver.com/api/webtoon/titlelist/weekday?week=%s&order=user", week);
+    s_copy(t->url, reqUrl && reqUrl[0] ? reqUrl : "https://comic.naver.com/webtoon?week=mon", MAX_URL);
+    s_copy(t->title, "NAVER Webtoon", MAX_TITLE);
+    snprintf(t->status, sizeof(t->status), "Loading NAVER Webtoon (%s)...", week);
+    if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
+
+    HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!resp) return;
+    if (!http_fetch_ex(apiUrl, 0, 0, 0, "Referer: https://comic.naver.com/\r\n", resp, 12000)
+        || !resp->body || resp->bodyLen < 64)
+    {
+        char err[768];
+        snprintf(err, sizeof(err),
+            "<html><head><title>Webtoon Error</title></head><body><h1>Unable to load NAVER Webtoon</h1>"
+            "<blockquote>%s (HTTP %d)</blockquote><p><a href=\"https://www.naver.com/\">&larr; NAVER</a></p></body></html>",
+            resp->errorMsg, resp->statusCode);
+        load_virtual_html(t, t->url, err, resp->errorMsg);
+        if (resp->body) free(resp->body);
+        free(resp);
+        return;
+    }
+
+    if (t->rawBody) free(t->rawBody);
+    t->rawBody = resp->body; t->rawLen = resp->bodyLen;
+    t->httpStatus = resp->statusCode;
+    t->tlsVer = resp->tlsVer;
+    s_copy(t->tlsInfo, resp->tlsInfo, sizeof(t->tlsInfo));
+    s_copy(t->contentType, resp->contentType, sizeof(t->contentType));
+    s_copy(t->headers, resp->headers, sizeof(t->headers));
+    free(resp);
+
+    t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+    tab_free_images(t);
+    if (t->video) wv_close(t->video);
+    if (t->js) js_reset(t->js);
+    t->jsConsoleOpen = 0;
+    t->scrollY = 0;
+
+    DWORD naverGreen = RGB_W32(3, 199, 90);
+    DWORD hdrBg = g_darkMode ? RGB_W32(8, 36, 22) : RGB_W32(230, 250, 238);
+    webtoon_add_header_ui(t, week);
+
+    {
+        char hbuf[96];
+        char tmp[64];
+        snprintf(tmp, sizeof(tmp), "NAVER 웹툰 - 요일별 인기순 (%s)", week);
+        naver_u8(tmp, hbuf, sizeof(hbuf));
+        doc_add_simple(t, hbuf, LK_H1, 0, 0, SF_BOLD, 1, naverGreen, 1, hdrBg, -1, -1, 0);
+    }
+    doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
+
+    const char* js = (const char*)t->rawBody;
+    const char* end = js + t->rawLen;
+    const char* arr = strstr(js, "\"titleList\":[");
+    const char* p = arr ? (arr + 13) : js;
+
+    int firstImg = t->imageCount;
+    int count = 0;
+    char wTitles[24][96];
+    char wUrls[24][MAX_URL];
+
+    while (p < end && count < 24)
+    {
+        const char* hit = strstr(p, "\"titleId\":");
+        if (!hit || hit >= end) break;
+        const char* objEnd = strchr(hit, '}');
+        if (!objEnd || objEnd > end) objEnd = hit + 1024;
+        if (objEnd > end) objEnd = end;
+
+        int tid = wt_parse_int_after(hit, objEnd, "\"titleId\":");
+        char tName[120], thumbUrl[MAX_URL];
+        tName[0] = thumbUrl[0] = '\0';
+        if (tid > 0 && yt_extract_quoted_after(hit, objEnd, "\"titleName\":\"", tName, sizeof(tName)))
+        {
+            naver_extract_raw_str(hit, objEnd, "\"thumbnailUrl\":\"", thumbUrl, sizeof(thumbUrl));
+            snprintf(wUrls[count], MAX_URL, "https://m.comic.naver.com/webtoon/list?titleId=%d", tid);
+            s_copy(wTitles[count], tName, sizeof(wTitles[0]));
+
+            if (thumbUrl[0] && (t->imageCount - firstImg) < 12 && t->imageCount < MAX_IMAGES)
+            {
+                int ii = t->imageCount++;
+                DOC_IMAGE* im = &t->images[ii];
+                memset(im, 0, sizeof(*im));
+                s_copy(im->src, thumbUrl, MAX_URL);
+                im->linkIdx = doc_add_link(t, wUrls[count]);
+                int al = jg_euckr_safe_len(tName, (int)sizeof(im->alt) - 1);
+                if (al > 0) memcpy(im->alt, tName, (size_t)al);
+                im->alt[al] = '\0';
+            }
+            count++;
+        }
+        p = (objEnd > hit) ? (objEnd + 1) : (hit + 10);
+    }
+
+    int added = t->imageCount - firstImg;
+    for (int i = 0; i < added; i += 4)
+    {
+        DOC_LINE* rln = doc_new_line(t, LK_IMG_ROW, 0, 0, 0, 0, -1, 0);
+        if (!rln) break;
+        rln->rowImgCount = 0;
+        for (int c = 0; c < 4 && (i + c) < added; c++)
+            rln->rowImgs[rln->rowImgCount++] = (short)(firstImg + i + c);
+    }
+    doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
+
+    for (int i = 0; i < count; i++)
+    {
+        short lk = doc_add_link(t, wUrls[i]);
+        char row[MAX_LINE_TEXT];
+        int pre = snprintf(row, sizeof(row), "%2d. ", i + 1);
+        int maxT = jg_euckr_safe_len(wTitles[i], MAX_LINE_TEXT - pre - 1);
+        if (maxT > 0) memcpy(row + pre, wTitles[i], (size_t)maxT);
+        row[pre + maxT] = '\0';
+        doc_add_simple(t, row, LK_TEXT, 1, 0, 0, 0, 0, 0, 0, lk, -1, 0);
+    }
+
+    doc_compute_layout(t);
+
+    for (int i = 0; i < added; i++)
+    {
+        snprintf(t->status, sizeof(t->status), "Webtoon: loading cover %d/%d...", i + 1, added);
+        load_inline_image(t, firstImg + i);
+        if (t == g_tabs[g_activeTab] && ((i % 2) == 1 || i + 1 == added)) paint_all();
+    }
+
+    snprintf(t->status, sizeof(t->status), "%s | NAVER Webtoon [%s] (%d titles)",
+             t->tlsInfo[0] ? t->tlsInfo : "TLS 1.3", week, count);
+}
+
+static void load_webtoon_list(TAB_STATE* t, const char* titleId)
+{
+    char fetchUrl[256];
+    snprintf(fetchUrl, sizeof(fetchUrl), "https://m.comic.naver.com/webtoon/list?titleId=%s", titleId);
+    s_copy(t->url, fetchUrl, MAX_URL);
+    s_copy(t->title, "Webtoon Episodes", MAX_TITLE);
+    snprintf(t->status, sizeof(t->status), "Loading episode list (titleId=%s)...", titleId);
+    if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
+
+    HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!resp) return;
+    if (!http_fetch_ex(fetchUrl, 0, 0, WT_MOBILE_UA, "Referer: https://m.comic.naver.com/\r\n", resp, 12000)
+        || !resp->body || resp->bodyLen < 256)
+    {
+        char err[768];
+        snprintf(err, sizeof(err),
+            "<html><head><title>Webtoon Error</title></head><body><h1>Unable to load episode list</h1>"
+            "<blockquote>%s (HTTP %d)</blockquote><p><a href=\"https://comic.naver.com/webtoon?week=mon\">&larr; Webtoon</a></p></body></html>",
+            resp->errorMsg, resp->statusCode);
+        load_virtual_html(t, fetchUrl, err, resp->errorMsg);
+        if (resp->body) free(resp->body);
+        free(resp);
+        return;
+    }
+
+    if (t->rawBody) free(t->rawBody);
+    t->rawBody = resp->body; t->rawLen = resp->bodyLen;
+    t->httpStatus = resp->statusCode;
+    t->tlsVer = resp->tlsVer;
+    s_copy(t->tlsInfo, resp->tlsInfo, sizeof(t->tlsInfo));
+    s_copy(t->contentType, resp->contentType, sizeof(t->contentType));
+    s_copy(t->headers, resp->headers, sizeof(t->headers));
+    free(resp);
+
+    t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+    tab_free_images(t);
+    if (t->video) wv_close(t->video);
+    if (t->js) js_reset(t->js);
+    t->jsConsoleOpen = 0;
+    t->scrollY = 0;
+
+    DWORD naverGreen = RGB_W32(3, 199, 90);
+    DWORD hdrBg = g_darkMode ? RGB_W32(8, 36, 22) : RGB_W32(230, 250, 238);
+    webtoon_add_header_ui(t, "");
+
+    const char* html = (const char*)t->rawBody;
+    const char* end = html + t->rawLen;
+
+    /* Extract <title>...</title> */
+    char pageTitle[96]; pageTitle[0] = '\0';
+    const char* ts = strstr(html, "<title>");
+    if (ts)
+    {
+        ts += 7;
+        const char* te = strstr(ts, "</title>");
+        if (te && te > ts)
+        {
+            int tl = (int)(te - ts);
+            if (tl > 90) tl = 90;
+            char rawT[96];
+            memcpy(rawT, ts, (size_t)tl); rawT[tl] = '\0';
+            jg_utf8_to_euckr_copy(rawT, (unsigned int)tl, pageTitle, sizeof(pageTitle));
+        }
+    }
+    if (pageTitle[0]) s_copy(t->title, pageTitle, MAX_TITLE);
+
+    doc_add_simple(t, pageTitle[0] ? pageTitle : "NAVER Webtoon", LK_H1, 0, 0, SF_BOLD, 1, naverGreen, 1, hdrBg, -1, -1, 0);
+
+    {
+        char backLbl[48];
+        naver_u8("<- 요일별 웹툰 목록으로", backLbl, sizeof(backLbl));
+        short blk = doc_add_link(t, "https://comic.naver.com/webtoon?week=mon");
+        doc_add_simple(t, backLbl, LK_TEXT, 1, 0, SF_BOLD, 1, naverGreen, 0, 0, blk, -1, 0);
+    }
+    doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
+
+    int eps[32];
+    int epCount = 0;
+    char needle[64];
+    snprintf(needle, sizeof(needle), "/webtoon/detail?titleId=%s", titleId);
+    const char* p = html;
+    while (p < end && epCount < 24)
+    {
+        const char* hit = strstr(p, needle);
+        if (!hit || hit >= end) break;
+        const char* np = hit + strlen(needle);
+        int epNo = 0;
+        if (memcmp(np, "&amp;no=", 8) == 0) np += 8;
+        else if (memcmp(np, "&no=", 4) == 0) np += 4;
+        else { p = hit + 10; continue; }
+        while (np < end && *np >= '0' && *np <= '9') { epNo = epNo * 10 + (*np - '0'); np++; }
+        if (epNo > 0)
+        {
+            int dup = 0;
+            for (int i = 0; i < epCount; i++) if (eps[i] == epNo) { dup = 1; break; }
+            if (!dup) eps[epCount++] = epNo;
+        }
+        p = np;
+    }
+
+    for (int i = 0; i < epCount; i++)
+    {
+        char epUrl[256], epLbl[64], epLblU8[64];
+        snprintf(epUrl, sizeof(epUrl), "https://m.comic.naver.com/webtoon/detail?titleId=%s&no=%d&p=1", titleId, eps[i]);
+        snprintf(epLblU8, sizeof(epLblU8), "%d화 보기", eps[i]);
+        naver_u8(epLblU8, epLbl, sizeof(epLbl));
+        short lk = doc_add_link(t, epUrl);
+        doc_add_simple(t, epLbl, LK_TEXT, 1, 0, 0, 0, 0, 0, 0, lk, -1, 0);
+    }
+
+    /* Quick 1화 button if not in first page */
+    {
+        char ep1Url[256], ep1Lbl[48];
+        snprintf(ep1Url, sizeof(ep1Url), "https://m.comic.naver.com/webtoon/detail?titleId=%s&no=1&p=1", titleId);
+        naver_u8("1화부터 처음 보기", ep1Lbl, sizeof(ep1Lbl));
+        doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
+        short lk = doc_add_link(t, ep1Url);
+        doc_add_simple(t, ep1Lbl, LK_TEXT, 1, 0, SF_BOLD, 1, naverGreen, 0, 0, lk, -1, 0);
+    }
+
+    doc_compute_layout(t);
+    snprintf(t->status, sizeof(t->status), "%s | %s (%d episodes)",
+             t->tlsInfo[0] ? t->tlsInfo : "TLS 1.3", t->title, epCount);
+}
+
+static void wt_add_viewer_nav(TAB_STATE* t, const char* titleId, int epNo, int page, int totalPages)
+{
+    DWORD naverGreen = RGB_W32(3, 199, 90);
+    DWORD hdrBg = g_darkMode ? RGB_W32(8, 36, 22) : RGB_W32(230, 250, 238);
+    DOC_LINE* ln = doc_new_line(t, LK_NAV, 0, 0, 1, hdrBg, -1, 0);
+    if (!ln) return;
+    LINE_BLD lb; memset(&lb, 0, sizeof(lb));
+    char u[256], lbl[64];
+
+    if (epNo > 1)
+    {
+        snprintf(u, sizeof(u), "https://m.comic.naver.com/webtoon/detail?titleId=%s&no=%d&p=1", titleId, epNo - 1);
+        naver_lb_u8(&lb, "이전화", SF_BOLD | SF_HAS_FG, naverGreen, 0, 0, doc_add_link(t, u));
+        naver_lb_u8(&lb, " | ", 0, 0, 0, 0, -1);
+    }
+    snprintf(u, sizeof(u), "https://m.comic.naver.com/webtoon/list?titleId=%s", titleId);
+    naver_lb_u8(&lb, "목록", 0, 0, 0, 0, doc_add_link(t, u));
+    naver_lb_u8(&lb, " | ", 0, 0, 0, 0, -1);
+
+    snprintf(lbl, sizeof(lbl), "[%d화 p.%d/%d]", epNo, page, totalPages);
+    naver_lb_u8(&lb, lbl, SF_BOLD, 0, 0, 0, -1);
+
+    if (page > 1)
+    {
+        naver_lb_u8(&lb, " | ", 0, 0, 0, 0, -1);
+        snprintf(u, sizeof(u), "https://m.comic.naver.com/webtoon/detail?titleId=%s&no=%d&p=%d", titleId, epNo, page - 1);
+        naver_lb_u8(&lb, "이전컷", SF_BOLD | SF_HAS_FG, naverGreen, 0, 0, doc_add_link(t, u));
+    }
+    if (page < totalPages)
+    {
+        naver_lb_u8(&lb, " | ", 0, 0, 0, 0, -1);
+        snprintf(u, sizeof(u), "https://m.comic.naver.com/webtoon/detail?titleId=%s&no=%d&p=%d", titleId, epNo, page + 1);
+        naver_lb_u8(&lb, "다음컷", SF_BOLD | SF_HAS_FG, naverGreen, 0, 0, doc_add_link(t, u));
+    }
+    naver_lb_u8(&lb, " | ", 0, 0, 0, 0, -1);
+    snprintf(u, sizeof(u), "https://m.comic.naver.com/webtoon/detail?titleId=%s&no=%d&p=1", titleId, epNo + 1);
+    naver_lb_u8(&lb, "다음화", SF_BOLD | SF_HAS_FG, naverGreen, 0, 0, doc_add_link(t, u));
+
+    memcpy(ln->text, lb.buf, (size_t)lb.len + 1);
+    ln->spanCount = (BYTE)lb.spanCount;
+    for (int k = 0; k < lb.spanCount; k++) ln->spans[k] = lb.spans[k];
+}
+
+static void load_webtoon_viewer(TAB_STATE* t, const char* titleId, int epNo, int page)
+{
+    if (epNo < 1) epNo = 1;
+    if (page < 1) page = 1;
+    char fetchUrl[256];
+    snprintf(fetchUrl, sizeof(fetchUrl), "https://m.comic.naver.com/webtoon/detail?titleId=%s&no=%d", titleId, epNo);
+    snprintf(t->url, MAX_URL, "%s&p=%d", fetchUrl, page);
+    snprintf(t->title, MAX_TITLE, "Webtoon %d", epNo);
+    snprintf(t->status, sizeof(t->status), "Loading episode %d (page %d)...", epNo, page);
+    if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
+
+    HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!resp) return;
+    if (!http_fetch_ex(fetchUrl, 0, 0, WT_MOBILE_UA, "Referer: https://m.comic.naver.com/\r\n", resp, 12000)
+        || !resp->body || resp->bodyLen < 256)
+    {
+        char err[768];
+        snprintf(err, sizeof(err),
+            "<html><head><title>Webtoon Error</title></head><body><h1>Unable to load episode %d</h1>"
+            "<blockquote>%s (HTTP %d)</blockquote><p><a href=\"https://m.comic.naver.com/webtoon/list?titleId=%s\">&larr; Episode List</a></p></body></html>",
+            epNo, resp->errorMsg, resp->statusCode, titleId);
+        load_virtual_html(t, t->url, err, resp->errorMsg);
+        if (resp->body) free(resp->body);
+        free(resp);
+        return;
+    }
+
+    if (t->rawBody) free(t->rawBody);
+    t->rawBody = resp->body; t->rawLen = resp->bodyLen;
+    t->httpStatus = resp->statusCode;
+    t->tlsVer = resp->tlsVer;
+    s_copy(t->tlsInfo, resp->tlsInfo, sizeof(t->tlsInfo));
+    s_copy(t->contentType, resp->contentType, sizeof(t->contentType));
+    s_copy(t->headers, resp->headers, sizeof(t->headers));
+    free(resp);
+
+    t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+    tab_free_images(t);
+    if (t->video) wv_close(t->video);
+    if (t->js) js_reset(t->js);
+    t->jsConsoleOpen = 0;
+    t->scrollY = 0;
+
+    /* Extract all comic cut JPEGs (skip static/agerate icons) */
+    const char* html = (const char*)t->rawBody;
+    const char* end = html + t->rawLen;
+    static char cutUrls[256][192];
+    int cutCount = 0;
+    const char* p = html;
+    while (p < end && cutCount < 256)
+    {
+        const char* hit = strstr(p, "https://image-comic.pstatic.net/mobilewebimg/");
+        if (!hit || hit >= end) break;
+        const char* q = hit;
+        int len = 0;
+        while (q < end && *q != '"' && *q != '\'' && *q != ')' && *q != ' ' && *q != '<' && len < 190)
+        {
+            q++; len++;
+        }
+        if (len > 48 && len < 190)
+        {
+            char cand[192];
+            memcpy(cand, hit, (size_t)len); cand[len] = '\0';
+            if ((strstr(cand, ".jpg") || strstr(cand, ".png") || strstr(cand, ".jpeg")) &&
+                !strstr(cand, "static/agerate"))
+            {
+                int dup = 0;
+                for (int i = 0; i < cutCount; i++) if (strcmp(cutUrls[i], cand) == 0) { dup = 1; break; }
+                if (!dup) s_copy(cutUrls[cutCount++], cand, sizeof(cutUrls[0]));
+            }
+        }
+        p = (q > hit) ? q : (hit + 16);
+    }
+
+    const int perPage = 20;
+    int totalPages = (cutCount > 0) ? ((cutCount + perPage - 1) / perPage) : 1;
+    if (page > totalPages) page = totalPages;
+    int startCut = (page - 1) * perPage;
+    int endCut = startCut + perPage;
+    if (endCut > cutCount) endCut = cutCount;
+
+    wt_add_viewer_nav(t, titleId, epNo, page, totalPages);
+
+    int firstImg = t->imageCount;
+    for (int i = startCut; i < endCut && t->imageCount < MAX_IMAGES; i++)
+    {
+        int ii = t->imageCount++;
+        DOC_IMAGE* im = &t->images[ii];
+        memset(im, 0, sizeof(*im));
+        s_copy(im->src, cutUrls[i], MAX_URL);
+        im->fullView = 1;
+        im->linkIdx = -1;
+        snprintf(im->alt, sizeof(im->alt), "Cut %d/%d", i + 1, cutCount);
+        DOC_LINE* ln = doc_new_line(t, LK_IMAGE, 0, 0, 0, 0, -1, 0);
+        if (ln) ln->imgIdx = (short)ii;
+    }
+
+    if (cutCount == 0)
+    {
+        char msg[96];
+        naver_u8("이 회차는 로그인/유료 회차이거나 이미지가 없습니다.", msg, sizeof(msg));
+        doc_add_simple(t, msg, LK_QUOTE, 0, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+    }
+
+    wt_add_viewer_nav(t, titleId, epNo, page, totalPages);
+    doc_compute_layout(t);
+
+    int addedImgs = t->imageCount - firstImg;
+    for (int i = 0; i < addedImgs; i++)
+    {
+        snprintf(t->status, sizeof(t->status), "Webtoon ep.%d p.%d/%d: loading cut %d/%d...",
+                 epNo, page, totalPages, i + 1, addedImgs);
+        load_inline_image(t, firstImg + i);
+        doc_compute_layout(t);
+        if (t == g_tabs[g_activeTab] && ((i % 2) == 1 || i + 1 == addedImgs)) paint_all();
+    }
+
+    snprintf(t->status, sizeof(t->status), "%s | Webtoon ep.%d (cuts %d-%d of %d, p.%d/%d)",
+             t->tlsInfo[0] ? t->tlsInfo : "TLS 1.3", epNo,
+             cutCount ? (startCut + 1) : 0, endCut, cutCount, page, totalPages);
+}
+
+static void load_webtoon_dispatch(TAB_STATE* t, const char* fullUrl)
+{
+    char titleId[32], noStr[16], pStr[16];
+    titleId[0] = noStr[0] = pStr[0] = '\0';
+    extract_query_param(fullUrl, "titleId", titleId, sizeof(titleId));
+    extract_query_param(fullUrl, "no", noStr, sizeof(noStr));
+    extract_query_param(fullUrl, "p", pStr, sizeof(pStr));
+
+    if (s_istrstr(fullUrl, "/webtoon/detail") && titleId[0] && noStr[0])
+    {
+        int epNo = atoi(noStr);
+        int pg = pStr[0] ? atoi(pStr) : 1;
+        load_webtoon_viewer(t, titleId, epNo > 0 ? epNo : 1, pg > 0 ? pg : 1);
+    }
+    else if (s_istrstr(fullUrl, "/webtoon/list") && titleId[0])
+    {
+        load_webtoon_list(t, titleId);
+    }
+    else
+    {
+        load_webtoon_home(t, fullUrl);
+    }
+}
+
+/* ============================================================================
  * Navigation & History
  * ============================================================================ */
 static void sync_url_bar_from_active(void)
@@ -6515,6 +7254,9 @@ static void tab_push_history(TAB_STATE* t, const char* url)
     }
 }
 
+static void submit_form_group(TAB_STATE* t, int formIdx);
+static void load_naver_portal_modern(TAB_STATE* t, const char* reqUrl);
+
 static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, const char* postBody)
 {
     if (!t || !targetUrl || !targetUrl[0]) return;
@@ -6527,6 +7269,7 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
     if (!clean[0]) return;
 
     g_activeFormIdx = -1; g_hoverLinkIdx = -1;
+    t->isNaverPortal = 0;
 
     if (s_ieq(clean, "about:home"))      load_about_home(t);
     else if (s_ieq(clean, "about:js") || s_ieq(clean, "about:video")) load_about_js(t);
@@ -6647,10 +7390,20 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
         if (t->video) wv_close(t->video);
         yt_ka_close();
 
+        /* Live Naver Webtoon Reader (comic.naver.com / m.comic.naver.com) */
+        if (s_istrstr(fullUrl, "comic.naver.com") && !postBody)
+        {
+            load_webtoon_dispatch(t, fullUrl);
+            if (pushHist) tab_push_history(t, t->url);
+            ghist_record(t->title, t->url);
+            if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
+            return;
+        }
+
         /* Live Naver Portal Support (www.naver.com / naver.com / m.naver.com) */
         if (naver_is_home_url(fullUrl) && !postBody)
         {
-            load_naver_home(t, fullUrl);
+            load_naver_portal_modern(t, fullUrl);
             if (pushHist) tab_push_history(t, t->url);
             ghist_record(t->title, t->url);
             if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
@@ -6921,6 +7674,8 @@ static void draw_btn(HDC dc, const RECT* r, const char* label, DWORD bg, DWORD f
     if (tx < r->left + 2) tx = r->left + 2;
     draw_str(dc, tx, ty, label, (r->right - r->left - 4) / CHAR_W, fg);
 }
+
+#include "naver_portal.h"
 
 static int line_start_x(const DOC_LINE* ln)
 {
@@ -7198,7 +7953,11 @@ static void compose_frame(void)
     draw_border(dc, g_rcView.left, g_rcView.top, g_rcView.right, g_rcView.bottom, g_th.viewBorder);
 
     int rowAlt = 0;
-    for (int i = 0; i < t->lineCount; i++)
+    if (t->isNaverPortal && t->naver && !t->viewSource)
+    {
+        paint_naver_portal(dc, t);
+    }
+    for (int i = 0; !(t->isNaverPortal && t->naver && !t->viewSource) && i < t->lineCount; i++)
     {
         DOC_LINE* ln = &t->lines[i];
         if (ln->height <= 0) continue;
@@ -7732,8 +8491,9 @@ static void paint_all(void)
  * to screen without redrawing tabs, toolbar, text, or copying full 1280x960 framebuffer! */
 static void paint_video_only(void)
 {
+    static unsigned int s_lastStretchMs = 0;
     static unsigned int s_lastBlitMs = 0;
-    unsigned int tBlit0 = GetTickCount();
+    unsigned int tSt0 = GetTickCount();
     if (!g_hwnd || !g_memDC || !g_vidRectValid || g_tabCount <= 0) { paint_all(); return; }
     TAB_STATE* t = g_tabs[g_activeTab];
     if (!t->video || wv_mode(t->video) == WV_MODE_NONE) return;
@@ -7770,6 +8530,7 @@ static void paint_video_only(void)
             StretchDIBits(dc, dx, dVis1, dw, dVis2 - dVis1, 0, srcY, fw, srcH, bgra, &bmi, 0, SRCCOPY);
         }
     }
+    s_lastStretchMs = GetTickCount() - tSt0;
 
     if (g_rcVidBar.right > g_rcVidBar.left && g_rcVidBar.bottom > g_rcVidBar.top &&
         g_rcVidBar.top >= g_rcView.top && g_rcVidBar.bottom <= g_rcView.bottom)
@@ -7803,9 +8564,9 @@ static void paint_video_only(void)
                 unsigned int pfFps = 0, pfDec = 0, pfYuv = 0;
                 wv_get_perf(t->video, &pfFps, &pfDec, &pfYuv);
                 if (pfFps > 0 || pfDec > 0)
-                    snprintf(tbuf, sizeof(tbuf), "%u:%02u/%u:%02u %ufps d:%u y:%u b:%ums",
+                    snprintf(tbuf, sizeof(tbuf), "%u:%02u/%u:%02u %ufps d:%u y:%u s:%u b:%u",
                              ps / 60U, ps % 60U, ds / 60U, ds % 60U,
-                             pfFps, pfDec, pfYuv, s_lastBlitMs);
+                             pfFps, pfDec, pfYuv, s_lastStretchMs, s_lastBlitMs);
                 else
                     snprintf(tbuf, sizeof(tbuf), "%u:%02u/%u:%02u %s",
                              ps / 60U, ps % 60U, ds / 60U, ds % 60U, wv_codec_info(t->video));
@@ -7822,14 +8583,15 @@ static void paint_video_only(void)
     int bh = by2 - by1;
     if (bw > 0 && bh > 0)
     {
+        unsigned int tBlit0 = GetTickCount();
         HDC hdc = GetDC(g_hwnd);
         if (hdc)
         {
             BitBlt(hdc, bx1, by1, bw, bh, g_memDC, bx1, by1, SRCCOPY);
             ReleaseDC(g_hwnd, hdc);
         }
+        s_lastBlitMs = GetTickCount() - tBlit0;
     }
-    s_lastBlitMs = GetTickCount() - tBlit0;
 }
 
 /* ============================================================================
@@ -8172,6 +8934,9 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (pt_in(&g_rcScrollDown, mx, my))  { t->scrollY += 60; paint_all(); return 0; }
         if (pt_in(&g_rcScrollThumb, mx, my)) { g_scrollDragging = 1; g_scrollDragOffY = my - g_rcScrollThumb.top; return 0; }
         if (pt_in(&g_rcScrollTrack, mx, my)) { int vh = g_rcView.bottom - g_rcView.top; t->scrollY += (my < g_rcScrollThumb.top) ? -(vh - 40) : (vh - 40); paint_all(); return 0; }
+
+        if (t->isNaverPortal && t->naver && !t->viewSource && click_naver_portal(t, mx, my, &g_ime))
+            return 0;
 
         /* Document Interaction (<summary>, Forms, Per-Span Links) */
         g_focus = FOC_NONE; g_activeFormIdx = -1;

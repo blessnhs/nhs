@@ -2,6 +2,7 @@
 #include "Types.h"
 #include "AssemblyUtility.h"
 #include "Keyboard.h"
+#include "ACPI.h"
 #include "Queue.h"
 #include "Synchronization.h"
 #include "./HID/keyboard_US.h"
@@ -271,28 +272,7 @@ void EnableA20Gate( void )
  */
 void Reboot( void )
 {
-    int i;
-    
-    // 입력 버퍼(포트 0x60)에 데이터가 비어있으면 출력 포트에 값을 쓰는 커맨드와 출력 포트 데이터 전송
-    for( i = 0 ; i < 0xFFFF ; i++ )
-    {
-        // 입력 버퍼(포트 0x60)가 비었으면 커맨드 전송 가능
-        if( IsInputBufferFull() == FALSE )
-        {
-            break;
-        }
-    }
-    
-    // 커맨드 레지스터(0x64)에 출력 포트 설정 커맨드(0xD1)을 전달
-    OutPortByte( 0x64, 0xD1 );
-    
-    // 입력 버퍼(0x60)에 0을 전달하여 프로세서를 리셋(Reset)함
-    OutPortByte( 0x60, 0x00 );
-    
-    while( 1 )
-    {
-        ;
-    }
+    ACPI_Reboot();
 }
 
 ////////////////////////////////////////////////////////////////////////////////

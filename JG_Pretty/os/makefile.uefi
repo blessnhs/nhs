@@ -50,6 +50,10 @@ image: BootUEFI Kernel64 WinApps
 		if [ -f WinApps/starcraft.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/starcraft.exe ::/WinApps/starcraft.exe; fi; \
 		mcopy -i /tmp/jgos_esp.img WinApps/videoplayer.exe ::/WinApps/videoplayer.exe; \
 		if [ -f WinApps/zipmgr.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/zipmgr.exe ::/WinApps/zipmgr.exe; fi; \
+		if [ -f WinApps/imageviewer.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/imageviewer.exe ::/WinApps/imageviewer.exe; fi; \
+		if [ -f WinApps/pdfviewer.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/pdfviewer.exe ::/WinApps/pdfviewer.exe; fi; \
+		if [ -f WinApps/jgdoc.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/jgdoc.exe ::/WinApps/jgdoc.exe; fi; \
+		if [ -f WinApps/jgsheet.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/jgsheet.exe ::/WinApps/jgsheet.exe; fi; \
 		if [ -f WinApps/retro32.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/retro32.exe ::/WinApps/retro32.exe; fi; \
 		if [ -f WinApps/explorer.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/explorer.exe ::/WinApps/explorer.exe; fi; \
 		if [ -f WinApps/wifimgr.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/wifimgr.exe ::/WinApps/wifimgr.exe; fi; \
@@ -76,6 +80,10 @@ image: BootUEFI Kernel64 WinApps
 		mcopy -i $(ESP_IMG) BootUEFI/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI; \
 		mcopy -i $(ESP_IMG) WinApps/videoplayer.exe ::/WinApps/videoplayer.exe; \
 		if [ -f WinApps/zipmgr.exe ]; then mcopy -i $(ESP_IMG) WinApps/zipmgr.exe ::/WinApps/zipmgr.exe; fi; \
+		if [ -f WinApps/imageviewer.exe ]; then mcopy -i $(ESP_IMG) WinApps/imageviewer.exe ::/WinApps/imageviewer.exe; fi; \
+		if [ -f WinApps/pdfviewer.exe ]; then mcopy -i $(ESP_IMG) WinApps/pdfviewer.exe ::/WinApps/pdfviewer.exe; fi; \
+		if [ -f WinApps/jgdoc.exe ]; then mcopy -i $(ESP_IMG) WinApps/jgdoc.exe ::/WinApps/jgdoc.exe; fi; \
+		if [ -f WinApps/jgsheet.exe ]; then mcopy -i $(ESP_IMG) WinApps/jgsheet.exe ::/WinApps/jgsheet.exe; fi; \
 		mcopy -i $(ESP_IMG) Kernel/64bit/Kernel64.bin ::/EFI/JGOS/Kernel64.bin; \
 	fi
 	@echo "============== UEFI Image Complete: $(ESP_IMG) =================="

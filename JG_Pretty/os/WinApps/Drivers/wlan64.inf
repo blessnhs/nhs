@@ -1,0 +1,45 @@
+; Universal Laptop PCIe Wi-Fi Driver INF (Qualcomm / MediaTek / Broadcom) for JG OS
+[Version]
+Signature   = "$Windows NT$"
+Class       = Net
+ClassGUID   = {4d36e972-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 12/17/2026,10.0.26100.1
+CatalogFile = wlan64.cat
+
+[Manufacturer]
+%Provider% = WlanDrv, NTamd64
+
+[WlanDrv.NTamd64]
+%QCA6174%  = Wlan_Inst, PCI\VEN_168C&DEV_003E
+%QCA9377%  = Wlan_Inst, PCI\VEN_168C&DEV_0042
+%WCN6855%  = Wlan_Inst, PCI\VEN_17CB&DEV_1103
+%WCN7850%  = Wlan_Inst, PCI\VEN_17CB&DEV_1107
+%MT7921%   = Wlan_Inst, PCI\VEN_14C3&DEV_7961
+%MT7922%   = Wlan_Inst, PCI\VEN_14C3&DEV_0616
+%MT7921K%  = Wlan_Inst, PCI\VEN_14C3&DEV_0608
+%BCM4352%  = Wlan_Inst, PCI\VEN_14E4&DEV_43B1
+%BCM4360%  = Wlan_Inst, PCI\VEN_14E4&DEV_43A0
+
+[Wlan_Inst.Services]
+AddService = wlan64, 2, wlan64_Service_Inst
+
+[wlan64_Service_Inst]
+DisplayName   = %ServiceDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\wlan64.sys
+
+[Strings]
+Provider    = "JG OS Wireless Drivers"
+ServiceDesc = "Universal PCIe Wireless LAN Driver (wlan64)"
+QCA6174     = "Qualcomm Atheros QCA61x4A Wireless Network Adapter"
+QCA9377     = "Qualcomm Atheros QCA9377 Wireless Network Adapter"
+WCN6855     = "Qualcomm FastConnect 6900 (WCN6855) Wi-Fi 6E"
+WCN7850     = "Qualcomm FastConnect 7800 (WCN7850) Wi-Fi 7"
+MT7921      = "MediaTek Wi-Fi 6 MT7921 Wireless LAN Card"
+MT7922      = "MediaTek Wi-Fi 6E MT7922 Wireless LAN Card"
+MT7921K     = "MediaTek Wi-Fi 6 MT7921K (RZ608) Wireless LAN"
+BCM4352     = "Broadcom BCM4352 802.11ac Wireless Network Adapter"
+BCM4360     = "Broadcom BCM4360 802.11ac Wireless Network Adapter"

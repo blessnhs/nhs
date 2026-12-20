@@ -349,6 +349,7 @@ static void FreeWindow( QWORD qwID );
 
 // 윈도우와 윈도우 매니저 관련
 void InitializeGUISystem( void );
+void EnableCurrentCPUFramebufferWC( void );
 WINDOWMANAGER* GetWindowManager( void );
 QWORD GetBackgroundWindowID( void );
 void GetScreenArea( RECT* pstScreenArea );

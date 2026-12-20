@@ -2619,14 +2619,25 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
         return (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                            (QWORD)jg_async_launch_task, TASK_LOADBALANCINGID) != NULL) ? 1 : 0;
     }
-    if (jg_ends_ci(path, ".zip") || jg_ends_ci(path, ".mp4") || jg_ends_ci(path, ".avi") || jg_ends_ci(path, ".mov"))
+    BOOL isImage = jg_ends_ci(path, ".jpg") || jg_ends_ci(path, ".jpeg") ||
+                   jg_ends_ci(path, ".png") || jg_ends_ci(path, ".bmp");
+    const char* appName = NULL;
+    if (isImage) appName = "imageviewer.exe";
+    else if (jg_ends_ci(path, ".zip")) appName = "zipmgr.exe";
+    else if (jg_ends_ci(path, ".pdf")) appName = "pdfviewer.exe";
+    else if (jg_ends_ci(path, ".docx")) appName = "jgdoc.exe";
+    else if (jg_ends_ci(path, ".xlsx")) appName = "jgsheet.exe";
+    else if (jg_ends_ci(path, ".mp4") || jg_ends_ci(path, ".avi") || jg_ends_ci(path, ".mov"))
+        appName = "videoplayer.exe";
+
+    if (appName)
     {
         VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
         int cnt = VFS_CopyVolumeSnapshot(vols);
         for (int i = 0; i < cnt; i++)
         {
             char app[64];
-            SPrintf(app, "%c:/WinApps/%s", vols[i].letter, jg_ends_ci(path, ".zip") ? "zipmgr.exe" : "videoplayer.exe");
+            SPrintf(app, "%c:/WinApps/%s", vols[i].letter, appName);
             if (VFS_GetFileSize(app) > 0)
             {
                 k_strncpy(gs_jgLaunchPath, app, sizeof(gs_jgLaunchPath));
@@ -2636,8 +2647,7 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
             }
         }
     }
-    if (jg_ends_ci(path, ".html") || jg_ends_ci(path, ".htm") || jg_ends_ci(path, ".jpg") ||
-        jg_ends_ci(path, ".jpeg") || jg_ends_ci(path, ".png") || jg_ends_ci(path, ".bmp"))
+    if (jg_ends_ci(path, ".html") || jg_ends_ci(path, ".htm") || isImage)
     {
         VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
         int cnt = VFS_CopyVolumeSnapshot(vols);

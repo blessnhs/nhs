@@ -1,0 +1,49 @@
+; Intel(R) HD Graphics 530 (Skylake GT2) Display Driver INF for JG OS
+[Version]
+Signature   = "$Windows NT$"
+Class       = Display
+ClassGUID   = {4d36e968-e325-11ce-bfc1-08002be10318}
+Provider    = %Intel%
+DriverVer   = 12/16/2026,31.0.101.2130
+CatalogFile = igdlh64.cat
+
+[Manufacturer]
+%Intel% = IntelGfx, NTamd64
+
+[IntelGfx.NTamd64]
+%iSKLD_GT2%   = iSKLD_w10, PCI\VEN_8086&DEV_1912
+%iSKLM_GT2%   = iSKLD_w10, PCI\VEN_8086&DEV_191B
+%iSKLW_GT2%   = iSKLD_w10, PCI\VEN_8086&DEV_191D
+%iSKLU_GT2%   = iSKLD_w10, PCI\VEN_8086&DEV_1916
+%iSKLY_GT2%   = iSKLD_w10, PCI\VEN_8086&DEV_191E
+%iSKLD_GT1%   = iSKLD_w10, PCI\VEN_8086&DEV_1902
+%iSKLM_GT1%   = iSKLD_w10, PCI\VEN_8086&DEV_190B
+%iSKLU_GT3%   = iSKLD_w10, PCI\VEN_8086&DEV_1926
+%iSKLU_GT3E%  = iSKLD_w10, PCI\VEN_8086&DEV_1927
+%iSKLD_GT4%   = iSKLD_w10, PCI\VEN_8086&DEV_1932
+%iSKLM_GT4%   = iSKLD_w10, PCI\VEN_8086&DEV_193B
+
+[iSKLD_w10.Services]
+AddService = igfx, 2, igfx_Service_Inst
+
+[igfx_Service_Inst]
+DisplayName   = %ServiceDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 0
+ServiceBinary = %12%\igdkmd64.sys
+
+[Strings]
+Intel       = "Intel Corporation"
+ServiceDesc = "Intel(R) HD Graphics 530 Kernel Mode Driver (igdkmd64)"
+iSKLD_GT2   = "Intel(R) HD Graphics 530 (Skylake DT GT2)"
+iSKLM_GT2   = "Intel(R) HD Graphics 530 (Skylake Halo GT2)"
+iSKLW_GT2   = "Intel(R) HD Graphics P530 (Skylake Workstation GT2)"
+iSKLU_GT2   = "Intel(R) HD Graphics 520 (Skylake ULT GT2)"
+iSKLY_GT2   = "Intel(R) HD Graphics 515 (Skylake ULX GT2)"
+iSKLD_GT1   = "Intel(R) HD Graphics 510 (Skylake DT GT1)"
+iSKLM_GT1   = "Intel(R) HD Graphics 510 (Skylake Halo GT1)"
+iSKLU_GT3   = "Intel(R) Iris Graphics 540 (Skylake ULT GT3e)"
+iSKLU_GT3E  = "Intel(R) Iris Graphics 550 (Skylake ULT GT3e)"
+iSKLD_GT4   = "Intel(R) Iris Pro Graphics 580 (Skylake DT GT4e)"
+iSKLM_GT4   = "Intel(R) Iris Pro Graphics 580 (Skylake Halo GT4e)"

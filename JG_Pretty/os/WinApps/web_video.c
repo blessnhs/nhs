@@ -2241,7 +2241,7 @@ int wv_tick(WEB_VIDEO* v, unsigned int nowMs)
             v->playing = 0;
             v->ytBuffering = 0;
             if (v->waveOut) waveOutReset(v->waveOut);
-            wv_notify(v, "Stream paused (HTTP 403 / network error - Click Play to retry or R to reload)");
+            wv_notify(v, "Stopped at ~60s (YouTube HTTP 403 limit - set WinApps/yt_relay.cfg for full video)");
             return 1;
         }
 

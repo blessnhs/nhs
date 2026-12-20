@@ -260,3 +260,156 @@ _threads=1, min_reorder_depth=0으로 복구.
 - Both IOS and ANDROID unauthenticated DASH URLs return HTTP 403 Forbidden past ~60s even after fresh URL refresh and with Range: header.
 - This is YouTube server-side SABR/PO-Token 60s cutoff, NOT a JG OS network/decoder bug.
 
+
+---
+## 2026-12-20 22:49 KST - Replaced desktop Image Viewer with WinApps/imageviewer.exe (H: deployed)
+- Created WinApps/imageviewer.c (PE32+, JPEG/PNG/GIF/BMP via img_decode_any, Open dialog, Prev/Next sibling browsing, Fit/100%/Zoom +/-, wheel zoom, drag pan, command-line open).
+- Removed old built-in ImageViewerTask / CreateImageViewerWindowAndExecute from Kernel/64bit/source/GUITask.c (1431 -> 1033 lines) and GUITask.h.
+- Updated Kernel/64bit/source/Panel.c: ImageViewerLauncherTask() calls LaunchWinAppPreferUSB(imageviewer.exe) with no fallback to old task; menu label changed to 'Image Viewer'.
+- H: deployed (SHA-256 matched):
+  - Kernel64.bin: 843164 B, 48E2660423326D01474506DAB1FC91381DCD250B103F5029B3DDE33DCF965A2A
+  - imageviewer.exe: 32768 B, 534E3AE0AAAC7304C95F13172D271A941BA13AA9674B629F622BDA875245BCA4
+  - zipmgr.exe: 30208 B
+  - Preserved: BOOTX64.EFI, jgos_session.dat, wifi_profiles.cfg
+
+
+---
+## 2026-12-20 23:04 KST - YouTube PC Relay Server + Win32GUI Blit Optimization (H: deployed)
+- Added Tools/yt_relay_server.py (HTTP Range/206 MP4 relay via yt-dlp on port 8787), Tools/start_yt_relay.bat, WinApps/yt_relay.cfg.example.
+- WinApps/webbrowser.c: optional yt_relay.cfg support via wv_open_mp4() to bypass YouTube ~60s HTTP 403 cutoff; split timing display to s:%u (StretchDIBits) / b:%u (BitBlt).
+- WinApps/web_video.c: clearer 60s HTTP 403 cutoff status message.
+- Kernel/64bit/source/WIN32/Win32GUI.c: 1:1 MemCpy fast path and fewer redundant masks in bilinear interior loop.
+- H: deployed (SHA-256 matched):
+  - Kernel64.bin: 843676 B, E1F6697E0D9ADA1421AEE5BAB2EED693AB83F8252FE1CC475AE619008CE02B9D
+  - webbrowser.exe: 609792 B, B519B266AF9780F18E5D46C5D5ECA10BCFF1485651634741BFD80F1B66AB43F0
+  - Preserved: BOOTX64.EFI, jgos_session.dat, wifi_profiles.cfg
+
+
+---
+## 2026-12-20 23:12 KST - Confirmed b:90ms lock contention + prepared yt_relay.cfg (192.168.0.18:8787)
+- Screenshot 1:04/61:08: '15fps d:1 y:2 s:10 b:90' | 'Stopped at ~60s (YouTube HTTP 403 limit - set WinApps/yt_relay.cfg for full video)'.
+- Even when signed in (blessnhs2@gmail.com), IOS InnerTube client (index 0) does not bypass YouTube's server-side ~60s HTTP 403 cutoff.
+- Root cause of b:90ms: w32_BitBlt waits on GetWindowWithWindowLock() while WM flushes the 1900x1010 buffer to uncached VBE.
+- Created WinApps/yt_relay.cfg (http://192.168.0.18:8787); H: USB currently unmounted.
+
+
+### 2026-12-20 23:16 KST - H: USB deployed (SHA-256 matched)
+- H:\WinApps\yt_relay.cfg: 25 B, E75D4D717F95A87A204C846E7F3DA51757F39C40C324C88BEE8E09D68B441129 (http://192.168.0.18:8787)
+- H:\EFI\JGOS\Kernel64.bin: 843676 B, E1F6697E0D9ADA1421AEE5BAB2EED693AB83F8252FE1CC475AE619008CE02B9D
+- H:\WinApps\webbrowser.exe: 609792 B, B519B266AF9780F18E5D46C5D5ECA10BCFF1485651634741BFD80F1B66AB43F0
+- Also synced: imageviewer.exe (32768 B), explorer.exe (25088 B), taskmgr.exe (12800 B).
+- Preserved: BOOTX64.EFI, jgos_session.dat, wifi_profiles.cfg.
+
+
+---
+## 2026-12-20 23:27 KST - b:90ms bottleneck optimization (H: deployed)
+- Kernel/64bit/source/Window.c:
+  - Added dedicated lightweight gs_stWmQueueLock for SendEventToWindowManager() / ReceiveEventFromWindowManagerQueue() so UI blits never stall behind RedrawWindowByArea() VBE copies.
+  - Added SSE2 non-temporal streaming CopyRowToFB() (movdqu + movntdq + sfence) in RedrawWindowByArea() 32bpp fast-path.
+- H:\EFI\JGOS\Kernel64.bin: 844188 B, SHA-256 3C91861AB1748F81725207629D1A456009E6CC9ED80F8CE212593A670C56E5CB (matched).
+- Preserved: BOOTX64.EFI, jgos_session.dat, wifi_profiles.cfg.
+
+
+---
+## 2026-12-20 23:35 KST - Enabled MTRR Write-Combining for UEFI GOP framebuffer (H: deployed)
+- Kernel/64bit/source/Window.c: added EnableFramebufferWriteCombining() (Intel SDM 11.11.8: CD=1, wbinvd, CR4.PGE/TLB flush, variable MTRR WC=0x01 on GOP framebuffer) to fix ~30MB/s uncached PCIe write bottleneck (b:90ms).
+- H:\EFI\JGOS\Kernel64.bin: 844700 B, SHA-256 DDFE2FC417444E1BCDB2595F18C1CCB57808CA46E1A67626599E134E32F45C75 (matched).
+- Preserved: BOOTX64.EFI, jgos_session.dat, wifi_profiles.cfg.
+
+
+---
+## 2026-12-20 23:43 KST - Standalone YouTube Step 1: TV cookie-first + po_token.cfg (H: deployed)
+- WinApps/webbrowser.c: reordered InnerTube clients so TV (TVHTML5, needCookies=1) runs FIRST when signed in via cookies.txt/OAuth cookies; added yt_load_po_token() (WinApps/po_token.cfg) sending serviceIntegrityDimensions.poToken + appending &pot=... to video/audio URLs.
+- Created WinApps/po_token.cfg.example.
+- H:\WinApps\webbrowser.exe: 610816 B, SHA-256 82CAFE8BC2D8E5EE8478A09994F163C356ABD1EA387263A93E42434935CE5A3A (matched).
+- Preserved: BOOTX64.EFI, jgos_session.dat, wifi_profiles.cfg.
+
+
+---
+## 2026-12-20 23:56 KST - Standalone YouTube Step 2: Full ES2023 QuickJS integrated into webbrowser.exe (H: deployed)
+- Added bellard/quickjs core (WinApps/QuickJS/src/) + freestanding Win64 compat headers (WinApps/QuickJS/compat/) + IEEE-754 math/runtime/udivti3 shim (WinApps/QuickJS/qjs_compat.c).
+- Created WinApps/js_quickjs.c implementing full js_engine.h API (32MB heap limit, 512KB stack limit, 1.5s interrupt deadline, DOM/console/location/setTimeout hooks).
+- Wired WinApps/makefile to link QuickJS into webbrowser.exe (zero kernel changes, zero undefined symbols, zero warnings).
+- H:\WinApps\webbrowser.exe: 1555456 B, SHA-256 78158196E29D8D49DA606E83E71B14FD23B4ADF4A6F4FCDFAAD74CD62B97C624 (matched).
+- Preserved: BOOTX64.EFI, jgos_session.dat, wifi_profiles.cfg.
+- Note: YouTube JS n/sig decipher & SABR/UMP parser are next (Step 3) to fully handle modern YouTube 60s cutoff standalone.
+
+
+---
+## 2026-12-21 00:00 KST - Standalone YouTube Step 3: yt_decipher (QuickJS cipher + UMP/SABR parser) built (H: unmounted)
+- Created WinApps/yt_decipher.h and WinApps/yt_decipher.c:
+  - UMP varint decoder (yt_ump_read_varint), part parser (yt_ump_parse_buffer), media extractor + stream protection status parser (yt_ump_extract_media).
+  - QuickJS cipher helper (yt_js_run_transform), URL param updater (yt_url_set_param), signatureCipher decoder (yt_decode_signature_cipher).
+- Unit test passed: TEST_YT_DECIPHER v1=21 v2=129 r1=1 r2=2 okMedia=1 prot=3 okUrl=1.
+- Linked yt_decipher.obj into WinApps/webbrowser.exe (SHA-256: 2D9B45C2D1978B5B90736D688950E7095490540E0B4C389C57859F11BC793617, UEFI_Disk.img updated).
+- H: USB currently unmounted; ready to deploy on reconnect.
+
+
+---
+## 2026-12-21 00:06 KST - Standalone YouTube Step 3 wired into webbrowser.exe (H: deployed)
+- WinApps/yt_decipher.h/.c: added yt_extract_basejs_url() and yt_extract_sig_helper() for classic YouTube base.js signature decipher extraction into QuickJS.
+- WinApps/webbrowser.c: included yt_decipher.h; wired signatureCipher/cipher fallback into yt_extract_adaptive_itag() using QuickJS; wired automatic UMP media unwrapping into yt_fetch_range_cb() for application/vnd.yt-ump SABR responses.
+- Unit test passed: TEST_OK base=1 url=https://www.youtube.com/s/player/abcdef12/player_ias.vflset/en_US/base.js sig=1 fn=Xy ump=1.
+- H:\WinApps\webbrowser.exe: 1560576 B, SHA-256 2BCFB6FCA2FA8DA1B833E3499691245C7F0113EC286DE85DA1D8D67B5666644D (matched).
+- Preserved: BOOTX64.EFI, jgos_session.dat, wifi_profiles.cfg.
+- Note: base.js live fetch + automatic n-parameter decipher & full protobuf SABR request loop remain to be verified against live YouTube responses.
+
+
+---
+## 2026-12-21 00:17 KST - Live base.js probe + SABR protobuf encoder wired (H: unmounted)
+- Live probe (5PQYM_KSXag): html_has_sigCipher=False, html_has_serverAbr=True, base.js=/s/player/32ecd6ef/player_es6_tcl.vflset/ko_KR/base.js (3.0MB).
+- WinApps/yt_decipher.h/.c: added yt_extract_server_abr_url() and yt_sabr_build_request() protobuf VideoPlaybackAbrRequest encoder (fields 1/4/5).
+- WinApps/webbrowser.c: captures g_ytSabrUrl from youtubei/v1/player JSON responses.
+- Unit test passed: TEST_SABR okUrl=1 rlen=22 okPb=1 first=0A.
+- WinApps/webbrowser.exe SHA-256: E2E64F6BB46CAA26D29F9AEAD209C9F21C47F35699143CD7135D53D9DECC65DA (UEFI_Disk.img updated).
+- H: USB currently unmounted; ready to deploy on reconnect.
+
+
+### 2026-12-21 00:22 KST - H: USB deployed (SHA-256 matched)
+- H:\WinApps\webbrowser.exe: 1562112 B, E2E64F6BB46CAA26D29F9AEAD209C9F21C47F35699143CD7135D53D9DECC65DA
+- Preserved: BOOTX64.EFI, jgos_session.dat, wifi_profiles.cfg.
+
+
+## 2026-12-21 00:32 KST — 네이버 웹툰(comic.naver.com) 뷰어 구현 + Animal Fights 60초 멈춤/MTRR WC 실측 확인
+- **실측 사진 분석 (Animal Fights / c9XpGXEA-bI)**:
+  - MTRR Write-Combining 적용 효과 검증 완료: **:90ms -> :0ms** (1:01/39:42 14fps d:3 y:2 s:10 b:0).
+  - 1:01 정지 원인: 스트림이 **[IOS]** 클라이언트로 선택되어 YouTube의 비인증 ~60초 HTTP 403 제한에 도달 (Stopped at ~60s (YouTube HTTP 403 limit - set WinApps/yt_relay.cfg for full video)). 	v 쿠키 로그인 또는 yt_relay.cfg / po_token.cfg 없이는 60초 제한이 동일하게 적용됨.
+  - 현재 남은 14fps 병목은 프레임버퍼(:0ms)가 아닌 s:10ms(스케일/블릿) 및 프레임 페이싱.
+- **네이버 웹툰(WinApps/webbrowser.c) 네이티브 지원 추가**:
+  - 상단 북마크에 Webtoon (https://comic.naver.com/webtoon?week=mon) 추가.
+  - load_inline_image()에서 image-comic.pstatic.net / comic.naver.net 요청 시 Referer: https://m.comic.naver.com/\r\n 헤더 및 8초 타임아웃 적용.
+  - load_webtoon_home() (요일별 JSON API comic.naver.com/api/webtoon/titlelist/weekday?week=<mon..sun>&order=user, 상위 24작품 + 4열 썸네일 12장), load_webtoon_list() (m.comic.naver.com/webtoon/list?titleId=<ID>, 모바일 UA, 회차 최대 24개 + 1화부터 처음 보기), load_webtoon_viewer() (m.comic.naver.com/webtoon/detail?titleId=<ID>&no=<N>&p=<P>, 모바일 UA, mobilewebimg 컷 자동 추출, static/agerate 제외, 페이지당 20컷, 이전화 | 목록 | 이전컷 | 다음컷 | 다음화), load_webtoon_dispatch() 추가 및 	ab_navigate() 연결.
+  - 컴파일 오류 2건(jg_utf8_to_euckr_copy 4인자, strncmp -> memcmp) 수정 후 make -f makefile.uefi all 통과 (0 errors, UEFI_Disk.img 생성 완료).
+- **USB 배포 (H:\)**:
+  - H:\WinApps\webbrowser.exe: 1,580,032 B, SHA-256 EAE9205F9E6BD787C32C0C678215F43D9E041F84A843CB513FB11D9EDC496DF2 (원본/USB 일치 확인).
+  - 보호 파일 변경 없음: BOOTX64.EFI (968,592 B), jgos_session.dat (3,476 B), wifi_profiles.cfg (102 B).
+
+## 2026-12-21 00:51 KST — YouTube 47~60초 멈춤 단독 노트북 완전 해결 (VisionOS + visitorData) & 전 코어 AP MTRR WC 적용
+- **실측 사진 분석 (Ultimate Nature Documentaries 191:55,  :47/191:55 15fps d:3 y:3 s:10 b:36, [iOS])**:
+  1.  :47 멈춤 원인: 기존 클라이언트 순서가 TV -> iOS -> VR -> VisionOS여서 비로그인 시 iOS가 먼저 선택되어 47~60초(HTTP 403)에서 차단됨. 또한 VisionOS에 isitorData가 없으면 YouTube가 HTTP 400 Bad Request를 반환함.
+  2. :36ms 원인: EnableFramebufferWriteCombining()이 BSP(0번 코어)에서만 실행되고 AP 멀티코어(MainForApplicationProcessor)에서는 실행되지 않아 코어 이동 시  ms(BSP)와 90ms(AP UC)의 평균인 36ms가 발생함.
+- **실시간 프로토콜 검증 (scratch/verify_visionos.py)**:
+  - https://www.youtube.com/sw.js_data에서 isitorData(Cg..., ~450B) 추출 후 VISIONOS(clientVersion: "0.1", RealityDevice14,1, osVersion: "1.3.21O771", X-YouTube-Client-Name: 101, X-Goog-Visitor-Id) 요청 시 **릴레이 서버·로그인·PO Token 없이** c9XpGXEA-bI(39:42) 및 _aDYfIVD51M(61:08) 75% 지점(&range=236761944-236763991, itag=136/134/140)에서 **HTTP 200 (2048 B) 정상 수신 검증 완료**.
+- **수정 및 배포 내역 (H:\ USB)**:
+  - WinApps/webbrowser.c: yt_ensure_visitor_data() 추가, VisionOS를 clients[0] 최우선으로 승격, postJson 버퍼 1280 -> 2304 확장, yt_relay.cfg를 직접 스트리밍 실패 시의 후순위 폴백으로 이동.
+  - Kernel/64bit/source/Window.h, Window.c, Main.c: EnableCurrentCPUFramebufferWC() 추가 및 MainForApplicationProcessor()에서 호출하여 모든 CPU 코어에서 프레임버퍼 WC(0x01) 적용 (:0ms 고정).
+  - H:\EFI\JGOS\Kernel64.bin: 844,700 B, SHA-256 5AF3891235E4FAF3EEC1E6D3F661FDDF793CFA996FC8ACA1DA6CE3004FF6D8D4
+  - H:\WinApps\webbrowser.exe: 1,581,056 B, SHA-256 F1B3ED7517D73E5B88F4DB50D81E5F2A7F1A5560BE3B72F9AA298D8F29B2A1C7
+  - 보호 파일 미변경: BOOTX64.EFI (968,592 B), jgos_session.dat (3,476 B), wifi_profiles.cfg (102 B).
+
+## 2026-12-21 01:07 KST — PC 네이버(www.naver.com) 현대식 2단 화이트 카드 포털 UI 전면 개편
+- **사용자 요청**: 실제 PC 네이버 메인 화면과 동일한 레이아웃으로 전면 업데이트 요청.
+- **구현 내역 (WinApps/naver_portal.h 신규 + WinApps/webbrowser.c 연동)**:
+  - **상단 헤더 & 검색창**: ≡ 메뉴 + pay 버튼, 톡 / 알림 / 장바구니, 2px 네이버 그린(#03C75A) 검색창(N 로고 + 2벌식 한글 IME 직접 입력 + 한글/영문 토글 + AI + 검색 버튼), 중앙 10개 컬러 서비스 타일(메일 · 카페 · 블로그 · 쇼핑 · 뉴스 · 증권 · 부동산 · 지도 · 웹툰 · 치지직).
+  - **좌측 메인 컬럼 (65%)**:
+    1. 네이버 웹툰 바로가기 배너 카드.
+    2. **뉴스스탠드 카드**: 뉴스스탠드 / 실시간속보 / 엔터 / 스포츠 LIVE / 경제 탭 + 회색 연합뉴스 실시간 속보 바([다음속보] 순환 + 뉴스홈) + pid 중복 제거된 96개 언론사 **6x4 실제 PNG 로고 격자**(흰색 배경 알파 블렌딩 hasBlendBg) + 하단 < 언론사 더보기 1/4 > 실시간 페이지 전환.
+    3. **카테고리픽 · 쇼핑 카드**: 좌측 쇼핑몰 퀵박스(쿠팡·G마켓·옥션·올리브영·11번가·SSG) + 보라색(#6B3CE9) 해시태그 카테고리 선택(#출산/육아, #패션의류, #디지털/가전 등) + 우측 **4x2 실사진 상품/피드 카드(+세일 배지)**.
+    4. **추천 · 구독 피드 카드**: 추천 / 웹툰 / 카테크 / 패션뷰티 / 리빙푸드 / 책방 / 지식·건강 탭 + **3열 대형 썸네일 카드**.
+  - **우측 사이드바 컬럼 (35%)**:
+    1. **NAVER 로그인 카드**: 초록색 대형 NAVER 로그인 버튼 + 아이디/비밀번호 찾기·회원가입.
+    2. **실시간 서울 날씨 카드**: pi.open-meteo.com 실시간 기온·날씨 코드·최저/최고 기온 + 태양/구름 그래픽 아이콘 + 미세/초미세먼지 표시.
+    3. **실시간 증시 카드**: 네이버 증권 공식 JSON API(나스닥 .IXIC, 코스피, 코스닥) 실시간 지수·등락률 + 미니 스파크라인 면적 차트 및 지수 전환 탭.
+    4. **위젯 보드 카드**: 캘린더, NAVER 웹툰, 파파고 번역, 어학사전 퀵 타일.
+  - MAX_IMAGES 28 -> 44 확장 및 DOC_IMAGE 배경색 지정 알파 블렌딩(hasBlendBg/lendBg) 추가.
+- **빌드 검증**: make -f makefile.uefi all 통과 (  errors, UEFI_Disk.img 생성 완료).

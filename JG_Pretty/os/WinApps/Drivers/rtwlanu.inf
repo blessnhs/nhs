@@ -1,0 +1,52 @@
+; Realtek AC1300 Dual-Antenna USB Wireless LAN Driver INF for JG OS
+; Supports NEXTU 1300Mbps Dual-Antenna USB Wi-Fi (NEXT-1305AC-AT / RTL8812BU / RTL8822BU)
+[Version]
+Signature   = "$Windows NT$"
+Class       = Net
+ClassGUID   = {4d36e972-e325-11ce-bfc1-08002be10318}
+Provider    = %Realtek%
+DriverVer   = 12/17/2026,1030.44.1014.2026
+CatalogFile = rtwlanu.cat
+
+[Manufacturer]
+%Realtek% = RtkUsbWifi, NTamd64
+
+[RtkUsbWifi.NTamd64]
+%NEXTU_1300% = RtkUsbWifi_Inst, USB\VID_0BDA&PID_B812
+%RTL8822BU%  = RtkUsbWifi_Inst, USB\VID_0BDA&PID_B82C
+%RTL8822B_C% = RtkUsbWifi_Inst, USB\VID_0BDA&PID_B82B
+%RTL8812CU%  = RtkUsbWifi_Inst, USB\VID_0BDA&PID_C812
+%RTL8812AU%  = RtkUsbWifi_Inst, USB\VID_0BDA&PID_8812
+%RTL8814AU%  = RtkUsbWifi_Inst, USB\VID_0BDA&PID_8814
+%RTL8811CU%  = RtkUsbWifi_Inst, USB\VID_0BDA&PID_C811
+%RTL8821CU%  = RtkUsbWifi_Inst, USB\VID_0BDA&PID_C820
+%RTL8821CU2% = RtkUsbWifi_Inst, USB\VID_0BDA&PID_C821
+%OEM_8812BU% = RtkUsbWifi_Inst, USB\VID_2357&PID_012D
+%OEM_8812B2% = RtkUsbWifi_Inst, USB\VID_2357&PID_0115
+%MT7612U%    = RtkUsbWifi_Inst, USB\VID_0E8D&PID_7612
+
+[RtkUsbWifi_Inst.Services]
+AddService = rtwlanu, 2, rtwlanu_Service_Inst
+
+[rtwlanu_Service_Inst]
+DisplayName   = %ServiceDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\rtwlanu.sys
+
+[Strings]
+Realtek     = "Realtek / NEXTU Wireless Corp."
+ServiceDesc = "NEXTU AC1300 Dual-Antenna USB Wireless LAN Driver (rtwlanu)"
+NEXTU_1300  = "NEXTU 1300Mbps Dual-Antenna USB Wi-Fi (RTL8812BU)"
+RTL8822BU   = "Realtek RTL8822BU AC1300 Dual-Band USB Wi-Fi"
+RTL8822B_C  = "Realtek RTL8822BU AC1300 USB Wi-Fi + BT Combo"
+RTL8812CU   = "Realtek RTL8812CU AC1300 Dual-Antenna USB Wi-Fi"
+RTL8812AU   = "Realtek RTL8812AU AC1200 Dual-Antenna USB Wi-Fi"
+RTL8814AU   = "Realtek RTL8814AU AC1900 USB Wireless Adapter"
+RTL8811CU   = "Realtek RTL8811CU AC600 Dual-Band USB Wi-Fi"
+RTL8821CU   = "Realtek RTL8821CU Dual-Band USB Wi-Fi Adapter"
+RTL8821CU2  = "Realtek RTL8821CU USB Wireless LAN Adapter"
+OEM_8812BU  = "Realtek RTL8812BU OEM AC1300 USB Wi-Fi Adapter"
+OEM_8812B2  = "Realtek RTL8812BU Dual-Band AC1300 USB Adapter"
+MT7612U     = "MediaTek MT7612U AC1300 Dual-Antenna USB Wi-Fi"

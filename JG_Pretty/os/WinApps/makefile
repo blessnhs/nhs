@@ -10,7 +10,7 @@ CFLAGS32 = -target i386-unknown-windows -ffreestanding -fno-stack-protector \
 
 .PHONY: all clean
 
-all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe retro32.exe videoplayer.exe webbrowser.exe devmgr.exe display.exe explorer.exe wifimgr.exe wallpaper.exe taskmgr.exe zipmgr.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
+all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe retro32.exe videoplayer.exe webbrowser.exe devmgr.exe display.exe explorer.exe wifimgr.exe wallpaper.exe taskmgr.exe zipmgr.exe imageviewer.exe pdfviewer.exe jgdoc.exe jgsheet.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -77,13 +77,40 @@ web_video.obj: web_video.c web_video.h
 tls_client.obj: tls_client.c tls_client.h
 	$(CLANG) $(CFLAGS) -O2 -msse2 -c -o $@ $<
 
+QJS_FLAGS = -target x86_64-unknown-windows -ffreestanding -fno-stack-protector -fno-stack-check -mno-stack-arg-probe -mno-red-zone -fno-builtin -O2 -IQuickJS/compat -IQuickJS/src -D_GNU_SOURCE -DCONFIG_VERSION='"2025"' -w
+QJS_OBJS  = QuickJS/qjs_compat.obj QuickJS/cutils.obj QuickJS/dtoa.obj QuickJS/libregexp.obj QuickJS/libunicode.obj QuickJS/quickjs.obj js_quickjs.obj
+
+QuickJS/qjs_compat.obj: QuickJS/qjs_compat.c
+	$(CLANG) $(QJS_FLAGS) -c -o $@ $<
+
+QuickJS/cutils.obj: QuickJS/src/cutils.c
+	$(CLANG) $(QJS_FLAGS) -c -o $@ $<
+
+QuickJS/dtoa.obj: QuickJS/src/dtoa.c
+	$(CLANG) $(QJS_FLAGS) -c -o $@ $<
+
+QuickJS/libregexp.obj: QuickJS/src/libregexp.c
+	$(CLANG) $(QJS_FLAGS) -c -o $@ $<
+
+QuickJS/libunicode.obj: QuickJS/src/libunicode.c
+	$(CLANG) $(QJS_FLAGS) -c -o $@ $<
+
+QuickJS/quickjs.obj: QuickJS/src/quickjs.c
+	$(CLANG) $(QJS_FLAGS) -c -o $@ $<
+
+js_quickjs.obj: js_quickjs.c js_engine.h QuickJS/src/quickjs.h
+	$(CLANG) $(CFLAGS) -IQuickJS/compat -IQuickJS/src -c -o $@ $<
+
+yt_decipher.obj: yt_decipher.c yt_decipher.h js_engine.h
+	$(CLANG) $(CFLAGS) -IQuickJS/compat -IQuickJS/src -c -o $@ $<
+
 js_engine.obj: js_engine.c js_engine.h
 	$(CLANG) $(CFLAGS) -c -o $@ $<
 
 web_auth.obj: web_auth.c web_auth.h
 	$(CLANG) $(CFLAGS) -c -o $@ $<
 
-webbrowser.exe: webbrowser.obj tls_client.obj img_decode.obj js_engine.obj web_video.obj web_auth.obj $(EDGE264_OBJ) $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib winmm.lib msvcrt.lib
+webbrowser.exe: webbrowser.obj tls_client.obj img_decode.obj $(QJS_OBJS) yt_decipher.obj web_video.obj web_auth.obj $(EDGE264_OBJ) $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib winmm.lib msvcrt.lib
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 devmgr.exe: devmgr.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
@@ -112,6 +139,26 @@ taskmgr.exe: taskmgr.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 
 zipmgr.obj: zipmgr.c img_decode.h
 zipmgr.exe: zipmgr.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+imageviewer.obj: imageviewer.c img_decode.h
+imageviewer.exe: imageviewer.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+pdfviewer.obj: pdfviewer.c img_decode.h
+pdfviewer.exe: pdfviewer.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+jgdoc.obj: office.c img_decode.h utf8_euckr.h
+	$(CLANG) $(CFLAGS) -c -o $@ $<
+
+jgsheet.obj: office.c img_decode.h utf8_euckr.h
+	$(CLANG) $(CFLAGS) -DSHEET_APP -c -o $@ $<
+
+jgdoc.exe: jgdoc.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+jgsheet.exe: jgsheet.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 Drivers/%.obj: Drivers/%.c
