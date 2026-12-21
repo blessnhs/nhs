@@ -10,7 +10,7 @@ CFLAGS32 = -target i386-unknown-windows -ffreestanding -fno-stack-protector \
 
 .PHONY: all clean
 
-all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe retro32.exe videoplayer.exe webbrowser.exe devmgr.exe display.exe explorer.exe wifimgr.exe wallpaper.exe taskmgr.exe zipmgr.exe imageviewer.exe pdfviewer.exe jgdoc.exe jgsheet.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
+all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe retro32.exe videoplayer.exe webbrowser.exe devmgr.exe display.exe explorer.exe wifimgr.exe wallpaper.exe taskmgr.exe zipmgr.exe imageviewer.exe pdfviewer.exe jgdoc.exe jgsheet.exe screenshot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -159,6 +159,9 @@ jgdoc.exe: jgdoc.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.l
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 jgsheet.exe: jgsheet.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+screenshot.exe: screenshot.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 Drivers/%.obj: Drivers/%.c

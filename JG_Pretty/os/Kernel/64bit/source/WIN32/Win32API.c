@@ -2667,6 +2667,11 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
     return LaunchFileViewer(path) ? 1 : 0;
 }
 
+static int WIN32_ABI w32_JG_CaptureScreenRGB(BYTE* pixels, DWORD capacity, int* width, int* height)
+{
+    return CopyPhysicalScreenRGB(pixels, capacity, width, height) ? 1 : 0;
+}
+
 static int WIN32_ABI w32_JG_GetDisplayInfo(int* outCurW, int* outCurH, int* outPhysW, int* outPhysH, int* outBpp)
 {
     RECT scr;
@@ -3593,6 +3598,7 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_EnumHardwareDevices",    (void*)w32_JG_EnumHardwareDevices },
     { "JG_BindWinDriver",          (void*)w32_JG_BindWinDriver },
     { "JG_GetDisplayInfo",         (void*)w32_JG_GetDisplayInfo },
+    { "JG_CaptureScreenRGB",       (void*)w32_JG_CaptureScreenRGB },
     { "JG_SetDisplayResolution",   (void*)w32_JG_SetDisplayResolution },
     { "JG_GetVolumes",             (void*)w32_JG_GetVolumes },
     { "JG_ListDir",                (void*)w32_JG_ListDir },

@@ -694,6 +694,61 @@ void GetPhysicalDisplayResolution( int* piWidth, int* piHeight )
     if( piHeight ) *piHeight = gs_stWindowManager.iPhysHeight;
 }
 
+BOOL CopyPhysicalScreenRGB( BYTE* pbRGB, DWORD dwCapacity, int* piWidth, int* piHeight )
+{
+    if( !pbRGB || !piWidth || !piHeight ) return FALSE;
+
+    Lock( &gs_stWindowManager.stLock );
+    int w = gs_stWindowManager.iPhysWidth;
+    int h = gs_stWindowManager.iPhysHeight;
+    DWORD stride = gs_stWindowManager.dwPhysPixelsPerScanLine;
+    DWORD bpp = gs_stWindowManager.dwPhysBitsPerPixel;
+    QWORD address = gs_stWindowManager.qwPhysVideoMemoryAddress;
+    BOOL ok = w > 0 && h > 0 && address && stride >= (DWORD)w &&
+              (bpp == 16 || bpp == 32) && (QWORD)w * h * 3 <= dwCapacity;
+    if( ok )
+    {
+        if( bpp == 32 )
+        {
+            BOOL swap = gs_stWindowManager.dwPhysPixelFormat == UEFI_PIXELFORMAT_RGBX8888;
+            const volatile DWORD* pixels = (const volatile DWORD*)address;
+            for( int y = 0; y < h; ++y )
+            {
+                const volatile DWORD* row = pixels + (QWORD)y * stride;
+                for( int x = 0; x < w; ++x )
+                {
+                    DWORD color = row[x];
+                    *pbRGB++ = (BYTE)(swap ? color : color >> 16);
+                    *pbRGB++ = (BYTE)(color >> 8);
+                    *pbRGB++ = (BYTE)(swap ? color >> 16 : color);
+                }
+            }
+        }
+        else
+        {
+            const volatile WORD* pixels = (const volatile WORD*)address;
+            for( int y = 0; y < h; ++y )
+            {
+                const volatile WORD* row = pixels + (QWORD)y * stride;
+                for( int x = 0; x < w; ++x )
+                {
+                    WORD color = row[x];
+                    int r = color >> 11;
+                    int g = (color >> 5) & 63;
+                    int b = color & 31;
+                    *pbRGB++ = (BYTE)((r << 3) | (r >> 2));
+                    *pbRGB++ = (BYTE)((g << 2) | (g >> 4));
+                    *pbRGB++ = (BYTE)((b << 3) | (b >> 2));
+                }
+            }
+        }
+        *piWidth = w;
+        *piHeight = h;
+    }
+    Unlock( &gs_stWindowManager.stLock );
+    return ok;
+}
+
 BOOL SetDisplayResolution( int iWidth, int iHeight )
 {
     if( iWidth < 640 || iWidth > 2560 || iHeight < 480 || iHeight > 1600 )

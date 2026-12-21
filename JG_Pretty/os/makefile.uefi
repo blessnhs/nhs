@@ -54,6 +54,7 @@ image: BootUEFI Kernel64 WinApps
 		if [ -f WinApps/pdfviewer.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/pdfviewer.exe ::/WinApps/pdfviewer.exe; fi; \
 		if [ -f WinApps/jgdoc.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/jgdoc.exe ::/WinApps/jgdoc.exe; fi; \
 		if [ -f WinApps/jgsheet.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/jgsheet.exe ::/WinApps/jgsheet.exe; fi; \
+		if [ -f WinApps/screenshot.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/screenshot.exe ::/WinApps/screenshot.exe; fi; \
 		if [ -f WinApps/retro32.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/retro32.exe ::/WinApps/retro32.exe; fi; \
 		if [ -f WinApps/explorer.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/explorer.exe ::/WinApps/explorer.exe; fi; \
 		if [ -f WinApps/wifimgr.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/wifimgr.exe ::/WinApps/wifimgr.exe; fi; \
@@ -84,6 +85,7 @@ image: BootUEFI Kernel64 WinApps
 		if [ -f WinApps/pdfviewer.exe ]; then mcopy -i $(ESP_IMG) WinApps/pdfviewer.exe ::/WinApps/pdfviewer.exe; fi; \
 		if [ -f WinApps/jgdoc.exe ]; then mcopy -i $(ESP_IMG) WinApps/jgdoc.exe ::/WinApps/jgdoc.exe; fi; \
 		if [ -f WinApps/jgsheet.exe ]; then mcopy -i $(ESP_IMG) WinApps/jgsheet.exe ::/WinApps/jgsheet.exe; fi; \
+		if [ -f WinApps/screenshot.exe ]; then mcopy -i $(ESP_IMG) WinApps/screenshot.exe ::/WinApps/screenshot.exe; fi; \
 		mcopy -i $(ESP_IMG) Kernel/64bit/Kernel64.bin ::/EFI/JGOS/Kernel64.bin; \
 	fi
 	@echo "============== UEFI Image Complete: $(ESP_IMG) =================="
