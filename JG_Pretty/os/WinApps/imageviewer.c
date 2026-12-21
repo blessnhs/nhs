@@ -618,6 +618,18 @@ static void parse_cmdline_path(const char* cmd, char* out, int cap)
     out[0] = '\0';
     if (!cmd) return;
     while (*cmd == ' ' || *cmd == '\t') cmd++;
+    // GetCommandLineA includes the executable before the optional image path.
+    if (*cmd == '"')
+    {
+        ++cmd;
+        while (*cmd && *cmd != '"') ++cmd;
+        if (*cmd) ++cmd;
+    }
+    else
+    {
+        while (*cmd && *cmd != ' ' && *cmd != '\t') ++cmd;
+    }
+    while (*cmd == ' ' || *cmd == '\t') ++cmd;
     if (!*cmd) return;
     int i = 0;
     if (*cmd == '"')
