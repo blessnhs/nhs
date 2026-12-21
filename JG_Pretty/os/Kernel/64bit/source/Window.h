@@ -354,7 +354,7 @@ WINDOWMANAGER* GetWindowManager( void );
 QWORD GetBackgroundWindowID( void );
 void GetScreenArea( RECT* pstScreenArea );
 void GetPhysicalDisplayResolution( int* piWidth, int* piHeight );
-BOOL CopyPhysicalScreenRGB( BYTE* pbRGB, DWORD dwCapacity, int* piWidth, int* piHeight );
+BOOL CopyScreenRectangle( COLOR* destination, int stride, int x, int y, int width, int height );
 BOOL SetDisplayResolution( int iWidth, int iHeight );
 QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
         const char* pcTitle );

@@ -7,6 +7,7 @@ typedef long long          LRESULT;
 typedef void* HANDLE; typedef void* HWND; typedef void* HDC;
 typedef void* HINSTANCE; typedef void* HICON; typedef void* HCURSOR;
 typedef void* HBRUSH; typedef void* HMENU; typedef void* HGDIOBJ;
+typedef void* HBITMAP;
 
 #define DLLIMP __declspec(dllimport)
 #define RGB_W32(r,g,b) ((DWORD)((r) | ((g) << 8) | ((b) << 16)))
@@ -54,10 +55,21 @@ DLLIMP void    ExitProcess(UINT code);
 
 DLLIMP unsigned long long SetTimer(HWND, unsigned long long, UINT, void*);
 DLLIMP int KillTimer(HWND, unsigned long long);
-DLLIMP int JG_GetDisplayInfo(int*,int*,int*,int*,int*);
-DLLIMP int JG_CaptureScreenRGB(void*,DWORD,int*,int*);
-DLLIMP int JG_WriteNewFile(const char*,const void*,DWORD);
-DLLIMP int JG_LaunchFile(const char*,char*,int);
+DLLIMP int GetSystemMetrics(int);
+DLLIMP HDC GetDC(HWND);
+DLLIMP int ReleaseDC(HWND,HDC);
+DLLIMP HDC CreateCompatibleDC(HDC);
+DLLIMP int DeleteDC(HDC);
+DLLIMP HGDIOBJ SelectObject(HDC,HGDIOBJ);
+DLLIMP int DeleteObject(HGDIOBJ);
+DLLIMP int BitBlt(HDC,int,int,int,int,HDC,int,int,DWORD);
+DLLIMP DWORD GetLogicalDrives(void);
+DLLIMP UINT GetDriveTypeA(const char*);
+DLLIMP HANDLE CreateFileA(const char*,DWORD,DWORD,void*,DWORD,DWORD,HANDLE);
+DLLIMP int WriteFile(HANDLE,const void*,DWORD,DWORD*,void*);
+DLLIMP int CloseHandle(HANDLE);
+DLLIMP int DeleteFileA(const char*);
+DLLIMP HINSTANCE ShellExecuteA(HWND,const char*,const char*,const char*,const char*,int);
 DLLIMP void* malloc(unsigned long long);
 DLLIMP void free(void*);
 
@@ -67,20 +79,30 @@ typedef struct {
 } SystemTime;
 
 typedef struct {
-    char letter;
-    Byte isUsb, padding[2];
-    char fsName[16],busName[16],deviceName[24];
-    unsigned long long sizeMB;
-} VolumeInfo;
+    DWORD size;
+    int width,height;
+    WORD planes,bits;
+    DWORD compression,imageSize;
+    int xPixelsPerMeter,yPixelsPerMeter;
+    DWORD colorsUsed,colorsImportant;
+} BitmapInfoHeader;
+
+DLLIMP HBITMAP CreateDIBSection(HDC,const BitmapInfoHeader*,UINT,void**,HANDLE,DWORD);
 
 DLLIMP void GetLocalTime(SystemTime*);
-DLLIMP int JG_GetVolumes(VolumeInfo*,int,int);
 
 #define WM_TIMER 0x0113
 #define PNG_LIMIT (32U * 1024 * 1024)
 #define CAPTURE_TIMER 1
 #define PATH_CAP 256
 #define PNG_BLOCK 65535U
+#define SRCCOPY 0x00cc0020U
+#define CAPTUREBLT 0x40000000U
+#define DRIVE_REMOVABLE 2
+#define GENERIC_WRITE 0x40000000U
+#define CREATE_NEW 1
+#define FILE_ATTRIBUTE_NORMAL 0x80U
+#define INVALID_HANDLE_VALUE ((HANDLE)(long long)-1)
 
 enum { CAPTURE_NOW=101,CAPTURE_DELAY,SAVE_PNG,OPEN_IMAGE };
 
@@ -286,11 +308,30 @@ static Byte* encode_png(const Byte* rgb,int w,int h,DWORD* written)
 
 static void capture_frame(HWND window)
 {
-    int w=0,h=0;
-    JG_GetDisplayInfo(0,0,&w,&h,0);
+    int w=GetSystemMetrics(0),h=GetSystemMetrics(1);
     unsigned long long bytes=w>0 && h>0 ? (unsigned long long)w*h*3 : 0;
     Byte* data=bytes && bytes<=PNG_LIMIT ? malloc(bytes):0;
-    int result=data && JG_CaptureScreenRGB(data,(DWORD)bytes,&w,&h);
+    HDC screen=data ? GetDC(0) : 0;
+    HDC memory=screen ? CreateCompatibleDC(screen) : 0;
+    BitmapInfoHeader format={.size=sizeof(format),.width=w,.height=-h,.planes=1,.bits=32};
+    void* bits=0;
+    HBITMAP bitmap=memory ? CreateDIBSection(screen,&format,0,&bits,0,0) : 0;
+    HGDIOBJ old=bitmap ? SelectObject(memory,bitmap) : 0;
+    int result=bits && BitBlt(memory,0,0,w,h,screen,0,0,SRCCOPY|CAPTUREBLT);
+    if(result)
+    {
+        const Byte* bgra=bits;
+        for(DWORD i=0,j=0;i<(DWORD)bytes;i+=3,j+=4)
+        {
+            data[i]=bgra[j+2];
+            data[i+1]=bgra[j+1];
+            data[i+2]=bgra[j];
+        }
+    }
+    if(old) SelectObject(memory,old);
+    if(memory) DeleteDC(memory);
+    if(bitmap) DeleteObject(bitmap);
+    if(screen) ReleaseDC(0,screen);
     ShowWindow(window,1);
     if(!result)
     {
@@ -322,15 +363,17 @@ static void begin_capture(HWND window,UINT delay)
 
 static void propose_path(char* path,char* root)
 {
-    VolumeInfo volumes[16];
-    int count=JG_GetVolumes(volumes,16,0);
-    char drive=count>0 ? volumes[0].letter : 'C';
-    for(int i=0;i<count;++i)
-        if(volumes[i].isUsb) { drive=volumes[i].letter;break; }
+    DWORD drives=GetLogicalDrives();
+    root[0]='C';root[1]=':';root[2]='/';root[3]=0;
+    for(int i=0;i<26;++i)
+    {
+        if(!(drives & (1U<<i))) continue;
+        char candidate[4]={(char)('A'+i),':','/',0};
+        if(GetDriveTypeA(candidate)==DRIVE_REMOVABLE) {root[0]=candidate[0];break;}
+    }
     SystemTime now;
     GetLocalTime(&now);
-    root[0]=drive;root[1]=':';root[2]='/';root[3]=0;
-    wsprintfA(path,"%c:/Screenshot-%04d%02d%02d-%02d%02d%02d.png",drive,
+    wsprintfA(path,"%c:/Screenshot-%04d%02d%02d-%02d%02d%02d.png",root[0],
               now.year,now.month,now.day,now.hour,now.minute,now.second);
 }
 
@@ -378,7 +421,15 @@ static void save_capture(HWND window)
         SetWindowTextA(status,"Could not encode PNG. The image exceeds the size limit or memory is low.");
         return;
     }
-    int ok=JG_WriteNewFile(path,png,written);
+    HANDLE file=CreateFileA(path,GENERIC_WRITE,0,0,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,0);
+    int ok=0;
+    if(file!=INVALID_HANDLE_VALUE)
+    {
+        DWORD saved=0;
+        ok=WriteFile(file,png,written,&saved,0) && saved==written;
+        if(!CloseHandle(file)) ok=0;
+        if(!ok) DeleteFileA(path);
+    }
     free(png);
     if(!ok)
     {
@@ -413,8 +464,7 @@ static LRESULT ScreenshotProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
                     if(!savedPath[0]) SetWindowTextA(status,"Save the PNG first.");
                     else
                     {
-                        char error[128];
-                        if(!JG_LaunchFile(savedPath,error,sizeof(error)))
+                        if((long long)ShellExecuteA(window,"open",savedPath,0,0,1)<=32)
                             SetWindowTextA(status,"Could not open the saved screenshot.");
                     }
                     break;

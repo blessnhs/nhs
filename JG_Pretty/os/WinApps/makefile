@@ -161,7 +161,7 @@ jgdoc.exe: jgdoc.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.l
 jgsheet.exe: jgsheet.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
-screenshot.exe: screenshot.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+screenshot.exe: screenshot.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib shell32.lib msvcrt.lib
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 Drivers/%.obj: Drivers/%.c

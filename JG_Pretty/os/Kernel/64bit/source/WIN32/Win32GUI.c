@@ -132,6 +132,7 @@ static void dc_put_pixel(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, COLOR
     }
     else
     {
+        if (dc->winIdx < 0) return;
         WIN32_WINDOW* pWin = &pProc->windows[dc->winIdx];
         if (!pWin->used || pWin->jgWinId == WINDOW_INVALIDID) return;
         DrawPixel(pWin->jgWinId, x, WINDOW_TITLEBAR_HEIGHT + y, col);
@@ -173,6 +174,7 @@ static void dc_fill_rect(WIN32_PROCESS* pProc, WIN32_DC* dc, int x1, int y1, int
     }
     else
     {
+        if (dc->winIdx < 0) return;
         WIN32_WINDOW* pWin = &pProc->windows[dc->winIdx];
         if (!pWin->used || pWin->jgWinId == WINDOW_INVALIDID) return;
         int oy = WINDOW_TITLEBAR_HEIGHT;
@@ -226,6 +228,7 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
 
     if (!dc->isMemDC && !transp)
     {
+        if (dc->winIdx < 0) return;
         WIN32_WINDOW* pWin = &pProc->windows[dc->winIdx];
         if (pWin->used && pWin->jgWinId != WINDOW_INVALIDID)
             DrawText(pWin->jgWinId, x, WINDOW_TITLEBAR_HEIGHT + y, fg, bg, str, c);
@@ -736,6 +739,16 @@ static W32_BOOL WIN32_ABI w32_BitBlt(W32_HDC hdcDst, int x, int y, int cx, int c
     if (!pProc || dDst < 0 || dSrc < 0) return 0;
     WIN32_DC* dst = &pProc->dcs[dDst];
     WIN32_DC* src = &pProc->dcs[dSrc];
+    if (!src->used || !dst->used || (!dst->isMemDC && dst->winIdx < 0)) return 0;
+    if (!src->isMemDC && src->winIdx < 0)
+    {
+        if ((rop & ~0x40000000U) != 0x00CC0020U || !dst->isMemDC ||
+            dst->bitmapIdx < 0 || dst->bitmapIdx >= WIN32_MAX_BITMAPS) return 0;
+        WIN32_BITMAP* bm = &pProc->bitmaps[dst->bitmapIdx];
+        if (!bm->used || !bm->pixels || x < 0 || y < 0 || cx <= 0 || cy <= 0 ||
+            x >= bm->w || y >= bm->h || cx > bm->w - x || cy > bm->h - y) return 0;
+        return CopyScreenRectangle(bm->pixels + (QWORD)y * bm->w + x, bm->w, x1, y1, cx, cy);
+    }
     if (!src->isMemDC || src->bitmapIdx < 0) return 0;
     WIN32_BITMAP* sbm = &pProc->bitmaps[src->bitmapIdx];
     if (!sbm->used || !sbm->pixels) return 0;
@@ -1507,7 +1520,7 @@ static W32_HDC WIN32_ABI w32_GetDC(W32_HWND hwnd)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     int wi = hwnd_to_idx(hwnd);
-    if (!pProc || wi < 0 || !pProc->windows[wi].used) return NULL;
+    if (!pProc || (hwnd && (wi < 0 || !pProc->windows[wi].used))) return NULL;
     int i;
     for (i = 0; i < WIN32_MAX_DCS; i++)
     {
@@ -1519,7 +1532,7 @@ static W32_HDC WIN32_ABI w32_GetDC(W32_HWND hwnd)
             pProc->dcs[i].winIdx = wi;
             pProc->dcs[i].bitmapIdx = -1;
             pProc->dcs[i].textColor = 0x00141820;
-            pProc->dcs[i].bkColor = pProc->windows[wi].bgColor;
+            pProc->dcs[i].bkColor = wi < 0 ? 0 : pProc->windows[wi].bgColor;
             pProc->dcs[i].bkMode = W32_OPAQUE;
             pProc->dcs[i].brushColor = 0x00FFFFFF;
             pProc->dcs[i].penColor = 0x00000000;

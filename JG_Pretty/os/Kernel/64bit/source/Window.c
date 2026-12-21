@@ -694,56 +694,49 @@ void GetPhysicalDisplayResolution( int* piWidth, int* piHeight )
     if( piHeight ) *piHeight = gs_stWindowManager.iPhysHeight;
 }
 
-BOOL CopyPhysicalScreenRGB( BYTE* pbRGB, DWORD dwCapacity, int* piWidth, int* piHeight )
+BOOL CopyScreenRectangle( COLOR* destination, int stride, int x, int y, int width, int height )
 {
-    if( !pbRGB || !piWidth || !piHeight ) return FALSE;
+    if( !destination || x < 0 || y < 0 || width <= 0 || height <= 0 || stride < width )
+        return FALSE;
 
     Lock( &gs_stWindowManager.stLock );
-    int w = gs_stWindowManager.iPhysWidth;
-    int h = gs_stWindowManager.iPhysHeight;
-    DWORD stride = gs_stWindowManager.dwPhysPixelsPerScanLine;
-    DWORD bpp = gs_stWindowManager.dwPhysBitsPerPixel;
-    QWORD address = gs_stWindowManager.qwPhysVideoMemoryAddress;
-    BOOL ok = w > 0 && h > 0 && address && stride >= (DWORD)w &&
-              (bpp == 16 || bpp == 32) && (QWORD)w * h * 3 <= dwCapacity;
-    if( ok )
+    int w = GetRectangleWidth( &gs_stWindowManager.stScreenArea );
+    int h = GetRectangleHeight( &gs_stWindowManager.stScreenArea );
+    DWORD screenStride = gs_stWindowManager.dwPixelsPerScanLine;
+    DWORD bpp = gs_stWindowManager.dwBitsPerPixel;
+    QWORD address = gs_stWindowManager.qwVideoMemoryAddress;
+    BOOL ok = x < w && y < h && width <= w - x && height <= h - y &&
+              address && screenStride >= (DWORD)w && (bpp == 16 || bpp == 32);
+    if( ok && bpp == 32 )
     {
-        if( bpp == 32 )
+        BOOL swap = gs_stWindowManager.dwPixelFormat == UEFI_PIXELFORMAT_RGBX8888;
+        const volatile DWORD* source = (const volatile DWORD*)address + (QWORD)y * screenStride + x;
+        for( int row = 0; row < height; ++row )
         {
-            BOOL swap = gs_stWindowManager.dwPhysPixelFormat == UEFI_PIXELFORMAT_RGBX8888;
-            const volatile DWORD* pixels = (const volatile DWORD*)address;
-            for( int y = 0; y < h; ++y )
+            for( int col = 0; col < width; ++col )
             {
-                const volatile DWORD* row = pixels + (QWORD)y * stride;
-                for( int x = 0; x < w; ++x )
-                {
-                    DWORD color = row[x];
-                    *pbRGB++ = (BYTE)(swap ? color : color >> 16);
-                    *pbRGB++ = (BYTE)(color >> 8);
-                    *pbRGB++ = (BYTE)(swap ? color >> 16 : color);
-                }
+                DWORD c = source[col];
+                destination[col] = swap ? ((c & 255U) << 16) | (c & 0xff00U) | ((c >> 16) & 255U) :
+                                           c & 0x00ffffffU;
             }
+            destination += stride;
+            source += screenStride;
         }
-        else
+    }
+    else if( ok )
+    {
+        const volatile WORD* source = (const volatile WORD*)address + (QWORD)y * screenStride + x;
+        for( int row = 0; row < height; ++row )
         {
-            const volatile WORD* pixels = (const volatile WORD*)address;
-            for( int y = 0; y < h; ++y )
+            for( int col = 0; col < width; ++col )
             {
-                const volatile WORD* row = pixels + (QWORD)y * stride;
-                for( int x = 0; x < w; ++x )
-                {
-                    WORD color = row[x];
-                    int r = color >> 11;
-                    int g = (color >> 5) & 63;
-                    int b = color & 31;
-                    *pbRGB++ = (BYTE)((r << 3) | (r >> 2));
-                    *pbRGB++ = (BYTE)((g << 2) | (g >> 4));
-                    *pbRGB++ = (BYTE)((b << 3) | (b >> 2));
-                }
+                WORD c = source[col];
+                int r = c >> 11, g = (c >> 5) & 63, b = c & 31;
+                destination[col] = RGB((r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2));
             }
+            destination += stride;
+            source += screenStride;
         }
-        *piWidth = w;
-        *piHeight = h;
     }
     Unlock( &gs_stWindowManager.stLock );
     return ok;

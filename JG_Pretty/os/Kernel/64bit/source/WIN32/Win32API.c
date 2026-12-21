@@ -401,7 +401,16 @@ static W32_HANDLE WIN32_ABI w32_CreateFileA(const char* lpFileName, DWORD dwAcce
     if (!f->data) return W32_INVALID_HANDLE_VALUE;
     f->capacity = initCap;
 
-    if (dwDisp == W32_OPEN_EXISTING || dwDisp == W32_OPEN_ALWAYS)
+    if (dwDisp == W32_CREATE_NEW)
+    {
+        if (!f->writable || !VFS_WriteNewFile(f->path, f->data, 0))
+        {
+            FreeMemory(f->data);
+            f->data = NULL;
+            return W32_INVALID_HANDLE_VALUE;
+        }
+    }
+    else if (dwDisp == W32_OPEN_EXISTING || dwDisp == W32_OPEN_ALWAYS)
     {
         QWORD bytesRead = 0;
         BOOL ok = VFS_ReadFile(f->path, f->data, f->capacity, &bytesRead);
@@ -483,11 +492,12 @@ static W32_BOOL WIN32_ABI w32_CloseHandle(W32_HANDLE hObj)
     if (idx >= 0 && pProc->files[idx].used)
     {
         WIN32_FILE* f = &pProc->files[idx];
+        W32_BOOL ok = 1;
         if (f->dirty && f->writable && f->data)
-            VFS_WriteFile(f->path, f->data, f->size);
+            ok = VFS_WriteFile(f->path, f->data, f->size) ? 1 : 0;
         if (f->data) FreeMemory(f->data);
         f->data = NULL; f->used = FALSE;
-        return 1;
+        return ok;
     }
     int tidx = thread_to_idx(hObj);
     if (tidx >= 0 && pProc->threads[tidx].used)
@@ -1449,12 +1459,18 @@ static int WIN32_ABI w32_RegCloseKey(W32_HKEY hKey) { (void)hKey; return 0; }
 // ============================================================================
 // SHELL32.DLL — ShellExecuteA
 // ============================================================================
+static int jg_ends_ci(const char* s, const char* suffix);
+static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCap);
+
 static W32_HINSTANCE WIN32_ABI w32_ShellExecuteA(W32_HWND hwnd, const char* op, const char* file,
                                                  const char* params, const char* dir, int show)
 {
     (void)hwnd;(void)op;(void)dir;(void)show;
     if (!file) return (W32_HINSTANCE)2;
     char norm[256]; Win32_NormalizePath(file, norm, sizeof(norm));
+    if (jg_ends_ci(norm, ".png") || jg_ends_ci(norm, ".bmp") ||
+        jg_ends_ci(norm, ".jpg") || jg_ends_ci(norm, ".jpeg"))
+        return w32_JG_LaunchFile(norm, NULL, 0) ? (W32_HINSTANCE)42 : (W32_HINSTANCE)2;
     return Win32_ExecutePE(norm, params ? params : "", FALSE) ? (W32_HINSTANCE)42 : (W32_HINSTANCE)2;
 }
 
@@ -2159,7 +2175,17 @@ static DWORD WIN32_ABI w32_GetLogicalDrives(void)
     }
     return mask ? mask : ((1U << 2) | (1U << 3));
 }
-static DWORD WIN32_ABI w32_GetDriveTypeA(const char* root) { (void)root; return 3; } // DRIVE_FIXED
+static DWORD WIN32_ABI w32_GetDriveTypeA(const char* root)
+{
+    char path[256];
+    Win32_NormalizePath(root && root[0] ? root : ".", path, sizeof(path));
+    VFS_VOLUME_INFO volumes[VFS_MAX_VOLUMES];
+    int count = VFS_CopyVolumeSnapshot(volumes);
+    for (int i = 0; i < count; ++i)
+        if (volumes[i].letter == path[0] || volumes[i].letter + ('a' - 'A') == path[0])
+            return volumes[i].bus == BLOCKDEV_BUS_USB ? 2 : 3;
+    return 1;
+}
 static W32_BOOL WIN32_ABI w32_GetDiskFreeSpaceA(const char* root, DWORD* spc, DWORD* bps, DWORD* freeC, DWORD* totalC)
 {
     (void)root;
@@ -2665,11 +2691,6 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
         }
     }
     return LaunchFileViewer(path) ? 1 : 0;
-}
-
-static int WIN32_ABI w32_JG_CaptureScreenRGB(BYTE* pixels, DWORD capacity, int* width, int* height)
-{
-    return CopyPhysicalScreenRGB(pixels, capacity, width, height) ? 1 : 0;
 }
 
 static int WIN32_ABI w32_JG_GetDisplayInfo(int* outCurW, int* outCurH, int* outPhysW, int* outPhysH, int* outBpp)
@@ -3598,7 +3619,6 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_EnumHardwareDevices",    (void*)w32_JG_EnumHardwareDevices },
     { "JG_BindWinDriver",          (void*)w32_JG_BindWinDriver },
     { "JG_GetDisplayInfo",         (void*)w32_JG_GetDisplayInfo },
-    { "JG_CaptureScreenRGB",       (void*)w32_JG_CaptureScreenRGB },
     { "JG_SetDisplayResolution",   (void*)w32_JG_SetDisplayResolution },
     { "JG_GetVolumes",             (void*)w32_JG_GetVolumes },
     { "JG_ListDir",                (void*)w32_JG_ListDir },

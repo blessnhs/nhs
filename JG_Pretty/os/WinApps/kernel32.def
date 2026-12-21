@@ -36,10 +36,10 @@ EXPORTS
     FindNextFileA
     FindClose
     GetLogicalDrives
+    GetDriveTypeA
     JG_EnumHardwareDevices
     JG_BindWinDriver
     JG_GetDisplayInfo
-    JG_CaptureScreenRGB
     JG_SetDisplayResolution
     JG_GetVolumes
     JG_ListDir
