@@ -4,6 +4,10 @@
 Character::Character()
 {
 	m_AllComplete = false;
+#pragma region OMOK_FEATURE
+	m_Ready = false;
+	m_Team = 0;
+#pragma endregion OMOK_FEATURE
 
 	m_Level = 0;
 
@@ -88,10 +92,10 @@ byte Character::GetLevel()
 
 void Character::UpdateScore(int point)
 {
-	//½Â¸® Æ÷ÀÎÆ®ÀÌ´Ù.
+	//ìŠ¹ë¦¬ í¬ì¸íŠ¸ì´ë‹¤.
 	if (point > 0)
 	{
-		//ÀÌ¹Ì ÃÖ°í·¹º§ÀÌ¸é Ã³¸® ¾ÈÇÑ´Ù. 
+		//ì´ë¯¸ ìµœê³ ë ˆë²¨ì´ë©´ ì²˜ë¦¬ ì•ˆí•œë‹¤. 
 		if (m_Level == MAX_LEVEL)
 		{
 			return;
@@ -109,7 +113,7 @@ void Character::UpdateScore(int point)
 	}
 	else
 	{
-		//°¨¼Ò Æ÷ÀÎÆ® ÀÌ´Ù.
+		//ê°ì†Œ í¬ì¸íŠ¸ ì´ë‹¤.
 		if (m_Score.GetScorePoint() == 0)
 		{
 			if(m_Level > 1)

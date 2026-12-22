@@ -141,7 +141,12 @@ bool MongoDB::IsExistNickName(const std::string& name, int64_t Index)
 		auto collection = db["ACCOUNT"];
 
 		bsoncxx::stdx::optional<bsoncxx::document::value> maybe_result =
-			collection.find_one(document{} << "Name" << name << finalize);
+			collection.find_one(document{}
+				<< "Name" << name
+#pragma region OMOK_FEATURE
+				<< "INDEX" << bsoncxx::builder::stream::open_document << "$ne" << Index << bsoncxx::builder::stream::close_document
+#pragma endregion OMOK_FEATURE
+				<< finalize);
 		if (!maybe_result)
 		{
 			//닉네임이 없다.
@@ -2200,15 +2205,34 @@ int MongoDB::CalcRank(int count)
 		auto collection_account = db["ACCOUNT"];
 		auto collection_rank = db["RANK"];
 
-		collection_rank.drop();
-
+		auto filter = bsoncxx::builder::stream::document{}
+			<< "Win" << bsoncxx::builder::stream::open_document << "$gt" << 0 << bsoncxx::builder::stream::close_document
+			<< bsoncxx::builder::stream::finalize;
 		auto order = bsoncxx::builder::stream::document{} << "Win" << -1 << bsoncxx::builder::stream::finalize;
 		auto opts = mongocxx::options::find{};
 		opts.sort(order.view());
 		opts.limit(count);
 
-		auto cursor = collection_account.find({}, opts);
+		auto cursor = collection_account.find(filter.view(), opts);
+
+		std::vector<bsoncxx::document::value> rankDocs;
+		rankDocs.reserve(static_cast<size_t>(count > 0 ? count : 1));
+		auto bulk = collection_account.create_bulk_write();
 		int irank = 1;
+
+		auto readInt = [](const bsoncxx::document::view& d, const char* key) -> int
+		{
+			if (!d[key]) return 0;
+			if (d[key].type() == bsoncxx::type::k_int32) return d[key].get_int32().value;
+			if (d[key].type() == bsoncxx::type::k_int64) return static_cast<int>(d[key].get_int64().value);
+			return 0;
+		};
+		auto readStr = [](const bsoncxx::document::view& d, const char* key) -> std::string
+		{
+			if (!d[key] || d[key].type() != bsoncxx::type::k_utf8) return std::string();
+			auto sv = d[key].get_utf8().value;
+			return std::string(sv.data(), sv.size());
+		};
 
 		for (auto doc : cursor)
 		{
@@ -2216,32 +2240,39 @@ int MongoDB::CalcRank(int count)
 				continue;
 
 			const int64_t Index = doc["INDEX"].get_int64().value;
-			const int win = (doc["Win"] && doc["Win"].type() == bsoncxx::type::k_int32) ? doc["Win"].get_int32().value : 0;
+			const int win = readInt(doc, "Win");
 			if (win <= 0)
 				continue;
 
 			bsoncxx::builder::stream::document rankDoc{};
-			rankDoc << "Rank" << irank
+			auto rankVal = rankDoc << "Rank" << irank
 				<< "INDEX" << Index
 				<< "Win" << win
-				<< "Lose" << ((doc["Lose"] && doc["Lose"].type() == bsoncxx::type::k_int32) ? doc["Lose"].get_int32().value : 0)
-				<< "Draw" << ((doc["Draw"] && doc["Draw"].type() == bsoncxx::type::k_int32) ? doc["Draw"].get_int32().value : 0)
-				<< "Level" << ((doc["Level"] && doc["Level"].type() == bsoncxx::type::k_int32) ? doc["Level"].get_int32().value : 0)
-				<< "Name" << ((doc["Name"] && doc["Name"].type() == bsoncxx::type::k_utf8) ? std::string(doc["Name"].get_utf8().value.data(), doc["Name"].get_utf8().value.size()) : std::string())
-				<< "PictureUrl" << ((doc["PictureUrl"] && doc["PictureUrl"].type() == bsoncxx::type::k_utf8) ? std::string(doc["PictureUrl"].get_utf8().value.data(), doc["PictureUrl"].get_utf8().value.size()) : std::string())
-				<< "Locale" << ((doc["Locale"] && doc["Locale"].type() == bsoncxx::type::k_utf8) ? std::string(doc["Locale"].get_utf8().value.data(), doc["Locale"].get_utf8().value.size()) : std::string());
-
-			collection_rank.insert_one(rankDoc.view());
+				<< "Lose" << readInt(doc, "Lose")
+				<< "Draw" << readInt(doc, "Draw")
+				<< "Level" << readInt(doc, "Level")
+				<< "Name" << readStr(doc, "Name")
+				<< "PictureUrl" << readStr(doc, "PictureUrl")
+				<< "Locale" << readStr(doc, "Locale")
+				<< bsoncxx::builder::stream::finalize;
+			rankDocs.push_back(std::move(rankVal));
 
 			bsoncxx::builder::stream::document query{};
-			query << "INDEX" << Index;
-
+			auto qVal = query << "INDEX" << Index << bsoncxx::builder::stream::finalize;
 			bsoncxx::builder::stream::document update{};
-			update << "$set" << bsoncxx::builder::stream::open_document
+			auto uVal = update << "$set" << bsoncxx::builder::stream::open_document
 				<< "Rank" << irank++
-				<< bsoncxx::builder::stream::close_document;
+				<< bsoncxx::builder::stream::close_document
+				<< bsoncxx::builder::stream::finalize;
 
-			collection_account.update_one(query.view(), update.view());
+			bulk.append(mongocxx::model::update_one(qVal.view(), uVal.view()));
+		}
+
+		collection_rank.drop();
+		if (!rankDocs.empty())
+		{
+			collection_rank.insert_many(rankDocs);
+			bulk.execute();
 		}
 
 		return 0;

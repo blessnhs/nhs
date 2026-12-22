@@ -42,8 +42,8 @@ Room::Room(void)
 	InitializeCriticalSection(&m_PublicLock);
 
 #pragma region OMOK_FEATURE
-	for (int i = 0; i < COLS; i++)
-		for (int j = 0; j < ROWS; j++)
+	for (int i = 0; i < ROWS; i++)
+		for (int j = 0; j < COLS; j++)
 			m_Board[i][j] = eTeam::None;
 
 	m_State = State::Prepare;
@@ -273,8 +273,8 @@ void Room::PublishCallState(PLAYER_PTR extra)
 void Room::ClearBoard()
 {
 	EnterCriticalSection(&m_PublicLock);
-	for (int i = 0; i < COLS; i++)
-		for (int j = 0; j < ROWS; j++)
+	for (int i = 0; i < ROWS; i++)
+		for (int j = 0; j < COLS; j++)
 			m_Board[i][j] = eTeam::None;
 	m_TurnIndex = 0;
 	LeaveCriticalSection(&m_PublicLock);
@@ -282,7 +282,7 @@ void Room::ClearBoard()
 
 bool Room::GetBoard(int x, int y, eTeam& _team)
 {
-	if (x < 0 || y < 0 || x >= ROWS || y >= COLS)
+	if (x < 0 || y < 0 || x >= COLS || y >= ROWS)
 		return false;
 
 	EnterCriticalSection(&m_PublicLock);
@@ -293,7 +293,7 @@ bool Room::GetBoard(int x, int y, eTeam& _team)
 
 void Room::UpdateBoard(int x, int y, eTeam team)
 {
-	if (x < 0 || y < 0 || x >= ROWS || y >= COLS)
+	if (x < 0 || y < 0 || x >= COLS || y >= ROWS)
 		return;
 
 	EnterCriticalSection(&m_PublicLock);
@@ -301,23 +301,15 @@ void Room::UpdateBoard(int x, int y, eTeam team)
 	LeaveCriticalSection(&m_PublicLock);
 }
 
-bool Room::CheckGameResult(int _x, int _y, eTeam _stone)
+bool Room::CheckGameResultLocked(int _x, int _y, eTeam _stone) const
 {
-	if (_x < 0 || _y < 0 || _x >= ROWS || _y >= COLS)
-		return false;
-
-	EnterCriticalSection(&m_PublicLock);
-
 	int x = _x, y = _y, count = 0;
 	while (x > 0 && m_Board[_y][x - 1] == _stone)
 		x--;
 	while (x < COLS && m_Board[_y][x++] == _stone)
 		count++;
 	if (count == 5)
-	{
-		LeaveCriticalSection(&m_PublicLock);
 		return true;
-	}
 
 	x = _x; y = _y; count = 0;
 	while (y > 0 && m_Board[y - 1][_x] == _stone)
@@ -325,10 +317,7 @@ bool Room::CheckGameResult(int _x, int _y, eTeam _stone)
 	while (y < ROWS && m_Board[y++][_x] == _stone)
 		count++;
 	if (count == 5)
-	{
-		LeaveCriticalSection(&m_PublicLock);
 		return true;
-	}
 
 	x = _x; y = _y; count = 0;
 	while (x > 0 && y > 0 && m_Board[y - 1][x - 1] == _stone)
@@ -339,10 +328,7 @@ bool Room::CheckGameResult(int _x, int _y, eTeam _stone)
 	while (x < COLS && y < ROWS && m_Board[y++][x++] == _stone)
 		count++;
 	if (count == 5)
-	{
-		LeaveCriticalSection(&m_PublicLock);
 		return true;
-	}
 
 	x = _x; y = _y; count = 0;
 	while ((x + 1) < COLS && y > 0 && m_Board[y - 1][x + 1] == _stone)
@@ -353,8 +339,61 @@ bool Room::CheckGameResult(int _x, int _y, eTeam _stone)
 	while (x >= 0 && y < ROWS && m_Board[y++][x--] == _stone)
 		count++;
 
-	LeaveCriticalSection(&m_PublicLock);
 	return count == 5;
+}
+
+bool Room::CheckGameResult(int _x, int _y, eTeam _stone)
+{
+	if (_x < 0 || _y < 0 || _x >= COLS || _y >= ROWS)
+		return false;
+
+	EnterCriticalSection(&m_PublicLock);
+	const bool won = CheckGameResultLocked(_x, _y, _stone);
+	LeaveCriticalSection(&m_PublicLock);
+	return won;
+}
+
+Room::OmokMoveResult Room::TryPlaceStone(DWORD playerId, int x, int y, eTeam team)
+{
+	if (x < 0 || y < 0 || x >= COLS || y >= ROWS)
+		return OmokMoveResult::InvalidCell;
+
+	EnterCriticalSection(&m_PublicLock);
+
+	if (m_State != State::Game)
+	{
+		LeaveCriticalSection(&m_PublicLock);
+		return OmokMoveResult::NotPlaying;
+	}
+
+	if (m_Board[y][x] != eTeam::None)
+	{
+		LeaveCriticalSection(&m_PublicLock);
+		return OmokMoveResult::InvalidCell;
+	}
+
+	if (GetTurnPlayerId() != playerId)
+	{
+		LeaveCriticalSection(&m_PublicLock);
+		return OmokMoveResult::NotYourTurn;
+	}
+
+	m_Board[y][x] = team;
+	++m_TurnIndex;
+
+	if (CheckGameResultLocked(x, y, team))
+	{
+		for (int i = 0; i < ROWS; i++)
+			for (int j = 0; j < COLS; j++)
+				m_Board[i][j] = eTeam::None;
+		m_TurnIndex = 0;
+		m_State = State::End;
+		LeaveCriticalSection(&m_PublicLock);
+		return OmokMoveResult::Won;
+	}
+
+	LeaveCriticalSection(&m_PublicLock);
+	return OmokMoveResult::Placed;
 }
 
 void Room::SetState(State state)
@@ -414,6 +453,7 @@ void Room::RecoardResult(PLAYER_PTR Winner, PLAYER_PTR Loser)
 	result_nty.set_var_code(Success);
 
 	{
+		Loser->m_Char[0].GetScore().IncLose();
 		Loser->m_Char[0].UpdateScore(-POINT);
 
 		result_nty.set_var_index_1(Loser->GetId());
@@ -439,6 +479,7 @@ void Room::RecoardResult(PLAYER_PTR Winner, PLAYER_PTR Loser)
 		eTeam color = GetTeamPlayer(Winner->GetId());
 		result_nty.set_var_color(color);
 
+		Winner->m_Char[0].GetScore().IncWin();
 		Winner->m_Char[0].UpdateScore(POINT);
 
 		result_nty.set_var_index_2(Winner->GetId());

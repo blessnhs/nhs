@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <mutex>
 #include <vector>
@@ -19,7 +19,11 @@ public:
 	/**
 	 * @brief 기본 생성자로 Score 객체를 생성합니다.
 	 */
-	Score() {}
+	Score()
+#pragma region OMOK_FEATURE
+		: m_Rank(0), m_Score(0), m_Win(0), m_Lose(0), m_Draw(0)
+#pragma endregion OMOK_FEATURE
+	{}
 
 	/**
 	 * @brief 순위, 점수 및 전적 값을 지정하여 Score 객체를 생성합니다.
@@ -96,6 +100,12 @@ public:
 
 		return m_Score;
 	}
+
+#pragma region OMOK_FEATURE
+	void IncWin() { ++m_Win; }
+	void IncLose() { ++m_Lose; }
+	void IncDraw() { ++m_Draw; }
+#pragma endregion OMOK_FEATURE
 
 private:
 	int m_Rank;

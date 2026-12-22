@@ -180,7 +180,7 @@ template<template<class T> class CreationPolicy> void RoomContainer<CreationPoli
 		if (RoomPtr->FindPlayer(pPlayer) == TRUE)
 		{
 #pragma region OMOK_FEATURE
-			if (RoomPtr->IsOmokGameRoom() && RoomPtr->GetState() != State::End && RoomPtr->GetCurrPlayer() > 1)
+			if (RoomPtr->IsOmokGameRoom() && RoomPtr->GetState() == State::Game && RoomPtr->GetCurrPlayer() > 1)
 			{
 				RoomPtr->SetState(State::End);
 				auto OppPlayer = RoomPtr->GetOtherPlayer(pPlayer->GetId());
@@ -252,7 +252,8 @@ template<template<class T> class CreationPolicy> PLAYER_PTR RoomContainer<Creati
 	WriteLockGuard lock(m_MatchMapLock);
 	for (auto iter = m_MatchMap.begin(); iter != m_MatchMap.end(); )
 	{
-		if (iter->second == NULL || iter->second->GetPair() == ULONG_MAX)
+		PLAYER_PTR candidate = iter->second;
+		if (candidate == NULL || candidate->GetPair() == ULONG_MAX)
 		{
 			iter = m_MatchMap.erase(iter);
 			continue;
@@ -262,9 +263,32 @@ template<template<class T> class CreationPolicy> PLAYER_PTR RoomContainer<Creati
 			++iter;
 			continue;
 		}
-		PLAYER_PTR opponent = iter->second;
+
+		GSCLIENT_PTR session = SERVER.GetClient(candidate->GetFront());
+		if (!session || !session->GetConnected())
+		{
+			iter = m_MatchMap.erase(iter);
+			continue;
+		}
+
+		bool inOmokRoom = false;
+		for (DWORD rid : candidate->GetRoom())
+		{
+			ROOM_PTR r = Search(rid);
+			if (r != NULL && r->IsOmokGameRoom())
+			{
+				inOmokRoom = true;
+				break;
+			}
+		}
+		if (inOmokRoom)
+		{
+			iter = m_MatchMap.erase(iter);
+			continue;
+		}
+
 		m_MatchMap.erase(iter);
-		return opponent;
+		return candidate;
 	}
 	return PLAYER_PTR();
 }

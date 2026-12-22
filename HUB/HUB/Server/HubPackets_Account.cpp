@@ -355,11 +355,23 @@ HUB_PACKET_NOLOGIN(RECONNECT_REQ)
 			return;
 		}
 
+#pragma region OMOK_FEATURE
+		int rank = 0, omokScore = 0, win = 0, lose = 0, draw = 0, omokLevel = 0;
+		std::string omokName;
+		db.GetOmokStats(index, rank, omokScore, win, lose, draw, omokLevel, omokName);
+		std::string effectiveName = !omokName.empty() ? omokName : (!dbName.empty() ? dbName : name);
+#pragma endregion OMOK_FEATURE
+
 		std::list<std::string> purchaselist = db.GetPurchaseList(index);
 
 		PlayerPtr pNewPlayer = PLAYERMGR.Create();
 		pNewPlayer->Initialize();
-		pNewPlayer->SetName(!dbName.empty() ? dbName : name);
+		pNewPlayer->SetName(effectiveName);
+#pragma region OMOK_FEATURE
+		pNewPlayer->m_Char[0].SetName(effectiveName);
+		pNewPlayer->m_Char[0].GetScore().SetScore(rank, omokScore, win, lose, draw);
+		pNewPlayer->m_Char[0].SetLevel(omokLevel);
+#pragma endregion OMOK_FEATURE
 		pNewPlayer->SetMachineName(machineName);
 		pNewPlayer->SetMachineId(machineId);
 		pNewPlayer->SetFront(frontId);

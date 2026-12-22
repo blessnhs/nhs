@@ -26,18 +26,13 @@ HUB_PACKET(MATCH_REQ)
 	res.set_var_code(Success);
 	REPLY(res);
 
-	PLAYER_PTR opponent = ROOMMGR.PopMatchOpponent(pPlayer);
-	if (opponent != NULL)
+	while (PLAYER_PTR opponent = ROOMMGR.PopMatchOpponent(pPlayer))
 	{
-		if (!ROOMMGR.CreateMatchRoom(opponent, pPlayer))
-		{
-			// 상대가 막 끊긴 경우 요청자를 대기 큐에 등록
-			ROOMMGR.AddMatchMap(pPlayer);
-		}
-		return;
+		if (ROOMMGR.CreateMatchRoom(opponent, pPlayer))
+			return;
 	}
 
-	// 대기 큐에 상대가 없으면 등록
+	// 대기 큐에 유효한 상대가 없으면 등록
 	ROOMMGR.AddMatchMap(pPlayer);
 }
 
@@ -134,58 +129,60 @@ HUB_PACKET(OMOK_MOVE_REQ)
 	}
 
 	ROOM_PTR pPtr = ROOMMGR.Search(roomNumber);
-	if (pPtr == NULL || !pPtr->FindPlayer(pPlayer) || pPtr->GetState() == State::End)
+	if (pPtr == NULL || !pPtr->IsOmokGameRoom() || !pPtr->FindPlayer(pPlayer) || pPtr->GetState() != State::Game)
 		return;
 
-	byte x = 0, y = 0, color = 0;
-	int packedFlag = 0;
+	const eTeam team_color = pPtr->GetTeamPlayer(pPlayer->GetId());
+	if (team_color != eTeam::WHITE && team_color != eTeam::BLACK)
+		return;
+
+	byte x = 0, y = 0, ignoredColor = 0;
 	if (req.has_var_message_int() && !req.has_var_x() && !req.has_var_y())
 	{
-		packedFlag = req.var_message_int();
-		pPtr->Get_X_Y_COLOR(x, y, color, packedFlag);
+		pPtr->Get_X_Y_COLOR(x, y, ignoredColor, req.var_message_int());
 	}
 	else
 	{
+		if (req.var_x() < 0 || req.var_x() >= COLS || req.var_y() < 0 || req.var_y() >= ROWS)
+		{
+			OMOK_MOVE_RES errRes;
+			errRes.set_var_code(SystemError);
+			errRes.set_var_room_number(pPtr->GetId());
+			errRes.set_var_player_id(pPlayer->GetId());
+			REPLY(errRes);
+			return;
+		}
 		x = static_cast<byte>(req.var_x());
 		y = static_cast<byte>(req.var_y());
-		color = static_cast<byte>(req.var_color());
-		pPtr->SET_X_Y_COLOR(x, y, color, packedFlag);
 	}
+
+	const byte serverColor = (team_color == eTeam::WHITE) ? 0 : 1;
+	int packedFlag = 0;
+	pPtr->SET_X_Y_COLOR(x, y, serverColor, packedFlag);
 
 	OMOK_MOVE_RES res;
 	res.set_var_room_number(pPtr->GetId());
 	res.set_var_x(x);
 	res.set_var_y(y);
-	res.set_var_color(color);
+	res.set_var_color(serverColor);
 	res.set_var_message_int(packedFlag);
 	res.set_var_player_id(pPlayer->GetId());
 
-	eTeam team_color = (color == 0) ? eTeam::WHITE : eTeam::BLACK;
-
-	// 해당 위치가 보드 범위 밖이거나 이미 돌이 있는 경우
-	eTeam checkState = eTeam::None;
-	bool valid = pPtr->GetBoard(x, y, checkState);
-	if (!valid || checkState != eTeam::None)
+	const auto moveResult = pPtr->TryPlaceStone(pPlayer->GetId(), x, y, team_color);
+	if (moveResult == Room::OmokMoveResult::InvalidCell)
 	{
 		res.set_var_code(SystemError);
 		REPLY(res);
 		return;
 	}
-
-	if (pPtr->GetTurnPlayerId() != pPlayer->GetId())
+	if (moveResult != Room::OmokMoveResult::Placed && moveResult != Room::OmokMoveResult::Won)
 		return;
-
-	pPtr->IncTurnPlayerId();
-	pPtr->UpdateBoard(x, y, team_color);
 
 	res.set_var_code(Success);
 	pPtr->SendToAll(res);
 
-	if (pPtr->CheckGameResult(x, y, team_color))
+	if (moveResult == Room::OmokMoveResult::Won)
 	{
-		pPtr->ClearBoard();
-		pPtr->SetState(State::End);
-
 		auto OppPlayer = pPtr->GetOtherPlayer(pPlayer->GetId());
 		if (OppPlayer != NULL)
 		{

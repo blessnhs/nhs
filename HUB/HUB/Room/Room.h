@@ -208,6 +208,16 @@ public:
 	void AddRoomMessage(RoomMessage msg);
 
 #pragma region OMOK_FEATURE
+	enum class OmokMoveResult
+	{
+		Placed,
+		Won,
+		NotPlaying,
+		NotYourTurn,
+		InvalidCell
+	};
+
+	OmokMoveResult TryPlaceStone(DWORD playerId, int x, int y, eTeam team);
 	void ClearBoard();
 	void UpdateBoard(int x, int y, eTeam team);
 	bool GetBoard(int x, int y, eTeam& _team);
@@ -240,10 +250,12 @@ private:
 	CRITICAL_SECTION												m_PublicLock;
 
 #pragma region OMOK_FEATURE
+	bool CheckGameResultLocked(int _x, int _y, eTeam _stone) const;
+
 	std::vector<DWORD>												m_OmokSeats;
 	bool															m_IsOmokGameRoom = false;
 	State															m_State = State::Prepare;
-	eTeam															m_Board[COLS][ROWS];
+	eTeam															m_Board[ROWS][COLS];
 	int																m_TurnIndex = 0;
 #pragma endregion OMOK_FEATURE
 
