@@ -261,6 +261,7 @@ static int rcs_build_eu_ps_batch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = 0x00000000U;
 
     outBuf[n++] = I915_CMD_3DSTATE_VP_CC_PTRS;  outBuf[n++] = 0x00000140U;
+    outBuf[n++] = I915_CMD_3DSTATE_BLEND_PTRS;  outBuf[n++] = 0x00000181U; /* offset 0x180 + pointer valid */
     outBuf[n++] = I915_CMD_3DSTATE_SCISSOR_PTRS; outBuf[n++] = 0x00000160U;
     outBuf[n++] = I915_CMD_3DSTATE_BT_PS_PTRS;   outBuf[n++] = 0x00000100U;
 
@@ -466,11 +467,11 @@ BOOL I915_KBL_RCS_Init(void)
         BOOL primOk = FALSE;
         if (batchOk)
         {
-            /* Cover (-1,-1) to (128,128) so both pixel and NDC coords cover 64x64 RT */
+            /* Cover (-1,-1) to (256,256) so all 4096 pixels of 64x64 RT are covered */
             static const DWORD triVerts[12] = {
                 0xBF800000U, 0xBF800000U, 0x3F000000U, 0x3F800000U, /* ( -1.0,  -1.0, 0.5, 1.0) */
-                0x43000000U, 0xBF800000U, 0x3F000000U, 0x3F800000U, /* (128.0,  -1.0, 0.5, 1.0) */
-                0xBF800000U, 0x43000000U, 0x3F000000U, 0x3F800000U  /* ( -1.0, 128.0, 0.5, 1.0) */
+                0x43800000U, 0xBF800000U, 0x3F000000U, 0x3F800000U, /* (256.0,  -1.0, 0.5, 1.0) */
+                0xBF800000U, 0x43800000U, 0x3F000000U, 0x3F800000U  /* ( -1.0, 256.0, 0.5, 1.0) */
             };
             MemCpy(st->rcsVbCpu, triVerts, sizeof(triVerts));
             rcs_clflush_range(st->rcsVbCpu, 4096U);
@@ -520,11 +521,13 @@ BOOL I915_KBL_RCS_Init(void)
             /* SCISSOR_RECT @ +0x160 (0,0 -> 63,63) */
             stD[0x160 / 4] = 0U;
             stD[(0x160 / 4) + 1] = (63U << 16) | 63U;
-            /* EU SIMD8 Pixel Shader @ +0x200: RGBA = (1.0, 0.0, 0.0, 1.0) */
+            /* BLEND_STATE @ +0x180 (all zeros = no write disable bits, blend off) */
+            MemSet(&stD[0x180 / 4], 0, 32);
+            /* EU SIMD8 Pixel Shader @ +0x200: RGBA = (1.0, 0.5, 0.25, 1.0) -> ~0xFFFF8040 */
             DWORD* sh = stD + (0x200 / 4);
             rcs_emit_gen9_mov_imm_f32(&sh[0],  112, 0x3F800000U); /* R = 1.0f */
-            rcs_emit_gen9_mov_imm_f32(&sh[4],  113, 0x00000000U); /* G = 0.0f */
-            rcs_emit_gen9_mov_imm_f32(&sh[8],  114, 0x00000000U); /* B = 0.0f */
+            rcs_emit_gen9_mov_imm_f32(&sh[4],  113, 0x3F000000U); /* G = 0.5f */
+            rcs_emit_gen9_mov_imm_f32(&sh[8],  114, 0x3E800000U); /* B = 0.25f */
             rcs_emit_gen9_mov_imm_f32(&sh[12], 115, 0x3F800000U); /* A = 1.0f */
             rcs_emit_gen9_rt_write_eot(&sh[16], 112);
             rcs_clflush_range(stateCpu, 4096U);
