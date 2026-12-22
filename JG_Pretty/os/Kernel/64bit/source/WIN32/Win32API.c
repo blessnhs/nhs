@@ -564,27 +564,67 @@ static W32_HANDLE WIN32_ABI w32_CreateFileW(const W32_WCHAR* nameW, DWORD acc, D
     return w32_CreateFileA(path, acc, share, sec, disp, flg, tmpl);
 }
 
+typedef struct {
+    QWORD Internal;
+    QWORD InternalHigh;
+    DWORD Offset;
+    DWORD OffsetHigh;
+    QWORD hEvent;
+} W32_OVERLAPPED;
+
+static MUTEX gs_fileIoLock;
+static BOOL  gs_fileIoLockInit = FALSE;
+
+static void w32_lock_file_io(void)
+{
+    if (!gs_fileIoLockInit)
+    {
+        InitializeMutex(&gs_fileIoLock);
+        gs_fileIoLockInit = TRUE;
+    }
+    Lock(&gs_fileIoLock);
+}
+
 static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nBytes,
                                        DWORD* lpRead, void* lpOv)
 {
-    (void)lpOv;
     if (hFile == (W32_HANDLE)1) return w32_ReadConsoleA(hFile, lpBuf, nBytes, lpRead, NULL);
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     int idx = file_to_idx(hFile);
     if (!pProc || idx < 0 || !pProc->files[idx].used || !lpBuf) { if (lpRead) *lpRead = 0; return 0; }
     WIN32_FILE* f = &pProc->files[idx];
-    if (f->pos >= f->size) { f->eof = TRUE; if (lpRead) *lpRead = 0; return 1; }
+
+    w32_lock_file_io();
+    if (lpOv)
+    {
+        const W32_OVERLAPPED* ov = (const W32_OVERLAPPED*)lpOv;
+        f->pos = ((QWORD)ov->OffsetHigh << 32) | (QWORD)ov->Offset;
+        f->eof = FALSE;
+    }
+    if (f->pos >= f->size)
+    {
+        f->eof = TRUE;
+        if (lpRead) *lpRead = 0;
+        Unlock(&gs_fileIoLock);
+        return 1;
+    }
     QWORD avail = f->size - f->pos;
     DWORD toRead = (avail < nBytes) ? (DWORD)avail : nBytes;
     if (f->streaming)
     {
-        if (toRead == 0) { if (lpRead) *lpRead = 0; return 1; }
+        if (toRead == 0)
+        {
+            if (lpRead) *lpRead = 0;
+            Unlock(&gs_fileIoLock);
+            return 1;
+        }
         if (f->cacheBuf && f->cacheLen > 0 &&
             f->pos >= f->cacheOff && f->pos + toRead <= f->cacheOff + f->cacheLen)
         {
             MemCpy(lpBuf, f->cacheBuf + (DWORD)(f->pos - f->cacheOff), (int)toRead);
             f->pos += toRead;
             if (lpRead) *lpRead = toRead;
+            Unlock(&gs_fileIoLock);
             return 1;
         }
         if (f->cacheBuf && toRead <= 32768)
@@ -594,6 +634,7 @@ static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nByt
             if (!VFS_ReadFileAt(f->path, f->pos, f->cacheBuf, fetchLen, &got))
             {
                 if (lpRead) *lpRead = 0;
+                Unlock(&gs_fileIoLock);
                 return 0;
             }
             f->cacheOff = f->pos;
@@ -603,23 +644,27 @@ static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nByt
             f->pos += copied;
             if (copied < toRead) f->eof = TRUE;
             if (lpRead) *lpRead = copied;
+            Unlock(&gs_fileIoLock);
             return 1;
         }
         QWORD got = 0;
         if (!VFS_ReadFileAt(f->path, f->pos, lpBuf, toRead, &got))
         {
             if (lpRead) *lpRead = 0;
+            Unlock(&gs_fileIoLock);
             return 0;
         }
         DWORD copied = (DWORD)got;
         f->pos += copied;
         if (copied < toRead) f->eof = TRUE;
         if (lpRead) *lpRead = copied;
+        Unlock(&gs_fileIoLock);
         return 1;
     }
     MemCpy(lpBuf, f->data + f->pos, (int)toRead);
     f->pos += toRead;
     if (lpRead) *lpRead = toRead;
+    Unlock(&gs_fileIoLock);
     return 1;
 }
 
@@ -744,7 +789,7 @@ static DWORD WIN32_ABI w32_GetFileSize(W32_HANDLE hFile, DWORD* lpHigh)
 
 static DWORD WIN32_ABI w32_GetFileAttributesA(const char* lpPath)
 {
-    char norm[256];
+    char norm[512];
     Win32_NormalizePath(lpPath, norm, sizeof(norm));
     if (VFS_IsDirectory(norm)) return W32_FILE_ATTRIBUTE_DIRECTORY;
     if (VFS_GetFileSize(norm) > 0) return W32_FILE_ATTRIBUTE_NORMAL;
