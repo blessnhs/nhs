@@ -7509,13 +7509,27 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
                     gotAny = 1;
                 }
             }
+            {
+                char cmsg[160];
+                snprintf(cmsg, sizeof(cmsg), "[YT] player=%s http=%d len=%u got=%d ie=%u\n",
+                         clients[ci].tag, apiResp->statusCode, apiResp->bodyLen, gotAny,
+                         vIdxEnd ? *vIdxEnd : 0);
+                yt_dbg_log(cmsg);
+            }
             if (apiResp->body) { free(apiResp->body); apiResp->body = 0; }
             if (gotAny) break;
         }
-        else if (apiResp->body)
+        else
         {
-            free(apiResp->body);
-            apiResp->body = 0;
+            char cmsg[160];
+            snprintf(cmsg, sizeof(cmsg), "[YT] player=%s FAIL http=%d len=%u\n",
+                     clients[ci].tag, apiResp->statusCode, apiResp->bodyLen);
+            yt_dbg_log(cmsg);
+            if (apiResp->body)
+            {
+                free(apiResp->body);
+                apiResp->body = 0;
+            }
         }
     }
 
@@ -7641,11 +7655,18 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
         if (vDesc[0]) doc_add_wrapped_text(t, vDesc, LK_QUOTE, 1, 0, 0, 0, -1);
         doc_compute_layout(t);
 
-        if (wv_open_yt_stream(t->video, vTitle,
+        int openOk = wv_open_yt_stream(t->video, vTitle,
                               vUrl, vIdxEnd, vW, vH, vFps,
                               (aUrl && aUrl[0]) ? aUrl : 0, aIdxEnd,
                               (unsigned int)(lenSec > 0 ? lenSec : 0) * 1000U,
-                              yt_fetch_range_cb, yt_status_cb, t, GetTickCount()))
+                              yt_fetch_range_cb, yt_status_cb, t, GetTickCount());
+        {
+            char omsg[160];
+            snprintf(omsg, sizeof(omsg), "[YT] open vid=%s ok=%d %dx%d ie=%u aie=%u client=%s http=%d\n",
+                     vid, openOk, vW, vH, vIdxEnd, aIdxEnd, clientTag ? clientTag : "", g_ytLastHttpStatus);
+            yt_dbg_log(omsg);
+        }
+        if (openOk)
         {
             wv_set_refresh_fn(t->video, yt_refresh_stream_cb);
             videoStarted = 1;
