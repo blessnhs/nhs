@@ -40,16 +40,22 @@
 /* GGTT PTE flags (Gen8/9+) */
 #define I915_GGTT_PTE_PRESENT       0x01ULL
 
-/* Safe scratch GGTT window (at 256MB GPU VA, well above UEFI GOP framebuffer) */
-#define I915_KBL_SCRATCH_VA         0x10000000ULL
+/* Safe GGTT window inside BAR2/GMADR (default 128MB offset, well above GOP framebuffer) */
+#define I915_KBL_SCRATCH_VA         0x08000000ULL
 #define I915_KBL_SCRATCH_PTE_IDX    (I915_KBL_SCRATCH_VA >> 12)
 
 /* Stage 2: BCS (Blitter) ring / HWS / test surface GGTT window */
-#define I915_KBL_BCS_RING_VA        0x10100000ULL
-#define I915_KBL_BCS_HWS_VA         0x10102000ULL
-#define I915_KBL_BCS_SURF_VA        0x10110000ULL
+#define I915_KBL_BCS_RING_VA        0x08100000ULL
+#define I915_KBL_BCS_HWS_VA         0x08102000ULL
+#define I915_KBL_BCS_SURF_VA        0x08110000ULL
 #define I915_KBL_RING_HWS_PGA       0x0080U
+#define I915_KBL_RING_MI_MODE       0x009CU
 #define I915_KBL_GFX_MODE           0x029CU
+#define I915_KBL_EXECLIST_STATUS    0x0234U
+#define I915_KBL_RING_INSTPM        0x00C0U
+#define I915_KBL_RING_ACTHD         0x0074U
+#define I915_KBL_MI_MODE_STOP_RING  (1U << 8)
+#define I915_KBL_MI_MODE_IDLE       (1U << 9)
 
 /* Gen9 MI / Blitter opcodes */
 #define I915_MI_NOOP                0x00000000U
@@ -63,10 +69,10 @@
 #define I915_BLT_WRITE_RGB          (1U << 20)
 
 /* Stage 3: RCS (Render) GGTT window */
-#define I915_KBL_RCS_RING_VA        0x10200000ULL
-#define I915_KBL_RCS_HWS_VA         0x10202000ULL
-#define I915_KBL_RCS_BATCH_VA       0x10210000ULL
-#define I915_KBL_RCS_VB_VA          0x10220000ULL
+#define I915_KBL_RCS_RING_VA        0x08200000ULL
+#define I915_KBL_RCS_HWS_VA         0x08202000ULL
+#define I915_KBL_RCS_BATCH_VA       0x08210000ULL
+#define I915_KBL_RCS_VB_VA          0x08220000ULL
 
 /* Gen9 3D state opcodes */
 #define I915_CMD_PIPELINE_SELECT_3D 0x69040000U

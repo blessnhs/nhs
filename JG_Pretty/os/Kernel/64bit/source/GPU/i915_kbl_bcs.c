@@ -1,7 +1,8 @@
 /*
  * Intel UHD Graphics 620 (8086:5917, Gen9.5) — Stage 2
  * BCS (Blitter Command Streamer) ring allocation, GGTT mapping,
- * MI_FLUSH_DW fence self-test, and XY_COLOR_BLT / XY_SRC_COPY_BLT encoders.
+ * cache-coherent MI_FLUSH_DW fence self-test, post-submit register dump,
+ * and XY_COLOR_BLT / XY_SRC_COPY_BLT hardware blit test.
  */
 #include "i915_kbl.h"
 #include "../DynamicMemory.h"
@@ -9,8 +10,16 @@
 #include "../DebugLog.h"
 
 #define BCS_RING_SIZE       4096U
-#define BCS_RING_DORDS      (BCS_RING_SIZE / 4U)
-#define BCS_HWS_SEQNO_IDX   0x30U /* dword offset inside HWS page */
+#define BCS_RING_DWORDS     (BCS_RING_SIZE / 4U)
+#define BCS_HWS_SEQNO_IDX   0x30U
+
+static inline void i915_clflush_range(const void* addr, DWORD len)
+{
+    const BYTE* p = (const BYTE*)addr;
+    for (DWORD i = 0; i < len; i += 64U)
+        __asm__ __volatile__("clflush (%0)" :: "r"(p + i) : "memory");
+    __asm__ __volatile__("sfence" ::: "memory");
+}
 
 static void* i915_alloc_4k(DWORD size, QWORD* outPhys)
 {
@@ -18,6 +27,7 @@ static void* i915_alloc_4k(DWORD size, QWORD* outPhys)
     if (!raw) return NULL;
     QWORD aligned = (((QWORD)(uintptr_t)raw) + 4095ULL) & ~4095ULL;
     MemSet((void*)(uintptr_t)aligned, 0, (int)size);
+    i915_clflush_range((const void*)(uintptr_t)aligned, size);
     if (outPhys) *outPhys = aligned;
     return (void*)(uintptr_t)aligned;
 }
@@ -28,7 +38,7 @@ BOOL I915_KBL_BCS_EncodeColorBlt(DWORD* outCmds, int maxDwords,
 {
     if (!outCmds || maxDwords < 7) return FALSE;
     outCmds[0] = I915_XY_COLOR_BLT_CMD | I915_BLT_WRITE_ALPHA | I915_BLT_WRITE_RGB;
-    outCmds[1] = (0xF0U << 16) | (3U << 24) | (dstPitch & 0xFFFFU); /* ROP=SRCCOPY, 32bpp */
+    outCmds[1] = (0xF0U << 16) | (3U << 24) | (dstPitch & 0xFFFFU); /* ROP=PATCOPY, 32bpp */
     outCmds[2] = ((DWORD)y1 << 16) | (DWORD)x1;
     outCmds[3] = ((DWORD)y2 << 16) | (DWORD)x2;
     outCmds[4] = (DWORD)(dstGgtt & 0xFFFFFFFFULL);
@@ -58,7 +68,7 @@ BOOL I915_KBL_BCS_EncodeSrcCopyBlt(DWORD* outCmds, int maxDwords,
 
 static void bcs_ring_emit(I915_KBL_STATE* st, DWORD dw)
 {
-    DWORD idx = (st->bcsRingTail >> 2) % BCS_RING_DORDS;
+    DWORD idx = (st->bcsRingTail >> 2) % BCS_RING_DWORDS;
     st->bcsRingCpu[idx] = dw;
     st->bcsRingTail = (st->bcsRingTail + 4U) & (BCS_RING_SIZE - 1U);
 }
@@ -69,8 +79,6 @@ BOOL I915_KBL_BCS_SubmitFlushFence(DWORD seqno, DWORD* outObserved)
     if (!st || !st->bcsReady || !st->bcsRingCpu || !st->bcsHwsCpu)
         return FALSE;
 
-    /* On Gen9+, Execlist mode is enabled by hardware (GFX_MODE bit 15 = 1).
-     * Never poke legacy RING_TAIL blindly while Execlist mode owns BCS. */
     if (st->bcsExeclistMode)
     {
         if (outObserved) *outObserved = st->bcsHwsCpu[BCS_HWS_SEQNO_IDX];
@@ -85,13 +93,17 @@ BOOL I915_KBL_BCS_SubmitFlushFence(DWORD seqno, DWORD* outObserved)
     bcs_ring_emit(st, I915_MI_NOOP);
     bcs_ring_emit(st, I915_MI_NOOP);
 
-    __asm__ __volatile__("sfence" ::: "memory");
+    i915_clflush_range(st->bcsRingCpu, BCS_RING_SIZE);
+    i915_clflush_range(st->bcsHwsCpu, 4096U);
+
     I915_KBL_Write32(I915_BCS_BASE + I915_RING_TAIL, st->bcsRingTail);
     (void)I915_KBL_Read32(I915_BCS_BASE + I915_RING_TAIL);
 
     DWORD obs = 0;
-    for (DWORD i = 0; i < 200000U; i++)
+    for (DWORD i = 0; i < 250000U; i++)
     {
+        if ((i & 0xFFU) == 0U)
+            i915_clflush_range(&st->bcsHwsCpu[BCS_HWS_SEQNO_IDX], 64U);
         obs = st->bcsHwsCpu[BCS_HWS_SEQNO_IDX];
         if (obs == seqno)
         {
@@ -113,48 +125,85 @@ BOOL I915_KBL_BCS_Init(void)
 
     st->bcsRingCpu = (DWORD*)i915_alloc_4k(BCS_RING_SIZE, &st->bcsRingPhys);
     st->bcsHwsCpu  = (DWORD*)i915_alloc_4k(4096U, &st->bcsHwsPhys);
-    if (!st->bcsRingCpu || !st->bcsHwsCpu)
+    QWORD surfPhys = 0;
+    DWORD* surfCpu = (DWORD*)i915_alloc_4k(4096U, &surfPhys);
+    if (!st->bcsRingCpu || !st->bcsHwsCpu || !surfCpu)
     {
         DebugLog_Write("I915", "S2 BCS alloc failed");
         return FALSE;
     }
 
-    /* Map BCS ring and HWS into high GGTT window (above 256MB) */
+    /* Map BCS ring, HWS, and test surface into safe BAR2 window (0x08100000) */
     I915_KBL_GGTTWrite((DWORD)(I915_KBL_BCS_RING_VA >> 12), st->bcsRingPhys, I915_GGTT_PTE_PRESENT);
     I915_KBL_GGTTWrite((DWORD)(I915_KBL_BCS_HWS_VA  >> 12), st->bcsHwsPhys,  I915_GGTT_PTE_PRESENT);
+    I915_KBL_GGTTWrite((DWORD)(I915_KBL_BCS_SURF_VA >> 12), surfPhys,        I915_GGTT_PTE_PRESENT);
 
-    /* Inspect whether Gen9 Execlist mode is active (GFX_MODE bit 15) */
     DWORD gfxMode = st->bcsMode;
     st->bcsExeclistMode = ((gfxMode & (1U << 15)) != 0U);
     st->bcsRingTail = 0;
     st->bcsSeqno = 0x5A150001U;
 
-    /* Encode verification sample BLT packets into memory (safe offline validation) */
     DWORD sampleColor[8];
     DWORD sampleCopy[10];
-    BOOL cOk = I915_KBL_BCS_EncodeColorBlt(sampleColor, 8, I915_KBL_BCS_SURF_VA, 1920U * 4U, 0, 0, 64, 64, 0x00112233U);
-    BOOL sOk = I915_KBL_BCS_EncodeSrcCopyBlt(sampleCopy, 10, I915_KBL_BCS_SURF_VA, 1920U * 4U, 0, 0,
-                                             I915_KBL_BCS_SURF_VA, 1920U * 4U, 0, 0, 64, 64);
-
+    BOOL cOk = I915_KBL_BCS_EncodeColorBlt(sampleColor, 8, I915_KBL_BCS_SURF_VA, 64U * 4U, 0, 0, 16, 16, 0x00AABBCCU);
+    BOOL sOk = I915_KBL_BCS_EncodeSrcCopyBlt(sampleCopy, 10, I915_KBL_BCS_SURF_VA, 64U * 4U, 0, 0,
+                                             I915_KBL_BCS_SURF_VA, 64U * 4U, 0, 0, 16, 16);
     st->bcsReady = (cOk && sOk);
 
     DWORD obs = 0;
     BOOL fenceOk = FALSE;
+    BOOL blitOk = FALSE;
+    DWORD postHead = 0, postTail = 0, postCtl = 0, postMiMode = 0, postGfxMode = 0, postActhd = 0, postElSt = 0;
+    DWORD surfPixel0 = 0;
+
     if (!st->bcsExeclistMode && I915_KBL_ForcewakeGet(I915_FORCEWAKE_BLITTER_GEN9, I915_FORCEWAKE_ACK_BLITTER_GEN9, TRUE))
     {
-        /* Only configure legacy ring when Execlist bit is explicitly 0 */
+        /* Clear STOP_RING bit in MI_MODE (masked write: bit 8 value 0, mask bit 24 = 1) */
+        I915_KBL_Write32(I915_BCS_BASE + I915_KBL_RING_MI_MODE, 0x01000000U);
+        (void)I915_KBL_Read32(I915_BCS_BASE + I915_KBL_RING_MI_MODE);
+
+        /* Explicitly keep GFX_MODE execlist bit 15 = 0 for legacy ring test */
+        I915_KBL_Write32(I915_BCS_BASE + I915_KBL_GFX_MODE, 0x80000000U);
+        (void)I915_KBL_Read32(I915_BCS_BASE + I915_KBL_GFX_MODE);
+
         I915_KBL_Write32(I915_BCS_BASE + I915_RING_CTL, 0U);
         I915_KBL_Write32(I915_BCS_BASE + I915_KBL_RING_HWS_PGA, (DWORD)I915_KBL_BCS_HWS_VA);
-        I915_KBL_Write32(I915_BCS_BASE + I915_RING_START, (DWORD)I915_KBL_BCS_RING_VA);
         I915_KBL_Write32(I915_BCS_BASE + I915_RING_HEAD, 0U);
         I915_KBL_Write32(I915_BCS_BASE + I915_RING_TAIL, 0U);
+        I915_KBL_Write32(I915_BCS_BASE + I915_RING_START, (DWORD)I915_KBL_BCS_RING_VA);
         I915_KBL_Write32(I915_BCS_BASE + I915_RING_CTL, ((BCS_RING_SIZE - 4096U) & 0x001FF000U) | 1U);
+        (void)I915_KBL_Read32(I915_BCS_BASE + I915_RING_CTL);
+
         fenceOk = I915_KBL_BCS_SubmitFlushFence(st->bcsSeqno, &obs);
+
+        if (fenceOk)
+        {
+            /* Real hardware XY_COLOR_BLT test into surfCpu (16x16, 0x00AABBCC) */
+            for (int i = 0; i < 7; i++) bcs_ring_emit(st, sampleColor[i]);
+            bcs_ring_emit(st, I915_MI_NOOP);
+            DWORD obs2 = 0;
+            if (I915_KBL_BCS_SubmitFlushFence(st->bcsSeqno + 1U, &obs2))
+            {
+                i915_clflush_range(surfCpu, 4096U);
+                surfPixel0 = surfCpu[0];
+                blitOk = ((surfPixel0 & 0x00FFFFFFU) == 0x00AABBCCU);
+            }
+        }
+
+        postHead    = I915_KBL_Read32(I915_BCS_BASE + I915_RING_HEAD);
+        postTail    = I915_KBL_Read32(I915_BCS_BASE + I915_RING_TAIL);
+        postCtl     = I915_KBL_Read32(I915_BCS_BASE + I915_RING_CTL);
+        postMiMode  = I915_KBL_Read32(I915_BCS_BASE + I915_KBL_RING_MI_MODE);
+        postGfxMode = I915_KBL_Read32(I915_BCS_BASE + I915_KBL_GFX_MODE);
+        postActhd   = I915_KBL_Read32(I915_BCS_BASE + I915_KBL_RING_ACTHD);
+        postElSt    = I915_KBL_Read32(I915_BCS_BASE + I915_KBL_EXECLIST_STATUS);
+
         I915_KBL_ForcewakeGet(I915_FORCEWAKE_BLITTER_GEN9, I915_FORCEWAKE_ACK_BLITTER_GEN9, FALSE);
     }
 
-    DebugLog_Write("I915", "S2 BCS ready=%d execlist=%d ringVA=0x%Q hwsVA=0x%Q fence=%d obs=0x%X",
-                   (int)st->bcsReady, (int)st->bcsExeclistMode,
-                   I915_KBL_BCS_RING_VA, I915_KBL_BCS_HWS_VA, (int)fenceOk, obs);
+    DebugLog_Write("I915", "S2 BCS ready=%d execlist=%d fence=%d obs=0x%X blit=%d px0=0x%X",
+                   (int)st->bcsReady, (int)st->bcsExeclistMode, (int)fenceOk, obs, (int)blitOk, surfPixel0);
+    DebugLog_Write("I915", "S2 POST head=0x%X tail=0x%X ctl=0x%X mi=0x%X gfx=0x%X acthd=0x%X elst=0x%X",
+                   postHead, postTail, postCtl, postMiMode, postGfxMode, postActhd, postElSt);
     return st->bcsReady;
 }
