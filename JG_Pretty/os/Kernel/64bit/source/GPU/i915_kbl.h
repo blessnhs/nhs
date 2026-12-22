@@ -86,8 +86,11 @@
 #define I915_CMD_STATE_BASE_ADDR        0x61010011U /* 19 DWORDs */
 #define I915_CMD_3DSTATE_VF             0x780C0000U /* 2 DWORDs */
 #define I915_CMD_3DSTATE_MULTISAMPLE    0x780D0000U /* 2 DWORDs */
+#define I915_CMD_3DSTATE_SCISSOR_PTRS   0x780F0000U /* 2 DWORDs */
 #define I915_CMD_3DSTATE_SAMPLE_MASK    0x78180000U /* 2 DWORDs */
 #define I915_CMD_3DSTATE_SBE            0x781F0004U /* 6 DWORDs (Gen9) */
+#define I915_CMD_3DSTATE_VP_CC_PTRS     0x78230000U /* 2 DWORDs */
+#define I915_CMD_3DSTATE_BT_PS_PTRS     0x782A0000U /* 2 DWORDs */
 #define I915_CMD_3DSTATE_URB_VS         0x78300000U /* 2 DWORDs */
 #define I915_CMD_3DSTATE_URB_HS         0x78310000U /* 2 DWORDs */
 #define I915_CMD_3DSTATE_URB_DS         0x78320000U /* 2 DWORDs */
@@ -176,6 +179,8 @@ typedef struct {
     BOOL     rcsFenceOk;
     BOOL     rcsBatchExecOk;
     BOOL     rcs3dPrimOk;
+    BOOL     rcsEuShaderOk;
+    DWORD    rcsRtPixel;
     DWORD    rcsLastCompleted;
     DWORD    rcsBatchDwords;
     DWORD*   rcsRingCpu;
@@ -253,5 +258,8 @@ void I915_KBL_API_GetCaps(I915_KBL_CAPS* outCaps);
 BOOL I915_KBL_API_CanUseHwBlit(void);
 BOOL I915_KBL_API_FillRect32(DWORD* cpuBuf, DWORD pitchBytes,
                              WORD x, WORD y, WORD w, WORD h, DWORD color);
+BOOL I915_KBL_API_CopyRect32(DWORD* dstBuf, DWORD dstPitchBytes, WORD dx, WORD dy,
+                             const DWORD* srcBuf, DWORD srcPitchBytes, WORD sx, WORD sy,
+                             WORD w, WORD h);
 
 #endif /* _I915_KBL_H_ */

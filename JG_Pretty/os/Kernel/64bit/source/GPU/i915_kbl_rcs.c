@@ -189,6 +189,159 @@ static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
     return n;
 }
 
+static void rcs_emit_gen9_mov_imm_f32(DWORD* insn, DWORD dstGrf, DWORD immF32Bits)
+{
+    /* Gen9 EU: mov(8) g<dstGrf><1>:f imm32:f (Align1, NoMask) */
+    insn[0] = 0x00000001U | (3U << 21); /* OPCODE_MOV | ExecSize=8 */
+    insn[1] = (1U << 0)                 /* DstRegFile = GRF */
+            | (1U << 2)                 /* MaskCtrl = NoMask */
+            | (7U << 5)                 /* DstType = F */
+            | (3U << 9)                 /* Src0RegFile = IMM */
+            | (7U << 11)                /* Src0Type = F */
+            | ((dstGrf & 0xFFU) << 21)  /* DstRegNum */
+            | (1U << 29);               /* DstHorzStride = 1 */
+    insn[2] = 0U;
+    insn[3] = immF32Bits;
+}
+
+static void rcs_emit_gen9_rt_write_eot(DWORD* insn, DWORD srcGrf)
+{
+    /* Gen9 EU: sendc(8) null<1>:ud g<srcGrf><8;8,1>:f RT_WRITE(SIMD8_SS, len=4, BTI=0, EOT) */
+    insn[0] = 0x00000032U | (3U << 21) | (5U << 24); /* OPCODE_SENDC | ExecSize=8 | SFID=RT */
+    insn[1] = (0U << 0)                 /* DstRegFile = ARF (null) */
+            | (1U << 2)                 /* MaskCtrl = NoMask */
+            | (0U << 5)                 /* DstType = UD */
+            | (1U << 9)                 /* Src0RegFile = GRF */
+            | (7U << 11)                /* Src0Type = F */
+            | (1U << 29);               /* DstHorzStride = 1 */
+    insn[2] = ((srcGrf & 0xFFU) << 5)   /* Src0RegNum */
+            | (1U << 16)                /* Src0HorzStride = 1 */
+            | (3U << 18)                /* Src0Width = 8 */
+            | (3U << 21)                /* Src0VertStride = 8 */
+            | (3U << 25);               /* Src1RegFile = IMM (MsgDesc in d3) */
+    insn[3] = (1U << 31)                /* EOT = 1 */
+            | (4U << 25)                /* MsgLength = 4 GRFs (R,G,B,A) */
+            | (0xCU << 14)              /* MsgType = RT_WRITE */
+            | (0xCU << 8)               /* SubType = SIMD8 Single Source */
+            | 0U;                       /* BTI = 0 */
+}
+
+static int rcs_build_eu_ps_batch(DWORD* outBuf, int maxDwords,
+                                 QWORD vbGgtt, DWORD vbBytes,
+                                 QWORD fenceGgtt, DWORD fenceSeqno)
+{
+    if (!outBuf || maxDwords < 200) return 0;
+    int n = 0;
+
+    outBuf[n++] = I915_CMD_PIPELINE_SELECT_3D;
+
+    /* STATE_BASE_ADDRESS (19 DWORDs): Surface/Dynamic/Instruction base = I915_KBL_RCS_STATE_VA */
+    outBuf[n++] = I915_CMD_STATE_BASE_ADDR;
+    outBuf[n++] = 0U; outBuf[n++] = 0U; /* General State Base */
+    outBuf[n++] = 0U;                   /* Stateless DP */
+    outBuf[n++] = (DWORD)(I915_KBL_RCS_STATE_VA | 1ULL); /* Surface Base Low + Modify */
+    outBuf[n++] = (DWORD)(I915_KBL_RCS_STATE_VA >> 32);
+    outBuf[n++] = (DWORD)(I915_KBL_RCS_STATE_VA | 1ULL); /* Dynamic Base Low + Modify */
+    outBuf[n++] = (DWORD)(I915_KBL_RCS_STATE_VA >> 32);
+    outBuf[n++] = 1U; outBuf[n++] = 0U; /* Indirect Base */
+    outBuf[n++] = (DWORD)(I915_KBL_RCS_STATE_VA | 1ULL); /* Instruction Base Low + Modify */
+    outBuf[n++] = (DWORD)(I915_KBL_RCS_STATE_VA >> 32);
+    outBuf[n++] = 1U;                   /* General Size */
+    outBuf[n++] = 0x00001001U;          /* Dynamic Size = 4KB + Modify */
+    outBuf[n++] = 1U;                   /* Indirect Size */
+    outBuf[n++] = 0x00001001U;          /* Instruction Size = 4KB + Modify */
+    outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_DRAW_RECT;
+    outBuf[n++] = 0x00000000U;
+    outBuf[n++] = (63U << 16) | 63U;
+    outBuf[n++] = 0x00000000U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_VP_CC_PTRS;  outBuf[n++] = 0x00000140U;
+    outBuf[n++] = I915_CMD_3DSTATE_SCISSOR_PTRS; outBuf[n++] = 0x00000160U;
+    outBuf[n++] = I915_CMD_3DSTATE_BT_PS_PTRS;   outBuf[n++] = 0x00000100U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_PUSH_VS;   outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_PUSH_HS;   outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_PUSH_DS;   outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_PUSH_GS;   outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_PUSH_PS;   outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_URB_VS;    outBuf[n++] = (2U << 25) | 64U;
+    outBuf[n++] = I915_CMD_3DSTATE_URB_HS;    outBuf[n++] = (2U << 25);
+    outBuf[n++] = I915_CMD_3DSTATE_URB_DS;    outBuf[n++] = (2U << 25);
+    outBuf[n++] = I915_CMD_3DSTATE_URB_GS;    outBuf[n++] = (2U << 25);
+
+    outBuf[n++] = I915_CMD_3DSTATE_VS;        for (int i = 0; i < 8; i++) outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_HS;        for (int i = 0; i < 8; i++) outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_TE;        for (int i = 0; i < 3; i++) outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_DS;        for (int i = 0; i < 10; i++) outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_GS;        for (int i = 0; i < 9; i++) outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_STREAMOUT; for (int i = 0; i < 4; i++) outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_CLIP;      for (int i = 0; i < 3; i++) outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_SF;        for (int i = 0; i < 3; i++) outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_RASTER;
+    outBuf[n++] = (1U << 16);
+    outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_MULTISAMPLE; outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_SAMPLE_MASK; outBuf[n++] = 1U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_SBE;
+    outBuf[n++] = (1U << 22) | (1U << 4) | 1U;
+    outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_WM;        outBuf[n++] = (1U << 29); /* Legacy / PS enable */
+    outBuf[n++] = I915_CMD_3DSTATE_WM_DS;     outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
+
+    /* 3DSTATE_PS (12 DWORDs): Kernel0 @ +0x200, BTI count=1, MaxThreads=62, SIMD8 dispatch */
+    outBuf[n++] = I915_CMD_3DSTATE_PS;
+    outBuf[n++] = 0x00000200U;          /* Kernel Start Pointer 0 */
+    outBuf[n++] = 0U;
+    outBuf[n++] = (1U << 18);           /* Binding Table Entry Count = 1 */
+    outBuf[n++] = 0U; outBuf[n++] = 0U;
+    outBuf[n++] = (62U << 23) | 1U;     /* MaxThreads=62 | 8-Pixel Dispatch Enable */
+    outBuf[n++] = (2U << 16);           /* Dispatch GRF Start Reg 0 = r2 */
+    outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_PS_EXTRA; outBuf[n++] = (1U << 31); /* PS Valid = 1 */
+    outBuf[n++] = I915_CMD_3DSTATE_PS_BLEND; outBuf[n++] = (1U << 30); /* Has Writeable RT */
+
+    outBuf[n++] = I915_CMD_3DSTATE_VF_SGVS;   outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_VF;        outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_VF_TOPOLOGY; outBuf[n++] = 0x00000004U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_VERTEX_BUFFERS;
+    outBuf[n++] = (1U << 14) | 16U;
+    outBuf[n++] = (DWORD)(vbGgtt & 0xFFFFFFFFULL);
+    outBuf[n++] = (DWORD)(vbGgtt >> 32);
+    outBuf[n++] = vbBytes;
+
+    outBuf[n++] = I915_CMD_3DSTATE_VERTEX_ELEMS;
+    outBuf[n++] = (1U << 25) | 0U;
+    outBuf[n++] = (1U << 28) | (1U << 24) | (1U << 20) | (1U << 16);
+    outBuf[n++] = I915_CMD_3DSTATE_VF_INSTANCING;
+    outBuf[n++] = 0U; outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_CMD_3DPRIMITIVE;
+    outBuf[n++] = 0x00000004U;
+    outBuf[n++] = 3U;
+    outBuf[n++] = 0U; outBuf[n++] = 1U; outBuf[n++] = 0U; outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_CMD_PIPE_CONTROL;
+    outBuf[n++] = I915_PIPE_CONTROL_CS_STALL | I915_PIPE_CONTROL_QW_WRITE | I915_PIPE_CONTROL_USE_GGTT;
+    outBuf[n++] = (DWORD)(fenceGgtt & 0xFFFFFFF8ULL);
+    outBuf[n++] = (DWORD)(fenceGgtt >> 32);
+    outBuf[n++] = fenceSeqno;
+    outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_MI_BATCH_BUFFER_END;
+    if (n & 1) outBuf[n++] = I915_MI_NOOP;
+    return n;
+}
+
 static BOOL rcs_wait_seqno(I915_KBL_STATE* st, DWORD seqno, DWORD* outObs)
 {
     DWORD obs = 0;
@@ -325,6 +478,61 @@ BOOL I915_KBL_RCS_Init(void)
             }
         }
 
+        /* Test 4: Gen9 EU Pixel Shader writing solid Red (1,0,0,1) into 64x64 RT */
+        DWORD obs4 = 0, rtPx = 0;
+        BOOL euOk = FALSE;
+        if (primOk)
+        {
+            DWORD* stD = (DWORD*)stateCpu;
+            /* RENDER_SURFACE_STATE @ +0x000 (16 DWORDs): 2D B8G8R8A8_UNORM Linear 64x64 */
+            stD[0] = (1U << 29) | (0xC0U << 18);
+            stD[2] = (63U << 16) | 63U;
+            stD[3] = (64U * 4U) - 1U;
+            stD[7] = (4U << 25) | (5U << 22) | (6U << 19) | (7U << 16);
+            stD[8] = (DWORD)(I915_KBL_RCS_RT_VA & 0xFFFFFFFFULL);
+            stD[9] = (DWORD)(I915_KBL_RCS_RT_VA >> 32);
+            /* Binding Table @ +0x100 */
+            stD[0x100 / 4] = 0U;
+            /* CC_VIEWPORT @ +0x140 (0.0f, 1.0f) */
+            stD[0x140 / 4] = 0x00000000U;
+            stD[(0x140 / 4) + 1] = 0x3F800000U;
+            /* SCISSOR_RECT @ +0x160 (0,0 -> 63,63) */
+            stD[0x160 / 4] = 0U;
+            stD[(0x160 / 4) + 1] = (63U << 16) | 63U;
+            /* EU SIMD8 Pixel Shader @ +0x200: RGBA = (1.0, 0.0, 0.0, 1.0) */
+            DWORD* sh = stD + (0x200 / 4);
+            rcs_emit_gen9_mov_imm_f32(&sh[0],  112, 0x3F800000U); /* R = 1.0f */
+            rcs_emit_gen9_mov_imm_f32(&sh[4],  113, 0x00000000U); /* G = 0.0f */
+            rcs_emit_gen9_mov_imm_f32(&sh[8],  114, 0x00000000U); /* B = 0.0f */
+            rcs_emit_gen9_mov_imm_f32(&sh[12], 115, 0x3F800000U); /* A = 1.0f */
+            rcs_emit_gen9_rt_write_eot(&sh[16], 112);
+            rcs_clflush_range(stateCpu, 4096U);
+            rcs_clflush_range(rtCpu, 16384U);
+
+            int edw = rcs_build_eu_ps_batch(st->rcsBatchCpu, 1024,
+                                            I915_KBL_RCS_VB_VA, 48U,
+                                            fenceVa, 0x3D150004U);
+            if (edw > 0)
+            {
+                rcs_clflush_range(st->rcsBatchCpu, 4096U);
+                rcs_ring_emit(st, I915_MI_BATCH_BUFFER_START);
+                rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA & 0xFFFFFFFCULL));
+                rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA >> 32));
+                rcs_ring_emit(st, I915_MI_NOOP);
+                rcs_clflush_range(st->rcsRingCpu, RCS_RING_SIZE);
+                I915_KBL_Write32(I915_RCS_BASE + I915_RING_TAIL, st->rcsRingTail);
+                (void)I915_KBL_Read32(I915_RCS_BASE + I915_RING_TAIL);
+                euOk = rcs_wait_seqno(st, 0x3D150004U, &obs4);
+                if (euOk)
+                {
+                    rcs_clflush_range(rtCpu, 16384U);
+                    rtPx = ((DWORD*)rtCpu)[8 * 64 + 8]; /* pixel (8, 8) inside triangle */
+                    st->rcsRtPixel = rtPx;
+                    st->rcsEuShaderOk = ((rtPx & 0x00FFFFFFU) != 0U);
+                }
+            }
+        }
+
         postHead   = I915_KBL_Read32(I915_RCS_BASE + I915_RING_HEAD);
         postTail   = I915_KBL_Read32(I915_RCS_BASE + I915_RING_TAIL);
         postCtl    = I915_KBL_Read32(I915_RCS_BASE + I915_RING_CTL);
@@ -332,7 +540,7 @@ BOOL I915_KBL_RCS_Init(void)
         postActhd  = I915_KBL_Read32(I915_RCS_BASE + I915_KBL_RING_ACTHD);
 
         I915_KBL_ForcewakeGet(I915_FORCEWAKE_RENDER_GEN9, I915_FORCEWAKE_ACK_RENDER_GEN9, FALSE);
-        DebugLog_Write("I915", "S3 3DPRIM=%d(0x%X)", (int)primOk, obs3);
+        DebugLog_Write("I915", "S3 3DPRIM=%d(0x%X) EU=%d(0x%X) px=0x%X", (int)primOk, obs3, (int)euOk, obs4, rtPx);
     }
 
     DebugLog_Write("I915", "S3 RCS fence=%d(0x%X) batchExec=%d(0x%X) batchDw=%d",

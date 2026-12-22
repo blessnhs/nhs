@@ -68,6 +68,48 @@ static BOOL bcs_hw_fill_cpu_buf(DWORD* cpuBuf, DWORD pitchBytes,
     return ok;
 }
 
+static BOOL bcs_hw_copy_cpu_buf(DWORD* dstBuf, DWORD dstPitchBytes, WORD dx, WORD dy,
+                                const DWORD* srcBuf, DWORD srcPitchBytes, WORD sx, WORD sy,
+                                WORD w, WORD h)
+{
+    I915_KBL_STATE* st = I915_KBL_GetMutableState();
+    if (!st || !st->apiReady || !st->bcsFenceOk || !st->bcsCopyBlitOk)
+        return FALSE;
+    if (dstPitchBytes > 32768U || srcPitchBytes > 32768U)
+        return FALSE;
+
+    QWORD dstBase = ((QWORD)(uintptr_t)dstBuf) & ~0xFFFULL;
+    QWORD dstEnd  = (((QWORD)(uintptr_t)dstBuf + (QWORD)(dy + h - 1U) * dstPitchBytes + (QWORD)(dx + w) * 4ULL) + 0xFFFULL) & ~0xFFFULL;
+    QWORD srcBase = ((QWORD)(uintptr_t)srcBuf) & ~0xFFFULL;
+    QWORD srcEnd  = (((QWORD)(uintptr_t)srcBuf + (QWORD)(sy + h - 1U) * srcPitchBytes + (QWORD)(sx + w) * 4ULL) + 0xFFFULL) & ~0xFFFULL;
+    DWORD dstPgs  = (DWORD)((dstEnd - dstBase) >> 12);
+    DWORD srcPgs  = (DWORD)((srcEnd - srcBase) >> 12);
+    if (dstPgs == 0 || srcPgs == 0 || (dstPgs + srcPgs) > I915_KBL_BCS_STAGE_MAX_PGS)
+        return FALSE;
+
+    QWORD dstVaBase = I915_KBL_BCS_STAGE_VA;
+    QWORD srcVaBase = I915_KBL_BCS_STAGE_VA + ((QWORD)dstPgs << 12);
+    QWORD dstOff    = (QWORD)(uintptr_t)dstBuf - dstBase;
+    QWORD srcOff    = (QWORD)(uintptr_t)srcBuf - srcBase;
+
+    Lock(&gs_i915ApiLock);
+    for (DWORD p = 0; p < dstPgs; p++)
+        I915_KBL_GGTTWrite((DWORD)(dstVaBase >> 12) + p, dstBase + (QWORD)p * 4096ULL, I915_GGTT_PTE_PRESENT);
+    for (DWORD p = 0; p < srcPgs; p++)
+        I915_KBL_GGTTWrite((DWORD)(srcVaBase >> 12) + p, srcBase + (QWORD)p * 4096ULL, I915_GGTT_PTE_PRESENT);
+
+    api_clflush_range((const void*)(uintptr_t)srcBase, srcPgs * 4096U);
+    api_clflush_range((const void*)(uintptr_t)dstBase, dstPgs * 4096U);
+
+    BOOL ok = I915_KBL_BCS_HwCopy32(dstVaBase + dstOff, dstPitchBytes, dx, dy,
+                                    srcVaBase + srcOff, srcPitchBytes, sx, sy, w, h);
+    if (ok)
+        api_clflush_range((const void*)(uintptr_t)dstBase, dstPgs * 4096U);
+
+    Unlock(&gs_i915ApiLock);
+    return ok;
+}
+
 BOOL I915_KBL_API_Init(void)
 {
     I915_KBL_STATE* st = I915_KBL_GetMutableState();
@@ -140,9 +182,9 @@ BOOL I915_KBL_API_Init(void)
         if (rawB) FreeMemory(rawB);
     }
 
-    DebugLog_Write("I915", "S4 API ready caps=0x%X 720pFill=%d(%ums) 720pCopy=%d(%ums) 3DPRIM=%d",
+    DebugLog_Write("I915", "S4 API ready caps=0x%X 720pFill=%d(%ums) 720pCopy=%d(%ums) 3DPRIM=%d EU_PS=%d(0x%X)",
                    caps, (int)benchFillOk, benchFillMs, (int)benchCopyOk, benchCopyMs,
-                   (int)st->rcs3dPrimOk);
+                   (int)st->rcs3dPrimOk, (int)st->rcsEuShaderOk, st->rcsRtPixel);
     return TRUE;
 }
 
@@ -185,6 +227,28 @@ BOOL I915_KBL_API_FillRect32(DWORD* cpuBuf, DWORD pitchBytes,
         DWORD* dst = cpuBuf + (QWORD)(y + row) * stridePx + x;
         for (WORD col = 0; col < w; col++)
             dst[col] = color;
+    }
+    return TRUE;
+}
+
+BOOL I915_KBL_API_CopyRect32(DWORD* dstBuf, DWORD dstPitchBytes, WORD dx, WORD dy,
+                             const DWORD* srcBuf, DWORD srcPitchBytes, WORD sx, WORD sy,
+                             WORD w, WORD h)
+{
+    if (!dstBuf || !srcBuf || w == 0 || h == 0 || dstPitchBytes == 0 || srcPitchBytes == 0)
+        return FALSE;
+
+    if ((DWORD)w * (DWORD)h >= 65536U &&
+        bcs_hw_copy_cpu_buf(dstBuf, dstPitchBytes, dx, dy, srcBuf, srcPitchBytes, sx, sy, w, h))
+        return TRUE;
+
+    DWORD dstStride = dstPitchBytes >> 2;
+    DWORD srcStride = srcPitchBytes >> 2;
+    DWORD rowBytes  = (DWORD)w * 4U;
+    for (WORD row = 0; row < h; row++)
+    {
+        MemCpy(dstBuf + (QWORD)(dy + row) * dstStride + dx,
+               srcBuf + (QWORD)(sy + row) * srcStride + sx, (int)rowBytes);
     }
     return TRUE;
 }

@@ -823,17 +823,20 @@ static W32_BOOL WIN32_ABI w32_BitBlt(W32_HDC hdcDst, int x, int y, int cx, int c
     {
         WIN32_BITMAP* dbm = &pProc->bitmaps[dst->bitmapIdx];
         if (!dbm->used || !dbm->pixels) return 0;
-        int row, col;
-        for (row = 0; row < cy; row++)
+        int sx = x1, sy = y1, dx = x, dy = y, w = cx, h = cy;
+        if (sx < 0) { w += sx; dx -= sx; sx = 0; }
+        if (dx < 0) { w += dx; sx -= dx; dx = 0; }
+        if (sy < 0) { h += sy; dy -= sy; sy = 0; }
+        if (dy < 0) { h += dy; sy -= dy; dy = 0; }
+        if (sx + w > sbm->w) w = sbm->w - sx;
+        if (dx + w > dbm->w) w = dbm->w - dx;
+        if (sy + h > sbm->h) h = sbm->h - sy;
+        if (dy + h > dbm->h) h = dbm->h - dy;
+        if (w > 0 && h > 0)
         {
-            int sy = y1 + row, dy = y + row;
-            if (sy < 0 || sy >= sbm->h || dy < 0 || dy >= dbm->h) continue;
-            for (col = 0; col < cx; col++)
-            {
-                int sx = x1 + col, dx = x + col;
-                if (sx < 0 || sx >= sbm->w || dx < 0 || dx >= dbm->w) continue;
-                dbm->pixels[dy * dbm->w + dx] = sbm->pixels[sy * sbm->w + sx];
-            }
+            I915_KBL_API_CopyRect32(dbm->pixels, (DWORD)dbm->w * 4U, (WORD)dx, (WORD)dy,
+                                    sbm->pixels, (DWORD)sbm->w * 4U, (WORD)sx, (WORD)sy,
+                                    (WORD)w, (WORD)h);
         }
         return 1;
     }
