@@ -2084,6 +2084,15 @@ void Win32_SetupThreadTEB(WIN32_PROCESS* pProc, TCB* task, QWORD pid, QWORD tid,
     *(QWORD*)(teb + 0x40) = pid;
     *(QWORD*)(teb + 0x48) = tid;
 
+    /* Minimal zeroed PEB & RTL_USER_PROCESS_PARAMETERS inside TEB page so
+     * CRT/Win32 code reading gs:[0x30]->PEB(0x60)->ProcessParameters(0x20)
+     * never dereferences NULL (physical 0x20 -> non-canonical #GP on real HW). */
+    BYTE* peb = teb + 0x800;
+    BYTE* procParams = teb + 0xA00;
+    *(QWORD*)(peb + 0x10) = pProc ? pProc->imageBase : 0;
+    *(QWORD*)(peb + 0x20) = (QWORD)procParams;
+    *(QWORD*)(teb + 0x60) = (QWORD)peb;
+
     QWORD* tlsArray = (QWORD*)(teb + 0x400);
     *(QWORD*)(teb + 0x58) = (QWORD)tlsArray;
     if (pProc && (pProc->peTlsRawSize > 0 || pProc->peTlsZeroSize > 0))

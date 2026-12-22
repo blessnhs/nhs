@@ -8992,3 +8992,58 @@ h:\JGOSDBG.LOG 로그 파일이 왜 없는지 확인해봐
 
 다른 곳은 이런대가 없는지 같이 확인
 
+<!-- agy-entry:10832:PLANNER_RESPONSE:2026-12-22T12:57:57Z -->
+### 어시스턴트 응답 (2026-12-22T12:57:57Z)
+
+### 1. `JGOSDBG.LOG` 생성 보강 · 빌드 · USB 배포 · Git Push 완료
+- **변경내용 / 원인**
+  - 기존 [DebugLog.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/DebugLog.c)는 부팅 직후 `VFS_Initialize()` 시점에 `DebugLog_Init()`을 **단 한 번만** 호출하고, `/EFI/JGOS/Kernel64.bin` 검색도 `BLOCKDEV_BUS_USB` 태그가 붙은 FAT32 볼륨에서만 수행했습니다.
+  - USB가 늦게 마운트되거나 USB 브리지/컨트롤러가 다른 버스 타입으로 분류되면 `JGOSDBG.LOG`가 생성되지 않고 그대로 종료되었습니다.
+- **수정내역**
+  - [DebugLog.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/DebugLog.c#L240-L275): `dbg_find_target_drive()`가 `BLOCKDEV_BUS_USB`가 아니더라도 `/EFI/JGOS/Kernel64.bin`을 보유한 모든 FAT32/FAT16 볼륨(`anyBootFat`)을 우선 선택하도록 보강했습니다.
+  - [DebugLog.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/DebugLog.c#L296-L315): `VFS_WriteFile` / `VFS_GetFileSectorMap` 실패 시 `DBGERR` 시리얼 로그를 남기고, 기존 파일이 이미 64KB 이상이면 재사용하도록 보강했습니다.
+  - [DebugLog.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/DebugLog.c#L932-L950): `DebugLog_FlushTask()`에서 `!g_dbgReady` 상태일 때 약 1초마다 `DebugLog_Init()`을 재시도하도록 수정했습니다.
+  - [CHAT_HISTORY_FULL.md](file:///C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md): 누락된 대화 내역 3건(Turn #220까지) 추가(append).
+- **검증 및 배포**
+  - 빌드: `wsl -e make -C /mnt/c/work/nhs/nhs/JG_Pretty/os -f makefile.uefi kernel image` 성공 (오류 없음).
+  - USB 배포: `H:\EFI\JGOS\Kernel64.bin` (`893,852` bytes, SHA-256 `1845AFAD81D07DE9F16C4BD452FA012B97250217CA9F14CB5409DEFC11268104` 일치).
+  - Git Push: `060f5496..803eb590  main -> main`.
+
+---
+
+### 2. 다른 `WinApps/` 소스 경로 전체 점검 결과
+`WinApps/*.c`, `WinApps/*.h` 전체에서 `WinApps/` 경로 조합을 전수 확인했습니다.
+
+| 파일 | 사용 경로 | 상태 |
+|---|---|---|
+| [wifimgr.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/wifimgr.c) | `g_driversDir = %c:/WinApps/Drivers`, `g_winAppsDir = %c:/WinApps/wifimgr` | **수정 완료** (직전 커밋 `060f5496`, USB 배포 완료) |
+| [devmgr.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/devmgr.c#L555) | `%c:/WinApps/Drivers/%s`, `%c:/WinApps/Drivers` | **정상** |
+| [launcher.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/launcher.c#L95) | `C:/WinApps/launcher/launcher.ini`, 스캔은 `C:/WinApps/*` 및 `C:/WinApps/*.exe` | **정상** |
+| [wallpaper.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/wallpaper.c#L265-L274) | `%c:/WinApps/wallpaper/desktop_cfg.ini` (폴백 `%c:/WinApps/desktop_cfg.ini`) | **정상** |
+| [webbrowser.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/webbrowser.c#L7182-L7928) | `g_auth->storageDir = %c:/WinApps/webbrowser`, `po_token.cfg`·`yt_relay.cfg`는 `WinApps/webbrowser/` 및 `WinApps/` 양쪽 탐색 | **정상** |
+
+`wifimgr.c` 외에 `WinApps/<앱>/Drivers/`처럼 잘못 조합되는 경로 버그는 발견되지 않았습니다. 이제 USB로 다시 부팅해서 Wi-Fi 드라이버 로드 및 `H:\JGOSDBG.LOG` 생성을 확인하시면 됩니다.
+
+---
+
+<!-- agy-entry:10833:USER_INPUT:2026-12-22T13:02:41Z -->
+## Turn #221 — 사용자 (2026-12-22T13:02:41Z)
+
+usb 에러 로그 분석
+
+<!-- agy-entry:10847:PLANNER_RESPONSE:2026-12-22T13:04:38Z -->
+### 어시스턴트 응답 (2026-12-22T13:04:38Z)
+
+`H:\JGOSDBG.LOG`가 정상 생성되었습니다! 로그에서 `ppsspp.exe+0x8D4C7D`의 `Vec=#13(GP:GeneralProt)` 예외를 확인했고, 해당 명령어를 역어셈블(`task-10846`) 중입니다. 완료되는 대로 분석 결과를 보고하겠습니다.
+
+---
+
+<!-- agy-entry:10861:PLANNER_RESPONSE:2026-12-22T13:06:30Z -->
+### 어시스턴트 응답 (2026-12-22T13:06:30Z)
+
+`H:\JGOSDBG.LOG` 분석 결과 `ppsspp.exe+0x8D4C7D`의 `#GP(0)` 예외 원인이 `Win32_SetupThreadTEB()`에서 `teb+0x60` (`PEB` 포인터)가 `NULL`인 채로 남아 있던 문제임을 확인했습니다.
+
+`Win32API.c`에 최소 `PEB` 및 `ProcessParameters` 초기화를 추가하고 `Kernel64.bin`을 재빌드(`task-10860`) 중입니다. 완료되는 대로 USB 배포 및 Git 푸시를 진행하겠습니다.
+
+---
+
