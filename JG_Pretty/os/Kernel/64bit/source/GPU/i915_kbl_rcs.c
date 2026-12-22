@@ -413,6 +413,7 @@ BOOL I915_KBL_RCS_Init(void)
         DebugLog_Write("I915", "S3 RCS alloc failed");
         return FALSE;
     }
+    st->rcsRtCpu = (DWORD*)rtCpu;
 
     I915_KBL_GGTTWrite((DWORD)(I915_KBL_RCS_RING_VA  >> 12), st->rcsRingPhys,  I915_GGTT_PTE_PRESENT);
     I915_KBL_GGTTWrite((DWORD)(I915_KBL_RCS_HWS_VA   >> 12), st->rcsHwsPhys,   I915_GGTT_PTE_PRESENT);
@@ -595,10 +596,15 @@ BOOL I915_KBL_RCS_Init(void)
 
         I915_KBL_ForcewakeGet(I915_FORCEWAKE_RENDER_GEN9, I915_FORCEWAKE_ACK_RENDER_GEN9, FALSE);
         const DWORD* rtP = (const DWORD*)rtCpu;
-        DebugLog_Write("I915", "S3 3DPRIM=%d(0x%X) EU=%d(0x%X) nz=%u px=0x%X@%u p0..3=%X,%X,%X,%X stats IA=%u CL=%u PS=%u DP=%u",
-                       (int)primOk, obs3, (int)euOk, obs4, nzCnt, rtPx, nzIdx,
-                       rtP[0], rtP[1], rtP[2], rtP[8 * 64 + 8],
+        DWORD lastNz = 0;
+        for (DWORD k = 0; k < 64U * 64U; k++)
+            if (rtP[k] != 0U) lastNz = k;
+        DebugLog_Write("I915", "S3 3DPRIM=%d(0x%X) EU=%d(0x%X) nz=%u px=0x%X@%u last=%u stats IA=%u CL=%u PS=%u DP=%u",
+                       (int)primOk, obs3, (int)euOk, obs4, nzCnt, rtPx, nzIdx, lastNz,
                        ia1 - ia0, cl1 - cl0, ps1 - ps0, dp1 - dp0);
+        DebugLog_Write("I915", "S3 RT (8,8)=0x%X (16,16)=0x%X (32,32)=0x%X (48,48)=0x%X (63,63)=0x%X",
+                       rtP[8 * 64 + 8], rtP[16 * 64 + 16], rtP[32 * 64 + 32],
+                       rtP[48 * 64 + 48], rtP[63 * 64 + 63]);
     }
 
     DebugLog_Write("I915", "S3 RCS fence=%d(0x%X) batchExec=%d(0x%X) batchDw=%d",
@@ -606,4 +612,10 @@ BOOL I915_KBL_RCS_Init(void)
     DebugLog_Write("I915", "S3 POST head=0x%X tail=0x%X ctl=0x%X mi=0x%X acthd=0x%X",
                    postHead, postTail, postCtl, postMiMode, postActhd);
     return st->rcsReady;
+}
+
+const DWORD* I915_KBL_RCS_GetRenderTarget(void)
+{
+    const I915_KBL_STATE* st = I915_KBL_GetState();
+    return (st && st->rcsEuShaderOk) ? st->rcsRtCpu : NULL;
 }

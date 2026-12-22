@@ -194,6 +194,7 @@ typedef struct {
     QWORD    rcsBatchPhys;
     DWORD*   rcsVbCpu;
     QWORD    rcsVbPhys;
+    DWORD*   rcsRtCpu;
     DWORD    rcsRingTail;
 
     /* Stage 4: API bridge flags */
@@ -254,6 +255,7 @@ BOOL I915_KBL_RCS_Init(void);
 int  I915_KBL_RCS_BuildInitBatch(DWORD* outBuf, int maxDwords,
                                  QWORD vbGgtt, DWORD vertexCount,
                                  QWORD fenceGgtt, DWORD fenceSeqno);
+const DWORD* I915_KBL_RCS_GetRenderTarget(void);
 
 /* Stage 4: GPU API bridge */
 BOOL I915_KBL_API_Init(void);
