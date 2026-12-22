@@ -10,7 +10,8 @@ CFLAGS32 = -target i386-unknown-windows -ffreestanding -fno-stack-protector \
 
 .PHONY: all clean
 
-all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe retro32.exe videoplayer.exe webbrowser.exe devmgr.exe display.exe explorer.exe wifimgr.exe wallpaper.exe taskmgr.exe zipmgr.exe imageviewer.exe pdfviewer.exe jgdoc.exe jgsheet.exe screenshot.exe launcher.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
+# Note: videoplayer.exe is prebuilt with FFmpeg MSVC /MT (see scratch/build_videoplayer.bat)
+all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe launcher/launcher.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -18,22 +19,28 @@ all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe re
 %.obj: %.c
 	$(CLANG) $(CFLAGS) -c -o $@ $<
 
-hello.exe: hello.obj kernel32.lib msvcrt.lib
+hello/hello.exe: hello.obj kernel32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:console /nodefaultlib /entry:mainCRTStartup /out:$@ hello.obj kernel32.lib msvcrt.lib
 
-wincalc.exe: wincalc.obj kernel32.lib user32.lib gdi32.lib
+wincalc/wincalc.exe: wincalc.obj kernel32.lib user32.lib gdi32.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ wincalc.obj kernel32.lib user32.lib gdi32.lib
 
-winpad.exe: winpad.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib
+winpad/winpad.exe: winpad.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ winpad.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib
 
-winpaint.exe: winpaint.obj kernel32.lib user32.lib gdi32.lib
+winpaint/winpaint.exe: winpaint.obj kernel32.lib user32.lib gdi32.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ winpaint.obj kernel32.lib user32.lib gdi32.lib
 
-winsnake.exe: winsnake.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib advapi32.lib
+winsnake/winsnake.exe: winsnake.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib advapi32.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ winsnake.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib advapi32.lib
 
-starcraft.exe: starcraft.obj kernel32.lib user32.lib ddraw.lib dsound.lib winmm.lib
+starcraft/starcraft.exe: starcraft.obj kernel32.lib user32.lib ddraw.lib dsound.lib winmm.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ starcraft.obj kernel32.lib user32.lib ddraw.lib dsound.lib winmm.lib
 
 %_32.lib: %_32.def
@@ -42,7 +49,8 @@ starcraft.exe: starcraft.obj kernel32.lib user32.lib ddraw.lib dsound.lib winmm.
 retro32.obj: retro32.c
 	$(CLANG) $(CFLAGS32) -c -o $@ $<
 
-retro32.exe: retro32.obj kernel32_32.lib user32_32.lib ddraw_32.lib dsound_32.lib winmm_32.lib
+retro32/retro32.exe: retro32.obj kernel32_32.lib user32_32.lib ddraw_32.lib dsound_32.lib winmm_32.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /machine:x86 /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup@0 /out:$@ retro32.obj kernel32_32.lib user32_32.lib ddraw_32.lib dsound_32.lib winmm_32.lib
 
 VIDEO_CODEC_SOURCES = $(wildcard VideoCodecs/*.c VideoCodecs/h264bsd/*.c VideoCodecs/helix/*.c)
@@ -65,7 +73,8 @@ $(VIDEO_CODEC_OBJECTS): %.obj: %.c
 videoplayer.obj: videoplayer.c
 	$(CLANG) $(CFLAGS) $(VIDEO_FLAGS) -c -o $@ $<
 
-videoplayer.exe: videoplayer.obj $(VIDEO_CODEC_OBJECTS) kernel32.lib user32.lib ddraw.lib winmm.lib comdlg32.lib
+videoplayer/videoplayer.exe: videoplayer.obj $(VIDEO_CODEC_OBJECTS) kernel32.lib user32.lib ddraw.lib winmm.lib comdlg32.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 ws2_32.lib: ws2_32.def
@@ -116,16 +125,20 @@ web_auth.obj: web_auth.c web_auth.h
 webbrowser.obj: webbrowser.c webtoon_portal.h naver_portal.h tls_client.h img_decode.h js_engine.h yt_decipher.h web_video.h web_auth.h utf8_euckr.h
 	$(CLANG) $(CFLAGS) -O2 -msse2 -c -o $@ $<
 
-webbrowser.exe: webbrowser.obj tls_client.obj img_decode.obj $(QJS_OBJS) yt_decipher.obj web_video.obj web_auth.obj $(EDGE264_OBJ) $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib winmm.lib msvcrt.lib
+webbrowser/webbrowser.exe: webbrowser.obj tls_client.obj img_decode.obj $(QJS_OBJS) yt_decipher.obj web_video.obj web_auth.obj $(EDGE264_OBJ) $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib winmm.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
-devmgr.exe: devmgr.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+devmgr/devmgr.exe: devmgr.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ devmgr.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
 
-display.exe: display.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+display/display.exe: display.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ display.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 
-explorer.exe: explorer.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+explorer/explorer.exe: explorer.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ explorer.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 
 rtw8822b_drv.obj: rtw8822b_drv.c rtw8822b_drv.h rtw8822b_tables.h
@@ -134,25 +147,31 @@ rtw8822b_drv.obj: rtw8822b_drv.c rtw8822b_drv.h rtw8822b_tables.h
 wifi_wpa2.obj: wifi_wpa2.c wifi_wpa2.h rtw8822b_drv.h
 	$(CLANG) $(CFLAGS) -O2 -c -o $@ $<
 
-wifimgr.exe: wifimgr.obj rtw8822b_drv.obj wifi_wpa2.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+wifimgr/wifimgr.exe: wifimgr.obj rtw8822b_drv.obj wifi_wpa2.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
-wallpaper.exe: wallpaper.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib winmm.lib msvcrt.lib
+wallpaper/wallpaper.exe: wallpaper.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib winmm.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
-taskmgr.exe: taskmgr.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+taskmgr/taskmgr.exe: taskmgr.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 zipmgr.obj: zipmgr.c img_decode.h
-zipmgr.exe: zipmgr.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+zipmgr/zipmgr.exe: zipmgr.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 imageviewer.obj: imageviewer.c img_decode.h
-imageviewer.exe: imageviewer.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+imageviewer/imageviewer.exe: imageviewer.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 pdfviewer.obj: pdfviewer.c img_decode.h
-pdfviewer.exe: pdfviewer.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+pdfviewer/pdfviewer.exe: pdfviewer.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 jgdoc.obj: office.c img_decode.h utf8_euckr.h
@@ -161,16 +180,20 @@ jgdoc.obj: office.c img_decode.h utf8_euckr.h
 jgsheet.obj: office.c img_decode.h utf8_euckr.h
 	$(CLANG) $(CFLAGS) -DSHEET_APP -c -o $@ $<
 
-jgdoc.exe: jgdoc.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+jgdoc/jgdoc.exe: jgdoc.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
-jgsheet.exe: jgsheet.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+jgsheet/jgsheet.exe: jgsheet.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
-screenshot.exe: screenshot.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib shell32.lib msvcrt.lib
+screenshot/screenshot.exe: screenshot.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib shell32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
-launcher.exe: launcher.obj kernel32.lib user32.lib gdi32.lib shell32.lib msvcrt.lib
+launcher/launcher.exe: launcher.obj kernel32.lib user32.lib gdi32.lib shell32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 Drivers/%.obj: Drivers/%.c
@@ -180,4 +203,4 @@ Drivers/%.sys: Drivers/%.obj
 	$(LLD_LINK) /subsystem:native /driver /nodefaultlib /entry:DriverEntry /out:$@ $<
 
 clean:
-	rm -f *.obj *.lib *.exp *.exe $(VIDEO_CODEC_OBJECTS)
+	rm -f *.obj *.lib *.exp *.exe */*.exe $(VIDEO_CODEC_OBJECTS)

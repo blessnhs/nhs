@@ -427,7 +427,18 @@ static void detect_winapps_dir(void)
         if (h != INVALID_HANDLE_VALUE)
         {
             CloseHandle(h);
-            snprintf(g_winAppsDir, sizeof(g_winAppsDir), "%c:/WinApps", ch);
+            char cfgProbe[80];
+            snprintf(cfgProbe, sizeof(cfgProbe), "%c:/WinApps/wifimgr/wifimgr.exe", ch);
+            HANDLE hw = CreateFileA(cfgProbe, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
+            if (hw != INVALID_HANDLE_VALUE)
+            {
+                CloseHandle(hw);
+                snprintf(g_winAppsDir, sizeof(g_winAppsDir), "%c:/WinApps/wifimgr", ch);
+            }
+            else
+            {
+                snprintf(g_winAppsDir, sizeof(g_winAppsDir), "%c:/WinApps", ch);
+            }
             return;
         }
     }
@@ -435,13 +446,32 @@ static void detect_winapps_dir(void)
     {
         char ch = cands[i];
         if (!(mask & (1U << (ch - 'A')))) continue;
-        char probe[64];
-        snprintf(probe, sizeof(probe), "%c:/WinApps/wifimgr.exe", ch);
+        char probe[80];
+        snprintf(probe, sizeof(probe), "%c:/WinApps/wifimgr/wifimgr.exe", ch);
         HANDLE h = CreateFileA(probe, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
         if (h != INVALID_HANDLE_VALUE)
         {
             CloseHandle(h);
-            snprintf(g_winAppsDir, sizeof(g_winAppsDir), "%c:/WinApps", ch);
+            snprintf(g_winAppsDir, sizeof(g_winAppsDir), "%c:/WinApps/wifimgr", ch);
+            return;
+        }
+        snprintf(probe, sizeof(probe), "%c:/WinApps/wifimgr.exe", ch);
+        h = CreateFileA(probe, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            CloseHandle(h);
+            char cfgProbe[80];
+            snprintf(cfgProbe, sizeof(cfgProbe), "%c:/WinApps/wifimgr/wifimgr.exe", ch);
+            HANDLE hw = CreateFileA(cfgProbe, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
+            if (hw != INVALID_HANDLE_VALUE)
+            {
+                CloseHandle(hw);
+                snprintf(g_winAppsDir, sizeof(g_winAppsDir), "%c:/WinApps/wifimgr", ch);
+            }
+            else
+            {
+                snprintf(g_winAppsDir, sizeof(g_winAppsDir), "%c:/WinApps", ch);
+            }
             return;
         }
     }

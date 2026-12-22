@@ -57,6 +57,7 @@ char VFS_GetDefaultDriveLetter(void);
 int  VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries);
 QWORD VFS_GetFileSize(const char* path);
 BOOL VFS_ReadFile(const char* path, void* buf, QWORD maxLen, QWORD* outBytesRead);
+BOOL VFS_ReadFileAt(const char* path, QWORD offset, void* buf, QWORD maxLen, QWORD* outBytesRead);
 BOOL VFS_WriteFile(const char* path, const void* buf, QWORD len);
 BOOL VFS_WriteNewFile(const char* path, const void* buf, QWORD len);
 BOOL VFS_CreateNewDir(const char* path);

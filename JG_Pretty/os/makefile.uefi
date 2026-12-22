@@ -35,57 +35,49 @@ image: BootUEFI Kernel64 WinApps
 	@if command -v sgdisk >/dev/null 2>&1 && command -v mkfs.ntfs >/dev/null 2>&1; then \
 		dd if=/dev/zero of=$(ESP_IMG) bs=1M count=$(ESP_SIZE_MB) status=none; \
 		sgdisk -Z $(ESP_IMG) >/dev/null 2>&1 || true; \
-		sgdisk -n 1:2048:83967 -t 1:ef00 -c 1:JGOS_ESP \
-		       -n 2:83968:325631 -t 2:0700 -c 2:JGOS_NTFS $(ESP_IMG) >/dev/null; \
-		dd if=/dev/zero of=/tmp/jgos_esp.img bs=512 count=81920 status=none; \
+		sgdisk -n 1:2048:116735 -t 1:ef00 -c 1:JGOS_ESP \
+		       -n 2:116736:325631 -t 2:0700 -c 2:JGOS_NTFS $(ESP_IMG) >/dev/null; \
+		dd if=/dev/zero of=/tmp/jgos_esp.img bs=512 count=114688 status=none; \
 		mkfs.vfat -F 32 -n JGOS_ESP /tmp/jgos_esp.img >/dev/null; \
 		mmd -i /tmp/jgos_esp.img ::/EFI ::/EFI/BOOT ::/EFI/JGOS ::/WinApps ::/WinApps/Drivers; \
 		mcopy -i /tmp/jgos_esp.img BootUEFI/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI; \
 		mcopy -i /tmp/jgos_esp.img Kernel/64bit/Kernel64.bin ::/EFI/JGOS/Kernel64.bin; \
-		if [ -f WinApps/hello.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/hello.exe ::/WinApps/hello.exe; fi; \
-		if [ -f WinApps/wincalc.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/wincalc.exe ::/WinApps/wincalc.exe; fi; \
-		if [ -f WinApps/winpad.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/winpad.exe ::/WinApps/winpad.exe; fi; \
-		if [ -f WinApps/winpaint.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/winpaint.exe ::/WinApps/winpaint.exe; fi; \
-		if [ -f WinApps/winsnake.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/winsnake.exe ::/WinApps/winsnake.exe; fi; \
-		if [ -f WinApps/starcraft.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/starcraft.exe ::/WinApps/starcraft.exe; fi; \
-		mcopy -i /tmp/jgos_esp.img WinApps/videoplayer.exe ::/WinApps/videoplayer.exe; \
-		if [ -f WinApps/zipmgr.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/zipmgr.exe ::/WinApps/zipmgr.exe; fi; \
-		if [ -f WinApps/imageviewer.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/imageviewer.exe ::/WinApps/imageviewer.exe; fi; \
-		if [ -f WinApps/pdfviewer.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/pdfviewer.exe ::/WinApps/pdfviewer.exe; fi; \
-		if [ -f WinApps/jgdoc.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/jgdoc.exe ::/WinApps/jgdoc.exe; fi; \
-		if [ -f WinApps/jgsheet.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/jgsheet.exe ::/WinApps/jgsheet.exe; fi; \
-		if [ -f WinApps/screenshot.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/screenshot.exe ::/WinApps/screenshot.exe; fi; \
-		if [ -f WinApps/retro32.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/retro32.exe ::/WinApps/retro32.exe; fi; \
-		if [ -f WinApps/explorer.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/explorer.exe ::/WinApps/explorer.exe; fi; \
-		if [ -f WinApps/wifimgr.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/wifimgr.exe ::/WinApps/wifimgr.exe; fi; \
-		if [ -f WinApps/webbrowser.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/webbrowser.exe ::/WinApps/webbrowser.exe; fi; \
-		if [ -f WinApps/devmgr.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/devmgr.exe ::/WinApps/devmgr.exe; fi; \
-		if [ -f WinApps/display.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/display.exe ::/WinApps/display.exe; fi; \
-		if [ -f WinApps/wallpaper.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/wallpaper.exe ::/WinApps/wallpaper.exe; fi; \
-		if [ -f WinApps/taskmgr.exe ]; then mcopy -i /tmp/jgos_esp.img WinApps/taskmgr.exe ::/WinApps/taskmgr.exe; fi; \
-		if [ -f WinApps/google_oauth.cfg.example ]; then mcopy -i /tmp/jgos_esp.img WinApps/google_oauth.cfg.example ::/WinApps/google_oauth.cfg.example; fi; \
-		if [ -f WinApps/google_oauth.cfg ]; then mcopy -i /tmp/jgos_esp.img WinApps/google_oauth.cfg ::/WinApps/google_oauth.cfg; fi; \
-		if [ -f WinApps/cookies.txt.example ]; then mcopy -i /tmp/jgos_esp.img WinApps/cookies.txt.example ::/WinApps/cookies.txt.example; fi; \
-		if [ -f WinApps/cookies.txt ]; then mcopy -i /tmp/jgos_esp.img WinApps/cookies.txt ::/WinApps/cookies.txt; fi; \
+		for appdir in WinApps/*/; do \
+			name=$$(basename "$$appdir"); \
+			if [ -f "WinApps/$$name/$$name.exe" ]; then \
+				mmd -i /tmp/jgos_esp.img "::/WinApps/$$name"; \
+				mcopy -i /tmp/jgos_esp.img "WinApps/$$name/$$name.exe" "::/WinApps/$$name/$$name.exe"; \
+			fi; \
+		done; \
+		if [ -d WinApps/ppsspp/assets/flash0/font ]; then \
+			mmd -i /tmp/jgos_esp.img ::/WinApps/ppsspp/assets ::/WinApps/ppsspp/assets/flash0 ::/WinApps/ppsspp/assets/flash0/font; \
+			for fnt in WinApps/ppsspp/assets/flash0/font/*.pgf; do if [ -f "$$fnt" ]; then mcopy -i /tmp/jgos_esp.img "$$fnt" ::/WinApps/ppsspp/assets/flash0/font/; fi; done; \
+		fi; \
+		for cfg in WinApps/webbrowser/*.cfg WinApps/webbrowser/*.cfg.example WinApps/webbrowser/cookies.txt WinApps/webbrowser/cookies.txt.example; do \
+			if [ -f "$$cfg" ]; then mcopy -i /tmp/jgos_esp.img "$$cfg" ::/WinApps/webbrowser/; fi; \
+		done; \
+		if [ -f WinApps/wallpaper/desktop_cfg.ini ]; then mcopy -i /tmp/jgos_esp.img WinApps/wallpaper/desktop_cfg.ini ::/WinApps/wallpaper/; fi; \
+		if [ -f WinApps/wifimgr/wifi_profiles.cfg ]; then mcopy -i /tmp/jgos_esp.img WinApps/wifimgr/wifi_profiles.cfg ::/WinApps/wifimgr/; fi; \
+		if [ -f WinApps/launcher/launcher.ini ]; then mcopy -i /tmp/jgos_esp.img WinApps/launcher/launcher.ini ::/WinApps/launcher/; fi; \
 		for drv in WinApps/Drivers/*.sys WinApps/Drivers/*.inf WinApps/Drivers/*.bin; do if [ -f "$$drv" ]; then mcopy -i /tmp/jgos_esp.img "$$drv" ::/WinApps/Drivers/; fi; done; \
 		dd if=/tmp/jgos_esp.img of=$(ESP_IMG) bs=1M seek=1 conv=notrunc status=none; \
-		dd if=/dev/zero of=/tmp/jgos_ntfs.img bs=1M count=118 status=none; \
+		dd if=/dev/zero of=/tmp/jgos_ntfs.img bs=1M count=102 status=none; \
 		mkfs.ntfs -F -Q -L JGOS_NTFS /tmp/jgos_ntfs.img >/dev/null 2>&1; \
-		dd if=/tmp/jgos_ntfs.img of=$(ESP_IMG) bs=1M seek=41 conv=notrunc status=none; \
+		dd if=/tmp/jgos_ntfs.img of=$(ESP_IMG) bs=1M seek=57 conv=notrunc status=none; \
 		rm -f /tmp/jgos_esp.img /tmp/jgos_ntfs.img; \
-		echo "  [GPT] Part 1: FAT32 ESP (40MB) + Part 2: NTFS System Volume (118MB)"; \
+		echo "  [GPT] Part 1: FAT32 ESP (56MB) + Part 2: NTFS System Volume (102MB)"; \
 	else \
 		dd if=/dev/zero of=$(ESP_IMG) bs=1M count=64 status=none; \
 		mkfs.vfat -F 32 -n JGOS_ESP $(ESP_IMG) >/dev/null; \
-		mmd -i $(ESP_IMG) ::/EFI ::/EFI/BOOT ::/EFI/JGOS ::/WinApps; \
+		mmd -i $(ESP_IMG) ::/EFI ::/EFI/BOOT ::/EFI/JGOS ::/WinApps ::/WinApps/Drivers; \
 		mcopy -i $(ESP_IMG) BootUEFI/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI; \
-		mcopy -i $(ESP_IMG) WinApps/videoplayer.exe ::/WinApps/videoplayer.exe; \
-		if [ -f WinApps/zipmgr.exe ]; then mcopy -i $(ESP_IMG) WinApps/zipmgr.exe ::/WinApps/zipmgr.exe; fi; \
-		if [ -f WinApps/imageviewer.exe ]; then mcopy -i $(ESP_IMG) WinApps/imageviewer.exe ::/WinApps/imageviewer.exe; fi; \
-		if [ -f WinApps/pdfviewer.exe ]; then mcopy -i $(ESP_IMG) WinApps/pdfviewer.exe ::/WinApps/pdfviewer.exe; fi; \
-		if [ -f WinApps/jgdoc.exe ]; then mcopy -i $(ESP_IMG) WinApps/jgdoc.exe ::/WinApps/jgdoc.exe; fi; \
-		if [ -f WinApps/jgsheet.exe ]; then mcopy -i $(ESP_IMG) WinApps/jgsheet.exe ::/WinApps/jgsheet.exe; fi; \
-		if [ -f WinApps/screenshot.exe ]; then mcopy -i $(ESP_IMG) WinApps/screenshot.exe ::/WinApps/screenshot.exe; fi; \
+		for appdir in WinApps/*/; do \
+			name=$$(basename "$$appdir"); \
+			if [ -f "WinApps/$$name/$$name.exe" ]; then \
+				mmd -i $(ESP_IMG) "::/WinApps/$$name"; \
+				mcopy -i $(ESP_IMG) "WinApps/$$name/$$name.exe" "::/WinApps/$$name/$$name.exe"; \
+			fi; \
+		done; \
 		mcopy -i $(ESP_IMG) Kernel/64bit/Kernel64.bin ::/EFI/JGOS/Kernel64.bin; \
 	fi
 	@echo "============== UEFI Image Complete: $(ESP_IMG) =================="

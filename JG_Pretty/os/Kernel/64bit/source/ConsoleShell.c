@@ -103,7 +103,7 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
 		{"cp","Copy File or Folder Recursively, ex) cp C:/dir E:/dir",VfsCopyFileCmd},
 		{"rm","Delete File or Folder Recursively, ex) rm C:/dir",VfsDeleteFileCmd},
 		{"vmkdir","Create Directory (NTFS/exFAT/FAT32), ex) vmkdir C:/docs",VfsCreateDirCmd},
-		{"winexec","Run Windows PE32 or PE32+ executable, ex) winexec D:/WinApps/hello.exe",WinExecCmd},
+		{"winexec","Run Windows PE32 or PE32+ executable, ex) winexec D:/WinApps/hello/hello.exe",WinExecCmd},
 		{"vnc","Open Remote Desktop (VNC), ex) vnc 10.0.2.2 5900",VncCmd},
 		{"http","Fetch HTTP/1.1 URL and display text, ex) http http://example.com/",HttpCmd},
 		{"wget","Download HTTP/1.1 URL to VFS file, ex) wget http://example.com/ C:/index.html",WgetCmd},
@@ -2374,8 +2374,8 @@ static void WinExecCmd( const char* pcParameterBuffer )
     if( iLen <= 0 )
     {
         Printf( "Usage: winexec <path-to-exe> [args]\n" );
-        Printf( "Example: winexec D:/WinApps/hello.exe\n" );
-        Printf( "         winexec D:/WinApps/wincalc.exe\n" );
+        Printf( "Example: winexec D:/WinApps/hello/hello.exe\n" );
+        Printf( "         winexec D:/WinApps/wincalc/wincalc.exe\n" );
         return;
     }
 

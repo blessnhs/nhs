@@ -114,8 +114,8 @@ WV_DLLIMP int      snprintf(char* buf, size_t cap, const char* fmt, ...);
 static void wv_sleep_ms(unsigned ms) { Sleep(ms); }
 #endif
 
-#define WV_MAX_MP4_BYTES    (16U * 1024U * 1024U)
-#define WV_MAX_PACKET       (2U * 1024U * 1024U)
+#define WV_MAX_MP4_BYTES    (64U * 1024U * 1024U)
+#define WV_MAX_PACKET       (8U * 1024U * 1024U)
 #define WV_MAX_SAMPLES      180000U
 #define WV_YT_MAX_URL       2048
 #define WV_YT_MAX_SEGS      4096
@@ -307,7 +307,7 @@ static void wv_notify(WEB_VIDEO* v, const char* msg)
 
 static int ensure_frame_buf(WEB_VIDEO* v, int w, int h)
 {
-    if (w <= 0 || h <= 0 || w > 1920 || h > 1920) return 0;
+    if (w <= 0 || h <= 0 || w > 4096 || h > 2304) return 0;
     unsigned int need = (unsigned int)w * (unsigned int)h * 4U;
     if (need > v->frameCap)
     {
@@ -518,7 +518,7 @@ static void edge264_frame_to_bgra(WEB_VIDEO* v, const Edge264Frame* f)
     if (!v || !f || !f->samples[0] || !f->samples[1] || !f->samples[2]) return;
     int w = f->width_Y;
     int h = f->height_Y;
-    if (w <= 0 || h <= 0 || w > 1920 || h > 1920) return;
+    if (w <= 0 || h <= 0 || w > 4096 || h > 2304) return;
     if (!ensure_frame_buf(v, w, h)) return;
 
     init_clamp_lut();
@@ -550,7 +550,7 @@ static int e264_reset_decoder(WEB_VIDEO* v)
     int nThreads = 1;
     s.n_threads = (uint8_t)nThreads;
     s.min_reorder_depth = 0;
-    s.max_level = 42; /* up to 1080p60 */
+    s.max_level = 52; /* up to 4K UHD 2160p60 */
     s.flags = 0;
     if (edge264_open(&v->e264, &s) != 0 || !v->e264)
     {
@@ -1884,7 +1884,7 @@ int wv_open_mp4(WEB_VIDEO* v, const unsigned char* data, unsigned int size,
         if (!tr->timescale || !tr->sample_count || tr->sample_count > WV_MAX_SAMPLES) continue;
         if (tr->handler_type == MP4D_HANDLER_TYPE_VIDE &&
             tr->object_type_indication == MP4_OBJECT_TYPE_AVC && v->videoTrack < 0 &&
-            tr->SampleDescription.video.width <= 1920 && tr->SampleDescription.video.height <= 1920)
+            tr->SampleDescription.video.width <= 4096 && tr->SampleDescription.video.height <= 2304)
         {
             v->videoTrack = (int)i;
         }

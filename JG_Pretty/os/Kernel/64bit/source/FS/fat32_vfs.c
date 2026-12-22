@@ -885,14 +885,18 @@ int FATVFS_ListDir(FAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* entries, 
     return fat_scan_dir(vol, dir.firstCluster, NULL, NULL, entries, maxEntries);
 }
 
-BOOL FATVFS_ReadFile(FAT_VOLUME* vol, const char* relPath, void* buf, QWORD maxLen, QWORD* outRead)
+BOOL FATVFS_ReadFileAt(FAT_VOLUME* vol, const char* relPath, QWORD offset, void* buf, QWORD maxLen, QWORD* outRead)
 {
     if (outRead) *outRead = 0;
     FAT_ITEM item;
     if (!fat_resolve_path(vol, relPath, &item) || item.isDir)
         return FALSE;
 
-    QWORD toRead = (item.fileSize < maxLen) ? item.fileSize : maxLen;
+    if (offset >= item.fileSize)
+        return TRUE;
+
+    QWORD avail = item.fileSize - offset;
+    QWORD toRead = (avail < maxLen) ? avail : maxLen;
     if (toRead == 0)
         return TRUE;
 
@@ -912,6 +916,67 @@ BOOL FATVFS_ReadFile(FAT_VOLUME* vol, const char* relPath, void* buf, QWORD maxL
     BYTE* out = (BYTE*)buf;
     QWORD remaining = toRead;
     DWORD cur = item.firstCluster;
+
+    // Skip clusters prior to offset
+    QWORD skipClusters = offset / vol->clusterSize;
+    DWORD offInCl = (DWORD)(offset % vol->clusterSize);
+    while (skipClusters > 0 && cur >= 2 && cur < vol->totalClusters + 2 && !fat_is_eoc(vol, cur))
+    {
+        DWORD secOff = cur / entriesPerSec;
+        DWORD inSecIdx = cur % entriesPerSec;
+        if (secOff >= vol->fatSizeSectors) { cur = 0x0FFFFFFFU; break; }
+        if (secOff != cachedFatSec)
+        {
+            if (!BlockDev_Read(vol->dev, vol->partStartLBA + vol->fatStartLBA + secOff, 1, fatSec))
+            {
+                FreeMemory(fatSec);
+                FreeMemory(runBuf);
+                return FALSE;
+            }
+            cachedFatSec = secOff;
+        }
+        cur = vol->isFAT32 ? ((*(const DWORD*)(fatSec + inSecIdx * 4)) & 0x0FFFFFFFU)
+                           : (DWORD)(*(const WORD*)(fatSec + inSecIdx * 2));
+        skipClusters--;
+    }
+
+    // Handle unaligned partial starting cluster
+    if (offInCl > 0 && remaining > 0 && cur >= 2 && cur < vol->totalClusters + 2 && !fat_is_eoc(vol, cur))
+    {
+        if (!BlockDev_Read(vol->dev, fat_cluster_lba(vol, cur), vol->sectorsPerCluster, runBuf))
+        {
+            FreeMemory(fatSec);
+            FreeMemory(runBuf);
+            return FALSE;
+        }
+        DWORD clAvail = vol->clusterSize - offInCl;
+        DWORD chunk = (remaining < clAvail) ? (DWORD)remaining : clAvail;
+        MemCpy(out, runBuf + offInCl, chunk);
+        out += chunk;
+        remaining -= chunk;
+
+        DWORD secOff = cur / entriesPerSec;
+        DWORD inSecIdx = cur % entriesPerSec;
+        if (secOff >= vol->fatSizeSectors)
+        {
+            cur = 0x0FFFFFFFU;
+        }
+        else
+        {
+            if (secOff != cachedFatSec)
+            {
+                if (!BlockDev_Read(vol->dev, vol->partStartLBA + vol->fatStartLBA + secOff, 1, fatSec))
+                {
+                    FreeMemory(fatSec);
+                    FreeMemory(runBuf);
+                    return FALSE;
+                }
+                cachedFatSec = secOff;
+            }
+            cur = vol->isFAT32 ? ((*(const DWORD*)(fatSec + inSecIdx * 4)) & 0x0FFFFFFFU)
+                               : (DWORD)(*(const WORD*)(fatSec + inSecIdx * 2));
+        }
+    }
 
     while (remaining > 0 && cur >= 2 && cur < vol->totalClusters + 2 && !fat_is_eoc(vol, cur))
     {
@@ -963,6 +1028,11 @@ BOOL FATVFS_ReadFile(FAT_VOLUME* vol, const char* relPath, void* buf, QWORD maxL
     FreeMemory(runBuf);
     if (outRead) *outRead = toRead - remaining;
     return (remaining == 0);
+}
+
+BOOL FATVFS_ReadFile(FAT_VOLUME* vol, const char* relPath, void* buf, QWORD maxLen, QWORD* outRead)
+{
+    return FATVFS_ReadFileAt(vol, relPath, 0, buf, maxLen, outRead);
 }
 
 BOOL FATVFS_DeleteFile(FAT_VOLUME* vol, const char* relPath)

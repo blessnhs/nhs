@@ -42,6 +42,7 @@ BOOL NTFS_Probe(BLOCKDEV* dev, QWORD partStartLBA);
 BOOL NTFS_Mount(NTFS_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sectorCount);
 int  NTFS_ListDir(NTFS_VOLUME* vol, const char* relPath, VFS_DIRENTRY* entries, int maxEntries);
 BOOL NTFS_ReadFile(NTFS_VOLUME* vol, const char* relPath, void* buf, QWORD maxLen, QWORD* outRead);
+BOOL NTFS_ReadFileAt(NTFS_VOLUME* vol, const char* relPath, QWORD offset, void* buf, QWORD maxLen, QWORD* outRead);
 BOOL NTFS_WriteFile(NTFS_VOLUME* vol, const char* relPath, const void* buf, QWORD len);
 BOOL NTFS_DeleteFile(NTFS_VOLUME* vol, const char* relPath);
 BOOL NTFS_CreateDir(NTFS_VOLUME* vol, const char* relPath);

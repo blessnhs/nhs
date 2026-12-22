@@ -705,7 +705,8 @@ static const char* file_type_label(const JG_DIR_ENTRY* e)
     if (e->isDir) return "<DIR>";
     if (s_ends_ci(e->name, ".exe")) return "Win64 App";
     if (s_ends_ci(e->name, ".sys") || s_ends_ci(e->name, ".inf")) return "Driver";
-    if (s_ends_ci(e->name, ".mp4") || s_ends_ci(e->name, ".avi")) return "Video";
+    if (s_ends_ci(e->name, ".mp4") || s_ends_ci(e->name, ".mkv") || s_ends_ci(e->name, ".avi") ||
+        s_ends_ci(e->name, ".flv") || s_ends_ci(e->name, ".mov") || s_ends_ci(e->name, ".m4v")) return "Video";
     if (s_ends_ci(e->name, ".jpg") || s_ends_ci(e->name, ".jpeg") ||
         s_ends_ci(e->name, ".png") || s_ends_ci(e->name, ".bmp")) return "Image";
     if (s_ends_ci(e->name, ".html") || s_ends_ci(e->name, ".htm")) return "Web Page";

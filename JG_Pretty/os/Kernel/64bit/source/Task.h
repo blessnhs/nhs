@@ -155,6 +155,10 @@ typedef struct kTaskControlBlockStruct
     // 현재 태스크를 수행하는 코어의 순차 논리 인덱스 (0..2047)
     WORD bAPICID;
 
+    // Windows x64 TEB / IA32_GS_BASE (0이면 비활성, 16바이트 정렬 유지)
+    QWORD qwGSBase;
+    QWORD qwGSReserved;
+
     // TCB 전체를 16바이트 배수로 맞추기 위한 패딩
     char vcPadding[ 7 ];
 } TCB;

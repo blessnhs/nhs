@@ -3,9 +3,11 @@
 
 #include "Win32Types.h"
 #include "PELoader.h"
+#include "../Task.h"
 
 BOOL Win32_IsMissingImport(const void* fn);
 void* Win32_ResolveImport(const char* szDllName, const char* szFuncName);
+void* Win32_ResolveImportEx(const char* szDllName, const char* szFuncName, DWORD ordinal);
 void* Win32_ResolveGUIImport(const char* szFuncName);
 void* Win32_ResolveDirectXImport(const char* szFuncName);
 void  Win32_CleanupDirectX(WIN32_PROCESS* pProc);
@@ -18,5 +20,8 @@ BOOL  Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW,
 void Win32_WideToAscii(const W32_WCHAR* src, char* dst, int maxDst);
 void Win32_AsciiToWide(const char* src, W32_WCHAR* dst, int maxDst);
 void Win32_NormalizePath(const char* inPath, char* outPath, int maxLen);
+BOOL Win32_ResolveAppExePath(char driveLetter, const char* exeName, char* outPath, int maxLen);
+void Win32_SetupThreadTEB(WIN32_PROCESS* pProc, TCB* task, QWORD pid, QWORD tid, void** outTebBlock);
+void Win32_FreeThreadTEB(TCB* task, void** ioTebBlock);
 
 #endif /* __WIN32_API_H__ */

@@ -617,14 +617,18 @@ int EXFAT_ListDir(EXFAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* entries,
     return exfat_scan_dir(vol, dir.firstCluster, dir.noFatChain, dir.dataLength, NULL, NULL, entries, maxEntries);
 }
 
-BOOL EXFAT_ReadFile(EXFAT_VOLUME* vol, const char* relPath, void* buf, QWORD maxLen, QWORD* outRead)
+BOOL EXFAT_ReadFileAt(EXFAT_VOLUME* vol, const char* relPath, QWORD offset, void* buf, QWORD maxLen, QWORD* outRead)
 {
     if (outRead) *outRead = 0;
     EXFAT_ITEM item;
     if (!exfat_resolve_path(vol, relPath, &item) || item.isDir)
         return FALSE;
 
-    QWORD toRead = (item.dataLength < maxLen) ? item.dataLength : maxLen;
+    if (offset >= item.dataLength)
+        return TRUE;
+
+    QWORD avail = item.dataLength - offset;
+    QWORD toRead = (avail < maxLen) ? avail : maxLen;
     if (toRead == 0)
         return TRUE;
 
@@ -635,6 +639,21 @@ BOOL EXFAT_ReadFile(EXFAT_VOLUME* vol, const char* relPath, void* buf, QWORD max
     QWORD remaining = toRead;
     DWORD cur = item.firstCluster;
 
+    QWORD skipClusters = offset / vol->clusterSize;
+    DWORD offInCl = (DWORD)(offset % vol->clusterSize);
+    if (item.noFatChain)
+    {
+        cur += (DWORD)skipClusters;
+    }
+    else
+    {
+        while (skipClusters > 0 && cur >= 2 && cur != EXFAT_EOC)
+        {
+            cur = exfat_next_cluster(vol, cur, FALSE);
+            skipClusters--;
+        }
+    }
+
     while (remaining > 0 && cur >= 2 && cur != EXFAT_EOC)
     {
         if (!exfat_read_cluster(vol, cur, clBuf))
@@ -642,16 +661,23 @@ BOOL EXFAT_ReadFile(EXFAT_VOLUME* vol, const char* relPath, void* buf, QWORD max
             FreeMemory(clBuf);
             return FALSE;
         }
-        DWORD chunk = (remaining < vol->clusterSize) ? (DWORD)remaining : vol->clusterSize;
-        MemCpy(out, clBuf, chunk);
+        DWORD clAvail = vol->clusterSize - offInCl;
+        DWORD chunk = (remaining < clAvail) ? (DWORD)remaining : clAvail;
+        MemCpy(out, clBuf + offInCl, chunk);
         out += chunk;
         remaining -= chunk;
+        offInCl = 0;
         cur = exfat_next_cluster(vol, cur, item.noFatChain);
     }
 
     FreeMemory(clBuf);
     if (outRead) *outRead = toRead - remaining;
     return (remaining == 0);
+}
+
+BOOL EXFAT_ReadFile(EXFAT_VOLUME* vol, const char* relPath, void* buf, QWORD maxLen, QWORD* outRead)
+{
+    return EXFAT_ReadFileAt(vol, relPath, 0, buf, maxLen, outRead);
 }
 
 BOOL EXFAT_DeleteFile(EXFAT_VOLUME* vol, const char* relPath)

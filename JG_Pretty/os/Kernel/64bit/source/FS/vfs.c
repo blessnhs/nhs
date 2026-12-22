@@ -359,7 +359,7 @@ int VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries)
     return res;
 }
 
-BOOL VFS_ReadFile(const char* path, void* buf, QWORD maxLen, QWORD* outBytesRead)
+BOOL VFS_ReadFileAt(const char* path, QWORD offset, void* buf, QWORD maxLen, QWORD* outBytesRead)
 {
     vfs_lock();
     const char* rel = NULL;
@@ -370,14 +370,14 @@ BOOL VFS_ReadFile(const char* path, void* buf, QWORD maxLen, QWORD* outBytesRead
         switch (vol->info.fsType)
         {
             case VFS_FS_NTFS:
-                ok = NTFS_ReadFile(&vol->fs.ntfs, rel, buf, maxLen, outBytesRead);
+                ok = NTFS_ReadFileAt(&vol->fs.ntfs, rel, offset, buf, maxLen, outBytesRead);
                 break;
             case VFS_FS_EXFAT:
-                ok = EXFAT_ReadFile(&vol->fs.exfat, rel, buf, maxLen, outBytesRead);
+                ok = EXFAT_ReadFileAt(&vol->fs.exfat, rel, offset, buf, maxLen, outBytesRead);
                 break;
             case VFS_FS_FAT32:
             case VFS_FS_FAT16:
-                ok = FATVFS_ReadFile(&vol->fs.fat, rel, buf, maxLen, outBytesRead);
+                ok = FATVFS_ReadFileAt(&vol->fs.fat, rel, offset, buf, maxLen, outBytesRead);
                 break;
             default:
                 ok = FALSE;
@@ -386,6 +386,11 @@ BOOL VFS_ReadFile(const char* path, void* buf, QWORD maxLen, QWORD* outBytesRead
     }
     vfs_unlock();
     return ok;
+}
+
+BOOL VFS_ReadFile(const char* path, void* buf, QWORD maxLen, QWORD* outBytesRead)
+{
+    return VFS_ReadFileAt(path, 0, buf, maxLen, outBytesRead);
 }
 
 BOOL VFS_WriteFile(const char* path, const void* buf, QWORD len)

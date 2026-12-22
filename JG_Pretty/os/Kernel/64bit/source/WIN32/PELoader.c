@@ -13,6 +13,7 @@
 #include "../Keyboard.h"
 #include "../FS/vfs.h"
 #include "../DebugLog.h"
+#include "../AssemblyUtility.h"
 
 static WIN32_PROCESS* gs_apWin32Procs[WIN32_MAX_PROCS];
 static BOOL           gs_bWin32Inited = FALSE;
@@ -258,7 +259,7 @@ static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
         return FALSE;
 
     DWORD sizeOfImage = pNt->OptionalHeader.SizeOfImage;
-    if (sizeOfImage == 0 || sizeOfImage > 16 * 1024 * 1024)
+    if (sizeOfImage == 0 || sizeOfImage > 96U * 1024U * 1024U)
         return FALSE;
 
     void* rawAlloc = AllocateMemory((QWORD)sizeOfImage + 0x1000);
@@ -356,7 +357,7 @@ static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
                     fn = symbol ?
                         Win32_LookupPEExport(external->imageBase, external->imageSize, symbol) :
                         Win32_LookupPEExportOrdinal(external->imageBase, external->imageSize, ordinal);
-                if (!fn) fn = Win32_ResolveImport(dll, symbol);
+                if (!fn) fn = Win32_ResolveImportEx(dll, symbol, ordinal);
                 if (checkImports && pProc && Win32_IsMissingImport(fn))
                 {
                     // Load app-local dependencies from the executable directory or D:/WinApps.
@@ -386,6 +387,35 @@ static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
             }
         }
         if (!terminated) goto invalidImports;
+    }
+
+    // Parse PE static .tls directory after relocations (addresses inside IMAGE_TLS_DIRECTORY64 are VAs)
+    if (checkImports && pProc && pNt->OptionalHeader.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_TLS)
+    {
+        IMAGE_DATA_DIRECTORY tlsDir = pNt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
+        if (tlsDir.VirtualAddress && tlsDir.Size >= sizeof(IMAGE_TLS_DIRECTORY64) &&
+            pe_rva_range(tlsDir.VirtualAddress, sizeof(IMAGE_TLS_DIRECTORY64), sizeOfImage))
+        {
+            const IMAGE_TLS_DIRECTORY64* tls = (const IMAGE_TLS_DIRECTORY64*)(imageBase + tlsDir.VirtualAddress);
+            if (tls->AddressOfIndex >= (QWORD)imageBase &&
+                tls->AddressOfIndex + sizeof(DWORD) <= (QWORD)imageBase + sizeOfImage)
+            {
+                *(DWORD*)tls->AddressOfIndex = 0;
+            }
+            if (tls->StartAddressOfRawData >= (QWORD)imageBase &&
+                tls->EndAddressOfRawData >= tls->StartAddressOfRawData &&
+                tls->EndAddressOfRawData <= (QWORD)imageBase + sizeOfImage)
+            {
+                pProc->peTlsRawStart = tls->StartAddressOfRawData;
+                pProc->peTlsRawSize  = tls->EndAddressOfRawData - tls->StartAddressOfRawData;
+            }
+            pProc->peTlsZeroSize = tls->SizeOfZeroFill;
+            if (tls->AddressOfCallBacks >= (QWORD)imageBase &&
+                tls->AddressOfCallBacks + sizeof(QWORD) <= (QWORD)imageBase + sizeOfImage)
+            {
+                pProc->peTlsCallbacksRva = tls->AddressOfCallBacks;
+            }
+        }
     }
 
     *outImageBase = imageBase;
@@ -670,6 +700,8 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
             if (pProc->files[i].dirty && pProc->files[i].writable && pProc->files[i].data)
                 VFS_WriteFile(pProc->files[i].path, pProc->files[i].data, pProc->files[i].size);
             if (pProc->files[i].data) FreeMemory(pProc->files[i].data);
+            if (pProc->files[i].cacheBuf) FreeMemory(pProc->files[i].cacheBuf);
+            pProc->files[i].cacheBuf = NULL;
             pProc->files[i].used = FALSE;
         }
     }
@@ -705,7 +737,24 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
     }
 
     for (i = 0; i < WIN32_MAX_THREADS; i++)
+    {
+        if (pProc->threads[i].tebBlock)
+        {
+            QWORD* tlsArr = (QWORD*)((BYTE*)pProc->threads[i].tebBlock + 0x400);
+            if (tlsArr[0]) FreeMemory((void*)tlsArr[0]);
+            FreeMemory(pProc->threads[i].tebBlock);
+            pProc->threads[i].tebBlock = NULL;
+        }
         pProc->threads[i].used = FALSE;
+    }
+
+    if (pProc->mainTebBlock)
+    {
+        QWORD* tlsArr = (QWORD*)((BYTE*)pProc->mainTebBlock + 0x400);
+        if (tlsArr[0]) FreeMemory((void*)tlsArr[0]);
+        FreeMemory(pProc->mainTebBlock);
+        pProc->mainTebBlock = NULL;
+    }
 
     Win32_CleanupDirectX(pProc);
     WoW64_CleanupProcess(pProc);
@@ -793,9 +842,10 @@ static void Win32_TaskTrampoline(void)
     WIN32_PROCESS* pProc = __atomic_load_n(&gs_pPendingLaunch, __ATOMIC_ACQUIRE);
     if (!pProc) { ExitTask(); return; }
 
+    TCB* selfTask = NULL;
     {
         BOOL bPrevInt = SetInterruptFlag(FALSE);
-        TCB* selfTask = GetRunningTask(GetAPICID());
+        selfTask = GetRunningTask(GetAPICID());
         pProc->qwTaskID = selfTask ? selfTask->stLink.qwID : 0;
         SetInterruptFlag(bPrevInt);
     }
@@ -806,12 +856,28 @@ static void Win32_TaskTrampoline(void)
                    pProc->exePath, pProc->qwTaskID, pProc->isPE32 ? 1 : 0,
                    (QWORD)pProc->imageBase, (QWORD)pProc->entryPoint);
 
+    if (!pProc->isPE32 && selfTask)
+    {
+        Win32_SetupThreadTEB(pProc, selfTask, pProc->qwTaskID, pProc->qwTaskID, &pProc->mainTebBlock);
+        if (pProc->peTlsCallbacksRva)
+        {
+            QWORD* cbs = (QWORD*)pProc->peTlsCallbacksRva;
+            for (int ci = 0; ci < 32 && cbs[ci] != 0; ci++)
+            {
+                typedef void (WIN32_ABI *TLS_CB)(void*, DWORD, void*);
+                ((TLS_CB)cbs[ci])(pProc->imageBase, 1 /*DLL_PROCESS_ATTACH*/, NULL);
+            }
+        }
+    }
+
     if (pProc->guiConsoleMode && pProc->subsystem == IMAGE_SUBSYSTEM_WINDOWS_CUI)
         Win32_EnsureConsoleWindow(pProc);
 
     DWORD ret = pProc->isPE32
         ? WoW64_RunEntry32(pProc)
         : CallPEEntryPointMSABI(pProc->entryPoint, pProc->imageBase, pProc->cmdLine);
+    if (selfTask)
+        Win32_FreeThreadTEB(selfTask, &pProc->mainTebBlock);
     pProc->dwExitCode = ret;
     pProc->bExited = TRUE;
 
@@ -827,6 +893,8 @@ static void Win32_TaskTrampoline(void)
 static BOOL pe_launch_error(char* error, int errorSize, BOOL shell, const char* message)
 {
     pe_copy_text(error, errorSize, message);
+    DebugLog_Write("WIN32", "LAUNCH_ERR msg='%s'", message ? message : "");
+    DebugLog_Flush();
     if (shell) Printf("[Win32] %s\n", message);
     return FALSE;
 }
@@ -847,16 +915,23 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
     DebugLog_Write("WIN32", "LAUNCH_BEGIN path='%s' sync=%d", szVfsPath, bSyncShell ? 1 : 0);
     DebugLog_Flush();
 
-    const QWORD MAX_PE_FILE_SIZE = 4ULL * 1024 * 1024;
-    BYTE* pbFile = (BYTE*)AllocateMemory(MAX_PE_FILE_SIZE);
+    QWORD peDiskSz = VFS_GetFileSize(szVfsPath);
+    const QWORD MAX_PE_FILE_SIZE = 64ULL * 1024 * 1024;
+    if (peDiskSz < sizeof(IMAGE_DOS_HEADER) || peDiskSz > MAX_PE_FILE_SIZE)
+        return pe_launch_error(error, errorSize, bSyncShell, "Executable file missing or exceeds 64MB limit");
+
+    BYTE* pbFile = (BYTE*)AllocateMemory(peDiskSz + 64);
     if (!pbFile) return pe_launch_error(error, errorSize, bSyncShell, "Cannot allocate executable buffer");
 
+    DebugLog_Write("WIN32", "READ_START sz=%Q buf=0x%Q", peDiskSz, (QWORD)pbFile);
     QWORD qwFileSize = 0;
-    if (!VFS_ReadFile(szVfsPath, pbFile, MAX_PE_FILE_SIZE, &qwFileSize) || qwFileSize < sizeof(IMAGE_DOS_HEADER))
+    if (!VFS_ReadFile(szVfsPath, pbFile, peDiskSz, &qwFileSize) || qwFileSize < sizeof(IMAGE_DOS_HEADER))
     {
         FreeMemory(pbFile);
         return pe_launch_error(error, errorSize, bSyncShell, "Cannot read executable or file is too short");
     }
+    DebugLog_Write("WIN32", "READ_OK sz=%Q", qwFileSize);
+    DebugLog_Flush();
 
     WIN32_PROCESS* pProc = (WIN32_PROCESS*)AllocateMemory(sizeof(WIN32_PROCESS));
     if (!pProc)
@@ -919,6 +994,7 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
         pProc->imageSize  = imageSize;
         pProc->entryPoint = imageBase + entryRva;
         pProc->subsystem  = subsystem;
+        DebugLog_Write("WIN32", "MAP_OK base=0x%Q sz=%u", (QWORD)imageBase, imageSize);
     }
     FreeMemory(pbFile);
 
@@ -927,9 +1003,8 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
     if (szArgs && szArgs[0]) SPrintf(pProc->cmdLine, "%s %s", szVfsPath, szArgs);
     else SPrintf(pProc->cmdLine, "%s", szVfsPath);
 
-    for (k = 0; k < 255 && pProc->cmdLine[k]; k++)
-        pProc->cmdLineW[k] = (W32_WCHAR)(unsigned char)pProc->cmdLine[k];
-    pProc->cmdLineW[k] = 0;
+    Win32_AsciiToWide(pProc->cmdLine, pProc->cmdLineW,
+                      (int)(sizeof(pProc->cmdLineW) / sizeof(pProc->cmdLineW[0])));
 
     const char* baseName = (lastSlash >= 0) ? (pProc->exePath + lastSlash + 1) : pProc->exePath;
     SPrintf(pProc->conTitle, "Win32 Console - %s", baseName);

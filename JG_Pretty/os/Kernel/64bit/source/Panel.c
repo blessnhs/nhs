@@ -25,6 +25,7 @@
 #include "Mouse.h"
 #include "FS/vfs.h"
 #include "WIN32/PELoader.h"
+#include "WIN32/Win32API.h"
 
 void usb_read_led_diagnostics(DWORD values[2]);
 
@@ -32,60 +33,57 @@ static void DeviceManagerLauncherTask( void )
 {
     VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
     int cnt = VFS_CopyVolumeSnapshot( vols );
-    char path[ 64 ];
-    // Prefer USB/removable volumes first (where WinApps/devmgr.exe is deployed), then all others
+    char path[ 128 ];
+    // Prefer USB/removable volumes first, then all others
     for( int pass = 0 ; pass < 2 ; pass++ )
     {
         for( int i = 0 ; i < cnt ; i++ )
         {
             BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
             if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
-            SPrintf( path, "%c:/WinApps/devmgr.exe", vols[ i ].letter );
-            if( VFS_GetFileSize( path ) > 0 )
+            if( Win32_ResolveAppExePath( vols[ i ].letter, "devmgr.exe", path, sizeof( path ) ) )
             {
                 Win32_ExecutePE( path, "", FALSE );
                 return;
             }
         }
     }
-    Printf( "[DeviceManager] WinApps/devmgr.exe not found on any volume.\n" );
+    Printf( "[DeviceManager] WinApps/devmgr/devmgr.exe not found on any volume.\n" );
 }
 
 static void DisplaySettingsLauncherTask( void )
 {
     VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
     int cnt = VFS_CopyVolumeSnapshot( vols );
-    char path[ 64 ];
+    char path[ 128 ];
     for( int pass = 0 ; pass < 2 ; pass++ )
     {
         for( int i = 0 ; i < cnt ; i++ )
         {
             BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
             if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
-            SPrintf( path, "%c:/WinApps/display.exe", vols[ i ].letter );
-            if( VFS_GetFileSize( path ) > 0 )
+            if( Win32_ResolveAppExePath( vols[ i ].letter, "display.exe", path, sizeof( path ) ) )
             {
                 Win32_ExecutePE( path, "", FALSE );
                 return;
             }
         }
     }
-    Printf( "[Display] WinApps/display.exe not found on any volume.\n" );
+    Printf( "[Display] WinApps/display/display.exe not found on any volume.\n" );
 }
 
 static void FileExplorerLauncherTask( void )
 {
     VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
     int cnt = VFS_CopyVolumeSnapshot( vols );
-    char path[ 64 ];
+    char path[ 128 ];
     for( int pass = 0 ; pass < 2 ; pass++ )
     {
         for( int i = 0 ; i < cnt ; i++ )
         {
             BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
             if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
-            SPrintf( path, "%c:/WinApps/explorer.exe", vols[ i ].letter );
-            if( VFS_GetFileSize( path ) > 0 )
+            if( Win32_ResolveAppExePath( vols[ i ].letter, "explorer.exe", path, sizeof( path ) ) )
             {
                 Win32_ExecutePE( path, "", FALSE );
                 return;
@@ -106,37 +104,35 @@ static void WallpaperLauncherTask( void )
 {
     VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
     int cnt = VFS_CopyVolumeSnapshot( vols );
-    char path[ 64 ];
+    char path[ 128 ];
     for( int pass = 0 ; pass < 2 ; pass++ )
     {
         for( int i = 0 ; i < cnt ; i++ )
         {
             BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
             if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
-            SPrintf( path, "%c:/WinApps/wallpaper.exe", vols[ i ].letter );
-            if( VFS_GetFileSize( path ) > 0 )
+            if( Win32_ResolveAppExePath( vols[ i ].letter, "wallpaper.exe", path, sizeof( path ) ) )
             {
                 Win32_ExecutePE( path, "", FALSE );
                 return;
             }
         }
     }
-    Printf( "[Wallpaper] WinApps/wallpaper.exe not found on any volume.\n" );
+    Printf( "[Wallpaper] WinApps/wallpaper/wallpaper.exe not found on any volume.\n" );
 }
 
 static void LaunchWinAppPreferUSB( const char* exeName )
 {
     VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
     int cnt = VFS_CopyVolumeSnapshot( vols );
-    char path[ 64 ];
+    char path[ 128 ];
     for( int pass = 0 ; pass < 2 ; pass++ )
     {
         for( int i = 0 ; i < cnt ; i++ )
         {
             BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
             if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
-            SPrintf( path, "%c:/WinApps/%s", vols[ i ].letter, exeName );
-            if( VFS_GetFileSize( path ) > 0 )
+            if( Win32_ResolveAppExePath( vols[ i ].letter, exeName, path, sizeof( path ) ) )
             {
                 Win32_ExecutePE( path, "", FALSE );
                 return;
@@ -161,6 +157,11 @@ static void TaskManagerLauncherTask( void )
     LaunchWinAppPreferUSB( "taskmgr.exe" );
 }
 
+static void PPSSPPLauncherTask( void )
+{
+    LaunchWinAppPreferUSB( "ppsspp.exe" );
+}
+
 static void LoadDesktopConfigOnBoot( void )
 {
     VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
@@ -172,8 +173,13 @@ static void LoadDesktopConfigOnBoot( void )
         {
             BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
             if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
-            SPrintf( path, "%c:/WinApps/desktop_cfg.ini", vols[ i ].letter );
+            SPrintf( path, "%c:/WinApps/wallpaper/desktop_cfg.ini", vols[ i ].letter );
             QWORD fsz = VFS_GetFileSize( path );
+            if( fsz == 0 || fsz >= 1024 )
+            {
+                SPrintf( path, "%c:/WinApps/desktop_cfg.ini", vols[ i ].letter );
+                fsz = VFS_GetFileSize( path );
+            }
             if( fsz > 0 && fsz < 1024 )
             {
                 char buf[ 1024 ];
@@ -232,6 +238,7 @@ APPLICATIONENTRY gs_vstApplicationTable[] =
         { "Display Resolution", DisplaySettingsLauncherTask },
         { "Wallpaper & Audio", WallpaperLauncherTask },
         { "Wi-Fi Manager", WiFiManagerLauncherTask },
+        { "PPSSPP Emulator", PPSSPPLauncherTask },
 };
 
 // 애플리케이션 패널에서 사용하는 자료구조
@@ -1171,6 +1178,7 @@ static const DESKTOP_CARD_META gs_vstDesktopCards[] =
     { 4,  "Task Manager",     "CPU / Net / Logs",     RGB( 251, 146,  60 ) },
     { 6,  "Image Viewer",     "PNG / JPEG / BMP",    RGB( 244, 114, 182 ) },
     { 7,  "Remote Desktop",   "Windows VNC Client",   RGB(  74, 222, 128 ) },
+    { 15, "PPSSPP (PSP)",     "Play PSP ISO / PBP",   RGB( 139,  92, 246 ) },
 };
 
 static void DesktopBlendRect( QWORD qwWindowID, int x1, int y1, int x2, int y2,
@@ -1368,6 +1376,15 @@ static void DrawDesktopAppIcon( QWORD wid, int cx, int cy, int appIndex, COLOR a
             DrawCircle( wid, cx, cy + 7, 13, RGB( 110, 231, 183 ), FALSE );
             DrawRect( wid, cx - 15, cy + 8, cx + 15, cy + 21, RGB( 16, 28, 52 ), TRUE );
             DrawCircle( wid, cx, cy + 7, 3, RGB( 96, 250, 190 ), TRUE );
+            break;
+
+        case 15: // PPSSPP — 휴대용 PSP 콘솔 아이콘
+            DrawRect( wid, cx - 17, cy - 8, cx + 17, cy + 8, RGB( 34, 42, 68 ), TRUE );
+            DrawRect( wid, cx - 17, cy - 8, cx + 17, cy + 8, RGB( 167, 139, 250 ), FALSE );
+            DrawRect( wid, cx - 9, cy - 5, cx + 9, cy + 5, RGB( 74, 168, 255 ), TRUE );
+            DrawCircle( wid, cx - 13, cy, 2, RGB( 226, 232, 240 ), TRUE );
+            DrawCircle( wid, cx + 13, cy - 2, 1, RGB( 244, 114, 182 ), TRUE );
+            DrawCircle( wid, cx + 13, cy + 2, 1, RGB( 96, 165, 250 ), TRUE );
             break;
 
         default:

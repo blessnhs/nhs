@@ -23,6 +23,7 @@
 #include "../NETPROTOCOL/dns.h"
 #include "../DebugLog.h"
 #include "../HangulIME.h"
+#include "../AssemblyUtility.h"
 
 #define H_FILE_BASE     0x1000ULL
 #define H_FIND_BASE     0x1800ULL
@@ -117,26 +118,100 @@ void Win32_WideToAscii(const W32_WCHAR* src, char* dst, int maxDst)
 {
     if (!dst || maxDst <= 0) return;
     if (!src) { dst[0] = '\0'; return; }
-    int i = 0;
-    while (i < maxDst - 1 && src[i] != 0)
+    int si = 0, di = 0;
+    while (src[si] != 0)
     {
-        dst[i] = (src[i] < 128) ? (char)src[i] : '?';
-        i++;
+        DWORD cp = (DWORD)src[si++];
+        if (cp >= 0xD800 && cp <= 0xDBFF && src[si] >= 0xDC00 && src[si] <= 0xDFFF)
+        {
+            DWORD lo = (DWORD)src[si++];
+            cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+        }
+        if (cp < 0x80u)
+        {
+            if (di + 1 >= maxDst) break;
+            dst[di++] = (char)cp;
+        }
+        else if (cp < 0x800u)
+        {
+            if (di + 2 >= maxDst) break;
+            dst[di++] = (char)(0xC0u | (cp >> 6));
+            dst[di++] = (char)(0x80u | (cp & 0x3Fu));
+        }
+        else if (cp < 0x10000u)
+        {
+            if (di + 3 >= maxDst) break;
+            dst[di++] = (char)(0xE0u | (cp >> 12));
+            dst[di++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+            dst[di++] = (char)(0x80u | (cp & 0x3Fu));
+        }
+        else
+        {
+            if (di + 4 >= maxDst) break;
+            dst[di++] = (char)(0xF0u | (cp >> 18));
+            dst[di++] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+            dst[di++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+            dst[di++] = (char)(0x80u | (cp & 0x3Fu));
+        }
     }
-    dst[i] = '\0';
+    dst[di] = '\0';
 }
 
 void Win32_AsciiToWide(const char* src, W32_WCHAR* dst, int maxDst)
 {
     if (!dst || maxDst <= 0) return;
     if (!src) { dst[0] = 0; return; }
-    int i = 0;
-    while (i < maxDst - 1 && src[i] != '\0')
+    int si = 0, di = 0;
+    while (di < maxDst - 1 && src[si] != '\0')
     {
-        dst[i] = (W32_WCHAR)(unsigned char)src[i];
-        i++;
+        BYTE b0 = (BYTE)src[si];
+        if (b0 < 0x80u)
+        {
+            dst[di++] = (W32_WCHAR)b0;
+            si++;
+        }
+        else if ((b0 & 0xE0u) == 0xC0u && (src[si + 1] & 0xC0) == 0x80)
+        {
+            DWORD cp = ((DWORD)(b0 & 0x1Fu) << 6) | (DWORD)(src[si + 1] & 0x3Fu);
+            dst[di++] = (W32_WCHAR)cp;
+            si += 2;
+        }
+        else if ((b0 & 0xF0u) == 0xE0u &&
+                 (src[si + 1] & 0xC0) == 0x80 && (src[si + 2] & 0xC0) == 0x80)
+        {
+            DWORD cp = ((DWORD)(b0 & 0x0Fu) << 12) |
+                       ((DWORD)(src[si + 1] & 0x3Fu) << 6) |
+                       (DWORD)(src[si + 2] & 0x3Fu);
+            dst[di++] = (W32_WCHAR)cp;
+            si += 3;
+        }
+        else if ((b0 & 0xF8u) == 0xF0u &&
+                 (src[si + 1] & 0xC0) == 0x80 && (src[si + 2] & 0xC0) == 0x80 &&
+                 (src[si + 3] & 0xC0) == 0x80)
+        {
+            DWORD cp = ((DWORD)(b0 & 0x07u) << 18) |
+                       ((DWORD)(src[si + 1] & 0x3Fu) << 12) |
+                       ((DWORD)(src[si + 2] & 0x3Fu) << 6) |
+                       (DWORD)(src[si + 3] & 0x3Fu);
+            if (cp >= 0x10000u && di + 2 < maxDst)
+            {
+                cp -= 0x10000u;
+                dst[di++] = (W32_WCHAR)(0xD800u + (cp >> 10));
+                dst[di++] = (W32_WCHAR)(0xDC00u + (cp & 0x3FFu));
+            }
+            else if (di + 1 < maxDst)
+            {
+                dst[di++] = (W32_WCHAR)'?';
+            }
+            si += 4;
+        }
+        else
+        {
+            dst[di++] = (W32_WCHAR)b0;
+            si++;
+        }
     }
-    dst[i] = 0;
+    dst[di] = 0;
 }
 
 void Win32_NormalizePath(const char* inPath, char* outPath, int maxLen)
@@ -167,6 +242,42 @@ void Win32_NormalizePath(const char* inPath, char* outPath, int maxLen)
         outPath[o++] = c;
     }
     outPath[o] = '\0';
+}
+
+BOOL Win32_ResolveAppExePath(char driveLetter, const char* exeName, char* outPath, int maxLen)
+{
+    if (!exeName || !exeName[0] || !outPath || maxLen < 32) return FALSE;
+    char stem[64];
+    int i = 0;
+    while (exeName[i] && i < (int)sizeof(stem) - 1)
+    {
+        stem[i] = exeName[i];
+        i++;
+    }
+    stem[i] = '\0';
+    if (i > 4 &&
+        (stem[i - 4] == '.') &&
+        (stem[i - 3] == 'e' || stem[i - 3] == 'E') &&
+        (stem[i - 2] == 'x' || stem[i - 2] == 'X') &&
+        (stem[i - 1] == 'e' || stem[i - 1] == 'E'))
+    {
+        stem[i - 4] = '\0';
+    }
+
+    char cand[128];
+    SPrintf(cand, "%c:/WinApps/%s/%s", driveLetter, stem, exeName);
+    if (VFS_GetFileSize(cand) > 0)
+    {
+        k_strncpy(outPath, cand, maxLen);
+        return TRUE;
+    }
+    SPrintf(cand, "%c:/WinApps/%s", driveLetter, exeName);
+    if (VFS_GetFileSize(cand) > 0)
+    {
+        k_strncpy(outPath, cand, maxLen);
+        return TRUE;
+    }
+    return FALSE;
 }
 
 static int file_to_idx(W32_HANDLE h)
@@ -386,14 +497,29 @@ static W32_HANDLE WIN32_ABI w32_CreateFileA(const char* lpFileName, DWORD dwAcce
     f->writable = (dwAccess & W32_GENERIC_WRITE) ? TRUE : FALSE;
 
     QWORD initCap = 131072; // Existing default file buffer
-    BOOL wholeFile = !f->writable && dwDisp == W32_OPEN_EXISTING;
+    QWORD realSz = 0;
+    BOOL wholeFile = !f->writable && (dwDisp == W32_OPEN_EXISTING || dwDisp == W32_OPEN_ALWAYS);
     if (wholeFile)
     {
-        QWORD realSz = VFS_GetFileSize(f->path);
-        if (realSz > 0 && realSz <= 32ULL * 1024 * 1024)
+        realSz = VFS_GetFileSize(f->path);
+        if (realSz > 8ULL * 1024 * 1024)
+        {
+            BYTE probe = 0;
+            QWORD got = 0;
+            if (!VFS_ReadFileAt(f->path, 0, &probe, 1, &got))
+                return W32_INVALID_HANDLE_VALUE;
+            f->streaming = TRUE;
+            f->size = realSz;
+            f->data = NULL;
+            f->capacity = 0;
+            f->cacheBuf = (BYTE*)AllocateMemory(65536);
+            f->cacheOff = 0;
+            f->cacheLen = 0;
+            f->pos = 0; f->used = TRUE; f->eof = FALSE;
+            return (W32_HANDLE)(H_FILE_BASE + (QWORD)slot);
+        }
+        else if (realSz > 0)
             initCap = realSz;
-        else if (realSz > 0 && (dwFlags & 0x08000000U))
-            return W32_INVALID_HANDLE_VALUE;
         else
             wholeFile = FALSE;
     }
@@ -433,7 +559,7 @@ static W32_HANDLE WIN32_ABI w32_CreateFileA(const char* lpFileName, DWORD dwAcce
 static W32_HANDLE WIN32_ABI w32_CreateFileW(const W32_WCHAR* nameW, DWORD acc, DWORD share,
                                             void* sec, DWORD disp, DWORD flg, W32_HANDLE tmpl)
 {
-    char path[256];
+    char path[512];
     Win32_WideToAscii(nameW, path, sizeof(path));
     return w32_CreateFileA(path, acc, share, sec, disp, flg, tmpl);
 }
@@ -450,6 +576,47 @@ static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nByt
     if (f->pos >= f->size) { f->eof = TRUE; if (lpRead) *lpRead = 0; return 1; }
     QWORD avail = f->size - f->pos;
     DWORD toRead = (avail < nBytes) ? (DWORD)avail : nBytes;
+    if (f->streaming)
+    {
+        if (toRead == 0) { if (lpRead) *lpRead = 0; return 1; }
+        if (f->cacheBuf && f->cacheLen > 0 &&
+            f->pos >= f->cacheOff && f->pos + toRead <= f->cacheOff + f->cacheLen)
+        {
+            MemCpy(lpBuf, f->cacheBuf + (DWORD)(f->pos - f->cacheOff), (int)toRead);
+            f->pos += toRead;
+            if (lpRead) *lpRead = toRead;
+            return 1;
+        }
+        if (f->cacheBuf && toRead <= 32768)
+        {
+            QWORD got = 0;
+            QWORD fetchLen = (avail < 65536ULL) ? avail : 65536ULL;
+            if (!VFS_ReadFileAt(f->path, f->pos, f->cacheBuf, fetchLen, &got))
+            {
+                if (lpRead) *lpRead = 0;
+                return 0;
+            }
+            f->cacheOff = f->pos;
+            f->cacheLen = (DWORD)got;
+            DWORD copied = (got < toRead) ? (DWORD)got : toRead;
+            if (copied > 0) MemCpy(lpBuf, f->cacheBuf, (int)copied);
+            f->pos += copied;
+            if (copied < toRead) f->eof = TRUE;
+            if (lpRead) *lpRead = copied;
+            return 1;
+        }
+        QWORD got = 0;
+        if (!VFS_ReadFileAt(f->path, f->pos, lpBuf, toRead, &got))
+        {
+            if (lpRead) *lpRead = 0;
+            return 0;
+        }
+        DWORD copied = (DWORD)got;
+        f->pos += copied;
+        if (copied < toRead) f->eof = TRUE;
+        if (lpRead) *lpRead = copied;
+        return 1;
+    }
     MemCpy(lpBuf, f->data + f->pos, (int)toRead);
     f->pos += toRead;
     if (lpRead) *lpRead = toRead;
@@ -496,7 +663,8 @@ static W32_BOOL WIN32_ABI w32_CloseHandle(W32_HANDLE hObj)
         if (f->dirty && f->writable && f->data)
             ok = VFS_WriteFile(f->path, f->data, f->size) ? 1 : 0;
         if (f->data) FreeMemory(f->data);
-        f->data = NULL; f->used = FALSE;
+        if (f->cacheBuf) FreeMemory(f->cacheBuf);
+        f->data = NULL; f->cacheBuf = NULL; f->used = FALSE;
         return ok;
     }
     int tidx = thread_to_idx(hObj);
@@ -524,30 +692,54 @@ static W32_BOOL WIN32_ABI w32_CloseHandle(W32_HANDLE hObj)
     return 1;
 }
 
+static W32_BOOL WIN32_ABI w32_SetFilePointerEx(W32_HANDLE hFile, long long liDist,
+                                                 long long* lpNewPos, DWORD dwMethod)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int idx = file_to_idx(hFile);
+    if (!pProc || idx < 0 || !pProc->files[idx].used) return 0;
+    WIN32_FILE* f = &pProc->files[idx];
+    long long np = 0;
+    if (dwMethod == W32_FILE_BEGIN) np = liDist;
+    else if (dwMethod == W32_FILE_CURRENT) np = (long long)f->pos + liDist;
+    else if (dwMethod == W32_FILE_END) np = (long long)f->size + liDist;
+    else return 0;
+    if (np < 0) np = 0;
+    f->pos = (QWORD)np;
+    f->eof = FALSE;
+    if (lpNewPos) *lpNewPos = np;
+    return 1;
+}
+
 static DWORD WIN32_ABI w32_SetFilePointer(W32_HANDLE hFile, int lDist, int* lpHigh, DWORD dwMethod)
 {
-    (void)lpHigh;
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     int idx = file_to_idx(hFile);
     if (!pProc || idx < 0 || !pProc->files[idx].used) return 0xFFFFFFFFU;
     WIN32_FILE* f = &pProc->files[idx];
+    long long dist = lpHigh ? (((long long)*lpHigh << 32) | (QWORD)(DWORD)lDist) : (long long)lDist;
     long long np = 0;
-    if (dwMethod == W32_FILE_BEGIN) np = lDist;
-    else if (dwMethod == W32_FILE_CURRENT) np = (long long)f->pos + lDist;
-    else if (dwMethod == W32_FILE_END) np = (long long)f->size + lDist;
+    if (dwMethod == W32_FILE_BEGIN) np = dist;
+    else if (dwMethod == W32_FILE_CURRENT) np = (long long)f->pos + dist;
+    else if (dwMethod == W32_FILE_END) np = (long long)f->size + dist;
     if (np < 0) np = 0;
     f->pos = (QWORD)np;
     f->eof = FALSE;
-    return (DWORD)f->pos;
+    if (lpHigh) *lpHigh = (int)(f->pos >> 32);
+    return (DWORD)(f->pos & 0xFFFFFFFFU);
 }
 
 static DWORD WIN32_ABI w32_GetFileSize(W32_HANDLE hFile, DWORD* lpHigh)
 {
-    if (lpHigh) *lpHigh = 0;
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     int idx = file_to_idx(hFile);
-    if (!pProc || idx < 0 || !pProc->files[idx].used) return 0xFFFFFFFFU;
-    return (DWORD)pProc->files[idx].size;
+    if (!pProc || idx < 0 || !pProc->files[idx].used)
+    {
+        if (lpHigh) *lpHigh = 0;
+        return 0xFFFFFFFFU;
+    }
+    if (lpHigh) *lpHigh = (DWORD)(pProc->files[idx].size >> 32);
+    return (DWORD)(pProc->files[idx].size & 0xFFFFFFFFU);
 }
 
 static DWORD WIN32_ABI w32_GetFileAttributesA(const char* lpPath)
@@ -555,8 +747,9 @@ static DWORD WIN32_ABI w32_GetFileAttributesA(const char* lpPath)
     char norm[256];
     Win32_NormalizePath(lpPath, norm, sizeof(norm));
     if (VFS_IsDirectory(norm)) return W32_FILE_ATTRIBUTE_DIRECTORY;
+    if (VFS_GetFileSize(norm) > 0) return W32_FILE_ATTRIBUTE_NORMAL;
     BYTE probe[4]; QWORD got = 0;
-    if (VFS_ReadFile(norm, probe, 4, &got)) return W32_FILE_ATTRIBUTE_NORMAL;
+    if (VFS_ReadFileAt(norm, 0, probe, 1, &got)) return W32_FILE_ATTRIBUTE_NORMAL;
     return W32_INVALID_FILE_ATTRIBUTES;
 }
 
@@ -597,7 +790,7 @@ static W32_BOOL WIN32_ABI w32_MoveFileA(const char* src, const char* dst)
 
 static DWORD WIN32_ABI w32_GetFileAttributesW(const W32_WCHAR* pathW)
 {
-    char path[256];
+    char path[512];
     if (!pathW) return W32_INVALID_FILE_ATTRIBUTES;
     Win32_WideToAscii(pathW, path, sizeof(path));
     return w32_GetFileAttributesA(path);
@@ -605,7 +798,7 @@ static DWORD WIN32_ABI w32_GetFileAttributesW(const W32_WCHAR* pathW)
 
 static W32_BOOL WIN32_ABI w32_DeleteFileW(const W32_WCHAR* pathW)
 {
-    char path[256];
+    char path[512];
     if (!pathW) return 0;
     Win32_WideToAscii(pathW, path, sizeof(path));
     return w32_DeleteFileA(path);
@@ -613,7 +806,7 @@ static W32_BOOL WIN32_ABI w32_DeleteFileW(const W32_WCHAR* pathW)
 
 static W32_BOOL WIN32_ABI w32_CreateDirectoryW(const W32_WCHAR* pathW, void* sec)
 {
-    char path[256];
+    char path[512];
     if (!pathW) return 0;
     Win32_WideToAscii(pathW, path, sizeof(path));
     return w32_CreateDirectoryA(path, sec);
@@ -621,7 +814,7 @@ static W32_BOOL WIN32_ABI w32_CreateDirectoryW(const W32_WCHAR* pathW, void* sec
 
 static W32_BOOL WIN32_ABI w32_RemoveDirectoryW(const W32_WCHAR* pathW)
 {
-    char path[256];
+    char path[512];
     if (!pathW) return 0;
     Win32_WideToAscii(pathW, path, sizeof(path));
     return w32_RemoveDirectoryA(path);
@@ -630,7 +823,7 @@ static W32_BOOL WIN32_ABI w32_RemoveDirectoryW(const W32_WCHAR* pathW)
 static W32_BOOL WIN32_ABI w32_CopyFileW(const W32_WCHAR* srcW, const W32_WCHAR* dstW,
                                         W32_BOOL failIfExists)
 {
-    char src[256], dst[256];
+    char src[512], dst[512];
     if (!srcW || !dstW) return 0;
     Win32_WideToAscii(srcW, src, sizeof(src));
     Win32_WideToAscii(dstW, dst, sizeof(dst));
@@ -639,7 +832,7 @@ static W32_BOOL WIN32_ABI w32_CopyFileW(const W32_WCHAR* srcW, const W32_WCHAR* 
 
 static W32_BOOL WIN32_ABI w32_MoveFileW(const W32_WCHAR* srcW, const W32_WCHAR* dstW)
 {
-    char src[256], dst[256];
+    char src[512], dst[512];
     if (!srcW || !dstW) return 0;
     Win32_WideToAscii(srcW, src, sizeof(src));
     Win32_WideToAscii(dstW, dst, sizeof(dst));
@@ -688,12 +881,12 @@ static W32_HANDLE WIN32_ABI w32_FindFirstFileA(const char* lpSpec, W32_FIND_DATA
     for (i = 0; i < WIN32_MAX_FINDS; i++) if (!pProc->finds[i].used) { slot = i; break; }
     if (slot < 0) return W32_INVALID_HANDLE_VALUE;
 
-    char norm[256];
+    char norm[512];
     Win32_NormalizePath(lpSpec, norm, sizeof(norm));
     int lastSlash = -1;
     for (i = 0; norm[i]; i++) if (norm[i] == '/') lastSlash = i;
 
-    char dir[256];
+    char dir[512];
     WIN32_FIND* fn = &pProc->finds[slot];
     MemSet(fn, 0, sizeof(WIN32_FIND));
     if (lastSlash >= 0)
@@ -718,7 +911,7 @@ static W32_HANDLE WIN32_ABI w32_FindFirstFileA(const char* lpSpec, W32_FIND_DATA
 static W32_HANDLE WIN32_ABI w32_FindFirstFileW(const W32_WCHAR* specW, W32_FIND_DATAW* dataW)
 {
     if (!specW || !dataW) return W32_INVALID_HANDLE_VALUE;
-    char spec[256];
+    char spec[512];
     W32_FIND_DATAA dataA;
     Win32_WideToAscii(specW, spec, sizeof(spec));
     W32_HANDLE hFind = w32_FindFirstFileA(spec, &dataA);
@@ -836,12 +1029,34 @@ static void* WIN32_ABI w32_HeapReAlloc(W32_HANDLE h, DWORD f, void* m, QWORD n)
     return p;
 }
 static W32_BOOL WIN32_ABI w32_HeapFree(W32_HANDLE h, DWORD f, void* m) { (void)h;(void)f; if (m) FreeMemory(m); return 1; }
+static void w32_zero_mem_qword(void* dst, QWORD bytes)
+{
+    BYTE* p = (BYTE*)dst;
+    while (bytes > 0)
+    {
+        QWORD chunk = (bytes > (16ULL * 1024ULL * 1024ULL)) ? (16ULL * 1024ULL * 1024ULL) : bytes;
+        MemSet(p, 0, (int)chunk);
+        p += chunk;
+        bytes -= chunk;
+    }
+}
+
 static void* WIN32_ABI w32_VirtualAlloc(void* a, QWORD n, DWORD t, DWORD pr)
 {
-    (void)a;(void)t;(void)pr; if (!n) n = 4096;
-    void* p = AllocateMemory(n); if (p) MemSet(p, 0, (int)n); return p;
+    (void)pr;
+    if (!n) n = 4096;
+    if (a != NULL && (t & 0x3000U) == 0x1000U)
+        return a;
+    void* p = AllocateMemory(n);
+    if (p) w32_zero_mem_qword(p, n);
+    return p;
 }
-static W32_BOOL WIN32_ABI w32_VirtualFree(void* a, QWORD n, DWORD t) { (void)n;(void)t; if (a) FreeMemory(a); return 1; }
+static W32_BOOL WIN32_ABI w32_VirtualFree(void* a, QWORD n, DWORD t)
+{
+    (void)n;
+    if (a && (t == 0 || (t & 0x8000U))) FreeMemory(a);
+    return 1;
+}
 static void* WIN32_ABI w32_GlobalAlloc(W32_UINT f, QWORD n)
 {
     void* p = AllocateMemory(n ? n : 16);
@@ -894,6 +1109,8 @@ static void WIN32_ABI w32_GetSystemInfo(W32_SYSTEM_INFO* si)
     int online = GetOnlineProcessorCount();
     si->dwNumberOfProcessors = (DWORD)(online > 0 ? online : 1);
     si->dwAllocationGranularity = 65536;
+    si->lpMinimumApplicationAddress = (void*)0x10000ULL;
+    si->lpMaximumApplicationAddress = (void*)0x7FFFFFFF0000ULL;
 }
 
 static W32_BOOL WIN32_ABI w32_IsDebuggerPresent(void) { return 0; }
@@ -1023,27 +1240,128 @@ static void WIN32_ABI w32_DeleteCritSec(void* cs)
 static int WIN32_ABI w32_MultiByteToWideChar(W32_UINT cp, DWORD fl, const char* src, int cchSrc, W32_WCHAR* dst, int cchDst)
 {
     (void)cp; (void)fl;
-    if (!src) return 0;
-    int len = (cchSrc < 0) ? ((int)strlen(src) + 1) : cchSrc;
-    if (!dst || cchDst == 0) return len;
-    int n = (len < cchDst) ? len : cchDst;
-    int i;
-    for (i = 0; i < n; i++) dst[i] = (W32_WCHAR)(unsigned char)src[i];
-    return n;
+    if (!src || cchSrc == 0) return 0;
+    int srcLen = (cchSrc < 0) ? ((int)strlen(src) + 1) : cchSrc;
+    int si = 0, out = 0;
+    while (si < srcLen)
+    {
+        BYTE b0 = (BYTE)src[si];
+        DWORD cpVal = '?';
+        int adv = 1;
+        if (b0 < 0x80u)
+        {
+            cpVal = b0;
+        }
+        else if ((b0 & 0xE0u) == 0xC0u && si + 1 < srcLen && ((BYTE)src[si + 1] & 0xC0u) == 0x80u)
+        {
+            cpVal = ((DWORD)(b0 & 0x1Fu) << 6) | (DWORD)((BYTE)src[si + 1] & 0x3Fu);
+            adv = 2;
+        }
+        else if ((b0 & 0xF0u) == 0xE0u && si + 2 < srcLen &&
+                 ((BYTE)src[si + 1] & 0xC0u) == 0x80u && ((BYTE)src[si + 2] & 0xC0u) == 0x80u)
+        {
+            cpVal = ((DWORD)(b0 & 0x0Fu) << 12) |
+                    ((DWORD)((BYTE)src[si + 1] & 0x3Fu) << 6) |
+                    (DWORD)((BYTE)src[si + 2] & 0x3Fu);
+            adv = 3;
+        }
+        else if ((b0 & 0xF8u) == 0xF0u && si + 3 < srcLen &&
+                 ((BYTE)src[si + 1] & 0xC0u) == 0x80u && ((BYTE)src[si + 2] & 0xC0u) == 0x80u &&
+                 ((BYTE)src[si + 3] & 0xC0u) == 0x80u)
+        {
+            cpVal = ((DWORD)(b0 & 0x07u) << 18) |
+                    ((DWORD)((BYTE)src[si + 1] & 0x3Fu) << 12) |
+                    ((DWORD)((BYTE)src[si + 2] & 0x3Fu) << 6) |
+                    (DWORD)((BYTE)src[si + 3] & 0x3Fu);
+            adv = 4;
+        }
+        else
+        {
+            cpVal = b0;
+        }
+        si += adv;
+        if (cpVal < 0x10000u)
+        {
+            if (dst && cchDst > 0)
+            {
+                if (out >= cchDst) return 0;
+                dst[out] = (W32_WCHAR)cpVal;
+            }
+            out++;
+        }
+        else
+        {
+            DWORD v = cpVal - 0x10000u;
+            if (dst && cchDst > 0)
+            {
+                if (out + 1 >= cchDst) return 0;
+                dst[out] = (W32_WCHAR)(0xD800u + (v >> 10));
+                dst[out + 1] = (W32_WCHAR)(0xDC00u + (v & 0x3FFu));
+            }
+            out += 2;
+        }
+    }
+    return out;
 }
 
 static int WIN32_ABI w32_WideCharToMultiByte(W32_UINT cp, DWORD fl, const W32_WCHAR* src, int cchSrc,
                                              char* dst, int cchDst, const char* def, W32_BOOL* usedDef)
 {
-    (void)cp;(void)fl;(void)def;(void)usedDef;
-    if (!src) return 0;
-    int len = 0;
-    if (cchSrc < 0) { while (src[len]) len++; len++; } else len = cchSrc;
-    if (!dst || cchDst == 0) return len;
-    int n = (len < cchDst) ? len : cchDst;
-    int i;
-    for (i = 0; i < n; i++) dst[i] = (src[i] < 128) ? (char)src[i] : '?';
-    return n;
+    (void)cp; (void)fl; (void)def;
+    if (usedDef) *usedDef = 0;
+    if (!src || cchSrc == 0) return 0;
+    int srcLen = 0;
+    if (cchSrc < 0) { while (src[srcLen]) srcLen++; srcLen++; } else srcLen = cchSrc;
+    int si = 0, out = 0;
+    while (si < srcLen)
+    {
+        DWORD cpVal = (DWORD)src[si++];
+        if (cpVal >= 0xD800u && cpVal <= 0xDBFFu && si < srcLen &&
+            src[si] >= 0xDC00u && src[si] <= 0xDFFFu)
+        {
+            DWORD lo = (DWORD)src[si++];
+            cpVal = 0x10000u + (((cpVal - 0xD800u) << 10) | (lo - 0xDC00u));
+        }
+        if (cpVal < 0x80u)
+        {
+            if (dst && cchDst > 0) { if (out >= cchDst) return 0; dst[out] = (char)cpVal; }
+            out += 1;
+        }
+        else if (cpVal < 0x800u)
+        {
+            if (dst && cchDst > 0)
+            {
+                if (out + 1 >= cchDst) return 0;
+                dst[out] = (char)(0xC0u | (cpVal >> 6));
+                dst[out + 1] = (char)(0x80u | (cpVal & 0x3Fu));
+            }
+            out += 2;
+        }
+        else if (cpVal < 0x10000u)
+        {
+            if (dst && cchDst > 0)
+            {
+                if (out + 2 >= cchDst) return 0;
+                dst[out] = (char)(0xE0u | (cpVal >> 12));
+                dst[out + 1] = (char)(0x80u | ((cpVal >> 6) & 0x3Fu));
+                dst[out + 2] = (char)(0x80u | (cpVal & 0x3Fu));
+            }
+            out += 3;
+        }
+        else
+        {
+            if (dst && cchDst > 0)
+            {
+                if (out + 3 >= cchDst) return 0;
+                dst[out] = (char)(0xF0u | (cpVal >> 18));
+                dst[out + 1] = (char)(0x80u | ((cpVal >> 12) & 0x3Fu));
+                dst[out + 2] = (char)(0x80u | ((cpVal >> 6) & 0x3Fu));
+                dst[out + 3] = (char)(0x80u | (cpVal & 0x3Fu));
+            }
+            out += 4;
+        }
+    }
+    return out;
 }
 
 static const char* WIN32_ABI w32_GetCommandLineA(void)
@@ -1508,6 +1826,12 @@ static int WIN32_ABI w32_setsockopt(int s, int level, int optname, const char* o
     (void)s; (void)level; (void)optname; (void)optval; (void)optlen;
     return 0;
 }
+static int WIN32_ABI w32_getsockopt(int s, int level, int optname, char* optval, int* optlen)
+{
+    (void)s; (void)level; (void)optname;
+    if (optval && optlen && *optlen >= 4) *(int*)optval = 0;
+    return 0;
+}
 static int WIN32_ABI w32_ioctlsocket(int s, int cmd, DWORD* argp)
 {
     // FIONBIO = 0x8004667E (standard Winsock2 non-blocking mode ioctl)
@@ -1700,17 +2024,80 @@ static void* WIN32_ABI w32_gethostbyname(const char* name)
 static WIN32_THREAD_ENTRY* volatile gs_pPendingWin32Thread = NULL;
 static volatile BYTE gs_bWin32ThreadLaunchLock = 0;
 
+void Win32_SetupThreadTEB(WIN32_PROCESS* pProc, TCB* task, QWORD pid, QWORD tid, void** outTebBlock)
+{
+    if (!task || !outTebBlock) return;
+    BYTE* teb = (BYTE*)AllocateMemory(4096);
+    if (!teb) return;
+    MemSet(teb, 0, 4096);
+
+    QWORD stackBot = (QWORD)task->pvStackAddress;
+    QWORD stackTop = stackBot + task->qwStackSize;
+    *(QWORD*)(teb + 0x08) = stackTop;
+    *(QWORD*)(teb + 0x10) = stackBot;
+    *(QWORD*)(teb + 0x30) = (QWORD)teb;
+    *(QWORD*)(teb + 0x40) = pid;
+    *(QWORD*)(teb + 0x48) = tid;
+
+    QWORD* tlsArray = (QWORD*)(teb + 0x400);
+    *(QWORD*)(teb + 0x58) = (QWORD)tlsArray;
+    if (pProc && (pProc->peTlsRawSize > 0 || pProc->peTlsZeroSize > 0))
+    {
+        QWORD total = pProc->peTlsRawSize + pProc->peTlsZeroSize;
+        BYTE* tlsMem = (BYTE*)AllocateMemory(total ? total : 64);
+        if (tlsMem)
+        {
+            if (total > 0) w32_zero_mem_qword(tlsMem, total);
+            if (pProc->peTlsRawStart && pProc->peTlsRawSize > 0)
+                MemCpy(tlsMem, (const void*)pProc->peTlsRawStart, (int)pProc->peTlsRawSize);
+            tlsArray[0] = (QWORD)tlsMem;
+        }
+    }
+
+    *outTebBlock = teb;
+    task->qwGSBase = (QWORD)teb;
+    WriteMSR(0xC0000101ULL, ((QWORD)teb) >> 32, ((QWORD)teb) & 0xFFFFFFFFULL);
+}
+
+void Win32_FreeThreadTEB(TCB* task, void** ioTebBlock)
+{
+    if (task)
+    {
+        task->qwGSBase = 0;
+        WriteMSR(0xC0000101ULL, 0, 0);
+    }
+    if (ioTebBlock && *ioTebBlock)
+    {
+        QWORD* tlsArray = (QWORD*)((BYTE*)(*ioTebBlock) + 0x400);
+        if (tlsArray[0]) FreeMemory((void*)tlsArray[0]);
+        FreeMemory(*ioTebBlock);
+        *ioTebBlock = NULL;
+    }
+}
+
 static void Win32_ChildThreadTrampoline(void)
 {
     WIN32_THREAD_ENTRY* pThr = __atomic_load_n(&gs_pPendingWin32Thread, __ATOMIC_ACQUIRE);
     if (!pThr) { ExitTask(); return; }
-    pThr->qwTaskID = w32_current_task_id();
+    TCB* selfTask = NULL;
+    {
+        BOOL bPrevInt = SetInterruptFlag(FALSE);
+        selfTask = GetRunningTask(GetAPICID());
+        pThr->qwTaskID = selfTask ? selfTask->stLink.qwID : 0;
+        SetInterruptFlag(bPrevInt);
+    }
     __atomic_store_n(&gs_pPendingWin32Thread, NULL, __ATOMIC_RELEASE);
+
+    WIN32_PROCESS* pOwner = (WIN32_PROCESS*)pThr->ownerProc;
+    if (selfTask && (!pOwner || !pOwner->isPE32))
+    {
+        QWORD pid = pOwner ? pOwner->qwTaskID : pThr->qwTaskID;
+        Win32_SetupThreadTEB(pOwner, selfTask, pid, pThr->qwTaskID, &pThr->tebBlock);
+    }
 
     DWORD ret = 0;
     if (pThr->entry)
     {
-        WIN32_PROCESS* pOwner = (WIN32_PROCESS*)pThr->ownerProc;
         if (pOwner && pOwner->isPE32)
         {
             DWORD p32 = (DWORD)(QWORD)pThr->param;
@@ -1733,6 +2120,8 @@ static void Win32_ChildThreadTrampoline(void)
             );
         }
     }
+    if (selfTask)
+        Win32_FreeThreadTEB(selfTask, &pThr->tebBlock);
     pThr->exitCode = ret;
     __atomic_store_n(&pThr->exited, TRUE, __ATOMIC_RELEASE);
     ExitTask();
@@ -2541,10 +2930,10 @@ typedef struct {
 extern BOOL LaunchFileViewer(const char* pcFilePath);
 
 static char gs_jgLaunchPath[256];
-static char gs_jgLaunchArgs[256];
+static char gs_jgLaunchArgs[512];
 static void jg_async_launch_task(void)
 {
-    char lp[256], la[256], err[128];
+    char lp[256], la[512], err[128];
     k_strncpy(lp, gs_jgLaunchPath, sizeof(lp));
     k_strncpy(la, gs_jgLaunchArgs, sizeof(la));
     err[0] = '\0';
@@ -2653,7 +3042,8 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
     else if (jg_ends_ci(path, ".pdf")) appName = "pdfviewer.exe";
     else if (jg_ends_ci(path, ".docx")) appName = "jgdoc.exe";
     else if (jg_ends_ci(path, ".xlsx")) appName = "jgsheet.exe";
-    else if (jg_ends_ci(path, ".mp4") || jg_ends_ci(path, ".avi") || jg_ends_ci(path, ".mov"))
+    else if (jg_ends_ci(path, ".mp4") || jg_ends_ci(path, ".mkv") || jg_ends_ci(path, ".avi") ||
+             jg_ends_ci(path, ".flv") || jg_ends_ci(path, ".mov") || jg_ends_ci(path, ".m4v"))
         appName = "videoplayer.exe";
 
     if (appName)
@@ -2662,12 +3052,14 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
         int cnt = VFS_CopyVolumeSnapshot(vols);
         for (int i = 0; i < cnt; i++)
         {
-            char app[64];
-            SPrintf(app, "%c:/WinApps/%s", vols[i].letter, appName);
-            if (VFS_GetFileSize(app) > 0)
+            char app[128];
+            if (Win32_ResolveAppExePath(vols[i].letter, appName, app, sizeof(app)))
             {
                 k_strncpy(gs_jgLaunchPath, app, sizeof(gs_jgLaunchPath));
-                k_strncpy(gs_jgLaunchArgs, path, sizeof(gs_jgLaunchArgs));
+                if (strcmp(appName, "videoplayer.exe") == 0)
+                    SPrintf(gs_jgLaunchArgs, "\"%s\"", path);
+                else
+                    k_strncpy(gs_jgLaunchArgs, path, sizeof(gs_jgLaunchArgs));
                 return (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                                    (QWORD)jg_async_launch_task, TASK_LOADBALANCINGID) != NULL) ? 1 : 0;
             }
@@ -2679,9 +3071,8 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
         int cnt = VFS_CopyVolumeSnapshot(vols);
         for (int i = 0; i < cnt; i++)
         {
-            char app[64];
-            SPrintf(app, "%c:/WinApps/webbrowser.exe", vols[i].letter);
-            if (VFS_GetFileSize(app) > 0)
+            char app[128];
+            if (Win32_ResolveAppExePath(vols[i].letter, "webbrowser.exe", app, sizeof(app)))
             {
                 k_strncpy(gs_jgLaunchPath, app, sizeof(gs_jgLaunchPath));
                 SPrintf(gs_jgLaunchArgs, "file://%s", path);
@@ -3383,6 +3774,626 @@ static W32_BOOL WIN32_ABI w32_GetQueuedCompletionStatus(W32_HANDLE port, DWORD* 
 
 static QWORD WIN32_ABI w32_StubUnimplemented(void) { return 0; }
 
+/* ============================================================================
+ * MSVC /MT C++17 CRT, SRWLock/CV, Codepage/Locale, Wide File & Winsock2 Extras
+ * ============================================================================ */
+typedef struct {
+    DWORD        dwFileAttributes;
+    W32_FILETIME ftCreationTime;
+    W32_FILETIME ftLastAccessTime;
+    W32_FILETIME ftLastWriteTime;
+    DWORD        nFileSizeHigh;
+    DWORD        nFileSizeLow;
+} W32_FILE_ATTRIBUTE_DATA;
+
+typedef struct {
+    void* BaseAddress;
+    void* AllocationBase;
+    DWORD AllocationProtect;
+    WORD  PartitionId;
+    WORD  Pad1;
+    QWORD RegionSize;
+    DWORD State;
+    DWORD Protect;
+    DWORD Type;
+    DWORD Pad2;
+} W32_MEM_BASIC_INFO;
+
+static void WIN32_ABI w32_InitializeSListHead(void* listHead)
+{
+    if (listHead) MemSet(listHead, 0, 16);
+}
+static void* WIN32_ABI w32_EncodePointer(void* p) { return (void*)((QWORD)p ^ 0x5A3C9E712D4B8F01ULL); }
+static void* WIN32_ABI w32_DecodePointer(void* p) { return (void*)((QWORD)p ^ 0x5A3C9E712D4B8F01ULL); }
+
+static DWORD WIN32_ABI w32_FlsAlloc(void* cb)
+{
+    WIN32_PROCESS* p = Win32_GetCurrentProcess();
+    if (!p) return 0xFFFFFFFFU;
+    for (int i = 0; i < WIN32_MAX_TLS; i++)
+    {
+        if (!p->flsUsed[i])
+        {
+            p->flsUsed[i] = TRUE;
+            p->flsValues[i] = NULL;
+            p->flsCallbacks[i] = cb;
+            return (DWORD)i;
+        }
+    }
+    return 0xFFFFFFFFU;
+}
+static void* WIN32_ABI w32_FlsGetValue(DWORD idx)
+{
+    WIN32_PROCESS* p = Win32_GetCurrentProcess();
+    if (!p || idx >= WIN32_MAX_TLS || !p->flsUsed[idx]) return NULL;
+    return p->flsValues[idx];
+}
+static W32_BOOL WIN32_ABI w32_FlsSetValue(DWORD idx, void* val)
+{
+    WIN32_PROCESS* p = Win32_GetCurrentProcess();
+    if (!p || idx >= WIN32_MAX_TLS || !p->flsUsed[idx]) return 0;
+    p->flsValues[idx] = val;
+    return 1;
+}
+static W32_BOOL WIN32_ABI w32_FlsFree(DWORD idx)
+{
+    WIN32_PROCESS* p = Win32_GetCurrentProcess();
+    if (!p || idx >= WIN32_MAX_TLS) return 0;
+    if (p->flsUsed[idx] && p->flsCallbacks[idx] && p->flsValues[idx])
+    {
+        typedef void (WIN32_ABI *FLS_CB)(void*);
+        ((FLS_CB)p->flsCallbacks[idx])(p->flsValues[idx]);
+    }
+    p->flsUsed[idx] = FALSE;
+    p->flsValues[idx] = NULL;
+    p->flsCallbacks[idx] = NULL;
+    return 1;
+}
+
+static void WIN32_ABI w32_InitializeSRWLock(volatile QWORD* lock)
+{
+    if (lock) *lock = 0ULL;
+}
+static void WIN32_ABI w32_AcquireSRWLockExclusive(volatile QWORD* lock)
+{
+    if (!lock) return;
+    unsigned spin = 0;
+    while (__sync_lock_test_and_set(lock, 1ULL) != 0ULL)
+    {
+        if (spin < 256) { __asm__ volatile("pause"); spin++; }
+        else Schedule();
+    }
+}
+static W32_BOOL WIN32_ABI w32_TryAcquireSRWLockExclusive(volatile QWORD* lock)
+{
+    if (!lock) return 0;
+    return (__sync_lock_test_and_set(lock, 1ULL) == 0ULL) ? 1 : 0;
+}
+static void WIN32_ABI w32_ReleaseSRWLockExclusive(volatile QWORD* lock)
+{
+    if (lock) __sync_lock_release(lock);
+}
+static void WIN32_ABI w32_AcquireSRWLockShared(volatile QWORD* lock)
+{ w32_AcquireSRWLockExclusive(lock); }
+static void WIN32_ABI w32_ReleaseSRWLockShared(volatile QWORD* lock)
+{ w32_ReleaseSRWLockExclusive(lock); }
+
+static void WIN32_ABI w32_InitializeConditionVariable(volatile QWORD* cv)
+{
+    if (cv) *cv = 0ULL;
+}
+static void WIN32_ABI w32_WakeConditionVariable(volatile QWORD* cv)
+{
+    if (cv) __atomic_add_fetch(cv, 1ULL, __ATOMIC_SEQ_CST);
+}
+static void WIN32_ABI w32_WakeAllConditionVariable(volatile QWORD* cv)
+{
+    if (cv) __atomic_add_fetch(cv, 1ULL, __ATOMIC_SEQ_CST);
+}
+static W32_BOOL WIN32_ABI w32_SleepConditionVariableSRW(volatile QWORD* cv, volatile QWORD* lock,
+                                                      DWORD ms, DWORD flags)
+{
+    (void)flags;
+    if (!cv || !lock) return 0;
+    QWORD seq = __atomic_load_n(cv, __ATOMIC_ACQUIRE);
+    w32_ReleaseSRWLockExclusive(lock);
+    QWORD start = GetTickCount();
+    W32_BOOL ok = 1;
+    while (__atomic_load_n(cv, __ATOMIC_ACQUIRE) == seq)
+    {
+        if (ms != W32_INFINITE && (GetTickCount() - start) >= ms) { ok = 0; break; }
+        Sleep(1);
+    }
+    w32_AcquireSRWLockExclusive(lock);
+    return ok;
+}
+static W32_BOOL WIN32_ABI w32_InitOnceBeginInitialize(volatile QWORD* once, DWORD flags, W32_BOOL* pending, void** ctx)
+{
+    (void)flags;
+    if (!once || !pending) return 0;
+    while (1)
+    {
+        QWORD v = __atomic_load_n(once, __ATOMIC_ACQUIRE);
+        if (v & 2ULL) { *pending = 0; if (ctx) *ctx = (void*)(v & ~3ULL); return 1; }
+        if (__sync_bool_compare_and_swap(once, 0ULL, 1ULL)) { *pending = 1; return 1; }
+        Sleep(1);
+    }
+}
+static W32_BOOL WIN32_ABI w32_InitOnceComplete(volatile QWORD* once, DWORD flags, void* ctx)
+{
+    (void)flags;
+    if (!once) return 0;
+    __atomic_store_n(once, ((QWORD)ctx & ~3ULL) | 2ULL, __ATOMIC_RELEASE);
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_IsProcessorFeaturePresent(DWORD feat)
+{
+    if (feat == 2 || feat == 6 || feat == 8 || feat == 10 || feat == 12 ||
+        feat == 13 || feat == 14 || feat == 17 || feat == 23)
+        return 1;
+    return 0;
+}
+static void WIN32_ABI w32_GetStartupInfoW(W32_STARTUPINFOW* si)
+{
+    if (!si) return;
+    MemSet(si, 0, sizeof(W32_STARTUPINFOW));
+    si->cb = sizeof(W32_STARTUPINFOW);
+    si->hStdInput = (W32_HANDLE)1;
+    si->hStdOutput = (W32_HANDLE)2;
+    si->hStdError = (W32_HANDLE)3;
+}
+static W32_HANDLE WIN32_ABI w32_GetCurrentProcess(void) { return (W32_HANDLE)(long long)-1; }
+static W32_HANDLE WIN32_ABI w32_GetCurrentThread(void) { return (W32_HANDLE)(long long)-2; }
+static W32_BOOL WIN32_ABI w32_TerminateProcess(W32_HANDLE h, W32_UINT code)
+{
+    if (h == (W32_HANDLE)(long long)-1) w32_ExitProcess(code);
+    return 1;
+}
+static W32_BOOL WIN32_ABI w32_GetExitCodeProcess(W32_HANDLE h, DWORD* pCode)
+{ (void)h; if (pCode) *pCode = 0; return 1; }
+static W32_BOOL WIN32_ABI w32_CreateProcessW(const W32_WCHAR* a, W32_WCHAR* c, void* pa, void* ta,
+                                             W32_BOOL inh, DWORD fl, void* env, const W32_WCHAR* cd,
+                                             void* si, void* pi)
+{
+    (void)a;(void)c;(void)pa;(void)ta;(void)inh;(void)fl;(void)env;(void)cd;(void)si;(void)pi;
+    WIN32_PROCESS* p = Win32_GetCurrentProcess();
+    if (p) p->dwLastError = 2;
+    return 0;
+}
+static W32_BOOL WIN32_ABI w32_GetModuleHandleExW(DWORD fl, const W32_WCHAR* nameW, W32_HMODULE* outMod)
+{
+    (void)fl;
+    if (!outMod) return 0;
+    *outMod = w32_GetModuleHandleW(nameW);
+    return (*outMod != NULL) ? 1 : 0;
+}
+static DWORD WIN32_ABI w32_GetModuleFileNameW(W32_HMODULE hMod, W32_WCHAR* bufW, DWORD nSize)
+{
+    char tmp[256];
+    DWORD len = w32_GetModuleFileNameA(hMod, tmp, sizeof(tmp));
+    if (bufW && nSize > 0) Win32_AsciiToWide(tmp, bufW, (int)nSize);
+    return len;
+}
+static W32_HMODULE WIN32_ABI w32_LoadLibraryExA(const char* lib, W32_HANDLE h, DWORD fl)
+{ (void)h;(void)fl; return w32_LoadLibraryA(lib); }
+static W32_HMODULE WIN32_ABI w32_LoadLibraryExW(const W32_WCHAR* libW, W32_HANDLE h, DWORD fl)
+{ (void)h;(void)fl; return w32_LoadLibraryW(libW); }
+static void WIN32_ABI w32_FreeLibraryAndExitThread(W32_HMODULE hMod, DWORD code)
+{ (void)hMod; w32_ExitThread(code); }
+static W32_BOOL WIN32_ABI w32_SwitchToThread(void) { Schedule(); return 1; }
+static DWORD WIN32_ABI w32_WaitForSingleObjectEx(W32_HANDLE h, DWORD ms, W32_BOOL alert)
+{ (void)alert; return w32_WaitForSingleObject(h, ms); }
+
+static QWORD WIN32_ABI w32_VirtualQuery(const void* addr, W32_MEM_BASIC_INFO* mbi, QWORD len)
+{
+    if (!mbi || len < sizeof(W32_MEM_BASIC_INFO)) return 0;
+    MemSet(mbi, 0, sizeof(W32_MEM_BASIC_INFO));
+    mbi->BaseAddress = (void*)((QWORD)addr & ~0xFFFULL);
+    mbi->AllocationBase = mbi->BaseAddress;
+    mbi->AllocationProtect = 0x40;
+    mbi->RegionSize = 16ULL * 1024ULL * 1024ULL;
+    mbi->State = 0x1000;
+    mbi->Protect = 0x40;
+    mbi->Type = 0x20000;
+    return sizeof(W32_MEM_BASIC_INFO);
+}
+static void* WIN32_ABI w32_MapViewOfFileEx(W32_HANDLE hMap, DWORD acc, DWORD hi, DWORD lo, QWORD bytes, void* base)
+{
+    if (base != NULL) return base;
+    return w32_MapViewOfFile(hMap, acc, hi, lo, bytes);
+}
+
+static void* WIN32_ABI w32_SetUnhandledExceptionFilter(void* fn) { (void)fn; return NULL; }
+static long WIN32_ABI w32_UnhandledExceptionFilter(void* ep) { (void)ep; return 0; }
+static void WIN32_ABI w32_RaiseException(DWORD code, DWORD flags, DWORD nArgs, const QWORD* args)
+{ (void)code;(void)flags;(void)nArgs;(void)args; }
+static void WIN32_ABI w32_DebugBreak(void) {}
+static DWORD WIN32_ABI w32_SetErrorMode(DWORD m) { (void)m; return 0; }
+static void* WIN32_ABI w32_AddVectoredExceptionHandler(DWORD first, void* h) { (void)first;(void)h; return (void*)1ULL; }
+static DWORD WIN32_ABI w32_RemoveVectoredExceptionHandler(void* h) { (void)h; return 1; }
+static W32_BOOL WIN32_ABI w32_RtlAddFunctionTable(void* ft, DWORD cnt, QWORD base) { (void)ft;(void)cnt;(void)base; return 1; }
+static W32_BOOL WIN32_ABI w32_RtlDeleteFunctionTable(void* ft) { (void)ft; return 1; }
+static void WIN32_ABI w32_RtlCaptureContext(void* ctx) { if (ctx) MemSet(ctx, 0, 1232); }
+static void* WIN32_ABI w32_RtlPcToFileHeader(void* pc, void** base) { (void)pc; if (base) *base = NULL; return NULL; }
+static void* WIN32_ABI w32_RtlLookupFunctionEntry(QWORD pc, QWORD* base, void* hist) { (void)pc;(void)hist; if (base) *base = 0; return NULL; }
+static void* WIN32_ABI w32_RtlVirtualUnwind(DWORD t, QWORD b, QWORD pc, void* rf, void* ctx, void** hd, QWORD* ed, void* kp)
+{ (void)t;(void)b;(void)pc;(void)rf;(void)ctx;(void)ed;(void)kp; if (hd) *hd = NULL; return NULL; }
+static void WIN32_ABI w32_RtlUnwind(void* tf, void* ti, void* er, void* rv) { (void)tf;(void)ti;(void)er;(void)rv; }
+static void WIN32_ABI w32_RtlUnwindEx(void* tf, void* ti, void* er, void* rv, void* ctx, void* hist)
+{ (void)tf;(void)ti;(void)er;(void)rv;(void)ctx;(void)hist; }
+static WORD WIN32_ABI w32_RtlCaptureStackBackTrace(DWORD skip, DWORD frames, void** bt, DWORD* hash)
+{ (void)skip;(void)frames;(void)bt; if (hash) *hash = 0; return 0; }
+
+static DWORD WIN32_ABI w32_GetFileType(W32_HANDLE h)
+{
+    if (h == (W32_HANDLE)1 || h == (W32_HANDLE)2 || h == (W32_HANDLE)3) return 2; // FILE_TYPE_CHAR
+    WIN32_PROCESS* p = Win32_GetCurrentProcess();
+    int idx = file_to_idx(h);
+    if (p && idx >= 0 && p->files[idx].used) return 1; // FILE_TYPE_DISK
+    return 0;
+}
+static W32_BOOL WIN32_ABI w32_GetFileAttributesExW(const W32_WCHAR* pathW, int infoLevel, void* lpInfo)
+{
+    (void)infoLevel;
+    if (!pathW || !lpInfo) return 0;
+    char norm[256], path[256];
+    Win32_WideToAscii(pathW, path, sizeof(path));
+    Win32_NormalizePath(path, norm, sizeof(norm));
+    W32_FILE_ATTRIBUTE_DATA* d = (W32_FILE_ATTRIBUTE_DATA*)lpInfo;
+    MemSet(d, 0, sizeof(W32_FILE_ATTRIBUTE_DATA));
+    if (VFS_IsDirectory(norm))
+    {
+        d->dwFileAttributes = W32_FILE_ATTRIBUTE_DIRECTORY;
+        return 1;
+    }
+    QWORD sz = VFS_GetFileSize(norm);
+    BYTE probe = 0; QWORD got = 0;
+    if (sz == 0 && !VFS_ReadFileAt(norm, 0, &probe, 1, &got))
+        return 0;
+    d->dwFileAttributes = W32_FILE_ATTRIBUTE_NORMAL;
+    d->nFileSizeLow = (DWORD)(sz & 0xFFFFFFFFULL);
+    d->nFileSizeHigh = (DWORD)(sz >> 32);
+    return 1;
+}
+static W32_HANDLE WIN32_ABI w32_FindFirstFileExW(const W32_WCHAR* patW, int infoLevel, void* lpData,
+                                                 int searchOp, void* filter, DWORD flags)
+{ (void)infoLevel;(void)searchOp;(void)filter;(void)flags; return w32_FindFirstFileW(patW, (W32_FIND_DATAW*)lpData); }
+static DWORD WIN32_ABI w32_GetTempPathW(DWORD nLen, W32_WCHAR* bufW)
+{ if (bufW && nLen > 0) Win32_AsciiToWide("C:/", bufW, (int)nLen); return 3; }
+static DWORD WIN32_ABI w32_GetFullPathNameW(const W32_WCHAR* fnW, DWORD nLen, W32_WCHAR* bufW, W32_WCHAR** filePart)
+{
+    if (filePart) *filePart = NULL;
+    if (!fnW) return 0;
+    char tmp[512], norm[512];
+    Win32_WideToAscii(fnW, tmp, sizeof(tmp));
+    Win32_NormalizePath(tmp, norm, sizeof(norm));
+    int len = (int)strlen(norm);
+    if (bufW && nLen > 0) Win32_AsciiToWide(norm, bufW, (int)nLen);
+    return (DWORD)len;
+}
+static DWORD WIN32_ABI w32_GetLongPathNameW(const W32_WCHAR* sW, W32_WCHAR* dW, DWORD nLen)
+{
+    int len = w32_lstrlenW(sW);
+    if (dW && nLen > 0)
+    {
+        int i;
+        for (i = 0; i < (int)nLen - 1 && i < len; i++) dW[i] = sW[i];
+        dW[i] = 0;
+    }
+    return (DWORD)len;
+}
+static W32_BOOL WIN32_ABI w32_MoveFileExW(const W32_WCHAR* sW, const W32_WCHAR* dW, DWORD fl)
+{ (void)fl; return w32_MoveFileW(sW, dW); }
+static W32_BOOL WIN32_ABI w32_SetFileAttributesW(const W32_WCHAR* pW, DWORD a) { (void)pW;(void)a; return 1; }
+static W32_BOOL WIN32_ABI w32_GetFileTime(W32_HANDLE h, W32_FILETIME* c, W32_FILETIME* a, W32_FILETIME* w)
+{
+    (void)h;
+    if (c) { c->dwLowDateTime = 0; c->dwHighDateTime = 0x01DB0000; }
+    if (a) { a->dwLowDateTime = 0; a->dwHighDateTime = 0x01DB0000; }
+    if (w) { w->dwLowDateTime = 0; w->dwHighDateTime = 0x01DB0000; }
+    return 1;
+}
+static W32_BOOL WIN32_ABI w32_SystemTimeToFileTime(const W32_SYSTEMTIME* st, W32_FILETIME* ft)
+{ (void)st; if (ft) { ft->dwLowDateTime = 0; ft->dwHighDateTime = 0x01DB0000; } return 1; }
+static W32_BOOL WIN32_ABI w32_GetFileInformationByHandle(W32_HANDLE h, void* info)
+{
+    WIN32_PROCESS* p = Win32_GetCurrentProcess();
+    int idx = file_to_idx(h);
+    if (!p || idx < 0 || !p->files[idx].used || !info) return 0;
+    DWORD* dw = (DWORD*)info;
+    MemSet(info, 0, 52);
+    dw[0] = W32_FILE_ATTRIBUTE_NORMAL;
+    dw[8] = (DWORD)(p->files[idx].size >> 32);
+    dw[9] = (DWORD)(p->files[idx].size & 0xFFFFFFFFULL);
+    dw[10] = 1;
+    return 1;
+}
+static W32_BOOL WIN32_ABI w32_GetFileInformationByHandleEx(W32_HANDLE h, int cls, void* buf, DWORD sz)
+{ (void)h;(void)cls;(void)buf;(void)sz; return 0; }
+static W32_BOOL WIN32_ABI w32_SetFileInformationByHandle(W32_HANDLE h, int cls, void* buf, DWORD sz)
+{ (void)h;(void)cls;(void)buf;(void)sz; return 1; }
+static W32_HANDLE WIN32_ABI w32_CreateFile2(const W32_WCHAR* nameW, DWORD acc, DWORD sh, DWORD disp, void* ext)
+{ (void)ext; return w32_CreateFileW(nameW, acc, sh, NULL, disp, 0, NULL); }
+static int WIN32_ABI w32_CopyFile2(const W32_WCHAR* sW, const W32_WCHAR* dW, void* ext)
+{ (void)ext; return w32_CopyFileW(sW, dW, 0) ? 0 : -2147467259; }
+static DWORD WIN32_ABI w32_GetLogicalDriveStringsW(DWORD nLen, W32_WCHAR* bufW)
+{
+    DWORD mask = w32_GetLogicalDrives();
+    int pos = 0;
+    for (int i = 0; i < 26; i++)
+    {
+        if (mask & (1U << i))
+        {
+            if (bufW && (DWORD)(pos + 4) < nLen)
+            {
+                bufW[pos] = (W32_WCHAR)('A' + i);
+                bufW[pos + 1] = ':'; bufW[pos + 2] = '\\'; bufW[pos + 3] = 0;
+            }
+            pos += 4;
+        }
+    }
+    if (bufW && (DWORD)pos < nLen) bufW[pos] = 0;
+    return (DWORD)pos;
+}
+static W32_BOOL WIN32_ABI w32_GetDiskFreeSpaceExW(const W32_WCHAR* rootW, QWORD* avail, QWORD* tot, QWORD* freeB)
+{
+    (void)rootW;
+    if (avail) *avail = 512ULL * 1024 * 1024;
+    if (tot)   *tot   = 1024ULL * 1024 * 1024;
+    if (freeB) *freeB = 512ULL * 1024 * 1024;
+    return 1;
+}
+
+static W32_BOOL WIN32_ABI w32_IsValidCodePage(W32_UINT cp) { (void)cp; return 1; }
+static W32_UINT WIN32_ABI w32_GetACP(void) { return 65001; }
+static W32_UINT WIN32_ABI w32_GetOEMCP(void) { return 437; }
+static W32_BOOL WIN32_ABI w32_AreFileApisANSI(void) { return 1; }
+static W32_BOOL WIN32_ABI w32_GetCPInfo(W32_UINT cp, BYTE* cpInfo)
+{
+    (void)cp;
+    if (!cpInfo) return 0;
+    MemSet(cpInfo, 0, 20);
+    *(DWORD*)cpInfo = 4; // MaxCharSize
+    cpInfo[4] = '?';
+    return 1;
+}
+static int WIN32_ABI w32_CompareStringW(DWORD loc, DWORD fl, const W32_WCHAR* s1, int n1, const W32_WCHAR* s2, int n2)
+{
+    (void)loc;(void)fl;
+    if (!s1 || !s2) return 2;
+    int l1 = (n1 < 0) ? w32_lstrlenW(s1) : n1;
+    int l2 = (n2 < 0) ? w32_lstrlenW(s2) : n2;
+    int m = (l1 < l2) ? l1 : l2;
+    for (int i = 0; i < m; i++)
+    {
+        W32_WCHAR a = s1[i], b = s2[i];
+        if (fl & 1) { if (a >= 'A' && a <= 'Z') a += 32; if (b >= 'A' && b <= 'Z') b += 32; }
+        if (a < b) return 1;
+        if (a > b) return 3;
+    }
+    if (l1 < l2) return 1;
+    if (l1 > l2) return 3;
+    return 2;
+}
+static int WIN32_ABI w32_CompareStringEx(const W32_WCHAR* loc, DWORD fl, const W32_WCHAR* s1, int n1,
+                                         const W32_WCHAR* s2, int n2, void* vi, void* res, QWORD p)
+{ (void)loc;(void)vi;(void)res;(void)p; return w32_CompareStringW(0, fl, s1, n1, s2, n2); }
+static int WIN32_ABI w32_LCMapStringW(DWORD loc, DWORD fl, const W32_WCHAR* src, int cchSrc, W32_WCHAR* dst, int cchDst)
+{
+    (void)loc;
+    if (!src) return 0;
+    int len = (cchSrc < 0) ? (w32_lstrlenW(src) + 1) : cchSrc;
+    if (!dst || cchDst == 0) return len;
+    int n = (len < cchDst) ? len : cchDst;
+    for (int i = 0; i < n; i++)
+    {
+        W32_WCHAR c = src[i];
+        if ((fl & 0x100) && c >= 'A' && c <= 'Z') c += 32;
+        else if ((fl & 0x200) && c >= 'a' && c <= 'z') c -= 32;
+        dst[i] = c;
+    }
+    return n;
+}
+static int WIN32_ABI w32_LCMapStringEx(const W32_WCHAR* loc, DWORD fl, const W32_WCHAR* s, int cs,
+                                       W32_WCHAR* d, int cd, void* vi, void* res, QWORD p)
+{ (void)loc;(void)vi;(void)res;(void)p; return w32_LCMapStringW(0, fl, s, cs, d, cd); }
+static W32_BOOL WIN32_ABI w32_GetStringTypeW(DWORD infoType, const W32_WCHAR* src, int cch, WORD* charType)
+{
+    (void)infoType;
+    if (!src || !charType) return 0;
+    int len = (cch < 0) ? (w32_lstrlenW(src) + 1) : cch;
+    for (int i = 0; i < len; i++)
+    {
+        W32_WCHAR c = src[i]; WORD t = 0;
+        if (c >= 'A' && c <= 'Z') t = 0x0001 | 0x0100;
+        else if (c >= 'a' && c <= 'z') t = 0x0002 | 0x0100;
+        else if (c >= '0' && c <= '9') t = 0x0004 | 0x0080;
+        else if (c == ' ' || c == '\t' || c == '\r' || c == '\n') t = 0x0008;
+        else if (c < 0x20) t = 0x0020;
+        else t = 0x0010;
+        charType[i] = t;
+    }
+    return 1;
+}
+static int WIN32_ABI w32_GetLocaleInfoW(DWORD loc, DWORD lct, W32_WCHAR* buf, int cch)
+{ (void)loc;(void)lct; if (buf && cch > 0) buf[0] = 0; return 1; }
+static int WIN32_ABI w32_GetLocaleInfoEx(const W32_WCHAR* loc, DWORD lct, W32_WCHAR* buf, int cch)
+{ (void)loc;(void)lct; if (buf && cch > 0) buf[0] = 0; return 1; }
+static W32_BOOL WIN32_ABI w32_IsValidLocale(DWORD loc, DWORD fl) { (void)loc;(void)fl; return 1; }
+static DWORD WIN32_ABI w32_GetUserDefaultLCID(void) { return 0x0409; }
+static W32_BOOL WIN32_ABI w32_EnumSystemLocalesW(void* cb, DWORD fl) { (void)cb;(void)fl; return 1; }
+static int WIN32_ABI w32_GetDateFormatW(DWORD a, DWORD b, const void* c, const void* d, W32_WCHAR* buf, int n)
+{ (void)a;(void)b;(void)c;(void)d; if (buf && n > 0) Win32_AsciiToWide("2026-12-22", buf, n); return 11; }
+static int WIN32_ABI w32_GetTimeFormatW(DWORD a, DWORD b, const void* c, const void* d, W32_WCHAR* buf, int n)
+{ (void)a;(void)b;(void)c;(void)d; if (buf && n > 0) Win32_AsciiToWide("12:00:00", buf, n); return 9; }
+static DWORD WIN32_ABI w32_GetTimeZoneInformation(void* tzi) { if (tzi) MemSet(tzi, 0, 172); return 0; }
+static W32_WCHAR* WIN32_ABI w32_GetEnvironmentStringsW(void)
+{
+    W32_WCHAR* env = (W32_WCHAR*)AllocateMemory(64);
+    if (env) { MemSet(env, 0, 64); }
+    return env;
+}
+static W32_BOOL WIN32_ABI w32_FreeEnvironmentStringsW(W32_WCHAR* env) { if (env) FreeMemory(env); return 1; }
+static W32_BOOL WIN32_ABI w32_SetEnvironmentVariableW(const W32_WCHAR* n, const W32_WCHAR* v) { (void)n;(void)v; return 1; }
+static W32_BOOL WIN32_ABI w32_SetStdHandle(DWORD id, W32_HANDLE h) { (void)id;(void)h; return 1; }
+static W32_UINT WIN32_ABI w32_GetConsoleOutputCP(void) { return 65001; }
+static W32_BOOL WIN32_ABI w32_GetConsoleMode(W32_HANDLE h, DWORD* m) { (void)h; if (m) *m = 7; return 1; }
+static W32_BOOL WIN32_ABI w32_GetConsoleScreenBufferInfo(W32_HANDLE h, void* info)
+{
+    (void)h;
+    if (!info) return 0;
+    BYTE* b = (BYTE*)info;
+    MemSet(b, 0, 22);
+    *(WORD*)(b + 0) = 80; *(WORD*)(b + 2) = 25;
+    *(WORD*)(b + 12) = 79; *(WORD*)(b + 14) = 24;
+    *(WORD*)(b + 18) = 80; *(WORD*)(b + 20) = 25;
+    return 1;
+}
+static W32_BOOL WIN32_ABI w32_GetProcessAffinityMask(W32_HANDLE h, QWORD* lpProcMask, QWORD* lpSysMask)
+{
+    (void)h;
+    int online = GetOnlineProcessorCount();
+    if (online < 1) online = 1;
+    if (online > 63) online = 63;
+    QWORD mask = (1ULL << online) - 1ULL;
+    if (lpProcMask) *lpProcMask = mask;
+    if (lpSysMask) *lpSysMask = mask;
+    return 1;
+}
+static W32_UINT WIN32_ABI w32_GetSystemDirectoryW(W32_WCHAR* buf, W32_UINT uSize)
+{
+    const char* sysDir = "C:\\Windows\\System32";
+    int len = (int)strlen(sysDir);
+    if (buf && uSize > 0) Win32_AsciiToWide(sysDir, buf, (int)uSize);
+    return (W32_UINT)len;
+}
+static W32_BOOL WIN32_ABI w32_ReadConsoleW(W32_HANDLE h, void* buf, DWORD n, DWORD* rd, void* ov)
+{ (void)h;(void)buf;(void)n;(void)ov; if (rd) *rd = 0; return 1; }
+static W32_BOOL WIN32_ABI w32_FreeConsole(void) { return 1; }
+static W32_BOOL WIN32_ABI w32_SetConsoleTextAttribute(W32_HANDLE h, WORD a) { (void)h;(void)a; return 1; }
+static QWORD WIN32_ABI w32_HeapSize(W32_HANDLE h, DWORD f, const void* m)
+{ (void)h;(void)f; return m ? GetAllocatedBlockSize((void*)m) : 0; }
+static W32_BOOL WIN32_ABI w32_HeapQueryInformation(W32_HANDLE h, int c, void* info, QWORD len, QWORD* outLen)
+{ (void)h;(void)c;(void)info;(void)len; if (outLen) *outLen = 0; return 1; }
+static W32_BOOL WIN32_ABI w32_DuplicateHandle(W32_HANDLE sp, W32_HANDLE sh, W32_HANDLE tp, W32_HANDLE* th,
+                                              DWORD acc, W32_BOOL inh, DWORD opt)
+{ (void)sp;(void)tp;(void)acc;(void)inh;(void)opt; if (th) *th = sh; return 1; }
+static W32_BOOL WIN32_ABI w32_CreatePipe(W32_HANDLE* rd, W32_HANDLE* wr, void* sa, DWORD sz)
+{ (void)sa;(void)sz; if (rd) *rd = (W32_HANDLE)1; if (wr) *wr = (W32_HANDLE)2; return 1; }
+static W32_HANDLE WIN32_ABI w32_OpenThread(DWORD acc, W32_BOOL inh, DWORD tid)
+{
+    (void)acc;(void)inh;
+    WIN32_PROCESS* p = Win32_GetCurrentProcess();
+    if (!p) return NULL;
+    for (int i = 0; i < WIN32_MAX_THREADS; i++)
+        if (p->threads[i].used && (DWORD)(p->threads[i].qwTaskID & 0xFFFFFFFFULL) == tid)
+            return (W32_HANDLE)(H_THREAD_BASE + (QWORD)i);
+    return NULL;
+}
+static W32_BOOL WIN32_ABI w32_GetThreadContext(W32_HANDLE h, void* ctx) { (void)h; if (ctx) MemSet(ctx, 0, 1232); return 1; }
+static W32_HANDLE WIN32_ABI w32_CreateWaitableTimerExW(void* sa, const W32_WCHAR* nm, DWORD fl, DWORD acc)
+{ (void)sa;(void)nm;(void)fl;(void)acc; return w32_CreateEventA(NULL, 0, 1, NULL); }
+static W32_BOOL WIN32_ABI w32_SetWaitableTimer(W32_HANDLE h, const long long* due, long per, void* comp, void* arg, W32_BOOL res)
+{ (void)due;(void)per;(void)comp;(void)arg;(void)res; return w32_SetEvent(h); }
+static W32_BOOL WIN32_ABI w32_GetLogicalProcessorInformation(void* buf, DWORD* retLen)
+{ (void)buf; if (retLen) *retLen = 0; return 0; }
+static QWORD WIN32_ABI w32_VerSetConditionMask(QWORD mask, DWORD typeMask, BYTE cond) { (void)typeMask;(void)cond; return mask; }
+static W32_BOOL WIN32_ABI w32_VerifyVersionInfoW(void* vi, DWORD typeMask, QWORD condMask) { (void)vi;(void)typeMask;(void)condMask; return 1; }
+static void WIN32_ABI w32_OutputDebugStringW(const W32_WCHAR* sW)
+{ char tmp[256]; if (sW) { Win32_WideToAscii(sW, tmp, sizeof(tmp)); w32_OutputDebugStringA(tmp); } }
+static DWORD WIN32_ABI w32_FormatMessageA(DWORD fl, const void* src, DWORD id, DWORD lang, char* buf, DWORD sz, void* args)
+{ (void)fl;(void)src;(void)lang;(void)args; if (buf && sz > 0) SPrintf(buf, "Err %u", id); return buf ? (DWORD)strlen(buf) : 0; }
+static DWORD WIN32_ABI w32_FormatMessageW(DWORD fl, const void* src, DWORD id, DWORD lang, W32_WCHAR* buf, DWORD sz, void* args)
+{ char tmp[64]; DWORD n = w32_FormatMessageA(fl, src, id, lang, tmp, sizeof(tmp), args); if (buf && sz > 0) Win32_AsciiToWide(tmp, buf, (int)sz); return n; }
+
+// Winsock2 extras & ADVAPI32 / VERSION / dbghelp / NETAPI32 / ole32 / SHELL32
+static int WIN32_ABI w32_inet_pton(int af, const char* src, void* dst)
+{ (void)af; return parse_ipv4_dotted(src, (DWORD*)dst) ? 1 : 0; }
+static const char* WIN32_ABI w32_inet_ntop(int af, const void* src, char* dst, QWORD cnt)
+{
+    (void)af;
+    if (!src || !dst || cnt < 16) return NULL;
+    const BYTE* b = (const BYTE*)src;
+    SPrintf(dst, "%u.%u.%u.%u", (DWORD)b[0], (DWORD)b[1], (DWORD)b[2], (DWORD)b[3]);
+    return dst;
+}
+static int WIN32_ABI w32_WSAAddressToStringW(void* sa, DWORD slen, void* pi, W32_WCHAR* str, DWORD* strLen)
+{ (void)sa;(void)slen;(void)pi; if (str && strLen && *strLen > 8) { Win32_AsciiToWide("0.0.0.0", str, (int)*strLen); *strLen = 8; return 0; } return -1; }
+static int WIN32_ABI w32_WSAPoll(void* fds, W32_UINT nfds, int timeout)
+{ (void)fds;(void)nfds;(void)timeout; return 0; }
+static int WIN32_ABI w32_WSAIoctl(int s, DWORD code, void* inB, DWORD inL, void* outB, DWORD outL, DWORD* retB, void* ov, void* cr)
+{ (void)s;(void)code;(void)inB;(void)inL;(void)outB;(void)outL;(void)ov;(void)cr; if (retB) *retB = 0; return 0; }
+static int WIN32_ABI w32_WSARecvFrom(int s, void* bufs, DWORD cnt, DWORD* recvd, DWORD* fl, void* from, int* flen, void* ov, void* cr)
+{ (void)bufs;(void)cnt;(void)fl;(void)ov;(void)cr; (void)s;(void)from;(void)flen; if (recvd) *recvd = 0; return -1; }
+static int WIN32_ABI w32_WSASendTo(int s, void* bufs, DWORD cnt, DWORD* sent, DWORD fl, const void* to, int tlen, void* ov, void* cr)
+{ (void)bufs;(void)cnt;(void)fl;(void)to;(void)tlen;(void)ov;(void)cr;(void)s; if (sent) *sent = 0; return -1; }
+static int WIN32_ABI w32_WSAFDIsSet(int fd, void* set)
+{
+    if (!set) return 0;
+    DWORD* p = (DWORD*)set;
+    DWORD n = p[0];
+    if (n > 64) n = 64;
+    for (DWORD i = 0; i < n; i++) if ((int)p[1 + i] == fd) return 1;
+    return 0;
+}
+
+static DWORD gs_w32CryptoSeed = 0x9E3779B9U;
+static W32_BOOL WIN32_ABI w32_CryptAcquireContextW(void* h, const void* c, const void* p, DWORD t, DWORD fl)
+{ (void)c;(void)p;(void)t;(void)fl; if (h) *(QWORD*)h = 0xA501ULL; return 1; }
+static W32_BOOL WIN32_ABI w32_CryptGenRandom(QWORD h, DWORD len, BYTE* pb)
+{
+    (void)h;
+    if (!pb) return 0;
+    gs_w32CryptoSeed ^= (DWORD)GetTickCount();
+    for (DWORD i = 0; i < len; i++)
+    {
+        gs_w32CryptoSeed = gs_w32CryptoSeed * 1664525U + 1013904223U;
+        pb[i] = (BYTE)(gs_w32CryptoSeed >> 24);
+    }
+    return 1;
+}
+static W32_BOOL WIN32_ABI w32_CryptReleaseContext(QWORD h, DWORD fl) { (void)h;(void)fl; return 1; }
+static DWORD WIN32_ABI w32_BCryptOpenAlgorithmProvider(QWORD* phAlg, const W32_WCHAR* algId, const W32_WCHAR* impl, DWORD fl)
+{
+    (void)algId; (void)impl; (void)fl;
+    if (phAlg) *phAlg = 0xBC01ULL;
+    return 0;
+}
+static DWORD WIN32_ABI w32_BCryptCloseAlgorithmProvider(QWORD hAlg, DWORD fl)
+{
+    (void)hAlg; (void)fl;
+    return 0;
+}
+static DWORD WIN32_ABI w32_BCryptGenRandom(QWORD hAlg, BYTE* pbBuf, DWORD cbBuf, DWORD fl)
+{
+    (void)hAlg; (void)fl;
+    return w32_CryptGenRandom(0, cbBuf, pbBuf) ? 0 : 0xC0000001U;
+}
+static DWORD WIN32_ABI w32_GetSecurityInfo(W32_HANDLE h, int t, DWORD si, void* a, void* b, void* c, void* d, void* e)
+{ (void)h;(void)t;(void)si;(void)a;(void)b;(void)c;(void)d;(void)e; return 0; }
+static DWORD WIN32_ABI w32_GetFileVersionInfoSizeA(const char* f, DWORD* h) { (void)f; if (h) *h = 0; return 0; }
+static W32_BOOL WIN32_ABI w32_GetFileVersionInfoW(const W32_WCHAR* f, DWORD h, DWORD l, void* d) { (void)f;(void)h;(void)l;(void)d; return 0; }
+static W32_BOOL WIN32_ABI w32_VerQueryValueW(const void* b, const W32_WCHAR* s, void** val, W32_UINT* len)
+{ (void)b;(void)s;(void)val; if (len) *len = 0; return 0; }
+static W32_BOOL WIN32_ABI w32_SymInitialize(W32_HANDLE h, const char* sp, W32_BOOL inv) { (void)h;(void)sp;(void)inv; return 0; }
+static DWORD WIN32_ABI w32_SymSetOptions(DWORD opt) { (void)opt; return 0; }
+static W32_BOOL WIN32_ABI w32_SymFromAddr(W32_HANDLE h, QWORD addr, QWORD* disp, void* sym)
+{ (void)h;(void)addr;(void)sym; if (disp) *disp = 0; return 0; }
+static W32_BOOL WIN32_ABI w32_SymGetLineFromAddr64(W32_HANDLE h, QWORD addr, DWORD* disp, void* line)
+{ (void)h;(void)addr;(void)line; if (disp) *disp = 0; return 0; }
+static DWORD WIN32_ABI w32_NetShareEnum(void* a, DWORD b, void** c, DWORD d, DWORD* e, DWORD* f, DWORD* g)
+{ (void)a;(void)b;(void)d;(void)g; if (c) *c = NULL; if (e) *e = 0; if (f) *f = 0; return 5; }
+static DWORD WIN32_ABI w32_NetApiBufferFree(void* b) { (void)b; return 0; }
+static int WIN32_ABI w32_CoInitializeEx(void* res, DWORD fl) { (void)res;(void)fl; return 0; }
+static void WIN32_ABI w32_CoUninitialize(void) {}
+static void WIN32_ABI w32_CoTaskMemFree(void* p) { if (p) FreeMemory(p); }
+static int WIN32_ABI w32_SHGetKnownFolderItem(const void* rfid, DWORD fl, W32_HANDLE tok, const void* riid, void** ppv)
+{ (void)rfid;(void)fl;(void)tok;(void)riid; if (ppv) *ppv = NULL; return -2147467259; }
+static W32_HINSTANCE WIN32_ABI w32_ShellExecuteW(W32_HWND hw, const W32_WCHAR* op, const W32_WCHAR* f,
+                                                 const W32_WCHAR* p, const W32_WCHAR* d, int show)
+{ (void)hw;(void)op;(void)f;(void)p;(void)d;(void)show; return (W32_HINSTANCE)32; }
+
 // ============================================================================
 // Master Import Resolution Table
 // ============================================================================
@@ -3401,6 +4412,7 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "WriteFile",                 (void*)w32_WriteFile },
     { "CloseHandle",               (void*)w32_CloseHandle },
     { "SetFilePointer",            (void*)w32_SetFilePointer },
+    { "SetFilePointerEx",          (void*)w32_SetFilePointerEx },
     { "GetFileSize",               (void*)w32_GetFileSize },
     { "GetFileAttributesA",        (void*)w32_GetFileAttributesA },
     { "GetFileAttributesW",        (void*)w32_GetFileAttributesW },
@@ -3663,12 +4675,195 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "shutdown",                  (void*)w32_shutdown },
     { "getpeername",               (void*)w32_getpeername },
     { "getsockname",               (void*)w32_getsockname },
+    { "InitializeSListHead",       (void*)w32_InitializeSListHead },
+    { "EncodePointer",             (void*)w32_EncodePointer },
+    { "DecodePointer",             (void*)w32_DecodePointer },
+    { "FlsAlloc",                  (void*)w32_FlsAlloc },
+    { "FlsGetValue",               (void*)w32_FlsGetValue },
+    { "FlsSetValue",               (void*)w32_FlsSetValue },
+    { "FlsFree",                   (void*)w32_FlsFree },
+    { "InitializeSRWLock",         (void*)w32_InitializeSRWLock },
+    { "AcquireSRWLockExclusive",   (void*)w32_AcquireSRWLockExclusive },
+    { "TryAcquireSRWLockExclusive",(void*)w32_TryAcquireSRWLockExclusive },
+    { "ReleaseSRWLockExclusive",   (void*)w32_ReleaseSRWLockExclusive },
+    { "AcquireSRWLockShared",      (void*)w32_AcquireSRWLockShared },
+    { "ReleaseSRWLockShared",      (void*)w32_ReleaseSRWLockShared },
+    { "InitializeConditionVariable",(void*)w32_InitializeConditionVariable },
+    { "WakeConditionVariable",     (void*)w32_WakeConditionVariable },
+    { "WakeAllConditionVariable",  (void*)w32_WakeAllConditionVariable },
+    { "SleepConditionVariableSRW", (void*)w32_SleepConditionVariableSRW },
+    { "InitOnceBeginInitialize",   (void*)w32_InitOnceBeginInitialize },
+    { "InitOnceComplete",          (void*)w32_InitOnceComplete },
+    { "IsProcessorFeaturePresent", (void*)w32_IsProcessorFeaturePresent },
+    { "GetStartupInfoW",           (void*)w32_GetStartupInfoW },
+    { "GetCurrentProcess",         (void*)w32_GetCurrentProcess },
+    { "GetCurrentThread",          (void*)w32_GetCurrentThread },
+    { "TerminateProcess",          (void*)w32_TerminateProcess },
+    { "GetExitCodeProcess",        (void*)w32_GetExitCodeProcess },
+    { "CreateProcessW",            (void*)w32_CreateProcessW },
+    { "GetModuleHandleExW",        (void*)w32_GetModuleHandleExW },
+    { "GetModuleFileNameW",        (void*)w32_GetModuleFileNameW },
+    { "LoadLibraryExA",            (void*)w32_LoadLibraryExA },
+    { "LoadLibraryExW",            (void*)w32_LoadLibraryExW },
+    { "FreeLibraryAndExitThread",  (void*)w32_FreeLibraryAndExitThread },
+    { "SwitchToThread",            (void*)w32_SwitchToThread },
+    { "WaitForSingleObjectEx",     (void*)w32_WaitForSingleObjectEx },
+    { "VirtualQuery",              (void*)w32_VirtualQuery },
+    { "MapViewOfFileEx",           (void*)w32_MapViewOfFileEx },
+    { "SetUnhandledExceptionFilter", (void*)w32_SetUnhandledExceptionFilter },
+    { "UnhandledExceptionFilter",  (void*)w32_UnhandledExceptionFilter },
+    { "RaiseException",            (void*)w32_RaiseException },
+    { "DebugBreak",                (void*)w32_DebugBreak },
+    { "SetErrorMode",              (void*)w32_SetErrorMode },
+    { "AddVectoredExceptionHandler", (void*)w32_AddVectoredExceptionHandler },
+    { "RemoveVectoredExceptionHandler", (void*)w32_RemoveVectoredExceptionHandler },
+    { "RtlAddFunctionTable",       (void*)w32_RtlAddFunctionTable },
+    { "RtlDeleteFunctionTable",    (void*)w32_RtlDeleteFunctionTable },
+    { "RtlCaptureContext",         (void*)w32_RtlCaptureContext },
+    { "RtlPcToFileHeader",         (void*)w32_RtlPcToFileHeader },
+    { "RtlLookupFunctionEntry",    (void*)w32_RtlLookupFunctionEntry },
+    { "RtlVirtualUnwind",          (void*)w32_RtlVirtualUnwind },
+    { "RtlUnwind",                 (void*)w32_RtlUnwind },
+    { "RtlUnwindEx",               (void*)w32_RtlUnwindEx },
+    { "RtlCaptureStackBackTrace",  (void*)w32_RtlCaptureStackBackTrace },
+    { "GetFileType",               (void*)w32_GetFileType },
+    { "GetFileAttributesExW",      (void*)w32_GetFileAttributesExW },
+    { "FindFirstFileExW",          (void*)w32_FindFirstFileExW },
+    { "GetTempPathW",              (void*)w32_GetTempPathW },
+    { "GetFullPathNameW",          (void*)w32_GetFullPathNameW },
+    { "GetLongPathNameW",          (void*)w32_GetLongPathNameW },
+    { "MoveFileExW",               (void*)w32_MoveFileExW },
+    { "SetFileAttributesW",        (void*)w32_SetFileAttributesW },
+    { "GetFileTime",               (void*)w32_GetFileTime },
+    { "SystemTimeToFileTime",      (void*)w32_SystemTimeToFileTime },
+    { "GetFileInformationByHandle",(void*)w32_GetFileInformationByHandle },
+    { "GetFileInformationByHandleEx", (void*)w32_GetFileInformationByHandleEx },
+    { "SetFileInformationByHandle",(void*)w32_SetFileInformationByHandle },
+    { "CreateFile2",               (void*)w32_CreateFile2 },
+    { "CopyFile2",                 (void*)w32_CopyFile2 },
+    { "GetLogicalDriveStringsW",   (void*)w32_GetLogicalDriveStringsW },
+    { "GetDiskFreeSpaceExW",       (void*)w32_GetDiskFreeSpaceExW },
+    { "IsValidCodePage",           (void*)w32_IsValidCodePage },
+    { "GetACP",                    (void*)w32_GetACP },
+    { "GetOEMCP",                  (void*)w32_GetOEMCP },
+    { "AreFileApisANSI",           (void*)w32_AreFileApisANSI },
+    { "GetCPInfo",                 (void*)w32_GetCPInfo },
+    { "CompareStringW",            (void*)w32_CompareStringW },
+    { "CompareStringEx",           (void*)w32_CompareStringEx },
+    { "LCMapStringW",              (void*)w32_LCMapStringW },
+    { "LCMapStringEx",             (void*)w32_LCMapStringEx },
+    { "GetStringTypeW",            (void*)w32_GetStringTypeW },
+    { "GetLocaleInfoW",            (void*)w32_GetLocaleInfoW },
+    { "GetLocaleInfoEx",           (void*)w32_GetLocaleInfoEx },
+    { "IsValidLocale",             (void*)w32_IsValidLocale },
+    { "GetUserDefaultLCID",        (void*)w32_GetUserDefaultLCID },
+    { "EnumSystemLocalesW",        (void*)w32_EnumSystemLocalesW },
+    { "GetDateFormatW",            (void*)w32_GetDateFormatW },
+    { "GetTimeFormatW",            (void*)w32_GetTimeFormatW },
+    { "GetTimeZoneInformation",    (void*)w32_GetTimeZoneInformation },
+    { "GetEnvironmentStringsW",    (void*)w32_GetEnvironmentStringsW },
+    { "FreeEnvironmentStringsW",   (void*)w32_FreeEnvironmentStringsW },
+    { "SetEnvironmentVariableW",   (void*)w32_SetEnvironmentVariableW },
+    { "SetStdHandle",              (void*)w32_SetStdHandle },
+    { "GetConsoleOutputCP",        (void*)w32_GetConsoleOutputCP },
+    { "GetConsoleMode",            (void*)w32_GetConsoleMode },
+    { "GetConsoleScreenBufferInfo",(void*)w32_GetConsoleScreenBufferInfo },
+    { "GetProcessAffinityMask",    (void*)w32_GetProcessAffinityMask },
+    { "GetSystemDirectoryW",       (void*)w32_GetSystemDirectoryW },
+    { "ReadConsoleW",              (void*)w32_ReadConsoleW },
+    { "FreeConsole",               (void*)w32_FreeConsole },
+    { "SetConsoleTextAttribute",   (void*)w32_SetConsoleTextAttribute },
+    { "HeapSize",                  (void*)w32_HeapSize },
+    { "HeapQueryInformation",      (void*)w32_HeapQueryInformation },
+    { "DuplicateHandle",           (void*)w32_DuplicateHandle },
+    { "CreatePipe",                (void*)w32_CreatePipe },
+    { "OpenThread",                (void*)w32_OpenThread },
+    { "GetThreadContext",          (void*)w32_GetThreadContext },
+    { "CreateWaitableTimerExW",    (void*)w32_CreateWaitableTimerExW },
+    { "SetWaitableTimer",          (void*)w32_SetWaitableTimer },
+    { "GetLogicalProcessorInformation", (void*)w32_GetLogicalProcessorInformation },
+    { "VerSetConditionMask",       (void*)w32_VerSetConditionMask },
+    { "VerifyVersionInfoW",        (void*)w32_VerifyVersionInfoW },
+    { "OutputDebugStringW",        (void*)w32_OutputDebugStringW },
+    { "FormatMessageA",            (void*)w32_FormatMessageA },
+    { "FormatMessageW",            (void*)w32_FormatMessageW },
+    { "inet_pton",                 (void*)w32_inet_pton },
+    { "inet_ntop",                 (void*)w32_inet_ntop },
+    { "WSAAddressToStringW",       (void*)w32_WSAAddressToStringW },
+    { "WSAPoll",                   (void*)w32_WSAPoll },
+    { "WSAIoctl",                  (void*)w32_WSAIoctl },
+    { "WSARecvFrom",               (void*)w32_WSARecvFrom },
+    { "WSASendTo",                 (void*)w32_WSASendTo },
+    { "__WSAFDIsSet",              (void*)w32_WSAFDIsSet },
+    { "CryptAcquireContextW",      (void*)w32_CryptAcquireContextW },
+    { "CryptGenRandom",            (void*)w32_CryptGenRandom },
+    { "CryptReleaseContext",       (void*)w32_CryptReleaseContext },
+    { "BCryptOpenAlgorithmProvider",(void*)w32_BCryptOpenAlgorithmProvider },
+    { "BCryptCloseAlgorithmProvider",(void*)w32_BCryptCloseAlgorithmProvider },
+    { "BCryptGenRandom",           (void*)w32_BCryptGenRandom },
+    { "GetSecurityInfo",           (void*)w32_GetSecurityInfo },
+    { "GetFileVersionInfoSizeA",   (void*)w32_GetFileVersionInfoSizeA },
+    { "GetFileVersionInfoW",       (void*)w32_GetFileVersionInfoW },
+    { "VerQueryValueW",            (void*)w32_VerQueryValueW },
+    { "SymInitialize",             (void*)w32_SymInitialize },
+    { "SymSetOptions",             (void*)w32_SymSetOptions },
+    { "SymFromAddr",               (void*)w32_SymFromAddr },
+    { "SymGetLineFromAddr64",      (void*)w32_SymGetLineFromAddr64 },
+    { "NetShareEnum",              (void*)w32_NetShareEnum },
+    { "NetApiBufferFree",          (void*)w32_NetApiBufferFree },
+    { "CoInitializeEx",            (void*)w32_CoInitializeEx },
+    { "CoUninitialize",            (void*)w32_CoUninitialize },
+    { "CoTaskMemFree",             (void*)w32_CoTaskMemFree },
+    { "SHGetKnownFolderItem",      (void*)w32_SHGetKnownFolderItem },
+    { "ShellExecuteW",             (void*)w32_ShellExecuteW },
     { NULL, NULL }
 };
 
 BOOL Win32_IsMissingImport(const void* fn)
 {
     return !fn || fn == (void*)w32_StubUnimplemented;
+}
+
+void* Win32_ResolveImportEx(const char* szDllName, const char* szFuncName, DWORD ordinal)
+{
+    if (!szFuncName && szDllName && k_stricmp(szDllName, "ws2_32.dll") == 0)
+    {
+        switch (ordinal)
+        {
+            case 1:   return (void*)w32_accept;
+            case 2:   return (void*)w32_bind;
+            case 3:   return (void*)w32_closesocket;
+            case 4:   return (void*)w32_connect;
+            case 5:   return (void*)w32_getpeername;
+            case 6:   return (void*)w32_getsockname;
+            case 7:   return (void*)w32_getsockopt;
+            case 8:   return (void*)w32_htonl;
+            case 9:   return (void*)w32_htons;
+            case 10:  return (void*)w32_ioctlsocket;
+            case 11:  return (void*)w32_inet_addr;
+            case 12:  return (void*)w32_inet_ntoa;
+            case 13:  return (void*)w32_listen;
+            case 14:  return (void*)w32_ntohl;
+            case 15:  return (void*)w32_ntohs;
+            case 16:  return (void*)w32_recv;
+            case 17:  return (void*)w32_recvfrom;
+            case 18:  return (void*)w32_select;
+            case 19:  return (void*)w32_send;
+            case 20:  return (void*)w32_sendto;
+            case 21:  return (void*)w32_setsockopt;
+            case 22:  return (void*)w32_shutdown;
+            case 23:  return (void*)w32_socket;
+            case 52:  return (void*)w32_gethostbyname;
+            case 57:  return (void*)w32_gethostname;
+            case 111: return (void*)w32_WSAGetLastError;
+            case 112: return (void*)w32_WSASetLastError;
+            case 115: return (void*)w32_WSAStartup;
+            case 116: return (void*)w32_WSACleanup;
+            case 151: return (void*)w32_WSAFDIsSet;
+            default:  return (void*)w32_StubUnimplemented;
+        }
+    }
+    return Win32_ResolveImport(szDllName, szFuncName);
 }
 
 void* Win32_ResolveImport(const char* szDllName, const char* szFuncName)

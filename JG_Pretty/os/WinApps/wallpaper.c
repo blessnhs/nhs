@@ -261,8 +261,18 @@ static void save_desktop_config(void)
     for (int d = 25; d >= 2; d--)
     {
         if (!(drives & (1U << d))) continue;
-        char path[48];
-        snprintf(path, sizeof(path), "%c:/WinApps/desktop_cfg.ini", 'A' + d);
+        char probe[64], path[80];
+        snprintf(probe, sizeof(probe), "%c:/WinApps/wallpaper/wallpaper.exe", 'A' + d);
+        HANDLE hp = CreateFileA(probe, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
+        if (hp != INVALID_HANDLE_VALUE)
+        {
+            CloseHandle(hp);
+            snprintf(path, sizeof(path), "%c:/WinApps/wallpaper/desktop_cfg.ini", 'A' + d);
+        }
+        else
+        {
+            snprintf(path, sizeof(path), "%c:/WinApps/desktop_cfg.ini", 'A' + d);
+        }
         HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
         if (h != INVALID_HANDLE_VALUE)
         {

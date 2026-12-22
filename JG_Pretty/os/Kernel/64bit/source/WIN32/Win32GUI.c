@@ -13,6 +13,7 @@
 #include "../AUDIO/ac97.h"
 #include "../USB/usb_audio.h"
 #include "../Synchronization.h"
+#include "../../../../WinApps/utf8_euckr.h"
 
 #define H_HWND_BASE     0x2000ULL
 #define H_HDC_BASE      0x3000ULL
@@ -242,42 +243,66 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
         WIN32_BITMAP* bm = &pProc->bitmaps[dc->bitmapIdx];
         if (!bm->used || !bm->pixels) return;
         int bw = bm->w, bh = bm->h;
+        int penX = x;
         for (int i = 0; i < c; i++)
         {
             unsigned char ch = (unsigned char)str[i];
-            int cx = x + i * FONT_ENGLISHWIDTH;
+            int cx = penX;
             if (cx >= bw) break;
-            if (cx + FONT_ENGLISHWIDTH <= 0) continue;
 
             if (ch >= 0x20 && ch <= 0x7E)
             {
-                const unsigned char* glyph = &g_vucEnglishFontAA[(int)(ch - 0x20) * 128];
-                for (int row = 0; row < FONT_ENGLISHHEIGHT; row++)
+                if (cx + FONT_ENGLISHWIDTH > 0)
                 {
-                    int py = y + row;
-                    if (py < 0 || py >= bh) continue;
-                    COLOR* dstRow = &bm->pixels[py * bw];
-                    const unsigned char* gRow = glyph + row * FONT_ENGLISHWIDTH;
-                    for (int col = 0; col < FONT_ENGLISHWIDTH; col++)
+                    const unsigned char* glyph = &g_vucEnglishFontAA[(int)(ch - 0x20) * 128];
+                    for (int row = 0; row < FONT_ENGLISHHEIGHT; row++)
                     {
-                        int px = cx + col;
-                        if (px < 0 || px >= bw) continue;
-                        BYTE a = gRow[col];
-                        if (a == 255) dstRow[px] = fg;
-                        else if (a > 0) dstRow[px] = w32_blend_aa(transp ? dstRow[px] : bg, fg, a);
-                        else if (!transp) dstRow[px] = bg;
+                        int py = y + row;
+                        if (py < 0 || py >= bh) continue;
+                        COLOR* dstRow = &bm->pixels[py * bw];
+                        const unsigned char* gRow = glyph + row * FONT_ENGLISHWIDTH;
+                        for (int col = 0; col < FONT_ENGLISHWIDTH; col++)
+                        {
+                            int px = cx + col;
+                            if (px < 0 || px >= bw) continue;
+                            BYTE a = gRow[col];
+                            if (a == 255) dstRow[px] = fg;
+                            else if (a > 0) dstRow[px] = w32_blend_aa(transp ? dstRow[px] : bg, fg, a);
+                            else if (!transp) dstRow[px] = bg;
+                        }
                     }
                 }
+                penX += FONT_ENGLISHWIDTH;
+                continue;
+            }
+
+            WORD wHangul = 0;
+            int advanceBytes = 0;
+            if ((ch & 0xF0u) == 0xE0u && i + 2 < c &&
+                ((BYTE)str[i + 1] & 0xC0u) == 0x80u &&
+                ((BYTE)str[i + 2] & 0xC0u) == 0x80u)
+            {
+                DWORD cpVal = ((DWORD)(ch & 0x0Fu) << 12) |
+                              ((DWORD)((BYTE)str[i + 1] & 0x3Fu) << 6) |
+                              (DWORD)((BYTE)str[i + 2] & 0x3Fu);
+                wHangul = jg_ucs_to_euckr(cpVal);
+                advanceBytes = 2;
             }
             else if (ch >= 0x80 && i + 1 < c)
             {
-                WORD wHangul = ((WORD)ch << 8) | (BYTE)str[i + 1];
-                int hIdx = -1;
-                if (wHangul >= 0xB0A1 && wHangul <= 0xC8FE)
-                    hIdx = (int)((((wHangul - 0xB0A1) >> 8) & 0xFF) * 94 + ((wHangul - 0xB0A1) & 0xFF) + 51);
-                else if (wHangul >= 0xA4A1 && wHangul <= 0xA4D3)
-                    hIdx = (int)(wHangul - 0xA4A1);
-                if (hIdx >= 0 && hIdx < 2401)
+                wHangul = ((WORD)ch << 8) | (BYTE)str[i + 1];
+                advanceBytes = 1;
+            }
+
+            int hIdx = -1;
+            if (wHangul >= 0xB0A1 && wHangul <= 0xC8FE)
+                hIdx = (int)((((wHangul - 0xB0A1) >> 8) & 0xFF) * 94 + ((wHangul - 0xB0A1) & 0xFF) + 51);
+            else if (wHangul >= 0xA4A1 && wHangul <= 0xA4D3)
+                hIdx = (int)(wHangul - 0xA4A1);
+
+            if (hIdx >= 0 && hIdx < 2401)
+            {
+                if (cx + FONT_HANGULWIDTH > 0)
                 {
                     const unsigned short* hg = &g_vusHangulFont[hIdx * FONT_HANGULHEIGHT];
                     for (int row = 0; row < FONT_HANGULHEIGHT; row++)
@@ -294,28 +319,18 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
                             else if (!transp) dstRow[px] = bg;
                         }
                     }
-                    i++;
-                    continue;
                 }
-                int baseIdx = (int)ch * FONT_ENGLISHHEIGHT;
-                for (int row = 0; row < FONT_ENGLISHHEIGHT; row++)
-                {
-                    int py = y + row;
-                    if (py < 0 || py >= bh) continue;
-                    COLOR* dstRow = &bm->pixels[py * bw];
-                    unsigned char bits = g_vucEnglishFont[baseIdx + row];
-                    for (int col = 0; col < FONT_ENGLISHWIDTH; col++)
-                    {
-                        int px = cx + col;
-                        if (px < 0 || px >= bw) continue;
-                        if (bits & (0x80 >> col)) dstRow[px] = fg;
-                        else if (!transp) dstRow[px] = bg;
-                    }
-                }
+                i += advanceBytes;
+                penX += FONT_HANGULWIDTH;
+                continue;
             }
-            else
+
+            if ((ch & 0xF0u) == 0xE0u && i + 2 < c) i += 2;
+            else if ((ch & 0xE0u) == 0xC0u && i + 1 < c) i += 1;
+
+            if (cx + FONT_ENGLISHWIDTH > 0)
             {
-                int baseIdx = (int)ch * FONT_ENGLISHHEIGHT;
+                int baseIdx = (int)'?' * FONT_ENGLISHHEIGHT;
                 for (int row = 0; row < FONT_ENGLISHHEIGHT; row++)
                 {
                     int py = y + row;
@@ -331,6 +346,7 @@ static void dc_draw_text(WIN32_PROCESS* pProc, WIN32_DC* dc, int x, int y, const
                     }
                 }
             }
+            penX += FONT_ENGLISHWIDTH;
         }
         return;
     }
@@ -896,14 +912,57 @@ static W32_BOOL WIN32_ABI w32_TextOutA(W32_HDC hdc, int x, int y, const char* lp
     return 1;
 }
 
+static int dc_measure_text_width(const char* str, int len)
+{
+    if (!str || len <= 0) return 0;
+    int px = 0;
+    for (int i = 0; i < len && str[i]; i++)
+    {
+        unsigned char ch = (unsigned char)str[i];
+        if (ch < 0x80u)
+        {
+            px += FONT_ENGLISHWIDTH;
+        }
+        else if ((ch & 0xF0u) == 0xE0u && i + 2 < len &&
+                 ((BYTE)str[i + 1] & 0xC0u) == 0x80u &&
+                 ((BYTE)str[i + 2] & 0xC0u) == 0x80u)
+        {
+            DWORD cpVal = ((DWORD)(ch & 0x0Fu) << 12) |
+                          ((DWORD)((BYTE)str[i + 1] & 0x3Fu) << 6) |
+                          (DWORD)((BYTE)str[i + 2] & 0x3Fu);
+            px += jg_ucs_to_euckr(cpVal) ? FONT_HANGULWIDTH : FONT_ENGLISHWIDTH;
+            i += 2;
+        }
+        else if ((ch & 0xE0u) == 0xC0u && i + 1 < len)
+        {
+            px += FONT_ENGLISHWIDTH;
+            i += 1;
+        }
+        else if (ch >= 0xA4 && ch <= 0xC8 && i + 1 < len)
+        {
+            px += FONT_HANGULWIDTH;
+            i += 1;
+        }
+        else
+        {
+            px += FONT_ENGLISHWIDTH;
+        }
+    }
+    return px;
+}
+
 static W32_BOOL WIN32_ABI w32_TextOutW(W32_HDC hdc, int x, int y, const W32_WCHAR* lpStr, int c)
 {
-    char buf[256];
-    int n = (c < 255) ? c : 255;
-    int i;
-    for (i = 0; i < n; i++) buf[i] = (char)(lpStr[i] & 0x7F);
-    buf[n] = '\0';
-    return w32_TextOutA(hdc, x, y, buf, n);
+    if (!lpStr) return 0;
+    W32_WCHAR tmpW[512];
+    int len = 0;
+    if (c < 0) { while (lpStr[len]) len++; } else len = c;
+    int n = (len < 511) ? len : 511;
+    for (int i = 0; i < n; i++) tmpW[i] = lpStr[i];
+    tmpW[n] = 0;
+    char buf[1024];
+    Win32_WideToAscii(tmpW, buf, sizeof(buf));
+    return w32_TextOutA(hdc, x, y, buf, (int)strlen(buf));
 }
 
 static W32_BOOL WIN32_ABI w32_GetTextExtentPoint32A(W32_HDC hdc, const char* lpStr, int c, W32_SIZE* psizl)
@@ -911,7 +970,7 @@ static W32_BOOL WIN32_ABI w32_GetTextExtentPoint32A(W32_HDC hdc, const char* lpS
     (void)hdc;
     if (!psizl) return 0;
     int len = (c >= 0) ? c : (lpStr ? (int)strlen(lpStr) : 0);
-    psizl->cx = len * FONT_ENGLISHWIDTH;
+    psizl->cx = dc_measure_text_width(lpStr, len);
     psizl->cy = FONT_ENGLISHHEIGHT;
     return 1;
 }
@@ -1614,7 +1673,7 @@ static int WIN32_ABI w32_DrawTextA(W32_HDC hdc, const char* lpStr, int cch,
 {
     if (!lpStr || !lprc) return 0;
     int len = (cch < 0) ? (int)strlen(lpStr) : cch;
-    int textW = len * FONT_ENGLISHWIDTH;
+    int textW = dc_measure_text_width(lpStr, len);
     int x = lprc->left, y = lprc->top;
     if (format & W32_DT_CENTER) x = lprc->left + ((lprc->right - lprc->left) - textW) / 2;
     else if (format & W32_DT_RIGHT) x = lprc->right - textW;
@@ -1626,9 +1685,16 @@ static int WIN32_ABI w32_DrawTextA(W32_HDC hdc, const char* lpStr, int cch,
 static int WIN32_ABI w32_DrawTextW(W32_HDC hdc, const W32_WCHAR* lpStr, int cch,
                                    W32_RECT* lprc, W32_UINT format)
 {
-    char buf[256];
-    Win32_WideToAscii(lpStr, buf, sizeof(buf));
-    return w32_DrawTextA(hdc, buf, (cch < 0) ? -1 : cch, lprc, format);
+    if (!lpStr || !lprc) return 0;
+    W32_WCHAR tmpW[512];
+    int len = 0;
+    if (cch < 0) { while (lpStr[len]) len++; } else len = cch;
+    int n = (len < 511) ? len : 511;
+    for (int i = 0; i < n; i++) tmpW[i] = lpStr[i];
+    tmpW[n] = 0;
+    char buf[1024];
+    Win32_WideToAscii(tmpW, buf, sizeof(buf));
+    return w32_DrawTextA(hdc, buf, -1, lprc, format);
 }
 
 static void WIN32_ABI w32_PostQuitMessage(int nExitCode)
@@ -3223,6 +3289,47 @@ static W32_BOOL WIN32_ABI w32_SystemParametersInfoA(W32_UINT uiAction, W32_UINT 
     return 1;
 }
 
+static W32_BOOL WIN32_ABI w32_UnregisterClassA(const char* cls, W32_HINSTANCE inst)
+{ (void)cls; (void)inst; return 1; }
+static W32_BOOL WIN32_ABI w32_UnregisterClassW(const W32_WCHAR* clsW, W32_HINSTANCE inst)
+{ (void)clsW; (void)inst; return 1; }
+static int WIN32_ABI w32_DrawTextExW(W32_HDC hdc, W32_WCHAR* txtW, int cch, W32_RECT* rc, W32_UINT fmt, void* dtp)
+{ (void)dtp; return w32_DrawTextW(hdc, txtW, cch, rc, fmt); }
+static W32_HANDLE WIN32_ABI w32_MonitorFromWindow(W32_HWND hwnd, DWORD flags)
+{ (void)hwnd; (void)flags; return (W32_HANDLE)0x1001ULL; }
+static int WIN32_ABI w32_AddFontResourceExW(const W32_WCHAR* p, DWORD fl, void* res)
+{ (void)p; (void)fl; (void)res; return 1; }
+static W32_BOOL WIN32_ABI w32_RemoveFontResourceExW(const W32_WCHAR* p, DWORD fl, void* res)
+{ (void)p; (void)fl; (void)res; return 1; }
+static int WIN32_ABI w32_SetMapMode(W32_HDC hdc, int mode)
+{ (void)hdc; (void)mode; return 1; }
+static W32_UINT WIN32_ABI w32_SetTextAlign(W32_HDC hdc, W32_UINT align)
+{ (void)hdc; (void)align; return 0; }
+static W32_BOOL WIN32_ABI w32_GetTextExtentPoint32W(W32_HDC hdc, const W32_WCHAR* sW, int len, W32_SIZE* lpSz)
+{
+    (void)hdc;
+    if (!lpSz) return 0;
+    int cnt = 0;
+    if (sW)
+    {
+        if (len < 0) { while (sW[cnt]) cnt++; }
+        else cnt = len;
+    }
+    lpSz->cx = cnt * FONT_ENGLISHWIDTH;
+    lpSz->cy = FONT_ENGLISHHEIGHT;
+    return 1;
+}
+static W32_HGDIOBJ WIN32_ABI w32_GetCurrentObject(W32_HDC hdc, W32_UINT objType)
+{
+    (void)hdc;
+    if (objType == 1) return (W32_HGDIOBJ)(H_STOCK_BASE + W32_BLACK_PEN);
+    if (objType == 2) return (W32_HGDIOBJ)(H_STOCK_BASE + W32_WHITE_BRUSH);
+    return (W32_HGDIOBJ)(H_STOCK_BASE + 17);
+}
+static W32_BOOL WIN32_ABI w32_SwapBuffers(W32_HDC hdc) { (void)hdc; return 1; }
+static int WIN32_ABI w32_ChoosePixelFormat(W32_HDC hdc, const void* ppfd) { (void)hdc; (void)ppfd; return 1; }
+static W32_BOOL WIN32_ABI w32_SetPixelFormat(W32_HDC hdc, int fmt, const void* ppfd) { (void)hdc; (void)fmt; (void)ppfd; return 1; }
+
 // ============================================================================
 // GUI / GDI / ComDlg32 Export Lookup Table
 // ============================================================================
@@ -3234,6 +3341,8 @@ static const WIN32_GUI_EXPORT gs_vGuiExports[] = {
     { "RegisterClassW",         (void*)w32_RegisterClassW },
     { "RegisterClassExA",       (void*)w32_RegisterClassExA },
     { "RegisterClassExW",       (void*)w32_RegisterClassExW },
+    { "UnregisterClassA",       (void*)w32_UnregisterClassA },
+    { "UnregisterClassW",       (void*)w32_UnregisterClassW },
     { "CreateWindowExA",        (void*)w32_CreateWindowExA },
     { "CreateWindowExW",        (void*)w32_CreateWindowExW },
     { "ShowWindow",             (void*)w32_ShowWindow },
@@ -3266,6 +3375,8 @@ static const WIN32_GUI_EXPORT gs_vGuiExports[] = {
     { "FillRect",               (void*)w32_FillRect },
     { "DrawTextA",              (void*)w32_DrawTextA },
     { "DrawTextW",              (void*)w32_DrawTextW },
+    { "DrawTextExW",            (void*)w32_DrawTextExW },
+    { "MonitorFromWindow",      (void*)w32_MonitorFromWindow },
     { "GetMessageA",            (void*)w32_GetMessageA },
     { "GetMessageW",            (void*)w32_GetMessageA },
     { "PeekMessageA",           (void*)w32_PeekMessageA },
@@ -3384,6 +3495,15 @@ static const WIN32_GUI_EXPORT gs_vGuiExports[] = {
     { "TextOutA",               (void*)w32_TextOutA },
     { "TextOutW",               (void*)w32_TextOutW },
     { "GetTextExtentPoint32A",  (void*)w32_GetTextExtentPoint32A },
+    { "GetTextExtentPoint32W",  (void*)w32_GetTextExtentPoint32W },
+    { "AddFontResourceExW",     (void*)w32_AddFontResourceExW },
+    { "RemoveFontResourceExW",  (void*)w32_RemoveFontResourceExW },
+    { "SetMapMode",             (void*)w32_SetMapMode },
+    { "SetTextAlign",           (void*)w32_SetTextAlign },
+    { "GetCurrentObject",       (void*)w32_GetCurrentObject },
+    { "SwapBuffers",            (void*)w32_SwapBuffers },
+    { "ChoosePixelFormat",      (void*)w32_ChoosePixelFormat },
+    { "SetPixelFormat",         (void*)w32_SetPixelFormat },
     { "Rectangle",              (void*)w32_Rectangle },
     { "RoundRect",              (void*)w32_RoundRect },
     { "Ellipse",                (void*)w32_Ellipse },

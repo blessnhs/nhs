@@ -12,13 +12,13 @@
 #define WIN32_MAX_GDIOBJS      96
 #define WIN32_MAX_BITMAPS      24
 #define WIN32_MAX_DCS          24
-#define WIN32_MAX_FILES        24
-#define WIN32_MAX_FINDS        8
-#define WIN32_MAX_TIMERS       12
-#define WIN32_MAX_TLS          32
-#define WIN32_MAX_DLLS         8
-#define WIN32_MAX_THREADS      16
-#define WIN32_MAX_SYNCOBJS     32
+#define WIN32_MAX_FILES        64
+#define WIN32_MAX_FINDS        16
+#define WIN32_MAX_TIMERS       16
+#define WIN32_MAX_TLS          128
+#define WIN32_MAX_DLLS         16
+#define WIN32_MAX_THREADS      64
+#define WIN32_MAX_SYNCOBJS     128
 #define WIN32_MAX_MAPPINGS     16
 #define WIN32_MAX_LB_ITEMS     32
 #define WIN32_EDIT_MAX_BYTES   8192
@@ -101,7 +101,7 @@ typedef struct {
 
 typedef struct {
     BOOL        used;
-    char        path[256];
+    char        path[512];
     BYTE*       data;
     QWORD       size;
     QWORD       capacity;
@@ -109,11 +109,15 @@ typedef struct {
     BOOL        writable;
     BOOL        dirty;
     BOOL        eof;
+    BOOL        streaming;
+    BYTE*       cacheBuf;
+    QWORD       cacheOff;
+    DWORD       cacheLen;
 } WIN32_FILE;
 
 typedef struct {
     BOOL         used;
-    char         pattern[64];
+    char         pattern[128];
     VFS_DIRENTRY entries[VFS_MAX_DIR_ENTRIES];
     int          count;
     int          index;
@@ -143,6 +147,7 @@ typedef struct {
     void*          param;
     DWORD          exitCode;
     void*          ownerProc;
+    void*          tebBlock;
 } WIN32_THREAD_ENTRY;
 
 typedef struct {
@@ -168,9 +173,9 @@ typedef struct {
     QWORD       qwTaskID;
     char        exePath[256];
     char        loadError[128];
-    char        curDir[256];
+    char        curDir[512];
     char        cmdLine[512];
-    W32_WCHAR   cmdLineW[256];
+    W32_WCHAR   cmdLineW[512];
     void*       imageBase;
     void*       rawAlloc;
     QWORD       imageSize;
@@ -204,9 +209,17 @@ typedef struct {
     BOOL        isPE32;
     void*       wow64State;
 
-    // TLS slots
+    // TLS slots & static PE .tls / TEB metadata
     BOOL        tlsUsed[WIN32_MAX_TLS];
     void*       tlsValues[WIN32_MAX_TLS];
+    void*       flsValues[WIN32_MAX_TLS];
+    void*       flsCallbacks[WIN32_MAX_TLS];
+    BOOL        flsUsed[WIN32_MAX_TLS];
+    QWORD       peTlsRawStart;
+    QWORD       peTlsRawSize;
+    QWORD       peTlsZeroSize;
+    QWORD       peTlsCallbacksRva;
+    void*       mainTebBlock;
 
     // Posted message queue
     W32_MSG     msgQueue[WIN32_MSG_QUEUE_SIZE];

@@ -177,7 +177,7 @@ def main():
     print("=" * 60)
     print("  JG OS YouTube Local Relay Server")
     print(f"  Listening : http://0.0.0.0:{port}")
-    print(f"  Put this in WinApps/yt_relay.cfg:")
+    print(f"  Put this in WinApps/webbrowser/yt_relay.cfg:")
     print(f"      http://{lan_ip}:{port}")
     print(f"  Cache dir : {CACHE_DIR}")
     print("=" * 60)

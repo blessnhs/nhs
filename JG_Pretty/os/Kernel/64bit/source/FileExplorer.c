@@ -534,16 +534,26 @@ static void fe_go_up( FE_STATE* st )
 
 static BOOL fe_is_movie(const char* name)
 {
-    int len = (int)strlen(name);
-    if (len < 4 || name[len - 4] != '.') return FALSE;
-    char ext[4];
-    for (int i = 0; i < 3; i++)
+    static const char* const kMovieExts[] = { "avi", "mp4", "mkv", "flv", "mov", "m4v" };
+    const char* ext = NULL;
+    for (const char* p = name; p && *p; p++)
     {
-        char c = name[len - 3 + i];
-        ext[i] = (c >= 'A' && c <= 'Z') ? c + ('a' - 'A') : c;
+        if (*p == '.') ext = p + 1;
     }
-    ext[3] = 0;
-    return strcmp(ext, "avi") == 0 || strcmp(ext, "mp4") == 0;
+    if (!ext || !*ext) return FALSE;
+    char lower[8];
+    int i = 0;
+    for (; ext[i] && i < (int)sizeof(lower) - 1; i++)
+    {
+        char c = ext[i];
+        lower[i] = (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
+    }
+    lower[i] = '\0';
+    for (i = 0; i < (int)(sizeof(kMovieExts) / sizeof(kMovieExts[0])); i++)
+    {
+        if (strcmp(lower, kMovieExts[i]) == 0) return TRUE;
+    }
+    return FALSE;
 }
 
 static BOOL fe_is_image(const char* name)
@@ -567,8 +577,7 @@ static BOOL fe_is_image(const char* name)
 
 static void fe_open_with(FE_STATE* st, const char* path, const char* executable, const char* label)
 {
-    char app[64];
-    SPrintf(app, "C:/WinApps/%s", executable);
+    char app[128];
     char args[VFS_MAX_PATH + 3];
     if (strlen(path) >= VFS_MAX_PATH)
     {
@@ -578,11 +587,7 @@ static void fe_open_with(FE_STATE* st, const char* path, const char* executable,
     SPrintf(args, strcmp(executable, "videoplayer.exe") == 0 ? "\"%s\"" : "%s", path);
     for (int i = 0; i < st->volCount; i++)
     {
-        BYTE signature[2];
-        QWORD read = 0;
-        app[0] = st->volumes[i].letter;
-        if (VFS_ReadFile(app, signature, sizeof(signature), &read) && read == 2 &&
-            signature[0] == 'M' && signature[1] == 'Z')
+        if (Win32_ResolveAppExePath(st->volumes[i].letter, executable, app, sizeof(app)))
         {
             if (Win32_ExecutePEWithError(app, args, FALSE, st->statusMsg, sizeof(st->statusMsg)))
                 SPrintf(st->statusMsg, "Opened %s", label);
@@ -746,6 +751,14 @@ static void fe_open_or_view_selected( FE_STATE* st )
             (ent->name[nameLength - 1] | 32) == 'p')
         {
             fe_open_with(st, fullPath, "zipmgr.exe", "ZIP Manager");
+            return;
+        }
+        if (nameLength >= 4 && ent->name[nameLength - 4] == '.' &&
+            (((ent->name[nameLength - 3] | 32) == 'i' && (ent->name[nameLength - 2] | 32) == 's' && (ent->name[nameLength - 1] | 32) == 'o') ||
+             ((ent->name[nameLength - 3] | 32) == 'c' && (ent->name[nameLength - 2] | 32) == 's' && (ent->name[nameLength - 1] | 32) == 'o') ||
+             ((ent->name[nameLength - 3] | 32) == 'p' && (ent->name[nameLength - 2] | 32) == 'b' && (ent->name[nameLength - 1] | 32) == 'p')))
+        {
+            fe_open_with(st, fullPath, "ppsspp.exe", "PPSSPP");
             return;
         }
         if( Win32_IsExeFileName( ent->name ) )

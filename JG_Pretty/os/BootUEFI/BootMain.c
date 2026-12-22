@@ -103,17 +103,43 @@ static const UINT64 g_BootstrapGDT[3] __attribute__((aligned(16))) = {
 // =============================================================================
 static void BootMemZero(void *dst, UINTN size)
 {
-    volatile UINT8 *p = (volatile UINT8 *)dst;
-    for (UINTN i = 0; i < size; i++) {
+    UINT8 *p = (UINT8 *)dst;
+    while (size > 0 && (((UINTN)p) & 7U)) {
+        *p++ = 0;
+        size--;
+    }
+    UINT64 *q = (UINT64 *)p;
+    UINTN qcnt = size >> 3;
+    for (UINTN i = 0; i < qcnt; i++) {
+        q[i] = 0ULL;
+    }
+    p = (UINT8 *)(q + qcnt);
+    UINTN rem = size & 7U;
+    for (UINTN i = 0; i < rem; i++) {
         p[i] = 0;
     }
 }
 
 static void BootMemMove(void *dst, const void *src, UINTN size)
 {
-    volatile UINT8 *d = (volatile UINT8 *)dst;
+    UINT8 *d = (UINT8 *)dst;
     const UINT8 *s = (const UINT8 *)src;
     if (d < s) {
+        if ((((UINTN)d ^ (UINTN)s) & 7U) == 0) {
+            while (size > 0 && (((UINTN)d) & 7U)) {
+                *d++ = *s++;
+                size--;
+            }
+            UINT64 *dq = (UINT64 *)d;
+            const UINT64 *sq = (const UINT64 *)s;
+            UINTN qcnt = size >> 3;
+            for (UINTN i = 0; i < qcnt; i++) {
+                dq[i] = sq[i];
+            }
+            d = (UINT8 *)(dq + qcnt);
+            s = (const UINT8 *)(sq + qcnt);
+            size &= 7U;
+        }
         for (UINTN i = 0; i < size; i++) {
             d[i] = s[i];
         }
@@ -511,11 +537,12 @@ static void BuildPageTables(UINT64 framebufferBase, UINT64 framebufferSize)
         UINT64 physAddr = i * 0x200000ULL;
         UINT64 flags    = PT_FLAG_P | PT_FLAG_RW | PT_FLAG_US | PT_FLAG_PS;
 
-        // Mark >= 3GB (PCI MMIO, APIC 0xFEC00000/0xFEE00000, GOP FB) and FB region uncacheable/write-through
-        if (physAddr >= 0xC0000000ULL) {
-            flags |= PT_FLAG_PCD | PT_FLAG_PWT;
-        } else if (framebufferSize > 0 && physAddr >= fbStart && physAddr < fbEnd) {
+        // Map GOP framebuffer with PWT=1, PCD=0 (PAT1 -> Write-Combining in Kernel64)
+        // even when framebufferBase >= 0xC0000000; mark other >= 3GB MMIO/APIC UC.
+        if (framebufferSize > 0 && physAddr >= fbStart && physAddr < fbEnd) {
             flags |= PT_FLAG_PWT;
+        } else if (physAddr >= 0xC0000000ULL) {
+            flags |= PT_FLAG_PCD | PT_FLAG_PWT;
         }
 
         pd[i] = physAddr | flags;

@@ -1281,6 +1281,8 @@ static DWORD WIN32_ABI w32_waveOutClose(W32_HANDLE hwo)
 }
 static DWORD WIN32_ABI w32_waveOutGetVolume(W32_HANDLE hwo, DWORD* vol) { (void)hwo; if (vol) *vol = 0xFFFFFFFFU; return 0; }
 static DWORD WIN32_ABI w32_waveOutSetVolume(W32_HANDLE hwo, DWORD vol) { (void)hwo;(void)vol; return 0; }
+static DWORD WIN32_ABI w32_waveOutPause(W32_HANDLE hwo) { (void)hwo; return 0; }
+static DWORD WIN32_ABI w32_waveOutRestart(W32_HANDLE hwo) { (void)hwo; return 0; }
 static W32_BOOL WIN32_ABI w32_PlaySoundA(const char* pszSound, W32_HMODULE hmod, DWORD fdwSound)
 {
     (void)pszSound;(void)hmod;(void)fdwSound;
@@ -1332,6 +1334,8 @@ static const WIN32_DX_EXPORT gs_vDXExports[] = {
     { "waveOutClose",           (void*)w32_waveOutClose },
     { "waveOutGetVolume",       (void*)w32_waveOutGetVolume },
     { "waveOutSetVolume",       (void*)w32_waveOutSetVolume },
+    { "waveOutPause",           (void*)w32_waveOutPause },
+    { "waveOutRestart",         (void*)w32_waveOutRestart },
     { "PlaySoundA",             (void*)w32_PlaySoundA },
     { "sndPlaySoundA",          (void*)w32_PlaySoundA },
     { "mciSendCommandA",        (void*)w32_mciSendCommandA },

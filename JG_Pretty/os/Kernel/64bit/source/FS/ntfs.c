@@ -1514,7 +1514,7 @@ int NTFS_ListDir(NTFS_VOLUME* vol, const char* relPath, VFS_DIRENTRY* entries, i
     return ctx.count;
 }
 
-BOOL NTFS_ReadFile(NTFS_VOLUME* vol, const char* relPath, void* buf, QWORD maxLen, QWORD* outRead)
+BOOL NTFS_ReadFileAt(NTFS_VOLUME* vol, const char* relPath, QWORD offset, void* buf, QWORD maxLen, QWORD* outRead)
 {
     if (outRead) *outRead = 0;
     QWORD mftNum = 0;
@@ -1540,33 +1540,66 @@ BOOL NTFS_ReadFile(NTFS_VOLUME* vol, const char* relPath, void* buf, QWORD maxLe
     BOOL ok = FALSE;
     if (!dataAttr->nonResident)
     {
-        QWORD toCopy = (dataAttr->res.valueLength < maxLen) ? dataAttr->res.valueLength : maxLen;
-        if (toCopy > 0)
-            MemCpy(buf, (BYTE*)dataAttr + dataAttr->res.valueOffset, (size_t)toCopy);
-        if (outRead) *outRead = toCopy;
-        ok = TRUE;
-    }
-    else
-    {
-        NTFS_RUN runs[NTFS_MAX_RUNS];
-        int rc = ntfs_decode_runs((BYTE*)dataAttr + dataAttr->nonRes.runOffset,
-                                  dataAttr->length - dataAttr->nonRes.runOffset,
-                                  runs, NTFS_MAX_RUNS);
-        QWORD toRead = (dataAttr->nonRes.realSize < maxLen) ? dataAttr->nonRes.realSize : maxLen;
-        if (toRead == 0)
+        QWORD realSize = dataAttr->res.valueLength;
+        if (offset >= realSize)
         {
             if (outRead) *outRead = 0;
             ok = TRUE;
         }
-        else if (rc > 0 && ntfs_read_runs(vol, runs, rc, 0, toRead, buf))
+        else
         {
-            if (outRead) *outRead = toRead;
+            QWORD avail = realSize - offset;
+            QWORD toCopy = (avail < maxLen) ? avail : maxLen;
+            if (toCopy > 0)
+                MemCpy(buf, (BYTE*)dataAttr + dataAttr->res.valueOffset + (size_t)offset, (size_t)toCopy);
+            if (outRead) *outRead = toCopy;
             ok = TRUE;
+        }
+    }
+    else
+    {
+        QWORD realSize = dataAttr->nonRes.realSize;
+        if (offset >= realSize)
+        {
+            if (outRead) *outRead = 0;
+            ok = TRUE;
+        }
+        else
+        {
+            QWORD avail = realSize - offset;
+            QWORD toRead = (avail < maxLen) ? avail : maxLen;
+            if (toRead == 0)
+            {
+                if (outRead) *outRead = 0;
+                ok = TRUE;
+            }
+            else
+            {
+                const int kMaxRuns = 2048;
+                NTFS_RUN* runs = (NTFS_RUN*)AllocateMemory((QWORD)sizeof(NTFS_RUN) * kMaxRuns);
+                if (runs)
+                {
+                    int rc = ntfs_decode_runs((BYTE*)dataAttr + dataAttr->nonRes.runOffset,
+                                              dataAttr->length - dataAttr->nonRes.runOffset,
+                                              runs, kMaxRuns);
+                    if (rc > 0 && ntfs_read_runs(vol, runs, rc, offset, toRead, buf))
+                    {
+                        if (outRead) *outRead = toRead;
+                        ok = TRUE;
+                    }
+                    FreeMemory(runs);
+                }
+            }
         }
     }
 
     FreeMemory(rec);
     return ok;
+}
+
+BOOL NTFS_ReadFile(NTFS_VOLUME* vol, const char* relPath, void* buf, QWORD maxLen, QWORD* outRead)
+{
+    return NTFS_ReadFileAt(vol, relPath, 0, buf, maxLen, outRead);
 }
 
 // =============================================================================

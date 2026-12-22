@@ -534,8 +534,44 @@ static void EnableFramebufferWriteCombining( QWORD qwBase, QWORD qwSize )
     SetInterruptFlag( bInt );
 }
 
+/* Program IA32_PAT (MSR 0x277) entry PA1 (PWT=1, PCD=0, PAT=0) to Write-Combining (0x01)
+ * so GOP framebuffer pages mapped with PT_FLAG_PWT bypass firmware MTRR UC conflicts. */
+static void EnablePATWriteCombining( void )
+{
+    DWORD eax = 0, ebx = 0, ecx = 0, edx = 0;
+    __asm__ volatile ( "cpuid" : "=a"( eax ), "=b"( ebx ), "=c"( ecx ), "=d"( edx ) : "a"( 1 ) );
+    if( ( edx & ( 1U << 16 ) ) == 0 )
+        return;
+
+    BOOL bInt = SetInterruptFlag( FALSE );
+    QWORD cr0 = 0, cr3 = 0, cr4 = 0;
+    __asm__ volatile ( "mov %%cr0, %0" : "=r"( cr0 ) );
+    __asm__ volatile ( "mov %%cr3, %0" : "=r"( cr3 ) );
+    __asm__ volatile ( "mov %%cr4, %0" : "=r"( cr4 ) );
+
+    QWORD pat = wm_rdmsr( 0x277 );
+    if( ( ( pat >> 8 ) & 0xFFULL ) != 0x01ULL )
+    {
+        QWORD newCr0 = ( cr0 | ( 1ULL << 30 ) ) & ~( 1ULL << 29 );
+        __asm__ volatile ( "mov %0, %%cr0\n\twbinvd" : : "r"( newCr0 ) : "memory" );
+        if( cr4 & ( 1ULL << 7 ) )
+            __asm__ volatile ( "mov %0, %%cr4" : : "r"( cr4 & ~( 1ULL << 7 ) ) : "memory" );
+        __asm__ volatile ( "mov %0, %%cr3" : : "r"( cr3 ) : "memory" );
+
+        pat = ( pat & ~( 0xFFULL << 8 ) ) | ( 0x01ULL << 8 ); /* PA1 = WC */
+        wm_wrmsr( 0x277, pat );
+
+        __asm__ volatile ( "wbinvd\n\tmov %0, %%cr3" : : "r"( cr3 ) : "memory" );
+        if( cr4 & ( 1ULL << 7 ) )
+            __asm__ volatile ( "mov %0, %%cr4" : : "r"( cr4 ) : "memory" );
+        __asm__ volatile ( "mov %0, %%cr0" : : "r"( cr0 ) : "memory" );
+    }
+    SetInterruptFlag( bInt );
+}
+
 void EnableCurrentCPUFramebufferWC( void )
 {
+    EnablePATWriteCombining();
     UEFIBOOTINFO* pstUEFIInfo = GetUEFIBootInfo();
     if( ( pstUEFIInfo != NULL ) && ( pstUEFIInfo->dwFlags & UEFI_BOOTFLAG_GOP_VALID ) )
     {
@@ -566,6 +602,7 @@ void InitializeGUISystem( void )
         gs_stWindowManager.dwPixelFormat = pstUEFIInfo->dwPixelFormat;
         iScreenWidth = ( int ) pstUEFIInfo->dwHorizontalResolution;
         iScreenHeight = ( int ) pstUEFIInfo->dwVerticalResolution;
+        EnablePATWriteCombining();
         EnableFramebufferWriteCombining( pstUEFIInfo->qwFramebufferBase, pstUEFIInfo->qwFramebufferSize );
     }
     else
@@ -3681,139 +3718,157 @@ static void DrawProceduralDesktopWallpaper( QWORD qwWindowID )
         return;
     }
 
-    // 스타일 0 (기본): 하늘 그라데이션 + 오로라 웨이브 + 3겹 산맥 실루엣 + 호수 반사
-    for( y = 0 ; y < h ; y++ )
+    // 스타일 0 (기본): x축 의존 파형·산맥 실루엣은 행 루프 밖에서 1회 사전 계산 (1,080배 고속화)
     {
-        // 기본 하늘 그라데이션 (상단 딥 인디고 -> 중단 로열 사파이어 -> 하단 틸 호라이즌)
-        int baseR, baseG, baseB;
-        int horizonY = ( h * 72 ) / 100; // ~553
-        if( y < horizonY )
+        short* colData = ( short* ) AllocateMemory( ( QWORD ) w * 6ULL * sizeof( short ) );
+        short* wave1Arr = colData;
+        short* wave2Arr = colData ? ( colData + w ) : NULL;
+        short* xFadeArr = colData ? ( colData + w * 2 ) : NULL;
+        short* m1Arr    = colData ? ( colData + w * 3 ) : NULL;
+        short* m2Arr    = colData ? ( colData + w * 4 ) : NULL;
+        short* m3Arr    = colData ? ( colData + w * 5 ) : NULL;
+        int horizonY = ( h * 72 ) / 100;
+        int xFadeDen = ( w * w ) / 320 + 1;
+
+        if( colData != NULL )
         {
-            int t = ( y * 256 ) / ( horizonY > 0 ? horizonY : 1 );
-            baseR = 10 + ( 20 * t ) / 256;
-            baseG = 16 + ( 46 * t ) / 256;
-            baseB = 42 + ( 66 * t ) / 256;
+            for( x = 0 ; x < w ; x++ )
+            {
+                wave1Arr[ x ] = ( short )( ( h * 24 ) / 100
+                              + ( DesktopSin64( ( x * 64 ) / w ) * 36 ) / 128
+                              + ( DesktopSin64( ( x * 128 ) / w + 18 ) * 16 ) / 128 );
+                wave2Arr[ x ] = ( short )( ( h * 36 ) / 100
+                              + ( DesktopSin64( ( x * 64 ) / w + 28 ) * 42 ) / 128
+                              + ( DesktopSin64( ( x * 192 ) / w + 7 ) * 14 ) / 128 );
+                int xf = 256 - ( ( ( x - w / 2 ) * ( x - w / 2 ) ) / xFadeDen );
+                if( xf < 40 ) xf = 40;
+                xFadeArr[ x ] = ( short ) xf;
+
+                m1Arr[ x ] = ( short )( horizonY - 22
+                           - ( DesktopSin64( ( x * 64 ) / w + 10 ) * 36 ) / 128
+                           - ( DesktopSin64( ( x * 192 ) / w + 4 ) * 18 ) / 128 );
+                m2Arr[ x ] = ( short )( horizonY + 18
+                           - ( DesktopSin64( ( x * 96 ) / w + 33 ) * 30 ) / 128
+                           - ( DesktopSin64( ( x * 256 ) / w + 19 ) * 12 ) / 128 );
+                m3Arr[ x ] = ( short )( horizonY + 62
+                           - ( DesktopSin64( ( x * 64 ) / w + 48 ) * 22 ) / 128
+                           - ( DesktopSin64( ( x * 160 ) / w + 9 ) * 10 ) / 128 );
+            }
         }
-        else
+
+        for( y = 0 ; y < h ; y++ )
         {
-            int span = h - horizonY;
-            int t = ( ( y - horizonY ) * 256 ) / ( span > 0 ? span : 1 );
-            baseR = 26 - ( 14 * t ) / 256;
-            baseG = 54 - ( 32 * t ) / 256;
-            baseB = 98 - ( 54 * t ) / 256;
-        }
-
-        COLOR* row = buf + ( QWORD ) y * w;
-
-        for( x = 0 ; x < w ; x++ )
-        {
-            int r = baseR;
-            int g = baseG;
-            int b = baseB;
-
-            // 오로라 리본 1 (에메랄드/시안 광채)
+            int baseR, baseG, baseB;
             if( y < horizonY )
             {
-                int wave1 = ( h * 24 ) / 100
-                          + ( DesktopSin64( ( x * 64 ) / w ) * 36 ) / 128
-                          + ( DesktopSin64( ( x * 128 ) / w + 18 ) * 16 ) / 128;
-                int dist1 = y - wave1;
-                if( dist1 < 0 ) dist1 = -dist1;
-                if( dist1 < 130 )
-                {
-                    int strength = ( ( 130 - dist1 ) * ( 130 - dist1 ) ) / 280;
-                    // 좌우 부드러운 감쇠
-                    int xFade = 256 - ( ( ( x - w / 2 ) * ( x - w / 2 ) ) / ( ( w * w ) / 320 + 1 ) );
-                    if( xFade < 40 ) xFade = 40;
-                    strength = ( strength * xFade ) / 256;
-                    r += ( strength * 16 ) / 128;
-                    g += ( strength * 96 ) / 128;
-                    b += ( strength * 105 ) / 128;
-                }
-
-                // 오로라 리본 2 (라벤더/바이올렛 보조 광채)
-                int wave2 = ( h * 36 ) / 100
-                          + ( DesktopSin64( ( x * 64 ) / w + 28 ) * 42 ) / 128
-                          + ( DesktopSin64( ( x * 192 ) / w + 7 ) * 14 ) / 128;
-                int dist2 = y - wave2;
-                if( dist2 < 0 ) dist2 = -dist2;
-                if( dist2 < 120 )
-                {
-                    int strength = ( ( 120 - dist2 ) * ( 120 - dist2 ) ) / 320;
-                    r += ( strength * 68 ) / 128;
-                    g += ( strength * 34 ) / 128;
-                    b += ( strength * 112 ) / 128;
-                }
-
-                // 우측 상단 은은한 달빛 글로우
-                int mdx = x - ( w - 130 );
-                int mdy = y - 102;
-                int md2 = mdx * mdx + mdy * mdy;
-                if( md2 < 5600 )
-                {
-                    if( md2 < 400 )
-                    {
-                        // 달 본체 (부드러운 크림 화이트)
-                        r = 236; g = 242; b = 255;
-                    }
-                    else
-                    {
-                        int glow = ( 5600 - md2 ) / 68;
-                        r += glow;
-                        g += ( glow * 11 ) / 10;
-                        b += ( glow * 13 ) / 10;
-                    }
-                }
+                int t = ( y * 256 ) / ( horizonY > 0 ? horizonY : 1 );
+                baseR = 10 + ( 20 * t ) / 256;
+                baseG = 16 + ( 46 * t ) / 256;
+                baseB = 42 + ( 66 * t ) / 256;
+            }
+            else
+            {
+                int span = h - horizonY;
+                int t = ( ( y - horizonY ) * 256 ) / ( span > 0 ? span : 1 );
+                baseR = 26 - ( 14 * t ) / 256;
+                baseG = 54 - ( 32 * t ) / 256;
+                baseB = 98 - ( 54 * t ) / 256;
             }
 
-            // 3겹 산맥 실루엣 (원경 -> 중경 -> 근경)
-            int m1 = horizonY - 22
-                   - ( DesktopSin64( ( x * 64 ) / w + 10 ) * 36 ) / 128
-                   - ( DesktopSin64( ( x * 192 ) / w + 4 ) * 18 ) / 128;
-            int m2 = horizonY + 18
-                   - ( DesktopSin64( ( x * 96 ) / w + 33 ) * 30 ) / 128
-                   - ( DesktopSin64( ( x * 256 ) / w + 19 ) * 12 ) / 128;
-            int m3 = horizonY + 62
-                   - ( DesktopSin64( ( x * 64 ) / w + 48 ) * 22 ) / 128
-                   - ( DesktopSin64( ( x * 160 ) / w + 9 ) * 10 ) / 128;
+            COLOR* row = buf + ( QWORD ) y * w;
+            int mdy = y - 102;
+            int mdy2 = mdy * mdy;
+            int moonX = w - 130;
 
-            if( y >= m3 )
+            for( x = 0 ; x < w ; x++ )
             {
-                // 가장 가까운 산 / 호수 경계
-                int depth = y - m3;
-                r = 10 + ( depth > 60 ? 2 : 0 );
-                g = 18 + ( depth / 16 );
-                b = 36 + ( depth / 8 );
-                // 미세한 수면 반짝임
-                if( y > horizonY + 84 && ( ( y & 3 ) == 0 ) )
+                int r = baseR;
+                int g = baseG;
+                int b = baseB;
+
+                int w1 = colData ? ( int ) wave1Arr[ x ]
+                       : ( ( h * 24 ) / 100 + ( DesktopSin64( ( x * 64 ) / w ) * 36 ) / 128 + ( DesktopSin64( ( x * 128 ) / w + 18 ) * 16 ) / 128 );
+                int w2 = colData ? ( int ) wave2Arr[ x ]
+                       : ( ( h * 36 ) / 100 + ( DesktopSin64( ( x * 64 ) / w + 28 ) * 42 ) / 128 + ( DesktopSin64( ( x * 192 ) / w + 7 ) * 14 ) / 128 );
+                int xf = colData ? ( int ) xFadeArr[ x ]
+                       : ( 256 - ( ( ( x - w / 2 ) * ( x - w / 2 ) ) / xFadeDen ) );
+                if( xf < 40 ) xf = 40;
+
+                if( y < horizonY )
                 {
-                    int shim = DesktopSin64( ( x * 256 ) / w + y * 3 );
-                    if( shim > 96 )
+                    int dist1 = y - w1;
+                    if( dist1 < 0 ) dist1 = -dist1;
+                    if( dist1 < 130 )
                     {
-                        r += 10; g += 22; b += 32;
+                        int strength = ( ( ( 130 - dist1 ) * ( 130 - dist1 ) ) / 280 * xf ) / 256;
+                        r += ( strength * 16 ) / 128;
+                        g += ( strength * 96 ) / 128;
+                        b += ( strength * 105 ) / 128;
+                    }
+
+                    int dist2 = y - w2;
+                    if( dist2 < 0 ) dist2 = -dist2;
+                    if( dist2 < 120 )
+                    {
+                        int strength = ( ( 120 - dist2 ) * ( 120 - dist2 ) ) / 320;
+                        r += ( strength * 68 ) / 128;
+                        g += ( strength * 34 ) / 128;
+                        b += ( strength * 112 ) / 128;
+                    }
+
+                    if( mdy2 < 5600 )
+                    {
+                        int mdx = x - moonX;
+                        int md2 = mdx * mdx + mdy2;
+                        if( md2 < 400 ) { r = 236; g = 242; b = 255; }
+                        else if( md2 < 5600 )
+                        {
+                            int glow = ( 5600 - md2 ) / 68;
+                            r += glow;
+                            g += ( glow * 11 ) / 10;
+                            b += ( glow * 13 ) / 10;
+                        }
                     }
                 }
-            }
-            else if( y >= m2 )
-            {
-                int d = y - m2;
-                r = 16 + ( d < 2 ? 12 : 0 );
-                g = 28 + ( d < 2 ? 22 : 0 );
-                b = 56 + ( d < 2 ? 32 : 0 );
-            }
-            else if( y >= m1 )
-            {
-                int d = y - m1;
-                r = 22 + ( d < 2 ? 14 : 0 );
-                g = 38 + ( d < 2 ? 26 : 0 );
-                b = 74 + ( d < 2 ? 36 : 0 );
-            }
 
-            r = DesktopClamp( r, 0, 255 );
-            g = DesktopClamp( g, 0, 255 );
-            b = DesktopClamp( b, 0, 255 );
-            row[ x ] = RGB( r, g, b );
+                int m1 = colData ? ( int ) m1Arr[ x ]
+                       : ( horizonY - 22 - ( DesktopSin64( ( x * 64 ) / w + 10 ) * 36 ) / 128 - ( DesktopSin64( ( x * 192 ) / w + 4 ) * 18 ) / 128 );
+                int m2 = colData ? ( int ) m2Arr[ x ]
+                       : ( horizonY + 18 - ( DesktopSin64( ( x * 96 ) / w + 33 ) * 30 ) / 128 - ( DesktopSin64( ( x * 256 ) / w + 19 ) * 12 ) / 128 );
+                int m3 = colData ? ( int ) m3Arr[ x ]
+                       : ( horizonY + 62 - ( DesktopSin64( ( x * 64 ) / w + 48 ) * 22 ) / 128 - ( DesktopSin64( ( x * 160 ) / w + 9 ) * 10 ) / 128 );
+
+                if( y >= m3 )
+                {
+                    int depth = y - m3;
+                    r = 10 + ( depth > 60 ? 2 : 0 );
+                    g = 18 + ( depth / 16 );
+                    b = 36 + ( depth / 8 );
+                    if( y > horizonY + 84 && ( ( y & 3 ) == 0 ) )
+                    {
+                        int shim = DesktopSin64( ( x * 256 ) / w + y * 3 );
+                        if( shim > 96 ) { r += 10; g += 22; b += 32; }
+                    }
+                }
+                else if( y >= m2 )
+                {
+                    int d = y - m2;
+                    r = 16 + ( d < 2 ? 12 : 0 );
+                    g = 28 + ( d < 2 ? 22 : 0 );
+                    b = 56 + ( d < 2 ? 32 : 0 );
+                }
+                else if( y >= m1 )
+                {
+                    int d = y - m1;
+                    r = 22 + ( d < 2 ? 14 : 0 );
+                    g = 38 + ( d < 2 ? 26 : 0 );
+                    b = 74 + ( d < 2 ? 36 : 0 );
+                }
+
+                row[ x ] = RGB( DesktopClamp( r, 0, 255 ), DesktopClamp( g, 0, 255 ), DesktopClamp( b, 0, 255 ) );
+            }
         }
+        if( colData != NULL ) FreeMemory( colData );
     }
 
     // 2. 밤하늘 별빛 (결정적 의사 난수 - 깜빡임 없음)

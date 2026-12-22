@@ -22,6 +22,7 @@
 #define IMAGE_DIRECTORY_ENTRY_IMPORT    1
 #define IMAGE_DIRECTORY_ENTRY_RESOURCE  2
 #define IMAGE_DIRECTORY_ENTRY_BASERELOC 5
+#define IMAGE_DIRECTORY_ENTRY_TLS       9
 #define IMAGE_DIRECTORY_ENTRY_IAT       12
 
 #define IMAGE_REL_BASED_ABSOLUTE        0
@@ -192,6 +193,15 @@ typedef struct {
     DWORD VirtualAddress;
     DWORD SizeOfBlock;
 } IMAGE_BASE_RELOCATION;
+
+typedef struct {
+    QWORD StartAddressOfRawData;
+    QWORD EndAddressOfRawData;
+    QWORD AddressOfIndex;
+    QWORD AddressOfCallBacks;
+    DWORD SizeOfZeroFill;
+    DWORD Characteristics;
+} IMAGE_TLS_DIRECTORY64;
 
 #pragma pack( pop )
 
@@ -581,6 +591,23 @@ typedef struct {
     BYTE peBlue;
     BYTE peFlags;
 } W32_PALETTEENTRY;
+
+typedef struct {
+    DWORD      cb;
+    W32_WCHAR* lpReserved;
+    W32_WCHAR* lpDesktop;
+    W32_WCHAR* lpTitle;
+    DWORD      dwX, dwY, dwXSize, dwYSize;
+    DWORD      dwXCountChars, dwYCountChars;
+    DWORD      dwFillAttribute;
+    DWORD      dwFlags;
+    WORD       wShowWindow;
+    WORD       cbReserved2;
+    BYTE*      lpReserved2;
+    W32_HANDLE hStdInput;
+    W32_HANDLE hStdOutput;
+    W32_HANDLE hStdError;
+} W32_STARTUPINFOW;
 
 typedef struct {
     DWORD dwLength;

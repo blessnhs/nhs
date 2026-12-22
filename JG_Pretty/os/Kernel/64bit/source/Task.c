@@ -10,6 +10,7 @@
 #include "Descriptor.h"
 #include "MultiProcessor.h"
 #include "DynamicMemory.h"
+#include "AssemblyUtility.h"
 
 // 스케줄러 관련 자료구조
 static SCHEDULER gs_vstScheduler[ MAXPROCESSORCOUNT ];
@@ -216,6 +217,8 @@ static void SetUpTask( TCB* pstTCB, QWORD qwFlags, QWORD qwEntryPointAddress,
 {
     // 콘텍스트 초기화
     MemSet( pstTCB->stContext.vqRegister, 0, sizeof( pstTCB->stContext.vqRegister ) );
+    pstTCB->qwGSBase = 0;
+    pstTCB->qwGSReserved = 0;
     
     // 스택에 관련된 RSP, RBP 레지스터 설정
     pstTCB->stContext.vqRegister[ TASK_RSPOFFSET ] = ( QWORD ) pvStackAddress + 
@@ -644,6 +647,11 @@ BOOL Schedule( void )
         ClearTS();
     }
 
+    if( pstNextTask->qwGSBase != 0 || pstRunningTask->qwGSBase != 0 )
+    {
+        WriteMSR( 0xC0000101ULL, pstNextTask->qwGSBase >> 32, pstNextTask->qwGSBase & 0xFFFFFFFFULL );
+    }
+
     // 태스크 종료 플래그가 설정된 경우 콘텍스트를 저장할 필요가 없으므로, 대기 리스트에
     // 삽입하고 콘텍스트 전환
     if( pstRunningTask->qwFlags & TASK_FLAGS_ENDTASK )
@@ -763,6 +771,11 @@ BOOL ScheduleInInterrupt( void )
     // 자동으로 태스크 전환이 일어나도록 함
     MemCpy( pcContextAddress, &( pstNextTask->stContext ), sizeof( CONTEXT ) );
     
+    if( pstNextTask->qwGSBase != 0 || pstRunningTask->qwGSBase != 0 )
+    {
+        WriteMSR( 0xC0000101ULL, pstNextTask->qwGSBase >> 32, pstNextTask->qwGSBase & 0xFFFFFFFFULL );
+    }
+
     // 종료하는 태스크가 아니면 스케줄러에 태스크 추가
     if( ( pstRunningTask->qwFlags & TASK_FLAGS_ENDTASK ) != TASK_FLAGS_ENDTASK )
     {

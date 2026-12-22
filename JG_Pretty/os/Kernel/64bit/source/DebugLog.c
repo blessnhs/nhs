@@ -229,6 +229,11 @@ void DebugLog_Write(const char* tag, const char* fmt, ...)
     int len = SPrintf(line, "[#%05u T:%08lu C%u] [%s] %s\r\n",
                       seq, tick, (DWORD)core, tag ? tag : "LOG", body);
     dbg_append_locked(line, len);
+    for (int si = 0; si < len; si++)
+    {
+        for (int spin = 0; spin < 2000 && (InPortByte(0x3FD) & 0x20) == 0; spin++) ;
+        OutPortByte(0x3F8, (BYTE)line[si]);
+    }
     dbg_lock_release(bInt);
 }
 

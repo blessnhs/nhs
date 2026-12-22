@@ -289,16 +289,16 @@ static BOOL WakeUpApplicationProcessor( void )
     // 인터럽트 플래그를 복원
     SetInterruptFlag( bInterruptFlag );
     
-    // 허용된 Application Processor가 모두 깨어날 때까지 대기 (대규모 코어 환경 고려 최대 2초)
+    // 허용된 Application Processor가 모두 깨어날 때까지 대기 (5ms 단위 폴링으로 빠른 부팅)
     {
         int iExpectedAPs = ( int ) g_dwMaxBootableCores - 1;
-        for( i = 0 ; i < 40 ; i++ )
+        for( i = 0 ; i < 400 ; i++ )
         {
-            if( g_iWakeUpApplicationProcessorCount >= iExpectedAPs )
+            if( __atomic_load_n( &g_iWakeUpApplicationProcessorCount, __ATOMIC_ACQUIRE ) >= iExpectedAPs )
             {
                 break;
             }
-            Sleep( 50 );
+            Sleep( 5 );
         }
     }
     return TRUE;

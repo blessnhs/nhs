@@ -244,7 +244,7 @@ DLLIMP int     JG_ImeToggle(void);
 #define MAX_HIST_PER_TAB    24
 #define MAX_GLOBAL_HIST     48
 #define MAX_BOOKMARKS       24
-#define HTTP_MAX_BODY       (6 * 1024 * 1024)
+#define HTTP_MAX_BODY       (24 * 1024 * 1024)
 #define HTTP_MAX_REDIRECTS  5
 
 /* Line / Block Kinds */
@@ -497,7 +497,7 @@ static char g_jsEdit[160];
 static int  g_jsEditLen = 0;
 static int  g_timerTickCount = 0;
 static int  g_vidRectValid = 0;
-static RECT g_rcVidBox, g_rcVidCanvas, g_rcVidBar, g_rcVidPlay, g_rcVidBack, g_rcVidFwd, g_rcVidStop, g_rcVidMute, g_rcVidSpeed;
+static RECT g_rcVidBox, g_rcVidCanvas, g_rcVidCanvasFull, g_rcVidBar, g_rcVidPlay, g_rcVidBack, g_rcVidFwd, g_rcVidStop, g_rcVidMute, g_rcVidSpeed;
 static RECT g_rcView, g_rcScrollUp, g_rcScrollDown, g_rcScrollTrack, g_rcScrollThumb;
 
 static void tab_navigate(TAB_STATE* t, const char* targetUrl, int pushHist);
@@ -5946,18 +5946,96 @@ static int yt_extract_adaptive_itag(const char* json, const char* end, int targe
 }
 
 /* Multi-client Innertube query: tries unrestricted full-length clients first
- * (ANDROID_VR -> VISIONOS -> authenticated TVHTML5 -> IOS fallback) to avoid YouTube's
- * 60-second anonymous iOS HTTP 403 PO-token cap! */
+ * (VISIONOS -> authenticated TVHTML5 -> IOS -> VR) to support up to 4K H.264 + AAC */
+static int yt_extract_best_avc_adaptive(const char* json, const char* end, int maxH,
+                                        char* outUrl, int urlCap,
+                                        unsigned int* outIdxEnd, int* outW, int* outH, int* outFps)
+{
+    int bestH = 0, bestFps = 0, found = 0;
+    const char* p = json;
+    while (p < end)
+    {
+        const char* hit = strstr(p, "\"itag\":");
+        if (!hit || hit >= end) break;
+        const char* objEnd = hit + 3072;
+        if (objEnd > end) objEnd = end;
+        const char* nextItag = strstr(hit + 8, "\"itag\":");
+        if (nextItag && nextItag < objEnd) objEnd = nextItag;
+
+        const char* mp = strstr(hit, "\"mimeType\":");
+        int isAvc = (mp && mp < objEnd && strstr(mp, "video/mp4") && strstr(mp, "video/mp4") < objEnd &&
+                     strstr(mp, "avc1") && strstr(mp, "avc1") < objEnd);
+        if (isAvc)
+        {
+            const char* hp = strstr(hit, "\"height\":");
+            int h = (hp && hp < objEnd) ? atoi(hp + 9) : 0;
+            if (h > 0 && h <= maxH && h >= bestH)
+            {
+                const char* fp = strstr(hit, "\"fps\":");
+                int fps = (fp && fp < objEnd) ? atoi(fp + 6) : 30;
+                if (h > bestH || fps > bestFps)
+                {
+                    char urlBuf[2048]; urlBuf[0] = '\0';
+                    int haveUrl = (yt_extract_quoted_after(hit, objEnd, "\"url\":\"", urlBuf, sizeof(urlBuf)) && urlBuf[0]);
+                    if (!haveUrl && g_ytSigHelper[0] && g_ytSigFn[0])
+                    {
+                        char ciphBuf[2048];
+                        if ((yt_extract_quoted_after(hit, objEnd, "\"signatureCipher\":\"", ciphBuf, sizeof(ciphBuf)) ||
+                             yt_extract_quoted_after(hit, objEnd, "\"cipher\":\"", ciphBuf, sizeof(ciphBuf))) && ciphBuf[0])
+                            haveUrl = yt_decode_signature_cipher(ciphBuf, g_ytSigHelper, g_ytSigFn, urlBuf, (int)sizeof(urlBuf));
+                    }
+                    if (haveUrl)
+                    {
+                        const char* ir = strstr(hit, "\"indexRange\":{");
+                        unsigned int idxEnd = 0;
+                        if (ir && ir < objEnd)
+                        {
+                            char numBuf[32];
+                            if (yt_extract_quoted_after(ir, objEnd, "\"end\":\"", numBuf, sizeof(numBuf)))
+                                idxEnd = (unsigned int)atoi(numBuf);
+                        }
+                        if (idxEnd >= 64)
+                        {
+                            const char* wp = strstr(hit, "\"width\":");
+                            s_copy(outUrl, urlBuf, urlCap);
+                            *outIdxEnd = idxEnd;
+                            if (outW) *outW = (wp && wp < objEnd) ? atoi(wp + 8) : 0;
+                            if (outH) *outH = h;
+                            if (outFps) *outFps = fps;
+                            bestH = h; bestFps = fps; found = 1;
+                        }
+                    }
+                }
+            }
+        }
+        p = hit + 8;
+    }
+    return found;
+}
+
 static int yt_load_po_token(char* out, int cap)
 {
+    static int s_checked = 0;
+    static int s_has = 0;
+    static char s_cached[512];
     if (!out || cap < 24) return 0;
     out[0] = '\0';
-    static const char* drives = "DEFGHIJKLMNOPQRSTUVWXYZC";
-    for (int i = 0; drives[i]; i++)
+    if (s_checked)
     {
-        char p[64];
-        snprintf(p, sizeof(p), "%c:/WinApps/po_token.cfg", drives[i]);
-        HANDLE h = CreateFileA(p, GENERIC_READ, 1, 0, OPEN_EXISTING, 0, 0);
+        if (s_has) { s_copy(out, s_cached, cap); return 1; }
+        return 0;
+    }
+    s_checked = 1;
+    static const char* drives = "FDEC";
+    for (int pass = 0; pass < 2; pass++)
+    {
+        for (int i = -1; i < 4; i++)
+        {
+            char p[80];
+            const char* sub = (pass == 0) ? "webbrowser/" : "";
+            if (i < 0) snprintf(p, sizeof(p), "WinApps/%spo_token.cfg", sub);
+            else snprintf(p, sizeof(p), "%c:/WinApps/%spo_token.cfg", drives[i], sub);
+            HANDLE h = CreateFileA(p, GENERIC_READ, 1, 0, OPEN_EXISTING, 0, 0);
         if (h && h != INVALID_HANDLE_VALUE)
         {
             char buf[512];
@@ -5971,9 +6049,15 @@ static int yt_load_po_token(char* out, int cap)
             while (buf[n] && buf[n] != '\r' && buf[n] != '\n' && buf[n] != ' ' && buf[n] != '\t' && o < cap - 1)
                 out[o++] = buf[n++];
             out[o] = '\0';
-            if (o >= 24 && !s_istarts(out, "PASTE_")) return 1;
+            if (o >= 24 && !s_istarts(out, "PASTE_"))
+            {
+                s_copy(s_cached, out, sizeof(s_cached));
+                s_has = 1;
+                return 1;
+            }
             out[0] = '\0';
         }
+    }
     }
     return 0;
 }
@@ -6159,7 +6243,18 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
             {
                 unsigned int ie = 0; int w = 0, h = 0, fps = 30;
                 int gotV = 0;
-                if (pq >= 1080)
+                if (pq >= 2160)
+                {
+                    gotV = yt_extract_adaptive_itag(sd, je, 266, vUrl, vCap, &ie, &w, &h, &fps);
+                    if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 138, vUrl, vCap, &ie, &w, &h, &fps);
+                    if (!gotV) gotV = yt_extract_best_avc_adaptive(sd, je, 2160, vUrl, vCap, &ie, &w, &h, &fps);
+                }
+                if (!gotV && pq >= 1440)
+                {
+                    gotV = yt_extract_adaptive_itag(sd, je, 264, vUrl, vCap, &ie, &w, &h, &fps);
+                    if (!gotV) gotV = yt_extract_best_avc_adaptive(sd, je, 1440, vUrl, vCap, &ie, &w, &h, &fps);
+                }
+                if (!gotV && pq >= 1080)
                 {
                     gotV = yt_extract_adaptive_itag(sd, je, 137, vUrl, vCap, &ie, &w, &h, &fps);
                     if (!gotV) gotV = yt_extract_adaptive_itag(sd, je, 299, vUrl, vCap, &ie, &w, &h, &fps);
@@ -6234,10 +6329,12 @@ static int yt_load_relay_url(char* out, int cap)
     if (!out || cap < 16) return 0;
     out[0] = '\0';
     static const char* drives = "DEFGHIJKLMNOPQRSTUVWXYZC";
+    for (int pass = 0; pass < 2; pass++)
+    {
     for (int i = 0; drives[i]; i++)
     {
-        char p[64];
-        snprintf(p, sizeof(p), "%c:/WinApps/yt_relay.cfg", drives[i]);
+        char p[80];
+        snprintf(p, sizeof(p), pass == 0 ? "%c:/WinApps/webbrowser/yt_relay.cfg" : "%c:/WinApps/yt_relay.cfg", drives[i]);
         HANDLE h = CreateFileA(p, GENERIC_READ, 1, 0, OPEN_EXISTING, 0, 0);
         if (h && h != INVALID_HANDLE_VALUE)
         {
@@ -6255,6 +6352,7 @@ static int yt_load_relay_url(char* out, int cap)
             out[o] = '\0';
             if (o >= 10 && s_istarts(out, "http://")) return 1;
         }
+    }
     }
     return 0;
 }
@@ -6320,7 +6418,7 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
                  (clientTag && clientTag[0]) ? clientTag : "YT");
         doc_add_simple(t, meta, LK_ASIDE, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
 
-        /* 1-click Quality Switcher bar (1080p FHD | 720p HD default | 480p | 360p) */
+        /* 1-click Quality Switcher bar (4K 2160p | 1440p | 1080p FHD | 720p HD | 480p | 360p) */
         {
             DOC_LINE* qnav = doc_new_line(t, LK_NAV, 0, 0, 0, 0, -1, 0);
             if (qnav)
@@ -6328,9 +6426,9 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
                 LINE_BLD lb; memset(&lb, 0, sizeof(lb));
                 const char* qlbl = "Quality: ";
                 for (int k = 0; qlbl[k]; k++) lb_append_char(&lb, qlbl[k], SF_BOLD, 0, 0, 0, -1);
-                const char* qnames[4] = { "1080p FHD", "720p HD", "480p", "360p" };
-                const int qvals[4] = { 1080, 720, 480, 360 };
-                for (int qi = 0; qi < 4; qi++)
+                const char* qnames[6] = { "4K 2160p", "1440p", "1080p FHD", "720p HD", "480p", "360p" };
+                const int qvals[6] = { 2160, 1440, 1080, 720, 480, 360 };
+                for (int qi = 0; qi < 6; qi++)
                 {
                     if (qi > 0)
                     {
@@ -6341,7 +6439,7 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
                     char qu[128];
                     snprintf(qu, sizeof(qu), "https://www.youtube.com/watch?v=%s&q=%d", vid, qvals[qi]);
                     short lk = doc_add_link(t, qu);
-                    int active = (vH == qvals[qi]);
+                    int active = (vH == qvals[qi]) || (qvals[qi] == 2160 && vH >= 2000);
                     DWORD fg = active ? RGB_W32(74, 222, 128) : 0;
                     BYTE fl = active ? (SF_BOLD | SF_HAS_FG) : 0;
                     for (int k = 0; qnames[qi][k]; k++) lb_append_char(&lb, qnames[qi][k], fl, fg, 0, 0, lk);
@@ -6667,13 +6765,22 @@ static void auth_init_and_load(void)
     DWORD drvMask = GetLogicalDrives();
     static const char candLetters[7] = { 'H', 'I', 'D', 'E', 'F', 'G', 'C' };
     int foundWinApps = 0;
-    for (int i = 0; i < 7; i++)
+    for (int i = 0; i < 7 && !foundWinApps; i++)
     {
         char ch = candLetters[i];
         if (!(drvMask & (1U << (ch - 'A')))) continue;
-        char probe[64];
-        snprintf(probe, sizeof(probe), "%c:/WinApps/webbrowser.exe", ch);
+        char probe[80];
+        snprintf(probe, sizeof(probe), "%c:/WinApps/webbrowser/webbrowser.exe", ch);
         HANDLE h = CreateFileA(probe, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            CloseHandle(h);
+            snprintf(g_auth->storageDir, sizeof(g_auth->storageDir), "%c:/WinApps/webbrowser", ch);
+            foundWinApps = 1;
+            break;
+        }
+        snprintf(probe, sizeof(probe), "%c:/WinApps/webbrowser.exe", ch);
+        h = CreateFileA(probe, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
         if (h != INVALID_HANDLE_VALUE)
         {
             CloseHandle(h);
@@ -9185,6 +9292,7 @@ static void compose_frame(void)
                 {
                     fill_box(dc, cvX, cvVis1, cvX + cvW, cvVis2, RGB_W32(0, 0, 0));
                     set_rc(&g_rcVidCanvas, cvX, cvVis1, cvX + cvW, cvVis2);
+                    set_rc(&g_rcVidCanvasFull, cvX, cvY, cvX + cvW, cvY + cvH);
 
                     int fw = 0, fh = 0;
                     const unsigned char* bgra = t->video ? wv_frame_bgra(t->video, &fw, &fh) : 0;
@@ -9556,24 +9664,26 @@ static void paint_video_only(void)
     const unsigned char* bgra = wv_frame_bgra(t->video, &fw, &fh);
     if (bgra && fw > 0 && fh > 0 && g_rcVidCanvas.right > g_rcVidCanvas.left && g_rcVidCanvas.bottom > g_rcVidCanvas.top)
     {
-        int cvX = g_rcVidCanvas.left, cvY = g_rcVidCanvas.top;
-        int cvW = g_rcVidCanvas.right - g_rcVidCanvas.left;
-        int cvH = g_rcVidCanvas.bottom - g_rcVidCanvas.top;
+        int cvX = g_rcVidCanvasFull.left, cvY = g_rcVidCanvasFull.top;
+        int cvW = g_rcVidCanvasFull.right - g_rcVidCanvasFull.left;
+        int cvH = g_rcVidCanvasFull.bottom - g_rcVidCanvasFull.top;
         int dw = cvW, dh = (fh * cvW) / fw;
         if (dh > cvH) { dh = cvH; dw = (fw * cvH) / fh; }
         if (dw < 16) dw = 16; if (dh < 16) dh = 16;
         int dx = cvX + (cvW - dw) / 2;
         int dy = cvY + (cvH - dh) / 2;
 
-        int dVis1 = dy < g_rcView.top ? g_rcView.top : dy;
-        int dVis2 = (dy + dh) > g_rcView.bottom ? g_rcView.bottom : (dy + dh);
+        int clipTop = g_rcVidCanvas.top;
+        int clipBot = g_rcVidCanvas.bottom;
+        int dVis1 = dy < clipTop ? clipTop : dy;
+        int dVis2 = (dy + dh) > clipBot ? clipBot : (dy + dh);
         if (dVis2 > dVis1)
         {
             int srcY = ((dVis1 - dy) * fh) / dh;
-            int srcH = ((dVis2 - dVis1) * fh + dh - 1) / dh;
+            int srcH = ((dVis2 - dVis1) * fh) / dh;
             if (srcY < 0) srcY = 0;
-            if (srcY + srcH > fh) srcH = fh - srcY;
             if (srcH < 1) srcH = 1;
+            if (srcY + srcH > fh) srcH = fh - srcY;
             BITMAPINFO bmi; memset(&bmi, 0, sizeof(bmi));
             bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
             bmi.bmiHeader.biWidth = fw;

@@ -60,29 +60,23 @@ WORD ReadCounter0( void )
  */
 void WaitUsingDirectPIT( WORD wCount )
 {
-    volatile DWORD i;
-    DWORD dwLoops = ( DWORD ) wCount * 1000;
-    for( i = 0 ; i < dwLoops ; i++ )
-    {
-        __asm__ volatile( "pause" );
-    }
-    return;
-
-	WORD wLastCounter0;
+    WORD wLastCounter0;
     WORD wCurrentCounter0;
-    
-    // PIT 컨트롤러를 0~0xFFFF까지 반복해서 카운팅하도록 설정
+    DWORD dwSafety;
+    DWORD dwMaxSpins = ( DWORD ) wCount * 200U + 20000U;
+
+    if( wCount == 0 )
+        return;
+
     InitializePIT( 0, TRUE );
-    
-    // 지금부터 wCount 이상 증가할 때까지 대기
     wLastCounter0 = ReadCounter0();
-    while( 1 )
+    for( dwSafety = 0 ; dwSafety < dwMaxSpins ; dwSafety++ )
     {
-        // 현재 카운터 0의 값을 반환
         wCurrentCounter0 = ReadCounter0();
         if( ( ( wLastCounter0 - wCurrentCounter0 ) & 0xFFFF ) >= wCount )
         {
             break;
         }
+        __asm__ volatile( "pause" );
     }
 }

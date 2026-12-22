@@ -54,18 +54,15 @@ global ISRMouse, ISRCoprocessor, ISRHDD1, ISRHDD2, ISRETCInterrupt
 
     ; 세그먼트 셀렉터 교체
     mov ax, 0x10    ; AX 레지스터에 커널 데이터 세그먼트 디스크립터 저장
-    mov ds, ax      ; DS 세그먼트 셀렉터부터 FS 세그먼트 셀렉터까지 모두
-    mov es, ax      ; 커널 데이터 세그먼트로 교체
-   	mov gs, ax
-   	mov fs, ax
+    mov ds, ax      ; DS, ES만 커널 데이터 세그먼트로 교체 (FS/GS는 IA32_GS_BASE 보존을 위해 유지)
+    mov es, ax
 %endmacro           ; 매크로 끝
 
 
 ; 콘텍스트를 복원하는 매크로
-%macro LOADCONTEXT 0   ; 파라미터를 전달받지 않는 SAVECONTEXT 매크로 정의
-    ; GS 세그먼트 셀렉터부터 RBP 레지스터까지 모두 스택에서 꺼내 복원
-    pop gs
-    pop fs
+%macro LOADCONTEXT 0   ; 파라미터를 전달받지 않는 LOADCONTEXT 매크로 정의
+    ; 스택의 GS, FS 슬롯은 IA32_GS_BASE 보존을 위해 건너뜀
+    add rsp, 16
     pop rax
     mov es, ax      ; ES 세그먼트 셀렉터와 DS 세그먼트 셀렉터는 스택에서 직접
     pop rax         ; 꺼내 복원할 수 없으므로, RAX 레지스터에 저장한 뒤에 복원
