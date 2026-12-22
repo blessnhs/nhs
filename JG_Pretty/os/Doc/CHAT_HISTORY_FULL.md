@@ -9122,3 +9122,62 @@ ppsspp는 너무 느려
 
 ---
 
+<!-- agy-entry:10919:PLANNER_RESPONSE:2026-12-22T13:18:09Z -->
+### 어시스턴트 응답 (2026-12-22T13:18:09Z)
+
+### 1. [JGOSDBG.LOG](file:///H:/JGOSDBG.LOG) · [wifi_stage2.log](file:///H:/WinApps/wifimgr/wifi_stage2.log) 확인 결과
+- **Wi-Fi (`wifimgr.exe`) — 해결 완료**:
+  - `rtwlanu.sys` 로드 (`3072 B, Entry=0x1020`), `rtw8822b_fw v30.20` 펌웨어 검증, `test24` WPA2 연결, IP `192.168.0.22` 획득, 실시간 패킷 송수신(`rx=3582 / tx=2597`) 정상 동작 확인.
+- **PPSSPP (`ppsspp.exe`) — `#GP(0)` 예외 해결 완료**:
+  - 크래시 없이 실행되어 `F:/psp/GAME/슈로대 ap.iso` 및 `SAVEDATA/ULJS00143`을 정상 로드하고 `exit=0`으로 종료되었습니다.
+  - **느린 이유**: 현재 JG OS에 GPU 하드웨어 가속(OpenGL/Vulkan) 드라이버가 없어 CPU 소프트웨어 렌더링으로 동작하며, `ppsspp.ini` 기본 설정 파일이 없어 최적화 옵션이 꺼진 상태였고, ISO/PRX 파일 탐색이 USB FAT32에서 건당 `10~34ms`씩 수행되고 있었습니다.
+
+---
+
+### 2. 유튜브 오디오 · 버퍼링 · PPSSPP 최적화 수정내역
+- **원인**:
+  - [web_video.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/web_video.c#L2272-L2275)의 AAC 오디오 선행 버퍼가 `180ms`(틱당 최대 6프레임)에 불과해, H.264 디코딩이나 화면 갱신이 조금만 지연되어도 256KB HDA DMA 링 버퍼가 고갈되고 [hda.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/AUDIO/hda.c#L429-L433)의 `HDA_WatchdogTick()`이 링을 0으로 초기화해 소리가 끊기거나 들리지 않는 현상이 발생했습니다.
+  - [webbrowser.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/webbrowser.c#L7176-L7183)에서 상대 경로 `WinApps/po_token.cfg`를 탐색하면서 `F:/WinApps/webbrowser/WinApps/...` 중복 경로 조회가 발생해 USB I/O 지연이 생겼습니다.
+- **수정내역**:
+  - [web_video.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/web_video.c#L2272-L2275), [web_video.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/web_video.c#L2414-L2417): YouTube 및 MP4 AAC 오디오 선행 버퍼를 **`500ms` / 틱당 최대 20프레임**으로 확대했습니다.
+  - [hda.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/AUDIO/hda.c#L462-L484): HDA DMA 초기 리드를 `40ms`(`7680B`) → **`80ms`(`15360B`)**로 상향하고 언더런 재고정 임계치를 `1920B` → **`960B`**로 완화했습니다.
+  - [webbrowser.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/webbrowser.c#L7176-L7183): `po_token.cfg` 상대 경로(`i = -1`) 탐색을 제거해 중복 USB I/O를 없앴습니다.
+  - [ppsspp.ini](file:///H:/WinApps/ppsspp/memstick/PSP/SYSTEM/ppsspp.ini) (USB 신규 생성): `AutoFrameSkip=True`, `FrameSkip=2`, `InternalResolution=1`, `DisableSlowEffects=True`, `SplineBezierQuality=0`, `SoftwareSkinning=True`, `FastMemory=True` 최적화 설정을 적용했습니다.
+  - [CHAT_HISTORY_FULL.md](file:///C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md): 누락된 대화 내역 5건(Turn #224까지) 추가(append).
+
+---
+
+### 3. 검증 · USB 배포 · Git Push
+- **빌드**: `wsl -e make -C /mnt/c/work/nhs/nhs/JG_Pretty/os -f makefile.uefi kernel WinApps image` 성공.
+- **USB 배포 (SHA-256 일치)**:
+  - `H:\EFI\JGOS\Kernel64.bin` (`61A0DEBEBD6B53928743BDAB1BCD91972F0367492335A81733F48EBFD7144A4F`)
+  - `H:\WinApps\webbrowser\webbrowser.exe` (`DC5F7CBF531A89D1565B9FF44091CBEE59E0EB6377E7D2EAC2FAFF1966A82D78`)
+  - `H:\WinApps\ppsspp\memstick\PSP\SYSTEM\ppsspp.ini`
+- **Git Push**: `000c9fbe..94d6fe7a  main -> main`.
+
+---
+
+<!-- agy-entry:10921:PLANNER_RESPONSE:2026-12-22T13:18:23Z -->
+### 어시스턴트 응답 (2026-12-22T13:18:23Z)
+
+Git 푸시(`task-10918`)도 정상 완료되었습니다 (`000c9fbe..94d6fe7a  main -> main`). USB로 다시 부팅해 유튜브 오디오/재생 및 PPSSPP 속도를 확인해 보시기 바랍니다.
+
+---
+
+<!-- agy-entry:10922:USER_INPUT:2026-12-22T13:37:30Z -->
+## Turn #225 — 사용자 (2026-12-22T13:37:30Z)
+
+유튜브는 수정이야
+H:\Screenshot-20261222-223046.png
+WEBROWSER 에서 WWW.NAVER.COM 접속해서 로그인버튼 누르면 저렇게 나와
+
+<!-- agy-entry:10935:PLANNER_RESPONSE:2026-12-22T13:39:05Z -->
+### 어시스턴트 응답 (2026-12-22T13:39:05Z)
+
+[Screenshot-20261222-223046.png](file:///H:/Screenshot-20261222-223046.png) 확인했습니다!
+`nid.naver.com/nidlogin.login`의 빈 청록색 버튼들은 `webbrowser.c`가 `<button>` 내부 공백/줄바꿈 문자까지 라벨로 덮어쓰면서 발생한 버그입니다.
+
+공백 정리 및 `aria-label`/`title` 폴백 처리를 추가하여 `webbrowser.exe`를 재빌드(`task-10934`) 중입니다. 완료되는 대로 USB 배포 및 Git 푸시를 진행하겠습니다.
+
+---
+

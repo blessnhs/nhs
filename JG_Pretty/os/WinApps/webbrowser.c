@@ -4665,10 +4665,12 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 else if (strcmp(tname, "button") == 0 && t->formCount < MAX_FORMS)
                 {
                     DO_FLUSH();
-                    char btype[16], bid[32], bonclk[160];
+                    char btype[16], bid[32], bonclk[160], baria[64];
                     extract_attr(tag, "type", btype, sizeof(btype));
                     extract_attr(tag, "id", bid, sizeof(bid));
                     extract_attr(tag, "onclick", bonclk, sizeof(bonclk));
+                    if (!extract_attr(tag, "aria-label", baria, sizeof(baria)))
+                        extract_attr(tag, "title", baria, sizeof(baria));
                     int fi = t->formCount++;
                     DOC_FORM* fm = &t->forms[fi];
                     memset(fm, 0, sizeof(DOC_FORM));
@@ -4678,7 +4680,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                     s_copy(fm->action, curFormAction, MAX_URL);
                     if (bonclk[0] || s_ieq(btype, "button")) fm->kind = FC_BUTTON;
                     else fm->kind = s_ieq(btype, "reset") ? FC_RESET : FC_SUBMIT;
-                    s_copy(fm->label, fm->kind == FC_RESET ? "Reset" : (fm->kind == FC_BUTTON ? "Action" : "Submit"), 48);
+                    s_copy(fm->label, baria[0] ? baria : (fm->kind == FC_RESET ? "Reset" : (fm->kind == FC_BUTTON ? "Action" : "Submit")), 48);
                     DOC_LINE* fln = doc_new_line(t, LK_FORM_CTRL, ACTIVE_INDENT(), 0, 0, 0, curDetailsIdx, 0);
                     if (fln) fln->formIdx = (short)fi;
                     inButton = 1; curBtnIdx = fi; btnLen = 0;
@@ -4687,8 +4689,12 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 {
                     if (inButton && curBtnIdx >= 0 && btnLen > 0)
                     {
-                        btnBuf[btnLen] = '\0';
-                        s_copy(t->forms[curBtnIdx].label, btnBuf, sizeof(t->forms[curBtnIdx].label));
+                        while (btnLen > 0 && btnBuf[btnLen - 1] == ' ') btnLen--;
+                        if (btnLen > 0)
+                        {
+                            btnBuf[btnLen] = '\0';
+                            s_copy(t->forms[curBtnIdx].label, btnBuf, sizeof(t->forms[curBtnIdx].label));
+                        }
                     }
                     inButton = 0; curBtnIdx = -1; btnLen = 0;
                 }
@@ -4972,7 +4978,13 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
         }
 
         if (inTitle) { if ((unsigned char)outCh >= 0x20 && (unsigned char)outCh < 0x7F && titleLen < MAX_TITLE - 1) titleBuf[titleLen++] = outCh; continue; }
-        if (inButton) { if ((unsigned char)outCh >= 0x20 && (unsigned char)outCh < 0x7F && btnLen < 46) btnBuf[btnLen++] = outCh; continue; }
+        if (inButton)
+        {
+            if (outCh == '\r' || outCh == '\n' || outCh == '\t') outCh = ' ';
+            if (outCh == ' ' && (btnLen == 0 || btnBuf[btnLen - 1] == ' ')) continue;
+            if ((unsigned char)outCh >= 0x20 && (unsigned char)outCh < 0x7F && btnLen < 46) btnBuf[btnLen++] = outCh;
+            continue;
+        }
         if (inOption) { if ((unsigned char)outCh >= 0x20 && optLen < 31) optBuf[optLen++] = outCh; continue; }
         if (inTextarea && curTaIdx >= 0)
         {
