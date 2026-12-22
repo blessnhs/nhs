@@ -74,6 +74,11 @@ const I915_KBL_STATE* I915_KBL_GetState(void)
     return &gs_i915;
 }
 
+I915_KBL_STATE* I915_KBL_GetMutableState(void)
+{
+    return &gs_i915;
+}
+
 BOOL I915_KBL_Init(void)
 {
     MemSet(&gs_i915, 0, sizeof(gs_i915));

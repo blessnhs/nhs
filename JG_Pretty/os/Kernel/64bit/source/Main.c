@@ -227,7 +227,12 @@ void Main( void )
     UEFIBootTraceMark( GetUEFIBootInfo(), 0xb );
 	VFS_Initialize();
 	DebugLog_Init();
-	I915_KBL_Init();
+	if( I915_KBL_Init() )
+	{
+		I915_KBL_BCS_Init();
+		I915_KBL_RCS_Init();
+		I915_KBL_API_Init();
+	}
 
 
     CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,

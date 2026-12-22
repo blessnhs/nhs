@@ -44,6 +44,41 @@
 #define I915_KBL_SCRATCH_VA         0x10000000ULL
 #define I915_KBL_SCRATCH_PTE_IDX    (I915_KBL_SCRATCH_VA >> 12)
 
+/* Stage 2: BCS (Blitter) ring / HWS / test surface GGTT window */
+#define I915_KBL_BCS_RING_VA        0x10100000ULL
+#define I915_KBL_BCS_HWS_VA         0x10102000ULL
+#define I915_KBL_BCS_SURF_VA        0x10110000ULL
+#define I915_KBL_RING_HWS_PGA       0x0080U
+#define I915_KBL_GFX_MODE           0x029CU
+
+/* Gen9 MI / Blitter opcodes */
+#define I915_MI_NOOP                0x00000000U
+#define I915_MI_BATCH_BUFFER_END    (0x0AU << 23)
+#define I915_MI_FLUSH_DW            ((0x26U << 23) | 2U)
+#define I915_MI_FLUSH_DW_POST_IMM   (1U << 14)
+#define I915_MI_FLUSH_DW_USE_GGTT   (1U << 2)
+#define I915_XY_COLOR_BLT_CMD       ((0x2U << 29) | (0x50U << 22) | 5U)
+#define I915_XY_SRC_COPY_BLT_CMD    ((0x2U << 29) | (0x53U << 22) | 8U)
+#define I915_BLT_WRITE_ALPHA        (1U << 21)
+#define I915_BLT_WRITE_RGB          (1U << 20)
+
+/* Stage 3: RCS (Render) GGTT window */
+#define I915_KBL_RCS_RING_VA        0x10200000ULL
+#define I915_KBL_RCS_HWS_VA         0x10202000ULL
+#define I915_KBL_RCS_BATCH_VA       0x10210000ULL
+#define I915_KBL_RCS_VB_VA          0x10220000ULL
+
+/* Gen9 3D state opcodes */
+#define I915_CMD_PIPELINE_SELECT_3D 0x69040000U
+#define I915_CMD_STATE_BASE_ADDR    0x61010011U /* 19 DWORDs (len = 19 - 2 = 17 = 0x11) */
+#define I915_CMD_3DSTATE_VF         0x780C0000U
+#define I915_CMD_3DSTATE_PS_BLEND   0x784D0000U
+#define I915_CMD_3DPRIMITIVE        0x7B000005U
+#define I915_CMD_PIPE_CONTROL       0x7A000004U
+#define I915_PIPE_CONTROL_CS_STALL  (1U << 20)
+#define I915_PIPE_CONTROL_QW_WRITE  (1U << 14)
+#define I915_PIPE_CONTROL_USE_GGTT  (1U << 24)
+
 typedef struct {
     BOOL     detected;
     BOOL     initialized;
@@ -75,15 +110,86 @@ typedef struct {
     QWORD    ggttEntry0;
     QWORD    ggttScratchOrig;
     QWORD    ggttScratchReadback;
+
+    /* Stage 2: BCS Blitter state */
+    BOOL     bcsReady;
+    BOOL     bcsExeclistMode;
+    BOOL     bcsFenceOk;
+    DWORD    bcsSeqno;
+    DWORD    bcsLastCompleted;
+    DWORD*   bcsRingCpu;
+    QWORD    bcsRingPhys;
+    DWORD*   bcsHwsCpu;
+    QWORD    bcsHwsPhys;
+    DWORD    bcsRingTail;
+
+    /* Stage 3: RCS 3D pipeline state */
+    BOOL     rcsReady;
+    DWORD    rcsBatchDwords;
+    DWORD*   rcsRingCpu;
+    QWORD    rcsRingPhys;
+    DWORD*   rcsHwsCpu;
+    QWORD    rcsHwsPhys;
+    DWORD*   rcsBatchCpu;
+    QWORD    rcsBatchPhys;
+    DWORD*   rcsVbCpu;
+    QWORD    rcsVbPhys;
+
+    /* Stage 4: API bridge flags */
+    BOOL     apiReady;
+    DWORD    capsFlags;
 } I915_KBL_STATE;
 
+#define I915_CAP_MMIO_OK            (1U << 0)
+#define I915_CAP_GGTT_OK            (1U << 1)
+#define I915_CAP_BCS_2D_READY       (1U << 2)
+#define I915_CAP_BCS_HW_VERIFIED    (1U << 3)
+#define I915_CAP_RCS_3D_BATCH_READY (1U << 4)
+#define I915_CAP_API_READY          (1U << 5)
+
+typedef struct {
+    WORD  vendorId;
+    WORD  deviceId;
+    BYTE  revId;
+    BYTE  reserved;
+    DWORD capsFlags;
+    DWORD bcsLastSeqno;
+    DWORD rcsBatchDwords;
+    QWORD bar0Phys;
+    QWORD bar2Phys;
+} I915_KBL_CAPS;
+
+/* Stage 1 */
 BOOL I915_KBL_Init(void);
 BOOL I915_KBL_IsReady(void);
 const I915_KBL_STATE* I915_KBL_GetState(void);
+I915_KBL_STATE* I915_KBL_GetMutableState(void);
 DWORD I915_KBL_Read32(DWORD reg);
 void  I915_KBL_Write32(DWORD reg, DWORD val);
 BOOL  I915_KBL_ForcewakeGet(DWORD fwReg, DWORD ackReg, BOOL enable);
 void  I915_KBL_GGTTWrite(DWORD pteIndex, QWORD physAddr, QWORD flags);
 QWORD I915_KBL_GGTTRead(DWORD pteIndex);
+
+/* Stage 2: BCS Blitter ring & 2D commands */
+BOOL I915_KBL_BCS_Init(void);
+BOOL I915_KBL_BCS_SubmitFlushFence(DWORD seqno, DWORD* outObserved);
+BOOL I915_KBL_BCS_EncodeColorBlt(DWORD* outCmds, int maxDwords,
+                                 QWORD dstGgtt, DWORD dstPitch,
+                                 WORD x1, WORD y1, WORD x2, WORD y2, DWORD color);
+BOOL I915_KBL_BCS_EncodeSrcCopyBlt(DWORD* outCmds, int maxDwords,
+                                   QWORD dstGgtt, DWORD dstPitch, WORD dx, WORD dy,
+                                   QWORD srcGgtt, DWORD srcPitch, WORD sx, WORD sy,
+                                   WORD w, WORD h);
+
+/* Stage 3: RCS 3D pipeline builder */
+BOOL I915_KBL_RCS_Init(void);
+int  I915_KBL_RCS_BuildInitBatch(DWORD* outBuf, int maxDwords,
+                                 QWORD vbGgtt, DWORD vertexCount,
+                                 QWORD fenceGgtt, DWORD fenceSeqno);
+
+/* Stage 4: GPU API bridge */
+BOOL I915_KBL_API_Init(void);
+void I915_KBL_API_GetCaps(I915_KBL_CAPS* outCaps);
+BOOL I915_KBL_API_CanUseHwBlit(void);
 
 #endif /* _I915_KBL_H_ */
