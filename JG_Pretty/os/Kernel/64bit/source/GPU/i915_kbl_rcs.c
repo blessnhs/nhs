@@ -206,9 +206,27 @@ static void rcs_emit_gen9_mov_imm_f32(DWORD* insn, DWORD dstGrf, DWORD immF32Bit
     insn[3] = immF32Bits;
 }
 
+static void rcs_emit_gen9_mov_grf_ud(DWORD* insn, DWORD dstGrf, DWORD srcGrf)
+{
+    /* Gen9 EU: mov(8) g<dstGrf><1>:ud g<srcGrf><8;8,1>:ud (Align1, NoMask) */
+    insn[0] = 0x00000001U | (3U << 21); /* OPCODE_MOV | ExecSize=8 */
+    insn[1] = (1U << 0)                 /* DstRegFile = GRF */
+            | (1U << 2)                 /* MaskCtrl = NoMask */
+            | (0U << 5)                 /* DstType = UD */
+            | (1U << 9)                 /* Src0RegFile = GRF */
+            | (0U << 11)                /* Src0Type = UD */
+            | ((dstGrf & 0xFFU) << 21)  /* DstRegNum */
+            | (1U << 29);               /* DstHorzStride = 1 */
+    insn[2] = ((srcGrf & 0xFFU) << 5)   /* Src0RegNum */
+            | (1U << 16)                /* Src0HorzStride = 1 */
+            | (3U << 18)                /* Src0Width = 8 */
+            | (3U << 21);               /* Src0VertStride = 8 */
+    insn[3] = 0U;
+}
+
 static void rcs_emit_gen9_rt_write_eot(DWORD* insn, DWORD srcGrf)
 {
-    /* Gen9 EU: sendc(8) null<1>:ud g<srcGrf><8;8,1>:f RT_WRITE(SIMD8_SS, len=4, BTI=0, EOT) */
+    /* Gen9 EU: sendc(8) null<1>:ud g<srcGrf><8;8,1>:f RT_WRITE(SIMD8, Header=1, len=5, LastRT=1, BTI=0, EOT) */
     insn[0] = 0x00000032U | (3U << 21) | (5U << 24); /* OPCODE_SENDC | ExecSize=8 | SFID=RT */
     insn[1] = (0U << 0)                 /* DstRegFile = ARF (null) */
             | (1U << 2)                 /* MaskCtrl = NoMask */
@@ -222,10 +240,11 @@ static void rcs_emit_gen9_rt_write_eot(DWORD* insn, DWORD srcGrf)
             | (3U << 21)                /* Src0VertStride = 8 */
             | (3U << 25);               /* Src1RegFile = IMM (MsgDesc in d3) */
     insn[3] = (1U << 31)                /* EOT = 1 */
-            | (4U << 25)                /* MsgLength = 4 GRFs (R,G,B,A) */
+            | (5U << 25)                /* MsgLength = 5 GRFs (Header + R,G,B,A) */
+            | (1U << 19)                /* HeaderPresent = 1 */
             | (0xCU << 14)              /* MsgType = RT_WRITE */
             | (1U << 12)                /* Last Render Target Select = 1 */
-            | (4U << 8)                 /* SubType = SIMD8 Single Source (4) */
+            | (4U << 8)                 /* SubType = SIMD8 (4) */
             | 0U;                       /* BTI = 0 */
 }
 
@@ -523,13 +542,14 @@ BOOL I915_KBL_RCS_Init(void)
             stD[(0x160 / 4) + 1] = (63U << 16) | 63U;
             /* BLEND_STATE @ +0x180 (all zeros = no write disable bits, blend off) */
             MemSet(&stD[0x180 / 4], 0, 32);
-            /* EU SIMD8 Pixel Shader @ +0x200: RGBA = (1.0, 0.5, 0.25, 1.0) -> ~0xFFFF8040 */
+            /* EU SIMD8 Pixel Shader @ +0x200: g111=g0 header, g112..g115 = RGBA (1.0, 0.5, 0.25, 1.0) */
             DWORD* sh = stD + (0x200 / 4);
-            rcs_emit_gen9_mov_imm_f32(&sh[0],  112, 0x3F800000U); /* R = 1.0f */
-            rcs_emit_gen9_mov_imm_f32(&sh[4],  113, 0x3F000000U); /* G = 0.5f */
-            rcs_emit_gen9_mov_imm_f32(&sh[8],  114, 0x3E800000U); /* B = 0.25f */
-            rcs_emit_gen9_mov_imm_f32(&sh[12], 115, 0x3F800000U); /* A = 1.0f */
-            rcs_emit_gen9_rt_write_eot(&sh[16], 112);
+            rcs_emit_gen9_mov_grf_ud(&sh[0],   111, 0);           /* Header = g0 */
+            rcs_emit_gen9_mov_imm_f32(&sh[4],  112, 0x3F800000U); /* R = 1.0f */
+            rcs_emit_gen9_mov_imm_f32(&sh[8],  113, 0x3F000000U); /* G = 0.5f */
+            rcs_emit_gen9_mov_imm_f32(&sh[12], 114, 0x3E800000U); /* B = 0.25f */
+            rcs_emit_gen9_mov_imm_f32(&sh[16], 115, 0x3F800000U); /* A = 1.0f */
+            rcs_emit_gen9_rt_write_eot(&sh[20], 111);
             rcs_clflush_range(stateCpu, 4096U);
             rcs_clflush_range(rtCpu, 16384U);
 
@@ -576,8 +596,10 @@ BOOL I915_KBL_RCS_Init(void)
         postActhd  = I915_KBL_Read32(I915_RCS_BASE + I915_KBL_RING_ACTHD);
 
         I915_KBL_ForcewakeGet(I915_FORCEWAKE_RENDER_GEN9, I915_FORCEWAKE_ACK_RENDER_GEN9, FALSE);
-        DebugLog_Write("I915", "S3 3DPRIM=%d(0x%X) EU=%d(0x%X) nz=%u px=0x%X@%u stats IA=%u CL=%u PS=%u DP=%u",
+        const DWORD* rtP = (const DWORD*)rtCpu;
+        DebugLog_Write("I915", "S3 3DPRIM=%d(0x%X) EU=%d(0x%X) nz=%u px=0x%X@%u p0..3=%X,%X,%X,%X stats IA=%u CL=%u PS=%u DP=%u",
                        (int)primOk, obs3, (int)euOk, obs4, nzCnt, rtPx, nzIdx,
+                       rtP[0], rtP[1], rtP[2], rtP[8 * 64 + 8],
                        ia1 - ia0, cl1 - cl0, ps1 - ps0, dp1 - dp0);
     }
 
