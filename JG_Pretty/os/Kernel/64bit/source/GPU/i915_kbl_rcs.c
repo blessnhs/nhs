@@ -548,7 +548,9 @@ BOOL I915_KBL_RCS_Init(void)
             rcs_emit_gen9_mov1_subreg_imm_f32(&sh[4],  112, 4U,  0x3F000000U); /* g112.1 G = 0.5f */
             rcs_emit_gen9_mov1_subreg_imm_f32(&sh[8],  112, 8U,  0x3E800000U); /* g112.2 B = 0.25f */
             rcs_emit_gen9_mov1_subreg_imm_f32(&sh[12], 112, 12U, 0x3F800000U); /* g112.3 A = 1.0f */
-            rcs_emit_gen9_rt_write_eot(&sh[16], 112);
+            /* 4 explicit NOP instructions to ensure g112.0..3 writeback completes before sendc */
+            for (int ni = 0; ni < 16; ni++) sh[16 + ni] = 0U;
+            rcs_emit_gen9_rt_write_eot(&sh[32], 112);
             rcs_clflush_range(stateCpu, 4096U);
             rcs_clflush_range(rtCpu, 16384U);
 

@@ -14,6 +14,7 @@
 #include "DynamicMemory.h"
 #include "Utility.h"
 #include "JPEG.h"
+#include "GPU/i915_kbl.h"
 #include "fat32/fat_filelib.h"
 // GUI 시스템 관련 자료구조
 static WINDOWPOOLMANAGER gs_stWindowPoolManager;
@@ -697,6 +698,19 @@ void InitializeGUISystem( void )
             iScreenHeight - 1, WINDOW_COLOR_SYSTEMBACKGROUND, TRUE );
     
     DrawBackgroundImage();
+    {
+        const DWORD* gpuRt = I915_KBL_RCS_GetRenderTarget();
+        if (gpuRt && iScreenWidth > 120 && iScreenHeight > 140)
+        {
+            int bx = iScreenWidth - 88;
+            int by = iScreenHeight - 120;
+            DrawRect( qwBackgroundWindowID, bx - 2, by - 2, bx + 65, by + 65, RGB( 255, 255, 255 ), FALSE );
+            DrawRect( qwBackgroundWindowID, bx - 1, by - 1, bx + 64, by + 64, RGB( 255, 255, 255 ), FALSE );
+            BitBlt( qwBackgroundWindowID, bx, by, ( COLOR* ) gpuRt, 64, 64 );
+            DrawText( qwBackgroundWindowID, bx, by - 18, RGB( 255, 255, 255 ),
+                      WINDOW_COLOR_SYSTEMBACKGROUND, "GPU 620", 7 );
+        }
+    }
     // 배경 윈도우를 화면에 나타냄
     ShowWindow( qwBackgroundWindowID, TRUE );
 }
