@@ -7175,12 +7175,11 @@ static int yt_load_po_token(char* out, int cap)
     static const char* drives = "FDEC";
     for (int pass = 0; pass < 2; pass++)
     {
-        for (int i = -1; i < 4; i++)
+        for (int i = 0; i < 4; i++)
         {
             char p[80];
             const char* sub = (pass == 0) ? "webbrowser/" : "";
-            if (i < 0) snprintf(p, sizeof(p), "WinApps/%spo_token.cfg", sub);
-            else snprintf(p, sizeof(p), "%c:/WinApps/%spo_token.cfg", drives[i], sub);
+            snprintf(p, sizeof(p), "%c:/WinApps/%spo_token.cfg", drives[i], sub);
             HANDLE h = CreateFileA(p, GENERIC_READ, 1, 0, OPEN_EXISTING, 0, 0);
         if (h && h != INVALID_HANDLE_VALUE)
         {

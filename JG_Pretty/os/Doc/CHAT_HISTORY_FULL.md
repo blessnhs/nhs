@@ -9047,3 +9047,78 @@ usb 에러 로그 분석
 
 ---
 
+<!-- agy-entry:10869:PLANNER_RESPONSE:2026-12-22T13:08:44Z -->
+### 어시스턴트 응답 (2026-12-22T13:08:44Z)
+
+`H:\JGOSDBG.LOG`가 정상 생성되었으며, 로그에서 **PPSSPP `#GP(0)` 크래시 원인을 정확히 확인·수정·USB 배포·Git Push 완료**했습니다.
+
+---
+
+### 1. [JGOSDBG.LOG](file:///H:/JGOSDBG.LOG) 분석 결과
+- **부팅/장치**: 8코어(`CPUs=8`), `RAM=1806MB`, `AHCI=1`, `HDA=1`, `xHCI` 정상 인식 (`F:/` = USB FAT32 `29950MB`).
+- **USB 허브(`0x5E3:0x608`)**: 디스크립터 읽기 반환값이 0바이트였지만 `FALLBACK_4PORTS`로 자동 전환되어 하위 포트 1·2 자식 장치를 정상 열거했습니다 (`usbErr=260`은 이 허브 탐색 과정의 카운트).
+- **PPSSPP 예외 (핵심 원인)**:
+  ```text
+  [#00067 T:00138265 C3] [EXCEPT] Vec=#13(GP:GeneralProt) Err=0x0 Core=3 RIP=0x0000000069705C7D(ppsspp.exe+0x8D4C7D)
+  ```
+  `C1`~`C7` 7개 워커 코어가 모두 동일한 명령어에서 `#GP(0)` 예외로 중단되었고, 이후 출력된 `[FREEZE] WATCHDOG_CORE_HARD_HANG_5S`는 7개 코어가 예외로 정지하면서 발생한 2차 현상입니다.
+- **참고 (`wifi_stage2.log`)**: [wifi_stage2.log](file:///H:/WinApps/wifimgr/wifi_stage2.log)는 이전 부팅 로그(`2026-01-01 오후 12:00:00`, `354` bytes)로, 이번 부팅에서는 `wifimgr.exe`가 아직 실행되지 않은 상태입니다.
+
+---
+
+### 2. 원인 (Root Cause)
+`ppsspp.exe+0x8D4C7D` 역어셈블 결과:
+```asm
+mov rax, gs:[0x30]      ; TEB
+mov rcx, [rax+0x60]     ; PEB (NULL = 0!)
+mov rax, [rcx+0x20]     ; ProcessParameters -> 물리 주소 0x20 읽기 (실제 PC에서 비정규 주소)
+mov eax, [rax+0x08]     ; <-- #GP(0) General Protection Fault!
+```
+[Win32API.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/WIN32/Win32API.c#L2072-L2105)의 `Win32_SetupThreadTEB()`가 `teb+0x60` (`PEB` 포인터)을 `0`(`NULL`)으로 비워둔 채 스레드를 시작했기 때문에, 실제 PC에서 `0x20` 번지의 쓰레기 값을 포인터로 역참조하다가 `#GP(0)`이 발생했습니다.
+
+---
+
+### 3. 수정내역 · 배포 · Git Push
+- **수정내역**:
+  - [Win32API.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/WIN32/Win32API.c#L2087-L2095): `Win32_SetupThreadTEB()`에서 이미 0으로 초기화된 4KB TEB 페이지 내부에 최소 `PEB`(`teb+0x800`, `ImageBaseAddress`/`ProcessParameters`)와 `RTL_USER_PROCESS_PARAMETERS`(`teb+0xA00`)를 배치하고 `teb+0x60`에 연결했습니다.
+  - [CHAT_HISTORY_FULL.md](file:///C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md): 누락된 대화 내역 4건(Turn #221까지) 추가(append).
+- **검증 및 배포**:
+  - 빌드: `wsl -e make -C /mnt/c/work/nhs/nhs/JG_Pretty/os -f makefile.uefi kernel image` 성공.
+  - USB 배포: `H:\EFI\JGOS\Kernel64.bin` (`893,852` bytes, SHA-256 `830ED84A4FE3889A55A82ECA5773DD4E523129C157B4AC001353DBACE80CE798` 일치).
+  - Git Push: `803eb590..000c9fbe  main -> main`.
+
+이제 USB로 다시 부팅해서 **PPSSPP 실행**과 **Wi-Fi Manager 드라이버 로드(`rtwlanu.sys`)**를 테스트해 보시기 바랍니다.
+
+---
+
+<!-- agy-entry:10870:USER_INPUT:2026-12-22T13:11:38Z -->
+## Turn #222 — 사용자 (2026-12-22T13:11:38Z)
+
+또 유튜브가 소리가 안나오고 띄엄 띄엄 나와
+
+<!-- agy-entry:10889:USER_INPUT:2026-12-22T13:13:46Z -->
+## Turn #223 — 사용자 (2026-12-22T13:13:46Z)
+
+usb 연결했어
+
+<!-- agy-entry:10894:USER_INPUT:2026-12-22T13:13:59Z -->
+## Turn #224 — 사용자 (2026-12-22T13:13:59Z)
+
+ppsspp는 너무 느려
+
+<!-- agy-entry:10911:PLANNER_RESPONSE:2026-12-22T13:15:39Z -->
+### 어시스턴트 응답 (2026-12-22T13:15:39Z)
+
+새 [JGOSDBG.LOG](file:///H:/JGOSDBG.LOG)와 [wifi_stage2.log](file:///H:/WinApps/wifimgr/wifi_stage2.log)를 확인했습니다.
+
+- **Wi-Fi (`wifimgr.exe`)**: 수정 완료 및 정상 동작 확인 (`rtwlanu.sys` 로드, 펌웨어 검증, `test24` 연결, IP `192.168.0.22`, 패킷 송수신 `rx=3582 / tx=2597`).
+- **PPSSPP (`ppsspp.exe`)**: `#GP(0)` 예외 완전 해결 및 `슈로대 ap.iso` 정상 로드/종료(`exit=0`) 확인.
+- **현재 작업**:
+  1. 유튜브 소리 끊김/무음 개선을 위해 `web_video.c` AAC 오디오 선행 버퍼(`180ms / 6프레임` → `500ms / 20프레임`) 및 `hda.c` HDA DMA 초기 리드(`40ms` → `80ms`) 보강.
+  2. `webbrowser.c`의 `po_token.cfg` 중복 경로 탐색(`F:/WinApps/webbrowser/WinApps/...`) 제거.
+  3. USB의 `H:\WinApps\ppsspp\memstick\PSP\SYSTEM\ppsspp.ini`에 소프트웨어 렌더링 최적화 설정(`AutoFrameSkip`, `FrameSkip=2`, `InternalResolution=1`, `DisableSlowEffects`, `FastMemory`) 적용.
+
+`Kernel64.bin` 및 `webbrowser.exe` 빌드(`task-10910`) 완료를 기다리고 있습니다. 완료되는 대로 USB 배포 및 Git 푸시를 진행하겠습니다.
+
+---
+

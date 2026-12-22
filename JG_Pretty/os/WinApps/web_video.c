@@ -2268,11 +2268,11 @@ int wv_tick(WEB_VIDEO* v, unsigned int nowMs)
         /* Kick off background prefetch of next video/audio segment while current one plays */
         yt_maybe_start_prefetch(v, nowMs);
 
-        /* Pump AAC audio frames ONLY when video isn't stalled buffering; keeps DMA completely silent while buffering */
+        /* Pump AAC audio frames ahead (up to 500ms) so HDA DMA ring never underruns between H.264 frames */
         if (!v->ytBuffering && v->ytHasAudio && !v->muted && v->speed == 1)
         {
-            unsigned int audioTargetMs = v->posMs + 180U;
-            for (int k = 0; k < 6; k++)
+            unsigned int audioTargetMs = v->posMs + 500U;
+            for (int k = 0; k < 20; k++)
             {
                 if (v->ytASampleIdx >= v->ytASampleCount)
                 {
@@ -2413,8 +2413,8 @@ int wv_tick(WEB_VIDEO* v, unsigned int nowMs)
         unsigned int totalA = mp4_count(v, 1);
         if (v->speed == 1)
         {
-            unsigned int audioTargetMs = v->posMs + 180U;
-            for (int k = 0; k < 6 && v->aIndex < totalA; k++)
+            unsigned int audioTargetMs = v->posMs + 500U;
+            for (int k = 0; k < 20 && v->aIndex < totalA; k++)
             {
                 MP4_SAMPLE as = mp4_sample_at(v, 1, v->aIndex, NULL);
                 if (as.timeMs > audioTargetMs) break;
