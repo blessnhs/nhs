@@ -84,6 +84,7 @@ message ROOM_LIST_RES
     optional  PROTOCOL   id                 = 1 [default = ID_PKT_ROOM_LIST_RES];
     optional  ErrorCode    var_code         = 2;
     repeated RoomInfo2 var_room_list 	     = 3;
+    optional  int32        var_online_count = 4 [default = 0];
 }
 
 

@@ -3,36 +3,66 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:ctrl="clr-namespace:OMOK.Controls"
              x:Class="OMOK.Views.SingleMatchPage">
-    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10" Padding="12,14,12,14">
+    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12" Padding="14,16,14,16">
+        <Grid.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#0B1120" Offset="0.0" />
+                <GradientStop Color="#111827" Offset="1.0" />
+            </LinearGradientBrush>
+        </Grid.Background>
 
         <!-- Top Bar -->
         <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
-            <Button x:Name="LeaveBtn" Grid.Column="0" Text="나가기" FontSize="12"
-                    BackgroundColor="{StaticResource BgCard}" HeightRequest="38" Padding="12,0" Clicked="OnLeaveClicked" />
-            <Label x:Name="StatusLabel" Grid.Column="1" Text="AI 대전" FontSize="15" FontAttributes="Bold"
-                   HorizontalTextAlignment="Center" VerticalOptions="Center" />
-            <Button x:Name="RuleBtn" Grid.Column="2" Text="규칙" FontSize="12"
-                    BackgroundColor="{StaticResource BgCardLight}" HeightRequest="38" Padding="12,0" Clicked="OnSettingClicked" />
-            <Button x:Name="BeginBtn" Grid.Column="3" Text="새 게임" FontSize="12"
-                    BackgroundColor="{StaticResource AccentEmerald}" HeightRequest="38" Padding="12,0" Clicked="OnRetryClicked" />
+            <Button x:Name="LeaveBtn" Grid.Column="0" Text="나가기" FontSize="12" CornerRadius="12"
+                    BackgroundColor="#1E293B" TextColor="#E2E8F0" HeightRequest="38" Padding="14,0" Clicked="OnLeaveClicked" />
+            <Border Grid.Column="1" BackgroundColor="#162235" Stroke="#2A3B55" StrokeThickness="1"
+                    StrokeShape="RoundRectangle 12" Padding="10,4" VerticalOptions="Center" HorizontalOptions="Center">
+                <Label x:Name="StatusLabel" Text="🤖 오목 AI 대전" FontSize="14" FontAttributes="Bold"
+                       TextColor="#F8FAFC" HorizontalTextAlignment="Center" VerticalOptions="Center" />
+            </Border>
+            <Button x:Name="RuleBtn" Grid.Column="2" Text="규칙" FontSize="12" CornerRadius="12"
+                    BackgroundColor="#1E293B" TextColor="#38BDF8" HeightRequest="38" Padding="12,0" Clicked="OnSettingClicked" />
+            <Button x:Name="BeginBtn" Grid.Column="3" Text="새 게임" FontSize="12" CornerRadius="12"
+                    BackgroundColor="{StaticResource AccentEmerald}" TextColor="White" HeightRequest="38" Padding="12,0" Clicked="OnRetryClicked" />
         </Grid>
 
-        <!-- Player Cards -->
-        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="10">
-            <Border x:Name="BlackCard" Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="10">
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                    <Image Source="black_stone.png" WidthRequest="34" HeightRequest="34" />
-                    <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
-                        <Label x:Name="BlackTagLabel" Text="흑 (선공)" FontSize="10" TextColor="{StaticResource TextSecondary}" />
+        <!-- Player vs AI Matchup Cards -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="8">
+            <Border x:Name="BlackCard" Grid.Column="0" Stroke="#4F46E5" StrokeThickness="1.5"
+                    StrokeShape="RoundRectangle 16" Padding="12,10">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#1E293B" Offset="0.0" />
+                        <GradientStop Color="#0F172A" Offset="1.0" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Image Source="black_stone.png" WidthRequest="36" HeightRequest="36" />
+                    <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="2">
+                        <Label x:Name="BlackTagLabel" Text="흑 · 선공" FontSize="10" FontAttributes="Bold" TextColor="#818CF8" />
                         <Label x:Name="BlackNameLabel" Text="Player" FontSize="14" FontAttributes="Bold" LineBreakMode="TailTruncation" />
                     </VerticalStackLayout>
                 </Grid>
             </Border>
-            <Border x:Name="WhiteCard" Grid.Column="1" Style="{StaticResource CardBorderStyle}" Padding="10">
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                    <Image Source="white_stone.png" WidthRequest="34" HeightRequest="34" />
-                    <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
-                        <Label x:Name="WhiteTagLabel" Text="백 (후공)" FontSize="10" TextColor="{StaticResource TextSecondary}" />
+
+            <Border Grid.Column="1" WidthRequest="32" HeightRequest="32" StrokeShape="RoundRectangle 16"
+                    BackgroundColor="#1E293B" Stroke="#334155" StrokeThickness="1" VerticalOptions="Center">
+                <Label Text="VS" FontSize="11" FontAttributes="Bold" TextColor="{StaticResource AccentGold}"
+                       HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+            </Border>
+
+            <Border x:Name="WhiteCard" Grid.Column="2" Stroke="#334155" StrokeThickness="1.5"
+                    StrokeShape="RoundRectangle 16" Padding="12,10">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#1E293B" Offset="0.0" />
+                        <GradientStop Color="#0F172A" Offset="1.0" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Image Source="white_stone.png" WidthRequest="36" HeightRequest="36" />
+                    <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="2">
+                        <Label x:Name="WhiteTagLabel" Text="백 · 후공" FontSize="10" FontAttributes="Bold" TextColor="#38BDF8" />
                         <Label x:Name="WhiteNameLabel" Text="AlphaMok AI" FontSize="14" FontAttributes="Bold" LineBreakMode="TailTruncation" />
                     </VerticalStackLayout>
                 </Grid>
@@ -41,16 +71,20 @@
 
         <!-- Omok Board -->
         <Grid Grid.Row="2" x:Name="BoardContainer" VerticalOptions="Center" HorizontalOptions="Center">
+            <Grid.Shadow>
+                <Shadow Brush="#000000" Offset="0,8" Radius="20" Opacity="0.55" />
+            </Grid.Shadow>
             <ctrl:OmokBoardView x:Name="BoardView" />
         </Grid>
 
         <!-- Controls -->
         <Grid Grid.Row="3" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="8">
-            <Button Grid.Column="0" Text="◀" FontSize="16" BackgroundColor="{StaticResource BgCard}" HeightRequest="48" Clicked="OnLeftClicked" />
-            <Button Grid.Column="1" Text="▲" FontSize="16" BackgroundColor="{StaticResource BgCard}" HeightRequest="48" Clicked="OnUpClicked" />
-            <Button x:Name="PutBtn" Grid.Column="2" Text="착수" FontSize="15" BackgroundColor="{StaticResource AccentIndigo}" HeightRequest="48" Clicked="OnPutStoneClicked" />
-            <Button Grid.Column="3" Text="▼" FontSize="16" BackgroundColor="{StaticResource BgCard}" HeightRequest="48" Clicked="OnDownClicked" />
-            <Button Grid.Column="4" Text="▶" FontSize="16" BackgroundColor="{StaticResource BgCard}" HeightRequest="48" Clicked="OnRightClicked" />
+            <Button Grid.Column="0" Text="◀" FontSize="16" CornerRadius="14" BackgroundColor="#1E293B" TextColor="#E2E8F0" HeightRequest="48" Clicked="OnLeftClicked" />
+            <Button Grid.Column="1" Text="▲" FontSize="16" CornerRadius="14" BackgroundColor="#1E293B" TextColor="#E2E8F0" HeightRequest="48" Clicked="OnUpClicked" />
+            <Button x:Name="PutBtn" Grid.Column="2" Text="착수" FontSize="15" FontAttributes="Bold" CornerRadius="14"
+                    BackgroundColor="{StaticResource AccentIndigo}" TextColor="White" HeightRequest="48" Clicked="OnPutStoneClicked" />
+            <Button Grid.Column="3" Text="▼" FontSize="16" CornerRadius="14" BackgroundColor="#1E293B" TextColor="#E2E8F0" HeightRequest="48" Clicked="OnDownClicked" />
+            <Button Grid.Column="4" Text="▶" FontSize="16" CornerRadius="14" BackgroundColor="#1E293B" TextColor="#E2E8F0" HeightRequest="48" Clicked="OnRightClicked" />
         </Grid>
     </Grid>
 </ContentPage>

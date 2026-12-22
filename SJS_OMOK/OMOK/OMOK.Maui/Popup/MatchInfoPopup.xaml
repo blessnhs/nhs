@@ -3,30 +3,78 @@
                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
                xmlns:nav="clr-namespace:OMOK.Navigation"
                x:Class="OMOK.Popup.MatchInfoPopup">
-    <Grid VerticalOptions="Center" HorizontalOptions="Center" Padding="24">
-        <Border BackgroundColor="{StaticResource BgCard}"
+    <Grid VerticalOptions="Center" HorizontalOptions="Center" Padding="20">
+        <Border x:Name="CardBorder"
                 Stroke="{StaticResource AccentIndigo}"
-                StrokeThickness="1.5"
-                StrokeShape="RoundRectangle 22"
-                Padding="28,24"
-                WidthRequest="280">
+                StrokeThickness="2"
+                StrokeShape="RoundRectangle 24"
+                Padding="26,24"
+                WidthRequest="310">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#1E293B" Offset="0.0" />
+                    <GradientStop Color="#0F172A" Offset="1.0" />
+                </LinearGradientBrush>
+            </Border.Background>
+            <Border.Shadow>
+                <Shadow Brush="#000000" Offset="0,10" Radius="24" Opacity="0.55" />
+            </Border.Shadow>
+
             <VerticalStackLayout Spacing="16" HorizontalOptions="Center">
+                <!-- Mode Pill Badge -->
+                <Border x:Name="ModeBadge" BackgroundColor="#312E81" StrokeThickness="0"
+                        StrokeShape="RoundRectangle 12" Padding="14,5" HorizontalOptions="Center">
+                    <Label x:Name="ModeBadgeLabel" Text="⚔️ 실시간 1:1 대국" FontSize="12" FontAttributes="Bold" TextColor="#E0E7FF" />
+                </Border>
+
                 <Label x:Name="TitleLabel"
-                       Text="실시간 1:1 매칭"
-                       FontSize="18"
+                       Text="실시간 오목 1:1 매칭"
+                       FontSize="20"
                        FontAttributes="Bold"
+                       TextColor="#F8FAFC"
                        HorizontalTextAlignment="Center" />
-                <ActivityIndicator IsRunning="True" Color="{StaticResource AccentCyan}" WidthRequest="46" HeightRequest="46" />
+
+                <!-- Dual Stone Matchmaking Visual -->
+                <Grid ColumnDefinitions="Auto,Auto,Auto" ColumnSpacing="18" HorizontalOptions="Center" Margin="0,4">
+                    <Border Grid.Column="0" WidthRequest="52" HeightRequest="52" StrokeShape="RoundRectangle 26"
+                            BackgroundColor="#111827" Stroke="#475569" StrokeThickness="1.5">
+                        <Image Source="black_stone.png" WidthRequest="34" HeightRequest="34" HorizontalOptions="Center" VerticalOptions="Center" />
+                    </Border>
+                    <ActivityIndicator x:Name="MatchSpinner" Grid.Column="1" IsRunning="True"
+                                       Color="{StaticResource AccentCyan}" WidthRequest="38" HeightRequest="38" VerticalOptions="Center" />
+                    <Border Grid.Column="2" WidthRequest="52" HeightRequest="52" StrokeShape="RoundRectangle 26"
+                            BackgroundColor="#1E293B" Stroke="#64748B" StrokeThickness="1.5">
+                        <Image Source="white_stone.png" WidthRequest="34" HeightRequest="34" HorizontalOptions="Center" VerticalOptions="Center" />
+                    </Border>
+                </Grid>
+
+                <!-- Elapsed Timer & Grade Chip -->
+                <HorizontalStackLayout Spacing="10" HorizontalOptions="Center">
+                    <Border BackgroundColor="#0B1324" Stroke="#334155" StrokeThickness="1"
+                            StrokeShape="RoundRectangle 10" Padding="12,5">
+                        <Label x:Name="ElapsedLabel" Text="⏱ 00:00" FontSize="13" FontAttributes="Bold" TextColor="{StaticResource AccentGold}" />
+                    </Border>
+                    <Border BackgroundColor="#0B1324" Stroke="#334155" StrokeThickness="1"
+                            StrokeShape="RoundRectangle 10" Padding="12,5">
+                        <Label x:Name="MyGradeLabel" Text="내 급수: 19급" FontSize="12" FontAttributes="Bold" TextColor="{StaticResource AccentCyan}" />
+                    </Border>
+                </HorizontalStackLayout>
+
                 <Label x:Name="DescLabel"
-                       Text="상대방을 찾고 있습니다..."
-                       FontSize="14"
-                       TextColor="{StaticResource TextSecondary}"
+                       Text="비슷한 급수의 상대를 찾고 있습니다..."
+                       FontSize="13"
+                       TextColor="#94A3B8"
                        HorizontalTextAlignment="Center" />
+
                 <Button x:Name="CancelBtn"
                         Text="매칭 취소"
+                        FontSize="14"
+                        FontAttributes="Bold"
                         BackgroundColor="{StaticResource AccentRose}"
-                        HeightRequest="44"
-                        WidthRequest="160"
+                        TextColor="White"
+                        CornerRadius="14"
+                        HeightRequest="46"
+                        WidthRequest="200"
                         Clicked="OnCancelClicked" />
             </VerticalStackLayout>
         </Border>

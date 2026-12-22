@@ -116,6 +116,9 @@ public partial class LobbyPage : ContentPage
             });
         }
         RoomCountLabel.Text = User.Locale != "ko" ? $"{_rooms.Count}" : $"{_rooms.Count}방";
+        OnlineCountLabel.Text = User.Locale != "ko"
+            ? $"{res.VarOnlineCount} players online"
+            : $"현재 {res.VarOnlineCount}명이 접속 중입니다.";
     }
 
     private async void OnRankReceived(RANK_RES res)

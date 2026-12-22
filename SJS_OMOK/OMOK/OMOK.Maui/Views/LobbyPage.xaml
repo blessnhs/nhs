@@ -2,10 +2,22 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="OMOK.Views.LobbyPage">
-    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="14" Padding="16,18,16,14">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" RowSpacing="12" Padding="16,14,16,14">
+
+        <!-- Online User Count Banner -->
+        <Border Grid.Row="0" BackgroundColor="#162235" Stroke="#2A3B55" StrokeThickness="1"
+                StrokeShape="RoundRectangle 12" Padding="12,8">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <Ellipse Grid.Column="0" WidthRequest="9" HeightRequest="9" Fill="#22C55E" VerticalOptions="Center" />
+                <Label x:Name="OnlineCountLabel" Grid.Column="1" Text="현재 0명이 접속 중입니다."
+                       FontSize="12" FontAttributes="Bold" TextColor="#E2E8F0" VerticalOptions="Center" />
+                <Label x:Name="ServerStatusLabel" Grid.Column="2" Text="LIVE"
+                       FontSize="10" FontAttributes="Bold" TextColor="#22C55E" VerticalOptions="Center" />
+            </Grid>
+        </Border>
 
         <!-- Header: Player Profile & Google Account -->
-        <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Padding="14">
+        <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Padding="14">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                 <Border WidthRequest="54" HeightRequest="54" StrokeShape="RoundRectangle 27"
                         Stroke="{StaticResource AccentGold}" StrokeThickness="2">
@@ -28,7 +40,7 @@
         </Border>
 
         <!-- Hero Action Cards: Omok & Baduk (Real-time Match & AI Match) -->
-        <Grid Grid.Row="1" RowDefinitions="Auto,Auto" ColumnDefinitions="*,*" RowSpacing="10" ColumnSpacing="12">
+        <Grid Grid.Row="2" RowDefinitions="Auto,Auto" ColumnDefinitions="*,*" RowSpacing="10" ColumnSpacing="12">
             <Border Grid.Row="0" Grid.Column="0" Stroke="{StaticResource AccentIndigo}" StrokeThickness="1.5"
                     StrokeShape="RoundRectangle 18" Padding="14">
                 <Border.Background>
@@ -103,7 +115,7 @@
         </Grid>
 
         <!-- Notice Ticker -->
-        <Border Grid.Row="2" BackgroundColor="{StaticResource BgCard}" Stroke="{StaticResource BorderSubtle}"
+        <Border Grid.Row="3" BackgroundColor="{StaticResource BgCard}" Stroke="{StaticResource BorderSubtle}"
                 StrokeThickness="1" StrokeShape="RoundRectangle 10" Padding="12,8">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                 <Label Text="📢" FontSize="13" VerticalOptions="Center" />
@@ -115,7 +127,7 @@
         </Border>
 
         <!-- Active Rooms List -->
-        <Border Grid.Row="3" Style="{StaticResource CardBorderStyle}" Padding="14">
+        <Border Grid.Row="4" Style="{StaticResource CardBorderStyle}" Padding="14">
             <Grid RowDefinitions="Auto,*" RowSpacing="10">
                 <Grid ColumnDefinitions="*,Auto">
                     <Label x:Name="RoomListTitle" Text="진행 중인 대국방" FontSize="15" FontAttributes="Bold" />
@@ -148,7 +160,7 @@
         </Border>
 
         <!-- Bottom Navigation Bar -->
-        <Grid Grid.Row="4" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="6">
+        <Grid Grid.Row="5" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="6">
             <Button x:Name="ProfileBtn" Grid.Column="0" Text="👤 프로필" FontSize="11"
                     BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Padding="4,0" Clicked="OnProfileClicked" />
             <Button x:Name="GradeBtn" Grid.Column="1" Text="🎖️ 내 급수" FontSize="11"

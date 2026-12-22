@@ -167,6 +167,9 @@ HUB_PACKET(ROOM_LIST_REQ)
 {
 	ROOM_LIST_RES res;
 	ROOMMGR.GetRoomList(res.mutable_var_room_list());
+#pragma region OMOK_FEATURE
+	res.set_var_online_count(PLAYERMGR.Count());
+#pragma endregion OMOK_FEATURE
 	REPLY(res);
 }
 
