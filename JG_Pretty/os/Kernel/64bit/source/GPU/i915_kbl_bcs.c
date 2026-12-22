@@ -1,8 +1,7 @@
 /*
  * Intel UHD Graphics 620 (8086:5917, Gen9.5) — Stage 2
  * BCS (Blitter Command Streamer) ring allocation, GGTT mapping,
- * cache-coherent MI_FLUSH_DW fence self-test, post-submit register dump,
- * and XY_COLOR_BLT / XY_SRC_COPY_BLT hardware blit test.
+ * cache-coherent MI_FLUSH_DW fence, XY_COLOR_BLT & XY_SRC_COPY_BLT hardware tests.
  */
 #include "i915_kbl.h"
 #include "../DynamicMemory.h"
@@ -125,18 +124,20 @@ BOOL I915_KBL_BCS_Init(void)
 
     st->bcsRingCpu = (DWORD*)i915_alloc_4k(BCS_RING_SIZE, &st->bcsRingPhys);
     st->bcsHwsCpu  = (DWORD*)i915_alloc_4k(4096U, &st->bcsHwsPhys);
-    QWORD surfPhys = 0;
-    DWORD* surfCpu = (DWORD*)i915_alloc_4k(4096U, &surfPhys);
-    if (!st->bcsRingCpu || !st->bcsHwsCpu || !surfCpu)
+    st->bcsSurfCpu = (DWORD*)i915_alloc_4k(4096U, &st->bcsSurfPhys);
+    QWORD dstCopyPhys = 0;
+    DWORD* dstCopyCpu = (DWORD*)i915_alloc_4k(4096U, &dstCopyPhys);
+    if (!st->bcsRingCpu || !st->bcsHwsCpu || !st->bcsSurfCpu || !dstCopyCpu)
     {
         DebugLog_Write("I915", "S2 BCS alloc failed");
         return FALSE;
     }
 
-    /* Map BCS ring, HWS, and test surface into safe BAR2 window (0x08100000) */
+    QWORD dstCopyVa = I915_KBL_BCS_SURF_VA + 0x1000ULL;
     I915_KBL_GGTTWrite((DWORD)(I915_KBL_BCS_RING_VA >> 12), st->bcsRingPhys, I915_GGTT_PTE_PRESENT);
     I915_KBL_GGTTWrite((DWORD)(I915_KBL_BCS_HWS_VA  >> 12), st->bcsHwsPhys,  I915_GGTT_PTE_PRESENT);
-    I915_KBL_GGTTWrite((DWORD)(I915_KBL_BCS_SURF_VA >> 12), surfPhys,        I915_GGTT_PTE_PRESENT);
+    I915_KBL_GGTTWrite((DWORD)(I915_KBL_BCS_SURF_VA >> 12), st->bcsSurfPhys, I915_GGTT_PTE_PRESENT);
+    I915_KBL_GGTTWrite((DWORD)(dstCopyVa            >> 12), dstCopyPhys,     I915_GGTT_PTE_PRESENT);
 
     DWORD gfxMode = st->bcsMode;
     st->bcsExeclistMode = ((gfxMode & (1U << 15)) != 0U);
@@ -146,23 +147,22 @@ BOOL I915_KBL_BCS_Init(void)
     DWORD sampleColor[8];
     DWORD sampleCopy[10];
     BOOL cOk = I915_KBL_BCS_EncodeColorBlt(sampleColor, 8, I915_KBL_BCS_SURF_VA, 64U * 4U, 0, 0, 16, 16, 0x00AABBCCU);
-    BOOL sOk = I915_KBL_BCS_EncodeSrcCopyBlt(sampleCopy, 10, I915_KBL_BCS_SURF_VA, 64U * 4U, 0, 0,
+    BOOL sOk = I915_KBL_BCS_EncodeSrcCopyBlt(sampleCopy, 10, dstCopyVa, 64U * 4U, 0, 0,
                                              I915_KBL_BCS_SURF_VA, 64U * 4U, 0, 0, 16, 16);
     st->bcsReady = (cOk && sOk);
 
     DWORD obs = 0;
     BOOL fenceOk = FALSE;
     BOOL blitOk = FALSE;
-    DWORD postHead = 0, postTail = 0, postCtl = 0, postMiMode = 0, postGfxMode = 0, postActhd = 0, postElSt = 0;
+    BOOL copyOk = FALSE;
     DWORD surfPixel0 = 0;
+    DWORD copyPixel0 = 0;
+    DWORD postHead = 0, postTail = 0, postCtl = 0, postMiMode = 0, postGfxMode = 0, postActhd = 0, postElSt = 0;
 
     if (!st->bcsExeclistMode && I915_KBL_ForcewakeGet(I915_FORCEWAKE_BLITTER_GEN9, I915_FORCEWAKE_ACK_BLITTER_GEN9, TRUE))
     {
-        /* Clear STOP_RING bit in MI_MODE (masked write: bit 8 value 0, mask bit 24 = 1) */
         I915_KBL_Write32(I915_BCS_BASE + I915_KBL_RING_MI_MODE, 0x01000000U);
         (void)I915_KBL_Read32(I915_BCS_BASE + I915_KBL_RING_MI_MODE);
-
-        /* Explicitly keep GFX_MODE execlist bit 15 = 0 for legacy ring test */
         I915_KBL_Write32(I915_BCS_BASE + I915_KBL_GFX_MODE, 0x80000000U);
         (void)I915_KBL_Read32(I915_BCS_BASE + I915_KBL_GFX_MODE);
 
@@ -178,15 +178,30 @@ BOOL I915_KBL_BCS_Init(void)
 
         if (fenceOk)
         {
-            /* Real hardware XY_COLOR_BLT test into surfCpu (16x16, 0x00AABBCC) */
+            /* 1) XY_COLOR_BLT test into surfCpu (16x16, 0x00AABBCC) */
             for (int i = 0; i < 7; i++) bcs_ring_emit(st, sampleColor[i]);
             bcs_ring_emit(st, I915_MI_NOOP);
             DWORD obs2 = 0;
             if (I915_KBL_BCS_SubmitFlushFence(st->bcsSeqno + 1U, &obs2))
             {
-                i915_clflush_range(surfCpu, 4096U);
-                surfPixel0 = surfCpu[0];
+                i915_clflush_range(st->bcsSurfCpu, 4096U);
+                surfPixel0 = st->bcsSurfCpu[0];
                 blitOk = ((surfPixel0 & 0x00FFFFFFU) == 0x00AABBCCU);
+                st->bcsColorBlitOk = blitOk;
+            }
+
+            /* 2) XY_SRC_COPY_BLT test from surfCpu -> dstCopyCpu (16x16) */
+            if (blitOk)
+            {
+                for (int i = 0; i < 10; i++) bcs_ring_emit(st, sampleCopy[i]);
+                DWORD obs3 = 0;
+                if (I915_KBL_BCS_SubmitFlushFence(st->bcsSeqno + 2U, &obs3))
+                {
+                    i915_clflush_range(dstCopyCpu, 4096U);
+                    copyPixel0 = dstCopyCpu[0];
+                    copyOk = ((copyPixel0 & 0x00FFFFFFU) == 0x00AABBCCU);
+                    st->bcsCopyBlitOk = copyOk;
+                }
             }
         }
 
@@ -201,8 +216,8 @@ BOOL I915_KBL_BCS_Init(void)
         I915_KBL_ForcewakeGet(I915_FORCEWAKE_BLITTER_GEN9, I915_FORCEWAKE_ACK_BLITTER_GEN9, FALSE);
     }
 
-    DebugLog_Write("I915", "S2 BCS ready=%d execlist=%d fence=%d obs=0x%X blit=%d px0=0x%X",
-                   (int)st->bcsReady, (int)st->bcsExeclistMode, (int)fenceOk, obs, (int)blitOk, surfPixel0);
+    DebugLog_Write("I915", "S2 BCS fence=%d obs=0x%X color=%d(0x%X) copy=%d(0x%X)",
+                   (int)fenceOk, obs, (int)blitOk, surfPixel0, (int)copyOk, copyPixel0);
     DebugLog_Write("I915", "S2 POST head=0x%X tail=0x%X ctl=0x%X mi=0x%X gfx=0x%X acthd=0x%X elst=0x%X",
                    postHead, postTail, postCtl, postMiMode, postGfxMode, postActhd, postElSt);
     return st->bcsReady;

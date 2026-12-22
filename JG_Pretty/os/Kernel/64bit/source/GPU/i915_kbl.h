@@ -121,16 +121,22 @@ typedef struct {
     BOOL     bcsReady;
     BOOL     bcsExeclistMode;
     BOOL     bcsFenceOk;
+    BOOL     bcsColorBlitOk;
+    BOOL     bcsCopyBlitOk;
     DWORD    bcsSeqno;
     DWORD    bcsLastCompleted;
     DWORD*   bcsRingCpu;
     QWORD    bcsRingPhys;
     DWORD*   bcsHwsCpu;
     QWORD    bcsHwsPhys;
+    DWORD*   bcsSurfCpu;
+    QWORD    bcsSurfPhys;
     DWORD    bcsRingTail;
 
     /* Stage 3: RCS 3D pipeline state */
     BOOL     rcsReady;
+    BOOL     rcsFenceOk;
+    DWORD    rcsLastCompleted;
     DWORD    rcsBatchDwords;
     DWORD*   rcsRingCpu;
     QWORD    rcsRingPhys;
@@ -140,6 +146,7 @@ typedef struct {
     QWORD    rcsBatchPhys;
     DWORD*   rcsVbCpu;
     QWORD    rcsVbPhys;
+    DWORD    rcsRingTail;
 
     /* Stage 4: API bridge flags */
     BOOL     apiReady;
@@ -152,6 +159,8 @@ typedef struct {
 #define I915_CAP_BCS_HW_VERIFIED    (1U << 3)
 #define I915_CAP_RCS_3D_BATCH_READY (1U << 4)
 #define I915_CAP_API_READY          (1U << 5)
+#define I915_CAP_RCS_HW_VERIFIED    (1U << 6)
+#define I915_CAP_BCS_COPY_VERIFIED  (1U << 7)
 
 typedef struct {
     WORD  vendorId;
@@ -197,5 +206,7 @@ int  I915_KBL_RCS_BuildInitBatch(DWORD* outBuf, int maxDwords,
 BOOL I915_KBL_API_Init(void);
 void I915_KBL_API_GetCaps(I915_KBL_CAPS* outCaps);
 BOOL I915_KBL_API_CanUseHwBlit(void);
+BOOL I915_KBL_API_FillRect32(DWORD* cpuBuf, DWORD pitchBytes,
+                             WORD x, WORD y, WORD w, WORD h, DWORD color);
 
 #endif /* _I915_KBL_H_ */
