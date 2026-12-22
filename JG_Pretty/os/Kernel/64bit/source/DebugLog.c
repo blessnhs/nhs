@@ -242,6 +242,7 @@ static char dbg_find_target_drive(void)
     VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
     int count = VFS_CopyVolumeSnapshot(vols);
     char usbFat = '?';
+    char anyBootFat = '?';
     char anyFat = '?';
     int i;
 
@@ -251,16 +252,23 @@ static char dbg_find_target_drive(void)
             continue;
         if (anyFat == '?')
             anyFat = vols[i].letter;
+        char kpath[] = "?:/EFI/JGOS/Kernel64.bin";
+        kpath[0] = vols[i].letter;
+        BOOL hasKernel = (VFS_GetFileSize(kpath) > 0) ? TRUE : FALSE;
         if (vols[i].bus == BLOCKDEV_BUS_USB)
         {
             if (usbFat == '?')
                 usbFat = vols[i].letter;
-            char kpath[] = "?:/EFI/JGOS/Kernel64.bin";
-            kpath[0] = vols[i].letter;
-            if (VFS_GetFileSize(kpath) > 0)
+            if (hasKernel)
                 return vols[i].letter;
         }
+        else if (hasKernel && anyBootFat == '?')
+        {
+            anyBootFat = vols[i].letter;
+        }
     }
+    if (anyBootFat != '?')
+        return anyBootFat;
     if (usbFat != '?')
         return usbFat;
     return anyFat;
@@ -296,13 +304,22 @@ void DebugLog_Init(void)
     BOOL created = VFS_WriteFile(logPath, initBuf, DEBUGLOG_SIZE);
     FreeMemory(initBuf);
     if (!created)
-        return;
+    {
+        if (VFS_GetFileSize(logPath) < DEBUGLOG_SIZE)
+        {
+            DebugLog_Write("DBGERR", "VFS_WriteFile failed for %s", logPath);
+            return;
+        }
+    }
 
     BLOCKDEV* dev = NULL;
     QWORD lbas[DEBUGLOG_MAX_SECTORS];
     int secCount = VFS_GetFileSectorMap(logPath, &dev, lbas, DEBUGLOG_MAX_SECTORS);
     if (!dev || secCount <= 0)
+    {
+        DebugLog_Write("DBGERR", "SectorMap failed for %s (dev=%p sec=%d)", logPath, dev, secCount);
         return;
+    }
 
     BOOL bInt = dbg_lock_acquire();
     g_dbgDev = dev;
@@ -931,8 +948,15 @@ void DebugLog_OnTimerTick(WORD apicId, QWORD rip, QWORD rsp, QWORD rflags, QWORD
 
 void DebugLog_FlushTask(void)
 {
+    DWORD retryTicks = 0;
     while (1)
     {
+        if (!g_dbgReady)
+        {
+            if ((retryTicks & 3U) == 0U)
+                DebugLog_Init();
+            retryTicks++;
+        }
         if (__atomic_load_n(&g_dbgUrgentFlush, __ATOMIC_ACQUIRE) || DebugLog_HasPending())
         {
             __atomic_store_n(&g_dbgUrgentFlush, 0, __ATOMIC_RELEASE);

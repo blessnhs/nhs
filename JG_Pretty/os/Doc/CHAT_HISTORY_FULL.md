@@ -8946,3 +8946,49 @@ PPSSPP 예외는 화면에 표시된 **Exception 번호 / RIP / CR2(또는 사�
 
 h:\JGOSDBG.LOG 로그 파일이 왜 없는지 확인해봐
 
+<!-- agy-entry:10809:PLANNER_RESPONSE:2026-12-22T12:52:58Z -->
+### 어시스턴트 응답 (2026-12-22T12:52:58Z)
+
+### 1. `wifimgr.exe` 수정 · USB 배포 · Git Push 완료
+- **변경내용 / 원인**
+  - `WinApps` 폴더 구조 정리 이후 [wifimgr.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/wifimgr.c#L416-L482)의 `detect_winapps_dir()`가 `g_winAppsDir`를 `F:/WinApps`가 아닌 **`F:/WinApps/wifimgr`**로 설정하면서, 드라이버·펌웨어 탐색 경로가 `F:/WinApps/wifimgr/Drivers/rtwlanu.sys`, `rtw8822b_fw.bin`으로 잘못 조합되어 로드에 실패하고 있었습니다.
+- **수정내역**
+  - [wifimgr.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/wifimgr.c#L247-L248): 드라이버 전용 경로 `g_driversDir`(`"%c:/WinApps/Drivers"`)를 분리 추가하고, 설정/로그(`wifi_stage2.log`, `wifi_profiles.cfg`)만 `g_winAppsDir`(`"%c:/WinApps/wifimgr"`)를 사용하도록 수정했습니다.
+  - [wifimgr.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/wifimgr.c#L590-L690), [wifimgr.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/wifimgr.c#L1539): `rtw8822b_fw.bin`, `rtwlanu.sys`, `rtwlanu.inf` 참조 5곳을 `g_driversDir` 기반으로 변경했습니다.
+  - [CHAT_HISTORY_FULL.md](file:///C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md): 누락된 대화 내역 9건(Turn #218까지) 추가(append).
+- **검증 및 배포**
+  - 빌드: `wsl -e make -C /mnt/c/work/nhs/nhs/JG_Pretty/os -f makefile.uefi WinApps image` 성공 (오류 없음).
+  - USB 배포: `H:\WinApps\wifimgr\wifimgr.exe` (`242,688` bytes, SHA-256 `8F8E519D625D9EF77730AA64D3A9B5488FA2204E592C67B1B08AF81A1BFCC9FA` 일치).
+  - Git Push: `b150c447..060f5496  main -> main`.
+
+---
+
+### 2. `H:\JGOSDBG.LOG` 파일이 없는 이유
+직접 확인한 결과, USB(`H:\`, 레이블 `JGOS_USB`)는 **FAT32 (31.4GB 중 25.75GB 여유)**이고, [wifi_stage2.log](file:///H:/WinApps/wifimgr/wifi_stage2.log) (`354` bytes)는 실제 부팅 환경(`F:/`)에서 정상 기록되었습니다.
+
+커널의 [DebugLog.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/DebugLog.c#L240-L306)와 [Main.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/Main.c#L225-L229)를 보면 `JGOSDBG.LOG`가 `H:\`에 없는 원인은 아래 3가지로 좁혀집니다.
+
+1. **`DebugLog_Init()` 호출 시점에 USB 볼륨이 아직 안 올라왔거나 다른 FAT32 볼륨이 선택됨**
+   - [Main.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/Main.c#L227-L228)에서 `VFS_Initialize()` 직후 `DebugLog_Init()`을 **단 한 번만** 호출합니다.
+   - 부팅 시점에 USB가 `VFS_Initialize()`에 늦게 잡혀(`deviceManager_checkDrives`는 그 **이후**인 241행에서 시작됨) `dbg_find_target_drive()`가 `'?'`를 반환하면 그대로 포기하고, 이후 USB가 마운트돼도 `DebugLog_Init()`을 재시도하지 않습니다.
+   - 또는 노트북 내장 디스크의 **EFI FAT32 파티션**이 먼저 보였거나(`anyFat`), USB가 `BLOCKDEV_BUS_USB`로 잡히지 않았다면 내장 EFI 파티션 쪽에 `JGOSDBG.LOG`가 생성되었을 수 있습니다.
+2. **64KB 고정 파일 선할당 실패 (`VFS_WriteFile`)**
+   - [DebugLog.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/DebugLog.c#L289-L305)는 최초에 `64KB`를 `VFS_WriteFile(logPath, initBuf, 65536)`로 새로 만들고 `VFS_GetFileSectorMap()`으로 섹터 맵을 얻습니다.
+   - 둘 중 하나라도 `FALSE` / `0`을 반환하면 아무 메시지 없이 `return`하여 파일이 생기지 않습니다. (실제로 `wifi_stage2.log`가 `F:/`에서 쓰여진 점을 보면, 쓰기 자체보다는 **부팅 직후 `DebugLog_Init()` 타이밍 또는 `64KB` 신규 생성/섹터맵 실패** 가능성이 가장 높습니다.)
+
+원하시면 `DebugLog_Init()`이 **1) `VFS_Initialize()` 이후 USB(`Kernel64.bin` 보유 FAT32)가 마운트될 때까지 `DebugLog_FlushTask`에서 재시도**하고, **2) 이미 생성된 `JGOSDBG.LOG` 재사용 및 실패 시 원인 출력**하도록 보강해 재빌드·USB 배포해 드리겠습니다. 진행할까요?
+
+---
+
+<!-- agy-entry:10810:USER_INPUT:2026-12-22T12:54:10Z -->
+## Turn #219 — 사용자 (2026-12-22T12:54:10Z)
+
+진행 배포
+
+<!-- agy-entry:10820:USER_INPUT:2026-12-22T12:55:03Z -->
+## Turn #220 — 사용자 (2026-12-22T12:55:03Z)
+
+닌 F:/WinApps/wifimgr로 설정하면서, 드라이버·펌웨어 탐색 경로가 F:/WinApps/wifimgr/Drivers/rtwlanu.sys, rtw8822b_fw.bin으로 잘못 조합되어 로드에 실패하고 있었습니다.|
+
+다른 곳은 이런대가 없는지 같이 확인
+
