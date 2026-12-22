@@ -512,7 +512,13 @@ static W32_HANDLE WIN32_ABI w32_CreateFileA(const char* lpFileName, DWORD dwAcce
             f->size = realSz;
             f->data = NULL;
             f->capacity = 0;
-            f->cacheBuf = (BYTE*)AllocateMemory(65536);
+            f->cacheBuf = (BYTE*)AllocateMemory(524288);
+            f->cacheCap = f->cacheBuf ? 524288U : 0U;
+            if (!f->cacheBuf)
+            {
+                f->cacheBuf = (BYTE*)AllocateMemory(65536);
+                f->cacheCap = f->cacheBuf ? 65536U : 0U;
+            }
             f->cacheOff = 0;
             f->cacheLen = 0;
             f->pos = 0; f->used = TRUE; f->eof = FALSE;
@@ -627,10 +633,11 @@ static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nByt
             Unlock(&gs_fileIoLock);
             return 1;
         }
-        if (f->cacheBuf && toRead <= 32768)
+        DWORD cacheCap = f->cacheCap ? f->cacheCap : 65536U;
+        if (f->cacheBuf && toRead <= (cacheCap >> 1))
         {
             QWORD got = 0;
-            QWORD fetchLen = (avail < 65536ULL) ? avail : 65536ULL;
+            QWORD fetchLen = (avail < (QWORD)cacheCap) ? avail : (QWORD)cacheCap;
             if (!VFS_ReadFileAt(f->path, f->pos, f->cacheBuf, fetchLen, &got))
             {
                 if (lpRead) *lpRead = 0;
@@ -709,7 +716,7 @@ static W32_BOOL WIN32_ABI w32_CloseHandle(W32_HANDLE hObj)
             ok = VFS_WriteFile(f->path, f->data, f->size) ? 1 : 0;
         if (f->data) FreeMemory(f->data);
         if (f->cacheBuf) FreeMemory(f->cacheBuf);
-        f->data = NULL; f->cacheBuf = NULL; f->used = FALSE;
+        f->data = NULL; f->cacheBuf = NULL; f->cacheCap = 0; f->used = FALSE;
         return ok;
     }
     int tidx = thread_to_idx(hObj);

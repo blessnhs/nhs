@@ -3094,8 +3094,9 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
         return srcH;
     }
 
-    /* Fast direct-to-window 32-bit BGRA StretchDIBits: lock window ONCE per frame
-     * and scale using 16.16 fixed-point stepping (no per-pixel lock/divide!). */
+    /* Fast direct-to-window 32-bit BGRA StretchDIBits: lock window ONCE per frame,
+     * reuse scaled rows vertically when sy == prevSy, and step interior pixels with
+     * 32-bit 16.16 fixed-point math (no per-pixel lock/divide/bounds check!). */
     if (!dc->isMemDC && bpp == 32 && dc->winIdx >= 0 && dc->winIdx < WIN32_MAX_WINDOWS)
     {
         WIN32_WINDOW* pWin = &pProc->windows[dc->winIdx];
@@ -3112,27 +3113,61 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
             int dxEnd = (xDest + dstW > winW) ? (winW - xDest) : dstW;
             if (dyStart < dyEnd && dxStart < dxEnd)
             {
-                QWORD xStep = ((QWORD)srcW << 16) / (QWORD)dstW;
-                QWORD yStep = ((QWORD)srcH << 16) / (QWORD)dstH;
-                QWORD uStart = (QWORD)dxStart * xStep;
+                QWORD xStep64 = ((QWORD)srcW << 16) / (QWORD)dstW;
+                QWORD yStep64 = ((QWORD)srcH << 16) / (QWORD)dstH;
+                QWORD v = (QWORD)dyStart * yStep64;
+                QWORD uStart64 = (QWORD)dxStart * xStep64;
+                QWORD uEnd64 = (QWORD)dxEnd * xStep64;
+                BOOL exact1to1 = (dstW == srcW && xSrc + dxStart >= 0 && xSrc + dxEnd <= bmW);
+                BOOL fastX = (!exact1to1 && srcW > 0 && dstW > 0 &&
+                              xSrc >= 0 &&
+                              xSrc + (int)(((QWORD)(dxEnd - 1) * xStep64) >> 16) < bmW &&
+                              xStep64 < 0x10000000ULL &&
+                              uStart64 < 0x80000000ULL &&
+                              uEnd64 < 0xF0000000ULL);
+                DWORD xStep32 = (DWORD)xStep64;
+                DWORD uStart32 = (DWORD)uStart64;
+                int prevSy = -1;
+                const COLOR* prevDstRow = NULL;
+                int copyBytes = (dxEnd - dxStart) * 4;
                 for (int dy = dyStart; dy < dyEnd; dy++)
                 {
-                    int sy = ySrc + (int)(((QWORD)dy * yStep) >> 16);
+                    int sy = ySrc + (int)(v >> 16);
+                    v += yStep64;
                     if ((unsigned)sy >= (unsigned)bmH) continue;
+                    COLOR* dstRow = pstWindow->pstWindowBuffer + (QWORD)(baseY + dy) * (QWORD)winW + xDest;
+                    if (sy == prevSy && prevDstRow)
+                    {
+                        MemCpy(dstRow + dxStart, prevDstRow + dxStart, copyBytes);
+                        continue;
+                    }
                     int rowIdx = topDown ? sy : (bmH - 1 - sy);
                     const DWORD* srcRow = (const DWORD*)(bits + (QWORD)rowIdx * (QWORD)stride);
-                    COLOR* dstRow = pstWindow->pstWindowBuffer + (QWORD)(baseY + dy) * (QWORD)winW + xDest;
-                    if (dstW == srcW && xSrc + dxStart >= 0 && xSrc + dxEnd <= bmW)
+                    if (exact1to1)
                     {
-                        MemCpy(dstRow + dxStart, srcRow + xSrc + dxStart, (QWORD)(dxEnd - dxStart) * 4);
+                        MemCpy(dstRow + dxStart, srcRow + xSrc + dxStart, copyBytes);
+                        prevSy = sy;
+                        prevDstRow = dstRow;
+                    }
+                    else if (fastX)
+                    {
+                        const DWORD* srcBase = srcRow + xSrc;
+                        DWORD u = uStart32;
+                        for (int dx = dxStart; dx < dxEnd; dx++)
+                        {
+                            dstRow[dx] = srcBase[u >> 16] & 0x00FFFFFFU;
+                            u += xStep32;
+                        }
+                        prevSy = sy;
+                        prevDstRow = dstRow;
                     }
                     else
                     {
-                        QWORD u = uStart;
+                        QWORD u = uStart64;
                         for (int dx = dxStart; dx < dxEnd; dx++)
                         {
                             int sx = xSrc + (int)(u >> 16);
-                            u += xStep;
+                            u += xStep64;
                             if ((unsigned)sx < (unsigned)bmW)
                                 dstRow[dx] = srcRow[sx] & 0x00FFFFFFU;
                         }

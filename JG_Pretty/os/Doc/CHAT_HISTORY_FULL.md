@@ -9245,3 +9245,95 @@ PPSSPP 실행화면인데 너무 느려
 
 ---
 
+<!-- agy-entry:10993:PLANNER_RESPONSE:2026-12-22T13:48:20Z -->
+### 어시스턴트 응답 (2026-12-22T13:48:20Z)
+
+업로드해 주신 PPSSPP 영상 분석 결과, 프레임이 **12~22 FPS**로 느렸던 직접적인 커널 병목을 찾아 수정·빌드·USB 배포·Git Push 완료했습니다.
+
+---
+
+### 1. 영상 분석 결과
+- `20초` (흰 로딩 화면): `FPS: 13.0 | VPS: 12.9`
+- `38초` (반프레스토 로고): `FPS: 22.0 | VPS: 21.9`
+- `55초` (슈퍼로봇대전 A 타이틀): `FPS: 12.0 | VPS: 11.8`
+- **단순 단색 로딩 화면에서도 13 FPS로 제한**되는 점이 핵심 단서였습니다.
+
+---
+
+### 2. 원인 (Root Cause)
+- `ppsspp.exe`는 프레임 출력을 위해 **`StretchDIBits(windowDC, ...)`**를 창 DC(`!dc->isMemDC`)로 직접 호출합니다.
+- 기존 [Win32GUI.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/WIN32/Win32GUI.c#L2902-L3144)의 고속 행 블릿 경로는 **`dc->isMemDC`**일 때만 작동했고, 창 DC 직접 출력은 느린 폴백 루프를 타며 매 프레임(`~1400×800 = 110만 픽셀`)마다:
+  1. 정수 나눗셈 `(dx * srcW) / dstW` **110만 회**
+  2. `dc_put_pixel()` → `DrawPixel()` (**윈도우 락 획득/해제**) **110만 회**
+  를 수행하고 있었습니다.
+
+---
+
+### 3. 수정내역 · USB 배포 · Git Push
+- **수정내역**:
+  - [Win32GUI.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/WIN32/Win32GUI.c#L3094-L3155): `!dc->isMemDC && bpp == 32` 경로에 **프레임당 1회 윈도우 락 + 16.16 고정소수점 직접 행 스케일링 + `UpdateScreenByWindowArea()` 1회 갱신** 고속 경로를 추가했습니다. (`dstW == srcW`일 때는 `MemCpy` 고속 복사)
+  - [CHAT_HISTORY_FULL.md](file:///C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md): 누락된 대화 내역 5건(Turn #226까지) 추가(append).
+- **검증 및 배포**:
+  - 빌드: `wsl -e make -C /mnt/c/work/nhs/nhs/JG_Pretty/os -f makefile.uefi kernel image` 성공.
+  - USB 배포: `H:\EFI\JGOS\Kernel64.bin` (`894,876` bytes, SHA-256 `6BEFDDBF4552303281228A7DBAB9C9DCE2A1DBD7BE063C0D2783A6CF2AB109C6` 일치).
+  - Git Push: `248ba7f0..d7dcf3a1  main -> main`.
+
+이제 USB로 다시 부팅해서 PPSSPP(`슈로대 ap.iso`)의 FPS 개선 여부를 확인해 보시기 바랍니다.
+
+---
+
+<!-- agy-entry:10994:USER_INPUT:2026-12-22T14:10:43Z -->
+## Turn #227 — 사용자 (2026-12-22T14:10:43Z)
+
+PPSSPP FPS:31정도 나오는데 끊기고 음악도 끊겨 파일로드가 느린건지 오디오인지 확인
+
+<!-- agy-entry:11001:PLANNER_RESPONSE:2026-12-22T14:11:45Z -->
+### 어시스턴트 응답 (2026-12-22T14:11:45Z)
+
+PPSSPP의 스트리밍 파일 캐시(`Win32API.c`: 현재 64KB)와 사용 중인 오디오 API(`task-11000`)를 확인 중입니다. 완료되는 대로 두 원인을 정리해 드리겠습니다.
+
+---
+
+<!-- agy-entry:11003:PLANNER_RESPONSE:2026-12-22T14:11:57Z -->
+### 어시스턴트 응답 (2026-12-22T14:11:57Z)
+
+확인 결과 **두 가지가 모두 겹쳐서** 발생하고 있습니다. (현재 `H:\JGOSDBG.LOG`는 보이지 않아, 실제 소스 코드와 `ppsspp.exe` 임포트 기준으로 확인했습니다.)
+
+---
+
+### 1. 음악이 끊기는 직접 원인: **오디오 언더런 (`31 FPS` ≈ 실시간의 절반 속도)**
+- `ppsspp.exe`는 **`WINMM.dll`의 `waveOutOpen` / `waveOutWrite` → [hda.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/AUDIO/hda.c#L438-L562) (`HDA_PlayPCM`)** 경로를 사용합니다.
+- PSP는 60 FPS 기준(`16.6ms/프레임`)으로 오디오 PCM을 생성합니다.
+- 현재 **31 FPS**는 실시간의 약 **52% 속도**라서, 48kHz로 재생하는 HDA DMA 링 버퍼에 오디오 데이터가 절반 속도로만 공급됩니다.
+- 그 결과 버퍼가 수십~수백 ms마다 비면서 [hda.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/AUDIO/hda.c#L429-L433)의 `HDA_WatchdogTick()`이 링을 0으로 초기화해 **음악이 뚝뚝 끊깁니다**.
+- **근본 해결**: FPS를 60 근처(또는 `AutoFrameSkip` 동작)로 끌어올려 오디오 생성 속도가 100% 실시간을 따라가야 합니다.
+
+---
+
+### 2. 파일 로드도 느린지 여부: **예 (USB FAT32 스트리밍 캐시가 64KB로 작음)**
+- [Win32API.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/WIN32/Win32API.c#L515)에서 대용량 ISO 스트리밍 읽기 버퍼(`f->cacheBuf`)가 **`64KB` (`65536` bytes)**뿐입니다.
+- [Win32API.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/WIN32/Win32API.c#L630-L633)에서 캐시 미스마다 **64KB씩만** `VFS_ReadFileAt()`로 USB FAT32에서 읽어오기 때문에, `1.4GB` ISO의 BGM/영상/맵 데이터를 읽을 때 잦은 USB I/O 스톨이 발생합니다.
+
+---
+
+### 바로 적용 가능한 개선안
+1. **[Win32API.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/WIN32/Win32API.c#L515-L645) ISO 스트리밍 리드어헤드 캐시 확대**: `64KB` → **`512KB`** (`toRead <= 256KB`까지 캐시 활용)로 늘려 USB I/O 횟수를 약 8배 줄임.
+2. **`H:\WinApps\ppsspp\memstick\PSP\SYSTEM\ppsspp.ini`**: `FrameSkip`을 늘리거나 사운드/렌더링 부담 완화 확인.
+3. **[Win32GUI.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/WIN32/Win32GUI.c#L3094-L3155)**의 `StretchDIBits` 루프는 이미 **12 FPS → 31 FPS**로 2.6배 개선된 상태이며, 추가로 창 크기를 약간 줄이거나 내부 스케일링 최적화로 45~60 FPS 근접 여부를 확인할 수 있습니다.
+
+원하시면 바로 **`Win32API.c` 512KB 스트리밍 캐시 확대**를 적용해 빌드·USB 배포·Git Push하겠습니다. 진행할까요?
+
+---
+
+<!-- agy-entry:11004:USER_INPUT:2026-12-22T14:17:35Z -->
+## Turn #228 — 사용자 (2026-12-22T14:17:35Z)
+
+1,3번 적용
+
+<!-- agy-entry:11027:PLANNER_RESPONSE:2026-12-22T14:19:31Z -->
+### 어시스턴트 응답 (2026-12-22T14:19:31Z)
+
+커널 및 UEFI 이미지 빌드를 실행 중입니다 (`Win32API.c` 512KB 스트리밍 리드어헤드 캐시 및 `Win32GUI.c` `StretchDIBits` 세로 행 재사용 + 32비트 고정소수점 고속 루프 적용). 완료되는 대로 USB 배포와 Git 커밋/푸시를 진행하겠습니다.
+
+---
+

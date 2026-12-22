@@ -113,6 +113,7 @@ typedef struct {
     BYTE*       cacheBuf;
     QWORD       cacheOff;
     DWORD       cacheLen;
+    DWORD       cacheCap;
 } WIN32_FILE;
 
 typedef struct {
