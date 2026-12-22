@@ -49,6 +49,15 @@ Room::Room(void)
 	m_State = State::Prepare;
 	m_TurnIndex = 0;
 	m_IsOmokGameRoom = false;
+	m_IsBadukGameRoom = false;
+	for (int i = 0; i < BADUK_SIZE; i++)
+		for (int j = 0; j < BADUK_SIZE; j++)
+			m_BadukBoard[i][j] = eTeam::None;
+	m_BadukKoX = -1;
+	m_BadukKoY = -1;
+	m_BadukPassCount = 0;
+	m_BadukBlackCaptures = 0;
+	m_BadukWhiteCaptures = 0;
 #pragma endregion OMOK_FEATURE
 }
 
@@ -536,6 +545,234 @@ DWORD Room::GetTurnPlayerId()
 void Room::IncTurnPlayerId()
 {
 	m_TurnIndex++;
+}
+
+void Room::ClearBadukBoard()
+{
+	EnterCriticalSection(&m_PublicLock);
+	for (int i = 0; i < BADUK_SIZE; i++)
+		for (int j = 0; j < BADUK_SIZE; j++)
+			m_BadukBoard[i][j] = eTeam::None;
+	m_BadukKoX = -1;
+	m_BadukKoY = -1;
+	m_BadukPassCount = 0;
+	m_BadukBlackCaptures = 0;
+	m_BadukWhiteCaptures = 0;
+	m_TurnIndex = 0;
+	LeaveCriticalSection(&m_PublicLock);
+}
+
+Room::BadukMoveResult Room::TryPlaceBadukStone(DWORD playerId, int x, int y, eTeam team, bool isPass,
+	std::vector<int>& outCapturedPos, int& outBlackCaptures, int& outWhiteCaptures)
+{
+	outCapturedPos.clear();
+	EnterCriticalSection(&m_PublicLock);
+
+	if (m_State != State::Game || !m_IsBadukGameRoom)
+	{
+		LeaveCriticalSection(&m_PublicLock);
+		return BadukMoveResult::NotPlaying;
+	}
+
+	if (GetTurnPlayerId() != playerId)
+	{
+		LeaveCriticalSection(&m_PublicLock);
+		return BadukMoveResult::NotYourTurn;
+	}
+
+	if (isPass)
+	{
+		m_BadukKoX = -1;
+		m_BadukKoY = -1;
+		++m_BadukPassCount;
+		++m_TurnIndex;
+		outBlackCaptures = m_BadukBlackCaptures;
+		outWhiteCaptures = m_BadukWhiteCaptures;
+		if (m_BadukPassCount >= 2)
+		{
+			m_State = State::End;
+			LeaveCriticalSection(&m_PublicLock);
+			return BadukMoveResult::BothPassed;
+		}
+		LeaveCriticalSection(&m_PublicLock);
+		return BadukMoveResult::Passed;
+	}
+
+	if (x < 0 || y < 0 || x >= BADUK_SIZE || y >= BADUK_SIZE || m_BadukBoard[y][x] != eTeam::None)
+	{
+		LeaveCriticalSection(&m_PublicLock);
+		return BadukMoveResult::InvalidCell;
+	}
+
+	if (x == m_BadukKoX && y == m_BadukKoY)
+	{
+		LeaveCriticalSection(&m_PublicLock);
+		return BadukMoveResult::KoViolation;
+	}
+
+	const eTeam opp = (team == eTeam::BLACK) ? eTeam::WHITE : eTeam::BLACK;
+	m_BadukBoard[y][x] = team;
+
+	auto collectGroup = [&](int sx, int sy, eTeam color, std::vector<std::pair<int, int>>& group, int& liberties)
+	{
+		group.clear();
+		liberties = 0;
+		bool visited[BADUK_SIZE][BADUK_SIZE] = {};
+		bool libVisited[BADUK_SIZE][BADUK_SIZE] = {};
+		std::vector<std::pair<int, int>> stack;
+		stack.emplace_back(sx, sy);
+		visited[sy][sx] = true;
+		const int dx[4] = { 1, -1, 0, 0 };
+		const int dy[4] = { 0, 0, 1, -1 };
+
+		while (!stack.empty())
+		{
+			auto cur = stack.back();
+			stack.pop_back();
+			group.push_back(cur);
+
+			for (int d = 0; d < 4; ++d)
+			{
+				int nx = cur.first + dx[d];
+				int ny = cur.second + dy[d];
+				if (nx < 0 || ny < 0 || nx >= BADUK_SIZE || ny >= BADUK_SIZE)
+					continue;
+				if (m_BadukBoard[ny][nx] == eTeam::None)
+				{
+					if (!libVisited[ny][nx])
+					{
+						libVisited[ny][nx] = true;
+						++liberties;
+					}
+				}
+				else if (m_BadukBoard[ny][nx] == color && !visited[ny][nx])
+				{
+					visited[ny][nx] = true;
+					stack.emplace_back(nx, ny);
+				}
+			}
+		}
+	};
+
+	const int dx[4] = { 1, -1, 0, 0 };
+	const int dy[4] = { 0, 0, 1, -1 };
+	std::vector<std::pair<int, int>> group;
+	int liberties = 0;
+
+	// Capture adjacent opponent groups with 0 liberties
+	for (int d = 0; d < 4; ++d)
+	{
+		int nx = x + dx[d];
+		int ny = y + dy[d];
+		if (nx < 0 || ny < 0 || nx >= BADUK_SIZE || ny >= BADUK_SIZE)
+			continue;
+		if (m_BadukBoard[ny][nx] == opp)
+		{
+			collectGroup(nx, ny, opp, group, liberties);
+			if (liberties == 0)
+			{
+				for (const auto& pt : group)
+				{
+					m_BadukBoard[pt.second][pt.first] = eTeam::None;
+					outCapturedPos.push_back(pt.second * BADUK_SIZE + pt.first);
+				}
+			}
+		}
+	}
+
+	// Check suicide for placed group
+	collectGroup(x, y, team, group, liberties);
+	if (liberties == 0 && outCapturedPos.empty())
+	{
+		m_BadukBoard[y][x] = eTeam::None;
+		LeaveCriticalSection(&m_PublicLock);
+		return BadukMoveResult::Suicide;
+	}
+
+	// Ko detection: single stone placed, single stone captured, placed group has size 1 and 1 liberty
+	if (outCapturedPos.size() == 1 && group.size() == 1 && liberties == 1)
+	{
+		const int capPos = outCapturedPos[0];
+		m_BadukKoX = capPos % BADUK_SIZE;
+		m_BadukKoY = capPos / BADUK_SIZE;
+	}
+	else
+	{
+		m_BadukKoX = -1;
+		m_BadukKoY = -1;
+	}
+
+	if (team == eTeam::BLACK)
+		m_BadukBlackCaptures += static_cast<int>(outCapturedPos.size());
+	else
+		m_BadukWhiteCaptures += static_cast<int>(outCapturedPos.size());
+
+	m_BadukPassCount = 0;
+	++m_TurnIndex;
+	outBlackCaptures = m_BadukBlackCaptures;
+	outWhiteCaptures = m_BadukWhiteCaptures;
+
+	LeaveCriticalSection(&m_PublicLock);
+	return BadukMoveResult::Placed;
+}
+
+void Room::ComputeBadukScore(float& outBlackScore, float& outWhiteScore)
+{
+	EnterCriticalSection(&m_PublicLock);
+	int blackTerritory = 0;
+	int whiteTerritory = 0;
+	bool visited[BADUK_SIZE][BADUK_SIZE] = {};
+	const int dx[4] = { 1, -1, 0, 0 };
+	const int dy[4] = { 0, 0, 1, -1 };
+
+	for (int y = 0; y < BADUK_SIZE; ++y)
+	{
+		for (int x = 0; x < BADUK_SIZE; ++x)
+		{
+			if (m_BadukBoard[y][x] != eTeam::None || visited[y][x])
+				continue;
+
+			int regionCount = 0;
+			bool touchesBlack = false;
+			bool touchesWhite = false;
+			std::vector<std::pair<int, int>> stack;
+			stack.emplace_back(x, y);
+			visited[y][x] = true;
+
+			while (!stack.empty())
+			{
+				auto cur = stack.back();
+				stack.pop_back();
+				++regionCount;
+
+				for (int d = 0; d < 4; ++d)
+				{
+					int nx = cur.first + dx[d];
+					int ny = cur.second + dy[d];
+					if (nx < 0 || ny < 0 || nx >= BADUK_SIZE || ny >= BADUK_SIZE)
+						continue;
+					if (m_BadukBoard[ny][nx] == eTeam::BLACK)
+						touchesBlack = true;
+					else if (m_BadukBoard[ny][nx] == eTeam::WHITE)
+						touchesWhite = true;
+					else if (!visited[ny][nx])
+					{
+						visited[ny][nx] = true;
+						stack.emplace_back(nx, ny);
+					}
+				}
+			}
+
+			if (touchesBlack && !touchesWhite)
+				blackTerritory += regionCount;
+			else if (touchesWhite && !touchesBlack)
+				whiteTerritory += regionCount;
+		}
+	}
+
+	outBlackScore = static_cast<float>(blackTerritory + m_BadukBlackCaptures);
+	outWhiteScore = static_cast<float>(whiteTerritory + m_BadukWhiteCaptures) + 6.5f;
+	LeaveCriticalSection(&m_PublicLock);
 }
 #pragma endregion OMOK_FEATURE
 

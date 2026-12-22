@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ctrl="clr-namespace:OMOK.Controls"
+             x:Class="OMOK.Views.BadukRoomPage">
+    <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="8" Padding="12,14,12,14">
+
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <Button x:Name="LeaveBtn" Grid.Column="0" Text="기권/나가기" FontSize="12"
+                    BackgroundColor="{StaticResource BgCard}" HeightRequest="38" Padding="12,0" Clicked="OnLeaveClicked" />
+            <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="3">
+                <Label x:Name="TurnStatusLabel" Text="바둑 대국 중" FontSize="13" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                <ProgressBar x:Name="TurnProgress" Progress="1.0" ProgressColor="{StaticResource AccentGold}" />
+            </VerticalStackLayout>
+            <Border Grid.Column="2" BackgroundColor="{StaticResource BgCard}" Stroke="{StaticResource BorderSubtle}"
+                    StrokeShape="RoundRectangle 10" Padding="10,6" VerticalOptions="Center">
+                <Label x:Name="TimerLabel" Text="60s" FontSize="13" FontAttributes="Bold" TextColor="{StaticResource AccentGold}" />
+            </Border>
+        </Grid>
+
+        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="10">
+            <Border x:Name="BlackCard" Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="10">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <Image Source="black_stone.png" WidthRequest="34" HeightRequest="34" />
+                    <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                        <Label x:Name="BlackNameLabel" Text="흑" FontSize="13" FontAttributes="Bold" LineBreakMode="TailTruncation" />
+                        <Label x:Name="BlackCapLabel" Text="사석: 0" FontSize="11" TextColor="{StaticResource AccentCyan}" />
+                    </VerticalStackLayout>
+                </Grid>
+            </Border>
+            <Border x:Name="WhiteCard" Grid.Column="1" Style="{StaticResource CardBorderStyle}" Padding="10">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <Image Source="white_stone.png" WidthRequest="34" HeightRequest="34" />
+                    <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                        <Label x:Name="WhiteNameLabel" Text="백" FontSize="13" FontAttributes="Bold" LineBreakMode="TailTruncation" />
+                        <Label x:Name="WhiteCapLabel" Text="사석: 0 (덤 6.5)" FontSize="11" TextColor="{StaticResource AccentCyan}" />
+                    </VerticalStackLayout>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <Grid Grid.Row="2" x:Name="BoardContainer" VerticalOptions="Center" HorizontalOptions="Center">
+            <ctrl:BadukBoardView x:Name="BoardView" />
+        </Grid>
+
+        <Grid Grid.Row="3" ColumnDefinitions="*,*" ColumnSpacing="10">
+            <Button x:Name="PassBtn" Grid.Column="0" Text="한수 쉼 (Pass)" FontSize="13"
+                    BackgroundColor="{StaticResource BgCardLight}" HeightRequest="42" Clicked="OnPassClicked" />
+            <Button x:Name="PutBtn" Grid.Column="1" Text="착수" FontSize="14"
+                    BackgroundColor="{StaticResource AccentIndigo}" HeightRequest="42" Clicked="OnPutStoneClicked" />
+        </Grid>
+
+        <Grid Grid.Row="4" ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
+            <Button Grid.Column="0" Text="◀" FontSize="15" BackgroundColor="{StaticResource BgCard}" HeightRequest="44" Clicked="OnLeftClicked" />
+            <Button Grid.Column="1" Text="▲" FontSize="15" BackgroundColor="{StaticResource BgCard}" HeightRequest="44" Clicked="OnUpClicked" />
+            <Button Grid.Column="2" Text="▼" FontSize="15" BackgroundColor="{StaticResource BgCard}" HeightRequest="44" Clicked="OnDownClicked" />
+            <Button Grid.Column="3" Text="▶" FontSize="15" BackgroundColor="{StaticResource BgCard}" HeightRequest="44" Clicked="OnRightClicked" />
+        </Grid>
+    </Grid>
+</ContentPage>

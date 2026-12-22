@@ -27,10 +27,10 @@
             </Grid>
         </Border>
 
-        <!-- Hero Action Cards: Real-time Match & AI Match -->
-        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="12">
-            <Border Grid.Column="0" Stroke="{StaticResource AccentIndigo}" StrokeThickness="1.5"
-                    StrokeShape="RoundRectangle 18" Padding="16">
+        <!-- Hero Action Cards: Omok & Baduk (Real-time Match & AI Match) -->
+        <Grid Grid.Row="1" RowDefinitions="Auto,Auto" ColumnDefinitions="*,*" RowSpacing="10" ColumnSpacing="12">
+            <Border Grid.Row="0" Grid.Column="0" Stroke="{StaticResource AccentIndigo}" StrokeThickness="1.5"
+                    StrokeShape="RoundRectangle 18" Padding="14">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                         <GradientStop Color="#4F46E5" Offset="0.0" />
@@ -40,15 +40,15 @@
                 <Border.GestureRecognizers>
                     <TapGestureRecognizer Tapped="OnMatchClicked" />
                 </Border.GestureRecognizers>
-                <VerticalStackLayout Spacing="6">
-                    <Label Text="⚔️" FontSize="26" />
-                    <Label x:Name="MatchTitleLabel" Text="실시간 매칭" FontSize="17" FontAttributes="Bold" />
-                    <Label x:Name="MatchSubLabel" Text="전 세계 유저와 1:1 대국" FontSize="11" TextColor="#E2E8F0" />
+                <VerticalStackLayout Spacing="4">
+                    <Label Text="⚔️" FontSize="24" />
+                    <Label x:Name="MatchTitleLabel" Text="오목 실시간 매칭" FontSize="15" FontAttributes="Bold" />
+                    <Label x:Name="MatchSubLabel" Text="전 세계 유저와 1:1 오목" FontSize="11" TextColor="#E2E8F0" />
                 </VerticalStackLayout>
             </Border>
 
-            <Border Grid.Column="1" Stroke="{StaticResource AccentCyan}" StrokeThickness="1.5"
-                    StrokeShape="RoundRectangle 18" Padding="16">
+            <Border Grid.Row="0" Grid.Column="1" Stroke="{StaticResource AccentCyan}" StrokeThickness="1.5"
+                    StrokeShape="RoundRectangle 18" Padding="14">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                         <GradientStop Color="#0284C7" Offset="0.0" />
@@ -58,10 +58,46 @@
                 <Border.GestureRecognizers>
                     <TapGestureRecognizer Tapped="OnSingleMatchClicked" />
                 </Border.GestureRecognizers>
-                <VerticalStackLayout Spacing="6">
-                    <Label Text="🤖" FontSize="26" />
-                    <Label x:Name="AiTitleLabel" Text="AI 대전" FontSize="17" FontAttributes="Bold" />
+                <VerticalStackLayout Spacing="4">
+                    <Label Text="🤖" FontSize="24" />
+                    <Label x:Name="AiTitleLabel" Text="오목 AI 대전" FontSize="15" FontAttributes="Bold" />
                     <Label x:Name="AiSubLabel" Text="렌주룰 · 고모쿠 연습" FontSize="11" TextColor="#E2E8F0" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border Grid.Row="1" Grid.Column="0" Stroke="#F59E0B" StrokeThickness="1.5"
+                    StrokeShape="RoundRectangle 18" Padding="14">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#B45309" Offset="0.0" />
+                        <GradientStop Color="#D97706" Offset="1.0" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnBadukMatchClicked" />
+                </Border.GestureRecognizers>
+                <VerticalStackLayout Spacing="4">
+                    <Label Text="⚫⚪" FontSize="22" />
+                    <Label x:Name="BadukMatchTitleLabel" Text="바둑 실시간 매칭" FontSize="15" FontAttributes="Bold" />
+                    <Label x:Name="BadukMatchSubLabel" Text="19줄 정통 바둑 1:1 대국" FontSize="11" TextColor="#FEF3C7" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border Grid.Row="1" Grid.Column="1" Stroke="#10B981" StrokeThickness="1.5"
+                    StrokeShape="RoundRectangle 18" Padding="14">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#047857" Offset="0.0" />
+                        <GradientStop Color="#059669" Offset="1.0" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnBadukAiClicked" />
+                </Border.GestureRecognizers>
+                <VerticalStackLayout Spacing="4">
+                    <Label Text="🧠" FontSize="24" />
+                    <Label x:Name="BadukAiTitleLabel" Text="바둑 AI 대전" FontSize="15" FontAttributes="Bold" />
+                    <Label x:Name="BadukAiSubLabel" Text="19줄 바둑 AI 연습 대국" FontSize="11" TextColor="#D1FAE5" />
                 </VerticalStackLayout>
             </Border>
         </Grid>
@@ -112,15 +148,17 @@
         </Border>
 
         <!-- Bottom Navigation Bar -->
-        <Grid Grid.Row="4" ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
-            <Button x:Name="ProfileBtn" Grid.Column="0" Text="👤 프로필" FontSize="12"
-                    BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Clicked="OnProfileClicked" />
-            <Button x:Name="HistoryBtn" Grid.Column="1" Text="📊 기록" FontSize="12"
-                    BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Clicked="OnHistoryClicked" />
-            <Button x:Name="RankBtn" Grid.Column="2" Text="🏆 랭킹" FontSize="12"
-                    BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Clicked="OnRankClicked" />
-            <Button x:Name="SettingBtn" Grid.Column="3" Text="⚙️ 설정" FontSize="12"
-                    BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Clicked="OnSettingClicked" />
+        <Grid Grid.Row="4" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="6">
+            <Button x:Name="ProfileBtn" Grid.Column="0" Text="👤 프로필" FontSize="11"
+                    BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Padding="4,0" Clicked="OnProfileClicked" />
+            <Button x:Name="GradeBtn" Grid.Column="1" Text="🎖️ 내 급수" FontSize="11"
+                    BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Padding="4,0" Clicked="OnMyGradeClicked" />
+            <Button x:Name="HistoryBtn" Grid.Column="2" Text="📊 기록" FontSize="11"
+                    BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Padding="4,0" Clicked="OnHistoryClicked" />
+            <Button x:Name="RankBtn" Grid.Column="3" Text="🏆 랭킹" FontSize="11"
+                    BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Padding="4,0" Clicked="OnRankClicked" />
+            <Button x:Name="SettingBtn" Grid.Column="4" Text="⚙️ 설정" FontSize="11"
+                    BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Padding="4,0" Clicked="OnSettingClicked" />
         </Grid>
     </Grid>
 </ContentPage>

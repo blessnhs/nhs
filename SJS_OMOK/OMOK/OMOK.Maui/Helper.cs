@@ -50,4 +50,29 @@ public static class Helper
 
         return User.Locale != "ko" ? $"{o} Kyu" : $"{o}급";
     }
+
+    public const int MaxLevel = 27;
+
+    public static int WinsRequiredForLevel(int level)
+    {
+        if (level <= 0) return 0;
+        if (level > MaxLevel) level = MaxLevel;
+        if (level <= 10) return level;
+        if (level <= 18) return 10 + (level - 10) * 2;
+        return 26 + (level - 18) * 3;
+    }
+
+    public static int CalcLevelFromWins(int totalWins)
+    {
+        if (totalWins <= 0) return 0;
+        int lv = 0;
+        for (int i = 1; i <= MaxLevel; i++)
+        {
+            if (totalWins >= WinsRequiredForLevel(i))
+                lv = i;
+            else
+                break;
+        }
+        return lv;
+    }
 }

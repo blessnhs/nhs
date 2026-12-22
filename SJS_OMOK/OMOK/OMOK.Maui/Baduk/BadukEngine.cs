@@ -1,0 +1,294 @@
+namespace OMOK.Baduk;
+
+public enum BadukPlaceStatus
+{
+    Ok,
+    InvalidCell,
+    Suicide,
+    KoViolation
+}
+
+public sealed class BadukEngine
+{
+    public const int Size = 19;
+    public const float Komi = 6.5f;
+
+    public eTeam[,] Board { get; } = new eTeam[Size, Size];
+    public int KoX { get; private set; } = -1;
+    public int KoY { get; private set; } = -1;
+    public int PassCount { get; private set; }
+    public int BlackCaptures { get; private set; }
+    public int WhiteCaptures { get; private set; }
+    public eTeam CurrentTurn { get; private set; } = eTeam.Black;
+
+    private static readonly int[] Dx = { 1, -1, 0, 0 };
+    private static readonly int[] Dy = { 0, 0, 1, -1 };
+    private readonly Random _rng = new();
+
+    public void Reset()
+    {
+        Array.Clear(Board, 0, Board.Length);
+        KoX = -1;
+        KoY = -1;
+        PassCount = 0;
+        BlackCaptures = 0;
+        WhiteCaptures = 0;
+        CurrentTurn = eTeam.Black;
+    }
+
+    public bool Pass(out bool bothPassed)
+    {
+        KoX = -1;
+        KoY = -1;
+        PassCount++;
+        CurrentTurn = CurrentTurn == eTeam.Black ? eTeam.White : eTeam.Black;
+        bothPassed = PassCount >= 2;
+        return true;
+    }
+
+    public BadukPlaceStatus TryPlace(int x, int y, eTeam team, out List<(int X, int Y)> captured)
+    {
+        captured = new List<(int X, int Y)>();
+        if (x < 0 || y < 0 || x >= Size || y >= Size || Board[y, x] != eTeam.None)
+            return BadukPlaceStatus.InvalidCell;
+
+        if (x == KoX && y == KoY)
+            return BadukPlaceStatus.KoViolation;
+
+        eTeam opp = team == eTeam.Black ? eTeam.White : eTeam.Black;
+        Board[y, x] = team;
+
+        for (int d = 0; d < 4; d++)
+        {
+            int nx = x + Dx[d];
+            int ny = y + Dy[d];
+            if (nx < 0 || ny < 0 || nx >= Size || ny >= Size || Board[ny, nx] != opp)
+                continue;
+
+            var (oppGroup, oppLibs) = CollectGroup(nx, ny, opp);
+            if (oppLibs == 0)
+            {
+                foreach (var pt in oppGroup)
+                {
+                    Board[pt.Y, pt.X] = eTeam.None;
+                    captured.Add(pt);
+                }
+            }
+        }
+
+        var (myGroup, myLibs) = CollectGroup(x, y, team);
+        if (myLibs == 0 && captured.Count == 0)
+        {
+            Board[y, x] = eTeam.None;
+            return BadukPlaceStatus.Suicide;
+        }
+
+        if (captured.Count == 1 && myGroup.Count == 1 && myLibs == 1)
+        {
+            KoX = captured[0].X;
+            KoY = captured[0].Y;
+        }
+        else
+        {
+            KoX = -1;
+            KoY = -1;
+        }
+
+        if (team == eTeam.Black)
+            BlackCaptures += captured.Count;
+        else
+            WhiteCaptures += captured.Count;
+
+        PassCount = 0;
+        CurrentTurn = opp;
+        return BadukPlaceStatus.Ok;
+    }
+
+    public (List<(int X, int Y)> Group, int Liberties) CollectGroup(int sx, int sy, eTeam color)
+    {
+        var group = new List<(int X, int Y)>();
+        bool[,] visited = new bool[Size, Size];
+        bool[,] libVisited = new bool[Size, Size];
+        var stack = new Stack<(int X, int Y)>();
+        stack.Push((sx, sy));
+        visited[sy, sx] = true;
+        int liberties = 0;
+
+        while (stack.Count > 0)
+        {
+            var cur = stack.Pop();
+            group.Add(cur);
+
+            for (int d = 0; d < 4; d++)
+            {
+                int nx = cur.X + Dx[d];
+                int ny = cur.Y + Dy[d];
+                if (nx < 0 || ny < 0 || nx >= Size || ny >= Size)
+                    continue;
+
+                if (Board[ny, nx] == eTeam.None)
+                {
+                    if (!libVisited[ny, nx])
+                    {
+                        libVisited[ny, nx] = true;
+                        liberties++;
+                    }
+                }
+                else if (Board[ny, nx] == color && !visited[ny, nx])
+                {
+                    visited[ny, nx] = true;
+                    stack.Push((nx, ny));
+                }
+            }
+        }
+
+        return (group, liberties);
+    }
+
+    public (float BlackScore, float WhiteScore) ComputeScore()
+    {
+        int blackTerr = 0;
+        int whiteTerr = 0;
+        bool[,] visited = new bool[Size, Size];
+
+        for (int y = 0; y < Size; y++)
+        {
+            for (int x = 0; x < Size; x++)
+            {
+                if (Board[y, x] != eTeam.None || visited[y, x])
+                    continue;
+
+                int count = 0;
+                bool touchesBlack = false;
+                bool touchesWhite = false;
+                var stack = new Stack<(int X, int Y)>();
+                stack.Push((x, y));
+                visited[y, x] = true;
+
+                while (stack.Count > 0)
+                {
+                    var cur = stack.Pop();
+                    count++;
+                    for (int d = 0; d < 4; d++)
+                    {
+                        int nx = cur.X + Dx[d];
+                        int ny = cur.Y + Dy[d];
+                        if (nx < 0 || ny < 0 || nx >= Size || ny >= Size)
+                            continue;
+                        if (Board[ny, nx] == eTeam.Black) touchesBlack = true;
+                        else if (Board[ny, nx] == eTeam.White) touchesWhite = true;
+                        else if (!visited[ny, nx])
+                        {
+                            visited[ny, nx] = true;
+                            stack.Push((nx, ny));
+                        }
+                    }
+                }
+
+                if (touchesBlack && !touchesWhite) blackTerr += count;
+                else if (touchesWhite && !touchesBlack) whiteTerr += count;
+            }
+        }
+
+        return (blackTerr + BlackCaptures, whiteTerr + WhiteCaptures + Komi);
+    }
+
+    public (bool IsPass, int X, int Y) ChooseAiMove(eTeam aiTeam)
+    {
+        eTeam opp = aiTeam == eTeam.Black ? eTeam.White : eTeam.Black;
+        int bestScore = int.MinValue;
+        int bestX = -1, bestY = -1;
+
+        for (int y = 0; y < Size; y++)
+        {
+            for (int x = 0; x < Size; x++)
+            {
+                if (Board[y, x] != eTeam.None || (x == KoX && y == KoY))
+                    continue;
+
+                int score = EvaluateMove(x, y, aiTeam, opp);
+                if (score == int.MinValue)
+                    continue;
+
+                score += _rng.Next(0, 6);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestX = x;
+                    bestY = y;
+                }
+            }
+        }
+
+        if (bestX < 0 || bestScore < -50)
+            return (true, -1, -1);
+
+        return (false, bestX, bestY);
+    }
+
+    private int EvaluateMove(int x, int y, eTeam aiTeam, eTeam opp)
+    {
+        Board[y, x] = aiTeam;
+        int captureCount = 0;
+        int atariOppBonus = 0;
+        int saveOwnBonus = 0;
+        int friendlyAdj = 0;
+        int oppAdj = 0;
+
+        var removed = new List<(int X, int Y)>();
+        for (int d = 0; d < 4; d++)
+        {
+            int nx = x + Dx[d];
+            int ny = y + Dy[d];
+            if (nx < 0 || ny < 0 || nx >= Size || ny >= Size)
+                continue;
+
+            if (Board[ny, nx] == opp)
+            {
+                oppAdj++;
+                var (g, libs) = CollectGroup(nx, ny, opp);
+                if (libs == 0)
+                {
+                    captureCount += g.Count;
+                    removed.AddRange(g);
+                }
+                else if (libs == 1)
+                {
+                    atariOppBonus += g.Count * 22;
+                }
+            }
+            else if (Board[ny, nx] == aiTeam)
+            {
+                friendlyAdj++;
+            }
+        }
+
+        var (myGroup, myLibs) = CollectGroup(x, y, aiTeam);
+        Board[y, x] = eTeam.None;
+
+        if (myLibs == 0 && captureCount == 0)
+            return int.MinValue; // Suicide
+
+        // Avoid filling own true eye unless capturing
+        if (captureCount == 0 && friendlyAdj == 4)
+            return -100;
+
+        // Check if placing here extends an atari friendly group
+        if (myGroup.Count > 1 && myLibs >= 2)
+            saveOwnBonus += myGroup.Count * 10;
+
+        int score = captureCount * 80 + atariOppBonus + saveOwnBonus + myLibs * 5;
+        score += oppAdj * 6 + friendlyAdj * 4;
+
+        // Opening star points / 3-4 / 4-4 heuristics
+        bool isStar = (x == 3 || x == 9 || x == 15) && (y == 3 || y == 9 || y == 15);
+        if (isStar) score += 16;
+
+        int edgeDistX = Math.Min(x, Size - 1 - x);
+        int edgeDistY = Math.Min(y, Size - 1 - y);
+        if (edgeDistX == 0 || edgeDistY == 0) score -= 10;
+        else if ((edgeDistX == 2 || edgeDistX == 3) && (edgeDistY == 2 || edgeDistY == 3)) score += 12;
+
+        return score;
+    }
+}

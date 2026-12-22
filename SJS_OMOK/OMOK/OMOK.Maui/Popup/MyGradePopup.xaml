@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:nav="clr-namespace:OMOK.Navigation"
+               x:Class="OMOK.Popup.MyGradePopup">
+    <Grid VerticalOptions="Center" HorizontalOptions="Center" Padding="24">
+        <Border BackgroundColor="{StaticResource BgCard}"
+                Stroke="{StaticResource AccentGold}"
+                StrokeThickness="2"
+                StrokeShape="RoundRectangle 24"
+                Padding="24"
+                WidthRequest="320">
+            <VerticalStackLayout Spacing="14">
+                <Label x:Name="TitleLabel" Text="🎖️ 내 급수 조회" FontSize="20" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+
+                <Border BackgroundColor="{StaticResource BgPrimary}" Stroke="{StaticResource AccentIndigo}"
+                        StrokeThickness="1.5" StrokeShape="RoundRectangle 16" Padding="18">
+                    <VerticalStackLayout Spacing="6" HorizontalOptions="Center">
+                        <Label x:Name="GradeBadgeLabel" Text="19급" FontSize="32" FontAttributes="Bold"
+                               TextColor="{StaticResource AccentGold}" HorizontalTextAlignment="Center" />
+                        <Label x:Name="RecordSummaryLabel" Text="0승 0패 0무" FontSize="14"
+                               TextColor="{StaticResource TextSecondary}" HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <VerticalStackLayout Spacing="6">
+                    <Label x:Name="NextGradeLabel" Text="다음 승급까지 1승 남음" FontSize="13" FontAttributes="Bold"
+                           TextColor="{StaticResource AccentCyan}" HorizontalTextAlignment="Center" />
+                    <ProgressBar x:Name="PromoProgress" Progress="0" ProgressColor="{StaticResource AccentGold}" />
+                    <Label x:Name="RuleNoteLabel"
+                           Text="최초 19급 시작 · 승리 판수 누적 시 자동 승급 (최고 9단)"
+                           FontSize="11" TextColor="{StaticResource TextSecondary}" HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
+
+                <Button x:Name="CloseBtn" Text="닫기" BackgroundColor="{StaticResource AccentIndigo}" HeightRequest="44" Clicked="OnCloseClicked" />
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</nav:PopupPage>

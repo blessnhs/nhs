@@ -80,13 +80,18 @@ public partial class LobbyPage : ContentPage
 
         if (User.Locale != "ko")
         {
-            MatchTitleLabel.Text = "Real-Time Match";
-            MatchSubLabel.Text = "1:1 Online Battle";
-            AiTitleLabel.Text = "AI Match";
+            MatchTitleLabel.Text = "Omok Match";
+            MatchSubLabel.Text = "1:1 Online Omok";
+            AiTitleLabel.Text = "Omok AI";
             AiSubLabel.Text = "Practice Gomoku / Renju";
+            BadukMatchTitleLabel.Text = "Baduk Match";
+            BadukMatchSubLabel.Text = "19x19 Online Go";
+            BadukAiTitleLabel.Text = "Baduk AI";
+            BadukAiSubLabel.Text = "19x19 Go Practice";
             RoomListTitle.Text = "Active Rooms";
             EmptyRoomLabel.Text = "No active rooms right now.";
             ProfileBtn.Text = "👤 Profile";
+            GradeBtn.Text = "🎖️ Grade";
             HistoryBtn.Text = "📊 History";
             RankBtn.Text = "🏆 Rank";
             SettingBtn.Text = "⚙️ Setting";
@@ -130,7 +135,10 @@ public partial class LobbyPage : ContentPage
         User.IsMyTurn = true;
         User.state = PlayerState.Room;
 
-        await Navigation.PushModalAsync(new RoomPage(() => _inRoom = false));
+        if (res.VarGameType == GameType.GameBaduk)
+            await Navigation.PushModalAsync(new BadukRoomPage(() => _inRoom = false));
+        else
+            await Navigation.PushModalAsync(new RoomPage(() => _inRoom = false));
     }
 
     private async void OnEnterRoomReceived(ENTER_ROOM_RES res)
@@ -145,7 +153,10 @@ public partial class LobbyPage : ContentPage
         User.IsMyTurn = false;
         User.state = PlayerState.Room;
 
-        await Navigation.PushModalAsync(new RoomPage(() => _inRoom = false));
+        if (res.VarGameType == GameType.GameBaduk)
+            await Navigation.PushModalAsync(new BadukRoomPage(() => _inRoom = false));
+        else
+            await Navigation.PushModalAsync(new RoomPage(() => _inRoom = false));
     }
 
     private async void OnProfileClicked(object? sender, EventArgs e)
@@ -158,6 +169,11 @@ public partial class LobbyPage : ContentPage
         await PopupNavigation.Instance.PushAsync(new ProfilePopup());
     }
 
+    private async void OnMyGradeClicked(object? sender, EventArgs e)
+    {
+        await PopupNavigation.Instance.PushAsync(new MyGradePopup());
+    }
+
     private async void OnMatchClicked(object? sender, EventArgs e)
     {
         if (!User.IsLogin)
@@ -167,14 +183,32 @@ public partial class LobbyPage : ContentPage
             return;
         }
 
-        NetProcess.SendMatch();
-        await PopupNavigation.Instance.PushAsync(new MatchInfoPopup());
+        NetProcess.SendMatch(GameType.GameOmok);
+        await PopupNavigation.Instance.PushAsync(new MatchInfoPopup(GameType.GameOmok));
     }
 
     private async void OnSingleMatchClicked(object? sender, EventArgs e)
     {
         User.myInfo.ai_reset_flag = false;
         await Navigation.PushModalAsync(new SingleMatchPage());
+    }
+
+    private async void OnBadukMatchClicked(object? sender, EventArgs e)
+    {
+        if (!User.IsLogin)
+        {
+            DependencyService.Get<IMethodExt>()?.ShowToast("먼저 구글 로그인을 완료해 주세요.");
+            DependencyService.Get<IMethodExt>()?.SwitchGoogleAccount();
+            return;
+        }
+
+        NetProcess.SendMatch(GameType.GameBaduk);
+        await PopupNavigation.Instance.PushAsync(new MatchInfoPopup(GameType.GameBaduk));
+    }
+
+    private async void OnBadukAiClicked(object? sender, EventArgs e)
+    {
+        await Navigation.PushModalAsync(new BadukAiPage());
     }
 
     private async void OnHistoryClicked(object? sender, EventArgs e)

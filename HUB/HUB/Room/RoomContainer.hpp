@@ -180,7 +180,7 @@ template<template<class T> class CreationPolicy> void RoomContainer<CreationPoli
 		if (RoomPtr->FindPlayer(pPlayer) == TRUE)
 		{
 #pragma region OMOK_FEATURE
-			if (RoomPtr->IsOmokGameRoom() && RoomPtr->GetState() == State::Game && RoomPtr->GetCurrPlayer() > 1)
+			if ((RoomPtr->IsOmokGameRoom() || RoomPtr->IsBadukGameRoom()) && RoomPtr->GetState() == State::Game && RoomPtr->GetCurrPlayer() > 1)
 			{
 				RoomPtr->SetState(State::End);
 				auto OppPlayer = RoomPtr->GetOtherPlayer(pPlayer->GetId());
@@ -202,7 +202,7 @@ template<template<class T> class CreationPolicy> void RoomContainer<CreationPoli
 
 			if (RoomPtr->GetCurrPlayer() == 0 && (isdelete == true
 #pragma region OMOK_FEATURE
-				|| RoomPtr->IsOmokGameRoom()
+				|| RoomPtr->IsOmokGameRoom() || RoomPtr->IsBadukGameRoom()
 #pragma endregion OMOK_FEATURE
 				))
 				Del(RoomPtr, pPlayer);
@@ -216,23 +216,27 @@ template<template<class T> class CreationPolicy> void RoomContainer<CreationPoli
 }
 
 #pragma region OMOK_FEATURE
-template<template<class T> class CreationPolicy> void RoomContainer<CreationPolicy>::AddMatchMap(PLAYER_PTR player)
+template<template<class T> class CreationPolicy> void RoomContainer<CreationPolicy>::AddMatchMap(PLAYER_PTR player, GameType gameType)
 {
 	if (player == NULL)
 		return;
 
 	WriteLockGuard lock(m_MatchMapLock);
-	m_MatchMap[player->GetId()] = player;
+	if (gameType == GameType::GameBaduk)
+		m_BadukMatchMap[player->GetId()] = player;
+	else
+		m_MatchMap[player->GetId()] = player;
 }
 
-template<template<class T> class CreationPolicy> bool RoomContainer<CreationPolicy>::IsExistMatchMap(PLAYER_PTR player)
+template<template<class T> class CreationPolicy> bool RoomContainer<CreationPolicy>::IsExistMatchMap(PLAYER_PTR player, GameType gameType)
 {
 	if (player == NULL)
 		return false;
 
 	ReadLockGuard lock(m_MatchMapLock);
-	auto iter = m_MatchMap.find(player->GetId());
-	return (iter != m_MatchMap.end() && iter->second != NULL);
+	const auto& map = (gameType == GameType::GameBaduk) ? m_BadukMatchMap : m_MatchMap;
+	auto iter = map.find(player->GetId());
+	return (iter != map.end() && iter->second != NULL);
 }
 
 template<template<class T> class CreationPolicy> void RoomContainer<CreationPolicy>::DelMatchMap(PLAYER_PTR player)
@@ -242,20 +246,22 @@ template<template<class T> class CreationPolicy> void RoomContainer<CreationPoli
 
 	WriteLockGuard lock(m_MatchMapLock);
 	m_MatchMap.erase(player->GetId());
+	m_BadukMatchMap.erase(player->GetId());
 }
 
-template<template<class T> class CreationPolicy> PLAYER_PTR RoomContainer<CreationPolicy>::PopMatchOpponent(PLAYER_PTR requester)
+template<template<class T> class CreationPolicy> PLAYER_PTR RoomContainer<CreationPolicy>::PopMatchOpponent(PLAYER_PTR requester, GameType gameType)
 {
 	if (requester == NULL)
 		return PLAYER_PTR();
 
 	WriteLockGuard lock(m_MatchMapLock);
-	for (auto iter = m_MatchMap.begin(); iter != m_MatchMap.end(); )
+	auto& map = (gameType == GameType::GameBaduk) ? m_BadukMatchMap : m_MatchMap;
+	for (auto iter = map.begin(); iter != map.end(); )
 	{
 		PLAYER_PTR candidate = iter->second;
 		if (candidate == NULL || candidate->GetPair() == ULONG_MAX)
 		{
-			iter = m_MatchMap.erase(iter);
+			iter = map.erase(iter);
 			continue;
 		}
 		if (iter->first == requester->GetId())
@@ -267,33 +273,33 @@ template<template<class T> class CreationPolicy> PLAYER_PTR RoomContainer<Creati
 		GSCLIENT_PTR session = SERVER.GetClient(candidate->GetFront());
 		if (!session || !session->GetConnected())
 		{
-			iter = m_MatchMap.erase(iter);
+			iter = map.erase(iter);
 			continue;
 		}
 
-		bool inOmokRoom = false;
+		bool inGameRoom = false;
 		for (DWORD rid : candidate->GetRoom())
 		{
 			ROOM_PTR r = Search(rid);
-			if (r != NULL && r->IsOmokGameRoom())
+			if (r != NULL && (r->IsOmokGameRoom() || r->IsBadukGameRoom()))
 			{
-				inOmokRoom = true;
+				inGameRoom = true;
 				break;
 			}
 		}
-		if (inOmokRoom)
+		if (inGameRoom)
 		{
-			iter = m_MatchMap.erase(iter);
+			iter = map.erase(iter);
 			continue;
 		}
 
-		m_MatchMap.erase(iter);
+		map.erase(iter);
 		return candidate;
 	}
 	return PLAYER_PTR();
 }
 
-template<template<class T> class CreationPolicy> BOOL RoomContainer<CreationPolicy>::CreateMatchRoom(PLAYER_PTR target1, PLAYER_PTR target2)
+template<template<class T> class CreationPolicy> BOOL RoomContainer<CreationPolicy>::CreateMatchRoom(PLAYER_PTR target1, PLAYER_PTR target2, GameType gameType)
 {
 	if (target1 == NULL || target2 == NULL)
 		return FALSE;
@@ -307,7 +313,10 @@ template<template<class T> class CreationPolicy> BOOL RoomContainer<CreationPoli
 		return FALSE;
 
 	ROOM_PTR RoomPtr = Create();
-	RoomPtr->SetOmokGameRoom(true);
+	if (gameType == GameType::GameBaduk)
+		RoomPtr->SetBadukGameRoom(true);
+	else
+		RoomPtr->SetOmokGameRoom(true);
 	RoomPtr->m_Stock.Name = target1->GetName() + " " + RoomPtr->LevelConverter(target1->m_Char[0].GetLevel())
 		+ "  VS  " + target2->GetName() + " " + RoomPtr->LevelConverter(target2->m_Char[0].GetLevel());
 	RoomPtr->m_Stock.MAX_PLAYER = 2;
@@ -319,6 +328,7 @@ template<template<class T> class CreationPolicy> BOOL RoomContainer<CreationPoli
 	CREATE_ROOM_RES room_res;
 	room_res.set_var_room_id(RoomPtr->GetId());
 	room_res.set_var_name(RoomPtr->m_Stock.Name);
+	room_res.set_var_game_type(gameType);
 	SEND_PROTO_BUFFER(room_res, pSession1, target1->GetFrontSid())
 
 	RoomPtr->InsertPlayer(target2);
@@ -326,6 +336,7 @@ template<template<class T> class CreationPolicy> BOOL RoomContainer<CreationPoli
 	ENTER_ROOM_RES enter_res;
 	enter_res.set_var_room_id(RoomPtr->GetId());
 	enter_res.set_var_name(RoomPtr->m_Stock.Name.c_str());
+	enter_res.set_var_game_type(gameType);
 	SEND_PROTO_BUFFER(enter_res, pSession2, target2->GetFrontSid())
 
 	RoomPtr->SetState(State::Game);

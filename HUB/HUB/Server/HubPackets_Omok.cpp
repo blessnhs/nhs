@@ -8,32 +8,34 @@
 using namespace google;
 
 #pragma region OMOK_FEATURE
-// 1:1 매칭 요청
+// 1:1 매칭 요청 (오목 / 바둑)
 HUB_PACKET(MATCH_REQ)
 {
-	// 이미 방(오목 방)에 입장해 있거나 매칭 큐에 있으면 무시
+	const GameType gameType = req.var_game_type();
+
+	// 이미 게임 방(오목/바둑)에 입장해 있거나 매칭 큐에 있으면 무시
 	for (DWORD roomId : pPlayer->GetRoom())
 	{
 		ROOM_PTR existing = ROOMMGR.Search(roomId);
-		if (existing != NULL && existing->IsOmokGameRoom())
+		if (existing != NULL && (existing->IsOmokGameRoom() || existing->IsBadukGameRoom()))
 			return;
 	}
 
-	if (ROOMMGR.IsExistMatchMap(pPlayer))
+	if (ROOMMGR.IsExistMatchMap(pPlayer, gameType))
 		return;
 
 	MATCH_RES res;
 	res.set_var_code(Success);
 	REPLY(res);
 
-	while (PLAYER_PTR opponent = ROOMMGR.PopMatchOpponent(pPlayer))
+	while (PLAYER_PTR opponent = ROOMMGR.PopMatchOpponent(pPlayer, gameType))
 	{
-		if (ROOMMGR.CreateMatchRoom(opponent, pPlayer))
+		if (ROOMMGR.CreateMatchRoom(opponent, pPlayer, gameType))
 			return;
 	}
 
 	// 대기 큐에 유효한 상대가 없으면 등록
-	ROOMMGR.AddMatchMap(pPlayer);
+	ROOMMGR.AddMatchMap(pPlayer, gameType);
 }
 
 // 매칭 취소
@@ -189,5 +191,147 @@ HUB_PACKET(OMOK_MOVE_REQ)
 			pPtr->RecoardResult(pPlayer, OppPlayer);
 		}
 	}
+}
+
+// 바둑 착수 / 패스
+HUB_PACKET(BADUK_MOVE_REQ)
+{
+	int roomNumber = req.var_room_number();
+	if (roomNumber <= 0)
+	{
+		for (DWORD rid : pPlayer->GetRoom())
+		{
+			ROOM_PTR candidate = ROOMMGR.Search(rid);
+			if (candidate != NULL && candidate->IsBadukGameRoom())
+			{
+				roomNumber = static_cast<int>(rid);
+				break;
+			}
+		}
+	}
+
+	ROOM_PTR pPtr = ROOMMGR.Search(roomNumber);
+	if (pPtr == NULL || !pPtr->IsBadukGameRoom() || !pPtr->FindPlayer(pPlayer) || pPtr->GetState() != State::Game)
+		return;
+
+	const eTeam team_color = pPtr->GetTeamPlayer(pPlayer->GetId());
+	if (team_color != eTeam::WHITE && team_color != eTeam::BLACK)
+		return;
+
+	const int serverColor = (team_color == eTeam::WHITE) ? 0 : 1;
+	std::vector<int> capturedPos;
+	int blackCaps = 0, whiteCaps = 0;
+
+	const auto result = pPtr->TryPlaceBadukStone(
+		pPlayer->GetId(),
+		req.var_x(),
+		req.var_y(),
+		team_color,
+		req.var_pass(),
+		capturedPos,
+		blackCaps,
+		whiteCaps);
+
+	BADUK_MOVE_RES res;
+	res.set_var_room_number(pPtr->GetId());
+	res.set_var_x(req.var_x());
+	res.set_var_y(req.var_y());
+	res.set_var_color(serverColor);
+	res.set_var_pass(req.var_pass());
+	res.set_var_black_captures(blackCaps);
+	res.set_var_white_captures(whiteCaps);
+	res.set_var_player_id(pPlayer->GetId());
+
+	if (result == Room::BadukMoveResult::InvalidCell ||
+		result == Room::BadukMoveResult::Suicide ||
+		result == Room::BadukMoveResult::KoViolation)
+	{
+		res.set_var_code(SystemError);
+		REPLY(res);
+		return;
+	}
+
+	if (result == Room::BadukMoveResult::NotPlaying || result == Room::BadukMoveResult::NotYourTurn)
+		return;
+
+	for (int pos : capturedPos)
+		res.add_var_captured_pos(pos);
+
+	res.set_var_code(Success);
+	pPtr->SendToAll(res);
+
+	if (result == Room::BadukMoveResult::BothPassed)
+	{
+		float blackScore = 0.0f, whiteScore = 0.0f;
+		pPtr->ComputeBadukScore(blackScore, whiteScore);
+
+		auto OppPlayer = pPtr->GetOtherPlayer(pPlayer->GetId());
+		PLAYER_PTR winner = pPlayer;
+		PLAYER_PTR loser = OppPlayer;
+		if (OppPlayer != NULL)
+		{
+			const bool blackWins = blackScore > whiteScore;
+			const eTeam winnerTeam = blackWins ? eTeam::BLACK : eTeam::WHITE;
+			if (pPtr->GetTeamPlayer(OppPlayer->GetId()) == winnerTeam)
+			{
+				winner = OppPlayer;
+				loser = pPlayer;
+			}
+			pPtr->RecoardResult(winner, loser);
+		}
+
+		BADUK_FINISH_NTY finish;
+		finish.set_var_room_number(pPtr->GetId());
+		finish.set_var_black_score(blackScore);
+		finish.set_var_white_score(whiteScore);
+		if (winner != NULL)
+		{
+			finish.set_var_winner_index(winner->GetId());
+			finish.set_var_winner_name(winner->GetName());
+		}
+		pPtr->SendToAll(finish);
+	}
+}
+
+// 내 급수 조회
+HUB_PACKET(MY_GRADE_REQ)
+{
+	const INT64 dbIndex = static_cast<INT64>(pPlayer->GetDBIndex());
+	if (dbIndex <= 0)
+	{
+		MY_GRADE_RES res;
+		res.set_var_code(DataBaseError);
+		REPLY(res);
+		return;
+	}
+
+	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, pPlayer, dbIndex](MongoDB& db)
+	{
+		int rank = 0, score = 0, win = 0, lose = 0, draw = 0, level = 0;
+		std::string name;
+		bool ok = db.GetOmokStats(dbIndex, rank, score, win, lose, draw, level, name);
+
+		const int calcLevel = Character::CalcLevelFromWins(win);
+		const int nextReq = (calcLevel < MAX_LEVEL)
+			? Character::WinsRequiredForLevel(calcLevel + 1)
+			: Character::WinsRequiredForLevel(MAX_LEVEL);
+
+		if (pPlayer != NULL)
+		{
+			pPlayer->m_Char[0].GetScore().SetScore(rank, score, win, lose, draw);
+			pPlayer->m_Char[0].SetLevel(calcLevel);
+		}
+
+		MY_GRADE_RES res;
+		res.set_var_code(ok ? ErrorCode::Success : ErrorCode::DataBaseError);
+		res.set_var_level(calcLevel);
+		res.set_var_win(win);
+		res.set_var_lose(lose);
+		res.set_var_draw(draw);
+		res.set_var_score(score);
+		res.set_var_rank(rank);
+		res.set_var_next_win_req(nextReq);
+		REPLY(res);
+	});
 }
 #pragma endregion OMOK_FEATURE

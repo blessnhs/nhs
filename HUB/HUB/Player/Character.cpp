@@ -90,43 +90,51 @@ byte Character::GetLevel()
 	return m_Level;
 }
 
+#pragma region OMOK_FEATURE
+int Character::WinsRequiredForLevel(int level)
+{
+	if (level <= 0) return 0;
+	if (level > MAX_LEVEL) level = MAX_LEVEL;
+	if (level <= 10) return level;
+	if (level <= 18) return 10 + (level - 10) * 2;
+	return 26 + (level - 18) * 3;
+}
+
+int Character::CalcLevelFromWins(int totalWins)
+{
+	if (totalWins <= 0) return 0;
+	int lv = 0;
+	for (int i = 1; i <= MAX_LEVEL; ++i)
+	{
+		if (totalWins >= WinsRequiredForLevel(i))
+			lv = i;
+		else
+			break;
+	}
+	return lv;
+}
+
+void Character::PromoteByWinCount()
+{
+	const int wins = m_Score.GetWin();
+	m_Level = static_cast<DWORD>(CalcLevelFromWins(wins));
+	if (m_Level >= MAX_LEVEL)
+	{
+		m_Score.SetScorePoint(100);
+		return;
+	}
+	const int curReq = WinsRequiredForLevel(static_cast<int>(m_Level));
+	const int nextReq = WinsRequiredForLevel(static_cast<int>(m_Level) + 1);
+	const int span = nextReq - curReq;
+	const int pct = span > 0 ? ((wins - curReq) * 100) / span : 0;
+	m_Score.SetScorePoint(pct < 0 ? 0 : (pct > 100 ? 100 : pct));
+}
+#pragma endregion OMOK_FEATURE
+
 void Character::UpdateScore(int point)
 {
-	//승리 포인트이다.
-	if (point > 0)
-	{
-		//이미 최고레벨이면 처리 안한다. 
-		if (m_Level == MAX_LEVEL)
-		{
-			return;
-		}
-
-		if (m_Score.GetScorePoint() >= 75)
-		{
-			m_Level += 1;
-			m_Score.SetScorePoint(0);
-			return;
-		}
-
-		m_Score.AddScorePoint(point);
-
-	}
-	else
-	{
-		//감소 포인트 이다.
-		if (m_Score.GetScorePoint() == 0)
-		{
-			if(m_Level > 1)
-				m_Level -= 1;
-
-			return;
-		}
-
-		m_Score.AddScorePoint(point);
-
-		if (m_Score.GetScorePoint() < 0)
-			m_Score.SetScorePoint(0);
-
-	}
-
+#pragma region OMOK_FEATURE
+	(void)point;
+	PromoteByWinCount();
+#pragma endregion OMOK_FEATURE
 }

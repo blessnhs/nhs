@@ -1,0 +1,177 @@
+using OMOK.Baduk;
+using OMOK.Navigation;
+using OMOK.Popup;
+
+namespace OMOK.Views;
+
+public partial class BadukAiPage : ContentPage
+{
+    private readonly BadukEngine _engine = new();
+    private bool _isPlaying = false;
+    private bool _aiThinking = false;
+
+    public BadukAiPage()
+    {
+        InitializeComponent();
+
+        BoardContainer.SizeChanged += (_, _) =>
+        {
+            double s = Math.Min(BoardContainer.Width, BoardContainer.Height);
+            if (s > 0)
+            {
+                BoardView.WidthRequest = s;
+                BoardView.HeightRequest = s;
+            }
+        };
+
+        BoardView.CellConfirmed += (_, _) => PlacePlayerStone();
+
+        if (User.Locale != "ko")
+        {
+            LeaveBtn.Text = "Exit";
+            StatusLabel.Text = "Baduk AI";
+            ScoreBtn.Text = "Score";
+            NewBtn.Text = "New";
+            PassBtn.Text = "Pass";
+            PutBtn.Text = "Place";
+        }
+
+        StartNewGame();
+    }
+
+    private void StartNewGame()
+    {
+        _engine.Reset();
+        BoardView.ClearBoard();
+        _isPlaying = true;
+        _aiThinking = false;
+
+        string myName = string.IsNullOrWhiteSpace(User.myInfo.NickName) ? "Player" : User.myInfo.NickName;
+        BlackNameLabel.Text = $"{myName} (흑)";
+        WhiteNameLabel.Text = "AlphaGo AI (백)";
+        RefreshInfo(-1, -1);
+    }
+
+    private void RefreshInfo(int lastX, int lastY)
+    {
+        BoardView.SyncFromBoard(_engine.Board, lastX, lastY, _engine.KoX, _engine.KoY);
+        BlackCapLabel.Text = User.Locale != "ko" ? $"Captures: {_engine.BlackCaptures}" : $"사석: {_engine.BlackCaptures}";
+        WhiteCapLabel.Text = User.Locale != "ko" ? $"Captures: {_engine.WhiteCaptures} (+6.5)" : $"사석: {_engine.WhiteCaptures} (덤 6.5)";
+        BlackCard.Stroke = _engine.CurrentTurn == eTeam.Black ? Color.FromArgb("#F59E0B") : Color.FromArgb("#334155");
+        WhiteCard.Stroke = _engine.CurrentTurn == eTeam.White ? Color.FromArgb("#F59E0B") : Color.FromArgb("#334155");
+    }
+
+    private async void StepAiTurn()
+    {
+        if (!_isPlaying || _aiThinking || _engine.CurrentTurn != eTeam.White)
+            return;
+
+        _aiThinking = true;
+        await Task.Delay(200);
+        if (!_isPlaying)
+        {
+            _aiThinking = false;
+            return;
+        }
+
+        var (isPass, ax, ay) = await Task.Run(() => _engine.ChooseAiMove(eTeam.White));
+        if (isPass)
+        {
+            _engine.Pass(out bool bothPassed);
+            RefreshInfo(-1, -1);
+            if (bothPassed)
+                FinishGame();
+            else
+                DependencyService.Get<IMethodExt>()?.ShowToast("AI가 한수 쉬었습니다 (Pass).");
+        }
+        else
+        {
+            var status = _engine.TryPlace(ax, ay, eTeam.White, out _);
+            if (status == BadukPlaceStatus.Ok)
+                RefreshInfo(ax, ay);
+        }
+
+        _aiThinking = false;
+    }
+
+    private async void FinishGame()
+    {
+        _isPlaying = false;
+        var (blackScore, whiteScore) = _engine.ComputeScore();
+        bool playerWins = blackScore > whiteScore;
+        SQLite.InsertResultLog(DateTime.Now, "AlphaGo AI (바둑)", playerWins ? (byte)1 : (byte)0);
+
+        await DisplayAlert(
+            User.Locale != "ko" ? "Baduk Result" : "바둑 계가 결과",
+            $"흑: {blackScore:0.#}집  vs  백: {whiteScore:0.#}집\n" +
+            (playerWins ? (User.Locale != "ko" ? "You Win!" : "축하합니다! 승리했습니다.") : (User.Locale != "ko" ? "AI Wins!" : "AI가 승리했습니다.")),
+            "OK");
+    }
+
+    private async void OnScoreClicked(object? sender, EventArgs e)
+    {
+        var (b, w) = _engine.ComputeScore();
+        await DisplayAlert("현재 형세 (계가)", $"흑: {b:0.#}집 (사석 {_engine.BlackCaptures})\n백: {w:0.#}집 (사석 {_engine.WhiteCaptures} + 덤 6.5)", "OK");
+    }
+
+    private void OnNewGameClicked(object? sender, EventArgs e) => StartNewGame();
+
+    protected override bool OnBackButtonPressed()
+    {
+        OnLeaveClicked(this, EventArgs.Empty);
+        return true;
+    }
+
+    private async void OnLeaveClicked(object? sender, EventArgs e)
+    {
+        await PopupNavigation.Instance.PushAsync(new ConfirmPopup(async () =>
+        {
+            _isPlaying = false;
+            await Navigation.PopModalAsync();
+        }));
+    }
+
+    private void OnLeftClicked(object? sender, EventArgs e) => BoardView.MoveAim(-1, 0);
+    private void OnRightClicked(object? sender, EventArgs e) => BoardView.MoveAim(1, 0);
+    private void OnUpClicked(object? sender, EventArgs e) => BoardView.MoveAim(0, -1);
+    private void OnDownClicked(object? sender, EventArgs e) => BoardView.MoveAim(0, 1);
+
+    private void OnPassClicked(object? sender, EventArgs e)
+    {
+        if (!_isPlaying || _aiThinking || _engine.CurrentTurn != eTeam.Black)
+            return;
+
+        _engine.Pass(out bool bothPassed);
+        RefreshInfo(-1, -1);
+        if (bothPassed)
+            FinishGame();
+        else
+            StepAiTurn();
+    }
+
+    private void OnPutStoneClicked(object? sender, EventArgs e) => PlacePlayerStone();
+
+    private void PlacePlayerStone()
+    {
+        if (!_isPlaying || _aiThinking || _engine.CurrentTurn != eTeam.Black)
+            return;
+
+        int x = BoardView.AimX;
+        int y = BoardView.AimY;
+        var status = _engine.TryPlace(x, y, eTeam.Black, out _);
+        if (status != BadukPlaceStatus.Ok)
+        {
+            string msg = status switch
+            {
+                BadukPlaceStatus.KoViolation => "패(Ko) 규칙으로 바로 둘 수 없습니다.",
+                BadukPlaceStatus.Suicide => "자충수(착수 금지) 자리입니다.",
+                _ => "이미 돌이 놓인 자리입니다."
+            };
+            DependencyService.Get<IMethodExt>()?.ShowToast(msg);
+            return;
+        }
+
+        RefreshInfo(x, y);
+        StepAiTurn();
+    }
+}

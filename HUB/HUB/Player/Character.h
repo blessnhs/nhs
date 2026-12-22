@@ -7,7 +7,7 @@
 #include <common.h>
 #include <set>
 
-#define MAX_LEVEL 18
+#define MAX_LEVEL 27
 #define POINT 25
 
 /**
@@ -105,6 +105,9 @@ public:
 	void IncWin() { ++m_Win; }
 	void IncLose() { ++m_Lose; }
 	void IncDraw() { ++m_Draw; }
+	int GetWin() const { return m_Win; }
+	int GetLose() const { return m_Lose; }
+	int GetDraw() const { return m_Draw; }
 #pragma endregion OMOK_FEATURE
 
 private:
@@ -239,6 +242,12 @@ public:
 	 * @note 양수 입력 시 최고 레벨(MAX_LEVEL)이면 무시하며 점수가 75 이상이면 레벨을 1 올리고 점수를 0으로 초기화합니다. 0 이하 입력 시 점수가 0이고 레벨이 1보다 크면 레벨을 1 감소시키며, 감산 후 점수가 음수가 되면 0으로 보정합니다.
 	 */
 	void UpdateScore(int point);
+
+#pragma region OMOK_FEATURE
+	static int CalcLevelFromWins(int totalWins);
+	static int WinsRequiredForLevel(int level);
+	void PromoteByWinCount();
+#pragma endregion OMOK_FEATURE
 
 private:
 

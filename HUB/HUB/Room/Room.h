@@ -229,6 +229,26 @@ public:
 	void SetOmokGameRoom(bool isOmok) { m_IsOmokGameRoom = isOmok; }
 	bool IsOmokGameRoom() const { return m_IsOmokGameRoom; }
 
+	static constexpr int BADUK_SIZE = 19;
+	enum class BadukMoveResult
+	{
+		Placed,
+		Passed,
+		BothPassed,
+		NotPlaying,
+		NotYourTurn,
+		InvalidCell,
+		Suicide,
+		KoViolation
+	};
+
+	void SetBadukGameRoom(bool isBaduk) { m_IsBadukGameRoom = isBaduk; }
+	bool IsBadukGameRoom() const { return m_IsBadukGameRoom; }
+	void ClearBadukBoard();
+	BadukMoveResult TryPlaceBadukStone(DWORD playerId, int x, int y, eTeam team, bool isPass,
+		std::vector<int>& outCapturedPos, int& outBlackCaptures, int& outWhiteCaptures);
+	void ComputeBadukScore(float& outBlackScore, float& outWhiteScore);
+
 	PLAYER_PTR GetOtherPlayer(DWORD INDEX);
 	eTeam GetTeamPlayer(DWORD INDEX);
 	void RecoardResult(PLAYER_PTR Winner, PLAYER_PTR Loser);
@@ -254,8 +274,15 @@ private:
 
 	std::vector<DWORD>												m_OmokSeats;
 	bool															m_IsOmokGameRoom = false;
+	bool															m_IsBadukGameRoom = false;
 	State															m_State = State::Prepare;
 	eTeam															m_Board[ROWS][COLS];
+	eTeam															m_BadukBoard[BADUK_SIZE][BADUK_SIZE];
+	int																m_BadukKoX = -1;
+	int																m_BadukKoY = -1;
+	int																m_BadukPassCount = 0;
+	int																m_BadukBlackCaptures = 0;
+	int																m_BadukWhiteCaptures = 0;
 	int																m_TurnIndex = 0;
 #pragma endregion OMOK_FEATURE
 

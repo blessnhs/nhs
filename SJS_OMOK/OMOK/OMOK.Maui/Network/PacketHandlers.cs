@@ -58,6 +58,21 @@ public static partial class Packet
             MainThread.BeginInvokeOnMainThread(() => Network.NetProcess.NotifyGameResult(res));
         });
 
+        On<BADUK_MOVE_RES>(res =>
+        {
+            MainThread.BeginInvokeOnMainThread(() => Network.NetProcess.NotifyBadukMove(res));
+        });
+
+        On<BADUK_FINISH_NTY>(nty =>
+        {
+            MainThread.BeginInvokeOnMainThread(() => Network.NetProcess.NotifyBadukFinish(nty));
+        });
+
+        On<MY_GRADE_RES>(res =>
+        {
+            MainThread.BeginInvokeOnMainThread(() => Network.NetProcess.NotifyMyGrade(res));
+        });
+
         On<QNA_RES>(res =>
         {
             MainThread.BeginInvokeOnMainThread(() =>

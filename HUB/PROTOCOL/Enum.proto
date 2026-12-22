@@ -138,6 +138,12 @@ enum PROTOCOL
 	ID_PKT_CHECK_NICKNAME_RES = 98;
 	ID_PKT_OMOK_MOVE_REQ = 99;
 	ID_PKT_OMOK_MOVE_RES = 100;
+
+	ID_PKT_BADUK_MOVE_REQ = 101;
+	ID_PKT_BADUK_MOVE_RES = 102;
+	ID_PKT_BADUK_FINISH_NTY = 103;
+	ID_PKT_MY_GRADE_REQ = 104;
+	ID_PKT_MY_GRADE_RES = 105;
 };
 
 enum ErrorCode
@@ -185,4 +191,10 @@ enum State
 	Prepare = 0;
 	Game = 1;
 	End = 2;
+};
+
+enum GameType
+{
+	GameOmok = 0;
+	GameBaduk = 1;
 };

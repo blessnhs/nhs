@@ -315,11 +315,13 @@ message VIEWING_QUOTA_REQ
 message MATCH_REQ
 {
     optional PROTOCOL   id                  = 1 [default = ID_PKT_MATCH_REQ];
+    optional GameType   var_game_type       = 2 [default = GameOmok];
 }
 
 message CANCEL_MATCH_REQ
 {
     optional PROTOCOL   id                  = 1 [default = ID_PKT_CANCEL_MATCH_REQ];
+    optional GameType   var_game_type       = 2 [default = GameOmok];
 }
 
 message RANK_REQ
@@ -342,4 +344,19 @@ message OMOK_MOVE_REQ
     optional int32      var_color           = 5;
     optional int32      var_message_int     = 6;
 }
+
+message BADUK_MOVE_REQ
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_BADUK_MOVE_REQ];
+    optional int32      var_room_number     = 2;
+    optional int32      var_x               = 3;
+    optional int32      var_y               = 4;
+    optional bool       var_pass            = 5;
+}
+
+message MY_GRADE_REQ
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_MY_GRADE_REQ];
+}
+
 

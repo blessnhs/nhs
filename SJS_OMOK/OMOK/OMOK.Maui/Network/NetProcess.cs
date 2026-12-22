@@ -28,6 +28,9 @@ public static class NetProcess
     public static event Action<NEW_USER_IN_ROOM_NTY>? NewUserInRoomReceived;
     public static event Action<LEAVE_ROOM_RES>? LeaveRoomReceived;
     public static event Action<OMOK_MOVE_RES>? OmokMoveReceived;
+    public static event Action<BADUK_MOVE_RES>? BadukMoveReceived;
+    public static event Action<BADUK_FINISH_NTY>? BadukFinishReceived;
+    public static event Action<MY_GRADE_RES>? MyGradeReceived;
     public static event Action<GAME_RESULT_NTY>? GameResultReceived;
     public static event Action? LoginCompleted;
 
@@ -40,6 +43,9 @@ public static class NetProcess
     internal static void NotifyNewUserInRoom(NEW_USER_IN_ROOM_NTY res) => NewUserInRoomReceived?.Invoke(res);
     internal static void NotifyLeaveRoom(LEAVE_ROOM_RES res) => LeaveRoomReceived?.Invoke(res);
     internal static void NotifyOmokMove(OMOK_MOVE_RES res) => OmokMoveReceived?.Invoke(res);
+    internal static void NotifyBadukMove(BADUK_MOVE_RES res) => BadukMoveReceived?.Invoke(res);
+    internal static void NotifyBadukFinish(BADUK_FINISH_NTY nty) => BadukFinishReceived?.Invoke(nty);
+    internal static void NotifyMyGrade(MY_GRADE_RES res) => MyGradeReceived?.Invoke(res);
     internal static void NotifyGameResult(GAME_RESULT_NTY res) => GameResultReceived?.Invoke(res);
 
     public static void ResetReconnectBackoff()
@@ -296,9 +302,25 @@ public static class NetProcess
     public static void SendMailList() => Packet.Send(new MAIL_LIST_REQ());
     public static void SendNoticeReq() => Packet.Send(new NOTICE_REQ());
     public static void SendReqRoomList() => Packet.Send(new ROOM_LIST_REQ());
-    public static void SendMatch() => Packet.Send(new MATCH_REQ());
-    public static void SendCancelMatchMessage() => Packet.Send(new CANCEL_MATCH_REQ());
+    public static void SendMatch(GameType gameType = GameType.GameOmok) =>
+        Packet.Send(new MATCH_REQ { VarGameType = gameType });
+
+    public static void SendCancelMatchMessage(GameType gameType = GameType.GameOmok) =>
+        Packet.Send(new CANCEL_MATCH_REQ { VarGameType = gameType });
+
     public static void SendRank() => Packet.Send(new RANK_REQ());
+    public static void SendMyGrade() => Packet.Send(new MY_GRADE_REQ());
+
+    public static void SendBadukMove(int x, int y, bool isPass = false, int roomNumber = 0)
+    {
+        Packet.Send(new BADUK_MOVE_REQ
+        {
+            VarRoomNumber = roomNumber > 0 ? roomNumber : User.CurrentRoomId,
+            VarX = x,
+            VarY = y,
+            VarPass = isPass
+        });
+    }
 
     public static void SendCheckNickName(string name)
     {

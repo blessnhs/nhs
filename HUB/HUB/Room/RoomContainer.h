@@ -174,11 +174,11 @@ public:
 	void Print();
 
 #pragma region OMOK_FEATURE
-	void AddMatchMap(PLAYER_PTR player);
-	bool IsExistMatchMap(PLAYER_PTR player);
+	void AddMatchMap(PLAYER_PTR player, GameType gameType = GameType::GameOmok);
+	bool IsExistMatchMap(PLAYER_PTR player, GameType gameType = GameType::GameOmok);
 	void DelMatchMap(PLAYER_PTR player);
-	PLAYER_PTR PopMatchOpponent(PLAYER_PTR requester);
-	BOOL CreateMatchRoom(PLAYER_PTR target1, PLAYER_PTR target2);
+	PLAYER_PTR PopMatchOpponent(PLAYER_PTR requester, GameType gameType = GameType::GameOmok);
+	BOOL CreateMatchRoom(PLAYER_PTR target1, PLAYER_PTR target2, GameType gameType = GameType::GameOmok);
 #pragma endregion OMOK_FEATURE
 
 
@@ -190,6 +190,7 @@ protected:
 #pragma region OMOK_FEATURE
 	SRWLock														m_MatchMapLock;
 	std::unordered_map<INT64, PLAYER_PTR>						m_MatchMap;
+	std::unordered_map<INT64, PLAYER_PTR>						m_BadukMatchMap;
 #pragma endregion OMOK_FEATURE
 };
 
