@@ -13,6 +13,9 @@ public class BadukBoardView : GraphicsView, IDrawable
     private int _lastY = -1;
     private int _koX = -1;
     private int _koY = -1;
+    private eTeam[,]? _territoryOverlay;
+
+    public bool IsShowingTerritory => _territoryOverlay != null;
 
     public int AimX
     {
@@ -73,6 +76,27 @@ public class BadukBoardView : GraphicsView, IDrawable
         Invalidate();
     }
 
+    public eTeam[,] GetBoardCopy()
+    {
+        var copy = new eTeam[BoardSize, BoardSize];
+        Array.Copy(_stones, copy, _stones.Length);
+        return copy;
+    }
+
+    public void SetTerritoryOverlay(eTeam[,]? overlay)
+    {
+        _territoryOverlay = overlay;
+        Invalidate();
+    }
+
+    public void ClearTerritoryOverlay()
+    {
+        if (_territoryOverlay == null)
+            return;
+        _territoryOverlay = null;
+        Invalidate();
+    }
+
     public void SyncFromBoard(eTeam[,] board, int lastX = -1, int lastY = -1, int koX = -1, int koY = -1)
     {
         Array.Copy(board, _stones, board.Length);
@@ -80,6 +104,7 @@ public class BadukBoardView : GraphicsView, IDrawable
         _lastY = lastY;
         _koX = koX;
         _koY = koY;
+        _territoryOverlay = null;
         Invalidate();
     }
 
@@ -98,6 +123,7 @@ public class BadukBoardView : GraphicsView, IDrawable
             if (cx >= 0 && cx < BoardSize && cy >= 0 && cy < BoardSize)
                 _stones[cy, cx] = eTeam.None;
         }
+        _territoryOverlay = null;
         Invalidate();
     }
 
@@ -108,6 +134,7 @@ public class BadukBoardView : GraphicsView, IDrawable
         _lastY = -1;
         _koX = -1;
         _koY = -1;
+        _territoryOverlay = null;
         _aimX = BoardSize / 2;
         _aimY = BoardSize / 2;
         Invalidate();
@@ -266,6 +293,43 @@ public class BadukBoardView : GraphicsView, IDrawable
                     canvas.StrokeColor = Color.FromArgb("#809A9183");
                     canvas.StrokeSize = 0.75f;
                     canvas.DrawCircle(cx, cy, stoneR);
+                }
+            }
+        }
+
+        // Territory estimation overlay (형세 판단)
+        if (_territoryOverlay != null)
+        {
+            float tr = cell * 0.19f;
+            for (int r = 0; r < BoardSize; r++)
+            {
+                for (int c = 0; c < BoardSize; c++)
+                {
+                    if (_stones[r, c] != eTeam.None)
+                        continue;
+
+                    var owner = _territoryOverlay[r, c];
+                    if (owner == eTeam.None)
+                        continue;
+
+                    float tx = pad + c * cell;
+                    float ty = pad + r * cell;
+                    if (owner == eTeam.Black)
+                    {
+                        canvas.FillColor = Color.FromArgb("#D014171F");
+                        canvas.FillRectangle(tx - tr, ty - tr, tr * 2, tr * 2);
+                        canvas.StrokeColor = Color.FromArgb("#88FFFFFF");
+                        canvas.StrokeSize = 0.8f;
+                        canvas.DrawRectangle(tx - tr, ty - tr, tr * 2, tr * 2);
+                    }
+                    else
+                    {
+                        canvas.FillColor = Color.FromArgb("#E6F8FAFC");
+                        canvas.FillRectangle(tx - tr, ty - tr, tr * 2, tr * 2);
+                        canvas.StrokeColor = Color.FromArgb("#99475569");
+                        canvas.StrokeSize = 0.8f;
+                        canvas.DrawRectangle(tx - tr, ty - tr, tr * 2, tr * 2);
+                    }
                 }
             }
         }

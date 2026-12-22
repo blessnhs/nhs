@@ -3,14 +3,14 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:ctrl="clr-namespace:OMOK.Controls"
              x:Class="OMOK.Views.BadukAiPage">
-    <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="8" Padding="12,14,12,14">
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" RowSpacing="8" Padding="12,14,12,14">
 
         <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
             <Button x:Name="LeaveBtn" Grid.Column="0" Text="나가기" FontSize="12"
                     BackgroundColor="{StaticResource BgCard}" HeightRequest="38" Padding="12,0" Clicked="OnLeaveClicked" />
             <Label x:Name="StatusLabel" Grid.Column="1" Text="바둑 AI 대전" FontSize="15" FontAttributes="Bold"
                    HorizontalTextAlignment="Center" VerticalOptions="Center" />
-            <Button x:Name="ScoreBtn" Grid.Column="2" Text="계가" FontSize="12"
+            <Button x:Name="ScoreBtn" Grid.Column="2" Text="형세판단" FontSize="12"
                     BackgroundColor="{StaticResource BgCardLight}" HeightRequest="38" Padding="12,0" Clicked="OnScoreClicked" />
             <Button x:Name="NewBtn" Grid.Column="3" Text="새 게임" FontSize="12"
                     BackgroundColor="{StaticResource AccentEmerald}" HeightRequest="38" Padding="12,0" Clicked="OnNewGameClicked" />
@@ -37,18 +37,29 @@
             </Border>
         </Grid>
 
-        <Grid Grid.Row="2" x:Name="BoardContainer" VerticalOptions="Center" HorizontalOptions="Center">
+        <Border x:Name="SituationBanner" Grid.Row="2" IsVisible="False"
+                BackgroundColor="#1E293B" Stroke="{StaticResource AccentGold}" StrokeThickness="1"
+                StrokeShape="RoundRectangle 10" Padding="10,6">
+            <VerticalStackLayout Spacing="2">
+                <Label x:Name="SituationLeadLabel" Text="형세 판단" FontSize="13" FontAttributes="Bold"
+                       TextColor="{StaticResource AccentGold}" HorizontalTextAlignment="Center" />
+                <Label x:Name="SituationDetailLabel" Text="" FontSize="11"
+                       TextColor="#CBD5E1" HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+        </Border>
+
+        <Grid Grid.Row="3" x:Name="BoardContainer" VerticalOptions="Center" HorizontalOptions="Center">
             <ctrl:BadukBoardView x:Name="BoardView" />
         </Grid>
 
-        <Grid Grid.Row="3" ColumnDefinitions="*,*" ColumnSpacing="10">
+        <Grid Grid.Row="4" ColumnDefinitions="*,*" ColumnSpacing="10">
             <Button x:Name="PassBtn" Grid.Column="0" Text="한수 쉼 (Pass)" FontSize="13"
                     BackgroundColor="{StaticResource BgCardLight}" HeightRequest="42" Clicked="OnPassClicked" />
             <Button x:Name="PutBtn" Grid.Column="1" Text="착수" FontSize="14"
                     BackgroundColor="{StaticResource AccentIndigo}" HeightRequest="42" Clicked="OnPutStoneClicked" />
         </Grid>
 
-        <Grid Grid.Row="4" ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
+        <Grid Grid.Row="5" ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
             <Button Grid.Column="0" Text="◀" FontSize="15" BackgroundColor="{StaticResource BgCard}" HeightRequest="44" Clicked="OnLeftClicked" />
             <Button Grid.Column="1" Text="▲" FontSize="15" BackgroundColor="{StaticResource BgCard}" HeightRequest="44" Clicked="OnUpClicked" />
             <Button Grid.Column="2" Text="▼" FontSize="15" BackgroundColor="{StaticResource BgCard}" HeightRequest="44" Clicked="OnDownClicked" />

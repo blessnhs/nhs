@@ -30,7 +30,7 @@ public partial class BadukAiPage : ContentPage
         {
             LeaveBtn.Text = "Exit";
             StatusLabel.Text = "Baduk AI";
-            ScoreBtn.Text = "Score";
+            ScoreBtn.Text = "Analyze";
             NewBtn.Text = "New";
             PassBtn.Text = "Pass";
             PutBtn.Text = "Place";
@@ -55,6 +55,7 @@ public partial class BadukAiPage : ContentPage
     private void RefreshInfo(int lastX, int lastY)
     {
         BoardView.SyncFromBoard(_engine.Board, lastX, lastY, _engine.KoX, _engine.KoY);
+        SituationBanner.IsVisible = false;
         BlackCapLabel.Text = User.Locale != "ko" ? $"Captures: {_engine.BlackCaptures}" : $"사석: {_engine.BlackCaptures}";
         WhiteCapLabel.Text = User.Locale != "ko" ? $"Captures: {_engine.WhiteCaptures} (+6.5)" : $"사석: {_engine.WhiteCaptures} (덤 6.5)";
         BlackCard.Stroke = _engine.CurrentTurn == eTeam.Black ? Color.FromArgb("#F59E0B") : Color.FromArgb("#334155");
@@ -108,10 +109,27 @@ public partial class BadukAiPage : ContentPage
             "OK");
     }
 
-    private async void OnScoreClicked(object? sender, EventArgs e)
+    private void OnScoreClicked(object? sender, EventArgs e)
     {
-        var (b, w) = _engine.ComputeScore();
-        await DisplayAlert("현재 형세 (계가)", $"흑: {b:0.#}집 (사석 {_engine.BlackCaptures})\n백: {w:0.#}집 (사석 {_engine.WhiteCaptures} + 덤 6.5)", "OK");
+        if (BoardView.IsShowingTerritory)
+        {
+            BoardView.ClearTerritoryOverlay();
+            SituationBanner.IsVisible = false;
+            return;
+        }
+
+        var s = _engine.EstimateSituation();
+        BoardView.SetTerritoryOverlay(s.TerritoryMap);
+
+        string lead = s.LeadingTeam == eTeam.Black
+            ? (User.Locale != "ko" ? $"Black +{Math.Abs(s.Diff):0.#}" : $"형세 판단: 흑 {Math.Abs(s.Diff):0.#}집 우세")
+            : (User.Locale != "ko" ? $"White +{Math.Abs(s.Diff):0.#}" : $"형세 판단: 백 {Math.Abs(s.Diff):0.#}집 우세");
+
+        SituationLeadLabel.Text = lead;
+        SituationDetailLabel.Text = User.Locale != "ko"
+            ? $"Black {s.BlackTotal:0.#} (T:{s.BlackTerritory} C:{s.BlackCaptures}) vs White {s.WhiteTotal:0.#} (T:{s.WhiteTerritory} C:{s.WhiteCaptures} +6.5)"
+            : $"흑 {s.BlackTotal:0.#}집 (집 {s.BlackTerritory}+사석 {s.BlackCaptures})  vs  백 {s.WhiteTotal:0.#}집 (집 {s.WhiteTerritory}+사석 {s.WhiteCaptures}+덤 6.5)";
+        SituationBanner.IsVisible = true;
     }
 
     private void OnNewGameClicked(object? sender, EventArgs e) => StartNewGame();

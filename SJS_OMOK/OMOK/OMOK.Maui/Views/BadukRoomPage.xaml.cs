@@ -1,3 +1,4 @@
+using OMOK.Baduk;
 using OMOK.Navigation;
 using OMOK.Network;
 using OMOK.Popup;
@@ -10,6 +11,8 @@ public partial class BadukRoomPage : ContentPage
     private IDispatcherTimer? _turnTimer;
     private bool _isClosing = false;
     private bool _gameEnded = false;
+    private int _blackCaptures = 0;
+    private int _whiteCaptures = 0;
 
     public BadukRoomPage(Action onClosed)
     {
@@ -38,6 +41,7 @@ public partial class BadukRoomPage : ContentPage
         {
             LeaveBtn.Text = "Resign";
             PassBtn.Text = "Pass";
+            AnalyzeBtn.Text = "Analyze";
             PutBtn.Text = "Place";
         }
 
@@ -131,6 +135,9 @@ public partial class BadukRoomPage : ContentPage
             BoardView.PlaceAndCapture(res.VarX, res.VarY, stoneColor, res.VarCapturedPos);
         }
 
+        _blackCaptures = res.VarBlackCaptures;
+        _whiteCaptures = res.VarWhiteCaptures;
+        SituationBanner.IsVisible = false;
         BlackCapLabel.Text = User.Locale != "ko" ? $"Captures: {res.VarBlackCaptures}" : $"사석: {res.VarBlackCaptures}";
         WhiteCapLabel.Text = User.Locale != "ko" ? $"Captures: {res.VarWhiteCaptures} (+6.5)" : $"사석: {res.VarWhiteCaptures} (덤 6.5)";
 
@@ -229,6 +236,29 @@ public partial class BadukRoomPage : ContentPage
     {
         if (!User.IsMyTurn || _gameEnded) return;
         NetProcess.SendBadukMove(-1, -1, isPass: true, User.CurrentRoomId);
+    }
+
+    private void OnAnalyzeClicked(object? sender, EventArgs e)
+    {
+        if (BoardView.IsShowingTerritory)
+        {
+            BoardView.ClearTerritoryOverlay();
+            SituationBanner.IsVisible = false;
+            return;
+        }
+
+        var s = BadukEngine.EstimateSituation(BoardView.GetBoardCopy(), _blackCaptures, _whiteCaptures);
+        BoardView.SetTerritoryOverlay(s.TerritoryMap);
+
+        string lead = s.LeadingTeam == eTeam.Black
+            ? (User.Locale != "ko" ? $"Black +{Math.Abs(s.Diff):0.#}" : $"형세 판단: 흑 {Math.Abs(s.Diff):0.#}집 우세")
+            : (User.Locale != "ko" ? $"White +{Math.Abs(s.Diff):0.#}" : $"형세 판단: 백 {Math.Abs(s.Diff):0.#}집 우세");
+
+        SituationLeadLabel.Text = lead;
+        SituationDetailLabel.Text = User.Locale != "ko"
+            ? $"Black {s.BlackTotal:0.#} (T:{s.BlackTerritory} C:{s.BlackCaptures}) vs White {s.WhiteTotal:0.#} (T:{s.WhiteTerritory} C:{s.WhiteCaptures} +6.5)"
+            : $"흑 {s.BlackTotal:0.#}집 (집 {s.BlackTerritory}+사석 {s.BlackCaptures})  vs  백 {s.WhiteTotal:0.#}집 (집 {s.WhiteTerritory}+사석 {s.WhiteCaptures}+덤 6.5)";
+        SituationBanner.IsVisible = true;
     }
 
     private void OnPutStoneClicked(object? sender, EventArgs e) => TrySubmitStone();

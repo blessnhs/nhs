@@ -8,6 +8,17 @@ public enum BadukPlaceStatus
     KoViolation
 }
 
+public sealed record BadukSituation(
+    eTeam[,] TerritoryMap,
+    int BlackTerritory,
+    int WhiteTerritory,
+    int BlackCaptures,
+    int WhiteCaptures,
+    double BlackTotal,
+    double WhiteTotal,
+    double Diff,
+    eTeam LeadingTeam);
+
 public sealed class BadukEngine
 {
     public const int Size = 19;
@@ -191,6 +202,84 @@ public sealed class BadukEngine
         }
 
         return (blackTerr + BlackCaptures, whiteTerr + WhiteCaptures + Komi);
+    }
+
+    public BadukSituation EstimateSituation()
+        => EstimateSituation(Board, BlackCaptures, WhiteCaptures);
+
+    public static BadukSituation EstimateSituation(eTeam[,] board, int blackCaptures, int whiteCaptures)
+    {
+        double[,] inf = new double[Size, Size];
+        for (int y = 0; y < Size; y++)
+        {
+            for (int x = 0; x < Size; x++)
+            {
+                if (board[y, x] == eTeam.Black) inf[y, x] = 64.0;
+                else if (board[y, x] == eTeam.White) inf[y, x] = -64.0;
+            }
+        }
+
+        double[,] next = new double[Size, Size];
+        for (int iter = 0; iter < 6; iter++)
+        {
+            for (int y = 0; y < Size; y++)
+            {
+                for (int x = 0; x < Size; x++)
+                {
+                    if (board[y, x] != eTeam.None)
+                    {
+                        next[y, x] = inf[y, x];
+                        continue;
+                    }
+
+                    double sum = 0;
+                    int cnt = 0;
+                    for (int d = 0; d < 4; d++)
+                    {
+                        int nx = x + Dx[d];
+                        int ny = y + Dy[d];
+                        if (nx < 0 || ny < 0 || nx >= Size || ny >= Size)
+                            continue;
+                        sum += inf[ny, nx];
+                        cnt++;
+                    }
+                    double avg = cnt > 0 ? sum / cnt : 0;
+                    next[y, x] = inf[y, x] * 0.35 + avg * 0.65;
+                }
+            }
+            (inf, next) = (next, inf);
+        }
+
+        var map = new eTeam[Size, Size];
+        int blackTerr = 0;
+        int whiteTerr = 0;
+
+        for (int y = 0; y < Size; y++)
+        {
+            for (int x = 0; x < Size; x++)
+            {
+                if (board[y, x] != eTeam.None)
+                    continue;
+
+                if (inf[y, x] >= 6.0)
+                {
+                    map[y, x] = eTeam.Black;
+                    blackTerr++;
+                }
+                else if (inf[y, x] <= -6.0)
+                {
+                    map[y, x] = eTeam.White;
+                    whiteTerr++;
+                }
+            }
+        }
+
+        double blackTotal = blackTerr + blackCaptures;
+        double whiteTotal = whiteTerr + whiteCaptures + Komi;
+        double diff = blackTotal - whiteTotal;
+        eTeam lead = diff > 0 ? eTeam.Black : eTeam.White;
+
+        return new BadukSituation(map, blackTerr, whiteTerr, blackCaptures, whiteCaptures, blackTotal, whiteTotal, diff, lead);
     }
 
     public (bool IsPass, int X, int Y) ChooseAiMove(eTeam aiTeam)
