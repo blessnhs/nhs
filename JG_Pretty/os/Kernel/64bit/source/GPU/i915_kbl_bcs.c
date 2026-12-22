@@ -86,8 +86,8 @@ BOOL I915_KBL_BCS_SubmitFlushFence(DWORD seqno, DWORD* outObserved)
     }
 
     QWORD hwsSeqVa = I915_KBL_BCS_HWS_VA + (QWORD)(BCS_HWS_SEQNO_IDX * 4U);
-    bcs_ring_emit(st, I915_MI_FLUSH_DW | I915_MI_FLUSH_DW_POST_IMM | I915_MI_FLUSH_DW_USE_GGTT);
-    bcs_ring_emit(st, (DWORD)(hwsSeqVa & 0xFFFFFFFCULL));
+    bcs_ring_emit(st, I915_MI_FLUSH_DW | I915_MI_FLUSH_DW_POST_IMM);
+    bcs_ring_emit(st, (DWORD)(hwsSeqVa & 0xFFFFFFFCULL) | I915_MI_FLUSH_DW_USE_GGTT);
     bcs_ring_emit(st, (DWORD)(hwsSeqVa >> 32));
     bcs_ring_emit(st, seqno);
     bcs_ring_emit(st, I915_MI_NOOP);
