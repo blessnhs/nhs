@@ -1446,7 +1446,14 @@ static uint32_t yt_prefetch_worker(void* arg)
             if (buf) free(buf);
             if (!v->pfVReady && !v->pfCancel)
             {
+                extern int yt_get_last_http_status(void);
+                int httpSt = yt_get_last_http_status();
                 v->pfFailCount++;
+                snprintf(v->pfStatusMsg, sizeof(v->pfStatusMsg),
+                         "Stream err HTTP=%d seg=%d/%d fail=%d/8 (r=%llu-%llu)",
+                         httpSt, startSeg + 1, v->ytVSegCount, v->pfFailCount,
+                         (unsigned long long)rStart, (unsigned long long)rEnd);
+                v->pfHasStatus = 1;
                 if (v->pfFailCount >= 8) v->pfPermanentErr = 1;
                 v->pfLastFailed = 1;
             }
@@ -2239,10 +2246,16 @@ int wv_tick(WEB_VIDEO* v, unsigned int nowMs)
         }
         if (v->pfPermanentErr)
         {
+            extern int yt_get_last_http_status(void);
+            char stopMsg[160];
+            snprintf(stopMsg, sizeof(stopMsg),
+                     "Stopped at %u:%02u (HTTP=%d, seg=%d/%d)",
+                     (v->posMs / 1000U) / 60U, (v->posMs / 1000U) % 60U,
+                     yt_get_last_http_status(), v->ytVNextSegIdx, v->ytVSegCount);
             v->playing = 0;
             v->ytBuffering = 0;
             if (v->waveOut) waveOutReset(v->waveOut);
-            wv_notify(v, "Stopped at ~60s (YouTube HTTP 403 limit - set WinApps/yt_relay.cfg for full video)");
+            wv_notify(v, stopMsg);
             return 1;
         }
 

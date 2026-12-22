@@ -6948,6 +6948,43 @@ static int yt_ka_fetch_once_locked(const char* url, unsigned char** outBuf, unsi
     return 1;
 }
 
+static void yt_dbg_log(const char* msg)
+{
+    if (!msg || !msg[0]) return;
+    static char s_logPath[64] = "";
+    static char s_logBuf[4096];
+    static int  s_logLen = 0;
+    if (!s_logPath[0])
+    {
+        static const char* drives = "FDEC";
+        for (int i = 0; i < 4; i++)
+        {
+            char testp[64];
+            snprintf(testp, sizeof(testp), "%c:/WinApps/webbrowser/webbrowser.exe", drives[i]);
+            HANDLE ht = CreateFileA(testp, GENERIC_READ, 1, 0, OPEN_EXISTING, 0, 0);
+            if (ht && ht != INVALID_HANDLE_VALUE)
+            {
+                CloseHandle(ht);
+                snprintf(s_logPath, sizeof(s_logPath), "%c:/WinApps/webbrowser/yt_dbg.log", drives[i]);
+                break;
+            }
+        }
+        if (!s_logPath[0]) s_copy(s_logPath, "F:/WinApps/webbrowser/yt_dbg.log", sizeof(s_logPath));
+    }
+    int ml = (int)strlen(msg);
+    if (s_logLen + ml >= (int)sizeof(s_logBuf) - 1) s_logLen = 0;
+    memcpy(s_logBuf + s_logLen, msg, (size_t)ml);
+    s_logLen += ml;
+    s_logBuf[s_logLen] = '\0';
+    HANDLE h = CreateFileA(s_logPath, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+    if (h && h != INVALID_HANDLE_VALUE)
+    {
+        DWORD wr = 0;
+        WriteFile(h, s_logBuf, (DWORD)s_logLen, &wr, 0);
+        CloseHandle(h);
+    }
+}
+
 static int yt_fetch_range_cb(void* ctx, const char* url,
                              unsigned long long rangeStart, unsigned long long rangeEnd,
                              unsigned char** outBuf, unsigned int* outLen)
@@ -6960,8 +6997,10 @@ static int yt_fetch_range_cb(void* ctx, const char* url,
 
     /* Fast path: reuse persistent Keep-Alive TLS connection if lock is free (zero thread race!) */
     int needFb = 0;
+    int kaTried = 0;
     if (__sync_lock_test_and_set(&g_ytKaLock, 1) == 0)
     {
+        kaTried = 1;
         int hadKa = (g_ytKaTls != 0 && g_ytKaFd >= 0);
         int maxAtt = hadKa ? 2 : 1;
         for (int attempt = 0; attempt < maxAtt; attempt++)
@@ -6978,6 +7017,10 @@ static int yt_fetch_range_cb(void* ctx, const char* url,
         if (needFb == 2)
         {
             /* Hard HTTP 403/404/410: fail fast so web_video.c can refresh URLs immediately */
+            char dmsg[160];
+            snprintf(dmsg, sizeof(dmsg), "[YT] range FAIL (KA fast) http=%d range=%llu-%llu\n",
+                     g_ytLastHttpStatus, rangeStart, rangeEnd);
+            yt_dbg_log(dmsg);
             free(rurl);
             return 0;
         }
@@ -6986,6 +7029,8 @@ static int yt_fetch_range_cb(void* ctx, const char* url,
     /* Independent single-shot fallback path (handles concurrent thread, 302 redirects, chunked) */
     HTTP_RESP* sr = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
     int ok = 0;
+    int fbStatus = 0;
+    unsigned int fbLen = 0;
     if (sr)
     {
         memset(sr, 0, sizeof(HTTP_RESP));
@@ -6997,9 +7042,18 @@ static int yt_fetch_range_cb(void* ctx, const char* url,
             sr->body = 0;
             ok = 1;
         }
+        fbStatus = sr->statusCode;
+        fbLen = sr->bodyLen;
         if (sr->statusCode > 0) g_ytLastHttpStatus = sr->statusCode;
         if (sr->body) free(sr->body);
         free(sr);
+    }
+    if (!ok)
+    {
+        char dmsg[192];
+        snprintf(dmsg, sizeof(dmsg), "[YT] range FAIL http=%d last=%d len=%u ka=%d fb=%d range=%llu-%llu\n",
+                 fbStatus, g_ytLastHttpStatus, fbLen, kaTried, needFb, rangeStart, rangeEnd);
+        yt_dbg_log(dmsg);
     }
     if (ok && *outBuf && *outLen >= 16)
     {
@@ -7474,44 +7528,22 @@ static int yt_refresh_stream_cb(void* ctx, char* outVideoUrl, int vCap, char* ou
     TAB_STATE* t = (TAB_STATE*)ctx;
     if (!t || !t->ytVidId[0]) return 0;
     yt_ka_close();
-    return yt_query_player_streams(t->ytVidId, t->ytPrefQuality,
-                                   outVideoUrl, vCap, 0, 0, 0, 0,
-                                   outAudioUrl, aCap, 0,
-                                   0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                   0, 0);
+    const char* ctag = "";
+    int ok = yt_query_player_streams(t->ytVidId, t->ytPrefQuality,
+                                     outVideoUrl, vCap, 0, 0, 0, 0,
+                                     outAudioUrl, aCap, 0,
+                                     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                     &ctag, 0);
+    char dmsg[128];
+    snprintf(dmsg, sizeof(dmsg), "[YT] refresh vid=%s q=%d ok=%d client=%s\n",
+             t->ytVidId, t->ytPrefQuality, ok, ctag ? ctag : "");
+    yt_dbg_log(dmsg);
+    return ok;
 }
 
-static int yt_load_relay_url(char* out, int cap)
+int yt_get_last_http_status(void)
 {
-    if (!out || cap < 16) return 0;
-    out[0] = '\0';
-    static const char* drives = "DEFGHIJKLMNOPQRSTUVWXYZC";
-    for (int pass = 0; pass < 2; pass++)
-    {
-    for (int i = 0; drives[i]; i++)
-    {
-        char p[80];
-        snprintf(p, sizeof(p), pass == 0 ? "%c:/WinApps/webbrowser/yt_relay.cfg" : "%c:/WinApps/yt_relay.cfg", drives[i]);
-        HANDLE h = CreateFileA(p, GENERIC_READ, 1, 0, OPEN_EXISTING, 0, 0);
-        if (h && h != INVALID_HANDLE_VALUE)
-        {
-            char buf[256];
-            DWORD rd = 0;
-            memset(buf, 0, sizeof(buf));
-            ReadFile(h, buf, sizeof(buf) - 1, &rd, 0);
-            CloseHandle(h);
-            int n = 0;
-            while (buf[n] == ' ' || buf[n] == '\t' || buf[n] == '\r' || buf[n] == '\n') n++;
-            int o = 0;
-            while (buf[n] && buf[n] != '\r' && buf[n] != '\n' && buf[n] != ' ' && buf[n] != '\t' && o < cap - 1)
-                out[o++] = buf[n++];
-            while (o > 0 && out[o - 1] == '/') o--;
-            out[o] = '\0';
-            if (o >= 10 && s_istarts(out, "http://")) return 1;
-        }
-    }
-    }
-    return 0;
+    return g_ytLastHttpStatus;
 }
 
 static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
@@ -7628,43 +7660,6 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
         snprintf(t->status, sizeof(t->status), "%s | %s | %s",
                  t->tlsInfo[0] ? t->tlsInfo : "TLS 1.3", vTitle, wv_codec_info(t->video));
         return;
-    }
-
-    /* Optional fallback: PC local yt-dlp relay server if direct Innertube failed */
-    {
-        char relayBase[192];
-        if (t->video && yt_load_relay_url(relayBase, (int)sizeof(relayBase)))
-        {
-            char relayUrl[320];
-            snprintf(relayUrl, sizeof(relayUrl), "%s/yt?v=%s&q=%d", relayBase, vid, t->ytPrefQuality);
-            snprintf(t->status, sizeof(t->status), "YouTube Relay (%s): downloading %dp MP4...", relayBase, t->ytPrefQuality);
-            if (t == g_tabs[g_activeTab]) paint_all();
-            HTTP_RESP* rr = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
-            if (rr)
-            {
-                memset(rr, 0, sizeof(HTTP_RESP));
-                if (http_fetch_once_ex(relayUrl, 0, 0, "JGOS-Relay/1.0", 0, rr, 15000) &&
-                    rr->statusCode == 200 && rr->body && rr->bodyLen > 4096)
-                {
-                    char rTitle[96];
-                    snprintf(rTitle, sizeof(rTitle), "YouTube (%s) [PC Relay %dp]", vid, t->ytPrefQuality);
-                    s_copy(t->title, rTitle, MAX_TITLE);
-                    yt_add_header_ui(t, "");
-                    doc_add_simple(t, rTitle, LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
-                    doc_new_line(t, LK_VIDEO, 0, 1, 0, 0, -1, 0);
-                    doc_compute_layout(t);
-                    if (wv_open_mp4(t->video, rr->body, rr->bodyLen, rTitle, GetTickCount()))
-                    {
-                        snprintf(t->status, sizeof(t->status), "PC Relay | %s | %s", rTitle, wv_codec_info(t->video));
-                        free(rr->body);
-                        free(rr);
-                        return;
-                    }
-                }
-                if (rr->body) free(rr->body);
-                free(rr);
-            }
-        }
     }
 
     /* Fallback: classic watch page + Storyboard preview (fast 4-sheet cap) */
