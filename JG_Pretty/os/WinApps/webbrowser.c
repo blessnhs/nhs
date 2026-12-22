@@ -16,6 +16,7 @@
 #include "yt_decipher.h"
 #include "web_video.h"
 #include "web_auth.h"
+#include "web_html5.h"
 #include "utf8_euckr.h"
 
 typedef unsigned char      BYTE;
@@ -239,8 +240,10 @@ DLLIMP int     JG_ImeToggle(void);
 #define MAX_FORMS           48
 #define MAX_FORM_OPTS       8
 #define MAX_IMAGES          56
+#define MAX_CANVASES        16
+#define MAX_STORAGE_ITEMS   48
 #define MAX_DETAILS         16
-#define MAX_CSS_RULES       48
+#define MAX_CSS_RULES       64
 #define MAX_HIST_PER_TAB    24
 #define MAX_GLOBAL_HIST     48
 #define MAX_BOOKMARKS       24
@@ -264,6 +267,9 @@ enum {
     LK_IMAGE,
     LK_IMG_ROW,
     LK_VIDEO,
+    LK_AUDIO,
+    LK_CANVAS,
+    LK_IFRAME,
     LK_PROGRESS,
     LK_SUMMARY,
     LK_SPACER
@@ -290,7 +296,11 @@ enum {
     FC_SUBMIT,
     FC_RESET,
     FC_HIDDEN,
-    FC_BUTTON
+    FC_BUTTON,
+    FC_RANGE,
+    FC_COLOR,
+    FC_DATE,
+    FC_NUMBER
 };
 
 /* Focus Targets */
@@ -317,13 +327,19 @@ typedef struct {
     DWORD    bgColor;
     short    formIdx;      /* -1 if none */
     short    imgIdx;       /* -1 if none */
+    short    canvasIdx;    /* -1 if none */
     short    rowImgs[4];   /* Up to 4 images side-by-side for LK_IMG_ROW */
     BYTE     rowImgCount;
     short    detailsIdx;   /* >=0 if inside or header of a <details> block */
     BYTE     isDetailsHdr; /* 1 if <summary> header line */
     short    progVal;      /* 0..100 for LK_PROGRESS / meter */
     BYTE     isMeter;
+    BYTE     hasBorder;
+    DWORD    borderColor;
     char     elemId[32];   /* HTML id="..." for JS document.getElementById() */
+    char     tagName[16];
+    char     className[48];
+    char     onclick[160];
     BYTE     jsHidden;     /* 1 if JS set elem.style.display = "none" */
     int      yPos;
     int      height;
@@ -336,8 +352,14 @@ typedef struct {
     BYTE  formGroup;
     BYTE  checked;    /* checkbox / radio */
     BYTE  isPost;
+    BYTE  disabled;
+    BYTE  readonly;
+    int   rangeMin, rangeMax, rangeStep;
+    DWORD colorVal;
     char  id[32];
+    char  className[48];
     char  onclick[160];
+    char  onchange[160];
     char  action[MAX_URL];
     char  name[48];
     char  value[128];
@@ -347,6 +369,20 @@ typedef struct {
     int   optCount;
     int   optSel;
 } DOC_FORM;
+
+typedef struct {
+    char        id[32];
+    char        className[48];
+    int         w, h;
+    WEB_CANVAS* cv;
+    short       lineIdx;
+} DOC_CANVAS;
+
+typedef struct {
+    BYTE used;
+    char key[64];
+    char val[256];
+} WEB_STORAGE_KV;
 
 typedef struct {
     char  src[MAX_URL];
@@ -364,9 +400,9 @@ typedef struct {
 } DOC_IMAGE;
 
 typedef struct {
-    char  selector[40]; /* "h1", ".note", "#hero" */
-    BYTE  hasFg, hasBg, bold, underline, strike, align, hidden;
-    DWORD fg, bg;
+    char  selector[40]; /* "h1", ".note", "#hero", "div.card" */
+    BYTE  hasFg, hasBg, hasBorder, bold, italic, underline, strike, align, hidden;
+    DWORD fg, bg, borderCol;
 } CSS_RULE;
 
 typedef struct {
@@ -397,6 +433,9 @@ typedef struct {
     DOC_IMAGE images[MAX_IMAGES];
     int       imageCount;
 
+    DOC_CANVAS canvases[MAX_CANVASES];
+    int        canvasCount;
+
     BYTE      detailsOpen[MAX_DETAILS];
     int       detailsCount;
 
@@ -408,9 +447,22 @@ typedef struct {
     WEB_VIDEO* video;
     char       ytVidId[24];
     int        ytPrefQuality;
+    int        audioActive;
+    int        audioPlaying;
+    int        audioMuted;
+    unsigned int audioLastTickMs;
+    unsigned int audioPosMs;
+    unsigned int audioDurMs;
+    char       audioSrc[MAX_URL];
+    char       audioTitle[64];
+    char       audioId[32];
+    WEB_STORAGE_KV sessionStorage[MAX_STORAGE_ITEMS];
+    char       docCookie[1024];
+    int        nextDynId;
+    int        jsNeedsRepaint;
     int        jsConsoleOpen;
     char       jsAlertMsg[128];
-    char       jsDocWrite[2048];
+    char       jsDocWrite[4096];
     char       jsPendingNav[MAX_URL];
     int        scriptCount;
     int        extScriptCount;
@@ -498,6 +550,8 @@ static int  g_jsEditLen = 0;
 static int  g_timerTickCount = 0;
 static int  g_vidRectValid = 0;
 static RECT g_rcVidBox, g_rcVidCanvas, g_rcVidCanvasFull, g_rcVidBar, g_rcVidPlay, g_rcVidBack, g_rcVidFwd, g_rcVidStop, g_rcVidMute, g_rcVidSpeed;
+static int  g_audioRectValid = 0;
+static RECT g_rcAudioBox, g_rcAudioPlay, g_rcAudioStop, g_rcAudioMute, g_rcAudioBar;
 static RECT g_rcView, g_rcScrollUp, g_rcScrollDown, g_rcScrollTrack, g_rcScrollThumb;
 
 static void tab_navigate(TAB_STATE* t, const char* targetUrl, int pushHist);
@@ -2482,36 +2536,10 @@ static void load_inline_image(TAB_STATE* t, int imgIdx)
  * ============================================================================ */
 static int parse_css_color(const char* val, DWORD* outCol)
 {
-    while (*val == ' ' || *val == '\t') val++;
-    if (*val == '#')
-    {
-        val++;
-        int d[6], n = 0;
-        while (n < 6) { int hv = hex_val(val[n]); if (hv < 0) break; d[n++] = hv; }
-        if (n == 6) { *outCol = RGB_W32((d[0]<<4)|d[1], (d[2]<<4)|d[3], (d[4]<<4)|d[5]); return 1; }
-        if (n == 3) { *outCol = RGB_W32((d[0]<<4)|d[0], (d[1]<<4)|d[1], (d[2]<<4)|d[2]); return 1; }
-        return 0;
-    }
-    if (s_istarts(val, "rgb("))
-    {
-        const char* p = val + 4;
-        int r = atoi(p); p = strchr(p, ','); if (!p) return 0; p++;
-        int g = atoi(p); p = strchr(p, ','); if (!p) return 0; p++;
-        int b = atoi(p);
-        *outCol = RGB_W32(r & 255, g & 255, b & 255);
-        return 1;
-    }
-    static const struct { const char* name; BYTE r, g, b; } named[] = {
-        { "red", 239,68,68 }, { "crimson", 220,38,38 }, { "green", 34,197,94 }, { "emerald", 16,185,129 },
-        { "blue", 59,130,246 }, { "navy", 30,58,138 }, { "skyblue", 56,189,248 }, { "orange", 249,115,22 },
-        { "yellow", 250,204,21 }, { "gold", 245,180,40 }, { "cyan", 34,211,238 }, { "teal", 20,184,166 },
-        { "purple", 168,85,247 }, { "violet", 139,92,246 }, { "pink", 236,72,153 }, { "magenta", 217,70,239 },
-        { "white", 248,250,252 }, { "black", 15,23,42 }, { "gray", 148,163,184 }, { "grey", 148,163,184 },
-        { "silver", 203,213,225 }, { "lime", 132,204,22 }, { "coral", 251,113,133 }, { "aqua", 34,211,238 }
-    };
-    for (int i = 0; i < (int)(sizeof(named) / sizeof(named[0])); i++)
-        if (s_istarts(val, named[i].name)) { *outCol = RGB_W32(named[i].r, named[i].g, named[i].b); return 1; }
-    return 0;
+    unsigned int argb = 0;
+    if (!val || !web_parse_color_argb(val, &argb)) return 0;
+    if (outCol) *outCol = RGB_W32((argb >> 16) & 255, (argb >> 8) & 255, argb & 255);
+    return 1;
 }
 
 static void parse_css_decls(const char* decls, CSS_RULE* r)
@@ -2530,10 +2558,43 @@ static void parse_css_decls(const char* decls, CSS_RULE* r)
         {
             if (parse_css_color(p + 6, &r->fg)) r->hasFg = 1;
         }
+        else if (s_istarts(p, "border:") || s_istarts(p, "border-color:"))
+        {
+            const char* v = strchr(p, ':');
+            if (v)
+            {
+                v++;
+                /* Scan whitespace-delimited tokens in border shorthand for color */
+                char tok[64];
+                while (*v && *v != ';')
+                {
+                    while (*v == ' ' || *v == '\t') v++;
+                    if (!*v || *v == ';') break;
+                    int ti = 0;
+                    if (s_istarts(v, "rgb(") || s_istarts(v, "rgba(") || s_istarts(v, "hsl(") || s_istarts(v, "hsla("))
+                    {
+                        while (*v && *v != ')' && *v != ';' && ti < 62) tok[ti++] = *v++;
+                        if (*v == ')' && ti < 62) tok[ti++] = *v++;
+                    }
+                    else
+                    {
+                        while (*v && *v != ' ' && *v != '\t' && *v != ';' && ti < 62) tok[ti++] = *v++;
+                    }
+                    tok[ti] = '\0';
+                    DWORD bc = 0;
+                    if (parse_css_color(tok, &bc)) { r->hasBorder = 1; r->borderCol = bc; }
+                }
+            }
+        }
         else if (s_istarts(p, "font-weight:"))
         {
             const char* v = p + 12; while (*v == ' ') v++;
             if (s_istarts(v, "bold") || atoi(v) >= 600) r->bold = 1;
+        }
+        else if (s_istarts(p, "font-style:"))
+        {
+            const char* v = p + 11; while (*v == ' ') v++;
+            if (s_istarts(v, "italic") || s_istarts(v, "oblique")) r->italic = 1;
         }
         else if (s_istarts(p, "text-decoration:"))
         {
@@ -2660,9 +2721,15 @@ static void match_css_for_tag(const CSS_RULE* rules, int ruleCount, const char* 
     {
         const CSS_RULE* r = &rules[i];
         int match = 0;
+        const char* dot = strchr(r->selector, '.');
         if (r->selector[0] == '.' && cls[0])
         {
             if (s_istrstr(cls, r->selector + 1)) match = 1;
+        }
+        else if (dot && dot != r->selector && cls[0])
+        {
+            int tl = (int)(dot - r->selector);
+            if ((int)strlen(tname) == tl && s_istarts(tname, r->selector) && s_istrstr(cls, dot + 1)) match = 1;
         }
         else if (r->selector[0] == '#' && id[0])
         {
@@ -2676,7 +2743,9 @@ static void match_css_for_tag(const CSS_RULE* rules, int ruleCount, const char* 
         {
             if (r->hasFg)     { out->hasFg = 1; out->fg = r->fg; }
             if (r->hasBg)     { out->hasBg = 1; out->bg = r->bg; }
+            if (r->hasBorder) { out->hasBorder = 1; out->borderCol = r->borderCol; }
             if (r->bold)      out->bold = 1;
+            if (r->italic)    out->italic = 1;
             if (r->underline) out->underline = 1;
             if (r->strike)    out->strike = 1;
             if (r->align)     out->align = r->align;
@@ -2696,18 +2765,35 @@ static void match_css_for_tag(const CSS_RULE* rules, int ruleCount, const char* 
 /* ============================================================================
  * Tab Management & Rich Inline-Span HTML5 Parser / Layout Engine
  * ============================================================================ */
+static WEB_STORAGE_KV g_localStorage[MAX_STORAGE_ITEMS];
+
+static void tab_free_canvases(TAB_STATE* t)
+{
+    for (int i = 0; i < t->canvasCount; i++)
+        if (t->canvases[i].cv) { web_canvas_destroy(t->canvases[i].cv); t->canvases[i].cv = 0; }
+    t->canvasCount = 0;
+}
+
 static void tab_free_images(TAB_STATE* t)
 {
     par_cancel_tab(t);
     for (int i = 0; i < t->imageCount; i++)
         if (t->images[i].bgra) { free(t->images[i].bgra); t->images[i].bgra = 0; }
     t->imageCount = 0;
+    tab_free_canvases(t);
 }
 
 static void doc_compute_layout(TAB_STATE* t);
+static DOC_LINE* doc_new_line(TAB_STATE* t, BYTE kind, BYTE indent, BYTE align, BYTE hasBg, DWORD bg,
+                              short detailsIdx, BYTE isDetHdr);
 
 /* JavaScript <-> Live DOM Host Callbacks */
 static unsigned int js_cb_tick(void* ctx) { (void)ctx; return (unsigned int)GetTickCount(); }
+
+static void js_cb_console(void* ctx, int level, const char* msg)
+{
+    (void)ctx; (void)level; (void)msg;
+}
 
 static void js_cb_alert(void* ctx, const char* msg)
 {
@@ -2715,6 +2801,31 @@ static void js_cb_alert(void* ctx, const char* msg)
     if (!t || !msg) return;
     s_copy(t->jsAlertMsg, msg, sizeof(t->jsAlertMsg));
     snprintf(t->status, sizeof(t->status), "JS Alert: %s", msg);
+    t->jsNeedsRepaint = 1;
+}
+
+static int js_cb_confirm(void* ctx, const char* msg)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (t && msg)
+    {
+        s_copy(t->jsAlertMsg, msg, sizeof(t->jsAlertMsg));
+        snprintf(t->status, sizeof(t->status), "JS Confirm (OK): %s", msg);
+        t->jsNeedsRepaint = 1;
+    }
+    return 1;
+}
+
+static int js_cb_prompt(void* ctx, const char* msg, const char* defVal, char* out, int cap)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (out && cap > 0) s_copy(out, defVal ? defVal : "", cap);
+    if (t && msg)
+    {
+        snprintf(t->status, sizeof(t->status), "JS Prompt: %s", msg);
+        t->jsNeedsRepaint = 1;
+    }
+    return 1;
 }
 
 static void js_cb_doc_write(void* ctx, const char* html)
@@ -2749,6 +2860,7 @@ static void js_cb_set_title(void* ctx, const char* title)
         snprintf(wt, sizeof(wt), "%s - JG Mini Web Browser Pro v6", t->title);
         SetWindowTextA(g_hwnd, wt);
     }
+    t->jsNeedsRepaint = 1;
 }
 
 static void js_cb_get_url(void* ctx, char* out, int cap)
@@ -2764,29 +2876,106 @@ static void js_cb_navigate(void* ctx, const char* url)
     resolve_rel_url(t->url, url, t->jsPendingNav, MAX_URL);
 }
 
+/* Resolve synthetic ("__ln12", "__fm3", "__cv0") or named element IDs */
+static int js_find_line_idx(TAB_STATE* t, const char* id)
+{
+    if (!t || !id || !id[0]) return -1;
+    if (s_istarts(id, "__ln"))
+    {
+        int idx = atoi(id + 4);
+        if (idx >= 0 && idx < t->lineCount) return idx;
+        return -1;
+    }
+    for (int i = 0; i < t->lineCount; i++)
+        if (s_ieq(t->lines[i].elemId, id)) return i;
+    return -1;
+}
+
+static int js_find_form_idx(TAB_STATE* t, const char* id)
+{
+    if (!t || !id || !id[0]) return -1;
+    if (s_istarts(id, "__fm"))
+    {
+        int idx = atoi(id + 4);
+        if (idx >= 0 && idx < t->formCount) return idx;
+        return -1;
+    }
+    for (int i = 0; i < t->formCount; i++)
+        if (s_ieq(t->forms[i].id, id)) return i;
+    return -1;
+}
+
+static int js_find_canvas_idx(TAB_STATE* t, const char* id)
+{
+    if (!t || !id || !id[0]) return -1;
+    if (s_istarts(id, "__cv"))
+    {
+        int idx = atoi(id + 4);
+        if (idx >= 0 && idx < t->canvasCount) return idx;
+        return -1;
+    }
+    for (int i = 0; i < t->canvasCount; i++)
+        if (s_ieq(t->canvases[i].id, id)) return i;
+    return -1;
+}
+
 static int js_cb_elem_get(void* ctx, const char* id, const char* prop, char* out, int cap)
 {
     TAB_STATE* t = (TAB_STATE*)ctx;
     if (!t || !id || !id[0]) return 0;
-    for (int i = 0; i < t->formCount; i++)
+    if (s_ieq(id, "body") || s_ieq(id, "head") || s_ieq(id, "html"))
     {
-        if (s_ieq(t->forms[i].id, id))
+        if (s_ieq(prop, "__exists")) { s_copy(out, "1", cap); return 1; }
+        if (s_ieq(prop, "tagName")) { s_copy(out, s_ieq(id, "body") ? "BODY" : (s_ieq(id, "head") ? "HEAD" : "HTML"), cap); return 1; }
+        if (s_ieq(prop, "innerHTML") || s_ieq(prop, "textContent") || s_ieq(prop, "innerText")) { s_copy(out, t->title, cap); return 1; }
+        return 0;
+    }
+    int ci = js_find_canvas_idx(t, id);
+    if (ci >= 0)
+    {
+        DOC_CANVAS* cv = &t->canvases[ci];
+        if (s_ieq(prop, "__exists")) { s_copy(out, "1", cap); return 1; }
+        if (s_ieq(prop, "tagName")) { s_copy(out, "CANVAS", cap); return 1; }
+        if (s_ieq(prop, "className")) { s_copy(out, cv->className, cap); return 1; }
+        if (s_ieq(prop, "width")) { snprintf(out, cap, "%d", cv->cv ? cv->cv->w : cv->w); return 1; }
+        if (s_ieq(prop, "height")) { snprintf(out, cap, "%d", cv->cv ? cv->cv->h : cv->h); return 1; }
+    }
+    int fi = js_find_form_idx(t, id);
+    if (fi >= 0)
+    {
+        DOC_FORM* fm = &t->forms[fi];
+        if (s_ieq(prop, "__exists")) { s_copy(out, "1", cap); return 1; }
+        if (s_ieq(prop, "value")) { s_copy(out, fm->value, cap); return 1; }
+        if (s_ieq(prop, "checked")) { s_copy(out, fm->checked ? "1" : "0", cap); return 1; }
+        if (s_ieq(prop, "disabled")) { s_copy(out, fm->disabled ? "1" : "0", cap); return 1; }
+        if (s_ieq(prop, "className")) { s_copy(out, fm->className, cap); return 1; }
+        if (s_ieq(prop, "tagName")) { s_copy(out, (fm->kind == FC_SELECT) ? "SELECT" : ((fm->kind == FC_TEXTAREA) ? "TEXTAREA" : "INPUT"), cap); return 1; }
+        if (s_ieq(prop, "innerHTML") || s_ieq(prop, "textContent") || s_ieq(prop, "innerText"))
         {
-            if (s_ieq(prop, "value")) { s_copy(out, t->forms[i].value, cap); return 1; }
-            if (s_ieq(prop, "innerHTML") || s_ieq(prop, "textContent") || s_ieq(prop, "innerText"))
-            {
-                s_copy(out, t->forms[i].label, cap); return 1;
-            }
+            s_copy(out, fm->label[0] ? fm->label : fm->value, cap);
+            return 1;
         }
     }
-    for (int i = 0; i < t->lineCount; i++)
+    int li = js_find_line_idx(t, id);
+    if (li >= 0)
     {
-        if (s_ieq(t->lines[i].elemId, id))
+        DOC_LINE* ln = &t->lines[li];
+        if (s_ieq(prop, "__exists")) { s_copy(out, "1", cap); return 1; }
+        if (s_ieq(prop, "innerHTML") || s_ieq(prop, "textContent") || s_ieq(prop, "innerText"))
         {
-            if (s_ieq(prop, "innerHTML") || s_ieq(prop, "textContent") || s_ieq(prop, "innerText"))
-            {
-                s_copy(out, t->lines[i].text, cap); return 1;
-            }
+            s_copy(out, ln->text, cap); return 1;
+        }
+        if (s_ieq(prop, "className")) { s_copy(out, ln->className, cap); return 1; }
+        if (s_ieq(prop, "hidden")) { s_copy(out, ln->jsHidden ? "1" : "0", cap); return 1; }
+        if (s_ieq(prop, "tagName")) { s_copy(out, ln->tagName[0] ? ln->tagName : "DIV", cap); return 1; }
+        if (s_ieq(prop, "style.display")) { s_copy(out, ln->jsHidden ? "none" : "block", cap); return 1; }
+        if (s_ieq(prop, "src") && ln->kind == LK_IMAGE && ln->imgIdx >= 0 && ln->imgIdx < t->imageCount)
+        {
+            s_copy(out, t->images[ln->imgIdx].src, cap); return 1;
+        }
+        if (s_ieq(prop, "src") && ln->kind == LK_AUDIO)
+        {
+            s_copy(out, t->audioSrc, cap); return 1;
         }
     }
     return 0;
@@ -2797,42 +2986,80 @@ static int js_cb_elem_set(void* ctx, const char* id, const char* prop, const cha
     TAB_STATE* t = (TAB_STATE*)ctx;
     if (!t || !id || !id[0] || !val) return 0;
     int hit = 0;
-    for (int i = 0; i < t->formCount; i++)
+    int ci = js_find_canvas_idx(t, id);
+    int fi = js_find_form_idx(t, id);
+    int li = js_find_line_idx(t, id);
+    if (ci >= 0 && t->canvases[ci].lineIdx >= 0 && li < 0) li = t->canvases[ci].lineIdx;
+
+    if (s_ieq(prop, "id"))
     {
-        if (s_ieq(t->forms[i].id, id))
+        if (ci >= 0) { s_copy(t->canvases[ci].id, val, sizeof(t->canvases[ci].id)); hit = 1; }
+        if (fi >= 0) { s_copy(t->forms[fi].id, val, sizeof(t->forms[fi].id)); hit = 1; }
+        if (li >= 0) { s_copy(t->lines[li].elemId, val, sizeof(t->lines[li].elemId)); hit = 1; }
+        return hit;
+    }
+    if (ci >= 0)
+    {
+        DOC_CANVAS* cv = &t->canvases[ci];
+        if (s_ieq(prop, "width") || s_ieq(prop, "style.width"))
         {
-            if (s_ieq(prop, "value")) { s_copy(t->forms[i].value, val, sizeof(t->forms[i].value)); hit = 1; }
-            else if (s_ieq(prop, "innerHTML") || s_ieq(prop, "textContent") || s_ieq(prop, "innerText"))
-            {
-                s_copy(t->forms[i].label, val, sizeof(t->forms[i].label)); hit = 1;
-            }
+            int nw = atoi(val);
+            if (nw >= 16 && nw <= 1200 && cv->cv) { web_canvas_resize(cv->cv, nw, cv->cv->h); cv->w = nw; hit = 1; }
+        }
+        else if (s_ieq(prop, "height") || s_ieq(prop, "style.height"))
+        {
+            int nh = atoi(val);
+            if (nh >= 16 && nh <= 800 && cv->cv) { web_canvas_resize(cv->cv, cv->cv->w, nh); cv->h = nh; doc_compute_layout(t); hit = 1; }
+        }
+        else if (s_ieq(prop, "className")) { s_copy(cv->className, val, sizeof(cv->className)); hit = 1; }
+    }
+    if (fi >= 0)
+    {
+        DOC_FORM* fm = &t->forms[fi];
+        if (s_ieq(prop, "value"))
+        {
+            s_copy(fm->value, val, sizeof(fm->value));
+            if (fm->kind == FC_COLOR) parse_css_color(val, &fm->colorVal);
+            hit = 1;
+        }
+        else if (s_ieq(prop, "checked")) { fm->checked = (val[0] == '1' || s_ieq(val, "true")) ? 1 : 0; hit = 1; }
+        else if (s_ieq(prop, "disabled")) { fm->disabled = (val[0] == '1' || s_ieq(val, "true")) ? 1 : 0; hit = 1; }
+        else if (s_ieq(prop, "className")) { s_copy(fm->className, val, sizeof(fm->className)); hit = 1; }
+        else if (s_ieq(prop, "innerHTML") || s_ieq(prop, "textContent") || s_ieq(prop, "innerText"))
+        {
+            s_copy(fm->label, val, sizeof(fm->label)); hit = 1;
         }
     }
-    for (int i = 0; i < t->lineCount; i++)
+    if (li >= 0)
     {
-        DOC_LINE* ln = &t->lines[i];
-        if (!s_ieq(ln->elemId, id)) continue;
+        DOC_LINE* ln = &t->lines[li];
         hit = 1;
         if (s_ieq(prop, "innerHTML") || s_ieq(prop, "textContent") || s_ieq(prop, "innerText"))
         {
-            char clean[MAX_LINE_TEXT];
-            strip_html_to_ascii(val, (DWORD)strlen(val), clean, sizeof(clean));
-            s_copy(ln->text, clean, MAX_LINE_TEXT);
-            int slen = (int)strlen(ln->text);
-            if (ln->spanCount == 0)
+            if (ln->kind != LK_CANVAS)
             {
-                memset(&ln->spans[0], 0, sizeof(DOC_SPAN));
-                ln->spans[0].linkIdx = -1;
+                char clean[MAX_LINE_TEXT];
+                strip_html_to_ascii(val, (DWORD)strlen(val), clean, sizeof(clean));
+                s_copy(ln->text, clean, MAX_LINE_TEXT);
+                int slen = (int)strlen(ln->text);
+                if (ln->spanCount == 0)
+                {
+                    memset(&ln->spans[0], 0, sizeof(DOC_SPAN));
+                    ln->spans[0].linkIdx = -1;
+                }
+                ln->spanCount = (slen > 0) ? 1 : 0;
+                ln->spans[0].start = 0;
+                ln->spans[0].len = (BYTE)slen;
             }
-            ln->spanCount = (slen > 0) ? 1 : 0;
-            ln->spans[0].start = 0;
-            ln->spans[0].len = (BYTE)slen;
         }
+        else if (s_ieq(prop, "className")) { s_copy(ln->className, val, sizeof(ln->className)); }
+        else if (s_ieq(prop, "hidden")) { ln->jsHidden = (val[0] == '1' || s_ieq(val, "true")) ? 1 : 0; doc_compute_layout(t); }
         else if (s_ieq(prop, "style.color"))
         {
             DWORD col = 0;
             if (parse_css_color(val, &col))
             {
+                if (ln->spanCount == 0 && ln->text[0]) { ln->spanCount = 1; ln->spans[0].start = 0; ln->spans[0].len = (BYTE)strlen(ln->text); ln->spans[0].linkIdx = -1; }
                 for (int s = 0; s < ln->spanCount; s++) { ln->spans[s].flags |= SF_HAS_FG; ln->spans[s].fgColor = col; }
             }
         }
@@ -2841,13 +3068,424 @@ static int js_cb_elem_set(void* ctx, const char* id, const char* prop, const cha
             DWORD col = 0;
             if (parse_css_color(val, &col)) { ln->hasBg = 1; ln->bgColor = col; }
         }
+        else if (s_ieq(prop, "style.borderColor"))
+        {
+            DWORD col = 0;
+            if (parse_css_color(val, &col)) { ln->hasBorder = 1; ln->borderColor = col; }
+        }
+        else if (s_ieq(prop, "style.fontWeight"))
+        {
+            BYTE b = (s_istarts(val, "bold") || atoi(val) >= 600) ? 1 : 0;
+            for (int s = 0; s < ln->spanCount; s++) { if (b) ln->spans[s].flags |= SF_BOLD; else ln->spans[s].flags &= ~SF_BOLD; }
+        }
+        else if (s_ieq(prop, "style.textDecoration"))
+        {
+            BYTE u = s_istrstr(val, "underline") ? 1 : 0;
+            BYTE st = s_istrstr(val, "line-through") ? 1 : 0;
+            for (int s = 0; s < ln->spanCount; s++)
+            {
+                if (u) ln->spans[s].flags |= SF_UNDERLINE; else ln->spans[s].flags &= ~SF_UNDERLINE;
+                if (st) ln->spans[s].flags |= SF_STRIKE; else ln->spans[s].flags &= ~SF_STRIKE;
+            }
+        }
+        else if (s_ieq(prop, "style.textAlign"))
+        {
+            ln->align = s_ieq(val, "center") ? 1 : (s_ieq(val, "right") ? 2 : 0);
+        }
         else if (s_ieq(prop, "style.display"))
         {
             ln->jsHidden = s_ieq(val, "none") ? 1 : 0;
             doc_compute_layout(t);
         }
     }
+    if (hit) t->jsNeedsRepaint = 1;
     return hit;
+}
+
+static void js_cb_viewport(void* ctx, int* outW, int* outH, int* outScrollY)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    int vw = g_rcView.right - g_rcView.left; if (vw <= 0) vw = g_clientW - 24;
+    int vh = g_rcView.bottom - g_rcView.top; if (vh <= 0) vh = g_clientH - 96;
+    if (outW) *outW = vw;
+    if (outH) *outH = vh;
+    if (outScrollY) *outScrollY = t ? t->scrollY : 0;
+}
+
+static void js_cb_scroll_to(void* ctx, int x, int y)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    (void)x;
+    if (!t) return;
+    int vh = g_rcView.bottom - g_rcView.top; if (vh <= 0) vh = g_clientH - 96;
+    int maxS = t->docHeight - vh; if (maxS < 0) maxS = 0;
+    if (y < 0) y = 0;
+    if (y > maxS) y = maxS;
+    t->scrollY = y;
+    t->jsNeedsRepaint = 1;
+}
+
+static void js_cb_history_nav(void* ctx, int delta)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!t || delta == 0) return;
+    int np = t->histPos + delta;
+    if (np >= 0 && np < t->histCount)
+    {
+        t->histPos = np;
+        s_copy(t->jsPendingNav, t->hist[np], MAX_URL);
+    }
+}
+
+static void js_cb_repaint(void* ctx)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (t) t->jsNeedsRepaint = 1;
+}
+
+static int js_cb_http_request(void* ctx, const char* method, const char* url,
+                              const char* reqHdrs, const char* reqBody,
+                              int* outStatus, char* outHdrs, int hdrCap,
+                              char** outBody, int* outLen)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!url || !url[0] || !outStatus || !outBody || !outLen) return 0;
+    *outStatus = 0; *outBody = 0; *outLen = 0;
+    if (outHdrs && hdrCap > 0) outHdrs[0] = '\0';
+
+    char absUrl[MAX_URL];
+    resolve_rel_url(t ? t->url : "about:home", url, absUrl, sizeof(absUrl));
+
+    /* Built-in offline JSON/text test endpoint for local scripts & diagnostics */
+    if (s_istarts(absUrl, "about:api/"))
+    {
+        const char* json = "{\"ok\":true,\"browser\":\"JG Mini Web Browser Pro\",\"engine\":\"QuickJS ES2023\",\"features\":[\"Canvas2D\",\"SVG\",\"Audio\",\"Video\",\"Fetch\",\"Storage\",\"LiveDOM\"]}";
+        int jl = (int)strlen(json);
+        char* b = (char*)malloc((size_t)jl + 1);
+        if (!b) return 0;
+        memcpy(b, json, (size_t)jl + 1);
+        *outBody = b; *outLen = jl; *outStatus = 200;
+        if (outHdrs && hdrCap > 0) s_copy(outHdrs, "Content-Type: application/json\r\n", hdrCap);
+        return 1;
+    }
+    if (!s_istarts(absUrl, "http://") && !s_istarts(absUrl, "https://")) return 0;
+
+    HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!resp) return 0;
+    const char* postPtr = (reqBody && reqBody[0]) ? reqBody : (s_ieq(method, "POST") ? "" : 0);
+    int ok = http_fetch_ex(absUrl, postPtr, 0, 0, (reqHdrs && reqHdrs[0]) ? reqHdrs : 0, resp, 6000);
+    if (!ok) { if (resp->body) free(resp->body); free(resp); return 0; }
+    *outStatus = resp->statusCode;
+    if (outHdrs && hdrCap > 0) s_copy(outHdrs, resp->headers, hdrCap);
+    *outBody = (char*)resp->body;
+    *outLen = (int)resp->bodyLen;
+    free(resp);
+    return 1;
+}
+
+static void js_append_id_csv(char* buf, int cap, const char* id)
+{
+    if (!buf || !id || !id[0]) return;
+    int cur = (int)strlen(buf);
+    int add = (int)strlen(id);
+    int need = cur + (cur > 0 ? 1 : 0) + add;
+    if (need >= cap - 1) return;
+    if (cur > 0) buf[cur++] = '\n';
+    memcpy(buf + cur, id, (size_t)add);
+    buf[cur + add] = '\0';
+}
+
+static int js_cb_dom_query(void* ctx, const char* query, int mode, char* outIdsCsv, int bufCap)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!t || !query || !query[0] || !outIdsCsv || bufCap <= 1) return 0;
+    outIdsCsv[0] = '\0';
+
+    if (mode == 0 && query[0] == '#')
+    {
+        char probe[8];
+        if (js_cb_elem_get(t, query + 1, "__exists", probe, sizeof(probe)))
+        {
+            js_append_id_csv(outIdsCsv, bufCap, query + 1);
+            return 1;
+        }
+        return 0;
+    }
+
+    int count = 0;
+    int wantClass = (mode == 2) || (mode == 0 && query[0] == '.');
+    const char* clsQ = (mode == 0 && query[0] == '.') ? (query + 1) : query;
+    const char* dot = (mode == 0 && query[0] != '#' && query[0] != '.') ? strchr(query, '.') : 0;
+
+    /* Match lines */
+    for (int i = 0; i < t->lineCount && count < 48; i++)
+    {
+        DOC_LINE* ln = &t->lines[i];
+        int match = 0;
+        if (wantClass)
+        {
+            if (ln->className[0] && s_istrstr(ln->className, clsQ)) match = 1;
+        }
+        else if (dot)
+        {
+            int tl = (int)(dot - query);
+            if ((int)strlen(ln->tagName) == tl && s_istarts(ln->tagName, query) &&
+                ln->className[0] && s_istrstr(ln->className, dot + 1)) match = 1;
+        }
+        else
+        {
+            if (s_ieq(ln->tagName, query)) match = 1;
+        }
+        if (match)
+        {
+            char idb[32];
+            if (ln->elemId[0]) s_copy(idb, ln->elemId, sizeof(idb));
+            else snprintf(idb, sizeof(idb), "__ln%d", i);
+            js_append_id_csv(outIdsCsv, bufCap, idb);
+            count++;
+        }
+    }
+    /* Match forms (if tag/class query matches input/button/select/textarea) */
+    for (int i = 0; i < t->formCount && count < 48; i++)
+    {
+        DOC_FORM* fm = &t->forms[i];
+        const char* ft = (fm->kind == FC_SELECT) ? "select" : ((fm->kind == FC_TEXTAREA) ? "textarea" : ((fm->kind == FC_BUTTON || fm->kind == FC_SUBMIT || fm->kind == FC_RESET) ? "button" : "input"));
+        int match = wantClass ? (fm->className[0] && s_istrstr(fm->className, clsQ)) : s_ieq(ft, query);
+        if (match)
+        {
+            char idb[32];
+            if (fm->id[0]) s_copy(idb, fm->id, sizeof(idb));
+            else snprintf(idb, sizeof(idb), "__fm%d", i);
+            js_append_id_csv(outIdsCsv, bufCap, idb);
+            count++;
+        }
+    }
+    return count;
+}
+
+static int js_cb_dom_create(void* ctx, const char* tag, const char* parentId, char* outId, int idCap)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    (void)parentId;
+    if (!t || !tag || !outId || idCap <= 0 || t->lineCount >= MAX_LINES - 1) return 0;
+
+    snprintf(outId, idCap, "__dyn%d", ++t->nextDynId);
+    BYTE kind = LK_TEXT;
+    if (tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6' && tag[2] == '\0') kind = (BYTE)(LK_H1 + (tag[1] - '1'));
+    else if (s_ieq(tag, "hr")) kind = LK_HR;
+    else if (s_ieq(tag, "pre") || s_ieq(tag, "code")) kind = LK_CODE;
+    else if (s_ieq(tag, "blockquote")) kind = LK_QUOTE;
+    else if (s_ieq(tag, "canvas") && t->canvasCount < MAX_CANVASES) kind = LK_CANVAS;
+    else if ((s_ieq(tag, "button") || s_ieq(tag, "input")) && t->formCount < MAX_FORMS) kind = LK_FORM_CTRL;
+    else if (s_ieq(tag, "audio")) kind = LK_AUDIO;
+
+    int lineIdx = t->lineCount;
+    DOC_LINE* ln = doc_new_line(t, kind, 0, 0, 0, 0, -1, 0);
+    if (!ln) return 0;
+    s_copy(ln->elemId, outId, sizeof(ln->elemId));
+    s_copy(ln->tagName, tag, sizeof(ln->tagName));
+
+    if (kind == LK_CANVAS)
+    {
+        int ci = t->canvasCount++;
+        memset(&t->canvases[ci], 0, sizeof(DOC_CANVAS));
+        s_copy(t->canvases[ci].id, outId, sizeof(t->canvases[ci].id));
+        t->canvases[ci].w = 300; t->canvases[ci].h = 150;
+        t->canvases[ci].cv = web_canvas_create(300, 150);
+        t->canvases[ci].lineIdx = (short)lineIdx;
+        ln->canvasIdx = (short)ci;
+    }
+    else if (kind == LK_FORM_CTRL)
+    {
+        int fi = t->formCount++;
+        memset(&t->forms[fi], 0, sizeof(DOC_FORM));
+        DOC_FORM* fm = &t->forms[fi];
+        s_copy(fm->id, outId, sizeof(fm->id));
+        s_copy(fm->action, t->url, sizeof(fm->action));
+        fm->kind = s_ieq(tag, "button") ? FC_BUTTON : FC_TEXT;
+        s_copy(fm->label, "Button", sizeof(fm->label));
+        ln->formIdx = (short)fi;
+    }
+    else if (kind == LK_AUDIO)
+    {
+        t->audioActive = 1;
+        s_copy(t->audioId, outId, sizeof(t->audioId));
+        if (!t->audioDurMs) t->audioDurMs = 15000;
+    }
+
+    doc_compute_layout(t);
+    t->jsNeedsRepaint = 1;
+    return 1;
+}
+
+static int js_cb_dom_remove(void* ctx, const char* id)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    int li = js_find_line_idx(t, id);
+    if (li < 0)
+    {
+        int ci = js_find_canvas_idx(t, id);
+        if (ci >= 0) li = t->canvases[ci].lineIdx;
+    }
+    if (li >= 0)
+    {
+        t->lines[li].jsHidden = 1;
+        doc_compute_layout(t);
+        t->jsNeedsRepaint = 1;
+        return 1;
+    }
+    return 0;
+}
+
+static int js_cb_elem_attr(void* ctx, const char* id, int op, const char* attr, const char* setVal, char* outVal, int cap)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!t || !id || !id[0] || !attr || !attr[0]) return 0;
+    if (op == 0 || op == 3)
+    {
+        char tmp[256]; tmp[0] = '\0';
+        const char* p = s_ieq(attr, "class") ? "className" : attr;
+        int ok = js_cb_elem_get(t, id, p, tmp, sizeof(tmp));
+        if (ok && op == 0 && outVal && cap > 0) s_copy(outVal, tmp, cap);
+        return ok;
+    }
+    if (op == 1)
+    {
+        const char* p = s_ieq(attr, "class") ? "className" : attr;
+        return js_cb_elem_set(t, id, p, setVal ? setVal : "");
+    }
+    if (op == 2)
+    {
+        const char* p = s_ieq(attr, "class") ? "className" : attr;
+        return js_cb_elem_set(t, id, p, "");
+    }
+    return 0;
+}
+
+static void* js_cb_canvas_get(void* ctx, const char* id, int* outW, int* outH)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    int ci = js_find_canvas_idx(t, id);
+    if (ci < 0 || !t->canvases[ci].cv) return 0;
+    if (outW) *outW = t->canvases[ci].cv->w;
+    if (outH) *outH = t->canvases[ci].cv->h;
+    t->jsNeedsRepaint = 1;
+    return t->canvases[ci].cv;
+}
+
+static int js_cb_media_cmd(void* ctx, const char* id, const char* cmd, double val, double* outVal, char* outStr, int cap)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    (void)val; (void)outVal; (void)outStr; (void)cap;
+    if (!t || !cmd) return 0;
+    DWORD now = GetTickCount();
+    if (s_ieq(cmd, "click"))
+    {
+        int fi = js_find_form_idx(t, id);
+        if (fi >= 0 && t->forms[fi].onclick[0] && t->js)
+        {
+            js_eval(t->js, t->forms[fi].onclick, (int)strlen(t->forms[fi].onclick), 0, 0);
+            t->jsNeedsRepaint = 1;
+            return 1;
+        }
+        return 0;
+    }
+    if (t->audioActive && (s_ieq(id, t->audioId) || !id[0] || !t->video || wv_mode(t->video) == WV_MODE_NONE))
+    {
+        if (s_ieq(cmd, "play")) { t->audioPlaying = 1; t->audioLastTickMs = now; t->jsNeedsRepaint = 1; return 1; }
+        if (s_ieq(cmd, "pause")) { t->audioPlaying = 0; t->jsNeedsRepaint = 1; return 1; }
+    }
+    if (t->video && wv_mode(t->video) != WV_MODE_NONE)
+    {
+        if (s_ieq(cmd, "play") && !wv_is_playing(t->video)) { wv_toggle_play(t->video, now); t->jsNeedsRepaint = 1; return 1; }
+        if (s_ieq(cmd, "pause") && wv_is_playing(t->video)) { wv_toggle_play(t->video, now); t->jsNeedsRepaint = 1; return 1; }
+    }
+    return 0;
+}
+
+static int js_cb_storage(void* ctx, int isSession, int op, const char* key, const char* val, int idx, char* out, int cap)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    WEB_STORAGE_KV* arr = isSession ? (t ? t->sessionStorage : 0) : g_localStorage;
+    if (!arr) return 0;
+
+    if (op == 0) /* getItem */
+    {
+        for (int i = 0; i < MAX_STORAGE_ITEMS; i++)
+            if (arr[i].used && strcmp(arr[i].key, key) == 0) { s_copy(out, arr[i].val, cap); return 1; }
+        return 0;
+    }
+    if (op == 1) /* setItem */
+    {
+        int freeSlot = -1;
+        for (int i = 0; i < MAX_STORAGE_ITEMS; i++)
+        {
+            if (arr[i].used && strcmp(arr[i].key, key) == 0) { s_copy(arr[i].val, val, sizeof(arr[i].val)); return 1; }
+            if (!arr[i].used && freeSlot < 0) freeSlot = i;
+        }
+        if (freeSlot >= 0)
+        {
+            arr[freeSlot].used = 1;
+            s_copy(arr[freeSlot].key, key, sizeof(arr[freeSlot].key));
+            s_copy(arr[freeSlot].val, val, sizeof(arr[freeSlot].val));
+            return 1;
+        }
+        return 0;
+    }
+    if (op == 2) /* removeItem */
+    {
+        for (int i = 0; i < MAX_STORAGE_ITEMS; i++)
+            if (arr[i].used && strcmp(arr[i].key, key) == 0) { arr[i].used = 0; return 1; }
+        return 0;
+    }
+    if (op == 3) /* clear */
+    {
+        memset(arr, 0, sizeof(WEB_STORAGE_KV) * MAX_STORAGE_ITEMS);
+        return 1;
+    }
+    if (op == 4) /* key(idx) */
+    {
+        int n = 0;
+        for (int i = 0; i < MAX_STORAGE_ITEMS; i++)
+            if (arr[i].used) { if (n == idx) { s_copy(out, arr[i].key, cap); return 1; } n++; }
+        return 0;
+    }
+    if (op == 5) /* length */
+    {
+        int n = 0;
+        for (int i = 0; i < MAX_STORAGE_ITEMS; i++) if (arr[i].used) n++;
+        return n;
+    }
+    return 0;
+}
+
+static int js_cb_cookie(void* ctx, int isSet, const char* val, char* out, int cap)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!t) return 0;
+    if (!isSet)
+    {
+        if (out && cap > 0) s_copy(out, t->docCookie, cap);
+        return 1;
+    }
+    if (!val || !val[0]) return 0;
+    /* Keep just key=value part before ';' */
+    char pair[192];
+    int pi = 0;
+    while (val[pi] && val[pi] != ';' && pi < (int)sizeof(pair) - 1) { pair[pi] = val[pi]; pi++; }
+    while (pi > 0 && pair[pi - 1] == ' ') pi--;
+    pair[pi] = '\0';
+    if (!pair[0]) return 0;
+
+    int cur = (int)strlen(t->docCookie);
+    int rem = (int)sizeof(t->docCookie) - 1 - cur;
+    if (rem > pi + 2)
+    {
+        if (cur > 0) { t->docCookie[cur++] = ';'; t->docCookie[cur++] = ' '; }
+        memcpy(t->docCookie + cur, pair, (size_t)pi);
+        t->docCookie[cur + pi] = '\0';
+    }
+    return 1;
 }
 
 static TAB_STATE* tab_create(void)
@@ -2866,7 +3504,10 @@ static TAB_STATE* tab_create(void)
     memset(&host, 0, sizeof(host));
     host.userCtx = t;
     host.get_tick = js_cb_tick;
+    host.on_console = js_cb_console;
     host.on_alert = js_cb_alert;
+    host.on_confirm = js_cb_confirm;
+    host.on_prompt = js_cb_prompt;
     host.on_doc_write = js_cb_doc_write;
     host.on_get_title = js_cb_get_title;
     host.on_set_title = js_cb_set_title;
@@ -2874,6 +3515,19 @@ static TAB_STATE* tab_create(void)
     host.on_navigate = js_cb_navigate;
     host.on_elem_get = js_cb_elem_get;
     host.on_elem_set = js_cb_elem_set;
+    host.on_viewport = js_cb_viewport;
+    host.on_scroll_to = js_cb_scroll_to;
+    host.on_history_nav = js_cb_history_nav;
+    host.on_repaint = js_cb_repaint;
+    host.on_http_request = js_cb_http_request;
+    host.on_dom_query = js_cb_dom_query;
+    host.on_dom_create = js_cb_dom_create;
+    host.on_dom_remove = js_cb_dom_remove;
+    host.on_elem_attr = js_cb_elem_attr;
+    host.on_canvas_get = js_cb_canvas_get;
+    host.on_media_cmd = js_cb_media_cmd;
+    host.on_storage = js_cb_storage;
+    host.on_cookie = js_cb_cookie;
     t->js = js_create(&host);
     t->video = wv_create();
     t->histPos = -1;
@@ -2954,6 +3608,19 @@ static void doc_compute_layout(TAB_STATE* t)
         else if (ln->kind == LK_HR) h = 14;
         else if (ln->kind == LK_SPACER) h = 9;
         else if (ln->kind == LK_VIDEO) { int bh = 320; video_box_dims(0, 0, &bh); h = bh + 10; }
+        else if (ln->kind == LK_AUDIO) { h = 44; }
+        else if (ln->kind == LK_IFRAME) { h = 68; }
+        else if (ln->kind == LK_CANVAS)
+        {
+            if (ln->canvasIdx >= 0 && ln->canvasIdx < t->canvasCount && t->canvases[ln->canvasIdx].cv)
+            {
+                int ch = t->canvases[ln->canvasIdx].cv->h;
+                if (ch > 460) ch = 460;
+                if (ch < 40) ch = 40;
+                h = ch + 18;
+            }
+            else h = 60;
+        }
         else if (ln->kind == LK_FORM_CTRL)
         {
             if (ln->formIdx >= 0 && ln->formIdx < t->formCount && t->forms[ln->formIdx].kind == FC_TEXTAREA)
@@ -2999,6 +3666,7 @@ static DOC_LINE* doc_new_line(TAB_STATE* t, BYTE kind, BYTE indent, BYTE align, 
     ln->bgColor = bg;
     ln->formIdx = -1;
     ln->imgIdx = -1;
+    ln->canvasIdx = -1;
     ln->detailsIdx = detailsIdx;
     ln->isDetailsHdr = isDetHdr;
     return ln;
@@ -3095,8 +3763,10 @@ static void lb_append_char(LINE_BLD* lb, char ch, BYTE flags, DWORD fg, BYTE has
     lb->buf[lb->len] = '\0';
 }
 
-static void lb_flush_id(TAB_STATE* t, LINE_BLD* lb, BYTE kind, BYTE indent, BYTE align,
-                        BYTE blkBg, DWORD blkBgCol, short detIdx, BYTE isDetHdr, int inPre, const char* elemId)
+static void lb_flush_ex(TAB_STATE* t, LINE_BLD* lb, BYTE kind, BYTE indent, BYTE align,
+                        BYTE blkBg, DWORD blkBgCol, BYTE hasBorder, DWORD borderCol,
+                        short detIdx, BYTE isDetHdr, int inPre,
+                        const char* elemId, const char* tagName, const char* className, const char* onclick)
 {
     if (lb->len <= 0) return;
     while (lb->len > 0 && lb->buf[lb->len - 1] == ' ' && !inPre)
@@ -3114,10 +3784,111 @@ static void lb_flush_id(TAB_STATE* t, LINE_BLD* lb, BYTE kind, BYTE indent, BYTE
             memcpy(ln->text, lb->buf, (size_t)lb->len + 1);
             ln->spanCount = (BYTE)lb->spanCount;
             for (int k = 0; k < lb->spanCount; k++) ln->spans[k] = lb->spans[k];
+            ln->hasBorder = hasBorder;
+            ln->borderColor = borderCol;
             if (elemId && elemId[0]) s_copy(ln->elemId, elemId, sizeof(ln->elemId));
+            if (tagName && tagName[0]) s_copy(ln->tagName, tagName, sizeof(ln->tagName));
+            if (className && className[0]) s_copy(ln->className, className, sizeof(ln->className));
+            if (onclick && onclick[0]) s_copy(ln->onclick, onclick, sizeof(ln->onclick));
         }
     }
     lb->len = 0; lb->buf[0] = '\0'; lb->spanCount = 0;
+}
+
+static void lb_flush_id(TAB_STATE* t, LINE_BLD* lb, BYTE kind, BYTE indent, BYTE align,
+                        BYTE blkBg, DWORD blkBgCol, short detIdx, BYTE isDetHdr, int inPre, const char* elemId)
+{
+    lb_flush_ex(t, lb, kind, indent, align, blkBg, blkBgCol, 0, 0, detIdx, isDetHdr, inPre, elemId, "", "", "");
+}
+
+static void doc_emit_written_html(TAB_STATE* t, const char* frag, DWORD flen, short detIdx)
+{
+    LINE_BLD flb;
+    memset(&flb, 0, sizeof(flb));
+    BYTE fkind = LK_TEXT, fflags = SF_BOLD;
+    DWORD ffg = RGB_W32(22, 163, 74);
+    char fid[32], fcls[48], ftag[16];
+    fid[0] = fcls[0] = ftag[0] = '\0';
+    DWORD p = 0;
+    while (p < flen && t->lineCount < MAX_LINES)
+    {
+        if (frag[p] == '<')
+        {
+            DWORD ts = p + 1, te = ts;
+            while (te < flen && frag[te] != '>' && (te - ts) < 250) te++;
+            if (te < flen && frag[te] == '>')
+            {
+                char tbuf[256];
+                DWORD tl = te - ts;
+                memcpy(tbuf, frag + ts, tl); tbuf[tl] = '\0';
+                p = te + 1;
+                char tn[16]; int ti = 0; const char* q = tbuf;
+                while (*q == ' ') q++;
+                if (*q == '/') { tn[ti++] = '/'; q++; }
+                while (*q && !s_isspace(*q) && *q != '/' && ti < 14) tn[ti++] = (char)s_tolower((unsigned char)*q++);
+                tn[ti] = '\0';
+
+                if (strcmp(tn, "br") == 0) { lb_flush_ex(t, &flb, fkind, 1, 0, 0, 0, 0, 0, detIdx, 0, 0, fid, ftag, fcls, ""); }
+                else if (strcmp(tn, "hr") == 0) { lb_flush_ex(t, &flb, fkind, 1, 0, 0, 0, 0, 0, detIdx, 0, 0, fid, ftag, fcls, ""); doc_new_line(t, LK_HR, 0, 0, 0, 0, detIdx, 0); }
+                else if (strcmp(tn, "p") == 0 || strcmp(tn, "div") == 0 || strcmp(tn, "li") == 0 || (tn[0] == 'h' && tn[1] >= '1' && tn[1] <= '6' && !tn[2]))
+                {
+                    lb_flush_ex(t, &flb, fkind, 1, 0, 0, 0, 0, 0, detIdx, 0, 0, fid, ftag, fcls, "");
+                    extract_attr(tbuf, "id", fid, sizeof(fid));
+                    extract_attr(tbuf, "class", fcls, sizeof(fcls));
+                    s_copy(ftag, tn, sizeof(ftag));
+                    fkind = (tn[0] == 'h') ? (BYTE)(LK_H1 + (tn[1] - '1')) : LK_QUOTE;
+                }
+                else if (strcmp(tn, "/p") == 0 || strcmp(tn, "/div") == 0 || strcmp(tn, "/li") == 0 || (tn[0] == '/' && tn[1] == 'h'))
+                {
+                    lb_flush_ex(t, &flb, fkind, 1, 0, 0, 0, 0, 0, detIdx, 0, 0, fid, ftag, fcls, "");
+                    fid[0] = fcls[0] = ftag[0] = '\0'; fkind = LK_QUOTE;
+                }
+                else if (strcmp(tn, "b") == 0 || strcmp(tn, "strong") == 0) fflags |= SF_BOLD;
+                else if (strcmp(tn, "/b") == 0 || strcmp(tn, "/strong") == 0) fflags &= ~SF_BOLD;
+                else if (strcmp(tn, "i") == 0 || strcmp(tn, "em") == 0) fflags |= SF_ITALIC;
+                else if (strcmp(tn, "/i") == 0 || strcmp(tn, "/em") == 0) fflags &= ~SF_ITALIC;
+                else if (strcmp(tn, "code") == 0) fflags |= SF_CODE;
+                else if (strcmp(tn, "/code") == 0) fflags &= ~SF_CODE;
+                else if (strcmp(tn, "canvas") == 0 && t->canvasCount < MAX_CANVASES)
+                {
+                    lb_flush_ex(t, &flb, fkind, 1, 0, 0, 0, 0, 0, detIdx, 0, 0, fid, ftag, fcls, "");
+                    char cid[32], cws[16], chs[16];
+                    extract_attr(tbuf, "id", cid, sizeof(cid));
+                    extract_attr(tbuf, "width", cws, sizeof(cws));
+                    extract_attr(tbuf, "height", chs, sizeof(chs));
+                    int cw = cws[0] ? atoi(cws) : 300, ch = chs[0] ? atoi(chs) : 150;
+                    if (cw < 16) cw = 16; if (cw > 900) cw = 900;
+                    if (ch < 16) ch = 16; if (ch > 500) ch = 500;
+                    int ci = t->canvasCount++;
+                    memset(&t->canvases[ci], 0, sizeof(DOC_CANVAS));
+                    s_copy(t->canvases[ci].id, cid[0] ? cid : "canvas", 32);
+                    t->canvases[ci].w = cw; t->canvases[ci].h = ch;
+                    t->canvases[ci].cv = web_canvas_create(cw, ch);
+                    t->canvases[ci].lineIdx = (short)t->lineCount;
+                    DOC_LINE* cln = doc_new_line(t, LK_CANVAS, 1, 0, 0, 0, detIdx, 0);
+                    if (cln) { cln->canvasIdx = (short)ci; s_copy(cln->elemId, t->canvases[ci].id, 32); s_copy(cln->tagName, "canvas", 16); }
+                }
+                continue;
+            }
+        }
+        BYTE ch = (BYTE)frag[p];
+        if (ch >= 0x80)
+        {
+            char mb[4]; int cons = 0;
+            int ml = jg_utf8_step_to_euckr(frag + p, flen - p, mb, sizeof(mb), &cons);
+            p += (DWORD)(cons > 0 ? cons : 1);
+            for (int k = 0; k < ml; k++) lb_append_char(&flb, mb[k], fflags | SF_HAS_FG, ffg, 0, 0, -1);
+            continue;
+        }
+        p++;
+        if (ch == '\r' || ch == '\n') continue;
+        if (ch >= 0x20 && ch < 0x7F)
+        {
+            lb_append_char(&flb, (char)ch, fflags | SF_HAS_FG, ffg, 0, 0, -1);
+            if (flb.len >= 94) lb_flush_ex(t, &flb, fkind, 1, 0, 0, 0, 0, 0, detIdx, 0, 0, fid, ftag, fcls, "");
+        }
+    }
+    lb_flush_ex(t, &flb, fkind, 1, 0, 0, 0, 0, 0, detIdx, 0, 0, fid, ftag, fcls, "");
 }
 
 static void load_video_source_for_tab(TAB_STATE* t, const char* rawSrc, const char* title)
@@ -3174,6 +3945,9 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
     t->jsPendingNav[0] = '\0';
     t->scriptCount = 0;
     t->extScriptCount = 0;
+    t->audioActive = 0; t->audioPlaying = 0; t->audioPosMs = 0; t->audioDurMs = 0;
+    t->audioSrc[0] = '\0'; t->audioTitle[0] = '\0'; t->audioId[0] = '\0';
+    t->nextDynId = 0;
     t->scrollY = 0;
 
     if (t->viewSource) { parse_source_view(t, html, len); return; }
@@ -3206,13 +3980,18 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
     int inScript = 0, inStyle = 0, inSvg = 0, inTitle = 0, inPre = 0, inQuote = 0, inAside = 0, inHeader = 0, inNav = 0, inFooter = 0;
     int inNoscript = 0, scriptSkipEval = 0, ogImageAdded = 0;
     int hiddenDepth = 0;
-    DWORD scriptStartPos = 0;
+    DWORD scriptStartPos = 0, svgStartPos = 0;
     int scriptIsExt = 0;
     int inButton = 0, curBtnIdx = -1;
     char btnBuf[48]; int btnLen = 0;
-    int inVideo = 0, videoLoaded = 0;
+    int inVideo = 0, videoLoaded = 0, inAudio = 0, audioLoaded = 0;
     char curVideoTitle[64]; curVideoTitle[0] = '\0';
+    char curAudioTitle[64]; curAudioTitle[0] = '\0';
+    char curSvgTitle[64]; curSvgTitle[0] = '\0';
     char curElemId[32]; curElemId[0] = '\0';
+    char curElemTag[16]; curElemTag[0] = '\0';
+    char curElemCls[48]; curElemCls[0] = '\0';
+    char curElemOnclk[160]; curElemOnclk[0] = '\0';
     char curLinkAria[64]; curLinkAria[0] = '\0';
     int curLinkChars = 0;
     int inTable = 0, inTr = 0, trColCount = 0, trIsHdr = 0;
@@ -3228,7 +4007,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
     int boldD = 0, italD = 0, underD = 0, strikeD = 0, markD = 0, codeD = 0, kbdD = 0;
     int listDepth = 0, olCounters[6] = {0}, listIsOl[6] = {0};
     BYTE curKind = LK_TEXT, curAlign = 0;
-    BYTE blkHasBg = 0; DWORD blkBg = 0;
+    BYTE blkHasBg = 0, blkHasBorder = 0; DWORD blkBg = 0, blkBorderCol = 0;
     BYTE spanHasFg = 0, spanHasBg = 0; DWORD spanFg = 0, spanBg = 0;
     short curLinkIdx = -1;
 
@@ -3244,7 +4023,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                             (underD > 0 ? SF_UNDERLINE : 0) | (strikeD > 0 ? SF_STRIKE : 0) | \
                             (markD > 0 ? SF_MARK : 0) | (codeD > 0 ? SF_CODE : 0) | \
                             (kbdD > 0 ? SF_KBD : 0) | (spanHasFg ? SF_HAS_FG : 0)))
-    #define DO_FLUSH() lb_flush_id(t, &lb, ACTIVE_KIND(), ACTIVE_INDENT(), curAlign, blkHasBg, blkBg, curDetailsIdx, (BYTE)inSummary, inPre, curElemId)
+    #define DO_FLUSH() lb_flush_ex(t, &lb, ACTIVE_KIND(), ACTIVE_INDENT(), curAlign, blkHasBg, blkBg, blkHasBorder, blkBorderCol, curDetailsIdx, (BYTE)inSummary, inPre, curElemId, curElemTag, curElemCls, curElemOnclk)
     #define DO_FLUSH_TR() do { \
         if (trRowLen > 0) { \
             trRowBuf[trRowLen] = '\0'; \
@@ -3287,6 +4066,50 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
 
         if (uc == '<')
         {
+            if (inScript)
+            {
+                if (i + 8 < len && html[i + 1] == '/' && s_istarts(html + i + 2, "script") &&
+                    (html[i + 8] == '>' || s_isspace(html[i + 8])))
+                {
+                    DWORD closeStart = i;
+                    DWORD ce = i + 8;
+                    while (ce < len && html[ce] != '>') ce++;
+                    if (!scriptIsExt && !scriptSkipEval && t->js && closeStart > scriptStartPos)
+                    {
+                        DWORD slen = closeStart - scriptStartPos;
+                        if (slen < 131072)
+                        {
+                            t->scriptCount++;
+                            t->jsDocWrite[0] = '\0';
+                            js_eval(t->js, html + scriptStartPos, (int)slen, 0, 0);
+                            if (t->jsDocWrite[0])
+                            {
+                                doc_emit_written_html(t, t->jsDocWrite, (DWORD)strlen(t->jsDocWrite), curDetailsIdx);
+                                t->jsDocWrite[0] = '\0';
+                            }
+                        }
+                    }
+                    inScript = 0; scriptIsExt = 0; scriptSkipEval = 0;
+                    i = (ce < len) ? (ce + 1) : len;
+                    continue;
+                }
+                i++;
+                continue;
+            }
+            if (inStyle)
+            {
+                if (i + 7 < len && html[i + 1] == '/' && s_istarts(html + i + 2, "style") &&
+                    (html[i + 7] == '>' || s_isspace(html[i + 7])))
+                {
+                    DWORD ce = i + 7;
+                    while (ce < len && html[ce] != '>') ce++;
+                    inStyle = 0;
+                    i = (ce < len) ? (ce + 1) : len;
+                    continue;
+                }
+                i++;
+                continue;
+            }
             if (i + 3 < len && html[i + 1] == '!' && html[i + 2] == '-' && html[i + 3] == '-')
             {
                 i += 4;
@@ -3324,7 +4147,48 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                     if (extract_attr(tag, "src", ssrc, sizeof(ssrc)) && ssrc[0])
                     {
                         scriptIsExt = 1;
-                        t->extScriptCount++;
+                        if (!scriptSkipEval && t->js && t->extScriptCount < 8)
+                        {
+                            t->extScriptCount++;
+                            char absJs[MAX_URL];
+                            resolve_rel_url(t->url, ssrc, absJs, sizeof(absJs));
+                            if (s_istarts(absJs, "file://"))
+                            {
+                                HANDLE fh = CreateFileA(absJs + 7, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
+                                if (fh != INVALID_HANDLE_VALUE)
+                                {
+                                    DWORD fz = GetFileSize(fh, 0);
+                                    if (fz > 0 && fz <= 131072)
+                                    {
+                                        char* jbuf = (char*)malloc(fz + 1);
+                                        DWORD rd = 0;
+                                        if (jbuf && ReadFile(fh, jbuf, fz, &rd, 0) && rd > 0)
+                                        {
+                                            jbuf[rd] = '\0'; t->scriptCount++; t->jsDocWrite[0] = '\0';
+                                            js_eval(t->js, jbuf, (int)rd, 0, 0);
+                                            if (t->jsDocWrite[0]) { doc_emit_written_html(t, t->jsDocWrite, (DWORD)strlen(t->jsDocWrite), curDetailsIdx); t->jsDocWrite[0] = '\0'; }
+                                        }
+                                        if (jbuf) free(jbuf);
+                                    }
+                                    CloseHandle(fh);
+                                }
+                            }
+                            else if (s_istarts(absJs, "http://") || s_istarts(absJs, "https://"))
+                            {
+                                HTTP_RESP* jr = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+                                if (jr)
+                                {
+                                    if (http_fetch_ex(absJs, 0, 0, 0, 0, jr, 4500) && jr->body && jr->bodyLen > 0 && jr->bodyLen <= 131072)
+                                    {
+                                        t->scriptCount++; t->jsDocWrite[0] = '\0';
+                                        js_eval(t->js, (const char*)jr->body, (int)jr->bodyLen, 0, 0);
+                                        if (t->jsDocWrite[0]) { doc_emit_written_html(t, t->jsDocWrite, (DWORD)strlen(t->jsDocWrite), curDetailsIdx); t->jsDocWrite[0] = '\0'; }
+                                    }
+                                    if (jr->body) free(jr->body);
+                                    free(jr);
+                                }
+                            }
+                        }
                     }
                     else
                     {
@@ -3338,17 +4202,14 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                     if (inScript && !scriptIsExt && !scriptSkipEval && t->js && tStart > scriptStartPos)
                     {
                         DWORD slen = (tStart - 1) - scriptStartPos;
-                        if (slen < 24576)
+                        if (slen < 131072)
                         {
                             t->scriptCount++;
                             t->jsDocWrite[0] = '\0';
                             js_eval(t->js, html + scriptStartPos, (int)slen, 0, 0);
                             if (t->jsDocWrite[0])
                             {
-                                char wclean[MAX_LINE_TEXT];
-                                strip_html_to_ascii(t->jsDocWrite, (DWORD)strlen(t->jsDocWrite), wclean, sizeof(wclean));
-                                if (wclean[0])
-                                    doc_add_simple(t, wclean, LK_QUOTE, ACTIVE_INDENT(), 0, SF_BOLD, 1, RGB_W32(22, 163, 74), 0, 0, -1, curDetailsIdx, 0);
+                                doc_emit_written_html(t, t->jsDocWrite, (DWORD)strlen(t->jsDocWrite), curDetailsIdx);
                                 t->jsDocWrite[0] = '\0';
                             }
                         }
@@ -3360,8 +4221,46 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 if (strcmp(tname, "/noscript") == 0 || strcmp(tname, "/template") == 0) { inNoscript = 0; continue; }
                 if (strcmp(tname, "style") == 0)   { inStyle = 1; continue; }
                 if (strcmp(tname, "/style") == 0)  { inStyle = 0; continue; }
-                if (strcmp(tname, "svg") == 0)     { inSvg = 1; continue; }
-                if (strcmp(tname, "/svg") == 0)    { inSvg = 0; continue; }
+                if (strcmp(tname, "svg") == 0)
+                {
+                    DO_FLUSH();
+                    if (tLen > 0 && tag[tLen - 1] != '/')
+                    {
+                        inSvg = 1;
+                        svgStartPos = tStart - 1;
+                        if (!extract_attr(tag, "aria-label", curSvgTitle, sizeof(curSvgTitle)))
+                            extract_attr(tag, "id", curSvgTitle, sizeof(curSvgTitle));
+                    }
+                    continue;
+                }
+                if (strcmp(tname, "/svg") == 0)
+                {
+                    if (inSvg && svgStartPos < i && t->imageCount < MAX_IMAGES)
+                    {
+                        int sw = 0, sh = 0; unsigned char* sbgra = 0;
+                        if (web_svg_render_to_bgra(html + svgStartPos, (int)(i - svgStartPos), g_th.viewBg, &sw, &sh, &sbgra) && sbgra)
+                        {
+                            int ii = t->imageCount++;
+                            memset(&t->images[ii], 0, sizeof(DOC_IMAGE));
+                            s_copy(t->images[ii].src, "inline:svg", MAX_URL);
+                            s_copy(t->images[ii].alt, curSvgTitle[0] ? curSvgTitle : "Inline SVG", 64);
+                            s_copy(t->images[ii].fmt, "SVG", 8);
+                            t->images[ii].w = sw; t->images[ii].h = sh;
+                            t->images[ii].linkIdx = curLinkIdx;
+                            t->images[ii].bgra = sbgra;
+                            DOC_LINE* iln = doc_new_line(t, LK_IMAGE, ACTIVE_INDENT(), curAlign, 0, 0, curDetailsIdx, 0);
+                            if (iln)
+                            {
+                                iln->imgIdx = (short)ii;
+                                s_copy(iln->tagName, "svg", sizeof(iln->tagName));
+                                if (curSvgTitle[0]) s_copy(iln->elemId, curSvgTitle, sizeof(iln->elemId));
+                                snprintf(iln->text, MAX_LINE_TEXT, "[SVG %dx%d] %s", sw, sh, t->images[ii].alt);
+                            }
+                        }
+                    }
+                    inSvg = 0; curSvgTitle[0] = '\0';
+                    continue;
+                }
                 if (strcmp(tname, "title") == 0)   { inTitle = 1; titleLen = 0; continue; }
                 if (strcmp(tname, "/title") == 0)  { inTitle = 0; titleBuf[titleLen] = '\0'; if (titleLen > 0) s_copy(t->title, titleBuf, MAX_TITLE); continue; }
                 if (inScript || inStyle || inSvg || inNoscript) continue;
@@ -3426,14 +4325,20 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 if (strcmp(tname, "br") == 0) { DO_FLUSH(); }
                 else if (strcmp(tname, "hr") == 0) { DO_FLUSH(); doc_new_line(t, LK_HR, 0, 0, 0, 0, curDetailsIdx, 0); }
                 else if (strcmp(tname, "p") == 0 || strcmp(tname, "div") == 0 || strcmp(tname, "section") == 0 ||
-                         strcmp(tname, "article") == 0 || strcmp(tname, "main") == 0 || strcmp(tname, "figure") == 0)
+                         strcmp(tname, "article") == 0 || strcmp(tname, "main") == 0 || strcmp(tname, "figure") == 0 ||
+                         strcmp(tname, "fieldset") == 0)
                 {
                     DO_FLUSH();
                     extract_attr(tag, "id", curElemId, sizeof(curElemId));
+                    extract_attr(tag, "class", curElemCls, sizeof(curElemCls));
+                    extract_attr(tag, "onclick", curElemOnclk, sizeof(curElemOnclk));
+                    s_copy(curElemTag, tname, sizeof(curElemTag));
                     curAlign = cs.align;
                     blkHasBg = cs.hasBg; blkBg = cs.bg;
+                    blkHasBorder = cs.hasBorder; blkBorderCol = cs.borderCol;
                     if (cs.hasFg) { spanHasFg = 1; spanFg = cs.fg; }
                     if (cs.bold) boldD++;
+                    if (cs.italic) italD++;
                     /* Render CSS background:url(...) logo images (e.g. Google Images imghp hplogo!) */
                     char styBuf[384];
                     if (t->imageCount < MAX_IMAGES && extract_attr(tag, "style", styBuf, sizeof(styBuf)))
@@ -3464,14 +4369,17 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                     }
                 }
                 else if (strcmp(tname, "/p") == 0 || strcmp(tname, "/div") == 0 || strcmp(tname, "/section") == 0 ||
-                         strcmp(tname, "/article") == 0 || strcmp(tname, "/main") == 0 || strcmp(tname, "/figure") == 0)
+                         strcmp(tname, "/article") == 0 || strcmp(tname, "/main") == 0 || strcmp(tname, "/figure") == 0 ||
+                         strcmp(tname, "/fieldset") == 0)
                 {
                     DO_FLUSH();
-                    curElemId[0] = '\0';
-                    curAlign = 0; blkHasBg = 0; spanHasFg = 0;
-                    if (strcmp(tname, "/p") == 0 || strcmp(tname, "/article") == 0)
+                    curElemId[0] = '\0'; curElemTag[0] = '\0'; curElemCls[0] = '\0'; curElemOnclk[0] = '\0';
+                    curAlign = 0; blkHasBg = 0; blkHasBorder = 0; spanHasFg = 0;
+                    if (strcmp(tname, "/p") == 0 || strcmp(tname, "/article") == 0 || strcmp(tname, "/fieldset") == 0)
                         doc_new_line(t, LK_SPACER, 0, 0, 0, 0, curDetailsIdx, 0);
                 }
+                else if (strcmp(tname, "legend") == 0) { DO_FLUSH(); boldD++; spanHasFg = 1; spanFg = g_th.accent; }
+                else if (strcmp(tname, "/legend") == 0) { DO_FLUSH(); if (boldD > 0) boldD--; spanHasFg = 0; }
                 else if (strcmp(tname, "header") == 0) { DO_FLUSH(); inHeader = 1; curAlign = cs.align; }
                 else if (strcmp(tname, "/header") == 0) { DO_FLUSH(); inHeader = 0; curAlign = 0; doc_new_line(t, LK_SPACER, 0, 0, 0, 0, curDetailsIdx, 0); }
                 else if (strcmp(tname, "nav") == 0)    { DO_FLUSH(); inNav = 1; }
@@ -3486,6 +4394,9 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 {
                     DO_FLUSH();
                     extract_attr(tag, "id", curElemId, sizeof(curElemId));
+                    extract_attr(tag, "class", curElemCls, sizeof(curElemCls));
+                    extract_attr(tag, "onclick", curElemOnclk, sizeof(curElemOnclk));
+                    s_copy(curElemTag, tname, sizeof(curElemTag));
                     curKind = (BYTE)(LK_H1 + (tname[1] - '1'));
                     boldD++;
                     curAlign = cs.align;
@@ -3494,7 +4405,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 else if (tname[0] == '/' && tname[1] == 'h' && tname[2] >= '1' && tname[2] <= '6' && tname[3] == '\0')
                 {
                     DO_FLUSH();
-                    curElemId[0] = '\0';
+                    curElemId[0] = '\0'; curElemTag[0] = '\0'; curElemCls[0] = '\0'; curElemOnclk[0] = '\0';
                     curKind = LK_TEXT; curAlign = 0; spanHasFg = 0;
                     if (boldD > 0) boldD--;
                     doc_new_line(t, LK_SPACER, 0, 0, 0, 0, curDetailsIdx, 0);
@@ -3516,15 +4427,22 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                     lb_append_char(&lb, '"', ACTIVE_SFLAGS(), spanFg, spanHasBg, spanBg, curLinkIdx);
                 else if (strcmp(tname, "code") == 0) { if (!inPre) codeD++; }
                 else if (strcmp(tname, "/code") == 0) { if (codeD > 0) codeD--; }
-                else if (strcmp(tname, "span") == 0 || strcmp(tname, "font") == 0 || strcmp(tname, "small") == 0)
+                else if (strcmp(tname, "span") == 0 || strcmp(tname, "font") == 0 || strcmp(tname, "small") == 0 ||
+                         strcmp(tname, "output") == 0 || strcmp(tname, "time") == 0 || strcmp(tname, "label") == 0 ||
+                         strcmp(tname, "abbr") == 0 || strcmp(tname, "sub") == 0 || strcmp(tname, "sup") == 0)
                 {
+                    if (!curElemId[0]) extract_attr(tag, "id", curElemId, sizeof(curElemId));
+                    if (!curElemCls[0]) extract_attr(tag, "class", curElemCls, sizeof(curElemCls));
                     if (cs.hasFg) { spanHasFg = 1; spanFg = cs.fg; }
                     if (cs.hasBg) { spanHasBg = 1; spanBg = cs.bg; }
                     if (cs.bold) boldD++;
+                    if (cs.italic) italD++;
                     if (cs.underline) underD++;
                     if (cs.strike) strikeD++;
                 }
-                else if (strcmp(tname, "/span") == 0 || strcmp(tname, "/font") == 0 || strcmp(tname, "/small") == 0)
+                else if (strcmp(tname, "/span") == 0 || strcmp(tname, "/font") == 0 || strcmp(tname, "/small") == 0 ||
+                         strcmp(tname, "/output") == 0 || strcmp(tname, "/time") == 0 || strcmp(tname, "/label") == 0 ||
+                         strcmp(tname, "/abbr") == 0 || strcmp(tname, "/sub") == 0 || strcmp(tname, "/sup") == 0)
                 {
                     spanHasFg = 0; spanHasBg = 0;
                 }
@@ -3656,14 +4574,22 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 }
                 else if (strcmp(tname, "input") == 0 && t->formCount < MAX_FORMS)
                 {
-                    char itype[24], iname[48], ival[128], iph[48], ititle[48], ichk[8], iid[32], ionclk[160];
+                    char itype[24], iname[48], ival[128], iph[48], ititle[48], ichk[8], iid[32], icls[48];
+                    char ionclk[160], ionchg[160], imin[16], imax[16], istep[16], idis[8], iro[8];
                     extract_attr(tag, "type", itype, sizeof(itype));
                     extract_attr(tag, "name", iname, sizeof(iname));
                     extract_attr(tag, "value", ival, sizeof(ival));
                     extract_attr(tag, "placeholder", iph, sizeof(iph));
                     extract_attr(tag, "title", ititle, sizeof(ititle));
                     extract_attr(tag, "id", iid, sizeof(iid));
+                    extract_attr(tag, "class", icls, sizeof(icls));
                     extract_attr(tag, "onclick", ionclk, sizeof(ionclk));
+                    extract_attr(tag, "onchange", ionchg, sizeof(ionchg));
+                    extract_attr(tag, "min", imin, sizeof(imin));
+                    extract_attr(tag, "max", imax, sizeof(imax));
+                    extract_attr(tag, "step", istep, sizeof(istep));
+                    int isDis = extract_attr(tag, "disabled", idis, sizeof(idis));
+                    int isRo  = extract_attr(tag, "readonly", iro, sizeof(iro));
                     int isChk = extract_attr(tag, "checked", ichk, sizeof(ichk));
                     if (s_ieq(itype, "hidden"))
                     {
@@ -3689,12 +4615,17 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                         memset(fm, 0, sizeof(DOC_FORM));
                         fm->formGroup = curFormGroup;
                         fm->isPost = curFormPost;
+                        fm->disabled = (BYTE)isDis;
+                        fm->readonly = (BYTE)isRo;
                         s_copy(fm->id, iid, sizeof(fm->id));
+                        s_copy(fm->className, icls, sizeof(fm->className));
                         s_copy(fm->onclick, ionclk, sizeof(fm->onclick));
+                        s_copy(fm->onchange, ionchg, sizeof(fm->onchange));
                         s_copy(fm->action, curFormAction, MAX_URL);
                         s_copy(fm->name, iname[0] ? iname : "q", 48);
                         s_copy(fm->value, ival, 128);
-                        s_copy(fm->placeholder, iph[0] ? iph : (ititle[0] ? ititle : "Type here..."), 48);
+                        const char* defPh = s_ieq(itype, "date") ? "YYYY-MM-DD" : (s_ieq(itype, "number") ? "0" : (s_ieq(itype, "email") ? "user@example.com" : "Type here..."));
+                        s_copy(fm->placeholder, iph[0] ? iph : (ititle[0] ? ititle : defPh), 48);
                         fm->checked = (BYTE)isChk;
 
                         if (s_ieq(itype, "password")) fm->kind = FC_PASSWORD;
@@ -3703,10 +4634,32 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                         else if (s_ieq(itype, "submit"))   { fm->kind = FC_SUBMIT;   s_copy(fm->label, ival[0] ? ival : "Submit", 48); }
                         else if (s_ieq(itype, "reset"))    { fm->kind = FC_RESET;    s_copy(fm->label, ival[0] ? ival : "Reset", 48); }
                         else if (s_ieq(itype, "button"))   { fm->kind = FC_BUTTON;   s_copy(fm->label, ival[0] ? ival : "Button", 48); }
+                        else if (s_ieq(itype, "range"))
+                        {
+                            fm->kind = FC_RANGE;
+                            fm->rangeMin = imin[0] ? atoi(imin) : 0;
+                            fm->rangeMax = imax[0] ? atoi(imax) : 100;
+                            if (fm->rangeMax <= fm->rangeMin) fm->rangeMax = fm->rangeMin + 100;
+                            fm->rangeStep = istep[0] ? atoi(istep) : 1;
+                            if (fm->rangeStep < 1) fm->rangeStep = 1;
+                            if (!fm->value[0]) snprintf(fm->value, sizeof(fm->value), "%d", (fm->rangeMin + fm->rangeMax) / 2);
+                        }
+                        else if (s_ieq(itype, "color"))
+                        {
+                            fm->kind = FC_COLOR;
+                            if (!fm->value[0]) s_copy(fm->value, "#38bdf8", sizeof(fm->value));
+                            if (!parse_css_color(fm->value, &fm->colorVal)) fm->colorVal = RGB_W32(56, 189, 248);
+                        }
+                        else if (s_ieq(itype, "date") || s_ieq(itype, "time") || s_ieq(itype, "datetime-local"))
+                        {
+                            fm->kind = FC_DATE;
+                            if (!fm->value[0]) s_copy(fm->value, "2026-12-22", sizeof(fm->value));
+                        }
+                        else if (s_ieq(itype, "number")) { fm->kind = FC_NUMBER; }
                         else fm->kind = FC_TEXT;
 
                         DOC_LINE* fln = doc_new_line(t, LK_FORM_CTRL, ACTIVE_INDENT(), 0, 0, 0, curDetailsIdx, 0);
-                        if (fln) fln->formIdx = (short)fi;
+                        if (fln) { fln->formIdx = (short)fi; if (iid[0]) s_copy(fln->elemId, iid, 32); s_copy(fln->tagName, "input", 16); if (icls[0]) s_copy(fln->className, icls, 48); }
                     }
                 }
                 else if (strcmp(tname, "button") == 0 && t->formCount < MAX_FORMS)
@@ -3739,6 +4692,83 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                     }
                     inButton = 0; curBtnIdx = -1; btnLen = 0;
                 }
+                /* HTML5 <canvas> Native 2D Drawing Element */
+                else if (strcmp(tname, "canvas") == 0 && t->canvasCount < MAX_CANVASES)
+                {
+                    DO_FLUSH();
+                    char cid[32], ccls[48], cws[16], chs[16], conclk[160];
+                    extract_attr(tag, "id", cid, sizeof(cid));
+                    extract_attr(tag, "class", ccls, sizeof(ccls));
+                    extract_attr(tag, "width", cws, sizeof(cws));
+                    extract_attr(tag, "height", chs, sizeof(chs));
+                    extract_attr(tag, "onclick", conclk, sizeof(conclk));
+                    int cw = cws[0] ? atoi(cws) : 300;
+                    int ch = chs[0] ? atoi(chs) : 150;
+                    if (cw < 16) cw = 16; if (cw > 960) cw = 960;
+                    if (ch < 16) ch = 16; if (ch > 600) ch = 600;
+                    int ci = t->canvasCount++;
+                    memset(&t->canvases[ci], 0, sizeof(DOC_CANVAS));
+                    if (cid[0]) s_copy(t->canvases[ci].id, cid, sizeof(t->canvases[ci].id));
+                    else snprintf(t->canvases[ci].id, sizeof(t->canvases[ci].id), "__cv%d", ci);
+                    s_copy(t->canvases[ci].className, ccls, sizeof(t->canvases[ci].className));
+                    t->canvases[ci].w = cw; t->canvases[ci].h = ch;
+                    t->canvases[ci].cv = web_canvas_create(cw, ch);
+                    if (t->canvases[ci].cv) web_canvas_clear(t->canvases[ci].cv, 0xFF0F172A);
+                    t->canvases[ci].lineIdx = (short)t->lineCount;
+                    DOC_LINE* cln = doc_new_line(t, LK_CANVAS, ACTIVE_INDENT(), curAlign, 0, 0, curDetailsIdx, 0);
+                    if (cln)
+                    {
+                        cln->canvasIdx = (short)ci;
+                        s_copy(cln->elemId, t->canvases[ci].id, sizeof(cln->elemId));
+                        s_copy(cln->className, ccls, sizeof(cln->className));
+                        s_copy(cln->tagName, "canvas", sizeof(cln->tagName));
+                        s_copy(cln->onclick, conclk, sizeof(cln->onclick));
+                    }
+                }
+                /* HTML5 <audio> Media Widget */
+                else if (strcmp(tname, "audio") == 0)
+                {
+                    DO_FLUSH();
+                    inAudio = 1; audioLoaded = 0;
+                    t->audioActive = 1;
+                    t->audioPosMs = 0;
+                    t->audioDurMs = 24000;
+                    extract_attr(tag, "id", t->audioId, sizeof(t->audioId));
+                    if (!t->audioId[0]) s_copy(t->audioId, "audio0", sizeof(t->audioId));
+                    extract_attr(tag, "title", curAudioTitle, sizeof(curAudioTitle));
+                    s_copy(t->audioTitle, curAudioTitle[0] ? curAudioTitle : "HTML5 <audio> Stream", sizeof(t->audioTitle));
+                    if (extract_attr(tag, "src", t->audioSrc, sizeof(t->audioSrc)) && t->audioSrc[0]) audioLoaded = 1;
+                    char ap[8]; if (extract_attr(tag, "autoplay", ap, sizeof(ap))) { t->audioPlaying = 1; t->audioLastTickMs = GetTickCount(); }
+                    DOC_LINE* aln = doc_new_line(t, LK_AUDIO, ACTIVE_INDENT(), 0, 0, 0, curDetailsIdx, 0);
+                    if (aln) { s_copy(aln->elemId, t->audioId, sizeof(aln->elemId)); s_copy(aln->tagName, "audio", sizeof(aln->tagName)); }
+                }
+                else if (strcmp(tname, "/audio") == 0) { inAudio = 0; }
+                /* HTML5 <iframe> Embedded Card */
+                else if (strcmp(tname, "iframe") == 0)
+                {
+                    DO_FLUSH();
+                    char fsrc[MAX_URL], ftit[64], fid[32];
+                    extract_attr(tag, "src", fsrc, sizeof(fsrc));
+                    extract_attr(tag, "title", ftit, sizeof(ftit));
+                    extract_attr(tag, "id", fid, sizeof(fid));
+                    short flk = -1;
+                    if (fsrc[0] && t->linkCount < MAX_LINKS)
+                    {
+                        flk = (short)(t->linkCount++);
+                        resolve_rel_url(t->url, fsrc, t->links[flk].href, MAX_URL);
+                    }
+                    DOC_LINE* fln = doc_new_line(t, LK_IFRAME, ACTIVE_INDENT(), 0, 0, 0, curDetailsIdx, 0);
+                    if (fln)
+                    {
+                        if (fid[0]) s_copy(fln->elemId, fid, sizeof(fln->elemId));
+                        s_copy(fln->tagName, "iframe", sizeof(fln->tagName));
+                        snprintf(fln->text, MAX_LINE_TEXT, "%s (%s)", ftit[0] ? ftit : "Embedded Frame", fsrc[0] ? fsrc : "about:blank");
+                        fln->spanCount = 1;
+                        fln->spans[0].start = 0;
+                        fln->spans[0].len = (BYTE)strlen(fln->text);
+                        fln->spans[0].linkIdx = flk;
+                    }
+                }
                 /* HTML5 <video> & <source> In-Browser Video Player */
                 else if (strcmp(tname, "video") == 0)
                 {
@@ -3753,13 +4783,13 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                     }
                     doc_new_line(t, LK_VIDEO, 0, 1, 0, 0, curDetailsIdx, 0);
                 }
-                else if (strcmp(tname, "source") == 0 && inVideo && !videoLoaded)
+                else if (strcmp(tname, "source") == 0)
                 {
                     char vsrc[MAX_URL];
                     if (extract_attr(tag, "src", vsrc, sizeof(vsrc)) && vsrc[0])
                     {
-                        load_video_source_for_tab(t, vsrc, curVideoTitle);
-                        videoLoaded = 1;
+                        if (inVideo && !videoLoaded) { load_video_source_for_tab(t, vsrc, curVideoTitle); videoLoaded = 1; }
+                        else if (inAudio && !audioLoaded) { s_copy(t->audioSrc, vsrc, sizeof(t->audioSrc)); audioLoaded = 1; }
                     }
                 }
                 else if (strcmp(tname, "/video") == 0) { inVideo = 0; }
@@ -4012,6 +5042,12 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
 
     if (rules) free(rules);
     doc_compute_layout(t);
+    if (t->js)
+    {
+        js_dispatch_event(t->js, "__document__", "DOMContentLoaded", 0, 0, 0);
+        js_dispatch_event(t->js, "__window__", "load", 0, 0, 0);
+        if (t->jsNeedsRepaint) { t->jsNeedsRepaint = 0; doc_compute_layout(t); }
+    }
 }
 
 /* ============================================================================
@@ -4090,63 +5126,173 @@ static void load_about_home(TAB_STATE* t)
 static void load_about_js(TAB_STATE* t)
 {
     static const char kJsDemoHtml[] =
-        "<html><head><title>JavaScript + HTML5 Video Playground</title>"
-        "<style>.hl{color:#38bdf8;font-weight:bold;}</style></head><body>"
-        "<header><h1>JavaScript + Live DOM + HTML5 &lt;video&gt; Playground</h1></header>"
+        "<html><head><title>QuickJS ES2023 + Live DOM + Canvas 2D Playground</title>"
+        "<style>"
+        ".hl{color:#38bdf8;font-weight:bold;}"
+        ".card{background:#111827;border:1px solid #334155;color:#e2e8f0;}"
+        ".badge{color:hsl(152,76%,52%);font-weight:bold;}"
+        "</style></head><body>"
+        "<header><h1>QuickJS ES2023 + Live DOM + Canvas 2D + HTML5 Playground</h1></header>"
         "<nav><a href=\"about:home\">&larr; Start Page</a> | "
-        "<a href=\"https://www.youtube.com/\">Open YouTube</a> | "
-        "<a href=\"https://www.youtube.com/watch?v=aqz-KE-bpKQ\">Watch Big Buck Bunny (YouTube)</a></nav>"
-        "<hr><h2>1. Live JavaScript &lt;script&gt; + document.write()</h2>"
-        "<script>"
-        "var clicks = 0;"
-        "var colors = ['#4ade80', '#38bdf8', '#facc15', '#f87171', '#c084fc'];"
-        "var cidx = 0;"
-        "var fibs = [1, 1];"
-        "for (var i = 2; i < 8; i++) { fibs.push(fibs[i-1] + fibs[i-2]); }"
-        "console.log('JG JS Engine v5.0 booted! Fibonacci:', fibs.join(', '));"
-        "document.write('JS Computed Fibonacci(1..8) = ' + fibs.join(', ') + '  |  Math.sqrt(2048) = ' + Math.sqrt(2048).toFixed(2));"
-        "function addCount(n) {"
-        "  clicks += n;"
-        "  var el = document.getElementById('counter');"
-        "  el.innerHTML = 'Interactive JS Counter: ' + clicks + ' (squared = ' + (clicks * clicks) + ')';"
-        "  console.log('addCount(' + n + ') -> clicks=' + clicks);"
-        "}"
-        "function resetCount() {"
-        "  clicks = 0;"
-        "  var el = document.getElementById('counter');"
-        "  el.innerHTML = 'Interactive JS Counter: 0 (reset)';"
-        "  el.style.color = '#38bdf8';"
-        "  console.warn('Counter reset to 0');"
-        "}"
-        "function nextColor() {"
-        "  cidx = (cidx + 1) % colors.length;"
-        "  var el = document.getElementById('counter');"
-        "  el.style.color = colors[cidx];"
-        "  console.log('Changed #counter color to ' + colors[cidx]);"
-        "}"
-        "function startTimerDemo() {"
-        "  var st = document.getElementById('timerStatus');"
-        "  st.innerHTML = 'Timer armed... waiting 800ms via setTimeout()...';"
-        "  st.style.color = '#facc15';"
-        "  setTimeout('var s = document.getElementById(\"timerStatus\"); s.innerHTML = \"setTimeout() FIRED! Tick=\" + Date.now(); s.style.color = \"#4ade80\"; console.log(\"Timer callback executed!\");', 800);"
-        "}"
-        "</script>"
-        "<h2>2. Live DOM Manipulation (Click Buttons &amp; Open [JS] Console!)</h2>"
+        "<a href=\"about:html5\">HTML5 + SVG + Audio Showcase</a> | "
+        "<a href=\"about:demo\">CSS3 &amp; Forms</a> | "
+        "<a href=\"https://www.youtube.com/\">Open YouTube</a></nav>"
+        "<hr><h2>1. ES2023 Engine, Promise/Fetch, Storage, Crypto &amp; document.write()</h2>"
+        "<canvas id=\"animCv\" width=\"480\" height=\"160\"></canvas>"
+        "<p>Slider (Canvas Speed/Radius): <input id=\"speedRange\" type=\"range\" min=\"1\" max=\"20\" value=\"6\"> "
+        "Color Picker: <input id=\"themeColor\" type=\"color\" value=\"#38bdf8\"></p>"
         "<p id=\"counter\" class=\"hl\">Interactive JS Counter: 0 (click buttons below!)</p>"
         "<button type=\"button\" onclick=\"addCount(1)\">JS: +1 Counter</button>"
         "<button type=\"button\" onclick=\"addCount(10)\">JS: +10 Counter</button>"
-        "<button type=\"button\" onclick=\"nextColor()\">JS: Cycle Text Color</button>"
-        "<button type=\"button\" onclick=\"startTimerDemo()\">JS: Test setTimeout(800ms)</button>"
-        "<button type=\"button\" onclick=\"alert('Hello from JG OS JavaScript Engine v5.0!')\">JS: alert()</button>"
-        "<button type=\"button\" onclick=\"resetCount()\">JS: Reset Counter</button>"
-        "<p id=\"timerStatus\">Timer status: idle (Click Test setTimeout above)</p>"
-        "<hr><h2>3. Embedded HTML5 &lt;video&gt; Player (Also opens local .mp4 via [Open]!)</h2>"
-        "<video src=\"about:demo.mp4\" title=\"HTML5 Embedded Video Stream (Play/Pause/Seek)\"></video>"
-        "<footer>Tip: Click toolbar [JS] or press Ctrl+J to open the live JS Console &amp; run custom JavaScript!</footer>"
+        "<button type=\"button\" onclick=\"appendNodeDemo()\">DOM: createElement + appendChild</button>"
+        "<button type=\"button\" onclick=\"testFetchApi()\">Async: fetch('about:api/info')</button>"
+        "<button type=\"button\" onclick=\"startTimerDemo()\">Timer: setTimeout(800ms)</button>"
+        "<button type=\"button\" onclick=\"alert('Hello from JG QuickJS ES2023!')\">JS: alert()</button>"
+        "<button type=\"button\" onclick=\"resetCount()\">Reset</button>"
+        "<p id=\"timerStatus\">Status: Initializing ES2023 + DOMContentLoaded...</p>"
+        "<p id=\"webApiReport\" class=\"badge\">Web APIs: checking...</p>"
+        "<div id=\"dynHost\" class=\"card\">Dynamic DOM Container (click createElement above):</div>"
+        "<script>"
+        "var clicks = parseInt(localStorage.getItem('jg_clicks') || '0', 10);"
+        "var fibs = [1, 1];"
+        "for (var i = 2; i < 8; i++) fibs.push(fibs[i-1] + fibs[i-2]);"
+        "var u = new URL('https://jg-os.local/app?lang=ko&ver=6');"
+        "var te = new TextEncoder().encode('JG-JS');"
+        "var uuid = crypto.randomUUID();"
+        "console.log('QuickJS ES2023 booted! Fib:', fibs.join(', '), 'URL lang=', u.searchParams.get('lang'));"
+        "document.write('<p><b>document.write() HTML:</b> Fib(1..8) = <code>' + fibs.join(', ') + '</code> | UTF-8 bytes=' + te.length + ' | UUID=<code>' + uuid.slice(0,18) + '...</code></p>');"
+        "function addCount(n) {"
+        "  clicks += n;"
+        "  localStorage.setItem('jg_clicks', String(clicks));"
+        "  var el = document.getElementById('counter');"
+        "  el.textContent = 'Interactive JS Counter: ' + clicks + ' (saved in localStorage, sq=' + (clicks*clicks) + ')';"
+        "  console.log('clicks=' + clicks);"
+        "}"
+        "function resetCount() {"
+        "  clicks = 0; localStorage.setItem('jg_clicks', '0');"
+        "  var el = document.getElementById('counter');"
+        "  el.textContent = 'Interactive JS Counter: 0 (reset)'; el.style.color = '#38bdf8';"
+        "}"
+        "function appendNodeDemo() {"
+        "  var p = document.createElement('p');"
+        "  p.textContent = 'Live DOM Node #' + (Math.floor(performance.now()) % 1000) + ' via createElement + appendChild!';"
+        "  p.style.color = '#a78bfa';"
+        "  document.getElementById('dynHost').appendChild(p);"
+        "}"
+        "function testFetchApi() {"
+        "  fetch('about:api/info').then(function(r){ return r.json(); }).then(function(d){"
+        "    document.getElementById('webApiReport').textContent = 'fetch() -> ' + d.engine + ' [' + d.features.join(', ') + ']';"
+        "    console.log('fetch about:api/info OK:', d.engine);"
+        "  });"
+        "}"
+        "function startTimerDemo() {"
+        "  var st = document.getElementById('timerStatus');"
+        "  st.textContent = 'Timer armed... waiting 800ms...'; st.style.color = '#facc15';"
+        "  setTimeout(function(){ var s = document.getElementById('timerStatus'); s.textContent = 'setTimeout() FIRED via Promise/Timer! t=' + Date.now(); s.style.color = '#4ade80'; }, 800);"
+        "}"
+        "var frameN = 0;"
+        "function drawFrame() {"
+        "  frameN++;"
+        "  var cv = document.getElementById('animCv');"
+        "  if (!cv) return;"
+        "  var ctx = cv.getContext('2d');"
+        "  var spdEl = document.getElementById('speedRange');"
+        "  var colEl = document.getElementById('themeColor');"
+        "  var spd = spdEl ? parseInt(spdEl.value || '6', 10) : 6;"
+        "  var col = (colEl && colEl.value) ? colEl.value : '#38bdf8';"
+        "  var g = ctx.createLinearGradient(0, 0, 480, 160);"
+        "  g.addColorStop(0, '#0f172a'); g.addColorStop(1, '#1e293b');"
+        "  ctx.fillStyle = g; ctx.fillRect(0, 0, 480, 160);"
+        "  ctx.strokeStyle = 'rgba(148,163,184,0.2)'; ctx.lineWidth = 1;"
+        "  for (var x = 0; x < 480; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 160); ctx.stroke(); }"
+        "  var cx = 80 + ((frameN * spd) % 320);"
+        "  var cy = 80 + Math.sin(frameN * 0.12) * 34;"
+        "  ctx.fillStyle = col; ctx.beginPath(); ctx.arc(cx, cy, 24, 0, Math.PI * 2); ctx.fill();"
+        "  ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3; ctx.beginPath();"
+        "  ctx.moveTo(30, 125); ctx.quadraticCurveTo(240, 20 + Math.cos(frameN*0.1)*25, 450, 125); ctx.stroke();"
+        "  ctx.fillStyle = '#f8fafc'; ctx.font = '14px sans-serif';"
+        "  ctx.fillText('Canvas 2D Live RAF #' + frameN + ' | color=' + col + ' | spd=' + spd, 14, 22);"
+        "  if (frameN < 600) requestAnimationFrame(drawFrame);"
+        "}"
+        "document.addEventListener('DOMContentLoaded', function(){"
+        "  var els = document.querySelectorAll('h2');"
+        "  document.getElementById('timerStatus').textContent = 'DOMContentLoaded fired! querySelectorAll(h2)=' + els.length;"
+        "  testFetchApi();"
+        "  drawFrame();"
+        "});"
+        "</script>"
+        "<hr><h2>2. Embedded HTML5 &lt;video&gt; Player</h2>"
+        "<video src=\"about:demo.mp4\" title=\"HTML5 Embedded Video Stream\"></video>"
+        "<footer>Shortcuts: Ctrl+J to toggle JS Console REPL | Click slider/color/buttons above!</footer>"
         "</body></html>";
 
-    load_virtual_html(t, "about:js", kJsDemoHtml, "JS Engine + Live DOM + HTML5 <video> active | Click [JS] for Console");
+    load_virtual_html(t, "about:js", kJsDemoHtml, "QuickJS ES2023 + Canvas 2D + Live DOM active");
     t->jsConsoleOpen = 1;
+}
+
+static void load_about_html5(TAB_STATE* t)
+{
+    static const char kHtml5Showcase[] =
+        "<html><head><title>HTML5 + CSS3 + SVG + Audio + Canvas2D Showcase</title>"
+        "<style>"
+        "h1 { text-align: center; color: #38bdf8; }"
+        ".pill { color: #22c55e; font-weight: bold; border: 1px solid #22c55e; }"
+        ".hslbox { background: hsl(222, 47%, 15%); color: rgba(248,250,252,0.95); border: 1px solid #38bdf8; }"
+        "p.italicnote { font-style: italic; color: #fbbf24; }"
+        "</style></head><body>"
+        "<header><h1>HTML5, CSS3, Inline SVG, Canvas 2D &amp; Media Showcase</h1></header>"
+        "<nav><a href=\"about:home\">&larr; Start Page</a> | "
+        "<a href=\"about:js\">JS ES2023 + RAF Playground</a> | "
+        "<a href=\"about:demo\">Classic Demo</a></nav>"
+        "<hr>"
+        "<h2>1. Inline Vector &lt;svg&gt; Graphics</h2>"
+        "<svg width=\"420\" height=\"110\" viewBox=\"0 0 420 110\" aria-label=\"HTML5 Vector Badge\">"
+        "<rect x=\"4\" y=\"4\" width=\"412\" height=\"102\" rx=\"12\" fill=\"#0f172a\" stroke=\"#38bdf8\" stroke-width=\"2\"/>"
+        "<circle cx=\"56\" cy=\"55\" r=\"34\" fill=\"#2563eb\" stroke=\"#93c5fd\" stroke-width=\"3\"/>"
+        "<polygon points=\"56,28 76,72 36,72\" fill=\"#facc15\"/>"
+        "<path d=\"M 115 80 Q 175 18 235 76 T 350 42\" fill=\"none\" stroke=\"#34d399\" stroke-width=\"4\"/>"
+        "<line x1=\"115\" y1=\"90\" x2=\"390\" y2=\"90\" stroke=\"rgba(255,255,255,0.25)\" stroke-width=\"2\"/>"
+        "<text x=\"118\" y=\"34\" fill=\"#f8fafc\" font-size=\"16\">JG OS Inline SVG Vector Renderer</text>"
+        "</svg>"
+        "<h2>2. HTML5 &lt;canvas&gt; 2D API (Gradients, Arcs, Curves &amp; Text)</h2>"
+        "<canvas id=\"html5Cv\" width=\"420\" height=\"120\"></canvas>"
+        "<script>"
+        "var c = document.getElementById('html5Cv').getContext('2d');"
+        "var g = c.createLinearGradient(0, 0, 420, 120);"
+        "g.addColorStop(0, '#1e1b4b'); g.addColorStop(1, '#064e3b');"
+        "c.fillStyle = g; c.fillRect(0, 0, 420, 120);"
+        "c.fillStyle = '#38bdf8'; c.fillRect(18, 22, 70, 70);"
+        "c.strokeStyle = '#f472b6'; c.lineWidth = 4; c.strokeRect(24, 28, 58, 58);"
+        "c.fillStyle = '#facc15'; c.beginPath(); c.arc(155, 58, 32, 0, Math.PI * 1.65); c.lineTo(155, 58); c.closePath(); c.fill();"
+        "c.strokeStyle = '#34d399'; c.lineWidth = 3; c.beginPath();"
+        "c.moveTo(215, 92); c.bezierCurveTo(255, 10, 315, 110, 395, 30); c.stroke();"
+        "c.fillStyle = '#ffffff'; c.font = '13px sans-serif';"
+        "c.fillText('HTML5 Canvas 2D: Gradient + Rect + Arc + Bezier', 112, 108);"
+        "</script>"
+        "<h2>3. HTML5 &lt;audio&gt; Player &amp; &lt;iframe&gt; Embed</h2>"
+        "<audio id=\"bgm1\" src=\"about:tone\" title=\"JG OS HTML5 Audio Demo Track (Play/Pause/Seek/Mute)\"></audio>"
+        "<iframe id=\"fr1\" src=\"about:demo\" title=\"Embedded Subframe Document (Click to Navigate)\"></iframe>"
+        "<h2>4. HTML5 Form Controls &amp; CSS3 Selectors</h2>"
+        "<div class=\"hslbox\">CSS3 Box: hsl(222,47%%,15%%) + rgba() + tag.class + border shorthand!</div>"
+        "<p class=\"italicnote\">CSS tag.class selector with font-style: italic &amp; #rgb color.</p>"
+        "<form action=\"about:html5\" method=\"get\">"
+        "<fieldset><legend>HTML5 Input Types</legend>"
+        "<label>Volume Range: </label><input type=\"range\" min=\"0\" max=\"100\" value=\"72\" onchange=\"document.getElementById('rngOut').textContent='Range='+this.value;\">"
+        "<output id=\"rngOut\" class=\"pill\">Range=72</output>"
+        "<label>Theme Color: </label><input type=\"color\" value=\"#22c55e\">"
+        "<label>Date: </label><input type=\"date\" name=\"dt\" value=\"2026-12-22\">"
+        "<label>Number: </label><input type=\"number\" name=\"qty\" value=\"42\">"
+        "<label>Email: </label><input type=\"email\" name=\"mail\" placeholder=\"dev@jgos.local\">"
+        "<select name=\"mode\"><option>Hardware Render</option><option>QuickJS ES2023</option><option>Canvas 2D</option></select>"
+        "<input type=\"submit\" value=\"Submit HTML5 Form\">"
+        "</fieldset></form>"
+        "<details open><summary>HTML5 &amp; CSS3 Support Matrix</summary>"
+        "<progress value=\"95\" max=\"100\"></progress>"
+        "<meter value=\"88\" max=\"100\"></meter>"
+        "</details>"
+        "</body></html>";
+
+    load_virtual_html(t, "about:html5", kHtml5Showcase, "HTML5 Showcase: SVG + Canvas 2D + Audio + CSS3 + Forms");
 }
 
 static void load_about_demo(TAB_STATE* t)
@@ -8326,6 +9472,7 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
 
     if (s_ieq(clean, "about:home"))      load_modern_home(t);
     else if (s_ieq(clean, "about:js") || s_ieq(clean, "about:video")) load_about_js(t);
+    else if (s_ieq(clean, "about:html5")) load_about_html5(t);
     else if (s_ieq(clean, "about:demo")) load_about_demo(t);
     else if (s_ieq(clean, "about:bookmarks")) load_about_bookmarks(t);
     else if (s_ieq(clean, "about:history"))   load_about_history(t);
@@ -9083,6 +10230,7 @@ static void compose_frame(void)
     int viewBottom = CLIENT_H - 24 - (t->jsConsoleOpen ? 116 : 0);
     set_rc(&g_rcView, 4, viewTop + 2, CLIENT_W - 22, viewBottom - 2);
     g_vidRectValid = 0;
+    g_audioRectValid = 0;
     int viewH = g_rcView.bottom - g_rcView.top;
     int viewW = g_rcView.right - g_rcView.left;
 
@@ -9139,6 +10287,8 @@ static void compose_frame(void)
                      (i == g_findCurLine) ? g_th.findMatchCur : g_th.findMatchBg);
         else if (ln->hasBg)
             fill_box(dc, sL + 12, cy1, sR - 12, cy2, ln->bgColor);
+        if (ln->hasBorder)
+            draw_border(dc, sL + 12, cy1, sR - 12, cy2, ln->borderColor);
         else if (ln->kind == LK_QUOTE)
         {
             fill_box(dc, sL + 16, cy1, sR - 16, cy2, g_th.quoteBg);
@@ -9205,9 +10355,11 @@ static void compose_frame(void)
         {
             if (sy < g_rcView.top + 1 || sy + ln->height > g_rcView.bottom - 1) continue;
             DOC_FORM* fm = &t->forms[ln->formIdx];
-            if (fm->kind == FC_TEXT || fm->kind == FC_PASSWORD || fm->kind == FC_TEXTAREA)
+            if (fm->kind == FC_TEXT || fm->kind == FC_PASSWORD || fm->kind == FC_TEXTAREA ||
+                fm->kind == FC_DATE || fm->kind == FC_NUMBER)
             {
-                int boxX2 = lx + 340; if (boxX2 > g_rcView.right - 30) boxX2 = g_rcView.right - 30;
+                int boxX2 = lx + (fm->kind == FC_DATE || fm->kind == FC_NUMBER ? 200 : 340);
+                if (boxX2 > g_rcView.right - 30) boxX2 = g_rcView.right - 30;
                 int boxY1 = sy + 3, boxY2 = sy + ln->height - 4;
                 fill_box(dc, lx, boxY1, boxX2, boxY2, g_th.inputBg);
                 draw_border(dc, lx, boxY1, boxX2, boxY2,
@@ -9234,6 +10386,29 @@ static void compose_frame(void)
                     if (cx < boxX2 - 4) fill_box(dc, cx, boxY1 + 4, cx + 2, boxY1 + 20, g_th.accent);
                 }
             }
+            else if (fm->kind == FC_RANGE)
+            {
+                int trackX1 = lx + 4, trackX2 = lx + 244, trackY1 = sy + 12, trackY2 = sy + 18;
+                int span = fm->rangeMax - fm->rangeMin; if (span <= 0) span = 100;
+                int v = atoi(fm->value);
+                if (v < fm->rangeMin) v = fm->rangeMin; if (v > fm->rangeMax) v = fm->rangeMax;
+                int pct = ((v - fm->rangeMin) * 100) / span;
+                int thumbX = trackX1 + ((trackX2 - trackX1) * pct) / 100;
+                fill_box(dc, trackX1, trackY1, trackX2, trackY2, g_th.inputBg);
+                draw_border(dc, trackX1, trackY1, trackX2, trackY2, g_th.tabBorder);
+                if (thumbX > trackX1) fill_box(dc, trackX1 + 1, trackY1 + 1, thumbX, trackY2 - 1, g_th.accent);
+                fill_box(dc, thumbX - 5, sy + 7, thumbX + 5, sy + 23, RGB_W32(248, 250, 252));
+                draw_border(dc, thumbX - 5, sy + 7, thumbX + 5, sy + 23, g_th.accent);
+                char rlbl[32]; snprintf(rlbl, sizeof(rlbl), "%d (%d..%d)", v, fm->rangeMin, fm->rangeMax);
+                draw_str(dc, trackX2 + 12, sy + 6, rlbl, 24, g_th.textNormal);
+            }
+            else if (fm->kind == FC_COLOR)
+            {
+                fill_box(dc, lx, sy + 4, lx + 34, sy + 26, fm->colorVal);
+                draw_border(dc, lx, sy + 4, lx + 34, sy + 26, g_th.inputBorder);
+                char clbl[48]; snprintf(clbl, sizeof(clbl), "%s (Click to change)", fm->value[0] ? fm->value : "#38bdf8");
+                draw_str(dc, lx + 44, sy + 6, clbl, 36, g_th.textNormal);
+            }
             else if (fm->kind == FC_CHECKBOX || fm->kind == FC_RADIO)
             {
                 const char* box = (fm->kind == FC_CHECKBOX) ? (fm->checked ? "[x]" : "[ ]") : (fm->checked ? "(o)" : "( )");
@@ -9257,6 +10432,89 @@ static void compose_frame(void)
                          : (fm->kind == FC_BUTTON ? RGB_W32(15, 118, 110) : g_th.btnBg);
                 DWORD fg = (fm->kind == FC_RESET) ? g_th.btnText : RGB_W32(255, 255, 255);
                 draw_btn(dc, &rb, fm->label, bg, fg, g_th.accent);
+            }
+            continue;
+        }
+
+        /* HTML5 <canvas> 2D Native Bitmap Rendering */
+        if (ln->kind == LK_CANVAS && ln->canvasIdx >= 0 && ln->canvasIdx < t->canvasCount)
+        {
+            DOC_CANVAS* cv = &t->canvases[ln->canvasIdx];
+            if (cv->cv && cv->cv->pixels && cv->cv->w > 0 && cv->cv->h > 0)
+            {
+                int cw = cv->cv->w, ch = cv->cv->h;
+                int dw = cw, dh = ch;
+                if (dw > viewW - 36) { dh = (dh * (viewW - 36)) / dw; dw = viewW - 36; }
+                int cx = (ln->align == 1) ? (g_rcView.left + (viewW - dw) / 2) : lx;
+                if (cx < g_rcView.left + 8) cx = g_rcView.left + 8;
+                int cy = sy + 6;
+                if (cy >= g_rcView.top + 2 && cy + dh <= g_rcView.bottom - 2)
+                {
+                    BITMAPINFO bmi;
+                    memset(&bmi, 0, sizeof(bmi));
+                    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+                    bmi.bmiHeader.biWidth = cw;
+                    bmi.bmiHeader.biHeight = -ch;
+                    bmi.bmiHeader.biPlanes = 1;
+                    bmi.bmiHeader.biBitCount = 32;
+                    StretchDIBits(dc, cx, cy, dw, dh, 0, 0, cw, ch, cv->cv->pixels, &bmi, 0, SRCCOPY);
+                    draw_border(dc, cx - 1, cy - 1, cx + dw + 1, cy + dh + 1, g_th.accent);
+                }
+            }
+            continue;
+        }
+
+        /* HTML5 <audio> Widget */
+        if (ln->kind == LK_AUDIO)
+        {
+            if (sy + 2 >= g_rcView.top + 2 && sy + 40 <= g_rcView.bottom - 2)
+            {
+                int bx1 = lx, bx2 = lx + 560;
+                if (bx2 > sR - 18) bx2 = sR - 18;
+                int by1 = sy + 3, by2 = sy + 40;
+                set_rc(&g_rcAudioBox, bx1, by1, bx2, by2);
+                g_audioRectValid = 1;
+                fill_box(dc, bx1, by1, bx2, by2, RGB_W32(15, 23, 42));
+                draw_border(dc, bx1, by1, bx2, by2, g_th.accent);
+                set_rc(&g_rcAudioPlay, bx1 + 8, by1 + 6, bx1 + 66, by2 - 6);
+                set_rc(&g_rcAudioStop, bx1 + 70, by1 + 6, bx1 + 118, by2 - 6);
+                set_rc(&g_rcAudioMute, bx1 + 122, by1 + 6, bx1 + 174, by2 - 6);
+                draw_btn(dc, &g_rcAudioPlay, t->audioPlaying ? "Pause" : "Play",
+                         t->audioPlaying ? RGB_W32(220, 38, 38) : RGB_W32(22, 163, 74), RGB_W32(255, 255, 255), g_th.tabBorder);
+                draw_btn(dc, &g_rcAudioStop, "Stop", g_th.btnBg, g_th.btnText, g_th.tabBorder);
+                draw_btn(dc, &g_rcAudioMute, t->audioMuted ? "Muted" : "Sound",
+                         t->audioMuted ? RGB_W32(185, 28, 28) : g_th.btnBg, RGB_W32(255, 255, 255), g_th.tabBorder);
+                int barX1 = bx1 + 184, barX2 = bx2 - 110;
+                if (barX2 > barX1 + 40)
+                {
+                    set_rc(&g_rcAudioBar, barX1, by1 + 13, barX2, by1 + 23);
+                    fill_box(dc, barX1, by1 + 13, barX2, by1 + 23, RGB_W32(51, 65, 85));
+                    unsigned int dur = t->audioDurMs ? t->audioDurMs : 24000;
+                    int fw = (int)(((QWORD)(barX2 - barX1) * (QWORD)t->audioPosMs) / (QWORD)dur);
+                    if (fw > barX2 - barX1) fw = barX2 - barX1;
+                    if (fw > 0) fill_box(dc, barX1, by1 + 13, barX1 + fw, by1 + 23, g_th.accent);
+                }
+                else set_rc(&g_rcAudioBar, 0, 0, 0, 0);
+                char atime[48];
+                snprintf(atime, sizeof(atime), "%02d:%02d/%02d:%02d",
+                         (t->audioPosMs / 60000) % 100, (t->audioPosMs / 1000) % 60,
+                         (t->audioDurMs / 60000) % 100, (t->audioDurMs / 1000) % 60);
+                draw_str(dc, bx2 - 102, by1 + 10, atime, 13, RGB_W32(226, 232, 240));
+            }
+            continue;
+        }
+
+        /* HTML5 <iframe> Card */
+        if (ln->kind == LK_IFRAME)
+        {
+            if (sy + 2 >= g_rcView.top + 2 && sy + 58 <= g_rcView.bottom - 2)
+            {
+                int bx1 = lx, bx2 = sR - 18;
+                fill_box(dc, bx1, sy + 4, bx2, sy + 58, g_th.asideBg);
+                draw_border(dc, bx1, sy + 4, bx2, sy + 58, g_th.accent);
+                fill_box(dc, bx1 + 1, sy + 5, bx2 - 1, sy + 24, g_th.tabActiveBg);
+                draw_str(dc, bx1 + 8, sy + 7, "IFRAME (Click link to open frame)", 40, g_th.accent);
+                draw_str(dc, bx1 + 10, sy + 32, ln->text, (bx2 - bx1 - 20) / CHAR_W, g_th.linkColor);
             }
             continue;
         }
@@ -9951,10 +11209,22 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             {
                 if (webtoon_tick_prefetch(t)) needFullPaint = 1;
             }
+            if (t->audioActive && t->audioPlaying)
+            {
+                unsigned int dt = (unsigned int)(now - t->audioLastTickMs);
+                t->audioLastTickMs = now;
+                if (dt > 0 && dt < 2000)
+                {
+                    unsigned int dur = t->audioDurMs ? t->audioDurMs : 24000;
+                    t->audioPosMs = (t->audioPosMs + dt) % dur;
+                    needFullPaint = 1;
+                }
+            }
             if (t->js && js_has_pending_timers(t->js))
             {
-                if (js_tick_timers(t->js, now) > 0)
+                if (js_tick_timers(t->js, now) > 0 || t->jsNeedsRepaint)
                 {
+                    t->jsNeedsRepaint = 0;
                     needFullPaint = 1;
                     if (t->jsPendingNav[0])
                     {
@@ -10076,6 +11346,27 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (pt_in(&g_rcJsClose, mx, my)) { t->jsConsoleOpen = 0; if (g_focus == FOC_JS) g_focus = FOC_NONE; paint_all(); return 0; }
         }
 
+        if (g_audioRectValid && t->audioActive)
+        {
+            DWORD now = GetTickCount();
+            if (pt_in(&g_rcAudioPlay, mx, my))
+            {
+                t->audioPlaying = !t->audioPlaying;
+                t->audioLastTickMs = now;
+                if (t->js && t->audioId[0]) js_dispatch_event(t->js, t->audioId, t->audioPlaying ? "play" : "pause", 0, 0, 0);
+                paint_all(); return 0;
+            }
+            if (pt_in(&g_rcAudioStop, mx, my)) { t->audioPlaying = 0; t->audioPosMs = 0; paint_all(); return 0; }
+            if (pt_in(&g_rcAudioMute, mx, my)) { t->audioMuted = !t->audioMuted; paint_all(); return 0; }
+            if (pt_in(&g_rcAudioBar, mx, my))
+            {
+                int bw = g_rcAudioBar.right - g_rcAudioBar.left;
+                unsigned int dur = t->audioDurMs ? t->audioDurMs : 24000;
+                if (bw > 0) t->audioPosMs = (unsigned int)((QWORD)(mx - g_rcAudioBar.left) * (QWORD)dur / (QWORD)bw);
+                paint_all(); return 0;
+            }
+        }
+
         if (g_vidRectValid && t->video && wv_mode(t->video) != WV_MODE_NONE)
         {
             DWORD now = GetTickCount();
@@ -10137,18 +11428,55 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (ln->kind == LK_FORM_CTRL && ln->formIdx >= 0 && ln->formIdx < t->formCount)
             {
                 DOC_FORM* fm = &t->forms[ln->formIdx];
-                if (fm->kind == FC_CHECKBOX) { fm->checked = !fm->checked; paint_all(); return 0; }
+                char fidBuf[32];
+                if (fm->id[0]) s_copy(fidBuf, fm->id, sizeof(fidBuf));
+                else snprintf(fidBuf, sizeof(fidBuf), "__fm%d", ln->formIdx);
+
+                if (fm->kind == FC_RANGE)
+                {
+                    int lx = line_start_x(ln);
+                    int tx1 = lx + 4, tx2 = lx + 244;
+                    int px = mx; if (px < tx1) px = tx1; if (px > tx2) px = tx2;
+                    int val = fm->rangeMin + ((px - tx1) * (fm->rangeMax - fm->rangeMin)) / (tx2 - tx1);
+                    snprintf(fm->value, sizeof(fm->value), "%d", val);
+                    if (fm->onchange[0] && t->js) js_eval(t->js, fm->onchange, (int)strlen(fm->onchange), 0, 0);
+                    if (t->js) { js_dispatch_event(t->js, fidBuf, "input", mx, my, val); js_dispatch_event(t->js, fidBuf, "change", mx, my, val); }
+                    paint_all(); return 0;
+                }
+                if (fm->kind == FC_COLOR)
+                {
+                    static const char* kPal[8] = { "#38bdf8", "#22c55e", "#facc15", "#f87171", "#c084fc", "#fb923c", "#f472b6", "#e2e8f0" };
+                    int next = 0;
+                    for (int p = 0; p < 8; p++) if (s_ieq(fm->value, kPal[p])) { next = (p + 1) % 8; break; }
+                    s_copy(fm->value, kPal[next], sizeof(fm->value));
+                    parse_css_color(fm->value, &fm->colorVal);
+                    if (fm->onchange[0] && t->js) js_eval(t->js, fm->onchange, (int)strlen(fm->onchange), 0, 0);
+                    if (t->js) js_dispatch_event(t->js, fidBuf, "change", mx, my, 0);
+                    paint_all(); return 0;
+                }
+                if (fm->kind == FC_CHECKBOX)
+                {
+                    fm->checked = !fm->checked;
+                    if (fm->onchange[0] && t->js) js_eval(t->js, fm->onchange, (int)strlen(fm->onchange), 0, 0);
+                    if (t->js) { js_dispatch_event(t->js, fidBuf, "click", mx, my, 0); js_dispatch_event(t->js, fidBuf, "change", mx, my, 0); }
+                    paint_all(); return 0;
+                }
                 if (fm->kind == FC_RADIO)
                 {
                     for (int k = 0; k < t->formCount; k++)
                         if (t->forms[k].kind == FC_RADIO && t->forms[k].formGroup == fm->formGroup && s_ieq(t->forms[k].name, fm->name))
                             t->forms[k].checked = 0;
-                    fm->checked = 1; paint_all(); return 0;
+                    fm->checked = 1;
+                    if (fm->onchange[0] && t->js) js_eval(t->js, fm->onchange, (int)strlen(fm->onchange), 0, 0);
+                    if (t->js) js_dispatch_event(t->js, fidBuf, "change", mx, my, 0);
+                    paint_all(); return 0;
                 }
                 if (fm->kind == FC_SELECT && fm->optCount > 0)
                 {
                     fm->optSel = (fm->optSel + 1) % fm->optCount;
                     s_copy(fm->value, fm->opts[fm->optSel], sizeof(fm->value));
+                    if (fm->onchange[0] && t->js) js_eval(t->js, fm->onchange, (int)strlen(fm->onchange), 0, 0);
+                    if (t->js) js_dispatch_event(t->js, fidBuf, "change", mx, my, 0);
                     paint_all(); return 0;
                 }
                 if (fm->kind == FC_BUTTON)
@@ -10163,19 +11491,22 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                             tab_navigate(t, nav, 1);
                         }
                     }
+                    if (t->js) js_dispatch_event(t->js, fidBuf, "click", mx, my, 0);
                     paint_all(); return 0;
                 }
                 if (fm->kind == FC_SUBMIT) { submit_form_group(t, ln->formIdx); return 0; }
                 if (fm->kind == FC_RESET)
                 {
                     for (int k = 0; k < t->formCount; k++)
-                        if (t->forms[k].formGroup == fm->formGroup && (t->forms[k].kind == FC_TEXT || t->forms[k].kind == FC_PASSWORD || t->forms[k].kind == FC_TEXTAREA))
+                        if (t->forms[k].formGroup == fm->formGroup && (t->forms[k].kind == FC_TEXT || t->forms[k].kind == FC_PASSWORD || t->forms[k].kind == FC_TEXTAREA || t->forms[k].kind == FC_DATE || t->forms[k].kind == FC_NUMBER))
                             t->forms[k].value[0] = '\0';
                     paint_all(); return 0;
                 }
                 g_focus = FOC_FORM; g_activeFormIdx = ln->formIdx; g_caretBlink = 1;
                 paint_all(); return 0;
             }
+            if (ln->onclick[0] && t->js) js_eval(t->js, ln->onclick, (int)strlen(ln->onclick), 0, 0);
+            if (ln->elemId[0] && t->js) js_dispatch_event(t->js, ln->elemId, "click", mx, my, 0);
             int lidx = find_link_at(t, mx, my);
             if (lidx >= 0 && lidx < t->linkCount)
             {
@@ -10353,9 +11684,14 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         else if (g_focus == FOC_FORM && g_activeFormIdx >= 0 && g_activeFormIdx < g_tabs[g_activeTab]->formCount)
         {
-            DOC_FORM* fm = &g_tabs[g_activeTab]->forms[g_activeFormIdx];
+            TAB_STATE* ft = g_tabs[g_activeTab];
+            DOC_FORM* fm = &ft->forms[g_activeFormIdx];
             int fl = (int)strlen(fm->value);
-            if (jg_ime_input_char(&g_ime, fm->value, (int)sizeof(fm->value), &fl, ch, kr)) paint_all();
+            if (jg_ime_input_char(&g_ime, fm->value, (int)sizeof(fm->value), &fl, ch, kr))
+            {
+                if (ft->js && fm->id[0]) js_dispatch_event(ft->js, fm->id, "input", 0, 0, ch);
+                paint_all();
+            }
         }
         return 0;
     }

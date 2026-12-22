@@ -344,7 +344,7 @@ struct JSRuntime {
     /* list of JSGCObjectHeader.link. Used during JS_FreeValueRT() */
     struct list_head gc_zero_ref_count_list;
     struct list_head tmp_obj_list; /* used during GC */
-    JSGCPhaseEnum gc_phase : 8;
+    uint8_t gc_phase : 8;
     size_t malloc_gc_threshold;
     struct list_head weakref_list; /* list of JSWeakRefHeader.link */
 #ifdef DUMP_LEAKS
@@ -629,7 +629,7 @@ typedef enum {
 } JSClosureTypeEnum;
 
 typedef struct JSClosureVar {
-    JSClosureTypeEnum closure_type : 3;
+    uint8_t closure_type : 3;
     uint8_t is_lexical : 1; /* lexical variable */
     uint8_t is_const : 1; /* const variable (is_lexical = 1 if is_const = 1 */
     uint8_t var_kind : 4; /* see JSVarKindEnum */
@@ -925,7 +925,7 @@ struct JSModuleDef {
     BOOL has_tla : 8; /* true if func_obj contains await */
     BOOL resolved : 8;
     BOOL func_created : 8;
-    JSModuleStatus status : 8;
+    uint8_t status : 8;
     /* temp use during js_module_link() & js_module_evaluate() */
     int dfs_index, dfs_ancestor_index;
     JSModuleDef *stack_prev;
@@ -22868,8 +22868,8 @@ typedef struct JSFunctionDef {
     BOOL arguments_allowed; /* true if the 'arguments' identifier is allowed */
     BOOL is_derived_class_constructor;
     BOOL in_function_body;
-    JSFunctionKindEnum func_kind : 8;
-    JSParseFunctionEnum func_type : 8;
+    uint8_t func_kind : 8;
+    uint8_t func_type : 8;
     uint8_t js_mode; /* bitmap of JS_MODE_x */
     JSAtom func_name; /* JS_ATOM_NULL if no name */
 
@@ -46787,8 +46787,8 @@ typedef struct JSIteratorHelperData {
     int64_t count; // limit (drop, take) or counter (filter, map, flatMap)
     int buf_count; // number of values in |buf|
     int buf_size; // allocated size of |buf|
-    JSIteratorHelperKindEnum kind : 8;
-    JSGeneratorStateEnum state : 8;
+    uint8_t kind : 8;
+    uint8_t state : 8;
     uint8_t allow_partial : 1; // yield a partial final window (windows)
 } JSIteratorHelperData;
 

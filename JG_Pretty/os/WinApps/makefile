@@ -110,7 +110,10 @@ QuickJS/libunicode.obj: QuickJS/src/libunicode.c
 QuickJS/quickjs.obj: QuickJS/src/quickjs.c
 	$(CLANG) $(QJS_FLAGS) -c -o $@ $<
 
-js_quickjs.obj: js_quickjs.c js_engine.h QuickJS/src/quickjs.h
+web_html5.obj: web_html5.c web_html5.h
+	$(CLANG) $(CFLAGS) -IQuickJS/compat -O2 -msse2 -c -o $@ $<
+
+js_quickjs.obj: js_quickjs.c js_engine.h web_html5.h QuickJS/src/quickjs.h
 	$(CLANG) $(CFLAGS) -IQuickJS/compat -IQuickJS/src -c -o $@ $<
 
 yt_decipher.obj: yt_decipher.c yt_decipher.h js_engine.h
@@ -122,10 +125,10 @@ js_engine.obj: js_engine.c js_engine.h
 web_auth.obj: web_auth.c web_auth.h
 	$(CLANG) $(CFLAGS) -c -o $@ $<
 
-webbrowser.obj: webbrowser.c webtoon_portal.h naver_portal.h tls_client.h img_decode.h js_engine.h yt_decipher.h web_video.h web_auth.h utf8_euckr.h
+webbrowser.obj: webbrowser.c webtoon_portal.h naver_portal.h tls_client.h img_decode.h js_engine.h yt_decipher.h web_video.h web_auth.h web_html5.h utf8_euckr.h
 	$(CLANG) $(CFLAGS) -O2 -msse2 -c -o $@ $<
 
-webbrowser/webbrowser.exe: webbrowser.obj tls_client.obj img_decode.obj $(QJS_OBJS) yt_decipher.obj web_video.obj web_auth.obj $(EDGE264_OBJ) $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib winmm.lib msvcrt.lib
+webbrowser/webbrowser.exe: webbrowser.obj web_html5.obj tls_client.obj img_decode.obj $(QJS_OBJS) yt_decipher.obj web_video.obj web_auth.obj $(EDGE264_OBJ) $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib winmm.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 

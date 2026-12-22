@@ -2,22 +2,12 @@
 #define __WINAPPS_JS_ENGINE_H__
 
 /*
- * js_engine.h - Self-contained Freestanding JavaScript + DOM Interpreter
+ * js_engine.h - Full Browser JavaScript (ES2023 QuickJS) + Live DOM + Web APIs
  *
- * Designed for JG Mini Web Browser Pro v5.0 (WinApps PE64 standalone .exe).
- * Zero CRT/OS dependencies beyond malloc/calloc/free/memcpy/memset/strlen/snprintf.
- *
- * Supported Language Features:
- *   - Types: Number (double), String, Boolean, Null, Undefined, Array, DOM Element
- *   - Variables: var / let / const, global & function-local scopes
- *   - Operators: arithmetic (+ - * / %), string concat, comparison (== === != !== < <= > >=),
- *                logical (&& || !), ternary (?:), compound (+= -= *= /=), ++/--
- *   - Control Flow: if/else, while, for, break, continue, function/return, try/catch
- *   - Built-ins: console.log/warn/error, alert, document.write/writeln, document.title,
- *                document.getElementById(id) (.innerHTML/.textContent/.value/.style.*),
- *                window.location.href, setTimeout, Math.*, Date.now, parseInt/parseFloat,
- *                String/Array methods (.length, .push, .pop, .join, .toUpperCase, etc.)
- *   - Safety: Hard step budget & recursion cap so third-party scripts never freeze the UI.
+ * Designed for JG Mini Web Browser Pro (WinApps PE64 standalone .exe).
+ * Provides QuickJS ES2023, Live DOM manipulation, EventTarget dispatch,
+ * HTML5 Canvas 2D, fetch()/XMLHttpRequest, Web Storage, URL, TextEncoder,
+ * Crypto, Performance, Timers (setTimeout/setInterval/requestAnimationFrame).
  */
 
 #define JS_STR_CAP         256
@@ -26,17 +16,19 @@
 #define JS_MAX_ARRAYS      32
 #define JS_MAX_ARR_ITEMS   64
 #define JS_MAX_CONSOLE     64
-#define JS_MAX_TIMERS      8
-#define JS_CONSOLE_LINE    160
+#define JS_MAX_TIMERS      32
+#define JS_CONSOLE_LINE    192
 
 typedef struct JS_ENGINE JS_ENGINE;
 
-/* Host callbacks supplied by webbrowser.c for live DOM & Navigation */
+/* Host callbacks supplied by webbrowser.c for Live DOM, HTTP, Canvas2D, Storage & Navigation */
 typedef struct {
     void* userCtx;
     unsigned int (*get_tick)(void* ctx);
     void (*on_console)(void* ctx, int level, const char* msg); /* 0=log, 1=warn, 2=err */
     void (*on_alert)(void* ctx, const char* msg);
+    int  (*on_confirm)(void* ctx, const char* msg);
+    int  (*on_prompt)(void* ctx, const char* msg, const char* defVal, char* out, int cap);
     void (*on_doc_write)(void* ctx, const char* html);
     void (*on_get_title)(void* ctx, char* out, int cap);
     void (*on_set_title)(void* ctx, const char* title);
@@ -44,6 +36,24 @@ typedef struct {
     void (*on_navigate)(void* ctx, const char* url);
     int  (*on_elem_get)(void* ctx, const char* id, const char* prop, char* out, int cap);
     int  (*on_elem_set)(void* ctx, const char* id, const char* prop, const char* val);
+
+    /* Extended HTML5 / Web API callbacks (optional, zero-safe) */
+    void  (*on_viewport)(void* ctx, int* outW, int* outH, int* outScrollY);
+    void  (*on_scroll_to)(void* ctx, int x, int y);
+    void  (*on_history_nav)(void* ctx, int delta);
+    void  (*on_repaint)(void* ctx);
+    int   (*on_http_request)(void* ctx, const char* method, const char* url,
+                             const char* reqHdrs, const char* reqBody,
+                             int* outStatus, char* outHdrs, int hdrCap,
+                             char** outBody, int* outLen);
+    int   (*on_dom_query)(void* ctx, const char* query, int mode, char* outIdsCsv, int bufCap);
+    int   (*on_dom_create)(void* ctx, const char* tag, const char* parentId, char* outId, int idCap);
+    int   (*on_dom_remove)(void* ctx, const char* id);
+    int   (*on_elem_attr)(void* ctx, const char* id, int op, const char* attr, const char* setVal, char* outVal, int cap);
+    void* (*on_canvas_get)(void* ctx, const char* id, int* outW, int* outH);
+    int   (*on_media_cmd)(void* ctx, const char* id, const char* cmd, double val, double* outVal, char* outStr, int cap);
+    int   (*on_storage)(void* ctx, int isSession, int op, const char* key, const char* val, int idx, char* out, int cap);
+    int   (*on_cookie)(void* ctx, int isSet, const char* val, char* out, int cap);
 } JS_HOST;
 
 /* Lifecycle */
@@ -51,14 +61,19 @@ JS_ENGINE* js_create(const JS_HOST* host);
 void       js_destroy(JS_ENGINE* js);
 void       js_reset(JS_ENGINE* js);
 
-/* Execute a JavaScript source buffer (inline <script>, onclick="...", or console REPL).
- * If outResult != NULL, stores stringified value of the last expression.
- * Returns 1 if executed cleanly, 0 if aborted (syntax/step limit). */
+/* Execute a JavaScript source buffer (inline <script>, external <script src>, event handler, or REPL).
+ * Flushes microtask queue (Promise jobs) before returning.
+ * Returns 1 if executed cleanly, 0 on syntax/runtime exception or timeout. */
 int        js_eval(JS_ENGINE* js, const char* code, int codeLen,
                    char* outResult, int outCap);
 
-/* Tick scheduled setTimeout() callbacks; returns number of timers fired */
+/* Tick scheduled setTimeout/setInterval/requestAnimationFrame callbacks; returns number fired */
 int        js_tick_timers(JS_ENGINE* js, unsigned int nowMs);
+
+/* Dispatch a DOM / Window / Document event ("click", "change", "input", "keydown", "DOMContentLoaded", "load").
+ * Returns number of JS listeners invoked. */
+int        js_dispatch_event(JS_ENGINE* js, const char* targetId, const char* eventType,
+                             int x, int y, int keyCode);
 
 /* Console log inspection helpers */
 int        js_console_count(const JS_ENGINE* js);

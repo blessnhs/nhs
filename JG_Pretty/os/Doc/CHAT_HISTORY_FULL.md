@@ -8454,3 +8454,368 @@ USB(`H:\psp\game`)로 총 4개 ISO 중 2개(`Saisei-Hen.iso`, `Hakai-hen.iso`, �
 
 ---
 
+<!-- agy-entry:9910:PLANNER_RESPONSE:2026-12-22T08:34:26Z -->
+### 어시스턴트 응답 (2026-12-22T08:34:26Z)
+
+`H:\psp\game`로 4개 ISO 파일(`5.15 GB`) 복사가 오류 없이 완료되었습니다. 현재 `CHAT_HISTORY_FULL.md` 최신화 후 Git 커밋 및 `origin/main` 푸시를 실행 중입니다. 잠시만 기다려 주세요.
+
+---
+
+<!-- agy-entry:9919:PLANNER_RESPONSE:2026-12-22T08:40:01Z -->
+### 어시스턴트 응답 (2026-12-22T08:40:01Z)
+
+원격 `origin/main`에 `HUB`·`SJS_OMOK` 관련 새 커밋 3건이 먼저 반영되어 있어 `git rebase origin/main` 후 `git push origin main`을 다시 진행하고 있습니다. 잠시만 기다려 주세요.
+
+---
+
+<!-- agy-entry:9924:PLANNER_RESPONSE:2026-12-22T08:40:53Z -->
+### 어시스턴트 응답 (2026-12-22T08:40:53Z)
+
+`G:\psp\game` 내 4개 PSP ISO의 `PPSSPP` 실행 및 FPS 측정, 발견된 버그 원인 분석·수정, USB `H:\psp\game` 복사, 대화 내역 `CHAT_HISTORY_FULL.md` 추가, 그리고 Git 커밋 및 푸시까지 모두 완료했습니다.
+
+---
+
+### 1. 게임 실행 및 FPS 확인 결과 (`G:\psp\game` 4종)
+실제 하드웨어 CPU(Windows) 및 가상머신(JG OS QEMU)에서 각각 구동해 확인했습니다.
+
+| 게임 ISO 파일 | 크기 | Windows 실기 구동 FPS / VPS | JG OS(QEMU) 확인 결과 |
+| --- | --- | --- | --- |
+| `Dai-2-Ji Super Robot Taisen Z Hakai-hen (Japan) (PSP) (PSN).iso` | `1.09 GB` (`1,172,668,416` bytes) | **FPS: 60.0 \| VPS: 60.0** (저작권/타이틀 정상 출력) | `NPJH50555` / `ULJS00379SYS` 부팅·저장 확인 (`kvm=False` TCG 환경 `FPS: 2.0~6.0 \| VPS: 1.1~5.1`) |
+| `Dai 2 Ji Super Robot Wars Z Saisei-Hen.iso` | `1.57 GB` (`1,690,107,904` bytes) | **FPS: 60.0 \| VPS: 60.0** (저작권/타이틀 정상 출력) | Windows 실기에서 동일 `ppsspp.exe`로 60 FPS 확인 |
+| `슈로대 ap.iso` | `1.39 GB` (`1,497,790,464` bytes) | **FPS: 56.0 \| VPS: 55.4** (한글판 타이틀 `PRESS ANY BUTTON` 정상 출력) | 한글 파일명 인식 및 `ULJS00143` 부팅 확인 |
+| `슈로대 z 파계 한글 .iso` | `1.09 GB` (`1,172,668,416` bytes) | **FPS: 61.0 \| VPS: 60.6** (저작권/타이틀 정상 출력) | 한글 경로 인식 및 실행 확인 |
+
+> **성능 참고:** `JGPPSSPP`는 x86-64 JIT + Software GPU(`GPUCORE_SOFTWARE`) 기반으로 동작합니다. QEMU 테스트 환경은 `/dev/kvm` 가속이 꺼진 상태(`kvm=False`)여서 `FPS: 2.0~6.0`으로 느리게 측정되었지만, 실제 노트북 CPU에서 실행 시 **55~61 FPS(풀 프레임 수준)**으로 부드럽게 동작함을 확인했습니다.
+
+---
+
+### 2. 발견된 오류 원인 및 수정 내역
+
+#### A. JG OS에서 실제 ISO 실행 시 `Boot failed: Not a PSP game` 발생
+- **원인:** `PPSSPP`의 `LocalFileLoader::ReadAt`([LocalFileLoader.cpp](file:///C:/Users/nhs/.gemini/antigravity/brain/8d5b450e-1236-4219-a7f3-d7df7d875576/scratch/ppsspp_src/Core/FileLoaders/LocalFileLoader.cpp#L225-L233))은 ISO 섹터 오프셋(`0x8000` PVD 등)을 `ReadFile(..., &OVERLAPPED)`의 `Offset`/`OffsetHigh`로 전달합니다. 그러나 커널의 `w32_ReadFile`([Win32API.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/WIN32/Win32API.c))이 `(void)lpOv;`로 `OVERLAPPED`를 무시해 항상 오프셋 `0`부터 읽고 있었고, 멀티스레드 스트리밍 캐시(`f->cacheBuf`) 보호 락도 없었습니다. 또한 `w32_GetFileAttributesA` 내부 버퍼가 `256`바이트로 잡혀 있었습니다.
+- **수정내용:**
+  - `Win32API.c`: `W32_OVERLAPPED` 구조체와 `gs_fileIoLock`(`w32_lock_file_io`)을 추가해 `w32_ReadFile`이 `ov->Offset` / `ov->OffsetHigh` 기반 64비트 오프셋으로 64KB 스트리밍 캐시(`VFS_ReadFileAt`)를 안전하게 읽도록 수정했고, `w32_GetFileAttributesA` 경로 버퍼를 `512`바이트로 확장했습니다.
+  - 수정 후 [Kernel64.bin](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/Kernel64.bin) 및 [UEFI_Disk.img](file:///C:/work/nhs/nhs/JG_Pretty/os/UEFI_Disk.img)를 재빌드하고 QEMU에서 재검증하여 ISO가 정상 부팅되는 것을 확인했습니다.
+
+#### B. 한글 파일명(`.iso`) 스캔 및 초기 화면 갱신 문제
+- **원인:** [JGMain.cpp](file:///C:/Users/nhs/.gemini/antigravity/brain/8d5b450e-1236-4219-a7f3-d7df7d875576/scratch/ppsspp_src/jgos/JGMain.cpp)의 `ScanDirectoryForGames`가 `FindFirstFileA`를 사용해 Windows(CP949 환경)에서 한글 파일명이 UTF-8이 아닌 CP949로 저장되어 `Path::ToWString()` 열기에 실패할 수 있었고, `WinMain`에서 `UpdateWindow`가 `RescanGames()`보다 먼저 호출되어 초기 화면에 `"Ready"`만 먼저 그려지는 현상이 있었습니다.
+- **수정내용:**
+  - `ScanDirectoryForGames`를 `FindFirstFileW` / `FindNextFileW` + `ConvertWStringToUTF8` 기반으로 변경해 Windows와 JG OS 양쪽 모두에서 한글 `.iso`를 동일하게 UTF-8로 처리하도록 수정했습니다.
+  - `ParseFirstCmdLineArg`에 UTF-8 유효성 검증 및 CP_ACP → UTF-8 폴백을 추가하고, 창 제목 설정을 `SetWindowTextW`로 교체했으며, `RescanGames()`를 `ShowWindow`/`UpdateWindow` 이전에 실행하도록 조정했습니다.
+  - 새 바이너리(`12,929,024` bytes)를 [JG_Pretty/os/WinApps/ppsspp/ppsspp.exe](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/ppsspp/ppsspp.exe) 및 [H:/WinApps/ppsspp/ppsspp.exe](file:///H:/WinApps/ppsspp/ppsspp.exe)에 반영했습니다.
+
+---
+
+### 3. USB(`H:\`) 복사 및 대화 내역 반영
+- **최신 커널 & 에뮬레이터 반영:** [H:/EFI/JGOS/Kernel64.bin](file:///H:/EFI/JGOS/Kernel64.bin), [H:/WinApps/ppsspp/ppsspp.exe](file:///H:/WinApps/ppsspp/ppsspp.exe)
+- **`GAME` 폴더 복사 (`robocopy /E /J`):** `G:\psp\game` → [H:/psp/game](file:///H:/psp/game)로 4개 파일 총 `5.153 GiB` 복사 완료(`Copied: 4, Failed: 0`).
+  - `Dai 2 Ji Super Robot Wars Z Saisei-Hen.iso` (`1,690,107,904` bytes)
+  - `Dai-2-Ji Super Robot Taisen Z Hakai-hen (Japan) (PSP) (PSN).iso` (`1,172,668,416` bytes)
+  - `슈로대 ap.iso` (`1,497,790,464` bytes)
+  - `슈로대 z 파계 한글 .iso` (`1,172,668,416` bytes)
+  - 복사 후 USB `H:` 남은 용량: **`25,795,280,896` bytes (약 24.02 GB)**
+  - `PPSSPP`의 `RescanGames()`는 `<드라이브>:\psp\game`을 자동 스캔하므로 USB 부팅 후 `PPSSPP`를 실행하면 위 4개 게임이 바로 목록에 표시됩니다.
+- **전체 채팅 내역 APPEND:** [CHAT_HISTORY_FULL.md](file:///C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md)에 기존 Turn #185 이후 누락되었던 Turn #186~#212 항목(총 `167`개 엔트리 누적 추가, 최종 파일 크기 `640,416` bytes)을 이어 붙였습니다([append_chat_history.py](file:///C:/Users/nhs/.gemini/antigravity/brain/8d5b450e-1236-4219-a7f3-d7df7d875576/scratch/append_chat_history.py)).
+
+---
+
+### 4. Git 커밋 및 푸시 결과
+- **원격 저장소 / 브랜치:** https://github.com/blessnhs/nhs (`main -> main`)
+- **리베이스 및 푸시 범위:** 원격 `origin/main`의 신규 커밋(`e3417c2e`) 위로 `git rebase origin/main` 적용 후 `e3417c2e..d17a2f10` 푸시 완료
+- **커밋 해시 / 메시지:** `d17a2f10` — `Fix Win32 ReadFile OVERLAPPED ISO reads, PPSSPP Hangul path scanning, and append chat history`
+- **반영 파일(9개):** [CHAT_HISTORY_FULL.md](file:///C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md), [Win32API.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/WIN32/Win32API.c), [Kernel64.bin](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/Kernel64.bin), [ppsspp.exe](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/ppsspp/ppsspp.exe) 및 관련 커널 빌드 산출물 (`UEFI_Disk.img`, `google_oauth.cfg` 제외)
+
+---
+
+<!-- agy-entry:9925:USER_INPUT:2026-12-22T08:43:21Z -->
+## Turn #213 — 사용자 (2026-12-22T08:43:21Z)
+
+webrowser javascript 하고 html5 모든 기능 추가해줘
+
+<!-- agy-entry:9979:PLANNER_RESPONSE:2026-12-22T08:51:03Z -->
+### 어시스턴트 응답 (2026-12-22T08:51:03Z)
+
+HTML5 Canvas 2D/SVG 래스터라이저(`web_html5.c`)와 확장된 QuickJS Web API·DOM 바인딩(`js_quickjs.c`)을 먼저 컴파일해 검증하고 있습니다. 완료되는 대로 `webbrowser.c` 통합 작업을 진행하겠습니다.
+
+---
+
+<!-- agy-entry:10099:PLANNER_RESPONSE:2026-12-22T09:01:19Z -->
+### 어시스턴트 응답 (2026-12-22T09:01:19Z)
+
+`webbrowser.exe` 컴파일 및 링크가 진행 중입니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10110:PLANNER_RESPONSE:2026-12-22T09:02:49Z -->
+### 어시스턴트 응답 (2026-12-22T09:02:49Z)
+
+PE 임포트 테이블 검사 완료(누락 심볼 없음) 및 `UEFI_Disk.img` 빌드 진행 중입니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10128:PLANNER_RESPONSE:2026-12-22T09:04:30Z -->
+### 어시스턴트 응답 (2026-12-22T09:04:30Z)
+
+QEMU에서 JG OS를 부팅해 `webbrowser.exe`의 `about:js` 및 `about:html5` 동작과 렌더링을 검증하고 있습니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10133:PLANNER_RESPONSE:2026-12-22T09:05:17Z -->
+### 어시스턴트 응답 (2026-12-22T09:05:17Z)
+
+PNG 변환기를 추가하여 QEMU 검증 스크립트를 다시 실행하고 있습니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10142:PLANNER_RESPONSE:2026-12-22T09:06:33Z -->
+### 어시스턴트 응답 (2026-12-22T09:06:33Z)
+
+`LAUNCH_OK` 이후 UI 초기화 완료까지 대기하도록 수정한 QEMU 검증을 실행 중입니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10167:PLANNER_RESPONSE:2026-12-22T09:10:05Z -->
+### 어시스턴트 응답 (2026-12-22T09:10:05Z)
+
+QuickJS 호스트 단위 테스트(ASan/UBSan) 결과를 확인하고 있습니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10198:PLANNER_RESPONSE:2026-12-22T09:13:45Z -->
+### 어시스턴트 응답 (2026-12-22T09:13:45Z)
+
+QuickJS 단위 테스트를 실행해 `abort(134)` 원인을 추적 중입니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10208:PLANNER_RESPONSE:2026-12-22T09:15:17Z -->
+### 어시스턴트 응답 (2026-12-22T09:15:17Z)
+
+ASan을 활성화한 QuickJS 단위 테스트로 정확한 크래시 지점을 추적하고 있습니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10213:PLANNER_RESPONSE:2026-12-22T09:16:00Z -->
+### 어시스턴트 응답 (2026-12-22T09:16:00Z)
+
+QuickJS 단위 테스트를 POSIX 출력으로 다시 실행 중입니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10244:PLANNER_RESPONSE:2026-12-22T09:18:55Z -->
+### 어시스턴트 응답 (2026-12-22T09:18:55Z)
+
+QuickJS 초기화 단계별 추적 로그를 넣고 재빌드하여 QEMU에서 `exit=134` 발생 위치를 확인 중입니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10261:PLANNER_RESPONSE:2026-12-22T09:21:25Z -->
+### 어시스턴트 응답 (2026-12-22T09:21:25Z)
+
+`kWebApiBootstrap`의 4개 블록 중 어느 단계에서 중단되는지 QEMU에서 추적 중입니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10273:PLANNER_RESPONSE:2026-12-22T09:23:42Z -->
+### 어시스턴트 응답 (2026-12-22T09:23:42Z)
+
+QuickJS `JS_Eval` 내부 중단 위치를 7개 세부 케이스로 좁혀서 QEMU에서 다시 검증 중입니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10279:PLANNER_RESPONSE:2026-12-22T09:25:23Z -->
+### 어시스턴트 응답 (2026-12-22T09:25:23Z)
+
+QuickJS `abort()` 호출 지점의 정확한 명령 주소(`__builtin_return_address`)를 QEMU 시리얼 로그로 추적하고 있습니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10315:PLANNER_RESPONSE:2026-12-22T09:30:15Z -->
+### 어시스턴트 응답 (2026-12-22T09:30:15Z)
+
+QuickJS 내부의 부호 있는 enum 비트필드(`closure_type : 3` 등 MSVC x64 ABI에서 음수로 해석되던 문제)를 `uint8_t`로 수정하고 재빌드 후 QEMU 전체 화면 검증을 실행 중입니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10326:PLANNER_RESPONSE:2026-12-22T09:32:19Z -->
+### 어시스턴트 응답 (2026-12-22T09:32:19Z)
+
+`about:js` 및 `about:html5` 전체 화면 스크린샷을 QEMU에서 캡처하고 있습니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10343:PLANNER_RESPONSE:2026-12-22T09:34:36Z -->
+### 어시스턴트 응답 (2026-12-22T09:34:36Z)
+
+`<script>`/`<style>` 태그 내부 `<` 문자 파싱 오류를 수정한 뒤 재빌드 및 QEMU 화면 검증을 진행 중입니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10361:PLANNER_RESPONSE:2026-12-22T09:37:33Z -->
+### 어시스턴트 응답 (2026-12-22T09:37:33Z)
+
+`js_eval` 널 종료 보정 후 재빌드 및 QEMU 검증을 실행 중입니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10371:PLANNER_RESPONSE:2026-12-22T09:39:51Z -->
+### 어시스턴트 응답 (2026-12-22T09:39:51Z)
+
+QEMU에서 `[Go]` 버튼 클릭을 통해 `about:js`와 `about:html5` 페이지 스크린샷을 캡처하고 있습니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10380:PLANNER_RESPONSE:2026-12-22T09:41:51Z -->
+### 어시스턴트 응답 (2026-12-22T09:41:51Z)
+
+홈 화면 카드 및 네비게이션 링크 클릭으로 `about:js`와 `about:html5` 화면을 캡처 중입니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10395:PLANNER_RESPONSE:2026-12-22T09:44:17Z -->
+### 어시스턴트 응답 (2026-12-22T09:44:17Z)
+
+정확한 `[Go]` 버튼 중앙 좌표를 클릭하도록 조정하여 `about:js` 및 `about:html5` 스크린샷 검증을 다시 실행 중입니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10404:PLANNER_RESPONSE:2026-12-22T09:46:08Z -->
+### 어시스턴트 응답 (2026-12-22T09:46:08Z)
+
+`(1584, 85)` 위치의 `[Go]` 버튼을 클릭하여 `about:js` 및 `about:html5` 실행 화면을 캡처하고 있습니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10430:PLANNER_RESPONSE:2026-12-22T09:50:11Z -->
+### 어시스턴트 응답 (2026-12-22T09:50:11Z)
+
+`Win32_ResizeWindowClient` 및 `ResizeWindow`의 마우스 히트 영역 갱신 로직을 확인하고 있습니다. 완료 알림을 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10463:PLANNER_RESPONSE:2026-12-22T09:53:42Z -->
+### 어시스턴트 응답 (2026-12-22T09:53:42Z)
+
+QEMU에서 `about:js`(QuickJS ES2023 + Live DOM + Canvas 2D) 및 `about:html5`(SVG/Canvas/Audio/HTML5 폼) 화면 렌더링 검증(`task-10457`) 결과를 기다리는 중입니다. 완료되는 대로 스크린샷을 확인해 다음 단계를 진행하겠습니다.
+
+---
+
+<!-- agy-entry:10549:PLANNER_RESPONSE:2026-12-22T10:00:52Z -->
+### 어시스턴트 응답 (2026-12-22T10:00:52Z)
+
+`QuickJS + Web API + Canvas 2D` 호스트 테스트(`task-10548`)를 컴파일/실행하여 `about:js` 실행 경로에서 멈춤/오류가 발생하는 위치를 확인 중입니다. 완료되는 대로 결과를 확인하겠습니다.
+
+---
+
+<!-- agy-entry:10573:PLANNER_RESPONSE:2026-12-22T10:03:28Z -->
+### 어시스턴트 응답 (2026-12-22T10:03:28Z)
+
+`about:demo`와 `about:js` 및 UI 응답성 진단(`task-10572`)을 QEMU에서 실행 중입니다. 완료되는 대로 결과를 확인하겠습니다.
+
+---
+
+<!-- agy-entry:10581:PLANNER_RESPONSE:2026-12-22T10:04:55Z -->
+### 어시스턴트 응답 (2026-12-22T10:04:55Z)
+
+툴바 버튼의 정확한 픽셀 좌표를 확인하기 위해 `task-10580` 완료를 기다리고 있습니다.
+
+---
+
+<!-- agy-entry:10598:PLANNER_RESPONSE:2026-12-22T10:06:41Z -->
+### 어시스턴트 응답 (2026-12-22T10:06:41Z)
+
+`QuickJS Web API + Canvas 2D` 호스트 테스트(`task-10597`)를 실행 중입니다. 완료되는 대로 결과를 확인하겠습니다.
+
+---
+
+<!-- agy-entry:10605:PLANNER_RESPONSE:2026-12-22T10:07:47Z -->
+### 어시스턴트 응답 (2026-12-22T10:07:47Z)
+
+`QuickJS + Web API + Canvas 2D` 호스트 테스트(`task-10604`) 실행 결과를 기다리고 있습니다. 완료되는 대로 확인하겠습니다.
+
+---
+
+<!-- agy-entry:10617:PLANNER_RESPONSE:2026-12-22T10:09:35Z -->
+### 어시스턴트 응답 (2026-12-22T10:09:35Z)
+
+`webbrowser.exe` 진단 추적 빌드 및 `UEFI_Disk.img` 생성(`task-10613`) 완료를 기다리는 중입니다. 완료되는 대로 QEMU에서 원인 지점을 즉시 확인하겠습니다.
+
+---
+
+<!-- agy-entry:10621:PLANNER_RESPONSE:2026-12-22T10:10:18Z -->
+### 어시스턴트 응답 (2026-12-22T10:10:18Z)
+
+QEMU에서 `about:js` 단계별 추적 테스트(`task-10620`)를 실행 중입니다. 완료되는 대로 어느 지점에서 멈추는지 확인하겠습니다.
+
+---
+
+<!-- agy-entry:10642:PLANNER_RESPONSE:2026-12-22T10:12:36Z -->
+### 어시스턴트 응답 (2026-12-22T10:12:36Z)
+
+`DOMContentLoaded` 내부 콜백별 추적 포인트 추가 빌드(`task-10641`)를 실행 중입니다. 완료되는 대로 QEMU에서 정확한 멈춤 위치를 확인하겠습니다.
+
+---
+
+<!-- agy-entry:10646:PLANNER_RESPONSE:2026-12-22T10:13:36Z -->
+### 어시스턴트 응답 (2026-12-22T10:13:36Z)
+
+QEMU에서 `DOMContentLoaded` 내부 어느 콜백(`querySelectorAll`/`elem_set`/`fetch`/`canvas`)에서 멈추는지 추적(`task-10645`) 실행 중입니다. 완료되는 대로 확인하겠습니다.
+
+---
+
+<!-- agy-entry:10655:PLANNER_RESPONSE:2026-12-22T10:15:07Z -->
+### 어시스턴트 응답 (2026-12-22T10:15:07Z)
+
+Canvas 2D 및 Promise flush 추적 포인트 빌드(`task-10654`) 완료를 기다리고 있습니다. 완료되는 대로 QEMU에서 실행하여 정확한 원인을 확인하겠습니다.
+
+---
+
+<!-- agy-entry:10659:PLANNER_RESPONSE:2026-12-22T10:15:51Z -->
+### 어시스턴트 응답 (2026-12-22T10:15:51Z)
+
+Canvas 2D 및 Promise 작업 추적(`task-10658`)을 QEMU에서 실행 중입니다. 완료되는 대로 어느 지점에서 멈추는지 확인하겠습니다.
+
+---
+
+<!-- agy-entry:10679:PLANNER_RESPONSE:2026-12-22T10:19:13Z -->
+### 어시스턴트 응답 (2026-12-22T10:19:13Z)
+
+`sqrt`/`fabs` 무한 재귀(`jmp sqrt`) 수정 및 추적 코드 제거 빌드(`task-10678`) 완료를 기다리고 있습니다. 완료 후 `js_quickjs.c` 임시 추적 코드도 정리하고 다시 빌드하여 QEMU에서 최종 검증하겠습니다.
+
+---
+
+<!-- agy-entry:10686:PLANNER_RESPONSE:2026-12-22T10:20:24Z -->
+### 어시스턴트 응답 (2026-12-22T10:20:24Z)
+
+빌드 작업(`task-10685`) 완료를 기다리는 중입니다. 완료되는 대로 `js_quickjs.c`의 임시 추적 구문을 깔끔히 제거하고 재빌드한 뒤 QEMU에서 최종 검증하겠습니다.
+
+---
+
+<!-- agy-entry:10693:PLANNER_RESPONSE:2026-12-22T10:21:20Z -->
+### 어시스턴트 응답 (2026-12-22T10:21:20Z)
+
+이미지 재패킹(`task-10692`) 완료를 기다린 뒤 `js_quickjs.c`의 남은 추적 구문을 제거하고 재빌드하겠습니다.
+
+---
+
+<!-- agy-entry:10698:PLANNER_RESPONSE:2026-12-22T10:22:05Z -->
+### 어시스턴트 응답 (2026-12-22T10:22:05Z)
+
+`js_quickjs.c`의 임시 추적 코드를 완전히 제거하고 클린 빌드(`task-10697`) 중입니다. 완료되는 대로 QEMU에서 `about:js` 및 `about:html5` 화면 검증을 실행하겠습니다.
+
+---
+
+<!-- agy-entry:10702:PLANNER_RESPONSE:2026-12-22T10:22:44Z -->
+### 어시스턴트 응답 (2026-12-22T10:22:44Z)
+
+QEMU에서 `about:js` 및 `about:html5` 화면 검증(`task-10701`)을 실행 중입니다. 완료되는 대로 캡처된 스크린샷을 확인하겠습니다.
+
+---
+
+<!-- agy-entry:10711:PLANNER_RESPONSE:2026-12-22T10:24:18Z -->
+### 어시스턴트 응답 (2026-12-22T10:24:18Z)
+
+`about:js` 버튼/DOM 동적 생성 클릭 및 `about:html5` 전체 쇼케이스 스크린샷 검증(`task-10710`)을 실행 중입니다. 완료되는 대로 결과를 확인하겠습니다.
+
+---
+

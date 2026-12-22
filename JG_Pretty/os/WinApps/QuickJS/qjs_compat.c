@@ -175,8 +175,14 @@ int clock_gettime(int clk, struct timespec* ts)
     }
     return 0;
 }
-double fabs(double x) { return __builtin_fabs(x); }
-double sqrt(double x) { return __builtin_sqrt(x); }
+double fabs(double x) { return bits_f64(f64_bits(x) & 0x7FFFFFFFFFFFFFFFULL); }
+double sqrt(double x)
+{
+    if (isnan(x) || x < 0.0) return NAN;
+    if (x == 0.0 || isinf(x)) return x;
+    __asm__("sqrtsd %1, %0" : "=x"(x) : "x"(x));
+    return x;
+}
 
 double trunc(double x)
 {
