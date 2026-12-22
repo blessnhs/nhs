@@ -3153,11 +3153,26 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
                     {
                         const DWORD* srcBase = srcRow + xSrc;
                         DWORD u = uStart32;
-                        for (int dx = dxStart; dx < dxEnd; dx++)
+                        int dx = dxStart;
+                        /* Align first pixel if odd, then write 2 pixels per 64-bit store */
+                        if (dx < dxEnd && (((QWORD)(dstRow + dx)) & 7ULL))
                         {
-                            dstRow[dx] = srcBase[u >> 16] & 0x00FFFFFFU;
+                            dstRow[dx++] = srcBase[u >> 16] & 0x00FFFFFFU;
                             u += xStep32;
                         }
+                        QWORD* dstQ = (QWORD*)(dstRow + dx);
+                        int pairs = (dxEnd - dx) >> 1;
+                        for (int p = 0; p < pairs; p++)
+                        {
+                            QWORD p0 = (QWORD)(srcBase[u >> 16] & 0x00FFFFFFU);
+                            u += xStep32;
+                            QWORD p1 = (QWORD)(srcBase[u >> 16] & 0x00FFFFFFU);
+                            u += xStep32;
+                            dstQ[p] = p0 | (p1 << 32);
+                        }
+                        dx += pairs << 1;
+                        if (dx < dxEnd)
+                            dstRow[dx] = srcBase[u >> 16] & 0x00FFFFFFU;
                         prevSy = sy;
                         prevDstRow = dstRow;
                     }
