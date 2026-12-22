@@ -73,12 +73,19 @@
 #define I915_KBL_RCS_HWS_VA         0x08202000ULL
 #define I915_KBL_RCS_BATCH_VA       0x08210000ULL
 #define I915_KBL_RCS_VB_VA          0x08220000ULL
+#define I915_KBL_RCS_STATE_VA       0x08230000ULL
+#define I915_KBL_RCS_RT_VA          0x08240000ULL
+
+/* Gen9 MI indirect batch opcode */
+#define I915_MI_BATCH_BUFFER_START  ((0x31U << 23) | (1U << 8) | 1U) /* GGTT, 3 DWORDs */
 
 /* Gen9 3D state opcodes */
 #define I915_CMD_PIPELINE_SELECT_3D 0x69040000U
 #define I915_CMD_STATE_BASE_ADDR    0x61010011U /* 19 DWORDs (len = 19 - 2 = 17 = 0x11) */
 #define I915_CMD_3DSTATE_VF         0x780C0000U
+#define I915_CMD_3DSTATE_VF_TOPOLOGY 0x784B0000U
 #define I915_CMD_3DSTATE_PS_BLEND   0x784D0000U
+#define I915_CMD_3DSTATE_DRAW_RECT  0x79000002U /* 4 DWORDs */
 #define I915_CMD_3DPRIMITIVE        0x7B000005U
 #define I915_CMD_PIPE_CONTROL       0x7A000004U
 #define I915_PIPE_CONTROL_CS_STALL  (1U << 20)
@@ -136,6 +143,7 @@ typedef struct {
     /* Stage 3: RCS 3D pipeline state */
     BOOL     rcsReady;
     BOOL     rcsFenceOk;
+    BOOL     rcsBatchExecOk;
     DWORD    rcsLastCompleted;
     DWORD    rcsBatchDwords;
     DWORD*   rcsRingCpu;
@@ -188,6 +196,11 @@ QWORD I915_KBL_GGTTRead(DWORD pteIndex);
 /* Stage 2: BCS Blitter ring & 2D commands */
 BOOL I915_KBL_BCS_Init(void);
 BOOL I915_KBL_BCS_SubmitFlushFence(DWORD seqno, DWORD* outObserved);
+BOOL I915_KBL_BCS_HwFill32(QWORD dstGgtt, DWORD pitchBytes,
+                           WORD x1, WORD y1, WORD x2, WORD y2, DWORD color);
+BOOL I915_KBL_BCS_HwCopy32(QWORD dstGgtt, DWORD dstPitch, WORD dx, WORD dy,
+                           QWORD srcGgtt, DWORD srcPitch, WORD sx, WORD sy,
+                           WORD w, WORD h);
 BOOL I915_KBL_BCS_EncodeColorBlt(DWORD* outCmds, int maxDwords,
                                  QWORD dstGgtt, DWORD dstPitch,
                                  WORD x1, WORD y1, WORD x2, WORD y2, DWORD color);
