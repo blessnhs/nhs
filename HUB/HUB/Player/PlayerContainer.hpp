@@ -1,4 +1,4 @@
-﻿#include "../Server/GSHub.h"
+#include "../Server/GSHub.h"
 #include "../Room/RoomContainer.h"
 
 class GSCLIENT;
@@ -229,6 +229,9 @@ template<template<class T> class CreationPolicy> void PlayerContainer<CreationPo
 		return;
 
 	pPlayer->SetPair(ULONG_MAX);
+#pragma region OMOK_FEATURE
+	ROOMMGR.DelMatchMap(pPlayer);
+#pragma endregion OMOK_FEATURE
 
 	std::set<DWORD> rooms = pPlayer->GetRoom();
 	for (auto roomId : rooms)

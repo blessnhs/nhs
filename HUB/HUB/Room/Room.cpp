@@ -40,6 +40,16 @@ bool Room::FindPlayer(PLAYER_PTR Player)
 Room::Room(void) 
 {
 	InitializeCriticalSection(&m_PublicLock);
+
+#pragma region OMOK_FEATURE
+	for (int i = 0; i < COLS; i++)
+		for (int j = 0; j < ROWS; j++)
+			m_Board[i][j] = eTeam::None;
+
+	m_State = State::Prepare;
+	m_TurnIndex = 0;
+	m_IsOmokGameRoom = false;
+#pragma endregion OMOK_FEATURE
 }
 
 Room::~Room(void)
@@ -64,6 +74,9 @@ bool Room::RemovePlayer(PLAYER_PTR Player)
             if (callChanged)
                 ++callRevision;
 		}
+#pragma region OMOK_FEATURE
+		m_OmokSeats.erase(std::remove(m_OmokSeats.begin(), m_OmokSeats.end(), Player->GetId()), m_OmokSeats.end());
+#pragma endregion OMOK_FEATURE
 	}
 	Player->DelRoom(GetId());
     if (callChanged)
@@ -76,6 +89,10 @@ bool Room::InsertPlayer(PLAYER_PTR Player)
 	{
 		WriteLockGuard lock(m_PlayerMapLock);
 		m_PlayerMap[Player->GetId()] = Player;
+#pragma region OMOK_FEATURE
+		if (std::find(m_OmokSeats.begin(), m_OmokSeats.end(), Player->GetId()) == m_OmokSeats.end())
+			m_OmokSeats.push_back(Player->GetId());
+#pragma endregion OMOK_FEATURE
 	}
 	Player->SetRoom(GetId());
 	return true;
@@ -251,3 +268,233 @@ void Room::PublishCallState(PLAYER_PTR extra)
                 reinterpret_cast<const BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size()), player->GetFrontSid());
     }
 }
+
+#pragma region OMOK_FEATURE
+void Room::ClearBoard()
+{
+	EnterCriticalSection(&m_PublicLock);
+	for (int i = 0; i < COLS; i++)
+		for (int j = 0; j < ROWS; j++)
+			m_Board[i][j] = eTeam::None;
+	m_TurnIndex = 0;
+	LeaveCriticalSection(&m_PublicLock);
+}
+
+bool Room::GetBoard(int x, int y, eTeam& _team)
+{
+	if (x < 0 || y < 0 || x >= ROWS || y >= COLS)
+		return false;
+
+	EnterCriticalSection(&m_PublicLock);
+	_team = m_Board[y][x];
+	LeaveCriticalSection(&m_PublicLock);
+	return true;
+}
+
+void Room::UpdateBoard(int x, int y, eTeam team)
+{
+	if (x < 0 || y < 0 || x >= ROWS || y >= COLS)
+		return;
+
+	EnterCriticalSection(&m_PublicLock);
+	m_Board[y][x] = team;
+	LeaveCriticalSection(&m_PublicLock);
+}
+
+bool Room::CheckGameResult(int _x, int _y, eTeam _stone)
+{
+	if (_x < 0 || _y < 0 || _x >= ROWS || _y >= COLS)
+		return false;
+
+	EnterCriticalSection(&m_PublicLock);
+
+	int x = _x, y = _y, count = 0;
+	while (x > 0 && m_Board[_y][x - 1] == _stone)
+		x--;
+	while (x < COLS && m_Board[_y][x++] == _stone)
+		count++;
+	if (count == 5)
+	{
+		LeaveCriticalSection(&m_PublicLock);
+		return true;
+	}
+
+	x = _x; y = _y; count = 0;
+	while (y > 0 && m_Board[y - 1][_x] == _stone)
+		y--;
+	while (y < ROWS && m_Board[y++][_x] == _stone)
+		count++;
+	if (count == 5)
+	{
+		LeaveCriticalSection(&m_PublicLock);
+		return true;
+	}
+
+	x = _x; y = _y; count = 0;
+	while (x > 0 && y > 0 && m_Board[y - 1][x - 1] == _stone)
+	{
+		y--;
+		x--;
+	}
+	while (x < COLS && y < ROWS && m_Board[y++][x++] == _stone)
+		count++;
+	if (count == 5)
+	{
+		LeaveCriticalSection(&m_PublicLock);
+		return true;
+	}
+
+	x = _x; y = _y; count = 0;
+	while ((x + 1) < COLS && y > 0 && m_Board[y - 1][x + 1] == _stone)
+	{
+		x++;
+		y--;
+	}
+	while (x >= 0 && y < ROWS && m_Board[y++][x--] == _stone)
+		count++;
+
+	LeaveCriticalSection(&m_PublicLock);
+	return count == 5;
+}
+
+void Room::SetState(State state)
+{
+	m_State = state;
+}
+
+State Room::GetState()
+{
+	return m_State;
+}
+
+PLAYER_PTR Room::GetOtherPlayer(DWORD INDEX)
+{
+	ReadLockGuard lock(m_PlayerMapLock);
+	for (const auto& kv : m_PlayerMap)
+	{
+		if (kv.second == NULL)
+			continue;
+		if (kv.second->GetId() == INDEX)
+			continue;
+		return kv.second;
+	}
+	return PLAYER_PTR();
+}
+
+eTeam Room::GetTeamPlayer(DWORD INDEX)
+{
+	ReadLockGuard lock(m_PlayerMapLock);
+	for (size_t pos = 0; pos < m_OmokSeats.size(); ++pos)
+	{
+		if (m_OmokSeats[pos] == INDEX)
+			return (pos == 0) ? eTeam::BLACK : eTeam::WHITE;
+	}
+	return eTeam::None;
+}
+
+std::string Room::LevelConverter(int level)
+{
+	int o = 19 - level;
+	if (o <= 0)
+	{
+		int l = std::abs(o) + 1;
+		if (l >= 9)
+			l = 9;
+		return std::to_string(l) + "\xEB\x8B\xA8"; // 단
+	}
+	return std::to_string(o) + "\xEA\xB8\x89"; // 급
+}
+
+void Room::RecoardResult(PLAYER_PTR Winner, PLAYER_PTR Loser)
+{
+	if (Winner == NULL || Loser == NULL)
+		return;
+
+	GAME_RESULT_NTY result_nty;
+	result_nty.set_var_code(Success);
+
+	{
+		Loser->m_Char[0].UpdateScore(-POINT);
+
+		result_nty.set_var_index_1(Loser->GetId());
+		result_nty.set_var_level_1(Loser->m_Char[0].GetLevel());
+		result_nty.set_var_level_point_1(Loser->m_Char[0].GetScore().GetScorePoint());
+
+		const INT64 loserDbIndex = static_cast<INT64>(Loser->GetDBIndex());
+		const int loserLevel = Loser->m_Char[0].GetLevel();
+		const int loserScore = Loser->m_Char[0].GetScore().GetScorePoint();
+		if (loserDbIndex > 0)
+		{
+			Hub::PostDB(MSG_TYPE_DB_1, [loserDbIndex, loserLevel, loserScore](MongoDB& db)
+			{
+				db.UpdaetPlayerScore(loserDbIndex, 0, 1, 0, loserLevel, loserScore);
+			});
+		}
+	}
+
+	{
+		result_nty.set_var_index(Winner->GetId());
+		result_nty.set_var_name(Winner->GetName());
+
+		eTeam color = GetTeamPlayer(Winner->GetId());
+		result_nty.set_var_color(color);
+
+		Winner->m_Char[0].UpdateScore(POINT);
+
+		result_nty.set_var_index_2(Winner->GetId());
+		result_nty.set_var_level_2(Winner->m_Char[0].GetLevel());
+		result_nty.set_var_level_point_2(Winner->m_Char[0].GetScore().GetScorePoint());
+
+		const INT64 winnerDbIndex = static_cast<INT64>(Winner->GetDBIndex());
+		const int winnerLevel = Winner->m_Char[0].GetLevel();
+		const int winnerScore = Winner->m_Char[0].GetScore().GetScorePoint();
+		if (winnerDbIndex > 0)
+		{
+			Hub::PostDB(MSG_TYPE_DB_1, [winnerDbIndex, winnerLevel, winnerScore](MongoDB& db)
+			{
+				db.UpdaetPlayerScore(winnerDbIndex, 1, 0, 0, winnerLevel, winnerScore);
+			});
+		}
+	}
+
+	SendToAll(result_nty);
+}
+
+void Room::SET_X_Y_COLOR(byte X, byte Y, byte COLOR, int& FLAG)
+{
+	FLAG = X & 0xFF;
+
+	int temp = Y & 0xFF;
+	temp = temp << 8;
+	FLAG = FLAG | temp;
+
+	int _color = FLAG >> 16;
+	_color = _color | COLOR;
+	_color = _color << 16;
+	FLAG = FLAG | _color;
+}
+
+bool Room::Get_X_Y_COLOR(byte& X, byte& Y, byte& Color, int FLAG)
+{
+	X = static_cast<byte>(FLAG & 0xFF);
+	Y = static_cast<byte>((FLAG >> 8) & 0xFF);
+	Color = static_cast<byte>((FLAG >> 16) & 0x01);
+	return true;
+}
+
+DWORD Room::GetTurnPlayerId()
+{
+	ReadLockGuard lock(m_PlayerMapLock);
+	if (m_OmokSeats.empty())
+		return static_cast<DWORD>(-1);
+
+	const size_t turn = static_cast<size_t>(m_TurnIndex) % m_OmokSeats.size();
+	return m_OmokSeats[turn];
+}
+
+void Room::IncTurnPlayerId()
+{
+	m_TurnIndex++;
+}
+#pragma endregion OMOK_FEATURE
+

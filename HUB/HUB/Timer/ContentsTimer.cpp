@@ -63,9 +63,11 @@ void ContentsTimer::OnEvt(LPVOID Arg)
 
 		case ContentsTimer::RANK_TIMER:
 		{
-			Hub::PostDB(MSG_TYPE_DB_1, [](MongoDB&)
+			Hub::PostDB(MSG_TYPE_DB_1, [](MongoDB& db)
 			{
-				// TODO: CalcRank
+#pragma region OMOK_FEATURE
+				db.CalcRank();
+#pragma endregion OMOK_FEATURE
 			});
 
 			RankTimerJob* pNewJob = new RankTimerJob();

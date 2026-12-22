@@ -2188,8 +2188,244 @@ std::vector<std::string> MongoDB::GetPushTokensForEmails(const std::vector<std::
 	return tokens;
 }
 
+#pragma region OMOK_FEATURE
+int MongoDB::CalcRank(int count)
+{
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
 
+		auto collection_account = db["ACCOUNT"];
+		auto collection_rank = db["RANK"];
 
+		collection_rank.drop();
 
+		auto order = bsoncxx::builder::stream::document{} << "Win" << -1 << bsoncxx::builder::stream::finalize;
+		auto opts = mongocxx::options::find{};
+		opts.sort(order.view());
+		opts.limit(count);
+
+		auto cursor = collection_account.find({}, opts);
+		int irank = 1;
+
+		for (auto doc : cursor)
+		{
+			if (!doc["INDEX"] || doc["INDEX"].type() != bsoncxx::type::k_int64)
+				continue;
+
+			const int64_t Index = doc["INDEX"].get_int64().value;
+			const int win = (doc["Win"] && doc["Win"].type() == bsoncxx::type::k_int32) ? doc["Win"].get_int32().value : 0;
+			if (win <= 0)
+				continue;
+
+			bsoncxx::builder::stream::document rankDoc{};
+			rankDoc << "Rank" << irank
+				<< "INDEX" << Index
+				<< "Win" << win
+				<< "Lose" << ((doc["Lose"] && doc["Lose"].type() == bsoncxx::type::k_int32) ? doc["Lose"].get_int32().value : 0)
+				<< "Draw" << ((doc["Draw"] && doc["Draw"].type() == bsoncxx::type::k_int32) ? doc["Draw"].get_int32().value : 0)
+				<< "Level" << ((doc["Level"] && doc["Level"].type() == bsoncxx::type::k_int32) ? doc["Level"].get_int32().value : 0)
+				<< "Name" << ((doc["Name"] && doc["Name"].type() == bsoncxx::type::k_utf8) ? std::string(doc["Name"].get_utf8().value.data(), doc["Name"].get_utf8().value.size()) : std::string())
+				<< "PictureUrl" << ((doc["PictureUrl"] && doc["PictureUrl"].type() == bsoncxx::type::k_utf8) ? std::string(doc["PictureUrl"].get_utf8().value.data(), doc["PictureUrl"].get_utf8().value.size()) : std::string())
+				<< "Locale" << ((doc["Locale"] && doc["Locale"].type() == bsoncxx::type::k_utf8) ? std::string(doc["Locale"].get_utf8().value.data(), doc["Locale"].get_utf8().value.size()) : std::string());
+
+			collection_rank.insert_one(rankDoc.view());
+
+			bsoncxx::builder::stream::document query{};
+			query << "INDEX" << Index;
+
+			bsoncxx::builder::stream::document update{};
+			update << "$set" << bsoncxx::builder::stream::open_document
+				<< "Rank" << irank++
+				<< bsoncxx::builder::stream::close_document;
+
+			collection_account.update_one(query.view(), update.view());
+		}
+
+		return 0;
+	}
+	catch (...)
+	{
+		printf("exception CalcRank \n");
+		return -1;
+	}
+}
+
+std::vector<MongoDB::RankRecord> MongoDB::RequestRank(int count)
+{
+	std::vector<RankRecord> list;
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+
+		mongocxx::collection collection = db["RANK"];
+
+		auto order = bsoncxx::builder::stream::document{} << "Rank" << 1 << bsoncxx::builder::stream::finalize;
+		auto opts = mongocxx::options::find{};
+		opts.sort(order.view());
+		opts.limit(count);
+
+		mongocxx::cursor cursor = collection.find({}, opts);
+		for (bsoncxx::document::view doc : cursor)
+		{
+			RankRecord r;
+			if (doc["Rank"] && doc["Rank"].type() == bsoncxx::type::k_int32)
+				r.rank = doc["Rank"].get_int32().value;
+			if (doc["INDEX"] && doc["INDEX"].type() == bsoncxx::type::k_int64)
+				r.index = doc["INDEX"].get_int64().value;
+			if (doc["Level"] && doc["Level"].type() == bsoncxx::type::k_int32)
+				r.level = doc["Level"].get_int32().value;
+			if (doc["Win"] && doc["Win"].type() == bsoncxx::type::k_int32)
+				r.win = doc["Win"].get_int32().value;
+			if (doc["Lose"] && doc["Lose"].type() == bsoncxx::type::k_int32)
+				r.lose = doc["Lose"].get_int32().value;
+			if (doc["Draw"] && doc["Draw"].type() == bsoncxx::type::k_int32)
+				r.draw = doc["Draw"].get_int32().value;
+			if (doc["Name"] && doc["Name"].type() == bsoncxx::type::k_utf8)
+				r.name.assign(doc["Name"].get_utf8().value.data(), doc["Name"].get_utf8().value.size());
+			if (doc["PictureUrl"] && doc["PictureUrl"].type() == bsoncxx::type::k_utf8)
+				r.picUri.assign(doc["PictureUrl"].get_utf8().value.data(), doc["PictureUrl"].get_utf8().value.size());
+			if (doc["Locale"] && doc["Locale"].type() == bsoncxx::type::k_utf8)
+				r.country.assign(doc["Locale"].get_utf8().value.data(), doc["Locale"].get_utf8().value.size());
+
+			list.push_back(std::move(r));
+		}
+	}
+	catch (...)
+	{
+		printf("exception RequestRank \n");
+	}
+	return list;
+}
+
+int MongoDB::UpdaetPlayerScore(int64_t Index, int Win, int Lose, int Draw, int Level, int Score)
+{
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+
+		auto serverQuery = db["ACCOUNT"].update_one(
+			make_document(kvp("INDEX", Index)),
+			make_document(
+				kvp("$inc", make_document(
+					kvp("Win", Win),
+					kvp("Lose", Lose),
+					kvp("Draw", Draw))),
+				kvp("$set", make_document(
+					kvp("Level", Level),
+					kvp("Score", Score)))));
+
+		if (!serverQuery)
+		{
+			printf("UpdaetPlayerScore  Index %I64d query failed \n", Index);
+			return -1;
+		}
+
+		return 0;
+	}
+	catch (...)
+	{
+		printf("exception UpdaetPlayerScore \n");
+		return -1;
+	}
+}
+
+bool MongoDB::GetOmokStats(int64_t Index, int& Rank, int& Score, int& Win, int& Lose, int& Draw, int& Level, std::string& Name)
+{
+	Rank = 0;
+	Score = 0;
+	Win = 0;
+	Lose = 0;
+	Draw = 0;
+	Level = 0;
+	Name.clear();
+
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+
+		auto maybe_result = db["ACCOUNT"].find_one(document{} << "INDEX" << Index << finalize);
+		if (!maybe_result)
+			return false;
+
+		const auto doc = maybe_result->view();
+		if (doc["Rank"] && doc["Rank"].type() == bsoncxx::type::k_int32)
+			Rank = doc["Rank"].get_int32().value;
+		if (doc["Score"] && doc["Score"].type() == bsoncxx::type::k_int32)
+			Score = doc["Score"].get_int32().value;
+		if (doc["Win"] && doc["Win"].type() == bsoncxx::type::k_int32)
+			Win = doc["Win"].get_int32().value;
+		if (doc["Lose"] && doc["Lose"].type() == bsoncxx::type::k_int32)
+			Lose = doc["Lose"].get_int32().value;
+		if (doc["Draw"] && doc["Draw"].type() == bsoncxx::type::k_int32)
+			Draw = doc["Draw"].get_int32().value;
+		if (doc["Level"] && doc["Level"].type() == bsoncxx::type::k_int32)
+			Level = doc["Level"].get_int32().value;
+		if (doc["Name"] && doc["Name"].type() == bsoncxx::type::k_utf8)
+			Name.assign(doc["Name"].get_utf8().value.data(), doc["Name"].get_utf8().value.size());
+
+		return true;
+	}
+	catch (...)
+	{
+		printf("exception GetOmokStats \n");
+		return false;
+	}
+}
+
+void MongoDB::UpdateAccountProfile(int64_t Index, const std::string& pictureUrl, const std::string& locale, const std::string& defaultName)
+{
+	try
+	{
+		auto _client = GetPool().acquire();
+		mongocxx::client& client = *_client;
+		auto db = client[default_db_name];
+
+		auto collection = db["ACCOUNT"];
+		auto maybe_result = collection.find_one(document{} << "INDEX" << Index << finalize);
+		if (!maybe_result)
+			return;
+
+		const auto doc = maybe_result->view();
+		bsoncxx::builder::stream::document setDoc{};
+		bool hasFields = false;
+
+		if (!pictureUrl.empty())
+		{
+			setDoc << "PictureUrl" << pictureUrl;
+			hasFields = true;
+		}
+		if (!locale.empty())
+		{
+			setDoc << "Locale" << locale;
+			hasFields = true;
+		}
+		if (!defaultName.empty() && (!doc["Name"] || doc["Name"].type() != bsoncxx::type::k_utf8 || doc["Name"].get_utf8().value.empty()))
+		{
+			setDoc << "Name" << defaultName;
+			hasFields = true;
+		}
+
+		if (hasFields)
+		{
+			bsoncxx::builder::stream::document update{};
+			update << "$set" << setDoc.view();
+			collection.update_one(make_document(kvp("INDEX", Index)), update.view());
+		}
+	}
+	catch (...)
+	{
+		printf("exception UpdateAccountProfile \n");
+	}
+}
+#pragma endregion OMOK_FEATURE
 
 #pragma comment(lib, "Dbghelp.lib")

@@ -179,6 +179,17 @@ template<template<class T> class CreationPolicy> void RoomContainer<CreationPoli
 	{
 		if (RoomPtr->FindPlayer(pPlayer) == TRUE)
 		{
+#pragma region OMOK_FEATURE
+			if (RoomPtr->IsOmokGameRoom() && RoomPtr->GetState() != State::End && RoomPtr->GetCurrPlayer() > 1)
+			{
+				RoomPtr->SetState(State::End);
+				auto OppPlayer = RoomPtr->GetOtherPlayer(pPlayer->GetId());
+				if (OppPlayer != NULL)
+				{
+					RoomPtr->RecoardResult(OppPlayer, pPlayer);
+				}
+			}
+#pragma endregion OMOK_FEATURE
 
 			res.set_var_index(pPlayer->GetId());
 			res.set_var_code(Success);
@@ -189,9 +200,140 @@ template<template<class T> class CreationPolicy> void RoomContainer<CreationPoli
 
 			RoomPtr->RemovePlayer(pPlayer);
 
-			if (RoomPtr->GetCurrPlayer() == 0 && isdelete == true)
+			if (RoomPtr->GetCurrPlayer() == 0 && (isdelete == true
+#pragma region OMOK_FEATURE
+				|| RoomPtr->IsOmokGameRoom()
+#pragma endregion OMOK_FEATURE
+				))
 				Del(RoomPtr, pPlayer);
 		}
 
+#pragma region OMOK_FEATURE
+		pPlayer->m_Char[0].SetAllComplete(FALSE);
+		pPlayer->m_Char[0].SetReady(FALSE);
+#pragma endregion OMOK_FEATURE
 	}
 }
+
+#pragma region OMOK_FEATURE
+template<template<class T> class CreationPolicy> void RoomContainer<CreationPolicy>::AddMatchMap(PLAYER_PTR player)
+{
+	if (player == NULL)
+		return;
+
+	WriteLockGuard lock(m_MatchMapLock);
+	m_MatchMap[player->GetId()] = player;
+}
+
+template<template<class T> class CreationPolicy> bool RoomContainer<CreationPolicy>::IsExistMatchMap(PLAYER_PTR player)
+{
+	if (player == NULL)
+		return false;
+
+	ReadLockGuard lock(m_MatchMapLock);
+	auto iter = m_MatchMap.find(player->GetId());
+	return (iter != m_MatchMap.end() && iter->second != NULL);
+}
+
+template<template<class T> class CreationPolicy> void RoomContainer<CreationPolicy>::DelMatchMap(PLAYER_PTR player)
+{
+	if (player == NULL)
+		return;
+
+	WriteLockGuard lock(m_MatchMapLock);
+	m_MatchMap.erase(player->GetId());
+}
+
+template<template<class T> class CreationPolicy> PLAYER_PTR RoomContainer<CreationPolicy>::PopMatchOpponent(PLAYER_PTR requester)
+{
+	if (requester == NULL)
+		return PLAYER_PTR();
+
+	WriteLockGuard lock(m_MatchMapLock);
+	for (auto iter = m_MatchMap.begin(); iter != m_MatchMap.end(); )
+	{
+		if (iter->second == NULL || iter->second->GetPair() == ULONG_MAX)
+		{
+			iter = m_MatchMap.erase(iter);
+			continue;
+		}
+		if (iter->first == requester->GetId())
+		{
+			++iter;
+			continue;
+		}
+		PLAYER_PTR opponent = iter->second;
+		m_MatchMap.erase(iter);
+		return opponent;
+	}
+	return PLAYER_PTR();
+}
+
+template<template<class T> class CreationPolicy> BOOL RoomContainer<CreationPolicy>::CreateMatchRoom(PLAYER_PTR target1, PLAYER_PTR target2)
+{
+	if (target1 == NULL || target2 == NULL)
+		return FALSE;
+
+	GSCLIENT_PTR pSession1 = SERVER.GetClient(target1->GetFront());
+	if (!pSession1 || !pSession1->GetConnected())
+		return FALSE;
+
+	GSCLIENT_PTR pSession2 = SERVER.GetClient(target2->GetFront());
+	if (!pSession2 || !pSession2->GetConnected())
+		return FALSE;
+
+	ROOM_PTR RoomPtr = Create();
+	RoomPtr->SetOmokGameRoom(true);
+	RoomPtr->m_Stock.Name = target1->GetName() + " " + RoomPtr->LevelConverter(target1->m_Char[0].GetLevel())
+		+ "  VS  " + target2->GetName() + " " + RoomPtr->LevelConverter(target2->m_Char[0].GetLevel());
+	RoomPtr->m_Stock.MAX_PLAYER = 2;
+
+	Add(RoomPtr, target1);
+	RoomPtr->InsertPlayer(target1);
+	RoomPtr->SetState(State::Prepare);
+
+	CREATE_ROOM_RES room_res;
+	room_res.set_var_room_id(RoomPtr->GetId());
+	room_res.set_var_name(RoomPtr->m_Stock.Name);
+	SEND_PROTO_BUFFER(room_res, pSession1, target1->GetFrontSid())
+
+	RoomPtr->InsertPlayer(target2);
+
+	ENTER_ROOM_RES enter_res;
+	enter_res.set_var_room_id(RoomPtr->GetId());
+	enter_res.set_var_name(RoomPtr->m_Stock.Name.c_str());
+	SEND_PROTO_BUFFER(enter_res, pSession2, target2->GetFrontSid())
+
+	RoomPtr->SetState(State::Game);
+
+	DelMatchMap(target1);
+	DelMatchMap(target2);
+
+	// 1p에게는 2p유저 정보 전송
+	{
+		NEW_USER_IN_ROOM_NTY nty;
+		nty.set_var_type(1);
+		RoomUserInfo* userinfo = nty.mutable_var_room_user();
+		userinfo->set_var_index(target2->GetId());
+		userinfo->set_var_name(target2->GetName());
+		userinfo->set_picture_uri(target2->m_Account.GetPicture_url());
+		userinfo->set_var_room_number(RoomPtr->GetId());
+		SEND_PROTO_BUFFER(nty, pSession1, target1->GetFrontSid())
+	}
+
+	// 2p에게는 1p유저 정보 전송
+	{
+		NEW_USER_IN_ROOM_NTY nty;
+		nty.set_var_type(1);
+		RoomUserInfo* userinfo = nty.mutable_var_room_user();
+		userinfo->set_var_index(target1->GetId());
+		userinfo->set_var_name(target1->GetName());
+		userinfo->set_picture_uri(target1->m_Account.GetPicture_url());
+		userinfo->set_var_room_number(RoomPtr->GetId());
+		SEND_PROTO_BUFFER(nty, pSession2, target2->GetFrontSid())
+	}
+
+	return TRUE;
+}
+#pragma endregion OMOK_FEATURE
+

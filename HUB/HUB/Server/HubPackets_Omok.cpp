@@ -1,0 +1,196 @@
+#include "StdAfx.h"
+#include "PacketRegistry.h"
+
+// =====================================================================
+// 오목 게임 패킷: MATCH / CANCEL_MATCH / RANK / CHECK_NICKNAME / OMOK_MOVE
+// =====================================================================
+
+using namespace google;
+
+#pragma region OMOK_FEATURE
+// 1:1 매칭 요청
+HUB_PACKET(MATCH_REQ)
+{
+	// 이미 방(오목 방)에 입장해 있거나 매칭 큐에 있으면 무시
+	for (DWORD roomId : pPlayer->GetRoom())
+	{
+		ROOM_PTR existing = ROOMMGR.Search(roomId);
+		if (existing != NULL && existing->IsOmokGameRoom())
+			return;
+	}
+
+	if (ROOMMGR.IsExistMatchMap(pPlayer))
+		return;
+
+	MATCH_RES res;
+	res.set_var_code(Success);
+	REPLY(res);
+
+	PLAYER_PTR opponent = ROOMMGR.PopMatchOpponent(pPlayer);
+	if (opponent != NULL)
+	{
+		if (!ROOMMGR.CreateMatchRoom(opponent, pPlayer))
+		{
+			// 상대가 막 끊긴 경우 요청자를 대기 큐에 등록
+			ROOMMGR.AddMatchMap(pPlayer);
+		}
+		return;
+	}
+
+	// 대기 큐에 상대가 없으면 등록
+	ROOMMGR.AddMatchMap(pPlayer);
+}
+
+// 매칭 취소
+HUB_PACKET(CANCEL_MATCH_REQ)
+{
+	ROOMMGR.DelMatchMap(pPlayer);
+
+	CANCEL_MATCH_RES res;
+	REPLY(res);
+}
+
+// 랭킹 조회
+HUB_PACKET(RANK_REQ)
+{
+	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid](MongoDB& db)
+	{
+		RANK_RES res;
+		if (Client == NULL || !Client->GetConnected())
+			return;
+
+		auto list = db.RequestRank(100);
+		for (const auto& r : list)
+		{
+			if (r.win == 0)
+				continue;
+
+			auto* rank = res.add_var_rank_list();
+			rank->set_var_rank(r.rank);
+			rank->set_var_level(r.level);
+			rank->set_var_win(r.win);
+			rank->set_var_lose(r.lose);
+			rank->set_var_draw(r.draw);
+			rank->set_var_index(r.index);
+			rank->set_var_name(r.name);
+			rank->set_var_pic_uri(r.picUri);
+			rank->set_var_contry(r.country);
+		}
+
+		res.set_var_code(Success);
+		REPLY(res);
+	});
+}
+
+// 닉네임 중복 확인 및 변경
+HUB_PACKET(CHECK_NICKNAME_REQ)
+{
+	if (req.var_name().empty() || req.var_name().size() >= 20)
+		return;
+
+	std::string nick = req.var_name();
+	const INT64 dbIndex = static_cast<INT64>(pPlayer->GetDBIndex());
+	if (dbIndex <= 0)
+	{
+		CHECK_NICKNAME_RES res;
+		res.set_var_code(DataBaseError);
+		res.set_var_name(nick);
+		REPLY(res);
+		return;
+	}
+
+	Hub::PostDB(Client->GetMyDBTP(), [Client, frontSid, pPlayer, dbIndex, nick = std::move(nick)](MongoDB& db)
+	{
+		bool ok = db.IsExistNickName(nick, dbIndex);
+		if (ok && pPlayer != NULL)
+		{
+			pPlayer->SetName(nick);
+			std::string nickCopy = nick;
+			pPlayer->m_Char[0].SetName(nickCopy);
+		}
+
+		CHECK_NICKNAME_RES res;
+		res.set_var_code(ok ? ErrorCode::Success : ErrorCode::DataBaseError);
+		res.set_var_name(nick);
+		REPLY(res);
+	});
+}
+
+// 오목 착수
+HUB_PACKET(OMOK_MOVE_REQ)
+{
+	int roomNumber = req.var_room_number();
+	if (roomNumber <= 0)
+	{
+		for (DWORD rid : pPlayer->GetRoom())
+		{
+			ROOM_PTR candidate = ROOMMGR.Search(rid);
+			if (candidate != NULL && candidate->IsOmokGameRoom())
+			{
+				roomNumber = static_cast<int>(rid);
+				break;
+			}
+		}
+	}
+
+	ROOM_PTR pPtr = ROOMMGR.Search(roomNumber);
+	if (pPtr == NULL || !pPtr->FindPlayer(pPlayer) || pPtr->GetState() == State::End)
+		return;
+
+	byte x = 0, y = 0, color = 0;
+	int packedFlag = 0;
+	if (req.has_var_message_int() && !req.has_var_x() && !req.has_var_y())
+	{
+		packedFlag = req.var_message_int();
+		pPtr->Get_X_Y_COLOR(x, y, color, packedFlag);
+	}
+	else
+	{
+		x = static_cast<byte>(req.var_x());
+		y = static_cast<byte>(req.var_y());
+		color = static_cast<byte>(req.var_color());
+		pPtr->SET_X_Y_COLOR(x, y, color, packedFlag);
+	}
+
+	OMOK_MOVE_RES res;
+	res.set_var_room_number(pPtr->GetId());
+	res.set_var_x(x);
+	res.set_var_y(y);
+	res.set_var_color(color);
+	res.set_var_message_int(packedFlag);
+	res.set_var_player_id(pPlayer->GetId());
+
+	eTeam team_color = (color == 0) ? eTeam::WHITE : eTeam::BLACK;
+
+	// 해당 위치가 보드 범위 밖이거나 이미 돌이 있는 경우
+	eTeam checkState = eTeam::None;
+	bool valid = pPtr->GetBoard(x, y, checkState);
+	if (!valid || checkState != eTeam::None)
+	{
+		res.set_var_code(SystemError);
+		REPLY(res);
+		return;
+	}
+
+	if (pPtr->GetTurnPlayerId() != pPlayer->GetId())
+		return;
+
+	pPtr->IncTurnPlayerId();
+	pPtr->UpdateBoard(x, y, team_color);
+
+	res.set_var_code(Success);
+	pPtr->SendToAll(res);
+
+	if (pPtr->CheckGameResult(x, y, team_color))
+	{
+		pPtr->ClearBoard();
+		pPtr->SetState(State::End);
+
+		auto OppPlayer = pPtr->GetOtherPlayer(pPlayer->GetId());
+		if (OppPlayer != NULL)
+		{
+			pPtr->RecoardResult(pPlayer, OppPlayer);
+		}
+	}
+}
+#pragma endregion OMOK_FEATURE

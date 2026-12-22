@@ -81,3 +81,17 @@ message AV_SAMPLE
 	optional int32 var_flags = 3;	// 1 = key frame, 2 = codec config (SPS/PPS, AudioSpecificConfig)
 	optional bytes var_data  = 4;
 }
+
+message Rank
+{
+	optional int32 var_rank = 1;
+	optional string var_name = 2;
+	optional int32 var_level = 3;
+	optional string var_pic_uri = 4;
+	optional int64 var_index = 5;
+	optional int32 var_win = 6;
+	optional int32 var_lose = 7;
+	optional int32 var_draw = 8;
+	optional string var_contry = 9;
+}
+

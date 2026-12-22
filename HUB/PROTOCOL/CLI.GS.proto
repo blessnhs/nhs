@@ -311,3 +311,35 @@ message VIEWING_QUOTA_REQ
     optional int32        var_seconds          = 3;
     optional bool         var_reward           = 4;
 }
+
+message MATCH_REQ
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_MATCH_REQ];
+}
+
+message CANCEL_MATCH_REQ
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_CANCEL_MATCH_REQ];
+}
+
+message RANK_REQ
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_RANK_REQ];
+}
+
+message CHECK_NICKNAME_REQ
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_CHECK_NICKNAME_REQ];
+    required string     var_name            = 2;
+}
+
+message OMOK_MOVE_REQ
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_OMOK_MOVE_REQ];
+    optional int32      var_room_number     = 2;
+    optional int32      var_x               = 3;
+    optional int32      var_y               = 4;
+    optional int32      var_color           = 5;
+    optional int32      var_message_int     = 6;
+}
+

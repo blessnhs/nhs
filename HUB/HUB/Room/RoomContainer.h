@@ -173,11 +173,24 @@ public:
 	 */
 	void Print();
 
+#pragma region OMOK_FEATURE
+	void AddMatchMap(PLAYER_PTR player);
+	bool IsExistMatchMap(PLAYER_PTR player);
+	void DelMatchMap(PLAYER_PTR player);
+	PLAYER_PTR PopMatchOpponent(PLAYER_PTR requester);
+	BOOL CreateMatchRoom(PLAYER_PTR target1, PLAYER_PTR target2);
+#pragma endregion OMOK_FEATURE
+
 
 protected:
 
 	SRWLock														m_RoomMapLock;
 	std::unordered_map<DWORD, ROOM_PTR>							m_RoomMap;
+
+#pragma region OMOK_FEATURE
+	SRWLock														m_MatchMapLock;
+	std::unordered_map<INT64, PLAYER_PTR>						m_MatchMap;
+#pragma endregion OMOK_FEATURE
 };
 
 //채널 도입으로 전역 룸 객체는 주석

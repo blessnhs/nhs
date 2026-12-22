@@ -34,6 +34,12 @@ message LOGIN_RES
    optional int32    var_max_cameras       = 11;
    optional int32    var_max_stream_minutes = 12;
    optional int64    var_player_id         = 13;
+   optional int32    var_win               = 14;
+   optional int32    var_lose              = 15;
+   optional int32    var_draw              = 16;
+   optional int32    var_score             = 17;
+   optional int32    var_rank              = 18;
+   optional int32    var_level             = 19;
 
 }
 
@@ -373,3 +379,56 @@ message VIEWING_QUOTA_RES
     optional bool         var_reward_granted   = 6;
     optional bool         var_is_premium       = 7;
 }
+
+message MATCH_RES
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_MATCH_RES];
+    optional ErrorCode  var_code            = 2;
+}
+
+message CANCEL_MATCH_RES
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_CANCEL_MATCH_RES];
+}
+
+message GAME_RESULT_NTY
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_GAME_RESULT_NTY];
+    optional int64      var_index           = 2;
+    optional string     var_name            = 3;
+    optional ErrorCode  var_code            = 4;
+    optional eTeam      var_color           = 5;
+    optional int64      var_index_1         = 6;
+    optional int32      var_level_1         = 7;
+    optional int32      var_level_point_1   = 8;
+    optional int64      var_index_2         = 9;
+    optional int32      var_level_2         = 10;
+    optional int32      var_level_point_2   = 11;
+}
+
+message RANK_RES
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_RANK_RES];
+    repeated Rank       var_rank_list       = 2;
+    optional ErrorCode  var_code            = 3;
+}
+
+message CHECK_NICKNAME_RES
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_CHECK_NICKNAME_RES];
+    optional ErrorCode  var_code            = 2;
+    required string     var_name            = 3;
+}
+
+message OMOK_MOVE_RES
+{
+    optional PROTOCOL   id                  = 1 [default = ID_PKT_OMOK_MOVE_RES];
+    optional ErrorCode  var_code            = 2;
+    optional int32      var_room_number     = 3;
+    optional int32      var_x               = 4;
+    optional int32      var_y               = 5;
+    optional int32      var_color           = 6;
+    optional int32      var_message_int     = 7;
+    optional int64      var_player_id       = 8;
+}
+

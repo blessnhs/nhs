@@ -191,11 +191,26 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 				return;
 			}
 
+#pragma region OMOK_FEATURE
+			db.UpdateAccountProfile(index, auth.picture, auth.locale, auth.name);
+
+			int rank = 0, omokScore = score, win = 0, lose = 0, draw = 0, omokLevel = level;
+			std::string dbName;
+			db.GetOmokStats(index, rank, omokScore, win, lose, draw, omokLevel, dbName);
+			if (dbName.empty())
+				dbName = auth.name;
+#pragma endregion OMOK_FEATURE
+
 			std::list<std::string> purchaselist = db.GetPurchaseList(index);
 
 			PlayerPtr pNewPlayer = PLAYERMGR.Create();
 			pNewPlayer->Initialize();
-			pNewPlayer->SetName(auth.name);
+			pNewPlayer->SetName(dbName);
+#pragma region OMOK_FEATURE
+			pNewPlayer->m_Char[0].SetName(dbName);
+			pNewPlayer->m_Char[0].GetScore().SetScore(rank, omokScore, win, lose, draw);
+			pNewPlayer->m_Char[0].SetLevel(omokLevel);
+#pragma endregion OMOK_FEATURE
 			pNewPlayer->m_Account.SetPicture_url(auth.picture);
 			pNewPlayer->SetMachineName(machineModel);
 			pNewPlayer->SetMachineId(machineId);
@@ -238,7 +253,10 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			res.set_var_code(Success);
 			res.set_var_index(index);
 			res.set_var_player_id(pNewPlayer->GetId());
-			res.set_var_name(auth.name);
+			res.set_var_name(dbName);
+#pragma region OMOK_FEATURE
+			res.set_var_locale(auth.locale);
+#pragma endregion OMOK_FEATURE
 			res.set_var_email(auth.email);
 			res.set_var_machineid(machineId);
 			res.set_var_machinename(machineModel);
@@ -246,6 +264,14 @@ HUB_PACKET_NOLOGIN(LOGIN_REQ)
 			res.set_var_is_premium(pNewPlayer->IsPremium());
 			res.set_var_max_cameras(pNewPlayer->GetMaxCameras());
 			res.set_var_max_stream_minutes(pNewPlayer->GetMaxStreamMinutes());
+#pragma region OMOK_FEATURE
+			res.set_var_win(win);
+			res.set_var_lose(lose);
+			res.set_var_draw(draw);
+			res.set_var_score(omokScore);
+			res.set_var_rank(rank);
+			res.set_var_level(omokLevel);
+#pragma endregion OMOK_FEATURE
 			REPLY(res);
 
 			pNewPlayer->SetChannel(channel);

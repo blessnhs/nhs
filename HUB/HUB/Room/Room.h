@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <unordered_map>
 #include <unordered_set>
@@ -6,6 +6,9 @@
 #include "SRWLock.h"
 #pragma warning(push)
 #pragma warning(disable: 4251 4244 4267)
+#pragma region OMOK_FEATURE
+#include "Enum.pb.h"
+#pragma endregion OMOK_FEATURE
 #include "Structure.pb.h"
 #pragma warning(pop)
 
@@ -204,6 +207,30 @@ public:
 	 */
 	void AddRoomMessage(RoomMessage msg);
 
+#pragma region OMOK_FEATURE
+	void ClearBoard();
+	void UpdateBoard(int x, int y, eTeam team);
+	bool GetBoard(int x, int y, eTeam& _team);
+	bool CheckGameResult(int _x, int _y, eTeam _stone);
+
+	void SetState(State state);
+	State GetState();
+
+	void SetOmokGameRoom(bool isOmok) { m_IsOmokGameRoom = isOmok; }
+	bool IsOmokGameRoom() const { return m_IsOmokGameRoom; }
+
+	PLAYER_PTR GetOtherPlayer(DWORD INDEX);
+	eTeam GetTeamPlayer(DWORD INDEX);
+	void RecoardResult(PLAYER_PTR Winner, PLAYER_PTR Loser);
+
+	void SET_X_Y_COLOR(byte X, byte Y, byte COLOR, int& FLAG);
+	bool Get_X_Y_COLOR(byte& X, byte& Y, byte& Color, int FLAG);
+
+	DWORD GetTurnPlayerId();
+	void IncTurnPlayerId();
+	std::string LevelConverter(int level);
+#pragma endregion OMOK_FEATURE
+
 private:
 
 
@@ -211,6 +238,14 @@ private:
 
 	// [LOCKFIX] 이전에는 선언만 하고 쓰지 않았음. 이제 m_MessageList(std::list) 보호에 사용한다.
 	CRITICAL_SECTION												m_PublicLock;
+
+#pragma region OMOK_FEATURE
+	std::vector<DWORD>												m_OmokSeats;
+	bool															m_IsOmokGameRoom = false;
+	State															m_State = State::Prepare;
+	eTeam															m_Board[COLS][ROWS];
+	int																m_TurnIndex = 0;
+#pragma endregion OMOK_FEATURE
 
 };
 
@@ -220,3 +255,4 @@ typedef boost::shared_ptr<Room> RoomPtr;
 
 #define ROOM		Room 
 #define ROOM_PTR	RoomPtr 
+

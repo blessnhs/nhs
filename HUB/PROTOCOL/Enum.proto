@@ -127,6 +127,17 @@ enum PROTOCOL
 
 	ID_PKT_VIEWING_QUOTA_REQ = 89;
 	ID_PKT_VIEWING_QUOTA_RES = 90;
+
+	ID_PKT_MATCH_REQ = 91;
+	ID_PKT_MATCH_RES = 92;
+	ID_PKT_CANCEL_MATCH_REQ = 93;
+	ID_PKT_CANCEL_MATCH_RES = 94;
+	ID_PKT_RANK_REQ = 95;
+	ID_PKT_RANK_RES = 96;
+	ID_PKT_CHECK_NICKNAME_REQ = 97;
+	ID_PKT_CHECK_NICKNAME_RES = 98;
+	ID_PKT_OMOK_MOVE_REQ = 99;
+	ID_PKT_OMOK_MOVE_RES = 100;
 };
 
 enum ErrorCode
@@ -157,4 +168,21 @@ enum AlertEventType
 	AlertMotion = 0;
 	AlertSound = 1;
 	AlertBatteryLow = 2;
+};
+
+enum eTeam
+{
+	None	= 0;
+	WHITE	= 1;
+	BLACK	= 2;
+	AIM	= 3;
+	AWHITE	= 4;
+	ABLACK	= 5;
+};
+
+enum State
+{
+	Prepare = 0;
+	Game = 1;
+	End = 2;
 };

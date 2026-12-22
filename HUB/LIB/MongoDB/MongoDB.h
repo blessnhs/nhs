@@ -422,4 +422,44 @@ public:
 	 * @note 현재 구현에서는 count 제한을 적용하지 않고 ROOMS 컬렉션의 모든 문서를 조회합니다.
 	 */
 	std::list<tuple<int, string, string>> LoadRooms(int count = 100);
+
+#pragma region OMOK_FEATURE
+	struct RankRecord
+	{
+		int rank = 0;
+		int level = 0;
+		int win = 0;
+		int lose = 0;
+		int draw = 0;
+		int64_t index = 0;
+		std::string name;
+		std::string picUri;
+		std::string country;
+	};
+
+	/**
+	 * @brief ACCOUNT 컬렉션을 승수(Win) 내림차순으로 정렬해 RANK 컬렉션을 갱신하고 각 계정의 Rank를 업데이트합니다.
+	 */
+	int CalcRank(int count = 100);
+
+	/**
+	 * @brief RANK 컬렉션에서 순위 목록을 조회합니다.
+	 */
+	std::vector<RankRecord> RequestRank(int count = 100);
+
+	/**
+	 * @brief ACCOUNT 컬렉션에서 지정한 사용자의 승/패/무, 레벨, 점수를 갱신합니다.
+	 */
+	int UpdaetPlayerScore(int64_t Index, int Win, int Lose, int Draw, int Level, int Score);
+
+	/**
+	 * @brief ACCOUNT 컬렉션에서 지정한 사용자의 오목 전적(Rank, Score, Win, Lose, Draw, Level, Name)을 조회합니다.
+	 */
+	bool GetOmokStats(int64_t Index, int& Rank, int& Score, int& Win, int& Lose, int& Draw, int& Level, std::string& Name);
+
+	/**
+	 * @brief ACCOUNT 컬렉션에 사용자의 프로필 정보(PictureUrl, Locale, Name)를 갱신합니다.
+	 */
+	void UpdateAccountProfile(int64_t Index, const std::string& pictureUrl, const std::string& locale, const std::string& defaultName);
+#pragma endregion OMOK_FEATURE
 };
