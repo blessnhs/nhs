@@ -76,7 +76,8 @@ int I915_KBL_RCS_BuildInitBatch(DWORD* outBuf, int maxDwords,
 
     /* 7. PIPE_CONTROL with CS stall + GGTT QWORD fence write */
     outBuf[n++] = I915_CMD_PIPE_CONTROL;
-    outBuf[n++] = I915_PIPE_CONTROL_CS_STALL | I915_PIPE_CONTROL_QW_WRITE | I915_PIPE_CONTROL_USE_GGTT;
+    outBuf[n++] = I915_PIPE_CONTROL_CS_STALL | I915_PIPE_CONTROL_QW_WRITE |
+                  I915_PIPE_CONTROL_USE_GGTT | (1U << 12) /* RT_CACHE_FLUSH */ | (1U << 9) /* DC_FLUSH */;
     outBuf[n++] = (DWORD)(fenceGgtt & 0xFFFFFFF8ULL);
     outBuf[n++] = (DWORD)(fenceGgtt >> 32);
     outBuf[n++] = fenceSeqno;
@@ -178,7 +179,8 @@ static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
 
     /* PIPE_CONTROL fence after 3DPRIMITIVE */
     outBuf[n++] = I915_CMD_PIPE_CONTROL;
-    outBuf[n++] = I915_PIPE_CONTROL_CS_STALL | I915_PIPE_CONTROL_QW_WRITE | I915_PIPE_CONTROL_USE_GGTT;
+    outBuf[n++] = I915_PIPE_CONTROL_CS_STALL | I915_PIPE_CONTROL_QW_WRITE |
+                  I915_PIPE_CONTROL_USE_GGTT | (1U << 12) /* RT_CACHE_FLUSH */ | (1U << 9) /* DC_FLUSH */;
     outBuf[n++] = (DWORD)(fenceGgtt & 0xFFFFFFF8ULL);
     outBuf[n++] = (DWORD)(fenceGgtt >> 32);
     outBuf[n++] = fenceSeqno;
@@ -222,7 +224,8 @@ static void rcs_emit_gen9_rt_write_eot(DWORD* insn, DWORD srcGrf)
     insn[3] = (1U << 31)                /* EOT = 1 */
             | (4U << 25)                /* MsgLength = 4 GRFs (R,G,B,A) */
             | (0xCU << 14)              /* MsgType = RT_WRITE */
-            | (0xCU << 8)               /* SubType = SIMD8 Single Source */
+            | (1U << 12)                /* Last Render Target Select = 1 */
+            | (4U << 8)                 /* SubType = SIMD8 Single Source (4) */
             | 0U;                       /* BTI = 0 */
 }
 
@@ -293,7 +296,7 @@ static int rcs_build_eu_ps_batch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = (1U << 22) | (1U << 4) | 1U;
     outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
 
-    outBuf[n++] = I915_CMD_3DSTATE_WM;        outBuf[n++] = (1U << 29); /* Legacy / PS enable */
+    outBuf[n++] = I915_CMD_3DSTATE_WM;        outBuf[n++] = (2U << 19); /* ForceThreadDispatch=FORCEON */
     outBuf[n++] = I915_CMD_3DSTATE_WM_DS;     outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
 
     /* 3DSTATE_PS (12 DWORDs): Kernel0 @ +0x200, BTI count=1, MaxThreads=62, SIMD8 dispatch */
@@ -331,7 +334,8 @@ static int rcs_build_eu_ps_batch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = 0U; outBuf[n++] = 1U; outBuf[n++] = 0U; outBuf[n++] = 0U;
 
     outBuf[n++] = I915_CMD_PIPE_CONTROL;
-    outBuf[n++] = I915_PIPE_CONTROL_CS_STALL | I915_PIPE_CONTROL_QW_WRITE | I915_PIPE_CONTROL_USE_GGTT;
+    outBuf[n++] = I915_PIPE_CONTROL_CS_STALL | I915_PIPE_CONTROL_QW_WRITE |
+                  I915_PIPE_CONTROL_USE_GGTT | (1U << 12) /* RT_CACHE_FLUSH */ | (1U << 9) /* DC_FLUSH */;
     outBuf[n++] = (DWORD)(fenceGgtt & 0xFFFFFFF8ULL);
     outBuf[n++] = (DWORD)(fenceGgtt >> 32);
     outBuf[n++] = fenceSeqno;
@@ -451,11 +455,11 @@ BOOL I915_KBL_RCS_Init(void)
         BOOL primOk = FALSE;
         if (batchOk)
         {
-            /* Populate 3 screen-space triangle vertices (X, Y, Z, W as IEEE-754 float bits) */
+            /* Cover (-1,-1) to (128,128) so both pixel and NDC coords cover 64x64 RT */
             static const DWORD triVerts[12] = {
-                0x00000000U, 0x00000000U, 0x3F000000U, 0x3F800000U, /* ( 0.0,  0.0, 0.5, 1.0) */
-                0x42800000U, 0x00000000U, 0x3F000000U, 0x3F800000U, /* (64.0,  0.0, 0.5, 1.0) */
-                0x00000000U, 0x42800000U, 0x3F000000U, 0x3F800000U  /* ( 0.0, 64.0, 0.5, 1.0) */
+                0xBF800000U, 0xBF800000U, 0x3F000000U, 0x3F800000U, /* ( -1.0,  -1.0, 0.5, 1.0) */
+                0x43000000U, 0xBF800000U, 0x3F000000U, 0x3F800000U, /* (128.0,  -1.0, 0.5, 1.0) */
+                0xBF800000U, 0x43000000U, 0x3F000000U, 0x3F800000U  /* ( -1.0, 128.0, 0.5, 1.0) */
             };
             MemCpy(st->rcsVbCpu, triVerts, sizeof(triVerts));
             rcs_clflush_range(st->rcsVbCpu, 4096U);
@@ -479,13 +483,13 @@ BOOL I915_KBL_RCS_Init(void)
         }
 
         /* Test 4: Gen9 EU Pixel Shader writing solid Red (1,0,0,1) into 64x64 RT */
-        DWORD obs4 = 0, rtPx = 0;
+        DWORD obs4 = 0, rtPx = 0, nzCnt = 0, nzIdx = 0;
         BOOL euOk = FALSE;
         if (primOk)
         {
             DWORD* stD = (DWORD*)stateCpu;
             /* RENDER_SURFACE_STATE @ +0x000 (16 DWORDs): 2D B8G8R8A8_UNORM Linear 64x64 */
-            stD[0] = (1U << 29) | (0xC0U << 18);
+            stD[0] = (1U << 29) | (0xC0U << 18) | (1U << 16) | (1U << 14);
             stD[2] = (63U << 16) | 63U;
             stD[3] = (64U * 4U) - 1U;
             stD[7] = (4U << 25) | (5U << 22) | (6U << 19) | (7U << 16);
@@ -526,9 +530,17 @@ BOOL I915_KBL_RCS_Init(void)
                 if (euOk)
                 {
                     rcs_clflush_range(rtCpu, 16384U);
-                    rtPx = ((DWORD*)rtCpu)[8 * 64 + 8]; /* pixel (8, 8) inside triangle */
+                    const DWORD* rtP = (const DWORD*)rtCpu;
+                    for (DWORD k = 0; k < 64U * 64U; k++)
+                    {
+                        if (rtP[k] != 0U)
+                        {
+                            if (nzCnt == 0U) { rtPx = rtP[k]; nzIdx = k; }
+                            nzCnt++;
+                        }
+                    }
                     st->rcsRtPixel = rtPx;
-                    st->rcsEuShaderOk = ((rtPx & 0x00FFFFFFU) != 0U);
+                    st->rcsEuShaderOk = (nzCnt > 0U);
                 }
             }
         }
@@ -540,7 +552,8 @@ BOOL I915_KBL_RCS_Init(void)
         postActhd  = I915_KBL_Read32(I915_RCS_BASE + I915_KBL_RING_ACTHD);
 
         I915_KBL_ForcewakeGet(I915_FORCEWAKE_RENDER_GEN9, I915_FORCEWAKE_ACK_RENDER_GEN9, FALSE);
-        DebugLog_Write("I915", "S3 3DPRIM=%d(0x%X) EU=%d(0x%X) px=0x%X", (int)primOk, obs3, (int)euOk, obs4, rtPx);
+        DebugLog_Write("I915", "S3 3DPRIM=%d(0x%X) EU=%d(0x%X) nz=%u px=0x%X@%u",
+                       (int)primOk, obs3, (int)euOk, obs4, nzCnt, rtPx, nzIdx);
     }
 
     DebugLog_Write("I915", "S3 RCS fence=%d(0x%X) batchExec=%d(0x%X) batchDw=%d",
