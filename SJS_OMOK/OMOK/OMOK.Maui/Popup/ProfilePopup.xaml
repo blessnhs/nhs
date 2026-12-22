@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:nav="clr-namespace:OMOK.Navigation"
+               x:Class="OMOK.Popup.ProfilePopup">
+    <Grid VerticalOptions="Center" HorizontalOptions="Center" Padding="24">
+        <Border BackgroundColor="{StaticResource BgCard}"
+                Stroke="{StaticResource BorderSubtle}"
+                StrokeThickness="1.5"
+                StrokeShape="RoundRectangle 24"
+                Padding="24"
+                WidthRequest="310">
+            <VerticalStackLayout Spacing="14">
+                <Border WidthRequest="84" HeightRequest="84" StrokeShape="RoundRectangle 42"
+                        Stroke="{StaticResource AccentGold}" StrokeThickness="2" HorizontalOptions="Center">
+                    <Image x:Name="AvatarImage" Aspect="AspectFill" Source="sky.png" />
+                </Border>
+                <Label x:Name="NameLevelLabel" FontSize="20" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                <Label x:Name="EmailLabel" FontSize="12" TextColor="{StaticResource TextSecondary}" HorizontalTextAlignment="Center" />
+
+                <Border BackgroundColor="{StaticResource BgPrimary}" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="14">
+                    <VerticalStackLayout Spacing="8">
+                        <Label x:Name="RecordLabel" FontSize="14" />
+                        <Label x:Name="RankLabel" FontSize="14" TextColor="{StaticResource AccentCyan}" />
+                        <Label x:Name="ScoreLabel" FontSize="13" TextColor="{StaticResource TextSecondary}" />
+                        <ProgressBar x:Name="ScoreProgress" ProgressColor="{StaticResource AccentGold}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <Button x:Name="SwitchAccountBtn" Grid.Column="0" Text="계정 전환"
+                            BackgroundColor="{StaticResource BgCardLight}" HeightRequest="44" Clicked="OnSwitchAccountClicked" />
+                    <Button x:Name="CloseBtn" Grid.Column="1" Text="닫기"
+                            BackgroundColor="{StaticResource AccentIndigo}" HeightRequest="44" Clicked="OnCloseClicked" />
+                </Grid>
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</nav:PopupPage>

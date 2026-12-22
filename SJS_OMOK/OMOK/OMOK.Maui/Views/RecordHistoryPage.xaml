@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="OMOK.Views.RecordHistoryPage">
+    <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="12" Padding="16,18,16,14">
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <Button Grid.Column="0" Text="←" FontSize="18"
+                    BackgroundColor="{StaticResource BgCard}" WidthRequest="46" HeightRequest="42" Clicked="OnBackClicked" />
+            <Label x:Name="TitleLabel" Grid.Column="1" Text="📊 대국 기록 &amp; 통계"
+                   FontSize="20" FontAttributes="Bold" VerticalOptions="Center" />
+        </Grid>
+
+        <!-- Summary Cards -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="8">
+            <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="10">
+                <VerticalStackLayout HorizontalOptions="Center" Spacing="2">
+                    <Label x:Name="TotalGamesLabel" Text="0" FontSize="20" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                    <Label x:Name="TotalCaption" Text="총 대국" FontSize="11" TextColor="{StaticResource TextSecondary}" HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
+            </Border>
+            <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}" Padding="10">
+                <VerticalStackLayout HorizontalOptions="Center" Spacing="2">
+                    <Label x:Name="WinLossLabel" Text="0 / 0" FontSize="20" FontAttributes="Bold" TextColor="{StaticResource AccentEmerald}" HorizontalTextAlignment="Center" />
+                    <Label x:Name="WinLossCaption" Text="승 / 패" FontSize="11" TextColor="{StaticResource TextSecondary}" HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" Padding="10">
+                <VerticalStackLayout HorizontalOptions="Center" Spacing="2">
+                    <Label x:Name="WinRateLabel" Text="0%" FontSize="20" FontAttributes="Bold" TextColor="{StaticResource AccentGold}" HorizontalTextAlignment="Center" />
+                    <Label x:Name="WinRateCaption" Text="승률" FontSize="11" TextColor="{StaticResource TextSecondary}" HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+
+        <!-- Bar Chart -->
+        <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Padding="12">
+            <VerticalStackLayout Spacing="8">
+                <Label x:Name="ChartTitle" Text="기간별 승/패 통계 (연간 · 월간 · 주간 · 오늘)" FontSize="13" FontAttributes="Bold" />
+                <GraphicsView x:Name="StatsChartView" HeightRequest="170" />
+            </VerticalStackLayout>
+        </Border>
+
+        <!-- Recent History List -->
+        <Border Grid.Row="3" Style="{StaticResource CardBorderStyle}" Padding="12">
+            <Grid RowDefinitions="Auto,*" RowSpacing="8">
+                <Label x:Name="ListTitle" Text="최근 대국 내역" FontSize="14" FontAttributes="Bold" />
+                <CollectionView x:Name="HistoryListView" Grid.Row="1">
+                    <CollectionView.EmptyView>
+                        <Label x:Name="EmptyLabel" Text="저장된 대국 기록이 없습니다." TextColor="{StaticResource TextSecondary}"
+                               HorizontalTextAlignment="Center" VerticalOptions="Center" />
+                    </CollectionView.EmptyView>
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Padding="4,8">
+                                <Border Grid.Column="0" BackgroundColor="{Binding ResultBg}" StrokeThickness="0"
+                                        StrokeShape="RoundRectangle 8" Padding="8,4" VerticalOptions="Center">
+                                    <Label Text="{Binding ResultText}" FontSize="11" FontAttributes="Bold" />
+                                </Border>
+                                <Label Grid.Column="1" Text="{Binding OpponentName}" FontSize="14" VerticalOptions="Center" LineBreakMode="TailTruncation" />
+                                <Label Grid.Column="2" Text="{Binding TimeText}" FontSize="11" TextColor="{StaticResource TextSecondary}" VerticalOptions="Center" />
+                            </Grid>
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+            </Grid>
+        </Border>
+    </Grid>
+</ContentPage>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:nav="clr-namespace:OMOK.Navigation"
+               x:Class="OMOK.Popup.LoadingPopup">
+    <Grid VerticalOptions="Center" HorizontalOptions="Center" Padding="24">
+        <Border BackgroundColor="{StaticResource BgCard}"
+                Stroke="{StaticResource BorderSubtle}"
+                StrokeThickness="1"
+                StrokeShape="RoundRectangle 20"
+                Padding="28,24"
+                WidthRequest="240">
+            <VerticalStackLayout Spacing="14" HorizontalOptions="Center">
+                <ActivityIndicator IsRunning="True" Color="{StaticResource AccentGold}" WidthRequest="42" HeightRequest="42" />
+                <Label x:Name="StatusLabel"
+                       Text="서버 연결 중..."
+                       FontSize="15"
+                       FontAttributes="Bold"
+                       HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</nav:PopupPage>

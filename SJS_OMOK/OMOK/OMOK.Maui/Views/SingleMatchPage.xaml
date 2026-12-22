@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ctrl="clr-namespace:OMOK.Controls"
+             x:Class="OMOK.Views.SingleMatchPage">
+    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10" Padding="12,14,12,14">
+
+        <!-- Top Bar -->
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+            <Button x:Name="LeaveBtn" Grid.Column="0" Text="나가기" FontSize="12"
+                    BackgroundColor="{StaticResource BgCard}" HeightRequest="38" Padding="12,0" Clicked="OnLeaveClicked" />
+            <Label x:Name="StatusLabel" Grid.Column="1" Text="AI 대전" FontSize="15" FontAttributes="Bold"
+                   HorizontalTextAlignment="Center" VerticalOptions="Center" />
+            <Button x:Name="RuleBtn" Grid.Column="2" Text="규칙" FontSize="12"
+                    BackgroundColor="{StaticResource BgCardLight}" HeightRequest="38" Padding="12,0" Clicked="OnSettingClicked" />
+            <Button x:Name="BeginBtn" Grid.Column="3" Text="새 게임" FontSize="12"
+                    BackgroundColor="{StaticResource AccentEmerald}" HeightRequest="38" Padding="12,0" Clicked="OnRetryClicked" />
+        </Grid>
+
+        <!-- Player Cards -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="10">
+            <Border x:Name="BlackCard" Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="10">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <Image Source="black_stone.png" WidthRequest="34" HeightRequest="34" />
+                    <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                        <Label x:Name="BlackTagLabel" Text="흑 (선공)" FontSize="10" TextColor="{StaticResource TextSecondary}" />
+                        <Label x:Name="BlackNameLabel" Text="Player" FontSize="14" FontAttributes="Bold" LineBreakMode="TailTruncation" />
+                    </VerticalStackLayout>
+                </Grid>
+            </Border>
+            <Border x:Name="WhiteCard" Grid.Column="1" Style="{StaticResource CardBorderStyle}" Padding="10">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <Image Source="white_stone.png" WidthRequest="34" HeightRequest="34" />
+                    <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                        <Label x:Name="WhiteTagLabel" Text="백 (후공)" FontSize="10" TextColor="{StaticResource TextSecondary}" />
+                        <Label x:Name="WhiteNameLabel" Text="AlphaMok AI" FontSize="14" FontAttributes="Bold" LineBreakMode="TailTruncation" />
+                    </VerticalStackLayout>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Omok Board -->
+        <Grid Grid.Row="2" x:Name="BoardContainer" VerticalOptions="Center" HorizontalOptions="Center">
+            <ctrl:OmokBoardView x:Name="BoardView" />
+        </Grid>
+
+        <!-- Controls -->
+        <Grid Grid.Row="3" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="8">
+            <Button Grid.Column="0" Text="◀" FontSize="16" BackgroundColor="{StaticResource BgCard}" HeightRequest="48" Clicked="OnLeftClicked" />
+            <Button Grid.Column="1" Text="▲" FontSize="16" BackgroundColor="{StaticResource BgCard}" HeightRequest="48" Clicked="OnUpClicked" />
+            <Button x:Name="PutBtn" Grid.Column="2" Text="착수" FontSize="15" BackgroundColor="{StaticResource AccentIndigo}" HeightRequest="48" Clicked="OnPutStoneClicked" />
+            <Button Grid.Column="3" Text="▼" FontSize="16" BackgroundColor="{StaticResource BgCard}" HeightRequest="48" Clicked="OnDownClicked" />
+            <Button Grid.Column="4" Text="▶" FontSize="16" BackgroundColor="{StaticResource BgCard}" HeightRequest="48" Clicked="OnRightClicked" />
+        </Grid>
+    </Grid>
+</ContentPage>

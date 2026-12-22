@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:nav="clr-namespace:OMOK.Navigation"
+               x:Class="OMOK.Popup.NickNameEditPopup">
+    <Grid VerticalOptions="Center" HorizontalOptions="Center" Padding="24">
+        <Border BackgroundColor="{StaticResource BgCard}"
+                Stroke="{StaticResource AccentGold}"
+                StrokeThickness="1.5"
+                StrokeShape="RoundRectangle 22"
+                Padding="24"
+                WidthRequest="300">
+            <VerticalStackLayout Spacing="14">
+                <Label x:Name="TitleLabel"
+                       Text="닉네임 설정"
+                       FontSize="19"
+                       FontAttributes="Bold"
+                       HorizontalTextAlignment="Center" />
+                <Label x:Name="NickNameLabel"
+                       Text="닉네임을 입력하세요 (2~15자)"
+                       FontSize="13"
+                       TextColor="{StaticResource TextSecondary}"
+                       HorizontalTextAlignment="Center" />
+                <Border BackgroundColor="{StaticResource BgPrimary}"
+                        Stroke="{StaticResource BorderSubtle}"
+                        StrokeShape="RoundRectangle 12"
+                        Padding="12,4">
+                    <Entry x:Name="UsernameEntry"
+                           Placeholder="닉네임 입력"
+                           PlaceholderColor="{StaticResource TextSecondary}"
+                           TextColor="{StaticResource TextPrimary}"
+                           MaxLength="15" />
+                </Border>
+                <Button x:Name="ConfirmBtn"
+                        Text="확인"
+                        BackgroundColor="{StaticResource AccentIndigo}"
+                        HeightRequest="44"
+                        Clicked="OnConfirmClicked" />
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</nav:PopupPage>

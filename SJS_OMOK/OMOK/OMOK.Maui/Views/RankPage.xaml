@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="OMOK.Views.RankPage">
+    <Grid RowDefinitions="Auto,*" RowSpacing="12" Padding="16,18,16,14">
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <Button x:Name="BackBtn" Grid.Column="0" Text="←" FontSize="18"
+                    BackgroundColor="{StaticResource BgCard}" WidthRequest="46" HeightRequest="42" Clicked="OnBackClicked" />
+            <Label x:Name="TitleLabel" Grid.Column="1" Text="🏆 월드 랭킹 TOP 100"
+                   FontSize="20" FontAttributes="Bold" VerticalOptions="Center" />
+        </Grid>
+
+        <CollectionView x:Name="RankListView" Grid.Row="1">
+            <CollectionView.EmptyView>
+                <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Spacing="8">
+                    <Label Text="🏆" FontSize="36" HorizontalTextAlignment="Center" />
+                    <Label x:Name="EmptyLabel" Text="아직 등록된 랭킹이 없습니다." TextColor="{StaticResource TextSecondary}" />
+                </VerticalStackLayout>
+            </CollectionView.EmptyView>
+            <CollectionView.ItemTemplate>
+                <DataTemplate>
+                    <Border BackgroundColor="{StaticResource BgCard}" Stroke="{StaticResource BorderSubtle}"
+                            StrokeThickness="1" StrokeShape="RoundRectangle 14" Padding="12,10" Margin="0,4">
+                        <Grid ColumnDefinitions="42,Auto,*,Auto" ColumnSpacing="10">
+                            <Label Grid.Column="0" Text="{Binding RankDisplay}" FontSize="18" FontAttributes="Bold"
+                                   TextColor="{Binding RankColor}" HorizontalTextAlignment="Center" VerticalOptions="Center" />
+                            <Border Grid.Column="1" WidthRequest="40" HeightRequest="40" StrokeShape="RoundRectangle 20" StrokeThickness="0">
+                                <Image Source="{Binding AvatarSource}" Aspect="AspectFill" />
+                            </Border>
+                            <VerticalStackLayout Grid.Column="2" VerticalOptions="Center" Spacing="2">
+                                <HorizontalStackLayout Spacing="6">
+                                    <Image Source="{Binding FlagImage}" WidthRequest="18" HeightRequest="13" VerticalOptions="Center" />
+                                    <Label Text="{Binding Name}" FontSize="15" FontAttributes="Bold" LineBreakMode="TailTruncation" />
+                                </HorizontalStackLayout>
+                                <Label Text="{Binding LevelText}" FontSize="11" TextColor="{StaticResource TextSecondary}" />
+                            </VerticalStackLayout>
+                            <Label Grid.Column="3" Text="{Binding RecordText}" FontSize="13" FontAttributes="Bold"
+                                   TextColor="{StaticResource AccentCyan}" VerticalOptions="Center" />
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+    </Grid>
+</ContentPage>

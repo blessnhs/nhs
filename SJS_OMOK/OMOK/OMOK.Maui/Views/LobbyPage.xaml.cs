@@ -1,0 +1,199 @@
+using System.Collections.ObjectModel;
+using OMOK.Navigation;
+using OMOK.Network;
+using OMOK.Popup;
+
+namespace OMOK.Views;
+
+public class RoomListItem
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public int CurrentCount { get; set; }
+    public string CountText => $"{CurrentCount}명";
+}
+
+public partial class LobbyPage : ContentPage
+{
+    private readonly ObservableCollection<RoomListItem> _rooms = new();
+    private bool _inRoom = false;
+
+    public LobbyPage()
+    {
+        InitializeComponent();
+        RoomListView.ItemsSource = _rooms;
+
+        User.SessionUpdated += OnSessionUpdated;
+        NetProcess.LoginCompleted += OnLoginCompleted;
+        NetProcess.NoticeReceived += OnNoticeReceived;
+        NetProcess.RoomListReceived += OnRoomListReceived;
+        NetProcess.RankReceived += OnRankReceived;
+        NetProcess.CreateRoomReceived += OnCreateRoomReceived;
+        NetProcess.EnterRoomReceived += OnEnterRoomReceived;
+
+        RefreshUI();
+    }
+
+    private void OnSessionUpdated()
+    {
+        MainThread.BeginInvokeOnMainThread(RefreshUI);
+    }
+
+    private async void OnLoginCompleted()
+    {
+        RefreshUI();
+        if (string.IsNullOrWhiteSpace(User.myInfo.NickName))
+        {
+            await PopupNavigation.Instance.PushAsync(new NickNameEditPopup());
+        }
+        else if (User.Auto)
+        {
+            NetProcess.SendMatch();
+            await PopupNavigation.Instance.PushAsync(new MatchInfoPopup());
+        }
+    }
+
+    private void RefreshUI()
+    {
+        if (!string.IsNullOrEmpty(User.myInfo.PhotoPath))
+            AvatarImage.Source = ImageSource.FromUri(new Uri(User.myInfo.PhotoPath));
+        else
+            AvatarImage.Source = "sky.png";
+
+        if (User.IsLogin)
+        {
+            string name = string.IsNullOrWhiteSpace(User.myInfo.NickName) ? "닉네임 미설정" : User.myInfo.NickName;
+            NameLabel.Text = name;
+            LevelBadgeLabel.Text = Helper.LevelConverter(User.myInfo.level);
+            RecordLabel.Text = User.Locale != "ko"
+                ? $"{User.myInfo.win}W {User.myInfo.lose}L · Rank #{User.myInfo.rank}"
+                : $"{User.myInfo.win}승 {User.myInfo.lose}패 · 랭킹 {User.myInfo.rank}위";
+            AccountBtn.Text = User.Locale != "ko" ? "Account" : "계정";
+        }
+        else
+        {
+            NameLabel.Text = "Guest";
+            LevelBadgeLabel.Text = "-";
+            RecordLabel.Text = User.Locale != "ko" ? "Sign in with Google for Online" : "구글 로그인 후 온라인 대국 가능";
+            AccountBtn.Text = User.Locale != "ko" ? "Sign In" : "로그인";
+        }
+
+        if (User.Locale != "ko")
+        {
+            MatchTitleLabel.Text = "Real-Time Match";
+            MatchSubLabel.Text = "1:1 Online Battle";
+            AiTitleLabel.Text = "AI Match";
+            AiSubLabel.Text = "Practice Gomoku / Renju";
+            RoomListTitle.Text = "Active Rooms";
+            EmptyRoomLabel.Text = "No active rooms right now.";
+            ProfileBtn.Text = "👤 Profile";
+            HistoryBtn.Text = "📊 History";
+            RankBtn.Text = "🏆 Rank";
+            SettingBtn.Text = "⚙️ Setting";
+        }
+    }
+
+    private void OnNoticeReceived(string notice)
+    {
+        NoticeLabel.Text = notice;
+    }
+
+    private void OnRoomListReceived(ROOM_LIST_RES res)
+    {
+        _rooms.Clear();
+        foreach (var room in res.VarRoomList)
+        {
+            _rooms.Add(new RoomListItem
+            {
+                Id = room.VarId,
+                Name = room.VarName,
+                CurrentCount = room.VarCurrentCount
+            });
+        }
+        RoomCountLabel.Text = User.Locale != "ko" ? $"{_rooms.Count}" : $"{_rooms.Count}방";
+    }
+
+    private async void OnRankReceived(RANK_RES res)
+    {
+        await Navigation.PushModalAsync(new RankPage(res.VarRankList));
+    }
+
+    private async void OnCreateRoomReceived(CREATE_ROOM_RES res)
+    {
+        if (res.VarCode != ErrorCode.Success || _inRoom)
+            return;
+
+        _inRoom = true;
+        await PopupNavigation.Instance.PopAllAsync(false);
+        User.CurrentRoomId = res.VarRoomId;
+        User.Color = eTeam.Black;
+        User.IsMyTurn = true;
+        User.state = PlayerState.Room;
+
+        await Navigation.PushModalAsync(new RoomPage(() => _inRoom = false));
+    }
+
+    private async void OnEnterRoomReceived(ENTER_ROOM_RES res)
+    {
+        if (res.VarCode != ErrorCode.Success || _inRoom)
+            return;
+
+        _inRoom = true;
+        await PopupNavigation.Instance.PopAllAsync(false);
+        User.CurrentRoomId = res.VarRoomId;
+        User.Color = eTeam.White;
+        User.IsMyTurn = false;
+        User.state = PlayerState.Room;
+
+        await Navigation.PushModalAsync(new RoomPage(() => _inRoom = false));
+    }
+
+    private async void OnProfileClicked(object? sender, EventArgs e)
+    {
+        if (!User.IsLogin)
+        {
+            DependencyService.Get<IMethodExt>()?.SwitchGoogleAccount();
+            return;
+        }
+        await PopupNavigation.Instance.PushAsync(new ProfilePopup());
+    }
+
+    private async void OnMatchClicked(object? sender, EventArgs e)
+    {
+        if (!User.IsLogin)
+        {
+            DependencyService.Get<IMethodExt>()?.ShowToast("먼저 구글 로그인을 완료해 주세요.");
+            DependencyService.Get<IMethodExt>()?.SwitchGoogleAccount();
+            return;
+        }
+
+        NetProcess.SendMatch();
+        await PopupNavigation.Instance.PushAsync(new MatchInfoPopup());
+    }
+
+    private async void OnSingleMatchClicked(object? sender, EventArgs e)
+    {
+        User.myInfo.ai_reset_flag = false;
+        await Navigation.PushModalAsync(new SingleMatchPage());
+    }
+
+    private async void OnHistoryClicked(object? sender, EventArgs e)
+    {
+        await Navigation.PushModalAsync(new RecordHistoryPage());
+    }
+
+    private void OnRankClicked(object? sender, EventArgs e)
+    {
+        if (!User.IsLogin)
+        {
+            DependencyService.Get<IMethodExt>()?.ShowToast("로그인 후 랭킹을 확인할 수 있습니다.");
+            return;
+        }
+        NetProcess.SendRank();
+    }
+
+    private async void OnSettingClicked(object? sender, EventArgs e)
+    {
+        await Navigation.PushModalAsync(new SettingPage());
+    }
+}

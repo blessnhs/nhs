@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="OMOK.Views.SettingPage">
+    <ScrollView>
+        <VerticalStackLayout Spacing="14" Padding="16,18,16,24">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <Button Grid.Column="0" Text="←" FontSize="18"
+                        BackgroundColor="{StaticResource BgCard}" WidthRequest="46" HeightRequest="42" Clicked="OnCloseClicked" />
+                <Label x:Name="TitleLabel" Grid.Column="1" Text="⚙️ 설정 및 문의"
+                       FontSize="20" FontAttributes="Bold" VerticalOptions="Center" />
+            </Grid>
+
+            <!-- Profile Summary -->
+            <Border Style="{StaticResource CardBorderStyle}" Padding="16">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <Border WidthRequest="56" HeightRequest="56" StrokeShape="RoundRectangle 28"
+                            Stroke="{StaticResource AccentGold}" StrokeThickness="2">
+                        <Image x:Name="ProfileImage" Source="sky.png" Aspect="AspectFill" />
+                    </Border>
+                    <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="3">
+                        <Label x:Name="RecordLabel" FontSize="14" FontAttributes="Bold" />
+                        <Label x:Name="RankLabel" FontSize="12" TextColor="{StaticResource AccentCyan}" />
+                    </VerticalStackLayout>
+                    <Button x:Name="SwitchAccountBtn" Grid.Column="2" Text="계정 전환" FontSize="12"
+                            BackgroundColor="{StaticResource BgCardLight}" HeightRequest="38" Padding="12,0"
+                            Clicked="OnSwitchAccountClicked" VerticalOptions="Center" />
+                </Grid>
+            </Border>
+
+            <!-- QnA / Bug Report -->
+            <Border Style="{StaticResource CardBorderStyle}" Padding="16">
+                <VerticalStackLayout Spacing="10">
+                    <Label x:Name="QnaLabel" Text="문의 및 버그 제보" FontSize="15" FontAttributes="Bold" />
+                    <Border BackgroundColor="{StaticResource BgPrimary}" Stroke="{StaticResource BorderSubtle}"
+                            StrokeShape="RoundRectangle 12" Padding="10">
+                        <Editor x:Name="ContentsEditor"
+                                Placeholder="문의 내용이나 버그를 입력해 주세요..."
+                                PlaceholderColor="{StaticResource TextSecondary}"
+                                TextColor="{StaticResource TextPrimary}"
+                                HeightRequest="140" />
+                    </Border>
+                    <Button x:Name="SendBtn" Text="전송하기" BackgroundColor="{StaticResource AccentIndigo}" HeightRequest="46" Clicked="OnSendClicked" />
+                </VerticalStackLayout>
+            </Border>
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

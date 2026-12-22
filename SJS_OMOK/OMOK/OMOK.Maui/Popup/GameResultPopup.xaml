@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:nav="clr-namespace:OMOK.Navigation"
+               x:Class="OMOK.Popup.GameResultPopup">
+    <Grid VerticalOptions="Center" HorizontalOptions="Center" Padding="24">
+        <Border x:Name="CardBorder"
+                BackgroundColor="{StaticResource BgCard}"
+                Stroke="{StaticResource AccentGold}"
+                StrokeThickness="2"
+                StrokeShape="RoundRectangle 24"
+                Padding="26"
+                WidthRequest="300">
+            <VerticalStackLayout Spacing="14">
+                <Label x:Name="ResultTitle" FontSize="26" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                <Label x:Name="WinnerLabel" FontSize="15" TextColor="{StaticResource TextSecondary}" HorizontalTextAlignment="Center" />
+                <Border BackgroundColor="{StaticResource BgPrimary}" StrokeThickness="0" StrokeShape="RoundRectangle 12" Padding="14">
+                    <Label x:Name="LevelInfoLabel" FontSize="14" HorizontalTextAlignment="Center" />
+                </Border>
+                <Button x:Name="OkBtn" Text="확인" BackgroundColor="{StaticResource AccentIndigo}" HeightRequest="46" Clicked="OnOkClicked" />
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</nav:PopupPage>

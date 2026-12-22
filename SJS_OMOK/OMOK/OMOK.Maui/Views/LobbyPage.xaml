@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="OMOK.Views.LobbyPage">
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="14" Padding="16,18,16,14">
+
+        <!-- Header: Player Profile & Google Account -->
+        <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Padding="14">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <Border WidthRequest="54" HeightRequest="54" StrokeShape="RoundRectangle 27"
+                        Stroke="{StaticResource AccentGold}" StrokeThickness="2">
+                    <Image x:Name="AvatarImage" Source="sky.png" Aspect="AspectFill" />
+                </Border>
+                <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="3">
+                    <HorizontalStackLayout Spacing="8">
+                        <Label x:Name="NameLabel" Text="Guest" FontSize="17" FontAttributes="Bold" />
+                        <Border BackgroundColor="{StaticResource AccentIndigo}" StrokeThickness="0"
+                                StrokeShape="RoundRectangle 8" Padding="7,2" VerticalOptions="Center">
+                            <Label x:Name="LevelBadgeLabel" Text="18급" FontSize="11" FontAttributes="Bold" />
+                        </Border>
+                    </HorizontalStackLayout>
+                    <Label x:Name="RecordLabel" Text="오프라인 / 로그인 대기 중" FontSize="12" TextColor="{StaticResource TextSecondary}" />
+                </VerticalStackLayout>
+                <Button x:Name="AccountBtn" Grid.Column="2" Text="로그인" FontSize="12"
+                        BackgroundColor="{StaticResource BgCardLight}" HeightRequest="36" Padding="12,0"
+                        Clicked="OnProfileClicked" VerticalOptions="Center" />
+            </Grid>
+        </Border>
+
+        <!-- Hero Action Cards: Real-time Match & AI Match -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="12">
+            <Border Grid.Column="0" Stroke="{StaticResource AccentIndigo}" StrokeThickness="1.5"
+                    StrokeShape="RoundRectangle 18" Padding="16">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#4F46E5" Offset="0.0" />
+                        <GradientStop Color="#7C3AED" Offset="1.0" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnMatchClicked" />
+                </Border.GestureRecognizers>
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="⚔️" FontSize="26" />
+                    <Label x:Name="MatchTitleLabel" Text="실시간 매칭" FontSize="17" FontAttributes="Bold" />
+                    <Label x:Name="MatchSubLabel" Text="전 세계 유저와 1:1 대국" FontSize="11" TextColor="#E2E8F0" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border Grid.Column="1" Stroke="{StaticResource AccentCyan}" StrokeThickness="1.5"
+                    StrokeShape="RoundRectangle 18" Padding="16">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#0284C7" Offset="0.0" />
+                        <GradientStop Color="#0D9488" Offset="1.0" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnSingleMatchClicked" />
+                </Border.GestureRecognizers>
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="🤖" FontSize="26" />
+                    <Label x:Name="AiTitleLabel" Text="AI 대전" FontSize="17" FontAttributes="Bold" />
+                    <Label x:Name="AiSubLabel" Text="렌주룰 · 고모쿠 연습" FontSize="11" TextColor="#E2E8F0" />
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+
+        <!-- Notice Ticker -->
+        <Border Grid.Row="2" BackgroundColor="{StaticResource BgCard}" Stroke="{StaticResource BorderSubtle}"
+                StrokeThickness="1" StrokeShape="RoundRectangle 10" Padding="12,8">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                <Label Text="📢" FontSize="13" VerticalOptions="Center" />
+                <Label x:Name="NoticeLabel" Grid.Column="1"
+                       Text="OMOK 온라인 대국에 오신 것을 환영합니다."
+                       FontSize="12" TextColor="{StaticResource AccentGold}"
+                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+            </Grid>
+        </Border>
+
+        <!-- Active Rooms List -->
+        <Border Grid.Row="3" Style="{StaticResource CardBorderStyle}" Padding="14">
+            <Grid RowDefinitions="Auto,*" RowSpacing="10">
+                <Grid ColumnDefinitions="*,Auto">
+                    <Label x:Name="RoomListTitle" Text="진행 중인 대국방" FontSize="15" FontAttributes="Bold" />
+                    <Label x:Name="RoomCountLabel" Grid.Column="1" Text="0방" FontSize="12" TextColor="{StaticResource TextSecondary}" />
+                </Grid>
+                <CollectionView x:Name="RoomListView" Grid.Row="1">
+                    <CollectionView.EmptyView>
+                        <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Spacing="6" Padding="20">
+                            <Label Text="♟️" FontSize="30" HorizontalTextAlignment="Center" />
+                            <Label x:Name="EmptyRoomLabel" Text="현재 진행 중인 대국방이 없습니다."
+                                   FontSize="13" TextColor="{StaticResource TextSecondary}" HorizontalTextAlignment="Center" />
+                        </VerticalStackLayout>
+                    </CollectionView.EmptyView>
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate>
+                            <Border BackgroundColor="{StaticResource BgPrimary}" Stroke="{StaticResource BorderSubtle}"
+                                    StrokeThickness="1" StrokeShape="RoundRectangle 12" Padding="12,10" Margin="0,4">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <Label Text="{Binding Name}" FontSize="14" FontAttributes="Bold" VerticalOptions="Center" />
+                                    <Border Grid.Column="1" BackgroundColor="{StaticResource BgCardLight}" StrokeThickness="0"
+                                            StrokeShape="RoundRectangle 8" Padding="8,4">
+                                        <Label Text="{Binding CountText}" FontSize="11" TextColor="{StaticResource AccentCyan}" />
+                                    </Border>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+            </Grid>
+        </Border>
+
+        <!-- Bottom Navigation Bar -->
+        <Grid Grid.Row="4" ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
+            <Button x:Name="ProfileBtn" Grid.Column="0" Text="👤 프로필" FontSize="12"
+                    BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Clicked="OnProfileClicked" />
+            <Button x:Name="HistoryBtn" Grid.Column="1" Text="📊 기록" FontSize="12"
+                    BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Clicked="OnHistoryClicked" />
+            <Button x:Name="RankBtn" Grid.Column="2" Text="🏆 랭킹" FontSize="12"
+                    BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Clicked="OnRankClicked" />
+            <Button x:Name="SettingBtn" Grid.Column="3" Text="⚙️ 설정" FontSize="12"
+                    BackgroundColor="{StaticResource BgCard}" HeightRequest="46" Clicked="OnSettingClicked" />
+        </Grid>
+    </Grid>
+</ContentPage>

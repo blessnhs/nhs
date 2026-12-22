@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:nav="clr-namespace:OMOK.Navigation"
+               x:Class="OMOK.Popup.AIMenuPopup">
+    <Grid VerticalOptions="Center" HorizontalOptions="Center" Padding="24">
+        <Border BackgroundColor="{StaticResource BgCard}"
+                Stroke="{StaticResource AccentCyan}"
+                StrokeThickness="1.5"
+                StrokeShape="RoundRectangle 22"
+                Padding="24"
+                WidthRequest="300">
+            <VerticalStackLayout Spacing="14">
+                <Label x:Name="TitleLabel" Text="AI 대전 설정" FontSize="19" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+
+                <Label x:Name="RuleLabel" Text="규칙 선택" FontSize="13" TextColor="{StaticResource TextSecondary}" />
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                    <Button x:Name="RuleGomokuBtn" Grid.Column="0" Text="고모쿠" FontSize="12" HeightRequest="40" Clicked="OnRuleClicked" />
+                    <Button x:Name="RuleNormalBtn" Grid.Column="1" Text="일반" FontSize="12" HeightRequest="40" Clicked="OnRuleClicked" />
+                    <Button x:Name="RuleRenjuBtn" Grid.Column="2" Text="렌주룰" FontSize="12" HeightRequest="40" Clicked="OnRuleClicked" />
+                </Grid>
+
+                <Label x:Name="TurnLabel" Text="선공 선택" FontSize="13" TextColor="{StaticResource TextSecondary}" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <Button x:Name="BlackFirstBtn" Grid.Column="0" Text="흑 (선공)" FontSize="13" HeightRequest="42" Clicked="OnTurnClicked" />
+                    <Button x:Name="WhiteFirstBtn" Grid.Column="1" Text="백 (후공)" FontSize="13" HeightRequest="42" Clicked="OnTurnClicked" />
+                </Grid>
+
+                <Button x:Name="StartBtn" Text="게임 시작" BackgroundColor="{StaticResource AccentEmerald}" HeightRequest="46" Margin="0,6,0,0" Clicked="OnStartClicked" />
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</nav:PopupPage>

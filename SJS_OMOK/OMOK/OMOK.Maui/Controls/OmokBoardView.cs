@@ -1,0 +1,232 @@
+using Microsoft.Maui.Graphics;
+
+namespace OMOK.Controls;
+
+public class OmokBoardView : GraphicsView, IDrawable
+{
+    public const int BoardSize = 15;
+
+    private readonly eTeam[,] _stones = new eTeam[BoardSize, BoardSize];
+    private int _aimX = BoardSize / 2;
+    private int _aimY = BoardSize / 2;
+    private int _lastX = -1;
+    private int _lastY = -1;
+    private bool _showAim = true;
+
+    public int AimX
+    {
+        get => _aimX;
+        set
+        {
+            _aimX = Math.Clamp(value, 0, BoardSize - 1);
+            Invalidate();
+        }
+    }
+
+    public int AimY
+    {
+        get => _aimY;
+        set
+        {
+            _aimY = Math.Clamp(value, 0, BoardSize - 1);
+            Invalidate();
+        }
+    }
+
+    public bool ShowAim
+    {
+        get => _showAim;
+        set
+        {
+            _showAim = value;
+            Invalidate();
+        }
+    }
+
+    public event Action<int, int>? CellConfirmed;
+
+    public OmokBoardView()
+    {
+        Drawable = this;
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += OnBoardTapped;
+        GestureRecognizers.Add(tap);
+    }
+
+    private void OnBoardTapped(object? sender, TappedEventArgs e)
+    {
+        var pos = e.GetPosition(this);
+        if (pos == null || Width <= 0 || Height <= 0)
+            return;
+
+        double boardLen = Math.Min(Width, Height);
+        double cell = boardLen / BoardSize;
+        int col = (int)Math.Floor(pos.Value.X / cell);
+        int row = (int)Math.Floor(pos.Value.Y / cell);
+
+        if (col < 0 || col >= BoardSize || row < 0 || row >= BoardSize)
+            return;
+
+        if (_aimX == col && _aimY == row && _stones[row, col] == eTeam.None)
+        {
+            CellConfirmed?.Invoke(col, row);
+            return;
+        }
+
+        _aimX = col;
+        _aimY = row;
+        Invalidate();
+    }
+
+    public void MoveAim(int dx, int dy)
+    {
+        _aimX = Math.Clamp(_aimX + dx, 0, BoardSize - 1);
+        _aimY = Math.Clamp(_aimY + dy, 0, BoardSize - 1);
+        Invalidate();
+    }
+
+    public bool IsEmpty(int x, int y)
+    {
+        if (x < 0 || x >= BoardSize || y < 0 || y >= BoardSize)
+            return false;
+        return _stones[y, x] == eTeam.None;
+    }
+
+    public bool UpdateStone(int x, int y, eTeam team, bool isAiOneBased = true)
+    {
+        if (isAiOneBased)
+        {
+            x -= 1;
+            y -= 1;
+        }
+
+        if (x < 0 || x >= BoardSize || y < 0 || y >= BoardSize)
+            return false;
+
+        _stones[y, x] = team;
+        _lastX = x;
+        _lastY = y;
+        Invalidate();
+        return true;
+    }
+
+    public void ClearBoard()
+    {
+        Array.Clear(_stones, 0, _stones.Length);
+        _lastX = -1;
+        _lastY = -1;
+        _aimX = BoardSize / 2;
+        _aimY = BoardSize / 2;
+        Invalidate();
+    }
+
+    public void Draw(ICanvas canvas, RectF dirtyRect)
+    {
+        float len = Math.Min(dirtyRect.Width, dirtyRect.Height);
+        if (len <= 0)
+            return;
+
+        float cell = len / BoardSize;
+        float half = cell * 0.5f;
+
+        // Board wood background
+        var woodGrad = new LinearGradientPaint
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(1, 1),
+            GradientStops = new[]
+            {
+                new PaintGradientStop(0f, Color.FromArgb("#E8C07A")),
+                new PaintGradientStop(0.5f, Color.FromArgb("#DEB064")),
+                new PaintGradientStop(1f, Color.FromArgb("#CC9647"))
+            }
+        };
+        canvas.SetFillPaint(woodGrad, new RectF(0, 0, len, len));
+        canvas.FillRoundedRectangle(0, 0, len, len, 10);
+
+        // Outer frame
+        canvas.StrokeColor = Color.FromArgb("#6E4B23");
+        canvas.StrokeSize = 2;
+        canvas.DrawRoundedRectangle(1, 1, len - 2, len - 2, 10);
+
+        // Grid lines
+        canvas.StrokeColor = Color.FromArgb("#4A3219");
+        canvas.StrokeSize = 1f;
+        for (int i = 0; i < BoardSize; i++)
+        {
+            float p = half + i * cell;
+            canvas.DrawLine(p, half, p, len - half);
+            canvas.DrawLine(half, p, len - half, p);
+        }
+
+        // Star points (화점)
+        int[] stars = { 3, 7, 11 };
+        canvas.FillColor = Color.FromArgb("#3A2510");
+        foreach (int sy in stars)
+        {
+            foreach (int sx in stars)
+            {
+                if ((sx == 7) != (sy == 7)) continue;
+                canvas.FillCircle(half + sx * cell, half + sy * cell, Math.Max(2.5f, cell * 0.11f));
+            }
+        }
+
+        // Stones
+        float stoneR = cell * 0.44f;
+        for (int r = 0; r < BoardSize; r++)
+        {
+            for (int c = 0; c < BoardSize; c++)
+            {
+                var team = _stones[r, c];
+                if (team == eTeam.None)
+                    continue;
+
+                float cx = half + c * cell;
+                float cy = half + r * cell;
+
+                // Subtle drop shadow
+                canvas.FillColor = Color.FromArgb("#45000000");
+                canvas.FillCircle(cx + 1.5f, cy + 2f, stoneR);
+
+                if (team == eTeam.Black)
+                {
+                    canvas.FillColor = Color.FromArgb("#1B1D22");
+                    canvas.FillCircle(cx, cy, stoneR);
+                    canvas.FillColor = Color.FromArgb("#44FFFFFF");
+                    canvas.FillCircle(cx - stoneR * 0.28f, cy - stoneR * 0.28f, stoneR * 0.24f);
+                }
+                else
+                {
+                    canvas.FillColor = Color.FromArgb("#F5F5F2");
+                    canvas.FillCircle(cx, cy, stoneR);
+                    canvas.StrokeColor = Color.FromArgb("#B8B4AC");
+                    canvas.StrokeSize = 1f;
+                    canvas.DrawCircle(cx, cy, stoneR);
+                    canvas.FillColor = Color.FromArgb("#FFFFFFFF");
+                    canvas.FillCircle(cx - stoneR * 0.25f, cy - stoneR * 0.25f, stoneR * 0.22f);
+                }
+            }
+        }
+
+        // Last stone marker
+        if (_lastX >= 0 && _lastY >= 0)
+        {
+            float lx = half + _lastX * cell;
+            float ly = half + _lastY * cell;
+            canvas.StrokeColor = Color.FromArgb("#38BDF8");
+            canvas.StrokeSize = 2f;
+            canvas.DrawCircle(lx, ly, stoneR * 0.42f);
+        }
+
+        // Aim reticle
+        if (_showAim && _aimX >= 0 && _aimY >= 0)
+        {
+            float ax = half + _aimX * cell;
+            float ay = half + _aimY * cell;
+            float r = cell * 0.42f;
+            canvas.StrokeColor = Color.FromArgb("#EF4444");
+            canvas.StrokeSize = 2f;
+            canvas.DrawRoundedRectangle(ax - r, ay - r, r * 2, r * 2, 4);
+        }
+    }
+}

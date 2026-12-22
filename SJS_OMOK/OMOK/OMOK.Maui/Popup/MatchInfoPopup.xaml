@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<nav:PopupPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:nav="clr-namespace:OMOK.Navigation"
+               x:Class="OMOK.Popup.MatchInfoPopup">
+    <Grid VerticalOptions="Center" HorizontalOptions="Center" Padding="24">
+        <Border BackgroundColor="{StaticResource BgCard}"
+                Stroke="{StaticResource AccentIndigo}"
+                StrokeThickness="1.5"
+                StrokeShape="RoundRectangle 22"
+                Padding="28,24"
+                WidthRequest="280">
+            <VerticalStackLayout Spacing="16" HorizontalOptions="Center">
+                <Label x:Name="TitleLabel"
+                       Text="실시간 1:1 매칭"
+                       FontSize="18"
+                       FontAttributes="Bold"
+                       HorizontalTextAlignment="Center" />
+                <ActivityIndicator IsRunning="True" Color="{StaticResource AccentCyan}" WidthRequest="46" HeightRequest="46" />
+                <Label x:Name="DescLabel"
+                       Text="상대방을 찾고 있습니다..."
+                       FontSize="14"
+                       TextColor="{StaticResource TextSecondary}"
+                       HorizontalTextAlignment="Center" />
+                <Button x:Name="CancelBtn"
+                        Text="매칭 취소"
+                        BackgroundColor="{StaticResource AccentRose}"
+                        HeightRequest="44"
+                        WidthRequest="160"
+                        Clicked="OnCancelClicked" />
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</nav:PopupPage>
