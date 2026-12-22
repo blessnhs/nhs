@@ -21,6 +21,7 @@ FS_SOURCEDIRECTORY      = source/FS
 MODULE_SOURCEDIRECTORY  = source/MODULE
 WIN32_SOURCEDIRECTORY   = source/WIN32
 AUDIO_SOURCEDIRECTORY   = source/AUDIO
+GPU_SOURCEDIRECTORY     = source/GPU
 
 .PHONY: all prepare clean
 
@@ -84,6 +85,9 @@ $(ENTRYPOINTOBJECTFILE): $(ENTRYPOINTSOURCEFILE)
 	$(GCC64) -o $@ $<
 
 %.o: ../$(AUDIO_SOURCEDIRECTORY)/%.c
+	$(GCC64) -o $@ $<
+
+%.o: ../$(GPU_SOURCEDIRECTORY)/%.c
 	$(GCC64) -o $@ $<
 
 %.o: ../$(SOURCEDIRECTORY)/%.asm

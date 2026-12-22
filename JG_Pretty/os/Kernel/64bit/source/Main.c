@@ -34,6 +34,7 @@
 #include "fat32/fat_filelib.h"
 #include "FS/vfs.h"
 #include "DebugLog.h"
+#include "GPU/i915_kbl.h"
 #include "NETPROTOCOL/fd.h"
 #include "NETPROTOCOL/if.h"
 #include "NETPROTOCOL/dhcp.h"
@@ -226,6 +227,7 @@ void Main( void )
     UEFIBootTraceMark( GetUEFIBootInfo(), 0xb );
 	VFS_Initialize();
 	DebugLog_Init();
+	I915_KBL_Init();
 
 
     CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
