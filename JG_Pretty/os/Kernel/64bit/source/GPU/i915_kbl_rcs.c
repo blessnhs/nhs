@@ -108,6 +108,18 @@ static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = (63U << 16) | 63U;
     outBuf[n++] = 0x00000000U;
 
+    /* Gen9 Push Constant & URB allocation (required before any 3DPRIMITIVE) */
+    outBuf[n++] = I915_CMD_3DSTATE_PUSH_VS;   outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_PUSH_HS;   outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_PUSH_DS;   outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_PUSH_GS;   outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_PUSH_PS;   outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_URB_VS;    outBuf[n++] = (2U << 25) | (0U << 16) | 64U;
+    outBuf[n++] = I915_CMD_3DSTATE_URB_HS;    outBuf[n++] = (2U << 25);
+    outBuf[n++] = I915_CMD_3DSTATE_URB_DS;    outBuf[n++] = (2U << 25);
+    outBuf[n++] = I915_CMD_3DSTATE_URB_GS;    outBuf[n++] = (2U << 25);
+
     outBuf[n++] = I915_CMD_3DSTATE_VS;        for (int i = 0; i < 8; i++) outBuf[n++] = 0U;
     outBuf[n++] = I915_CMD_3DSTATE_HS;        for (int i = 0; i < 8; i++) outBuf[n++] = 0U;
     outBuf[n++] = I915_CMD_3DSTATE_TE;        for (int i = 0; i < 3; i++) outBuf[n++] = 0U;
@@ -122,6 +134,14 @@ static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = (1U << 16); /* CULLMODE_NONE */
     outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
 
+    outBuf[n++] = I915_CMD_3DSTATE_MULTISAMPLE; outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_SAMPLE_MASK; outBuf[n++] = 1U;
+
+    /* 3DSTATE_SBE (Gen9: 6 DWORDs) */
+    outBuf[n++] = I915_CMD_3DSTATE_SBE;
+    outBuf[n++] = (1U << 22) | (1U << 4) | 1U; /* Force URB read len=1, 1 output attr */
+    outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
+
     outBuf[n++] = I915_CMD_3DSTATE_WM;        outBuf[n++] = 0U;
     outBuf[n++] = I915_CMD_3DSTATE_WM_DS;     outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
     outBuf[n++] = I915_CMD_3DSTATE_PS;        for (int i = 0; i < 11; i++) outBuf[n++] = 0U;
@@ -129,6 +149,7 @@ static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = I915_CMD_3DSTATE_PS_BLEND;  outBuf[n++] = 0U;
 
     /* Vertex Buffer 0 & Element 0: R32G32B32A32_FLOAT screen-space triangle */
+    outBuf[n++] = I915_CMD_3DSTATE_VF_SGVS;   outBuf[n++] = 0U;
     outBuf[n++] = I915_CMD_3DSTATE_VF;
     outBuf[n++] = 0U;
     outBuf[n++] = I915_CMD_3DSTATE_VF_TOPOLOGY;
@@ -143,6 +164,8 @@ static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = I915_CMD_3DSTATE_VERTEX_ELEMS;
     outBuf[n++] = (1U << 25) | 0U;  /* Valid, R32G32B32A32_FLOAT (0x000), offset 0 */
     outBuf[n++] = (1U << 28) | (1U << 24) | (1U << 20) | (1U << 16); /* STORE_SRC x4 */
+    outBuf[n++] = I915_CMD_3DSTATE_VF_INSTANCING;
+    outBuf[n++] = 0U; outBuf[n++] = 0U;
 
     /* Draw 1 triangle (3 vertices) */
     outBuf[n++] = I915_CMD_3DPRIMITIVE;
