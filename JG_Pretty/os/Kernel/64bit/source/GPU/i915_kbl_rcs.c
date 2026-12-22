@@ -318,7 +318,8 @@ static int rcs_build_eu_ps_batch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = I915_CMD_3DSTATE_PS_BLEND; outBuf[n++] = (1U << 30); /* Has Writeable RT */
 
     outBuf[n++] = I915_CMD_3DSTATE_VF_SGVS;   outBuf[n++] = 0U;
-    outBuf[n++] = I915_CMD_3DSTATE_VF;        outBuf[n++] = 1U; /* Statistics Enable */
+    outBuf[n++] = I915_CMD_3DSTATE_VF_STATS;  /* 1 DWORD: IA Statistics Enable = 1 */
+    outBuf[n++] = I915_CMD_3DSTATE_VF;        outBuf[n++] = 0U;
     outBuf[n++] = I915_CMD_3DSTATE_VF_TOPOLOGY; outBuf[n++] = 0x00000004U;
 
     outBuf[n++] = I915_CMD_3DSTATE_VERTEX_BUFFERS;
@@ -327,11 +328,16 @@ static int rcs_build_eu_ps_batch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = (DWORD)(vbGgtt >> 32);
     outBuf[n++] = vbBytes;
 
-    outBuf[n++] = I915_CMD_3DSTATE_VERTEX_ELEMS;
+    /* VE[0]: 16B VUE Header (DW0..3 = 0,0,0,0) so CLIP/SF find XYZW at VUE DW4..7! */
+    outBuf[n++] = I915_CMD_3DSTATE_VERTEX_ELEMS_2;
     outBuf[n++] = (1U << 25) | 0U;
-    outBuf[n++] = (1U << 28) | (1U << 24) | (1U << 20) | (1U << 16);
+    outBuf[n++] = (2U << 28) | (2U << 24) | (2U << 20) | (2U << 16); /* STORE_0 x4 */
+    outBuf[n++] = (1U << 25) | 0U;
+    outBuf[n++] = (1U << 28) | (1U << 24) | (1U << 20) | (1U << 16); /* STORE_SRC x4 (XYZW) */
     outBuf[n++] = I915_CMD_3DSTATE_VF_INSTANCING;
     outBuf[n++] = 0U; outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_VF_INSTANCING;
+    outBuf[n++] = (1U << 0); outBuf[n++] = 0U; /* VE 1 */
 
     outBuf[n++] = I915_CMD_3DPRIMITIVE;
     outBuf[n++] = 0x00000004U;
