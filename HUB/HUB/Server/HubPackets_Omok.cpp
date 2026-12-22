@@ -21,7 +21,7 @@ HUB_PACKET(MATCH_REQ)
 			return;
 	}
 
-	if (ROOMMGR.IsExistMatchMap(pPlayer, gameType))
+	if (ROOMMGR.IsExistMatchMap(pPlayer, GameType::GameOmok) || ROOMMGR.IsExistMatchMap(pPlayer, GameType::GameBaduk))
 		return;
 
 	MATCH_RES res;

@@ -16,6 +16,7 @@ public class RoomListItem
 public partial class LobbyPage : ContentPage
 {
     private readonly ObservableCollection<RoomListItem> _rooms = new();
+    private IDispatcherTimer? _lobbyPollTimer;
     private bool _inRoom = false;
 
     public LobbyPage()
@@ -32,6 +33,31 @@ public partial class LobbyPage : ContentPage
         NetProcess.EnterRoomReceived += OnEnterRoomReceived;
 
         RefreshUI();
+    }
+
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        if (User.IsLogin && !_inRoom)
+            NetProcess.SendReqRoomList();
+
+        if (_lobbyPollTimer == null)
+        {
+            _lobbyPollTimer = Dispatcher.CreateTimer();
+            _lobbyPollTimer.Interval = TimeSpan.FromSeconds(7);
+            _lobbyPollTimer.Tick += (_, _) =>
+            {
+                if (User.IsLogin && !_inRoom)
+                    NetProcess.SendReqRoomList();
+            };
+        }
+        _lobbyPollTimer.Start();
+    }
+
+    protected override void OnDisappearing()
+    {
+        _lobbyPollTimer?.Stop();
+        base.OnDisappearing();
     }
 
     private void OnSessionUpdated()

@@ -85,11 +85,17 @@
             <ctrl:BadukBoardView x:Name="BoardView" />
         </Grid>
 
-        <Grid Grid.Row="4" ColumnDefinitions="*,*" ColumnSpacing="10">
-            <Button x:Name="PassBtn" Grid.Column="0" Text="한수 쉼 (Pass)" FontSize="13" CornerRadius="14"
-                    BackgroundColor="#1E293B" TextColor="#E2E8F0" HeightRequest="44" Clicked="OnPassClicked" />
-            <Button x:Name="PutBtn" Grid.Column="1" Text="착수" FontSize="14" FontAttributes="Bold" CornerRadius="14"
-                    BackgroundColor="{StaticResource AccentIndigo}" TextColor="White" HeightRequest="44" Clicked="OnPutStoneClicked" />
+        <Grid Grid.Row="4" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="6">
+            <Button x:Name="UndoBtn" Grid.Column="0" Text="무르기" FontSize="12" CornerRadius="12"
+                    BackgroundColor="#1E293B" TextColor="#E2E8F0" HeightRequest="44" Padding="4,0" Clicked="OnUndoClicked" />
+            <Button x:Name="NumBtn" Grid.Column="1" Text="수순" FontSize="12" CornerRadius="12"
+                    BackgroundColor="#1E293B" TextColor="#94A3B8" HeightRequest="44" Padding="4,0" Clicked="OnToggleNumbersClicked" />
+            <Button x:Name="DiffBtn" Grid.Column="2" Text="중급" FontSize="12" CornerRadius="12"
+                    BackgroundColor="#1E293B" TextColor="#38BDF8" HeightRequest="44" Padding="4,0" Clicked="OnDifficultyClicked" />
+            <Button x:Name="PassBtn" Grid.Column="3" Text="쉼" FontSize="12" CornerRadius="12"
+                    BackgroundColor="#1E293B" TextColor="#E2E8F0" HeightRequest="44" Padding="4,0" Clicked="OnPassClicked" />
+            <Button x:Name="PutBtn" Grid.Column="4" Text="착수" FontSize="13" FontAttributes="Bold" CornerRadius="12"
+                    BackgroundColor="{StaticResource AccentIndigo}" TextColor="White" HeightRequest="44" Padding="4,0" Clicked="OnPutStoneClicked" />
         </Grid>
 
         <Grid Grid.Row="5" ColumnDefinitions="*,*,*,*" ColumnSpacing="8">

@@ -19,38 +19,111 @@ public sealed record BadukSituation(
     double Diff,
     eTeam LeadingTeam);
 
+public enum BadukAiDifficulty
+{
+    Easy = 0,
+    Normal = 1,
+    Hard = 2
+}
+
 public sealed class BadukEngine
 {
     public const int Size = 19;
     public const float Komi = 6.5f;
 
+    private sealed record Snapshot(
+        eTeam[,] Board,
+        int[,] MoveNumbers,
+        int KoX,
+        int KoY,
+        int PassCount,
+        int BlackCaptures,
+        int WhiteCaptures,
+        int MoveCount,
+        int LastX,
+        int LastY,
+        eTeam CurrentTurn);
+
     public eTeam[,] Board { get; } = new eTeam[Size, Size];
+    public int[,] MoveNumbers { get; } = new int[Size, Size];
     public int KoX { get; private set; } = -1;
     public int KoY { get; private set; } = -1;
     public int PassCount { get; private set; }
     public int BlackCaptures { get; private set; }
     public int WhiteCaptures { get; private set; }
+    public int MoveCount { get; private set; }
+    public int LastX { get; private set; } = -1;
+    public int LastY { get; private set; } = -1;
     public eTeam CurrentTurn { get; private set; } = eTeam.Black;
+    public bool CanUndo => _history.Count > 0;
 
     private static readonly int[] Dx = { 1, -1, 0, 0 };
     private static readonly int[] Dy = { 0, 0, 1, -1 };
     private readonly Random _rng = new();
+    private readonly Stack<Snapshot> _history = new();
+
+    private void PushSnapshot()
+    {
+        var b = new eTeam[Size, Size];
+        var m = new int[Size, Size];
+        Array.Copy(Board, b, Board.Length);
+        Array.Copy(MoveNumbers, m, MoveNumbers.Length);
+        _history.Push(new Snapshot(b, m, KoX, KoY, PassCount, BlackCaptures, WhiteCaptures, MoveCount, LastX, LastY, CurrentTurn));
+    }
+
+    private void RestoreSnapshot(Snapshot s)
+    {
+        Array.Copy(s.Board, Board, Board.Length);
+        Array.Copy(s.MoveNumbers, MoveNumbers, MoveNumbers.Length);
+        KoX = s.KoX;
+        KoY = s.KoY;
+        PassCount = s.PassCount;
+        BlackCaptures = s.BlackCaptures;
+        WhiteCaptures = s.WhiteCaptures;
+        MoveCount = s.MoveCount;
+        LastX = s.LastX;
+        LastY = s.LastY;
+        CurrentTurn = s.CurrentTurn;
+    }
+
+    public bool UndoLastRound(eTeam humanTeam = eTeam.Black)
+    {
+        if (_history.Count == 0)
+            return false;
+
+        while (_history.Count > 0)
+        {
+            var snap = _history.Pop();
+            RestoreSnapshot(snap);
+            if (CurrentTurn == humanTeam)
+                return true;
+        }
+        return true;
+    }
 
     public void Reset()
     {
         Array.Clear(Board, 0, Board.Length);
+        Array.Clear(MoveNumbers, 0, MoveNumbers.Length);
+        _history.Clear();
         KoX = -1;
         KoY = -1;
         PassCount = 0;
         BlackCaptures = 0;
         WhiteCaptures = 0;
+        MoveCount = 0;
+        LastX = -1;
+        LastY = -1;
         CurrentTurn = eTeam.Black;
     }
 
     public bool Pass(out bool bothPassed)
     {
+        PushSnapshot();
         KoX = -1;
         KoY = -1;
+        LastX = -1;
+        LastY = -1;
         PassCount++;
         CurrentTurn = CurrentTurn == eTeam.Black ? eTeam.White : eTeam.Black;
         bothPassed = PassCount >= 2;
@@ -65,6 +138,8 @@ public sealed class BadukEngine
 
         if (x == KoX && y == KoY)
             return BadukPlaceStatus.KoViolation;
+
+        PushSnapshot();
 
         eTeam opp = team == eTeam.Black ? eTeam.White : eTeam.Black;
         Board[y, x] = team;
@@ -82,6 +157,7 @@ public sealed class BadukEngine
                 foreach (var pt in oppGroup)
                 {
                     Board[pt.Y, pt.X] = eTeam.None;
+                    MoveNumbers[pt.Y, pt.X] = 0;
                     captured.Add(pt);
                 }
             }
@@ -90,6 +166,7 @@ public sealed class BadukEngine
         var (myGroup, myLibs) = CollectGroup(x, y, team);
         if (myLibs == 0 && captured.Count == 0)
         {
+            _history.Pop();
             Board[y, x] = eTeam.None;
             return BadukPlaceStatus.Suicide;
         }
@@ -110,6 +187,10 @@ public sealed class BadukEngine
         else
             WhiteCaptures += captured.Count;
 
+        MoveCount++;
+        MoveNumbers[y, x] = MoveCount;
+        LastX = x;
+        LastY = y;
         PassCount = 0;
         CurrentTurn = opp;
         return BadukPlaceStatus.Ok;
@@ -282,11 +363,18 @@ public sealed class BadukEngine
         return new BadukSituation(map, blackTerr, whiteTerr, blackCaptures, whiteCaptures, blackTotal, whiteTotal, diff, lead);
     }
 
-    public (bool IsPass, int X, int Y) ChooseAiMove(eTeam aiTeam)
+    public (bool IsPass, int X, int Y) ChooseAiMove(eTeam aiTeam, BadukAiDifficulty difficulty = BadukAiDifficulty.Normal)
     {
         eTeam opp = aiTeam == eTeam.Black ? eTeam.White : eTeam.Black;
         int bestScore = int.MinValue;
         int bestX = -1, bestY = -1;
+
+        int noiseMax = difficulty switch
+        {
+            BadukAiDifficulty.Easy => 40,
+            BadukAiDifficulty.Hard => 2,
+            _ => 8
+        };
 
         for (int y = 0; y < Size; y++)
         {
@@ -299,7 +387,10 @@ public sealed class BadukEngine
                 if (score == int.MinValue)
                     continue;
 
-                score += _rng.Next(0, 6);
+                if (difficulty == BadukAiDifficulty.Hard && (x == 3 || x == 9 || x == 15) && (y == 3 || y == 9 || y == 15))
+                    score += 8;
+
+                score += _rng.Next(0, noiseMax);
                 if (score > bestScore)
                 {
                     bestScore = score;

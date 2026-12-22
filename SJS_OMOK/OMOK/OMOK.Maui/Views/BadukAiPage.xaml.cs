@@ -7,6 +7,7 @@ namespace OMOK.Views;
 public partial class BadukAiPage : ContentPage
 {
     private readonly BadukEngine _engine = new();
+    private BadukAiDifficulty _difficulty = BadukAiDifficulty.Normal;
     private bool _isPlaying = false;
     private bool _aiThinking = false;
 
@@ -32,6 +33,9 @@ public partial class BadukAiPage : ContentPage
             StatusLabel.Text = "Baduk AI";
             ScoreBtn.Text = "Analyze";
             NewBtn.Text = "New";
+            UndoBtn.Text = "Undo";
+            NumBtn.Text = "Moves";
+            DiffBtn.Text = "Normal";
             PassBtn.Text = "Pass";
             PutBtn.Text = "Place";
         }
@@ -43,6 +47,7 @@ public partial class BadukAiPage : ContentPage
     {
         _engine.Reset();
         BoardView.ClearBoard();
+        BoardView.SetMoveNumbers(_engine.MoveNumbers);
         _isPlaying = true;
         _aiThinking = false;
 
@@ -55,6 +60,7 @@ public partial class BadukAiPage : ContentPage
     private void RefreshInfo(int lastX, int lastY)
     {
         BoardView.SyncFromBoard(_engine.Board, lastX, lastY, _engine.KoX, _engine.KoY);
+        BoardView.SetMoveNumbers(_engine.MoveNumbers);
         SituationBanner.IsVisible = false;
         BlackCapLabel.Text = User.Locale != "ko" ? $"Captures: {_engine.BlackCaptures}" : $"사석: {_engine.BlackCaptures}";
         WhiteCapLabel.Text = User.Locale != "ko" ? $"Captures: {_engine.WhiteCaptures} (+6.5)" : $"사석: {_engine.WhiteCaptures} (덤 6.5)";
@@ -75,7 +81,7 @@ public partial class BadukAiPage : ContentPage
             return;
         }
 
-        var (isPass, ax, ay) = await Task.Run(() => _engine.ChooseAiMove(eTeam.White));
+        var (isPass, ax, ay) = await Task.Run(() => _engine.ChooseAiMove(eTeam.White, _difficulty));
         if (isPass)
         {
             _engine.Pass(out bool bothPassed);
@@ -153,6 +159,38 @@ public partial class BadukAiPage : ContentPage
     private void OnRightClicked(object? sender, EventArgs e) => BoardView.MoveAim(1, 0);
     private void OnUpClicked(object? sender, EventArgs e) => BoardView.MoveAim(0, -1);
     private void OnDownClicked(object? sender, EventArgs e) => BoardView.MoveAim(0, 1);
+
+    private void OnUndoClicked(object? sender, EventArgs e)
+    {
+        if (!_isPlaying || _aiThinking || !_engine.CanUndo)
+            return;
+
+        if (_engine.UndoLastRound(eTeam.Black))
+            RefreshInfo(_engine.LastX, _engine.LastY);
+    }
+
+    private void OnToggleNumbersClicked(object? sender, EventArgs e)
+    {
+        BoardView.ShowMoveNumbers = !BoardView.ShowMoveNumbers;
+        NumBtn.TextColor = BoardView.ShowMoveNumbers ? Color.FromArgb("#F59E0B") : Color.FromArgb("#94A3B8");
+    }
+
+    private void OnDifficultyClicked(object? sender, EventArgs e)
+    {
+        _difficulty = _difficulty switch
+        {
+            BadukAiDifficulty.Easy => BadukAiDifficulty.Normal,
+            BadukAiDifficulty.Normal => BadukAiDifficulty.Hard,
+            _ => BadukAiDifficulty.Easy
+        };
+
+        DiffBtn.Text = _difficulty switch
+        {
+            BadukAiDifficulty.Easy => User.Locale != "ko" ? "Easy" : "초급",
+            BadukAiDifficulty.Hard => User.Locale != "ko" ? "Hard" : "고급",
+            _ => User.Locale != "ko" ? "Normal" : "중급"
+        };
+    }
 
     private void OnPassClicked(object? sender, EventArgs e)
     {

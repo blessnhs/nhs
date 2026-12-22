@@ -256,6 +256,11 @@ template<template<class T> class CreationPolicy> PLAYER_PTR RoomContainer<Creati
 
 	WriteLockGuard lock(m_MatchMapLock);
 	auto& map = (gameType == GameType::GameBaduk) ? m_BadukMatchMap : m_MatchMap;
+	const int reqLevel = requester->m_Char[0].GetLevel();
+
+	auto bestIter = map.end();
+	int bestDiff = INT_MAX;
+
 	for (auto iter = map.begin(); iter != map.end(); )
 	{
 		PLAYER_PTR candidate = iter->second;
@@ -293,8 +298,22 @@ template<template<class T> class CreationPolicy> PLAYER_PTR RoomContainer<Creati
 			continue;
 		}
 
-		map.erase(iter);
-		return candidate;
+		int diff = std::abs(candidate->m_Char[0].GetLevel() - reqLevel);
+		if (diff < bestDiff)
+		{
+			bestDiff = diff;
+			bestIter = iter;
+			if (diff == 0)
+				break;
+		}
+		++iter;
+	}
+
+	if (bestIter != map.end())
+	{
+		PLAYER_PTR matched = bestIter->second;
+		map.erase(bestIter);
+		return matched;
 	}
 	return PLAYER_PTR();
 }

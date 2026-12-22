@@ -29,10 +29,19 @@ public partial class GameResultPopup : PopupPage
             ? $"승자: {nty.VarName}"
             : $"Winner: {nty.VarName}";
 
+        int prevLv = User.myInfo.level;
         int myLv = iWon ? nty.VarLevel2 : nty.VarLevel1;
         int myPt = iWon ? nty.VarLevelPoint2 : nty.VarLevelPoint1;
         User.myInfo.level = myLv;
         User.myInfo.score = myPt;
+
+        if (iWon && myLv > prevLv)
+        {
+            PromotionBanner.IsVisible = true;
+            PromotionLabel.Text = User.Locale == "ko"
+                ? $"🎉 승급 축하! {Helper.LevelConverter(prevLv)} → {Helper.LevelConverter(myLv)}"
+                : $"🎉 Promoted! {Helper.LevelConverter(prevLv)} → {Helper.LevelConverter(myLv)}";
+        }
 
         LevelInfoLabel.Text = User.Locale == "ko"
             ? $"현재 등급: {Helper.LevelConverter(myLv)} ({myPt}점)"

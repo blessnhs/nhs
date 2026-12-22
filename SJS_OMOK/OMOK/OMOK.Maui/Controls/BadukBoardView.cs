@@ -14,8 +14,16 @@ public class BadukBoardView : GraphicsView, IDrawable
     private int _koX = -1;
     private int _koY = -1;
     private eTeam[,]? _territoryOverlay;
+    private int[,]? _moveNumbers;
+    private bool _showMoveNumbers = false;
 
     public bool IsShowingTerritory => _territoryOverlay != null;
+
+    public bool ShowMoveNumbers
+    {
+        get => _showMoveNumbers;
+        set { _showMoveNumbers = value; Invalidate(); }
+    }
 
     public int AimX
     {
@@ -94,6 +102,12 @@ public class BadukBoardView : GraphicsView, IDrawable
         if (_territoryOverlay == null)
             return;
         _territoryOverlay = null;
+        Invalidate();
+    }
+
+    public void SetMoveNumbers(int[,]? moveNumbers)
+    {
+        _moveNumbers = moveNumbers;
         Invalidate();
     }
 
@@ -293,6 +307,14 @@ public class BadukBoardView : GraphicsView, IDrawable
                     canvas.StrokeColor = Color.FromArgb("#809A9183");
                     canvas.StrokeSize = 0.75f;
                     canvas.DrawCircle(cx, cy, stoneR);
+                }
+
+                if (_showMoveNumbers && _moveNumbers != null && _moveNumbers[r, c] > 0)
+                {
+                    canvas.FontColor = team == eTeam.Black ? Color.FromArgb("#E2E8F0") : Color.FromArgb("#0F172A");
+                    canvas.FontSize = Math.Max(7f, stoneR * 0.92f);
+                    canvas.DrawString(_moveNumbers[r, c].ToString(), cx - stoneR, cy - stoneR, stoneR * 2, stoneR * 2,
+                        HorizontalAlignment.Center, VerticalAlignment.Center);
                 }
             }
         }
