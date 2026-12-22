@@ -9181,3 +9181,67 @@ WEBROWSER 에서 WWW.NAVER.COM 접속해서 로그인버튼 누르면 저렇게 
 
 ---
 
+<!-- agy-entry:10943:PLANNER_RESPONSE:2026-12-22T13:40:57Z -->
+### 어시스턴트 응답 (2026-12-22T13:40:57Z)
+
+유튜브 재생/오디오가 정상 동작한다니 다행입니다!
+[Screenshot-20261222-223046.png](file:///H:/Screenshot-20261222-223046.png)의 **네이버 로그인(`nid.naver.com/nidlogin.login`) 화면 깨짐(빈 버튼 바)** 문제를 수정·빌드·USB 배포·Git Push 완료했습니다.
+
+---
+
+### 1. 원인
+- `nid.naver.com/nidlogin.login`의 `<button>` 태그 내부에는 공백/줄바꿈 문자와 중첩 요소(`<span>` 등)가 포함되어 있습니다.
+- 기존 [webbrowser.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/webbrowser.c#L4684-L4694) 및 [webbrowser.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/webbrowser.c#L4975)에서:
+  1. `inButton` 수집 루프가 앞뒤 공백·줄바꿈을 그대로 `btnBuf`에 누적했습니다.
+  2. `</button>` 처리 시 `btnLen > 0`이기만 하면 기본 라벨(`Submit` / `Action`)을 **공백 문자열**로 덮어써 버려 5개의 빈 청록색 버튼 막대로 표시되었습니다.
+  3. `<button>`의 `aria-label` / `title` 속성을 폴백 라벨로 읽지 않았습니다.
+
+---
+
+### 2. 수정내역
+- [webbrowser.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/webbrowser.c#L4668-L4694): `<button>` 파싱 시 `aria-label` → `title` 순으로 폴백 라벨을 읽고, `</button>` 시 뒷공백을 제거한 뒤 실제 문자가 있을 때만 라벨을 덮어쓰도록 수정했습니다.
+- [webbrowser.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/webbrowser.c#L4980-L4987): `inButton` 누적 시 `\r`, `\n`, `\t`를 공백으로 정규화하고 앞공백·연속공백을 제거하도록 수정했습니다.
+- [CHAT_HISTORY_FULL.md](file:///C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md): 누락된 대화 내역 4건(Turn #225까지) 추가(append).
+
+> **참고**: `nid.naver.com` 자체는 CSS Flexbox/Grid와 네이버 전용 JS 보안/암호화 스크립트(`bvsd` 등)에 크게 의존하므로, 버튼 라벨이 복구되더라도 레이아웃이 세로형 HTML로 단순 표시되거나 실제 로그인 제출은 네이버 보안 검증 단계에서 막힐 수 있습니다.
+
+---
+
+### 3. 검증 · USB 배포 · Git Push
+- **빌드**: `wsl -e make -C /mnt/c/work/nhs/nhs/JG_Pretty/os -f makefile.uefi WinApps image` 성공.
+- **USB 배포**: `H:\WinApps\webbrowser\webbrowser.exe` (`1,853,952` bytes, SHA-256 `C2128064D4E083FA6F04B26CD25E2350D5BA4AC99F08DC4E8ADD949ABBABEF86` 일치).
+- **Git Push**: `94d6fe7a..248ba7f0  main -> main`.
+
+---
+
+<!-- agy-entry:10944:USER_INPUT:2026-12-22T13:41:47Z -->
+## Turn #226 — 사용자 (2026-12-22T13:41:47Z)
+
+PPSSPP 실행화면인데 너무 느려
+
+[file "C:/Users/nhs/.gemini/antigravity/brain/8d5b450e-1236-4219-a7f3-d7df7d875576/.user_uploaded/media_1797946900407_12854dc1.mp4" (uploaded as "223517492-20MB.mp4") was omitted because its type "application/octet-stream" is unsupported by the model; read it from that path if needed]
+
+<!-- agy-entry:10949:PLANNER_RESPONSE:2026-12-22T13:42:23Z -->
+### 어시스턴트 응답 (2026-12-22T13:42:23Z)
+
+업로드해 주신 PPSSPP 영상에서 프레임을 추출(`task-10947`)하여 화면 상태와 FPS를 확인 중입니다. 완료되는 대로 분석하겠습니다.
+
+---
+
+<!-- agy-entry:10965:PLANNER_RESPONSE:2026-12-22T13:44:07Z -->
+### 어시스턴트 응답 (2026-12-22T13:44:07Z)
+
+영상 프레임(`20s`, `38s`, `55s`)에서 `FPS: 12.0 | VPS: 11.8`로 **프레임 스킵이 적용되지 않고 있음**을 확인했습니다. `ppsspp.exe`가 어떤 설정 키/렌더링 경로를 사용하는지(`task-10964`) 확인 중입니다.
+
+---
+
+<!-- agy-entry:10985:PLANNER_RESPONSE:2026-12-22T13:46:26Z -->
+### 어시스턴트 응답 (2026-12-22T13:46:26Z)
+
+엄청난 병목을 찾았습니다!
+[Win32GUI.c](file:///C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/WIN32/Win32GUI.c#L3094-L3155)의 `w32_StretchDIBits()`에서 **창 DC(`!dc->isMemDC`)로 직접 출력할 때** `MemDC` 고속 경로를 타지 못하고, 매 픽셀(`~110만 픽셀/프레임`)마다 **정수 나눗셈 `(dx * srcW) / dstW` + `dc_put_pixel()` → `DrawPixel()`(윈도우 락 획득/해제)**를 수행하고 있었습니다. (흰 로딩 화면에서도 `13.0 FPS`였던 원인!)
+
+프레임당 1회 락 + 16.16 고정소수점 직접 행 스케일링 고속 경로를 추가하고 `Kernel64.bin`을 재빌드(`task-10984`) 중입니다. 완료되는 대로 USB 배포 및 Git 푸시를 진행하겠습니다.
+
+---
+

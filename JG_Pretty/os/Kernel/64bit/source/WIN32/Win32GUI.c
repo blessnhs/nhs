@@ -3094,6 +3094,65 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
         return srcH;
     }
 
+    /* Fast direct-to-window 32-bit BGRA StretchDIBits: lock window ONCE per frame
+     * and scale using 16.16 fixed-point stepping (no per-pixel lock/divide!). */
+    if (!dc->isMemDC && bpp == 32 && dc->winIdx >= 0 && dc->winIdx < WIN32_MAX_WINDOWS)
+    {
+        WIN32_WINDOW* pWin = &pProc->windows[dc->winIdx];
+        if (!pWin->used || pWin->jgWinId == WINDOW_INVALIDID) return 0;
+        WINDOW* pstWindow = GetWindowWithWindowLock(pWin->jgWinId);
+        if (pstWindow && pstWindow->pstWindowBuffer)
+        {
+            int winW = pstWindow->stArea.iX2 - pstWindow->stArea.iX1 + 1;
+            int winH = pstWindow->stArea.iY2 - pstWindow->stArea.iY1 + 1;
+            int baseY = WINDOW_TITLEBAR_HEIGHT + yDest;
+            int dyStart = (baseY < 0) ? -baseY : 0;
+            int dyEnd = (baseY + dstH > winH) ? (winH - baseY) : dstH;
+            int dxStart = (xDest < 0) ? -xDest : 0;
+            int dxEnd = (xDest + dstW > winW) ? (winW - xDest) : dstW;
+            if (dyStart < dyEnd && dxStart < dxEnd)
+            {
+                QWORD xStep = ((QWORD)srcW << 16) / (QWORD)dstW;
+                QWORD yStep = ((QWORD)srcH << 16) / (QWORD)dstH;
+                QWORD uStart = (QWORD)dxStart * xStep;
+                for (int dy = dyStart; dy < dyEnd; dy++)
+                {
+                    int sy = ySrc + (int)(((QWORD)dy * yStep) >> 16);
+                    if ((unsigned)sy >= (unsigned)bmH) continue;
+                    int rowIdx = topDown ? sy : (bmH - 1 - sy);
+                    const DWORD* srcRow = (const DWORD*)(bits + (QWORD)rowIdx * (QWORD)stride);
+                    COLOR* dstRow = pstWindow->pstWindowBuffer + (QWORD)(baseY + dy) * (QWORD)winW + xDest;
+                    if (dstW == srcW && xSrc + dxStart >= 0 && xSrc + dxEnd <= bmW)
+                    {
+                        MemCpy(dstRow + dxStart, srcRow + xSrc + dxStart, (QWORD)(dxEnd - dxStart) * 4);
+                    }
+                    else
+                    {
+                        QWORD u = uStart;
+                        for (int dx = dxStart; dx < dxEnd; dx++)
+                        {
+                            int sx = xSrc + (int)(u >> 16);
+                            u += xStep;
+                            if ((unsigned)sx < (unsigned)bmW)
+                                dstRow[dx] = srcRow[sx] & 0x00FFFFFFU;
+                        }
+                    }
+                }
+                Unlock(&pstWindow->stLock);
+                RECT dirtyArea;
+                dirtyArea.iX1 = xDest + dxStart;
+                dirtyArea.iY1 = baseY + dyStart;
+                dirtyArea.iX2 = xDest + dxEnd - 1;
+                dirtyArea.iY2 = baseY + dyEnd - 1;
+                UpdateScreenByWindowArea(pWin->jgWinId, &dirtyArea);
+                return srcH;
+            }
+            Unlock(&pstWindow->stLock);
+            return srcH;
+        }
+        if (pstWindow) Unlock(&pstWindow->stLock);
+    }
+
     for (int dy = 0; dy < dstH; dy++)
     {
         int sy = ySrc + (dy * srcH) / dstH;
