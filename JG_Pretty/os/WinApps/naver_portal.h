@@ -673,7 +673,7 @@ static void paint_naver_portal(HDC dc, TAB_STATE* t)
             { "$",  "증권",   RGB_W32(5, 150, 105),  "https://finance.naver.com/" },
             { "H",  "부동산", RGB_W32(22, 163, 74),  "https://land.naver.com/" },
             { "P",  "지도",   RGB_W32(2, 132, 199),  "https://map.naver.com/" },
-            { "W",  "웹툰",   RGB_W32(0, 208, 96),   "https://comic.naver.com/webtoon?week=mon" },
+            { "W",  "웹툰",   RGB_W32(0, 208, 96),   "https://comic.naver.com/index" },
             { "Z",  "치지직", RGB_W32(24, 24, 27),   "https://chzzk.naver.com/" }
         };
         int step = 64;
@@ -715,7 +715,7 @@ static void paint_naver_portal(HDC dc, TAB_STATE* t)
         int btnX1 = leftX + leftW - 138, btnX2 = leftX + leftW - 16;
         nv_fill(dc, btnX1, ly + 16, btnX2, ly + 48, RGB_W32(43, 76, 184));
         nv_str_center_u8(dc, btnX1, btnX2, ly + 24, "웹툰 바로가기 >", cWhite, 1);
-        nv_add_hit(nv, leftX, ly, leftX + leftW, ly + bh, NH_URL, 0, "https://comic.naver.com/webtoon?week=mon");
+        nv_add_hit(nv, leftX, ly, leftX + leftW, ly + bh, NH_URL, 0, "https://comic.naver.com/index");
         ly += bh + 14;
     }
 
@@ -762,11 +762,11 @@ static void paint_naver_portal(HDC dc, TAB_STATE* t)
         if (nv->yonhapCount > 0)
         {
             int yi = nv->yonhapCur % nv->yonhapCount;
-            int hx1 = sb1 + 190, hx2 = sb2 - 122;
+            int hx1 = sb1 + 190, hx2 = sb2 - 140;
             nv_str_ek(dc, hx1, sby1 + 11, nv->yonhapTitle[yi], (hx2 - hx1) / CHAR_W, cInk, 0);
             nv_add_hit(nv, hx1, sby1 + 2, hx2, sby2 - 2, NH_URL, 0, nv->yonhapUrl[yi]);
-            nv_str_u8(dc, sb2 - 116, sby1 + 11, "[다음속보]", 10, cGreenDk, 0);
-            nv_add_hit(nv, sb2 - 118, sby1 + 2, sb2 - 48, sby2 - 2, NH_YONHAP_NEXT, 0, 0);
+            nv_str_u8(dc, sb2 - 134, sby1 + 11, "[다음속보]", 10, cGreenDk, 0);
+            nv_add_hit(nv, sb2 - 136, sby1 + 2, sb2 - 54, sby2 - 2, NH_YONHAP_NEXT, 0, 0);
         }
         nv_str_u8(dc, sb2 - 46, sby1 + 11, "뉴스홈", 6, cDnBlue, 1);
         nv_add_hit(nv, sb2 - 48, sby1 + 2, sb2 - 4, sby2 - 2, NH_URL, 0, "https://news.naver.com/");
@@ -951,7 +951,7 @@ static void paint_naver_portal(HDC dc, TAB_STATE* t)
 
         struct { const char* lbl; int bold; const char* url; } fTabs[7] = {
             { "추천",     1, "https://www.naver.com/" },
-            { "웹툰",     1, "https://comic.naver.com/webtoon?week=mon" },
+            { "웹툰",     1, "https://comic.naver.com/index" },
             { "카테크",   0, "https://news.naver.com/section/103" },
             { "패션뷰티", 0, "https://shopping.naver.com/" },
             { "리빙푸드", 0, "https://shopping.naver.com/" },
@@ -1030,9 +1030,9 @@ static void paint_naver_portal(HDC dc, TAB_STATE* t)
         int ch = 186;
         nv_card(dc, rightX, ry, rightX + rightW, ry + ch);
         nv_str_u8(dc, rightX + 18, ry + 15, "날씨", 6, cInk, 1);
-        nv_fill(dc, rightX + 60, ry + 13, rightX + 132, ry + 33, cSubBar);
-        nv_border(dc, rightX + 60, ry + 13, rightX + 132, ry + 33, cBorder);
-        nv_str_center_u8(dc, rightX + 60, rightX + 132, ry + 15, "예보 비교", cSub, 0);
+        nv_fill(dc, rightX + 58, ry + 13, rightX + 144, ry + 33, cSubBar);
+        nv_border(dc, rightX + 58, ry + 13, rightX + 144, ry + 33, cBorder);
+        nv_str_center_u8(dc, rightX + 58, rightX + 144, ry + 15, "예보 비교", cSub, 0);
         nv_str_u8(dc, rightX + rightW - 92, ry + 15, "서울특별시", 12, cMuted, 0);
         nv_hline(dc, rightX + 16, rightX + rightW - 16, ry + 44, cGrid);
 
@@ -1154,7 +1154,7 @@ static void paint_naver_portal(HDC dc, TAB_STATE* t)
         nv_border(dc, c2, wy1, c2 + hw, wy2, RGB_W32(167, 243, 208));
         nv_str_u8(dc, c2 + 12, wy1 + 10, "NAVER 웹툰", 12, cGreenDk, 1);
         nv_str_u8(dc, c2 + 12, wy1 + 36, "요일별 전체보기 >", 18, cInk, 0);
-        nv_add_hit(nv, c2, wy1, c2 + hw, wy2, NH_URL, 0, "https://comic.naver.com/webtoon?week=mon");
+        nv_add_hit(nv, c2, wy1, c2 + hw, wy2, NH_URL, 0, "https://comic.naver.com/index");
 
         int wy3 = ry + 124, wy4 = ry + 190;
         nv_fill(dc, c1, wy3, c1 + hw, wy4, cSubBar);

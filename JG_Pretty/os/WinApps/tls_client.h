@@ -33,9 +33,12 @@ typedef struct TLS_CONN TLS_CONN;
 TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutMs,
                       char* errBuf, int errCap);
 
+#define TLS_ERR_WOULDBLOCK (-2)
+
 /* Send / Receive plaintext over established TLS session */
 int  tls_write(TLS_CONN* c, const tls_u8* buf, int len);
 int  tls_read(TLS_CONN* c, tls_u8* buf, int cap, tls_u32 timeoutMs);
+int  tls_read_nb(TLS_CONN* c, tls_u8* buf, int cap);
 
 /* Session info string e.g. "TLS 1.3 AES-128-GCM" or "TLS 1.2 ChaCha20" */
 const char* tls_get_info(const TLS_CONN* c);

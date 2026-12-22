@@ -565,7 +565,7 @@ typedef struct {
     int w, h, ncomp, maxH, maxV, dri;
     int cid[3], hsamp[3], vsamp[3], qsel[3], dcSel[3], acSel[3], pred[3];
     int qt[4][64];
-    JPG_HUFF huff[2][2];
+    JPG_HUFF huff[2][4];
 } JPG_DEC;
 
 static int jpg_get_byte(JPG_DEC* j) { return (j->pos < j->len) ? j->data[j->pos++] : 0; }
@@ -616,7 +616,7 @@ static void jpg_parse_dht_data(JPG_DEC* j, const img_u8* p, int rem)
     while (rem > 17)
     {
         img_u8 info = *p++; rem--;
-        int tc = (info >> 4) & 1, th = info & 1;
+        int tc = (info >> 4) & 1, th = info & 3;
         JPG_HUFF* h = &j->huff[tc][th];
         int sum = 0;
         for (int i = 1; i <= 16; i++) { h->count[i] = *p++; rem--; sum += h->count[i]; }
@@ -779,6 +779,237 @@ static const img_u8 kStdDHT[416] = {
     0xF9,0xFA
 };
 
+static int jpg_ycbcr_to_bgra(JPG_DEC* j, int mcusX, int mcusY, int mcuW, int mcuH,
+                             img_u8 (*getBlk)[4][64], int (*fn)(void* ctx, int mx, int my, img_u8 out[3][4][64]),
+                             void* ctx, img_u8* bgra)
+{
+    img_u8 compBlk[3][4][64];
+    (void)getBlk;
+    for (int my = 0; my < mcusY; my++)
+    {
+        for (int mx = 0; mx < mcusX; mx++)
+        {
+            if (!fn(ctx, mx, my, compBlk)) return 0;
+            for (int py = 0; py < mcuH; py++)
+            {
+                int yy = my * mcuH + py;
+                if (yy >= j->h) break;
+                img_u8* dstRow = bgra + yy * j->w * 4;
+                for (int px = 0; px < mcuW; px++)
+                {
+                    int xx = mx * mcuW + px;
+                    if (xx >= j->w) break;
+                    int yx = (px * j->hsamp[0]) / j->maxH;
+                    int yy2 = (py * j->vsamp[0]) / j->maxV;
+                    int ybi = (yy2 >> 3) * j->hsamp[0] + (yx >> 3);
+                    int Y = compBlk[0][ybi & 3][((yy2 & 7) << 3) | (yx & 7)];
+                    img_u8 r, g, b;
+                    if (j->ncomp == 3)
+                    {
+                        int cbx = (px * j->hsamp[1]) / j->maxH, cby = (py * j->vsamp[1]) / j->maxV;
+                        int cbi = (cby >> 3) * j->hsamp[1] + (cbx >> 3);
+                        int crx = (px * j->hsamp[2]) / j->maxH, cry = (py * j->vsamp[2]) / j->maxV;
+                        int cri = (cry >> 3) * j->hsamp[2] + (crx >> 3);
+                        int Cb = (int)compBlk[1][cbi & 3][((cby & 7) << 3) | (cbx & 7)] - 128;
+                        int Cr = (int)compBlk[2][cri & 3][((cry & 7) << 3) | (crx & 7)] - 128;
+                        r = clamp8(Y + ((359 * Cr) >> 8));
+                        g = clamp8(Y - ((88 * Cb + 183 * Cr) >> 8));
+                        b = clamp8(Y + ((454 * Cb) >> 8));
+                    }
+                    else r = g = b = (img_u8)Y;
+                    img_u8* dp = dstRow + xx * 4;
+                    dp[0] = b; dp[1] = g; dp[2] = r; dp[3] = 255;
+                }
+            }
+        }
+    }
+    return 1;
+}
+
+typedef struct {
+    JPG_DEC* j;
+    int      mcusX;
+    short*   compCoefs[3];
+    int      compStride[3];
+} PROG_CTX;
+
+static int prog_emit_mcu(void* ctx, int mx, int my, img_u8 out[3][4][64])
+{
+    PROG_CTX* pc = (PROG_CTX*)ctx;
+    JPG_DEC* j = pc->j;
+    int coef[64];
+    for (int c = 0; c < j->ncomp; c++)
+    {
+        const int* qt = j->qt[j->qsel[c]];
+        int bi = 0;
+        for (int bv = 0; bv < j->vsamp[c] && bi < 4; bv++)
+        {
+            for (int bh = 0; bh < j->hsamp[c] && bi < 4; bh++)
+            {
+                int bx = mx * j->hsamp[c] + bh;
+                int by = my * j->vsamp[c] + bv;
+                const short* zb = pc->compCoefs[c] + (size_t)(by * pc->compStride[c] + bx) * 64U;
+                for (int k = 0; k < 64; k++) coef[kJpgZZ[k]] = (int)zb[k] * qt[kJpgZZ[k]];
+                idct_8x8(coef, out[c][bi]);
+                bi++;
+            }
+        }
+    }
+    return 1;
+}
+
+static void prog_decode_scan(JPG_DEC* j, PROG_CTX* pc, int ns, const int scanComps[3],
+                             int ss, int se, int ah, int al)
+{
+    if (!j->huff[0][0].valid) jpg_parse_dht_data(j, kStdDHT, sizeof(kStdDHT));
+    j->bitBuf = 0; j->bitCnt = 0;
+    j->pred[0] = j->pred[1] = j->pred[2] = 0;
+    int eobRun = 0;
+    int mcuW = j->maxH * 8, mcuH = j->maxV * 8;
+    int mcusX = (j->w + mcuW - 1) / mcuW;
+    int mcusY = (j->h + mcuH - 1) / mcuH;
+
+    int totalUnits = 0, stepX = 1, stepY = 1;
+    if (ns == 1)
+    {
+        int c = scanComps[0];
+        stepX = (j->w * j->hsamp[c] + mcuW - 1) / mcuW;
+        stepY = (j->h * j->vsamp[c] + mcuH - 1) / mcuH;
+    }
+    else
+    {
+        stepX = mcusX;
+        stepY = mcusY;
+    }
+
+    for (int uy = 0; uy < stepY; uy++)
+    {
+        for (int ux = 0; ux < stepX; ux++)
+        {
+            if (j->dri > 0 && totalUnits > 0 && (totalUnits % j->dri) == 0)
+            {
+                j->bitBuf = 0; j->bitCnt = 0;
+                j->pred[0] = j->pred[1] = j->pred[2] = 0;
+                eobRun = 0;
+                while (j->pos + 1 < j->len && j->data[j->pos] != 0xFF) j->pos++;
+                if (j->pos + 1 < j->len && j->data[j->pos] == 0xFF &&
+                    j->data[j->pos + 1] >= 0xD0 && j->data[j->pos + 1] <= 0xD7)
+                    j->pos += 2;
+            }
+            totalUnits++;
+
+            for (int si = 0; si < ns; si++)
+            {
+                int c = scanComps[si];
+                int hcnt = (ns == 1) ? 1 : j->hsamp[c];
+                int vcnt = (ns == 1) ? 1 : j->vsamp[c];
+                for (int bv = 0; bv < vcnt; bv++)
+                {
+                    for (int bh = 0; bh < hcnt; bh++)
+                    {
+                        int bx = (ns == 1) ? ux : (ux * hcnt + bh);
+                        int by = (ns == 1) ? uy : (uy * vcnt + bv);
+                        short* b = pc->compCoefs[c] + (size_t)(by * pc->compStride[c] + bx) * 64U;
+
+                        if (ss == 0 && se == 0)
+                        {
+                            if (ah == 0)
+                            {
+                                int t = jpg_huff_decode(j, &j->huff[0][j->dcSel[c]]);
+                                int diff = (t > 0) ? jpg_extend(jpg_read_bits(j, t), t) : 0;
+                                j->pred[c] += diff;
+                                b[0] = (short)(j->pred[c] << al);
+                            }
+                            else
+                            {
+                                if (jpg_read_bits(j, 1)) b[0] |= (short)(1 << al);
+                            }
+                        }
+                        else if (ss > 0 && ah == 0)
+                        {
+                            if (eobRun > 0) { eobRun--; continue; }
+                            const JPG_HUFF* ahf = &j->huff[1][j->acSel[c]];
+                            for (int k = ss; k <= se; )
+                            {
+                                int rs = jpg_huff_decode(j, ahf);
+                                int r = (rs >> 4) & 0xF, s = rs & 0xF;
+                                if (s == 0)
+                                {
+                                    if (r == 15) { k += 16; }
+                                    else
+                                    {
+                                        eobRun = (1 << r) + (r > 0 ? jpg_read_bits(j, r) : 0) - 1;
+                                        break;
+                                    }
+                                }
+                                else
+                                {
+                                    k += r;
+                                    if (k <= se)
+                                    {
+                                        int v = jpg_extend(jpg_read_bits(j, s), s);
+                                        b[k] = (short)(v << al);
+                                    }
+                                    k++;
+                                }
+                            }
+                        }
+                        else if (ss > 0 && ah > 0)
+                        {
+                            const JPG_HUFF* ahf = &j->huff[1][j->acSel[c]];
+                            short stepBit = (short)(1 << al);
+                            int k = ss;
+                            if (eobRun == 0)
+                            {
+                                while (k <= se)
+                                {
+                                    int rs = jpg_huff_decode(j, ahf);
+                                    int r = (rs >> 4) & 0xF, s = rs & 0xF;
+                                    int newVal = 0;
+                                    if (s != 0)
+                                    {
+                                        newVal = jpg_read_bits(j, 1) ? (int)stepBit : -(int)stepBit;
+                                    }
+                                    else if (r != 15)
+                                    {
+                                        eobRun = (1 << r) + (r > 0 ? jpg_read_bits(j, r) : 0);
+                                        break;
+                                    }
+                                    while (k <= se)
+                                    {
+                                        if (b[k] != 0)
+                                        {
+                                            if (jpg_read_bits(j, 1)) b[k] = (b[k] > 0) ? (short)(b[k] + stepBit) : (short)(b[k] - stepBit);
+                                        }
+                                        else
+                                        {
+                                            if (r == 0) break;
+                                            r--;
+                                        }
+                                        k++;
+                                    }
+                                    if (s != 0 && k <= se) b[k] = (short)newVal;
+                                    k++;
+                                }
+                            }
+                            if (eobRun > 0)
+                            {
+                                while (k <= se)
+                                {
+                                    if (b[k] != 0 && jpg_read_bits(j, 1))
+                                        b[k] = (b[k] > 0) ? (short)(b[k] + stepBit) : (short)(b[k] - stepBit);
+                                    k++;
+                                }
+                                eobRun--;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 static int decode_jpeg(const img_u8* data, img_u32 len, int maxDim,
                        int* outW, int* outH, img_u8** outBgra)
 {
@@ -787,8 +1018,12 @@ static int decode_jpeg(const img_u8* data, img_u32 len, int maxDim,
     if (!j) return 0;
     j->data = data; j->len = len; j->pos = 2;
 
-    int gotSOF = 0, gotSOS = 0;
-    while (j->pos + 2 <= len && !gotSOS)
+    int gotSOF = 0, gotSOS = 0, progressive = 0;
+    PROG_CTX pc;
+    memset(&pc, 0, sizeof(pc));
+    pc.j = j;
+
+    while (j->pos + 2 <= len)
     {
         if (jpg_get_byte(j) != 0xFF) continue;
         int m = jpg_get_byte(j);
@@ -799,14 +1034,16 @@ static int decode_jpeg(const img_u8* data, img_u32 len, int maxDim,
         if (slen < 0 || j->pos + (img_u32)slen > len) break;
         img_u32 nextPos = j->pos + (img_u32)slen;
 
-        if (m == 0xC0 || m == 0xC1) /* Baseline / Extended Sequential SOF */
+        if (m == 0xC0 || m == 0xC1 || m == 0xC2)
         {
+            progressive = (m == 0xC2) ? 1 : 0;
             (void)jpg_get_byte(j); /* precision */
             j->h = jpg_get_u16(j);
             j->w = jpg_get_u16(j);
             j->ncomp = jpg_get_byte(j);
             if (j->w <= 0 || j->h <= 0 || j->w > maxDim || j->h > maxDim || (j->ncomp != 1 && j->ncomp != 3))
             {
+                for (int c = 0; c < 3; c++) if (pc.compCoefs[c]) free(pc.compCoefs[c]);
                 free(j); return 0;
             }
             j->maxH = 1; j->maxV = 1;
@@ -816,15 +1053,31 @@ static int decode_jpeg(const img_u8* data, img_u32 len, int maxDim,
                 int hv = jpg_get_byte(j);
                 j->hsamp[i] = (hv >> 4) & 0xF;
                 j->vsamp[i] = hv & 0xF;
+                if (j->hsamp[i] < 1) j->hsamp[i] = 1;
+                if (j->vsamp[i] < 1) j->vsamp[i] = 1;
                 if (j->hsamp[i] > j->maxH) j->maxH = j->hsamp[i];
                 if (j->vsamp[i] > j->maxV) j->maxV = j->vsamp[i];
                 j->qsel[i] = jpg_get_byte(j) & 3;
             }
             gotSOF = 1;
-        }
-        else if (m == 0xC2) /* Progressive JPEG not supported by baseline decoder */
-        {
-            free(j); return 0;
+            if (progressive)
+            {
+                int mcuW = j->maxH * 8, mcuH = j->maxV * 8;
+                int mcusX = (j->w + mcuW - 1) / mcuW;
+                int mcusY = (j->h + mcuH - 1) / mcuH;
+                pc.mcusX = mcusX;
+                for (int c = 0; c < j->ncomp; c++)
+                {
+                    pc.compStride[c] = mcusX * j->hsamp[c];
+                    int rowsBlk = mcusY * j->vsamp[c];
+                    pc.compCoefs[c] = (short*)calloc((size_t)pc.compStride[c] * (size_t)rowsBlk * 64U, sizeof(short));
+                    if (!pc.compCoefs[c])
+                    {
+                        for (int k = 0; k < c; k++) free(pc.compCoefs[k]);
+                        free(j); return 0;
+                    }
+                }
+            }
         }
         else if (m == 0xDB) /* DQT */
         {
@@ -851,7 +1104,8 @@ static int decode_jpeg(const img_u8* data, img_u32 len, int maxDim,
         else if (m == 0xDA) /* SOS */
         {
             int ns = jpg_get_byte(j);
-            for (int i = 0; i < ns; i++)
+            int scanComps[3] = { 0, 1, 2 };
+            for (int i = 0; i < ns && i < 3; i++)
             {
                 int id = jpg_get_byte(j);
                 int td = jpg_get_byte(j);
@@ -859,27 +1113,53 @@ static int decode_jpeg(const img_u8* data, img_u32 len, int maxDim,
                 {
                     if (j->cid[c] == id)
                     {
-                        j->dcSel[c] = (td >> 4) & 1;
-                        j->acSel[c] = td & 1;
+                        scanComps[i] = c;
+                        j->dcSel[c] = (td >> 4) & 3;
+                        j->acSel[c] = td & 3;
                     }
                 }
             }
+            int ss = jpg_get_byte(j);
+            int se = jpg_get_byte(j);
+            int ahal = jpg_get_byte(j);
+            int ah = (ahal >> 4) & 0xF, al = ahal & 0xF;
             gotSOS = 1;
+            j->pos = nextPos;
+            if (!progressive) break;
+            prog_decode_scan(j, &pc, ns, scanComps, ss, se, ah, al);
+            continue;
         }
         j->pos = nextPos;
     }
 
-    if (!gotSOF || !gotSOS) { free(j); return 0; }
+    if (!gotSOF || !gotSOS)
+    {
+        for (int c = 0; c < 3; c++) if (pc.compCoefs[c]) free(pc.compCoefs[c]);
+        free(j); return 0;
+    }
     if (!j->huff[0][0].valid) jpg_parse_dht_data(j, kStdDHT, sizeof(kStdDHT));
 
     img_u8* bgra = (img_u8*)malloc((img_u32)j->w * (img_u32)j->h * 4);
-    if (!bgra) { free(j); return 0; }
+    if (!bgra)
+    {
+        for (int c = 0; c < 3; c++) if (pc.compCoefs[c]) free(pc.compCoefs[c]);
+        free(j); return 0;
+    }
 
     int mcuW = j->maxH * 8, mcuH = j->maxV * 8;
     int mcusX = (j->w + mcuW - 1) / mcuW;
     int mcusY = (j->h + mcuH - 1) / mcuH;
-    int mcuCount = 0;
 
+    if (progressive)
+    {
+        jpg_ycbcr_to_bgra(j, mcusX, mcusY, mcuW, mcuH, 0, prog_emit_mcu, &pc, bgra);
+        for (int c = 0; c < 3; c++) if (pc.compCoefs[c]) free(pc.compCoefs[c]);
+        *outW = j->w; *outH = j->h; *outBgra = bgra;
+        free(j);
+        return 1;
+    }
+
+    int mcuCount = 0;
     img_u8 compBlk[3][4][64];
     for (int my = 0; my < mcusY; my++)
     {

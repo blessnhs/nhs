@@ -232,13 +232,13 @@ DLLIMP int     JG_ImeToggle(void);
 #define MAX_TABS            5
 #define MAX_URL             768
 #define MAX_TITLE           64
-#define MAX_LINES           1536
-#define MAX_LINE_TEXT       104
+#define MAX_LINES           2304
+#define MAX_LINE_TEXT       124
 #define MAX_SPANS_PER_LINE  12
 #define MAX_LINKS           384
 #define MAX_FORMS           48
 #define MAX_FORM_OPTS       8
-#define MAX_IMAGES          44
+#define MAX_IMAGES          56
 #define MAX_DETAILS         16
 #define MAX_CSS_RULES       48
 #define MAX_HIST_PER_TAB    24
@@ -325,8 +325,8 @@ typedef struct {
     BYTE     isMeter;
     char     elemId[32];   /* HTML id="..." for JS document.getElementById() */
     BYTE     jsHidden;     /* 1 if JS set elem.style.display = "none" */
-    short    yPos;
-    short    height;
+    int      yPos;
+    int      height;
 } DOC_LINE;
 
 typedef struct { char href[MAX_URL]; } DOC_LINK;
@@ -357,6 +357,8 @@ typedef struct {
     short linkIdx;
     BYTE  fullView;
     BYTE  hasBlendBg;
+    BYTE  failed;
+    BYTE  inFlight;
     DWORD blendBg;
     BYTE* bgra;
 } DOC_IMAGE;
@@ -414,6 +416,10 @@ typedef struct {
     int        extScriptCount;
     int        isNaverPortal;
     struct NAVER_PORTAL_TAG* naver;
+    int        isWebtoonPortal;
+    struct WEBTOON_PORTAL_TAG* webtoon;
+    int        isModernPage;
+    struct MODERN_PAGE_TAG* modern;
 } TAB_STATE;
 
 typedef struct { char title[32]; char url[MAX_URL]; } BOOKMARK_ITEM;
@@ -454,7 +460,8 @@ static TAB_STATE* g_tabs[MAX_TABS];
 static int        g_tabCount = 0;
 static int        g_activeTab = 0;
 
-static int        g_darkMode = 1;
+static int        g_darkMode = 0;
+static int        g_readerMode = 0;
 static THEME      g_th;
 
 static int        g_focus = FOC_NONE;
@@ -477,7 +484,7 @@ static GLOBAL_HIST_ITEM g_gHist[MAX_GLOBAL_HIST];
 static int              g_gHistCount = 0;
 
 static RECT g_rcTab[MAX_TABS], g_rcTabClose[MAX_TABS];
-static RECT g_rcNewTab, g_rcWinSmall, g_rcWinBig, g_rcWinMax, g_rcThemeBtn, g_rcResizeGrip, g_rcImeBtn;
+static RECT g_rcNewTab, g_rcWinSmall, g_rcWinBig, g_rcWinMax, g_rcThemeBtn, g_rcReaderBtn, g_rcResizeGrip, g_rcImeBtn;
 static RECT g_rcBack, g_rcFwd, g_rcReload, g_rcHome, g_rcSecBadge;
 static RECT g_rcUrlBox, g_rcGo, g_rcStar, g_rcFindBtn, g_rcJsBtn, g_rcSrcBtn, g_rcOpenBtn, g_rcSaveBtn, g_rcAcctBtn;
 static WEB_AUTH* g_auth = 0;
@@ -901,53 +908,53 @@ static void apply_theme(int dark)
     }
     else
     {
-        g_th.chromeBg     = RGB_W32(218, 226, 238);
-        g_th.tabBg        = RGB_W32(204, 214, 228);
-        g_th.tabActiveBg  = RGB_W32(244, 247, 252);
-        g_th.tabBorder    = RGB_W32(164, 178, 198);
-        g_th.accent       = RGB_W32(29, 78, 216);
-        g_th.toolbarBg    = RGB_W32(240, 244, 250);
-        g_th.btnBg        = RGB_W32(224, 231, 242);
-        g_th.btnText      = RGB_W32(22, 32, 48);
+        g_th.chromeBg     = RGB_W32(226, 232, 240);
+        g_th.tabBg        = RGB_W32(212, 220, 232);
+        g_th.tabActiveBg  = RGB_W32(255, 255, 255);
+        g_th.tabBorder    = RGB_W32(186, 198, 214);
+        g_th.accent       = RGB_W32(37, 99, 235);
+        g_th.toolbarBg    = RGB_W32(248, 250, 252);
+        g_th.btnBg        = RGB_W32(238, 242, 248);
+        g_th.btnText      = RGB_W32(15, 23, 42);
         g_th.inputBg      = RGB_W32(255, 255, 255);
-        g_th.inputBorder  = RGB_W32(156, 172, 196);
+        g_th.inputBorder  = RGB_W32(190, 202, 218);
         g_th.inputFocus   = RGB_W32(37, 99, 235);
-        g_th.inputText    = RGB_W32(18, 26, 40);
-        g_th.bmBarBg      = RGB_W32(232, 238, 246);
-        g_th.bmPillBg     = RGB_W32(216, 226, 240);
-        g_th.viewBg       = RGB_W32(252, 253, 255);
-        g_th.viewBorder   = RGB_W32(176, 188, 206);
-        g_th.textNormal   = RGB_W32(24, 34, 48);
-        g_th.textMuted    = RGB_W32(96, 112, 134);
-        g_th.h1Color      = RGB_W32(24, 68, 172);
-        g_th.h2Color      = RGB_W32(162, 64, 18);
-        g_th.h3Color      = RGB_W32(22, 118, 68);
+        g_th.inputText    = RGB_W32(15, 23, 42);
+        g_th.bmBarBg      = RGB_W32(241, 245, 249);
+        g_th.bmPillBg     = RGB_W32(255, 255, 255);
+        g_th.viewBg       = RGB_W32(255, 255, 255);
+        g_th.viewBorder   = RGB_W32(214, 222, 234);
+        g_th.textNormal   = RGB_W32(18, 24, 38);
+        g_th.textMuted    = RGB_W32(100, 116, 139);
+        g_th.h1Color      = RGB_W32(15, 23, 42);
+        g_th.h2Color      = RGB_W32(29, 78, 216);
+        g_th.h3Color      = RGB_W32(15, 118, 110);
         g_th.h4Color      = RGB_W32(109, 40, 217);
-        g_th.linkColor    = RGB_W32(24, 92, 210);
-        g_th.linkHover    = RGB_W32(12, 54, 152);
-        g_th.hrColor      = RGB_W32(194, 204, 218);
-        g_th.quoteBg      = RGB_W32(238, 244, 252);
+        g_th.linkColor    = RGB_W32(37, 99, 235);
+        g_th.linkHover    = RGB_W32(29, 78, 216);
+        g_th.hrColor      = RGB_W32(226, 232, 240);
+        g_th.quoteBg      = RGB_W32(241, 245, 249);
         g_th.quoteBar     = RGB_W32(37, 99, 235);
-        g_th.codeBg       = RGB_W32(236, 240, 246);
-        g_th.codeText     = RGB_W32(22, 92, 54);
+        g_th.codeBg       = RGB_W32(241, 245, 249);
+        g_th.codeText     = RGB_W32(15, 118, 110);
         g_th.markBg       = RGB_W32(254, 240, 138);
-        g_th.markText     = RGB_W32(24, 34, 48);
-        g_th.kbdBg        = RGB_W32(228, 234, 244);
-        g_th.kbdBorder    = RGB_W32(148, 163, 184);
-        g_th.asideBg      = RGB_W32(243, 238, 255);
-        g_th.asideBar     = RGB_W32(126, 34, 206);
-        g_th.headerBg     = RGB_W32(236, 242, 252);
-        g_th.navBg        = RGB_W32(230, 238, 250);
-        g_th.footerBg     = RGB_W32(238, 242, 248);
-        g_th.tableHdrBg   = RGB_W32(222, 232, 246);
-        g_th.tableRowAlt  = RGB_W32(242, 246, 252);
-        g_th.tableBorder  = RGB_W32(176, 190, 210);
+        g_th.markText     = RGB_W32(15, 23, 42);
+        g_th.kbdBg        = RGB_W32(241, 245, 249);
+        g_th.kbdBorder    = RGB_W32(186, 198, 214);
+        g_th.asideBg      = RGB_W32(245, 243, 255);
+        g_th.asideBar     = RGB_W32(124, 58, 237);
+        g_th.headerBg     = RGB_W32(241, 245, 252);
+        g_th.navBg        = RGB_W32(241, 245, 249);
+        g_th.footerBg     = RGB_W32(248, 250, 252);
+        g_th.tableHdrBg   = RGB_W32(236, 242, 250);
+        g_th.tableRowAlt  = RGB_W32(248, 250, 252);
+        g_th.tableBorder  = RGB_W32(214, 222, 234);
         g_th.findMatchBg  = RGB_W32(254, 240, 138);
         g_th.findMatchCur = RGB_W32(250, 204, 21);
-        g_th.statusBg     = RGB_W32(226, 232, 242);
-        g_th.statusText   = RGB_W32(38, 52, 74);
-        g_th.scrollTrack  = RGB_W32(232, 236, 244);
-        g_th.scrollThumb  = RGB_W32(148, 164, 188);
+        g_th.statusBg     = RGB_W32(236, 241, 248);
+        g_th.statusText   = RGB_W32(51, 65, 85);
+        g_th.scrollTrack  = RGB_W32(241, 245, 249);
+        g_th.scrollThumb  = RGB_W32(168, 182, 202);
     }
 }
 
@@ -987,7 +994,7 @@ static void bm_load_disk(void)
     g_bookmarkCount = 0;
     bm_add_entry("Home",     "about:home");
     bm_add_entry("Naver",    "https://www.naver.com/");
-    bm_add_entry("Webtoon",  "https://comic.naver.com/webtoon?week=mon");
+    bm_add_entry("Webtoon",  "https://comic.naver.com/index");
     bm_add_entry("YouTube",  "https://www.youtube.com/");
     bm_add_entry("Google",   "https://www.google.com/?hl=en");
     bm_add_entry("Images",   "https://www.google.com/imghp?hl=en");
@@ -1022,7 +1029,7 @@ static void bm_load_disk(void)
                 }
                 if (g_bookmarkCount == 0) { bm_add_entry("Home", "about:home"); bm_add_entry("HTML5", "about:demo"); }
                 bm_add_entry("Naver",    "https://www.naver.com/");
-                bm_add_entry("Webtoon",  "https://comic.naver.com/webtoon?week=mon");
+                bm_add_entry("Webtoon",  "https://comic.naver.com/index");
                 bm_add_entry("YouTube",  "https://www.youtube.com/");
                 bm_add_entry("JS+Video", "about:js");
             }
@@ -1174,10 +1181,14 @@ static DWORD decode_chunked_inplace(BYTE* buf, DWORD len)
     return w;
 }
 
+/* Forward hooks for parallel async downloader cancellation */
+static void par_cancel_tab(TAB_STATE* t);
+static void par_cleanup_all(void);
+
 /* TLS_IO Winsock2 Non-Blocking Callbacks */
 static int ws_tls_send(void* ctx, const tls_u8* buf, int len)
 {
-    int fd = *(int*)ctx;
+    int fd = (int)(long long)ctx;
     int sent = 0;
     DWORD start = GetTickCount();
     while (sent < len)
@@ -1188,7 +1199,7 @@ static int ws_tls_send(void* ctx, const tls_u8* buf, int len)
         else
         {
             if (GetTickCount() - start >= 5000U) return -1;
-            Sleep(2);
+            Sleep(1);
         }
     }
     return sent;
@@ -1196,7 +1207,14 @@ static int ws_tls_send(void* ctx, const tls_u8* buf, int len)
 
 static int ws_tls_recv(void* ctx, tls_u8* buf, int len, tls_u32 timeoutMs)
 {
-    int fd = *(int*)ctx;
+    int fd = (int)(long long)ctx;
+    if (timeoutMs == 0)
+    {
+        int r = recv(fd, (char*)buf, len, 0);
+        if (r > 0) return r;
+        if (r < 0) return -1;
+        return TLS_ERR_WOULDBLOCK;
+    }
     DWORD start = GetTickCount();
     while (1)
     {
@@ -1218,73 +1236,224 @@ static uint64_t browser_unix_now(void)
     return wa_civil_to_unix(st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
 }
 
-static int http_fetch_once_ex(const char* url, const char* postBody,
-                              const char* contentType, const char* customUA, const char* extraHeaders,
-                              HTTP_RESP* resp, DWORD timeoutMs)
+/* ============================================================================
+ * Client DNS Cache + HTTP/1.1 Keep-Alive TLS Pool + Chunked Stream Tracker
+ * ============================================================================ */
+#define DNS_CACHE_MAX  32
+#define KA_POOL_MAX    8
+
+typedef struct {
+    int   valid;
+    char  host[128];
+    DWORD ip4;
+    DWORD tick;
+} DNS_CACHE_ENTRY;
+
+typedef struct {
+    int       valid;
+    int       isHttps;
+    char      host[128];
+    WORD      port;
+    int       fd;
+    TLS_CONN* tls;
+    DWORD     lastTick;
+} KA_CONN;
+
+static DNS_CACHE_ENTRY g_dnsCache[DNS_CACHE_MAX];
+static KA_CONN         g_kaPool[KA_POOL_MAX];
+
+static int web_dns_resolve(const char* host, DWORD* outIp4)
 {
-    int isHttps = 0;
-    char host[256];
-    char* path = (char*)malloc(2304);
-    if (!path) { s_copy(resp->errorMsg, "OOM allocating URL path", sizeof(resp->errorMsg)); return 0; }
-    WORD port = 80;
-    if (!parse_url(url, &isHttps, host, sizeof(host), &port, path, 2304))
-    {
-        free(path);
-        s_copy(resp->errorMsg, "Invalid URL format (expected http:// or https://)", sizeof(resp->errorMsg));
-        return 0;
-    }
-
+    if (!host || !host[0] || !outIp4) return 0;
     DWORD ip4 = inet_addr(host);
-    if (ip4 == 0xFFFFFFFFU)
+    if (ip4 != 0xFFFFFFFFU) { *outIp4 = ip4; return 1; }
+
+    DWORD now = GetTickCount();
+    int emptyIdx = -1, oldestIdx = 0;
+    DWORD oldestTick = 0xFFFFFFFFU;
+    for (int i = 0; i < DNS_CACHE_MAX; i++)
     {
-        HOSTENT* he = gethostbyname(host);
-        if (!he || !he->h_addr_list || !he->h_addr_list[0])
+        if (g_dnsCache[i].valid && (now - g_dnsCache[i].tick) < 300000U)
         {
-            free(path);
-            snprintf(resp->errorMsg, sizeof(resp->errorMsg), "DNS lookup failed for '%s'", host);
-            return 0;
+            if (s_ieq(g_dnsCache[i].host, host))
+            {
+                *outIp4 = g_dnsCache[i].ip4;
+                return 1;
+            }
         }
-        memcpy(&ip4, he->h_addr_list[0], 4);
+        else if (emptyIdx < 0) emptyIdx = i;
+        if (g_dnsCache[i].tick < oldestTick) { oldestTick = g_dnsCache[i].tick; oldestIdx = i; }
     }
 
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) { free(path); s_copy(resp->errorMsg, "TCP socket() failed", sizeof(resp->errorMsg)); return 0; }
+    HOSTENT* he = gethostbyname(host);
+    if (!he || !he->h_addr_list || !he->h_addr_list[0]) return 0;
+    memcpy(&ip4, he->h_addr_list[0], 4);
 
-    SOCKADDR_IN sa;
-    memset(&sa, 0, sizeof(sa));
-    sa.sin_family = AF_INET;
-    sa.sin_port = htons(port);
-    sa.sin_addr = ip4;
+    int slot = (emptyIdx >= 0) ? emptyIdx : oldestIdx;
+    g_dnsCache[slot].valid = 1;
+    s_copy(g_dnsCache[slot].host, host, sizeof(g_dnsCache[slot].host));
+    g_dnsCache[slot].ip4 = ip4;
+    g_dnsCache[slot].tick = now;
+    *outIp4 = ip4;
+    return 1;
+}
 
-    if (connect(fd, &sa, (int)sizeof(sa)) != 0)
+static void ka_close_conn(int fd, TLS_CONN* tls)
+{
+    if (tls) tls_close(tls);
+    if (fd >= 0) closesocket(fd);
+}
+
+static int ka_acquire(int isHttps, const char* host, WORD port, int* outFd, TLS_CONN** outTls)
+{
+    DWORD now = GetTickCount();
+    int best = -1;
+    DWORD bestTick = 0;
+    for (int i = 0; i < KA_POOL_MAX; i++)
     {
-        closesocket(fd);
-        free(path);
-        snprintf(resp->errorMsg, sizeof(resp->errorMsg), "TCP connect failed: %s:%d", host, (int)port);
-        return 0;
+        if (!g_kaPool[i].valid) continue;
+        if ((now - g_kaPool[i].lastTick) > 45000U)
+        {
+            ka_close_conn(g_kaPool[i].fd, g_kaPool[i].tls);
+            g_kaPool[i].valid = 0;
+            continue;
+        }
+        if (g_kaPool[i].isHttps == isHttps && g_kaPool[i].port == port && s_ieq(g_kaPool[i].host, host))
+        {
+            if (best < 0 || g_kaPool[i].lastTick >= bestTick)
+            {
+                best = i;
+                bestTick = g_kaPool[i].lastTick;
+            }
+        }
     }
+    if (best < 0) return 0;
+    *outFd = g_kaPool[best].fd;
+    *outTls = g_kaPool[best].tls;
+    g_kaPool[best].valid = 0;
+    g_kaPool[best].fd = -1;
+    g_kaPool[best].tls = 0;
+    return 1;
+}
 
-    DWORD nb = 1;
-    ioctlsocket(fd, (int)FIONBIO, &nb);
-
-    TLS_CONN* tls = 0;
-    if (isHttps)
+static void ka_checkin(int isHttps, const char* host, WORD port, int fd, TLS_CONN* tls)
+{
+    if (fd < 0 || (isHttps && !tls)) { ka_close_conn(fd, tls); return; }
+    int slot = -1, oldest = 0;
+    DWORD oldestTick = 0xFFFFFFFFU;
+    for (int i = 0; i < KA_POOL_MAX; i++)
     {
-        TLS_IO io = { ws_tls_send, ws_tls_recv, ws_tls_tick, &fd };
-        tls = tls_connect(&io, host, timeoutMs, resp->errorMsg, sizeof(resp->errorMsg));
-        if (!tls) { closesocket(fd); free(path); return 0; }
-        resp->tlsVer = tls_get_version(tls);
-        s_copy(resp->tlsInfo, tls_get_info(tls), sizeof(resp->tlsInfo));
+        if (!g_kaPool[i].valid) { slot = i; break; }
+        if (g_kaPool[i].lastTick < oldestTick) { oldestTick = g_kaPool[i].lastTick; oldest = i; }
     }
+    if (slot < 0)
+    {
+        ka_close_conn(g_kaPool[oldest].fd, g_kaPool[oldest].tls);
+        slot = oldest;
+    }
+    g_kaPool[slot].valid = 1;
+    g_kaPool[slot].isHttps = isHttps;
+    s_copy(g_kaPool[slot].host, host, sizeof(g_kaPool[slot].host));
+    g_kaPool[slot].port = port;
+    g_kaPool[slot].fd = fd;
+    g_kaPool[slot].tls = tls;
+    g_kaPool[slot].lastTick = GetTickCount();
+}
 
-    /* Build HTTP/1.1 GET or POST Request (8KB buffer accommodates full Google/YouTube Cookie headers) */
+static void ka_close_all(void)
+{
+    for (int i = 0; i < KA_POOL_MAX; i++)
+    {
+        if (g_kaPool[i].valid)
+        {
+            ka_close_conn(g_kaPool[i].fd, g_kaPool[i].tls);
+            g_kaPool[i].valid = 0;
+            g_kaPool[i].fd = -1;
+            g_kaPool[i].tls = 0;
+        }
+    }
+}
+
+/* Streaming Transfer-Encoding: chunked EOF detector */
+enum { CS_SIZE = 0, CS_DATA, CS_DATA_CR, CS_TR_START, CS_TR_SKIP };
+typedef struct {
+    int   state;
+    DWORD pos;
+    DWORD chunkRem;
+    int   hasHex;
+    int   done;
+} CHUNK_TRACK;
+
+static void chunk_track_advance(CHUNK_TRACK* ct, const BYTE* raw, DWORD headerEnd, DWORD total)
+{
+    if (ct->done || headerEnd == 0 || total <= headerEnd) return;
+    if (ct->pos < headerEnd) ct->pos = headerEnd;
+    while (ct->pos < total && !ct->done)
+    {
+        if (ct->state == CS_DATA)
+        {
+            DWORD avail = total - ct->pos;
+            if (avail >= ct->chunkRem)
+            {
+                ct->pos += ct->chunkRem;
+                ct->chunkRem = 0;
+                ct->state = CS_DATA_CR;
+            }
+            else
+            {
+                ct->chunkRem -= avail;
+                ct->pos = total;
+            }
+            continue;
+        }
+        BYTE ch = raw[ct->pos++];
+        if (ct->state == CS_SIZE)
+        {
+            if (ch == '\n')
+            {
+                if (!ct->hasHex) continue;
+                if (ct->chunkRem == 0) ct->state = CS_TR_START;
+                else ct->state = CS_DATA;
+                ct->hasHex = 0;
+            }
+            else if (ch == ';' || ch == '\r' || ch == ' ')
+            {
+                /* skip extension / CR before LF */
+            }
+            else
+            {
+                int hv = hex_val((char)ch);
+                if (hv >= 0) { ct->chunkRem = (ct->chunkRem << 4) | (DWORD)hv; ct->hasHex = 1; }
+            }
+        }
+        else if (ct->state == CS_DATA_CR)
+        {
+            if (ch == '\n') { ct->chunkRem = 0; ct->hasHex = 0; ct->state = CS_SIZE; }
+        }
+        else if (ct->state == CS_TR_START)
+        {
+            if (ch == '\r') continue;
+            if (ch == '\n') { ct->done = 1; break; }
+            ct->state = CS_TR_SKIP;
+        }
+        else if (ct->state == CS_TR_SKIP)
+        {
+            if (ch == '\n') ct->state = CS_TR_START;
+        }
+    }
+}
+
+static char* http_build_request(const char* host, WORD port, int isHttps, const char* path,
+                                const char* postBody, const char* contentType,
+                                const char* customUA, const char* extraHeaders, int* outReqLen)
+{
     char* req = (char*)malloc(8192);
     char* cookieHdr = (char*)calloc(1, 3072);
     char* ytAuthHdr = (char*)calloc(1, 256);
     if (!req || !cookieHdr || !ytAuthHdr)
     {
         if (req) free(req); if (cookieHdr) free(cookieHdr); if (ytAuthHdr) free(ytAuthHdr);
-        if (tls) tls_close(tls); closesocket(fd); free(path); return 0;
+        return 0;
     }
     WORD defPort = isHttps ? 443 : 80;
     char hostHdr[288];
@@ -1299,7 +1468,6 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
     const char* ct = (contentType && contentType[0]) ? contentType : "application/x-www-form-urlencoded";
     const char* eh = (extraHeaders && extraHeaders[0]) ? extraHeaders : "";
 
-    /* Auto-attach matching cookies from Cookie Jar (skip for anonymous Innertube VR/VisionOS/iOS stream APIs) */
     int skipCookies = (s_istrstr(eh, "X-YouTube-Client-Name: 5") ||
                        s_istrstr(eh, "X-YouTube-Client-Name: 28") ||
                        s_istrstr(eh, "X-YouTube-Client-Name: 101") ||
@@ -1324,7 +1492,7 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
             "Accept-Encoding: gzip, identity\r\n"
             "%s%s%s"
             "Content-Type: %s\r\n"
-            "Content-Length: %d\r\nConnection: close\r\n\r\n%s",
+            "Content-Length: %d\r\nConnection: keep-alive\r\n\r\n%s",
             path, hostHdr, ua, cookieHdr, ytAuthHdr, eh, ct, pbLen, postBody);
     }
     else
@@ -1334,125 +1502,70 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
             "Accept: text/html,image/jpeg,image/png,image/gif,image/bmp,*/*;q=0.8\r\n"
             "Accept-Language: en-US,en;q=0.9\r\n"
             "Accept-Encoding: gzip, identity\r\n"
-            "%s%sConnection: close\r\n\r\n",
+            "%s%sConnection: keep-alive\r\n\r\n",
             path, hostHdr, ua, cookieHdr, eh);
     }
     free(cookieHdr);
     free(ytAuthHdr);
-    free(path);
+    if (outReqLen) *outReqLen = reqLen;
+    return req;
+}
 
-    int sendOk = 0;
-    if (tls) sendOk = (tls_write(tls, (const tls_u8*)req, reqLen) == reqLen);
-    else sendOk = (ws_tls_send(&fd, (const tls_u8*)req, reqLen) == reqLen);
-    free(req);
-
-    if (!sendOk)
+static void http_scan_headers_info(BYTE** rawPtr, DWORD* capPtr, DWORD total, DWORD maxCap,
+                                   DWORD* ioHeaderEnd, int* ioContentLen, int* ioIsChunked, int* ioServerClose)
+{
+    if (*ioHeaderEnd != 0 || total < 4) return;
+    BYTE* raw = *rawPtr;
+    for (DWORD i = 0; i + 3 < total; i++)
     {
-        if (tls) tls_close(tls);
-        closesocket(fd);
-        s_copy(resp->errorMsg, "Failed sending HTTP(S) request", sizeof(resp->errorMsg));
-        return 0;
-    }
-
-    DWORD maxCap = HTTP_MAX_BODY + 8192;
-    DWORD cap = 65536;
-    BYTE* raw = (BYTE*)malloc(cap + 1);
-    if (!raw)
-    {
-        if (tls) tls_close(tls);
-        closesocket(fd);
-        s_copy(resp->errorMsg, "Out of memory allocating response buffer", sizeof(resp->errorMsg));
-        return 0;
-    }
-
-    DWORD total = 0;
-    DWORD startTick = GetTickCount(), lastDataTick = startTick;
-    int contentLen = -1;
-    DWORD headerEnd = 0;
-
-    while (total < maxCap)
-    {
-        if (cap - total < 16384 && cap < maxCap)
+        if (raw[i] == '\r' && raw[i + 1] == '\n' && raw[i + 2] == '\r' && raw[i + 3] == '\n')
         {
-            DWORD nextCap = cap * 2;
-            if (nextCap > maxCap) nextCap = maxCap;
-            BYTE* nb = (BYTE*)realloc(raw, nextCap + 1);
-            if (!nb) break;
-            raw = nb;
-            cap = nextCap;
-        }
-        int r;
-        if (tls)
-        {
-            DWORD now = GetTickCount();
-            DWORD rem = (now - startTick < timeoutMs) ? (timeoutMs - (now - startTick)) : 100;
-            if (total > 0 && rem > 4500) rem = 4500;
-            r = tls_read(tls, raw + total, (int)(cap - total), rem);
-            if (r <= 0) break;
-        }
-        else
-        {
-            r = recv(fd, (char*)(raw + total), (int)(cap - total), 0);
-            if (r < 0) break;
-            if (r == 0)
+            DWORD headerEnd = i + 4;
+            *ioHeaderEnd = headerEnd;
+            DWORD pos = 0;
+            while (pos < headerEnd)
             {
-                DWORD now = GetTickCount();
-                if ((now - startTick) >= timeoutMs) break;
-                if (total > 0 && (now - lastDataTick) >= 1100) break;
-                Sleep(5);
-                continue;
-            }
-        }
-
-        total += (DWORD)r;
-        lastDataTick = GetTickCount();
-        raw[total] = '\0';
-
-        if (headerEnd == 0 && total >= 4)
-        {
-            for (DWORD i = 0; i + 3 < total; i++)
-            {
-                if (raw[i] == '\r' && raw[i + 1] == '\n' && raw[i + 2] == '\r' && raw[i + 3] == '\n')
+                DWORD le = pos;
+                while (le < headerEnd && raw[le] != '\r' && raw[le] != '\n') le++;
+                const char* line = (const char*)(raw + pos);
+                DWORD lsz = le - pos;
+                if (lsz > 15 && s_istarts(line, "Content-Length:"))
                 {
-                    headerEnd = i + 4;
-                    for (DWORD j = 0; j < headerEnd; j++)
-                    {
-                        if (s_istarts((const char*)(raw + j), "Content-Length:"))
-                        {
-                            const char* vp = (const char*)(raw + j + 15);
-                            while (*vp == ' ' || *vp == '\t') vp++;
-                            contentLen = atoi(vp);
-                            if (contentLen > 0)
-                            {
-                                DWORD needCap = headerEnd + (DWORD)contentLen;
-                                if (needCap > maxCap) needCap = maxCap;
-                                if (needCap > cap)
-                                {
-                                    BYTE* nb = (BYTE*)realloc(raw, needCap + 1);
-                                    if (nb) { raw = nb; cap = needCap; }
-                                }
-                            }
-                            break;
-                        }
-                    }
-                    break;
+                    const char* vp = line + 15;
+                    while (vp < line + lsz && (*vp == ' ' || *vp == '\t')) vp++;
+                    *ioContentLen = atoi(vp);
+                }
+                else if (lsz > 18 && s_istarts(line, "Transfer-Encoding:"))
+                {
+                    for (DWORD k = 18; k + 7 <= lsz; k++)
+                        if (s_istarts(line + k, "chunked")) { *ioIsChunked = 1; break; }
+                }
+                else if (lsz > 11 && s_istarts(line, "Connection:"))
+                {
+                    for (DWORD k = 11; k + 5 <= lsz; k++)
+                        if (s_istarts(line + k, "close")) { *ioServerClose = 1; break; }
+                }
+                pos = le;
+                while (pos < headerEnd && (raw[pos] == '\r' || raw[pos] == '\n')) pos++;
+            }
+            if (*ioContentLen > 0)
+            {
+                DWORD needCap = headerEnd + (DWORD)(*ioContentLen);
+                if (needCap > maxCap) needCap = maxCap;
+                if (needCap > *capPtr)
+                {
+                    BYTE* nb = (BYTE*)realloc(raw, needCap + 1);
+                    if (nb) { *rawPtr = nb; *capPtr = needCap; }
                 }
             }
+            break;
         }
-        if (headerEnd > 0 && contentLen >= 0 && total >= headerEnd + (DWORD)contentLen) break;
     }
+}
 
-    if (tls) tls_close(tls);
-    closesocket(fd);
-
-    if (total == 0)
-    {
-        free(raw);
-        s_copy(resp->errorMsg, "No response from server (timeout)", sizeof(resp->errorMsg));
-        return 0;
-    }
+static int http_finalize_response(BYTE* raw, DWORD total, DWORD headerEnd, const char* host, HTTP_RESP* resp)
+{
     raw[total] = '\0';
-
     if (headerEnd > 0)
     {
         DWORD hcopy = (headerEnd < sizeof(resp->headers) - 1) ? headerEnd : (sizeof(resp->headers) - 1);
@@ -1543,6 +1656,177 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
     return 1;
 }
 
+static int http_fetch_once_ex(const char* url, const char* postBody,
+                              const char* contentType, const char* customUA, const char* extraHeaders,
+                              HTTP_RESP* resp, DWORD timeoutMs)
+{
+    int isHttps = 0;
+    char host[256];
+    char* path = (char*)malloc(2304);
+    if (!path) { s_copy(resp->errorMsg, "OOM allocating URL path", sizeof(resp->errorMsg)); return 0; }
+    WORD port = 80;
+    if (!parse_url(url, &isHttps, host, sizeof(host), &port, path, 2304))
+    {
+        free(path);
+        s_copy(resp->errorMsg, "Invalid URL format (expected http:// or https://)", sizeof(resp->errorMsg));
+        return 0;
+    }
+
+    DWORD ip4 = 0;
+    if (!web_dns_resolve(host, &ip4))
+    {
+        free(path);
+        snprintf(resp->errorMsg, sizeof(resp->errorMsg), "DNS lookup failed for '%s'", host);
+        return 0;
+    }
+
+    int reqLen = 0;
+    char* req = http_build_request(host, port, isHttps, path, postBody, contentType, customUA, extraHeaders, &reqLen);
+    free(path);
+    if (!req) { s_copy(resp->errorMsg, "OOM building HTTP request", sizeof(resp->errorMsg)); return 0; }
+
+    for (int connTry = 0; connTry < 2; connTry++)
+    {
+        int fd = -1;
+        TLS_CONN* tls = 0;
+        int reused = ka_acquire(isHttps, host, port, &fd, &tls);
+        if (!reused)
+        {
+            fd = socket(AF_INET, SOCK_STREAM, 0);
+            if (fd < 0) { free(req); s_copy(resp->errorMsg, "TCP socket() failed", sizeof(resp->errorMsg)); return 0; }
+
+            SOCKADDR_IN sa;
+            memset(&sa, 0, sizeof(sa));
+            sa.sin_family = AF_INET;
+            sa.sin_port = htons(port);
+            sa.sin_addr = ip4;
+
+            if (connect(fd, &sa, (int)sizeof(sa)) != 0)
+            {
+                closesocket(fd);
+                free(req);
+                snprintf(resp->errorMsg, sizeof(resp->errorMsg), "TCP connect failed: %s:%d", host, (int)port);
+                return 0;
+            }
+            DWORD nb = 1;
+            ioctlsocket(fd, (int)FIONBIO, &nb);
+
+            if (isHttps)
+            {
+                TLS_IO io = { ws_tls_send, ws_tls_recv, ws_tls_tick, (void*)(long long)fd };
+                tls = tls_connect(&io, host, timeoutMs, resp->errorMsg, sizeof(resp->errorMsg));
+                if (!tls) { closesocket(fd); free(req); return 0; }
+            }
+        }
+        if (tls)
+        {
+            resp->tlsVer = tls_get_version(tls);
+            s_copy(resp->tlsInfo, tls_get_info(tls), sizeof(resp->tlsInfo));
+        }
+
+        int sendOk = tls ? (tls_write(tls, (const tls_u8*)req, reqLen) == reqLen)
+                         : (ws_tls_send((void*)(long long)fd, (const tls_u8*)req, reqLen) == reqLen);
+        if (!sendOk)
+        {
+            ka_close_conn(fd, tls);
+            if (reused && connTry == 0) continue;
+            free(req);
+            s_copy(resp->errorMsg, "Failed sending HTTP(S) request", sizeof(resp->errorMsg));
+            return 0;
+        }
+
+        DWORD maxCap = HTTP_MAX_BODY + 8192;
+        DWORD cap = 65536;
+        BYTE* raw = (BYTE*)malloc(cap + 1);
+        if (!raw)
+        {
+            ka_close_conn(fd, tls);
+            free(req);
+            s_copy(resp->errorMsg, "Out of memory allocating response buffer", sizeof(resp->errorMsg));
+            return 0;
+        }
+
+        DWORD total = 0;
+        DWORD startTick = GetTickCount(), lastDataTick = startTick;
+        int contentLen = -1, isChunked = 0, serverClose = 0;
+        DWORD headerEnd = 0;
+        CHUNK_TRACK ct;
+        memset(&ct, 0, sizeof(ct));
+
+        while (total < maxCap)
+        {
+            if (cap - total < 16384 && cap < maxCap)
+            {
+                DWORD nextCap = cap * 2;
+                if (nextCap > maxCap) nextCap = maxCap;
+                BYTE* nb = (BYTE*)realloc(raw, nextCap + 1);
+                if (!nb) break;
+                raw = nb;
+                cap = nextCap;
+            }
+            int r;
+            if (tls)
+            {
+                DWORD now = GetTickCount();
+                DWORD rem = (now - startTick < timeoutMs) ? (timeoutMs - (now - startTick)) : 100;
+                if (total > 0 && rem > 3500) rem = 3500;
+                r = tls_read(tls, raw + total, (int)(cap - total), rem);
+                if (r <= 0) break;
+            }
+            else
+            {
+                r = recv(fd, (char*)(raw + total), (int)(cap - total), 0);
+                if (r < 0) break;
+                if (r == 0)
+                {
+                    DWORD now = GetTickCount();
+                    if ((now - startTick) >= timeoutMs) break;
+                    if (total > 0 && (now - lastDataTick) >= 1100) break;
+                    Sleep(1);
+                    continue;
+                }
+            }
+
+            total += (DWORD)r;
+            lastDataTick = GetTickCount();
+            raw[total] = '\0';
+
+            http_scan_headers_info(&raw, &cap, total, maxCap, &headerEnd, &contentLen, &isChunked, &serverClose);
+            if (headerEnd > 0 && isChunked)
+                chunk_track_advance(&ct, raw, headerEnd, total);
+
+            if (headerEnd > 0 && contentLen >= 0 && total >= headerEnd + (DWORD)contentLen)
+            {
+                if (total > headerEnd + (DWORD)contentLen) total = headerEnd + (DWORD)contentLen;
+                break;
+            }
+            if (headerEnd > 0 && isChunked && ct.done)
+                break;
+        }
+
+        if (total == 0)
+        {
+            free(raw);
+            ka_close_conn(fd, tls);
+            if (reused && connTry == 0) continue;
+            free(req);
+            s_copy(resp->errorMsg, "No response from server (timeout)", sizeof(resp->errorMsg));
+            return 0;
+        }
+
+        free(req);
+        int canReuse = (!serverClose && headerEnd > 0 &&
+                        ((contentLen >= 0 && total == headerEnd + (DWORD)contentLen) || (isChunked && ct.done)));
+        if (canReuse) ka_checkin(isHttps, host, port, fd, tls);
+        else ka_close_conn(fd, tls);
+
+        return http_finalize_response(raw, total, headerEnd, host, resp);
+    }
+
+    free(req);
+    return 0;
+}
+
 static int http_fetch_ex(const char* url, const char* postBody,
                          const char* contentType, const char* customUA, const char* extraHeaders,
                          HTTP_RESP* resp, DWORD timeoutMs)
@@ -1630,6 +1914,491 @@ static void make_demo_banner(DOC_IMAGE* img)
     s_copy(img->fmt, "GEN", sizeof(img->fmt));
 }
 
+/* ============================================================================
+ * Decoded Image LRU Cache (Instant Repeat Navigation) + 4-Way Parallel Loader
+ * ============================================================================ */
+#define IMG_CACHE_MAX       48
+#define IMG_CACHE_MAX_BYTES (36U * 1024U * 1024U)
+#define IMG_CACHE_ITEM_CAP  (1600U * 1024U)
+
+typedef struct {
+    int   valid;
+    char  url[MAX_URL];
+    char  fmt[8];
+    int   w, h;
+    BYTE* bgra;
+    DWORD byteSize;
+    DWORD lastTick;
+} IMG_CACHE_ITEM;
+
+static IMG_CACHE_ITEM g_imgCache[IMG_CACHE_MAX];
+static DWORD          g_imgCacheBytes = 0;
+
+static void img_cache_free_slot(int i)
+{
+    if (!g_imgCache[i].valid) return;
+    if (g_imgCache[i].bgra) { free(g_imgCache[i].bgra); g_imgCache[i].bgra = 0; }
+    if (g_imgCacheBytes >= g_imgCache[i].byteSize) g_imgCacheBytes -= g_imgCache[i].byteSize;
+    else g_imgCacheBytes = 0;
+    g_imgCache[i].valid = 0;
+    g_imgCache[i].byteSize = 0;
+}
+
+static void img_cache_clear(void)
+{
+    for (int i = 0; i < IMG_CACHE_MAX; i++) img_cache_free_slot(i);
+}
+
+static int img_cache_lookup(const char* url, int* outW, int* outH, BYTE** outBgra, char* outFmt, int fmtCap)
+{
+    if (!url || !url[0] || !outBgra) return 0;
+    for (int i = 0; i < IMG_CACHE_MAX; i++)
+    {
+        if (!g_imgCache[i].valid || !g_imgCache[i].bgra) continue;
+        if (strcmp(g_imgCache[i].url, url) == 0)
+        {
+            BYTE* copy = (BYTE*)malloc(g_imgCache[i].byteSize);
+            if (!copy) return 0;
+            memcpy(copy, g_imgCache[i].bgra, g_imgCache[i].byteSize);
+            g_imgCache[i].lastTick = GetTickCount();
+            *outW = g_imgCache[i].w;
+            *outH = g_imgCache[i].h;
+            *outBgra = copy;
+            if (outFmt && fmtCap > 0) s_copy(outFmt, g_imgCache[i].fmt, fmtCap);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void img_cache_store(const char* url, int w, int h, const BYTE* bgra, const char* fmt)
+{
+    if (!url || !url[0] || !bgra || w <= 0 || h <= 0) return;
+    DWORD bsz = (DWORD)w * (DWORD)h * 4U;
+    if (bsz == 0 || bsz > IMG_CACHE_ITEM_CAP) return;
+
+    int freeIdx = -1;
+    for (int i = 0; i < IMG_CACHE_MAX; i++)
+    {
+        if (g_imgCache[i].valid && strcmp(g_imgCache[i].url, url) == 0)
+        {
+            g_imgCache[i].lastTick = GetTickCount();
+            return;
+        }
+        if (!g_imgCache[i].valid && freeIdx < 0) freeIdx = i;
+    }
+
+    while ((freeIdx < 0 || g_imgCacheBytes + bsz > IMG_CACHE_MAX_BYTES))
+    {
+        int oldest = -1;
+        DWORD oldestTick = 0xFFFFFFFFU;
+        for (int i = 0; i < IMG_CACHE_MAX; i++)
+        {
+            if (g_imgCache[i].valid && g_imgCache[i].lastTick <= oldestTick)
+            {
+                oldestTick = g_imgCache[i].lastTick;
+                oldest = i;
+            }
+        }
+        if (oldest < 0) break;
+        img_cache_free_slot(oldest);
+        if (freeIdx < 0) freeIdx = oldest;
+    }
+    if (freeIdx < 0) return;
+
+    BYTE* copy = (BYTE*)malloc(bsz);
+    if (!copy) return;
+    memcpy(copy, bgra, bsz);
+    g_imgCache[freeIdx].valid = 1;
+    s_copy(g_imgCache[freeIdx].url, url, MAX_URL);
+    s_copy(g_imgCache[freeIdx].fmt, fmt ? fmt : "IMG", sizeof(g_imgCache[freeIdx].fmt));
+    g_imgCache[freeIdx].w = w;
+    g_imgCache[freeIdx].h = h;
+    g_imgCache[freeIdx].bgra = copy;
+    g_imgCache[freeIdx].byteSize = bsz;
+    g_imgCache[freeIdx].lastTick = GetTickCount();
+    g_imgCacheBytes += bsz;
+}
+
+/* 4-Way Concurrent Non-Blocking HTTP/1.1 Keep-Alive Image & Cut Downloader */
+#define PAR_SLOTS_MAX 6
+typedef void (*PAR_DONE_CB)(TAB_STATE* t, int kind, int idx, int ok, int w, int h, BYTE* bgra, const char* fmt, const char* tlsInfo, int tlsVer);
+
+typedef struct {
+    int         active;
+    TAB_STATE*  tab;
+    int         kind;
+    int         idx;
+    char        url[MAX_URL];
+    char        host[256];
+    WORD        port;
+    int         isHttps;
+    char        referer[192];
+    int         maxDim;
+    DWORD       blendBg;
+    int         hops;
+    int         reused;
+    int         reusedRetried;
+    int         fd;
+    TLS_CONN*   tls;
+    BYTE*       raw;
+    DWORD       cap;
+    DWORD       total;
+    DWORD       headerEnd;
+    int         contentLen;
+    int         isChunked;
+    int         serverClose;
+    CHUNK_TRACK ct;
+    DWORD       startTick;
+    DWORD       lastDataTick;
+    DWORD       timeoutMs;
+    PAR_DONE_CB cb;
+} PAR_SLOT;
+
+static PAR_SLOT g_parSlots[PAR_SLOTS_MAX];
+
+static void par_slot_release_io(PAR_SLOT* s)
+{
+    if (s->raw) { free(s->raw); s->raw = 0; }
+    ka_close_conn(s->fd, s->tls);
+    s->fd = -1;
+    s->tls = 0;
+    s->active = 0;
+}
+
+static void par_cancel_tab(TAB_STATE* t)
+{
+    for (int i = 0; i < PAR_SLOTS_MAX; i++)
+    {
+        if (g_parSlots[i].active && g_parSlots[i].tab == t)
+            par_slot_release_io(&g_parSlots[i]);
+    }
+}
+
+static void par_cancel_tab_kind(TAB_STATE* t, int kind)
+{
+    for (int i = 0; i < PAR_SLOTS_MAX; i++)
+    {
+        if (g_parSlots[i].active && g_parSlots[i].tab == t && g_parSlots[i].kind == kind)
+            par_slot_release_io(&g_parSlots[i]);
+    }
+}
+
+static void par_cleanup_all(void)
+{
+    for (int i = 0; i < PAR_SLOTS_MAX; i++)
+    {
+        if (g_parSlots[i].active) par_slot_release_io(&g_parSlots[i]);
+    }
+}
+
+static int par_has_active(TAB_STATE* t, int kind)
+{
+    for (int i = 0; i < PAR_SLOTS_MAX; i++)
+    {
+        if (g_parSlots[i].active && g_parSlots[i].tab == t && (kind < 0 || g_parSlots[i].kind == kind))
+            return 1;
+    }
+    return 0;
+}
+
+static int par_free_slot_idx(void)
+{
+    for (int i = 0; i < PAR_SLOTS_MAX; i++)
+        if (!g_parSlots[i].active) return i;
+    return -1;
+}
+
+static int par_slot_open_request(PAR_SLOT* s)
+{
+    int isHttps = 0;
+    char host[256];
+    char* path = (char*)malloc(2304);
+    if (!path) return 0;
+    WORD port = 80;
+    if (!parse_url(s->url, &isHttps, host, sizeof(host), &port, path, 2304))
+    {
+        free(path);
+        return 0;
+    }
+    DWORD ip4 = 0;
+    if (!web_dns_resolve(host, &ip4))
+    {
+        free(path);
+        return 0;
+    }
+
+    int reqLen = 0;
+    char* req = http_build_request(host, port, isHttps, path, 0, 0, 0, s->referer[0] ? s->referer : 0, &reqLen);
+    free(path);
+    if (!req) return 0;
+
+    for (int tries = 0; tries < 2; tries++)
+    {
+        int fd = -1;
+        TLS_CONN* tls = 0;
+        int reused = ka_acquire(isHttps, host, port, &fd, &tls);
+        if (!reused)
+        {
+            fd = socket(AF_INET, SOCK_STREAM, 0);
+            if (fd < 0) { free(req); return 0; }
+            SOCKADDR_IN sa;
+            memset(&sa, 0, sizeof(sa));
+            sa.sin_family = AF_INET;
+            sa.sin_port = htons(port);
+            sa.sin_addr = ip4;
+            if (connect(fd, &sa, (int)sizeof(sa)) != 0)
+            {
+                closesocket(fd);
+                free(req);
+                return 0;
+            }
+            DWORD nb = 1;
+            ioctlsocket(fd, (int)FIONBIO, &nb);
+            if (isHttps)
+            {
+                char dummyErr[96];
+                TLS_IO io = { ws_tls_send, ws_tls_recv, ws_tls_tick, (void*)(long long)fd };
+                tls = tls_connect(&io, host, s->timeoutMs, dummyErr, sizeof(dummyErr));
+                if (!tls) { closesocket(fd); free(req); return 0; }
+            }
+        }
+        int sendOk = tls ? (tls_write(tls, (const tls_u8*)req, reqLen) == reqLen)
+                         : (ws_tls_send((void*)(long long)fd, (const tls_u8*)req, reqLen) == reqLen);
+        if (!sendOk)
+        {
+            ka_close_conn(fd, tls);
+            if (reused && tries == 0) continue;
+            free(req);
+            return 0;
+        }
+        free(req);
+
+        s->cap = 65536;
+        s->raw = (BYTE*)malloc(s->cap + 1);
+        if (!s->raw) { ka_close_conn(fd, tls); return 0; }
+        s->isHttps = isHttps;
+        s_copy(s->host, host, sizeof(s->host));
+        s->port = port;
+        s->fd = fd;
+        s->tls = tls;
+        s->reused = reused;
+        s->total = 0;
+        s->headerEnd = 0;
+        s->contentLen = -1;
+        s->isChunked = 0;
+        s->serverClose = 0;
+        memset(&s->ct, 0, sizeof(s->ct));
+        s->startTick = GetTickCount();
+        s->lastDataTick = s->startTick;
+        return 1;
+    }
+    free(req);
+    return 0;
+}
+
+static int par_submit(TAB_STATE* t, int kind, int idx, const char* url, const char* referer,
+                      int maxDim, DWORD blendBg, DWORD timeoutMs, PAR_DONE_CB cb)
+{
+    if (!t || !url || !url[0] || !cb) return -1;
+
+    /* Instant hit from decoded LRU thumbnail cache */
+    int cw = 0, ch = 0;
+    BYTE* cbgra = 0;
+    char cfmt[8]; cfmt[0] = '\0';
+    if (maxDim <= 1024 && img_cache_lookup(url, &cw, &ch, &cbgra, cfmt, sizeof(cfmt)))
+    {
+        cb(t, kind, idx, 1, cw, ch, cbgra, cfmt, 0, 0);
+        return 1; /* completed synchronously from cache */
+    }
+
+    int slotIdx = par_free_slot_idx();
+    if (slotIdx < 0) return -1;
+
+    PAR_SLOT* s = &g_parSlots[slotIdx];
+    memset(s, 0, sizeof(*s));
+    s->active = 1;
+    s->fd = -1;
+    s->tab = t;
+    s->kind = kind;
+    s->idx = idx;
+    s_copy(s->url, url, sizeof(s->url));
+    if (referer) s_copy(s->referer, referer, sizeof(s->referer));
+    s->maxDim = maxDim;
+    s->blendBg = blendBg;
+    s->timeoutMs = (timeoutMs > 0) ? timeoutMs : 8000U;
+    s->cb = cb;
+
+    if (!par_slot_open_request(s))
+    {
+        s->active = 0;
+        cb(t, kind, idx, 0, 0, 0, 0, 0, 0, 0);
+        return 1;
+    }
+    return 0; /* queued in flight */
+}
+
+static int par_step_all(int* outProgressMade)
+{
+    int completed = 0;
+    int anyRx = 0;
+    DWORD now = GetTickCount();
+    DWORD maxCap = HTTP_MAX_BODY + 8192;
+
+    for (int i = 0; i < PAR_SLOTS_MAX; i++)
+    {
+        PAR_SLOT* s = &g_parSlots[i];
+        if (!s->active) continue;
+
+        int finished = 0, eofFlag = 0;
+        for (int burst = 0; burst < 32 && s->total < maxCap; burst++)
+        {
+            if (s->cap - s->total < 16384 && s->cap < maxCap)
+            {
+                DWORD nextCap = s->cap * 2;
+                if (nextCap > maxCap) nextCap = maxCap;
+                BYTE* nb = (BYTE*)realloc(s->raw, nextCap + 1);
+                if (!nb) { finished = 1; eofFlag = 1; break; }
+                s->raw = nb;
+                s->cap = nextCap;
+            }
+            int r;
+            if (s->tls)
+            {
+                r = tls_read_nb(s->tls, s->raw + s->total, (int)(s->cap - s->total));
+                if (r == TLS_ERR_WOULDBLOCK) break;
+                if (r <= 0) { finished = 1; eofFlag = 1; break; }
+            }
+            else
+            {
+                r = recv(s->fd, (char*)(s->raw + s->total), (int)(s->cap - s->total), 0);
+                if (r < 0) { finished = 1; eofFlag = 1; break; }
+                if (r == 0) break;
+            }
+
+            anyRx = 1;
+            s->total += (DWORD)r;
+            s->lastDataTick = now;
+            s->raw[s->total] = '\0';
+
+            http_scan_headers_info(&s->raw, &s->cap, s->total, maxCap,
+                                   &s->headerEnd, &s->contentLen, &s->isChunked, &s->serverClose);
+            if (s->headerEnd > 0 && s->isChunked)
+                chunk_track_advance(&s->ct, s->raw, s->headerEnd, s->total);
+
+            if (s->headerEnd > 0 && s->contentLen >= 0 && s->total >= s->headerEnd + (DWORD)s->contentLen)
+            {
+                if (s->total > s->headerEnd + (DWORD)s->contentLen) s->total = s->headerEnd + (DWORD)s->contentLen;
+                finished = 1;
+                break;
+            }
+            if (s->headerEnd > 0 && s->isChunked && s->ct.done)
+            {
+                finished = 1;
+                break;
+            }
+        }
+
+        if (!finished && (now - s->startTick >= s->timeoutMs ||
+                          (s->total > 0 && !s->tls && (now - s->lastDataTick) >= 1100U)))
+        {
+            finished = 1;
+            eofFlag = 1;
+        }
+        if (!finished) continue;
+
+        if (s->total == 0)
+        {
+            if (s->raw) { free(s->raw); s->raw = 0; }
+            ka_close_conn(s->fd, s->tls);
+            s->fd = -1; s->tls = 0;
+            if (s->reused && !s->reusedRetried)
+            {
+                s->reusedRetried = 1;
+                if (par_slot_open_request(s)) continue;
+            }
+            TAB_STATE* tab = s->tab; int kind = s->kind, idx = s->idx; PAR_DONE_CB cb = s->cb;
+            s->active = 0;
+            if (cb) cb(tab, kind, idx, 0, 0, 0, 0, 0, 0, 0);
+            completed++;
+            continue;
+        }
+
+        int canReuse = (!eofFlag && !s->serverClose && s->headerEnd > 0 &&
+                        ((s->contentLen >= 0 && s->total == s->headerEnd + (DWORD)s->contentLen) ||
+                         (s->isChunked && s->ct.done)));
+        char tlsInfoBuf[48]; tlsInfoBuf[0] = '\0';
+        int tlsVer = 0;
+        if (s->tls)
+        {
+            tlsVer = tls_get_version(s->tls);
+            s_copy(tlsInfoBuf, tls_get_info(s->tls), sizeof(tlsInfoBuf));
+        }
+
+        if (canReuse) ka_checkin(s->isHttps, s->host, s->port, s->fd, s->tls);
+        else ka_close_conn(s->fd, s->tls);
+        s->fd = -1; s->tls = 0;
+
+        HTTP_RESP* resp = (HTTP_RESP*)calloc(1, sizeof(HTTP_RESP));
+        if (!resp)
+        {
+            if (s->raw) { free(s->raw); s->raw = 0; }
+            TAB_STATE* tab = s->tab; int kind = s->kind, idx = s->idx; PAR_DONE_CB cb = s->cb;
+            s->active = 0;
+            if (cb) cb(tab, kind, idx, 0, 0, 0, 0, 0, 0, 0);
+            completed++;
+            continue;
+        }
+
+        BYTE* rawBuf = s->raw; s->raw = 0;
+        int okResp = http_finalize_response(rawBuf, s->total, s->headerEnd, s->host, resp);
+
+        /* Follow HTTP redirects cleanly if needed */
+        if (okResp && (resp->statusCode == 301 || resp->statusCode == 302 ||
+                       resp->statusCode == 303 || resp->statusCode == 307 || resp->statusCode == 308) &&
+            resp->location[0] && s->hops < 4)
+        {
+            char nextUrl[MAX_URL];
+            resolve_rel_url(s->url, resp->location, nextUrl, sizeof(nextUrl));
+            if (resp->body) free(resp->body);
+            free(resp);
+            s_copy(s->url, nextUrl, sizeof(s->url));
+            s->hops++;
+            s->reusedRetried = 0;
+            if (par_slot_open_request(s)) continue;
+            TAB_STATE* tab = s->tab; int kind = s->kind, idx = s->idx; PAR_DONE_CB cb = s->cb;
+            s->active = 0;
+            if (cb) cb(tab, kind, idx, 0, 0, 0, 0, 0, 0, 0);
+            completed++;
+            continue;
+        }
+
+        int decOk = 0, iw = 0, ih = 0;
+        BYTE* bgra = 0;
+        const char* fmt = "?";
+        if (okResp && resp->body && resp->bodyLen > 8 && resp->statusCode >= 200 && resp->statusCode < 400)
+        {
+            if (img_decode_any(resp->body, resp->bodyLen, s->maxDim, s->blendBg, &iw, &ih, &bgra, &fmt) &&
+                bgra && iw > 0 && ih > 0)
+            {
+                decOk = 1;
+                if (s->maxDim <= 1024) img_cache_store(s->url, iw, ih, bgra, fmt);
+            }
+        }
+        if (resp->body) free(resp->body);
+        free(resp);
+
+        TAB_STATE* tab = s->tab; int kind = s->kind, idx = s->idx; PAR_DONE_CB cb = s->cb;
+        s->active = 0;
+        if (cb) cb(tab, kind, idx, decOk, iw, ih, bgra, fmt, tlsInfoBuf, tlsVer);
+        else if (bgra) free(bgra);
+        completed++;
+    }
+
+    if (outProgressMade) *outProgressMade = anyRx;
+    return completed;
+}
+
 static void load_inline_image(TAB_STATE* t, int imgIdx)
 {
     DOC_IMAGE* im = &t->images[imgIdx];
@@ -1683,6 +2452,9 @@ static void load_inline_image(TAB_STATE* t, int imgIdx)
     {
         char fetchUrl[MAX_URL];
         rewrite_bing_thumb_url(im->src, fetchUrl, sizeof(fetchUrl), 0, 0);
+        int maxDim = im->fullView ? 1600 : 1024;
+        if (maxDim <= 1024 && img_cache_lookup(fetchUrl, &im->w, &im->h, &im->bgra, im->fmt, sizeof(im->fmt)))
+            return;
         HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
         if (r)
         {
@@ -1692,10 +2464,12 @@ static void load_inline_image(TAB_STATE* t, int imgIdx)
             DWORD imgTo = isComicImg ? 8000 : 4000;
             if (http_fetch_ex(fetchUrl, 0, 0, 0, eh, r, imgTo) && r->body && r->bodyLen > 8)
             {
-                int maxDim = im->fullView ? 1600 : 1024;
                 DWORD bgCol = im->hasBlendBg ? im->blendBg : g_th.viewBg;
                 if (img_decode_any(r->body, r->bodyLen, maxDim, bgCol, &im->w, &im->h, &im->bgra, &fmt))
+                {
                     s_copy(im->fmt, fmt, sizeof(im->fmt));
+                    if (maxDim <= 1024) img_cache_store(fetchUrl, im->w, im->h, im->bgra, fmt);
+                }
             }
             if (r->body) free(r->body);
             free(r);
@@ -1924,6 +2698,7 @@ static void match_css_for_tag(const CSS_RULE* rules, int ruleCount, const char* 
  * ============================================================================ */
 static void tab_free_images(TAB_STATE* t)
 {
+    par_cancel_tab(t);
     for (int i = 0; i < t->imageCount; i++)
         if (t->images[i].bgra) { free(t->images[i].bgra); t->images[i].bgra = 0; }
     t->imageCount = 0;
@@ -1971,7 +2746,7 @@ static void js_cb_set_title(void* ctx, const char* title)
     if (g_tabCount > 0 && t == g_tabs[g_activeTab])
     {
         char wt[128];
-        snprintf(wt, sizeof(wt), "%s - JG Mini Web Browser Pro v5", t->title);
+        snprintf(wt, sizeof(wt), "%s - JG Mini Web Browser Pro v6", t->title);
         SetWindowTextA(g_hwnd, wt);
     }
 }
@@ -2106,6 +2881,9 @@ static TAB_STATE* tab_create(void)
     return t;
 }
 
+static void wt_destroy_portal(struct WEBTOON_PORTAL_TAG* wt);
+static void wt_free_cuts(struct WEBTOON_PORTAL_TAG* wt);
+
 static void tab_destroy(TAB_STATE* t)
 {
     if (!t) return;
@@ -2113,6 +2891,8 @@ static void tab_destroy(TAB_STATE* t)
     if (t->js) js_destroy(t->js);
     tab_free_images(t);
     if (t->naver) free(t->naver);
+    if (t->webtoon) wt_destroy_portal(t->webtoon);
+    if (t->modern) free(t->modern);
     if (t->rawBody) free(t->rawBody);
     if (t->lines) free(t->lines);
     if (t->links) free(t->links);
@@ -2153,7 +2933,7 @@ static void doc_compute_layout(TAB_STATE* t)
         DOC_LINE* ln = &t->lines[i];
         if (ln->jsHidden)
         {
-            ln->yPos = (short)y;
+            ln->yPos = y;
             ln->height = 0;
             continue;
         }
@@ -2161,15 +2941,15 @@ static void doc_compute_layout(TAB_STATE* t)
         if (ln->detailsIdx >= 0 && ln->detailsIdx < MAX_DETAILS &&
             !ln->isDetailsHdr && !t->detailsOpen[ln->detailsIdx])
         {
-            ln->yPos = (short)y;
+            ln->yPos = y;
             ln->height = 0;
             continue;
         }
-        ln->yPos = (short)y;
-        int h = 21;
-        if (ln->kind == LK_H1) h = 30;
-        else if (ln->kind == LK_H2) h = 26;
-        else if (ln->kind == LK_H3 || ln->kind == LK_H4) h = 23;
+        ln->yPos = y;
+        int h = 23;
+        if (ln->kind == LK_H1) h = 34;
+        else if (ln->kind == LK_H2) h = 29;
+        else if (ln->kind == LK_H3 || ln->kind == LK_H4) h = 25;
         else if (ln->kind == LK_H5 || ln->kind == LK_H6) h = 21;
         else if (ln->kind == LK_HR) h = 14;
         else if (ln->kind == LK_SPACER) h = 9;
@@ -2200,7 +2980,7 @@ static void doc_compute_layout(TAB_STATE* t)
             }
             else h = 32;
         }
-        ln->height = (short)h;
+        ln->height = h;
         y += h;
     }
     t->docHeight = y + 24;
@@ -2277,6 +3057,8 @@ typedef struct {
     DOC_SPAN spans[MAX_SPANS_PER_LINE];
     int      spanCount;
 } LINE_BLD;
+
+static void naver_lb_u8(LINE_BLD* lb, const char* u8, BYTE flags, DWORD fg, BYTE hasBg, DWORD bg, short linkIdx);
 
 static void lb_append_char(LINE_BLD* lb, char ch, BYTE flags, DWORD fg, BYTE hasBg, DWORD bg, short linkIdx)
 {
@@ -2422,6 +3204,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
     int maxChars = 98;
 
     int inScript = 0, inStyle = 0, inSvg = 0, inTitle = 0, inPre = 0, inQuote = 0, inAside = 0, inHeader = 0, inNav = 0, inFooter = 0;
+    int inNoscript = 0, scriptSkipEval = 0, ogImageAdded = 0;
     int hiddenDepth = 0;
     DWORD scriptStartPos = 0;
     int scriptIsExt = 0;
@@ -2472,6 +3255,32 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
     } while (0)
 
     DWORD i = 0;
+    /* Smart Reader Mode: jump past noisy header/sidebar chrome straight to <article>/<main>/#dic_area/#mw-content-text */
+    if (g_readerMode || s_istrstr(t->url, "n.news.naver.com/") || s_istrstr(t->url, ".wikipedia.org/wiki/"))
+    {
+        static const char* kArticleMarkers[5] = {
+            "id=\"dic_area\"", "id=\"newsct_article\"", "id=\"mw-content-text\"", "<article", "<main"
+        };
+        /* First grab <title> quickly before jumping */
+        const char* tOpen = s_istrstr(html, "<title>");
+        if (tOpen)
+        {
+            const char* tClose = s_istrstr(tOpen + 7, "</title>");
+            if (tClose && tClose > tOpen + 7)
+                strip_html_to_ascii(tOpen + 7, (DWORD)(tClose - (tOpen + 7)), t->title, MAX_TITLE);
+        }
+        for (int m = 0; m < 5; m++)
+        {
+            const char* hit = s_istrstr(html, kArticleMarkers[m]);
+            if (hit && (DWORD)(hit - html) < len - 64)
+            {
+                const char* backLt = hit;
+                while (backLt > html && *backLt != '<') backLt--;
+                i = (DWORD)(backLt - html);
+                break;
+            }
+        }
+    }
     while (i < len && t->lineCount < MAX_LINES)
     {
         BYTE uc = (BYTE)html[i];
@@ -2508,7 +3317,10 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 {
                     DO_FLUSH();
                     inScript = 1;
-                    char ssrc[MAX_URL];
+                    char ssrc[MAX_URL], stype[64];
+                    stype[0] = '\0';
+                    extract_attr(tag, "type", stype, sizeof(stype));
+                    scriptSkipEval = (stype[0] && !s_istrstr(stype, "javascript") && !s_istrstr(stype, "ecmascript"));
                     if (extract_attr(tag, "src", ssrc, sizeof(ssrc)) && ssrc[0])
                     {
                         scriptIsExt = 1;
@@ -2523,31 +3335,60 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 }
                 if (strcmp(tname, "/script") == 0)
                 {
-                    if (inScript && !scriptIsExt && t->js && tStart > scriptStartPos)
+                    if (inScript && !scriptIsExt && !scriptSkipEval && t->js && tStart > scriptStartPos)
                     {
                         DWORD slen = (tStart - 1) - scriptStartPos;
-                        t->scriptCount++;
-                        t->jsDocWrite[0] = '\0';
-                        js_eval(t->js, html + scriptStartPos, (int)slen, 0, 0);
-                        if (t->jsDocWrite[0])
+                        if (slen < 24576)
                         {
-                            char wclean[MAX_LINE_TEXT];
-                            strip_html_to_ascii(t->jsDocWrite, (DWORD)strlen(t->jsDocWrite), wclean, sizeof(wclean));
-                            if (wclean[0])
-                                doc_add_simple(t, wclean, LK_QUOTE, ACTIVE_INDENT(), 0, SF_BOLD, 1, RGB_W32(74, 222, 128), 0, 0, -1, curDetailsIdx, 0);
+                            t->scriptCount++;
                             t->jsDocWrite[0] = '\0';
+                            js_eval(t->js, html + scriptStartPos, (int)slen, 0, 0);
+                            if (t->jsDocWrite[0])
+                            {
+                                char wclean[MAX_LINE_TEXT];
+                                strip_html_to_ascii(t->jsDocWrite, (DWORD)strlen(t->jsDocWrite), wclean, sizeof(wclean));
+                                if (wclean[0])
+                                    doc_add_simple(t, wclean, LK_QUOTE, ACTIVE_INDENT(), 0, SF_BOLD, 1, RGB_W32(22, 163, 74), 0, 0, -1, curDetailsIdx, 0);
+                                t->jsDocWrite[0] = '\0';
+                            }
                         }
                     }
-                    inScript = 0; scriptIsExt = 0;
+                    inScript = 0; scriptIsExt = 0; scriptSkipEval = 0;
                     continue;
                 }
+                if (strcmp(tname, "noscript") == 0 || strcmp(tname, "template") == 0) { inNoscript = 1; continue; }
+                if (strcmp(tname, "/noscript") == 0 || strcmp(tname, "/template") == 0) { inNoscript = 0; continue; }
                 if (strcmp(tname, "style") == 0)   { inStyle = 1; continue; }
                 if (strcmp(tname, "/style") == 0)  { inStyle = 0; continue; }
                 if (strcmp(tname, "svg") == 0)     { inSvg = 1; continue; }
                 if (strcmp(tname, "/svg") == 0)    { inSvg = 0; continue; }
                 if (strcmp(tname, "title") == 0)   { inTitle = 1; titleLen = 0; continue; }
                 if (strcmp(tname, "/title") == 0)  { inTitle = 0; titleBuf[titleLen] = '\0'; if (titleLen > 0) s_copy(t->title, titleBuf, MAX_TITLE); continue; }
-                if (inScript || inStyle || inSvg) continue;
+                if (inScript || inStyle || inSvg || inNoscript) continue;
+
+                /* Extract OpenGraph / Twitter lead article image (<meta property="og:image" content="...">) */
+                if (strcmp(tname, "meta") == 0 && !ogImageAdded && t->imageCount < MAX_IMAGES)
+                {
+                    char prop[48], mcnt[MAX_URL];
+                    if ((extract_attr(tag, "property", prop, sizeof(prop)) || extract_attr(tag, "name", prop, sizeof(prop))) &&
+                        (s_ieq(prop, "og:image") || s_ieq(prop, "twitter:image")) &&
+                        extract_attr(tag, "content", mcnt, sizeof(mcnt)) && s_istarts(mcnt, "http"))
+                    {
+                        ogImageAdded = 1;
+                        int ii = t->imageCount++;
+                        memset(&t->images[ii], 0, sizeof(DOC_IMAGE));
+                        s_copy(t->images[ii].src, mcnt, MAX_URL);
+                        s_copy(t->images[ii].alt, "Article Featured Photo", 64);
+                        t->images[ii].linkIdx = -1;
+                        load_inline_image(t, ii);
+                        if (t->images[ii].bgra && t->images[ii].w >= 120)
+                        {
+                            DOC_LINE* iln = doc_new_line(t, LK_IMAGE, 0, 1, 0, 0, -1, 0);
+                            if (iln) { iln->imgIdx = (short)ii; s_copy(iln->text, "[Featured Photo]", MAX_LINE_TEXT); }
+                        }
+                        continue;
+                    }
+                }
 
                 /* Meta refresh redirect support */
                 if (strcmp(tname, "meta") == 0 && outMetaRefresh && !outMetaRefresh[0])
@@ -2973,11 +3814,25 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 {
                     DO_FLUSH();
                     char isrc[MAX_URL], ialt[64], iw[16], ih[16];
-                    extract_attr(tag, "src", isrc, sizeof(isrc));
+                    isrc[0] = ialt[0] = iw[0] = ih[0] = '\0';
+                    /* Support modern lazy-loaded images (data-src, data-original, data-lazy-src, srcset) */
+                    if (!extract_attr(tag, "data-src", isrc, sizeof(isrc)) || !isrc[0])
+                        if (!extract_attr(tag, "data-original", isrc, sizeof(isrc)) || !isrc[0])
+                            if (!extract_attr(tag, "data-lazy-src", isrc, sizeof(isrc)) || !isrc[0])
+                                extract_attr(tag, "src", isrc, sizeof(isrc));
+                    if ((!isrc[0] || s_istarts(isrc, "data:image/gif")) && extract_attr(tag, "srcset", isrc, sizeof(isrc)))
+                    {
+                        char* spc = strchr(isrc, ' ');
+                        char* cma = strchr(isrc, ',');
+                        if (spc) *spc = '\0';
+                        if (cma && (!spc || cma < spc)) *cma = '\0';
+                    }
                     extract_attr(tag, "alt", ialt, sizeof(ialt));
                     extract_attr(tag, "width", iw, sizeof(iw));
                     extract_attr(tag, "height", ih, sizeof(ih));
-                    if (t->imageCount < MAX_IMAGES && (isrc[0] || ialt[0]))
+                    int rw = atoi(iw), rh = atoi(ih);
+                    int isTinyPixel = ((rw == 1 && rh == 1) || s_istrstr(isrc, ".svg") != 0);
+                    if (!isTinyPixel && t->imageCount < MAX_IMAGES && (isrc[0] || ialt[0]))
                     {
                         int ii = t->imageCount++;
                         memset(&t->images[ii], 0, sizeof(DOC_IMAGE));
@@ -3007,7 +3862,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
             }
         }
 
-        if (inScript || inStyle || inSvg || hiddenDepth > 0) { i++; continue; }
+        if (inScript || inStyle || inSvg || inNoscript || hiddenDepth > 0) { i++; continue; }
 
         /* Decode UTF-8 (full KS X 1001 Korean Hangul -> EUC-KR) & HTML Entities */
         char outCh = (char)uc;
@@ -3671,6 +4526,33 @@ static void add_search_header_ui(TAB_STATE* t, const char* query, int isImgMode)
         DOC_LINE* l2 = doc_new_line(t, LK_FORM_CTRL, 0, 0, 0, 0, -1, 0);
         if (l2) l2->formIdx = (short)fSub;
     }
+
+    /* Modern YouTube Topic Filter Chips Row */
+    DOC_LINE* chips = doc_new_line(t, LK_NAV, 0, 0, 0, 0, -1, 0);
+    if (chips)
+    {
+        LINE_BLD cb; memset(&cb, 0, sizeof(cb));
+        static const struct { const char* lbl; const char* url; } kChips[8] = {
+            { "전체",      "https://www.youtube.com/" },
+            { "인기 음악", "https://www.youtube.com/results?search_query=kpop+music+mv" },
+            { "4K 자연",   "https://www.youtube.com/results?search_query=4k+nature+documentary" },
+            { "실시간뉴스","https://www.youtube.com/results?search_query=korea+news+live" },
+            { "한국 여행", "https://www.youtube.com/results?search_query=korea+travel+4k" },
+            { "게임",      "https://www.youtube.com/results?search_query=gaming+highlights" },
+            { "우주/과학", "https://www.youtube.com/results?search_query=nasa+space+4k" },
+            { "코딩/테크", "https://www.youtube.com/results?search_query=programming+tech" }
+        };
+        for (int i = 0; i < 8; i++)
+        {
+            if (i > 0) naver_lb_u8(&cb, "   |   ", 0, 0, 0, 0, -1);
+            short lk = doc_add_link(t, kChips[i].url);
+            naver_lb_u8(&cb, kChips[i].lbl, (i == 0) ? (SF_BOLD | SF_HAS_FG) : SF_BOLD,
+                        (i == 0) ? RGB_W32(239, 68, 68) : 0, 0, 0, lk);
+        }
+        memcpy(chips->text, cb.buf, (size_t)cb.len + 1);
+        chips->spanCount = (BYTE)cb.spanCount;
+        for (int k = 0; k < cb.spanCount; k++) chips->spans[k] = cb.spans[k];
+    }
     doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
 }
 
@@ -3688,14 +4570,17 @@ static void build_imgview_url(const IMG_RESULT_ITEM* it, const char* query, char
 static void load_live_image_search(TAB_STATE* t, const char* query, int first)
 {
     if (first < 1) first = 1;
+    char dispQ[128];
+    jg_utf8_to_euckr_copy(query ? query : "", query ? (unsigned int)strlen(query) : 0U, dispQ, sizeof(dispQ));
+    if (!dispQ[0] && query) s_copy(dispQ, query, sizeof(dispQ));
     char encQ[256]; url_encode(query, encQ, sizeof(encQ));
     char dispUrl[MAX_URL];
     if (first > 1) snprintf(dispUrl, sizeof(dispUrl), "https://www.google.com/search?q=%s&tbm=isch&first=%d", encQ, first);
     else snprintf(dispUrl, sizeof(dispUrl), "https://www.google.com/search?q=%s&tbm=isch", encQ);
 
     s_copy(t->url, dispUrl, MAX_URL);
-    snprintf(t->title, MAX_TITLE, "Images: %s", query);
-    snprintf(t->status, sizeof(t->status), "Searching images for '%s'...", query);
+    snprintf(t->title, MAX_TITLE, "Images: %s", dispQ);
+    snprintf(t->status, sizeof(t->status), "Searching images for '%s'...", dispQ);
     if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
 
     char fetchUrl[MAX_URL];
@@ -3730,13 +4615,13 @@ static void load_live_image_search(TAB_STATE* t, const char* query, int first)
     tab_free_images(t);
     t->scrollY = 0;
 
-    add_search_header_ui(t, query, 1);
+    add_search_header_ui(t, dispQ, 1);
 
     IMG_RESULT_ITEM* items = (IMG_RESULT_ITEM*)calloc(16, sizeof(IMG_RESULT_ITEM));
     int found = items ? parse_bing_image_results((const char*)t->rawBody, t->rawLen, items, 12) : 0;
 
     char hdr[104];
-    snprintf(hdr, sizeof(hdr), "Image Search Results for \"%s\" (%d images, click any image to view full-size)", query, found);
+    snprintf(hdr, sizeof(hdr), "Image Gallery for \"%s\" (%d HD photos - click any card to zoom)", dispQ, found);
     doc_add_simple(t, hdr, LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
 
     if (found == 0)
@@ -4493,6 +5378,33 @@ static void yt_add_header_ui(TAB_STATE* t, const char* query)
         DOC_LINE* l2 = doc_new_line(t, LK_FORM_CTRL, 0, 0, 0, 0, -1, 0);
         if (l2) l2->formIdx = (short)fSub;
     }
+
+    /* Modern YouTube Topic Filter Chips Row */
+    DOC_LINE* chips = doc_new_line(t, LK_NAV, 0, 0, 0, 0, -1, 0);
+    if (chips)
+    {
+        LINE_BLD cb; memset(&cb, 0, sizeof(cb));
+        static const struct { const char* lbl; const char* url; } kChips[8] = {
+            { "전체",      "https://www.youtube.com/" },
+            { "인기 음악", "https://www.youtube.com/results?search_query=kpop+music+mv" },
+            { "4K 자연",   "https://www.youtube.com/results?search_query=4k+nature+documentary" },
+            { "실시간뉴스","https://www.youtube.com/results?search_query=korea+news+live" },
+            { "한국 여행", "https://www.youtube.com/results?search_query=korea+travel+4k" },
+            { "게임",      "https://www.youtube.com/results?search_query=gaming+highlights" },
+            { "우주/과학", "https://www.youtube.com/results?search_query=nasa+space+4k" },
+            { "코딩/테크", "https://www.youtube.com/results?search_query=programming+tech" }
+        };
+        for (int i = 0; i < 8; i++)
+        {
+            if (i > 0) naver_lb_u8(&cb, "   |   ", 0, 0, 0, 0, -1);
+            short lk = doc_add_link(t, kChips[i].url);
+            naver_lb_u8(&cb, kChips[i].lbl, (i == 0) ? (SF_BOLD | SF_HAS_FG) : SF_BOLD,
+                        (i == 0) ? RGB_W32(239, 68, 68) : 0, 0, 0, lk);
+        }
+        memcpy(chips->text, cb.buf, (size_t)cb.len + 1);
+        chips->spanCount = (BYTE)cb.spanCount;
+        for (int k = 0; k < cb.spanCount; k++) chips->spans[k] = cb.spans[k];
+    }
     doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
 }
 
@@ -4752,7 +5664,7 @@ static int yt_ka_fetch_once_locked(const char* url, unsigned char** outBuf, unsi
         ioctlsocket(fd, (int)FIONBIO, &nb);
         g_ytKaFd = fd;
         char errTmp[96];
-        TLS_IO io = { ws_tls_send, ws_tls_recv, ws_tls_tick, &g_ytKaFd };
+        TLS_IO io = { ws_tls_send, ws_tls_recv, ws_tls_tick, (void*)(long long)g_ytKaFd };
         g_ytKaTls = tls_connect(&io, host, 10000, errTmp, sizeof(errTmp));
         if (!g_ytKaTls)
         {
@@ -6458,6 +7370,33 @@ static void naver_add_header_ui(TAB_STATE* t)
         DOC_LINE* l2 = doc_new_line(t, LK_FORM_CTRL, 0, 0, 0, 0, -1, 0);
         if (l2) l2->formIdx = (short)fSub;
     }
+
+    /* Modern YouTube Topic Filter Chips Row */
+    DOC_LINE* chips = doc_new_line(t, LK_NAV, 0, 0, 0, 0, -1, 0);
+    if (chips)
+    {
+        LINE_BLD cb; memset(&cb, 0, sizeof(cb));
+        static const struct { const char* lbl; const char* url; } kChips[8] = {
+            { "전체",      "https://www.youtube.com/" },
+            { "인기 음악", "https://www.youtube.com/results?search_query=kpop+music+mv" },
+            { "4K 자연",   "https://www.youtube.com/results?search_query=4k+nature+documentary" },
+            { "실시간뉴스","https://www.youtube.com/results?search_query=korea+news+live" },
+            { "한국 여행", "https://www.youtube.com/results?search_query=korea+travel+4k" },
+            { "게임",      "https://www.youtube.com/results?search_query=gaming+highlights" },
+            { "우주/과학", "https://www.youtube.com/results?search_query=nasa+space+4k" },
+            { "코딩/테크", "https://www.youtube.com/results?search_query=programming+tech" }
+        };
+        for (int i = 0; i < 8; i++)
+        {
+            if (i > 0) naver_lb_u8(&cb, "   |   ", 0, 0, 0, 0, -1);
+            short lk = doc_add_link(t, kChips[i].url);
+            naver_lb_u8(&cb, kChips[i].lbl, (i == 0) ? (SF_BOLD | SF_HAS_FG) : SF_BOLD,
+                        (i == 0) ? RGB_W32(239, 68, 68) : 0, 0, 0, lk);
+        }
+        memcpy(chips->text, cb.buf, (size_t)cb.len + 1);
+        chips->spanCount = (BYTE)cb.spanCount;
+        for (int k = 0; k < cb.spanCount; k++) chips->spans[k] = cb.spans[k];
+    }
     doc_new_line(t, LK_HR, 0, 0, 0, 0, -1, 0);
 }
 
@@ -7232,7 +8171,7 @@ static void sync_url_bar_from_active(void)
     s_copy(g_urlEdit, t->url, sizeof(g_urlEdit));
     g_urlEditLen = (int)strlen(g_urlEdit);
     char wt[128];
-    snprintf(wt, sizeof(wt), "%s - JG Mini Web Browser Pro v5", t->title);
+    snprintf(wt, sizeof(wt), "%s - JG Mini Web Browser Pro v6", t->title);
     SetWindowTextA(g_hwnd, wt);
 }
 
@@ -7256,6 +8195,10 @@ static void tab_push_history(TAB_STATE* t, const char* url)
 
 static void submit_form_group(TAB_STATE* t, int formIdx);
 static void load_naver_portal_modern(TAB_STATE* t, const char* reqUrl);
+static void load_webtoon_modern_dispatch(TAB_STATE* t, const char* fullUrl);
+static void load_modern_home(TAB_STATE* t);
+static void load_modern_google_home(TAB_STATE* t, int isImgMode);
+static void load_modern_web_search(TAB_STATE* t, const char* rawQuery, int first, int isNaverBrand);
 
 static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, const char* postBody)
 {
@@ -7270,8 +8213,11 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
 
     g_activeFormIdx = -1; g_hoverLinkIdx = -1;
     t->isNaverPortal = 0;
+    t->isWebtoonPortal = 0;
+    t->isModernPage = 0;
+    if (t->webtoon) wt_free_cuts(t->webtoon);
 
-    if (s_ieq(clean, "about:home"))      load_about_home(t);
+    if (s_ieq(clean, "about:home"))      load_modern_home(t);
     else if (s_ieq(clean, "about:js") || s_ieq(clean, "about:video")) load_about_js(t);
     else if (s_ieq(clean, "about:demo")) load_about_demo(t);
     else if (s_ieq(clean, "about:bookmarks")) load_about_bookmarks(t);
@@ -7393,7 +8339,7 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
         /* Live Naver Webtoon Reader (comic.naver.com / m.comic.naver.com) */
         if (s_istrstr(fullUrl, "comic.naver.com") && !postBody)
         {
-            load_webtoon_dispatch(t, fullUrl);
+            load_webtoon_modern_dispatch(t, fullUrl);
             if (pushHist) tab_push_history(t, t->url);
             ghist_record(t->title, t->url);
             if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
@@ -7456,6 +8402,42 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
             return;
         }
 
+        /* Modern Graphical Google Home & Google Images Home */
+        if (!postBody && (s_ieq(fullUrl, "https://www.google.com/?hl=en") || s_ieq(fullUrl, "https://www.google.co.kr/") ||
+                          s_ieq(fullUrl, "https://www.google.co.kr")))
+        {
+            load_modern_google_home(t, 0);
+            if (pushHist) tab_push_history(t, t->url);
+            ghist_record(t->title, t->url);
+            if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
+            return;
+        }
+        if (!postBody && s_ieq(fullUrl, "https://www.google.com/imghp?hl=en"))
+        {
+            load_modern_google_home(t, 1);
+            if (pushHist) tab_push_history(t, t->url);
+            ghist_record(t->title, t->url);
+            if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
+            return;
+        }
+
+        /* Modern Card-Based Web Search for NAVER (search.naver.com/search.naver?query=...) */
+        if (!postBody && s_istrstr(fullUrl, "search.naver.com/search.naver"))
+        {
+            char qVal[256], firstVal[16];
+            qVal[0] = firstVal[0] = '\0';
+            if (extract_query_param(fullUrl, "query", qVal, sizeof(qVal)) && qVal[0])
+            {
+                extract_query_param(fullUrl, "first", firstVal, sizeof(firstVal));
+                int firstN = firstVal[0] ? atoi(firstVal) : 1;
+                load_modern_web_search(t, qVal, firstN, 1);
+                if (pushHist) tab_push_history(t, t->url);
+                ghist_record(t->title, t->url);
+                if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
+                return;
+            }
+        }
+
         /* Live Web Search & Image Gallery Search for Google /search?q=... */
         if ((s_istrstr(fullUrl, "google.com/search?") || s_istrstr(fullUrl, "google.co.kr/search?")) && !postBody)
         {
@@ -7466,7 +8448,7 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
                 extract_query_param(fullUrl, "first", firstVal, sizeof(firstVal));
                 int firstN = firstVal[0] ? atoi(firstVal) : 1;
                 if (s_ieq(tbmVal, "isch")) load_live_image_search(t, qVal, firstN);
-                else load_live_web_search(t, qVal, firstN);
+                else load_modern_web_search(t, qVal, firstN, 0);
                 if (pushHist) tab_push_history(t, t->url);
                 ghist_record(t->title, t->url);
                 if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
@@ -7666,24 +8648,68 @@ static void draw_str(HDC dc, int x, int y, const char* s, int maxChars, DWORD co
 
 static void draw_btn(HDC dc, const RECT* r, const char* label, DWORD bg, DWORD fg, DWORD border)
 {
-    fill_box(dc, r->left, r->top, r->right, r->bottom, bg);
-    draw_border(dc, r->left, r->top, r->right, r->bottom, border);
+    int l = r->left, t = r->top, ri = r->right, b = r->bottom;
+    if (ri - l >= 6 && b - t >= 6)
+    {
+        fill_box(dc, l + 1, t, ri - 1, b, bg);
+        fill_box(dc, l, t + 1, ri, b - 1, bg);
+        draw_hline(dc, l + 1, ri - 1, t, border);
+        draw_hline(dc, l + 1, ri - 1, b - 1, border);
+        fill_box(dc, l, t + 1, l + 1, b - 1, border);
+        fill_box(dc, ri - 1, t + 1, ri, b - 1, border);
+    }
+    else
+    {
+        fill_box(dc, l, t, ri, b, bg);
+        draw_border(dc, l, t, ri, b, border);
+    }
     int len = (int)strlen(label);
-    int tx = r->left + ((r->right - r->left) - len * CHAR_W) / 2;
-    int ty = r->top + ((r->bottom - r->top) - CHAR_H) / 2;
-    if (tx < r->left + 2) tx = r->left + 2;
-    draw_str(dc, tx, ty, label, (r->right - r->left - 4) / CHAR_W, fg);
+    int tx = l + ((ri - l) - len * CHAR_W) / 2;
+    int ty = t + ((b - t) - CHAR_H) / 2;
+    if (tx < l + 2) tx = l + 2;
+    draw_str(dc, tx, ty, label, (ri - l - 4) / CHAR_W, fg);
 }
 
 #include "naver_portal.h"
+#include "webtoon_portal.h"
+#include "modern_pages.h"
+
+static void doc_surface_bounds(int* outL, int* outR)
+{
+    int vw = g_rcView.right - g_rcView.left;
+    int sw = (vw > 1148) ? 1120 : (vw - 12);
+    if (sw < 300) sw = vw;
+    int sl = g_rcView.left + (vw - sw) / 2;
+    if (outL) *outL = sl;
+    if (outR) *outR = sl + sw;
+}
+
+static void img_row_metrics(int* outBaseX, int* outCardW, int* outGap)
+{
+    int sl = 0, sr = 0;
+    doc_surface_bounds(&sl, &sr);
+    int avail = (sr - sl) - 32;
+    int gap = 12;
+    int cw = (avail - gap * 3) / 4;
+    if (cw < 190) cw = 190;
+    if (cw > 262) cw = 262;
+    int rowW = cw * 4 + gap * 3;
+    int bx = sl + ((sr - sl) - rowW) / 2;
+    if (bx < g_rcView.left + 8) bx = g_rcView.left + 8;
+    if (outBaseX) *outBaseX = bx;
+    if (outCardW) *outCardW = cw;
+    if (outGap)   *outGap   = gap;
+}
 
 static int line_start_x(const DOC_LINE* ln)
 {
-    int lx = g_rcView.left + 12 + ln->indent * CHAR_W;
-    int avail = (g_rcView.right - 14) - lx;
+    int sl = 0, sr = 0;
+    doc_surface_bounds(&sl, &sr);
+    int lx = sl + 20 + ln->indent * CHAR_W;
+    int avail = (sr - 20) - lx;
     int tw = (int)strlen(ln->text) * CHAR_W;
     if (ln->align == 1 && tw < avail) lx += (avail - tw) / 2;
-    else if (ln->align == 2 && tw < avail) lx = (g_rcView.right - 14) - tw;
+    else if (ln->align == 2 && tw < avail) lx = (sr - 20) - tw;
     return lx;
 }
 
@@ -7750,12 +8776,19 @@ static void toggle_maximize_window(void)
         g_savedWinW = g_clientW + 4;
         g_savedWinH = g_clientH + 30;
         g_isMaximized = 1;
-        resize_browser_window(sw - 16, sh - 40);
+        int nw = sw - 16, nh = sh - 40;
+        SetWindowPos(g_hwnd, 0, 8, 4, nw, nh, 0);
+        ensure_backbuffer();
+        for (int i = 0; i < g_tabCount; i++) doc_compute_layout(g_tabs[i]);
     }
     else
     {
         g_isMaximized = 0;
-        resize_browser_window(g_savedWinW, g_savedWinH);
+        int nx = (sw - g_savedWinW) / 2; if (nx < 10) nx = 10;
+        int ny = (sh - g_savedWinH) / 2; if (ny < 10) ny = 10;
+        SetWindowPos(g_hwnd, 0, nx, ny, g_savedWinW, g_savedWinH, 0);
+        ensure_backbuffer();
+        for (int i = 0; i < g_tabCount; i++) doc_compute_layout(g_tabs[i]);
     }
 }
 
@@ -7766,13 +8799,14 @@ static void compose_frame(void)
     if (!dc || g_tabCount <= 0) return;
     TAB_STATE* t = g_tabs[g_activeTab];
 
-    /* 1. Tab Bar (y: 0..28) + Window Size Controls [-][+][Max][Light/Dark] */
+    /* 1. Tab Bar (y: 0..28) + Window Size Controls [-][+][Max][Reader][Light/Dark] */
     fill_box(dc, 0, 0, CLIENT_W, 28, g_th.chromeBg);
     int ctrlRight = CLIENT_W - 6;
-    set_rc(&g_rcThemeBtn, ctrlRight - 52, 4, ctrlRight, 25); ctrlRight -= 56;
-    set_rc(&g_rcWinMax,   ctrlRight - 44, 4, ctrlRight, 25); ctrlRight -= 48;
-    set_rc(&g_rcWinBig,   ctrlRight - 24, 4, ctrlRight, 25); ctrlRight -= 28;
-    set_rc(&g_rcWinSmall, ctrlRight - 24, 4, ctrlRight, 25); ctrlRight -= 30;
+    set_rc(&g_rcThemeBtn,  ctrlRight - 52, 4, ctrlRight, 25); ctrlRight -= 56;
+    set_rc(&g_rcReaderBtn, ctrlRight - 56, 4, ctrlRight, 25); ctrlRight -= 60;
+    set_rc(&g_rcWinMax,    ctrlRight - 44, 4, ctrlRight, 25); ctrlRight -= 48;
+    set_rc(&g_rcWinBig,    ctrlRight - 24, 4, ctrlRight, 25); ctrlRight -= 28;
+    set_rc(&g_rcWinSmall,  ctrlRight - 24, 4, ctrlRight, 25); ctrlRight -= 30;
 
     int availTabW = ctrlRight - 34;
     int tabW = (g_tabCount > 0) ? (availTabW / g_tabCount - 3) : 152;
@@ -7800,9 +8834,11 @@ static void compose_frame(void)
 
     draw_btn(dc, &g_rcWinSmall, "-", g_th.btnBg, g_th.btnText, g_th.tabBorder);
     draw_btn(dc, &g_rcWinBig,   "+", g_th.btnBg, g_th.btnText, g_th.tabBorder);
-    draw_btn(dc, &g_rcWinMax,   g_isMaximized ? "Norm" : "Max", g_isMaximized ? g_th.accent : g_th.btnBg,
-             g_isMaximized ? RGB_W32(15, 23, 42) : g_th.btnText, g_th.tabBorder);
-    draw_btn(dc, &g_rcThemeBtn, g_darkMode ? "Light" : "Dark", g_th.btnBg, g_th.btnText, g_th.tabBorder);
+    draw_btn(dc, &g_rcWinMax,    g_isMaximized ? "Norm" : "Max", g_isMaximized ? g_th.accent : g_th.btnBg,
+             g_isMaximized ? RGB_W32(255, 255, 255) : g_th.btnText, g_th.tabBorder);
+    draw_btn(dc, &g_rcReaderBtn, "Reader", g_readerMode ? RGB_W32(16, 185, 129) : g_th.btnBg,
+             g_readerMode ? RGB_W32(255, 255, 255) : g_th.btnText, g_th.tabBorder);
+    draw_btn(dc, &g_rcThemeBtn,  g_darkMode ? "Light" : "Dark", g_th.btnBg, g_th.btnText, g_th.tabBorder);
 
     /* 2. Navigation Toolbar + Security Badge (y: 28..62) */
     fill_box(dc, 0, 28, CLIENT_W, 62, g_th.toolbarBg);
@@ -7949,7 +8985,17 @@ static void compose_frame(void)
     if (t->scrollY < 0) t->scrollY = 0;
 
     fill_box(dc, 0, viewTop, CLIENT_W, viewBottom, g_th.chromeBg);
-    fill_box(dc, g_rcView.left, g_rcView.top, g_rcView.right, g_rcView.bottom, g_th.viewBg);
+    DWORD outerCanvas = g_darkMode ? RGB_W32(10, 15, 26) : RGB_W32(238, 242, 248);
+    fill_box(dc, g_rcView.left, g_rcView.top, g_rcView.right, g_rcView.bottom, outerCanvas);
+
+    int sL = 0, sR = 0;
+    doc_surface_bounds(&sL, &sR);
+    int isCustomPortal = ((t->isNaverPortal && t->naver) || (t->isWebtoonPortal && t->webtoon) || (t->isModernPage && t->modern)) && !t->viewSource;
+    if (!isCustomPortal)
+    {
+        fill_box(dc, sL, g_rcView.top + 1, sR, g_rcView.bottom - 1, g_th.viewBg);
+        draw_border(dc, sL, g_rcView.top + 1, sR, g_rcView.bottom - 1, g_th.viewBorder);
+    }
     draw_border(dc, g_rcView.left, g_rcView.top, g_rcView.right, g_rcView.bottom, g_th.viewBorder);
 
     int rowAlt = 0;
@@ -7957,7 +9003,15 @@ static void compose_frame(void)
     {
         paint_naver_portal(dc, t);
     }
-    for (int i = 0; !(t->isNaverPortal && t->naver && !t->viewSource) && i < t->lineCount; i++)
+    else if (t->isWebtoonPortal && t->webtoon && !t->viewSource)
+    {
+        paint_webtoon_portal(dc, t);
+    }
+    else if (t->isModernPage && t->modern && !t->viewSource)
+    {
+        paint_modern_page(dc, t);
+    }
+    for (int i = 0; !isCustomPortal && i < t->lineCount; i++)
     {
         DOC_LINE* ln = &t->lines[i];
         if (ln->height <= 0) continue;
@@ -7972,44 +9026,44 @@ static void compose_frame(void)
 
         int lx = line_start_x(ln);
 
-        /* Block-level backgrounds & chrome */
+        /* Block-level backgrounds & chrome (clipped neatly inside centered document sheet [sL..sR]) */
         if (g_findOpen && g_findQuery[0] && s_istrstr(ln->text, g_findQuery))
-            fill_box(dc, g_rcView.left + 4, cy1, g_rcView.right - 4, cy2,
+            fill_box(dc, sL + 8, cy1, sR - 8, cy2,
                      (i == g_findCurLine) ? g_th.findMatchCur : g_th.findMatchBg);
         else if (ln->hasBg)
-            fill_box(dc, g_rcView.left + 8, cy1, g_rcView.right - 10, cy2, ln->bgColor);
+            fill_box(dc, sL + 12, cy1, sR - 12, cy2, ln->bgColor);
         else if (ln->kind == LK_QUOTE)
         {
-            fill_box(dc, g_rcView.left + 12, cy1, g_rcView.right - 14, cy2, g_th.quoteBg);
-            fill_box(dc, g_rcView.left + 12, cy1, g_rcView.left + 16, cy2, g_th.quoteBar);
+            fill_box(dc, sL + 16, cy1, sR - 16, cy2, g_th.quoteBg);
+            fill_box(dc, sL + 16, cy1, sL + 20, cy2, g_th.quoteBar);
         }
         else if (ln->kind == LK_ASIDE)
         {
-            fill_box(dc, g_rcView.left + 12, cy1, g_rcView.right - 14, cy2, g_th.asideBg);
-            fill_box(dc, g_rcView.left + 12, cy1, g_rcView.left + 16, cy2, g_th.asideBar);
+            fill_box(dc, sL + 16, cy1, sR - 16, cy2, g_th.asideBg);
+            fill_box(dc, sL + 16, cy1, sL + 20, cy2, g_th.asideBar);
         }
         else if (ln->kind == LK_CODE)
-            fill_box(dc, g_rcView.left + 10, cy1, g_rcView.right - 12, cy2, g_th.codeBg);
+            fill_box(dc, sL + 16, cy1, sR - 16, cy2, g_th.codeBg);
         else if (ln->kind == LK_HEADER)
-            fill_box(dc, g_rcView.left + 8, cy1, g_rcView.right - 10, cy2, g_th.headerBg);
+            fill_box(dc, sL + 12, cy1, sR - 12, cy2, g_th.headerBg);
         else if (ln->kind == LK_NAV)
-            fill_box(dc, g_rcView.left + 8, cy1, g_rcView.right - 10, cy2, g_th.navBg);
+            fill_box(dc, sL + 12, cy1, sR - 12, cy2, g_th.navBg);
         else if (ln->kind == LK_FOOTER)
-            fill_box(dc, g_rcView.left + 8, cy1, g_rcView.right - 10, cy2, g_th.footerBg);
+            fill_box(dc, sL + 12, cy1, sR - 12, cy2, g_th.footerBg);
         else if (ln->kind == LK_TABLE_HDR)
         {
-            fill_box(dc, g_rcView.left + 12, cy1, g_rcView.right - 14, cy2, g_th.tableHdrBg);
-            draw_border(dc, g_rcView.left + 12, cy1, g_rcView.right - 14, cy2, g_th.tableBorder);
+            fill_box(dc, sL + 16, cy1, sR - 16, cy2, g_th.tableHdrBg);
+            draw_border(dc, sL + 16, cy1, sR - 16, cy2, g_th.tableBorder);
             rowAlt = 0;
         }
         else if (ln->kind == LK_TABLE_ROW)
         {
-            if (rowAlt & 1) fill_box(dc, g_rcView.left + 12, cy1, g_rcView.right - 14, cy2, g_th.tableRowAlt);
-            draw_border(dc, g_rcView.left + 12, cy1, g_rcView.right - 14, cy2, g_th.tableBorder);
+            if (rowAlt & 1) fill_box(dc, sL + 16, cy1, sR - 16, cy2, g_th.tableRowAlt);
+            draw_border(dc, sL + 16, cy1, sR - 16, cy2, g_th.tableBorder);
             rowAlt++;
         }
 
-        if (ln->kind == LK_HR) { if (sy + 6 >= g_rcView.top + 2 && sy + 6 <= g_rcView.bottom - 2) draw_hline(dc, g_rcView.left + 12, g_rcView.right - 12, sy + 6, g_th.hrColor); continue; }
+        if (ln->kind == LK_HR) { if (sy + 6 >= g_rcView.top + 2 && sy + 6 <= g_rcView.bottom - 2) draw_hline(dc, sL + 18, sR - 18, sy + 6, g_th.hrColor); continue; }
         if (ln->kind == LK_SPACER) continue;
 
         /* <summary> Accordion Header */
@@ -8233,11 +9287,11 @@ static void compose_frame(void)
             continue;
         }
 
-        /* 4-Column Image Gallery Grid Row */
+        /* 4-Column Responsive Image & Video Gallery Grid Row */
         if (ln->kind == LK_IMG_ROW)
         {
-            int cardW = 206, cardH = 184, gap = 8;
-            int baseX = g_rcView.left + 10;
+            int cardW = 216, cardH = 186, gap = 12, baseX = g_rcView.left + 10;
+            img_row_metrics(&baseX, &cardW, &gap);
             for (int c = 0; c < ln->rowImgCount && c < 4; c++)
             {
                 int ii = ln->rowImgs[c];
@@ -8249,16 +9303,15 @@ static void compose_frame(void)
                 if (cyTop < g_rcView.top + 1 || cyBot > g_rcView.bottom - 1) continue;
 
                 int isHov = (im->linkIdx >= 0 && im->linkIdx == g_hoverLinkIdx);
-                fill_box(dc, cx1, cyTop, cx2, cyBot, g_th.quoteBg);
-                draw_border(dc, cx1, cyTop, cx2, cyBot, isHov ? g_th.accent : g_th.tableBorder);
+                mp_pill(dc, cx1, cyTop, cx2, cyBot, g_th.viewBg, isHov ? g_th.accent : g_th.tableBorder);
 
-                int thumbBoxW = cardW - 10, thumbBoxH = 140;
-                int tx1 = cx1 + 5, ty1 = cyTop + 5;
+                int thumbBoxW = cardW - 12, thumbBoxH = 138;
+                int tx1 = cx1 + 6, ty1 = cyTop + 6;
+                fill_box(dc, tx1, ty1, tx1 + thumbBoxW, ty1 + thumbBoxH, g_th.quoteBg);
                 if (im->bgra && im->w > 0 && im->h > 0)
                 {
-                    int dw = im->w, dh = im->h;
-                    if (dw > thumbBoxW) { dh = (dh * thumbBoxW) / dw; dw = thumbBoxW; }
-                    if (dh > thumbBoxH) { dw = (dw * thumbBoxH) / dh; dh = thumbBoxH; }
+                    int dw = thumbBoxW, dh = (im->h * thumbBoxW) / im->w;
+                    if (dh > thumbBoxH) { dh = thumbBoxH; dw = (im->w * thumbBoxH) / im->h; }
                     if (dw < 8) dw = 8; if (dh < 8) dh = 8;
                     int dx = tx1 + (thumbBoxW - dw) / 2;
                     int dy = ty1 + (thumbBoxH - dh) / 2;
@@ -8273,14 +9326,14 @@ static void compose_frame(void)
                 }
                 else
                 {
-                    fill_box(dc, tx1, ty1, tx1 + thumbBoxW, ty1 + thumbBoxH, g_th.codeBg);
-                    draw_str(dc, tx1 + 54, ty1 + 60, "Loading...", 12, g_th.textMuted);
+                    draw_str(dc, tx1 + (thumbBoxW - 80) / 2, ty1 + 60, "Loading...", 12, g_th.textMuted);
                 }
-                draw_str(dc, cx1 + 6, cyTop + 149, im->alt, 24, isHov ? g_th.linkHover : g_th.textNormal);
+                int maxCap = (cardW - 14) / CHAR_W;
+                draw_str(dc, cx1 + 7, cyTop + 149, im->alt, maxCap, isHov ? g_th.linkHover : g_th.textNormal);
                 char dimBuf[32];
                 if (im->w > 0) snprintf(dimBuf, sizeof(dimBuf), "%s %dx%d", im->fmt, im->w, im->h);
-                else s_copy(dimBuf, "Click to view", sizeof(dimBuf));
-                draw_str(dc, cx1 + 6, cyTop + 166, dimBuf, 24, g_th.textMuted);
+                else s_copy(dimBuf, "Click to open", sizeof(dimBuf));
+                draw_str(dc, cx1 + 7, cyTop + 167, dimBuf, maxCap, g_th.textMuted);
             }
             continue;
         }
@@ -8616,7 +9669,8 @@ static int find_link_at(TAB_STATE* t, int mx, int my)
     DOC_LINE* ln = &t->lines[li];
     if (ln->kind == LK_IMG_ROW)
     {
-        int cardW = 206, gap = 8, baseX = g_rcView.left + 10;
+        int cardW = 216, gap = 12, baseX = g_rcView.left + 10;
+        img_row_metrics(&baseX, &cardW, &gap);
         for (int c = 0; c < ln->rowImgCount && c < 4; c++)
         {
             int cx1 = baseX + c * (cardW + gap);
@@ -8754,7 +9808,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         g_hwnd = hwnd;
         g_memDC = CreateCompatibleDC(0);
         ensure_backbuffer();
-        apply_theme(1);
+        apply_theme(0);
         auth_init_and_load();
         bm_load_disk();
 
@@ -8782,6 +9836,10 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (t->video && wv_is_playing(t->video))
             {
                 if (wv_tick(t->video, now)) needVideoPaint = 1;
+            }
+            if (t->isWebtoonPortal && t->webtoon)
+            {
+                if (webtoon_tick_prefetch(t)) needFullPaint = 1;
             }
             if (t->js && js_has_pending_timers(t->js))
             {
@@ -8848,8 +9906,19 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (pt_in(&g_rcNewTab, mx, my))   { open_new_tab("about:home"); paint_all(); return 0; }
         if (pt_in(&g_rcWinSmall, mx, my)) { g_isMaximized = 0; resize_browser_window(g_clientW + 4 - 120, g_clientH + 30 - 80); paint_all(); return 0; }
         if (pt_in(&g_rcWinBig, mx, my))   { g_isMaximized = 0; resize_browser_window(g_clientW + 4 + 120, g_clientH + 30 + 80); paint_all(); return 0; }
-        if (pt_in(&g_rcWinMax, mx, my))   { toggle_maximize_window(); paint_all(); return 0; }
-        if (pt_in(&g_rcThemeBtn, mx, my)) { apply_theme(!g_darkMode); paint_all(); return 0; }
+        if (pt_in(&g_rcWinMax, mx, my))    { toggle_maximize_window(); paint_all(); return 0; }
+        if (pt_in(&g_rcReaderBtn, mx, my))
+        {
+            g_readerMode = !g_readerMode;
+            if (!t->isNaverPortal && !t->isWebtoonPortal && !t->isModernPage && t->rawBody)
+            {
+                parse_html_document(t, (const char*)t->rawBody, t->rawLen, 0, 0);
+            }
+            snprintf(t->status, sizeof(t->status), "Reader View: %s", g_readerMode ? "ON (Clean Article Focus)" : "OFF (Full Page)");
+            paint_all();
+            return 0;
+        }
+        if (pt_in(&g_rcThemeBtn, mx, my))  { apply_theme(!g_darkMode); paint_all(); return 0; }
         if (pt_in(&g_rcImeBtn, mx, my))
         {
             jg_ime_commit(&g_ime);
@@ -8936,6 +10005,10 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (pt_in(&g_rcScrollTrack, mx, my)) { int vh = g_rcView.bottom - g_rcView.top; t->scrollY += (my < g_rcScrollThumb.top) ? -(vh - 40) : (vh - 40); paint_all(); return 0; }
 
         if (t->isNaverPortal && t->naver && !t->viewSource && click_naver_portal(t, mx, my, &g_ime))
+            return 0;
+        if (t->isWebtoonPortal && t->webtoon && !t->viewSource && click_webtoon_portal(t, mx, my, &g_ime))
+            return 0;
+        if (t->isModernPage && t->modern && !t->viewSource && click_modern_page(t, mx, my, &g_ime))
             return 0;
 
         /* Document Interaction (<summary>, Forms, Per-Span Links) */
@@ -9179,6 +10252,9 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     else if (msg == WM_DESTROY)
     {
         KillTimer(hwnd, 1);
+        par_cleanup_all();
+        ka_close_all();
+        img_cache_clear();
         if (g_auth) { auth_save_disk(); wa_destroy(g_auth); g_auth = 0; }
         for (int i = 0; i < g_tabCount; i++) tab_destroy(g_tabs[i]);
         g_tabCount = 0;
@@ -9202,7 +10278,7 @@ void WinMainCRTStartup(void)
     wc.lpszClassName = "JGMiniWebBrowserPro3";
     RegisterClassA(&wc);
 
-    HWND hwnd = CreateWindowExA(0, "JGMiniWebBrowserPro3", "JG Mini Web Browser Pro v5",
+    HWND hwnd = CreateWindowExA(0, "JGMiniWebBrowserPro3", "JG Mini Web Browser Pro v6",
                                 WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                                 CW_USEDEFAULT, CW_USEDEFAULT, WIN_W, WIN_H, 0, 0, 0, 0);
     ShowWindow(hwnd, 1);

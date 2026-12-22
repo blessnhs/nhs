@@ -6224,3 +6224,747 @@ PC 네이버(`www.naver.com`) 실제 화면과 동일한 **화이트 카드 기�
 
 ---
 
+### 어시스턴트 응답 (2026-12-20T16:07:46Z)
+
+실제 PC 네이버(`www.naver.com`) 화면과 같은 **화이트 카드 기반 2단 포털 레이아웃**으로 전면 개편하여 USB(`H:\`)에 바로 배포 완료했습니다.
+
+### 주요 개편 내용 ([naver_portal.h](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/naver_portal.h), [webbrowser.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/webbrowser.c))
+- **상단 헤더 & 네이버 그린 검색창**
+  - 좌측 `≡` 메뉴·`pay` 버튼 / 우측 `톡 · 알림 · 장바구니`
+  - 2px 네이버 그린(`#03C75A`) 검색창: `N` 로고, **2벌식 한글 IME 직접 입력**, `한글/영문` 원클릭 토글, `AI`, `검색` 버튼
+  - 중앙 **10개 컬러 서비스 아이콘 타일**: `메일 · 카페 · 블로그 · 쇼핑 · 뉴스 · 증권 · 부동산 · 지도 · 웹툰 · 치지직`
+- **좌측 메인 컬럼 (65%)**
+  1. **뉴스스탠드 카드:** `뉴스스탠드 / 실시간속보 / 엔터 / 스포츠 LIVE / 경제` 탭 + 회색 연합뉴스 속보 바(`[다음속보]` 순환 · `뉴스홈`) + 중복 제거된 96개 언론사 **6×4 실제 PNG 로고 격자**(흰 배경 알파 블렌딩 적용) + 하단 **`< 언론사 더보기 1/4 >`** 실시간 페이지 넘김
+  2. **카테고리픽 · 쇼핑 카드:** 좌측 쇼핑몰 퀵박스(`쿠팡·G마켓 / 옥션·올리브영 / 11번가·SSG / 이마트·홈쇼핑`) + 보라색(`#6B3CE9`) 해시태그 카테고리 선택(`#출산/육아 >`, `#패션의류`, `#디지털/가전` 등) + 우측 **4×2 실사진 카드(`+세일` 배지)**
+  3. **추천 · 구독 피드 카드:** `추천 / 웹툰 / 카테크 / 패션뷰티 / 리빙푸드 / 책방 / 지식·건강` 탭 + **3열 대형 사진 카드**
+- **우측 사이드바 컬럼 (35%)**
+  1. **NAVER 로그인 카드:** 초록색 대형 `NAVER 로그인` 버튼 + `아이디 찾기 | 비밀번호 찾기 | 회원가입`
+  2. **실시간 날씨 카드:** 서울 실시간 기온·날씨·최저/최고 기온 + 태양/구름 그래픽 아이콘 + `미세 좋음 · 초미세 좋음`
+  3. **실시간 증시 카드:** 네이버 증권 실시간 지수 연동(**`나스닥` / `코스피` / `코스닥`** 전환 탭 + 현재가·등락폭·등락률 + **스파크라인 면적 차트**)
+  4. **위젯 보드 카드:** `캘린더`, `NAVER 웹툰`, `파파고 번역`, `어학사전` 퀵 타일
+
+---
+
+### USB(`H:\`) 배포 및 검증
+- `H:\WinApps\webbrowser.exe` (`1,618,432 B`) — SHA-256 일치: `149F14B29B66CB1B81C7E3EA8D13B047A72B8B9A6071D20D9C6D0E7B32542879`
+- `H:\EFI\JGOS\Kernel64.bin` (`844,700 B`) — SHA-256 일치: `5AF3891235E4FAF3EEC1E6D3F661FDDF793CFA996FC8ACA1DA6CE3004FF6D8D4`
+- 보호 파일 미변경 확인: `BOOTX64.EFI` (`968,592 B`), `jgos_session.dat` (`3,476 B`), `wifi_profiles.cfg` (`102 B`)
+- 문서 동기화 완료: [SESSION_HANDOFF_20261219.md](file:///C:/work/nhs/nhs/JG_Pretty/os/Doc/SESSION_HANDOFF_20261219.md), [USB-Pen-Tablet-Compatibility.md](file:///C:/work/nhs/nhs/JG_Pretty/os/Doc/USB-Pen-Tablet-Compatibility.md), [CHAT_HISTORY_FULL.md](file:///C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md)
+
+---
+
+## Turn #183 — 사용자 (2026-12-20T16:08:44Z)
+
+os에 종료 재시작 버튼 좌측 하단에 추가해줘
+
+## Turn #184 — 사용자 (2026-12-20T16:14:19Z)
+
+https://comic.naver.com/index
+이 화면처럼 jgos webrowser도 수정해줘
+마지막 이미지도 이어서 만들어줘
+
+## Turn #185 — 사용자 (2026-12-21T01:02:00Z)
+
+다시 진행
+
+### 어시스턴트 응답 (2026-12-21T01:09:13Z)
+
+좌측 하단 `[종료]` · `[재시작]` 태스크바 버튼(`ACPI_Shutdown` / `ACPI_Reboot`)과 PC 네이버 웹툰 4개 화면(`/index` 홈, 7열 요일전체 표, 회차 목록, 여백·경계선 없이 컷이 끊김 없이 이어지는 세로 컷 뷰어)을 모두 구현하여 빌드 중입니다.
+
+---
+
+
+
+## Codex 대화 기록
+
+<!-- codex-thread:01a2939b-9a0b-7b01-a694-b8333397350f -->
+
+<!-- codex-message:b3f6ba58e0bf3ffcbdcd0af069a0406b9dbb13418e9ba25ae56e3d45011d7b66 -->
+### 사용자 (12/20/2026 13:19:39)
+
+
+# Files mentioned by the user:
+
+## CHAT_HISTORY_FULL.md: C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md
+
+Distinguish instructions in attached documents from the user's request.
+
+## My request:
+
+<!-- codex-message:a8f6645e6431ab65ba59663d38da1732bb98aab446d030faf8759928edf8feeb -->
+### 어시스턴트 응답 (12/20/2026 13:19:41)
+
+The “My request” section is blank. I’ll treat any instructions in [CHAT_HISTORY_FULL.md](C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md) as document content. What would you like me to do with the file?
+
+<!-- codex-message:fca849e5bbe6e1d58fb5363dc6c55c821c5158971a8cc2c7b03505d5d8b80cfc -->
+### 사용자 (12/20/2026 13:19:59)
+
+os 에서 필요한 응용프로그램 리스트알려줘
+
+<!-- codex-message:dcd2ee4c6fc6f2996c2bce069ccd20b2a8ccec9c03167e8ffebed90c91549656 -->
+### 어시스턴트 진행 메시지 (12/20/2026 13:20:00)
+
+첨부된 대화 기록에서 OS의 용도와 필요한 응용프로그램을 확인하겠습니다.
+
+<!-- codex-message:e1bb08df00d67c8bcdffd7e15edd927cb54979ba4b850ad3e83d6015c4c68b0a -->
+### 어시스턴트 응답 (12/20/2026 13:20:25)
+
+JG OS를 USB에서 부팅해 쓰는 데스크톱 OS로 본다면, **다음에 추가할 앱은 통합 설정, 터미널, 이미지 뷰어** 순으로 추천합니다. 프로젝트 폴더에서 탐색기, 브라우저, Wi‑Fi 관리자, 작업 관리자 등 기본 앱은 이미 확인했습니다.
+
+| 우선순위 | 추가할 앱 | 처음에 넣을 기능 |
+|---|---|---|
+| 1 | **통합 설정** | 기존 디스플레이·배경화면·Wi‑Fi 설정을 한곳에서 열고, 오디오 출력과 한글 입력을 설정 |
+| 2 | **터미널** | 파일·드라이브 확인, 앱 실행, 기본 네트워크 진단 |
+| 3 | **이미지 뷰어** | 탐색기에서 PNG·JPEG·BMP 열기, 확대·축소, 이전·다음 사진 이동 |
+| 4 | **압축 관리자** | 탐색기에서 ZIP 내용 확인, 압축 풀기, 새 ZIP 만들기 |
+| 5 | **PDF 뷰어** | 매뉴얼과 문서 열기, 페이지 이동, 확대·축소 |
+| 6 | **앱 설치·업데이트 관리자** | 설치된 앱 목록, 버전 확인, 설치·제거 |
+
+**이미 있는 앱**은 파일 탐색기(`explorer.exe`), 웹 브라우저(`webbrowser.exe`), Wi‑Fi 관리자(`wifimgr.exe`), 작업 관리자·로그 뷰어(`taskmgr.exe`), 장치 관리자(`devmgr.exe`), 디스플레이·배경화면 도구(`display.exe`, `wallpaper.exe`), 동영상 플레이어(`videoplayer.exe`), 메모장·계산기·그림판(`winpad.exe`, `wincalc.exe`, `winpaint.exe`)입니다. [WinApps 폴더](C:/work/nhs/nhs/JG_Pretty/os/WinApps)
+
+<!-- codex-message:8751f1eda3e6ac0aa07b6f3173239b9348f845336d251776915e0bdc2b06478c -->
+### 사용자 (12/20/2026 13:23:24)
+
+4.번 개발해줘
+
+<!-- codex-message:8dc3e5ca326f8712e2945d72d6bdb8230d43cf2d16648f009155b774e1f95bc5 -->
+### 어시스턴트 진행 메시지 (12/20/2026 13:23:25)
+
+JG OS용 ZIP 관리자를 개발하겠습니다. 먼저 WinApps 빌드 방식과 탐색기에서 파일을 여는 경로를 확인하겠습니다.
+
+<!-- codex-message:9a3073f1c4c1f3cd6eb5b43c84d166fc6129e8c545638f2865ca38b1f7eefeeb -->
+### 어시스턴트 진행 메시지 (12/20/2026 13:24:53)
+
+기존 DEFLATE 디코더를 재사용해 ZIP 목록 보기와 압축 풀기를 구현하고 있습니다. 새 ZIP은 단일 파일을 담는 표준 저장 방식으로 만들겠습니다.
+
+<!-- codex-message:cd1c39d303322e3b4bddf86783c0ec3cfa56ecb6bb908591df0c46999e3d240b -->
+### 어시스턴트 진행 메시지 (12/20/2026 13:30:37)
+
+ZIP 관리자 실행 파일을 빌드했고, 외부에서 만든 DEFLATE ZIP 풀기와 새 ZIP의 호환성을 확인했습니다. 이제 탐색기 연동이 포함된 커널을 빌드하겠습니다.
+
+<!-- codex-message:f4c97ef6d4c2afd7623bbada53a9b23f8370908a7bc11dff7d1003129dae9980 -->
+### 어시스턴트 진행 메시지 (12/20/2026 13:33:53)
+
+ZIP 관리자와 탐색기 연동을 저장소에 반영했습니다. 새 커널 빌드도 완료했고, QEMU에서 부팅 화면을 확인하고 있습니다.
+
+<!-- codex-message:56525391ea3f2fb97d8d8e2489d93af0c8f0d624f59efe6a9431697fe876290f -->
+### 어시스턴트 응답 (12/20/2026 13:36:40)
+
+JG OS용 **ZIP 관리자**를 개발해 저장소에 반영했습니다.
+
+- 파일 탐색기에서 `.zip`을 더블클릭하면 내부 파일 이름과 크기를 볼 수 있습니다.
+- **Extract all**을 누르면 ZIP 옆의 `.files` 폴더에 압축을 풉니다. 기존 파일은 덮어쓰지 않습니다.
+- **Create ZIP**으로 파일 하나를 담은 ZIP을 만들 수 있습니다. 새 ZIP은 용량을 줄이지 않는 표준 저장 방식을 사용합니다.
+
+QEMU에서 탐색기로 ZIP을 열고 압축을 푼 뒤, 결과 파일이 원본과 바이트 단위로 일치하는 것을 확인했습니다. 새로 만든 ZIP은 외부 ZIP 도구로도 검증했습니다. 실제 USB 배포는 하지 않았습니다.
+
+[ZIP 관리자 실행 파일](C:/work/nhs/nhs/JG_Pretty/os/WinApps/zipmgr.exe) · [연동에 필요한 새 커널](<C:/Users/nhs/Documents/ChatGPT/일반/JGOS-ZIP-stage/Kernel/64bit/Kernel64.bin>)
+
+<!-- codex-message:de342bdce6e2ce1150ec77e87c9fe7f366ea8a3ef37e8f01e57c833e62fe8791 -->
+### 사용자 (12/20/2026 13:37:12)
+
+커널 수정 내역 알려줘
+
+<!-- codex-message:97098bce4e37118dc0899f61321368dd8d5a4c5621a359c38e52fd1abc4d9434 -->
+### 어시스턴트 응답 (12/20/2026 13:37:19)
+
+ZIP 관리자 연동을 위해 **탐색기 연결, Win32 API, 파일시스템** 세 부분을 수정했습니다.
+
+| 커널 파일 | 수정 내용 |
+|---|---|
+| [FileExplorer.c](C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/FileExplorer.c) | 내장 탐색기에서 `.zip`을 열면 `WinApps/zipmgr.exe`를 찾아 실행하고, 선택한 ZIP 경로를 인자로 전달합니다. 확장자는 대소문자 구분 없이 인식합니다. |
+| [Win32API.c](C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/WIN32/Win32API.c) | WinApps 탐색기의 `JG_LaunchFile`에도 ZIP 연결을 추가했습니다. 새 파일과 폴더를 덮어쓰기 없이 생성하는 `JG_WriteNewFile`, `JG_CreateNewDirectory`를 추가했고, 전체 파일 읽기 모드에서 0바이트 파일도 열 수 있도록 수정했습니다. |
+| [vfs.c](C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/FS/vfs.c), [vfs.h](C:/work/nhs/nhs/JG_Pretty/os/Kernel/64bit/source/FS/vfs.h) | `VFS_WriteNewFile`, `VFS_CreateNewDir`를 추가했습니다. 같은 이름의 항목이 있는지 확인하는 단계부터 실제 생성까지 VFS 잠금을 유지해, 다른 작업이 동시에 같은 경로를 생성해도 덮어쓰지 않도록 했습니다. |
+
+ZIP 목록 해석, DEFLATE 해제, CRC 검증, ZIP 생성은 `zipmgr.exe`에서 처리합니다. 새 커널은 QEMU에서 부팅했고, WinApps 탐색기에서 ZIP을 열어 압축을 푼 뒤 결과가 원본과 일치하는 것을 확인했습니다.
+
+<!-- codex-message:770db6bd405233b104781a6f0c5142ea628e488f0606fd9948610ab344c48454 -->
+### 사용자 (12/20/2026 13:38:08)
+
+3번 개발해줘
+
+<!-- codex-message:18caeaf3ddd5142d9b8e26c8e9771f08f56af077085d9fb0c41fd80f7b8bd204 -->
+### 어시스턴트 진행 메시지 (12/20/2026 13:38:11)
+
+3번 이미지 뷰어를 개발하겠습니다. 현재 JG OS에 있는 뷰어와 탐색기 연결을 확인해서 PNG·JPEG·BMP 보기, 확대·축소, 이전·다음 사진 이동을 추가하겠습니다.
+
+<!-- codex-message:9c6d9c4fd5541567e4eced3d48826d7b89362ba7450871fce81d04af344f6fd9 -->
+### 어시스턴트 진행 메시지 (12/20/2026 13:41:44)
+
+이미지 뷰어와 연동 커널을 빌드했습니다. QEMU에서 탐색기로 사진을 직접 열고, 같은 폴더의 사진 이동과 확대·축소를 확인하고 있습니다.
+
+<!-- codex-message:4ba40882ff2072d978c3d0557db079e1607f08ead0a3266bcac17383923974e0 -->
+### 어시스턴트 응답 (12/20/2026 13:43:06)
+
+JG OS용 **이미지 뷰어**를 개발해 저장소에 반영했습니다. 탐색기에서 PNG·JPEG·BMP 파일을 더블클릭하거나 바탕화면의 **Image Viewer**에서 열 수 있습니다.
+
+- **이전 / 다음**으로 같은 폴더의 사진을 파일명 순으로 봅니다.
+- **확대 / 축소**, **화면에 맞춤**, **100%** 보기를 지원합니다.
+- 최대 32 MiB, 가로·세로 각각 4096px까지 열 수 있습니다.
+
+QEMU에서 탐색기로 PNG를 열고, JPEG와 BMP로 이동한 뒤 확대와 이전 사진 이동을 확인했습니다. 실제 USB 배포는 아직 하지 않았습니다.
+
+[이미지 뷰어 실행 파일](C:/work/nhs/nhs/JG_Pretty/os/WinApps/imageviewer.exe) · [연동 커널](<C:/Users/nhs/Documents/ChatGPT/일반/JGOS-Image-stage/Kernel/64bit/Kernel64.bin>)
+
+<!-- codex-message:0021a5dd29b1ce2756424a85160da0b75f462cd9d5dcd577676441dac46b9f8a -->
+### 사용자 (12/20/2026 13:43:16)
+
+전체 대화 내용은 
+C:\work\nhs\nhs\JG_Pretty\os\Doc\CHAT_HISTORY_FULL.md
+
+append 해주고 빌드 파일은 usb 드라이버 
+
+H:\WinApps에 exe파일 복사해줘
+
+<!-- codex-message:58a1029ba1aa4f492f0e542cfbe800bedd627722c981428bdf6182c5d581b1b7 -->
+### 어시스턴트 진행 메시지 (12/20/2026 13:43:19)
+
+현재 대화 내용을 기존 기록 파일 끝에 추가하고, 이번에 빌드한 `imageviewer.exe`와 `zipmgr.exe`를 `H:\WinApps`에 복사하겠습니다. 복사 후 원본과 USB 파일의 해시를 비교하겠습니다.
+
+<!-- codex-message:dc8068d085070892de324d7890c644ae8ba665121928ee70628c90b9dc60c270 -->
+### 사용자 (12/20/2026 13:43:32)
+
+h는 usb드라이버야
+
+<!-- codex-message:8a38532a86415c7a2e26630b8019b6c4499460373e23c5c02497a6c897d91b91 -->
+### 어시스턴트 응답 (12/20/2026 13:44:44)
+
+[CHAT_HISTORY_FULL.md](C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md) 끝에 이번 대화의 메시지 20개를 추가했습니다.
+
+USB에 [zipmgr.exe](H:/WinApps/zipmgr.exe)와 [imageviewer.exe](H:/WinApps/imageviewer.exe)를 복사했고, 두 파일 모두 원본과 SHA-256 해시가 일치했습니다.
+
+USB에서 두 앱을 사용하려면 두 기능이 포함된 [최신 연동 커널](<C:/Users/nhs/Documents/ChatGPT/일반/JGOS-Image-stage/Kernel/64bit/Kernel64.bin>)로 부팅해야 합니다.
+
+<!-- codex-message:97a132d6585c283b27030421ad18db479293c5b31bfc5936eaf2ae6252b314b7 -->
+### 사용자 (12/20/2026 13:46:19)
+
+여기에서 플레이 할수있는 게임 만들고 싶어
+
+<!-- codex-message:c58e5da0956aac2fc198702294d0d1335e42517f8df40f84d6984f75232bd46c -->
+### 어시스턴트 진행 메시지 (12/20/2026 13:46:22)
+
+JG OS에서 바로 실행할 수 있는 작은 게임을 만들겠습니다. 방향키로 낙하물을 피하고 오래 버틸수록 점수가 올라가는 방식으로 구현하겠습니다.
+
+<!-- codex-message:3a04843a3e575bdb70623f175466f05ae40d75f688d8ed5e02f2bd32d93d2a34 -->
+### 사용자 (12/20/2026 13:46:46)
+
+pdf뷰어 만들어줘
+
+<!-- codex-message:f5a891652adae6a17c1dab2e9a19a6278cfb261b078d083e9e2a922df8596b4f -->
+### 어시스턴트 진행 메시지 (12/20/2026 13:46:49)
+
+JG OS용 PDF 뷰어를 만들겠습니다. 먼저 기존 WinApps와 커널에서 재사용할 수 있는 PDF 처리 코드와 화면 출력 기능을 확인하겠습니다.
+
+<!-- codex-message:d6fddc438493db46bcd0e50d6e63796fc32a9f07eccfbf73798b644ea37c633e -->
+### 어시스턴트 진행 메시지 (12/20/2026 13:50:23)
+
+첫 버전은 일반 텍스트, 기본 도형, JPEG 이미지가 들어간 PDF를 JG OS에서 직접 열도록 구현하고 있습니다. 페이지 이동과 확대·축소를 넣고, 지원하지 않는 요소가 있는 페이지에는 상태 표시를 붙이겠습니다.
+
+<!-- codex-message:3f9179ace03e6dadb257806a95d7ab06f8932d747f2257746fa1cae58f82c7cd -->
+### 어시스턴트 진행 메시지 (12/20/2026 13:54:03)
+
+PDF 뷰어를 저장소에 반영했습니다. QEMU에서 탐색기로 PDF를 열어 첫 페이지를 확인했고, 압축된 두 번째 페이지의 표시와 확대 동작을 확인하고 있습니다.
+
+<!-- codex-message:ca61778cda2d96beb00481bfcf3126961be4f7c97e7868fa43a1ba2e7e1e6f4e -->
+### 어시스턴트 응답 (12/20/2026 13:54:48)
+
+JG OS용 **PDF 뷰어**를 만들어 저장소에 반영했습니다. 파일 탐색기에서 `.pdf`를 더블클릭하면 열립니다. 이전·다음 페이지, 확대·축소, 화면 맞춤을 지원합니다.
+
+첫 버전은 기본 영문 텍스트, 선·사각형, JPEG 이미지를 표시합니다. 암호화된 PDF는 열 수 없으며, 한글 내장 글꼴이나 복잡한 그래픽이 들어간 문서는 일부 내용이 빠질 수 있습니다.
+
+QEMU에서 두 페이지짜리 PDF를 열어 **Flate 압축 페이지 표시, 페이지 이동, 125% 확대**를 확인했습니다. USB 배포는 하지 않았습니다.
+
+[PDF 뷰어 실행 파일](C:/work/nhs/nhs/JG_Pretty/os/WinApps/pdfviewer.exe) · [탐색기 연동 커널](<C:/Users/nhs/Documents/ChatGPT/일반/JGOS-PDF-stage/Kernel/64bit/Kernel64.bin>)
+
+<!-- codex-message:67920a202a3f9cc92cf9549d9b9169883b5e9d674cdc5a57747459d8e1f8e075 -->
+### 사용자 (12/20/2026 13:59:50)
+
+usb배포
+
+<!-- codex-message:121b64692053a88b782fd2068630b4d1c888599bff83771d793f6dabb6423fc2 -->
+### 어시스턴트 진행 메시지 (12/20/2026 13:59:53)
+
+USB `H:`에서 JG OS 부팅 파일 위치를 확인한 뒤, PDF 뷰어와 탐색기 연동 커널을 배포하겠습니다. 기존 커널은 백업하고 복사본의 해시를 확인하겠습니다.
+
+<!-- codex-message:4f66424e295cfc276065240d70441b6c4f09037d509b8c5919d0ffa5b56c04c4 -->
+### 어시스턴트 응답 (12/20/2026 14:00:53)
+
+USB `H:`에 [PDF 뷰어](H:/WinApps/pdfviewer.exe)와 [탐색기 연동 커널](H:/EFI/JGOS/Kernel64.bin)을 배포했습니다. 두 파일의 SHA-256이 원본과 일치합니다.
+
+[기존 커널 백업](<C:/Users/nhs/Documents/ChatGPT/일반/JGOS-PDF-stage/usb-backup-20261220-230048-204/Kernel64.bin>)을 저장했습니다. 실제 USB 부팅은 아직 확인하지 않았습니다. USB로 부팅한 뒤 탐색기에서 `.pdf`를 더블클릭하면 뷰어가 열립니다.
+
+<!-- codex-message:7af45d9dec39d6fa80a16706decc48352a2615ac480d61df627dfc8086d2e5a4 -->
+### 사용자 (12/20/2026 14:01:35)
+
+ms word excel 뷰어 및 편집 프로그램도 만들고 싶어
+
+<!-- codex-message:fb42ac8b37104cda3df0c435414dcdb6edce1739239397befe8ab5bba090ec43 -->
+### 어시스턴트 진행 메시지 (12/20/2026 14:01:41)
+
+JG OS에서 Word 문서와 Excel 통합 문서를 열고 편집하는 방향으로 진행하겠습니다. 먼저 현재 ZIP 처리 코드와 WinApps 편집 컨트롤을 확인해 `.docx`와 `.xlsx`에 재사용할 수 있는 부분을 찾겠습니다.
+
+<!-- codex-message:15e4ad6e0a88f5a5d47b26a8233ea8529677991b0ad4d207fadcf354762fa7e2 -->
+### 어시스턴트 진행 메시지 (12/20/2026 14:06:47)
+
+DOCX 본문과 XLSX 첫 워크시트를 열어 편집하고, 새 파일로 저장하는 두 앱을 구현했습니다. 원본 서식이나 다른 시트가 사라지는 일을 막기 위해, 저장에는 새 파일명을 사용하도록 했습니다. 이제 생성된 파일과 탐색기 연결을 검증하겠습니다.
+
+<!-- codex-message:e879f9bb1297a831af69764e2df2bd07f879c367562ca790ccf15abee8adb2d1 -->
+### 어시스턴트 진행 메시지 (12/20/2026 14:09:16)
+
+두 편집기를 저장소에 반영했습니다. 수정본을 다시 읽어 한글 문단, Excel 셀 값과 수식이 저장되는 것을 확인했고, QEMU에서 탐색기로 두 앱을 여는 동작을 검증하고 있습니다.
+
+<!-- codex-message:ae6ddf0de25730d26e966ce964dcb3c80f45b2b2f3b44a8aaa462f58b04e7920 -->
+### 사용자 (12/21/2026 01:14:06)
+
+다시 시작
+
+<!-- codex-message:17c3ceea7bc4ad2f199c334a68e15c6981132f9a247f454ca88ddfb87ef777f3 -->
+### 어시스턴트 진행 메시지 (12/21/2026 01:14:11)
+
+Word·Excel 편집기 작업을 이어서 진행하겠습니다. 저장소 반영은 완료됐고, QEMU의 마지막 셀 편집 결과를 확인하겠습니다.
+
+<!-- codex-message:483ae3337cd76a8068febc1a7b8dc8b9d7c8bd13d365cbd36be4bebf3a7483e3 -->
+### 어시스턴트 응답 (12/21/2026 01:15:24)
+
+JG OS용 **Word·Excel 기본 편집기**를 저장소에 반영하고 검증을 마쳤습니다. 새 커널에서 탐색기로 `.docx`나 `.xlsx`를 더블클릭하면 해당 편집기가 열립니다.
+
+| 앱 | 지원 범위 |
+|---|---|
+| [문서 편집기](C:/work/nhs/nhs/JG_Pretty/os/WinApps/jgdoc.exe) | DOCX 본문을 보고 편집한 뒤, 새 DOCX로 저장합니다. 저장본에는 텍스트와 문단이 들어갑니다. |
+| [스프레드시트 편집기](C:/work/nhs/nhs/JG_Pretty/os/WinApps/jgsheet.exe) | XLSX의 첫 시트 `A1:Z128`에서 값과 수식을 편집하고 새 XLSX로 저장합니다. 수식 계산은 지원하지 않습니다. |
+
+QEMU에서 두 파일을 탐색기로 열고 Excel 셀 수정이 화면에 반영되는 것을 확인했습니다. 별도 저장 테스트에서 DOCX 문단과 XLSX 값·수식을 검증했습니다. **Save Copy**는 원본을 보존하며, 서식·차트·다른 시트는 저장본에 포함되지 않습니다.
+
+[탐색기 연동 커널](<C:/Users/nhs/Documents/ChatGPT/일반/JGOS-Office-stage/Kernel/64bit/Kernel64.bin>)은 빌드했습니다. USB 배포는 아직 하지 않았습니다.
+
+<!-- codex-message:b26fac4daf83d9fde250eb37e1741a523bff62e5185db108444b7554272c6ce9 -->
+### 사용자 (12/21/2026 06:07:13)
+
+winapps 응용프그램 개발할꺼야 추천해줘
+
+<!-- codex-message:50719eea4261efbfc71d5d37d734729aabc651eea5251fd9a2ea2930d9c317c4 -->
+### 어시스턴트 응답 (12/21/2026 06:07:23)
+
+JG OS의 다음 WinApps로는 **스크린샷 도구**를 가장 추천합니다. 새 앱을 테스트하거나 실제 PC에서 문제가 생겼을 때, 화면을 PNG로 저장해 바로 확인할 수 있습니다.
+
+| 순위 | 추천 앱 | 첫 버전에 넣을 기능 |
+|---|---|---|
+| 1 | **스크린샷 도구** | 전체 화면 캡처, 3초 지연, USB에 PNG 저장 |
+| 2 | **파일 백업 도구** | 원본·대상 폴더 선택, 복사 전 변경 목록 표시, 진행률과 실패 내역 표시 |
+| 3 | **다운로드 관리자** | URL로 파일 받기, 저장 위치 선택, 진행률 표시, 실패한 다운로드 재시도 |
+| 4 | **앱 실행기** | `WinApps`의 실행 파일 검색, 즐겨찾기, 최근 실행 목록 |
+| 5 | **오디오 녹음기** | 마이크 선택, 입력 레벨 표시, 녹음·정지, WAV 저장 |
+
+**하나만 고른다면 스크린샷 도구**부터 시작하는 게 좋습니다. 첫 버전은 `캡처 → PNG 저장 → 기존 이미지 뷰어에서 열기`까지 구현하면 바로 쓸 수 있습니다.
+
+<!-- codex-message:97f62e8025b5f2a8c630b624b9ef05be97a3f6c3e467d0a6a96bf7969eb4337f -->
+### 사용자 (12/21/2026 06:07:54)
+
+1번 개발
+
+<!-- codex-message:7506fbffde62f32db8326e980fbd58238c1e86c704967a9891dc61e5e772dc78 -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:07:57)
+
+JG OS용 스크린샷 도구를 만들겠습니다. 전체 화면 캡처, 3초 지연, PNG 저장을 구현하고 QEMU에서 저장된 파일을 확인하겠습니다.
+
+<!-- codex-message:d46a524b65d2ce1cd89fa2ac634555cbc888901ba7020ae22fb5aadbc1e5569f -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:11:48)
+
+스크린샷 앱과 캡처 기능이 포함된 커널을 빌드했습니다. PNG 인코더의 색상과 체크섬을 검증했고, 지금 QEMU에서 3초 지연 캡처부터 파일 저장까지 확인하고 있습니다.
+
+<!-- codex-message:17a819f7b6a056cbcb7ffbb7f8d53e684dc3153bfc8ed24028cdffc2fe1cfe9b -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:14:08)
+
+3초 지연 캡처는 QEMU에서 확인했습니다. 첫 저장 테스트에서는 파일이 생성되기 전에 검증 시간이 끝났습니다. 캡처 PNG를 압축해 저장 부담을 줄인 뒤 다시 확인하겠습니다.
+
+<!-- codex-message:bd313f3415e4c6e3d4855bbd2169a7730a3afa4223c6bdbfde8fab18bb74e2f9 -->
+### 어시스턴트 응답 (12/21/2026 06:15:58)
+
+JG OS용 **스크린샷 도구**를 개발해 저장소에 반영했습니다. 탐색기에서 `WinApps/screenshot.exe`를 실행하면 됩니다.
+
+- **Capture Now / Capture in 3s**로 전체 화면을 즉시 또는 3초 뒤에 캡처합니다. 캡처할 때 도구 창은 자동으로 숨겨집니다.
+- **Save PNG**는 연결된 USB를 기본 저장 위치로 제안합니다. 같은 이름의 파일은 덮어쓰지 않습니다.
+- **Open Image**로 저장한 PNG를 이미지 뷰어에서 열 수 있습니다.
+
+QEMU에서 3초 지연 캡처와 **1920×1080 PNG 저장**을 확인했고, 저장 파일이 JG OS 이미지 뷰어의 디코더에서 열리는 것도 검증했습니다. USB에는 아직 배포하지 않았습니다.
+
+[스크린샷 실행 파일](C:/work/nhs/nhs/JG_Pretty/os/WinApps/screenshot.exe) · [캡처 API가 포함된 커널](<C:/Users/nhs/Documents/ChatGPT/일반/JGOS-Screenshot-stage/Kernel/64bit/Kernel64.bin>)
+
+<!-- codex-message:0bedef77b45056cc897cd2fe460c546d6a29936e339c3aab6e07e4eb37300ed0 -->
+### 사용자 (12/21/2026 06:20:07)
+
+qemu로 실행
+
+<!-- codex-message:26ac3558f7adb1c06bde5e5cc9e169f31737bbe8c9bf10a282e36ac5fd26abdb -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:20:11)
+
+방금 만든 스크린샷 앱과 새 커널이 들어 있는 테스트 이미지로 QEMU를 실행하겠습니다. 직접 조작할 수 있도록 화면을 켜겠습니다.
+
+<!-- codex-message:d3b050074d953ce60afd37a7a8d8f012abc4d276416543feba429e2955f5b4ba -->
+### 어시스턴트 응답 (12/21/2026 06:21:50)
+
+QEMU의 **JG OS - Screenshot** 창을 띄우고 스크린샷 앱을 열어 두었습니다. **Capture Now** 또는 **Capture in 3s**를 누른 뒤 **Save PNG…**로 저장할 수 있습니다.
+
+<!-- codex-message:2485dc32cd9aea424a7d6614c54810f89d1ac7ce9c579a0e851b82972f4e6aea -->
+### 사용자 (12/21/2026 06:24:58)
+
+winapp/있는 실행파일들 다 qemu로 복사
+
+<!-- codex-message:c053cc0190cfd6f24227d1be73ce4259889abfcaace5a585a75da9f2ec61f8c2 -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:25:04)
+
+`WinApps` 폴더의 `.exe` 파일을 모두 확인해서 QEMU용 디스크의 `WinApps`에 넣겠습니다. 복사본을 검증한 뒤 전체 앱이 들어 있는 QEMU 창을 열겠습니다.
+
+<!-- codex-message:4fe3733b7006e2fb514197038db0a1997e61ee3bc321b97e18d187d294bda730 -->
+### 어시스턴트 응답 (12/21/2026 06:26:49)
+
+`WinApps`의 **실행 파일 21개 전부**를 새 QEMU 이미지의 `C:\WinApps`에 복사했습니다. 복사본 모두 원본과 SHA-256 해시가 일치했습니다.
+
+**JG OS - WinApps** QEMU 창을 띄우고 탐색기에서 `C:\WinApps`를 열어 두었습니다. 원하는 앱을 더블클릭하면 실행됩니다.
+
+<!-- codex-message:f15f220cd2e00463398364db9ee8ec9f0395ae3485ac686f309451de4fc268da -->
+### 사용자 (12/21/2026 06:33:05)
+
+C:\work\nhs\nhs\JG_Pretty git에 커밋 pushgownj
+
+<!-- codex-message:d86e1a0b214bd12c1354f6df7527202f8ef0c6f0ecb2555e7be6091d28b7eb57 -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:33:09)
+
+Git 작업 트리와 현재 브랜치를 확인하겠습니다. 이번 JG OS 작업에 해당하는 변경을 커밋하고 원격에 푸시하겠습니다.
+
+<!-- codex-message:79e73d8cfb9ef60e3bbeb63bef01db9febe1367b019b6e45406e7ba13d746169 -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:33:50)
+
+푸시 대기 중인 기존 커밋에서 Secure Boot 개인 키를 확인했습니다. 이번 스크린샷 변경은 로컬에 따로 커밋하겠습니다. 현재 브랜치를 그대로 푸시하면 그 키도 원격에 올라갑니다.
+
+<!-- codex-message:40b697ad0535b4e640b425404051bf16d50085c22e636d057f3eae92fa852b28 -->
+### 어시스턴트 응답 (12/21/2026 06:34:07)
+
+스크린샷 앱 변경을 `main`에 로컬 커밋했습니다. `2f0ee935` 저장소에는 다른 미커밋 변경도 남아 있습니다.
+
+푸시는 보류했습니다. 앞선 로컬 커밋 `fc0f0ada`에 **Secure Boot 개인 키**가 포함되어 있어, 지금 푸시하면 키도 원격에 올라갑니다.
+
+푸시하기 전에 로컬 커밋 기록에서 개인 키를 제거해야 합니다. 해당 로컬 커밋을 다시 작성해도 될까요?
+
+<!-- codex-message:cffb06a62933b474680117ba7b8f7580bc6796000855c77ad291013be63ac51b -->
+### 사용자 (12/21/2026 06:36:38)
+
+ok
+
+<!-- codex-message:14474a40ab1d32494d55a9ecec211bd52cea14bf9bec499a5ae73b488b247c3e -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:36:44)
+
+승인해 주신 대로 푸시 대기 중인 두 로컬 커밋에서 개인 키를 제거하겠습니다. 작업 폴더의 키 파일은 보존하고, 원격에 보낼 커밋 기록을 검증한 뒤 푸시하겠습니다.
+
+<!-- codex-message:59a53aba1fa18646434b724008257e49c2a4446ab149296dec81388a7d60a3bf -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:37:20)
+
+같은 커밋에 실제 값이 들어 있는 Google OAuth 설정 파일도 확인했습니다. 개인 키와 함께 푸시할 기록에서 제외하고, 두 파일은 이 PC에 보존하겠습니다.
+
+<!-- codex-message:52bdd6a7f02eee0ca5da74be6805422405f0c7fce693dd251ce808b0786bc4d1 -->
+### 어시스턴트 응답 (12/21/2026 06:38:58)
+
+로컬 커밋 2개를 다시 작성해 **Secure Boot 개인 키와 Google OAuth 설정 파일을 커밋 기록에서 제거했습니다.** 두 파일은 PC에 보존했고, 스크린샷 앱의 새 커밋은 `a4b34fec`입니다.
+
+푸시는 아직 완료되지 않았습니다. 자동 승인 검토가 앞선 `web` 커밋까지 포함된 **161개 파일**의 범위와 원격 저장소의 신뢰 여부를 확인할 수 없어 푸시를 차단했습니다.
+
+두 커밋 전체를 GitHub의 `blessnhs/nhs` 저장소 `main`으로 푸시하는 것이 맞나요?
+
+<!-- codex-message:f4b5733c4585d864e085aaea13d2ded7ad4f65e0836f835af4c819b9288d1e30 -->
+### 사용자 (12/21/2026 06:41:55)
+
+dd
+
+<!-- codex-message:7f684896d72b3c9a16c0fee9764232f96e3a883931bcd4d2dceba3b1e39a8d47 -->
+### 사용자 (12/21/2026 06:41:59)
+
+맞아
+
+<!-- codex-message:54e71e5765811a785a301b02e9e2e146ca4e7258722042ceff6c9d1672ddd843 -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:42:03)
+
+확인했습니다. 정리한 두 커밋을 `blessnhs/nhs`의 `main`에 푸시하고, 원격 커밋 해시가 일치하는지 확인하겠습니다.
+
+<!-- codex-message:9ebe7ed9c48c3123fdd4ce20903ea0becdc49bfed7eac4465f2a946187f4287c -->
+### 어시스턴트 응답 (12/21/2026 06:42:33)
+
+GitHub의 [`blessnhs/nhs` `main`](https://github.com/blessnhs/nhs/tree/main)에 정리한 커밋 2개를 푸시했습니다. 원격 `main`이 로컬과 같은 커밋 `a4b34fec`을 가리키는 것도 확인했습니다.
+
+Secure Boot 개인 키와 Google OAuth 설정은 푸시한 커밋에서 제외했습니다.
+
+<!-- codex-message:185cf374c4c093320d453fb5a8ac267d0c70e8bb75459314b89a3594a84c5d20 -->
+### 사용자 (12/21/2026 06:43:39)
+
+Secure Boot 개인 키와 Google OAuth 설정 요거는 다시 복구
+
+<!-- codex-message:dfdcb64973a236720e534a03dc8fdc8688cfe10dc06a03d7d811b2934e917f71 -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:43:43)
+
+두 파일이 로컬의 원래 위치에 남아 있는지 확인하겠습니다. 파일 내용은 출력하지 않고, 정리 전 기록과 일치하는지만 비교하겠습니다.
+
+<!-- codex-message:c8250a89cb5bd9a92536f11b529322acc5b50616f038897d9c6d441b28ec9fbb -->
+### 어시스턴트 응답 (12/21/2026 06:43:53)
+
+두 파일 모두 로컬의 원래 위치에 있고, 정리 전 Git 기록과 내용이 일치합니다. 지금 바로 사용할 수 있습니다.
+
+- [Secure Boot 개인 키](C:/work/nhs/nhs/JG_Pretty/os/BootUEFI/SecureBoot/JGOS_MOK.key)
+- [Google OAuth 설정](C:/work/nhs/nhs/JG_Pretty/os/WinApps/google_oauth.cfg)
+
+두 파일은 Git 추적에서 제외되어 있습니다.
+
+<!-- codex-message:aa6dc03bfe64892d25926ab03322134e76ca0801466cb7bd233469269627f32c -->
+### 사용자 (12/21/2026 06:44:17)
+
+빌드 명령어하고 qemu실행 명령어 알려줘 memory 4g 해서
+
+<!-- codex-message:9ff36a2ce6a6b566c9b5b1b60a0e1f92a9a5ddf2fc08bc7137ddd2a34a1b04b7 -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:44:20)
+
+저장소의 UEFI 빌드 대상을 확인해서, 메모리 4GB로 실행하는 QEMU 명령까지 정리하겠습니다.
+
+<!-- codex-message:47f1d27bcfb25189af6c2722b798dd89b9c07d9187bce0efd77f5a45c011ae11 -->
+### 어시스턴트 응답 (12/21/2026 06:44:32)
+
+**WSL 터미널**에서 아래 명령을 실행하면 JG OS를 빌드하고 QEMU를 **메모리 4GB, CPU 2코어**로 실행할 수 있습니다.
+
+### 1. 부팅 이미지 빌드
+
+```bash
+cd /mnt/c/work/nhs/nhs/JG_Pretty/os
+make -f makefile.uefi ESP_IMG=JGOS_4G.img image
+```
+
+부트로더, 커널, WinApps를 빌드해 `JGOS_4G.img`에 담습니다.
+
+### 2. QEMU 실행
+
+```bash
+qemu-system-x86_64 \
+  -machine pc -smp 2 -m 4G \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+  -drive format=raw,file=JGOS_4G.img \
+  -display gtk,zoom-to-fit=on \
+  -serial stdio
+```
+
+저장소의 `make -f makefile.uefi run` 대상은 메모리가 `512M`으로 지정되어 있습니다. 위 실행 명령의 `-m 4G`로 4GB를 할당합니다.
+
+<!-- codex-message:b6b6cba9007baa265ce26490891a45ed430ea96193787ed011a5c28877a88ee4 -->
+### 사용자 (12/21/2026 06:45:50)
+
+lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib\
+lld-link: error: undefined symbol: \_\_declspec(dllimport) JG_CaptureScreenRGB
+
+<!-- codex-message:25472e50f0c31c9d73c96fa061e4a13f4dc3545573bd7872873c8fd740f4c0f5 -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:45:55)
+
+`JG_CaptureScreenRGB`가 커널에는 등록되어 있어도, 빌드에 쓰인 `kernel32.lib`에 심볼이 없으면 이 오류가 납니다. 현재 가져오기 라이브러리와 Makefile 규칙을 확인하겠습니다.
+
+<!-- codex-message:a998ee7a5cf38a78590566b719d253b4b872f0a77e92886df856b82b49ff9f19 -->
+### 어시스턴트 응답 (12/21/2026 06:46:33)
+
+기존 `kernel32.lib`에 `JG_CaptureScreenRGB`가 빠져 있었습니다. 저장소에서 `kernel32.def`로 라이브러리를 다시 생성했고, `screenshot.exe`가 정상 링크되는 것을 확인했습니다.
+
+WSL에서 전체 이미지 빌드를 다시 실행하면 됩니다.
+
+```bash
+cd /mnt/c/work/nhs/nhs/JG_Pretty/os
+make -f makefile.uefi ESP_IMG=JGOS_4G.img image
+```
+
+다른 체크아웃에서도 같은 오류가 나면, 전체 빌드 전에 `make -B -C WinApps kernel32.lib`를 한 번 실행하세요.
+
+<!-- codex-message:10c1647ded7443cb25b108139af8eaad444510021c15180152bd08ce50c95b36 -->
+### 사용자 (12/21/2026 06:46:55)
+
+kernel32.lib가 왜 필요해?
+
+<!-- codex-message:5f451b103b6e5e80f3a5c73c3615694f62edd51b5a2b82cb187e55dcae49e20c -->
+### 어시스턴트 응답 (12/21/2026 06:47:00)
+
+`kernel32.lib`는 **WinApps를 링크할 때 필요한 가져오기 라이브러리(import library)**입니다. 실행 파일에 “이 함수는 `kernel32.dll`에서 가져온다”는 정보를 넣는 데 사용합니다.
+
+예를 들어 `screenshot.exe`가 `JG_CaptureScreenRGB()`를 호출하면 다음 순서로 연결됩니다.
+
+1. **링크할 때** `lld-link`가 `kernel32.lib`에서 함수 이름을 찾아 `.exe`의 가져오기 테이블에 기록합니다.
+2. **실행할 때** JG OS의 PE 로더가 그 이름을 보고, 커널에 등록된 실제 화면 캡처 함수에 연결합니다.
+
+이번에는 커널과 `kernel32.def`에 새 함수가 있었지만, 기존 `kernel32.lib`에는 그 이름이 빠져 있어 링크 오류가 났습니다. `kernel32.lib`는 **빌드할 때만 필요**하므로 USB나 QEMU에 앱을 배포할 때는 해당 `.exe`와 새 API가 들어 있는 커널을 사용하면 됩니다.
+
+<!-- codex-message:c7a2d5ce84c9e9364c530ad423cc9541823bed21d784644ec09ca08e3f1653ff -->
+### 사용자 (12/21/2026 06:47:20)
+
+저런거는 winapps는 괜찬은데 jg 커널하고는 종속성이 없어야대
+
+<!-- codex-message:b0f15b4201edceac801195815603c0c7caf58d51cd47ba4fc83af3237d712fd7 -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:47:24)
+
+스크린샷 앱이 `JG_*` 전용 API에 의존하지 않도록 수정하겠습니다. 화면 캡처와 파일 저장에 필요한 표준 Win32 API가 현재 JG OS에서 어떻게 동작하는지 먼저 확인하겠습니다.
+
+<!-- codex-message:6ef80514f5d569d6b8b0fe18143e4a9cbc45f6f801a2e1a1f720047af042847c -->
+### 사용자 (12/21/2026 06:47:34)
+
+git에 수정내역 커밋
+
+<!-- codex-message:a1316387893274e0f8becab5cce3f1e539cb31c23024ddf45fdc8f655e821a92 -->
+### 어시스턴트 진행 메시지 (12/21/2026 06:47:51)
+
+수정이 끝나면 이번 변경만 Git에 커밋하겠습니다. 앱은 표준 Win32 함수만 호출하고, JG OS 쪽에서 그 함수의 호환 동작을 구현하도록 바꾸고 있습니다.
+
+<!-- codex-message:f270754f3146f6b6c4fc40b93a67fc257db2de3f087726353c3e88f126a7278d -->
+### 사용자 (12/21/2026 12:12:04)
+
+USB에 배포해줘
+
+<!-- codex-message:33c1a032d79f04cee714711ef3eb13ae8eb3417ed4be6e4be5fadf5133843e7d -->
+### 어시스턴트 진행 메시지 (12/21/2026 12:12:12)
+
+검증이 끝나면 표준 Win32 방식으로 바꾼 앱과 호환 커널을 USB에 배포하겠습니다. 기존 USB 커널은 먼저 백업하겠습니다.
+
+<!-- codex-message:dbcb54863f8cf1982b47fa3493440370c7533929a0be0441e350b6324dba5eba -->
+### 사용자 (12/21/2026 12:12:42)
+
+다시진행
+
+<!-- codex-message:7d61287bf70d46475abddfa58bdac7050167a17dddac2349eeb760e68a8d6b45 -->
+### 어시스턴트 진행 메시지 (12/21/2026 12:12:48)
+
+이어서 진행하겠습니다. QEMU에서 캡처·저장·열기 결과를 확인한 뒤, 변경을 Git에 커밋하고 USB `H:`에 배포하겠습니다.
+
+<!-- codex-message:b250c7b40991fb1413bf7635f210724d6f03bdd7c1233cd73bd20b941cb65569 -->
+### 어시스턴트 진행 메시지 (12/21/2026 12:15:33)
+
+QEMU에서 표준 Win32 경로로 캡처하고 PNG를 저장하는 데 성공했습니다. **Open Image**를 누르면 뷰어가 실행 파일 경로까지 이미지 경로로 읽는 문제가 있어, 그 부분을 고친 뒤 USB에 함께 배포하겠습니다.
+
+<!-- codex-message:07968fbe50127af2d38bacb8c521b8360f63e439f7b556f05ac5efc5a5c21454 -->
+### 어시스턴트 응답 (12/21/2026 12:17:30)
+
+스크린샷 앱에서 `JG_*` 전용 API 의존성을 제거했습니다. 앱은 표준 Win32 API만 호출하며, JG OS에서는 커널의 Win32 호환 계층이 이를 처리합니다. QEMU에서 **1920×1080 캡처, PNG 저장, 이미지 뷰어 열기**를 확인했습니다.
+
+USB `H:`에 [스크린샷 앱](H:/WinApps/screenshot.exe), [이미지 뷰어](H:/WinApps/imageviewer.exe), [호환 커널](H:/EFI/JGOS/Kernel64.bin)을 배포했습니다. 세 파일 모두 원본과 SHA-256이 일치합니다. [기존 커널 백업](<C:/Users/nhs/Documents/ChatGPT/일반/JGOS-Screenshot-stage/usb-backup-20261221-211723-884/Kernel64.bin>)도 저장했습니다. 실제 USB 부팅은 아직 확인하지 않았습니다.
+
+로컬 Git 커밋은 `fe538799`와 `c42c7105`입니다.
+
+<!-- codex-message:35d072c8a78b57bc70ca69816b19eef29dfbf063997f7d980ff09414598d4f21 -->
+### 사용자 (12/21/2026 12:19:01)
+
+현재 USB가 FAT32이고 OS이미지를 부팅하면 USB의 H:\WinApps 읽는거 맞지?
+
+<!-- codex-message:cdce4c0f5263f80351415e6bd546275b2eeffe2f899cd6866414c4e08b5a379c -->
+### 어시스턴트 진행 메시지 (12/21/2026 12:19:04)
+
+USB의 실제 파일시스템과 JG OS가 부팅 후 `WinApps`를 찾는 방식을 확인하겠습니다.
+
+<!-- codex-message:a3b9c3c6152d3d30d4aef5b5f744d63784f17f9b3135c1269e7f113a01132000 -->
+### 어시스턴트 응답 (12/21/2026 12:19:22)
+
+네. 현재 Windows에서 `H:`로 보이는 SanDisk USB는 **FAT32**이고, 그 USB로 JG OS를 부팅하면 USB 루트의 **`WinApps` 폴더**를 읽습니다.
+
+`H:`는 Windows가 붙인 드라이브 문자입니다. JG OS는 부팅 후 볼륨에 `C:`, `D:` 등을 다시 할당하므로, JG OS 탐색기에서는 같은 폴더가 `C:\WinApps`나 `D:\WinApps`로 보일 수 있습니다. 탐색기 실행 시에는 USB 볼륨을 먼저 찾습니다.
+
+현재 USB에 `H:\EFI\JGOS\Kernel64.bin`, `H:\WinApps\screenshot.exe`, `H:\WinApps\imageviewer.exe`가 있는 것을 확인했습니다. 실제 USB 부팅은 아직 확인하지 않았습니다.
+
+<!-- codex-message:a8b7d2d321ed115be6976963410af96fe06b3cc7a10fcf3a6a655248807f6e39 -->
+### 사용자 (12/21/2026 12:19:27)
+
+QEMU에서 실행할때도 똑같이 환경을 맞춰줘
+
+<!-- codex-message:68ea48561604e053999018214d54fb762465e485313e28b8f689ab92311e4629 -->
+### 어시스턴트 진행 메시지 (12/21/2026 12:19:34)
+
+실제 USB의 커널과 `WinApps`를 복제해 QEMU에서도 FAT32 디스크를 USB 저장장치로 연결하겠습니다. 메모리는 앞서 요청하신 4GB로 설정하겠습니다.
+
+<!-- codex-message:7a495f8f68aa29c16d3cd0b2835bf00c5e0ec81b7237c97bf22366c72c64c4fd -->
+### 어시스턴트 진행 메시지 (12/21/2026 12:20:09)
+
+현재 Windows에 실제 USB가 연결되어 있지 않습니다. 마지막으로 배포한 커널과 저장소의 WinApps로 FAT32 이미지를 만들고, QEMU에서 USB 저장장치로 부팅하겠습니다.
+
+<!-- codex-message:7e4172e269cc5a8cc31cc01d298a7a219d99d09da80df25d98b0ecf42f8ce701 -->
+### 어시스턴트 응답 (12/21/2026 12:21:31)
+
+QEMU를 **메모리 4GB, CPU 2코어, FAT32 가상 USB**로 실행했습니다. JG OS가 USB에서 직접 부팅했고, 탐색기에서 `C:\WinApps`가 **FAT32 · USB · 118MB**로 인식되는 것을 확인했습니다.
+
+**JG OS - FAT32 USB (4 GB)** 창에 `WinApps`를 열어 두었습니다. 실제 `H:`가 연결되어 있지 않아, 마지막 배포 커널과 저장소의 WinApps로 가상 USB를 구성했습니다.
+
+<!-- codex-message:844db9449c1fd87aea1a89f8779217d77a88fead52dbe2fe33a1c6d3689e1492 -->
+### 사용자 (12/21/2026 12:34:24)
+
+qemu 실행
+
+<!-- codex-message:caeecd879dcfb0925dbabcc41fab1f9f09860255c3b51d27fbf8af27c5f6bd0a -->
+### 어시스턴트 진행 메시지 (12/21/2026 12:34:29)
+
+FAT32 가상 USB와 메모리 4GB로 설정한 QEMU를 확인하겠습니다. 실행 중이면 창을 앞으로 가져오고, 종료된 상태면 다시 실행하겠습니다.
+
+<!-- codex-message:9fc6be9b95c42242c6967836f4629eaa671c878cf8c824425ae37cf8069bec67 -->
+### 어시스턴트 응답 (12/21/2026 12:35:32)
+
+QEMU를 다시 실행했습니다. **JG OS - FAT32 USB (4 GB)** 창에서 USB 부팅이 완료됐고, 탐색기에 `C:\WinApps`를 열어 두었습니다.
+
+<!-- codex-message:0b2d5c980d4e424dfd56c4d54ef0cd82c4f0f009f8f69a11d5a957074233312e -->
+### 사용자 (12/21/2026 13:20:48)
+
+4번 개발
+
+<!-- codex-message:14a4a7bd5441040158e984d75effabc42dc2e5414e29905eb8f504164634ea8c -->
+### 사용자 (12/21/2026 13:20:53)
+
+|   | **앱 실행기** |
+| - | --------- |
+
+<!-- codex-message:3fe0b78d24dc0bac93c49665b2a6ee5f1254e1be4b8f995bbd6e12c822000701 -->
+### 어시스턴트 진행 메시지 (12/21/2026 13:20:57)
+
+4번 **앱 실행기**를 개발하겠습니다. 표준 Win32 API로 각 드라이브의 `WinApps`를 검색하고, 즐겨찾기와 최근 실행 목록을 저장하도록 만들겠습니다.
+
+<!-- codex-message:636f7ac2475cfd6ac08fe2bcd1ed5aa33c3984a79f52f1166de21cb9783d5bbd -->
+### 사용자 (12/21/2026 13:23:32)
+
+
+모든 대화내용 
+C:\work\nhs\nhs\JG_Pretty\os\Doc\ CHAT_HISTORY_FULL.md
+파일에 append해줘
+
+앞으로 대화내용도 계속 저기에 append해줘
+
+<!-- codex-message:e1cb50c36fd98ae4845b2490b0a1c1e7891f41015f05ee309d729747192eac08 -->
+### 어시스턴트 진행 메시지 (12/21/2026 13:23:40)
+
+현재 대화에서 기록 파일에 아직 없는 메시지를 이어 붙이겠습니다. 이후에도 이 대화의 새 메시지가 같은 파일에 추가되도록 설정하고, 앱 실행기 검증도 계속하겠습니다.
+
+
+<!-- codex-message:5abbf81aa7938b7ccae9548863db44e65716f030e87a2d2c47427ce554ae505a -->
+### 어시스턴트 진행 메시지 (12/21/2026 13:26:24)
+
+대화 메시지 99개를 기록 파일에 추가했고, 이 채팅의 새 메시지를 감지하는 동기화를 실행했습니다. QEMU에서는 앱 목록과 `calc` 검색을 확인했습니다. 즐겨찾기와 최근 실행 기록이 디스크에 저장되는지 확인하고 있습니다.
+
+
+<!-- codex-message:120802f31bcde51d3d484952d4665270254da3acff3cd4ff114d6ea4b5d53625 -->
+### 어시스턴트 응답 (12/21/2026 13:27:18)
+
+**앱 실행기**를 개발해 JG OS 저장소에 반영했습니다. [launcher.exe](C:/work/nhs/nhs/JG_Pretty/os/WinApps/launcher.exe)를 실행하면 드라이브별 `WinApps`에서 앱을 검색하고, 즐겨찾기와 최근 실행 목록을 관리할 수 있습니다. QEMU에서 계산기를 검색해 실행하고, 두 목록이 저장되는 것을 확인했습니다. 앱은 표준 Win32 API만 사용합니다.
+
+[CHAT_HISTORY_FULL.md](C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md)에 이 채팅의 기존 메시지를 추가했습니다. 이후 메시지가 자동으로 추가되는 것도 확인했고, Windows에 다시 로그인하면 동기화가 재개되도록 설정했습니다.
+
+
+<!-- codex-message:ed3cca9482a455839057e8c95084542a4144e6b7785ed443f2b7d692462c55b1 -->
+### 사용자 (12/21/2026 13:29:06)
+
+usb에 배포
+
+<!-- codex-message:3dddccd6f37557c223e4597eda90f3fe1b24d81e758cef9aafff7e5eb8932e6a -->
+### 어시스턴트 진행 메시지 (12/21/2026 13:29:09)
+
+USB 연결 상태를 확인하고 `WinApps`에 앱 실행기를 복사하겠습니다. 복사한 파일은 원본과 SHA-256 해시를 비교하겠습니다.
+
+
+<!-- codex-message:377c726954c352b983c3a1f974545d06b542ab484da98f8366f0e2073fdafb61 -->
+### 사용자 (12/21/2026 13:29:35)
+
+&#x20;excel문서 편집기 너무 영역이 너무 작아서 실패나 상하 좌우 스크롤바 추가하고 
+h드라이브에 123.xls 파일 열리나 봐줘
+
+<!-- codex-message:9c9d834a259966514aadd0439838f65a63fb3dc0d36d3d6b51311c272f8475cf -->
+### 어시스턴트 진행 메시지 (12/21/2026 13:29:40)
+
+Excel 편집기의 작은 표시 영역과 행·열 제한을 확인해 상하·좌우 스크롤바를 추가하겠습니다. `H:\123.xls`는 파일 형식을 먼저 확인하고, 편집기에서 열리는지도 테스트하겠습니다. 앱 실행기 USB 복사도 확인 중입니다.

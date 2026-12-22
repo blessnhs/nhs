@@ -413,3 +413,16 @@ _threads=1, min_reorder_depth=0으로 복구.
     4. **위젯 보드 카드**: 캘린더, NAVER 웹툰, 파파고 번역, 어학사전 퀵 타일.
   - MAX_IMAGES 28 -> 44 확장 및 DOC_IMAGE 배경색 지정 알파 블렌딩(hasBlendBg/lendBg) 추가.
 - **빌드 검증**: make -f makefile.uefi all 통과 (  errors, UEFI_Disk.img 생성 완료).
+
+## 2026-12-21 10:10 KST — OS 좌측 하단 [종료]/[재시작] 버튼 추가 + PC 네이버 웹툰(comic.naver.com) 4개 화면 & 끊김 없는 세로 컷 뷰어 구현
+- **1. OS 좌측 하단 [종료] / [재시작] 태스크바 버튼 (Kernel/64bit/source/ACPI.h, ACPI.c, Keyboard.c, Panel.c)**:
+  - ACPI_Shutdown(): DebugLog_Flush() 후 FADT(FACP) PM1a_CNT_BLK/PM1b_CNT_BLK 및 DSDT/SSDT \_S5_ AML 패키지 파싱으로 ACPI S5 하드웨어 전원 종료 수행 (+ Intel PCH/AMD FCH 및 VM 폴백).
+  - ACPI_Reboot(): DebugLog_Flush() 후 ACPI 2.0+ FADT RESET_REG -> PCI  xCF9 하드웨어 리셋( x02 -> 0x06 -> 0x0E) -> 8042  xFE -> Triple-Fault 폴백 체인 적용.
+  - 하단 태스크바 좌측 끝(x=6..72, x=78..160)에 전원 아이콘 [⏻ 종료] 및 회전 화살표 아이콘 [↻ 재시작] 버튼 추가.
+- **2. PC 네이버 웹툰(WinApps/webtoon_portal.h 신규 + WinApps/webbrowser.c, WinApps/naver_portal.h 연동)**:
+  - 상단 공통 헤더(NAVER 웹툰, 2벌식 한글 IME 제목/작가 검색창 comic.naver.com/api/search/all, [홈] / [웹툰] / [이달의신작] / [완결웹툰] 그린 탭바, 요일전체 | 월..일 | 신작 | 완결 서브바).
+  - **화면 1 (/index)**: 오늘의 추천 웹툰 대형 커버 5열 + 배너 + 좌측 화제작 Top 5(1~5 랭킹 배지) & 이달의 신작 3열 + 우측 실시간 인기웹툰/신작랭킹 1~5 리스트.
+  - **화면 2 (/webtoon)**: 이달의 신규 웹툰 3열 + **7열(월~일 x 6행 = 42개 실커버) 요일별 전체 웹툰 테이블** 및 요일/신작/검색 5열 그리드.
+  - **화면 3 (/webtoon/list)**: 작품 대형 표지 + 작가(communityArtists) + 연재요일/연령 + 줄거리 3줄 래핑 + #해시태그 + [첫화 보기] 그린 버튼 + 총 N화 / 최신화부터 | 1화부터 정렬 전환 + **202x120 썸네일·별점·날짜 포함 20개 회차 리스트** + 하단 1..10 페이지네이션.
+  - **화면 4 (/webtoon/detail — 끊김 없는 세로 스트립 뷰어)**: 순백(#FFFFFF) 캔버스 중앙 690px 폭에 **최대 160컷 전체를 여백( px)·테두리( px)·캡션 없이 픽셀 단위로 완전히 이어 붙여(cy += drawH) 렌더링**하며, 뷰포트 상·하단 경계를 지나는 긴 컷도 소스 슬라이싱(wt_draw_clipped_bgra)으로 끊김 없이 스크롤되고 WM_TIMER(webtoon_tick_prefetch)에서 백그라운드 자동 스트리밍 및 우측 하단 플로팅 [^]/[v] 버튼 지원.
+- **빌드 검증**: make -f makefile.uefi all 통과 (  errors, Kernel64.bin, webbrowser.exe, UEFI_Disk.img 생성 완료).

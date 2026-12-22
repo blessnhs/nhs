@@ -873,6 +873,12 @@ struct TLS_CONN {
     /* Scratch record buffers (heap allocated to keep stack tiny!) */
     tls_u8* recIn;
     tls_u8* recOut;
+
+    /* Non-blocking partial record receive state */
+    tls_u8  nbHdr[5];
+    tls_u32 nbHdrGot;
+    tls_u32 nbRecNeed;
+    tls_u32 nbRecGot;
 };
 
 static int io_read_exact(TLS_CONN* c, tls_u8* buf, int len, tls_u32 timeoutMs)
@@ -979,15 +985,9 @@ static int tls_send_record(TLS_CONN* c, tls_u8 recType, const tls_u8* payload, t
     }
 }
 
-static int tls_recv_record(TLS_CONN* c, tls_u8* outType, tls_u8* outBuf, tls_u32* outLen, tls_u32 timeoutMs)
+static int tls_decrypt_record(TLS_CONN* c, const tls_u8 hdr[5], tls_u8 rtype, tls_u16 rlen,
+                              tls_u8* outType, tls_u8* outBuf, tls_u32* outLen)
 {
-    tls_u8 hdr[5];
-    if (io_read_exact(c, hdr, 5, timeoutMs) != 5) return -1;
-    tls_u8 rtype = hdr[0];
-    tls_u16 rlen = rd_be16(hdr + 3);
-    if (rlen > TLS_MAX_REC_BUF - 32) return -2;
-    if (rlen > 0 && io_read_exact(c, c->recIn, rlen, timeoutMs) != (int)rlen) return -1;
-
     if (!c->encRecv || rtype == TLS_REC_CCS)
     {
         *outType = rtype;
@@ -1047,6 +1047,47 @@ static int tls_recv_record(TLS_CONN* c, tls_u8* outType, tls_u8* outBuf, tls_u32
         *outLen = ptLen;
         return 0;
     }
+}
+
+static int tls_recv_record(TLS_CONN* c, tls_u8* outType, tls_u8* outBuf, tls_u32* outLen, tls_u32 timeoutMs)
+{
+    tls_u8 hdr[5];
+    if (io_read_exact(c, hdr, 5, timeoutMs) != 5) return -1;
+    tls_u8 rtype = hdr[0];
+    tls_u16 rlen = rd_be16(hdr + 3);
+    if (rlen > TLS_MAX_REC_BUF - 32) return -2;
+    if (rlen > 0 && io_read_exact(c, c->recIn, rlen, timeoutMs) != (int)rlen) return -1;
+    return tls_decrypt_record(c, hdr, rtype, rlen, outType, outBuf, outLen);
+}
+
+static int tls_recv_record_nb(TLS_CONN* c, tls_u8* outType, tls_u8* outBuf, tls_u32* outLen)
+{
+    while (c->nbHdrGot < 5)
+    {
+        int r = c->io.io_recv(c->io.io_ctx, c->nbHdr + c->nbHdrGot, (int)(5 - c->nbHdrGot), 0);
+        if (r > 0) c->nbHdrGot += (tls_u32)r;
+        else return (r == TLS_ERR_WOULDBLOCK) ? TLS_ERR_WOULDBLOCK : -1;
+    }
+    if (c->nbRecNeed == 0)
+    {
+        tls_u16 rlen = rd_be16(c->nbHdr + 3);
+        if (rlen > TLS_MAX_REC_BUF - 32) return -2;
+        c->nbRecNeed = rlen;
+        c->nbRecGot = 0;
+    }
+    while (c->nbRecGot < c->nbRecNeed)
+    {
+        int r = c->io.io_recv(c->io.io_ctx, c->recIn + c->nbRecGot, (int)(c->nbRecNeed - c->nbRecGot), 0);
+        if (r > 0) c->nbRecGot += (tls_u32)r;
+        else return (r == TLS_ERR_WOULDBLOCK) ? TLS_ERR_WOULDBLOCK : -1;
+    }
+    tls_u8 hdr[5];
+    memcpy(hdr, c->nbHdr, 5);
+    tls_u16 rlen = (tls_u16)c->nbRecNeed;
+    c->nbHdrGot = 0;
+    c->nbRecNeed = 0;
+    c->nbRecGot = 0;
+    return tls_decrypt_record(c, hdr, hdr[0], rlen, outType, outBuf, outLen);
 }
 
 static void tls13_set_keys(const tls_u8 trafficSecret[32], int cipherKind, tls_u8 key[32], tls_u8 iv[12])
@@ -1568,6 +1609,44 @@ int tls_read(TLS_CONN* c, tls_u8* buf, int cap, tls_u32 timeoutMs)
             continue; /* Skip TLS 1.3 NewSessionTicket or CCS */
         if (rtype == TLS_REC_ALERT)
             return 0; /* close_notify or alert -> EOF */
+        if (rtype == TLS_REC_APPDATA)
+        {
+            if (rlen == 0) continue;
+            c->appPos = 0; c->appLen = rlen;
+            tls_u32 take = rlen;
+            if ((int)take > cap) take = (tls_u32)cap;
+            memcpy(buf, c->appBuf, take);
+            c->appPos = take;
+            if (c->appPos >= c->appLen) { c->appPos = 0; c->appLen = 0; }
+            return (int)take;
+        }
+    }
+}
+
+int tls_read_nb(TLS_CONN* c, tls_u8* buf, int cap)
+{
+    if (!c || !buf || cap <= 0) return -1;
+
+    if (c->appPos < c->appLen)
+    {
+        tls_u32 take = c->appLen - c->appPos;
+        if ((int)take > cap) take = (tls_u32)cap;
+        memcpy(buf, c->appBuf + c->appPos, take);
+        c->appPos += take;
+        if (c->appPos >= c->appLen) { c->appPos = 0; c->appLen = 0; }
+        return (int)take;
+    }
+
+    while (1)
+    {
+        tls_u8 rtype = 0; tls_u32 rlen = 0;
+        int rr = tls_recv_record_nb(c, &rtype, c->appBuf, &rlen);
+        if (rr == TLS_ERR_WOULDBLOCK) return TLS_ERR_WOULDBLOCK;
+        if (rr != 0) return -1;
+        if (rtype == TLS_REC_HANDSHAKE || rtype == TLS_REC_CCS)
+            continue;
+        if (rtype == TLS_REC_ALERT)
+            return 0;
         if (rtype == TLS_REC_APPDATA)
         {
             if (rlen == 0) continue;

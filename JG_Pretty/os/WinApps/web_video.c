@@ -341,6 +341,7 @@ static void init_clamp_lut(void)
 }
 
 typedef int v4i32 __attribute__((vector_size(16)));
+typedef int v4i32_u __attribute__((vector_size(16), aligned(1)));
 
 static inline v4i32 clamp255_v4(v4i32 x)
 {
@@ -404,7 +405,7 @@ static inline void yuv420_to_bgra_kernel(
             v4i32 rT  = clamp255_v4(yyT + ((crT * vCrR + v128) >> 8));
             v4i32 gT  = clamp255_v4(yyT + ((cbT * vCbG + crT * vCrG + v128) >> 8));
             v4i32 bT  = clamp255_v4(yyT + ((cbT * vCbB + v128) >> 8));
-            *(v4i32*)(dst0 + x) = vAlpha | (rT << 16) | (gT << 8) | bT;
+            *(v4i32_u*)(dst0 + x) = vAlpha | (rT << 16) | (gT << 8) | bT;
 
             /* Bottom row: vertical + 2D bilinear chroma interpolation across 4 pixels */
             int u0m = (u0 + ub0 + 1) >> 1, u1m = (u1 + ub1 + 1) >> 1;
@@ -418,7 +419,7 @@ static inline void yuv420_to_bgra_kernel(
             v4i32 rB  = clamp255_v4(yyB + ((crB * vCrR + v128) >> 8));
             v4i32 gB  = clamp255_v4(yyB + ((cbB * vCbG + crB * vCrG + v128) >> 8));
             v4i32 bB  = clamp255_v4(yyB + ((cbB * vCbB + v128) >> 8));
-            *(v4i32*)(dst1 + x) = vAlpha | (rB << 16) | (gB << 8) | bB;
+            *(v4i32_u*)(dst1 + x) = vAlpha | (rB << 16) | (gB << 8) | bB;
         }
 
         for (; x + 1 < w; x += 2)

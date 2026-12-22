@@ -10,7 +10,7 @@ CFLAGS32 = -target i386-unknown-windows -ffreestanding -fno-stack-protector \
 
 .PHONY: all clean
 
-all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe retro32.exe videoplayer.exe webbrowser.exe devmgr.exe display.exe explorer.exe wifimgr.exe wallpaper.exe taskmgr.exe zipmgr.exe imageviewer.exe pdfviewer.exe jgdoc.exe jgsheet.exe screenshot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
+all: hello.exe wincalc.exe winpad.exe winpaint.exe winsnake.exe starcraft.exe retro32.exe videoplayer.exe webbrowser.exe devmgr.exe display.exe explorer.exe wifimgr.exe wallpaper.exe taskmgr.exe zipmgr.exe imageviewer.exe pdfviewer.exe jgdoc.exe jgsheet.exe screenshot.exe launcher.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -77,6 +77,9 @@ web_video.obj: web_video.c web_video.h
 tls_client.obj: tls_client.c tls_client.h
 	$(CLANG) $(CFLAGS) -O2 -msse2 -c -o $@ $<
 
+img_decode.obj: img_decode.c img_decode.h
+	$(CLANG) $(CFLAGS) -O2 -msse2 -c -o $@ $<
+
 QJS_FLAGS = -target x86_64-unknown-windows -ffreestanding -fno-stack-protector -fno-stack-check -mno-stack-arg-probe -mno-red-zone -fno-builtin -O2 -IQuickJS/compat -IQuickJS/src -D_GNU_SOURCE -DCONFIG_VERSION='"2025"' -w
 QJS_OBJS  = QuickJS/qjs_compat.obj QuickJS/cutils.obj QuickJS/dtoa.obj QuickJS/libregexp.obj QuickJS/libunicode.obj QuickJS/quickjs.obj js_quickjs.obj
 
@@ -109,6 +112,9 @@ js_engine.obj: js_engine.c js_engine.h
 
 web_auth.obj: web_auth.c web_auth.h
 	$(CLANG) $(CFLAGS) -c -o $@ $<
+
+webbrowser.obj: webbrowser.c webtoon_portal.h naver_portal.h tls_client.h img_decode.h js_engine.h yt_decipher.h web_video.h web_auth.h utf8_euckr.h
+	$(CLANG) $(CFLAGS) -O2 -msse2 -c -o $@ $<
 
 webbrowser.exe: webbrowser.obj tls_client.obj img_decode.obj $(QJS_OBJS) yt_decipher.obj web_video.obj web_auth.obj $(EDGE264_OBJ) $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib winmm.lib msvcrt.lib
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
@@ -162,6 +168,9 @@ jgsheet.exe: jgsheet.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 screenshot.exe: screenshot.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib shell32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+launcher.exe: launcher.obj kernel32.lib user32.lib gdi32.lib shell32.lib msvcrt.lib
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 Drivers/%.obj: Drivers/%.c

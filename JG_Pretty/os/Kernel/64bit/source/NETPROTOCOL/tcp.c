@@ -751,7 +751,7 @@ int Close (struct proto_tcp_conn_context *context)
 				context->fState = TCP_SOCKET_STATE_FIN_SENT;
 				if (SSend (context, packet, true) >= 0) {
 					context->seq++;
-					_WaitForState (context, TCP_SOCKET_STATE_CLOSED, 500);
+					_WaitForState (context, TCP_SOCKET_STATE_CLOSED, 20);
 				} else {
 					_FreePacket (packet);
 				}
