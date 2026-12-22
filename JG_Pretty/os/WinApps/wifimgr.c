@@ -244,7 +244,8 @@ static HDC      g_memDC = 0;
 static HBITMAP  g_memBmp = 0;
 static int      g_bufW = 0, g_bufH = 0;
 
-static char     g_winAppsDir[32] = "D:/WinApps";
+static char     g_winAppsDir[48] = "D:/WinApps";
+static char     g_driversDir[48] = "D:/WinApps/Drivers";
 
 /* USB & External Driver State */
 static JG_USB_DEV_INFO g_usbDevs[24];
@@ -427,6 +428,7 @@ static void detect_winapps_dir(void)
         if (h != INVALID_HANDLE_VALUE)
         {
             CloseHandle(h);
+            snprintf(g_driversDir, sizeof(g_driversDir), "%c:/WinApps/Drivers", ch);
             char cfgProbe[80];
             snprintf(cfgProbe, sizeof(cfgProbe), "%c:/WinApps/wifimgr/wifimgr.exe", ch);
             HANDLE hw = CreateFileA(cfgProbe, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
@@ -453,6 +455,7 @@ static void detect_winapps_dir(void)
         {
             CloseHandle(h);
             snprintf(g_winAppsDir, sizeof(g_winAppsDir), "%c:/WinApps/wifimgr", ch);
+            snprintf(g_driversDir, sizeof(g_driversDir), "%c:/WinApps/Drivers", ch);
             return;
         }
         snprintf(probe, sizeof(probe), "%c:/WinApps/wifimgr.exe", ch);
@@ -460,6 +463,7 @@ static void detect_winapps_dir(void)
         if (h != INVALID_HANDLE_VALUE)
         {
             CloseHandle(h);
+            snprintf(g_driversDir, sizeof(g_driversDir), "%c:/WinApps/Drivers", ch);
             char cfgProbe[80];
             snprintf(cfgProbe, sizeof(cfgProbe), "%c:/WinApps/wifimgr/wifimgr.exe", ch);
             HANDLE hw = CreateFileA(cfgProbe, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
@@ -587,7 +591,7 @@ static void start_pump_thread(void)
 static void check_firmware_blob(void)
 {
     char fwPath[128];
-    snprintf(fwPath, sizeof(fwPath), "%s/Drivers/rtw8822b_fw.bin", g_winAppsDir);
+    snprintf(fwPath, sizeof(fwPath), "%s/rtw8822b_fw.bin", g_driversDir);
     HANDLE h = CreateFileA(fwPath, GENERIC_READ, 0, 0, OPEN_EXISTING, 0x08000000U, 0);
     if (h != INVALID_HANDLE_VALUE)
     {
@@ -612,7 +616,7 @@ static int ensure_stage2_hw_ready(void)
     }
 
     char fwPath[128];
-    snprintf(fwPath, sizeof(fwPath), "%s/Drivers/rtw8822b_fw.bin", g_winAppsDir);
+    snprintf(fwPath, sizeof(fwPath), "%s/rtw8822b_fw.bin", g_driversDir);
     HANDLE h = CreateFileA(fwPath, GENERIC_READ, 0, 0, OPEN_EXISTING, 0x08000000U, 0);
     if (h == INVALID_HANDLE_VALUE) return 0;
 
@@ -682,8 +686,8 @@ static void load_external_driver(const char* customPath)
     }
     else
     {
-        snprintf(sysP, sizeof(sysP), "%s/Drivers/rtwlanu.sys", g_winAppsDir);
-        snprintf(infP, sizeof(infP), "%s/Drivers/rtwlanu.inf", g_winAppsDir);
+        snprintf(sysP, sizeof(sysP), "%s/rtwlanu.sys", g_driversDir);
+        snprintf(infP, sizeof(infP), "%s/rtwlanu.inf", g_driversDir);
     }
 
     DWORD sz = 0, rva = 0;
@@ -1536,7 +1540,7 @@ static void handle_click(int x, int y)
             {
                 OPENFILENAMEA ofn; memset(&ofn, 0, sizeof(ofn));
                 char fp[256];
-                snprintf(fp, sizeof(fp), "%s/Drivers/rtwlanu.inf", g_winAppsDir);
+                snprintf(fp, sizeof(fp), "%s/rtwlanu.inf", g_driversDir);
                 ofn.lStructSize = sizeof(ofn); ofn.hwndOwner = g_hwnd;
                 ofn.lpstrFile = fp; ofn.nMaxFile = sizeof(fp);
                 ofn.lpstrTitle = "Select External Wi-Fi Driver (.inf or .sys)";

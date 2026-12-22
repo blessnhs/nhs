@@ -8819,3 +8819,130 @@ QEMU에서 `about:js` 및 `about:html5` 화면 검증(`task-10701`)을 실행 �
 
 ---
 
+<!-- agy-entry:10728:PLANNER_RESPONSE:2026-12-22T12:37:02Z -->
+### 어시스턴트 응답 (2026-12-22T12:37:02Z)
+
+`origin/main` 리베이스 및 원격 저장소 푸시(`task-10727`) 완료를 기다리고 있습니다. 완료되는 대로 최종 작업 내역을 정리해 보고하겠습니다.
+
+---
+
+<!-- agy-entry:10730:PLANNER_RESPONSE:2026-12-22T12:37:11Z -->
+### 어시스턴트 응답 (2026-12-22T12:37:11Z)
+
+JG OS 내장 웹 브라우저(`webbrowser.exe`)에 **QuickJS ES2023 풀 Web API · Live DOM · Canvas 2D · 인라인 SVG · HTML5 미디어/입력폼 · CSS3** 기능을 구현하고, QEMU 실화면 검증 및 USB(`H:\`) 배포, Git 커밋/푸시까지 완료했습니다.
+
+---
+
+### 1. 변경내용 (Features Added & Fixes)
+- **JavaScript (QuickJS ES2023 + Web APIs + Live DOM)**
+  - `URL` / `URLSearchParams`, `TextEncoder` / `TextDecoder`, `fetch()` / `XMLHttpRequest` (`about:api/info` JSON 및 HTTP/HTTPS 동기 브리지), `localStorage` / `sessionStorage`, `document.cookie`, `crypto.randomUUID()` / `getRandomValues()` 추가.
+  - `Event` / `CustomEvent`, `addEventListener` / `removeEventListener` / `dispatchEvent`, `DOMContentLoaded` 및 `window.load` 이벤트 자동 디스패치 구현.
+  - `getElementById`, `querySelector` / `querySelectorAll`, `getElementsByTagName` / `getElementsByClassName`, `createElement` / `createTextNode` / `appendChild` / `remove`, `classList`, `style.*`, `setAttribute` / `getAttribute` 및 `requestAnimationFrame` / `setTimeout` / `setInterval` 타이머 구동.
+  - `about:js` (QuickJS 콘솔 & Canvas 2D RAF 라이브 애니메이션 · Live DOM 버튼/카운터 플레이그라운드) 고도화.
+- **HTML5 & CSS3 렌더링 확장**
+  - **HTML5 `<canvas>` 2D API**: [web_html5.h](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/web_html5.h), [web_html5.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/web_html5.c) 기반 소프트웨어 래스터라이저 (`fillRect`, `strokeRect`, `clearRect`, `beginPath`/`moveTo`/`lineTo`/`arc`/`quadraticCurveTo`/`bezierCurveTo`/`fill`/`stroke`, `createLinearGradient`, `fillText`/`measureText`, `getImageData`/`putImageData`).
+  - **인라인 `<svg>` 벡터 렌더링**: `<circle>`, `<rect>`, `<line>`, `<polygon>`, `<polyline>`, `<path>`, `<text>` 벡터 파싱 및 32-bit ARGB 버퍼 렌더링.
+  - **HTML5 미디어/폼 & CSS3**: `<audio>` 플레이어 바, `<iframe>` 서브프레임 임베드 박스, 외부 `<script src="...">` 로드(최대 128KB), `<input type="range|color|date|number|email|url|tel|search">`, CSS3 `hsl()`/`hsla()`/`rgba()`/`tag.class`/`border` 단축 속성/기울임 지원, 통합 쇼케이스 페이지 `about:html5` 추가.
+
+---
+
+### 2. 수정내역 (Modified / Added Files)
+- [web_html5.h](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/web_html5.h), [web_html5.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/web_html5.c) (신규): Canvas 2D 래스터라이저, CSS 색상 파서(`#hex`, `rgb`/`rgba`, `hsl`/`hsla`, named colors), 인라인 SVG 렌더러 구현.
+- [js_engine.h](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/js_engine.h), [js_quickjs.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/js_quickjs.c): QuickJS ES2023 엔진과 Live DOM, Web API, `CanvasRenderingContext2D`, 이벤트·타이머·HTTP 브리지 구현 및 `js_eval()` 비-NUL 슬라이스 입력 안전 복사 처리.
+- [qjs_compat.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/QuickJS/qjs_compat.c): `sqrt()` / `fabs()` 프리스탠딩 수학 함수 수정 (`sqrtsd` 인라인 어셈블리 및 IEEE-754 비트마스크 적용).
+- [quickjs.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/QuickJS/src/quickjs.c): Windows x64 ABI에서 `enum` 비트필드 부호 확장 문제 수정 (`uint8_t` 변경).
+- [webbrowser.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/webbrowser.c): `<script>`/`<style>` raw 스캐닝, SVG/`<canvas>`/`<audio>`/`<iframe>`/HTML5 입력폼 레이아웃·렌더링·이벤트 처리, CSS3 확장, `about:js` 및 `about:html5` 구현.
+- [makefile](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/makefile): `web_html5.obj` 빌드 및 링크 추가.
+- [CHAT_HISTORY_FULL.md](file:///C:/work/nhs/nhs/JG_Pretty/os/Doc/CHAT_HISTORY_FULL.md): 누락된 대화 기록 45건(Turn #213까지) 추가(append).
+
+---
+
+### 3. 원인 (Root Causes Resolved During Bring-up)
+1. **Windows x64 ABI signed enum 비트필드 `abort()` 크래시**: `-target x86_64-unknown-windows`에서 `enum` 비트필드(`closure_type : 3` 등)가 부호 확장되어 `4..7` 값이 `-4..-1`로 해석되면서 [quickjs.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/QuickJS/src/quickjs.c)의 `js_closure`에서 `abort()`(`exit=134`)가 발생했습니다. 해당 7개 비트필드를 `uint8_t`로 변경해 해결했습니다.
+2. **인라인 `<script>` NUL 미종단 및 `<` 연산자 오파싱**: `parse_html_document()`가 `<script>` 내부의 JS `<` 비교식(`i < 8` 등)을 HTML 태그 시작으로 오인하거나, `JS_Eval()`에 NUL 종단이 보장되지 않은 슬라이스 포인터가 전달되던 문제를 raw `</script>` 스캔 및 NUL 버퍼 복사로 해결했습니다.
+3. **`-fno-builtin` 환경 `sqrt()` 자기재귀 무한 루프 (`jmp sqrt`)**: [makefile](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/makefile)의 `-fno-builtin` 옵션과 기본 math-errno 설정 때문에 [qjs_compat.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/QuickJS/qjs_compat.c)의 `sqrt()` 내 `__builtin_sqrt(x)`가 자기 자신으로 `jmp sqrt` 꼬리재귀를 생성하여 Canvas 2D `stroke()` / `draw_thick_line()` 진입 시 UI 스레드가 무한 멈춤에 빠졌습니다. `sqrtsd` 인라인 어셈블리(`sqrt`) 및 비트마스크(`fabs`)로 교체하여 해결했습니다.
+
+---
+
+### 4. 검증 · 배포 · Git Push 결과
+- **빌드 & QEMU 실화면 검증**:
+  - `wsl -e make -C /mnt/c/work/nhs/nhs/JG_Pretty/os -f makefile.uefi WinApps image` 성공 (오류 없음).
+  - [jgos_qemu_html5_js.png](file:///C:/Users/nhs/.gemini/antigravity/brain/8d5b450e-1236-4219-a7f3-d7df7d875576/jgos_qemu_html5_js.png): `about:js`에서 Canvas 2D RAF 애니메이션(`Canvas 2D Live RAF #18`), `DOMContentLoaded` + `querySelectorAll(h2)=2`, `fetch('about:api/info')` 응답 출력, `JS: +1 Counter` 클릭 시 `Interactive JS Counter: 1` 및 JS 콘솔 로그(`clicks=1`) 정상 반영 확인.
+  - [jgos_qemu_html5_showcase.png](file:///C:/Users/nhs/.gemini/antigravity/brain/8d5b450e-1236-4219-a7f3-d7df7d875576/jgos_qemu_html5_showcase.png): `about:html5`에서 인라인 `<svg>`, `<canvas>` 그라디언트/원호/베지어/텍스트, `<audio>` 바, `<iframe>` 임베드, CSS3 `hsl()`/`rgba()`/`border`/italic, Range 슬라이더 정상 렌더링 확인.
+- **USB 배포**: `H:\WinApps\webbrowser\webbrowser.exe` (`1,853,952` bytes, SHA-256 `396DCA8CB5CEB362DED5656DB66592BB20557ACFD23609B330D92456FC588BDE` 일치) 복사 검증 완료.
+- **Git 커밋 & 푸시**: `UEFI_Disk.img` 및 `google_oauth.cfg` 제외 후 커밋 및 `origin/main` 리베이스 푸시 완료 (`9fe55f47..b150c447  main -> main`).
+
+---
+
+<!-- agy-entry:10731:USER_INPUT:2026-12-22T12:41:26Z -->
+## Turn #214 — 사용자 (2026-12-22T12:41:26Z)
+
+usb에러 로그 분석
+
+<!-- agy-entry:10735:USER_INPUT:2026-12-22T12:41:45Z -->
+## Turn #215 — 사용자 (2026-12-22T12:41:45Z)
+
+wifi rwlanu.sys load err
+
+<!-- agy-entry:10738:USER_INPUT:2026-12-22T12:42:02Z -->
+## Turn #216 — 사용자 (2026-12-22T12:42:02Z)
+
+ppsspp 실행시 exception
+
+<!-- agy-entry:10774:PLANNER_RESPONSE:2026-12-22T12:46:08Z -->
+### 어시스턴트 응답 (2026-12-22T12:46:08Z)
+
+USB(`H:\`) 로그와 소스 코드를 확인한 분석 결과입니다.
+
+---
+
+### 1. USB 에러 로그(`JGOSDBG.LOG`) 확인 결과
+- `H:\JGOSDBG.LOG` 파일이 **현재 USB에 존재하지 않습니다** (`Test-Path H:\JGOSDBG.LOG` → `False`).
+- `H:\` 전체에서 발견된 로그는 [wifi_stage2.log](file:///H:/WinApps/wifimgr/wifi_stage2.log) 1개뿐입니다.
+
+---
+
+### 2. `wifi rtwlanu.sys load err` — 원인 확정
+[wifi_stage2.log](file:///H:/WinApps/wifimgr/wifi_stage2.log) 내용:
+```text
+JG OS USB Wi-Fi Manager ready (External driver mode: WinApps/Drivers/rtwlanu.sys)
+[USB] Found NEXTU 1300Mbps Dual-Antenna USB Wi-Fi (USB\VID_0BDA&PID_B812, EPs=6)
+[USB] RTL Reg 0x00F0=0x0C493D35 MAC=EA:EA:EA:EA:EA:EA
+[DRV] Driver file not found or invalid PE64: F:/WinApps/wifimgr/Drivers/rtwlanu.sys
+[ERR] Load external driver (rtwlanu.sys) first!
+```
+
+- **원인**: `WinApps` 하위 폴더 정리 후 [wifimgr.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/wifimgr.c#L416-L444)의 `detect_winapps_dir()`가 `g_winAppsDir`를 `F:/WinApps`가 아닌 **`F:/WinApps/wifimgr`**로 설정하고 있습니다.
+- 그 결과 `load_external_driver()`([wifimgr.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/wifimgr.c#L685-L686))와 `check_firmware_blob()`([wifimgr.c](file:///C:/work/nhs/nhs/JG_Pretty/os/WinApps/wifimgr.c#L590))가 잘못된 경로(`F:/WinApps/wifimgr/Drivers/rtwlanu.sys`, `rtw8822b_fw.bin`)를 찾다가 실패했습니다.
+- 실제 파일은 USB의 `H:\WinApps\Drivers\rtwlanu.sys` (`3,072` bytes), `rtwlanu.inf` (`2,177` bytes), `rtw8822b_fw.bin` (`161,240` bytes)에 정상 존재합니다.
+- **해결 방법**: `wifimgr.c`에서 드라이버 경로(`%c:/WinApps/Drivers`)와 설정/로그 경로(`%c:/WinApps/wifimgr`)를 분리하여 `wifimgr.exe`를 재빌드·배포하면 해결됩니다.
+
+---
+
+### 3. `ppsspp 실행시 exception` — 현재 확인된 상태
+- USB 파일 무결성 확인 결과, `H:\EFI\JGOS\Kernel64.bin` (`FB2DF914...`)과 `H:\WinApps\ppsspp\ppsspp.exe` (`6E5D0F1F...`, `12,929,024` bytes)는 워크스페이스 최신 빌드(커밋 `d17a2f10`)와 **SHA-256이 동일**합니다.
+- `H:\psp\game\`에는 ISO 4개(`Dai 2 Ji Super Robot Wars Z Saisei-Hen.iso`, `Dai-2-Ji Super Robot Taisen Z Hakai-hen (Japan) (PSP) (PSN).iso`, `슈로대 ap.iso`, `슈로대 z 파계 한글 .iso`)가 정상 배치되어 있습니다.
+- 현재 `H:\JGOSDBG.LOG`가 없어 정확한 예외 코드(Vector/CR2/RIP)를 로그에서 확인할 수 없습니다.
+
+원하시면 바로 **`wifimgr.c` 드라이버 경로 버그를 수정·빌드·USB 배포**하겠습니다.
+PPSSPP 예외는 화면에 표시된 **Exception 번호 / RIP / CR2(또는 사진)**를 알려주시거나, 발생 직후의 `JGOSDBG.LOG`가 저장된 경로를 알려주시면 바로 추적·수정하겠습니다.
+
+---
+
+<!-- agy-entry:10775:USER_INPUT:2026-12-22T12:48:21Z -->
+## Turn #217 — 사용자 (2026-12-22T12:48:21Z)
+
+배포
+
+<!-- agy-entry:10787:PLANNER_RESPONSE:2026-12-22T12:49:32Z -->
+### 어시스턴트 응답 (2026-12-22T12:49:32Z)
+
+`wifimgr.c`의 드라이버 경로(`g_driversDir = "%c:/WinApps/Drivers"`) 분리 수정을 적용하고 빌드(`task-10786`) 중입니다. 완료되는 대로 USB(`H:\`) 배포, 대화 기록 갱신, Git 커밋/푸시를 진행하겠습니다.
+
+---
+
+<!-- agy-entry:10788:USER_INPUT:2026-12-22T12:50:07Z -->
+## Turn #218 — 사용자 (2026-12-22T12:50:07Z)
+
+h:\JGOSDBG.LOG 로그 파일이 왜 없는지 확인해봐
+
