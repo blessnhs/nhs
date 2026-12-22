@@ -542,15 +542,18 @@ BOOL I915_KBL_RCS_Init(void)
             stD[(0x160 / 4) + 1] = (63U << 16) | 63U;
             /* BLEND_STATE @ +0x180 (all zeros = no write disable bits, blend off) */
             MemSet(&stD[0x180 / 4], 0, 32);
-            /* EU SIMD16 RepData Pixel Shader @ +0x200: g112.0..3 = RGBA (1.0, 0.5, 0.25, 1.0) -> 0xFFFF8040 */
+            /* EU SIMD16 RepData Pixel Shader @ +0x200: diagnostic mov(8) g112<1>:f = 0.5f -> expect uniform 0x80808080 */
             DWORD* sh = stD + (0x200 / 4);
-            rcs_emit_gen9_mov1_subreg_imm_f32(&sh[0],  112, 0U,  0x3F800000U); /* g112.0 R = 1.0f */
-            rcs_emit_gen9_mov1_subreg_imm_f32(&sh[4],  112, 4U,  0x3F000000U); /* g112.1 G = 0.5f */
-            rcs_emit_gen9_mov1_subreg_imm_f32(&sh[8],  112, 8U,  0x3E800000U); /* g112.2 B = 0.25f */
-            rcs_emit_gen9_mov1_subreg_imm_f32(&sh[12], 112, 12U, 0x3F800000U); /* g112.3 A = 1.0f */
-            /* 4 explicit NOP instructions to ensure g112.0..3 writeback completes before sendc */
-            for (int ni = 0; ni < 16; ni++) sh[16 + ni] = 0U;
-            rcs_emit_gen9_rt_write_eot(&sh[32], 112);
+            rcs_emit_gen9_mov_imm_f32(&sh[0], 112, 0x3F000000U); /* g112.0..7 = 0.5f */
+            /* 4 explicit Gen9 EU NOP instructions (BRW_OPCODE_NOP = 0x7E) */
+            for (int ni = 0; ni < 4; ni++)
+            {
+                sh[4 + ni * 4 + 0] = 0x0000007EU;
+                sh[4 + ni * 4 + 1] = 0U;
+                sh[4 + ni * 4 + 2] = 0U;
+                sh[4 + ni * 4 + 3] = 0U;
+            }
+            rcs_emit_gen9_rt_write_eot(&sh[20], 112);
             rcs_clflush_range(stateCpu, 4096U);
             rcs_clflush_range(rtCpu, 16384U);
 
