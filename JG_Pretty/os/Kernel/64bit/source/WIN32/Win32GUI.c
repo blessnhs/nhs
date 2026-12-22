@@ -1,6 +1,7 @@
 #include "Win32API.h"
 #include "PELoader.h"
 #include "WoW64.h"
+#include "../GPU/i915_kbl.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
 #include "../Window.h"
@@ -165,6 +166,11 @@ static void dc_fill_rect(WIN32_PROCESS* pProc, WIN32_DC* dc, int x1, int y1, int
         if (y1 < 0) y1 = 0;
         if (x2 >= bm->w) x2 = bm->w - 1;
         if (y2 >= bm->h) y2 = bm->h - 1;
+        if (x1 > x2 || y1 > y2) return;
+        if (I915_KBL_API_FillRect32(bm->pixels, (DWORD)bm->w * 4U,
+                                    (WORD)x1, (WORD)y1,
+                                    (WORD)(x2 - x1 + 1), (WORD)(y2 - y1 + 1), col))
+            return;
         int y, x;
         for (y = y1; y <= y2; y++)
         {

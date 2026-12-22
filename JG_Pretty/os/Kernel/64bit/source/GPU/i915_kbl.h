@@ -44,10 +44,12 @@
 #define I915_KBL_SCRATCH_VA         0x08000000ULL
 #define I915_KBL_SCRATCH_PTE_IDX    (I915_KBL_SCRATCH_VA >> 12)
 
-/* Stage 2: BCS (Blitter) ring / HWS / test surface GGTT window */
+/* Stage 2: BCS (Blitter) ring / HWS / staging aperture GGTT window */
 #define I915_KBL_BCS_RING_VA        0x08100000ULL
 #define I915_KBL_BCS_HWS_VA         0x08102000ULL
 #define I915_KBL_BCS_SURF_VA        0x08110000ULL
+#define I915_KBL_BCS_STAGE_VA       0x09000000ULL /* 16MB dynamic staging window (0x09000..0x09FFF) */
+#define I915_KBL_BCS_STAGE_MAX_PGS  4096U
 #define I915_KBL_RING_HWS_PGA       0x0080U
 #define I915_KBL_RING_MI_MODE       0x009CU
 #define I915_KBL_GFX_MODE           0x029CU
@@ -80,14 +82,29 @@
 #define I915_MI_BATCH_BUFFER_START  ((0x31U << 23) | 1U) /* GGTT, 3 DWORDs */
 
 /* Gen9 3D state opcodes */
-#define I915_CMD_PIPELINE_SELECT_3D 0x69040000U
-#define I915_CMD_STATE_BASE_ADDR    0x61010011U /* 19 DWORDs (len = 19 - 2 = 17 = 0x11) */
-#define I915_CMD_3DSTATE_VF         0x780C0000U
-#define I915_CMD_3DSTATE_VF_TOPOLOGY 0x784B0000U
-#define I915_CMD_3DSTATE_PS_BLEND   0x784D0000U
-#define I915_CMD_3DSTATE_DRAW_RECT  0x79000002U /* 4 DWORDs */
-#define I915_CMD_3DPRIMITIVE        0x7B000005U
-#define I915_CMD_PIPE_CONTROL       0x7A000004U
+#define I915_CMD_PIPELINE_SELECT_3D     0x69040000U
+#define I915_CMD_STATE_BASE_ADDR        0x61010011U /* 19 DWORDs */
+#define I915_CMD_3DSTATE_VF             0x780C0000U /* 2 DWORDs */
+#define I915_CMD_3DSTATE_VERTEX_BUFFERS 0x78080003U /* 5 DWORDs (1 VB) */
+#define I915_CMD_3DSTATE_VERTEX_ELEMS   0x78090001U /* 3 DWORDs (1 VE) */
+#define I915_CMD_3DSTATE_VS             0x78100007U /* 9 DWORDs */
+#define I915_CMD_3DSTATE_GS             0x78110008U /* 10 DWORDs */
+#define I915_CMD_3DSTATE_CLIP           0x78120002U /* 4 DWORDs */
+#define I915_CMD_3DSTATE_SF             0x78130002U /* 4 DWORDs */
+#define I915_CMD_3DSTATE_WM             0x78140000U /* 2 DWORDs */
+#define I915_CMD_3DSTATE_HS             0x781B0007U /* 9 DWORDs */
+#define I915_CMD_3DSTATE_TE             0x781C0002U /* 4 DWORDs */
+#define I915_CMD_3DSTATE_DS             0x781D0009U /* 11 DWORDs */
+#define I915_CMD_3DSTATE_STREAMOUT      0x781E0003U /* 5 DWORDs */
+#define I915_CMD_3DSTATE_PS             0x7820000AU /* 12 DWORDs */
+#define I915_CMD_3DSTATE_VF_TOPOLOGY    0x784B0000U /* 2 DWORDs */
+#define I915_CMD_3DSTATE_PS_BLEND       0x784D0000U /* 2 DWORDs */
+#define I915_CMD_3DSTATE_WM_DS          0x784E0002U /* 4 DWORDs */
+#define I915_CMD_3DSTATE_PS_EXTRA       0x784F0000U /* 2 DWORDs */
+#define I915_CMD_3DSTATE_RASTER         0x78500003U /* 5 DWORDs */
+#define I915_CMD_3DSTATE_DRAW_RECT      0x79000002U /* 4 DWORDs */
+#define I915_CMD_3DPRIMITIVE            0x7B000005U /* 7 DWORDs */
+#define I915_CMD_PIPE_CONTROL           0x7A000004U /* 6 DWORDs */
 #define I915_PIPE_CONTROL_CS_STALL  (1U << 20)
 #define I915_PIPE_CONTROL_QW_WRITE  (1U << 14)
 #define I915_PIPE_CONTROL_USE_GGTT  (1U << 24)
@@ -144,6 +161,7 @@ typedef struct {
     BOOL     rcsReady;
     BOOL     rcsFenceOk;
     BOOL     rcsBatchExecOk;
+    BOOL     rcs3dPrimOk;
     DWORD    rcsLastCompleted;
     DWORD    rcsBatchDwords;
     DWORD*   rcsRingCpu;

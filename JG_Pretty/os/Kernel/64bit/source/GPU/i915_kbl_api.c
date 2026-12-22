@@ -1,13 +1,72 @@
 /*
  * Intel UHD Graphics 620 (8086:5917, Gen9.5) — Stage 4
- * Kernel/Win32 Graphics API capability bridge & locked 2D FillRect32 helper.
+ * Kernel/Win32 Graphics API capability bridge:
+ * - Dynamic GGTT staging aperture mapping for arbitrary OS/Win32 2D buffers
+ * - Spinlock-protected BCS XY_COLOR_BLT FillRect32 with automatic CPU fallback
+ * - 1280x720 real-hardware BCS fill & copy throughput self-test at boot
  */
 #include "i915_kbl.h"
+#include "../DynamicMemory.h"
 #include "../Utility.h"
 #include "../Synchronization.h"
 #include "../DebugLog.h"
 
 static MUTEX gs_i915ApiLock;
+
+static inline void api_clflush_range(const void* addr, DWORD len)
+{
+    const BYTE* p = (const BYTE*)addr;
+    for (DWORD i = 0; i < len; i += 64U)
+        __asm__ __volatile__("clflush (%0)" :: "r"(p + i) : "memory");
+    __asm__ __volatile__("sfence" ::: "memory");
+}
+
+static BOOL bcs_hw_fill_cpu_buf(DWORD* cpuBuf, DWORD pitchBytes,
+                                WORD x, WORD y, WORD w, WORD h, DWORD color)
+{
+    I915_KBL_STATE* st = I915_KBL_GetMutableState();
+    if (!st || !st->apiReady || !st->bcsFenceOk || !st->bcsColorBlitOk)
+        return FALSE;
+
+    QWORD bufStart = (QWORD)(uintptr_t)cpuBuf + (QWORD)y * pitchBytes + (QWORD)x * 4ULL;
+    QWORD bufEnd   = (QWORD)(uintptr_t)cpuBuf + (QWORD)(y + h - 1U) * pitchBytes + (QWORD)(x + w) * 4ULL;
+    QWORD mapStart = bufStart & ~0xFFFULL;
+    QWORD mapEnd   = (bufEnd + 0xFFFULL) & ~0xFFFULL;
+    DWORD pages    = (DWORD)((mapEnd - mapStart) >> 12);
+    if (pages == 0 || pages > I915_KBL_BCS_STAGE_MAX_PGS || pitchBytes > 32768U)
+        return FALSE;
+
+    /* Adjust base relative to mapped GGTT start page so y=0, x in [0..pitch) */
+    QWORD relOff = (QWORD)(uintptr_t)cpuBuf - mapStart;
+    if ((QWORD)(uintptr_t)cpuBuf < mapStart)
+    {
+        /* If x/y region starts past page boundary after cpuBuf, map from y=0 page base */
+        QWORD basePage = ((QWORD)(uintptr_t)cpuBuf) & ~0xFFFULL;
+        pages = (DWORD)((mapEnd - basePage) >> 12);
+        if (pages == 0 || pages > I915_KBL_BCS_STAGE_MAX_PGS)
+            return FALSE;
+        mapStart = basePage;
+        relOff = (QWORD)(uintptr_t)cpuBuf - mapStart;
+    }
+
+    Lock(&gs_i915ApiLock);
+    for (DWORD p = 0; p < pages; p++)
+        I915_KBL_GGTTWrite((DWORD)(I915_KBL_BCS_STAGE_VA >> 12) + p,
+                           mapStart + (QWORD)p * 4096ULL, I915_GGTT_PTE_PRESENT);
+
+    /* Write back any CPU dirty cache lines before GPU DMA overwrite */
+    api_clflush_range((const void*)(uintptr_t)mapStart, pages * 4096U);
+
+    BOOL ok = I915_KBL_BCS_HwFill32(I915_KBL_BCS_STAGE_VA + relOff, pitchBytes,
+                                    x, y, (WORD)(x + w), (WORD)(y + h), color);
+
+    /* Invalidate cache lines so subsequent CPU reads see GPU-blitted pixels */
+    if (ok)
+        api_clflush_range((const void*)(uintptr_t)mapStart, pages * 4096U);
+
+    Unlock(&gs_i915ApiLock);
+    return ok;
+}
 
 BOOL I915_KBL_API_Init(void)
 {
@@ -28,15 +87,62 @@ BOOL I915_KBL_API_Init(void)
     st->capsFlags = caps;
     st->apiReady = TRUE;
 
-    DebugLog_Write("I915", "S4 API ready caps=0x%X (MMIO=%d GGTT=%d BCS=%d HW=%d COPY=%d RCS=%d RCSHW=%d)",
-                   caps,
-                   (caps & I915_CAP_MMIO_OK) ? 1 : 0,
-                   (caps & I915_CAP_GGTT_OK) ? 1 : 0,
-                   (caps & I915_CAP_BCS_2D_READY) ? 1 : 0,
-                   (caps & I915_CAP_BCS_HW_VERIFIED) ? 1 : 0,
-                   (caps & I915_CAP_BCS_COPY_VERIFIED) ? 1 : 0,
-                   (caps & I915_CAP_RCS_3D_BATCH_READY) ? 1 : 0,
-                   (caps & I915_CAP_RCS_HW_VERIFIED) ? 1 : 0);
+    /* Real-hardware 1280x720 (3.5MB) BCS Fill + Copy runtime test & timing */
+    DWORD benchFillMs = 0, benchCopyMs = 0;
+    BOOL benchFillOk = FALSE, benchCopyOk = FALSE;
+    if (I915_KBL_API_CanUseHwBlit())
+    {
+        const DWORD bw = 1280U, bh = 720U, bp = 1280U * 4U;
+        const DWORD bsz = bw * bh * 4U; /* 3,686,400 bytes */
+        const DWORD bpgs = (bsz + 4095U) >> 12;
+        BYTE* rawA = (BYTE*)AllocateMemory(bsz + 4096U);
+        BYTE* rawB = (BYTE*)AllocateMemory(bsz + 4096U);
+        if (rawA && rawB && (bpgs * 2U) <= I915_KBL_BCS_STAGE_MAX_PGS)
+        {
+            DWORD* bufA = (DWORD*)((((QWORD)(uintptr_t)rawA) + 4095ULL) & ~4095ULL);
+            DWORD* bufB = (DWORD*)((((QWORD)(uintptr_t)rawB) + 4095ULL) & ~4095ULL);
+            MemSet(bufA, 0, (int)bsz);
+            MemSet(bufB, 0, (int)bsz);
+            api_clflush_range(bufA, bsz);
+            api_clflush_range(bufB, bsz);
+
+            QWORD vaA = I915_KBL_BCS_STAGE_VA;
+            QWORD vaB = I915_KBL_BCS_STAGE_VA + ((QWORD)bpgs << 12);
+            for (DWORD p = 0; p < bpgs; p++)
+            {
+                I915_KBL_GGTTWrite((DWORD)(vaA >> 12) + p, (QWORD)(uintptr_t)bufA + (QWORD)p * 4096ULL, I915_GGTT_PTE_PRESENT);
+                I915_KBL_GGTTWrite((DWORD)(vaB >> 12) + p, (QWORD)(uintptr_t)bufB + (QWORD)p * 4096ULL, I915_GGTT_PTE_PRESENT);
+            }
+
+            QWORD t0 = GetTickCount();
+            BOOL fOk = I915_KBL_BCS_HwFill32(vaA, bp, 0, 0, (WORD)bw, (WORD)bh, 0x00123456U);
+            QWORD t1 = GetTickCount();
+            benchFillMs = (DWORD)(t1 - t0);
+            if (fOk)
+            {
+                api_clflush_range(bufA, bsz);
+                benchFillOk = ((bufA[0] & 0x00FFFFFFU) == 0x00123456U &&
+                               (bufA[bw * bh - 1U] & 0x00FFFFFFU) == 0x00123456U);
+            }
+
+            QWORD t2 = GetTickCount();
+            BOOL cOk = I915_KBL_BCS_HwCopy32(vaB, bp, 0, 0, vaA, bp, 0, 0, (WORD)bw, (WORD)bh);
+            QWORD t3 = GetTickCount();
+            benchCopyMs = (DWORD)(t3 - t2);
+            if (cOk)
+            {
+                api_clflush_range(bufB, bsz);
+                benchCopyOk = ((bufB[0] & 0x00FFFFFFU) == 0x00123456U &&
+                               (bufB[bw * bh - 1U] & 0x00FFFFFFU) == 0x00123456U);
+            }
+        }
+        if (rawA) FreeMemory(rawA);
+        if (rawB) FreeMemory(rawB);
+    }
+
+    DebugLog_Write("I915", "S4 API ready caps=0x%X 720pFill=%d(%ums) 720pCopy=%d(%ums) 3DPRIM=%d",
+                   caps, (int)benchFillOk, benchFillMs, (int)benchCopyOk, benchCopyMs,
+                   (int)st->rcs3dPrimOk);
     return TRUE;
 }
 
@@ -68,6 +174,11 @@ BOOL I915_KBL_API_FillRect32(DWORD* cpuBuf, DWORD pitchBytes,
 {
     if (!cpuBuf || w == 0 || h == 0 || pitchBytes == 0)
         return FALSE;
+
+    /* Use Intel UHD 620 BCS hardware XY_COLOR_BLT for large fills (>= 64K pixels) */
+    if ((DWORD)w * (DWORD)h >= 65536U && bcs_hw_fill_cpu_buf(cpuBuf, pitchBytes, x, y, w, h, color))
+        return TRUE;
+
     DWORD stridePx = pitchBytes >> 2;
     for (WORD row = 0; row < h; row++)
     {

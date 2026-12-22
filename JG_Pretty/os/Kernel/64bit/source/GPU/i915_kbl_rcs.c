@@ -74,7 +74,7 @@ int I915_KBL_RCS_BuildInitBatch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = I915_CMD_3DSTATE_PS_BLEND;
     outBuf[n++] = 0U;
 
-    /* 6. PIPE_CONTROL with CS stall + GGTT QWORD fence write */
+    /* 7. PIPE_CONTROL with CS stall + GGTT QWORD fence write */
     outBuf[n++] = I915_CMD_PIPE_CONTROL;
     outBuf[n++] = I915_PIPE_CONTROL_CS_STALL | I915_PIPE_CONTROL_QW_WRITE | I915_PIPE_CONTROL_USE_GGTT;
     outBuf[n++] = (DWORD)(fenceGgtt & 0xFFFFFFF8ULL);
@@ -82,7 +82,85 @@ int I915_KBL_RCS_BuildInitBatch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = fenceSeqno;
     outBuf[n++] = 0U;
 
-    /* 7. Return from batch buffer */
+    /* 8. Return from batch buffer */
+    outBuf[n++] = I915_MI_BATCH_BUFFER_END;
+    if (n & 1) outBuf[n++] = I915_MI_NOOP;
+    return n;
+}
+
+static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
+                                  QWORD vbGgtt, DWORD vbBytes,
+                                  QWORD fenceGgtt, DWORD fenceSeqno)
+{
+    if (!outBuf || maxDwords < 128) return 0;
+    int n = 0;
+
+    outBuf[n++] = I915_CMD_PIPELINE_SELECT_3D;
+
+    /* STATE_BASE_ADDRESS (19 DWORDs) */
+    outBuf[n++] = I915_CMD_STATE_BASE_ADDR;
+    for (int i = 0; i < 18; i++) outBuf[n++] = 0U;
+    outBuf[n - 1] = 0x00000001U;
+
+    /* Fixed-function 3D clip / SF / raster / WM / DS / PS disabled (full pipeline validation) */
+    outBuf[n++] = I915_CMD_3DSTATE_DRAW_RECT;
+    outBuf[n++] = 0x00000000U;
+    outBuf[n++] = (63U << 16) | 63U;
+    outBuf[n++] = 0x00000000U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_VS;        for (int i = 0; i < 8; i++) outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_HS;        for (int i = 0; i < 8; i++) outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_TE;        for (int i = 0; i < 3; i++) outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_DS;        for (int i = 0; i < 10; i++) outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_GS;        for (int i = 0; i < 9; i++) outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_STREAMOUT; for (int i = 0; i < 4; i++) outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_CLIP;      for (int i = 0; i < 3; i++) outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_SF;        for (int i = 0; i < 3; i++) outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_RASTER;
+    outBuf[n++] = (1U << 16); /* CULLMODE_NONE */
+    outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
+
+    outBuf[n++] = I915_CMD_3DSTATE_WM;        outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_WM_DS;     outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_PS;        for (int i = 0; i < 11; i++) outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_PS_EXTRA;  outBuf[n++] = 0U; /* PS Valid = 0 (safe null PS) */
+    outBuf[n++] = I915_CMD_3DSTATE_PS_BLEND;  outBuf[n++] = 0U;
+
+    /* Vertex Buffer 0 & Element 0: R32G32B32A32_FLOAT screen-space triangle */
+    outBuf[n++] = I915_CMD_3DSTATE_VF;
+    outBuf[n++] = 0U;
+    outBuf[n++] = I915_CMD_3DSTATE_VF_TOPOLOGY;
+    outBuf[n++] = 0x00000004U; /* 3DPRIM_TRILIST */
+
+    outBuf[n++] = I915_CMD_3DSTATE_VERTEX_BUFFERS;
+    outBuf[n++] = (1U << 14) | 16U; /* VB0, Address Modify Enable, pitch=16B */
+    outBuf[n++] = (DWORD)(vbGgtt & 0xFFFFFFFFULL);
+    outBuf[n++] = (DWORD)(vbGgtt >> 32);
+    outBuf[n++] = vbBytes;
+
+    outBuf[n++] = I915_CMD_3DSTATE_VERTEX_ELEMS;
+    outBuf[n++] = (1U << 25) | 0U;  /* Valid, R32G32B32A32_FLOAT (0x000), offset 0 */
+    outBuf[n++] = (1U << 28) | (1U << 24) | (1U << 20) | (1U << 16); /* STORE_SRC x4 */
+
+    /* Draw 1 triangle (3 vertices) */
+    outBuf[n++] = I915_CMD_3DPRIMITIVE;
+    outBuf[n++] = 0x00000004U; /* 3DPRIM_TRILIST */
+    outBuf[n++] = 3U;          /* 3 vertices */
+    outBuf[n++] = 0U;
+    outBuf[n++] = 1U;
+    outBuf[n++] = 0U;
+    outBuf[n++] = 0U;
+
+    /* PIPE_CONTROL fence after 3DPRIMITIVE */
+    outBuf[n++] = I915_CMD_PIPE_CONTROL;
+    outBuf[n++] = I915_PIPE_CONTROL_CS_STALL | I915_PIPE_CONTROL_QW_WRITE | I915_PIPE_CONTROL_USE_GGTT;
+    outBuf[n++] = (DWORD)(fenceGgtt & 0xFFFFFFF8ULL);
+    outBuf[n++] = (DWORD)(fenceGgtt >> 32);
+    outBuf[n++] = fenceSeqno;
+    outBuf[n++] = 0U;
+
     outBuf[n++] = I915_MI_BATCH_BUFFER_END;
     if (n & 1) outBuf[n++] = I915_MI_NOOP;
     return n;
@@ -192,6 +270,38 @@ BOOL I915_KBL_RCS_Init(void)
             st->rcsBatchExecOk = batchOk;
         }
 
+        /* Test 3: Full 3D pipeline + VertexBuffer + 3DPRIMITIVE(TRILIST, 3 verts) */
+        DWORD obs3 = 0;
+        BOOL primOk = FALSE;
+        if (batchOk)
+        {
+            /* Populate 3 screen-space triangle vertices (X, Y, Z, W as IEEE-754 float bits) */
+            static const DWORD triVerts[12] = {
+                0x00000000U, 0x00000000U, 0x3F000000U, 0x3F800000U, /* ( 0.0,  0.0, 0.5, 1.0) */
+                0x42800000U, 0x00000000U, 0x3F000000U, 0x3F800000U, /* (64.0,  0.0, 0.5, 1.0) */
+                0x00000000U, 0x42800000U, 0x3F000000U, 0x3F800000U  /* ( 0.0, 64.0, 0.5, 1.0) */
+            };
+            MemCpy(st->rcsVbCpu, triVerts, sizeof(triVerts));
+            rcs_clflush_range(st->rcsVbCpu, 4096U);
+
+            int pdw = rcs_build_3dprim_batch(st->rcsBatchCpu, 1024,
+                                             I915_KBL_RCS_VB_VA, sizeof(triVerts),
+                                             fenceVa, 0x3D150003U);
+            if (pdw > 0)
+            {
+                rcs_clflush_range(st->rcsBatchCpu, 4096U);
+                rcs_ring_emit(st, I915_MI_BATCH_BUFFER_START);
+                rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA & 0xFFFFFFFCULL));
+                rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA >> 32));
+                rcs_ring_emit(st, I915_MI_NOOP);
+                rcs_clflush_range(st->rcsRingCpu, RCS_RING_SIZE);
+                I915_KBL_Write32(I915_RCS_BASE + I915_RING_TAIL, st->rcsRingTail);
+                (void)I915_KBL_Read32(I915_RCS_BASE + I915_RING_TAIL);
+                primOk = rcs_wait_seqno(st, 0x3D150003U, &obs3);
+                st->rcs3dPrimOk = primOk;
+            }
+        }
+
         postHead   = I915_KBL_Read32(I915_RCS_BASE + I915_RING_HEAD);
         postTail   = I915_KBL_Read32(I915_RCS_BASE + I915_RING_TAIL);
         postCtl    = I915_KBL_Read32(I915_RCS_BASE + I915_RING_CTL);
@@ -199,6 +309,7 @@ BOOL I915_KBL_RCS_Init(void)
         postActhd  = I915_KBL_Read32(I915_RCS_BASE + I915_KBL_RING_ACTHD);
 
         I915_KBL_ForcewakeGet(I915_FORCEWAKE_RENDER_GEN9, I915_FORCEWAKE_ACK_RENDER_GEN9, FALSE);
+        DebugLog_Write("I915", "S3 3DPRIM=%d(0x%X)", (int)primOk, obs3);
     }
 
     DebugLog_Write("I915", "S3 RCS fence=%d(0x%X) batchExec=%d(0x%X) batchDw=%d",
