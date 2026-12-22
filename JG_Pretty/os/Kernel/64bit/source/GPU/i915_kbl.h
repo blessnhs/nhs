@@ -76,8 +76,8 @@
 #define I915_KBL_RCS_STATE_VA       0x08230000ULL
 #define I915_KBL_RCS_RT_VA          0x08240000ULL
 
-/* Gen9 MI indirect batch opcode */
-#define I915_MI_BATCH_BUFFER_START  ((0x31U << 23) | (1U << 8) | 1U) /* GGTT, 3 DWORDs */
+/* Gen9 MI indirect batch opcode (bit 8 = 0 selects GGTT, bit 8 = 1 selects PPGTT!) */
+#define I915_MI_BATCH_BUFFER_START  ((0x31U << 23) | 1U) /* GGTT, 3 DWORDs */
 
 /* Gen9 3D state opcodes */
 #define I915_CMD_PIPELINE_SELECT_3D 0x69040000U
