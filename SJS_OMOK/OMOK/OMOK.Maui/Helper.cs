@@ -75,4 +75,18 @@ public static class Helper
         }
         return lv;
     }
+
+    public static OMOK.Baduk.BadukAiDifficulty GetAiDifficultyForLevel(int userLevel)
+    {
+        int lv = Math.Clamp(userLevel, 0, MaxLevel);
+        if (lv <= 8) return OMOK.Baduk.BadukAiDifficulty.Easy;
+        if (lv <= 18) return OMOK.Baduk.BadukAiDifficulty.Normal;
+        return OMOK.Baduk.BadukAiDifficulty.Hard;
+    }
+
+    public static string GetAiDisplayGrade(int userLevel)
+    {
+        int lv = Math.Clamp(userLevel, 0, MaxLevel);
+        return LevelConverter(lv);
+    }
 }

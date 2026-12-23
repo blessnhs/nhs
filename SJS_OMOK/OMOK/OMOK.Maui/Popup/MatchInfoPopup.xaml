@@ -66,6 +66,15 @@
                        TextColor="#94A3B8"
                        HorizontalTextAlignment="Center" />
 
+                <Border BackgroundColor="#0B1324" Stroke="#334155" StrokeThickness="1"
+                        StrokeShape="RoundRectangle 12" Padding="12,6" HorizontalOptions="Fill">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <Label x:Name="AiFallbackLabel" Grid.Column="0" Text="사람 없을 시 AI 자동 매칭"
+                               FontSize="12" TextColor="#E2E8F0" VerticalOptions="Center" />
+                        <Switch x:Name="AiFallbackSwitch" Grid.Column="1" VerticalOptions="Center" Toggled="OnAiFallbackToggled" />
+                    </Grid>
+                </Border>
+
                 <Button x:Name="CancelBtn"
                         Text="매칭 취소"
                         FontSize="14"

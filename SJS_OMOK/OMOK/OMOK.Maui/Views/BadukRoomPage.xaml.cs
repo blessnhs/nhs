@@ -27,6 +27,7 @@ public partial class BadukRoomPage : ContentPage
     private readonly List<BadukReplayMove> _moves = new();
     private int _blackCaptures = 0;
     private int _whiteCaptures = 0;
+    private int _lastCountdownSec = -1;
 
     public BadukRoomPage(Action<BadukRoomPage> onHidden, Action onClosed)
     {
@@ -52,6 +53,7 @@ public partial class BadukRoomPage : ContentPage
         NetProcess.BadukFinishReceived += OnBadukFinish;
         NetProcess.LeaveRoomReceived += OnLeaveRoom;
         NetProcess.GameResultReceived += OnGameResult;
+        NetProcess.RoomMessageReceived += OnRoomMessage;
 
         if (User.Locale != "ko")
         {
@@ -59,6 +61,7 @@ public partial class BadukRoomPage : ContentPage
             ResignBtn.Text = "Resign";
             PassBtn.Text = "Pass";
             AnalyzeBtn.Text = "Analyze";
+            ScoreReqBtn.Text = "Score";
             PutBtn.Text = "Place";
         }
 
@@ -103,6 +106,16 @@ public partial class BadukRoomPage : ContentPage
         var (seconds, periods, overtime) = CurrentClock.Read(_turnElapsed.Elapsed.TotalSeconds);
         TimerLabel.Text = overtime ? $"{seconds}s ×{periods}" : $"{seconds / 60}:{seconds % 60:00}";
         TurnProgress.Progress = seconds / (double)(overtime ? BadukMatchClock.PeriodSeconds : BadukMatchClock.MainSeconds);
+
+        if (overtime && _turn == User.Color && seconds > 0 && seconds <= 10 && seconds != _lastCountdownSec)
+        {
+            _lastCountdownSec = seconds;
+            BadukAudio.PlayCountdown();
+        }
+        else if (!overtime)
+        {
+            _lastCountdownSec = -1;
+        }
 
         if (periods == 0 && _turn == User.Color && !_endRequested && User.CurrentRoomId == _roomId && User.IsLogin)
         {
@@ -171,6 +184,10 @@ public partial class BadukRoomPage : ContentPage
         else
         {
             BoardView.PlaceAndCapture(res.VarX, res.VarY, stoneColor, res.VarCapturedPos);
+            if (res.VarCapturedPos.Count > 0)
+                BadukAudio.PlayCapture();
+            else
+                BadukAudio.PlayStone();
         }
 
         _blackCaptures = res.VarBlackCaptures;
@@ -258,6 +275,7 @@ public partial class BadukRoomPage : ContentPage
         NetProcess.BadukFinishReceived -= OnBadukFinish;
         NetProcess.LeaveRoomReceived -= OnLeaveRoom;
         NetProcess.GameResultReceived -= OnGameResult;
+        NetProcess.RoomMessageReceived -= OnRoomMessage;
 
         if (User.state == PlayerState.Room)
         {
@@ -330,6 +348,85 @@ public partial class BadukRoomPage : ContentPage
     {
         if (!User.IsMyTurn || _gameEnded || _endRequested || CurrentClock.Read(_turnElapsed.Elapsed.TotalSeconds).Periods == 0) return;
         NetProcess.SendBadukMove(-1, -1, isPass: true, User.CurrentRoomId);
+    }
+
+    private async void OnScoreRequestClicked(object? sender, EventArgs e)
+    {
+        if (_gameEnded || _endRequested || _isClosing)
+            return;
+
+        bool korean = User.Locale == "ko";
+        bool ok = await DisplayAlertAsync(
+            korean ? "계가 신청" : "Request Score",
+            korean ? "상대방에게 계가를 신청하시겠습니까?" : "Ask your opponent to agree to score now?",
+            korean ? "신청" : "Send",
+            korean ? "취소" : "Cancel");
+        if (!ok)
+            return;
+
+        NetProcess.SendRoomMessage(_roomId, "__BADUK_SCORE_REQ__");
+        DependencyService.Get<IMethodExt>()?.ShowToast(korean ? "상대방에게 계가를 신청했습니다." : "Score request sent.");
+    }
+
+    private async void OnChatClicked(object? sender, EventArgs e)
+    {
+        if (_isClosing)
+            return;
+
+        bool korean = User.Locale == "ko";
+        string[] presets = korean
+            ? new[] { "잘 둡시다! 🙏", "좋은 수입니다 👏", "한 수 배웠습니다", "잠시만요 🤔", "수고하셨습니다!", "🔥" }
+            : new[] { "Good luck! 🙏", "Nice move! 👏", "Thank you for the game!", "One moment 🤔", "Well played!", "🔥" };
+
+        string? choice = await DisplayActionSheetAsync(
+            korean ? "빠른 인사" : "Quick Chat",
+            korean ? "닫기" : "Cancel",
+            null,
+            presets);
+
+        if (!string.IsNullOrWhiteSpace(choice) && choice != (korean ? "닫기" : "Cancel"))
+            NetProcess.SendRoomMessage(_roomId, choice);
+    }
+
+    private async void OnRoomMessage(ROOM_PASS_THROUGH_RES res)
+    {
+        if (res.VarRoomNumber != _roomId || res.VarMessages.Count == 0)
+            return;
+
+        var msg = res.VarMessages[0];
+        string text = msg.VarMessage ?? "";
+        string senderName = msg.VarName ?? "";
+        bool isSelf = senderName == User.myInfo.NickName;
+
+        if (text == "__BADUK_SCORE_REQ__")
+        {
+            if (isSelf || _gameEnded || _endRequested)
+                return;
+
+            bool korean = User.Locale == "ko";
+            bool accept = await DisplayAlertAsync(
+                korean ? "계가 신청" : "Score Request",
+                korean ? $"{senderName}님이 계가를 신청했습니다. 동의하시겠습니까?" : $"{senderName} requested scoring. Agree?",
+                korean ? "동의" : "Agree",
+                korean ? "거절" : "Decline");
+
+            if (accept && !_gameEnded && !_endRequested)
+            {
+                NetProcess.SendRoomMessage(_roomId, "__BADUK_SCORE_OK__");
+                if (User.IsMyTurn)
+                    NetProcess.SendBadukMove(-1, -1, isPass: true, _roomId);
+            }
+            return;
+        }
+
+        if (text == "__BADUK_SCORE_OK__")
+        {
+            if (!isSelf && !_gameEnded && !_endRequested && User.IsMyTurn)
+                NetProcess.SendBadukMove(-1, -1, isPass: true, _roomId);
+            return;
+        }
+
+        DependencyService.Get<IMethodExt>()?.ShowToast($"💬 {senderName}: {text}");
     }
 
     private void OnAnalyzeClicked(object? sender, EventArgs e)

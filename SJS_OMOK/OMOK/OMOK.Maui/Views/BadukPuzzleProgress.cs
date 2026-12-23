@@ -2,16 +2,33 @@ using OMOK.Baduk;
 
 namespace OMOK.Views;
 
-internal sealed class BadukPuzzleProgress
+internal static class BadukPuzzleProgress
 {
-    internal static int Completed(int difficulty) =>
-        Math.Clamp(Preferences.Default.Get(Key(difficulty), 0), 0, BadukPuzzleCatalog.StageCount);
+    private const string SolvedKey = "BadukShorts.SolvedIds.v1";
 
-    internal static void Complete(int difficulty, int stage)
+    private static HashSet<int> LoadSet()
     {
-        if (stage == Completed(difficulty) + 1 && stage <= BadukPuzzleCatalog.StageCount)
-            Preferences.Default.Set(Key(difficulty), stage);
+        string raw = Preferences.Default.Get(SolvedKey, "");
+        var set = new HashSet<int>();
+        if (string.IsNullOrWhiteSpace(raw))
+            return set;
+
+        foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (int.TryParse(part, out int id))
+                set.Add(id);
+        }
+        return set;
     }
 
-    private static string Key(int difficulty) => $"BadukLifeDeath.v1.{difficulty}";
+    internal static bool IsSolved(int id) => LoadSet().Contains(id);
+
+    internal static int SolvedCount() => LoadSet().Count;
+
+    internal static void MarkSolved(int id)
+    {
+        var set = LoadSet();
+        if (set.Add(id))
+            Preferences.Default.Set(SolvedKey, string.Join(",", set.OrderBy(x => x)));
+    }
 }
