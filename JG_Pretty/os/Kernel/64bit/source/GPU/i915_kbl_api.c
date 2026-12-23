@@ -129,8 +129,10 @@ BOOL I915_KBL_API_Init(void)
     st->capsFlags = caps;
     st->apiReady = TRUE;
 
-    /* Real-hardware 1280x720 (3.5MB) BCS Fill + Copy runtime test & timing */
+    /* Real-hardware 4x 1280x720 (3.52MB) CPU vs GPU BCS Fill + Copy benchmark */
     DWORD benchFillMs = 0, benchCopyMs = 0;
+    DWORD cpuFillMs = 0, cpuCopyMs = 0;
+    DWORD gpuFill4Ms = 0, gpuCopy4Ms = 0;
     BOOL benchFillOk = FALSE, benchCopyOk = FALSE;
     if (I915_KBL_API_CanUseHwBlit())
     {
@@ -156,6 +158,7 @@ BOOL I915_KBL_API_Init(void)
                 I915_KBL_GGTTWrite((DWORD)(vaB >> 12) + p, (QWORD)(uintptr_t)bufB + (QWORD)p * 4096ULL, I915_GGTT_PTE_PRESENT);
             }
 
+            /* 1) Single-shot correctness check + legacy single-frame ms */
             QWORD t0 = GetTickCount();
             BOOL fOk = I915_KBL_BCS_HwFill32(vaA, bp, 0, 0, (WORD)bw, (WORD)bh, 0x00123456U);
             QWORD t1 = GetTickCount();
@@ -177,14 +180,45 @@ BOOL I915_KBL_API_Init(void)
                 benchCopyOk = ((bufB[0] & 0x00FFFFFFU) == 0x00123456U &&
                                (bufB[bw * bh - 1U] & 0x00FFFFFFU) == 0x00123456U);
             }
+
+            /* 2) 4x 720p CPU vs GPU BCS comparison (reduces 1ms tick quantization) */
+            const DWORD qCnt = bsz >> 3;
+            QWORD qVal = 0x0012345600123456ULL;
+            QWORD ct0 = GetTickCount();
+            for (int it = 0; it < 4; it++)
+            {
+                QWORD* dstQ = (QWORD*)bufA;
+                for (DWORD qi = 0; qi < qCnt; qi++) dstQ[qi] = qVal;
+            }
+            cpuFillMs = (DWORD)(GetTickCount() - ct0);
+
+            QWORD gt0 = GetTickCount();
+            for (int it = 0; it < 4; it++)
+                I915_KBL_BCS_HwFill32(vaA, bp, 0, 0, (WORD)bw, (WORD)bh, 0x00123456U);
+            gpuFill4Ms = (DWORD)(GetTickCount() - gt0);
+
+            QWORD ct1 = GetTickCount();
+            for (int it = 0; it < 4; it++)
+                MemCpy(bufB, bufA, bsz);
+            cpuCopyMs = (DWORD)(GetTickCount() - ct1);
+
+            QWORD gt1 = GetTickCount();
+            for (int it = 0; it < 4; it++)
+                I915_KBL_BCS_HwCopy32(vaB, bp, 0, 0, vaA, bp, 0, 0, (WORD)bw, (WORD)bh);
+            gpuCopy4Ms = (DWORD)(GetTickCount() - gt1);
         }
         if (rawA) FreeMemory(rawA);
         if (rawB) FreeMemory(rawB);
     }
 
+    int fillGainPct = (cpuFillMs > 0) ? (((int)cpuFillMs - (int)gpuFill4Ms) * 100) / (int)cpuFillMs : 0;
+    int copyGainPct = (cpuCopyMs > 0) ? (((int)cpuCopyMs - (int)gpuCopy4Ms) * 100) / (int)cpuCopyMs : 0;
+
     DebugLog_Write("I915", "S4 API ready caps=0x%X 720pFill=%d(%ums) 720pCopy=%d(%ums) 3DPRIM=%d EU_PS=%d(0x%X)",
                    caps, (int)benchFillOk, benchFillMs, (int)benchCopyOk, benchCopyMs,
                    (int)st->rcs3dPrimOk, (int)st->rcsEuShaderOk, st->rcsRtPixel);
+    DebugLog_Write("I915", "S4 BENCH 4x720p Fill cpu=%ums gpu=%ums (%d%%) | Copy cpu=%ums gpu=%ums (%d%%)",
+                   cpuFillMs, gpuFill4Ms, fillGainPct, cpuCopyMs, gpuCopy4Ms, copyGainPct);
     return TRUE;
 }
 
