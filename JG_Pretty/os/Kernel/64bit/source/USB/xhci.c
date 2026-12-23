@@ -1213,7 +1213,10 @@ static uint8_t xhci_getEndpointState(xhci_t* x, uint8_t slotNr, uint8_t DCI)
 static void xhci_recoverHaltedEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI)
 {
     uint8_t stateBefore = xhci_getEndpointState(x, slotNr, DCI);
-    DebugLog_Write("XHCI", "RECOVER_HALTED slot=%u dci=%u epState=%u", slotNr, DCI, stateBefore);
+    static DWORD s_recoverLogCnt = 0;
+    s_recoverLogCnt++;
+    if (s_recoverLogCnt <= 8 || (s_recoverLogCnt % 500U) == 0)
+        DebugLog_Write("XHCI", "RECOVER_HALTED slot=%u dci=%u epState=%u cnt=%u", slotNr, DCI, stateBefore, s_recoverLogCnt);
 
     // 1) Reset Endpoint: Halted -> Stopped (TSP=0: 데이터 토글/시퀀스도 리셋)
     xhci_cmd_ResetEndpointTRB_t cmdReset = {0};
@@ -2112,10 +2115,13 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
         if (transfer->type != USB_ISOCHRONOUS || (nowE - s_lastIsoErrTick) >= 500ULL)
         {
             if (transfer->type == USB_ISOCHRONOUS) s_lastIsoErrTick = nowE;
-            DebugLog_Write("XHCI", "XFER_ERR slot=%u dci=%u type=%u err=%u epState=%u",
-                           slotNr, DCI, (unsigned)transfer->type,
-                           x->slots[slotNr-1]->endpoints[DCI-1].transferError,
-                           xhci_getEndpointState(x, slotNr, DCI));
+            static DWORD s_xferErrLogCnt = 0;
+            s_xferErrLogCnt++;
+            if (s_xferErrLogCnt <= 8 || (s_xferErrLogCnt % 500U) == 0)
+                DebugLog_Write("XHCI", "XFER_ERR slot=%u dci=%u type=%u err=%u epState=%u cnt=%u",
+                               slotNr, DCI, (unsigned)transfer->type,
+                               x->slots[slotNr-1]->endpoints[DCI-1].transferError,
+                               xhci_getEndpointState(x, slotNr, DCI), s_xferErrLogCnt);
         }
         xhciLastCommandError = 512 + x->slots[slotNr-1]->endpoints[DCI-1].transferError;
         transfer->success = false;
