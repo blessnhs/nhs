@@ -9,12 +9,16 @@ public partial class BadukAiPage : ContentPage
     private readonly BadukEngine _engine = new();
     private readonly List<BadukReplayMove> _moves = new();
     private BadukAiDifficulty _difficulty = BadukAiDifficulty.Normal;
+    private int _aiLevel = 0;
     private bool _isPlaying = false;
     private bool _aiThinking = false;
 
     public BadukAiPage()
     {
         InitializeComponent();
+
+        _aiLevel = Math.Clamp(User.myInfo.level, 0, Helper.MaxLevel);
+        _difficulty = Helper.GetAiDifficultyForLevel(_aiLevel);
 
         BoardContainer.SizeChanged += (_, _) =>
         {
@@ -36,12 +40,22 @@ public partial class BadukAiPage : ContentPage
             NewBtn.Text = "New";
             UndoBtn.Text = "Undo";
             NumBtn.Text = "Moves";
-            DiffBtn.Text = "Normal";
             PassBtn.Text = "Pass";
             PutBtn.Text = "Place";
         }
+        UpdateDiffButtonText();
 
         StartNewGame();
+    }
+
+    private void UpdateDiffButtonText()
+    {
+        DiffBtn.Text = _difficulty switch
+        {
+            BadukAiDifficulty.Easy => User.Locale != "ko" ? "Easy" : "초급",
+            BadukAiDifficulty.Hard => User.Locale != "ko" ? "Hard" : "고급",
+            _ => User.Locale != "ko" ? "Normal" : "중급"
+        };
     }
 
     private void StartNewGame()
@@ -54,8 +68,8 @@ public partial class BadukAiPage : ContentPage
         _aiThinking = false;
 
         string myName = string.IsNullOrWhiteSpace(User.myInfo.NickName) ? "Player" : User.myInfo.NickName;
-        BlackNameLabel.Text = $"{myName} (흑)";
-        WhiteNameLabel.Text = "AlphaGo AI (백)";
+        BlackNameLabel.Text = $"{myName} ({Helper.LevelConverter(User.myInfo.level)})";
+        WhiteNameLabel.Text = $"AlphaGo AI ({Helper.GetAiDisplayGrade(_aiLevel)})";
         RefreshInfo(-1, -1);
     }
 
@@ -83,7 +97,7 @@ public partial class BadukAiPage : ContentPage
             return;
         }
 
-        var (isPass, ax, ay) = await Task.Run(() => _engine.ChooseAiMove(eTeam.White, _difficulty));
+        var (isPass, ax, ay) = await Task.Run(() => _engine.ChooseAiMove(eTeam.White, _difficulty, _aiLevel));
         if (isPass)
         {
             _engine.Pass(out bool bothPassed);
@@ -225,12 +239,15 @@ public partial class BadukAiPage : ContentPage
             _ => BadukAiDifficulty.Easy
         };
 
-        DiffBtn.Text = _difficulty switch
+        _aiLevel = _difficulty switch
         {
-            BadukAiDifficulty.Easy => User.Locale != "ko" ? "Easy" : "초급",
-            BadukAiDifficulty.Hard => User.Locale != "ko" ? "Hard" : "고급",
-            _ => User.Locale != "ko" ? "Normal" : "중급"
+            BadukAiDifficulty.Easy => 4,    // 15급
+            BadukAiDifficulty.Hard => 21,   // 3단
+            _ => 13                         // 6급
         };
+
+        WhiteNameLabel.Text = $"AlphaGo AI ({Helper.GetAiDisplayGrade(_aiLevel)})";
+        UpdateDiffButtonText();
     }
 
     private void OnPassClicked(object? sender, EventArgs e)

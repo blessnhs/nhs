@@ -406,15 +406,17 @@ public sealed class BadukEngine
         return new BadukSituation(map, blackTerr, whiteTerr, blackCaptures, whiteCaptures, blackTotal, whiteTotal, diff, lead);
     }
 
-    public (bool IsPass, int X, int Y) ChooseAiMove(eTeam aiTeam, BadukAiDifficulty difficulty = BadukAiDifficulty.Normal)
+    public (bool IsPass, int X, int Y) ChooseAiMove(eTeam aiTeam, BadukAiDifficulty difficulty = BadukAiDifficulty.Normal, int userLevel = -1)
     {
         eTeam opponent = aiTeam == eTeam.Black ? eTeam.White : eTeam.Black;
-        int noise = difficulty switch
-        {
-            BadukAiDifficulty.Easy => 12,
-            BadukAiDifficulty.Hard => 2,
-            _ => 5
-        };
+        int noise = userLevel >= 0
+            ? Math.Max(1, 20 - (int)Math.Round(Math.Clamp(userLevel, 0, 27) * 19.0 / 27.0))
+            : difficulty switch
+            {
+                BadukAiDifficulty.Easy => 12,
+                BadukAiDifficulty.Hard => 2,
+                _ => 5
+            };
 
         var candidates = new List<(int X, int Y, int Score)>();
         for (int y = 0; y < Size; y++)
@@ -430,12 +432,21 @@ public sealed class BadukEngine
             }
         }
 
-        int searchWidth = difficulty switch
-        {
-            BadukAiDifficulty.Hard => 12,
-            BadukAiDifficulty.Normal => 5,
-            _ => 1
-        };
+        int searchWidth = userLevel >= 0
+            ? Math.Clamp(userLevel, 0, 27) switch
+            {
+                <= 4 => 1,
+                <= 8 => 3,
+                <= 13 => 6,
+                <= 18 => 9,
+                _ => 14
+            }
+            : difficulty switch
+            {
+                BadukAiDifficulty.Hard => 12,
+                BadukAiDifficulty.Normal => 5,
+                _ => 1
+            };
 
         double bestScore = double.NegativeInfinity;
         int bestX = -1;

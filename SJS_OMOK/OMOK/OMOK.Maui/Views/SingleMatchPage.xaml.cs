@@ -52,15 +52,17 @@ public partial class SingleMatchPage : ContentPage
 
     private void UpdateBattleInfo()
     {
-        string myName = string.IsNullOrWhiteSpace(User.myInfo.NickName) ? "Player" : User.myInfo.NickName;
+        string rawName = string.IsNullOrWhiteSpace(User.myInfo.NickName) ? "Player" : User.myInfo.NickName;
+        string myName = $"{rawName} ({Helper.LevelConverter(User.myInfo.level)})";
+        string aiName = $"AlphaMok AI ({Helper.GetAiDisplayGrade(User.myInfo.level)})";
         if (User.Color == eTeam.Black)
         {
             BlackNameLabel.Text = myName;
-            WhiteNameLabel.Text = "AlphaMok AI";
+            WhiteNameLabel.Text = aiName;
         }
         else
         {
-            BlackNameLabel.Text = "AlphaMok AI";
+            BlackNameLabel.Text = aiName;
             WhiteNameLabel.Text = myName;
         }
     }
