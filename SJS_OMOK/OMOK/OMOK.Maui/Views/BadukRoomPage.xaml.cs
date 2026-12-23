@@ -23,6 +23,7 @@ public partial class BadukRoomPage : ContentPage
     private IDispatcherTimer? _turnTimer;
     private bool _isClosing = false;
     private bool _gameEnded = false;
+    private bool _scored;
     private readonly List<BadukReplayMove> _moves = new();
     private int _blackCaptures = 0;
     private int _whiteCaptures = 0;
@@ -73,7 +74,7 @@ public partial class BadukRoomPage : ContentPage
         if (_pendingResult is { } result)
         {
             _pendingResult = null;
-            await PopupNavigation.Instance.PushAsync(new GameResultPopup(result, CloseRoom));
+            await PopupNavigation.Instance.PushAsync(new GameResultPopup(result, _scored ? null : CloseRoom, showFinalBoard: _scored));
         }
     }
 
@@ -196,10 +197,19 @@ public partial class BadukRoomPage : ContentPage
 
     private void OnBadukFinish(BADUK_FINISH_NTY nty)
     {
-        if (nty.VarRoomNumber != _roomId || !_isVisible)
+        if (nty.VarRoomNumber != _roomId)
             return;
-        DependencyService.Get<IMethodExt>()?.ShowToast($"계가 완료 — 흑: {nty.VarBlackScore:0.#}집 vs 백: {nty.VarWhiteScore:0.#}집");
+
+        _scored = true;
+        BoardView.ClearTerritoryOverlay();
+        BoardView.SetDeadStones(nty.VarDeadPos);
+        SituationLeadLabel.Text = User.Locale == "ko" ? "계가 완료" : "Final score";
+        SituationDetailLabel.Text = User.Locale == "ko"
+            ? $"흑 {nty.VarBlackScore:0.#}집 · 백 {nty.VarWhiteScore:0.#}집"
+            : $"Black {nty.VarBlackScore:0.#} · White {nty.VarWhiteScore:0.#}";
+        SituationBanner.IsVisible = true;
     }
+
 
     private async void OnGameResult(GAME_RESULT_NTY nty)
     {
@@ -224,7 +234,7 @@ public partial class BadukRoomPage : ContentPage
 
         User.NotifySessionUpdated();
         if (_isVisible)
-            await PopupNavigation.Instance.PushAsync(new GameResultPopup(nty, CloseRoom));
+            await PopupNavigation.Instance.PushAsync(new GameResultPopup(nty, _scored ? null : CloseRoom, showFinalBoard: _scored));
         else
             _pendingResult = nty;
     }

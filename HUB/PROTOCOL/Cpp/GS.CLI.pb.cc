@@ -1642,12 +1642,14 @@ const ::PROTOBUF_NAMESPACE_ID::uint32 TableStruct_GS_2eCLI_2eproto::offsets[] PR
   PROTOBUF_FIELD_OFFSET(::BADUK_FINISH_NTY, var_white_score_),
   PROTOBUF_FIELD_OFFSET(::BADUK_FINISH_NTY, var_winner_index_),
   PROTOBUF_FIELD_OFFSET(::BADUK_FINISH_NTY, var_winner_name_),
+  PROTOBUF_FIELD_OFFSET(::BADUK_FINISH_NTY, var_dead_pos_),
   5,
   1,
   2,
   4,
   3,
   0,
+  ~0u,
   PROTOBUF_FIELD_OFFSET(::MY_GRADE_RES, _has_bits_),
   PROTOBUF_FIELD_OFFSET(::MY_GRADE_RES, _internal_metadata_),
   ~0u,  // no _extensions_
@@ -1720,8 +1722,8 @@ static const ::PROTOBUF_NAMESPACE_ID::internal::MigrationSchema schemas[] PROTOB
   { 648, 656, sizeof(::CHECK_NICKNAME_RES)},
   { 659, 672, sizeof(::OMOK_MOVE_RES)},
   { 680, 696, sizeof(::BADUK_MOVE_RES)},
-  { 707, 718, sizeof(::BADUK_FINISH_NTY)},
-  { 724, 738, sizeof(::MY_GRADE_RES)},
+  { 707, 719, sizeof(::BADUK_FINISH_NTY)},
+  { 726, 740, sizeof(::MY_GRADE_RES)},
 };
 
 static ::PROTOBUF_NAMESPACE_ID::Message const * const file_default_instances[] = {
@@ -1976,17 +1978,18 @@ const char descriptor_table_protodef_GS_2eCLI_2eproto[] PROTOBUF_SECTION_VARIABL
   "or\030\006 \001(\005\022\020\n\010var_pass\030\007 \001(\010\022\030\n\020var_captur"
   "ed_pos\030\010 \003(\005\022\032\n\022var_black_captures\030\t \001(\005"
   "\022\032\n\022var_white_captures\030\n \001(\005\022\025\n\rvar_play"
-  "er_id\030\013 \001(\003\"\300\001\n\020BADUK_FINISH_NTY\022.\n\002id\030\001"
+  "er_id\030\013 \001(\003\"\326\001\n\020BADUK_FINISH_NTY\022.\n\002id\030\001"
   " \001(\0162\t.PROTOCOL:\027ID_PKT_BADUK_FINISH_NTY"
   "\022\027\n\017var_room_number\030\002 \001(\005\022\027\n\017var_black_s"
   "core\030\003 \001(\002\022\027\n\017var_white_score\030\004 \001(\002\022\030\n\020v"
   "ar_winner_index\030\005 \001(\003\022\027\n\017var_winner_name"
-  "\030\006 \001(\t\"\337\001\n\014MY_GRADE_RES\022*\n\002id\030\001 \001(\0162\t.PR"
-  "OTOCOL:\023ID_PKT_MY_GRADE_RES\022\034\n\010var_code\030"
-  "\002 \001(\0162\n.ErrorCode\022\021\n\tvar_level\030\003 \001(\005\022\017\n\007"
-  "var_win\030\004 \001(\005\022\020\n\010var_lose\030\005 \001(\005\022\020\n\010var_d"
-  "raw\030\006 \001(\005\022\021\n\tvar_score\030\007 \001(\005\022\020\n\010var_rank"
-  "\030\010 \001(\005\022\030\n\020var_next_win_req\030\t \001(\005B\002H\001"
+  "\030\006 \001(\t\022\024\n\014var_dead_pos\030\007 \003(\005\"\337\001\n\014MY_GRAD"
+  "E_RES\022*\n\002id\030\001 \001(\0162\t.PROTOCOL:\023ID_PKT_MY_"
+  "GRADE_RES\022\034\n\010var_code\030\002 \001(\0162\n.ErrorCode\022"
+  "\021\n\tvar_level\030\003 \001(\005\022\017\n\007var_win\030\004 \001(\005\022\020\n\010v"
+  "ar_lose\030\005 \001(\005\022\020\n\010var_draw\030\006 \001(\005\022\021\n\tvar_s"
+  "core\030\007 \001(\005\022\020\n\010var_rank\030\010 \001(\005\022\030\n\020var_next"
+  "_win_req\030\t \001(\005B\002H\001"
   ;
 static const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable*const descriptor_table_GS_2eCLI_2eproto_deps[2] = {
   &::descriptor_table_Enum_2eproto,
@@ -2046,7 +2049,7 @@ static ::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase*const descriptor_table_GS_
 static ::PROTOBUF_NAMESPACE_ID::internal::once_flag descriptor_table_GS_2eCLI_2eproto_once;
 static bool descriptor_table_GS_2eCLI_2eproto_initialized = false;
 const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable descriptor_table_GS_2eCLI_2eproto = {
-  &descriptor_table_GS_2eCLI_2eproto_initialized, descriptor_table_protodef_GS_2eCLI_2eproto, "GS.CLI.proto", 8396,
+  &descriptor_table_GS_2eCLI_2eproto_initialized, descriptor_table_protodef_GS_2eCLI_2eproto, "GS.CLI.proto", 8418,
   &descriptor_table_GS_2eCLI_2eproto_once, descriptor_table_GS_2eCLI_2eproto_sccs, descriptor_table_GS_2eCLI_2eproto_deps, 49, 2,
   schemas, file_default_instances, TableStruct_GS_2eCLI_2eproto::offsets,
   file_level_metadata_GS_2eCLI_2eproto, 49, file_level_enum_descriptors_GS_2eCLI_2eproto, file_level_service_descriptors_GS_2eCLI_2eproto,
@@ -18599,7 +18602,8 @@ BADUK_FINISH_NTY::BADUK_FINISH_NTY()
 BADUK_FINISH_NTY::BADUK_FINISH_NTY(const BADUK_FINISH_NTY& from)
   : ::PROTOBUF_NAMESPACE_ID::Message(),
       _internal_metadata_(nullptr),
-      _has_bits_(from._has_bits_) {
+      _has_bits_(from._has_bits_),
+      var_dead_pos_(from.var_dead_pos_) {
   _internal_metadata_.MergeFrom(from._internal_metadata_);
   var_winner_name_.UnsafeSetDefault(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited());
   if (from._internal_has_var_winner_name()) {
@@ -18644,6 +18648,7 @@ void BADUK_FINISH_NTY::Clear() {
   // Prevent compiler warnings about cached_has_bits being unused
   (void) cached_has_bits;
 
+  var_dead_pos_.Clear();
   cached_has_bits = _has_bits_[0];
   if (cached_has_bits & 0x00000001u) {
     var_winner_name_.ClearNonDefaultToEmptyNoArena();
@@ -18721,6 +18726,21 @@ const char* BADUK_FINISH_NTY::_InternalParse(const char* ptr, ::PROTOBUF_NAMESPA
           CHK_(ptr);
         } else goto handle_unusual;
         continue;
+      // repeated int32 var_dead_pos = 7;
+      case 7:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 56)) {
+          ptr -= 1;
+          do {
+            ptr += 1;
+            _internal_add_var_dead_pos(::PROTOBUF_NAMESPACE_ID::internal::ReadVarint(&ptr));
+            CHK_(ptr);
+            if (!ctx->DataAvailable(ptr)) break;
+          } while (::PROTOBUF_NAMESPACE_ID::internal::ExpectTag<56>(ptr));
+        } else if (static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 58) {
+          ptr = ::PROTOBUF_NAMESPACE_ID::internal::PackedInt32Parser(_internal_mutable_var_dead_pos(), ptr, ctx);
+          CHK_(ptr);
+        } else goto handle_unusual;
+        continue;
       default: {
       handle_unusual:
         if ((tag & 7) == 4 || tag == 0) {
@@ -18790,6 +18810,12 @@ failure:
         6, this->_internal_var_winner_name(), target);
   }
 
+  // repeated int32 var_dead_pos = 7;
+  for (int i = 0, n = this->_internal_var_dead_pos_size(); i < n; i++) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteInt32ToArray(7, this->_internal_var_dead_pos(i), target);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::InternalSerializeUnknownFieldsToArray(
         _internal_metadata_.unknown_fields(), target, stream);
@@ -18805,6 +18831,15 @@ size_t BADUK_FINISH_NTY::ByteSizeLong() const {
   ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
   // Prevent compiler warnings about cached_has_bits being unused
   (void) cached_has_bits;
+
+  // repeated int32 var_dead_pos = 7;
+  {
+    size_t data_size = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
+      Int32Size(this->var_dead_pos_);
+    total_size += 1 *
+                  ::PROTOBUF_NAMESPACE_ID::internal::FromIntSize(this->_internal_var_dead_pos_size());
+    total_size += data_size;
+  }
 
   cached_has_bits = _has_bits_[0];
   if (cached_has_bits & 0x0000003fu) {
@@ -18877,6 +18912,7 @@ void BADUK_FINISH_NTY::MergeFrom(const BADUK_FINISH_NTY& from) {
   ::PROTOBUF_NAMESPACE_ID::uint32 cached_has_bits = 0;
   (void) cached_has_bits;
 
+  var_dead_pos_.MergeFrom(from.var_dead_pos_);
   cached_has_bits = from._has_bits_[0];
   if (cached_has_bits & 0x0000003fu) {
     if (cached_has_bits & 0x00000001u) {
@@ -18924,6 +18960,7 @@ void BADUK_FINISH_NTY::InternalSwap(BADUK_FINISH_NTY* other) {
   using std::swap;
   _internal_metadata_.Swap(&other->_internal_metadata_);
   swap(_has_bits_[0], other->_has_bits_[0]);
+  var_dead_pos_.InternalSwap(&other->var_dead_pos_);
   var_winner_name_.Swap(&other->var_winner_name_, &::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(),
     GetArenaNoVirtual());
   swap(var_room_number_, other->var_room_number_);

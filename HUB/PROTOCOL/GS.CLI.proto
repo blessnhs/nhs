@@ -463,6 +463,7 @@ message BADUK_FINISH_NTY
     optional float      var_white_score     = 4;
     optional int64      var_winner_index    = 5;
     optional string     var_winner_name     = 6;
+    repeated int32      var_dead_pos        = 7; // y * 19 + x
 }
 
 message MY_GRADE_RES

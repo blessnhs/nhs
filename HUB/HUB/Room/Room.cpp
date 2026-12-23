@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#include "BadukScoring.h"
 #include "./Room.h"
 #include "../Server/GSHub.h"
 
@@ -736,9 +737,32 @@ bool Room::CopyBadukForSpectator(std::string& board, bool& ended, int& blackCapt
 	return true;
 }
 
-void Room::ComputeBadukScore(float& outBlackScore, float& outWhiteScore)
+void Room::ComputeBadukScore(float& outBlackScore, float& outWhiteScore, std::vector<int>& deadPositions)
 {
 	EnterCriticalSection(&m_PublicLock);
+	eTeam scoredBoard[BADUK_SIZE][BADUK_SIZE];
+	std::array<int, BADUK_SIZE * BADUK_SIZE> position{};
+	for (int y = 0; y < BADUK_SIZE; ++y)
+		for (int x = 0; x < BADUK_SIZE; ++x)
+		{
+			const auto stone = m_BadukBoard[y][x];
+			scoredBoard[y][x] = stone;
+			position[y * BADUK_SIZE + x] = stone == eTeam::BLACK ? 1 : stone == eTeam::WHITE ? 2 : 0;
+		}
+
+	deadPositions = BadukScoring::FindDeadStones<BADUK_SIZE>(position);
+	int blackPrisoners = m_BadukBlackCaptures;
+	int whitePrisoners = m_BadukWhiteCaptures;
+	for (int point : deadPositions)
+	{
+		auto& stone = scoredBoard[point / BADUK_SIZE][point % BADUK_SIZE];
+		if (stone == eTeam::BLACK)
+			++whitePrisoners;
+		else
+			++blackPrisoners;
+		stone = eTeam::None;
+	}
+
 	int blackTerritory = 0;
 	int whiteTerritory = 0;
 	bool visited[BADUK_SIZE][BADUK_SIZE] = {};
@@ -749,7 +773,7 @@ void Room::ComputeBadukScore(float& outBlackScore, float& outWhiteScore)
 	{
 		for (int x = 0; x < BADUK_SIZE; ++x)
 		{
-			if (m_BadukBoard[y][x] != eTeam::None || visited[y][x])
+			if (scoredBoard[y][x] != eTeam::None || visited[y][x])
 				continue;
 
 			int regionCount = 0;
@@ -771,9 +795,9 @@ void Room::ComputeBadukScore(float& outBlackScore, float& outWhiteScore)
 					int ny = cur.second + dy[d];
 					if (nx < 0 || ny < 0 || nx >= BADUK_SIZE || ny >= BADUK_SIZE)
 						continue;
-					if (m_BadukBoard[ny][nx] == eTeam::BLACK)
+					if (scoredBoard[ny][nx] == eTeam::BLACK)
 						touchesBlack = true;
-					else if (m_BadukBoard[ny][nx] == eTeam::WHITE)
+					else if (scoredBoard[ny][nx] == eTeam::WHITE)
 						touchesWhite = true;
 					else if (!visited[ny][nx])
 					{
@@ -790,8 +814,8 @@ void Room::ComputeBadukScore(float& outBlackScore, float& outWhiteScore)
 		}
 	}
 
-	outBlackScore = static_cast<float>(blackTerritory + m_BadukBlackCaptures);
-	outWhiteScore = static_cast<float>(whiteTerritory + m_BadukWhiteCaptures) + 6.5f;
+	outBlackScore = static_cast<float>(blackTerritory + blackPrisoners);
+	outWhiteScore = static_cast<float>(whiteTerritory + whitePrisoners) + 6.5f;
 	LeaveCriticalSection(&m_PublicLock);
 }
 #pragma endregion OMOK_FEATURE

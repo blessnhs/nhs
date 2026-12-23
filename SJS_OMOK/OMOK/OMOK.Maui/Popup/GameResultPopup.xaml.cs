@@ -6,7 +6,7 @@ public partial class GameResultPopup : PopupPage
 {
     private readonly Action? _onConfirmed;
 
-    public GameResultPopup(GAME_RESULT_NTY nty, Action? onConfirmed = null)
+    public GameResultPopup(GAME_RESULT_NTY nty, Action? onConfirmed = null, bool showFinalBoard = false)
     {
         InitializeComponent();
         _onConfirmed = onConfirmed;
@@ -46,7 +46,9 @@ public partial class GameResultPopup : PopupPage
         LevelInfoLabel.Text = User.Locale == "ko"
             ? $"현재 등급: {Helper.LevelConverter(myLv)} ({myPt}점)"
             : $"Rank: {Helper.LevelConverter(myLv)} ({myPt} pts)";
-        OkBtn.Text = User.Locale == "ko" ? "로비로 돌아가기" : "Back to Lobby";
+        OkBtn.Text = showFinalBoard
+            ? (User.Locale == "ko" ? "최종 바둑판 보기" : "View final board")
+            : (User.Locale == "ko" ? "로비로 돌아가기" : "Back to Lobby");
     }
 
     private async void OnOkClicked(object? sender, EventArgs e)

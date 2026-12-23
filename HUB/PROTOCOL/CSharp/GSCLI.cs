@@ -199,16 +199,17 @@ public static partial class GSCLIReflection {
           "EQoJdmFyX2NvbG9yGAYgASgFEhAKCHZhcl9wYXNzGAcgASgIEhgKEHZhcl9j",
           "YXB0dXJlZF9wb3MYCCADKAUSGgoSdmFyX2JsYWNrX2NhcHR1cmVzGAkgASgF",
           "EhoKEnZhcl93aGl0ZV9jYXB0dXJlcxgKIAEoBRIVCg12YXJfcGxheWVyX2lk",
-          "GAsgASgDIsABChBCQURVS19GSU5JU0hfTlRZEi4KAmlkGAEgASgOMgkuUFJP",
+          "GAsgASgDItYBChBCQURVS19GSU5JU0hfTlRZEi4KAmlkGAEgASgOMgkuUFJP",
           "VE9DT0w6F0lEX1BLVF9CQURVS19GSU5JU0hfTlRZEhcKD3Zhcl9yb29tX251",
           "bWJlchgCIAEoBRIXCg92YXJfYmxhY2tfc2NvcmUYAyABKAISFwoPdmFyX3do",
           "aXRlX3Njb3JlGAQgASgCEhgKEHZhcl93aW5uZXJfaW5kZXgYBSABKAMSFwoP",
-          "dmFyX3dpbm5lcl9uYW1lGAYgASgJIt8BCgxNWV9HUkFERV9SRVMSKgoCaWQY",
-          "ASABKA4yCS5QUk9UT0NPTDoTSURfUEtUX01ZX0dSQURFX1JFUxIcCgh2YXJf",
-          "Y29kZRgCIAEoDjIKLkVycm9yQ29kZRIRCgl2YXJfbGV2ZWwYAyABKAUSDwoH",
-          "dmFyX3dpbhgEIAEoBRIQCgh2YXJfbG9zZRgFIAEoBRIQCgh2YXJfZHJhdxgG",
-          "IAEoBRIRCgl2YXJfc2NvcmUYByABKAUSEAoIdmFyX3JhbmsYCCABKAUSGAoQ",
-          "dmFyX25leHRfd2luX3JlcRgJIAEoBUICSAE="));
+          "dmFyX3dpbm5lcl9uYW1lGAYgASgJEhQKDHZhcl9kZWFkX3BvcxgHIAMoBSLf",
+          "AQoMTVlfR1JBREVfUkVTEioKAmlkGAEgASgOMgkuUFJPVE9DT0w6E0lEX1BL",
+          "VF9NWV9HUkFERV9SRVMSHAoIdmFyX2NvZGUYAiABKA4yCi5FcnJvckNvZGUS",
+          "EQoJdmFyX2xldmVsGAMgASgFEg8KB3Zhcl93aW4YBCABKAUSEAoIdmFyX2xv",
+          "c2UYBSABKAUSEAoIdmFyX2RyYXcYBiABKAUSEQoJdmFyX3Njb3JlGAcgASgF",
+          "EhAKCHZhcl9yYW5rGAggASgFEhgKEHZhcl9uZXh0X3dpbl9yZXEYCSABKAVC",
+          "AkgB"));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { global::EnumReflection.Descriptor, global::StructureReflection.Descriptor, },
         new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -259,7 +260,7 @@ public static partial class GSCLIReflection {
           new pbr::GeneratedClrTypeInfo(typeof(global::CHECK_NICKNAME_RES), global::CHECK_NICKNAME_RES.Parser, new[]{ "Id", "VarCode", "VarName" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::OMOK_MOVE_RES), global::OMOK_MOVE_RES.Parser, new[]{ "Id", "VarCode", "VarRoomNumber", "VarX", "VarY", "VarColor", "VarMessageInt", "VarPlayerId" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::BADUK_MOVE_RES), global::BADUK_MOVE_RES.Parser, new[]{ "Id", "VarCode", "VarRoomNumber", "VarX", "VarY", "VarColor", "VarPass", "VarCapturedPos", "VarBlackCaptures", "VarWhiteCaptures", "VarPlayerId" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::BADUK_FINISH_NTY), global::BADUK_FINISH_NTY.Parser, new[]{ "Id", "VarRoomNumber", "VarBlackScore", "VarWhiteScore", "VarWinnerIndex", "VarWinnerName" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::BADUK_FINISH_NTY), global::BADUK_FINISH_NTY.Parser, new[]{ "Id", "VarRoomNumber", "VarBlackScore", "VarWhiteScore", "VarWinnerIndex", "VarWinnerName", "VarDeadPos" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::MY_GRADE_RES), global::MY_GRADE_RES.Parser, new[]{ "Id", "VarCode", "VarLevel", "VarWin", "VarLose", "VarDraw", "VarScore", "VarRank", "VarNextWinReq" }, null, null, null, null)
         }));
   }
@@ -14515,6 +14516,7 @@ public sealed partial class BADUK_FINISH_NTY : pb::IMessage<BADUK_FINISH_NTY> {
     varWhiteScore_ = other.varWhiteScore_;
     varWinnerIndex_ = other.varWinnerIndex_;
     varWinnerName_ = other.varWinnerName_;
+    varDeadPos_ = other.varDeadPos_.Clone();
     _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
   }
 
@@ -14666,6 +14668,19 @@ public sealed partial class BADUK_FINISH_NTY : pb::IMessage<BADUK_FINISH_NTY> {
     varWinnerName_ = null;
   }
 
+  /// <summary>Field number for the "var_dead_pos" field.</summary>
+  public const int VarDeadPosFieldNumber = 7;
+  private static readonly pb::FieldCodec<int> _repeated_varDeadPos_codec
+      = pb::FieldCodec.ForInt32(56);
+  private readonly pbc::RepeatedField<int> varDeadPos_ = new pbc::RepeatedField<int>();
+  /// <summary>
+  /// y * 19 + x
+  /// </summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public pbc::RepeatedField<int> VarDeadPos {
+    get { return varDeadPos_; }
+  }
+
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public override bool Equals(object other) {
     return Equals(other as BADUK_FINISH_NTY);
@@ -14685,6 +14700,7 @@ public sealed partial class BADUK_FINISH_NTY : pb::IMessage<BADUK_FINISH_NTY> {
     if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(VarWhiteScore, other.VarWhiteScore)) return false;
     if (VarWinnerIndex != other.VarWinnerIndex) return false;
     if (VarWinnerName != other.VarWinnerName) return false;
+    if(!varDeadPos_.Equals(other.varDeadPos_)) return false;
     return Equals(_unknownFields, other._unknownFields);
   }
 
@@ -14697,6 +14713,7 @@ public sealed partial class BADUK_FINISH_NTY : pb::IMessage<BADUK_FINISH_NTY> {
     if (HasVarWhiteScore) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(VarWhiteScore);
     if (HasVarWinnerIndex) hash ^= VarWinnerIndex.GetHashCode();
     if (HasVarWinnerName) hash ^= VarWinnerName.GetHashCode();
+    hash ^= varDeadPos_.GetHashCode();
     if (_unknownFields != null) {
       hash ^= _unknownFields.GetHashCode();
     }
@@ -14734,6 +14751,7 @@ public sealed partial class BADUK_FINISH_NTY : pb::IMessage<BADUK_FINISH_NTY> {
       output.WriteRawTag(50);
       output.WriteString(VarWinnerName);
     }
+    varDeadPos_.WriteTo(output, _repeated_varDeadPos_codec);
     if (_unknownFields != null) {
       _unknownFields.WriteTo(output);
     }
@@ -14760,6 +14778,7 @@ public sealed partial class BADUK_FINISH_NTY : pb::IMessage<BADUK_FINISH_NTY> {
     if (HasVarWinnerName) {
       size += 1 + pb::CodedOutputStream.ComputeStringSize(VarWinnerName);
     }
+    size += varDeadPos_.CalculateSize(_repeated_varDeadPos_codec);
     if (_unknownFields != null) {
       size += _unknownFields.CalculateSize();
     }
@@ -14789,6 +14808,7 @@ public sealed partial class BADUK_FINISH_NTY : pb::IMessage<BADUK_FINISH_NTY> {
     if (other.HasVarWinnerName) {
       VarWinnerName = other.VarWinnerName;
     }
+    varDeadPos_.Add(other.varDeadPos_);
     _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
   }
 
@@ -14822,6 +14842,11 @@ public sealed partial class BADUK_FINISH_NTY : pb::IMessage<BADUK_FINISH_NTY> {
         }
         case 50: {
           VarWinnerName = input.ReadString();
+          break;
+        }
+        case 58:
+        case 56: {
+          varDeadPos_.AddEntriesFrom(input, _repeated_varDeadPos_codec);
           break;
         }
       }

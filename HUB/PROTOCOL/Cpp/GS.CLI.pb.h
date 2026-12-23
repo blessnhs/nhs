@@ -10136,6 +10136,7 @@ class BADUK_FINISH_NTY :
   // accessors -------------------------------------------------------
 
   enum : int {
+    kVarDeadPosFieldNumber = 7,
     kVarWinnerNameFieldNumber = 6,
     kVarRoomNumberFieldNumber = 2,
     kVarBlackScoreFieldNumber = 3,
@@ -10143,6 +10144,28 @@ class BADUK_FINISH_NTY :
     kVarWhiteScoreFieldNumber = 4,
     kIdFieldNumber = 1,
   };
+  // repeated int32 var_dead_pos = 7;
+  int var_dead_pos_size() const;
+  private:
+  int _internal_var_dead_pos_size() const;
+  public:
+  void clear_var_dead_pos();
+  private:
+  ::PROTOBUF_NAMESPACE_ID::int32 _internal_var_dead_pos(int index) const;
+  const ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int32 >&
+      _internal_var_dead_pos() const;
+  void _internal_add_var_dead_pos(::PROTOBUF_NAMESPACE_ID::int32 value);
+  ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int32 >*
+      _internal_mutable_var_dead_pos();
+  public:
+  ::PROTOBUF_NAMESPACE_ID::int32 var_dead_pos(int index) const;
+  void set_var_dead_pos(int index, ::PROTOBUF_NAMESPACE_ID::int32 value);
+  void add_var_dead_pos(::PROTOBUF_NAMESPACE_ID::int32 value);
+  const ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int32 >&
+      var_dead_pos() const;
+  ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int32 >*
+      mutable_var_dead_pos();
+
   // optional string var_winner_name = 6;
   bool has_var_winner_name() const;
   private:
@@ -10235,6 +10258,7 @@ class BADUK_FINISH_NTY :
   ::PROTOBUF_NAMESPACE_ID::internal::InternalMetadataWithArena _internal_metadata_;
   ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
   mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int32 > var_dead_pos_;
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr var_winner_name_;
   ::PROTOBUF_NAMESPACE_ID::int32 var_room_number_;
   float var_black_score_;
@@ -19433,6 +19457,53 @@ inline void BADUK_FINISH_NTY::set_allocated_var_winner_name(std::string* var_win
   }
   var_winner_name_.SetAllocatedNoArena(&::PROTOBUF_NAMESPACE_ID::internal::GetEmptyStringAlreadyInited(), var_winner_name);
   // @@protoc_insertion_point(field_set_allocated:BADUK_FINISH_NTY.var_winner_name)
+}
+
+// repeated int32 var_dead_pos = 7;
+inline int BADUK_FINISH_NTY::_internal_var_dead_pos_size() const {
+  return var_dead_pos_.size();
+}
+inline int BADUK_FINISH_NTY::var_dead_pos_size() const {
+  return _internal_var_dead_pos_size();
+}
+inline void BADUK_FINISH_NTY::clear_var_dead_pos() {
+  var_dead_pos_.Clear();
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 BADUK_FINISH_NTY::_internal_var_dead_pos(int index) const {
+  return var_dead_pos_.Get(index);
+}
+inline ::PROTOBUF_NAMESPACE_ID::int32 BADUK_FINISH_NTY::var_dead_pos(int index) const {
+  // @@protoc_insertion_point(field_get:BADUK_FINISH_NTY.var_dead_pos)
+  return _internal_var_dead_pos(index);
+}
+inline void BADUK_FINISH_NTY::set_var_dead_pos(int index, ::PROTOBUF_NAMESPACE_ID::int32 value) {
+  var_dead_pos_.Set(index, value);
+  // @@protoc_insertion_point(field_set:BADUK_FINISH_NTY.var_dead_pos)
+}
+inline void BADUK_FINISH_NTY::_internal_add_var_dead_pos(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  var_dead_pos_.Add(value);
+}
+inline void BADUK_FINISH_NTY::add_var_dead_pos(::PROTOBUF_NAMESPACE_ID::int32 value) {
+  _internal_add_var_dead_pos(value);
+  // @@protoc_insertion_point(field_add:BADUK_FINISH_NTY.var_dead_pos)
+}
+inline const ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int32 >&
+BADUK_FINISH_NTY::_internal_var_dead_pos() const {
+  return var_dead_pos_;
+}
+inline const ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int32 >&
+BADUK_FINISH_NTY::var_dead_pos() const {
+  // @@protoc_insertion_point(field_list:BADUK_FINISH_NTY.var_dead_pos)
+  return _internal_var_dead_pos();
+}
+inline ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int32 >*
+BADUK_FINISH_NTY::_internal_mutable_var_dead_pos() {
+  return &var_dead_pos_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::RepeatedField< ::PROTOBUF_NAMESPACE_ID::int32 >*
+BADUK_FINISH_NTY::mutable_var_dead_pos() {
+  // @@protoc_insertion_point(field_mutable_list:BADUK_FINISH_NTY.var_dead_pos)
+  return _internal_mutable_var_dead_pos();
 }
 
 // -------------------------------------------------------------------

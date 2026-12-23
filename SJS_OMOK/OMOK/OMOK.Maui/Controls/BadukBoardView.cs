@@ -14,6 +14,14 @@ public class BadukBoardView : GraphicsView, IDrawable
     private int _koX = -1;
     private int _koY = -1;
     private eTeam[,]? _territoryOverlay;
+    private readonly HashSet<int> _deadStones = new();
+
+    public void SetDeadStones(IEnumerable<int> positions)
+    {
+        _deadStones.Clear();
+        _deadStones.UnionWith(positions);
+        Invalidate();
+    }
     private int[,]? _moveNumbers;
     private bool _showMoveNumbers = false;
 
@@ -118,6 +126,7 @@ public class BadukBoardView : GraphicsView, IDrawable
         _lastY = lastY;
         _koX = koX;
         _koY = koY;
+        _deadStones.Clear();
         _territoryOverlay = null;
         Invalidate();
     }
@@ -307,6 +316,16 @@ public class BadukBoardView : GraphicsView, IDrawable
                     canvas.StrokeColor = Color.FromArgb("#809A9183");
                     canvas.StrokeSize = 0.75f;
                     canvas.DrawCircle(cx, cy, stoneR);
+                }
+
+                if (_deadStones.Contains(r * BoardSize + c))
+                {
+                    float radius = stoneR * 0.52f;
+                    canvas.StrokeColor = Color.FromArgb("#FF365B");
+                    canvas.StrokeSize = Math.Max(2f, stoneR * 0.22f);
+                    canvas.DrawLine(cx - radius, cy - radius, cx + radius, cy + radius);
+                    canvas.DrawLine(cx - radius, cy + radius, cx + radius, cy - radius);
+                    continue;
                 }
 
                 if (_showMoveNumbers && _moveNumbers != null && _moveNumbers[r, c] > 0)

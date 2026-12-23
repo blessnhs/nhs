@@ -263,7 +263,8 @@ HUB_PACKET(BADUK_MOVE_REQ)
 	if (result == Room::BadukMoveResult::BothPassed)
 	{
 		float blackScore = 0.0f, whiteScore = 0.0f;
-		pPtr->ComputeBadukScore(blackScore, whiteScore);
+		std::vector<int> deadPositions;
+		pPtr->ComputeBadukScore(blackScore, whiteScore, deadPositions);
 
 		auto OppPlayer = pPtr->GetOtherPlayer(pPlayer->GetId());
 		PLAYER_PTR winner = pPlayer;
@@ -277,19 +278,22 @@ HUB_PACKET(BADUK_MOVE_REQ)
 				winner = OppPlayer;
 				loser = pPlayer;
 			}
-			pPtr->RecoardResult(winner, loser);
 		}
 
 		BADUK_FINISH_NTY finish;
 		finish.set_var_room_number(pPtr->GetId());
 		finish.set_var_black_score(blackScore);
 		finish.set_var_white_score(whiteScore);
+		for (int pos : deadPositions)
+			finish.add_var_dead_pos(pos);
 		if (winner != NULL)
 		{
 			finish.set_var_winner_index(winner->GetId());
 			finish.set_var_winner_name(winner->GetName());
 		}
 		pPtr->SendToAll(finish);
+		if (loser != NULL)
+			pPtr->RecoardResult(winner, loser);
 	}
 }
 

@@ -110,7 +110,12 @@ public partial class BadukAiPage : ContentPage
     private async void FinishGame()
     {
         _isPlaying = false;
-        var (blackScore, whiteScore) = _engine.ComputeScore();
+        var (blackScore, whiteScore, deadPositions) = _engine.ComputeScore();
+        BoardView.ClearTerritoryOverlay();
+        BoardView.SetDeadStones(deadPositions);
+        SituationLeadLabel.Text = User.Locale == "ko" ? "계가 완료" : "Final score";
+        SituationDetailLabel.Text = $"흑 {blackScore:0.#} · 백 {whiteScore:0.#}";
+        SituationBanner.IsVisible = true;
         bool playerWins = blackScore > whiteScore;
         SQLite.InsertResultLog(DateTime.Now, "AlphaGo AI (바둑)", playerWins ? (byte)1 : (byte)0, _moves);
 

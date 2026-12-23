@@ -237,8 +237,23 @@ public sealed class BadukEngine
         return (group, liberties);
     }
 
-    public (float BlackScore, float WhiteScore) ComputeScore()
+    public (float BlackScore, float WhiteScore, IReadOnlyList<int> DeadPositions) ComputeScore()
     {
+        var dead = BadukDeadStones.Find(Board);
+        var scoredBoard = (eTeam[,])Board.Clone();
+        int blackPrisoners = BlackCaptures;
+        int whitePrisoners = WhiteCaptures;
+        foreach (int point in dead)
+        {
+            int y = point / Size;
+            int x = point % Size;
+            if (scoredBoard[y, x] == eTeam.Black)
+                whitePrisoners++;
+            else
+                blackPrisoners++;
+            scoredBoard[y, x] = eTeam.None;
+        }
+
         int blackTerr = 0;
         int whiteTerr = 0;
         bool[,] visited = new bool[Size, Size];
@@ -247,7 +262,7 @@ public sealed class BadukEngine
         {
             for (int x = 0; x < Size; x++)
             {
-                if (Board[y, x] != eTeam.None || visited[y, x])
+                if (scoredBoard[y, x] != eTeam.None || visited[y, x])
                     continue;
 
                 int count = 0;
@@ -267,8 +282,8 @@ public sealed class BadukEngine
                         int ny = cur.Y + Dy[d];
                         if (nx < 0 || ny < 0 || nx >= Size || ny >= Size)
                             continue;
-                        if (Board[ny, nx] == eTeam.Black) touchesBlack = true;
-                        else if (Board[ny, nx] == eTeam.White) touchesWhite = true;
+                        if (scoredBoard[ny, nx] == eTeam.Black) touchesBlack = true;
+                        else if (scoredBoard[ny, nx] == eTeam.White) touchesWhite = true;
                         else if (!visited[ny, nx])
                         {
                             visited[ny, nx] = true;
@@ -282,7 +297,7 @@ public sealed class BadukEngine
             }
         }
 
-        return (blackTerr + BlackCaptures, whiteTerr + WhiteCaptures + Komi);
+        return (blackTerr + blackPrisoners, whiteTerr + whitePrisoners + Komi, dead);
     }
 
     public BadukSituation EstimateSituation()
