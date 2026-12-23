@@ -16,7 +16,7 @@ public partial class BadukRoomPage : ContentPage
     private readonly int _roomId;
     private eTeam _turn = eTeam.Black;
     private bool _isVisible;
-    private bool _timeoutSent;
+    private bool _endRequested;
     private GAME_RESULT_NTY? _pendingResult;
 
     internal int RoomId => _roomId;
@@ -55,6 +55,7 @@ public partial class BadukRoomPage : ContentPage
         if (User.Locale != "ko")
         {
             LeaveBtn.Text = "Lobby";
+            ResignBtn.Text = "Resign";
             PassBtn.Text = "Pass";
             AnalyzeBtn.Text = "Analyze";
             PutBtn.Text = "Place";
@@ -102,11 +103,9 @@ public partial class BadukRoomPage : ContentPage
         TimerLabel.Text = overtime ? $"{seconds}s ×{periods}" : $"{seconds / 60}:{seconds % 60:00}";
         TurnProgress.Progress = seconds / (double)(overtime ? BadukMatchClock.PeriodSeconds : BadukMatchClock.MainSeconds);
 
-        if (periods == 0 && _turn == User.Color && !_timeoutSent && User.CurrentRoomId == _roomId && User.IsLogin)
+        if (periods == 0 && _turn == User.Color && !_endRequested && User.CurrentRoomId == _roomId && User.IsLogin)
         {
-            _timeoutSent = true;
-            User.IsMyTurn = false;
-            NetProcess.SendLeaveRoom(_roomId);
+            RequestMatchEnd();
         }
     }
 
@@ -179,6 +178,9 @@ public partial class BadukRoomPage : ContentPage
         BlackCapLabel.Text = User.Locale != "ko" ? $"Captures: {res.VarBlackCaptures}" : $"사석: {res.VarBlackCaptures}";
         WhiteCapLabel.Text = User.Locale != "ko" ? $"Captures: {res.VarWhiteCaptures} (+6.5)" : $"사석: {res.VarWhiteCaptures} (덤 6.5)";
 
+        if (_endRequested)
+            return;
+
         if (stoneColor == User.Color)
         {
             User.IsMyTurn = false;
@@ -201,7 +203,11 @@ public partial class BadukRoomPage : ContentPage
 
     private async void OnGameResult(GAME_RESULT_NTY nty)
     {
+        if (_gameEnded || (nty.VarIndex1 != User.Id && nty.VarIndex2 != User.Id))
+            return;
+
         _gameEnded = true;
+        ResignBtn.IsEnabled = false;
         User.IsMyTurn = false;
 
         bool iWon = nty.VarIndex == User.Id;
@@ -225,7 +231,7 @@ public partial class BadukRoomPage : ContentPage
 
     private async void OnLeaveRoom(LEAVE_ROOM_RES res)
     {
-        if (res.VarRoomNumber == _roomId && res.VarIndex == User.Id && !_isClosing && !_gameEnded && !_timeoutSent)
+        if (res.VarRoomNumber == _roomId && res.VarIndex == User.Id && !_isClosing && !_gameEnded && !_endRequested)
             await CloseRoomAsync();
     }
 
@@ -245,7 +251,8 @@ public partial class BadukRoomPage : ContentPage
 
         if (User.state == PlayerState.Room)
         {
-            NetProcess.SendLeaveRoom(User.CurrentRoomId);
+            if (!_endRequested)
+                NetProcess.SendLeaveRoom(_roomId);
             User.state = PlayerState.Lobby;
             User.CurrentRoomId = 0;
         }
@@ -269,24 +276,38 @@ public partial class BadukRoomPage : ContentPage
             return;
         }
 
-        string lobby = User.Locale == "ko" ? "대기실로 이동" : "Return to lobby";
-        string resign = User.Locale == "ko" ? "기권" : "Resign";
-        string cancel = User.Locale == "ko" ? "취소" : "Cancel";
-        string title = User.Locale == "ko" ? "대국 시간은 계속 흐릅니다" : "The match clock keeps running";
-        string? choice = await DisplayActionSheetAsync(title, cancel, resign, lobby);
-        if (_isClosing || !_isVisible || _gameEnded)
+        if (_isClosing || !_isVisible)
             return;
 
-        if (choice == lobby)
-        {
-            _onHidden(this);
-            await Navigation.PopModalAsync();
-        }
-        else if (choice == resign)
-        {
-            string message = User.Locale == "ko" ? "이 대국을 기권할까요?" : "Resign this match?";
-            await PopupNavigation.Instance.PushAsync(new ConfirmPopup(() => _ = CloseRoomAsync(), message));
-        }
+        _onHidden(this);
+        await Navigation.PopModalAsync();
+    }
+
+    private async void OnResignClicked(object? sender, EventArgs e)
+    {
+        if (_isClosing || _gameEnded || _endRequested)
+            return;
+
+        bool korean = User.Locale == "ko";
+        bool confirmed = await DisplayAlertAsync(
+            korean ? "기권" : "Resign",
+            korean ? "기권하면 이 대국은 패배로 기록됩니다." : "Resigning records this game as a loss.",
+            korean ? "기권" : "Resign",
+            korean ? "취소" : "Cancel");
+
+        if (!confirmed || _isClosing || _gameEnded || _endRequested)
+            return;
+
+        RequestMatchEnd();
+    }
+
+    private void RequestMatchEnd()
+    {
+        _endRequested = true;
+        User.IsMyTurn = false;
+        ResignBtn.IsEnabled = false;
+        TurnStatusLabel.Text = User.Locale == "ko" ? "대국 결과 확인 중" : "Waiting for result";
+        NetProcess.SendLeaveRoom(_roomId);
     }
 
 
@@ -297,7 +318,7 @@ public partial class BadukRoomPage : ContentPage
 
     private void OnPassClicked(object? sender, EventArgs e)
     {
-        if (!User.IsMyTurn || _gameEnded || CurrentClock.Read(_turnElapsed.Elapsed.TotalSeconds).Periods == 0) return;
+        if (!User.IsMyTurn || _gameEnded || _endRequested || CurrentClock.Read(_turnElapsed.Elapsed.TotalSeconds).Periods == 0) return;
         NetProcess.SendBadukMove(-1, -1, isPass: true, User.CurrentRoomId);
     }
 
@@ -328,7 +349,7 @@ public partial class BadukRoomPage : ContentPage
 
     private void TrySubmitStone()
     {
-        if (!User.IsMyTurn || _gameEnded || CurrentClock.Read(_turnElapsed.Elapsed.TotalSeconds).Periods == 0) return;
+        if (!User.IsMyTurn || _gameEnded || _endRequested || CurrentClock.Read(_turnElapsed.Elapsed.TotalSeconds).Periods == 0) return;
         NetProcess.SendBadukMove(BoardView.AimX, BoardView.AimY, isPass: false, User.CurrentRoomId);
     }
 }
