@@ -336,7 +336,7 @@ static int rcs_build_eu_ps_batch_ex(DWORD* outBuf, int maxDwords,
 
     outBuf[n++] = I915_CMD_3DSTATE_PS_EXTRA; outBuf[n++] = (1U << 31); /* PS Valid = 1 */
     outBuf[n++] = I915_CMD_3DSTATE_PS_BLEND;
-    outBuf[n++] = (1U << 30) | (enableAlphaBlend ? (1U << 29) : 0U); /* HasWriteableRT | optional ColorBufferBlendEnable */
+    outBuf[n++] = (1U << 30) | (enableAlphaBlend ? (1U << 31) : 0U); /* HasWriteableRT(30) | AlphaBlendEnable(31) */
 
     outBuf[n++] = I915_CMD_3DSTATE_VF_SGVS;   outBuf[n++] = 0U;
     outBuf[n++] = I915_CMD_3DSTATE_VF_STATS;  /* 1 DWORD: IA Statistics Enable = 1 */
