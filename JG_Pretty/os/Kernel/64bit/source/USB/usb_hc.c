@@ -291,7 +291,9 @@ void usb_destructTransfer(usb_transfer_t* transfer)
     if (transfer->type == USB_INTERRUPT)
     {
         extern list_t usb_interruptTransfers;
-        list_delete(&usb_interruptTransfers, list_find(&usb_interruptTransfers, transfer));
+        element* found = list_find(&usb_interruptTransfers, transfer);
+        if (found)
+            list_delete(&usb_interruptTransfers, found);
     }
 
     list_destruct(&transfer->transactions);

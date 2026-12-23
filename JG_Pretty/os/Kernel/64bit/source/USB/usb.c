@@ -986,11 +986,12 @@ void usb_pollInterruptTransfers()
 			continue;
 		}
 
-		element* e;
-		for (e = usb_interruptTransfers.head; e; e = e->next)
+		element* e = usb_interruptTransfers.head;
+		while (e)
 		{
+			element* next = e->next;
 			usb_transfer_t* transfer = e->data;
-			if (usb_pollTransfer(transfer))
+			if (transfer && usb_pollTransfer(transfer))
 			{
 				if (transfer->handler)
                 {
@@ -998,6 +999,7 @@ void usb_pollInterruptTransfers()
                     transfer->handler(transfer, transfer->handlerData);
                 }
 			}
+			e = next;
 		}
 
 		Sleep(1);
