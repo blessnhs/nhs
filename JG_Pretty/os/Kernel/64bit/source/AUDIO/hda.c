@@ -200,20 +200,32 @@ static void hda_setup_codec(int codec)
             if (!hda_send_verb(codec, n, HDA_VERB_GET_PARAM, HDA_PARAM_AUDIO_WIDGET_CAP, &wcap))
                 continue;
             int wtype = (int)((wcap >> 20) & 0x0F);
-            if (wtype == 0) // Audio Output (DAC)
+            BOOL isDigital = ((wcap & (1U << 9)) != 0);
+            if (wtype == 0) // Audio Output (DAC / HDMI Digital Converter)
             {
                 hda_send_verb(codec, n, HDA_VERB_SET_POWER_STATE, 0x00, NULL);
                 hda_send_verb(codec, n, 0x2, HDA_FMT_48K_16_ST, NULL);
                 hda_send_verb(codec, n, HDA_VERB_SET_CHANNEL_STREAM, (HDA_STREAM_TAG << 4) | 0, NULL);
                 hda_send_verb(codec, n, 0x3, 0xB07F, NULL); // Unmute output amp L+R
+                if (isDigital || (vendor >> 16) == 0x1002U)
+                {
+                    /* Enable digital audio output (HDMI/DP) for AMD 1002:AA01 and similar codecs */
+                    hda_send_verb(codec, n, 0x70D, 0x01, NULL); // SET_DIGI_CONVERT_1: DIGEN=1
+                    hda_send_verb(codec, n, 0x733, 0x01, NULL); // SET_CVT_CHAN_COUNT: 2 channels (N-1=1)
+                }
                 if (dacNid < 0) dacNid = n;
             }
             else if (wtype == 4) // Pin Complex
             {
                 hda_send_verb(codec, n, HDA_VERB_SET_POWER_STATE, 0x00, NULL);
-                hda_send_verb(codec, n, HDA_VERB_SET_PIN_CTL, 0xC0, NULL); // OUT_EN | HP_EN
+                hda_send_verb(codec, n, HDA_VERB_SET_PIN_CTL, (isDigital || (vendor >> 16) == 0x1002U) ? 0x40 : 0xC0, NULL);
                 hda_send_verb(codec, n, HDA_VERB_SET_EAPD, 0x02, NULL);    // EAPD enable (laptop speakers!)
                 hda_send_verb(codec, n, 0x3, 0xB07F, NULL);                // Unmute pin output amp
+                if (isDigital || (vendor >> 16) == 0x1002U)
+                {
+                    /* Enable continuous HDMI/DP Audio InfoFrame transmission */
+                    hda_send_verb(codec, n, 0x732, 0xC0, NULL); // SET_HDMI_DIP_XMIT_CTRL
+                }
                 if (pinNid < 0) pinNid = n;
             }
             else if (wtype == 2 || wtype == 3) // Mixer / Selector
