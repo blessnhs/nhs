@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+﻿#include "StdAfx.h"
 #include "Constructor.h"
 
 #include "../Command/Command.h"

@@ -1,4 +1,4 @@
-
+﻿
 template<template<class T> class CreationPolicy> bool RoomContainer<CreationPolicy>::Add(ROOM_PTR &pObj, PLAYER_PTR player)
 {
 	WriteLockGuard lock(m_RoomMapLock);
