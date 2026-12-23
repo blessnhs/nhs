@@ -317,10 +317,11 @@ public partial class LobbyPage : ContentPage
     private void RefreshPuzzleProgress()
     {
         bool korean = User.Locale == "ko";
-        var progress = Enumerable.Range(0, 3).Select(i =>
-            $"{BadukPuzzleCatalog.DifficultyName(i, korean)} {BadukPuzzleProgress.Completed(i)}/{BadukPuzzleCatalog.StageCount}");
-        string title = korean ? "AI 묘수 풀이 · 사활문제" : "AI Life and Death";
-        BadukPuzzleButton.Text = $"{title}\n{string.Join(" · ", progress)}";
+        int solved = BadukPuzzleProgress.SolvedCount();
+        int total = BadukPuzzleCatalog.Count;
+        BadukPuzzleButton.Text = korean
+            ? $"AI 묘수 풀이 · 쇼츠 사활\n해결 {solved}/{total}"
+            : $"AI Baduk Shorts · Tsumego\nSolved {solved}/{total}";
     }
 
     private async void OnBadukPuzzleClicked(object? sender, EventArgs e) =>

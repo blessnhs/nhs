@@ -1,4 +1,4 @@
-using System.Text.Json;
+using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics;
 using OMOK.Baduk;
 
@@ -6,241 +6,610 @@ namespace OMOK.Views;
 
 internal sealed class BadukPuzzlePage : ContentPage
 {
-    private readonly PuzzleBoard _board = new();
-    private readonly Label _title = new() { FontSize = 20, FontAttributes = FontAttributes.Bold };
-    private readonly Label _objective = new() { FontSize = 14 };
-    private readonly Label _feedback = new() { FontSize = 14, FontAttributes = FontAttributes.Bold };
-    private readonly Picker _difficultyPicker = new();
-    private readonly Button _previous;
-    private readonly Button _next;
-    private JsonElement _answers;
+    private readonly ShortsBoard _board = new();
+    private readonly Label _counterLabel = new() { FontSize = 13, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#F8FAFC") };
+    private readonly Border _solvedBadge;
+    private readonly Label _solvedBadgeLabel = new() { FontSize = 11, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#D1FAE5") };
+    private readonly Label _titleLabel = new() { FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#F8FAFC"), HorizontalTextAlignment = TextAlignment.Center };
+    private readonly Label _goalLabel = new() { FontSize = 14, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#F59E0B"), VerticalOptions = LayoutOptions.Center };
+    private readonly Border _feedbackBanner;
+    private readonly Label _feedbackLabel = new() { FontSize = 13, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#E2E8F0"), HorizontalTextAlignment = TextAlignment.Center };
+    private readonly Button _prevBtn;
+    private readonly Button _nextBtn;
+    private readonly Random _rng = new();
+
+    private BadukPuzzleEntry _puzzle = null!;
+    private IReadOnlyList<PuzzleBranch> _branches = Array.Empty<PuzzleBranch>();
     private BadukEngine _engine = new();
-    private int _difficulty;
-    private int _stage;
-    private int _target;
-    private int _attempt;
-    private bool _waiting;
-    private bool _solved;
+    private int _stage = 1;
+    private int _attempt = 0;
+    private bool _waiting = false;
+    private bool _solved = false;
 
     private static bool Korean => User.Locale == "ko";
 
     internal BadukPuzzlePage()
     {
-        var close = new Button { Text = Korean ? "닫기" : "Close" };
-        close.Clicked += async (_, _) => await Navigation.PopModalAsync();
-        _difficultyPicker.ItemsSource = Enumerable.Range(0, 3).Select(i => BadukPuzzleCatalog.DifficultyName(i, Korean)).ToArray();
-        _difficultyPicker.SelectedIndex = Math.Clamp(Preferences.Default.Get("BadukLifeDeath.LastDifficulty", 0), 0, 2);
-        _difficultyPicker.SelectedIndexChanged += (_, _) => SelectDifficulty(_difficultyPicker.SelectedIndex);
+        Background = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(0, 1),
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb("#0B1120"), 0f),
+                new GradientStop(Color.FromArgb("#111827"), 1f)
+            }
+        };
 
-        _previous = new Button { Text = Korean ? "이전 단계" : "Previous stage" };
-        var retry = new Button { Text = Korean ? "다시 풀기" : "Retry" };
-        _next = new Button { Text = Korean ? "다음 단계" : "Next stage" };
-        _previous.Clicked += (_, _) => LoadStage(_stage - 1);
-        retry.Clicked += (_, _) => LoadStage(_stage);
-        _next.Clicked += (_, _) => LoadStage(_stage + 1);
+        var closeBtn = new Button
+        {
+            Text = Korean ? "✕ 닫기" : "✕ Close",
+            FontSize = 12,
+            CornerRadius = 12,
+            BackgroundColor = Color.FromArgb("#1E293B"),
+            TextColor = Color.FromArgb("#E2E8F0"),
+            HeightRequest = 36,
+            Padding = new Thickness(12, 0)
+        };
+        closeBtn.Clicked += async (_, _) => await Navigation.PopModalAsync();
+
+        _solvedBadgeLabel.Text = Korean ? "✓ 해결" : "✓ Solved";
+        _solvedBadge = new Border
+        {
+            BackgroundColor = Color.FromArgb("#065F46"),
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = 8 },
+            Padding = new Thickness(8, 2),
+            IsVisible = false,
+            Content = _solvedBadgeLabel
+        };
+
+        var counterPill = new Border
+        {
+            BackgroundColor = Color.FromArgb("#162235"),
+            Stroke = Color.FromArgb("#2A3B55"),
+            StrokeThickness = 1,
+            StrokeShape = new RoundRectangle { CornerRadius = 12 },
+            Padding = new Thickness(12, 5),
+            HorizontalOptions = LayoutOptions.Center,
+            VerticalOptions = LayoutOptions.Center,
+            Content = new HorizontalStackLayout
+            {
+                Spacing = 8,
+                VerticalOptions = LayoutOptions.Center,
+                Children = { _counterLabel, _solvedBadge }
+            }
+        };
+
+        var randomBtn = new Button
+        {
+            Text = Korean ? "🎲 랜덤" : "🎲 Random",
+            FontSize = 12,
+            CornerRadius = 12,
+            BackgroundColor = Color.FromArgb("#1E293B"),
+            TextColor = Color.FromArgb("#38BDF8"),
+            HeightRequest = 36,
+            Padding = new Thickness(12, 0)
+        };
+        randomBtn.Clicked += (_, _) =>
+        {
+            if (BadukPuzzleCatalog.Count <= 1) return;
+            int next = _stage;
+            while (next == _stage)
+                next = _rng.Next(1, BadukPuzzleCatalog.Count + 1);
+            LoadStage(next);
+        };
+
+        var topBar = new Grid
+        {
+            ColumnSpacing = 8,
+            ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) }
+        };
+        topBar.Add(closeBtn, 0, 0);
+        topBar.Add(counterPill, 1, 0);
+        topBar.Add(randomBtn, 2, 0);
+
+        // BadukMaestro Shorts-style hook header
+        var goalRow = new HorizontalStackLayout
+        {
+            Spacing = 8,
+            HorizontalOptions = LayoutOptions.Center,
+            Children =
+            {
+                new Image { Source = "black_stone.png", WidthRequest = 20, HeightRequest = 20, VerticalOptions = LayoutOptions.Center },
+                _goalLabel
+            }
+        };
+
+        var hookHeader = new VerticalStackLayout
+        {
+            Spacing = 4,
+            Children = { _titleLabel, goalRow }
+        };
+
+        // Board container with shadow & vertical swipe (YouTube Shorts feel)
+        var boardWrapper = new Grid
+        {
+            VerticalOptions = LayoutOptions.Center,
+            HorizontalOptions = LayoutOptions.Center,
+            Shadow = new Shadow { Brush = Brush.Black, Offset = new Point(0, 8), Radius = 20, Opacity = 0.55f }
+        };
+        boardWrapper.Add(_board);
+        boardWrapper.SizeChanged += (_, _) =>
+        {
+            double s = Math.Min(boardWrapper.Width, boardWrapper.Height);
+            if (s > 0)
+            {
+                _board.WidthRequest = s;
+                _board.HeightRequest = s;
+            }
+        };
+
+        var swipeUp = new SwipeGestureRecognizer { Direction = SwipeDirection.Up };
+        swipeUp.Swiped += (_, _) => LoadStage(_stage >= BadukPuzzleCatalog.Count ? 1 : _stage + 1);
+        var swipeDown = new SwipeGestureRecognizer { Direction = SwipeDirection.Down };
+        swipeDown.Swiped += (_, _) => LoadStage(_stage <= 1 ? BadukPuzzleCatalog.Count : _stage - 1);
+        boardWrapper.GestureRecognizers.Add(swipeUp);
+        boardWrapper.GestureRecognizers.Add(swipeDown);
+
         _board.MoveSelected += TryMove;
 
-        var header = new Grid { ColumnSpacing = 12, ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) } };
-        header.Add(close, 0, 0);
-        header.Add(_difficultyPicker, 1, 0);
+        _feedbackBanner = new Border
+        {
+            BackgroundColor = Color.FromArgb("#162235"),
+            Stroke = Color.FromArgb("#334155"),
+            StrokeThickness = 1,
+            StrokeShape = new RoundRectangle { CornerRadius = 12 },
+            Padding = new Thickness(12, 8),
+            Content = _feedbackLabel
+        };
 
-        var navigation = new Grid { ColumnSpacing = 6, ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star), new(GridLength.Star) } };
-        navigation.Add(_previous, 0, 0);
-        navigation.Add(retry, 1, 0);
-        navigation.Add(_next, 2, 0);
+        _prevBtn = MakeActionBtn(Korean ? "◀ 이전" : "◀ Prev", "#1E293B", "#E2E8F0");
+        var retryBtn = MakeActionBtn(Korean ? "↺ 다시" : "↺ Retry", "#1E293B", "#E2E8F0");
+        var hintBtn = MakeActionBtn(Korean ? "💡 힌트" : "💡 Hint", "#1E293B", "#F59E0B");
+        var answerBtn = MakeActionBtn(Korean ? "▶ 정답" : "▶ Solve", "#0F766E", "#FFFFFF");
+        _nextBtn = MakeActionBtn(Korean ? "다음 ▶" : "Next ▶", "#4F46E5", "#FFFFFF");
+
+        _prevBtn.Clicked += (_, _) => LoadStage(_stage <= 1 ? BadukPuzzleCatalog.Count : _stage - 1);
+        retryBtn.Clicked += (_, _) => LoadStage(_stage);
+        hintBtn.Clicked += (_, _) => ShowHint();
+        answerBtn.Clicked += async (_, _) => await PlaySolutionAsync();
+        _nextBtn.Clicked += (_, _) => LoadStage(_stage >= BadukPuzzleCatalog.Count ? 1 : _stage + 1);
+
+        var bottomBar = new Grid
+        {
+            ColumnSpacing = 6,
+            ColumnDefinitions =
+            {
+                new(GridLength.Star), new(GridLength.Star), new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)
+            }
+        };
+        bottomBar.Add(_prevBtn, 0, 0);
+        bottomBar.Add(retryBtn, 1, 0);
+        bottomBar.Add(hintBtn, 2, 0);
+        bottomBar.Add(answerBtn, 3, 0);
+        bottomBar.Add(_nextBtn, 4, 0);
 
         var layout = new Grid
         {
-            Padding = 16, RowSpacing = 12,
-            RowDefinitions = { new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto) }
+            Padding = new Thickness(14, 16, 14, 16),
+            RowSpacing = 10,
+            RowDefinitions =
+            {
+                new(GridLength.Auto),
+                new(GridLength.Auto),
+                new(GridLength.Star),
+                new(GridLength.Auto),
+                new(GridLength.Auto)
+            }
         };
-        layout.Add(header, 0, 0);
-        layout.Add(_title, 0, 1);
-        layout.Add(_objective, 0, 2);
-        layout.Add(_board, 0, 3);
-        layout.Add(_feedback, 0, 4);
-        layout.Add(navigation, 0, 5);
+        layout.Add(topBar, 0, 0);
+        layout.Add(hookHeader, 0, 1);
+        layout.Add(boardWrapper, 0, 2);
+        layout.Add(_feedbackBanner, 0, 3);
+        layout.Add(bottomBar, 0, 4);
+
         Content = layout;
 
-        SelectDifficulty(_difficultyPicker.SelectedIndex);
+        int lastStage = Math.Clamp(Preferences.Default.Get("BadukShorts.LastStage", 1), 1, BadukPuzzleCatalog.Count);
+        LoadStage(lastStage);
     }
 
-    private void SelectDifficulty(int difficulty)
+    private static Button MakeActionBtn(string text, string bgHex, string fgHex) => new()
     {
-        if (difficulty is < 0 or > 2)
-            return;
-
-        _difficulty = difficulty;
-        Preferences.Default.Set("BadukLifeDeath.LastDifficulty", difficulty);
-        LoadStage(Math.Min(BadukPuzzleCatalog.StageCount, BadukPuzzleProgress.Completed(difficulty) + 1));
-    }
+        Text = text,
+        FontSize = 12,
+        FontAttributes = FontAttributes.Bold,
+        CornerRadius = 12,
+        BackgroundColor = Color.FromArgb(bgHex),
+        TextColor = Color.FromArgb(fgHex),
+        HeightRequest = 44,
+        Padding = new Thickness(4, 0)
+    };
 
     private void LoadStage(int stage)
     {
-        if (stage < 1 || stage > BadukPuzzleCatalog.StageCount || stage > BadukPuzzleProgress.Completed(_difficulty) + 1)
+        if (stage < 1 || stage > BadukPuzzleCatalog.Count)
             return;
 
         _attempt++;
-        _waiting = _solved = false;
+        _waiting = false;
+        _solved = false;
         _stage = stage;
-        var puzzle = BadukPuzzleCatalog.Get(_difficulty, _stage);
-        _engine = BadukPuzzleCatalog.CreatePosition(puzzle[0].GetString()!);
-        _target = puzzle[1].GetInt32();
-        _answers = puzzle[2];
-        _title.Text = $"{BadukPuzzleCatalog.DifficultyName(_difficulty, Korean)} · {_stage}/{BadukPuzzleCatalog.StageCount}";
-        _objective.Text = Korean
-            ? $"흑 차례입니다. 표시된 백돌 무리를 {_difficulty + 1}수 안에 잡으세요."
-            : $"Black to play. Capture the marked white group in {_difficulty + 1} black moves.";
-        _feedback.Text = Korean ? "빈 교차점을 눌러 착수하세요." : "Tap an empty intersection to play.";
-        _previous.IsEnabled = _stage > 1;
-        UpdateNext();
-        RefreshBoard();
+        Preferences.Default.Set("BadukShorts.LastStage", stage);
+
+        _puzzle = BadukPuzzleCatalog.Get(stage);
+        _branches = _puzzle.Branches;
+        _engine = BadukPuzzleCatalog.CreatePosition(_puzzle);
+
+        _counterLabel.Text = $"#{stage:00} / {BadukPuzzleCatalog.Count}";
+        _solvedBadge.IsVisible = BadukPuzzleProgress.IsSolved(_puzzle.Id);
+        _titleLabel.Text = Korean ? _puzzle.TitleKo : _puzzle.TitleEn;
+        _goalLabel.Text = Korean ? _puzzle.GoalKo : _puzzle.GoalEn;
+
+        SetFeedback(Korean ? "착수할 자리를 터치하세요 (위·아래 스와이프로 문제 이동)" : "Tap to play (swipe up/down for next/prev)", "#334155", "#CBD5E1");
+        _board.SetHint(-1, -1);
+        _board.SetWrong(-1, -1);
+        _board.Update(_engine, -1, -1);
     }
 
-    private async void TryMove(int point)
+    private void SetFeedback(string text, string strokeHex, string textHex)
+    {
+        _feedbackLabel.Text = text;
+        _feedbackLabel.TextColor = Color.FromArgb(textHex);
+        _feedbackBanner.Stroke = Color.FromArgb(strokeHex);
+    }
+
+    private void ShowHint()
+    {
+        if (_waiting || _solved || _branches.Count == 0)
+            return;
+
+        var first = _branches[0];
+        _board.SetHint(first.X, first.Y);
+        SetFeedback(Korean ? "💡 노란 원이 표시된 급소를 확인해 보세요!" : "💡 Check the highlighted vital point!", "#F59E0B", "#FEF3C7");
+    }
+
+    private async Task PlaySolutionAsync()
+    {
+        if (_waiting)
+            return;
+
+        int attempt = ++_attempt;
+        _waiting = true;
+        _solved = false;
+        _engine = BadukPuzzleCatalog.CreatePosition(_puzzle);
+        _board.SetHint(-1, -1);
+        _board.SetWrong(-1, -1);
+        _board.Update(_engine, -1, -1);
+        SetFeedback(Korean ? "▶ 정답 수순을 재생합니다..." : "▶ Playing solution sequence...", "#0F766E", "#A7F3D0");
+
+        int lastVx = -1, lastVy = -1;
+        foreach (var step in _puzzle.Solution)
+        {
+            await Task.Delay(550);
+            if (attempt != _attempt)
+                return;
+
+            var (bx, by) = BadukPuzzleCatalog.ToBoard(step.X, step.Y);
+            _engine.TryPlace(bx, by, step.Team, out _);
+            lastVx = step.X;
+            lastVy = step.Y;
+            _board.Update(_engine, lastVx, lastVy);
+        }
+
+        _waiting = false;
+        _solved = true;
+        SetFeedback(Korean ? "✓ 정답 수순 완료! '다음'으로 넘어가세요." : "✓ Solution complete! Tap Next.", "#10B981", "#6EE7B7");
+    }
+
+    private async void TryMove(int vx, int vy)
     {
         if (_waiting || _solved)
             return;
 
-        foreach (var branch in _answers.EnumerateArray())
+        var (bx, by) = BadukPuzzleCatalog.ToBoard(vx, vy);
+        if (_engine.Board[by, bx] != eTeam.None)
+            return;
+
+        PuzzleBranch? match = null;
+        foreach (var b in _branches)
         {
-            if (branch[0].GetInt32() != point)
-                continue;
-
-            var (x, y) = BadukPuzzleCatalog.Point(point);
-            if (_engine.TryPlace(x, y, eTeam.Black, out _) != BadukPlaceStatus.Ok)
-                return;
-
-            int reply = branch[1].GetInt32();
-            _answers = branch[2];
-            RefreshBoard();
-            if (reply == -2)
+            if (b.X == vx && b.Y == vy)
             {
-                _solved = true;
-                BadukPuzzleProgress.Complete(_difficulty, _stage);
-                _feedback.Text = BadukPuzzleProgress.Completed(_difficulty) == BadukPuzzleCatalog.StageCount
-                    ? (Korean ? "정답! 이 난이도 100문제 완료" : "Correct! All 100 stages completed.")
-                    : (Korean ? "정답! 다음 단계가 열렸습니다." : "Correct! The next stage is unlocked.");
-                UpdateNext();
+                match = b;
+                break;
+            }
+        }
+
+        if (match == null)
+        {
+            if (_engine.TryPlace(bx, by, eTeam.Black, out _) != BadukPlaceStatus.Ok)
+            {
+                SetFeedback(Korean ? "금수(자충/패) 자리입니다." : "Illegal move.", "#EF4444", "#FCA5A5");
                 return;
             }
 
             _waiting = true;
-            int attempt = _attempt;
-            _feedback.Text = Korean ? "백이 응수합니다…" : "White is responding…";
-            await Task.Delay(350);
-            if (attempt != _attempt)
+            int failAttempt = _attempt;
+            _board.SetHint(-1, -1);
+            _board.SetWrong(vx, vy);
+            _board.Update(_engine, vx, vy);
+            SetFeedback(Korean ? "✕ 실패! 다른 급소를 찾아보세요." : "✕ Wrong move! Try another point.", "#EF4444", "#FCA5A5");
+
+            await Task.Delay(850);
+            if (failAttempt != _attempt)
                 return;
 
-            if (reply == -1)
-                _engine.Pass(out _);
-            else
-            {
-                var (rx, ry) = BadukPuzzleCatalog.Point(reply);
-                if (_engine.TryPlace(rx, ry, eTeam.White, out _) != BadukPlaceStatus.Ok)
-                {
-                    LoadStage(_stage);
-                    return;
-                }
-            }
-
+            _engine.UndoLastRound(eTeam.Black);
+            _board.SetWrong(-1, -1);
+            _board.Update(_engine, -1, -1);
             _waiting = false;
-            _feedback.Text = Korean ? "흑 차례입니다." : "Black to play.";
-            RefreshBoard();
             return;
         }
 
-        _feedback.Text = Korean ? "그 수로는 목표 돌을 잡을 수 없습니다. 다른 곳을 두어 보세요." : "That move does not force a capture. Try another point.";
+        if (_engine.TryPlace(bx, by, eTeam.Black, out _) != BadukPlaceStatus.Ok)
+            return;
+
+        _board.SetHint(-1, -1);
+        _board.SetWrong(-1, -1);
+        _board.Update(_engine, vx, vy);
+
+        if (match.Win)
+        {
+            _solved = true;
+            BadukPuzzleProgress.MarkSolved(_puzzle.Id);
+            _solvedBadge.IsVisible = true;
+            SetFeedback(Korean ? "🎉 정답입니다! '다음'을 눌러 계속하세요." : "🎉 Correct! Tap Next to continue.", "#10B981", "#6EE7B7");
+            return;
+        }
+
+        _waiting = true;
+        int attempt = _attempt;
+        SetFeedback(Korean ? "백이 응수하고 있습니다..." : "White is responding...", "#38BDF8", "#BAE6FD");
+        await Task.Delay(400);
+        if (attempt != _attempt)
+            return;
+
+        if (match.Rx >= 0 && match.Ry >= 0)
+        {
+            var (rbx, rby) = BadukPuzzleCatalog.ToBoard(match.Rx, match.Ry);
+            _engine.TryPlace(rbx, rby, eTeam.White, out _);
+            _board.Update(_engine, match.Rx, match.Ry);
+        }
+
+        _branches = match.Next;
+        _waiting = false;
+        SetFeedback(Korean ? "흑 차례입니다. 다음 수를 두세요!" : "Black to play!", "#F59E0B", "#FEF3C7");
     }
 
-    private void UpdateNext() =>
-        _next.IsEnabled = _stage < BadukPuzzleCatalog.StageCount && _stage <= BadukPuzzleProgress.Completed(_difficulty);
-
-    private void RefreshBoard()
+    private sealed class ShortsBoard : GraphicsView, IDrawable
     {
-        var (x, y) = BadukPuzzleCatalog.Point(_target);
-        _board.Update(_engine, x, y);
-    }
+        private const int N = BadukPuzzleCatalog.ViewSize; // 9x9 Top-Right Corner
+        private BadukEngine? _engine;
+        private int _lastX = -1, _lastY = -1;
+        private int _hintX = -1, _hintY = -1;
+        private int _wrongX = -1, _wrongY = -1;
 
-    private sealed class PuzzleBoard : GraphicsView, IDrawable
-    {
-        private const int Span = BadukPuzzleCatalog.InteriorSize + 2;
-        private const int Origin = BadukPuzzleCatalog.Offset - 1;
-        private BadukEngine? _position;
-        private HashSet<(int X, int Y)> _marked = new();
-        internal event Action<int>? MoveSelected;
+        internal event Action<int, int>? MoveSelected;
 
-        internal PuzzleBoard()
+        internal ShortsBoard()
         {
             Drawable = this;
             var tap = new TapGestureRecognizer();
             tap.Tapped += (_, e) =>
             {
-                if (e.GetPosition(this) is not { } p || _position == null)
+                if (e.GetPosition(this) is not { } p || Width <= 0 || Height <= 0)
                     return;
-                var (left, top, step) = Geometry((float)Width, (float)Height);
-                if (step <= 0)
-                    return;
-                int x = (int)Math.Round((p.X - left) / step);
-                int y = (int)Math.Round((p.Y - top) / step);
-                if (x > 0 && x < Span - 1 && y > 0 && y < Span - 1 &&
-                    _position.Board[Origin + y, Origin + x] == eTeam.None)
-                    MoveSelected?.Invoke((y - 1) * BadukPuzzleCatalog.InteriorSize + x - 1);
+
+                float len = (float)Math.Min(Width, Height);
+                float ox = ((float)Width - len) * 0.5f;
+                float oy = ((float)Height - len) * 0.5f;
+                float pad = len * 0.065f;
+                float cell = (len - pad * 2f) / (N - 1);
+
+                int vx = (int)Math.Round((p.X - ox - pad) / cell);
+                int vy = (int)Math.Round((p.Y - oy - pad) / cell);
+                if (vx >= 0 && vx < N && vy >= 0 && vy < N)
+                    MoveSelected?.Invoke(vx, vy);
             };
             GestureRecognizers.Add(tap);
         }
 
-        internal void Update(BadukEngine game, int targetX, int targetY)
+        internal void Update(BadukEngine engine, int lastVx, int lastVy)
         {
-            _position = game;
-            _marked = game.Board[targetY, targetX] == eTeam.White
-                ? game.CollectGroup(targetX, targetY, eTeam.White).Group.ToHashSet()
-                : new();
+            _engine = engine;
+            _lastX = lastVx;
+            _lastY = lastVy;
             Invalidate();
         }
 
-        private static (float Left, float Top, float Step) Geometry(float width, float height)
+        internal void SetHint(int vx, int vy)
         {
-            float side = Math.Min(width, height);
-            float step = side / (Span + 0.4f);
-            return ((width - step * (Span - 1)) / 2, (height - step * (Span - 1)) / 2, step);
+            _hintX = vx;
+            _hintY = vy;
+            Invalidate();
+        }
+
+        internal void SetWrong(int vx, int vy)
+        {
+            _wrongX = vx;
+            _wrongY = vy;
+            Invalidate();
         }
 
         public void Draw(ICanvas canvas, RectF dirtyRect)
         {
-            if (_position == null)
+            if (_engine == null)
                 return;
 
-            var (left, top, step) = Geometry(dirtyRect.Width, dirtyRect.Height);
-            float last = step * (Span - 1);
-            canvas.FillColor = Color.FromArgb("#DDB477");
-            canvas.FillRoundedRectangle(left - step * 0.67f, top - step * 0.67f, last + step * 1.34f, last + step * 1.34f, 12);
-            canvas.StrokeColor = Color.FromArgb("#704922");
-            canvas.StrokeSize = 1.2f;
-            for (int i = 0; i < Span; i++)
+            float len = Math.Min(dirtyRect.Width, dirtyRect.Height);
+            if (len <= 0) return;
+
+            float ox = (dirtyRect.Width - len) * 0.5f;
+            float oy = (dirtyRect.Height - len) * 0.5f;
+            canvas.SaveState();
+            canvas.Translate(ox, oy);
+
+            float frame = Math.Max(4f, len * 0.018f);
+            float pad = len * 0.065f;
+            float cell = (len - pad * 2f) / (N - 1);
+            float gridEnd = pad + (N - 1) * cell;
+
+            // Walnut outer frame
+            var frameGrad = new LinearGradientPaint
             {
-                canvas.DrawLine(left, top + i * step, left + last, top + i * step);
-                canvas.DrawLine(left + i * step, top, left + i * step, top + last);
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1),
+                GradientStops = new[]
+                {
+                    new PaintGradientStop(0f, Color.FromArgb("#7A4E24")),
+                    new PaintGradientStop(0.5f, Color.FromArgb("#5A3716")),
+                    new PaintGradientStop(1f, Color.FromArgb("#3B220C"))
+                }
+            };
+            canvas.SetFillPaint(frameGrad, new RectF(0, 0, len, len));
+            canvas.FillRoundedRectangle(0, 0, len, len, 14);
+
+            // Kaya wood surface
+            float inner = len - frame * 2f;
+            var woodGrad = new LinearGradientPaint
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1),
+                GradientStops = new[]
+                {
+                    new PaintGradientStop(0f, Color.FromArgb("#F2CF8D")),
+                    new PaintGradientStop(0.45f, Color.FromArgb("#E6BA70")),
+                    new PaintGradientStop(1f, Color.FromArgb("#D4A052"))
+                }
+            };
+            canvas.SetFillPaint(woodGrad, new RectF(frame, frame, inner, inner));
+            canvas.FillRoundedRectangle(frame, frame, inner, inner, 10);
+
+            // Subtle wood grain
+            for (int g = 0; g < 16; g++)
+            {
+                float gy = frame + (inner / 16f) * g;
+                canvas.StrokeColor = (g % 2 == 0) ? Color.FromArgb("#0E6E4318") : Color.FromArgb("#0AFFF4DC");
+                canvas.StrokeSize = 1.1f;
+                canvas.DrawLine(frame + 4, gy, len - frame - 4, gy);
             }
 
-            for (int y = 0; y < Span; y++)
-                for (int x = 0; x < Span; x++)
+            // Grid lines (Top & Right are real 1st-line edges; Left & Bottom extend slightly like a zoomed crop)
+            float extend = cell * 0.32f;
+            for (int i = 0; i < N; i++)
+            {
+                float p = pad + i * cell;
+                bool isTopEdge = (i == 0);
+                bool isRightEdge = (i == N - 1);
+
+                // Horizontal lines
+                canvas.StrokeColor = isTopEdge ? Color.FromArgb("#2E1B0A") : Color.FromArgb("#523519");
+                canvas.StrokeSize = isTopEdge ? 2.2f : 1.1f;
+                canvas.DrawLine(pad - extend, p, gridEnd, p);
+
+                // Vertical lines
+                canvas.StrokeColor = isRightEdge ? Color.FromArgb("#2E1B0A") : Color.FromArgb("#523519");
+                canvas.StrokeSize = isRightEdge ? 2.2f : 1.1f;
+                canvas.DrawLine(p, pad, p, gridEnd + extend);
+            }
+
+            // Real Top-Right 4-4 Star Point (화점) at vx=5, vy=3 (19x19 coords: 15, 3)
+            canvas.FillColor = Color.FromArgb("#2E1B0A");
+            canvas.FillCircle(pad + 5 * cell, pad + 3 * cell, Math.Max(3.2f, cell * 0.11f));
+
+            // Stones
+            float stoneR = cell * 0.45f;
+            for (int vy = 0; vy < N; vy++)
+            {
+                for (int vx = 0; vx < N; vx++)
                 {
-                    var color = _position.Board[Origin + y, Origin + x];
-                    if (color == eTeam.None)
+                    var (bx, by) = BadukPuzzleCatalog.ToBoard(vx, vy);
+                    var team = _engine.Board[by, bx];
+                    if (team == eTeam.None)
                         continue;
 
-                    float cx = left + x * step, cy = top + y * step;
-                    bool black = color == eTeam.Black;
-                    canvas.FillColor = black ? Color.FromArgb("#1B2030") : Color.FromArgb("#FFFAEB");
-                    canvas.FillCircle(cx, cy, step * 0.43f);
-                    if (_marked.Contains((Origin + x, Origin + y)))
+                    float cx = pad + vx * cell;
+                    float cy = pad + vy * cell;
+
+                    canvas.FillColor = Color.FromArgb("#20000000");
+                    canvas.FillCircle(cx + 1.8f, cy + 2.4f, stoneR * 1.03f);
+                    canvas.FillColor = Color.FromArgb("#40000000");
+                    canvas.FillCircle(cx + 1.2f, cy + 1.6f, stoneR);
+
+                    if (team == eTeam.Black)
                     {
-                        canvas.StrokeColor = Color.FromArgb("#B31246");
-                        canvas.StrokeSize = Math.Max(2f, step * 0.07f);
-                        canvas.DrawCircle(cx, cy, step * 0.26f);
+                        var blackPaint = new RadialGradientPaint
+                        {
+                            Center = new Point(0.35, 0.30),
+                            Radius = 0.72,
+                            GradientStops = new[]
+                            {
+                                new PaintGradientStop(0f, Color.FromArgb("#4E5563")),
+                                new PaintGradientStop(0.42f, Color.FromArgb("#20232B")),
+                                new PaintGradientStop(1f, Color.FromArgb("#0B0C10"))
+                            }
+                        };
+                        canvas.SetFillPaint(blackPaint, new RectF(cx - stoneR, cy - stoneR, stoneR * 2, stoneR * 2));
+                        canvas.FillCircle(cx, cy, stoneR);
+                    }
+                    else
+                    {
+                        var whitePaint = new RadialGradientPaint
+                        {
+                            Center = new Point(0.34, 0.28),
+                            Radius = 0.75,
+                            GradientStops = new[]
+                            {
+                                new PaintGradientStop(0f, Color.FromArgb("#FFFFFF")),
+                                new PaintGradientStop(0.55f, Color.FromArgb("#F3EFE6")),
+                                new PaintGradientStop(1f, Color.FromArgb("#D4CDC0"))
+                            }
+                        };
+                        canvas.SetFillPaint(whitePaint, new RectF(cx - stoneR, cy - stoneR, stoneR * 2, stoneR * 2));
+                        canvas.FillCircle(cx, cy, stoneR);
+                        canvas.StrokeColor = Color.FromArgb("#809A9183");
+                        canvas.StrokeSize = 0.8f;
+                        canvas.DrawCircle(cx, cy, stoneR);
+                    }
+
+                    int moveNum = _engine.MoveNumbers[by, bx];
+                    if (moveNum > 0)
+                    {
+                        canvas.FontColor = team == eTeam.Black ? Color.FromArgb("#F8FAFC") : Color.FromArgb("#0F172A");
+                        canvas.FontSize = Math.Max(9f, stoneR * 0.85f);
+                        canvas.DrawString(moveNum.ToString(), cx - stoneR, cy - stoneR, stoneR * 2, stoneR * 2,
+                            HorizontalAlignment.Center, VerticalAlignment.Center);
                     }
                 }
+            }
+
+            // Last move highlight ring
+            if (_lastX >= 0 && _lastY >= 0)
+            {
+                float lx = pad + _lastX * cell;
+                float ly = pad + _lastY * cell;
+                canvas.StrokeColor = _wrongX == _lastX && _wrongY == _lastY
+                    ? Color.FromArgb("#EF4444")
+                    : Color.FromArgb("#38BDF8");
+                canvas.StrokeSize = 2.4f;
+                canvas.DrawCircle(lx, ly, stoneR * 0.85f);
+            }
+
+            // Hint marker
+            if (_hintX >= 0 && _hintY >= 0)
+            {
+                float hx = pad + _hintX * cell;
+                float hy = pad + _hintY * cell;
+                canvas.FillColor = Color.FromArgb("#40F59E0B");
+                canvas.FillCircle(hx, hy, stoneR * 0.72f);
+                canvas.StrokeColor = Color.FromArgb("#F59E0B");
+                canvas.StrokeSize = 2.4f;
+                canvas.DrawCircle(hx, hy, stoneR * 0.72f);
+            }
+
+            canvas.RestoreState();
         }
     }
 }
