@@ -386,6 +386,7 @@ void DebugLog_DetachUSBDisk(void* usbDiskCtx)
 {
     if (!usbDiskCtx)
         return;
+    BOOL matched = FALSE;
     BOOL bInt = dbg_lock_acquire();
     if (g_dbgReady && g_dbgDev && g_dbgDev->bus == BLOCKDEV_BUS_USB && g_dbgDev->ctx == usbDiskCtx)
     {
@@ -393,8 +394,20 @@ void DebugLog_DetachUSBDisk(void* usbDiskCtx)
         g_dbgDev = NULL;
         g_dbgSectorCount = 0;
         g_dbgDrive = '?';
+        matched = TRUE;
     }
     dbg_lock_release(bInt);
+
+    /* Wait briefly for any in-flight flush to finish before usb_destroyMSD frees the disk struct */
+    if (matched)
+    {
+        for (DWORD i = 0; i < 200000U; i++)
+        {
+            if (__atomic_load_n(&g_dbgFlushing, __ATOMIC_ACQUIRE) == 0)
+                break;
+            __asm__ volatile("pause");
+        }
+    }
 }
 
 BOOL DebugLog_HasPending(void)

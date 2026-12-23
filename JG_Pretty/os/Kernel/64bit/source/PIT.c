@@ -79,4 +79,6 @@ void WaitUsingDirectPIT( WORD wCount )
         }
         __asm__ volatile( "pause" );
     }
+    /* Restore 1ms periodic OS scheduler timer so post-boot USB hotplug does not slow PIT to 55ms/tick */
+    InitializePIT( MSTOCOUNT( 1 ), TRUE );
 }

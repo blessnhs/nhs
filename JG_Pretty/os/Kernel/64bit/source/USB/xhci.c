@@ -490,32 +490,34 @@ static void xhci_portCheck(xhci_t* x)
 
                 x->portsEnabled[j]=false;
 
-                // released devContext (slot) to be filled by zero in Disabled State (owner: software)
-                MemSet(x->devContextPtr[x->portSlotLink[j].slotNr-1], 0, sizeof(xhci_DeviceContext_t));
-
-                // Printf("\nslot %u state: %u", x->portSlotLink[j].slotNr, x->devContextPtr[j]->slotContext.slotState);
+                uint8_t slotNr = x->portSlotLink[j].slotNr;
+                if (x->devContextPtr[slotNr-1])
+                    MemSet(x->devContextPtr[slotNr-1], 0, sizeof(xhci_DeviceContext_t));
 
                 // Reset Slot/EP-Transferring
                 uint16_t i=0;
-                uint8_t slotNr = x->portSlotLink[j].slotNr;
-                for (i=0; i<NUM_ENDPOINTS; i++)
+                if (x->slots[slotNr-1])
                 {
-                    xhci_xfer_NormalTRB_t* trb = x->trb[slotNr-1][i];
-                    MemSet(trb, 0, 256 * sizeof(xhci_xfer_NormalTRB_t));
-                    // Restore Link TRB at the end of the ring so replugged devices wrap cleanly
-                    xhci_LinkTRB_t* linkTrb = (xhci_LinkTRB_t*)(trb + 255);
-                    linkTrb->RingSegmentPtrLo = paging_getPhysAddr(trb);
-                    linkTrb->RingSegmentPtrHi = (uint32_t)(((uint64_t)paging_getPhysAddr(trb)) >> 32);
-                    linkTrb->IntTarget = 0;
-                    linkTrb->TC = 1;
-                    linkTrb->TRBtype = TRB_TYPE_LINK;
-                    // Software uses and maintains private copies of the Enqueue and Dequeue Pointers for each Transfer Ring.
-                    x->slots[slotNr-1]->endpoints[i].virtEnqTransferRingPtr = x->slots[slotNr-1]->endpoints[i].virtDeqTransferRingPtr = trb;
-                    x->slots[slotNr-1]->endpoints[i].TransferRingProducerCycleState = true; // PCS
-                    x->slots[slotNr-1]->endpoints[i].TransferCounter = 0; // Reset Transfer Counter
-                    x->slots[slotNr-1]->endpoints[i].timeEvent = 0;
-                    x->slots[slotNr-1]->endpoints[i].TransferRingbase = trb;
-                    x->slots[slotNr-1]->endpoints[i].pendingTransfer = false;
+                    for (i=0; i<NUM_ENDPOINTS; i++)
+                    {
+                        xhci_xfer_NormalTRB_t* trb = x->trb[slotNr-1][i];
+                        if (!trb) continue;
+                        MemSet(trb, 0, 256 * sizeof(xhci_xfer_NormalTRB_t));
+                        // Restore Link TRB at the end of the ring so replugged devices wrap cleanly
+                        xhci_LinkTRB_t* linkTrb = (xhci_LinkTRB_t*)(trb + 255);
+                        linkTrb->RingSegmentPtrLo = paging_getPhysAddr(trb);
+                        linkTrb->RingSegmentPtrHi = (uint32_t)(((uint64_t)paging_getPhysAddr(trb)) >> 32);
+                        linkTrb->IntTarget = 0;
+                        linkTrb->TC = 1;
+                        linkTrb->TRBtype = TRB_TYPE_LINK;
+                        // Software uses and maintains private copies of the Enqueue and Dequeue Pointers for each Transfer Ring.
+                        x->slots[slotNr-1]->endpoints[i].virtEnqTransferRingPtr = x->slots[slotNr-1]->endpoints[i].virtDeqTransferRingPtr = trb;
+                        x->slots[slotNr-1]->endpoints[i].TransferRingProducerCycleState = true; // PCS
+                        x->slots[slotNr-1]->endpoints[i].TransferCounter = 0; // Reset Transfer Counter
+                        x->slots[slotNr-1]->endpoints[i].timeEvent = 0;
+                        x->slots[slotNr-1]->endpoints[i].TransferRingbase = trb;
+                        x->slots[slotNr-1]->endpoints[i].pendingTransfer = false;
+                    }
                 }
 
                 // destroy port-slot-Link
