@@ -47,6 +47,14 @@
                         </VerticalStackLayout>
                         <Switch x:Name="OneTouchSwitch" Grid.Column="1" VerticalOptions="Center" Toggled="OnOneTouchToggled" />
                     </Grid>
+                    <BoxView HeightRequest="1" Color="{StaticResource BorderSubtle}" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <VerticalStackLayout Grid.Column="0" VerticalOptions="Center" Spacing="2">
+                            <Label x:Name="AiFallbackTitleLabel" Text="사람 없을 시 AI 자동 매칭" FontSize="14" FontAttributes="Bold" />
+                            <Label x:Name="AiFallbackDescLabel" Text="10초 내 매칭 상대가 없으면 AI와 대국 (끄면 사람만 대기)" FontSize="11" TextColor="{StaticResource TextSecondary}" />
+                        </VerticalStackLayout>
+                        <Switch x:Name="AiFallbackSwitch" Grid.Column="1" VerticalOptions="Center" Toggled="OnAiFallbackToggled" />
+                    </Grid>
                 </VerticalStackLayout>
             </Border>
 

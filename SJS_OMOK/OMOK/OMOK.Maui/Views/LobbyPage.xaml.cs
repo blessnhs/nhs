@@ -81,7 +81,7 @@ public partial class LobbyPage : ContentPage
         else if (User.Auto)
         {
             NetProcess.SendMatch();
-            await PopupNavigation.Instance.PushAsync(new MatchInfoPopup());
+            await PopupNavigation.Instance.PushAsync(new MatchInfoPopup(GameType.GameOmok, LaunchOmokAi));
         }
     }
 
@@ -285,7 +285,18 @@ public partial class LobbyPage : ContentPage
         }
 
         NetProcess.SendMatch(GameType.GameOmok);
-        await PopupNavigation.Instance.PushAsync(new MatchInfoPopup(GameType.GameOmok));
+        await PopupNavigation.Instance.PushAsync(new MatchInfoPopup(GameType.GameOmok, LaunchOmokAi));
+    }
+
+    private async void LaunchOmokAi()
+    {
+        User.myInfo.ai_reset_flag = false;
+        await Navigation.PushModalAsync(new SingleMatchPage());
+    }
+
+    private async void LaunchBadukAi()
+    {
+        await Navigation.PushModalAsync(new BadukAiPage());
     }
 
     private async void OnSingleMatchClicked(object? sender, EventArgs e)
@@ -311,7 +322,7 @@ public partial class LobbyPage : ContentPage
         }
 
         NetProcess.SendMatch(GameType.GameBaduk);
-        await PopupNavigation.Instance.PushAsync(new MatchInfoPopup(GameType.GameBaduk));
+        await PopupNavigation.Instance.PushAsync(new MatchInfoPopup(GameType.GameBaduk, LaunchBadukAi));
     }
 
     private void RefreshPuzzleProgress()

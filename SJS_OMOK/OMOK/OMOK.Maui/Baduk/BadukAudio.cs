@@ -4,6 +4,7 @@ internal static class BadukAudio
 {
     private const string SoundKey = "BadukSettings.SoundEnabled";
     private const string OneTouchKey = "BadukSettings.OneTouchPlace";
+    private const string AiFallbackKey = "MatchSettings.AiFallback";
 
     internal static bool IsSoundEnabled
     {
@@ -15,6 +16,12 @@ internal static class BadukAudio
     {
         get => Preferences.Default.Get(OneTouchKey, false);
         set => Preferences.Default.Set(OneTouchKey, value);
+    }
+
+    internal static bool IsAiMatchFallbackEnabled
+    {
+        get => Preferences.Default.Get(AiFallbackKey, true);
+        set => Preferences.Default.Set(AiFallbackKey, value);
     }
 
     internal static void PlayStone()

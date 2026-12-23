@@ -34,10 +34,13 @@ public partial class SettingPage : ContentPage
             SoundDescLabel.Text = "Stone placement, capture &amp; byo-yomi alerts";
             OneTouchTitleLabel.Text = "1-Touch Instant Place";
             OneTouchDescLabel.Text = "Off = aim first, tap again to confirm";
+            AiFallbackTitleLabel.Text = "AI Match if No Opponent";
+            AiFallbackDescLabel.Text = "Match with AI after 10s if no human is found";
         }
 
         SoundSwitch.IsToggled = OMOK.Baduk.BadukAudio.IsSoundEnabled;
         OneTouchSwitch.IsToggled = OMOK.Baduk.BadukAudio.IsOneTouchPlace;
+        AiFallbackSwitch.IsToggled = OMOK.Baduk.BadukAudio.IsAiMatchFallbackEnabled;
     }
 
     private void OnSoundToggled(object? sender, ToggledEventArgs e)
@@ -48,6 +51,11 @@ public partial class SettingPage : ContentPage
     private void OnOneTouchToggled(object? sender, ToggledEventArgs e)
     {
         OMOK.Baduk.BadukAudio.IsOneTouchPlace = e.Value;
+    }
+
+    private void OnAiFallbackToggled(object? sender, ToggledEventArgs e)
+    {
+        OMOK.Baduk.BadukAudio.IsAiMatchFallbackEnabled = e.Value;
     }
 
     private async void OnCloseClicked(object? sender, EventArgs e)
