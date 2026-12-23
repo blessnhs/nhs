@@ -18,11 +18,13 @@ public partial class LobbyPage : ContentPage
     private readonly ObservableCollection<RoomListItem> _rooms = new();
     private IDispatcherTimer? _lobbyPollTimer;
     private bool _inRoom = false;
+    private BadukRoomPage? _hiddenBadukRoom;
 
     public LobbyPage()
     {
         InitializeComponent();
         RoomListView.ItemsSource = _rooms;
+        RefreshBadukMatchCard();
 
         User.SessionUpdated += OnSessionUpdated;
         NetProcess.LoginCompleted += OnLoginCompleted;
@@ -110,7 +112,6 @@ public partial class LobbyPage : ContentPage
             MatchSubLabel.Text = "1:1 Online Omok";
             AiTitleLabel.Text = "Omok AI";
             AiSubLabel.Text = "Practice Gomoku / Renju";
-            BadukMatchTitleLabel.Text = "Baduk Match";
             BadukMatchSubLabel.Text = "19x19 Online Go";
             BadukAiTitleLabel.Text = "Baduk AI";
             BadukAiSubLabel.Text = "19x19 Go Practice";
@@ -165,7 +166,7 @@ public partial class LobbyPage : ContentPage
         User.state = PlayerState.Room;
 
         if (res.VarGameType == GameType.GameBaduk)
-            await Navigation.PushModalAsync(new BadukRoomPage(() => _inRoom = false));
+            await Navigation.PushModalAsync(new BadukRoomPage(OnBadukRoomHidden, OnBadukRoomClosed));
         else
             await Navigation.PushModalAsync(new RoomPage(() => _inRoom = false));
     }
@@ -183,10 +184,60 @@ public partial class LobbyPage : ContentPage
         User.state = PlayerState.Room;
 
         if (res.VarGameType == GameType.GameBaduk)
-            await Navigation.PushModalAsync(new BadukRoomPage(() => _inRoom = false));
+            await Navigation.PushModalAsync(new BadukRoomPage(OnBadukRoomHidden, OnBadukRoomClosed));
         else
             await Navigation.PushModalAsync(new RoomPage(() => _inRoom = false));
     }
+
+    private void RefreshBadukMatchCard()
+    {
+        BadukMatchTitleLabel.Text = _hiddenBadukRoom != null
+            ? (User.Locale == "ko" ? "바둑 대국 이어하기" : "Resume Baduk")
+            : (User.Locale == "ko" ? "바둑 실시간 매칭" : "Baduk Match");
+        BadukMatchSubLabel.Text = _hiddenBadukRoom is { } room
+            ? (User.Locale == "ko" ? $"{room.RoomId}번 방" : $"Room {room.RoomId}")
+            : (User.Locale == "ko" ? "19줄 정통 바둑 1:1 대국" : "19×19 Baduk 1 vs 1");
+    }
+
+
+    private void OnBadukRoomHidden(BadukRoomPage room)
+    {
+        _hiddenBadukRoom = room;
+        RefreshBadukMatchCard();
+
+    }
+
+    private void OnBadukRoomClosed()
+    {
+        _inRoom = false;
+        _hiddenBadukRoom = null;
+        RefreshBadukMatchCard();
+    }
+
+    private async void OnResumeBadukClicked(object? sender, EventArgs e)
+    {
+        if (_hiddenBadukRoom is not { } room)
+            return;
+
+        if (!User.IsLogin || User.CurrentRoomId != room.RoomId)
+        {
+            await DisplayAlertAsync("바둑", "기존 대국 연결을 확인할 수 없습니다.", "확인");
+            return;
+        }
+
+        _hiddenBadukRoom = null;
+        RefreshBadukMatchCard();
+        try
+        {
+            await Navigation.PushModalAsync(room);
+        }
+        catch
+        {
+            OnBadukRoomHidden(room);
+            throw;
+        }
+    }
+
 
     private async void OnProfileClicked(object? sender, EventArgs e)
     {
@@ -205,6 +256,13 @@ public partial class LobbyPage : ContentPage
 
     private async void OnMatchClicked(object? sender, EventArgs e)
     {
+        if (_hiddenBadukRoom != null)
+        {
+            OnResumeBadukClicked(sender, e);
+            return;
+        }
+
+
         if (!User.IsLogin)
         {
             DependencyService.Get<IMethodExt>()?.ShowToast("먼저 구글 로그인을 완료해 주세요.");
@@ -224,6 +282,13 @@ public partial class LobbyPage : ContentPage
 
     private async void OnBadukMatchClicked(object? sender, EventArgs e)
     {
+        if (_hiddenBadukRoom != null)
+        {
+            OnResumeBadukClicked(sender, e);
+            return;
+        }
+
+
         if (!User.IsLogin)
         {
             DependencyService.Get<IMethodExt>()?.ShowToast("먼저 구글 로그인을 완료해 주세요.");

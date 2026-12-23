@@ -365,17 +365,15 @@ public sealed class BadukEngine
 
     public (bool IsPass, int X, int Y) ChooseAiMove(eTeam aiTeam, BadukAiDifficulty difficulty = BadukAiDifficulty.Normal)
     {
-        eTeam opp = aiTeam == eTeam.Black ? eTeam.White : eTeam.Black;
-        int bestScore = int.MinValue;
-        int bestX = -1, bestY = -1;
-
-        int noiseMax = difficulty switch
+        eTeam opponent = aiTeam == eTeam.Black ? eTeam.White : eTeam.Black;
+        int noise = difficulty switch
         {
-            BadukAiDifficulty.Easy => 40,
+            BadukAiDifficulty.Easy => 12,
             BadukAiDifficulty.Hard => 2,
-            _ => 8
+            _ => 5
         };
 
+        var candidates = new List<(int X, int Y, int Score)>();
         for (int y = 0; y < Size; y++)
         {
             for (int x = 0; x < Size; x++)
@@ -383,92 +381,198 @@ public sealed class BadukEngine
                 if (Board[y, x] != eTeam.None || (x == KoX && y == KoY))
                     continue;
 
-                int score = EvaluateMove(x, y, aiTeam, opp);
-                if (score == int.MinValue)
+                int score = EvaluateMove(x, y, aiTeam, opponent);
+                if (score > 0)
+                    candidates.Add((x, y, score + _rng.Next(noise)));
+            }
+        }
+
+        int searchWidth = difficulty switch
+        {
+            BadukAiDifficulty.Hard => 12,
+            BadukAiDifficulty.Normal => 5,
+            _ => 1
+        };
+
+        double bestScore = double.NegativeInfinity;
+        int bestX = -1;
+        int bestY = -1;
+        foreach (var candidate in candidates.OrderByDescending(move => move.Score).Take(searchWidth))
+        {
+            double score = candidate.Score;
+            if (difficulty != BadukAiDifficulty.Easy)
+                score -= MeasureCaptureThreat(candidate.X, candidate.Y, aiTeam, opponent);
+
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestX = candidate.X;
+                bestY = candidate.Y;
+            }
+        }
+
+        return (bestX < 0, bestX, bestY);
+    }
+
+    private int MeasureCaptureThreat(int x, int y, eTeam team, eTeam opponent)
+    {
+        if (TryPlace(x, y, team, out _) != BadukPlaceStatus.Ok)
+            return 0;
+
+        try
+        {
+            // Groups sharing their last liberty can all be taken by one reply.
+            var threatenedByPoint = new Dictionary<(int X, int Y), int>();
+            var visited = new HashSet<(int X, int Y)>();
+            for (int row = 0; row < Size; row++)
+            {
+                for (int col = 0; col < Size; col++)
+                {
+                    if (Board[row, col] != team || visited.Contains((col, row)))
+                        continue;
+
+                    var (group, liberties) = CollectGroup(col, row, team);
+                    visited.UnionWith(group);
+                    if (liberties != 1)
+                        continue;
+
+                    var liberty = FindLastLiberty(group);
+                    threatenedByPoint[liberty] = threatenedByPoint.GetValueOrDefault(liberty) + group.Count;
+                }
+            }
+
+            foreach (var reply in threatenedByPoint.OrderByDescending(entry => entry.Value))
+            {
+                if (TryPlace(reply.Key.X, reply.Key.Y, opponent, out var captured) != BadukPlaceStatus.Ok)
                     continue;
 
-                if (difficulty == BadukAiDifficulty.Hard && (x == 3 || x == 9 || x == 15) && (y == 3 || y == 9 || y == 15))
-                    score += 8;
+                int loss = captured.Count;
+                RestoreSnapshot(_history.Pop());
+                return loss * 65;
+            }
 
-                score += _rng.Next(0, noiseMax);
-                if (score > bestScore)
+            return 0;
+        }
+        finally
+        {
+            RestoreSnapshot(_history.Pop());
+        }
+    }
+
+    private (int X, int Y) FindLastLiberty(List<(int X, int Y)> group)
+    {
+        foreach (var stone in group)
+        {
+            for (int direction = 0; direction < Dx.Length; direction++)
+            {
+                int x = stone.X + Dx[direction];
+                int y = stone.Y + Dy[direction];
+                if (x >= 0 && x < Size && y >= 0 && y < Size && Board[y, x] == eTeam.None)
+                    return (x, y);
+            }
+        }
+
+        throw new InvalidOperationException("The group has no liberties.");
+    }
+
+    private int EvaluateMove(int x, int y, eTeam team, eTeam opponent)
+    {
+        int edgeX = Math.Min(x, Size - 1 - x);
+        int edgeY = Math.Min(y, Size - 1 - y);
+        int closestStone = 7;
+        int nearbyFriendly = 0;
+        int nearbyEnemy = 0;
+        for (int ny = Math.Max(0, y - 6); ny <= Math.Min(Size - 1, y + 6); ny++)
+        {
+            for (int nx = Math.Max(0, x - 6); nx <= Math.Min(Size - 1, x + 6); nx++)
+            {
+                if (Board[ny, nx] == eTeam.None)
+                    continue;
+
+                int distance = Math.Max(Math.Abs(nx - x), Math.Abs(ny - y));
+                closestStone = Math.Min(closestStone, distance);
+                if (distance <= 2)
                 {
-                    bestScore = score;
-                    bestX = x;
-                    bestY = y;
+                    if (Board[ny, nx] == team)
+                        nearbyFriendly++;
+                    else
+                        nearbyEnemy++;
                 }
             }
         }
 
-        if (bestX < 0 || bestScore < -50)
-            return (true, -1, -1);
+        // Prefer open corner points, then playable extensions along a side.
+        int line = Math.Min(edgeX, edgeY);
+        int score = line switch { 0 => -13, 1 => -6, 2 or 3 => 9, _ => 0 };
+        if (edgeX is 2 or 3 && edgeY is 2 or 3 && (edgeX == 3 || edgeY == 3))
+            score += closestStone >= 5 ? 27 : 0;
+        score += Math.Min(closestStone, 4) * 3;
+        score -= nearbyFriendly * 5;
 
-        return (false, bestX, bestY);
-    }
-
-    private int EvaluateMove(int x, int y, eTeam aiTeam, eTeam opp)
-    {
-        Board[y, x] = aiTeam;
-        int captureCount = 0;
-        int atariOppBonus = 0;
-        int saveOwnBonus = 0;
-        int friendlyAdj = 0;
-        int oppAdj = 0;
-
-        var removed = new List<(int X, int Y)>();
-        for (int d = 0; d < 4; d++)
+        int rescuedStones = 0;
+        int friendlyNeighbors = 0;
+        int neighbors = 0;
+        var checkedFriendly = new HashSet<(int X, int Y)>();
+        for (int d = 0; d < Dx.Length; d++)
         {
             int nx = x + Dx[d];
             int ny = y + Dy[d];
-            if (nx < 0 || ny < 0 || nx >= Size || ny >= Size)
+            if (nx < 0 || nx >= Size || ny < 0 || ny >= Size)
                 continue;
 
-            if (Board[ny, nx] == opp)
-            {
-                oppAdj++;
-                var (g, libs) = CollectGroup(nx, ny, opp);
-                if (libs == 0)
-                {
-                    captureCount += g.Count;
-                    removed.AddRange(g);
-                }
-                else if (libs == 1)
-                {
-                    atariOppBonus += g.Count * 22;
-                }
-            }
-            else if (Board[ny, nx] == aiTeam)
-            {
-                friendlyAdj++;
-            }
+            neighbors++;
+            if (Board[ny, nx] != team)
+                continue;
+
+            friendlyNeighbors++;
+            if (checkedFriendly.Contains((nx, ny)))
+                continue;
+
+            var (group, liberties) = CollectGroup(nx, ny, team);
+            checkedFriendly.UnionWith(group);
+            if (liberties == 1)
+                rescuedStones += group.Count;
         }
 
-        var (myGroup, myLibs) = CollectGroup(x, y, aiTeam);
-        Board[y, x] = eTeam.None;
+        if (TryPlace(x, y, team, out var captured) != BadukPlaceStatus.Ok)
+            return int.MinValue;
 
-        if (myLibs == 0 && captureCount == 0)
-            return int.MinValue; // Suicide
+        try
+        {
+            var (ownGroup, ownLiberties) = CollectGroup(x, y, team);
+            if (captured.Count == 0 && friendlyNeighbors == neighbors && rescuedStones == 0)
+                return int.MinValue;
 
-        // Avoid filling own true eye unless capturing
-        if (captureCount == 0 && friendlyAdj == 4)
-            return -100;
+            score += captured.Count * 65;
+            if (ownLiberties == 1)
+                score -= 28 + ownGroup.Count * 14;
+            else
+                score += rescuedStones * 28 + Math.Min(ownLiberties, 4) * 2;
 
-        // Check if placing here extends an atari friendly group
-        if (myGroup.Count > 1 && myLibs >= 2)
-            saveOwnBonus += myGroup.Count * 10;
+            var checkedEnemies = new HashSet<(int X, int Y)>();
+            for (int d = 0; d < Dx.Length; d++)
+            {
+                int nx = x + Dx[d];
+                int ny = y + Dy[d];
+                if (nx < 0 || nx >= Size || ny < 0 || ny >= Size || Board[ny, nx] != opponent ||
+                    checkedEnemies.Contains((nx, ny)))
+                    continue;
 
-        int score = captureCount * 80 + atariOppBonus + saveOwnBonus + myLibs * 5;
-        score += oppAdj * 6 + friendlyAdj * 4;
+                var (group, liberties) = CollectGroup(nx, ny, opponent);
+                checkedEnemies.UnionWith(group);
+                if (liberties == 1 && ownLiberties > 1)
+                    score += 10 + group.Count * 3;
+            }
 
-        // Opening star points / 3-4 / 4-4 heuristics
-        bool isStar = (x == 3 || x == 9 || x == 15) && (y == 3 || y == 9 || y == 15);
-        if (isStar) score += 16;
+            // Avoid filling friendly space with no opposing pressure.
+            if (nearbyEnemy == 0 && nearbyFriendly >= 4 && rescuedStones == 0 && captured.Count == 0)
+                score -= 20;
 
-        int edgeDistX = Math.Min(x, Size - 1 - x);
-        int edgeDistY = Math.Min(y, Size - 1 - y);
-        if (edgeDistX == 0 || edgeDistY == 0) score -= 10;
-        else if ((edgeDistX == 2 || edgeDistX == 3) && (edgeDistY == 2 || edgeDistY == 3)) score += 12;
-
-        return score;
+            return score;
+        }
+        finally
+        {
+            RestoreSnapshot(_history.Pop());
+        }
     }
 }

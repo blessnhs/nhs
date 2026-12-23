@@ -114,7 +114,7 @@ public class MainActivity : MauiAppCompatActivity
         if (signInCancellation != null || IsFinishing || IsDestroyed)
             return;
 
-        using var lifetime = new CancellationTokenSource();
+        using var lifetime = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         using var cancellation = new CancellationSignal();
         using var registration = lifetime.Token.Register(cancellation.Cancel);
         signInCancellation = lifetime;
@@ -132,7 +132,7 @@ public class MainActivity : MauiAppCompatActivity
 
                 try
                 {
-                    var clearCallback = new CredentialCallback();
+                    using var clearCallback = new CredentialCallback();
                     manager.ClearCredentialStateAsync(new ClearCredentialStateRequest(), cancellation, executor, clearCallback);
                     await clearCallback.Completion.WaitAsync(lifetime.Token);
                 }
@@ -158,10 +158,9 @@ public class MainActivity : MauiAppCompatActivity
             {
                 rawResponse = await RequestGoogleCredentialAsync(manager, executor, option, cancellation, lifetime.Token);
             }
-            catch (System.OperationCanceledException ex) when (!refresh &&
-                ex.Message.Contains("Account reauth failed", StringComparison.OrdinalIgnoreCase))
+            catch (CredentialFailure ex) when (!refresh && ex.RetryWithAccountPicker)
             {
-                Android.Util.Log.Warn("OMOK.GoogleSignIn", "SIWG returned [16] Account reauth failed; retrying with GetGoogleIdOption.");
+                Android.Util.Log.Warn("OMOK.GoogleSignIn", "Retrying Google sign-in with the account picker.");
                 var fallbackOption = new GetGoogleIdOption.Builder()
                     .SetServerClientId(GoogleWebClientId)
                     .SetFilterByAuthorizedAccounts(false)
@@ -201,15 +200,22 @@ public class MainActivity : MauiAppCompatActivity
             Android.Util.Log.Info("OMOK.GoogleSignIn", $"Google sign-in succeeded ({User.EMail}).");
             Android.Widget.Toast.MakeText(this, $"구글 인증 완료 ({User.EMail}), 서버 연결 중...", Android.Widget.ToastLength.Short)?.Show();
         }
+        catch (System.OperationCanceledException) when (lifetime.IsCancellationRequested && !IsFinishing && !IsDestroyed)
+        {
+            if (!refresh)
+                Android.Widget.Toast.MakeText(this, "구글 로그인 시간이 초과되었습니다. 다시 시도해 주세요.", Android.Widget.ToastLength.Long)?.Show();
+        }
         catch (System.OperationCanceledException ex)
         {
             Android.Util.Log.Warn("OMOK.GoogleSignIn", $"Google sign-in canceled: {ex.Message}");
-            Android.Widget.Toast.MakeText(this, "구글 로그인이 취소되었습니다. 오프라인 AI 대전은 계속 이용할 수 있습니다.", Android.Widget.ToastLength.Short)?.Show();
+            if (!refresh && !IsFinishing && !IsDestroyed)
+                Android.Widget.Toast.MakeText(this, "구글 로그인이 취소되었습니다. 오프라인 AI 대전은 계속 이용할 수 있습니다.", Android.Widget.ToastLength.Short)?.Show();
         }
         catch (Exception ex)
         {
             Android.Util.Log.Warn("OMOK.GoogleSignIn", $"Google sign-in failed ({ex.GetType().Name}): {ex.Message}");
-            Android.Widget.Toast.MakeText(this, $"구글 로그인 실패: {ex.Message}", Android.Widget.ToastLength.Long)?.Show();
+            if (!refresh && !IsFinishing && !IsDestroyed)
+                Android.Widget.Toast.MakeText(this, $"구글 로그인 실패: {ex.Message}", Android.Widget.ToastLength.Long)?.Show();
         }
         finally
         {
@@ -219,7 +225,7 @@ public class MainActivity : MauiAppCompatActivity
         }
     }
 
-    private Task<Java.Lang.Object> RequestGoogleCredentialAsync(
+    private async Task<Java.Lang.Object> RequestGoogleCredentialAsync(
         ICredentialManager manager,
         Java.Util.Concurrent.IExecutor executor,
         CredentialOption option,
@@ -229,9 +235,9 @@ public class MainActivity : MauiAppCompatActivity
         var request = new GetCredentialRequest.Builder()
             .AddCredentialOption(option)
             .Build();
-        var callback = new CredentialCallback();
+        using var callback = new CredentialCallback();
         manager.GetCredentialAsync(this, request, cancellation, executor, callback);
-        return callback.Completion.WaitAsync(token);
+        return await callback.Completion.WaitAsync(token);
     }
 
     private static (string Subject, long Expiry) ReadGoogleClaims(string idToken)
@@ -267,20 +273,33 @@ public class MainActivity : MauiAppCompatActivity
 
         public void OnError(Java.Lang.Object error)
         {
-            var errorType = error?.Class?.Name ?? "unknown";
-            var errorMessage = error?.ToString() ?? "";
-            Android.Util.Log.Warn("OMOK.GoogleSignIn", $"Credential Manager error: {errorType} - {errorMessage}");
+            string type = error?.Class?.Name ?? "";
+            string detail = error?.ToString() ?? "";
+            bool reauthFailed = detail.Contains("Account reauth failed", StringComparison.OrdinalIgnoreCase);
+            bool noCredential = type.EndsWith(".NoCredentialException", StringComparison.Ordinal);
 
-            if (errorType == "androidx.credentials.exceptions.GetCredentialCancellationException")
+            if (!reauthFailed && type.EndsWith(".GetCredentialCancellationException", StringComparison.Ordinal))
             {
-                result.TrySetException(new System.OperationCanceledException(
-                    string.IsNullOrWhiteSpace(errorMessage) ? "GetCredentialCancellationException" : errorMessage));
+                result.TrySetCanceled();
                 return;
             }
 
-            result.TrySetException(new InvalidOperationException($"{errorType}: {errorMessage}"));
+            Android.Util.Log.Warn("OMOK.GoogleSignIn",
+                $"Credential Manager returned {type}; reauthFailed={reauthFailed}.");
+            string message = reauthFailed
+                ? "선택한 Google 계정을 다시 인증하지 못했습니다. 기기에서 계정을 확인해 주세요."
+                : noCredential
+                    ? "Google 로그인 정보를 가져오지 못했습니다. 기기의 Google 계정과 앱의 OAuth 등록을 확인해 주세요."
+                    : "Google 로그인에 실패했습니다. 앱의 Android OAuth 등록을 확인해 주세요.";
+            result.TrySetException(new CredentialFailure(message, reauthFailed || noCredential));
         }
     }
+
+    private sealed class CredentialFailure(string message, bool retryWithAccountPicker) : Exception(message)
+    {
+        internal bool RetryWithAccountPicker { get; } = retryWithAccountPicker;
+    }
+
 
     public override void OnWindowFocusChanged(bool hasFocus)
     {
