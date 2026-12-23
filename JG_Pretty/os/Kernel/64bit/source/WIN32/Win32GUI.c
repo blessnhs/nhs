@@ -94,10 +94,31 @@ WIN32_WINDOW* Win32_GetWindowByHwnd(WIN32_PROCESS* pProc, W32_HWND hwnd)
     return &pProc->windows[wi];
 }
 
+static BOOL title_is_ppsspp(const char* s)
+{
+    if (!s) return FALSE;
+    for (; *s; s++)
+    {
+        if ((s[0] == 'P' || s[0] == 'p') &&
+            (s[1] == 'P' || s[1] == 'p') &&
+            (s[2] == 'S' || s[2] == 's') &&
+            (s[3] == 'S' || s[3] == 's') &&
+            (s[4] == 'P' || s[4] == 'p') &&
+            (s[5] == 'P' || s[5] == 'p'))
+            return TRUE;
+    }
+    return FALSE;
+}
+
 BOOL Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, int clientH)
 {
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
     if (!pWin || pWin->isChild || pWin->jgWinId == WINDOW_INVALIDID) return FALSE;
+    if (title_is_ppsspp(pWin->title) && (clientW > 480 || clientH > 272))
+    {
+        clientW = 480;
+        clientH = 272;
+    }
     int newW = clientW + 4;
     int newH = clientH + WINDOW_TITLEBAR_HEIGHT + 2;
     RECT stScreen;
@@ -1272,6 +1293,11 @@ static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpCla
     int sw = GetRectangleWidth(&stScreen), sh = GetRectangleHeight(&stScreen);
     if (w == W32_CW_USEDEFAULT || w <= 0) w = 520;
     if (h == W32_CW_USEDEFAULT || h <= 0) h = 380;
+    if (title_is_ppsspp(lpWindowName))
+    {
+        w = 480 + 4;
+        h = 272 + WINDOW_TITLEBAR_HEIGHT + 2;
+    }
     if (x == W32_CW_USEDEFAULT) x = (sw - w) / 2;
     if (y == W32_CW_USEDEFAULT) y = (sh - h) / 2;
     if (x < 10) x = 10;
