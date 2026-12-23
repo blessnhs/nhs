@@ -36,6 +36,7 @@
 #include "DebugLog.h"
 #include "GPU/i915_kbl.h"
 #include "GPU/amd_si.h"
+#include "HID/i2c_touchpad.h"
 #include "NETPROTOCOL/fd.h"
 #include "NETPROTOCOL/if.h"
 #include "NETPROTOCOL/dhcp.h"
@@ -240,6 +241,7 @@ void Main( void )
 		AMD_SI_GFX_Init();
 		AMD_SI_API_Init();
 	}
+	I2C_Touchpad_Init();
 
 
     CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
