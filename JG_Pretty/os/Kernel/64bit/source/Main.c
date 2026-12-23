@@ -35,6 +35,7 @@
 #include "FS/vfs.h"
 #include "DebugLog.h"
 #include "GPU/i915_kbl.h"
+#include "GPU/amd_si.h"
 #include "NETPROTOCOL/fd.h"
 #include "NETPROTOCOL/if.h"
 #include "NETPROTOCOL/dhcp.h"
@@ -233,6 +234,7 @@ void Main( void )
 		I915_KBL_RCS_Init();
 		I915_KBL_API_Init();
 	}
+	AMD_SI_Init();
 
 
     CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
