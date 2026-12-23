@@ -1,3 +1,4 @@
+using OMOK.Baduk;
 using System.Collections.ObjectModel;
 using OMOK.Navigation;
 using OMOK.Network;
@@ -42,6 +43,7 @@ public partial class LobbyPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        RefreshPuzzleProgress();
         if (User.IsLogin && !_inRoom)
             NetProcess.SendReqRoomList();
 
@@ -311,6 +313,19 @@ public partial class LobbyPage : ContentPage
         NetProcess.SendMatch(GameType.GameBaduk);
         await PopupNavigation.Instance.PushAsync(new MatchInfoPopup(GameType.GameBaduk));
     }
+
+    private void RefreshPuzzleProgress()
+    {
+        bool korean = User.Locale == "ko";
+        var progress = Enumerable.Range(0, 3).Select(i =>
+            $"{BadukPuzzleCatalog.DifficultyName(i, korean)} {BadukPuzzleProgress.Completed(i)}/{BadukPuzzleCatalog.StageCount}");
+        string title = korean ? "AI 묘수 풀이 · 사활문제" : "AI Life and Death";
+        BadukPuzzleButton.Text = $"{title}\n{string.Join(" · ", progress)}";
+    }
+
+    private async void OnBadukPuzzleClicked(object? sender, EventArgs e) =>
+        await Navigation.PushModalAsync(new BadukPuzzlePage());
+
 
     private async void OnBadukAiClicked(object? sender, EventArgs e)
     {
