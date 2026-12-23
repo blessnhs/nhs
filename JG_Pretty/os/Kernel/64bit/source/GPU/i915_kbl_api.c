@@ -12,6 +12,7 @@
 #include "../DebugLog.h"
 
 static MUTEX gs_i915ApiLock;
+extern BOOL I915_KBL_BCS_BenchAsyncFill4(QWORD dstGgtt, DWORD pitchBytes, WORD w, WORD h, DWORD color);
 
 static inline void api_clflush_range(const void* addr, DWORD len)
 {
@@ -132,7 +133,7 @@ BOOL I915_KBL_API_Init(void)
     /* Real-hardware 4x 1280x720 (3.52MB) CPU vs GPU BCS Fill + Copy benchmark */
     DWORD benchFillMs = 0, benchCopyMs = 0;
     DWORD cpuFillMs = 0, cpuCopyMs = 0;
-    DWORD gpuFill4Ms = 0, gpuCopy4Ms = 0;
+    DWORD gpuFill4Ms = 0, gpuAsyncFill4Ms = 0, gpuCopy4Ms = 0;
     BOOL benchFillOk = FALSE, benchCopyOk = FALSE;
     if (I915_KBL_API_CanUseHwBlit())
     {
@@ -197,6 +198,10 @@ BOOL I915_KBL_API_Init(void)
                 I915_KBL_BCS_HwFill32(vaA, bp, 0, 0, (WORD)bw, (WORD)bh, 0x00123456U);
             gpuFill4Ms = (DWORD)(GetTickCount() - gt0);
 
+            QWORD gat0 = GetTickCount();
+            I915_KBL_BCS_BenchAsyncFill4(vaA, bp, (WORD)bw, (WORD)bh, 0x00654321U);
+            gpuAsyncFill4Ms = (DWORD)(GetTickCount() - gat0);
+
             QWORD ct1 = GetTickCount();
             for (int it = 0; it < 4; it++)
                 MemCpy(bufB, bufA, bsz);
@@ -217,8 +222,8 @@ BOOL I915_KBL_API_Init(void)
     DebugLog_Write("I915", "S4 API ready caps=0x%X 720pFill=%d(%ums) 720pCopy=%d(%ums) 3DPRIM=%d EU_PS=%d(0x%X)",
                    caps, (int)benchFillOk, benchFillMs, (int)benchCopyOk, benchCopyMs,
                    (int)st->rcs3dPrimOk, (int)st->rcsEuShaderOk, st->rcsRtPixel);
-    DebugLog_Write("I915", "S4 BENCH 4x720p Fill cpu=%ums gpu=%ums (%d%%) | Copy cpu=%ums gpu=%ums (%d%%)",
-                   cpuFillMs, gpuFill4Ms, fillGainPct, cpuCopyMs, gpuCopy4Ms, copyGainPct);
+    DebugLog_Write("I915", "S4 BENCH 4x720p Fill cpu=%ums syncGpu=%ums asyncGpu=%ums (%d%%) | Copy cpu=%ums gpu=%ums (%d%%)",
+                   cpuFillMs, gpuFill4Ms, gpuAsyncFill4Ms, fillGainPct, cpuCopyMs, gpuCopy4Ms, copyGainPct);
     return TRUE;
 }
 

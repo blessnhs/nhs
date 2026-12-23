@@ -245,9 +245,26 @@ static void rcs_emit_gen9_rt_write_eot(DWORD* insn, DWORD srcGrf)
             | 0U;                       /* BTI = 0 */
 }
 
+static void rcs_emit_gen9_solid_ps(DWORD* sh, DWORD rBits, DWORD gBits, DWORD bBits, DWORD aBits)
+{
+    rcs_emit_gen9_mov1_subreg_imm_f32(&sh[0],  112, 0U,  rBits);
+    rcs_emit_gen9_mov1_subreg_imm_f32(&sh[4],  112, 4U,  gBits);
+    rcs_emit_gen9_mov1_subreg_imm_f32(&sh[8],  112, 8U,  bBits);
+    rcs_emit_gen9_mov1_subreg_imm_f32(&sh[12], 112, 12U, aBits);
+    for (int ni = 0; ni < 4; ni++)
+    {
+        sh[16 + ni * 4 + 0] = 0x0000007EU;
+        sh[16 + ni * 4 + 1] = 0U;
+        sh[16 + ni * 4 + 2] = 0U;
+        sh[16 + ni * 4 + 3] = 0U;
+    }
+    rcs_emit_gen9_rt_write_eot(&sh[32], 112);
+}
+
 static int rcs_build_eu_ps_batch_ex(DWORD* outBuf, int maxDwords,
                                      QWORD vbGgtt, DWORD vbBytes,
-                                     DWORD psKspOffset, BOOL enableAlphaBlend,
+                                     DWORD psKspOffset, DWORD scissorOffset,
+                                     BOOL enableScissor, BOOL enableAlphaBlend,
                                      QWORD fenceGgtt, DWORD fenceSeqno)
 {
     if (!outBuf || maxDwords < 200) return 0;
@@ -279,7 +296,7 @@ static int rcs_build_eu_ps_batch_ex(DWORD* outBuf, int maxDwords,
 
     outBuf[n++] = I915_CMD_3DSTATE_VP_CC_PTRS;  outBuf[n++] = 0x00000140U;
     outBuf[n++] = I915_CMD_3DSTATE_BLEND_PTRS;  outBuf[n++] = 0x00000181U; /* offset 0x180 + pointer valid */
-    outBuf[n++] = I915_CMD_3DSTATE_SCISSOR_PTRS; outBuf[n++] = 0x00000160U;
+    outBuf[n++] = I915_CMD_3DSTATE_SCISSOR_PTRS; outBuf[n++] = scissorOffset;
     outBuf[n++] = I915_CMD_3DSTATE_BT_PS_PTRS;   outBuf[n++] = 0x00000100U;
 
     outBuf[n++] = I915_CMD_3DSTATE_PUSH_VS;   outBuf[n++] = 0U;
@@ -309,7 +326,7 @@ static int rcs_build_eu_ps_batch_ex(DWORD* outBuf, int maxDwords,
     outBuf[n++] = 0U; outBuf[n++] = 0U;
 
     outBuf[n++] = I915_CMD_3DSTATE_RASTER;
-    outBuf[n++] = (1U << 16);
+    outBuf[n++] = (1U << 16) | (enableScissor ? (1U << 11) : 0U); /* CULLMODE_NONE | optional Scissor Enable */
     outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
 
     outBuf[n++] = I915_CMD_3DSTATE_MULTISAMPLE; outBuf[n++] = 0U;
@@ -564,7 +581,7 @@ BOOL I915_KBL_RCS_Init(void)
 
             int edw = rcs_build_eu_ps_batch_ex(st->rcsBatchCpu, 1024,
                                                I915_KBL_RCS_VB_VA, 48U,
-                                               0x00000200U, FALSE,
+                                               0x00000200U, 0x00000160U, FALSE, FALSE,
                                                fenceVa, 0x3D150004U);
             if (edw > 0)
             {
@@ -635,7 +652,7 @@ BOOL I915_KBL_RCS_Init(void)
 
             int bdw = rcs_build_eu_ps_batch_ex(st->rcsBatchCpu, 1024,
                                                I915_KBL_RCS_VB_VA, 48U,
-                                               0x00000300U, TRUE,
+                                               0x00000300U, 0x00000160U, FALSE, TRUE,
                                                fenceVa, 0x3D150005U);
             if (bdw > 0)
             {
@@ -652,8 +669,68 @@ BOOL I915_KBL_RCS_Init(void)
                     rcs_clflush_range(rtCpu, 16384U);
             }
             const DWORD* rtB = (const DWORD*)rtCpu;
-            DebugLog_Write("I915", "S3 BLEND=%d(0x%X) tl=0x%X center=0x%X br=0x%X",
-                           (int)blendOk, obs5, rtB[8 * 64 + 8], rtB[32 * 64 + 32], rtB[52 * 64 + 52]);
+            DebugLog_Write("I915", "S3 BLEND=%d(0x%X) tl=0x%X center=0x%X br=0x%X blendDw=0x%X",
+                           (int)blendOk, obs5, rtB[8 * 64 + 8], rtB[32 * 64 + 32], rtB[52 * 64 + 52],
+                           stD[(0x180 / 4) + 1]);
+
+            /* Test 6: 4-Quadrant Multi-Draw via SCISSOR_RECT (Red / Green / Blue / Yellow) */
+            static const DWORD qScis[4][2] = {
+                { (0U  << 16) | 0U,  (31U << 16) | 31U }, /* Q0 top-left */
+                { (0U  << 16) | 32U, (31U << 16) | 63U }, /* Q1 top-right */
+                { (32U << 16) | 0U,  (63U << 16) | 31U }, /* Q2 bottom-left */
+                { (32U << 16) | 32U, (63U << 16) | 63U }  /* Q3 bottom-right */
+            };
+            static const DWORD qScisOff[4] = { 0x1A0U, 0x1C0U, 0x1E0U, 0x600U };
+            static const DWORD qShOff[4]   = { 0x200U, 0x300U, 0x400U, 0x500U };
+            static const DWORD qCol[4][4]  = {
+                { 0x3F800000U, 0x00000000U, 0x00000000U, 0x3F800000U }, /* Q0 Red    */
+                { 0x00000000U, 0x3F800000U, 0x00000000U, 0x3F800000U }, /* Q1 Green  */
+                { 0x00000000U, 0x00000000U, 0x3F800000U, 0x3F800000U }, /* Q2 Blue   */
+                { 0x3F800000U, 0x3F800000U, 0x00000000U, 0x3F800000U }  /* Q3 Yellow */
+            };
+            static const DWORD fullTri[12] = {
+                0xBF800000U, 0xBF800000U, 0x3F000000U, 0x3F800000U,
+                0x43800000U, 0xBF800000U, 0x3F000000U, 0x3F800000U,
+                0xBF800000U, 0x43800000U, 0x3F000000U, 0x3F800000U
+            };
+            MemCpy(st->rcsVbCpu, fullTri, sizeof(fullTri));
+            rcs_clflush_range(st->rcsVbCpu, 4096U);
+            for (int q = 0; q < 4; q++)
+            {
+                stD[(qScisOff[q] / 4) + 0] = qScis[q][0];
+                stD[(qScisOff[q] / 4) + 1] = qScis[q][1];
+                rcs_emit_gen9_solid_ps(stD + (qShOff[q] / 4), qCol[q][0], qCol[q][1], qCol[q][2], qCol[q][3]);
+            }
+            stD[(0x180 / 4) + 0] = 0U;
+            stD[(0x180 / 4) + 1] = 0U;
+            rcs_clflush_range(stateCpu, 4096U);
+
+            int qOkCnt = 0;
+            for (int q = 0; q < 4; q++)
+            {
+                DWORD qObs = 0;
+                DWORD qSeq = 0x3D150006U + (DWORD)q;
+                int qdw = rcs_build_eu_ps_batch_ex(st->rcsBatchCpu, 1024,
+                                                   I915_KBL_RCS_VB_VA, 48U,
+                                                   qShOff[q], qScisOff[q], TRUE, FALSE,
+                                                   fenceVa, qSeq);
+                if (qdw > 0)
+                {
+                    rcs_clflush_range(st->rcsBatchCpu, 4096U);
+                    rcs_ring_emit(st, I915_MI_BATCH_BUFFER_START);
+                    rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA & 0xFFFFFFFCULL));
+                    rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA >> 32));
+                    rcs_ring_emit(st, I915_MI_NOOP);
+                    rcs_clflush_range(st->rcsRingCpu, RCS_RING_SIZE);
+                    I915_KBL_Write32(I915_RCS_BASE + I915_RING_TAIL, st->rcsRingTail);
+                    (void)I915_KBL_Read32(I915_RCS_BASE + I915_RING_TAIL);
+                    if (rcs_wait_seqno(st, qSeq, &qObs)) qOkCnt++;
+                }
+            }
+            rcs_clflush_range(rtCpu, 16384U);
+            DebugLog_Write("I915", "S3 QUAD4=%d/4 q0=0x%X q1=0x%X q2=0x%X q3=0x%X",
+                           qOkCnt, rtB[16 * 64 + 16], rtB[16 * 64 + 48],
+                           rtB[48 * 64 + 16], rtB[48 * 64 + 48]);
         }
 
         postHead   = I915_KBL_Read32(I915_RCS_BASE + I915_RING_HEAD);

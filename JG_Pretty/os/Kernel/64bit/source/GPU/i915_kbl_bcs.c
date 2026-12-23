@@ -242,6 +242,27 @@ BOOL I915_KBL_BCS_HwFill32(QWORD dstGgtt, DWORD pitchBytes,
     return ok;
 }
 
+BOOL I915_KBL_BCS_BenchAsyncFill4(QWORD dstGgtt, DWORD pitchBytes, WORD w, WORD h, DWORD color)
+{
+    I915_KBL_STATE* st = I915_KBL_GetMutableState();
+    if (!st || !st->bcsReady || !st->bcsFenceOk || st->bcsExeclistMode) return FALSE;
+    DWORD cmds[8];
+    if (!I915_KBL_BCS_EncodeColorBlt(cmds, 8, dstGgtt, pitchBytes, 0, 0, w, h, color))
+        return FALSE;
+    if (!I915_KBL_ForcewakeGet(I915_FORCEWAKE_BLITTER_GEN9, I915_FORCEWAKE_ACK_BLITTER_GEN9, TRUE))
+        return FALSE;
+    for (int f = 0; f < 4; f++)
+    {
+        for (int i = 0; i < 7; i++) bcs_ring_emit(st, cmds[i]);
+        bcs_ring_emit(st, I915_MI_NOOP);
+    }
+    st->bcsSeqno++;
+    DWORD obs = 0;
+    BOOL ok = I915_KBL_BCS_SubmitFlushFence(st->bcsSeqno, &obs);
+    I915_KBL_ForcewakeGet(I915_FORCEWAKE_BLITTER_GEN9, I915_FORCEWAKE_ACK_BLITTER_GEN9, FALSE);
+    return ok;
+}
+
 BOOL I915_KBL_BCS_HwCopy32(QWORD dstGgtt, DWORD dstPitch, WORD dx, WORD dy,
                            QWORD srcGgtt, DWORD srcPitch, WORD sx, WORD sy,
                            WORD w, WORD h)
