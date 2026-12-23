@@ -463,7 +463,7 @@ BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD chan
     {
         MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
         gs_hdaLastLpib = 0;
-        gs_hdaWritePos = 15360U; // 80ms safe initial lead ahead of DMA read cursor
+        gs_hdaWritePos = 23040U; // 120ms safe initial lead ahead of DMA read cursor (reduces PPSSPP stutter)
         gs_hdaStreaming = TRUE;
     }
     else
@@ -475,11 +475,11 @@ BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD chan
         gs_hdaLastLpib = lpib;
 
         DWORD queued = (gs_hdaWritePos + HDA_RING_BYTES - lpib) % HDA_RING_BYTES;
-        // If underrun/idle (hardware passed old write cursor) or first packet after silence, re-anchor 80ms ahead
-        if (!gs_hdaStreaming || queued < 960U || queued > (HDA_RING_BYTES - 32768U))
+        // If underrun/idle (hardware passed old write cursor) or first packet after silence, re-anchor 120ms ahead
+        if (!gs_hdaStreaming || queued < 192U || queued > (HDA_RING_BYTES - 32768U))
         {
-            gs_hdaWritePos = (lpib + 15360U) % HDA_RING_BYTES;
-            queued = 15360U;
+            gs_hdaWritePos = (lpib + 23040U) % HDA_RING_BYTES;
+            queued = 23040U;
             gs_hdaStreaming = TRUE;
         }
         // Prevent lapping hardware playhead if caller writes >1.1s ahead
