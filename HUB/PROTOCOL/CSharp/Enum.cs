@@ -22,7 +22,7 @@ public static partial class EnumReflection {
   static EnumReflection() {
     byte[] descriptorData = global::System.Convert.FromBase64String(
         string.Concat(
-          "CgpFbnVtLnByb3RvKuYSCghQUk9UT0NPTBIWChJJRF9QS1RfVkVSU0lPTl9S",
+          "CgpFbnVtLnByb3RvKu0VCghQUk9UT0NPTBIWChJJRF9QS1RfVkVSU0lPTl9S",
           "RVEQABIWChJJRF9QS1RfVkVSU0lPTl9SRVMQARIUChBJRF9QS1RfTE9HSU5f",
           "UkVREAISFAoQSURfUEtUX0xPR0lOX1JFUxADEhoKFklEX1BLVF9DUkVBVEVf",
           "Uk9PTV9SRVEQBBIaChZJRF9QS1RfQ1JFQVRFX1JPT01fUkVTEAUSGQoVSURf",
@@ -75,19 +75,31 @@ public static partial class EnumReflection {
           "SVNUX1JFUxBUEhgKFElEX1BLVF9ST09NX0NBTExfUkVREFUSGgoWSURfUEtU",
           "X1JPT01fQ0FMTF9TVEFURRBWEhYKEklEX1BLVF9ST09NX0FWX1JFURBXEhYK",
           "EklEX1BLVF9ST09NX0FWX1JFUxBYEhwKGElEX1BLVF9WSUVXSU5HX1FVT1RB",
-          "X1JFURBZEhwKGElEX1BLVF9WSUVXSU5HX1FVT1RBX1JFUxBaKq4BCglFcnJv",
-          "ckNvZGUSCwoHU3VjY2VzcxAAEhEKDURhdGFCYXNlRXJyb3IQARISCg5Mb2dp",
-          "bkR1cGxpY2F0ZRACEg8KC1N5c3RlbUVycm9yEAMSDwoLTG9naW5GYWlsZWQQ",
-          "BBIYChREdXBsaWNhdGVfRW50ZXJfUm9vbRAFEhcKE0NhbWVyYUxpbWl0RXhj",
-          "ZWVkZWQQBhIYChRWaWV3aW5nVGltZUV4aGF1c3RlZBAHKnYKEUNhbWVyYUNv",
-          "bnRyb2xUeXBlEhAKDFN3aXRjaENhbWVyYRAAEg0KCVF1YWxpdHlVcBABEg8K",
-          "C1F1YWxpdHlEb3duEAISCQoFRmxhc2gQAxIMCghTYXZlRmlsZRAEEgcKA01J",
-          "QxAFEg0KCU5pZ2h0TW9kZRAGKkYKDkFsZXJ0RXZlbnRUeXBlEg8KC0FsZXJ0",
-          "TW90aW9uEAASDgoKQWxlcnRTb3VuZBABEhMKD0FsZXJ0QmF0dGVyeUxvdxAC",
-          "QgJIAWIGcHJvdG8z"));
+          "X1JFURBZEhwKGElEX1BLVF9WSUVXSU5HX1FVT1RBX1JFUxBaEhQKEElEX1BL",
+          "VF9NQVRDSF9SRVEQWxIUChBJRF9QS1RfTUFUQ0hfUkVTEFwSGwoXSURfUEtU",
+          "X0NBTkNFTF9NQVRDSF9SRVEQXRIbChdJRF9QS1RfQ0FOQ0VMX01BVENIX1JF",
+          "UxBeEhMKD0lEX1BLVF9SQU5LX1JFURBfEhMKD0lEX1BLVF9SQU5LX1JFUxBg",
+          "Eh0KGUlEX1BLVF9DSEVDS19OSUNLTkFNRV9SRVEQYRIdChlJRF9QS1RfQ0hF",
+          "Q0tfTklDS05BTUVfUkVTEGISGAoUSURfUEtUX09NT0tfTU9WRV9SRVEQYxIY",
+          "ChRJRF9QS1RfT01PS19NT1ZFX1JFUxBkEhkKFUlEX1BLVF9CQURVS19NT1ZF",
+          "X1JFURBlEhkKFUlEX1BLVF9CQURVS19NT1ZFX1JFUxBmEhsKF0lEX1BLVF9C",
+          "QURVS19GSU5JU0hfTlRZEGcSFwoTSURfUEtUX01ZX0dSQURFX1JFURBoEhcK",
+          "E0lEX1BLVF9NWV9HUkFERV9SRVMQaSquAQoJRXJyb3JDb2RlEgsKB1N1Y2Nl",
+          "c3MQABIRCg1EYXRhQmFzZUVycm9yEAESEgoOTG9naW5EdXBsaWNhdGUQAhIP",
+          "CgtTeXN0ZW1FcnJvchADEg8KC0xvZ2luRmFpbGVkEAQSGAoURHVwbGljYXRl",
+          "X0VudGVyX1Jvb20QBRIXChNDYW1lcmFMaW1pdEV4Y2VlZGVkEAYSGAoUVmll",
+          "d2luZ1RpbWVFeGhhdXN0ZWQQByp2ChFDYW1lcmFDb250cm9sVHlwZRIQCgxT",
+          "d2l0Y2hDYW1lcmEQABINCglRdWFsaXR5VXAQARIPCgtRdWFsaXR5RG93bhAC",
+          "EgkKBUZsYXNoEAMSDAoIU2F2ZUZpbGUQBBIHCgNNSUMQBRINCglOaWdodE1v",
+          "ZGUQBipGCg5BbGVydEV2ZW50VHlwZRIPCgtBbGVydE1vdGlvbhAAEg4KCkFs",
+          "ZXJ0U291bmQQARITCg9BbGVydEJhdHRlcnlMb3cQAipICgVlVGVhbRIICgRO",
+          "b25lEAASCQoFV0hJVEUQARIJCgVCTEFDSxACEgcKA0FJTRADEgoKBkFXSElU",
+          "RRAEEgoKBkFCTEFDSxAFKicKBVN0YXRlEgsKB1ByZXBhcmUQABIICgRHYW1l",
+          "EAESBwoDRW5kEAIqJwoIR2FtZVR5cGUSDAoIR2FtZU9tb2sQABINCglHYW1l",
+          "QmFkdWsQAUICSAFiBnByb3RvMw=="));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { },
-        new pbr::GeneratedClrTypeInfo(new[] {typeof(global::PROTOCOL), typeof(global::ErrorCode), typeof(global::CameraControlType), typeof(global::AlertEventType), }, null, null));
+        new pbr::GeneratedClrTypeInfo(new[] {typeof(global::PROTOCOL), typeof(global::ErrorCode), typeof(global::CameraControlType), typeof(global::AlertEventType), typeof(global::eTeam), typeof(global::State), typeof(global::GameType), }, null, null));
   }
   #endregion
 
@@ -225,6 +237,21 @@ public enum PROTOCOL {
   [pbr::OriginalName("ID_PKT_ROOM_AV_RES")] IdPktRoomAvRes = 88,
   [pbr::OriginalName("ID_PKT_VIEWING_QUOTA_REQ")] IdPktViewingQuotaReq = 89,
   [pbr::OriginalName("ID_PKT_VIEWING_QUOTA_RES")] IdPktViewingQuotaRes = 90,
+  [pbr::OriginalName("ID_PKT_MATCH_REQ")] IdPktMatchReq = 91,
+  [pbr::OriginalName("ID_PKT_MATCH_RES")] IdPktMatchRes = 92,
+  [pbr::OriginalName("ID_PKT_CANCEL_MATCH_REQ")] IdPktCancelMatchReq = 93,
+  [pbr::OriginalName("ID_PKT_CANCEL_MATCH_RES")] IdPktCancelMatchRes = 94,
+  [pbr::OriginalName("ID_PKT_RANK_REQ")] IdPktRankReq = 95,
+  [pbr::OriginalName("ID_PKT_RANK_RES")] IdPktRankRes = 96,
+  [pbr::OriginalName("ID_PKT_CHECK_NICKNAME_REQ")] IdPktCheckNicknameReq = 97,
+  [pbr::OriginalName("ID_PKT_CHECK_NICKNAME_RES")] IdPktCheckNicknameRes = 98,
+  [pbr::OriginalName("ID_PKT_OMOK_MOVE_REQ")] IdPktOmokMoveReq = 99,
+  [pbr::OriginalName("ID_PKT_OMOK_MOVE_RES")] IdPktOmokMoveRes = 100,
+  [pbr::OriginalName("ID_PKT_BADUK_MOVE_REQ")] IdPktBadukMoveReq = 101,
+  [pbr::OriginalName("ID_PKT_BADUK_MOVE_RES")] IdPktBadukMoveRes = 102,
+  [pbr::OriginalName("ID_PKT_BADUK_FINISH_NTY")] IdPktBadukFinishNty = 103,
+  [pbr::OriginalName("ID_PKT_MY_GRADE_REQ")] IdPktMyGradeReq = 104,
+  [pbr::OriginalName("ID_PKT_MY_GRADE_RES")] IdPktMyGradeRes = 105,
 }
 
 public enum ErrorCode {
@@ -252,6 +279,26 @@ public enum AlertEventType {
   [pbr::OriginalName("AlertMotion")] AlertMotion = 0,
   [pbr::OriginalName("AlertSound")] AlertSound = 1,
   [pbr::OriginalName("AlertBatteryLow")] AlertBatteryLow = 2,
+}
+
+public enum eTeam {
+  [pbr::OriginalName("None")] None = 0,
+  [pbr::OriginalName("WHITE")] White = 1,
+  [pbr::OriginalName("BLACK")] Black = 2,
+  [pbr::OriginalName("AIM")] Aim = 3,
+  [pbr::OriginalName("AWHITE")] Awhite = 4,
+  [pbr::OriginalName("ABLACK")] Ablack = 5,
+}
+
+public enum State {
+  [pbr::OriginalName("Prepare")] Prepare = 0,
+  [pbr::OriginalName("Game")] Game = 1,
+  [pbr::OriginalName("End")] End = 2,
+}
+
+public enum GameType {
+  [pbr::OriginalName("GameOmok")] GameOmok = 0,
+  [pbr::OriginalName("GameBaduk")] GameBaduk = 1,
 }
 
 #endregion

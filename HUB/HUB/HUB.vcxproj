@@ -204,6 +204,7 @@
     <ClCompile Include="MainProcess\MSG\MSG_PLAYER_QUERY.cpp" />
     <ClCompile Include="MainProcess\MSG\MSG_PLAYER_QUERY_RES.cpp" />
     <ClCompile Include="Player\Player.cpp" />
+    <ClCompile Include="Player\Character.cpp" />
     <ClCompile Include="Player\PlayerContainer.cpp" />
     <ClCompile Include="Room\Room.cpp" />
     <ClCompile Include="Room\RoomContainer.cpp" />

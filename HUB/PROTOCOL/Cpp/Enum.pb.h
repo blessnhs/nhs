@@ -143,12 +143,27 @@ enum PROTOCOL : int {
   ID_PKT_ROOM_AV_RES = 88,
   ID_PKT_VIEWING_QUOTA_REQ = 89,
   ID_PKT_VIEWING_QUOTA_RES = 90,
+  ID_PKT_MATCH_REQ = 91,
+  ID_PKT_MATCH_RES = 92,
+  ID_PKT_CANCEL_MATCH_REQ = 93,
+  ID_PKT_CANCEL_MATCH_RES = 94,
+  ID_PKT_RANK_REQ = 95,
+  ID_PKT_RANK_RES = 96,
+  ID_PKT_CHECK_NICKNAME_REQ = 97,
+  ID_PKT_CHECK_NICKNAME_RES = 98,
+  ID_PKT_OMOK_MOVE_REQ = 99,
+  ID_PKT_OMOK_MOVE_RES = 100,
+  ID_PKT_BADUK_MOVE_REQ = 101,
+  ID_PKT_BADUK_MOVE_RES = 102,
+  ID_PKT_BADUK_FINISH_NTY = 103,
+  ID_PKT_MY_GRADE_REQ = 104,
+  ID_PKT_MY_GRADE_RES = 105,
   PROTOCOL_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
   PROTOCOL_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
 };
 bool PROTOCOL_IsValid(int value);
 constexpr PROTOCOL PROTOCOL_MIN = ID_PKT_VERSION_REQ;
-constexpr PROTOCOL PROTOCOL_MAX = ID_PKT_VIEWING_QUOTA_RES;
+constexpr PROTOCOL PROTOCOL_MAX = ID_PKT_MY_GRADE_RES;
 constexpr int PROTOCOL_ARRAYSIZE = PROTOCOL_MAX + 1;
 
 const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* PROTOCOL_descriptor();
@@ -252,6 +267,86 @@ inline bool AlertEventType_Parse(
   return ::PROTOBUF_NAMESPACE_ID::internal::ParseNamedEnum<AlertEventType>(
     AlertEventType_descriptor(), name, value);
 }
+enum eTeam : int {
+  None = 0,
+  WHITE = 1,
+  BLACK = 2,
+  AIM = 3,
+  AWHITE = 4,
+  ABLACK = 5,
+  eTeam_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
+  eTeam_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
+};
+bool eTeam_IsValid(int value);
+constexpr eTeam eTeam_MIN = None;
+constexpr eTeam eTeam_MAX = ABLACK;
+constexpr int eTeam_ARRAYSIZE = eTeam_MAX + 1;
+
+const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* eTeam_descriptor();
+template<typename T>
+inline const std::string& eTeam_Name(T enum_t_value) {
+  static_assert(::std::is_same<T, eTeam>::value ||
+    ::std::is_integral<T>::value,
+    "Incorrect type passed to function eTeam_Name.");
+  return ::PROTOBUF_NAMESPACE_ID::internal::NameOfEnum(
+    eTeam_descriptor(), enum_t_value);
+}
+inline bool eTeam_Parse(
+    const std::string& name, eTeam* value) {
+  return ::PROTOBUF_NAMESPACE_ID::internal::ParseNamedEnum<eTeam>(
+    eTeam_descriptor(), name, value);
+}
+enum State : int {
+  Prepare = 0,
+  Game = 1,
+  End = 2,
+  State_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
+  State_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
+};
+bool State_IsValid(int value);
+constexpr State State_MIN = Prepare;
+constexpr State State_MAX = End;
+constexpr int State_ARRAYSIZE = State_MAX + 1;
+
+const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* State_descriptor();
+template<typename T>
+inline const std::string& State_Name(T enum_t_value) {
+  static_assert(::std::is_same<T, State>::value ||
+    ::std::is_integral<T>::value,
+    "Incorrect type passed to function State_Name.");
+  return ::PROTOBUF_NAMESPACE_ID::internal::NameOfEnum(
+    State_descriptor(), enum_t_value);
+}
+inline bool State_Parse(
+    const std::string& name, State* value) {
+  return ::PROTOBUF_NAMESPACE_ID::internal::ParseNamedEnum<State>(
+    State_descriptor(), name, value);
+}
+enum GameType : int {
+  GameOmok = 0,
+  GameBaduk = 1,
+  GameType_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
+  GameType_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
+};
+bool GameType_IsValid(int value);
+constexpr GameType GameType_MIN = GameOmok;
+constexpr GameType GameType_MAX = GameBaduk;
+constexpr int GameType_ARRAYSIZE = GameType_MAX + 1;
+
+const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* GameType_descriptor();
+template<typename T>
+inline const std::string& GameType_Name(T enum_t_value) {
+  static_assert(::std::is_same<T, GameType>::value ||
+    ::std::is_integral<T>::value,
+    "Incorrect type passed to function GameType_Name.");
+  return ::PROTOBUF_NAMESPACE_ID::internal::NameOfEnum(
+    GameType_descriptor(), enum_t_value);
+}
+inline bool GameType_Parse(
+    const std::string& name, GameType* value) {
+  return ::PROTOBUF_NAMESPACE_ID::internal::ParseNamedEnum<GameType>(
+    GameType_descriptor(), name, value);
+}
 // ===================================================================
 
 
@@ -292,6 +387,21 @@ template <> struct is_proto_enum< ::AlertEventType> : ::std::true_type {};
 template <>
 inline const EnumDescriptor* GetEnumDescriptor< ::AlertEventType>() {
   return ::AlertEventType_descriptor();
+}
+template <> struct is_proto_enum< ::eTeam> : ::std::true_type {};
+template <>
+inline const EnumDescriptor* GetEnumDescriptor< ::eTeam>() {
+  return ::eTeam_descriptor();
+}
+template <> struct is_proto_enum< ::State> : ::std::true_type {};
+template <>
+inline const EnumDescriptor* GetEnumDescriptor< ::State>() {
+  return ::State_descriptor();
+}
+template <> struct is_proto_enum< ::GameType> : ::std::true_type {};
+template <>
+inline const EnumDescriptor* GetEnumDescriptor< ::GameType>() {
+  return ::GameType_descriptor();
 }
 
 PROTOBUF_NAMESPACE_CLOSE

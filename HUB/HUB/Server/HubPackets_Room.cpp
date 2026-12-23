@@ -166,6 +166,26 @@ HUB_PACKET(LEAVE_ROOM_REQ)
 HUB_PACKET(ROOM_LIST_REQ)
 {
 	ROOM_LIST_RES res;
+	if (req.has_watch_baduk_room())
+	{
+		const int roomId = req.watch_baduk_room();
+		res.set_watched_baduk_room(roomId);
+		auto room = ROOMMGR.Search(roomId);
+		std::string board;
+		bool ended = false;
+		int blackCaptures = 0, whiteCaptures = 0;
+		if (!room || !room->CopyBadukForSpectator(board, ended, blackCaptures, whiteCaptures))
+			res.set_var_code(SystemError);
+		else
+		{
+			res.set_baduk_board(board);
+			res.set_baduk_ended(ended);
+			res.set_baduk_black_captures(blackCaptures);
+			res.set_baduk_white_captures(whiteCaptures);
+		}
+		REPLY(res);
+		return;
+	}
 	ROOMMGR.GetRoomList(res.mutable_var_room_list());
 #pragma region OMOK_FEATURE
 	res.set_var_online_count(PLAYERMGR.Count());

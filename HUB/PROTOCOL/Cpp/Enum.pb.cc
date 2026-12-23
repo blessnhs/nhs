@@ -15,14 +15,14 @@
 // @@protoc_insertion_point(includes)
 #include <google/protobuf/port_def.inc>
 static constexpr ::PROTOBUF_NAMESPACE_ID::Metadata* file_level_metadata_Enum_2eproto = nullptr;
-static const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* file_level_enum_descriptors_Enum_2eproto[4];
+static const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* file_level_enum_descriptors_Enum_2eproto[7];
 static constexpr ::PROTOBUF_NAMESPACE_ID::ServiceDescriptor const** file_level_service_descriptors_Enum_2eproto = nullptr;
 const ::PROTOBUF_NAMESPACE_ID::uint32 TableStruct_Enum_2eproto::offsets[1] = {};
 static constexpr ::PROTOBUF_NAMESPACE_ID::internal::MigrationSchema* schemas = nullptr;
 static constexpr ::PROTOBUF_NAMESPACE_ID::Message* const* file_default_instances = nullptr;
 
 const char descriptor_table_protodef_Enum_2eproto[] PROTOBUF_SECTION_VARIABLE(protodesc_cold) =
-  "\n\nEnum.proto*\346\022\n\010PROTOCOL\022\026\n\022ID_PKT_VERS"
+  "\n\nEnum.proto*\355\025\n\010PROTOCOL\022\026\n\022ID_PKT_VERS"
   "ION_REQ\020\000\022\026\n\022ID_PKT_VERSION_RES\020\001\022\024\n\020ID_"
   "PKT_LOGIN_REQ\020\002\022\024\n\020ID_PKT_LOGIN_RES\020\003\022\032\n"
   "\026ID_PKT_CREATE_ROOM_REQ\020\004\022\032\n\026ID_PKT_CREA"
@@ -82,17 +82,30 @@ const char descriptor_table_protodef_Enum_2eproto[] PROTOBUF_SECTION_VARIABLE(pr
   "REQ\020U\022\032\n\026ID_PKT_ROOM_CALL_STATE\020V\022\026\n\022ID_"
   "PKT_ROOM_AV_REQ\020W\022\026\n\022ID_PKT_ROOM_AV_RES\020"
   "X\022\034\n\030ID_PKT_VIEWING_QUOTA_REQ\020Y\022\034\n\030ID_PK"
-  "T_VIEWING_QUOTA_RES\020Z*\256\001\n\tErrorCode\022\013\n\007S"
-  "uccess\020\000\022\021\n\rDataBaseError\020\001\022\022\n\016LoginDupl"
-  "icate\020\002\022\017\n\013SystemError\020\003\022\017\n\013LoginFailed\020"
-  "\004\022\030\n\024Duplicate_Enter_Room\020\005\022\027\n\023CameraLim"
-  "itExceeded\020\006\022\030\n\024ViewingTimeExhausted\020\007*v"
-  "\n\021CameraControlType\022\020\n\014SwitchCamera\020\000\022\r\n"
-  "\tQualityUp\020\001\022\017\n\013QualityDown\020\002\022\t\n\005Flash\020\003"
-  "\022\014\n\010SaveFile\020\004\022\007\n\003MIC\020\005\022\r\n\tNightMode\020\006*F"
-  "\n\016AlertEventType\022\017\n\013AlertMotion\020\000\022\016\n\nAle"
-  "rtSound\020\001\022\023\n\017AlertBatteryLow\020\002B\002H\001b\006prot"
-  "o3"
+  "T_VIEWING_QUOTA_RES\020Z\022\024\n\020ID_PKT_MATCH_RE"
+  "Q\020[\022\024\n\020ID_PKT_MATCH_RES\020\\\022\033\n\027ID_PKT_CANC"
+  "EL_MATCH_REQ\020]\022\033\n\027ID_PKT_CANCEL_MATCH_RE"
+  "S\020^\022\023\n\017ID_PKT_RANK_REQ\020_\022\023\n\017ID_PKT_RANK_"
+  "RES\020`\022\035\n\031ID_PKT_CHECK_NICKNAME_REQ\020a\022\035\n\031"
+  "ID_PKT_CHECK_NICKNAME_RES\020b\022\030\n\024ID_PKT_OM"
+  "OK_MOVE_REQ\020c\022\030\n\024ID_PKT_OMOK_MOVE_RES\020d\022"
+  "\031\n\025ID_PKT_BADUK_MOVE_REQ\020e\022\031\n\025ID_PKT_BAD"
+  "UK_MOVE_RES\020f\022\033\n\027ID_PKT_BADUK_FINISH_NTY"
+  "\020g\022\027\n\023ID_PKT_MY_GRADE_REQ\020h\022\027\n\023ID_PKT_MY"
+  "_GRADE_RES\020i*\256\001\n\tErrorCode\022\013\n\007Success\020\000\022"
+  "\021\n\rDataBaseError\020\001\022\022\n\016LoginDuplicate\020\002\022\017"
+  "\n\013SystemError\020\003\022\017\n\013LoginFailed\020\004\022\030\n\024Dupl"
+  "icate_Enter_Room\020\005\022\027\n\023CameraLimitExceede"
+  "d\020\006\022\030\n\024ViewingTimeExhausted\020\007*v\n\021CameraC"
+  "ontrolType\022\020\n\014SwitchCamera\020\000\022\r\n\tQualityU"
+  "p\020\001\022\017\n\013QualityDown\020\002\022\t\n\005Flash\020\003\022\014\n\010SaveF"
+  "ile\020\004\022\007\n\003MIC\020\005\022\r\n\tNightMode\020\006*F\n\016AlertEv"
+  "entType\022\017\n\013AlertMotion\020\000\022\016\n\nAlertSound\020\001"
+  "\022\023\n\017AlertBatteryLow\020\002*H\n\005eTeam\022\010\n\004None\020\000"
+  "\022\t\n\005WHITE\020\001\022\t\n\005BLACK\020\002\022\007\n\003AIM\020\003\022\n\n\006AWHIT"
+  "E\020\004\022\n\n\006ABLACK\020\005*\'\n\005State\022\013\n\007Prepare\020\000\022\010\n"
+  "\004Game\020\001\022\007\n\003End\020\002*\'\n\010GameType\022\014\n\010GameOmok"
+  "\020\000\022\r\n\tGameBaduk\020\001B\002H\001b\006proto3"
   ;
 static const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable*const descriptor_table_Enum_2eproto_deps[1] = {
 };
@@ -101,7 +114,7 @@ static ::PROTOBUF_NAMESPACE_ID::internal::SCCInfoBase*const descriptor_table_Enu
 static ::PROTOBUF_NAMESPACE_ID::internal::once_flag descriptor_table_Enum_2eproto_once;
 static bool descriptor_table_Enum_2eproto_initialized = false;
 const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable descriptor_table_Enum_2eproto = {
-  &descriptor_table_Enum_2eproto_initialized, descriptor_table_protodef_Enum_2eproto, "Enum.proto", 2802,
+  &descriptor_table_Enum_2eproto_initialized, descriptor_table_protodef_Enum_2eproto, "Enum.proto", 3349,
   &descriptor_table_Enum_2eproto_once, descriptor_table_Enum_2eproto_sccs, descriptor_table_Enum_2eproto_deps, 0, 0,
   schemas, file_default_instances, TableStruct_Enum_2eproto::offsets,
   file_level_metadata_Enum_2eproto, 0, file_level_enum_descriptors_Enum_2eproto, file_level_service_descriptors_Enum_2eproto,
@@ -201,6 +214,21 @@ bool PROTOCOL_IsValid(int value) {
     case 88:
     case 89:
     case 90:
+    case 91:
+    case 92:
+    case 93:
+    case 94:
+    case 95:
+    case 96:
+    case 97:
+    case 98:
+    case 99:
+    case 100:
+    case 101:
+    case 102:
+    case 103:
+    case 104:
+    case 105:
       return true;
     default:
       return false;
@@ -255,6 +283,53 @@ bool AlertEventType_IsValid(int value) {
     case 0:
     case 1:
     case 2:
+      return true;
+    default:
+      return false;
+  }
+}
+
+const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* eTeam_descriptor() {
+  ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&descriptor_table_Enum_2eproto);
+  return file_level_enum_descriptors_Enum_2eproto[4];
+}
+bool eTeam_IsValid(int value) {
+  switch (value) {
+    case 0:
+    case 1:
+    case 2:
+    case 3:
+    case 4:
+    case 5:
+      return true;
+    default:
+      return false;
+  }
+}
+
+const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* State_descriptor() {
+  ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&descriptor_table_Enum_2eproto);
+  return file_level_enum_descriptors_Enum_2eproto[5];
+}
+bool State_IsValid(int value) {
+  switch (value) {
+    case 0:
+    case 1:
+    case 2:
+      return true;
+    default:
+      return false;
+  }
+}
+
+const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* GameType_descriptor() {
+  ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&descriptor_table_Enum_2eproto);
+  return file_level_enum_descriptors_Enum_2eproto[6];
+}
+bool GameType_IsValid(int value) {
+  switch (value) {
+    case 0:
+    case 1:
       return true;
     default:
       return false;

@@ -23,6 +23,7 @@ public partial class BadukRoomPage : ContentPage
     private IDispatcherTimer? _turnTimer;
     private bool _isClosing = false;
     private bool _gameEnded = false;
+    private readonly List<BadukReplayMove> _moves = new();
     private int _blackCaptures = 0;
     private int _whiteCaptures = 0;
 
@@ -158,6 +159,7 @@ public partial class BadukRoomPage : ContentPage
         }
 
         eTeam stoneColor = res.VarColor == 0 ? eTeam.White : eTeam.Black;
+        _moves.Add(new BadukReplayMove(res.VarX, res.VarY, res.VarPass));
         CurrentClock.FinishTurn(_turnElapsed.Elapsed.TotalSeconds);
         _turn = stoneColor == eTeam.Black ? eTeam.White : eTeam.Black;
         _turnElapsed.Restart();
@@ -206,12 +208,12 @@ public partial class BadukRoomPage : ContentPage
         if (iWon)
         {
             User.myInfo.win += 1;
-            SQLite.InsertResultLog(DateTime.Now, $"[바둑] {User.OppInfo.NickName}", 1);
+            SQLite.InsertResultLog(DateTime.Now, $"[바둑] {User.OppInfo.NickName}", 1, _moves);
         }
         else
         {
             User.myInfo.lose += 1;
-            SQLite.InsertResultLog(DateTime.Now, $"[바둑] {User.OppInfo.NickName}", 0);
+            SQLite.InsertResultLog(DateTime.Now, $"[바둑] {User.OppInfo.NickName}", 0, _moves);
         }
 
         User.NotifySessionUpdated();

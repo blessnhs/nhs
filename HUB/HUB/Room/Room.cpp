@@ -716,6 +716,26 @@ Room::BadukMoveResult Room::TryPlaceBadukStone(DWORD playerId, int x, int y, eTe
 	return BadukMoveResult::Placed;
 }
 
+bool Room::CopyBadukForSpectator(std::string& board, bool& ended, int& blackCaptures, int& whiteCaptures)
+{
+	if (!IsBadukGameRoom())
+		return false;
+
+	board.resize(BADUK_SIZE * BADUK_SIZE);
+	EnterCriticalSection(&m_PublicLock);
+	ended = m_State != State::Game;
+	blackCaptures = m_BadukBlackCaptures;
+	whiteCaptures = m_BadukWhiteCaptures;
+	for (int y = 0; y < BADUK_SIZE; ++y)
+		for (int x = 0; x < BADUK_SIZE; ++x)
+		{
+			const auto stone = m_BadukBoard[y][x];
+			board[y * BADUK_SIZE + x] = stone == eTeam::BLACK ? 1 : stone == eTeam::WHITE ? 2 : 0;
+		}
+	LeaveCriticalSection(&m_PublicLock);
+	return true;
+}
+
 void Room::ComputeBadukScore(float& outBlackScore, float& outWhiteScore)
 {
 	EnterCriticalSection(&m_PublicLock);

@@ -7,6 +7,7 @@ namespace OMOK.Views;
 public partial class BadukAiPage : ContentPage
 {
     private readonly BadukEngine _engine = new();
+    private readonly List<BadukReplayMove> _moves = new();
     private BadukAiDifficulty _difficulty = BadukAiDifficulty.Normal;
     private bool _isPlaying = false;
     private bool _aiThinking = false;
@@ -46,6 +47,7 @@ public partial class BadukAiPage : ContentPage
     private void StartNewGame()
     {
         _engine.Reset();
+        _moves.Clear();
         BoardView.ClearBoard();
         BoardView.SetMoveNumbers(_engine.MoveNumbers);
         _isPlaying = true;
@@ -85,6 +87,7 @@ public partial class BadukAiPage : ContentPage
         if (isPass)
         {
             _engine.Pass(out bool bothPassed);
+            _moves.Add(new BadukReplayMove(-1, -1, true));
             RefreshInfo(-1, -1);
             if (bothPassed)
                 FinishGame();
@@ -95,7 +98,10 @@ public partial class BadukAiPage : ContentPage
         {
             var status = _engine.TryPlace(ax, ay, eTeam.White, out _);
             if (status == BadukPlaceStatus.Ok)
+            {
+                _moves.Add(new BadukReplayMove(ax, ay, false));
                 RefreshInfo(ax, ay);
+            }
         }
 
         _aiThinking = false;
@@ -106,7 +112,7 @@ public partial class BadukAiPage : ContentPage
         _isPlaying = false;
         var (blackScore, whiteScore) = _engine.ComputeScore();
         bool playerWins = blackScore > whiteScore;
-        SQLite.InsertResultLog(DateTime.Now, "AlphaGo AI (바둑)", playerWins ? (byte)1 : (byte)0);
+        SQLite.InsertResultLog(DateTime.Now, "AlphaGo AI (바둑)", playerWins ? (byte)1 : (byte)0, _moves);
 
         await DisplayAlert(
             User.Locale != "ko" ? "Baduk Result" : "바둑 계가 결과",
@@ -166,7 +172,11 @@ public partial class BadukAiPage : ContentPage
             return;
 
         if (_engine.UndoLastRound(eTeam.Black))
+        {
+            int removed = Math.Min(2, _moves.Count);
+            _moves.RemoveRange(_moves.Count - removed, removed);
             RefreshInfo(_engine.LastX, _engine.LastY);
+        }
     }
 
     private void OnToggleNumbersClicked(object? sender, EventArgs e)
@@ -198,6 +208,7 @@ public partial class BadukAiPage : ContentPage
             return;
 
         _engine.Pass(out bool bothPassed);
+        _moves.Add(new BadukReplayMove(-1, -1, true));
         RefreshInfo(-1, -1);
         if (bothPassed)
             FinishGame();
@@ -227,6 +238,7 @@ public partial class BadukAiPage : ContentPage
             return;
         }
 
+        _moves.Add(new BadukReplayMove(x, y, false));
         RefreshInfo(x, y);
         StepAiTurn();
     }

@@ -248,6 +248,7 @@ public:
 	BadukMoveResult TryPlaceBadukStone(DWORD playerId, int x, int y, eTeam team, bool isPass,
 		std::vector<int>& outCapturedPos, int& outBlackCaptures, int& outWhiteCaptures);
 	void ComputeBadukScore(float& outBlackScore, float& outWhiteScore);
+	bool CopyBadukForSpectator(std::string& board, bool& ended, int& blackCaptures, int& whiteCaptures);
 
 	PLAYER_PTR GetOtherPlayer(DWORD INDEX);
 	eTeam GetTeamPlayer(DWORD INDEX);

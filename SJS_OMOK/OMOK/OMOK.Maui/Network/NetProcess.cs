@@ -302,6 +302,9 @@ public static class NetProcess
     public static void SendMailList() => Packet.Send(new MAIL_LIST_REQ());
     public static void SendNoticeReq() => Packet.Send(new NOTICE_REQ());
     public static void SendReqRoomList() => Packet.Send(new ROOM_LIST_REQ());
+
+    public static void RequestBadukSpectatorBoard(int roomId) =>
+        Packet.Send(new ROOM_LIST_REQ { WatchBadukRoom = roomId });
     public static void SendMatch(GameType gameType = GameType.GameOmok) =>
         Packet.Send(new MATCH_REQ { VarGameType = gameType });
 

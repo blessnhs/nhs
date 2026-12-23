@@ -57,7 +57,10 @@
                                     <Label Text="{Binding ResultText}" FontSize="11" FontAttributes="Bold" />
                                 </Border>
                                 <Label Grid.Column="1" Text="{Binding OpponentName}" FontSize="14" VerticalOptions="Center" LineBreakMode="TailTruncation" />
-                                <Label Grid.Column="2" Text="{Binding TimeText}" FontSize="11" TextColor="{StaticResource TextSecondary}" VerticalOptions="Center" />
+                                <VerticalStackLayout Grid.Column="2" Spacing="4" VerticalOptions="Center">
+                                    <Label Text="{Binding TimeText}" FontSize="11" TextColor="{StaticResource TextSecondary}" />
+                                    <Button Text="{Binding ReplayText}" IsVisible="{Binding CanReplay}" Clicked="OnReplayClicked" />
+                                </VerticalStackLayout>
                             </Grid>
                         </DataTemplate>
                     </CollectionView.ItemTemplate>

@@ -14,12 +14,13 @@ public static class SQLite
         public string OpponentName { get; set; } = "";
         public string MyName { get; set; } = "";
         public byte Result { get; set; }
+        public string? BadukReplay { get; set; }
     }
 
     private static string GetDbPath() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OMOK_ResultLog.db");
 
-    public static bool InsertResultLog(DateTime time, string opponentName, byte result)
+    public static bool InsertResultLog(DateTime time, string opponentName, byte result, IReadOnlyList<Baduk.BadukReplayMove>? moves = null)
     {
         try
         {
@@ -28,7 +29,8 @@ public static class SQLite
                 Time = time,
                 MyName = $"{User.myInfo.NickName} {Helper.LevelConverter(User.myInfo.level)}",
                 OpponentName = opponentName ?? "",
-                Result = result
+                Result = result,
+                BadukReplay = moves is { Count: > 0 } ? System.Text.Json.JsonSerializer.Serialize(moves) : null
             };
 
             using var db = new SQLiteConnection(GetDbPath());

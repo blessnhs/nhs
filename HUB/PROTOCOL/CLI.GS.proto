@@ -48,6 +48,7 @@ message LEAVE_ROOM_REQ
 message ROOM_LIST_REQ
 {
     optional PROTOCOL   id                  = 1 [default = ID_PKT_ROOM_LIST_REQ ];
+    optional int32 watch_baduk_room = 2;
 }
 
 message ROOM_PASS_THROUGH_REQ

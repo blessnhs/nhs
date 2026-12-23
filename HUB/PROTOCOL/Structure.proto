@@ -16,6 +16,7 @@ message RoomInfo2
 	optional string var_name = 2 ;
 	optional int32  var_current_count = 3 ;
 	optional int32  var_max_count = 4 ;
+    optional bool can_watch_baduk = 5;
 }
 
 message PrayInfo

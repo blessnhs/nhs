@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <algorithm>
 #include <mutex>
@@ -256,6 +256,7 @@ public:
 	void SetMachineId(const std::string& _MachineId);
 
 	Account		m_Account;
+	Character m_Char[1];
 	std::atomic<DWORD>		m_AliveTime{0};
 
 

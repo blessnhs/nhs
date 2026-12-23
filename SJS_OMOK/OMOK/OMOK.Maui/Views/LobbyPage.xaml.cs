@@ -10,6 +10,8 @@ public class RoomListItem
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public int CurrentCount { get; set; }
+    public bool CanWatchBaduk { get; set; }
+    public string WatchText => User.Locale == "ko" ? "관전" : "Watch";
     public string CountText => $"{CurrentCount}명";
 }
 
@@ -130,8 +132,17 @@ public partial class LobbyPage : ContentPage
         NoticeLabel.Text = notice;
     }
 
+    private async void OnWatchBadukClicked(object? sender, EventArgs e)
+    {
+        if (sender is Button { BindingContext: RoomListItem { CanWatchBaduk: true } room })
+            await Navigation.PushModalAsync(new BadukViewerPage(room.Id, room.Name));
+    }
+
     private void OnRoomListReceived(ROOM_LIST_RES res)
     {
+        if (res.HasWatchedBadukRoom)
+            return;
+
         _rooms.Clear();
         foreach (var room in res.VarRoomList)
         {
@@ -139,7 +150,8 @@ public partial class LobbyPage : ContentPage
             {
                 Id = room.VarId,
                 Name = room.VarName,
-                CurrentCount = room.VarCurrentCount
+                CurrentCount = room.VarCurrentCount,
+                CanWatchBaduk = room.CanWatchBaduk
             });
         }
         RoomCountLabel.Text = User.Locale != "ko" ? $"{_rooms.Count}" : $"{_rooms.Count}방";

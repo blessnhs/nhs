@@ -4,6 +4,8 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using Microsoft.Maui.Controls;
+using OMOK.Network;
+using GZip = CCA.GZip;
 
 
 namespace OMOK

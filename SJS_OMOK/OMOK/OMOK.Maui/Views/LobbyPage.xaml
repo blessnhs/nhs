@@ -149,7 +149,10 @@
                                     <Label Text="{Binding Name}" FontSize="14" FontAttributes="Bold" VerticalOptions="Center" />
                                     <Border Grid.Column="1" BackgroundColor="{StaticResource BgCardLight}" StrokeThickness="0"
                                             StrokeShape="RoundRectangle 8" Padding="8,4">
-                                        <Label Text="{Binding CountText}" FontSize="11" TextColor="{StaticResource AccentCyan}" />
+                                        <VerticalStackLayout Spacing="4">
+                                            <Label Text="{Binding CountText}" FontSize="11" TextColor="{StaticResource AccentCyan}" />
+                                            <Button Text="{Binding WatchText}" IsVisible="{Binding CanWatchBaduk}" Clicked="OnWatchBadukClicked" />
+                                        </VerticalStackLayout>
                                     </Border>
                                 </Grid>
                             </Border>

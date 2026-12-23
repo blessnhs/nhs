@@ -135,6 +135,7 @@ template<template<class T> class CreationPolicy> VOID RoomContainer<CreationPoli
 		info->set_var_id(room->GetId());
 		info->set_var_current_count(room->GetCurrPlayer());
 		info->set_var_max_count(-1);
+		info->set_can_watch_baduk(room->IsBadukGameRoom() && room->GetState() == State::Game);
 
 		currcount++;
 	}

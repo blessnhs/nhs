@@ -24,40 +24,46 @@ public static partial class StructureReflection {
         string.Concat(
           "Cg9TdHJ1Y3R1cmUucHJvdG8iYQoMUm9vbVVzZXJJbmZvEhAKCHZhcl9uYW1l",
           "GAEgASgJEhEKCXZhcl9pbmRleBgCIAEoAxITCgtwaWN0dXJlX3VyaRgDIAEo",
-          "CRIXCg92YXJfcm9vbV9udW1iZXIYBCABKAUiXwoJUm9vbUluZm8yEg4KBnZh",
+          "CRIXCg92YXJfcm9vbV9udW1iZXIYBCABKAUieAoJUm9vbUluZm8yEg4KBnZh",
           "cl9pZBgBIAEoBRIQCgh2YXJfbmFtZRgCIAEoCRIZChF2YXJfY3VycmVudF9j",
-          "b3VudBgDIAEoBRIVCg12YXJfbWF4X2NvdW50GAQgASgFIkMKCFByYXlJbmZv",
-          "EhAKCHZhcl9uYW1lGAEgASgJEhMKC3Zhcl9tZXNzYWdlGAIgASgJEhAKCHZh",
-          "cl90aW1lGAMgASgJIkMKCk5vdGlmeUluZm8SDgoGdmFyX2lkGAEgASgDEhMK",
-          "C3Zhcl9jb250ZW50GAIgASgJEhAKCHZhcl9kYXRlGAMgASgJImYKCE1haWxJ",
-          "bmZvEg4KBnZhcl9pZBgBIAEoAxIRCgl2YXJfdGl0bGUYAiABKAkSEwoLdmFy",
-          "X2NvbnRlbnQYAyABKAkSEAoIdmFyX2RhdGUYBCABKAkSEAoIdmFyX25hbWUY",
-          "BSABKAkitgEKC1Jvb21NZXNzYWdlEhAKCHZhcl9uYW1lGAEgASgJEhMKC3Zh",
-          "cl9tZXNzYWdlGAIgASgJEhcKD3Zhcl9tZXNzYWdlX2ludBgDIAEoBRIQCgh2",
-          "YXJfdGltZRgEIAEoCRIZChFpbWFnZV9qcGVnX2Jhc2U2NBgFIAEoCRITCgtw",
-          "aWN0dXJlX3VyaRgGIAEoCRITCgtwaG90b3NfanBlZxgHIAMoDBIQCgh2aWRl",
-          "b19pZBgIIAEoCSLUAQoKQ2FtZXJhSW5mbxIYChB2YXJfbWFjaGluZV9uYW1l",
-          "GAEgASgJEhYKDnZhcl9tYWNoaW5lX2lkGAIgASgJEhUKDXZhcl9wbGF5ZXJf",
-          "aWQYAyABKAMSDgoGdmFyX2lwGAQgASgJEhcKC3Zhcl9iYXR0ZXJ5GAUgASgF",
-          "OgItMRIcCg12YXJfaXNfc2hhcmVkGAYgASgIOgVmYWxzZRIdCg92YXJfY2Fu",
-          "X2NvbnRyb2wYByABKAg6BHRydWUSFwoPdmFyX293bmVyX2VtYWlsGAggASgJ",
-          "InoKD0NhbWVyYVNoYXJlSW5mbxIWCg52YXJfbWFjaGluZV9pZBgBIAEoCRIX",
-          "Cg92YXJfZ3Vlc3RfZW1haWwYAiABKAkSHgoPdmFyX2Nhbl9jb250cm9sGAMg",
-          "ASgIOgVmYWxzZRIWCg52YXJfY3JlYXRlZF9hdBgEIAEoAyJTCglBVl9TQU1Q",
-          "TEUSEAoIdmFyX2tpbmQYASABKAUSDwoHdmFyX3B0cxgCIAEoAxIRCgl2YXJf",
-          "ZmxhZ3MYAyABKAUSEAoIdmFyX2RhdGEYBCABKAxCAkgB"));
+          "b3VudBgDIAEoBRIVCg12YXJfbWF4X2NvdW50GAQgASgFEhcKD2Nhbl93YXRj",
+          "aF9iYWR1axgFIAEoCCJDCghQcmF5SW5mbxIQCgh2YXJfbmFtZRgBIAEoCRIT",
+          "Cgt2YXJfbWVzc2FnZRgCIAEoCRIQCgh2YXJfdGltZRgDIAEoCSJDCgpOb3Rp",
+          "ZnlJbmZvEg4KBnZhcl9pZBgBIAEoAxITCgt2YXJfY29udGVudBgCIAEoCRIQ",
+          "Cgh2YXJfZGF0ZRgDIAEoCSJmCghNYWlsSW5mbxIOCgZ2YXJfaWQYASABKAMS",
+          "EQoJdmFyX3RpdGxlGAIgASgJEhMKC3Zhcl9jb250ZW50GAMgASgJEhAKCHZh",
+          "cl9kYXRlGAQgASgJEhAKCHZhcl9uYW1lGAUgASgJIrYBCgtSb29tTWVzc2Fn",
+          "ZRIQCgh2YXJfbmFtZRgBIAEoCRITCgt2YXJfbWVzc2FnZRgCIAEoCRIXCg92",
+          "YXJfbWVzc2FnZV9pbnQYAyABKAUSEAoIdmFyX3RpbWUYBCABKAkSGQoRaW1h",
+          "Z2VfanBlZ19iYXNlNjQYBSABKAkSEwoLcGljdHVyZV91cmkYBiABKAkSEwoL",
+          "cGhvdG9zX2pwZWcYByADKAwSEAoIdmlkZW9faWQYCCABKAki1AEKCkNhbWVy",
+          "YUluZm8SGAoQdmFyX21hY2hpbmVfbmFtZRgBIAEoCRIWCg52YXJfbWFjaGlu",
+          "ZV9pZBgCIAEoCRIVCg12YXJfcGxheWVyX2lkGAMgASgDEg4KBnZhcl9pcBgE",
+          "IAEoCRIXCgt2YXJfYmF0dGVyeRgFIAEoBToCLTESHAoNdmFyX2lzX3NoYXJl",
+          "ZBgGIAEoCDoFZmFsc2USHQoPdmFyX2Nhbl9jb250cm9sGAcgASgIOgR0cnVl",
+          "EhcKD3Zhcl9vd25lcl9lbWFpbBgIIAEoCSJ6Cg9DYW1lcmFTaGFyZUluZm8S",
+          "FgoOdmFyX21hY2hpbmVfaWQYASABKAkSFwoPdmFyX2d1ZXN0X2VtYWlsGAIg",
+          "ASgJEh4KD3Zhcl9jYW5fY29udHJvbBgDIAEoCDoFZmFsc2USFgoOdmFyX2Ny",
+          "ZWF0ZWRfYXQYBCABKAMiUwoJQVZfU0FNUExFEhAKCHZhcl9raW5kGAEgASgF",
+          "Eg8KB3Zhcl9wdHMYAiABKAMSEQoJdmFyX2ZsYWdzGAMgASgFEhAKCHZhcl9k",
+          "YXRhGAQgASgMIq4BCgRSYW5rEhAKCHZhcl9yYW5rGAEgASgFEhAKCHZhcl9u",
+          "YW1lGAIgASgJEhEKCXZhcl9sZXZlbBgDIAEoBRITCgt2YXJfcGljX3VyaRgE",
+          "IAEoCRIRCgl2YXJfaW5kZXgYBSABKAMSDwoHdmFyX3dpbhgGIAEoBRIQCgh2",
+          "YXJfbG9zZRgHIAEoBRIQCgh2YXJfZHJhdxgIIAEoBRISCgp2YXJfY29udHJ5",
+          "GAkgASgJQgJIAQ=="));
     descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
         new pbr::FileDescriptor[] { },
         new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
           new pbr::GeneratedClrTypeInfo(typeof(global::RoomUserInfo), global::RoomUserInfo.Parser, new[]{ "VarName", "VarIndex", "PictureUri", "VarRoomNumber" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::RoomInfo2), global::RoomInfo2.Parser, new[]{ "VarId", "VarName", "VarCurrentCount", "VarMaxCount" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::RoomInfo2), global::RoomInfo2.Parser, new[]{ "VarId", "VarName", "VarCurrentCount", "VarMaxCount", "CanWatchBaduk" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::PrayInfo), global::PrayInfo.Parser, new[]{ "VarName", "VarMessage", "VarTime" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::NotifyInfo), global::NotifyInfo.Parser, new[]{ "VarId", "VarContent", "VarDate" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::MailInfo), global::MailInfo.Parser, new[]{ "VarId", "VarTitle", "VarContent", "VarDate", "VarName" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::RoomMessage), global::RoomMessage.Parser, new[]{ "VarName", "VarMessage", "VarMessageInt", "VarTime", "ImageJpegBase64", "PictureUri", "PhotosJpeg", "VideoId" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::CameraInfo), global::CameraInfo.Parser, new[]{ "VarMachineName", "VarMachineId", "VarPlayerId", "VarIp", "VarBattery", "VarIsShared", "VarCanControl", "VarOwnerEmail" }, null, null, null, null),
           new pbr::GeneratedClrTypeInfo(typeof(global::CameraShareInfo), global::CameraShareInfo.Parser, new[]{ "VarMachineId", "VarGuestEmail", "VarCanControl", "VarCreatedAt" }, null, null, null, null),
-          new pbr::GeneratedClrTypeInfo(typeof(global::AV_SAMPLE), global::AV_SAMPLE.Parser, new[]{ "VarKind", "VarPts", "VarFlags", "VarData" }, null, null, null, null)
+          new pbr::GeneratedClrTypeInfo(typeof(global::AV_SAMPLE), global::AV_SAMPLE.Parser, new[]{ "VarKind", "VarPts", "VarFlags", "VarData" }, null, null, null, null),
+          new pbr::GeneratedClrTypeInfo(typeof(global::Rank), global::Rank.Parser, new[]{ "VarRank", "VarName", "VarLevel", "VarPicUri", "VarIndex", "VarWin", "VarLose", "VarDraw", "VarContry" }, null, null, null, null)
         }));
   }
   #endregion
@@ -360,6 +366,7 @@ public sealed partial class RoomInfo2 : pb::IMessage<RoomInfo2> {
     varName_ = other.varName_;
     varCurrentCount_ = other.varCurrentCount_;
     varMaxCount_ = other.varMaxCount_;
+    canWatchBaduk_ = other.canWatchBaduk_;
     _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
   }
 
@@ -463,6 +470,30 @@ public sealed partial class RoomInfo2 : pb::IMessage<RoomInfo2> {
     _hasBits0 &= ~4;
   }
 
+  /// <summary>Field number for the "can_watch_baduk" field.</summary>
+  public const int CanWatchBadukFieldNumber = 5;
+  private readonly static bool CanWatchBadukDefaultValue = false;
+
+  private bool canWatchBaduk_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool CanWatchBaduk {
+    get { if ((_hasBits0 & 8) != 0) { return canWatchBaduk_; } else { return CanWatchBadukDefaultValue; } }
+    set {
+      _hasBits0 |= 8;
+      canWatchBaduk_ = value;
+    }
+  }
+  /// <summary>Gets whether the "can_watch_baduk" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasCanWatchBaduk {
+    get { return (_hasBits0 & 8) != 0; }
+  }
+  /// <summary>Clears the value of the "can_watch_baduk" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearCanWatchBaduk() {
+    _hasBits0 &= ~8;
+  }
+
   [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
   public override bool Equals(object other) {
     return Equals(other as RoomInfo2);
@@ -480,6 +511,7 @@ public sealed partial class RoomInfo2 : pb::IMessage<RoomInfo2> {
     if (VarName != other.VarName) return false;
     if (VarCurrentCount != other.VarCurrentCount) return false;
     if (VarMaxCount != other.VarMaxCount) return false;
+    if (CanWatchBaduk != other.CanWatchBaduk) return false;
     return Equals(_unknownFields, other._unknownFields);
   }
 
@@ -490,6 +522,7 @@ public sealed partial class RoomInfo2 : pb::IMessage<RoomInfo2> {
     if (HasVarName) hash ^= VarName.GetHashCode();
     if (HasVarCurrentCount) hash ^= VarCurrentCount.GetHashCode();
     if (HasVarMaxCount) hash ^= VarMaxCount.GetHashCode();
+    if (HasCanWatchBaduk) hash ^= CanWatchBaduk.GetHashCode();
     if (_unknownFields != null) {
       hash ^= _unknownFields.GetHashCode();
     }
@@ -519,6 +552,10 @@ public sealed partial class RoomInfo2 : pb::IMessage<RoomInfo2> {
       output.WriteRawTag(32);
       output.WriteInt32(VarMaxCount);
     }
+    if (HasCanWatchBaduk) {
+      output.WriteRawTag(40);
+      output.WriteBool(CanWatchBaduk);
+    }
     if (_unknownFields != null) {
       _unknownFields.WriteTo(output);
     }
@@ -538,6 +575,9 @@ public sealed partial class RoomInfo2 : pb::IMessage<RoomInfo2> {
     }
     if (HasVarMaxCount) {
       size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarMaxCount);
+    }
+    if (HasCanWatchBaduk) {
+      size += 1 + 1;
     }
     if (_unknownFields != null) {
       size += _unknownFields.CalculateSize();
@@ -561,6 +601,9 @@ public sealed partial class RoomInfo2 : pb::IMessage<RoomInfo2> {
     }
     if (other.HasVarMaxCount) {
       VarMaxCount = other.VarMaxCount;
+    }
+    if (other.HasCanWatchBaduk) {
+      CanWatchBaduk = other.CanWatchBaduk;
     }
     _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
   }
@@ -587,6 +630,10 @@ public sealed partial class RoomInfo2 : pb::IMessage<RoomInfo2> {
         }
         case 32: {
           VarMaxCount = input.ReadInt32();
+          break;
+        }
+        case 40: {
+          CanWatchBaduk = input.ReadBool();
           break;
         }
       }
@@ -2710,6 +2757,475 @@ public sealed partial class AV_SAMPLE : pb::IMessage<AV_SAMPLE> {
         }
         case 34: {
           VarData = input.ReadBytes();
+          break;
+        }
+      }
+    }
+  }
+
+}
+
+public sealed partial class Rank : pb::IMessage<Rank> {
+  private static readonly pb::MessageParser<Rank> _parser = new pb::MessageParser<Rank>(() => new Rank());
+  private pb::UnknownFieldSet _unknownFields;
+  private int _hasBits0;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pb::MessageParser<Rank> Parser { get { return _parser; } }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public static pbr::MessageDescriptor Descriptor {
+    get { return global::StructureReflection.Descriptor.MessageTypes[9]; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  pbr::MessageDescriptor pb::IMessage.Descriptor {
+    get { return Descriptor; }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public Rank() {
+    OnConstruction();
+  }
+
+  partial void OnConstruction();
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public Rank(Rank other) : this() {
+    _hasBits0 = other._hasBits0;
+    varRank_ = other.varRank_;
+    varName_ = other.varName_;
+    varLevel_ = other.varLevel_;
+    varPicUri_ = other.varPicUri_;
+    varIndex_ = other.varIndex_;
+    varWin_ = other.varWin_;
+    varLose_ = other.varLose_;
+    varDraw_ = other.varDraw_;
+    varContry_ = other.varContry_;
+    _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public Rank Clone() {
+    return new Rank(this);
+  }
+
+  /// <summary>Field number for the "var_rank" field.</summary>
+  public const int VarRankFieldNumber = 1;
+  private readonly static int VarRankDefaultValue = 0;
+
+  private int varRank_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarRank {
+    get { if ((_hasBits0 & 1) != 0) { return varRank_; } else { return VarRankDefaultValue; } }
+    set {
+      _hasBits0 |= 1;
+      varRank_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_rank" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarRank {
+    get { return (_hasBits0 & 1) != 0; }
+  }
+  /// <summary>Clears the value of the "var_rank" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarRank() {
+    _hasBits0 &= ~1;
+  }
+
+  /// <summary>Field number for the "var_name" field.</summary>
+  public const int VarNameFieldNumber = 2;
+  private readonly static string VarNameDefaultValue = "";
+
+  private string varName_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarName {
+    get { return varName_ ?? VarNameDefaultValue; }
+    set {
+      varName_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_name" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarName {
+    get { return varName_ != null; }
+  }
+  /// <summary>Clears the value of the "var_name" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarName() {
+    varName_ = null;
+  }
+
+  /// <summary>Field number for the "var_level" field.</summary>
+  public const int VarLevelFieldNumber = 3;
+  private readonly static int VarLevelDefaultValue = 0;
+
+  private int varLevel_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarLevel {
+    get { if ((_hasBits0 & 2) != 0) { return varLevel_; } else { return VarLevelDefaultValue; } }
+    set {
+      _hasBits0 |= 2;
+      varLevel_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_level" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarLevel {
+    get { return (_hasBits0 & 2) != 0; }
+  }
+  /// <summary>Clears the value of the "var_level" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarLevel() {
+    _hasBits0 &= ~2;
+  }
+
+  /// <summary>Field number for the "var_pic_uri" field.</summary>
+  public const int VarPicUriFieldNumber = 4;
+  private readonly static string VarPicUriDefaultValue = "";
+
+  private string varPicUri_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarPicUri {
+    get { return varPicUri_ ?? VarPicUriDefaultValue; }
+    set {
+      varPicUri_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_pic_uri" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarPicUri {
+    get { return varPicUri_ != null; }
+  }
+  /// <summary>Clears the value of the "var_pic_uri" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarPicUri() {
+    varPicUri_ = null;
+  }
+
+  /// <summary>Field number for the "var_index" field.</summary>
+  public const int VarIndexFieldNumber = 5;
+  private readonly static long VarIndexDefaultValue = 0L;
+
+  private long varIndex_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public long VarIndex {
+    get { if ((_hasBits0 & 4) != 0) { return varIndex_; } else { return VarIndexDefaultValue; } }
+    set {
+      _hasBits0 |= 4;
+      varIndex_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_index" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarIndex {
+    get { return (_hasBits0 & 4) != 0; }
+  }
+  /// <summary>Clears the value of the "var_index" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarIndex() {
+    _hasBits0 &= ~4;
+  }
+
+  /// <summary>Field number for the "var_win" field.</summary>
+  public const int VarWinFieldNumber = 6;
+  private readonly static int VarWinDefaultValue = 0;
+
+  private int varWin_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarWin {
+    get { if ((_hasBits0 & 8) != 0) { return varWin_; } else { return VarWinDefaultValue; } }
+    set {
+      _hasBits0 |= 8;
+      varWin_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_win" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarWin {
+    get { return (_hasBits0 & 8) != 0; }
+  }
+  /// <summary>Clears the value of the "var_win" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarWin() {
+    _hasBits0 &= ~8;
+  }
+
+  /// <summary>Field number for the "var_lose" field.</summary>
+  public const int VarLoseFieldNumber = 7;
+  private readonly static int VarLoseDefaultValue = 0;
+
+  private int varLose_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarLose {
+    get { if ((_hasBits0 & 16) != 0) { return varLose_; } else { return VarLoseDefaultValue; } }
+    set {
+      _hasBits0 |= 16;
+      varLose_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_lose" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarLose {
+    get { return (_hasBits0 & 16) != 0; }
+  }
+  /// <summary>Clears the value of the "var_lose" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarLose() {
+    _hasBits0 &= ~16;
+  }
+
+  /// <summary>Field number for the "var_draw" field.</summary>
+  public const int VarDrawFieldNumber = 8;
+  private readonly static int VarDrawDefaultValue = 0;
+
+  private int varDraw_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int VarDraw {
+    get { if ((_hasBits0 & 32) != 0) { return varDraw_; } else { return VarDrawDefaultValue; } }
+    set {
+      _hasBits0 |= 32;
+      varDraw_ = value;
+    }
+  }
+  /// <summary>Gets whether the "var_draw" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarDraw {
+    get { return (_hasBits0 & 32) != 0; }
+  }
+  /// <summary>Clears the value of the "var_draw" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarDraw() {
+    _hasBits0 &= ~32;
+  }
+
+  /// <summary>Field number for the "var_contry" field.</summary>
+  public const int VarContryFieldNumber = 9;
+  private readonly static string VarContryDefaultValue = "";
+
+  private string varContry_;
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public string VarContry {
+    get { return varContry_ ?? VarContryDefaultValue; }
+    set {
+      varContry_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+    }
+  }
+  /// <summary>Gets whether the "var_contry" field is set</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool HasVarContry {
+    get { return varContry_ != null; }
+  }
+  /// <summary>Clears the value of the "var_contry" field</summary>
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void ClearVarContry() {
+    varContry_ = null;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override bool Equals(object other) {
+    return Equals(other as Rank);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public bool Equals(Rank other) {
+    if (ReferenceEquals(other, null)) {
+      return false;
+    }
+    if (ReferenceEquals(other, this)) {
+      return true;
+    }
+    if (VarRank != other.VarRank) return false;
+    if (VarName != other.VarName) return false;
+    if (VarLevel != other.VarLevel) return false;
+    if (VarPicUri != other.VarPicUri) return false;
+    if (VarIndex != other.VarIndex) return false;
+    if (VarWin != other.VarWin) return false;
+    if (VarLose != other.VarLose) return false;
+    if (VarDraw != other.VarDraw) return false;
+    if (VarContry != other.VarContry) return false;
+    return Equals(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override int GetHashCode() {
+    int hash = 1;
+    if (HasVarRank) hash ^= VarRank.GetHashCode();
+    if (HasVarName) hash ^= VarName.GetHashCode();
+    if (HasVarLevel) hash ^= VarLevel.GetHashCode();
+    if (HasVarPicUri) hash ^= VarPicUri.GetHashCode();
+    if (HasVarIndex) hash ^= VarIndex.GetHashCode();
+    if (HasVarWin) hash ^= VarWin.GetHashCode();
+    if (HasVarLose) hash ^= VarLose.GetHashCode();
+    if (HasVarDraw) hash ^= VarDraw.GetHashCode();
+    if (HasVarContry) hash ^= VarContry.GetHashCode();
+    if (_unknownFields != null) {
+      hash ^= _unknownFields.GetHashCode();
+    }
+    return hash;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public override string ToString() {
+    return pb::JsonFormatter.ToDiagnosticString(this);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void WriteTo(pb::CodedOutputStream output) {
+    if (HasVarRank) {
+      output.WriteRawTag(8);
+      output.WriteInt32(VarRank);
+    }
+    if (HasVarName) {
+      output.WriteRawTag(18);
+      output.WriteString(VarName);
+    }
+    if (HasVarLevel) {
+      output.WriteRawTag(24);
+      output.WriteInt32(VarLevel);
+    }
+    if (HasVarPicUri) {
+      output.WriteRawTag(34);
+      output.WriteString(VarPicUri);
+    }
+    if (HasVarIndex) {
+      output.WriteRawTag(40);
+      output.WriteInt64(VarIndex);
+    }
+    if (HasVarWin) {
+      output.WriteRawTag(48);
+      output.WriteInt32(VarWin);
+    }
+    if (HasVarLose) {
+      output.WriteRawTag(56);
+      output.WriteInt32(VarLose);
+    }
+    if (HasVarDraw) {
+      output.WriteRawTag(64);
+      output.WriteInt32(VarDraw);
+    }
+    if (HasVarContry) {
+      output.WriteRawTag(74);
+      output.WriteString(VarContry);
+    }
+    if (_unknownFields != null) {
+      _unknownFields.WriteTo(output);
+    }
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public int CalculateSize() {
+    int size = 0;
+    if (HasVarRank) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarRank);
+    }
+    if (HasVarName) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarName);
+    }
+    if (HasVarLevel) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarLevel);
+    }
+    if (HasVarPicUri) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarPicUri);
+    }
+    if (HasVarIndex) {
+      size += 1 + pb::CodedOutputStream.ComputeInt64Size(VarIndex);
+    }
+    if (HasVarWin) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarWin);
+    }
+    if (HasVarLose) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarLose);
+    }
+    if (HasVarDraw) {
+      size += 1 + pb::CodedOutputStream.ComputeInt32Size(VarDraw);
+    }
+    if (HasVarContry) {
+      size += 1 + pb::CodedOutputStream.ComputeStringSize(VarContry);
+    }
+    if (_unknownFields != null) {
+      size += _unknownFields.CalculateSize();
+    }
+    return size;
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(Rank other) {
+    if (other == null) {
+      return;
+    }
+    if (other.HasVarRank) {
+      VarRank = other.VarRank;
+    }
+    if (other.HasVarName) {
+      VarName = other.VarName;
+    }
+    if (other.HasVarLevel) {
+      VarLevel = other.VarLevel;
+    }
+    if (other.HasVarPicUri) {
+      VarPicUri = other.VarPicUri;
+    }
+    if (other.HasVarIndex) {
+      VarIndex = other.VarIndex;
+    }
+    if (other.HasVarWin) {
+      VarWin = other.VarWin;
+    }
+    if (other.HasVarLose) {
+      VarLose = other.VarLose;
+    }
+    if (other.HasVarDraw) {
+      VarDraw = other.VarDraw;
+    }
+    if (other.HasVarContry) {
+      VarContry = other.VarContry;
+    }
+    _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+  }
+
+  [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+  public void MergeFrom(pb::CodedInputStream input) {
+    uint tag;
+    while ((tag = input.ReadTag()) != 0) {
+      switch(tag) {
+        default:
+          _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+          break;
+        case 8: {
+          VarRank = input.ReadInt32();
+          break;
+        }
+        case 18: {
+          VarName = input.ReadString();
+          break;
+        }
+        case 24: {
+          VarLevel = input.ReadInt32();
+          break;
+        }
+        case 34: {
+          VarPicUri = input.ReadString();
+          break;
+        }
+        case 40: {
+          VarIndex = input.ReadInt64();
+          break;
+        }
+        case 48: {
+          VarWin = input.ReadInt32();
+          break;
+        }
+        case 56: {
+          VarLose = input.ReadInt32();
+          break;
+        }
+        case 64: {
+          VarDraw = input.ReadInt32();
+          break;
+        }
+        case 74: {
+          VarContry = input.ReadString();
           break;
         }
       }
