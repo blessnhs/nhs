@@ -199,10 +199,39 @@ static void e1000_rx_poll_task(void)
 
 BOOL e1000_installDevice(pciDev_t* pciDev)
 {
-    if (!pciDev || gs_e1000Ready)
+    if (!pciDev || pciDev->vendorID != 0x8086)
         return FALSE;
-    if (pciDev->vendorID != 0x8086)
-        return FALSE;
+
+    BOOL switchingFromUnlinked = FALSE;
+    if (gs_e1000Ready)
+    {
+        DWORD curStatus = e1000_rd32(E1000_REG_STATUS);
+        if ((curStatus & 0x02U) != 0U)
+            return FALSE; /* Current NIC already has link up */
+
+        WORD candCmd = (WORD)pci_configRead(pciDev, PCI_COMMAND, 2);
+        candCmd |= 0x0006;
+        pci_configWrite_word(pciDev, PCI_COMMAND, candCmd);
+        DWORD cbar0 = pci_configRead(pciDev, PCI_BAR0, 4);
+        DWORD cbar1 = pci_configRead(pciDev, PCI_BAR1, 4);
+        if (cbar0 & 1U) return FALSE;
+        QWORD cmmio = (QWORD)(cbar0 & ~0xFULL);
+        if (((cbar0 >> 1) & 3U) == 2U) cmmio |= ((QWORD)cbar1 << 32);
+        if (cmmio == 0) return FALSE;
+        pci_mapMMIO((uintptr_t)cmmio, 0x20000);
+        volatile DWORD* pCandSt = (volatile DWORD*)(uintptr_t)(cmmio + E1000_REG_STATUS);
+        DWORD candStatus = *pCandSt;
+        DebugLog_Write("NET", "E1000_PROBE dev=0x%X status=0x%X link=%d curStatus=0x%X",
+                       (DWORD)pciDev->deviceID, candStatus, (int)((candStatus & 0x02U) != 0U), curStatus);
+        if ((candStatus & 0x02U) == 0U)
+            return FALSE;
+
+        /* Quiesce unlinked first NIC before switching to linked second NIC */
+        e1000_wr32(E1000_REG_IMC, 0xFFFFFFFFU);
+        e1000_wr32(E1000_REG_RCTL, 0U);
+        e1000_wr32(E1000_REG_TCTL, 0U);
+        switchingFromUnlinked = TRUE;
+    }
 
     WORD cmd = (WORD)pci_configRead(pciDev, PCI_COMMAND, 2);
     cmd |= 0x0006; // Memory Space + Bus Master
@@ -315,9 +344,17 @@ BOOL e1000_installDevice(pciDev_t* pciDev)
     e1000_wr32(E1000_REG_TCTL, E1000_TCTL_EN | E1000_TCTL_PSP | (0x0FU << 4) | (0x40U << 12));
     e1000_wr32(E1000_REG_TIPG, 0x0060200AU);
 
-    gs_e1000NetDev = netdev_create(gs_e1000Mac, &e1000_net_read, &e1000_net_write, (unsigned)mmioBase);
-    if (!gs_e1000NetDev)
-        return FALSE;
+    if (!switchingFromUnlinked)
+    {
+        gs_e1000NetDev = netdev_create(gs_e1000Mac, &e1000_net_read, &e1000_net_write, (unsigned)mmioBase);
+        if (!gs_e1000NetDev)
+            return FALSE;
+    }
+    else if (gs_e1000NetDev)
+    {
+        MemCpy(gs_e1000NetDev->dev_addr, gs_e1000Mac, 6);
+        gs_e1000NetDev->base_addr = (unsigned long)mmioBase;
+    }
 
     gs_e1000Ready = TRUE;
     if (pciDev->irq < 16)
@@ -325,15 +362,19 @@ BOOL e1000_installDevice(pciDev_t* pciDev)
     e1000_wr32(E1000_REG_IMS, 0x000000D4U); // RXT0 | RXO | RXDMT0 | LSC
     (void)e1000_rd32(E1000_REG_ICR);
 
-    CreateTask(TASK_FLAGS_MEDIUM | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM, 0, 0,
-               (QWORD)e1000_rx_poll_task, TASK_LOADBALANCINGID);
+    if (!switchingFromUnlinked)
+        CreateTask(TASK_FLAGS_MEDIUM | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM, 0, 0,
+                   (QWORD)e1000_rx_poll_task, TASK_LOADBALANCINGID);
 
+    DWORD finalStatus = e1000_rd32(E1000_REG_STATUS);
     SPrintf(gs_e1000Info, "Intel e1000 (0x%04X) MAC=%02X:%02X:%02X:%02X:%02X:%02X",
             (DWORD)pciDev->deviceID,
             gs_e1000Mac[0], gs_e1000Mac[1], gs_e1000Mac[2],
             gs_e1000Mac[3], gs_e1000Mac[4], gs_e1000Mac[5]);
     Printf("[NET] %s ready (MMIO=0x%Q)\n", gs_e1000Info, mmioBase);
-    DebugLog_Write("NET", "E1000_READY %s mmio=0x%Q irq=%u", gs_e1000Info, mmioBase, (DWORD)pciDev->irq);
+    DebugLog_Write("NET", "E1000_READY %s mmio=0x%Q irq=%u status=0x%X link=%d switched=%d",
+                   gs_e1000Info, mmioBase, (DWORD)pciDev->irq,
+                   finalStatus, (int)((finalStatus & 0x02U) != 0U), (int)switchingFromUnlinked);
     return TRUE;
 }
 
