@@ -101,7 +101,7 @@ public sealed class BadukEngine
         return true;
     }
 
-    public void Reset()
+    public void Reset(int handicap = 0)
     {
         Array.Clear(Board, 0, Board.Length);
         Array.Clear(MoveNumbers, 0, MoveNumbers.Length);
@@ -114,7 +114,35 @@ public sealed class BadukEngine
         MoveCount = 0;
         LastX = -1;
         LastY = -1;
-        CurrentTurn = eTeam.Black;
+
+        if (handicap >= 2)
+        {
+            (int X, int Y)[] pts =
+            {
+                (15, 3), (3, 15), (15, 15), (3, 3),
+                (9, 9), (3, 9), (15, 9), (9, 3), (9, 15)
+            };
+            int count = Math.Clamp(handicap, 2, 9);
+            // For 2,3,4 use corners; for 5 use 4 corners + tengen; for 6 use 4 corners + sides; for 7 add tengen; for 8,9 use all
+            var chosen = count switch
+            {
+                2 => new[] { pts[0], pts[1] },
+                3 => new[] { pts[0], pts[1], pts[2] },
+                4 => new[] { pts[0], pts[1], pts[2], pts[3] },
+                5 => new[] { pts[0], pts[1], pts[2], pts[3], pts[4] },
+                6 => new[] { pts[0], pts[1], pts[2], pts[3], pts[5], pts[6] },
+                7 => new[] { pts[0], pts[1], pts[2], pts[3], pts[4], pts[5], pts[6] },
+                8 => new[] { pts[0], pts[1], pts[2], pts[3], pts[5], pts[6], pts[7], pts[8] },
+                _ => pts
+            };
+            foreach (var p in chosen)
+                Board[p.Y, p.X] = eTeam.Black;
+            CurrentTurn = eTeam.White;
+        }
+        else
+        {
+            CurrentTurn = eTeam.Black;
+        }
     }
 
     public bool Pass(out bool bothPassed)

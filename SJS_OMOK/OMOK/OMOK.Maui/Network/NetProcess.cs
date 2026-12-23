@@ -32,6 +32,7 @@ public static class NetProcess
     public static event Action<BADUK_FINISH_NTY>? BadukFinishReceived;
     public static event Action<MY_GRADE_RES>? MyGradeReceived;
     public static event Action<GAME_RESULT_NTY>? GameResultReceived;
+    public static event Action<ROOM_PASS_THROUGH_RES>? RoomMessageReceived;
     public static event Action? LoginCompleted;
 
     internal static void NotifyNoticeReceived(string notice) => NoticeReceived?.Invoke(notice);
@@ -43,6 +44,7 @@ public static class NetProcess
     internal static void NotifyNewUserInRoom(NEW_USER_IN_ROOM_NTY res) => NewUserInRoomReceived?.Invoke(res);
     internal static void NotifyLeaveRoom(LEAVE_ROOM_RES res) => LeaveRoomReceived?.Invoke(res);
     internal static void NotifyOmokMove(OMOK_MOVE_RES res) => OmokMoveReceived?.Invoke(res);
+    internal static void NotifyRoomMessage(ROOM_PASS_THROUGH_RES res) => RoomMessageReceived?.Invoke(res);
     internal static void NotifyBadukMove(BADUK_MOVE_RES res) => BadukMoveReceived?.Invoke(res);
     internal static void NotifyBadukFinish(BADUK_FINISH_NTY nty) => BadukFinishReceived?.Invoke(nty);
     internal static void NotifyMyGrade(MY_GRADE_RES res) => MyGradeReceived?.Invoke(res);
@@ -357,6 +359,16 @@ public static class NetProcess
             VarY = y,
             VarColor = color,
             VarMessageInt = flag
+        });
+    }
+
+    public static void SendRoomMessage(int roomNumber, string message, int messageInt = 0)
+    {
+        Packet.Send(new ROOM_PASS_THROUGH_REQ
+        {
+            VarRoomNumber = roomNumber > 0 ? roomNumber : User.CurrentRoomId,
+            VarMessage = message ?? "",
+            VarMessageInt = messageInt
         });
     }
 }

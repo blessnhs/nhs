@@ -8,6 +8,7 @@ internal sealed class BadukPuzzlePage : ContentPage
 {
     private readonly ShortsBoard _board = new();
     private readonly Label _counterLabel = new() { FontSize = 13, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#F8FAFC") };
+    private readonly Label _streakLabel = new() { FontSize = 11, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#FBBF24") };
     private readonly Border _solvedBadge;
     private readonly Label _solvedBadgeLabel = new() { FontSize = 11, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#D1FAE5") };
     private readonly Label _titleLabel = new() { FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#F8FAFC"), HorizontalTextAlignment = TextAlignment.Center };
@@ -23,6 +24,7 @@ internal sealed class BadukPuzzlePage : ContentPage
     private BadukEngine _engine = new();
     private int _stage = 1;
     private int _attempt = 0;
+    private int _streak = 0;
     private bool _waiting = false;
     private bool _solved = false;
 
@@ -30,6 +32,7 @@ internal sealed class BadukPuzzlePage : ContentPage
 
     internal BadukPuzzlePage()
     {
+        _streak = Preferences.Default.Get("BadukShorts.Streak", 0);
         Background = new LinearGradientBrush
         {
             StartPoint = new Point(0, 0),
@@ -70,34 +73,32 @@ internal sealed class BadukPuzzlePage : ContentPage
             Stroke = Color.FromArgb("#2A3B55"),
             StrokeThickness = 1,
             StrokeShape = new RoundRectangle { CornerRadius = 12 },
-            Padding = new Thickness(12, 5),
+            Padding = new Thickness(10, 5),
             HorizontalOptions = LayoutOptions.Center,
             VerticalOptions = LayoutOptions.Center,
             Content = new HorizontalStackLayout
             {
-                Spacing = 8,
+                Spacing = 6,
                 VerticalOptions = LayoutOptions.Center,
-                Children = { _counterLabel, _solvedBadge }
+                Children = { _counterLabel, _streakLabel, _solvedBadge }
             }
         };
 
-        var randomBtn = new Button
+        var dailyBtn = new Button
         {
-            Text = Korean ? "🎲 랜덤" : "🎲 Random",
+            Text = Korean ? "⭐ 오늘" : "⭐ Daily",
             FontSize = 12,
             CornerRadius = 12,
             BackgroundColor = Color.FromArgb("#1E293B"),
-            TextColor = Color.FromArgb("#38BDF8"),
+            TextColor = Color.FromArgb("#FBBF24"),
             HeightRequest = 36,
-            Padding = new Thickness(12, 0)
+            Padding = new Thickness(10, 0)
         };
-        randomBtn.Clicked += (_, _) =>
+        dailyBtn.Clicked += (_, _) =>
         {
-            if (BadukPuzzleCatalog.Count <= 1) return;
-            int next = _stage;
-            while (next == _stage)
-                next = _rng.Next(1, BadukPuzzleCatalog.Count + 1);
-            LoadStage(next);
+            int daySeed = DateTime.Today.Year * 1000 + DateTime.Today.DayOfYear;
+            int dailyStage = (daySeed % BadukPuzzleCatalog.Count) + 1;
+            LoadStage(dailyStage);
         };
 
         var topBar = new Grid
@@ -107,7 +108,7 @@ internal sealed class BadukPuzzlePage : ContentPage
         };
         topBar.Add(closeBtn, 0, 0);
         topBar.Add(counterPill, 1, 0);
-        topBar.Add(randomBtn, 2, 0);
+        topBar.Add(dailyBtn, 2, 0);
 
         // BadukMaestro Shorts-style hook header
         var goalRow = new HorizontalStackLayout
@@ -243,6 +244,8 @@ internal sealed class BadukPuzzlePage : ContentPage
         _engine = BadukPuzzleCatalog.CreatePosition(_puzzle);
 
         _counterLabel.Text = $"#{stage:00} / {BadukPuzzleCatalog.Count}";
+        _streakLabel.Text = _streak > 0 ? $"🔥{_streak}" : "";
+        _streakLabel.IsVisible = _streak > 0;
         _solvedBadge.IsVisible = BadukPuzzleProgress.IsSolved(_puzzle.Id);
         _titleLabel.Text = Korean ? _puzzle.TitleKo : _puzzle.TitleEn;
         _goalLabel.Text = Korean ? _puzzle.GoalKo : _puzzle.GoalEn;
@@ -292,7 +295,11 @@ internal sealed class BadukPuzzlePage : ContentPage
                 return;
 
             var (bx, by) = BadukPuzzleCatalog.ToBoard(step.X, step.Y);
-            _engine.TryPlace(bx, by, step.Team, out _);
+            if (_engine.TryPlace(bx, by, step.Team, out var cap) == BadukPlaceStatus.Ok)
+            {
+                if (cap.Count > 0) BadukAudio.PlayCapture();
+                else BadukAudio.PlayStone();
+            }
             lastVx = step.X;
             lastVy = step.Y;
             _board.Update(_engine, lastVx, lastVy);
@@ -330,11 +337,16 @@ internal sealed class BadukPuzzlePage : ContentPage
                 return;
             }
 
+            _streak = 0;
+            Preferences.Default.Set("BadukShorts.Streak", 0);
+            _streakLabel.IsVisible = false;
+
             _waiting = true;
             int failAttempt = _attempt;
             _board.SetHint(-1, -1);
             _board.SetWrong(vx, vy);
             _board.Update(_engine, vx, vy);
+            BadukAudio.PlayStone();
             SetFeedback(Korean ? "✕ 실패! 다른 급소를 찾아보세요." : "✕ Wrong move! Try another point.", "#EF4444", "#FCA5A5");
 
             await Task.Delay(850);
@@ -348,8 +360,11 @@ internal sealed class BadukPuzzlePage : ContentPage
             return;
         }
 
-        if (_engine.TryPlace(bx, by, eTeam.Black, out _) != BadukPlaceStatus.Ok)
+        if (_engine.TryPlace(bx, by, eTeam.Black, out var captured) != BadukPlaceStatus.Ok)
             return;
+
+        if (captured.Count > 0) BadukAudio.PlayCapture();
+        else BadukAudio.PlayStone();
 
         _board.SetHint(-1, -1);
         _board.SetWrong(-1, -1);
@@ -358,9 +373,13 @@ internal sealed class BadukPuzzlePage : ContentPage
         if (match.Win)
         {
             _solved = true;
+            _streak++;
+            Preferences.Default.Set("BadukShorts.Streak", _streak);
+            _streakLabel.Text = $"🔥{_streak}";
+            _streakLabel.IsVisible = true;
             BadukPuzzleProgress.MarkSolved(_puzzle.Id);
             _solvedBadge.IsVisible = true;
-            SetFeedback(Korean ? "🎉 정답입니다! '다음'을 눌러 계속하세요." : "🎉 Correct! Tap Next to continue.", "#10B981", "#6EE7B7");
+            SetFeedback(Korean ? $"🎉 정답입니다! (연속 {_streak}문제)" : $"🎉 Correct! (Streak: {_streak})", "#10B981", "#6EE7B7");
             return;
         }
 

@@ -56,13 +56,17 @@
             <ctrl:BadukBoardView x:Name="BoardView" />
         </Grid>
 
-        <Grid Grid.Row="4" ColumnDefinitions="*,*,*" ColumnSpacing="8">
-            <Button x:Name="PassBtn" Grid.Column="0" Text="한수 쉼" FontSize="13"
-                    BackgroundColor="{StaticResource BgCardLight}" HeightRequest="42" Clicked="OnPassClicked" />
-            <Button x:Name="AnalyzeBtn" Grid.Column="1" Text="형세판단" FontSize="13"
-                    BackgroundColor="#0F766E" HeightRequest="42" Clicked="OnAnalyzeClicked" />
-            <Button x:Name="PutBtn" Grid.Column="2" Text="착수" FontSize="14"
-                    BackgroundColor="{StaticResource AccentIndigo}" HeightRequest="42" Clicked="OnPutStoneClicked" />
+        <Grid Grid.Row="4" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="6">
+            <Button x:Name="PassBtn" Grid.Column="0" Text="쉼" FontSize="12"
+                    BackgroundColor="{StaticResource BgCardLight}" HeightRequest="42" Padding="4,0" Clicked="OnPassClicked" />
+            <Button x:Name="AnalyzeBtn" Grid.Column="1" Text="형세" FontSize="12"
+                    BackgroundColor="#0F766E" HeightRequest="42" Padding="4,0" Clicked="OnAnalyzeClicked" />
+            <Button x:Name="ScoreReqBtn" Grid.Column="2" Text="계가" FontSize="12"
+                    BackgroundColor="#B45309" HeightRequest="42" Padding="4,0" Clicked="OnScoreRequestClicked" />
+            <Button x:Name="ChatBtn" Grid.Column="3" Text="💬" FontSize="14"
+                    BackgroundColor="{StaticResource BgCard}" HeightRequest="42" Padding="4,0" Clicked="OnChatClicked" />
+            <Button x:Name="PutBtn" Grid.Column="4" Text="착수" FontSize="13" FontAttributes="Bold"
+                    BackgroundColor="{StaticResource AccentIndigo}" HeightRequest="42" Padding="4,0" Clicked="OnPutStoneClicked" />
         </Grid>
 
         <Grid Grid.Row="5" ColumnDefinitions="*,*,*,*" ColumnSpacing="8">

@@ -72,8 +72,11 @@ public class OmokBoardView : GraphicsView, IDrawable
         if (col < 0 || col >= BoardSize || row < 0 || row >= BoardSize)
             return;
 
-        if (_aimX == col && _aimY == row && _stones[row, col] == eTeam.None)
+        if ((_aimX == col && _aimY == row || OMOK.Baduk.BadukAudio.IsOneTouchPlace) && _stones[row, col] == eTeam.None)
         {
+            _aimX = col;
+            _aimY = row;
+            Invalidate();
             CellConfirmed?.Invoke(col, row);
             return;
         }

@@ -73,6 +73,11 @@ public static partial class Packet
             MainThread.BeginInvokeOnMainThread(() => Network.NetProcess.NotifyMyGrade(res));
         });
 
+        On<ROOM_PASS_THROUGH_RES>(res =>
+        {
+            MainThread.BeginInvokeOnMainThread(() => Network.NetProcess.NotifyRoomMessage(res));
+        });
+
         On<QNA_RES>(res =>
         {
             MainThread.BeginInvokeOnMainThread(() =>

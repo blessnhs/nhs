@@ -26,6 +26,28 @@ public partial class SettingPage : ContentPage
             RecordLabel.Text = $"{User.myInfo.win}승 {User.myInfo.lose}패 {User.myInfo.draw}무";
             RankLabel.Text = User.myInfo.rank > 0 ? $"현재 순위 {User.myInfo.rank}위" : "순위권 외";
         }
+
+        if (User.Locale != "ko")
+        {
+            GameSettingsLabel.Text = "Game Settings";
+            SoundTitleLabel.Text = "Sound &amp; Haptics";
+            SoundDescLabel.Text = "Stone placement, capture &amp; byo-yomi alerts";
+            OneTouchTitleLabel.Text = "1-Touch Instant Place";
+            OneTouchDescLabel.Text = "Off = aim first, tap again to confirm";
+        }
+
+        SoundSwitch.IsToggled = OMOK.Baduk.BadukAudio.IsSoundEnabled;
+        OneTouchSwitch.IsToggled = OMOK.Baduk.BadukAudio.IsOneTouchPlace;
+    }
+
+    private void OnSoundToggled(object? sender, ToggledEventArgs e)
+    {
+        OMOK.Baduk.BadukAudio.IsSoundEnabled = e.Value;
+    }
+
+    private void OnOneTouchToggled(object? sender, ToggledEventArgs e)
+    {
+        OMOK.Baduk.BadukAudio.IsOneTouchPlace = e.Value;
     }
 
     private async void OnCloseClicked(object? sender, EventArgs e)
