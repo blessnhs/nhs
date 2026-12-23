@@ -195,8 +195,8 @@ static void rcs_emit_gen9_mov_imm_f32(DWORD* insn, DWORD dstGrf, DWORD immF32Bit
 {
     /* Gen9 EU: mov(8) g<dstGrf><1>:f imm32:f (Align1, NoMask) */
     insn[0] = 0x00000001U | (3U << 21); /* OPCODE_MOV | ExecSize=8 */
-    insn[1] = (1U << 0)                 /* DstRegFile = GRF */
-            | (1U << 2)                 /* MaskCtrl = NoMask */
+    insn[1] = (1U << 3)                 /* DstRegFile = GRF (Gen8+ bits 36:35) */
+            | (1U << 2)                 /* MaskCtrl = NoMask (bit 34) */
             | (7U << 5)                 /* DstType = F */
             | (3U << 9)                 /* Src0RegFile = IMM */
             | (7U << 11)                /* Src0Type = F */
@@ -210,8 +210,8 @@ static void rcs_emit_gen9_mov1_subreg_imm_f32(DWORD* insn, DWORD dstGrf, DWORD s
 {
     /* Gen9 EU: mov(1) g<dstGrf>.<subreg/4><1>:f imm32:f (Align1, NoMask) */
     insn[0] = 0x00000001U | (0U << 21); /* OPCODE_MOV | ExecSize=1 */
-    insn[1] = (1U << 0)                 /* DstRegFile = GRF */
-            | (1U << 2)                 /* MaskCtrl = NoMask */
+    insn[1] = (1U << 3)                 /* DstRegFile = GRF (Gen8+ bits 36:35) */
+            | (1U << 2)                 /* MaskCtrl = NoMask (bit 34) */
             | (7U << 5)                 /* DstType = F */
             | (3U << 9)                 /* Src0RegFile = IMM */
             | (7U << 11)                /* Src0Type = F */
@@ -542,18 +542,21 @@ BOOL I915_KBL_RCS_Init(void)
             stD[(0x160 / 4) + 1] = (63U << 16) | 63U;
             /* BLEND_STATE @ +0x180 (all zeros = no write disable bits, blend off) */
             MemSet(&stD[0x180 / 4], 0, 32);
-            /* EU SIMD16 RepData Pixel Shader @ +0x200: diagnostic mov(8) g112<1>:f = 0.5f -> expect uniform 0x80808080 */
+            /* EU SIMD16 RepData Pixel Shader @ +0x200: g112.0..3 = RGBA (1.0, 0.5, 0.25, 1.0) -> expect uniform 0xFFFF8040 */
             DWORD* sh = stD + (0x200 / 4);
-            rcs_emit_gen9_mov_imm_f32(&sh[0], 112, 0x3F000000U); /* g112.0..7 = 0.5f */
+            rcs_emit_gen9_mov1_subreg_imm_f32(&sh[0],  112, 0U,  0x3F800000U); /* g112.0 R = 1.0f */
+            rcs_emit_gen9_mov1_subreg_imm_f32(&sh[4],  112, 4U,  0x3F000000U); /* g112.1 G = 0.5f */
+            rcs_emit_gen9_mov1_subreg_imm_f32(&sh[8],  112, 8U,  0x3E800000U); /* g112.2 B = 0.25f */
+            rcs_emit_gen9_mov1_subreg_imm_f32(&sh[12], 112, 12U, 0x3F800000U); /* g112.3 A = 1.0f */
             /* 4 explicit Gen9 EU NOP instructions (BRW_OPCODE_NOP = 0x7E) */
             for (int ni = 0; ni < 4; ni++)
             {
-                sh[4 + ni * 4 + 0] = 0x0000007EU;
-                sh[4 + ni * 4 + 1] = 0U;
-                sh[4 + ni * 4 + 2] = 0U;
-                sh[4 + ni * 4 + 3] = 0U;
+                sh[16 + ni * 4 + 0] = 0x0000007EU;
+                sh[16 + ni * 4 + 1] = 0U;
+                sh[16 + ni * 4 + 2] = 0U;
+                sh[16 + ni * 4 + 3] = 0U;
             }
-            rcs_emit_gen9_rt_write_eot(&sh[20], 112);
+            rcs_emit_gen9_rt_write_eot(&sh[32], 112);
             rcs_clflush_range(stateCpu, 4096U);
             rcs_clflush_range(rtCpu, 16384U);
 
