@@ -673,14 +673,7 @@ BOOL I915_KBL_RCS_Init(void)
                            (int)blendOk, obs5, rtB[8 * 64 + 8], rtB[32 * 64 + 32], rtB[52 * 64 + 52],
                            stD[(0x180 / 4) + 1]);
 
-            /* Test 6: 4-Quadrant Multi-Draw via SCISSOR_RECT (Red / Green / Blue / Yellow) */
-            static const DWORD qScis[4][2] = {
-                { (0U  << 16) | 0U,  (31U << 16) | 31U }, /* Q0 top-left */
-                { (0U  << 16) | 32U, (31U << 16) | 63U }, /* Q1 top-right */
-                { (32U << 16) | 0U,  (63U << 16) | 31U }, /* Q2 bottom-left */
-                { (32U << 16) | 32U, (63U << 16) | 63U }  /* Q3 bottom-right */
-            };
-            static const DWORD qScisOff[4] = { 0x1A0U, 0x1C0U, 0x1E0U, 0x600U };
+            /* Test 6: 4-Quadrant Multi-Draw using REAL screen-space Vertex Buffer geometry (6 verts/quad = 2 tris) */
             static const DWORD qShOff[4]   = { 0x200U, 0x300U, 0x400U, 0x500U };
             static const DWORD qCol[4][4]  = {
                 { 0x3F800000U, 0x00000000U, 0x00000000U, 0x3F800000U }, /* Q0 Red    */
@@ -688,19 +681,14 @@ BOOL I915_KBL_RCS_Init(void)
                 { 0x00000000U, 0x00000000U, 0x3F800000U, 0x3F800000U }, /* Q2 Blue   */
                 { 0x3F800000U, 0x3F800000U, 0x00000000U, 0x3F800000U }  /* Q3 Yellow */
             };
-            static const DWORD fullTri[12] = {
-                0xBF800000U, 0xBF800000U, 0x3F000000U, 0x3F800000U,
-                0x43800000U, 0xBF800000U, 0x3F000000U, 0x3F800000U,
-                0xBF800000U, 0x43800000U, 0x3F000000U, 0x3F800000U
+            static const DWORD qRects[4][4] = {
+                { 0x00000000U, 0x00000000U, 0x42000000U, 0x42000000U }, /* Q0: ( 0, 0) -> (32,32) */
+                { 0x42000000U, 0x00000000U, 0x42800000U, 0x42000000U }, /* Q1: (32, 0) -> (64,32) */
+                { 0x00000000U, 0x42000000U, 0x42000000U, 0x42800000U }, /* Q2: ( 0,32) -> (32,64) */
+                { 0x42000000U, 0x42000000U, 0x42800000U, 0x42800000U }  /* Q3: (32,32) -> (64,64) */
             };
-            MemCpy(st->rcsVbCpu, fullTri, sizeof(fullTri));
-            rcs_clflush_range(st->rcsVbCpu, 4096U);
             for (int q = 0; q < 4; q++)
-            {
-                stD[(qScisOff[q] / 4) + 0] = qScis[q][0];
-                stD[(qScisOff[q] / 4) + 1] = qScis[q][1];
                 rcs_emit_gen9_solid_ps(stD + (qShOff[q] / 4), qCol[q][0], qCol[q][1], qCol[q][2], qCol[q][3]);
-            }
             stD[(0x180 / 4) + 0] = 0U;
             stD[(0x180 / 4) + 1] = 0U;
             rcs_clflush_range(stateCpu, 4096U);
@@ -708,14 +696,33 @@ BOOL I915_KBL_RCS_Init(void)
             int qOkCnt = 0;
             for (int q = 0; q < 4; q++)
             {
+                DWORD x0 = qRects[q][0], y0 = qRects[q][1], x1 = qRects[q][2], y1 = qRects[q][3];
+                DWORD z = 0x3F000000U, w = 0x3F800000U;
+                /* Use a single right triangle covering each quadrant corner cleanly */
+                DWORD qVerts[24] = {
+                    x0, y0, z, w,  x1, y0, z, w,  x0, y1, z, w,
+                    x1, y0, z, w,  x1, y1, z, w,  x0, y1, z, w
+                };
+                MemCpy(st->rcsVbCpu, qVerts, sizeof(qVerts));
+                rcs_clflush_range(st->rcsVbCpu, 4096U);
+
                 DWORD qObs = 0;
                 DWORD qSeq = 0x3D150006U + (DWORD)q;
                 int qdw = rcs_build_eu_ps_batch_ex(st->rcsBatchCpu, 1024,
-                                                   I915_KBL_RCS_VB_VA, 48U,
-                                                   qShOff[q], qScisOff[q], TRUE, FALSE,
+                                                   I915_KBL_RCS_VB_VA, sizeof(qVerts),
+                                                   qShOff[q], 0x00000160U, FALSE, FALSE,
                                                    fenceVa, qSeq);
                 if (qdw > 0)
                 {
+                    /* Update 3DPRIMITIVE vertex count from 3 -> 6 */
+                    for (int k = 0; k < qdw - 2; k++)
+                    {
+                        if (st->rcsBatchCpu[k] == I915_CMD_3DPRIMITIVE)
+                        {
+                            st->rcsBatchCpu[k + 2] = 6U;
+                            break;
+                        }
+                    }
                     rcs_clflush_range(st->rcsBatchCpu, 4096U);
                     rcs_ring_emit(st, I915_MI_BATCH_BUFFER_START);
                     rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA & 0xFFFFFFFCULL));
