@@ -18,7 +18,7 @@ DESCRIPTOR = _descriptor.FileDescriptor(
   package='',
   syntax='proto2',
   serialized_options=b'H\001',
-  serialized_pb=b'\n\x0fStructure.proto\"a\n\x0cRoomUserInfo\x12\x10\n\x08var_name\x18\x01 \x01(\t\x12\x11\n\tvar_index\x18\x02 \x01(\x03\x12\x13\n\x0bpicture_uri\x18\x03 \x01(\t\x12\x17\n\x0fvar_room_number\x18\x04 \x01(\x05\"_\n\tRoomInfo2\x12\x0e\n\x06var_id\x18\x01 \x01(\x05\x12\x10\n\x08var_name\x18\x02 \x01(\t\x12\x19\n\x11var_current_count\x18\x03 \x01(\x05\x12\x15\n\rvar_max_count\x18\x04 \x01(\x05\"C\n\x08PrayInfo\x12\x10\n\x08var_name\x18\x01 \x01(\t\x12\x13\n\x0bvar_message\x18\x02 \x01(\t\x12\x10\n\x08var_time\x18\x03 \x01(\t\"C\n\nNotifyInfo\x12\x0e\n\x06var_id\x18\x01 \x01(\x03\x12\x13\n\x0bvar_content\x18\x02 \x01(\t\x12\x10\n\x08var_date\x18\x03 \x01(\t\"f\n\x08MailInfo\x12\x0e\n\x06var_id\x18\x01 \x01(\x03\x12\x11\n\tvar_title\x18\x02 \x01(\t\x12\x13\n\x0bvar_content\x18\x03 \x01(\t\x12\x10\n\x08var_date\x18\x04 \x01(\t\x12\x10\n\x08var_name\x18\x05 \x01(\t\"\xb6\x01\n\x0bRoomMessage\x12\x10\n\x08var_name\x18\x01 \x01(\t\x12\x13\n\x0bvar_message\x18\x02 \x01(\t\x12\x17\n\x0fvar_message_int\x18\x03 \x01(\x05\x12\x10\n\x08var_time\x18\x04 \x01(\t\x12\x19\n\x11image_jpeg_base64\x18\x05 \x01(\t\x12\x13\n\x0bpicture_uri\x18\x06 \x01(\t\x12\x13\n\x0bphotos_jpeg\x18\x07 \x03(\x0c\x12\x10\n\x08video_id\x18\x08 \x01(\t\"\xd4\x01\n\nCameraInfo\x12\x18\n\x10var_machine_name\x18\x01 \x01(\t\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x15\n\rvar_player_id\x18\x03 \x01(\x03\x12\x0e\n\x06var_ip\x18\x04 \x01(\t\x12\x17\n\x0bvar_battery\x18\x05 \x01(\x05:\x02-1\x12\x1c\n\rvar_is_shared\x18\x06 \x01(\x08:\x05\x66\x61lse\x12\x1d\n\x0fvar_can_control\x18\x07 \x01(\x08:\x04true\x12\x17\n\x0fvar_owner_email\x18\x08 \x01(\t\"z\n\x0f\x43\x61meraShareInfo\x12\x16\n\x0evar_machine_id\x18\x01 \x01(\t\x12\x17\n\x0fvar_guest_email\x18\x02 \x01(\t\x12\x1e\n\x0fvar_can_control\x18\x03 \x01(\x08:\x05\x66\x61lse\x12\x16\n\x0evar_created_at\x18\x04 \x01(\x03\"S\n\tAV_SAMPLE\x12\x10\n\x08var_kind\x18\x01 \x01(\x05\x12\x0f\n\x07var_pts\x18\x02 \x01(\x03\x12\x11\n\tvar_flags\x18\x03 \x01(\x05\x12\x10\n\x08var_data\x18\x04 \x01(\x0c\x42\x02H\x01'
+  serialized_pb=b'\n\x0fStructure.proto\"a\n\x0cRoomUserInfo\x12\x10\n\x08var_name\x18\x01 \x01(\t\x12\x11\n\tvar_index\x18\x02 \x01(\x03\x12\x13\n\x0bpicture_uri\x18\x03 \x01(\t\x12\x17\n\x0fvar_room_number\x18\x04 \x01(\x05\"x\n\tRoomInfo2\x12\x0e\n\x06var_id\x18\x01 \x01(\x05\x12\x10\n\x08var_name\x18\x02 \x01(\t\x12\x19\n\x11var_current_count\x18\x03 \x01(\x05\x12\x15\n\rvar_max_count\x18\x04 \x01(\x05\x12\x17\n\x0f\x63\x61n_watch_baduk\x18\x05 \x01(\x08\"C\n\x08PrayInfo\x12\x10\n\x08var_name\x18\x01 \x01(\t\x12\x13\n\x0bvar_message\x18\x02 \x01(\t\x12\x10\n\x08var_time\x18\x03 \x01(\t\"C\n\nNotifyInfo\x12\x0e\n\x06var_id\x18\x01 \x01(\x03\x12\x13\n\x0bvar_content\x18\x02 \x01(\t\x12\x10\n\x08var_date\x18\x03 \x01(\t\"f\n\x08MailInfo\x12\x0e\n\x06var_id\x18\x01 \x01(\x03\x12\x11\n\tvar_title\x18\x02 \x01(\t\x12\x13\n\x0bvar_content\x18\x03 \x01(\t\x12\x10\n\x08var_date\x18\x04 \x01(\t\x12\x10\n\x08var_name\x18\x05 \x01(\t\"\xb6\x01\n\x0bRoomMessage\x12\x10\n\x08var_name\x18\x01 \x01(\t\x12\x13\n\x0bvar_message\x18\x02 \x01(\t\x12\x17\n\x0fvar_message_int\x18\x03 \x01(\x05\x12\x10\n\x08var_time\x18\x04 \x01(\t\x12\x19\n\x11image_jpeg_base64\x18\x05 \x01(\t\x12\x13\n\x0bpicture_uri\x18\x06 \x01(\t\x12\x13\n\x0bphotos_jpeg\x18\x07 \x03(\x0c\x12\x10\n\x08video_id\x18\x08 \x01(\t\"\xd4\x01\n\nCameraInfo\x12\x18\n\x10var_machine_name\x18\x01 \x01(\t\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x15\n\rvar_player_id\x18\x03 \x01(\x03\x12\x0e\n\x06var_ip\x18\x04 \x01(\t\x12\x17\n\x0bvar_battery\x18\x05 \x01(\x05:\x02-1\x12\x1c\n\rvar_is_shared\x18\x06 \x01(\x08:\x05\x66\x61lse\x12\x1d\n\x0fvar_can_control\x18\x07 \x01(\x08:\x04true\x12\x17\n\x0fvar_owner_email\x18\x08 \x01(\t\"z\n\x0f\x43\x61meraShareInfo\x12\x16\n\x0evar_machine_id\x18\x01 \x01(\t\x12\x17\n\x0fvar_guest_email\x18\x02 \x01(\t\x12\x1e\n\x0fvar_can_control\x18\x03 \x01(\x08:\x05\x66\x61lse\x12\x16\n\x0evar_created_at\x18\x04 \x01(\x03\"S\n\tAV_SAMPLE\x12\x10\n\x08var_kind\x18\x01 \x01(\x05\x12\x0f\n\x07var_pts\x18\x02 \x01(\x03\x12\x11\n\tvar_flags\x18\x03 \x01(\x05\x12\x10\n\x08var_data\x18\x04 \x01(\x0c\"\xae\x01\n\x04Rank\x12\x10\n\x08var_rank\x18\x01 \x01(\x05\x12\x10\n\x08var_name\x18\x02 \x01(\t\x12\x11\n\tvar_level\x18\x03 \x01(\x05\x12\x13\n\x0bvar_pic_uri\x18\x04 \x01(\t\x12\x11\n\tvar_index\x18\x05 \x01(\x03\x12\x0f\n\x07var_win\x18\x06 \x01(\x05\x12\x10\n\x08var_lose\x18\x07 \x01(\x05\x12\x10\n\x08var_draw\x18\x08 \x01(\x05\x12\x12\n\nvar_contry\x18\t \x01(\tB\x02H\x01'
 )
 
 
@@ -111,6 +111,13 @@ _ROOMINFO2 = _descriptor.Descriptor(
       message_type=None, enum_type=None, containing_type=None,
       is_extension=False, extension_scope=None,
       serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='can_watch_baduk', full_name='RoomInfo2.can_watch_baduk', index=4,
+      number=5, type=8, cpp_type=7, label=1,
+      has_default_value=False, default_value=False,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
   ],
   extensions=[
   ],
@@ -124,7 +131,7 @@ _ROOMINFO2 = _descriptor.Descriptor(
   oneofs=[
   ],
   serialized_start=118,
-  serialized_end=213,
+  serialized_end=238,
 )
 
 
@@ -168,8 +175,8 @@ _PRAYINFO = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=215,
-  serialized_end=282,
+  serialized_start=240,
+  serialized_end=307,
 )
 
 
@@ -213,8 +220,8 @@ _NOTIFYINFO = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=284,
-  serialized_end=351,
+  serialized_start=309,
+  serialized_end=376,
 )
 
 
@@ -272,8 +279,8 @@ _MAILINFO = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=353,
-  serialized_end=455,
+  serialized_start=378,
+  serialized_end=480,
 )
 
 
@@ -352,8 +359,8 @@ _ROOMMESSAGE = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=458,
-  serialized_end=640,
+  serialized_start=483,
+  serialized_end=665,
 )
 
 
@@ -432,8 +439,8 @@ _CAMERAINFO = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=643,
-  serialized_end=855,
+  serialized_start=668,
+  serialized_end=880,
 )
 
 
@@ -484,8 +491,8 @@ _CAMERASHAREINFO = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=857,
-  serialized_end=979,
+  serialized_start=882,
+  serialized_end=1004,
 )
 
 
@@ -536,8 +543,95 @@ _AV_SAMPLE = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=981,
-  serialized_end=1064,
+  serialized_start=1006,
+  serialized_end=1089,
+)
+
+
+_RANK = _descriptor.Descriptor(
+  name='Rank',
+  full_name='Rank',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='var_rank', full_name='Rank.var_rank', index=0,
+      number=1, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_name', full_name='Rank.var_name', index=1,
+      number=2, type=9, cpp_type=9, label=1,
+      has_default_value=False, default_value=b"".decode('utf-8'),
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_level', full_name='Rank.var_level', index=2,
+      number=3, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_pic_uri', full_name='Rank.var_pic_uri', index=3,
+      number=4, type=9, cpp_type=9, label=1,
+      has_default_value=False, default_value=b"".decode('utf-8'),
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_index', full_name='Rank.var_index', index=4,
+      number=5, type=3, cpp_type=2, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_win', full_name='Rank.var_win', index=5,
+      number=6, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_lose', full_name='Rank.var_lose', index=6,
+      number=7, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_draw', full_name='Rank.var_draw', index=7,
+      number=8, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_contry', full_name='Rank.var_contry', index=8,
+      number=9, type=9, cpp_type=9, label=1,
+      has_default_value=False, default_value=b"".decode('utf-8'),
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=1092,
+  serialized_end=1266,
 )
 
 DESCRIPTOR.message_types_by_name['RoomUserInfo'] = _ROOMUSERINFO
@@ -549,6 +643,7 @@ DESCRIPTOR.message_types_by_name['RoomMessage'] = _ROOMMESSAGE
 DESCRIPTOR.message_types_by_name['CameraInfo'] = _CAMERAINFO
 DESCRIPTOR.message_types_by_name['CameraShareInfo'] = _CAMERASHAREINFO
 DESCRIPTOR.message_types_by_name['AV_SAMPLE'] = _AV_SAMPLE
+DESCRIPTOR.message_types_by_name['Rank'] = _RANK
 _sym_db.RegisterFileDescriptor(DESCRIPTOR)
 
 RoomUserInfo = _reflection.GeneratedProtocolMessageType('RoomUserInfo', (_message.Message,), {
@@ -613,6 +708,13 @@ AV_SAMPLE = _reflection.GeneratedProtocolMessageType('AV_SAMPLE', (_message.Mess
   # @@protoc_insertion_point(class_scope:AV_SAMPLE)
   })
 _sym_db.RegisterMessage(AV_SAMPLE)
+
+Rank = _reflection.GeneratedProtocolMessageType('Rank', (_message.Message,), {
+  'DESCRIPTOR' : _RANK,
+  '__module__' : 'Structure_pb2'
+  # @@protoc_insertion_point(class_scope:Rank)
+  })
+_sym_db.RegisterMessage(Rank)
 
 
 DESCRIPTOR._options = None

@@ -19,7 +19,7 @@ DESCRIPTOR = _descriptor.FileDescriptor(
   package='',
   syntax='proto3',
   serialized_options=b'H\001',
-  serialized_pb=b'\n\nEnum.proto*\xe6\x12\n\x08PROTOCOL\x12\x16\n\x12ID_PKT_VERSION_REQ\x10\x00\x12\x16\n\x12ID_PKT_VERSION_RES\x10\x01\x12\x14\n\x10ID_PKT_LOGIN_REQ\x10\x02\x12\x14\n\x10ID_PKT_LOGIN_RES\x10\x03\x12\x1a\n\x16ID_PKT_CREATE_ROOM_REQ\x10\x04\x12\x1a\n\x16ID_PKT_CREATE_ROOM_RES\x10\x05\x12\x19\n\x15ID_PKT_ENTER_ROOM_REQ\x10\x06\x12\x19\n\x15ID_PKT_ENTER_ROOM_RES\x10\x07\x12\x19\n\x15ID_PKT_LEAVE_ROOM_REQ\x10\x08\x12\x19\n\x15ID_PKT_LEAVE_ROOM_RES\x10\t\x12\x1f\n\x1bID_PKT_NEW_USER_IN_ROOM_NTY\x10\x0c\x12\x18\n\x14ID_PKT_ROOM_LIST_REQ\x10\r\x12\x18\n\x14ID_PKT_ROOM_LIST_RES\x10\x0e\x12\x19\n\x15ID_PKT_GAME_START_NTY\x10\x0f\x12\x1a\n\x16ID_PKT_GAME_RESULT_NTY\x10\x10\x12 \n\x1cID_PKT_ROOM_PASS_THROUGH_REQ\x10\x11\x12 \n\x1cID_PKT_ROOM_PASS_THROUGH_RES\x10\x12\x12\x15\n\x11ID_PKT_NOTICE_REQ\x10\x13\x12\x15\n\x11ID_PKT_NOTICE_RES\x10\x14\x12\x1b\n\x17ID_PKT_PRAY_MESSAGE_REQ\x10\x17\x12\x1b\n\x17ID_PKT_PRAY_MESSAGE_RES\x10\x18\x12\x1f\n\x1bID_PKT_PRAY_MESSAGE_REG_REQ\x10\x19\x12\x1f\n\x1bID_PKT_PRAY_MESSAGE_REG_RES\x10\x1a\x12\x12\n\x0eID_PKT_QNA_REQ\x10\x1b\x12\x12\n\x0eID_PKT_QNA_RES\x10\x1c\x12\x18\n\x14ID_PKT_MAIL_LIST_REQ\x10\x1d\x12\x18\n\x14ID_PKT_MAIL_LIST_RES\x10\x1e\x12\x18\n\x14ID_PKT_MAIL_SEND_REQ\x10\x1f\x12\x18\n\x14ID_PKT_MAIL_SEND_RES\x10 \x12\x17\n\x13ID_PKT_MAIL_DEL_REQ\x10!\x12\x17\n\x13ID_PKT_MAIL_DEL_RES\x10\"\x12\x18\n\x14ID_PKT_MAIL_READ_REQ\x10#\x12\x18\n\x14ID_PKT_MAIL_READ_RES\x10$\x12\x12\n\x0eID_PKT_REG_REQ\x10%\x12\x12\n\x0eID_PKT_REG_RES\x10&\x12\x1c\n\x18ID_PKT_CLIENT_LOGOUT_REQ\x10\'\x12\x1c\n\x18ID_PKT_CLIENT_LOGOUT_RES\x10(\x12\x16\n\x12ID_PKT_CLIENT_KICK\x10)\x12\x1d\n\x19ID_PKT_CAMERA_CONTROL_REQ\x10*\x12\x1d\n\x19ID_PKT_CAMERA_CONTROL_RES\x10+\x12\x1e\n\x1aID_PKT_MPEG2TS_MESSAGE_REQ\x10,\x12\x1e\n\x1aID_PKT_MPEG2TS_MESSAGE_RES\x10-\x12\x1d\n\x19ID_PKT_CAMERA_WAKE_UP_REQ\x10.\x12\x1d\n\x19ID_PKT_CAMERA_WAKE_UP_RES\x10/\x12\x1a\n\x16ID_PKT_STOP_STREAM_REQ\x10\x30\x12\x1a\n\x16ID_PKT_STOP_STREAM_RES\x10\x31\x12\x19\n\x15ID_PKT_REG_CAMERA_REQ\x10\x32\x12\x19\n\x15ID_PKT_REG_CAMERA_RES\x10\x33\x12\x1a\n\x16ID_PKT_CAMERA_LIST_REQ\x10\x34\x12\x1a\n\x16ID_PKT_CAMERA_LIST_RES\x10\x35\x12\x1d\n\x19ID_PKT_MACHINE_STATUS_REQ\x10\x36\x12\x1d\n\x19ID_PKT_MACHINE_STATUS_RES\x10\x37\x12\x1e\n\x1aID_PKT_VERIFY_PURCHASE_REQ\x10\x38\x12\x1e\n\x1aID_PKT_VERIFY_PURCHASE_RES\x10\x39\x12\x19\n\x15ID_PKT_DEL_CAMERA_REQ\x10:\x12\x19\n\x15ID_PKT_DEL_CAMERA_RES\x10;\x12\x18\n\x14ID_PKT_RECONNECT_REQ\x10<\x12\x18\n\x14ID_PKT_RECONNECT_RES\x10=\x12\x17\n\x13ID_PKT_AV_FRAME_REQ\x10>\x12\x17\n\x13ID_PKT_AV_FRAME_RES\x10?\x12\x1a\n\x16ID_PKT_CLIENT_ADDR_NTY\x10\x41\x12\x1b\n\x17ID_PKT_DIRECT_HELLO_REQ\x10\x42\x12\x1b\n\x17ID_PKT_DIRECT_HELLO_RES\x10\x43\x12\x1a\n\x16ID_PKT_UDP_RELAY_ALLOW\x10\x44\x12\x19\n\x15ID_PKT_TALK_AUDIO_REQ\x10\x45\x12\x19\n\x15ID_PKT_TALK_AUDIO_RES\x10\x46\x12\"\n\x1eID_PKT_REGISTER_PUSH_TOKEN_REQ\x10G\x12\"\n\x1eID_PKT_REGISTER_PUSH_TOKEN_RES\x10H\x12\x1b\n\x17ID_PKT_CAMERA_ALERT_REQ\x10I\x12\x1b\n\x17ID_PKT_CAMERA_ALERT_NTY\x10J\x12\x1d\n\x19ID_PKT_DELETE_ACCOUNT_REQ\x10K\x12\x1d\n\x19ID_PKT_DELETE_ACCOUNT_RES\x10L\x12\x1c\n\x18ID_PKT_RENAME_CAMERA_REQ\x10M\x12\x1c\n\x18ID_PKT_RENAME_CAMERA_RES\x10N\x12\x1b\n\x17ID_PKT_SHARE_CAMERA_REQ\x10O\x12\x1b\n\x17ID_PKT_SHARE_CAMERA_RES\x10P\x12\x1d\n\x19ID_PKT_UNSHARE_CAMERA_REQ\x10Q\x12\x1d\n\x19ID_PKT_UNSHARE_CAMERA_RES\x10R\x12\x19\n\x15ID_PKT_SHARE_LIST_REQ\x10S\x12\x19\n\x15ID_PKT_SHARE_LIST_RES\x10T\x12\x18\n\x14ID_PKT_ROOM_CALL_REQ\x10U\x12\x1a\n\x16ID_PKT_ROOM_CALL_STATE\x10V\x12\x16\n\x12ID_PKT_ROOM_AV_REQ\x10W\x12\x16\n\x12ID_PKT_ROOM_AV_RES\x10X\x12\x1c\n\x18ID_PKT_VIEWING_QUOTA_REQ\x10Y\x12\x1c\n\x18ID_PKT_VIEWING_QUOTA_RES\x10Z*\xae\x01\n\tErrorCode\x12\x0b\n\x07Success\x10\x00\x12\x11\n\rDataBaseError\x10\x01\x12\x12\n\x0eLoginDuplicate\x10\x02\x12\x0f\n\x0bSystemError\x10\x03\x12\x0f\n\x0bLoginFailed\x10\x04\x12\x18\n\x14\x44uplicate_Enter_Room\x10\x05\x12\x17\n\x13\x43\x61meraLimitExceeded\x10\x06\x12\x18\n\x14ViewingTimeExhausted\x10\x07*v\n\x11\x43\x61meraControlType\x12\x10\n\x0cSwitchCamera\x10\x00\x12\r\n\tQualityUp\x10\x01\x12\x0f\n\x0bQualityDown\x10\x02\x12\t\n\x05\x46lash\x10\x03\x12\x0c\n\x08SaveFile\x10\x04\x12\x07\n\x03MIC\x10\x05\x12\r\n\tNightMode\x10\x06*F\n\x0e\x41lertEventType\x12\x0f\n\x0b\x41lertMotion\x10\x00\x12\x0e\n\nAlertSound\x10\x01\x12\x13\n\x0f\x41lertBatteryLow\x10\x02\x42\x02H\x01\x62\x06proto3'
+  serialized_pb=b'\n\nEnum.proto*\xed\x15\n\x08PROTOCOL\x12\x16\n\x12ID_PKT_VERSION_REQ\x10\x00\x12\x16\n\x12ID_PKT_VERSION_RES\x10\x01\x12\x14\n\x10ID_PKT_LOGIN_REQ\x10\x02\x12\x14\n\x10ID_PKT_LOGIN_RES\x10\x03\x12\x1a\n\x16ID_PKT_CREATE_ROOM_REQ\x10\x04\x12\x1a\n\x16ID_PKT_CREATE_ROOM_RES\x10\x05\x12\x19\n\x15ID_PKT_ENTER_ROOM_REQ\x10\x06\x12\x19\n\x15ID_PKT_ENTER_ROOM_RES\x10\x07\x12\x19\n\x15ID_PKT_LEAVE_ROOM_REQ\x10\x08\x12\x19\n\x15ID_PKT_LEAVE_ROOM_RES\x10\t\x12\x1f\n\x1bID_PKT_NEW_USER_IN_ROOM_NTY\x10\x0c\x12\x18\n\x14ID_PKT_ROOM_LIST_REQ\x10\r\x12\x18\n\x14ID_PKT_ROOM_LIST_RES\x10\x0e\x12\x19\n\x15ID_PKT_GAME_START_NTY\x10\x0f\x12\x1a\n\x16ID_PKT_GAME_RESULT_NTY\x10\x10\x12 \n\x1cID_PKT_ROOM_PASS_THROUGH_REQ\x10\x11\x12 \n\x1cID_PKT_ROOM_PASS_THROUGH_RES\x10\x12\x12\x15\n\x11ID_PKT_NOTICE_REQ\x10\x13\x12\x15\n\x11ID_PKT_NOTICE_RES\x10\x14\x12\x1b\n\x17ID_PKT_PRAY_MESSAGE_REQ\x10\x17\x12\x1b\n\x17ID_PKT_PRAY_MESSAGE_RES\x10\x18\x12\x1f\n\x1bID_PKT_PRAY_MESSAGE_REG_REQ\x10\x19\x12\x1f\n\x1bID_PKT_PRAY_MESSAGE_REG_RES\x10\x1a\x12\x12\n\x0eID_PKT_QNA_REQ\x10\x1b\x12\x12\n\x0eID_PKT_QNA_RES\x10\x1c\x12\x18\n\x14ID_PKT_MAIL_LIST_REQ\x10\x1d\x12\x18\n\x14ID_PKT_MAIL_LIST_RES\x10\x1e\x12\x18\n\x14ID_PKT_MAIL_SEND_REQ\x10\x1f\x12\x18\n\x14ID_PKT_MAIL_SEND_RES\x10 \x12\x17\n\x13ID_PKT_MAIL_DEL_REQ\x10!\x12\x17\n\x13ID_PKT_MAIL_DEL_RES\x10\"\x12\x18\n\x14ID_PKT_MAIL_READ_REQ\x10#\x12\x18\n\x14ID_PKT_MAIL_READ_RES\x10$\x12\x12\n\x0eID_PKT_REG_REQ\x10%\x12\x12\n\x0eID_PKT_REG_RES\x10&\x12\x1c\n\x18ID_PKT_CLIENT_LOGOUT_REQ\x10\'\x12\x1c\n\x18ID_PKT_CLIENT_LOGOUT_RES\x10(\x12\x16\n\x12ID_PKT_CLIENT_KICK\x10)\x12\x1d\n\x19ID_PKT_CAMERA_CONTROL_REQ\x10*\x12\x1d\n\x19ID_PKT_CAMERA_CONTROL_RES\x10+\x12\x1e\n\x1aID_PKT_MPEG2TS_MESSAGE_REQ\x10,\x12\x1e\n\x1aID_PKT_MPEG2TS_MESSAGE_RES\x10-\x12\x1d\n\x19ID_PKT_CAMERA_WAKE_UP_REQ\x10.\x12\x1d\n\x19ID_PKT_CAMERA_WAKE_UP_RES\x10/\x12\x1a\n\x16ID_PKT_STOP_STREAM_REQ\x10\x30\x12\x1a\n\x16ID_PKT_STOP_STREAM_RES\x10\x31\x12\x19\n\x15ID_PKT_REG_CAMERA_REQ\x10\x32\x12\x19\n\x15ID_PKT_REG_CAMERA_RES\x10\x33\x12\x1a\n\x16ID_PKT_CAMERA_LIST_REQ\x10\x34\x12\x1a\n\x16ID_PKT_CAMERA_LIST_RES\x10\x35\x12\x1d\n\x19ID_PKT_MACHINE_STATUS_REQ\x10\x36\x12\x1d\n\x19ID_PKT_MACHINE_STATUS_RES\x10\x37\x12\x1e\n\x1aID_PKT_VERIFY_PURCHASE_REQ\x10\x38\x12\x1e\n\x1aID_PKT_VERIFY_PURCHASE_RES\x10\x39\x12\x19\n\x15ID_PKT_DEL_CAMERA_REQ\x10:\x12\x19\n\x15ID_PKT_DEL_CAMERA_RES\x10;\x12\x18\n\x14ID_PKT_RECONNECT_REQ\x10<\x12\x18\n\x14ID_PKT_RECONNECT_RES\x10=\x12\x17\n\x13ID_PKT_AV_FRAME_REQ\x10>\x12\x17\n\x13ID_PKT_AV_FRAME_RES\x10?\x12\x1a\n\x16ID_PKT_CLIENT_ADDR_NTY\x10\x41\x12\x1b\n\x17ID_PKT_DIRECT_HELLO_REQ\x10\x42\x12\x1b\n\x17ID_PKT_DIRECT_HELLO_RES\x10\x43\x12\x1a\n\x16ID_PKT_UDP_RELAY_ALLOW\x10\x44\x12\x19\n\x15ID_PKT_TALK_AUDIO_REQ\x10\x45\x12\x19\n\x15ID_PKT_TALK_AUDIO_RES\x10\x46\x12\"\n\x1eID_PKT_REGISTER_PUSH_TOKEN_REQ\x10G\x12\"\n\x1eID_PKT_REGISTER_PUSH_TOKEN_RES\x10H\x12\x1b\n\x17ID_PKT_CAMERA_ALERT_REQ\x10I\x12\x1b\n\x17ID_PKT_CAMERA_ALERT_NTY\x10J\x12\x1d\n\x19ID_PKT_DELETE_ACCOUNT_REQ\x10K\x12\x1d\n\x19ID_PKT_DELETE_ACCOUNT_RES\x10L\x12\x1c\n\x18ID_PKT_RENAME_CAMERA_REQ\x10M\x12\x1c\n\x18ID_PKT_RENAME_CAMERA_RES\x10N\x12\x1b\n\x17ID_PKT_SHARE_CAMERA_REQ\x10O\x12\x1b\n\x17ID_PKT_SHARE_CAMERA_RES\x10P\x12\x1d\n\x19ID_PKT_UNSHARE_CAMERA_REQ\x10Q\x12\x1d\n\x19ID_PKT_UNSHARE_CAMERA_RES\x10R\x12\x19\n\x15ID_PKT_SHARE_LIST_REQ\x10S\x12\x19\n\x15ID_PKT_SHARE_LIST_RES\x10T\x12\x18\n\x14ID_PKT_ROOM_CALL_REQ\x10U\x12\x1a\n\x16ID_PKT_ROOM_CALL_STATE\x10V\x12\x16\n\x12ID_PKT_ROOM_AV_REQ\x10W\x12\x16\n\x12ID_PKT_ROOM_AV_RES\x10X\x12\x1c\n\x18ID_PKT_VIEWING_QUOTA_REQ\x10Y\x12\x1c\n\x18ID_PKT_VIEWING_QUOTA_RES\x10Z\x12\x14\n\x10ID_PKT_MATCH_REQ\x10[\x12\x14\n\x10ID_PKT_MATCH_RES\x10\\\x12\x1b\n\x17ID_PKT_CANCEL_MATCH_REQ\x10]\x12\x1b\n\x17ID_PKT_CANCEL_MATCH_RES\x10^\x12\x13\n\x0fID_PKT_RANK_REQ\x10_\x12\x13\n\x0fID_PKT_RANK_RES\x10`\x12\x1d\n\x19ID_PKT_CHECK_NICKNAME_REQ\x10\x61\x12\x1d\n\x19ID_PKT_CHECK_NICKNAME_RES\x10\x62\x12\x18\n\x14ID_PKT_OMOK_MOVE_REQ\x10\x63\x12\x18\n\x14ID_PKT_OMOK_MOVE_RES\x10\x64\x12\x19\n\x15ID_PKT_BADUK_MOVE_REQ\x10\x65\x12\x19\n\x15ID_PKT_BADUK_MOVE_RES\x10\x66\x12\x1b\n\x17ID_PKT_BADUK_FINISH_NTY\x10g\x12\x17\n\x13ID_PKT_MY_GRADE_REQ\x10h\x12\x17\n\x13ID_PKT_MY_GRADE_RES\x10i*\xae\x01\n\tErrorCode\x12\x0b\n\x07Success\x10\x00\x12\x11\n\rDataBaseError\x10\x01\x12\x12\n\x0eLoginDuplicate\x10\x02\x12\x0f\n\x0bSystemError\x10\x03\x12\x0f\n\x0bLoginFailed\x10\x04\x12\x18\n\x14\x44uplicate_Enter_Room\x10\x05\x12\x17\n\x13\x43\x61meraLimitExceeded\x10\x06\x12\x18\n\x14ViewingTimeExhausted\x10\x07*v\n\x11\x43\x61meraControlType\x12\x10\n\x0cSwitchCamera\x10\x00\x12\r\n\tQualityUp\x10\x01\x12\x0f\n\x0bQualityDown\x10\x02\x12\t\n\x05\x46lash\x10\x03\x12\x0c\n\x08SaveFile\x10\x04\x12\x07\n\x03MIC\x10\x05\x12\r\n\tNightMode\x10\x06*F\n\x0e\x41lertEventType\x12\x0f\n\x0b\x41lertMotion\x10\x00\x12\x0e\n\nAlertSound\x10\x01\x12\x13\n\x0f\x41lertBatteryLow\x10\x02*H\n\x05\x65Team\x12\x08\n\x04None\x10\x00\x12\t\n\x05WHITE\x10\x01\x12\t\n\x05\x42LACK\x10\x02\x12\x07\n\x03\x41IM\x10\x03\x12\n\n\x06\x41WHITE\x10\x04\x12\n\n\x06\x41\x42LACK\x10\x05*\'\n\x05State\x12\x0b\n\x07Prepare\x10\x00\x12\x08\n\x04Game\x10\x01\x12\x07\n\x03\x45nd\x10\x02*\'\n\x08GameType\x12\x0c\n\x08GameOmok\x10\x00\x12\r\n\tGameBaduk\x10\x01\x42\x02H\x01\x62\x06proto3'
 )
 
 _PROTOCOL = _descriptor.EnumDescriptor(
@@ -372,11 +372,71 @@ _PROTOCOL = _descriptor.EnumDescriptor(
       name='ID_PKT_VIEWING_QUOTA_RES', index=85, number=90,
       serialized_options=None,
       type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_MATCH_REQ', index=86, number=91,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_MATCH_RES', index=87, number=92,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_CANCEL_MATCH_REQ', index=88, number=93,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_CANCEL_MATCH_RES', index=89, number=94,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_RANK_REQ', index=90, number=95,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_RANK_RES', index=91, number=96,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_CHECK_NICKNAME_REQ', index=92, number=97,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_CHECK_NICKNAME_RES', index=93, number=98,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_OMOK_MOVE_REQ', index=94, number=99,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_OMOK_MOVE_RES', index=95, number=100,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_BADUK_MOVE_REQ', index=96, number=101,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_BADUK_MOVE_RES', index=97, number=102,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_BADUK_FINISH_NTY', index=98, number=103,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_MY_GRADE_REQ', index=99, number=104,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ID_PKT_MY_GRADE_RES', index=100, number=105,
+      serialized_options=None,
+      type=None),
   ],
   containing_type=None,
   serialized_options=None,
   serialized_start=15,
-  serialized_end=2421,
+  serialized_end=2812,
 )
 _sym_db.RegisterEnumDescriptor(_PROTOCOL)
 
@@ -422,8 +482,8 @@ _ERRORCODE = _descriptor.EnumDescriptor(
   ],
   containing_type=None,
   serialized_options=None,
-  serialized_start=2424,
-  serialized_end=2598,
+  serialized_start=2815,
+  serialized_end=2989,
 )
 _sym_db.RegisterEnumDescriptor(_ERRORCODE)
 
@@ -465,8 +525,8 @@ _CAMERACONTROLTYPE = _descriptor.EnumDescriptor(
   ],
   containing_type=None,
   serialized_options=None,
-  serialized_start=2600,
-  serialized_end=2718,
+  serialized_start=2991,
+  serialized_end=3109,
 )
 _sym_db.RegisterEnumDescriptor(_CAMERACONTROLTYPE)
 
@@ -492,12 +552,101 @@ _ALERTEVENTTYPE = _descriptor.EnumDescriptor(
   ],
   containing_type=None,
   serialized_options=None,
-  serialized_start=2720,
-  serialized_end=2790,
+  serialized_start=3111,
+  serialized_end=3181,
 )
 _sym_db.RegisterEnumDescriptor(_ALERTEVENTTYPE)
 
 AlertEventType = enum_type_wrapper.EnumTypeWrapper(_ALERTEVENTTYPE)
+_ETEAM = _descriptor.EnumDescriptor(
+  name='eTeam',
+  full_name='eTeam',
+  filename=None,
+  file=DESCRIPTOR,
+  values=[
+    _descriptor.EnumValueDescriptor(
+      name='None', index=0, number=0,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='WHITE', index=1, number=1,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='BLACK', index=2, number=2,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='AIM', index=3, number=3,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='AWHITE', index=4, number=4,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='ABLACK', index=5, number=5,
+      serialized_options=None,
+      type=None),
+  ],
+  containing_type=None,
+  serialized_options=None,
+  serialized_start=3183,
+  serialized_end=3255,
+)
+_sym_db.RegisterEnumDescriptor(_ETEAM)
+
+eTeam = enum_type_wrapper.EnumTypeWrapper(_ETEAM)
+_STATE = _descriptor.EnumDescriptor(
+  name='State',
+  full_name='State',
+  filename=None,
+  file=DESCRIPTOR,
+  values=[
+    _descriptor.EnumValueDescriptor(
+      name='Prepare', index=0, number=0,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='Game', index=1, number=1,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='End', index=2, number=2,
+      serialized_options=None,
+      type=None),
+  ],
+  containing_type=None,
+  serialized_options=None,
+  serialized_start=3257,
+  serialized_end=3296,
+)
+_sym_db.RegisterEnumDescriptor(_STATE)
+
+State = enum_type_wrapper.EnumTypeWrapper(_STATE)
+_GAMETYPE = _descriptor.EnumDescriptor(
+  name='GameType',
+  full_name='GameType',
+  filename=None,
+  file=DESCRIPTOR,
+  values=[
+    _descriptor.EnumValueDescriptor(
+      name='GameOmok', index=0, number=0,
+      serialized_options=None,
+      type=None),
+    _descriptor.EnumValueDescriptor(
+      name='GameBaduk', index=1, number=1,
+      serialized_options=None,
+      type=None),
+  ],
+  containing_type=None,
+  serialized_options=None,
+  serialized_start=3298,
+  serialized_end=3337,
+)
+_sym_db.RegisterEnumDescriptor(_GAMETYPE)
+
+GameType = enum_type_wrapper.EnumTypeWrapper(_GAMETYPE)
 ID_PKT_VERSION_REQ = 0
 ID_PKT_VERSION_RES = 1
 ID_PKT_LOGIN_REQ = 2
@@ -584,6 +733,21 @@ ID_PKT_ROOM_AV_REQ = 87
 ID_PKT_ROOM_AV_RES = 88
 ID_PKT_VIEWING_QUOTA_REQ = 89
 ID_PKT_VIEWING_QUOTA_RES = 90
+ID_PKT_MATCH_REQ = 91
+ID_PKT_MATCH_RES = 92
+ID_PKT_CANCEL_MATCH_REQ = 93
+ID_PKT_CANCEL_MATCH_RES = 94
+ID_PKT_RANK_REQ = 95
+ID_PKT_RANK_RES = 96
+ID_PKT_CHECK_NICKNAME_REQ = 97
+ID_PKT_CHECK_NICKNAME_RES = 98
+ID_PKT_OMOK_MOVE_REQ = 99
+ID_PKT_OMOK_MOVE_RES = 100
+ID_PKT_BADUK_MOVE_REQ = 101
+ID_PKT_BADUK_MOVE_RES = 102
+ID_PKT_BADUK_FINISH_NTY = 103
+ID_PKT_MY_GRADE_REQ = 104
+ID_PKT_MY_GRADE_RES = 105
 Success = 0
 DataBaseError = 1
 LoginDuplicate = 2
@@ -602,12 +766,26 @@ NightMode = 6
 AlertMotion = 0
 AlertSound = 1
 AlertBatteryLow = 2
+globals()['None'] = 0
+WHITE = 1
+BLACK = 2
+AIM = 3
+AWHITE = 4
+ABLACK = 5
+Prepare = 0
+Game = 1
+End = 2
+GameOmok = 0
+GameBaduk = 1
 
 
 DESCRIPTOR.enum_types_by_name['PROTOCOL'] = _PROTOCOL
 DESCRIPTOR.enum_types_by_name['ErrorCode'] = _ERRORCODE
 DESCRIPTOR.enum_types_by_name['CameraControlType'] = _CAMERACONTROLTYPE
 DESCRIPTOR.enum_types_by_name['AlertEventType'] = _ALERTEVENTTYPE
+DESCRIPTOR.enum_types_by_name['eTeam'] = _ETEAM
+DESCRIPTOR.enum_types_by_name['State'] = _STATE
+DESCRIPTOR.enum_types_by_name['GameType'] = _GAMETYPE
 _sym_db.RegisterFileDescriptor(DESCRIPTOR)
 
 

@@ -20,7 +20,7 @@ DESCRIPTOR = _descriptor.FileDescriptor(
   package='',
   syntax='proto2',
   serialized_options=b'H\001',
-  serialized_pb=b'\n\x0c\x43LI.GS.proto\x1a\nEnum.proto\x1a\x0fStructure.proto\"8\n\x0bVERSION_REQ\x12)\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x12ID_PKT_VERSION_REQ\"\xaf\x01\n\tLOGIN_REQ\x12\'\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x10ID_PKT_LOGIN_REQ\x12\x0f\n\x07var_uid\x18\x02 \x02(\t\x12\x11\n\tvar_token\x18\x03 \x02(\t\x12\x14\n\x0cvar_cam_name\x18\x04 \x02(\t\x12\x16\n\x0evar_machine_id\x18\x05 \x02(\t\x12\x0e\n\x06var_ip\x18\x06 \x02(\t\x12\x17\n\x0fvar_direct_port\x18\x07 \x01(\x05\"R\n\x0f\x43REATE_ROOM_REQ\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_CREATE_ROOM_REQ\x12\x10\n\x08var_name\x18\x02 \x02(\t\"W\n\x0e\x45NTER_ROOM_REQ\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_ENTER_ROOM_REQ\x12\x17\n\x0fvar_room_number\x18\x02 \x02(\x05\"g\n\x0eLEAVE_ROOM_REQ\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_LEAVE_ROOM_REQ\x12\x0e\n\x06var_id\x18\x02 \x02(\x05\x12\x17\n\x0fvar_room_number\x18\x03 \x02(\x05\"<\n\rROOM_LIST_REQ\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_ROOM_LIST_REQ\"\xbc\x02\n\x15ROOM_PASS_THROUGH_REQ\x12\x33\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1cID_PKT_ROOM_PASS_THROUGH_REQ\x12\x13\n\x0bvar_message\x18\x02 \x02(\t\x12\x17\n\x0fvar_message_int\x18\x03 \x02(\x05\x12\x17\n\x0fvar_room_number\x18\x04 \x02(\x05\x12\x10\n\x08var_time\x18\x05 \x02(\t\x12\x19\n\x11image_jpeg_base64\x18\x06 \x01(\t\x12\x13\n\x0bphotos_jpeg\x18\x07 \x03(\x0c\x12\x10\n\x08video_id\x18\x08 \x01(\t\x12\x13\n\x0bvideo_chunk\x18\t \x01(\x0c\x12\x14\n\x0cvideo_offset\x18\n \x01(\r\x12\x13\n\x0bvideo_total\x18\x0b \x01(\r\x12\x13\n\x0b\x66\x65tch_video\x18\x0c \x01(\x08\"6\n\nNOTICE_REQ\x12(\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x11ID_PKT_NOTICE_REQ\"Z\n\x0fSTOP_STREAM_REQ\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_STOP_STREAM_REQ\x12\x18\n\x10var_to_player_id\x18\x02 \x02(\x03\"\xa3\x01\n\x12\x43\x41MERA_WAKE_UP_REQ\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_CAMERA_WAKE_UP_REQ\x12\x10\n\x08var_type\x18\x02 \x02(\x05\x12\x17\n\x0fvar_room_number\x18\x03 \x02(\x05\x12\x18\n\x10var_to_player_id\x18\x04 \x02(\x03\x12\x16\n\x0evar_machine_id\x18\x05 \x02(\t\"B\n\x10PRAY_MESSAGE_REQ\x12.\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x17ID_PKT_PRAY_MESSAGE_REQ\"_\n\x14PRAY_MESSAGE_REG_REQ\x12\x32\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1bID_PKT_PRAY_MESSAGE_REG_REQ\x12\x13\n\x0bvar_message\x18\x02 \x01(\t\"E\n\x07QNA_REQ\x12%\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x0eID_PKT_QNA_REQ\x12\x13\n\x0bvar_message\x18\x02 \x01(\t\"<\n\rMAIL_LIST_REQ\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_MAIL_LIST_REQ\"@\n\x07REG_REQ\x12%\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x0eID_PKT_REG_REQ\x12\x0e\n\x06var_id\x18\x02 \x02(\x05\"D\n\x11\x43LIENT_LOGOUT_REQ\x12/\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x18ID_PKT_CLIENT_LOGOUT_REQ\"\x9b\x01\n\x12\x43\x41MERA_CONTROL_REQ\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_CAMERA_CONTROL_REQ\x12$\n\x08var_type\x18\x02 \x02(\x0e\x32\x12.CameraControlType\x12\x16\n\x0evar_machine_id\x18\x03 \x02(\t\x12\x15\n\rvar_player_id\x18\x04 \x02(\x03\"\x88\x01\n\x13MPEG2TS_MESSAGE_REQ\x12\x31\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1aID_PKT_MPEG2TS_MESSAGE_REQ\x12\x13\n\x0bvar_message\x18\x02 \x03(\x0c\x12\x17\n\x0fvar_room_number\x18\x03 \x02(\x05\x12\x10\n\x08var_type\x18\x04 \x02(\x05\"l\n\x0eREG_CAMERA_REQ\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_REG_CAMERA_REQ\x12\x14\n\x0cvar_cam_name\x18\x02 \x02(\t\x12\x16\n\x0evar_machine_id\x18\x03 \x02(\t\"@\n\x0f\x43\x41MERA_LIST_REQ\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_CAMERA_LIST_REQ\"u\n\x12MACHINE_STATUS_REQ\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_MACHINE_STATUS_REQ\x12\x18\n\x10var_to_player_id\x18\x05 \x03(\x03\x12\x13\n\x0bvar_battery\x18\x04 \x02(\x05\"\x8e\x01\n\x13VERIFY_PURCHASE_REQ\x12\x31\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1aID_PKT_VERIFY_PURCHASE_REQ\x12\x18\n\x10var_package_name\x18\x02 \x02(\t\x12\x17\n\x0fvar_purchase_id\x18\x03 \x02(\t\x12\x11\n\tvar_token\x18\x04 \x02(\t\"V\n\x0e\x44\x45L_CAMERA_REQ\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_DEL_CAMERA_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x02(\t\"\xe2\x01\n\rRECONNECT_REQ\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_RECONNECT_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x02(\t\x12\x18\n\x10var_machine_name\x18\x03 \x02(\t\x12\x11\n\tvar_token\x18\x04 \x02(\t\x12\x11\n\tvar_index\x18\x05 \x02(\x03\x12\x11\n\tvar_email\x18\x06 \x02(\t\x12\x10\n\x08var_name\x18\x07 \x02(\t\x12\x0e\n\x06var_ip\x18\x08 \x01(\t\x12\x17\n\x0fvar_direct_port\x18\t \x01(\x05\"\xac\x01\n\x0f\x43LIENT_ADDR_NTY\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_CLIENT_ADDR_NTY\x12\x15\n\rvar_public_ip\x18\x02 \x01(\t\x12\x18\n\x10var_front_udp_ip\x18\x03 \x01(\t\x12\x1a\n\x12var_front_udp_port\x18\x04 \x01(\r\x12\x1d\n\x15var_front_instance_id\x18\x05 \x01(\x0c\"S\n\x10\x44IRECT_HELLO_REQ\x12.\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x17ID_PKT_DIRECT_HELLO_REQ\x12\x0f\n\x07var_key\x18\x02 \x01(\t\"\xb2\x01\n\x0c\x41V_FRAME_REQ\x12*\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x13ID_PKT_AV_FRAME_REQ\x12\x18\n\x10var_to_player_id\x18\x02 \x03(\x03\x12\x11\n\tvar_width\x18\x03 \x01(\x05\x12\x12\n\nvar_height\x18\x04 \x01(\x05\x12\x14\n\x0cvar_rotation\x18\x05 \x01(\x05\x12\x1f\n\x0bvar_samples\x18\x06 \x03(\x0b\x32\n.AV_SAMPLE\"\x94\x01\n\x0eTALK_AUDIO_REQ\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_TALK_AUDIO_REQ\x12\x18\n\x10var_to_player_id\x18\x02 \x01(\x03\x12\x17\n\x0fvar_sample_rate\x18\x03 \x01(\x05\x12\x10\n\x08var_data\x18\x04 \x01(\x0c\x12\x0f\n\x07var_end\x18\x05 \x01(\x08\"\x95\x01\n\x17REGISTER_PUSH_TOKEN_REQ\x12\x35\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1eID_PKT_REGISTER_PUSH_TOKEN_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x15\n\rvar_fcm_token\x18\x03 \x01(\t\x12\x14\n\x0cvar_platform\x18\x04 \x01(\t\"\xc3\x01\n\x10\x43\x41MERA_ALERT_REQ\x12.\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x17ID_PKT_CAMERA_ALERT_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x14\n\x0cvar_cam_name\x18\x03 \x01(\t\x12\'\n\x0evar_alert_type\x18\x04 \x01(\x0e\x32\x0f.AlertEventType\x12\x11\n\tvar_level\x18\x05 \x01(\x05\x12\x15\n\rvar_timestamp\x18\x06 \x01(\x03\"F\n\x12\x44\x45LETE_ACCOUNT_REQ\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_DELETE_ACCOUNT_REQ\"r\n\x11RENAME_CAMERA_REQ\x12/\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x18ID_PKT_RENAME_CAMERA_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x14\n\x0cvar_cam_name\x18\x03 \x01(\t\"\x93\x01\n\x10SHARE_CAMERA_REQ\x12.\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x17ID_PKT_SHARE_CAMERA_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x17\n\x0fvar_guest_email\x18\x03 \x01(\t\x12\x1e\n\x0fvar_can_control\x18\x04 \x01(\x08:\x05\x66\x61lse\"w\n\x12UNSHARE_CAMERA_REQ\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_UNSHARE_CAMERA_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x17\n\x0fvar_guest_email\x18\x03 \x01(\t\"V\n\x0eSHARE_LIST_REQ\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_SHARE_LIST_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\"c\n\rROOM_CALL_REQ\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_ROOM_CALL_REQ\x12\x13\n\x0bvar_room_id\x18\x02 \x02(\x05\x12\x10\n\x08var_join\x18\x03 \x02(\x08\"\xc5\x01\n\x0bROOM_AV_REQ\x12)\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x12ID_PKT_ROOM_AV_REQ\x12\x13\n\x0bvar_room_id\x18\x02 \x02(\x05\x12\x11\n\tvar_width\x18\x03 \x01(\x05\x12\x12\n\nvar_height\x18\x04 \x01(\x05\x12\x14\n\x0cvar_rotation\x18\x05 \x01(\x05\x12\x1f\n\x0bvar_samples\x18\x06 \x03(\x0b\x32\n.AV_SAMPLE\x12\x18\n\x10var_to_player_id\x18\x07 \x02(\x03\"\x85\x01\n\x11VIEWING_QUOTA_REQ\x12/\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x18ID_PKT_VIEWING_QUOTA_REQ\x12\x16\n\x0evar_request_id\x18\x02 \x01(\t\x12\x13\n\x0bvar_seconds\x18\x03 \x01(\x05\x12\x12\n\nvar_reward\x18\x04 \x01(\x08\x42\x02H\x01'
+  serialized_pb=b'\n\x0c\x43LI.GS.proto\x1a\nEnum.proto\x1a\x0fStructure.proto\"8\n\x0bVERSION_REQ\x12)\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x12ID_PKT_VERSION_REQ\"\xaf\x01\n\tLOGIN_REQ\x12\'\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x10ID_PKT_LOGIN_REQ\x12\x0f\n\x07var_uid\x18\x02 \x02(\t\x12\x11\n\tvar_token\x18\x03 \x02(\t\x12\x14\n\x0cvar_cam_name\x18\x04 \x02(\t\x12\x16\n\x0evar_machine_id\x18\x05 \x02(\t\x12\x0e\n\x06var_ip\x18\x06 \x02(\t\x12\x17\n\x0fvar_direct_port\x18\x07 \x01(\x05\"R\n\x0f\x43REATE_ROOM_REQ\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_CREATE_ROOM_REQ\x12\x10\n\x08var_name\x18\x02 \x02(\t\"W\n\x0e\x45NTER_ROOM_REQ\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_ENTER_ROOM_REQ\x12\x17\n\x0fvar_room_number\x18\x02 \x02(\x05\"g\n\x0eLEAVE_ROOM_REQ\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_LEAVE_ROOM_REQ\x12\x0e\n\x06var_id\x18\x02 \x02(\x05\x12\x17\n\x0fvar_room_number\x18\x03 \x02(\x05\"V\n\rROOM_LIST_REQ\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_ROOM_LIST_REQ\x12\x18\n\x10watch_baduk_room\x18\x02 \x01(\x05\"\xbc\x02\n\x15ROOM_PASS_THROUGH_REQ\x12\x33\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1cID_PKT_ROOM_PASS_THROUGH_REQ\x12\x13\n\x0bvar_message\x18\x02 \x02(\t\x12\x17\n\x0fvar_message_int\x18\x03 \x02(\x05\x12\x17\n\x0fvar_room_number\x18\x04 \x02(\x05\x12\x10\n\x08var_time\x18\x05 \x02(\t\x12\x19\n\x11image_jpeg_base64\x18\x06 \x01(\t\x12\x13\n\x0bphotos_jpeg\x18\x07 \x03(\x0c\x12\x10\n\x08video_id\x18\x08 \x01(\t\x12\x13\n\x0bvideo_chunk\x18\t \x01(\x0c\x12\x14\n\x0cvideo_offset\x18\n \x01(\r\x12\x13\n\x0bvideo_total\x18\x0b \x01(\r\x12\x13\n\x0b\x66\x65tch_video\x18\x0c \x01(\x08\"6\n\nNOTICE_REQ\x12(\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x11ID_PKT_NOTICE_REQ\"Z\n\x0fSTOP_STREAM_REQ\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_STOP_STREAM_REQ\x12\x18\n\x10var_to_player_id\x18\x02 \x02(\x03\"\xa3\x01\n\x12\x43\x41MERA_WAKE_UP_REQ\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_CAMERA_WAKE_UP_REQ\x12\x10\n\x08var_type\x18\x02 \x02(\x05\x12\x17\n\x0fvar_room_number\x18\x03 \x02(\x05\x12\x18\n\x10var_to_player_id\x18\x04 \x02(\x03\x12\x16\n\x0evar_machine_id\x18\x05 \x02(\t\"B\n\x10PRAY_MESSAGE_REQ\x12.\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x17ID_PKT_PRAY_MESSAGE_REQ\"_\n\x14PRAY_MESSAGE_REG_REQ\x12\x32\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1bID_PKT_PRAY_MESSAGE_REG_REQ\x12\x13\n\x0bvar_message\x18\x02 \x01(\t\"E\n\x07QNA_REQ\x12%\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x0eID_PKT_QNA_REQ\x12\x13\n\x0bvar_message\x18\x02 \x01(\t\"<\n\rMAIL_LIST_REQ\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_MAIL_LIST_REQ\"@\n\x07REG_REQ\x12%\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x0eID_PKT_REG_REQ\x12\x0e\n\x06var_id\x18\x02 \x02(\x05\"D\n\x11\x43LIENT_LOGOUT_REQ\x12/\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x18ID_PKT_CLIENT_LOGOUT_REQ\"\x9b\x01\n\x12\x43\x41MERA_CONTROL_REQ\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_CAMERA_CONTROL_REQ\x12$\n\x08var_type\x18\x02 \x02(\x0e\x32\x12.CameraControlType\x12\x16\n\x0evar_machine_id\x18\x03 \x02(\t\x12\x15\n\rvar_player_id\x18\x04 \x02(\x03\"\x88\x01\n\x13MPEG2TS_MESSAGE_REQ\x12\x31\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1aID_PKT_MPEG2TS_MESSAGE_REQ\x12\x13\n\x0bvar_message\x18\x02 \x03(\x0c\x12\x17\n\x0fvar_room_number\x18\x03 \x02(\x05\x12\x10\n\x08var_type\x18\x04 \x02(\x05\"l\n\x0eREG_CAMERA_REQ\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_REG_CAMERA_REQ\x12\x14\n\x0cvar_cam_name\x18\x02 \x02(\t\x12\x16\n\x0evar_machine_id\x18\x03 \x02(\t\"@\n\x0f\x43\x41MERA_LIST_REQ\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_CAMERA_LIST_REQ\"u\n\x12MACHINE_STATUS_REQ\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_MACHINE_STATUS_REQ\x12\x18\n\x10var_to_player_id\x18\x05 \x03(\x03\x12\x13\n\x0bvar_battery\x18\x04 \x02(\x05\"\x8e\x01\n\x13VERIFY_PURCHASE_REQ\x12\x31\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1aID_PKT_VERIFY_PURCHASE_REQ\x12\x18\n\x10var_package_name\x18\x02 \x02(\t\x12\x17\n\x0fvar_purchase_id\x18\x03 \x02(\t\x12\x11\n\tvar_token\x18\x04 \x02(\t\"V\n\x0e\x44\x45L_CAMERA_REQ\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_DEL_CAMERA_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x02(\t\"\xe2\x01\n\rRECONNECT_REQ\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_RECONNECT_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x02(\t\x12\x18\n\x10var_machine_name\x18\x03 \x02(\t\x12\x11\n\tvar_token\x18\x04 \x02(\t\x12\x11\n\tvar_index\x18\x05 \x02(\x03\x12\x11\n\tvar_email\x18\x06 \x02(\t\x12\x10\n\x08var_name\x18\x07 \x02(\t\x12\x0e\n\x06var_ip\x18\x08 \x01(\t\x12\x17\n\x0fvar_direct_port\x18\t \x01(\x05\"\xac\x01\n\x0f\x43LIENT_ADDR_NTY\x12-\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x16ID_PKT_CLIENT_ADDR_NTY\x12\x15\n\rvar_public_ip\x18\x02 \x01(\t\x12\x18\n\x10var_front_udp_ip\x18\x03 \x01(\t\x12\x1a\n\x12var_front_udp_port\x18\x04 \x01(\r\x12\x1d\n\x15var_front_instance_id\x18\x05 \x01(\x0c\"S\n\x10\x44IRECT_HELLO_REQ\x12.\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x17ID_PKT_DIRECT_HELLO_REQ\x12\x0f\n\x07var_key\x18\x02 \x01(\t\"\xb2\x01\n\x0c\x41V_FRAME_REQ\x12*\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x13ID_PKT_AV_FRAME_REQ\x12\x18\n\x10var_to_player_id\x18\x02 \x03(\x03\x12\x11\n\tvar_width\x18\x03 \x01(\x05\x12\x12\n\nvar_height\x18\x04 \x01(\x05\x12\x14\n\x0cvar_rotation\x18\x05 \x01(\x05\x12\x1f\n\x0bvar_samples\x18\x06 \x03(\x0b\x32\n.AV_SAMPLE\"\x94\x01\n\x0eTALK_AUDIO_REQ\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_TALK_AUDIO_REQ\x12\x18\n\x10var_to_player_id\x18\x02 \x01(\x03\x12\x17\n\x0fvar_sample_rate\x18\x03 \x01(\x05\x12\x10\n\x08var_data\x18\x04 \x01(\x0c\x12\x0f\n\x07var_end\x18\x05 \x01(\x08\"\x95\x01\n\x17REGISTER_PUSH_TOKEN_REQ\x12\x35\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x1eID_PKT_REGISTER_PUSH_TOKEN_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x15\n\rvar_fcm_token\x18\x03 \x01(\t\x12\x14\n\x0cvar_platform\x18\x04 \x01(\t\"\xc3\x01\n\x10\x43\x41MERA_ALERT_REQ\x12.\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x17ID_PKT_CAMERA_ALERT_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x14\n\x0cvar_cam_name\x18\x03 \x01(\t\x12\'\n\x0evar_alert_type\x18\x04 \x01(\x0e\x32\x0f.AlertEventType\x12\x11\n\tvar_level\x18\x05 \x01(\x05\x12\x15\n\rvar_timestamp\x18\x06 \x01(\x03\"F\n\x12\x44\x45LETE_ACCOUNT_REQ\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_DELETE_ACCOUNT_REQ\"r\n\x11RENAME_CAMERA_REQ\x12/\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x18ID_PKT_RENAME_CAMERA_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x14\n\x0cvar_cam_name\x18\x03 \x01(\t\"\x93\x01\n\x10SHARE_CAMERA_REQ\x12.\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x17ID_PKT_SHARE_CAMERA_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x17\n\x0fvar_guest_email\x18\x03 \x01(\t\x12\x1e\n\x0fvar_can_control\x18\x04 \x01(\x08:\x05\x66\x61lse\"w\n\x12UNSHARE_CAMERA_REQ\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_UNSHARE_CAMERA_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\x12\x17\n\x0fvar_guest_email\x18\x03 \x01(\t\"V\n\x0eSHARE_LIST_REQ\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_SHARE_LIST_REQ\x12\x16\n\x0evar_machine_id\x18\x02 \x01(\t\"c\n\rROOM_CALL_REQ\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_ROOM_CALL_REQ\x12\x13\n\x0bvar_room_id\x18\x02 \x02(\x05\x12\x10\n\x08var_join\x18\x03 \x02(\x08\"\xc5\x01\n\x0bROOM_AV_REQ\x12)\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x12ID_PKT_ROOM_AV_REQ\x12\x13\n\x0bvar_room_id\x18\x02 \x02(\x05\x12\x11\n\tvar_width\x18\x03 \x01(\x05\x12\x12\n\nvar_height\x18\x04 \x01(\x05\x12\x14\n\x0cvar_rotation\x18\x05 \x01(\x05\x12\x1f\n\x0bvar_samples\x18\x06 \x03(\x0b\x32\n.AV_SAMPLE\x12\x18\n\x10var_to_player_id\x18\x07 \x02(\x03\"\x85\x01\n\x11VIEWING_QUOTA_REQ\x12/\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x18ID_PKT_VIEWING_QUOTA_REQ\x12\x16\n\x0evar_request_id\x18\x02 \x01(\t\x12\x13\n\x0bvar_seconds\x18\x03 \x01(\x05\x12\x12\n\nvar_reward\x18\x04 \x01(\x08\"`\n\tMATCH_REQ\x12\'\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x10ID_PKT_MATCH_REQ\x12*\n\rvar_game_type\x18\x02 \x01(\x0e\x32\t.GameType:\x08GameOmok\"n\n\x10\x43\x41NCEL_MATCH_REQ\x12.\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x17ID_PKT_CANCEL_MATCH_REQ\x12*\n\rvar_game_type\x18\x02 \x01(\x0e\x32\t.GameType:\x08GameOmok\"2\n\x08RANK_REQ\x12&\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x0fID_PKT_RANK_REQ\"X\n\x12\x43HECK_NICKNAME_REQ\x12\x30\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x19ID_PKT_CHECK_NICKNAME_REQ\x12\x10\n\x08var_name\x18\x02 \x02(\t\"\x9f\x01\n\rOMOK_MOVE_REQ\x12+\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x14ID_PKT_OMOK_MOVE_REQ\x12\x17\n\x0fvar_room_number\x18\x02 \x01(\x05\x12\r\n\x05var_x\x18\x03 \x01(\x05\x12\r\n\x05var_y\x18\x04 \x01(\x05\x12\x11\n\tvar_color\x18\x05 \x01(\x05\x12\x17\n\x0fvar_message_int\x18\x06 \x01(\x05\"\x87\x01\n\x0e\x42\x41\x44UK_MOVE_REQ\x12,\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x15ID_PKT_BADUK_MOVE_REQ\x12\x17\n\x0fvar_room_number\x18\x02 \x01(\x05\x12\r\n\x05var_x\x18\x03 \x01(\x05\x12\r\n\x05var_y\x18\x04 \x01(\x05\x12\x10\n\x08var_pass\x18\x05 \x01(\x08\":\n\x0cMY_GRADE_REQ\x12*\n\x02id\x18\x01 \x01(\x0e\x32\t.PROTOCOL:\x13ID_PKT_MY_GRADE_REQB\x02H\x01'
   ,
   dependencies=[Enum__pb2.DESCRIPTOR,Structure__pb2.DESCRIPTOR,])
 
@@ -266,6 +266,13 @@ _ROOM_LIST_REQ = _descriptor.Descriptor(
       message_type=None, enum_type=None, containing_type=None,
       is_extension=False, extension_scope=None,
       serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='watch_baduk_room', full_name='ROOM_LIST_REQ.watch_baduk_room', index=1,
+      number=2, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
   ],
   extensions=[
   ],
@@ -279,7 +286,7 @@ _ROOM_LIST_REQ = _descriptor.Descriptor(
   oneofs=[
   ],
   serialized_start=559,
-  serialized_end=619,
+  serialized_end=645,
 )
 
 
@@ -386,8 +393,8 @@ _ROOM_PASS_THROUGH_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=622,
-  serialized_end=938,
+  serialized_start=648,
+  serialized_end=964,
 )
 
 
@@ -417,8 +424,8 @@ _NOTICE_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=940,
-  serialized_end=994,
+  serialized_start=966,
+  serialized_end=1020,
 )
 
 
@@ -455,8 +462,8 @@ _STOP_STREAM_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=996,
-  serialized_end=1086,
+  serialized_start=1022,
+  serialized_end=1112,
 )
 
 
@@ -514,8 +521,8 @@ _CAMERA_WAKE_UP_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1089,
-  serialized_end=1252,
+  serialized_start=1115,
+  serialized_end=1278,
 )
 
 
@@ -545,8 +552,8 @@ _PRAY_MESSAGE_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1254,
-  serialized_end=1320,
+  serialized_start=1280,
+  serialized_end=1346,
 )
 
 
@@ -583,8 +590,8 @@ _PRAY_MESSAGE_REG_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1322,
-  serialized_end=1417,
+  serialized_start=1348,
+  serialized_end=1443,
 )
 
 
@@ -621,8 +628,8 @@ _QNA_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1419,
-  serialized_end=1488,
+  serialized_start=1445,
+  serialized_end=1514,
 )
 
 
@@ -652,8 +659,8 @@ _MAIL_LIST_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1490,
-  serialized_end=1550,
+  serialized_start=1516,
+  serialized_end=1576,
 )
 
 
@@ -690,8 +697,8 @@ _REG_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1552,
-  serialized_end=1616,
+  serialized_start=1578,
+  serialized_end=1642,
 )
 
 
@@ -721,8 +728,8 @@ _CLIENT_LOGOUT_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1618,
-  serialized_end=1686,
+  serialized_start=1644,
+  serialized_end=1712,
 )
 
 
@@ -773,8 +780,8 @@ _CAMERA_CONTROL_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1689,
-  serialized_end=1844,
+  serialized_start=1715,
+  serialized_end=1870,
 )
 
 
@@ -825,8 +832,8 @@ _MPEG2TS_MESSAGE_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1847,
-  serialized_end=1983,
+  serialized_start=1873,
+  serialized_end=2009,
 )
 
 
@@ -870,8 +877,8 @@ _REG_CAMERA_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=1985,
-  serialized_end=2093,
+  serialized_start=2011,
+  serialized_end=2119,
 )
 
 
@@ -901,8 +908,8 @@ _CAMERA_LIST_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=2095,
-  serialized_end=2159,
+  serialized_start=2121,
+  serialized_end=2185,
 )
 
 
@@ -946,8 +953,8 @@ _MACHINE_STATUS_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=2161,
-  serialized_end=2278,
+  serialized_start=2187,
+  serialized_end=2304,
 )
 
 
@@ -998,8 +1005,8 @@ _VERIFY_PURCHASE_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=2281,
-  serialized_end=2423,
+  serialized_start=2307,
+  serialized_end=2449,
 )
 
 
@@ -1036,8 +1043,8 @@ _DEL_CAMERA_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=2425,
-  serialized_end=2511,
+  serialized_start=2451,
+  serialized_end=2537,
 )
 
 
@@ -1123,8 +1130,8 @@ _RECONNECT_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=2514,
-  serialized_end=2740,
+  serialized_start=2540,
+  serialized_end=2766,
 )
 
 
@@ -1182,8 +1189,8 @@ _CLIENT_ADDR_NTY = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=2743,
-  serialized_end=2915,
+  serialized_start=2769,
+  serialized_end=2941,
 )
 
 
@@ -1220,8 +1227,8 @@ _DIRECT_HELLO_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=2917,
-  serialized_end=3000,
+  serialized_start=2943,
+  serialized_end=3026,
 )
 
 
@@ -1286,8 +1293,8 @@ _AV_FRAME_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=3003,
-  serialized_end=3181,
+  serialized_start=3029,
+  serialized_end=3207,
 )
 
 
@@ -1345,8 +1352,8 @@ _TALK_AUDIO_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=3184,
-  serialized_end=3332,
+  serialized_start=3210,
+  serialized_end=3358,
 )
 
 
@@ -1397,8 +1404,8 @@ _REGISTER_PUSH_TOKEN_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=3335,
-  serialized_end=3484,
+  serialized_start=3361,
+  serialized_end=3510,
 )
 
 
@@ -1463,8 +1470,8 @@ _CAMERA_ALERT_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=3487,
-  serialized_end=3682,
+  serialized_start=3513,
+  serialized_end=3708,
 )
 
 
@@ -1494,8 +1501,8 @@ _DELETE_ACCOUNT_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=3684,
-  serialized_end=3754,
+  serialized_start=3710,
+  serialized_end=3780,
 )
 
 
@@ -1539,8 +1546,8 @@ _RENAME_CAMERA_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=3756,
-  serialized_end=3870,
+  serialized_start=3782,
+  serialized_end=3896,
 )
 
 
@@ -1591,8 +1598,8 @@ _SHARE_CAMERA_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=3873,
-  serialized_end=4020,
+  serialized_start=3899,
+  serialized_end=4046,
 )
 
 
@@ -1636,8 +1643,8 @@ _UNSHARE_CAMERA_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=4022,
-  serialized_end=4141,
+  serialized_start=4048,
+  serialized_end=4167,
 )
 
 
@@ -1674,8 +1681,8 @@ _SHARE_LIST_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=4143,
-  serialized_end=4229,
+  serialized_start=4169,
+  serialized_end=4255,
 )
 
 
@@ -1719,8 +1726,8 @@ _ROOM_CALL_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=4231,
-  serialized_end=4330,
+  serialized_start=4257,
+  serialized_end=4356,
 )
 
 
@@ -1792,8 +1799,8 @@ _ROOM_AV_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=4333,
-  serialized_end=4530,
+  serialized_start=4359,
+  serialized_end=4556,
 )
 
 
@@ -1844,8 +1851,309 @@ _VIEWING_QUOTA_REQ = _descriptor.Descriptor(
   extension_ranges=[],
   oneofs=[
   ],
-  serialized_start=4533,
-  serialized_end=4666,
+  serialized_start=4559,
+  serialized_end=4692,
+)
+
+
+_MATCH_REQ = _descriptor.Descriptor(
+  name='MATCH_REQ',
+  full_name='MATCH_REQ',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='id', full_name='MATCH_REQ.id', index=0,
+      number=1, type=14, cpp_type=8, label=1,
+      has_default_value=True, default_value=91,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_game_type', full_name='MATCH_REQ.var_game_type', index=1,
+      number=2, type=14, cpp_type=8, label=1,
+      has_default_value=True, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=4694,
+  serialized_end=4790,
+)
+
+
+_CANCEL_MATCH_REQ = _descriptor.Descriptor(
+  name='CANCEL_MATCH_REQ',
+  full_name='CANCEL_MATCH_REQ',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='id', full_name='CANCEL_MATCH_REQ.id', index=0,
+      number=1, type=14, cpp_type=8, label=1,
+      has_default_value=True, default_value=93,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_game_type', full_name='CANCEL_MATCH_REQ.var_game_type', index=1,
+      number=2, type=14, cpp_type=8, label=1,
+      has_default_value=True, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=4792,
+  serialized_end=4902,
+)
+
+
+_RANK_REQ = _descriptor.Descriptor(
+  name='RANK_REQ',
+  full_name='RANK_REQ',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='id', full_name='RANK_REQ.id', index=0,
+      number=1, type=14, cpp_type=8, label=1,
+      has_default_value=True, default_value=95,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=4904,
+  serialized_end=4954,
+)
+
+
+_CHECK_NICKNAME_REQ = _descriptor.Descriptor(
+  name='CHECK_NICKNAME_REQ',
+  full_name='CHECK_NICKNAME_REQ',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='id', full_name='CHECK_NICKNAME_REQ.id', index=0,
+      number=1, type=14, cpp_type=8, label=1,
+      has_default_value=True, default_value=97,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_name', full_name='CHECK_NICKNAME_REQ.var_name', index=1,
+      number=2, type=9, cpp_type=9, label=2,
+      has_default_value=False, default_value=b"".decode('utf-8'),
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=4956,
+  serialized_end=5044,
+)
+
+
+_OMOK_MOVE_REQ = _descriptor.Descriptor(
+  name='OMOK_MOVE_REQ',
+  full_name='OMOK_MOVE_REQ',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='id', full_name='OMOK_MOVE_REQ.id', index=0,
+      number=1, type=14, cpp_type=8, label=1,
+      has_default_value=True, default_value=99,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_room_number', full_name='OMOK_MOVE_REQ.var_room_number', index=1,
+      number=2, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_x', full_name='OMOK_MOVE_REQ.var_x', index=2,
+      number=3, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_y', full_name='OMOK_MOVE_REQ.var_y', index=3,
+      number=4, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_color', full_name='OMOK_MOVE_REQ.var_color', index=4,
+      number=5, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_message_int', full_name='OMOK_MOVE_REQ.var_message_int', index=5,
+      number=6, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=5047,
+  serialized_end=5206,
+)
+
+
+_BADUK_MOVE_REQ = _descriptor.Descriptor(
+  name='BADUK_MOVE_REQ',
+  full_name='BADUK_MOVE_REQ',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='id', full_name='BADUK_MOVE_REQ.id', index=0,
+      number=1, type=14, cpp_type=8, label=1,
+      has_default_value=True, default_value=101,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_room_number', full_name='BADUK_MOVE_REQ.var_room_number', index=1,
+      number=2, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_x', full_name='BADUK_MOVE_REQ.var_x', index=2,
+      number=3, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_y', full_name='BADUK_MOVE_REQ.var_y', index=3,
+      number=4, type=5, cpp_type=1, label=1,
+      has_default_value=False, default_value=0,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+    _descriptor.FieldDescriptor(
+      name='var_pass', full_name='BADUK_MOVE_REQ.var_pass', index=4,
+      number=5, type=8, cpp_type=7, label=1,
+      has_default_value=False, default_value=False,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=5209,
+  serialized_end=5344,
+)
+
+
+_MY_GRADE_REQ = _descriptor.Descriptor(
+  name='MY_GRADE_REQ',
+  full_name='MY_GRADE_REQ',
+  filename=None,
+  file=DESCRIPTOR,
+  containing_type=None,
+  fields=[
+    _descriptor.FieldDescriptor(
+      name='id', full_name='MY_GRADE_REQ.id', index=0,
+      number=1, type=14, cpp_type=8, label=1,
+      has_default_value=True, default_value=104,
+      message_type=None, enum_type=None, containing_type=None,
+      is_extension=False, extension_scope=None,
+      serialized_options=None, file=DESCRIPTOR),
+  ],
+  extensions=[
+  ],
+  nested_types=[],
+  enum_types=[
+  ],
+  serialized_options=None,
+  is_extendable=False,
+  syntax='proto2',
+  extension_ranges=[],
+  oneofs=[
+  ],
+  serialized_start=5346,
+  serialized_end=5404,
 )
 
 _VERSION_REQ.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
@@ -1890,6 +2198,15 @@ _ROOM_CALL_REQ.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
 _ROOM_AV_REQ.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
 _ROOM_AV_REQ.fields_by_name['var_samples'].message_type = Structure__pb2._AV_SAMPLE
 _VIEWING_QUOTA_REQ.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
+_MATCH_REQ.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
+_MATCH_REQ.fields_by_name['var_game_type'].enum_type = Enum__pb2._GAMETYPE
+_CANCEL_MATCH_REQ.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
+_CANCEL_MATCH_REQ.fields_by_name['var_game_type'].enum_type = Enum__pb2._GAMETYPE
+_RANK_REQ.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
+_CHECK_NICKNAME_REQ.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
+_OMOK_MOVE_REQ.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
+_BADUK_MOVE_REQ.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
+_MY_GRADE_REQ.fields_by_name['id'].enum_type = Enum__pb2._PROTOCOL
 DESCRIPTOR.message_types_by_name['VERSION_REQ'] = _VERSION_REQ
 DESCRIPTOR.message_types_by_name['LOGIN_REQ'] = _LOGIN_REQ
 DESCRIPTOR.message_types_by_name['CREATE_ROOM_REQ'] = _CREATE_ROOM_REQ
@@ -1928,6 +2245,13 @@ DESCRIPTOR.message_types_by_name['SHARE_LIST_REQ'] = _SHARE_LIST_REQ
 DESCRIPTOR.message_types_by_name['ROOM_CALL_REQ'] = _ROOM_CALL_REQ
 DESCRIPTOR.message_types_by_name['ROOM_AV_REQ'] = _ROOM_AV_REQ
 DESCRIPTOR.message_types_by_name['VIEWING_QUOTA_REQ'] = _VIEWING_QUOTA_REQ
+DESCRIPTOR.message_types_by_name['MATCH_REQ'] = _MATCH_REQ
+DESCRIPTOR.message_types_by_name['CANCEL_MATCH_REQ'] = _CANCEL_MATCH_REQ
+DESCRIPTOR.message_types_by_name['RANK_REQ'] = _RANK_REQ
+DESCRIPTOR.message_types_by_name['CHECK_NICKNAME_REQ'] = _CHECK_NICKNAME_REQ
+DESCRIPTOR.message_types_by_name['OMOK_MOVE_REQ'] = _OMOK_MOVE_REQ
+DESCRIPTOR.message_types_by_name['BADUK_MOVE_REQ'] = _BADUK_MOVE_REQ
+DESCRIPTOR.message_types_by_name['MY_GRADE_REQ'] = _MY_GRADE_REQ
 _sym_db.RegisterFileDescriptor(DESCRIPTOR)
 
 VERSION_REQ = _reflection.GeneratedProtocolMessageType('VERSION_REQ', (_message.Message,), {
@@ -2195,6 +2519,55 @@ VIEWING_QUOTA_REQ = _reflection.GeneratedProtocolMessageType('VIEWING_QUOTA_REQ'
   # @@protoc_insertion_point(class_scope:VIEWING_QUOTA_REQ)
   })
 _sym_db.RegisterMessage(VIEWING_QUOTA_REQ)
+
+MATCH_REQ = _reflection.GeneratedProtocolMessageType('MATCH_REQ', (_message.Message,), {
+  'DESCRIPTOR' : _MATCH_REQ,
+  '__module__' : 'CLI.GS_pb2'
+  # @@protoc_insertion_point(class_scope:MATCH_REQ)
+  })
+_sym_db.RegisterMessage(MATCH_REQ)
+
+CANCEL_MATCH_REQ = _reflection.GeneratedProtocolMessageType('CANCEL_MATCH_REQ', (_message.Message,), {
+  'DESCRIPTOR' : _CANCEL_MATCH_REQ,
+  '__module__' : 'CLI.GS_pb2'
+  # @@protoc_insertion_point(class_scope:CANCEL_MATCH_REQ)
+  })
+_sym_db.RegisterMessage(CANCEL_MATCH_REQ)
+
+RANK_REQ = _reflection.GeneratedProtocolMessageType('RANK_REQ', (_message.Message,), {
+  'DESCRIPTOR' : _RANK_REQ,
+  '__module__' : 'CLI.GS_pb2'
+  # @@protoc_insertion_point(class_scope:RANK_REQ)
+  })
+_sym_db.RegisterMessage(RANK_REQ)
+
+CHECK_NICKNAME_REQ = _reflection.GeneratedProtocolMessageType('CHECK_NICKNAME_REQ', (_message.Message,), {
+  'DESCRIPTOR' : _CHECK_NICKNAME_REQ,
+  '__module__' : 'CLI.GS_pb2'
+  # @@protoc_insertion_point(class_scope:CHECK_NICKNAME_REQ)
+  })
+_sym_db.RegisterMessage(CHECK_NICKNAME_REQ)
+
+OMOK_MOVE_REQ = _reflection.GeneratedProtocolMessageType('OMOK_MOVE_REQ', (_message.Message,), {
+  'DESCRIPTOR' : _OMOK_MOVE_REQ,
+  '__module__' : 'CLI.GS_pb2'
+  # @@protoc_insertion_point(class_scope:OMOK_MOVE_REQ)
+  })
+_sym_db.RegisterMessage(OMOK_MOVE_REQ)
+
+BADUK_MOVE_REQ = _reflection.GeneratedProtocolMessageType('BADUK_MOVE_REQ', (_message.Message,), {
+  'DESCRIPTOR' : _BADUK_MOVE_REQ,
+  '__module__' : 'CLI.GS_pb2'
+  # @@protoc_insertion_point(class_scope:BADUK_MOVE_REQ)
+  })
+_sym_db.RegisterMessage(BADUK_MOVE_REQ)
+
+MY_GRADE_REQ = _reflection.GeneratedProtocolMessageType('MY_GRADE_REQ', (_message.Message,), {
+  'DESCRIPTOR' : _MY_GRADE_REQ,
+  '__module__' : 'CLI.GS_pb2'
+  # @@protoc_insertion_point(class_scope:MY_GRADE_REQ)
+  })
+_sym_db.RegisterMessage(MY_GRADE_REQ)
 
 
 DESCRIPTOR._options = None
