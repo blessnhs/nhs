@@ -251,15 +251,25 @@ BOOL I915_KBL_API_FillRect32(DWORD* cpuBuf, DWORD pitchBytes,
     if (!cpuBuf || w == 0 || h == 0 || pitchBytes == 0)
         return FALSE;
 
-    /* Use Intel UHD 620 BCS hardware XY_COLOR_BLT for large fills (>= 64K pixels) */
-    if ((DWORD)w * (DWORD)h >= 65536U && bcs_hw_fill_cpu_buf(cpuBuf, pitchBytes, x, y, w, h, color))
-        return TRUE;
-
+    /* Real-hardware S4 BENCH showed 4x720p CPU QWORD fill = 1ms vs sync GPU BCS = 11ms (shared RAM + clflush + fence).
+     * Keep I915_KBL_BCS_HwFill32() available for explicit/async GPU work, use fast CPU QWORD path here. */
     DWORD stridePx = pitchBytes >> 2;
+    QWORD qColor = ((QWORD)color << 32) | (QWORD)color;
     for (WORD row = 0; row < h; row++)
     {
         DWORD* dst = cpuBuf + (QWORD)(y + row) * stridePx + x;
-        for (WORD col = 0; col < w; col++)
+        WORD col = 0;
+        if ((((uintptr_t)dst) & 7U) != 0U && w > 0)
+        {
+            dst[0] = color;
+            col = 1;
+        }
+        QWORD* dstQ = (QWORD*)(dst + col);
+        WORD qCount = (WORD)((w - col) >> 1);
+        for (WORD q = 0; q < qCount; q++)
+            dstQ[q] = qColor;
+        col = (WORD)(col + (qCount << 1));
+        if (col < w)
             dst[col] = color;
     }
     return TRUE;
@@ -272,10 +282,7 @@ BOOL I915_KBL_API_CopyRect32(DWORD* dstBuf, DWORD dstPitchBytes, WORD dx, WORD d
     if (!dstBuf || !srcBuf || w == 0 || h == 0 || dstPitchBytes == 0 || srcPitchBytes == 0)
         return FALSE;
 
-    if ((DWORD)w * (DWORD)h >= 65536U &&
-        bcs_hw_copy_cpu_buf(dstBuf, dstPitchBytes, dx, dy, srcBuf, srcPitchBytes, sx, sy, w, h))
-        return TRUE;
-
+    /* Real-hardware S4 BENCH showed 4x720p CPU MemCpy = 2ms vs sync GPU BCS = 22ms. */
     DWORD dstStride = dstPitchBytes >> 2;
     DWORD srcStride = srcPitchBytes >> 2;
     DWORD rowBytes  = (DWORD)w * 4U;

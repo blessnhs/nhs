@@ -605,9 +605,9 @@ BOOL I915_KBL_RCS_Init(void)
         if (euOk)
         {
             DWORD* stD = (DWORD*)stateCpu;
-            /* BLEND_STATE @ +0x180: Header (DW0=0), Entry[0] (DW1): Enable=1, Src=SRC_ALPHA(3), Dst=INV_SRC_ALPHA(19) */
+            /* BLEND_STATE @ +0x180: Header (DW0=0), Entry[0] (DW1): Enable=1(bit31), Src=SRC_ALPHA(3<<5), Dst=INV_SRC_ALPHA(19<<0) */
             stD[(0x180 / 4) + 0] = 0U;
-            stD[(0x180 / 4) + 1] = (1U << 31) | (3U << 21) | (19U << 16);
+            stD[(0x180 / 4) + 1] = (1U << 31) | (3U << 5) | (19U << 0);
             /* EU Pixel Shader #2 @ +0x300: translucent blue RGBA = (0.0, 0.25, 1.0, 0.5) */
             DWORD* sh2 = stD + (0x300 / 4);
             rcs_emit_gen9_mov1_subreg_imm_f32(&sh2[0],  112, 0U,  0x00000000U); /* R = 0.0f */
