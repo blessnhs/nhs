@@ -114,10 +114,10 @@ BOOL Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, 
 {
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
     if (!pWin || pWin->isChild || pWin->jgWinId == WINDOW_INVALIDID) return FALSE;
-    if (title_is_ppsspp(pWin->title) && (clientW > 480 || clientH > 272))
+    if (title_is_ppsspp(pWin->title) && (clientW > 720 || clientH > 408))
     {
-        clientW = 480;
-        clientH = 272;
+        clientW = 720;
+        clientH = 408;
     }
     int newW = clientW + 4;
     int newH = clientH + WINDOW_TITLEBAR_HEIGHT + 2;
@@ -1295,8 +1295,8 @@ static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpCla
     if (h == W32_CW_USEDEFAULT || h <= 0) h = 380;
     if (title_is_ppsspp(lpWindowName))
     {
-        w = 480 + 4;
-        h = 272 + WINDOW_TITLEBAR_HEIGHT + 2;
+        w = 720 + 4;
+        h = 408 + WINDOW_TITLEBAR_HEIGHT + 2;
     }
     if (x == W32_CW_USEDEFAULT) x = (sw - w) / 2;
     if (y == W32_CW_USEDEFAULT) y = (sh - h) / 2;
