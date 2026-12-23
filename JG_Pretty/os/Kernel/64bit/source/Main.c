@@ -234,7 +234,12 @@ void Main( void )
 		I915_KBL_RCS_Init();
 		I915_KBL_API_Init();
 	}
-	AMD_SI_Init();
+	if( AMD_SI_Init() )
+	{
+		AMD_SI_DMA_Init();
+		AMD_SI_GFX_Init();
+		AMD_SI_API_Init();
+	}
 
 
     CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,

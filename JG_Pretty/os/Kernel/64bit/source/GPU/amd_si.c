@@ -26,6 +26,11 @@ const AMD_SI_STATE* AMD_SI_GetState(void)
     return &gs_amdSi;
 }
 
+AMD_SI_STATE* AMD_SI_GetMutableState(void)
+{
+    return &gs_amdSi;
+}
+
 BOOL AMD_SI_Init(void)
 {
     MemSet(&gs_amdSi, 0, sizeof(gs_amdSi));
