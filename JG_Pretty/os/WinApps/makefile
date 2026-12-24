@@ -140,6 +140,7 @@ display/display.exe: display.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ display.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 
+explorer.obj: explorer.c utf8_euckr.h
 explorer/explorer.exe: explorer.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ explorer.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
