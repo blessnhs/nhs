@@ -42,6 +42,28 @@ static void g_strncpy(char* dst, const char* src, int maxLen)
     dst[i] = '\0';
 }
 
+/* The window manager draws two-byte Korean only, apps may pass UTF-8. Same rule as TextOutA:
+ * a valid three-byte sequence is UTF-8, any other byte pair is Korean already. */
+static const char* w32_to_kr(const char* src, char* dst, int cap)
+{
+    int o = 0;
+    for (const unsigned char* p = (const unsigned char*)(src ? src : ""); *p; )
+    {
+        char out[4] = { (char)p[0], (char)p[1] };
+        int used = (p[0] < 0x80 || !p[1]) ? 1 : 2, n = used;
+        if ((p[0] & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80)
+            n = jg_utf8_step_to_euckr((const char*)p, 3, out, sizeof(out), &used);
+        if (o + n >= cap) break;
+        for (int i = 0; i < n; i++) dst[o++] = out[i];
+        p += used;
+    }
+    dst[o] = '\0';
+    return dst;
+}
+
+/* CreateWindow always copies WINDOW_TITLEMAXLENGTH bytes, so the buffer must not be shorter */
+#define W32_TITLE_BUF 128
+
 static int hwnd_to_idx(W32_HWND h)
 {
     QWORD v = (QWORD)h;
@@ -113,7 +135,8 @@ BOOL Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, 
     pWin->x = nx; pWin->y = ny;
     pWin->w = newW; pWin->h = newH;
     pWin->clientW = clientW; pWin->clientH = clientH;
-    DrawWindowTitle(pWin->jgWinId, pWin->title, TRUE);
+    char title[W32_TITLE_BUF];
+    DrawWindowTitle(pWin->jgWinId, w32_to_kr(pWin->title, title, sizeof(title)), TRUE);
     DrawRect(pWin->jgWinId, 2, WINDOW_TITLEBAR_HEIGHT, newW - 3, newH - 3, RGB(0, 0, 0), TRUE);
     ShowWindow(pWin->jgWinId, TRUE);
     return TRUE;
@@ -1288,7 +1311,8 @@ static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpCla
     pWin->needsPaint = TRUE;
     g_strncpy(pWin->title, lpWindowName ? lpWindowName : "Win32 Application", sizeof(pWin->title));
 
-    pWin->jgWinId = CreateWindow(x, y, w, h, WINDOW_FLAGS_DEFAULT, pWin->title);
+    char title[W32_TITLE_BUF];
+    pWin->jgWinId = CreateWindow(x, y, w, h, WINDOW_FLAGS_DEFAULT, w32_to_kr(pWin->title, title, sizeof(title)));
     if (pWin->jgWinId == WINDOW_INVALIDID) { pWin->used = FALSE; return NULL; }
 
     DrawRect(pWin->jgWinId, 2, WINDOW_TITLEBAR_HEIGHT, w - 3, h - 3, Win32_ColorRefToJG(pWin->bgColor), TRUE);
@@ -1380,8 +1404,9 @@ static W32_BOOL WIN32_ABI w32_SetWindowTextA(W32_HWND hwnd, const char* lpText)
     }
     else
     {
+        char title[W32_TITLE_BUF];
         g_strncpy(pWin->title, lpText ? lpText : "", sizeof(pWin->title));
-        DrawWindowTitle(pWin->jgWinId, pWin->title, TRUE);
+        DrawWindowTitle(pWin->jgWinId, w32_to_kr(pWin->title, title, sizeof(title)), TRUE);
         UpdateScreenByID(pWin->jgWinId);
     }
     return 1;
@@ -2112,8 +2137,9 @@ static int WIN32_ABI w32_MessageBoxA(W32_HWND hwnd, const char* lpText,
                                      const char* lpCaption, W32_UINT uType)
 {
     (void)hwnd;
-    const char* title = lpCaption ? lpCaption : "Message";
-    const char* text = lpText ? lpText : "";
+    char title[W32_TITLE_BUF], text[512];
+    w32_to_kr(lpCaption ? lpCaption : "Message", title, sizeof(title));
+    w32_to_kr(lpText, text, sizeof(text));
 
     int winW = 420, winH = 175;
     RECT stScreen;
@@ -2135,7 +2161,12 @@ static int WIN32_ABI w32_MessageBoxA(W32_HWND hwnd, const char* lpText,
     while (*p && line < 4)
     {
         char lbuf[48]; int n = 0;
-        while (*p && *p != '\n' && n < 42) lbuf[n++] = *p++;
+        while (*p && *p != '\n' && n < 42)
+        {
+            int k = ((unsigned char)p[0] >= 0x80 && p[1]) ? 2 : 1;  /* never half a character */
+            if (n + k > 42) break;
+            while (k--) lbuf[n++] = *p++;
+        }
         if (*p == '\n') p++;
         lbuf[n] = '\0';
         DrawText(wid, 66, WINDOW_TITLEBAR_HEIGHT + 20 + line * 18,
