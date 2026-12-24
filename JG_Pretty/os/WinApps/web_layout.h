@@ -81,6 +81,9 @@ int   wl_node_at(WL_PAGE* p, int x, int y, int viewY);
 int   wl_control_node(WL_PAGE* p, int control);
 int   wl_form_node(WL_PAGE* p, int control);
 int   wl_control_in(WL_PAGE* p, int form);
+int   wl_default_button(WL_PAGE* p, int control);     /* button that Enter presses, -1 none, -2 it is switched off */
+int   wl_edit_secret(const WL_PAGE* p);               /* 1: the focus is in a password field */
+#define WL_BY_SCRIPT 100000                           /* added to the control of wl_submit: form.submit(), no button */
 void  wl_act(WL_PAGE* p, int node, int x, int y, WL_HIT* hit);
 int   wl_activate(WL_PAGE* p, WL_HIT* hit);
 int   wl_list_open(const WL_PAGE* p);

@@ -338,7 +338,7 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
         case 25: { COMP* q = query_parse(p, a); return q && n->tag ? query_ok(p, n, q) : 0; }
         case 26:
             puts_(&g, "");
-            if (!c) { const char* v = attr_of(n, "value"); if (v) puts_(&g, v); else if (tag_is(n, "option")) text_of(n, &g); }
+            if (!c || c->kind == C_HIDDEN) { const char* v = attr_of(n, "value"); if (v) puts_(&g, v); else if (tag_is(n, "option")) text_of(n, &g); }
             else if (c->kind == C_SELECT)
             {
                 NODE* o = option_at(n, c->sel); const char* v = o ? attr_of(o, "value") : 0;
@@ -349,7 +349,7 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
             break;
         case 27:
             if (!c && in_list(n->tag ? n->tag : "", "input textarea select")) { scan(p, n, 0); c = n->ctl ? &p->ctl[n->ctl - 1] : 0; }
-            if (!c) { set_attr(p, n, "value", a); return 1; }
+            if (!c || c->kind == C_HIDDEN) { set_attr(p, n, "value", a); return 1; }      /* of any length */
             if (c->kind == C_SELECT)
             {
                 NODE* o; int an = slen(a);
@@ -402,6 +402,14 @@ int wl_form_node(WL_PAGE* p, int control)
     NODE* n = p && control >= 0 && control < p->nctl ? p->ctl[control].node : 0;
     while (n && !tag_is(n, "form")) n = n->parent;
     return n ? handle(p, n) : 0;
+}
+int wl_edit_secret(const WL_PAGE* p) { return p && p->focus >= 0 && p->focus < p->nctl && p->ctl[p->focus].kind == C_PASS; }
+int wl_default_button(WL_PAGE* p, int control)
+{
+    if (!p || control < 0 || control >= p->nctl || !p->ctl[control].form) return -1;
+    for (int i = 0; i < p->nctl; ++i)
+        if (p->ctl[i].kind == C_SUBMIT && p->ctl[i].form == p->ctl[control].form && attached(p, p->ctl[i].node)) return p->ctl[i].disabled ? -2 : i;
+    return -1;
 }
 int wl_control_in(WL_PAGE* p, int form)         /* a control of a form, -1 if it has none */
 {

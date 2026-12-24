@@ -101,6 +101,10 @@ static BYTE jg_key_to_vk(BYTE ch)
     if (ch == '&')           return '7';  // must not collide with VK_UP=0x26
     if (ch == '\'')          return 0xDE; // VK_OEM_7 (must not collide with VK_RIGHT=0x27)
     if (ch == '(')           return '9';  // must not collide with VK_DOWN=0x28
+    if (ch == '!')           return '1';  // must not collide with VK_PRIOR=0x21
+    if (ch == '"')           return 0xDE; // must not collide with VK_NEXT=0x22
+    if (ch == '#')           return '3';  // must not collide with VK_END=0x23
+    if (ch == '$')           return '4';  // must not collide with VK_HOME=0x24
     if (ch >= KEY_F1 && ch <= KEY_F10) return (BYTE)(W32_VK_F1 + (ch - KEY_F1));
     if (ch == KEY_F11)       return W32_VK_F1 + 10;
     if (ch == KEY_F12)       return W32_VK_F1 + 11;

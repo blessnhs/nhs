@@ -503,7 +503,7 @@ static JSValue qjs_doc_get_cookie(JSContext* ctx, JSValueConst tv)
 {
     (void)tv;
     JS_ENGINE* js = get_eng(ctx);
-    char out[2048]; out[0] = '\0';
+    static char out[16384]; out[0] = '\0';
     if (js && js->host.on_cookie) js->host.on_cookie(js->host.userCtx, 0, "", out, sizeof(out));
     return JS_NewString(ctx, out);
 }
@@ -537,7 +537,7 @@ static JSValue qjs_http_sync(JSContext* ctx, JSValueConst tv, int argc, JSValueC
     const char* body   = (argc > 3 && JS_IsString(argv[3])) ? JS_ToCString(ctx, argv[3]) : 0;
 
     int status = 0, outLen = 0;
-    char outHdrs[2048]; outHdrs[0] = '\0';
+    static char outHdrs[8192]; outHdrs[0] = '\0';
     char* outBody = 0;
     int ok = js->host.on_http_request(js->host.userCtx, method ? method : "GET", url ? url : "",
                                       hdrs ? hdrs : "", body ? body : "",

@@ -68,7 +68,8 @@ static void page_sheets(TAB_STATE* t, DWORD budget)
         HTTP_RESP* r = (HTTP_RESP*)calloc(1, sizeof(HTTP_RESP));
         if (!r) break;
         DWORD left = budget - used;
-        if (http_fetch(url, 0, r, left < 4000 ? left : 4000) && r->body && r->statusCode == 200)
+        char from[1400]; req_from(t->url, url, 's', "GET", 0, from, sizeof(from));
+        if (http_fetch_ex(url, 0, 0, 0, from, r, left < 4000 ? left : 4000) && r->body && r->statusCode == 200)
             wl_sheet_set(t->page, t->pageSheet, (const char*)r->body, r->bodyLen);
         if (r->body) free(r->body);
         free(r);
@@ -146,7 +147,7 @@ static void page_img_data(TAB_STATE* t, int idx, const char* src)
 /* From the timer: loads images; returns 1 when the page has to be painted */
 static int page_tick(TAB_STATE* t, DWORD now)
 {
-    char src[MAX_URL], url[MAX_URL], ref[MAX_URL + 16]; int idx, rx = 0, kind;
+    char src[MAX_URL], url[MAX_URL], ref[512]; int idx, rx = 0, kind;
     if (!page_on(t)) return 0;
     if (t->pageRan && (t->scrollY != t->pageLastY || t->pageLastW != g_rcView.right - g_rcView.left))
     {
@@ -161,8 +162,7 @@ static int page_tick(TAB_STATE* t, DWORD now)
         if (s_istarts(src, "data:")) { page_img_data(t, idx, src); t->pageNews = 1; continue; }
         page_resolve(t, src, url, sizeof(url));
         if (!s_istarts(url, "http") || net_is_blocked(url)) { wl_image_set(t->page, idx, 0, 0, 0); t->pageNews = 1; continue; }
-        ref[0] = '\0';
-        if (strlen(t->url) < 170) snprintf(ref, sizeof(ref), "Referer: %s\r\n", t->url);
+        req_from(t->url, url, 's', "GET", 0, ref, sizeof(ref));
         if (par_submit(t, kind, idx, url, ref, 1024, RGB_W32(255, 255, 255), 8000, page_img_done) < 0) { wl_image_retry(t->page, idx); break; }
     }
     if (par_has_active(t, kind)) par_step_all(&rx);
@@ -214,7 +214,9 @@ static void page_nav(TAB_STATE* t, const char* url)
         if (changed) js_page_event(t->js, -2, "hashchange", 0, 0, 0, 0, 0);
         return;
     }
+    t->navFrom = 1;
     content_navigate(t, url);
+    t->navFrom = 0;
 }
 
 static void page_follow(TAB_STATE* t, const char* href, int newTab)
@@ -233,7 +235,7 @@ static void page_follow(TAB_STATE* t, const char* href, int newTab)
 
 static void page_send_form(TAB_STATE* t, int control)
 {
-    static char data[32768];
+    static char data[131072];
     char action[MAX_URL], url[MAX_URL], target[MAX_URL]; int post = 0;
     if (!wl_submit(t->page, control, action, sizeof(action), data, sizeof(data), &post, url_encode))
     {
@@ -243,6 +245,7 @@ static void page_send_form(TAB_STATE* t, int control)
     if (action[0]) page_resolve(t, action, url, sizeof(url)); else s_copy(url, t->url, sizeof(url));
     char* hash = strchr(url, '#'); if (hash) *hash = '\0';
     if (!nav_allowed(t, url)) { s_copy(t->status, "Blocked: a web page may not open local files or browser actions", sizeof(t->status)); return; }
+    t->navFrom = 1;
     if (post) { tab_navigate_ex(t, url, 1, data); return; }
     if (action[0] == '\0') { char* q = strchr(url, '?'); if (q) *q = '\0'; }
     if (strlen(url) + strlen(data) + 2 > sizeof(target)) { s_copy(t->status, "The form was not sent: the address would be too long", sizeof(t->status)); return; }
@@ -264,7 +267,7 @@ static int page_after_js(TAB_STATE* t)
     int paint = t->jsNeedsRepaint, form, ctl;
     if (t->page && t->pageRan)
     {
-        if ((form = wl_dom(t->page, 39, 0, 0, 0, 0, 0)) && (ctl = wl_control_in(t->page, form)) >= 0) { page_send_form(t, ctl); paint = 1; }
+        if ((form = wl_dom(t->page, 39, 0, 0, 0, 0, 0)) && (ctl = wl_control_in(t->page, form)) >= 0) { page_send_form(t, ctl + WL_BY_SCRIPT); paint = 1; }
         if (t->page && t == g_tabs[g_activeTab] && page_on(t))
         {
             if (wl_focus_control(t->page) >= 0) { if (g_focus == FOC_NONE) g_focus = FOC_PAGE; }
@@ -310,7 +313,8 @@ static int js_cb_module(void* ctx, const char* base, const char* name, char* out
     if (net_is_blocked(outUrl)) return 0;
     HTTP_RESP* r = (HTTP_RESP*)calloc(1, sizeof(HTTP_RESP));
     if (!r) return 0;
-    if (http_fetch_ex(outUrl, 0, 0, 0, 0, r, 5000) && r->body && r->statusCode == 200 && r->bodyLen > 0) { *body = (char*)r->body; *len = (int)r->bodyLen; r->body = 0; }
+    char from[1400]; req_from(t->url, outUrl, 's', "GET", 1, from, sizeof(from));
+    if (http_fetch_ex(outUrl, 0, 0, 0, from, r, 5000) && r->body && r->statusCode == 200 && r->bodyLen > 0) { *body = (char*)r->body; *len = (int)r->bodyLen; r->body = 0; }
     if (r->body) free(r->body);
     free(r);
     return *body != 0;
@@ -353,7 +357,8 @@ static void page_run_scripts(TAB_STATE* t)
                 {
                     snprintf(t->status, sizeof(t->status), "Loading script %d of %d...", i + 1, n);
                     t->extScriptCount++;
-                    if (http_fetch_ex(url, 0, 0, 0, 0, r, 5000) && r->body && r->statusCode == 200 && r->bodyLen > 0 && r->bodyLen <= 4U * 1024 * 1024)
+                    char from[1400]; req_from(t->url, url, 's', "GET", mod[i], from, sizeof(from));
+                    if (http_fetch_ex(url, 0, 0, 0, from, r, 5000) && r->body && r->statusCode == 200 && r->bodyLen > 0 && r->bodyLen <= 4U * 1024 * 1024)
                     {
                         if (mod[i]) js_eval_module(t->js, url, (const char*)r->body, (int)r->bodyLen);
                         else js_eval(t->js, (const char*)r->body, (int)r->bodyLen, 0, 0);
@@ -385,6 +390,14 @@ static int js_cb_dom(void* ctx, int op, int node, int num, const char* a, const 
     TAB_STATE* t = (TAB_STATE*)ctx;
     if (!t || !t->page) return 0;
     if (op == 0) return 1;
+    if (op == 52 || op == 53)                   /* navigator.userAgent, document.referrer */
+    {
+        const char* s = op == 52 ? site_ua(t->url) : t->referrer; int n = s ? (int)strlen(s) : 0;
+        if (!out || !(*out = (char*)malloc((size_t)n + 1))) return 0;
+        if (n) memcpy(*out, s, (size_t)n);
+        (*out)[n] = '\0';
+        return 1;
+    }
     if (op == 50 || op == 51)                   /* history.pushState, replaceState */
     {
         char url[MAX_URL]; int n = 0; const char* h = strstr(t->url, "://");
@@ -601,6 +614,18 @@ static int page_key_script(TAB_STATE* t, int vk, int ctrl, int shift)
     if (page_after_js(t)) paint_all();
     return g_pageEat || !t->page;
 }
+/* A key was released */
+static int page_key_up(TAB_STATE* t, int vk)
+{
+    int n;
+    if (!t->pageRan) return 0;
+    n = wl_control_node(t->page, wl_focus_control(t->page));
+    if (!n) n = wl_dom(t->page, 2, 0, 0, 0, 0, 0);
+    js_page_event(t->js, n, "keyup", 0, 0, vk == JG_KEY_HOME ? 36 : vk == JG_KEY_END ? 35 : vk >= 'A' && vk <= 'Z' ? vk + 32 : vk, 0, 0);
+    return page_after_js(t);
+}
+/* JG OS sends '$' and '#' with the numbers that Windows uses for Home and End, so those two are
+ * never treated as keys: a password with them would be typed in the wrong order. */
 static void page_edit_op(TAB_STATE* t, int key, int shift) { if (wl_edit_key(t->page, key, shift)) page_typed(t); }
 
 static int page_key(TAB_STATE* t, int vk, int shift, JG_HANGUL_IME* ime)
@@ -635,7 +660,15 @@ static int page_key(TAB_STATE* t, int vk, int shift, JG_HANGUL_IME* ime)
         jg_ime_commit(ime);
         if (kind == 2) { wl_edit_insert(t->page, "\n"); page_typed(t); return 1; }
         page_edit_done(t);
-        if (t->page) page_submit(t, wl_focus_control(t->page));
+        if (t->page)
+        {
+            /* Like a click on the first button that sends the form */
+            int b = wl_default_button(t->page, wl_focus_control(t->page));
+            if (b == -2) return 1;
+            if (b >= 0 && js_page_event(t->js, wl_control_node(t->page, b), "click", 0, 0, 0, 0, 0)) { if (t->page) page_after_js(t); return 1; }
+            if (t->page) page_submit(t, b >= 0 ? b : wl_focus_control(t->page));
+            if (t->page) page_after_js(t);
+        }
         return 1;
     }
     if (vk == VK_BACK)
@@ -647,7 +680,7 @@ static int page_key(TAB_STATE* t, int vk, int shift, JG_HANGUL_IME* ime)
         if (had) page_typed(t);
         return 1;
     }
-    int op = vk == VK_DELETE ? 'X' : vk == 0x25 ? 'L' : vk == 0x27 ? 'R' : vk == VK_HOME || vk == JG_KEY_HOME ? 'H' : vk == VK_END || vk == JG_KEY_END ? 'E' : vk == VK_UP ? 'U' : vk == VK_DOWN ? 'D' : 0;
+    int op = vk == VK_DELETE ? 'X' : vk == 0x25 ? 'L' : vk == 0x27 ? 'R' : vk == JG_KEY_HOME ? 'H' : vk == JG_KEY_END ? 'E' : vk == VK_UP ? 'U' : vk == VK_DOWN ? 'D' : 0;
     if (op) { jg_ime_commit(ime); page_edit_op(t, op, shift); }
     return 1;
 }
@@ -656,6 +689,13 @@ static void page_char(TAB_STATE* t, int ch, int korean, JG_HANGUL_IME* ime)
 {
     int cap = 0, len;
     if (g_pageEat) return;
+    if (t->pageRan)
+    {
+        int no = js_page_event(t->js, wl_control_node(t->page, wl_focus_control(t->page)), "keypress", 0, 0, ch, 0, 0);
+        if (page_after_js(t)) paint_all();
+        if (no || !t->page) return;
+    }
+    if (wl_edit_secret(t->page)) korean = 0;        /* passwords are typed in Latin letters */
     if (wl_edit_selected(t->page)) jg_ime_commit(ime);
     char* buf = wl_edit_open(t->page, &cap);
     if (!buf) return;

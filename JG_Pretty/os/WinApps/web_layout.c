@@ -956,6 +956,8 @@ int   wl_focus_control(const WL_PAGE* p) { return p ? p->focus : -1; }
 
 int wl_submit(WL_PAGE* p, int control, char* action, int actionCap, char* data, int dataCap, int* isPost, void (*enc)(const char*, char*, int))
 {
+    int script = control >= WL_BY_SCRIPT;
+    if (script) control -= WL_BY_SCRIPT;
     if (!p || control < 0 || control >= p->nctl || !p->ctl[control].form) return 0;
     NODE* f = p->ctl[control].node;
     while (f && !tag_is(f, "form")) f = f->parent;
@@ -966,7 +968,25 @@ int wl_submit(WL_PAGE* p, int control, char* action, int actionCap, char* data, 
     {
         CTL* c = &p->ctl[i]; char name[256], n2[800], v2[3100], val[1024];
         if (!attached(p, c->node) || c->form != p->ctl[control].form || !c->name || !c->name[0] || c->disabled) continue;
-        if ((c->kind == C_SUBMIT && i != control) || c->kind == C_BUTTON || c->kind == C_RESET || ((c->kind == C_CHECK || c->kind == C_RADIO) && !c->on)) continue;
+        if ((c->kind == C_SUBMIT && (script || i != control)) || c->kind == C_BUTTON || c->kind == C_RESET || ((c->kind == C_CHECK || c->kind == C_RADIO) && !c->on)) continue;
+        if (c->kind == C_HIDDEN)
+        {
+            /* Encrypted sign-in data can be many kilobytes long */
+            static const char hex[] = "0123456789ABCDEF"; const char* v = attr_of(c->node, "value");
+            to_local(c->name, name, sizeof(name)); enc(name, n2, sizeof(n2));
+            if (o + slen(n2) + 3 > dataCap) return 0;
+            o += snprintf(data + o, (unsigned)(dataCap - o), "%s%s=", o ? "&" : "", n2);
+            for (; v && *v; ++v)
+            {
+                u8 b = (u8)*v;
+                if (o + 4 > dataCap) return 0;
+                if ((b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '-' || b == '_' || b == '.' || b == '*') data[o++] = (char)b;
+                else if (b == ' ') data[o++] = '+';
+                else { data[o++] = '%'; data[o++] = hex[b >> 4]; data[o++] = hex[b & 15]; }
+            }
+            data[o] = 0;
+            continue;
+        }
         copy_out(val, sizeof(val), c->val);
         if ((c->kind == C_CHECK || c->kind == C_RADIO) && !val[0]) copy_out(val, sizeof(val), "on");
         if (c->kind == C_SELECT)

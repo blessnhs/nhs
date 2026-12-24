@@ -50,6 +50,7 @@ typedef void* HBITMAP;
 #define WM_DESTROY           0x0002
 #define WM_PAINT             0x000F
 #define WM_KEYDOWN           0x0100
+#define WM_KEYUP             0x0101
 #define WM_CHAR              0x0102
 #define WM_TIMER             0x0113
 #define WM_MOUSEMOVE         0x0200
@@ -78,8 +79,6 @@ typedef void* HBITMAP;
 #define VK_ESCAPE            0x1B
 #define VK_PRIOR             0x21
 #define VK_NEXT              0x22
-#define VK_END               0x23
-#define VK_HOME              0x24
 #define VK_UP                0x26
 #define VK_DOWN              0x28
 #define VK_DELETE            0x2E
@@ -417,7 +416,10 @@ typedef struct {
     char      certHost[128];    /* the warning about the certificate of this host is shown */
     char      certUrl[MAX_URL];
     int       tlsVer;
-    char      headers[2048];
+    char      headers[8192];
+    char      referrer[MAX_URL];    /* document.referrer */
+    int       navFrom;              /* the next address comes from the page, not from the user */
+    char*     navLong;              /* the next address if it is longer than MAX_URL */
     char      contentType[64];
     int       httpStatus;
 
@@ -1157,7 +1159,8 @@ typedef struct {
     char  contentType[64];
     char  location[2304];
     char  finalUrl[MAX_URL];
-    char  headers[2048];
+    char  headers[8192];
+    int   noCookies;    /* do not keep cookies of the answer */
     char  errorMsg[180];
     char  cert[128];    /* see tls_get_cert */
     char  badHost[128]; /* host with a wrong certificate */
@@ -1549,13 +1552,52 @@ static void chunk_track_advance(CHUNK_TRACK* ct, const BYTE* raw, DWORD headerEn
     }
 }
 
+static int has_header(const char* h, const char* name)
+{
+    for (; h && *h; h++) { if (s_istarts(h, name)) return 1; while (*h && *h != '\n') h++; if (!*h) break; }
+    return 0;
+}
+
+static const char* site_ua(const char* host)
+{
+    return (s_istrstr(host, "bing.com") || s_istrstr(host, "bing.net") ||
+            s_istrstr(host, "naver.com") || s_istrstr(host, "pstatic.net"))
+           ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" : 0;
+}
+
+/* Headers of a request that a web page causes. The first line, starting with \1, is not sent: it tells
+ * http_build_request who asks, so that cookies follow the SameSite rules.
+ * mode: 't' new page, 's' part of a page or script with cookies, 'n' without cookies. page 0: the user asks. */
+static void req_from(const char* page, const char* url, char mode, const char* method, int origin, char* out, int cap)
+{
+    int ps = 0, us = 0, o = 0; WORD pp = 0, up = 0; char ph[256], uh[256], port[8]; char* tmp = (char*)malloc(2304);
+    out[0] = '\0';
+    if (tmp && page && parse_url(page, &ps, ph, sizeof(ph), &pp, tmp, 2304) && (s_istarts(page, "http://") || s_istarts(page, "https://")))
+    {
+        port[0] = '\0';
+        if (pp != (ps ? 443 : 80)) snprintf(port, sizeof(port), ":%d", (int)pp);
+        int same = parse_url(url, &us, uh, sizeof(uh), &up, tmp, 2304) && us == ps && up == pp && s_ieq(uh, ph);
+        o = snprintf(out, (size_t)cap, "\1%c;%s;%s\r\n", mode, method, ph);
+        if (origin || !s_ieq(method, "GET")) o += snprintf(out + o, (size_t)(cap - o), "Origin: %s://%s%s\r\n", ps ? "https" : "http", ph, port);
+        if (!ps || us)      /* an address of a secure page is not told to an open one */
+        {
+            const char* h = strchr(page, '#'); int n = h ? (int)(h - page) : (int)strlen(page);
+            if (same && o + n + 80 < cap) o += snprintf(out + o, (size_t)(cap - o), "Referer: %.*s\r\n", n, page);
+            else o += snprintf(out + o, (size_t)(cap - o), "Referer: %s://%s%s/\r\n", ps ? "https" : "http", ph, port);
+        }
+    }
+    else if (page) o = snprintf(out, (size_t)cap, "\1%c;%s;\r\n", 'n', method);
+    if (o + 60 < cap) snprintf(out + o, (size_t)(cap - o), "Accept-Language: ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7\r\n");
+    if (tmp) free(tmp);
+}
+
 static char* http_build_request(const char* host, WORD port, int isHttps, const char* path,
                                 const char* postBody, const char* contentType,
                                 const char* customUA, const char* extraHeaders, int* outReqLen)
 {
-    size_t reqCap = 8192 + strlen(path) + (postBody ? strlen(postBody) : 0) + (extraHeaders ? strlen(extraHeaders) : 0);
+    size_t reqCap = 24576 + strlen(path) + (postBody ? strlen(postBody) : 0) + (extraHeaders ? strlen(extraHeaders) : 0);
     char* req = (char*)malloc(reqCap);
-    char* cookieHdr = (char*)calloc(1, 3072);
+    char* cookieHdr = (char*)calloc(1, 16384);
     char* ytAuthHdr = (char*)calloc(1, 256);
     if (!req || !cookieHdr || !ytAuthHdr)
     {
@@ -1567,15 +1609,29 @@ static char* http_build_request(const char* host, WORD port, int isHttps, const 
     if (port == defPort) s_copy(hostHdr, host, sizeof(hostHdr));
     else snprintf(hostHdr, sizeof(hostHdr), "%s:%d", host, (int)port);
 
-    const char* ua = (customUA && customUA[0]) ? customUA
-        : ((s_istrstr(host, "bing.com") || s_istrstr(host, "bing.net") ||
-            s_istrstr(host, "naver.com") || s_istrstr(host, "pstatic.net"))
-           ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-           : "JG-MiniBrowser-PE64/5.0");
+    const char* ua = (customUA && customUA[0]) ? customUA : site_ua(host) ? site_ua(host) : "JG-MiniBrowser-PE64/5.0";
     const char* ct = (contentType && contentType[0]) ? contentType : "application/x-www-form-urlencoded";
     const char* eh = (extraHeaders && extraHeaders[0]) ? extraHeaders : "";
 
-    int skipCookies = (s_istrstr(eh, "X-YouTube-Client-Name: 5") ||
+    char mode = 0, method[8] = "", from[256] = "";
+    if (eh[0] == '\1')
+    {
+        int i = 0, k = 0;
+        mode = eh[1];
+        for (i = 3; eh[i] && eh[i] != ';' && eh[i] != '\r'; i++) if (k < 7) method[k++] = eh[i];
+        method[k] = '\0'; k = 0;
+        if (eh[i] == ';') i++;
+        for (; eh[i] && eh[i] != '\r'; i++) if (k < 255) from[k++] = eh[i];
+        from[k] = '\0';
+        while (eh[i] == '\r' || eh[i] == '\n') i++;
+        eh += i;
+    }
+    char accLang[48] = "", ctLine[160] = "";
+    if (!has_header(eh, "Accept-Language:")) s_copy(accLang, "Accept-Language: en-US,en;q=0.9\r\n", sizeof(accLang));
+    if (!has_header(eh, "Content-Type:")) snprintf(ctLine, sizeof(ctLine), "Content-Type: %s\r\n", ct);
+    int site = !mode || wa_same_site(host, from) ? 0 : (mode == 't' && !postBody) ? 1 : 2;
+
+    int skipCookies = (mode == 'n' || s_istrstr(eh, "X-YouTube-Client-Name: 5") ||
                        s_istrstr(eh, "X-YouTube-Client-Name: 28") ||
                        s_istrstr(eh, "X-YouTube-Client-Name: 101") ||
                        (customUA && (s_istrstr(customUA, "com.google.ios.youtube") ||
@@ -1583,7 +1639,7 @@ static char* http_build_request(const char* host, WORD port, int isHttps, const 
     if (g_auth && !skipCookies && !net_is_private())
     {
         uint64_t nowU = browser_unix_now();
-        wa_build_cookie_header(g_auth, host, path, isHttps, nowU, cookieHdr, 3072);
+        wa_build_cookie_site(g_auth, host, path, isHttps, nowU, site, cookieHdr, 16384);
         if (postBody && g_auth->cookieSignedIn && s_istrstr(host, "youtube.com") && !s_istrstr(eh, "Authorization:"))
             wa_build_yt_sapisidhash(g_auth, nowU, ytAuthHdr, 256);
     }
@@ -1593,24 +1649,24 @@ static char* http_build_request(const char* host, WORD port, int isHttps, const 
     {
         int pbLen = (int)strlen(postBody);
         reqLen = snprintf(req, reqCap,
-            "POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\n"
-            "Accept: */*\r\n"
-            "Accept-Language: en-US,en;q=0.9\r\n"
+            "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\n"
+            "%s%s"
             "Accept-Encoding: gzip, identity\r\n"
             "%s%s%s"
-            "Content-Type: %s\r\n"
+            "%s"
             "Content-Length: %d\r\nConnection: keep-alive\r\n\r\n%s",
-            path, hostHdr, ua, cookieHdr, ytAuthHdr, eh, ct, pbLen, postBody);
+            method[0] && !s_ieq(method, "GET") ? method : "POST", path, hostHdr, ua, has_header(eh, "Accept:") ? "" : "Accept: */*\r\n",
+            accLang, cookieHdr, ytAuthHdr, eh, ctLine, pbLen, postBody);
     }
     else
     {
         reqLen = snprintf(req, reqCap,
             "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\n"
-            "Accept: text/html,image/jpeg,image/png,image/gif,image/bmp,*/*;q=0.8\r\n"
-            "Accept-Language: en-US,en;q=0.9\r\n"
+            "%s%s"
             "Accept-Encoding: gzip, identity\r\n"
             "%s%s%sConnection: keep-alive\r\n\r\n",
-            path, hostHdr, ua, cookieHdr, eh,
+            path, hostHdr, ua, has_header(eh, "Accept:") ? "" : "Accept: text/html,image/jpeg,image/png,image/gif,image/bmp,*/*;q=0.8\r\n",
+            accLang, cookieHdr, eh,
             (g_opt.gpc && !(customUA && customUA[0])) ? "Sec-GPC: 1\r\nDNT: 1\r\n" : "");
     }
     if (reqLen < 0) reqLen = 0;
@@ -1689,6 +1745,9 @@ static int http_finalize_response(BYTE* raw, DWORD total, DWORD headerEnd, const
     resp->statusCode = atoi(sp);
 
     int isChunked = 0, isGzip = 0;
+    uint64_t serverNow = 0;
+    for (DWORD i = 0; i + 40 < headerEnd && !serverNow; i++)
+        if (raw[i] == '\n' && s_istarts((const char*)raw + i + 1, "Date:")) { serverNow = wa_parse_date((const char*)raw + i + 6, 32); break; }
     if (headerEnd > 0)
     {
         DWORD pos = 0;
@@ -1725,14 +1784,12 @@ static int http_finalize_response(BYTE* raw, DWORD total, DWORD headerEnd, const
                 for (DWORD k = 17; k + 4 <= lsz; k++)
                     if (s_istarts(line + k, "gzip")) { isGzip = 1; break; }
             }
-            else if (lsz > 11 && s_istarts(line, "Set-Cookie:") && g_auth && !net_is_private())
+            else if (lsz > 11 && s_istarts(line, "Set-Cookie:") && g_auth && !net_is_private() && !resp->noCookies)
             {
-                char scLine[640];
-                DWORD sl = lsz - 11;
-                if (sl >= sizeof(scLine)) sl = sizeof(scLine) - 1;
-                memcpy(scLine, line + 11, sl);
-                scLine[sl] = '\0';
-                wa_parse_set_cookie(g_auth, host, scLine, browser_unix_now());
+                BYTE keep = raw[lineEnd];
+                raw[lineEnd] = '\0';
+                wa_set_cookie(g_auth, host, line + 11, browser_unix_now(), serverNow, 0);
+                raw[lineEnd] = keep;
             }
             pos = lineEnd;
             while (pos < headerEnd && (raw[pos] == '\r' || raw[pos] == '\n')) pos++;
@@ -1772,6 +1829,7 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
 {
     int isHttps = 0;
     char host[256];
+    resp->noCookies = extraHeaders && extraHeaders[0] == '\1' && extraHeaders[1] == 'n';
     char* path = (char*)malloc(2304);
     if (!path) { s_copy(resp->errorMsg, "OOM allocating URL path", sizeof(resp->errorMsg)); return 0; }
     WORD port = 80;
@@ -2165,7 +2223,7 @@ typedef struct {
     char        host[256];
     WORD        port;
     int         isHttps;
-    char        referer[192];
+    char        referer[512];
     int         maxDim;
     DWORD       blendBg;
     int         hops;
@@ -2593,7 +2651,10 @@ static void load_inline_image(TAB_STATE* t, int imgIdx)
         {
             int isComicImg = (s_istrstr(fetchUrl, "image-comic.pstatic.net") ||
                               s_istrstr(fetchUrl, "comic.naver.net"));
-            const char* eh = isComicImg ? "Referer: https://m.comic.naver.com/\r\n" : 0;
+            char from[512];
+            from[0] = '\0';
+            if (!isComicImg && (s_istarts(t->url, "http://") || s_istarts(t->url, "https://"))) req_from(t->url, fetchUrl, 's', "GET", 0, from, sizeof(from));
+            const char* eh = isComicImg ? "Referer: https://m.comic.naver.com/\r\n" : from[0] ? from : 0;
             DWORD imgTo = isComicImg ? 8000 : 4000;
             if (http_fetch_ex(fetchUrl, 0, 0, 0, eh, r, imgTo) && r->body && r->bodyLen > 8)
             {
@@ -2953,6 +3014,13 @@ static void js_cb_navigate(void* ctx, const char* url)
     TAB_STATE* t = (TAB_STATE*)ctx;
     if (!t || !url || !url[0]) return;
     resolve_rel_url(t->url, url, t->jsPendingNav, MAX_URL);
+    if (t->navLong) { free(t->navLong); t->navLong = 0; }
+    if (strlen(t->jsPendingNav) + 1 >= MAX_URL && s_istarts(url, "http") && strlen(url) < 2304)
+    {
+        /* Sign-in pages hand over long addresses */
+        t->navLong = (char*)malloc(strlen(url) + 1);
+        if (t->navLong) s_copy(t->navLong, url, (int)strlen(url) + 1);
+    }
 }
 
 /* Resolve synthetic ("__ln12", "__fm3", "__cv0") or named element IDs */
@@ -3232,6 +3300,69 @@ static void js_cb_repaint(void* ctx)
     if (t) t->jsNeedsRepaint = 1;
 }
 
+/* Headers of a script that it may set itself. A line "\1cred=..." says which cookies it wants. */
+static char* script_headers(const char* h, int* cred)
+{
+    static const char* no[] = { "cookie", "host", "origin", "referer", "content-length", "connection", "keep-alive", "user-agent", "accept-encoding",
+                                "transfer-encoding", "te", "upgrade", "expect", "trailer", "via", "date", "dnt", "proxy-", "sec-", "set-cookie", 0 };
+    size_t n = h ? strlen(h) : 0, o = 0; char* out = (char*)malloc(n + 3);
+    *cred = 1;
+    if (!out) return 0;
+    while (h && *h)
+    {
+        const char *e = h, *c; int bad = 0;
+        while (*e && *e != '\r' && *e != '\n') e++;
+        if (s_istarts(h, "\1cred=")) *cred = h[6] == 'i' ? 2 : h[6] == 'o' ? 0 : 1;
+        else
+        {
+            for (c = h; c < e && *c != ':'; c++) if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '-' || *c == '_' || *c == '.')) bad = 1;
+            if (c == h || c == e) bad = 1;
+            for (int i = 0; no[i] && !bad; i++)
+            {
+                int l = (int)strlen(no[i]);
+                if (s_istarts(h, no[i]) && (no[i][l - 1] == '-' || h[l] == ':')) bad = 1;
+            }
+            if (!bad) { memcpy(out + o, h, (size_t)(e - h)); o += (size_t)(e - h); out[o++] = '\r'; out[o++] = '\n'; }
+        }
+        while (*e == '\r' || *e == '\n') e++;
+        h = e;
+    }
+    out[o] = '\0';
+    return out;
+}
+
+static void url_origin(const char* url, char* out, int cap)
+{
+    int s = 0; WORD port = 0; char host[256]; char* path = (char*)malloc(2304);
+    out[0] = '\0';
+    if (path && parse_url(url, &s, host, sizeof(host), &port, path, 2304))
+    {
+        if (port == (s ? 443 : 80)) snprintf(out, (size_t)cap, "%s://%s", s ? "https" : "http", host);
+        else snprintf(out, (size_t)cap, "%s://%s:%d", s ? "https" : "http", host, (int)port);
+    }
+    if (path) free(path);
+}
+
+static int header_value(const char* h, const char* name, char* out, int cap)
+{
+    int n = (int)strlen(name), i = 0;
+    out[0] = '\0';
+    for (; h && *h; h++)
+    {
+        if (s_istarts(h, name) && h[n] == ':')
+        {
+            for (h += n + 1; *h == ' '; h++) {}
+            while (h[i] && h[i] != '\r' && h[i] != '\n' && i < cap - 1) { out[i] = h[i]; i++; }
+            while (i > 0 && out[i - 1] == ' ') i--;
+            out[i] = '\0';
+            return 1;
+        }
+        while (*h && *h != '\n') h++;
+        if (!*h) break;
+    }
+    return 0;
+}
+
 static int js_cb_http_request(void* ctx, const char* method, const char* url,
                               const char* reqHdrs, const char* reqBody,
                               int* outStatus, char* outHdrs, int hdrCap,
@@ -3242,8 +3373,9 @@ static int js_cb_http_request(void* ctx, const char* method, const char* url,
     *outStatus = 0; *outBody = 0; *outLen = 0;
     if (outHdrs && hdrCap > 0) outHdrs[0] = '\0';
 
-    char absUrl[MAX_URL];
-    resolve_rel_url(t ? t->url : "about:home", url, absUrl, sizeof(absUrl));
+    static char absUrl[2304];
+    if (s_istarts(url, "http://") || s_istarts(url, "https://")) s_copy(absUrl, url, sizeof(absUrl));
+    else resolve_rel_url(t ? t->url : "about:home", url, absUrl, sizeof(absUrl));
 
     /* Built-in offline JSON/text test endpoint for local scripts & diagnostics */
     if (s_istarts(absUrl, "about:api/"))
@@ -3261,11 +3393,46 @@ static int js_cb_http_request(void* ctx, const char* method, const char* url,
 
     HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
     if (!resp) return 0;
-    const char* postPtr = (reqBody && reqBody[0]) ? reqBody : (s_ieq(method, "POST") ? "" : 0);
-    int ok = http_fetch_ex(absUrl, postPtr, 0, 0, (reqHdrs && reqHdrs[0]) ? reqHdrs : 0, resp, 6000);
+    int plain = s_ieq(method, "GET") || s_ieq(method, "HEAD"), cred = 1, web = t && (s_istarts(t->url, "http://") || s_istarts(t->url, "https://"));
+    const char* postPtr = plain ? 0 : reqBody ? reqBody : "";
+    char *own = script_headers(reqHdrs, &cred), mine[300], theirs[300], val[300];
+    char* hdrs = own ? (char*)malloc(strlen(own) + 1600) : 0;
+    if (!hdrs) { if (own) free(own); free(resp); return 0; }
+    mine[0] = '\0';
+    if (web) url_origin(t->url, mine, sizeof(mine));
+    url_origin(absUrl, theirs, sizeof(theirs));
+    int cross = strcmp(mine, theirs) != 0, cookies = web && (cred == 2 || (cred == 1 && !cross));
+    req_from(t ? t->url : "about:blank", absUrl, cookies ? 's' : 'n', plain ? "GET" : method, cross, hdrs, 1500);
+    snprintf(hdrs + strlen(hdrs), strlen(own) + 1, "%s", own);
+    int ok = http_fetch_ex(absUrl, postPtr, "text/plain;charset=UTF-8", 0, hdrs, resp, 6000);
+    free(own); free(hdrs);
+    if (ok && web)
+    {
+        /* Pages of other sites are only readable if they allow it. Without this rule any page could
+         * read the mail of somebody who is signed in. */
+        url_origin(resp->finalUrl, theirs, sizeof(theirs));
+        if (cross || strcmp(mine, theirs) != 0)
+        {
+            header_value(resp->headers, "Access-Control-Allow-Origin", val, sizeof(val));
+            ok = strcmp(val, mine) == 0 || (strcmp(val, "*") == 0 && !(cookies && cred == 2));
+            if (ok && cookies && cred == 2) ok = header_value(resp->headers, "Access-Control-Allow-Credentials", val, sizeof(val)) && s_ieq(val, "true");
+        }
+    }
     if (!ok) { if (resp->body) free(resp->body); free(resp); return 0; }
     *outStatus = resp->statusCode;
-    if (outHdrs && hdrCap > 0) s_copy(outHdrs, resp->headers, hdrCap);
+    if (outHdrs && hdrCap > 0)
+    {
+        /* Cookies are not for scripts */
+        int o = 0;
+        for (const char* h = resp->headers; *h; )
+        {
+            const char* e = h; while (*e && *e != '\n') e++;
+            if (*e) e++;
+            if (!s_istarts(h, "Set-Cookie:") && o + (int)(e - h) < hdrCap) { memcpy(outHdrs + o, h, (size_t)(e - h)); o += (int)(e - h); }
+            h = e;
+        }
+        outHdrs[o] = '\0';
+    }
     *outBody = (char*)resp->body;
     *outLen = (int)resp->bodyLen;
     free(resp);
@@ -3553,6 +3720,18 @@ static int js_cb_cookie(void* ctx, int isSet, const char* val, char* out, int ca
 {
     TAB_STATE* t = (TAB_STATE*)ctx;
     if (!t) return 0;
+    if (g_auth && !t->isPrivate && !net_is_private() && (s_istarts(t->url, "http://") || s_istarts(t->url, "https://")))
+    {
+        /* The same cookies that the servers get, except those meant only for them */
+        int https = 0; WORD port = 0; char host[256]; char* path = (char*)malloc(2304); int r = 0;
+        if (path && parse_url(t->url, &https, host, sizeof(host), &port, path, 2304))
+        {
+            if (!isSet) { if (out && cap > 0) wa_script_cookies(g_auth, host, path, https, browser_unix_now(), out, cap); r = 1; }
+            else if (val && val[0]) r = wa_set_cookie(g_auth, host, val, browser_unix_now(), 0, 1);
+        }
+        if (path) free(path);
+        return r;
+    }
     if (!isSet)
     {
         if (out && cap > 0) s_copy(out, t->docCookie, cap);
@@ -4272,7 +4451,8 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                                 HTTP_RESP* jr = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
                                 if (jr)
                                 {
-                                    if (http_fetch_ex(absJs, 0, 0, 0, 0, jr, 4500) && jr->body && jr->bodyLen > 0 && jr->bodyLen <= 131072)
+                                    char from[1400]; req_from(t->url, absJs, 's', "GET", 0, from, sizeof(from));
+                                    if (http_fetch_ex(absJs, 0, 0, 0, from, jr, 4500) && jr->body && jr->bodyLen > 0 && jr->bodyLen <= 131072)
                                     {
                                         t->scriptCount++; t->jsDocWrite[0] = '\0';
                                         js_eval(t->js, (const char*)jr->body, (int)jr->bodyLen, 0, 0);
@@ -8118,9 +8298,11 @@ again:
 static void auth_save_disk(void)
 {
     if (!g_auth) return;
-    char* buf = (char*)malloc(32768);
+    const int cap = 1024 * 1024;
+    char* buf = (char*)malloc(cap);
     if (!buf) return;
-    int n = wa_serialize_session(g_auth, buf, 32768);
+    g_auth->dirty = 0;
+    int n = wa_serialize_session(g_auth, buf, cap);
     if (n > 0)
     {
         char path[96];
@@ -8143,7 +8325,7 @@ static void auth_try_load_file(const char* path, int kind) /* 0=session, 1=oauth
     HANDLE h = CreateFileA(path, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
     if (h == INVALID_HANDLE_VALUE) return;
     DWORD sz = GetFileSize(h, 0);
-    if (sz > 0 && sz < 131072)
+    if (sz > 0 && sz <= 1024 * 1024)
     {
         char* buf = (char*)malloc(sz + 1);
         if (buf)
@@ -9726,6 +9908,8 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
     static int s_autoNavDepth = 0; /* pages that send the user on by themselves */
     if (!t || !targetUrl || !targetUrl[0]) return;
     char clean[MAX_URL];
+    int fromPage = t->navFrom;
+    t->navFrom = 0;
     const char* p = targetUrl;
     while (*p == ' ' || *p == '\t') p++;
     s_copy(clean, p, sizeof(clean));
@@ -9991,6 +10175,11 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
             }
         }
 
+        char from[1400]; char* real = fullUrl; char* longUrl = 0;
+        if (t->navLong && strlen(fullUrl) + 1 >= sizeof(fullUrl) && memcmp(t->navLong, fullUrl, strlen(fullUrl)) == 0) { longUrl = real = t->navLong; t->navLong = 0; }
+        req_from(fromPage ? t->url : 0, real, 't', postBody ? "POST" : "GET", 0, from, sizeof(from));
+        t->referrer[0] = '\0';
+        { const char* rf = strstr(from, "Referer: "); if (rf) { int n = 0; rf += 9; while (rf[n] && rf[n] != '\r' && n < MAX_URL - 1) { t->referrer[n] = rf[n]; n++; } t->referrer[n] = '\0'; } }
         s_copy(t->url, fullUrl, MAX_URL);
         snprintf(t->status, sizeof(t->status), "Connecting %s ...", fullUrl);
         if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
@@ -9998,7 +10187,8 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
         HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
         if (!resp) return;
         g_topNav++;
-        int fetched = http_fetch(fullUrl, postBody, resp, 7500);
+        int fetched = http_fetch_ex(real, postBody, 0, 0, from, resp, longUrl || postBody ? 12000 : 7500);
+        if (longUrl) free(longUrl);
         /* Not after a certificate warning: somebody in between could force the open connection */
         if (!fetched && assumedHttps && resp->statusCode == 0 && !resp->badHost[0])
         {
@@ -10113,6 +10303,7 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
                 {
                     free(resp);
                     s_autoNavDepth++;
+                    t->navFrom = 1;
                     tab_navigate_ex(t, metaRedir, pushHist, 0);
                     s_autoNavDepth--;
                     return;
@@ -11579,6 +11770,13 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             needFullPaint = 1;
         }
         if (g_persistDirty && (now - g_persistTick) >= 3000) persist_now();
+        if (g_auth && g_auth->dirty)
+        {
+            /* Stay signed in even if the computer is just switched off; not more than every 20 seconds */
+            static DWORD s_seen = 0, s_saved = 0;
+            if (!s_seen) s_seen = now ? now : 1;
+            else if (now - s_seen >= 4000 && (!s_saved || now - s_saved >= 20000)) { auth_save_disk(); s_seen = 0; s_saved = now ? now : 1; }
+        }
         if (g_tabCount > 0)
         {
             TAB_STATE* t = g_tabs[g_activeTab];
@@ -12088,7 +12286,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 else g_sugSel = (g_sugSel >= 0) ? g_sugSel - 1 : g_sugCount - 1;
                 paint_all(); return 0;
             }
-            if (g_urlSelAll && (vk == VK_END || vk == JG_KEY_END || vk == 0x27)) { g_urlSelAll = 0; paint_all(); return 0; }
+            if (g_urlSelAll && (vk == JG_KEY_END || vk == 0x27)) { g_urlSelAll = 0; paint_all(); return 0; }
             return 0;
         }
         if (g_focus == FOC_FIND)
@@ -12122,10 +12320,16 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         else if (vk == 0x27 && t->video && wv_mode(t->video) != WV_MODE_NONE) { wv_seek_rel(t->video, 10000, GetTickCount()); paint_all(); }
         else if (vk == VK_PRIOR || vk == JG_KEY_PAGEUP)   { t->scrollY -= (viewH - 40); paint_all(); }
         else if (vk == VK_NEXT  || vk == JG_KEY_PAGEDOWN) { t->scrollY += (viewH - 40); paint_all(); }
-        else if (vk == VK_HOME  || vk == JG_KEY_HOME)     { t->scrollY = 0; paint_all(); }
-        else if (vk == VK_END   || vk == JG_KEY_END)      { t->scrollY = t->docHeight; paint_all(); }
+        else if (vk == JG_KEY_HOME)     { t->scrollY = 0; paint_all(); }
+        else if (vk == JG_KEY_END)      { t->scrollY = t->docHeight; paint_all(); }
         else if (vk == 0x20 && t->video && wv_mode(t->video) != WV_MODE_NONE) { wv_toggle_play(t->video, GetTickCount()); paint_all(); }
         else if (vk == VK_BACK && t->histPos > 0) { tab_go_history(t, -1); paint_all(); }
+        return 0;
+    }
+    else if (msg == WM_KEYUP)
+    {
+        TAB_STATE* t = g_tabs[g_activeTab];
+        if (page_on(t) && (g_focus == FOC_PAGE || g_focus == FOC_NONE) && page_key_up(t, (int)(wp & 0xFF))) paint_all();
         return 0;
     }
     else if (msg == WM_CHAR)
