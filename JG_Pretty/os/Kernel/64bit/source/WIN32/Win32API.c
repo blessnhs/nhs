@@ -21,6 +21,8 @@
 #include "../NETPROTOCOL/if.h"
 #include "../NETPROTOCOL/dhcp.h"
 #include "../NETPROTOCOL/dns.h"
+#include "../NETPROTOCOL/tcp.h"
+#include "../NETPROTOCOL/udp.h"
 #include "../DebugLog.h"
 #include "../HangulIME.h"
 #include "../AssemblyUtility.h"
@@ -455,7 +457,54 @@ static W32_BOOL WIN32_ABI w32_ReadConsoleA(W32_HANDLE hIn, void* lpBuf,
     if (!lpBuf || nMax == 0) { if (lpRead) *lpRead = 0; return 1; }
     char* dst = (char*)lpBuf;
     DWORD count = 0;
-    while (count < nMax - 1)
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (pProc && pProc->guiConsoleMode)
+    {
+        // 자기 콘솔 창에서 한 줄을 입력받는다. Enter를 누를 때까지 기다린다.
+        while (pProc->conInPos >= pProc->conInLen)
+        {
+            static const char prompt = 0;
+            EVENT stEvent;
+            int len = 0;
+            BOOL done = FALSE;
+            if (pProc->conWinId == WINDOW_INVALIDID || pProc->conWinId == 0) Win32_ConsoleWrite(pProc, &prompt, 1);
+            while (!done)
+            {
+                if (pProc->bExited || !ReceiveEventFromWindowQueue(pProc->conWinId, &stEvent)) { Sleep(10); continue; }
+                if (stEvent.qwType == EVENT_WINDOW_CLOSE)
+                {
+                    pProc->bExited = TRUE;
+                    pProc->dwExitCode = 0;
+                    Win32_CleanupProcess(pProc);
+                    ExitTask();
+                    while (1) Sleep(100);
+                }
+                if (stEvent.qwType != EVENT_KEY_DOWN) continue;
+                BYTE ch = stEvent.stKeyEvent.bASCIICode;
+                if (ch == KEY_ENTER || ch == '\r')
+                {
+                    pProc->conIn[len++] = '\n';
+                    Win32_ConsoleWrite(pProc, "\n", 1);
+                    done = TRUE;
+                }
+                else if (ch == KEY_BACKSPACE)
+                {
+                    if (len > 0) { len--; Win32_ConsoleWrite(pProc, "\b", 1); }
+                }
+                else if (ch >= 0x20 && ch < 0x7F && len < (int)sizeof(pProc->conIn) - 2)
+                {
+                    pProc->conIn[len++] = (char)ch;
+                    Win32_ConsoleWrite(pProc, (const char*)&ch, 1);
+                }
+            }
+            pProc->conInPos = 0;
+            pProc->conInLen = len;
+        }
+        while (count < nMax && pProc->conInPos < pProc->conInLen) dst[count++] = pProc->conIn[pProc->conInPos++];
+        if (lpRead) *lpRead = count;
+        return 1;
+    }
+    while (count < (nMax > 1 ? nMax - 1 : 1))
     {
         BYTE ch = GetCh();
         dst[count++] = (char)ch;
@@ -723,7 +772,8 @@ static W32_BOOL WIN32_ABI w32_CloseHandle(W32_HANDLE hObj)
     int tidx = thread_to_idx(hObj);
     if (tidx >= 0 && pProc->threads[tidx].used)
     {
-        if (pProc->threads[tidx].exited)
+        pProc->threads[tidx].closed = TRUE;
+        if (pProc->threads[tidx].exited && !pProc->threads[tidx].tebBlock)
             pProc->threads[tidx].used = FALSE;
         return 1;
     }
@@ -1094,6 +1144,63 @@ static void w32_zero_mem_qword(void* dst, QWORD bytes)
     }
 }
 
+// jgrt.dll을 쓰는 프로그램은 VirtualAlloc 블록을 기록해 두고, 끝날 때 남은 것을 돌려준다
+static MUTEX gs_vmemLock;
+static BOOL  gs_vmemLockInit = FALSE;
+static void w32_vmem_lock(void)
+{
+    if (!gs_vmemLockInit) { InitializeMutex(&gs_vmemLock); gs_vmemLockInit = TRUE; }
+    Lock(&gs_vmemLock);
+}
+static void w32_vmem_note(void* p, BOOL add)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int i;
+    if (!pProc || !pProc->useJgrt || !p) return;
+    w32_vmem_lock();
+    if (add)
+    {
+        if (pProc->vmemCount == pProc->vmemCap)
+        {
+            int cap = pProc->vmemCap ? pProc->vmemCap * 2 : 1024;
+            void** v = (void**)AllocateMemory((QWORD)cap * sizeof(void*));
+            if (v)
+            {
+                if (pProc->vmem)
+                {
+                    MemCpy(v, pProc->vmem, pProc->vmemCount * (int)sizeof(void*));
+                    FreeMemory(pProc->vmem);
+                }
+                pProc->vmem = v;
+                pProc->vmemCap = cap;
+            }
+        }
+        if (pProc->vmemCount < pProc->vmemCap) pProc->vmem[pProc->vmemCount++] = p;
+    }
+    else
+    {
+        for (i = pProc->vmemCount - 1; i >= 0; i--)
+            if (pProc->vmem[i] == p) { pProc->vmem[i] = pProc->vmem[--pProc->vmemCount]; break; }
+    }
+    Unlock(&gs_vmemLock);
+}
+
+void Win32_LockShared(BOOL lock)
+{
+    if (lock)
+    {
+        w32_lock_file_io();
+        w32_vmem_lock();
+        net_proto_tcp_lock(TRUE);
+    }
+    else
+    {
+        net_proto_tcp_lock(FALSE);
+        Unlock(&gs_vmemLock);
+        Unlock(&gs_fileIoLock);
+    }
+}
+
 static void* WIN32_ABI w32_VirtualAlloc(void* a, QWORD n, DWORD t, DWORD pr)
 {
     (void)pr;
@@ -1101,13 +1208,13 @@ static void* WIN32_ABI w32_VirtualAlloc(void* a, QWORD n, DWORD t, DWORD pr)
     if (a != NULL && (t & 0x3000U) == 0x1000U)
         return a;
     void* p = AllocateMemory(n);
-    if (p) w32_zero_mem_qword(p, n);
+    if (p) { w32_zero_mem_qword(p, n); w32_vmem_note(p, TRUE); }
     return p;
 }
 static W32_BOOL WIN32_ABI w32_VirtualFree(void* a, QWORD n, DWORD t)
 {
     (void)n;
-    if (a && (t == 0 || (t & 0x8000U))) FreeMemory(a);
+    if (a && (t == 0 || (t & 0x8000U))) { w32_vmem_note(a, FALSE); FreeMemory(a); }
     return 1;
 }
 static void* WIN32_ABI w32_GlobalAlloc(W32_UINT f, QWORD n)
@@ -1441,7 +1548,10 @@ static W32_HMODULE WIN32_ABI w32_GetModuleHandleA(const char* lpName)
         if (pProc->dlls[i].used && pProc->dlls[i].imageBase &&
             k_stricmp(pProc->dlls[i].name, moduleName) == 0)
             return (W32_HMODULE)pProc->dlls[i].imageBase;
-    return w32_get_builtin_module(moduleName);
+    W32_HMODULE builtin = w32_get_builtin_module(moduleName);
+    if (!builtin && pProc->jgrtIndex && Win32_IsJgrtName(moduleName))
+        builtin = (W32_HMODULE)pProc->dlls[pProc->jgrtIndex - 1].imageBase;
+    return builtin;
 }
 static W32_HMODULE WIN32_ABI w32_GetModuleHandleW(const W32_WCHAR* lpName)
 {
@@ -1464,6 +1574,8 @@ static W32_HMODULE WIN32_ABI w32_LoadLibraryA(const char* lpLib)
     if (w32_normalize_module_name(lpLib, moduleName, sizeof(moduleName)))
         builtin = w32_get_builtin_module(moduleName);
     if (builtin) return builtin;
+    if (pProc->jgrtIndex && Win32_IsJgrtName(moduleName))
+        return (W32_HMODULE)pProc->dlls[pProc->jgrtIndex - 1].imageBase;
     W32_HMODULE ext = Win32_LoadExternalDLL(pProc, lpLib);
     if (ext) return ext;
     pProc->dwLastError = 126; // ERROR_MOD_NOT_FOUND
@@ -1486,7 +1598,9 @@ static void* WIN32_ABI w32_GetProcAddress(W32_HMODULE hMod, const char* lpProcNa
     if (builtinName)
     {
         if ((QWORD)lpProcName <= 0xFFFFULL) return NULL;
-        void* fn = Win32_ResolveImport(builtinName, lpProcName);
+        void* fn = Win32_LookupJgrt(pProc, builtinName, lpProcName, 0);
+        if (fn) return fn;
+        fn = Win32_ResolveImport(builtinName, lpProcName);
         if (!Win32_IsMissingImport(fn)) return fn;
         pProc->dwLastError = 127; // ERROR_PROC_NOT_FOUND
         return NULL;
@@ -1850,11 +1964,25 @@ static W32_HINSTANCE WIN32_ABI w32_ShellExecuteA(W32_HWND hwnd, const char* op, 
 // ============================================================================
 static int WIN32_ABI w32_WSAStartup(WORD ver, void* lpData) { (void)ver; if (lpData) MemSet(lpData, 0, 16); return 0; }
 static int WIN32_ABI w32_WSACleanup(void) { return 0; }
-static int WIN32_ABI w32_socket(int af, int type, int proto) { return socket(af, type, proto); }
+// 프로그램이 소켓을 닫지 않고 끝나도 포트가 풀리도록 누가 열었는지 기록한다
+static int w32_sock_note(int fd, BOOL add)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (pProc && fd > 0)
+        for (int i = 0; i < WIN32_MAX_SOCKETS; i++)
+            if (__sync_bool_compare_and_swap(&pProc->socks[i], add ? 0 : fd, add ? fd : 0)) break;
+    return fd;
+}
+void Win32_CloseSockets(WIN32_PROCESS* pProc)
+{
+    for (int i = 0; i < WIN32_MAX_SOCKETS; i++)
+        if (pProc->socks[i] > 0) { sclose(pProc->socks[i]); pProc->socks[i] = 0; }
+}
+static int WIN32_ABI w32_socket(int af, int type, int proto) { return w32_sock_note(socket(af, type, proto), TRUE); }
 static int WIN32_ABI w32_connect(int s, void* name, int namelen) { return connect(s, (sockaddr*)name, (socklen_t)namelen); }
 static int WIN32_ABI w32_send(int s, const char* buf, int len, int flags) { return send(s, (char*)buf, (size_t)len, flags); }
 static int WIN32_ABI w32_recv(int s, char* buf, int len, int flags) { return recv(s, buf, (size_t)len, flags); }
-static int WIN32_ABI w32_closesocket(int s) { return sclose(s); }
+static int WIN32_ABI w32_closesocket(int s) { w32_sock_note(s, FALSE); return sclose(s); }
 static WORD  WIN32_ABI w32_htons(WORD v) { return htons(v); }
 static DWORD WIN32_ABI w32_htonl(DWORD v) { return htonl(v); }
 static DWORD WIN32_ABI w32_inet_addr(const char* cp)
@@ -1866,13 +1994,13 @@ static DWORD WIN32_ABI w32_inet_addr(const char* cp)
 static int WIN32_ABI w32_bind(int s, void* name, int namelen) { return bind(s, (sockaddr*)name, (socklen_t)namelen); }
 static int WIN32_ABI w32_sendto(int s, const char* buf, int len, int flags, void* to, int tolen)
 {
-    (void)to; (void)tolen;
-    return send(s, (char*)buf, (size_t)len, flags);
+    if (!to) return send(s, (char*)buf, (size_t)len, flags);
+    return sendto(s, (char*)buf, (size_t)len, flags, (sockaddr*)to, (socklen_t)tolen);
 }
 static int WIN32_ABI w32_recvfrom(int s, char* buf, int len, int flags, void* from, int* fromlen)
 {
-    (void)from; (void)fromlen;
-    return recv(s, buf, (size_t)len, flags);
+    if (!from) return recv(s, buf, (size_t)len, flags);
+    return recvfrom(s, buf, (size_t)len, flags, (sockaddr*)from, fromlen ? (socklen_t)*fromlen : 16);
 }
 static int WIN32_ABI w32_setsockopt(int s, int level, int optname, const char* optval, int optlen)
 {
@@ -1908,12 +2036,12 @@ static int WIN32_ABI w32_accept(int s, void* addr, int* addrlen)
     socklen_t sl = addrlen ? (socklen_t)(*addrlen) : 0;
     int r = accept(s, (struct sockaddr*)addr, addrlen ? &sl : NULL);
     if (addrlen) *addrlen = (int)sl;
-    return r;
+    return w32_sock_note(r, TRUE);
 }
 static int WIN32_ABI w32_WSASocketA(int af, int type, int proto, void* lpProtocolInfo, DWORD g, DWORD flags)
 {
     (void)lpProtocolInfo; (void)g; (void)flags;
-    return socket(af, type, proto);
+    return w32_socket(af, type, proto);
 }
 
 typedef struct W32_SOCKADDR_IN {
@@ -2018,8 +2146,31 @@ static void WIN32_ABI w32_freeaddrinfo(W32_ADDRINFOA* ai)
 static WORD  WIN32_ABI w32_ntohs(WORD v) { return ntohs(v); }
 static DWORD WIN32_ABI w32_ntohl(DWORD v) { return ntohl(v); }
 static int WIN32_ABI w32_shutdown(int s, int how) { (void)s; (void)how; return 0; }
-static int WIN32_ABI w32_getpeername(int s, void* name, int* namelen) { (void)s; (void)name; if (namelen) *namelen = 0; return -1; }
-static int WIN32_ABI w32_getsockname(int s, void* name, int* namelen) { (void)s; (void)name; if (namelen) *namelen = 0; return -1; }
+// what: 0 내 주소, 1 상대 주소, 2 연결 상태 (1 연결됨, 0 아직, -1 실패)
+static int WIN32_ABI w32_JgSockName(int s, int what, void* name)
+{
+    int r = net_proto_tcp_info(s, what, (sockaddr_in*)name);
+    return r != -2 ? r : net_proto_udp_info(s, what, (sockaddr_in*)name);
+}
+static int WIN32_ABI w32_JgSockReady(int s, int write) { return write ? sselect(0, s, 0) : sselect(s, 0, 0); }
+// 기다리지 않는 send. 받아들인 바이트 수를 돌려준다 (자리가 없으면 0)
+static int WIN32_ABI w32_JgSockSend(int s, const char* buf, int len)
+{
+    if (net_proto_tcp_info(s, 2, NULL) == -2) return send(s, (char*)buf, (size_t)len, 0);
+    return net_proto_tcp_send_some(s, (char*)buf, (unsigned)len);
+}
+static int WIN32_ABI w32_getpeername(int s, void* name, int* namelen)
+{
+    if (!name || !namelen || *namelen < 16) return -1;
+    *namelen = 16;
+    return w32_JgSockName(s, 1, name);
+}
+static int WIN32_ABI w32_getsockname(int s, void* name, int* namelen)
+{
+    if (!name || !namelen || *namelen < 16) return -1;
+    *namelen = 16;
+    return w32_JgSockName(s, 0, name);
+}
 static char* WIN32_ABI w32_inet_ntoa(DWORD addr)
 {
     static char ipBuf[20];
@@ -2055,6 +2206,15 @@ static char* gs_w32HostAliases[1] = { NULL };
 static void* WIN32_ABI w32_gethostbyname(const char* name)
 {
     if (!name || !name[0]) return NULL;
+    if (strcmp(name, "jg-os-pc") == 0)          // 이 컴퓨터 (gethostname이 주는 이름)
+    {
+        static char own[16];
+        netif_t* nif = netif_get_default();
+        const BYTE* b = nif ? (const BYTE*)&nif->ip : NULL;
+        if (b && nif->ip) SPrintf(own, "%d.%d.%d.%d", b[0], b[1], b[2], b[3]);
+        else MemCpy(own, "127.0.0.1", 10);
+        name = own;
+    }
     hostent* he = gethostbyname((char*)name);
     if (!he || !he->h_addr || he->h_length < 4) return NULL;
     k_strncpy(gs_w32HostName, name, sizeof(gs_w32HostName));
@@ -2196,30 +2356,47 @@ static W32_HANDLE WIN32_ABI w32_CreateThread(void* lpSec, QWORD dwStackSize,
     (void)lpSec; (void)dwStackSize; (void)dwFlags;
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     if (!pProc || !lpStart) return NULL;
-    int slot = -1, i;
-    for (i = 0; i < WIN32_MAX_THREADS; i++)
+    int slot = -1, i, pass;
+    while (__atomic_exchange_n(&gs_bWin32ThreadLaunchLock, 1, __ATOMIC_ACQUIRE) != 0)
+        Sleep(1);
+    // 끝난 스레드의 자리는 핸들까지 닫힌 것부터 다시 쓴다. 아직 핸들을 가진 쪽이 기다릴(join) 수 있다.
+    for (pass = 0; pass < 2 && slot < 0; pass++)
     {
-        if (!pProc->threads[i].used || pProc->threads[i].exited)
+        for (i = 0; i < WIN32_MAX_THREADS; i++)
         {
-            slot = i;
-            break;
+            WIN32_THREAD_ENTRY* e = &pProc->threads[i];
+            if (!e->used || (e->exited && (pass == 1 || e->closed)))
+            {
+                slot = i;
+                break;
+            }
         }
     }
-    if (slot < 0) return NULL;
+    if (slot < 0)
+    {
+        __atomic_store_n(&gs_bWin32ThreadLaunchLock, 0, __ATOMIC_RELEASE);
+        return NULL;
+    }
 
     WIN32_THREAD_ENTRY* t = &pProc->threads[slot];
+    if (t->used && t->tebBlock)
+    {
+        QWORD* tlsArr = (QWORD*)((BYTE*)t->tebBlock + 0x400);       // ExitThread나 TerminateThread로 끝난 스레드
+        WaitForTaskOffCPU(t->qwTaskID);
+        if (tlsArr[0]) FreeMemory((void*)tlsArr[0]);
+        FreeMemory(t->tebBlock);
+    }
     MemSet(t, 0, sizeof(WIN32_THREAD_ENTRY));
-    t->used = TRUE;
     t->exited = FALSE;
     t->entry = lpStart;
     t->param = lpParam;
     t->ownerProc = pProc;
+    t->used = TRUE;
 
-    while (__atomic_exchange_n(&gs_bWin32ThreadLaunchLock, 1, __ATOMIC_ACQUIRE) != 0)
-        Sleep(1);
     __atomic_store_n(&gs_pPendingWin32Thread, t, __ATOMIC_RELEASE);
-    TCB* pTask = CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
-                            (QWORD)Win32_ChildThreadTrampoline, TASK_LOADBALANCINGID);
+    TCB* pTask = CreateTaskWithStack(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
+                            (QWORD)Win32_ChildThreadTrampoline, TASK_LOADBALANCINGID,
+                            pProc->useJgrt ? WIN32_JGRT_STACKSIZE : TASK_STACKSIZE);
     if (!pTask)
     {
         __atomic_store_n(&gs_pPendingWin32Thread, NULL, __ATOMIC_RELEASE);
@@ -2581,7 +2758,22 @@ static void* WIN32_ABI w32_MapViewOfFile(W32_HANDLE hMap, DWORD dwAccess, DWORD 
 
 static W32_BOOL WIN32_ABI w32_UnmapViewOfFile(const void* lpBase) { (void)lpBase; return 1; }
 static W32_BOOL WIN32_ABI w32_FlushViewOfFile(const void* lpBase, QWORD dwBytes) { (void)lpBase; (void)dwBytes; return 1; }
-static W32_BOOL WIN32_ABI w32_FlushFileBuffers(W32_HANDLE hFile) { (void)hFile; return 1; }
+static W32_BOOL WIN32_ABI w32_FlushFileBuffers(W32_HANDLE hFile)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int idx = file_to_idx(hFile);
+    if (!pProc || idx < 0 || !pProc->files[idx].used) return 1;
+    WIN32_FILE* f = &pProc->files[idx];
+    W32_BOOL ok = 1;
+    w32_lock_file_io();
+    if (f->dirty && f->writable && f->data)
+    {
+        ok = VFS_WriteFile(f->path, f->data, f->size) ? 1 : 0;
+        if (ok) f->dirty = FALSE;
+    }
+    Unlock(&gs_fileIoLock);
+    return ok;
+}
 static W32_BOOL WIN32_ABI w32_SetEndOfFile(W32_HANDLE hFile)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -4508,6 +4700,9 @@ static W32_HINSTANCE WIN32_ABI w32_ShellExecuteW(W32_HWND hw, const W32_WCHAR* o
 // ============================================================================
 typedef struct { const char* name; void* func; } WIN32_EXPORT_ENTRY;
 
+static W32_BOOL WIN32_ABI w32_JgModule(DWORD index, void** base, DWORD* size, char* name, DWORD cap);
+static void* WIN32_ABI w32_JgProc(const char* name);
+
 static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     // kernel32.dll
     { "GetStdHandle",              (void*)w32_GetStdHandle },
@@ -4925,8 +5120,44 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "CoTaskMemFree",             (void*)w32_CoTaskMemFree },
     { "SHGetKnownFolderItem",      (void*)w32_SHGetKnownFolderItem },
     { "ShellExecuteW",             (void*)w32_ShellExecuteW },
+    { "JgModule",                  (void*)w32_JgModule },
+    { "JgProc",                    (void*)w32_JgProc },
+    { "JgSockReady",               (void*)w32_JgSockReady },
+    { "JgSockName",                (void*)w32_JgSockName },
+    { "JgSockSend",                (void*)w32_JgSockSend },
     { NULL, NULL }
 };
+
+// jgrt.dll이 쓰는 함수: 올라와 있는 모듈(0번이 프로그램)과 커널 표의 함수 주소
+static W32_BOOL WIN32_ABI w32_JgModule(DWORD index, void** base, DWORD* size, char* name, DWORD cap)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (!pProc) return 0;
+    if (index == 0)
+    {
+        const char* n = pProc->exePath;
+        for (const char* p = n; *p; p++) if (*p == '/' || *p == '\\') n = p + 1;
+        if (base) *base = pProc->imageBase;
+        if (size) *size = (DWORD)pProc->imageSize;
+        if (name) k_strncpy(name, n, (int)cap);
+        return 1;
+    }
+    for (int i = 0; i < WIN32_MAX_DLLS; i++)
+    {
+        WIN32_DLL_ENTRY* d = &pProc->dlls[i];
+        if (!d->used || !d->imageBase || --index) continue;
+        if (base) *base = d->imageBase;
+        if (size) *size = d->imageSize;
+        if (name) k_strncpy(name, d->name, (int)cap);
+        return 1;
+    }
+    return 0;
+}
+static void* WIN32_ABI w32_JgProc(const char* name)
+{
+    void* fn = Win32_ResolveImport("jgkernel.dll", name);
+    return Win32_IsMissingImport(fn) ? NULL : fn;
+}
 
 BOOL Win32_IsMissingImport(const void* fn)
 {

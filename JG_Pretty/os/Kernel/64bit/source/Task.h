@@ -230,6 +230,8 @@ typedef struct kSchedulerStruct
 static void InitializeTCBPool( void );
 static TCB* AllocateTCB( void );
 static void FreeTCB( QWORD qwID );
+TCB* CreateTaskWithStack( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize,
+                  QWORD qwEntryPointAddress, WORD bAffinity, QWORD qwStackSize );
 TCB* CreateTask( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize, 
                   QWORD qwEntryPointAddress, WORD bAffinity );
 static void SetUpTask( TCB* pstTCB, QWORD qwFlags, QWORD qwEntryPointAddress,

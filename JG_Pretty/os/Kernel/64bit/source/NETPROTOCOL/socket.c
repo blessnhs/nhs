@@ -10,17 +10,33 @@
 #include "../errno.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
+#include "../Synchronization.h"
 
 socket_t socket_list;
+static MUTEX mutex_socket;	/* Protects the list; a socket itself belongs to the program that opened it */
+
+static void socket_link (socket_t *sock)
+{
+	Lock (&mutex_socket);
+	sock->next = &socket_list;
+	sock->prev = socket_list.prev;
+	sock->prev->next = sock;
+	sock->next->prev = sock;
+	Unlock (&mutex_socket);
+}
 
 socket_t *socket_getbyfd (int fd)
 {
-	socket_t *sock;
+	socket_t *sock, *found = 0;
+	Lock (&mutex_socket);
 	for (sock = socket_list.next; sock != &socket_list; sock = sock->next) {
-		if (sock->fd == fd)
-			return sock;
+		if (sock->fd == fd) {
+			found = sock;
+			break;
+		}
 	}
-	return 0;
+	Unlock (&mutex_socket);
+	return found;
 }
 
 /* Convert AF_INET6 socket seamlessly into IPv4-mapped dual-stack mode */
@@ -169,10 +185,7 @@ int socket (int family, int type, int protocol)
 		return -1;
 	}
 
-	sock->next = &socket_list;
-	sock->prev = socket_list.prev;
-	sock->prev->next = sock;
-	sock->next->prev = sock;
+	socket_link (sock);
 
 	return sock->fd;
 }
@@ -181,6 +194,9 @@ hostent *gethostbyname (char *hostname)
 {
 	if (!hostname || hostname[0] == '\0')
 		return 0;
+
+	if (strcmp (hostname, "localhost") == 0)
+		hostname = "127.0.0.1";
 
 	int has_colon = 0;
 	for (unsigned i = 0; hostname[i] != '\0'; i++) {
@@ -543,10 +559,7 @@ int accept (int fd, sockaddr *addr, socklen_t *addrlen)
 	sock->protocol = servsock->protocol;
 	sock->v4mapped = servsock->v4mapped;
 
-	sock->next = &socket_list;
-	sock->prev = socket_list.prev;
-	sock->prev->next = sock;
-	sock->next->prev = sock;
+	socket_link (sock);
 
 	return client;
 }
@@ -561,8 +574,10 @@ int sclose (int fd)
 	int protocol = sock->protocol;
 
 	/* Unlink and free socket_t */
+	Lock (&mutex_socket);
 	sock->next->prev = sock->prev;
 	sock->prev->next = sock->next;
+	Unlock (&mutex_socket);
 	DEL (sock);
 
 	int ret = -1;
@@ -672,5 +687,6 @@ unsigned int init_socket ()
 {
 	socket_list.next = &socket_list;
 	socket_list.prev = &socket_list;
+	InitializeMutex (&mutex_socket);
 	return 1;
 }

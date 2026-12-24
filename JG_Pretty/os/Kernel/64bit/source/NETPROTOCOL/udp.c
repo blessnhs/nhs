@@ -398,10 +398,13 @@ int net_proto_udp_conn_add (fd_t *fd)
 	memset (conn, 0, sizeof (proto_udp_conn_t));
 	conn->fd = (unsigned short) fd->id;
 
+	udp_ensure_lock ();
+	Lock (&mutex_udp);
 	conn->next = &proto_udp_conn_list;
 	conn->prev = proto_udp_conn_list.prev;
 	conn->prev->next = conn;
 	conn->next->prev = conn;
+	Unlock (&mutex_udp);
 
 	return 0;
 }
@@ -500,6 +503,23 @@ proto_udp_conn_t *net_proto_udp_conn_find (int fd)
 			return conn;
 	}
 	return 0;
+}
+
+/* As net_proto_tcp_info */
+int net_proto_udp_info (int fd, int what, sockaddr_in *addr)
+{
+	proto_udp_conn_t *conn = net_proto_udp_conn_find (fd);
+	if (!conn)
+		return -1;
+	if (what == 2)
+		return 1;
+	if (!addr)
+		return -1;
+	memset (addr, 0, sizeof (sockaddr_in));
+	addr->sin_family = AF_INET;
+	addr->sin_addr = what ? conn->ip_dest : conn->ip_source;
+	addr->sin_port = what ? conn->port_dest : conn->port_source;
+	return what && !conn->port_dest ? -1 : 0;
 }
 
 unsigned init_net_proto_udp ()

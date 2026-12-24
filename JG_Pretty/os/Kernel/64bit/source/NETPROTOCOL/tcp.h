@@ -197,6 +197,18 @@ void HandleIPPacket (net_ipv4 sourceIP, net_ipv4 destinationIP, const void* data
 void net_proto_tcp_flush_acks (void);
 void net_proto_tcp_timer (void);
 
+/* Segments a program sends to this computer itself (127.x.x.x or its own address). Returns how many were delivered. */
+int net_proto_tcp_loopback (void);
+
+/* Keeps everybody else out while a program is being ended */
+void net_proto_tcp_lock (int lock);
+
+/* Like send, but never waits: returns how many bytes were taken, maybe 0 */
+int net_proto_tcp_send_some (int fd, char *msg, unsigned size);
+
+/* what: 0 = own address, 1 = the peer's, 2 = state (1 connected, 0 not yet, -1 failed or closed). -2 = no TCP socket */
+int net_proto_tcp_info (int fd, int what, sockaddr_in *addr);
+
 unsigned init_net_proto_tcp ();
 unsigned init_net_proto_tcp6 ();
 

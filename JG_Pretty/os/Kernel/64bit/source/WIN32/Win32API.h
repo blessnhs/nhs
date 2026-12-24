@@ -23,5 +23,7 @@ void Win32_NormalizePath(const char* inPath, char* outPath, int maxLen);
 BOOL Win32_ResolveAppExePath(char driveLetter, const char* exeName, char* outPath, int maxLen);
 void Win32_SetupThreadTEB(WIN32_PROCESS* pProc, TCB* task, QWORD pid, QWORD tid, void** outTebBlock);
 void Win32_FreeThreadTEB(TCB* task, void** ioTebBlock);
+void Win32_LockShared(BOOL lock);               // 파일, 네트워크, 메모리 목록의 뮤텍스를 한꺼번에
+void Win32_CloseSockets(WIN32_PROCESS* pProc);
 
 #endif /* __WIN32_API_H__ */

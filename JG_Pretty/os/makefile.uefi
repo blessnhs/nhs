@@ -49,6 +49,8 @@ image: BootUEFI Kernel64 WinApps
 				mcopy -i /tmp/jgos_esp.img "WinApps/$$name/$$name.exe" "::/WinApps/$$name/$$name.exe"; \
 			fi; \
 		done; \
+		if [ -f WinApps/jgrt.dll ]; then mcopy -i /tmp/jgos_esp.img WinApps/jgrt.dll ::/WinApps/jgrt.dll; fi; \
+		if sh JGRT/install.sh /tmp/jgos_hub/HUB; then mcopy -s -i /tmp/jgos_esp.img /tmp/jgos_hub/HUB ::/WinApps/; fi; rm -rf /tmp/jgos_hub; \
 		if [ -d WinApps/ppsspp/assets/flash0/font ]; then \
 			mmd -i /tmp/jgos_esp.img ::/WinApps/ppsspp/assets ::/WinApps/ppsspp/assets/flash0 ::/WinApps/ppsspp/assets/flash0/font; \
 			for fnt in WinApps/ppsspp/assets/flash0/font/*.pgf; do if [ -f "$$fnt" ]; then mcopy -i /tmp/jgos_esp.img "$$fnt" ::/WinApps/ppsspp/assets/flash0/font/; fi; done; \
@@ -78,6 +80,8 @@ image: BootUEFI Kernel64 WinApps
 				mcopy -i $(ESP_IMG) "WinApps/$$name/$$name.exe" "::/WinApps/$$name/$$name.exe"; \
 			fi; \
 		done; \
+		if [ -f WinApps/jgrt.dll ]; then mcopy -i $(ESP_IMG) WinApps/jgrt.dll ::/WinApps/jgrt.dll; fi; \
+		if sh JGRT/install.sh /tmp/jgos_hub/HUB; then mcopy -s -i $(ESP_IMG) /tmp/jgos_hub/HUB ::/WinApps/; fi; rm -rf /tmp/jgos_hub; \
 		mcopy -i $(ESP_IMG) Kernel/64bit/Kernel64.bin ::/EFI/JGOS/Kernel64.bin; \
 	fi
 	@echo "============== UEFI Image Complete: $(ESP_IMG) =================="

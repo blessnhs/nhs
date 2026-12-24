@@ -17,9 +17,11 @@
 #define WIN32_MAX_FINDS        16
 #define WIN32_MAX_TIMERS       16
 #define WIN32_MAX_TLS          128
-#define WIN32_MAX_DLLS         16
-#define WIN32_MAX_THREADS      64
-#define WIN32_MAX_SYNCOBJS     128
+#define WIN32_MAX_DLLS         48
+#define WIN32_MAX_THREADS      192
+#define WIN32_MAX_SYNCOBJS     512
+#define WIN32_MAX_SOCKETS      2048
+#define WIN32_JGRT_STACKSIZE   ( 512 * 1024 )     // jgrt.dll을 쓰는 프로그램의 스레드 스택
 #define WIN32_MAX_MAPPINGS     16
 #define WIN32_MAX_LB_ITEMS     32
 #define WIN32_EDIT_MAX_BYTES   8192
@@ -139,11 +141,14 @@ typedef struct {
     BYTE*       imageBase;
     void*       rawAlloc;
     DWORD       imageSize;
+    DWORD       entryRva;    // DllMain (0이면 없음)
+    int         initOrder;   // 0: DllMain을 부를 필요 없음, 1부터: 부를 순서 (의존하는 DLL이 먼저)
 } WIN32_DLL_ENTRY;
 
 typedef struct {
     BOOL           used;
     volatile BOOL  exited;
+    volatile BOOL  closed;    // 핸들을 닫았다. 끝난 뒤에 자리를 다시 써도 된다
     QWORD          qwTaskID;
     W32_THREADPROC entry;
     void*          param;
@@ -223,6 +228,16 @@ typedef struct {
     QWORD       peTlsCallbacksRva;
     void*       mainTebBlock;
 
+    // jgrt.dll: 커널에 없는 C/C++ 런타임과 서버용 Win32 함수 (JG_Pretty/os/JGRT)
+    BOOL        useJgrt;
+    int         jgrtIndex;                     // dlls[] 번호 + 1
+    int         dllInitCount;
+    int         socks[WIN32_MAX_SOCKETS];      // 열어 둔 소켓. 끝날 때 남은 것을 닫는다
+    void**      vmem;                          // VirtualAlloc 블록 (useJgrt일 때만 기록)
+    int         vmemCount, vmemCap;
+    char        conIn[256];                    // 콘솔 창에서 입력한 한 줄
+    int         conInLen, conInPos;
+
     // Posted message queue
     W32_MSG     msgQueue[WIN32_MSG_QUEUE_SIZE];
     int         msgHead;
@@ -253,6 +268,9 @@ BOOL Win32_IsExeFileName(const char* szName);
 
 // External PE64 DLL loader & export lookup
 W32_HMODULE Win32_LoadExternalDLL(WIN32_PROCESS* pProc, const char* szDllName);
+void        Win32_RunDllInits(WIN32_PROCESS* pProc);
+BOOL        Win32_IsJgrtName(const char* dll);
+void*       Win32_LookupJgrt(WIN32_PROCESS* pProc, const char* dll, const char* symbol, DWORD ordinal);
 void*       Win32_LookupPEExport(BYTE* imageBase, DWORD imageSize, const char* szFuncName);
 
 // Internal helpers

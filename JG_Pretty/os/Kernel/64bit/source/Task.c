@@ -122,6 +122,16 @@ static void FreeMemoryTCB( QWORD qwID )
 TCB* CreateTask( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize, 
                   QWORD qwEntryPointAddress, WORD bAffinity )
 {
+    return CreateTaskWithStack( qwFlags, pvMemoryAddress, qwMemorySize,
+            qwEntryPointAddress, bAffinity, TASK_STACKSIZE );
+}
+
+/**
+ *  스택 크기를 정해서 태스크를 생성 (큰 Win32 서버 프로그램용)
+ */
+TCB* CreateTaskWithStack( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize,
+                  QWORD qwEntryPointAddress, WORD bAffinity, QWORD qwStackSize )
+{
     TCB* pstTask, * pstProcess;
     void* pvStackAddress;
     WORD bCurrentAPICID;
@@ -137,7 +147,7 @@ TCB* CreateTask( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize,
     }
     
     // 동적 메모리 영역에서 스택 할당
-    pvStackAddress = AllocateMemory( TASK_STACKSIZE );
+    pvStackAddress = AllocateMemory( qwStackSize );
     if( pvStackAddress == NULL )
     {
         FreeMemoryTCB( pstTask->stLink.qwID );
@@ -190,7 +200,7 @@ TCB* CreateTask( QWORD qwFlags, void* pvMemoryAddress, QWORD qwMemorySize,
     
     // TCB를 설정한 후 준비 리스트에 삽입하여 스케줄링될 수 있도록 함
     SetUpTask( pstTask, qwFlags, qwEntryPointAddress, pvStackAddress, 
-            TASK_STACKSIZE );
+            qwStackSize );
 
     // 자식 스레드 리스트를 초기화
     InitializeList( &( pstTask->stChildThreadList ) );

@@ -1,0 +1,3 @@
+#pragma once
+enum { __ISA_AVAILABLE_X86, __ISA_AVAILABLE_SSE2, __ISA_AVAILABLE_SSE42, __ISA_AVAILABLE_AVX, __ISA_AVAILABLE_ENFSTRG, __ISA_AVAILABLE_AVX2 };
+extern "C" int __isa_available;

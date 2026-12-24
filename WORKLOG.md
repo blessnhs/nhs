@@ -1,6 +1,12 @@
 # 작업 내역
 
 ## 2026-12-24
+- **JG OS에서 HUB.exe, Front.exe 실행** (`Doc/JGOS_Hub_Front_실행.md`)
+  - 커널에 없는 Visual C++ 런타임, IOCP, 비동기 소켓 등을 모은 `jgrt.dll` 새로 작성 (`JG_Pretty/os/JGRT`, C++ 표준 라이브러리는 공개 소스 microsoft/STL 사용)
+  - 로더: 함수가 없는 프로그램은 jgrt.dll과 다시 연결, 큰 DLL 지원, DllMain 호출 순서와 위치 수정
+  - 커널: 자기 자신에게 TCP 접속(127.0.0.1), 콘솔 창 입력, 스레드 자리 재사용 오류, 소켓 목록 잠금, 종료할 때 소켓과 메모리 정리
+  - 이미지에 `WinApps/HUB` 자동 포함, 복사용 `JGRT/install.sh` 추가
+  - 커널의 Win32, 네트워크 코드를 리눅스에서 돌려 HUB와 Front 연결, 종료, 재시작 확인. 실기와 QEMU 미확인, MongoDB가 필요한 기능은 동작하지 않음
 - JG OS USB 인터럽트 전송 반복문에 NULL 검사 추가. 잘못된 항목은 `return`이 아니라 `continue`로 건너뛰어 잠금이 풀리지 않는 일을 막음. 알 수 없는 포트 로그는 1초에 한 번만 출력. 커널 빌드 확인, 실기 미확인
 - **브라우저 화면 기능 3차** (`Doc/JGOS_브라우저_화면기능_3차.md`)
   - CSS: transform, animation/transition, filter, clip-path, 합성, 원형/원뿔 그라데이션, 그림자, 다단, line-clamp, `:has()` 등 추가
