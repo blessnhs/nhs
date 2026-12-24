@@ -58,7 +58,11 @@ struct JS_ENGINE {
     QJS_TIME_LABEL timeLabels[8];
     unsigned int   startTickMs;
     unsigned int   evalDeadlineMs;
+    unsigned int   busyTickMs;          /* start of the run, then the last call of on_busy */
+    unsigned int   runStartMs;
+    int            runWork;             /* left, see JS_RUN_WORK */
     int            hasDeadline;
+    int            runaway;             /* a script of this page was stopped */
     unsigned int   rngState;
     int            dirtyRepaint;
     int            domMode;             /* js_dom.h is in use */
@@ -66,13 +70,38 @@ struct JS_ENGINE {
 
 static JSClassID g_ctx2dClassId = 0;
 
+/* How long one script, event or timer may run: it is stopped when it used up both the time and the work (calls of
+ * the interrupt handler). Pages calculate: signing in to Naver takes work 5000, which is 2 seconds on a fast PC and
+ * over a minute in an emulator. A page that was stopped once gets little from then on, or it could hold up the
+ * browser again and again. */
+#define JS_RUN_MS       20000U
+#define JS_RUN_WORK     20000
+#define JS_RUN_AGAIN_MS 2000U
+#define JS_BUSY_MS      700U            /* from here on the user is told, once in this time */
+
+static void qjs_run_begin(JS_ENGINE* js)
+{
+    js->hasDeadline = (js->host.get_tick != 0);
+    if (!js->hasDeadline) return;
+    js->runStartMs = js->busyTickMs = js->host.get_tick(js->host.userCtx);
+    js->evalDeadlineMs = js->runStartMs + (js->runaway ? JS_RUN_AGAIN_MS : JS_RUN_MS);
+    js->runWork = js->runaway ? 0 : JS_RUN_WORK;
+}
+
 static int qjs_interrupt_handler(JSRuntime* rt, void* opaque)
 {
     (void)rt;
     JS_ENGINE* js = (JS_ENGINE*)opaque;
     if (!js || !js->hasDeadline || !js->host.get_tick) return 0;
     unsigned int now = js->host.get_tick(js->host.userCtx);
-    return ((int)(now - js->evalDeadlineMs) >= 0) ? 1 : 0;
+    if (js->runWork > 0) js->runWork--;
+    if (js->runWork == 0 && (int)(now - js->evalDeadlineMs) >= 0) { js->runaway = 1; return 1; }
+    if (js->host.on_busy && now - js->busyTickMs >= JS_BUSY_MS)
+    {
+        js->busyTickMs = now;
+        js->host.on_busy(js->host.userCtx, now - js->runStartMs);
+    }
+    return 0;
 }
 
 static void qjs_scopy(char* dst, const char* src, int cap)
@@ -1533,7 +1562,7 @@ static JSModuleDef* qjs_mod_load(JSContext* ctx, const char* url, void* opaque)
 {
     JS_ENGINE* js = (JS_ENGINE*)opaque; char out[1024]; char* body = 0; int len = 0; JSValue f;
     if (!js->host.on_module || !js->host.on_module(js->host.userCtx, "", url, out, sizeof(out), &body, &len) || !body) { JS_ThrowReferenceError(ctx, "cannot load module '%s'", url); return 0; }
-    if (js->host.get_tick) js->evalDeadlineMs = js->host.get_tick(js->host.userCtx) + 3000U;       /* loading does not count */
+    qjs_run_begin(js);       /* loading does not count */
     f = JS_Eval(ctx, body, (size_t)len, url, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     free(body);
     if (JS_IsException(f)) return 0;
@@ -1549,8 +1578,7 @@ int js_eval_module(JS_ENGINE* js, const char* url, const char* code, int codeLen
     if (!(z = (char*)malloc((size_t)codeLen + 1))) return 0;
     memcpy(z, code, (size_t)codeLen); z[codeLen] = '\0';
     js->scriptsExec++;
-    js->hasDeadline = (js->host.get_tick != 0);
-    if (js->hasDeadline) js->evalDeadlineMs = js->host.get_tick(js->host.userCtx) + 3000U;
+    qjs_run_begin(js);
     /* Names have to differ, or the second script inside a page would be taken for the first */
     snprintf(name, sizeof(name), "%s#jg%d", url, ++serial);
     JSValue f = JS_Eval(js->ctx, z, (size_t)codeLen, name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
@@ -1914,6 +1942,7 @@ static void qjs_init_vm(JS_ENGINE* js)
     JS_SetMemoryLimit(js->rt, 128U * 1024U * 1024U);
     JS_SetMaxStackSize(js->rt, 512U * 1024U);
     JS_SetInterruptHandler(js->rt, qjs_interrupt_handler, js);
+    js->runaway = 0;
     JS_SetModuleLoaderFunc(js->rt, qjs_mod_name, qjs_mod_load, js);
     js->ctx = JS_NewContext(js->rt);
     if (!js->ctx) { JS_FreeRuntime(js->rt); js->rt = 0; return; }
@@ -1984,9 +2013,7 @@ int js_eval(JS_ENGINE* js, const char* code, int codeLen, char* outResult, int o
     if (codeLen <= 0) return 1;
 
     js->scriptsExec++;
-    js->hasDeadline = (js->host.get_tick != 0);
-    if (js->hasDeadline)
-        js->evalDeadlineMs = js->host.get_tick(js->host.userCtx) + 2000U;
+    qjs_run_begin(js);
 
     JSValue val;
     if (code[codeLen] == '\0')
@@ -2052,8 +2079,7 @@ int js_tick_timers(JS_ENGINE* js, unsigned int nowMs)
 
             if (JS_IsFunction(js->ctx, cb))
             {
-                js->hasDeadline = (js->host.get_tick != 0);
-                if (js->hasDeadline) js->evalDeadlineMs = nowMs + 800U;
+                qjs_run_begin(js);
                 JSValue arg = JS_NewFloat64(js->ctx, (double)(nowMs - js->startTickMs));
                 JSValue ret = JS_Call(js->ctx, cb, JS_UNDEFINED, isRaf ? 1 : 0, isRaf ? &arg : 0);
                 qjs_flush_jobs(js);
@@ -2086,8 +2112,7 @@ int js_has_page(const JS_ENGINE* js) { return js && js->ctx && js->domMode; }
 static int qjs_page_call(JS_ENGINE* js, const char* fn, int argc, JSValue* argv)
 {
     JSValue g = JS_GetGlobalObject(js->ctx), f = JS_GetPropertyStr(js->ctx, g, fn); int r = 0;
-    js->hasDeadline = (js->host.get_tick != 0);
-    if (js->hasDeadline) js->evalDeadlineMs = js->host.get_tick(js->host.userCtx) + 2000U;
+    qjs_run_begin(js);
     if (JS_IsFunction(js->ctx, f))
     {
         JSValue v = JS_Call(js->ctx, f, g, argc, argv);
@@ -2141,8 +2166,7 @@ int js_dispatch_event(JS_ENGINE* js, const char* targetId, const char* eventType
     JS_SetPropertyStr(js->ctx, ev, "preventDefault", JS_NewCFunction(js->ctx, qjs_elem_noop, "preventDefault", 0));
     JS_SetPropertyStr(js->ctx, ev, "stopPropagation", JS_NewCFunction(js->ctx, qjs_elem_noop, "stopPropagation", 0));
 
-    js->hasDeadline = (js->host.get_tick != 0);
-    if (js->hasDeadline) js->evalDeadlineMs = js->host.get_tick(js->host.userCtx) + 1200U;
+    qjs_run_begin(js);
 
     for (int i = 0; i < JS_MAX_LISTENERS; i++)
     {

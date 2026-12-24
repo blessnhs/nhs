@@ -359,10 +359,21 @@ static int w32_vformat(char* out, int maxLen, const char* fmt, __builtin_ms_va_l
         if (*fmt != '%') { out[pos++] = *fmt++; continue; }
         fmt++;
         BOOL leftAlign = FALSE, zeroPad = FALSE, isLL = FALSE;
-        int width = 0;
+        int width = 0, prec = -1;
         if (*fmt == '-') { leftAlign = TRUE; fmt++; }
         if (*fmt == '0') { zeroPad = TRUE; fmt++; }
+        if (*fmt == '*')
+        {
+            width = __builtin_va_arg(ap, int); fmt++;
+            if (width < 0) { leftAlign = TRUE; width = -width; }
+        }
         while (*fmt >= '0' && *fmt <= '9') { width = width * 10 + (*fmt - '0'); fmt++; }
+        if (*fmt == '.')
+        {
+            prec = 0; fmt++;
+            if (*fmt == '*') { prec = __builtin_va_arg(ap, int); fmt++; }
+            while (*fmt >= '0' && *fmt <= '9') { prec = prec * 10 + (*fmt - '0'); fmt++; }
+        }
         if (*fmt == 'l') { fmt++; if (*fmt == 'l') { isLL = TRUE; fmt++; } }
         else if (*fmt == 'z' || *fmt == 'I') { isLL = TRUE; fmt++; if (*fmt == '6' && fmt[1] == '4') fmt += 2; }
 
@@ -377,7 +388,8 @@ static int w32_vformat(char* out, int maxLen, const char* fmt, __builtin_ms_va_l
         {
             str = __builtin_va_arg(ap, const char*);
             if (!str) str = "(null)";
-            slen = (int)strlen(str);
+            // With a precision the text may have no end mark
+            while ((prec < 0 || slen < prec) && str[slen]) slen++;
         }
         else if (spec == 'd' || spec == 'i')
         {
@@ -387,6 +399,7 @@ static int w32_vformat(char* out, int maxLen, const char* fmt, __builtin_ms_va_l
             int n = 0;
             if (uv == 0) numBuf[n++] = '0';
             else { while (uv > 0) { numBuf[n++] = (char)('0' + (uv % 10)); uv /= 10; } }
+            while (n < prec && n < 40) numBuf[n++] = '0';
             if (neg) numBuf[n++] = '-';
             int a = 0, b = n - 1;
             while (a < b) { char t = numBuf[a]; numBuf[a] = numBuf[b]; numBuf[b] = t; a++; b--; }
@@ -400,6 +413,7 @@ static int w32_vformat(char* out, int maxLen, const char* fmt, __builtin_ms_va_l
             int n = 0;
             if (uv == 0) numBuf[n++] = '0';
             else { while (uv > 0) { numBuf[n++] = digits[uv % base]; uv /= base; } }
+            while (n < prec && n < 40) numBuf[n++] = '0';
             if (spec == 'p') { numBuf[n++] = 'x'; numBuf[n++] = '0'; }
             int a = 0, b = n - 1;
             while (a < b) { char t = numBuf[a]; numBuf[a] = numBuf[b]; numBuf[b] = t; a++; b--; }

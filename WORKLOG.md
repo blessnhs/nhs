@@ -1,11 +1,15 @@
 # 작업 내역
 
 ## 2026-12-25
+- **JG OS 브라우저: 네이버 로그인 버튼을 눌러도 반응이 없던 문제 수정** (`Doc/JGOS_브라우저_네이버_로그인.md`)
+  - 커널 `snprintf`가 `%.*s`를 처리하지 못해 `Referer`가 깨지고 CSS와 `login.js`를 받지 못함, `form.elements.이름`이 없음, 암호화 계산이 스크립트 제한 2초에 걸림: 세 가지 모두 수정
+  - 스크립트가 오래 걸리면 상태 줄에 표시. 주소창의 Enter가 새 페이지에 전달되던 문제 수정
+  - 실제 네이버 로그인 페이지를 QEMU에서 열어 로그인 요청이 만들어지는 데까지 확인. 실제 계정 로그인과 실기 미확인
 - **JG OS 비디오 플레이어 크기 조절, PPSSPP 오류 수정** (`Doc/JGOS_비디오플레이어_PPSSPP_화면크기.md`)
   - 비디오 플레이어: `Size -`, `Size +` 버튼 추가, `Full`은 화면 전체 사용. 영상도 창에 맞춰 커진다. MSVC 없이 만들도록 `videoplayer_crt.c`, `videoplayer_build.sh` 추가
   - PPSSPP: 메시지 창이 뜰 때 멈추던 `Critical Assert` 수정(커널이 가로 1920을 넘는 그림을 거절), 메시지 글자 표시, `Full(F11)` 동작, 창 최소 크기 980x646
   - QEMU에서 영상 4종류와 PPSSPP 시험 프로그램으로 확인, 실기 미확인
-- JG OS 빌드·실행 스크립트 추가(`JG_Pretty/os/build-run.ps1`): WSL에서 빌드한 뒤 USB 적용(`update-usb.ps1`)과 QEMU 실행 중 하나를 고른다. 모의 `wsl.exe`로 시험, Windows에서는 미확인.
+- JG OS 빌드·실행 스크립트 추가(`JG_Pretty/os/build-run.ps1`): WSL에서 빌드한 뒤 USB 적용(`update-usb.ps1`)과 QEMU 실행 중 하나를 고른다. 바뀐 파일만 빌드할지 전체를 새로 빌드할지도 고른다(`-Full`). 모의 `wsl.exe`로 시험, Windows에서는 미확인.
 - JG OS USB 업데이트 스크립트 추가(`JG_Pretty/os/update-usb.ps1`): 쓰던 USB를 찾아 커널, 앱, 드라이버만 덮어쓴다. 부팅 파일, 설정, 게임은 그대로 두고 이전 커널은 `Kernel64.old`로 남긴다. 모의 USB 폴더로 시험, Windows와 실제 USB에서는 미확인. 정리: `Doc/JGOS_USB에_빌드_적용하기.md`.
 
 ## 2026-12-24

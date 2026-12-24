@@ -728,23 +728,26 @@ static void page_typed(TAB_STATE* t)
     js_page_event(t->js, n, "input", 0, 0, 0, 0, 0);
     if (t->page) page_after_js(t);
 }
+static int g_pageKeyDown[256];      /* the page (pageSerial) that was told about the key going down */
 /* Before anything else sees a key. Returns 1 if a script used it. */
 static int page_key_script(TAB_STATE* t, int vk, int ctrl, int shift)
 {
     int n;
     g_pageEat = 0;
     if (!t->pageRan) return 0;
+    g_pageKeyDown[vk & 255] = t->pageSerial;
     n = wl_control_node(t->page, wl_focus_control(t->page));
     if (!n) n = wl_dom(t->page, 2, 0, 0, 0, 0, 0);
     g_pageEat = js_page_event(t->js, n, "keydown", 0, 0, vk == JG_KEY_HOME ? 36 : vk == JG_KEY_END ? 35 : vk >= 'A' && vk <= 'Z' && !shift ? vk + 32 : vk, ctrl, shift);
     if (page_after_js(t)) paint_all();
     return g_pageEat || !t->page;
 }
-/* A key was released */
+/* A key was released. Not told to a page that did not see it go down: Enter in the address bar comes up in the new page */
 static int page_key_up(TAB_STATE* t, int vk)
 {
     int n;
-    if (!t->pageRan) return 0;
+    if (!t->pageRan || g_pageKeyDown[vk & 255] != t->pageSerial) return 0;
+    g_pageKeyDown[vk & 255] = 0;
     n = wl_control_node(t->page, wl_focus_control(t->page));
     if (!n) n = wl_dom(t->page, 2, 0, 0, 0, 0, 0);
     js_page_event(t->js, n, "keyup", 0, 0, vk == JG_KEY_HOME ? 36 : vk == JG_KEY_END ? 35 : vk >= 'A' && vk <= 'Z' ? vk + 32 : vk, 0, 0);

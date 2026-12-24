@@ -2968,6 +2968,8 @@ static DOC_LINE* doc_new_line(TAB_STATE* t, BYTE kind, BYTE indent, BYTE align, 
 /* JavaScript <-> Live DOM Host Callbacks */
 static unsigned int js_cb_tick(void* ctx) { (void)ctx; return (unsigned int)GetTickCount(); }
 
+static void js_cb_busy(void* ctx, unsigned int ms);
+
 static void js_cb_console(void* ctx, int level, const char* msg)
 {
     (void)ctx; (void)level; (void)msg;
@@ -3826,6 +3828,7 @@ static TAB_STATE* tab_create(void)
     host.on_scroll_to = js_cb_scroll_to;
     host.on_history_nav = js_cb_history_nav;
     host.on_repaint = js_cb_repaint;
+    host.on_busy = js_cb_busy;
     host.on_http_request = js_cb_http_request;
     host.on_dom_query = js_cb_dom_query;
     host.on_dom_create = js_cb_dom_create;
@@ -11482,6 +11485,19 @@ static void paint_all(void)
     compose_frame();
     InvalidateRect(g_hwnd, 0, 0);
     UpdateWindow(g_hwnd);
+}
+
+/* A script of the page takes long, and nothing else happens in that time: says so in the status bar.
+ * Straight to the window: the page is half changed now, and the next painting brings the old line back. */
+static void js_cb_busy(void* ctx, unsigned int ms)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx; char line[80]; HDC dc;
+    if (!g_hwnd || g_tabCount <= 0 || t != g_tabs[g_activeTab] || !(dc = GetDC(g_hwnd))) return;
+    snprintf(line, sizeof(line), "The page is working ... %d s", (int)(ms / 1000));
+    fill_box(dc, 0, CLIENT_H - 23, CLIENT_W - 70, CLIENT_H, g_th.statusBg);
+    draw_str(dc, 10, CLIENT_H - 20, line, (CLIENT_W - 88) / CHAR_W, g_th.statusText);
+    ReleaseDC(g_hwnd, dc);
+    InvalidateRect(g_hwnd, 0, 0);
 }
 
 /* Fast partial video-only blit: updates ONLY the video canvas + scrubber bar directly

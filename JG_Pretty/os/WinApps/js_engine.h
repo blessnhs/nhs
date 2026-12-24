@@ -42,6 +42,7 @@ typedef struct {
     void  (*on_scroll_to)(void* ctx, int x, int y);
     void  (*on_history_nav)(void* ctx, int delta);
     void  (*on_repaint)(void* ctx);
+    void  (*on_busy)(void* ctx, unsigned int ms);              /* a script has been running for ms and goes on */
     int   (*on_http_request)(void* ctx, const char* method, const char* url,
                              const char* reqHdrs, const char* reqBody,
                              int* outStatus, char* outHdrs, int hdrCap,
