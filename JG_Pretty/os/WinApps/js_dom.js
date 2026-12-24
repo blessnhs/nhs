@@ -148,8 +148,9 @@ function inserted(n){
 function runScript(s){
   if(s.__ran) return; s.__ran=true;
   var type=(s.getAttribute('type')||'').toLowerCase();
-  if(type&&type.indexOf('javascript')<0&&type.indexOf('ecmascript')<0) return;
   var src=s.getAttribute('src');
+  if(type==='module'){ setTimeout(function(){ if(src) dispatch(s,new Event(g.__module(abs(src),null)?'load':'error')); else g.__module(doc.baseURI,s.textContent); },0); return; }
+  if(type&&type.indexOf('javascript')<0&&type.indexOf('ecmascript')<0) return;
   if(!src){ try{ (0,eval)(s.textContent); }catch(e){ report(e); } return; }
   setTimeout(function(){
     var r=null; try{ r=__qjs_http_sync('GET',src,'',''); }catch(e){}
@@ -533,7 +534,7 @@ var win={
   setTimeout:function(f,ms){ return st(wrap(f,Array.prototype.slice.call(arguments,2)),ms||0); }, setInterval:function(f,ms){ return si(wrap(f,Array.prototype.slice.call(arguments,2)),ms||0); },
   requestIdleCallback:function(f){ return st(function(){ f({didTimeout:false,timeRemaining:function(){ return 10; }}); },1); }, cancelIdleCallback:function(i){ g.clearTimeout(i); },
   getSelection:function(){ return {rangeCount:0,isCollapsed:true,toString:function(){ return ''; },removeAllRanges:NO,addRange:NO,getRangeAt:function(){ return doc.createRange(); }}; },
-  structuredClone:function(v){ return JSON.parse(JSON.stringify(v)); }, postMessage:function(d){ st(function(){ dispatch(g,new MessageEvent('message',{data:d,origin:g.location.origin,source:g})); },0); },
+  structuredClone:function(v){ return v===undefined?undefined:JSON.parse(JSON.stringify(v)); }, postMessage:function(d){ st(function(){ dispatch(g,new MessageEvent('message',{data:d,origin:g.location.origin,source:g})); },0); },
   open:function(u){ if(u) g.location.href=u; return null; }, close:NO, focus:NO, blur:NO, print:NO, stop:NO, devicePixelRatio:1, name:'', closed:false, length:0, isSecureContext:true,
   scroll:function(a,b){ g.scrollTo(a,b); }
 };
@@ -546,11 +547,27 @@ g.scrollBy=function(a,b){ if(typeof a==='object'&&a) sb(0,(a.top||0)|0); else sb
 Object.defineProperty(g,'pageYOffset',{get:function(){ return g.scrollY; }}); g.scrollX=g.pageXOffset=0;
 Object.defineProperty(g,'outerWidth',{get:function(){ return g.innerWidth; }}); Object.defineProperty(g,'outerHeight',{get:function(){ return g.innerHeight; }});
 Object.assign(g.navigator,{appName:'Netscape',appVersion:'5.0',product:'Gecko',vendor:'',languages:['ko-KR','ko','en'],maxTouchPoints:0,webdriver:false,plugins:[],mimeTypes:[],doNotTrack:null,sendBeacon:function(){ return true; },javaEnabled:function(){ return false; }});
-Object.assign(g.history,{state:null,length:1,scrollRestoration:'auto'});
-g.history.pushState=g.history.replaceState=function(s){ this.state=s; };
+var states={}, hkey=0;
+Object.assign(g.history,{length:1,scrollRestoration:'auto'});
+Object.defineProperty(g.history,'state',{configurable:true,get:function(){ return hkey in states?states[hkey]:null; }});
+function setState(op,s,u){
+  var k=D(op,ROOT,0,u===undefined||u===null?'':String(u));
+  if(!k) throw new DOMException('A history state with this address cannot be created.','SecurityError');
+  hkey=k; states[k]=s===undefined?null:structuredClone(s); if(op===50) g.history.length++;
+}
+g.history.pushState=function(s,t,u){ setState(50,s,u); };
+g.history.replaceState=function(s,t,u){ setState(51,s,u); };
 
 /* ---- called by the browser. node: number, -1 document, -2 window. Returns true if the page prevented the default action */
 var KEYS={8:'Backspace',9:'Tab',13:'Enter',27:'Escape',32:' ',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',46:'Delete',35:'End',36:'Home'};
+/* Elements with an id are also names, as long as the page does not use the name itself */
+function names(){
+  doc.querySelectorAll('[id]').forEach(function(n){
+    var i=n.id; if(!i||i in g) return;
+    Object.defineProperty(g,i,{configurable:true,get:function(){ return doc.getElementById(i)||undefined; },set:function(v){ Object.defineProperty(g,i,{configurable:true,enumerable:true,writable:true,value:v}); }});
+  });
+}
+var named=false;
 var over=null;
 g.__fire=function(h,t,x,y,key,ctrl,shift){
   var n=h===-1?doc:h===-2?g:W(h), e;
@@ -564,7 +581,8 @@ g.__fire=function(h,t,x,y,key,ctrl,shift){
     return false;
   }
   if(!n) return false;
-  if(t==='DOMContentLoaded'){ doc.readyState='interactive'; dispatch(doc,new Event('readystatechange')); }
+  if(t==='popstate'){ hkey=x; e=new Event(t); e.state=g.history.state; dispatch(g,e); return false; }
+  if(t==='DOMContentLoaded'){ names(); doc.readyState='interactive'; dispatch(doc,new Event('readystatechange')); }
   if(t==='load'&&h===-2){ doc.readyState='complete'; dispatch(doc,new Event('readystatechange')); }
   if(t==='focus'||t==='blur'){ fire(n,t); return false; }
   if(t==='click'||t==='mousedown'||t==='mouseup'){
@@ -580,5 +598,5 @@ g.__fire=function(h,t,x,y,key,ctrl,shift){
   if(t==='scroll'||t==='load'||t==='resize'){ if(watchers.length) look(); }
   return e.defaultPrevented;
 };
-g.__script=function(h){ doc.currentScript=h?W(h):null; if(h) W(h).__ran=true; };
+g.__script=function(h){ if(!named){ named=true; names(); } doc.currentScript=h?W(h):null; if(h) W(h).__ran=true; };
 })(globalThis);

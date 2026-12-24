@@ -53,6 +53,8 @@ typedef struct {
     void* (*on_canvas_get)(void* ctx, const char* id, int* outW, int* outH);
     int   (*on_media_cmd)(void* ctx, const char* id, const char* cmd, double val, double* outVal, char* outStr, int cap);
     int   (*on_storage)(void* ctx, int isSession, int op, const char* key, const char* val, int idx, char* out, int cap);
+    /* Modules: puts the address that name means in the module base into outUrl; with body also loads it (malloc'd) */
+    int   (*on_module)(void* ctx, const char* base, const char* name, char* outUrl, int cap, char** body, int* len);
     /* Page engine: operation 0 tells if it shows the page. Text results are malloc'd. See web_layout_dom.h */
     int   (*on_dom)(void* ctx, int op, int node, int num, const char* a, const char* b, char** out);
     int   (*on_cookie)(void* ctx, int isSet, const char* val, char* out, int cap);
@@ -81,6 +83,11 @@ int        js_dispatch_event(JS_ENGINE* js, const char* targetId, const char* ev
 int        js_page_event(JS_ENGINE* js, int node, const char* type, int x, int y, int key, int ctrl, int shift);
 /* The page engine shows the page of these scripts */
 int        js_has_page(const JS_ENGINE* js);
+/* <script type="module">; url is its address, or that of the page for a script inside the page */
+int        js_eval_module(JS_ENGINE* js, const char* url, const char* code, int codeLen);
+/* <script type="importmap"> */
+void       js_import_map(JS_ENGINE* js, const char* json);
+
 /* Sets document.currentScript; 0: none */
 void       js_current_script(JS_ENGINE* js, int node);
 

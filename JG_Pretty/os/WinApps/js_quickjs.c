@@ -93,7 +93,7 @@ static void qjs_flush_jobs(JS_ENGINE* js)
     if (!js || !js->rt) return;
     JSContext* pctx = 0;
     int guard = 0;
-    while (guard++ < 128)
+    while (guard++ < 20000)
     {
         int r = JS_ExecutePendingJob(js->rt, &pctx);
         if (r <= 0) break;
@@ -1477,6 +1477,119 @@ static JSValue qjs_dom(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* 
     free(out);
     return v;
 }
+/* ---- modules */
+static void qjs_log_exception(JS_ENGINE* js)
+{
+    JSValue exc = JS_GetException(js->ctx); const char* es = JS_ToCString(js->ctx, exc);
+    if (es) { js_console_push(js, 2, es); JS_FreeCString(js->ctx, es); }
+    JS_FreeValue(js->ctx, exc);
+}
+static char* qjs_mod_name(JSContext* ctx, const char* base, const char* name, void* opaque)
+{
+    JS_ENGINE* js = (JS_ENGINE*)opaque; char out[1024]; const char* want = name; const char* mapped = 0; char full[1024];
+    int bare = !(name[0] == '/' || name[0] == '.' || strstr(name, "://"));
+    if (bare)
+    {
+        /* Import map: the whole name, or the longest entry that ends in '/' */
+        JSValue g = JS_GetGlobalObject(ctx), m = JS_GetPropertyStr(ctx, g, "__importmap");
+        if (JS_IsObject(m))
+        {
+            char key[256]; int n = (int)strlen(name); if (n > 255) n = 255;
+            for (int k = n; k > 0 && !mapped; k--)
+            {
+                if (k < n && name[k - 1] != '/') continue;
+                memcpy(key, name, (size_t)k); key[k] = '\0';
+                JSValue v = JS_GetPropertyStr(ctx, m, key);
+                if (JS_IsString(v) && (mapped = JS_ToCString(ctx, v))) { snprintf(full, sizeof(full), "%s%s", mapped, name + k); want = full; }
+                JS_FreeValue(ctx, v);
+            }
+        }
+        JS_FreeValue(ctx, m); JS_FreeValue(ctx, g);
+        if (!mapped) { JS_ThrowReferenceError(ctx, "module '%s' has no address", name); return 0; }
+        JS_FreeCString(ctx, mapped);
+    }
+    if (!js->host.on_module || !js->host.on_module(js->host.userCtx, bare ? "" : base, want, out, sizeof(out), 0, 0)) { JS_ThrowReferenceError(ctx, "cannot find module '%s'", name); return 0; }
+    return js_strdup(ctx, out);
+}
+static void qjs_mod_meta(JSContext* ctx, JSModuleDef* m, const char* url)
+{
+    JSValue meta = JS_GetImportMeta(ctx, m);
+    if (JS_IsObject(meta)) JS_DefinePropertyValueStr(ctx, meta, "url", JS_NewString(ctx, url), JS_PROP_C_W_E);
+    JS_FreeValue(ctx, meta);
+}
+static JSModuleDef* qjs_mod_load(JSContext* ctx, const char* url, void* opaque)
+{
+    JS_ENGINE* js = (JS_ENGINE*)opaque; char out[1024]; char* body = 0; int len = 0; JSValue f;
+    if (!js->host.on_module || !js->host.on_module(js->host.userCtx, "", url, out, sizeof(out), &body, &len) || !body) { JS_ThrowReferenceError(ctx, "cannot load module '%s'", url); return 0; }
+    if (js->host.get_tick) js->evalDeadlineMs = js->host.get_tick(js->host.userCtx) + 3000U;       /* loading does not count */
+    f = JS_Eval(ctx, body, (size_t)len, url, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    free(body);
+    if (JS_IsException(f)) return 0;
+    JSModuleDef* m = (JSModuleDef*)JS_VALUE_GET_PTR(f);
+    qjs_mod_meta(ctx, m, url);
+    JS_FreeValue(ctx, f);
+    return m;
+}
+int js_eval_module(JS_ENGINE* js, const char* url, const char* code, int codeLen)
+{
+    static int serial = 0; char name[1100]; int ok = 0; char* z;
+    if (!js || !js->ctx || !code || codeLen <= 0) return 0;
+    if (!(z = (char*)malloc((size_t)codeLen + 1))) return 0;
+    memcpy(z, code, (size_t)codeLen); z[codeLen] = '\0';
+    js->scriptsExec++;
+    js->hasDeadline = (js->host.get_tick != 0);
+    if (js->hasDeadline) js->evalDeadlineMs = js->host.get_tick(js->host.userCtx) + 3000U;
+    /* Names have to differ, or the second script inside a page would be taken for the first */
+    snprintf(name, sizeof(name), "%s#jg%d", url, ++serial);
+    JSValue f = JS_Eval(js->ctx, z, (size_t)codeLen, name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    free(z);
+    if (JS_IsException(f)) qjs_log_exception(js);
+    else
+    {
+        qjs_mod_meta(js->ctx, (JSModuleDef*)JS_VALUE_GET_PTR(f), url);
+        JSValue r = JS_EvalFunction(js->ctx, f);        /* a promise */
+        if (JS_IsException(r)) qjs_log_exception(js);
+        else
+        {
+            qjs_flush_jobs(js);
+            if (JS_IsObject(r) && JS_PromiseState(js->ctx, r) == JS_PROMISE_REJECTED)
+            {
+                JSValue e = JS_PromiseResult(js->ctx, r); const char* es = JS_ToCString(js->ctx, e);
+                if (es) { js_console_push(js, 2, es); JS_FreeCString(js->ctx, es); }
+                JS_FreeValue(js->ctx, e);
+            }
+            else ok = 1;
+        }
+        JS_FreeValue(js->ctx, r);
+    }
+    qjs_flush_jobs(js);
+    js->hasDeadline = 0;
+    if (js->dirtyRepaint && js->host.on_repaint) { js->dirtyRepaint = 0; js->host.on_repaint(js->host.userCtx); }
+    return ok;
+}
+void js_import_map(JS_ENGINE* js, const char* json)
+{
+    if (!js || !js->ctx || !json) return;
+    JSValue v = JS_ParseJSON(js->ctx, json, strlen(json), "<importmap>");
+    if (JS_IsException(v)) { qjs_log_exception(js); return; }
+    JSValue g = JS_GetGlobalObject(js->ctx), im = JS_GetPropertyStr(js->ctx, v, "imports");
+    if (JS_IsObject(im)) JS_SetPropertyStr(js->ctx, g, "__importmap", im); else JS_FreeValue(js->ctx, im);
+    JS_FreeValue(js->ctx, g); JS_FreeValue(js->ctx, v);
+}
+/* __module(url, code): for scripts that a script adds; without code the address is loaded */
+static JSValue qjs_page_module(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    JS_ENGINE* js = get_eng(ctx); const char *u, *c; char out[1024]; char* body = 0; int len = 0, ok = 0; size_t cl = 0;
+    (void)tv;
+    if (!js || argc < 2 || !(u = JS_ToCString(ctx, argv[0]))) return JS_FALSE;
+    c = JS_IsString(argv[1]) ? JS_ToCStringLen(ctx, &cl, argv[1]) : 0;
+    if (c) ok = js_eval_module(js, u, c, (int)cl);
+    else if (js->host.on_module && js->host.on_module(js->host.userCtx, "", u, out, sizeof(out), &body, &len) && body) { ok = js_eval_module(js, out, body, len); free(body); }
+    if (c) JS_FreeCString(ctx, c);
+    JS_FreeCString(ctx, u);
+    return JS_NewBool(ctx, ok);
+}
+
 static JSValue qjs_page_canvas(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
 {
     JS_ENGINE* js = get_eng(ctx); int32_t n = 0; int w = 0, h = 0; char id[32];
@@ -1635,6 +1748,7 @@ static void qjs_install_dom(JSContext* ctx)
     if (js->host.on_dom && js->host.on_dom(js->host.userCtx, 0, 0, 0, 0, 0, 0))
     {
         JS_SetPropertyStr(ctx, global, "__dom", JS_NewCFunction(ctx, qjs_dom, "__dom", 5));
+        JS_SetPropertyStr(ctx, global, "__module", JS_NewCFunction(ctx, qjs_page_module, "__module", 2));
         JS_SetPropertyStr(ctx, global, "__canvas", JS_NewCFunction(ctx, qjs_page_canvas, "__canvas", 2));
         JSValue v = JS_Eval(ctx, kDomBootstrap, sizeof(kDomBootstrap) - 1, "<dom>", JS_EVAL_TYPE_GLOBAL);
         if (JS_IsException(v))
@@ -1661,6 +1775,7 @@ static void qjs_init_vm(JS_ENGINE* js)
     JS_SetMemoryLimit(js->rt, 128U * 1024U * 1024U);
     JS_SetMaxStackSize(js->rt, 512U * 1024U);
     JS_SetInterruptHandler(js->rt, qjs_interrupt_handler, js);
+    JS_SetModuleLoaderFunc(js->rt, qjs_mod_name, qjs_mod_load, js);
     js->ctx = JS_NewContext(js->rt);
     if (!js->ctx) { JS_FreeRuntime(js->rt); js->rt = 0; return; }
     JS_SetContextOpaque(js->ctx, js);

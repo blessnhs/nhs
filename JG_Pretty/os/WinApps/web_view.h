@@ -186,6 +186,19 @@ static void page_fresh(TAB_STATE* t)
 }
 static int page_css_px(const TAB_STATE* t, int v) { return t->pageZoom ? v * 100 / t->pageZoom : v; }
 
+/* Changes the address without loading: a new history entry (push) or the current one. Returns its key. */
+static int page_entry(TAB_STATE* t, const char* url, int push)
+{
+    static int key = 0;
+    if (t->histPos >= 0) t->histDoc[t->histPos] = t->pageSerial;
+    if (push) { if (t->histPos >= 0) t->histScroll[t->histPos] = t->scrollY; tab_push_history(t, url); }
+    else if (t->histPos >= 0) s_copy(t->hist[t->histPos], url, MAX_URL);
+    s_copy(t->url, url, MAX_URL);
+    if (t->histPos >= 0) { t->histDoc[t->histPos] = t->pageSerial; t->histKey[t->histPos] = ++key; }
+    if (t == g_tabs[g_activeTab] && g_focus != FOC_URL) sync_url_bar_from_active();
+    return key;
+}
+
 /* A script or a link leads to url: an address that differs only behind '#' stays on the page */
 static void page_nav(TAB_STATE* t, const char* url)
 {
@@ -195,9 +208,9 @@ static void page_nav(TAB_STATE* t, const char* url)
     {
         int y = h[1] ? wl_anchor_y(t->page, h + 1) : 0;
         int changed = strcmp(url, t->url) != 0;
-        s_copy(t->url, url, MAX_URL);
-        if (t == g_tabs[g_activeTab] && g_focus != FOC_URL) sync_url_bar_from_active();
+        int key = changed ? page_entry(t, url, 1) : 0;
         if (y >= 0) t->scrollY = y;
+        if (changed) js_page_event(t->js, -2, "popstate", key, 0, 0, 0, 0);
         if (changed) js_page_event(t->js, -2, "hashchange", 0, 0, 0, 0, 0);
         return;
     }
@@ -259,6 +272,7 @@ static int page_after_js(TAB_STATE* t)
         }
         if (t->page) page_sheets(t, 2500);
     }
+    if (t->jsHistory) { int d = t->jsHistory; t->jsHistory = 0; tab_go_history(t, d); paint = 1; }
     if (t->jsPendingNav[0])
     {
         char nav[MAX_URL]; s_copy(nav, t->jsPendingNav, sizeof(nav));
@@ -269,14 +283,47 @@ static int page_after_js(TAB_STATE* t)
     return paint;
 }
 
+static char* page_file(const char* url, int* len)
+{
+    HANDLE fh = CreateFileA(url + 7, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0); char* text = 0;
+    if (fh != INVALID_HANDLE_VALUE)
+    {
+        DWORD fz = GetFileSize(fh, 0), rd = 0;
+        text = fz > 0 && fz <= 4U * 1024 * 1024 ? (char*)malloc(fz + 1) : 0;
+        if (text && !(ReadFile(fh, text, fz, &rd, 0) && rd > 0)) { free(text); text = 0; }
+        if (text) { text[rd] = '\0'; *len = (int)rd; }
+        CloseHandle(fh);
+    }
+    return text;
+}
+/* Address and text of a module for the script engine */
+static int js_cb_module(void* ctx, const char* base, const char* name, char* outUrl, int cap, char** body, int* len)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx;
+    if (!t || !name) return 0;
+    if (!base[0] || base[0] == '<') base = t->url;          /* a script inside the page */
+    if (t->page && strcmp(base, t->url) == 0) page_resolve(t, name, outUrl, cap); else resolve_rel_url(base, name, outUrl, cap);
+    if (!s_istarts(outUrl, "http://") && !s_istarts(outUrl, "https://") && !(s_istarts(outUrl, "file://") && s_istarts(t->url, "file://"))) return 0;
+    if (!body) return 1;
+    *body = 0;
+    if (s_istarts(outUrl, "file://")) return (*body = page_file(outUrl, len)) != 0;
+    if (net_is_blocked(outUrl)) return 0;
+    HTTP_RESP* r = (HTTP_RESP*)calloc(1, sizeof(HTTP_RESP));
+    if (!r) return 0;
+    if (http_fetch_ex(outUrl, 0, 0, 0, 0, r, 5000) && r->body && r->statusCode == 200 && r->bodyLen > 0) { *body = (char*)r->body; *len = (int)r->bodyLen; r->body = 0; }
+    if (r->body) free(r->body);
+    free(r);
+    return *body != 0;
+}
+
 static int page_script_wanted(const char* type)
 {
-    return !type[0] || s_istrstr(type, "javascript") || s_istrstr(type, "ecmascript");
+    return !type[0] || s_istrstr(type, "javascript") || s_istrstr(type, "ecmascript") || s_ieq(type, "module");
 }
 /* Runs the scripts of the page: first those that wait for nothing, then defer and async */
 static void page_run_scripts(TAB_STATE* t)
 {
-    int node[160], late[160], n = 0, serial = t->pageSerial; const char *src, *type, *code; DWORD t0 = GetTickCount();
+    int node[160], late[160], mod[160], n = 0, serial = t->pageSerial; const char *src, *type, *code; DWORD t0 = GetTickCount();
     if (!t->page || t->pageRan || !js_has_page(t->js)) return;
     t->pageRan = 1;
     for (int h; n < 160 && (h = wl_script(t->page, n, &src, &type, &code)); n++)
@@ -285,6 +332,9 @@ static void page_run_scripts(TAB_STATE* t)
         node[n] = page_script_wanted(type) ? h : 0;
         late[n] = src && (wl_dom(t->page, 15, h, 0, "defer", 0, &v) || wl_dom(t->page, 15, h, 0, "async", 0, &v));
         if (v) free(v);
+        mod[n] = s_ieq(type, "module");
+        if (mod[n]) late[n] = 1;
+        if (s_ieq(type, "importmap")) js_import_map(t->js, code);
     }
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < n; i++)
@@ -295,7 +345,7 @@ static void page_run_scripts(TAB_STATE* t)
             t->scriptCount++;
             wl_dom(t->page, 15, node[i], 0, "src", 0, &s);
             js_current_script(t->js, node[i]);
-            if (!s) { wl_dom(t->page, 21, node[i], 0, 0, 0, &text); if (text) js_eval(t->js, text, (int)strlen(text), 0, 0); }
+            if (!s) { wl_dom(t->page, 21, node[i], 0, 0, 0, &text); if (text) { if (mod[i]) js_eval_module(t->js, t->url, text, (int)strlen(text)); else js_eval(t->js, text, (int)strlen(text), 0, 0); } }
             else
             {
                 page_resolve(t, s, url, sizeof(url));
@@ -304,20 +354,18 @@ static void page_run_scripts(TAB_STATE* t)
                     snprintf(t->status, sizeof(t->status), "Loading script %d of %d...", i + 1, n);
                     t->extScriptCount++;
                     if (http_fetch_ex(url, 0, 0, 0, 0, r, 5000) && r->body && r->statusCode == 200 && r->bodyLen > 0 && r->bodyLen <= 4U * 1024 * 1024)
-                        js_eval(t->js, (const char*)r->body, (int)r->bodyLen, 0, 0);
+                    {
+                        if (mod[i]) js_eval_module(t->js, url, (const char*)r->body, (int)r->bodyLen);
+                        else js_eval(t->js, (const char*)r->body, (int)r->bodyLen, 0, 0);
+                    }
                     if (r->body) free(r->body);
                     free(r);
                 }
                 else if (s_istarts(url, "file://"))
                 {
-                    HANDLE fh = CreateFileA(url + 7, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
-                    if (fh != INVALID_HANDLE_VALUE)
-                    {
-                        DWORD fz = GetFileSize(fh, 0), rd = 0;
-                        text = fz > 0 && fz <= 4U * 1024 * 1024 ? (char*)malloc(fz + 1) : 0;
-                        if (text && ReadFile(fh, text, fz, &rd, 0) && rd > 0) { text[rd] = '\0'; js_eval(t->js, text, (int)rd, 0, 0); }
-                        CloseHandle(fh);
-                    }
+                    int len = 0;
+                    text = page_file(url, &len);
+                    if (text) { if (mod[i]) js_eval_module(t->js, url, text, len); else js_eval(t->js, text, len, 0, 0); }
                 }
             }
             if (s) free(s);
@@ -337,6 +385,14 @@ static int js_cb_dom(void* ctx, int op, int node, int num, const char* a, const 
     TAB_STATE* t = (TAB_STATE*)ctx;
     if (!t || !t->page) return 0;
     if (op == 0) return 1;
+    if (op == 50 || op == 51)                   /* history.pushState, replaceState */
+    {
+        char url[MAX_URL]; int n = 0; const char* h = strstr(t->url, "://");
+        if (a && a[0]) page_resolve(t, a, url, sizeof(url)); else s_copy(url, t->url, sizeof(url));
+        if (h) { h += 3; while (*h && *h != '/' && *h != '?' && *h != '#') h++; n = (int)(h - t->url); }
+        if (!n || memcmp(url, t->url, (size_t)n) != 0 || (url[n] && url[n] != '/' && url[n] != '?' && url[n] != '#')) return 0;   /* only on the same site */
+        return page_entry(t, url, op == 50);
+    }
     if (op == 32 || op == 33 || op == 38) page_fresh(t);
     int r = wl_dom(t->page, op, node, num, a, b, out);
     if (op == 16 && a && (s_ieq(a, "width") || s_ieq(a, "height")))

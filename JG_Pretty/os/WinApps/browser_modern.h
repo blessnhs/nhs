@@ -143,6 +143,18 @@ static void tab_go_history(TAB_STATE* t, int delta)
     int y = t->histScroll[np];
     t->histPos = np;
     char u[MAX_URL]; s_copy(u, t->hist[np], sizeof(u));
+    if (t->page && t->histDoc[np] == t->pageSerial)
+    {
+        /* Made by history.pushState or a "#" link: the page stays and is told about it */
+        const char *h1 = strchr(t->url, '#'), *h2 = strchr(u, '#');
+        int hash = strcmp(h1 ? h1 : "", h2 ? h2 : "") != 0;
+        s_copy(t->url, u, MAX_URL);
+        if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
+        t->scrollY = y;
+        js_page_event(t->js, -2, "popstate", t->histKey[np], 0, 0, 0, 0);
+        if (hash && t->js) js_page_event(t->js, -2, "hashchange", 0, 0, 0, 0, 0);
+        return;
+    }
     tab_navigate(t, u, 0);
     t->scrollY = y; /* limited to the page height by compose_frame() */
 }

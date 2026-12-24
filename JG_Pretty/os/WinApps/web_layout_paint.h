@@ -322,11 +322,12 @@ static void paint_replaced(PAINT* P, NODE* n, int x, int y)
         if (s->fit == 1) { if (iw * h > ih * w) { a.w = ih * w / h; a.x = (iw - a.w) / 2; } else { a.h = iw * h / w; a.y = (ih - a.h) / 2; } }
         if (s->fit == 2) { if (iw * h > ih * w) { to.h = (int)(ih * w / iw); to.y += (ch - to.h) / 2; } else { to.w = (int)(iw * h / ih); to.x += (cw - to.w) / 2; } }
         blit(P, im, a, to, box, radius_px(n), s->opac);
+        if (in_list(n->tag, "video iframe") && embed_link(p, n) && cw > 60 && ch > 60) { fill(P, cx + cw / 2 - 26, cy + ch / 2 - 26, 52, 52, 0xC0202020, 26, 1); draw_shape(P, SH_RIGHT, cx + cw / 2 - 16, cy + ch / 2 - 21, 42, 0xFFFFFFFF, 1); }
         return;
     }
     if (n->ctl) { paint_control(P, n, x, y, cx, cy, cw, ch); return; }
     if (im && im->state < 2) { fill(P, x, y, n->w, n->h, 0x18808080, radius_px(n), s->opac); return; }
-    const char* t = tag_is(n, "img") ? attr_of(n, "alt") : tag_is(n, "video") ? "Video" : tag_is(n, "iframe") ? "Embedded page" : tag_is(n, "audio") ? "Audio" : 0;
+    const char* t = tag_is(n, "img") ? attr_of(n, "alt") : tag_is(n, "video") ? "Video (click to play)" : tag_is(n, "iframe") ? "Embedded page (click to open)" : tag_is(n, "audio") ? "Audio" : 0;
     PAINT Q = *P; Q.l = maxi(P->l, cx); Q.r = mini(P->r, cx + cw);
     if (t && cw > 10) draw_text(&Q, t, slen(t), cx + 2, cy + maxi(0, mini((ch - (int)s->fs) / 2, 40)), s, s->color, s->opac, 0);
 }

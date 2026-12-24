@@ -870,6 +870,7 @@ int wl_hover_link(WL_PAGE* p, int x, int y, int viewY, char* out, int cap)
     if (!p || p->dirty) return 0;
     for (NODE* n = node_at(p, x, y, viewY); n; n = n->parent)
         if (tag_is(n, "a") && attr_of(n, "href")) { copy_out(out, cap, attr_of(n, "href")); return 1; }
+        else if (embed_link(p, n)) { copy_out(out, cap, embed_link(p, n)); return 1; }
     return 0;
 }
 static NODE* by_id(NODE* n, const char* id)
@@ -946,6 +947,7 @@ static void act_on(WL_PAGE* p, NODE* n, int x, WL_HIT* hit)
             return;
         }
         if (tag_is(n, "summary") && tag_is(n->parent, "details")) { toggle_attr(p, n->parent, "open"); p->dirty = maxi(p->dirty, 1); hit->type = WL_HIT_CHANGED; return; }
+        if (embed_link(p, n)) { hit->type = WL_HIT_LINK; copy_out(hit->href, sizeof(hit->href), embed_link(p, n)); return; }
         if (tag_is(n, "a") && attr_of(n, "href")) { hit->type = WL_HIT_LINK; copy_out(hit->href, sizeof(hit->href), attr_of(n, "href")); return; }
     }
 }

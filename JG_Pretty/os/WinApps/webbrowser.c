@@ -493,6 +493,9 @@ typedef struct {
     int        pageRan;       /* the scripts of the page have been started */
     int        pageZoom;      /* percent, 0 = 100 */
     int        pageLastY, pageLastW;
+    int        jsHistory;     /* history.go() of a script */
+    int        histDoc[MAX_HIST_PER_TAB];     /* pageSerial of entries that need no loading */
+    int        histKey[MAX_HIST_PER_TAB];
     struct { int node; WEB_CANVAS* cv; } pageCv[PAGE_CANVASES];
 } TAB_STATE;
 
@@ -587,6 +590,7 @@ static void do_save_file(void);
 static int  js_cb_dom(void* ctx, int op, int node, int num, const char* a, const char* b, char** out);
 static WEB_CANVAS* page_canvas(TAB_STATE* t, int node);
 static void page_fresh(TAB_STATE* t);
+static int  js_cb_module(void* ctx, const char* base, const char* name, char* outUrl, int cap, char** body, int* len);
 static void page_drop(TAB_STATE* t);
 static void page_find(TAB_STATE* t, int dir);
 static void page_toggle(TAB_STATE* t);
@@ -3213,6 +3217,7 @@ static void js_cb_history_nav(void* ctx, int delta)
 {
     TAB_STATE* t = (TAB_STATE*)ctx;
     if (!t || delta == 0) return;
+    if (t->page) { t->jsHistory = delta; t->jsNeedsRepaint = 1; return; }
     int np = t->histPos + delta;
     if (np >= 0 && np < t->histCount)
     {
@@ -3611,6 +3616,7 @@ static TAB_STATE* tab_create(void)
     host.on_elem_attr = js_cb_elem_attr;
     host.on_canvas_get = js_cb_canvas_get;
     host.on_dom = js_cb_dom;
+    host.on_module = js_cb_module;
     host.on_media_cmd = js_cb_media_cmd;
     host.on_storage = js_cb_storage;
     host.on_cookie = js_cb_cookie;
@@ -9689,7 +9695,7 @@ static void tab_push_history(TAB_STATE* t, const char* url)
     if (t->histPos + 1 < MAX_HIST_PER_TAB)
     {
         t->histPos++;
-        t->histScroll[t->histPos] = 0;
+        t->histScroll[t->histPos] = 0; t->histDoc[t->histPos] = t->histKey[t->histPos] = 0;
         s_copy(t->hist[t->histPos], url, MAX_URL);
         t->histCount = t->histPos + 1;
     }
@@ -9697,7 +9703,9 @@ static void tab_push_history(TAB_STATE* t, const char* url)
     {
         memmove(&t->hist[0], &t->hist[1], (MAX_HIST_PER_TAB - 1) * MAX_URL);
         memmove(&t->histScroll[0], &t->histScroll[1], (MAX_HIST_PER_TAB - 1) * sizeof(int));
-        t->histScroll[MAX_HIST_PER_TAB - 1] = 0;
+        memmove(&t->histDoc[0], &t->histDoc[1], (MAX_HIST_PER_TAB - 1) * sizeof(int));
+        memmove(&t->histKey[0], &t->histKey[1], (MAX_HIST_PER_TAB - 1) * sizeof(int));
+        t->histScroll[MAX_HIST_PER_TAB - 1] = 0; t->histDoc[MAX_HIST_PER_TAB - 1] = t->histKey[MAX_HIST_PER_TAB - 1] = 0;
         s_copy(t->hist[MAX_HIST_PER_TAB - 1], url, MAX_URL);
         t->histPos = MAX_HIST_PER_TAB - 1; t->histCount = MAX_HIST_PER_TAB;
     }

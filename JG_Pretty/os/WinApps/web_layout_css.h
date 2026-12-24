@@ -1020,6 +1020,37 @@ static const char* best_src(WL_PAGE* p, NODE* n)
 }
 static int is_replaced(const NODE* n) { return n->tag && !n->synth && in_list(n->tag, "img svg canvas video iframe input select textarea embed object audio"); }
 
+/* Number of the video of an embedded YouTube player, 0 if it is something else */
+static int youtube_id(const char* src, char id[12])
+{
+    const char* e = src ? find_i(src, "youtube") : 0; int n = 0;
+    if (e) e = find_i(e, "/embed/");
+    if (!e) return 0;
+    for (e += 7; n < 11 && (is_name((u8)e[n]) && (u8)e[n] < 0x80); ++n) id[n] = e[n];
+    id[n] = 0;
+    return n == 11;
+}
+static const char* embed_picture(WL_PAGE* p, NODE* n)
+{
+    char id[12], u[80];
+    if (!youtube_id(attr_of(n, "src"), id)) return 0;
+    snprintf(u, sizeof(u), "https://i.ytimg.com/vi/%s/hqdefault.jpg", id);
+    return nm(p, u);
+}
+/* Where a click on an embedded page or video leads */
+static const char* embed_link(WL_PAGE* p, NODE* n)
+{
+    char id[12], u[64]; const char* s = attr_of(n, "src");
+    if (tag_is(n, "iframe"))
+    {
+        if (!s) s = attr_of(n, "data-src");
+        if (youtube_id(s, id)) { snprintf(u, sizeof(u), "https://www.youtube.com/watch?v=%s", id); return nm(p, u); }
+    }
+    else if (tag_is(n, "video")) { for (NODE* q = n->first; q && !s; q = q->next) if (tag_is(q, "source")) s = attr_of(q, "src"); }
+    else return 0;
+    return s && *s && !starts(s, "about:") && !starts(s, "javascript:") && !starts(s, "blob:") && !starts(s, "data:") ? s : 0;
+}
+
 static NODE* synth_node(WL_PAGE* p, NODE* parent, NODE* before, int kind)
 {
     NODE* n = (NODE*)lmem(p, sizeof(NODE));
@@ -1132,6 +1163,7 @@ static void style_node(WL_PAGE* p, NODE* n, int item)
 
     if (tag_is(n, "img") || (n->ctl && attr_of(n, "src"))) n->img = img_slot(p, best_src(p, n));
     if (tag_is(n, "video")) n->img = img_slot(p, attr_of(n, "poster"));
+    if (tag_is(n, "iframe")) n->img = img_slot(p, embed_picture(p, n));
     if (tag_is(n, "svg") || tag_is(n, "canvas")) n->img = n->svg;
     if (s->bgimg) n->bgi = img_slot(p, s->bgimg);
     n->colspan = maxi(1, mini(100, num_attr(n, "colspan", 1)));
