@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-24
+- JG OS USB 인터럽트 전송 반복문에 NULL 검사 추가. 잘못된 항목은 `return`이 아니라 `continue`로 건너뛰어 잠금이 풀리지 않는 일을 막음. 알 수 없는 포트 로그는 1초에 한 번만 출력. 커널 빌드 확인, 실기 미확인
 - **브라우저 화면 기능 3차** (`Doc/JGOS_브라우저_화면기능_3차.md`)
   - CSS: transform, animation/transition, filter, clip-path, 합성, 원형/원뿔 그라데이션, 그림자, 다단, line-clamp, `:has()` 등 추가
   - SVG 렌더러(`web_layout_svg.h`)와 캔버스 렌더러(`web_layout_canvas.h`)를 새로 작성, iframe을 페이지 안에 표시, 투명 그림 지원

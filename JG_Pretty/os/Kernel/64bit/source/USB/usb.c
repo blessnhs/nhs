@@ -1157,7 +1157,8 @@ void usb_pollInterruptTransfers()
 		for (e = usb_interruptTransfers.head; e; e = e->next)
 		{
 			usb_transfer_t* transfer = e->data;
-			if (transfer->device->gone)
+			// Skip a broken entry with continue, never return: the lock would stay taken and all USB input would stop.
+			if (!transfer || !transfer->device || !transfer->device->port || transfer->device->gone)
 				continue;
 			if (usb_pollTransfer(transfer))
 			{

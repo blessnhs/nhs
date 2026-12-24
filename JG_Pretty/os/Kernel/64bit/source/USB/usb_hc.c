@@ -254,6 +254,9 @@ void usb_scheduleTransfer(usb_transfer_t* transfer)
 
 bool usb_pollTransfer(usb_transfer_t* transfer)
 {
+    if (!transfer || !transfer->device || !transfer->device->port)
+        return false;
+
     if (transfer->device->port->type == &USB_XHCI)
         return xhci_pollTransfer(transfer);
     else if (transfer->device->port->type == &USB_EHCI)
@@ -263,8 +266,15 @@ bool usb_pollTransfer(usb_transfer_t* transfer)
     else if (transfer->device->port->type == &USB_UHCI)
         return uhci_pollTransfer(transfer);
 
-    Printf("\nusb_pollTransfer - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
-        transfer, transfer->device, transfer->device->port, transfer->device->port->type);
+    // Polled every millisecond: say it once per second at most
+    static QWORD nextLog;
+    QWORD now = GetTickCount();
+    if (now >= nextLog)
+    {
+        nextLog = now + 1000;
+        Printf("\nusb_pollTransfer - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
+            transfer, transfer->device, transfer->device->port, transfer->device->port->type);
+    }
     return false;
 }
 
