@@ -11,7 +11,7 @@ CFLAGS32 = -target i386-unknown-windows -ffreestanding -fno-stack-protector \
 .PHONY: all clean
 
 # Note: videoplayer.exe is prebuilt with FFmpeg MSVC /MT (see scratch/build_videoplayer.bat)
-all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe launcher/launcher.exe calendar/calendar.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
+all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe launcher/launcher.exe calendar/calendar.exe jgblocks/jgblocks.exe jgrobot/jgrobot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -210,5 +210,19 @@ clean:
 
 calendar.obj: calendar.c utf8_euckr.h
 calendar/calendar.exe: calendar.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+jgblocks.obj: jgblocks.c jg_game.h
+	$(CLANG) $(CFLAGS) -O2 -c -o $@ $<
+
+jgblocks/jgblocks.exe: jgblocks.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+jgrobot.obj: jgrobot.c jg_game.h
+	$(CLANG) $(CFLAGS) -O2 -c -o $@ $<
+
+jgrobot/jgrobot.exe: jgrobot.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
