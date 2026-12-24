@@ -3452,12 +3452,18 @@ static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
     }
     if (!targetEp) { usb_releaseDevice(u); return -1; }
 
+    if (req->isIn)
+    {
+        int received = usb_bulkIn(u, targetEp, req->buffer, req->length, req->pad);
+        usb_releaseDevice(u);
+        return received;
+    }
+
     usb_transfer_t xfer;
     MemSet(&xfer, 0, sizeof(xfer));
     usb_constructTransfer(u, &xfer, USB_BULK, targetEp);
     xfer.timeoutMs = req->pad; /* 0 = default 5000ms, >0 = custom ms timeout */
-    if (req->isIn) usb_inTransaction(&xfer, false, req->buffer, req->length);
-    else           usb_outTransaction(&xfer, false, req->buffer, req->length);
+    usb_outTransaction(&xfer, false, req->buffer, req->length);
     usb_scheduleTransfer(&xfer);
     usb_waitForTransfer(&xfer);
     int res = xfer.success ? (int)xfer.actualLength : -1;

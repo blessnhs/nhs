@@ -572,4 +572,7 @@ bool xhci_pollTransfer(usb_transfer_t* transfer);
 void xhci_waitForTransfer(usb_transfer_t* transfer);
 void xhci_destructTransfer(usb_transfer_t* transfer);
 
+#define XHCI_RX_SIZE 32768 // largest receive that stays on the ring
+int xhci_receiveBulk(usb_device_t* dev, usb_endpoint_t* ep, void* buffer, uint32_t length, uint32_t timeoutMs);
+
 #endif

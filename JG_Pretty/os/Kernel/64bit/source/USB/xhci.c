@@ -1671,7 +1671,8 @@ void xhci_resetEndpointToggle(usb_device_t* dev, usb_endpoint_t* ep)
     if (!dev || dev->gone || !ep || ep->type == EP_CONTROL)
         return;
     usb_lock(&ep->lock); // no transfer may be on the ring
-    xhci_reconfigureEndpoint(dev, ep);
+    xhci_reconfigureEndpoint(dev, ep); // also takes a kept receive off the ring
+    ep->rxArmed = false;
     usb_unlock(&ep->lock);
 }
 
@@ -2363,6 +2364,131 @@ void xhci_destructTransfer(usb_transfer_t* transfer)
 
     if (slotNr > 0 && slotNr <= MAX_HC_SLOTS && x->slots[slotNr-1] && DCI > 0 && DCI <= NUM_ENDPOINTS)
         x->slots[slotNr-1]->endpoints[DCI-1].timeTransfer = x->slots[slotNr-1]->endpoints[DCI-1].timeEvent = 0;
+}
+
+static void xhci_armReceive(xhci_t* x, uint8_t slotNr, uint8_t DCI, usb_endpoint_t* ep, uint32_t length)
+{
+    uint64_t bufPhys = (uint64_t)paging_getPhysAddr(ep->rxBuffer);
+    xhci_xfer_DataStageTRB_t TD = { 0 };
+    TD.TRBtype = TRB_TYPE_NORMAL;
+    TD.DIR = 1;
+    TD.IOC = 1;
+    TD.ISP = 1;
+    TD.transferLength = length;
+    TD.dataBufferPtrLo = (uint32_t)(bufPhys & 0xFFFFFFFFULL);
+    TD.dataBufferPtrHi = (uint32_t)(bufPhys >> 32);
+
+    ep->rxLength = length;
+    ep->rxSince = GetTickCount();
+    ep->rxArmed = true;
+    xhci_enqueueTransfer(x, (xhci_xfer_NormalTRB_t*)&TD, slotNr, DCI);
+    x->slots[slotNr-1]->endpoints[DCI-1].tdOpen = false;
+    xhci_setEnqueueTransferPtr(x, slotNr, DCI);
+    xhci_ringDoorbell_Device(x, slotNr, DCI, 0);
+}
+
+// Bulk IN for devices that send at any time (Wi-Fi). The transfer is not cancelled when the
+// timeout is over: it stays on the ring and the next call takes its data. Cancelling costs two
+// controller commands per call, and nothing could be received until the next call.
+// Returns the number of bytes, 0 if nothing arrived in time, -1 on error or unplug.
+int xhci_receiveBulk(usb_device_t* dev, usb_endpoint_t* ep, void* buffer, uint32_t length, uint32_t timeoutMs)
+{
+    hc_port_t* port = (hc_port_t*)dev->port->data;
+    xhci_t* x = (xhci_t*)port->hc;
+    uint8_t portNr = (uint8_t)(size_t)port->data;
+    if (!x || portNr == 0 || portNr > MAX_HC_PORTS)
+        return -1;
+    uint8_t DCI = calculateDCI(ep);
+    if (length > XHCI_RX_SIZE)
+        length = XHCI_RX_SIZE;
+
+    usb_lock(&ep->lock);
+    uint8_t slotNr = x->portSlotLink[portNr - 1].slotNr;
+    if (dev->gone || slotNr == 0 || slotNr == 0xFF || slotNr > MAX_HC_SLOTS)
+    {
+        usb_unlock(&ep->lock);
+        return -1;
+    }
+    if (!ep->rxBuffer)
+        ep->rxBuffer = xhci_alloc_dma_buf(XHCI_RX_SIZE, &ep->rxAlloc); // freed by usb_destroyDevice
+    if (!ep->rxBuffer)
+    {
+        usb_unlock(&ep->lock);
+        return -1;
+    }
+
+    xhci_endpoint_t* xe = &x->slots[slotNr-1]->endpoints[DCI-1];
+    int result = 0;
+
+    // The caller cannot take as much as the waiting transfer may bring
+    if (ep->rxArmed && length < ep->rxLength &&
+        __atomic_load_n(&xe->pendingTransfer, __ATOMIC_ACQUIRE) &&
+        xhci_stopAndFlushEndpoint(x, slotNr, DCI, true) && !xe->tdDone)
+        ep->rxArmed = false;
+
+    if (!ep->rxArmed)
+        xhci_armReceive(x, slotNr, DCI, ep, length);
+
+    QWORD start = GetTickCount();
+    unsigned loops = 0;
+    while (__atomic_load_n(&xe->pendingTransfer, __ATOMIC_ACQUIRE))
+    {
+        if (x->OpRegs->status & STS_EINT)
+            x->OpRegs->status = STS_EINT;
+        xhci_parseEvents(x);
+        if (!__atomic_load_n(&xe->pendingTransfer, __ATOMIC_ACQUIRE))
+            break;
+
+        if (dev->gone || ((unsigned)portNr <= x->hc.rootPortCount &&
+                          !(x->OpRegs->PortReg[portNr - 1].portsc & PORT_CCS)))
+        {
+            result = -1;
+            break;
+        }
+        QWORD now = GetTickCount();
+        if (now - start >= timeoutMs || loops >= 500000U)
+        {
+            // Long silence: put it on the ring again, in case the endpoint was restarted
+            // or a completion event was lost
+            if (now - ep->rxSince >= 1000)
+            {
+                ep->rxSince = now;
+                xhci_stopAndFlushEndpoint(x, slotNr, DCI, true); // pendingTransfer is false if it worked
+            }
+            break;
+        }
+        if (loops > 2000)
+            Schedule();
+        else
+            __asm__ volatile("pause");
+        loops++;
+    }
+
+    if (result == 0 && !__atomic_load_n(&xe->pendingTransfer, __ATOMIC_ACQUIRE))
+    {
+        ep->rxArmed = false;
+        if (xe->tdDone && (xe->transferError == 1 || xe->transferError == 13)) // success, short packet
+        {
+            uint32_t received = (xe->transferResidual < ep->rxLength) ? ep->rxLength - xe->transferResidual : 0;
+            if (received > length)
+                received = length;
+            if (received > 0)
+                MemCpy(buffer, ep->rxBuffer, received);
+            result = (int)received;
+        }
+        else if (xe->tdDone)
+        {
+            DebugLog_Write("XHCI", "RX_ERR slot=%u dci=%u err=%u epState=%u",
+                           slotNr, DCI, xe->transferError, xhci_getEndpointState(x, slotNr, DCI));
+            if (xhci_getEndpointState(x, slotNr, DCI) == 2)
+                xhci_recoverHaltedEndpoint(x, slotNr, DCI);
+            result = -1;
+        }
+        if (result >= 0 && !dev->gone)
+            xhci_armReceive(x, slotNr, DCI, ep, length); // receive on while the caller works
+    }
+    usb_unlock(&ep->lock);
+    return result;
 }
 
 

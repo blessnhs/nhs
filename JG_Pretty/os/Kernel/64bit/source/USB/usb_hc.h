@@ -45,6 +45,7 @@ void usb_outTransaction(usb_transfer_t* transfer, bool controlHandshake, const v
 void usb_scheduleTransfer(usb_transfer_t* transfer);
 bool usb_pollTransfer(usb_transfer_t* transfer);
 void usb_waitForTransfer(usb_transfer_t* transfer);
+int  usb_bulkIn(usb_device_t* device, usb_endpoint_t* endpoint, void* buffer, uint32_t length, uint32_t timeoutMs); // bytes, 0: nothing arrived (xHCI), -1: failed; timeoutMs 0: default
 void usb_destructTransfer(usb_transfer_t* transfer);
 
 void hc_setupUSBDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed);

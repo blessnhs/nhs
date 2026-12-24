@@ -72,6 +72,13 @@ typedef struct
     uint8_t             interval;
     uint8_t             maxBurst;
     usb_lock_t          lock;   // one synchronous transfer at a time (toggle, transfer ring)
+
+    // Receive that stays on the transfer ring between calls (xhci_receiveBulk), zero if unused
+    void*               rxBuffer;
+    void*               rxAlloc;    // start of the allocation rxBuffer lies in
+    uint32_t            rxLength;
+    QWORD               rxSince;    // tick at which it was put on the ring
+    bool                rxArmed;
 } usb_endpoint_t;
 
 typedef enum { USB_FULLSPEED = 1, USB_LOWSPEED = 2, USB_HIGHSPEED = 3, USB_SUPERSPEED = 4 } usb_speed_t;

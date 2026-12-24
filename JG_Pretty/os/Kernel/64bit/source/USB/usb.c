@@ -231,6 +231,12 @@ void usb_destroyDevice(usb_device_t* device)
         device->totalConfigDescriptor = 0;
         device->totalConfigDescriptorSize = 0;
     }
+    for (el = device->endpoints.head; el; el = el->next)
+    {
+        usb_endpoint_t* ep = el->data;
+        if (ep->rxAlloc) // the controller no longer uses the slot
+            FreeMemory(ep->rxAlloc);
+    }
     list_destruct(&device->interfaces);
     list_destruct(&device->endpoints);
     FreeMemory(device);

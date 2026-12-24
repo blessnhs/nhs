@@ -283,6 +283,26 @@ void usb_waitForTransfer(usb_transfer_t* transfer)
             transfer, transfer->device, transfer->device->port, transfer->device->port->type);
 }
 
+int usb_bulkIn(usb_device_t* device, usb_endpoint_t* endpoint, void* buffer, uint32_t length, uint32_t timeoutMs)
+{
+    // A short timeout means that the caller polls: keep the transfer on the ring between the
+    // polls. Once that was done, all receives of the endpoint have to go the same way.
+    if (device->port->type == &USB_XHCI &&
+        (endpoint->rxBuffer || (timeoutMs > 0 && timeoutMs < 1000 && length <= XHCI_RX_SIZE)))
+        return xhci_receiveBulk(device, endpoint, buffer, length, timeoutMs ? timeoutMs : 5000);
+
+    usb_transfer_t transfer;
+    MemSet(&transfer, 0, sizeof(transfer));
+    usb_constructTransfer(device, &transfer, USB_BULK, endpoint);
+    transfer.timeoutMs = (uint16_t)timeoutMs;
+    usb_inTransaction(&transfer, false, buffer, length);
+    usb_scheduleTransfer(&transfer);
+    usb_waitForTransfer(&transfer);
+    int result = transfer.success ? (int)transfer.actualLength : -1;
+    usb_destructTransfer(&transfer);
+    return result;
+}
+
 void usb_destructTransfer(usb_transfer_t* transfer)
 {
     // Take it out of the polling list first; the poll task must not see freed buffers.
