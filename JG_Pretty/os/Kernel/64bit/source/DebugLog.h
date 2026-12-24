@@ -7,6 +7,7 @@
 #define DEBUGLOG_SIZE         (64 * 1024)
 #define DEBUGLOG_SECTOR_SIZE  512
 #define DEBUGLOG_MAX_SECTORS  (DEBUGLOG_SIZE / DEBUGLOG_SECTOR_SIZE)
+#define DEBUGLOG_EMERGENCY_SECTORS 48   // one crash report is about 4KB plus whatever was pending
 
 // Initialize pre-allocated JGOSDBG.LOG on USB FAT32 (fallback: any FAT32)
 void DebugLog_Init(void);
@@ -24,9 +25,10 @@ char DebugLog_GetDriveLetter(void);
 
 // Crash-time helpers (zero-malloc, zero-lock framebuffer banner + bounded flush)
 void DebugLog_ResolveSymbol(QWORD addr, char* out, int outCap);
-void DebugLog_DrawCrashOverlay(int vector, const char* vecName, QWORD errCode,
-                               QWORD rip, QWORD rsp, QWORD rflags, QWORD cr2,
-                               WORD apicId, QWORD taskId);
+QWORD DebugLog_KernelFunctionStart(QWORD addr);     // 0 if addr is not in kernel code
+void DebugLog_DrawCrashLines(const char* const* lines, int count);
+void DebugLog_SetCrashMode(BOOL on);
+void DebugLog_MarkCoreCrashed(WORD core);
 void DebugLog_EmergencyFlushFromException(void);
 
 // Freeze / deadlock / watchdog diagnostics & F12 manual dump

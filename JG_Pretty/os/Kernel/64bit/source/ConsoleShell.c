@@ -40,6 +40,7 @@
 #include "FS/vfs.h"
 #include "WIN32/PELoader.h"
 #include "VNCViewer.h"
+#include "CrashDump.h"
 #include "USB/usb_audio.h"
 #include "USB/usb_video.h"
 // �뜝�럥�맶�뜝�럥�쑅�뜝�럥裕됵옙�쐻占쎈윞�굜�굩�삕占쎌맶�뜝�럥�쑅�뜝�럩�젉占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥夷⑨옙�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�맶�뜝�럥�쑅占쎈쐻占쎈짗占쎌굲占쎈쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅�뜝�럡�꺓�뜝�럥�맶�뜝�럥�쑅�뜝�룞�삕占쎈쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪占쎌죧占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲
@@ -106,6 +107,7 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
 		{"winexec","Run Windows PE32 or PE32+ executable, ex) winexec D:/WinApps/hello/hello.exe",WinExecCmd},
 		{"vnc","Open Remote Desktop (VNC), ex) vnc 10.0.2.2 5900",VncCmd},
 		{"http","Fetch HTTP/1.1 URL and display text, ex) http http://example.com/",HttpCmd},
+		{"crashtest","Raise a test exception (STOPS THIS CORE), ex) crashtest pf (de, ud, gp, pf)",CrashTestCmd},
 		{"wget","Download HTTP/1.1 URL to VFS file, ex) wget http://example.com/ C:/index.html",WgetCmd},
 };
 
@@ -2479,6 +2481,16 @@ static void HttpCmd( const char* pcParameterBuffer )
     }
     Printf( "\n" );
     HTTP_FreeResponse( &resp );
+}
+
+static void CrashTestCmd( const char* pcParameterBuffer )
+{
+    char vcKind[ 32 ];
+    PARAMETERLIST stList;
+    InitializeParameter( &stList, pcParameterBuffer );
+    if( GetNextParameter( &stList, vcKind ) == 0 || CrashDump_Test( vcKind ) == FALSE )
+        Printf( "ex) crashtest pf\n  pf: bad address  gp: non-canonical address  de: divide by zero  ud: bad opcode\n"
+                "  The core running this shell stops. Use it only to check the crash screen.\n" );
 }
 
 static void WgetCmd( const char* pcParameterBuffer )

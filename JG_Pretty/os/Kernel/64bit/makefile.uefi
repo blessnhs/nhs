@@ -47,6 +47,8 @@ ENTRYPOINTSOURCEFILE = ../$(SOURCEDIRECTORY)/EntryPoint.s
 ENTRYPOINTOBJECTFILE = EntryPoint.o
 
 CSOURCEFILES        = $(wildcard ../$(SOURCEDIRECTORY)/*.c ../$(SOURCEDIRECTORY)/*/*.c)
+# Any header change rebuilds every C file: stale objects with an old struct layout crash at run time
+HEADERFILES         = $(wildcard ../$(SOURCEDIRECTORY)/*.h ../$(SOURCEDIRECTORY)/*/*.h)
 ASSEMBLYSOURCEFILES = $(wildcard ../$(SOURCEDIRECTORY)/*.asm)
 COBJECTFILES        = $(notdir $(patsubst %.c,%.o,$(CSOURCEFILES)))
 ASSEMBLYOBJECTFILES = $(notdir $(patsubst %.asm,%.o,$(ASSEMBLYSOURCEFILES)))
@@ -54,40 +56,40 @@ ASSEMBLYOBJECTFILES = $(notdir $(patsubst %.asm,%.o,$(ASSEMBLYSOURCEFILES)))
 $(ENTRYPOINTOBJECTFILE): $(ENTRYPOINTSOURCEFILE)
 	$(NASM64) -o $@ $<
 
-%.o: ../$(SOURCEDIRECTORY)/%.c
+%.o: ../$(SOURCEDIRECTORY)/%.c $(HEADERFILES)
 	$(GCC64) -o $@ $<
 
-%.o: ../$(USB_SOURCEDIRECTORY)/%.c
+%.o: ../$(USB_SOURCEDIRECTORY)/%.c $(HEADERFILES)
 	$(GCC64) -o $@ $<
 
-%.o: ../$(HID_SOURCEDIRECTORY)/%.c
+%.o: ../$(HID_SOURCEDIRECTORY)/%.c $(HEADERFILES)
 	$(GCC64) -o $@ $<
 
-%.o: ../$(STORAGE_SOURCEDIRECTORY)/%.c
+%.o: ../$(STORAGE_SOURCEDIRECTORY)/%.c $(HEADERFILES)
 	$(GCC64) -o $@ $<
 
-%.o: ../$(NETWORK_SOURCEDIRECTORY)/%.c
+%.o: ../$(NETWORK_SOURCEDIRECTORY)/%.c $(HEADERFILES)
 	$(GCC64) -o $@ $<
 
-%.o: ../$(NETPROTOCOL_SOURCEDIRECTORY)/%.c
+%.o: ../$(NETPROTOCOL_SOURCEDIRECTORY)/%.c $(HEADERFILES)
 	$(GCC64) -o $@ $<
 
-%.o: ../$(FAT32_SOURCEDIRECTORY)/%.c
+%.o: ../$(FAT32_SOURCEDIRECTORY)/%.c $(HEADERFILES)
 	$(GCC64) -o $@ $<
 
-%.o: ../$(FS_SOURCEDIRECTORY)/%.c
+%.o: ../$(FS_SOURCEDIRECTORY)/%.c $(HEADERFILES)
 	$(GCC64) -o $@ $<
 
-%.o: ../$(MODULE_SOURCEDIRECTORY)/%.c
+%.o: ../$(MODULE_SOURCEDIRECTORY)/%.c $(HEADERFILES)
 	$(GCC64) -o $@ $<
 
-%.o: ../$(WIN32_SOURCEDIRECTORY)/%.c
+%.o: ../$(WIN32_SOURCEDIRECTORY)/%.c $(HEADERFILES)
 	$(GCC64) -o $@ $<
 
-%.o: ../$(AUDIO_SOURCEDIRECTORY)/%.c
+%.o: ../$(AUDIO_SOURCEDIRECTORY)/%.c $(HEADERFILES)
 	$(GCC64) -o $@ $<
 
-%.o: ../$(GPU_SOURCEDIRECTORY)/%.c
+%.o: ../$(GPU_SOURCEDIRECTORY)/%.c $(HEADERFILES)
 	$(GCC64) -o $@ $<
 
 %.o: ../$(SOURCEDIRECTORY)/%.asm
