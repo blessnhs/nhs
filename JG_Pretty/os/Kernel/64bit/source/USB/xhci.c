@@ -22,6 +22,35 @@ static void* xhci_allocAligned(size_t size, size_t align)
     return aligned;
 }
 
+// Waits up to ms milliseconds. (WAIT_FOR_CONDITION counts PIT ticks of 0.84 us: the waits for
+// the reset and the BIOS were over after a few milliseconds, the specification allows a second.)
+#define XHCI_WAIT_MS(condition, ms) \
+    do { for (unsigned waited_ = 0; !(condition) && waited_ < (ms); waited_++) usb_delayMs(1); } while (0)
+
+// The xHC writes the device context with 32 or 64 byte entries; entry 0 is the slot,
+// entry DCI the endpoint.
+static xhci_slotContext_t* xhci_outSlot(xhci_t* x, uint8_t slotNr)
+{
+    return (xhci_slotContext_t*)x->devContextPtr[slotNr-1];
+}
+
+static xhci_endpointContext_t* xhci_outEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI)
+{
+    return (xhci_endpointContext_t*)((uint8_t*)x->devContextPtr[slotNr-1] + DCI * x->contextSize);
+}
+
+// Physical address of the input context in the layout of this controller
+static uint32_t xhci_inputContextPhys(xhci_t* x, uint8_t slotNr)
+{
+    if (x->contextSize == 32)
+        return (uint32_t)paging_getPhysAddr(x->devInputContextPtr[slotNr-1]);
+    const uint8_t* from = (const uint8_t*)x->devInputContextPtr[slotNr-1];
+    uint8_t* to = x->hwInputContext[slotNr-1];
+    for (unsigned i = 0; i < sizeof(xhci_InputContext_t) / 32; i++)
+        MemCpy(to + i * x->contextSize, from + i * 32, 32);
+    return (uint32_t)paging_getPhysAddr(to);
+}
+
 static void xhci_handler(pciDev_t* device);
 static void xhci_analyze(xhci_t* x);
 static void xhci_start(xhci_t* x);
@@ -154,7 +183,88 @@ static void xhci_power_root_ports(xhci_t* x)
             powered = true;
         }
     }
-    if (powered) WaitUsingDirectPIT(100);
+    if (powered) usb_delayMs(100);
+}
+
+// Extended capability 2 (Supported Protocol) tells which root ports are USB 3 ports
+static void xhci_findUSB3Ports(xhci_t* x)
+{
+    uint32_t offset = (x->CapRegs->hccparams1 >> 16) << 2;
+    for (unsigned n = 0; offset && n < 64; n++)
+    {
+        volatile uint32_t* cap = (volatile uint32_t*)((uint8_t*)x->bar + offset);
+        uint32_t head = cap[0];
+        if (head == 0xFFFFFFFFU) break;
+        if ((head & 0xFF) == 2)
+        {
+            uint32_t range = cap[2];
+            unsigned first = range & 0xFF, count = (range >> 8) & 0xFF;
+            DebugLog_Write("XHCI", "PROTOCOL usb%u ports=%u+%u", head >> 24, first, count);
+            if ((head >> 24) >= 3)
+                for (unsigned port = first; port && port < first + count && port <= MAX_HC_PORTS; port++)
+                    x->portIsUSB3[port - 1] = true;
+        }
+        uint32_t next = (head >> 8) & 0xFF;
+        offset = next ? offset + (next << 2) : 0;
+    }
+}
+
+// Intel 7/8/9 series: the USB 3 connectors belong to the EHCI controller, without SuperSpeed,
+// until the operating system switches them over.
+static void xhci_routeIntelPorts(xhci_t* x)
+{
+    if (x->PCIdevice->vendorID != 0x8086) return;
+    bool hasEHCI = false;
+    for (element* item = pci_devices.head; item; item = item->next)
+    {
+        const pciDev_t* dev = item->data;
+        if (dev->vendorID == 0x8086 && dev->classID == 0x0C && dev->subclassID == 0x03 && dev->interfaceID == EHCI)
+            hasEHCI = true;
+    }
+    if (!hasEHCI) return;
+    uint32_t ss = pci_configRead(x->PCIdevice, 0xDC, 4);  // USB3PRM: switchable SuperSpeed ports
+    uint32_t hs = pci_configRead(x->PCIdevice, 0xD4, 4);  // XUSB2PRM: switchable USB 2 ports
+    if (ss == 0xFFFFFFFFU || hs == 0xFFFFFFFFU) return;
+    pci_configWrite_dword(x->PCIdevice, 0xD8, ss);        // USB3_PSSEN
+    pci_configWrite_dword(x->PCIdevice, 0xD0, hs);        // XUSB2PR
+    DebugLog_Write("XHCI", "INTEL_ROUTE ss=0x%X hs=0x%X", ss, hs);
+    usb_delayMs(150); // the devices connect again, now to this controller
+}
+
+// The link of a USB 3 port is stuck: SS.Inactive, Compliance Mode or cold attach. The port may
+// still report a connected device. Only a warm reset helps (USB 3.0 10.3.1).
+static bool xhci_linkIsDead(const xhci_t* x, uint8_t j, uint32_t portsc)
+{
+    if (!x->portIsUSB3[j] || (portsc & PORT_PR)) return false;
+    uint32_t link = (portsc >> 5) & 0xF;
+    return (portsc & PORT_CAS) || link == 6 || link == 10;
+}
+
+static void xhci_warmReset(xhci_t* x, uint8_t j)
+{
+    volatile uint32_t* portsc = &x->OpRegs->PortReg[j].portsc;
+    DebugLog_Write("XHCI", "WARM_RESET port=%u portsc=0x%X", j + 1, *portsc);
+    *portsc = xhci_portsc_preserve(*portsc) | PORT_WPR;
+    XHCI_WAIT_MS((*portsc & PORT_WRC) && !(*portsc & PORT_PR), 300);
+    // The link needs some time to train again
+    XHCI_WAIT_MS((*portsc & (PORT_CCS | PORT_PED)) == (PORT_CCS | PORT_PED), 200);
+    *portsc = xhci_portsc_preserve(*portsc) | PORT_WRC | PORT_PRC | PORT_PLC | PORT_CEC | PORT_CSC;
+}
+
+// True if the root port that leads to the device has lost it
+static bool xhci_isUnplugged(xhci_t* x, const usb_device_t* dev)
+{
+    if (dev->gone) return true;
+    const hc_port_t* port = (const hc_port_t*)dev->port->data;
+    for (unsigned depth = 0; port->parentHub && depth < 6; depth++)
+    {
+        if (port->parentHub->gone) return true;
+        port = (const hc_port_t*)port->parentHub->port->data;
+    }
+    unsigned portNr = (unsigned)(size_t)port->data;
+    if (portNr == 0 || portNr > x->hc.rootPortCount) return false;
+    uint32_t portsc = x->OpRegs->PortReg[portNr - 1].portsc;
+    return !(portsc & PORT_CCS) || xhci_linkIsDead(x, (uint8_t)(portNr - 1), portsc);
 }
 
 static void xhci_start(xhci_t* x)
@@ -171,9 +281,22 @@ static void xhci_start(xhci_t* x)
     x->CmdCounter = 0;
     x->EvtCounter = 0;
 
+    x->contextSize = (x->CapRegs->hccparams1 & BIT(2)) ? 64 : 32;
+    for (j=0; j<MAX_HC_PORTS; j++)
+    {
+        x->portIsUSB3[j] = false;
+        x->portWarmResets[j] = 0;
+        x->portWarmRetry[j] = 0;
+    }
+
     xhci_initHC(x);
+    xhci_deactivateLegacySupport(x); // 7.1 - take the controller from the BIOS before the reset
     xhci_resetHC(x);
-    WAIT_FOR_CONDITION(!(x->OpRegs->status & STS_CNR), 100, 10, "xHCI: controller not ready.");
+    XHCI_WAIT_MS(!(x->OpRegs->status & STS_CNR), 1000);
+    xhci_findUSB3Ports(x);
+    DebugLog_Write("XHCI", "START ven=0x%X dev=0x%X hcc=0x%X ctx=%u ports=%u status=0x%X",
+                   x->PCIdevice->vendorID, x->PCIdevice->deviceID, x->CapRegs->hccparams1,
+                   x->contextSize, x->hc.rootPortCount, x->OpRegs->status);
     if ((x->OpRegs->status & STS_CNR) || (x->OpRegs->command & CMD_RESET))
     {
         xhciLastCommandError = 258;
@@ -184,6 +307,7 @@ static void xhci_start(xhci_t* x)
     if (!(x->OpRegs->status & STS_HCH)) // HC not Halted
     {
         xhci_prepareSlotsForControlTransfers(x);
+        xhci_routeIntelPorts(x);
         xhci_power_root_ports(x);
         // Probe all root ports for USB 2.0/3.0 devices already attached at boot!
         uint8_t p;
@@ -226,11 +350,12 @@ static void xhci_resetHC(xhci_t* x)
 
     x->OpRegs->command &= ~CMD_RUN;  // clear Run-Stop-Bit
 
-    WAIT_FOR_CONDITION(x->OpRegs->status & STS_HCH, 300, 100, "Timeout Error: HC Halted-Bit still cleared.\n");
+    XHCI_WAIT_MS(x->OpRegs->status & STS_HCH, 100);
 
     x->OpRegs->command |= CMD_RESET; // set Reset-Bit
 
-    WAIT_FOR_CONDITION((x->OpRegs->command & CMD_RESET) == 0, 300, 100, "Timeout Error: xHC Reset-Bit still set.\n");
+    usb_delayMs(1); // Intel: no register access right after the reset
+    XHCI_WAIT_MS((x->OpRegs->command & CMD_RESET) == 0, 1000);
 }
 
 static void xhci_configureInterrupts(xhci_t* x)
@@ -249,8 +374,6 @@ static void xhci_startHC(xhci_t* x)
     textColor(TEXT);
   #endif
 
-    xhci_deactivateLegacySupport(x); // 7.1
-
     x->OpRegs->devnotifctrl = 0x2;   // device notification control register (5.4.4)
                                      // only for debugging a value other than 0x2 (cf. note below Table 35)
 
@@ -260,7 +383,7 @@ static void xhci_startHC(xhci_t* x)
     x->OpRegs->config = (x->OpRegs->config & ~0xFFU) | useSlots;
 
     // Program DCBAAP via 32-bit DWORD MMIO writes (QEMU xhci_oper_ops requires 4-byte accesses!)
-    x->virt_deviceContextPointerArrayBase = xhci_allocAligned(sizeof(xhci_DeviceContextArray_t), 64);
+    x->virt_deviceContextPointerArrayBase = xhci_allocAligned(sizeof(xhci_DeviceContextArray_t), 4096);
     {
         uint64_t dcbaapPhys = (uint64_t)paging_getPhysAddr(x->virt_deviceContextPointerArrayBase);
         x->OpRegs->dcbaapLo = (uint32_t)(dcbaapPhys & 0xFFFFFFFFULL);
@@ -292,14 +415,16 @@ static void xhci_startHC(xhci_t* x)
     uint16_t i=0;
     for (i=0; i<MAX_HC_SLOTS; i++)
     {
-        x->devContextPtr[i] = xhci_allocAligned(sizeof(xhci_DeviceContext_t), 64);
+        // must not cross a page boundary (Table 6-1)
+        x->devContextPtr[i] = xhci_allocAligned(32 * x->contextSize, 4096);
         x->virt_deviceContextPointerArrayBase->devContextPtr[i] = (uintptr_t)paging_getPhysAddr(x->devContextPtr[i]);
     }
 
     // Input Device Contexts
     for (i=0; i<MAX_HC_SLOTS; i++)
     {
-        x->devInputContextPtr[i] = xhci_allocAligned(sizeof(xhci_InputContext_t), 64);
+        x->devInputContextPtr[i] = xhci_allocAligned(sizeof(xhci_InputContext_t), 4096);
+        x->hwInputContext[i] = (x->contextSize == 32) ? 0 : xhci_allocAligned(33 * x->contextSize, 4096);
     }
 
     // Transfer Rings
@@ -401,6 +526,8 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
         }
         // Clear PRC
         x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(x->OpRegs->PortReg[j].portsc) | PORT_PRC;
+        if (x->portIsUSB3[j] && !(x->OpRegs->PortReg[j].portsc & PORT_PED))
+            xhci_warmReset(x, j);
     }
 
     psc = x->OpRegs->PortReg[j].portsc;
@@ -435,13 +562,15 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
     }
 
     uint8_t slotNr = x->portSlotLink[j].slotNr;
-    if (x->devContextPtr[slotNr - 1]->slotContext.slotState > 1)
+    if (xhci_outSlot(x, slotNr)->slotState > 1)
     {
         xhci_Reset_Device_Command(x, slotNr);
         xhci_ringDoorbellAndWait_HC(x);
     }
 
-    usb_speed_t speed = (x->OpRegs->PortReg[j].portsc & 0x3C00) >> 10;
+    // Speed IDs above 4 are the faster SuperSpeedPlus rates; only the slot context needs them
+    uint8_t portSpeed = (x->OpRegs->PortReg[j].portsc & 0x3C00) >> 10;
+    usb_speed_t speed = (portSpeed > USB_SUPERSPEED) ? USB_SUPERSPEED : (usb_speed_t)portSpeed;
     Printf("\nxHCI Port %u: device attached (slot=%u, speed=%u)\n", j + 1, slotNr, speed);
 
     xhci_InputContext_t* inputContext = x->devInputContextPtr[slotNr - 1];
@@ -451,7 +580,7 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
     inputContext->ICC.A = BIT(0) | BIT(1);
     inputContext->ICC.D = 0; // Drop flags MUST be 0 on Address Device!
 
-    inputContext->DC.slotContext.speed             = speed;
+    inputContext->DC.slotContext.speed             = portSpeed;
     inputContext->DC.slotContext.contextEntries    = 1;
     inputContext->DC.slotContext.rootHubPortNumber = j + 1; // ACTUAL 1-based root hub port!
     inputContext->DC.slotContext.usbDeviceAddress  = 0;
@@ -479,6 +608,8 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
                        j + 1, x->portProbeAttempts[j], xhciLastCommandError);
         xhci_detachRootDevice(x, j);
     }
+    else if (port->device)
+        x->portWarmResets[j] = 0;
 }
 
 // Puts all transfer rings of a slot back into their initial state. The slot must be disabled.
@@ -535,7 +666,7 @@ static void xhci_detachRootDevice(xhci_t* x, uint8_t j)
         xhci_ringDoorbellAndWait_HC(x);
 
         // released devContext (slot) to be filled by zero in Disabled State (owner: software)
-        MemSet(x->devContextPtr[slotNr-1], 0, sizeof(xhci_DeviceContext_t));
+        MemSet(x->devContextPtr[slotNr-1], 0, 32 * x->contextSize);
         xhci_resetSlotRings(x, slotNr);
     }
     x->portsEnabled[j] = false;
@@ -567,6 +698,26 @@ static void xhci_portCheck(xhci_t* x)
         bool attached = (status & PORT_CCS) != 0;
         bool changed  = (status & PORT_CSC) != 0;
         hc_port_t* port = x->hc.ports.data[j];
+
+        // Unplugged USB 3 devices can leave the port "connected" with a dead link. Without a
+        // warm reset the port does not see the next device either.
+        if (xhci_linkIsDead(x, j, status))
+        {
+            if (port->device)
+            {
+                DebugLog_Write("XHCI", "LINK_DEAD port=%u portsc=0x%X", j + 1, status);
+                xhci_detachRootDevice(x, j);
+            }
+            if (GetTickCount() < x->portWarmRetry[j])
+                continue;
+            if (x->portWarmResets[j] < 3) x->portWarmResets[j]++;
+            xhci_warmReset(x, j);
+            x->portWarmRetry[j] = GetTickCount() + (x->portWarmResets[j] < 3 ? 200 : 5000);
+            x->portProbeAttempts[j] = 0;
+            if (x->OpRegs->PortReg[j].portsc & PORT_CCS)
+                xhci_detectDevice(x, j);
+            continue;
+        }
 
         if (!attached) x->portProbeAttempts[j] = 0;
         if (changed)
@@ -694,6 +845,20 @@ static void xhci_ringDoorbellAndWait_HC(xhci_t* x)
                            x->OpRegs->status, x->CmdCounter, x->EvtCounter,
                            GetTickCount() - startTick, loops);
             xhciLastCommandError = 256;
+            // The controller still works on the command and would never start another one:
+            // abort it (4.6.1.2) and let the ring go on behind it.
+            {
+                uint64_t next = (uint64_t)paging_getPhysAddr(x->virtEnqCmdRingPtr) | (x->CmdRingProducerCycleState ? 1U : 0U);
+                x->OpRegs->crcrLo = (uint32_t)next | BIT(2); // CA
+                x->OpRegs->crcrHi = (uint32_t)(next >> 32);
+                XHCI_WAIT_MS(!(x->OpRegs->crcrLo & BIT(3)), 1000);
+                xhci_parseEvents(x); // "aborted" and "ring stopped" events
+                if (!(x->OpRegs->crcrLo & BIT(3)))
+                {
+                    x->OpRegs->crcrLo = (uint32_t)next;
+                    x->OpRegs->crcrHi = (uint32_t)(next >> 32);
+                }
+            }
             __atomic_store_n(&x->CmdPending, 0, __ATOMIC_RELEASE);
             break;
         }
@@ -902,7 +1067,7 @@ static void updateEndpointInformation(xhci_t* x, uint8_t slotNr, usb_endpoint_t*
         uint16_t baseMps = rawMps & 0x07FFU;
         uint8_t  burst   = (ep->type == EP_ISOCHRONOUS || ep->type == EP_INTERRUPT)
                            ? (uint8_t)((rawMps >> 11) & 0x03U) : 0;
-        if (x->devInputContextPtr[slotNr-1]->DC.slotContext.speed == USB_SUPERSPEED)
+        if (x->devInputContextPtr[slotNr-1]->DC.slotContext.speed >= USB_SUPERSPEED)
         {
             if (ep->type == EP_CONTROL)
                 baseMps = 512;
@@ -994,6 +1159,10 @@ void xhci_updateEndpointInformation(hc_port_t* hc_port)
         for (el = dev->endpoints.head; el; el = el->next)
         {
             usb_endpoint_t* ep = el->data;
+            // The UASP pipes of a disk are an alternate setting that is never selected
+            if (ep->interface && ep->interface->descriptor.interfaceClass == 0x08 &&
+                ep->interface->descriptor.alternateSetting != 0)
+                continue;
             inputContext->DC.slotContext.contextEntries = max(inputContext->DC.slotContext.contextEntries, calculateDCI(ep));
 
             updateEndpointInformation(x, slotNr, ep);
@@ -1303,7 +1472,7 @@ static void xhci_Address_Device_Command(xhci_t* x, uint8_t slotNr, bool BSR)
     Printf("\nxhci_Address_Device_Command BSR=%u", BSR);
 
     xhci_cmd_DeviceTRB_t cmdAddr = {0};
-    cmdAddr.InputContextPtrLo = paging_getPhysAddr(x->devInputContextPtr[slotNr-1]);
+    cmdAddr.InputContextPtrLo = xhci_inputContextPhys(x, slotNr);
     cmdAddr.InputContextPtrHi = 0;
     cmdAddr.TRBtype = TRB_TYPE_ADDRESS_DEVICE; // 6.4.3.4 Address Device Command TRB
     cmdAddr.SlotID = slotNr;
@@ -1320,7 +1489,7 @@ static void xhci_Address_Device_Command(xhci_t* x, uint8_t slotNr, bool BSR)
 static uint8_t xhci_getEndpointState(xhci_t* x, uint8_t slotNr, uint8_t DCI)
 {
     if (!x->devContextPtr[slotNr-1]) return 0;
-    return x->devContextPtr[slotNr-1]->endpointContext[DCI-1].epState;
+    return xhci_outEndpoint(x, slotNr, DCI)->epState;
 }
 
 static void xhci_recoverHaltedEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI)
@@ -1502,11 +1671,11 @@ void xhci_configureHubSlot(usb_device_t* hubDev, uint8_t numPorts, uint8_t ttt, 
     pSlot->TTT = (hubDev->speed == USB_HIGHSPEED) ? (ttt & 0x3U) : 0;
     pSlot->MTT = (hubDev->speed == USB_HIGHSPEED && mtt) ? 1 : 0;
 
-    if (x->devContextPtr[slotNr - 1]->slotContext.slotState >= 3)
+    if (xhci_outSlot(x, slotNr)->slotState >= 3)
     {
         uint32_t savedA = inputContext->ICC.A;
         uint32_t savedD = inputContext->ICC.D;
-        uint8_t outEntries = x->devContextPtr[slotNr - 1]->slotContext.contextEntries;
+        uint8_t outEntries = xhci_outSlot(x, slotNr)->contextEntries;
         if (pSlot->contextEntries < outEntries) pSlot->contextEntries = outEntries;
         inputContext->ICC.D = 0;
         inputContext->ICC.A = BIT(0);
@@ -1517,7 +1686,7 @@ void xhci_configureHubSlot(usb_device_t* hubDev, uint8_t numPorts, uint8_t ttt, 
     }
     DebugLog_Write("XHCI", "HUB_CFG slot=%u speed=%u ports=%u ttt=%u mtt=%u state=%u",
                    slotNr, (unsigned)hubDev->speed, numPorts, pSlot->TTT, pSlot->MTT,
-                   x->devContextPtr[slotNr - 1]->slotContext.slotState);
+                   xhci_outSlot(x, slotNr)->slotState);
 }
 
 bool xhci_setupHubChildDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed, usb_device_t* parentHub, uint8_t hubPort)
@@ -1595,7 +1764,7 @@ void xhci_destroyHubChildDevice(hc_t* hc, uint8_t portNumber)
     {
         xhci_Disable_Slot_Command(x, slotNr);
         xhci_ringDoorbellAndWait_HC(x);
-        MemSet(x->devContextPtr[slotNr - 1], 0, sizeof(xhci_DeviceContext_t));
+        MemSet(x->devContextPtr[slotNr - 1], 0, 32 * x->contextSize);
         xhci_resetSlotRings(x, slotNr);
     }
     x->portSlotLink[portNumber].slotNr = 0xFF;
@@ -1605,7 +1774,7 @@ void xhci_destroyHubChildDevice(hc_t* hc, uint8_t portNumber)
 static void xhci_Configure_Endpoint_Command(xhci_t* x, uint8_t slotNr, bool DC)
 {
     xhci_cmd_DeviceTRB_t cmdConfigEP = {0};
-    cmdConfigEP.InputContextPtrLo = paging_getPhysAddr(x->devInputContextPtr[slotNr-1]);
+    cmdConfigEP.InputContextPtrLo = xhci_inputContextPhys(x, slotNr);
     cmdConfigEP.InputContextPtrHi = 0;
     cmdConfigEP.TRBtype = TRB_TYPE_CONFIGURE_EP; // 6.4.3.5 Configure Endpoint Command TRB
     cmdConfigEP.SlotID = slotNr;
@@ -1679,7 +1848,7 @@ void xhci_resetEndpointToggle(usb_device_t* dev, usb_endpoint_t* ep)
 static void xhci_Evaluate_Context_Command(xhci_t* x, uint8_t slotNr)
 {
     xhci_cmd_DeviceTRB_t cmdEvalContext = {0};
-    cmdEvalContext.InputContextPtrLo = paging_getPhysAddr(x->devInputContextPtr[slotNr-1]);
+    cmdEvalContext.InputContextPtrLo = xhci_inputContextPhys(x, slotNr);
     cmdEvalContext.InputContextPtrHi = 0;
     cmdEvalContext.TRBtype = TRB_TYPE_EVALUATE_CTX; // 6.4.3.6 Evaluate Context Command TRB
     cmdEvalContext.SlotID = slotNr;
@@ -1808,16 +1977,16 @@ uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTran
         xhci_ringDoorbellAndWait_HC(x);
 
         // wait for xHC Addressed State (2)
-        if (x->devContextPtr[slotNr-1]->slotContext.slotState < 2)
+        if (xhci_outSlot(x, slotNr)->slotState < 2)
         {
-            Printf("\nAddress Device Command failed, current xHc slot state: %u", x->devContextPtr[slotNr-1]->slotContext.slotState);
+            Printf("\nAddress Device Command failed, current xHc slot state: %u", xhci_outSlot(x, slotNr)->slotState);
         }
 
       #ifdef _XHCI_DIAGNOSIS_
-        Printf("\nAfter Address Dev Cmd - slotContext.usbDeviceAddress: %u", x->devContextPtr[slotNr-1]->slotContext.usbDeviceAddress);
+        Printf("\nAfter Address Dev Cmd - slotContext.usbDeviceAddress: %u", xhci_outSlot(x, slotNr)->usbDeviceAddress);
       #endif
 
-        return x->devContextPtr[slotNr-1]->slotContext.usbDeviceAddress;
+        return xhci_outSlot(x, slotNr)->usbDeviceAddress;
     }
 
     else if (isSetConfig) // SET_CONFIGURE (Standard Device Request bmRequestType=0x00, bRequest=9)
@@ -1840,14 +2009,14 @@ uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTran
         xhci_ringDoorbellAndWait_HC(x);
 
         // wait for xHC Configured State (3)
-        if (x->devContextPtr[slotNr-1]->slotContext.slotState < 3)
+        if (xhci_outSlot(x, slotNr)->slotState < 3)
         {
             Printf("\nSwitching to xHC Configured State failed! Current xHC State: %u", x->slots[slotNr-1]->slotState);
         }
 
       #ifdef _XHCI_DIAGNOSIS_
         xhci_showStates(x, slotNr, slotNr-1);
-        xhci_endpointContext_t* pEPo = x->devContextPtr[slotNr-1]->endpointContext;
+        xhci_endpointContext_t* pEPo = xhci_outEndpoint(x, slotNr, 1); // diagnosis, 32 byte entries only
         for (uint8_t i=0; i<5;i++)
         {
             //Printf("\nEP %u Context-Input:  type %u TRDeq %X dcs %u", i, pEP[i].epType,  pEP[i].TRdequeuePtrLo<<4,  pEP[i].dcs);
@@ -2205,9 +2374,7 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
                           : ((transfer->type == USB_ISOCHRONOUS) ? 150ULL : 5000ULL);
         unsigned maxLoops = (transfer->type == USB_ISOCHRONOUS) ? 30000U : 500000U;
         // Do not wait for the full timeout when the device has been unplugged
-        unplugged = transfer->device->gone ||
-                    ((unsigned)portNr <= x->hc.rootPortCount &&
-                     !(x->OpRegs->PortReg[portNr - 1].portsc & PORT_CCS));
+        unplugged = xhci_isUnplugged(x, transfer->device);
         if (unplugged)
         {
             transfer->success = false;
@@ -2439,8 +2606,7 @@ int xhci_receiveBulk(usb_device_t* dev, usb_endpoint_t* ep, void* buffer, uint32
         if (!__atomic_load_n(&xe->pendingTransfer, __ATOMIC_ACQUIRE))
             break;
 
-        if (dev->gone || ((unsigned)portNr <= x->hc.rootPortCount &&
-                          !(x->OpRegs->PortReg[portNr - 1].portsc & PORT_CCS)))
+        if (xhci_isUnplugged(x, dev))
         {
             result = -1;
             break;
@@ -2536,7 +2702,7 @@ static void xhci_showSlotStatus(xhci_t* x, uint8_t firstPort, uint8_t lastPort)
     for (uint8_t j = firstPort-1; j<lastPort; j++)
     {
         uint8_t slotNr = x->portSlotLink[j].slotNr;
-        xhci_slotContext_t* pSlot = &(x->devContextPtr[slotNr-1]->slotContext);
+        xhci_slotContext_t* pSlot = xhci_outSlot(x, slotNr);
 
         Printf("\nPort: %u  Slot: %u  Addr(slot): %u  Addr(usb): %u  slotState: %u",
                j+1,
@@ -2572,7 +2738,7 @@ static void xhci_showStates(xhci_t* x, uint8_t slotNr, uint8_t portNr)
     // uint8_t DCI_bulk_out = endpoint * 2;
     // uint8_t DCI_bulk_in  = DCI_bulk_out + 1;
 
-    xhci_endpointContext_t* pEP = x->devContextPtr[slotNr-1]->endpointContext;
+    xhci_endpointContext_t* pEP = xhci_outEndpoint(x, slotNr, 1); // diagnosis, 32 byte entries only
     Printf("\nslot: %u, states EP0: %u EP1: %u %u EP2: %u %u",
         slotNr, pEP[0].epState, pEP[1].epState, pEP[2].epState, pEP[3].epState, pEP[4].epState);
 
@@ -2590,7 +2756,7 @@ static void xhci_showStates(xhci_t* x, uint8_t slotNr, uint8_t portNr)
     // 15 Link is in the Resume State
 
     // slotState
-    xhci_slotContext_t* pSlot = &(x->devContextPtr[slotNr-1]->slotContext);
+    xhci_slotContext_t* pSlot = xhci_outSlot(x, slotNr);
     Printf("slot st.: %u, ", pSlot->slotState);
 }
 
@@ -2725,74 +2891,31 @@ static void xhci_showTRBType(uint8_t trbType)
 
 static void xhci_deactivateLegacySupport(xhci_t* x)
 {
-    uint16_t xECP = ((x->CapRegs->hccparams1 >> 16) & 0xFFFF) << 2;
-
-  #ifdef _XHCI_DIAGNOSIS_
-    Printf("\nDeactivateLegacySupport: xECP = %xh\n", xECP);
-  #endif
-
-    // xECP: This field identifies the extended capability. Base + (xECP << 2) provides beginning of the first extended capablity.
-    if (xECP != 0x00)
+    uint32_t offset = (x->CapRegs->hccparams1 >> 16) << 2;
+    for (unsigned n = 0; offset && n < 64; n++)
     {
-        uint8_t xECP_id=0;
-
-        while (xECP) // 00h indicates end of the ext. cap. list.
+        volatile uint32_t* cap = (volatile uint32_t*)((uint8_t*)x->bar + offset);
+        uint32_t head = cap[0];
+        if (head == 0xFFFFFFFFU) return;
+        if ((head & 0xFF) == 1) // USB Legacy Support
         {
-            xECP_id = *(uint8_t*)(x->bar + xECP);
-          #ifdef _XHCI_DIAGNOSIS_
-            Printf("xECP_id = %yh, ", xECP_id);
-          #endif
-            if (xECP_id == 1)
+            if (head & BIT(16)) // owned by the BIOS
             {
-                break;
+                cap[0] = head | BIT(24);
+                XHCI_WAIT_MS(!(cap[0] & BIT(16)), 1000);
+                if (cap[0] & BIT(16))
+                {
+                    DebugLog_Write("XHCI", "BIOS_KEEPS_XHC cap=0x%X", cap[0]);
+                    cap[0] = (cap[0] | BIT(24)) & ~BIT(16);
+                }
             }
-            uint8_t offset = *(uint8_t*)(x->bar + xECP + 1);
-          #ifdef _XHCI_DIAGNOSIS_
-            Printf("offset = %yh\n", xECP_id);
-          #endif
-            if (!offset)
-                xECP = 0;
-            else
-                xECP += offset << 2;
+            // No SMI from this controller any more, clear pending ones (bits 29-31, RW1C)
+            cap[1] = (cap[1] & 0x000E1FEEU) | 0xE0000000U;
+            return;
         }
-        uint16_t BIOSownedSemaphore = xECP + 2; // R/W - only Bit 16 (Bit 23:17 Reserved, must be set to zero)
-        uint16_t OSownedSemaphore = xECP + 3;   // R/W - only Bit 24 (Bit 31:25 Reserved, must be set to zero)
-        uint16_t USBLEGCTLSTS = xECP + 4;       // USB Legacy Support Control/Status
-
-        // Legacy-Support-EC found? BIOS-Semaphore set?
-        if (xECP_id == 1 && *(uint8_t*)(x->bar + BIOSownedSemaphore) & 0x01)
-        {
-          #ifdef _XHCI_DIAGNOSIS_
-            Printf("\nSet OS-Semaphore: ");
-          #endif
-            *(uint8_t*)(x->bar + OSownedSemaphore) = 0x01;
-
-            WAIT_FOR_CONDITION((*(uint8_t*)(x->bar + BIOSownedSemaphore) & 0x01) == 0, 250, 10, "\nBIOS-Semaphore still set.");
-            WAIT_FOR_CONDITION((*(uint8_t*)(x->bar + OSownedSemaphore) & 0x01) != 0, 250, 10, "\nOS-Semaphore still cleared.");
-
-          #ifdef _XHCI_DIAGNOSIS_
-            Printf("\nCheck: BIOSownedSemaphore: %u OSownedSemaphore: %u",
-                *(uint8_t*)(x->bar + BIOSownedSemaphore), *(uint8_t*)(x->bar + OSownedSemaphore));
-          #endif
-
-            // USB SMI Enable R/W. 0=Default. The OS tries to set SMI to disabled in case that BIOS bit stays at one.
-            *(uint32_t*)(x->bar + USBLEGCTLSTS) = 0x00000000; // USB SMI disabled
-        }
-      #ifdef _XHCI_DIAGNOSIS_
-        else
-        {
-            textColor(SUCCESS);
-            Printf("\nBIOS did not own the XHCI. No action needed.");
-            textColor(TEXT);
-        }
-      #endif
+        uint32_t next = (head >> 8) & 0xFF;
+        offset = next ? offset + (next << 2) : 0;
     }
-  #ifdef _XHCI_DIAGNOSIS_
-    else
-    {
-        Printf("\nNo valid xECP found.");
-    }
-  #endif
 }
 
 

@@ -550,6 +550,15 @@ typedef struct
     bool                  portsEnabled[MAX_HC_PORTS];
     xhci_port_slot_Link_t portSlotLink[MAX_HC_PORTS];
     uint8_t               portProbeAttempts[MAX_HC_PORTS];
+
+    // context entries are 32 or 64 bytes (HCCPARAMS1.CSZ)
+    uint32_t              contextSize;
+    uint8_t*              hwInputContext[MAX_HC_SLOTS]; // only with 64 byte entries
+
+    // USB 3 root ports (Supported Protocol capability)
+    bool                  portIsUSB3[MAX_HC_PORTS];
+    uint8_t               portWarmResets[MAX_HC_PORTS];
+    QWORD                 portWarmRetry[MAX_HC_PORTS];  // tick of the next allowed warm reset
 } xhci_t;
 
 

@@ -264,6 +264,19 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
     bool success = false;
 
 
+    // SuperSpeed devices get their address first; many do not answer a request before that.
+    bool addressFirst = (device->speed == USB_SUPERSPEED && device->port->type == &USB_XHCI);
+    if (addressFirst)
+    {
+        device->num = usb_setDeviceAddress(device, address);
+        if (device->num == 0)
+        {
+            Printf("\nSet Address failed!");
+            return;
+        }
+        usb_delayMs(10);
+    }
+
     bool startWith8 = (device->speed == USB_FULLSPEED || device->speed == USB_LOWSPEED); // Start with 8 bytes, since MPS is unknown
     success = usb_getDeviceDescriptor(device, startWith8?8:18, true);
     if (!success)
@@ -278,7 +291,13 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
     }
   
     gs_usbDescriptorsRead++;
-    device->num = usb_setDeviceAddress(device, address);
+    if (!addressFirst)
+        device->num = usb_setDeviceAddress(device, address);
+    if (device->num == 0 && device->port->type == &USB_XHCI)
+    {
+        Printf("\nSet Address failed!"); // every further request would only run into its timeout
+        return;
+    }
     usb_delayMs(10); // USB 2.0 9.2.6.3: the device needs time to accept its new address
 
     if (startWith8)
@@ -302,7 +321,8 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
     }
 
     gs_usbConfigurationsRead++;
-    usb_setConfiguration(device, 1); // set first configuration
+    // set first configuration; its number is usually, but not always, 1
+    usb_setConfiguration(device, ((struct usb_configurationDescriptor*)device->totalConfigDescriptor)->configurationValue);
     if (device->productStringID)
         usb_getUnicodeStringDescriptor(device, device->productStringID); // fetch product name string
 
@@ -323,6 +343,9 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
                                                                  interface->descriptor.interfaceSubclass == 0x04))  // UFI (usb-Floppy)
             {
                 foundSomething = true;
+                // Alternate settings are other protocols (UASP) for the same disk
+                if (interface->descriptor.alternateSetting != 0)
+                    continue;
                 usb_setupMSD(interface);
 
                 fl_init();

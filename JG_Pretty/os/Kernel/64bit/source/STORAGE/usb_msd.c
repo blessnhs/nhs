@@ -31,6 +31,9 @@ void usb_setupMSD(usb_interface_t* interface)
     for (el = interface->device->endpoints.head; el; el = el->next)
     {
         usb_endpoint_t* ep = el->data;
+        // USB 3 disks also list the UASP pipes, they must not replace the Bulk-Only ones
+        if (ep->interface != interface)
+            continue;
         if (ep->type == EP_INTERRUPT)
             msd->endpointInterruptMSD = ep;
         else if (ep->type == EP_BULK)
