@@ -27,6 +27,8 @@ DLLIMP void   free(void* p);
 DLLIMP void*  memcpy(void* d, const void* s, size_t n);
 DLLIMP void*  memmove(void* d, const void* s, size_t n);
 DLLIMP void*  memset(void* d, int v, size_t n);
+DLLIMP int    memcmp(const void* a, const void* b, size_t n);
+DLLIMP char*  strchr(const char* s, int c);
 DLLIMP size_t strlen(const char* s);
 DLLIMP int    snprintf(char* buf, size_t cap, const char* fmt, ...);
 #endif
@@ -800,30 +802,42 @@ static void chacha20_poly1305_crypt(const tls_u8 key[32], const tls_u8 nonce[12]
  * 5. Random Bytes Generator (RDTSC + Tick + SHA-256 Mixer)
  * ============================================================================ */
 static tls_u32 gs_rngCounter = 1;
+static tls_u8  gs_rngPool[32];
 
+/* Pool that every call stirs: processor random numbers where they exist, and the jitter of the
+ * cycle counter. The pool itself never leaves this file. */
 static void tls_random(const TLS_IO* io, tls_u8* out, tls_u32 len)
 {
-    tls_u8 seed[32], digest[32];
-    tls_u32 off = 0;
-    while (off < len)
-    {
-        tls_u32 lo = 0, hi = 0;
-#if defined(__x86_64__) || defined(__i386__)
-        __asm__ volatile ("rdtsc" : "=a"(lo), "=d"(hi));
+    tls_u8 seed[128], digest[32]; tls_u32 off = 0; volatile tls_u32 work = 1; int hw = 0;
+#if defined(__x86_64__)
+    tls_u32 a = 1, b = 0, c = 0, d = 0;
+    __asm__ volatile ("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d));
+    hw = c >> 30 & 1;
 #endif
-        tls_u32 tk = io && io->get_tick ? io->get_tick() : 0x12345678U;
-        gs_rngCounter++;
-        wr_le32(seed + 0,  lo);
-        wr_le32(seed + 4,  hi);
-        wr_le32(seed + 8,  tk);
-        wr_le32(seed + 12, gs_rngCounter * 2654435761U);
-        wr_le32(seed + 16, (tls_u32)(tls_u64)out);
-        wr_le32(seed + 20, lo ^ (tk << 7));
-        wr_le32(seed + 24, hi ^ gs_rngCounter);
-        wr_le32(seed + 28, 0xA5C35A3CU ^ off);
-        sha256_once(seed, 32, digest);
-        tls_u32 take = len - off;
-        if (take > 32) take = 32;
+    while (off < len || off == 0)
+    {
+        memcpy(seed, gs_rngPool, 32);
+        for (int i = 0; i < 8; i++)
+        {
+            tls_u32 lo = 0, hi = 0; tls_u64 r = 0;
+#if defined(__x86_64__) || defined(__i386__)
+            for (int k = 0; k < 40; k++) { __asm__ volatile ("rdtsc" : "=a"(lo), "=d"(hi)); work = work * 1103515245u + lo; }
+#endif
+#if defined(__x86_64__)
+            for (int k = 0; hw && k < 10; k++) { unsigned char ok = 0; __asm__ volatile ("rdrand %0; setc %1" : "=r"(r), "=qm"(ok) : : "cc"); if (ok) break; }
+#endif
+            wr_le64(seed + 32 + 8 * i, r ^ ((tls_u64)hi << 32 | lo) ^ (tls_u64)work << 17);
+        }
+        wr_le32(seed + 96, io && io->get_tick ? io->get_tick() : 0x12345678U);
+        wr_le32(seed + 100, ++gs_rngCounter);
+        wr_le32(seed + 104, (tls_u32)(tls_u64)out);
+        wr_le32(seed + 108, off);
+        memset(seed + 112, 1, 16);
+        sha256_once(seed, 128, digest);         /* what is given out */
+        memset(seed + 112, 2, 16);
+        sha256_once(seed, 128, gs_rngPool);     /* what stays */
+        if (!len) return;
+        tls_u32 take = len - off < 32 ? len - off : 32;
         memcpy(out + off, digest, take);
         off += take;
     }
@@ -842,12 +856,20 @@ static void tls_random(const TLS_IO* io, tls_u8* out, tls_u32 len)
 
 #define TLS_MAX_REC_BUF    18432
 
+static int ct_memeq(const tls_u8* a, const tls_u8* b, int n);
+#include "tls_cert.h"
+
 struct TLS_CONN {
     TLS_IO  io;
     int     version;        /* 0x0304 (TLS 1.3) or 0x0303 (TLS 1.2) */
     int     cipherKind;     /* TLS_CIPHER_AES128_GCM or TLS_CIPHER_CHACHA20 */
     tls_u16 cipherSuite;
     char    info[48];
+    char    cert[128];      /* "Verified by ..." or the reason why it was not */
+    tls_u8* certMsg;        /* copy of the Certificate message; srvKey points into it */
+    PUBKEY  srvKey;
+    int     srvProved;      /* the server has shown that it owns srvKey */
+    int     untrusted;      /* accepted by the user although the certificate is wrong */
 
     int     encSend;
     int     encRecv;
@@ -860,6 +882,7 @@ struct TLS_CONN {
     tls_u8  clientRandom[32];
     tls_u8  serverRandom[32];
     tls_u8  cliPriv[32], cliPub[32];
+    tls_u8  ecPriv[32], ecPub[65];      /* P-256 */
     tls_u8  hsSecret[32];
     tls_u8  cHsTraffic[32], sHsTraffic[32];
     tls_u8  cAppTraffic[32], sAppTraffic[32];
@@ -1161,10 +1184,13 @@ static tls_u32 build_client_hello(TLS_CONN* c, const char* sni, tls_u8* out)
     out[p++] = 0x03; out[p++] = 0x03;
 
     /* 3. supported_groups (0x000A): x25519 (0x001D) */
+    /* P-256 and P-384 too: in TLS 1.2 a server with such a certificate refuses otherwise */
     wr_be16(out + p, 0x000A); p += 2;
-    wr_be16(out + p, 4); p += 2;
-    wr_be16(out + p, 2); p += 2;
+    wr_be16(out + p, 8); p += 2;
+    wr_be16(out + p, 6); p += 2;
     wr_be16(out + p, 0x001D); p += 2;
+    wr_be16(out + p, 0x0017); p += 2;
+    wr_be16(out + p, 0x0018); p += 2;
 
     /* 4. ec_point_formats (0x000B): uncompressed */
     wr_be16(out + p, 0x000B); p += 2;
@@ -1178,7 +1204,9 @@ static tls_u32 build_client_hello(TLS_CONN* c, const char* sni, tls_u8* out)
         0x0401, /* rsa_pkcs1_sha256 */
         0x0503, /* ecdsa_secp384r1_sha384 */
         0x0805, /* rsa_pss_rsae_sha384 */
-        0x0501  /* rsa_pkcs1_sha384 */
+        0x0501, /* rsa_pkcs1_sha384 */
+        0x0806, /* rsa_pss_rsae_sha512 */
+        0x0601  /* rsa_pkcs1_sha512 */
     };
     wr_be16(out + p, 0x000D); p += 2;
     wr_be16(out + p, (tls_u16)(2 + sizeof(sigs))); p += 2;
@@ -1188,13 +1216,16 @@ static tls_u32 build_client_hello(TLS_CONN* c, const char* sni, tls_u8* out)
         wr_be16(out + p, sigs[i]); p += 2;
     }
 
-    /* 6. key_share (0x0033): X25519 32-byte public key */
+    /* 6. key_share (0x0033): X25519 and P-256 public keys */
     wr_be16(out + p, 0x0033); p += 2;
-    wr_be16(out + p, 38); p += 2;
-    wr_be16(out + p, 36); p += 2;
+    wr_be16(out + p, 38 + 69); p += 2;
+    wr_be16(out + p, 36 + 69); p += 2;
     wr_be16(out + p, 0x001D); p += 2;
     wr_be16(out + p, 32); p += 2;
     memcpy(out + p, c->cliPub, 32); p += 32;
+    wr_be16(out + p, 0x0017); p += 2;
+    wr_be16(out + p, 65); p += 2;
+    memcpy(out + p, c->ecPub, 65); p += 65;
 
     /* 7. ALPN (0x0010): http/1.1 */
     wr_be16(out + p, 0x0010); p += 2;
@@ -1253,6 +1284,61 @@ static void hs_consume(HS_STREAM* hs, tls_u32 bodyLen)
     hs->len -= total;
 }
 
+/* ============================================================ who is the server? */
+static tls_u64 (*g_tlsClock)(void) = 0;
+static char g_tlsAllowed[16][128];
+static int  g_tlsAllowedAt = 0;
+/* Chains that were checked before: sha256(host, certificates) */
+static struct { tls_u8 id[32]; char info[128]; } g_tlsSeen[16];
+static int  g_tlsSeenAt = 0;
+
+void tls_set_clock(tls_u64 (*unixNow)(void)) { g_tlsClock = unixNow; }
+static int tls_host_allowed(const char* host)
+{
+    for (int i = 0; i < 16; i++) if (g_tlsAllowed[i][0] && strlen(host) == strlen(g_tlsAllowed[i]) && same_ci((const tls_u8*)host, g_tlsAllowed[i], (int)strlen(host))) return 1;
+    return 0;
+}
+void tls_allow_host(const char* host)
+{
+    if (!host || !host[0] || strlen(host) >= sizeof(g_tlsAllowed[0]) || tls_host_allowed(host)) return;
+    memcpy(g_tlsAllowed[g_tlsAllowedAt], host, strlen(host) + 1);
+    g_tlsAllowedAt = (g_tlsAllowedAt + 1) % 16;
+}
+
+/* Certificate message. Returns 0 if the connection may go on. */
+static int tls_take_certs(TLS_CONN* c, const char* host, const tls_u8* body, tls_u32 len, char* err, int errCap)
+{
+    tls_u32 off = 0, n; int t13 = c->version == 0x0304, bad; char why[128]; SHA256_CTX h; tls_u8 id[32]; tls_u64 now = g_tlsClock ? g_tlsClock() : 0;
+    if (c->certMsg) { tls_err(err, errCap, "Certificate problem: it was sent twice"); return -1; }
+    if (t13 && len > 0) off = 1u + body[0];
+    if (off + 3 > len || off + 3 + (n = (tls_u32)body[off] << 16 | (tls_u32)body[off + 1] << 8 | body[off + 2]) > len || !n)
+    { tls_err(err, errCap, "Certificate problem: the server sent none"); return -1; }
+    off += 3;
+    if (!(c->certMsg = (tls_u8*)malloc(n))) { tls_err(err, errCap, "TLS OOM"); return -1; }
+    memcpy(c->certMsg, body + off, n);
+    sha256_init(&h); sha256_update(&h, (const tls_u8*)host, (tls_u32)strlen(host) + 1); sha256_update(&h, c->certMsg, n); sha256_final(&h, id);
+    for (int i = 0; i < 16; i++)
+        if (g_tlsSeen[i].info[0] && !memcmp(g_tlsSeen[i].id, id, 32))
+        {
+            CERT* k = (CERT*)malloc(sizeof(CERT)); tls_u32 first = (tls_u32)c->certMsg[0] << 16 | (tls_u32)c->certMsg[1] << 8 | c->certMsg[2];
+            int ok = k && cert_read(k, c->certMsg + 3, (int)first) && (!now || now <= k->to + CLOCK_SLACK);
+            if (ok) { c->srvKey = k->key; memcpy(c->cert, g_tlsSeen[i].info, sizeof(c->cert)); }
+            if (k) free(k);
+            if (ok) return 0;
+        }
+    bad = certs_check(c->certMsg, n, t13, host, now, &c->srvKey, c->cert, sizeof(c->cert), why, sizeof(why));
+    if (!bad)
+    {
+        memcpy(g_tlsSeen[g_tlsSeenAt].id, id, 32); memcpy(g_tlsSeen[g_tlsSeenAt].info, c->cert, sizeof(c->cert));
+        g_tlsSeenAt = (g_tlsSeenAt + 1) % 16;
+        return 0;
+    }
+    snprintf(c->cert, sizeof(c->cert), "NOT VERIFIED: %s", why);
+    if (c->srvKey.type && tls_host_allowed(host)) { c->untrusted = 1; return 0; }
+    snprintf(err, (size_t)errCap, "Certificate problem: %s", why);
+    return -1;
+}
+
 TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutMs,
                       char* errBuf, int errCap)
 {
@@ -1285,9 +1371,11 @@ TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutM
     tls_random(&c->io, c->clientRandom, 32);
     tls_random(&c->io, c->cliPriv, 32);
     x25519_pubkey(c->cliPub, c->cliPriv);
+    do tls_random(&c->io, c->ecPriv, 32); while (!ec_mult(0, c->ecPriv, 0, c->ecPub));
 
     /* 1. Send ClientHello */
-    tls_u8 chBuf[512];
+    tls_u8 chBuf[768];
+    if (serverName && strlen(serverName) > 255) serverName = 0;
     tls_u32 chLen = build_client_hello(c, serverName, chBuf);
     sha256_update(&c->transcript, chBuf, chLen);
     if (tls_send_record(c, TLS_REC_HANDSHAKE, chBuf, chLen) != 0)
@@ -1318,7 +1406,7 @@ TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutM
     off += 1; /* compression */
 
     int negVersion = 0x0303;
-    tls_u8 srvPub[32]; int hasSrvPub = 0;
+    tls_u8 srvPub[97]; int hasSrvPub = 0;       /* hasSrvPub: the group */
     if (off + 2 <= mlen)
     {
         tls_u16 extTotal = rd_be16(mbody + off); off += 2;
@@ -1335,7 +1423,12 @@ TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutM
             else if (etype == 0x0033 && elen >= 36 && rd_be16(mbody + off) == 0x001D && rd_be16(mbody + off + 2) == 32)
             {
                 memcpy(srvPub, mbody + off + 4, 32);
-                hasSrvPub = 1;
+                hasSrvPub = 0x001D;
+            }
+            else if (etype == 0x0033 && elen == 69 && rd_be16(mbody + off) == 0x0017 && rd_be16(mbody + off + 2) == 65)
+            {
+                memcpy(srvPub, mbody + off + 4, 65);
+                hasSrvPub = 0x0017;
             }
             off += elen;
         }
@@ -1343,6 +1436,13 @@ TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutM
     hs_consume(&hs, mlen);
 
     c->version = negVersion;
+    /* A server that knows TLS 1.3 marks an older answer: then somebody in between has pushed it down */
+    if (negVersion < 0x0303 || (negVersion == 0x0303 && !memcmp(c->serverRandom + 24, "DOWNGRD", 7)))
+    {
+        free(hs.buf); tls_close(c);
+        tls_err(errBuf, errCap, "TLS version was lowered on the way");
+        return 0;
+    }
     if (c->cipherSuite == 0x1301 || c->cipherSuite == 0xC02F || c->cipherSuite == 0xC02B)
         c->cipherKind = TLS_CIPHER_AES128_GCM;
     else if (c->cipherSuite == 0x1303 || c->cipherSuite == 0xCCA8 || c->cipherSuite == 0xCCA9)
@@ -1360,12 +1460,18 @@ TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutM
         if (!hasSrvPub)
         {
             free(hs.buf); tls_close(c);
-            tls_err(errBuf, errCap, "TLS 1.3 missing X25519 key_share");
+            tls_err(errBuf, errCap, "TLS 1.3 server uses no common key exchange");
             return 0;
         }
 
         tls_u8 shared[32], early[32], derived[32];
-        x25519(shared, c->cliPriv, srvPub);
+        if (hasSrvPub == 0x0017)
+        {
+            tls_u8 pt[65];
+            if (!ec_mult(0, c->ecPriv, srvPub, pt)) { free(hs.buf); tls_close(c); tls_err(errBuf, errCap, "TLS 1.3 bad key of the server"); return 0; }
+            memcpy(shared, pt + 1, 32);
+        }
+        else x25519(shared, c->cliPriv, srvPub);
         hkdf_extract(0, 0, 0, 0, early);
         tls13_derive_secret(early, "derived", 0, derived);
         hkdf_extract(derived, 32, shared, 32, c->hsSecret);
@@ -1388,6 +1494,17 @@ TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutM
                          rr, (unsigned)hs.len, (unsigned)c->sSeq);
                 return 0;
             }
+            if (mtype == 11 && tls_take_certs(c, serverName ? serverName : "", mbody, mlen, errBuf, errCap) != 0) { free(hs.buf); tls_close(c); return 0; }
+            if (mtype == 15) /* CertificateVerify: signature over everything so far */
+            {
+                tls_u8 m[64 + 34 + 32]; tls_u32 sl = mlen >= 4 ? rd_be16(mbody + 2) : 0; int sch = mlen >= 4 ? rd_be16(mbody) : 0;
+                memset(m, 0x20, 64);
+                memcpy(m + 64, "TLS 1.3, server CertificateVerify", 34);
+                sha256_final(&c->transcript, m + 98);
+                if (sl && mlen == 4 + sl && (sch >> 8 == 8 || (sch & 0xFF) == 3) && c->srvKey.type) c->srvProved = sig_ok(&c->srvKey, sch, m, sizeof(m), mbody + 4, (int)sl);
+                if (!c->srvProved) { free(hs.buf); tls_close(c); tls_err(errBuf, errCap, "Certificate problem: the server could not prove that it is its own"); return 0; }
+            }
+            if (mtype == 20 && !c->srvProved) { free(hs.buf); tls_close(c); tls_err(errBuf, errCap, "Certificate problem: the server sent none"); return 0; }
             if (mtype == 20) /* Finished */
             {
                 tls_u8 finKey[32], thash[32], expVerify[32];
@@ -1462,11 +1579,21 @@ TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutM
             sha256_update(&c->transcript, hs.buf, 4 + mlen);
             if (mtype == 12 && mlen >= 36) /* ServerKeyExchange */
             {
-                if (mbody[0] == 3 && rd_be16(mbody + 1) == 0x001D && mbody[3] == 32)
+                tls_u32 grp = rd_be16(mbody + 1), kl = grp == 0x001D ? 32 : grp == 0x0017 ? 65 : grp == 0x0018 ? 97 : 0, z = 4 + kl;
+                if (mbody[0] == 3 && kl && mbody[3] == kl && mlen >= z + 4)
                 {
-                    memcpy(srvPub, mbody + 4, 32);
-                    hasSrvPub = 1;
+                    /* The key exchange is signed with the key of the certificate */
+                    tls_u8 m[64 + 4 + 97]; tls_u32 sl = rd_be16(mbody + z + 2); int sch = rd_be16(mbody + z);
+                    memcpy(m, c->clientRandom, 32); memcpy(m + 32, c->serverRandom, 32); memcpy(m + 64, mbody, z);
+                    if (sl && mlen == z + 4 + sl && c->srvKey.type) c->srvProved = sig_ok(&c->srvKey, sch, m, 64 + z, mbody + z + 4, (int)sl);
+                    if (!c->srvProved) { free(hs.buf); tls_close(c); tls_err(errBuf, errCap, "Certificate problem: the server could not prove that it is its own"); return 0; }
+                    memcpy(srvPub, mbody + 4, kl);
+                    hasSrvPub = (int)grp;
                 }
+            }
+            else if (mtype == 11)
+            {
+                if (tls_take_certs(c, serverName ? serverName : "", mbody, mlen, errBuf, errCap) != 0) { free(hs.buf); tls_close(c); return 0; }
             }
             else if (mtype == 14) /* ServerHelloDone */
             {
@@ -1478,16 +1605,27 @@ TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutM
         if (!hasSrvPub)
         {
             free(hs.buf); tls_close(c);
-            tls_err(errBuf, errCap, "TLS 1.2 server did not offer X25519 ECDHE");
+            tls_err(errBuf, errCap, "TLS 1.2 server uses no common key exchange");
             return 0;
         }
 
         /* Compute premaster secret, master_secret, and key_block */
-        tls_u8 pms[32], seed[64], keyBlock[96];
-        x25519(pms, c->cliPriv, srvPub);
+        tls_u8 pms[48], seed[64], keyBlock[96], pub[97]; tls_u32 pmsLen = 32, pubLen = 32;
+        if (hasSrvPub == 0x001D) { x25519(pms, c->cliPriv, srvPub); memcpy(pub, c->cliPub, 32); }
+        else
+        {
+            tls_u8 pt[97], priv[48]; int cv = hasSrvPub == 0x0018, good = 1;
+            pmsLen = cv ? 48 : 32; pubLen = 1 + 2 * pmsLen;
+            if (cv) do tls_random(&c->io, priv, 48); while (!ec_mult(1, priv, 0, pub));
+            else { memcpy(priv, c->ecPriv, 32); memcpy(pub, c->ecPub, 65); }
+            good = ec_mult(cv, priv, srvPub, pt);
+            memset(priv, 0, sizeof(priv));
+            if (!good) { free(hs.buf); tls_close(c); tls_err(errBuf, errCap, "TLS 1.2 bad key of the server"); return 0; }
+            memcpy(pms, pt + 1, pmsLen);
+        }
         memcpy(seed, c->clientRandom, 32);
         memcpy(seed + 32, c->serverRandom, 32);
-        tls12_prf(pms, 32, "master secret", seed, 64, c->masterSecret, 48);
+        tls12_prf(pms, pmsLen, "master secret", seed, 64, c->masterSecret, 48);
 
         memcpy(seed, c->serverRandom, 32);
         memcpy(seed + 32, c->clientRandom, 32);
@@ -1500,12 +1638,12 @@ TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutM
         memcpy(c->cIv,  keyBlock + 2 * klen, ivlen);
         memcpy(c->sIv,  keyBlock + 2 * klen + ivlen, ivlen);
 
-        /* Send ClientKeyExchange (X25519 32-byte pubkey) */
-        tls_u8 cke[37];
-        cke[0] = 16; wr_be24(cke + 1, 33);
-        cke[4] = 32; memcpy(cke + 5, c->cliPub, 32);
-        sha256_update(&c->transcript, cke, 37);
-        if (tls_send_record(c, TLS_REC_HANDSHAKE, cke, 37) != 0)
+        /* Send ClientKeyExchange (public key) */
+        tls_u8 cke[5 + 97];
+        cke[0] = 16; wr_be24(cke + 1, pubLen + 1);
+        cke[4] = (tls_u8)pubLen; memcpy(cke + 5, pub, pubLen);
+        sha256_update(&c->transcript, cke, 5 + pubLen);
+        if (tls_send_record(c, TLS_REC_HANDSHAKE, cke, 5 + pubLen) != 0)
         {
             free(hs.buf); tls_close(c);
             tls_err(errBuf, errCap, "TLS 1.2 failed sending ClientKeyExchange");
@@ -1567,6 +1705,9 @@ TLS_CONN* tls_connect(const TLS_IO* io, const char* serverName, tls_u32 timeoutM
                  c->cipherKind == TLS_CIPHER_AES128_GCM ? "AES-128-GCM" : "ChaCha20");
     }
 
+    if (c->untrusted) snprintf(c->info, sizeof(c->info), "TLS NOT VERIFIED");
+    free(c->certMsg); c->certMsg = 0;           /* srvKey is not used any more */
+    memset(&c->srvKey, 0, sizeof(c->srvKey));
     free(hs.buf);
     return c;
 }
@@ -1666,6 +1807,7 @@ const char* tls_get_info(const TLS_CONN* c)
     return c ? c->info : "";
 }
 
+const char* tls_get_cert(const TLS_CONN* c) { return c ? c->cert : ""; }
 int tls_get_version(const TLS_CONN* c)
 {
     return c ? c->version : 0;
@@ -1679,6 +1821,7 @@ void tls_close(TLS_CONN* c)
         tls_u8 closeNotify[2] = { 1, 0 }; /* warning, close_notify */
         tls_send_record(c, TLS_REC_ALERT, closeNotify, 2);
     }
+    if (c->certMsg) free(c->certMsg);
     if (c->recIn)  free(c->recIn);
     if (c->recOut) free(c->recOut);
     if (c->appBuf) free(c->appBuf);

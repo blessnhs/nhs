@@ -83,7 +83,7 @@ ws2_32.lib: ws2_32.def
 web_video.obj: web_video.c web_video.h
 	$(CLANG) $(CFLAGS) -O2 -msse2 $(VIDEO_FLAGS) -c -o $@ $<
 
-tls_client.obj: tls_client.c tls_client.h
+tls_client.obj: tls_client.c tls_client.h tls_cert.h tls_roots.h
 	$(CLANG) $(CFLAGS) -O2 -msse2 -c -o $@ $<
 
 img_decode.obj: img_decode.c img_decode.h

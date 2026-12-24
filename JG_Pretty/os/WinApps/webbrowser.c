@@ -413,6 +413,9 @@ typedef struct {
     char      title[MAX_TITLE];
     char      status[180];
     char      tlsInfo[48];
+    char      cert[128];        /* who vouches for the server */
+    char      certHost[128];    /* the warning about the certificate of this host is shown */
+    char      certUrl[MAX_URL];
     int       tlsVer;
     char      headers[2048];
     char      contentType[64];
@@ -1152,6 +1155,8 @@ typedef struct {
     char  finalUrl[MAX_URL];
     char  headers[2048];
     char  errorMsg[180];
+    char  cert[128];    /* see tls_get_cert */
+    char  badHost[128]; /* host with a wrong certificate */
     BYTE* body;
     DWORD bodyLen;
     int   incomplete;   /* the connection ended before the whole body arrived */
@@ -1317,12 +1322,20 @@ static int ws_tls_recv(void* ctx, tls_u8* buf, int len, tls_u32 timeoutMs)
 
 static tls_u32 ws_tls_tick(void) { return (tls_u32)GetTickCount(); }
 
+#define CERT_ERROR "Certificate problem"        /* start of the error text, see tls_client.h */
+
 static uint64_t browser_unix_now(void)
 {
     SYSTEMTIME st;
     memset(&st, 0, sizeof(st));
     GetLocalTime(&st);
     return wa_civil_to_unix(st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+}
+/* For the validity period of certificates; a clock that is obviously wrong counts as no clock */
+static tls_u64 browser_tls_clock(void)
+{
+    uint64_t now = browser_unix_now();
+    return now > 1782864000ULL && now < 2208988800ULL ? (tls_u64)now : 0;     /* July 2026 to 2040 */
 }
 
 /* ============================================================================
@@ -1808,13 +1821,18 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
             {
                 TLS_IO io = { ws_tls_send, ws_tls_recv, ws_tls_tick, (void*)(long long)fd };
                 tls = tls_connect(&io, host, timeoutMs, resp->errorMsg, sizeof(resp->errorMsg));
-                if (!tls) { closesocket(fd); free(req); return 0; }
+                if (!tls)
+                {
+                    if (s_istarts(resp->errorMsg, CERT_ERROR)) s_copy(resp->badHost, host, sizeof(resp->badHost));
+                    closesocket(fd); free(req); return 0;
+                }
             }
         }
         if (tls)
         {
             resp->tlsVer = tls_get_version(tls);
             s_copy(resp->tlsInfo, tls_get_info(tls), sizeof(resp->tlsInfo));
+            s_copy(resp->cert, tls_get_cert(tls), sizeof(resp->cert));
         }
 
         int sendOk = tls ? (tls_write(tls, (const tls_u8*)req, reqLen) == reqLen)
@@ -1960,7 +1978,7 @@ static int http_fetch_ex(const char* url, const char* postBody,
                 break;
             }
             if (resp->body) { free(resp->body); resp->body = 0; }
-            if (resp->statusCode != 0 || attempt + 1 >= maxTry) break;
+            if (resp->statusCode != 0 || resp->badHost[0] || attempt + 1 >= maxTry) break;
             Sleep(120);
         }
         if (!ok)
@@ -5481,10 +5499,10 @@ static void load_about_headers(TAB_STATE* t)
     snprintf(html, 12288,
         "<html><head><title>HTTP / TLS Inspector</title></head><body><h1>HTTP &amp; TLS Response Inspector</h1>"
         "<nav><a href=\"about:home\">&larr; Start Page</a></nav><hr>"
-        "<p><b>Status:</b> %d | <b>TLS:</b> %s | <b>Content-Type:</b> %s | <b>Bytes:</b> %d</p>"
+        "<p><b>Status:</b> %d | <b>TLS:</b> %s | <b>Content-Type:</b> %s | <b>Bytes:</b> %d</p><p><b>Certificate:</b> %s</p>"
         "<pre>%s</pre></body></html>",
         t->httpStatus, t->tlsInfo[0] ? t->tlsInfo : "Plain HTTP / Local",
-        t->contentType[0] ? t->contentType : "(none)", (int)t->rawLen, hb.p);
+        t->contentType[0] ? t->contentType : "(none)", (int)t->rawLen, t->tlsInfo[0] && t->cert[0] ? t->cert : "(none)", hb.p);
     load_virtual_html(t, "about:headers", html, "Inspecting HTTP/TLS headers");
     free(html);
     free(hb.p);
@@ -9719,6 +9737,16 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
     t->isModernPage = 0;
     if (t->webtoon) wt_free_cuts(t->webtoon);
 
+    if (s_ieq(clean, "about:allow-cert"))
+    {
+        /* Works only on the warning page: a web page never has certHost set */
+        char host[sizeof(t->certHost)], back[MAX_URL];
+        s_copy(host, t->certHost, sizeof(host)); s_copy(back, t->certUrl, sizeof(back));
+        t->certHost[0] = '\0';
+        if (host[0]) { tls_allow_host(host); tab_load(t, back, 0, 0); }
+        return;
+    }
+    t->certHost[0] = '\0';
     if (s_ieq(clean, "about:home"))      load_modern_home(t);
     else if (s_ieq(clean, "about:js") || s_ieq(clean, "about:video")) load_about_js(t);
     else if (s_ieq(clean, "about:html5")) load_about_html5(t);
@@ -9963,7 +9991,8 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
         if (!resp) return;
         g_topNav++;
         int fetched = http_fetch(fullUrl, postBody, resp, 7500);
-        if (!fetched && assumedHttps && resp->statusCode == 0)
+        /* Not after a certificate warning: somebody in between could force the open connection */
+        if (!fetched && assumedHttps && resp->statusCode == 0 && !resp->badHost[0])
         {
             /* The address was typed without a scheme and there is no HTTPS: try plain HTTP */
             char plain[MAX_URL];
@@ -9972,7 +10001,28 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
             fetched = http_fetch(plain, postBody, resp, 7500);
         }
         g_topNav--;
-        if (!fetched)
+        if (!fetched && resp->badHost[0])
+        {
+            SBUF b;
+            if (sb_init(&b, 4096))
+            {
+                sb_add(&b, "<html><head><title>Security warning</title></head><body><h1>This connection is not safe</h1><blockquote>The server says that it is <b>");
+                sb_esc(&b, resp->badHost);
+                sb_add(&b, "</b>, but this could not be confirmed. Somebody may be reading along or pretending to be this site.</blockquote><p><b>");
+                sb_esc(&b, resp->errorMsg);
+                sb_add(&b, "</b></p><p>Do not enter passwords or card numbers. Also check that the date and time of this computer are right.</p><hr>"
+                           "<p><a href=\"about:home\">&larr; Back to safety</a></p>"
+                           "<p>A device of your own, such as a router, often has no official certificate: "
+                           "<a href=\"about:allow-cert\">open it anyway until the browser is closed</a></p></body></html>");
+                load_virtual_html(t, fullUrl, b.p, resp->errorMsg);
+                s_copy(t->certHost, resp->badHost, sizeof(t->certHost));
+                s_copy(t->certUrl, fullUrl, sizeof(t->certUrl));
+                free(b.p);
+            }
+            if (resp->body) free(resp->body);
+            free(resp);
+        }
+        else if (!fetched)
         {
             char errHtml[1024];
             snprintf(errHtml, sizeof(errHtml),
@@ -10000,6 +10050,7 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
             t->httpStatus = resp->statusCode;
             t->tlsVer = resp->tlsVer;
             s_copy(t->tlsInfo, resp->tlsInfo, sizeof(t->tlsInfo));
+            s_copy(t->cert, resp->cert, sizeof(t->cert));
             s_copy(t->contentType, resp->contentType, sizeof(t->contentType));
             s_copy(t->headers, resp->headers, sizeof(t->headers));
             s_copy(t->url, resp->finalUrl, MAX_URL);
@@ -10395,7 +10446,9 @@ static void compose_frame(void)
     draw_btn(dc, &g_rcHome, "Home", g_th.btnBg, g_th.btnText, g_th.tabBorder);
 
     /* HTTPS / HTTP / LOCAL Security Badge */
-    if (t->tlsVer == 0x0304)
+    if (t->certHost[0] || (t->tlsVer && strstr(t->tlsInfo, "NOT VERIFIED")))
+        draw_btn(dc, &g_rcSecBadge, "UNSAFE", RGB_W32(185, 28, 28), RGB_W32(255, 255, 255), RGB_W32(248, 113, 113));
+    else if (t->tlsVer == 0x0304)
         draw_btn(dc, &g_rcSecBadge, "TLS1.3", RGB_W32(20, 128, 72), RGB_W32(255, 255, 255), RGB_W32(74, 222, 128));
     else if (t->tlsVer == 0x0303)
         draw_btn(dc, &g_rcSecBadge, "TLS1.2", RGB_W32(24, 118, 92), RGB_W32(255, 255, 255), RGB_W32(52, 211, 153));
@@ -12125,6 +12178,7 @@ void WinMainCRTStartup(void)
 {
     BYTE wsaBuf[32];
     WSAStartup(0x0202, wsaBuf);
+    tls_set_clock(browser_tls_clock);
 
     WNDCLASSA wc;
     memset(&wc, 0, sizeof(wc));
