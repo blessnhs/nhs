@@ -3106,6 +3106,10 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
     else if (jg_ends_ci(path, ".mp4") || jg_ends_ci(path, ".mkv") || jg_ends_ci(path, ".avi") ||
              jg_ends_ci(path, ".flv") || jg_ends_ci(path, ".mov") || jg_ends_ci(path, ".m4v"))
         appName = "videoplayer.exe";
+    else if (jg_ends_ci(path, ".wav") || jg_ends_ci(path, ".aac")) appName = "musicplayer.exe";
+    else if (jg_ends_ci(path, ".txt") || jg_ends_ci(path, ".md") || jg_ends_ci(path, ".log") ||
+             jg_ends_ci(path, ".ini") || jg_ends_ci(path, ".cfg"))
+        appName = "jgedit.exe"; // the built-in viewer below is used when it is missing
 
     if (appName)
     {
