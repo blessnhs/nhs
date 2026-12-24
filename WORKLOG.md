@@ -1,5 +1,8 @@
 # 작업 내역
 
+## 2026-12-25
+- JG OS USB 업데이트 스크립트 추가(`JG_Pretty/os/update-usb.ps1`): 쓰던 USB를 찾아 커널, 앱, 드라이버만 덮어쓴다. 부팅 파일, 설정, 게임은 그대로 두고 이전 커널은 `Kernel64.old`로 남긴다. 모의 USB 폴더로 시험, Windows와 실제 USB에서는 미확인. 정리: `Doc/JGOS_USB에_빌드_적용하기.md`.
+
 ## 2026-12-24
 - **JG OS에서 HUB.exe, Front.exe 실행** (`Doc/JGOS_Hub_Front_실행.md`)
   - 커널에 없는 Visual C++ 런타임, IOCP, 비동기 소켓 등을 모은 `jgrt.dll` 새로 작성 (`JG_Pretty/os/JGRT`, C++ 표준 라이브러리는 공개 소스 microsoft/STL 사용)

@@ -10,46 +10,24 @@ USB에 지금 빌드된 `UEFI_Disk.img`를 적용하는 방법.
 - 이미지 안의 커널과 앱은 빌드 폴더의 파일과 같다. 쓰던 USB에는 그 파일만 덮어쓰면 된다.
 
 ## 방법 1: 쓰던 USB 업데이트
-PC에서 USB를 꽂고 PowerShell에 아래 전체를 붙여 넣는다. USB가 `H:`가 아니면 `$usb` 줄만 바꾼다.
+빌드한 뒤 USB를 꽂고 `JG_Pretty/os/update-usb.ps1`을 실행한다.
+
+- 탐색기에서: 파일을 마우스 오른쪽 버튼으로 누르고 "PowerShell에서 실행".
+- 명령으로:
 
 ```powershell
-& {
-  $ErrorActionPreference = 'Stop'
-  $src = 'C:\work\nhs\nhs\JG_Pretty\os'
-  $usb = 'H:'
-
-  if ((Get-Volume -DriveLetter $usb[0]).FileSystem -ne 'FAT32') { throw "$usb 는 FAT32가 아닙니다. 중단합니다." }
-  if (-not (Test-Path "$usb\EFI\JGOS\Kernel64.bin")) { throw "$usb 는 JG OS USB가 아닙니다. 중단합니다." }
-
-  # 커널 (이전 커널은 Kernel64.old로 남김)
-  Copy-Item -Force "$usb\EFI\JGOS\Kernel64.bin" "$usb\EFI\JGOS\Kernel64.old"
-  Copy-Item -Force "$src\Kernel\64bit\Kernel64.bin" "$usb\EFI\JGOS\Kernel64.bin"
-
-  # 앱
-  Get-ChildItem "$src\WinApps" -Directory | ForEach-Object {
-    $exe = "$($_.FullName)\$($_.Name).exe"
-    if (Test-Path $exe) {
-      New-Item -ItemType Directory -Force "$usb\WinApps\$($_.Name)" | Out-Null
-      Copy-Item -Force $exe "$usb\WinApps\$($_.Name)\"
-    }
-  }
-
-  # 드라이버와 공용 DLL
-  New-Item -ItemType Directory -Force "$usb\WinApps\Drivers" | Out-Null
-  Copy-Item -Force "$src\WinApps\Drivers\*" "$usb\WinApps\Drivers\" -Include *.sys, *.inf, *.bin
-  Copy-Item -Force "$src\WinApps\jgrt.dll" "$usb\WinApps\"
-
-  # 확인
-  $a = (Get-FileHash "$src\Kernel\64bit\Kernel64.bin").Hash
-  $b = (Get-FileHash "$usb\EFI\JGOS\Kernel64.bin").Hash
-  if ($a -eq $b) { "완료: 커널이 일치합니다." } else { "실패: 커널이 다릅니다. 다시 복사하세요." }
-}
+powershell -ExecutionPolicy Bypass -File C:\work\nhs\nhs\JG_Pretty\os\update-usb.ps1
 ```
 
+동작:
+- JG OS USB를 스스로 찾는다. 여러 개 꽂혀 있으면 멈추므로 끝에 `-Drive H`를 붙여 정한다.
+- 새 커널과 USB 커널의 시각과 크기를 보여 주고, Enter를 누르면 커널, 앱, 드라이버, `jgrt.dll`을 덮어쓴다. 새 커널의 시각이 방금 빌드한 시각인지 확인한다.
 - `EFI\BOOT`, 설정 파일(`.cfg`, `.ini`), 로그인 세션, 게임 파일은 건드리지 않는다.
-- 끝나면 작업 표시줄에서 "하드웨어 안전하게 제거"를 한 뒤 뽑는다.
-- 새 커널로 부팅되지 않으면 `H:\EFI\JGOS\Kernel64.old`의 이름을 `Kernel64.bin`으로 되돌린다.
+- 커널은 복사와 확인이 끝난 뒤에만 바꾼다. 중간에 실패하면 쓰던 커널이 남는다.
+- 이전 커널은 `H:\EFI\JGOS\Kernel64.old`로 남는다. 새 커널로 부팅되지 않으면 `Kernel64.bin`을 지우고 이 파일의 이름을 `Kernel64.bin`으로 바꾼다.
 - `HUB.exe`, `Front.exe`는 따로 넣는다. `Doc/JGOS_Hub_Front_실행.md` 참고.
+
+끝나면 "하드웨어 안전하게 제거"를 한 뒤 뽑는다.
 
 ## 방법 2: 비어 있는 USB에 이미지를 통째로 쓰기
 **USB의 모든 내용이 지워진다.**
@@ -61,5 +39,5 @@ PC에서 USB를 꽂고 PowerShell에 아래 전체를 붙여 넣는다. USB가 `
 
 ## 확인 상태
 - 이미지를 클라우드에서 만들어 구조를 확인했다: GPT, FAT32 56MB + NTFS 102MB, 앱과 드라이버 포함.
-- 방법 1의 명령은 PowerShell 7과 모의 USB 폴더로 실행했다. 앱 31개와 커널이 복사되고 다른 파일은 바뀌지 않았다. FAT32가 아니거나 JG OS USB가 아니면 멈춘다.
-- Windows와 실제 USB, Rufus로는 실행해 보지 않았다.
+- `update-usb.ps1`은 Linux의 PowerShell 7.4와 모의 USB 폴더로 시험했다: 정상 복사(앱 31개), 다시 실행, USB 없음, USB 2개, NTFS 드라이브, 용량 부족.
+- Windows(기본 PowerShell 5.1)와 실제 USB, Rufus로는 실행해 보지 않았다.
