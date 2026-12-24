@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-25
+- JG OS 빌드·실행 스크립트 추가(`JG_Pretty/os/build-run.ps1`): WSL에서 빌드한 뒤 USB 적용(`update-usb.ps1`)과 QEMU 실행 중 하나를 고른다. 모의 `wsl.exe`로 시험, Windows에서는 미확인.
 - JG OS USB 업데이트 스크립트 추가(`JG_Pretty/os/update-usb.ps1`): 쓰던 USB를 찾아 커널, 앱, 드라이버만 덮어쓴다. 부팅 파일, 설정, 게임은 그대로 두고 이전 커널은 `Kernel64.old`로 남긴다. 모의 USB 폴더로 시험, Windows와 실제 USB에서는 미확인. 정리: `Doc/JGOS_USB에_빌드_적용하기.md`.
 
 ## 2026-12-24

@@ -9,6 +9,20 @@ USB에 지금 빌드된 `UEFI_Disk.img`를 적용하는 방법.
   - 이미지에는 서명 없는 `BOOTX64.EFI`만 있다. USB의 보안 부팅용 파일(`BOOTX64.EFI`, `grubx64.efi`, `mmx64.efi`, `JGOS_MOK.cer`)도 사라져서 보안 부팅이 켜진 PC에서는 부팅되지 않는다.
 - 이미지 안의 커널과 앱은 빌드 폴더의 파일과 같다. 쓰던 USB에는 그 파일만 덮어쓰면 된다.
 
+## 한 번에: 빌드하고 USB 또는 QEMU로 실행
+`JG_Pretty/os/build-run.ps1`을 마우스 오른쪽 버튼으로 눌러 "PowerShell에서 실행"하거나 아래 명령을 쓴다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\work\nhs\nhs\JG_Pretty\os\build-run.ps1
+```
+
+1. WSL에서 `make -f makefile.uefi`로 빌드한다. 실패하면 여기서 멈춘다.
+2. `1`을 고르면 `update-usb.ps1`로 USB에 적용하고, `2`를 고르면 방금 만든 이미지를 QEMU로 실행한다.
+
+- WSL을 `-u root`로 실행하므로 `su -`와 비밀번호가 필요 없다. 비밀번호를 스크립트에 적지 않는다.
+- `wsl`을 쳤을 때 들어가는 기본 배포판을 쓴다.
+- USB가 여러 개면 끝에 `-Drive H`를 붙인다.
+
 ## 방법 1: 쓰던 USB 업데이트
 빌드한 뒤 USB를 꽂고 `JG_Pretty/os/update-usb.ps1`을 실행한다.
 
@@ -40,4 +54,5 @@ powershell -ExecutionPolicy Bypass -File C:\work\nhs\nhs\JG_Pretty\os\update-usb
 ## 확인 상태
 - 이미지를 클라우드에서 만들어 구조를 확인했다: GPT, FAT32 56MB + NTFS 102MB, 앱과 드라이버 포함.
 - `update-usb.ps1`은 Linux의 PowerShell 7.4와 모의 USB 폴더로 시험했다: 정상 복사(앱 31개), 다시 실행, USB 없음, USB 2개, NTFS 드라이브, 용량 부족.
-- Windows(기본 PowerShell 5.1)와 실제 USB, Rufus로는 실행해 보지 않았다.
+- `build-run.ps1`은 `wsl.exe`를 흉내 낸 프로그램으로 시험했다: 빌드 실패, 잘못된 번호 입력, QEMU 선택과 실패, USB 선택, USB 없음, `-Drive` 지정.
+- Windows(기본 PowerShell 5.1), 실제 WSL, QEMU 창, 실제 USB, Rufus로는 실행해 보지 않았다.
