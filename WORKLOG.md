@@ -1,6 +1,8 @@
 # 작업 내역
 
 ## 2026-12-24
+- JG OS WinApps에 달력·일정 앱 추가(`WinApps/calendar.c`, `calendar/calendar.exe`): 월간 달력, 날짜별 일정 추가/수정/삭제, 한글 입력, 양력 공휴일 표시, `calendar.txt` 저장. `WinApps/makefile`에 빌드 규칙 추가.
+- 달력 앱은 빌드와 모의 환경 테스트까지 확인했고 JG OS 실기 실행은 미확인. 사용법과 구현 메모는 `Doc/JGOS_달력_일정_앱.md`에 정리.
 - JG OS USB 재연결 멈춤 수정: 핫플러그 때 1ms 시스템 타이머가 느려지던 문제(`PIT.c`), 장치 해제 순서와 사용 중 해제 문제(`USB/`, `HID/`, `STORAGE/`).
 - JG OS 와이파이 타임아웃 수정: 초기화되지 않은 USB 제한 시간, xHCI 완료 신호 혼동, WPA2 핸드셰이크 유실, 접속 재시도, DHCP 재전송.
 - 전체 USB 코드 점검 결과와 남은 문제를 `Doc/JGOS_USB_와이파이_점검.md`에 정리. 빌드 환경이 없어 빌드와 실행은 확인하지 못함.
