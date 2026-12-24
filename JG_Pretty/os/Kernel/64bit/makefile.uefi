@@ -9,7 +9,9 @@ GCC64     ?= gcc -c -m64 -ffreestanding -fno-pic -fno-pie -mcmodel=small \
 LD64      ?= ld -melf_x86_64 -T ../elf_x86_64.x -nostdlib -z max-page-size=0x1000 -e Main -Ttext 0x200000
 OBJCOPY64 ?= objcopy -j .text -j .data -j .rodata -j .bss -S -O binary
 
-OBJECTDIRECTORY         = TempUEFI
+# Not in the repository. TempUEFI holds old .o files that were committed once: after a checkout
+# they look newer than the sources and would be linked instead of being compiled again.
+OBJECTDIRECTORY         = BuildUEFI
 SOURCEDIRECTORY         = source
 USB_SOURCEDIRECTORY     = source/USB
 HID_SOURCEDIRECTORY     = source/HID
@@ -41,7 +43,7 @@ clean:
 	rm -rf $(OBJECTDIRECTORY)
 
 # ==============================================================================
-# Internal build rules executed inside TempUEFI/
+# Internal build rules executed inside BuildUEFI/
 # ==============================================================================
 ENTRYPOINTSOURCEFILE = ../$(SOURCEDIRECTORY)/EntryPoint.s
 ENTRYPOINTOBJECTFILE = EntryPoint.o
