@@ -16,7 +16,7 @@
 #define JS_MAX_ARRAYS      32
 #define JS_MAX_ARR_ITEMS   64
 #define JS_MAX_CONSOLE     64
-#define JS_MAX_TIMERS      32
+#define JS_MAX_TIMERS      256
 #define JS_CONSOLE_LINE    192
 
 typedef struct JS_ENGINE JS_ENGINE;
@@ -53,6 +53,8 @@ typedef struct {
     void* (*on_canvas_get)(void* ctx, const char* id, int* outW, int* outH);
     int   (*on_media_cmd)(void* ctx, const char* id, const char* cmd, double val, double* outVal, char* outStr, int cap);
     int   (*on_storage)(void* ctx, int isSession, int op, const char* key, const char* val, int idx, char* out, int cap);
+    /* Page engine: operation 0 tells if it shows the page. Text results are malloc'd. See web_layout_dom.h */
+    int   (*on_dom)(void* ctx, int op, int node, int num, const char* a, const char* b, char** out);
     int   (*on_cookie)(void* ctx, int isSet, const char* val, char* out, int cap);
 } JS_HOST;
 
@@ -74,6 +76,13 @@ int        js_tick_timers(JS_ENGINE* js, unsigned int nowMs);
  * Returns number of JS listeners invoked. */
 int        js_dispatch_event(JS_ENGINE* js, const char* targetId, const char* eventType,
                              int x, int y, int keyCode);
+
+/* Event on a node of the page engine (-1 document, -2 window). Returns 1 if the page prevented the default action. */
+int        js_page_event(JS_ENGINE* js, int node, const char* type, int x, int y, int key, int ctrl, int shift);
+/* The page engine shows the page of these scripts */
+int        js_has_page(const JS_ENGINE* js);
+/* Sets document.currentScript; 0: none */
+void       js_current_script(JS_ENGINE* js, int node);
 
 /* Console log inspection helpers */
 int        js_console_count(const JS_ENGINE* js);

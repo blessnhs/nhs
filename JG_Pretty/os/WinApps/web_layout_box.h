@@ -84,7 +84,7 @@ static void control_size(WL_PAGE* p, NODE* n, int* w, int* h)
     *h = (int)line_h(s);
     switch (c->kind)
     {
-        case C_CHECK: case C_RADIO: *w = *h = 12; break;
+        case C_CHECK: case C_RADIO: *w = *h = (int)(12 * p->zoom + 0.5f); break;
         case C_SUBMIT: case C_BUTTON: case C_RESET: *w = local_px(c->val, s, 0); break;
         case C_AREA: *w = (int)((float)num_attr(n, "cols", 24) * ch); *h = (int)((float)num_attr(n, "rows", 2) * line_h(s)); break;
         case C_SELECT:
@@ -95,20 +95,21 @@ static void control_size(WL_PAGE* p, NODE* n, int* w, int* h)
         default: *w = (int)((float)num_attr(n, "size", 20) * ch) + 10; break;
     }
 }
+static int zoomed(const WL_PAGE* p, int v) { return p->zoom == 1 ? v : (int)((float)v * p->zoom + 0.5f); }
 static void replaced_size(WL_PAGE* p, NODE* n, int cbw, int cbh, int* ow, int* oh)
 {
     STYLE* s = n->st; int iw = 300, ih = 150, ratio = 1; IMG* im = n->img ? &p->img[n->img - 1] : 0;
     if (n->ctl && !im) { ratio = 0; control_size(p, n, &iw, &ih); }
-    else if (tag_is(n, "svg")) svg_size(n, &iw, &ih);
-    else if (im && im->state == 2) { iw = im->w; ih = im->h; }
+    else if (tag_is(n, "svg")) { svg_size(n, &iw, &ih); iw = zoomed(p, iw); ih = zoomed(p, ih); }
+    else if (im && im->state == 2 && !tag_is(n, "canvas")) { iw = zoomed(p, im->w); ih = zoomed(p, im->h); }
     else if (tag_is(n, "img"))
     {
         const char* alt = attr_of(n, "alt");
-        iw = num_attr(n, "width", 0); ih = num_attr(n, "height", 0);        /* room for an image that is still loading */
+        iw = zoomed(p, num_attr(n, "width", 0)); ih = zoomed(p, num_attr(n, "height", 0));        /* room for an image that is still loading */
         if (!iw || !ih) { iw = ih = ratio = 0; if ((!im || im->state == 3) && alt && *alt) { iw = mini(200, text_px(alt, slen(alt), s)); ih = (int)line_h(s); } }
     }
     else if (tag_is(n, "audio")) { ih = attr_of(n, "controls") ? 40 : 0; ratio = 0; }
-    else { iw = maxi(1, num_attr(n, "width", 300)); ih = maxi(1, num_attr(n, "height", 150)); }
+    else { iw = zoomed(p, maxi(1, num_attr(n, "width", 300))); ih = zoomed(p, maxi(1, num_attr(n, "height", 150))); }
 
     int ew = edge_w(n), eh = edge_h(n), h = 0, w, haveH = spec_h(n, cbh, &h), haveW = s->w.set;
     if (s->ratio > 0) { iw = (int)(1000 * s->ratio); ih = 1000; ratio = 1; }
@@ -1127,6 +1128,7 @@ static void lay(WL_PAGE* p, NODE* n, int w, int cbh, BFC* bf, int bx, int by)
     else h = lay_flow(p, n, have ? clamp_h(n, sh, cbh) - edge_h(n) : -1, bf, bx, by);
     --p->depth;
     h += edge_h(n);
+    n->sch = h;
     if (have) h = d == D_TABLE || d == D_CELL ? maxi(h, sh) : sh;
     else if (n->st->ratio > 0) h = maxi(h, (int)((float)w / n->st->ratio));
     n->h = clamp_h(n, h, cbh);
@@ -1192,7 +1194,8 @@ static int clips(const WL_PAGE* p, const NODE* n) { return n->st->ovf && disp_of
 static void finish(WL_PAGE* p, NODE* n, int l, int t, int r, int b, int fixed)
 {
     if (!n->tag || skip_node(n)) return;
-    n->ax = n->x + (n->lp ? n->lp->ax : 0); n->ay = n->y + (n->lp ? n->lp->ay : 0);
+    n->ax = n->x + (n->lp ? n->lp->ax : 0); n->ay = n->y + (n->lp ? n->lp->ay - n->lp->scy : 0);
+    n->scy = n->st->ovf == 2 && clips(p, n) ? maxi(0, mini(n->scy, n->sch - n->h)) : 0;
     fixed |= n->st->pos == P_FIXED;
     if (is_abs(n))          /* clipped only by its containing block and what lies outside of that */
     {
@@ -1206,20 +1209,38 @@ static void finish(WL_PAGE* p, NODE* n, int l, int t, int r, int b, int fixed)
     for (NODE* q = n->first; q; q = q->next) finish(p, q, l, t, r, b, fixed);
 }
 
+/* How far a sticky box is moved down when the page is scrolled to sy */
+static int sticky_dy(const NODE* n, int sy)
+{
+    const NODE* c = n->lp;
+    if (!n->st->sticky || !n->st->off[0].set || !c) return 0;
+    for (const NODE* q = c; q; q = q->lp) if (q->st->ovf && q->parent && !tag_is(q, "body")) return 0;
+    while (c->lp && (disp_of(c) == D_ROW || disp_of(c) == D_ROWGROUP)) c = c->lp;
+    return maxi(0, mini(sy + len_at(n->st->off[0], 0) - n->ay, c->ay + c->h - c->bd[2] - c->pd[2] - n->ay - n->h));
+}
+static void unsynth_all(WL_PAGE* p) { if (p->synths) unsynth(p->root); p->synths = 0; }
+static void place_all(WL_PAGE* p)
+{
+    p->height = 0;
+    finish(p, p->root, -1000000, -1000000, 100000000, 100000000, 0);
+    p->height = mini(p->height, 2000000);
+}
+
 int wl_layout(WL_PAGE* p, int width, int viewHeight)
 {
     if (!p) return 0;
     int resized = p->width != width || p->viewH != viewHeight;
     if (!p->dirty && !resized) return p->height;
-    unsynth(p->root);
+    unsynth_all(p);
     chunk_free(&p->lay);
     p->width = width; p->viewH = viewHeight; p->depth = 0; p->height = 0;
     if (p->dirty == 2 || resized)           /* media queries depend on the window */
     {
         chunk_free(&p->sheetMem);
-        memset(p->bucket, 0, sizeof(p->bucket)); p->any = 0; p->nrule = 0;
+        memset(p->bucket, 0, sizeof(p->bucket)); p->any = 0; p->nrule = 0; p->nhovc = p->hasFocus = 0; p->regHover = 1;
         parse_sheet(p, g_ua, g_ua + sizeof(g_ua) - 1, UA_SPEC, 0);
         for (int i = 0; i < p->nsheet; ++i) if (p->sheetText[i]) parse_sheet(p, p->sheetText[i], p->sheetText[i] + slen(p->sheetText[i]), 0, 0);
+        p->regHover = 0;
     }
     p->root->st = 0;
     style_node(p, p->root, 0);
@@ -1231,12 +1252,11 @@ int wl_layout(WL_PAGE* p, int width, int viewHeight)
         lay_own(p, r, width, viewHeight);
         r->h = maxi(r->h, viewHeight);
         lay_abs(p, r);
-        finish(p, r, -1000000, -1000000, 100000000, 100000000, 0);
+        place_all(p);
         bg = r->st->bg;
         if (!(bg >> 24) && p->body->st) bg = p->body->st->bg;
     }
     p->pageBg = bg >> 24 ? bg | 0xFF000000 : 0xFFFFFFFF;
-    p->height = mini(p->height, 2000000);
     p->dirty = 0;
     return p->height;
 }

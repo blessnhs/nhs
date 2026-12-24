@@ -1,0 +1,475 @@
+/* web_layout_dom.h - part of web_layout.c: what page scripts can read and change.
+ * js_dom.h builds the objects that a script sees on top of wl_dom(). */
+
+typedef struct { char* s; int n, cap; } GROW;
+static void put(GROW* g, const char* s, int n)
+{
+    if (g->n + n + 1 > g->cap)
+    {
+        int cap = maxi(256, (g->n + n + 1) * 2); char* d = (char*)malloc((unsigned)cap);
+        if (!d) return;
+        if (g->s) { memcpy(d, g->s, (unsigned)g->n); free(g->s); }
+        g->s = d; g->cap = cap;
+    }
+    if (n) memcpy(g->s + g->n, s, (unsigned)n);
+    g->n += n; g->s[g->n] = 0;
+}
+static void puts_(GROW* g, const char* s) { put(g, s, slen(s)); }
+
+/* ---- handles */
+static int handle(WL_PAGE* p, NODE* n)
+{
+    if (!n) return 0;
+    if (n->hid) return n->hid;
+    if (p->nhnd + 1 >= p->capHnd)
+    {
+        int cap = maxi(256, p->capHnd * 2); NODE** d = (NODE**)malloc((unsigned)cap * sizeof(NODE*));
+        if (!d) return 0;
+        if (p->hnd) { memcpy(d, p->hnd, (unsigned)p->capHnd * sizeof(NODE*)); free(p->hnd); }
+        p->hnd = d; p->capHnd = cap;
+    }
+    p->hnd[++p->nhnd] = n;
+    return n->hid = p->nhnd;
+}
+static NODE* node_of(WL_PAGE* p, int h) { return h > 0 && h <= p->nhnd ? p->hnd[h] : 0; }
+
+/* ---- the tree without the boxes that the style pass adds */
+static NODE* real_from(NODE* c)
+{
+    for (; c; c = c->next)
+    {
+        if (!c->synth) return c;
+        if (c->synth == 2 && c->first) return c->first;
+    }
+    return 0;
+}
+static NODE* dom_first(NODE* n) { return n->tag ? real_from(n->first) : 0; }
+static NODE* dom_next(NODE* n)
+{
+    if (n->next) return real_from(n->next);
+    return n->parent && n->parent->synth == 2 ? real_from(n->parent->next) : 0;
+}
+static NODE* dom_parent(NODE* n) { n = n->parent; while (n && n->synth) n = n->parent; return n; }
+static NODE* dom_prev(NODE* n)
+{
+    NODE *q = dom_parent(n), *last = 0;
+    if (!q) return 0;
+    for (q = dom_first(q); q && q != n; q = dom_next(q)) last = q;
+    return last;
+}
+static NODE* dom_last(NODE* n) { NODE* l = 0; for (NODE* q = dom_first(n); q; q = dom_next(q)) l = q; return l; }
+
+/* ---- changes */
+static void changed(WL_PAGE* p, int how) { unsynth_all(p); p->dirty = maxi(p->dirty, how); }
+
+static void forget(WL_PAGE* p, NODE* n)         /* the subtree leaves the page */
+{
+    if (n == p->selA || n == p->selB) p->selA = p->selB = 0;
+    n->sa = n->sb = 0;
+    if (n == p->hovNode) { for (NODE* q = n; q; q = q->parent) q->hov = 0; p->hovNode = 0; }
+    if (n->ctl) { if (p->focus == n->ctl - 1) p->focus = -1; if (p->openSel == n->ctl - 1) p->openSel = -1; }
+    if (n->svg && in_list(n->tag ? n->tag : "", "style link")) { p->sheetText[n->svg - 1] = p->sheetUrl[n->svg - 1] = 0; n->svg = 0; p->dirty = 2; }
+    for (NODE* q = n->first; q; q = q->next) forget(p, q);
+}
+static void node_free(WL_PAGE* p, NODE* n)
+{
+    for (NODE *q = n->first, *next; q; q = next) { next = q->next; q->parent = q->prev = q->next = 0; node_free(p, q); }
+    n->first = n->last = 0;
+    if (n->hid) return;                         /* a script still has it */
+    if (n->ctl) { CTL* c = &p->ctl[n->ctl - 1]; memset(c, 0, sizeof(*c)); c->kind = C_HIDDEN; c->form = -1; }
+    n->next = p->freeNodes; p->freeNodes = n; --p->nnode;
+}
+static void detach(WL_PAGE* p, NODE* n)
+{
+    if (!n->parent) return;
+    if (attached(p, n)) forget(p, n);
+    drop_style(n);
+    node_unlink(n);
+    n->parent = n->prev = n->next = 0;
+}
+static int form_of(NODE* n) { for (; n; n = n->parent) if (tag_is(n, "form")) return n->formno; return 0; }
+static void link_in(WL_PAGE* p, NODE* parent, NODE* n, NODE* before)
+{
+    n->parent = parent; n->next = before; n->prev = before ? before->prev : parent->last;
+    if (n->prev) n->prev->next = n; else parent->first = n;
+    if (before) before->prev = n; else parent->last = n;
+    if (n->tag && n->tag[0] != '#') scan(p, n, form_of(parent));
+}
+static void insert_node(WL_PAGE* p, NODE* parent, NODE* n, NODE* before)
+{
+    if (!parent->tag || in_node(parent, n) || n == before || n == p->root || n == p->body || (before && before->parent != parent)) return;
+    if (tag_is(n, "#fragment"))
+    {
+        while (n->first) { NODE* q = n->first; node_unlink(q); link_in(p, parent, q, before); }
+        return;
+    }
+    detach(p, n);
+    link_in(p, parent, n, before);
+}
+static void clear_node(WL_PAGE* p, NODE* n)
+{
+    while (n->first)
+    {
+        NODE* q = n->first;
+        detach(p, q);
+        node_free(p, q);
+    }
+}
+static void set_attr(WL_PAGE* p, NODE* n, const char* name, const char* val)
+{
+    const char* k = name_of(p, name, slen(name), 1); ATTR** a = &n->attr;
+    while (*a && (*a)->name != k) a = &(*a)->next;
+    if (!val) { if (!*a) return; *a = (*a)->next; }
+    else
+    {
+        if (!*a) { *a = (ATTR*)pmem(p, sizeof(ATTR)); if (!*a) return; (*a)->name = k; }
+        else if (slen((*a)->val) == slen(val) && !memcmp((*a)->val, val, strlen(val))) return;
+        (*a)->val = pstr(&p->mem, val, slen(val));
+    }
+    if (ieq(k, "id")) n->id = val ? nm(p, val) : 0;
+    if (ieq(k, "class")) { n->cls = 0; n->ncls = 0; if (val) read_classes(p, n, val); }
+    if (n->ctl)
+    {
+        CTL* c = &p->ctl[n->ctl - 1];
+        c->name = attr_of(n, "name"); c->disabled = attr_of(n, "disabled") != 0;
+        if (ieq(k, "checked")) c->on = val != 0;
+        if (ieq(k, "type") || ieq(k, "value")) ctl_setup(c);
+    }
+    if (n->svg && tag_is(n, "link") && ieq(k, "href")) n->svg = 0;
+    if (tag_is(n, "link") && attached(p, n)) scan(p, n, 0);
+    changed(p, 1);
+}
+
+/* ---- text and HTML */
+static void text_of(NODE* n, GROW* g)
+{
+    if (n->text && (!n->tag || in_list(n->tag, "script style #comment"))) puts_(g, n->text);
+    for (NODE* q = dom_first(n); q; q = dom_next(q)) if (!tag_is(q, "#comment")) text_of(q, g);
+}
+static void put_escaped(GROW* g, const char* s, int attr)
+{
+    for (; *s; ++s)
+    {
+        if (*s == '&') puts_(g, "&amp;");
+        else if (*s == '<' && !attr) puts_(g, "&lt;");
+        else if (*s == '>' && !attr) puts_(g, "&gt;");
+        else if (*s == '"' && attr) puts_(g, "&quot;");
+        else put(g, s, 1);
+    }
+}
+static void html_of(NODE* n, GROW* g, int outer)
+{
+    if (!n->tag) { if (in_list(n->parent && n->parent->tag ? n->parent->tag : "", "script style")) puts_(g, n->text); else put_escaped(g, n->text, 0); return; }
+    if (tag_is(n, "#comment")) { puts_(g, "<!--"); puts_(g, n->text); puts_(g, "-->"); return; }
+    if (tag_is(n, "svg") && n->text) { if (outer) puts_(g, n->text); return; }
+    if (outer && n->tag[0] != '#')
+    {
+        puts_(g, "<"); puts_(g, n->tag);
+        for (ATTR* a = n->attr; a; a = a->next) { puts_(g, " "); puts_(g, a->name); puts_(g, "=\""); put_escaped(g, a->val, 1); puts_(g, "\""); }
+        puts_(g, ">");
+        if (in_list(n->tag, "br hr img input meta link area base col embed source track wbr param")) return;
+    }
+    if (n->text) puts_(g, n->text);
+    for (NODE* q = dom_first(n); q; q = dom_next(q)) html_of(q, g, 1);
+    if (outer && n->tag[0] != '#') { puts_(g, "</"); puts_(g, n->tag); puts_(g, ">"); }
+}
+static NODE* clone(WL_PAGE* p, NODE* n, int deep)
+{
+    NODE* c = node_new(p, 0, n->tag);
+    if (!c) return 0;
+    c->text = n->text; c->id = n->id; c->cls = n->cls; c->ncls = n->ncls;
+    ATTR** to = &c->attr;
+    for (ATTR* a = n->attr; a; a = a->next) { ATTR* b = (ATTR*)pmem(p, sizeof(ATTR)); if (!b) break; b->name = a->name; b->val = a->val; *to = b; to = &b->next; }
+    for (NODE* q = deep ? dom_first(n) : 0; q; q = dom_next(q))
+    {
+        NODE* k = clone(p, q, 1);
+        if (!k) break;
+        k->parent = c; k->prev = c->last;
+        if (c->last) c->last->next = k; else c->first = k;
+        c->last = k;
+    }
+    return c;
+}
+
+/* ---- queries */
+static COMP* query_parse(WL_PAGE* p, const char* sel)
+{
+    CHUNK* keep = p->sheetMem; COMP* list = 0; const char* e = sel + slen(sel);
+    if (p->qmem && p->qmem->next) chunk_free(&p->qmem);
+    if (p->qmem) p->qmem->used = 0;
+    p->sheetMem = p->qmem;
+    while (sel < e)
+    {
+        const char *c = css_until(sel, e, ","), *a = css_skip(sel, c), *b = c; int spec; u8 ps;
+        while (b > a && is_sp((u8)b[-1])) --b;
+        COMP* one = b > a ? parse_selector(p, a, b, &spec, &ps, 0) : 0;
+        if (one && !ps) { one->alt = list; list = one; }
+        sel = c + 1;
+    }
+    p->qmem = p->sheetMem; p->sheetMem = keep;
+    return list;
+}
+static int query_ok(WL_PAGE* p, NODE* n, COMP* list) { for (; list; list = list->alt) if (match(p, n, list)) return 1; return 0; }
+static void query(WL_PAGE* p, NODE* n, COMP* list, int all, GROW* g, int* found)
+{
+    for (NODE* q = dom_first(n); q && (all || !*found); q = dom_next(q))
+    {
+        if (!q->tag || q->tag[0] == '#') continue;
+        if (query_ok(p, q, list)) { char b[16]; *found = handle(p, q); if (all) { snprintf(b, sizeof(b), g->n ? ",%d" : "%d", *found); puts_(g, b); } else return; }
+        query(p, q, list, all, g, found);
+    }
+}
+static NODE* by_name(NODE* n, const char* id)
+{
+    if (n->id == id) return n;
+    for (NODE* q = n->first; q; q = q->next) if (q->tag) { NODE* r = by_name(q, id); if (r) return r; }
+    return 0;
+}
+
+static void box_of(NODE* n, int* x, int* y, int* w, int* h)
+{
+    *x = n->ax; *y = n->ay; *w = n->w; *h = n->h;
+    if (n->tag && (disp_of(n) != D_INLINE || is_replaced(n))) return;
+    NODE* b = n->parent; int l = 0x7FFFFFF, t = l, r = -l, u = -l;
+    while (b && disp_of(b) == D_INLINE && !b->hasBlock) b = b->parent;
+    for (FRAG* f = b ? b->frag : 0; f; f = f->next)
+        if (in_node(f->node, n)) { int fx = b->ax + f->x, fy = b->ay - b->scy + f->y; l = mini(l, fx); t = mini(t, fy); r = maxi(r, fx + f->w); u = maxi(u, fy + f->h); }
+    if (r >= l) { *x = l; *y = t; *w = r - l; *h = u - t; } else *w = *h = 0;
+}
+static void computed(WL_PAGE* p, NODE* n, const char* k, GROW* g)
+{
+    static const char* const disp[] = {"none", "inline", "block", "inline-block", "flex", "inline-flex", "grid", "table", "table-row-group", "table-row", "table-cell", "contents", "list-item"};
+    static const char* const pos[] = {"static", "relative", "absolute", "fixed"};
+    char b[64]; const STYLE* s = n->st; u32 c = 0; int px = -1;
+    NODE* q = n;
+    while (q && q->st && q->st->disp != D_NONE) q = q->parent;
+    b[0] = 0;
+    if (q || !s) { if (ieq(k, "display")) puts_(g, "none"); else puts_(g, ""); return; }
+    if (ieq(k, "display")) snprintf(b, sizeof(b), "%s", disp[s->disp]);
+    else if (ieq(k, "position")) snprintf(b, sizeof(b), "%s", s->sticky ? "sticky" : pos[s->pos]);
+    else if (ieq(k, "visibility")) snprintf(b, sizeof(b), "%s", s->hidden ? "hidden" : "visible");
+    else if (ieq(k, "opacity")) snprintf(b, sizeof(b), "%d.%02d", (int)s->opac, (int)(s->opac * 100) % 100);
+    else if (ieq(k, "font-weight")) snprintf(b, sizeof(b), "%s", s->bold ? "700" : "400");
+    else if (ieq(k, "overflow") || ieq(k, "overflow-y")) snprintf(b, sizeof(b), "%s", s->ovf == 2 ? "auto" : s->ovf ? "hidden" : "visible");
+    else if (ieq(k, "z-index")) { if (s->zset) snprintf(b, sizeof(b), "%d", s->z); else puts_(g, "auto"); }
+    else if (ieq(k, "color") || ieq(k, "background-color"))
+    {
+        c = k[0] == 'c' || k[0] == 'C' ? s->color : s->bg;
+        if (c >> 24) snprintf(b, sizeof(b), "rgb(%u, %u, %u)", c >> 16 & 255, c >> 8 & 255, c & 255); else snprintf(b, sizeof(b), "rgba(0, 0, 0, 0)");
+    }
+    else if (ieq(k, "font-size")) px = (int)(s->fs + 0.5f);
+    else if (ieq(k, "line-height")) px = (int)line_h(s);
+    else if (ieq(k, "width")) px = n->w - (s->bbox ? 0 : edge_w(n));
+    else if (ieq(k, "height")) px = n->h - (s->bbox ? 0 : edge_h(n));
+    else
+    {
+        static const char* const side[] = {"top", "right", "bottom", "left"};
+        for (int i = 0; i < 4; ++i)
+        {
+            snprintf(b, sizeof(b), "margin-%s", side[i]); if (ieq(k, b)) px = n->mg[i];
+            snprintf(b, sizeof(b), "padding-%s", side[i]); if (ieq(k, b)) px = n->pd[i];
+            snprintf(b, sizeof(b), "border-%s-width", side[i]); if (ieq(k, b)) px = n->bd[i];
+        }
+        b[0] = 0;
+    }
+    if (px >= 0) snprintf(b, sizeof(b), "%dpx", (int)((float)px / p->zoom + 0.5f));
+    puts_(g, b);
+}
+
+static void from_local(const char* s, GROW* g) { while (*s) { int c; char b[5]; s += local_next(s, &c); put(g, b, utf8_put(c, b)); } }
+
+/* One entry for all operations. n and m are handles or numbers. Text results go to *out (malloc'd). */
+int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char** out)
+{
+    GROW g = {0, 0, 0}; NODE* n = node_of(p, hn); int r = 0; char num[96];
+    if (!p) return 0;
+    if (!a) a = "";
+    switch (op)
+    {
+        case 1: return handle(p, p->root);
+        case 2: return handle(p, p->body);
+        case 3: return handle(p, dom_first(p->root));
+        case 4: return handle(p, node_new(p, 0, name_of(p, a, slen(a), 1)));
+        case 5: { NODE* t = node_new(p, 0, 0); if (t) t->text = pstr(&p->mem, a, slen(a)); return handle(p, t); }
+        case 34: return handle(p, by_name(p->root, nm(p, a)));
+        case 39: r = p->wantSubmit; p->wantSubmit = 0; return r;
+    }
+    if (!n) return 0;
+    CTL* c = n->ctl ? &p->ctl[n->ctl - 1] : 0;
+    switch (op)
+    {
+        case 6: { NODE *k = node_of(p, m), *bf = b ? node_of(p, (int)css_num(&b)) : 0; if (k) { changed(p, 1); insert_node(p, n, k, bf); } return k != 0; }
+        case 7: if (n != p->root && n != p->body) { changed(p, 1); detach(p, n); } return 1;
+        case 8: return handle(p, dom_parent(n));
+        case 9: return handle(p, dom_first(n));
+        case 10: return handle(p, dom_last(n));
+        case 11: return handle(p, dom_next(n));
+        case 12: return handle(p, dom_prev(n));
+        case 13: return !n->tag ? 3 : tag_is(n, "#comment") ? 8 : tag_is(n, "#fragment") ? 11 : 1;
+        case 14: puts_(&g, n->tag ? n->tag : "#text"); break;
+        case 15: { const char* v = attr_of(n, a); if (!v) return 0; puts_(&g, v); break; }
+        case 16: set_attr(p, n, a, b ? b : ""); return 1;
+        case 17: set_attr(p, n, a, 0); return 1;
+        case 18: puts_(&g, ""); for (ATTR* k = n->attr; k; k = k->next) { puts_(&g, k->name); if (k->next) puts_(&g, "\n"); } break;
+        case 19: puts_(&g, ""); html_of(n, &g, m); break;
+        case 20:
+            if (!n->tag) return 0;
+            changed(p, 1);
+            if (in_list(n->tag, "script style template")) { n->text = pstr(&p->mem, a, slen(a)); if (n->svg) { p->sheetText[n->svg - 1] = n->text; p->dirty = 2; } return 1; }
+            clear_node(p, n);
+            parse_html(p, a, slen(a), n);
+            for (NODE* q = n->first; q; q = q->next) if (q->tag) scan(p, q, form_of(n));
+            return 1;
+        case 21: puts_(&g, ""); text_of(n, &g); break;
+        case 22:
+            changed(p, 1);
+            if (!n->tag || in_list(n->tag, "script style #comment"))
+            {
+                if (n == p->selA || n == p->selB) { p->selA = p->selB = 0; mark_selection(p); }
+                n->text = pstr(&p->mem, a, slen(a)); n->sa = n->sb = 0;
+                if (n->tag && tag_is(n, "style") && attached(p, n)) { if (n->svg) p->sheetText[n->svg - 1] = n->text; else scan(p, n, 0); p->dirty = 2; }
+                return 1;
+            }
+            clear_node(p, n);
+            if (*a) { NODE* t = node_new(p, n, 0); if (t) t->text = pstr(&p->mem, a, slen(a)); }
+            if (c && c->kind == C_AREA) ctl_setup(c);
+            return 1;
+        case 23: case 24: { COMP* q = query_parse(p, a); if (op == 24) puts_(&g, ""); if (q) query(p, n, q, op == 24, &g, &r); if (op == 23) return r; break; }
+        case 25: { COMP* q = query_parse(p, a); return q && n->tag ? query_ok(p, n, q) : 0; }
+        case 26:
+            puts_(&g, "");
+            if (!c) { const char* v = attr_of(n, "value"); if (v) puts_(&g, v); else if (tag_is(n, "option")) text_of(n, &g); }
+            else if (c->kind == C_SELECT)
+            {
+                NODE* o = option_at(n, c->sel); const char* v = o ? attr_of(o, "value") : 0;
+                if (v) puts_(&g, v); else if (o) text_of(o, &g);
+            }
+            else if ((c->kind == C_CHECK || c->kind == C_RADIO) && !attr_of(n, "value")) puts_(&g, "on");
+            else from_local(c->val, &g);
+            break;
+        case 27:
+            if (!c && in_list(n->tag ? n->tag : "", "input textarea select")) { scan(p, n, 0); c = n->ctl ? &p->ctl[n->ctl - 1] : 0; }
+            if (!c) { set_attr(p, n, "value", a); return 1; }
+            if (c->kind == C_SELECT)
+            {
+                NODE* o; int an = slen(a);
+                for (int i = 0; (o = option_at(n, i)); ++i) { const char* v = attr_of(o, "value"); if (!v) v = option_text(o); if (slen(v) == an && !memcmp(v, a, (unsigned)an)) c->sel = i; }
+            }
+            else { to_local(a, c->val, sizeof(c->val)); c->caret = c->mark = slen(c->val); }
+            if (c->kind == C_SUBMIT || c->kind == C_BUTTON) changed(p, 1);
+            return 1;
+        case 28: return c ? c->on : attr_of(n, "checked") != 0;
+        case 29:
+            if (!c && tag_is(n, "input")) { scan(p, n, 0); c = n->ctl ? &p->ctl[n->ctl - 1] : 0; }
+            if (!c) return 0;
+            if (m && c->kind == C_RADIO && c->name)
+                for (int i = 0; i < p->nctl; ++i) if (p->ctl[i].kind == C_RADIO && p->ctl[i].form == c->form && p->ctl[i].name && ieq(p->ctl[i].name, c->name)) p->ctl[i].on = 0;
+            c->on = m != 0; changed(p, 1);
+            return 1;
+        case 30: return c ? c->sel : -1;
+        case 31: if (c) c->sel = maxi(0, m); return 1;
+        case 32: case 33: case 38:
+            if (p->dirty && p->width > 0) wl_layout(p, p->width, p->viewH);
+            if (op == 33) { computed(p, n, a, &g); break; }
+            if (op == 38) { if (m >= 0 && n->st) { n->scy = (int)((float)m * p->zoom); place_all(p); } return (int)((float)n->scy / p->zoom); }
+            else
+            {
+                int x = 0, y = 0, w = 0, h = 0; NODE* q = n;
+                while (q && (!q->tag || (q->st && q->st->disp != D_NONE))) q = q->parent;
+                if (!q && attached(p, n)) box_of(n, &x, &y, &w, &h);
+                snprintf(num, sizeof(num), "%d %d %d %d %d %d", (int)((float)x / p->zoom), (int)((float)y / p->zoom), (int)((float)w / p->zoom + 0.5f), (int)((float)h / p->zoom + 0.5f),
+                         (int)((float)(n->tag ? maxi(n->sch, h) : h) / p->zoom), n->tag && n->st && !q && is_fixed(n));
+                puts_(&g, num);
+            }
+            break;
+        case 35: if (m) { if (c && !c->disabled) { set_focus(p, n->ctl - 1); c->caret = c->mark = slen(c->val); } } else if (c && p->focus == n->ctl - 1) set_focus(p, -1); return 1;
+        case 36: return handle(p, clone(p, n, m));
+        case 37: return attached(p, n);
+        case 40: p->wantSubmit = hn; return 1;
+        case 42: for (; n; n = n->parent) if (tag_is(n, "button") || (n->ctl && !n->first)) return 1; return 0;
+        case 41: return p->focus >= 0 ? handle(p, p->ctl[p->focus].node) : 0;
+    }
+    if (out) *out = g.s; else if (g.s) free(g.s);
+    return 1;
+}
+
+/* ---- for the browser window */
+int wl_dirty(const WL_PAGE* p) { return p && p->dirty; }
+int wl_node_at(WL_PAGE* p, int x, int y, int viewY) { NODE* n = p && !p->dirty ? node_at(p, x, y, viewY) : 0; while (n && n->synth) n = n->parent; return n ? handle(p, n) : 0; }
+int wl_control_node(WL_PAGE* p, int control) { return p && control >= 0 && control < p->nctl && p->ctl[control].node ? handle(p, p->ctl[control].node) : 0; }
+int wl_form_node(WL_PAGE* p, int control)
+{
+    NODE* n = p && control >= 0 && control < p->nctl ? p->ctl[control].node : 0;
+    while (n && !tag_is(n, "form")) n = n->parent;
+    return n ? handle(p, n) : 0;
+}
+int wl_control_in(WL_PAGE* p, int form)         /* a control of a form, -1 if it has none */
+{
+    NODE* f = node_of(p, form);
+    for (int i = 0; f && i < p->nctl; ++i) if (p->ctl[i].node && in_node(p->ctl[i].node, f) && attached(p, f)) return i;
+    return -1;
+}
+/* What a click does to a node, after the scripts have seen it. (x, y): page position */
+void wl_act(WL_PAGE* p, int hn, int x, int y, WL_HIT* hit)
+{
+    NODE* n = node_of(p, hn);
+    memset(hit, 0, sizeof(*hit));
+    if (!p) return;
+    g_clickY = y;
+    int f = p->focus, keep = 0;
+    for (NODE* q = n; q; q = q->parent) if (q->ctl && q->ctl - 1 == f) keep = 1;
+    if (!keep) set_focus(p, -1);
+    if (n && attached(p, n)) act_on(p, n, x, hit);
+}
+int wl_list_open(const WL_PAGE* p) { return p && p->openSel >= 0; }
+int wl_activate(WL_PAGE* p, WL_HIT* hit)        /* space or enter on the control with the focus */
+{
+    memset(hit, 0, sizeof(*hit));
+    if (!p || p->focus < 0) return 0;
+    act_on(p, p->ctl[p->focus].node, 0, hit);
+    return 1;
+}
+void wl_list_step(WL_PAGE* p, int d)
+{
+    if (!p || p->focus < 0 || p->ctl[p->focus].kind != C_SELECT) return;
+    CTL* c = &p->ctl[p->focus];
+    if (c->sel + d >= 0 && option_at(c->node, c->sel + d)) c->sel += d;
+}
+
+/* Scripts in document order. Returns the handle of number i, 0 at the end; src: its address, code: its text. */
+static NODE* nth_script(NODE* n, int* i)
+{
+    if (tag_is(n, "script") && !(*i)--) return n;
+    for (NODE* q = n->first; q; q = q->next) if (q->tag) { NODE* r = nth_script(q, i); if (r) return r; }
+    return 0;
+}
+int wl_script(WL_PAGE* p, int i, const char** src, const char** type, const char** code)
+{
+    NODE* n = p ? nth_script(p->root, &i) : 0;
+    if (!n) return 0;
+    *src = attr_of(n, "src"); *type = attr_of(n, "type"); *code = n->text ? n->text : "";
+    if (!*type) *type = "";
+    if (attr_of(n, "nomodule")) *type = "nomodule";
+    return handle(p, n);
+}
+
+/* Puts the picture of a canvas (0xAARRGGBB) into the page */
+void wl_canvas(WL_PAGE* p, int hn, const unsigned* px, int w, int h)
+{
+    NODE* n = node_of(p, hn);
+    if (!n || w <= 0 || h <= 0 || !tag_is(n, "canvas")) return;
+    if (!n->svg)
+    {
+        if (p->nimg >= MAXIMG) return;
+        memset(&p->img[p->nimg], 0, sizeof(IMG)); p->img[p->nimg].url = "";
+        n->svg = n->img = ++p->nimg;
+    }
+    IMG* im = &p->img[n->svg - 1]; u32 bg = bg_behind(p, n->parent);
+    if (!im->px || im->w != w || im->h != h)
+    {
+        if (im->px) free(im->px);
+        im->px = (u8*)malloc((unsigned long long)w * (unsigned)h * 4); im->w = w; im->h = h; im->state = im->px ? 2 : 3;
+        if (!im->px) return;
+    }
+    for (int i = 0; i < w * h; ++i) ((u32*)im->px)[i] = mix(bg, px[i], (int)(px[i] >> 24));
+}

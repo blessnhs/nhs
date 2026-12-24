@@ -222,8 +222,8 @@ static void paint_box(PAINT* P, NODE* n, int x, int y)
     if (s->grad) fill_grad(P, x, y, w, h, s->grad, rad, s->opac);
     if (n->bgi && p->img[n->bgi - 1].state == 2)
     {
-        const IMG* im = &p->img[n->bgi - 1]; SRC all = {0, 0, (float)im->w, (float)im->h}; DST box = {x, y, w, h}, to = {x, y, im->w, im->h};
-        float kx = (float)w / all.w, ky = (float)h / all.h, k = s->bgfit == 1 ? (kx > ky ? kx : ky) : s->bgfit == 2 ? (kx < ky ? kx : ky) : 1;
+        const IMG* im = &p->img[n->bgi - 1]; SRC all = {0, 0, (float)im->w, (float)im->h}; DST box = {x, y, w, h}, to = {x, y, zoomed(p, im->w), zoomed(p, im->h)};
+        float kx = (float)w / all.w, ky = (float)h / all.h, k = s->bgfit == 1 ? (kx > ky ? kx : ky) : s->bgfit == 2 ? (kx < ky ? kx : ky) : p->zoom;
         if (s->bgfit == 3) to = box;
         else { to.w = maxi(1, (int)(all.w * k + 0.5f)); to.h = maxi(1, (int)(all.h * k + 0.5f)); if (s->bgpos || s->bgfit) { to.x += (w - to.w) / 2; to.y += (h - to.h) / 2; } }
         if (s->bgrep || s->bgfit) blit(P, im, all, to, box, rad, s->opac);
@@ -232,6 +232,27 @@ static void paint_box(PAINT* P, NODE* n, int x, int y)
                 for (int i = 0; i < w; i += to.w) { DST d = {x + i, y + j, to.w, to.h}; blit(P, im, all, d, box, 0, s->opac); }
     }
     paint_borders(P, n, x, y, rad);
+}
+
+/* ---- text controls: positions are byte offsets into the value */
+static int local_part(const char* t, int n, const STYLE* s, int pass)
+{
+    float w = 0;
+    for (int i = 0; t[i] && i < n; ) { int c; i += local_next(t + i, &c); w += char_width(pass ? 0x2022 : c, s); }
+    return (int)(w + 0.99f);
+}
+/* A long value is moved to the left so that the caret can be seen */
+static int line_shift(const CTL* c, const STYLE* s, int cw) { return maxi(0, local_part(c->val, c->caret, s, c->kind == C_PASS) - cw + 4); }
+static void area_at(const CTL* c, const STYLE* s, int cw, int pos, int* x, int* y)
+{
+    float fx = 0; int yy = 0;
+    for (int i = 0; c->val[i] && i < pos; )
+    {
+        int u; i += local_next(c->val + i, &u);
+        if (u == '\n' || fx + char_width(u, s) > (float)cw) { fx = 0; yy += (int)line_h(s); }
+        if (u >= ' ') fx += char_width(u, s);
+    }
+    *x = (int)fx; *y = yy;
 }
 
 static void paint_control(PAINT* P, NODE* n, int x, int y, int cx, int cy, int cw, int ch)
@@ -255,25 +276,31 @@ static void paint_control(PAINT* P, NODE* n, int x, int y, int cx, int cy, int c
         }
         case C_AREA:
         {
-            float fx = (float)cx; int u; ty = cy;
-            for (const char* t = c->val; *t; )
+            int cy2 = 0, x2 = 0; area_at(c, s, cw, c->caret, &x2, &cy2);
+            int lh = (int)line_h(s), up = focus ? maxi(0, cy2 + lh - ch) : 0, i = 0, yy = cy - up, lo = mini(c->caret, c->mark), hi = maxi(c->caret, c->mark); float fx = (float)cx;
+            Q.t = maxi(Q.t, cy - 1); Q.b = mini(Q.b, cy + ch + 2);
+            while (c->val[i])
             {
-                t += local_next(t, &u);
-                if (u == '\n' || fx + char_width(u, s) > (float)(cx + cw)) { fx = (float)cx; ty += (int)line_h(s); }
-                if (u >= ' ') fx += draw_char(&Q, u, fx, ty, s, s->color, s->opac);
+                int u, at = i; i += local_next(c->val + i, &u);
+                if (u == '\n' || fx + char_width(u, s) > (float)(cx + cw)) { fx = (float)cx; yy += lh; }
+                if (u < ' ') continue;
+                if (focus && at >= lo && at < hi) fill(&Q, (int)fx, yy - 1, (int)char_width(u, s) + 1, fs + 2, 0xFFB4D5FE, 0, 1);
+                fx += draw_char(&Q, u, fx, yy, s, s->color, s->opac);
             }
-            end = (int)fx;
+            end = cx + x2; ty = cy + cy2 - up;
             break;
         }
         default:
         {
-            int tw = local_px(c->val, s, c->kind == C_PASS);        /* long text shows its end while typing */
-            end = draw_local(&Q, c->val, cx - (focus ? maxi(0, tw - cw + 4) : 0), ty, s, c->kind == C_PASS);
+            int x0 = cx - (focus ? line_shift(c, s, cw) : 0), lo = mini(c->caret, c->mark), hi = maxi(c->caret, c->mark);
+            if (focus && hi > lo) { int a = local_part(c->val, lo, s, c->kind == C_PASS); fill(&Q, x0 + a, ty - 1, local_part(c->val, hi, s, c->kind == C_PASS) - a, fs + 2, 0xFFB4D5FE, 0, 1); }
+            draw_local(&Q, c->val, x0, ty, s, c->kind == C_PASS);
+            end = x0 + local_part(c->val, c->caret, s, c->kind == C_PASS);
         }
     }
     const char* ph = attr_of(n, "placeholder");
     if (!c->val[0] && !focus && ph) draw_text(&Q, ph, slen(ph), cx, ty, s, 0xFF8A8F98, s->opac, 0);
-    if (focus && P->caret) fill(&Q, mini(end, cx + cw - 1), ty - 1, 1, fs + 2, 0xFF111111, 0, 1);
+    if (focus && P->caret && c->kind <= C_AREA) fill(&Q, mini(end, cx + cw - 1), ty - 1, 1, fs + 2, 0xFF111111, 0, 1);
 }
 static u32 bg_behind(WL_PAGE* p, NODE* n) { for (; n; n = n->parent) if (n->st && n->st->bg >> 24 > 200) return n->st->bg; return p->pageBg; }
 
@@ -330,6 +357,11 @@ static void paint_frags(PAINT* P, NODE* n, int bx, int by)
         inline_boxes(P, f, f->node->parent, n, x, y);
         for (int i = 0; p->hlLen && i + p->hlLen <= f->n; ++i)
             if (same_text(f->s + i, p->hl, p->hlLen)) fill(P, x + text_px(f->s, i, s), y - 1, text_px(f->s + i, p->hlLen, s), f->h + 3, 0xFFFFE066, 0, 1);
+        if (f->node->sb > f->node->sa && !f->node->synth)
+        {
+            int off = (int)(f->s - f->node->text), a = maxi(0, f->node->sa - off), b = mini(f->n, f->node->sb - off);
+            if (b > a) fill(P, x + text_px(f->s, a, s), y - 1, text_px(f->s + a, b - a, s) + 1, f->h + 3, 0xFFB4D5FE, 0, 1);
+        }
         draw_text(P, f->s, f->n, x, y, s, s->color, s->opac, right && x + f->w > right ? right : 0);
         if (s->deco & 1) fill(P, x, y + f->h + (int)(s->fs / 12), w, th, s->color, 0, s->opac);
         if (s->deco & 2) fill(P, x, y + f->h * 5 / 9, w, th, s->color, 0, s->opac);
@@ -383,17 +415,23 @@ static void paint_tree(PAINT* P, const PAINT* full, NODE* n, int phase, int root
         {
             PAINT Q = *P;
             if (clips(P->p, n)) { int l = Q.l, t = Q.t + P->sy, r = Q.r, b = Q.b + P->sy; clip_inside(n, &l, &t, &r, &b); Q.l = l; Q.t = t - P->sy; Q.r = r; Q.b = b - P->sy; }
-            paint_frags(&Q, n, x, y);
+            paint_frags(&Q, n, x, y - n->scy);
         }
     }
     if (!rep) for (NODE* q = n->first; q; q = q->next) paint_tree(P, full, q, phase, 0);
+    if (phase && n->st->ovf == 2 && n->sch > n->h && n->h > 20 && clips(P->p, n))
+    {
+        int len = maxi(16, (int)((float)n->h * (float)n->h / (float)n->sch));
+        set_clip(P, full, n);
+        fill(P, x + n->w - n->bd[1] - 8, y + (int)((float)(n->h - len) * (float)n->scy / (float)(n->sch - n->h)), 6, len, 0x80606060, 3, 1);
+    }
 }
 static void paint_context(PAINT* P, const PAINT* full, NODE* n, int depth)
 {
     int cap = 400, k = 0, i = 0, keep = P->sy;
     ZED* z = depth < 40 ? (ZED*)malloc((unsigned)cap * sizeof(ZED)) : 0;
     if (!z) return;
-    if (n->st->pos == P_FIXED) P->sy = 0;
+    if (n->st->pos == P_FIXED) P->sy = 0; else P->sy -= sticky_dy(n, P->sy);
     zcollect(n, z, &k, cap);
     if (k && z[0].z < 0)            /* children behind the content, but in front of this background */
     {

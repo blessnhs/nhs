@@ -561,7 +561,7 @@ static void paint_suggestions(HDC dc)
 /* ============================================================================
  * Main Menu
  * ============================================================================ */
-enum { MI_NEW = 0, MI_PRIVATE, MI_REOPEN, MI_DUP, MI_BOOKMARKS, MI_HISTORY, MI_DOWNLOADS, MI_COPYURL, MI_ENGINE, MI_SETTINGS, MI_COUNT };
+enum { MI_NEW = 0, MI_PRIVATE, MI_REOPEN, MI_DUP, MI_BOOKMARKS, MI_HISTORY, MI_DOWNLOADS, MI_COPYURL, MI_ZOOMIN, MI_ZOOMOUT, MI_ENGINE, MI_SETTINGS, MI_COUNT };
 #define MENU_ROW_H 24
 #define MENU_W     270
 
@@ -570,7 +570,7 @@ static void paint_menu(HDC dc)
     static const char* const kText[MI_COUNT][2] = {
         { "New tab", "Ctrl+T" }, { "New private tab", "Ctrl+Shift+N" }, { "Reopen closed tab", "Ctrl+Shift+T" },
         { "Duplicate tab", "Ctrl+K" }, { "Bookmarks", "Ctrl+B" }, { "History", "Ctrl+H" },
-        { "Downloads", "Ctrl+Y" }, { "Copy page address", "" }, { "Switch page view", "Ctrl+E" }, { "Settings", "" }
+        { "Downloads", "Ctrl+Y" }, { "Copy page address", "" }, { "Zoom in", "Ctrl++" }, { "Zoom out", "Ctrl+-" }, { "Switch page view", "Ctrl+E" }, { "Settings", "" }
     };
     set_rc(&g_rcMenu, 0, 0, 0, 0);
     if (!g_menuOpen) return;
@@ -584,9 +584,12 @@ static void paint_menu(HDC dc)
         int off = (i == MI_REOPEN && g_closedCount == 0);
         draw_str(dc, x1 + 12, y + 4, kText[i][0], 20, off ? g_th.textMuted : g_th.btnText);
         draw_str(dc, x2 - 12 - (int)strlen(kText[i][1]) * CHAR_W, y + 4, kText[i][1], 14, g_th.textMuted);
-        if (i == MI_DUP || i == MI_COPYURL) draw_hline(dc, x1 + 8, x2 - 8, y + MENU_ROW_H - 1, g_th.hrColor);
+        if (i == MI_DUP || i == MI_COPYURL || i == MI_ZOOMOUT) draw_hline(dc, x1 + 8, x2 - 8, y + MENU_ROW_H - 1, g_th.hrColor);
     }
 }
+
+static int  page_on(const TAB_STATE* t);
+static void page_zoom(TAB_STATE* t, int dir);
 
 static void menu_command(int id)
 {
@@ -600,6 +603,7 @@ static void menu_command(int id)
     else if (id == MI_HISTORY)   tab_navigate(t, "about:history", 1);
     else if (id == MI_DOWNLOADS) tab_navigate(t, "about:downloads", 1);
     else if (id == MI_ENGINE)    page_toggle(t);
+    else if (id == MI_ZOOMIN || id == MI_ZOOMOUT) { if (page_on(t)) page_zoom(t, id == MI_ZOOMIN ? 1 : -1); }
     else if (id == MI_SETTINGS)  tab_navigate(t, "about:settings", 1);
     else if (id == MI_COPYURL && OpenClipboard(g_hwnd))
     {

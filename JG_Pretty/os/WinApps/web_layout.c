@@ -112,7 +112,11 @@ struct NODE {
     u8    hasBlock;         /* an inline element with a block inside is laid out as a block */
     u8    mgauto;
     int   ctl, img, bgi;    /* number + 1 */
-    int   svg;
+    int   svg;              /* kept image of an svg or canvas; style and link: sheet number + 1 */
+    int   scy, sch;         /* scroll position and height of the content (overflow: auto) */
+    int   sa, sb;           /* selected part of a text */
+    int   hid, formno;      /* handle for scripts */
+    u8    hov;              /* the mouse is over it */
     int   index;            /* list item number; column of a table cell */
     int   colspan, rowspan;
     /* layout; x, y relative to the box lp that contains this one, ax, ay to the page */
@@ -124,7 +128,7 @@ struct NODE {
     NODE* lp;
 };
 
-enum { S_TAG, S_ID, S_CLASS, S_ATTR, S_FIRST, S_LAST, S_NTH, S_NTHLAST, S_ONLY, S_NOT, S_EMPTY, S_CHECKED, S_ROOT, S_NEVER, S_NTHTYPE, S_LASTTYPE, S_DISABLED, S_LINK, S_IS };
+enum { S_TAG, S_ID, S_CLASS, S_ATTR, S_FIRST, S_LAST, S_NTH, S_NTHLAST, S_ONLY, S_NOT, S_EMPTY, S_CHECKED, S_ROOT, S_NEVER, S_NTHTYPE, S_LASTTYPE, S_DISABLED, S_LINK, S_IS, S_HOVER, S_FOCUS, S_FOCUSIN };
 typedef struct COMP COMP;
 typedef struct { u8 kind, op; const char* a; const char* b; COMP* list; int n, m; } SIMPLE;
 struct COMP { COMP* left; char comb; int n; SIMPLE* s; COMP* alt; };
@@ -132,13 +136,14 @@ typedef struct DECL { struct DECL* next; int prop; const char* name; const char*
 typedef struct RULE { struct RULE* next; COMP* sel; DECL* decl; int spec, order; u8 pseudo; } RULE;
 
 enum { C_TEXT, C_PASS, C_AREA, C_CHECK, C_RADIO, C_SELECT, C_SUBMIT, C_BUTTON, C_HIDDEN, C_RESET };
-typedef struct { u8 kind, on, disabled; NODE* node; int form, sel; const char* name; char val[256]; } CTL;
+typedef struct { u8 kind, on, disabled; NODE* node; int form, sel; const char* name; int caret, mark; char val[1024]; } CTL;      /* mark..caret is selected */
 typedef struct { const char* url; int state, w, h; u8* px; } IMG;       /* state: 0 wanted, 1 asked for, 2 here, 3 failed */
 
 #define NHASH 1024
 #define MAXCTL 200
 #define MAXIMG 256
-#define MAXSHEET 24
+#define MAXSHEET 64
+#define MAXHOVER 1024
 
 struct WL_PAGE {
     CHUNK *mem, *sheetMem, *lay;    /* page, parsed rules, one layout */
@@ -155,6 +160,16 @@ struct WL_PAGE {
     int    dirty;                   /* 1: layout, 2: the sheets changed too */
     u32    pageBg;
     char   hl[128]; int hlLen;
+    float  zoom;
+    COMP*  hovc[MAXHOVER]; int nhovc, regHover, hasFocus;   /* selectors with :hover */
+    NODE*  hovNode;
+    NODE  *selA, *selB; int selAo, selBo;
+    char   tail[1024];              /* text behind the caret while the input helper works */
+    int    synths, forms;
+    NODE*  freeNodes;
+    NODE** hnd; int nhnd, capHnd;   /* nodes that scripts know, by number */
+    CHUNK* qmem;
+    int    wantSubmit;
 };
 
 /* ============================================================ memory and names */
@@ -416,9 +431,12 @@ static int tag_is(const NODE* n, const char* t) { return n && n->tag && ieq(n->t
 
 static NODE* node_new(WL_PAGE* p, NODE* parent, const char* tag)
 {
-    if (++p->nnode > 60000) return 0;
-    NODE* n = (NODE*)pmem(p, sizeof(NODE));
+    if (p->nnode >= 60000) return 0;
+    NODE* n = p->freeNodes;
+    if (n) { p->freeNodes = n->next; memset(n, 0, sizeof(*n)); }
+    else n = (NODE*)pmem(p, sizeof(NODE));
     if (!n) return 0;
+    ++p->nnode;
     n->tag = tag; n->parent = parent;
     if (parent)
     {
@@ -514,13 +532,18 @@ static void read_classes(WL_PAGE* p, NODE* n, const char* v)
     }
 }
 
-static void parse_html(WL_PAGE* p, const char* h, int len)
+/* into: 0 for a whole page, else the element that gets the content */
+static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
 {
-    p->root = node_new(p, 0, nm(p, "html"));
-    if (!p->root) return;
-    NODE *head = node_new(p, p->root, nm(p, "head")), *cur = head;
-    p->body = node_new(p, p->root, nm(p, "body"));
-    if (!head || !p->body) return;
+    NODE *head = 0, *cur = into, *top = into;
+    if (!into)
+    {
+        p->root = node_new(p, 0, nm(p, "html"));
+        if (!p->root) return;
+        cur = head = node_new(p, p->root, nm(p, "head"));
+        top = p->body = node_new(p, p->root, nm(p, "body"));
+        if (!head || !top) return;
+    }
     for (int i = 0; i < len; )
     {
         int s = i;
@@ -529,7 +552,7 @@ static void parse_html(WL_PAGE* p, const char* h, int len)
         {
             int k = s;
             while (k < i && is_sp((u8)h[k])) ++k;
-            if (cur == head && k < i) cur = p->body;
+            if (cur == head && k < i) cur = top;
             add_text(p, cur, h + s, i - s);
         }
         if (i >= len) break;
@@ -554,12 +577,12 @@ static void parse_html(WL_PAGE* p, const char* h, int len)
             while (i < len && h[i] != '>') ++i;
             ++i;
             if (in_list(tag, "html body")) continue;
-            if (in_list(tag, "head")) { if (cur == head) cur = p->body; continue; }
+            if (in_list(tag, "head")) { if (cur == head) cur = top; continue; }
             NODE* q = cur;
             /* A stray end tag does not close the table cell around it */
-            while (q && q->tag != tag && q != p->body && q != head &&
+            while (q && q->tag != tag && q != top && q != head &&
                    !(in_list(q->tag, "td th table") && !in_list(tag, "table tr td th tbody thead tfoot"))) q = q->parent;
-            if (q && q->tag == tag && q != p->body && q != head) cur = q->parent;
+            if (q && q->tag == tag && q != top && q != head) cur = q->parent;
             continue;
         }
         ATTR *first = 0, *last = 0;
@@ -590,11 +613,11 @@ static void parse_html(WL_PAGE* p, const char* h, int len)
         }
         ++i;
         NODE* n = 0;
-        if (in_list(tag, "html body")) { n = tag == p->root->tag ? p->root : p->body; if (n == p->body) cur = n; if (n->attr) continue; }
+        if (in_list(tag, "html body")) { if (into) continue; n = tag == p->root->tag ? p->root : p->body; if (n == p->body) cur = n; if (n->attr) continue; }
         else if (in_list(tag, "head")) continue;
         else
         {
-            if (cur == head && !in_list(tag, "title meta link style script base noscript template")) cur = p->body;
+            if (cur == head && !in_list(tag, "title meta link style script base noscript template")) cur = top;
             /* End tags that may be left out */
             const char *stop = 0, *shut = 0;
             if (in_list(tag, "li")) { shut = "li"; stop = "ul ol menu"; }
@@ -603,10 +626,10 @@ static void parse_html(WL_PAGE* p, const char* h, int len)
             else if (in_list(tag, "td th")) { shut = "td th"; stop = "tr table"; }
             else if (in_list(tag, "tbody thead tfoot")) { shut = "tbody thead tfoot tr td th"; stop = "table"; }
             else if (in_list(tag, "option optgroup")) { shut = "option"; stop = "select"; }
-            for (NODE* q = cur; shut && q && q != p->body && !in_list(q->tag, stop); q = q->parent)
+            for (NODE* q = cur; shut && q && q != top && !in_list(q->tag, stop); q = q->parent)
                 if (in_list(q->tag, shut)) cur = q->parent;
             if (in_list(tag, "address article aside blockquote details div dl fieldset figure footer form h1 h2 h3 h4 h5 h6 header hr main nav ol p pre section table ul"))
-                for (NODE* q = cur; q && q != p->body && !in_list(q->tag, "td th div button li section article"); q = q->parent)
+                for (NODE* q = cur; q && q != top && !in_list(q->tag, "td th div button li section article"); q = q->parent)
                     if (in_list(q->tag, "p")) { cur = q->parent; break; }
             int depth = 0;
             for (NODE* q = cur; q; q = q->parent) ++depth;
@@ -627,7 +650,7 @@ static void parse_html(WL_PAGE* p, const char* h, int len)
             if (!(selfClose && in_list(tag, "svg iframe")))
                 while (i < len && !(h[i] == '<' && i + 2 + tl <= len && h[i + 1] == '/' && ieqn(h + i + 2, tl, tag))) ++i;
             if (in_list(tag, "svg")) n->text = pstr(&p->mem, h + from, mini(len, i + 6) - from);
-            else if (in_list(tag, "style")) n->text = pstr(&p->mem, h + b, i - b);
+            else if (in_list(tag, "style script template")) n->text = pstr(&p->mem, h + b, i - b);
             else if (in_list(tag, "title textarea xmp")) { NODE* t = node_new(p, n, 0); if (t) t->text = decode_text(p, h + b, i - b); }
             if (i > b || !selfClose) { while (i < len && h[i] != '>') ++i; ++i; }
             continue;
@@ -636,12 +659,13 @@ static void parse_html(WL_PAGE* p, const char* h, int len)
     }
 }
 
+static void copy_out(char* out, int cap, const char* s) { int i = 0; for (; s[i] && i < cap - 1; ++i) out[i] = s[i]; out[i] = 0; }
+
 #include "web_layout_css.h"
 #include "web_layout_box.h"
 #include "web_layout_paint.h"
 
 /* ============================================================ page set-up */
-static void copy_out(char* out, int cap, const char* s) { int i = 0; for (; s[i] && i < cap - 1; ++i) out[i] = s[i]; out[i] = 0; }
 static void to_local(const char* s, char* out, int cap)
 {
     int o = 0, n = slen(s);
@@ -655,9 +679,30 @@ static void to_local(const char* s, char* out, int cap)
     out[o] = 0;
 }
 
-static void scan(WL_PAGE* p, NODE* n, int form, int* forms)
+static void ctl_setup(CTL* c)
 {
-    if (tag_is(n, "form")) form = ++*forms;
+    NODE* n = c->node; const char *t = attr_of(n, "type"), *v = attr_of(n, "value");
+    if (!t) t = "";
+    if (tag_is(n, "textarea")) { c->kind = C_AREA; v = n->first ? n->first->text : 0; }
+    else if (tag_is(n, "select")) { NODE* o; c->kind = C_SELECT; for (int i = 0; (o = option_at(n, i)); ++i) if (attr_of(o, "selected")) c->sel = i; v = 0; }
+    else if (tag_is(n, "button")) c->kind = ieq(t, "button") ? C_BUTTON : ieq(t, "reset") ? C_RESET : C_SUBMIT;
+    else if (ieq(t, "password")) c->kind = C_PASS;
+    else if (ieq(t, "checkbox")) c->kind = C_CHECK;
+    else if (ieq(t, "radio")) c->kind = C_RADIO;
+    else if (ieq(t, "hidden")) c->kind = C_HIDDEN;
+    else if (ieq(t, "submit") || ieq(t, "image")) { c->kind = C_SUBMIT; if (!v) v = ieq(t, "image") ? "" : "Submit"; }
+    else if (ieq(t, "button")) c->kind = C_BUTTON;
+    else if (ieq(t, "reset")) { c->kind = C_RESET; if (!v) v = "Reset"; }
+    else if (ieq(t, "file")) { c->kind = C_BUTTON; v = "File"; }
+    c->val[0] = 0;
+    if (v) to_local(v, c->val, sizeof(c->val));
+    c->caret = c->mark = slen(c->val);
+}
+
+/* Registers titles, style sheets and form controls */
+static void scan(WL_PAGE* p, NODE* n, int form)
+{
+    if (tag_is(n, "form")) form = n->formno = ++p->forms;
     if (tag_is(n, "title") && n->first && !p->title[0])
     {
         const char* t = n->first->text;
@@ -667,32 +712,27 @@ static void scan(WL_PAGE* p, NODE* n, int form, int* forms)
     }
     if (tag_is(n, "base") && !p->base) p->base = attr_of(n, "href");
     const char *media = attr_of(n, "media"), *rel = attr_of(n, "rel"), *href = attr_of(n, "href");
-    if (p->nsheet < MAXSHEET && !(media && find_i(media, "print")))
+    if (p->nsheet < MAXSHEET && !(n->svg && in_list(n->tag, "style link")) && !(media && find_i(media, "print")))
     {
-        if (tag_is(n, "style") && n->text) p->sheetText[p->nsheet++] = n->text;
-        else if (tag_is(n, "link") && rel && href && href[0] && find_i(rel, "stylesheet") && !find_i(rel, "alternate")) p->sheetUrl[p->nsheet++] = href;
+        if (tag_is(n, "style") && n->text) { p->sheetText[p->nsheet++] = n->text; n->svg = p->nsheet; p->dirty = 2; }
+        else if (tag_is(n, "link") && rel && href && href[0] && find_i(rel, "stylesheet") && !find_i(rel, "alternate")) { p->sheetUrl[p->nsheet++] = href; n->svg = p->nsheet; }
     }
-    if (in_list(n->tag, "input button select textarea") && p->nctl < MAXCTL)
+    if (in_list(n->tag, "input button select textarea") && !n->ctl)
     {
-        CTL* c = &p->ctl[p->nctl]; const char *t = attr_of(n, "type"), *v = attr_of(n, "value");
-        memset(c, 0, sizeof(*c));
-        c->node = n; c->form = form; c->name = attr_of(n, "name"); c->disabled = attr_of(n, "disabled") != 0; c->on = attr_of(n, "checked") != 0;
-        n->ctl = ++p->nctl;
-        if (!t) t = "";
-        if (tag_is(n, "textarea")) { c->kind = C_AREA; v = n->first ? n->first->text : 0; }
-        else if (tag_is(n, "select")) { NODE* o; c->kind = C_SELECT; for (int i = 0; (o = option_at(n, i)); ++i) if (attr_of(o, "selected")) c->sel = i; v = 0; }
-        else if (tag_is(n, "button")) c->kind = ieq(t, "button") ? C_BUTTON : ieq(t, "reset") ? C_RESET : C_SUBMIT;
-        else if (ieq(t, "password")) c->kind = C_PASS;
-        else if (ieq(t, "checkbox")) c->kind = C_CHECK;
-        else if (ieq(t, "radio")) c->kind = C_RADIO;
-        else if (ieq(t, "hidden")) c->kind = C_HIDDEN;
-        else if (ieq(t, "submit") || ieq(t, "image")) { c->kind = C_SUBMIT; if (!v) v = ieq(t, "image") ? "" : "Submit"; }
-        else if (ieq(t, "button")) c->kind = C_BUTTON;
-        else if (ieq(t, "reset")) { c->kind = C_RESET; if (!v) v = "Reset"; }
-        else if (ieq(t, "file")) { c->kind = C_BUTTON; v = "File"; }
-        if (v) to_local(v, c->val, sizeof(c->val));
+        int i = 0;
+        while (i < p->nctl && p->ctl[i].node) ++i;
+        if (i < MAXCTL)
+        {
+            if (i == p->nctl) ++p->nctl;
+            CTL* c = &p->ctl[i];
+            memset(c, 0, sizeof(*c));
+            c->node = n; n->ctl = i + 1;
+            c->name = attr_of(n, "name"); c->disabled = attr_of(n, "disabled") != 0; c->on = attr_of(n, "checked") != 0;
+            ctl_setup(c);
+        }
     }
-    for (NODE* q = n->first; q; q = q->next) if (q->tag) scan(p, q, form, forms);
+    if (n->ctl) p->ctl[n->ctl - 1].form = form;
+    for (NODE* q = n->first; q; q = q->next) if (q->tag) scan(p, q, form);
 }
 
 static int valid_utf8(const char* s, unsigned n)
@@ -735,11 +775,11 @@ WL_PAGE* wl_create(const char* html, unsigned len, int dark)
     char* conv = 0;
     if (len >= 3 && !memcmp(html, "\xEF\xBB\xBF", 3)) { html += 3; len -= 3; }
     if (!valid_utf8(html, len) && (conv = (char*)malloc((unsigned long long)len * 2 + 8))) { len = from_euckr(html, len, conv); html = conv; }
-    if (p->ctl) parse_html(p, html, (int)len);
+    if (p->ctl) parse_html(p, html, (int)len, 0);
     if (conv) free(conv);
     if (!p->ctl || !p->root || !p->body) { wl_destroy(p); return 0; }
-    int forms = 0;
-    scan(p, p->root, 0, &forms);
+    p->zoom = 1;
+    scan(p, p->root, 0);
     return p;
 }
 void wl_destroy(WL_PAGE* p)
@@ -747,6 +787,8 @@ void wl_destroy(WL_PAGE* p)
     if (!p) return;
     for (int i = 0; i < p->nimg; ++i) if (p->img[i].px) free(p->img[i].px);
     chunk_free(&p->lay); chunk_free(&p->sheetMem); chunk_free(&p->mem);
+    chunk_free(&p->qmem);
+    if (p->hnd) free(p->hnd);
     if (p->ctl) free(p->ctl);
     free(p);
 }
@@ -799,18 +841,21 @@ void wl_image_set(WL_PAGE* p, int i, int w, int h, unsigned char* bgra)
 const char* wl_title(WL_PAGE* p) { return p ? p->title : ""; }
 const char* wl_base(WL_PAGE* p) { return p && p->base ? p->base : ""; }
 
+#include "web_layout_edit.h"
+
 /* ============================================================ mouse and forms */
 /* Finds what is drawn last at a point: higher z wins, then later in the page */
 static void hit_test(NODE* n, int x, int y, int vy, int z, int* best, NODE** out)
 {
     if (skip_node(n) || !n->tag) return;
+    if (!is_fixed(n)) y -= sticky_dy(n, y - vy);
     int yy = is_fixed(n) ? vy : y;
     if (n->st->zset) z = n->st->z * 2 + 1; else if (n->st->pos != P_STATIC) z = maxi(z, 1);
     if (x >= n->cl && x < n->cr && yy >= n->ct && yy < n->cb && !n->st->hidden && z >= *best)
     {
         if (disp_of(n) != D_INLINE && x >= n->ax && x < n->ax + n->w && yy >= n->ay && yy < n->ay + n->h) { *out = n; *best = z; }
         for (FRAG* f = n->frag; f; f = f->next)
-            if (!f->node->tag && x >= n->ax + f->x - 1 && x <= n->ax + f->x + f->w && yy >= n->ay + f->y - 3 && yy < n->ay + f->y + f->h + 4) { *out = f->node->parent; *best = z; }
+            if (!f->node->tag && x >= n->ax + f->x - 1 && x <= n->ax + f->x + f->w && yy + n->scy >= n->ay + f->y - 3 && yy + n->scy < n->ay + f->y + f->h + 4) { *out = f->node->parent; *best = z; }
     }
     for (NODE* q = n->first; q; q = q->next) hit_test(q, x, y, vy, z, best, out);
 }
@@ -856,6 +901,8 @@ static NODE* label_target(WL_PAGE* p, NODE* n)
     return 0;
 }
 
+static void act_on(WL_PAGE* p, NODE* n, int x, WL_HIT* hit);
+
 void wl_click(WL_PAGE* p, int x, int y, int viewY, WL_HIT* hit)
 {
     memset(hit, 0, sizeof(*hit));
@@ -865,11 +912,15 @@ void wl_click(WL_PAGE* p, int x, int y, int viewY, WL_HIT* hit)
         MENU m; menu_rect(p, &m); CTL* c = &p->ctl[p->openSel];
         int yy = is_fixed(c->node) ? viewY : y;
         if (x >= m.x && x < m.x + m.w && yy >= m.y + 2 && yy < m.y + 2 + m.rows * MENU_ROW) c->sel = m.top + (yy - m.y - 2) / MENU_ROW;
-        p->openSel = -1; hit->type = WL_HIT_CHANGED;
+        hit->control = p->openSel; p->openSel = -1; hit->type = WL_HIT_CHANGED;
         return;
     }
-    p->focus = -1;
-    for (NODE* n = node_at(p, x, y, viewY); n; n = n->parent)
+    set_focus(p, -1);
+    act_on(p, node_at(p, x, y, viewY), x, hit);
+}
+static void act_on(WL_PAGE* p, NODE* n, int x, WL_HIT* hit)
+{
+    for (; n; n = n->parent)
     {
         if (tag_is(n, "label")) { NODE* t = label_target(p, n); if (t && t->ctl) n = t; }
         if (n->ctl)
@@ -888,9 +939,9 @@ void wl_click(WL_PAGE* p, int x, int y, int viewY, WL_HIT* hit)
                     break;
                 case C_SELECT: p->openSel = n->ctl - 1; break;
                 case C_SUBMIT: hit->type = c->form ? WL_HIT_SUBMIT : WL_HIT_CONTROL; break;
-                case C_RESET: for (int i = 0; i < p->nctl; ++i) if (p->ctl[i].form == c->form && p->ctl[i].kind <= C_AREA) p->ctl[i].val[0] = 0; break;
+                case C_RESET: for (int i = 0; i < p->nctl; ++i) if (p->ctl[i].form == c->form && p->ctl[i].kind <= C_AREA) { p->ctl[i].val[0] = 0; p->ctl[i].caret = p->ctl[i].mark = 0; } break;
                 case C_BUTTON: hit->type = WL_HIT_CONTROL; break;
-                default: p->focus = n->ctl - 1; break;
+                default: set_focus(p, n->ctl - 1); edit_click(p, x); break;
             }
             return;
         }
@@ -898,8 +949,7 @@ void wl_click(WL_PAGE* p, int x, int y, int viewY, WL_HIT* hit)
         if (tag_is(n, "a") && attr_of(n, "href")) { hit->type = WL_HIT_LINK; copy_out(hit->href, sizeof(hit->href), attr_of(n, "href")); return; }
     }
 }
-char* wl_focus_buffer(WL_PAGE* p, int* cap) { if (!p || p->focus < 0) return 0; *cap = (int)sizeof(p->ctl[0].val); return p->ctl[p->focus].val; }
-void  wl_focus_clear(WL_PAGE* p) { if (p) p->focus = p->openSel = -1; }
+void  wl_focus_clear(WL_PAGE* p) { if (p) { set_focus(p, -1); p->openSel = -1; } }
 int   wl_focus_control(const WL_PAGE* p) { return p ? p->focus : -1; }
 
 int wl_submit(WL_PAGE* p, int control, char* action, int actionCap, char* data, int dataCap, int* isPost, void (*enc)(const char*, char*, int))
@@ -912,8 +962,8 @@ int wl_submit(WL_PAGE* p, int control, char* action, int actionCap, char* data, 
     copy_out(action, actionCap, a ? a : ""); *isPost = m && ieq(m, "post"); data[0] = 0;
     for (int i = 0; i < p->nctl; ++i)
     {
-        CTL* c = &p->ctl[i]; char name[256], n2[800], v2[800], val[256];
-        if (c->form != p->ctl[control].form || !c->name || !c->name[0] || c->disabled) continue;
+        CTL* c = &p->ctl[i]; char name[256], n2[800], v2[3100], val[1024];
+        if (!attached(p, c->node) || c->form != p->ctl[control].form || !c->name || !c->name[0] || c->disabled) continue;
         if ((c->kind == C_SUBMIT && i != control) || c->kind == C_BUTTON || c->kind == C_RESET || ((c->kind == C_CHECK || c->kind == C_RADIO) && !c->on)) continue;
         copy_out(val, sizeof(val), c->val);
         if ((c->kind == C_CHECK || c->kind == C_RADIO) && !val[0]) copy_out(val, sizeof(val), "on");
@@ -937,7 +987,7 @@ static void find_in(WL_PAGE* p, NODE* n, int* k, int want, int* y)
     if (skip_node(n) || !n->tag) return;
     for (FRAG* f = n->frag; f; f = f->next)
         for (int i = 0; !f->node->tag && i + p->hlLen <= f->n; ++i)
-            if (same_text(f->s + i, p->hl, p->hlLen)) { if (*k == want) *y = n->ay + f->y; ++*k; }
+            if (same_text(f->s + i, p->hl, p->hlLen)) { if (*k == want) *y = n->ay - n->scy + f->y; ++*k; }
     for (NODE* q = n->first; q; q = q->next) find_in(p, q, k, want, y);
 }
 int wl_find(WL_PAGE* p, const char* utf8, int n, int* outCount)
@@ -955,3 +1005,5 @@ int wl_find(WL_PAGE* p, const char* utf8, int n, int* outCount)
     k = 0; find_in(p, p->root, &k, want, &y);
     return y;
 }
+
+#include "web_layout_dom.h"

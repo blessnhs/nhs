@@ -196,7 +196,10 @@ static COMP* parse_selector(WL_PAGE* p, const char* s, const char* e, int* spec,
                 }
                 *spec += (PS("where") ? 0 : best) - 100;
             }
-            else q->kind = S_NEVER;         /* :hover, :focus, ::placeholder ... */
+            else if (PS("hover")) q->kind = S_HOVER;
+            else if (PS("focus") || PS("focus-visible")) { q->kind = S_FOCUS; p->hasFocus = 1; }
+            else if (PS("focus-within")) { q->kind = S_FOCUSIN; p->hasFocus = 1; }
+            else q->kind = S_NEVER;         /* :active, ::placeholder ... */
             #undef PS
         }
         COMP* c = (COMP*)chunk_alloc(&p->sheetMem, sizeof(COMP));
@@ -204,6 +207,7 @@ static COMP* parse_selector(WL_PAGE* p, const char* s, const char* e, int* spec,
         c->s = (SIMPLE*)chunk_alloc(&p->sheetMem, (unsigned)sizeof(SIMPLE) * (unsigned)(n + 1));
         if (!c->s) return 0;
         memcpy(c->s, tmp, sizeof(SIMPLE) * (unsigned)n);
+        for (int i = 0; i < n && p->regHover; ++i) if (tmp[i].kind == S_HOVER && p->nhovc < MAXHOVER) { p->hovc[p->nhovc++] = c; break; }
         c->n = n; c->left = cur; c->comb = comb; comb = 0;
         cur = c;
     }
@@ -231,7 +235,7 @@ static int media_cond(WL_PAGE* p, const char* a, const char* end)
     const char* w = v < end ? css_skip(v + 1 + ((gt || lt) && v[1] == '='), end) : end;
     float n = w < end ? css_num(&w) : 0;
     if (starts(w, "em") || starts(w, "rem")) n *= 16;
-    float vw = (float)p->width, vh = (float)p->viewH;
+    float vw = (float)p->width / p->zoom, vh = (float)p->viewH / p->zoom;
     if (starts(a, "min-width")) return vw >= n;
     if (starts(a, "max-width")) return vw <= n;
     if (starts(a, "min-height")) return vh >= n;
@@ -311,8 +315,8 @@ static void parse_sheet(WL_PAGE* p, const char* s, const char* e, int origin, in
 
 /* ============================================================ matching */
 static int nth_ok(int i, int A, int B) { i -= B; return A ? i / A >= 0 && i % A == 0 : i == 0; }
-static NODE* prev_el(const NODE* n) { NODE* q = n->prev; while (q && (!q->tag || q->synth)) q = q->prev; return q; }
-static NODE* next_el(const NODE* n) { NODE* q = n->next; while (q && (!q->tag || q->synth)) q = q->next; return q; }
+static NODE* prev_el(const NODE* n) { NODE* q = n->prev; while (q && (!q->tag || q->synth || q->tag[0] == '#')) q = q->prev; return q; }
+static NODE* next_el(const NODE* n) { NODE* q = n->next; while (q && (!q->tag || q->synth || q->tag[0] == '#')) q = q->next; return q; }
 
 static int attr_ok(const NODE* n, const SIMPLE* s)
 {
@@ -332,7 +336,10 @@ static int attr_ok(const NODE* n, const SIMPLE* s)
         }
     return 0;
 }
-static int match(WL_PAGE* p, const NODE* n, const COMP* c)
+static int match(WL_PAGE* p, const NODE* n, const COMP* c);
+static int in_node(const NODE* n, const NODE* top) { while (n && n != top) n = n->parent; return n != 0; }
+/* The part of a selector that is about the element itself */
+static int match_self(WL_PAGE* p, const NODE* n, const COMP* c)
 {
     for (int i = 0; i < c->n; ++i)
     {
@@ -354,6 +361,9 @@ static int match(WL_PAGE* p, const NODE* n, const COMP* c)
             case S_CHECKED: ok = n->ctl ? p->ctl[n->ctl - 1].on : attr_of(n, "selected") != 0; break;
             case S_DISABLED: ok = attr_of(n, "disabled") != 0; break;
             case S_ROOT: ok = n == p->root; break;
+            case S_HOVER: ok = n->hov; break;
+            case S_FOCUS: ok = n->ctl && p->focus == n->ctl - 1; break;
+            case S_FOCUSIN: ok = p->focus >= 0 && in_node(p->ctl[p->focus].node, n); break;
             case S_LINK: ok = tag_is(n, "a") && attr_of(n, "href"); break;
             case S_NOT: case S_IS:
                 for (const COMP* a = s->list; a && !ok; a = a->alt) ok = match(p, n, a);
@@ -362,6 +372,11 @@ static int match(WL_PAGE* p, const NODE* n, const COMP* c)
         }
         if (!ok) return 0;
     }
+    return 1;
+}
+static int match(WL_PAGE* p, const NODE* n, const COMP* c)
+{
+    if (!match_self(p, n, c)) return 0;
     if (!c->left) return 1;
     const NODE* q = n;
     switch (c->comb)
@@ -420,10 +435,10 @@ static int len_atom(CX* c, const char** ps, LEN* out, int depth)
             while (is_name((u8)s[n]) && !is_digit(s[n]) && s[n] != '-') ++n;
             for (unsigned i = 0; i < sizeof(unit) / sizeof(unit[0]); ++i) if (ieqn(s, n, unit[i].n)) k = (int)i;
             if (k < 0) return 0;
-            float base = 1;
+            float base = c->p->zoom;
             switch (unit[k].kind)
             {
-                case 1: base = c->p->root->st ? c->p->root->st->fs : 16; break;
+                case 1: base = c->p->root->st ? c->p->root->st->fs : 16 * c->p->zoom; break;
                 case 2: base = c->s->fs; break;
                 case 3: base = vw; break;
                 case 4: base = vh; break;
@@ -650,8 +665,8 @@ static int box4(const char* v, char w[4][96])
 static void font_size(CX* c, const char* v)
 {
     static const struct { const char* n; float px; } k[] = {{"xx-small", 9}, {"x-small", 10}, {"small", 13}, {"medium", 16}, {"large", 18}, {"x-large", 24}, {"xx-large", 32}, {"xxx-large", 48}};
-    float up = c->up ? c->up->fs : 16, own = c->s->fs; LEN l;
-    for (int i = 0; i < 8; ++i) if (ieq(v, k[i].n)) { c->s->fs = k[i].px; return; }
+    float up = c->up ? c->up->fs : 16 * c->p->zoom, own = c->s->fs; LEN l;
+    for (int i = 0; i < 8; ++i) if (ieq(v, k[i].n)) { c->s->fs = k[i].px * c->p->zoom; return; }
     if (ieq(v, "smaller")) own = up * 0.83f;
     else if (ieq(v, "larger")) own = up * 1.2f;
     else { c->s->fs = up; if (len_atom(c, &v, &l, 0)) own = l.v + l.p * up / 100; }
@@ -778,7 +793,7 @@ static void apply(CX* c, int prop, const char* v)
         case PR_TD: s->deco = (u8)((find_i(v, "underline") ? 1 : 0) | (find_i(v, "line-through") ? 2 : 0)); break;
         case PR_TT: s->transform = IS("uppercase") ? 1 : IS("lowercase") ? 2 : IS("capitalize") ? 3 : 0; break;
         case PR_WS: s->ws = IS("nowrap") ? WS_NOWRAP : IS("pre") ? WS_PRE : IS("pre-wrap") || IS("break-spaces") ? WS_PREWRAP : IS("pre-line") ? WS_PRELINE : WS_NORMAL; break;
-        case PR_OVF: s->ovf = !starts(v, "visible"); break;
+        case PR_OVF: s->ovf = starts(v, "visible") ? 0 : find_i(v, "auto") || find_i(v, "scroll") ? 2 : 1; break;
         case PR_OPAC: if (len_atom(c, &v, &l, 0)) { x = l.p != 0 ? l.p / 100 : l.v; s->opac = !(x > 0) ? 0 : x > 1 ? 1 : x; } break;
         case PR_VIS: s->hidden = !IS("visible"); break;
         case PR_Z: s->zset = !IS("auto"); s->z = s->zset ? (int)bound(css_num(&v), 1000000) : 0; break;
@@ -941,24 +956,24 @@ static void cascade(CX* c, RULE** m, int n, DECL* inl)
     }
 }
 
-static void attr_len(NODE* n, const char* a, LEN* out)
+static void attr_len(NODE* n, const char* a, LEN* out, float zoom)
 {
     const char* v = attr_of(n, a);
     if (!v || !is_digit(*v)) return;
     float x = bound(css_num(&v), 20000);
-    out->set = 1; out->v = *v == '%' ? 0 : x; out->p = *v == '%' ? x : 0;
+    out->set = 1; out->v = *v == '%' ? 0 : x * zoom; out->p = *v == '%' ? x : 0;
 }
 /* Attributes from the time before style sheets */
 static void attr_styles(CX* c, NODE* n)
 {
     STYLE* s = c->s; const char* v; u32 col;
     if (!n->attr && !in_list(n->tag, "td th")) return;
-    if (in_list(n->tag, "table td th img iframe video canvas embed object hr")) { attr_len(n, "width", &s->w); if (!tag_is(n, "hr")) attr_len(n, "height", &s->h); }
+    if (in_list(n->tag, "table td th img iframe video canvas embed object hr")) { attr_len(n, "width", &s->w, c->p->zoom); if (!tag_is(n, "hr")) attr_len(n, "height", &s->h, c->p->zoom); }
     if (in_list(n->tag, "table td th tr body font"))
     {
         if ((v = attr_of(n, "bgcolor")) && color_of(c, v, &col)) s->bg = col;
         if ((v = attr_of(n, tag_is(n, "body") ? "text" : "color")) && color_of(c, v, &col)) s->color = col;
-        if (tag_is(n, "font") && (v = attr_of(n, "size")) && *v >= '1' && *v <= '7') { static const float k[] = {10, 13, 16, 18, 24, 32, 48}; s->fs = k[*v - '1']; }
+        if (tag_is(n, "font") && (v = attr_of(n, "size")) && *v >= '1' && *v <= '7') { static const float k[] = {10, 13, 16, 18, 24, 32, 48}; s->fs = k[*v - '1'] * c->p->zoom; }
         if ((v = attr_of(n, "valign"))) s->valign = ieq(v, "top") ? 2 : ieq(v, "bottom") ? 3 : 1;
         NODE* t = n;
         while (t && !tag_is(t, "table")) t = t->parent;
@@ -1009,6 +1024,7 @@ static NODE* synth_node(WL_PAGE* p, NODE* parent, NODE* before, int kind)
 {
     NODE* n = (NODE*)lmem(p, sizeof(NODE));
     if (!n) return 0;
+    p->synths = 1;
     n->synth = (u8)kind; n->parent = parent; n->tag = nm(p, "span"); n->colspan = n->rowspan = 1; n->minc = -1;
     n->next = before; n->prev = before ? before->prev : parent->last;
     if (n->prev) n->prev->next = n; else parent->first = n;
@@ -1087,6 +1103,9 @@ static void style_pseudo(WL_PAGE* p, NODE* n, int box)
     }
 }
 
+/* Styles live in the memory of one layout: a box that is not shown must not keep an old one */
+static void drop_style(NODE* n) { n->st = 0; n->frag = n->fragLast = 0; n->lp = 0; for (NODE* q = n->first; q; q = q->next) drop_style(q); }
+
 static void style_node(WL_PAGE* p, NODE* n, int item)
 {
     RULE* m[MAXMATCH]; const STYLE* up = n->parent ? n->parent->st : 0;
@@ -1094,6 +1113,7 @@ static void style_node(WL_PAGE* p, NODE* n, int item)
     n->st = s; n->frag = n->fragLast = 0; n->minc = -1; n->hasBlock = 0; n->lp = 0; n->img = n->bgi = 0;
     if (!s) return;
     style_defaults(s, up);
+    if (!up) s->fs *= p->zoom;
     if (n->synth) s->disp = D_BLOCK;
     else
     {
@@ -1107,11 +1127,12 @@ static void style_node(WL_PAGE* p, NODE* n, int item)
         if (n->ctl && p->ctl[n->ctl - 1].kind == C_HIDDEN) s->disp = D_NONE;
     }
     settle_style(s, up, item);
-    if (s->disp == D_NONE) return;
+    if (n->tag[0] == '#') s->disp = D_NONE;     /* comment */
+    if (s->disp == D_NONE) { for (NODE* q = n->first; q; q = q->next) drop_style(q); return; }
 
     if (tag_is(n, "img") || (n->ctl && attr_of(n, "src"))) n->img = img_slot(p, best_src(p, n));
     if (tag_is(n, "video")) n->img = img_slot(p, attr_of(n, "poster"));
-    if (tag_is(n, "svg")) n->img = n->svg;
+    if (tag_is(n, "svg") || tag_is(n, "canvas")) n->img = n->svg;
     if (s->bgimg) n->bgi = img_slot(p, s->bgimg);
     n->colspan = maxi(1, mini(100, num_attr(n, "colspan", 1)));
     n->rowspan = maxi(1, mini(100, num_attr(n, "rowspan", 1)));

@@ -61,6 +61,7 @@ struct JS_ENGINE {
     int            hasDeadline;
     unsigned int   rngState;
     int            dirtyRepaint;
+    int            domMode;             /* js_dom.h is in use */
 };
 
 static JSClassID g_ctx2dClassId = 0;
@@ -1456,6 +1457,37 @@ static const char kWebApiBootstrap[] =
 "};\n"
 "})(globalThis);\n";
 
+#include "js_dom.h"
+
+static JSValue qjs_dom(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    JS_ENGINE* js = get_eng(ctx); int32_t op = 0, n = 0, m = 0; const char *a = 0, *b = 0; char* out = 0;
+    (void)tv;
+    if (!js || !js->host.on_dom || argc < 1) return JS_UNDEFINED;
+    JS_ToInt32(ctx, &op, argv[0]);
+    if (argc > 1) JS_ToInt32(ctx, &n, argv[1]);
+    if (argc > 2) JS_ToInt32(ctx, &m, argv[2]);
+    if (argc > 3 && !JS_IsNull(argv[3]) && !JS_IsUndefined(argv[3])) a = JS_ToCString(ctx, argv[3]);
+    if (argc > 4 && !JS_IsNull(argv[4]) && !JS_IsUndefined(argv[4])) b = JS_ToCString(ctx, argv[4]);
+    int r = js->host.on_dom(js->host.userCtx, op, n, m, a, b, &out);
+    if (a) JS_FreeCString(ctx, a);
+    if (b) JS_FreeCString(ctx, b);
+    if (!out) return JS_NewInt32(ctx, r);
+    JSValue v = JS_NewString(ctx, out);
+    free(out);
+    return v;
+}
+static JSValue qjs_page_canvas(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    JS_ENGINE* js = get_eng(ctx); int32_t n = 0; int w = 0, h = 0; char id[32];
+    (void)tv;
+    if (!js || !js->host.on_canvas_get || argc < 2) return JS_NULL;
+    JS_ToInt32(ctx, &n, argv[0]);
+    snprintf(id, sizeof(id), "__w%d", (int)n);
+    WEB_CANVAS* cv = (WEB_CANVAS*)js->host.on_canvas_get(js->host.userCtx, id, &w, &h);
+    return cv ? qjs_make_ctx2d(ctx, cv, id, argv[1]) : JS_NULL;
+}
+
 static void qjs_install_dom(JSContext* ctx)
 {
     JSValue global = JS_GetGlobalObject(ctx);
@@ -1598,6 +1630,23 @@ static void qjs_install_dom(JSContext* ctx)
     JSValue qr = JS_Eval(ctx, qmt, strlen(qmt), "<qm>", JS_EVAL_TYPE_GLOBAL);
     JS_FreeValue(ctx, qr);
 
+    JS_ENGINE* js = get_eng(ctx);
+    js->domMode = 0;
+    if (js->host.on_dom && js->host.on_dom(js->host.userCtx, 0, 0, 0, 0, 0, 0))
+    {
+        JS_SetPropertyStr(ctx, global, "__dom", JS_NewCFunction(ctx, qjs_dom, "__dom", 5));
+        JS_SetPropertyStr(ctx, global, "__canvas", JS_NewCFunction(ctx, qjs_page_canvas, "__canvas", 2));
+        JSValue v = JS_Eval(ctx, kDomBootstrap, sizeof(kDomBootstrap) - 1, "<dom>", JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(v))
+        {
+            JSValue exc = JS_GetException(ctx); const char* es = JS_ToCString(ctx, exc);
+            if (es) { js_console_push(js, 2, es); JS_FreeCString(ctx, es); }
+            JS_FreeValue(ctx, exc);
+        }
+        else js->domMode = 1;
+        JS_FreeValue(ctx, v);
+    }
+
     JS_FreeValue(ctx, global);
 }
 
@@ -1609,7 +1658,7 @@ static void qjs_init_vm(JS_ENGINE* js)
     static const JSClassDef kCtx2dDef = { "CanvasRenderingContext2D", qjs_ctx2d_finalizer };
     JS_NewClass(js->rt, g_ctx2dClassId, &kCtx2dDef);
 
-    JS_SetMemoryLimit(js->rt, 48U * 1024U * 1024U);
+    JS_SetMemoryLimit(js->rt, 128U * 1024U * 1024U);
     JS_SetMaxStackSize(js->rt, 512U * 1024U);
     JS_SetInterruptHandler(js->rt, qjs_interrupt_handler, js);
     js->ctx = JS_NewContext(js->rt);
@@ -1778,9 +1827,51 @@ int js_tick_timers(JS_ENGINE* js, unsigned int nowMs)
     return fired;
 }
 
+int js_has_page(const JS_ENGINE* js) { return js && js->ctx && js->domMode; }
+
+static int qjs_page_call(JS_ENGINE* js, const char* fn, int argc, JSValue* argv)
+{
+    JSValue g = JS_GetGlobalObject(js->ctx), f = JS_GetPropertyStr(js->ctx, g, fn); int r = 0;
+    js->hasDeadline = (js->host.get_tick != 0);
+    if (js->hasDeadline) js->evalDeadlineMs = js->host.get_tick(js->host.userCtx) + 2000U;
+    if (JS_IsFunction(js->ctx, f))
+    {
+        JSValue v = JS_Call(js->ctx, f, g, argc, argv);
+        if (JS_IsException(v))
+        {
+            JSValue exc = JS_GetException(js->ctx); const char* es = JS_ToCString(js->ctx, exc);
+            if (es) { js_console_push(js, 2, es); JS_FreeCString(js->ctx, es); }
+            JS_FreeValue(js->ctx, exc);
+        }
+        else r = JS_ToBool(js->ctx, v) > 0;
+        JS_FreeValue(js->ctx, v);
+    }
+    qjs_flush_jobs(js);
+    js->hasDeadline = 0;
+    for (int i = 0; i < argc; i++) JS_FreeValue(js->ctx, argv[i]);
+    JS_FreeValue(js->ctx, f);
+    JS_FreeValue(js->ctx, g);
+    if (js->dirtyRepaint && js->host.on_repaint) { js->dirtyRepaint = 0; js->host.on_repaint(js->host.userCtx); }
+    return r;
+}
+int js_page_event(JS_ENGINE* js, int node, const char* type, int x, int y, int key, int ctrl, int shift)
+{
+    if (!js_has_page(js)) return 0;
+    JSContext* c = js->ctx;
+    JSValue a[7] = { JS_NewInt32(c, node), JS_NewString(c, type), JS_NewInt32(c, x), JS_NewInt32(c, y), JS_NewInt32(c, key), JS_NewBool(c, ctrl), JS_NewBool(c, shift) };
+    return qjs_page_call(js, "__fire", 7, a);
+}
+void js_current_script(JS_ENGINE* js, int node)
+{
+    if (!js_has_page(js)) return;
+    JSValue a[1] = { JS_NewInt32(js->ctx, node) };
+    qjs_page_call(js, "__script", 1, a);
+}
+
 int js_dispatch_event(JS_ENGINE* js, const char* targetId, const char* eventType, int x, int y, int keyCode)
 {
     if (!js || !js->ctx || !targetId || !eventType) return 0;
+    if (js->domMode) return !js_page_event(js, strcmp(targetId, "__window__") == 0 ? -2 : -1, eventType, x, y, keyCode, 0, 0);
     int fired = 0;
     JSValue ev = JS_NewObject(js->ctx);
     JS_SetPropertyStr(js->ctx, ev, "type", JS_NewString(js->ctx, eventType));

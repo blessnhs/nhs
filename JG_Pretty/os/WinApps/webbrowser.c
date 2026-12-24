@@ -243,6 +243,7 @@ DLLIMP int     JG_ImeToggle(void);
 #define MAX_FORM_OPTS       8
 #define MAX_IMAGES          56
 #define MAX_CANVASES        16
+#define PAGE_CANVASES       24
 #define MAX_STORAGE_ITEMS   48
 #define MAX_DETAILS         16
 #define MAX_CSS_RULES       64
@@ -485,6 +486,11 @@ typedef struct {
     int        pageNews;      /* images arrived since the last paint */
     DWORD      pagePaintTick;
     char       pageFrag[64];  /* "#name" of the address, until the first layout */
+    int        pageSheet;     /* next style sheet to fetch */
+    int        pageRan;       /* the scripts of the page have been started */
+    int        pageZoom;      /* percent, 0 = 100 */
+    int        pageLastY, pageLastW;
+    struct { int node; WEB_CANVAS* cv; } pageCv[PAGE_CANVASES];
 } TAB_STATE;
 
 typedef struct { char title[32]; char url[MAX_URL]; } BOOKMARK_ITEM;
@@ -530,6 +536,7 @@ static int        g_readerMode = 0;
 static THEME      g_th;
 
 static int        g_focus = FOC_NONE;
+static int        g_mouseX = 0, g_mouseY = 0;
 static char       g_urlEdit[MAX_URL];
 static int        g_urlEditLen = 0;
 static int        g_findOpen = 0;
@@ -572,6 +579,11 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
 static void paint_all(void);
 static int  page_on(const TAB_STATE* t);
 static void page_open(TAB_STATE* t);
+static void page_run_scripts(TAB_STATE* t);
+static void do_save_file(void);
+static int  js_cb_dom(void* ctx, int op, int node, int num, const char* a, const char* b, char** out);
+static WEB_CANVAS* page_canvas(TAB_STATE* t, int node);
+static void page_fresh(TAB_STATE* t);
 static void page_drop(TAB_STATE* t);
 static void page_find(TAB_STATE* t, int dir);
 static void page_toggle(TAB_STATE* t);
@@ -1188,47 +1200,49 @@ static int parse_url(const char* url, int* isHttps, char* host, int hostCap, WOR
     return 1;
 }
 
+/* Address that href means on the page baseUrl: http(s) and file, "//host", "/path", "?query", "../" */
 static void resolve_rel_url(const char* baseUrl, const char* href, char* out, int cap)
 {
+    char tmp[MAX_URL * 2]; int n = 0, start, o, isFile = s_istarts(baseUrl, "file://");
+    while (href && s_isspace(*href)) href++;
     if (!href || !href[0]) { s_copy(out, baseUrl, cap); return; }
-    if (s_istarts(href, "http://") || s_istarts(href, "https://") ||
-        s_istarts(href, "about:") || s_istarts(href, "file://") || s_istarts(href, "data:"))
-    {
-        s_copy(out, href, cap);
-        return;
-    }
-    int isHttps = 0;
-    char host[128], path[512];
-    WORD port = 80;
-    if (parse_url(baseUrl, &isHttps, host, sizeof(host), &port, path, sizeof(path)))
-    {
-        const char* sch = isHttps ? "https" : "http";
-        WORD defPort = isHttps ? 443 : 80;
-        if (href[0] == '/' && href[1] == '/')
-        {
-            snprintf(out, (size_t)cap, "%s:%s", sch, href);
-            return;
-        }
-        if (href[0] == '/')
-        {
-            if (port == defPort) snprintf(out, (size_t)cap, "%s://%s%s", sch, host, href);
-            else snprintf(out, (size_t)cap, "%s://%s:%d%s", sch, host, (int)port, href);
-            return;
-        }
-        char dir[512];
-        s_copy(dir, path, sizeof(dir));
-        char* q = strchr(dir, '?'); if (q) *q = '\0';
-        char* slash = 0;
-        for (char* c = dir; *c; c++) if (*c == '/') slash = c;
-        if (slash) slash[1] = '\0'; else s_copy(dir, "/", sizeof(dir));
+    /* A scheme: letters up to the first ':' */
+    for (n = 0; (href[n] >= 'a' && href[n] <= 'z') || (href[n] >= 'A' && href[n] <= 'Z') || (n && ((href[n] >= '0' && href[n] <= '9') || href[n] == '+' || href[n] == '-' || href[n] == '.')); n++) {}
+    if ((n > 1 && href[n] == ':') || (!isFile && !s_istarts(baseUrl, "http://") && !s_istarts(baseUrl, "https://"))) { s_copy(out, href, cap); return; }
 
-        const char* rel = href;
-        if (rel[0] == '.' && rel[1] == '/') rel += 2;
-        if (port == defPort) snprintf(out, (size_t)cap, "%s://%s%s%s", sch, host, dir, rel);
-        else snprintf(out, (size_t)cap, "%s://%s:%d%s%s", sch, host, (int)port, dir, rel);
-        return;
+    const char* host = strstr(baseUrl, "://") + 3;
+    if (href[0] == '/' && href[1] == '/' && !isFile) { snprintf(out, (size_t)cap, "%.*s%s", (int)(host - 2 - baseUrl), baseUrl, href); return; }
+    const char* path = host;
+    while (*path && *path != '/' && *path != '?' && *path != '#') path++;
+    const char* end = path;                     /* the part of the base that stays */
+    if (href[0] == '#') while (*end && *end != '#') end++;
+    else if (href[0] == '?') while (*end && *end != '?' && *end != '#') end++;
+    else if (href[0] != '/')
+        for (const char* c = path; *c && *c != '?' && *c != '#'; c++) if (*c == '/') end = c + 1;
+    int slash = end == path && href[0] != '/' && href[0] != '#';
+    snprintf(tmp, sizeof(tmp), "%.*s%s%s", (int)(end - baseUrl), baseUrl, slash ? "/" : "", href);
+
+    /* "./" and "../" in the path */
+    start = (int)(path - baseUrl);
+    o = start;
+    for (int i = start; tmp[i]; )
+    {
+        if (tmp[i] == '?' || tmp[i] == '#') { while (tmp[i]) tmp[o++] = tmp[i++]; break; }
+        if (tmp[i] == '/' && tmp[i + 1] == '.')
+        {
+            int up = tmp[i + 2] == '.', k = i + 2 + up; char z = tmp[k];
+            if (z == '/' || z == '\0' || z == '?' || z == '#')
+            {
+                if (up) while (o > start && tmp[--o] != '/') {}
+                if (z != '/') tmp[o++] = '/';
+                i = k;
+                continue;
+            }
+        }
+        tmp[o++] = tmp[i++];
     }
-    s_copy(out, href, cap);
+    tmp[o] = '\0';
+    s_copy(out, tmp, cap);
 }
 
 static DWORD decode_chunked_inplace(BYTE* buf, DWORD len)
@@ -3150,6 +3164,14 @@ static void js_cb_viewport(void* ctx, int* outW, int* outH, int* outScrollY)
     TAB_STATE* t = (TAB_STATE*)ctx;
     int vw = g_rcView.right - g_rcView.left; if (vw <= 0) vw = g_clientW - 24;
     int vh = g_rcView.bottom - g_rcView.top; if (vh <= 0) vh = g_clientH - 96;
+    if (t && t->page)
+    {
+        int z = t->pageZoom ? t->pageZoom : 100;
+        if (outW) *outW = (vw - 2) * 100 / z;
+        if (outH) *outH = (vh - 2) * 100 / z;
+        if (outScrollY) *outScrollY = t->scrollY * 100 / z;
+        return;
+    }
     if (outW) *outW = vw;
     if (outH) *outH = vh;
     if (outScrollY) *outScrollY = t ? t->scrollY : 0;
@@ -3161,6 +3183,7 @@ static void js_cb_scroll_to(void* ctx, int x, int y)
     (void)x;
     if (!t) return;
     int vh = g_rcView.bottom - g_rcView.top; if (vh <= 0) vh = g_clientH - 96;
+    if (t->page) { page_fresh(t); if (t->pageZoom) y = y * t->pageZoom / 100; }
     int maxS = t->docHeight - vh; if (maxS < 0) maxS = 0;
     if (y < 0) y = 0;
     if (y > maxS) y = maxS;
@@ -3408,6 +3431,7 @@ static int js_cb_elem_attr(void* ctx, const char* id, int op, const char* attr, 
 static void* js_cb_canvas_get(void* ctx, const char* id, int* outW, int* outH)
 {
     TAB_STATE* t = (TAB_STATE*)ctx;
+    if (t && s_istarts(id, "__w")) return page_canvas(t, atoi(id + 3));
     int ci = js_find_canvas_idx(t, id);
     if (ci < 0 || !t->canvases[ci].cv) return 0;
     if (outW) *outW = t->canvases[ci].cv->w;
@@ -3568,6 +3592,7 @@ static TAB_STATE* tab_create(void)
     host.on_dom_remove = js_cb_dom_remove;
     host.on_elem_attr = js_cb_elem_attr;
     host.on_canvas_get = js_cb_canvas_get;
+    host.on_dom = js_cb_dom;
     host.on_media_cmd = js_cb_media_cmd;
     host.on_storage = js_cb_storage;
     host.on_cookie = js_cb_cookie;
@@ -3983,7 +4008,8 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
     t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
     tab_free_images(t);
     if (t->video) wv_close(t->video);
-    if (t->js) js_reset(t->js);
+    /* The page keeps its running scripts when only the line view is made again */
+    if (t->js && !(t->page && t->pageRan)) js_reset(t->js);
     t->jsAlertMsg[0] = '\0';
     t->jsDocWrite[0] = '\0';
     t->jsPendingNav[0] = '\0';
@@ -4118,7 +4144,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                     DWORD closeStart = i;
                     DWORD ce = i + 8;
                     while (ce < len && html[ce] != '>') ce++;
-                    if (!scriptIsExt && !scriptSkipEval && t->js && closeStart > scriptStartPos)
+                    if (!scriptIsExt && !scriptSkipEval && t->js && !t->page && closeStart > scriptStartPos)
                     {
                         DWORD slen = closeStart - scriptStartPos;
                         if (slen < 131072)
@@ -4191,7 +4217,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                     if (extract_attr(tag, "src", ssrc, sizeof(ssrc)) && ssrc[0])
                     {
                         scriptIsExt = 1;
-                        if (!scriptSkipEval && t->js && t->extScriptCount < 8)
+                        if (!scriptSkipEval && t->js && !t->page && t->extScriptCount < 8)
                         {
                             t->extScriptCount++;
                             char absJs[MAX_URL];
@@ -4243,7 +4269,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                 }
                 if (strcmp(tname, "/script") == 0)
                 {
-                    if (inScript && !scriptIsExt && !scriptSkipEval && t->js && tStart > scriptStartPos)
+                    if (inScript && !scriptIsExt && !scriptSkipEval && t->js && !t->page && tStart > scriptStartPos)
                     {
                         DWORD slen = (tStart - 1) - scriptStartPos;
                         if (slen < 131072)
@@ -5098,7 +5124,8 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
 
     if (rules) free(rules);
     doc_compute_layout(t);
-    if (t->js)
+    if (t->page) page_run_scripts(t);
+    else if (t->js)
     {
         js_dispatch_event(t->js, "__document__", "DOMContentLoaded", 0, 0, 0);
         js_dispatch_event(t->js, "__window__", "load", 0, 0, 0);
@@ -11156,6 +11183,7 @@ static void compose_frame(void)
     /* 7. Overlays */
     paint_suggestions(dc);
     paint_menu(dc);
+    paint_ctx(dc);
 }
 
 static void paint_all(void)
@@ -11514,14 +11542,9 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 {
                     t->jsNeedsRepaint = 0;
                     needFullPaint = 1;
-                    if (t->jsPendingNav[0])
-                    {
-                        char nav[MAX_URL]; s_copy(nav, t->jsPendingNav, sizeof(nav));
-                        t->jsPendingNav[0] = '\0';
-                        content_navigate(t, nav);
-                    }
                 }
             }
+            if (page_after_js(t)) needFullPaint = 1;
         }
         if (g_auth && g_auth->devicePending && (now - g_auth->lastPollTickMs) >= (DWORD)(g_auth->pollIntervalSec * 1000))
         {
@@ -11548,6 +11571,12 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             TAB_STATE* t = g_tabs[g_activeTab];
             int delta = (int)(short)((wp >> 16) & 0xFFFF);
+            g_ctxOpen = 0;
+            if (page_on(t))
+            {
+                if (GetKeyState(VK_CONTROL) & 0x8000) { page_zoom(t, delta > 0 ? 1 : -1); paint_all(); return 0; }
+                if (page_wheel(t, g_mouseX, g_mouseY, delta > 0 ? -60 : 60)) { paint_all(); return 0; }
+            }
             t->scrollY += (delta > 0) ? -60 : 60;
             if (t->scrollY < 0) t->scrollY = 0;
             paint_all();
@@ -11566,7 +11595,9 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         int mx = (int)(lp & 0xFFFF), my = (int)((lp >> 16) & 0xFFFF);
         TAB_STATE* t = g_tabs[g_activeTab];
 
+        g_pageDrag = 0;
         /* Overlays are on top of everything else */
+        if (g_ctxOpen) { ctx_click(t, mx, my); paint_all(); return 0; }
         if (g_menuOpen)
         {
             int row = (my - g_rcMenu.top - 3) / MENU_ROW_H;
@@ -11725,7 +11756,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (page_on(t))
         {
             jg_ime_commit(&g_ime); g_activeFormIdx = -1;
-            if (pt_in(&g_rcView, mx, my)) page_click(t, mx, my); else g_focus = FOC_NONE;
+            if (pt_in(&g_rcView, mx, my)) page_down(t, mx, my, (GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0); else g_focus = FOC_NONE;
             paint_all(); return 0;
         }
 
@@ -11839,8 +11870,8 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         TAB_STATE* t = g_tabs[g_activeTab];
         if (page_on(t))
         {
-            char href[MAX_URL];
-            if (page_link_at(t, mx, my, href, sizeof(href))) { page_follow(t, href, 1); paint_all(); }
+            g_menuOpen = 0;
+            ctx_open(t, mx, my); paint_all();
             return 0;
         }
         int lidx = find_link_at(t, mx, my);
@@ -11864,12 +11895,14 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         g_scrollDragging = 0;
+        if (g_pageDrag) { page_up(g_tabs[g_activeTab], (int)(lp & 0xFFFF), (int)((lp >> 16) & 0xFFFF), (GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0); paint_all(); }
         return 0;
     }
     else if (msg == WM_MOUSEMOVE)
     {
         int mx = (int)(lp & 0xFFFF), my = (int)((lp >> 16) & 0xFFFF);
         TAB_STATE* t = g_tabs[g_activeTab];
+        g_mouseX = mx; g_mouseY = my;
         if (g_resizeDragging)
         {
             int dw = mx - g_resizeStartX, dh = my - g_resizeStartY;
@@ -11899,9 +11932,14 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (page_on(t))
         {
-            char href[MAX_URL];
+            char href[MAX_URL]; int again;
+            if (g_pageDrag) { if (page_move(t, mx, my)) paint_all(); return 0; }
+            if (g_ctxOpen || g_menuOpen) return 0;
+            again = page_hover(t, mx, my);
+            if (!page_on(t)) { paint_all(); return 0; }
             page_link_at(t, mx, my, href, sizeof(href));
-            if (strcmp(href, g_pageHover) != 0) { s_copy(g_pageHover, href, sizeof(g_pageHover)); paint_all(); }
+            if (strcmp(href, g_pageHover) != 0) { s_copy(g_pageHover, href, sizeof(g_pageHover)); again = 1; }
+            if (again) paint_all();
             return 0;
         }
         g_pageHover[0] = '\0';
@@ -11927,6 +11965,13 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
 
         if (g_menuOpen && vk == VK_ESCAPE) { g_menuOpen = 0; paint_all(); return 0; }
+        if (g_ctxOpen && vk == VK_ESCAPE) { g_ctxOpen = 0; paint_all(); return 0; }
+        if (page_on(t) && (g_focus == FOC_PAGE || g_focus == FOC_NONE))
+        {
+            if (page_key_script(t, vk, ctrl, shift)) { jg_ime_commit(&g_ime); paint_all(); return 0; }
+            if (ctrl && page_ctrl(t, vk, &g_ime)) { paint_all(); return 0; }
+            if (!ctrl && page_key(t, vk, shift, &g_ime)) { paint_all(); return 0; }
+        }
         if (vk == 0x72 /* VK_F3 */ && g_findOpen) { find_update(shift ? -1 : 1); paint_all(); return 0; }
 
         if (ctrl)
@@ -11941,6 +11986,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (vk == 'U') { t->viewSource = !t->viewSource; if (t->rawBody) parse_html_document(t, (const char*)t->rawBody, t->rawLen, 0, 0); paint_all(); return 0; }
             if (vk == 0xBB || vk == '+') { g_isMaximized = 0; resize_browser_window(g_clientW + 4 + 120, g_clientH + 30 + 80); paint_all(); return 0; }
             if (vk == 0xBD || vk == '-') { g_isMaximized = 0; resize_browser_window(g_clientW + 4 - 120, g_clientH + 30 - 80); paint_all(); return 0; }
+            if (vk == 'A' && g_focus == FOC_URL) { jg_ime_commit(&g_ime); g_urlSelAll = 1; paint_all(); return 0; }
             if (vk == 'C' && g_focus == FOC_URL)
             {
                 if (OpenClipboard(hwnd)) { EmptyClipboard(); SetClipboardData(CF_TEXT, (HANDLE)g_urlEdit); CloseClipboard(); s_copy(t->status, "Copied URL", sizeof(t->status)); paint_all(); }
@@ -11993,7 +12039,6 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (vk == VK_BACK && g_jsEditLen > 0) { g_jsEdit[--g_jsEditLen] = '\0'; paint_all(); return 0; }
             return 0;
         }
-        if (g_focus == FOC_PAGE && page_on(t)) { page_key(t, vk, &g_ime); paint_all(); return 0; }
         if (g_focus == FOC_FORM && g_activeFormIdx >= 0 && g_activeFormIdx < t->formCount)
         {
             DOC_FORM* fm = &t->forms[g_activeFormIdx];

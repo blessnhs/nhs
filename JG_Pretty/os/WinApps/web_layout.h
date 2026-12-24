@@ -42,8 +42,16 @@ void wl_click(WL_PAGE* p, int x, int y, int viewY, WL_HIT* hit);
 int  wl_hover_link(WL_PAGE* p, int x, int y, int viewY, char* out, int cap);
 int  wl_anchor_y(WL_PAGE* p, const char* id);                   /* -1 if there is none */
 
-/* Text control that has the focus: edit buffer for the input helper, 0 if none */
-char* wl_focus_buffer(WL_PAGE* p, int* cap);
+/* Text control that has the focus. wl_edit_open gives the text before the caret for the input
+ * helper to work on; wl_edit_close puts the rest back. */
+char* wl_edit_open(WL_PAGE* p, int* cap);
+void  wl_edit_close(WL_PAGE* p);
+int   wl_edit_kind(const WL_PAGE* p);                           /* 0 none, 1 line, 2 text area, 3 other control */
+int   wl_edit_selected(const WL_PAGE* p);
+int   wl_edit_key(WL_PAGE* p, int key, int shift);              /* L R U D H E X(delete) B(ackspace) A(ll) */
+void  wl_edit_insert(WL_PAGE* p, const char* text);
+int   wl_edit_copy(WL_PAGE* p, char* out, int cap, int cut);
+int   wl_focus_next(WL_PAGE* p, int dir);
 void  wl_focus_clear(WL_PAGE* p);
 int   wl_focus_control(const WL_PAGE* p);
 
@@ -53,5 +61,31 @@ int   wl_submit(WL_PAGE* p, int control, char* action, int actionCap, char* data
 
 /* Finds text (case ignored); returns the page y of match number n (wraps), -1 if none */
 int   wl_find(WL_PAGE* p, const char* utf8, int n, int* outCount);
+
+/* Selecting text on the page */
+void  wl_sel_start(WL_PAGE* p, int x, int y, int viewY, int word);
+void  wl_sel_drag(WL_PAGE* p, int x, int y, int viewY);
+void  wl_sel_all(WL_PAGE* p);
+void  wl_sel_none(WL_PAGE* p);
+int   wl_sel_text(WL_PAGE* p, char* out, int cap);              /* returns the length needed */
+
+void  wl_zoom(WL_PAGE* p, int percent);
+int   wl_hover(WL_PAGE* p, int x, int y, int viewY);            /* 1: has to be laid out again */
+int   wl_wheel(WL_PAGE* p, int x, int y, int viewY, int dy);    /* 1: a box inside the page scrolled */
+int   wl_image_at(WL_PAGE* p, int x, int y, int viewY, char* out, int cap);
+
+/* Scripts. Nodes have numbers (handles) that stay valid as long as the page. See web_layout_dom.h. */
+int   wl_dom(WL_PAGE* p, int op, int n, int m, const char* a, const char* b, char** out);
+int   wl_dirty(const WL_PAGE* p);
+int   wl_node_at(WL_PAGE* p, int x, int y, int viewY);
+int   wl_control_node(WL_PAGE* p, int control);
+int   wl_form_node(WL_PAGE* p, int control);
+int   wl_control_in(WL_PAGE* p, int form);
+void  wl_act(WL_PAGE* p, int node, int x, int y, WL_HIT* hit);
+int   wl_activate(WL_PAGE* p, WL_HIT* hit);
+int   wl_list_open(const WL_PAGE* p);
+void  wl_list_step(WL_PAGE* p, int d);
+int   wl_script(WL_PAGE* p, int i, const char** src, const char** type, const char** code);
+void  wl_canvas(WL_PAGE* p, int node, const unsigned* px, int w, int h);
 
 #endif
