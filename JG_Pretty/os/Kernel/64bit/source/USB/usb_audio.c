@@ -340,22 +340,8 @@ int USB_Audio_GetDeviceCount(void)
     return count;
 }
 
-BOOL USB_Audio_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD channels, WORD bitsPerSample)
+static BOOL audio_play_pcm(usb_audio_device_t* audio, const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD channels, WORD bitsPerSample)
 {
-    int i;
-    audio_ensure_init();
-    usb_audio_device_t* audio = 0;
-    for (i = 0; i < USB_AUDIO_MAX_DEVICES; i++)
-    {
-        if (gs_audioDevices[i].active && gs_audioDevices[i].hasOutStream && gs_audioDevices[i].outEndpoint)
-        {
-            audio = &gs_audioDevices[i];
-            break;
-        }
-    }
-    if (!audio || !pcmData || byteLen == 0)
-        return FALSE;
-
     if (sampleRate == 0) sampleRate = 48000;
     if (channels == 0) channels = 1;
     if (bitsPerSample == 0) bitsPerSample = 16;
@@ -451,6 +437,29 @@ BOOL USB_Audio_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WOR
     audio->retryAfterTick = 0;
     FreeMemory(outBuf);
     return TRUE;
+}
+
+BOOL USB_Audio_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD channels, WORD bitsPerSample)
+{
+    int i;
+    audio_ensure_init();
+    if (!pcmData || byteLen == 0)
+        return FALSE;
+    for (i = 0; i < USB_AUDIO_MAX_DEVICES; i++)
+    {
+        usb_audio_device_t* audio = &gs_audioDevices[i];
+        if (!audio->active || !audio->hasOutStream || !audio->outEndpoint)
+            continue;
+
+        // Keep the device alive while playing; it may be unplugged at any time
+        usb_device_t* device = audio->device;
+        if (!usb_acquireDevicePtr(device))
+            continue;
+        BOOL ok = audio_play_pcm(audio, pcmData, byteLen, sampleRate, channels, bitsPerSample);
+        usb_releaseDevice(device);
+        return ok;
+    }
+    return FALSE;
 }
 
 BOOL USB_Audio_PlayTone(DWORD freqHz, DWORD durationMs)

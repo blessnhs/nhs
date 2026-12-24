@@ -13,6 +13,7 @@
 #include "../Keyboard.h"
 #include "../FS/vfs.h"
 #include "../DebugLog.h"
+#include "../CrashDump.h"
 #include "../AssemblyUtility.h"
 
 static WIN32_PROCESS* gs_apWin32Procs[WIN32_MAX_PROCS];
@@ -888,6 +889,113 @@ static void Win32_TaskTrampoline(void)
 
     Win32_CleanupProcess(pProc);
     ExitTask();
+}
+
+// ============================================================================
+// 앱 예외 복구: 앱의 코드에서 난 예외이면 그 앱만 종료한다
+// ============================================================================
+static const char* win32_path_basename(const char* path);
+static struct { QWORD taskId; int vector; QWORD rip; QWORD address; } gs_crashInfo[WIN32_MAX_PROCS];
+
+static BOOL crash_in_pe_image(QWORD addr)
+{
+    char name[16];
+    return Win32_ResolveAddress(addr, name, sizeof(name));
+}
+
+// 앱이 직접 부르는 메모리/문자열 함수 (잠금을 쓰지 않는다)
+static BOOL crash_is_crt_wrapper(QWORD addr)
+{
+    char name[48];
+    if (DebugLog_KernelFunctionStart(addr) == 0) return FALSE;
+    DebugLog_ResolveSymbol(addr, name, sizeof(name));
+    return (MemCmp(name, "w32_mem", 7) == 0 ||
+            (MemCmp(name, "w32_str", 7) == 0 && MemCmp(name, "w32_stricmp", 11) != 0)) ? TRUE : FALSE;
+}
+
+BOOL Win32_CanRecoverCrash(int vector, const CRASH_REGS* r)
+{
+    // NMI, 더블 폴트, 머신 체크는 앱 하나의 문제가 아니다
+    if (vector == 1 || vector == 2 || vector == 8 || vector == 18) return FALSE;
+    // 인터럽트를 끈 상태라면 커널의 임계 영역 안이다
+    if (!gs_bWin32Inited || (r->rflags & 0x200) == 0) return FALSE;
+
+    BOOL inApp = crash_in_pe_image(r->rip);
+    if (!inApp && DebugLog_KernelFunctionStart(r->rip) == 0)
+        inApp = crash_in_pe_image(CrashDump_TopOfStack(r));         // 앱이 잘못된 함수 포인터를 호출했다
+    if (!inApp)
+        inApp = crash_is_crt_wrapper(r->rip) || crash_is_crt_wrapper(CrashDump_SureCaller(r));
+    if (!inApp) return FALSE;                                       // 커널 코드: 잠금을 쥐고 있을 수 있다
+
+    // 여기까지 오면 이 코어는 커널 스핀락을 쥐고 있지 않으므로 프로세스 목록을 잠가도 된다
+    WIN32_PROCESS* p = Win32_GetCurrentProcess();
+    return (p && !p->bExited) ? TRUE : FALSE;                       // 종료 처리 중에 또 난 예외는 복구하지 않는다
+}
+
+static void Win32_CrashExitThunk(void)
+{
+    static const DWORD kDefaultMXCSR = 0x1F80;
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    __asm__ volatile("fninit; ldmxcsr %0" : : "m"(kDefaultMXCSR));
+    if (pProc)
+    {
+        typedef int (WIN32_ABI *MESSAGEBOXA)(void*, const char*, const char*, DWORD);
+        MESSAGEBOXA pfnMessageBox = (MESSAGEBOXA)Win32_ResolveGUIImport("MessageBoxA");
+        char text[256], where[64] = "unknown", what[64] = "";
+        int vector = 14, i;
+
+        pProc->bExited = TRUE;
+        for (i = 0; i < WIN32_MAX_PROCS; i++)
+        {
+            if (gs_crashInfo[i].taskId == 0 || gs_crashInfo[i].taskId != GetRunningTask(GetAPICID())->stLink.qwID)
+                continue;
+            vector = gs_crashInfo[i].vector;
+            DebugLog_ResolveSymbol(gs_crashInfo[i].rip, where, sizeof(where));
+            if (vector == 14) SPrintf(what, "Bad address 0x%Q", gs_crashInfo[i].address);
+            else SPrintf(what, "Exception #%d", vector);
+            gs_crashInfo[i].taskId = 0;
+        }
+
+        // 쓰다 만 내용으로 원래 파일을 덮어쓰지 않는다 (정리 과정은 dirty 파일을 저장한다)
+        for (i = 0; i < WIN32_MAX_FILES; i++)
+        {
+            if (pProc->files[i].used && pProc->files[i].dirty)
+            {
+                DebugLog_Write("CRASH", "Discarded unsaved write: %.200s", pProc->files[i].path);
+                pProc->files[i].dirty = FALSE;
+            }
+        }
+
+        SPrintf(text, "%.30s stopped.\n%.40s\nat %.38s\nDetails: %s", win32_path_basename(pProc->exePath),
+                what, where, DEBUGLOG_FILENAME);
+        if (pfnMessageBox) pfnMessageBox(NULL, text, "Application Error", 0x10);
+
+        pProc->dwExitCode = 0xC0000005U;
+        Win32_CleanupProcess(pProc);
+    }
+    ExitTask();
+    while (1) Sleep(100);
+}
+
+// iretFrame: RIP, CS, RFLAGS, RSP, SS. 예외 처리기가 돌아가면 종료 함수부터 실행된다.
+void Win32_RedirectToCrashExit(int vector, const CRASH_REGS* r, QWORD* iretFrame, QWORD stackHigh)
+{
+    TCB* task = GetRunningTask(GetAPICID());
+    int i;
+    for (i = 0; i < WIN32_MAX_PROCS && task; i++)
+    {
+        if (gs_crashInfo[i].taskId != 0 && gs_crashInfo[i].taskId != task->stLink.qwID) continue;
+        gs_crashInfo[i].taskId = task->stLink.qwID;
+        gs_crashInfo[i].vector = vector;
+        gs_crashInfo[i].rip = r->rip;
+        gs_crashInfo[i].address = r->cr2;
+        break;
+    }
+    iretFrame[0] = (QWORD)Win32_CrashExitThunk;
+    iretFrame[1] = 0x08;                                            // 32비트 앱이었어도 64비트 커널 코드로
+    iretFrame[2] = (r->rflags | 0x200ULL) & ~(0x100ULL | 0x400ULL | 0x4000ULL | 0x10000ULL | 0x40000ULL);
+    iretFrame[3] = ((stackHigh - 256) & ~15ULL) - 8;                // 돌아갈 일이 없으므로 스택을 처음부터 쓴다
+    iretFrame[4] = 0x10;
 }
 
 static BOOL pe_launch_error(char* error, int errorSize, BOOL shell, const char* message)

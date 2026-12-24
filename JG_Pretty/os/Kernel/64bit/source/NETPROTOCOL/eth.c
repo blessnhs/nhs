@@ -5,7 +5,7 @@
 #include "../Utility.h"
 #include "../console.h"
 
-#define ETH_RX_RING_SLOTS 256
+#define ETH_RX_RING_SLOTS 3072	/* One full TCP window (4MB) of 1500 byte frames */
 #define ETH_RX_SLOT_SIZE  2048
 
 typedef struct {
@@ -13,7 +13,7 @@ typedef struct {
 	char buf[ETH_RX_SLOT_SIZE];
 } eth_rx_slot_t;
 
-static eth_rx_slot_t g_rx_ring[ETH_RX_RING_SLOTS];
+static eth_rx_slot_t *g_rx_ring;	/* 2MB: too big for .bss, which must end below the 6MB boot stack */
 static volatile unsigned int g_rx_head = 0;
 static volatile unsigned int g_rx_tail = 0;
 static SPINLOCK g_rx_spinlock;
@@ -34,6 +34,10 @@ netdev_t *netdev_create (mac_addr_t addr_mac, unsigned (*read) (char *, unsigned
 	struct netdev_t *dev;
 
 	eth_ensure_lock ();
+	if (!g_rx_ring)
+		g_rx_ring = (eth_rx_slot_t *) NEW (sizeof (eth_rx_slot_t) * ETH_RX_RING_SLOTS);
+	if (!g_rx_ring)
+		return 0;
 
 	dev = (struct netdev_t *) NEW (sizeof (struct netdev_t));
 	if (!dev) {
@@ -82,7 +86,7 @@ netdev_t *netdev_create (mac_addr_t addr_mac, unsigned (*read) (char *, unsigned
 /* ISR-safe ring enqueue: never sleeps or allocates heap memory */
 unsigned netdev_rx_add_queue (struct netdev_t *dev, char *buffer, unsigned len)
 {
-	if (!dev || !buffer || len == 0 || len > ETH_RX_SLOT_SIZE)
+	if (!dev || !buffer || !g_rx_ring || len == 0 || len > ETH_RX_SLOT_SIZE)
 		return 0;
 
 	eth_ensure_lock ();
@@ -90,8 +94,10 @@ unsigned netdev_rx_add_queue (struct netdev_t *dev, char *buffer, unsigned len)
 
 	unsigned int next_head = (g_rx_head + 1) % ETH_RX_RING_SLOTS;
 	if (next_head == g_rx_tail) {
-		/* Ring full: drop oldest frame to keep moving */
-		g_rx_tail = (g_rx_tail + 1) % ETH_RX_RING_SLOTS;
+		/* Ring full: drop the new frame. Dropping the oldest would punch a hole at the
+		 * front of the TCP window and force everything behind it to wait for a resend. */
+		UnlockForSpinLock (&g_rx_spinlock);
+		return 0;
 	}
 
 	g_rx_ring[g_rx_head].len = (unsigned short) len;

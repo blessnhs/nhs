@@ -31,6 +31,9 @@ void usb_setupMSD(usb_interface_t* interface)
     for (el = interface->device->endpoints.head; el; el = el->next)
     {
         usb_endpoint_t* ep = el->data;
+        // USB 3 disks also list the UASP pipes, they must not replace the Bulk-Only ones
+        if (ep->interface != interface)
+            continue;
         if (ep->type == EP_INTERRUPT)
             msd->endpointInterruptMSD = ep;
         else if (ep->type == EP_BULK)
@@ -95,9 +98,15 @@ void usb_setupMSD(usb_interface_t* interface)
             Sleep(20);
         }
         uint32_t capacityBuffer[2];
-        MemSet(capacityBuffer, 0, sizeof(capacityBuffer));
-        if (usb_sendSCSICommand(msd, 0x25, 0, 8, capacityBuffer, 0)) // READ CAPACITY (10)
+        for (tries = 0; tries < 5 && msd->disk.size == 0 && !interface->device->gone; tries++)
         {
+            MemSet(capacityBuffer, 0, sizeof(capacityBuffer));
+            if (!usb_sendSCSICommand(msd, 0x25, 0, 8, capacityBuffer, 0)) // READ CAPACITY (10)
+            {
+                usb_sendSCSICommand(msd, 0x03, 0, 18, senseBuf, 0); // REQUEST SENSE (clear Unit Attention)
+                Sleep(100); // drives that spin up answer "not ready" at first
+                continue;
+            }
             capacityBuffer[0] = htonl(capacityBuffer[0]);
             capacityBuffer[1] = htonl(capacityBuffer[1]);
             msd->disk.sectorSize = (capacityBuffer[1] != 0) ? capacityBuffer[1] : 512;
@@ -111,6 +120,13 @@ void usb_setupMSD(usb_interface_t* interface)
         }
     }
 
+    // A disk of size 0 would show up as a drive that fails on every access
+    if (msd->disk.size == 0)
+    {
+        DebugLog_Write("USBMSD", "NO_CAPACITY not attached (no medium or not ready)");
+        Printf("\n[USB-MSD] No medium or not ready, drive not attached\n");
+        return;
+    }
     VFS_AttachUSBDisk(&msd->disk);
 }
 
@@ -586,7 +602,7 @@ static bool usb_sendSCSICommand_out(usb_msd_t* msd, uint8_t SCSIcommand, uint32_
 
 static uint8_t testDeviceReady(usb_msd_t* msd)
 {
-    uint8_t maxTest = 500;
+    uint32_t maxTest = 50; // was "uint8_t = 500", which wraps to 244
 
     bool UFI = msd->interface->descriptor.interfaceSubclass == 0x04;
     if (UFI)
@@ -598,6 +614,8 @@ static uint8_t testDeviceReady(usb_msd_t* msd)
     while (timeout != 0)
     {
         timeout--;
+        if (msd->interface->device->gone)
+            break;
 
         char statusBuffer[13];
 
@@ -613,7 +631,7 @@ static uint8_t testDeviceReady(usb_msd_t* msd)
 
             if (timeout >= maxTest/2 && statusByteTestReady != 0)
             {
-            	WaitUsingDirectPIT(50);
+            	usb_delayMs(20);
                 continue;
             }
         }
@@ -634,7 +652,7 @@ static uint8_t testDeviceReady(usb_msd_t* msd)
                 break;
             }
         }
-        WaitUsingDirectPIT(50);
+        usb_delayMs(20);
     }
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     waitForKeyStroke();
@@ -824,12 +842,17 @@ BOOL USB_MSD_Flush(disk_t* disk)
     return usb_sendSCSICommand(msd, 0x35, 0, 0, 0, 0);
 }
 
-FS_ERROR usb_readSectors(uint32_t sector, void* buffer, uint32_t count, disk_t* device)
+// Sectors per command: at most 64, and at most 32KB, because the SCSI layer passes the
+// byte count as uint16_t (64 sectors of 4096 bytes would wrap to 0).
+static uint32_t usb_maxSectorsPerCommand(uint32_t secSize)
 {
-    if (!device || !device->data || !buffer || count == 0)
-        return CE_BAD_SECTOR_READ;
+    uint32_t sectors = 32768U / secSize;
+    if (sectors == 0) sectors = 1;
+    return (sectors > 64) ? 64 : sectors;
+}
 
-    usb_msd_t* msd = device->data;
+static FS_ERROR usb_readSectorsLocked(uint32_t sector, void* buffer, uint32_t count, disk_t* device, usb_msd_t* msd)
+{
     uint32_t secSize = (device->sectorSize != 0) ? (uint32_t)device->sectorSize : 512;
     uint64_t totalSectors = device->size / secSize;
     if (totalSectors > 0 && ((uint64_t)sector >= totalSectors || (uint64_t)count > totalSectors - sector))
@@ -841,10 +864,11 @@ FS_ERROR usb_readSectors(uint32_t sector, void* buffer, uint32_t count, disk_t* 
     uint8_t* p = (uint8_t*)buffer;
     uint32_t remain = count;
     uint32_t curLba = sector;
+    uint32_t maxChunk = usb_maxSectorsPerCommand(secSize);
 
     while (remain > 0)
     {
-        uint32_t chunk = (remain > 64) ? 64 : remain;
+        uint32_t chunk = (remain > maxChunk) ? maxChunk : remain;
         if (!usb_sendSCSICommand(msd, 0x28, curLba, (uint16_t)(chunk * secSize), p, 0))
         {
             // Retry once after lightweight BBB recovery in case of transient STALL/phase glitch
@@ -863,12 +887,22 @@ FS_ERROR usb_readSectors(uint32_t sector, void* buffer, uint32_t count, disk_t* 
     return CE_GOOD;
 }
 
-FS_ERROR usb_writeSectors(uint32_t sector, const void* buffer, uint32_t count, disk_t* device)
+FS_ERROR usb_readSectors(uint32_t sector, void* buffer, uint32_t count, disk_t* device)
 {
     if (!device || !device->data || !buffer || count == 0)
-        return CE_WRITE_ERROR;
+        return CE_BAD_SECTOR_READ;
 
     usb_msd_t* msd = device->data;
+    usb_device_t* usbDevice = msd->interface->device;
+    if (!usb_acquireDevicePtr(usbDevice)) // unplugged
+        return CE_BAD_SECTOR_READ;
+    FS_ERROR result = usb_readSectorsLocked(sector, buffer, count, device, msd);
+    usb_releaseDevice(usbDevice);
+    return result;
+}
+
+static FS_ERROR usb_writeSectorsLocked(uint32_t sector, const void* buffer, uint32_t count, disk_t* device, usb_msd_t* msd)
+{
     uint32_t secSize = (device->sectorSize != 0) ? (uint32_t)device->sectorSize : 512;
     uint64_t totalSectors = device->size / secSize;
     if (totalSectors > 0 && ((uint64_t)sector >= totalSectors || (uint64_t)count > totalSectors - sector))
@@ -880,10 +914,11 @@ FS_ERROR usb_writeSectors(uint32_t sector, const void* buffer, uint32_t count, d
     const uint8_t* p = (const uint8_t*)buffer;
     uint32_t remain = count;
     uint32_t curLba = sector;
+    uint32_t maxChunk = usb_maxSectorsPerCommand(secSize);
 
     while (remain > 0)
     {
-        uint32_t chunk = (remain > 64) ? 64 : remain;
+        uint32_t chunk = (remain > maxChunk) ? maxChunk : remain;
         if (!usb_sendSCSICommand_out(msd, 0x2A, curLba, (uint16_t)(chunk * secSize), p, 0))
         {
             DebugLog_Write("USBMSD", "WRITE_RETRY lba=%u chunk=%u", curLba, chunk);
@@ -899,6 +934,20 @@ FS_ERROR usb_writeSectors(uint32_t sector, const void* buffer, uint32_t count, d
         remain -= chunk;
     }
     return CE_GOOD;
+}
+
+FS_ERROR usb_writeSectors(uint32_t sector, const void* buffer, uint32_t count, disk_t* device)
+{
+    if (!device || !device->data || !buffer || count == 0)
+        return CE_WRITE_ERROR;
+
+    usb_msd_t* msd = device->data;
+    usb_device_t* usbDevice = msd->interface->device;
+    if (!usb_acquireDevicePtr(usbDevice)) // unplugged
+        return CE_WRITE_ERROR;
+    FS_ERROR result = usb_writeSectorsLocked(sector, buffer, count, device, msd);
+    usb_releaseDevice(usbDevice);
+    return result;
 }
 
 static void usb_resetRecoveryMSD(usb_msd_t* msd)

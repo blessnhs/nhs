@@ -68,8 +68,8 @@
 #define RTL_PHYST_1000M     0x10
 #define RTL_PHYST_2500M     0x40
 
-#define RTL_RX_COUNT        128
-#define RTL_TX_COUNT        32
+#define RTL_RX_COUNT        1024    // 12 ms at 1 Gbps; the chip takes no more than 1024
+#define RTL_TX_COUNT        128
 #define RTL_BUF_SIZE        2048
 
 #pragma pack(push, 1)
@@ -280,7 +280,7 @@ void rtl8169_pollRx(void)
         return;
 
     LockForSpinLock(&gs_rtlRxLock);
-    int budget = RTL_RX_COUNT;
+    int budget = 256;    // Interrupts are off here; the 1 ms poll takes the rest
     while (budget-- > 0)
     {
         WORD idx = gs_rtlRxCur;

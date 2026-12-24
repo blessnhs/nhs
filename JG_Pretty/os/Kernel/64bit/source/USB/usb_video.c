@@ -356,11 +356,18 @@ int USB_Video_GetDeviceCount(void)
     return count;
 }
 
-BOOL USB_Video_StartStream(int devIndex)
+// Returns the USB device of an active camera with a reference held, 0 if it is unplugged.
+static usb_device_t* video_acquire(int devIndex)
 {
     video_ensure_init();
-    if (devIndex < 0 || devIndex >= USB_VIDEO_MAX_DEVICES)
-        return FALSE;
+    if (devIndex < 0 || devIndex >= USB_VIDEO_MAX_DEVICES || !gs_videoDevices[devIndex].active)
+        return 0;
+    usb_device_t* device = gs_videoDevices[devIndex].device;
+    return usb_acquireDevicePtr(device) ? device : 0;
+}
+
+static BOOL video_start_stream(int devIndex)
+{
     usb_video_device_t* vid = &gs_videoDevices[devIndex];
     if (!vid->active || !vid->hasStream || !vid->vsEndpoint)
         return FALSE;
@@ -462,18 +469,29 @@ BOOL USB_Video_StartStream(int devIndex)
     return vid->streaming;
 }
 
+BOOL USB_Video_StartStream(int devIndex)
+{
+    usb_device_t* device = video_acquire(devIndex);
+    if (!device)
+        return FALSE;
+    BOOL ok = video_start_stream(devIndex);
+    usb_releaseDevice(device);
+    return ok;
+}
+
 void USB_Video_StopStream(int devIndex)
 {
-    video_ensure_init();
-    if (devIndex < 0 || devIndex >= USB_VIDEO_MAX_DEVICES)
+    usb_device_t* device = video_acquire(devIndex);
+    if (!device)
         return;
     usb_video_device_t* vid = &gs_videoDevices[devIndex];
-    if (!vid->active || !vid->streaming)
-        return;
-
-    if (vid->vsAltSetting > 0)
-        usb_setInterface(vid->device, 0, vid->vsInterfaceNum);
-    vid->streaming = FALSE;
+    if (vid->streaming)
+    {
+        if (vid->vsAltSetting > 0)
+            usb_setInterface(device, 0, vid->vsInterfaceNum);
+        vid->streaming = FALSE;
+    }
+    usb_releaseDevice(device);
 }
 
 static inline uint8_t clamp_u8(int v)
@@ -642,16 +660,13 @@ static BOOL decode_mjpeg_frame(const uint8_t* data, uint32_t len, DWORD* outRGB3
     return decoded;
 }
 
-BOOL USB_Video_CaptureFrame(int devIndex, DWORD* outRGB32, int maxW, int maxH, int* outW, int* outH)
+static BOOL video_capture_frame(int devIndex, DWORD* outRGB32, int maxW, int maxH, int* outW, int* outH)
 {
-    video_ensure_init();
-    if (devIndex < 0 || devIndex >= USB_VIDEO_MAX_DEVICES || !outRGB32)
-        return FALSE;
     usb_video_device_t* vid = &gs_videoDevices[devIndex];
     if (!vid->active || !vid->hasStream || !vid->vsEndpoint)
         return FALSE;
 
-    if (!vid->streaming && !USB_Video_StartStream(devIndex))
+    if (!vid->streaming && !video_start_stream(devIndex))
         return FALSE;
 
     int srcW = (vid->frameCount > 0) ? vid->frames[vid->selectedFrame].width  : 320;
@@ -843,6 +858,18 @@ BOOL USB_Video_CaptureFrame(int devIndex, DWORD* outRGB32, int maxW, int maxH, i
         return TRUE;
     }
     return FALSE;
+}
+
+BOOL USB_Video_CaptureFrame(int devIndex, DWORD* outRGB32, int maxW, int maxH, int* outW, int* outH)
+{
+    if (!outRGB32)
+        return FALSE;
+    usb_device_t* device = video_acquire(devIndex);
+    if (!device)
+        return FALSE;
+    BOOL ok = video_capture_frame(devIndex, outRGB32, maxW, maxH, outW, outH);
+    usb_releaseDevice(device);
+    return ok;
 }
 
 void USB_Video_GetDebugStatus(int devIndex, char* outBuf, int cap)

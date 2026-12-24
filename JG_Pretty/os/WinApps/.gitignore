@@ -1,0 +1,5 @@
+# 로그인 정보가 들어 있는 파일: 커밋하지 않는다
+jgos_session.dat
+cookies.txt
+google_oauth.cfg
+yt_dbg.log

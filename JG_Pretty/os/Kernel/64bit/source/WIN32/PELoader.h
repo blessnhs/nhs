@@ -3,6 +3,7 @@
 
 #include "../Types.h"
 #include "../FS/vfs.h"
+#include "../CrashDump.h"
 #include "Win32Types.h"
 
 #define WIN32_MAX_PROCS        8
@@ -265,6 +266,10 @@ BOOL Win32_PeekQueueMsg(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemove);
 
 // Lock-free diagnostic helpers (safe from ISR / exception / watchdog)
 BOOL Win32_ResolveAddress(QWORD addr, char* out, int outCap);
+
+// 앱 코드에서 난 예외이면 OS를 멈추지 않고 그 앱만 종료한다 (InterruptHandler.c에서 호출)
+BOOL Win32_CanRecoverCrash(int vector, const CRASH_REGS* regs);
+void Win32_RedirectToCrashExit(int vector, const CRASH_REGS* regs, QWORD* iretFrame, QWORD stackHigh);
 void Win32_FormatActiveApps(char* out, int outCap);
 
 #endif /* __WIN32_PELOADER_H__ */

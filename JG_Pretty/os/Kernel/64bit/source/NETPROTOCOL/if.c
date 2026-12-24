@@ -10,6 +10,7 @@
 
 netif_t netif_list;
 static net_port netif_port = 49152;
+extern unsigned short _rand14 (void);
 static netif_t *g_default_netif = 0;
 
 /* Find interface by device name (e.g. "eth0") */
@@ -232,7 +233,9 @@ unsigned init_netif ()
 	netif_list.next = &netif_list;
 	netif_list.prev = &netif_list;
 
-	netif_port = 49152;
+	/* Starting at the same port after every boot collides with connections that servers still
+	 * remember from before the reboot */
+	netif_port = (net_port) (49152 + _rand14 ());
 
 	if (!init_proto_arp ())
 		return 0;

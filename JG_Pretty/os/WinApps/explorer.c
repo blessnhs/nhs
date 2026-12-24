@@ -1,15 +1,20 @@
 /*
- * explorer.c - JG OS Standalone File Explorer (Windows 64-bit PE32+ .exe)
+ * explorer.c - JG OS 파일 탐색기 (PE32+)
  *
- * Features:
- *   - Collapsible Drive & Folder Tree (Left Pane) with FULL interactive vertical scrollbar
- *   - File & Folder Detail List (Right Pane) with FULL interactive vertical scrollbar
- *   - Mouse Wheel (WM_MOUSEWHEEL) scrolling independently on Left Pane & Right Pane
- *   - Full Toolbar: Up, Rescan, Open/View, Copy, Cut/Move, Paste, New Dir, New File, Delete
- *   - Right-click context menu, double-click to launch .exe / .mp4 / .jpg / .html / text files
- *   - Keyboard navigation (Up/Down/PgUp/PgDn/Home/End/Enter/Backspace/F5/Delete)
- *   - Resizable window ([-], [+], [Max])
+ * 화면
+ *   - 뒤로/앞으로/위로, 클릭할 수 있는 경로, 현재 폴더 검색, 도구 모음, 상태 표시줄
+ *   - 드라이브와 폴더 트리, 이름/종류/크기 정렬 목록, 마우스를 올린 항목 강조
+ * 기능
+ *   - 여러 항목 선택(Ctrl/Shift+클릭, Ctrl+A), 복사/이동/삭제/이름 변경/속성, 한글 이름 입력
+ *
+ * 파일 작업의 안전 규칙 (커널 VFS의 동작 때문에 필요하다)
+ *   - 커널 복사는 64MB까지만 읽고도 성공으로 돌려주고, 커널 이동은 그 뒤 원본을 지운다.
+ *     그래서 이동은 [복사 -> 크기 확인 -> 원본 삭제]를 앱이 직접 하고 큰 파일은 미리 막는다.
+ *   - 커널 폴더 삭제는 비었는지 확인하지 않는다. 그래서 안의 항목을 먼저 지운다.
+ *   - 커널 목록은 폴더당 128개까지다. 잘린 목록으로는 폴더를 복사하거나 이동하지 않는다.
+ *   - 같은 이름은 덮어쓰지 않고 "이름 (2)"로 만든다.
  */
+#include "utf8_euckr.h"
 
 typedef unsigned char      BYTE;
 typedef unsigned short     WORD;
@@ -19,9 +24,10 @@ typedef unsigned long long QWORD;
 typedef unsigned long long WPARAM;
 typedef long long          LPARAM;
 typedef long long          LRESULT;
+#ifndef EXPLORER_HOST
 typedef unsigned long long size_t;
+#endif
 
-typedef void* HANDLE;
 typedef void* HWND;
 typedef void* HDC;
 typedef void* HINSTANCE;
@@ -32,13 +38,16 @@ typedef void* HMENU;
 typedef void* HGDIOBJ;
 typedef void* HBITMAP;
 
+#ifndef DLLIMP
 #define DLLIMP __declspec(dllimport)
-#define RGB_W32(r,g,b) ((DWORD)(((BYTE)(r)) | (((DWORD)(BYTE)(g)) << 8) | (((DWORD)(BYTE)(b)) << 16)))
+#endif
+#define RGB_W32(r,g,b) ((DWORD)((r) | ((g) << 8) | ((b) << 16)))
 
 #define WM_CREATE            0x0001
 #define WM_DESTROY           0x0002
 #define WM_PAINT             0x000F
 #define WM_KEYDOWN           0x0100
+#define WM_CHAR              0x0102
 #define WM_MOUSEMOVE         0x0200
 #define WM_LBUTTONDOWN       0x0201
 #define WM_LBUTTONUP         0x0202
@@ -50,21 +59,24 @@ typedef void* HBITMAP;
 #define CW_USEDEFAULT        ((int)0x80000000)
 #define SRCCOPY              0x00CC0020U
 #define TRANSPARENT          1
-#define GENERIC_WRITE        0x40000000U
-#define CREATE_ALWAYS        2
-#define INVALID_HANDLE_VALUE ((HANDLE)(long long)-1)
 
 #define VK_BACK              0x08
 #define VK_RETURN            0x0D
+#define VK_SHIFT             0x10
+#define VK_CONTROL           0x11
+#define VK_HANGUL            0x15
 #define VK_ESCAPE            0x1B
-#define VK_PRIOR             0x21
-#define VK_NEXT              0x22
-#define VK_END               0x23
-#define VK_HOME              0x24
+#define VK_LEFT              0x25
 #define VK_UP                0x26
+#define VK_RIGHT             0x27
 #define VK_DOWN              0x28
 #define VK_DELETE            0x2E
+#define VK_F2                0x71
 #define VK_F5                0x74
+#define JG_KEY_HOME          0x93    /* JG OS가 그대로 넘겨주는 키 코드 */
+#define JG_KEY_PAGEUP        0x95
+#define JG_KEY_END           0x99
+#define JG_KEY_PAGEDOWN      0x9B
 
 typedef struct { int left, top, right, bottom; } RECT;
 typedef struct { int x, y; } POINT;
@@ -98,7 +110,6 @@ typedef struct {
     QWORD size;
 } JG_DIR_ENTRY;
 
-/* Win32 / GDI32 / Kernel32 / MSVCRT Imports */
 DLLIMP WORD    RegisterClassA(const WNDCLASSA* wc);
 DLLIMP HWND    CreateWindowExA(DWORD ex, const char* cls, const char* name, DWORD style,
                                int x, int y, int w, int h, HWND parent, HMENU menu, HINSTANCE inst, void* param);
@@ -114,6 +125,7 @@ DLLIMP int     InvalidateRect(HWND hwnd, const RECT* rc, int erase);
 DLLIMP int     GetClientRect(HWND hwnd, RECT* rc);
 DLLIMP int     SetWindowPos(HWND hwnd, HWND after, int x, int y, int cx, int cy, UINT flags);
 DLLIMP int     GetSystemMetrics(int nIndex);
+DLLIMP short   GetKeyState(int vk);
 DLLIMP int     FillRect(HDC hdc, const RECT* rc, HBRUSH hbr);
 DLLIMP void    PostQuitMessage(int code);
 DLLIMP HDC     CreateCompatibleDC(HDC hdc);
@@ -123,155 +135,160 @@ DLLIMP int     DeleteObject(HGDIOBJ obj);
 DLLIMP int     DeleteDC(HDC hdc);
 DLLIMP int     BitBlt(HDC dst, int x, int y, int cx, int cy, HDC src, int x1, int y1, DWORD rop);
 DLLIMP HBRUSH  CreateSolidBrush(DWORD color);
-DLLIMP HGDIOBJ CreatePen(int style, int width, DWORD color);
-DLLIMP int     MoveToEx(HDC hdc, int x, int y, POINT* prev);
-DLLIMP int     LineTo(HDC hdc, int x, int y);
 DLLIMP int     SetBkMode(HDC hdc, int mode);
 DLLIMP DWORD   SetTextColor(HDC hdc, DWORD color);
 DLLIMP int     TextOutA(HDC hdc, int x, int y, const char* str, int len);
-
-DLLIMP HANDLE  CreateFileA(const char* name, DWORD access, DWORD share, void* sa, DWORD disp, DWORD flags, HANDLE tmpl);
-DLLIMP int     WriteFile(HANDLE h, const void* buf, DWORD n, DWORD* wr, void* ov);
-DLLIMP int     CloseHandle(HANDLE h);
 DLLIMP DWORD   GetTickCount(void);
 DLLIMP void    ExitProcess(UINT code);
 DLLIMP int     JG_GetVolumes(JG_VOL_INFO* outBuf, int maxCount, int bRescan);
 DLLIMP int     JG_ListDir(const char* path, JG_DIR_ENTRY* outBuf, int maxCount);
 DLLIMP int     JG_FileOp(int op, const char* src, const char* dst);
 DLLIMP int     JG_LaunchFile(const char* path, char* errBuf, int errCap);
+DLLIMP int     JG_WriteNewFile(const char* path, const void* data, DWORD size);
+DLLIMP int     JG_CreateNewDirectory(const char* path);
+DLLIMP int     JG_ImeIsKorean(void);
+DLLIMP int     JG_ImeToggle(void);
 
+#ifndef EXPLORER_HOST
 DLLIMP void*   calloc(size_t n, size_t sz);
 DLLIMP void    free(void* p);
 DLLIMP void*   memcpy(void* d, const void* s, size_t n);
 DLLIMP void*   memset(void* d, int c, size_t n);
 DLLIMP size_t  strlen(const char* s);
 DLLIMP int     strcmp(const char* a, const char* b);
+DLLIMP char*   strrchr(const char* s, int c);
 DLLIMP int     snprintf(char* buf, size_t cap, const char* fmt, ...);
+#endif
 
 /* ============================================================================
- * Layout & Constants
+ * 배치와 상태
  * ============================================================================ */
-#define INIT_WIN_W         840
-#define INIT_WIN_H         560
-#define MIN_WIN_W          640
-#define MIN_WIN_H          420
-#define CHAR_W             8
+#define INIT_WIN_W     864
+#define INIT_WIN_H     590
+#define MIN_WIN_W      724
+#define MIN_WIN_H      420
+#define NAV_Y          6
+#define TOOL_Y         38
+#define BTN_H          26
+#define PANE_TOP       70
+#define HDR_H          24
+#define LIST_TOP       (PANE_TOP + HDR_H)
+#define ROW_H          22
+#define STATUS_H       24
+#define TREE_X         6
+#define LEFT_W         240
+#define SCROLL_W       12
+#define SEARCH_W       200
+#define MENU_W         188
+#define MENU_ROW       24
 
-#define MAX_VOLS           16
-#define MAX_ENTRIES        128
-#define MAX_TREE_NODES     512
-#define MAX_EXPANDED       128
-#define MAX_TREE_DEPTH     5
-#define MAX_PATH_LEN       256
+#define MAX_VOLS       16
+#define MAX_ENTRIES    128          /* 커널 VFS_MAX_DIR_ENTRIES */
+#define MAX_TREE_NODES 512
+#define MAX_EXPANDED   128
+#define MAX_TREE_DEPTH 10
+#define MAX_TREE_WALK  16           /* 파일 작업이 내려가는 최대 깊이 (커널과 같음) */
+#define MAX_PATH_LEN   256
+#define MAX_NAME_LEN   120
+#define MAX_HISTORY    32
+#define MAX_CRUMBS     16
+#define MAX_COPY_SIZE  (64ULL * 1024 * 1024)
+#define INPUT_CAP      240
 
-#define ROW_H              21
-#define TREE_ROW_H         21
-#define SCROLL_W           16
+#define COL_BG         RGB_W32(15, 23, 42)
+#define COL_PANE       RGB_W32(20, 30, 52)
+#define COL_ALT        RGB_W32(24, 36, 61)
+#define COL_HEAD       RGB_W32(30, 43, 70)
+#define COL_LINE       RGB_W32(51, 71, 105)
+#define COL_BTN        RGB_W32(36, 51, 82)
+#define COL_BTN_HOT    RGB_W32(55, 78, 122)
+#define COL_HOVER      RGB_W32(38, 56, 92)
+#define COL_SEL        RGB_W32(37, 99, 235)
+#define COL_CUR        RGB_W32(30, 64, 118)
+#define COL_TEXT       RGB_W32(238, 244, 255)
+#define COL_DIM        RGB_W32(148, 170, 204)
+#define COL_OFF        RGB_W32(86, 104, 134)
+#define COL_ACCENT     RGB_W32(96, 196, 255)
+#define COL_FOLDER     RGB_W32(250, 204, 21)
+#define COL_INPUT      RGB_W32(248, 250, 252)
+#define COL_INK        RGB_W32(15, 23, 42)
+#define COL_DANGER     RGB_W32(200, 45, 45)
 
-#define TOOLBAR_H          32
-#define ADDR_Y             34
-#define ADDR_H             24
-#define PANE_TOP           64
-#define HDR_H              22
-#define LIST_TOP           (PANE_TOP + HDR_H)
-#define STATUS_H           24
-#define LEFT_W             246
+enum { B_BACK, B_FWD, B_UP, B_RELOAD, B_NEWDIR, B_NEWFILE, B_CUT, B_COPY, B_PASTE,
+       B_RENAME, B_DELETE, B_PROPS, B_SMALL, B_BIG, B_MAX, B_COUNT };
+enum { IN_NONE, IN_SEARCH, IN_PATH, IN_RENAME };
+enum { DLG_NONE, DLG_DELETE, DLG_PROPS };
+enum { SORT_NAME, SORT_TYPE, SORT_SIZE };
+enum { HOT_NONE, HOT_BTN, HOT_ROW, HOT_TREE, HOT_CRUMB, HOT_HEAD, HOT_MENU, HOT_OK, HOT_CANCEL };
 
-#define COL_BG             RGB_W32(15, 23, 42)
-#define COL_WHITE          RGB_W32(20, 30, 52)
-#define COL_BORDER         RGB_W32(58, 86, 130)
-#define COL_HDR_BG         RGB_W32(26, 40, 70)
-#define COL_BTN_BG         RGB_W32(34, 52, 88)
-#define COL_SEL_BG         RGB_W32(37, 99, 235)
-#define COL_DRV_SEL        RGB_W32(30, 64, 118)
-#define COL_TEXT           RGB_W32(238, 244, 255)
-#define COL_DIM            RGB_W32(148, 170, 204)
-#define COL_DIR            RGB_W32(96, 196, 255)
-#define COL_FOLDER         RGB_W32(250, 204, 21)
-#define COL_STATUS_BG      RGB_W32(18, 28, 50)
-#define COL_SCR_TRACK      RGB_W32(14, 22, 40)
-#define COL_SCR_THUMB      RGB_W32(58, 86, 132)
-#define COL_SCR_THUMB_ACT  RGB_W32(56, 189, 248)
-#define COL_MENU_BG        RGB_W32(24, 36, 62)
-#define COL_MENU_HOVER     RGB_W32(37, 99, 235)
+typedef struct { int depth, isDrive, expanded; char path[MAX_PATH_LEN]; char label[128]; } TREE_NODE;
+typedef struct { RECT rc; char path[MAX_PATH_LEN]; } CRUMB;
+typedef struct { int files, dirs, cut, big, badName; QWORD bytes; } TREE_STAT;
+typedef struct { RECT track, thumb; } SCROLLBAR;
 
 typedef struct {
-    int  volIdx;
-    int  depth;
-    int  isDrive;
-    int  expanded;
-    char path[MAX_PATH_LEN];
-    char label[72];
-} TREE_NODE;
+    HWND    hwnd;
+    HDC     dc;
+    HBITMAP bmp;
+    int     w, h, isMax;
 
-typedef struct {
-    HWND         hwnd;
-    HDC          memDC;
-    HBITMAP      memBmp;
-    int          clientW;
-    int          clientH;
-    int          isMax;
+    JG_VOL_INFO vols[MAX_VOLS];
+    int     volCount;
 
-    JG_VOL_INFO  vols[MAX_VOLS];
-    int          volCount;
-    int          curVolIdx;
+    char    path[MAX_PATH_LEN];             /* 항상 '/'로 끝난다 */
+    JG_DIR_ENTRY entry[MAX_ENTRIES];
+    int     count;
+    BYTE    sel[MAX_ENTRIES];               /* entry 인덱스 기준 */
+    int     view[MAX_ENTRIES], viewCount;   /* 검색과 정렬을 거친 entry 인덱스 */
+    int     cur, anchor, scroll;            /* view 인덱스 */
+    int     sortKey, sortDesc;
 
-    char         curPath[MAX_PATH_LEN];
-    JG_DIR_ENTRY entries[MAX_ENTRIES];
-    int          entryCount;
-    int          selIdx;
-    int          fileScroll;
+    char    history[MAX_HISTORY][MAX_PATH_LEN];
+    int     histPos, histCount;
 
-    /* Left Tree state + Left Scrollbar state */
-    char         expanded[MAX_EXPANDED][MAX_PATH_LEN];
-    int          expandedCount;
-    TREE_NODE    tree[MAX_TREE_NODES];
-    int          treeCount;
-    int          treeScroll;
+    char    expanded[MAX_EXPANDED][MAX_PATH_LEN];
+    int     expandedCount;
+    TREE_NODE tree[MAX_TREE_NODES];
+    int     treeCount, treeScroll;
 
-    /* Scrollbar rects & dragging (0=none, 1=left tree, 2=right files) */
-    RECT         rcTreePane, rcTreeTrack, rcTreeUp, rcTreeDn, rcTreeThumb;
-    RECT         rcFilePane, rcFileTrack, rcFileUp, rcFileDn, rcFileThumb;
-    int          dragScrollWhich;
-    int          dragOffsetY;
+    CRUMB   crumb[MAX_CRUMBS];
+    int     crumbCount;
+    RECT    btn[B_COUNT], rcPath, rcSearch, rcHead[3], rcOk, rcCancel;
+    SCROLLBAR treeBar, listBar;
+    int     drag, dragOffset;               /* 1 = 트리, 2 = 목록 */
 
-    /* Toolbar buttons */
-    RECT         rcBtn[9];
-    RECT         rcWinSmall, rcWinBig, rcWinMax;
+    int     input;                          /* 입력 중인 곳 */
+    char    head[INPUT_CAP], tail[INPUT_CAP];   /* 커서 앞/뒤 글자 (EUC-KR) */
+    int     headLen;
+    JG_HANGUL_IME ime;
+    char    filter[INPUT_CAP * 2];          /* 검색어 (UTF-8) */
 
-    /* Clipboard */
-    char         clipPath[MAX_PATH_LEN];
-    char         clipName[128];
-    int          clipIsMove;
-    int          hasClip;
+    char    clipDir[MAX_PATH_LEN];
+    char    clipName[MAX_ENTRIES][128];
+    int     clipCount, clipMove;
 
-    /* Context menu */
-    int          ctxVis;
-    int          ctxX, ctxY;
-    int          ctxHover;
+    int     menu, menuX, menuY;
+    int     dialog;
+    TREE_STAT dlgStat;
+    int     dlgCount;
+    char    dlgName[128];
+    int     hotKind, hotIndex;
 
-    /* Double-click & launch debounce tracking */
-    DWORD        lastClickTick;
-    int          lastClickIdx;
-    DWORD        lastLaunchTick;
-    char         lastLaunchPath[MAX_PATH_LEN];
+    DWORD   clickTick, launchTick;
+    int     clickView;
+    char    launchPath[MAX_PATH_LEN];
+    char    status[320];
+} APP;
 
-    int          newDirSeq;
-    int          newFileSeq;
-    char         status[320];
-} APP_STATE;
-
-static APP_STATE* g_app = 0;
+static APP g;
 
 /* ============================================================================
- * Helpers
+ * 문자열 (화면과 파일 이름은 UTF-8, 입력창 안에서만 EUC-KR)
  * ============================================================================ */
-static char to_low(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c; }
+static char low(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c; }
 
 static void s_copy(char* dst, const char* src, int cap)
 {
-    if (!dst || cap <= 0) return;
-    if (!src) { dst[0] = '\0'; return; }
     int i = 0;
     while (i < cap - 1 && src[i]) { dst[i] = src[i]; i++; }
     dst[i] = '\0';
@@ -279,907 +296,1515 @@ static void s_copy(char* dst, const char* src, int cap)
 
 static int s_icmp(const char* a, const char* b)
 {
-    while (*a && *b)
+    while (*a && low(*a) == low(*b)) { a++; b++; }
+    return (int)(BYTE)low(*a) - (int)(BYTE)low(*b);
+}
+
+static int s_contains(const char* s, const char* part)
+{
+    for (; ; s++)
     {
-        char ca = to_low(*a), cb = to_low(*b);
-        if (ca != cb) return (int)(unsigned char)ca - (int)(unsigned char)cb;
-        a++; b++;
+        int i = 0;
+        while (part[i] && low(s[i]) == low(part[i])) i++;
+        if (!part[i]) return 1;
+        if (!*s) return 0;
     }
-    return (int)(unsigned char)to_low(*a) - (int)(unsigned char)to_low(*b);
 }
 
-static int s_ends_ci(const char* s, const char* suf)
+/* path가 dir 자신이거나 그 아래인가 (둘 다 끝에 '/'가 있을 수 있다) */
+static int is_inside(const char* dir, const char* path)
 {
-    size_t sl = strlen(s), fl = strlen(suf);
-    if (sl < fl) return 0;
-    return s_icmp(s + sl - fl, suf) == 0;
+    int n = (int)strlen(dir);
+    while (n > 0 && dir[n - 1] == '/') n--;
+    for (int i = 0; i < n; i++) if (low(dir[i]) != low(path[i])) return 0;
+    return path[n] == '\0' || path[n] == '/';
 }
 
-static int pt_in(const RECT* r, int x, int y)
+/* 길이가 넘치면 잘린 경로를 쓰지 않고 실패한다. 잘린 경로는 다른 파일을 가리킬 수 있다. */
+static int join(char* out, const char* dir, const char* name)
 {
-    return (x >= r->left && x < r->right && y >= r->top && y < r->bottom);
+    int a = (int)strlen(dir), b = (int)strlen(name);
+    int slash = a > 0 && dir[a - 1] != '/';
+    if (a + slash + b >= MAX_PATH_LEN - 2) return 0;
+    memcpy(out, dir, (size_t)a);
+    if (slash) out[a++] = '/';
+    memcpy(out + a, name, (size_t)b + 1);
+    return 1;
 }
 
-static void set_rc(RECT* r, int l, int t, int ri, int b)
+/* 한 글자의 바이트 수와 화면 폭. 커널 글꼴의 규칙과 같다. EUC-KR 두 바이트 한글도 처리한다. */
+static int char_step(const char* s, int* width)
 {
-    r->left = l; r->top = t; r->right = ri; r->bottom = b;
-}
-
-static void fill_box(HDC dc, int x1, int y1, int x2, int y2, DWORD col)
-{
-    if (x2 <= x1 || y2 <= y1) return;
-    RECT r = { x1, y1, x2, y2 };
-    HBRUSH br = CreateSolidBrush(col);
-    FillRect(dc, &r, br);
-    DeleteObject(br);
-}
-
-static void draw_rect_outline(HDC dc, int x1, int y1, int x2, int y2, DWORD col)
-{
-    HGDIOBJ pen = CreatePen(0, 1, col);
-    HGDIOBJ old = SelectObject(dc, pen);
-    MoveToEx(dc, x1, y1, 0); LineTo(dc, x2 - 1, y1);
-    LineTo(dc, x2 - 1, y2 - 1); LineTo(dc, x1, y2 - 1); LineTo(dc, x1, y1);
-    SelectObject(dc, old);
-    DeleteObject(pen);
-}
-
-static void draw_str(HDC dc, int x, int y, const char* s, int maxCh, DWORD col)
-{
-    if (!s || !s[0] || maxCh <= 0) return;
-    int len = (int)strlen(s);
-    if (len > maxCh) len = maxCh;
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, col);
-    TextOutA(dc, x, y, s, len);
-}
-
-static void draw_btn(HDC dc, const RECT* r, const char* lbl, DWORD bg, DWORD fg)
-{
-    int x1 = r->left, y1 = r->top, x2 = r->right, y2 = r->bottom;
-    fill_box(dc, x1 + 1, y1, x2 - 1, y2, bg);
-    fill_box(dc, x1, y1 + 1, x2, y2 - 1, bg);
-    draw_rect_outline(dc, x1, y1, x2, y2, COL_BORDER);
-    if (x2 - x1 > 6 && y2 - y1 > 4)
+    BYTE c = (BYTE)s[0];
+    *width = 8;
+    if (c < 0x80 || !s[1]) return 1;
+    if ((c & 0xF0) == 0xE0 && ((BYTE)s[1] & 0xC0) == 0x80 && ((BYTE)s[2] & 0xC0) == 0x80)
     {
-        HGDIOBJ pen = CreatePen(0, 1, RGB_W32(92, 132, 192));
-        HGDIOBJ old = SelectObject(dc, pen);
-        MoveToEx(dc, x1 + 2, y1 + 1, 0); LineTo(dc, x2 - 2, y1 + 1);
-        SelectObject(dc, old);
-        DeleteObject(pen);
+        if (jg_ucs_to_euckr(((unsigned)(c & 15) << 12) | ((unsigned)(s[1] & 63) << 6) | (unsigned)(s[2] & 63))) *width = 16;
+        return 3;
     }
-    int len = (int)strlen(lbl);
-    int tx = r->left + ((r->right - r->left) - len * CHAR_W) / 2;
-    int ty = r->top + ((r->bottom - r->top) - 16) / 2;
-    if (tx < r->left + 2) tx = r->left + 2;
-    draw_str(dc, tx, ty, lbl, (r->right - r->left - 4) / CHAR_W, fg);
+    if (c >= 0xA4 && c <= 0xC8 && (BYTE)s[1] >= 0xA1) { *width = 16; return 2; }
+    return (c & 0xE0) == 0xC0 ? 2 : 1;
 }
 
-static int pane_bottom(const APP_STATE* a) { return a->clientH - STATUS_H - 4; }
-static int visible_tree_rows(const APP_STATE* a)
+static int text_width(const char* s)
 {
-    int h = pane_bottom(a) - LIST_TOP;
-    return (h > TREE_ROW_H) ? (h / TREE_ROW_H) : 1;
-}
-static int visible_file_rows(const APP_STATE* a)
-{
-    int h = pane_bottom(a) - LIST_TOP;
-    return (h > ROW_H) ? (h / ROW_H) : 1;
+    int total = 0, w;
+    while (*s) { s += char_step(s, &w); total += w; }
+    return total;
 }
 
-static void clamp_scrolls(APP_STATE* a)
+static void utf8_to_input(const char* src, char* dst, int cap)
 {
-    int tVis = visible_tree_rows(a);
-    int tMax = a->treeCount - tVis;
-    if (tMax < 0) tMax = 0;
-    if (a->treeScroll < 0) a->treeScroll = 0;
-    if (a->treeScroll > tMax) a->treeScroll = tMax;
-
-    int fVis = visible_file_rows(a);
-    int fMax = a->entryCount - fVis;
-    if (fMax < 0) fMax = 0;
-    if (a->fileScroll < 0) a->fileScroll = 0;
-    if (a->fileScroll > fMax) a->fileScroll = fMax;
+    int n = 0, w;
+    while (*src && n < cap - 2)
+    {
+        int step = char_step(src, &w);
+        if (step == 1 && (BYTE)*src < 0x80) dst[n++] = *src;
+        else if (step == 3 && w == 16)
+        {
+            unsigned short ek = jg_ucs_to_euckr(((unsigned)(src[0] & 15) << 12) |
+                                                ((unsigned)(src[1] & 63) << 6) | (unsigned)(src[2] & 63));
+            dst[n++] = (char)(ek >> 8); dst[n++] = (char)ek;
+        }
+        else dst[n++] = '?';            /* 입력할 수 없는 글자. '?'는 이름 검사에서 걸러진다. */
+        src += step;
+    }
+    dst[n] = '\0';
 }
+
+static void input_to_utf8(char* dst, int cap)
+{
+    char all[INPUT_CAP * 2];
+    int n = 0;
+    s_copy(all, g.head, sizeof(all));
+    s_copy(all + strlen(all), g.tail, INPUT_CAP);
+    for (int i = 0; all[i] && n < cap - 4; )
+    {
+        BYTE c = (BYTE)all[i];
+        if (c < 0x80 || !all[i + 1]) { dst[n++] = all[i++]; continue; }
+        unsigned u = jg_euckr_to_ucs((unsigned short)(c << 8 | (BYTE)all[i + 1]));
+        dst[n++] = (char)(0xE0 | u >> 12); dst[n++] = (char)(0x80 | (u >> 6 & 63)); dst[n++] = (char)(0x80 | (u & 63));
+        i += 2;
+    }
+    dst[n] = '\0';
+}
+
+static void format_size(char* out, int cap, QWORD bytes)
+{
+    static const char* unit[4] = { "B", "KB", "MB", "GB" };
+    int u = 0;
+    QWORD tenth = bytes * 10;
+    while (u < 3 && tenth >= 10240) { tenth /= 1024; u++; }
+    if (!u || tenth >= 1000) snprintf(out, (size_t)cap, "%u %s", (unsigned)(tenth / 10), unit[u]);
+    else snprintf(out, (size_t)cap, "%u.%u %s", (unsigned)(tenth / 10), (unsigned)(tenth % 10), unit[u]);
+}
+
+static void say(const char* s) { s_copy(g.status, s, sizeof(g.status)); }
 
 /* ============================================================================
- * Tree & Directory Management
+ * 파일 작업
  * ============================================================================ */
-static int is_expanded(const APP_STATE* a, const char* path)
+static JG_DIR_ENTRY* list_dir(const char* path, int* count)
 {
-    for (int i = 0; i < a->expandedCount; i++)
-        if (s_icmp(a->expanded[i], path) == 0) return 1;
+    JG_DIR_ENTRY* e = (JG_DIR_ENTRY*)calloc(MAX_ENTRIES, sizeof(JG_DIR_ENTRY));
+    *count = e ? JG_ListDir(path, e, MAX_ENTRIES) : -1;
+    if (*count < 0 && e) { free(e); e = 0; }
+    for (int i = 0; i < *count; i++)            /* 자신과 상위 폴더는 어떤 작업에도 넘기지 않는다 */
+        if (strcmp(e[i].name, ".") == 0 || strcmp(e[i].name, "..") == 0) e[i--] = e[--*count];
+    return e;
+}
+
+static int find_name(const JG_DIR_ENTRY* e, int count, const char* name)
+{
+    for (int i = 0; i < count; i++) if (s_icmp(e[i].name, name) == 0) return i;
+    return -1;
+}
+
+/* '?'는 커널이 읽지 못한 글자를 바꾼 것(exFAT 한글)이라 어느 파일인지 확신할 수 없다. */
+static int exact_name(const char* name)
+{
+    return name[0] && strlen(name) < 126 && !s_contains(name, "?");
+}
+
+static int is_exfat(const char* path)
+{
+    for (int i = 0; i < g.volCount; i++)
+        if (low(g.vols[i].letter) == low(path[0])) return s_icmp(g.vols[i].fsName, "exFAT") == 0;
     return 0;
 }
 
-static void set_expanded(APP_STATE* a, const char* path, int exp)
+static const char* check_name(const char* dir, const char* name)
 {
-    int idx = -1;
-    for (int i = 0; i < a->expandedCount; i++)
-        if (s_icmp(a->expanded[i], path) == 0) { idx = i; break; }
-    if (exp && idx < 0 && a->expandedCount < MAX_EXPANDED)
+    int n = (int)strlen(name);
+    if (!n) return "이름을 입력하세요.";
+    if (n > MAX_NAME_LEN) return "이름이 너무 깁니다.";
+    if (name[n - 1] == '.' || name[n - 1] == ' ' || name[0] == ' ') return "이름의 처음이나 끝에 공백, 끝에 점을 쓸 수 없습니다.";
+    for (int i = 0; i < n; i++)
     {
-        s_copy(a->expanded[a->expandedCount++], path, MAX_PATH_LEN);
+        for (const char* bad = "\\/:*?\"<>|"; *bad; bad++)
+            if (name[i] == *bad) return "이름에 \\ / : * ? \" < > | 는 쓸 수 없습니다.";
+        if ((BYTE)name[i] >= 0x80 && is_exfat(dir)) return "exFAT 드라이브에서는 한글 이름을 만들 수 없습니다.";
     }
-    else if (!exp && idx >= 0)
-    {
-        for (int i = idx; i < a->expandedCount - 1; i++)
-            s_copy(a->expanded[i], a->expanded[i + 1], MAX_PATH_LEN);
-        a->expandedCount--;
-    }
+    return 0;
 }
 
-static void sort_entries(JG_DIR_ENTRY* arr, int count)
+static void stat_tree(const char* path, int depth, TREE_STAT* st)
 {
-    for (int i = 0; i < count - 1; i++)
+    int n;
+    JG_DIR_ENTRY* e = list_dir(path, &n);
+    if (!e || depth > MAX_TREE_WALK) { st->cut = 1; free(e); return; }
+    if (n >= MAX_ENTRIES) st->cut = 1;
+    for (int i = 0; i < n; i++)
     {
-        for (int j = i + 1; j < count; j++)
+        char child[MAX_PATH_LEN];
+        if (!exact_name(e[i].name)) st->badName = 1;
+        if (!e[i].isDir) { st->files++; st->bytes += e[i].size; if (e[i].size > MAX_COPY_SIZE) st->big = 1; continue; }
+        st->dirs++;
+        if (join(child, path, e[i].name)) stat_tree(child, depth + 1, st); else st->cut = 1;
+    }
+    free(e);
+}
+
+static void stat_item(const char* path, const JG_DIR_ENTRY* e, TREE_STAT* st)
+{
+    if (!exact_name(e->name)) st->badName = 1;
+    if (!e->isDir) { st->files++; st->bytes += e->size; if (e->size > MAX_COPY_SIZE) st->big = 1; return; }
+    st->dirs++;
+    stat_tree(path, 1, st);
+}
+
+/* 폴더 안을 모두 비운 뒤에만 폴더를 지운다. 하나라도 실패하면 멈춘다. */
+static int delete_item(const char* path, int isDir, int depth)
+{
+    if (!isDir) return JG_FileOp(2, path, 0);
+    if (depth > MAX_TREE_WALK) return 0;
+    for (int pass = 0; pass < 64; pass++)       /* 한 번에 128개까지 읽히므로 빌 때까지 반복한다 */
+    {
+        int n, ok = 1;
+        JG_DIR_ENTRY* e = list_dir(path, &n);
+        if (!e) return 0;
+        for (int i = 0; ok && i < n; i++)
         {
-            int swap = 0;
-            if (arr[i].isDir != arr[j].isDir)
-                swap = (!arr[i].isDir && arr[j].isDir);
-            else
-                swap = (s_icmp(arr[i].name, arr[j].name) > 0);
-            if (swap)
-            {
-                JG_DIR_ENTRY tmp = arr[i];
-                arr[i] = arr[j];
-                arr[j] = tmp;
-            }
+            char child[MAX_PATH_LEN];
+            ok = exact_name(e[i].name) && join(child, path, e[i].name) &&
+                 delete_item(child, (int)e[i].isDir, depth + 1);
         }
+        free(e);
+        if (!ok) return 0;
+        if (n == 0) return JG_FileOp(2, path, 0);
     }
+    return 0;
 }
 
-static void build_tree_children(APP_STATE* a, int volIdx, const char* dirPath, int depth)
+/* 복사한 항목이 모두 같은 크기로 생겼는지 목록을 다시 읽어 확인한다. */
+static int verify_copy(const char* dstDir, const char* dstName, const JG_DIR_ENTRY* src, int count)
 {
-    if (depth > MAX_TREE_DEPTH || a->treeCount >= MAX_TREE_NODES) return;
-    JG_DIR_ENTRY* tmp = (JG_DIR_ENTRY*)calloc(MAX_ENTRIES, sizeof(JG_DIR_ENTRY));
-    if (!tmp) return;
-    int cnt = JG_ListDir(dirPath, tmp, MAX_ENTRIES);
-    if (cnt > 0)
+    int n, ok = 1;
+    JG_DIR_ENTRY* d = list_dir(dstDir, &n);
+    if (!d) return 0;
+    for (int i = 0; ok && i < count; i++)
     {
-        sort_entries(tmp, cnt);
-        for (int i = 0; i < cnt && a->treeCount < MAX_TREE_NODES; i++)
+        int k = find_name(d, n, dstName ? dstName : src[i].name);
+        ok = k >= 0 && d[k].isDir == src[i].isDir && (src[i].isDir || d[k].size == src[i].size);
+    }
+    free(d);
+    return ok;
+}
+
+static int copy_dir(const char* src, const char* dst, int depth)
+{
+    int n, ok = 1;
+    if (depth > MAX_TREE_WALK || !JG_CreateNewDirectory(dst)) return 0;
+    JG_DIR_ENTRY* e = list_dir(src, &n);
+    if (!e) return 0;
+    if (n >= MAX_ENTRIES) ok = 0;
+    for (int i = 0; ok && i < n; i++)
+    {
+        char a[MAX_PATH_LEN], b[MAX_PATH_LEN];
+        ok = exact_name(e[i].name) && join(a, src, e[i].name) && join(b, dst, e[i].name) &&
+             (e[i].isDir ? copy_dir(a, b, depth + 1) : e[i].size <= MAX_COPY_SIZE && JG_FileOp(0, a, b));
+    }
+    if (ok) ok = verify_copy(dst, 0, e, n);
+    free(e);
+    return ok;
+}
+
+/* 0 = 성공, 아니면 이유. dstDir/dstName이 비어 있는 이름인 것은 호출한 쪽이 확인한다. */
+static const char* transfer(const char* src, const JG_DIR_ENTRY* e, const char* dstDir, const char* dstName, int move)
+{
+    char dst[MAX_PATH_LEN];
+    TREE_STAT st;
+    memset(&st, 0, sizeof(st));
+    if (!join(dst, dstDir, dstName)) return "경로가 너무 깁니다.";
+    if (e->isDir && is_inside(src, dst)) return "폴더를 자기 안으로 옮기거나 복사할 수 없습니다.";
+    stat_item(src, e, &st);
+    if (st.badName) return "읽을 수 없는 글자가 든 이름이 있습니다.";
+    if (st.big) return "64MB가 넘는 파일은 커널이 끝까지 복사하지 못합니다.";
+    if (st.cut) return "항목이 128개 이상이거나 너무 깊은 폴더입니다.";
+    if (!(e->isDir ? copy_dir(src, dst, 1) : JG_FileOp(0, src, dst)) || !verify_copy(dstDir, dstName, e, 1))
+    {
+        if (!e->isDir) JG_FileOp(2, dst, 0);    /* 방금 만든 불완전한 사본. 폴더는 남겨 둔다. */
+        return move ? "복사가 완전하지 않아 원본을 그대로 두었습니다." : "복사가 완전하지 않습니다. 공간과 쓰기 가능 여부를 확인하세요.";
+    }
+    if (move && !delete_item(src, (int)e->isDir, 1)) return "복사는 끝났지만 원본을 모두 지우지 못했습니다.";
+    return 0;
+}
+
+/* name이 이미 있으면 "이름 (2).확장자"처럼 비어 있는 이름을 만든다. */
+static int free_name(const JG_DIR_ENTRY* e, int count, const char* name, int isDir, char* out)
+{
+    const char* dot = isDir ? 0 : strrchr(name, '.');
+    int stem = dot && dot != name ? (int)(dot - name) : (int)strlen(name);
+    s_copy(out, name, 128);
+    for (int i = 2; find_name(e, count, out) >= 0; i++)
+    {
+        char num[16];
+        snprintf(num, sizeof(num), " (%d)", i);
+        if (i > 200 || strlen(name) + strlen(num) > MAX_NAME_LEN) return 0;
+        memcpy(out, name, (size_t)stem);
+        s_copy(out + stem, num, 16);
+        s_copy(out + strlen(out), name + stem, 128 - (int)strlen(out));
+    }
+    return 1;
+}
+
+/* ============================================================================
+ * 목록, 트리, 이동
+ * ============================================================================ */
+static int pane_bottom(void) { return g.h - STATUS_H - 4; }
+static int rows_visible(void) { int n = (pane_bottom() - LIST_TOP) / ROW_H; return n > 0 ? n : 1; }
+
+static int clamp(int v, int max) { if (v > max) v = max; return v < 0 ? 0 : v; }
+
+static void clamp_scroll(void)
+{
+    g.treeScroll = clamp(g.treeScroll, g.treeCount - rows_visible());
+    g.scroll = clamp(g.scroll, g.viewCount - rows_visible());
+}
+
+static void show_cur(void)
+{
+    if (g.cur < g.scroll) g.scroll = g.cur;
+    if (g.cur >= g.scroll + rows_visible()) g.scroll = g.cur - rows_visible() + 1;
+    clamp_scroll();
+}
+
+static const char* extension(const char* name)
+{
+    const char* dot = strrchr(name, '.');
+    return dot && dot != name ? dot : "";
+}
+
+enum { T_DIR, T_APP, T_DRIVER, T_VIDEO, T_IMAGE, T_AUDIO, T_WEB, T_TEXT, T_ZIP, T_PDF, T_DOC, T_SHEET, T_CODE, T_FILE };
+static const struct { const char* label; DWORD color; const char* ext; } kType[] = {
+    { "폴더",       COL_FOLDER,               "" },
+    { "프로그램",   RGB_W32(96, 165, 250),    ".exe " },
+    { "드라이버",   RGB_W32(148, 163, 184),   ".sys .inf .dll " },
+    { "동영상",     RGB_W32(244, 114, 182),   ".mp4 .mkv .avi .flv .mov .m4v " },
+    { "이미지",     RGB_W32(74, 222, 128),    ".jpg .jpeg .png .bmp .gif " },
+    { "소리",       RGB_W32(192, 132, 252),   ".wav .mp3 .flac .ogg " },
+    { "웹 문서",    RGB_W32(251, 146, 60),    ".html .htm " },
+    { "텍스트",     RGB_W32(203, 213, 225),   ".txt .log .cfg .ini .md .csv .json " },
+    { "압축 파일",  RGB_W32(234, 179, 8),     ".zip " },
+    { "PDF 문서",   RGB_W32(248, 113, 113),   ".pdf " },
+    { "문서",       RGB_W32(59, 130, 246),    ".docx .doc " },
+    { "시트",       RGB_W32(34, 197, 94),     ".xlsx .xls " },
+    { "소스 코드",  RGB_W32(45, 212, 191),    ".c .h .cpp .py .js .css .asm .s " },
+    { "파일",       RGB_W32(100, 116, 139),   "" }
+};
+
+static int type_of(const JG_DIR_ENTRY* e)
+{
+    char key[12];
+    if (e->isDir) return T_DIR;
+    int n = (int)strlen(extension(e->name));
+    if (n < 2 || n > 9) return T_FILE;
+    s_copy(key, extension(e->name), sizeof(key));
+    key[n] = ' '; key[n + 1] = '\0';
+    for (int t = T_APP; t < T_FILE; t++) if (s_contains(kType[t].ext, key)) return t;
+    return T_FILE;
+}
+
+static int before(const JG_DIR_ENTRY* a, const JG_DIR_ENTRY* b)     /* a가 앞이면 음수 */
+{
+    int c = 0;
+    if (a->isDir != b->isDir) return a->isDir ? -1 : 1;             /* 폴더는 항상 위 */
+    if (g.sortKey == SORT_TYPE) c = type_of(a) - type_of(b);
+    if (g.sortKey == SORT_TYPE && !c) c = s_icmp(extension(a->name), extension(b->name));
+    if (g.sortKey == SORT_SIZE) c = a->size < b->size ? -1 : a->size > b->size;
+    if (!c) c = s_icmp(a->name, b->name);
+    return g.sortDesc ? -c : c;
+}
+
+/* 검색어와 정렬 기준으로 보이는 순서를 다시 만든다. keep은 계속 가리킬 entry 인덱스(-1 = 없음). */
+static void build_view(int keep)
+{
+    g.viewCount = 0;
+    for (int i = 0; i < g.count; i++)
+    {
+        if (!s_contains(g.entry[i].name, g.filter)) { g.sel[i] = 0; continue; }
+        int at = g.viewCount++;
+        while (at > 0 && before(&g.entry[i], &g.entry[g.view[at - 1]]) < 0) { g.view[at] = g.view[at - 1]; at--; }
+        g.view[at] = i;
+    }
+    g.cur = 0;
+    for (int v = 0; v < g.viewCount; v++) if (g.view[v] == keep) g.cur = v;
+    g.anchor = g.cur;
+    show_cur();
+}
+
+static void select_only(int v)
+{
+    memset(g.sel, 0, sizeof(g.sel));
+    if (v >= 0 && v < g.viewCount) { g.sel[g.view[v]] = 1; g.cur = g.anchor = v; show_cur(); }
+}
+
+static int selected_count(QWORD* bytes)
+{
+    int n = 0;
+    *bytes = 0;
+    for (int i = 0; i < g.count; i++) if (g.sel[i]) { n++; *bytes += g.entry[i].isDir ? 0 : g.entry[i].size; }
+    return n;
+}
+
+static int is_expanded(const char* path)
+{
+    for (int i = 0; i < g.expandedCount; i++) if (s_icmp(g.expanded[i], path) == 0) return 1;
+    return 0;
+}
+
+static void set_expanded(const char* path, int on)
+{
+    for (int i = 0; i < g.expandedCount; i++)
+        if (s_icmp(g.expanded[i], path) == 0)
         {
-            if (!tmp[i].isDir) continue;
-            if (strcmp(tmp[i].name, ".") == 0 || strcmp(tmp[i].name, "..") == 0) continue;
-            TREE_NODE* n = &a->tree[a->treeCount++];
-            memset(n, 0, sizeof(*n));
-            n->volIdx = volIdx;
-            n->depth = depth;
-            n->isDrive = 0;
-            snprintf(n->path, sizeof(n->path), "%s%s/", dirPath, tmp[i].name);
-            s_copy(n->label, tmp[i].name, sizeof(n->label));
-            n->expanded = is_expanded(a, n->path);
-            if (n->expanded)
-                build_tree_children(a, volIdx, n->path, depth + 1);
-        }
-    }
-    free(tmp);
-}
-
-static void rebuild_tree(APP_STATE* a)
-{
-    a->treeCount = 0;
-    for (int v = 0; v < a->volCount && a->treeCount < MAX_TREE_NODES; v++)
-    {
-        TREE_NODE* n = &a->tree[a->treeCount++];
-        memset(n, 0, sizeof(*n));
-        n->volIdx = v;
-        n->depth = 0;
-        n->isDrive = 1;
-        snprintf(n->path, sizeof(n->path), "%c:/", a->vols[v].letter);
-        snprintf(n->label, sizeof(n->label), "%c: [%s] %s (%uM)",
-                 a->vols[v].letter, a->vols[v].fsName, a->vols[v].busName,
-                 (unsigned)a->vols[v].sizeMB);
-        n->expanded = is_expanded(a, n->path);
-        if (n->expanded)
-            build_tree_children(a, v, n->path, 1);
-    }
-    clamp_scrolls(a);
-}
-
-static void open_dir(APP_STATE* a, const char* path)
-{
-    char norm[MAX_PATH_LEN];
-    s_copy(norm, path, sizeof(norm));
-    int len = (int)strlen(norm);
-    if (len > 0 && norm[len - 1] != '/' && len < MAX_PATH_LEN - 1) { norm[len] = '/'; norm[len + 1] = '\0'; }
-    s_copy(a->curPath, norm, sizeof(a->curPath));
-
-    /* Sync active volume index */
-    for (int i = 0; i < a->volCount; i++)
-    {
-        if (to_low(a->vols[i].letter) == to_low(a->curPath[0])) { a->curVolIdx = i; break; }
-    }
-
-    int cnt = JG_ListDir(a->curPath, a->entries, MAX_ENTRIES);
-    if (cnt < 0)
-    {
-        a->entryCount = 0;
-        snprintf(a->status, sizeof(a->status), "Failed reading %s", a->curPath);
-    }
-    else
-    {
-        a->entryCount = cnt;
-        sort_entries(a->entries, a->entryCount);
-        snprintf(a->status, sizeof(a->status), "Opened %s (%d items)", a->curPath, a->entryCount);
-    }
-    a->selIdx = (a->entryCount > 0) ? 0 : -1;
-    a->fileScroll = 0;
-    clamp_scrolls(a);
-}
-
-static void refresh_volumes(APP_STATE* a, int doRescan)
-{
-    a->volCount = JG_GetVolumes(a->vols, MAX_VOLS, doRescan);
-    if (a->volCount > 0)
-    {
-        /* On initial launch, prefer USB volume (H:) if present, else volume 0 */
-        if (!a->curPath[0])
-        {
-            int pick = 0;
-            for (int i = 0; i < a->volCount; i++)
-                if (a->vols[i].isUsb) { pick = i; break; }
-            a->curVolIdx = pick;
-            snprintf(a->curPath, sizeof(a->curPath), "%c:/", a->vols[pick].letter);
-            set_expanded(a, a->curPath, 1);
-        }
-        rebuild_tree(a);
-        open_dir(a, a->curPath);
-    }
-    else
-    {
-        a->treeCount = 0; a->entryCount = 0;
-        s_copy(a->status, "No storage volumes detected.", sizeof(a->status));
-    }
-}
-
-static void go_up(APP_STATE* a)
-{
-    int len = (int)strlen(a->curPath);
-    if (len <= 3) return; /* already at "X:/" */
-    char up[MAX_PATH_LEN];
-    s_copy(up, a->curPath, sizeof(up));
-    if (up[len - 1] == '/') up[--len] = '\0';
-    while (len > 3 && up[len - 1] != '/') up[--len] = '\0';
-    open_dir(a, up);
-}
-
-static void open_selected(APP_STATE* a)
-{
-    if (a->selIdx < 0 || a->selIdx >= a->entryCount) return;
-    JG_DIR_ENTRY* e = &a->entries[a->selIdx];
-    char full[MAX_PATH_LEN];
-    snprintf(full, sizeof(full), "%s%s", a->curPath, e->name);
-    if (e->isDir)
-    {
-        set_expanded(a, a->curPath, 1);
-        open_dir(a, full);
-        rebuild_tree(a);
-    }
-    else
-    {
-        DWORD now = GetTickCount();
-        if (s_icmp(a->lastLaunchPath, full) == 0 && (now - a->lastLaunchTick) < 3500U)
-        {
-            snprintf(a->status, sizeof(a->status), "Already launching %s (please wait...)", e->name);
+            if (!on) s_copy(g.expanded[i], g.expanded[--g.expandedCount], MAX_PATH_LEN);
             return;
         }
-        s_copy(a->lastLaunchPath, full, sizeof(a->lastLaunchPath));
-        a->lastLaunchTick = now;
-        char err[128]; err[0] = '\0';
-        if (JG_LaunchFile(full, err, sizeof(err)))
-            snprintf(a->status, sizeof(a->status), "Launching %s...", e->name);
-        else
-            snprintf(a->status, sizeof(a->status), "Failed opening %s %s", e->name, err);
+    if (on && g.expandedCount < MAX_EXPANDED) s_copy(g.expanded[g.expandedCount++], path, MAX_PATH_LEN);
+}
+
+static void add_tree(const char* dir, int depth)
+{
+    int n;
+    if (depth > MAX_TREE_DEPTH) return;
+    JG_DIR_ENTRY* e = list_dir(dir, &n);
+    if (!e) return;
+    for (int i = 1; i < n; i++)                 /* 이름순 삽입 정렬 */
+    {
+        JG_DIR_ENTRY item = e[i];
+        int at = i;
+        while (at > 0 && s_icmp(e[at - 1].name, item.name) > 0) { e[at] = e[at - 1]; at--; }
+        e[at] = item;
+    }
+    for (int i = 0; i < n && g.treeCount < MAX_TREE_NODES; i++)
+    {
+        TREE_NODE* t = &g.tree[g.treeCount];
+        if (!e[i].isDir || !join(t->path, dir, e[i].name)) continue;
+        s_copy(t->path + strlen(t->path), "/", 2);
+        s_copy(t->label, e[i].name, sizeof(t->label));
+        t->depth = depth; t->isDrive = 0;
+        t->expanded = is_expanded(t->path);
+        g.treeCount++;
+        if (t->expanded) add_tree(t->path, depth + 1);
+    }
+    free(e);
+}
+
+static void build_tree(void)
+{
+    g.treeCount = 0;
+    for (int v = 0; v < g.volCount && g.treeCount < MAX_TREE_NODES; v++)
+    {
+        TREE_NODE* t = &g.tree[g.treeCount++];
+        const JG_VOL_INFO* vol = &g.vols[v];
+        char size[24];
+        format_size(size, sizeof(size), vol->sizeMB * 1024 * 1024);
+        snprintf(t->path, sizeof(t->path), "%c:/", vol->letter);
+        snprintf(t->label, sizeof(t->label), "%c: %s  %s", vol->letter, vol->isUsb ? "USB" : vol->fsName, size);
+        t->depth = 0; t->isDrive = 1;
+        t->expanded = is_expanded(t->path);
+        if (t->expanded) add_tree(t->path, 1);
+    }
+    clamp_scroll();
+}
+
+static void show_in_tree(void)
+{
+    for (int i = 0; i < g.treeCount; i++)
+        if (s_icmp(g.tree[i].path, g.path) == 0)
+        {
+            if (i < g.treeScroll) g.treeScroll = i;
+            if (i >= g.treeScroll + rows_visible()) g.treeScroll = i - rows_visible() + 1;
+        }
+    clamp_scroll();
+}
+
+static void end_input(void)
+{
+    g.input = IN_NONE;
+    g.head[0] = g.tail[0] = '\0';
+    g.headLen = 0;
+    jg_ime_commit(&g.ime);
+}
+
+/* 현재 폴더를 다시 읽는다. name이 있으면 그 항목을 고른다. */
+static int reload(const char* name)
+{
+    int n;
+    JG_DIR_ENTRY* e = list_dir(g.path, &n);
+    memset(g.sel, 0, sizeof(g.sel));
+    g.count = 0;
+    if (!e) { build_view(-1); snprintf(g.status, sizeof(g.status), "읽지 못했습니다: %s", g.path); return 0; }
+    memcpy(g.entry, e, sizeof(JG_DIR_ENTRY) * (size_t)n);
+    free(e);
+    g.count = n;
+    int at = name ? find_name(g.entry, n, name) : -1;
+    build_view(at);
+    if (at >= 0 && g.viewCount && g.view[g.cur] == at) g.sel[at] = 1;   /* 검색에 가려진 항목은 고르지 않는다 */
+    return 1;
+}
+
+static int go(const char* path, int remember)
+{
+    char next[MAX_PATH_LEN], old[MAX_PATH_LEN];
+    int n;
+    s_copy(next, path, sizeof(next) - 1);
+    n = (int)strlen(next);
+    for (int i = 0; i < n; i++) if (next[i] == '\\') next[i] = '/';
+    if (n < 2 || next[1] != ':') { say("경로는 C:/폴더 처럼 입력하세요."); return 0; }
+    if (next[n - 1] != '/') { next[n] = '/'; next[n + 1] = '\0'; }
+    if (next[0] >= 'a' && next[0] <= 'z') next[0] = (char)(next[0] - 32);
+
+    JG_DIR_ENTRY* probe = list_dir(next, &n);
+    if (!probe) { snprintf(g.status, sizeof(g.status), "열 수 없는 폴더입니다: %s", next); return 0; }
+    free(probe);
+
+    end_input();
+    g.filter[0] = '\0';
+    s_copy(old, g.path, sizeof(old));
+    s_copy(g.path, next, sizeof(g.path));
+    g.scroll = 0;
+    /* 위로 갔다면 방금 있던 폴더를 가리킨다 */
+    char from[128] = "";
+    if (is_inside(next, old) && strlen(old) > strlen(next))
+    {
+        s_copy(from, old + strlen(next), sizeof(from));
+        for (int i = 0; from[i]; i++) if (from[i] == '/') from[i] = '\0';
+    }
+    reload(from[0] ? from : 0);
+    if (g.count >= MAX_ENTRIES) say("항목이 많아 처음 128개만 보입니다.");
+    else g.status[0] = '\0';
+
+    if (remember && s_icmp(old, next) != 0)
+    {
+        if (g.histCount && g.histPos + 1 < MAX_HISTORY) g.histPos++;
+        else if (g.histCount)
+            for (int i = 1; i < MAX_HISTORY; i++) s_copy(g.history[i - 1], g.history[i], MAX_PATH_LEN);
+        s_copy(g.history[g.histPos], next, MAX_PATH_LEN);
+        g.histCount = g.histPos + 1;
+    }
+
+    /* 트리에서 상위 폴더를 모두 펼친다 */
+    for (int i = 0; next[i + 1]; i++)
+        if (next[i] == '/')
+        {
+            char up[MAX_PATH_LEN];
+            s_copy(up, next, i + 2);
+            set_expanded(up, 1);
+        }
+    build_tree();
+    show_in_tree();
+    return 1;
+}
+
+static void go_history(int step)
+{
+    int to = g.histPos + step;
+    if (to < 0 || to >= g.histCount) return;
+    if (go(g.history[to], 0)) g.histPos = to;
+}
+
+static void go_up(void)
+{
+    char up[MAX_PATH_LEN];
+    int n = (int)strlen(g.path) - 1;
+    if (n <= 2) return;
+    s_copy(up, g.path, sizeof(up));
+    while (n > 0 && up[n - 1] != '/') n--;
+    up[n] = '\0';
+    go(up, 1);
+}
+
+static void refresh_volumes(int rescan)
+{
+    g.volCount = JG_GetVolumes(g.vols, MAX_VOLS, rescan);
+    if (g.volCount <= 0) { g.volCount = g.treeCount = g.count = g.viewCount = 0; say("저장 장치를 찾지 못했습니다."); return; }
+    int pick = -1;
+    for (int i = 0; i < g.volCount; i++) if (low(g.vols[i].letter) == low(g.path[0])) pick = i;
+    if (pick >= 0 && reload(0)) { build_tree(); g.status[0] = '\0'; return; }
+    char root[4] = "C:/";
+    pick = 0;
+    for (int i = g.volCount - 1; i >= 0; i--) if (g.vols[i].isUsb) pick = i;   /* USB가 있으면 먼저 연다 */
+    root[0] = g.vols[pick].letter;
+    set_expanded(root, 1);
+    go(root, 1);
+}
+
+/* ============================================================================
+ * 명령
+ * ============================================================================ */
+static void compose(void);
+
+static void redraw(void)
+{
+    compose();
+    InvalidateRect(g.hwnd, 0, 0);
+    UpdateWindow(g.hwnd);
+}
+
+static int button_on(int id)
+{
+    QWORD bytes;
+    int n = selected_count(&bytes);
+    switch (id)
+    {
+        case B_BACK:  return g.histPos > 0;
+        case B_FWD:   return g.histPos + 1 < g.histCount;
+        case B_UP:    return strlen(g.path) > 3;
+        case B_NEWDIR: case B_NEWFILE: return g.path[0] && g.count < MAX_ENTRIES - 1;
+        case B_PASTE: return g.clipCount > 0 && g.count < MAX_ENTRIES - 1;
+        case B_RENAME: return n == 1 && g.count < MAX_ENTRIES;
+        case B_CUT: case B_COPY: case B_DELETE: case B_PROPS: return n > 0;
+        default: return 1;
     }
 }
 
-static void do_copy_cut(APP_STATE* a, int isMove)
+static void begin_input(int kind, const char* head, const char* tail)
 {
-    if (a->selIdx < 0 || a->selIdx >= a->entryCount) return;
-    JG_DIR_ENTRY* e = &a->entries[a->selIdx];
-    snprintf(a->clipPath, sizeof(a->clipPath), "%s%s", a->curPath, e->name);
-    s_copy(a->clipName, e->name, sizeof(a->clipName));
-    a->clipIsMove = isMove;
-    a->hasClip = 1;
-    snprintf(a->status, sizeof(a->status), "%s: %s", isMove ? "Cut" : "Copied", a->clipPath);
+    end_input();
+    g.input = kind;
+    utf8_to_input(head, g.head, INPUT_CAP);
+    utf8_to_input(tail, g.tail, INPUT_CAP);
+    g.headLen = (int)strlen(g.head);
 }
 
-static void do_paste(APP_STATE* a)
+static void begin_rename(void)
 {
-    if (!a->hasClip || !a->clipPath[0]) { s_copy(a->status, "Clipboard is empty.", sizeof(a->status)); return; }
-    char dst[MAX_PATH_LEN];
-    snprintf(dst, sizeof(dst), "%s%s", a->curPath, a->clipName);
-    int ok = JG_FileOp(a->clipIsMove ? 1 : 0, a->clipPath, dst);
-    if (ok)
+    char stem[128];
+    if (!button_on(B_RENAME)) return;
+    for (int v = 0; v < g.viewCount; v++) if (g.sel[g.view[v]]) g.cur = g.anchor = v;
+    show_cur();
+    const JG_DIR_ENTRY* e = &g.entry[g.view[g.cur]];
+    if (!exact_name(e->name)) { say("읽을 수 없는 글자가 든 이름은 바꿀 수 없습니다."); return; }
+    const char* ext = e->isDir ? "" : extension(e->name);
+    s_copy(stem, e->name, (int)(strlen(e->name) - strlen(ext)) + 1);
+    begin_input(IN_RENAME, stem, ext);          /* 커서는 확장자 앞에 둔다 */
+    say("새 이름을 입력하고 Enter. 취소는 Esc.");
+}
+
+static void finish_rename(void)
+{
+    char name[INPUT_CAP * 2], src[MAX_PATH_LEN], old[128];
+    JG_DIR_ENTRY e = g.entry[g.view[g.cur]];
+    input_to_utf8(name, sizeof(name));
+    s_copy(old, e.name, sizeof(old));
+    if (strcmp(name, old) == 0) { end_input(); g.status[0] = '\0'; return; }
+    const char* why = check_name(g.path, name);
+    if (!why && s_icmp(name, old) == 0) why = "대소문자만 바꾸는 것은 지원하지 않습니다.";
+    if (!why && find_name(g.entry, g.count, name) >= 0) why = "같은 이름이 이미 있습니다.";
+    if (why) { say(why); return; }              /* 입력을 그대로 두고 고치게 한다 */
+    if (!join(src, g.path, old)) { say("경로가 너무 깁니다."); return; }
+    end_input();
+    say("이름을 바꾸는 중...");
+    redraw();
+    why = transfer(src, &e, g.path, name, 1);
+    reload(why ? old : name);
+    build_tree();
+    if (why) snprintf(g.status, sizeof(g.status), "이름 변경 실패: %s", why);
+    else snprintf(g.status, sizeof(g.status), "이름을 바꿨습니다: %s", name);
+}
+
+static void make_new(int isDir)
+{
+    char name[128], path[MAX_PATH_LEN];
+    if (!button_on(B_NEWDIR)) return;
+    const char* base = is_exfat(g.path) ? (isDir ? "New Folder" : "New File.txt") : (isDir ? "새 폴더" : "새 파일.txt");
+    if (!free_name(g.entry, g.count, base, isDir, name) || !join(path, g.path, name)) { say("만들 수 있는 이름이 없습니다."); return; }
+    if (!(isDir ? JG_CreateNewDirectory(path) : JG_WriteNewFile(path, "\r\n", 2)))
     {
-        snprintf(a->status, sizeof(a->status), "%s -> %s", a->clipIsMove ? "Moved" : "Copied", dst);
-        if (a->clipIsMove) a->hasClip = 0;
-        open_dir(a, a->curPath);
-        rebuild_tree(a);
+        say("만들지 못했습니다. 쓰기가 막힌 드라이브인지 확인하세요.");
+        return;
+    }
+    end_input();
+    g.filter[0] = '\0';
+    reload(name);
+    if (isDir) build_tree();
+    begin_rename();
+}
+
+static void open_cur(void)
+{
+    char full[MAX_PATH_LEN], err[128] = "";
+    if (g.cur >= g.viewCount) return;
+    const JG_DIR_ENTRY* e = &g.entry[g.view[g.cur]];
+    if (!join(full, g.path, e->name)) { say("경로가 너무 깁니다."); return; }
+    if (e->isDir) { go(full, 1); return; }
+    DWORD now = GetTickCount();
+    if (s_icmp(g.launchPath, full) == 0 && now - g.launchTick < 3500U) { say("이미 실행하고 있습니다. 잠시만 기다리세요."); return; }
+    s_copy(g.launchPath, full, sizeof(g.launchPath));
+    g.launchTick = now;
+    if (JG_LaunchFile(full, err, sizeof(err))) snprintf(g.status, sizeof(g.status), "실행: %s", e->name);
+    else snprintf(g.status, sizeof(g.status), "열지 못했습니다: %s %s", e->name, err);
+}
+
+static void put_clip(int move)
+{
+    QWORD bytes;
+    if (!selected_count(&bytes)) return;
+    g.clipCount = 0;
+    g.clipMove = move;
+    s_copy(g.clipDir, g.path, sizeof(g.clipDir));
+    for (int v = 0; v < g.viewCount; v++)
+        if (g.sel[g.view[v]]) s_copy(g.clipName[g.clipCount++], g.entry[g.view[v]].name, 128);
+    snprintf(g.status, sizeof(g.status), "%d개 항목을 %s. 옮길 폴더에서 Ctrl+V를 누르세요.", g.clipCount, move ? "잘라냈습니다" : "복사했습니다");
+}
+
+static void paste(void)
+{
+    const char* why = 0;
+    int done = 0, total = g.clipCount, srcCount;
+    char last[128] = "";
+    if (!button_on(B_PASTE)) return;
+    if (g.clipMove && s_icmp(g.clipDir, g.path) == 0) { say("이미 이 폴더에 있습니다."); return; }
+    JG_DIR_ENTRY* src = list_dir(g.clipDir, &srcCount);
+    if (!src) { say("원본 폴더를 읽지 못했습니다."); return; }
+    for (int i = 0; i < total && !why; i++)
+    {
+        char from[MAX_PATH_LEN], name[128];
+        int at = find_name(src, srcCount, g.clipName[i]);
+        snprintf(g.status, sizeof(g.status), "%s 중 (%d/%d): %s", g.clipMove ? "이동" : "복사", i + 1, total, g.clipName[i]);
+        redraw();
+        if (at < 0) why = "원본이 없어졌습니다.";
+        else if (!join(from, g.clipDir, src[at].name)) why = "경로가 너무 깁니다.";
+        else if (!free_name(g.entry, g.count, src[at].name, (int)src[at].isDir, name)) why = "비어 있는 이름이 없습니다.";
+        else if (g.count >= MAX_ENTRIES - 1) why = "이 폴더에는 더 넣을 수 없습니다 (128개 제한).";
+        else if (is_exfat(g.path) && check_name(g.path, name)) why = check_name(g.path, name);
+        else why = transfer(from, &src[at], g.path, name, g.clipMove);
+        if (!why) { done++; s_copy(last, name, sizeof(last)); }
+        reload(last[0] ? last : 0);
+    }
+    free(src);
+    if (g.clipMove) g.clipCount = 0;            /* 일부만 옮겼어도 남은 것은 다시 고르게 한다 */
+    build_tree();
+    if (why) snprintf(g.status, sizeof(g.status), "%d/%d개 완료 후 멈춤: %s", done, total, why);
+    else snprintf(g.status, sizeof(g.status), "%d개 항목을 붙여넣었습니다.", done);
+}
+
+static void open_dialog(int kind)
+{
+    QWORD bytes;
+    int n = selected_count(&bytes);
+    if (!n) return;
+    end_input();
+    memset(&g.dlgStat, 0, sizeof(g.dlgStat));
+    say("항목을 확인하는 중...");
+    redraw();
+    for (int i = 0; i < g.count; i++)
+    {
+        char full[MAX_PATH_LEN];
+        if (!g.sel[i]) continue;
+        s_copy(g.dlgName, g.entry[i].name, sizeof(g.dlgName));
+        if (join(full, g.path, g.entry[i].name)) stat_item(full, &g.entry[i], &g.dlgStat); else g.dlgStat.cut = 1;
+    }
+    g.status[0] = '\0';
+    g.dlgCount = n;
+    g.dialog = kind;
+}
+
+static void delete_selected(void)
+{
+    int done = 0, total = g.dlgCount, fail = 0;
+    g.dialog = DLG_NONE;
+    for (int i = 0; i < g.count && !fail; i++)
+    {
+        char full[MAX_PATH_LEN];
+        if (!g.sel[i]) continue;
+        snprintf(g.status, sizeof(g.status), "삭제 중 (%d/%d): %s", done + 1, total, g.entry[i].name);
+        redraw();
+        if (exact_name(g.entry[i].name) && join(full, g.path, g.entry[i].name) &&
+            delete_item(full, (int)g.entry[i].isDir, 1)) done++;
+        else fail = 1;
+    }
+    reload(0);
+    build_tree();
+    if (fail) snprintf(g.status, sizeof(g.status), "%d/%d개를 지우고 멈췄습니다. 쓰기 가능 여부와 이름을 확인하세요.", done, total);
+    else snprintf(g.status, sizeof(g.status), "%d개 항목을 삭제했습니다.", done);
+}
+
+static void sort_by(int key)
+{
+    if (g.sortKey == key) g.sortDesc = !g.sortDesc; else { g.sortKey = key; g.sortDesc = 0; }
+    build_view(g.viewCount ? g.view[g.cur] : -1);
+}
+
+static void select_all(void)
+{
+    for (int v = 0; v < g.viewCount; v++) g.sel[g.view[v]] = 1;
+}
+
+static void press(int id)
+{
+    if (!button_on(id)) return;
+    if (id != B_PROPS && id != B_DELETE && g.input == IN_RENAME) end_input();
+    switch (id)
+    {
+        case B_BACK:    go_history(-1); break;
+        case B_FWD:     go_history(1); break;
+        case B_UP:      go_up(); break;
+        case B_RELOAD:  refresh_volumes(1); break;
+        case B_NEWDIR:  make_new(1); break;
+        case B_NEWFILE: make_new(0); break;
+        case B_CUT:     put_clip(1); break;
+        case B_COPY:    put_clip(0); break;
+        case B_PASTE:   paste(); break;
+        case B_RENAME:  begin_rename(); break;
+        case B_DELETE:  open_dialog(DLG_DELETE); break;
+        case B_PROPS:   open_dialog(DLG_PROPS); break;
+    }
+}
+
+/* ============================================================================
+ * 그리기
+ * ============================================================================ */
+static int pt_in(const RECT* r, int x, int y) { return x >= r->left && x < r->right && y >= r->top && y < r->bottom; }
+static void set_rc(RECT* r, int l, int t, int ri, int b) { r->left = l; r->top = t; r->right = ri; r->bottom = b; }
+
+static void box(int l, int t, int r, int b, DWORD color)
+{
+    if (r <= l || b <= t) return;
+    RECT rc = { l, t, r, b };
+    HBRUSH br = CreateSolidBrush(color);
+    FillRect(g.dc, &rc, br);
+    DeleteObject(br);
+}
+
+static void frame(int l, int t, int r, int b, DWORD color)
+{
+    box(l, t, r, t + 1, color); box(l, b - 1, r, b, color);
+    box(l, t, l + 1, b, color); box(r - 1, t, r, b, color);
+}
+
+/* max 픽셀을 넘으면 글자를 쪼개지 않고 ".."로 줄인다. 그린 폭을 돌려준다. */
+static int text(int x, int y, const char* s, int max, DWORD color)
+{
+    int n = 0, w = 0, cw, full = text_width(s), room = full <= max ? max : max - 16;
+    if (room <= 0) return 0;
+    while (s[n])
+    {
+        int step = char_step(s + n, &cw);
+        if (w + cw > room) break;
+        n += step; w += cw;
+    }
+    SetBkMode(g.dc, TRANSPARENT);
+    SetTextColor(g.dc, color);
+    if (n) TextOutA(g.dc, x, y, s, n);
+    if (full > max) { TextOutA(g.dc, x + w, y, "..", 2); w += 16; }
+    return w;
+}
+
+static void text_mid(const RECT* r, const char* s, DWORD color)
+{
+    int w = text_width(s), room = r->right - r->left - 4;
+    if (w > room) w = room;
+    text((r->left + r->right - w) / 2, (r->top + r->bottom - 16) / 2, s, room, color);
+}
+
+/* dir: 0 왼쪽, 1 오른쪽, 2 위, 3 아래 */
+static void arrow(int cx, int cy, int dir, int size, DWORD color)
+{
+    for (int i = 0; i < size; i++)
+    {
+        int d = dir == 0 || dir == 2 ? i - size / 2 : size / 2 - i;
+        if (dir < 2) box(cx + d, cy - i, cx + d + 1, cy + i + 1, color);
+        else box(cx - i, cy + d, cx + i + 1, cy + d + 1, color);
+    }
+}
+
+static void draw_icon(int x, int y, int type)       /* 16 x 16 */
+{
+    DWORD c = kType[type].color;
+    if (type == T_DIR)
+    {
+        box(x, y + 2, x + 7, y + 5, RGB_W32(217, 160, 10));
+        box(x, y + 4, x + 16, y + 14, RGB_W32(217, 160, 10));
+        box(x, y + 6, x + 16, y + 14, c);
+        return;
+    }
+    if (type == T_APP)
+    {
+        box(x, y + 1, x + 16, y + 15, RGB_W32(226, 232, 240));
+        box(x, y + 1, x + 16, y + 5, c);
+        box(x + 3, y + 8, x + 8, y + 12, c);
+        return;
+    }
+    box(x + 2, y, x + 14, y + 16, RGB_W32(226, 232, 240));
+    box(x + 10, y, x + 14, y + 4, RGB_W32(148, 163, 184));
+    box(x + 2, y + 9, x + 14, y + 14, c);
+    box(x + 4, y + 4, x + 9, y + 5, RGB_W32(148, 163, 184));
+    box(x + 4, y + 6, x + 12, y + 7, RGB_W32(148, 163, 184));
+}
+
+static void draw_button(int id, const char* label)
+{
+    const RECT* r = &g.btn[id];
+    int on = button_on(id), hot = on && g.hotKind == HOT_BTN && g.hotIndex == id;
+    DWORD ink = on ? COL_TEXT : COL_OFF;
+    box(r->left, r->top, r->right, r->bottom, hot ? COL_BTN_HOT : COL_BTN);
+    if (id == B_DELETE && on) ink = RGB_W32(252, 165, 165);
+    if (id <= B_UP) arrow((r->left + r->right) / 2, (r->top + r->bottom) / 2, id, 6, ink);
+    else if (label) text_mid(r, label, ink);
+}
+
+static void draw_scrollbar(SCROLLBAR* s, int x, int total, int pos, int active)
+{
+    int top = LIST_TOP, bottom = pane_bottom() - 1, vis = rows_visible(), span = bottom - top;
+    set_rc(&s->track, x, top, x + SCROLL_W, bottom);
+    set_rc(&s->thumb, 0, 0, 0, 0);
+    box(x, top, x + SCROLL_W, bottom, COL_BG);
+    if (total <= vis) return;
+    int h = span * vis / total;
+    if (h < 28) h = 28;
+    int y = top + (span - h) * pos / (total - vis);
+    set_rc(&s->thumb, x + 2, y, x + SCROLL_W - 2, y + h);
+    box(x + 2, y, x + SCROLL_W - 2, y + h, active ? COL_ACCENT : RGB_W32(74, 100, 146));
+}
+
+static void draw_input(int l, int t, int r, int b)
+{
+    char head[INPUT_CAP];
+    int skip = 0, w, max = r - l - 12;
+    box(l, t, r, b, COL_INPUT);
+    frame(l, t, r, b, COL_SEL);
+    s_copy(head, g.head, sizeof(head));
+    while (text_width(head + skip) > max) skip += char_step(head + skip, &w);   /* 커서가 항상 보이게 */
+    int x = l + 5 + text(l + 5, (t + b - 16) / 2, head + skip, max + 16, COL_INK);
+    if (r - x - 10 > 16) text(x + 2, (t + b - 16) / 2, g.tail, r - x - 8, COL_INK);
+    box(x, t + 3, x + 2, b - 3, COL_SEL);
+}
+
+static void draw_nav(void)
+{
+    static const struct { int id, w; const char* label; } tool[] = {
+        { B_NEWDIR, 64, "새 폴더" }, { B_NEWFILE, 64, "새 파일" }, { B_CUT, 72, "잘라내기" }, { B_COPY, 44, "복사" },
+        { B_PASTE, 72, "붙여넣기" }, { B_RENAME, 80, "이름 변경" }, { B_DELETE, 44, "삭제" }, { B_PROPS, 44, "속성" }
+    };
+    int x = 6;
+    for (int i = B_BACK; i <= B_UP; i++, x += 32) { set_rc(&g.btn[i], x, NAV_Y, x + 28, NAV_Y + BTN_H); draw_button(i, 0); }
+    set_rc(&g.btn[B_RELOAD], x, NAV_Y, x + 68, NAV_Y + BTN_H);
+    draw_button(B_RELOAD, "새로고침");
+    x += 74;
+
+    /* 경로: 조각을 누르면 그 폴더로 가고, 빈 곳을 누르면 직접 입력한다 */
+    set_rc(&g.rcSearch, g.w - 6 - SEARCH_W, NAV_Y, g.w - 6, NAV_Y + BTN_H);
+    set_rc(&g.rcPath, x, NAV_Y, g.rcSearch.left - 6, NAV_Y + BTN_H);
+    g.crumbCount = 0;
+    if (g.input == IN_PATH) draw_input(g.rcPath.left, g.rcPath.top, g.rcPath.right, g.rcPath.bottom);
+    else
+    {
+        char part[MAX_CRUMBS][128];
+        int n = 0, start = 0, first = 0, room = g.rcPath.right - g.rcPath.left - 40, used = 0;
+        box(g.rcPath.left, g.rcPath.top, g.rcPath.right, g.rcPath.bottom, COL_PANE);
+        frame(g.rcPath.left, g.rcPath.top, g.rcPath.right, g.rcPath.bottom, COL_LINE);
+        for (int i = 0; g.path[i]; i++)
+        {
+            if (g.path[i] != '/') continue;
+            if (n == MAX_CRUMBS)                    /* 너무 깊으면 앞쪽 조각을 버린다 */
+            {
+                for (int k = 1; k < n; k++) { s_copy(part[k - 1], part[k], 128); g.crumb[k - 1] = g.crumb[k]; }
+                n--;
+            }
+            s_copy(part[n], g.path + start, i - start + 1 < 128 ? i - start + 1 : 128);
+            s_copy(g.crumb[n].path, g.path, i + 2);
+            set_rc(&g.crumb[n].rc, 0, 0, 0, 0);
+            n++;
+            start = i + 1;
+        }
+        g.crumbCount = n;
+        for (int i = n - 1; i >= 0; i--)
+        {
+            int w = text_width(part[i]);
+            used += (w > 200 ? 200 : w) + 24;
+            if (used > room && i < n - 1) { first = i + 1; break; }
+        }
+        int cx = g.rcPath.left + 6;
+        if (first) cx += text(cx, NAV_Y + 5, "..", 16, COL_DIM) + 4;
+        for (int i = first; i < n; i++)
+        {
+            int w = text_width(part[i]), hot = g.hotKind == HOT_CRUMB && g.hotIndex == i;
+            if (w > 200) w = 200;
+            set_rc(&g.crumb[i].rc, cx, NAV_Y + 2, cx + w + 8, NAV_Y + BTN_H - 2);
+            if (hot) box(cx, NAV_Y + 2, cx + w + 8, NAV_Y + BTN_H - 2, COL_BTN_HOT);
+            text(cx + 4, NAV_Y + 5, part[i], w, i == n - 1 ? COL_TEXT : COL_ACCENT);
+            cx += w + 8;
+            if (i < n - 1) { arrow(cx + 7, NAV_Y + BTN_H / 2, 1, 4, COL_DIM); cx += 14; }
+        }
+    }
+
+    if (g.input == IN_SEARCH) draw_input(g.rcSearch.left, g.rcSearch.top, g.rcSearch.right, g.rcSearch.bottom);
+    else
+    {
+        box(g.rcSearch.left, g.rcSearch.top, g.rcSearch.right, g.rcSearch.bottom, COL_PANE);
+        frame(g.rcSearch.left, g.rcSearch.top, g.rcSearch.right, g.rcSearch.bottom, g.filter[0] ? COL_ACCENT : COL_LINE);
+        text(g.rcSearch.left + 8, NAV_Y + 5, g.filter[0] ? g.filter : "이 폴더에서 검색", SEARCH_W - 34, g.filter[0] ? COL_TEXT : COL_OFF);
+    }
+    if (g.filter[0]) text(g.rcSearch.right - 16, NAV_Y + 5, "x", 8, g.input == IN_SEARCH ? COL_INK : COL_DIM);
+
+    x = 6;
+    for (int i = 0; i < 8; i++)
+    {
+        set_rc(&g.btn[tool[i].id], x, TOOL_Y, x + tool[i].w, TOOL_Y + BTN_H);
+        draw_button(tool[i].id, tool[i].label);
+        x += tool[i].w + 4;
+        if (i == 1 || i == 4) x += 8;
+    }
+    set_rc(&g.btn[B_MAX],   g.w - 50,  TOOL_Y, g.w - 6,  TOOL_Y + BTN_H); draw_button(B_MAX, g.isMax ? "복원" : "최대");
+    set_rc(&g.btn[B_BIG],   g.w - 78,  TOOL_Y, g.w - 54, TOOL_Y + BTN_H); draw_button(B_BIG, "+");
+    set_rc(&g.btn[B_SMALL], g.w - 106, TOOL_Y, g.w - 82, TOOL_Y + BTN_H); draw_button(B_SMALL, "-");
+}
+
+static void draw_tree(void)
+{
+    int right = LEFT_W - SCROLL_W - 1, bottom = pane_bottom();
+    box(TREE_X, PANE_TOP, LEFT_W, bottom, COL_PANE);
+    box(TREE_X, PANE_TOP, LEFT_W, LIST_TOP, COL_HEAD);
+    text(TREE_X + 8, PANE_TOP + 4, "드라이브와 폴더", 200, COL_DIM);
+    for (int r = 0; r < rows_visible() && g.treeScroll + r < g.treeCount; r++)
+    {
+        int i = g.treeScroll + r, y = LIST_TOP + r * ROW_H;
+        const TREE_NODE* t = &g.tree[i];
+        int cur = s_icmp(t->path, g.path) == 0, x = TREE_X + 6 + (t->depth > 8 ? 8 : t->depth) * 14;
+        if (cur) box(TREE_X, y, right, y + ROW_H, COL_CUR);
+        else if (g.hotKind == HOT_TREE && g.hotIndex == i) box(TREE_X, y, right, y + ROW_H, COL_HOVER);
+        arrow(x + 4, y + ROW_H / 2, t->expanded ? 3 : 1, 4, COL_DIM);
+        if (t->isDrive)
+        {
+            box(x + 13, y + 7, x + 28, y + 16, RGB_W32(148, 163, 184));
+            box(x + 24, y + 12, x + 27, y + 14, RGB_W32(74, 222, 128));
+        }
+        else draw_icon(x + 12, y + 3, T_DIR);
+        text(x + 33, y + 3, t->label, right - x - 36, cur ? COL_TEXT : t->isDrive ? COL_ACCENT : COL_TEXT);
+    }
+    draw_scrollbar(&g.treeBar, right, g.treeCount, g.treeScroll, g.drag == 1);
+    frame(TREE_X, PANE_TOP, LEFT_W, bottom, COL_LINE);
+}
+
+static void draw_list(void)
+{
+    static const char* head[3] = { "이름", "종류", "크기" };
+    int left = LEFT_W + 6, end = g.w - 6, right = end - SCROLL_W - 1, bottom = pane_bottom();
+    int typeX = right - 190, sizeX = right - 90;
+    int col[4] = { left, typeX, sizeX, right };
+    box(left, PANE_TOP, end, bottom, COL_PANE);
+    box(left, PANE_TOP, end, LIST_TOP, COL_HEAD);
+    for (int i = 0; i < 3; i++)
+    {
+        set_rc(&g.rcHead[i], col[i], PANE_TOP, col[i + 1], LIST_TOP);
+        if (g.hotKind == HOT_HEAD && g.hotIndex == i) box(col[i], PANE_TOP, col[i + 1], LIST_TOP, COL_BTN_HOT);
+        text(col[i] + 8, PANE_TOP + 4, head[i], 60, g.sortKey == i ? COL_TEXT : COL_DIM);
+        if (g.sortKey == i) arrow(col[i] + 50, PANE_TOP + HDR_H / 2, g.sortDesc ? 3 : 2, 4, COL_ACCENT);
+        if (i) box(col[i], PANE_TOP + 4, col[i] + 1, LIST_TOP - 4, COL_LINE);
+    }
+    if (!g.viewCount)
+    {
+        RECT r = { left, LIST_TOP + 30, right, LIST_TOP + 60 };
+        text_mid(&r, !g.volCount ? "저장 장치가 없습니다" : g.filter[0] ? "검색 결과가 없습니다" : "빈 폴더입니다", COL_DIM);
+    }
+    for (int r = 0; r < rows_visible() && g.scroll + r < g.viewCount; r++)
+    {
+        int v = g.scroll + r, i = g.view[v], y = LIST_TOP + r * ROW_H, sel = g.sel[i];
+        const JG_DIR_ENTRY* e = &g.entry[i];
+        int type = type_of(e);
+        int cut = g.clipMove && g.clipCount && s_icmp(g.clipDir, g.path) == 0;
+        for (int k = 0; cut && k <= g.clipCount; k++)
+        {
+            if (k == g.clipCount) cut = 0;
+            else if (strcmp(g.clipName[k], e->name) == 0) break;
+        }
+        box(left, y, right, y + ROW_H, sel ? COL_SEL : g.hotKind == HOT_ROW && g.hotIndex == v ? COL_HOVER : r & 1 ? COL_ALT : COL_PANE);
+        if (v == g.cur && !sel) frame(left, y, right, y + ROW_H, COL_LINE);
+        draw_icon(left + 8, y + 3, type);
+        if (g.input == IN_RENAME && v == g.cur) draw_input(left + 28, y, typeX - 4, y + ROW_H);
+        else text(left + 31, y + 3, e->name, typeX - left - 40, cut ? COL_OFF : sel ? COL_TEXT : e->isDir ? COL_ACCENT : COL_TEXT);
+        text(typeX + 8, y + 3, kType[type].label, 80, sel ? COL_TEXT : COL_DIM);
+        if (!e->isDir)
+        {
+            char size[24];
+            format_size(size, sizeof(size), e->size);
+            text(right - 10 - text_width(size), y + 3, size, 80, sel ? COL_TEXT : COL_DIM);
+        }
+    }
+    draw_scrollbar(&g.listBar, right, g.viewCount, g.scroll, g.drag == 2);
+    frame(left, PANE_TOP, end, bottom, COL_LINE);
+}
+
+static void draw_status(void)
+{
+    char info[96], size[24];
+    QWORD bytes;
+    int n = selected_count(&bytes), top = g.h - STATUS_H;
+    box(0, top, g.w, g.h, COL_HEAD);
+    format_size(size, sizeof(size), bytes);
+    if (n) snprintf(info, sizeof(info), "%d개 중 %d개 선택  %s", g.viewCount, n, size);
+    else snprintf(info, sizeof(info), "%d개 항목%s", g.viewCount, g.count >= MAX_ENTRIES ? " (128개까지 표시)" : "");
+    int w = text_width(info);
+    text(g.w - 10 - w, top + 4, info, w, COL_DIM);
+    if (g.input) { text(g.w - 56 - w, top + 4, JG_ImeIsKorean() ? "한글" : "영문", 32, COL_ACCENT); w += 46; }
+    text(10, top + 4, g.status, g.w - w - 36, COL_TEXT);
+}
+
+static const struct { int id; const char* label; const char* key; } kMenu[] = {
+    { -1, "열기", "Enter" }, { B_CUT, "잘라내기", "Ctrl+X" }, { B_COPY, "복사", "Ctrl+C" }, { B_PASTE, "붙여넣기", "Ctrl+V" },
+    { B_RENAME, "이름 변경", "F2" }, { B_DELETE, "삭제", "Del" }, { B_NEWDIR, "새 폴더", "" }, { B_NEWFILE, "새 파일", "" },
+    { B_PROPS, "속성", "" }
+};
+#define MENU_COUNT 9
+
+static int menu_on(int i)
+{
+    QWORD bytes;
+    return kMenu[i].id < 0 ? selected_count(&bytes) == 1 : button_on(kMenu[i].id);
+}
+
+static void draw_menu(void)
+{
+    int h = MENU_COUNT * MENU_ROW + 8;
+    g.menuX = clamp(g.menuX, g.w - MENU_W - 4);
+    g.menuY = clamp(g.menuY, g.h - h - 4);
+    box(g.menuX + 4, g.menuY + 4, g.menuX + MENU_W + 4, g.menuY + h + 4, RGB_W32(6, 10, 20));
+    box(g.menuX, g.menuY, g.menuX + MENU_W, g.menuY + h, COL_HEAD);
+    frame(g.menuX, g.menuY, g.menuX + MENU_W, g.menuY + h, COL_LINE);
+    for (int i = 0; i < MENU_COUNT; i++)
+    {
+        int y = g.menuY + 4 + i * MENU_ROW, on = menu_on(i);
+        if (on && g.hotKind == HOT_MENU && g.hotIndex == i) box(g.menuX + 2, y, g.menuX + MENU_W - 2, y + MENU_ROW, COL_SEL);
+        text(g.menuX + 14, y + 4, kMenu[i].label, 90, on ? COL_TEXT : COL_OFF);
+        text(g.menuX + MENU_W - 12 - text_width(kMenu[i].key), y + 4, kMenu[i].key, 60, on ? COL_DIM : COL_OFF);
+    }
+}
+
+static void draw_dialog(void)
+{
+    char line[200], size[24];
+    int w = 460, h = 190, x = (g.w - w) / 2, y = (g.h - h) / 2, del = g.dialog == DLG_DELETE;
+    const TREE_STAT* st = &g.dlgStat;
+    box(x + 5, y + 5, x + w + 5, y + h + 5, RGB_W32(6, 10, 20));
+    box(x, y, x + w, y + h, COL_HEAD);
+    box(x, y, x + w, y + 30, del ? COL_DANGER : COL_CUR);
+    frame(x, y, x + w, y + h, COL_LINE);
+    text(x + 14, y + 7, del ? "삭제 확인" : "속성", 200, COL_TEXT);
+
+    if (g.dlgCount == 1) text(x + 18, y + 44, g.dlgName, w - 36, COL_ACCENT);
+    else { snprintf(line, sizeof(line), "%d개 항목", g.dlgCount); text(x + 18, y + 44, line, w - 36, COL_ACCENT); }
+    snprintf(line, sizeof(line), "파일 %d개, 폴더 %d개%s", st->files, st->dirs, st->cut ? " 이상" : "");
+    text(x + 18, y + 68, line, w - 36, COL_TEXT);
+    format_size(size, sizeof(size), st->bytes);
+    snprintf(line, sizeof(line), "전체 크기 %s%s", size, st->cut ? " 이상" : "");
+    text(x + 18, y + 88, line, w - 36, COL_TEXT);
+    if (del) text(x + 18, y + 114, "휴지통 없이 바로 지워지며 되돌릴 수 없습니다.", w - 36, RGB_W32(252, 165, 165));
+    else text(x + 18, y + 114, g.path, w - 36, COL_DIM);
+
+    set_rc(&g.rcOk, x + w - (del ? 184 : 96), y + h - 40, x + w - (del ? 104 : 16), y + h - 12);
+    set_rc(&g.rcCancel, x + w - 96, y + h - 40, x + w - 16, y + h - 12);
+    box(g.rcOk.left, g.rcOk.top, g.rcOk.right, g.rcOk.bottom, del ? COL_DANGER : COL_SEL);
+    if (g.hotKind == HOT_OK) frame(g.rcOk.left, g.rcOk.top, g.rcOk.right, g.rcOk.bottom, COL_TEXT);
+    text_mid(&g.rcOk, del ? "삭제" : "닫기", COL_TEXT);
+    if (!del) { set_rc(&g.rcCancel, 0, 0, 0, 0); return; }
+    box(g.rcCancel.left, g.rcCancel.top, g.rcCancel.right, g.rcCancel.bottom, COL_BTN);
+    if (g.hotKind == HOT_CANCEL) frame(g.rcCancel.left, g.rcCancel.top, g.rcCancel.right, g.rcCancel.bottom, COL_TEXT);
+    text_mid(&g.rcCancel, "취소", COL_TEXT);
+}
+
+static void compose(void)
+{
+    if (!g.bmp) return;
+    clamp_scroll();
+    box(0, 0, g.w, g.h, COL_BG);
+    draw_nav();
+    draw_tree();
+    draw_list();
+    draw_status();
+    if (g.menu) draw_menu();
+    if (g.dialog) draw_dialog();
+}
+
+/* ============================================================================
+ * 입력
+ * ============================================================================ */
+static void fit_buffer(void)
+{
+    RECT rc;
+    GetClientRect(g.hwnd, &rc);
+    int w = rc.right < 320 ? INIT_WIN_W - 4 : rc.right, h = rc.bottom < 240 ? INIT_WIN_H - 30 : rc.bottom;
+    if (g.bmp && w == g.w && h == g.h) return;
+    HBITMAP next = CreateCompatibleBitmap(g.dc, w, h);
+    if (!next) return;
+    SelectObject(g.dc, next);
+    if (g.bmp) DeleteObject(g.bmp);
+    g.bmp = next; g.w = w; g.h = h;
+    compose();
+}
+
+static void resize(int id)
+{
+    int sw = GetSystemMetrics(0), sh = GetSystemMetrics(1), w = g.w + 4, h = g.h + 30;
+    if (id == B_MAX) { g.isMax = !g.isMax; w = g.isMax ? sw : INIT_WIN_W; h = g.isMax ? sh : INIT_WIN_H; }
+    else { g.isMax = 0; w += id == B_BIG ? 100 : -100; h += id == B_BIG ? 70 : -70; }
+    if (w > sw - 12) w = sw - 12;
+    if (h > sh - 40) h = sh - 40;
+    if (w < MIN_WIN_W) w = MIN_WIN_W;
+    if (h < MIN_WIN_H) h = MIN_WIN_H;
+    SetWindowPos(g.hwnd, 0, 0, 0, w, h, 0x0002);
+    fit_buffer();
+    show_cur();
+}
+
+static int list_at(int x, int y)            /* view 인덱스, 빈 곳이면 -1, 목록 밖이면 -2 */
+{
+    if (x < LEFT_W + 6 || x >= g.listBar.track.left || y < LIST_TOP || y >= pane_bottom()) return -2;
+    int row = (y - LIST_TOP) / ROW_H, v = g.scroll + row;
+    return row < rows_visible() && v < g.viewCount ? v : -1;
+}
+
+static int tree_at(int x, int y)
+{
+    if (x < TREE_X || x >= g.treeBar.track.left || y < LIST_TOP || y >= pane_bottom()) return -1;
+    int row = (y - LIST_TOP) / ROW_H, i = g.treeScroll + row;
+    return row < rows_visible() && i < g.treeCount ? i : -1;
+}
+
+static int menu_at(int x, int y)
+{
+    if (x < g.menuX || x >= g.menuX + MENU_W || y < g.menuY + 4 || y >= g.menuY + 4 + MENU_COUNT * MENU_ROW) return -1;
+    return (y - g.menuY - 4) / MENU_ROW;
+}
+
+static void hover(int x, int y)
+{
+    int kind = HOT_NONE, index = 0, i;
+    if (g.dialog) kind = pt_in(&g.rcOk, x, y) ? HOT_OK : pt_in(&g.rcCancel, x, y) ? HOT_CANCEL : HOT_NONE;
+    else if (g.menu) { index = menu_at(x, y); if (index >= 0) kind = HOT_MENU; }
+    else
+    {
+        for (i = 0; i < B_COUNT; i++) if (pt_in(&g.btn[i], x, y)) { kind = HOT_BTN; index = i; }
+        for (i = 0; i < g.crumbCount; i++) if (pt_in(&g.crumb[i].rc, x, y)) { kind = HOT_CRUMB; index = i; }
+        for (i = 0; i < 3; i++) if (pt_in(&g.rcHead[i], x, y)) { kind = HOT_HEAD; index = i; }
+        if ((i = tree_at(x, y)) >= 0) { kind = HOT_TREE; index = i; }
+        if ((i = list_at(x, y)) >= 0) { kind = HOT_ROW; index = i; }
+    }
+    if (kind == g.hotKind && index == g.hotIndex) return;
+    g.hotKind = kind;
+    g.hotIndex = index;
+    redraw();
+}
+
+static void drag_scroll(int y)
+{
+    SCROLLBAR* s = g.drag == 1 ? &g.treeBar : &g.listBar;
+    int* pos = g.drag == 1 ? &g.treeScroll : &g.scroll;
+    int max = (g.drag == 1 ? g.treeCount : g.viewCount) - rows_visible();
+    int span = (s->track.bottom - s->track.top) - (s->thumb.bottom - s->thumb.top);
+    if (max <= 0 || span <= 0) return;
+    *pos = clamp(((y - g.dragOffset - s->track.top) * max + span / 2) / span, max);
+}
+
+static int press_scrollbar(int which, int x, int y)
+{
+    SCROLLBAR* s = which == 1 ? &g.treeBar : &g.listBar;
+    int* pos = which == 1 ? &g.treeScroll : &g.scroll;
+    if (!pt_in(&s->track, x, y)) return 0;
+    if (y >= s->thumb.top && y < s->thumb.bottom) { g.drag = which; g.dragOffset = y - s->thumb.top; }
+    else *pos += y < s->thumb.top ? -rows_visible() : rows_visible();
+    clamp_scroll();
+    return 1;
+}
+
+static void click_row(int v)
+{
+    int ctrl = GetKeyState(VK_CONTROL), shift = GetKeyState(VK_SHIFT);
+    DWORD now = GetTickCount();
+    if (shift)
+    {
+        int a = g.anchor < v ? g.anchor : v, b = g.anchor < v ? v : g.anchor;
+        if (!ctrl) memset(g.sel, 0, sizeof(g.sel));
+        for (int i = a; i <= b; i++) g.sel[g.view[i]] = 1;
+        g.cur = v;
+        return;
+    }
+    if (ctrl) { g.sel[g.view[v]] = !g.sel[g.view[v]]; g.cur = g.anchor = v; g.clickView = -1; return; }
+    int twice = v == g.clickView && now - g.clickTick < 480U;
+    select_only(v);
+    g.clickView = twice ? -1 : v;
+    g.clickTick = now;
+    if (twice) open_cur();
+}
+
+static void click(int x, int y)
+{
+    int i;
+    if (g.dialog)
+    {
+        if (pt_in(&g.rcOk, x, y)) { if (g.dialog == DLG_DELETE) delete_selected(); else g.dialog = DLG_NONE; }
+        else if (pt_in(&g.rcCancel, x, y)) g.dialog = DLG_NONE;
+        return;
+    }
+    if (g.menu)
+    {
+        i = menu_at(x, y);
+        g.menu = 0;
+        if (i >= 0 && menu_on(i)) { if (kMenu[i].id < 0) open_cur(); else press(kMenu[i].id); }
+        return;
+    }
+    for (i = 0; i < B_COUNT; i++)
+        if (pt_in(&g.btn[i], x, y)) { if (i >= B_SMALL) resize(i); else press(i); return; }
+    if (pt_in(&g.rcSearch, x, y))
+    {
+        if (g.filter[0] && x >= g.rcSearch.right - 22) { end_input(); g.filter[0] = '\0'; build_view(g.viewCount ? g.view[g.cur] : -1); }
+        else if (g.input != IN_SEARCH) begin_input(IN_SEARCH, g.filter, "");
+        return;
+    }
+    if (pt_in(&g.rcPath, x, y) && g.input == IN_PATH) return;
+    end_input();                                /* 다른 곳을 누르면 입력을 끝낸다 (검색어는 남는다) */
+    for (i = 0; i < g.crumbCount; i++) if (pt_in(&g.crumb[i].rc, x, y)) { go(g.crumb[i].path, 1); return; }
+    if (pt_in(&g.rcPath, x, y)) { begin_input(IN_PATH, g.path, ""); return; }
+    for (i = 0; i < 3; i++) if (pt_in(&g.rcHead[i], x, y)) { sort_by(i); return; }
+    if (press_scrollbar(1, x, y) || press_scrollbar(2, x, y)) return;
+    if ((i = tree_at(x, y)) >= 0)
+    {
+        char path[MAX_PATH_LEN];
+        s_copy(path, g.tree[i].path, sizeof(path));
+        if (x < TREE_X + 6 + (g.tree[i].depth > 8 ? 8 : g.tree[i].depth) * 14 + 11)
+        {
+            set_expanded(path, !g.tree[i].expanded);
+            build_tree();
+        }
+        else go(path, 1);
+        return;
+    }
+    i = list_at(x, y);
+    if (i >= 0) click_row(i);
+    else if (i == -1 && !GetKeyState(VK_CONTROL)) select_only(-1);
+}
+
+static void right_click(int x, int y)
+{
+    int v = list_at(x, y);
+    g.menu = 0;
+    if (g.dialog || v == -2) return;
+    end_input();
+    if (v < 0) select_only(-1);
+    else if (!g.sel[g.view[v]]) select_only(v);     /* 이미 여러 개를 골랐으면 그대로 둔다 */
+    else g.cur = v;
+    g.menu = 1; g.menuX = x; g.menuY = y;
+    g.hotKind = HOT_NONE;
+}
+
+/* 입력창: 커서 앞(head)은 한글 조합기가 다루고, 커서를 옮기면 글자를 앞뒤로 나른다 */
+static void move_caret(int right)
+{
+    int w, n;
+    jg_ime_commit(&g.ime);
+    if (right)
+    {
+        if (!g.tail[0]) return;
+        n = char_step(g.tail, &w);
+        memcpy(g.head + g.headLen, g.tail, (size_t)n);
+        g.headLen += n;
+        g.head[g.headLen] = '\0';
+        for (int i = 0; ; i++) { g.tail[i] = g.tail[i + n]; if (!g.tail[i]) break; }
     }
     else
     {
-        snprintf(a->status, sizeof(a->status), "Paste failed (read-only volume or name exists)");
+        if (!g.headLen) return;
+        int at = 0;
+        while (at + (n = char_step(g.head + at, &w)) < g.headLen) at += n;
+        for (int i = (int)strlen(g.tail); i >= 0; i--) g.tail[i + n] = g.tail[i];
+        memcpy(g.tail, g.head + at, (size_t)n);
+        g.headLen = at;
+        g.head[at] = '\0';
     }
 }
 
-static void do_new_dir(APP_STATE* a)
+static void update_filter(void)
 {
-    char dst[MAX_PATH_LEN];
-    a->newDirSeq++;
-    snprintf(dst, sizeof(dst), "%sNewFolder_%d", a->curPath, a->newDirSeq);
-    if (JG_FileOp(3, dst, 0))
-    {
-        snprintf(a->status, sizeof(a->status), "Created folder NewFolder_%d", a->newDirSeq);
-        open_dir(a, a->curPath);
-        rebuild_tree(a);
-    }
-    else s_copy(a->status, "New Dir failed (volume may be read-only)", sizeof(a->status));
+    if (g.input != IN_SEARCH) return;
+    int keep = g.viewCount ? g.view[g.cur] : -1;
+    input_to_utf8(g.filter, sizeof(g.filter));
+    build_view(keep);
 }
 
-static void do_new_file(APP_STATE* a)
+static void input_key(int vk)
 {
-    char dst[MAX_PATH_LEN];
-    a->newFileSeq++;
-    snprintf(dst, sizeof(dst), "%sNewFile_%d.txt", a->curPath, a->newFileSeq);
-    HANDLE h = CreateFileA(dst, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
-    if (h != INVALID_HANDLE_VALUE)
+    int room = INPUT_CAP - (int)strlen(g.tail);
+    if (vk == VK_HANGUL || (vk == ' ' && GetKeyState(VK_SHIFT))) { jg_ime_commit(&g.ime); JG_ImeToggle(); }
+    else if (vk == VK_ESCAPE)
     {
-        const char* msg = "Created by JG OS Explorer\r\n";
-        DWORD wr = 0; WriteFile(h, msg, (DWORD)strlen(msg), &wr, 0);
-        CloseHandle(h);
-        snprintf(a->status, sizeof(a->status), "Created NewFile_%d.txt", a->newFileSeq);
-        open_dir(a, a->curPath);
+        if (g.input == IN_SEARCH) { g.filter[0] = '\0'; build_view(g.viewCount ? g.view[g.cur] : -1); }
+        end_input();
+        g.status[0] = '\0';
     }
-    else s_copy(a->status, "New File failed (volume may be read-only)", sizeof(a->status));
-}
-
-static void do_delete(APP_STATE* a)
-{
-    if (a->selIdx < 0 || a->selIdx >= a->entryCount) return;
-    char target[MAX_PATH_LEN];
-    snprintf(target, sizeof(target), "%s%s", a->curPath, a->entries[a->selIdx].name);
-    if (JG_FileOp(2, target, 0))
+    else if (vk == VK_RETURN)
     {
-        snprintf(a->status, sizeof(a->status), "Deleted %s", a->entries[a->selIdx].name);
-        open_dir(a, a->curPath);
-        rebuild_tree(a);
-    }
-    else s_copy(a->status, "Delete failed (read-only or non-empty dir)", sizeof(a->status));
-}
-
-/* ============================================================================
- * Backbuffer & Scrollbar Geometry
- * ============================================================================ */
-static void ensure_backbuffer(APP_STATE* a)
-{
-    RECT rc;
-    GetClientRect(a->hwnd, &rc);
-    int w = rc.right - rc.left, h = rc.bottom - rc.top;
-    if (w < 320) w = INIT_WIN_W;
-    if (h < 240) h = INIT_WIN_H;
-    if (a->memBmp && w == a->clientW && h == a->clientH) return;
-    a->clientW = w; a->clientH = h;
-    if (a->memBmp) DeleteObject(a->memBmp);
-    a->memBmp = CreateCompatibleBitmap(a->memDC, w, h);
-    SelectObject(a->memDC, a->memBmp);
-}
-
-static void draw_vscrollbar(HDC dc, int x1, int yTop, int yBot,
-                            int totalItems, int visItems, int scrollPos, int dragging,
-                            RECT* outUp, RECT* outDn, RECT* outTrack, RECT* outThumb)
-{
-    int x2 = x1 + SCROLL_W;
-    set_rc(outUp, x1, yTop, x2, yTop + 18);
-    set_rc(outDn, x1, yBot - 18, x2, yBot);
-    set_rc(outTrack, x1, yTop + 18, x2, yBot - 18);
-
-    draw_btn(dc, outUp, "^", COL_BTN_BG, COL_TEXT);
-    draw_btn(dc, outDn, "v", COL_BTN_BG, COL_TEXT);
-    fill_box(dc, outTrack->left, outTrack->top, outTrack->right, outTrack->bottom, COL_SCR_TRACK);
-    draw_rect_outline(dc, outTrack->left, outTrack->top, outTrack->right, outTrack->bottom, COL_BORDER);
-
-    int trackH = outTrack->bottom - outTrack->top;
-    if (trackH < 12) { set_rc(outThumb, 0, 0, 0, 0); return; }
-
-    int thumbH = trackH;
-    int thumbY = outTrack->top;
-    if (totalItems > visItems && visItems > 0)
-    {
-        thumbH = (trackH * visItems) / totalItems;
-        if (thumbH < 22) thumbH = 22;
-        if (thumbH > trackH) thumbH = trackH;
-        int maxSc = totalItems - visItems;
-        thumbY = outTrack->top + ((trackH - thumbH) * scrollPos) / maxSc;
-    }
-    set_rc(outThumb, x1 + 2, thumbY + 1, x2 - 2, thumbY + thumbH - 1);
-    fill_box(dc, outThumb->left, outThumb->top, outThumb->right, outThumb->bottom,
-             dragging ? COL_SCR_THUMB_ACT : COL_SCR_THUMB);
-}
-
-static const char* file_type_label(const JG_DIR_ENTRY* e)
-{
-    if (e->isDir) return "<DIR>";
-    if (s_ends_ci(e->name, ".exe")) return "Win64 App";
-    if (s_ends_ci(e->name, ".sys") || s_ends_ci(e->name, ".inf")) return "Driver";
-    if (s_ends_ci(e->name, ".mp4") || s_ends_ci(e->name, ".mkv") || s_ends_ci(e->name, ".avi") ||
-        s_ends_ci(e->name, ".flv") || s_ends_ci(e->name, ".mov") || s_ends_ci(e->name, ".m4v")) return "Video";
-    if (s_ends_ci(e->name, ".jpg") || s_ends_ci(e->name, ".jpeg") ||
-        s_ends_ci(e->name, ".png") || s_ends_ci(e->name, ".bmp")) return "Image";
-    if (s_ends_ci(e->name, ".html") || s_ends_ci(e->name, ".htm")) return "Web Page";
-    if (s_ends_ci(e->name, ".txt") || s_ends_ci(e->name, ".log") || s_ends_ci(e->name, ".cfg")) return "Text";
-    return "File";
-}
-
-static void compose_ui(APP_STATE* a)
-{
-    if (!a || !a->memDC || !a->memBmp) return;
-    HDC dc = a->memDC;
-    int W = a->clientW, H = a->clientH;
-    int pBot = pane_bottom(a);
-
-    fill_box(dc, 0, 0, W, H, COL_BG);
-
-    /* 1. Top Toolbar */
-    static const char* kBtnLabels[9] = {
-        "Up", "Rescan", "Open", "Copy", "Cut", "Paste", "New Dir", "New File", "Delete"
-    };
-    static const int kBtnW[9] = { 38, 60, 48, 48, 42, 52, 66, 72, 58 };
-    int bx = 6;
-    for (int i = 0; i < 9; i++)
-    {
-        set_rc(&a->rcBtn[i], bx, 5, bx + kBtnW[i], 27);
-        draw_btn(dc, &a->rcBtn[i], kBtnLabels[i], COL_BTN_BG, COL_TEXT);
-        bx += kBtnW[i] + 5;
-    }
-
-    /* Window Resize Buttons on top-right: [-] [+] [Max] */
-    set_rc(&a->rcWinMax,   W - 44, 5, W - 6,  27);
-    set_rc(&a->rcWinBig,   W - 72, 5, W - 48, 27);
-    set_rc(&a->rcWinSmall, W - 100, 5, W - 76, 27);
-    draw_btn(dc, &a->rcWinSmall, "-", COL_BTN_BG, COL_TEXT);
-    draw_btn(dc, &a->rcWinBig,   "+", COL_BTN_BG, COL_TEXT);
-    draw_btn(dc, &a->rcWinMax, a->isMax ? "Res" : "Max", COL_BTN_BG, COL_TEXT);
-
-    /* 2. Address Bar */
-    fill_box(dc, 6, ADDR_Y, W - 6, ADDR_Y + ADDR_H, COL_WHITE);
-    draw_rect_outline(dc, 6, ADDR_Y, W - 6, ADDR_Y + ADDR_H, COL_BORDER);
-    char addr[320];
-    if (a->curVolIdx >= 0 && a->curVolIdx < a->volCount)
-    {
-        JG_VOL_INFO* v = &a->vols[a->curVolIdx];
-        snprintf(addr, sizeof(addr), "Path: %s    [%s | %s %s | %u MB]",
-                 a->curPath, v->fsName, v->busName, v->devName, (unsigned)v->sizeMB);
-    }
-    else snprintf(addr, sizeof(addr), "Path: %s", a->curPath);
-    draw_str(dc, 12, ADDR_Y + 4, addr, (W - 24) / CHAR_W, COL_TEXT);
-
-    /* 3. Left Pane: Drives & Folder Tree + Dedicated Left Vertical Scrollbar */
-    int treeX1 = 6;
-    int treeX2 = LEFT_W;
-    int treeContentX2 = treeX2 - SCROLL_W;
-    set_rc(&a->rcTreePane, treeX1, PANE_TOP, treeX2, pBot);
-
-    fill_box(dc, treeX1, PANE_TOP, treeX2, pBot, COL_WHITE);
-    fill_box(dc, treeX1, PANE_TOP, treeX2, LIST_TOP, COL_HDR_BG);
-    draw_rect_outline(dc, treeX1, PANE_TOP, treeX2, pBot, COL_BORDER);
-    draw_rect_outline(dc, treeX1, PANE_TOP, treeX2, LIST_TOP, COL_BORDER);
-    draw_str(dc, treeX1 + 6, PANE_TOP + 3, "Drives & Tree (Wheel)", 26, COL_TEXT);
-
-    int tVis = visible_tree_rows(a);
-    clamp_scrolls(a);
-    for (int r = 0; r < tVis; r++)
-    {
-        int idx = a->treeScroll + r;
-        if (idx >= a->treeCount) break;
-        TREE_NODE* n = &a->tree[idx];
-        int ry = LIST_TOP + r * TREE_ROW_H;
-        int isCur = (s_icmp(n->path, a->curPath) == 0);
-        if (isCur)
-            fill_box(dc, treeX1 + 1, ry, treeContentX2 - 1, ry + TREE_ROW_H, COL_DRV_SEL);
-
-        int indent = treeX1 + 6 + n->depth * 14;
-        /* [+] / [-] toggle box */
-        int bx1 = indent, by1 = ry + 5;
-        fill_box(dc, bx1, by1, bx1 + 11, by1 + 11, COL_WHITE);
-        draw_rect_outline(dc, bx1, by1, bx1 + 11, by1 + 11, COL_BORDER);
-        HGDIOBJ p = CreatePen(0, 1, COL_TEXT);
-        HGDIOBJ op = SelectObject(dc, p);
-        MoveToEx(dc, bx1 + 2, by1 + 5, 0); LineTo(dc, bx1 + 9, by1 + 5);
-        if (!n->expanded) { MoveToEx(dc, bx1 + 5, by1 + 2, 0); LineTo(dc, bx1 + 5, by1 + 9); }
-        SelectObject(dc, op); DeleteObject(p);
-
-        /* Small folder/drive icon */
-        int ix = bx1 + 15;
-        if (n->isDrive)
-            fill_box(dc, ix, ry + 6, ix + 11, ry + 15, RGB_W32(72, 134, 212));
-        else
-            fill_box(dc, ix, ry + 6, ix + 11, ry + 15, COL_FOLDER);
-
-        int tx = ix + 15;
-        int maxCh = (treeContentX2 - tx - 4) / CHAR_W;
-        draw_str(dc, tx, ry + 3, n->label, maxCh, isCur ? COL_DIR : COL_TEXT);
-    }
-
-    draw_vscrollbar(dc, treeContentX2, LIST_TOP, pBot,
-                    a->treeCount, tVis, a->treeScroll, (a->dragScrollWhich == 1),
-                    &a->rcTreeUp, &a->rcTreeDn, &a->rcTreeTrack, &a->rcTreeThumb);
-
-    /* 4. Right Pane: File List + Dedicated Right Vertical Scrollbar */
-    int rightX1 = treeX2 + 6;
-    int rightX2 = W - 6;
-    int fileContentX2 = rightX2 - SCROLL_W;
-    set_rc(&a->rcFilePane, rightX1, PANE_TOP, rightX2, pBot);
-
-    fill_box(dc, rightX1, PANE_TOP, rightX2, pBot, COL_WHITE);
-    fill_box(dc, rightX1, PANE_TOP, rightX2, LIST_TOP, COL_HDR_BG);
-    draw_rect_outline(dc, rightX1, PANE_TOP, rightX2, pBot, COL_BORDER);
-    draw_rect_outline(dc, rightX1, PANE_TOP, rightX2, LIST_TOP, COL_BORDER);
-
-    int colTypeX = fileContentX2 - 175;
-    int colSizeX = fileContentX2 - 86;
-    if (colTypeX < rightX1 + 160) colTypeX = rightX1 + 160;
-    if (colSizeX < colTypeX + 76) colSizeX = colTypeX + 76;
-
-    draw_str(dc, rightX1 + 8,  PANE_TOP + 3, "Name (Double-click / Right-click)", (colTypeX - rightX1 - 12) / CHAR_W, COL_TEXT);
-    draw_str(dc, colTypeX + 4, PANE_TOP + 3, "Type", 10, COL_TEXT);
-    draw_str(dc, colSizeX + 4, PANE_TOP + 3, "Size", 10, COL_TEXT);
-
-    int fVis = visible_file_rows(a);
-    for (int r = 0; r < fVis; r++)
-    {
-        int idx = a->fileScroll + r;
-        if (idx >= a->entryCount) break;
-        JG_DIR_ENTRY* e = &a->entries[idx];
-        int ry = LIST_TOP + r * ROW_H;
-        int sel = (idx == a->selIdx);
-        if (sel)
-            fill_box(dc, rightX1 + 1, ry, fileContentX2 - 1, ry + ROW_H, COL_SEL_BG);
-        else if (r & 1)
-            fill_box(dc, rightX1 + 1, ry, fileContentX2 - 1, ry + ROW_H, RGB_W32(24, 36, 62));
-
-        DWORD fg = sel ? COL_TEXT : (e->isDir ? COL_DIR : COL_TEXT);
-        if (e->isDir)
-            fill_box(dc, rightX1 + 8, ry + 5, rightX1 + 20, ry + 15, COL_FOLDER);
-        else
-            draw_rect_outline(dc, rightX1 + 9, ry + 4, rightX1 + 19, ry + 16, sel ? COL_TEXT : COL_DIM);
-
-        char nameDisp[140];
-        if (e->isDir) snprintf(nameDisp, sizeof(nameDisp), "[%s]", e->name);
-        else s_copy(nameDisp, e->name, sizeof(nameDisp));
-
-        draw_str(dc, rightX1 + 26, ry + 3, nameDisp, (colTypeX - rightX1 - 30) / CHAR_W, fg);
-        draw_str(dc, colTypeX + 4, ry + 3, file_type_label(e), 10, sel ? COL_TEXT : COL_DIM);
-        if (!e->isDir)
+        if (g.input == IN_RENAME) finish_rename();
+        else if (g.input == IN_PATH)
         {
-            char szBuf[24];
-            if (e->size >= 1024ULL * 1024ULL)
-                snprintf(szBuf, sizeof(szBuf), "%u MB", (unsigned)(e->size / (1024ULL * 1024ULL)));
-            else if (e->size >= 1024ULL)
-                snprintf(szBuf, sizeof(szBuf), "%u KB", (unsigned)(e->size / 1024ULL));
-            else
-                snprintf(szBuf, sizeof(szBuf), "%u B", (unsigned)e->size);
-            draw_str(dc, colSizeX + 4, ry + 3, szBuf, 10, sel ? COL_TEXT : COL_DIM);
+            char path[INPUT_CAP * 2];
+            input_to_utf8(path, sizeof(path));
+            if (strlen(path) >= MAX_PATH_LEN - 2) say("경로가 너무 깁니다."); else go(path, 1);
         }
+        else { end_input(); if (g.viewCount) select_only(g.cur); }
     }
-
-    draw_vscrollbar(dc, fileContentX2, LIST_TOP, pBot,
-                    a->entryCount, fVis, a->fileScroll, (a->dragScrollWhich == 2),
-                    &a->rcFileUp, &a->rcFileDn, &a->rcFileTrack, &a->rcFileThumb);
-
-    /* 5. Status Bar */
-    fill_box(dc, 0, H - STATUS_H, W, H, COL_STATUS_BG);
-    draw_rect_outline(dc, 0, H - STATUS_H, W, H, COL_BORDER);
-    draw_str(dc, 8, H - STATUS_H + 4, a->status, (W - 16) / CHAR_W, COL_TEXT);
-
-    /* 6. Right-Click Context Menu */
-    if (a->ctxVis)
+    else if (vk == VK_BACK) { jg_ime_backspace(&g.ime, g.head, room, &g.headLen); update_filter(); }
+    else if (vk == VK_DELETE)
     {
-        static const char* kCtx[6] = { "Open / Run", "Copy", "Cut (Move)", "Paste Here", "New Folder", "Delete" };
-        int mw = 148, mh = 6 * 22 + 4;
-        int mx = a->ctxX, my = a->ctxY;
-        if (mx + mw > W - 4) mx = W - mw - 4;
-        if (my + mh > H - 4) my = H - mh - 4;
-        if (mx < 4) mx = 4; if (my < 4) my = 4;
-        a->ctxX = mx; a->ctxY = my;
+        if (g.tail[0]) { int w, n = char_step(g.tail, &w); for (int i = 0; ; i++) { g.tail[i] = g.tail[i + n]; if (!g.tail[i]) break; } }
+        update_filter();
+    }
+    else if (vk == VK_LEFT || vk == VK_RIGHT) move_caret(vk == VK_RIGHT);
+    else if (vk == JG_KEY_HOME) while (g.headLen) move_caret(0);
+    else if (vk == JG_KEY_END) while (g.tail[0]) move_caret(1);
+}
 
-        fill_box(dc, mx, my, mx + mw, my + mh, COL_MENU_BG);
-        draw_rect_outline(dc, mx, my, mx + mw, my + mh, COL_TEXT);
-        for (int i = 0; i < 6; i++)
-        {
-            int iy = my + 2 + i * 22;
-            if (i == a->ctxHover)
-                fill_box(dc, mx + 2, iy, mx + mw - 2, iy + 22, COL_MENU_HOVER);
-            draw_str(dc, mx + 10, iy + 3, kCtx[i], 16, COL_TEXT);
-        }
+static void list_key(int vk)
+{
+    int ctrl = GetKeyState(VK_CONTROL), to = g.cur;
+    if (ctrl)
+    {
+        if (vk == 'C') press(B_COPY);
+        else if (vk == 'X') press(B_CUT);
+        else if (vk == 'V') press(B_PASTE);
+        else if (vk == 'A') select_all();
+        else if (vk == 'F') begin_input(IN_SEARCH, g.filter, "");
+        else if (vk == 'L') begin_input(IN_PATH, g.path, "");
+        return;
+    }
+    if (vk == VK_ESCAPE)
+    {
+        if (g.filter[0]) { g.filter[0] = '\0'; build_view(g.viewCount ? g.view[g.cur] : -1); }
+        else select_only(-1);
+        return;
+    }
+    if (vk == VK_RETURN) { open_cur(); return; }
+    if (vk == VK_BACK)   { go_up(); return; }
+    if (vk == VK_DELETE) { press(B_DELETE); return; }
+    if (vk == VK_F2)     { press(B_RENAME); return; }
+    if (vk == VK_F5)     { press(B_RELOAD); return; }
+    if (vk == VK_LEFT)   { press(B_BACK); return; }
+    if (vk == VK_RIGHT)  { press(B_FWD); return; }
+    if (vk == VK_UP) to--;
+    else if (vk == VK_DOWN) to++;
+    else if (vk == JG_KEY_PAGEUP) to -= rows_visible();
+    else if (vk == JG_KEY_PAGEDOWN) to += rows_visible();
+    else if (vk == JG_KEY_HOME) to = 0;
+    else if (vk == JG_KEY_END) to = g.viewCount - 1;
+    else return;
+    if (!g.viewCount) return;
+    to = clamp(to, g.viewCount - 1);
+    if (GetKeyState(VK_SHIFT))
+    {
+        int a = g.anchor < to ? g.anchor : to, b = g.anchor < to ? to : g.anchor;
+        memset(g.sel, 0, sizeof(g.sel));
+        for (int i = a; i <= b; i++) g.sel[g.view[i]] = 1;
+        g.cur = to;
+        show_cur();
+    }
+    else select_only(to);
+}
+
+static void type_jump(int ch)       /* 글자를 누르면 그 글자로 시작하는 다음 항목으로 */
+{
+    for (int i = 1; i <= g.viewCount; i++)
+    {
+        int v = (g.cur + i) % g.viewCount;
+        if (low(g.entry[g.view[v]].name[0]) == low((char)ch)) { select_only(v); return; }
     }
 }
 
-static void redraw(APP_STATE* a)
+static LRESULT ExplorerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
-    compose_ui(a);
-    InvalidateRect(a->hwnd, 0, 0);
-    UpdateWindow(a->hwnd);
-}
-
-static void resize_win(APP_STATE* a, int nw, int nh)
-{
-    int sw = GetSystemMetrics(0), sh = GetSystemMetrics(1);
-    if (sw < 640) sw = 1024;
-    if (sh < 480) sh = 768;
-    if (nw < MIN_WIN_W) nw = MIN_WIN_W;
-    if (nh < MIN_WIN_H) nh = MIN_WIN_H;
-    if (nw > sw - 12) nw = sw - 12;
-    if (nh > sh - 40) nh = sh - 40;
-    SetWindowPos(a->hwnd, 0, 0, 0, nw, nh, 0x0002); /* SWP_NOMOVE */
-    a->clientW = 0; /* force backbuffer realloc */
-    ensure_backbuffer(a);
-    clamp_scrolls(a);
-}
-
-/* ============================================================================
- * Window Procedure
- * ============================================================================ */
-static LRESULT ExplorerWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
-{
-    APP_STATE* a = g_app;
+    int x = (int)(short)(lp & 0xFFFF), y = (int)(short)((lp >> 16) & 0xFFFF);
     if (msg == WM_CREATE)
     {
-        a->hwnd = hwnd;
-        a->memDC = CreateCompatibleDC(0);
-        ensure_backbuffer(a);
-        refresh_volumes(a, 0);
-        compose_ui(a);
+        g.hwnd = hwnd;
+        g.dc = CreateCompatibleDC(0);
+        g.clickView = -1;
+        jg_ime_commit(&g.ime);
+        fit_buffer();
+        refresh_volumes(0);
+        compose();
         return 0;
     }
     if (msg == WM_PAINT)
     {
-        ensure_backbuffer(a);
         PAINTSTRUCT ps;
+        fit_buffer();
         HDC hdc = BeginPaint(hwnd, &ps);
-        BitBlt(hdc, 0, 0, a->clientW, a->clientH, a->memDC, 0, 0, SRCCOPY);
+        /* 마우스 좌표가 창 테두리 2픽셀을 뺀 값이므로 그림도 2픽셀 안쪽에 맞춘다 */
+        BitBlt(hdc, 2, 0, g.w, g.h, g.dc, 0, 0, SRCCOPY);
         EndPaint(hwnd, &ps);
         return 0;
     }
     if (msg == WM_MOUSEWHEEL)
     {
-        int mx = (int)(short)(lp & 0xFFFF);
-        int my = (int)(short)((lp >> 16) & 0xFFFF);
-        int delta = (int)(short)((wp >> 16) & 0xFFFF);
-        int steps = (delta > 0) ? -3 : 3; /* wheel up -> scroll up (decrease offset) */
-        if (pt_in(&a->rcTreePane, mx, my))
-            a->treeScroll += steps;
-        else
-            a->fileScroll += steps;
-        clamp_scrolls(a);
-        redraw(a);
+        int step = (int)(short)((wp >> 16) & 0xFFFF) > 0 ? -3 : 3;
+        if (g.dialog || g.menu) return 0;
+        if (x < LEFT_W) g.treeScroll += step; else g.scroll += step;
+        clamp_scroll();
+        redraw();
         return 0;
     }
-    if (msg == WM_LBUTTONDOWN)
-    {
-        int mx = (int)(short)(lp & 0xFFFF);
-        int my = (int)(short)((lp >> 16) & 0xFFFF);
-
-        if (a->ctxVis)
-        {
-            int mw = 148, mh = 6 * 22 + 4;
-            if (mx >= a->ctxX && mx < a->ctxX + mw && my >= a->ctxY && my < a->ctxY + mh)
-            {
-                int item = (my - a->ctxY - 2) / 22;
-                a->ctxVis = 0;
-                if (item == 0) open_selected(a);
-                else if (item == 1) do_copy_cut(a, 0);
-                else if (item == 2) do_copy_cut(a, 1);
-                else if (item == 3) do_paste(a);
-                else if (item == 4) do_new_dir(a);
-                else if (item == 5) do_delete(a);
-                redraw(a);
-                return 0;
-            }
-            a->ctxVis = 0;
-            redraw(a);
-            return 0;
-        }
-
-        /* Toolbar buttons */
-        for (int i = 0; i < 9; i++)
-        {
-            if (pt_in(&a->rcBtn[i], mx, my))
-            {
-                if (i == 0) go_up(a);
-                else if (i == 1) { refresh_volumes(a, 1); snprintf(a->status, sizeof(a->status), "Rescanned: %d volumes", a->volCount); }
-                else if (i == 2) open_selected(a);
-                else if (i == 3) do_copy_cut(a, 0);
-                else if (i == 4) do_copy_cut(a, 1);
-                else if (i == 5) do_paste(a);
-                else if (i == 6) do_new_dir(a);
-                else if (i == 7) do_new_file(a);
-                else if (i == 8) do_delete(a);
-                redraw(a);
-                return 0;
-            }
-        }
-        if (pt_in(&a->rcWinSmall, mx, my)) { a->isMax = 0; resize_win(a, a->clientW + 4 - 100, a->clientH + 30 - 70); redraw(a); return 0; }
-        if (pt_in(&a->rcWinBig, mx, my))   { a->isMax = 0; resize_win(a, a->clientW + 4 + 100, a->clientH + 30 + 70); redraw(a); return 0; }
-        if (pt_in(&a->rcWinMax, mx, my))
-        {
-            a->isMax = !a->isMax;
-            if (a->isMax)
-            {
-                int sw = GetSystemMetrics(0), sh = GetSystemMetrics(1);
-                SetWindowPos(a->hwnd, 0, 4, 4, sw - 8, sh - 36, 0);
-                a->clientW = 0; ensure_backbuffer(a); clamp_scrolls(a);
-            }
-            else resize_win(a, INIT_WIN_W, INIT_WIN_H);
-            redraw(a);
-            return 0;
-        }
-
-        /* Left Tree Scrollbar controls */
-        if (pt_in(&a->rcTreeUp, mx, my))    { a->treeScroll -= 2; clamp_scrolls(a); redraw(a); return 0; }
-        if (pt_in(&a->rcTreeDn, mx, my))    { a->treeScroll += 2; clamp_scrolls(a); redraw(a); return 0; }
-        if (pt_in(&a->rcTreeThumb, mx, my)) { a->dragScrollWhich = 1; a->dragOffsetY = my - a->rcTreeThumb.top; redraw(a); return 0; }
-        if (pt_in(&a->rcTreeTrack, mx, my))
-        {
-            int vis = visible_tree_rows(a);
-            a->treeScroll += (my < a->rcTreeThumb.top) ? -vis : vis;
-            clamp_scrolls(a); redraw(a); return 0;
-        }
-
-        /* Right File Scrollbar controls */
-        if (pt_in(&a->rcFileUp, mx, my))    { a->fileScroll -= 2; clamp_scrolls(a); redraw(a); return 0; }
-        if (pt_in(&a->rcFileDn, mx, my))    { a->fileScroll += 2; clamp_scrolls(a); redraw(a); return 0; }
-        if (pt_in(&a->rcFileThumb, mx, my)) { a->dragScrollWhich = 2; a->dragOffsetY = my - a->rcFileThumb.top; redraw(a); return 0; }
-        if (pt_in(&a->rcFileTrack, mx, my))
-        {
-            int vis = visible_file_rows(a);
-            a->fileScroll += (my < a->rcFileThumb.top) ? -vis : vis;
-            clamp_scrolls(a); redraw(a); return 0;
-        }
-
-        /* Left Tree Row Click */
-        if (mx >= a->rcTreePane.left && mx < a->rcTreeTrack.left && my >= LIST_TOP && my < pane_bottom(a))
-        {
-            int row = (my - LIST_TOP) / TREE_ROW_H;
-            int idx = a->treeScroll + row;
-            if (idx >= 0 && idx < a->treeCount)
-            {
-                TREE_NODE* n = &a->tree[idx];
-                int toggleX1 = a->rcTreePane.left + 6 + n->depth * 14;
-                if (mx >= toggleX1 - 2 && mx <= toggleX1 + 14)
-                {
-                    set_expanded(a, n->path, !n->expanded);
-                    rebuild_tree(a);
-                }
-                else
-                {
-                    set_expanded(a, n->path, 1);
-                    open_dir(a, n->path);
-                    rebuild_tree(a);
-                }
-                redraw(a);
-            }
-            return 0;
-        }
-
-        /* Right File Row Click / Double-Click */
-        if (mx >= a->rcFilePane.left && mx < a->rcFileTrack.left && my >= LIST_TOP && my < pane_bottom(a))
-        {
-            int row = (my - LIST_TOP) / ROW_H;
-            int idx = a->fileScroll + row;
-            if (idx >= 0 && idx < a->entryCount)
-            {
-                DWORD now = GetTickCount();
-                int isDbl = (idx == a->lastClickIdx && (now - a->lastClickTick) < 480U);
-                a->selIdx = idx;
-                a->lastClickIdx = idx;
-                a->lastClickTick = now;
-                if (isDbl) open_selected(a);
-                redraw(a);
-            }
-            return 0;
-        }
-        return 0;
-    }
+    if (msg == WM_LBUTTONDOWN) { click(x, y); redraw(); return 0; }
+    if (msg == WM_RBUTTONDOWN) { right_click(x, y); redraw(); return 0; }
+    if (msg == WM_LBUTTONUP) { if (g.drag) { g.drag = 0; redraw(); } return 0; }
     if (msg == WM_MOUSEMOVE)
     {
-        int mx = (int)(short)(lp & 0xFFFF);
-        int my = (int)(short)((lp >> 16) & 0xFFFF);
-        if (a->dragScrollWhich == 1)
-        {
-            int vis = visible_tree_rows(a);
-            int maxSc = a->treeCount - vis;
-            int thumbH = a->rcTreeThumb.bottom - a->rcTreeThumb.top;
-            int span = (a->rcTreeTrack.bottom - a->rcTreeTrack.top) - thumbH;
-            if (maxSc > 0 && span > 0)
-            {
-                int rel = my - a->dragOffsetY - a->rcTreeTrack.top;
-                if (rel < 0) rel = 0; if (rel > span) rel = span;
-                a->treeScroll = (rel * maxSc) / span;
-                clamp_scrolls(a);
-                redraw(a);
-            }
-            return 0;
-        }
-        if (a->dragScrollWhich == 2)
-        {
-            int vis = visible_file_rows(a);
-            int maxSc = a->entryCount - vis;
-            int thumbH = a->rcFileThumb.bottom - a->rcFileThumb.top;
-            int span = (a->rcFileTrack.bottom - a->rcFileTrack.top) - thumbH;
-            if (maxSc > 0 && span > 0)
-            {
-                int rel = my - a->dragOffsetY - a->rcFileTrack.top;
-                if (rel < 0) rel = 0; if (rel > span) rel = span;
-                a->fileScroll = (rel * maxSc) / span;
-                clamp_scrolls(a);
-                redraw(a);
-            }
-            return 0;
-        }
-        if (a->ctxVis)
-        {
-            int mw = 148, mh = 6 * 22 + 4;
-            int nh = (mx >= a->ctxX && mx < a->ctxX + mw && my >= a->ctxY && my < a->ctxY + mh)
-                     ? ((my - a->ctxY - 2) / 22) : -1;
-            if (nh != a->ctxHover) { a->ctxHover = nh; redraw(a); }
-        }
-        return 0;
-    }
-    if (msg == WM_LBUTTONUP)
-    {
-        if (a->dragScrollWhich != 0) { a->dragScrollWhich = 0; redraw(a); }
-        return 0;
-    }
-    if (msg == WM_RBUTTONDOWN)
-    {
-        int mx = (int)(short)(lp & 0xFFFF);
-        int my = (int)(short)((lp >> 16) & 0xFFFF);
-        if (mx >= a->rcFilePane.left && mx < a->rcFileTrack.left && my >= LIST_TOP && my < pane_bottom(a))
-        {
-            int row = (my - LIST_TOP) / ROW_H;
-            int idx = a->fileScroll + row;
-            if (idx >= 0 && idx < a->entryCount) a->selIdx = idx;
-            a->ctxVis = 1; a->ctxX = mx; a->ctxY = my; a->ctxHover = -1;
-            redraw(a);
-        }
-        else if (a->ctxVis) { a->ctxVis = 0; redraw(a); }
+        if (g.drag) { drag_scroll(y); redraw(); } else hover(x, y);
         return 0;
     }
     if (msg == WM_KEYDOWN)
     {
-        int vk = (int)wp;
-        int fVis = visible_file_rows(a);
-        if (vk == VK_ESCAPE && a->ctxVis) { a->ctxVis = 0; redraw(a); return 0; }
-        if (vk == VK_UP && a->selIdx > 0)
+        int vk = (int)(wp & 0xFF);
+        if (g.dialog)
         {
-            a->selIdx--;
-            if (a->selIdx < a->fileScroll) a->fileScroll = a->selIdx;
-            redraw(a); return 0;
+            if (vk == VK_ESCAPE) g.dialog = DLG_NONE;
+            else if (vk == VK_RETURN) { if (g.dialog == DLG_DELETE) delete_selected(); else g.dialog = DLG_NONE; }
+            else return 0;
         }
-        if (vk == VK_DOWN && a->selIdx + 1 < a->entryCount)
+        else if (g.menu) { if (vk != VK_ESCAPE) return 0; g.menu = 0; }
+        else if (g.input) input_key(vk);
+        else list_key(vk);
+        redraw();
+        return 0;
+    }
+    if (msg == WM_CHAR)
+    {
+        int ch = (int)(wp & 0xFF);
+        if (g.dialog || g.menu || GetKeyState(VK_CONTROL)) return 0;
+        if (ch == ' ' && GetKeyState(VK_SHIFT)) return 0;           /* 한/영 전환 */
+        if (g.input)
         {
-            a->selIdx++;
-            if (a->selIdx >= a->fileScroll + fVis) a->fileScroll = a->selIdx - fVis + 1;
-            redraw(a); return 0;
+            jg_ime_input_char(&g.ime, g.head, INPUT_CAP - (int)strlen(g.tail), &g.headLen, ch, JG_ImeIsKorean());
+            update_filter();
         }
-        if (vk == VK_PRIOR) { a->fileScroll -= fVis; clamp_scrolls(a); redraw(a); return 0; }
-        if (vk == VK_NEXT)  { a->fileScroll += fVis; clamp_scrolls(a); redraw(a); return 0; }
-        if (vk == VK_HOME)  { a->fileScroll = 0; if (a->entryCount > 0) a->selIdx = 0; redraw(a); return 0; }
-        if (vk == VK_END)   { a->fileScroll = a->entryCount; if (a->entryCount > 0) a->selIdx = a->entryCount - 1; clamp_scrolls(a); redraw(a); return 0; }
-        if (vk == VK_RETURN) { open_selected(a); redraw(a); return 0; }
-        if (vk == VK_BACK)   { go_up(a); redraw(a); return 0; }
-        if (vk == VK_F5)     { refresh_volumes(a, 1); redraw(a); return 0; }
-        if (vk == VK_DELETE) { do_delete(a); redraw(a); return 0; }
+        else if (g.viewCount) type_jump(ch);
+        redraw();
         return 0;
     }
     if (msg == WM_DESTROY)
     {
-        if (a->memBmp) DeleteObject(a->memBmp);
-        if (a->memDC) DeleteDC(a->memDC);
+        if (g.bmp) DeleteObject(g.bmp);
+        if (g.dc) DeleteDC(g.dc);
         PostQuitMessage(0);
         return 0;
     }
@@ -1188,29 +1813,22 @@ static LRESULT ExplorerWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
 void WinMainCRTStartup(void)
 {
-    g_app = (APP_STATE*)calloc(1, sizeof(APP_STATE));
-    if (!g_app) ExitProcess(1);
-
     WNDCLASSA wc;
+    MSG msg;
     memset(&wc, 0, sizeof(wc));
-    wc.lpfnWndProc = ExplorerWndProc;
+    wc.lpfnWndProc = ExplorerProc;
+    wc.hbrBackground = CreateSolidBrush(COL_BG);
     wc.lpszClassName = "JGExplorerClass";
     RegisterClassA(&wc);
-
-    HWND hwnd = CreateWindowExA(0, "JGExplorerClass", "File Explorer (WinApps)",
-                                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                                CW_USEDEFAULT, CW_USEDEFAULT, INIT_WIN_W, INIT_WIN_H,
-                                0, 0, 0, 0);
-    if (!hwnd) { free(g_app); ExitProcess(1); }
+    HWND hwnd = CreateWindowExA(0, "JGExplorerClass", "JG File Explorer", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                                CW_USEDEFAULT, CW_USEDEFAULT, INIT_WIN_W, INIT_WIN_H, 0, 0, 0, 0);
+    if (!hwnd) ExitProcess(1);
     ShowWindow(hwnd, 1);
     UpdateWindow(hwnd);
-
-    MSG msg;
     while (GetMessageA(&msg, 0, 0, 0) > 0)
     {
         TranslateMessage(&msg);
         DispatchMessageA(&msg);
     }
-    free(g_app);
     ExitProcess(0);
 }

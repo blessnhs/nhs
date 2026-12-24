@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+﻿#include "StdAfx.h"
 #include "DBProcess.h"
 
 inline std::string trim_right ( const std::string & source , const std::string & t = " " ) 

@@ -63,6 +63,8 @@ static DWORD     g_dbgSeq = 0;
 static volatile DWORD g_dbgDirtyCount = 0;
 
 static volatile BYTE g_dbgLock = 0;
+static volatile int  g_dbgCrashMode = 0;    // >0 while an exception is being reported
+static volatile int  g_dbgCrashBottom = 0;  // bottom of the crash panel on screen (0 = none)
 static volatile BYTE g_dbgFlushing = 0;
 
 static char      g_dbgLastStage[96] = "BOOT";
@@ -89,8 +91,14 @@ static void dbg_ensure_buf_locked(void)
 static BOOL dbg_lock_acquire(void)
 {
     BOOL bInt = SetInterruptFlag(FALSE);
+    DWORD spins = 0;
     while (__atomic_exchange_n(&g_dbgLock, 1, __ATOMIC_ACQUIRE) != 0)
+    {
         __asm__ volatile("pause");
+        // The crashed code may itself hold this lock; a crash report must never hang on it
+        if (g_dbgCrashMode > 0 && ++spins > 50000000U)
+            break;
+    }
     return bInt;
 }
 
@@ -479,7 +487,7 @@ static void dbg_flush_internal(BOOL emergencyMode)
         }
 
         sectorsWritten += batch;
-        if (emergencyMode && sectorsWritten >= 8)
+        if (emergencyMode && sectorsWritten >= DEBUGLOG_EMERGENCY_SECTORS)
             break;
         s += batch;
     }
@@ -622,63 +630,86 @@ static void dbg_gop_text(UEFIBOOTINFO* uefi, int x, int y, DWORD fg, DWORD bg, c
     }
 }
 
-void DebugLog_DrawCrashOverlay(int vector, const char* vecName, QWORD errCode,
-                               QWORD rip, QWORD rsp, QWORD rflags, QWORD cr2,
-                               WORD apicId, QWORD taskId)
+void DebugLog_DrawCrashLines(const char* const* lines, int count)
 {
     UEFIBOOTINFO* uefi = GetUEFIBootInfo();
-    if (!uefi || !(uefi->dwFlags & UEFI_BOOTFLAG_GOP_VALID) || !uefi->qwFramebufferBase)
+    if (!uefi || !(uefi->dwFlags & UEFI_BOOTFLAG_GOP_VALID) || !uefi->qwFramebufferBase || count <= 0)
         return;
 
-    int bx1 = 16, by1 = 16, bx2 = 760, by2 = 204;
+    const DWORD bg = 0x00660000, border = 0x00FF4444, white = 0x00FFFFFF, yellow = 0x00FFE066;
+    const int rowH = FONT_ENGLISHHEIGHT + 2;
+    int bx1 = 16, by1 = 16, bx2 = 16 + 24 + 104 * FONT_ENGLISHWIDTH, by2 = by1 + 20 + (count + 1) * rowH;
+    int maxCols, i;
     if ((DWORD)bx2 >= uefi->dwHorizontalResolution) bx2 = (int)uefi->dwHorizontalResolution - 4;
     if ((DWORD)by2 >= uefi->dwVerticalResolution) by2 = (int)uefi->dwVerticalResolution - 4;
 
-    DWORD bg = 0x00660000;
-    DWORD border = 0x00FF4444;
-    DWORD white = 0x00FFFFFF;
-    DWORD yellow = 0x00FFE066;
+    dbg_gop_rect(uefi, bx1, by1, bx2, by2, border);
+    dbg_gop_rect(uefi, bx1 + 2, by1 + 2, bx2 - 2, by2 - 2, bg);
+    maxCols = (bx2 - bx1 - 24) / FONT_ENGLISHWIDTH;
+    for (i = 0; i <= count; i++)
+    {
+        char row[128];
+        int y = by1 + 10 + i * rowH, len;
+        if (y + rowH > by2)
+            break;
+        if (i < count)
+            SPrintf(row, "%.112s", lines[i]);
+        else
+            SPrintf(row, "Saved to %c:/%s (if the drive is writable). Take a photo of this screen.", g_dbgDrive, DEBUGLOG_FILENAME);
+        len = (int)strlen(row);
+        if (len > maxCols)
+            row[maxCols > 0 ? maxCols : 0] = '\0';
+        dbg_gop_text(uefi, bx1 + 12, y, (i < 2 || i == count) ? yellow : white, bg, row);
+    }
+    g_dbgCrashBottom = by2;
+}
 
-    dbg_gop_rect(uefi, bx1, by1, bx2, by2, bg);
-    dbg_gop_rect(uefi, bx1, by1, bx2, by1 + 2, border);
-    dbg_gop_rect(uefi, bx1, by2 - 2, bx2, by2, border);
-    dbg_gop_rect(uefi, bx1, by1, bx1 + 2, by2, border);
-    dbg_gop_rect(uefi, bx2 - 2, by1, bx2, by2, border);
+void DebugLog_SetCrashMode(BOOL on)
+{
+    __atomic_add_fetch(&g_dbgCrashMode, on ? 1 : -1, __ATOMIC_ACQ_REL);
+}
 
-    char stage[96], path[256], line[128];
-    DebugLog_GetStage(stage, sizeof(stage), path, sizeof(path));
-
-    dbg_gop_text(uefi, bx1 + 12, by1 + 10, yellow, bg,
-                 "=== JG OS KERNEL EXCEPTION (CRASH CAPTURED) ===");
-
-    SPrintf(line, "Vec:#%d (%s)  Err:0x%Q  Core:%u  Task:0x%Q",
-            vector, vecName ? vecName : "EXC", errCode, (DWORD)apicId, taskId);
-    dbg_gop_text(uefi, bx1 + 12, by1 + 34, white, bg, line);
-
-    char sym[64];
-    DebugLog_ResolveSymbol(rip, sym, sizeof(sym));
-    SPrintf(line, "RIP:0x%016Q (%.42s)", rip, sym);
-    dbg_gop_text(uefi, bx1 + 12, by1 + 56, yellow, bg, line);
-
-    SPrintf(line, "RSP:0x%016Q  CR2:0x%016Q", rsp, cr2);
-    dbg_gop_text(uefi, bx1 + 12, by1 + 78, white, bg, line);
-
-    SPrintf(line, "Stage: %.78s", stage);
-    dbg_gop_text(uefi, bx1 + 12, by1 + 104, yellow, bg, line);
-
-    SPrintf(line, "Path:  %.78s", path);
-    dbg_gop_text(uefi, bx1 + 12, by1 + 126, white, bg, line);
-
-    DWORD usb[12];
-    xhci_read_diagnostics(usb);
-    SPrintf(line, "Tick:%lu  USB_Err:%u  Log:%c:/%s",
-            GetTickCount(), usb[8], g_dbgDrive, DEBUGLOG_FILENAME);
-    dbg_gop_text(uefi, bx1 + 12, by1 + 152, white, bg, line);
+// A halted core stops taking timer IRQs; without this the watchdog reports it as a hang
+// every 10 seconds and the real crash record scrolls out of the 64KB log.
+void DebugLog_MarkCoreCrashed(WORD core)
+{
+    if (core < MAXPROCESSORCOUNT)
+        g_coreSnap[core].active = FALSE;
 }
 
 // =============================================================================
 // Embedded Symbol Table Lookup (Kernel .text + loaded Win32 PE/DLL images)
 // =============================================================================
+// Index of the kernel symbol containing addr, or -1
+static int dbg_kernel_symbol_index(QWORD addr)
+{
+    DWORD count = g_dwKernelSymbolCount;
+    if (count == 0 || addr < 0x200000ULL || addr >= 0x10000000ULL)
+        return -1;
+    DWORD target = (DWORD)addr;
+    DWORD lo = 0, hi = count;
+    while (lo < hi)
+    {
+        DWORD mid = lo + (hi - lo) / 2;
+        if (g_vstKernelSymbols[mid].dwAddr <= target)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (lo == 0 || target - g_vstKernelSymbols[lo - 1].dwAddr >= 0x20000U)
+        return -1;
+    // Past the last symbol there is only rodata/data
+    if (lo == count && target - g_vstKernelSymbols[lo - 1].dwAddr >= 0x1000U)
+        return -1;
+    return (int)(lo - 1);
+}
+
+QWORD DebugLog_KernelFunctionStart(QWORD addr)
+{
+    int idx = dbg_kernel_symbol_index(addr);
+    return idx >= 0 ? g_vstKernelSymbols[idx].dwAddr : 0;
+}
+
 void DebugLog_ResolveSymbol(QWORD addr, char* out, int outCap)
 {
     if (!out || outCap < 8)
@@ -688,37 +719,18 @@ void DebugLog_ResolveSymbol(QWORD addr, char* out, int outCap)
     if (Win32_ResolveAddress(addr, out, outCap))
         return;
 
-    // 2. Binary search embedded kernel .text symbol table
-    DWORD count = g_dwKernelSymbolCount;
-    if (count > 0 && addr >= 0x200000ULL && addr < 0x10000000ULL)
+    // 2. Embedded kernel .text symbol table
+    int idx = dbg_kernel_symbol_index(addr);
+    if (idx >= 0)
     {
-        DWORD target = (DWORD)addr;
-        DWORD lo = 0, hi = count;
-        while (lo < hi)
-        {
-            DWORD mid = lo + (hi - lo) / 2;
-            if (g_vstKernelSymbols[mid].dwAddr <= target)
-                lo = mid + 1;
-            else
-                hi = mid;
-        }
-        if (lo > 0)
-        {
-            DWORD idx = lo - 1;
-            DWORD base = g_vstKernelSymbols[idx].dwAddr;
-            DWORD delta = target - base;
-            if (delta < 0x20000U)
-            {
-                const char* name = &g_vcKernelSymbolNames[g_vstKernelSymbols[idx].dwNameOffset];
-                char tmp[96];
-                SPrintf(tmp, "%s+0x%X", name, delta);
-                int len = (int)strlen(tmp);
-                if (len >= outCap) len = outCap - 1;
-                MemCpy(out, tmp, len);
-                out[len] = '\0';
-                return;
-            }
-        }
+        char tmp[96];
+        SPrintf(tmp, "%s+0x%X", &g_vcKernelSymbolNames[g_vstKernelSymbols[idx].dwNameOffset],
+                (DWORD)addr - g_vstKernelSymbols[idx].dwAddr);
+        int len = (int)strlen(tmp);
+        if (len >= outCap) len = outCap - 1;
+        MemCpy(out, tmp, len);
+        out[len] = '\0';
+        return;
     }
 
     SPrintf(out, "0x%Q", addr);
@@ -733,7 +745,8 @@ static void dbg_draw_freeze_banner(const char* title, const char* detail1, const
     if (!uefi || !(uefi->dwFlags & UEFI_BOOTFLAG_GOP_VALID) || !uefi->qwFramebufferBase)
         return;
 
-    int bx1 = 16, by1 = 16, bx2 = 880, by2 = 258;
+    // Keep the crash panel visible: draw below it if one is on screen
+    int bx1 = 16, by1 = 16 + g_dbgCrashBottom, bx2 = 880, by2 = by1 + 242;
     if ((DWORD)bx2 >= uefi->dwHorizontalResolution) bx2 = (int)uefi->dwHorizontalResolution - 4;
     if ((DWORD)by2 >= uefi->dwVerticalResolution) by2 = (int)uefi->dwVerticalResolution - 4;
 

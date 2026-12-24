@@ -478,6 +478,13 @@ typedef struct
    xhci_xfer_NormalTRB_t* virtDeqTransferRingPtr;
    xhci_xfer_NormalTRB_t* TransferRingbase;
    uint32_t               TransferCounter;
+
+   // Transfer currently on the ring. Events that do not point into it are stale.
+   volatile uint64_t      tdFirst;        // physical address of its first TRB
+   volatile uint64_t      tdLast;         // physical address of its last TRB
+   volatile bool          tdOpen;         // TRBs are still being added
+   volatile bool          tdDone;         // completed by a transfer event
+   uint32_t               tdDataResidual; // short packet in the data stage of a control transfer
 } xhci_endpoint_t;
 
 typedef struct
@@ -512,11 +519,12 @@ typedef struct
     xhci_LinkTRB_t*       CmdRingbase;
     uint32_t              CmdCounter;
     uint32_t              CmdPending;
+    volatile uint64_t     cmdPhys;           // TRB of the command that is waited for
 
     // [FIX] 명령 링 + EP0(제어 전송) 링 직렬화용 재귀 뮤텍스.
     //  - 명령: xhci_enqueueCommand()에서 잠그고 xhci_ringDoorbellAndWait_HC() 끝에서 해제
     //  - 제어 전송: xhci_setupTransfer()에서 잠그고 xhci_destructTransfer()에서 해제
-    MUTEX                 ringLock;
+    usb_lock_t            ringLock;
 
     // event ring
     xhci_eventTRB_t*      virtDeqEvtRingPtr; // address of events
@@ -542,6 +550,15 @@ typedef struct
     bool                  portsEnabled[MAX_HC_PORTS];
     xhci_port_slot_Link_t portSlotLink[MAX_HC_PORTS];
     uint8_t               portProbeAttempts[MAX_HC_PORTS];
+
+    // context entries are 32 or 64 bytes (HCCPARAMS1.CSZ)
+    uint32_t              contextSize;
+    uint8_t*              hwInputContext[MAX_HC_SLOTS]; // only with 64 byte entries
+
+    // USB 3 root ports (Supported Protocol capability)
+    bool                  portIsUSB3[MAX_HC_PORTS];
+    uint8_t               portWarmResets[MAX_HC_PORTS];
+    QWORD                 portWarmRetry[MAX_HC_PORTS];  // tick of the next allowed warm reset
 } xhci_t;
 
 
@@ -549,6 +566,7 @@ void xhci_read_diagnostics(DWORD* values);
 void xhci_install(pciDev_t* PCIdev);
 void xhci_updateEndpointInformation(hc_port_t* hc_port);
 void xhci_reconfigureEndpoint(usb_device_t* dev, usb_endpoint_t* ep);
+void xhci_resetEndpointToggle(usb_device_t* dev, usb_endpoint_t* ep);
 void xhci_configureHubSlot(usb_device_t* hubDev, uint8_t numPorts, uint8_t ttt, uint8_t mtt);
 bool xhci_setupHubChildDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed, usb_device_t* parentHub, uint8_t hubPort);
 void xhci_destroyHubChildDevice(hc_t* hc, uint8_t portNumber);
@@ -562,5 +580,8 @@ void xhci_scheduleTransfer(usb_transfer_t* transfer);
 bool xhci_pollTransfer(usb_transfer_t* transfer);
 void xhci_waitForTransfer(usb_transfer_t* transfer);
 void xhci_destructTransfer(usb_transfer_t* transfer);
+
+#define XHCI_RX_SIZE 32768 // largest receive that stays on the ring
+int xhci_receiveBulk(usb_device_t* dev, usb_endpoint_t* ep, void* buffer, uint32_t length, uint32_t timeoutMs);
 
 #endif

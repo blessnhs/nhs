@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+﻿#include "StdAfx.h"
 #include "BadukScoring.h"
 #include "./Room.h"
 #include "../Server/GSHub.h"

@@ -84,6 +84,11 @@
 #define PSTS_ENABLED                   BIT(2)  // rw
 #define PSTS_CONNECTED_CHANGE          BIT(1)  // rwc
 #define PSTS_CONNECTED                 BIT(0)  // ro
+#define PSTS_CHANGE_BITS               (PSTS_OVERCURRENT_CHANGE | PSTS_ENABLED_CHANGE | PSTS_CONNECTED_CHANGE)
+
+// Wait up to ms milliseconds for a condition
+#define EHCI_WAIT(condition, ms) \
+    do { uint32_t ms_; for (ms_ = 0; !(condition) && ms_ < (ms); ms_++) usb_delayMs(1); } while (0)
 
 #define N_PORTS                        0xF     // number of ports (bits 3:0)
 #define PORT_ROUTING_RULES             BIT(7)  // port routing to EHCI or cHC
@@ -144,12 +149,18 @@ typedef struct
     uintptr_t          bar;               // base address register
     ehci_OpRegs_t*     OpRegs;
     ehci_CapRegs_t*    CapRegs;
-    struct ehci_qhd*   idleQH;
-    struct ehci_qhd*   tailQH;
+    struct ehci_qhd*   idleQH;            // head of the asynchronous ring
+    struct ehci_qhd*   intQH;             // head of the interrupt queue heads in the periodic list
+    void*              stopQTD;           // inactive qTD, a short packet ends the queue here
     uint32_t*          periodicList;
+    usb_lock_t         lock;              // schedule lists and doorbell
     bool               enabledPortFlag;
     uint8_t            isochronousSchedulingThreshold;
-    bool               USBasyncIntPending;
+    volatile bool      USBasyncIntPending;
+    volatile bool      portChangePending; // set by the IRQ, handled by ehci_pollDisk
+    volatile bool      restartPending;    // set by the IRQ after a host system error
+    bool               irqInstalled;
+    uint8_t            restarts;
 } ehci_t;
 
 

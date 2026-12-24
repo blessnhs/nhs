@@ -91,6 +91,9 @@ void rtw8822b_set_channel(RTW_USB_CTX* ctx, BYTE channel, BYTE bw, BYTE priChanI
 /* Configure station MAC & optional BSSID filter (associated=0 opens monitor/scan RX) */
 void rtw8822b_set_link_state(RTW_USB_CTX* ctx, const BYTE* bssid, int associated);
 
+/* 0: the adapter drops frames for other stations itself instead of sending them over USB */
+void rtw8822b_set_promisc(RTW_USB_CTX* ctx, int on);
+
 /* Transmit raw IEEE 802.11 MPDU (excluding FCS) with 48-byte USB TX descriptor */
 int rtw8822b_tx_80211(RTW_USB_CTX* ctx, const BYTE* frame, DWORD len,
                       BYTE qsel, BYTE rate, int isBmc);

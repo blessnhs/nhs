@@ -24,6 +24,7 @@
 #include "../DebugLog.h"
 #include "../HangulIME.h"
 #include "../AssemblyUtility.h"
+#include "../AUDIO/hda.h"
 
 #define H_FILE_BASE     0x1000ULL
 #define H_FIND_BASE     0x1800ULL
@@ -3106,6 +3107,10 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
     else if (jg_ends_ci(path, ".mp4") || jg_ends_ci(path, ".mkv") || jg_ends_ci(path, ".avi") ||
              jg_ends_ci(path, ".flv") || jg_ends_ci(path, ".mov") || jg_ends_ci(path, ".m4v"))
         appName = "videoplayer.exe";
+    else if (jg_ends_ci(path, ".wav") || jg_ends_ci(path, ".aac")) appName = "musicplayer.exe";
+    else if (jg_ends_ci(path, ".txt") || jg_ends_ci(path, ".md") || jg_ends_ci(path, ".log") ||
+             jg_ends_ci(path, ".ini") || jg_ends_ci(path, ".cfg"))
+        appName = "jgedit.exe"; // the built-in viewer below is used when it is missing
 
     if (appName)
     {
@@ -3202,12 +3207,11 @@ static int WIN32_ABI w32_JG_EnumHardwareDevices(JG_HW_DEVICE* outBuf, int maxCou
     }
 
     // 2. Enumerate all live USB devices (xHCI/EHCI/OHCI/UHCI/Hubs)
-    usb_device_t* usbList[32];
-    int usbCnt = usb_getRegisteredDevices(usbList, 32);
-    for (int i = 0; i < usbCnt && count < maxCount; i++)
+    for (int i = 0; i < USB_MAX_REGISTERED_DEVICES && count < maxCount; i++)
     {
-        usb_device_t* udev = usbList[i];
-        if (!udev || (udev->vendor == 0 && udev->product == 0)) continue;
+        usb_device_t* udev = usb_acquireDevice(i);
+        if (!udev) continue;
+        if (udev->vendor == 0 && udev->product == 0) { usb_releaseDevice(udev); continue; }
         JG_HW_DEVICE* d = &outBuf[count++];
         MemSet(d, 0, sizeof(JG_HW_DEVICE));
         d->busType = 2;
@@ -3248,6 +3252,7 @@ static int WIN32_ABI w32_JG_EnumHardwareDevices(JG_HW_DEVICE* outBuf, int maxCou
         if (udev->productName[0]) k_strncpy(d->devDesc, udev->productName, sizeof(d->devDesc));
         d->status = (strcmp(udrv, "None") != 0) ? 1U : 0U;
         jg_apply_win_binding(d);
+        usb_releaseDevice(udev);
     }
 
     return count;
@@ -3359,13 +3364,13 @@ typedef struct {
 static int WIN32_ABI w32_JG_UsbEnumDevices(JG_USB_DEV_INFO* outBuf, int maxCount)
 {
     if (!outBuf || maxCount <= 0) return 0;
-    usb_device_t* list[32];
-    int n = usb_getRegisteredDevices(list, 32);
     int cnt = 0;
-    for (int i = 0; i < n && cnt < maxCount; i++)
+    // devIndex is the registry slot: it stays the same until the device is unplugged
+    for (int i = 0; i < USB_MAX_REGISTERED_DEVICES && cnt < maxCount; i++)
     {
-        usb_device_t* u = list[i];
-        if (!u || (u->vendor == 0 && u->product == 0)) continue;
+        usb_device_t* u = usb_acquireDevice(i);
+        if (!u) continue;
+        if (u->vendor == 0 && u->product == 0) { usb_releaseDevice(u); continue; }
         JG_USB_DEV_INFO* d = &outBuf[cnt++];
         MemSet(d, 0, sizeof(*d));
         d->devIndex    = (DWORD)i;
@@ -3388,6 +3393,7 @@ static int WIN32_ABI w32_JG_UsbEnumDevices(JG_USB_DEV_INFO* outBuf, int maxCount
         for (element* el = u->endpoints.head; el != NULL; el = el->next) epc++;
         d->epCount = epc;
         if (u->productName[0]) k_strncpy(d->productName, u->productName, sizeof(d->productName));
+        usb_releaseDevice(u);
     }
     return cnt;
 }
@@ -3395,10 +3401,8 @@ static int WIN32_ABI w32_JG_UsbEnumDevices(JG_USB_DEV_INFO* outBuf, int maxCount
 static int WIN32_ABI w32_JG_UsbGetEndpoints(DWORD devIndex, JG_USB_EP_INFO* outEps, int maxEps)
 {
     if (!outEps || maxEps <= 0) return 0;
-    usb_device_t* list[32];
-    int n = usb_getRegisteredDevices(list, 32);
-    if ((int)devIndex < 0 || (int)devIndex >= n || !list[devIndex]) return 0;
-    usb_device_t* u = list[devIndex];
+    usb_device_t* u = usb_acquireDevice((int)devIndex);
+    if (!u) return 0;
     int cnt = 0;
     for (element* el = u->endpoints.head; el != NULL && cnt < maxEps; el = el->next)
     {
@@ -3409,38 +3413,34 @@ static int WIN32_ABI w32_JG_UsbGetEndpoints(DWORD devIndex, JG_USB_EP_INFO* outE
         outEps[cnt].maxPacket = ep->mps;
         cnt++;
     }
+    usb_releaseDevice(u);
     return cnt;
 }
 
 static int WIN32_ABI w32_JG_UsbControlTransfer(const JG_USB_CTRL_REQ* req)
 {
     if (!req) return 0;
-    usb_device_t* list[32];
-    int n = usb_getRegisteredDevices(list, 32);
-    if ((int)req->devIndex < 0 || (int)req->devIndex >= n || !list[req->devIndex]) return 0;
-    usb_device_t* u = list[req->devIndex];
+    if (req->isIn && (!req->buffer || req->length == 0)) return 0;
+    usb_device_t* u = usb_acquireDevice((int)req->devIndex);
+    if (!u) return 0; // unplugged
     BYTE hiVal = (BYTE)((req->value >> 8) & 0xFFU);
     BYTE loVal = (BYTE)(req->value & 0xFFU);
+    bool ok;
     if (req->isIn)
-    {
-        if (!req->buffer || req->length == 0) return 0;
-        return usb_controlIn(u, req->buffer, req->reqType, req->request, hiVal, loVal, req->index, req->length) ? 1 : 0;
-    }
+        ok = usb_controlIn(u, req->buffer, req->reqType, req->request, hiVal, loVal, req->index, req->length);
+    else if (req->length == 0 || !req->buffer)
+        ok = usb_controlSet(u, req->reqType, req->request, hiVal, loVal, req->index);
     else
-    {
-        if (req->length == 0 || !req->buffer)
-            return usb_controlSet(u, req->reqType, req->request, hiVal, loVal, req->index) ? 1 : 0;
-        return usb_controlOut(u, req->buffer, req->reqType, req->request, hiVal, loVal, req->index, req->length) ? 1 : 0;
-    }
+        ok = usb_controlOut(u, req->buffer, req->reqType, req->request, hiVal, loVal, req->index, req->length);
+    usb_releaseDevice(u);
+    return ok ? 1 : 0;
 }
 
 static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
 {
     if (!req || !req->buffer || req->length == 0 || req->length > 65536U) return -1;
-    usb_device_t* list[32];
-    int n = usb_getRegisteredDevices(list, 32);
-    if ((int)req->devIndex < 0 || (int)req->devIndex >= n || !list[req->devIndex]) return -1;
-    usb_device_t* u = list[req->devIndex];
+    usb_device_t* u = usb_acquireDevice((int)req->devIndex);
+    if (!u) return -1; // unplugged
 
     usb_endpoint_t* targetEp = NULL;
     usb_endpointDir_t wantDir = req->isIn ? EP_IN : EP_OUT;
@@ -3451,25 +3451,34 @@ static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
         if (!ep || ep->type != EP_BULK || ep->dir != wantDir) continue;
         if (wantNum == 0 || ep->address == wantNum) { targetEp = ep; break; }
     }
-    if (!targetEp) return -1;
+    if (!targetEp) { usb_releaseDevice(u); return -1; }
+
+    if (req->isIn)
+    {
+        int received = usb_bulkIn(u, targetEp, req->buffer, req->length, req->pad);
+        usb_releaseDevice(u);
+        return received;
+    }
 
     usb_transfer_t xfer;
     MemSet(&xfer, 0, sizeof(xfer));
     usb_constructTransfer(u, &xfer, USB_BULK, targetEp);
     xfer.timeoutMs = req->pad; /* 0 = default 5000ms, >0 = custom ms timeout */
-    if (req->isIn) usb_inTransaction(&xfer, false, req->buffer, req->length);
-    else           usb_outTransaction(&xfer, false, req->buffer, req->length);
+    usb_outTransaction(&xfer, false, req->buffer, req->length);
     usb_scheduleTransfer(&xfer);
     usb_waitForTransfer(&xfer);
     int res = xfer.success ? (int)xfer.actualLength : -1;
     usb_destructTransfer(&xfer);
+    usb_releaseDevice(u);
     return res;
 }
 
 /* Generic User-Space Virtual NIC (TAP) Ring for External File Drivers */
-#define JG_TAP_TX_SLOTS 32
+#define JG_TAP_TX_SLOTS 256
 #define JG_TAP_MTU_BUF  1600
+#define JG_TAP_STALE_MS 2000    /* Frames queued while Wi-Fi was down are worthless after this */
 typedef struct {
+    DWORD tick;
     WORD len;
     BYTE data[JG_TAP_MTU_BUF];
 } JG_TAP_SLOT;
@@ -3487,13 +3496,49 @@ static unsigned jg_tap_read_stub(char* buf, unsigned len)
     return 0;
 }
 
+/* IPv4 TCP segment that only confirms: no data and no options (such as SACK) */
+static int jg_tap_pure_ack(const BYTE* f, unsigned len)
+{
+    return len >= 54 && f[12] == 0x08 && f[13] == 0x00 && f[14] == 0x45 && f[16] == 0 && f[17] == 40 &&
+           f[23] == 6 && (f[46] >> 4) == 5 && f[47] == 0x10;
+}
+
 static unsigned jg_tap_write_cb(char* buf, unsigned len)
 {
     if (!buf || len == 0 || len > JG_TAP_MTU_BUF || !gs_tapTxRing) return 0;
     LockForSpinLock(&gs_tapLock);
+    /* On the air a small confirmation takes nearly as long as a full data frame. If the one queued
+     * last belongs to the same connection and confirms less, the new one says it all. */
+    if (gs_tapTxHead != gs_tapTxTail && jg_tap_pure_ack((const BYTE*)buf, len))
+    {
+        JG_TAP_SLOT* last = &gs_tapTxRing[(gs_tapTxHead + JG_TAP_TX_SLOTS - 1U) % JG_TAP_TX_SLOTS];
+        const BYTE *n = (const BYTE*)buf, *o = last->data;
+        if (jg_tap_pure_ack(o, last->len) && MemCmp(n, o, 12) == 0 && MemCmp(n + 26, o + 26, 12) == 0)
+        {
+            DWORD an = ((DWORD)n[42] << 24) | ((DWORD)n[43] << 16) | ((DWORD)n[44] << 8) | n[45];
+            DWORD ao = ((DWORD)o[42] << 24) | ((DWORD)o[43] << 16) | ((DWORD)o[44] << 8) | o[45];
+            if ((int)(an - ao) > 0)     /* equal ones report a loss and have to stay */
+            {
+                MemCpy(last->data, buf, len);
+                last->len = (WORD)len;
+                UnlockForSpinLock(&gs_tapLock);
+                return len;
+            }
+        }
+    }
     DWORD next = (gs_tapTxHead + 1U) % JG_TAP_TX_SLOTS;
     if (next == gs_tapTxTail)
+    {
+        /* Full. Report it so TCP waits: silently dropping an accepted frame looks like loss on
+         * the air and cuts the upload speed. Only frames nobody will send are thrown away. */
+        if ((DWORD)GetTickCount() - gs_tapTxRing[gs_tapTxTail].tick < JG_TAP_STALE_MS)
+        {
+            UnlockForSpinLock(&gs_tapLock);
+            return 0;
+        }
         gs_tapTxTail = (gs_tapTxTail + 1U) % JG_TAP_TX_SLOTS;
+    }
+    gs_tapTxRing[gs_tapTxHead].tick = (DWORD)GetTickCount();
     gs_tapTxRing[gs_tapTxHead].len = (WORD)len;
     MemCpy(gs_tapTxRing[gs_tapTxHead].data, buf, len);
     gs_tapTxHead = next;
@@ -3546,6 +3591,9 @@ static int WIN32_ABI w32_JG_NetTapTxPop(void* outBuf, DWORD maxLen)
     if (!gs_tapTxRing || !outBuf || maxLen == 0) return 0;
     int outLen = 0;
     LockForSpinLock(&gs_tapLock);
+    while (gs_tapTxTail != gs_tapTxHead &&
+           (DWORD)GetTickCount() - gs_tapTxRing[gs_tapTxTail].tick >= JG_TAP_STALE_MS)
+        gs_tapTxTail = (gs_tapTxTail + 1U) % JG_TAP_TX_SLOTS;
     if (gs_tapTxTail != gs_tapTxHead)
     {
         WORD l = gs_tapTxRing[gs_tapTxTail].len;

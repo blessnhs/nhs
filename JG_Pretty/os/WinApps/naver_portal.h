@@ -1011,17 +1011,35 @@ static void paint_naver_portal(HDC dc, TAB_STATE* t)
     {
         int ch = 148;
         nv_card(dc, rightX, ry, rightX + rightW, ry + ch);
+        int in = g_auth && wa_find_cookie(g_auth, "www.naver.com", "NID_SES") && wa_find_cookie(g_auth, "www.naver.com", "NID_AUT");
         nv_str_center_u8(dc, rightX + 10, rightX + rightW - 10, ry + 18,
-                         "네이버를 더 안전하고 편리하게 이용하세요", cSub, 0);
+                         in ? "네이버에 로그인되어 있습니다" : "네이버를 더 안전하고 편리하게 이용하세요", cSub, 0);
 
-        int bx1 = rightX + 18, bx2 = rightX + rightW - 18;
-        nv_fill(dc, bx1, ry + 46, bx2, ry + 94, cGreen);
-        nv_str_center_u8(dc, bx1, bx2, ry + 62, "NAVER  로그인", cWhite, 1);
-        nv_add_hit(nv, bx1, ry + 46, bx2, ry + 94, NH_URL, 0, "https://nid.naver.com/nidlogin.login");
+        if (in)
+        {
+            static const struct { const char* name; const char* url; } to[3] = {
+                { "메일", "https://mail.naver.com/" }, { "내정보", "https://nid.naver.com/user2/help/myInfoV2?lang=ko_KR" },
+                { "로그아웃", "https://nid.naver.com/nidlogin.logout?returl=https://www.naver.com" } };
+            int w = (rightW - 36 - 16) / 3;
+            for (int i = 0; i < 3; i++)
+            {
+                int x = rightX + 18 + i * (w + 8);
+                nv_fill(dc, x, ry + 46, x + w, ry + 94, cGreen);
+                nv_str_center_u8(dc, x, x + w, ry + 62, to[i].name, cWhite, 1);
+                nv_add_hit(nv, x, ry + 46, x + w, ry + 94, NH_URL, 0, to[i].url);
+            }
+        }
+        else
+        {
+            int bx1 = rightX + 18, bx2 = rightX + rightW - 18;
+            nv_fill(dc, bx1, ry + 46, bx2, ry + 94, cGreen);
+            nv_str_center_u8(dc, bx1, bx2, ry + 62, "NAVER  로그인", cWhite, 1);
+            nv_add_hit(nv, bx1, ry + 46, bx2, ry + 94, NH_URL, 0, "https://nid.naver.com/nidlogin.login");
 
-        nv_str_center_u8(dc, rightX + 10, rightX + rightW - 10, ry + 112,
-                         "아이디 찾기  |  비밀번호 찾기  |  회원가입", cSub, 0);
-        nv_add_hit(nv, rightX + 10, ry + 108, rightX + rightW - 10, ry + 134, NH_URL, 0, "https://nid.naver.com/nidlogin.login");
+            nv_str_center_u8(dc, rightX + 10, rightX + rightW - 10, ry + 112,
+                             "아이디 찾기  |  비밀번호 찾기  |  회원가입", cSub, 0);
+            nv_add_hit(nv, rightX + 10, ry + 108, rightX + rightW - 10, ry + 134, NH_URL, 0, "https://nid.naver.com/nidlogin.login");
+        }
         ry += ch + 14;
     }
 

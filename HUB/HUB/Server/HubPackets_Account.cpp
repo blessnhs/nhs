@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+﻿#include "StdAfx.h"
 #include "PacketRegistry.h"
 #include "GooglePlayBilling.h"
 #include <bcrypt.h>

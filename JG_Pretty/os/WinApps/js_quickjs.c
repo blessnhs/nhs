@@ -61,6 +61,7 @@ struct JS_ENGINE {
     int            hasDeadline;
     unsigned int   rngState;
     int            dirtyRepaint;
+    int            domMode;             /* js_dom.h is in use */
 };
 
 static JSClassID g_ctx2dClassId = 0;
@@ -92,7 +93,7 @@ static void qjs_flush_jobs(JS_ENGINE* js)
     if (!js || !js->rt) return;
     JSContext* pctx = 0;
     int guard = 0;
-    while (guard++ < 128)
+    while (guard++ < 20000)
     {
         int r = JS_ExecutePendingJob(js->rt, &pctx);
         if (r <= 0) break;
@@ -502,7 +503,7 @@ static JSValue qjs_doc_get_cookie(JSContext* ctx, JSValueConst tv)
 {
     (void)tv;
     JS_ENGINE* js = get_eng(ctx);
-    char out[2048]; out[0] = '\0';
+    static char out[16384]; out[0] = '\0';
     if (js && js->host.on_cookie) js->host.on_cookie(js->host.userCtx, 0, "", out, sizeof(out));
     return JS_NewString(ctx, out);
 }
@@ -536,7 +537,7 @@ static JSValue qjs_http_sync(JSContext* ctx, JSValueConst tv, int argc, JSValueC
     const char* body   = (argc > 3 && JS_IsString(argv[3])) ? JS_ToCString(ctx, argv[3]) : 0;
 
     int status = 0, outLen = 0;
-    char outHdrs[2048]; outHdrs[0] = '\0';
+    static char outHdrs[8192]; outHdrs[0] = '\0';
     char* outBody = 0;
     int ok = js->host.on_http_request(js->host.userCtx, method ? method : "GET", url ? url : "",
                                       hdrs ? hdrs : "", body ? body : "",
@@ -769,7 +770,7 @@ static JSValue qjs_c2d_call(JSContext* ctx, JSValueConst tv, int argc, JSValueCo
             int sx = 0, sy = 0, sw = cv->w, sh = cv->h;
             if (op == 34 && argc >= 2) { sw = (int)jnum(ctx,argv,0,1); sh = (int)jnum(ctx,argv,1,1); }
             else if (op == 35 && argc >= 4) { sx = (int)jnum(ctx,argv,0,0); sy = (int)jnum(ctx,argv,1,0); sw = (int)jnum(ctx,argv,2,1); sh = (int)jnum(ctx,argv,3,1); }
-            if (sw < 1) sw = 1; if (sh < 1) sh = 1; if (sw > 1024) sw = 1024; if (sh > 1024) sh = 1024;
+            if (sw < 1) sw = 1; if (sh < 1) sh = 1; if (sw > 4096) sw = 4096; if (sh > 4096) sh = 4096;
             size_t nb = (size_t)sw * (size_t)sh * 4;
             uint8_t* raw = (uint8_t*)calloc(1, nb);
             if (op == 35 && raw && cv->pixels)
@@ -780,6 +781,12 @@ static JSValue qjs_c2d_call(JSContext* ctx, JSValueConst tv, int argc, JSValueCo
                         int px = sx + xx, py = sy + yy;
                         unsigned int argb = (px >= 0 && py >= 0 && px < cv->w && py < cv->h) ? cv->pixels[py * cv->w + px] : 0;
                         size_t off = ((size_t)yy * (size_t)sw + (size_t)xx) * 4;
+                        unsigned int al = argb >> 24;
+                        if (cv->prem && al && al < 255)
+                        {
+                            unsigned int r = ((argb >> 16 & 255) * 255 + al / 2) / al, g = ((argb >> 8 & 255) * 255 + al / 2) / al, b = ((argb & 255) * 255 + al / 2) / al;
+                            argb = al << 24 | (r > 255 ? 255 : r) << 16 | (g > 255 ? 255 : g) << 8 | (b > 255 ? 255 : b);
+                        }
                         raw[off + 0] = (uint8_t)((argb >> 16) & 255);
                         raw[off + 1] = (uint8_t)((argb >> 8) & 255);
                         raw[off + 2] = (uint8_t)(argb & 255);
@@ -819,6 +826,12 @@ static JSValue qjs_c2d_call(JSContext* ctx, JSValueConst tv, int argc, JSValueCo
                             size_t off = ((size_t)yy * (size_t)sw + (size_t)xx) * 4;
                             if (off + 3 >= bLen) break;
                             int tx = dx + xx, ty = dy + yy;
+                            if (cv->prem && src[off + 3] < 255)
+                            {
+                                unsigned int al = src[off + 3];
+                                if (tx >= 0 && ty >= 0 && tx < cv->w && ty < cv->h) cv->pixels[ty * cv->w + tx] = al << 24 | (src[off] * al + 127) / 255 << 16 | (src[off + 1] * al + 127) / 255 << 8 | (src[off + 2] * al + 127) / 255;
+                                continue;
+                            }
                             if (tx >= 0 && ty >= 0 && tx < cv->w && ty < cv->h)
                                 cv->pixels[ty * cv->w + tx] = ((unsigned int)src[off+3]<<24)|((unsigned int)src[off]<<16)|((unsigned int)src[off+1]<<8)|(unsigned int)src[off+2];
                         }
@@ -1456,6 +1469,273 @@ static const char kWebApiBootstrap[] =
 "};\n"
 "})(globalThis);\n";
 
+#include "js_dom.h"
+
+static JSValue qjs_dom(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    JS_ENGINE* js = get_eng(ctx); int32_t op = 0, n = 0, m = 0; const char *a = 0, *b = 0; char* out = 0;
+    (void)tv;
+    if (!js || !js->host.on_dom || argc < 1) return JS_UNDEFINED;
+    JS_ToInt32(ctx, &op, argv[0]);
+    if (argc > 1) JS_ToInt32(ctx, &n, argv[1]);
+    if (argc > 2) JS_ToInt32(ctx, &m, argv[2]);
+    if (argc > 3 && !JS_IsNull(argv[3]) && !JS_IsUndefined(argv[3])) a = JS_ToCString(ctx, argv[3]);
+    if (argc > 4 && !JS_IsNull(argv[4]) && !JS_IsUndefined(argv[4])) b = JS_ToCString(ctx, argv[4]);
+    int r = js->host.on_dom(js->host.userCtx, op, n, m, a, b, &out);
+    if (a) JS_FreeCString(ctx, a);
+    if (b) JS_FreeCString(ctx, b);
+    if (!out) return JS_NewInt32(ctx, r);
+    JSValue v = JS_NewString(ctx, out);
+    free(out);
+    return v;
+}
+/* ---- modules */
+static void qjs_log_exception(JS_ENGINE* js)
+{
+    JSValue exc = JS_GetException(js->ctx); const char* es = JS_ToCString(js->ctx, exc);
+    if (es) { js_console_push(js, 2, es); JS_FreeCString(js->ctx, es); }
+    JS_FreeValue(js->ctx, exc);
+}
+static char* qjs_mod_name(JSContext* ctx, const char* base, const char* name, void* opaque)
+{
+    JS_ENGINE* js = (JS_ENGINE*)opaque; char out[1024]; const char* want = name; const char* mapped = 0; char full[1024];
+    int bare = !(name[0] == '/' || name[0] == '.' || strstr(name, "://"));
+    if (bare)
+    {
+        /* Import map: the whole name, or the longest entry that ends in '/' */
+        JSValue g = JS_GetGlobalObject(ctx), m = JS_GetPropertyStr(ctx, g, "__importmap");
+        if (JS_IsObject(m))
+        {
+            char key[256]; int n = (int)strlen(name); if (n > 255) n = 255;
+            for (int k = n; k > 0 && !mapped; k--)
+            {
+                if (k < n && name[k - 1] != '/') continue;
+                memcpy(key, name, (size_t)k); key[k] = '\0';
+                JSValue v = JS_GetPropertyStr(ctx, m, key);
+                if (JS_IsString(v) && (mapped = JS_ToCString(ctx, v))) { snprintf(full, sizeof(full), "%s%s", mapped, name + k); want = full; }
+                JS_FreeValue(ctx, v);
+            }
+        }
+        JS_FreeValue(ctx, m); JS_FreeValue(ctx, g);
+        if (!mapped) { JS_ThrowReferenceError(ctx, "module '%s' has no address", name); return 0; }
+        JS_FreeCString(ctx, mapped);
+    }
+    if (!js->host.on_module || !js->host.on_module(js->host.userCtx, bare ? "" : base, want, out, sizeof(out), 0, 0)) { JS_ThrowReferenceError(ctx, "cannot find module '%s'", name); return 0; }
+    return js_strdup(ctx, out);
+}
+static void qjs_mod_meta(JSContext* ctx, JSModuleDef* m, const char* url)
+{
+    JSValue meta = JS_GetImportMeta(ctx, m);
+    if (JS_IsObject(meta)) JS_DefinePropertyValueStr(ctx, meta, "url", JS_NewString(ctx, url), JS_PROP_C_W_E);
+    JS_FreeValue(ctx, meta);
+}
+static JSModuleDef* qjs_mod_load(JSContext* ctx, const char* url, void* opaque)
+{
+    JS_ENGINE* js = (JS_ENGINE*)opaque; char out[1024]; char* body = 0; int len = 0; JSValue f;
+    if (!js->host.on_module || !js->host.on_module(js->host.userCtx, "", url, out, sizeof(out), &body, &len) || !body) { JS_ThrowReferenceError(ctx, "cannot load module '%s'", url); return 0; }
+    if (js->host.get_tick) js->evalDeadlineMs = js->host.get_tick(js->host.userCtx) + 3000U;       /* loading does not count */
+    f = JS_Eval(ctx, body, (size_t)len, url, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    free(body);
+    if (JS_IsException(f)) return 0;
+    JSModuleDef* m = (JSModuleDef*)JS_VALUE_GET_PTR(f);
+    qjs_mod_meta(ctx, m, url);
+    JS_FreeValue(ctx, f);
+    return m;
+}
+int js_eval_module(JS_ENGINE* js, const char* url, const char* code, int codeLen)
+{
+    static int serial = 0; char name[1100]; int ok = 0; char* z;
+    if (!js || !js->ctx || !code || codeLen <= 0) return 0;
+    if (!(z = (char*)malloc((size_t)codeLen + 1))) return 0;
+    memcpy(z, code, (size_t)codeLen); z[codeLen] = '\0';
+    js->scriptsExec++;
+    js->hasDeadline = (js->host.get_tick != 0);
+    if (js->hasDeadline) js->evalDeadlineMs = js->host.get_tick(js->host.userCtx) + 3000U;
+    /* Names have to differ, or the second script inside a page would be taken for the first */
+    snprintf(name, sizeof(name), "%s#jg%d", url, ++serial);
+    JSValue f = JS_Eval(js->ctx, z, (size_t)codeLen, name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    free(z);
+    if (JS_IsException(f)) qjs_log_exception(js);
+    else
+    {
+        qjs_mod_meta(js->ctx, (JSModuleDef*)JS_VALUE_GET_PTR(f), url);
+        JSValue r = JS_EvalFunction(js->ctx, f);        /* a promise */
+        if (JS_IsException(r)) qjs_log_exception(js);
+        else
+        {
+            qjs_flush_jobs(js);
+            if (JS_IsObject(r) && JS_PromiseState(js->ctx, r) == JS_PROMISE_REJECTED)
+            {
+                JSValue e = JS_PromiseResult(js->ctx, r); const char* es = JS_ToCString(js->ctx, e);
+                if (es) { js_console_push(js, 2, es); JS_FreeCString(js->ctx, es); }
+                JS_FreeValue(js->ctx, e);
+            }
+            else ok = 1;
+        }
+        JS_FreeValue(js->ctx, r);
+    }
+    qjs_flush_jobs(js);
+    js->hasDeadline = 0;
+    if (js->dirtyRepaint && js->host.on_repaint) { js->dirtyRepaint = 0; js->host.on_repaint(js->host.userCtx); }
+    return ok;
+}
+void js_import_map(JS_ENGINE* js, const char* json)
+{
+    if (!js || !js->ctx || !json) return;
+    JSValue v = JS_ParseJSON(js->ctx, json, strlen(json), "<importmap>");
+    if (JS_IsException(v)) { qjs_log_exception(js); return; }
+    JSValue g = JS_GetGlobalObject(js->ctx), im = JS_GetPropertyStr(js->ctx, v, "imports");
+    if (JS_IsObject(im)) JS_SetPropertyStr(js->ctx, g, "__importmap", im); else JS_FreeValue(js->ctx, im);
+    JS_FreeValue(js->ctx, g); JS_FreeValue(js->ctx, v);
+}
+/* __module(url, code): for scripts that a script adds; without code the address is loaded */
+static JSValue qjs_page_module(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    JS_ENGINE* js = get_eng(ctx); const char *u, *c; char out[1024]; char* body = 0; int len = 0, ok = 0; size_t cl = 0;
+    (void)tv;
+    if (!js || argc < 2 || !(u = JS_ToCString(ctx, argv[0]))) return JS_FALSE;
+    c = JS_IsString(argv[1]) ? JS_ToCStringLen(ctx, &cl, argv[1]) : 0;
+    if (c) ok = js_eval_module(js, u, c, (int)cl);
+    else if (js->host.on_module && js->host.on_module(js->host.userCtx, "", u, out, sizeof(out), &body, &len) && body) { ok = js_eval_module(js, out, body, len); free(body); }
+    if (c) JS_FreeCString(ctx, c);
+    JS_FreeCString(ctx, u);
+    return JS_NewBool(ctx, ok);
+}
+
+static const double* arg_doubles(JSContext* ctx, JSValueConst v, int* n, JSValue* hold)
+{
+    size_t off = 0, len = 0, one = 0, all = 0; *n = 0; *hold = JS_UNDEFINED;
+    if (!JS_IsObject(v)) return 0;
+    *hold = JS_GetTypedArrayBuffer(ctx, v, &off, &len, &one);
+    if (JS_IsException(*hold)) { JS_FreeValue(ctx, JS_GetException(ctx)); *hold = JS_UNDEFINED; return 0; }
+    uint8_t* p = JS_GetArrayBuffer(ctx, &all, *hold);
+    if (!p || one != 8 || off + len > all) return 0;
+    *n = (int)(len / 8);
+    return (const double*)(p + off);
+}
+/* __cv(canvas, what, state, path or text, paint, picture): see web_layout_canvas.h */
+static JSValue qjs_page_cv(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    JS_ENGINE* js = get_eng(ctx); int32_t n = 0, kind = 0, src = 0; int ns, np, nq; double out = 0; JSValue h[3]; const char* text = 0;
+    (void)tv;
+    if (!js || !js->host.on_canvas_draw || argc < 6) return JS_FALSE;
+    JS_ToInt32(ctx, &n, argv[0]); JS_ToInt32(ctx, &kind, argv[1]); JS_ToInt32(ctx, &src, argv[5]);
+    const double *s = arg_doubles(ctx, argv[2], &ns, &h[0]), *p = arg_doubles(ctx, argv[3], &np, &h[1]), *q = arg_doubles(ctx, argv[4], &nq, &h[2]);
+    if (JS_IsString(argv[3])) text = JS_ToCString(ctx, argv[3]);
+    int ok = js->host.on_canvas_draw(js->host.userCtx, n, kind, s, ns, p, np, text, q, nq, src, &out);
+    if (text) JS_FreeCString(ctx, text);
+    for (int i = 0; i < 3; i++) JS_FreeValue(ctx, h[i]);
+    if (kind < 6 || kind > 7) js->dirtyRepaint = 1;
+    return ok && (kind == 6 || kind == 7) ? JS_NewFloat64(ctx, out) : JS_NewBool(ctx, ok);
+}
+/* The bytes of a typed array */
+static const uint8_t* arg_bytes(JSContext* ctx, JSValueConst v, size_t* n, JSValue* hold)
+{
+    size_t off = 0, one = 0, all = 0; *n = 0;
+    *hold = JS_GetTypedArrayBuffer(ctx, v, &off, n, &one);
+    if (JS_IsException(*hold)) { JS_FreeValue(ctx, JS_GetException(ctx)); *hold = JS_UNDEFINED; *n = 0; return 0; }
+    uint8_t* p = JS_GetArrayBuffer(ctx, &all, *hold);
+    if (!p || off + *n > all) { *n = 0; return 0; }
+    return p + off;
+}
+/* __b64(Uint8Array): text */
+static JSValue qjs_page_b64(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    static const char k[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; size_t n = 0, o = 0; JSValue h, r = JS_NULL;
+    (void)tv;
+    if (argc < 1) return JS_NULL;
+    const uint8_t* s = arg_bytes(ctx, argv[0], &n, &h); char* out = (char*)malloc((n + 2) / 3 * 4 + 1);
+    if (out)
+    {
+        for (size_t i = 0; i < n; i += 3)
+        {
+            unsigned int v = (unsigned int)s[i] << 16 | (i + 1 < n ? (unsigned int)s[i + 1] << 8 : 0) | (i + 2 < n ? s[i + 2] : 0);
+            out[o++] = k[v >> 18]; out[o++] = k[v >> 12 & 63]; out[o++] = i + 1 < n ? k[v >> 6 & 63] : '='; out[o++] = i + 2 < n ? k[v & 63] : '=';
+        }
+        r = JS_NewStringLen(ctx, out, o); free(out);
+    }
+    JS_FreeValue(ctx, h);
+    return r;
+}
+/* __unb64(text): ArrayBuffer, null when it is not base64 */
+static JSValue qjs_page_unb64(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    size_t n = 0, o = 0, k = 0; unsigned int v = 0; int pad = 0, bad = 0; JSValue r = JS_NULL;
+    (void)tv;
+    const char* s = argc > 0 ? JS_ToCStringLen(ctx, &n, argv[0]) : 0;
+    if (!s) return JS_NULL;
+    uint8_t* out = (uint8_t*)malloc(n / 4 * 3 + 4);
+    for (size_t i = 0; out && i < n && !bad; i++)
+    {
+        char c = s[i]; int d;
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\f') continue;
+        if (c == '=') { pad++; continue; }
+        d = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1;
+        if (d < 0 || pad) { bad = 1; break; }
+        v = (v << 6 | (unsigned int)d) & 0xFFFFFF;
+        if ((k++ & 3) == 3) { out[o++] = (uint8_t)(v >> 16); out[o++] = (uint8_t)(v >> 8); out[o++] = (uint8_t)v; }
+    }
+    if ((k & 3) == 1 || pad > 2) bad = 1;
+    if ((k & 3) == 2 && out) out[o++] = (uint8_t)(v >> 4);
+    if ((k & 3) == 3 && out) { out[o++] = (uint8_t)(v >> 10); out[o++] = (uint8_t)(v >> 2); }
+    if (out && !bad) r = JS_NewArrayBufferCopy(ctx, out, o);
+    if (out) free(out);
+    JS_FreeCString(ctx, s);
+    return r;
+}
+/* __png(width, height, Uint8ClampedArray): a PNG file, not compressed */
+static void png_chunk(uint8_t** w, const char* type, const uint8_t* d, size_t n, const unsigned int* t)
+{
+    uint8_t* p = *w; unsigned int c = 0xFFFFFFFFU;
+    p[0] = (uint8_t)(n >> 24); p[1] = (uint8_t)(n >> 16); p[2] = (uint8_t)(n >> 8); p[3] = (uint8_t)n;
+    memcpy(p + 4, type, 4); if (n && d != p + 8) memcpy(p + 8, d, n);
+    for (size_t i = 4; i < n + 8; i++) c = t[(c ^ p[i]) & 255] ^ c >> 8;
+    c = ~c; p += n + 8; p[0] = (uint8_t)(c >> 24); p[1] = (uint8_t)(c >> 16); p[2] = (uint8_t)(c >> 8); p[3] = (uint8_t)c;
+    *w = p + 4;
+}
+static JSValue qjs_page_png(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    static unsigned int t[256]; static const uint8_t sig[8] = {137, 80, 78, 71, 13, 10, 26, 10}; int32_t w = 0, h = 0; size_t n = 0; JSValue hold, r = JS_NULL;
+    (void)tv;
+    if (argc < 3) return JS_NULL;
+    JS_ToInt32(ctx, &w, argv[0]); JS_ToInt32(ctx, &h, argv[1]);
+    const uint8_t* s = arg_bytes(ctx, argv[2], &n, &hold);
+    if (s && w > 0 && h > 0 && w <= 8192 && h <= 8192 && (size_t)w * (size_t)h * 4 <= n)
+    {
+        size_t row = (size_t)w * 4 + 1, raw = row * (size_t)h, blocks = (raw + 65534) / 65535, z = raw + blocks * 5 + 6, at = 0, y = 0, x = 0; uint8_t hd[13] = {0}, *out = (uint8_t*)malloc(z + 100), *p = out, *q; unsigned int a = 1, b = 0;
+        if (!t[1]) for (unsigned int i = 0; i < 256; i++) { unsigned int c = i; for (int k = 0; k < 8; k++) c = c & 1 ? c >> 1 ^ 0xEDB88320U : c >> 1; t[i] = c; }
+        if (out)
+        {
+            memcpy(p, sig, 8); p += 8;
+            hd[0] = (uint8_t)(w >> 24); hd[1] = (uint8_t)(w >> 16); hd[2] = (uint8_t)(w >> 8); hd[3] = (uint8_t)w; hd[4] = (uint8_t)(h >> 24); hd[5] = (uint8_t)(h >> 16); hd[6] = (uint8_t)(h >> 8); hd[7] = (uint8_t)h; hd[8] = 8; hd[9] = 6;
+            png_chunk(&p, "IHDR", hd, 13, t);
+            q = p + 8; *q++ = 0x78; *q++ = 1;
+            while (at < raw)
+            {
+                size_t l = raw - at > 65535 ? 65535 : raw - at;
+                *q++ = at + l == raw; *q++ = (uint8_t)l; *q++ = (uint8_t)(l >> 8); *q++ = (uint8_t)~l; *q++ = (uint8_t)(~l >> 8);
+                for (size_t i = 0; i < l; i++) { uint8_t c = x ? s[y * (row - 1) + x - 1] : 0; if (++x == row) { x = 0; y++; } *q++ = c; a += c; if (a >= 65521) a -= 65521; b += a; if (b >= 65521) b -= 65521; }
+                at += l;
+            }
+            *q++ = (uint8_t)(b >> 8); *q++ = (uint8_t)b; *q++ = (uint8_t)(a >> 8); *q++ = (uint8_t)a;
+            png_chunk(&p, "IDAT", p + 8, z, t); png_chunk(&p, "IEND", 0, 0, t);
+            r = JS_NewArrayBufferCopy(ctx, out, (size_t)(p - out)); free(out);
+        }
+    }
+    JS_FreeValue(ctx, hold);
+    return r;
+}
+static JSValue qjs_page_canvas(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    JS_ENGINE* js = get_eng(ctx); int32_t n = 0; int w = 0, h = 0; char id[32];
+    (void)tv;
+    if (!js || !js->host.on_canvas_get || argc < 2) return JS_NULL;
+    JS_ToInt32(ctx, &n, argv[0]);
+    snprintf(id, sizeof(id), "__w%d", (int)n);
+    WEB_CANVAS* cv = (WEB_CANVAS*)js->host.on_canvas_get(js->host.userCtx, id, &w, &h);
+    return cv ? qjs_make_ctx2d(ctx, cv, id, argv[1]) : JS_NULL;
+}
+
 static void qjs_install_dom(JSContext* ctx)
 {
     JSValue global = JS_GetGlobalObject(ctx);
@@ -1598,6 +1878,28 @@ static void qjs_install_dom(JSContext* ctx)
     JSValue qr = JS_Eval(ctx, qmt, strlen(qmt), "<qm>", JS_EVAL_TYPE_GLOBAL);
     JS_FreeValue(ctx, qr);
 
+    JS_ENGINE* js = get_eng(ctx);
+    js->domMode = 0;
+    if (js->host.on_dom && js->host.on_dom(js->host.userCtx, 0, 0, 0, 0, 0, 0))
+    {
+        JS_SetPropertyStr(ctx, global, "__dom", JS_NewCFunction(ctx, qjs_dom, "__dom", 5));
+        JS_SetPropertyStr(ctx, global, "__module", JS_NewCFunction(ctx, qjs_page_module, "__module", 2));
+        JS_SetPropertyStr(ctx, global, "__b64", JS_NewCFunction(ctx, qjs_page_b64, "__b64", 1));
+        JS_SetPropertyStr(ctx, global, "__unb64", JS_NewCFunction(ctx, qjs_page_unb64, "__unb64", 1));
+        JS_SetPropertyStr(ctx, global, "__png", JS_NewCFunction(ctx, qjs_page_png, "__png", 3));
+        JS_SetPropertyStr(ctx, global, "__cv", JS_NewCFunction(ctx, qjs_page_cv, "__cv", 6));
+        JS_SetPropertyStr(ctx, global, "__canvas", JS_NewCFunction(ctx, qjs_page_canvas, "__canvas", 2));
+        JSValue v = JS_Eval(ctx, kDomBootstrap, sizeof(kDomBootstrap) - 1, "<dom>", JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(v))
+        {
+            JSValue exc = JS_GetException(ctx); const char* es = JS_ToCString(ctx, exc);
+            if (es) { js_console_push(js, 2, es); JS_FreeCString(ctx, es); }
+            JS_FreeValue(ctx, exc);
+        }
+        else js->domMode = 1;
+        JS_FreeValue(ctx, v);
+    }
+
     JS_FreeValue(ctx, global);
 }
 
@@ -1609,9 +1911,10 @@ static void qjs_init_vm(JS_ENGINE* js)
     static const JSClassDef kCtx2dDef = { "CanvasRenderingContext2D", qjs_ctx2d_finalizer };
     JS_NewClass(js->rt, g_ctx2dClassId, &kCtx2dDef);
 
-    JS_SetMemoryLimit(js->rt, 48U * 1024U * 1024U);
+    JS_SetMemoryLimit(js->rt, 128U * 1024U * 1024U);
     JS_SetMaxStackSize(js->rt, 512U * 1024U);
     JS_SetInterruptHandler(js->rt, qjs_interrupt_handler, js);
+    JS_SetModuleLoaderFunc(js->rt, qjs_mod_name, qjs_mod_load, js);
     js->ctx = JS_NewContext(js->rt);
     if (!js->ctx) { JS_FreeRuntime(js->rt); js->rt = 0; return; }
     JS_SetContextOpaque(js->ctx, js);
@@ -1778,9 +2081,51 @@ int js_tick_timers(JS_ENGINE* js, unsigned int nowMs)
     return fired;
 }
 
+int js_has_page(const JS_ENGINE* js) { return js && js->ctx && js->domMode; }
+
+static int qjs_page_call(JS_ENGINE* js, const char* fn, int argc, JSValue* argv)
+{
+    JSValue g = JS_GetGlobalObject(js->ctx), f = JS_GetPropertyStr(js->ctx, g, fn); int r = 0;
+    js->hasDeadline = (js->host.get_tick != 0);
+    if (js->hasDeadline) js->evalDeadlineMs = js->host.get_tick(js->host.userCtx) + 2000U;
+    if (JS_IsFunction(js->ctx, f))
+    {
+        JSValue v = JS_Call(js->ctx, f, g, argc, argv);
+        if (JS_IsException(v))
+        {
+            JSValue exc = JS_GetException(js->ctx); const char* es = JS_ToCString(js->ctx, exc);
+            if (es) { js_console_push(js, 2, es); JS_FreeCString(js->ctx, es); }
+            JS_FreeValue(js->ctx, exc);
+        }
+        else r = JS_ToBool(js->ctx, v) > 0;
+        JS_FreeValue(js->ctx, v);
+    }
+    qjs_flush_jobs(js);
+    js->hasDeadline = 0;
+    for (int i = 0; i < argc; i++) JS_FreeValue(js->ctx, argv[i]);
+    JS_FreeValue(js->ctx, f);
+    JS_FreeValue(js->ctx, g);
+    if (js->dirtyRepaint && js->host.on_repaint) { js->dirtyRepaint = 0; js->host.on_repaint(js->host.userCtx); }
+    return r;
+}
+int js_page_event(JS_ENGINE* js, int node, const char* type, int x, int y, int key, int ctrl, int shift)
+{
+    if (!js_has_page(js)) return 0;
+    JSContext* c = js->ctx;
+    JSValue a[7] = { JS_NewInt32(c, node), JS_NewString(c, type), JS_NewInt32(c, x), JS_NewInt32(c, y), JS_NewInt32(c, key), JS_NewBool(c, ctrl), JS_NewBool(c, shift) };
+    return qjs_page_call(js, "__fire", 7, a);
+}
+void js_current_script(JS_ENGINE* js, int node)
+{
+    if (!js_has_page(js)) return;
+    JSValue a[1] = { JS_NewInt32(js->ctx, node) };
+    qjs_page_call(js, "__script", 1, a);
+}
+
 int js_dispatch_event(JS_ENGINE* js, const char* targetId, const char* eventType, int x, int y, int keyCode)
 {
     if (!js || !js->ctx || !targetId || !eventType) return 0;
+    if (js->domMode) return !js_page_event(js, strcmp(targetId, "__window__") == 0 ? -2 : -1, eventType, x, y, keyCode, 0, 0);
     int fired = 0;
     JSValue ev = JS_NewObject(js->ctx);
     JS_SetPropertyStr(js->ctx, ev, "type", JS_NewString(js->ctx, eventType));

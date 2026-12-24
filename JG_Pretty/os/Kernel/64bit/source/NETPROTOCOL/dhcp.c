@@ -134,11 +134,20 @@ int dhcp_config_if (netif_t *netif)
 	while (pos < 300)
 		request.buffer[pos++] = 0;
 
+	/* recv() overwrites request.buffer, so keep the packet for retransmissions */
+	char tx_packet[600];
+	unsigned int tx_len = pos;
+	int request_try = 0;
+	xid = (unsigned) GetTickCount () * 1103515245U + 12345U;
+	xid ^= ((unsigned) (unsigned char) netif->dev->dev_addr[4] << 8) | (unsigned char) netif->dev->dev_addr[5];
+	request.bootp_header->xid = xid;
+	memcpy (tx_packet, request.buffer, tx_len);
+
 	int recv_ret = -1;
-	for (int attempt = 0; attempt < 2; attempt++) {
+	for (int attempt = 0; attempt < 4; attempt++) {
 		Printf ("DHCP client -> sending DISCOVER (%s try %d)\n",
 			netif->dev->name ? netif->dev->name : "if", attempt + 1);
-		if (send (sock, request.buffer, pos, 0) < 0) {
+		if (send (sock, tx_packet, tx_len, 0) < 0) {
 			Printf ("DHCP client -> Can't send DISCOVER.\n");
 			ret = DHCP_CANT_SEND_REQUEST;
 			goto clear;
@@ -247,6 +256,7 @@ int dhcp_config_if (netif_t *netif)
 		goto configure;
 
 	pos = dhcp_request_header_prepare (request, netif, DHCP_MESSAGE_TYPE_BOOTREQUEST);
+	request.bootp_header->xid = xid;
 
 	buffer[0] = DHCP_OPTION_VALUE_DHCPREQUEST;
 	pos = dhcp_request_option_add (request, DHCP_OPTION_MESSAGE_TYPE, buffer, 1, pos);
@@ -261,8 +271,12 @@ int dhcp_config_if (netif_t *netif)
 	while (pos < 300)
 		request.buffer[pos++] = 0;
 
-	Printf ("DHCP client -> sending REQUEST\n");
-	if (send (sock, request.buffer, pos, 0) < 0) {
+	tx_len = pos;
+	memcpy (tx_packet, request.buffer, tx_len);
+
+send_request:
+	Printf ("DHCP client -> sending REQUEST (try %d)\n", request_try + 1);
+	if (send (sock, tx_packet, tx_len, 0) < 0) {
 		Printf ("DHCP client -> Can't send REQUEST.\n");
 		ret = DHCP_CANT_SEND_REQUEST;
 		goto clear;
@@ -270,6 +284,8 @@ int dhcp_config_if (netif_t *netif)
 
 recv_dhcpack:
 	if ((recv_ret = recv (sock, request.buffer, DHCP_REQUEST_MAX_LEN, 0)) < (int) sizeof (dhcp_bootp_header_t)) {
+		if (++request_try < 3)
+			goto send_request;
 		Printf ("DHCP client -> Can't receive ACK (%d)\n", recv_ret);
 		ret = DHCP_CANT_RECV_RESPONSE;
 		goto clear;

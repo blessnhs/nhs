@@ -7,22 +7,32 @@
 #include "checksum.h"
 #include "../Utility.h"
 
-static unsigned int checksum16_acc (unsigned int sum, const void *_buf, int len)
+/*
+ * One's complement sums can be added in any word size and folded later, so 32 bytes are
+ * summed per step as eight 32-bit words in a 64-bit accumulator.
+ */
+static unsigned int checksum16_acc (unsigned int start, const void *_buf, int len)
 {
 	const unsigned char *p = (const unsigned char *) _buf;
+	unsigned long sum = start;
 
+	while (len >= 32) {
+		const unsigned int *w = (const unsigned int *) p;	/* x86 allows unaligned loads */
+		sum += (unsigned long) w[0] + w[1] + w[2] + w[3] + w[4] + w[5] + w[6] + w[7];
+		p += 32;
+		len -= 32;
+	}
 	while (len > 1) {
-		unsigned short word = (unsigned short) p[0] | ((unsigned short) p[1] << 8);
-		sum += word;
+		sum += (unsigned long) (p[0] | ((unsigned int) p[1] << 8));
 		p += 2;
 		len -= 2;
 	}
+	if (len == 1)
+		sum += p[0];
 
-	if (len == 1) {
-		sum += (unsigned short) p[0];
-	}
-
-	return sum;
+	while (sum >> 32)
+		sum = (sum & 0xffffffffUL) + (sum >> 32);
+	return (unsigned int) ((sum & 0xffff) + (sum >> 16));
 }
 
 static unsigned short checksum16_fold (unsigned int sum)

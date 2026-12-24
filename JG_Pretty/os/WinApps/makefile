@@ -11,7 +11,7 @@ CFLAGS32 = -target i386-unknown-windows -ffreestanding -fno-stack-protector \
 .PHONY: all clean
 
 # Note: videoplayer.exe is prebuilt with FFmpeg MSVC /MT (see scratch/build_videoplayer.bat)
-all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe launcher/launcher.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
+all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe clock/clock.exe jgedit/jgedit.exe hexedit/hexedit.exe musicplayer/musicplayer.exe filediff/filediff.exe launcher/launcher.exe calendar/calendar.exe jgblocks/jgblocks.exe jgrobot/jgrobot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -83,7 +83,7 @@ ws2_32.lib: ws2_32.def
 web_video.obj: web_video.c web_video.h
 	$(CLANG) $(CFLAGS) -O2 -msse2 $(VIDEO_FLAGS) -c -o $@ $<
 
-tls_client.obj: tls_client.c tls_client.h
+tls_client.obj: tls_client.c tls_client.h tls_cert.h tls_roots.h
 	$(CLANG) $(CFLAGS) -O2 -msse2 -c -o $@ $<
 
 img_decode.obj: img_decode.c img_decode.h
@@ -113,7 +113,7 @@ QuickJS/quickjs.obj: QuickJS/src/quickjs.c
 web_html5.obj: web_html5.c web_html5.h
 	$(CLANG) $(CFLAGS) -IQuickJS/compat -O2 -msse2 -c -o $@ $<
 
-js_quickjs.obj: js_quickjs.c js_engine.h web_html5.h QuickJS/src/quickjs.h
+js_quickjs.obj: js_quickjs.c js_dom.h js_engine.h web_html5.h QuickJS/src/quickjs.h
 	$(CLANG) $(CFLAGS) -IQuickJS/compat -IQuickJS/src -c -o $@ $<
 
 yt_decipher.obj: yt_decipher.c yt_decipher.h js_engine.h
@@ -125,10 +125,13 @@ js_engine.obj: js_engine.c js_engine.h
 web_auth.obj: web_auth.c web_auth.h
 	$(CLANG) $(CFLAGS) -c -o $@ $<
 
-webbrowser.obj: webbrowser.c webtoon_portal.h naver_portal.h tls_client.h img_decode.h js_engine.h yt_decipher.h web_video.h web_auth.h web_html5.h utf8_euckr.h
+web_layout.obj: web_layout.c web_layout.h web_layout_css.h web_layout_box.h web_layout_svg.h web_layout_canvas.h web_layout_fx.h web_layout_paint.h web_layout_edit.h web_layout_dom.h web_html5.h utf8_euckr.h
 	$(CLANG) $(CFLAGS) -O2 -msse2 -c -o $@ $<
 
-webbrowser/webbrowser.exe: webbrowser.obj web_html5.obj tls_client.obj img_decode.obj $(QJS_OBJS) yt_decipher.obj web_video.obj web_auth.obj $(EDGE264_OBJ) $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib winmm.lib msvcrt.lib
+webbrowser.obj: webbrowser.c web_view.h web_layout.h browser_core.h browser_modern.h modern_pages.h webtoon_portal.h naver_portal.h tls_client.h img_decode.h js_engine.h yt_decipher.h web_video.h web_auth.h web_html5.h utf8_euckr.h
+	$(CLANG) $(CFLAGS) -O2 -msse2 -c -o $@ $<
+
+webbrowser/webbrowser.exe: webbrowser.obj web_layout.obj web_html5.obj tls_client.obj img_decode.obj $(QJS_OBJS) yt_decipher.obj web_video.obj web_auth.obj $(EDGE264_OBJ) $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib winmm.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
@@ -140,6 +143,7 @@ display/display.exe: display.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ display.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 
+explorer.obj: explorer.c utf8_euckr.h
 explorer/explorer.exe: explorer.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ explorer.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
@@ -195,6 +199,31 @@ screenshot/screenshot.exe: screenshot.obj kernel32.lib user32.lib gdi32.lib comd
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
+clock.obj hexedit.obj filediff.obj: jgapp.h
+jgedit.obj: jgapp.h utf8_euckr.h
+musicplayer.obj: musicplayer.c jgapp.h VideoCodecs/helix/aacdec.h
+	$(CLANG) $(CFLAGS) $(VIDEO_FLAGS) -c -o $@ $<
+
+clock/clock.exe: clock.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib winmm.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+jgedit/jgedit.exe: jgedit.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+hexedit/hexedit.exe: hexedit.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+musicplayer/musicplayer.exe: musicplayer.obj $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib winmm.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+filediff/filediff.exe: filediff.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
 launcher/launcher.exe: launcher.obj kernel32.lib user32.lib gdi32.lib shell32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
@@ -207,3 +236,22 @@ Drivers/%.sys: Drivers/%.obj
 
 clean:
 	rm -f *.obj *.lib *.exp *.exe */*.exe $(VIDEO_CODEC_OBJECTS)
+
+calendar.obj: calendar.c utf8_euckr.h
+calendar/calendar.exe: calendar.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+jgblocks.obj: jgblocks.c jg_game.h
+	$(CLANG) $(CFLAGS) -O2 -c -o $@ $<
+
+jgblocks/jgblocks.exe: jgblocks.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+jgrobot.obj: jgrobot.c jg_game.h
+	$(CLANG) $(CFLAGS) -O2 -c -o $@ $<
+
+jgrobot/jgrobot.exe: jgrobot.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^

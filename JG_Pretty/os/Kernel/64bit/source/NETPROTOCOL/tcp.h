@@ -35,6 +35,18 @@
 #define PROTO_TCP_CONN_STATE_CLOSE		0x20
 #define PROTO_TCP_CONN_STATE_ESTABILISHERROR	0x40
 
+/* ---- Tuning ---- */
+#define TCP_MSS			1460		/* Ethernet MTU 1500 - IP 20 - TCP 20 */
+#define TCP_MSS_DEFAULT		536		/* RFC 1122: peer did not send an MSS option */
+#define TCP_RCVBUF		(4 * 1024 * 1024)	/* Bytes a peer may have in flight towards us */
+#define TCP_RCV_SCALE		7		/* 65535 << 7 covers TCP_RCVBUF */
+#define TCP_CWND_MAX		(2 * 1024 * 1024)
+#define TCP_RTO_INIT		1000		/* ms */
+#define TCP_RTO_MIN		200
+#define TCP_RTO_MAX		8000
+#define TCP_MAX_RETRIES		8
+#define TCP_SYN_BACKLOG		64		/* Half-open + not yet accepted, per listener */
+
 enum TCPSocketState {
 	TCP_SOCKET_STATE_INITIAL,
 	TCP_SOCKET_STATE_SYN_SENT,
@@ -44,49 +56,73 @@ enum TCPSocketState {
 	TCP_SOCKET_STATE_CLOSED
 };
 
-/* TCPv4 connection structure */
+/* One segment. Payload lives in the same allocation so a packet costs one buffer. */
+typedef struct TCPPacket {
+	struct TCPPacket *next;
+	uint32_t seq;
+	uint16_t size;
+	uint8_t flags;
+	uint8_t resent;			/* Sent again since the loss was noticed */
+	uint8_t sacked;			/* The peer has it, only something before it is missing */
+	uint32_t resent_nxt;		/* snd_nxt at that moment */
+	uint8_t *data;			/* Points into buf; moves forward when trimmed */
+	uint8_t buf[TCP_MSS];
+} TCPPacket;
+
+/* TCPv4 connection. Everything below is protected by mutex_tcp in tcp.c. */
 typedef struct proto_tcp_conn_context {
 	struct proto_tcp_conn_context *next, *prev;
 
 	net_ipv4 ip_source;
 	net_ipv4 ip_dest;
-
 	net_port port_source;	/* host byte order */
 	net_port port_dest;		/* network byte order */
 
-	volatile unsigned checkedask;
-
-	volatile unsigned seq;
-	volatile unsigned ack;
-
-	volatile unsigned short flags;
-	volatile unsigned char state;
-	unsigned char bind;
+	volatile enum TCPSocketState state;
+	volatile unsigned short flags;	/* O_NONBLOCK */
 	unsigned short fd;
-	unsigned char cross;
-
+	unsigned char bind;		/* Listening socket */
+	unsigned char pending;		/* Created by a SYN, not returned by accept() yet */
+	unsigned char orphan;		/* close() was called; kept until data and FIN are delivered */
+	struct proto_tcp_conn_context *listener;
 	netif_t *netif;
 
-	volatile unsigned int len;
+	/* Receive side */
+	volatile uint32_t rcv_nxt;	/* Next byte expected from the peer */
+	uint32_t rcv_read;		/* Next byte the application will read */
+	uint32_t rcv_adv;		/* Right edge of the window we last advertised */
+	TCPPacket *rcv_first, *rcv_last;	/* In order, ready to read */
+	TCPPacket *ooo_first;		/* Out of order, sorted by sequence */
+	uint32_t ooo_latest;		/* Most recent out-of-order segment (first SACK block) */
+	uint32_t fin_seq;
+	unsigned char fin_seen;
+	volatile unsigned char remote_closed;	/* FIN received and everything before it too */
+	unsigned char ack_pending;	/* In-order segments not acknowledged yet */
 
-	volatile uint32_t		fNextSequence;
-	struct TCPPacket* volatile	fFirstPacket;
-	struct TCPPacket* volatile	fLastPacket;
-	struct TCPPacket* volatile	fFirstSentPacket;
-	struct TCPPacket* volatile	fLastSentPacket;
-	volatile enum TCPSocketState fState;
-	volatile enum TCPSocketState fRemoteState;
+	/* Send side */
+	uint32_t snd_una;		/* Oldest unacknowledged byte */
+	uint32_t snd_nxt;
+	uint32_t snd_wnd;		/* Peer window, already scaled */
+	TCPPacket *snd_first, *snd_last;	/* Sent, not acknowledged */
+	uint32_t cwnd, ssthresh, recover;
+	uint32_t sack_high;		/* End of the highest block the peer reported */
+	uint32_t snd_gone;		/* Of the bytes in flight: arrived or lost, not on the way */
+	uint32_t bw;			/* Estimated rate, bytes per ms */
+	uint32_t bw_bytes;		/* Acknowledged since bw_tick */
+	unsigned long bw_tick;
+	unsigned int rtt_min;
+	unsigned short mss;		/* Largest payload the peer accepts */
+	unsigned char snd_scale, rcv_scale, sack_ok;
+	unsigned char dupacks, recovering, retries, sack_seen;
 
-	long close_wait_time;
+	/* Timers (GetTickCount, ms) */
+	unsigned long rtx_tick;		/* Restarted whenever the peer makes progress */
+	unsigned long rtt_tick;
+	unsigned long close_tick;
+	uint32_t rtt_seq;
+	unsigned char rtt_active;
+	unsigned int rto, srtt, rttvar;
 } proto_tcp_conn_t;
-
-struct pseudo_header {
-	net_ipv4	source;
-	net_ipv4	destination;
-	uint8_t		pad;
-	uint8_t		protocol;
-	unsigned short		length;
-} __attribute__ ((__packed__));
 
 /* TCPv6 connection structure (seq/ack/acked_seq stored in host byte order) */
 typedef struct proto_tcp6_conn_context {
@@ -115,16 +151,6 @@ typedef struct proto_tcp6_conn_context {
 	volatile unsigned int len;
 	char *data;
 } proto_tcp6_conn_t;
-
-/* TCP server backlog structure */
-typedef struct proto_tcp_backlog_context {
-	struct proto_tcp_backlog_context *next, *prev;
-
-	net_ipv4 ip;
-	net_port port;
-	unsigned seq;
-	proto_tcp_conn_t *conn;
-} proto_tcp_backlog_t;
 
 /* TCPv6 server backlog structure */
 typedef struct proto_tcp6_backlog_context {
@@ -164,74 +190,17 @@ typedef struct proto_tcp_t {
 #define TCP_ECE		(1 << 6)
 #define TCP_CWR		(1 << 7)
 
-enum {
-	CHAIN_BUFFER_HEAD			= 0x1,
-	CHAIN_BUFFER_EMBEDDED_DATA	= 0x2,
-	CHAIN_BUFFER_FREE_DATA		= 0x4,
-	CHAIN_BUFFER_ON_STACK		= 0x8,
-};
+/* Received TCP segment (called by the IPv4 layer) */
+void HandleIPPacket (net_ipv4 sourceIP, net_ipv4 destinationIP, const void* data, size_t size);
 
-struct ChainBuffer {
-	uint32_t		fFlags:4;
-	uint32_t		fSize:14;
-	uint32_t		fTotalSize:14;
-	void			*fData;
-	struct ChainBuffer	*fNext;
-	uint8_t		fBuffer[1];
-};
-
-typedef struct TCPPacket {
-	net_ipv4	fSourceAddress;
-	net_ipv4	fDestinationAddress;
-	uint16_t	fSourcePort;
-	uint16_t	fDestinationPort;
-	uint32_t	fSequenceNumber;
-	uint32_t	fAcknowledgmentNumber;
-	void*		fData;
-	int			fSize;
-	uint8_t		fFlags;
-	struct TCPPacket*		fNext;
-} TCPPacket;
-
-struct Iterator {
-	struct ChainBuffer	*fBuffer;
-	int			fOffset;
-};
-
-proto_tcp_conn_t *net_proto_tcp_conn_check (net_ipv4 ip_source, net_port port_source, net_ipv4 ip_dest, net_port port_dest, unsigned char *ret);
-void Iterator (struct Iterator *iter, struct ChainBuffer *buffer);
-bool HasNext (struct Iterator *iter);
-uint16_t Next (struct Iterator *iter);
-void _Next (struct Iterator *iter);
-uint8_t _NextByte (struct Iterator *iter);
-uint16_t ip_checksum (struct ChainBuffer *buffer);
-uint16_t _Checksum (struct proto_ip_t *header);
-void Flatten (struct ChainBuffer *this, void *_buffer);
+/* Called by the network task: after each receive burst, and about once per millisecond */
+void net_proto_tcp_flush_acks (void);
+void net_proto_tcp_timer (void);
 
 unsigned init_net_proto_tcp ();
 unsigned init_net_proto_tcp6 ();
 
 unsigned int _rand32 (void);
 unsigned short _rand14 (void);
-
-int accept (int fd, sockaddr *addr, socklen_t *addrlen);
-int net_proto_tcp_connect (int fd, sockaddr_in *addr);
-void HandleIPPacket (net_ipv4 sourceIP, net_ipv4 destinationIP, const void* data, size_t size);
-int _WaitForState (struct proto_tcp_conn_context *conn, enum TCPSocketState state, long timeout);
-
-int SetTo (struct TCPPacket *packet, const void* data, int size, net_ipv4 sourceAddress,
-	uint16_t sourcePort, net_ipv4 destinationAddress, uint16_t destinationPort,
-	uint32_t sequenceNumber, uint32_t acknowledgmentNumber, uint8_t flags);
-
-int Write (struct proto_tcp_conn_context *context, const void* buffer, int bufferSize);
-
-unsigned short _ChecksumBuffer (struct ChainBuffer* buffer, net_ipv4 source, net_ipv4 destination, unsigned short length);
-int SSend (struct proto_tcp_conn_context *context, struct TCPPacket* packet, bool enqueue);
-int ___Send (net_ipv4 destination, uint8_t protocol, struct ChainBuffer *buffer);
-int ESend (mac_addr_t destination, uint16_t protocol, struct ChainBuffer *buffer);
-void ChainBuffer (struct ChainBuffer *this, void *data, uint32_t size, struct ChainBuffer *next, bool freeData);
-void Init (struct ChainBuffer *this, void *data, uint32_t size, struct ChainBuffer *next, uint32_t flags);
-void Append (struct ChainBuffer *buffer, struct ChainBuffer *next);
-struct ChainBuffer *DetachNext (struct ChainBuffer *buffer);
 
 #endif

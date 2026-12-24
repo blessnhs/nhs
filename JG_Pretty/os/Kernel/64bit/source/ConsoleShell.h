@@ -154,5 +154,6 @@ static void WinExecCmd( const char* pcParameterBuffer );
 static void VncCmd( const char* pcParameterBuffer );
 static void HttpCmd( const char* pcParameterBuffer );
 static void WgetCmd( const char* pcParameterBuffer );
+static void CrashTestCmd( const char* pcParameterBuffer );
 
 #endif /*__CONSOLESHELL_H__*/

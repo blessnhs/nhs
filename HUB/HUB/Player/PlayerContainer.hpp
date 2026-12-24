@@ -1,4 +1,4 @@
-#include "../Server/GSHub.h"
+﻿#include "../Server/GSHub.h"
 #include "../Room/RoomContainer.h"
 
 class GSCLIENT;

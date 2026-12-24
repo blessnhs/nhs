@@ -49,6 +49,14 @@ typedef struct
     uint16_t  length;
 } __attribute__((packed)) usb_request_t;
 
+// Recursive lock owned by a task. Unlike MUTEX it is taken over when its owner no
+// longer exists, so an application killed in the middle of a transfer cannot block USB.
+typedef struct
+{
+    volatile QWORD    owner; // task ID + 1, 0 = free
+    volatile uint32_t count;
+} usb_lock_t;
+
 typedef enum { EP_OUT, EP_IN, EP_BIDIR } usb_endpointDir_t;
 typedef enum { EP_CONTROL, EP_ISOCHRONOUS, EP_BULK, EP_INTERRUPT } usb_endpointType_t;
 struct usb_interface;
@@ -63,6 +71,14 @@ typedef struct
     bool                toggle;
     uint8_t             interval;
     uint8_t             maxBurst;
+    usb_lock_t          lock;   // one synchronous transfer at a time (toggle, transfer ring)
+
+    // Receive that stays on the transfer ring between calls (xhci_receiveBulk), zero if unused
+    void*               rxBuffer;
+    void*               rxAlloc;    // start of the allocation rxBuffer lies in
+    uint32_t            rxLength;
+    QWORD               rxSince;    // tick at which it was put on the ring
+    bool                rxArmed;
 } usb_endpoint_t;
 
 typedef enum { USB_FULLSPEED = 1, USB_LOWSPEED = 2, USB_HIGHSPEED = 3, USB_SUPERSPEED = 4 } usb_speed_t;
@@ -91,7 +107,13 @@ typedef struct
     char     serialNumber[13];
     void*    totalConfigDescriptor;
     uint16_t totalConfigDescriptorSize;
+
+    volatile bool     ready; // enumeration finished successfully
+    volatile bool     gone;  // unplugged: running transfers abort, new ones are refused
+    volatile uint32_t refs;  // tasks that are using the device right now
 } usb_device_t;
+
+#define USB_MAX_REGISTERED_DEVICES 32
 
 struct usb_deviceDescriptor
 {
@@ -216,6 +238,17 @@ typedef struct
 
 usb_device_t* usb_createDevice(port_t* port, usb_speed_t speed);
 void usb_destroyDevice(usb_device_t* device);
+// Device lifetime: every task other than the port polling task must hold a reference
+// while it uses a device. usb_quiesceDevice() waits until all references are released.
+usb_device_t* usb_acquireDevice(int slot);          // by registry slot, 0 if empty/unplugged
+bool usb_acquireDevicePtr(usb_device_t* device);    // by pointer, false if already unplugged
+void usb_releaseDevice(usb_device_t* device);
+bool usb_quiesceDevice(usb_device_t* device);
+void usb_removeInterruptTransfer(usb_transfer_t* transfer);
+void usb_delayMs(uint32_t ms);
+void usb_lock(usb_lock_t* lock);
+void usb_unlock(usb_lock_t* lock);
+void* usb_allocAligned(size_t size, size_t align); // zeroed, never freed (controller structures)
 int  usb_getRegisteredDevices(usb_device_t** outBuf, int maxCount);
 void usb_read_input_diagnostics(DWORD* values);
 void usb_setupDevice(usb_device_t* device, uint8_t address);

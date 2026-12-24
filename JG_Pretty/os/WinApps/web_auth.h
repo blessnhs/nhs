@@ -8,11 +8,11 @@
  *              + Google OAuth 2.0 Device Flow (RFC 8628) + Persistent Session Engine
  */
 
-#define WA_MAX_COOKIES      256
+#define WA_MAX_COOKIES      320
 #define WA_MAX_DOMAIN       96
 #define WA_MAX_PATH         96
 #define WA_MAX_NAME         64
-#define WA_MAX_VALUE        512
+#define WA_MAX_VALUE        4096   /* sign-in cookies are longer than 512 */
 
 typedef struct {
     char     domain[WA_MAX_DOMAIN];
@@ -23,11 +23,16 @@ typedef struct {
     uint8_t  secure;
     uint8_t  hostOnly;
     uint8_t  used;
+    uint8_t  httpOnly;    /* never shown to scripts */
+    uint8_t  sameSite;    /* 0 not given (as Lax), 1 Lax, 2 Strict, 3 None */
+    uint32_t stamp;       /* the oldest goes first when the jar is full */
 } WA_COOKIE;
 
 typedef struct {
     WA_COOKIE cookies[WA_MAX_COOKIES];
     int       cookieCount;
+    uint32_t  stamp;
+    int       dirty;      /* changed since it was saved */
 
     /* Google OAuth 2.0 Device Flow (TV / Limited-Input Device) */
     char      clientId[160];
@@ -70,9 +75,20 @@ uint64_t  wa_civil_to_unix(int year, int month, int day, int hour, int min, int 
 void      wa_sha1_hex(const unsigned char* data, unsigned int len, char outHex[41]);
 
 /* HTTP Cookie Jar */
+/* serverNow: time of the server (its Date header), 0 unknown. fromScript: document.cookie = ... */
+int       wa_set_cookie(WEB_AUTH* wa, const char* reqHost, const char* headerValue, uint64_t nowUnix, uint64_t serverNow, int fromScript);
 int       wa_parse_set_cookie(WEB_AUTH* wa, const char* reqHost, const char* headerValue, uint64_t nowUnix);
+/* "Thu, 01-Jan-1970 00:00:10 GMT", 0 if it is no date */
+uint64_t  wa_parse_date(const char* s, int len);
 int       wa_build_cookie_header(const WEB_AUTH* wa, const char* host, const char* path,
                                  int isHttps, uint64_t nowUnix, char* outBuf, int cap);
+/* site: 0 same site, 1 link from another site, 2 anything else from another site */
+int       wa_build_cookie_site(const WEB_AUTH* wa, const char* host, const char* path,
+                               int isHttps, uint64_t nowUnix, int site, char* outBuf, int cap);
+/* document.cookie */
+int       wa_script_cookies(const WEB_AUTH* wa, const char* host, const char* path,
+                            int isHttps, uint64_t nowUnix, char* outBuf, int cap);
+int       wa_same_site(const char* hostA, const char* hostB);
 int       wa_import_cookies_txt(WEB_AUTH* wa, const char* data, unsigned int len);
 void      wa_refresh_cookie_login_state(WEB_AUTH* wa);
 int       wa_has_google_session(const WEB_AUTH* wa);

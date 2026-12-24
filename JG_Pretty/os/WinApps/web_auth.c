@@ -193,14 +193,14 @@ static int path_matches(const char* reqPath, const char* cpath)
 
 static int wa_upsert_cookie(WEB_AUTH* wa, const char* domain, const char* path,
                             const char* name, const char* value,
-                            uint64_t expires, int secure, int hostOnly, int deleteIt)
+                            uint64_t expires, int secure, int hostOnly, int deleteIt, int httpOnly, int sameSite)
 {
     if (!wa || !domain || !domain[0] || !name || !name[0]) return 0;
     char normDom[WA_MAX_DOMAIN];
     wa_scopy_low(normDom, domain, sizeof(normDom));
     const char* normPath = (path && path[0]) ? path : "/";
 
-    int freeSlot = -1;
+    int freeSlot = -1, oldest = 0;
     for (int i = 0; i < WA_MAX_COOKIES; i++)
     {
         if (!wa->cookies[i].used)
@@ -208,25 +208,31 @@ static int wa_upsert_cookie(WEB_AUTH* wa, const char* domain, const char* path,
             if (freeSlot < 0) freeSlot = i;
             continue;
         }
+        if (wa->cookies[i].stamp < wa->cookies[oldest].stamp) oldest = i;
         if (strcmp(wa->cookies[i].domain, normDom) == 0 &&
             strcmp(wa->cookies[i].path, normPath) == 0 &&
             strcmp(wa->cookies[i].name, name) == 0)
         {
             if (deleteIt)
             {
-                wa->cookies[i].used = 0;
+                wa->cookies[i].used = 0; wa->dirty = 1;
                 if (wa->cookieCount > 0) wa->cookieCount--;
                 return 1;
             }
+            if (strcmp(wa->cookies[i].value, value) != 0) wa->dirty = 1;
             wa_scopy(wa->cookies[i].value, value, WA_MAX_VALUE);
             wa->cookies[i].expires  = expires;
+            wa->cookies[i].httpOnly = (uint8_t)(httpOnly ? 1 : 0);
+            wa->cookies[i].sameSite = (uint8_t)sameSite;
+            wa->cookies[i].stamp    = ++wa->stamp;
             wa->cookies[i].secure   = (uint8_t)(secure ? 1 : 0);
             wa->cookies[i].hostOnly = (uint8_t)(hostOnly ? 1 : 0);
             return 1;
         }
     }
     if (deleteIt) return 0;
-    if (freeSlot < 0) freeSlot = WA_MAX_COOKIES - 1; /* evict last slot if full */
+    wa->dirty = 1;
+    if (freeSlot < 0) freeSlot = oldest;
     else wa->cookieCount++;
 
     WA_COOKIE* c = &wa->cookies[freeSlot];
@@ -238,11 +244,74 @@ static int wa_upsert_cookie(WEB_AUTH* wa, const char* domain, const char* path,
     c->expires  = expires;
     c->secure   = (uint8_t)(secure ? 1 : 0);
     c->hostOnly = (uint8_t)(hostOnly ? 1 : 0);
+    c->httpOnly = (uint8_t)(httpOnly ? 1 : 0);
+    c->sameSite = (uint8_t)sameSite;
+    c->stamp    = ++wa->stamp;
     c->used     = 1;
     return 1;
 }
 
+uint64_t wa_parse_date(const char* s, int len)
+{
+    static const char mon[] = "janfebmaraprmayjunjulaugsepoctnovdec";
+    int day = 0, m = 0, y = -1, h = -1, mi = 0, sec = 0, i = 0;
+    while (i < len)
+    {
+        if (s[i] >= '0' && s[i] <= '9')
+        {
+            int v = 0, n = 0;
+            while (i < len && s[i] >= '0' && s[i] <= '9' && n < 5) { v = v * 10 + (s[i] - '0'); i++; n++; }
+            if (i < len && s[i] == ':' && h < 0)
+            {
+                h = v; i++;
+                while (i < len && s[i] >= '0' && s[i] <= '9' && mi < 100) mi = mi * 10 + (s[i++] - '0');
+                if (i < len && s[i] == ':') { i++; while (i < len && s[i] >= '0' && s[i] <= '9' && sec < 100) sec = sec * 10 + (s[i++] - '0'); }
+            }
+            else if (!day && n <= 2) day = v;
+            else if (y < 0) y = n <= 2 ? (v < 70 ? 2000 + v : 1900 + v) : v;
+        }
+        else if (!m && i + 3 <= len && ((s[i] | 32) >= 'a' && (s[i] | 32) <= 'z'))
+        {
+            int n = 0; char w[3];
+            for (int k = 0; k < 3; k++) w[k] = wa_low(s[i + k]);
+            for (int k = 0; k < 12; k++) if (w[0] == mon[k * 3] && w[1] == mon[k * 3 + 1] && w[2] == mon[k * 3 + 2]) m = k + 1;
+            while (i < len && (s[i] | 32) >= 'a' && (s[i] | 32) <= 'z') { i++; n++; }
+            (void)n;
+        }
+        else i++;
+    }
+    if (!day || day > 31 || !m || y < 1970 || y > 9999 || h > 23 || mi > 59 || sec > 60) return 0;
+    uint64_t t = wa_civil_to_unix(y, m, day, h < 0 ? 0 : h, mi, sec);
+    return t ? t : 1;
+}
+
+/* a.shop.co.kr and b.shop.co.kr belong together, x.co.kr and y.co.kr do not */
+static const char* site_of(const char* h)
+{
+    static const char second[] = " co or go ac ne re pe com net org gov edu ";
+    const char *p[3] = { h, h, h }; int n = 0;
+    for (const char* q = h; *q; q++) if (*q == '.') { p[0] = p[1]; p[1] = p[2]; p[2] = q + 1; n++; }
+    if (n < 2 || (h[strlen(h) - 1] >= '0' && h[strlen(h) - 1] <= '9')) return h;        /* an address is its own site */
+    int l2 = (int)(p[2] - p[1]) - 1;
+    if (strlen(p[2]) == 2 && l2 <= 3)
+        for (const char* q = second; *q; q++)
+            if (*q == ' ' && strncmp(q + 1, p[1], (size_t)l2) == 0 && q[1 + l2] == ' ') return p[0];
+    return p[1];
+}
+
+int wa_same_site(const char* a, const char* b)
+{
+    char x[256], y[256];
+    wa_scopy_low(x, a, sizeof(x)); wa_scopy_low(y, b, sizeof(y));
+    return strcmp(site_of(x), site_of(y)) == 0;
+}
+
 int wa_parse_set_cookie(WEB_AUTH* wa, const char* reqHost, const char* headerValue, uint64_t nowUnix)
+{
+    return wa_set_cookie(wa, reqHost, headerValue, nowUnix, 0, 0);
+}
+
+int wa_set_cookie(WEB_AUTH* wa, const char* reqHost, const char* headerValue, uint64_t nowUnix, uint64_t serverNow, int fromScript)
 {
     if (!wa || !reqHost || !headerValue) return 0;
     const char* p = headerValue;
@@ -257,21 +326,21 @@ int wa_parse_set_cookie(WEB_AUTH* wa, const char* reqHost, const char* headerVal
     int nlen = (int)(eq - p);
     while (nlen > 0 && (p[nlen - 1] == ' ' || p[nlen - 1] == '\t')) nlen--;
     if (nlen <= 0) return 0;
-    if (nlen >= WA_MAX_NAME) nlen = WA_MAX_NAME - 1;
+    if (nlen >= WA_MAX_NAME) return 0;          /* half a cookie is worse than none */
     memcpy(name, p, (size_t)nlen); name[nlen] = '\0';
 
     const char* vs = eq + 1;
     const char* ve = semi ? semi : (p + strlen(p));
     while (ve > vs && (ve[-1] == ' ' || ve[-1] == '\t' || ve[-1] == '\r' || ve[-1] == '\n')) ve--;
     int vlen = (int)(ve - vs);
-    if (vlen >= WA_MAX_VALUE) vlen = WA_MAX_VALUE - 1;
+    if (vlen >= WA_MAX_VALUE) return 0;
     if (vlen > 0) memcpy(val, vs, (size_t)vlen);
     val[vlen] = '\0';
 
     char dom[WA_MAX_DOMAIN], path[WA_MAX_PATH];
     wa_scopy_low(dom, reqHost, sizeof(dom));
     wa_scopy(path, "/", sizeof(path));
-    int secure = 0, hostOnly = 1, deleteIt = 0;
+    int secure = 0, hostOnly = 1, deleteIt = 0, httpOnly = 0, sameSite = 0, maxAge = 0;
     uint64_t expires = 0;
 
     while (semi && *semi)
@@ -292,8 +361,8 @@ int wa_parse_set_cookie(WEB_AUTH* wa, const char* reqHost, const char* headerVal
                 char cand[WA_MAX_DOMAIN];
                 for (int i = 0; i < dl; i++) cand[i] = wa_low(dv[i]);
                 cand[dl] = '\0';
-                /* Security: only accept domain if reqHost matches it */
-                if (domain_matches(reqHost, cand, 0))
+                /* Security: only accept domain if reqHost matches it, and nothing like "com" or "co.kr" */
+                if (domain_matches(reqHost, cand, 0) && strlen(cand) >= strlen(site_of(reqHost)))
                 {
                     snprintf(dom, sizeof(dom), ".%s", cand);
                     hostOnly = 0;
@@ -316,19 +385,61 @@ int wa_parse_set_cookie(WEB_AUTH* wa, const char* reqHost, const char* headerVal
         else if (alen > 8 && wa_istarts(a, "max-age="))
         {
             int ma = atoi(a + 8);
+            maxAge = 1; deleteIt = 0; expires = 0;
             if (ma <= 0) deleteIt = 1;
             else if (nowUnix > 0) expires = nowUnix + (uint64_t)ma;
         }
+        else if (alen > 8 && wa_istarts(a, "expires=") && !maxAge)
+        {
+            /* The clock here may show local time: count from the time of the server */
+            uint64_t e = wa_parse_date(a + 8, alen - 8), now = serverNow ? serverNow : nowUnix;
+            if (e && now && e <= now) deleteIt = 1;
+            else if (e && now) expires = nowUnix + (e - now);
+            else if (e == 1 || (e && e < 1000000000ULL)) deleteIt = 1;
+        }
+        else if (alen == 8 && wa_istarts(a, "httponly")) httpOnly = 1;
+        else if (alen > 9 && wa_istarts(a, "samesite="))
+            sameSite = wa_istarts(a + 9, "none") ? 3 : wa_istarts(a + 9, "strict") ? 2 : 1;
         semi = next;
     }
 
-    int ok = wa_upsert_cookie(wa, dom, path, name, val, expires, secure, hostOnly, deleteIt);
+    if (fromScript)
+    {
+        if (httpOnly) return 0;
+        for (int i = 0; i < WA_MAX_COOKIES; i++)
+            if (wa->cookies[i].used && wa->cookies[i].httpOnly && strcmp(wa->cookies[i].name, name) == 0 &&
+                strcmp(wa->cookies[i].domain, dom) == 0 && strcmp(wa->cookies[i].path, path) == 0) return 0;
+    }
+    int ok = wa_upsert_cookie(wa, dom, path, name, val, expires, secure, hostOnly, deleteIt, httpOnly, sameSite);
     wa_refresh_cookie_login_state(wa);
     return ok;
 }
 
+int wa_script_cookies(const WEB_AUTH* wa, const char* host, const char* path,
+                      int isHttps, uint64_t nowUnix, char* outBuf, int cap)
+{
+    int o = 0;
+    if (!wa || !host || !outBuf || cap < 1) return 0;
+    outBuf[0] = '\0';
+    for (int i = 0; i < WA_MAX_COOKIES; i++)
+    {
+        const WA_COOKIE* c = &wa->cookies[i];
+        if (!c->used || c->httpOnly || (c->secure && !isHttps) || (c->expires > 0 && nowUnix > 0 && c->expires < nowUnix)) continue;
+        if (!domain_matches(host, c->domain, c->hostOnly) || !path_matches(path, c->path)) continue;
+        if (o + (int)strlen(c->name) + (int)strlen(c->value) + 4 >= cap) continue;
+        o += snprintf(outBuf + o, (size_t)(cap - o), "%s%s=%s", o ? "; " : "", c->name, c->value);
+    }
+    return o;
+}
+
 int wa_build_cookie_header(const WEB_AUTH* wa, const char* host, const char* path,
                            int isHttps, uint64_t nowUnix, char* outBuf, int cap)
+{
+    return wa_build_cookie_site(wa, host, path, isHttps, nowUnix, 0, outBuf, cap);
+}
+
+int wa_build_cookie_site(const WEB_AUTH* wa, const char* host, const char* path,
+                         int isHttps, uint64_t nowUnix, int site, char* outBuf, int cap)
 {
     if (!wa || !host || !outBuf || cap < 16) return 0;
     outBuf[0] = '\0';
@@ -339,12 +450,13 @@ int wa_build_cookie_header(const WEB_AUTH* wa, const char* host, const char* pat
         const WA_COOKIE* c = &wa->cookies[i];
         if (!c->used) continue;
         if (c->secure && !isHttps) continue;
+        if (site == 2 ? c->sameSite != 3 : site == 1 && c->sameSite == 2) continue;
         if (c->expires > 0 && nowUnix > 0 && c->expires < nowUnix) continue;
         if (!domain_matches(host, c->domain, c->hostOnly)) continue;
         if (!path_matches(path, c->path)) continue;
 
         int need = (int)strlen(c->name) + (int)strlen(c->value) + (added ? 3 : 10);
-        if (o + need + 4 >= cap) break;
+        if (o + need + 4 >= cap) continue;
         if (!added) o += snprintf(outBuf + o, (size_t)(cap - o), "Cookie: %s=%s", c->name, c->value);
         else        o += snprintf(outBuf + o, (size_t)(cap - o), "; %s=%s", c->name, c->value);
         added++;
@@ -371,8 +483,10 @@ int wa_import_cookies_txt(WEB_AUTH* wa, const char* data, unsigned int len)
         {
             const char* line = data + pos;
             /* Handle #HttpOnly_.domain.com prefix used by Chrome/Firefox cookies.txt exporters */
+            int httpOnly = 0;
             if (lsz > 10 && wa_istarts(line, "#HttpOnly_"))
             {
+                httpOnly = 1;
                 line += 10;
                 lsz -= 10;
             }
@@ -407,11 +521,12 @@ int wa_import_cookies_txt(WEB_AUTH* wa, const char* data, unsigned int len)
 
                     int hostOnly = (fl[1] > 0 && (f[1][0] == 'F' || f[1][0] == 'f')) ? 1 : 0;
                     int secure   = (fl[3] > 0 && (f[3][0] == 'T' || f[3][0] == 't')) ? 1 : 0;
+                    int site = fl[3] > 4 && f[3][4] >= '1' && f[3][4] <= '3' ? f[3][4] - '0' : 0;
                     char expStr[32]; int el = fl[4] < 31 ? fl[4] : 31;
                     memcpy(expStr, f[4], (size_t)el); expStr[el] = '\0';
                     uint64_t exp = wa_atou64(expStr);
 
-                    if (wa_upsert_cookie(wa, dom, path[0] ? path : "/", name, val, exp, secure, hostOnly, 0))
+                    if (wa_upsert_cookie(wa, dom, path[0] ? path : "/", name, val, exp, secure, hostOnly, 0, httpOnly, site))
                         imported++;
                 }
                 else if (nf < 7)
@@ -448,9 +563,9 @@ int wa_import_cookies_txt(WEB_AUTH* wa, const char* data, unsigned int len)
                                 char name[WA_MAX_NAME], val[WA_MAX_VALUE];
                                 memcpy(name, p, (size_t)nl); name[nl] = '\0';
                                 memcpy(val, vSt, (size_t)vl); val[vl] = '\0';
-                                if (wa_upsert_cookie(wa, ".google.com", "/", name, val, 0, 1, 0, 0))
+                                if (wa_upsert_cookie(wa, ".google.com", "/", name, val, 0, 1, 0, 0, 0, 0))
                                     imported++;
-                                wa_upsert_cookie(wa, ".youtube.com", "/", name, val, 0, 1, 0, 0);
+                                wa_upsert_cookie(wa, ".youtube.com", "/", name, val, 0, 1, 0, 0, 0, 0);
                             }
                         }
                         p = segEnd;
@@ -501,6 +616,7 @@ void wa_clear_cookies(WEB_AUTH* wa)
     if (!wa) return;
     memset(wa->cookies, 0, sizeof(wa->cookies));
     wa->cookieCount = 0;
+    wa->dirty = 1;
     wa->cookieSignedIn = 0;
 }
 
@@ -654,13 +770,13 @@ int wa_serialize_session(const WEB_AUTH* wa, char* outBuf, int cap)
     if (wa->channelTitle[0]) o += snprintf(outBuf + o, (size_t)(cap - o), "YT_CHAN=%s\n", wa->channelTitle);
     if (wa->channelSubs[0])  o += snprintf(outBuf + o, (size_t)(cap - o), "YT_SUBS=%s\n", wa->channelSubs);
 
-    for (int i = 0; i < WA_MAX_COOKIES && o + 700 < cap; i++)
+    for (int i = 0; i < WA_MAX_COOKIES && o + WA_MAX_VALUE + 400 < cap; i++)
     {
         const WA_COOKIE* c = &wa->cookies[i];
         if (!c->used) continue;
-        o += snprintf(outBuf + o, (size_t)(cap - o), "COOKIE=%s\t%s\t%s\t%s\t%llu\t%s\t%s\n",
-                      c->domain, c->hostOnly ? "FALSE" : "TRUE", c->path,
-                      c->secure ? "TRUE" : "FALSE", (unsigned long long)c->expires,
+        o += snprintf(outBuf + o, (size_t)(cap - o), "COOKIE=%s%s\t%s\t%s\t%s%s\t%llu\t%s\t%s\n",
+                      c->httpOnly ? "#HttpOnly_" : "", c->domain, c->hostOnly ? "FALSE" : "TRUE", c->path,
+                      c->secure ? "TRUE" : "FALS", c->sameSite == 1 ? "1" : c->sameSite == 2 ? "2" : c->sameSite == 3 ? "3" : "", (unsigned long long)c->expires,
                       c->name, c->value);
     }
     return o;

@@ -182,6 +182,7 @@ DLLIMP void*   malloc(size_t sz);
 DLLIMP void    free(void* p);
 DLLIMP void*   memcpy(void* d, const void* s, size_t n);
 DLLIMP void*   memset(void* d, int c, size_t n);
+DLLIMP int     memcmp(const void* a, const void* b, size_t n);
 DLLIMP size_t  strlen(const char* s);
 DLLIMP int     strcmp(const char* a, const char* b);
 DLLIMP char*   strstr(const char* h, const char* n);
@@ -273,7 +274,7 @@ static RTW_USB_CTX   g_rtwHw;
 static WIFI_SUPP_CTX g_supp;
 static HANDLE        g_pumpThread = 0;
 static volatile int  g_pumpRun = 0;
-static BYTE          g_rxThreadScratch[16384];
+static BYTE          g_rxThreadScratch[32768];
 static char          g_stage2State[64] = "Stage-2 Standby";
 
 /* Wi-Fi Networks & Form Fields */
@@ -604,7 +605,12 @@ static void check_firmware_blob(void)
 
 static int ensure_stage2_hw_ready(void)
 {
-    if (g_rtwHw.hwReady && g_rtwHw.fwReady) return 1;
+    /* devIndex changes with every plug-in: a replugged adapter has lost its firmware */
+    if (g_rtwHw.hwReady && g_rtwHw.fwReady && g_wifiUsbIdx >= 0 &&
+        g_rtwHw.usbDevIdx == g_usbDevs[g_wifiUsbIdx].devIndex) return 1;
+    g_rtwHw.hwReady = 0;
+    g_rtwHw.fwReady = 0;
+    g_supp.connected = 0;
     if (g_wifiUsbIdx < 0) return 0;
 
     check_firmware_blob();
@@ -898,7 +904,7 @@ static void load_profiles_from_disk(void)
                                 memset(&g_nets[found], 0, sizeof(WIFI_NET));
                                 s_copy(g_nets[found].ssid, f[0], sizeof(g_nets[found].ssid));
                                 s_copy(g_nets[found].bssid, "Saved Profile", sizeof(g_nets[found].bssid));
-                                g_nets[found].rssi = -50; g_nets[found].channel = 36; g_nets[found].is5Ghz = 1;
+                                g_nets[found].rssi = -50; g_nets[found].channel = 0; g_nets[found].is5Ghz = 1;
                             }
                             if (found >= 0)
                             {
@@ -953,6 +959,14 @@ static void do_scan_wifi(void)
     if (g_wifiUsbIdx >= 0 && g_fwBlobPresent)
     {
         stop_pump_thread();
+        if (g_supp.connected)
+        {
+            /* The sweep leaves the AP's channel: end the connection properly */
+            wifi_disconnect(&g_supp);
+            g_isConnected = 0;
+            g_connSsid[0] = '\0';
+            add_log("[WIFI] Disconnected for the scan; press Connect again.");
+        }
         if (ensure_stage2_hw_ready())
         {
             const char* probeSsid = g_editSsid[0] ? g_editSsid : 0;
@@ -993,10 +1007,64 @@ static void do_scan_wifi(void)
     add_log("[SCAN] Wi-Fi list refreshed (saved profiles + default AC1300 entries).");
 }
 
+/* Only an AP that this adapter has really received is a usable target. The default entries
+ * and saved profiles carry placeholder BSSIDs; connecting to those always timed out. */
+static int bssid_in_scan_list(const BYTE bssid[6])
+{
+    for (int i = 0; i < g_supp.scanCount; i++)
+        if (memcmp(g_supp.scanList[i].bssid, bssid, 6) == 0) return 1;
+    return 0;
+}
+
+/* Called by the UI timer: notices that the Wi-Fi adapter was unplugged or plugged in */
+static void check_adapter_hotplug(void)
+{
+    static JG_USB_DEV_INFO now[24];
+    int n = JG_UsbEnumDevices(now, 24);
+    int same = (n == g_usbCount);
+    for (int i = 0; same && i < n; i++)
+        if (now[i].devIndex != g_usbDevs[i].devIndex) same = 0;
+    if (same) return;
+
+    if (g_wifiUsbIdx >= 0)
+    {
+        DWORD wifiDev = g_usbDevs[g_wifiUsbIdx].devIndex;
+        for (int i = 0; i < n; i++)
+        {
+            if (now[i].devIndex == wifiDev)
+            {
+                /* Another device changed: keep the running connection */
+                memcpy(g_usbDevs, now, sizeof(g_usbDevs));
+                g_usbCount = n;
+                g_wifiUsbIdx = i;
+                return;
+            }
+        }
+
+        add_log("[USB] Wi-Fi adapter was unplugged.");
+        g_supp.connected = 0;
+        g_supp.state = MLME_IDLE;
+        stop_pump_thread();
+        g_rtwHw.hwReady = 0;
+        g_rtwHw.fwReady = 0;
+        g_isConnected = 0;
+        g_connSsid[0] = '\0';
+        for (int i = 0; i < g_netCount; i++) g_nets[i].connected = 0;
+        s_copy(g_stage2State, "Stage-2 Standby", sizeof(g_stage2State));
+    }
+    scan_usb_adapters();
+}
+
 static void parse_bssid_str(const char* s, BYTE out[6])
 {
     memset(out, 0, 6);
-    if (!s || strlen(s) < 17) return;
+    if (!s || strlen(s) != 17) return;
+    for (int i = 0; i < 17; i++)
+    {
+        char c = s[i];
+        int hex = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+        if ((i % 3 == 2) ? (c != ':') : !hex) return; /* "Saved Profile" etc. */
+    }
     for (int i = 0; i < 6; i++)
     {
         unsigned int val = 0;
@@ -1036,6 +1104,7 @@ static void do_connect(void)
     }
 
     stop_pump_thread();
+    check_adapter_hotplug();
 
     /* Update or append selected network profile */
     int idx = -1;
@@ -1070,6 +1139,11 @@ static void do_connect(void)
         BYTE targetBssid[6];
         BYTE targetCh = (idx >= 0) ? (BYTE)g_nets[idx].channel : 0;
         parse_bssid_str((idx >= 0) ? g_nets[idx].bssid : 0, targetBssid);
+        if (!bssid_in_scan_list(targetBssid))
+        {
+            memset(targetBssid, 0, sizeof(targetBssid)); /* look the SSID up on the air */
+            targetCh = 0;
+        }
         if (wifi_connect_ap(&g_supp, g_editSsid, targetBssid, targetCh, g_editSec, g_editPass) < 0)
         {
             add_log("[WIFI] Stage-2 RF association/handshake did not complete.");
@@ -1093,6 +1167,19 @@ static void do_connect(void)
         JG_NET_IF_INFO res;
         memset(&res, 0, sizeof(res));
         int dhcpOk = JG_NetRunDhcp(dhcpIf, &res);
+        if ((!dhcpOk || res.ip == 0) && g_supp.connected && g_supp.useHt)
+        {
+            /* Connected, but no data gets through: try the older, slower way once */
+            add_log("[80211n] No data with 802.11n, connecting again with 802.11a/g...");
+            stop_pump_thread();
+            g_supp.htOff = 1;
+            if (wifi_connect_ap(&g_supp, g_editSsid, g_supp.bssid, g_supp.targetCh, g_editSec, g_editPass) == 0)
+            {
+                start_pump_thread();
+                memset(&res, 0, sizeof(res));
+                dhcpOk = JG_NetRunDhcp(dhcpIf, &res);
+            }
+        }
         if (dhcpOk && res.ip != 0)
         {
             g_netInfo = res;
@@ -1620,9 +1707,11 @@ static void maybe_log_pump_stats(void)
     s_lastTx = g_supp.txFrames;
     s_lastDecF = g_supp.dbgRxDecFail;
     s_lastLlcF = g_supp.dbgRxLlcFail;
-    char msg[120];
-    snprintf(msg, sizeof(msg), "[PUMP] rx=%u tx=%u raw=%d bss=%d decF=%d llcF=%d (%02X/%02X l=%u)",
-             (unsigned)s_lastRx, (unsigned)s_lastTx, g_supp.dbgRxRaw, g_supp.dbgRxBssid,
+    char msg[180];
+    snprintf(msg, sizeof(msg), "[PUMP] rx=%u tx=%u %s dup=%u/%u lost=%u filt=%d raw=%d bss=%d decF=%d llcF=%d (%02X/%02X %u)",
+             (unsigned)s_lastRx, (unsigned)s_lastTx, g_supp.useHt ? "11n" : "11g",
+             (unsigned)(g_supp.baDup + g_supp.dupFrames), (unsigned)g_supp.baFrames, (unsigned)g_supp.baSkipped,
+             g_supp.filterState, g_supp.dbgRxRaw, g_supp.dbgRxBssid,
              s_lastDecF, s_lastLlcF, (unsigned)g_supp.dbgFailKeyId,
              (unsigned)g_supp.dbgFailFc1, (unsigned)g_supp.dbgFailEncLen);
     add_log(msg);
@@ -1729,6 +1818,7 @@ static LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (msg == WM_TIMER)
     {
+        check_adapter_hotplug();
         refresh_net_status();
         maybe_log_pump_stats();
         paint_now();

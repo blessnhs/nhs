@@ -26,6 +26,7 @@ typedef struct
     usb_device_t* parentHub;
     uint8_t       hubPort;   // 1-based port index on parentHub (0 if root port)
     bool          connected;
+    uint8_t       probeAttempts; // failed enumerations since the last connect (hub ports)
 } hc_port_t;
 
 typedef struct hc
@@ -44,10 +45,12 @@ void usb_outTransaction(usb_transfer_t* transfer, bool controlHandshake, const v
 void usb_scheduleTransfer(usb_transfer_t* transfer);
 bool usb_pollTransfer(usb_transfer_t* transfer);
 void usb_waitForTransfer(usb_transfer_t* transfer);
+int  usb_bulkIn(usb_device_t* device, usb_endpoint_t* endpoint, void* buffer, uint32_t length, uint32_t timeoutMs); // bytes, 0: nothing arrived (xHCI), -1: failed; timeoutMs 0: default
 void usb_destructTransfer(usb_transfer_t* transfer);
 
 void hc_setupUSBDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed);
 void hc_setupHubChildDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed, usb_device_t* parentHub, uint8_t hubPort);
+void hc_detachHubChildDevice(hc_t* hc, uint8_t portNumber);
 void hc_updateEndpointInformation(hc_port_t* port);
 void hc_constructRootPorts(hc_t* hc, uint8_t rootPortCount, const portType_t* type);
 uint8_t hc_addPort(usb_device_t* usbDevice);

@@ -10,6 +10,8 @@
 #include "HardDisk.h"
 #include "Mouse.h"
 #include "DebugLog.h"
+#include "CrashDump.h"
+#include "WIN32/PELoader.h"
 
 // 인터럽트 핸들러 자료구조
 static INTERRUPTMANAGER gs_stInterruptManager;
@@ -162,46 +164,52 @@ static const char* GetExceptionName( int iVectorNumber )
 void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFrame )
 {
     char vcBuffer[ 128 ];
+    CRASH_REGS stRegs;
     WORD bAPICID;
     TCB* pstTask;
     QWORD qwTaskID = TASK_INVALIDID;
-    QWORD qwRIP = 0, qwCS = 0, qwRFLAGS = 0, qwRSP = 0, qwCR2 = 0;
+    QWORD qwStackLow = 0, qwStackHigh = 0;
+    const char* pcName = GetExceptionName( iVectorNumber );
+    BOOL bAppCrash;
 
-    __asm__ volatile( "mov %%cr2, %0" : "=r"( qwCR2 ) );
-
-    if( pqwFrame != NULL )
-    {
-        BOOL bHasErrCode = ( iVectorNumber == 8 || iVectorNumber == 10 ||
-                             iVectorNumber == 11 || iVectorNumber == 12 ||
-                             iVectorNumber == 13 || iVectorNumber == 14 ||
-                             iVectorNumber == 17 );
-        int idx = bHasErrCode ? 2 : 1;
-        qwRIP    = pqwFrame[ idx + 0 ];
-        qwCS     = pqwFrame[ idx + 1 ];
-        qwRFLAGS = pqwFrame[ idx + 2 ];
-        qwRSP    = pqwFrame[ idx + 3 ];
-    }
+    MemSet( &stRegs, 0, sizeof( stRegs ) );
+    CrashDump_ReadRegs( &stRegs, iVectorNumber, pqwFrame );
 
     // 현재 예외가 발생한 코어를 반환
     bAPICID = GetAPICID();
+
+    // 예외를 기록하는 중에 같은 코어에서 또 예외가 나면 짧게만 남기고 멈춘다
+    if( CrashDump_Enter( bAPICID ) == FALSE )
+    {
+        CrashDump_ReportNested( iVectorNumber, qwErrorCode, &stRegs, bAPICID );
+        while( 1 )
+        {
+            __asm__ volatile( "hlt" );
+        }
+    }
+
     // 현재 코어에서 실행 중인 태스크를 반환
     pstTask = GetRunningTask( bAPICID );
     if( pstTask != NULL )
+    {
         qwTaskID = pstTask->stLink.qwID;
+        qwStackLow = ( QWORD ) pstTask->pvStackAddress;
+        qwStackHigh = qwStackLow + pstTask->qwStackSize;
+    }
 
-    const char* pcName = GetExceptionName( iVectorNumber );
-    char stage[ 96 ], path[ 256 ], sym[ 96 ];
-    DebugLog_GetStage( stage, sizeof( stage ), path, sizeof( path ) );
-    DebugLog_ResolveSymbol( qwRIP, sym, sizeof( sym ) );
-
-    DebugLog_Write( "EXCEPT", "Vec=#%d(%s) Err=0x%Q Core=%u Task=0x%Q RIP=0x%016Q(%s) CS=0x%Q RSP=0x%016Q RFLAGS=0x%Q CR2=0x%016Q",
-                    iVectorNumber, pcName, qwErrorCode, ( DWORD ) bAPICID, qwTaskID,
-                    qwRIP, sym, qwCS, qwRSP, qwRFLAGS, qwCR2 );
-    DebugLog_Write( "EXCEPT", "LastStage='%s' LastPath='%s'", stage, path );
-
-    // UEFI GOP 그래픽 모드에서도 크래시 즉시 육안 확인 가능하도록 화면 상단에 표시
-    DebugLog_DrawCrashOverlay( iVectorNumber, pcName, qwErrorCode,
-                               qwRIP, qwRSP, qwRFLAGS, qwCR2, bAPICID, qwTaskID );
+    // Windows 앱의 코드에서 난 예외이면 앱만 종료하고 OS는 계속 실행한다
+    bAppCrash = Win32_CanRecoverCrash( iVectorNumber, &stRegs );
+    CrashDump_Report( iVectorNumber, pcName, qwErrorCode, &stRegs, bAPICID, qwTaskID,
+                      qwStackLow, qwStackHigh, bAppCrash );
+    if( bAppCrash )
+    {
+        BOOL bHasErrCode = ( iVectorNumber == 8 || ( iVectorNumber >= 10 && iVectorNumber <= 14 ) ||
+                             iVectorNumber == 17 );
+        // 인터럽트 프레임(RIP, CS, RFLAGS, RSP, SS)을 고쳐 종료 함수로 돌아가게 한다
+        Win32_RedirectToCrashExit( iVectorNumber, &stRegs, pqwFrame + ( bHasErrCode ? 2 : 1 ), qwStackHigh );
+        CrashDump_Leave( bAPICID );
+        return;
+    }
 
     // 가능하면 USB JGOSDBG.LOG에도 즉시 플러시
     DebugLog_EmergencyFlushFromException();
@@ -212,7 +220,7 @@ void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFra
     SPrintf( vcBuffer,   "     Vector:%d(%s) Core:0x%X Err:0x%X",
             iVectorNumber, pcName, bAPICID, qwErrorCode );
     PrintStringXY( 0, 2, vcBuffer );
-    SPrintf( vcBuffer,   "     Task:0x%Q RIP:0x%Q CR2:0x%Q", qwTaskID, qwRIP, qwCR2 );
+    SPrintf( vcBuffer,   "     Task:0x%Q RIP:0x%Q CR2:0x%Q", qwTaskID, stRegs.rip, stRegs.cr2 );
     PrintStringXY( 0, 3, vcBuffer );
     PrintStringXY( 0, 4, "====================================================" );
 
@@ -220,6 +228,7 @@ void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFra
     // 태스크로 전환
     if( pstTask != NULL && ( pstTask->qwFlags & TASK_FLAGS_USERLEVEL ) )
     {
+        CrashDump_Leave( bAPICID );
         EndTask( pstTask->stLink.qwID );
         while( 1 )
         {

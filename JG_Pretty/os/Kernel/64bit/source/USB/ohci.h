@@ -100,6 +100,7 @@
 #define OHCI_TD_IN     2
 #define OHCI_TD_NOINT  7
 #define OHCI_TD_NOCC  15
+#define OHCI_CC_DATAUNDERRUN 9
 
 
 /*
@@ -201,10 +202,14 @@ typedef struct
     list_t         interruptEDs[6]; // list of EDs nested to each baseED
     ohciED_t*      pooledED;        // EDs for bulk and control transfers
     ohciTD_t**     pooledTD;        // TDs (redundant TDs required per ED by 5.2.8.1)
-    uint16_t       indexED_control; // index at ED
-    uint16_t       indexED_bulk;    // index at ED
+
     bool           enabledPortFlag; // root ports enabled
     uint8_t        num;             // number of the OHCI
+    volatile uint8_t edBusy[NUM_ED]; // pooled EDs that belong to a running transfer
+    usb_lock_t     lock;            // interrupt ED lists
+    volatile bool  restartPending;  // set by the IRQ after an unrecoverable error
+    bool           irqInstalled;
+    uint8_t        restarts;
 } ohci_t;
 
 

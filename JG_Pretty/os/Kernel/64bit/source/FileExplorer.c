@@ -11,6 +11,7 @@
 #include "FS/vfs.h"
 #include "USB/xhci.h"
 #include "WIN32/PELoader.h"
+#include "WIN32/Win32API.h"
 #include "DebugLog.h"
 
 #define FE_WIN_WIDTH         780
@@ -759,6 +760,13 @@ static void fe_open_or_view_selected( FE_STATE* st )
              ((ent->name[nameLength - 3] | 32) == 'p' && (ent->name[nameLength - 2] | 32) == 'b' && (ent->name[nameLength - 1] | 32) == 'p')))
         {
             fe_open_with(st, fullPath, "ppsspp.exe", "PPSSPP");
+            return;
+        }
+        if (nameLength >= 4 && ent->name[nameLength - 4] == '.' &&
+            (((ent->name[nameLength - 3] | 32) == 'w' && (ent->name[nameLength - 2] | 32) == 'a' && (ent->name[nameLength - 1] | 32) == 'v') ||
+             ((ent->name[nameLength - 3] | 32) == 'a' && (ent->name[nameLength - 2] | 32) == 'a' && (ent->name[nameLength - 1] | 32) == 'c')))
+        {
+            fe_open_with(st, fullPath, "musicplayer.exe", "Music Player");
             return;
         }
         if( Win32_IsExeFileName( ent->name ) )

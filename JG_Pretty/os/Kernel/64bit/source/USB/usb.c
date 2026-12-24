@@ -6,17 +6,129 @@
 #include "usb.h"
 #include "usb_hc.h"
 #include "usb_hub.h"
+#include "xhci.h"
 #include "usb_audio.h"
 #include "usb_video.h"
 #include "../DynamicMemory.h"
 #include "../storage/usb_msd.h"
 #include "../task.h"
 #include "../fat32/fat_access.h"
+#include "../Utility.h"
+#include "../Synchronization.h"
+#include "../MultiProcessor.h"
+#include "../DebugLog.h"
+#include "../PIT.h"
+#include "devicemanager.h"
 
 list_t usb_interruptTransfers = list_init();
 
-#define USB_MAX_REGISTERED_DEVICES 32
 static usb_device_t* gs_usbRegisteredDevices[USB_MAX_REGISTERED_DEVICES];
+static int gs_usbNextSlot = 0;
+static MUTEX_CREATE(gs_usbRegistryLock);   // registry, gone, refs
+static MUTEX_CREATE(gs_usbInterruptLock);  // usb_interruptTransfers
+
+void usb_delayMs(uint32_t ms)
+{
+    QWORD rflags;
+    __asm__ volatile("pushfq\n\tpop %0" : "=r"(rflags));
+    if (rflags & 0x200)
+    {
+        Sleep(ms);
+        return;
+    }
+    // Interrupts are off: the tick does not advance, so busy-wait.
+    while (ms-- > 0)
+        WaitUsingDirectPIT(MSTOCOUNT(1));
+}
+
+usb_device_t* usb_acquireDevice(int slot)
+{
+    if (slot < 0 || slot >= USB_MAX_REGISTERED_DEVICES)
+        return 0;
+    Lock(&gs_usbRegistryLock);
+    usb_device_t* device = gs_usbRegisteredDevices[slot];
+    if (device && device->ready && !device->gone)
+        device->refs++;
+    else
+        device = 0;
+    Unlock(&gs_usbRegistryLock);
+    return device;
+}
+
+bool usb_acquireDevicePtr(usb_device_t* device)
+{
+    bool found = false;
+    if (!device)
+        return false;
+    Lock(&gs_usbRegistryLock);
+    for (int i = 0; i < USB_MAX_REGISTERED_DEVICES; i++)
+    {
+        // Compare only: the pointer may be stale and must not be dereferenced before a match.
+        if (gs_usbRegisteredDevices[i] == device)
+        {
+            if (!device->gone)
+            {
+                device->refs++;
+                found = true;
+            }
+            break;
+        }
+    }
+    Unlock(&gs_usbRegistryLock);
+    return found;
+}
+
+void usb_releaseDevice(usb_device_t* device)
+{
+    if (!device)
+        return;
+    Lock(&gs_usbRegistryLock);
+    if (device->refs > 0)
+        device->refs--;
+    Unlock(&gs_usbRegistryLock);
+}
+
+// Marks the device as unplugged and waits until no task uses it any more.
+// Returns false if a reference is still held; the device memory must not be freed then.
+bool usb_quiesceDevice(usb_device_t* device)
+{
+    if (!device)
+        return true;
+
+    Lock(&gs_usbRegistryLock);
+    device->gone = true;
+    for (int i = 0; i < USB_MAX_REGISTERED_DEVICES; i++)
+    {
+        if (gs_usbRegisteredDevices[i] == device)
+            gs_usbRegisteredDevices[i] = 0;
+    }
+    Unlock(&gs_usbRegistryLock);
+
+    // Wait for a poll pass that may have started before "gone" was set.
+    Lock(&gs_usbInterruptLock);
+    Unlock(&gs_usbInterruptLock);
+
+    // Running transfers of every controller type abort on "gone".
+    QWORD start = GetTickCount();
+    while (__atomic_load_n(&device->refs, __ATOMIC_ACQUIRE) > 0)
+    {
+        if (GetTickCount() - start >= 6000)
+        {
+            DebugLog_Write("USB", "QUIESCE_BUSY vid=0x%X pid=0x%X refs=%u",
+                           device->vendor, device->product, (unsigned)device->refs);
+            return false;
+        }
+        Sleep(1);
+    }
+    return true;
+}
+
+void usb_removeInterruptTransfer(usb_transfer_t* transfer)
+{
+    Lock(&gs_usbInterruptLock);
+    list_delete(&usb_interruptTransfers, list_find(&usb_interruptTransfers, transfer));
+    Unlock(&gs_usbInterruptLock);
+}
 
 int usb_getRegisteredDevices(usb_device_t** outBuf, int maxCount)
 {
@@ -70,14 +182,20 @@ usb_device_t* usb_createDevice(port_t* port, usb_speed_t speed)
     ep0->interval = 0;
     list_append_elem(&device->endpoints, ep0_elem);
     MemSet(device->serialNumber, 0, 13);
-    for (int i = 0; i < USB_MAX_REGISTERED_DEVICES; i++)
+    // Slots are handed out round-robin: applications keep the slot number as devIndex, and
+    // a replugged device must not silently take over the index of the unplugged one.
+    Lock(&gs_usbRegistryLock);
+    for (int n = 0; n < USB_MAX_REGISTERED_DEVICES; n++)
     {
-        if (gs_usbRegisteredDevices[i] == 0)
+        int slot = (gs_usbNextSlot + n) % USB_MAX_REGISTERED_DEVICES;
+        if (gs_usbRegisteredDevices[slot] == 0)
         {
-            gs_usbRegisteredDevices[i] = device;
+            gs_usbRegisteredDevices[slot] = device;
+            gs_usbNextSlot = (slot + 1) % USB_MAX_REGISTERED_DEVICES;
             break;
         }
     }
+    Unlock(&gs_usbRegistryLock);
     return (device);
 }
 
@@ -86,14 +204,7 @@ void usb_destroyDevice(usb_device_t* device)
     if (!device)
         return;
 
-    for (int i = 0; i < USB_MAX_REGISTERED_DEVICES; i++)
-    {
-        if (gs_usbRegisteredDevices[i] == device)
-        {
-            gs_usbRegisteredDevices[i] = 0;
-            break;
-        }
-    }
+    bool idle = usb_quiesceDevice(device);
 
     if (device->usbClass == 0x09) // Hub
         usb_destroyHub(device);
@@ -112,11 +223,19 @@ void usb_destroyDevice(usb_device_t* device)
         else if (interface->descriptor.interfaceClass == 0x0E) // Video (UVC)
             usb_destroyVideo(interface);
     }
+    if (!idle)
+        return; // still referenced: leak the device rather than free it under a running task
     if (device->totalConfigDescriptor)
     {
         FreeMemory(device->totalConfigDescriptor);
         device->totalConfigDescriptor = 0;
         device->totalConfigDescriptorSize = 0;
+    }
+    for (el = device->endpoints.head; el; el = el->next)
+    {
+        usb_endpoint_t* ep = el->data;
+        if (ep->rxAlloc) // the controller no longer uses the slot
+            FreeMemory(ep->rxAlloc);
     }
     list_destruct(&device->interfaces);
     list_destruct(&device->endpoints);
@@ -145,10 +264,24 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
     bool success = false;
 
 
+    // SuperSpeed devices get their address first; many do not answer a request before that.
+    bool addressFirst = (device->speed == USB_SUPERSPEED && device->port->type == &USB_XHCI);
+    if (addressFirst)
+    {
+        device->num = usb_setDeviceAddress(device, address);
+        if (device->num == 0)
+        {
+            Printf("\nSet Address failed!");
+            return;
+        }
+        usb_delayMs(10);
+    }
+
     bool startWith8 = (device->speed == USB_FULLSPEED || device->speed == USB_LOWSPEED); // Start with 8 bytes, since MPS is unknown
     success = usb_getDeviceDescriptor(device, startWith8?8:18, true);
     if (!success)
     {
+        usb_delayMs(50);
         success = usb_getDeviceDescriptor(device, startWith8?8:18, true);
     }
     if (!success)
@@ -158,7 +291,14 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
     }
   
     gs_usbDescriptorsRead++;
-    device->num = usb_setDeviceAddress(device, address);
+    if (!addressFirst)
+        device->num = usb_setDeviceAddress(device, address);
+    if (device->num == 0 && device->port->type == &USB_XHCI)
+    {
+        Printf("\nSet Address failed!"); // every further request would only run into its timeout
+        return;
+    }
+    usb_delayMs(10); // USB 2.0 9.2.6.3: the device needs time to accept its new address
 
     if (startWith8)
         usb_getDeviceDescriptor(device, 18, false); // Get all 18 bytes
@@ -170,6 +310,7 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
     success = usb_getConfigDescriptor(device);
     if (!success)
     {
+        usb_delayMs(50);
         success = usb_getConfigDescriptor(device);
     }
 
@@ -180,7 +321,8 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
     }
 
     gs_usbConfigurationsRead++;
-    usb_setConfiguration(device, 1); // set first configuration
+    // set first configuration; its number is usually, but not always, 1
+    usb_setConfiguration(device, ((struct usb_configurationDescriptor*)device->totalConfigDescriptor)->configurationValue);
     if (device->productStringID)
         usb_getUnicodeStringDescriptor(device, device->productStringID); // fetch product name string
 
@@ -201,6 +343,9 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
                                                                  interface->descriptor.interfaceSubclass == 0x04))  // UFI (usb-Floppy)
             {
                 foundSomething = true;
+                // Alternate settings are other protocols (UASP) for the same disk
+                if (interface->descriptor.alternateSetting != 0)
+                    continue;
                 usb_setupMSD(interface);
 
                 fl_init();
@@ -238,6 +383,7 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
         device->totalConfigDescriptor = 0;
         device->totalConfigDescriptorSize = 0;
     }
+    device->ready = true;
 }
 
 bool usb_controlIn(usb_device_t* device, void* buffer, uint8_t type, uint8_t req, uint8_t hiVal, uint8_t loVal, uint16_t index, uint16_t length)
@@ -312,6 +458,7 @@ bool usb_getDeviceDescriptor(usb_device_t* device, uint8_t length, bool first)
   #endif
 
     struct usb_deviceDescriptor descriptor;
+    MemSet(&descriptor, 0, sizeof(descriptor)); // the first request may only fetch 8 bytes
 
     bool success = usb_controlIn(device, &descriptor, 0x80, GET_DESCRIPTOR, 1, 0, 0, length);
 
@@ -337,8 +484,14 @@ bool usb_getConfigDescriptor(usb_device_t* device)
     if (!success)
         return false;
 
+    // The device chooses this size (up to 64KB): do not put it on the kernel stack.
     const uint16_t bufferSize = cfgdesc.totalLength;
-    char buffer[bufferSize];
+    if (bufferSize < sizeof(cfgdesc))
+        return false;
+    char* buffer = AllocateMemory(bufferSize);
+    if (!buffer)
+        return false;
+    MemSet(buffer, 0, bufferSize);
 
     success = usb_controlIn(device, buffer, 0x80, GET_DESCRIPTOR, 2, 0, 0, bufferSize);
 
@@ -442,6 +595,7 @@ bool usb_getConfigDescriptor(usb_device_t* device)
         hc_updateEndpointInformation(device->port->data); // We now have information about all EPs
     }//if
 
+    FreeMemory(buffer);
     return success;
 }
 
@@ -454,6 +608,7 @@ void usb_getStringDescriptor(usb_device_t* device)
   #endif
 
     struct usb_stringDescriptor descriptor;
+    MemSet(&descriptor, 0, sizeof(descriptor));
     usb_controlIn(device, &descriptor, 0x80, GET_DESCRIPTOR, 3, 0, 0, sizeof(descriptor));
 
   #ifdef _USB_TRANSFER_DIAGNOSIS_
@@ -472,6 +627,7 @@ void usb_getUnicodeStringDescriptor(usb_device_t* device, uint8_t stringIndex)
   #endif
 
     char buffer[64];
+    MemSet(buffer, 0, sizeof(buffer));
     usb_controlIn(device, buffer, 0x80, GET_DESCRIPTOR, 3, stringIndex, 0x0409, 64);
 
   #ifdef _USB_TRANSFER_DIAGNOSIS_
@@ -556,7 +712,13 @@ void usb_clearFeatureHALT(usb_device_t* device, usb_endpoint_t* endpoint)
   #endif
 
     uint16_t epAddr = (uint16_t)(endpoint->address | ((endpoint->dir == EP_IN) ? 0x80U : 0U));
-    usb_controlSet(device, 0x02, CLEAR_FEATURE, 0, 0, epAddr);
+    if (usb_controlSet(device, 0x02, CLEAR_FEATURE, 0, 0, epAddr))
+    {
+        // The device starts again with DATA0, so the host has to do the same
+        endpoint->toggle = false;
+        if (device->port->type == &USB_XHCI)
+            xhci_resetEndpointToggle(device, endpoint);
+    }
 
   #ifdef _USB_DIAGNOSIS_
     Printf("\nclear HALT at dev: %X endpoint: %u", device, endpoint);
@@ -571,8 +733,9 @@ uint16_t usb_getStatus(usb_device_t* device, usb_endpoint_t* endpoint)
     textColor(TEXT);
   #endif
 
-    uint16_t status;
-    usb_controlIn(device, &status, 0x02, GET_STATUS, 0, 0, 0, 2);
+    uint16_t status = 0;
+    uint16_t epAddr = (uint16_t)(endpoint->address | ((endpoint->dir == EP_IN) ? 0x80U : 0U));
+    usb_controlIn(device, &status, 0x82, GET_STATUS, 0, 0, epAddr, 2); // device-to-host, standard, endpoint
     return status;
 }
 
@@ -973,7 +1136,9 @@ void usb_startInterruptInTransfer(usb_transfer_t* transfer, usb_device_t* device
     transfer->frequency = frequency;
     usb_inTransaction(transfer, false, buffer, length);
     usb_scheduleTransfer(transfer);
+    Lock(&gs_usbInterruptLock);
     list_append(&usb_interruptTransfers, transfer);
+    Unlock(&gs_usbInterruptLock);
 }
 
 void usb_pollInterruptTransfers()
@@ -986,12 +1151,15 @@ void usb_pollInterruptTransfers()
 			continue;
 		}
 
-		element* e = usb_interruptTransfers.head;
-		while (e)
+		// The lock keeps an unplug from freeing list elements and HID buffers mid-pass.
+		Lock(&gs_usbInterruptLock);
+		element* e;
+		for (e = usb_interruptTransfers.head; e; e = e->next)
 		{
-			element* next = e->next;
 			usb_transfer_t* transfer = e->data;
-			if (transfer && usb_pollTransfer(transfer))
+			if (!transfer || transfer->device->gone)
+				continue;
+			if (usb_pollTransfer(transfer))
 			{
 				if (transfer->handler)
                 {
@@ -999,8 +1167,8 @@ void usb_pollInterruptTransfers()
                     transfer->handler(transfer, transfer->handlerData);
                 }
 			}
-			e = next;
 		}
+		Unlock(&gs_usbInterruptLock);
 
 		Sleep(1);
 	}
@@ -1117,6 +1285,7 @@ bool usb_IsochronousInTransfer(usb_device_t* device, usb_endpoint_t* epIsochrono
 bool usb_IsochronousOutTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, const void* buffer, uint16_t times, uint16_t numChains)
 {
     usb_transfer_t transfer;
+    MemSet(&transfer, 0, sizeof(transfer));
     uint32_t numberITD = ((uint32_t)times << 16) | numChains;
     transfer.data = &numberITD;
     usb_constructTransfer(device, &transfer, USB_ISOCHRONOUS, epIsochronous);
@@ -1126,6 +1295,56 @@ bool usb_IsochronousOutTransfer(usb_device_t* device, usb_endpoint_t* epIsochron
     bool ok = transfer.success;
     usb_destructTransfer(&transfer);
     return ok;
+}
+
+static QWORD usb_lockSelf(void)
+{
+    BOOL old = SetInterruptFlag(FALSE);
+    QWORD id = GetRunningTask(GetAPICID())->stLink.qwID + 1;
+    SetInterruptFlag(old);
+    return id;
+}
+
+void usb_lock(usb_lock_t* lock)
+{
+    QWORD self = usb_lockSelf();
+    if (__atomic_load_n(&lock->owner, __ATOMIC_ACQUIRE) == self)
+    {
+        lock->count++;
+        return;
+    }
+    while (1)
+    {
+        QWORD owner = 0;
+        if (__atomic_compare_exchange_n(&lock->owner, &owner, self, false, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE))
+            break;
+        if (!IsTaskExist(owner - 1) &&
+            __atomic_compare_exchange_n(&lock->owner, &owner, self, false, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE))
+        {
+            DebugLog_Write("USB", "LOCK_TAKEOVER dead task=0x%Q", owner - 1);
+            break;
+        }
+        Schedule();
+    }
+    lock->count = 1;
+}
+
+void usb_unlock(usb_lock_t* lock)
+{
+    if (__atomic_load_n(&lock->owner, __ATOMIC_ACQUIRE) != usb_lockSelf())
+        return;
+    if (--lock->count == 0)
+        __atomic_store_n(&lock->owner, 0, __ATOMIC_RELEASE);
+}
+
+// The heap only guarantees 1 KiB alignment, but frame lists need 4 KiB.
+void* usb_allocAligned(size_t size, size_t align)
+{
+    void* raw = AllocateMemory(size + align);
+    if (!raw)
+        return 0;
+    MemSet(raw, 0, size + align);
+    return (void*)(((uintptr_t)raw + align - 1) & ~(uintptr_t)(align - 1));
 }
 
 uintptr_t  paging_getPhysAddr(void* address)

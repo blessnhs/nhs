@@ -54,6 +54,8 @@ typedef struct WEB_CANVAS {
     float subStartX, subStartY;
     float curX, curY;
     int hasCur;
+    unsigned char* mask;    /* clip shape of web_layout_canvas.h; such a canvas has premultiplied pixels */
+    int prem;
 } WEB_CANVAS;
 
 /* Shared CSS color parser: supports #rgb, #rrggbb, #rrggbbaa, rgb(), rgba(), hsl(), hsla(), named colors.
