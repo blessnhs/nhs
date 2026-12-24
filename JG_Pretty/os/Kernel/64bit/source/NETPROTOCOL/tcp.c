@@ -1,3 +1,13 @@
+/*
+ *  TCP over IPv4
+ *
+ *  Contexts: application tasks (connect/send/recv/accept/close) and the network task
+ *  (HandleIPPacket, timer, ACK flush). All connection state is protected by mutex_tcp, which is
+ *  recursive. Nothing sleeps while holding it.
+ *
+ *  Receive: 1MB window (window scaling), out-of-order queue, SACK blocks.
+ *  Send:    sliding window, slow start / congestion avoidance, fast retransmit, RTT based timeout.
+ */
 #include "eth.h"
 #include "net.h"
 #include "if.h"
@@ -15,634 +25,36 @@
 #include "../types.h"
 #include "arp.h"
 #include "../task.h"
-#include "../NETWORK/pcnet32.h"
 
-extern netif_t netif_list;
+#define SEQ_LT(a, b)	((int32_t) ((a) - (b)) < 0)
+#define SEQ_LE(a, b)	((int32_t) ((a) - (b)) <= 0)
+#define MIN_U(a, b)	((a) < (b) ? (a) : (b))
+#define MAX_U(a, b)	((a) > (b) ? (a) : (b))
 
-proto_tcp_conn_t proto_tcp_conn_list;
-proto_tcp_backlog_t proto_tcp_backlog_list;
+#define POOL_MAX		1024	/* Free segment buffers kept for reuse (2KB each) */
+#define CONNECT_TIMEOUT		3000
+#define RECV_TIMEOUT		3000
+#define SEND_STALL_TIMEOUT	10000	/* Give up when the peer accepts nothing for this long */
+#define LINGER_TIMEOUT		15000	/* Delivering data after close() */
+#define TIME_WAIT		1000
 
-static unsigned proto_tcp_seq = 1;
+static proto_tcp_conn_t proto_tcp_conn_list;
 static MUTEX mutex_tcp;
-static int mutex_tcp_init = 0;
-static proto_tcp_conn_t *gs_ackPendingConn = NULL;
-static unsigned gs_ackPendingPkts = 0;
-
-void net_proto_tcp_flush_acks (void)
-{
-	proto_tcp_conn_t *c = gs_ackPendingConn;
-	if (c != NULL && gs_ackPendingPkts > 0) {
-		gs_ackPendingConn = NULL;
-		gs_ackPendingPkts = 0;
-		if (c->fState == TCP_SOCKET_STATE_OPEN || c->fState == TCP_SOCKET_STATE_FIN_SENT)
-			_Ack (c);
-	}
-}
-
-static void tcp_ensure_lock (void)
-{
-	if (!mutex_tcp_init) {
-		InitializeMutex (&mutex_tcp);
-		mutex_tcp_init = 1;
-	}
-}
-
-/* Prototypes */
-int net_proto_tcp_conn_add (fd_t *fd);
-int net_proto_tcp_conn_set (proto_tcp_conn_t *conn, netif_t *eth, net_port port_source, net_ipv4 ip_dest, net_port port_dest);
-int net_proto_tcp_write (netif_t *eth, net_ipv4 dest, proto_tcp_t *tcp, char *data, unsigned len);
-proto_tcp_conn_t *net_proto_tcp_conn_find (int fd);
-int net_proto_tcp_conn_invite (proto_tcp_conn_t *conn, net_ipv4 ip, net_port port, unsigned seq);
-int net_proto_tcp_backlog_add (proto_tcp_conn_t *conn, net_ipv4 ip, net_port port, unsigned seq);
-int _Ack (struct proto_tcp_conn_context *context);
-int _ResendQueue (struct proto_tcp_conn_context *context);
-int Close (struct proto_tcp_conn_context *context);
-int Read (proto_tcp_conn_t *conn, void *buffer, int bufferSize, int *bytesRead, long timeout);
-
-static void _FreePacket (struct TCPPacket *packet)
-{
-	if (!packet)
-		return;
-	if (packet->fData) {
-		DEL (packet->fData);
-		packet->fData = NULL;
-	}
-	DEL (packet);
-}
-
-int net_proto_tcp_socket (fd_t *fd)
-{
-	return net_proto_tcp_conn_add (fd);
-}
-
-int net_proto_tcp_connect (int fd, sockaddr_in *addr)
-{
-	if (!addr)
-		return -1;
-
-	proto_tcp_conn_t *conn = net_proto_tcp_conn_find (fd);
-	if (!conn)
-		return -1;
-
-	netif_t *netif = netif_get_default ();
-	if (!netif)
-		return -1;
-
-	conn->netif = netif;
-	conn->fFirstPacket = NULL;
-	conn->fLastPacket = NULL;
-	conn->fFirstSentPacket = NULL;
-	conn->fLastSentPacket = NULL;
-	conn->fState = TCP_SOCKET_STATE_INITIAL;
-	conn->fRemoteState = TCP_SOCKET_STATE_INITIAL;
-	conn->close_wait_time = 0;
-
-	conn->ip_source = netif->ip;
-	conn->ip_dest = addr->sin_addr;
-	conn->port_dest = addr->sin_port;
-	conn->port_source = netif_port_get (); /* Ephemeral port in host byte order */
-
-	conn->seq = _rand32 ();
-	conn->ack = 0;
-	conn->fNextSequence = 0;
-	conn->checkedask = conn->seq;
-
-	/* Send SYN */
-	struct TCPPacket *packet = (struct TCPPacket *) NEW (sizeof (struct TCPPacket));
-	if (!packet)
-		return -1;
-
-	int error = SetTo (packet, NULL, 0, conn->ip_source, conn->port_source,
-		conn->ip_dest, conn->port_dest, conn->seq, conn->ack, TCP_SYN);
-	if (error != 0) {
-		_FreePacket (packet);
-		return -1;
-	}
-
-	conn->fState = TCP_SOCKET_STATE_SYN_SENT;
-	error = SSend (conn, packet, true);
-	if (error < 0) {
-		_FreePacket (packet);
-		conn->fState = TCP_SOCKET_STATE_CLOSED;
-		return -1;
-	}
-	conn->seq++;
-
-	/* Non-blocking connect returns immediately */
-	if (conn->flags & O_NONBLOCK)
-		return 0;
-
-	/* Wait up to 3s for SYN-ACK (with retry at 1s and 2s) */
-	for (int attempt = 0; attempt < 3; attempt++) {
-		error = _WaitForState (conn, TCP_SOCKET_STATE_OPEN, 1000);
-		if (error == 0)
-			return 0;
-		if (conn->fState == TCP_SOCKET_STATE_CLOSED)
-			return -1;
-		if (attempt < 2)
-			_ResendQueue (conn);
-	}
-
-	conn->fState = TCP_SOCKET_STATE_CLOSED;
-	return -1;
-}
-
-int net_proto_tcp_send (int fd, char *msg, unsigned size)
-{
-	proto_tcp_conn_t *conn = net_proto_tcp_conn_find (fd);
-	if (!conn || !msg || size == 0)
-		return -1;
-
-	return Write (conn, msg, (int) size);
-}
-
-int net_proto_tcp_recv (int fd, char *msg, unsigned size)
-{
-	proto_tcp_conn_t *conn = net_proto_tcp_conn_find (fd);
-	if (!conn || !msg || size == 0)
-		return -1;
-
-	int rsize = 0;
-	long timeout = (conn->flags & O_NONBLOCK) ? 0 : 3000;
-	int ret = Read (conn, msg, (int) size, &rsize, timeout);
-	if (ret < 0)
-		return -1;
-
-	return rsize;
-}
-
-int net_proto_tcp_close (int fd)
-{
-	proto_tcp_conn_t *conn = net_proto_tcp_conn_find (fd);
-	if (!conn)
-		return -1;
-
-	if (gs_ackPendingConn == conn) {
-		gs_ackPendingConn = NULL;
-		gs_ackPendingPkts = 0;
-	}
-	return Close (conn);
-}
-
-int net_proto_tcp_fcntl (int fd, int cmd, long arg)
-{
-	proto_tcp_conn_t *conn = net_proto_tcp_conn_find (fd);
-	if (!conn)
-		return -1;
-
-	switch (cmd) {
-		case F_GETFL:
-			return conn->flags;
-		case F_SETFL:
-			conn->flags = (unsigned short) arg;
-			return 0;
-	}
-	return -1;
-}
-
-int net_proto_tcp_bind (int fd, sockaddr_in *addr)
-{
-	if (!addr)
-		return -1;
-
-	proto_tcp_conn_t *conn = net_proto_tcp_conn_find (fd);
-	if (!conn)
-		return -1;
-
-	netif_t *netif = netif_get_default ();
-	if (!netif)
-		return -1;
-
-	/* Store port_source in host byte order to match Send() */
-	net_proto_tcp_conn_set (conn, netif, ntohs (addr->sin_port), 0, 0);
-	conn->bind = 1;
-	return 0;
-}
-
-int net_proto_tcp_listen (int fd, int backlog)
-{
-	(void) backlog;
-	proto_tcp_conn_t *conn = net_proto_tcp_conn_find (fd);
-	if (!conn)
-		return -1;
-
-	return 0;
-}
-
-int _WaitForAck (struct proto_tcp_conn_context *context, long timeout)
-{
-	unsigned long startTime = GetTickCount ();
-	do {
-		if (context->checkedask == context->seq)
-			return 0;
-		if (context->fState == TCP_SOCKET_STATE_CLOSED)
-			return -1;
-		Sleep (1);
-	} while ((long) (GetTickCount () - startTime) < timeout);
-
-	return -1;
-}
-
-/* Create new TCP backlog entry */
-int net_proto_tcp_backlog_add (proto_tcp_conn_t *conn, net_ipv4 ip, net_port port, unsigned seq)
-{
-	if (!conn)
-		return 0;
-
-	proto_tcp_backlog_t *backlog = (proto_tcp_backlog_t *) NEW (sizeof (proto_tcp_backlog_t));
-	if (!backlog)
-		return 0;
-
-	backlog->conn = conn;
-	backlog->ip = ip;
-	backlog->port = port;
-	backlog->seq = seq;
-
-	backlog->next = &proto_tcp_backlog_list;
-	backlog->prev = proto_tcp_backlog_list.prev;
-	backlog->prev->next = backlog;
-	backlog->next->prev = backlog;
-
-	return conn->fd;
-}
-
-proto_tcp_conn_t *net_proto_tcp_conn_check (net_ipv4 ip_dest, net_port port_dest_net, net_ipv4 ip_src, net_port port_src_net, unsigned char *ret)
-{
-	*ret = 0;
-	proto_tcp_conn_t *conn;
-	proto_tcp_conn_t *listen_conn = NULL;
-	net_port port_dest_host = ntohs (port_dest_net);
-
-	for (conn = proto_tcp_conn_list.next; conn != &proto_tcp_conn_list; conn = conn->next) {
-		if (conn->port_source != port_dest_host)
-			continue;
-		if (conn->ip_source != 0 && conn->ip_source != ip_dest)
-			continue;
-
-		if (!conn->bind && conn->ip_dest == ip_src && conn->port_dest == port_src_net) {
-			*ret = 2;
-			return conn;
-		}
-		if (conn->bind) {
-			listen_conn = conn;
-		}
-	}
-
-	if (listen_conn) {
-		*ret = 1;
-		return listen_conn;
-	}
-
-	return NULL;
-}
-
-int net_proto_tcp_accept (int fd, sockaddr_in *addr, socklen_t *addrlen)
-{
-	proto_tcp_conn_t *conn = net_proto_tcp_conn_find (fd);
-	if (!conn)
-		return -1;
-
-	unsigned found = 0;
-	proto_tcp_backlog_t *backlog = 0;
-
-	if (!(conn->flags & O_NONBLOCK)) {
-		while (!found) {
-			for (backlog = proto_tcp_backlog_list.next; backlog != &proto_tcp_backlog_list; backlog = backlog->next) {
-				if (backlog->conn == conn) {
-					found = 1;
-					break;
-				}
-			}
-			if (!found)
-				Sleep (1);
-		}
-	} else {
-		for (backlog = proto_tcp_backlog_list.next; backlog != &proto_tcp_backlog_list; backlog = backlog->next) {
-			if (backlog->conn == conn) {
-				found = 1;
-				break;
-			}
-		}
-	}
-
-	if (!found)
-		return -1;
-
-	net_ipv4 ip = backlog->ip;
-	net_port port = backlog->port;
-	unsigned seq = backlog->seq;
-
-	backlog->next->prev = backlog->prev;
-	backlog->prev->next = backlog->next;
-	DEL (backlog);
-
-	int ret = net_proto_tcp_conn_invite (conn, ip, port, seq);
-	if (ret < 1)
-		return -1;
-
-	fd_t *fd_new = fd_create (FD_SOCK);
-	if (!fd_new)
-		return -1;
-
-	if (net_proto_tcp_conn_add (fd_new) != 0) {
-		fd_delete (fd_new);
-		return -1;
-	}
-
-	proto_tcp_conn_t *conn_new = net_proto_tcp_conn_find (fd_new->id);
-	if (!conn_new) {
-		fd_delete (fd_new);
-		return -1;
-	}
-
-	net_proto_tcp_conn_set (conn_new, conn->netif, conn->port_source, ip, port);
-	conn_new->seq = 2; /* SYN-ACK used seq=1 */
-	conn_new->checkedask = 2;
-	conn_new->fNextSequence = conn_new->ack = ntohl (seq) + 1;
-	conn_new->fState = conn_new->fRemoteState = TCP_SOCKET_STATE_OPEN;
-	conn_new->close_wait_time = 0;
-
-	if (addr) {
-		addr->sin_addr = ip;
-		addr->sin_port = port;
-		addr->sin_family = AF_INET;
-	}
-	if (addrlen)
-		*addrlen = sizeof (sockaddr_in);
-
-	return fd_new->id;
-}
-
-int net_proto_tcp_select (int readfd, int writefd, int exceptfd)
-{
-	int fd = readfd ? readfd : (writefd ? writefd : exceptfd);
-	proto_tcp_conn_t *conn = net_proto_tcp_conn_find (fd);
-	if (!conn)
-		return -1;
-
-	if (conn->bind) {
-		proto_tcp_backlog_t *backlog;
-		for (backlog = proto_tcp_backlog_list.next; backlog != &proto_tcp_backlog_list; backlog = backlog->next) {
-			if (backlog->conn == conn)
-				return 1;
-		}
-		return 0;
-	}
-
-	if (conn->fState == TCP_SOCKET_STATE_CLOSED || conn->fRemoteState != TCP_SOCKET_STATE_OPEN)
-		return 1;
-	if (conn->fFirstPacket != NULL)
-		return 1;
-
-	return 0;
-}
-
-int net_proto_tcp_write (netif_t *eth, net_ipv4 dest, proto_tcp_t *tcp, char *data, unsigned len)
-{
-	if (!eth || !eth->dev || !tcp)
-		return 0;
-	if (len && !data)
-		return 0;
-
-	mac_addr_t mac_dest;
-	unsigned get = arp_cache_get (dest, &mac_dest);
-	if (!get) {
-		arp_send_request (eth, dest);
-		for (unsigned i = 0; i < 40; i++) {
-			get = arp_cache_get (dest, &mac_dest);
-			if (get)
-				break;
-			if (i == 20)
-				arp_send_request (eth, dest);
-			Sleep (10);
-		}
-		if (!get)
-			return 0;
-	}
-
-	packet_t packet;
-	memset (&packet, 0, sizeof (packet_t));
-	memcpy (&packet.mac_source, eth->dev->dev_addr, 6);
-	memcpy (&packet.mac_dest, mac_dest, 6);
-	packet.type = NET_PACKET_TYPE_IPV4;
-
-	proto_ip_t ip;
-	memset (&ip, 0, sizeof (proto_ip_t));
-	ip.ver = 4;
-	ip.head_len = 5;
-	ip.flags = 0x40; /* DF */
-	ip.frag = 0;
-	ip.ttl = 64;
-	ip.checksum = 0;
-	ip.proto = NET_PROTO_IP_TYPE_TCP;
-	ip.ip_source = eth->ip;
-	ip.ip_dest = dest;
-
-	unsigned l = (unsigned) tcp->data_offset * 4;
-	if (l < 20)
-		l = 20;
-
-	if (l + len > NET_PACKET_MTU)
-		return 0;
-
-	/* Fixed: IPv4 total length = 20 (IP header) + l (TCP header) + len (data) */
-	ip.total_len = swap16 ((unsigned short) (20 + l + len));
-
-	char *buf_tcp = (char *) NEW (l + len);
-	if (!buf_tcp)
-		return 0;
-
-	memcpy (buf_tcp, (char *) tcp, l);
-	if (len)
-		memcpy (buf_tcp + l, data, len);
-
-	proto_tcp_t *tcp_ = (proto_tcp_t *) buf_tcp;
-	tcp_->checksum = 0;
-	tcp_->checksum = checksum16_tcp (eth->ip, dest, buf_tcp, (int) (l + len));
-
-	unsigned ret = net_proto_ip_send (eth, &packet, &ip, buf_tcp, l + len);
-	DEL (buf_tcp);
-	return (int) ret;
-}
-
-/* Server SYN-ACK reply */
-int net_proto_tcp_conn_invite (proto_tcp_conn_t *conn, net_ipv4 ip, net_port port, unsigned seq)
-{
-	if (!conn)
-		return 0;
-
-	proto_tcp_t tcp;
-	memset (&tcp, 0, sizeof (proto_tcp_t));
-
-	uint32_t hseq = ntohl (seq);
-	tcp.port_source = htons (conn->port_source);
-	tcp.port_dest = port;
-	tcp.seq = htonl (1);
-	tcp.ack = htonl (hseq + 1);
-	tcp.res = 0;
-	tcp.data_offset = 5;
-	tcp.flags = TCP_SYN | TCP_ACK;
-	tcp.window = htons (65535);
-	tcp.checksum = 0;
-
-	int ret = net_proto_tcp_write (conn->netif, ip, &tcp, 0, 0);
-	if (ret > 0) {
-		conn->state = PROTO_TCP_CONN_STATE_READY;
-		return 1;
-	}
-	return -1;
-}
-
-int net_proto_tcp_conn_add (fd_t *fd)
-{
-	if (!fd)
-		return -1;
-
-	proto_tcp_conn_t *conn = (proto_tcp_conn_t *) NEW (sizeof (proto_tcp_conn_t));
-	if (!conn) {
-		errno_set (ENOMEM);
-		return -1;
-	}
-
-	memset (conn, 0, sizeof (proto_tcp_conn_t));
-	conn->fd = (unsigned short) fd->id;
-
-	conn->next = &proto_tcp_conn_list;
-	conn->prev = proto_tcp_conn_list.prev;
-	conn->prev->next = conn;
-	conn->next->prev = conn;
-
-	return 0;
-}
-
-int net_proto_tcp_conn_set (proto_tcp_conn_t *conn, netif_t *eth, net_port port_source, net_ipv4 ip_dest, net_port port_dest)
-{
-	if (!conn || !eth)
-		return 0;
-
-	conn->ip_source = eth->ip;
-	conn->ip_dest = ip_dest;
-	conn->port_source = port_source;
-	conn->port_dest = port_dest;
-
-	proto_tcp_seq += 64;
-	conn->seq = proto_tcp_seq;
-	conn->ack = 0;
-	conn->state = PROTO_TCP_CONN_STATE_ESTABILISH;
-	conn->netif = eth;
-	conn->len = 0;
-
-	conn->fFirstPacket = NULL;
-	conn->fLastPacket = NULL;
-	conn->fFirstSentPacket = NULL;
-	conn->fLastSentPacket = NULL;
-	conn->fState = TCP_SOCKET_STATE_INITIAL;
-	conn->fRemoteState = TCP_SOCKET_STATE_INITIAL;
-	conn->close_wait_time = 0;
-
-	return 1;
-}
-
-proto_tcp_conn_t *net_proto_tcp_conn_find (int fd)
-{
-	proto_tcp_conn_t *conn;
-	for (conn = proto_tcp_conn_list.next; conn != &proto_tcp_conn_list; conn = conn->next) {
-		if (conn->fd == (unsigned short) fd)
-			return conn;
-	}
-	return 0;
-}
-
-unsigned init_net_proto_tcp ()
-{
-	proto_tcp_conn_list.next = &proto_tcp_conn_list;
-	proto_tcp_conn_list.prev = &proto_tcp_conn_list;
-
-	proto_tcp_backlog_list.next = &proto_tcp_backlog_list;
-	proto_tcp_backlog_list.prev = &proto_tcp_backlog_list;
-
-	proto_tcp_seq = 0x1000;
-	tcp_ensure_lock ();
-	return 1;
-}
-
-/* ChainBuffer utilities */
-struct ChainBuffer *DetachNext (struct ChainBuffer *buffer)
-{
-	if (!buffer->fNext)
-		return NULL;
-
-	struct ChainBuffer *next = buffer->fNext;
-	buffer->fNext = NULL;
-	next->fFlags |= CHAIN_BUFFER_HEAD;
-	buffer->fTotalSize = buffer->fSize;
-	return next;
-}
-
-void Append (struct ChainBuffer *buffer, struct ChainBuffer *next)
-{
-	if (!next)
-		return;
-
-	if (buffer->fNext)
-		Append (buffer->fNext, next);
-	else
-		buffer->fNext = next;
-
-	buffer->fTotalSize = buffer->fSize + buffer->fNext->fTotalSize;
-}
-
-void Flatten (struct ChainBuffer *this, void *_buffer)
-{
-	unsigned char *buffer = (unsigned char *) _buffer;
-	if (this->fData && this->fSize > 0) {
-		memcpy (buffer, this->fData, this->fSize);
-		buffer += this->fSize;
-	}
-	if (this->fNext)
-		Flatten (this->fNext, buffer);
-}
-
-void Init (struct ChainBuffer *this, void *data, uint32_t size, struct ChainBuffer *next, uint32_t flags)
-{
-	this->fFlags = flags | CHAIN_BUFFER_HEAD;
-	this->fSize = size;
-	this->fTotalSize = this->fSize;
-	this->fData = data;
-	this->fNext = NULL;
-	Append (this, next);
-}
-
-void Destroy (struct ChainBuffer *this)
-{
-	struct ChainBuffer *next = this->fNext;
-	this->fNext = NULL;
-	if ((this->fFlags & CHAIN_BUFFER_FREE_DATA) && this->fData) {
-		DEL (this->fData);
-		this->fData = NULL;
-	}
-	if (!(this->fFlags & CHAIN_BUFFER_EMBEDDED_DATA))
-		this->fSize = 0;
-	this->fTotalSize = this->fSize;
-	if (next) {
-		if (next->fFlags & CHAIN_BUFFER_ON_STACK)
-			Destroy (next);
-		else
-			DEL (next);
-	}
-}
-
-void ChainBuffer (struct ChainBuffer *this, void *data, uint32_t size, struct ChainBuffer *next, bool freeData)
-{
-	Init (this, data, size, next, CHAIN_BUFFER_ON_STACK | (freeData ? CHAIN_BUFFER_FREE_DATA : 0));
-}
-
-/* Non-zero LFSR PRNG for TCP ISN */
+static TCPPacket *g_pool;
+static int g_pool_count;
+static unsigned g_ack_pending;		/* Connections with a delayed ACK */
+
+/* ==========================================================================
+ *  Helpers
+ * ========================================================================== */
 unsigned int _rand32 (void)
 {
 	static unsigned int next = 0;
 	if (next == 0) {
-		next = (unsigned int) (GetTickCount () ^ 0x5A3C19F7U);
+		/* The tick is about the same after every boot; the cycle counter is not */
+		unsigned int low, high;
+		__asm__ volatile ("rdtsc" : "=a" (low), "=d" (high));
+		next = (unsigned int) GetTickCount () ^ low ^ (high * 0x9E3779B1U) ^ 0x5A3C19F7U;
 		if (next == 0)
 			next = 0x12345678U;
 	}
@@ -655,787 +67,1059 @@ unsigned short _rand14 (void)
 	return (unsigned short) (_rand32 () & 0x3fff);
 }
 
-int SetTo (struct TCPPacket *packet, const void *data, int size, net_ipv4 sourceAddress,
-	uint16_t sourcePort, net_ipv4 destinationAddress, uint16_t destinationPort,
-	uint32_t sequenceNumber, uint32_t acknowledgmentNumber, uint8_t flags)
+/* The kernel heap searches a bitmap on every allocation, so segments are recycled here */
+static TCPPacket *segment_new (uint32_t seq, const void *data, unsigned size, uint8_t flags)
 {
-	if (size < 0 || (data == NULL && size > 0))
-		return -1;
-
-	if (size > 0) {
-		packet->fData = NEW (size);
-		if (packet->fData == NULL)
-			return -1;
-		memcpy (packet->fData, data, size);
+	TCPPacket *p = g_pool;
+	if (p) {
+		g_pool = p->next;
+		g_pool_count--;
 	} else {
-		packet->fData = NULL;
+		p = (TCPPacket *) NEW (sizeof (TCPPacket));
+		if (!p)
+			return NULL;
 	}
-
-	packet->fSize = size;
-	packet->fSourceAddress = sourceAddress;
-	packet->fSourcePort = sourcePort;
-	packet->fDestinationAddress = destinationAddress;
-	packet->fDestinationPort = destinationPort;
-	packet->fSequenceNumber = sequenceNumber;
-	packet->fAcknowledgmentNumber = acknowledgmentNumber;
-	packet->fFlags = flags;
-	packet->fNext = NULL;
-
-	return 0;
+	p->next = NULL;
+	p->seq = seq;
+	p->size = (uint16_t) size;
+	p->flags = flags;
+	p->resent = 0;
+	p->data = p->buf;
+	if (size)
+		memcpy (p->buf, data, size);
+	return p;
 }
 
-bool ProvidesSequenceNumber (struct TCPPacket *packet, uint32_t sequenceNumber)
+static void segment_free (TCPPacket *p)
 {
-	return packet->fSequenceNumber <= sequenceNumber
-		&& packet->fSequenceNumber + (uint32_t) packet->fSize > sequenceNumber;
-}
-
-int WindowSize ()
-{
-	return 65535;
-}
-
-int Send (netif_t *eth, uint16_t sourcePort, net_ipv4 destinationAddress,
-	uint16_t destinationPort, uint32_t sequenceNumber,
-	uint32_t acknowledgmentNumber, uint8_t flags, uint16_t windowSize,
-	struct ChainBuffer *buffer)
-{
-	if (!eth || !buffer)
-		return -1;
-
-	struct proto_tcp_t header;
-	struct ChainBuffer headerBuffer;
-
-	ChainBuffer (&headerBuffer, (void *) &header, sizeof (header), buffer, false);
-
-	memset (&header, 0, sizeof (header));
-	header.port_source = htons (sourcePort);
-	header.port_dest = destinationPort;
-	header.seq = htonl (sequenceNumber);
-	header.ack = htonl (acknowledgmentNumber);
-	header.data_offset = 5;
-	header.flags = flags;
-	header.window = htons (windowSize);
-	header.res = 0;
-	header.urgentPointer = 0;
-	header.checksum = 0;
-
-	header.checksum = htons (_ChecksumBuffer (&headerBuffer,
-		eth->ip, destinationAddress, (unsigned short) headerBuffer.fTotalSize));
-
-	return ___Send (destinationAddress, IPPROTO_TCP, &headerBuffer);
-}
-
-void _EnqueueOutgoingPacket (struct TCPPacket *packet, struct proto_tcp_conn_context *this)
-{
-	if (this->fLastSentPacket != NULL) {
-		this->fLastSentPacket->fNext = packet;
-		this->fLastSentPacket = packet;
+	if (g_pool_count < POOL_MAX) {
+		p->next = g_pool;
+		g_pool = p;
+		g_pool_count++;
 	} else {
-		this->fFirstSentPacket = this->fLastSentPacket = packet;
+		DEL (p);
 	}
 }
 
-int Close (struct proto_tcp_conn_context *context)
+static void segment_free_all (TCPPacket *p)
 {
-	if (!context)
-		return -1;
-
-	if (!context->bind && context->fState == TCP_SOCKET_STATE_OPEN) {
-		struct TCPPacket *packet = (struct TCPPacket *) NEW (sizeof (struct TCPPacket));
-		if (packet) {
-			int error = SetTo (packet, NULL, 0, context->ip_source, context->port_source,
-				context->ip_dest, context->port_dest, context->seq, context->ack,
-				TCP_FIN | TCP_ACK);
-			if (error == 0) {
-				context->fState = TCP_SOCKET_STATE_FIN_SENT;
-				if (SSend (context, packet, true) >= 0) {
-					context->seq++;
-					_WaitForState (context, TCP_SOCKET_STATE_CLOSED, 20);
-				} else {
-					_FreePacket (packet);
-				}
-			} else {
-				_FreePacket (packet);
-			}
-		}
-	}
-
-	tcp_ensure_lock ();
-	Lock (&mutex_tcp);
-
-	/* Unlink from active connection list before freeing */
-	context->next->prev = context->prev;
-	context->prev->next = context->next;
-
-	/* Free all queued RX packets */
-	struct TCPPacket *p = context->fFirstPacket;
 	while (p) {
-		struct TCPPacket *nxt = p->fNext;
-		_FreePacket (p);
-		p = nxt;
+		TCPPacket *next = p->next;
+		segment_free (p);
+		p = next;
 	}
-	context->fFirstPacket = context->fLastPacket = NULL;
-
-	/* Free all queued unacked TX packets */
-	p = context->fFirstSentPacket;
-	while (p) {
-		struct TCPPacket *nxt = p->fNext;
-		_FreePacket (p);
-		p = nxt;
-	}
-	context->fFirstSentPacket = context->fLastSentPacket = NULL;
-
-	Unlock (&mutex_tcp);
-
-	DEL (context);
-	return 0;
 }
 
-int Write (struct proto_tcp_conn_context *context, const void *buffer, int bufferSize)
+/* Sequence space used by a segment: payload plus one for SYN or FIN */
+static uint32_t segment_end (const TCPPacket *p)
 {
-	if (!context || !buffer || bufferSize <= 0)
-		return -1;
-
-	if (context->fState != TCP_SOCKET_STATE_OPEN)
-		return -1;
-
-	const unsigned char *ptr = (const unsigned char *) buffer;
-	int remaining = bufferSize;
-	int total_sent = 0;
-
-	while (remaining > 0) {
-		int chunk = (remaining > 1400) ? 1400 : remaining;
-
-		struct TCPPacket *packet = (struct TCPPacket *) NEW (sizeof (struct TCPPacket));
-		if (!packet)
-			return total_sent > 0 ? total_sent : -1;
-
-		int error = SetTo (packet, ptr, chunk, context->ip_source, context->port_source,
-			context->ip_dest, context->port_dest, context->seq, context->ack,
-			TCP_PSH | TCP_ACK);
-		if (error != 0) {
-			_FreePacket (packet);
-			return total_sent > 0 ? total_sent : -1;
-		}
-
-		int sent = SSend (context, packet, true);
-		if (sent < 0) {
-			_FreePacket (packet);
-			return total_sent > 0 ? total_sent : -1;
-		}
-
-		/* Wait for peer ACK (retry once after 1000ms) */
-		if (_WaitForAck (context, 1000) != 0) {
-			if (context->fState == TCP_SOCKET_STATE_CLOSED)
-				return total_sent > 0 ? total_sent : -1;
-			_ResendQueue (context);
-			if (_WaitForAck (context, 1500) != 0)
-				return total_sent > 0 ? total_sent : -1;
-		}
-
-		ptr += chunk;
-		remaining -= chunk;
-		total_sent += chunk;
-	}
-
-	return total_sent;
+	return p->seq + p->size + ((p->flags & (TCP_SYN | TCP_FIN)) ? 1 : 0);
 }
 
-void Acknowledge (struct proto_tcp_conn_context *context, uint32_t number)
+static proto_tcp_conn_t *conn_new (void)
 {
-	struct TCPPacket *packet;
-	for (packet = context->fFirstSentPacket; packet != NULL; packet = context->fFirstSentPacket) {
-		uint32_t end_seq = packet->fSequenceNumber + (uint32_t) packet->fSize;
-		if (packet->fFlags & (TCP_SYN | TCP_FIN))
-			end_seq++;
-		if ((int32_t) (number - end_seq) < 0)
-			return;
-
-		context->fFirstSentPacket = packet->fNext;
-		_FreePacket (packet);
-	}
-	context->fLastSentPacket = NULL;
-}
-
-void ProcessPacket (struct proto_tcp_conn_context *context, struct TCPPacket *packet)
-{
-	/* Handle TCP RST immediately */
-	if (packet->fFlags & TCP_RST) {
-		context->fState = TCP_SOCKET_STATE_CLOSED;
-		context->fRemoteState = TCP_SOCKET_STATE_CLOSED;
-		_FreePacket (packet);
-		return;
-	}
-
-	/* Handle SYN-ACK during active connect */
-	if (context->fState == TCP_SOCKET_STATE_SYN_SENT) {
-		if ((packet->fFlags & TCP_SYN) && (packet->fFlags & TCP_ACK)) {
-			context->fNextSequence = context->ack = packet->fSequenceNumber + 1;
-			context->checkedask = packet->fAcknowledgmentNumber;
-			_FreePacket (packet);
-			_Ack (context);
-			context->fState = context->fRemoteState = TCP_SOCKET_STATE_OPEN;
-			return;
-		}
-		_FreePacket (packet);
-		return;
-	}
-
-	int has_fin = (packet->fFlags & TCP_FIN) ? 1 : 0;
-	uint32_t pkt_seq = packet->fSequenceNumber;
-	uint32_t pkt_len = (uint32_t) packet->fSize;
-
-	/* Queue payload data if present */
-	if (packet->fSize > 0) {
-		if ((int32_t) (packet->fSequenceNumber + (uint32_t) packet->fSize - context->ack) <= 0) {
-			/* Duplicate segment already acknowledged: re-ACK and drop */
-			_FreePacket (packet);
-			_Ack (context);
-			return;
-		}
-
-		tcp_ensure_lock ();
-		Lock (&mutex_tcp);
-
-		if (context->fLastPacket == NULL) {
-			packet->fNext = NULL;
-			context->fFirstPacket = context->fLastPacket = packet;
-		} else if ((int32_t) (packet->fSequenceNumber - context->fLastPacket->fSequenceNumber) > 0) {
-			packet->fNext = NULL;
-			context->fLastPacket->fNext = packet;
-			context->fLastPacket = packet;
-		} else if ((int32_t) (packet->fSequenceNumber - context->fFirstPacket->fSequenceNumber) < 0) {
-			packet->fNext = context->fFirstPacket;
-			context->fFirstPacket = packet;
-		} else if (context->fFirstPacket->fSequenceNumber == packet->fSequenceNumber) {
-			Unlock (&mutex_tcp);
-			_FreePacket (packet);
-			_Ack (context);
-			return;
-		} else {
-			struct TCPPacket *q;
-			int inserted = 0;
-			for (q = context->fFirstPacket; q != NULL && q->fNext != NULL; q = q->fNext) {
-				if (q->fSequenceNumber == packet->fSequenceNumber ||
-					q->fNext->fSequenceNumber == packet->fSequenceNumber) {
-					Unlock (&mutex_tcp);
-					_FreePacket (packet);
-					_Ack (context);
-					return;
-				}
-				if ((int32_t) (q->fNext->fSequenceNumber - packet->fSequenceNumber) > 0) {
-					packet->fNext = q->fNext;
-					q->fNext = packet;
-					inserted = 1;
-					break;
-				}
-			}
-			if (!inserted) {
-				Unlock (&mutex_tcp);
-				_FreePacket (packet);
-				return;
-			}
-		}
-
-		uint32_t old_ack = context->ack;
-		/* Fast O(1) ACK advance for in-order tail appends; full scan only on OOO fill */
-		if (pkt_seq == context->ack && packet->fNext == NULL) {
-			context->ack = pkt_seq + pkt_len;
-		} else {
-			struct TCPPacket *scan = context->fFirstPacket;
-			while (scan != NULL) {
-				if (scan->fSequenceNumber <= context->ack &&
-					scan->fSequenceNumber + (uint32_t) scan->fSize > context->ack) {
-					context->ack = scan->fSequenceNumber + (uint32_t) scan->fSize;
-				}
-				scan = scan->fNext;
-			}
-		}
-
-		Unlock (&mutex_tcp);
-
-		if (has_fin) {
-			context->fRemoteState = TCP_SOCKET_STATE_FIN_SENT;
-			if (context->ack == pkt_seq + pkt_len)
-				context->ack++;
-			if (context->fState == TCP_SOCKET_STATE_FIN_SENT)
-				context->fState = TCP_SOCKET_STATE_CLOSED;
-			if (gs_ackPendingConn == context) { gs_ackPendingConn = NULL; gs_ackPendingPkts = 0; }
-			_Ack (context);
-			return;
-		}
-
-		/* Coalesce ACKs during RX bursts (every 4 segments, or immediately on OOO/burst end) */
-		if (pkt_seq != old_ack) {
-			if (gs_ackPendingConn == context) { gs_ackPendingConn = NULL; gs_ackPendingPkts = 0; }
-			_Ack (context);
-		} else {
-			if (gs_ackPendingConn != NULL && gs_ackPendingConn != context)
-				net_proto_tcp_flush_acks ();
-			gs_ackPendingConn = context;
-			gs_ackPendingPkts++;
-			if (gs_ackPendingPkts >= 4) {
-				gs_ackPendingConn = NULL;
-				gs_ackPendingPkts = 0;
-				_Ack (context);
-			}
-		}
-		return;
-	}
-
-	/* Zero-length segment (ACK / FIN) */
-	if (has_fin) {
-		context->fRemoteState = TCP_SOCKET_STATE_FIN_SENT;
-		if (context->ack == pkt_seq)
-			context->ack = pkt_seq + 1;
-		_Ack (context);
-		if (context->fState == TCP_SOCKET_STATE_FIN_SENT)
-			context->fState = TCP_SOCKET_STATE_CLOSED;
-	} else if (context->fState == TCP_SOCKET_STATE_FIN_SENT && (packet->fFlags & TCP_ACK)) {
-		if (context->fRemoteState == TCP_SOCKET_STATE_FIN_SENT) {
-			context->fState = TCP_SOCKET_STATE_CLOSED;
-		}
-	}
-
-	_FreePacket (packet);
-}
-
-struct TCPPacket *_PeekPacket (struct proto_tcp_conn_context *context)
-{
-	struct TCPPacket *packet;
-	for (packet = context->fFirstPacket; packet != NULL; packet = packet->fNext) {
-		if (ProvidesSequenceNumber (packet, context->fNextSequence))
-			return packet;
-	}
-	return NULL;
-}
-
-struct TCPPacket *_DequeuePacket (struct proto_tcp_conn_context *context)
-{
-	if (context->fFirstPacket == NULL)
+	proto_tcp_conn_t *conn = (proto_tcp_conn_t *) NEW (sizeof (proto_tcp_conn_t));
+	if (!conn)
 		return NULL;
+	memset (conn, 0, sizeof (proto_tcp_conn_t));
+	conn->next = &proto_tcp_conn_list;
+	conn->prev = proto_tcp_conn_list.prev;
+	conn->prev->next = conn;
+	conn->next->prev = conn;
+	return conn;
+}
 
-	if (ProvidesSequenceNumber (context->fFirstPacket, context->fNextSequence)) {
-		struct TCPPacket *packet = context->fFirstPacket;
-		context->fFirstPacket = packet->fNext;
-		if (context->fFirstPacket == NULL)
-			context->fLastPacket = NULL;
-		packet->fNext = NULL;
-		return packet;
-	}
+static void conn_free (proto_tcp_conn_t *conn)
+{
+	conn->next->prev = conn->prev;
+	conn->prev->next = conn->next;
+	if (conn->ack_pending)
+		g_ack_pending--;
+	segment_free_all (conn->rcv_first);
+	segment_free_all (conn->ooo_first);
+	segment_free_all (conn->snd_first);
+	DEL (conn);
+}
 
-	struct TCPPacket *packet;
-	for (packet = context->fFirstPacket; packet != NULL && packet->fNext != NULL; packet = packet->fNext) {
-		if (ProvidesSequenceNumber (packet->fNext, context->fNextSequence)) {
-			struct TCPPacket *nextPacket = packet->fNext;
-			packet->fNext = nextPacket->fNext;
-			if (context->fLastPacket == nextPacket)
-				context->fLastPacket = packet;
-			nextPacket->fNext = NULL;
-			return nextPacket;
-		}
+/* Reset both directions for a new connection */
+static void conn_start (proto_tcp_conn_t *conn, netif_t *netif, net_ipv4 local, net_port local_port,
+	net_ipv4 remote, net_port remote_port)
+{
+	conn->netif = netif;
+	conn->ip_source = local;
+	conn->port_source = local_port;
+	conn->ip_dest = remote;
+	conn->port_dest = remote_port;
+	conn->snd_una = conn->snd_nxt = conn->recover = _rand32 () ^ ((uint32_t) GetTickCount () << 8);
+	conn->mss = TCP_MSS_DEFAULT;
+	conn->ssthresh = TCP_CWND_MAX;
+	conn->rto = TCP_RTO_INIT;
+	conn->rtx_tick = GetTickCount ();
+}
+
+static proto_tcp_conn_t *conn_find_fd (int fd)
+{
+	proto_tcp_conn_t *conn;
+	for (conn = proto_tcp_conn_list.next; conn != &proto_tcp_conn_list; conn = conn->next) {
+		if (conn->fd == (unsigned short) fd && !conn->pending && !conn->orphan)
+			return conn;
 	}
 	return NULL;
 }
 
-int ___Send (net_ipv4 destination, uint8_t protocol, struct ChainBuffer *buffer)
+static proto_tcp_conn_t *conn_find_peer (net_ipv4 remote, net_port remote_port, net_port local_port_host)
 {
-	if (!buffer)
-		return -1;
-
-	netif_t *netif = netif_get_default ();
-	if (!netif)
-		return -1;
-
-	struct proto_ip_t header;
-	memset (&header, 0, sizeof (header));
-	struct ChainBuffer headerBuffer;
-	ChainBuffer (&headerBuffer, &header, sizeof (header), buffer, false);
-
-	header.head_len = 5;
-	header.ver = IP_PROTOCOL_VERSION_4;
-	header.res0 = 0;
-	header.total_len = htons ((uint16_t) headerBuffer.fTotalSize);
-	header.ident = 0;
-	header.flags = 0x40; /* DF bit (byte 6) */
-	header.frag = 0;     /* Fragment offset low byte (byte 7) - MUST be zeroed! */
-	header.ttl = IP_DEFAULT_TIME_TO_LIVE;
-	header.proto = protocol;
-	header.checksum = 0;
-	header.ip_source = netif->ip;
-	header.ip_dest = destination;
-
-	header.checksum = htons (_Checksum (&header));
-
-	mac_addr_t mac_dest;
-	unsigned get = arp_cache_get (destination, &mac_dest);
-	if (!get) {
-		arp_send_request (netif, destination);
-		for (unsigned i = 0; i < 40; i++) {
-			get = arp_cache_get (destination, &mac_dest);
-			if (get)
-				break;
-			if (i == 20)
-				arp_send_request (netif, destination);
-			Sleep (10);
-		}
-		if (!get)
-			return -1;
+	proto_tcp_conn_t *conn;
+	for (conn = proto_tcp_conn_list.next; conn != &proto_tcp_conn_list; conn = conn->next) {
+		if (!conn->bind && conn->port_source == local_port_host && conn->port_dest == remote_port &&
+			conn->ip_dest == remote && conn->state != TCP_SOCKET_STATE_INITIAL)
+			return conn;
 	}
-
-	return ESend (mac_dest, ETHERTYPE_IP, &headerBuffer);
+	return NULL;
 }
 
-int ESend (mac_addr_t destination, uint16_t protocol, struct ChainBuffer *buffer)
+/* ==========================================================================
+ *  Output
+ * ========================================================================== */
+static uint32_t receive_window (const proto_tcp_conn_t *conn)
 {
-	(void) protocol;
-	if (!buffer)
-		return -1;
+	uint32_t limit = MIN_U ((uint32_t) TCP_RCVBUF, 65535U << conn->rcv_scale);
+	uint32_t queued = conn->rcv_nxt - conn->rcv_read - (conn->remote_closed ? 1 : 0);
+	return queued < limit ? limit - queued : 0;
+}
 
-	size_t dataSize = buffer->fTotalSize;
-	if (dataSize > ETHER_MAX_TRANSFER_UNIT)
-		return -1;
+static void put16 (uint8_t *p, unsigned v) { p[0] = (uint8_t) (v >> 8); p[1] = (uint8_t) v; }
+static void put32 (uint8_t *p, uint32_t v) { put16 (p, v >> 16); put16 (p + 2, v & 0xffff); }
+static uint32_t get16 (const uint8_t *p) { return ((uint32_t) p[0] << 8) | p[1]; }
 
-	netif_t *netif = netif_get_default ();
+/* SACK option: which out-of-order ranges have arrived, newest first (at most 3 blocks) */
+static unsigned put_sack (const proto_tcp_conn_t *conn, uint8_t *opt)
+{
+	unsigned blocks = 0;
+	int pass;
+	for (pass = 0; pass < 2; pass++) {
+		const TCPPacket *p = conn->ooo_first;
+		while (p && blocks < 3) {
+			uint32_t start = p->seq, end = p->seq + p->size;
+			while (p->next && SEQ_LE (p->next->seq, end)) {
+				p = p->next;
+				if (SEQ_LT (end, p->seq + p->size))
+					end = p->seq + p->size;
+			}
+			int newest = SEQ_LE (start, conn->ooo_latest) && SEQ_LT (conn->ooo_latest, end);
+			if (newest == (pass == 0)) {
+				put32 (opt + 4 + blocks * 8, start);
+				put32 (opt + 8 + blocks * 8, end);
+				blocks++;
+			}
+			p = p->next;
+		}
+	}
+	if (!blocks)
+		return 0;
+	opt[0] = opt[1] = 1;		/* NOP, NOP */
+	opt[2] = 5;
+	opt[3] = (uint8_t) (2 + blocks * 8);
+	return 4 + blocks * 8;
+}
+
+static int frame_send (netif_t *netif, net_ipv4 source, net_ipv4 dest, char *frame, unsigned tcp_len)
+{
+	mac_addr_t mac;
+	packet_t *eth = (packet_t *) frame;
+	proto_ip_t *ip = (proto_ip_t *) (frame + 14);
+	proto_tcp_t *tcp = (proto_tcp_t *) (frame + 34);
+	unsigned total = 34 + tcp_len;
+
 	if (!netif || !netif->dev)
 		return -1;
-
-	packet_t header;
-	struct ChainBuffer headerBuffer;
-	ChainBuffer (&headerBuffer, &header, sizeof (header), buffer, false);
-
-	memcpy (header.mac_source, netif->dev->dev_addr, 6);
-	memcpy (header.mac_dest, destination, 6);
-	header.type = NET_PACKET_TYPE_IPV4;
-
-	int totalSize = (int) headerBuffer.fTotalSize;
-	if (totalSize > 2048)
+	/* Never wait for ARP here: the network task that receives the answer may be the caller */
+	if (!arp_cache_get (dest, &mac)) {
+		arp_send_request (netif, dest);
 		return -1;
-
-	char fSendBuffer[2048];
-	Flatten (&headerBuffer, fSendBuffer);
-
-	if (dataSize < ETHER_MIN_TRANSFER_UNIT) {
-		size_t paddingSize = ETHER_MIN_TRANSFER_UNIT - dataSize;
-		memset ((uint8_t *) fSendBuffer + totalSize, 0, paddingSize);
-		totalSize += (int) paddingSize;
 	}
 
-	unsigned bytesSent = net_packet_send2 (netif, fSendBuffer, (unsigned) totalSize);
-	if ((int) bytesSent != totalSize)
-		return -1;
+	memcpy (eth->mac_source, netif->dev->dev_addr, 6);
+	memcpy (eth->mac_dest, mac, 6);
+	eth->type = NET_PACKET_TYPE_IPV4;
 
-	return 0;
-}
+	memset (ip, 0, sizeof (proto_ip_t));
+	ip->ver = IP_PROTOCOL_VERSION_4;
+	ip->head_len = 5;
+	ip->total_len = htons ((unsigned short) (20 + tcp_len));
+	ip->flags = 0x40;		/* Do not fragment */
+	ip->ttl = IP_DEFAULT_TIME_TO_LIVE;
+	ip->proto = IPPROTO_TCP;
+	ip->ip_source = source;
+	ip->ip_dest = dest;
+	ip->checksum = checksum16 (ip, 20);
 
-int SSend (struct proto_tcp_conn_context *context, struct TCPPacket *packet, bool enqueue)
-{
-	netif_t *netif = context->netif ? context->netif : netif_get_default ();
-	if (!netif)
-		return -1;
+	tcp->checksum = 0;
+	tcp->checksum = checksum16_tcp (source, dest, tcp, (int) tcp_len);
 
-	struct ChainBuffer buffer;
-	ChainBuffer (&buffer, (void *) packet->fData, (uint32_t) packet->fSize, NULL, false);
-
-	int error = Send (netif, context->port_source, context->ip_dest, context->port_dest,
-		packet->fSequenceNumber, context->ack, packet->fFlags,
-		(uint16_t) WindowSize (), &buffer);
-	if (error != 0)
-		return -1;
-
-	if (packet->fSequenceNumber == context->seq)
-		context->seq += (uint32_t) packet->fSize;
-
-	if (enqueue)
-		_EnqueueOutgoingPacket (packet, context);
-
-	return packet->fSize;
-}
-
-int _ResendQueue (struct proto_tcp_conn_context *context)
-{
-	netif_t *netif = context->netif ? context->netif : netif_get_default ();
-	if (!netif)
-		return -1;
-
-	struct TCPPacket *packet;
-	for (packet = context->fFirstSentPacket; packet != NULL; packet = packet->fNext) {
-		struct ChainBuffer buffer;
-		ChainBuffer (&buffer, (void *) packet->fData, (uint32_t) packet->fSize, NULL, false);
-
-		int error = Send (netif, context->port_source, context->ip_dest, context->port_dest,
-			packet->fSequenceNumber, context->ack, packet->fFlags,
-			(uint16_t) WindowSize (), &buffer);
-		if (error != 0)
-			return error;
+	if (total < 60) {		/* Ethernet minimum without FCS */
+		memset (frame + total, 0, 60 - total);
+		total = 60;
 	}
-	return 0;
+	return net_packet_send2 (netif, frame, total) == total ? 0 : -1;
 }
 
-int _Ack (struct proto_tcp_conn_context *context)
+/* Send one segment. 0 = handed to the driver, -1 = could not send now. */
+static int tcp_output (proto_tcp_conn_t *conn, uint32_t seq, const void *data, unsigned size, uint8_t flags)
 {
-	struct TCPPacket packet;
-	memset (&packet, 0, sizeof (packet));
+	char frame[34 + 60 + TCP_MSS + 16];
+	proto_tcp_t *tcp = (proto_tcp_t *) (frame + 34);
+	uint8_t *opt = (uint8_t *) tcp + 20;
+	unsigned opt_len = 0;
+	uint32_t window = receive_window (conn), field;
 
-	int error = SetTo (&packet, NULL, 0, context->ip_source, context->port_source,
-		context->ip_dest, context->port_dest, context->seq, context->ack, TCP_ACK);
-	if (error != 0)
-		return error;
-
-	error = SSend (context, &packet, false);
-	return (error < 0) ? -1 : 0;
-}
-
-int _WaitForState (struct proto_tcp_conn_context *conn, enum TCPSocketState state, long timeout)
-{
-	unsigned long startTime = GetTickCount ();
-	do {
-		if (conn->fState == state)
-			return 0;
-		if (state == TCP_SOCKET_STATE_OPEN && conn->fState == TCP_SOCKET_STATE_CLOSED)
-			return -1;
-		Sleep (1);
-	} while ((long) (GetTickCount () - startTime) < timeout);
-
-	return -1;
-}
-
-unsigned short _ChecksumBuffer (struct ChainBuffer *buffer, net_ipv4 source, net_ipv4 destination, unsigned short length)
-{
-	struct pseudo_header header = {
-		source,
-		destination,
-		0,
-		IPPROTO_TCP,
-		htons (length)
-	};
-
-	struct ChainBuffer headerBuffer;
-	ChainBuffer (&headerBuffer, &header, sizeof (header), buffer, false);
-
-	unsigned short checksum = ip_checksum (&headerBuffer);
-	DetachNext (&headerBuffer);
-	return checksum;
-}
-
-unsigned short _ChecksumData (const void *data, unsigned short length, net_ipv4 source, net_ipv4 destination)
-{
-	struct ChainBuffer buffer;
-	ChainBuffer (&buffer, (void *) data, length, NULL, false);
-	return _ChecksumBuffer (&buffer, source, destination, length);
-}
-
-static proto_tcp_conn_t *_FindSocket (net_ipv4 remote_ip, net_port remote_port_net, net_port local_port_net)
-{
-	net_port local_port_host = ntohs (local_port_net);
-	proto_tcp_conn_t *conn;
-
-	for (conn = proto_tcp_conn_list.next; conn != &proto_tcp_conn_list; conn = conn->next) {
-		if (!conn->bind &&
-			conn->ip_dest == remote_ip &&
-			conn->port_dest == remote_port_net &&
-			conn->port_source == local_port_host) {
-			return conn;
+	memset (tcp, 0, 20);
+	if (flags & TCP_SYN) {
+		int reply = (flags & TCP_ACK) != 0;
+		opt[0] = 2; opt[1] = 4; put16 (opt + 2, TCP_MSS);
+		opt_len = 4;
+		if (!reply || conn->sack_ok) {
+			opt[opt_len] = opt[opt_len + 1] = 1; opt[opt_len + 2] = 4; opt[opt_len + 3] = 2;
+			opt_len += 4;
 		}
+		if (!reply || conn->rcv_scale) {
+			opt[opt_len] = 1; opt[opt_len + 1] = 3; opt[opt_len + 2] = 3; opt[opt_len + 3] = TCP_RCV_SCALE;
+			opt_len += 4;
+		}
+		field = MIN_U (window, 65535U);		/* Never scaled in a SYN */
+		conn->rcv_adv = conn->rcv_nxt + field;
+	} else {
+		if (conn->sack_ok && conn->ooo_first && size == 0)
+			opt_len = put_sack (conn, opt);
+		field = MIN_U (window >> conn->rcv_scale, 65535U);
+		conn->rcv_adv = conn->rcv_nxt + (field << conn->rcv_scale);
 	}
-	return NULL;
+
+	tcp->port_source = htons (conn->port_source);
+	tcp->port_dest = conn->port_dest;
+	tcp->seq = htonl (seq);
+	tcp->ack = (flags & TCP_ACK) ? htonl (conn->rcv_nxt) : 0;
+	tcp->data_offset = (unsigned char) (5 + opt_len / 4);
+	tcp->flags = flags;
+	tcp->window = htons ((unsigned short) field);
+	if (size)
+		memcpy (opt + opt_len, data, size);
+
+	if (frame_send (conn->netif, conn->ip_source, conn->ip_dest, frame, 20 + opt_len + size) != 0)
+		return -1;
+	if ((flags & TCP_ACK) && conn->ack_pending) {	/* Every segment carries the latest ACK */
+		conn->ack_pending = 0;
+		g_ack_pending--;
+	}
+	return 0;
 }
 
-int Read (proto_tcp_conn_t *conn, void *buffer, int bufferSize, int *bytesRead, long timeout)
+static void tcp_ack_now (proto_tcp_conn_t *conn)
 {
-	if (!conn || !bytesRead || bufferSize <= 0)
+	tcp_output (conn, conn->snd_nxt, NULL, 0, TCP_ACK);
+}
+
+/* Queue a segment for retransmission and send it. -1 = nothing was queued. */
+static int tcp_send_segment (proto_tcp_conn_t *conn, const void *data, unsigned size, uint8_t flags, int must_queue)
+{
+	TCPPacket *p = segment_new (conn->snd_nxt, data, size, flags);
+	if (!p)
 		return -1;
-
-	*bytesRead = 0;
-
-	unsigned long startTime = GetTickCount ();
-	struct TCPPacket *packet = NULL;
-
-	/* Wait for first contiguous packet or remote EOF */
-	while (1) {
-		tcp_ensure_lock ();
-		Lock (&mutex_tcp);
-		packet = _PeekPacket (conn);
-		Unlock (&mutex_tcp);
-
-		if (packet != NULL)
-			break;
-
-		if (conn->fRemoteState != TCP_SOCKET_STATE_OPEN || conn->fState == TCP_SOCKET_STATE_CLOSED)
-			return 0; /* Clean EOF */
-
-		if (timeout <= 0 || (long) (GetTickCount () - startTime) >= timeout)
-			return (timeout == 0) ? 0 : -1;
-
-		Sleep (1);
+	if (tcp_output (conn, p->seq, p->data, size, flags) != 0 && !must_queue) {
+		segment_free (p);	/* Driver queue full: try again later instead of faking a loss */
+		return -1;
 	}
+	if (!conn->snd_first)
+		conn->rtx_tick = GetTickCount ();
+	if (conn->snd_last)
+		conn->snd_last->next = p;
+	else
+		conn->snd_first = p;
+	conn->snd_last = p;
+	conn->snd_nxt = segment_end (p);
+	if (!conn->rtt_active) {
+		conn->rtt_active = 1;
+		conn->rtt_seq = conn->snd_nxt;
+		conn->rtt_tick = GetTickCount ();
+	}
+	return 0;
+}
 
-	/* Drain all immediately available contiguous packets up to bufferSize and return */
-	uint8_t *out = (uint8_t *) buffer;
-	int remaining = bufferSize;
+static void tcp_resend_first (proto_tcp_conn_t *conn)
+{
+	TCPPacket *p = conn->snd_first;
+	if (!p)
+		return;
+	p->resent = 1;
+	conn->rtt_active = 0;		/* Karn: never time a retransmitted segment */
+	conn->rtx_tick = GetTickCount ();
+	tcp_output (conn, p->seq, p->data, p->size, p->flags);
+}
 
-	tcp_ensure_lock ();
-	Lock (&mutex_tcp);
-
-	while (remaining > 0) {
-		packet = _PeekPacket (conn);
-		if (!packet)
+/* Refuse a segment that belongs to no connection */
+static void tcp_send_reset (net_ipv4 local, net_ipv4 remote, const proto_tcp_t *in, unsigned payload)
+{
+	char frame[64];
+	proto_tcp_t *tcp = (proto_tcp_t *) (frame + 34);
+	netif_t *netif;
+	for (netif = netif_list.next; netif != &netif_list; netif = netif->next) {
+		if (netif->dev && netif->ip == local)
 			break;
+	}
+	if (netif == &netif_list)
+		return;
+	memset (tcp, 0, 20);
+	tcp->port_source = in->port_dest;
+	tcp->port_dest = in->port_source;
+	tcp->data_offset = 5;
+	if (in->flags & TCP_ACK) {
+		tcp->seq = in->ack;
+		tcp->flags = TCP_RST;
+	} else {
+		if (in->flags & (TCP_SYN | TCP_FIN))
+			payload++;
+		tcp->ack = htonl (ntohl (in->seq) + payload);
+		tcp->flags = TCP_RST | TCP_ACK;
+	}
+	frame_send (netif, local, remote, frame, 20);
+}
 
-		uint32_t packetOffset = conn->fNextSequence - packet->fSequenceNumber;
-		int avail = packet->fSize - (int) packetOffset;
-		if (avail <= 0) {
-			struct TCPPacket *dq = _DequeuePacket (conn);
-			_FreePacket (dq);
+/* ==========================================================================
+ *  Input
+ * ========================================================================== */
+static void tcp_abort (proto_tcp_conn_t *conn)
+{
+	conn->state = TCP_SOCKET_STATE_CLOSED;
+	conn->remote_closed = 1;
+	conn->close_tick = GetTickCount () - TIME_WAIT;		/* Orphans are freed by the next timer */
+	segment_free_all (conn->snd_first);
+	conn->snd_first = conn->snd_last = NULL;
+}
+
+static void parse_syn_options (proto_tcp_conn_t *conn, const uint8_t *opt, const uint8_t *end)
+{
+	int scale = -1;
+	conn->sack_ok = 0;
+	while (opt < end && *opt != 0) {
+		if (*opt == 1) {
+			opt++;
 			continue;
 		}
-
-		int take = (avail > remaining) ? remaining : avail;
-		if (out) {
-			memcpy (out, (uint8_t *) packet->fData + packetOffset, take);
-			out += take;
+		if (opt + 1 >= end || opt[1] < 2 || opt + opt[1] > end)
+			break;
+		if (opt[0] == 2 && opt[1] == 4) {
+			unsigned mss = get16 (opt + 2);
+			conn->mss = (unsigned short) (mss < 64 ? 64 : MIN_U (mss, (unsigned) TCP_MSS));
+		} else if (opt[0] == 3 && opt[1] == 3) {
+			scale = opt[2] > 14 ? 14 : opt[2];
+		} else if (opt[0] == 4) {
+			conn->sack_ok = 1;
 		}
-		*bytesRead += take;
-		remaining -= take;
+		opt += opt[1];
+	}
+	/* Scaling is used only when both sides ask for it */
+	conn->snd_scale = scale >= 0 ? (unsigned char) scale : 0;
+	conn->rcv_scale = scale >= 0 ? TCP_RCV_SCALE : 0;
+	conn->cwnd = 10U * conn->mss;
+}
 
-		uint32_t nextSeq = conn->fNextSequence + (uint32_t) take;
-		if (!ProvidesSequenceNumber (packet, nextSeq)) {
-			struct TCPPacket *dq = _DequeuePacket (conn);
-			_FreePacket (dq);
+static void rtt_sample (proto_tcp_conn_t *conn, unsigned rtt)
+{
+	if (conn->srtt == 0) {
+		conn->srtt = rtt ? rtt : 1;
+		conn->rttvar = rtt / 2;
+	} else {
+		unsigned diff = rtt > conn->srtt ? rtt - conn->srtt : conn->srtt - rtt;
+		conn->rttvar = (3 * conn->rttvar + diff) / 4;
+		conn->srtt = (7 * conn->srtt + rtt) / 8;
+		if (conn->srtt == 0)
+			conn->srtt = 1;
+	}
+	conn->rto = conn->srtt + 4 * conn->rttvar;
+	if (conn->rto < TCP_RTO_MIN) conn->rto = TCP_RTO_MIN;
+	if (conn->rto > TCP_RTO_MAX) conn->rto = TCP_RTO_MAX;
+}
+
+static void handle_ack (proto_tcp_conn_t *conn, uint32_t ack, uint32_t window, int pure)
+{
+	uint32_t mss = conn->mss, flight = conn->snd_nxt - conn->snd_una;
+
+	if (SEQ_LT (conn->snd_nxt, ack) || SEQ_LT (ack, conn->snd_una))
+		return;			/* For data never sent, or an old duplicate */
+
+	if (ack != conn->snd_una) {
+		uint32_t acked = ack - conn->snd_una;
+		TCPPacket *p;
+
+		conn->snd_una = ack;
+		conn->retries = 0;
+		conn->dupacks = 0;
+		conn->rtx_tick = GetTickCount ();
+		if (conn->rtt_active && SEQ_LE (conn->rtt_seq, ack)) {
+			conn->rtt_active = 0;
+			rtt_sample (conn, (unsigned) (GetTickCount () - conn->rtt_tick));
 		}
-		conn->fNextSequence = nextSeq;
+		while ((p = conn->snd_first) != NULL && SEQ_LE (segment_end (p), ack)) {
+			conn->snd_first = p->next;
+			segment_free (p);
+		}
+		if (!p) {
+			conn->snd_last = NULL;
+		} else if (SEQ_LT (p->seq, ack)) {	/* Partly acknowledged */
+			uint32_t cut = ack - p->seq;
+			p->data += cut;
+			p->size = (uint16_t) (p->size - cut);
+			p->seq = ack;
+		}
+
+		if (conn->recovering) {
+			if (SEQ_LT (ack, conn->recover)) {
+				tcp_resend_first (conn);	/* NewReno: the next hole is lost too */
+				conn->cwnd = MAX_U (conn->cwnd > acked ? conn->cwnd - acked + mss : mss, 2 * mss);
+			} else {
+				conn->recovering = 0;
+				conn->cwnd = conn->ssthresh;
+			}
+		} else if (conn->cwnd < conn->ssthresh) {
+			conn->cwnd += MIN_U (acked, 8 * mss);
+		} else {
+			conn->cwnd += MAX_U (mss * MIN_U (acked, 8 * mss) / conn->cwnd, 1U);
+		}
+		if (conn->cwnd > TCP_CWND_MAX)
+			conn->cwnd = TCP_CWND_MAX;
+	} else if (pure && flight && window == conn->snd_wnd) {
+		if (conn->recovering) {
+			conn->cwnd = MIN_U (conn->cwnd + mss, (uint32_t) TCP_CWND_MAX);
+		} else if (++conn->dupacks == 3) {
+			conn->ssthresh = MAX_U (flight / 2, 2 * mss);
+			conn->cwnd = conn->ssthresh + 3 * mss;
+			conn->recover = conn->snd_nxt;
+			conn->recovering = 1;
+			tcp_resend_first (conn);
+		}
+	}
+	conn->snd_wnd = window;
+}
+
+/* Append an in-order segment. The caller guarantees seq <= rcv_nxt < end. */
+static void deliver (proto_tcp_conn_t *conn, TCPPacket *p)
+{
+	uint32_t skip = conn->rcv_nxt - p->seq;
+	p->data += skip;
+	p->size = (uint16_t) (p->size - skip);
+	p->seq = conn->rcv_nxt;
+	p->next = NULL;
+	conn->rcv_nxt += p->size;
+	if (conn->orphan) {		/* Nobody will read it */
+		conn->rcv_read = conn->rcv_nxt;
+		segment_free (p);
+		return;
+	}
+	if (conn->rcv_last)
+		conn->rcv_last->next = p;
+	else
+		conn->rcv_first = p;
+	conn->rcv_last = p;
+}
+
+static void handle_data (proto_tcp_conn_t *conn, uint32_t seq, const uint8_t *data, unsigned size)
+{
+	uint32_t end = seq + size;
+	int urgent = 0;
+	TCPPacket *p;
+
+	if (SEQ_LE (end, conn->rcv_nxt) || !SEQ_LT (seq, conn->rcv_nxt + receive_window (conn) + 1)) {
+		tcp_ack_now (conn);	/* Duplicate or outside the window: tell the peer where we are */
+		return;
+	}
+	p = segment_new (seq, data, size, 0);
+	if (!p)
+		return;			/* The peer will send it again */
+
+	if (SEQ_LE (seq, conn->rcv_nxt)) {
+		deliver (conn, p);
+		while ((p = conn->ooo_first) != NULL && SEQ_LE (p->seq, conn->rcv_nxt)) {
+			conn->ooo_first = p->next;
+			if (SEQ_LT (conn->rcv_nxt, p->seq + p->size))
+				deliver (conn, p);
+			else
+				segment_free (p);
+			urgent = 1;	/* A hole was filled: let the sender leave recovery */
+		}
+	} else {
+		TCPPacket **at = &conn->ooo_first;
+		while (*at && SEQ_LT ((*at)->seq, seq))
+			at = &(*at)->next;
+		if (*at && (*at)->seq == seq && (*at)->size >= size) {
+			segment_free (p);
+		} else {
+			p->next = *at;
+			*at = p;
+		}
+		conn->ooo_latest = seq;
+		urgent = 1;		/* Duplicate ACK with SACK: triggers fast retransmit */
 	}
 
-	Unlock (&mutex_tcp);
-	return *bytesRead;
+	if (!conn->ack_pending)
+		g_ack_pending++;
+	if (++conn->ack_pending >= 4 || urgent || conn->ooo_first)
+		tcp_ack_now (conn);
+}
+
+static void tcp_input (proto_tcp_conn_t *conn, const proto_tcp_t *tcp, unsigned hdr_len, unsigned size)
+{
+	const uint8_t *data = (const uint8_t *) tcp + hdr_len;
+	uint32_t seq = ntohl (tcp->seq), ack = ntohl (tcp->ack), window = ntohs (tcp->window);
+	uint8_t flags = tcp->flags;
+
+	if (conn->state == TCP_SOCKET_STATE_SYN_SENT) {
+		if (!(flags & TCP_ACK))
+			return;
+		if (ack != conn->snd_nxt) {
+			/* The peer still remembers an older connection with these ports. A reset clears
+			 * it and the next SYN (sent by the timer) gets through. */
+			if (!(flags & TCP_RST)) {
+				tcp_send_reset (conn->ip_source, conn->ip_dest, tcp, size);
+				conn->rtx_tick = GetTickCount () - conn->rto + 20;
+			}
+			return;
+		}
+		if (flags & TCP_RST) {
+			tcp_abort (conn);		/* Connection refused */
+			return;
+		}
+		if (!(flags & TCP_SYN))
+			return;
+		conn->rcv_nxt = conn->rcv_read = seq + 1;
+		parse_syn_options (conn, (const uint8_t *) tcp + 20, data);
+		handle_ack (conn, ack, window, 0);
+		conn->cwnd = 10U * conn->mss;
+		conn->state = TCP_SOCKET_STATE_OPEN;
+		tcp_ack_now (conn);
+		return;
+	}
+
+	if (flags & TCP_RST) {
+		/* Accept a reset only inside the window, otherwise anyone could guess one */
+		if (!SEQ_LT (seq, conn->rcv_nxt) && SEQ_LE (seq, conn->rcv_nxt + TCP_RCVBUF))
+			tcp_abort (conn);
+		return;
+	}
+	if (conn->state == TCP_SOCKET_STATE_CLOSED)
+		return;
+	if (flags & TCP_SYN) {
+		if (conn->state == TCP_SOCKET_STATE_SYN_RECEIVED)
+			tcp_resend_first (conn);	/* Our SYN-ACK was lost */
+		else
+			tcp_ack_now (conn);		/* Our ACK of the SYN-ACK was lost */
+		return;
+	}
+	if (!(flags & TCP_ACK))
+		return;
+	if (conn->state == TCP_SOCKET_STATE_SYN_RECEIVED) {
+		if (ack != conn->snd_nxt)
+			return;
+		conn->state = TCP_SOCKET_STATE_OPEN;	/* accept() can return it now */
+	}
+
+	handle_ack (conn, ack, window << conn->snd_scale, size == 0 && !(flags & TCP_FIN));
+
+	while (size) {
+		unsigned chunk = MIN_U (size, (unsigned) TCP_MSS);
+		if (!conn->remote_closed)
+			handle_data (conn, seq, data, chunk);
+		seq += chunk;
+		data += chunk;
+		size -= chunk;
+	}
+	if (flags & TCP_FIN) {
+		if (conn->remote_closed)
+			tcp_ack_now (conn);
+		conn->fin_seen = 1;
+		conn->fin_seq = seq;
+	}
+	if (conn->fin_seen && !conn->remote_closed && conn->rcv_nxt == conn->fin_seq) {
+		conn->rcv_nxt++;
+		conn->remote_closed = 1;
+		tcp_ack_now (conn);
+	}
+	if (conn->state == TCP_SOCKET_STATE_FIN_SENT && conn->remote_closed && conn->snd_una == conn->snd_nxt) {
+		conn->state = TCP_SOCKET_STATE_CLOSED;
+		conn->close_tick = GetTickCount ();
+	}
+}
+
+/* A SYN for a listening port: answer right away so the client does not wait for accept() */
+static int tcp_incoming (net_ipv4 local, net_ipv4 remote, const proto_tcp_t *tcp, unsigned hdr_len)
+{
+	net_port port = ntohs (tcp->port_dest);
+	proto_tcp_conn_t *conn, *listener = NULL;
+	netif_t *netif, *found = NULL;
+	unsigned waiting = 0;
+
+	for (conn = proto_tcp_conn_list.next; conn != &proto_tcp_conn_list; conn = conn->next) {
+		if (conn->bind && conn->port_source == port)
+			listener = conn;
+	}
+	if (!listener)
+		return 0;
+	for (conn = proto_tcp_conn_list.next; conn != &proto_tcp_conn_list; conn = conn->next) {
+		if (conn->pending && conn->listener == listener)
+			waiting++;
+	}
+	for (netif = netif_list.next; netif != &netif_list; netif = netif->next) {
+		if (netif->dev && netif->ip == local)
+			found = netif;
+	}
+	if (!found || waiting >= TCP_SYN_BACKLOG)
+		return 1;			/* Drop: the client tries again */
+
+	conn = conn_new ();
+	if (!conn)
+		return 1;
+	conn_start (conn, found, local, port, remote, tcp->port_source);
+	conn->pending = 1;
+	conn->listener = listener;
+	conn->state = TCP_SOCKET_STATE_SYN_RECEIVED;
+	conn->rcv_nxt = conn->rcv_read = ntohl (tcp->seq) + 1;
+	conn->snd_wnd = ntohs (tcp->window);
+	parse_syn_options (conn, (const uint8_t *) tcp + 20, (const uint8_t *) tcp + hdr_len);
+	if (tcp_send_segment (conn, NULL, 0, TCP_SYN | TCP_ACK, 1) != 0)
+		conn_free (conn);
+	return 1;
 }
 
 void HandleIPPacket (net_ipv4 sourceIP, net_ipv4 destinationIP, const void *data, size_t size)
 {
-	if (data == NULL || size < sizeof (proto_tcp_t))
-		return;
+	const proto_tcp_t *tcp = (const proto_tcp_t *) data;
+	proto_tcp_conn_t *conn;
+	unsigned hdr_len;
 
-	const proto_tcp_t *header = (const proto_tcp_t *) data;
-	unsigned hdr_len = (unsigned) header->data_offset * 4;
+	if (!data || size < sizeof (proto_tcp_t))
+		return;
+	hdr_len = (unsigned) tcp->data_offset * 4;
 	if (hdr_len < sizeof (proto_tcp_t) || hdr_len > size)
 		return;
-
-	uint16_t chksum = _ChecksumData (data, (unsigned short) size, sourceIP, destinationIP);
-	if (chksum != 0)
+	/* A correct segment, summed together with its checksum, gives 0 */
+	if (checksum16_tcp (sourceIP, destinationIP, (void *) data, (int) size) != 0)
 		return;
 
-	uint16_t source = ntohs (header->port_source);
-	uint16_t destination = ntohs (header->port_dest);
-	uint32_t sequenceNumber = ntohl (header->seq);
-	uint32_t ackedNumber = ntohl (header->ack);
+	Lock (&mutex_tcp);
+	conn = conn_find_peer (sourceIP, tcp->port_source, ntohs (tcp->port_dest));
+	if (conn)
+		tcp_input (conn, tcp, hdr_len, (unsigned) size - hdr_len);
+	else if (!(tcp->flags & TCP_RST)) {
+		int syn = (tcp->flags & (TCP_SYN | TCP_ACK)) == TCP_SYN;
+		if (!syn || !tcp_incoming (destinationIP, sourceIP, tcp, hdr_len))
+			tcp_send_reset (destinationIP, sourceIP, tcp, (unsigned) size - hdr_len);
+	}
+	Unlock (&mutex_tcp);
+}
 
-	if (header->data_offset > 5) {
-		const uint8_t *option = (const uint8_t *) data + sizeof (proto_tcp_t);
-		const uint8_t *opt_end = (const uint8_t *) data + hdr_len;
-		while (option < opt_end) {
-			uint8_t optionKind = option[0];
-			if (optionKind == 0)
-				break;
-			if (optionKind == 1) {
-				option++;
-				continue;
+/* ==========================================================================
+ *  Network task hooks
+ * ========================================================================== */
+void net_proto_tcp_flush_acks (void)
+{
+	proto_tcp_conn_t *conn;
+	if (!g_ack_pending)
+		return;
+	Lock (&mutex_tcp);
+	for (conn = proto_tcp_conn_list.next; conn != &proto_tcp_conn_list && g_ack_pending; conn = conn->next) {
+		if (conn->ack_pending)
+			tcp_ack_now (conn);
+	}
+	Unlock (&mutex_tcp);
+}
+
+void net_proto_tcp_timer (void)
+{
+	static unsigned long last;
+	unsigned long now = GetTickCount ();
+	proto_tcp_conn_t *conn, *next;
+
+	if (now - last < 10)
+		return;
+	last = now;
+
+	Lock (&mutex_tcp);
+	for (conn = proto_tcp_conn_list.next; conn != &proto_tcp_conn_list; conn = next) {
+		next = conn->next;
+		if (conn->snd_first && now - conn->rtx_tick >= conn->rto) {
+			if (++conn->retries > TCP_MAX_RETRIES) {
+				tcp_abort (conn);
+			} else {
+				if (conn->state == TCP_SOCKET_STATE_OPEN || conn->state == TCP_SOCKET_STATE_FIN_SENT) {
+					uint32_t flight = conn->snd_nxt - conn->snd_una;
+					if (conn->retries == 1)
+						conn->ssthresh = MAX_U (flight / 2, 2U * conn->mss);
+					conn->cwnd = conn->mss;
+					conn->dupacks = 0;
+					/* Everything in flight is suspect: resend hole by hole as ACKs arrive */
+					conn->recovering = 1;
+					conn->recover = conn->snd_nxt;
+					conn->rto = MIN_U (conn->rto * 2, (unsigned) TCP_RTO_MAX);
+				}
+				tcp_resend_first (conn);
 			}
-			if (option + 1 >= opt_end)
+		}
+		if (conn->pending && conn->state == TCP_SOCKET_STATE_CLOSED)
+			conn_free (conn);
+		else if (conn->orphan && ((conn->state == TCP_SOCKET_STATE_CLOSED && now - conn->close_tick >= TIME_WAIT) ||
+			(conn->state != TCP_SOCKET_STATE_CLOSED && now - conn->close_tick >= LINGER_TIMEOUT)))
+			conn_free (conn);
+	}
+	Unlock (&mutex_tcp);
+}
+
+/* ==========================================================================
+ *  Socket operations
+ * ========================================================================== */
+int net_proto_tcp_socket (fd_t *fd)
+{
+	proto_tcp_conn_t *conn;
+	if (!fd)
+		return -1;
+	Lock (&mutex_tcp);
+	conn = conn_new ();
+	if (conn)
+		conn->fd = (unsigned short) fd->id;
+	Unlock (&mutex_tcp);
+	if (!conn) {
+		errno_set (ENOMEM);
+		return -1;
+	}
+	return 0;
+}
+
+/* Learn the next hop's MAC before connecting so the first SYN is not lost (up to 400ms) */
+static void resolve_arp (netif_t *netif, net_ipv4 dest)
+{
+	mac_addr_t mac;
+	unsigned i;
+	for (i = 0; i < 40 && !arp_cache_get (dest, &mac); i++) {
+		if (i % 20 == 0)
+			arp_send_request (netif, dest);
+		Sleep (10);
+	}
+}
+
+int net_proto_tcp_connect (int fd, sockaddr_in *addr)
+{
+	netif_t *netif = netif_get_default ();
+	proto_tcp_conn_t *conn;
+	unsigned long start;
+	int result = -1, wait;
+
+	if (!addr || !netif)
+		return -1;
+	resolve_arp (netif, addr->sin_addr);
+
+	Lock (&mutex_tcp);
+	conn = conn_find_fd (fd);
+	if (!conn || conn->bind || conn->state != TCP_SOCKET_STATE_INITIAL) {
+		Unlock (&mutex_tcp);
+		return -1;
+	}
+	conn_start (conn, netif, netif->ip, netif_port_get (), addr->sin_addr, addr->sin_port);
+	conn->state = TCP_SOCKET_STATE_SYN_SENT;
+	wait = !(conn->flags & O_NONBLOCK);
+	if (tcp_send_segment (conn, NULL, 0, TCP_SYN, 1) != 0) {
+		conn->state = TCP_SOCKET_STATE_CLOSED;
+		wait = 0;
+	} else if (!wait) {
+		result = 0;
+	}
+	Unlock (&mutex_tcp);
+
+	/* The timer resends the SYN every second */
+	start = GetTickCount ();
+	while (wait) {
+		Lock (&mutex_tcp);
+		conn = conn_find_fd (fd);	/* Another thread may have closed the socket */
+		if (!conn || conn->state != TCP_SOCKET_STATE_SYN_SENT) {
+			result = (conn && conn->state == TCP_SOCKET_STATE_OPEN) ? 0 : -1;
+			wait = 0;
+		} else if (GetTickCount () - start >= CONNECT_TIMEOUT) {
+			tcp_abort (conn);
+			wait = 0;
+		}
+		Unlock (&mutex_tcp);
+		if (wait)
+			Sleep (1);
+	}
+	return result;
+}
+
+int net_proto_tcp_send (int fd, char *msg, unsigned size)
+{
+	unsigned sent = 0;
+	unsigned long progress = GetTickCount ();
+
+	if (!msg || size == 0)
+		return -1;
+
+	while (1) {
+		proto_tcp_conn_t *conn;
+		unsigned before = sent;
+
+		Lock (&mutex_tcp);
+		conn = conn_find_fd (fd);
+		if (!conn || conn->state != TCP_SOCKET_STATE_OPEN) {
+			Unlock (&mutex_tcp);
+			return sent ? (int) sent : -1;
+		}
+		while (sent < size) {
+			uint32_t flight = conn->snd_nxt - conn->snd_una;
+			uint32_t limit = MIN_U (conn->cwnd, conn->snd_wnd);
+			unsigned chunk = MIN_U (size - sent, (unsigned) conn->mss);
+			if (flight + chunk > limit) {
+				unsigned room = limit > flight ? limit - flight : 0;
+				if (flight)
+					break;		/* An ACK will open the window: keep segments full */
+				if (room == 0) {
+					/* Peer window is closed: probe it now and then with one byte */
+					if (GetTickCount () - progress < 500)
+						break;
+					room = 1;
+				}
+				chunk = MIN_U (chunk, room);
+			}
+			if (tcp_send_segment (conn, msg + sent, chunk,
+				(uint8_t) (TCP_ACK | (sent + chunk == size ? TCP_PSH : 0)), 0) != 0)
 				break;
-			uint8_t optionLength = option[1];
-			if (optionLength < 2)
-				break; /* Prevent infinite loop on malformed option */
-			option += optionLength;
+			sent += chunk;
+		}
+		Unlock (&mutex_tcp);
+
+		if (sent == size)
+			return (int) sent;	/* Delivery continues in the background */
+		if (sent != before)
+			progress = GetTickCount ();
+		else if (GetTickCount () - progress >= SEND_STALL_TIMEOUT)
+			return sent ? (int) sent : -1;
+		Sleep (1);
+	}
+}
+
+int net_proto_tcp_recv (int fd, char *msg, unsigned size)
+{
+	unsigned long start = GetTickCount ();
+
+	if (!msg || size == 0)
+		return -1;
+
+	while (1) {
+		proto_tcp_conn_t *conn;
+		TCPPacket *p;
+		unsigned got = 0;
+		int nonblock, closed;
+
+		Lock (&mutex_tcp);
+		conn = conn_find_fd (fd);
+		if (!conn) {
+			Unlock (&mutex_tcp);
+			return -1;
+		}
+		while (got < size && (p = conn->rcv_first) != NULL) {
+			unsigned take = MIN_U (size - got, (unsigned) p->size);
+			memcpy (msg + got, p->data, take);
+			got += take;
+			p->data += take;
+			p->size = (uint16_t) (p->size - take);
+			conn->rcv_read += take;
+			if (p->size == 0) {
+				conn->rcv_first = p->next;
+				if (!conn->rcv_first)
+					conn->rcv_last = NULL;
+				segment_free (p);
+			}
+		}
+		if (got && conn->state == TCP_SOCKET_STATE_OPEN && !conn->remote_closed) {
+			/* Reopen a window the application let fill up */
+			uint32_t left = conn->rcv_adv - conn->rcv_nxt, now = receive_window (conn);
+			uint32_t limit = MIN_U ((uint32_t) TCP_RCVBUF, 65535U << conn->rcv_scale);
+			if ((int32_t) left < 0)
+				left = 0;
+			if (now > left && now - left >= limit / 4)
+				tcp_ack_now (conn);
+		}
+		nonblock = (conn->flags & O_NONBLOCK) != 0;
+		closed = conn->remote_closed || conn->state == TCP_SOCKET_STATE_CLOSED ||
+			conn->state == TCP_SOCKET_STATE_INITIAL;
+		Unlock (&mutex_tcp);
+
+		if (got || closed || nonblock)
+			return (int) got;	/* 0 = end of stream, or nothing yet on a non-blocking socket */
+		if (GetTickCount () - start >= RECV_TIMEOUT)
+			return -1;
+		Sleep (1);
+	}
+}
+
+int net_proto_tcp_close (int fd)
+{
+	proto_tcp_conn_t *conn, *c, *next;
+
+	Lock (&mutex_tcp);
+	conn = conn_find_fd (fd);
+	if (!conn) {
+		Unlock (&mutex_tcp);
+		return -1;
+	}
+	if (conn->bind) {
+		for (c = proto_tcp_conn_list.next; c != &proto_tcp_conn_list; c = next) {
+			next = c->next;
+			if (c->pending && c->listener == conn)
+				conn_free (c);
 		}
 	}
+	if (conn->state == TCP_SOCKET_STATE_OPEN && tcp_send_segment (conn, NULL, 0, TCP_FIN | TCP_ACK, 1) == 0) {
+		/* Return at once; the timer frees it when the peer has everything */
+		segment_free_all (conn->rcv_first);
+		conn->rcv_first = conn->rcv_last = NULL;
+		conn->rcv_read = conn->rcv_nxt - (conn->remote_closed ? 1 : 0);
+		conn->orphan = 1;
+		conn->state = TCP_SOCKET_STATE_FIN_SENT;
+		conn->close_tick = GetTickCount ();
+	} else {
+		conn_free (conn);
+	}
+	Unlock (&mutex_tcp);
+	return 0;
+}
 
-	proto_tcp_conn_t *socket = _FindSocket (sourceIP, header->port_source, header->port_dest);
-	if (socket == NULL) {
-		/* Check listening sockets for incoming SYN */
-		if ((header->flags & TCP_SYN) && !(header->flags & TCP_ACK)) {
-			unsigned char match = 0;
-			proto_tcp_conn_t *listen_conn = net_proto_tcp_conn_check (destinationIP,
-				header->port_dest, sourceIP, header->port_source, &match);
-			if (listen_conn && match == 1) {
-				net_proto_tcp_backlog_add (listen_conn, sourceIP, header->port_source, header->seq);
-			}
+int net_proto_tcp_fcntl (int fd, int cmd, long arg)
+{
+	proto_tcp_conn_t *conn;
+	int result = -1;
+	Lock (&mutex_tcp);
+	conn = conn_find_fd (fd);
+	if (conn && cmd == F_GETFL)
+		result = conn->flags;
+	if (conn && cmd == F_SETFL) {
+		conn->flags = (unsigned short) arg;
+		result = 0;
+	}
+	Unlock (&mutex_tcp);
+	return result;
+}
+
+int net_proto_tcp_bind (int fd, sockaddr_in *addr)
+{
+	proto_tcp_conn_t *conn, *c;
+	int result = -1;
+	if (!addr)
+		return -1;
+	Lock (&mutex_tcp);
+	conn = conn_find_fd (fd);
+	if (conn && conn->state == TCP_SOCKET_STATE_INITIAL) {
+		net_port port = ntohs (addr->sin_port);
+		result = 0;
+		for (c = proto_tcp_conn_list.next; c != &proto_tcp_conn_list; c = c->next) {
+			if (c != conn && c->bind && c->port_source == port)
+				result = -1;	/* Port already in use */
 		}
-		return;
+		if (result == 0) {
+			conn->port_source = port;
+			conn->bind = 1;
+		}
 	}
+	Unlock (&mutex_tcp);
+	return result;
+}
 
-	if (header->flags & TCP_ACK) {
-		Acknowledge (socket, ackedNumber);
-		socket->checkedask = ackedNumber;
+int net_proto_tcp_listen (int fd, int backlog)
+{
+	proto_tcp_conn_t *conn;
+	(void) backlog;
+	Lock (&mutex_tcp);
+	conn = conn_find_fd (fd);
+	Unlock (&mutex_tcp);
+	return conn && conn->bind ? 0 : -1;
+}
+
+/* First established connection waiting on this listener */
+static proto_tcp_conn_t *next_accepted (proto_tcp_conn_t *listener)
+{
+	proto_tcp_conn_t *c;
+	for (c = proto_tcp_conn_list.next; c != &proto_tcp_conn_list; c = c->next) {
+		if (c->pending && c->listener == listener && c->state == TCP_SOCKET_STATE_OPEN)
+			return c;
 	}
-
-	struct TCPPacket *packet = (struct TCPPacket *) NEW (sizeof (struct TCPPacket));
-	if (!packet)
-		return;
-
-	int error = SetTo (packet, (const uint8_t *) data + hdr_len,
-		(int) (size - hdr_len), sourceIP, source, destinationIP,
-		destination, sequenceNumber, ackedNumber, header->flags);
-
-	if (error == 0)
-		ProcessPacket (socket, packet);
-	else
-		_FreePacket (packet);
+	return NULL;
 }
 
-void Iterator (struct Iterator *iter, struct ChainBuffer *buffer)
+int net_proto_tcp_accept (int fd, sockaddr_in *addr, socklen_t *addrlen)
 {
-	iter->fBuffer = buffer;
-	iter->fOffset = -1;
-	_Next (iter);
-}
+	while (1) {
+		proto_tcp_conn_t *listener, *conn;
+		int nonblock;
 
-bool HasNext (struct Iterator *iter)
-{
-	return iter->fBuffer != NULL;
-}
-
-uint16_t Next (struct Iterator *iter)
-{
-	uint16_t byte = _NextByte (iter);
-	return (uint16_t) ((byte << 8) | _NextByte (iter));
-}
-
-void _Next (struct Iterator *iter)
-{
-	while (iter->fBuffer) {
-		iter->fOffset++;
-		if (iter->fOffset < (int) iter->fBuffer->fSize)
-			break;
-		iter->fOffset = -1;
-		iter->fBuffer = iter->fBuffer->fNext;
+		Lock (&mutex_tcp);
+		listener = conn_find_fd (fd);
+		if (!listener || !listener->bind) {
+			Unlock (&mutex_tcp);
+			return -1;
+		}
+		nonblock = (listener->flags & O_NONBLOCK) != 0;
+		conn = next_accepted (listener);
+		if (conn) {
+			fd_t *fd_new = fd_create (FD_SOCK);
+			int id = -1;
+			if (fd_new) {
+				id = fd_new->id;
+				conn->fd = (unsigned short) id;
+				conn->pending = 0;
+				conn->listener = NULL;
+				if (addr) {
+					memset (addr, 0, sizeof (sockaddr_in));
+					addr->sin_family = AF_INET;
+					addr->sin_addr = conn->ip_dest;
+					addr->sin_port = conn->port_dest;
+				}
+				if (addrlen)
+					*addrlen = sizeof (sockaddr_in);
+			}
+			Unlock (&mutex_tcp);
+			return id;
+		}
+		Unlock (&mutex_tcp);
+		if (nonblock)
+			return -1;
+		Sleep (1);
 	}
 }
 
-uint8_t _NextByte (struct Iterator *iter)
+/* 1 = ready. For reading: data, end of stream or a new connection. For writing: window space. */
+int net_proto_tcp_select (int readfd, int writefd, int exceptfd)
 {
-	uint8_t byte = (iter->fBuffer ? ((uint8_t *) iter->fBuffer->fData)[iter->fOffset] : 0);
-	_Next (iter);
-	return byte;
-}
+	int fd = readfd ? readfd : (writefd ? writefd : exceptfd);
+	int ready = -1;
+	proto_tcp_conn_t *conn;
 
-uint16_t ip_checksum (struct ChainBuffer *buffer)
-{
-	struct Iterator it;
-	Iterator (&it, buffer);
-
-	uint32_t checksum = 0;
-	while (HasNext (&it)) {
-		checksum += Next (&it);
-		while (checksum >> 16)
-			checksum = (checksum & 0xffff) + (checksum >> 16);
+	Lock (&mutex_tcp);
+	conn = conn_find_fd (fd);
+	if (conn) {
+		int closed = conn->remote_closed || conn->state == TCP_SOCKET_STATE_CLOSED;
+		if (conn->bind)
+			ready = next_accepted (conn) != NULL;
+		else if (readfd)
+			ready = conn->rcv_first != NULL || closed;
+		else if (writefd)
+			ready = conn->state == TCP_SOCKET_STATE_CLOSED || (conn->state == TCP_SOCKET_STATE_OPEN &&
+				conn->snd_nxt - conn->snd_una < MIN_U (conn->cwnd, conn->snd_wnd));
+		else
+			ready = 0;
 	}
-	return (uint16_t) (~checksum);
+	Unlock (&mutex_tcp);
+	return ready;
 }
 
-uint16_t _Checksum (struct proto_ip_t *header)
+unsigned init_net_proto_tcp ()
 {
-	struct ChainBuffer buffer;
-	ChainBuffer (&buffer, (void *) header, (uint32_t) header->head_len * 4, NULL, false);
-	return ip_checksum (&buffer);
+	proto_tcp_conn_list.next = &proto_tcp_conn_list;
+	proto_tcp_conn_list.prev = &proto_tcp_conn_list;
+	InitializeMutex (&mutex_tcp);
+	return 1;
 }

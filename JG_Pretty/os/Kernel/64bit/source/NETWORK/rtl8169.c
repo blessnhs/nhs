@@ -69,7 +69,7 @@
 #define RTL_PHYST_2500M     0x40
 
 #define RTL_RX_COUNT        128
-#define RTL_TX_COUNT        32
+#define RTL_TX_COUNT        128
 #define RTL_BUF_SIZE        2048
 
 #pragma pack(push, 1)

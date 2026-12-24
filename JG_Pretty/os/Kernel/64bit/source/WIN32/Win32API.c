@@ -3474,9 +3474,11 @@ static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
 }
 
 /* Generic User-Space Virtual NIC (TAP) Ring for External File Drivers */
-#define JG_TAP_TX_SLOTS 32
+#define JG_TAP_TX_SLOTS 256
 #define JG_TAP_MTU_BUF  1600
+#define JG_TAP_STALE_MS 2000    /* Frames queued while Wi-Fi was down are worthless after this */
 typedef struct {
+    DWORD tick;
     WORD len;
     BYTE data[JG_TAP_MTU_BUF];
 } JG_TAP_SLOT;
@@ -3500,7 +3502,17 @@ static unsigned jg_tap_write_cb(char* buf, unsigned len)
     LockForSpinLock(&gs_tapLock);
     DWORD next = (gs_tapTxHead + 1U) % JG_TAP_TX_SLOTS;
     if (next == gs_tapTxTail)
+    {
+        /* Full. Report it so TCP waits: silently dropping an accepted frame looks like loss on
+         * the air and cuts the upload speed. Only frames nobody will send are thrown away. */
+        if ((DWORD)GetTickCount() - gs_tapTxRing[gs_tapTxTail].tick < JG_TAP_STALE_MS)
+        {
+            UnlockForSpinLock(&gs_tapLock);
+            return 0;
+        }
         gs_tapTxTail = (gs_tapTxTail + 1U) % JG_TAP_TX_SLOTS;
+    }
+    gs_tapTxRing[gs_tapTxHead].tick = (DWORD)GetTickCount();
     gs_tapTxRing[gs_tapTxHead].len = (WORD)len;
     MemCpy(gs_tapTxRing[gs_tapTxHead].data, buf, len);
     gs_tapTxHead = next;
@@ -3553,6 +3565,9 @@ static int WIN32_ABI w32_JG_NetTapTxPop(void* outBuf, DWORD maxLen)
     if (!gs_tapTxRing || !outBuf || maxLen == 0) return 0;
     int outLen = 0;
     LockForSpinLock(&gs_tapLock);
+    while (gs_tapTxTail != gs_tapTxHead &&
+           (DWORD)GetTickCount() - gs_tapTxRing[gs_tapTxTail].tick >= JG_TAP_STALE_MS)
+        gs_tapTxTail = (gs_tapTxTail + 1U) % JG_TAP_TX_SLOTS;
     if (gs_tapTxTail != gs_tapTxHead)
     {
         WORD l = gs_tapTxRing[gs_tapTxTail].len;

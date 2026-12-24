@@ -48,7 +48,7 @@
 #define E1000_TCTL_PSP      (1U << 3)
 
 #define E1000_RX_DESC_COUNT 128
-#define E1000_TX_DESC_COUNT 16
+#define E1000_TX_DESC_COUNT 128
 #define E1000_BUF_SIZE      2048
 
 #pragma pack(push, 1)
