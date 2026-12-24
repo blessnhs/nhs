@@ -5,7 +5,7 @@
 #include "../Utility.h"
 #include "../console.h"
 
-#define ETH_RX_RING_SLOTS 1024	/* One full TCP window (1MB) of 1500 byte frames */
+#define ETH_RX_RING_SLOTS 3072	/* One full TCP window (4MB) of 1500 byte frames */
 #define ETH_RX_SLOT_SIZE  2048
 
 typedef struct {

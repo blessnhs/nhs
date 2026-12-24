@@ -239,8 +239,32 @@ static void aes128_expand_key(const BYTE key[16], BYTE rk[176])
     }
 }
 
+/* The processor's AES instructions: many times faster than the table version below */
+typedef long long AES_V __attribute__((vector_size(16), aligned(1)));
+typedef long long AES_R __attribute__((vector_size(16)));
+
+static int aes_in_cpu(void)
+{
+    static int known = -1;
+    if (known < 0) {
+        unsigned a = 1, b, c = 0, d;
+        __asm__ volatile("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d));
+        known = (c >> 25) & 1;
+    }
+    return known;
+}
+
+static __attribute__((target("aes,sse2"))) void aesni_encrypt_blk(const BYTE rk[176], const BYTE in[16], BYTE out[16])
+{
+    const AES_V* k = (const AES_V*)rk;
+    AES_R s = *(const AES_V*)in ^ k[0];
+    for (int r = 1; r < 10; r++) s = __builtin_ia32_aesenc128(s, k[r]);
+    *(AES_V*)out = __builtin_ia32_aesenclast128(s, k[10]);
+}
+
 static void aes128_encrypt_blk(const BYTE rk[176], const BYTE in[16], BYTE out[16])
 {
+    if (aes_in_cpu()) { aesni_encrypt_blk(rk, in, out); return; }
     BYTE s[16];
     for (int i = 0; i < 16; i++) s[i] = in[i] ^ rk[i];
     for (int r = 1; r <= 10; r++) {
@@ -572,11 +596,22 @@ static void parse_beacon_or_probe(WIFI_SUPP_CTX* ctx, const BYTE* frame, DWORD l
     upsert_bss(ctx, ssid, bssid, dsCh, rssi, sec, capab, hasRsn);
 }
 
+static int ch_is_radar(BYTE ch) { return ch >= 52 && ch <= 144; }
+
+/* Supported rates. The 5 GHz band has no 1-11 Mbps rates; an access point may refuse a
+ * station that calls them required there. */
+static DWORD put_rates(BYTE* p, BYTE ch)
+{
+    static const BYTE g[16] = {1, 8, 0x82,0x84,0x8B,0x96,0x0C,0x12,0x18,0x24, 50, 4, 0x30,0x48,0x60,0x6C};
+    static const BYTE a[10] = {1, 8, 0x8C,0x12,0x98,0x24,0xB0,0x48,0x60,0x6C};
+    DWORD n = (ch > 14) ? sizeof(a) : sizeof(g);
+    memcpy(p, (ch > 14) ? a : g, n);
+    return n;
+}
+
 static void send_probe_req(WIFI_SUPP_CTX* ctx, const char* ssidOpt, BYTE ch)
 {
     static const BYTE bcast[6] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
-    static const BYTE rates[8] = {0x82,0x84,0x8B,0x96,0x0C,0x12,0x18,0x24};
-    static const BYTE erates[4] = {0x30,0x48,0x60,0x6C};
 
     BYTE pkt[256];
     fill_80211_hdr(pkt, 0x40, 0x00, 0, bcast, ctx->staMac, bcast, ctx->txSeqNum++);
@@ -585,8 +620,7 @@ static void send_probe_req(WIFI_SUPP_CTX* ctx, const char* ssidOpt, BYTE ch)
     if (sLen > 32) sLen = 32;
     pkt[p++] = 0; pkt[p++] = (BYTE)sLen;
     if (sLen) { memcpy(pkt + p, ssidOpt, sLen); p += sLen; }
-    pkt[p++] = 1; pkt[p++] = 8; memcpy(pkt + p, rates, 8); p += 8;
-    pkt[p++] = 50; pkt[p++] = 4; memcpy(pkt + p, erates, 4); p += 4;
+    p += put_rates(pkt + p, ch);
     if (ch <= 14) {
         pkt[p++] = 3; pkt[p++] = 1; pkt[p++] = ch;
     }
@@ -977,7 +1011,8 @@ int wifi_scan_channels(WIFI_SUPP_CTX* ctx, const char* optionalProbeSsid)
     if (!ctx || !ctx->hw || !ctx->hw->hwReady) return -1;
     static const BYTE scanChs[] = {
         1, 6, 11, 36, 40, 44, 48, 149, 153, 157, 161, 165,
-        2, 3, 4, 5, 7, 8, 9, 10, 12, 13
+        2, 3, 4, 5, 7, 8, 9, 10, 12, 13,
+        52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144
     };
     BYTE rxScratch[8192];
     ctx->scanCount = 0;
@@ -987,8 +1022,10 @@ int wifi_scan_channels(WIFI_SUPP_CTX* ctx, const char* optionalProbeSsid)
     for (size_t i = 0; i < sizeof(scanChs); i++) {
         BYTE ch = scanChs[i];
         rtw8822b_set_channel(ctx->hw, ch, 0, 1);
-        send_probe_req(ctx, optionalProbeSsid, ch);
+        /* Channels shared with radar: only listen. A beacon comes every 102 ms. */
         DWORD waitMs = (i < 12) ? 80 : 65;
+        if (ch_is_radar(ch)) waitMs = 125;
+        else send_probe_req(ctx, optionalProbeSsid, ch);
         DWORD endTick = GetTickCount() + waitMs;
         while ((int)(endTick - GetTickCount()) > 0) {
             poll_air(ctx, rxScratch, sizeof(rxScratch), 12);
@@ -1014,8 +1051,6 @@ static void send_auth_req(WIFI_SUPP_CTX* ctx)
 
 static void send_assoc_req(WIFI_SUPP_CTX* ctx)
 {
-    static const BYTE rates[8]  = {0x82,0x84,0x8B,0x96,0x0C,0x12,0x18,0x24};
-    static const BYTE erates[4] = {0x30,0x48,0x60,0x6C};
     static const BYTE rsnie[22] = {
         0x30, 20, 0x01, 0x00,
         0x00, 0x0F, 0xAC, 0x04,
@@ -1027,7 +1062,11 @@ static void send_assoc_req(WIFI_SUPP_CTX* ctx)
     BYTE pkt[256];
     fill_80211_hdr(pkt, 0x00, 0x00, 314, ctx->bssid, ctx->staMac, ctx->bssid, ctx->txSeqNum++);
     DWORD p = 24;
-    WORD capab = (ctx->targetSec != WIFI_SEC_OPEN) ? 0x0431U : 0x0421U;
+    int is5g = (ctx->targetCh > 14);
+    /* Short preamble and short slot exist on 2.4 GHz only. Channels shared with radar need
+     * spectrum management, some access points refuse a station without it there. */
+    WORD capab = 0x0001U | (is5g ? 0U : 0x0420U) | (ctx->targetSec != WIFI_SEC_OPEN ? 0x0010U : 0U);
+    if (ch_is_radar(ctx->targetCh)) capab |= 0x0100U;
     wr16_le(pkt + p, capab); p += 2;
     wr16_le(pkt + p, 10);    p += 2; /* Listen interval */
 
@@ -1036,8 +1075,13 @@ static void send_assoc_req(WIFI_SUPP_CTX* ctx)
     pkt[p++] = 0; pkt[p++] = (BYTE)sLen;
     memcpy(pkt + p, ctx->targetSsid, sLen); p += sLen;
 
-    pkt[p++] = 1;  pkt[p++] = 8; memcpy(pkt + p, rates, 8);  p += 8;
-    pkt[p++] = 50; pkt[p++] = 4; memcpy(pkt + p, erates, 4); p += 4;
+    p += put_rates(pkt + p, ctx->targetCh);
+    if (ch_is_radar(ctx->targetCh)) {
+        static const BYTE power[4] = {33, 2, 0, 17};                              /* dBm */
+        static const BYTE chans[10] = {36, 8, 36, 4, 52, 4, 100, 12, 149, 5};     /* first, count */
+        memcpy(pkt + p, power, 4);  p += 4;
+        memcpy(pkt + p, chans, 10); p += 10;
+    }
     if (ctx->targetSec == WIFI_SEC_WPA2_PSK) {
         memcpy(pkt + p, rsnie, 22);
         p += 22;

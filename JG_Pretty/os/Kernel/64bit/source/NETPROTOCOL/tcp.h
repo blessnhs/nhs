@@ -38,9 +38,9 @@
 /* ---- Tuning ---- */
 #define TCP_MSS			1460		/* Ethernet MTU 1500 - IP 20 - TCP 20 */
 #define TCP_MSS_DEFAULT		536		/* RFC 1122: peer did not send an MSS option */
-#define TCP_RCVBUF		(1024 * 1024)	/* Bytes a peer may have in flight towards us */
-#define TCP_RCV_SCALE		5		/* 65535 << 5 covers TCP_RCVBUF */
-#define TCP_CWND_MAX		(1024 * 1024)
+#define TCP_RCVBUF		(4 * 1024 * 1024)	/* Bytes a peer may have in flight towards us */
+#define TCP_RCV_SCALE		7		/* 65535 << 7 covers TCP_RCVBUF */
+#define TCP_CWND_MAX		(2 * 1024 * 1024)
 #define TCP_RTO_INIT		1000		/* ms */
 #define TCP_RTO_MIN		200
 #define TCP_RTO_MAX		8000
@@ -62,7 +62,9 @@ typedef struct TCPPacket {
 	uint32_t seq;
 	uint16_t size;
 	uint8_t flags;
-	uint8_t resent;
+	uint8_t resent;			/* Sent again since the loss was noticed */
+	uint8_t sacked;			/* The peer has it, only something before it is missing */
+	uint32_t resent_nxt;		/* snd_nxt at that moment */
 	uint8_t *data;			/* Points into buf; moves forward when trimmed */
 	uint8_t buf[TCP_MSS];
 } TCPPacket;
@@ -103,9 +105,15 @@ typedef struct proto_tcp_conn_context {
 	uint32_t snd_wnd;		/* Peer window, already scaled */
 	TCPPacket *snd_first, *snd_last;	/* Sent, not acknowledged */
 	uint32_t cwnd, ssthresh, recover;
+	uint32_t sack_high;		/* End of the highest block the peer reported */
+	uint32_t snd_gone;		/* Of the bytes in flight: arrived or lost, not on the way */
+	uint32_t bw;			/* Estimated rate, bytes per ms */
+	uint32_t bw_bytes;		/* Acknowledged since bw_tick */
+	unsigned long bw_tick;
+	unsigned int rtt_min;
 	unsigned short mss;		/* Largest payload the peer accepts */
 	unsigned char snd_scale, rcv_scale, sack_ok;
-	unsigned char dupacks, recovering, retries;
+	unsigned char dupacks, recovering, retries, sack_seen;
 
 	/* Timers (GetTickCount, ms) */
 	unsigned long rtx_tick;		/* Restarted whenever the peer makes progress */

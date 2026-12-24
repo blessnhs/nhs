@@ -47,7 +47,7 @@
 #define E1000_TCTL_EN       (1U << 1)
 #define E1000_TCTL_PSP      (1U << 3)
 
-#define E1000_RX_DESC_COUNT 128
+#define E1000_RX_DESC_COUNT 1024    // 12 ms at 1 Gbps
 #define E1000_TX_DESC_COUNT 128
 #define E1000_BUF_SIZE      2048
 
@@ -152,7 +152,7 @@ void e1000_pollRx(void)
         return;
 
     LockForSpinLock(&gs_e1000RxLock);
-    int budget = E1000_RX_DESC_COUNT;
+    int budget = 256;    // Interrupts are off here; the 1 ms poll takes the rest
     while (budget-- > 0)
     {
         WORD idx = gs_e1000RxCur;

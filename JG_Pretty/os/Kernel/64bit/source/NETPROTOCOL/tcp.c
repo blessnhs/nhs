@@ -5,8 +5,9 @@
  *  (HandleIPPacket, timer, ACK flush). All connection state is protected by mutex_tcp, which is
  *  recursive. Nothing sleeps while holding it.
  *
- *  Receive: 1MB window (window scaling), out-of-order queue, SACK blocks.
- *  Send:    sliding window, slow start / congestion avoidance, fast retransmit, RTT based timeout.
+ *  Receive: 4MB window (window scaling), out-of-order queue, SACK blocks.
+ *  Send:    sliding window, slow start / congestion avoidance, fast retransmit by SACK, RTT based timeout.
+ *           After a loss the rate goes back to what really arrived (Westwood), not blindly to half.
  */
 #include "eth.h"
 #include "net.h"
@@ -84,6 +85,7 @@ static TCPPacket *segment_new (uint32_t seq, const void *data, unsigned size, ui
 	p->size = (uint16_t) size;
 	p->flags = flags;
 	p->resent = 0;
+	p->sacked = 0;
 	p->data = p->buf;
 	if (size)
 		memcpy (p->buf, data, size);
@@ -351,9 +353,102 @@ static void tcp_resend_first (proto_tcp_conn_t *conn)
 	if (!p)
 		return;
 	p->resent = 1;
+	p->resent_nxt = conn->snd_nxt;
 	conn->rtt_active = 0;		/* Karn: never time a retransmitted segment */
 	conn->rtx_tick = GetTickCount ();
 	tcp_output (conn, p->seq, p->data, p->size, p->flags);
+}
+
+/* Marks what the peer reports to have */
+static void read_sack (proto_tcp_conn_t *conn, const uint8_t *opt, const uint8_t *end)
+{
+	while (opt < end && *opt != 0) {
+		if (*opt == 1) {
+			opt++;
+			continue;
+		}
+		if (opt + 1 >= end || opt[1] < 2 || opt + opt[1] > end)
+			return;
+		if (opt[0] == 5) {
+			const uint8_t *b;
+			for (b = opt + 2; b + 8 <= opt + opt[1]; b += 8) {
+				uint32_t from = (uint32_t) get16 (b) << 16 | get16 (b + 2), to = (uint32_t) get16 (b + 4) << 16 | get16 (b + 6);
+				TCPPacket *p;
+				/* Also skips the report of a duplicate below the acknowledged part */
+				if (!SEQ_LT (from, to) || SEQ_LT (from, conn->snd_una) || SEQ_LT (conn->snd_nxt, to))
+					continue;
+				for (p = conn->snd_first; p && SEQ_LT (p->seq, to); p = p->next) {
+					if (!SEQ_LT (p->seq, from) && SEQ_LE (segment_end (p), to))
+						p->sacked = 1;
+				}
+				if (!conn->sack_seen || SEQ_LT (conn->sack_high, to))
+					conn->sack_high = to;
+				conn->sack_seen = 1;
+			}
+		}
+		opt += opt[1];
+	}
+}
+
+/* Sends lost segments again as far as the congestion window allows (RFC 6675) */
+static void recover_by_sack (proto_tcp_conn_t *conn)
+{
+	uint32_t mss = conn->mss, gone = 0, flight = conn->snd_nxt - conn->snd_una;
+	TCPPacket *p;
+
+	for (p = conn->snd_first; p; p = p->next) {
+		uint32_t len = segment_end (p) - p->seq;
+		/* Later data than this one's second copy has arrived: that one is lost as well */
+		if (p->resent && !p->sacked && SEQ_LT (p->resent_nxt + 3 * mss, conn->sack_high))
+			p->resent = 0;
+		if (p->sacked || (!p->resent && SEQ_LT (p->seq, conn->sack_high)))
+			gone += len;
+	}
+	for (p = conn->snd_first; p && SEQ_LT (p->seq, conn->sack_high); p = p->next) {
+		uint32_t len = segment_end (p) - p->seq;
+		if (p->sacked || p->resent)
+			continue;
+		if (flight - gone >= conn->cwnd && flight != gone)
+			break;
+		if (tcp_output (conn, p->seq, p->data, p->size, p->flags) != 0)
+			break;
+		p->resent = 1;
+		p->resent_nxt = conn->snd_nxt;
+		conn->rtt_active = 0;
+		conn->rtx_tick = GetTickCount ();
+		gone -= len;
+	}
+	conn->snd_gone = gone;
+}
+
+/* Bytes that fit into the path at the measured rate; the window to continue with after a loss */
+static uint32_t window_after_loss (const proto_tcp_conn_t *conn, uint32_t flight)
+{
+	uint32_t path = MIN_U (conn->bw, (uint32_t) TCP_CWND_MAX) * MIN_U (MAX_U (conn->rtt_min, 1U), 1000U);
+	return MAX_U (MAX_U (flight / 2, MIN_U (path, flight)), 2U * conn->mss);
+}
+
+static void bandwidth_sample (proto_tcp_conn_t *conn, uint32_t acked)
+{
+	unsigned long now = GetTickCount (), span = now - conn->bw_tick;
+	conn->bw_bytes += acked;
+	if (span < MAX_U (conn->srtt, 50U))
+		return;
+	if (span < 2000) {
+		uint32_t rate = (uint32_t) (conn->bw_bytes / span);
+		conn->bw = conn->bw ? (3 * conn->bw + rate) / 4 : rate;
+	}
+	conn->bw_bytes = 0;
+	conn->bw_tick = now;
+}
+
+static void loss_noticed (proto_tcp_conn_t *conn)
+{
+	TCPPacket *p;
+	for (p = conn->snd_first; p; p = p->next)
+		p->resent = 0;
+	conn->recover = conn->snd_nxt;
+	conn->recovering = 1;
 }
 
 /* Refuse a segment that belongs to no connection */
@@ -425,6 +520,8 @@ static void parse_syn_options (proto_tcp_conn_t *conn, const uint8_t *opt, const
 
 static void rtt_sample (proto_tcp_conn_t *conn, unsigned rtt)
 {
+	if (conn->rtt_min == 0 || rtt < conn->rtt_min)
+		conn->rtt_min = rtt ? rtt : 1;
 	if (conn->srtt == 0) {
 		conn->srtt = rtt ? rtt : 1;
 		conn->rttvar = rtt / 2;
@@ -459,6 +556,7 @@ static void handle_ack (proto_tcp_conn_t *conn, uint32_t ack, uint32_t window, i
 			conn->rtt_active = 0;
 			rtt_sample (conn, (unsigned) (GetTickCount () - conn->rtt_tick));
 		}
+		bandwidth_sample (conn, acked);
 		while ((p = conn->snd_first) != NULL && SEQ_LE (segment_end (p), ack)) {
 			conn->snd_first = p->next;
 			segment_free (p);
@@ -472,12 +570,22 @@ static void handle_ack (proto_tcp_conn_t *conn, uint32_t ack, uint32_t window, i
 			p->seq = ack;
 		}
 
+		if (conn->sack_seen && !SEQ_LT (ack, conn->sack_high))
+			conn->sack_seen = 0;
+
 		if (conn->recovering) {
-			if (SEQ_LT (ack, conn->recover)) {
+			if (SEQ_LT (ack, conn->recover) && conn->sack_seen) {
+				/* After a timeout the window starts at one segment and has to grow again */
+				if (conn->cwnd < conn->ssthresh)
+					conn->cwnd += MIN_U (acked, 8 * mss);
+				recover_by_sack (conn);
+			} else if (SEQ_LT (ack, conn->recover)) {
+				conn->snd_gone = 0;
 				tcp_resend_first (conn);	/* NewReno: the next hole is lost too */
 				conn->cwnd = MAX_U (conn->cwnd > acked ? conn->cwnd - acked + mss : mss, 2 * mss);
 			} else {
 				conn->recovering = 0;
+				conn->snd_gone = 0;
 				conn->cwnd = conn->ssthresh;
 			}
 		} else if (conn->cwnd < conn->ssthresh) {
@@ -488,14 +596,20 @@ static void handle_ack (proto_tcp_conn_t *conn, uint32_t ack, uint32_t window, i
 		if (conn->cwnd > TCP_CWND_MAX)
 			conn->cwnd = TCP_CWND_MAX;
 	} else if (pure && flight && window == conn->snd_wnd) {
-		if (conn->recovering) {
+		if (conn->recovering && conn->sack_seen) {
+			recover_by_sack (conn);
+		} else if (conn->recovering) {
 			conn->cwnd = MIN_U (conn->cwnd + mss, (uint32_t) TCP_CWND_MAX);
 		} else if (++conn->dupacks == 3) {
-			conn->ssthresh = MAX_U (flight / 2, 2 * mss);
-			conn->cwnd = conn->ssthresh + 3 * mss;
-			conn->recover = conn->snd_nxt;
-			conn->recovering = 1;
-			tcp_resend_first (conn);
+			conn->ssthresh = window_after_loss (conn, flight);
+			loss_noticed (conn);
+			if (conn->sack_seen) {
+				conn->cwnd = conn->ssthresh;
+				recover_by_sack (conn);
+			} else {
+				conn->cwnd = conn->ssthresh + 3 * mss;
+				tcp_resend_first (conn);
+			}
 		}
 	}
 	conn->snd_wnd = window;
@@ -622,6 +736,8 @@ static void tcp_input (proto_tcp_conn_t *conn, const proto_tcp_t *tcp, unsigned 
 		conn->state = TCP_SOCKET_STATE_OPEN;	/* accept() can return it now */
 	}
 
+	if (conn->sack_ok && hdr_len > 20)
+		read_sack (conn, (const uint8_t *) tcp + 20, data);
 	handle_ack (conn, ack, window << conn->snd_scale, size == 0 && !(flags & TCP_FIN));
 
 	while (size) {
@@ -752,12 +868,14 @@ void net_proto_tcp_timer (void)
 				if (conn->state == TCP_SOCKET_STATE_OPEN || conn->state == TCP_SOCKET_STATE_FIN_SENT) {
 					uint32_t flight = conn->snd_nxt - conn->snd_una;
 					if (conn->retries == 1)
-						conn->ssthresh = MAX_U (flight / 2, 2U * conn->mss);
+						conn->ssthresh = window_after_loss (conn, flight);
 					conn->cwnd = conn->mss;
 					conn->dupacks = 0;
 					/* Everything in flight is suspect: resend hole by hole as ACKs arrive */
-					conn->recovering = 1;
-					conn->recover = conn->snd_nxt;
+					loss_noticed (conn);
+					conn->snd_gone = 0;
+					if (conn->sack_seen)
+						conn->sack_high = conn->snd_nxt;
 					conn->rto = MIN_U (conn->rto * 2, (unsigned) TCP_RTO_MAX);
 				}
 				tcp_resend_first (conn);
@@ -871,7 +989,8 @@ int net_proto_tcp_send (int fd, char *msg, unsigned size)
 		}
 		while (sent < size) {
 			uint32_t flight = conn->snd_nxt - conn->snd_una;
-			uint32_t limit = MIN_U (conn->cwnd, conn->snd_wnd);
+			/* Arrived or lost bytes leave room in the network, but not in the peer's window */
+			uint32_t limit = MIN_U (conn->cwnd + MIN_U (conn->snd_gone, flight), conn->snd_wnd);
 			unsigned chunk = MIN_U (size - sent, (unsigned) conn->mss);
 			if (flight + chunk > limit) {
 				unsigned room = limit > flight ? limit - flight : 0;
@@ -1108,7 +1227,7 @@ int net_proto_tcp_select (int readfd, int writefd, int exceptfd)
 			ready = conn->rcv_first != NULL || closed;
 		else if (writefd)
 			ready = conn->state == TCP_SOCKET_STATE_CLOSED || (conn->state == TCP_SOCKET_STATE_OPEN &&
-				conn->snd_nxt - conn->snd_una < MIN_U (conn->cwnd, conn->snd_wnd));
+				conn->snd_nxt - conn->snd_una < MIN_U (conn->cwnd + conn->snd_gone, conn->snd_wnd));
 		else
 			ready = 0;
 	}
