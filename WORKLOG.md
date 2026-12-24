@@ -1,6 +1,10 @@
 # 작업 내역
 
 ## 2026-12-24
+- JG OS 전체를 클라우드(Ubuntu 24.04, gcc 13.3 / nasm 2.16 / clang·lld 18.1)에서 빌드: 커널 링크 성공, WinApps `make all` 성공. 실기 실행은 하지 않음.
+- 빌드 오류 수정: `wifimgr.c`에 빠진 `memcmp` 선언 추가. 커널 `FileExplorer.c`, `Win32API.c`에 빠진 헤더 추가.
+- 앱 exe/obj 갱신: `clock`, `jgedit`, `hexedit`, `musicplayer`, `filediff`, `webbrowser`, `wifimgr`. `Kernel64.bin`과 디스크 이미지는 PC에서 빌드해야 함.
+- `filediff`, `jgedit`, `musicplayer`의 핵심 로직을 Linux에서 모의 환경으로 시험해 통과.
 - JG OS 와이파이 수신 개선: 짧게 기다리는 벌크 수신은 시간이 지나도 취소하지 않고 xHCI 링에 걸어 둔다(`xhci_receiveBulk`, `usb_bulkIn`). 호출마다 보내던 정지/재설정 명령과 받지 못하는 틈을 없앰. 저장장치와 카메라는 이전 방식 그대로. 빌드와 실행은 확인하지 못함.
 - JG OS WinApps 5개 추가: 시계/알람(`clock`), 텍스트 편집기(`jgedit`), 16진수 편집기(`hexedit`), 음악 플레이어(`musicplayer`), 파일 비교(`filediff`). 공통 코드는 `jgapp.h`, 탐색기 파일 연결도 추가.
 - JG OS 브라우저: 비공개 탭, 세션 복원, 다운로드, 설정, 추적 차단, 주소창 추천, 단축키 추가. 버퍼 넘침과 웹페이지의 로컬 기능 접근 문제 수정.

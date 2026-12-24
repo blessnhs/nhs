@@ -24,6 +24,7 @@
 #include "../DebugLog.h"
 #include "../HangulIME.h"
 #include "../AssemblyUtility.h"
+#include "../AUDIO/hda.h"
 
 #define H_FILE_BASE     0x1000ULL
 #define H_FIND_BASE     0x1800ULL

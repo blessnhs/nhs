@@ -182,6 +182,7 @@ DLLIMP void*   malloc(size_t sz);
 DLLIMP void    free(void* p);
 DLLIMP void*   memcpy(void* d, const void* s, size_t n);
 DLLIMP void*   memset(void* d, int c, size_t n);
+DLLIMP int     memcmp(const void* a, const void* b, size_t n);
 DLLIMP size_t  strlen(const char* s);
 DLLIMP int     strcmp(const char* a, const char* b);
 DLLIMP char*   strstr(const char* h, const char* n);

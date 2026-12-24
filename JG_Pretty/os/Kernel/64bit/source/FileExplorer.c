@@ -11,6 +11,7 @@
 #include "FS/vfs.h"
 #include "USB/xhci.h"
 #include "WIN32/PELoader.h"
+#include "WIN32/Win32API.h"
 #include "DebugLog.h"
 
 #define FE_WIN_WIDTH         780
