@@ -10,7 +10,7 @@ CFLAGS32 = -target i386-unknown-windows -ffreestanding -fno-stack-protector \
 
 .PHONY: all clean
 
-# Note: videoplayer.exe is prebuilt with FFmpeg MSVC /MT (see scratch/build_videoplayer.bat)
+# Note: videoplayer.exe is prebuilt with FFmpeg by videoplayer_build.sh
 all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe clock/clock.exe jgedit/jgedit.exe hexedit/hexedit.exe musicplayer/musicplayer.exe filediff/filediff.exe launcher/launcher.exe calendar/calendar.exe jgblocks/jgblocks.exe jgrobot/jgrobot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys
 
 %.lib: %.def

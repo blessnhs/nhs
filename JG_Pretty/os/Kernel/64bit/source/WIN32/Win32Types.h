@@ -357,6 +357,7 @@ typedef unsigned int W32_UINT;
 #define W32_DT_RIGHT             0x0002
 #define W32_DT_VCENTER           0x0004
 #define W32_DT_SINGLELINE        0x0020
+#define W32_DT_CALCRECT          0x0400
 
 typedef W32_LRESULT (WIN32_ABI *W32_WNDPROC)(W32_HWND, W32_UINT, W32_WPARAM, W32_LPARAM);
 typedef DWORD (WIN32_ABI *W32_THREADPROC)(void*);

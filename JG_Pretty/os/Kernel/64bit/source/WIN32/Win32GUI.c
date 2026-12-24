@@ -120,6 +120,20 @@ WIN32_WINDOW* Win32_GetWindowByHwnd(WIN32_PROCESS* pProc, W32_HWND hwnd)
     return &pProc->windows[wi];
 }
 
+static BOOL resize_top_window(WIN32_WINDOW* pWin, int x, int y, int w, int h)
+{
+    if (!ResizeWindow(pWin->jgWinId, x, y, w, h))
+        return FALSE;
+    pWin->x = x; pWin->y = y;
+    pWin->w = w; pWin->h = h;
+    pWin->clientW = w - 4; pWin->clientH = h - WINDOW_TITLEBAR_HEIGHT - 2;
+    char title[W32_TITLE_BUF];
+    DrawWindowTitle(pWin->jgWinId, w32_to_kr(pWin->title, title, sizeof(title)), TRUE);
+    DrawRect(pWin->jgWinId, 2, WINDOW_TITLEBAR_HEIGHT, w - 3, h - 3, RGB(0, 0, 0), TRUE);
+    ShowWindow(pWin->jgWinId, TRUE);
+    return TRUE;
+}
+
 BOOL Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, int clientH)
 {
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
@@ -134,16 +148,7 @@ BOOL Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, 
     int ny = (sh - newH) / 2;
     if (nx < 8) nx = 8;
     if (ny < 8) ny = 8;
-    if (!ResizeWindow(pWin->jgWinId, nx, ny, newW, newH))
-        return FALSE;
-    pWin->x = nx; pWin->y = ny;
-    pWin->w = newW; pWin->h = newH;
-    pWin->clientW = clientW; pWin->clientH = clientH;
-    char title[W32_TITLE_BUF];
-    DrawWindowTitle(pWin->jgWinId, w32_to_kr(pWin->title, title, sizeof(title)), TRUE);
-    DrawRect(pWin->jgWinId, 2, WINDOW_TITLEBAR_HEIGHT, newW - 3, newH - 3, RGB(0, 0, 0), TRUE);
-    ShowWindow(pWin->jgWinId, TRUE);
-    return TRUE;
+    return resize_top_window(pWin, nx, ny, newW, newH);
 }
 
 // ============================================================================
@@ -667,7 +672,7 @@ static W32_HBITMAP WIN32_ABI w32_CreateCompatibleBitmap(W32_HDC hdc, int cx, int
 {
     (void)hdc;
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
-    if (!pProc || cx <= 0 || cy <= 0 || cx > 1920 || cy > 1200) return NULL;
+    if (!pProc || cx <= 0 || cy <= 0 || cx > 8192 || cy > 8192 || cx * cy > 4096 * 2160) return NULL;
 
     int bi = -1, gi = -1, i;
     for (i = 0; i < WIN32_MAX_BITMAPS; i++) if (!pProc->bitmaps[i].used) { bi = i; break; }
@@ -1224,6 +1229,10 @@ static W32_LRESULT WIN32_ABI w32_DefWindowProcA(W32_HWND hwnd, W32_UINT msg,
     return 0;
 }
 
+// Smallest window for PPSSPP: twice the PSP picture (480x272) and the two bars of the program
+#define PSP_MIN_W   (960 + 16 + 4)
+#define PSP_MIN_H   (544 + 72 + WINDOW_TITLEBAR_HEIGHT + 2)
+
 static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpClassName,
                                               const char* lpWindowName, DWORD dwStyle,
                                               int x, int y, int w, int h,
@@ -1301,6 +1310,12 @@ static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpCla
     if (h == W32_CW_USEDEFAULT || h <= 0) h = 380;
     if (x == W32_CW_USEDEFAULT) x = (sw - w) / 2;
     if (y == W32_CW_USEDEFAULT) y = (sh - h) / 2;
+    if (lpWindowName && strncmp(lpWindowName, "JG PPSSPP", 9) == 0 && w < PSP_MIN_W && h < PSP_MIN_H &&
+        sw >= PSP_MIN_W + 40 && sh >= PSP_MIN_H + 60)
+    {
+        w = PSP_MIN_W; h = PSP_MIN_H;
+        x = (sw - w) / 2; y = (sh - h - 32) / 2;
+    }
     if (x < 10) x = 10;
     if (y < 10) y = 10;
 
@@ -1522,6 +1537,14 @@ static W32_BOOL WIN32_ABI w32_MoveWindow(W32_HWND hwnd, int x, int y, int w, int
             UpdateScreenByID(pProc->windows[c->parentIdx].jgWinId);
         }
     }
+    else if (w > 4 && h > WINDOW_TITLEBAR_HEIGHT + 2 && (w != pWin->w || h != pWin->h))
+    {
+        if (!resize_top_window(pWin, x, y, w, h)) return 0;
+        if (pWin->wndProc)
+            invoke_wndproc(pProc, pWin->wndProc, hwnd, W32_WM_SIZE, 0,
+                           (W32_LPARAM)(((pWin->clientH & 0xFFFF) << 16) | (pWin->clientW & 0xFFFF)));
+        if (bRepaint) pWin->needsPaint = TRUE;
+    }
     else
     {
         pWin->x = x; pWin->y = y;
@@ -1711,13 +1734,33 @@ static int WIN32_ABI w32_DrawTextA(W32_HDC hdc, const char* lpStr, int cch,
 {
     if (!lpStr || !lprc) return 0;
     int len = (cch < 0) ? (int)strlen(lpStr) : cch;
-    int textW = dc_measure_text_width(lpStr, len);
-    int x = lprc->left, y = lprc->top;
-    if (format & W32_DT_CENTER) x = lprc->left + ((lprc->right - lprc->left) - textW) / 2;
-    else if (format & W32_DT_RIGHT) x = lprc->right - textW;
-    if (format & W32_DT_VCENTER) y = lprc->top + ((lprc->bottom - lprc->top) - FONT_ENGLISHHEIGHT) / 2;
-    w32_TextOutA(hdc, x, y, lpStr, len);
-    return FONT_ENGLISHHEIGHT;
+    int y = lprc->top, maxW = 0, lines = 0, pos = 0;
+    while (pos < len || lines == 0)
+    {
+        int end = pos;
+        while (end < len && ((format & W32_DT_SINGLELINE) || (lpStr[end] != '\n' && lpStr[end] != '\r'))) end++;
+        int textW = dc_measure_text_width(lpStr + pos, end - pos);
+        if (textW > maxW) maxW = textW;
+        if (!(format & W32_DT_CALCRECT))
+        {
+            int x = lprc->left;
+            if (format & W32_DT_CENTER) x = lprc->left + ((lprc->right - lprc->left) - textW) / 2;
+            else if (format & W32_DT_RIGHT) x = lprc->right - textW;
+            if ((format & W32_DT_VCENTER) && lines == 0 && end >= len)
+                y = lprc->top + ((lprc->bottom - lprc->top) - FONT_ENGLISHHEIGHT) / 2;
+            w32_TextOutA(hdc, x, y, lpStr + pos, end - pos);
+        }
+        y += FONT_ENGLISHHEIGHT;
+        lines++;
+        pos = end + 1;
+        if (pos < len && lpStr[end] == '\r' && lpStr[pos] == '\n') pos++;
+    }
+    if (format & W32_DT_CALCRECT)
+    {
+        lprc->right = lprc->left + maxW;
+        lprc->bottom = y;
+    }
+    return lines * FONT_ENGLISHHEIGHT;
 }
 
 static int WIN32_ABI w32_DrawTextW(W32_HDC hdc, const W32_WCHAR* lpStr, int cch,
@@ -3462,13 +3505,9 @@ static W32_BOOL WIN32_ABI w32_GetTextExtentPoint32W(W32_HDC hdc, const W32_WCHAR
 {
     (void)hdc;
     if (!lpSz) return 0;
-    int cnt = 0;
-    if (sW)
-    {
-        if (len < 0) { while (sW[cnt]) cnt++; }
-        else cnt = len;
-    }
-    lpSz->cx = cnt * FONT_ENGLISHWIDTH;
+    lpSz->cx = 0;
+    for (int i = 0; sW && ((len < 0) ? sW[i] != 0 : i < len); i++)
+        lpSz->cx += (sW[i] >= 0x80 && jg_ucs_to_euckr(sW[i])) ? FONT_HANGULWIDTH : FONT_ENGLISHWIDTH;
     lpSz->cy = FONT_ENGLISHHEIGHT;
     return 1;
 }
