@@ -1340,10 +1340,14 @@ static int yt_find_seg_for_ms(const FMP4_SEG* segs, int count, unsigned int targ
     return best;
 }
 
+/* Set while a running download is no longer wanted */
+volatile int g_wvFetchCancel = 0;
+
 static void yt_stop_prefetch(WEB_VIDEO* v)
 {
     if (!v) return;
     v->pfCancel = 1;
+    g_wvFetchCancel = v->pfRunning;
     __sync_synchronize();
     int guard = 0;
     while (v->pfRunning && guard < 2000)
@@ -1351,6 +1355,7 @@ static void yt_stop_prefetch(WEB_VIDEO* v)
         wv_sleep_ms(5);
         guard++;
     }
+    g_wvFetchCancel = 0;
     if (v->pfVBuf) { free(v->pfVBuf); v->pfVBuf = NULL; v->pfVBufLen = 0; }
     if (v->pfABuf) { free(v->pfABuf); v->pfABuf = NULL; v->pfABufLen = 0; }
     v->pfVReady = 0; v->pfVSampleCount = 0;
@@ -1450,11 +1455,12 @@ static uint32_t yt_prefetch_worker(void* arg)
                 int httpSt = yt_get_last_http_status();
                 v->pfFailCount++;
                 snprintf(v->pfStatusMsg, sizeof(v->pfStatusMsg),
-                         "Stream err HTTP=%d seg=%d/%d fail=%d/8 (r=%llu-%llu)",
+                         "Stream err HTTP=%d seg=%d/%d fail=%d (r=%llu-%llu)",
                          httpSt, startSeg + 1, v->ytVSegCount, v->pfFailCount,
                          (unsigned long long)rStart, (unsigned long long)rEnd);
                 v->pfHasStatus = 1;
-                if (v->pfFailCount >= 8) v->pfPermanentErr = 1;
+                /* The server refuses: give up soon. No answer: the network may come back. */
+                if (v->pfFailCount >= (httpSt >= 400 ? 8 : 60)) v->pfPermanentErr = 1;
                 v->pfLastFailed = 1;
             }
         }

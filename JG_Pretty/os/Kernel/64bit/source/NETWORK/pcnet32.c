@@ -29,9 +29,10 @@
 #define PCNET32_IO_RESET			0x18
 #define PCNET32_IO_BDP				0x1C
 
-/* Ring sizes: 16 RX + 16 TX descriptors (2^4 = 16) */
+/* Ring sizes: 256 RX + 16 TX descriptors (2^8, 2^4). Without memory for the large RX ring: 16 */
 #define PCNET32_BUF_ENC_TX 4
-#define PCNET32_BUF_ENC_RX 4
+#define PCNET32_BUF_ENC_RX 8
+#define PCNET32_BUF_ENC_RX_SMALL 4
 
 #define PCNET32_RING_TX_SIZE			(1 << (PCNET32_BUF_ENC_TX))
 #define PCNET32_RING_RX_SIZE			(1 << (PCNET32_BUF_ENC_RX))
@@ -192,11 +193,16 @@ static struct pcnet32_init_t g_pcnet_iblock __attribute__((aligned(16)));
 static volatile struct pcnet32_ringtx_t g_pcnet_txring[PCNET32_RING_TX_SIZE] __attribute__((aligned(16)));
 static volatile struct pcnet32_ringrx_t g_pcnet_rxring[PCNET32_RING_RX_SIZE] __attribute__((aligned(16)));
 static unsigned char g_pcnet_txbuf[PCNET32_RING_TX_SIZE][PCNET32_RING_TX_BUF_LEN] __attribute__((aligned(16)));
-static unsigned char g_pcnet_rxbuf[PCNET32_RING_RX_SIZE][PCNET32_RING_RX_BUF_LEN] __attribute__((aligned(16)));
+static unsigned char g_pcnet_rxsmall[1 << PCNET32_BUF_ENC_RX_SMALL][PCNET32_RING_RX_BUF_LEN] __attribute__((aligned(16)));
+static unsigned char *g_pcnet_rxbuf = 0;
+static unsigned g_pcnet_rx_enc = PCNET32_BUF_ENC_RX_SMALL;
+#define PCNET32_RX_COUNT	(1U << g_pcnet_rx_enc)
+#define PCNET32_RX_BUF(i)	(g_pcnet_rxbuf + (unsigned) (i) * PCNET32_RING_RX_BUF_LEN)
 
 static unsigned short g_pcnet_rx_idx = 0;
 static unsigned short g_pcnet_tx_idx = 0;
 static SPINLOCK g_pcnet_tx_lock;
+static SPINLOCK g_pcnet_rx_lock;
 
 struct pcnet32_ringtx_t *PCNET32_TXRING = 0;
 struct pcnet32_ringrx_t *PCNET32_RXRING = 0;
@@ -256,6 +262,7 @@ unsigned pcnet32_start (struct pcnet32_dev_t *dev);
 void pcnet32_int (pciDev_t *device);
 unsigned pcnet32_int_rx (struct pcnet32_dev_t *dev);
 unsigned pcnet32_tx (char *buf, unsigned len);
+static void pcnet32_rx_poll_task (void);
 
 unsigned pcnet32_read (char *buf, unsigned len)
 {
@@ -277,6 +284,20 @@ unsigned pcnet32_ring_create (struct pcnet32_dev_t *dev, struct pcnet32_init_t *
 {
 	unsigned short index;
 
+	if (!g_pcnet_rxbuf) {
+		/* Not in .bss: Kernel64.bin contains it. The card can address the first 4GB only. */
+		QWORD big = (QWORD) NEW (PCNET32_RING_RX_SIZE * PCNET32_RING_RX_BUF_LEN);
+		if (big && big + PCNET32_RING_RX_SIZE * PCNET32_RING_RX_BUF_LEN <= 0x100000000ULL) {
+			g_pcnet_rxbuf = (unsigned char *) big;
+			g_pcnet_rx_enc = PCNET32_BUF_ENC_RX;
+		} else {
+			if (big)
+				DEL ((void *) big);
+			g_pcnet_rxbuf = &g_pcnet_rxsmall[0][0];
+			g_pcnet_rx_enc = PCNET32_BUF_ENC_RX_SMALL;
+		}
+	}
+
 	memset ((void *) g_pcnet_txring, 0, sizeof (g_pcnet_txring));
 	memset ((void *) g_pcnet_rxring, 0, sizeof (g_pcnet_rxring));
 
@@ -287,8 +308,8 @@ unsigned pcnet32_ring_create (struct pcnet32_dev_t *dev, struct pcnet32_init_t *
 		g_pcnet_txring[index].tmd3.res = 0;
 	}
 
-	for (index = 0; index < PCNET32_RING_RX_SIZE; index++) {
-		g_pcnet_rxring[index].rmd0.rbadr = (unsigned) (QWORD) &g_pcnet_rxbuf[index][0];
+	for (index = 0; index < PCNET32_RX_COUNT; index++) {
+		g_pcnet_rxring[index].rmd0.rbadr = (unsigned) (QWORD) PCNET32_RX_BUF (index);
 		g_pcnet_rxring[index].rmd1.bcnt = (unsigned) (-PCNET32_RING_RX_BUF_LEN) & 0x0fff;
 		g_pcnet_rxring[index].rmd1.ones = 0xf;
 		g_pcnet_rxring[index].rmd2.zeros = 0x0;
@@ -321,7 +342,7 @@ unsigned pcnet32_reset (struct pcnet32_dev_t *dev)
 	pcnet32_write_bcr (dev, PCNET32_BCR_SWMODE, 0x0102 | 0x0300);
 
 	iblock->mode = 0x0;
-	iblock->rlen = PCNET32_BUF_ENC_RX;
+	iblock->rlen = g_pcnet_rx_enc;
 	iblock->tlen = PCNET32_BUF_ENC_TX;
 	memcpy (iblock->padr, dev->addr_mac, 6);
 	/* Accept all multicast addresses (required for IPv6 NDP 33:33:xx:xx:xx:xx) */
@@ -358,6 +379,7 @@ unsigned init_pcnet32 ()
 
 	memset (dev, 0, sizeof (struct pcnet32_dev_t));
 	InitializeSpinLock (&g_pcnet_tx_lock);
+	InitializeSpinLock (&g_pcnet_rx_lock);
 
 	PCNET32_TXRING = (struct pcnet32_ringtx_t *) g_pcnet_txring;
 	PCNET32_RXRING = (struct pcnet32_ringrx_t *) g_pcnet_rxring;
@@ -408,7 +430,7 @@ unsigned pcnet32_start (struct pcnet32_dev_t *dev)
 	pcnet32_write_csr (dev, 4, (unsigned short) (csr4 | 0x0800));
 
 	iblock->mode = 0x0;
-	iblock->rlen = PCNET32_BUF_ENC_RX;
+	iblock->rlen = g_pcnet_rx_enc;
 	iblock->tlen = PCNET32_BUF_ENC_TX;
 	memcpy (iblock->padr, dev->addr_mac, 6);
 	/* Accept all multicast packets (IPv6 NDP solicited-node + all-nodes multicast) */
@@ -432,7 +454,19 @@ unsigned pcnet32_start (struct pcnet32_dev_t *dev)
 	if (!ifdev)
 		return 0;
 
+	CreateTask (TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM, 0, 0,
+		(QWORD) pcnet32_rx_poll_task, TASK_LOADBALANCINGID);
 	return 1;
+}
+
+/* Safety net: a missed interrupt costs a few ms instead of the whole network */
+static void pcnet32_rx_poll_task (void)
+{
+	while (pcnet32_dev) {
+		pcnet32_int_rx (pcnet32_dev);
+		Sleep (2);
+	}
+	ExitTask ();
 }
 
 void pcnet32_int (pciDev_t *device)
@@ -443,27 +477,31 @@ void pcnet32_int (pciDev_t *device)
 
 	unsigned status = pcnet32_read_csr (dev, PCNET32_CSR_STATUS);
 
-	/* Acknowledge active interrupt bits while keeping IENA set */
-	if (status & PCNET32_INT_RINT) {
-		pcnet32_int_rx (dev);
-	}
-
 	if (status & (PCNET32_STATUS_MERR | PCNET32_STATUS_BABL)) {
+		LockForSpinLock (&g_pcnet_rx_lock);
 		pcnet32_write_csr (dev, PCNET32_CSR_STATUS, PCNET32_STATUS_STOP);
 		pcnet32_reset (dev);
+		UnlockForSpinLock (&g_pcnet_rx_lock);
 		return;
 	}
 
 	/* Clear interrupt status bits (BABL|CERR|MISS|MERR|RINT|TINT|IDON) and re-enable IENA */
 	pcnet32_write_csr (dev, PCNET32_CSR_STATUS,
 		(unsigned short) ((status & 0x7f00) | PCNET32_STATUS_IENA));
+
+	/* Empty the ring only after the bits are cleared: a frame that arrives meanwhile then raises
+	 * a new interrupt. MISS counts too: with a full ring the card reports nothing else, and
+	 * ignoring it stopped reception for good. */
+	if (status & (PCNET32_INT_RINT | PCNET32_STATUS_MISS))
+		pcnet32_int_rx (dev);
 }
 
 unsigned pcnet32_int_rx (struct pcnet32_dev_t *dev)
 {
 	unsigned count = 0;
 
-	while (count < PCNET32_RING_RX_SIZE) {
+	LockForSpinLock (&g_pcnet_rx_lock);
+	while (count < PCNET32_RX_COUNT) {
 		volatile struct pcnet32_ringrx_t *rxd = &g_pcnet_rxring[g_pcnet_rx_idx];
 
 		if (rxd->rmd1.own)
@@ -475,7 +513,7 @@ unsigned pcnet32_int_rx (struct pcnet32_dev_t *dev)
 			if (pkt_len >= 18)
 				pkt_len -= 4;
 			if (pkt_len >= 14 && pkt_len <= PCNET32_RING_RX_BUF_LEN && ifdev) {
-				netdev_rx_add_queue (ifdev, (char *) &g_pcnet_rxbuf[g_pcnet_rx_idx][0], pkt_len);
+				netdev_rx_add_queue (ifdev, (char *) PCNET32_RX_BUF (g_pcnet_rx_idx), pkt_len);
 			}
 		}
 
@@ -492,9 +530,10 @@ unsigned pcnet32_int_rx (struct pcnet32_dev_t *dev)
 		__asm__ volatile ("" ::: "memory");
 		rxd->rmd1.own = 1;
 
-		g_pcnet_rx_idx = (unsigned short) ((g_pcnet_rx_idx + 1) & (PCNET32_RING_RX_SIZE - 1));
+		g_pcnet_rx_idx = (unsigned short) ((g_pcnet_rx_idx + 1) & (PCNET32_RX_COUNT - 1));
 		count++;
 	}
+	UnlockForSpinLock (&g_pcnet_rx_lock);
 
 	return 1;
 }

@@ -6838,6 +6838,9 @@ static void yt_ka_close(void)
     __sync_lock_release(&g_ytKaLock);
 }
 
+extern volatile int g_wvFetchCancel;
+
+/* outNeedFallback = 3: the connection broke, outBuf/outLen hold the part that arrived */
 static int yt_ka_fetch_once_locked(const char* url, unsigned char** outBuf, unsigned int* outLen, int* outNeedFallback)
 {
     *outNeedFallback = 0;
@@ -6984,7 +6987,7 @@ static int yt_ka_fetch_once_locked(const char* url, unsigned char** outBuf, unsi
         DWORD now = GetTickCount();
         DWORD el = now - t0;
         DWORD idle = now - lastProgTick;
-        if (idle >= 5000U || el >= 28000U) break;
+        if (idle >= 5000U || el >= 28000U || g_wvFetchCancel) break;
         DWORD rem = 5000U - idle;
         if (28000U - el < rem) rem = 28000U - el;
         if (rem > 3500U) rem = 3500U;
@@ -6996,8 +6999,11 @@ static int yt_ka_fetch_once_locked(const char* url, unsigned char** outBuf, unsi
 
     if (got < (DWORD)contentLen)
     {
-        free(body);
         yt_ka_close_locked();
+        if (got == 0) { free(body); return 0; }
+        *outBuf = body;
+        *outLen = got;
+        *outNeedFallback = 3;
         return 0;
     }
 
@@ -7047,12 +7053,14 @@ static void yt_dbg_log(const char* msg)
     }
 }
 
-static int yt_fetch_range_cb(void* ctx, const char* url,
+static int yt_fetch_piece(void* ctx, int* outPartial, const char* url,
                              unsigned long long rangeStart, unsigned long long rangeEnd,
                              unsigned char** outBuf, unsigned int* outLen)
 {
     (void)ctx;
-    if (!url || !url[0] || !outBuf || !outLen) return 0;
+    *outPartial = 0;
+    *outBuf = 0;
+    *outLen = 0;
     char* rurl = (char*)malloc(2304);
     if (!rurl) return 0;
     snprintf(rurl, 2304, "%s&range=%llu-%llu", url, rangeStart, rangeEnd);
@@ -7076,6 +7084,13 @@ static int yt_fetch_range_cb(void* ctx, const char* url,
             if (needFb != 0) break;
         }
         __sync_lock_release(&g_ytKaLock);
+        if (needFb == 3)
+        {
+            *outPartial = 1;
+            free(rurl);
+            return 1;
+        }
+        if (g_wvFetchCancel) { free(rurl); return 0; }
         if (needFb == 2)
         {
             /* Hard HTTP 403/404/410: fail fast so web_video.c can refresh URLs immediately */
@@ -7101,6 +7116,7 @@ static int yt_fetch_range_cb(void* ctx, const char* url,
         {
             *outBuf = sr->body;
             *outLen = sr->bodyLen;
+            *outPartial = sr->incomplete;
             sr->body = 0;
             ok = 1;
         }
@@ -7138,6 +7154,61 @@ static int yt_fetch_range_cb(void* ctx, const char* url,
     }
     free(rurl);
     return ok;
+}
+
+/* Gets a range of a stream. When the connection breaks, continues behind the part that already
+ * arrived instead of starting over: a segment of a 1080p video is about 2MB. */
+static int yt_fetch_range_cb(void* ctx, const char* url,
+                             unsigned long long rangeStart, unsigned long long rangeEnd,
+                             unsigned char** outBuf, unsigned int* outLen)
+{
+    if (!url || !url[0] || !outBuf || !outLen || rangeEnd < rangeStart) return 0;
+    unsigned int want = (unsigned int)(rangeEnd - rangeStart + 1ULL), have = 0;
+    unsigned char* all = 0;
+    int stuck = 0;
+    DWORD t0 = GetTickCount();
+
+    *outBuf = 0;
+    *outLen = 0;
+    while (stuck < 3 && !g_wvFetchCancel && GetTickCount() - t0 < 60000U)
+    {
+        unsigned char* part = 0;
+        unsigned int n = 0;
+        int partial = 0;
+        if (!yt_fetch_piece(ctx, &partial, url, rangeStart + have, rangeEnd, &part, &n) || !part || n == 0)
+        {
+            if (part) free(part);
+            if (have == 0 || g_ytLastHttpStatus >= 400) break;
+            stuck++;
+            Sleep(300);
+            continue;
+        }
+        if (have == 0 && !partial) { *outBuf = part; *outLen = n; return 1; }
+        /* Only plain MP4 data can be put together from pieces */
+        if (have == 0 && (n < 8 || (memcmp(part + 4, "ftyp", 4) != 0 && memcmp(part + 4, "styp", 4) != 0 &&
+                                    memcmp(part + 4, "moof", 4) != 0 && memcmp(part + 4, "sidx", 4) != 0)))
+        {
+            free(part);
+            stuck++;
+            continue;
+        }
+        if (!all) all = (unsigned char*)malloc(want + 1);
+        if (!all) { free(part); break; }
+        if (n > want - have) n = want - have;
+        memcpy(all + have, part, n);
+        free(part);
+        have += n;
+        stuck = 0;
+        if (have == want)
+        {
+            all[have] = '\0';
+            *outBuf = all;
+            *outLen = have;
+            return 1;
+        }
+    }
+    if (all) free(all);
+    return 0;
 }
 
 static void yt_status_cb(void* ctx, const char* msg)
