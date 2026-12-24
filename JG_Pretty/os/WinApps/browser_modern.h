@@ -561,7 +561,7 @@ static void paint_suggestions(HDC dc)
 /* ============================================================================
  * Main Menu
  * ============================================================================ */
-enum { MI_NEW = 0, MI_PRIVATE, MI_REOPEN, MI_DUP, MI_BOOKMARKS, MI_HISTORY, MI_DOWNLOADS, MI_COPYURL, MI_SETTINGS, MI_COUNT };
+enum { MI_NEW = 0, MI_PRIVATE, MI_REOPEN, MI_DUP, MI_BOOKMARKS, MI_HISTORY, MI_DOWNLOADS, MI_COPYURL, MI_ENGINE, MI_SETTINGS, MI_COUNT };
 #define MENU_ROW_H 24
 #define MENU_W     270
 
@@ -570,7 +570,7 @@ static void paint_menu(HDC dc)
     static const char* const kText[MI_COUNT][2] = {
         { "New tab", "Ctrl+T" }, { "New private tab", "Ctrl+Shift+N" }, { "Reopen closed tab", "Ctrl+Shift+T" },
         { "Duplicate tab", "Ctrl+K" }, { "Bookmarks", "Ctrl+B" }, { "History", "Ctrl+H" },
-        { "Downloads", "Ctrl+Y" }, { "Copy page address", "" }, { "Settings", "" }
+        { "Downloads", "Ctrl+Y" }, { "Copy page address", "" }, { "Switch page view", "Ctrl+E" }, { "Settings", "" }
     };
     set_rc(&g_rcMenu, 0, 0, 0, 0);
     if (!g_menuOpen) return;
@@ -599,6 +599,7 @@ static void menu_command(int id)
     else if (id == MI_BOOKMARKS) tab_navigate(t, "about:bookmarks", 1);
     else if (id == MI_HISTORY)   tab_navigate(t, "about:history", 1);
     else if (id == MI_DOWNLOADS) tab_navigate(t, "about:downloads", 1);
+    else if (id == MI_ENGINE)    page_toggle(t);
     else if (id == MI_SETTINGS)  tab_navigate(t, "about:settings", 1);
     else if (id == MI_COPYURL && OpenClipboard(g_hwnd))
     {
@@ -631,6 +632,7 @@ static int modern_ctrl_key(TAB_STATE* t, int vk, int shift)
     else if (vk == 'H')          menu_command(MI_HISTORY);
     else if (vk == 'Y')          menu_command(MI_DOWNLOADS);
     else if (vk == 'D')          bookmark_toggle(t);
+    else if (vk == 'E')          page_toggle(t);
     else if (vk == 'R')          { char u[MAX_URL]; s_copy(u, t->url, sizeof(u)); tab_navigate(t, u, 0); }
     else if (vk == 0x09)         tab_activate((g_activeTab + (shift ? g_tabCount - 1 : 1)) % g_tabCount);
     else if (vk >= '1' && vk <= '8') tab_activate(vk - '1');

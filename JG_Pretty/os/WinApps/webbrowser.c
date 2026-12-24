@@ -18,6 +18,7 @@
 #include "web_video.h"
 #include "web_auth.h"
 #include "web_html5.h"
+#include "web_layout.h"
 #include "utf8_euckr.h"
 
 typedef unsigned char      BYTE;
@@ -305,7 +306,7 @@ enum {
 };
 
 /* Focus Targets */
-enum { FOC_NONE = 0, FOC_URL, FOC_FIND, FOC_FORM, FOC_JS };
+enum { FOC_NONE = 0, FOC_URL, FOC_FIND, FOC_FORM, FOC_JS, FOC_PAGE };
 
 typedef struct {
     BYTE  start;      /* char index inside DOC_LINE.text */
@@ -478,6 +479,12 @@ typedef struct {
     struct WEBTOON_PORTAL_TAG* webtoon;
     int        isModernPage;
     struct MODERN_PAGE_TAG* modern;
+
+    WL_PAGE*   page;          /* laid out page, see web_view.h */
+    int        pageSerial;    /* counts pages, so late answers can be told apart */
+    int        pageNews;      /* images arrived since the last paint */
+    DWORD      pagePaintTick;
+    char       pageFrag[64];  /* "#name" of the address, until the first layout */
 } TAB_STATE;
 
 typedef struct { char title[32]; char url[MAX_URL]; } BOOKMARK_ITEM;
@@ -563,6 +570,11 @@ static RECT g_rcView, g_rcScrollUp, g_rcScrollDown, g_rcScrollTrack, g_rcScrollT
 static void tab_navigate(TAB_STATE* t, const char* targetUrl, int pushHist);
 static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, const char* postBody);
 static void paint_all(void);
+static int  page_on(const TAB_STATE* t);
+static void page_open(TAB_STATE* t);
+static void page_drop(TAB_STATE* t);
+static void page_find(TAB_STATE* t, int dir);
+static void page_toggle(TAB_STATE* t);
 
 /* ============================================================================
  * String & Utility Helpers
@@ -3572,6 +3584,7 @@ static void wt_free_cuts(struct WEBTOON_PORTAL_TAG* wt);
 static void tab_destroy(TAB_STATE* t)
 {
     if (!t) return;
+    page_drop(t);
     if (t->video) wv_destroy(t->video);
     if (t->js) js_destroy(t->js);
     tab_free_images(t);
@@ -5518,7 +5531,12 @@ static void load_local_file(TAB_STATE* t, const char* fileUrl)
 
     int isHtml = (s_istrstr((const char*)buf, "<html") || s_istrstr((const char*)buf, "<body") ||
                   s_istrstr((const char*)buf, "<h1") || s_istrstr((const char*)buf, "<p"));
-    if (isHtml && !t->viewSource) parse_html_document(t, (const char*)buf, rd, 0, 0);
+    if (isHtml && !t->viewSource)
+    {
+        s_copy(t->contentType, "text/html (local file)", sizeof(t->contentType));
+        page_open(t);
+        parse_html_document(t, (const char*)buf, rd, 0, 0);
+    }
     else parse_source_view(t, (const char*)buf, rd);
     snprintf(t->status, sizeof(t->status), "Local File: %s (%d bytes)", path, (int)rd);
 }
@@ -9530,7 +9548,7 @@ static void load_modern_web_search(TAB_STATE* t, const char* rawQuery, int first
 static int  download_wanted(const HTTP_RESP* r);
 static void download_save(const HTTP_RESP* r);
 
-static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, const char* postBody)
+static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const char* postBody)
 {
     static int s_autoNavDepth = 0; /* pages that send the user on by themselves */
     if (!t || !targetUrl || !targetUrl[0]) return;
@@ -9877,6 +9895,10 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
             else
             {
                 char metaRedir[MAX_URL];
+                /* On screen before the scripts and images of the line view are loaded */
+                t->scrollY = 0;
+                page_open(t);
+                if (t == g_tabs[g_activeTab] && page_on(t)) paint_all();
                 parse_html_document(t, (const char*)t->rawBody, t->rawLen, metaRedir, sizeof(metaRedir));
                 /* <meta refresh>, or a script that set location while the page was loading */
                 if (!metaRedir[0] && t->jsPendingNav[0]) s_copy(metaRedir, t->jsPendingNav, sizeof(metaRedir));
@@ -9903,6 +9925,17 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
     if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
 }
 
+static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, const char* postBody)
+{
+    if (!t) return;
+    /* The old page stays on screen while the next one loads; it goes away if that is
+     * something the page engine does not show */
+    int serial = t->pageSerial;
+    if (g_focus == FOC_PAGE) g_focus = FOC_NONE;
+    tab_load(t, targetUrl, pushHist, postBody);
+    if (t->pageSerial == serial) page_drop(t);
+}
+
 static void tab_navigate(TAB_STATE* t, const char* targetUrl, int pushHist)
 {
     tab_navigate_ex(t, targetUrl, pushHist, 0);
@@ -9913,6 +9946,7 @@ static void find_update(int dir)
 {
     TAB_STATE* t = g_tabs[g_activeTab];
     g_findTotal = 0;
+    if (page_on(t)) { page_find(t, dir); return; }
     if (!g_findQuery[0]) { g_findCurLine = -1; return; }
     int first = -1, next = -1, prev = -1;
     for (int i = 0; i < t->lineCount; i++)
@@ -10011,6 +10045,7 @@ static void draw_btn(HDC dc, const RECT* r, const char* label, DWORD bg, DWORD f
 #include "webtoon_portal.h"
 #include "modern_pages.h"
 #include "browser_modern.h"
+#include "web_view.h"
 
 static void doc_surface_bounds(int* outL, int* outR)
 {
@@ -10327,6 +10362,7 @@ static void compose_frame(void)
     int viewH = g_rcView.bottom - g_rcView.top;
     int viewW = g_rcView.right - g_rcView.left;
 
+    if (page_on(t)) page_layout(t, viewW - 2, viewH - 2);
     int maxScroll = t->docHeight - viewH;
     if (maxScroll < 0) maxScroll = 0;
     if (t->scrollY > maxScroll) t->scrollY = maxScroll;
@@ -10339,6 +10375,8 @@ static void compose_frame(void)
     int sL = 0, sR = 0;
     doc_surface_bounds(&sL, &sR);
     int isCustomPortal = ((t->isNaverPortal && t->naver) || (t->isWebtoonPortal && t->webtoon) || (t->isModernPage && t->modern)) && !t->viewSource;
+    int enginePage = page_on(t);
+    if (enginePage) isCustomPortal = 1;     /* paints the whole view itself */
     if (!isCustomPortal)
     {
         fill_box(dc, sL, g_rcView.top + 1, sR, g_rcView.bottom - 1, g_th.viewBg);
@@ -10347,7 +10385,8 @@ static void compose_frame(void)
     draw_border(dc, g_rcView.left, g_rcView.top, g_rcView.right, g_rcView.bottom, g_th.viewBorder);
 
     int rowAlt = 0;
-    if (t->isNaverPortal && t->naver && !t->viewSource)
+    if (enginePage) page_paint(dc, t);
+    else if (t->isNaverPortal && t->naver && !t->viewSource)
     {
         paint_naver_portal(dc, t);
     }
@@ -10969,9 +11008,9 @@ static void compose_frame(void)
     {
         int pct = (maxScroll > 0) ? ((t->scrollY * 100) / maxScroll) : 100;
         if (t->blockedCount > 0)
-            snprintf(stBuf, sizeof(stBuf), "%d%%  |  %d blocked  |  %s", pct, t->blockedCount, t->status);
+            snprintf(stBuf, sizeof(stBuf), "%d%%  |  %d blocked  |  %s", pct, t->blockedCount, g_pageHover[0] ? g_pageHover : t->status);
         else
-            snprintf(stBuf, sizeof(stBuf), "%s  |  %dx%d  |  %d%%", t->status, g_clientW, g_clientH, pct);
+            snprintf(stBuf, sizeof(stBuf), "%s  |  %dx%d  |  %d%%", g_pageHover[0] ? g_pageHover : t->status, g_clientW, g_clientH, pct);
     }
     draw_str(dc, 10, CLIENT_H - 20, stBuf, (CLIENT_W - 88) / CHAR_W, g_th.statusText);
 
@@ -11333,6 +11372,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             {
                 if (wv_tick(t->video, now)) needVideoPaint = 1;
             }
+            if (page_tick(t, now)) needFullPaint = 1;
             if (t->isWebtoonPortal && t->webtoon)
             {
                 if (webtoon_tick_prefetch(t)) needFullPaint = 1;
@@ -11562,6 +11602,13 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (t->isModernPage && t->modern && !t->viewSource && click_modern_page(t, mx, my, &g_ime))
             return 0;
 
+        if (page_on(t))
+        {
+            jg_ime_commit(&g_ime); g_activeFormIdx = -1;
+            if (pt_in(&g_rcView, mx, my)) page_click(t, mx, my); else g_focus = FOC_NONE;
+            paint_all(); return 0;
+        }
+
         /* Document Interaction (<summary>, Forms, Per-Span Links) */
         g_focus = FOC_NONE; g_activeFormIdx = -1;
         int li = find_line_at(t, mx, my);
@@ -11670,6 +11717,12 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         int mx = (int)(lp & 0xFFFF), my = (int)((lp >> 16) & 0xFFFF);
         TAB_STATE* t = g_tabs[g_activeTab];
+        if (page_on(t))
+        {
+            char href[MAX_URL];
+            if (page_link_at(t, mx, my, href, sizeof(href))) { page_follow(t, href, 1); paint_all(); }
+            return 0;
+        }
         int lidx = find_link_at(t, mx, my);
         if (lidx >= 0 && lidx < t->linkCount)
         {
@@ -11724,6 +11777,14 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         }
+        if (page_on(t))
+        {
+            char href[MAX_URL];
+            page_link_at(t, mx, my, href, sizeof(href));
+            if (strcmp(href, g_pageHover) != 0) { s_copy(g_pageHover, href, sizeof(g_pageHover)); paint_all(); }
+            return 0;
+        }
+        g_pageHover[0] = '\0';
         int nh = find_link_at(t, mx, my);
         if (nh != g_hoverLinkIdx) { g_hoverLinkIdx = nh; paint_all(); }
         return 0;
@@ -11812,6 +11873,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (vk == VK_BACK && g_jsEditLen > 0) { g_jsEdit[--g_jsEditLen] = '\0'; paint_all(); return 0; }
             return 0;
         }
+        if (g_focus == FOC_PAGE && page_on(t)) { page_key(t, vk, &g_ime); paint_all(); return 0; }
         if (g_focus == FOC_FORM && g_activeFormIdx >= 0 && g_activeFormIdx < t->formCount)
         {
             DOC_FORM* fm = &t->forms[g_activeFormIdx];
@@ -11858,6 +11920,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             if (jg_ime_input_char(&g_ime, g_findQuery, (int)sizeof(g_findQuery), &g_findLen, ch, kr)) { find_update(0); paint_all(); }
         }
+        else if (g_focus == FOC_PAGE && page_on(g_tabs[g_activeTab])) { page_char(g_tabs[g_activeTab], ch, kr, &g_ime); paint_all(); }
         else if (g_focus == FOC_JS && g_jsEditLen < (int)sizeof(g_jsEdit) - 1)
         {
             g_jsEdit[g_jsEditLen++] = (char)ch; g_jsEdit[g_jsEditLen] = '\0'; paint_all();

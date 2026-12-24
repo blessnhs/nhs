@@ -1,0 +1,957 @@
+/* web_layout.c - HTML tree, CSS cascade, box layout and painting. See web_layout.h.
+ * This file: memory, names, characters, glyphs, the HTML parser and the public functions.
+ * web_layout_css.h: style sheets. web_layout_box.h: layout. web_layout_paint.h: painting. */
+#include "web_layout.h"
+#include "web_html5.h"
+#include "utf8_euckr.h"
+
+#ifdef WL_HOST_TEST
+#define IMP extern
+#else
+#define IMP __declspec(dllimport)
+#endif
+IMP void* malloc(unsigned long long n);
+IMP void  free(void* p);
+IMP void* memcpy(void* d, const void* s, unsigned long long n);
+IMP void* memset(void* d, int v, unsigned long long n);
+IMP int   memcmp(const void* a, const void* b, unsigned long long n);
+IMP unsigned long long strlen(const char* s);
+IMP int   snprintf(char* out, unsigned long long cap, const char* fmt, ...);
+
+#include "../Kernel/64bit/source/EnglishFont.c"
+#include "../Kernel/64bit/source/HangulFont.c"
+
+typedef unsigned char u8;
+typedef unsigned int  u32;
+
+static int maxi(int a, int b) { return a > b ? a : b; }
+static int mini(int a, int b) { return a < b ? a : b; }
+static int low(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+static int is_sp(int c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; }
+static int is_digit(int c) { return c >= '0' && c <= '9'; }
+static int is_name(int c) { return (low(c) >= 'a' && low(c) <= 'z') || is_digit(c) || c == '-' || c == '_' || c >= 0x80; }
+static int slen(const char* s) { return (int)strlen(s); }
+static int ieq(const char* a, const char* b)
+{
+    while (*a && low((u8)*a) == low((u8)*b)) { ++a; ++b; }
+    return !*a && !*b;
+}
+static int ieqn(const char* a, int n, const char* b)
+{
+    int i = 0;
+    for (; i < n && b[i]; ++i) if (low((u8)a[i]) != low((u8)b[i])) return 0;
+    return i == n && !b[i];
+}
+/* p is lower case */
+static int starts(const char* s, const char* p) { while (*p) if (low((u8)*s++) != *p++) return 0; return 1; }
+static const char* find_i(const char* s, const char* what)
+{
+    for (; *s; ++s) if (starts(s, what)) return s;
+    return 0;
+}
+static int in_list(const char* t, const char* list)
+{
+    int n = slen(t);
+    for (const char* s = list; *s; )
+    {
+        const char* e = s;
+        while (*e && *e != ' ') ++e;
+        if (e - s == n && !memcmp(s, t, (unsigned)n)) return 1;
+        s = *e ? e + 1 : e;
+    }
+    return 0;
+}
+
+/* ============================================================ data */
+typedef struct CHUNK { struct CHUNK* next; unsigned used, size; } CHUNK;
+typedef struct NAME { struct NAME* next; char s[1]; } NAME;
+
+typedef struct { u8 set; float v, p; } LEN;    /* v pixels + p percent; set 0 = auto */
+
+enum { D_NONE, D_INLINE, D_BLOCK, D_IBLOCK, D_FLEX, D_IFLEX, D_GRID, D_TABLE, D_ROWGROUP, D_ROW, D_CELL, D_CONTENTS, D_LISTITEM };
+enum { P_STATIC, P_REL, P_ABS, P_FIXED };
+enum { A_START, A_CENTER, A_END, A_STRETCH, A_BETWEEN, A_AROUND, A_EVENLY, A_BASELINE, A_AUTO };
+enum { WS_NORMAL, WS_NOWRAP, WS_PRE, WS_PREWRAP, WS_PRELINE };
+
+typedef struct { int angle, n; u32 c[4]; float at[4]; } GRAD;      /* angle -1: from the centre */
+typedef struct VAR { struct VAR* next; const char* name; const char* val; } VAR;
+
+typedef struct {
+    /* inherited */
+    u32   color;
+    float fs, lh;           /* lh < 0: factor of the font size, else pixels */
+    u8    bold, italic, mono, align, ws, lstyle, transform, hidden, wbreak;
+    float lspace;
+    VAR*  vars;
+    /* not inherited */
+    u8    disp, pos, sticky, flt, clr, bbox, ovf, deco, valign, wrap, col, rev, ellipsis, fit, bgfit, bgrep, bgpos;
+    u8    justify, aitems, aself, acontent, zset;
+    int   z, order;
+    LEN   w, h, minw, minh, maxw, maxh, mg[4], pd[4], off[4], basis, gapx, gapy, rad, tx, ty;
+    float bw[4], grow, shrink, opac, ratio;
+    u32   bc[4], bg;
+    u8    bs[4];
+    GRAD* grad;
+    const char *bgimg, *content, *gcols, *grows, *gareas, *garea, *gcol, *growp;
+    int   shy, shblur; u32 shcol;
+} STYLE;
+
+typedef struct ATTR { struct ATTR* next; const char* name; const char* val; } ATTR;
+typedef struct NODE NODE;
+typedef struct FRAG { struct FRAG* next; NODE* node; const char* s; int n, x, y, w, h, asc; } FRAG;
+
+struct NODE {
+    NODE *parent, *first, *last, *next, *prev;
+    const char* tag;        /* 0 for text */
+    const char* text;
+    const char* id;
+    const char** cls; int ncls;
+    ATTR* attr;
+    STYLE* st;
+    u8    synth;            /* made by the style pass: 1 = ::before/::after, 2 = wrapper around text */
+    u8    hasBlock;         /* an inline element with a block inside is laid out as a block */
+    u8    mgauto;
+    int   ctl, img, bgi;    /* number + 1 */
+    int   svg;
+    int   index;            /* list item number; column of a table cell */
+    int   colspan, rowspan;
+    /* layout; x, y relative to the box lp that contains this one, ax, ay to the page */
+    int   x, y, w, h, ax, ay;
+    int   mg[4], pd[4], bd[4];
+    int   minc, maxc, base; /* base: first baseline from the top, -1 none */
+    int   cl, ct, cr, cb;   /* clip */
+    FRAG  *frag, *fragLast;
+    NODE* lp;
+};
+
+enum { S_TAG, S_ID, S_CLASS, S_ATTR, S_FIRST, S_LAST, S_NTH, S_NTHLAST, S_ONLY, S_NOT, S_EMPTY, S_CHECKED, S_ROOT, S_NEVER, S_NTHTYPE, S_LASTTYPE, S_DISABLED, S_LINK, S_IS };
+typedef struct COMP COMP;
+typedef struct { u8 kind, op; const char* a; const char* b; COMP* list; int n, m; } SIMPLE;
+struct COMP { COMP* left; char comb; int n; SIMPLE* s; COMP* alt; };
+typedef struct DECL { struct DECL* next; int prop; const char* name; const char* val; u8 imp; } DECL;
+typedef struct RULE { struct RULE* next; COMP* sel; DECL* decl; int spec, order; u8 pseudo; } RULE;
+
+enum { C_TEXT, C_PASS, C_AREA, C_CHECK, C_RADIO, C_SELECT, C_SUBMIT, C_BUTTON, C_HIDDEN, C_RESET };
+typedef struct { u8 kind, on, disabled; NODE* node; int form, sel; const char* name; char val[256]; } CTL;
+typedef struct { const char* url; int state, w, h; u8* px; } IMG;       /* state: 0 wanted, 1 asked for, 2 here, 3 failed */
+
+#define NHASH 1024
+#define MAXCTL 200
+#define MAXIMG 256
+#define MAXSHEET 24
+
+struct WL_PAGE {
+    CHUNK *mem, *sheetMem, *lay;    /* page, parsed rules, one layout */
+    NAME*  names[NHASH];
+    NODE  *root, *body;
+    char   title[128];
+    const char* base;
+    RULE*  bucket[NHASH]; RULE* any; int nrule;
+    const char *sheetUrl[MAXSHEET], *sheetText[MAXSHEET]; int nsheet;
+    CTL*   ctl; int nctl;
+    IMG    img[MAXIMG]; int nimg;
+    int    focus, openSel;          /* control numbers, -1 none */
+    int    width, viewH, height, depth, dark, nnode;
+    int    dirty;                   /* 1: layout, 2: the sheets changed too */
+    u32    pageBg;
+    char   hl[128]; int hlLen;
+};
+
+/* ============================================================ memory and names */
+static void* chunk_alloc(CHUNK** list, unsigned n)
+{
+    /* Out of memory ends in this block: the page is then wrong, but nothing else is overwritten */
+    static long long spare[8192];
+    n = (n + 7) & ~7U;
+    CHUNK* c = *list;
+    if (!c || c->used + n > c->size)
+    {
+        unsigned size = n > 120000 ? n : 120000;
+        c = (CHUNK*)malloc(sizeof(CHUNK) + (unsigned long long)size);
+        if (!c) { if (n > sizeof(spare)) return 0; memset(spare, 0, n); return spare; }
+        c->next = *list; c->used = 0; c->size = size;
+        *list = c;
+    }
+    void* r = (char*)(c + 1) + c->used;
+    c->used += n;
+    memset(r, 0, n);
+    return r;
+}
+static void chunk_free(CHUNK** list) { while (*list) { CHUNK* n = (*list)->next; free(*list); *list = n; } }
+static void* pmem(WL_PAGE* p, unsigned n) { return chunk_alloc(&p->mem, n); }
+static void* lmem(WL_PAGE* p, unsigned n) { return chunk_alloc(&p->lay, n); }
+
+static char* pstr(CHUNK** m, const char* s, int n)
+{
+    char* d = (char*)chunk_alloc(m, (unsigned)n + 1);
+    if (!d) { static char none[1]; return none; }
+    memcpy(d, s, (unsigned)n);
+    return d;
+}
+
+static u32 hash_ptr(const void* v) { unsigned long long x = (unsigned long long)v; return (u32)((x >> 3) * 2654435761ULL >> 14) % NHASH; }
+
+/* One pointer per distinct name, so names compare as pointers. fold: to lower case. */
+static const char* name_of(WL_PAGE* p, const char* s, int n, int fold)
+{
+    u32 h = 5381;
+    for (int i = 0; i < n; ++i) h = h * 33 + (u32)(fold ? low((u8)s[i]) : (u8)s[i]);
+    h %= NHASH;
+    for (NAME* e = p->names[h]; e; e = e->next)
+    {
+        int i = 0;
+        while (i < n && e->s[i] && (u8)e->s[i] == (fold ? low((u8)s[i]) : (u8)s[i])) ++i;
+        if (i == n && !e->s[i]) return e->s;
+    }
+    NAME* e = (NAME*)pmem(p, (unsigned)sizeof(NAME) + (unsigned)n);
+    if (!e) return "";
+    for (int i = 0; i < n; ++i) e->s[i] = (char)(fold ? low((u8)s[i]) : s[i]);
+    e->next = p->names[h]; p->names[h] = e;
+    return e->s;
+}
+static const char* nm(WL_PAGE* p, const char* s) { return name_of(p, s, slen(s), 0); }
+
+/* ============================================================ characters and glyphs */
+static int utf8_next(const char* s, int left, int* cp)
+{
+    u8 c = (u8)s[0];
+    if (c < 0x80) { *cp = c; return 1; }
+    int n = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 0;
+    if (!n || n > left) { *cp = '?'; return 1; }
+    int v = n == 2 ? c & 31 : n == 3 ? c & 15 : c & 7;
+    for (int i = 1; i < n; ++i) { if (((u8)s[i] & 0xC0) != 0x80) { *cp = '?'; return 1; } v = v << 6 | (s[i] & 63); }
+    *cp = v;
+    return n;
+}
+static int utf8_put(int c, char* o)
+{
+    if (c < 0x80) { o[0] = (char)c; return 1; }
+    if (c < 0x800) { o[0] = (char)(0xC0 | c >> 6); o[1] = (char)(0x80 | (c & 63)); return 2; }
+    if (c < 0x10000) { o[0] = (char)(0xE0 | c >> 12); o[1] = (char)(0x80 | (c >> 6 & 63)); o[2] = (char)(0x80 | (c & 63)); return 3; }
+    o[0] = (char)(0xF0 | c >> 18); o[1] = (char)(0x80 | (c >> 12 & 63)); o[2] = (char)(0x80 | (c >> 6 & 63)); o[3] = (char)(0x80 | (c & 63));
+    return 4;
+}
+static int kr_to_ucs(int k)
+{
+    static unsigned short t[(0xC9 - 0xA4) * 256]; static int ready;
+    if (!ready)
+    {
+        for (unsigned i = 0; i < sizeof(g_ksx1001Map) / sizeof(g_ksx1001Map[0]); ++i)
+            if (g_ksx1001Map[i].euckr >= 0xA400 && g_ksx1001Map[i].euckr < 0xC900) t[g_ksx1001Map[i].euckr - 0xA400] = g_ksx1001Map[i].ucs;
+        ready = 1;
+    }
+    return k >= 0xA400 && k < 0xC900 ? t[k - 0xA400] : 0;
+}
+static int ucs_to_kr(int c)
+{
+    int lo = 0, hi = (int)(sizeof(g_ksx1001Map) / sizeof(g_ksx1001Map[0])) - 1;
+    while (lo <= hi)
+    {
+        int m = (lo + hi) / 2;
+        if (g_ksx1001Map[m].ucs == c) return g_ksx1001Map[m].euckr;
+        if (g_ksx1001Map[m].ucs < c) lo = m + 1; else hi = m - 1;
+    }
+    return 0;
+}
+
+/* Substitutes for characters the fonts do not have */
+static int plain_char(int c)
+{
+    if (c < 0x80) return c == '`' ? '\'' : c;
+    if (c >= 0xAC00 && c < 0xD7A4) return c;
+    if (c >= 0xFF01 && c <= 0xFF5E) return c - 0xFEE0;
+    if (c >= 0xC0 && c <= 0xFF)
+        return "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPsaaaaaaaceeeeiiiidnooooo/ouuuuypy"[c - 0xC0];
+    switch (c)
+    {
+        case 0xA0: case 0x2002: case 0x2003: case 0x2009: case 0x202F: case 0x3000: return ' ';
+        case 0x2018: case 0x2019: case 0x2032: return '\'';
+        case 0x201C: case 0x201D: case 0x2033: return '"';
+        case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014: case 0x2015: case 0x2212: case 0x2500: return '-';
+        case 0x3010: case 0x300C: case 0x300E: return '[';
+        case 0x3011: case 0x300D: case 0x300F: return ']';
+        case 0x3001: return ',';
+        case 0x3002: return '.';
+        case 0xA9: return 'c';
+        case 0xAE: return 'r';
+    }
+    return c;
+}
+/* Shapes drawn by hand instead of a glyph */
+enum { SH_NONE, SH_DISC, SH_DOT, SH_SQUARE, SH_RIGHT, SH_LEFT, SH_DOWN, SH_UP, SH_CHECK, SH_STAR, SH_CROSS, SH_RING, SH_DOTS };
+static int shape_of(int c)
+{
+    if (c == 0xB7) return SH_DOT;
+    if (c < 0x2000 || c > 0x30FB) return 0;
+    switch (c)
+    {
+        case 0x2022: case 0x25CF: case 0x26AB: return SH_DISC;
+        case 0x30FB: case 0x22C5: return SH_DOT;
+        case 0x25A0: case 0x25AA: return SH_SQUARE;
+        case 0x25B6: case 0x25BA: case 0x203A: case 0x276F: case 0x2192: case 0x3009: return SH_RIGHT;
+        case 0x25C0: case 0x25C4: case 0x2039: case 0x276E: case 0x2190: case 0x3008: return SH_LEFT;
+        case 0x25BC: case 0x25BE: case 0x2193: return SH_DOWN;
+        case 0x25B2: case 0x25B4: case 0x2191: return SH_UP;
+        case 0x2713: case 0x2714: return SH_CHECK;
+        case 0x2605: case 0x2606: return SH_STAR;
+        case 0x2715: case 0x2716: case 0x2717: return SH_CROSS;
+        case 0x25CB: return SH_RING;
+        case 0x2026: return SH_DOTS;
+    }
+    return 0;
+}
+
+/* First and last column with ink of an English letter */
+static int ink(int cp, int* l, int* r)
+{
+    static signed char tl[95], tr[95]; static int ready;
+    if (!ready)
+    {
+        for (int g = 0; g < 95; ++g)
+        {
+            int a = 8, b = -1;
+            for (int y = 0; y < 16; ++y) for (int x = 0; x < 8; ++x)
+                if (g_vucEnglishFontAA[g * 128 + y * 8 + x] > 60) { if (x < a) a = x; if (x > b) b = x; }
+            tl[g] = (signed char)a; tr[g] = (signed char)b;
+        }
+        ready = 1;
+    }
+    if (cp <= 0x20 || cp > 0x7E) return 0;
+    *l = tl[cp - 32]; *r = tr[cp - 32];
+    return *r >= *l;
+}
+
+static float char_width(int cp, const STYLE* s)
+{
+    float u; int l, r;                          /* in 1/16 of the font size */
+    cp = plain_char(cp);
+    if (cp < 0x7F) u = s->mono ? 8.6f : cp == ' ' ? 4.5f : is_digit(cp) ? 8.2f : ink(cp, &l, &r) ? (float)(r - l + 1) + 1.5f : 8;
+    else if (cp == 0x200B || cp == 0xFEFF || cp == 0x200C || cp == 0x200D || (cp >= 0xFE00 && cp <= 0xFE0F) || cp == 0xAD) return 0;
+    else if (shape_of(cp)) u = cp == 0xB7 ? 5 : 12;
+    else u = cp < 0x1100 ? 8.5f : 16;
+    return u * s->fs / 16 + s->lspace;
+}
+static int text_px(const char* t, int n, const STYLE* s)
+{
+    float w = 0;
+    for (int i = 0; i < n; ) { int c; i += utf8_next(t + i, n - i, &c); w += char_width(c, s); }
+    return (int)(w + 0.99f);
+}
+static int local_next(const char* t, int* cp)   /* two-byte Korean */
+{
+    int c = (u8)*t;
+    if (c < 0x80 || !t[1]) { *cp = c < 0x80 ? c : '?'; return 1; }
+    c = kr_to_ucs(c << 8 | (u8)t[1]);
+    *cp = c ? c : '?';
+    return 2;
+}
+static int local_px(const char* t, const STYLE* s, int pass)
+{
+    float w = 0;
+    while (*t) { int c; t += local_next(t, &c); w += char_width(pass ? 0x2022 : c, s); }
+    return (int)(w + 0.99f);
+}
+
+typedef struct { int key; short fs, w, h; u8 bold; u8* px; } GLYPH;
+#define NGLYPH 2048
+static GLYPH g_glyph[NGLYPH];
+
+static int src_cov(int cp, int kidx, int x, int y)
+{
+    if (y < 0 || y > 15 || x < 0) return 0;
+    if (kidx >= 0) return x > 15 ? 0 : (g_vusHangulFont[kidx * 16 + y] >> (15 - x) & 1) * 255;
+    return x > 7 ? 0 : g_vucEnglishFontAA[(cp - 32) * 128 + y * 8 + x];
+}
+static const GLYPH* glyph(int cp, int fs, int bold, int mono)
+{
+    cp = plain_char(cp);
+    int key = cp | mono << 30;
+    GLYPH* g = &g_glyph[((u32)cp * 131U + (u32)fs * 7919U + (u32)bold * 31U + (u32)mono * 57U) % NGLYPH];
+    if (g->px && g->key == key && g->fs == fs && g->bold == bold) return g;
+    int kidx = -1, cells = 8, x0 = 0;
+    if (cp >= 0x7F || cp < 32)
+    {
+        int k = ucs_to_kr(cp);
+        if (k >= 0xB0A1 && k <= 0xC8FE) kidx = ((k >> 8) - 0xB0) * 94 + (k & 0xFF) - 0xA1 + 51;
+        else if (k >= 0xA4A1 && k <= 0xA4D3) kidx = k - 0xA4A1;
+        if (kidx < 0 || kidx >= 2401) return 0;
+        cells = 16;
+    }
+    else if (!mono) { int l, r; if (ink(cp, &l, &r)) x0 = l; }
+    float sc = (float)fs / 16, gap = cells == 8 && !mono ? 0.6f : 0;    /* half of the room between letters */
+    int w = mini(200, (int)((float)cells * sc) + 2 + (bold ? fs / 20 : 0)), h = mini(200, (int)(16 * sc) + 1);
+    u8* px = (u8*)malloc((unsigned)(w * h));
+    if (!px) return 0;
+    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x)
+    {
+        int sum = 0;
+        for (int sy = 0; sy < 3; ++sy) for (int sx = 0; sx < 3; ++sx)
+        {
+            float fx = ((float)x + ((float)sx + 0.5f) / 3) / sc + 15.5f + (float)x0 - gap, fy = ((float)y + ((float)sy + 0.5f) / 3) / sc + 15.5f;
+            int ix = (int)fx, iy = (int)fy;
+            float ax = fx - (float)ix, ay = fy - (float)iy;
+            ix -= 16; iy -= 16;
+            float c = ((float)src_cov(cp, kidx, ix, iy) * (1 - ax) + (float)src_cov(cp, kidx, ix + 1, iy) * ax) * (1 - ay)
+                    + ((float)src_cov(cp, kidx, ix, iy + 1) * (1 - ax) + (float)src_cov(cp, kidx, ix + 1, iy + 1) * ax) * ay;
+            if (sc > 1.2f) { c = (c - 118) * sc + 118; c = c < 0 ? 0 : c > 255 ? 255 : c; }    /* large text: sharpen the edge */
+            sum += (int)c;
+        }
+        px[y * w + x] = (u8)(sum / 9);
+    }
+    if (bold)
+        for (int y = 0; y < h; ++y) for (int x = w - 1; x >= 0; --x)
+            for (int k = 1; k <= maxi(1, fs / 20) && k <= x; ++k) if (px[y * w + x - k] > px[y * w + x]) px[y * w + x] = px[y * w + x - k];
+    if (g->px) free(g->px);
+    g->key = key; g->fs = (short)fs; g->bold = (u8)bold; g->w = (short)w; g->h = (short)h; g->px = px;
+    return g;
+}
+
+/* ============================================================ HTML */
+static const char* attr_of(const NODE* n, const char* name)
+{
+    for (ATTR* a = n->attr; a; a = a->next) if (ieq(a->name, name)) return a->val;
+    return 0;
+}
+static int tag_is(const NODE* n, const char* t) { return n && n->tag && ieq(n->tag, t); }
+
+static NODE* node_new(WL_PAGE* p, NODE* parent, const char* tag)
+{
+    if (++p->nnode > 60000) return 0;
+    NODE* n = (NODE*)pmem(p, sizeof(NODE));
+    if (!n) return 0;
+    n->tag = tag; n->parent = parent;
+    if (parent)
+    {
+        n->prev = parent->last;
+        if (parent->last) parent->last->next = n; else parent->first = n;
+        parent->last = n;
+    }
+    return n;
+}
+static void node_unlink(NODE* n)
+{
+    if (n->prev) n->prev->next = n->next; else n->parent->first = n->next;
+    if (n->next) n->next->prev = n->prev; else n->parent->last = n->prev;
+}
+
+static int entity(const char* s, int left, int* used)
+{
+    static const struct { const char* n; int c; } t[] = {
+        {"amp", '&'}, {"lt", '<'}, {"gt", '>'}, {"quot", '"'}, {"apos", '\''}, {"nbsp", 0xA0}, {"copy", 0xA9}, {"reg", 0xAE}, {"middot", 0xB7},
+        {"bull", 0x2022}, {"hellip", 0x2026}, {"ndash", 0x2013}, {"mdash", 0x2014}, {"lsquo", 0x2018}, {"rsquo", 0x2019}, {"ldquo", 0x201C},
+        {"rdquo", 0x201D}, {"laquo", 0xAB}, {"raquo", 0xBB}, {"lsaquo", 0x2039}, {"rsaquo", 0x203A}, {"times", 0xD7}, {"larr", 0x2190},
+        {"uarr", 0x2191}, {"rarr", 0x2192}, {"darr", 0x2193}, {"trade", 0x2122}, {"deg", 0xB0}, {"plusmn", 0xB1}, {"eacute", 0xE9},
+        {"check", 0x2713}, {"star", 0x2605}, {"ensp", 0x2002}, {"emsp", 0x2003}, {"thinsp", 0x2009}, {"shy", 0xAD}, {"zwnj", 0x200C},
+        {"euro", 0x20AC}, {"pound", 0xA3}, {"yen", 0xA5}, {"sect", 0xA7}, {"para", 0xB6}, {"frac12", 0xBD}
+    };
+    int i = 1, v = 0;
+    if (left < 3) return 0;
+    if (s[1] == '#')
+    {
+        int hex = low(s[2]) == 'x', d = 0;
+        for (i = hex ? 3 : 2; i < left && d < 7; ++i, ++d)
+        {
+            int c = low((u8)s[i]);
+            if (is_digit(c)) v = v * (hex ? 16 : 10) + c - '0';
+            else if (hex && c >= 'a' && c <= 'f') v = v * 16 + c - 'a' + 10;
+            else break;
+        }
+        if (!d || v <= 0 || v > 0x10FFFF) return 0;
+        *used = i + (i < left && s[i] == ';');
+        return v;
+    }
+    while (i < left && i < 12 && (u8)s[i] < 0x80 && s[i] != '-' && s[i] != '_' && is_name(s[i])) ++i;
+    if (i >= left || s[i] != ';')
+    {
+        if (left >= 5 && ieqn(s + 1, 4, "nbsp")) { *used = 5; return 0xA0; }
+        return 0;
+    }
+    for (unsigned k = 0; k < sizeof(t) / sizeof(t[0]); ++k)
+        if (slen(t[k].n) == i - 1 && !memcmp(t[k].n, s + 1, (unsigned)(i - 1))) { *used = i + 1; return t[k].c; }
+    return 0;
+}
+static char* decode_text(WL_PAGE* p, const char* s, int n)
+{
+    char* d = pstr(&p->mem, s, n);
+    int o = 0;
+    if (!d[0] && n) return d;
+    for (int i = 0; i < n; )
+    {
+        int used = 0, c = s[i] == '&' ? entity(s + i, n - i, &used) : 0;
+        if (c) { o += utf8_put(c, d + o); i += used; }      /* an entity is never shorter than its character */
+        else { d[o++] = s[i] ? s[i] : ' '; ++i; }
+    }
+    d[o] = 0;
+    return d;
+}
+static int blank_text(const char* t) { while (is_sp((u8)*t)) ++t; return !*t; }
+
+static void add_text(WL_PAGE* p, NODE* cur, const char* s, int n)
+{
+    int k = 0;
+    while (k < n && is_sp((u8)s[k])) ++k;
+    if (n <= 0 || (k == n && in_list(cur->tag, "html head table tbody thead tfoot tr ul ol select colgroup dl"))) return;
+    NODE* t = node_new(p, cur, 0);
+    if (t) t->text = decode_text(p, s, n);
+}
+static int tag_start(const char* h, int i, int len)
+{
+    int c = i + 1 < len && h[i] == '<' ? low((u8)h[i + 1]) : 0;
+    return c == '/' || c == '!' || c == '?' || (c >= 'a' && c <= 'z');
+}
+
+static void read_classes(WL_PAGE* p, NODE* n, const char* v)
+{
+    int c = 0;
+    for (int k = 0; v[k]; ++k) if (!is_sp((u8)v[k]) && (!k || is_sp((u8)v[k - 1]))) ++c;
+    n->cls = (const char**)pmem(p, (unsigned)c * 8 + 8);
+    for (int k = 0; v[k] && n->cls; )
+    {
+        if (is_sp((u8)v[k])) { ++k; continue; }
+        int b = k;
+        while (v[k] && !is_sp((u8)v[k])) ++k;
+        n->cls[n->ncls++] = name_of(p, v + b, k - b, 0);
+    }
+}
+
+static void parse_html(WL_PAGE* p, const char* h, int len)
+{
+    p->root = node_new(p, 0, nm(p, "html"));
+    if (!p->root) return;
+    NODE *head = node_new(p, p->root, nm(p, "head")), *cur = head;
+    p->body = node_new(p, p->root, nm(p, "body"));
+    if (!head || !p->body) return;
+    for (int i = 0; i < len; )
+    {
+        int s = i;
+        while (i < len && !tag_start(h, i, len)) ++i;
+        if (i > s)
+        {
+            int k = s;
+            while (k < i && is_sp((u8)h[k])) ++k;
+            if (cur == head && k < i) cur = p->body;
+            add_text(p, cur, h + s, i - s);
+        }
+        if (i >= len) break;
+        if (h[i + 1] == '!' || h[i + 1] == '?')
+        {
+            if (i + 3 < len && h[i + 2] == '-' && h[i + 3] == '-')
+            {
+                i += 4;
+                while (i + 2 < len && !(h[i] == '-' && h[i + 1] == '-' && h[i + 2] == '>')) ++i;
+                i += 3;
+            }
+            else { while (i < len && h[i] != '>') ++i; ++i; }
+            continue;
+        }
+        int from = i, close = h[i + 1] == '/';
+        i += 1 + close;
+        int a = i;
+        while (i < len && is_name((u8)h[i])) ++i;
+        const char* tag = name_of(p, h + a, i - a, 1);
+        if (close)
+        {
+            while (i < len && h[i] != '>') ++i;
+            ++i;
+            if (in_list(tag, "html body")) continue;
+            if (in_list(tag, "head")) { if (cur == head) cur = p->body; continue; }
+            NODE* q = cur;
+            /* A stray end tag does not close the table cell around it */
+            while (q && q->tag != tag && q != p->body && q != head &&
+                   !(in_list(q->tag, "td th table") && !in_list(tag, "table tr td th tbody thead tfoot"))) q = q->parent;
+            if (q && q->tag == tag && q != p->body && q != head) cur = q->parent;
+            continue;
+        }
+        ATTR *first = 0, *last = 0;
+        int selfClose = 0;
+        while (i < len && h[i] != '>')
+        {
+            if (is_sp((u8)h[i]) || h[i] == '/') { if (h[i] == '/') selfClose = 1; ++i; continue; }
+            int k = i++;
+            while (i < len && h[i] != '=' && h[i] != '>' && h[i] != '/' && !is_sp((u8)h[i])) ++i;
+            const char* an = name_of(p, h + k, i - k, 1); const char* av = "";
+            while (i < len && is_sp((u8)h[i])) ++i;
+            if (i < len && h[i] == '=')
+            {
+                ++i;
+                while (i < len && is_sp((u8)h[i])) ++i;
+                char q = i < len && (h[i] == '"' || h[i] == '\'') ? h[i++] : 0;
+                int v = i;
+                while (i < len && (q ? h[i] != q : !is_sp((u8)h[i]) && h[i] != '>')) ++i;
+                av = decode_text(p, h + v, i - v);
+                if (q && i < len) ++i;
+            }
+            selfClose = 0;
+            ATTR* at = (ATTR*)pmem(p, sizeof(ATTR));
+            if (!at) return;
+            at->name = an; at->val = av;
+            if (last) last->next = at; else first = at;
+            last = at;
+        }
+        ++i;
+        NODE* n = 0;
+        if (in_list(tag, "html body")) { n = tag == p->root->tag ? p->root : p->body; if (n == p->body) cur = n; if (n->attr) continue; }
+        else if (in_list(tag, "head")) continue;
+        else
+        {
+            if (cur == head && !in_list(tag, "title meta link style script base noscript template")) cur = p->body;
+            /* End tags that may be left out */
+            const char *stop = 0, *shut = 0;
+            if (in_list(tag, "li")) { shut = "li"; stop = "ul ol menu"; }
+            else if (in_list(tag, "dt dd")) { shut = "dt dd"; stop = "dl"; }
+            else if (in_list(tag, "tr")) { shut = "tr td th"; stop = "table"; }
+            else if (in_list(tag, "td th")) { shut = "td th"; stop = "tr table"; }
+            else if (in_list(tag, "tbody thead tfoot")) { shut = "tbody thead tfoot tr td th"; stop = "table"; }
+            else if (in_list(tag, "option optgroup")) { shut = "option"; stop = "select"; }
+            for (NODE* q = cur; shut && q && q != p->body && !in_list(q->tag, stop); q = q->parent)
+                if (in_list(q->tag, shut)) cur = q->parent;
+            if (in_list(tag, "address article aside blockquote details div dl fieldset figure footer form h1 h2 h3 h4 h5 h6 header hr main nav ol p pre section table ul"))
+                for (NODE* q = cur; q && q != p->body && !in_list(q->tag, "td th div button li section article"); q = q->parent)
+                    if (in_list(q->tag, "p")) { cur = q->parent; break; }
+            int depth = 0;
+            for (NODE* q = cur; q; q = q->parent) ++depth;
+            if (depth > 300) continue;
+            n = node_new(p, cur, tag);
+            if (!n) return;
+        }
+        n->attr = first;
+        for (ATTR* at = first; at; at = at->next)
+        {
+            if (ieq(at->name, "id") && !n->id) n->id = nm(p, at->val);
+            if (ieq(at->name, "class") && !n->cls) read_classes(p, n, at->val);
+        }
+        if (n == p->root || n == p->body) continue;
+        if (in_list(tag, "script style title textarea svg template xmp iframe"))
+        {
+            int b = i, tl = slen(tag);
+            if (!(selfClose && in_list(tag, "svg iframe")))
+                while (i < len && !(h[i] == '<' && i + 2 + tl <= len && h[i + 1] == '/' && ieqn(h + i + 2, tl, tag))) ++i;
+            if (in_list(tag, "svg")) n->text = pstr(&p->mem, h + from, mini(len, i + 6) - from);
+            else if (in_list(tag, "style")) n->text = pstr(&p->mem, h + b, i - b);
+            else if (in_list(tag, "title textarea xmp")) { NODE* t = node_new(p, n, 0); if (t) t->text = decode_text(p, h + b, i - b); }
+            if (i > b || !selfClose) { while (i < len && h[i] != '>') ++i; ++i; }
+            continue;
+        }
+        if (!in_list(tag, "br hr img input meta link area base col embed source track wbr param")) cur = n;
+    }
+}
+
+#include "web_layout_css.h"
+#include "web_layout_box.h"
+#include "web_layout_paint.h"
+
+/* ============================================================ page set-up */
+static void copy_out(char* out, int cap, const char* s) { int i = 0; for (; s[i] && i < cap - 1; ++i) out[i] = s[i]; out[i] = 0; }
+static void to_local(const char* s, char* out, int cap)
+{
+    int o = 0, n = slen(s);
+    for (int i = 0; i < n && o < cap - 2; )
+    {
+        int c, k; i += utf8_next(s + i, n - i, &c); c = plain_char(c);
+        if (c < 0x80) out[o++] = (char)c;
+        else if ((k = ucs_to_kr(c))) { out[o++] = (char)(k >> 8); out[o++] = (char)k; }
+        else out[o++] = '?';
+    }
+    out[o] = 0;
+}
+
+static void scan(WL_PAGE* p, NODE* n, int form, int* forms)
+{
+    if (tag_is(n, "form")) form = ++*forms;
+    if (tag_is(n, "title") && n->first && !p->title[0])
+    {
+        const char* t = n->first->text;
+        while (is_sp((u8)*t)) ++t;
+        to_local(t, p->title, sizeof(p->title));
+        for (char* q = p->title; *q; ++q) if (is_sp((u8)*q)) *q = ' ';
+    }
+    if (tag_is(n, "base") && !p->base) p->base = attr_of(n, "href");
+    const char *media = attr_of(n, "media"), *rel = attr_of(n, "rel"), *href = attr_of(n, "href");
+    if (p->nsheet < MAXSHEET && !(media && find_i(media, "print")))
+    {
+        if (tag_is(n, "style") && n->text) p->sheetText[p->nsheet++] = n->text;
+        else if (tag_is(n, "link") && rel && href && href[0] && find_i(rel, "stylesheet") && !find_i(rel, "alternate")) p->sheetUrl[p->nsheet++] = href;
+    }
+    if (in_list(n->tag, "input button select textarea") && p->nctl < MAXCTL)
+    {
+        CTL* c = &p->ctl[p->nctl]; const char *t = attr_of(n, "type"), *v = attr_of(n, "value");
+        memset(c, 0, sizeof(*c));
+        c->node = n; c->form = form; c->name = attr_of(n, "name"); c->disabled = attr_of(n, "disabled") != 0; c->on = attr_of(n, "checked") != 0;
+        n->ctl = ++p->nctl;
+        if (!t) t = "";
+        if (tag_is(n, "textarea")) { c->kind = C_AREA; v = n->first ? n->first->text : 0; }
+        else if (tag_is(n, "select")) { NODE* o; c->kind = C_SELECT; for (int i = 0; (o = option_at(n, i)); ++i) if (attr_of(o, "selected")) c->sel = i; v = 0; }
+        else if (tag_is(n, "button")) c->kind = ieq(t, "button") ? C_BUTTON : ieq(t, "reset") ? C_RESET : C_SUBMIT;
+        else if (ieq(t, "password")) c->kind = C_PASS;
+        else if (ieq(t, "checkbox")) c->kind = C_CHECK;
+        else if (ieq(t, "radio")) c->kind = C_RADIO;
+        else if (ieq(t, "hidden")) c->kind = C_HIDDEN;
+        else if (ieq(t, "submit") || ieq(t, "image")) { c->kind = C_SUBMIT; if (!v) v = ieq(t, "image") ? "" : "Submit"; }
+        else if (ieq(t, "button")) c->kind = C_BUTTON;
+        else if (ieq(t, "reset")) { c->kind = C_RESET; if (!v) v = "Reset"; }
+        else if (ieq(t, "file")) { c->kind = C_BUTTON; v = "File"; }
+        if (v) to_local(v, c->val, sizeof(c->val));
+    }
+    for (NODE* q = n->first; q; q = q->next) if (q->tag) scan(p, q, form, forms);
+}
+
+static int valid_utf8(const char* s, unsigned n)
+{
+    for (unsigned i = 0; i < n; )
+    {
+        u8 c = (u8)s[i]; unsigned k = c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC2 ? 2 : 0;
+        if (!k) return 0;
+        if (i + k > n) return 1;            /* cut off at the end */
+        for (unsigned j = 1; j < k; ++j) if (((u8)s[i + j] & 0xC0) != 0x80) return 0;
+        i += k;
+    }
+    return 1;
+}
+/* EUC-KR page to UTF-8; out needs 2 * len + 8 bytes */
+static unsigned from_euckr(const char* s, unsigned len, char* out)
+{
+    unsigned o = 0;
+    for (unsigned i = 0; i < len; )
+    {
+        u8 c = (u8)s[i], d = i + 1 < len ? (u8)s[i + 1] : 0;
+        if (c < 0x80 || !d) { out[o++] = c < 0x80 ? (char)c : '?'; ++i; continue; }
+        int u = kr_to_ucs(c << 8 | d);
+        if (!u && c == 0xA1) u = d == 0xA4 ? 0xB7 : d == 0xAE ? 0x2018 : d == 0xAF ? 0x2019 : d == 0xB0 ? 0x201C : d == 0xB1 ? 0x201D : d == 0xA6 ? 0x2026 : d == 0xA1 ? 0x3000 : 0;
+        if (!u && c == 0xA3 && d > 0xA0) u = d - 0x80;
+        o += (unsigned)utf8_put(u ? u : 0x25A1, out + o);
+        i += 2;
+    }
+    return o;
+}
+
+WL_PAGE* wl_create(const char* html, unsigned len, int dark)
+{
+    if (!html || len > 24U * 1024 * 1024) return 0;
+    WL_PAGE* p = (WL_PAGE*)malloc(sizeof(WL_PAGE));
+    if (!p) return 0;
+    memset(p, 0, sizeof(*p));
+    p->focus = p->openSel = -1; p->dirty = 2; p->dark = dark;
+    p->ctl = (CTL*)malloc(sizeof(CTL) * MAXCTL);
+    char* conv = 0;
+    if (len >= 3 && !memcmp(html, "\xEF\xBB\xBF", 3)) { html += 3; len -= 3; }
+    if (!valid_utf8(html, len) && (conv = (char*)malloc((unsigned long long)len * 2 + 8))) { len = from_euckr(html, len, conv); html = conv; }
+    if (p->ctl) parse_html(p, html, (int)len);
+    if (conv) free(conv);
+    if (!p->ctl || !p->root || !p->body) { wl_destroy(p); return 0; }
+    int forms = 0;
+    scan(p, p->root, 0, &forms);
+    return p;
+}
+void wl_destroy(WL_PAGE* p)
+{
+    if (!p) return;
+    for (int i = 0; i < p->nimg; ++i) if (p->img[i].px) free(p->img[i].px);
+    chunk_free(&p->lay); chunk_free(&p->sheetMem); chunk_free(&p->mem);
+    if (p->ctl) free(p->ctl);
+    free(p);
+}
+
+int wl_sheet_url(WL_PAGE* p, int i, char* out, int cap)
+{
+    if (!p || i < 0 || i >= p->nsheet) return 0;
+    copy_out(out, cap, p->sheetUrl[i] ? p->sheetUrl[i] : "");
+    return 1;
+}
+void wl_sheet_set(WL_PAGE* p, int i, const char* css, unsigned len)
+{
+    if (!p || i < 0 || i >= p->nsheet || !css || len > 4U * 1024 * 1024) return;
+    /* A relative url() refers to the sheet, not to the page: put the folder of the sheet in front */
+    const char* base = p->sheetUrl[i] ? p->sheetUrl[i] : "";
+    unsigned cut = 0, cnt = 0, o = 0;
+    for (unsigned k = 0; base[k] && base[k] != '?'; ++k) if (base[k] == '/') cut = k + 1;
+    for (unsigned k = 0; k + 4 < len; ++k) cnt += !memcmp(css + k, "url(", 4);
+    char* d = (char*)pmem(p, len + cnt * cut + 1);
+    if (!d) return;
+    for (unsigned k = 0; k < len && css[k]; )
+    {
+        if (k + 5 >= len || memcmp(css + k, "url(", 4)) { d[o++] = css[k++]; continue; }
+        memcpy(d + o, "url(", 4); o += 4; k += 4;
+        while (k < len && (is_sp((u8)css[k]) || css[k] == '"' || css[k] == '\'')) d[o++] = css[k++];
+        int whole = k < len && (css[k] == '/' || css[k] == '#');
+        for (unsigned z = k; z < len && z < k + 10 && css[z] != '/' && css[z] != '.'; ++z) if (css[z] == ':') whole = 1;
+        if (!whole) { memcpy(d + o, base, cut); o += cut; }
+    }
+    p->sheetText[i] = d; p->dirty = 2;
+}
+
+int wl_image_next(WL_PAGE* p, char* out, int cap)
+{
+    for (int i = 0; p && i < p->nimg; ++i)
+        if (!p->img[i].state) { p->img[i].state = 1; copy_out(out, cap, p->img[i].url); return i; }
+    return -1;
+}
+void wl_image_retry(WL_PAGE* p, int i) { if (p && i >= 0 && i < p->nimg && p->img[i].state == 1) p->img[i].state = 0; }
+void wl_image_set(WL_PAGE* p, int i, int w, int h, unsigned char* bgra)
+{
+    if (!p || i < 0 || i >= p->nimg || p->img[i].px || !bgra || w <= 0 || h <= 0)
+    {
+        if (bgra) free(bgra);
+        if (p && i >= 0 && i < p->nimg && !p->img[i].px) p->img[i].state = 3;
+    }
+    else { IMG* m = &p->img[i]; m->state = 2; m->w = w; m->h = h; m->px = bgra; }
+    if (p) p->dirty = maxi(p->dirty, 1);
+}
+const char* wl_title(WL_PAGE* p) { return p ? p->title : ""; }
+const char* wl_base(WL_PAGE* p) { return p && p->base ? p->base : ""; }
+
+/* ============================================================ mouse and forms */
+/* Finds what is drawn last at a point: higher z wins, then later in the page */
+static void hit_test(NODE* n, int x, int y, int vy, int z, int* best, NODE** out)
+{
+    if (skip_node(n) || !n->tag) return;
+    int yy = is_fixed(n) ? vy : y;
+    if (n->st->zset) z = n->st->z * 2 + 1; else if (n->st->pos != P_STATIC) z = maxi(z, 1);
+    if (x >= n->cl && x < n->cr && yy >= n->ct && yy < n->cb && !n->st->hidden && z >= *best)
+    {
+        if (disp_of(n) != D_INLINE && x >= n->ax && x < n->ax + n->w && yy >= n->ay && yy < n->ay + n->h) { *out = n; *best = z; }
+        for (FRAG* f = n->frag; f; f = f->next)
+            if (!f->node->tag && x >= n->ax + f->x - 1 && x <= n->ax + f->x + f->w && yy >= n->ay + f->y - 3 && yy < n->ay + f->y + f->h + 4) { *out = f->node->parent; *best = z; }
+    }
+    for (NODE* q = n->first; q; q = q->next) hit_test(q, x, y, vy, z, best, out);
+}
+static NODE* node_at(WL_PAGE* p, int x, int y, int vy)
+{
+    int best = -0x7FFFFFFF; NODE* r = 0;
+    if (p->root->st) hit_test(p->root, x, y, vy, 0, &best, &r);
+    return r;
+}
+int wl_hover_link(WL_PAGE* p, int x, int y, int viewY, char* out, int cap)
+{
+    if (!p || p->dirty) return 0;
+    for (NODE* n = node_at(p, x, y, viewY); n; n = n->parent)
+        if (tag_is(n, "a") && attr_of(n, "href")) { copy_out(out, cap, attr_of(n, "href")); return 1; }
+    return 0;
+}
+static NODE* by_id(NODE* n, const char* id)
+{
+    const char* a = tag_is(n, "a") ? attr_of(n, "name") : 0;
+    if ((n->id && ieq(n->id, id)) || (a && ieq(a, id))) return n;
+    for (NODE* q = n->first; q; q = q->next) if (q->tag) { NODE* r = by_id(q, id); if (r) return r; }
+    return 0;
+}
+int wl_anchor_y(WL_PAGE* p, const char* id)
+{
+    NODE* n = p && id && *id ? by_id(p->root, id) : 0;
+    return n && n->st && n->st->disp != D_NONE ? n->ay : -1;
+}
+static void toggle_attr(WL_PAGE* p, NODE* n, const char* name)
+{
+    ATTR** a = &n->attr;
+    while (*a && !ieq((*a)->name, name)) a = &(*a)->next;
+    if (*a) { *a = (*a)->next; return; }
+    ATTR* k = (ATTR*)pmem(p, sizeof(ATTR));
+    if (k) { k->name = nm(p, name); k->val = ""; *a = k; }
+}
+static NODE* label_target(WL_PAGE* p, NODE* n)
+{
+    const char* f = attr_of(n, "for");
+    if (f) return by_id(p->root, f);
+    for (int i = 0; i < p->nctl; ++i)
+        for (NODE* q = p->ctl[i].node; q; q = q->parent) if (q == n) return p->ctl[i].node;
+    return 0;
+}
+
+void wl_click(WL_PAGE* p, int x, int y, int viewY, WL_HIT* hit)
+{
+    memset(hit, 0, sizeof(*hit));
+    if (!p || p->dirty) return;
+    if (p->openSel >= 0)
+    {
+        MENU m; menu_rect(p, &m); CTL* c = &p->ctl[p->openSel];
+        int yy = is_fixed(c->node) ? viewY : y;
+        if (x >= m.x && x < m.x + m.w && yy >= m.y + 2 && yy < m.y + 2 + m.rows * MENU_ROW) c->sel = m.top + (yy - m.y - 2) / MENU_ROW;
+        p->openSel = -1; hit->type = WL_HIT_CHANGED;
+        return;
+    }
+    p->focus = -1;
+    for (NODE* n = node_at(p, x, y, viewY); n; n = n->parent)
+    {
+        if (tag_is(n, "label")) { NODE* t = label_target(p, n); if (t && t->ctl) n = t; }
+        if (n->ctl)
+        {
+            CTL* c = &p->ctl[n->ctl - 1];
+            hit->control = n->ctl - 1;
+            if (c->disabled) return;
+            hit->type = WL_HIT_CHANGED;
+            switch (c->kind)
+            {
+                case C_CHECK: c->on = !c->on; p->dirty = maxi(p->dirty, 1); break;
+                case C_RADIO:
+                    for (int i = 0; i < p->nctl; ++i)
+                        if (p->ctl[i].kind == C_RADIO && p->ctl[i].form == c->form && p->ctl[i].name && c->name && ieq(p->ctl[i].name, c->name)) p->ctl[i].on = 0;
+                    c->on = 1; p->dirty = maxi(p->dirty, 1);
+                    break;
+                case C_SELECT: p->openSel = n->ctl - 1; break;
+                case C_SUBMIT: hit->type = c->form ? WL_HIT_SUBMIT : WL_HIT_CONTROL; break;
+                case C_RESET: for (int i = 0; i < p->nctl; ++i) if (p->ctl[i].form == c->form && p->ctl[i].kind <= C_AREA) p->ctl[i].val[0] = 0; break;
+                case C_BUTTON: hit->type = WL_HIT_CONTROL; break;
+                default: p->focus = n->ctl - 1; break;
+            }
+            return;
+        }
+        if (tag_is(n, "summary") && tag_is(n->parent, "details")) { toggle_attr(p, n->parent, "open"); p->dirty = maxi(p->dirty, 1); hit->type = WL_HIT_CHANGED; return; }
+        if (tag_is(n, "a") && attr_of(n, "href")) { hit->type = WL_HIT_LINK; copy_out(hit->href, sizeof(hit->href), attr_of(n, "href")); return; }
+    }
+}
+char* wl_focus_buffer(WL_PAGE* p, int* cap) { if (!p || p->focus < 0) return 0; *cap = (int)sizeof(p->ctl[0].val); return p->ctl[p->focus].val; }
+void  wl_focus_clear(WL_PAGE* p) { if (p) p->focus = p->openSel = -1; }
+int   wl_focus_control(const WL_PAGE* p) { return p ? p->focus : -1; }
+
+int wl_submit(WL_PAGE* p, int control, char* action, int actionCap, char* data, int dataCap, int* isPost, void (*enc)(const char*, char*, int))
+{
+    if (!p || control < 0 || control >= p->nctl || !p->ctl[control].form) return 0;
+    NODE* f = p->ctl[control].node;
+    while (f && !tag_is(f, "form")) f = f->parent;
+    if (!f) return 0;
+    const char *a = attr_of(f, "action"), *m = attr_of(f, "method"); int o = 0;
+    copy_out(action, actionCap, a ? a : ""); *isPost = m && ieq(m, "post"); data[0] = 0;
+    for (int i = 0; i < p->nctl; ++i)
+    {
+        CTL* c = &p->ctl[i]; char name[256], n2[800], v2[800], val[256];
+        if (c->form != p->ctl[control].form || !c->name || !c->name[0] || c->disabled) continue;
+        if ((c->kind == C_SUBMIT && i != control) || c->kind == C_BUTTON || c->kind == C_RESET || ((c->kind == C_CHECK || c->kind == C_RADIO) && !c->on)) continue;
+        copy_out(val, sizeof(val), c->val);
+        if ((c->kind == C_CHECK || c->kind == C_RADIO) && !val[0]) copy_out(val, sizeof(val), "on");
+        if (c->kind == C_SELECT)
+        {
+            NODE* q = option_at(c->node, c->sel);
+            if (!q) continue;
+            const char* t = attr_of(q, "value");
+            if (!t) { t = option_text(q); while (is_sp((u8)*t)) ++t; }
+            to_local(t, val, sizeof(val));
+        }
+        to_local(c->name, name, sizeof(name)); enc(name, n2, sizeof(n2)); enc(val, v2, sizeof(v2));
+        if (o + slen(n2) + slen(v2) + 3 > dataCap) return 0;        /* never send half a form */
+        o += snprintf(data + o, (unsigned)(dataCap - o), "%s%s=%s", o ? "&" : "", n2, v2);
+    }
+    return 1;
+}
+
+static void find_in(WL_PAGE* p, NODE* n, int* k, int want, int* y)
+{
+    if (skip_node(n) || !n->tag) return;
+    for (FRAG* f = n->frag; f; f = f->next)
+        for (int i = 0; !f->node->tag && i + p->hlLen <= f->n; ++i)
+            if (same_text(f->s + i, p->hl, p->hlLen)) { if (*k == want) *y = n->ay + f->y; ++*k; }
+    for (NODE* q = n->first; q; q = q->next) find_in(p, q, k, want, y);
+}
+int wl_find(WL_PAGE* p, const char* utf8, int n, int* outCount)
+{
+    int k = 0, y = -1;
+    if (outCount) *outCount = 0;
+    if (!p) return -1;
+    p->hlLen = 0;
+    if (!utf8 || !*utf8) return -1;
+    copy_out(p->hl, sizeof(p->hl), utf8); p->hlLen = slen(p->hl);
+    find_in(p, p->root, &k, -1, &y);
+    if (outCount) *outCount = k;
+    if (!k) return -1;
+    int want = (n % k + k) % k;
+    k = 0; find_in(p, p->root, &k, want, &y);
+    return y;
+}
