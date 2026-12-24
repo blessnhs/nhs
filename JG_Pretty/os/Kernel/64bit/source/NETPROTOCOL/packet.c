@@ -10,6 +10,7 @@ extern netif_t netif_list;
 extern unsigned long timer_ticks;
 extern void net_proto_tcp_flush_acks (void);
 extern void net_proto_tcp_timer (void);
+extern int net_proto_tcp_loopback (void);
 
 static SPINLOCK g_tx_pkt_lock;
 static int g_tx_pkt_lock_init = 0;
@@ -113,6 +114,7 @@ unsigned task_net_packet ()
 				break;
 		}
 
+		processed += net_proto_tcp_loopback ();
 		net_proto_tcp_timer ();
 
 		/* Flush any coalesced TCP ACKs immediately at end of RX burst (0ms delay) */

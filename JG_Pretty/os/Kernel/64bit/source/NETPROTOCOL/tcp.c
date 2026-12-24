@@ -45,6 +45,18 @@ static TCPPacket *g_pool;
 static int g_pool_count;
 static unsigned g_ack_pending;		/* Connections with a delayed ACK */
 
+/* Traffic to this computer itself never reaches a network card: the network task hands it back */
+#define LOOP_MAX		2048
+typedef struct loop_frame {
+	struct loop_frame *next;
+	net_ipv4 source, dest;
+	unsigned size;
+	uint8_t data[];
+} loop_frame_t;
+static netif_t g_loop;			/* Not in netif_list, has no device */
+static loop_frame_t *g_loop_first, *g_loop_last;
+static volatile int g_loop_count;
+
 /* ==========================================================================
  *  Helpers
  * ========================================================================== */
@@ -225,6 +237,42 @@ static unsigned put_sack (const proto_tcp_conn_t *conn, uint8_t *opt)
 	return 4 + blocks * 8;
 }
 
+static int is_own_address (net_ipv4 ip)
+{
+	netif_t *netif;
+	if ((ip & 0xff) == IN_LOOPBACKNET)
+		return 1;
+	for (netif = netif_list.next; ip && netif != &netif_list; netif = netif->next) {
+		if (netif->dev && netif->ip == ip)
+			return 1;
+	}
+	return 0;
+}
+
+static int loop_send (net_ipv4 source, net_ipv4 dest, proto_tcp_t *tcp, unsigned tcp_len)
+{
+	loop_frame_t *f;
+	if (g_loop_count >= LOOP_MAX)
+		return -1;
+	f = (loop_frame_t *) NEW (sizeof (loop_frame_t) + tcp_len);
+	if (!f)
+		return -1;
+	tcp->checksum = 0;
+	tcp->checksum = checksum16_tcp (source, dest, tcp, (int) tcp_len);
+	f->next = NULL;
+	f->source = source;
+	f->dest = dest;
+	f->size = tcp_len;
+	memcpy (f->data, tcp, tcp_len);
+	if (g_loop_last)
+		g_loop_last->next = f;
+	else
+		g_loop_first = f;
+	g_loop_last = f;
+	g_loop_count++;
+	return 0;
+}
+
 static int frame_send (netif_t *netif, net_ipv4 source, net_ipv4 dest, char *frame, unsigned tcp_len)
 {
 	mac_addr_t mac;
@@ -233,6 +281,8 @@ static int frame_send (netif_t *netif, net_ipv4 source, net_ipv4 dest, char *fra
 	proto_tcp_t *tcp = (proto_tcp_t *) (frame + 34);
 	unsigned total = 34 + tcp_len;
 
+	if (netif == &g_loop)
+		return loop_send (source, dest, tcp, tcp_len);
 	if (!netif || !netif->dev)
 		return -1;
 	/* Never wait for ARP here: the network task that receives the answer may be the caller */
@@ -461,6 +511,8 @@ static void tcp_send_reset (net_ipv4 local, net_ipv4 remote, const proto_tcp_t *
 		if (netif->dev && netif->ip == local)
 			break;
 	}
+	if (is_own_address (remote))
+		netif = &g_loop;
 	if (netif == &netif_list)
 		return;
 	memset (tcp, 0, 20);
@@ -787,6 +839,8 @@ static int tcp_incoming (net_ipv4 local, net_ipv4 remote, const proto_tcp_t *tcp
 		if (netif->dev && netif->ip == local)
 			found = netif;
 	}
+	if (is_own_address (remote))
+		found = &g_loop;
 	if (!found || waiting >= TCP_SYN_BACKLOG)
 		return 1;			/* Drop: the client tries again */
 
@@ -835,6 +889,37 @@ void HandleIPPacket (net_ipv4 sourceIP, net_ipv4 destinationIP, const void *data
 /* ==========================================================================
  *  Network task hooks
  * ========================================================================== */
+int net_proto_tcp_loopback (void)
+{
+	int done = 0, limit = g_loop_count;	/* What the answers add waits for the next round */
+	while (done < limit) {
+		loop_frame_t *f;
+		Lock (&mutex_tcp);
+		f = g_loop_first;
+		if (f) {
+			g_loop_first = f->next;
+			if (!g_loop_first)
+				g_loop_last = NULL;
+			g_loop_count--;
+		}
+		Unlock (&mutex_tcp);
+		if (!f)
+			break;
+		HandleIPPacket (f->source, f->dest, f->data, f->size);
+		DEL (f);
+		done++;
+	}
+	return done;
+}
+
+void net_proto_tcp_lock (int lock)
+{
+	if (lock)
+		Lock (&mutex_tcp);
+	else
+		Unlock (&mutex_tcp);
+}
+
 void net_proto_tcp_flush_acks (void)
 {
 	proto_tcp_conn_t *conn;
@@ -929,9 +1014,14 @@ int net_proto_tcp_connect (int fd, sockaddr_in *addr)
 	unsigned long start;
 	int result = -1, wait;
 
-	if (!addr || !netif)
+	if (!addr)
 		return -1;
-	resolve_arp (netif, addr->sin_addr);
+	if (is_own_address (addr->sin_addr))
+		netif = &g_loop;
+	if (!netif)
+		return -1;
+	if (netif != &g_loop)
+		resolve_arp (netif, addr->sin_addr);
 
 	Lock (&mutex_tcp);
 	conn = conn_find_fd (fd);
@@ -939,7 +1029,7 @@ int net_proto_tcp_connect (int fd, sockaddr_in *addr)
 		Unlock (&mutex_tcp);
 		return -1;
 	}
-	conn_start (conn, netif, netif->ip, netif_port_get (), addr->sin_addr, addr->sin_port);
+	conn_start (conn, netif, netif == &g_loop ? addr->sin_addr : netif->ip, netif_port_get (), addr->sin_addr, addr->sin_port);
 	conn->state = TCP_SOCKET_STATE_SYN_SENT;
 	wait = !(conn->flags & O_NONBLOCK);
 	if (tcp_send_segment (conn, NULL, 0, TCP_SYN, 1) != 0) {
@@ -969,7 +1059,8 @@ int net_proto_tcp_connect (int fd, sockaddr_in *addr)
 	return result;
 }
 
-int net_proto_tcp_send (int fd, char *msg, unsigned size)
+/* nowait: queue what fits now and return its size, 0 when there is no room */
+static int tcp_send_data (int fd, char *msg, unsigned size, int nowait)
 {
 	unsigned sent = 0;
 	unsigned long progress = GetTickCount ();
@@ -987,6 +1078,8 @@ int net_proto_tcp_send (int fd, char *msg, unsigned size)
 			Unlock (&mutex_tcp);
 			return sent ? (int) sent : -1;
 		}
+		if (nowait)
+			progress = conn->rtx_tick;
 		while (sent < size) {
 			uint32_t flight = conn->snd_nxt - conn->snd_una;
 			/* Arrived or lost bytes leave room in the network, but not in the peer's window */
@@ -1011,7 +1104,7 @@ int net_proto_tcp_send (int fd, char *msg, unsigned size)
 		}
 		Unlock (&mutex_tcp);
 
-		if (sent == size)
+		if (sent == size || nowait)
 			return (int) sent;	/* Delivery continues in the background */
 		if (sent != before)
 			progress = GetTickCount ();
@@ -1019,6 +1112,16 @@ int net_proto_tcp_send (int fd, char *msg, unsigned size)
 			return sent ? (int) sent : -1;
 		Sleep (1);
 	}
+}
+
+int net_proto_tcp_send (int fd, char *msg, unsigned size)
+{
+	return tcp_send_data (fd, msg, size, 0);
+}
+
+int net_proto_tcp_send_some (int fd, char *msg, unsigned size)
+{
+	return tcp_send_data (fd, msg, size, 1);
 }
 
 int net_proto_tcp_recv (int fd, char *msg, unsigned size)
@@ -1233,6 +1336,25 @@ int net_proto_tcp_select (int readfd, int writefd, int exceptfd)
 	}
 	Unlock (&mutex_tcp);
 	return ready;
+}
+
+int net_proto_tcp_info (int fd, int what, sockaddr_in *addr)
+{
+	proto_tcp_conn_t *conn;
+	int result = -2;
+	Lock (&mutex_tcp);
+	conn = conn_find_fd (fd);
+	if (conn && what == 2) {
+		result = conn->state == TCP_SOCKET_STATE_OPEN ? 1 : conn->state == TCP_SOCKET_STATE_CLOSED ? -1 : 0;
+	} else if (conn && addr) {
+		memset (addr, 0, sizeof (sockaddr_in));
+		addr->sin_family = AF_INET;
+		addr->sin_addr = what ? conn->ip_dest : conn->ip_source;
+		addr->sin_port = what ? conn->port_dest : htons (conn->port_source);
+		result = what && !conn->port_dest ? -1 : 0;
+	}
+	Unlock (&mutex_tcp);
+	return result;
 }
 
 unsigned init_net_proto_tcp ()

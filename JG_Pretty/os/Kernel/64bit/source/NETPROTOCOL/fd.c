@@ -21,18 +21,24 @@
 #include "../errno.h"
 #include "../Utility.h"
 #include "../DynamicMemory.h"
+#include "../Synchronization.h"
 
 fd_t fd_list;
+static MUTEX mutex_fd;	/* Programs with many threads open and close sockets at the same time */
 
 fd_t *fd_get (int id)
 {
-	fd_t *fd;
+	fd_t *fd, *found = 0;
+	Lock (&mutex_fd);
 	for (fd = fd_list.next; fd != &fd_list; fd = fd->next) {
-		if (fd->id == (unsigned) id)
-			return fd;
+		if (fd->id == (unsigned) id) {
+			found = fd;
+			break;
+		}
 	}
+	Unlock (&mutex_fd);
 
-	return 0;
+	return found;
 }
 
 fd_t *fd_create (int flags)
@@ -45,6 +51,7 @@ fd_t *fd_create (int flags)
 		return 0;
 	}
 	
+	Lock (&mutex_fd);
 	while (id >= 0) {
 		id ++;
 		if (!fd_get (id))
@@ -52,6 +59,8 @@ fd_t *fd_create (int flags)
 	}
 	
 	if (id < 0) {
+		Unlock (&mutex_fd);
+		DEL (fd);
 		errno_set (ENFILE);
 		return 0;
 	}
@@ -70,6 +79,7 @@ fd_t *fd_create (int flags)
 	fd->prev = fd_list.prev;
 	fd->prev->next = fd;
 	fd->next->prev = fd;
+	Unlock (&mutex_fd);
 
 	return fd;
 }
@@ -91,8 +101,10 @@ int fd_delete (fd_t *fd)
 //	fd->proc = 0;
 	
 	/* delete old file descriptor from fd_list */
+	Lock (&mutex_fd);
 	fd->next->prev = fd->prev;
 	fd->prev->next = fd->next;
+	Unlock (&mutex_fd);
 
 	DEL (fd);
 
@@ -103,6 +115,7 @@ unsigned int init_fd ()
 {
 	fd_list.next = &fd_list;
 	fd_list.prev = &fd_list;
+	InitializeMutex (&mutex_fd);
 
 	/* HACK: first we need create file descriptor 0 and 1 for stdout and stdin */
 	stdin = fd_create (0);

@@ -66,6 +66,7 @@ typedef struct proto_udp_t {
 extern int net_proto_udp_anycast (int fd);
 extern int net_proto_udp_port (int fd, net_port port);
 extern int net_proto_udp_set_netif (int fd, netif_t *netif);
+extern int net_proto_udp_info (int fd, int what, sockaddr_in *addr);
 extern unsigned init_net_proto_udp ();
 extern unsigned init_net_proto_udp6 ();
 

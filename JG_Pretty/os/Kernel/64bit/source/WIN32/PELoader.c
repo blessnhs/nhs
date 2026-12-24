@@ -21,6 +21,7 @@ static BOOL           gs_bWin32Inited = FALSE;
 static MUTEX          gs_stWin32LaunchMutex;
 static SPINLOCK       gs_stWin32ProcLock;
 static WIN32_PROCESS* volatile gs_pPendingLaunch = NULL;
+static MUTEX          gs_stWin32ConsoleMutex;
 
 static int w32_tolower(int c)
 {
@@ -45,6 +46,7 @@ void Win32_InitSubsystem(void)
         return;
     MemSet(gs_apWin32Procs, 0, sizeof(gs_apWin32Procs));
     InitializeMutex(&gs_stWin32LaunchMutex);
+    InitializeMutex(&gs_stWin32ConsoleMutex);
     InitializeSpinLock(&gs_stWin32ProcLock);
     gs_pPendingLaunch = NULL;
     gs_bWin32Inited = TRUE;
@@ -199,6 +201,71 @@ void* Win32_LookupPEExport(BYTE* imageBase, DWORD imageSize, const char* szFuncN
     return NULL;
 }
 
+// ============================================================================
+// jgrt.dll: Visual C++ 런타임과 IOCP 등 커널 표에 없는 함수를 모은 DLL.
+// 가져올 함수가 커널에 없는 프로그램에만 쓰고, 그 프로그램에서는 커널 표보다 먼저 찾는다.
+// ============================================================================
+BOOL Win32_IsJgrtName(const char* dll)
+{
+    static const char* const prefix[] = { "api-ms-", "ext-ms-", "msvcp1", "vcruntime1", "concrt1", "ucrtbase", "jgrt.", "jgkernel." };
+    static const char* const names[] = {
+        "kernel32.dll", "kernelbase.dll", "ntdll.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "shell32.dll",
+        "ole32.dll", "oleaut32.dll", "ws2_32.dll", "wsock32.dll", "mswsock.dll", "winmm.dll", "msvcrt.dll", "bcrypt.dll",
+        "crypt32.dll", "secur32.dll", "dnsapi.dll", "winhttp.dll", "httpapi.dll", "rpcrt4.dll", "version.dll",
+        "dbghelp.dll", "netapi32.dll", "iphlpapi.dll", "psapi.dll", "userenv.dll"
+    };
+    if (!dll) return FALSE;
+    for (int i = 0; i < (int)(sizeof(prefix) / sizeof(prefix[0])); i++)
+    {
+        int k = 0;
+        while (prefix[i][k] && w32_tolower((unsigned char)dll[k]) == prefix[i][k]) k++;
+        if (!prefix[i][k]) return TRUE;
+    }
+    for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++)
+        if (w32_stricmp(dll, names[i]) == 0) return TRUE;
+    return FALSE;
+}
+
+static const char* pe_ws2_name(DWORD ordinal)
+{
+    static const struct { DWORD o; const char* n; } t[] = {
+        {1, "accept"}, {2, "bind"}, {3, "closesocket"}, {4, "connect"}, {5, "getpeername"}, {6, "getsockname"},
+        {7, "getsockopt"}, {8, "htonl"}, {9, "htons"}, {10, "ioctlsocket"}, {11, "inet_addr"}, {12, "inet_ntoa"},
+        {13, "listen"}, {14, "ntohl"}, {15, "ntohs"}, {16, "recv"}, {17, "recvfrom"}, {18, "select"}, {19, "send"},
+        {20, "sendto"}, {21, "setsockopt"}, {22, "shutdown"}, {23, "socket"}, {52, "gethostbyname"}, {57, "gethostname"},
+        {111, "WSAGetLastError"}, {112, "WSASetLastError"}, {115, "WSAStartup"}, {116, "WSACleanup"}, {151, "__WSAFDIsSet"}
+    };
+    for (int i = 0; i < (int)(sizeof(t) / sizeof(t[0])); i++)
+        if (t[i].o == ordinal) return t[i].n;
+    return NULL;
+}
+
+void* Win32_LookupJgrt(WIN32_PROCESS* pProc, const char* dll, const char* symbol, DWORD ordinal)
+{
+    if (!pProc || !pProc->jgrtIndex) return NULL;
+    WIN32_DLL_ENTRY* d = &pProc->dlls[pProc->jgrtIndex - 1];
+    if (!symbol && dll && w32_stricmp(dll, "ws2_32.dll") == 0) symbol = pe_ws2_name(ordinal);
+    if (!symbol || !d->used) return NULL;
+    IMAGE_EXPORT_DIRECTORY* exp = pe_get_export_directory(d->imageBase, d->imageSize);
+    if (!exp || !pe_rva_range(exp->AddressOfNames, (QWORD)exp->NumberOfNames * sizeof(DWORD), d->imageSize) ||
+        !pe_rva_range(exp->AddressOfNameOrdinals, (QWORD)exp->NumberOfNames * sizeof(WORD), d->imageSize)) return NULL;
+    // 이름은 정렬되어 있다. 큰 프로그램은 수천 개를 찾으므로 이진 탐색을 쓴다
+    DWORD* names = (DWORD*)(d->imageBase + exp->AddressOfNames);
+    int lo = 0, hi = (int)exp->NumberOfNames;
+    while (lo < hi)
+    {
+        int m = (lo + hi) / 2;
+        const char* name = Win32_PEString(d->imageBase, d->imageSize, names[m]);
+        if (!name) return NULL;
+        const unsigned char *a = (const unsigned char*)symbol, *b = (const unsigned char*)name;
+        while (*a && *a == *b) { a++; b++; }
+        if (*a == *b)
+            return pe_export_at_index(d->imageBase, d->imageSize, exp, ((WORD*)(d->imageBase + exp->AddressOfNameOrdinals))[m]);
+        if (*a < *b) hi = m; else lo = m + 1;
+    }
+    return NULL;
+}
+
 const char* Win32_PEString(const BYTE* image, DWORD size, QWORD rva)
 {
     for (QWORD i = rva; i < size; i++)
@@ -331,6 +398,12 @@ static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
             if (!dll || !ilt || !iat) goto invalidImports;
 
             WIN32_DLL_ENTRY* external = NULL;
+            // jgrt.dll을 쓰는 프로그램: 시스템 DLL은 jgrt와 커널에서, 나머지는 실행 파일 옆의 DLL에서 찾는다
+            if (checkImports && pProc && !pProc->useJgrt && w32_stricmp(dll, "jgrt.dll") == 0)
+                Win32_LoadExternalDLL(pProc, dll);
+            BOOL jgrt = pProc && pProc->useJgrt;
+            BOOL jgrtFirst = jgrt && Win32_IsJgrtName(dll);
+            if (jgrt && !jgrtFirst) Win32_LoadExternalDLL(pProc, dll);
             if (pProc)
                 for (int i = 0; i < WIN32_MAX_DLLS; i++)
                     if (pProc->dlls[i].used && w32_stricmp(pProc->dlls[i].name, dll) == 0)
@@ -354,12 +427,15 @@ static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
                     if (!symbol) goto invalidImports;
                 }
                 void* fn = NULL;
-                if (external && external->imageBase)
+                if (jgrtFirst && w32_stricmp(dll, "jgkernel.dll") != 0) fn = Win32_LookupJgrt(pProc, dll, symbol, ordinal);
+                if (!fn && external && external->imageBase)
                     fn = symbol ?
                         Win32_LookupPEExport(external->imageBase, external->imageSize, symbol) :
                         Win32_LookupPEExportOrdinal(external->imageBase, external->imageSize, ordinal);
                 if (!fn) fn = Win32_ResolveImportEx(dll, symbol, ordinal);
-                if (checkImports && pProc && Win32_IsMissingImport(fn))
+                if (jgrt && !checkImports && Win32_IsMissingImport(fn))
+                    DebugLog_Write("WIN32", "DLL_IMPORT_MISSING %.40s!%.80s", dll, symbol ? symbol : "(ordinal)");
+                if (checkImports && pProc && !jgrtFirst && Win32_IsMissingImport(fn))
                 {
                     // Load app-local dependencies from the executable directory or D:/WinApps.
                     W32_HMODULE hDll = Win32_LoadExternalDLL(pProc, dll);
@@ -471,62 +547,105 @@ W32_HMODULE Win32_LoadExternalDLL(WIN32_PROCESS* pProc, const char* szDllName)
     }
     if (freeSlot < 0) return NULL;
 
-    // Search exact path first, then its .dll form, executable directory, and WinApps.
-    char tryPaths[4][256];
+    // Search exact path first, then its .dll form, executable directory, and WinApps (D: or the program's own drive).
+    char tryPaths[5][256];
     SPrintf(tryPaths[0], "%s", szDllName);
     SPrintf(tryPaths[1], "%s.dll", szDllName);
     SPrintf(tryPaths[2], "%s%s", pProc->curDir, moduleName);
     SPrintf(tryPaths[3], "D:/WinApps/%s", moduleName);
+    SPrintf(tryPaths[4], "%c:/WinApps/%s", pProc->curDir[0] ? pProc->curDir[0] : 'C', moduleName);
 
-    const QWORD MAX_DLL_SIZE = 2ULL * 1024 * 1024;
-    BYTE* pbFile = (BYTE*)AllocateMemory(MAX_DLL_SIZE);
-    if (!pbFile) return NULL;
-
+    BYTE* pbFile = NULL;
     QWORD qwSize = 0;
     BOOL loaded = FALSE;
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < 5 && !loaded; i++)
     {
-        if (VFS_ReadFile(tryPaths[i], pbFile, MAX_DLL_SIZE, &qwSize) && qwSize > sizeof(IMAGE_DOS_HEADER))
-        {
+        QWORD diskSize = VFS_GetFileSize(tryPaths[i]);
+        if (diskSize <= sizeof(IMAGE_DOS_HEADER) || diskSize > 64ULL * 1024 * 1024) continue;
+        pbFile = (BYTE*)AllocateMemory(diskSize + 64);
+        if (!pbFile) return NULL;
+        if (VFS_ReadFile(tryPaths[i], pbFile, diskSize, &qwSize) && qwSize > sizeof(IMAGE_DOS_HEADER))
             loaded = TRUE;
-            break;
-        }
+        else
+            FreeMemory(pbFile);
     }
-    if (!loaded)
-    {
-        FreeMemory(pbFile);
-        return NULL;
-    }
+    if (!loaded) return NULL;
+
+    // 묶는 동안 다시 이 DLL을 찾는 경우(서로 가져오는 DLL)를 위해 자리를 먼저 잡는다
+    WIN32_DLL_ENTRY* d = &pProc->dlls[freeSlot];
+    MemSet(d, 0, sizeof(WIN32_DLL_ENTRY));
+    int nlen = (int)strlen(moduleName);
+    if (nlen >= (int)sizeof(d->name)) nlen = (int)sizeof(d->name) - 1;
+    MemCpy(d->name, moduleName, nlen);
+    d->name[nlen] = '\0';
+    d->used = TRUE;
 
     BYTE* imgBase = NULL;
     void* rawAlloc = NULL;
     DWORD imgSize = 0, entryRva = 0;
     WORD subsys = 0;
-    if (!pe_map_and_bind(pbFile, qwSize, &imgBase, &rawAlloc, &imgSize, &entryRva, &subsys, pProc, FALSE))
+    BOOL bound = pe_map_and_bind(pbFile, qwSize, &imgBase, &rawAlloc, &imgSize, &entryRva, &subsys, pProc, FALSE);
+    FreeMemory(pbFile);
+    if (!bound)
     {
-        FreeMemory(pbFile);
+        d->used = FALSE;
         return NULL;
     }
-    FreeMemory(pbFile);
-
-    WIN32_DLL_ENTRY* d = &pProc->dlls[freeSlot];
-    d->used = TRUE;
-    int nlen = (int)strlen(moduleName);
-    if (nlen >= (int)sizeof(d->name)) nlen = (int)sizeof(d->name) - 1;
-    MemCpy(d->name, moduleName, nlen);
-    d->name[nlen] = '\0';
     d->imageBase = imgBase;
     d->rawAlloc  = rawAlloc;
     d->imageSize = imgSize;
-
-    // Call DllMain(hinstDLL, DLL_PROCESS_ATTACH=1, NULL) if entry exists
+    if (w32_stricmp(moduleName, "jgrt.dll") == 0)
+    {
+        pProc->jgrtIndex = freeSlot + 1;
+        pProc->useJgrt = TRUE;
+    }
     if (entryRva != 0 && entryRva < imgSize)
     {
-        typedef W32_BOOL (WIN32_ABI *DLLMAIN)(void*, DWORD, void*);
-        DLLMAIN fn = (DLLMAIN)(imgBase + entryRva);
-        fn(imgBase, 1, NULL);
+        // DllMain은 그 프로그램의 태스크에서 부른다 (TEB와 스레드 저장소가 있어야 한다)
+        d->entryRva  = entryRva;
+        d->initOrder = ++pProc->dllInitCount;
     }
+    if (Win32_GetCurrentProcess() == pProc) Win32_RunDllInits(pProc);     // LoadLibrary
     return (W32_HMODULE)imgBase;
+}
+
+// 아직 부르지 않은 DllMain을 순서대로 부른다. jgrt.dll은 다른 DLL의 런타임이므로 항상 먼저다.
+void Win32_RunDllInits(WIN32_PROCESS* pProc)
+{
+    typedef W32_BOOL (WIN32_ABI *DLLMAIN)(void*, DWORD, void*);
+    while (1)
+    {
+        WIN32_DLL_ENTRY* next = NULL;
+        for (int i = 0; i < WIN32_MAX_DLLS; i++)
+        {
+            WIN32_DLL_ENTRY* d = &pProc->dlls[i];
+            if (!d->used || !d->initOrder) continue;
+            if (i + 1 == pProc->jgrtIndex) { next = d; break; }
+            if (!next || d->initOrder < next->initOrder) next = d;
+        }
+        if (!next) return;
+        next->initOrder = 0;
+        if (!((DLLMAIN)(next->imageBase + next->entryRva))(next->imageBase, 1 /*DLL_PROCESS_ATTACH*/, NULL))
+            DebugLog_Write("WIN32", "DLLMAIN_FALSE %s", next->name);
+    }
+}
+
+static void pe_free_dlls(WIN32_PROCESS* pProc)
+{
+    for (int i = 0; i < WIN32_MAX_DLLS; i++)
+    {
+        if (pProc->dlls[i].used && pProc->dlls[i].rawAlloc)
+            FreeMemory(pProc->dlls[i].rawAlloc);
+        pProc->dlls[i].used = FALSE;
+    }
+    pProc->dllInitCount = 0;
+    pProc->jgrtIndex = 0;
+}
+
+static BOOL pe_load_jgrt(WIN32_PROCESS* pProc)
+{
+    pProc->useJgrt = FALSE;             // jgrt 자신은 커널 함수만 가져온다
+    return Win32_LoadExternalDLL(pProc, "jgrt.dll") ? TRUE : FALSE;
 }
 
 // ============================================================================
@@ -606,6 +725,7 @@ void Win32_ConsoleWrite(WIN32_PROCESS* pProc, const char* data, DWORD len)
         return;
     }
 
+    Lock(&gs_stWin32ConsoleMutex);          // 여러 스레드가 동시에 출력할 수 있다
     Win32_EnsureConsoleWindow(pProc);
 
     DWORD i;
@@ -639,8 +759,11 @@ void Win32_ConsoleWrite(WIN32_PROCESS* pProc, const char* data, DWORD len)
             pProc->conBuf[pProc->conCurRow][pProc->conCurCol++] = ch;
             pProc->conBuf[pProc->conCurRow][pProc->conCurCol] = '\0';
         }
+        else if (ch == '\b' && pProc->conCurCol > 0)
+            pProc->conBuf[pProc->conCurRow][--pProc->conCurCol] = '\0';
     }
     Win32_ConsoleRedraw(pProc);
+    Unlock(&gs_stWin32ConsoleMutex);
 }
 
 // ============================================================================
@@ -676,6 +799,10 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
         QWORD selfTid = selfTask ? selfTask->stLink.qwID : 0;
         SetInterruptFlag(bPrevInt);
 
+        // 다른 스레드가 커널의 뮤텍스를 쥔 채로 멈추면 네트워크와 파일이 모두 막힌다.
+        // 여기서 먼저 잠가 두면 아무도 쥐고 있지 않은 때에만 종료된다.
+        Win32_LockShared(TRUE);
+        Lock(&gs_stWin32ConsoleMutex);
         for (i = 0; i < WIN32_MAX_THREADS; i++)
         {
             if (pProc->threads[i].used && !pProc->threads[i].exited &&
@@ -692,7 +819,10 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
             EndTask(pProc->qwTaskID);
             WaitForTaskOffCPU(pProc->qwTaskID);
         }
+        Unlock(&gs_stWin32ConsoleMutex);
+        Win32_LockShared(FALSE);
     }
+    Win32_CloseSockets(pProc);
 
     for (i = 0; i < WIN32_MAX_FILES; i++)
     {
@@ -767,12 +897,12 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
         pProc->mappings[i].used = FALSE;
     }
 
-    for (i = 0; i < WIN32_MAX_DLLS; i++)
-    {
-        if (pProc->dlls[i].used && pProc->dlls[i].rawAlloc)
-            FreeMemory(pProc->dlls[i].rawAlloc);
-        pProc->dlls[i].used = FALSE;
-    }
+    pe_free_dlls(pProc);
+    for (i = 0; i < pProc->vmemCount; i++)
+        if (pProc->vmem[i]) FreeMemory(pProc->vmem[i]);
+    if (pProc->vmem) FreeMemory(pProc->vmem);
+    pProc->vmem = NULL;
+    pProc->vmemCount = 0;
 
     if (pProc->conWinId != WINDOW_INVALIDID && pProc->conWinId != 0)
     {
@@ -860,6 +990,7 @@ static void Win32_TaskTrampoline(void)
     if (!pProc->isPE32 && selfTask)
     {
         Win32_SetupThreadTEB(pProc, selfTask, pProc->qwTaskID, pProc->qwTaskID, &pProc->mainTebBlock);
+        Win32_RunDllInits(pProc);
         if (pProc->peTlsCallbacksRva)
         {
             QWORD* cbs = (QWORD*)pProc->peTlsCallbacksRva;
@@ -1089,7 +1220,23 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
     }
     else
     {
-        if (!pe_map_and_bind(pbFile, qwFileSize, &imageBase, &rawAlloc, &imageSize, &entryRva, &subsystem, pProc, TRUE))
+        BOOL bound = pe_map_and_bind(pbFile, qwFileSize, &imageBase, &rawAlloc, &imageSize, &entryRva, &subsystem, pProc, TRUE);
+        if (!bound && pProc->loadError[0])
+        {
+            // 커널에 없는 함수를 쓰는 프로그램: jgrt.dll과 함께 처음부터 다시 연결한다
+            char firstError[128];
+            MemCpy(firstError, pProc->loadError, sizeof(firstError));
+            pe_free_dlls(pProc);
+            pProc->loadError[0] = '\0';
+            if (pe_load_jgrt(pProc))
+            {
+                DebugLog_Write("WIN32", "JGRT path='%s' because '%s'", szVfsPath, firstError);
+                bound = pe_map_and_bind(pbFile, qwFileSize, &imageBase, &rawAlloc, &imageSize, &entryRva, &subsystem, pProc, TRUE);
+            }
+            else MemCpy(pProc->loadError, firstError, sizeof(firstError));
+            if (!bound) pe_free_dlls(pProc);
+        }
+        if (!bound)
         {
             pe_launch_error(error, errorSize, bSyncShell,
                             pProc->loadError[0] ? pProc->loadError : "Invalid or unsupported PE executable");
@@ -1137,8 +1284,9 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
     __atomic_store_n(&gs_pPendingLaunch, pProc, __ATOMIC_RELEASE);
     // Win32 앱은 독립 프로세스(TASK_FLAGS_PROCESS)로 생성해 파일 탐색기를 닫아도
     // 실행 중인 Win32 앱이 뮤텍스를 쥔 채 강제 종료되지 않도록 보호한다.
-    TCB* pTask = CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_PROCESS, 0, 0,
-                            (QWORD)Win32_TaskTrampoline, TASK_LOADBALANCINGID);
+    TCB* pTask = CreateTaskWithStack(TASK_FLAGS_LOW | TASK_FLAGS_PROCESS, 0, 0,
+                            (QWORD)Win32_TaskTrampoline, TASK_LOADBALANCINGID,
+                            pProc->useJgrt ? 1024 * 1024 : TASK_STACKSIZE);
     if (!pTask)
     {
         __atomic_store_n(&gs_pPendingLaunch, NULL, __ATOMIC_RELEASE);
