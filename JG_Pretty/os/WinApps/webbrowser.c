@@ -1,5 +1,5 @@
 /*
- * webbrowser.c - JG Mini Web Browser Pro v5.0 (Standalone Windows 64-bit PE32+ .exe)
+ * webbrowser.c - JG Mini Web Browser Pro v7.0 (Standalone Windows 64-bit PE32+ .exe)
  *
  * Pure WinApps executable (zero browser bloat in OS kernel):
  *   - HTTPS (TLS 1.3 & TLS 1.2, X25519 + AES-128-GCM / ChaCha20-Poly1305 + SNI) via tls_client.c
@@ -8,6 +8,7 @@
  *   - In-Browser Video Engine (MP4 H.264 Baseline + AAC-LC Audio + YouTube Storyboard Cinema + HTML5 <video>) via web_video.c
  *   - Live www.youtube.com Search, Thumbnails & Watch Player + www.google.com Web & Image Search
  *   - Multi-format Web Images (PNG, JPEG, GIF, BMP, Base64) via img_decode.c
+ *   - Private tabs, session restore, tracker blocking, downloads, menu (browser_core.h, browser_modern.h)
  */
 
 #include "tls_client.h"
@@ -230,7 +231,7 @@ DLLIMP int     JG_ImeToggle(void);
 #define CHAR_W              8
 #define CHAR_H              16
 
-#define MAX_TABS            5
+#define MAX_TABS            8
 #define MAX_URL             768
 #define MAX_TITLE           64
 #define MAX_LINES           2304
@@ -245,7 +246,7 @@ DLLIMP int     JG_ImeToggle(void);
 #define MAX_DETAILS         16
 #define MAX_CSS_RULES       64
 #define MAX_HIST_PER_TAB    24
-#define MAX_GLOBAL_HIST     48
+#define MAX_GLOBAL_HIST     200
 #define MAX_BOOKMARKS       24
 #define HTTP_MAX_BODY       (24 * 1024 * 1024)
 #define HTTP_MAX_REDIRECTS  5
@@ -418,6 +419,11 @@ typedef struct {
     char      hist[MAX_HIST_PER_TAB][MAX_URL];
     int       histCount;
     int       histPos;
+    int       histScroll[MAX_HIST_PER_TAB]; /* where each page was left */
+
+    int       isPrivate;     /* no history, no stored cookies */
+    int       sleeping;      /* restored tab: url is known, page not loaded yet */
+    int       blockedCount;  /* tracker requests blocked on this page */
 
     DOC_LINE* lines;
     int       lineCount;
@@ -599,9 +605,11 @@ static const char* s_istrstr(const char* hay, const char* needle)
 {
     if (!hay || !needle || !needle[0]) return 0;
     int nlen = (int)strlen(needle);
+    int first = s_tolower((unsigned char)needle[0]);
     for (const char* p = hay; *p; p++)
     {
-        int i = 0;
+        if (s_tolower((unsigned char)*p) != first) continue;
+        int i = 1;
         while (i < nlen && p[i] && s_tolower((unsigned char)p[i]) == s_tolower((unsigned char)needle[i])) i++;
         if (i == nlen) return p;
     }
@@ -1012,6 +1020,8 @@ static void apply_theme(int dark)
     }
 }
 
+#include "browser_core.h"
+
 /* ============================================================================
  * Bookmarks & Global History
  * ============================================================================ */
@@ -1034,12 +1044,8 @@ static void bm_save_disk(void)
 {
     HANDLE h = CreateFileA("C:/bookmarks.txt", GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
     if (h == INVALID_HANDLE_VALUE) return;
-    char line[384];
     for (int i = 0; i < g_bookmarkCount; i++)
-    {
-        int n = snprintf(line, sizeof(line), "%s|%s\n", g_bookmarks[i].title, g_bookmarks[i].url);
-        if (n > 0) { DWORD wr = 0; WriteFile(h, line, (DWORD)n, &wr, 0); }
-    }
+        disk_put_pair(h, g_bookmarks[i].title, g_bookmarks[i].url);
     CloseHandle(h);
 }
 
@@ -1059,7 +1065,7 @@ static void bm_load_disk(void)
     HANDLE h = CreateFileA("C:/bookmarks.txt", GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
     if (h == INVALID_HANDLE_VALUE) return;
     DWORD sz = GetFileSize(h, 0);
-    if (sz > 0 && sz < 16384)
+    if (sz > 0 && sz < 32768)
     {
         char* buf = (char*)malloc(sz + 1);
         if (buf)
@@ -1095,7 +1101,9 @@ static void bm_load_disk(void)
 
 static void ghist_record(const char* title, const char* url)
 {
-    if (!url || !url[0]) return;
+    persist_mark(); /* the session changes with every page */
+    if (!url || !url[0] || s_istarts(url, "about:")) return;
+    if (!g_opt.saveHistory || net_is_private()) return;
     if (g_gHistCount > 0 && strcmp(g_gHist[0].url, url) == 0)
     {
         if (title && title[0]) s_copy(g_gHist[0].title, title, 48);
@@ -1122,6 +1130,7 @@ typedef struct {
     char  errorMsg[180];
     BYTE* body;
     DWORD bodyLen;
+    int   incomplete;   /* the connection ended before the whole body arrived */
 } HTTP_RESP;
 
 static int parse_url(const char* url, int* isHttps, char* host, int hostCap, WORD* port, char* path, int pathCap)
@@ -1501,7 +1510,8 @@ static char* http_build_request(const char* host, WORD port, int isHttps, const 
                                 const char* postBody, const char* contentType,
                                 const char* customUA, const char* extraHeaders, int* outReqLen)
 {
-    char* req = (char*)malloc(8192);
+    size_t reqCap = 8192 + strlen(path) + (postBody ? strlen(postBody) : 0) + (extraHeaders ? strlen(extraHeaders) : 0);
+    char* req = (char*)malloc(reqCap);
     char* cookieHdr = (char*)calloc(1, 3072);
     char* ytAuthHdr = (char*)calloc(1, 256);
     if (!req || !cookieHdr || !ytAuthHdr)
@@ -1527,7 +1537,7 @@ static char* http_build_request(const char* host, WORD port, int isHttps, const 
                        s_istrstr(eh, "X-YouTube-Client-Name: 101") ||
                        (customUA && (s_istrstr(customUA, "com.google.ios.youtube") ||
                                      s_istrstr(customUA, "youtube.vr.oculus"))));
-    if (g_auth && !skipCookies)
+    if (g_auth && !skipCookies && !net_is_private())
     {
         uint64_t nowU = browser_unix_now();
         wa_build_cookie_header(g_auth, host, path, isHttps, nowU, cookieHdr, 3072);
@@ -1539,7 +1549,7 @@ static char* http_build_request(const char* host, WORD port, int isHttps, const 
     if (postBody)
     {
         int pbLen = (int)strlen(postBody);
-        reqLen = snprintf(req, 8192,
+        reqLen = snprintf(req, reqCap,
             "POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\n"
             "Accept: */*\r\n"
             "Accept-Language: en-US,en;q=0.9\r\n"
@@ -1551,14 +1561,17 @@ static char* http_build_request(const char* host, WORD port, int isHttps, const 
     }
     else
     {
-        reqLen = snprintf(req, 8192,
+        reqLen = snprintf(req, reqCap,
             "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\n"
             "Accept: text/html,image/jpeg,image/png,image/gif,image/bmp,*/*;q=0.8\r\n"
             "Accept-Language: en-US,en;q=0.9\r\n"
             "Accept-Encoding: gzip, identity\r\n"
-            "%s%sConnection: keep-alive\r\n\r\n",
-            path, hostHdr, ua, cookieHdr, eh);
+            "%s%s%sConnection: keep-alive\r\n\r\n",
+            path, hostHdr, ua, cookieHdr, eh,
+            (g_opt.gpc && !(customUA && customUA[0])) ? "Sec-GPC: 1\r\nDNT: 1\r\n" : "");
     }
+    if (reqLen < 0) reqLen = 0;
+    if (reqLen >= (int)reqCap) reqLen = (int)reqCap - 1; /* truncated: never send past the buffer */
     free(cookieHdr);
     free(ytAuthHdr);
     if (outReqLen) *outReqLen = reqLen;
@@ -1669,7 +1682,7 @@ static int http_finalize_response(BYTE* raw, DWORD total, DWORD headerEnd, const
                 for (DWORD k = 17; k + 4 <= lsz; k++)
                     if (s_istarts(line + k, "gzip")) { isGzip = 1; break; }
             }
-            else if (lsz > 11 && s_istarts(line, "Set-Cookie:") && g_auth)
+            else if (lsz > 11 && s_istarts(line, "Set-Cookie:") && g_auth && !net_is_private())
             {
                 char scLine[640];
                 DWORD sl = lsz - 11;
@@ -1874,6 +1887,8 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
         if (canReuse) ka_checkin(isHttps, host, port, fd, tls);
         else ka_close_conn(fd, tls);
 
+        resp->incomplete = (headerEnd > 0) &&
+                           ((contentLen >= 0 && !isChunked && total < headerEnd + (DWORD)contentLen) || (isChunked && !ct.done));
         return http_finalize_response(raw, total, headerEnd, host, resp);
     }
 
@@ -1900,6 +1915,14 @@ static int http_fetch_ex(const char* url, const char* postBody,
     {
         int ok = 0;
         int maxTry = curPost ? 1 : 2;
+        if (net_is_blocked(cur))
+        {
+            memset(resp, 0, sizeof(HTTP_RESP));
+            s_copy(resp->finalUrl, cur, sizeof(resp->finalUrl));
+            s_copy(resp->errorMsg, "Blocked by tracker protection", sizeof(resp->errorMsg));
+            free(cur); free(nextUrl);
+            return 0;
+        }
         for (int attempt = 0; attempt < maxTry; attempt++)
         {
             memset(resp, 0, sizeof(HTTP_RESP));
@@ -1925,6 +1948,13 @@ static int http_fetch_ex(const char* url, const char* postBody,
         {
             resolve_rel_url(cur, resp->location, nextUrl, 2304);
             if (resp->body) { free(resp->body); resp->body = 0; }
+            if (extraHeaders && s_istrstr(extraHeaders, "Authorization:"))
+            {
+                /* A sign-in token must not follow a redirect to another host */
+                char h1[128], h2[128];
+                url_host(cur, h1, sizeof(h1)); url_host(nextUrl, h2, sizeof(h2));
+                if (!s_ieq(h1, h2) || !s_istarts(nextUrl, "https://")) extraHeaders = 0;
+            }
             s_copy(cur, nextUrl, 2304);
             if (resp->statusCode == 301 || resp->statusCode == 302 || resp->statusCode == 303)
                 curPost = 0;
@@ -2165,6 +2195,7 @@ static int par_free_slot_idx(void)
 
 static int par_slot_open_request(PAR_SLOT* s)
 {
+    if (net_is_blocked(s->url)) return 0;
     int isHttps = 0;
     char host[256];
     char* path = (char*)malloc(2304);
@@ -2857,7 +2888,7 @@ static void js_cb_set_title(void* ctx, const char* title)
     if (g_tabCount > 0 && t == g_tabs[g_activeTab])
     {
         char wt[128];
-        snprintf(wt, sizeof(wt), "%s - JG Mini Web Browser Pro v6", t->title);
+        snprintf(wt, sizeof(wt), "%s - JG Mini Web Browser Pro v7", t->title);
         SetWindowTextA(g_hwnd, wt);
     }
     t->jsNeedsRepaint = 1;
@@ -5362,48 +5393,61 @@ static void load_about_demo(TAB_STATE* t)
 
 static void load_about_bookmarks(TAB_STATE* t)
 {
-    char* html = (char*)malloc(8192);
-    if (!html) return;
-    int pos = snprintf(html, 8192,
-        "<html><head><title>Bookmarks</title></head><body><h1>Saved Bookmarks (%d)</h1>"
-        "<nav><a href=\"about:home\">&larr; Start Page</a></nav><hr><table><tr><th>Title</th><th>URL</th></tr>", g_bookmarkCount);
-    for (int i = 0; i < g_bookmarkCount && pos < 7600; i++)
-        pos += snprintf(html + pos, 8192 - pos, "<tr><td>%s</td><td><a href=\"%s\">%s</a></td></tr>",
-                        g_bookmarks[i].title, g_bookmarks[i].url, g_bookmarks[i].url);
-    snprintf(html + pos, 8192 - pos, "</table></body></html>");
-    load_virtual_html(t, "about:bookmarks", html, "Loaded about:bookmarks");
-    free(html);
+    SBUF b;
+    if (!sb_init(&b, 65536)) return;
+    sb_add(&b, "<html><head><title>Bookmarks</title></head><body><h1>Saved Bookmarks (");
+    sb_int(&b, g_bookmarkCount);
+    sb_add(&b, ")</h1><nav><a href=\"about:home\">&larr; Start Page</a></nav><hr><table><tr><th>Title</th><th>URL</th></tr>");
+    for (int i = 0; i < g_bookmarkCount; i++)
+    {
+        sb_add(&b, "<tr><td>"); sb_esc(&b, g_bookmarks[i].title);
+        sb_add(&b, "</td><td><a href=\""); sb_esc(&b, g_bookmarks[i].url);
+        sb_add(&b, "\">"); sb_esc(&b, g_bookmarks[i].url);
+        sb_add(&b, "</a></td></tr>");
+    }
+    sb_add(&b, "</table></body></html>");
+    load_virtual_html(t, "about:bookmarks", b.p, "Loaded about:bookmarks");
+    free(b.p);
 }
 
 static void load_about_history(TAB_STATE* t)
 {
-    char* html = (char*)malloc(12288);
-    if (!html) return;
-    int pos = snprintf(html, 12288,
-        "<html><head><title>History</title></head><body><h1>Session History (%d)</h1>"
-        "<nav><a href=\"about:home\">&larr; Start Page</a></nav><hr><ul>", g_gHistCount);
-    for (int i = 0; i < g_gHistCount && pos < 11600; i++)
-        pos += snprintf(html + pos, 12288 - pos, "<li><a href=\"%s\">%s</a> <code>(%s)</code></li>",
-                        g_gHist[i].url, g_gHist[i].title, g_gHist[i].url);
-    snprintf(html + pos, 12288 - pos, "</ul></body></html>");
-    load_virtual_html(t, "about:history", html, "Loaded about:history");
-    free(html);
+    SBUF b;
+    if (!sb_init(&b, 262144)) return;
+    sb_add(&b, "<html><head><title>History</title></head><body><h1>History (");
+    sb_int(&b, g_gHistCount);
+    sb_add(&b, ")</h1><nav><a href=\"about:home\">&larr; Start Page</a> | <a href=\"about:settings\">Settings</a> | "
+               "<a href=\"about:clear?what=history\">Clear history</a></nav><hr><ul>");
+    for (int i = 0; i < g_gHistCount; i++)
+    {
+        sb_add(&b, "<li><a href=\""); sb_esc(&b, g_gHist[i].url);
+        sb_add(&b, "\">"); sb_esc(&b, g_gHist[i].title);
+        sb_add(&b, "</a> <code>("); sb_esc(&b, g_gHist[i].url);
+        sb_add(&b, ")</code></li>");
+    }
+    sb_add(&b, "</ul></body></html>");
+    load_virtual_html(t, "about:history", b.p, "Loaded about:history");
+    free(b.p);
 }
 
 static void load_about_headers(TAB_STATE* t)
 {
-    char* html = (char*)malloc(4096);
-    if (!html) return;
-    snprintf(html, 4096,
+    /* The headers are written by the server: show them as text, not as markup */
+    SBUF hb;
+    if (!sb_init(&hb, 8192)) return;
+    sb_esc(&hb, t->headers[0] ? t->headers : "(No HTTP/HTTPS headers captured in this tab yet.)");
+    char* html = (char*)malloc(12288);
+    if (!html) { free(hb.p); return; }
+    snprintf(html, 12288,
         "<html><head><title>HTTP / TLS Inspector</title></head><body><h1>HTTP &amp; TLS Response Inspector</h1>"
         "<nav><a href=\"about:home\">&larr; Start Page</a></nav><hr>"
         "<p><b>Status:</b> %d | <b>TLS:</b> %s | <b>Content-Type:</b> %s | <b>Bytes:</b> %d</p>"
         "<pre>%s</pre></body></html>",
         t->httpStatus, t->tlsInfo[0] ? t->tlsInfo : "Plain HTTP / Local",
-        t->contentType[0] ? t->contentType : "(none)", (int)t->rawLen,
-        t->headers[0] ? t->headers : "(No HTTP/HTTPS headers captured in this tab yet.)");
+        t->contentType[0] ? t->contentType : "(none)", (int)t->rawLen, hb.p);
     load_virtual_html(t, "about:headers", html, "Inspecting HTTP/TLS headers");
     free(html);
+    free(hb.p);
 }
 
 static void load_local_file(TAB_STATE* t, const char* fileUrl)
@@ -9451,7 +9495,7 @@ static void sync_url_bar_from_active(void)
     s_copy(g_urlEdit, t->url, sizeof(g_urlEdit));
     g_urlEditLen = (int)strlen(g_urlEdit);
     char wt[128];
-    snprintf(wt, sizeof(wt), "%s - JG Mini Web Browser Pro v6", t->title);
+    snprintf(wt, sizeof(wt), "%s%s - JG Mini Web Browser Pro v7", t->isPrivate ? "[Private] " : "", t->title);
     SetWindowTextA(g_hwnd, wt);
 }
 
@@ -9462,12 +9506,15 @@ static void tab_push_history(TAB_STATE* t, const char* url)
     if (t->histPos + 1 < MAX_HIST_PER_TAB)
     {
         t->histPos++;
+        t->histScroll[t->histPos] = 0;
         s_copy(t->hist[t->histPos], url, MAX_URL);
         t->histCount = t->histPos + 1;
     }
     else
     {
         memmove(&t->hist[0], &t->hist[1], (MAX_HIST_PER_TAB - 1) * MAX_URL);
+        memmove(&t->histScroll[0], &t->histScroll[1], (MAX_HIST_PER_TAB - 1) * sizeof(int));
+        t->histScroll[MAX_HIST_PER_TAB - 1] = 0;
         s_copy(t->hist[MAX_HIST_PER_TAB - 1], url, MAX_URL);
         t->histPos = MAX_HIST_PER_TAB - 1; t->histCount = MAX_HIST_PER_TAB;
     }
@@ -9480,8 +9527,12 @@ static void load_modern_home(TAB_STATE* t);
 static void load_modern_google_home(TAB_STATE* t, int isImgMode);
 static void load_modern_web_search(TAB_STATE* t, const char* rawQuery, int first, int isNaverBrand);
 
+static int  download_wanted(const HTTP_RESP* r);
+static void download_save(const HTTP_RESP* r);
+
 static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, const char* postBody)
 {
+    static int s_autoNavDepth = 0; /* pages that send the user on by themselves */
     if (!t || !targetUrl || !targetUrl[0]) return;
     char clean[MAX_URL];
     const char* p = targetUrl;
@@ -9490,6 +9541,12 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
     int cl = (int)strlen(clean);
     while (cl > 0 && (clean[cl - 1] == ' ' || clean[cl - 1] == '\t')) clean[--cl] = '\0';
     if (!clean[0]) return;
+
+    if (pushHist && s_autoNavDepth == 0 && t->histPos >= 0) t->histScroll[t->histPos] = t->scrollY;
+    if (s_autoNavDepth == 0) t->blockedCount = 0;
+    t->sleeping = 0;
+    if (s_istarts(clean, "about:home?") || s_istarts(clean, "about:demo?") || s_istarts(clean, "about:html5?"))
+        *strchr(clean, '?') = '\0'; /* the demo forms send their fields along */
 
     g_activeFormIdx = -1; g_hoverLinkIdx = -1;
     t->isNaverPortal = 0;
@@ -9505,6 +9562,11 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
     else if (s_ieq(clean, "about:history"))   load_about_history(t);
     else if (s_ieq(clean, "about:headers"))   load_about_headers(t);
     else if (s_ieq(clean, "about:account"))   load_about_account(t);
+    else if (s_ieq(clean, "about:downloads")) load_about_downloads(t);
+    else if (s_ieq(clean, "about:settings") || s_istarts(clean, "about:set?")) load_about_settings(t, clean);
+    else if (s_istarts(clean, "about:clear?")) load_about_clear(t, clean);
+    else if (s_ieq(clean, "about:blank"))
+        load_virtual_html(t, "about:blank", "<html><head><title>New Tab</title></head><body></body></html>", "Ready");
     else if (s_istarts(clean, "about:oauth-save"))
     {
         if (g_auth)
@@ -9578,16 +9640,7 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
     else
     {
         char fullUrl[MAX_URL];
-        /* Plain search terms in address bar (no '.', ':', '/') -> instant Google Search! */
-        if (!s_istarts(clean, "http://") && !s_istarts(clean, "https://") &&
-            !strchr(clean, '.') && !strchr(clean, ':') && !strchr(clean, '/'))
-        {
-            char eq[256]; url_encode(clean, eq, sizeof(eq));
-            snprintf(fullUrl, sizeof(fullUrl), "https://www.google.com/search?q=%s", eq);
-        }
-        else if (!s_istarts(clean, "http://") && !s_istarts(clean, "https://"))
-            snprintf(fullUrl, sizeof(fullUrl), "https://%s", clean);
-        else s_copy(fullUrl, clean, sizeof(fullUrl));
+        int assumedHttps = omni_resolve(clean, fullUrl, sizeof(fullUrl));
 
         /* Normalize Google home & Google Images URLs to hl=en for crisp ASCII UI labels */
         if (s_ieq(fullUrl, "https://www.google.com") || s_ieq(fullUrl, "https://www.google.com/") ||
@@ -9743,7 +9796,18 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
 
         HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
         if (!resp) return;
-        if (!http_fetch(fullUrl, postBody, resp, 7500))
+        g_topNav++;
+        int fetched = http_fetch(fullUrl, postBody, resp, 7500);
+        if (!fetched && assumedHttps && resp->statusCode == 0)
+        {
+            /* The address was typed without a scheme and there is no HTTPS: try plain HTTP */
+            char plain[MAX_URL];
+            snprintf(plain, sizeof(plain), "http://%s", fullUrl + 8);
+            if (resp->body) free(resp->body);
+            fetched = http_fetch(plain, postBody, resp, 7500);
+        }
+        g_topNav--;
+        if (!fetched)
         {
             char errHtml[1024];
             snprintf(errHtml, sizeof(errHtml),
@@ -9755,6 +9819,14 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
             load_virtual_html(t, fullUrl, errHtml, resp->errorMsg);
             if (resp->body) free(resp->body);
             free(resp);
+        }
+        else if (download_wanted(resp) &&
+                 !(resp->bodyLen >= 12 && memcmp(resp->body + 4, "ftyp", 4) == 0))
+        {
+            download_save(resp);
+            free(resp->body);
+            free(resp);
+            load_about_downloads(t);
         }
         else
         {
@@ -9806,10 +9878,15 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
             {
                 char metaRedir[MAX_URL];
                 parse_html_document(t, (const char*)t->rawBody, t->rawLen, metaRedir, sizeof(metaRedir));
-                if (metaRedir[0] && !s_ieq(metaRedir, t->url))
+                /* <meta refresh>, or a script that set location while the page was loading */
+                if (!metaRedir[0] && t->jsPendingNav[0]) s_copy(metaRedir, t->jsPendingNav, sizeof(metaRedir));
+                t->jsPendingNav[0] = '\0';
+                if (metaRedir[0] && !s_ieq(metaRedir, t->url) && s_autoNavDepth < 5 && nav_allowed(t, metaRedir))
                 {
                     free(resp);
+                    s_autoNavDepth++;
                     tab_navigate_ex(t, metaRedir, pushHist, 0);
+                    s_autoNavDepth--;
                     return;
                 }
             }
@@ -9831,27 +9908,6 @@ static void tab_navigate(TAB_STATE* t, const char* targetUrl, int pushHist)
     tab_navigate_ex(t, targetUrl, pushHist, 0);
 }
 
-static int open_new_tab(const char* url)
-{
-    if (g_tabCount >= MAX_TABS) return -1;
-    TAB_STATE* t = tab_create();
-    if (!t) return -1;
-    int idx = g_tabCount++;
-    g_tabs[idx] = t; g_activeTab = idx;
-    tab_navigate(t, url ? url : "about:home", 1);
-    return idx;
-}
-
-static void close_tab(int idx)
-{
-    if (idx < 0 || idx >= g_tabCount) return;
-    if (g_tabCount == 1) { tab_navigate(g_tabs[0], "about:home", 1); return; }
-    tab_destroy(g_tabs[idx]);
-    for (int i = idx; i < g_tabCount - 1; i++) g_tabs[i] = g_tabs[i + 1];
-    g_tabCount--;
-    if (g_activeTab >= g_tabCount) g_activeTab = g_tabCount - 1;
-    sync_url_bar_from_active();
-}
 
 static void find_update(int dir)
 {
@@ -9878,7 +9934,7 @@ static void find_update(int dir)
         else for (int i = t->lineCount - 1; i >= 0; i--)
             if (t->lines[i].height > 0 && s_istrstr(t->lines[i].text, g_findQuery)) { g_findCurLine = i; break; }
     }
-    else if (g_findCurLine < 0 || !s_istrstr(t->lines[g_findCurLine].text, g_findQuery)) g_findCurLine = first;
+    else if (g_findCurLine < 0 || g_findCurLine >= t->lineCount || !s_istrstr(t->lines[g_findCurLine].text, g_findQuery)) g_findCurLine = first;
 
     if (g_findCurLine >= 0 && g_findCurLine < t->lineCount)
     {
@@ -9954,6 +10010,7 @@ static void draw_btn(HDC dc, const RECT* r, const char* label, DWORD bg, DWORD f
 #include "naver_portal.h"
 #include "webtoon_portal.h"
 #include "modern_pages.h"
+#include "browser_modern.h"
 
 static void doc_surface_bounds(int* outL, int* outR)
 {
@@ -10092,9 +10149,9 @@ static void compose_frame(void)
     int availTabW = ctrlRight - 34;
     int tabW = (g_tabCount > 0) ? (availTabW / g_tabCount - 3) : 152;
     if (tabW > 156) tabW = 156;
-    if (tabW < 76) tabW = 76;
+    if (tabW < 44) tabW = 44;
     int tabChars = (tabW - 26) / CHAR_W;
-    if (tabChars < 5) tabChars = 5;
+    if (tabChars < 2) tabChars = 2;
 
     for (int i = 0; i < g_tabCount; i++)
     {
@@ -10102,11 +10159,14 @@ static void compose_frame(void)
         set_rc(&g_rcTab[i], x1, 3, x2, 28);
         set_rc(&g_rcTabClose[i], x2 - 20, 6, x2 - 4, 24);
         int active = (i == g_activeTab);
-        fill_box(dc, x1, 3, x2, 28, active ? g_th.tabActiveBg : g_th.tabBg);
+        int priv = g_tabs[i]->isPrivate;
+        DWORD tabBg = priv ? (active ? RGB_W32(91, 33, 182) : RGB_W32(59, 22, 117)) : (active ? g_th.tabActiveBg : g_th.tabBg);
+        DWORD tabFg = priv ? RGB_W32(237, 233, 254) : (active ? g_th.btnText : g_th.textMuted);
+        fill_box(dc, x1, 3, x2, 28, tabBg);
         draw_border(dc, x1, 3, x2, 28, g_th.tabBorder);
         if (active) fill_box(dc, x1 + 1, 3, x2 - 1, 6, g_th.accent);
-        draw_str(dc, x1 + 7, 8, g_tabs[i]->title, tabChars, active ? g_th.btnText : g_th.textMuted);
-        draw_str(dc, x2 - 16, 8, "x", 1, g_th.textMuted);
+        draw_str(dc, x1 + 7, 8, g_tabs[i]->title, tabChars, tabFg);
+        draw_str(dc, x2 - 16, 8, "x", 1, tabFg);
     }
     int plusX = 4 + g_tabCount * (tabW + 3) + 2;
     set_rc(&g_rcNewTab, plusX, 5, plusX + 26, 25);
@@ -10132,6 +10192,9 @@ static void compose_frame(void)
     set_rc(&g_rcSecBadge, 142, 33, 204, 57);
 
     int rightX = CLIENT_W - 6;
+    set_rc(&g_rcMenuBtn, rightX - 42, 33, rightX, 57); rightX -= 46;
+    draw_btn(dc, &g_rcMenuBtn, "Menu", g_menuOpen ? g_th.accent : g_th.btnBg,
+             g_menuOpen ? RGB_W32(15, 23, 42) : g_th.btnText, g_th.tabBorder);
     set_rc(&g_rcAcctBtn, rightX - 62, 33, rightX, 57); rightX -= 66;
     set_rc(&g_rcSaveBtn, rightX - 42, 33, rightX, 57); rightX -= 46;
     set_rc(&g_rcOpenBtn, rightX - 42, 33, rightX, 57); rightX -= 46;
@@ -10164,6 +10227,9 @@ static void compose_frame(void)
                 (g_focus == FOC_URL) ? g_th.inputFocus : g_th.inputBorder);
     int maxUrlVis = (g_rcUrlBox.right - g_rcUrlBox.left - 12) / CHAR_W;
     int urlStart = (g_urlEditLen > maxUrlVis) ? (g_urlEditLen - maxUrlVis) : 0;
+    if (g_focus == FOC_URL && g_urlSelAll && g_urlEditLen > 0)
+        fill_box(dc, g_rcUrlBox.left + 5, g_rcUrlBox.top + 3,
+                 g_rcUrlBox.left + 7 + (g_urlEditLen - urlStart) * CHAR_W, g_rcUrlBox.bottom - 3, g_th.btnBg);
     draw_str(dc, g_rcUrlBox.left + 6, g_rcUrlBox.top + 4, g_urlEdit + urlStart, maxUrlVis, g_th.inputText);
     if (g_focus == FOC_URL && g_caretBlink)
     {
@@ -10902,7 +10968,10 @@ static void compose_frame(void)
     else
     {
         int pct = (maxScroll > 0) ? ((t->scrollY * 100) / maxScroll) : 100;
-        snprintf(stBuf, sizeof(stBuf), "%s  |  %dx%d  |  %d%%", t->status, g_clientW, g_clientH, pct);
+        if (t->blockedCount > 0)
+            snprintf(stBuf, sizeof(stBuf), "%d%%  |  %d blocked  |  %s", pct, t->blockedCount, t->status);
+        else
+            snprintf(stBuf, sizeof(stBuf), "%s  |  %dx%d  |  %d%%", t->status, g_clientW, g_clientH, pct);
     }
     draw_str(dc, 10, CLIENT_H - 20, stBuf, (CLIENT_W - 88) / CHAR_W, g_th.statusText);
 
@@ -10924,6 +10993,10 @@ static void compose_frame(void)
     MoveToEx(dc, CLIENT_W - 11, CLIENT_H - 5, 0); LineTo(dc, CLIENT_W - 5, CLIENT_H - 11);
     MoveToEx(dc, CLIENT_W - 6,  CLIENT_H - 5, 0); LineTo(dc, CLIENT_W - 5, CLIENT_H - 6);
     DeleteObject(gpen);
+
+    /* 7. Overlays */
+    paint_suggestions(dc);
+    paint_menu(dc);
 }
 
 static void paint_all(void)
@@ -10940,7 +11013,8 @@ static void paint_video_only(void)
     static unsigned int s_lastStretchMs = 0;
     static unsigned int s_lastBlitMs = 0;
     unsigned int tSt0 = GetTickCount();
-    if (!g_hwnd || !g_memDC || !g_vidRectValid || g_tabCount <= 0) { paint_all(); return; }
+    if (!g_hwnd || !g_memDC || !g_vidRectValid || g_tabCount <= 0 ||
+        g_menuOpen || g_sugCount > 0) { paint_all(); return; } /* the video must not cover the overlays */
     TAB_STATE* t = g_tabs[g_activeTab];
     if (!t->video || wv_mode(t->video) == WV_MODE_NONE) return;
 
@@ -11052,7 +11126,8 @@ static int find_line_at(TAB_STATE* t, int mx, int my)
     for (int i = 0; i < t->lineCount; i++)
     {
         if (t->lines[i].height <= 0) continue;
-        if (docY >= t->lines[i].yPos && docY < t->lines[i].yPos + t->lines[i].height) return i;
+        if (docY < t->lines[i].yPos) break; /* sorted: nothing further down can match */
+        if (docY < t->lines[i].yPos + t->lines[i].height) return i;
     }
     return -1;
 }
@@ -11097,7 +11172,7 @@ static void submit_form_group(TAB_STATE* t, int formIdx)
     BYTE isPost = t->forms[formIdx].isPost;
     char action[MAX_URL]; s_copy(action, t->forms[formIdx].action, sizeof(action));
 
-    char query[512]; int qp = 0; query[0] = '\0';
+    char query[2048]; int qp = 0; query[0] = '\0';
     for (int i = 0; i < t->formCount; i++)
     {
         DOC_FORM* fm = &t->forms[i];
@@ -11105,14 +11180,23 @@ static void submit_form_group(TAB_STATE* t, int formIdx)
         if (fm->kind == FC_SUBMIT || fm->kind == FC_RESET) continue;
         if ((fm->kind == FC_CHECKBOX || fm->kind == FC_RADIO) && !fm->checked) continue;
         if (fm->kind == FC_HIDDEN && (!fm->value[0] || s_ieq(fm->name, "iflsig") || s_ieq(fm->name, "biw") || s_ieq(fm->name, "bih"))) continue;
-        char ev[160];
+        char en[128], ev[512], pair[648];
+        url_encode(fm->name, en, sizeof(en));
         url_encode(fm->value[0] ? fm->value : (fm->kind == FC_CHECKBOX || fm->kind == FC_RADIO ? "on" : ""), ev, sizeof(ev));
-        if (qp > 0 && qp < (int)sizeof(query) - 2) query[qp++] = '&';
-        qp += snprintf(query + qp, sizeof(query) - (size_t)qp, "%s=%s", fm->name, ev);
+        snprintf(pair, sizeof(pair), "%s=%s", en, ev);
+        int pl = (int)strlen(pair);
+        if (qp + pl + 2 > (int)sizeof(query)) break; /* a field is sent whole or not at all */
+        if (qp > 0) query[qp++] = '&';
+        memcpy(query + qp, pair, (size_t)pl + 1);
+        qp += pl;
     }
 
     g_focus = FOC_NONE; g_activeFormIdx = -1;
-    if (isPost)
+    if (!nav_allowed(t, action))
+    {
+        s_copy(t->status, "Blocked: a web page may not open local files or browser actions", sizeof(t->status));
+    }
+    else if (isPost)
     {
         tab_navigate_ex(t, action, 1, query);
     }
@@ -11188,7 +11272,7 @@ static void run_js_repl(TAB_STATE* t)
     {
         char nav[MAX_URL]; s_copy(nav, t->jsPendingNav, sizeof(nav));
         t->jsPendingNav[0] = '\0';
-        tab_navigate(t, nav, 1);
+        content_navigate(t, nav);
     }
 }
 
@@ -11203,18 +11287,27 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         g_hwnd = hwnd;
         g_memDC = CreateCompatibleDC(0);
         ensure_backbuffer();
-        apply_theme(0);
+        opt_load();
+        apply_theme(g_opt.dark);
         auth_init_and_load();
         bm_load_disk();
+        history_load();
 
-        char startUrl[MAX_URL]; s_copy(startUrl, "about:home", sizeof(startUrl));
+        char startUrl[MAX_URL]; startUrl[0] = '\0';
         const char* cmd = GetCommandLineA();
         if (cmd && cmd[0])
         {
             const char* sp = strchr(cmd, ' ');
             if (sp) { while (*sp == ' ') sp++; if (*sp) s_copy(startUrl, sp, sizeof(startUrl)); }
         }
-        open_new_tab(startUrl);
+        int front = session_load();
+        if (startUrl[0] || front < 0) open_new_tab(startUrl[0] ? startUrl : "about:home");
+        else
+        {
+            g_activeTab = front;
+            s_copy(g_tabs[front]->status, "Restoring the last session ...", sizeof(g_tabs[front]->status));
+            g_deferTab = front; /* loaded from the timer, after the window is on screen */
+        }
         SetTimer(hwnd, 1, 10, 0);
         compose_frame();
         return 0;
@@ -11225,6 +11318,14 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         int needFullPaint = 0;
         int needVideoPaint = 0;
         DWORD now = GetTickCount();
+        if (g_deferTab >= 0)
+        {
+            int idx = g_deferTab;
+            g_deferTab = -1;
+            if (idx < g_tabCount && idx == g_activeTab && g_tabs[idx]->sleeping) tab_activate(idx);
+            needFullPaint = 1;
+        }
+        if (g_persistDirty && (now - g_persistTick) >= 3000) persist_now();
         if (g_tabCount > 0)
         {
             TAB_STATE* t = g_tabs[g_activeTab];
@@ -11257,7 +11358,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     {
                         char nav[MAX_URL]; s_copy(nav, t->jsPendingNav, sizeof(nav));
                         t->jsPendingNav[0] = '\0';
-                        tab_navigate(t, nav, 1);
+                        content_navigate(t, nav);
                     }
                 }
             }
@@ -11272,7 +11373,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 needFullPaint = 1;
             }
         }
-        if (g_focus != FOC_NONE && (g_timerTickCount % 15) == 0)
+        if (g_focus != FOC_NONE && (g_timerTickCount % 50) == 0) /* 0.5 s: every blink repaints the window */
         {
             g_caretBlink = !g_caretBlink;
             needFullPaint = 1;
@@ -11305,10 +11406,32 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         int mx = (int)(lp & 0xFFFF), my = (int)((lp >> 16) & 0xFFFF);
         TAB_STATE* t = g_tabs[g_activeTab];
 
+        /* Overlays are on top of everything else */
+        if (g_menuOpen)
+        {
+            int row = (my - g_rcMenu.top - 3) / MENU_ROW_H;
+            if (pt_in(&g_rcMenu, mx, my) && my >= g_rcMenu.top + 3 && row < MI_COUNT) menu_command(row);
+            else g_menuOpen = 0;
+            paint_all(); return 0;
+        }
+        if (g_focus == FOC_URL && g_sugCount > 0 && pt_in(&g_rcSug, mx, my))
+        {
+            int row = (my - g_rcSug.top - 2) / SUG_ROW_H;
+            jg_ime_commit(&g_ime);
+            if (my >= g_rcSug.top + 2 && row < g_sugCount) url_go(t, row);
+            paint_all(); return 0;
+        }
+        if (!pt_in(&g_rcUrlBox, mx, my) && !pt_in(&g_rcGo, mx, my))
+        {
+            if (g_focus == FOC_URL) { jg_ime_commit(&g_ime); g_focus = FOC_NONE; }
+            url_focus_end();
+        }
+        if (pt_in(&g_rcMenuBtn, mx, my)) { g_menuOpen = 1; paint_all(); return 0; }
+
         for (int i = 0; i < g_tabCount; i++)
         {
             if (pt_in(&g_rcTabClose[i], mx, my)) { close_tab(i); paint_all(); return 0; }
-            if (pt_in(&g_rcTab[i], mx, my)) { g_activeTab = i; g_focus = FOC_NONE; g_hoverLinkIdx = -1; sync_url_bar_from_active(); paint_all(); return 0; }
+            if (pt_in(&g_rcTab[i], mx, my)) { tab_activate(i); paint_all(); return 0; }
         }
         if (pt_in(&g_rcNewTab, mx, my))   { open_new_tab("about:home"); paint_all(); return 0; }
         if (pt_in(&g_rcWinSmall, mx, my)) { g_isMaximized = 0; resize_browser_window(g_clientW + 4 - 120, g_clientH + 30 - 80); paint_all(); return 0; }
@@ -11325,7 +11448,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             paint_all();
             return 0;
         }
-        if (pt_in(&g_rcThemeBtn, mx, my))  { apply_theme(!g_darkMode); paint_all(); return 0; }
+        if (pt_in(&g_rcThemeBtn, mx, my))  { apply_theme(!g_darkMode); g_opt.dark = g_darkMode; opt_save(); paint_all(); return 0; }
         if (pt_in(&g_rcImeBtn, mx, my))
         {
             jg_ime_commit(&g_ime);
@@ -11342,20 +11465,20 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
 
-        if (pt_in(&g_rcBack, mx, my))     { if (t->histPos > 0) { t->histPos--; tab_navigate(t, t->hist[t->histPos], 0); paint_all(); } return 0; }
-        if (pt_in(&g_rcFwd, mx, my))      { if (t->histPos + 1 < t->histCount) { t->histPos++; tab_navigate(t, t->hist[t->histPos], 0); paint_all(); } return 0; }
+        if (pt_in(&g_rcBack, mx, my))     { tab_go_history(t, -1); paint_all(); return 0; }
+        if (pt_in(&g_rcFwd, mx, my))      { tab_go_history(t, 1); paint_all(); return 0; }
         if (pt_in(&g_rcReload, mx, my))   { tab_navigate(t, t->url, 0); paint_all(); return 0; }
         if (pt_in(&g_rcHome, mx, my))     { tab_navigate(t, "about:home", 1); paint_all(); return 0; }
         if (pt_in(&g_rcSecBadge, mx, my)) { tab_navigate(t, "about:headers", 1); paint_all(); return 0; }
-        if (pt_in(&g_rcUrlBox, mx, my))   { g_focus = FOC_URL; g_caretBlink = 1; paint_all(); return 0; }
-        if (pt_in(&g_rcGo, mx, my))       { g_focus = FOC_NONE; tab_navigate(t, g_urlEdit, 1); paint_all(); return 0; }
-        if (pt_in(&g_rcStar, mx, my))
+        if (pt_in(&g_rcUrlBox, mx, my))
         {
-            int idx = bm_find(t->url);
-            if (idx >= 0) { for (int k = idx; k < g_bookmarkCount - 1; k++) g_bookmarks[k] = g_bookmarks[k + 1]; g_bookmarkCount--; s_copy(t->status, "Removed bookmark", sizeof(t->status)); }
-            else { bm_add_entry(t->title, t->url); s_copy(t->status, "Saved bookmark (C:/bookmarks.txt)", sizeof(t->status)); }
-            bm_save_disk(); paint_all(); return 0;
+            /* First click selects the address, the second one puts the caret at its end */
+            if (g_focus == FOC_URL) { g_urlSelAll = 0; g_caretBlink = 1; }
+            else url_focus_begin();
+            paint_all(); return 0;
         }
+        if (pt_in(&g_rcGo, mx, my))       { jg_ime_commit(&g_ime); url_go(t, -1); paint_all(); return 0; }
+        if (pt_in(&g_rcStar, mx, my))     { bookmark_toggle(t); paint_all(); return 0; }
         if (pt_in(&g_rcFindBtn, mx, my)) { g_findOpen = !g_findOpen; g_focus = g_findOpen ? FOC_FIND : FOC_NONE; if (g_findOpen) find_update(0); paint_all(); return 0; }
         if (pt_in(&g_rcJsBtn, mx, my))   { t->jsConsoleOpen = !t->jsConsoleOpen; g_focus = t->jsConsoleOpen ? FOC_JS : FOC_NONE; g_caretBlink = 1; paint_all(); return 0; }
         if (pt_in(&g_rcSrcBtn, mx, my))  { t->viewSource = !t->viewSource; if (t->rawBody) parse_html_document(t, (const char*)t->rawBody, t->rawLen, 0, 0); paint_all(); return 0; }
@@ -11515,7 +11638,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                         {
                             char nav[MAX_URL]; s_copy(nav, t->jsPendingNav, sizeof(nav));
                             t->jsPendingNav[0] = '\0';
-                            tab_navigate(t, nav, 1);
+                            content_navigate(t, nav);
                         }
                     }
                     if (t->js) js_dispatch_event(t->js, fidBuf, "click", mx, my, 0);
@@ -11538,7 +11661,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (lidx >= 0 && lidx < t->linkCount)
             {
                 char href[MAX_URL]; s_copy(href, t->links[lidx].href, sizeof(href));
-                tab_navigate(t, href, 1); paint_all(); return 0;
+                content_navigate(t, href); paint_all(); return 0;
             }
         }
         paint_all(); return 0;
@@ -11551,7 +11674,8 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (lidx >= 0 && lidx < t->linkCount)
         {
             char href[MAX_URL]; s_copy(href, t->links[lidx].href, sizeof(href));
-            open_new_tab(href); paint_all();
+            if (nav_allowed(t, href)) open_new_tab_ex(href, t->isPrivate);
+            paint_all();
         }
         return 0;
     }
@@ -11621,9 +11745,14 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
 
+        if (g_menuOpen && vk == VK_ESCAPE) { g_menuOpen = 0; paint_all(); return 0; }
+        if (vk == 0x72 /* VK_F3 */ && g_findOpen) { find_update(shift ? -1 : 1); paint_all(); return 0; }
+
         if (ctrl)
         {
-            if (vk == 'L') { jg_ime_commit(&g_ime); g_focus = FOC_URL; g_caretBlink = 1; paint_all(); return 0; }
+            if (vk == 'L') { jg_ime_commit(&g_ime); url_focus_begin(); paint_all(); return 0; }
+            if (vk == 'S') { do_save_file(); return 0; }
+            if (modern_ctrl_key(t, vk, shift)) { jg_ime_commit(&g_ime); paint_all(); return 0; }
             if (vk == 'T') { jg_ime_commit(&g_ime); open_new_tab("about:home"); paint_all(); return 0; }
             if (vk == 'W') { jg_ime_commit(&g_ime); close_tab(g_activeTab); paint_all(); return 0; }
             if (vk == 'F') { jg_ime_commit(&g_ime); g_findOpen = 1; g_focus = FOC_FIND; g_caretBlink = 1; paint_all(); return 0; }
@@ -11638,7 +11767,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             if (vk == 'V' && g_focus == FOC_URL)
             {
-                if (OpenClipboard(hwnd)) { const char* c = (const char*)GetClipboardData(CF_TEXT); if (c && c[0]) { jg_ime_commit(&g_ime); s_copy(g_urlEdit, c, sizeof(g_urlEdit)); g_urlEditLen = (int)strlen(g_urlEdit); } CloseClipboard(); paint_all(); }
+                if (OpenClipboard(hwnd)) { const char* c = (const char*)GetClipboardData(CF_TEXT); if (c && c[0]) { jg_ime_commit(&g_ime); s_copy(g_urlEdit, c, sizeof(g_urlEdit)); g_urlEditLen = (int)strlen(g_urlEdit); g_urlSelAll = 0; g_urlTyped = 1; sug_update(); } CloseClipboard(); paint_all(); }
                 return 0;
             }
         }
@@ -11647,10 +11776,26 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
         if (g_focus == FOC_URL)
         {
-            if (vk == VK_RETURN) { jg_ime_commit(&g_ime); g_focus = FOC_NONE; tab_navigate(t, g_urlEdit, 1); paint_all(); return 0; }
-            if (vk == VK_ESCAPE) { jg_ime_commit(&g_ime); g_focus = FOC_NONE; sync_url_bar_from_active(); paint_all(); return 0; }
-            if (vk == VK_BACK && g_urlEditLen > 0) { jg_ime_backspace(&g_ime, g_urlEdit, MAX_URL, &g_urlEditLen); paint_all(); return 0; }
-            if (vk == VK_DELETE) { jg_ime_commit(&g_ime); g_urlEdit[0] = '\0'; g_urlEditLen = 0; paint_all(); return 0; }
+            if (vk == VK_RETURN) { jg_ime_commit(&g_ime); url_go(t, g_sugSel); paint_all(); return 0; }
+            if (vk == VK_ESCAPE) { jg_ime_commit(&g_ime); g_focus = FOC_NONE; url_focus_end(); sync_url_bar_from_active(); paint_all(); return 0; }
+            if (vk == VK_DELETE || (vk == VK_BACK && g_urlSelAll))
+            {
+                jg_ime_commit(&g_ime);
+                g_urlEdit[0] = '\0'; g_urlEditLen = 0; g_urlSelAll = 0;
+                sug_update(); paint_all(); return 0;
+            }
+            if (vk == VK_BACK && g_urlEditLen > 0)
+            {
+                jg_ime_backspace(&g_ime, g_urlEdit, MAX_URL, &g_urlEditLen);
+                g_urlTyped = 1; sug_update(); paint_all(); return 0;
+            }
+            if (g_sugCount > 0 && (vk == VK_DOWN || vk == VK_UP))
+            {
+                if (vk == VK_DOWN) g_sugSel = (g_sugSel + 1 < g_sugCount) ? g_sugSel + 1 : -1;
+                else g_sugSel = (g_sugSel >= 0) ? g_sugSel - 1 : g_sugCount - 1;
+                paint_all(); return 0;
+            }
+            if (g_urlSelAll && (vk == VK_END || vk == JG_KEY_END || vk == 0x27)) { g_urlSelAll = 0; paint_all(); return 0; }
             return 0;
         }
         if (g_focus == FOC_FIND)
@@ -11687,7 +11832,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         else if (vk == VK_HOME  || vk == JG_KEY_HOME)     { t->scrollY = 0; paint_all(); }
         else if (vk == VK_END   || vk == JG_KEY_END)      { t->scrollY = t->docHeight; paint_all(); }
         else if (vk == 0x20 && t->video && wv_mode(t->video) != WV_MODE_NONE) { wv_toggle_play(t->video, GetTickCount()); paint_all(); }
-        else if (vk == VK_BACK && t->histPos > 0) { t->histPos--; tab_navigate(t, t->hist[t->histPos], 0); paint_all(); }
+        else if (vk == VK_BACK && t->histPos > 0) { tab_go_history(t, -1); paint_all(); }
         return 0;
     }
     else if (msg == WM_CHAR)
@@ -11699,7 +11844,15 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
         if (g_focus == FOC_URL)
         {
-            if (jg_ime_input_char(&g_ime, g_urlEdit, MAX_URL, &g_urlEditLen, ch, kr)) paint_all();
+            if (g_urlSelAll)
+            {
+                jg_ime_commit(&g_ime);
+                g_urlEdit[0] = '\0'; g_urlEditLen = 0; g_urlSelAll = 0;
+            }
+            if (jg_ime_input_char(&g_ime, g_urlEdit, MAX_URL, &g_urlEditLen, ch, kr))
+            {
+                g_urlTyped = 1; sug_update(); paint_all();
+            }
         }
         else if (g_focus == FOC_FIND)
         {
@@ -11725,6 +11878,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     else if (msg == WM_DESTROY)
     {
         KillTimer(hwnd, 1);
+        persist_now();
         par_cleanup_all();
         ka_close_all();
         img_cache_clear();
@@ -11751,7 +11905,7 @@ void WinMainCRTStartup(void)
     wc.lpszClassName = "JGMiniWebBrowserPro3";
     RegisterClassA(&wc);
 
-    HWND hwnd = CreateWindowExA(0, "JGMiniWebBrowserPro3", "JG Mini Web Browser Pro v6",
+    HWND hwnd = CreateWindowExA(0, "JGMiniWebBrowserPro3", "JG Mini Web Browser Pro v7",
                                 WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                                 CW_USEDEFAULT, CW_USEDEFAULT, WIN_W, WIN_H, 0, 0, 0, 0);
     ShowWindow(hwnd, 1);

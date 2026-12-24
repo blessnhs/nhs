@@ -8,13 +8,15 @@
 #include "../DynamicMemory.h"
 #include "usb.h"
 #include "../utility.h"
+#include "../PIT.h"
+#include "../DebugLog.h"
 #include "../../../32bit/source/page.h"
 
 static list_t uhci = list_init();
 
 
 static void uhci_start(uhci_t* u);
-static void uhci_analysePortStatus(uhci_t* u, uint8_t j, uint16_t val);
+static void uhci_portCheck(uhci_t* u);
 static void uhci_handler(pciDev_t* device);
 static void uhci_initHC(uhci_t* u);
 static void uhci_resetHC(uhci_t* u);
@@ -38,7 +40,7 @@ void uhci_install(pciDev_t* PCIdev)
     u->PCIdevice->data = u;
     u->num = numHC++;
     u->enabledPortFlag = false;
-    u->periodicScheduled = false;
+
     u->interruptQHHead = 0;
 
     uint8_t i;
@@ -97,9 +99,23 @@ static void uhci_initHC(uhci_t* u)
     Printf("\nPCI Command Register plus bus master: %d", pci_configRead(u->PCIdevice, PCI_COMMAND, 2));
  #endif
 
-    irq_installPCIHandler(u->PCIdevice->irq, uhci_handler, u->PCIdevice);
+    if (!u->irqInstalled) // not again when the controller is restarted
+    {
+        irq_installPCIHandler(u->PCIdevice->irq, uhci_handler, u->PCIdevice);
+        u->irqInstalled = true;
+    }
 
     uhci_resetHC(u);
+}
+
+// All frames start with the interrupt QHs, the last of them links to the QH for control and bulk
+static void uhci_updateFrameList(uhci_t* u)
+{
+    void* first = u->interruptQHHead ? (void*)u->interruptQHHead : (void*)u->qhPointerVirt;
+    uint32_t entry = (uint32_t)paging_getPhysAddr(first) | BIT_QH;
+    uint32_t i;
+    for (i = 0; i < 1024; i++)
+        u->framelistAddrVirt->frPtr[i] = entry;
 }
 
 static void uhci_resetHC(uhci_t* u)
@@ -135,7 +151,8 @@ static void uhci_resetHC(uhci_t* u)
         rootPortCount = UHCIPORTMAX;
     }
 
-    hc_constructRootPorts(&u->hc, rootPortCount, &USB_UHCI);
+    if (!u->hc.rootPortCount)
+        hc_constructRootPorts(&u->hc, rootPortCount, &USB_UHCI);
 
   #ifdef _UHCI_DIAGNOSIS_
     Printf("\nUHCI root ports: %d", u->hc.rootPortCount);
@@ -153,7 +170,7 @@ static void uhci_resetHC(uhci_t* u)
         pci_configWrite_word(u->PCIdevice, UHCI_PCI_LEGACY_SUPPORT, UHCI_PCI_LEGACY_SUPPORT_STATUS); // resets support status bits in Legacy support register
         OutPortWord(u->bar + UHCI_USBCMD, UHCI_CMD_HCRESET); // reset hostcontroller
 
-        WAIT_FOR_CONDITION(!(InPortWord(u->bar + UHCI_USBCMD) & UHCI_CMD_HCRESET), 50, 10, "USBCMD_HCRESET timed out!");
+        WAIT_FOR_CONDITION(!(InPortWord(u->bar + UHCI_USBCMD) & UHCI_CMD_HCRESET), 50, MSTOCOUNT(1), "USBCMD_HCRESET timed out!");
 
         OutPortWord(u->bar + UHCI_USBINTR, 0); // switch off all interrupts
         OutPortWord(u->bar + UHCI_USBCMD,  0); // switch off the host controller
@@ -168,13 +185,15 @@ static void uhci_resetHC(uhci_t* u)
     }
 
     // We work with a single QH for bulk and control transfers
-    uhciQH_t* qh = AllocateMemory(sizeof(uhciQH_t));
-    uhci_fillQH(u, qh, 0, true);
-    u->qhPointerVirt = qh;
+    if (!u->qhPointerVirt) // the lists are kept when the controller is restarted
+    {
+        u->qhPointerVirt = AllocateMemory(sizeof(uhciQH_t));
+        u->framelistAddrVirt = usb_allocAligned(sizeof(frPtr_t), 4096);
+    }
+    uhci_fillQH(u, u->qhPointerVirt, 0, true);
 
     // frame list
-    u->framelistAddrVirt = (frPtr_t*)AllocateMemory(PAGE_DEFAULTSIZE);
-    MemSetl(u->framelistAddrVirt->frPtr, paging_getPhysAddr(qh) | BIT_QH, 1024);
+    uhci_updateFrameList(u);
 
     // define each millisecond one frame, provide physical address of frame list, and start at frame 0
     OutPortByte(u->bar + UHCI_SOFMOD, 0x40); // SOF cycle time: 12000. For a 12 MHz SOF counter clock input, this produces a 1 ms Frame period.
@@ -228,36 +247,30 @@ static void uhci_enablePorts(uhci_t* u)
     Printf("\n\n>>>uhci_enablePorts<<<\n");
   #endif
 
-    uint8_t j=0;
-    for (j=0; j < u->hc.rootPortCount; j++)
-    {
-        uhci_resetPort(u, j);
-    }
-
     u->enabledPortFlag = true;
-    for (j=0; j < u->hc.rootPortCount; j++)
-    {
-        uint16_t val = InPortWord(u->bar + UHCI_PORTSC1 + 2*j);
-        Printf("\nport %d: %d ", j+1, val);
-        uhci_analysePortStatus(u, j, val);
-    }
+    uhci_portCheck(u);
 }
 
 static void uhci_resetPort(uhci_t* u, uint8_t port)
 {
     OutPortWord(u->bar + UHCI_PORTSC1 + 2*port, UHCI_PORT_RESET);
-    Sleep(50); // USB 2.0 spec: 50ms root port reset
-    OutPortWord(u->bar + UHCI_PORTSC1 + 2*port, InPortWord(u->bar + UHCI_PORTSC1 + 2*port) & ~UHCI_PORT_RESET); // clear reset bit
+    usb_delayMs(50); // USB 2.0 spec: 50ms root port reset
+    OutPortWord(u->bar + UHCI_PORTSC1 + 2*port, InPortWord(u->bar + UHCI_PORTSC1 + 2*port) & ~(UHCI_PORT_RESET | UHCI_PORT_CHANGE_BITS)); // clear reset bit
 
     // wait and check, whether reset bit is really zero
     WAIT_FOR_CONDITION((InPortWord(u->bar + UHCI_PORTSC1 + 2 * port) & UHCI_PORT_RESET) == 0, 20, 20, "\nTimeour Error: Port did not reset! ");
 
-    Sleep(10);
-
-    // Enable
-    OutPortWord(u->bar + UHCI_PORTSC1 + 2 * port, UHCI_PORT_CS_CHANGE | UHCI_PORT_ENABLE_CHANGE // clear Change-Bits Connected and Enabled
-             | UHCI_PORT_ENABLE);      // set Enable-Bit
-    Sleep(10);
+    // Enable at once: without traffic for 3 ms the device would go to suspend
+    uint8_t n;
+    for (n = 0; n < 10; n++)
+    {
+        OutPortWord(u->bar + UHCI_PORTSC1 + 2 * port, UHCI_PORT_CHANGE_BITS // clear Change-Bits Connected and Enabled
+                 | UHCI_PORT_ENABLE);      // set Enable-Bit
+        WaitUsingDirectPIT(60);
+        if (InPortWord(u->bar + UHCI_PORTSC1 + 2 * port) & UHCI_PORT_ENABLE)
+            break;
+    }
+    usb_delayMs(10); // reset recovery
 
   #ifdef _UHCI_DIAGNOSIS_
     Printf("Port Status: %d", InPortWord(u->bar + UHCI_PORTSC1 + 2 * port));
@@ -308,50 +321,11 @@ static void uhci_handler(pciDev_t* device)
         return;
     }
 
-    if (!(val & UHCI_STS_USBINT))
-    {
-        Printf("\nUSB UHCI %d: ", u->num);
-    }
+    OutPortWord(reg, val); // reset interrupt
 
-
-    if (val & UHCI_STS_USBINT)
-    {
-      #ifdef _UHCI_DIAGNOSIS_
-        Printf("Frame: %d - USB transaction completed", InPortWord(u->bar + UHCI_FRNUM));
-      #endif
-        OutPortWord(reg, UHCI_STS_USBINT); // reset interrupt
-    }
-
-    if (val & UHCI_STS_RESUME_DETECT)
-    {
-        Printf("Resume Detect");
-        OutPortWord(reg, UHCI_STS_RESUME_DETECT); // reset interrupt
-    }
-
-    if (val & UHCI_STS_HCHALTED)
-    {
-        Printf("Host Controller Halted");
-        OutPortWord(reg, UHCI_STS_HCHALTED); // reset interrupt
-    }
-
-    if (val & UHCI_STS_HC_PROCESS_ERROR)
-    {
-        Printf("Host Controller Process Error");
-        OutPortWord(reg, UHCI_STS_HC_PROCESS_ERROR); // reset interrupt
-    }
-
-    if (val & UHCI_STS_USB_ERROR)
-    {
-        Printf("USB Error");
-        OutPortWord(reg, UHCI_STS_USB_ERROR); // reset interrupt
-    }
-
-    if (val & UHCI_STS_HOST_SYSTEM_ERROR)
-    {
-        Printf("Host System Error");
-        OutPortWord(reg, UHCI_STS_HOST_SYSTEM_ERROR); // reset interrupt
-        pci_analyzeHostSystemError(u->PCIdevice);
-    }
+    // The restart sleeps and takes locks, uhci_pollDisk() does it.
+    if (val & (UHCI_STS_HC_PROCESS_ERROR | UHCI_STS_HOST_SYSTEM_ERROR))
+        u->restartPending = true;
 }
 
 
@@ -383,60 +357,75 @@ static void uhci_showPortState(uint16_t val)
   #endif
 }
 
-static void uhci_analysePortStatus(uhci_t* u, uint8_t j, uint16_t val)
+static void uhci_portCheck(uhci_t* u)
 {
-    hc_port_t* port = hc_getPort(&u->hc, j);
-
-    if (val & UHCI_PORT_LOWSPEED_DEVICE)
-        Printf("Lowspeed");
-    else
-        Printf("Fullspeed");
-
-    if ((val & UHCI_PORT_CS) && !port->connected)
+    uint8_t j;
+    for (j=0; j < u->hc.rootPortCount; j++)
     {
-        Printf(" device attached.");
-        port->connected = true;
-        Sleep(50); // Wait until power is stable (USB 2.0, 9.1.2)
+        hc_port_t* port = u->hc.ports.data[j];
+        uint16_t reg = u->bar + UHCI_PORTSC1 + 2*j;
+        uint16_t val = InPortWord(reg);
+
+        // Acknowledge changes, but do not write 0 to the enable bit of a working port
+        if (val & UHCI_PORT_CHANGE_BITS)
+            OutPortWord(reg, val);
+        if (val & UHCI_PORT_CS_CHANGE)
+            port->probeAttempts = 0;
+
+        // A quick replug shows "connected" again, but the old device is gone all the same.
+        if (port->device && ((val & UHCI_PORT_CS_CHANGE) || !(val & UHCI_PORT_CS)))
+        {
+            Printf("\nUHCI %d: Port %d: device removed", u->num, j+1);
+            hc_detachHubChildDevice(&u->hc, j);
+        }
+
+        if (!(val & UHCI_PORT_CS) || port->connected || port->probeAttempts >= 3)
+            continue;
+
+        port->probeAttempts++;
+        usb_delayMs(100); // Wait until power is stable (USB 2.0, 9.1.2)
+        val = InPortWord(reg);
+        if (!(val & UHCI_PORT_CS))
+            continue;
+        Printf("\nUHCI %d: Port %d: %s device attached", u->num, j+1,
+               (val & UHCI_PORT_LOWSPEED_DEVICE) ? "Lowspeed" : "Fullspeed");
         uhci_resetPort(u, j);   // reset on attached
-      #ifdef _UHCI_DIAGNOSIS_
-        //waitForKeyStroke();
-      #endif
+        uhci_showPortState(InPortWord(reg));
 
         hc_setupUSBDevice(&u->hc, j, (val&UHCI_PORT_LOWSPEED_DEVICE)?USB_LOWSPEED:USB_FULLSPEED);
+
+        // Enumeration failed: clean up and try again in the next cycle
+        if (!port->device || !port->device->ready)
+            hc_detachHubChildDevice(&u->hc, j);
     }
-    else if (!(val & UHCI_PORT_CS) && port->connected)
-    {
-        Printf(" device removed.");
-        port->connected = false;
-
-        if (port->device)
-        {
-            usb_destroyDevice(port->device);
-            port->device = 0;
-        }
-    }
-
-    uhci_showPortState(val);
-
-
 }
 
 void uhci_pollDisk(port_t* dev)
 {
+    if (!dev || !dev->data) return;
     uhci_t* u = (uhci_t*)((hc_port_t*)dev->data)->hc;
+    if (!u || !u->enabledPortFlag) return;
+    if (dev->data != hc_getPort(&u->hc, 0)) return; // once per controller and cycle
 
-    uint8_t j=0;
-    for (j=0; j < u->hc.rootPortCount; j++)
+    if (u->restartPending)
     {
-        uint16_t val = InPortWord(u->bar + UHCI_PORTSC1 + 2*j);
-
-        if (val & UHCI_PORT_CS_CHANGE)
+        u->restartPending = false;
+        DebugLog_Write("UHCI", "FATAL_ERROR restarts=%u", (unsigned)u->restarts);
+        uint8_t j;
+        for (j = 0; j < u->hc.rootPortCount; j++)
+            if (u->hc.ports.data[j]->device)
+                hc_detachHubChildDevice(&u->hc, j);
+        if (u->restarts >= 3)
         {
-            OutPortWord(u->bar + UHCI_PORTSC1 + 2*j, UHCI_PORT_CS_CHANGE);
-            Printf("\nUHCI %d: Port %d changed: ", u->num, j+1);
-            uhci_analysePortStatus(u, j, val);
+            u->enabledPortFlag = false; // broken hardware, do not loop forever
+            return;
         }
+        u->restarts++;
+        uhci_start(u);
+        return;
     }
+
+    uhci_portCheck(u);
 }
 
 
@@ -453,7 +442,10 @@ void uhci_setupTransfer(usb_transfer_t* transfer)
 {
     uhci_t* u = (uhci_t*)((hc_port_t*)transfer->device->port->data)->hc;
     if (transfer->type == USB_INTERRUPT)
-        transfer->data = AllocateMemory(sizeof(uhciQH_t) * 16);
+    {
+        transfer->data = AllocateMemory(sizeof(uhci_intQH_t));
+        MemSet(transfer->data, 0, sizeof(uhci_intQH_t));
+    }
     else
         transfer->data = u->qhPointerVirt; // Use main QH
 }
@@ -542,25 +534,32 @@ void uhci_scheduleTransfer(usb_transfer_t* transfer)
     uhciTD_t* firstTD = ((usb_transaction_t*)transfer->transactions.head->data)->data;
     if (transfer->type == USB_INTERRUPT)
     {
-        uhciQH_t* qh = (uhciQH_t*)transfer->data;
+        uhci_intQH_t* iqh = transfer->data;
+        usb_lock(&u->intLock);
         // Chain this Interrupt QH in front of any existing Interrupt QHs -> main async QH
+        iqh->next = u->interruptQHHead;
         if (u->interruptQHHead != 0)
-            qh->next = (uint32_t)(paging_getPhysAddr(u->interruptQHHead) | BIT_QH);
+            iqh->qh.next = (uint32_t)(paging_getPhysAddr(u->interruptQHHead) | BIT_QH);
         else
-            qh->next = (uint32_t)(paging_getPhysAddr(u->qhPointerVirt) | BIT_QH);
+            iqh->qh.next = (uint32_t)(paging_getPhysAddr(u->qhPointerVirt) | BIT_QH);
 
-        qh->transfer = (uint32_t)(paging_getPhysAddr(firstTD) & 0xFFFFFFF0);
-        u->interruptQHHead = qh;
-        u->periodicScheduled = true;
-
-        // Point periodic frame list slots to the head of the chained Interrupt QH list
-        size_t i;
-        uint32_t headEntry = (uint32_t)(paging_getPhysAddr(u->interruptQHHead) | BIT_QH);
-        for (i = 0; i < 1024; i++)
-            u->framelistAddrVirt->frPtr[i] = headEntry;
+        iqh->qh.transfer = (uint32_t)(paging_getPhysAddr(firstTD) & 0xFFFFFFF0);
+        u->interruptQHHead = iqh;
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        uhci_updateFrameList(u);
+        usb_unlock(&u->intLock);
     }
     else
     {
+        // Stop the queue at a short IN packet, so that the rest does not take data
+        // that belongs to the next transfer.
+        element* elem;
+        if (transfer->type != USB_ISOCHRONOUS)
+            for (elem = transfer->transactions.head; elem != transfer->transactions.tail; elem = elem->next)
+                if (((usb_transaction_t*)elem->data)->type == USB_TT_IN)
+                    ((uhciTD_t*)((usb_transaction_t*)elem->data)->data)->shortPacketDetect = 1;
+
+        usb_lock(&u->lock); // released in uhci_waitForTransfer
         uhci_fillQH(u, transfer->data, firstTD, true);
     }
 
@@ -593,10 +592,11 @@ bool uhci_pollTransfer(usb_transfer_t* transfer)
     for (elem = transfer->transactions.head; elem; elem = elem->next)
     {
         uhciTD_t* uTD = ((usb_transaction_t*)elem->data)->data;
-        MemCpy(uTD, uTD + 1, sizeof(*uTD));
-        uTD->dataToggle = transfer->endpoint->toggle;
+        // After an error the device still expects the same toggle
+        uTD[1].dataToggle = transfer->success ? transfer->endpoint->toggle : uTD->dataToggle;
         if (transfer->success)
             transfer->endpoint->toggle = !transfer->endpoint->toggle;
+        MemCpy(uTD, uTD + 1, sizeof(*uTD));
     }
 
     // Re-arm QH transfer pointer ONLY (do NOT overwrite qh->next so sibling HID QHs stay chained!)
@@ -607,54 +607,109 @@ bool uhci_pollTransfer(usb_transfer_t* transfer)
     return transfer->success;
 }
 
+// Length fields are stored as n-1, 0x7FF stands for 0
+static uint32_t uhci_tdRequested(const uhciTD_t* uTD) { return (uTD->maxLength    + 1U) & 0x7FF; }
+static uint32_t uhci_tdDone(const uhciTD_t* uTD)      { return (uTD->actualLength + 1U) & 0x7FF; }
+
+// Device is gone, or the root port it is plugged into lost its connection
+static bool uhci_unplugged(uhci_t* u, usb_transfer_t* transfer)
+{
+    if (transfer->device->gone)
+        return true;
+    uint8_t j;
+    for (j = 0; j < u->hc.rootPortCount; j++)
+        if (u->hc.ports.data[j] == transfer->device->port->data)
+            return !(InPortWord(u->bar + UHCI_PORTSC1 + 2*j) & UHCI_PORT_CS);
+    return false;
+}
+
 void uhci_waitForTransfer(usb_transfer_t* transfer)
 {
     uhci_t* u = (uhci_t*)((hc_port_t*)transfer->device->port->data)->hc; // HC
+    transfer->actualLength = 0;
+    if (transfer->type == USB_INTERRUPT) // polled, not waited for
+        return;
 
     // wait for completion
-    uint32_t timeout = 250; // Wait up to 250*2ms = 500ms
+    QWORD timeoutMs = transfer->timeoutMs ? transfer->timeoutMs : 5000;
+    QWORD start = GetTickCount();
+    uint32_t loops = 0;
+    uhciQH_t* qh = transfer->data;
+    element* const tail = transfer->transactions.tail;
+    element* shortElem = 0; // IN transaction that ended with a short packet
     element* dlE = transfer->transactions.head;
-    bool tdError = false;
-    while (timeout > 0)
+    while (dlE)
     {
-        uhciTD_t* uTD = ((usb_transaction_t*)dlE->data)->data;
+        volatile uhciTD_t* uTD = ((usb_transaction_t*)dlE->data)->data;
 
-        while (!uTD->active)
+        if (!uTD->active)
         {
             // If this TD failed (e.g. STALL or CRC/timeout), UHCI halts the QH
-            // and subsequent TDs will never execute — stop waiting immediately!
-            if (uTD->stall || uTD->crc_timeoutError || uTD->bitstuffError ||
-                uTD->babbleDetected || uTD->dataBufferError)
-            {
-                tdError = true;
+            // and subsequent TDs will never execute: stop waiting immediately!
+            if (!isTransactionSuccessful((uhciTD_t*)uTD))
                 break;
+            if (transfer->type != USB_ISOCHRONOUS && ((usb_transaction_t*)dlE->data)->type == USB_TT_IN &&
+                uhci_tdDone((uhciTD_t*)uTD) < uhci_tdRequested((uhciTD_t*)uTD))
+            {
+                shortElem = dlE;
+                if (transfer->type != USB_CONTROL || dlE == tail)
+                    break;
+                // Skip the other data stages, continue with the status stage
+                qh->transfer = (uint32_t)(paging_getPhysAddr(((usb_transaction_t*)tail->data)->data) & 0xFFFFFFF0);
+                dlE = tail;
+                continue;
             }
             dlE = dlE->next;
-            if (dlE == 0)
-                break;
-            uTD = ((usb_transaction_t*)dlE->data)->data;
+            continue;
         }
-        if (dlE == 0 || tdError)
+
+        if (uhci_unplugged(u, transfer))
             break;
-        Sleep(2);
-        timeout--;
-    }
-    if (timeout == 0)
-    {
-        Printf("\nUHCI: Timeout!");
+        if (GetTickCount() - start >= timeoutMs || loops >= 2000 + timeoutMs)
+        {
+            if (timeoutMs >= 1000)
+                DebugLog_Write("UHCI", "XFER_TIMEOUT dev=%u ep=%u type=%u", (unsigned)transfer->device->num,
+                               (unsigned)transfer->endpoint->address, (unsigned)transfer->type);
+            break;
+        }
+        if (loops++ >= 2000)
+            usb_delayMs(1);
+        else
+            __asm__ volatile("pause");
     }
 
-    // stop scheduler, if nothing more to do
-    if (!u->periodicScheduled)
-        OutPortWord(u->bar + UHCI_USBCMD, InPortWord(u->bar + UHCI_USBCMD) & ~UHCI_CMD_RS);
+    // Take the TDs away from the controller. It may use them until the end of the frame.
+    bool idle = (qh->transfer & BIT_T) != 0;
+    qh->transfer = BIT_T;
+    if (!idle)
+        usb_delayMs(2);
+    usb_unlock(&u->lock);
 
-    // check conditions and save data
+    // check conditions
+    transfer->success = true;
     element* elem;
     for (elem = transfer->transactions.head; elem != 0; elem = elem->next)
     {
-        uhciTD_t* uTD = ((usb_transaction_t*)elem->data)->data;
-        uhci_showStatusbyteTD(uTD);
-        transfer->success = transfer->success && isTransactionSuccessful(uTD); // executed w/o error
+        usb_transaction_t* uT = elem->data;
+        uhciTD_t* uTD = uT->data;
+        if (!isTransactionSuccessful(uTD))
+        {
+            uhci_showStatusbyteTD(uTD);
+            transfer->success = false;
+            if (transfer->type == USB_BULK)
+                transfer->endpoint->toggle = uTD->dataToggle; // this packet was not transferred
+            break;
+        }
+        if (uT->type != USB_TT_SETUP)
+            transfer->actualLength += uhci_tdDone(uTD);
+        if (elem == shortElem)
+        {
+            if (transfer->type == USB_BULK && elem->next)
+                transfer->endpoint->toggle = ((uhciTD_t*)((usb_transaction_t*)elem->next->data)->data)->dataToggle;
+            else if (transfer->type == USB_CONTROL && elem != tail) // only the status stage is left
+                transfer->success = isTransactionSuccessful(((usb_transaction_t*)tail->data)->data);
+            break;
+        }
     }
 
     #ifdef _UHCI_DIAGNOSIS_
@@ -681,20 +736,44 @@ void uhci_waitForTransfer(usb_transfer_t* transfer)
         Printf("\nTransfer successful.");
         #endif
     }
-    else
-    {
-        Printf("\nTransfer failed.");
-    }
 }
 
 void uhci_destructTransfer(usb_transfer_t* transfer)
 {
-	element* elem;
+    if (transfer->type == USB_INTERRUPT && transfer->data)
+    {
+        // Unlink the QH, wait until the controller has left the current frame, then free it
+        uhci_t* u = (uhci_t*)((hc_port_t*)transfer->device->port->data)->hc;
+        uhci_intQH_t* iqh = transfer->data;
+        uhci_intQH_t* prev = 0;
+        uhci_intQH_t* cur;
+        usb_lock(&u->intLock);
+        for (cur = u->interruptQHHead; cur && cur != iqh; cur = cur->next)
+            prev = cur;
+        if (cur && prev)
+        {
+            prev->next = iqh->next;
+            prev->qh.next = iqh->qh.next;
+        }
+        else if (cur)
+        {
+            u->interruptQHHead = iqh->next;
+            uhci_updateFrameList(u);
+        }
+        usb_unlock(&u->intLock);
+        usb_delayMs(2);
+        FreeMemory(iqh);
+        transfer->data = 0;
+    }
+
+    element* elem;
     for (elem = transfer->transactions.head; elem != 0; elem = elem->next)
     {
         uhciTD_t* uTD = ((usb_transaction_t*)elem->data)->data;
-
-        FreeMemory(uTD->virtBuffer);
+        if (!uTD)
+            continue;
+        if (uTD->virtBuffer)
+            FreeMemory(uTD->virtBuffer);
         FreeMemory(uTD);
     }
 

@@ -96,7 +96,7 @@ void xhci_install(pciDev_t* PCIdev)
     x->PCIdevice          = PCIdev;
     x->PCIdevice->data    = x;
     x->CmdPending         = 0;
-    InitializeMutex(&x->ringLock);
+
 
     // Get MMIO space
     x->bar = 0;
@@ -615,8 +615,9 @@ static xhci_LinkTRB_t* xhci_enqueueCommand(xhci_t* x, xhci_LinkTRB_t* pCmd)
     // 짝을 이루며, 그 함수 끝에서 해제된다(재귀 뮤텍스라 연속 명령/제어 전송 중첩 허용).
     // 기존에는 장치 열거·LED 요청·디스크 오류 복구가 동시에 명령 링 enqueue 포인터와
     // CmdPending 카운터를 건드려 링이 깨지거나 남의 명령 완료를 자기 것으로 오인할 수 있었다.
-    Lock(&x->ringLock);
+    usb_lock(&x->ringLock);
 
+    x->cmdPhys = paging_getPhysAddr(x->virtEnqCmdRingPtr);
     pCmd->cycle = x->CmdRingProducerCycleState;
     MemCpy(x->virtEnqCmdRingPtr, pCmd, sizeof(xhci_LinkTRB_t));
 
@@ -624,7 +625,9 @@ static xhci_LinkTRB_t* xhci_enqueueCommand(xhci_t* x, xhci_LinkTRB_t* pCmd)
 
     x->virtEnqCmdRingPtr++;
     x->CmdCounter++;
-    __atomic_add_fetch(&x->CmdPending, 1, __ATOMIC_RELAXED);
+    // One command at a time: a completion that arrives after CMD_TIMEOUT must not be
+    // taken for the completion of the next command (see TRB_EVENT_CMD_COMPLETE).
+    __atomic_store_n(&x->CmdPending, 1, __ATOMIC_RELEASE);
     showCounter(x, 0);
 
     // Found end of ring, goto start
@@ -702,7 +705,7 @@ static void xhci_ringDoorbellAndWait_HC(xhci_t* x)
     }
 
     // [FIX] xhci_enqueueCommand()에서 잡은 명령 링 락 해제
-    Unlock(&x->ringLock);
+    usb_unlock(&x->ringLock);
 }
 
 static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTRB_t* pTransfer, uint8_t slotNr, uint8_t DCI)
@@ -1182,7 +1185,8 @@ static void xhci_parseEvents(xhci_t* x)
                 textColor(TEXT);
               #endif
 
-                if (events->completionCode != 1) xhciLastCommandError = events->completionCode;
+                bool expected = (((uint64_t)events->eventDataHi << 32) | events->eventDataLo) == x->cmdPhys;
+                if (expected && events->completionCode != 1) xhciLastCommandError = events->completionCode;
                 uint8_t j=0;
                 for (j=0; j<MAX_HC_PORTS; j++)
                 {
@@ -1200,8 +1204,8 @@ static void xhci_parseEvents(xhci_t* x)
                 }
 
                 // Publish the slot result before announcing command completion.
-                if (__atomic_load_n(&x->CmdPending, __ATOMIC_RELAXED) > 0)
-                    __atomic_sub_fetch(&x->CmdPending, 1, __ATOMIC_RELEASE);
+                if (expected)
+                    __atomic_store_n(&x->CmdPending, 0, __ATOMIC_RELEASE);
 
               #ifdef _XHCI_DIAGNOSIS_
                 xhci_showTRBType(((xhci_LinkTRB_t*)paging_getVirtAddr(events->eventDataLo))->TRBtype);
@@ -1635,6 +1639,7 @@ void xhci_reconfigureEndpoint(usb_device_t* dev, usb_endpoint_t* ep)
     if (epSt == 1 || epSt == 2)
         xhci_stopAndFlushEndpoint(x, slotNr, dci, false);
 
+    usb_lock(&x->ringLock); // the input context is shared by all endpoints of the slot
     xhci_InputContext_t* inputContext = x->devInputContextPtr[slotNr - 1];
     inputContext->ICC.D = BIT(dci);
     inputContext->ICC.A = BIT(0) | BIT(dci);
@@ -1652,10 +1657,22 @@ void xhci_reconfigureEndpoint(usb_device_t* dev, usb_endpoint_t* ep)
     xhci_ringDoorbellAndWait_HC(x);
 
     inputContext->ICC.D = 0;
+    usb_unlock(&x->ringLock);
     DebugLog_Write("XHCI", "RECFG_EP slot=%u dci=%u mps=%u burst=%u esit=%u iv=%u st=%u",
                    slotNr, dci, (unsigned)pEP[dci - 1].maxPacketSize,
                    (unsigned)pEP[dci - 1].maxBurstSize, (unsigned)pEP[dci - 1].maxESITPayload,
                    (unsigned)pEP[dci - 1].interval, (unsigned)xhci_getEndpointState(x, slotNr, dci));
+}
+
+// CLEAR_FEATURE(ENDPOINT_HALT) sets the device back to DATA0. The controller keeps its own
+// toggle/sequence number, which only starts again when the endpoint is dropped and added.
+void xhci_resetEndpointToggle(usb_device_t* dev, usb_endpoint_t* ep)
+{
+    if (!dev || dev->gone || !ep || ep->type == EP_CONTROL)
+        return;
+    usb_lock(&ep->lock); // no transfer may be on the ring
+    xhci_reconfigureEndpoint(dev, ep);
+    usb_unlock(&ep->lock);
 }
 
 static void xhci_Evaluate_Context_Command(xhci_t* x, uint8_t slotNr)
@@ -1747,7 +1764,7 @@ void xhci_setupTransfer(usb_transfer_t* transfer)
     if (transfer->type == USB_CONTROL)
     {
         xhci_t* xl = (xhci_t*)((hc_port_t*)transfer->device->port->data)->hc;
-        Lock(&xl->ringLock);
+        usb_lock(&xl->ringLock);
     }
 
   #ifdef _XHCI_DIAGNOSIS_
@@ -1932,7 +1949,8 @@ void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransactio
         xTransaction->TDBuffer = xhci_alloc_dma_buf(length, &xTransaction->TDBufferAlloc);
         if (!xTransaction->TDBuffer)
             return;
-        MemSet(xTransaction->TDBuffer, 0, length);
+        if (transfer->type != USB_BULK) // bulk copies only the received bytes, see xhci_waitForTransfer
+            MemSet(xTransaction->TDBuffer, 0, length);
 
         uint64_t bufPhys = (uint64_t)paging_getPhysAddr(xTransaction->TDBuffer);
         TD.dataBufferPtrLo = (uint32_t)(bufPhys & 0xFFFFFFFFULL);
@@ -2318,7 +2336,7 @@ void xhci_destructTransfer(usb_transfer_t* transfer)
     if (transfer->type == USB_CONTROL)
     {
         xhci_t* xl = (xhci_t*)((hc_port_t*)transfer->device->port->data)->hc;
-        Unlock(&xl->ringLock);
+        usb_unlock(&xl->ringLock);
     }
 
     if ((uintptr_t)transfer->data == 5) // SET_ADDRESS

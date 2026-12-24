@@ -242,6 +242,15 @@ void usb_destroyHID(usb_interface_t* interface)
         return;
     if (hid->buffer)
     {
+        // Keys and buttons that are held while unplugging would stay pressed forever:
+        // hand an "all released" report to the parser. The tablet keeps its position.
+        if (hid->interruptTransfer.handler == &parseTabletReport)
+            hid->buffer[0] = 0;
+        else
+            MemSet(hid->buffer, 0, hid->reportSize);
+        if (hid->interruptTransfer.handler)
+            hid->interruptTransfer.handler(&hid->interruptTransfer, hid);
+
         usb_destructTransfer(&hid->interruptTransfer);
         FreeMemory(hid->buffer);
     }

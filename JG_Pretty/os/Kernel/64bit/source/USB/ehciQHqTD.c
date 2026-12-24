@@ -8,6 +8,7 @@
 #include "usb_hc.h"
 #include "../utility.h"
 #include "../DynamicMemory.h"
+#include "../DebugLog.h"
 /////////////////////
 // Queue Head (QH) //
 /////////////////////
@@ -71,9 +72,14 @@ static void* allocQTDbuffer(ehci_qtd_t* td, void** buffer, size_t size)
         MemSet(*buffer, 0, size);
     }
 
-    td->buffer0 = paging_getPhysAddr(*buffer);
-    if ((PAGESIZE - td->buffer0%PAGESIZE) < size)
-        td->buffer1 = alignDown(paging_getPhysAddr(*buffer+1024), PAGESIZE);
+    // The first pointer has a byte offset, the others are 4 KiB page addresses
+    uint32_t addr = (uint32_t)paging_getPhysAddr(*buffer);
+    uint32_t page = addr & ~(EHCI_PAGE - 1);
+    td->buffer0 = addr;
+    td->buffer1 = page + 1 * EHCI_PAGE;
+    td->buffer2 = page + 2 * EHCI_PAGE;
+    td->buffer3 = page + 3 * EHCI_PAGE;
+    td->buffer4 = page + 4 * EHCI_PAGE;
 
     return *buffer;
 }
@@ -152,61 +158,136 @@ static void enableAsyncScheduler(ehci_t* e)
 {
     e->OpRegs->USBCMD |= CMD_ASYNCH_ENABLE;
 
-    WAIT_FOR_CONDITION(e->OpRegs->USBSTS & STS_ASYNC_ENABLED, 70, 100, "\nTimeout Error - STS_ASYNC_ENABLED not set!"); // wait until it is really on
+    EHCI_WAIT(e->OpRegs->USBSTS & STS_ASYNC_ENABLED, 20); // wait until it is really on
 }
 
 void ehci_initializeAsyncScheduler(ehci_t* e)
 {
     if (!e->idleQH)
     {
-        e->idleQH = e->tailQH = AllocateMemory(sizeof(ehci_qhd_t));
+        e->idleQH = AllocateMemory(sizeof(ehci_qhd_t));
+    }
+    if (!e->stopQTD)
+    {
+        ehci_qtd_t* stop = AllocateMemory(sizeof(ehci_qtd_t));
+        MemSet(stop, 0, sizeof(ehci_qtd_t)); // not active
+        stop->next = stop->nextAlt = 0x1;
+        e->stopQTD = stop;
     }
     ehci_createQH(e->idleQH, paging_getPhysAddr(e->idleQH), 0, 1, 0, 0, 0, 0);
     e->OpRegs->ASYNCLISTADDR = paging_getPhysAddr(e->idleQH);
     enableAsyncScheduler(e);
 }
 
-void ehci_addToAsyncScheduler(ehci_t* e, usb_transfer_t* transfer, uint8_t velocity)
+// Finished means: all done, halted, or ended early by a short packet
+static bool ehci_transferFinished(usb_transfer_t* transfer)
 {
+    element* elem;
+    for (elem = transfer->transactions.head; elem != 0; elem = elem->next)
+    {
+        usb_transaction_t* uT = elem->data;
+        ehci_qtdToken_t token = *(volatile ehci_qtdToken_t*)&((ehci_transaction_t*)uT->data)->qTD->token;
+        if (token.status & BIT(7))
+            return false;
+        if (token.status & BIT(6))
+            return true;
+        if (uT->type == USB_TT_IN && token.bytes > 0)
+        {
+            if (transfer->type != USB_CONTROL || elem == transfer->transactions.tail)
+                return true;
+            uT = transfer->transactions.tail->data; // continues with the status stage
+            token = *(volatile ehci_qtdToken_t*)&((ehci_transaction_t*)uT->data)->qTD->token;
+            return !(token.status & BIT(7));
+        }
+    }
+    return true;
+}
+
+// Device is gone, or the root port it is plugged into lost its connection
+static bool ehci_unplugged(ehci_t* e, usb_transfer_t* transfer)
+{
+    if (transfer->device->gone)
+        return true;
+    uint8_t j;
+    for (j = 0; j < e->hc.rootPortCount; j++)
+        if (e->hc.ports.data[j] == transfer->device->port->data)
+            return !(e->OpRegs->PORTSC[j] & PSTS_CONNECTED);
+    return false;
+}
+
+// After unlinking a QH the controller may still have it cached until it answers the doorbell
+static bool ehci_ringDoorbell(ehci_t* e)
+{
+    e->OpRegs->USBSTS = STS_ASYNC_INT;
+    e->USBasyncIntPending = true;
+    e->OpRegs->USBCMD |= CMD_ASYNCH_INT_DOORBELL;
+
+    uint32_t loops;
+    for (loops = 0; loops < 2100; loops++) // the IRQ clears the flag, or we see the status bit here
+    {
+        uint32_t sts = e->OpRegs->USBSTS;
+        if (!e->USBasyncIntPending || (sts & (STS_ASYNC_INT | STS_HCHALTED)))
+        {
+            if (sts & STS_ASYNC_INT)
+                e->OpRegs->USBSTS = STS_ASYNC_INT;
+            e->USBasyncIntPending = false;
+            return true;
+        }
+        if (loops >= 2000)
+            usb_delayMs(1);
+    }
+    return false;
+}
+
+void ehci_addToAsyncScheduler(ehci_t* e, usb_transfer_t* transfer)
+{
+    ehci_qhd_t* qh = transfer->data;
+
+    // The lock only covers the ring, so transfers of different endpoints run in parallel
+    usb_lock(&e->lock);
     if (!(e->OpRegs->USBSTS & STS_ASYNC_ENABLED))
         enableAsyncScheduler(e); // Start async scheduler, when it is not running
+    qh->horizontalPointer = e->idleQH->horizontalPointer;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    e->idleQH->horizontalPointer = paging_getPhysAddr(qh) | BIT(1);
+    usb_unlock(&e->lock);
 
-    ehci_qhd_t* oldTailQH = e->tailQH; // save old tail QH
-    e->tailQH = transfer->data; // new QH is now end of Queue
-
-    //irq_resetCounter(e->PCIdevice->irq);
-    e->tailQH->horizontalPointer = paging_getPhysAddr(e->idleQH) | BIT(1); // Create ring. Link new QH with idleQH (always head of Queue)
-    oldTailQH->horizontalPointer = paging_getPhysAddr(e->tailQH) | BIT(1); // Insert qh to Queue as element behind old queue head
-
-    uint32_t timeout = 10 * velocity + 25; // Wait up to 250+100*velocity milliseconds for all transfers to be finished
-    element* dlE = transfer->transactions.head;
-    while (timeout > 0)
+    QWORD timeoutMs = transfer->timeoutMs ? transfer->timeoutMs : 5000;
+    QWORD start = GetTickCount();
+    uint32_t loops = 0;
+    while (!ehci_transferFinished(transfer))
     {
-        ehci_transaction_t* eT = ((usb_transaction_t*)dlE->data)->data;
-        while (!(eT->qTD->token.status & BIT(7)))
-        {
-            dlE = dlE->next;
-            if (dlE == 0)
-                break;
-            eT = ((usb_transaction_t*)dlE->data)->data;
-        }
-        if (dlE == 0)
+        if (ehci_unplugged(e, transfer))
             break;
-        //waitForIRQ(e->PCIdevice->irq, 30);
-        //irq_resetCounter(e->PCIdevice->irq);
-        Sleep(10);
-        timeout--;
+        if (GetTickCount() - start >= timeoutMs || loops >= 2000 + timeoutMs)
+        {
+            if (timeoutMs >= 1000)
+                DebugLog_Write("EHCI", "XFER_TIMEOUT dev=%u ep=%u type=%u", (unsigned)transfer->device->num,
+                               (unsigned)transfer->endpoint->address, (unsigned)transfer->type);
+            break;
+        }
+        if (loops++ >= 2000)
+            usb_delayMs(1);
+        else
+            __asm__ volatile("pause");
     }
-    if (timeout == 0)
+
+    usb_lock(&e->lock);
+    ehci_qhd_t* prev = e->idleQH;
+    uint32_t link = paging_getPhysAddr(qh);
+    while ((prev->horizontalPointer & ~0x1FU) != link &&
+           (prev->horizontalPointer & ~0x1FU) != (uint32_t)paging_getPhysAddr(e->idleQH))
+        prev = (ehci_qhd_t*)(uintptr_t)(prev->horizontalPointer & ~0x1FU);
+    if ((prev->horizontalPointer & ~0x1FU) == link)
+        prev->horizontalPointer = qh->horizontalPointer;
+    bool released = ehci_ringDoorbell(e);
+    usb_unlock(&e->lock);
+
+    if (!released)
     {
-        Printf("\nEHCI: Timeout!");
+        DebugLog_Write("EHCI", "DOORBELL_TIMEOUT sts=0x%X", e->OpRegs->USBSTS);
+        transfer->data = 0; // see ehci_destructTransfer
     }
-
-    e->idleQH->horizontalPointer = paging_getPhysAddr(e->idleQH) | BIT(1); // Restore link of idleQH to idleQH (endless loop)
-    e->tailQH = e->idleQH; // qh done. idleQH is end of Queue again (ring structure of asynchronous schedule)
-
-    e->USBasyncIntPending = true;
-    e->OpRegs->USBCMD |= CMD_ASYNCH_INT_DOORBELL; // Activate Doorbell: We would like to receive an asynchronous schedule interrupt
 }
 
 
@@ -226,7 +307,42 @@ void ehci_addToAsyncScheduler(ehci_t* e, usb_transfer_t* transfer, uint8_t veloc
 static void enablePeriodicList(ehci_t* e)
 {
     e->OpRegs->USBCMD |= CMD_PERIODIC_ENABLE;
-    WAIT_FOR_CONDITION(e->OpRegs->USBSTS & STS_PERIODIC_ENABLED, 10, 5, "\nTimeout Error - STS_PERIODIC_ENABLED not set!"); // wait until it is really on
+    EHCI_WAIT(e->OpRegs->USBSTS & STS_PERIODIC_ENABLED, 20); // wait until it is really on
+}
+
+// Every 8th frame (8 ms) serves the interrupt queue heads, the others are free for iTDs
+static uint32_t periodicIdleEntry(ehci_t* e, uint32_t index)
+{
+    return (index % 8 == 4) ? (uint32_t)(paging_getPhysAddr(e->intQH) | BIT(1)) : 0x1;
+}
+
+static void ehci_addInterruptQH(ehci_t* e, ehci_qhd_t* qh)
+{
+    usb_lock(&e->lock);
+    qh->horizontalPointer = e->intQH->horizontalPointer;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    e->intQH->horizontalPointer = paging_getPhysAddr(qh) | BIT(1);
+    usb_unlock(&e->lock);
+}
+
+void ehci_removeInterruptQH(ehci_t* e, ehci_qhd_t* qh)
+{
+    if (!qh || !e->intQH)
+        return;
+    usb_lock(&e->lock);
+    ehci_qhd_t* prev = e->intQH;
+    uint32_t link = paging_getPhysAddr(qh);
+    while (!(prev->horizontalPointer & BIT(0)))
+    {
+        if ((prev->horizontalPointer & ~0x1FU) == link)
+        {
+            prev->horizontalPointer = qh->horizontalPointer;
+            break;
+        }
+        prev = (ehci_qhd_t*)(uintptr_t)(prev->horizontalPointer & ~0x1FU);
+    }
+    usb_unlock(&e->lock);
+    usb_delayMs(2); // the controller may still work on the current frame
 }
 
 /*
@@ -240,13 +356,18 @@ static void disablePeriodicList(ehci_t* e)
 void ehci_initializePeriodicList(ehci_t* e)
 {
     e->OpRegs->USBCMD = (e->OpRegs->USBCMD & CMD_FRAMELIST_SIZE) | CMD_FRAMELIST_1024;  // bit 3-2: framelistsize, default: 1024
-    e->periodicList = AllocateMemory(sizeof(uint32_t)*1024);
+    if (!e->periodicList) // kept when the controller is restarted
+    {
+        e->periodicList = usb_allocAligned(sizeof(uint32_t)*1024, EHCI_PAGE);
+        e->intQH = AllocateMemory(sizeof(ehci_qhd_t));
+    }
+    ehci_createQH(e->intQH, BIT(0), 0, 0, 0, 0, 0, BIT(7)); // stays empty, only links the others
 
-    //MemSetl(e->periodicList, 0x1, 1024); // Start with empty list
-    MemSet(e->periodicList,0x01,sizeof(uint32_t)*1024);
+    uint32_t index;
+    for (index = 0; index < 1024; index++)
+        e->periodicList[index] = periodicIdleEntry(e, index);
 
     e->OpRegs->PERIODICLISTBASE = paging_getPhysAddr(e->periodicList);
-    Printf("ehci_initializePeriodicList ");
 }
 
 void ehci_addToPeriodicScheduler(ehci_t* e, usb_transfer_t* transfer)
@@ -260,54 +381,12 @@ void ehci_addToPeriodicScheduler(ehci_t* e, usb_transfer_t* transfer)
         enablePeriodicList(e);
     }
 
-    // Look for first FreeMemory slot in periodic list
-    // TODO: establish QH binary tree for adding periodic transfers (QH or iTD)
     uint16_t index = 0;
-    for (; index < 1024; index++)
-    {
-        if(e->periodicList[index] == 0x1)
-        {
-            break;
-        }
-    }
-
-    if (index == 1024) // 0 ... 1023
-    {
-       Printf("\nEHCI: No vacancy in periodic list!");
-       return;
-    }
 
     if (transfer->type == USB_INTERRUPT)
     {
-        e->periodicList[index] = paging_getPhysAddr(transfer->data) | 0x2; // QH
-
-      #ifdef _EHCI_DIAGNOSIS_
-        Printf("\nEHCI: periodicList[%u] = %Xh", index, e->periodicList[index]);
-      #endif
-
-        uint32_t timeout = 50;
-        element* dlE = transfer->transactions.head;
-        while (timeout > 0)
-        {
-            ehci_transaction_t* eT = ((usb_transaction_t*)dlE->data)->data;
-            while (!(eT->qTD->token.status & BIT(7)))
-            {
-                dlE = dlE->next;
-                if (dlE == 0)
-                    break;
-                eT = ((usb_transaction_t*)dlE->data)->data;
-            }
-            if (dlE == 0)
-                break;
-            timeout--;
-            WaitUsingDirectPIT(30);
-        }
-        if (timeout == 0)
-        {
-            Printf("\nEHCI: Timeout!");
-        }
-
-        e->periodicList[index] = 0x1;
+        // Stays linked: ehci_pollTransfer() re-arms it, ehci_destructTransfer() removes it
+        ehci_addInterruptQH(e, transfer->data);
     }
     else if (transfer->type == USB_ISOCHRONOUS)
     {
@@ -315,6 +394,8 @@ void ehci_addToPeriodicScheduler(ehci_t* e, usb_transfer_t* transfer)
         //serial_log(SER_LOG_EHCI_ITD, "\n-----------------------\n");
 
         ehci_iTDchainTransfer_t* ehci_iTDchainTransfer = (ehci_iTDchainTransfer_t*)transfer->data;
+        if (!ehci_iTDchainTransfer->veryLast_iTD) // out of memory
+            return;
         ehci_iTD_t* headOfiTDchain = ehci_iTDchainTransfer->iTD;
         uint16_t chainCounter = 0;
 
@@ -353,16 +434,14 @@ void ehci_addToPeriodicScheduler(ehci_t* e, usb_transfer_t* transfer)
         }
 
         uint16_t startFrame = (e->OpRegs->FRINDEX & 0x1FF8) >>3;
-        uint32_t timeout = max(2000, 20 * ehci_iTDchainTransfer->numChain * ehci_iTDchainTransfer->times);
+        uint32_t timeout = transfer->timeoutMs ? transfer->timeoutMs : 1100; // the list takes 1024 ms
         uint32_t startTimeout = timeout;
-        //irq_resetCounter(e->PCIdevice->irq);
 
-        while ((ehci_iTDchainTransfer->veryLast_iTD->tsc[7].status_Active != 0) && (timeout > 0))
+        while ((ehci_iTDchainTransfer->veryLast_iTD->tsc[7].status_Active != 0) && (timeout > 0) &&
+               !ehci_unplugged(e, transfer))
         {
             timeout--;
-            Sleep(10);
-            //if (waitForIRQ(e->PCIdevice->irq, 1))
-            //irq_resetCounter(e->PCIdevice->irq);
+            usb_delayMs(1);
         }
 
         uint16_t endFrame = (e->OpRegs->FRINDEX & 0x1FF8) >>3;
@@ -395,9 +474,9 @@ void ehci_addToPeriodicScheduler(ehci_t* e, usb_transfer_t* transfer)
         // reset periodic list
         for (index=0; index < 1024; index++)
         {
-            e->periodicList[index] = 0x01; // link inactive
+            e->periodicList[index] = periodicIdleEntry(e, index);
         }
-        Printf( "\n\nAfter the transfers: all periodic frames reset to 0x01");
+        usb_delayMs(2); // the controller may still work on the current frame
     }
 }
 
@@ -420,8 +499,8 @@ void ehci_createiTD(ehci_t* e, ehci_iTD_t* iTD, uint8_t devNum, uint8_t epAddr, 
         iTD->tsc[i].IOC = 0;                    // iTD chain, only last iTD will get IOC=1
 
         // TODO: calculate PG+Offset for all buffers
-        iTD->tsc[i].PageSelect        = totLength / PAGESIZE; // 0-6 (bufferPtr)
-        iTD->tsc[i].transactionOffset = totLength % PAGESIZE; // This field is concatenated onto the buffer page pointer
+        iTD->tsc[i].PageSelect        = totLength / EHCI_PAGE; // 0-6 (bufferPtr)
+        iTD->tsc[i].transactionOffset = totLength % EHCI_PAGE; // This field is concatenated onto the buffer page pointer
         totLength += iTD->tsc[i].transactionLength;
         //serial_log(SER_LOG_EHCI_ITD, "\ni=%u, PG=%u, offset=%u", i, iTD->tsc[i].PageSelect, iTD->tsc[i].transactionOffset);
     }
@@ -430,7 +509,7 @@ void ehci_createiTD(ehci_t* e, ehci_iTD_t* iTD, uint8_t devNum, uint8_t epAddr, 
 
     for (i=0; i<7; i++)
     {
-        iTD->buffer[i] = paging_getPhysAddr((void*)((uintptr_t)virtBuffer0 + (i * PAGESIZE)));
+        iTD->buffer[i] = paging_getPhysAddr((void*)((uintptr_t)virtBuffer0 + (i * EHCI_PAGE)));
         iTD->extend[i] = 0;
         //serial_log(SER_LOG_EHCI_ITD, "\niTD->buffer[%u]=%X", i, iTD->buffer[i]);
     }
@@ -448,8 +527,14 @@ void ehci_createiTDchain(usb_transfer_t* transfer, ehci_iTDchainTransfer_t* iTDc
 
     ehci_iTD_t* old_iTD = 0;
 
-    iTDchainTransfer->iTDvirtBuffer0 = AllocateMemory(iTDchainTransfer->numChain * iTDchainTransfer->times * 7 * PAGESIZE);
-    MemSet(iTDchainTransfer->iTDvirtBuffer0, 0, iTDchainTransfer->numChain * iTDchainTransfer->times * 7 * PAGESIZE);
+    // Page aligned inside a larger block; the block itself is what gets freed later
+    size_t dataSize = (size_t)iTDchainTransfer->numChain * iTDchainTransfer->times * EHCI_ITD_BUFFER;
+    iTDchainTransfer->iTDblock = AllocateMemory(dataSize + EHCI_PAGE);
+    if (!iTDchainTransfer->iTDblock)
+        return;
+    MemSet(iTDchainTransfer->iTDblock, 0, dataSize + EHCI_PAGE);
+    iTDchainTransfer->iTDvirtBuffer0 = (void*)(((uintptr_t)iTDchainTransfer->iTDblock + EHCI_PAGE - 1) &
+                                               ~(uintptr_t)(EHCI_PAGE - 1));
 
     uint16_t k=0;
     for (k=0; k<iTDchainTransfer->numChain; k++)
@@ -457,7 +542,7 @@ void ehci_createiTDchain(usb_transfer_t* transfer, ehci_iTDchainTransfer_t* iTDc
     	uint16_t j=0;
         for (j=0; j<iTDchainTransfer->times; j++)
         {
-            void* virtBuffer0 = iTDchainTransfer->iTDvirtBuffer0 + ((k * iTDchainTransfer->times + j ) * 7 * PAGESIZE);
+            void* virtBuffer0 = iTDchainTransfer->iTDvirtBuffer0 + ((k * iTDchainTransfer->times + j ) * EHCI_ITD_BUFFER);
             ehci_createiTD(e, current_iTD, transfer->device->num, transfer->endpoint->address, transfer->packetSize, virtBuffer0);
 
             old_iTD = current_iTD;

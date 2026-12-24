@@ -47,6 +47,11 @@ void usb_constructTransfer(usb_device_t* usbDevice, usb_transfer_t* transfer, us
     transfer->actualLength = 0;
     list_construct(&transfer->transactions);
 
+    // The data toggle and the transfer queue of an endpoint belong to one synchronous
+    // transfer at a time. Released in usb_destructTransfer().
+    if (type != USB_INTERRUPT)
+        usb_lock(&endpoint->lock);
+
     if (transfer->device->port->type == &USB_XHCI)
     {
         xhci_setupTransfer(transfer);
@@ -297,6 +302,9 @@ void usb_destructTransfer(usb_transfer_t* transfer)
             transfer, transfer->device, transfer->device->port, transfer->device->port->type);
 
     list_destruct(&transfer->transactions);
+
+    if (transfer->type != USB_INTERRUPT)
+        usb_unlock(&transfer->endpoint->lock);
 }
 
 void hc_setupUSBDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed)

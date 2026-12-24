@@ -6,6 +6,7 @@
 #include "usb.h"
 #include "usb_hc.h"
 #include "usb_hub.h"
+#include "xhci.h"
 #include "usb_audio.h"
 #include "usb_video.h"
 #include "../DynamicMemory.h"
@@ -14,6 +15,7 @@
 #include "../fat32/fat_access.h"
 #include "../Utility.h"
 #include "../Synchronization.h"
+#include "../MultiProcessor.h"
 #include "../DebugLog.h"
 #include "../PIT.h"
 #include "devicemanager.h"
@@ -106,12 +108,11 @@ bool usb_quiesceDevice(usb_device_t* device)
     Lock(&gs_usbInterruptLock);
     Unlock(&gs_usbInterruptLock);
 
-    // Only xHCI transfers abort on "gone"; the older drivers also get here in IRQ context.
-    bool canWait = device->port && device->port->type == &USB_XHCI;
+    // Running transfers of every controller type abort on "gone".
     QWORD start = GetTickCount();
     while (__atomic_load_n(&device->refs, __ATOMIC_ACQUIRE) > 0)
     {
-        if (!canWait || GetTickCount() - start >= 6000)
+        if (GetTickCount() - start >= 6000)
         {
             DebugLog_Write("USB", "QUIESCE_BUSY vid=0x%X pid=0x%X refs=%u",
                            device->vendor, device->product, (unsigned)device->refs);
@@ -682,7 +683,13 @@ void usb_clearFeatureHALT(usb_device_t* device, usb_endpoint_t* endpoint)
   #endif
 
     uint16_t epAddr = (uint16_t)(endpoint->address | ((endpoint->dir == EP_IN) ? 0x80U : 0U));
-    usb_controlSet(device, 0x02, CLEAR_FEATURE, 0, 0, epAddr);
+    if (usb_controlSet(device, 0x02, CLEAR_FEATURE, 0, 0, epAddr))
+    {
+        // The device starts again with DATA0, so the host has to do the same
+        endpoint->toggle = false;
+        if (device->port->type == &USB_XHCI)
+            xhci_resetEndpointToggle(device, endpoint);
+    }
 
   #ifdef _USB_DIAGNOSIS_
     Printf("\nclear HALT at dev: %X endpoint: %u", device, endpoint);
@@ -697,8 +704,9 @@ uint16_t usb_getStatus(usb_device_t* device, usb_endpoint_t* endpoint)
     textColor(TEXT);
   #endif
 
-    uint16_t status;
-    usb_controlIn(device, &status, 0x02, GET_STATUS, 0, 0, 0, 2);
+    uint16_t status = 0;
+    uint16_t epAddr = (uint16_t)(endpoint->address | ((endpoint->dir == EP_IN) ? 0x80U : 0U));
+    usb_controlIn(device, &status, 0x82, GET_STATUS, 0, 0, epAddr, 2); // device-to-host, standard, endpoint
     return status;
 }
 
@@ -1248,6 +1256,7 @@ bool usb_IsochronousInTransfer(usb_device_t* device, usb_endpoint_t* epIsochrono
 bool usb_IsochronousOutTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, const void* buffer, uint16_t times, uint16_t numChains)
 {
     usb_transfer_t transfer;
+    MemSet(&transfer, 0, sizeof(transfer));
     uint32_t numberITD = ((uint32_t)times << 16) | numChains;
     transfer.data = &numberITD;
     usb_constructTransfer(device, &transfer, USB_ISOCHRONOUS, epIsochronous);
@@ -1257,6 +1266,56 @@ bool usb_IsochronousOutTransfer(usb_device_t* device, usb_endpoint_t* epIsochron
     bool ok = transfer.success;
     usb_destructTransfer(&transfer);
     return ok;
+}
+
+static QWORD usb_lockSelf(void)
+{
+    BOOL old = SetInterruptFlag(FALSE);
+    QWORD id = GetRunningTask(GetAPICID())->stLink.qwID + 1;
+    SetInterruptFlag(old);
+    return id;
+}
+
+void usb_lock(usb_lock_t* lock)
+{
+    QWORD self = usb_lockSelf();
+    if (__atomic_load_n(&lock->owner, __ATOMIC_ACQUIRE) == self)
+    {
+        lock->count++;
+        return;
+    }
+    while (1)
+    {
+        QWORD owner = 0;
+        if (__atomic_compare_exchange_n(&lock->owner, &owner, self, false, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE))
+            break;
+        if (!IsTaskExist(owner - 1) &&
+            __atomic_compare_exchange_n(&lock->owner, &owner, self, false, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE))
+        {
+            DebugLog_Write("USB", "LOCK_TAKEOVER dead task=0x%Q", owner - 1);
+            break;
+        }
+        Schedule();
+    }
+    lock->count = 1;
+}
+
+void usb_unlock(usb_lock_t* lock)
+{
+    if (__atomic_load_n(&lock->owner, __ATOMIC_ACQUIRE) != usb_lockSelf())
+        return;
+    if (--lock->count == 0)
+        __atomic_store_n(&lock->owner, 0, __ATOMIC_RELEASE);
+}
+
+// The heap only guarantees 1 KiB alignment, but frame lists need 4 KiB.
+void* usb_allocAligned(size_t size, size_t align)
+{
+    void* raw = AllocateMemory(size + align);
+    if (!raw)
+        return 0;
+    MemSet(raw, 0, size + align);
+    return (void*)(((uintptr_t)raw + align - 1) & ~(uintptr_t)(align - 1));
 }
 
 uintptr_t  paging_getPhysAddr(void* address)

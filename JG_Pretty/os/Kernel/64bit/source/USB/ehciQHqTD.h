@@ -58,7 +58,11 @@ typedef struct
 {
     ehci_qtd_t* qTD;
     void*       qTDBuffer;
+    uint16_t    length;    // requested bytes
 } ehci_transaction_t;
+
+#define EHCI_PAGE        4096U              // buffer pointers of qTD and iTD select 4 KiB pages
+#define EHCI_ITD_BUFFER  (7U * EHCI_PAGE)   // data of one iTD (8 * 3072 bytes)
 
 
 
@@ -99,6 +103,8 @@ typedef struct
     uint16_t numChain;
     ehci_iTD_t* iTD;
     void* iTDvirtBuffer0;
+    void* iTDblock;          // heap block that contains iTDvirtBuffer0
+    size_t length;           // size of the caller's buffer
     ehci_iTD_t* veryLast_iTD;
 } ehci_iTDchainTransfer_t;
 
@@ -111,7 +117,8 @@ void ehci_createiTD(ehci_t* e, ehci_iTD_t* iTD, uint8_t devNum, uint8_t epAddr, 
 void ehci_createiTDchain(usb_transfer_t* transfer, ehci_iTDchainTransfer_t* iTDchainTransfer);
 
 void ehci_initializeAsyncScheduler(ehci_t* e);
-void ehci_addToAsyncScheduler(ehci_t* e, usb_transfer_t* transfer, uint8_t velocity);
+void ehci_addToAsyncScheduler(ehci_t* e, usb_transfer_t* transfer);
+void ehci_removeInterruptQH(ehci_t* e, ehci_qhd_t* qh);
 
 void ehci_initializePeriodicList(ehci_t* e);
 void ehci_addToPeriodicScheduler(ehci_t* e, usb_transfer_t* transfer);

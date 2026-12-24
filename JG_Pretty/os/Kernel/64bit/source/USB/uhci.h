@@ -66,6 +66,7 @@
 #define UHCI_PORT_ENABLE             BIT(2)
 #define UHCI_PORT_CS_CHANGE          BIT(1)
 #define UHCI_PORT_CS                 BIT(0)
+#define UHCI_PORT_CHANGE_BITS        (UHCI_PORT_ENABLE_CHANGE | UHCI_PORT_CS_CHANGE) // cleared by writing 1
 
 /* *************** */
 /* LEGACY SUPPORT  */
@@ -160,6 +161,14 @@ typedef struct
     uint32_t    transfer;
 } __attribute__((packed)) uhciQH_t;
 
+// Queue head of an interrupt transfer. The part behind qh is for software only.
+typedef struct uhci_intQH
+{
+    uhciQH_t           qh;
+    uint32_t           pad[2];
+    struct uhci_intQH* next;
+} uhci_intQH_t;
+
 typedef struct
 {
     uint32_t frPtr[1024];
@@ -172,12 +181,16 @@ typedef struct
     pciDev_t*      PCIdevice;         // PCI device
     frPtr_t*       framelistAddrVirt; // virtual adress of frame list
     uhciQH_t*      qhPointerVirt;     // virtual adress of QH
-    uhciQH_t*      interruptQHHead;   // head of chained periodic interrupt QHs
+    uhci_intQH_t*  interruptQHHead;   // head of chained periodic interrupt QHs
     size_t         memSize;           // memory size of IO space
     uint16_t       bar;               // start of I/O space (base address register)
     bool           enabledPortFlag;   // root ports enabled
     uint8_t        num;               // Number of the UHCI
-    bool           periodicScheduled; // Indicates whether there are periodic elements in the queue
+    usb_lock_t     lock;              // the single QH for control and bulk transfers
+    usb_lock_t     intLock;           // chain of interrupt QHs
+    volatile bool  restartPending;    // set by the IRQ after a fatal error
+    bool           irqInstalled;
+    uint8_t        restarts;
 } uhci_t;
 
 

@@ -95,9 +95,15 @@ void usb_setupMSD(usb_interface_t* interface)
             Sleep(20);
         }
         uint32_t capacityBuffer[2];
-        MemSet(capacityBuffer, 0, sizeof(capacityBuffer));
-        if (usb_sendSCSICommand(msd, 0x25, 0, 8, capacityBuffer, 0)) // READ CAPACITY (10)
+        for (tries = 0; tries < 5 && msd->disk.size == 0 && !interface->device->gone; tries++)
         {
+            MemSet(capacityBuffer, 0, sizeof(capacityBuffer));
+            if (!usb_sendSCSICommand(msd, 0x25, 0, 8, capacityBuffer, 0)) // READ CAPACITY (10)
+            {
+                usb_sendSCSICommand(msd, 0x03, 0, 18, senseBuf, 0); // REQUEST SENSE (clear Unit Attention)
+                Sleep(100); // drives that spin up answer "not ready" at first
+                continue;
+            }
             capacityBuffer[0] = htonl(capacityBuffer[0]);
             capacityBuffer[1] = htonl(capacityBuffer[1]);
             msd->disk.sectorSize = (capacityBuffer[1] != 0) ? capacityBuffer[1] : 512;
@@ -111,6 +117,13 @@ void usb_setupMSD(usb_interface_t* interface)
         }
     }
 
+    // A disk of size 0 would show up as a drive that fails on every access
+    if (msd->disk.size == 0)
+    {
+        DebugLog_Write("USBMSD", "NO_CAPACITY not attached (no medium or not ready)");
+        Printf("\n[USB-MSD] No medium or not ready, drive not attached\n");
+        return;
+    }
     VFS_AttachUSBDisk(&msd->disk);
 }
 
