@@ -242,7 +242,7 @@ DLLIMP int     JG_ImeToggle(void);
 #define MAX_FORM_OPTS       8
 #define MAX_IMAGES          56
 #define MAX_CANVASES        16
-#define PAGE_CANVASES       24
+#define PAGE_CANVASES       96
 #define MAX_STORAGE_ITEMS   48
 #define MAX_DETAILS         16
 #define MAX_CSS_RULES       64
@@ -591,6 +591,7 @@ static void page_run_scripts(TAB_STATE* t);
 static void do_save_file(void);
 static int  js_cb_dom(void* ctx, int op, int node, int num, const char* a, const char* b, char** out);
 static WEB_CANVAS* page_canvas(TAB_STATE* t, int node);
+static int js_cb_canvas_draw(void* ctx, int node, int kind, const double* s, int ns, const double* path, int np, const char* text, const double* paint, int nq, int srcNode, double* out);
 static void page_fresh(TAB_STATE* t);
 static int  js_cb_module(void* ctx, const char* base, const char* name, char* outUrl, int cap, char** body, int* len);
 static void page_drop(TAB_STATE* t);
@@ -2247,6 +2248,40 @@ typedef struct {
 
 static PAR_SLOT g_parSlots[PAR_SLOTS_MAX];
 
+/* Pictures for the page engine keep their transparency: premultiplied pixels, fmt "PNG+A" or "SVG".
+ * The decoders only know a background colour, so such a file is read once on white and once on black. */
+static int page_decode(const BYTE* body, DWORD len, int maxDim, int* w, int* h, BYTE** bgra, const char** fmt)
+{
+    DWORD i = 0; int w2 = 0, h2 = 0; img_u8* dark = 0; const char* f2 = "";
+    while (i < len && i < 400 && (body[i] <= ' ' || body[i] >= 0xEF)) i++;
+    if (i < len && body[i] == '<')
+    {
+        *bgra = (BYTE*)wl_svg_image((const char*)body, (int)len, w, h); *fmt = "SVG";
+        return *bgra != 0;
+    }
+    if (!img_decode_any(body, len, maxDim, RGB_W32(255, 255, 255), w, h, bgra, fmt) || !*bgra) return 0;
+    if (len > 3 && body[0] == 0xFF && body[1] == 0xD8) return 1;       /* JPEG has none */
+    if (img_decode_any(body, len, maxDim, RGB_W32(0, 0, 0), &w2, &h2, &dark, &f2) && dark && w2 == *w && h2 == *h)
+    {
+        int n = w2 * h2, any = 0; BYTE* a = *bgra;
+        for (int k = 0; k < n && !any; k++) any = a[k * 4 + 1] != dark[k * 4 + 1] || a[k * 4] != dark[k * 4];
+        if (any)
+        {
+            for (int k = 0; k < n; k++)
+            {
+                int d = 255 - (a[k * 4 + 1] - dark[k * 4 + 1]), m = dark[k * 4] > dark[k * 4 + 1] ? dark[k * 4] : dark[k * 4 + 1];
+                if (dark[k * 4 + 2] > m) m = dark[k * 4 + 2];
+                dark[k * 4 + 3] = (BYTE)(d > 255 ? 255 : d < m ? m : d);
+            }
+            free(*bgra); *bgra = dark; *fmt = "PNG+A";
+            return 1;
+        }
+    }
+    if (dark) free(dark);
+    return 1;
+}
+static int page_kind(int kind) { return kind >= 1000; }    /* PAGE_IMG_KIND */
+
 static void par_slot_release_io(PAR_SLOT* s)
 {
     if (s->raw) { free(s->raw); s->raw = 0; }
@@ -2397,7 +2432,9 @@ static int par_submit(TAB_STATE* t, int kind, int idx, const char* url, const ch
     int cw = 0, ch = 0;
     BYTE* cbgra = 0;
     char cfmt[8]; cfmt[0] = '\0';
-    if (maxDim <= 1024 && img_cache_lookup(url, &cw, &ch, &cbgra, cfmt, sizeof(cfmt)))
+    char key[MAX_URL + 8];
+    snprintf(key, sizeof(key), "%s%s", page_kind(kind) ? "alpha:" : "", url);
+    if (maxDim <= 1024 && img_cache_lookup(key, &cw, &ch, &cbgra, cfmt, sizeof(cfmt)))
     {
         cb(t, kind, idx, 1, cw, ch, cbgra, cfmt, 0, 0);
         return 1; /* completed synchronously from cache */
@@ -2569,11 +2606,12 @@ static int par_step_all(int* outProgressMade)
         const char* fmt = "?";
         if (okResp && resp->body && resp->bodyLen > 8 && resp->statusCode >= 200 && resp->statusCode < 400)
         {
-            if (img_decode_any(resp->body, resp->bodyLen, s->maxDim, s->blendBg, &iw, &ih, &bgra, &fmt) &&
+            if ((page_kind(s->kind) ? page_decode(resp->body, resp->bodyLen, s->maxDim, &iw, &ih, &bgra, &fmt)
+                                    : img_decode_any(resp->body, resp->bodyLen, s->maxDim, s->blendBg, &iw, &ih, &bgra, &fmt)) &&
                 bgra && iw > 0 && ih > 0)
             {
                 decOk = 1;
-                if (s->maxDim <= 1024) img_cache_store(s->url, iw, ih, bgra, fmt);
+                if (s->maxDim <= 1024) { char key[MAX_URL + 8]; snprintf(key, sizeof(key), "%s%s", page_kind(s->kind) ? "alpha:" : "", s->url); img_cache_store(key, iw, ih, bgra, fmt); }
             }
         }
         if (resp->body) free(resp->body);
@@ -3795,6 +3833,7 @@ static TAB_STATE* tab_create(void)
     host.on_elem_attr = js_cb_elem_attr;
     host.on_canvas_get = js_cb_canvas_get;
     host.on_dom = js_cb_dom;
+    host.on_canvas_draw = js_cb_canvas_draw;
     host.on_module = js_cb_module;
     host.on_media_cmd = js_cb_media_cmd;
     host.on_storage = js_cb_storage;
@@ -5760,7 +5799,7 @@ static void load_local_file(TAB_STATE* t, const char* fileUrl)
         return;
     }
 
-    int isHtml = (s_istrstr((const char*)buf, "<html") || s_istrstr((const char*)buf, "<body") ||
+    int isHtml = (s_istrstr(path, ".htm") || s_istrstr((const char*)buf, "<!doctype html") || s_istrstr((const char*)buf, "<html") || s_istrstr((const char*)buf, "<body") ||
                   s_istrstr((const char*)buf, "<h1") || s_istrstr((const char*)buf, "<p"));
     if (isHtml && !t->viewSource)
     {

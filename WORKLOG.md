@@ -1,6 +1,11 @@
 # 작업 내역
 
 ## 2026-12-24
+- **브라우저 화면 기능 3차** (`Doc/JGOS_브라우저_화면기능_3차.md`)
+  - CSS: transform, animation/transition, filter, clip-path, 합성, 원형/원뿔 그라데이션, 그림자, 다단, line-clamp, `:has()` 등 추가
+  - SVG 렌더러(`web_layout_svg.h`)와 캔버스 렌더러(`web_layout_canvas.h`)를 새로 작성, iframe을 페이지 안에 표시, 투명 그림 지원
+  - 스크립트(`js_dom2.js`): 사용자 정의 요소, Shadow DOM, Intl, Blob/File, 스트림, crypto.subtle, Range/Selection, Worker, animate 등
+  - 시뮬레이터와 무작위 시험 통과. 실기, 실제 사이트는 미확인
 - JG OS 브라우저에서 네이버 같은 사이트에 로그인할 수 있게 쿠키, 폼, 키 입력, 요청 처리를 수정. 다른 사이트가 로그인된 페이지를 읽지 못하게 CORS, SameSite 적용. 시험용 서버로 확인, 실제 네이버와 실기 미확인. 정리: `Doc/JGOS_브라우저_네이버_로그인.md`.
 - JG OS 와이파이 동글, TCP, 유튜브 병목 점검과 수정: 유튜브 45초 미리 받기, 802.11n 접속(실패하면 이전 방식), 이웃 프레임 거르기, 확인 응답 합치기. 가상 환경에서 확인, 실기 미확인. 정리: `Doc/JGOS_와이파이동글_TCP_유튜브_병목.md`.
 - JG OS 브라우저에 모듈 스크립트(import, import map), `history.pushState/popstate`, 끼워 넣은 화면(iframe, video) 눌러서 열기 추가. 모의 실행으로 확인, 실기 미확인. 정리: `Doc/JGOS_브라우저_모듈_주소이동.md`.

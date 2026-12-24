@@ -257,6 +257,15 @@ static void computed(WL_PAGE* p, NODE* n, const char* k, GROW* g)
         c = k[0] == 'c' || k[0] == 'C' ? s->color : s->bg;
         if (c >> 24) snprintf(b, sizeof(b), "rgb(%u, %u, %u)", c >> 16 & 255, c >> 8 & 255, c & 255); else snprintf(b, sizeof(b), "rgba(0, 0, 0, 0)");
     }
+    else if (ieq(k, "transition-duration") || ieq(k, "transition-delay")) { float v = k[12] == 'u' ? s->trd : s->trw; snprintf(b, sizeof(b), "%d.%03ds", (int)v, (int)(v * 1000 + 0.5f) % 1000); }
+    else if (ieq(k, "transition-property")) snprintf(b, sizeof(b), "%s", s->trm == 1 ? "opacity" : s->trm == 2 ? "transform" : s->trm == 4 ? "color" : s->trm == 8 ? "background-color" : "all");
+    else if (ieq(k, "transform")) 
+    {
+        char o[120]; int any = (s->tx.set && (s->tx.v != 0 || s->tx.p != 0)) || (s->ty.set && (s->ty.v != 0 || s->ty.p != 0));
+        snprintf(o, sizeof(o), "translate(%dpx,%dpx) ", (int)(s->tx.v + s->tx.p * (float)n->w / 100), (int)(s->ty.v + s->ty.p * (float)n->h / 100));
+        puts_(g, any ? o : ""); puts_(g, s->xform ? s->xform : any ? "" : "none");
+        return;
+    }
     else if (ieq(k, "font-size")) px = (int)(s->fs + 0.5f);
     else if (ieq(k, "line-height")) px = (int)line_h(s);
     else if (ieq(k, "width")) px = n->w - (s->bbox ? 0 : edge_w(n));
@@ -279,6 +288,24 @@ static void computed(WL_PAGE* p, NODE* n, const char* k, GROW* g)
 static void from_local(const char* s, GROW* g) { while (*s) { int c; char b[5]; s += local_next(s, &c); put(g, b, utf8_put(c, b)); } }
 
 /* One entry for all operations. n and m are handles or numbers. Text results go to *out (malloc'd). */
+/* The picture of an <img>, also of one that is not in the page (new Image()) */
+static IMG* dom_image(WL_PAGE* p, NODE* n)
+{
+    const char* u = tag_is(n, "img") || (n->ctl && attr_of(n, "src")) ? best_src(p, n) : tag_is(n, "video") ? attr_of(n, "poster") : 0; int i = u && *u ? img_slot(p, u) : 0;
+    if (tag_is(n, "svg") && n->svg) i = n->svg;
+    return i ? &p->img[i - 1] : 0;
+}
+const unsigned* wl_picture(WL_PAGE* p, int hn, int* w, int* h)
+{
+    NODE* n = node_of(p, hn); IMG* im = n && n->tag ? dom_image(p, n) : 0;
+    if (!im || !im->px) return 0;
+    if (!im->alpha) { for (int i = 0; i < im->w * im->h; ++i) ((u32*)im->px)[i] |= 0xFF000000; }
+    *w = im->w; *h = im->h;
+    return (const unsigned*)im->px;
+}
+/* Position in the text of a control, in letters; the value is kept in the local encoding */
+static int ctl_letters(const CTL* c, int at) { int k = 0; for (int i = 0; i < at && c->val[i]; ++k) i += (u8)c->val[i] >= 0x81 && c->val[i + 1] ? 2 : 1; return k; }
+static int ctl_place(const CTL* c, int k) { int i = 0; for (; k > 0 && c->val[i]; --k) i += (u8)c->val[i] >= 0x81 && c->val[i + 1] ? 2 : 1; return i; }
 int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char** out)
 {
     GROW g = {0, 0, 0}; NODE* n = node_of(p, hn); int r = 0; char num[96];
@@ -387,6 +414,11 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
         case 37: return attached(p, n);
         case 40: p->wantSubmit = hn; return 1;
         case 42: for (; n; n = n->parent) if (tag_is(n, "button") || (n->ctl && !n->first)) return 1; return 0;
+        case 43: { NODE* q = p->dirty ? 0 : node_at(p, (int)((float)m * p->zoom), (int)(css_num(&a) * p->zoom), b ? (int)(css_num(&b) * p->zoom) : 0); while (q && (q->synth || !q->tag)) q = q->parent; return q ? handle(p, q) : 0; }
+        case 44: if (!c || c->kind == C_HIDDEN) return 0; if (b) { c->mark = ctl_place(c, m); c->caret = ctl_place(c, (int)css_num(&b)); changed(p, 0); return 1; }
+            snprintf(num, sizeof(num), "%d %d", ctl_letters(c, mini(c->mark, c->caret)), ctl_letters(c, maxi(c->mark, c->caret))); puts_(&g, num); break;
+        case 45: { IMG* im = dom_image(p, n); if (!im) return 0; snprintf(num, sizeof(num), "%d %d %d", im->state, im->state == 2 ? im->w : 0, im->state == 2 ? im->h : 0); puts_(&g, num); break; }
+        case 46: return n->tr && n->tr->on;
         case 41: return p->focus >= 0 ? handle(p, p->ctl[p->focus].node) : 0;
     }
     if (out) *out = g.s; else if (g.s) free(g.s);
@@ -479,5 +511,6 @@ void wl_canvas(WL_PAGE* p, int hn, const unsigned* px, int w, int h)
         im->px = (u8*)malloc((unsigned long long)w * (unsigned)h * 4); im->w = w; im->h = h; im->state = im->px ? 2 : 3;
         if (!im->px) return;
     }
-    for (int i = 0; i < w * h; ++i) ((u32*)im->px)[i] = mix(bg, px[i], (int)(px[i] >> 24));
+    (void)bg; im->alpha = 1;
+    memcpy(im->px, px, (unsigned)(w * h) * 4U);
 }

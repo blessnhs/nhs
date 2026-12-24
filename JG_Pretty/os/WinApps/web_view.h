@@ -55,22 +55,30 @@ static void page_resolve(TAB_STATE* t, const char* href, char* out, int cap)
 }
 
 /* Fetches the style sheets that have not been asked for yet */
-static void page_sheets(TAB_STATE* t, DWORD budget)
+static char* page_file(const char* url, int* len);
+static void page_nav(TAB_STATE* t, const char* url);
+static void clip_put(TAB_STATE* t, const char* text);
+static void page_sheets(TAB_STATE* t, DWORD budget);
+static WL_PAGE* page_part(TAB_STATE* t, int frame, const char** base, int** sheet);
+static void part_resolve(TAB_STATE* t, int frame, const char* href, char* out, int cap);
+static void part_sheets(TAB_STATE* t, int frame, DWORD budget)
 {
-    char href[MAX_URL], url[MAX_URL]; DWORD start = GetTickCount();
-    for (; wl_sheet_url(t->page, t->pageSheet, href, sizeof(href)); t->pageSheet++)
+    char href[MAX_URL], url[MAX_URL]; DWORD start = GetTickCount(); const char* base; int* at; WL_PAGE* p = page_part(t, frame, &base, &at);
+    if (!p) return;
+    for (; wl_sheet_url(p, *at, href, sizeof(href)); ++*at)
     {
         if (!href[0]) continue;         /* inside the page */
         DWORD used = GetTickCount() - start;
         if (used >= budget) break;
-        page_resolve(t, href, url, sizeof(url));
+        part_resolve(t, frame, href, url, sizeof(url));
+        if (s_istarts(url, "file://") && s_istarts(t->url, "file://")) { int n = 0; char* f = page_file(url, &n); if (f) { wl_sheet_set(p, *at, f, (unsigned)n); free(f); } continue; }
         if (!s_istarts(url, "http") || net_is_blocked(url)) continue;
         HTTP_RESP* r = (HTTP_RESP*)calloc(1, sizeof(HTTP_RESP));
         if (!r) break;
         DWORD left = budget - used;
         char from[1400]; req_from(t->url, url, 's', "GET", 0, from, sizeof(from));
         if (http_fetch_ex(url, 0, 0, 0, from, r, left < 4000 ? left : 4000) && r->body && r->statusCode == 200)
-            wl_sheet_set(t->page, t->pageSheet, (const char*)r->body, r->bodyLen);
+            wl_sheet_set(p, *at, (const char*)r->body, r->bodyLen);
         if (r->body) free(r->body);
         free(r);
     }
@@ -116,6 +124,8 @@ static void page_paint(HDC dc, TAB_STATE* t)
         g_pageBufW = g_pageBuf ? w : 0; g_pageBufH = g_pageBuf ? h : 0;
         if (!g_pageBuf) return;
     }
+    for (int i = 0; i < PAGE_CANVASES; i++)          /* drawn on since the page was laid out */
+        if (t->pageCv[i].cv) wl_canvas(t->page, t->pageCv[i].node, t->pageCv[i].cv->pixels, t->pageCv[i].cv->w, t->pageCv[i].cv->h);
     wl_paint(t->page, g_pageBuf, w, h, w, t->scrollY, g_focus == FOC_PAGE && g_caretBlink);
     BITMAPINFO bi; memset(&bi, 0, sizeof(bi));
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -126,22 +136,98 @@ static void page_paint(HDC dc, TAB_STATE* t)
 
 static void page_img_done(TAB_STATE* t, int kind, int idx, int ok, int w, int h, BYTE* bgra, const char* fmt, const char* tlsInfo, int tlsVer)
 {
-    (void)fmt; (void)tlsInfo; (void)tlsVer;
+    (void)tlsInfo; (void)tlsVer;
     if (!t->page || kind != PAGE_IMG_KIND + (t->pageSerial & 0xFFFF)) { if (bgra) free(bgra); return; }
     if (!ok && bgra) { free(bgra); bgra = 0; }
-    wl_image_set(t->page, idx, w, h, ok ? bgra : 0);
+    const char* base; int* sh; WL_PAGE* p = idx >= 1000 ? wl_frame(t->page, idx / 1000 - 1, &base, &sh) : t->page;
+    if (!p) { if (bgra) free(bgra); return; }
+    wl_image_set(p, idx % 1000, w, h, ok ? bgra : 0);
+    if (ok && bgra && (s_ieq(fmt, "SVG") || s_ieq(fmt, "PNG+A"))) wl_image_alpha(p, idx % 1000);
     t->pageNews = 1;
 }
 
-/* "data:image/...;base64,..." */
-static void page_img_data(TAB_STATE* t, int idx, const char* src)
+static void page_sheets(TAB_STATE* t, DWORD budget) { part_sheets(t, 0, budget); }
+
+/* Page of a picture or sheet: frame 0 is the page itself, others are iframes in it */
+static WL_PAGE* page_part(TAB_STATE* t, int frame, const char** base, int** sheet)
+{
+    if (!frame) { *base = t->url; *sheet = &t->pageSheet; return t->page; }
+    return wl_frame(t->page, frame - 1, base, sheet);
+}
+static void part_resolve(TAB_STATE* t, int frame, const char* href, char* out, int cap)
+{
+    const char* base; int* sh; char b[MAX_URL]; WL_PAGE* p = page_part(t, frame, &base, &sh);
+    if (!base[0]) base = t->url;
+    if (p && wl_base(p)[0]) { resolve_rel_url(base, wl_base(p), b, sizeof(b)); base = b; }
+    resolve_rel_url(base, href, out, cap);
+}
+
+/* "data:image/...;base64,..." or with %XX */
+static void page_img_data(WL_PAGE* p, int idx, const char* src)
 {
     const char* comma = strchr(src, ',');
-    img_u8* raw = 0; img_u32 rawLen = 0; int w = 0, h = 0; img_u8* bgra = 0; const char* fmt = "?";
-    if (comma && s_istrstr(src, ";base64") && img_base64_decode(comma + 1, (img_u32)strlen(comma + 1), &raw, &rawLen) && raw)
-        img_decode_any(raw, rawLen, 1024, RGB_W32(255, 255, 255), &w, &h, &bgra, &fmt);
+    img_u8* raw = 0; img_u32 rawLen = 0; BYTE* bgra = 0; int w = 0, h = 0, b64 = 0; const char* fmt = "?";
+    for (const char* q = src; comma && q < comma; q++) if (s_istarts(q, ";base64")) b64 = 1;
+    if (comma && b64) img_base64_decode(comma + 1, (img_u32)strlen(comma + 1), &raw, &rawLen);
+    else if (comma && (raw = (img_u8*)malloc(strlen(comma) + 1)))
+    {
+        const char* q = comma + 1;
+        while (*q)
+        {
+            int v = 0, k = 0;
+            if (*q == '%') for (; k < 2; k++) { char c = q[k + 1]; int d = c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; if (d < 0) break; v = v * 16 + d; }
+            if (k == 2) { raw[rawLen++] = (img_u8)v; q += 3; } else raw[rawLen++] = (img_u8)*q++;
+        }
+        raw[rawLen] = 0;
+    }
+    if (raw && rawLen > 8) page_decode(raw, rawLen, 1024, &w, &h, &bgra, &fmt);
     if (raw) free(raw);
-    wl_image_set(t->page, idx, w, h, bgra);
+    wl_image_set(p, idx, w, h, bgra);
+    if (bgra && (s_ieq(fmt, "SVG") || s_ieq(fmt, "PNG+A"))) wl_image_alpha(p, idx);
+}
+
+static int page_after_js(TAB_STATE* t);
+/* Loads one page of an iframe */
+static int page_frame_load(TAB_STATE* t)
+{
+    char src[MAX_URL], url[MAX_URL], val[64]; int i = wl_frame_next(t->page, src, sizeof(src)), ok = 0;
+    if (i < 0) return 0;
+    page_resolve(t, src, url, sizeof(url));
+    if (s_istarts(url, "file://") && s_istarts(t->url, "file://"))
+    {
+        int n = 0; char* f = page_file(url, &n);
+        if (f) { wl_frame_set(t->page, i, f, (unsigned)n, url); free(f); ok = 1; }
+    }
+    else if (s_istarts(url, "http") && !net_is_blocked(url))
+    {
+        HTTP_RESP* r = (HTTP_RESP*)calloc(1, sizeof(HTTP_RESP)); char from[1400]; req_from(t->url, url, 's', "GET", 0, from, sizeof(from));
+        if (r && http_fetch_ex(url, 0, 0, 0, from, r, 4000) && r->body && r->statusCode == 200 && s_istarts(r->contentType, "text/html"))
+        {
+            /* Some sites do not want to be shown inside of others */
+            char a[300], b[300]; int deny = 0;
+            if (header_value(r->headers, "X-Frame-Options", val, sizeof(val))) { url_origin(t->url, a, sizeof(a)); url_origin(r->finalUrl, b, sizeof(b)); deny = s_istarts(val, "DENY") || (s_istarts(val, "SAMEORIGIN") && strcmp(a, b) != 0); }
+            if (!deny) { wl_frame_set(t->page, i, (const char*)r->body, r->bodyLen, r->finalUrl); ok = 1; }
+        }
+        if (r) { if (r->body) free(r->body); free(r); }
+    }
+    if (!ok) wl_frame_set(t->page, i, 0, 0, url); else part_sheets(t, i + 1, 2500);
+    return 1;
+}
+/* A link inside an iframe opens there, unless it asks for the whole window */
+static void page_frame_go(TAB_STATE* t, const WL_HIT* hit, int newTab)
+{
+    char url[MAX_URL];
+    if (hit->type == WL_HIT_LINK && !s_istarts(hit->href, "javascript:") && hit->href[0] != '#') part_resolve(t, hit->frame, hit->href, url, sizeof(url));
+    else if (hit->type == WL_HIT_SUBMIT || hit->type == WL_HIT_CONTROL || hit->type == WL_HIT_CHANGED)
+    {
+        /* Scripts and forms do not run in there: open it as a page of its own */
+        const char* base; int* sh; page_part(t, hit->frame, &base, &sh);
+        if (!base[0]) return;
+        s_copy(url, base, sizeof(url));
+    }
+    else return;
+    if (newTab) { if (nav_allowed(t, url)) open_new_tab_ex(url, t->isPrivate); }
+    else page_nav(t, url);
 }
 
 /* From the timer: loads images; returns 1 when the page has to be painted */
@@ -157,13 +243,36 @@ static int page_tick(TAB_STATE* t, DWORD now)
         if (!t->page) return 1;
     }
     kind = PAGE_IMG_KIND + (t->pageSerial & 0xFFFF);
-    while (par_free_slot_idx() >= 0 && (idx = wl_image_next(t->page, src, sizeof(src))) >= 0)
+    for (int fr = 0; fr <= wl_frames(t->page); fr++)
     {
-        if (s_istarts(src, "data:")) { page_img_data(t, idx, src); t->pageNews = 1; continue; }
-        page_resolve(t, src, url, sizeof(url));
-        if (!s_istarts(url, "http") || net_is_blocked(url)) { wl_image_set(t->page, idx, 0, 0, 0); t->pageNews = 1; continue; }
-        req_from(t->url, url, 's', "GET", 0, ref, sizeof(ref));
-        if (par_submit(t, kind, idx, url, ref, 1024, RGB_W32(255, 255, 255), 8000, page_img_done) < 0) { wl_image_retry(t->page, idx); break; }
+        const char* base; int* sh; WL_PAGE* p = page_part(t, fr, &base, &sh);
+        while (p && par_free_slot_idx() >= 0 && (idx = wl_image_next(p, src, sizeof(src))) >= 0)
+        {
+            if (s_istarts(src, "data:")) { page_img_data(p, idx, wl_image_url(p, idx)); t->pageNews = 1; continue; }
+            part_resolve(t, fr, src, url, sizeof(url));
+            if (s_istarts(url, "file://") && s_istarts(t->url, "file://"))
+            {
+                int n = 0, w = 0, h = 0; char* f = page_file(url, &n); BYTE* px = 0; const char* fmt = "";
+                if (f) { page_decode((const BYTE*)f, (DWORD)n, 1024, &w, &h, &px, &fmt); free(f); }
+                wl_image_set(p, idx, w, h, px); if (px && fmt[0] != 'J' && (s_ieq(fmt, "SVG") || s_ieq(fmt, "PNG+A"))) wl_image_alpha(p, idx);
+                t->pageNews = 1; continue;
+            }
+            if (!s_istarts(url, "http") || net_is_blocked(url)) { wl_image_set(p, idx, 0, 0, 0); t->pageNews = 1; continue; }
+            req_from(t->url, url, 's', "GET", 0, ref, sizeof(ref));
+            if (par_submit(t, kind, fr * 1000 + idx, url, ref, 1024, RGB_W32(255, 255, 255), 8000, page_img_done) < 0) { wl_image_retry(p, idx); break; }
+        }
+    }
+    if (t->pageRan && !par_has_active(t, kind) && page_frame_load(t)) t->pageNews = 1;
+    {
+        /* Animations: up to 25 pictures a second */
+        static DWORD last = 0;
+        if (now - last >= 40 && !wl_dirty(t->page))
+        {
+            int r = wl_tick(t->page, now), e;
+            last = now;
+            while (t->page && (e = wl_ended(t->page))) js_page_event(t->js, e, "animationend", 0, 0, 0, 0, 0);
+            if (r) { page_after_js(t); return 1; }
+        }
     }
     if (par_has_active(t, kind)) par_step_all(&rx);
     /* Several images in a row share one layout */
@@ -406,7 +515,8 @@ static int js_cb_dom(void* ctx, int op, int node, int num, const char* a, const 
         if (!n || memcmp(url, t->url, (size_t)n) != 0 || (url[n] && url[n] != '/' && url[n] != '?' && url[n] != '#')) return 0;   /* only on the same site */
         return page_entry(t, url, op == 50);
     }
-    if (op == 32 || op == 33 || op == 38) page_fresh(t);
+    if (op == 52) { if (a && a[0]) { char* e = (char*)malloc(strlen(a) + 1); if (e) { jg_utf8_to_euckr_copy(a, (unsigned int)strlen(a), e, (int)strlen(a) + 1); clip_put(t, e); free(e); } } return 1; }
+    if (op == 32 || op == 33 || op == 38 || op == 43 || op == 46) page_fresh(t);
     int r = wl_dom(t->page, op, node, num, a, b, out);
     if (op == 16 && a && (s_ieq(a, "width") || s_ieq(a, "height")))
         for (int i = 0; i < PAGE_CANVASES; i++)
@@ -434,7 +544,22 @@ static WEB_CANVAS* page_canvas(TAB_STATE* t, int node)
     if (wl_dom(t->page, 15, node, 0, "height", 0, &v) && v) { if (atoi(v) > 0) h = atoi(v); free(v); }
     t->pageCv[at].cv = web_canvas_create(w > 4096 ? 4096 : w, h > 4096 ? 4096 : h);
     t->pageCv[at].node = node;
+    if (t->pageCv[at].cv) t->pageCv[at].cv->prem = 1;
     return t->pageCv[at].cv;
+}
+static int js_cb_canvas_draw(void* ctx, int node, int kind, const double* s, int ns, const double* path, int np, const char* text, const double* paint, int nq, int srcNode, double* out)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx; WEB_CANVAS *cv, *from = 0; const unsigned* src = 0; int sw = 0, sh = 0;
+    if (!t || !t->page) return 0;
+    if (kind == 7) return wl_canvas_draw(t->page, 0, 0, 0, 0, kind, 0, 0, 0, 0, text, 0, 0, 0, 0, 0, out);
+    if (!(cv = page_canvas(t, node))) return 0;
+    if (srcNode)
+    {
+        for (int i = 0; i < PAGE_CANVASES; i++) if (t->pageCv[i].cv && t->pageCv[i].node == srcNode) from = t->pageCv[i].cv;
+        if (from) { src = from->pixels; sw = from->w; sh = from->h; } else src = wl_picture(t->page, srcNode, &sw, &sh);
+        if (!src) return 0;
+    }
+    return wl_canvas_draw(t->page, cv->pixels, cv->w, cv->h, &cv->mask, kind, s, ns, path, np, text, paint, nq, src, sw, sh, out);
 }
 
 /* ============================================================ mouse */
@@ -462,6 +587,7 @@ static void page_hit(TAB_STATE* t, const WL_HIT* hit, int before, int newTab)
     g_caretBlink = 1;
     page_focus_moved(t, before);
     if (!t->page) return;
+    if (hit->frame) { page_frame_go(t, hit, newTab); return; }
     if (hit->type == WL_HIT_LINK) page_follow(t, hit->href, newTab);
     else if (hit->type == WL_HIT_SUBMIT) page_submit(t, hit->control);
     else if (hit->type == WL_HIT_CHANGED && !(wl_edit_kind(t->page) && wl_edit_kind(t->page) < 3) && !wl_list_open(t->page))

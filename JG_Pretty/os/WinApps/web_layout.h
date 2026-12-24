@@ -16,6 +16,7 @@ typedef struct {
     int   type;             /* WL_HIT_* */
     int   control;          /* number of the form control */
     char  href[768];        /* WL_HIT_LINK: as written in the page */
+    int   frame;            /* inside of wl_frame(page, frame - 1) */
 } WL_HIT;
 
 /* Copies the page. Afterwards style sheets and images can be asked for and delivered. */
@@ -89,6 +90,21 @@ int   wl_activate(WL_PAGE* p, WL_HIT* hit);
 int   wl_list_open(const WL_PAGE* p);
 void  wl_list_step(WL_PAGE* p, int d);
 int   wl_script(WL_PAGE* p, int i, const char** src, const char** type, const char** code);
-void  wl_canvas(WL_PAGE* p, int node, const unsigned* px, int w, int h);
+void  wl_canvas(WL_PAGE* p, int node, const unsigned* px, int w, int h);       /* premultiplied */
+int   wl_canvas_draw(WL_PAGE* p, unsigned* px, int w, int h, unsigned char** mask, int kind, const double* s, int ns, const double* path, int np, const char* text, const double* paint, int nq, const unsigned* src, int sw, int sh, double* out);   /* web_layout_canvas.h */
+const unsigned* wl_picture(WL_PAGE* p, int node, int* w, int* h);     /* pixels of an <img>; 0 while it is not here */
+
+/* Time for animations: 0 nothing changed, 1 paint, 2 layout changed. Finished ones: node numbers. */
+int   wl_tick(WL_PAGE* p, unsigned ms);
+int   wl_ended(WL_PAGE* p);
+/* Pictures: address of any length; the pixels are premultiplied; draws an SVG file (malloc'd, premultiplied) */
+const char* wl_image_url(WL_PAGE* p, int i);
+void  wl_image_alpha(WL_PAGE* p, int i);
+unsigned* wl_svg_image(const char* s, int len, int* w, int* h);
+/* Pages in iframes: next address to load (index or -1), its text, the page (0: none), its address */
+int   wl_frame_next(WL_PAGE* p, char* out, int cap);
+void  wl_frame_set(WL_PAGE* p, int i, const char* html, unsigned len, const char* url);
+WL_PAGE* wl_frame(WL_PAGE* p, int i, const char** url, int** sheet);
+int   wl_frames(const WL_PAGE* p);
 
 #endif

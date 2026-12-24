@@ -84,6 +84,8 @@ static void control_size(WL_PAGE* p, NODE* n, int* w, int* h)
     *h = (int)line_h(s);
     switch (c->kind)
     {
+        case C_RANGE: *w = 129; *h = 16; break;
+        case C_COLOR: *w = 44; *h = 22; break;
         case C_CHECK: case C_RADIO: *w = *h = (int)(12 * p->zoom + 0.5f); break;
         case C_SUBMIT: case C_BUTTON: case C_RESET: *w = local_px(c->val, s, 0); break;
         case C_AREA: *w = (int)((float)num_attr(n, "cols", 24) * ch); *h = (int)((float)num_attr(n, "rows", 2) * line_h(s)); break;
@@ -364,6 +366,7 @@ static void line_close(LINE* L, int force)
     if (L->blk->fragLast) L->blk->fragLast->next = L->first; else L->blk->frag = L->first;
     L->blk->fragLast = L->last;
     L->y += h;
+    if (bs->clampn && ++L->blk->nline == bs->clampn) { L->blk->clampH = L->y; if (L->last) L->last->dots = 1; }
     line_open(L);
 }
 static void line_put(LINE* L, NODE* n, const char* s, int len, int w, int h)
@@ -542,7 +545,7 @@ static void lay_child(WL_PAGE* p, NODE* n, NODE* q, BFC* bf, int bx, int by, int
     box_edges(q, w);
     if (rep) { replaced_size(p, q, w, cbh, &q->w, &q->h); q->base = -1; bw = q->w; }
     else if (q->st->w.set) bw = clamp_w(q, spec_w(q, w), w);
-    else if (disp_of(q) == D_TABLE) { bw = shrink_fit(p, q, avail); box_edges(q, w); }
+    else if (disp_of(q) == D_TABLE || q->st->wfit) { bw = shrink_fit(p, q, avail); box_edges(q, w); }
     else bw = clamp_w(q, avail - mg_w(q), w);
     int room = maxi(0, avail - bw - mg_w(q));
     q->x = left + q->mg[3] + ((q->mgauto & 10) == 10 || (!(q->mgauto & 10) && tag_is(n, "center")) ? room / 2 : q->mgauto & 8 ? room : 0);
@@ -1117,16 +1120,39 @@ static int lay_table(WL_PAGE* p, NODE* n)
 }
 
 /* Lays out the content for a given width and sets the height */
+/* Text in several columns: laid out as one narrow column, then cut into pieces of the same height */
+static int lay_columns(WL_PAGE* p, NODE* n, int cbh)
+{
+    STYLE* s = n->st; int w = n->w, inner = w - edge_w(n), gap = s->gapx.set ? len_at(s->gapx, inner) : (int)s->fs, k = maxi(1, s->cols), y0 = n->bd[0] + n->pd[0], top[21] = {0}, c, high = 0;
+    if (s->colw.set && s->colw.v > 0) { int fit = maxi(1, (inner + gap) / ((int)s->colw.v + gap)); k = s->cols ? mini(k, fit) : fit; }
+    k = mini(k, 20);
+    int cw = maxi(20, (inner - gap * (k - 1)) / k); BFC f = {0, 0, 0};
+    n->w = cw + edge_w(n);
+    int h = lay_flow(p, n, cbh, &f, 0, 0), part = (h + k - 1) / k, seen[21]; memset(seen, 0, sizeof(seen));
+    part = maxi(1, maxi(part, (int)line_h(s)));
+    for (int pass = 0; pass < 2; ++pass)        /* 0 where each column starts, 1 moves */
+    {
+        #define COL(y, hh) (c = mini(k - 1, maxi(0, ((y) - y0 + (hh) / 2) / part)))
+        for (FRAG* q = n->frag; q; q = q->next) { COL(q->y, q->h); if (!pass) { if (!seen[c] || q->y < top[c]) top[c] = q->y; seen[c] = 1; } else { q->x += c * (cw + gap); q->y += y0 - top[c]; if (q->node->tag) { q->node->x = q->x; q->node->y = q->y; } high = maxi(high, q->y + q->h - y0); } }
+        for (NODE* q = n->first; q; q = q->next)
+            if (q->tag && !skip_node(q) && !is_abs(q) && !is_inline(q)) { COL(q->y, mini(q->h, part)); if (!pass) { if (!seen[c] || q->y < top[c]) top[c] = q->y; seen[c] = 1; } else { q->x += c * (cw + gap); q->y += y0 - top[c]; high = maxi(high, q->y + q->h - y0); } }
+        #undef COL
+    }
+    n->w = w;
+    return high;
+}
 static void lay(WL_PAGE* p, NODE* n, int w, int cbh, BFC* bf, int bx, int by)
 {
     int h, sh, d = disp_of(n), have = spec_h(n, cbh, &sh);
-    n->w = w; n->base = -1; n->frag = n->fragLast = 0;
+    n->w = w; n->base = -1; n->frag = n->fragLast = 0; n->nline = n->clampH = 0;
     ++p->depth;
     if (is_flexbox(d)) h = lay_flex(p, n, cbh);
     else if (d == D_GRID) h = lay_grid(p, n, cbh);
     else if (d == D_TABLE) h = lay_table(p, n);
+    else if ((n->st->cols > 1 || (n->st->colw.set && n->st->colw.v > 0)) && !n->st->clampn) h = lay_columns(p, n, cbh);
     else h = lay_flow(p, n, have ? clamp_h(n, sh, cbh) - edge_h(n) : -1, bf, bx, by);
     --p->depth;
+    if (n->clampH) { h = mini(h, n->clampH - n->bd[0] - n->pd[0]); if (!n->st->ovf) n->st->ovf = 1; }
     h += edge_h(n);
     n->sch = h;
     if (have) h = d == D_TABLE || d == D_CELL ? maxi(h, sh) : sh;
@@ -1157,7 +1183,7 @@ static void place_abs(WL_PAGE* p, NODE* n)
     if (is_replaced(n)) lay_fit(p, n, cw, ch);
     else
     {
-        if (!s->w.set && l && r) w = clamp_w(n, cw - lv - rv - mg_w(n), cw);
+        if (!s->w.set && !s->wfit && l && r) w = clamp_w(n, cw - lv - rv - mg_w(n), cw);
         else { w = shrink_fit(p, n, cw - (l ? lv : r ? rv : 0)); if (s->w.set) w = clamp_w(n, spec_w(n, cw), cw); box_edges(n, cw); }
         LEN keep = s->h; u8 bb = s->bbox;
         if (!s->h.set && t && b) { s->h = len_px((float)maxi(0, ch - tv - bv - mg_h(n))); s->bbox = 1; }
@@ -1234,10 +1260,11 @@ int wl_layout(WL_PAGE* p, int width, int viewHeight)
     unsynth_all(p);
     chunk_free(&p->lay);
     p->width = width; p->viewH = viewHeight; p->depth = 0; p->height = 0;
+    p->nanim = p->ncnt = 0; p->am = &p->lay; unsigned t0 = GetTickCount();
     if (p->dirty == 2 || resized)           /* media queries depend on the window */
     {
         chunk_free(&p->sheetMem);
-        memset(p->bucket, 0, sizeof(p->bucket)); p->any = 0; p->nrule = 0; p->nhovc = p->hasFocus = 0; p->regHover = 1;
+        memset(p->bucket, 0, sizeof(p->bucket)); p->any = 0; p->nrule = 0; p->keys = 0; p->nhovc = p->hasFocus = 0; p->regHover = 1;
         parse_sheet(p, g_ua, g_ua + sizeof(g_ua) - 1, UA_SPEC, 0);
         for (int i = 0; i < p->nsheet; ++i) if (p->sheetText[i]) parse_sheet(p, p->sheetText[i], p->sheetText[i] + slen(p->sheetText[i]), 0, 0);
         p->regHover = 0;
@@ -1257,6 +1284,7 @@ int wl_layout(WL_PAGE* p, int width, int viewHeight)
         if (!(bg >> 24) && p->body->st) bg = p->body->st->bg;
     }
     p->pageBg = bg >> 24 ? bg | 0xFF000000 : 0xFFFFFFFF;
+    p->layMs = GetTickCount() - t0; p->layT = p->now;
     p->dirty = 0;
     return p->height;
 }

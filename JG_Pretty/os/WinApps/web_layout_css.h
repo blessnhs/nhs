@@ -6,7 +6,9 @@ enum {
     PR_BTS, PR_BRS, PR_BBS, PR_BLS, PR_BOXS, PR_COLOR, PR_BG, PR_BGC, PR_BGI, PR_BGS, PR_BGR, PR_BGP, PR_FONT, PR_FS, PR_FW, PR_FSTYLE, PR_FF, PR_LH, PR_TA, PR_TD, PR_TT, PR_WS, PR_OVF,
     PR_OPAC, PR_VIS, PR_Z, PR_TOP, PR_RIGHT, PR_BOTTOM, PR_LEFT, PR_INSET, PR_FLEX, PR_FDIR, PR_FWRAP, PR_FFLOW, PR_GROW, PR_SHRINK, PR_BASIS, PR_JC, PR_AI, PR_AS, PR_AC, PR_ORDER,
     PR_GAP, PR_CGAP, PR_RGAP, PR_GTC, PR_GTR, PR_GTA, PR_GC, PR_GR, PR_GA, PR_LST, PR_VA, PR_RAD, PR_FIT, PR_TO, PR_SHADOW, PR_TRANSFORM, PR_CONTENT, PR_RATIO, PR_LSP,
-    PR_WB, PR_PI, PR_PLACEC, PR_MI, PR_MBL, PR_PIN, PR_PBL
+    PR_WB, PR_PI, PR_PLACEC, PR_MI, PR_MBL, PR_PIN, PR_PBL,
+    PR_XORG, PR_FILTER, PR_CLIP, PR_BACK, PR_BLEND, PR_OUT, PR_OUTW, PR_OUTS, PR_OUTC, PR_OUTO, PR_TSH, PR_BGCLIP, PR_CLAMP, PR_COLS, PR_COLC, PR_COLW, PR_CRESET, PR_CINC,
+    PR_TRANS, PR_TRPROP, PR_TRDUR, PR_TRDEL, PR_TREASE, PR_ANIM, PR_ANAME, PR_ADUR, PR_ADELAY, PR_AITER, PR_ADIR, PR_AFILL, PR_AEASE, PR_ASTATE, PR_ROT, PR_SCL, PR_TRL, PR_RTL, PR_RTR, PR_RBR, PR_RBL, PR_TFILL, PR_BGPX, PR_BGPY, PR_TDC
 };
 static const struct { const char* n; int id; } g_props[] = {
     {"display", PR_DISPLAY}, {"position", PR_POSITION}, {"float", PR_FLOAT}, {"clear", PR_CLEAR}, {"width", PR_WIDTH}, {"height", PR_HEIGHT}, {"min-width", PR_MINW}, {"min-height", PR_MINH},
@@ -25,7 +27,17 @@ static const struct { const char* n; int id; } g_props[] = {
     {"column-gap", PR_CGAP}, {"row-gap", PR_RGAP}, {"grid-template-columns", PR_GTC}, {"grid-template-rows", PR_GTR}, {"grid-template-areas", PR_GTA}, {"grid-column", PR_GC}, {"grid-row", PR_GR},
     {"grid-area", PR_GA}, {"list-style", PR_LST}, {"list-style-type", PR_LST}, {"vertical-align", PR_VA}, {"border-radius", PR_RAD}, {"object-fit", PR_FIT}, {"text-overflow", PR_TO},
     {"box-shadow", PR_SHADOW}, {"transform", PR_TRANSFORM}, {"content", PR_CONTENT}, {"aspect-ratio", PR_RATIO}, {"letter-spacing", PR_LSP}, {"word-break", PR_WB},
-    {"overflow-wrap", PR_WB}, {"word-wrap", PR_WB}, {"place-items", PR_PI}, {"place-content", PR_PLACEC}
+    {"overflow-wrap", PR_WB}, {"word-wrap", PR_WB}, {"place-items", PR_PI}, {"place-content", PR_PLACEC},
+    {"transform-origin", PR_XORG}, {"-webkit-transform", PR_TRANSFORM}, {"-webkit-transform-origin", PR_XORG}, {"filter", PR_FILTER}, {"-webkit-filter", PR_FILTER}, {"clip-path", PR_CLIP}, {"-webkit-clip-path", PR_CLIP},
+    {"backdrop-filter", PR_BACK}, {"-webkit-backdrop-filter", PR_BACK}, {"mix-blend-mode", PR_BLEND}, {"outline", PR_OUT}, {"outline-width", PR_OUTW}, {"outline-style", PR_OUTS}, {"outline-color", PR_OUTC},
+    {"outline-offset", PR_OUTO}, {"text-shadow", PR_TSH}, {"background-clip", PR_BGCLIP}, {"-webkit-background-clip", PR_BGCLIP}, {"-webkit-line-clamp", PR_CLAMP}, {"line-clamp", PR_CLAMP},
+    {"columns", PR_COLS}, {"column-count", PR_COLC}, {"-webkit-column-count", PR_COLC}, {"column-width", PR_COLW}, {"counter-reset", PR_CRESET}, {"counter-increment", PR_CINC},
+    {"transition", PR_TRANS}, {"-webkit-transition", PR_TRANS}, {"transition-property", PR_TRPROP}, {"transition-duration", PR_TRDUR}, {"transition-delay", PR_TRDEL}, {"transition-timing-function", PR_TREASE},
+    {"animation", PR_ANIM}, {"-webkit-animation", PR_ANIM}, {"animation-name", PR_ANAME}, {"animation-duration", PR_ADUR}, {"animation-delay", PR_ADELAY}, {"animation-iteration-count", PR_AITER},
+    {"animation-direction", PR_ADIR}, {"animation-fill-mode", PR_AFILL}, {"animation-timing-function", PR_AEASE}, {"animation-play-state", PR_ASTATE}, {"rotate", PR_ROT}, {"scale", PR_SCL}, {"translate", PR_TRL},
+    {"border-top-left-radius", PR_RTL}, {"border-top-right-radius", PR_RTR}, {"border-bottom-right-radius", PR_RBR}, {"border-bottom-left-radius", PR_RBL}, {"-webkit-border-radius", PR_RAD}, {"-webkit-box-shadow", PR_SHADOW},
+    {"-webkit-text-fill-color", PR_COLOR}, {"background-position-x", PR_BGPX}, {"background-position-y", PR_BGPY}, {"word-wrap", PR_WB}, {"inset-inline-start", PR_LEFT}, {"inset-inline-end", PR_RIGHT},
+    {"-webkit-box-flex", PR_GROW}, {"-webkit-flex", PR_FLEX}, {"-webkit-justify-content", PR_JC}, {"-webkit-align-items", PR_AI}, {"-webkit-flex-direction", PR_FDIR}, {"inline-size", PR_WIDTH}, {"block-size", PR_HEIGHT}
 };
 
 /* ============================================================ parsing */
@@ -183,10 +195,10 @@ static COMP* parse_selector(WL_PAGE* p, const char* s, const char* e, int* spec,
             else if (PS("last-of-type")) q->kind = S_LASTTYPE;
             else if (arg && (PS("nth-child") || PS("nth-last-child") || PS("nth-of-type")))
             { q->kind = PS("nth-child") ? S_NTH : PS("nth-of-type") ? S_NTHTYPE : S_NTHLAST; nth_arg(arg, (int)(argE - arg), &q->n, &q->m); }
-            else if (arg && (PS("not") || PS("is") || PS("where")))
+            else if (arg && (PS("not") || PS("is") || PS("where") || PS("has") || PS("-webkit-any") || PS("matches")))
             {
                 int best = 0, ss; u8 px;
-                q->kind = PS("not") ? S_NOT : S_IS;
+                q->kind = PS("not") ? S_NOT : PS("has") ? S_HAS : S_IS;
                 while (arg < argE)
                 {
                     const char* c = css_until(arg, argE, ",");
@@ -281,6 +293,26 @@ static void parse_sheet(WL_PAGE* p, const char* s, const char* e, int origin, in
             int use = 0;
             if (starts(s, "@media")) { const char* q = css_skip(s + 6, open); use = q == open || media_ok(p, q, open); }
             else if (starts(s, "@supports")) use = !has_in(s, open, "not");
+            else if (starts(s, "@container") || starts(s, "@scope")) use = 1;
+            else if (starts(s, "@keyframes") || starts(s, "@-webkit-keyframes"))
+            {
+                const char *q = css_skip(s + (s[1] == '-' ? 18 : 10), open), *z = q; KEYS* k = (KEYS*)chunk_alloc(&p->sheetMem, sizeof(KEYS)); KEYSTEP** to = k ? &k->step : 0;
+                if (*q == '"' || *q == '\'') z = ++q;
+                while (z < open && is_name((u8)*z)) ++z;
+                if (k) { k->name = name_of(p, q, (int)(z - q), 0); k->next = p->keys; p->keys = k; }
+                for (q = open + 1; to && (q = css_skip(q, end)) < end; )
+                {
+                    const char *o2 = css_until(q, end, "{"), *e2 = o2 < end ? css_until(o2 + 1, end, "}") : end; DECL* d = o2 < end ? parse_decls(p, &p->sheetMem, o2 + 1, e2) : 0;
+                    while (d && q < o2)
+                    {
+                        const char *c = css_until(q, o2, ","), *a = css_skip(q, c); KEYSTEP* st = (KEYSTEP*)chunk_alloc(&p->sheetMem, sizeof(KEYSTEP));
+                        if (!st) break;
+                        st->at = starts(a, "from") ? 0 : starts(a, "to") ? 1 : css_num(&a) / 100; st->decl = d;
+                        *to = st; to = &st->next; q = c + 1;
+                    }
+                    q = e2 + 1;
+                }
+            }
             else if (starts(s, "@layer")) use = 1;
             if (use && depth < 8) parse_sheet(p, open + 1, end, origin, depth + 1);
             s = end + 1;
@@ -337,6 +369,12 @@ static int attr_ok(const NODE* n, const SIMPLE* s)
     return 0;
 }
 static int match(WL_PAGE* p, const NODE* n, const COMP* c);
+static int has_match(WL_PAGE* p, const NODE* n, const COMP* list, int depth)
+{
+    if (depth < 30) for (const NODE* q = n->first; q; q = q->next)
+        if (q->tag && !q->synth) { for (const COMP* a = list; a; a = a->alt) if (match(p, q, a)) return 1; if (has_match(p, q, list, depth + 1)) return 1; }
+    return 0;
+}
 static int in_node(const NODE* n, const NODE* top) { while (n && n != top) n = n->parent; return n != 0; }
 /* The part of a selector that is about the element itself */
 static int match_self(WL_PAGE* p, const NODE* n, const COMP* c)
@@ -365,6 +403,7 @@ static int match_self(WL_PAGE* p, const NODE* n, const COMP* c)
             case S_FOCUS: ok = n->ctl && p->focus == n->ctl - 1; break;
             case S_FOCUSIN: ok = p->focus >= 0 && in_node(p->ctl[p->focus].node, n); break;
             case S_LINK: ok = tag_is(n, "a") && attr_of(n, "href"); break;
+            case S_HAS: ok = has_match(p, n, s->list, 0); break;
             case S_NOT: case S_IS:
                 for (const COMP* a = s->list; a && !ok; a = a->alt) ok = match(p, n, a);
                 if (s->kind == S_NOT) ok = !ok;
@@ -389,7 +428,7 @@ static int match(WL_PAGE* p, const NODE* n, const COMP* c)
 }
 
 /* ============================================================ values */
-typedef struct { WL_PAGE* p; STYLE* s; const STYLE* up; } CX;
+typedef struct { WL_PAGE* p; STYLE* s; const STYLE* up; int anim; } CX;
 
 static LEN len_px(float v) { LEN l = {1, v, 0}; return l; }
 static LEN len_auto(void) { LEN l = {0, 0, 0}; return l; }
@@ -500,12 +539,44 @@ static int word(const char** ps, char* out, int cap)
     return 1;
 }
 
+static int starts_n(const char* v, const char* lower, int n) { for (int i = 0; i < n; ++i) if (low((u8)v[i]) != lower[i]) return 0; return 1; }
 static int color_of(CX* c, const char* v, u32* out)
 {
     unsigned argb; char t[96]; int n = 0;
     while (is_sp((u8)*v)) ++v;
     if (ieq(v, "transparent")) { *out = 0; return 1; }
     if (starts(v, "currentcolor")) { *out = c->s->color; return 1; }
+    if (low(*v) >= 'a' && low(*v) <= 'z')
+    {
+        static const char k[] =
+    "aliceblue f0f8ff,antiquewhite faebd7,aqua 00ffff,aquamarine 7fffd4,azure f0ffff,beige f5f5dc,bisque ffe4c4,black 000000,blanchedalmond ffebcd,blue 000"
+    "0ff,blueviolet 8a2be2,brown a52a2a,burlywood deb887,cadetblue 5f9ea0,chartreuse 7fff00,chocolate d2691e,coral ff7f50,cornflowerblue 6495ed,cornsilk ff"
+    "f8dc,crimson dc143c,cyan 00ffff,darkblue 00008b,darkcyan 008b8b,darkgoldenrod b8860b,darkgray a9a9a9,darkgreen 006400,darkgrey a9a9a9,darkkhaki bdb76b"
+    ",darkmagenta 8b008b,darkolivegreen 556b2f,darkorange ff8c00,darkorchid 9932cc,darkred 8b0000,darksalmon e9967a,darkseagreen 8fbc8f,darkslateblue 483d8"
+    "b,darkslategray 2f4f4f,darkslategrey 2f4f4f,darkturquoise 00ced1,darkviolet 9400d3,deeppink ff1493,deepskyblue 00bfff,dimgray 696969,dimgrey 696969,do"
+    "dgerblue 1e90ff,firebrick b22222,floralwhite fffaf0,forestgreen 228b22,fuchsia ff00ff,gainsboro dcdcdc,ghostwhite f8f8ff,gold ffd700,goldenrod daa520,"
+    "gray 808080,green 008000,greenyellow adff2f,grey 808080,honeydew f0fff0,hotpink ff69b4,indianred cd5c5c,indigo 4b0082,ivory fffff0,khaki f0e68c,lavend"
+    "er e6e6fa,lavenderblush fff0f5,lawngreen 7cfc00,lemonchiffon fffacd,lightblue add8e6,lightcoral f08080,lightcyan e0ffff,lightgoldenrodyellow fafad2,li"
+    "ghtgray d3d3d3,lightgreen 90ee90,lightgrey d3d3d3,lightpink ffb6c1,lightsalmon ffa07a,lightseagreen 20b2aa,lightskyblue 87cefa,lightslategray 778899,l"
+    "ightslategrey 778899,lightsteelblue b0c4de,lightyellow ffffe0,lime 00ff00,limegreen 32cd32,linen faf0e6,magenta ff00ff,maroon 800000,mediumaquamarine "
+    "66cdaa,mediumblue 0000cd,mediumorchid ba55d3,mediumpurple 9370db,mediumseagreen 3cb371,mediumslateblue 7b68ee,mediumspringgreen 00fa9a,mediumturquoise"
+    " 48d1cc,mediumvioletred c71585,midnightblue 191970,mintcream f5fffa,mistyrose ffe4e1,moccasin ffe4b5,navajowhite ffdead,navy 000080,oldlace fdf5e6,oli"
+    "ve 808000,olivedrab 6b8e23,orange ffa500,orangered ff4500,orchid da70d6,palegoldenrod eee8aa,palegreen 98fb98,paleturquoise afeeee,palevioletred db709"
+    "3,papayawhip ffefd5,peachpuff ffdab9,peru cd853f,pink ffc0cb,plum dda0dd,powderblue b0e0e6,purple 800080,rebeccapurple 663399,red ff0000,rosybrown bc8"
+    "f8f,royalblue 4169e1,saddlebrown 8b4513,salmon fa8072,sandybrown f4a460,seagreen 2e8b57,seashell fff5ee,sienna a0522d,silver c0c0c0,skyblue 87ceeb,sla"
+    "teblue 6a5acd,slategray 708090,slategrey 708090,snow fffafa,springgreen 00ff7f,steelblue 4682b4,tan d2b48c,teal 008080,thistle d8bfd8,tomato ff6347,tu"
+    "rquoise 40e0d0,violet ee82ee,wheat f5deb3,white ffffff,whitesmoke f5f5f5,yellow ffff00,yellowgreen 9acd32";
+        int l = slen(v);
+        while (l && is_sp((u8)v[l - 1])) --l;
+        for (const char* q = k; *q; )
+        {
+            const char* e = q; u32 x = 0;
+            while (*e != ' ') ++e;
+            if ((int)(e - q) == l && starts_n(v, q, l)) { for (++e; *e && *e != ','; ++e) x = x * 16 + (u32)(is_digit(*e) ? *e - '0' : *e - 'a' + 10); *out = 0xFF000000 | x; return 1; }
+            while (*e && *e != ',') ++e;
+            q = *e ? e + 1 : e;
+        }
+    }
     if (*v == '#')
     {
         if (slen(v) == 5) { t[n++] = '#'; for (int i = 1; i < 5; ++i) { t[n++] = v[i]; t[n++] = v[i]; } t[n] = 0; v = t; }
@@ -570,19 +641,38 @@ static const char* var_expand(CX* c, const char* v, int depth)
 
 static GRAD* gradient(CX* c, const char* v)
 {
-    const char* s = find_i(v, "gradient(");
+    const char *s = find_i(v, "gradient("), *u = find_i(v, "url(");
+    if (s && u && u < s && css_until(u + 4, u + slen(u), ")") > s) return 0;        /* a picture that has one inside */
     GRAD* g = s ? (GRAD*)lmem(c->p, sizeof(GRAD)) : 0;
     if (!g) return 0;
-    int radial = !!find_i(v, "radial-") || !!find_i(v, "conic-");
+    const char* b = s;
+    while (b > v && (is_name((u8)b[-1]))) --b;
+    g->repeat = starts(b, "repeating") || starts(b, "-webkit-repeating"); g->cx = g->cy = 50;
+    while (b < s) { if (starts(b, "radial")) g->kind = 1; if (starts(b, "conic")) g->kind = 2; ++b; }
     s += 9;
     const char* end = css_until(s, s + slen(s), ")");
-    g->angle = 180;
+    g->angle = g->kind == 2 ? 0 : 180;
     for (int part = 0; s < end; ++part)
     {
         const char* e = css_until(s, end, ","); char t[128], w[100]; int n = mini(127, (int)(e - s)); u32 col;
         memcpy(t, s, (unsigned)n); t[n] = 0; s = e + 1;
         const char* q = t;
         while (is_sp((u8)*q)) ++q;
+        const char* at = part ? 0 : find_i(q, "at ");
+        if (!part && g->kind)
+        {
+            LEN l; int k = 0;
+            g->circle = !!find_i(q, "circle");
+            if (g->kind == 2 && starts(q, "from ")) { const char* z = q + 5; g->angle = (int)bound(css_num(&z), 100000); }
+            if (at)
+                for (const char* z = at + 3; word(&z, w, sizeof(w)); ++k)
+                {
+                    const char* y = w; float r = ieq(w, "left") || ieq(w, "top") ? 0 : ieq(w, "right") || ieq(w, "bottom") ? 100 : len_atom(c, &y, &l, 0) ? l.p : 50;
+                    if (ieq(w, "top") || ieq(w, "bottom") || (k == 1 && !ieq(w, "left") && !ieq(w, "right"))) g->cy = r; else g->cx = r;
+                }
+            const char* z = q;
+            if (at || starts(q, "circle") || starts(q, "ellipse") || starts(q, "closest") || starts(q, "farthest") || starts(q, "from ") || is_digit(*z)) continue;
+        }
         if (!part && starts(q, "to "))
         {
             int r = !!find_i(q, "right"), l = !!find_i(q, "left"), u = !!find_i(q, "top"), d = !!find_i(q, "bottom");
@@ -591,13 +681,17 @@ static GRAD* gradient(CX* c, const char* v)
         else if (!part && !find_i(q, "(") && find_i(q, "deg")) g->angle = ((int)bound(css_num(&q), 100000) % 360 + 360) % 360;
         else if (word(&q, w, sizeof(w)) && color_of(c, w, &col))
         {
-            LEN l; int k = mini(g->n, 3);
-            g->c[k] = col; g->at[k] = len_atom(c, &q, &l, 0) && l.p != 0 ? bound(l.p, 1000) : g->n == 3 ? 100 : -1;
+            LEN l; int k = mini(g->n, 11);
+            while (is_sp((u8)*q)) ++q;
+            const char* z = q; int deg = g->kind == 2 && !!find_i(q, "deg");
+            g->c[k] = col; g->at[k] = deg ? css_num(&z) / 3.6f : len_atom(c, &q, &l, 0) ? (l.p != 0 || l.v == 0 ? bound(l.p, 1000) : g->repeat ? bound(l.v, 1000) : -1) : -1;
             g->n = k + 1;
+            /* red 10% 30%: the colour stays between the two */
+            while (is_sp((u8)*q)) ++q;
+            if (*q && !deg && g->n < 12 && len_atom(c, &q, &l, 0) && l.p != 0) { g->c[g->n] = col; g->at[g->n++] = bound(l.p, 1000); }
         }
     }
     if (!g->n) return 0;
-    if (radial) g->angle = -1;
     if (g->at[0] < 0) g->at[0] = 0;
     if (g->n > 1 && g->at[g->n - 1] < 0) g->at[g->n - 1] = 100;
     for (int i = 1; i < g->n - 1; ++i) if (g->at[i] < 0) g->at[i] = g->at[i - 1] + (100 - g->at[i - 1]) / (float)(g->n - i);
@@ -637,7 +731,8 @@ static int border_w(CX* c, const char* v, float* out)
 static int border_style(const char* v)      /* 1 none, 2 solid, 3 dashed, 4 dotted */
 {
     if (in_list(v, "none hidden")) return 1;
-    if (in_list(v, "solid double groove ridge inset outset")) return 2;
+    if (ieq(v, "double")) return 5;
+    if (in_list(v, "solid groove ridge inset outset")) return 2;
     return ieq(v, "dashed") ? 3 : ieq(v, "dotted") ? 4 : 0;
 }
 static void set_border(CX* c, const char* v, int from, int to)
@@ -711,6 +806,38 @@ static int display_kw(const char* v, int old)
     return old;
 }
 
+/* One word of a position: k = 0 across, 1 down. Returns 0 if it is none */
+static int bg_pos(CX* c, const char* v, int k)
+{
+    LEN l; const char* z = v; float p = -1; STYLE* s = c->s;
+    if (ieq(v, "left")) { p = 0; k = 0; } else if (ieq(v, "right")) { p = 100; k = 0; } else if (ieq(v, "top")) { p = 0; k = 1; } else if (ieq(v, "bottom")) { p = 100; k = 1; } else if (ieq(v, "center")) p = 50;
+    if (p >= 0) { LEN* o = k ? &s->bpy : &s->bpx; o->set = 1; o->v = 0; o->p = p; if (ieq(v, "center") && !k) { s->bpy.set = 1; s->bpy.v = 0; s->bpy.p = 50; } return 1; }
+    if (!(is_digit(*v) || *v == '-' || *v == '.' || *v == '+' || starts(v, "calc")) || !len_atom(c, &z, &l, 0)) return 0;
+    l.v = bound(l.v, 100000); l.p = bound(l.p, 10000);
+    if (k) s->bpy = l; else { s->bpx = l; if (!s->bpy.set || (s->bpy.v == 0 && s->bpy.p == 0)) { s->bpy.set = 1; s->bpy.v = 0; s->bpy.p = 0; } }
+    return 1;
+}
+static void bg_size(CX* c, const char* v, int k)
+{
+    STYLE* s = c->s;
+    if (starts(v, "cover")) s->bgfit = 1;
+    else if (starts(v, "contain")) s->bgfit = 2;
+    else if (*v) { s->bgfit = 0; set_len(c, v, k ? &s->bsh : &s->bsw); }
+}
+static int trans_mask(const char* v) { return ieq(v, "all") ? 15 : ieq(v, "opacity") ? 1 : in_list(v, "transform translate rotate scale") ? 2 : ieq(v, "color") ? 4 : in_list(v, "background background-color") ? 8 : 0; }
+static float secs(const char* v) { const char* e = v + slen(v); float x = 0; if (*v == '+') ++v; int neg = *v == '-'; if (neg) ++v; if (is_digit(*v) || *v == '.') x = css_num(&v); (void)e; if (starts(v, "ms")) x /= 1000; return neg ? -x : x; }
+static void one_transform(STYLE* s, CX* c)      /* translate, rotate and scale as properties of their own */
+{
+    char o[400]; int n = 0;
+    if (!s->rot && !s->scl && !s->trl) return;
+    o[0] = 0;
+    if (s->trl && !ieq(s->trl, "none")) { char w[4][96]; if (box4(s->trl, w)) n += snprintf(o + n, 120, "translate(%.50s,%.50s) ", w[0], ieq(w[0], w[1]) && !find_i(s->trl, " ") ? "0" : w[1]); }
+    if (s->rot && !ieq(s->rot, "none")) n += snprintf(o + n, 80, "rotate(%.40s) ", s->rot);
+    if (s->scl && !ieq(s->scl, "none")) { char w[4][96]; if (box4(s->scl, w)) n += snprintf(o + n, 100, "scale(%.40s,%.40s) ", w[0], w[1]); }
+    if (s->xform) n += snprintf(o + n, 100, "%.99s", s->xform);
+    if (n) s->xform = pstr(&c->p->lay, o, mini(n, 399));
+}
+
 static void apply(CX* c, int prop, const char* v)
 {
     STYLE* s = c->s; char w[4][96], one[256]; LEN l; u32 col; float x;
@@ -722,7 +849,7 @@ static void apply(CX* c, int prop, const char* v)
         case PR_POSITION: s->sticky = !!find_i(v, "sticky"); s->pos = IS("relative") || s->sticky ? P_REL : IS("absolute") ? P_ABS : IS("fixed") ? P_FIXED : P_STATIC; break;
         case PR_FLOAT: s->flt = IS("left") || IS("inline-start") ? 1 : IS("right") || IS("inline-end") ? 2 : 0; break;
         case PR_CLEAR: s->clr = IS("left") ? 1 : IS("right") ? 2 : IS("both") ? 3 : 0; break;
-        case PR_WIDTH: set_len(c, v, &s->w); break;
+        case PR_WIDTH: s->wfit = find_i(v, "fit-content") == v || find_i(v, "-content") == v + 3 || find_i(v, "-moz-fit") == v; if (s->wfit) s->w = len_auto(); else set_len(c, v, &s->w); break;
         case PR_HEIGHT: set_len(c, v, &s->h); break;
         case PR_MINW: set_len(c, v, &s->minw); break;
         case PR_MINH: set_len(c, v, &s->minh); break;
@@ -748,22 +875,39 @@ static void apply(CX* c, int prop, const char* v)
         case PR_COLOR: if (color_of(c, v, &col)) s->color = col; break;
         case PR_BG:
             s->bg = 0; s->bgfit = s->bgpos = s->bgrep = 0;
-            s->grad = gradient(c, v); s->bgimg = s->grad ? 0 : css_url(c, v);
+            s->grad = gradient(c, v); s->bgimg = css_url(c, v);
+            s->bpx = s->bpy = len_px(0); s->bsw = s->bsh = len_auto(); s->bgclip = 0;
+            int np = 0, slash = 0;
             for (const char* q = v; word(&q, one, sizeof(one)); )
             {
+                const char* sl = one;
+                if (*sl != '#' && !find_i(one, "(")) while (*sl && *sl != '/') ++sl; else sl = "";
+                if (*sl == '/' || slash)
+                {
+                    if (*sl == '/' && sl > one) { char h[96]; int k = mini(95, (int)(sl - one)); memcpy(h, one, (unsigned)k); h[k] = 0; bg_pos(c, h, np); }
+                    bg_size(c, *sl == '/' ? sl + 1 : one, slash == 1 && *sl != '/');
+                    slash = *sl == '/' ? 1 : 0;
+                    if (slash || (is_digit(*one) || ieq(one, "auto"))) continue;
+                }
+                if (bg_pos(c, one, np)) { ++np; continue; }
+                if (ieq(one, "text")) s->bgclip = 1;
+                if (ieq(one, "repeat-x")) s->bgrep = 2;
+                if (ieq(one, "repeat-y")) s->bgrep = 3;
                 if (ieq(one, "no-repeat")) s->bgrep = 1;
                 else if (find_i(one, "(") && !starts(one, "rgb") && !starts(one, "hsl")) continue;
                 else if (find_i(one, "cover")) s->bgfit = 1;
                 else if (find_i(one, "contain")) s->bgfit = 2;
-                else if (find_i(one, "center") || starts(one, "50%")) s->bgpos = 1;
                 else if (color_of(c, one, &col)) s->bg = col;
             }
             break;
         case PR_BGC: if (color_of(c, v, &col)) s->bg = col; break;
-        case PR_BGI: s->grad = gradient(c, v); s->bgimg = s->grad ? 0 : css_url(c, v); break;
-        case PR_BGS: s->bgfit = find_i(v, "cover") ? 1 : find_i(v, "contain") ? 2 : starts(v, "100%") ? 3 : 0; break;
-        case PR_BGR: s->bgrep = !!find_i(v, "no-repeat"); break;
-        case PR_BGP: s->bgpos = find_i(v, "center") || find_i(v, "50%"); break;
+        case PR_BGI: s->grad = gradient(c, v); s->bgimg = css_url(c, v); break;
+        case PR_BGS: { int k = 0; s->bgfit = 0; s->bsw = s->bsh = len_auto(); while (k < 2 && word(&v, one, sizeof(one))) bg_size(c, one, k++); break; }
+        case PR_BGR: s->bgrep = starts(v, "no-repeat") ? 1 : starts(v, "repeat-x") ? 2 : starts(v, "repeat-y") ? 3 : 0; break;
+        case PR_BGP: { int k = 0; const char* e = css_until(v, v + slen(v), ","); s->bpx = s->bpy = len_px(0); while (v < e && k < 4 && word(&v, one, sizeof(one))) bg_pos(c, one, k++); if (k == 1 && !find_i(one, "top") && !find_i(one, "bottom")) { s->bpy.v = 0; s->bpy.p = 50; } break; }
+        case PR_BGPX: bg_pos(c, v, 0); break;
+        case PR_BGPY: bg_pos(c, v, 1); break;
+        case PR_BGCLIP: s->bgclip = !!find_i(v, "text"); break;
         case PR_FONT:
         {
             const char* q = v; int sized = 0;
@@ -794,7 +938,7 @@ static void apply(CX* c, int prop, const char* v)
         case PR_TT: s->transform = IS("uppercase") ? 1 : IS("lowercase") ? 2 : IS("capitalize") ? 3 : 0; break;
         case PR_WS: s->ws = IS("nowrap") ? WS_NOWRAP : IS("pre") ? WS_PRE : IS("pre-wrap") || IS("break-spaces") ? WS_PREWRAP : IS("pre-line") ? WS_PRELINE : WS_NORMAL; break;
         case PR_OVF: s->ovf = starts(v, "visible") ? 0 : find_i(v, "auto") || find_i(v, "scroll") ? 2 : 1; break;
-        case PR_OPAC: if (len_atom(c, &v, &l, 0)) { x = l.p != 0 ? l.p / 100 : l.v; s->opac = !(x > 0) ? 0 : x > 1 ? 1 : x; } break;
+        case PR_OPAC: if (len_atom(c, &v, &l, 0)) { x = l.p != 0 ? l.p / 100 : l.v; x = !(x > 0) ? 0 : x > 1 ? 1 : x; if (c->anim) s->lop = x; else s->opac = x; } break;
         case PR_VIS: s->hidden = !IS("visible"); break;
         case PR_Z: s->zset = !IS("auto"); s->z = s->zset ? (int)bound(css_num(&v), 1000000) : 0; break;
         case PR_TOP: case PR_RIGHT: case PR_BOTTOM: case PR_LEFT: set_len(c, v, &s->off[prop - PR_TOP]); break;
@@ -835,25 +979,54 @@ static void apply(CX* c, int prop, const char* v)
         case PR_GA: s->garea = v; break;
         case PR_LST: if (find_i(v, "none")) s->lstyle = 0; else if (find_i(v, "decimal")) s->lstyle = 2; else if (find_i(v, "disc") || find_i(v, "circle") || find_i(v, "square")) s->lstyle = 1; break;
         case PR_VA: s->valign = IS("middle") ? 1 : IS("top") || IS("text-top") ? 2 : IS("bottom") || IS("text-bottom") ? 3 : IS("super") ? 4 : IS("sub") ? 5 : 0; break;
-        case PR_RAD: if (box4(v, w)) set_len(c, w[0], &s->rad); break;
+        case PR_RAD:
+            if (box4(v, w))
+            {
+                s->radsq = 0; s->rad = len_px(0);
+                for (int i = 0; i < 4; ++i)
+                {
+                    char* z = w[i]; while (*z && *z != '/') ++z; *z = 0;
+                    l = len_px(0); set_len(c, w[i], &l);
+                    if (l.v <= 0 && l.p <= 0) s->radsq |= (u8)(1 << i); else if (l.v + l.p * 3 > s->rad.v + s->rad.p * 3) s->rad = l;
+                }
+            }
+            break;
+        case PR_RTL: case PR_RTR: case PR_RBR: case PR_RBL:
+            l = len_px(0); set_len(c, v, &l);
+            if (l.v <= 0 && l.p <= 0) s->radsq |= (u8)(1 << (prop - PR_RTL));
+            else { if (s->rad.v <= 0 && s->rad.p <= 0) s->radsq = 15; s->radsq &= (u8)~(1 << (prop - PR_RTL)); s->rad = l; }
+            break;
         case PR_FIT: s->fit = IS("cover") ? 1 : IS("contain") || IS("scale-down") ? 2 : 0; break;
         case PR_TO: s->ellipsis = !!find_i(v, "ellipsis"); break;
         case PR_SHADOW:
         {
-            int k = 0; float n[4] = {0, 0, 0, 0}; const char *q = v, *e = css_until(v, v + slen(v), ",");
-            s->shcol = 0;
-            if (IS("none") || find_i(v, "inset")) break;
-            s->shcol = 0x40000000;
-            while (q < e && word(&q, one, sizeof(one))) { const char* z = one; if (color_of(c, one, &col)) s->shcol = col; else if (k < 4 && len_atom(c, &z, &l, 0)) n[k++] = bound(l.v, 200); }
-            s->shy = (int)n[1]; s->shblur = maxi(0, mini(40, (int)(n[2] + n[3])));
-            if (!s->shblur && !s->shy) s->shcol = 0;
+            const char *q = v, *end = v + slen(v);
+            s->nsh = 0; s->shy = s->shblur = 0;
+            if (IS("none")) break;
+            s->sh = (SHADOW*)chunk_alloc(c->p->am ? c->p->am : &c->p->lay, 4 * sizeof(SHADOW));
+            while (s->sh && q < end && s->nsh < 4)
+            {
+                const char* e = css_until(q, end, ","); int k = 0; float n[4] = {0, 0, 0, 0}; SHADOW* h = &s->sh[s->nsh];
+                h->col = s->color; h->inset = 0;
+                while (q < e && word(&q, one, sizeof(one))) { const char* z = one; if (ieq(one, "inset")) h->inset = 1; else if (color_of(c, one, &col)) h->col = col; else if (k < 4 && len_atom(c, &z, &l, 0)) { n[k] = bound(l.v, k == 3 ? 8000 : 300); ++k; } }
+                h->x = (int)n[0]; h->y = (int)n[1]; h->blur = maxi(0, mini(80, (int)(n[2] + 0.5f))); h->spread = (int)n[3];
+                if (k >= 2 && h->col >> 24)
+                {
+                    ++s->nsh;
+                    if (!h->inset) { s->shy = maxi(s->shy, maxi(h->y < 0 ? -h->y : h->y, h->x < 0 ? -h->x : h->x)); s->shblur = maxi(s->shblur, h->blur + maxi(0, h->spread)); }
+                }
+                q = e < end ? e + 1 : e;
+            }
             break;
         }
         case PR_TRANSFORM:
         {
             const char* t = find_i(v, "translate");
-            s->tx = s->ty = len_auto();
-            if (!t) break;
+            s->tx = s->ty = len_auto(); s->xform = 0;
+            if (IS("none") || IS("initial") || IS("unset")) break;
+            /* A move at the start is part of the layout, so that clicks find the box; the rest is done when painting */
+            if (c->anim || t != v) { s->xform = v; break; }
+            { const char* e = v; int d = 0; while (*e) { if (*e == '(') ++d; if (*e++ == ')' && --d <= 0) break; } while (is_sp((u8)*e)) ++e; if (*e) s->xform = e; }
             int ax = low(t[9]);
             while (*t && *t != '(') ++t;
             if (*t) ++t;
@@ -863,6 +1036,87 @@ static void apply(CX* c, int prop, const char* v)
             break;
         }
         case PR_CONTENT: s->content = v; break;
+        case PR_XORG: s->xorg = v; break;
+        case PR_ROT: s->rot = v; break;
+        case PR_SCL: s->scl = v; break;
+        case PR_TRL: s->trl = v; break;
+        case PR_FILTER: s->filter = IS("none") || IS("initial") ? 0 : v; break;
+        case PR_CLIP: s->clipp = starts(v, "polygon") || starts(v, "circle") || starts(v, "ellipse") || starts(v, "inset") ? v : 0; break;
+        case PR_BACK: s->back = IS("none") ? 0 : v; break;
+        case PR_BLEND: s->blend = IS("multiply") || IS("color-burn") ? 1 : IS("screen") || IS("color-dodge") || IS("plus-lighter") ? 2 : IS("overlay") || IS("hard-light") || IS("soft-light") ? 3 : IS("darken") ? 4 : IS("lighten") ? 5 : IS("difference") || IS("exclusion") ? 6 : 0; break;
+        case PR_OUT:
+            s->ow = 3; s->outs = 1; s->ocol = s->color;
+            while (word(&v, one, sizeof(one))) { if (border_w(c, one, &x)) s->ow = x; else if (border_style(one) || ieq(one, "auto")) s->outs = (u8)(border_style(one) ? border_style(one) : 2); else if (color_of(c, one, &col)) s->ocol = col; }
+            if (s->outs == 1) s->ow = 0;
+            break;
+        case PR_OUTW: if (border_w(c, v, &x)) s->ow = x; break;
+        case PR_OUTS: s->outs = (u8)(border_style(v) ? border_style(v) : 2); if (!s->ow && s->outs > 1) s->ow = 3; if (s->outs == 1) s->ow = 0; break;
+        case PR_OUTC: if (color_of(c, v, &col)) s->ocol = col; break;
+        case PR_OUTO: if (len_atom(c, &v, &l, 0)) s->ooff = bound(l.v, 200); break;
+        case PR_TSH:
+        {
+            int k = 0; float n[3] = {0, 0, 0}; const char *q = v, *e = css_until(v, v + slen(v), ",");
+            s->tscol = 0;
+            if (IS("none")) break;
+            s->tscol = s->color;
+            while (q < e && word(&q, one, sizeof(one))) { const char* z = one; if (color_of(c, one, &col)) s->tscol = col; else if (k < 3 && len_atom(c, &z, &l, 0)) n[k++] = bound(l.v, 60); }
+            s->tsx = (int)n[0]; s->tsy = (int)n[1]; s->tsb = (int)n[2];
+            break;
+        }
+        case PR_CLAMP: s->clampn = (u8)maxi(0, mini(200, (int)css_num(&v))); break;
+        case PR_COLC: s->cols = (u8)(IS("auto") ? 0 : maxi(0, mini(20, (int)css_num(&v)))); break;
+        case PR_COLW: set_len(c, v, &s->colw); break;
+        case PR_COLS: while (word(&v, one, sizeof(one))) { if (is_digit(*one) && !has_unit(one)) { const char* z = one; s->cols = (u8)mini(20, (int)css_num(&z)); } else set_len(c, one, &s->colw); } break;
+        case PR_CRESET: s->creset = v; break;
+        case PR_CINC: s->cinc = v; break;
+        case PR_TRANS:
+        {
+            /* The longest one counts for all that change */
+            const char* e = v; s->trd = s->trw = 0; s->trm = 0; s->trez = 0;
+            while (*e)
+            {
+                const char* z = css_until(e, e + slen(e), ","); float d = 0, w = 0; int k = 0, m = 15;
+                while (e < z && word(&e, one, sizeof(one)))
+                {
+                    { int l = slen(one); if (l && one[l - 1] == ',') one[l - 1] = 0; }
+                    if (is_digit(*one) || *one == '.') { if (k++) w = secs(one); else d = secs(one); }
+                    else if (in_list(one, "ease ease-in ease-out ease-in-out linear step-start step-end") || starts(one, "cubic-") || starts(one, "steps(")) s->trez = nm(c->p, one);
+                    else m = trans_mask(one);
+                }
+                if (d > 0) { s->trm |= (u8)m; if (d + w > s->trd + s->trw) { s->trd = d; s->trw = w; } }
+                e = z; if (*e == ',') ++e;
+            }
+            break;
+        }
+        case PR_TRPROP: { const char* e = v; s->trm = 0; while (word(&e, one, sizeof(one))) { int l = slen(one); if (l && one[l - 1] == ',') one[l - 1] = 0; s->trm |= (u8)trans_mask(one); } break; }
+        case PR_TRDUR: s->trd = secs(v); if (!s->trm) s->trm = 15; break;
+        case PR_TRDEL: s->trw = secs(v); break;
+        case PR_TREASE: s->trez = nm(c->p, v); break;
+        case PR_ANIM:
+        {
+            const char* e = css_until(v, v + slen(v), ","); int k = 0;
+            s->aname = 0; s->adur = s->adelay = 0; s->aiter = 1; s->adir = s->afill = s->apause = 0; s->aease = 0;
+            while (v < e && word(&v, one, sizeof(one)))
+            {
+                if ((is_digit(*one) || *one == '.' || *one == '-') && one[1 + (one[1] != 0) * 0] != '-' && find_i(one, "s") && !find_i(one, "(")) { if (k++) s->adelay = secs(one); else s->adur = secs(one); }
+                else if (is_digit(*one)) { const char* z = one; s->aiter = css_num(&z); }
+                else if (ieq(one, "infinite")) s->aiter = -1;
+                else if (in_list(one, "ease ease-in ease-out ease-in-out linear step-start step-end") || starts(one, "cubic-") || starts(one, "steps(")) s->aease = nm(c->p, one);
+                else if (ieq(one, "reverse")) s->adir = 1; else if (ieq(one, "alternate")) s->adir = 2; else if (ieq(one, "alternate-reverse")) s->adir = 3;
+                else if (ieq(one, "forwards")) s->afill |= 1; else if (ieq(one, "backwards")) s->afill |= 2; else if (ieq(one, "both")) s->afill = 3;
+                else if (ieq(one, "paused")) s->apause = 1;
+                else if (!in_list(one, "none normal running initial inherit unset")) s->aname = nm(c->p, one);
+            }
+            break;
+        }
+        case PR_ANAME: s->aname = IS("none") ? 0 : v; break;
+        case PR_ADUR: s->adur = secs(v); break;
+        case PR_ADELAY: s->adelay = secs(v); break;
+        case PR_AITER: s->aiter = starts(v, "infinite") ? -1 : css_num(&v); break;
+        case PR_ADIR: s->adir = starts(v, "reverse") ? 1 : starts(v, "alternate-") ? 3 : starts(v, "alternate") ? 2 : 0; break;
+        case PR_AFILL: s->afill = starts(v, "forwards") ? 1 : starts(v, "backwards") ? 2 : starts(v, "both") ? 3 : 0; break;
+        case PR_AEASE: s->aease = v; break;
+        case PR_ASTATE: s->apause = starts(v, "paused"); break;
         case PR_RATIO:
         {
             float a = css_num(&v), b = 1;
@@ -881,17 +1135,18 @@ static void apply(CX* c, int prop, const char* v)
 /* ============================================================ cascade */
 static const char g_ua[] =
 "html,body,div,p,h1,h2,h3,h4,h5,h6,ul,ol,dl,dt,dd,form,header,footer,nav,section,article,aside,main,figure,figcaption,blockquote,pre,hr,fieldset,address,details,summary,center,legend,menu,hgroup,search,xmp{display:block}"
-"head,script,style,title,meta,link,template,base,source,track,param,area,datalist,option,optgroup,dialog,noframes{display:none}dialog[open]{display:block}"
+"head,script,style,title,meta,link,template,base,source,track,param,area,datalist,option,optgroup,dialog,noframes{display:none}dialog[open]{display:block;background:#fff;color:#000;border:1px solid #333;padding:16px}"
 "body{margin:8px}p,ul,ol,dl,pre{margin:1em 0}blockquote,figure{margin:1em 40px}ul,ol,menu{padding-left:40px;list-style:disc}ol{list-style:decimal}ul ul,ol ul,ul ol,ol ol{margin:0}dd{margin-left:40px}"
 "h1{font-size:2em;margin:.67em 0}h2{font-size:1.5em;margin:.83em 0}h3{font-size:1.17em;margin:1em 0}h4{margin:1.33em 0}h5{font-size:.83em;margin:1.67em 0}h6{font-size:.67em;margin:2.33em 0}"
 "h1,h2,h3,h4,h5,h6,b,strong,th{font-weight:bold}i,em,cite,var,address,dfn{font-style:italic}u,ins,a[href]{text-decoration:underline}s,strike,del{text-decoration:line-through}"
 "a[href]{color:#1a56db}small{font-size:.83em}big{font-size:1.2em}sub{vertical-align:sub;font-size:.75em}sup{vertical-align:super;font-size:.75em}mark{background:#ff0;color:#000}"
 "code,kbd,samp,tt,pre,xmp{font-family:monospace;font-size:.9em}pre,xmp{white-space:pre}pre code{font-size:1em}hr{border:1px solid #ccc;border-width:1px 0 0;margin:8px 0}li{display:list-item}center{text-align:center}"
 "table{display:table}tr{display:table-row}td,th{display:table-cell;padding:1px;vertical-align:middle}th{text-align:center}thead,tbody,tfoot{display:table-row-group}caption{display:block;text-align:center}col,colgroup{display:none}"
-"img,svg,canvas,video,iframe,object,embed,audio{display:inline-block;vertical-align:bottom}iframe,video,canvas,object,embed{background:#e5e7eb;color:#555}"
+"img,svg,canvas,video,iframe,object,embed,audio{display:inline-block;vertical-align:bottom}iframe,video,object,embed{background:#e5e7eb;color:#555}"
 "input,button,select,textarea{display:inline-block;font-size:13.33px;font-weight:normal;font-style:normal;line-height:normal;color:#111;background:#fff;border:1px solid #888;border-radius:3px;padding:3px 6px;box-sizing:border-box;text-align:left;letter-spacing:0;text-transform:none;white-space:nowrap}"
 "button,input[type=submit],input[type=button],input[type=reset]{background:#eee;padding:3px 10px;text-align:center}textarea{white-space:pre-wrap}input[type=hidden]{display:none}"
 "input[type=checkbox],input[type=radio]{width:14px;height:14px;padding:0;margin:3px 4px;vertical-align:middle}input[type=radio]{border-radius:7px}input[type=image]{border:0;padding:0}fieldset{border:1px solid #bbb;padding:8px;margin:0 2px}"
+"progress,meter{display:inline-block;width:160px;height:16px;vertical-align:middle}input[type=range]{border:0;background:transparent;padding:0;vertical-align:middle}input[type=color]{padding:2px}rt{font-size:.5em}rp{display:none}abbr[title]{text-decoration:underline}iframe{border:2px solid #ccc;background:#fff}[popover]:not([jgopen]){display:none}[popover]{position:fixed;z-index:2147483000;left:0;right:0;top:20%;margin:0 auto;width:fit-content;border:1px solid #888;background:#fff;color:#000;padding:4px}dialog[jgmodal]{position:fixed;left:0;right:0;top:15%;margin:0 auto;width:fit-content;z-index:2147482000;box-shadow:0 0 0 4000px rgba(0,0,0,.35)}"
 "[hidden]{display:none}q::before,q::after{content:'\"'}";
 #define UA_SPEC (-100000000)
 
@@ -924,8 +1179,9 @@ static void style_defaults(STYLE* s, const STYLE* up)
     {
         s->color = up->color; s->fs = up->fs; s->lh = up->lh; s->bold = up->bold; s->italic = up->italic; s->mono = up->mono; s->align = up->align; s->ws = up->ws;
         s->lstyle = up->lstyle; s->transform = up->transform; s->hidden = up->hidden; s->wbreak = up->wbreak; s->lspace = up->lspace; s->vars = up->vars;
+        s->tsx = up->tsx; s->tsy = up->tsy; s->tsb = up->tsb; s->tscol = up->tscol;
     }
-    s->disp = D_INLINE; s->shrink = 1; s->opac = 1; s->aitems = s->acontent = A_STRETCH; s->aself = A_AUTO;
+    s->disp = D_INLINE; s->shrink = 1; s->opac = s->lop = s->aiter = 1; s->bpx.set = s->bpy.set = 1; s->aitems = s->acontent = A_STRETCH; s->aself = A_AUTO;
     for (int i = 0; i < 4; ++i) { s->mg[i].set = s->pd[i].set = 1; s->bs[i] = 1; s->bw[i] = 3; }
 }
 
@@ -994,7 +1250,7 @@ static void attr_styles(CX* c, NODE* n)
 
 static int img_slot(WL_PAGE* p, const char* url)
 {
-    if (!url || !url[0] || url[0] == '#' || starts(url, "about:") || slen(url) > 760) return 0;
+    if (!url || !url[0] || url[0] == '#' || starts(url, "about:") || (slen(url) > 760 && !starts(url, "data:"))) return 0;
     for (int i = 0; i < p->nimg; ++i) if (slen(p->img[i].url) == slen(url) && !memcmp(p->img[i].url, url, strlen(url))) return i + 1;
     if (p->nimg >= MAXIMG) return 0;
     memset(&p->img[p->nimg], 0, sizeof(IMG));
@@ -1051,6 +1307,8 @@ static const char* embed_link(WL_PAGE* p, NODE* n)
     return s && *s && !starts(s, "about:") && !starts(s, "javascript:") && !starts(s, "blob:") && !starts(s, "data:") ? s : 0;
 }
 
+static int anim_node(WL_PAGE* p, NODE* n);
+static int trans_style(WL_PAGE* p, NODE* n);
 static NODE* synth_node(WL_PAGE* p, NODE* parent, NODE* before, int kind)
 {
     NODE* n = (NODE*)lmem(p, sizeof(NODE));
@@ -1067,6 +1325,7 @@ static void settle_style(STYLE* s, const STYLE* up, int item)
 {
     for (int i = 0; i < 4; ++i) if (s->bs[i] == 1) s->bw[i] = 0;
     if (s->disp == D_NONE) return;
+    if (s->aname) { s->lop = s->opac; s->opac = 1; }       /* its opacity changes without a new layout */
     if (s->pos >= P_ABS || item) s->flt = 0;
     if (s->flt || s->pos >= P_ABS || item)          /* floats, absolute boxes and flex items are blocks */
     {
@@ -1077,6 +1336,21 @@ static void settle_style(STYLE* s, const STYLE* up, int item)
     if (up) s->opac *= up->opac;
 }
 
+static void counters(WL_PAGE* p, const char* v, int add)
+{
+    char w[64];
+    if (!v || starts(v, "none")) return;
+    while (word(&v, w, sizeof(w)))
+    {
+        const char *q = v, *nam = nm(p, w); int k = add, i = 0;
+        while (is_sp((u8)*q)) ++q;
+        if (is_digit(*q) || *q == '-') { k = (int)bound(css_num(&q), 1000000); v = q; }
+        while (i < p->ncnt && p->cnt[i].n != nam) ++i;
+        if (i >= 32) return;
+        if (i == p->ncnt) { p->cnt[i].n = nam; p->cnt[i].v = 0; ++p->ncnt; }
+        p->cnt[i].v = add ? p->cnt[i].v + k : k;
+    }
+}
 /* Text of the content property */
 static int content_text(WL_PAGE* p, NODE* n, const char* v, char* out, int cap)
 {
@@ -1090,6 +1364,17 @@ static int content_text(WL_PAGE* p, NODE* n, const char* v, char* out, int cap)
             const char* a = attr_of(n, name_of(p, v + 5, (int)(e - v - 5), 1));
             for (; a && *a && o < cap - 8; ++a) out[o++] = *a;
             v = *e ? e + 1 : e;
+            continue;
+        }
+        if (starts(v, "counter(") || starts(v, "counters("))
+        {
+            const char *a = v + (low(v[7]) == 's' ? 9 : 8), *e = a; int k = 0;
+            while (is_sp((u8)*a)) ++a;
+            for (e = a; is_name((u8)*e); ++e) {}
+            for (int i = 0; i < p->ncnt; ++i) if (ieqn(a, (int)(e - a), p->cnt[i].n)) k = p->cnt[i].v;
+            o += snprintf(out + o, (unsigned)(cap - o), has_in(e, css_until(e, e + slen(e), ")"), "zero") ? "%02d" : "%d", k);
+            while (*v && *v != ')') ++v;
+            if (*v) ++v;
             continue;
         }
         if (*v != '"' && *v != '\'') { ++v; continue; }
@@ -1128,6 +1413,7 @@ static void style_pseudo(WL_PAGE* p, NODE* n, int box)
         if (!q) return;
         q->st = t;
         if (t->bgimg) q->bgi = img_slot(p, t->bgimg);
+        counters(p, t->creset, 0); counters(p, t->cinc, 1);
         int o = content_text(p, n, t->content, out, sizeof(out));
         NODE* x = o ? (NODE*)lmem(p, sizeof(NODE)) : 0;
         if (x) { x->text = pstr(&p->lay, out, o); x->parent = q; x->synth = 1; q->first = q->last = x; }
@@ -1135,7 +1421,7 @@ static void style_pseudo(WL_PAGE* p, NODE* n, int box)
 }
 
 /* Styles live in the memory of one layout: a box that is not shown must not keep an old one */
-static void drop_style(NODE* n) { n->st = 0; n->frag = n->fragLast = 0; n->lp = 0; for (NODE* q = n->first; q; q = q->next) drop_style(q); }
+static void drop_style(NODE* n) { n->st = 0; n->anN = 0; n->anEnd = 0; n->frag = n->fragLast = 0; n->lp = 0; for (NODE* q = n->first; q; q = q->next) drop_style(q); }
 
 static void style_node(WL_PAGE* p, NODE* n, int item)
 {
@@ -1157,10 +1443,18 @@ static void style_node(WL_PAGE* p, NODE* n, int item)
         if (tag_is(n->parent, "details") && !tag_is(n, "summary") && !attr_of(n->parent, "open")) s->disp = D_NONE;
         if (n->ctl && p->ctl[n->ctl - 1].kind == C_HIDDEN) s->disp = D_NONE;
     }
+    { CX c = {p, s, up}; one_transform(s, &c); }
     settle_style(s, up, item);
     if (n->tag[0] == '#') s->disp = D_NONE;     /* comment */
-    if (s->disp == D_NONE) { for (NODE* q = n->first; q; q = q->next) drop_style(q); return; }
+    if (s->disp == D_NONE) { if (n->tr) n->tr->have = 0; for (NODE* q = n->first; q; q = q->next) drop_style(q); return; }
 
+    if (!n->synth && (s->creset || s->cinc)) { counters(p, s->creset, 0); counters(p, s->cinc, 1); }
+    if (!s->aname) { n->anN = 0; n->anEnd = 0; if ((s->trd > 0 && s->trm) || n->tr) { if (trans_style(p, n) && p->nanim < MAXANIM) p->anim[p->nanim++] = n; } }
+    else if ((n->stb = (STYLE*)lmem(p, sizeof(STYLE))))
+    {
+        *n->stb = *s;
+        if (anim_node(p, n) && p->nanim < MAXANIM) p->anim[p->nanim++] = n;
+    }
     if (tag_is(n, "img") || (n->ctl && attr_of(n, "src"))) n->img = img_slot(p, best_src(p, n));
     if (tag_is(n, "video")) n->img = img_slot(p, attr_of(n, "poster"));
     if (tag_is(n, "iframe")) n->img = img_slot(p, embed_picture(p, n));

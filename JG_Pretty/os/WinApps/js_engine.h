@@ -56,6 +56,7 @@ typedef struct {
     /* Modules: puts the address that name means in the module base into outUrl; with body also loads it (malloc'd) */
     int   (*on_module)(void* ctx, const char* base, const char* name, char* outUrl, int cap, char** body, int* len);
     /* Page engine: operation 0 tells if it shows the page. Text results are malloc'd. See web_layout_dom.h */
+    int   (*on_canvas_draw)(void* ctx, int node, int kind, const double* s, int ns, const double* path, int np, const char* text, const double* paint, int nq, int srcNode, double* out);
     int   (*on_dom)(void* ctx, int op, int node, int num, const char* a, const char* b, char** out);
     int   (*on_cookie)(void* ctx, int isSet, const char* val, char* out, int cap);
 } JS_HOST;

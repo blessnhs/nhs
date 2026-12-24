@@ -186,7 +186,7 @@ static void init_default_state(WEB_CTX_STATE* s)
 WEB_CANVAS* web_canvas_create(int w, int h)
 {
     if (w < 1) w = 1; if (h < 1) h = 1;
-    if (w > 1600) w = 1600; if (h > 1200) h = 1200;
+    if (w > 4096) w = 4096; if (h > 4096) h = 4096;
     WEB_CANVAS* cv = (WEB_CANVAS*)calloc(1, sizeof(WEB_CANVAS));
     if (!cv) return 0;
     cv->w = w;
@@ -201,6 +201,7 @@ void web_canvas_destroy(WEB_CANVAS* cv)
 {
     if (!cv) return;
     if (cv->pixels) free(cv->pixels);
+    if (cv->mask) free(cv->mask);
     free(cv);
 }
 
@@ -208,7 +209,7 @@ int web_canvas_resize(WEB_CANVAS* cv, int w, int h)
 {
     if (!cv) return 0;
     if (w < 1) w = 1; if (h < 1) h = 1;
-    if (w > 1600) w = 1600; if (h > 1200) h = 1200;
+    if (w > 4096) w = 4096; if (h > 4096) h = 4096;
     unsigned int* np = (unsigned int*)calloc((size_t)w * (size_t)h, sizeof(unsigned int));
     if (!np) return 0;
     free(cv->pixels);

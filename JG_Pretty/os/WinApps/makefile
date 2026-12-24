@@ -125,7 +125,7 @@ js_engine.obj: js_engine.c js_engine.h
 web_auth.obj: web_auth.c web_auth.h
 	$(CLANG) $(CFLAGS) -c -o $@ $<
 
-web_layout.obj: web_layout.c web_layout.h web_layout_css.h web_layout_box.h web_layout_paint.h web_layout_edit.h web_layout_dom.h web_html5.h utf8_euckr.h
+web_layout.obj: web_layout.c web_layout.h web_layout_css.h web_layout_box.h web_layout_svg.h web_layout_canvas.h web_layout_fx.h web_layout_paint.h web_layout_edit.h web_layout_dom.h web_html5.h utf8_euckr.h
 	$(CLANG) $(CFLAGS) -O2 -msse2 -c -o $@ $<
 
 webbrowser.obj: webbrowser.c web_view.h web_layout.h browser_core.h browser_modern.h modern_pages.h webtoon_portal.h naver_portal.h tls_client.h img_decode.h js_engine.h yt_decipher.h web_video.h web_auth.h web_html5.h utf8_euckr.h

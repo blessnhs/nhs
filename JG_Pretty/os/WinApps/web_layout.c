@@ -17,6 +17,8 @@ IMP void* memset(void* d, int v, unsigned long long n);
 IMP int   memcmp(const void* a, const void* b, unsigned long long n);
 IMP unsigned long long strlen(const char* s);
 IMP int   snprintf(char* out, unsigned long long cap, const char* fmt, ...);
+IMP unsigned GetTickCount(void);
+IMP void* calloc(unsigned long long n, unsigned long long size);
 
 #include "../Kernel/64bit/source/EnglishFont.c"
 #include "../Kernel/64bit/source/HangulFont.c"
@@ -73,7 +75,8 @@ enum { P_STATIC, P_REL, P_ABS, P_FIXED };
 enum { A_START, A_CENTER, A_END, A_STRETCH, A_BETWEEN, A_AROUND, A_EVENLY, A_BASELINE, A_AUTO };
 enum { WS_NORMAL, WS_NOWRAP, WS_PRE, WS_PREWRAP, WS_PRELINE };
 
-typedef struct { int angle, n; u32 c[4]; float at[4]; } GRAD;      /* angle -1: from the centre */
+typedef struct { int kind, angle, n, circle, repeat; float cx, cy; u32 c[12]; float at[12]; } GRAD;    /* kind 0 linear, 1 radial, 2 conic; cx, cy in percent */
+typedef struct { int x, y, blur, spread, inset; u32 col; } SHADOW;
 typedef struct VAR { struct VAR* next; const char* name; const char* val; } VAR;
 
 typedef struct {
@@ -82,8 +85,10 @@ typedef struct {
     float fs, lh;           /* lh < 0: factor of the font size, else pixels */
     u8    bold, italic, mono, align, ws, lstyle, transform, hidden, wbreak;
     float lspace;
+    int   tsx, tsy, tsb; u32 tscol;     /* text-shadow */
     VAR*  vars;
     /* not inherited */
+    u8    wfit;                         /* width: fit-content and the like */
     u8    disp, pos, sticky, flt, clr, bbox, ovf, deco, valign, wrap, col, rev, ellipsis, fit, bgfit, bgrep, bgpos;
     u8    justify, aitems, aself, acontent, zset;
     int   z, order;
@@ -93,12 +98,22 @@ typedef struct {
     u8    bs[4];
     GRAD* grad;
     const char *bgimg, *content, *gcols, *grows, *gareas, *garea, *gcol, *growp;
-    int   shy, shblur; u32 shcol;
+    int   shy, shblur;      /* how far the shadows reach */
+    SHADOW* sh; int nsh;
+    u8    radsq;            /* corners that stay square: 1 top left, 2 top right, 4 bottom right, 8 bottom left */
+    u8    blend, bgclip, clampn, cols, outs, adir, afill, apause;
+    LEN   colw, bpx, bpy, bsw, bsh;
+    const char *xform, *xorg, *filter, *clipp, *back, *aname, *aease, *creset, *cinc;
+    const char *rot, *scl, *trl;
+    float trd, trw; u8 trm; const char* trez;      /* transition: length, delay, 1 opacity 2 transform 4 colour 8 background */
+    float lop, adur, adelay, aiter;     /* lop: opacity of the whole group */
+    float ow, ooff; u32 ocol;           /* outline */
 } STYLE;
 
 typedef struct ATTR { struct ATTR* next; const char* name; const char* val; } ATTR;
+typedef struct TRANS { float op[2]; unsigned col[2], bg[2], t0; const char* xf[2]; unsigned char on, have; } TRANS;       /* a change of style on its way: from, to */
 typedef struct NODE NODE;
-typedef struct FRAG { struct FRAG* next; NODE* node; const char* s; int n, x, y, w, h, asc; } FRAG;
+typedef struct FRAG { struct FRAG* next; NODE* node; const char* s; int n, x, y, w, h, asc; u8 dots; } FRAG;
 
 struct NODE {
     NODE *parent, *first, *last, *next, *prev;
@@ -117,6 +132,10 @@ struct NODE {
     int   sa, sb;           /* selected part of a text */
     int   hid, formno;      /* handle for scripts */
     u8    hov;              /* the mouse is over it */
+    struct TRANS* tr;
+    STYLE* stb; const char* anN; unsigned anT; u8 anEnd;    /* style without the animation, its name and start */
+    int   frm;              /* page inside an iframe, number + 1 */
+    int   nline, clampH;    /* line-clamp */
     int   index;            /* list item number; column of a table cell */
     int   colspan, rowspan;
     /* layout; x, y relative to the box lp that contains this one, ax, ay to the page */
@@ -128,19 +147,24 @@ struct NODE {
     NODE* lp;
 };
 
-enum { S_TAG, S_ID, S_CLASS, S_ATTR, S_FIRST, S_LAST, S_NTH, S_NTHLAST, S_ONLY, S_NOT, S_EMPTY, S_CHECKED, S_ROOT, S_NEVER, S_NTHTYPE, S_LASTTYPE, S_DISABLED, S_LINK, S_IS, S_HOVER, S_FOCUS, S_FOCUSIN };
+enum { S_TAG, S_ID, S_CLASS, S_ATTR, S_FIRST, S_LAST, S_NTH, S_NTHLAST, S_ONLY, S_NOT, S_EMPTY, S_CHECKED, S_ROOT, S_NEVER, S_NTHTYPE, S_LASTTYPE, S_DISABLED, S_LINK, S_IS, S_HOVER, S_FOCUS, S_FOCUSIN, S_HAS };
 typedef struct COMP COMP;
 typedef struct { u8 kind, op; const char* a; const char* b; COMP* list; int n, m; } SIMPLE;
 struct COMP { COMP* left; char comb; int n; SIMPLE* s; COMP* alt; };
 typedef struct DECL { struct DECL* next; int prop; const char* name; const char* val; u8 imp; } DECL;
 typedef struct RULE { struct RULE* next; COMP* sel; DECL* decl; int spec, order; u8 pseudo; } RULE;
 
-enum { C_TEXT, C_PASS, C_AREA, C_CHECK, C_RADIO, C_SELECT, C_SUBMIT, C_BUTTON, C_HIDDEN, C_RESET };
+enum { C_TEXT, C_PASS, C_AREA, C_CHECK, C_RADIO, C_SELECT, C_SUBMIT, C_BUTTON, C_HIDDEN, C_RESET, C_RANGE, C_COLOR };
 typedef struct { u8 kind, on, disabled; NODE* node; int form, sel; const char* name; int caret, mark; char val[1024]; } CTL;      /* mark..caret is selected */
-typedef struct { const char* url; int state, w, h; u8* px; } IMG;       /* state: 0 wanted, 1 asked for, 2 here, 3 failed */
+typedef struct { const char* url; int state, w, h; u8* px; u8 alpha; u32 tint; } IMG;     /* alpha: px is premultiplied */       /* state: 0 wanted, 1 asked for, 2 here, 3 failed */
 
 #define NHASH 1024
-#define MAXCTL 200
+#define MAXCTL 400
+#define MAXANIM 300
+#define MAXFRAME 12
+typedef struct KEYSTEP { struct KEYSTEP* next; float at; DECL* decl; } KEYSTEP;
+typedef struct KEYS { struct KEYS* next; const char* name; KEYSTEP* step; } KEYS;
+typedef struct { NODE* n; WL_PAGE* sub; int state, scroll, sheet; char url[768]; } FRAME;
 #define MAXIMG 256
 #define MAXSHEET 64
 #define MAXHOVER 1024
@@ -170,6 +194,11 @@ struct WL_PAGE {
     NODE** hnd; int nhnd, capHnd;   /* nodes that scripts know, by number */
     CHUNK* qmem;
     int    wantSubmit;
+    KEYS*  keys; NODE* anim[MAXANIM]; int nanim, anmTicks; NODE* ended[32]; int nended;
+    CHUNK* anm; CHUNK** am;         /* values of the current moment */
+    unsigned now, layT, layMs;
+    FRAME  frame[MAXFRAME]; int nframe, inner;
+    struct { const char* n; int v; } cnt[32]; int ncnt;     /* counters */
 };
 
 /* ============================================================ memory and names */
@@ -663,7 +692,10 @@ static void copy_out(char* out, int cap, const char* s) { int i = 0; for (; s[i]
 
 #include "web_layout_css.h"
 #include "web_layout_box.h"
+#include "web_layout_svg.h"
+#include "web_layout_canvas.h"
 #include "web_layout_paint.h"
+#include "web_layout_fx.h"
 
 /* ============================================================ page set-up */
 static void to_local(const char* s, char* out, int cap)
@@ -690,6 +722,8 @@ static void ctl_setup(CTL* c)
     else if (ieq(t, "checkbox")) c->kind = C_CHECK;
     else if (ieq(t, "radio")) c->kind = C_RADIO;
     else if (ieq(t, "hidden")) c->kind = C_HIDDEN;
+    else if (ieq(t, "range")) { c->kind = C_RANGE; if (!v) v = "50"; }
+    else if (ieq(t, "color")) { c->kind = C_COLOR; if (!v) v = "#000000"; }
     else if (ieq(t, "submit") || ieq(t, "image")) { c->kind = C_SUBMIT; if (!v) v = ieq(t, "image") ? "" : "Submit"; }
     else if (ieq(t, "button")) c->kind = C_BUTTON;
     else if (ieq(t, "reset")) { c->kind = C_RESET; if (!v) v = "Reset"; }
@@ -732,6 +766,7 @@ static void scan(WL_PAGE* p, NODE* n, int form)
         }
     }
     if (n->ctl) p->ctl[n->ctl - 1].form = form;
+    if (tag_is(n, "iframe") && !n->frm && p->nframe < MAXFRAME && !p->inner) { FRAME* f = &p->frame[p->nframe++]; memset(f, 0, sizeof(*f)); f->n = n; n->frm = p->nframe; }
     for (NODE* q = n->first; q; q = q->next) if (q->tag) scan(p, q, form);
 }
 
@@ -787,7 +822,8 @@ void wl_destroy(WL_PAGE* p)
     if (!p) return;
     for (int i = 0; i < p->nimg; ++i) if (p->img[i].px) free(p->img[i].px);
     chunk_free(&p->lay); chunk_free(&p->sheetMem); chunk_free(&p->mem);
-    chunk_free(&p->qmem);
+    chunk_free(&p->qmem); chunk_free(&p->anm);
+    for (int i = 0; i < p->nframe; ++i) if (p->frame[i].sub) wl_destroy(p->frame[i].sub);
     if (p->hnd) free(p->hnd);
     if (p->ctl) free(p->ctl);
     free(p);
@@ -838,6 +874,9 @@ void wl_image_set(WL_PAGE* p, int i, int w, int h, unsigned char* bgra)
     else { IMG* m = &p->img[i]; m->state = 2; m->w = w; m->h = h; m->px = bgra; }
     if (p) p->dirty = maxi(p->dirty, 1);
 }
+void wl_image_alpha(WL_PAGE* p, int i) { if (p && i >= 0 && i < p->nimg && p->img[i].px) p->img[i].alpha = 1; }
+const char* wl_image_url(WL_PAGE* p, int i) { return p && i >= 0 && i < p->nimg ? p->img[i].url : ""; }
+unsigned* wl_svg_image(const char* s, int len, int* w, int* h) { *w = *h = 0; return s && len > 8 && len < 8 * 1024 * 1024 ? svg_draw(0, s, len, w, h, 0xFF000000) : 0; }
 const char* wl_title(WL_PAGE* p) { return p ? p->title : ""; }
 const char* wl_base(WL_PAGE* p) { return p && p->base ? p->base : ""; }
 
@@ -917,7 +956,14 @@ void wl_click(WL_PAGE* p, int x, int y, int viewY, WL_HIT* hit)
         return;
     }
     set_focus(p, -1);
-    act_on(p, node_at(p, x, y, viewY), x, hit);
+    NODE* n = node_at(p, x, y, viewY); FRAME* f = n ? frame_of(p, n) : 0;
+    if (f)
+    {
+        int fx = x - n->ax - n->bd[3] - n->pd[3], fy = (is_fixed(n) ? viewY : y) - n->ay - n->bd[0] - n->pd[0];
+        wl_click(f->sub, fx, fy + f->scroll, fy, hit); hit->frame = n->frm;
+        return;
+    }
+    act_on(p, n, x, hit);
 }
 static void act_on(WL_PAGE* p, NODE* n, int x, WL_HIT* hit)
 {
@@ -942,6 +988,13 @@ static void act_on(WL_PAGE* p, NODE* n, int x, WL_HIT* hit)
                 case C_SUBMIT: hit->type = c->form ? WL_HIT_SUBMIT : WL_HIT_CONTROL; break;
                 case C_RESET: for (int i = 0; i < p->nctl; ++i) if (p->ctl[i].form == c->form && p->ctl[i].kind <= C_AREA) { p->ctl[i].val[0] = 0; p->ctl[i].caret = p->ctl[i].mark = 0; } break;
                 case C_BUTTON: hit->type = WL_HIT_CONTROL; break;
+                case C_COLOR: break;
+                case C_RANGE:
+                {
+                    int lo = num_attr(n, "min", 0), hi = maxi(lo + 1, num_attr(n, "max", 100)), w = maxi(1, n->w - 16);
+                    snprintf(c->val, sizeof(c->val), "%d", lo + (maxi(0, mini(w, x - n->ax - 8)) * (hi - lo) + w / 2) / w);
+                    break;
+                }
                 default: set_focus(p, n->ctl - 1); edit_click(p, x); break;
             }
             return;

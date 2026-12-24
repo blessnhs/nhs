@@ -337,6 +337,8 @@ int wl_wheel(WL_PAGE* p, int x, int y, int viewY, int dy)
     if (!p || p->dirty) return 0;
     for (NODE* n = node_at(p, x, y, viewY); n; n = n->parent)
     {
+        FRAME* f = frame_of(p, n);
+        if (f) { int ch = n->h - edge_h(n), to = maxi(0, mini(f->scroll + dy, f->sub->height - ch)); if (to != f->scroll) { f->scroll = to; return 1; } }
         if (n->st->ovf != 2 || n->sch <= n->h || !clips(p, n)) continue;
         int to = maxi(0, mini(n->scy + dy, n->sch - n->h));
         if (to == n->scy) continue;
