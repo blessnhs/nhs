@@ -24,7 +24,21 @@ typedef struct {
     DWORD lastTick;
     BYTE  valid;
     BYTE  hasRsnie;
+    BYTE  ht;           /* 802.11n */
 } RTW_BSS_INFO;
+
+#define WIFI_BA_WIN  64     /* frames */
+#define WIFI_BA_SLOT 4096
+
+/* Block Ack session of one traffic class: frames that came too early wait here */
+typedef struct {
+    int   active;
+    WORD  win;                      /* next expected sequence number */
+    int   count;                    /* waiting frames */
+    DWORD since;                    /* when the first missing frame was noticed */
+    WORD  len[WIFI_BA_WIN];         /* by sequence number % WIFI_BA_WIN; 0: free */
+    BYTE* buf;
+} WIFI_BA;
 
 typedef enum {
     MLME_IDLE = 0,
@@ -68,6 +82,23 @@ typedef struct {
     QWORD lastReplayCtr;
     WORD  txSeqNum;
 
+    /* 802.11n */
+    int     htOff;          /* 1: do not ask this access point for it (it failed before) */
+    BYTE    htOffAp[6];
+    int     txFast;         /* strong signal */
+    int     useHt;          /* asked for on this connection */
+    int     baOff;          /* refuse Block Ack: the access point does not get ours */
+    WIFI_BA ba[8];
+    WORD    lastSeq[9];     /* last sequence control by traffic class, 8: without class */
+    BYTE    haveSeq[9];
+    DWORD   baFrames, baDup, dupFrames, baSkipped;
+
+    /* Test whether the adapter can filter foreign frames by itself */
+    int     filterState;    /* 0: not tried, 1: trying, 2: works, 3: does not work */
+    DWORD   filterTick;
+    int     filterRx, filterTx;
+    volatile int rxUnicast;
+
     /* Scan cache */
     RTW_BSS_INFO scanList[MAX_SCANNED_APS];
     int          scanCount;
@@ -105,6 +136,9 @@ int wifi_connect_ap(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE* optBssid,
 
 /* Disconnect cleanly (send Deauth, clear state) */
 void wifi_disconnect(WIFI_SUPP_CTX* ctx);
+
+/* Gives frames on that wait for a missing one too long */
+void wifi_rx_flush(WIFI_SUPP_CTX* ctx);
 
 /* One pump iteration in connected data mode: returns total RX+TX frames processed */
 int wifi_data_pump_step(WIFI_SUPP_CTX* ctx, BYTE* rxScratch, DWORD rxScratchCap);

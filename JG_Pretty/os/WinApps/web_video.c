@@ -141,6 +141,24 @@ typedef struct {
     unsigned int timeMs;
 } FMP4_SAMPLE;
 
+/* Downloaded part of a stream, ready to be played */
+typedef struct {
+    unsigned char* buf;
+    unsigned int   len;
+    FMP4_SAMPLE*   samples;
+    unsigned int   count, cap;
+    int            nextSeg;     /* first segment behind it */
+} YT_PART;
+
+#define WV_YT_RING        16
+#define WV_YT_AHEAD_MS    45000U                /* read ahead */
+#define WV_YT_AHEAD_BYTES (32U * 1024U * 1024U)
+typedef struct {
+    YT_PART       part[WV_YT_RING];
+    volatile unsigned int head, tail;           /* written by the worker, by the player */
+    volatile int  nextSeg;                      /* next to download, -1: behind the one that is played */
+} YT_RING;
+
 typedef struct {
     unsigned char data[256];
     unsigned int  len;
@@ -246,22 +264,10 @@ struct WEB_VIDEO {
     /* Background double-buffered DASH prefetch worker (eliminates playback stalls) */
     volatile int   pfRunning;
     volatile int   pfCancel;
-    volatile int   pfKind;        /* 1=video, 2=audio */
-    int            pfStartSeg;
-    volatile int   pfVReady;
-    unsigned char* pfVBuf;
-    unsigned int   pfVBufLen;
-    FMP4_SAMPLE*   pfVSamples;
-    unsigned int   pfVSampleCount;
-    unsigned int   pfVSampleCap;
-    int            pfVNextSegIdx;
-    volatile int   pfAReady;
-    unsigned char* pfABuf;
-    unsigned int   pfABufLen;
-    FMP4_SAMPLE*   pfASamples;
-    unsigned int   pfASampleCount;
-    unsigned int   pfASampleCap;
-    int            pfANextSegIdx;
+    volatile int   pfAFailed;
+    YT_RING        vRing;
+    YT_RING        aRing;
+    volatile unsigned int netKbps;  /* measured while downloading */
     unsigned int   pfCooldownUntilMs;
     volatile int   pfLastFailed;
     volatile int   pfFailCount;
@@ -1343,6 +1349,9 @@ static int yt_find_seg_for_ms(const FMP4_SEG* segs, int count, unsigned int targ
 /* Set while a running download is no longer wanted */
 volatile int g_wvFetchCancel = 0;
 
+static int  yt_ring_count(const YT_RING* r);
+static void yt_ring_clear(YT_RING* r);
+
 static void yt_stop_prefetch(WEB_VIDEO* v)
 {
     if (!v) return;
@@ -1356,10 +1365,9 @@ static void yt_stop_prefetch(WEB_VIDEO* v)
         guard++;
     }
     g_wvFetchCancel = 0;
-    if (v->pfVBuf) { free(v->pfVBuf); v->pfVBuf = NULL; v->pfVBufLen = 0; }
-    if (v->pfABuf) { free(v->pfABuf); v->pfABuf = NULL; v->pfABufLen = 0; }
-    v->pfVReady = 0; v->pfVSampleCount = 0;
-    v->pfAReady = 0; v->pfASampleCount = 0;
+    yt_ring_clear(&v->vRing);
+    yt_ring_clear(&v->aRing);
+    v->pfAFailed = 0;
     v->pfCancel = 0;
     v->pfCooldownUntilMs = 0;
     v->pfLastFailed = 0;
@@ -1370,129 +1378,191 @@ static void yt_stop_prefetch(WEB_VIDEO* v)
     v->ytBuffering = 0;
 }
 
-#ifndef WV_NATIVE_TEST
+/* ---- read ahead. One worker thread fills both rings, the player empties them. */
+static void yt_part_free(YT_PART* p)
+{
+    if (p->buf) free(p->buf);
+    if (p->samples) free(p->samples);
+    memset(p, 0, sizeof(*p));
+}
+
+static int yt_ring_count(const YT_RING* r) { return (int)(r->head - r->tail); }
+
+static void yt_ring_clear(YT_RING* r)
+{
+    for (int i = 0; i < WV_YT_RING; i++) yt_part_free(&r->part[i]);
+    r->head = r->tail = 0;
+    r->nextSeg = -1;
+}
+
+/* The next part becomes the one that is played */
+static void yt_ring_take(WEB_VIDEO* v, YT_RING* r, unsigned char** buf, unsigned int* len,
+                         FMP4_SAMPLE** samples, unsigned int* count, unsigned int* cap, unsigned int* idx, int* nextSeg)
+{
+    YT_PART* p = &r->part[r->tail % WV_YT_RING];
+    (void)v;
+    if (*buf) free(*buf);
+    if (*samples) free(*samples);
+    *buf = p->buf; *len = p->len;
+    *samples = p->samples; *count = p->count; *cap = p->cap;
+    *idx = 0;
+    *nextSeg = p->nextSeg;
+    memset(p, 0, sizeof(*p));
+    __sync_synchronize();
+    r->tail++;
+}
+
+/* Milliseconds of a stream that are here from the current position on */
+static unsigned int yt_ahead_ms(const WEB_VIDEO* v, const YT_RING* r, const FMP4_SEG* segs, int count, int playNext)
+{
+    int next = r->nextSeg >= 0 ? r->nextSeg : playNext;
+    unsigned int end;
+    if (count <= 0 || next <= 0) return 0;
+    if (next < count) end = segs[next].startMs; else end = segs[count - 1].startMs + segs[count - 1].durMs;
+    return end > v->posMs ? end - v->posMs : 0;
+}
+
+static unsigned int yt_ring_bytes(const YT_RING* r)
+{
+    unsigned int n = 0;
+    for (int i = 0; i < WV_YT_RING; i++) n += r->part[i].len;
+    return n;
+}
+
+/* 0: enough is here, 1: video, 2: audio */
+static int yt_choose(WEB_VIDEO* v)
+{
+    int vNext = v->vRing.nextSeg >= 0 ? v->vRing.nextSeg : v->ytVNextSegIdx;
+    int aNext = v->aRing.nextSeg >= 0 ? v->aRing.nextSeg : v->ytANextSegIdx;
+    unsigned int va = yt_ahead_ms(v, &v->vRing, v->ytVSegs, v->ytVSegCount, v->ytVNextSegIdx);
+    unsigned int aa = yt_ahead_ms(v, &v->aRing, v->ytASegs, v->ytASegCount, v->ytANextSegIdx);
+    int nv = yt_ring_count(&v->vRing), na = yt_ring_count(&v->aRing);
+    int full = yt_ring_bytes(&v->vRing) + yt_ring_bytes(&v->aRing) >= WV_YT_AHEAD_BYTES;
+    int needV = vNext < v->ytVSegCount && nv < WV_YT_RING && (nv == 0 || (!full && va < WV_YT_AHEAD_MS));
+    int needA = v->ytHasAudio && v->ytAudioUrl[0] && aNext < v->ytASegCount && na < WV_YT_RING &&
+                (na == 0 || (!full && aa < WV_YT_AHEAD_MS));
+
+    if (needA && v->pfAFailed && needV) needA = 0;      /* broken audio must not stop the picture */
+    if (needV && needA) return va <= aa ? 1 : 2;
+    return needV ? 1 : needA ? 2 : 0;
+}
+
+static int yt_ring_put(YT_RING* r, unsigned char* buf, unsigned int len, FMP4_SAMPLE* samples, unsigned int count, unsigned int cap, int nextSeg)
+{
+    YT_PART* p = &r->part[r->head % WV_YT_RING];
+    p->buf = buf; p->len = len; p->samples = samples; p->count = count; p->cap = cap; p->nextSeg = nextSeg;
+    r->nextSeg = nextSeg;
+    __sync_synchronize();
+    r->head++;
+    return 1;
+}
+
+static int yt_ahead_fetch(WEB_VIDEO* v, const char* url, uint64_t from, uint64_t to, unsigned char** buf, unsigned int* len)
+{
+    unsigned int t0 = wv_now_ms(), ms;
+    *buf = NULL; *len = 0;
+    if (v->pfCancel) return 0;
+    if (!v->ytFetchFn(v->ytCbCtx, url, from, to, buf, len) || !*buf || *len < 32)
+    {
+        if (*buf) free(*buf);
+        *buf = NULL;
+        return 0;
+    }
+    ms = wv_now_ms() - t0;
+    if (*len >= 64U * 1024U)
+    {
+        unsigned int kbps = (unsigned int)((uint64_t)*len * 8U / (ms ? ms : 1));
+        v->netKbps = v->netKbps ? (v->netKbps * 3U + kbps) / 4U : kbps;
+    }
+    return 1;
+}
+
+/* Returns 1 if the part is in the ring */
+static int yt_ahead_video(WEB_VIDEO* v)
+{
+    int startSeg = v->vRing.nextSeg >= 0 ? v->vRing.nextSeg : v->ytVNextSegIdx, end = startSeg, got;
+    uint64_t rStart = v->ytVSegs[startSeg].offset, rEnd = rStart + (uint64_t)v->ytVSegs[startSeg].size - 1ULL, one = rEnd;
+    unsigned char* buf = NULL;
+    unsigned int len = 0, count = 0, cap = 0;
+    FMP4_SAMPLE* samples = NULL;
+
+    /* Small segments: two at once */
+    if (v->pfFailCount == 0 && startSeg + 1 < v->ytVSegCount)
+    {
+        uint64_t e = v->ytVSegs[startSeg + 1].offset + (uint64_t)v->ytVSegs[startSeg + 1].size - 1ULL;
+        if (e - rStart + 1ULL <= 768U * 1024U) { rEnd = e; end = startSeg + 1; }
+    }
+    got = yt_ahead_fetch(v, v->ytVideoUrl, rStart, rEnd, &buf, &len);
+    if (!got && end > startSeg)
+    {
+        end = startSeg; rEnd = one;
+        got = yt_ahead_fetch(v, v->ytVideoUrl, rStart, rEnd, &buf, &len);
+    }
+    if (!got && !v->pfCancel && v->ytRefreshFn && (!v->pfRefreshDone || v->pfFailCount == 2 || v->pfFailCount == 4))
+    {
+        v->pfRefreshDone = 1;
+        if (yt_try_refresh_urls(v, 1) && !v->pfCancel)
+        {
+            end = startSeg; rEnd = one;
+            got = yt_ahead_fetch(v, v->ytVideoUrl, rStart, rEnd, &buf, &len);
+        }
+    }
+    if (got && !v->pfCancel &&
+        fmp4_parse_fragments(buf, len, v->ytVTimescale, v->ytVDefDur, v->ytVDefSize, &samples, &count, &cap))
+    {
+        v->pfFailCount = 0;
+        v->pfPermanentErr = 0;
+        v->pfRefreshDone = 0;
+        return yt_ring_put(&v->vRing, buf, len, samples, count, cap, end + 1);
+    }
+    if (buf) free(buf);
+    if (samples) free(samples);
+    if (!v->pfCancel)
+    {
+        extern int yt_get_last_http_status(void);
+        int httpSt = yt_get_last_http_status();
+        v->pfFailCount++;
+        snprintf(v->pfStatusMsg, sizeof(v->pfStatusMsg),
+                 "Stream err HTTP=%d seg=%d/%d fail=%d (r=%llu-%llu)",
+                 httpSt, startSeg + 1, v->ytVSegCount, v->pfFailCount,
+                 (unsigned long long)rStart, (unsigned long long)rEnd);
+        v->pfHasStatus = 1;
+        /* The server refuses: give up soon. No answer: the network may come back. */
+        if (v->pfFailCount >= (httpSt >= 400 ? 8 : 60)) v->pfPermanentErr = 1;
+    }
+    return 0;
+}
+
+static int yt_ahead_audio(WEB_VIDEO* v)
+{
+    int seg = v->aRing.nextSeg >= 0 ? v->aRing.nextSeg : v->ytANextSegIdx;
+    uint64_t rStart = v->ytASegs[seg].offset, rEnd = rStart + (uint64_t)v->ytASegs[seg].size - 1ULL;
+    unsigned char* buf = NULL;
+    unsigned int len = 0, count = 0, cap = 0;
+    FMP4_SAMPLE* samples = NULL;
+    if (yt_ahead_fetch(v, v->ytAudioUrl, rStart, rEnd, &buf, &len) && !v->pfCancel &&
+        fmp4_parse_fragments(buf, len, v->ytATimescale, v->ytADefDur, v->ytADefSize, &samples, &count, &cap))
+        return yt_ring_put(&v->aRing, buf, len, samples, count, cap, seg + 1);
+    if (buf) free(buf);
+    if (samples) free(samples);
+    return 0;
+}
+
 static uint32_t yt_prefetch_worker(void* arg)
 {
     WEB_VIDEO* v = (WEB_VIDEO*)arg;
+    int kind;
     if (!v) return 0;
-
-    if (v->pfKind == 1 && !v->pfCancel)
+    while (!v->pfCancel && !v->pfPermanentErr && (kind = yt_choose(v)) != 0)
     {
-        int startSeg = v->pfStartSeg;
-        if (startSeg >= 0 && startSeg < v->ytVSegCount && v->ytFetchFn)
+        if (kind == 1)
         {
-            int endSeg = startSeg;
-            uint64_t rStart = v->ytVSegs[startSeg].offset;
-            uint64_t rEnd = rStart + (uint64_t)v->ytVSegs[startSeg].size - 1ULL;
-            int actualEnd = startSeg;
-            if (v->pfFailCount == 0)
-            {
-                for (int nxt = startSeg + 1; nxt < v->ytVSegCount && nxt < startSeg + 2; nxt++)
-                {
-                    uint64_t candEnd = v->ytVSegs[nxt].offset + (uint64_t)v->ytVSegs[nxt].size - 1ULL;
-                    if (candEnd - rStart + 1ULL <= 768U * 1024U)
-                    {
-                        rEnd = candEnd;
-                        actualEnd = nxt;
-                        endSeg = actualEnd;
-                    }
-                    else
-                    {
-                        break;
-                    }
-                }
-            }
-            (void)endSeg;
-
-            unsigned char* buf = NULL;
-            unsigned int len = 0;
-            int got = (!v->pfCancel && v->ytFetchFn(v->ytCbCtx, v->ytVideoUrl, rStart, rEnd, &buf, &len) && buf && len >= 32);
-
-            if (!got && actualEnd > startSeg && !v->pfCancel)
-            {
-                if (buf) { free(buf); buf = NULL; }
-                len = 0;
-                actualEnd = startSeg;
-                rEnd = rStart + (uint64_t)v->ytVSegs[startSeg].size - 1ULL;
-                got = (!v->pfCancel && v->ytFetchFn(v->ytCbCtx, v->ytVideoUrl, rStart, rEnd, &buf, &len) && buf && len >= 32);
-            }
-
-            if (!got && !v->pfCancel && v->ytRefreshFn &&
-                (!v->pfRefreshDone || v->pfFailCount == 2 || v->pfFailCount == 4))
-            {
-                if (buf) { free(buf); buf = NULL; }
-                len = 0;
-                v->pfRefreshDone = 1;
-                if (yt_try_refresh_urls(v, 1) && !v->pfCancel)
-                {
-                    actualEnd = startSeg;
-                    rEnd = rStart + (uint64_t)v->ytVSegs[startSeg].size - 1ULL;
-                    got = (v->ytFetchFn(v->ytCbCtx, v->ytVideoUrl, rStart, rEnd, &buf, &len) && buf && len >= 32);
-                }
-            }
-
-            if (got && !v->pfCancel)
-            {
-                if (fmp4_parse_fragments(buf, len, v->ytVTimescale, v->ytVDefDur, v->ytVDefSize,
-                                         &v->pfVSamples, &v->pfVSampleCount, &v->pfVSampleCap))
-                {
-                    if (v->pfVBuf) free(v->pfVBuf);
-                    v->pfVBuf = buf;
-                    v->pfVBufLen = len;
-                    v->pfVNextSegIdx = actualEnd + 1;
-                    v->pfFailCount = 0;
-                    v->pfPermanentErr = 0;
-                    v->pfRefreshDone = 0;
-                    __sync_synchronize();
-                    v->pfVReady = 1;
-                    buf = NULL;
-                }
-            }
-            if (buf) free(buf);
-            if (!v->pfVReady && !v->pfCancel)
-            {
-                extern int yt_get_last_http_status(void);
-                int httpSt = yt_get_last_http_status();
-                v->pfFailCount++;
-                snprintf(v->pfStatusMsg, sizeof(v->pfStatusMsg),
-                         "Stream err HTTP=%d seg=%d/%d fail=%d (r=%llu-%llu)",
-                         httpSt, startSeg + 1, v->ytVSegCount, v->pfFailCount,
-                         (unsigned long long)rStart, (unsigned long long)rEnd);
-                v->pfHasStatus = 1;
-                /* The server refuses: give up soon. No answer: the network may come back. */
-                if (v->pfFailCount >= (httpSt >= 400 ? 8 : 60)) v->pfPermanentErr = 1;
-                v->pfLastFailed = 1;
-            }
+            int ok = yt_ahead_video(v);
+            v->pfAFailed = 0;           /* after a picture, audio gets its next try */
+            if (!ok) { v->pfLastFailed = 1; break; }
         }
+        else if (!yt_ahead_audio(v)) { v->pfAFailed = 1; v->pfLastFailed = 1; break; }
     }
-    else if (v->pfKind == 2 && !v->pfCancel)
-    {
-        int startSeg = v->pfStartSeg;
-        if (startSeg >= 0 && startSeg < v->ytASegCount && v->ytFetchFn && v->ytAudioUrl[0])
-        {
-            uint64_t rStart = v->ytASegs[startSeg].offset;
-            uint64_t rEnd = rStart + (uint64_t)v->ytASegs[startSeg].size - 1ULL;
-            unsigned char* buf = NULL;
-            unsigned int len = 0;
-            if (!v->pfCancel && v->ytFetchFn(v->ytCbCtx, v->ytAudioUrl, rStart, rEnd, &buf, &len) && buf && len >= 32)
-            {
-                if (!v->pfCancel && fmp4_parse_fragments(buf, len, v->ytATimescale, v->ytADefDur, v->ytADefSize,
-                                                         &v->pfASamples, &v->pfASampleCount, &v->pfASampleCap))
-                {
-                    if (v->pfABuf) free(v->pfABuf);
-                    v->pfABuf = buf;
-                    v->pfABufLen = len;
-                    v->pfANextSegIdx = startSeg + 1;
-                    __sync_synchronize();
-                    v->pfAReady = 1;
-                    buf = NULL;
-                }
-            }
-            if (buf) free(buf);
-            if (!v->pfAReady && !v->pfCancel) v->pfLastFailed = 1;
-        }
-    }
-
     __sync_synchronize();
     v->pfRunning = 0;
     return 0;
@@ -1507,43 +1577,18 @@ static void yt_maybe_start_prefetch(WEB_VIDEO* v, unsigned int nowMs)
         v->pfCooldownUntilMs = nowMs + 1000U;
     }
     if (v->pfCooldownUntilMs != 0 && (int)(nowMs - v->pfCooldownUntilMs) < 0) return;
+    if (!yt_choose(v)) return;
 
-    int wantKind = 0, wantSeg = 0;
-    unsigned int vRemain = (v->ytVSampleCount > v->ytVSampleIdx) ? (v->ytVSampleCount - v->ytVSampleIdx) : 0U;
-    unsigned int aRemain = (v->ytASampleCount > v->ytASampleIdx) ? (v->ytASampleCount - v->ytASampleIdx) : 0U;
-    int needV = (!v->pfVReady && v->ytVNextSegIdx < v->ytVSegCount);
-    int needA = (!v->pfAReady && v->ytHasAudio && v->ytAudioUrl[0] && v->ytANextSegIdx < v->ytASegCount);
-
-    /* Always keep video prioritized when video buffer is low or empty so video never starves behind audio */
-    if (needV && (vRemain <= 60U || !needA || aRemain > 120U))
-    {
-        wantKind = 1;
-        wantSeg = v->ytVNextSegIdx;
-    }
-    else if (needA)
-    {
-        wantKind = 2;
-        wantSeg = v->ytANextSegIdx;
-    }
-    else if (needV)
-    {
-        wantKind = 1;
-        wantSeg = v->ytVNextSegIdx;
-    }
-    if (!wantKind) return;
-
-    v->pfKind = wantKind;
-    v->pfStartSeg = wantSeg;
-    v->pfLastFailed = 0;
     v->pfRunning = 1;
     __sync_synchronize();
+#ifdef WV_NATIVE_TEST
+    yt_prefetch_worker(v);
+#else
     WV_HANDLE h = CreateThread(NULL, 0, yt_prefetch_worker, v, 0, NULL);
     if (h) CloseHandle(h);
     else   { v->pfRunning = 0; v->pfCooldownUntilMs = nowMs + 3000U; }
-}
-#else
-static void yt_maybe_start_prefetch(WEB_VIDEO* v, unsigned int nowMs) { (void)v; (void)nowMs; }
 #endif
+}
 
 static void yt_seek_internal(WEB_VIDEO* v, unsigned int targetMs, unsigned int nowMs)
 {
@@ -1864,8 +1909,6 @@ void wv_destroy(WEB_VIDEO* v)
     wv_close(v);
     if (v->ytVSamples) free(v->ytVSamples);
     if (v->ytASamples) free(v->ytASamples);
-    if (v->pfVSamples) free(v->pfVSamples);
-    if (v->pfASamples) free(v->pfASamples);
     if (v->sbTmpTile) free(v->sbTmpTile);
     if (v->sbNextTile) free(v->sbNextTile);
     if (v->frameBgra) free(v->frameBgra);
@@ -2121,7 +2164,7 @@ void wv_play(WEB_VIDEO* v, unsigned int nowMs)
     {
         if (v->ytVSampleIdx >= v->ytVSampleCount && v->ytVNextSegIdx >= v->ytVSegCount)
             yt_seek_internal(v, 0, nowMs);
-        else if (v->ytVSampleIdx >= v->ytVSampleCount && v->ytVNextSegIdx < v->ytVSegCount && !v->pfVReady)
+        else if (v->ytVSampleIdx >= v->ytVSampleCount && v->ytVNextSegIdx < v->ytVSegCount && yt_ring_count(&v->vRing) == 0)
         {
             v->ytBuffering = 1;
             yt_maybe_start_prefetch(v, nowMs);
@@ -2248,9 +2291,10 @@ int wv_tick(WEB_VIDEO* v, unsigned int nowMs)
         if (v->pfHasStatus)
         {
             v->pfHasStatus = 0;
-            wv_notify(v, v->pfStatusMsg);
+            if (yt_ring_count(&v->vRing) == 0) wv_notify(v, v->pfStatusMsg);
         }
-        if (v->pfPermanentErr)
+        /* Play what is here before stopping */
+        if (v->pfPermanentErr && yt_ring_count(&v->vRing) == 0 && v->ytVSampleIdx >= v->ytVSampleCount)
         {
             extern int yt_get_last_http_status(void);
             char stopMsg[160];
@@ -2295,18 +2339,10 @@ int wv_tick(WEB_VIDEO* v, unsigned int nowMs)
             {
                 if (v->ytASampleIdx >= v->ytASampleCount)
                 {
-                    if (v->pfAReady)
+                    if (yt_ring_count(&v->aRing) > 0)
                     {
-                        /* Instant 0ms swap from prefetched audio buffer! */
-                        if (v->ytABuf) free(v->ytABuf);
-                        v->ytABuf = v->pfABuf; v->ytABufLen = v->pfABufLen;
-                        v->pfABuf = NULL; v->pfABufLen = 0;
-                        FMP4_SAMPLE* tmpS = v->ytASamples; unsigned int tmpC = v->ytASampleCap;
-                        v->ytASamples = v->pfASamples; v->ytASampleCount = v->pfASampleCount; v->ytASampleCap = v->pfASampleCap;
-                        v->pfASamples = tmpS; v->pfASampleCap = tmpC; v->pfASampleCount = 0;
-                        v->ytASampleIdx = 0;
-                        v->ytANextSegIdx = v->pfANextSegIdx;
-                        v->pfAReady = 0;
+                        yt_ring_take(v, &v->aRing, &v->ytABuf, &v->ytABufLen, &v->ytASamples, &v->ytASampleCount,
+                                     &v->ytASampleCap, &v->ytASampleIdx, &v->ytANextSegIdx);
                     }
                     else
                     {
@@ -2328,18 +2364,10 @@ int wv_tick(WEB_VIDEO* v, unsigned int nowMs)
         {
             if (v->ytVSampleIdx >= v->ytVSampleCount)
             {
-                if (v->pfVReady)
+                if (yt_ring_count(&v->vRing) > 0)
                 {
-                    /* Instant 0ms seamless swap from prefetched video buffer! */
-                    if (v->ytVBuf) free(v->ytVBuf);
-                    v->ytVBuf = v->pfVBuf; v->ytVBufLen = v->pfVBufLen;
-                    v->pfVBuf = NULL; v->pfVBufLen = 0;
-                    FMP4_SAMPLE* tmpS = v->ytVSamples; unsigned int tmpC = v->ytVSampleCap;
-                    v->ytVSamples = v->pfVSamples; v->ytVSampleCount = v->pfVSampleCount; v->ytVSampleCap = v->pfVSampleCap;
-                    v->pfVSamples = tmpS; v->pfVSampleCap = tmpC; v->pfVSampleCount = 0;
-                    v->ytVSampleIdx = 0;
-                    v->ytVNextSegIdx = v->pfVNextSegIdx;
-                    v->pfVReady = 0;
+                    yt_ring_take(v, &v->vRing, &v->ytVBuf, &v->ytVBufLen, &v->ytVSamples, &v->ytVSampleCount,
+                                 &v->ytVSampleCap, &v->ytVSampleIdx, &v->ytVNextSegIdx);
 
                     if (v->ytBuffering)
                     {
@@ -2520,6 +2548,14 @@ void                 wv_get_perf(const WEB_VIDEO* v, unsigned int* outFps, unsig
     if (outFps)   *outFps   = v ? v->perfFps : 0;
     if (outDecMs) *outDecMs = v ? v->perfDecMs : 0;
     if (outYuvMs) *outYuvMs = v ? v->perfYuvMs : 0;
+}
+
+/* Read ahead and measured download speed of a YouTube stream */
+void                 wv_get_net(const WEB_VIDEO* v, unsigned int* outAheadMs, unsigned int* outKbps)
+{
+    int yt = v && v->mode == WV_MODE_YT_STREAM;
+    if (outAheadMs) *outAheadMs = yt ? yt_ahead_ms(v, &v->vRing, v->ytVSegs, v->ytVSegCount, v->ytVNextSegIdx) : 0;
+    if (outKbps)    *outKbps    = yt ? v->netKbps : 0;
 }
 
 const unsigned char* wv_frame_bgra(const WEB_VIDEO* v, int* outW, int* outH)

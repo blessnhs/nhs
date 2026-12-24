@@ -274,7 +274,7 @@ static RTW_USB_CTX   g_rtwHw;
 static WIFI_SUPP_CTX g_supp;
 static HANDLE        g_pumpThread = 0;
 static volatile int  g_pumpRun = 0;
-static BYTE          g_rxThreadScratch[16384];
+static BYTE          g_rxThreadScratch[32768];
 static char          g_stage2State[64] = "Stage-2 Standby";
 
 /* Wi-Fi Networks & Form Fields */
@@ -1167,6 +1167,19 @@ static void do_connect(void)
         JG_NET_IF_INFO res;
         memset(&res, 0, sizeof(res));
         int dhcpOk = JG_NetRunDhcp(dhcpIf, &res);
+        if ((!dhcpOk || res.ip == 0) && g_supp.connected && g_supp.useHt)
+        {
+            /* Connected, but no data gets through: try the older, slower way once */
+            add_log("[80211n] No data with 802.11n, connecting again with 802.11a/g...");
+            stop_pump_thread();
+            g_supp.htOff = 1;
+            if (wifi_connect_ap(&g_supp, g_editSsid, g_supp.bssid, g_supp.targetCh, g_editSec, g_editPass) == 0)
+            {
+                start_pump_thread();
+                memset(&res, 0, sizeof(res));
+                dhcpOk = JG_NetRunDhcp(dhcpIf, &res);
+            }
+        }
         if (dhcpOk && res.ip != 0)
         {
             g_netInfo = res;
@@ -1694,9 +1707,11 @@ static void maybe_log_pump_stats(void)
     s_lastTx = g_supp.txFrames;
     s_lastDecF = g_supp.dbgRxDecFail;
     s_lastLlcF = g_supp.dbgRxLlcFail;
-    char msg[120];
-    snprintf(msg, sizeof(msg), "[PUMP] rx=%u tx=%u raw=%d bss=%d decF=%d llcF=%d (%02X/%02X l=%u)",
-             (unsigned)s_lastRx, (unsigned)s_lastTx, g_supp.dbgRxRaw, g_supp.dbgRxBssid,
+    char msg[180];
+    snprintf(msg, sizeof(msg), "[PUMP] rx=%u tx=%u %s dup=%u/%u lost=%u filt=%d raw=%d bss=%d decF=%d llcF=%d (%02X/%02X %u)",
+             (unsigned)s_lastRx, (unsigned)s_lastTx, g_supp.useHt ? "11n" : "11g",
+             (unsigned)(g_supp.baDup + g_supp.dupFrames), (unsigned)g_supp.baFrames, (unsigned)g_supp.baSkipped,
+             g_supp.filterState, g_supp.dbgRxRaw, g_supp.dbgRxBssid,
              s_lastDecF, s_lastLlcF, (unsigned)g_supp.dbgFailKeyId,
              (unsigned)g_supp.dbgFailFc1, (unsigned)g_supp.dbgFailEncLen);
     add_log(msg);

@@ -18,6 +18,8 @@ DLLIMP void* memcpy(void* d, const void* s, size_t n);
 DLLIMP void* memset(void* d, int v, size_t n);
 DLLIMP int   memcmp(const void* a, const void* b, size_t n);
 DLLIMP size_t strlen(const char* s);
+DLLIMP void* malloc(size_t sz);
+DLLIMP void  free(void* p);
 
 /* Rates for rtw TX descriptor */
 #define DESC_RATE1M   0x00
@@ -514,7 +516,7 @@ static void fill_80211_hdr(BYTE* hdr, BYTE fc0, BYTE fc1, WORD dur,
 }
 
 static void upsert_bss(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE bssid[6],
-                       BYTE ch, int rssi, int secMode, WORD capab, int hasRsn)
+                       BYTE ch, int rssi, int secMode, WORD capab, int hasRsn, int ht)
 {
     if (!ssid || !ssid[0]) return;
     int match = -1;
@@ -540,6 +542,7 @@ static void upsert_bss(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE bssid[6]
     b->secMode = secMode;
     b->capab   = capab;
     b->hasRsnie = (BYTE)hasRsn;
+    b->ht      = (BYTE)ht;
     b->valid   = 1;
     b->lastTick = GetTickCount();
 }
@@ -551,7 +554,7 @@ static void parse_beacon_or_probe(WIFI_SUPP_CTX* ctx, const BYTE* frame, DWORD l
     WORD capab = rd16_le(frame + 34);
     BYTE dsCh = ctx->hw->curChannel;
     char ssid[34] = {0};
-    int hasRsn = 0, hasWpa1 = 0;
+    int hasRsn = 0, hasWpa1 = 0, ht = 0;
     int sec = (capab & 0x0010U) ? WIFI_SEC_WPA2_PSK : WIFI_SEC_OPEN;
 
     DWORD off = 36;
@@ -567,6 +570,9 @@ static void parse_beacon_or_probe(WIFI_SUPP_CTX* ctx, const BYTE* frame, DWORD l
             dsCh = val[0];
         } else if (eid == 61 && elen >= 1) {
             dsCh = val[0];
+            ht |= 1;
+        } else if (eid == 45 && elen >= 26) {
+            ht |= 2;
         } else if (eid == 48 && elen >= 8) {
             hasRsn = 1;
             sec = WIFI_SEC_WPA2_PSK;
@@ -593,7 +599,7 @@ static void parse_beacon_or_probe(WIFI_SUPP_CTX* ctx, const BYTE* frame, DWORD l
         off += 2 + elen;
     }
     (void)hasWpa1;
-    upsert_bss(ctx, ssid, bssid, dsCh, rssi, sec, capab, hasRsn);
+    upsert_bss(ctx, ssid, bssid, dsCh, rssi, sec, capab, hasRsn, ht == 3);
 }
 
 static int ch_is_radar(BYTE ch) { return ch >= 52 && ch <= 144; }
@@ -830,10 +836,155 @@ static void handle_eapol(WIFI_SUPP_CTX* ctx, const BYTE* eapol, DWORD len)
     }
 }
 
+static void rx_data(WIFI_SUPP_CTX* ctx, const BYTE* frame, DWORD len);
+
+/* ---- Block Ack: the adapter confirms the frames by itself, putting them in order is our job */
+static void ba_release(WIFI_SUPP_CTX* ctx, WIFI_BA* b)
+{
+    int s = b->win % WIFI_BA_WIN;
+    if (b->len[s]) {
+        WORD n = b->len[s];
+        b->len[s] = 0; b->count--;
+        rx_data(ctx, b->buf + s * WIFI_BA_SLOT, n);
+    }
+    b->win = (WORD)((b->win + 1) & 0x0FFF);
+}
+
+static void ba_run(WIFI_SUPP_CTX* ctx, WIFI_BA* b)
+{
+    while (b->count && b->len[b->win % WIFI_BA_WIN]) ba_release(ctx, b);
+    b->since = GetTickCount();
+}
+
+/* Everything before seq is over, missing or not */
+static void ba_move(WIFI_SUPP_CTX* ctx, WIFI_BA* b, WORD seq)
+{
+    int n = (seq - b->win) & 0x0FFF;
+    if (n >= 2048) return;
+    while (n-- > 0) {
+        if (!b->count) { b->win = seq; break; }
+        ba_release(ctx, b);
+    }
+    ba_run(ctx, b);
+}
+
+static void ba_stop(WIFI_SUPP_CTX* ctx, WIFI_BA* b)
+{
+    if (!b->active) return;
+    for (int i = 0; i < WIFI_BA_WIN && b->count; i++) ba_release(ctx, b);
+    b->active = 0;
+}
+
+static void ba_reset(WIFI_SUPP_CTX* ctx)
+{
+    for (int i = 0; i < 8; i++) {
+        WIFI_BA* b = &ctx->ba[i];
+        b->active = 0; b->count = 0;
+        memset(b->len, 0, sizeof(b->len));
+        if (b->buf) { free(b->buf); b->buf = NULL; }
+    }
+    memset(ctx->haveSeq, 0, sizeof(ctx->haveSeq));
+    ctx->baFrames = ctx->baDup = ctx->dupFrames = ctx->baSkipped = 0;
+}
+
+static void ba_input(WIFI_SUPP_CTX* ctx, WIFI_BA* b, const BYTE* frame, DWORD len)
+{
+    WORD seq = (WORD)(rd16_le(frame + 22) >> 4);
+    int  d = (seq - b->win) & 0x0FFF, s = seq % WIFI_BA_WIN;
+
+    ctx->baFrames++;
+    if (d >= 2048) { ctx->baDup++; return; }
+    if (d >= WIFI_BA_WIN) {
+        ba_move(ctx, b, (WORD)((seq - (WIFI_BA_WIN - 1)) & 0x0FFF));
+        d = (seq - b->win) & 0x0FFF;
+    }
+    if (d == 0) {
+        b->win = (WORD)((b->win + 1) & 0x0FFF);
+        rx_data(ctx, frame, len);
+        ba_run(ctx, b);
+        return;
+    }
+    if (b->len[s]) { ctx->baDup++; return; }
+    if (len > WIFI_BA_SLOT) return;
+    memcpy(b->buf + s * WIFI_BA_SLOT, frame, len);
+    b->len[s] = (WORD)len;
+    if (b->count++ == 0) b->since = GetTickCount();
+}
+
+void wifi_rx_flush(WIFI_SUPP_CTX* ctx)
+{
+    for (int i = 0; i < 8; i++) {
+        WIFI_BA* b = &ctx->ba[i];
+        if (!b->active || !b->count || GetTickCount() - b->since < 60U) continue;
+        while (!b->len[b->win % WIFI_BA_WIN]) { b->win = (WORD)((b->win + 1) & 0x0FFF); ctx->baSkipped++; }
+        ba_run(ctx, b);
+    }
+}
+
+static void send_block_ack_action(WIFI_SUPP_CTX* ctx, const BYTE* body, DWORD n)
+{
+    BYTE pkt[48];
+    fill_80211_hdr(pkt, 0xD0, 0x00, 60, ctx->bssid, ctx->staMac, ctx->bssid, ctx->txSeqNum++);
+    memcpy(pkt + 24, body, n);
+    rtw8822b_tx_80211(ctx->hw, pkt, 24 + n, QSEL_MGMT, (ctx->targetCh <= 14) ? DESC_RATE1M : DESC_RATE6M, 0);
+}
+
+static void handle_block_ack_action(WIFI_SUPP_CTX* ctx, const BYTE* a, DWORD n)
+{
+    if (n >= 9 && a[1] == 0) {                          /* ADDBA request */
+        WORD par = rd16_le(a + 3);
+        int  tid = (par >> 2) & 15, size = par >> 6, ok;
+        if (tid > 7) return;
+        WIFI_BA* b = &ctx->ba[tid];
+        ba_stop(ctx, b);
+        if (!b->buf) b->buf = (BYTE*)malloc(WIFI_BA_WIN * WIFI_BA_SLOT);
+        ok = b->buf && ctx->useHt && !ctx->baOff && (par & 2);
+        if (size == 0 || size > WIFI_BA_WIN) size = WIFI_BA_WIN;
+        if (ok) {
+            memset(b->len, 0, sizeof(b->len));
+            b->win = (WORD)(rd16_le(a + 7) >> 4);
+            b->count = 0;
+            b->active = 1;
+        }
+        BYTE r[9] = {3, 1, a[2], 0, 0, 0, 0, 0, 0};
+        wr16_le(r + 3, ok ? 0 : 37);                    /* 37: declined */
+        wr16_le(r + 5, (WORD)(2 | (tid << 2) | (size << 6)));
+        send_block_ack_action(ctx, r, 9);
+    } else if (n >= 6 && a[1] == 2) {                   /* DELBA */
+        WORD par = rd16_le(a + 2);
+        if ((par & 0x0800) && (par >> 12) < 8) ba_stop(ctx, &ctx->ba[par >> 12]);
+    }
+}
+
+/* The access point sends the same frames again and again: our confirmations do not arrive.
+ * Go on without Block Ack. */
+static void ba_check(WIFI_SUPP_CTX* ctx)
+{
+    if (ctx->baOff || ctx->baFrames < 600) return;
+    if (ctx->baDup * 5 > ctx->baFrames * 2) {
+        ctx->baOff = 1;
+        supp_log(ctx, "[80211n] Too many repeated frames: Block Ack turned off.");
+        for (int i = 0; i < 8; i++) {
+            if (!ctx->ba[i].active) continue;
+            BYTE r[6] = {3, 2, 0, 0, 1, 0};
+            wr16_le(r + 2, (WORD)(i << 12));
+            ba_stop(ctx, &ctx->ba[i]);
+            send_block_ack_action(ctx, r, 6);
+        }
+    }
+    ctx->baFrames = ctx->baDup = 0;
+}
+
 static void on_rx_80211_cb(void* user, const BYTE* frame, DWORD len, int rssi, int swDecrypted)
 {
     (void)swDecrypted;
     WIFI_SUPP_CTX* ctx = (WIFI_SUPP_CTX*)user;
+    if (ctx && len >= 20 && (frame[0] & 0xFC) == 0x84 && memcmp(frame + 10, ctx->bssid, 6) == 0 &&
+        memcmp(frame + 4, ctx->staMac, 6) == 0) {       /* Block Ack request: gives up older frames */
+        int tid = frame[17] >> 4;
+        if (tid < 8 && ctx->ba[tid].active) ba_move(ctx, &ctx->ba[tid], (WORD)(rd16_le(frame + 18) >> 4));
+        return;
+    }
     if (!ctx || len < 24) return;
 
     BYTE fc0 = frame[0];
@@ -863,6 +1014,9 @@ static void on_rx_80211_cb(void* user, const BYTE* frame, DWORD len, int rssi, i
                 /* Rejected during the handshake: do not wait for the timeout */
                 ctx->failReason = (int)rd16_le(frame + 24) + 300;
             }
+        } else if (subtype == 13 && len >= 30 && frame[24] == 3 && !(fc1 & 0x40) && ctx->assocOk &&
+                   memcmp(frame + 10, ctx->bssid, 6) == 0 && memcmp(frame + 4, ctx->staMac, 6) == 0) {
+            handle_block_ack_action(ctx, frame + 24, len - 24);
         }
         return;
     }
@@ -872,6 +1026,29 @@ static void on_rx_80211_cb(void* user, const BYTE* frame, DWORD len, int rssi, i
     if (ftype == 2) { /* Data / QoS Data */
         if (ctx->connected) ctx->dbgRxData++;
         if (subtype != 0 && subtype != 8) return; /* Ignore Null-Data (4/12) */
+        if ((fc1 & 0x03) != 0x02 || memcmp(frame + 10, ctx->bssid, 6) != 0) return;
+        if (!(frame[4] & 1)) {
+            /* Frames for other stations cost a useless decryption */
+            if (memcmp(frame + 4, ctx->staMac, 6) != 0) return;
+            ctx->rxUnicast++;
+            int tid = (subtype == 8 && len > 26) ? (frame[24] & 15) : 8;
+            if (tid < 8 && ctx->ba[tid].active) { ba_input(ctx, &ctx->ba[tid], frame, len); return; }
+            if (tid > 8) tid = 8;
+            /* Sent again because our confirmation was lost. TCP would take it for a loss. */
+            WORD sc = rd16_le(frame + 22);
+            if ((fc1 & 0x08) && ctx->haveSeq[tid] && ctx->lastSeq[tid] == sc) { ctx->dupFrames++; return; }
+            ctx->lastSeq[tid] = sc; ctx->haveSeq[tid] = 1;
+        }
+        rx_data(ctx, frame, len);
+    }
+}
+
+static void rx_data(WIFI_SUPP_CTX* ctx, const BYTE* frame, DWORD len)
+{
+    BYTE fc0 = frame[0];
+    BYTE fc1 = frame[1];
+    BYTE subtype = (fc0 >> 4) & 0x0F;
+    {
         int hdrLen = (subtype == 8) ? 26 : 24;
         if (fc1 & 0x80) hdrLen += 4; /* Order / HT Control field */
         if (len <= (DWORD)hdrLen + 8) return;
@@ -1014,7 +1191,7 @@ int wifi_scan_channels(WIFI_SUPP_CTX* ctx, const char* optionalProbeSsid)
         2, 3, 4, 5, 7, 8, 9, 10, 12, 13,
         52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144
     };
-    BYTE rxScratch[8192];
+    static BYTE rxScratch[32768];
     ctx->scanCount = 0;
     rtw8822b_set_link_state(ctx->hw, NULL, 0);
     supp_log(ctx, "[SCAN] Sweeping 2.4GHz + 5GHz channels via RF Probe/Beacon...");
@@ -1086,6 +1263,13 @@ static void send_assoc_req(WIFI_SUPP_CTX* ctx)
         memcpy(pkt + p, rsnie, 22);
         p += 22;
     }
+    if (ctx->useHt) {
+        /* 802.11n, 20 MHz, two streams, short guard interval, up to 32KB per burst; needs WMM */
+        static const BYTE ht[28] = {45, 26, 0x2C, 0x00, 0x1E, 0xFF, 0xFF};
+        static const BYTE wmm[9] = {221, 7, 0x00, 0x50, 0xF2, 0x02, 0x00, 0x01, 0x00};
+        memcpy(pkt + p, ht, 28); p += 28;
+        memcpy(pkt + p, wmm, 9); p += 9;
+    }
 
     BYTE rate = (ctx->targetCh <= 14) ? DESC_RATE1M : DESC_RATE6M;
     rtw8822b_tx_80211(ctx->hw, pkt, p, QSEL_MGMT, rate, 0);
@@ -1150,7 +1334,22 @@ int wifi_connect_ap(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE* optBssid,
 
     /* A single lost frame must not fail the whole connection */
     for (int attempt = 1; attempt <= 3; attempt++) {
-        if (wifi_connect_attempt(ctx) == 0) return 0;
+        const RTW_BSS_INFO* ap = NULL;
+        for (int i = 0; i < ctx->scanCount; i++)
+            if (memcmp(ctx->scanList[i].bssid, ctx->bssid, 6) == 0) ap = &ctx->scanList[i];
+        if (ctx->htOff == 1) { memcpy(ctx->htOffAp, ctx->bssid, 6); ctx->htOff = 2; }
+        ctx->useHt  = ap && ap->ht && !(ctx->htOff && memcmp(ctx->htOffAp, ctx->bssid, 6) == 0);
+        ctx->txFast = ap && ap->rssiDbm >= -62;
+        if (wifi_connect_attempt(ctx) == 0) {
+            supp_log(ctx, ctx->useHt ? "[80211n] Connected with 802.11n (up to 144 Mbps receive)." :
+                                       "[MLME] Connected with 802.11a/g (up to 54 Mbps).");
+            return 0;
+        }
+        if (ctx->useHt && ctx->authOk && !ctx->m1Done) {
+            ctx->htOff = 1;     /* the next try goes without it */
+            supp_log(ctx, "[80211n] Not accepted, going on with 802.11a/g.");
+            if (attempt == 2) attempt = 1;
+        }
         if (attempt == 3 || ctx->stopRequested) break;
         /* AP kept answering M2 with a new M1: nearly always a wrong password */
         if (attempt == 2 && ctx->m1Done) break;
@@ -1176,9 +1375,12 @@ int wifi_connect_ap(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE* optBssid,
 /* One authentication + association + 4-way handshake with ctx->bssid on ctx->targetCh */
 static int wifi_connect_attempt(WIFI_SUPP_CTX* ctx)
 {
-    BYTE rxScratch[8192];
+    static BYTE rxScratch[32768];   /* more than the adapter can hand over at once */
     char msg[140];
 
+    ba_reset(ctx);
+    ctx->baOff      = 0;
+    ctx->filterState = 0;
     ctx->state      = MLME_IDLE;
     ctx->hasTk      = 0;
     ctx->hasGtk     = 0;
@@ -1316,13 +1518,37 @@ static int drain_tx_tap_frames(WIFI_SUPP_CTX* ctx, int maxFrames)
             totalLen = 24U + plainLen;
         }
 
-        /* Infrastructure STA ToDS=1: start at 11M(2.4G)/24M(5G) with DISDATAFB=0 HW rate fallback */
-        BYTE rate = (ctx->targetCh <= 14) ? DESC_RATE11M : DESC_RATE24M;
+        /* Infrastructure STA ToDS=1: start at 11M(2.4G, weak signal)/24M with DISDATAFB=0 HW rate fallback */
+        BYTE rate = (ctx->targetCh <= 14 && !ctx->txFast) ? DESC_RATE11M : DESC_RATE24M;
         rtw8822b_tx_80211(ctx->hw, wlanBuf, totalLen, QSEL_TID0, rate, 0);
         ctx->txFrames++;
         sent++;
     }
     return sent;
+}
+
+/* While connected the adapter hands over every frame on the channel, also those of the neighbours.
+ * Turn that off once data flows, and on again if our own frames stop with it. */
+static void filter_step(WIFI_SUPP_CTX* ctx)
+{
+    DWORD now = GetTickCount();
+    if (ctx->filterState == 0) {
+        if (!ctx->filterTick || ctx->rxUnicast < 40) { ctx->filterTick = now ? now : 1; return; }
+        if (now - ctx->filterTick < 3000U) return;
+        rtw8822b_set_promisc(ctx->hw, 0);
+        ctx->filterState = 1; ctx->filterTick = now;
+        ctx->filterRx = ctx->rxUnicast; ctx->filterTx = ctx->txFrames;
+    } else if (ctx->filterState == 1) {
+        if (ctx->rxUnicast - ctx->filterRx >= 20) { ctx->filterState = 2; return; }
+        if (now - ctx->filterTick < 1500U || ctx->txFrames - ctx->filterTx < 5) return;
+        if (ctx->rxUnicast == ctx->filterRx) {
+            rtw8822b_set_promisc(ctx->hw, 1);
+            ctx->filterState = 3;
+            supp_log(ctx, "[WIFI] Hardware filter does not work here, turned off.");
+        } else {
+            ctx->filterTick = now; ctx->filterTx = ctx->txFrames;
+        }
+    }
 }
 
 int wifi_data_pump_step(WIFI_SUPP_CTX* ctx, BYTE* rxScratch, DWORD rxScratchCap)
@@ -1343,7 +1569,12 @@ int wifi_data_pump_step(WIFI_SUPP_CTX* ctx, BYTE* rxScratch, DWORD rxScratchCap)
         int n = rtw8822b_rx_poll(ctx->hw, rxScratch, rxScratchCap, (i == 0) ? firstWait : 1, on_rx_80211_cb, ctx);
         if (n <= 0) break;
         rx += n;
+        /* Answers must not wait until the burst is over: the sender speeds up with every one */
+        work += drain_tx_tap_frames(ctx, 4);
     }
+    wifi_rx_flush(ctx);
+    ba_check(ctx);
+    filter_step(ctx);
 
     /* 2. Flush TCP ACKs / replies generated by incoming RX immediately */
     int tx = drain_tx_tap_frames(ctx, 24);

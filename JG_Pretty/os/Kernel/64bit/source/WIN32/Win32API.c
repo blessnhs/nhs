@@ -3496,10 +3496,36 @@ static unsigned jg_tap_read_stub(char* buf, unsigned len)
     return 0;
 }
 
+/* IPv4 TCP segment that only confirms: no data and no options (such as SACK) */
+static int jg_tap_pure_ack(const BYTE* f, unsigned len)
+{
+    return len >= 54 && f[12] == 0x08 && f[13] == 0x00 && f[14] == 0x45 && f[16] == 0 && f[17] == 40 &&
+           f[23] == 6 && (f[46] >> 4) == 5 && f[47] == 0x10;
+}
+
 static unsigned jg_tap_write_cb(char* buf, unsigned len)
 {
     if (!buf || len == 0 || len > JG_TAP_MTU_BUF || !gs_tapTxRing) return 0;
     LockForSpinLock(&gs_tapLock);
+    /* On the air a small confirmation takes nearly as long as a full data frame. If the one queued
+     * last belongs to the same connection and confirms less, the new one says it all. */
+    if (gs_tapTxHead != gs_tapTxTail && jg_tap_pure_ack((const BYTE*)buf, len))
+    {
+        JG_TAP_SLOT* last = &gs_tapTxRing[(gs_tapTxHead + JG_TAP_TX_SLOTS - 1U) % JG_TAP_TX_SLOTS];
+        const BYTE *n = (const BYTE*)buf, *o = last->data;
+        if (jg_tap_pure_ack(o, last->len) && MemCmp(n, o, 12) == 0 && MemCmp(n + 26, o + 26, 12) == 0)
+        {
+            DWORD an = ((DWORD)n[42] << 24) | ((DWORD)n[43] << 16) | ((DWORD)n[44] << 8) | n[45];
+            DWORD ao = ((DWORD)o[42] << 24) | ((DWORD)o[43] << 16) | ((DWORD)o[44] << 8) | o[45];
+            if ((int)(an - ao) > 0)     /* equal ones report a loss and have to stay */
+            {
+                MemCpy(last->data, buf, len);
+                last->len = (WORD)len;
+                UnlockForSpinLock(&gs_tapLock);
+                return len;
+            }
+        }
+    }
     DWORD next = (gs_tapTxHead + 1U) % JG_TAP_TX_SLOTS;
     if (next == gs_tapTxTail)
     {

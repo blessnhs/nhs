@@ -94,6 +94,7 @@ int                  wv_sb_sheet_count(const WEB_VIDEO* v);
 const char*          wv_title(const WEB_VIDEO* v);
 const char*          wv_status(const WEB_VIDEO* v);
 const char*          wv_codec_info(const WEB_VIDEO* v);
+void                 wv_get_net(const WEB_VIDEO* v, unsigned int* outAheadMs, unsigned int* outKbps);
 void                 wv_get_perf(const WEB_VIDEO* v, unsigned int* outFps, unsigned int* outDecMs, unsigned int* outYuvMs);
 
 #endif /* __WINAPPS_WEB_VIDEO_H__ */

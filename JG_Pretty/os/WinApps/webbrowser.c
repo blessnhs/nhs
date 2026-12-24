@@ -11333,7 +11333,12 @@ static void paint_video_only(void)
             {
                 unsigned int pfFps = 0, pfDec = 0, pfYuv = 0;
                 wv_get_perf(t->video, &pfFps, &pfDec, &pfYuv);
-                if (pfFps > 0 || pfDec > 0)
+                unsigned int nAhead = 0, nKbps = 0;
+                wv_get_net(t->video, &nAhead, &nKbps);
+                if (nKbps > 0)
+                    snprintf(tbuf, sizeof(tbuf), "%u:%02u/%u:%02u %ufps +%us %u.%uMbps",
+                             ps / 60U, ps % 60U, ds / 60U, ds % 60U, pfFps, nAhead / 1000U, nKbps / 1000U, nKbps % 1000U / 100U);
+                else if (pfFps > 0 || pfDec > 0)
                     snprintf(tbuf, sizeof(tbuf), "%u:%02u/%u:%02u %ufps d:%u y:%u s:%u b:%u",
                              ps / 60U, ps % 60U, ds / 60U, ds % 60U,
                              pfFps, pfDec, pfYuv, s_lastStretchMs, s_lastBlitMs);

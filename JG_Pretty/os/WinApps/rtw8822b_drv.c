@@ -947,10 +947,11 @@ static int init_mac_trx(RTW_USB_CTX* ctx)
     rtw_usb_write8(ctx, REG_RXDMA_MODE, rxdma);
     rtw_write16_set(ctx, REG_TXDMA_OFFSET_CHK, BIT_DROP_DATA_EN);
 
-    /* Low-latency USB RX burst aggregation (up to ~3KB / ~128us) for fast streaming */
+    /* USB RX aggregation: hand over at 5 pages or after 8 * 32us. The caller's buffer has to hold
+     * more than the 24KB receive memory of the adapter. */
     rtw_write8_set(ctx, REG_TXDMA_PQ_MAP, BIT_RXDMA_AGG_EN);
     rtw_write8_clr(ctx, REG_RXDMA_AGG_PG_TH + 3, BIT(7));
-    rtw_usb_write16(ctx, REG_RXDMA_AGG_PG_TH, 0x0403);
+    rtw_usb_write16(ctx, REG_RXDMA_AGG_PG_TH, 0x0805);
 
     return 0;
 }
@@ -1365,6 +1366,11 @@ void rtw8822b_set_link_state(RTW_USB_CTX* ctx, const BYTE* bssid, int associated
         rtw_write8_mask(ctx, REG_CR + 2, 0x03, 0x00);
         rtw_usb_write32(ctx, REG_RCR, WLAN_RCR_SCAN_CFG);
     }
+}
+
+void rtw8822b_set_promisc(RTW_USB_CTX* ctx, int on)
+{
+    if (ctx && ctx->hwReady) rtw_usb_write32(ctx, REG_RCR, on ? WLAN_RCR_SCAN_CFG : (WLAN_RCR_SCAN_CFG & ~BIT_AAP));
 }
 
 int rtw8822b_tx_80211(RTW_USB_CTX* ctx, const BYTE* frame, DWORD len,
