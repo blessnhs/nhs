@@ -7458,6 +7458,10 @@ static const char* yt_ensure_visitor_data(int forceRefresh)
     return g_ytVisitorData;
 }
 
+static int  g_ytFirstClient = 0;        /* the query starts with this client */
+static int  g_ytUsedClient = -1;        /* the client that gave the streams, -1 none */
+static char g_ytWhy[200] = "";          /* why there is no video, for the page */
+
 static int yt_query_player_streams(const char* vid, int prefQuality,
                                    char* vUrl, int vCap, unsigned int* vIdxEnd, int* vW, int* vH, int* vFps,
                                    char* aUrl, int aCap, unsigned int* aIdxEnd,
@@ -7508,8 +7512,9 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
 
     int pq = (prefQuality > 0) ? prefQuality : 720;
     int gotAny = 0;
+    g_ytUsedClient = -1;
 
-    for (int ci = 0; ci < 4; ci++)
+    for (int ci = g_ytFirstClient; ci < 4; ci++)
     {
         if (clients[ci].needCookies && (!g_auth || !g_auth->cookieSignedIn))
             continue;
@@ -7640,7 +7645,22 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
                         apiResp->body = 0;
                     }
                     gotAny = 1;
+                    g_ytUsedClient = ci;
                 }
+            }
+            if (!gotAny)
+            {
+                char st[40], why[120]; st[0] = why[0] = '\0';
+                const char* ps = strstr(js, "\"playabilityStatus\":{");
+                if (ps)
+                {
+                    const char* pe = ps + 1500; if (pe > je) pe = je;
+                    yt_extract_quoted_after(ps, pe, "\"status\":\"", st, sizeof(st));
+                    yt_extract_quoted_after(ps, pe, "\"reason\":\"", why, sizeof(why));
+                }
+                snprintf(g_ytWhy, sizeof(g_ytWhy), "YouTube refused (%s, HTTP %d): %s %s", clients[ci].tag, apiResp->statusCode,
+                         st[0] ? st : "no answer about the video", why[0] ? why : (sd ? "(no H.264 stream)" : "(no stream)"));
+                yt_dbg_log(g_ytWhy); yt_dbg_log("\n");
             }
             {
                 char cmsg[160];
@@ -7658,6 +7678,7 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
             snprintf(cmsg, sizeof(cmsg), "[YT] player=%s FAIL http=%d len=%u\n",
                      clients[ci].tag, apiResp->statusCode, apiResp->bodyLen);
             yt_dbg_log(cmsg);
+            snprintf(g_ytWhy, sizeof(g_ytWhy), "No answer from the YouTube player service (%s, HTTP %d) %s", clients[ci].tag, apiResp->statusCode, apiResp->errorMsg);
             if (apiResp->body)
             {
                 free(apiResp->body);
@@ -7725,7 +7746,11 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
     unsigned int vIdxEnd = 0, aIdxEnd = 0;
     int vW = 0, vH = 0, vFps = 30;
     const char* clientTag = "";
+    int freshTried = 0, lowTried = 0;
 
+    g_ytFirstClient = 0;
+    g_ytWhy[0] = '\0';
+again:
     if (vUrl && aUrl && t->video)
     {
         yt_query_player_streams(vid, prefQuality,
@@ -7804,7 +7829,29 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
             wv_set_refresh_fn(t->video, yt_refresh_stream_cb);
             videoStarted = 1;
         }
+        else
+        {
+            snprintf(g_ytWhy, sizeof(g_ytWhy), "%s (%s %dx%d, HTTP %d)", t->status, clientTag ? clientTag : "", vW, vH, g_ytLastHttpStatus);
+            yt_dbg_log(g_ytWhy); yt_dbg_log("\n");
+        }
     }
+    if (!videoStarted && vUrl && aUrl && t->video)
+    {
+        /* Before the preview pictures are used: the next client, a new visitor number, a small picture */
+        int more = 0;
+        if (g_ytUsedClient >= 0 && g_ytUsedClient < 3) { g_ytFirstClient = g_ytUsedClient + 1; more = 1; }
+        else if (!freshTried) { freshTried = 1; g_ytFirstClient = 0; yt_ensure_visitor_data(1); more = 1; }
+        else if (!lowTried && prefQuality != 360 && vIdxEnd >= 64) { lowTried = 1; g_ytFirstClient = 0; prefQuality = 360; more = 1; }
+        if (more)
+        {
+            char keep[sizeof(g_ytWhy)]; s_copy(keep, g_ytWhy, sizeof(keep));
+            t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+            snprintf(t->status, sizeof(t->status), "Trying again: %s", keep);
+            if (t == g_tabs[g_activeTab]) paint_all();
+            goto again;
+        }
+    }
+    g_ytFirstClient = 0;
     if (vUrl) free(vUrl);
     if (aUrl) free(aUrl);
 
@@ -7867,6 +7914,8 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
              vAuthor[0] ? vAuthor : "YouTube", lenSec / 60, lenSec % 60,
              vViews[0] ? vViews : "N/A", vid);
     doc_add_simple(t, meta, LK_ASIDE, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+    doc_add_simple(t, "Preview pictures only: the video itself could not be opened.", LK_ASIDE, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+    if (g_ytWhy[0]) doc_add_wrapped_text(t, g_ytWhy, LK_QUOTE, 1, 0, 0, 0, -1);
     if (vDesc[0]) doc_add_wrapped_text(t, vDesc, LK_QUOTE, 1, 0, 0, 0, -1);
 
     const char* sbp = s_istrstr(html, "\"playerStoryboardSpecRenderer\":{\"spec\":\"");
