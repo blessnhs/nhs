@@ -5,6 +5,7 @@
 
 #include "list2.h"
 #include "../DynamicMemory.h"
+#include "../Utility.h"
 
 void list_construct(list_t* list)
 {
@@ -16,7 +17,12 @@ element* list_alloc_elem(size_t size, const char* description)
 {
     element* newElement = AllocateMemory(sizeof(element) + size);
     if (newElement)
+    {
+        // Callers rely on zeroed payloads (e.g. usb_transaction_t.data stays 0 when the
+        // device is already gone); garbage here ended up in FreeMemory().
+        MemSet(newElement, 0, (int)(sizeof(element) + size));
         newElement->data = newElement + 1;
+    }
     return newElement;
 }
 
@@ -82,7 +88,7 @@ element* list_insert(list_t* list, element* next, void* data)
 
 element* list_delete(list_t* list, element* elem)
 {
-    if (list->head == 0)
+    if (list->head == 0 || elem == 0) // nothing to delete, or list_find() found nothing
     {
         return (0);
     }

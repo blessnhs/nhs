@@ -91,7 +91,13 @@ typedef struct
     char     serialNumber[13];
     void*    totalConfigDescriptor;
     uint16_t totalConfigDescriptorSize;
+
+    volatile bool     ready; // enumeration finished successfully
+    volatile bool     gone;  // unplugged: running transfers abort, new ones are refused
+    volatile uint32_t refs;  // tasks that are using the device right now
 } usb_device_t;
+
+#define USB_MAX_REGISTERED_DEVICES 32
 
 struct usb_deviceDescriptor
 {
@@ -216,6 +222,14 @@ typedef struct
 
 usb_device_t* usb_createDevice(port_t* port, usb_speed_t speed);
 void usb_destroyDevice(usb_device_t* device);
+// Device lifetime: every task other than the port polling task must hold a reference
+// while it uses a device. usb_quiesceDevice() waits until all references are released.
+usb_device_t* usb_acquireDevice(int slot);          // by registry slot, 0 if empty/unplugged
+bool usb_acquireDevicePtr(usb_device_t* device);    // by pointer, false if already unplugged
+void usb_releaseDevice(usb_device_t* device);
+bool usb_quiesceDevice(usb_device_t* device);
+void usb_removeInterruptTransfer(usb_transfer_t* transfer);
+void usb_delayMs(uint32_t ms);
 int  usb_getRegisteredDevices(usb_device_t** outBuf, int maxCount);
 void usb_read_input_diagnostics(DWORD* values);
 void usb_setupDevice(usb_device_t* device, uint8_t address);

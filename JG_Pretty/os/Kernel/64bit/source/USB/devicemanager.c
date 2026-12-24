@@ -159,6 +159,8 @@ disk_t *GetDisk(int index)
 {
 //	Lock(&mutex);
 
+	if (index < 0 || (size_t)index >= disks.size)
+		return 0;
 	return disks.data[index];
 
 //	Unlock(&mutex);

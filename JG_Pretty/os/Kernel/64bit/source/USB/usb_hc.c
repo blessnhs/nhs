@@ -41,6 +41,10 @@ void usb_constructTransfer(usb_device_t* usbDevice, usb_transfer_t* transfer, us
     transfer->packetSize   = endpoint->mps;
     transfer->handler      = 0;
     transfer->success      = false;
+    // [FIX] usb_transfer_t usually lives on the stack. timeoutMs was never initialized, so
+    // control/MSD transfers used garbage: 1ms (instant timeout) up to 65s (looks frozen).
+    transfer->timeoutMs    = 0;     // 0 = default timeout
+    transfer->actualLength = 0;
     list_construct(&transfer->transactions);
 
     if (transfer->device->port->type == &USB_XHCI)
@@ -276,6 +280,10 @@ void usb_waitForTransfer(usb_transfer_t* transfer)
 
 void usb_destructTransfer(usb_transfer_t* transfer)
 {
+    // Take it out of the polling list first; the poll task must not see freed buffers.
+    if (transfer->type == USB_INTERRUPT)
+        usb_removeInterruptTransfer(transfer);
+
     if (transfer->device->port->type == &USB_XHCI)
         xhci_destructTransfer(transfer);
     else if (transfer->device->port->type == &USB_EHCI)
@@ -287,12 +295,6 @@ void usb_destructTransfer(usb_transfer_t* transfer)
     else
         Printf("\nusb_destructTransfer - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
             transfer, transfer->device, transfer->device->port, transfer->device->port->type);
-
-    if (transfer->type == USB_INTERRUPT)
-    {
-        extern list_t usb_interruptTransfers;
-        list_delete(&usb_interruptTransfers, list_find(&usb_interruptTransfers, transfer));
-    }
 
     list_destruct(&transfer->transactions);
 }
@@ -337,9 +339,7 @@ void hc_setupHubChildDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed, usb
     {
         if (!xhci_setupHubChildDevice(hc, portNumber, speed, parentHub, hubPort))
         {
-            usb_destroyDevice(port->device);
-            port->device = 0;
-            port->connected = false;
+            hc_detachHubChildDevice(hc, portNumber);
             return;
         }
         uint8_t slotNr = ((xhci_t*)port->hc)->portSlotLink[portNumber].slotNr;
@@ -349,6 +349,31 @@ void hc_setupHubChildDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed, usb
     {
         usb_setupDevice(port->device, portNumber + 1);
     }
+
+    // Enumeration failed: release everything so that the hub watchdog can try again.
+    if (port->device && !port->device->ready)
+        hc_detachHubChildDevice(hc, portNumber);
+}
+
+void hc_detachHubChildDevice(hc_t* hc, uint8_t portNumber)
+{
+    hc_port_t* port = hc_getPort(hc, portNumber);
+    if (!port) return;
+
+    usb_device_t* device = port->device;
+    if (device)
+    {
+        usb_quiesceDevice(device);     // no task uses the device any more
+        if (device->usbClass == 0x09)
+            usb_destroyHub(device);    // children first
+    }
+    if (port->port.type == &USB_XHCI)
+        xhci_destroyHubChildDevice(hc, portNumber); // stops DMA before buffers are freed
+    if (device)
+        usb_destroyDevice(device);
+    port->device = 0;
+    port->connected = false;
+    port->port.insertedDisk = 0;
 }
 
 void hc_updateEndpointInformation(hc_port_t* port)
@@ -368,6 +393,7 @@ static void hc_constructPort(hc_t* hc, uint8_t num, const portType_t* type)
     port->device = 0;
     port->parentHub = 0;
     port->hubPort = 0;
+    port->probeAttempts = 0;
     port->data = (void*)(uintptr_t)(num + 1);
     port->port.data = port;
     port->port.insertedDisk = 0;
@@ -474,6 +500,8 @@ void hc_destroyPort(hc_t* hc, uint8_t num)
   #endif
 
     hc_port_t* port = hc_getPort(hc, num);
+    if (!port)
+        return;
     if (port->device)
         usb_destroyDevice(port->device);
     hc->ports.data[num] = 0;

@@ -32,6 +32,8 @@ static void xhci_prepareSlotsForControlTransfers(xhci_t* x);
 static void xhci_resetSlot(xhci_t* x, uint8_t slotNr);
 static void xhci_portCheck(xhci_t* x);
 static void xhci_detectDevice(xhci_t* x, uint8_t j);
+static void xhci_detachRootDevice(xhci_t* x, uint8_t j);
+static void xhci_resetSlotRings(xhci_t* x, uint8_t slotNr);
 //static void xhci_showPortStatus(xhci_t* x, uint8_t j);
 //static void xhci_showSlotStatus(xhci_t* x, uint8_t firstPort, uint8_t lastPort);
 static void xhci_prepareEventRing(xhci_t* x);
@@ -370,20 +372,32 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
     x->portProbeAttempts[j]++;
     xhciProbeCount++;
 
+    // Connect debounce (USB 2.0 7.1.7.3): the connection must be stable for 100ms
+    {
+        unsigned stableMs = 0;
+        for (unsigned waited = 0; waited < 500 && stableMs < 100; waited += 10)
+        {
+            usb_delayMs(10);
+            stableMs = (x->OpRegs->PortReg[j].portsc & PORT_CCS) ? stableMs + 10 : 0;
+        }
+        if (stableMs < 100) return;
+        // Contact bounce up to here belongs to this attach, not to a new one
+        if (x->OpRegs->PortReg[j].portsc & PORT_CSC)
+            x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(x->OpRegs->PortReg[j].portsc) | PORT_CSC;
+    }
+
     // Reset port first if not already enabled (USB 3.0 SuperSpeed ports auto-enable to PED=1!)
     uint32_t psc = x->OpRegs->PortReg[j].portsc;
     if (!(psc & PORT_PED))
     {
         x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(psc) | PORT_PR;
         // PR may clear before PED is asserted. Wait for the port to become usable.
-        QWORD resetStarted = GetTickCount();
-        for (unsigned attempt = 0; attempt < 2000; attempt++)
+        for (unsigned attempt = 0; attempt < 300; attempt++)
         {
             uint32_t state = x->OpRegs->PortReg[j].portsc;
             if (!(state & PORT_CCS) || ((state & PORT_PED) && !(state & PORT_PR)))
                 break;
-            if (GetTickCount() - resetStarted >= 200) break;
-            WaitUsingDirectPIT(10);
+            usb_delayMs(1);
         }
         // Clear PRC
         x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(x->OpRegs->PortReg[j].portsc) | PORT_PRC;
@@ -395,6 +409,13 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
         xhciLastCommandError = (psc & PORT_PP) ? 260 : 259;
         return;
     }
+    usb_delayMs(10); // reset recovery time (USB 2.0 7.1.7.5, TRSTRCY)
+    // Some controllers report a connect change for the reset itself. A stale CSC would make
+    // xhci_portCheck() take the working device for a replugged one.
+    psc = x->OpRegs->PortReg[j].portsc;
+    if (!(psc & PORT_CCS)) return;
+    if (psc & PORT_CSC)
+        x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(psc) | PORT_CSC;
 
     // Allocate/Enable a device slot dynamically if this port doesn't have one yet
     if (x->portSlotLink[j].slotNr == 0xFF || x->portSlotLink[j].slotNr == 0 ||
@@ -448,6 +469,85 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
 
     xhciSetupCount++;
     hc_setupUSBDevice(&x->hc, j, speed);
+
+    // Enumeration failed: release slot and device so that xhci_pollDisk() can try again
+    // (portProbeAttempts limits this to three attempts per connect).
+    hc_port_t* port = x->hc.ports.data[j];
+    if (port->device && !port->device->ready)
+    {
+        DebugLog_Write("XHCI", "ENUM_FAIL port=%u try=%u err=%u",
+                       j + 1, x->portProbeAttempts[j], xhciLastCommandError);
+        xhci_detachRootDevice(x, j);
+    }
+}
+
+// Puts all transfer rings of a slot back into their initial state. The slot must be disabled.
+static void xhci_resetSlotRings(xhci_t* x, uint8_t slotNr)
+{
+    for (uint16_t i = 0; i < NUM_ENDPOINTS; i++)
+    {
+        xhci_xfer_NormalTRB_t* trb = x->trb[slotNr-1][i];
+        MemSet(trb, 0, 256 * sizeof(xhci_xfer_NormalTRB_t));
+        // Restore Link TRB at the end of the ring so replugged devices wrap cleanly
+        xhci_LinkTRB_t* linkTrb = (xhci_LinkTRB_t*)(trb + 255);
+        linkTrb->RingSegmentPtrLo = paging_getPhysAddr(trb);
+        linkTrb->RingSegmentPtrHi = (uint32_t)(((uint64_t)paging_getPhysAddr(trb)) >> 32);
+        linkTrb->IntTarget = 0;
+        linkTrb->TC = 1;
+        linkTrb->TRBtype = TRB_TYPE_LINK;
+
+        // Software uses and maintains private copies of the Enqueue and Dequeue Pointers for each Transfer Ring.
+        xhci_endpoint_t* ep = &x->slots[slotNr-1]->endpoints[i];
+        ep->virtEnqTransferRingPtr = ep->virtDeqTransferRingPtr = trb;
+        ep->TransferRingProducerCycleState = true; // PCS
+        ep->TransferCounter = 0; // Reset Transfer Counter
+        ep->timeEvent = 0;
+        ep->TransferRingbase = trb;
+        ep->tdFirst = 0;
+        ep->tdLast = 0;
+        ep->tdOpen = false;
+        ep->tdDone = false;
+        ep->tdDataResidual = 0;
+        ep->transferError = 0;
+        ep->pendingTransfer = false;
+    }
+}
+
+static void xhci_detachRootDevice(xhci_t* x, uint8_t j)
+{
+    hc_port_t* port = x->hc.ports.data[j];
+    usb_device_t* device = port->device;
+
+    // 1) Stop every user of the device while its slot and rings are still valid
+    if (device)
+    {
+        usb_quiesceDevice(device);
+        if (device->usbClass == 0x09)
+            usb_destroyHub(device); // devices behind the hub go first
+    }
+
+    // 2) Disable the slot, so that the xHC no longer accesses the transfer buffers
+    uint8_t slotNr = x->portSlotLink[j].slotNr;
+    if (slotNr > 0 && slotNr <= MAX_HC_SLOTS)
+    {
+        Printf("\nDisableSlot port: %u slot: %u", j+1, slotNr);
+        xhci_Disable_Slot_Command(x, slotNr);
+        xhci_ringDoorbellAndWait_HC(x);
+
+        // released devContext (slot) to be filled by zero in Disabled State (owner: software)
+        MemSet(x->devContextPtr[slotNr-1], 0, sizeof(xhci_DeviceContext_t));
+        xhci_resetSlotRings(x, slotNr);
+    }
+    x->portsEnabled[j] = false;
+    x->portSlotLink[j].slotNr = 0xFF; // no valid slot
+    x->portSlotLink[j].cmdPtr = 0;
+
+    // 3) Free drivers and buffers
+    if (device)
+        usb_destroyDevice(device);
+    port->device = 0;
+    port->connected = false;
+    port->port.insertedDisk = 0;
 }
 
 static void xhci_portCheck(xhci_t* x)
@@ -464,71 +564,32 @@ static void xhci_portCheck(xhci_t* x)
     for (j=0; j<x->hc.rootPortCount; j++)
     {
         uint32_t status = x->OpRegs->PortReg[j].portsc;
-        if (!(status & PORT_CCS)) x->portProbeAttempts[j] = 0;
-        if (status & PORT_CSC)
+        bool attached = (status & PORT_CCS) != 0;
+        bool changed  = (status & PORT_CSC) != 0;
+        hc_port_t* port = x->hc.ports.data[j];
+
+        if (!attached) x->portProbeAttempts[j] = 0;
+        if (changed)
+            x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(status) | PORT_CSC; // clear CSC
+        else if (attached || !port->device)
+            continue;
+
+        // Detached. A device that was unplugged and plugged in again between two polls shows
+        // up as CSC=1 with CCS=1: the old device has to be released in that case as well.
+        if (port->device || (x->portSlotLink[j].slotNr > 0 && x->portSlotLink[j].slotNr <= MAX_HC_SLOTS))
         {
-            x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(x->OpRegs->PortReg[j].portsc) | PORT_CSC; // clear CSC
+            DebugLog_Write("XHCI", "PORT_DETACH port=%u slot=%u portsc=0x%X",
+                           j + 1, x->portSlotLink[j].slotNr, status);
+            Printf("Port: %u, device detached", j+1);
+            if (port->device && port->device->ready)
+                x->portProbeAttempts[j] = 0; // it worked before: the replugged device gets new attempts
+            xhci_detachRootDevice(x, j);
+        }
 
-            if (x->OpRegs->PortReg[j].portsc & PORT_CCS) // attached
-            {
-                DebugLog_Write("XHCI", "PORT_ATTACH port=%u portsc=0x%X", j + 1, x->OpRegs->PortReg[j].portsc);
-                xhci_detectDevice(x,j);
-            }
-            else // detached
-            {
-                DebugLog_Write("XHCI", "PORT_DETACH port=%u slot=%u portsc=0x%X",
-                               j + 1, x->portSlotLink[j].slotNr, x->OpRegs->PortReg[j].portsc);
-            	Printf("Port: %u, no device attached", j+1);
-
-                if (!x->portSlotLink[j].slotNr || x->portSlotLink[j].slotNr > MAX_HC_SLOTS)
-                    continue;
-                // diasable slot (state: configured -> disabled)
-                Printf("\nDisableSlot port: %u slot: %u", j+1, x->portSlotLink[j].slotNr);
-
-                xhci_Disable_Slot_Command(x, x->portSlotLink[j].slotNr);
-                xhci_ringDoorbellAndWait_HC(x);
-
-                x->portsEnabled[j]=false;
-
-                // released devContext (slot) to be filled by zero in Disabled State (owner: software)
-                MemSet(x->devContextPtr[x->portSlotLink[j].slotNr-1], 0, sizeof(xhci_DeviceContext_t));
-
-                // Printf("\nslot %u state: %u", x->portSlotLink[j].slotNr, x->devContextPtr[j]->slotContext.slotState);
-
-                // Reset Slot/EP-Transferring
-                uint16_t i=0;
-                uint8_t slotNr = x->portSlotLink[j].slotNr;
-                for (i=0; i<NUM_ENDPOINTS; i++)
-                {
-                    xhci_xfer_NormalTRB_t* trb = x->trb[slotNr-1][i];
-                    MemSet(trb, 0, 256 * sizeof(xhci_xfer_NormalTRB_t));
-                    // Restore Link TRB at the end of the ring so replugged devices wrap cleanly
-                    xhci_LinkTRB_t* linkTrb = (xhci_LinkTRB_t*)(trb + 255);
-                    linkTrb->RingSegmentPtrLo = paging_getPhysAddr(trb);
-                    linkTrb->RingSegmentPtrHi = (uint32_t)(((uint64_t)paging_getPhysAddr(trb)) >> 32);
-                    linkTrb->IntTarget = 0;
-                    linkTrb->TC = 1;
-                    linkTrb->TRBtype = TRB_TYPE_LINK;
-                    // Software uses and maintains private copies of the Enqueue and Dequeue Pointers for each Transfer Ring.
-                    x->slots[slotNr-1]->endpoints[i].virtEnqTransferRingPtr = x->slots[slotNr-1]->endpoints[i].virtDeqTransferRingPtr = trb;
-                    x->slots[slotNr-1]->endpoints[i].TransferRingProducerCycleState = true; // PCS
-                    x->slots[slotNr-1]->endpoints[i].TransferCounter = 0; // Reset Transfer Counter
-                    x->slots[slotNr-1]->endpoints[i].timeEvent = 0;
-                    x->slots[slotNr-1]->endpoints[i].TransferRingbase = trb;
-                    x->slots[slotNr-1]->endpoints[i].pendingTransfer = false;
-                }
-
-                // destroy port-slot-Link
-                x->portSlotLink[j].slotNr = 0xFF; // no valid slot
-
-                if (x->hc.ports.data[j]->device)
-                {
-                    // destroy device
-                    usb_destroyDevice(x->hc.ports.data[j]->device);
-                    x->hc.ports.data[j]->device = 0;
-                    x->hc.ports.data[j]->connected = false;
-                }
-            }
+        if (attached)
+        {
+            DebugLog_Write("XHCI", "PORT_ATTACH port=%u portsc=0x%X", j + 1, status);
+            xhci_detectDevice(x, j);
         }
     }
 }
@@ -651,6 +712,20 @@ static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTR
     Printf("\nsetEnqueueTransfer DCI: %u EnqPtr: %X (%X)", DCI, x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr, paging_getPhysAddr(x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr));
     textColor(TEXT);
   #endif
+
+    // Register the TRB as part of the current transfer before the xHC can see it
+    {
+        xhci_endpoint_t* ep = &x->slots[slotNr-1]->endpoints[DCI-1];
+        uint64_t trbPhys = (uint64_t)paging_getPhysAddr(ep->virtEnqTransferRingPtr);
+        if (!ep->tdOpen)
+        {
+            ep->tdDone = false;
+            ep->tdDataResidual = 0;
+            ep->tdFirst = trbPhys;
+            ep->tdOpen = true;
+        }
+        ep->tdLast = trbPhys;
+    }
 
     // [FIX] 유효한 cycle 비트를 가진 TRB를 링에 쓰기 '전에' pendingTransfer를 세운다.
     __atomic_store_n(&x->slots[slotNr-1]->endpoints[DCI-1].pendingTransfer, true, __ATOMIC_RELEASE);
@@ -1001,6 +1076,48 @@ static void xhci_prepareEventRing(xhci_t* x)
     WaitUsingDirectPIT(20);
 }
 
+// Decides whether a transfer event finishes the transfer that is on the ring now.
+// The slot/endpoint number alone is not enough: late events of a cancelled transfer and the
+// second event of a short control IN (data stage + status stage) used to finish the NEXT
+// transfer too early, with wrong data.
+static void xhci_handleTransferEvent(xhci_endpoint_t* ep, uint8_t DCI, uint8_t code, uint32_t residual, uint64_t trbPtr)
+{
+    // 14/15: Ring Underrun/Overrun, no TRB involved (xHCI 4.10.3.1)
+    // 26-28: Stopped, reported by the Stop Endpoint command; nothing was completed
+    if (code == 14 || code == 15 || (code >= 26 && code <= 28))
+        return;
+
+    uint64_t first = ep->tdFirst;
+    uint64_t last  = ep->tdLast;
+    bool ours = (first <= last) ? (trbPtr >= first && trbPtr <= last)
+                                : (trbPtr >= first || trbPtr <= last); // wrapped at the ring end
+    if (first == 0)
+        ours = false;
+
+    if (code == 1 || code == 13) // success, short packet
+    {
+        if (!ours)
+            return;
+        if (DCI == 1 && (ep->tdOpen || trbPtr != last))
+        {
+            // Data stage of a control transfer; the status stage reports the completion
+            if (code == 13)
+                ep->tdDataResidual = residual;
+            return;
+        }
+        if (DCI == 1)
+            residual = ep->tdDataResidual;
+    }
+    else if (!ours && trbPtr != 0)
+        return; // error of an already cancelled transfer
+
+    ep->timeEvent = 0;
+    ep->transferError = code;
+    ep->transferResidual = residual;
+    ep->tdDone = true;
+    __atomic_store_n(&ep->pendingTransfer, false, __ATOMIC_RELEASE);
+}
+
 static void xhci_parseEvents(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -1034,15 +1151,9 @@ static void xhci_parseEvents(xhci_t* x)
                     !x->slots[events->slot - 1] ||
                     (events->byte3 & 0x1F) == 0 || (events->byte3 & 0x1F) > NUM_ENDPOINTS)
                     break;
-                // [FIX] xHCI 4.10.3.1: Ring Underrun (14) and Ring Overrun (15) have TRB Pointer == 0
-                // and do NOT complete an in-flight TRB! Never clear pendingTransfer on them!
-                if (events->completionCode == 14 || events->completionCode == 15)
-                    break;
-                x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].timeEvent = 0;
-                x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].transferError = events->completionCode;
-                x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].transferResidual = events->transferLength;
-                __atomic_store_n(&x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].pendingTransfer,
-                                 false, __ATOMIC_RELEASE);
+                xhci_handleTransferEvent(&x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1],
+                                         events->byte3 & 0x1F, events->completionCode, events->transferLength,
+                                         ((uint64_t)events->eventDataHi << 32) | events->eventDataLo);
 
               #ifdef _XHCI_DIAGNOSIS_
                 Printf("\tslot:%u EP:%u ED:%u Addr: %X len:%u type:%s time: %u",
@@ -1481,24 +1592,7 @@ void xhci_destroyHubChildDevice(hc_t* hc, uint8_t portNumber)
         xhci_Disable_Slot_Command(x, slotNr);
         xhci_ringDoorbellAndWait_HC(x);
         MemSet(x->devContextPtr[slotNr - 1], 0, sizeof(xhci_DeviceContext_t));
-        for (uint16_t i = 0; i < NUM_ENDPOINTS; i++)
-        {
-            xhci_xfer_NormalTRB_t* trb = x->trb[slotNr - 1][i];
-            MemSet(trb, 0, 256 * sizeof(xhci_xfer_NormalTRB_t));
-            xhci_LinkTRB_t* linkTrb = (xhci_LinkTRB_t*)(trb + 255);
-            linkTrb->RingSegmentPtrLo = paging_getPhysAddr(trb);
-            linkTrb->RingSegmentPtrHi = (uint32_t)(((uint64_t)paging_getPhysAddr(trb)) >> 32);
-            linkTrb->IntTarget = 0;
-            linkTrb->TC = 1;
-            linkTrb->TRBtype = TRB_TYPE_LINK;
-            x->slots[slotNr - 1]->endpoints[i].virtEnqTransferRingPtr =
-                x->slots[slotNr - 1]->endpoints[i].virtDeqTransferRingPtr = trb;
-            x->slots[slotNr - 1]->endpoints[i].TransferRingProducerCycleState = true;
-            x->slots[slotNr - 1]->endpoints[i].TransferCounter = 0;
-            x->slots[slotNr - 1]->endpoints[i].timeEvent = 0;
-            x->slots[slotNr - 1]->endpoints[i].TransferRingbase = trb;
-            x->slots[slotNr - 1]->endpoints[i].pendingTransfer = false;
-        }
+        xhci_resetSlotRings(x, slotNr);
     }
     x->portSlotLink[portNumber].slotNr = 0xFF;
     x->portSlotLink[portNumber].cmdPtr = 0;
@@ -1888,7 +1982,8 @@ void xhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
         if (prevTransaction->type == USB_TT_SETUP) // Control followed by Out means: OUT Data Stage
         {
             xhci_transaction_t* prevXTransaction = prevTransaction->data;
-            ((xhci_xfer_SetupStageTRB_t*)prevXTransaction->TD)->TRT = 2; // OUT
+            if (prevXTransaction && prevXTransaction->TD)
+                ((xhci_xfer_SetupStageTRB_t*)prevXTransaction->TD)->TRT = 2; // OUT
         }
     }
 
@@ -1965,10 +2060,21 @@ void xhci_scheduleTransfer(usb_transfer_t* transfer)
 
     uint8_t DCI = calculateDCI(transfer->endpoint);
 
+    xhci_endpoint_t* ep = &x->slots[slotNr-1]->endpoints[DCI-1];
+
     // Request interrupt from last transaction
-    usb_transaction_t* lastTransaction = transfer->transactions.tail->data;
-    xhci_transaction_t* lastXTransaction = lastTransaction->data;
+    usb_transaction_t* lastTransaction = transfer->transactions.tail ? transfer->transactions.tail->data : 0;
+    xhci_transaction_t* lastXTransaction = lastTransaction ? lastTransaction->data : 0;
+    if (!lastXTransaction || !lastXTransaction->TD) // out of memory: there is nothing to wait for
+    {
+        ep->tdOpen = false;
+        ep->transferError = 5; // TRB error
+        ep->pendingTransfer = false;
+        transfer->success = false;
+        return;
+    }
     lastXTransaction->TD->IOC = 1;
+    ep->tdOpen = false; // the transfer is complete on the ring
 
    //??? irq_resetCounter(x->irq);
     // [FIX] pendingTransfer는 xhci_enqueueTransfer()에서 TRB 기록 전에 이미 세워진다.
@@ -1995,6 +2101,7 @@ bool xhci_pollTransfer(usb_transfer_t* transfer)
     if (!x || portNr == 0 || portNr > MAX_HC_PORTS) return false;
     uint8_t slotNr = x->portSlotLink[portNr - 1].slotNr;
     if (slotNr == 0xFF || slotNr == 0) return false;
+    if (transfer->device->gone) return false; // never put TRBs on the ring of an unplugged device
     uint8_t DCI = calculateDCI(transfer->endpoint);
 
     if (x->OpRegs->status & STS_EINT)
@@ -2038,6 +2145,7 @@ bool xhci_pollTransfer(usb_transfer_t* transfer)
             tr->TD = xhci_enqueueTransfer(x, (xhci_xfer_NormalTRB_t*)&TD, slotNr, DCI);
         }
     }
+    x->slots[slotNr - 1]->endpoints[DCI - 1].tdOpen = false;
     // [FIX] 재등록한 경우 pending은 enqueue에서 이미 true. (기존처럼 여기서 다시 true를 쓰면
     // 그 사이 다른 코어가 처리한 완료를 덮어써 HID 입력이 영구 정지할 수 있음)
     if (!requeued)
@@ -2062,6 +2170,7 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
 
     transfer->success = true;
     bool timedOut = false;
+    bool unplugged = false;
     QWORD startTick = GetTickCount();
     unsigned loops = 0;
 
@@ -2076,6 +2185,16 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
         QWORD timeoutMs = (transfer->timeoutMs > 0) ? (QWORD)transfer->timeoutMs
                           : ((transfer->type == USB_ISOCHRONOUS) ? 150ULL : 5000ULL);
         unsigned maxLoops = (transfer->type == USB_ISOCHRONOUS) ? 30000U : 500000U;
+        // Do not wait for the full timeout when the device has been unplugged
+        unplugged = transfer->device->gone ||
+                    ((unsigned)portNr <= x->hc.rootPortCount &&
+                     !(x->OpRegs->PortReg[portNr - 1].portsc & PORT_CCS));
+        if (unplugged)
+        {
+            transfer->success = false;
+            timedOut = true;
+            break;
+        }
         if (GetTickCount() - startTick >= timeoutMs || loops >= maxLoops)
         {
             static QWORD s_lastIsoToTick = 0;
@@ -2125,8 +2244,15 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
     {
         bool safeToFree = true;
         if (timedOut) {
-            bool silentStop = (transfer->timeoutMs > 0 && transfer->timeoutMs < 1000U);
+            bool silentStop = unplugged || (transfer->timeoutMs > 0 && transfer->timeoutMs < 1000U);
             safeToFree = xhci_stopAndFlushEndpoint(x, slotNr, DCI, silentStop);
+
+            // The transfer may have finished between the last check and the Stop Endpoint
+            // command. Keep that data: short Wi-Fi RX polls lost auth/EAPOL frames here.
+            xhci_endpoint_t* ep = &x->slots[slotNr-1]->endpoints[DCI-1];
+            if (!unplugged && safeToFree && ep->tdDone &&
+                (ep->transferError == 1 || ep->transferError == 13))
+                transfer->success = true;
         }
         else if (xhci_getEndpointState(x, slotNr, DCI) == 2)
             xhci_recoverHaltedEndpoint(x, slotNr, DCI);
@@ -2141,7 +2267,8 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
                 if (tr) { tr->TDBuffer = 0; tr->TDBufferAlloc = 0; }
             }
         }
-        return;
+        if (!transfer->success)
+            return;
     }
 
     uint32_t residual = x->slots[slotNr-1]->endpoints[DCI-1].transferResidual;

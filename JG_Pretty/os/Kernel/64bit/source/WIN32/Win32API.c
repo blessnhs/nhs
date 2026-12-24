@@ -3202,12 +3202,11 @@ static int WIN32_ABI w32_JG_EnumHardwareDevices(JG_HW_DEVICE* outBuf, int maxCou
     }
 
     // 2. Enumerate all live USB devices (xHCI/EHCI/OHCI/UHCI/Hubs)
-    usb_device_t* usbList[32];
-    int usbCnt = usb_getRegisteredDevices(usbList, 32);
-    for (int i = 0; i < usbCnt && count < maxCount; i++)
+    for (int i = 0; i < USB_MAX_REGISTERED_DEVICES && count < maxCount; i++)
     {
-        usb_device_t* udev = usbList[i];
-        if (!udev || (udev->vendor == 0 && udev->product == 0)) continue;
+        usb_device_t* udev = usb_acquireDevice(i);
+        if (!udev) continue;
+        if (udev->vendor == 0 && udev->product == 0) { usb_releaseDevice(udev); continue; }
         JG_HW_DEVICE* d = &outBuf[count++];
         MemSet(d, 0, sizeof(JG_HW_DEVICE));
         d->busType = 2;
@@ -3248,6 +3247,7 @@ static int WIN32_ABI w32_JG_EnumHardwareDevices(JG_HW_DEVICE* outBuf, int maxCou
         if (udev->productName[0]) k_strncpy(d->devDesc, udev->productName, sizeof(d->devDesc));
         d->status = (strcmp(udrv, "None") != 0) ? 1U : 0U;
         jg_apply_win_binding(d);
+        usb_releaseDevice(udev);
     }
 
     return count;
@@ -3359,13 +3359,13 @@ typedef struct {
 static int WIN32_ABI w32_JG_UsbEnumDevices(JG_USB_DEV_INFO* outBuf, int maxCount)
 {
     if (!outBuf || maxCount <= 0) return 0;
-    usb_device_t* list[32];
-    int n = usb_getRegisteredDevices(list, 32);
     int cnt = 0;
-    for (int i = 0; i < n && cnt < maxCount; i++)
+    // devIndex is the registry slot: it stays the same until the device is unplugged
+    for (int i = 0; i < USB_MAX_REGISTERED_DEVICES && cnt < maxCount; i++)
     {
-        usb_device_t* u = list[i];
-        if (!u || (u->vendor == 0 && u->product == 0)) continue;
+        usb_device_t* u = usb_acquireDevice(i);
+        if (!u) continue;
+        if (u->vendor == 0 && u->product == 0) { usb_releaseDevice(u); continue; }
         JG_USB_DEV_INFO* d = &outBuf[cnt++];
         MemSet(d, 0, sizeof(*d));
         d->devIndex    = (DWORD)i;
@@ -3388,6 +3388,7 @@ static int WIN32_ABI w32_JG_UsbEnumDevices(JG_USB_DEV_INFO* outBuf, int maxCount
         for (element* el = u->endpoints.head; el != NULL; el = el->next) epc++;
         d->epCount = epc;
         if (u->productName[0]) k_strncpy(d->productName, u->productName, sizeof(d->productName));
+        usb_releaseDevice(u);
     }
     return cnt;
 }
@@ -3395,10 +3396,8 @@ static int WIN32_ABI w32_JG_UsbEnumDevices(JG_USB_DEV_INFO* outBuf, int maxCount
 static int WIN32_ABI w32_JG_UsbGetEndpoints(DWORD devIndex, JG_USB_EP_INFO* outEps, int maxEps)
 {
     if (!outEps || maxEps <= 0) return 0;
-    usb_device_t* list[32];
-    int n = usb_getRegisteredDevices(list, 32);
-    if ((int)devIndex < 0 || (int)devIndex >= n || !list[devIndex]) return 0;
-    usb_device_t* u = list[devIndex];
+    usb_device_t* u = usb_acquireDevice((int)devIndex);
+    if (!u) return 0;
     int cnt = 0;
     for (element* el = u->endpoints.head; el != NULL && cnt < maxEps; el = el->next)
     {
@@ -3409,38 +3408,34 @@ static int WIN32_ABI w32_JG_UsbGetEndpoints(DWORD devIndex, JG_USB_EP_INFO* outE
         outEps[cnt].maxPacket = ep->mps;
         cnt++;
     }
+    usb_releaseDevice(u);
     return cnt;
 }
 
 static int WIN32_ABI w32_JG_UsbControlTransfer(const JG_USB_CTRL_REQ* req)
 {
     if (!req) return 0;
-    usb_device_t* list[32];
-    int n = usb_getRegisteredDevices(list, 32);
-    if ((int)req->devIndex < 0 || (int)req->devIndex >= n || !list[req->devIndex]) return 0;
-    usb_device_t* u = list[req->devIndex];
+    if (req->isIn && (!req->buffer || req->length == 0)) return 0;
+    usb_device_t* u = usb_acquireDevice((int)req->devIndex);
+    if (!u) return 0; // unplugged
     BYTE hiVal = (BYTE)((req->value >> 8) & 0xFFU);
     BYTE loVal = (BYTE)(req->value & 0xFFU);
+    bool ok;
     if (req->isIn)
-    {
-        if (!req->buffer || req->length == 0) return 0;
-        return usb_controlIn(u, req->buffer, req->reqType, req->request, hiVal, loVal, req->index, req->length) ? 1 : 0;
-    }
+        ok = usb_controlIn(u, req->buffer, req->reqType, req->request, hiVal, loVal, req->index, req->length);
+    else if (req->length == 0 || !req->buffer)
+        ok = usb_controlSet(u, req->reqType, req->request, hiVal, loVal, req->index);
     else
-    {
-        if (req->length == 0 || !req->buffer)
-            return usb_controlSet(u, req->reqType, req->request, hiVal, loVal, req->index) ? 1 : 0;
-        return usb_controlOut(u, req->buffer, req->reqType, req->request, hiVal, loVal, req->index, req->length) ? 1 : 0;
-    }
+        ok = usb_controlOut(u, req->buffer, req->reqType, req->request, hiVal, loVal, req->index, req->length);
+    usb_releaseDevice(u);
+    return ok ? 1 : 0;
 }
 
 static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
 {
     if (!req || !req->buffer || req->length == 0 || req->length > 65536U) return -1;
-    usb_device_t* list[32];
-    int n = usb_getRegisteredDevices(list, 32);
-    if ((int)req->devIndex < 0 || (int)req->devIndex >= n || !list[req->devIndex]) return -1;
-    usb_device_t* u = list[req->devIndex];
+    usb_device_t* u = usb_acquireDevice((int)req->devIndex);
+    if (!u) return -1; // unplugged
 
     usb_endpoint_t* targetEp = NULL;
     usb_endpointDir_t wantDir = req->isIn ? EP_IN : EP_OUT;
@@ -3451,7 +3446,7 @@ static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
         if (!ep || ep->type != EP_BULK || ep->dir != wantDir) continue;
         if (wantNum == 0 || ep->address == wantNum) { targetEp = ep; break; }
     }
-    if (!targetEp) return -1;
+    if (!targetEp) { usb_releaseDevice(u); return -1; }
 
     usb_transfer_t xfer;
     MemSet(&xfer, 0, sizeof(xfer));
@@ -3463,6 +3458,7 @@ static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
     usb_waitForTransfer(&xfer);
     int res = xfer.success ? (int)xfer.actualLength : -1;
     usb_destructTransfer(&xfer);
+    usb_releaseDevice(u);
     return res;
 }
 

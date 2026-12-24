@@ -227,6 +227,10 @@ void usb_destroyHub(usb_device_t* device)
     Printf("\n\nUSB: DESTROY_HUB");
   #endif
 
+    usb_hub_t* hub = (usb_hub_t*)device->hub;
+    if (!hub) // enumeration failed before usb_setupHub(), or already destroyed
+        return;
+
     Lock(&mutex);
     list_delete(&hubs, list_find(&hubs, device)); // take device out of watchdog list
     Unlock(&mutex);
@@ -238,18 +242,18 @@ void usb_destroyHub(usb_device_t* device)
     hc_t* hc = ((hc_port_t*)device->port->data)->hc;
 
     uint8_t j=1;
-    for (j=1; j<=(((usb_hub_t*)device->hub)->hubDesc).numberPorts; j++)
+    for (j=1; j<=hub->hubDesc.numberPorts; j++)
     {
-        uint8_t num = ((usb_hub_t*)device->hub)->portNumber[j - 1];
+        uint8_t num = hub->portNumber[j - 1];
         if (num > 0)
         {
-            if (device->port && device->port->type == &USB_XHCI)
-                xhci_destroyHubChildDevice(hc, num);
+            hc_detachHubChildDevice(hc, num);
             hc_destroyPort(hc, num);
         }
     }
 
-    FreeMemory(device->hub); // usb_hub_t
+    device->hub = 0;
+    FreeMemory(hub); // usb_hub_t
 }
 
 bool usb_clearHubFeature(usb_device_t* device, uint8_t feature)
@@ -547,32 +551,42 @@ void usb_hubWatchdog(void)
             hc_port_t* port = hc_getPort(hc, portNumber);
             if (!port) continue;
 
-            bool val = portStatusAndChange.currentConnectStatus;
-            if (portStatusAndChange.connectStatusChange || (val && !port->connected) || (!val && port->connected))
+            bool val = portStatusAndChange.currentConnectStatus != 0;
+            bool change = portStatusAndChange.connectStatusChange != 0;
+            bool topologyChanged = false;
+
+            if (change)
+                usb_clearPortFeature(device, C_PORT_CONNECTION, j);
+            if (change || !val)
+                port->probeAttempts = 0;
+
+            // Detached, or unplugged and plugged in again between two polls
+            if (port->connected && (!val || change))
             {
-                if (val && !port->connected) // attached
+                Printf("\nDevice detached at hub port: %u", j);
+                hc_detachHubChildDevice(hc, portNumber);
+                topologyChanged = true;
+            }
+
+            // Attached; give up after three failed enumerations until the next replug
+            if (val && !port->connected && port->probeAttempts < 3)
+            {
+                port->probeAttempts++;
+                usb_delayMs(100); // connect debounce (USB 2.0 7.1.7.3)
+                if (usb_hubWaitPortReset(device, j, &portStatusAndChange))
                 {
-                    if (usb_hubWaitPortReset(device, j, &portStatusAndChange))
-                    {
-                        usb_speed_t speed = usb_hubDetectPortSpeed(device, &portStatusAndChange);
-                        hc_setupHubChildDevice(hc, portNumber, speed, device, j);
-                    }
+                    usb_speed_t speed = usb_hubDetectPortSpeed(device, &portStatusAndChange);
+                    hc_setupHubChildDevice(hc, portNumber, speed, device, j);
                 }
-                else if (!val && port->connected) // detached
-                {
-                    Printf("\nDevice detached at hub port: %u", j);
-                    port->port.insertedDisk = 0;
-                    port->connected = false;
-                    if (port->device)
-                    {
-                        usb_destroyDevice(port->device);
-                        port->device = 0;
-                    }
-                    if (port->port.type == &USB_XHCI)
-                        xhci_destroyHubChildDevice(hc, portNumber);
-                }
-                if (portStatusAndChange.connectStatusChange)
-                    usb_clearPortFeature(device, C_PORT_CONNECTION, j);
+                topologyChanged = true;
+            }
+
+            // A nested hub may have been added to or freed from "hubs": do not keep
+            // iterating over it. The remaining ports are handled by the next poll.
+            if (topologyChanged)
+            {
+                Unlock(&mutex);
+                return;
             }
         }
     }

@@ -39,15 +39,15 @@ void usb_read_led_diagnostics(DWORD values[2])
 //  바쁜 대기를 하므로 그동안 모든 USB 키보드/마우스 입력이 멈췄다.
 //  변경: 요청만 기록하고 별도 워커 태스크가 EP0 제어 전송을 수행한다.
 //------------------------------------------------------------------------------
-static usb_hid_t* volatile s_ledHid = 0;
+static usb_device_t* volatile s_ledDevice = 0;    // only valid together with usb_acquireDevicePtr()
+static volatile uint8_t       s_ledInterface = 0;
 static volatile bool       s_ledPending = false;
 static volatile bool       s_ledWorkerStarted = false;
 
-static bool usb_hidSendLeds(usb_hid_t* hid, uint8_t leds)
+static bool usb_hidSendLeds(usb_device_t* device, uint8_t interfaceNumber, uint8_t leds)
 {
     uint8_t report = leds;
-    bool ok = usb_controlOut(hid->interface->device, &report, 0x21, HID_SET_REPORT, 2, 0,
-                             hid->interface->descriptor.interfaceNumber, 1);
+    bool ok = usb_controlOut(device, &report, 0x21, HID_SET_REPORT, 2, 0, interfaceNumber, 1);
     if (ok) keyboardLedOk++; else keyboardLedFail++;
     return ok;
 }
@@ -58,9 +58,13 @@ static void usb_hidLedWorker(void)
     {
         if (__atomic_exchange_n(&s_ledPending, false, __ATOMIC_ACQ_REL))
         {
-            usb_hid_t* hid = s_ledHid;
-            if (hid && hid->interface)
-                usb_hidSendLeds(hid, keyboard_getHidLedReport());
+            // The keyboard may have been unplugged since the request
+            usb_device_t* device = s_ledDevice;
+            if (usb_acquireDevicePtr(device))
+            {
+                usb_hidSendLeds(device, s_ledInterface, keyboard_getHidLedReport());
+                usb_releaseDevice(device);
+            }
             continue;
         }
         Sleep(10);
@@ -69,7 +73,8 @@ static void usb_hidLedWorker(void)
 
 static void usb_hidRequestLeds(usb_hid_t* hid)
 {
-    s_ledHid = hid;
+    s_ledInterface = hid->interface->descriptor.interfaceNumber;
+    s_ledDevice = hid->interface->device;
     __atomic_store_n(&s_ledPending, true, __ATOMIC_RELEASE);
     if (!__atomic_exchange_n(&s_ledWorkerStarted, true, __ATOMIC_ACQ_REL))
     {
@@ -207,7 +212,7 @@ void usb_setupHID(usb_interface_t* interface)
                 MemSet(hid->buffer, 0, ksz);
                 // [FIX] 부팅 시 현재 LED 상태(NumLock ON)를 키보드에 한 번 반영 (열거 중이므로 동기 전송)
                 hid->LEDs = keyboard_getHidLedReport();
-                usb_hidSendLeds(hid, hid->LEDs);
+                usb_hidSendLeds(interface->device, interface->descriptor.interfaceNumber, hid->LEDs);
                 usb_startInterruptInTransfer(&hid->interruptTransfer, hid->interface->device, endpointInterrupt, hid->buffer, ksz, &parseKeyboardReport, hid, endpointInterrupt->interval);
             }
             break;
@@ -235,13 +240,12 @@ void usb_destroyHID(usb_interface_t* interface)
     usb_hid_t* hid = interface->data;
     if (!hid)
         return;
-    if (s_ledHid == hid)
-        s_ledHid = 0;
     if (hid->buffer)
     {
         usb_destructTransfer(&hid->interruptTransfer);
         FreeMemory(hid->buffer);
     }
+    interface->data = 0;
     FreeMemory(hid);
 }
 

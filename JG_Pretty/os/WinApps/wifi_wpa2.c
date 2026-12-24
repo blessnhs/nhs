@@ -679,9 +679,42 @@ static void send_eapol_m4(WIFI_SUPP_CTX* ctx)
     rtw8822b_tx_80211(ctx->hw, pkt, 32 + 4 + bodyLen, QSEL_TID0, txRate, 0);
 }
 
+/* Answer to a Group Key message 1 (AP renews the GTK while we are connected) */
+static void send_eapol_group_m2(WIFI_SUPP_CTX* ctx)
+{
+    static const BYTE snap[8] = {0xAA, 0xAA, 0x03, 0x00, 0x00, 0x00, 0x88, 0x8E};
+    BYTE plain[8 + 4 + 95];
+    memset(plain, 0, sizeof(plain));
+    memcpy(plain, snap, 8);
+
+    BYTE* eapol = plain + 8;
+    DWORD bodyLen = 95;
+    eapol[0] = 0x01; eapol[1] = 0x03;
+    wr16_be(eapol + 2, (WORD)bodyLen);
+    eapol[4] = 0x02;
+    wr16_be(eapol + 5, 0x0302); /* Info: v2 + Group + MIC + Secure */
+    wr64_be(eapol + 9, ctx->lastReplayCtr);
+
+    BYTE mic[20];
+    hmac_sha1(ctx->kck, 16, eapol, 4 + bodyLen, mic);
+    memcpy(eapol + 81, mic, 16);
+
+    /* The PTK is installed, so this data frame has to be encrypted */
+    BYTE pkt[200];
+    fill_80211_hdr(pkt, 0x08, 0x41, 44, ctx->bssid, ctx->staMac, ctx->bssid, ctx->txSeqNum++);
+    int encLen = ccmp_encrypt(ctx->tk, pkt, 24, ctx->txPn++, plain, sizeof(plain), pkt + 24);
+    BYTE txRate = (ctx->targetCh <= 14) ? DESC_RATE1M : DESC_RATE6M;
+    rtw8822b_tx_80211(ctx->hw, pkt, 24U + (DWORD)encLen, QSEL_TID0, txRate, 0);
+}
+
 static void handle_eapol(WIFI_SUPP_CTX* ctx, const BYTE* eapol, DWORD len)
 {
     if (len < 99) return;
+    /* Use the length of the EAPOL header: the frame may carry padding behind it, and the
+     * MIC does not cover that padding. */
+    DWORD eapolLen = 4U + rd16_be(eapol + 2);
+    if (eapolLen < 99 || eapolLen > len) return;
+    len = eapolLen;
     if (eapol[0] < 1 || eapol[1] != 0x03 || eapol[4] != 0x02) return;
     WORD keyInfo = rd16_be(eapol + 5);
     QWORD replay = rd64_be(eapol + 9);
@@ -691,8 +724,11 @@ static void handle_eapol(WIFI_SUPP_CTX* ctx, const BYTE* eapol, DWORD len)
     int hasAck = (keyInfo & 0x0080U) != 0;
     int hasEnc = (keyInfo & 0x1000U) != 0;
 
+    /* M1 often arrives in the same USB transfer as the association response, i.e. before
+     * wifi_connect_ap() has left MLME_ASSOC_SENT. Dropping it cost a handshake timeout. */
     if (!hasMic && hasAck &&
-        (ctx->state == MLME_EAPOL_WAIT_M1 || ctx->state == MLME_EAPOL_WAIT_M3)) {
+        (ctx->state == MLME_EAPOL_WAIT_M1 || ctx->state == MLME_EAPOL_WAIT_M3 ||
+         (ctx->state == MLME_ASSOC_SENT && ctx->assocOk && ctx->targetSec == WIFI_SEC_WPA2_PSK))) {
         /* EAPOL M1 (initial or AP retry) */
         int firstOrNewAnonce = (!ctx->m1Done || memcmp(ctx->anonce, eapol + 17, 32) != 0);
         ctx->lastReplayCtr = replay;
@@ -721,13 +757,13 @@ static void handle_eapol(WIFI_SUPP_CTX* ctx, const BYTE* eapol, DWORD len)
         memset(copy + 81, 0, 16);
         hmac_sha1(ctx->kck, 16, copy, len, calcMic);
         if (memcmp(rxMic, calcMic, 16) != 0) {
-            supp_log(ctx, "[EAPOL] M3 MIC mismatch (wrong password or AP key)!");
-            ctx->failReason = 1;
+            /* The AP sends M3 again; the handshake timeout decides about giving up */
+            supp_log(ctx, "[EAPOL] MIC mismatch in key message, ignored.");
             return;
         }
         ctx->lastReplayCtr = replay;
-        if (hasEnc && kdLen >= 24 && (kdLen % 8) == 0) {
-            BYTE unwrapped[256];
+        BYTE unwrapped[256];
+        if (hasEnc && kdLen >= 24 && (kdLen % 8) == 0 && kdLen <= sizeof(unwrapped) + 8) {
             int nBlk = (kdLen / 8) - 1;
             if (aes_key_unwrap(ctx->kek, eapol + 99, nBlk, unwrapped) == 0) {
                 int uLen = nBlk * 8;
@@ -745,6 +781,13 @@ static void handle_eapol(WIFI_SUPP_CTX* ctx, const BYTE* eapol, DWORD len)
                     p += 2 + tl;
                 }
             }
+        }
+        if (!(keyInfo & 0x0008U)) { /* Group key handshake: PTK stays as it is */
+            if (ctx->hasTk) {
+                send_eapol_group_m2(ctx);
+                supp_log(ctx, "[EAPOL] Group key renewed.");
+            }
+            return;
         }
         send_eapol_m4(ctx);
         ctx->hasTk = 1;
@@ -782,6 +825,9 @@ static void on_rx_80211_cb(void* user, const BYTE* frame, DWORD len, int rssi, i
                 ctx->connected = 0;
                 ctx->state = MLME_IDLE;
                 supp_log(ctx, "[MLME] Disconnected by AP (Deauth/Disassoc received).");
+            } else if (ctx->assocOk && !ctx->m3Done && len >= 26) {
+                /* Rejected during the handshake: do not wait for the timeout */
+                ctx->failReason = (int)rd16_le(frame + 24) + 300;
             }
         }
         return;
@@ -905,6 +951,27 @@ void wifi_supp_init(WIFI_SUPP_CTX* ctx, RTW_USB_CTX* hw, rtw_log_cb logFn, void*
     if (hw) memcpy(ctx->staMac, hw->macAddr, 6);
 }
 
+/* RX poll that never turns into a busy loop when the adapter was unplugged */
+static void poll_air(WIFI_SUPP_CTX* ctx, BYTE* rxScratch, DWORD cap, int timeoutMs)
+{
+    DWORD start = GetTickCount();
+    if (rtw8822b_rx_poll(ctx->hw, rxScratch, cap, timeoutMs, on_rx_80211_cb, ctx) <= 0 &&
+        GetTickCount() == start)
+        Sleep(1);
+}
+
+/* Strongest AP of the last scan that carries this SSID */
+static const RTW_BSS_INFO* find_bss_by_ssid(const WIFI_SUPP_CTX* ctx, const char* ssid)
+{
+    const RTW_BSS_INFO* best = NULL;
+    for (int i = 0; i < ctx->scanCount; i++) {
+        const RTW_BSS_INFO* b = &ctx->scanList[i];
+        if (memcmp(b->ssid, ssid, strlen(ssid) + 1) == 0 && (!best || b->rssiDbm > best->rssiDbm))
+            best = b;
+    }
+    return best;
+}
+
 int wifi_scan_channels(WIFI_SUPP_CTX* ctx, const char* optionalProbeSsid)
 {
     if (!ctx || !ctx->hw || !ctx->hw->hwReady) return -1;
@@ -924,7 +991,7 @@ int wifi_scan_channels(WIFI_SUPP_CTX* ctx, const char* optionalProbeSsid)
         DWORD waitMs = (i < 12) ? 80 : 65;
         DWORD endTick = GetTickCount() + waitMs;
         while ((int)(endTick - GetTickCount()) > 0) {
-            rtw8822b_rx_poll(ctx->hw, rxScratch, sizeof(rxScratch), 12, on_rx_80211_cb, ctx);
+            poll_air(ctx, rxScratch, sizeof(rxScratch), 12);
         }
     }
 
@@ -980,21 +1047,14 @@ static void send_assoc_req(WIFI_SUPP_CTX* ctx)
     rtw8822b_tx_80211(ctx->hw, pkt, p, QSEL_MGMT, rate, 0);
 }
 
+static int wifi_connect_attempt(WIFI_SUPP_CTX* ctx);
+
 int wifi_connect_ap(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE* optBssid,
                     BYTE channel, int secMode, const char* passphrase)
 {
     if (!ctx || !ctx->hw || !ctx->hw->hwReady || !ssid || !ssid[0]) return -1;
 
-    BYTE rxScratch[8192];
     ctx->connected  = 0;
-    ctx->hasTk      = 0;
-    ctx->hasGtk     = 0;
-    ctx->txPn       = 1;
-    ctx->authOk     = 0;
-    ctx->assocOk    = 0;
-    ctx->m1Done     = 0;
-    ctx->m3Done     = 0;
-    ctx->failReason = 0;
     ctx->stopRequested = 0;
 
     memcpy(ctx->staMac, ctx->hw->macAddr, 6);
@@ -1013,28 +1073,18 @@ int wifi_connect_ap(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE* optBssid,
     if (optBssid) {
         for (int i = 0; i < 6; i++) if (optBssid[i]) haveBssid = 1;
     }
-    if (haveBssid) {
+    if (haveBssid && channel != 0) {
         memcpy(ctx->bssid, optBssid, 6);
     } else {
-        for (int i = 0; i < ctx->scanCount; i++) {
-            if (memcmp(ctx->scanList[i].ssid, ssid, strlen(ssid) + 1) == 0) {
-                memcpy(ctx->bssid, ctx->scanList[i].bssid, 6);
-                ctx->targetCh = ctx->scanList[i].channel;
-                haveBssid = 1;
-                break;
-            }
+        const RTW_BSS_INFO* b = find_bss_by_ssid(ctx, ssid);
+        for (int pass = 0; !b && pass < 2; pass++) {
+            wifi_scan_channels(ctx, ssid);
+            b = find_bss_by_ssid(ctx, ssid);
         }
-    }
-
-    if (!haveBssid) {
-        wifi_scan_channels(ctx, ssid);
-        for (int i = 0; i < ctx->scanCount; i++) {
-            if (memcmp(ctx->scanList[i].ssid, ssid, strlen(ssid) + 1) == 0) {
-                memcpy(ctx->bssid, ctx->scanList[i].bssid, 6);
-                ctx->targetCh = ctx->scanList[i].channel;
-                haveBssid = 1;
-                break;
-            }
+        haveBssid = (b != NULL);
+        if (b) {
+            memcpy(ctx->bssid, b->bssid, 6);
+            ctx->targetCh = b->channel;
         }
     }
 
@@ -1053,6 +1103,47 @@ int wifi_connect_ap(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE* optBssid,
         supp_log(ctx, "[CRYPTO] Deriving 256-bit PMK via PBKDF2-HMAC-SHA1 (4096 iters)...");
         pbkdf2_sha1(ctx->passphrase, ctx->targetSsid, ctx->pmk);
     }
+
+    /* A single lost frame must not fail the whole connection */
+    for (int attempt = 1; attempt <= 3; attempt++) {
+        if (wifi_connect_attempt(ctx) == 0) return 0;
+        if (attempt == 3 || ctx->stopRequested) break;
+        /* AP kept answering M2 with a new M1: nearly always a wrong password */
+        if (attempt == 2 && ctx->m1Done) break;
+
+        snprintf(msg, sizeof(msg), "[MLME] Retrying connection (%d/3)...", attempt + 1);
+        supp_log(ctx, msg);
+        if (!ctx->authOk && ctx->failReason == 0) {
+            /* No answer at all: the AP may have changed its channel since the scan */
+            wifi_scan_channels(ctx, ctx->targetSsid);
+            const RTW_BSS_INFO* b = find_bss_by_ssid(ctx, ctx->targetSsid);
+            if (b) {
+                memcpy(ctx->bssid, b->bssid, 6);
+                ctx->targetCh = b->channel;
+            }
+        } else {
+            Sleep(300);
+        }
+    }
+    rtw8822b_set_link_state(ctx->hw, NULL, 0);
+    return -1;
+}
+
+/* One authentication + association + 4-way handshake with ctx->bssid on ctx->targetCh */
+static int wifi_connect_attempt(WIFI_SUPP_CTX* ctx)
+{
+    BYTE rxScratch[8192];
+    char msg[140];
+
+    ctx->state      = MLME_IDLE;
+    ctx->hasTk      = 0;
+    ctx->hasGtk     = 0;
+    ctx->txPn       = 1;
+    ctx->authOk     = 0;
+    ctx->assocOk    = 0;
+    ctx->m1Done     = 0;
+    ctx->m3Done     = 0;
+    ctx->failReason = 0;
 
     rtw8822b_set_channel(ctx->hw, ctx->targetCh, 0, 1);
     rtw8822b_set_link_state(ctx->hw, ctx->bssid, 0);
@@ -1073,7 +1164,7 @@ int wifi_connect_ap(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE* optBssid,
         send_auth_req(ctx);
         DWORD endTick = GetTickCount() + 450;
         while ((int)(endTick - GetTickCount()) > 0 && !ctx->authOk && !ctx->failReason) {
-            rtw8822b_rx_poll(ctx->hw, rxScratch, sizeof(rxScratch), 15, on_rx_80211_cb, ctx);
+            poll_air(ctx, rxScratch, sizeof(rxScratch), 15);
         }
     }
     if (!ctx->authOk) {
@@ -1091,7 +1182,7 @@ int wifi_connect_ap(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE* optBssid,
         send_assoc_req(ctx);
         DWORD endTick = GetTickCount() + 450;
         while ((int)(endTick - GetTickCount()) > 0 && !ctx->assocOk && !ctx->failReason) {
-            rtw8822b_rx_poll(ctx->hw, rxScratch, sizeof(rxScratch), 15, on_rx_80211_cb, ctx);
+            poll_air(ctx, rxScratch, sizeof(rxScratch), 15);
         }
     }
     if (!ctx->assocOk) {
@@ -1106,10 +1197,10 @@ int wifi_connect_ap(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE* optBssid,
 
     /* 3. WPA2-PSK 4-Way Handshake */
     if (ctx->targetSec == WIFI_SEC_WPA2_PSK) {
-        ctx->state = MLME_EAPOL_WAIT_M1;
-        DWORD hsEnd = GetTickCount() + 5000;
+        if (!ctx->m1Done) ctx->state = MLME_EAPOL_WAIT_M1; /* M1 may already be answered */
+        DWORD hsEnd = GetTickCount() + 6000;
         while ((int)(hsEnd - GetTickCount()) > 0 && !ctx->m3Done && !ctx->failReason && !ctx->stopRequested) {
-            rtw8822b_rx_poll(ctx->hw, rxScratch, sizeof(rxScratch), 20, on_rx_80211_cb, ctx);
+            poll_air(ctx, rxScratch, sizeof(rxScratch), 20);
         }
         if (!ctx->m3Done) {
             snprintf(msg, sizeof(msg),

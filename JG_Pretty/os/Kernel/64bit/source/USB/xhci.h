@@ -478,6 +478,13 @@ typedef struct
    xhci_xfer_NormalTRB_t* virtDeqTransferRingPtr;
    xhci_xfer_NormalTRB_t* TransferRingbase;
    uint32_t               TransferCounter;
+
+   // Transfer currently on the ring. Events that do not point into it are stale.
+   volatile uint64_t      tdFirst;        // physical address of its first TRB
+   volatile uint64_t      tdLast;         // physical address of its last TRB
+   volatile bool          tdOpen;         // TRBs are still being added
+   volatile bool          tdDone;         // completed by a transfer event
+   uint32_t               tdDataResidual; // short packet in the data stage of a control transfer
 } xhci_endpoint_t;
 
 typedef struct
