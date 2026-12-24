@@ -1,6 +1,9 @@
 # 작업 내역
 
 ## 2026-12-24
+- JG OS 네트워크 속도 개선: TCP 송수신을 새로 작성(MSS, 1MB 수신 창, SACK, 혼잡 제어, 빠른 재전송), 랜카드와 와이파이 송신 큐 확대. Linux와의 통신 시험에서 업로드 8.9 → 약 1900Mbps, 유실과 순서 바뀜이 있는 512개 연결 오류 0. 정리: `Doc/JGOS_네트워크_속도_최적화.md`.
+- 다른 세션 작업(새 앱 5개, 와이파이 수신, 빌드 오류 수정)과 합쳐 커널과 앱 29개 전체 빌드 확인. 새 앱 5개를 모의 환경에서 무작위 입력으로 8,808회 시험해 오류 없음. `wifimgr.exe`는 와이파이 속도 변경까지 포함해 다시 빌드. 정리: `Doc/JGOS_세션_합치기_최종점검.md`.
+- JG OS 확인 창과 창 제목에서 UTF-8 한글이 깨지던 문제 수정(`Win32GUI.c`). 위 세 작업 모두 실기 실행과 `Kernel64.bin` 갱신은 하지 않음.
 - JG OS 전체를 클라우드(Ubuntu 24.04, gcc 13.3 / nasm 2.16 / clang·lld 18.1)에서 빌드: 커널 링크 성공, WinApps `make all` 성공. 실기 실행은 하지 않음.
 - 빌드 오류 수정: `wifimgr.c`에 빠진 `memcmp` 선언 추가. 커널 `FileExplorer.c`, `Win32API.c`에 빠진 헤더 추가.
 - 앱 exe/obj 갱신: `clock`, `jgedit`, `hexedit`, `musicplayer`, `filediff`, `webbrowser`, `wifimgr`. `Kernel64.bin`과 디스크 이미지는 PC에서 빌드해야 함.
