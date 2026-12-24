@@ -1,5 +1,9 @@
 # 작업 내역
 
+## 2026-12-25
+- JG OS 빌드·실행 스크립트 추가(`JG_Pretty/os/build-run.ps1`): WSL에서 빌드한 뒤 USB 적용(`update-usb.ps1`)과 QEMU 실행 중 하나를 고른다. 모의 `wsl.exe`로 시험, Windows에서는 미확인.
+- JG OS USB 업데이트 스크립트 추가(`JG_Pretty/os/update-usb.ps1`): 쓰던 USB를 찾아 커널, 앱, 드라이버만 덮어쓴다. 부팅 파일, 설정, 게임은 그대로 두고 이전 커널은 `Kernel64.old`로 남긴다. 모의 USB 폴더로 시험, Windows와 실제 USB에서는 미확인. 정리: `Doc/JGOS_USB에_빌드_적용하기.md`.
+
 ## 2026-12-24
 - 원격 `main`(커밋 28개)을 로컬에 병합하고 USB 드라이버 충돌 3개(`usb.c`, `usb_hc.c`, `xhci.c`) 해결: 원격의 분리/잠금 구조를 쓰고 로컬의 NULL 검사와 로그 속도 제한 유지. 커널, 앱, 부트로더를 다시 빌드해 JGOS 부팅 USB에 적용. QEMU 부팅 확인, 실기 미확인. 정리: `Doc/JGOS_병합_빌드_USB적용.md`.
 - **브라우저 화면 기능 3차** (`Doc/JGOS_브라우저_화면기능_3차.md`)
