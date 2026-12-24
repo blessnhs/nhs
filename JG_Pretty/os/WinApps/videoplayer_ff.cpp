@@ -28,6 +28,11 @@ static const wchar_t* kWndClass = L"JGVideoPlayerProClass";
 static const UINT_PTR kUiTimerId = 1;
 static const int kCtrlBarH = 52;
 static const int kTopBarH = 34;
+static const int kMinClientW = 556;   // narrowest window that still shows every button
+static const int kTimeInBarW = 770;   // narrower windows show the time in the top bar
+static const int kTaskbarH = 32;      // JG OS taskbar at the bottom of the screen
+static const int kMaxClientW = 1920;  // largest bitmap the JG OS kernel creates
+static const int kMaxClientH = 1200;
 
 // ---------------------------------------------------------------------------
 // UTF-8 / UTF-16 helpers (safe against surrogate/Korean characters)
@@ -118,6 +123,20 @@ static int64_t NowMs()
     LARGE_INTEGER cur;
     QueryPerformanceCounter(&cur);
     return (cur.QuadPart * 1000LL) / (freq.QuadPart > 0 ? freq.QuadPart : 1000);
+}
+
+// Largest size with the aspect ratio of the video that fits into the box
+static void FitPicture(int srcW, int srcH, int boxW, int boxH, int& outW, int& outH)
+{
+    double aspect = (double)srcW / (double)srcH;
+    outW = boxW;
+    outH = (int)((double)outW / aspect);
+    if (outH > boxH) {
+        outH = boxH;
+        outW = (int)((double)outH * aspect);
+    }
+    outW = std::max(16, (outW & ~1));
+    outH = std::max(16, (outH & ~1));
 }
 
 // ---------------------------------------------------------------------------
@@ -264,6 +283,7 @@ public:
         m_codecSummary.clear();
         m_durationMs = 0;
         m_positionMs = 0;
+        m_srcW = m_srcH = 0;
         m_audioTracks.clear();
         m_activeAudioIdx = 0;
         LoadCompanionSmi(path, m_subCues);
@@ -380,6 +400,8 @@ public:
     int Volume() const { return m_volume; }
     int64_t DurationMs() const { return m_durationMs; }
     int64_t PositionMs() const { return m_positionMs; }
+    int SourceW() const { return m_srcW; }
+    int SourceH() const { return m_srcH; }
     int AudioTrackCount() const { return (int)m_audioTracks.size(); }
     int ActiveAudioTrack() const { return m_activeAudioIdx; }
     std::wstring ErrorMsg() const { return m_errorMsg; }
@@ -819,15 +841,10 @@ private:
                         // Always render first frame & periodic frames even under slow software emulation
                         bool shouldRender = !renderedAny || (diff >= -250) || (dropStreak >= 2);
                         if (shouldRender && vframe->width > 0 && vframe->height > 0) {
-                            double srcAspect = (double)vframe->width / (double)vframe->height;
-                            int dstW = targetW;
-                            int dstH = (int)((double)dstW / srcAspect);
-                            if (dstH > targetH) {
-                                dstH = targetH;
-                                dstW = (int)((double)dstH * srcAspect);
-                            }
-                            dstW = std::max(16, (dstW & ~1));
-                            dstH = std::max(16, (dstH & ~1));
+                            int dstW = 0, dstH = 0;
+                            FitPicture(vframe->width, vframe->height, targetW, targetH, dstW, dstH);
+                            m_srcW = vframe->width;
+                            m_srcH = vframe->height;
 
                             sws = sws_getCachedContext(sws,
                                                        vframe->width, vframe->height, (AVPixelFormat)vframe->format,
@@ -891,6 +908,8 @@ private:
     std::vector<uint8_t> m_framePixels;
     int m_frameW = 0;
     int m_frameH = 0;
+    volatile int m_srcW = 0; // size of the video itself
+    volatile int m_srcH = 0;
 
     int m_activeAudioIdx = 0;
     int m_volume = 100;
@@ -940,6 +959,16 @@ struct AppState {
     std::vector<uint8_t> cachedVideoFrame;
     int cachedVidW = 0;
     int cachedVidH = 0;
+
+    // cachedVideoFrame stretched to the current window size
+    std::vector<uint8_t> scaledFrame;
+    int scaledW = 0;
+    int scaledH = 0;
+    SwsContext* scaler = nullptr;
+
+    // Full screen: the control bar is shown over the video until this time
+    int64_t barUntilMs = 0;
+    bool barPainted = false;
 };
 
 static AppState g_app;
@@ -1009,6 +1038,7 @@ static void EnsureBackbuffer(AppState& app, HDC refDC, int w, int h)
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
+    app.backBits = nullptr;
     app.backBmp = CreateDIBSection(refDC, &bmi, DIB_RGB_COLORS, (void**)&app.backBits, nullptr, 0);
     if (app.backBmp) SelectObject(app.backDC, app.backBmp);
     app.backW = w;
@@ -1032,6 +1062,16 @@ static void DrawBtn(HDC hdc, int x, int y, int w, int h, const wchar_t* label, C
     DrawTextW(hdc, label, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
+// Tells the decoder how large the picture has to be in the current window
+static void UpdateVideoArea(AppState& app)
+{
+    RECT rc{};
+    GetClientRect(app.hwnd, &rc);
+    int bars = app.isFullscreen ? 0 : kTopBarH + kCtrlBarH;
+    app.engine.SetTargetRenderSize(rc.right - rc.left, (int)(rc.bottom - rc.top) - bars);
+    InvalidateRect(app.hwnd, nullptr, FALSE);
+}
+
 static void ActivateSelectedBrowserItem(AppState& app)
 {
     if (app.selectedIdx < 0 || app.selectedIdx >= (int)app.items.size()) return;
@@ -1050,30 +1090,117 @@ static void ActivateSelectedBrowserItem(AppState& app)
         InvalidateRect(app.hwnd, nullptr, FALSE);
     } else {
         app.browserMode = false;
-        RECT rc{};
-        GetClientRect(app.hwnd, &rc);
-        app.engine.SetTargetRenderSize(rc.right - rc.left, std::max(100, (int)(rc.bottom - rc.top - kCtrlBarH - kTopBarH)));
+        UpdateVideoArea(app);
         app.engine.OpenAndPlay(it.fullPath);
         SetWindowTextW(app.hwnd, (L"JG Video Player - " + it.name).c_str());
         InvalidateRect(app.hwnd, nullptr, FALSE);
     }
 }
 
+// JG OS centres a window when it is resized and sends no WM_SIZE, so the position is
+// set in a second call and the video area is updated here.
+static bool PlaceWindow(AppState& app, int x, int y, int w, int h)
+{
+    SetWindowPos(app.hwnd, HWND_TOP, 0, 0, w, h, SWP_NOMOVE | SWP_SHOWWINDOW);
+    RECT rc{};
+    GetWindowRect(app.hwnd, &rc);
+    bool resized = rc.right - rc.left == w && rc.bottom - rc.top == h;
+    if (resized) SetWindowPos(app.hwnd, HWND_TOP, x, y, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
+    UpdateVideoArea(app);
+    return resized;
+}
+
+static void GetFrameSize(HWND hwnd, int& frameW, int& frameH)
+{
+    RECT wr{}, cr{};
+    GetWindowRect(hwnd, &wr);
+    GetClientRect(hwnd, &cr);
+    frameW = (int)((wr.right - wr.left) - (cr.right - cr.left));
+    frameH = (int)((wr.bottom - wr.top) - (cr.bottom - cr.top));
+}
+
+// GetWindowRect does not follow a window that was dragged in JG OS, ClientToScreen does
+static RECT GetPlace(HWND hwnd)
+{
+    RECT rc{};
+    GetWindowRect(hwnd, &rc);
+    int frameW = 0, frameH = 0;
+    GetFrameSize(hwnd, frameW, frameH);
+    POINT pt{ 0, 0 };
+    ClientToScreen(hwnd, &pt);
+    int x = pt.x - frameW / 2, y = pt.y - (frameH - 2);
+    return { x, y, x + (rc.right - rc.left), y + (rc.bottom - rc.top) };
+}
+
+static bool ControlBarVisible(const AppState& app)
+{
+    return !app.isFullscreen || NowMs() < app.barUntilMs;
+}
+
+static void ShowControlBar(AppState& app)
+{
+    app.barUntilMs = NowMs() + 3000;
+    if (!app.barPainted) InvalidateRect(app.hwnd, nullptr, FALSE);
+}
+
 static void ToggleFullscreen(AppState& app)
 {
     if (!app.isFullscreen) {
-        GetWindowRect(app.hwnd, &app.savedRect);
-        int sw = GetSystemMetrics(SM_CXSCREEN);
-        int sh = GetSystemMetrics(SM_CYSCREEN);
+        app.savedRect = GetPlace(app.hwnd);
+        int cw = std::min(GetSystemMetrics(SM_CXSCREEN), kMaxClientW);
+        int ch = std::min(GetSystemMetrics(SM_CYSCREEN), kMaxClientH);
+        int frameW = 0, frameH = 0;
+        GetFrameSize(app.hwnd, frameW, frameH);
         app.isFullscreen = true;
-        SetWindowPos(app.hwnd, HWND_TOP, 0, 0, sw, sh, SWP_SHOWWINDOW);
+        ShowControlBar(app);
+        // The title bar goes above the top edge of the screen (the frame is 2 pixels at the bottom)
+        if (!PlaceWindow(app, 0, -(frameH - 2), cw + frameW, ch + frameH)) {
+            app.isFullscreen = false;
+            UpdateVideoArea(app);
+        }
     } else {
         app.isFullscreen = false;
-        SetWindowPos(app.hwnd, HWND_NOTOPMOST,
-                     app.savedRect.left, app.savedRect.top,
-                     app.savedRect.right - app.savedRect.left,
-                     app.savedRect.bottom - app.savedRect.top, SWP_SHOWWINDOW);
+        PlaceWindow(app, app.savedRect.left, app.savedRect.top,
+                    app.savedRect.right - app.savedRect.left,
+                    app.savedRect.bottom - app.savedRect.top);
     }
+}
+
+// One step larger or smaller. The window takes the shape of the video, so the picture grows with it.
+static void StepWindowSize(AppState& app, bool larger)
+{
+    if (app.isFullscreen) {
+        if (!larger) ToggleFullscreen(app);
+        return;
+    }
+    RECT rc{};
+    GetClientRect(app.hwnd, &rc);
+    int frameW = 0, frameH = 0;
+    GetFrameSize(app.hwnd, frameW, frameH);
+    const int bars = kTopBarH + kCtrlBarH;
+    const int sw = GetSystemMetrics(SM_CXSCREEN);
+    const int sh = GetSystemMetrics(SM_CYSCREEN) - kTaskbarH;
+    const int maxW = std::min(sw - frameW, kMaxClientW);
+    const int maxH = std::min(sh - frameH, kMaxClientH);
+    int srcW = app.engine.SourceW(), srcH = app.engine.SourceH();
+    if (srcW <= 0 || srcH <= 0) { srcW = 16; srcH = 9; }
+
+    int picW = 0, picH = 0;
+    FitPicture(srcW, srcH, rc.right - rc.left, std::max(64, (int)(rc.bottom - rc.top) - bars), picW, picH);
+    const int minPicW = std::min(kMinClientW, kMinClientW * srcW / srcH);
+    int boxW = larger ? picW * 5 / 4 : picW * 4 / 5;
+    boxW = std::min(std::max(boxW, minPicW), maxW);
+    FitPicture(srcW, srcH, boxW, maxH - bars, picW, picH);
+
+    int w = std::min(std::max(picW, kMinClientW), maxW) + frameW;
+    int h = picH + bars + frameH;
+    RECT cur = GetPlace(app.hwnd);
+    int curW = cur.right - cur.left, curH = cur.bottom - cur.top;
+    if (w == curW && h == curH) return;
+    // Keep the middle of the window where it is, inside the screen
+    int x = std::max(0, std::min((int)cur.left + (curW - w) / 2, sw - w));
+    int y = std::max(0, std::min((int)cur.top + (curH - h) / 2, sh - h));
+    PlaceWindow(app, x, y, w, h);
 }
 
 static void PaintPlayer(AppState& app, HDC hdc, int cw, int ch)
@@ -1130,7 +1257,7 @@ static void PaintPlayer(AppState& app, HDC hdc, int cw, int ch)
         DrawSolidBox(bdc, 0, ch - 28, cw, 28, RGB(22, 28, 40));
         SetTextColor(bdc, RGB(165, 180, 205));
         RECT rFoot = { 14, ch - 28, cw - 14, ch };
-        DrawTextW(bdc, L"Enter/Click: Open   Backspace: Up   Space: Play/Pause   F11: Fullscreen", -1, &rFoot, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(bdc, L"Enter/Click: Open   Backspace: Up   Space: Play/Pause   +/-: Window Size   F11: Fullscreen", -1, &rFoot, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         BitBlt(hdc, 0, 0, cw, ch, bdc, 0, 0, SRCCOPY);
         return;
     }
@@ -1155,22 +1282,52 @@ static void PaintPlayer(AppState& app, HDC hdc, int cw, int ch)
     // Blit latest decoded video frame centered into backbuffer
     std::vector<uint8_t> newPx;
     int nw = 0, nh = 0;
-    if (app.engine.ConsumeDirtyFrame(newPx, nw, nh)) {
+    const bool newFrame = app.engine.ConsumeDirtyFrame(newPx, nw, nh);
+    if (newFrame) {
         app.cachedVideoFrame.swap(newPx);
         app.cachedVidW = nw;
         app.cachedVidH = nh;
     }
     if (!app.cachedVideoFrame.empty() && app.cachedVidW > 0 && app.cachedVidH > 0) {
-        int dstX = (cw - app.cachedVidW) / 2;
-        int dstY = videoTop + (viewH - app.cachedVidH) / 2;
-        int copyW = std::min(app.cachedVidW, cw - std::max(0, dstX));
+        const std::vector<uint8_t>* picture = &app.cachedVideoFrame;
+        int picW = app.cachedVidW, picH = app.cachedVidH;
+        int fitW = picW, fitH = picH;
+        if (app.engine.SourceW() > 0 && app.engine.SourceH() > 0)
+            FitPicture(app.engine.SourceW(), app.engine.SourceH(), std::max(64, cw), viewH, fitW, fitH);
+        if (fitW != picW || fitH != picH) {
+            // The window size changed and no frame of the new size has arrived (paused or finished)
+            if (newFrame || app.scaledW != fitW || app.scaledH != fitH) {
+                app.scaler = sws_getCachedContext(app.scaler, picW, picH, AV_PIX_FMT_BGRA,
+                                                  fitW, fitH, AV_PIX_FMT_BGRA,
+                                                  SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
+                app.scaledW = app.scaledH = 0;
+                if (app.scaler) {
+                    app.scaledFrame.resize((size_t)fitW * fitH * 4);
+                    const uint8_t* src[1] = { app.cachedVideoFrame.data() };
+                    uint8_t* dst[1] = { app.scaledFrame.data() };
+                    int srcStride[1] = { picW * 4 };
+                    int dstStride[1] = { fitW * 4 };
+                    sws_scale(app.scaler, src, srcStride, 0, picH, dst, dstStride);
+                    app.scaledW = fitW;
+                    app.scaledH = fitH;
+                }
+            }
+            if (app.scaledW == fitW && app.scaledH == fitH) {
+                picture = &app.scaledFrame;
+                picW = fitW;
+                picH = fitH;
+            }
+        }
+        int dstX = (cw - picW) / 2;
+        int dstY = videoTop + (viewH - picH) / 2;
+        int copyW = std::min(picW, cw - std::max(0, dstX));
         int srcX = dstX < 0 ? -dstX : 0;
-        if (dstX < 0) { copyW = std::min(cw, app.cachedVidW - srcX); dstX = 0; }
-        for (int row = 0; row < app.cachedVidH; row++) {
+        if (dstX < 0) { copyW = std::min(cw, picW - srcX); dstX = 0; }
+        for (int row = 0; row < picH; row++) {
             int dy = dstY + row;
             if (dy < videoTop || dy >= videoTop + viewH) continue;
             if (copyW > 0) {
-                const uint8_t* srcRow = app.cachedVideoFrame.data() + ((size_t)row * app.cachedVidW + srcX) * 4;
+                const uint8_t* srcRow = picture->data() + ((size_t)row * picW + srcX) * 4;
                 uint8_t* dstRow = app.backBits + ((size_t)dy * cw + dstX) * 4;
                 memcpy(dstRow, srcRow, (size_t)copyW * 4);
             }
@@ -1192,7 +1349,8 @@ static void PaintPlayer(AppState& app, HDC hdc, int cw, int ch)
     }
 
     // Bottom controls bar
-    if (!app.isFullscreen) {
+    app.barPainted = ControlBarVisible(app);
+    if (app.barPainted) {
         int by = ch - kCtrlBarH;
         DrawSolidBox(bdc, 0, by, cw, kCtrlBarH, RGB(22, 28, 40));
 
@@ -1217,13 +1375,16 @@ static void PaintPlayer(AppState& app, HDC hdc, int cw, int ch)
                    app.engine.AudioTrackCount() > 0 ? app.engine.ActiveAudioTrack() + 1 : 0,
                    app.engine.AudioTrackCount());
         DrawBtn(bdc, 266, btnY, 76, btnH, audLbl, RGB(44, 56, 78));
-        DrawBtn(bdc, 348, btnY, 64, btnH, L"Full", RGB(44, 56, 78));
+        DrawBtn(bdc, 348, btnY, 58, btnH, L"Size -", RGB(44, 56, 78));
+        DrawBtn(bdc, 412, btnY, 58, btnH, L"Size +", RGB(44, 56, 78));
+        DrawBtn(bdc, 476, btnY, 64, btnH, app.isFullscreen ? L"Window" : L"Full", RGB(44, 56, 78));
 
         wchar_t timeBuf[64];
         _snwprintf(timeBuf, 63, L"%s / %s  (Vol %d%%)",
                    FormatTimeMs(pos).c_str(), FormatTimeMs(dur).c_str(), app.engine.Volume());
         SetTextColor(bdc, RGB(210, 225, 245));
-        RECT tr = { 422, btnY, cw - 12, btnY + btnH };
+        RECT tr = { 546, btnY, cw - 12, btnY + btnH };
+        if (cw < kTimeInBarW) tr = { cw - 222, 0, cw - 12, kTopBarH };
         DrawTextW(bdc, timeBuf, -1, &tr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     }
 
@@ -1237,20 +1398,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         SetTimer(hwnd, kUiTimerId, 50, nullptr);
         return 0;
 
-    case WM_SIZE: {
-        int cw = LOWORD(lp), ch = HIWORD(lp);
-        int videoTop = g_app.isFullscreen ? 0 : kTopBarH;
-        int ctrlH = g_app.isFullscreen ? 0 : kCtrlBarH;
-        g_app.engine.SetTargetRenderSize(cw, std::max(64, ch - videoTop - ctrlH));
-        InvalidateRect(hwnd, nullptr, FALSE);
+    case WM_SIZE:
+        UpdateVideoArea(g_app);
         return 0;
-    }
+
+    case WM_MOUSEMOVE:
+        if (g_app.isFullscreen && !g_app.browserMode) ShowControlBar(g_app);
+        return 0;
 
     case WM_TIMER:
         if (wp == kUiTimerId && !g_app.browserMode) {
             static int64_t s_lastSec = -1;
             int64_t curSec = g_app.engine.PositionMs() / 1000;
-            if (g_app.engine.HasDirtyFrame() || curSec != s_lastSec) {
+            if (g_app.engine.HasDirtyFrame() || curSec != s_lastSec ||
+                g_app.barPainted != ControlBarVisible(g_app)) {
                 s_lastSec = curSec;
                 HDC hdc = GetDC(hwnd);
                 if (hdc) {
@@ -1264,12 +1425,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
 
     case WM_PAINT: {
-        PAINTSTRUCT ps{};
-        HDC hdc = BeginPaint(hwnd, &ps);
-        RECT rc{};
-        GetClientRect(hwnd, &rc);
-        PaintPlayer(g_app, hdc, rc.right - rc.left, rc.bottom - rc.top);
-        EndPaint(hwnd, &ps);
+        // No BeginPaint: in JG OS it clears the window first, which shows as a dark flash over the
+        // video, and the window already counts as painted when this message arrives.
+        HDC hdc = GetDC(hwnd);
+        if (hdc) {
+            RECT rc{};
+            GetClientRect(hwnd, &rc);
+            PaintPlayer(g_app, hdc, rc.right - rc.left, rc.bottom - rc.top);
+            ReleaseDC(hwnd, hdc);
+        }
         return 0;
     }
 
@@ -1304,7 +1468,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
 
-        if (!g_app.isFullscreen && my >= ch - kCtrlBarH) {
+        if (g_app.isFullscreen) {
+            bool wasVisible = g_app.barPainted;
+            ShowControlBar(g_app);
+            if (!wasVisible) return 0;
+        }
+        if (my >= ch - kCtrlBarH) {
             int by = ch - kCtrlBarH;
             if (my >= by + 2 && my <= by + 16 && mx >= 12 && mx <= cw - 12) {
                 double frac = (double)(mx - 12) / (double)std::max(1, cw - 24);
@@ -1321,7 +1490,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     g_app.browserMode = true;
                 }
                 else if (mx >= 266 && mx <= 342) g_app.engine.CycleAudioTrack();
-                else if (mx >= 348 && mx <= 412) ToggleFullscreen(g_app);
+                else if (mx >= 348 && mx <= 406) StepWindowSize(g_app, false);
+                else if (mx >= 412 && mx <= 470) StepWindowSize(g_app, true);
+                else if (mx >= 476 && mx <= 540) ToggleFullscreen(g_app);
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
         }
@@ -1363,6 +1534,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             break;
         }
         InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+
+    case WM_CHAR:
+        if (!g_app.browserMode) {
+            if (wp == L'+' || wp == L'=') StepWindowSize(g_app, true);
+            else if (wp == L'-') StepWindowSize(g_app, false);
+        }
         return 0;
 
     case WM_DESTROY:

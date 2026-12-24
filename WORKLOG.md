@@ -1,6 +1,10 @@
 # 작업 내역
 
 ## 2026-12-25
+- **JG OS 비디오 플레이어 크기 조절, PPSSPP 오류 수정** (`Doc/JGOS_비디오플레이어_PPSSPP_화면크기.md`)
+  - 비디오 플레이어: `Size -`, `Size +` 버튼 추가, `Full`은 화면 전체 사용. 영상도 창에 맞춰 커진다. MSVC 없이 만들도록 `videoplayer_crt.c`, `videoplayer_build.sh` 추가
+  - PPSSPP: 메시지 창이 뜰 때 멈추던 `Critical Assert` 수정(커널이 가로 1920을 넘는 그림을 거절), 메시지 글자 표시, `Full(F11)` 동작, 창 최소 크기 980x646
+  - QEMU에서 영상 4종류와 PPSSPP 시험 프로그램으로 확인, 실기 미확인
 - JG OS 빌드·실행 스크립트 추가(`JG_Pretty/os/build-run.ps1`): WSL에서 빌드한 뒤 USB 적용(`update-usb.ps1`)과 QEMU 실행 중 하나를 고른다. 모의 `wsl.exe`로 시험, Windows에서는 미확인.
 - JG OS USB 업데이트 스크립트 추가(`JG_Pretty/os/update-usb.ps1`): 쓰던 USB를 찾아 커널, 앱, 드라이버만 덮어쓴다. 부팅 파일, 설정, 게임은 그대로 두고 이전 커널은 `Kernel64.old`로 남긴다. 모의 USB 폴더로 시험, Windows와 실제 USB에서는 미확인. 정리: `Doc/JGOS_USB에_빌드_적용하기.md`.
 
