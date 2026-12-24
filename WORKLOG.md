@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-24
+- 원격 `main`(커밋 28개)을 로컬에 병합하고 USB 드라이버 충돌 3개(`usb.c`, `usb_hc.c`, `xhci.c`) 해결: 원격의 분리/잠금 구조를 쓰고 로컬의 NULL 검사와 로그 속도 제한 유지. 커널, 앱, 부트로더를 다시 빌드해 JGOS 부팅 USB에 적용. QEMU 부팅 확인, 실기 미확인. 정리: `Doc/JGOS_병합_빌드_USB적용.md`.
 - **브라우저 화면 기능 3차** (`Doc/JGOS_브라우저_화면기능_3차.md`)
   - CSS: transform, animation/transition, filter, clip-path, 합성, 원형/원뿔 그라데이션, 그림자, 다단, line-clamp, `:has()` 등 추가
   - SVG 렌더러(`web_layout_svg.h`)와 캔버스 렌더러(`web_layout_canvas.h`)를 새로 작성, iframe을 페이지 안에 표시, 투명 그림 지원
