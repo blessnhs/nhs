@@ -49,6 +49,8 @@ EXPORTS
     JG_FileOp
     JG_LaunchFile
     JG_WriteNewFile
+    JG_ReserveFile
+    JG_OpenUpdate
     JG_CreateNewDirectory
     JG_UsbEnumDevices
     JG_UsbGetEndpoints

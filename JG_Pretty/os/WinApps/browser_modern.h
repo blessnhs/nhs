@@ -159,6 +159,25 @@ static void tab_go_history(TAB_STATE* t, int delta)
     t->scrollY = y; /* limited to the page height by compose_frame() */
 }
 
+/* A magnet link the user clicked goes to the torrent app, which asks before it starts anything. Returns 1 when it was one. */
+static int open_magnet(TAB_STATE* t, const char* url)
+{
+    char path[160];
+    DWORD done = 0;
+    int ok = 0, n = (int)strlen(url);
+    if (!s_istarts(url, "magnet:?")) return 0;
+    snprintf(path, sizeof(path), "%s/link.magnet", g_auth && g_auth->storageDir[0] ? g_auth->storageDir : "C:");
+    HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        ok = WriteFile(h, url, (DWORD)n, &done, 0) && done == (DWORD)n;
+        if (!CloseHandle(h)) ok = 0;
+    }
+    if (ok) ok = JG_LaunchFile(path, 0, 0);
+    s_copy(t->status, ok ? "The magnet link was handed to JG Torrent" : "JG Torrent could not be started", sizeof(t->status));
+    return 1;
+}
+
 /* Navigation that a page asked for (link, form, script) */
 static void content_navigate(TAB_STATE* t, const char* url)
 {

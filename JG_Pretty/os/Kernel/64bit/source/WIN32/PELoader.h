@@ -117,6 +117,7 @@ typedef struct {
     QWORD       cacheOff;
     DWORD       cacheLen;
     DWORD       cacheCap;
+    VFS_WRITER* update;     // JG_OpenUpdate: writes go straight into the file on the disk
 } WIN32_FILE;
 
 typedef struct {

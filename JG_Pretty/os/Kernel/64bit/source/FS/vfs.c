@@ -539,6 +539,132 @@ BOOL VFS_WriterClose(VFS_WRITER* w)
     return ok;
 }
 
+// =============================================================================
+// Writing into the middle of a file that exists already
+// =============================================================================
+BOOL VFS_ReserveFile(const char* path, QWORD len)
+{
+    VFS_WRITER w;
+    vfs_lock();
+    BOOL ok = len > 65536 && VFS_WriterOpen(&w, path, len);
+    if (ok)
+    {
+        w.pos = len;    // the space is there, that is all that was asked for
+        ok = VFS_WriterClose(&w);
+    }
+    vfs_unlock();
+    return ok;
+}
+
+// The file can be deleted or replaced at any time, and its clusters given to another file. So it is looked up
+// before every write; the file systems keep their map when nothing changed.
+static VFS_VOLUME* vfs_updater_begin(VFS_WRITER* w)
+{
+    VFS_VOLUME* vol = w->open ? vfs_writer_volume(w) : NULL;
+    BOOL ok = FALSE;
+    if (vol)
+    {
+        switch (vol->info.fsType)
+        {
+            case VFS_FS_NTFS:  ok = NTFS_UpdateBegin(&vol->fs.ntfs, w->rel, &w->job); break;
+            case VFS_FS_EXFAT: ok = EXFAT_UpdateBegin(&vol->fs.exfat, w->rel, &w->job); break;
+            case VFS_FS_FAT32:
+            case VFS_FS_FAT16: ok = FATVFS_UpdateBegin(&vol->fs.fat, w->rel, &w->job); break;
+            default: break;
+        }
+    }
+    return ok ? vol : NULL;
+}
+
+BOOL VFS_UpdaterOpen(VFS_WRITER* w, const char* path)
+{
+    MemSet(w, 0, sizeof(*w));
+    if (!path || strlen(path) >= VFS_MAX_PATH) return FALSE;
+    vfs_lock();
+    const char* rel = NULL;
+    VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
+    if (vol)
+    {
+        MemCpy(w->rel, rel, strlen(rel) + 1);
+        MemCpy(w->devName, vol->info.devName, sizeof(w->devName));
+        w->fsType = vol->info.fsType;
+        w->startLBA = vol->info.startLBA;
+        w->sectorCount = vol->info.sectorCount;
+        w->disk = vol->usbDisk;
+        w->open = TRUE;
+        if (!vfs_updater_begin(w)) VFS_UpdaterClose(w);
+    }
+    BOOL ok = w->open;
+    vfs_unlock();
+    return ok;
+}
+
+void VFS_UpdaterClose(VFS_WRITER* w)
+{
+    if (w->job.map) FreeMemory(w->job.map);
+    w->job.map = NULL;
+    w->open = FALSE;
+}
+
+static BOOL vfs_updater_chunk(VFS_WRITER* w, VFS_VOLUME* vol, QWORD offset, const void* buf, DWORD len)
+{
+    switch (vol->info.fsType)
+    {
+        case VFS_FS_NTFS:  return NTFS_WriteChunk(&vol->fs.ntfs, &w->job, offset, buf, len);
+        case VFS_FS_EXFAT: return EXFAT_WriteChunk(&vol->fs.exfat, &w->job, offset, buf, len);
+        case VFS_FS_FAT32:
+        case VFS_FS_FAT16: return FATVFS_WriteChunk(&vol->fs.fat, &w->job, offset, buf, len);
+        default: return FALSE;
+    }
+}
+
+BOOL VFS_UpdaterWriteAt(VFS_WRITER* w, QWORD offset, const void* buf, QWORD len)
+{
+    const DWORD block = 4096;       // no sector is larger
+    const BYTE* in = (const BYTE*)buf;
+    BYTE* edge = NULL;
+    if (len == 0) return TRUE;
+    vfs_lock();
+    VFS_VOLUME* vol = vfs_updater_begin(w);
+    BOOL ok = vol && offset < w->job.len && len <= w->job.len - offset;
+    while (ok && len > 0)
+    {
+        DWORD in4 = (DWORD)(offset % block);
+        QWORD start = offset - in4;
+        if (in4 == 0 && (len >= block || offset + len == w->job.len))
+        {
+            // Whole blocks, or up to the end of the file
+            DWORD n = (len > 1024U * 1024U) ? 1024U * 1024U : (DWORD)len;
+            if (n % block && offset + n != w->job.len) n -= n % block;
+            ok = vfs_updater_chunk(w, vol, offset, in, n);
+            in += n; offset += n; len -= n;
+            continue;
+        }
+        // Part of a block: the rest of it must stay
+        DWORD have = (w->job.len - start < block) ? (DWORD)(w->job.len - start) : block;
+        DWORD n = have - in4;
+        QWORD got = 0;
+        if (n > len) n = (DWORD)len;
+        if (!edge) edge = (BYTE*)AllocateMemory(block);
+        ok = FALSE;
+        if (!edge) break;
+        switch (vol->info.fsType)
+        {
+            case VFS_FS_NTFS:  ok = NTFS_ReadFileAt(&vol->fs.ntfs, w->rel, start, edge, have, &got); break;
+            case VFS_FS_EXFAT: ok = EXFAT_ReadFileAt(&vol->fs.exfat, w->rel, start, edge, have, &got); break;
+            default:           ok = FATVFS_ReadFileAt(&vol->fs.fat, w->rel, start, edge, have, &got); break;
+        }
+        ok = ok && got == have;
+        if (!ok) break;
+        MemCpy(edge + in4, in, (int)n);
+        ok = vfs_updater_chunk(w, vol, start, edge, have);
+        in += n; offset += n; len -= n;
+    }
+    if (edge) FreeMemory(edge);
+    vfs_unlock();
+    return ok;
+}
+
 BOOL VFS_WriteFile(const char* path, const void* buf, QWORD len)
 {
     VFS_WRITER w;

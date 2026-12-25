@@ -23,7 +23,7 @@ RTW88_CFLAGS  = -target x86_64-w64-windows-gnu -ffreestanding -fno-stack-protect
 .PHONY: all clean
 
 # Note: videoplayer.exe is prebuilt with FFmpeg by videoplayer_build.sh
-all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe wow32test/wow32test.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe clock/clock.exe jgedit/jgedit.exe hexedit/hexedit.exe musicplayer/musicplayer.exe filediff/filediff.exe launcher/launcher.exe calendar/calendar.exe jgblocks/jgblocks.exe jgrobot/jgrobot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys $(NIC_DRIVERS)
+all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe wow32test/wow32test.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe clock/clock.exe jgedit/jgedit.exe hexedit/hexedit.exe musicplayer/musicplayer.exe filediff/filediff.exe launcher/launcher.exe calendar/calendar.exe jgtorrent/jgtorrent.exe jgblocks/jgblocks.exe jgrobot/jgrobot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys $(NIC_DRIVERS)
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -282,6 +282,11 @@ Drivers/rtwlane.sys: $(RTW88_OBJECTS) ntoskrnl.lib jgos.lib
 
 clean:
 	rm -f *.obj *.lib *.exp *.exe */*.exe $(VIDEO_CODEC_OBJECTS) $(RTW88_OBJECTS)
+
+jgtorrent.obj: jgtorrent.c jgapp.h utf8_euckr.h torrent_core.h torrent_engine.h torrent_net.h tls_client.h
+jgtorrent/jgtorrent.exe: jgtorrent.obj tls_client.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 calendar.obj: calendar.c utf8_euckr.h
 calendar/calendar.exe: calendar.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib

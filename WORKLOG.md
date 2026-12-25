@@ -1,6 +1,10 @@
 # 작업 내역
 
 ## 2026-12-25
+- **토렌트 앱 JG Torrent 추가** (`WinApps/jgtorrent.c`, `torrent_core.h`, `torrent_engine.h`, `torrent_net.h`)
+  - `.torrent`와 마그넷, HTTP/UDP 트래커, DHT, 파일 고르기, 이어받기, 속도 제한, 보내기. 브라우저의 마그넷 링크와 탐색기의 `.torrent` 파일이 이 앱으로 열림
+  - 커널: 큰 파일의 자리를 먼저 잡고 중간에 바로 쓰는 `JG_ReserveFile`, `JG_OpenUpdate` 추가(NTFS, exFAT, FAT)
+  - QEMU에서 Transmission과 주고받아 원본과 같음을 확인. 실제 인터넷 토렌트, HTTPS 트래커, 실제 PC는 미확인. 설명: [Doc/JGOS_토렌트_앱.md](Doc/JGOS_토렌트_앱.md)
 - 브라우저에서 구글 드라이브/문서/시트/슬라이드와 Word/Excel/PPT 파일 편집 추가: `about:drive` (`WinApps/web_drive*.{h,js,html,py}`, `google-drive-login.ps1`)
   - 입력 칸이 KS X 1001 기호도 담도록 확장, 한글 뒤 글자를 지울 때 한글이 반쪽만 남던 백스페이스 오류와 클릭 처리 중 `focus()`가 풀리던 문제 수정
   - 구글 API를 흉내 낸 서버로 QEMU에서 확인. 실제 구글 계정, PC 로그인 스크립트, 실제 PC는 미확인. 설명: [Doc/JGOS_브라우저_구글_드라이브_문서.md](Doc/JGOS_브라우저_구글_드라이브_문서.md)

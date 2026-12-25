@@ -33,6 +33,7 @@ typedef struct tagVfsWriteJob
     void* map;            // FAT/exFAT: cluster numbers, NTFS: runs (or the data itself if it is very small)
     DWORD count;
     BOOL  contiguous;
+    DWORD seq;            // update of an existing file: state of the volume the map was made for
 } VFS_WRITE_JOB;
 
 typedef struct tagVfsVolumeInfo
@@ -91,6 +92,13 @@ BOOL VFS_WriterOpen(VFS_WRITER* w, const char* path, QWORD len);
 BOOL VFS_WriterWrite(VFS_WRITER* w, const void* buf, QWORD len);
 BOOL VFS_WriterClose(VFS_WRITER* w);
 void VFS_WriterAbort(VFS_WRITER* w);
+
+// Big files that are filled in any order (downloads). Reserve makes a file of this size; what is in it is
+// undefined until it is written. The updater then writes anywhere inside an existing file without changing its size.
+BOOL VFS_ReserveFile(const char* path, QWORD len);
+BOOL VFS_UpdaterOpen(VFS_WRITER* w, const char* path);
+BOOL VFS_UpdaterWriteAt(VFS_WRITER* w, QWORD offset, const void* buf, QWORD len);
+void VFS_UpdaterClose(VFS_WRITER* w);
 
 BOOL VFS_Stat(const char* path, VFS_DIRENTRY* out);
 VFS_DIRENTRY* VFS_ListDirAll(const char* path, int* outCount);

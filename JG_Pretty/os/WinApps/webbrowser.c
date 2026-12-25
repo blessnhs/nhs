@@ -226,6 +226,7 @@ DLLIMP int     atoi(const char* s);
 DLLIMP int     snprintf(char* buf, size_t cap, const char* fmt, ...);
 DLLIMP int     JG_ImeIsKorean(void);
 DLLIMP int     JG_ImeToggle(void);
+DLLIMP int     JG_LaunchFile(const char* path, char* errBuf, int errCap);
 
 /* ============================================================================
  * Browser Configuration & Rich Document Model
@@ -12241,7 +12242,8 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (lidx >= 0 && lidx < t->linkCount)
             {
                 char href[MAX_URL]; s_copy(href, t->links[lidx].href, sizeof(href));
-                content_navigate(t, href); paint_all(); return 0;
+                if (!open_magnet(t, href)) content_navigate(t, href);
+                paint_all(); return 0;
             }
         }
         paint_all(); return 0;

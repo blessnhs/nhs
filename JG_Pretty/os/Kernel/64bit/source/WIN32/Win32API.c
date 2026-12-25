@@ -764,6 +764,17 @@ static W32_BOOL WIN32_ABI w32_WriteFile(W32_HANDLE hFile, const void* lpBuf, DWO
     int idx = file_to_idx(hFile);
     if (!pProc || idx < 0 || !pProc->files[idx].used || !lpBuf) { if (lpWritten) *lpWritten = 0; return 0; }
     WIN32_FILE* f = &pProc->files[idx];
+    if (f->update)
+    {
+        w32_lock_file_io();
+        BOOL done = VFS_UpdaterWriteAt(f->update, f->pos, lpBuf, nBytes);
+        f->cacheLen = 0;
+        if (done) f->pos += nBytes;
+        Unlock(&gs_fileIoLock);
+        if (lpWritten) *lpWritten = done ? nBytes : 0;
+        return done ? 1 : 0;
+    }
+    if (f->streaming) { if (lpWritten) *lpWritten = 0; return 0; }     // opened for reading
     if (f->pos + nBytes > f->capacity)
     {
         QWORD newCap = f->capacity * 2;
@@ -795,6 +806,7 @@ static W32_BOOL WIN32_ABI w32_CloseHandle(W32_HANDLE hObj)
             ok = VFS_WriteFile(f->path, f->data, f->size) ? 1 : 0;
         if (f->data) FreeMemory(f->data);
         if (f->cacheBuf) FreeMemory(f->cacheBuf);
+        if (f->update) { VFS_UpdaterClose(f->update); FreeMemory(f->update); f->update = NULL; }
         f->data = NULL; f->cacheBuf = NULL; f->cacheCap = 0; f->used = FALSE;
         return ok;
     }
@@ -3153,6 +3165,43 @@ static int WIN32_ABI w32_JG_WriteNewFile(const char* path, const void* data, DWO
     return VFS_WriteNewFile(normalized, data, size) ? 1 : 0;
 }
 
+// A file of this size with undefined contents, to be filled through JG_OpenUpdate. Replaces a file of that name.
+static int WIN32_ABI w32_JG_ReserveFile(const char* path, QWORD size)
+{
+    if (!path || strlen(path) >= VFS_MAX_PATH) return 0;
+    char normalized[VFS_MAX_PATH];
+    Win32_NormalizePath(path, normalized, sizeof(normalized));
+    return VFS_ReserveFile(normalized, size) ? 1 : 0;
+}
+
+// Handle for reading and writing anywhere inside an existing file larger than 64 KB. Its size cannot change.
+static W32_HANDLE WIN32_ABI w32_JG_OpenUpdate(const char* path)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int slot;
+    if (!pProc || !path || strlen(path) >= VFS_MAX_PATH) return W32_INVALID_HANDLE_VALUE;
+    for (slot = 0; slot < WIN32_MAX_FILES && pProc->files[slot].used; slot++) {}
+    if (slot == WIN32_MAX_FILES) return W32_INVALID_HANDLE_VALUE;
+    WIN32_FILE* f = &pProc->files[slot];
+    MemSet(f, 0, sizeof(WIN32_FILE));
+    Win32_NormalizePath(path, f->path, sizeof(f->path));
+    f->update = (VFS_WRITER*)AllocateMemory(sizeof(VFS_WRITER));
+    if (!f->update) return W32_INVALID_HANDLE_VALUE;
+    if (!VFS_UpdaterOpen(f->update, f->path) || f->update->job.len <= 65536)
+    {
+        VFS_UpdaterClose(f->update);
+        FreeMemory(f->update);
+        f->update = NULL;
+        return W32_INVALID_HANDLE_VALUE;
+    }
+    f->size = f->update->job.len;
+    f->streaming = TRUE;
+    f->cacheBuf = (BYTE*)AllocateMemory(65536);
+    f->cacheCap = f->cacheBuf ? 65536U : 0U;
+    f->used = TRUE;
+    return (W32_HANDLE)(H_FILE_BASE + (QWORD)slot);
+}
+
 static int WIN32_ABI w32_JG_CreateNewDirectory(const char* path)
 {
     if (!path || strlen(path) >= VFS_MAX_PATH) return 0;
@@ -3181,6 +3230,7 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
     else if (jg_ends_ci(path, ".pdf")) appName = "pdfviewer.exe";
     else if (jg_ends_ci(path, ".docx")) appName = "jgdoc.exe";
     else if (jg_ends_ci(path, ".xlsx")) appName = "jgsheet.exe";
+    else if (jg_ends_ci(path, ".torrent") || jg_ends_ci(path, ".magnet")) appName = "jgtorrent.exe";
     else if (jg_ends_ci(path, ".mp4") || jg_ends_ci(path, ".mkv") || jg_ends_ci(path, ".avi") ||
              jg_ends_ci(path, ".flv") || jg_ends_ci(path, ".mov") || jg_ends_ci(path, ".m4v"))
         appName = "videoplayer.exe";
@@ -4848,6 +4898,8 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_FileOp",                 (void*)w32_JG_FileOp },
     { "JG_LaunchFile",             (void*)w32_JG_LaunchFile },
     { "JG_WriteNewFile",          (void*)w32_JG_WriteNewFile },
+    { "JG_ReserveFile",           (void*)w32_JG_ReserveFile },
+    { "JG_OpenUpdate",            (void*)w32_JG_OpenUpdate },
     { "JG_CreateNewDirectory",    (void*)w32_JG_CreateNewDirectory },
     { "JG_UsbEnumDevices",         (void*)w32_JG_UsbEnumDevices },
     { "JG_UsbGetEndpoints",        (void*)w32_JG_UsbGetEndpoints },

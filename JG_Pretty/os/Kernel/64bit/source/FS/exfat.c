@@ -388,6 +388,7 @@ static DWORD exfat_alloc_cluster(EXFAT_VOLUME* vol)
 
 static void exfat_free_list(EXFAT_VOLUME* vol, const DWORD* list, DWORD count)
 {
+    vol->freeSeq++;
     DWORD i;
     for (i = 0; i < count; )
     {
@@ -1154,6 +1155,35 @@ BOOL EXFAT_WriteBegin(EXFAT_VOLUME* vol, QWORD len, VFS_WRITE_JOB* job)
     job->map = NULL;
     job->count = 0;
     return FALSE;
+}
+
+// Fill the job with the clusters of an existing file, to write into it. Kept from the last call if nothing changed.
+BOOL EXFAT_UpdateBegin(EXFAT_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job)
+{
+    EXFAT_ITEM item;
+    if (!exfat_resolve_path(vol, relPath, &item) || item.isDir || item.dataLength == 0 ||
+        item.validLength != item.dataLength)
+        return FALSE;
+    if (job->map && job->seq == vol->freeSeq && job->len == item.dataLength && ((DWORD*)job->map)[0] == item.firstCluster)
+        return TRUE;
+    if (job->map) FreeMemory(job->map);
+    MemSet(job, 0, sizeof(*job));
+    QWORD need = (item.dataLength + vol->clusterSize - 1) / vol->clusterSize;
+    if (need > vol->clusterCount) return FALSE;
+    DWORD* list = (DWORD*)AllocateMemory(need * sizeof(DWORD));
+    if (!list) return FALSE;
+    DWORD cur = item.firstCluster, i;
+    for (i = 0; i < (DWORD)need; i++)
+    {
+        if (cur < 2 || cur >= vol->clusterCount + 2) { FreeMemory(list); return FALSE; }
+        list[i] = cur;
+        if (i + 1 < (DWORD)need) cur = exfat_next_cluster(vol, cur, item.noFatChain);
+    }
+    job->map = list;
+    job->count = (DWORD)need;
+    job->len = item.dataLength;
+    job->seq = vol->freeSeq;
+    return TRUE;
 }
 
 BOOL EXFAT_WriteChunk(EXFAT_VOLUME* vol, const VFS_WRITE_JOB* job, QWORD offset, const void* buf, QWORD len)

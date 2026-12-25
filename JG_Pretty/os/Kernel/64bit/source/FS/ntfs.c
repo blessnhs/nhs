@@ -2579,6 +2579,44 @@ BOOL NTFS_WriteBegin(NTFS_VOLUME* vol, QWORD len, VFS_WRITE_JOB* job)
     return job->map != NULL;
 }
 
+// Fill the job with the runs of an existing plain file, to write into it. The record is read again every time.
+BOOL NTFS_UpdateBegin(NTFS_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job)
+{
+    if (job->map) FreeMemory(job->map);
+    MemSet(job, 0, sizeof(*job));
+    QWORD mftNum = 0;
+    BOOL isDir = FALSE;
+    if (!ntfs_resolve_path(vol, relPath, &mftNum, &isDir) || isDir || mftNum < NTFS_MFT_FIRST_USER)
+        return FALSE;
+    BYTE* rec = (BYTE*)AllocateMemory(vol->mftRecordSize);
+    if (!rec) return FALSE;
+    NTFS_STREAM st;
+    BOOL ok = ntfs_read_mft_record(vol, mftNum, rec) &&
+              ntfs_open_stream(vol, mftNum, rec, NTFS_ATTR_DATA, 0, &st) == 1;
+    if (ok)
+    {
+        QWORD clusters = 0;
+        int i;
+        ok = st.runs && st.runCount > 0 && st.flags == 0 && st.realSize > 0 && st.initSize == st.realSize &&
+             !ntfs_find_attr(rec, vol->mftRecordSize, NTFS_ATTR_REPARSE, TRUE);
+        for (i = 0; ok && i < st.runCount; i++)
+        {
+            if (st.runs[i].lcn == 0) ok = FALSE;    // a hole (cluster 0 is the boot sector)
+            clusters += st.runs[i].length;
+        }
+        if (ok && clusters * vol->clusterSize >= st.realSize && (job->map = AllocateMemory((QWORD)st.runCount * sizeof(NTFS_RUN))) != NULL)
+        {
+            MemCpy(job->map, st.runs, st.runCount * (int)sizeof(NTFS_RUN));
+            job->count = (DWORD)st.runCount;
+            job->len = st.realSize;
+        }
+        else ok = FALSE;
+        ntfs_close_stream(&st);
+    }
+    FreeMemory(rec);
+    return ok;
+}
+
 BOOL NTFS_WriteChunk(NTFS_VOLUME* vol, const VFS_WRITE_JOB* job, QWORD offset, const void* buf, QWORD len)
 {
     if (offset + len > job->len) return FALSE;

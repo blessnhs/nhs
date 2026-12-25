@@ -835,6 +835,7 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
             if (pProc->files[i].data) FreeMemory(pProc->files[i].data);
             if (pProc->files[i].cacheBuf) FreeMemory(pProc->files[i].cacheBuf);
             pProc->files[i].cacheBuf = NULL;
+            if (pProc->files[i].update) { VFS_UpdaterClose(pProc->files[i].update); FreeMemory(pProc->files[i].update); pProc->files[i].update = NULL; }
             pProc->files[i].used = FALSE;
         }
     }

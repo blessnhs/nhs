@@ -536,6 +536,7 @@ static DWORD fat_alloc_cluster(FAT_VOLUME* vol)
 
 static void fat_free_chain(FAT_VOLUME* vol, DWORD firstCluster)
 {
+    vol->freeSeq++;
     BYTE* sec = (BYTE*)AllocateMemory(vol->bytesPerSector);
     if (!sec) return;
 
@@ -1461,6 +1462,54 @@ BOOL FATVFS_WriteBegin(FAT_VOLUME* vol, QWORD len, VFS_WRITE_JOB* job)
         return FALSE;
     }
     job->count = clusters;
+    return TRUE;
+}
+
+// Fill the job with the clusters of an existing file, to write into it. Kept from the last call if nothing changed.
+BOOL FATVFS_UpdateBegin(FAT_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job)
+{
+    FAT_ITEM item;
+    if (!fat_resolve_path(vol, relPath, &item) || item.isDir || item.fileSize == 0)
+        return FALSE;
+    if (job->map && job->seq == vol->freeSeq && job->len == item.fileSize && ((DWORD*)job->map)[0] == item.firstCluster)
+        return TRUE;
+    if (job->map) FreeMemory(job->map);
+    MemSet(job, 0, sizeof(*job));
+    DWORD need = (DWORD)(((QWORD)item.fileSize + vol->clusterSize - 1) / vol->clusterSize);
+    if (need > vol->totalClusters) return FALSE;
+    const DWORD entSize = vol->isFAT32 ? 4 : 2;
+    const DWORD window = 16384;
+    const DWORD perSec = vol->bytesPerSector / entSize, winSecs = window / vol->bytesPerSector;
+    DWORD* list = (DWORD*)AllocateMemory((QWORD)need * sizeof(DWORD));
+    BYTE* win = (BYTE*)AllocateMemory(window);
+    DWORD cur = item.firstCluster, winFirst = 0, winCount = 0, i;
+    BOOL ok = list && win;
+    for (i = 0; i < need && ok; i++)
+    {
+        if (cur < 2 || cur >= vol->totalClusters + 2 || fat_is_eoc(vol, cur)) { ok = FALSE; break; }
+        list[i] = cur;
+        if (i + 1 == need) break;
+        DWORD sec = cur / perSec;
+        if (sec >= vol->fatSizeSectors) { ok = FALSE; break; }
+        if (sec < winFirst || sec >= winFirst + winCount)
+        {
+            winFirst = sec;
+            winCount = (vol->fatSizeSectors - sec < winSecs) ? vol->fatSizeSectors - sec : winSecs;
+            if (!BlockDev_Read(vol->dev, vol->partStartLBA + vol->fatStartLBA + sec, winCount, win)) { ok = FALSE; break; }
+        }
+        const BYTE* at = win + (QWORD)(sec - winFirst) * vol->bytesPerSector + (cur % perSec) * entSize;
+        cur = vol->isFAT32 ? (*(const DWORD*)at & 0x0FFFFFFFU) : (DWORD)*(const WORD*)at;
+    }
+    if (win) FreeMemory(win);
+    if (!ok)
+    {
+        if (list) FreeMemory(list);
+        return FALSE;
+    }
+    job->map = list;
+    job->count = need;
+    job->len = item.fileSize;
+    job->seq = vol->freeSeq;
     return TRUE;
 }
 

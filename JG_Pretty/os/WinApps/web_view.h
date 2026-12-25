@@ -429,6 +429,7 @@ static void page_follow(TAB_STATE* t, const char* href, int newTab)
         if (t->js) js_eval(t->js, href + 11, (int)strlen(href + 11), 0, 0);
         return;
     }
+    if (open_magnet(t, href)) return;
     if (href[0] == '#') { s_copy(url, t->url, sizeof(url)); char* h = strchr(url, '#'); if (h) *h = '\0'; if (strlen(url) + strlen(href) < sizeof(url)) snprintf(url + strlen(url), sizeof(url) - strlen(url), "%s", href); }
     else page_resolve(t, href, url, sizeof(url));
     if (!newTab) page_nav(t, url);
