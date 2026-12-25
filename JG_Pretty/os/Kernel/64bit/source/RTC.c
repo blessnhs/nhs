@@ -7,6 +7,26 @@
  */
 
 #include "RTC.h"
+#include "Synchronization.h"
+
+// The register number and its value go through two ports, so only one core may use them at a time
+static SPINLOCK gs_stRTCLock = { .bAPICID = 0xFFFF };
+
+// Takes the lock while the clock is not changing its registers (that lasts up to 2 ms once a second)
+static void LockRTC( void )
+{
+    int i;
+    for( i = 0 ; ; i++ )
+    {
+        LockForSpinLock( &gs_stRTCLock );
+        OutPortByte( RTC_CMOSADDRESS, RTC_ADDRESS_STATUSA );
+        if( !( InPortByte( RTC_CMOSDATA ) & 0x80 ) || i >= 5000 )
+        {
+            return ;
+        }
+        UnlockForSpinLock( &gs_stRTCLock );
+    }
+}
 
 /**
  *  CMOS 메모리에서 RTC 컨트롤러가 저장한 현재 시간을 읽음
@@ -14,6 +34,8 @@
 void ReadRTCTime( BYTE* pbHour, BYTE* pbMinute, BYTE* pbSecond )
 {
     BYTE bData;
+
+    LockRTC();
     
     // CMOS 메모리 어드레스 레지스터(포트 0x70)에 시간을 저장하는 레지스터 지정
     OutPortByte( RTC_CMOSADDRESS, RTC_ADDRESS_HOUR );
@@ -32,6 +54,7 @@ void ReadRTCTime( BYTE* pbHour, BYTE* pbMinute, BYTE* pbSecond )
     // CMOS 데이터 레지스터(포트 0x71)에서 초를 읽음
     bData = InPortByte( RTC_CMOSDATA );
     *pbSecond = RTC_BCDTOBINARY( bData );
+    UnlockForSpinLock( &gs_stRTCLock );
 }
 
 /**
@@ -41,6 +64,8 @@ void ReadRTCDate( WORD* pwYear, BYTE* pbMonth, BYTE* pbDayOfMonth,
                    BYTE* pbDayOfWeek )
 {
     BYTE bData;
+
+    LockRTC();
     
     // CMOS 메모리 어드레스 레지스터(포트 0x70)에 연도를 저장하는 레지스터 지정
     OutPortByte( RTC_CMOSADDRESS, RTC_ADDRESS_YEAR );
@@ -65,6 +90,7 @@ void ReadRTCDate( WORD* pwYear, BYTE* pbMonth, BYTE* pbDayOfMonth,
     // CMOS 데이터 레지스터(포트 0x71)에서 요일을 읽음
     bData = InPortByte( RTC_CMOSDATA );
     *pbDayOfWeek = RTC_BCDTOBINARY( bData );
+    UnlockForSpinLock( &gs_stRTCLock );
 }
 
 /**

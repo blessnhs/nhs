@@ -6,13 +6,17 @@
 
 - `HUB/bin/release`의 HUB.exe와 Front.exe를 **수정하지 않고** 실행할 수 있게 했습니다.
 - 확인한 곳은 리눅스 시험 환경입니다. JG OS 커널의 Win32 코드와 네트워크 코드를 그대로 컴파일해서 돌렸습니다.
-- **실제 PC와 QEMU에서는 아직 실행하지 못했습니다.** 화면 그리기, 태스크 전환, 파일 시스템, 네트워크 카드는 시험에서 대역을 썼습니다.
+- QEMU에서도 확인했습니다(2026-12-25). "모든 앱"과 콘솔에서 실행했고, Front가 HUB에 20개 연결됐습니다.
+- **실제 PC에서는 아직 확인하지 못했습니다.**
+- **디버그판(`HUB_Debug.exe`, `Front_Debug.exe`)은 실행되지 않습니다.** 디버그용 런타임 함수와 `ole32.dll!CoCreateGuid`가 JG OS에 없습니다. `HUB/bin/release`의 파일을 써야 합니다.
 
 ## 실행 방법
 
 1. PC에서 커널을 다시 빌드합니다: `make -f makefile.uefi`
    - 이미지로 만들면 `WinApps/HUB` 폴더와 `WinApps/jgrt.dll`이 함께 들어갑니다.
-2. USB 등에 직접 넣을 때는 아래처럼 복사합니다.
+2. `update-usb.ps1`(또는 `build-run.ps1`에서 1번)로 USB를 만들면 `WinApps/HUB`에 함께 들어갑니다.
+   - USB에 이미 있는 ini는 그대로 두고, `MAXUSER`가 너무 클 때만 그 값을 줄입니다.
+   - 직접 넣을 때는 아래처럼 복사합니다.
    ```
    sh JG_Pretty/os/JGRT/install.sh <USB>/WinApps/HUB
    ```

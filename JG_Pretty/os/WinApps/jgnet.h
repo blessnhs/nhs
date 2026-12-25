@@ -120,7 +120,8 @@ static int net_open(NET* n, const char* host, int port, int secure, volatile int
     if (n->fd <= 0) { snprintf(err, (QWORD)cap, "소켓을 만들 수 없습니다"); return 0; }
     ioctlsocket(n->fd, (int)0x8004667EU, &on);
     start = GetTickCount();
-    if (connect(n->fd, &a, sizeof(a)) == 0) state = 1;
+    /* 0 only means that the connection has been started: JgSockName tells when it is open */
+    if (connect(n->fd, &a, sizeof(a)) != 0) state = -1;
     while (!state && !net_stopped(n) && GetTickCount() - start < 10000)
     {
         state = JgSockName(n->fd, 2, 0);

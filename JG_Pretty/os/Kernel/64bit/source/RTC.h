@@ -28,6 +28,7 @@
 #define RTC_ADDRESS_DAYOFMONTH  0x07
 #define RTC_ADDRESS_MONTH       0x08
 #define RTC_ADDRESS_YEAR        0x09
+#define RTC_ADDRESS_STATUSA     0x0A
 
 // BCD 포맷을 Binary로 변환하는 매크로
 #define RTC_BCDTOBINARY( x )    ( ( ( ( x ) >> 4 ) * 10 ) + ( ( x ) & 0x0F ) )

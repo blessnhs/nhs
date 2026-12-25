@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-25
+- JG OS 세 번째 실제 PC 로그 분석과 수정: `jgnet.h`가 연결이 끝나기 전에 보내던 버그(selftest, 메일), 여러 코어가 동시에 시계를 읽으면 날짜가 섞이던 문제(`RTC.c` 잠금), `update-usb.ps1`이 `WinApps/HUB`에 HUB, Front(release)를 넣도록 추가. QEMU에서 HUB와 Front 실행, 20개 연결 확인.
 - **USB 전송 완료 알림이 빠지는 문제 수정** (`Doc/JGOS_USB_쓰기멈춤_로그분석.md`의 두 번째 로그): `xhci.c`가 전송 명령을 다 만들기 전에 컨트롤러에 공개하던 것을 고침. 시간 초과 때 실제로 끝난 전송인지 확인. QEMU 확인, 실제 PC는 미확인
   - selftest: USB가 멈춰도 버튼이 반응하게 저장을 별도 스레드로. 랜선이 빠진 상태를 "연결 안 됨"으로 표시
 - 이미지 만들기의 `JGRT/install.sh: Syntax error` 수정: Windows의 Git이 줄 끝을 CRLF로 바꾸지 않게 `.gitattributes` 추가(`*.sh`는 LF). 이 오류 때문에 QEMU 이미지에 HUB, Front가 빠졌음

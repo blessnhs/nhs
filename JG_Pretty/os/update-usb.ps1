@@ -111,6 +111,33 @@ try {
     Copy-Item -Force "$src\WinApps\jgrt.dll" "$usb\WinApps\"
     Write-Host '드라이버: 복사 완료'
 
+    # HUB.exe, Front.exe와 DLL (JGRT\install.sh와 같은 내용). 디버그판은 JG OS에서 실행되지 않는다.
+    $hubFrom = "$src\..\..\HUB\bin\release"
+    if (Test-Path "$hubFrom\HUB.exe") {
+        $hub = "$usb\WinApps\HUB"
+        New-Item -ItemType Directory -Force $hub | Out-Null
+        foreach ($name in 'HUB.exe', 'Front.exe', 'boost_iostreams-vc142-mt-x64-1_73.dll', 'bson-1.0.dll', 'bsoncxx.dll', 'bz2.dll',
+                          'cpprest_2_10.dll', 'libprotobuf.dll', 'lzma.dll', 'mongoc-1.0.dll', 'mongocxx.dll', 'zlib1.dll', 'zstd.dll') {
+            Copy-Item -Force "$hubFrom\$name" "$hub\"
+        }
+        Copy-Item -Force "$src\WinApps\jgrt.dll" "$hub\"
+        # 사용자 한 자리에 약 1.6MB를 쓰므로 MAXUSER를 줄인다. USB에 이미 있는 ini는 너무 큰 MAXUSER만 고친다.
+        foreach ($ini in @{ Name = 'Hub.ini'; Max = 60 }, @{ Name = 'Front.ini'; Max = 100 }) {
+            $to = "$hub\$($ini.Name)"
+            $fresh = -not (Test-Path $to)
+            $text = [IO.File]::ReadAllText($(if ($fresh) { "$hubFrom\$($ini.Name)" } else { $to }))
+            if ($fresh) { $text = $text -replace '(?m)^HUB_IP *=[^\r\n]*', 'HUB_IP = "127.0.0.1"' }
+            if ($fresh -or ($text -match '(?m)^MAXUSER *= *(\d+)' -and [int]$Matches[1] -gt $ini.Max)) {
+                $text = $text -replace '(?m)^MAXUSER *=[^\r\n]*', "MAXUSER = $($ini.Max)"
+                [IO.File]::WriteAllText($to, $text)
+            }
+        }
+        Write-Host 'HUB, Front: 복사 완료 (HUB.exe를 먼저, 그다음 Front.exe를 실행하세요)'
+        if (Test-Path "$hub\*_Debug.exe") {
+            Write-Host "$hub 의 HUB_Debug.exe, Front_Debug.exe는 JG OS에서 실행되지 않습니다. 지워도 됩니다." -ForegroundColor Yellow
+        }
+    }
+
     New-Item -ItemType Directory -Force "$usb\WinApps\Fonts" | Out-Null
     Copy-Item -Force "$src\WinApps\Fonts\*.woff2" "$usb\WinApps\Fonts\"
     Write-Host '글꼴: 복사 완료'
