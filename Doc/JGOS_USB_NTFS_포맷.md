@@ -49,3 +49,19 @@ USB가 `H:`일 때의 예이다.
 - `UEFI_Disk.img`를 통째로 쓰는 방법은 부팅 56MB, NTFS 102MB로 만들어지고 보안 부팅 파일도 없다. 쓰던 USB에는 맞지 않는다.
 - 옮긴 폴더의 드라이브 문자는 달라질 수 있다.
 - 이 순서는 실제 USB로 시험하지 못했다.
+
+## 이미 전체를 NTFS로 만들었을 때 (내용을 지우지 않음)
+NTFS를 2GB 줄이고 그 자리에 FAT32 부팅 파티션을 만든다. USB가 `H:`일 때의 예이다. 관리자 PowerShell에서 `diskpart`를 실행하고 한 줄씩 입력한다.
+```
+select volume H
+detail volume
+shrink desired=2048 minimum=2048
+create partition primary size=2000
+format fs=fat32 quick label=JGOS
+assign
+exit
+```
+- `detail volume`에 나온 디스크가 USB가 아니면 `exit`로 나온다.
+- `shrink`가 실패하면 그 뒤를 입력하지 않는다. 이때는 백업하고 위의 "다시 나누는 방법"을 쓴다.
+- 새 FAT32 드라이브에 `EFI`와 `WinApps`를 복사한 뒤 `update-usb.ps1`을 실행한다.
+- 실제 USB로 시험하지 못했다.
