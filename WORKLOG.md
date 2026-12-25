@@ -1,6 +1,10 @@
 # 작업 내역
 
 ## 2026-12-25
+- **JG OS 내장 무선랜(RTL8821CE) 드라이버 작성** (`Doc/JGOS_내장_무선랜.md`)
+  - `rtwlane.sys`: Linux rtw88 코드와 펌웨어를 호환 계층 위에서 실행. 커널에 무선랜 등록 통로(`JG_Wlan...`) 추가, `wifimgr`에서 내장 카드 검색과 연결
+  - USB 동글에도 있던 문제 수정: 커널 `MemCmp`의 크기 비교 오류로 WPA2 연결이 가끔 실패, 검색에서 일부 공유기가 빠짐
+  - QEMU의 가상 카드와 가상 공유기로 연결, 4MB 받기, 재연결, 드라이버 재설치 확인. 실기 미확인
 - **JG OS 드라이버 시스템 구현: 드라이버 파일(.inf, .sys)로 장치 인식** (`Doc/JGOS_드라이버_시스템.md`)
   - 커널: `WinApps/Drivers`의 INF에서 장치에 맞는 드라이버를 골라 `.sys`를 올리고 시작한다. 없으면 커널 드라이버를 쓴다 (`DriverManager.c`, `DriverKernel.c`, `DriverInf.c`, `DriverKit.h`). USB는 꽂고 뽑을 때 자동으로 처리
   - 드라이버 파일 3개 작성: `rtl8139.sys`, `usbrndis.sys`(USB 테더링), `pcnet32.sys`

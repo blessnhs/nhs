@@ -20,6 +20,7 @@ USB 장치는 꽂으면 드라이버가 올라오고, 뽑으면 내려간다. �
 | `rtl8139.sys` | Realtek RTL8139 유선랜. 커널에는 없던 드라이버다 |
 | `usbrndis.sys` | RNDIS 방식 USB 네트워크(안드로이드 폰의 USB 테더링 등). 커널에는 없던 드라이버다 |
 | `pcnet32.sys` | AMD PCnet 유선랜(QEMU, VMware, VirtualBox). 커널 드라이버 대신 동작한다 |
+| `rtwlane.sys` | Realtek RTL8821CE 내장 무선랜. `Doc/JGOS_내장_무선랜.md` |
 
 그 밖의 장치는 `jg_network.inf`, `jg_standard_classes.inf`가 커널 드라이버에 연결한다.
 
@@ -64,7 +65,8 @@ INF에서 JG OS에만 있는 규칙은 두 가지다.
 
 ## 한계
 - 제조사가 만든 Windows 드라이버는 대부분 동작하지 않는다. 네트워크 드라이버는 NDIS, 그래픽 드라이버는 dxgkrnl이라는 큰 Windows 구성 요소가 필요하기 때문이다. 이런 파일은 올리지 않고 없는 함수 이름을 알려 준다.
-- 기존 `igdkmd64.sys`, `Netwtw10.sys`, `rtwlane.sys`, `wlan64.sys`는 자리만 채우는 파일이다. 장치를 동작시키지 못하므로 **내장 무선랜(PCIe)은 `PROBLEM`으로 표시된다.** 전에도 동작하지 않았고 표시만 바뀐 것이다. 화면은 커널이 계속 출력한다.
+- 기존 `igdkmd64.sys`, `Netwtw10.sys`, `wlan64.sys`는 자리만 채우는 파일이라 장치를 동작시키지 못한다. 화면은 커널이 계속 출력한다.
+- 내장 무선랜은 Realtek RTL8821CE만 된다(`Doc/JGOS_내장_무선랜.md`). 다른 카드는 `PROBLEM`으로 표시된다.
 - USB 무선랜은 전처럼 `wifimgr.exe`가 다룬다.
 - **드라이버 서명을 검사하지 않는다.** 연결된 모든 디스크의 `WinApps\Drivers`를 읽으므로 믿을 수 없는 USB를 꽂고 부팅하지 않는다.
 - 드라이버는 커널 권한으로 실행되므로 드라이버의 오류는 시스템을 멈춘다.
