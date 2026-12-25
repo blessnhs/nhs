@@ -23,6 +23,11 @@ typedef struct tagFatVol
     DWORD     rootCluster;       // FAT32 root cluster
     DWORD     totalClusters;
     DWORD     nextAllocCluster;  // Hint for fast linear cluster allocation
+    DWORD     fsInfoSector;      // 0 = nothing (more) to do
+    DWORD     seqFirst;          // Where the last sequential read stopped (0 = unknown)
+    DWORD     seqCluster;
+    QWORD     seqIndex;
+    BOOL      scanError;         // The last FATVFS_ListDir could not read the whole directory
     char      label[32];
 } FAT_VOLUME;
 
@@ -32,6 +37,11 @@ int  FATVFS_ListDir(FAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* entries,
 BOOL FATVFS_ReadFile(FAT_VOLUME* vol, const char* relPath, void* buf, QWORD maxLen, QWORD* outRead);
 BOOL FATVFS_ReadFileAt(FAT_VOLUME* vol, const char* relPath, QWORD offset, void* buf, QWORD maxLen, QWORD* outRead);
 BOOL FATVFS_WriteFile(FAT_VOLUME* vol, const char* relPath, const void* buf, QWORD len);
+BOOL FATVFS_WriteBegin(FAT_VOLUME* vol, QWORD len, VFS_WRITE_JOB* job);
+BOOL FATVFS_WriteChunk(FAT_VOLUME* vol, const VFS_WRITE_JOB* job, QWORD offset, const void* buf, DWORD len);
+BOOL FATVFS_WriteCommit(FAT_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job);
+void FATVFS_WriteAbort(FAT_VOLUME* vol, VFS_WRITE_JOB* job);
+BOOL FATVFS_Stat(FAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out);
 BOOL FATVFS_DeleteFile(FAT_VOLUME* vol, const char* relPath);
 BOOL FATVFS_CreateDir(FAT_VOLUME* vol, const char* relPath);
 BOOL FATVFS_DeleteDir(FAT_VOLUME* vol, const char* relPath);

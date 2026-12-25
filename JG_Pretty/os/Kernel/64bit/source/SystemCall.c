@@ -19,6 +19,7 @@
 #include "JPEG.h"
 #include "Loader.h"
 #include "Fat32/fat_filelib.h"
+#include "FS/blockdev.h"
 /**
  *  시스템 콜(syscall/sysret)를 호출할 수 있도록 초기화
  */
@@ -117,6 +118,7 @@ QWORD ProcessSystemCall( QWORD qwServiceNumber, PARAMETERTABLE* pstParameter )
         return ReadHDDSector( PARAM( 0 ), PARAM( 1 ), PARAM( 2 ), PARAM( 3 ), 
                                ( char* ) PARAM( 4 ) );
     case SYSCALL_WRITEHDDSECTOR:
+        BlockDev_DropCache();
         return WriteHDDSector( PARAM( 0 ), PARAM( 1 ), PARAM( 2 ), PARAM( 3 ), 
                                ( char* ) PARAM( 4 ) );
 

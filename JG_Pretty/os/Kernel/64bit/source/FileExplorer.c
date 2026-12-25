@@ -78,7 +78,7 @@ typedef struct
     int             curVolIdx;
 
     char            curPath[ VFS_MAX_PATH ]; // e.g. "C:/" or "C:/folder1/"
-    VFS_DIRENTRY    entries[ VFS_MAX_DIR_ENTRIES ];
+    VFS_DIRENTRY*   entries;                 // from VFS_ListDirAll, NULL if none
     int             entryCount;
     int             selectedIdx;
     int             scrollOffset;
@@ -182,27 +182,25 @@ static void fe_ensure_trailing_slash( char* path, int maxLen )
     }
 }
 
+static BOOL fe_entry_after( const VFS_DIRENTRY* a, const VFS_DIRENTRY* b )
+{
+    if( ( a->isDir != 0 ) != ( b->isDir != 0 ) )
+        return !a->isDir;
+    return strcmp( a->name, b->name ) > 0;
+}
+
+// Folders first, then by name (shell sort: a folder can have thousands of files)
 static void fe_sort_entries( VFS_DIRENTRY* entries, int count )
 {
-    int i, j;
-    for( i = 0; i < count - 1; i++ )
+    int gap, i, j;
+    for( gap = count / 2; gap > 0; gap /= 2 )
     {
-        for( j = i + 1; j < count; j++ )
+        for( i = gap; i < count; i++ )
         {
-            BOOL swap = FALSE;
-            if( !entries[ i ].isDir && entries[ j ].isDir )
-                swap = TRUE;
-            else if( entries[ i ].isDir == entries[ j ].isDir )
-            {
-                if( strcmp( entries[ i ].name, entries[ j ].name ) > 0 )
-                    swap = TRUE;
-            }
-            if( swap )
-            {
-                VFS_DIRENTRY tmp = entries[ i ];
-                entries[ i ] = entries[ j ];
-                entries[ j ] = tmp;
-            }
+            VFS_DIRENTRY tmp = entries[ i ];
+            for( j = i; j >= gap && fe_entry_after( &entries[ j - gap ], &tmp ); j -= gap )
+                entries[ j ] = entries[ j - gap ];
+            entries[ j ] = tmp;
         }
     }
 }
@@ -278,7 +276,8 @@ static void fe_collapse_tree_node( FE_STATE* st, int nodeIdx )
         st->treeScroll = 0;
 }
 
-static int fe_list_directory( FE_STATE* st, const char* path, VFS_DIRENTRY* entries )
+// *entries: a buffer for FreeMemory(), NULL if the result is negative
+static int fe_list_directory( FE_STATE* st, const char* path, VFS_DIRENTRY** entries )
 {
     SPrintf(st->statusMsg, "Reading %s...", path);
     fe_draw(st);
@@ -286,11 +285,14 @@ static int fe_list_directory( FE_STATE* st, const char* path, VFS_DIRENTRY* entr
     DebugLog_SetStage("FE:list_begin", path);
     DebugLog_Write("FE", "LIST_BEGIN path='%s' volIdx=%d tree=%d exp=%d",
                    path, st->curVolIdx, st->treeCount, st->expandedCount);
-    // Flush BEFORE VFS_ListDir so if the PC hangs inside disk/FS I/O, the exact path is already on USB!
+    // Flush BEFORE VFS_ListDirAll so if the PC hangs inside disk/FS I/O, the exact path is already on USB!
     DebugLog_Flush();
 
     QWORD t0 = GetTickCount();
-    int count = VFS_ListDir(path, entries, VFS_MAX_DIR_ENTRIES);
+    int count = 0;
+    *entries = VFS_ListDirAll(path, &count);
+    if( !*entries )
+        count = -1;
     QWORD dt = GetTickCount() - t0;
 
     DWORD usb[12];
@@ -321,17 +323,14 @@ static BOOL fe_load_tree_children( FE_STATE* st, int volIdx, const char* parentP
     if( depth > FE_TREE_MAX_DEPTH || st->treeCount >= FE_TREE_MAX_NODES )
         return FALSE;
 
-    VFS_DIRENTRY* entries = AllocateMemory(sizeof(*entries) * VFS_MAX_DIR_ENTRIES);
-    if( !entries )
-        return FALSE;
-
-    int count = fe_list_directory(st, parentPath, entries);
+    VFS_DIRENTRY* entries = NULL;
+    int count = fe_list_directory(st, parentPath, &entries);
     if( count >= 0 )
     {
         fe_sort_entries(entries, count);
         fe_insert_tree_children(st, volIdx, parentPath, depth, insertAt, entries, count);
+        FreeMemory(entries);
     }
-    FreeMemory(entries);
     return count >= 0;
 }
 
@@ -435,7 +434,9 @@ static BOOL fe_refresh_dir( FE_STATE* st )
     if( st->volCount == 0 )
         return FALSE;
 
-    int cnt = fe_list_directory( st, st->curPath, st->entries );
+    if( st->entries )
+        FreeMemory( st->entries );
+    int cnt = fe_list_directory( st, st->curPath, &st->entries );
     if( cnt < 0 )
         return FALSE;
 
@@ -457,7 +458,7 @@ static void fe_refresh_volumes( FE_STATE* st, BOOL doRescan )
     {
         st->curVolIdx = -1;
         SPrintf( st->curPath, "/" );
-        SPrintf( st->statusMsg, "No NTFS/exFAT/FAT32 drives found. Click Rescan." );
+        SPrintf( st->statusMsg, "No NTFS/exFAT/FAT/ext drives found. Click Rescan." );
         st->entryCount = 0;
         st->treeCount = 0;
         return;
@@ -1082,28 +1083,17 @@ static void fe_create_new_dir_in( FE_STATE* st, const char* targetDir )
 
     char dname[ 32 ];
     char fullPath[ VFS_MAX_PATH ];
-    VFS_DIRENTRY* tmpList = ( VFS_DIRENTRY* ) AllocateMemory( sizeof( VFS_DIRENTRY ) * VFS_MAX_DIR_ENTRIES );
-    int listCnt = tmpList ? VFS_ListDir( targetDir, tmpList, VFS_MAX_DIR_ENTRIES ) : 0;
+    VFS_DIRENTRY item;
 
     int tries;
-    for( tries = 0; tries < 64; tries++ )
+    for( tries = 0; tries < 1024; tries++ )
     {
         st->newDirCounter++;
         SPrintf( dname, "folder%d", st->newDirCounter );
-        BOOL exists = FALSE;
-        int i;
-        for( i = 0; i < listCnt; i++ )
-        {
-            if( strcmp( tmpList[ i ].name, dname ) == 0 )
-            {
-                exists = TRUE;
-                break;
-            }
-        }
-        if( !exists )
+        fe_build_child_path( targetDir, dname, fullPath, sizeof( fullPath ) );
+        if( !VFS_Stat( fullPath, &item ) )
             break;
     }
-    if( tmpList ) FreeMemory( tmpList );
 
     fe_build_child_path( targetDir, dname, fullPath, sizeof( fullPath ) );
     if( VFS_CreateDir( fullPath ) )
@@ -1826,6 +1816,8 @@ void FileExplorerTask( void )
             }
             UnlockForSpinLock(&g_exeLaunchLock);
             DeleteWindow( st->qwWindowID );
+            if( st->entries )
+                FreeMemory( st->entries );
             FreeMemory( st );
             return;
 

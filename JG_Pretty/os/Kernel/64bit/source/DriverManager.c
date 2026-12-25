@@ -239,7 +239,8 @@ static void dm_load_infs( DM_INFS* infs )
 {
     VFS_VOLUME_INFO volumes[ VFS_MAX_VOLUMES ];
     int volumeCount = VFS_CopyVolumeSnapshot( volumes );
-    VFS_DIRENTRY* entries = ( VFS_DIRENTRY* )AllocateMemory( sizeof( VFS_DIRENTRY ) * 256 );
+    const int maxEntries = 4096;
+    VFS_DIRENTRY* entries = ( VFS_DIRENTRY* )AllocateMemory( sizeof( VFS_DIRENTRY ) * maxEntries );
     infs->count = 0;
     infs->inf = ( DM_INF* )AllocateMemory( sizeof( DM_INF ) * DM_MAX_INFS );
     gs_folderCount = 0;
@@ -247,7 +248,7 @@ static void dm_load_infs( DM_INFS* infs )
     {
         char* folder = gs_folders[ gs_folderCount ];
         SPrintf( folder, "%c:/%s", volumes[ v ].letter, DM_FOLDER );
-        int count = VFS_ListDir( folder, entries, 256 );
+        int count = VFS_ListDir( folder, entries, maxEntries );
         if( count < 0 ) continue;
         gs_folderCount++;
         for( int i = 0 ; i < count && infs->count < DM_MAX_INFS ; i++ )

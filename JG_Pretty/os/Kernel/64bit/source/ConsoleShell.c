@@ -453,6 +453,7 @@ static void UsbWriteSector( const char* pcParameterBuffer )
 	    {
 	    	outbuffer[0] = k;
 		    usb_writeSectors(k,outbuffer,1,disk);
+		    BlockDev_DropCache();
 
 		    Printf("buff %s\n",outbuffer);
 
@@ -1036,6 +1037,7 @@ static void WriteSector( const char* pcParameterBuffer )
     }
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥堉�占쎈눀�뜝�뜴�젂占쎈쳟占쎌굲占쎌넂�뜝�룞�삕�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧袁��쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理볩옙�굲
+    BlockDev_DropCache();
     if( WriteHDDSector( TRUE, TRUE, dwLBA, iSectorCount, pcBuffer ) != iSectorCount )
     {
         Printf( "Write Fail\n" );
@@ -2018,18 +2020,10 @@ static void VfsListDirCmd( const char* pcParameterBuffer )
         SPrintf( vcPath, "%c:/", VFS_GetDefaultDriveLetter() );
     }
 
-    entries = ( VFS_DIRENTRY* ) AllocateMemory( sizeof( VFS_DIRENTRY ) * VFS_MAX_DIR_ENTRIES );
+    entries = VFS_ListDirAll( vcPath, &count );
     if( !entries )
     {
-        Printf( "Memory allocation failed.\n" );
-        return;
-    }
-
-    count = VFS_ListDir( vcPath, entries, VFS_MAX_DIR_ENTRIES );
-    if( count < 0 )
-    {
         Printf( "Cannot open directory: %s\n", vcPath );
-        FreeMemory( entries );
         return;
     }
 

@@ -180,6 +180,7 @@ disk_t *GetDisk(int index)
 #include "usb/xhci.h"
 #include "hdd.h"
 #include "ipc.h"
+#include "../FS/blockdev.h"
 
 
 array(disk_t*) disks = array_init();
@@ -697,6 +698,7 @@ static void flushCache(cache_t* c)
 
         c->disk->accessRemaining++;
         c->disk->type->writeSectors(sectorStart, tempBuf.data, sectorEnd - sectorStart + 1, c->disk);
+        BlockDev_DropCache();
     }
 }
 

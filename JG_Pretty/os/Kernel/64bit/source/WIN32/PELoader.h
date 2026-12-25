@@ -122,7 +122,7 @@ typedef struct {
 typedef struct {
     BOOL         used;
     char         pattern[128];
-    VFS_DIRENTRY entries[VFS_MAX_DIR_ENTRIES];
+    VFS_DIRENTRY* entries;      // from VFS_ListDirAll, freed by FindClose or at the end of the process
     int          count;
     int          index;
 } WIN32_FIND;

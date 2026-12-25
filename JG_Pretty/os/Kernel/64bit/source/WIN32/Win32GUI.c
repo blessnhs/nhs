@@ -2321,7 +2321,7 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
     int dlen = (int)strlen(curDir);
     if (dlen > 0 && curDir[dlen - 1] != '/') { curDir[dlen] = '/'; curDir[dlen + 1] = '\0'; }
 
-    char fileName[128];
+    char fileName[VFS_MAX_PATH];
     if (ofn->lpstrFile[0])
         g_strncpy(fileName, ofn->lpstrFile, sizeof(fileName));
     else
@@ -2363,7 +2363,7 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
                 COLOR bg = sel ? RGB(0, 120, 215) : RGB(255, 255, 255);
                 COLOR fg = sel ? RGB(255, 255, 255) : (ents[r].isDir ? RGB(18, 92, 180) : RGB(20, 24, 32));
                 DrawRect(wid, rList.iX1 + 2, ry, rList.iX2 - 2, ry + 19, bg, TRUE);
-                char rowTxt[80];
+                char rowTxt[VFS_MAX_NAME + 32];
                 if (ents[r].isDir) SPrintf(rowTxt, "[DIR] %s", ents[r].name);
                 else SPrintf(rowTxt, "%s (%d B)", ents[r].name, (int)ents[r].size);
                 DrawText(wid, rList.iX1 + 8, ry + 2, fg, bg, rowTxt, (int)strlen(rowTxt));
@@ -2408,6 +2408,7 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
                 {
                     if (ents[row].isDir)
                     {
+                        if (strlen(curDir) + strlen(ents[row].name) + 2 > sizeof(curDir)) continue;
                         SPrintf(curDir, "%s%s/", curDir, ents[row].name);
                         entCount = ents ? VFS_ListDir(curDir, ents, 64) : 0;
                         selIdx = -1;
@@ -2415,7 +2416,8 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
                     else
                     {
                         selIdx = row;
-                        SPrintf(fileName, "%s%s", curDir, ents[row].name);
+                        if (strlen(curDir) + strlen(ents[row].name) < sizeof(fileName))
+                            SPrintf(fileName, "%s%s", curDir, ents[row].name);
                     }
                     needRedraw = TRUE;
                 }

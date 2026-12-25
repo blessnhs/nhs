@@ -38,6 +38,7 @@
 #include "../utility.h"
 #include "../usb/devicemanager.h"
 #include "../storage/ahci.h"
+#include "../FS/blockdev.h"
 
 int usb_diskio_read (uint32 sector, uint8 *buffer, uint32 sector_count)
 {
@@ -62,6 +63,7 @@ int usb_diskio_write(uint32 sector, uint8 *buffer, uint32 sector_count)
 	   return -1;
 
    int rst = usb_writeSectors(sector,buffer,sector_count,disk);
+   BlockDev_DropCache();
    if(CE_GOOD == rst)
    {
    		return 1;

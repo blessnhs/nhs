@@ -837,6 +837,11 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
             pProc->files[i].used = FALSE;
         }
     }
+    for (i = 0; i < WIN32_MAX_FINDS; i++)
+    {
+        if (pProc->finds[i].used && pProc->finds[i].entries) FreeMemory(pProc->finds[i].entries);
+        pProc->finds[i].used = FALSE;
+    }
 
     for (i = 0; i < WIN32_MAX_CONTROLS; i++)
     {

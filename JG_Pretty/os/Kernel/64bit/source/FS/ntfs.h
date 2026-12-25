@@ -36,6 +36,11 @@ typedef struct tagNtfsVolume
     NTFS_RUN  bmpRuns[NTFS_MAX_RUNS];
     int       bmpRunCount;
     QWORD     bmpSizeBytes;
+
+    BOOL      mftFragmented;   // $MFT has an $ATTRIBUTE_LIST: it cannot grow here
+    QWORD     allocHint;       // Where to look for free clusters / MFT records
+    QWORD     mftHint;
+    BOOL      scanError;       // The last NTFS_ListDir could not read the whole directory
 } NTFS_VOLUME;
 
 BOOL NTFS_Probe(BLOCKDEV* dev, QWORD partStartLBA);
@@ -44,6 +49,11 @@ int  NTFS_ListDir(NTFS_VOLUME* vol, const char* relPath, VFS_DIRENTRY* entries, 
 BOOL NTFS_ReadFile(NTFS_VOLUME* vol, const char* relPath, void* buf, QWORD maxLen, QWORD* outRead);
 BOOL NTFS_ReadFileAt(NTFS_VOLUME* vol, const char* relPath, QWORD offset, void* buf, QWORD maxLen, QWORD* outRead);
 BOOL NTFS_WriteFile(NTFS_VOLUME* vol, const char* relPath, const void* buf, QWORD len);
+BOOL NTFS_WriteBegin(NTFS_VOLUME* vol, QWORD len, VFS_WRITE_JOB* job);
+BOOL NTFS_WriteChunk(NTFS_VOLUME* vol, const VFS_WRITE_JOB* job, QWORD offset, const void* buf, QWORD len);
+BOOL NTFS_WriteCommit(NTFS_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job);
+void NTFS_WriteAbort(NTFS_VOLUME* vol, VFS_WRITE_JOB* job);
+BOOL NTFS_Stat(NTFS_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out);
 BOOL NTFS_DeleteFile(NTFS_VOLUME* vol, const char* relPath);
 BOOL NTFS_CreateDir(NTFS_VOLUME* vol, const char* relPath);
 BOOL NTFS_DeleteDir(NTFS_VOLUME* vol, const char* relPath);

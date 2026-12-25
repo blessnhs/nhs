@@ -1023,10 +1023,14 @@ static W32_HANDLE WIN32_ABI w32_FindFirstFileA(const char* lpSpec, W32_FIND_DATA
         strcpy(dir, "C:/");
         k_strncpy(fn->pattern, norm, sizeof(fn->pattern));
     }
-    fn->count = VFS_ListDir(dir, fn->entries, VFS_MAX_DIR_ENTRIES);
+    fn->entries = VFS_ListDirAll(dir, &fn->count);
     fn->index = 0;
-    if (fn->count <= 0 || !w32_fill_find_data(fn, lpData))
+    if (!fn->entries || !w32_fill_find_data(fn, lpData))
+    {
+        if (fn->entries) FreeMemory(fn->entries);
+        fn->entries = NULL;
         return W32_INVALID_HANDLE_VALUE;
+    }
     fn->used = TRUE;
     return (W32_HANDLE)(H_FIND_BASE + (QWORD)slot);
 }
@@ -1063,7 +1067,12 @@ static W32_BOOL WIN32_ABI w32_FindClose(W32_HANDLE hFind)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     int idx = find_to_idx(hFind);
-    if (pProc && idx >= 0) pProc->finds[idx].used = FALSE;
+    if (pProc && idx >= 0 && pProc->finds[idx].used)
+    {
+        FreeMemory(pProc->finds[idx].entries);
+        pProc->finds[idx].entries = NULL;
+        pProc->finds[idx].used = FALSE;
+    }
     return 1;
 }
 
@@ -3069,7 +3078,7 @@ static int WIN32_ABI w32_JG_GetVolumes(JG_VOL_INFO* outBuf, int maxCount, int bR
 static int WIN32_ABI w32_JG_ListDir(const char* path, JG_DIR_ENTRY* outBuf, int maxCount)
 {
     if (!path || !outBuf || maxCount <= 0) return -1;
-    if (maxCount > VFS_MAX_DIR_ENTRIES) maxCount = VFS_MAX_DIR_ENTRIES;
+    if (maxCount > 65536) maxCount = 65536;
     VFS_DIRENTRY* tmp = (VFS_DIRENTRY*)AllocateMemory((QWORD)maxCount * sizeof(VFS_DIRENTRY));
     if (!tmp) return -1;
     int cnt = VFS_ListDir(path, tmp, maxCount);

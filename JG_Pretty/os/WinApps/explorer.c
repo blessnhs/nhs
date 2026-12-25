@@ -7,11 +7,11 @@
  * 기능
  *   - 여러 항목 선택(Ctrl/Shift+클릭, Ctrl+A), 복사/이동/삭제/이름 변경/속성, 한글 이름 입력
  *
- * 파일 작업의 안전 규칙 (커널 VFS의 동작 때문에 필요하다)
- *   - 커널 복사는 64MB까지만 읽고도 성공으로 돌려주고, 커널 이동은 그 뒤 원본을 지운다.
- *     그래서 이동은 [복사 -> 크기 확인 -> 원본 삭제]를 앱이 직접 하고 큰 파일은 미리 막는다.
- *   - 커널 폴더 삭제는 비었는지 확인하지 않는다. 그래서 안의 항목을 먼저 지운다.
- *   - 커널 목록은 폴더당 128개까지다. 잘린 목록으로는 폴더를 복사하거나 이동하지 않는다.
+ * 파일 작업의 안전 규칙
+ *   - 이동은 [복사 -> 크기 확인 -> 원본 삭제]를 앱이 직접 한다. 확인에 실패하면 원본을 지우지 않는다.
+ *   - 폴더는 안의 항목을 먼저 지운 뒤에 지운다. 커널도 비어 있지 않은 폴더는 지우지 않는다.
+ *   - 한 폴더에서 MAX_ENTRIES개까지 읽는다. 잘린 목록으로는 폴더를 복사하거나 이동하지 않는다.
+ *   - 리눅스 드라이브(ext2/3/4)는 읽기 전용이다.
  *   - 같은 이름은 덮어쓰지 않고 "이름 (2)"로 만든다.
  */
 #include "utf8_euckr.h"
@@ -183,7 +183,7 @@ DLLIMP int     snprintf(char* buf, size_t cap, const char* fmt, ...);
 #define MENU_ROW       24
 
 #define MAX_VOLS       16
-#define MAX_ENTRIES    128          /* 커널 VFS_MAX_DIR_ENTRIES */
+#define MAX_ENTRIES    4096         /* 한 폴더에서 다루는 항목 수 */
 #define MAX_TREE_NODES 512
 #define MAX_EXPANDED   128
 #define MAX_TREE_DEPTH 10
@@ -192,7 +192,6 @@ DLLIMP int     snprintf(char* buf, size_t cap, const char* fmt, ...);
 #define MAX_NAME_LEN   120
 #define MAX_HISTORY    32
 #define MAX_CRUMBS     16
-#define MAX_COPY_SIZE  (64ULL * 1024 * 1024)
 #define INPUT_CAP      240
 
 #define COL_BG         RGB_W32(15, 23, 42)
@@ -223,7 +222,7 @@ enum { HOT_NONE, HOT_BTN, HOT_ROW, HOT_TREE, HOT_CRUMB, HOT_HEAD, HOT_MENU, HOT_
 
 typedef struct { int depth, isDrive, expanded; char path[MAX_PATH_LEN]; char label[128]; } TREE_NODE;
 typedef struct { RECT rc; char path[MAX_PATH_LEN]; } CRUMB;
-typedef struct { int files, dirs, cut, big, badName; QWORD bytes; } TREE_STAT;
+typedef struct { int files, dirs, cut, badName; QWORD bytes; } TREE_STAT;
 typedef struct { RECT track, thumb; } SCROLLBAR;
 
 typedef struct {
@@ -421,22 +420,28 @@ static int find_name(const JG_DIR_ENTRY* e, int count, const char* name)
     return -1;
 }
 
-/* '?'는 커널이 읽지 못한 글자를 바꾼 것(exFAT 한글)이라 어느 파일인지 확신할 수 없다. */
+/* 커널은 127바이트가 넘는 이름을 줄여서 보여 주므로 어느 파일인지 확신할 수 없다. */
 static int exact_name(const char* name)
 {
-    return name[0] && strlen(name) < 126 && !s_contains(name, "?");
+    return name[0] && strlen(name) < 126;
 }
 
-static int is_exfat(const char* path)
+/* 커널은 리눅스 파일 시스템을 읽기만 한다 */
+static int is_readonly(const char* path)
 {
     for (int i = 0; i < g.volCount; i++)
-        if (low(g.vols[i].letter) == low(path[0])) return s_icmp(g.vols[i].fsName, "exFAT") == 0;
+        if (low(g.vols[i].letter) == low(path[0]))
+        {
+            const char* fs = g.vols[i].fsName;  /* ext2, ext3, ext4 */
+            return fs[0] == 'e' && fs[1] == 'x' && fs[2] == 't';
+        }
     return 0;
 }
 
 static const char* check_name(const char* dir, const char* name)
 {
     int n = (int)strlen(name);
+    if (is_readonly(dir)) return "리눅스 드라이브는 읽기 전용입니다.";
     if (!n) return "이름을 입력하세요.";
     if (n > MAX_NAME_LEN) return "이름이 너무 깁니다.";
     if (name[n - 1] == '.' || name[n - 1] == ' ' || name[0] == ' ') return "이름의 처음이나 끝에 공백, 끝에 점을 쓸 수 없습니다.";
@@ -444,7 +449,6 @@ static const char* check_name(const char* dir, const char* name)
     {
         for (const char* bad = "\\/:*?\"<>|"; *bad; bad++)
             if (name[i] == *bad) return "이름에 \\ / : * ? \" < > | 는 쓸 수 없습니다.";
-        if ((BYTE)name[i] >= 0x80 && is_exfat(dir)) return "exFAT 드라이브에서는 한글 이름을 만들 수 없습니다.";
     }
     return 0;
 }
@@ -459,7 +463,7 @@ static void stat_tree(const char* path, int depth, TREE_STAT* st)
     {
         char child[MAX_PATH_LEN];
         if (!exact_name(e[i].name)) st->badName = 1;
-        if (!e[i].isDir) { st->files++; st->bytes += e[i].size; if (e[i].size > MAX_COPY_SIZE) st->big = 1; continue; }
+        if (!e[i].isDir) { st->files++; st->bytes += e[i].size; continue; }
         st->dirs++;
         if (join(child, path, e[i].name)) stat_tree(child, depth + 1, st); else st->cut = 1;
     }
@@ -469,7 +473,7 @@ static void stat_tree(const char* path, int depth, TREE_STAT* st)
 static void stat_item(const char* path, const JG_DIR_ENTRY* e, TREE_STAT* st)
 {
     if (!exact_name(e->name)) st->badName = 1;
-    if (!e->isDir) { st->files++; st->bytes += e->size; if (e->size > MAX_COPY_SIZE) st->big = 1; return; }
+    if (!e->isDir) { st->files++; st->bytes += e->size; return; }
     st->dirs++;
     stat_tree(path, 1, st);
 }
@@ -479,7 +483,7 @@ static int delete_item(const char* path, int isDir, int depth)
 {
     if (!isDir) return JG_FileOp(2, path, 0);
     if (depth > MAX_TREE_WALK) return 0;
-    for (int pass = 0; pass < 64; pass++)       /* 한 번에 128개까지 읽히므로 빌 때까지 반복한다 */
+    for (int pass = 0; pass < 64; pass++)       /* 한 번에 MAX_ENTRIES개까지 읽히므로 빌 때까지 반복한다 */
     {
         int n, ok = 1;
         JG_DIR_ENTRY* e = list_dir(path, &n);
@@ -523,7 +527,7 @@ static int copy_dir(const char* src, const char* dst, int depth)
     {
         char a[MAX_PATH_LEN], b[MAX_PATH_LEN];
         ok = exact_name(e[i].name) && join(a, src, e[i].name) && join(b, dst, e[i].name) &&
-             (e[i].isDir ? copy_dir(a, b, depth + 1) : e[i].size <= MAX_COPY_SIZE && JG_FileOp(0, a, b));
+             (e[i].isDir ? copy_dir(a, b, depth + 1) : JG_FileOp(0, a, b));
     }
     if (ok) ok = verify_copy(dst, 0, e, n);
     free(e);
@@ -539,9 +543,8 @@ static const char* transfer(const char* src, const JG_DIR_ENTRY* e, const char* 
     if (!join(dst, dstDir, dstName)) return "경로가 너무 깁니다.";
     if (e->isDir && is_inside(src, dst)) return "폴더를 자기 안으로 옮기거나 복사할 수 없습니다.";
     stat_item(src, e, &st);
-    if (st.badName) return "읽을 수 없는 글자가 든 이름이 있습니다.";
-    if (st.big) return "64MB가 넘는 파일은 커널이 끝까지 복사하지 못합니다.";
-    if (st.cut) return "항목이 128개 이상이거나 너무 깊은 폴더입니다.";
+    if (st.badName) return "너무 긴 이름이 있습니다.";
+    if (st.cut) return "항목이 4096개 이상이거나 너무 깊은 폴더입니다.";
     if (!(e->isDir ? copy_dir(src, dst, 1) : JG_FileOp(0, src, dst)) || !verify_copy(dstDir, dstName, e, 1))
     {
         if (!e->isDir) JG_FileOp(2, dst, 0);    /* 방금 만든 불완전한 사본. 폴더는 남겨 둔다. */
@@ -691,6 +694,9 @@ static void add_tree(const char* dir, int depth)
     if (depth > MAX_TREE_DEPTH) return;
     JG_DIR_ENTRY* e = list_dir(dir, &n);
     if (!e) return;
+    int dirs = 0;
+    for (int i = 0; i < n; i++) if (e[i].isDir) e[dirs++] = e[i];
+    n = dirs;
     for (int i = 1; i < n; i++)                 /* 이름순 삽입 정렬 */
     {
         JG_DIR_ENTRY item = e[i];
@@ -701,7 +707,7 @@ static void add_tree(const char* dir, int depth)
     for (int i = 0; i < n && g.treeCount < MAX_TREE_NODES; i++)
     {
         TREE_NODE* t = &g.tree[g.treeCount];
-        if (!e[i].isDir || !join(t->path, dir, e[i].name)) continue;
+        if (!join(t->path, dir, e[i].name)) continue;
         s_copy(t->path + strlen(t->path), "/", 2);
         s_copy(t->label, e[i].name, sizeof(t->label));
         t->depth = depth; t->isDrive = 0;
@@ -794,7 +800,7 @@ static int go(const char* path, int remember)
         for (int i = 0; from[i]; i++) if (from[i] == '/') from[i] = '\0';
     }
     reload(from[0] ? from : 0);
-    if (g.count >= MAX_ENTRIES) say("항목이 많아 처음 128개만 보입니다.");
+    if (g.count >= MAX_ENTRIES) say("항목이 많아 처음 4096개만 보입니다.");
     else g.status[0] = '\0';
 
     if (remember && s_icmp(old, next) != 0)
@@ -867,16 +873,17 @@ static void redraw(void)
 static int button_on(int id)
 {
     QWORD bytes;
-    int n = selected_count(&bytes);
+    int n = selected_count(&bytes), readonly = is_readonly(g.path);
     switch (id)
     {
         case B_BACK:  return g.histPos > 0;
         case B_FWD:   return g.histPos + 1 < g.histCount;
         case B_UP:    return strlen(g.path) > 3;
-        case B_NEWDIR: case B_NEWFILE: return g.path[0] && g.count < MAX_ENTRIES - 1;
-        case B_PASTE: return g.clipCount > 0 && g.count < MAX_ENTRIES - 1;
-        case B_RENAME: return n == 1 && g.count < MAX_ENTRIES;
-        case B_CUT: case B_COPY: case B_DELETE: case B_PROPS: return n > 0;
+        case B_NEWDIR: case B_NEWFILE: return g.path[0] && !readonly && g.count < MAX_ENTRIES - 1;
+        case B_PASTE: return g.clipCount > 0 && !readonly && g.count < MAX_ENTRIES - 1;
+        case B_RENAME: return n == 1 && !readonly && g.count < MAX_ENTRIES;
+        case B_CUT: case B_DELETE: return n > 0 && !readonly;
+        case B_COPY: case B_PROPS: return n > 0;
         default: return 1;
     }
 }
@@ -930,7 +937,7 @@ static void make_new(int isDir)
 {
     char name[128], path[MAX_PATH_LEN];
     if (!button_on(B_NEWDIR)) return;
-    const char* base = is_exfat(g.path) ? (isDir ? "New Folder" : "New File.txt") : (isDir ? "새 폴더" : "새 파일.txt");
+    const char* base = isDir ? "새 폴더" : "새 파일.txt";
     if (!free_name(g.entry, g.count, base, isDir, name) || !join(path, g.path, name)) { say("만들 수 있는 이름이 없습니다."); return; }
     if (!(isDir ? JG_CreateNewDirectory(path) : JG_WriteNewFile(path, "\r\n", 2)))
     {
@@ -989,8 +996,7 @@ static void paste(void)
         if (at < 0) why = "원본이 없어졌습니다.";
         else if (!join(from, g.clipDir, src[at].name)) why = "경로가 너무 깁니다.";
         else if (!free_name(g.entry, g.count, src[at].name, (int)src[at].isDir, name)) why = "비어 있는 이름이 없습니다.";
-        else if (g.count >= MAX_ENTRIES - 1) why = "이 폴더에는 더 넣을 수 없습니다 (128개 제한).";
-        else if (is_exfat(g.path) && check_name(g.path, name)) why = check_name(g.path, name);
+        else if (g.count >= MAX_ENTRIES - 1) why = "이 폴더에는 더 넣을 수 없습니다 (4096개 제한).";
         else why = transfer(from, &src[at], g.path, name, g.clipMove);
         if (!why) { done++; s_copy(last, name, sizeof(last)); }
         reload(last[0] ? last : 0);
@@ -1357,7 +1363,7 @@ static void draw_status(void)
     box(0, top, g.w, g.h, COL_HEAD);
     format_size(size, sizeof(size), bytes);
     if (n) snprintf(info, sizeof(info), "%d개 중 %d개 선택  %s", g.viewCount, n, size);
-    else snprintf(info, sizeof(info), "%d개 항목%s", g.viewCount, g.count >= MAX_ENTRIES ? " (128개까지 표시)" : "");
+    else snprintf(info, sizeof(info), "%d개 항목%s", g.viewCount, g.count >= MAX_ENTRIES ? " (4096개까지 표시)" : "");
     int w = text_width(info);
     text(g.w - 10 - w, top + 4, info, w, COL_DIM);
     if (g.input) { text(g.w - 56 - w, top + 4, JG_ImeIsKorean() ? "한글" : "영문", 32, COL_ACCENT); w += 46; }

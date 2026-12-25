@@ -15,7 +15,8 @@ typedef enum
     VFS_FS_NTFS    = 1,
     VFS_FS_EXFAT   = 2,
     VFS_FS_FAT32   = 3,
-    VFS_FS_FAT16   = 4
+    VFS_FS_FAT16   = 4,
+    VFS_FS_EXT     = 5     // Linux ext2/3/4, read only
 } VFS_FSTYPE;
 
 typedef struct tagVfsDirEntry
@@ -25,11 +26,20 @@ typedef struct tagVfsDirEntry
     QWORD size;
 } VFS_DIRENTRY;
 
+// A file that is being written: the space is reserved, but the file is not in its directory yet
+typedef struct tagVfsWriteJob
+{
+    QWORD len;
+    void* map;            // FAT/exFAT: cluster numbers, NTFS: runs (or the data itself if it is very small)
+    DWORD count;
+    BOOL  contiguous;
+} VFS_WRITE_JOB;
+
 typedef struct tagVfsVolumeInfo
 {
     char         letter;          // 'C', 'D', 'E', ...
     VFS_FSTYPE   fsType;
-    const char*  fsTypeName;      // "NTFS", "exFAT", "FAT32", "FAT16"
+    const char*  fsTypeName;      // "NTFS", "exFAT", "FAT32", "FAT16", "ext4"
     BLOCKDEV_BUS bus;
     const char*  busName;         // "SATA", "IDE", "USB"
     char         devName[24];
@@ -61,6 +71,29 @@ BOOL VFS_ReadFileAt(const char* path, QWORD offset, void* buf, QWORD maxLen, QWO
 BOOL VFS_WriteFile(const char* path, const void* buf, QWORD len);
 BOOL VFS_WriteNewFile(const char* path, const void* buf, QWORD len);
 BOOL VFS_CreateNewDir(const char* path);
+
+// Write a file in pieces (all but the last one a multiple of 4096 bytes). It appears when it is closed.
+typedef struct tagVfsWriter
+{
+    VFS_WRITE_JOB job;
+    QWORD         pos;
+    BOOL          open;
+    char          rel[VFS_MAX_PATH];
+    // The volume
+    VFS_FSTYPE    fsType;
+    QWORD         startLBA;
+    QWORD         sectorCount;
+    char          devName[24];
+    void*         disk;
+} VFS_WRITER;
+
+BOOL VFS_WriterOpen(VFS_WRITER* w, const char* path, QWORD len);
+BOOL VFS_WriterWrite(VFS_WRITER* w, const void* buf, QWORD len);
+BOOL VFS_WriterClose(VFS_WRITER* w);
+void VFS_WriterAbort(VFS_WRITER* w);
+
+BOOL VFS_Stat(const char* path, VFS_DIRENTRY* out);
+VFS_DIRENTRY* VFS_ListDirAll(const char* path, int* outCount);
 BOOL VFS_DeleteFile(const char* path);
 BOOL VFS_CreateDir(const char* path);
 BOOL VFS_DeleteDir(const char* path);
