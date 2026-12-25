@@ -228,7 +228,7 @@ static void SetUpTask( TCB* pstTCB, QWORD qwFlags, QWORD qwEntryPointAddress,
     // 콘텍스트 초기화
     MemSet( pstTCB->stContext.vqRegister, 0, sizeof( pstTCB->stContext.vqRegister ) );
     pstTCB->qwGSBase = 0;
-    pstTCB->qwGSReserved = 0;
+    pstTCB->qwWakeTick = 0;
     
     // 스택에 관련된 RSP, RBP 레지스터 설정
     pstTCB->stContext.vqRegister[ TASK_RSPOFFSET ] = ( QWORD ) pvStackAddress + 
@@ -406,13 +406,22 @@ static TCB* GetNextTaskToRun( WORD bAPICID )
                     vstReadyList[ i ] ) );
             
             // 만약 실행한 횟수보다 리스트의 태스크 수가 더 많으면 현재 우선 순위의
-            // 태스크를 실행함
-            if( gs_vstScheduler[ bAPICID ].viExecuteCount[ i ] < iTaskCount )
+            // 태스크를 실행함. Sleep() 중인 태스크는 뒤로 보내고 다음 태스크를 봄
+            while( gs_vstScheduler[ bAPICID ].viExecuteCount[ i ] < iTaskCount )
             {
                 pstTarget = ( TCB* ) RemoveListFromHeader( 
                     &( gs_vstScheduler[ bAPICID ].vstReadyList[ i ] ) );
                 gs_vstScheduler[ bAPICID ].viExecuteCount[ i ]++;
-                break;            
+                if( ( pstTarget == NULL ) || ( pstTarget->qwWakeTick <= GetTickCount() ) )
+                {
+                    break;
+                }
+                AddListToTail( &( gs_vstScheduler[ bAPICID ].vstReadyList[ i ] ), pstTarget );
+                pstTarget = NULL;
+            }
+            if( pstTarget != NULL )
+            {
+                break;
             }
             // 만약 실행한 횟수가 더 많으면 실행 횟수를 초기화하고 다음 우선 순위로 양보함
             else
@@ -804,7 +813,14 @@ BOOL ScheduleInInterrupt( void )
  */
 void DecreaseProcessorTime( WORD bAPICID )
 {
+    TCB* pstTask = gs_vstScheduler[ bAPICID ].pstRunningTask;
+
     gs_vstScheduler[ bAPICID ].iProcessorTime--;
+    // 유휴 태스크는 깨어난 태스크가 있는지 틱마다 확인하여 바로 양보함
+    if( ( pstTask != NULL ) && ( pstTask->qwFlags & TASK_FLAGS_IDLE ) )
+    {
+        gs_vstScheduler[ bAPICID ].iProcessorTime = 0;
+    }
 }
 
 /**
@@ -1334,9 +1350,6 @@ void IdleTask( void )
     while( 1 )
     {
         // 프로세서 부하는 TimerHandler -> AccountProcessorLoadTick()에서 코어별로 실시간 계산됨
-        // 프로세서의 부하에 따라 쉬게 함
-        HaltProcessorByLoad( bCurrentAPICID );
-        
         // 대기 큐에 대기중인 태스크가 있으면 태스크를 종료함
         if( GetListCount( &( gs_vstScheduler[ bCurrentAPICID ].stWaitList ) ) 
                 > 0 )
@@ -1452,32 +1465,13 @@ void IdleTask( void )
             }
         }
         
-        Schedule();
+        // 깨어 있는 태스크가 없으면 다음 인터럽트까지 쉼
+        if( Schedule() == FALSE )
+        {
+            Hlt();
+        }
     }
 }
-
-/**
- *  측정된 프로세서 부하에 따라 프로세서를 쉬게 함
- */
-void HaltProcessorByLoad( WORD bAPICID )
-{
-    if( gs_vstScheduler[ bAPICID ].qwProcessorLoad < 40 )
-    {
-        Hlt();
-        Hlt();
-        Hlt();
-    }
-    else if( gs_vstScheduler[ bAPICID ].qwProcessorLoad < 80 )
-    {
-        Hlt();
-        Hlt();
-    }
-    else if( gs_vstScheduler[ bAPICID ].qwProcessorLoad < 95 )
-    {
-        Hlt();
-    }
-}
-
 
 //==============================================================================
 //  FPU 관련

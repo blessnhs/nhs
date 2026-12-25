@@ -2,17 +2,16 @@
  *  file    DriverKernel.c
  *  brief   드라이버 파일(.sys)을 적재하고, 드라이버가 부르는 커널 함수를 제공한다
  *
- *  함수의 이름과 동작은 Windows(WDM)를 따른다. IRQL은 두 단계만 있다:
- *  인터럽트가 켜져 있으면 PASSIVE_LEVEL, 꺼져 있으면 DISPATCH_LEVEL이다.
+ *  함수의 이름과 동작은 Windows(WDM)를 따른다. DISPATCH_LEVEL부터는 인터럽트를 끈다.
+ *  Windows 드라이버는 CR8을 IRQL로 직접 읽고 쓰므로 CR8도 함께 바꾼다.
+ *  드라이버에게는 프로세서가 하나인 것처럼 보이고, DPC는 한 번에 하나만 실행한다.
  */
 
-#include "DriverManager.h"
+#include "DriverKernel.h"
 #include "DriverInf.h"
 #include "AssemblyUtility.h"
 #include "DebugLog.h"
 #include "DynamicMemory.h"
-#include "Synchronization.h"
-#include "Task.h"
 #include "Utility.h"
 #include "FS/vfs.h"
 #include "NETPROTOCOL/dhcp.h"
@@ -31,11 +30,23 @@
 #define DK_WLAN_RING        ( 1024 * 1024 )     // 앱이 아직 읽지 않은 무선 프레임
 #define DK_MAX_IMAGESIZE    ( 16 * 1024 * 1024 )
 #define DK_IRP_TIMEOUT_MS   10000
-#define DK_TYPE_THREAD      6
+#define DK_DIRECTORY_LOADCONFIG 10
 
 static DRIVER_IMAGE gs_images[ DK_MAX_IMAGES ];
 static SPINLOCK     gs_threadLock, gs_interruptLock, gs_dpcLock, gs_netLock;
 static QWORD        gs_tscPerUs = 1000;
+
+/* ---------------------------------------------------------------------------
+ * IRQL과 드라이버의 실행 환경
+ * ------------------------------------------------------------------------- */
+#define DK_MSR_GS       0xC0000101ULL
+#define DK_PCR_SIZE     0x400
+#define DK_IRQL_IF      0x40            // dk_raise(): 드라이버가 CR8만 올려서 인터럽트가 켜져 있었다
+#define DK_DEVICE_IRQL  5
+
+static BYTE         gs_pcrs[ DK_MAX_THREADS + 8 ][ DK_PCR_SIZE ] __attribute__(( aligned( 64 ) ));
+static volatile int gs_pcrUsed[ DK_MAX_THREADS + 8 ];
+static BYTE         gs_kernelThread[ 0x800 ];           // 드라이버가 만들지 않은 태스크의 KTHREAD
 
 static BOOL dk_interrupts_enabled( void )
 {
@@ -44,7 +55,112 @@ static BOOL dk_interrupts_enabled( void )
     return ( flags & 0x200 ) ? TRUE : FALSE;
 }
 
-static DRIVER_IMAGE* dk_image_from_address( QWORD address )
+KIRQL dk_irql( void )
+{
+    QWORD level;
+    __asm__ volatile( "mov %%cr8, %0" : "=r"( level ) );
+    return ( KIRQL )level;
+}
+
+static void dk_set_irql( QWORD level ) { __asm__ volatile( "mov %0, %%cr8" : : "r"( level ) : "memory" ); }
+BOOL dk_can_wait( void ) { return ( dk_interrupts_enabled() && dk_irql() < DISPATCH_LEVEL ) ? TRUE : FALSE; }
+
+KIRQL dk_raise( KIRQL level )
+{
+    BOOL previous = SetInterruptFlag( FALSE );
+    KIRQL old = dk_irql();
+    if( !previous && old < DISPATCH_LEVEL ) return DISPATCH_LEVEL;      // 커널이 이미 인터럽트를 껐다
+    if( level > old ) dk_set_irql( level );
+    return ( previous && old >= DISPATCH_LEVEL ) ? old | DK_IRQL_IF : old;
+}
+
+void dk_lower( KIRQL token )
+{
+    KIRQL level = token & 0xF;
+    if( level < DISPATCH_LEVEL || dk_irql() > level ) dk_set_irql( level );
+    if( token & DK_IRQL_IF ) SetInterruptFlag( TRUE );
+    else if( level < DISPATCH_LEVEL )
+    {
+        SetInterruptFlag( TRUE );
+        dk_run_dpcs();
+    }
+}
+
+static QWORD dk_read_gs( void )
+{
+    QWORD high, low;
+    ReadMSR( DK_MSR_GS, &high, &low );
+    return high << 32 | ( low & 0xFFFFFFFFULL );
+}
+
+static void dk_write_gs( QWORD base ) { WriteMSR( DK_MSR_GS, base >> 32, base & 0xFFFFFFFFULL ); }
+
+static void dk_initialize_pcr( BYTE* pcr, PVOID thread )
+{
+    MemSet( pcr, 0, DK_PCR_SIZE );
+    *( QWORD* )( pcr + 0x18 ) = ( QWORD )pcr;           // Self
+    *( QWORD* )( pcr + 0x20 ) = ( QWORD )pcr + 0x180;   // CurrentPrcb. 프로세서 번호(gs:[0x184])는 0이다
+    *( QWORD* )( pcr + 0x188 ) = ( QWORD )thread;       // CurrentThread
+}
+
+void* dk_create_pcr( PVOID thread )
+{
+    for( int i = 1 ; i < ( int )( sizeof( gs_pcrUsed ) / sizeof( gs_pcrUsed[ 0 ] ) ) ; i++ )
+        if( __sync_bool_compare_and_swap( &gs_pcrUsed[ i ], 0, 1 ) )
+        {
+            dk_initialize_pcr( gs_pcrs[ i ], thread );
+            return gs_pcrs[ i ];
+        }
+    return gs_pcrs[ 0 ];
+}
+
+static void dk_free_pcr( void* pcr )
+{
+    int index = ( int )( ( ( BYTE* )pcr - gs_pcrs[ 0 ] ) / DK_PCR_SIZE );
+    if( index > 0 ) __atomic_store_n( &gs_pcrUsed[ index ], 0, __ATOMIC_RELEASE );
+}
+
+void dk_set_task_pcr( void* pcr )
+{
+    BOOL previous = SetInterruptFlag( FALSE );
+    GetRunningTask( GetAPICID() )->qwGSBase = ( QWORD )( pcr ? pcr : gs_pcrs[ 0 ] );
+    dk_write_gs( ( QWORD )( pcr ? pcr : gs_pcrs[ 0 ] ) );
+    SetInterruptFlag( previous );
+}
+
+void dk_enter( DK_CONTEXT* c )
+{
+    BOOL previous = SetInterruptFlag( FALSE );
+    c->task = NULL;
+    c->irql = dk_irql();
+    c->gs = dk_read_gs();
+    if( !previous && c->irql < DISPATCH_LEVEL ) dk_set_irql( DISPATCH_LEVEL );
+    c->changed = ( c->gs < ( QWORD )gs_pcrs || c->gs >= ( QWORD )gs_pcrs + sizeof( gs_pcrs ) ) ? TRUE : FALSE;
+    if( c->changed )                                    // 앱의 태스크이면 TEB가 있다
+    {
+        if( previous && ( c->task = GetRunningTask( GetAPICID() ) ) != NULL )
+        {
+            c->taskGs = c->task->qwGSBase;
+            c->task->qwGSBase = ( QWORD )gs_pcrs[ 0 ];                  // 기다리는 동안 다른 태스크로 바뀔 수 있다
+        }
+        dk_write_gs( ( QWORD )gs_pcrs[ 0 ] );
+    }
+    SetInterruptFlag( previous );
+}
+
+void dk_leave( const DK_CONTEXT* c )
+{
+    BOOL previous = SetInterruptFlag( FALSE );
+    if( c->task ) c->task->qwGSBase = c->taskGs;
+    if( c->changed ) dk_write_gs( c->gs );
+    dk_set_irql( c->irql );
+    SetInterruptFlag( previous );
+}
+
+/* ---------------------------------------------------------------------------
+ * 적재한 드라이버
+ * ------------------------------------------------------------------------- */
+DRIVER_IMAGE* dk_image_from_address( QWORD address )
 {
     for( int i = 0 ; i < DK_MAX_IMAGES ; i++ )
         if( gs_images[ i ].used && gs_images[ i ].base && address >= ( QWORD )gs_images[ i ].base &&
@@ -66,19 +182,19 @@ BOOL DriverKernel_ResolveAddress( QWORD address, char* out, int capacity )
 /* ---------------------------------------------------------------------------
  * 메모리
  * ------------------------------------------------------------------------- */
-static PVOID NTAPI dk_ExAllocatePoolWithTag( ULONG type, SIZE_T size, ULONG tag )
+PVOID NTAPI dk_ExAllocatePoolWithTag( ULONG type, SIZE_T size, ULONG tag )
 {
     ( void )type; ( void )tag;
     return AllocateMemory( size ? size : 1 );
 }
 
-static void NTAPI dk_ExFreePoolWithTag( PVOID p, ULONG tag )
+void NTAPI dk_ExFreePoolWithTag( PVOID p, ULONG tag )
 {
     ( void )tag;
     if( p ) FreeMemory( p );
 }
 
-static PVOID NTAPI dk_MmMapIoSpace( PHYSICAL_ADDRESS address, SIZE_T size, ULONG cacheType )
+PVOID NTAPI dk_MmMapIoSpace( PHYSICAL_ADDRESS address, SIZE_T size, ULONG cacheType )
 {
     ( void )cacheType;
     if( !address.QuadPart || !size ) return NULL;
@@ -89,7 +205,7 @@ static PVOID NTAPI dk_MmMapIoSpace( PHYSICAL_ADDRESS address, SIZE_T size, ULONG
 static void NTAPI dk_MmUnmapIoSpace( PVOID address, SIZE_T size ) { ( void )address; ( void )size; }
 
 /* 페이지 단위로 정렬한다. 원래 주소는 바로 앞에 적어 둔다 */
-static PVOID NTAPI dk_MmAllocateContiguousMemory( SIZE_T size, PHYSICAL_ADDRESS highest )
+PVOID NTAPI dk_MmAllocateContiguousMemory( SIZE_T size, PHYSICAL_ADDRESS highest )
 {
     BYTE* raw = ( BYTE* )AllocateMemory( size + 4096 + sizeof( void* ) );
     if( !raw ) return NULL;
@@ -103,7 +219,7 @@ static PVOID NTAPI dk_MmAllocateContiguousMemory( SIZE_T size, PHYSICAL_ADDRESS 
     return p;
 }
 
-static void NTAPI dk_MmFreeContiguousMemory( PVOID p )
+void NTAPI dk_MmFreeContiguousMemory( PVOID p )
 {
     if( p ) FreeMemory( ( ( void** )p )[ -1 ] );
 }
@@ -115,7 +231,7 @@ static PHYSICAL_ADDRESS NTAPI dk_MmGetPhysicalAddress( PVOID p )
     return address;
 }
 
-static void* NTAPI dk_memcpy( void* d, const void* s, SIZE_T n )
+void* NTAPI dk_memcpy( void* d, const void* s, SIZE_T n )
 {
     BYTE* to = ( BYTE* )d;
     const BYTE* from = ( const BYTE* )s;
@@ -126,27 +242,14 @@ static void* NTAPI dk_memcpy( void* d, const void* s, SIZE_T n )
     return d;
 }
 
-static void* NTAPI dk_memset( void* d, int v, SIZE_T n )
+void* NTAPI dk_memset( void* d, int v, SIZE_T n )
 {
     void* to = d;
     __asm__ volatile( "rep stosb" : "+D"( to ), "+c"( n ) : "a"( v ) : "memory" );
     return d;
 }
 
-static ULONG NTAPI dk_DbgPrint( const char* format, ... )
-{
-    char text[ 256 ];
-    DRIVER_IMAGE* image = dk_image_from_address( ( QWORD )__builtin_return_address( 0 ) );
-    __builtin_ms_va_list ap;
-    __builtin_ms_va_start( ap, format );
-    int n = Win32_VFormat( text, sizeof( text ), format, ap );
-    __builtin_ms_va_end( ap );
-    while( n > 0 && ( text[ n - 1 ] == '\n' || text[ n - 1 ] == '\r' ) ) text[ --n ] = '\0';
-    DebugLog_Write( "DRIVER", "%s: %s", image ? image->name : "?", text );
-    return 0;
-}
-
-static void NTAPI dk_RtlInitUnicodeString( UNICODE_STRING* s, const WCHAR* text )
+void NTAPI dk_RtlInitUnicodeString( UNICODE_STRING* s, const WCHAR* text )
 {
     int n = 0;
     while( text && text[ n ] && n < 0x7FFE ) n++;
@@ -158,20 +261,30 @@ static void NTAPI dk_RtlInitUnicodeString( UNICODE_STRING* s, const WCHAR* text 
 /* ---------------------------------------------------------------------------
  * 지연 프로시저 호출(DPC)과 스핀락
  * ------------------------------------------------------------------------- */
-static KDPC*        gs_dpcHead;
-static KDPC*        gs_dpcTail;
-static volatile int gs_dpcRunning;
+static KDPC*         gs_dpcHead;
+static KDPC*         gs_dpcTail;
+static volatile BOOL gs_dpcRunning;
 
-static void dk_run_dpcs( void )
+/* 대기열의 DPC를 모두 실행한다. 다른 코어가 실행 중이면 그 코어가 마저 실행한다 */
+void dk_run_dpcs( void )
 {
-    if( !gs_dpcHead ) return;
+    DK_CONTEXT context;
+    if( !gs_dpcHead || gs_dpcRunning ) return;
     BOOL previous = SetInterruptFlag( FALSE );
+    LockForSpinLock( &gs_dpcLock );
+    BOOL mine = gs_dpcRunning ? FALSE : TRUE;
+    if( mine ) gs_dpcRunning = TRUE;
+    UnlockForSpinLock( &gs_dpcLock );
+    if( !mine ) { SetInterruptFlag( previous ); return; }
+    dk_enter( &context );
+    dk_set_irql( DISPATCH_LEVEL );
     while( TRUE )
     {
         LockForSpinLock( &gs_dpcLock );
         KDPC* dpc = gs_dpcHead;
         if( !dpc )
         {
+            gs_dpcRunning = FALSE;
             UnlockForSpinLock( &gs_dpcLock );
             break;
         }
@@ -179,15 +292,14 @@ static void dk_run_dpcs( void )
         if( !gs_dpcHead ) gs_dpcTail = NULL;
         KDPC call = *dpc;
         dpc->DpcData = NULL;                            // 지금부터 다시 넣을 수 있다
-        __sync_fetch_and_add( &gs_dpcRunning, 1 );
         UnlockForSpinLock( &gs_dpcLock );
         call.DeferredRoutine( dpc, call.DeferredContext, call.SystemArgument1, call.SystemArgument2 );
-        __sync_fetch_and_sub( &gs_dpcRunning, 1 );
     }
+    dk_leave( &context );
     SetInterruptFlag( previous );
 }
 
-static void NTAPI dk_KeInitializeDpc( KDPC* dpc, PKDEFERRED_ROUTINE routine, PVOID context )
+void NTAPI dk_KeInitializeDpc( KDPC* dpc, PKDEFERRED_ROUTINE routine, PVOID context )
 {
     MemSet( dpc, 0, sizeof( *dpc ) );
     dpc->Type = 0x13;
@@ -195,7 +307,7 @@ static void NTAPI dk_KeInitializeDpc( KDPC* dpc, PKDEFERRED_ROUTINE routine, PVO
     dpc->DeferredContext = context;
 }
 
-static BOOLEAN NTAPI dk_KeInsertQueueDpc( KDPC* dpc, PVOID arg1, PVOID arg2 )
+BOOLEAN NTAPI dk_KeInsertQueueDpc( KDPC* dpc, PVOID arg1, PVOID arg2 )
 {
     LockForSpinLock( &gs_dpcLock );
     if( dpc->DpcData )
@@ -210,32 +322,46 @@ static BOOLEAN NTAPI dk_KeInsertQueueDpc( KDPC* dpc, PVOID arg1, PVOID arg2 )
     if( gs_dpcTail ) gs_dpcTail->Next = dpc; else gs_dpcHead = dpc;
     gs_dpcTail = dpc;
     UnlockForSpinLock( &gs_dpcLock );
-    if( dk_interrupts_enabled() ) dk_run_dpcs();        // 아니면 인터럽트나 스핀락이 끝날 때 실행한다
+    if( dk_can_wait() ) dk_run_dpcs();                  // 아니면 인터럽트나 스핀락이 끝날 때 실행한다
     return TRUE;
 }
 
-static void NTAPI dk_KeFlushQueuedDpcs( void )
+BOOLEAN NTAPI dk_KeRemoveQueueDpc( KDPC* dpc )
 {
+    BOOLEAN removed = FALSE;
+    LockForSpinLock( &gs_dpcLock );
+    for( KDPC *p = gs_dpcHead, *before = NULL ; p ; before = p, p = p->Next )
+        if( p == dpc )
+        {
+            if( before ) before->Next = p->Next; else gs_dpcHead = p->Next;
+            if( gs_dpcTail == p ) gs_dpcTail = before;
+            dpc->DpcData = NULL;
+            removed = TRUE;
+            break;
+        }
+    UnlockForSpinLock( &gs_dpcLock );
+    return removed;
+}
+
+void NTAPI dk_KeFlushQueuedDpcs( void )
+{
+    if( !dk_can_wait() ) return;
     dk_run_dpcs();
-    while( gs_dpcHead || gs_dpcRunning > 0 ) Sleep( 1 );
+    while( gs_dpcHead || gs_dpcRunning ) { Sleep( 1 ); dk_run_dpcs(); }
 }
 
 static KIRQL NTAPI dk_KeAcquireSpinLockRaiseToDpc( KSPIN_LOCK* lock )
 {
-    BOOL previous = SetInterruptFlag( FALSE );
+    KIRQL token = dk_raise( DISPATCH_LEVEL );
     while( __sync_lock_test_and_set( lock, 1 ) )
         while( *( volatile KSPIN_LOCK* )lock ) Pause();
-    return previous ? PASSIVE_LEVEL : DISPATCH_LEVEL;
+    return token;
 }
 
 static void NTAPI dk_KeReleaseSpinLock( KSPIN_LOCK* lock, KIRQL irql )
 {
     __sync_lock_release( lock );
-    if( irql == PASSIVE_LEVEL )
-    {
-        SetInterruptFlag( TRUE );
-        dk_run_dpcs();
-    }
+    dk_lower( irql );
 }
 
 /* ---------------------------------------------------------------------------
@@ -254,30 +380,53 @@ static BOOL         gs_irqInstalled[ 16 ];
 
 static void dk_run_interrupt( pciDev_t* irq )
 {
+    DK_CONTEXT context;
+    dk_enter( &context );
+    dk_set_irql( DK_DEVICE_IRQL );
     LockForSpinLock( &gs_interruptLock );
     for( int i = 0 ; i < DK_MAX_INTERRUPTS ; i++ )
         if( gs_interrupts[ i ].used && gs_interrupts[ i ].irq == ( ULONG )( QWORD )irq )
             gs_interrupts[ i ].routine( &gs_interrupts[ i ], gs_interrupts[ i ].context );
     UnlockForSpinLock( &gs_interruptLock );
-    dk_run_dpcs();
+    dk_leave( &context );
+    if( context.irql < DISPATCH_LEVEL ) dk_run_dpcs();
+}
+
+void dk_lock_interrupts( void )   { LockForSpinLock( &gs_interruptLock ); }
+void dk_unlock_interrupts( void ) { UnlockForSpinLock( &gs_interruptLock ); }
+
+BOOL dk_run_isr( PVOID interrupt )
+{
+    DK_INTERRUPT* p = ( DK_INTERRUPT* )interrupt;
+    DK_CONTEXT context;
+    BOOL handled = FALSE;
+    dk_lock_interrupts();
+    dk_enter( &context );
+    dk_set_irql( DK_DEVICE_IRQL );
+    if( p->used ) handled = p->routine( p, p->context ) ? TRUE : FALSE;
+    dk_leave( &context );
+    dk_unlock_interrupts();
+    return handled;
 }
 
 /* irq.c는 처리 함수에 장치 포인터를 그대로 넘긴다. 여기서는 IRQ 번호를 담는다.
    인터럽트 진입 코드는 XMM을 저장하지 않고, TS가 켜진 채 XMM을 쓰면 예외 7이 같은 IST 스택을 덮어쓴다.
    드라이버와 NTAPI 함수는 XMM을 쓰므로 여기서 저장하고 되돌린다 */
-static void dk_interrupt( pciDev_t* irq )
+void dk_run_in_interrupt( void ( *run )( void* ), void* argument )
 {
     BYTE fpu[ 512 ] __attribute__(( aligned( 16 ) ));
     QWORD cr0;
     __asm__ volatile( "mov %%cr0, %0" : "=r"( cr0 ) );
     ClearTS();
     SaveFPUContext( fpu );
-    dk_run_interrupt( irq );
+    run( argument );
     LoadFPUContext( fpu );
     if( cr0 & 8 ) SetTS();
 }
 
-static NTSTATUS NTAPI dk_IoConnectInterrupt( PVOID* interrupt, PKSERVICE_ROUTINE routine, PVOID context, KSPIN_LOCK* lock,
+static void dk_interrupt( pciDev_t* irq ) { dk_run_in_interrupt( ( void ( * )( void* ) )dk_run_interrupt, irq ); }
+
+NTSTATUS NTAPI dk_IoConnectInterrupt( PVOID* interrupt, PKSERVICE_ROUTINE routine, PVOID context, KSPIN_LOCK* lock,
                                              ULONG vector, KIRQL irql, KIRQL syncIrql, ULONG mode, BOOLEAN share,
                                              KAFFINITY affinity, BOOLEAN saveFloat )
 {
@@ -302,7 +451,7 @@ static NTSTATUS NTAPI dk_IoConnectInterrupt( PVOID* interrupt, PKSERVICE_ROUTINE
     return *interrupt ? STATUS_SUCCESS : STATUS_INSUFFICIENT_RESOURCES;
 }
 
-static void NTAPI dk_IoDisconnectInterrupt( PVOID interrupt )
+void NTAPI dk_IoDisconnectInterrupt( PVOID interrupt )
 {
     DK_INTERRUPT* p = ( DK_INTERRUPT* )interrupt;
     if( !p ) return;
@@ -322,11 +471,12 @@ typedef struct
     PKSTART_ROUTINE   routine;
     PVOID             context;
     DRIVER_IMAGE*     image;
+    void*             pcr;
 } DK_THREAD;
 
 static DK_THREAD gs_threads[ DK_MAX_THREADS ];
 
-static void NTAPI dk_KeInitializeEvent( KEVENT* event, EVENT_TYPE type, BOOLEAN state )
+void NTAPI dk_KeInitializeEvent( KEVENT* event, EVENT_TYPE type, BOOLEAN state )
 {
     MemSet( event, 0, sizeof( *event ) );
     event->Header.Type = ( UCHAR )type;
@@ -334,15 +484,88 @@ static void NTAPI dk_KeInitializeEvent( KEVENT* event, EVENT_TYPE type, BOOLEAN 
     event->Header.SignalState = state ? 1 : 0;
 }
 
-static LONG NTAPI dk_KeSetEvent( KEVENT* event, LONG increment, BOOLEAN wait )
+LONG NTAPI dk_KeSetEvent( KEVENT* event, LONG increment, BOOLEAN wait )
 {
     ( void )increment; ( void )wait;
     return __atomic_exchange_n( &event->Header.SignalState, 1, __ATOMIC_ACQ_REL );
 }
 
-static void NTAPI dk_KeClearEvent( KEVENT* event ) { __atomic_store_n( &event->Header.SignalState, 0, __ATOMIC_RELEASE ); }
+void NTAPI dk_KeClearEvent( KEVENT* event ) { __atomic_store_n( &event->Header.SignalState, 0, __ATOMIC_RELEASE ); }
 
-static NTSTATUS NTAPI dk_KeWaitForSingleObject( PVOID object, ULONG reason, CHAR mode, BOOLEAN alertable, LARGE_INTEGER* timeout )
+static QWORD dk_task_id( void )
+{
+    BOOL previous = SetInterruptFlag( FALSE );
+    TCB* task = GetRunningTask( GetAPICID() );
+    QWORD id = task ? task->stLink.qwID : 0;
+    SetInterruptFlag( previous );
+    return id;
+}
+
+/* 기다리던 객체가 신호 상태이면 가져온다 */
+static BOOL dk_try_acquire( DISPATCHER_HEADER* h )
+{
+    LONG state = __atomic_load_n( &h->SignalState, __ATOMIC_ACQUIRE );
+    switch( h->Type )
+    {
+    case SynchronizationEvent:
+    case DK_TYPE_SYNCTIMER:
+        return __sync_bool_compare_and_swap( &h->SignalState, 1, 0 ) ? TRUE : FALSE;
+    case DK_TYPE_SEMAPHORE:
+        while( state > 0 )
+        {
+            if( __sync_bool_compare_and_swap( &h->SignalState, state, state - 1 ) ) return TRUE;
+            state = __atomic_load_n( &h->SignalState, __ATOMIC_ACQUIRE );
+        }
+        return FALSE;
+    case DK_TYPE_MUTEX:                                 // 가진 태스크는 다시 가져갈 수 있다 (상태가 음수가 된다)
+        if( state <= 0 && ( ( KMUTANT* )h )->OwnerThread == dk_task_id() )
+        {
+            __sync_fetch_and_sub( &h->SignalState, 1 );
+            return TRUE;
+        }
+        if( !__sync_bool_compare_and_swap( &h->SignalState, 1, 0 ) ) return FALSE;
+        ( ( KMUTANT* )h )->OwnerThread = dk_task_id();
+        return TRUE;
+    }
+    return ( state > 0 ) ? TRUE : FALSE;
+}
+
+LONG NTAPI dk_KeReleaseMutex( KMUTANT* mutex, BOOLEAN wait )
+{
+    ( void )wait;
+    LONG state = mutex->Header.SignalState;
+    if( mutex->OwnerThread != dk_task_id() ) return state;
+    if( state == 0 ) mutex->OwnerThread = 0;
+    __sync_fetch_and_add( &mutex->Header.SignalState, 1 );
+    return state;
+}
+
+NTSTATUS NTAPI dk_KeWaitForMultipleObjects( ULONG count, PVOID objects[], ULONG type, ULONG reason, CHAR mode,
+                                            BOOLEAN alertable, LARGE_INTEGER* timeout, PVOID blocks )
+{
+    QWORD start = GetTickCount();
+    QWORD limit = !timeout ? ~0ULL : timeout->QuadPart < 0 ? ( QWORD )( -timeout->QuadPart + 9999 ) / 10000 : 0;
+    ( void )reason; ( void )mode; ( void )alertable; ( void )blocks;
+    while( TRUE )
+    {
+        ULONG ready = 0;
+        for( ULONG i = 0 ; i < count ; i++ )
+        {
+            DISPATCHER_HEADER* h = ( DISPATCHER_HEADER* )objects[ i ];
+            if( type == 1 ) { if( dk_try_acquire( h ) ) return ( NTSTATUS )i; }     // WaitAny
+            else if( h->SignalState > 0 ) ready++;
+        }
+        if( type == 0 && ready == count )
+        {
+            for( ULONG i = 0 ; i < count ; i++ ) dk_try_acquire( ( DISPATCHER_HEADER* )objects[ i ] );
+            return STATUS_SUCCESS;
+        }
+        if( GetTickCount() - start >= limit || !dk_can_wait() ) return STATUS_TIMEOUT;
+        Sleep( 1 );
+    }
+}
+
+NTSTATUS NTAPI dk_KeWaitForSingleObject( PVOID object, ULONG reason, CHAR mode, BOOLEAN alertable, LARGE_INTEGER* timeout )
 {
     DISPATCHER_HEADER* h = ( DISPATCHER_HEADER* )object;
     QWORD start = GetTickCount();
@@ -350,10 +573,8 @@ static NTSTATUS NTAPI dk_KeWaitForSingleObject( PVOID object, ULONG reason, CHAR
     ( void )reason; ( void )mode; ( void )alertable;
     while( TRUE )
     {
-        if( h->Type == SynchronizationEvent ? __sync_bool_compare_and_swap( &h->SignalState, 1, 0 ) :
-                                              __atomic_load_n( &h->SignalState, __ATOMIC_ACQUIRE ) > 0 )
-            return STATUS_SUCCESS;
-        if( GetTickCount() - start >= limit || !dk_interrupts_enabled() ) return STATUS_TIMEOUT;
+        if( dk_try_acquire( h ) ) return STATUS_SUCCESS;
+        if( GetTickCount() - start >= limit || !dk_can_wait() ) return STATUS_TIMEOUT;
         Sleep( 1 );
     }
 }
@@ -385,10 +606,7 @@ static void dk_thread_release( DK_THREAD* t ) { __sync_fetch_and_sub( &t->refs, 
 
 static DK_THREAD* dk_current_thread( void )
 {
-    BOOL previous = SetInterruptFlag( FALSE );
-    TCB* task = GetRunningTask( GetAPICID() );
-    QWORD id = task ? task->stLink.qwID : 0;
-    SetInterruptFlag( previous );
+    QWORD id = dk_task_id();
     for( int i = 0 ; i < DK_MAX_THREADS ; i++ )
         if( gs_threads[ i ].refs > 0 && gs_threads[ i ].taskId == id && id ) return &gs_threads[ i ];
     return NULL;
@@ -400,6 +618,8 @@ static NTSTATUS NTAPI dk_PsTerminateSystemThread( NTSTATUS status )
     DK_THREAD* t = dk_current_thread();
     if( !t ) return STATUS_INVALID_PARAMETER;
     t->taskId = 0;
+    dk_set_task_pcr( NULL );
+    dk_free_pcr( t->pcr );
     __sync_fetch_and_sub( &t->image->threads, 1 );
     __atomic_store_n( &t->header.SignalState, 1, __ATOMIC_RELEASE );
     dk_thread_release( t );
@@ -411,6 +631,7 @@ static void dk_thread_entry( void )
 {
     DK_THREAD* t;
     while( ( t = dk_current_thread() ) == NULL ) Sleep( 1 );    // 만든 쪽이 태스크 ID를 적을 때까지
+    dk_set_task_pcr( t->pcr );
     t->routine( t->context );
     dk_PsTerminateSystemThread( STATUS_SUCCESS );
 }
@@ -436,12 +657,14 @@ static NTSTATUS NTAPI dk_PsCreateSystemThread( HANDLE* handle, ULONG access, PVO
     t->routine = routine;
     t->context = context;
     t->image = image;
+    t->pcr = dk_create_pcr( t );
     __sync_fetch_and_add( &image->threads, 1 );
     TCB* task = CreateTask( TASK_FLAGS_MEDIUM | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM, 0, 0,
                             ( QWORD )dk_thread_entry, TASK_LOADBALANCINGID );
     if( !task )
     {
         __sync_fetch_and_sub( &image->threads, 1 );
+        dk_free_pcr( t->pcr );
         t->refs = 0;
         return STATUS_INSUFFICIENT_RESOURCES;
     }
@@ -450,21 +673,18 @@ static NTSTATUS NTAPI dk_PsCreateSystemThread( HANDLE* handle, ULONG access, PVO
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS NTAPI dk_ObReferenceObjectByHandle( HANDLE handle, ULONG access, PVOID type, CHAR mode, PVOID* object, PVOID info )
+BOOL dk_is_thread( const void* object )
 {
-    ( void )access; ( void )type; ( void )mode; ( void )info;
-    __sync_fetch_and_add( &( ( DK_THREAD* )handle )->refs, 1 );
-    *object = handle;
-    return STATUS_SUCCESS;
+    return ( ( const BYTE* )object >= ( const BYTE* )gs_threads &&
+             ( const BYTE* )object < ( const BYTE* )( gs_threads + DK_MAX_THREADS ) ) ? TRUE : FALSE;
 }
 
-static LONGLONG NTAPI dk_ObfDereferenceObject( PVOID object ) { dk_thread_release( ( DK_THREAD* )object ); return 0; }
-static NTSTATUS NTAPI dk_ZwClose( HANDLE handle ) { dk_thread_release( ( DK_THREAD* )handle ); return STATUS_SUCCESS; }
+void dk_thread_reference( PVOID thread, int count ) { __sync_fetch_and_add( &( ( DK_THREAD* )thread )->refs, count ); }
 
 /* ---------------------------------------------------------------------------
  * 장치 객체와 IRP
  * ------------------------------------------------------------------------- */
-static NTSTATUS NTAPI dk_IoCreateDevice( DRIVER_OBJECT* driver, ULONG extensionSize, UNICODE_STRING* name, ULONG type,
+NTSTATUS NTAPI dk_IoCreateDevice( DRIVER_OBJECT* driver, ULONG extensionSize, UNICODE_STRING* name, ULONG type,
                                          ULONG characteristics, BOOLEAN exclusive, DEVICE_OBJECT** device )
 {
     ( void )name; ( void )exclusive;
@@ -488,7 +708,7 @@ static NTSTATUS NTAPI dk_IoCreateDevice( DRIVER_OBJECT* driver, ULONG extensionS
     return STATUS_SUCCESS;
 }
 
-static void NTAPI dk_IoDeleteDevice( DEVICE_OBJECT* device )
+void NTAPI dk_IoDeleteDevice( DEVICE_OBJECT* device )
 {
     if( !device ) return;
     for( DEVICE_OBJECT** p = &device->DriverObject->DeviceObject ; *p ; p = &( *p )->NextDevice )
@@ -496,7 +716,7 @@ static void NTAPI dk_IoDeleteDevice( DEVICE_OBJECT* device )
     FreeMemory( device );
 }
 
-static DEVICE_OBJECT* NTAPI dk_IoAttachDeviceToDeviceStack( DEVICE_OBJECT* source, DEVICE_OBJECT* target )
+DEVICE_OBJECT* NTAPI dk_IoAttachDeviceToDeviceStack( DEVICE_OBJECT* source, DEVICE_OBJECT* target )
 {
     while( target->AttachedDevice ) target = target->AttachedDevice;
     target->AttachedDevice = source;
@@ -504,9 +724,9 @@ static DEVICE_OBJECT* NTAPI dk_IoAttachDeviceToDeviceStack( DEVICE_OBJECT* sourc
     return target;
 }
 
-static void NTAPI dk_IoDetachDevice( DEVICE_OBJECT* target ) { target->AttachedDevice = NULL; }
+void NTAPI dk_IoDetachDevice( DEVICE_OBJECT* target ) { target->AttachedDevice = NULL; }
 
-static NTSTATUS NTAPI dk_IofCallDriver( DEVICE_OBJECT* device, IRP* irp )
+NTSTATUS NTAPI dk_IofCallDriver( DEVICE_OBJECT* device, IRP* irp )
 {
     irp->CurrentLocation--;
     irp->CurrentStackLocation--;
@@ -535,7 +755,8 @@ static void NTAPI dk_IofCompleteRequest( IRP* irp, CHAR boost )
         else if( irp->PendingReturned && !last )
             irp->CurrentStackLocation->Control |= SL_PENDING_RETURNED;
     }
-    if( irp->UserEvent ) dk_KeSetEvent( irp->UserEvent, 0, FALSE );
+    if( irp->AllocationFlags ) DriverNtos_CompleteBuiltIrp( irp );
+    else if( irp->UserEvent ) dk_KeSetEvent( irp->UserEvent, 0, FALSE );
 }
 
 void DriverKernel_CompleteRequest( IRP* irp, NTSTATUS status )
@@ -577,7 +798,10 @@ NTSTATUS DriverKernel_CallPnp( DEVICE_OBJECT* pdo, UCHAR minor, CM_RESOURCE_LIST
     s->Parameters.StartDevice.AllocatedResources = resources;
     s->Parameters.StartDevice.AllocatedResourcesTranslated = resources;
 
+    DK_CONTEXT context;
+    dk_enter( &context );
     dk_IofCallDriver( top, irp );
+    dk_leave( &context );
     LARGE_INTEGER timeout;
     timeout.QuadPart = -( LONGLONG )DK_IRP_TIMEOUT_MS * 10000;
     if( dk_KeWaitForSingleObject( event, 0, 0, FALSE, &timeout ) != STATUS_SUCCESS )
@@ -664,7 +888,12 @@ static unsigned dk_net_write( int index, char* buffer, unsigned length )
     unsigned sent = 0;
     LockForSpinLock( &gs_netLock );
     if( gs_adapters[ index ].alive )
+    {
+        DK_CONTEXT context;
+        dk_enter( &context );
         sent = gs_adapters[ index ].send( gs_adapters[ index ].context, buffer, length ) ? length : 0;
+        dk_leave( &context );
+    }
     UnlockForSpinLock( &gs_netLock );
     return sent;
 }
@@ -703,7 +932,7 @@ BOOL DriverKernel_OwnsNetwork( const void* netif )
     return FALSE;
 }
 
-static void NTAPI dk_JgNetSetLink( PVOID adapter, BOOLEAN up )
+void NTAPI dk_JgNetSetLink( PVOID adapter, BOOLEAN up )
 {
     DK_ADAPTER* a = ( DK_ADAPTER* )adapter;
     if( !a || a->link == up ) return;
@@ -712,7 +941,7 @@ static void NTAPI dk_JgNetSetLink( PVOID adapter, BOOLEAN up )
     a->link = up;
 }
 
-static PVOID NTAPI dk_JgNetRegisterAdapter( const UCHAR mac[ 6 ], PJG_NET_SEND send, PVOID context, BOOLEAN linkUp )
+PVOID NTAPI dk_JgNetRegisterAdapter( const UCHAR mac[ 6 ], PJG_NET_SEND send, PVOID context, BOOLEAN linkUp )
 {
     DK_ADAPTER* a = NULL;
     BOOL known = FALSE;
@@ -750,7 +979,7 @@ static PVOID NTAPI dk_JgNetRegisterAdapter( const UCHAR mac[ 6 ], PJG_NET_SEND s
     return a;
 }
 
-static void NTAPI dk_JgNetUnregisterAdapter( PVOID adapter )
+void NTAPI dk_JgNetUnregisterAdapter( PVOID adapter )
 {
     DK_ADAPTER* a = ( DK_ADAPTER* )adapter;
     if( !a ) return;
@@ -761,7 +990,7 @@ static void NTAPI dk_JgNetUnregisterAdapter( PVOID adapter )
     netif_detach( a->netif );
 }
 
-static void NTAPI dk_JgNetIndicateReceive( PVOID adapter, const void* frame, ULONG length )
+void NTAPI dk_JgNetIndicateReceive( PVOID adapter, const void* frame, ULONG length )
 {
     DK_ADAPTER* a = ( DK_ADAPTER* )adapter;
     if( a && a->alive && length >= 14 ) netdev_rx_add_queue( a->dev, ( char* )frame, length );
@@ -1065,19 +1294,18 @@ static NTSTATUS NTAPI dk_JgUsbBulk( DEVICE_OBJECT* pdo, UCHAR endpoint, PVOID bu
 /* ---------------------------------------------------------------------------
  * 드라이버가 가져갈 수 있는 함수
  * ------------------------------------------------------------------------- */
-#define DK_EXPORT( name ) { #name, ( void* )dk_##name }
-static const struct { const char* name; void* function; } gs_ntExports[] = {
+static const DK_EXPORT_ENTRY gs_ntExports[] = {
     DK_EXPORT( ExAllocatePoolWithTag ), DK_EXPORT( ExFreePoolWithTag ), DK_EXPORT( MmMapIoSpace ), DK_EXPORT( MmUnmapIoSpace ),
     DK_EXPORT( MmAllocateContiguousMemory ), DK_EXPORT( MmFreeContiguousMemory ), DK_EXPORT( MmGetPhysicalAddress ),
-    DK_EXPORT( memcpy ), { "memmove", ( void* )dk_memcpy }, DK_EXPORT( memset ), DK_EXPORT( DbgPrint ), DK_EXPORT( RtlInitUnicodeString ),
-    DK_EXPORT( KeInitializeDpc ), DK_EXPORT( KeInsertQueueDpc ), DK_EXPORT( KeFlushQueuedDpcs ),
+    DK_EXPORT( memcpy ), { "memmove", ( void* )dk_memcpy }, DK_EXPORT( memset ), DK_EXPORT( RtlInitUnicodeString ),
+    DK_EXPORT( KeInitializeDpc ), DK_EXPORT( KeInsertQueueDpc ), DK_EXPORT( KeFlushQueuedDpcs ), DK_EXPORT( KeRemoveQueueDpc ),
     DK_EXPORT( KeAcquireSpinLockRaiseToDpc ), DK_EXPORT( KeReleaseSpinLock ),
     DK_EXPORT( IoConnectInterrupt ), DK_EXPORT( IoDisconnectInterrupt ),
     DK_EXPORT( KeInitializeEvent ), DK_EXPORT( KeSetEvent ), DK_EXPORT( KeClearEvent ), DK_EXPORT( KeWaitForSingleObject ),
+    DK_EXPORT( KeWaitForMultipleObjects ), DK_EXPORT( KeReleaseMutex ),
     DK_EXPORT( KeDelayExecutionThread ), DK_EXPORT( KeStallExecutionProcessor ), DK_EXPORT( KeQueryPerformanceCounter ),
     DK_EXPORT( IoGetDeviceProperty ), DK_EXPORT( HalGetBusDataByOffset ), DK_EXPORT( HalSetBusDataByOffset ),
     DK_EXPORT( PsCreateSystemThread ), DK_EXPORT( PsTerminateSystemThread ),
-    DK_EXPORT( ObReferenceObjectByHandle ), DK_EXPORT( ObfDereferenceObject ), DK_EXPORT( ZwClose ),
     DK_EXPORT( IoCreateDevice ), DK_EXPORT( IoDeleteDevice ), DK_EXPORT( IoAttachDeviceToDeviceStack ), DK_EXPORT( IoDetachDevice ),
     DK_EXPORT( IofCallDriver ), DK_EXPORT( IofCompleteRequest ),
 }, gs_jgExports[] = {
@@ -1086,13 +1314,16 @@ static const struct { const char* name; void* function; } gs_ntExports[] = {
     DK_EXPORT( JgUsbGetDevice ), DK_EXPORT( JgUsbGetEndpoint ), DK_EXPORT( JgUsbControl ), DK_EXPORT( JgUsbBulk ),
 };
 
-static void* dk_find_export( const char* module, const char* name )
+void* dk_find_export( const char* module, const char* name )
 {
     if( Inf_CompareText( module, "ntoskrnl.exe" ) == 0 || Inf_CompareText( module, "hal.dll" ) == 0 )
     {
         for( unsigned i = 0 ; i < sizeof( gs_ntExports ) / sizeof( gs_ntExports[ 0 ] ) ; i++ )
             if( strcmp( gs_ntExports[ i ].name, name ) == 0 ) return gs_ntExports[ i ].function;
+        return DriverNtos_Find( name );
     }
+    else if( Inf_CompareText( module, "ndis.sys" ) == 0 )
+        return DriverNdis_Find( name );
     else if( Inf_CompareText( module, "jgos.sys" ) == 0 )
         for( unsigned i = 0 ; i < sizeof( gs_jgExports ) / sizeof( gs_jgExports[ 0 ] ) ; i++ )
             if( strcmp( gs_jgExports[ i ].name, name ) == 0 ) return gs_jgExports[ i ].function;
@@ -1157,6 +1388,21 @@ static const char* dk_map_image( DRIVER_IMAGE* image, const BYTE* file, QWORD fi
         offset += block->SizeOfBlock;
     }
 
+    // Windows의 로더처럼 스택 검사(/GS)에 쓰는 값을 정해 준다. 그대로 두면 드라이버가 시작하자마자 멈춘다
+    dir = nt->OptionalHeader.NumberOfRvaAndSizes > DK_DIRECTORY_LOADCONFIG ? nt->OptionalHeader.DataDirectory[ DK_DIRECTORY_LOADCONFIG ] : dir;
+    if( nt->OptionalHeader.NumberOfRvaAndSizes > DK_DIRECTORY_LOADCONFIG && dir.VirtualAddress &&
+        ( QWORD )dir.VirtualAddress + 0x60 <= size && *( DWORD* )( base + dir.VirtualAddress ) >= 0x60 )
+    {
+        QWORD cookie = *( QWORD* )( base + dir.VirtualAddress + 0x58 );         // SecurityCookie
+        if( cookie >= ( QWORD )base && cookie + 8 <= ( QWORD )base + size )
+        {
+            QWORD value = ( ReadTSC() ^ cookie ) & 0x0000FFFFFFFFFFFFULL;
+            if( value == 0 || value == 0x00002B992DDFA232ULL ) value = 0x00004A474F530001ULL;
+            *( QWORD* )cookie = value;
+        }
+    }
+
+    int missingCount = 0;
     dir = nt->OptionalHeader.DataDirectory[ IMAGE_DIRECTORY_ENTRY_IMPORT ];
     for( QWORD at = dir.VirtualAddress ; dir.VirtualAddress ; at += sizeof( IMAGE_IMPORT_DESCRIPTOR ) )
     {
@@ -1176,15 +1422,27 @@ static const char* dk_map_image( DRIVER_IMAGE* image, const BYTE* file, QWORD fi
             void* function = symbol ? dk_find_export( module, symbol ) : NULL;
             if( !function )
             {
-                char part[ 64 ];
-                Inf_CopyText( part, module, 24 );
-                int n = SPrintf( missing, "needs %s!", part );
-                Inf_CopyText( part, symbol ? symbol : "(ordinal)", 60 );
-                SPrintf( missing + n, "%s, which JG OS does not have", part );
-                return missing;
+                DebugLog_Write( "DRIVER", "MISSING %s!%s", module, symbol ? symbol : "(ordinal)" );
+                if( missingCount++ == 0 )
+                {
+                    char part[ 64 ];
+                    Inf_CopyText( part, module, 24 );
+                    int n = SPrintf( missing, "needs %s!", part );
+                    Inf_CopyText( part, symbol ? symbol : "(ordinal)", 60 );
+                    SPrintf( missing + n, "%s", part );
+                }
+                continue;
             }
             *( void** )( base + slots ) = function;
         }
+    }
+    if( missingCount )
+    {
+        char more[ 32 ];
+        more[ 0 ] = '\0';
+        if( missingCount > 1 ) SPrintf( more, " and %d more", missingCount - 1 );
+        SPrintf( missing + strlen( missing ), "%s, which JG OS does not have", more );
+        return missing;
     }
     image->base = base;                                 // 이제부터 주소로 이 드라이버를 찾을 수 있다
     return NULL;
@@ -1219,6 +1477,7 @@ DRIVER_IMAGE* DriverKernel_Load( const char* path, const char* service, DRIVER_S
     for( int i = 0 ; i < DK_MAX_IMAGES && !image ; i++ )
         if( !gs_images[ i ].used ) image = &gs_images[ i ];
 
+    DriverNtos_Start();
     char missing[ 160 ];
     const char* error = NULL;
     QWORD size = VFS_GetFileSize( path ), read = 0;
@@ -1274,7 +1533,10 @@ DRIVER_IMAGE* DriverKernel_Load( const char* path, const char* service, DRIVER_S
 
     DebugLog_Write( "DRIVER", "LOAD %s base=0x%Q size=0x%X entry=0x%X", image->path, ( QWORD )image->base, image->size,
                     nt->OptionalHeader.AddressOfEntryPoint );
+    DK_CONTEXT context;
+    dk_enter( &context );
     NTSTATUS result = object->DriverInit( object, &registry );
+    dk_leave( &context );
     if( !NT_SUCCESS( result ) )
     {
         status->problem = DRIVER_PROBLEM_ENTRY;
@@ -1291,19 +1553,36 @@ DRIVER_IMAGE* DriverKernel_Load( const char* path, const char* service, DRIVER_S
     return image;
 }
 
+NTSTATUS DriverKernel_AddDevice( DRIVER_IMAGE* image, DEVICE_OBJECT* pdo )
+{
+    DK_CONTEXT context;
+    dk_enter( &context );
+    NTSTATUS result = image->extension.AddDevice( &image->object, pdo );
+    dk_leave( &context );
+    return result;
+}
+
 /* 마지막 장치가 없어지면 메모리에서 내린다. 스레드나 장치 객체가 남아 있으면 내리지 않는다 */
 void DriverKernel_Release( DRIVER_IMAGE* image )
 {
     if( !image || --image->users > 0 ) return;
+    dk_flush_work();
     dk_KeFlushQueuedDpcs();
     if( image->threads == 0 && !image->object.DeviceObject )
     {
-        if( image->object.DriverUnload ) image->object.DriverUnload( &image->object );
+        if( image->object.DriverUnload )
+        {
+            DK_CONTEXT context;
+            dk_enter( &context );
+            image->object.DriverUnload( &image->object );
+            dk_leave( &context );
+        }
         else if( image->extension.AddDevice )
         {
             DebugLog_Write( "DRIVER", "KEEP %s (no DriverUnload)", image->name );
             return;
         }
+        DriverNtos_ReleaseImage( image );
         DebugLog_Write( "DRIVER", "UNLOAD %s", image->name );
         dk_free_image( image );
     }
@@ -1326,4 +1605,6 @@ void DriverKernel_Initialize( void )
     while( GetTickCount() - tick < 10 ) Pause();
     gs_tscPerUs = ( ReadTSC() - start ) / 10000;
     if( gs_tscPerUs == 0 ) gs_tscPerUs = 1;
+    dk_initialize_pcr( gs_pcrs[ 0 ], gs_kernelThread );
+    DriverNtos_Initialize();
 }

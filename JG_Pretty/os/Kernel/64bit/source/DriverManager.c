@@ -10,7 +10,7 @@
  *  pci_installDevices()가 커널 드라이버로 시작한다.
  */
 
-#include "DriverManager.h"
+#include "DriverKernel.h"
 #include "DriverInf.h"
 #include "DebugLog.h"
 #include "DynamicMemory.h"
@@ -58,13 +58,14 @@ typedef struct
     const char*     kernelName;         // 동작 중인 커널 드라이버
     BOOL            kernelTried;
     DRIVER_IMAGE*   image;              // 동작 중인 드라이버 파일
+    char*           params;             // INF가 정한 설정 (Inf_ReadParams)
     DEVICE_OBJECT   pdo;
     DRIVER_STATUS   status;
 } DM_NODE;
 
 typedef struct { char path[ 128 ]; char* text; } DM_INF;
 typedef struct { DM_INF* inf; int count; } DM_INFS;
-typedef struct { INF_MATCH match; const char* infPath; } DM_CANDIDATE;
+typedef struct { INF_MATCH match; const char* infPath; const char* infText; } DM_CANDIDATE;
 
 typedef struct
 {
@@ -282,6 +283,7 @@ static int dm_candidates( const DM_NODE* node, const DM_INFS* infs, DM_CANDIDATE
     {
         if( !Inf_Match( infs->inf[ i ].text, &node->ids, &c.match ) ) continue;
         c.infPath = infs->inf[ i ].path;
+        c.infText = infs->inf[ i ].text;
         int at = count;
         while( at > 0 )
         {
@@ -317,6 +319,89 @@ static DM_NODE* dm_node_from_pdo( const DEVICE_OBJECT* pdo )
     return ( DM_NODE* )( ( BYTE* )pdo - offsetof( DM_NODE, pdo ) );
 }
 
+/* BUS_INTERFACE_STANDARD: 드라이버가 인터럽트 안에서도 PCI 설정 공간을 읽고 쓸 수 있게 한다 */
+static const BYTE gs_busInterfaceGuid[ 16 ] =
+    { 0x80, 0x82, 0x6B, 0x49, 0x25, 0x6F, 0xD0, 0x11, 0xBE, 0xAF, 0x08, 0x00, 0x2B, 0xE2, 0x09, 0x2F };
+
+typedef struct
+{
+    USHORT Size, Version;
+    PVOID  Context;
+    void    ( NTAPI *Reference )( PVOID context );
+    void    ( NTAPI *Dereference )( PVOID context );
+    BOOLEAN ( NTAPI *TranslateBusAddress )( PVOID context, PHYSICAL_ADDRESS address, ULONG length, ULONG* space, PHYSICAL_ADDRESS* out );
+    PVOID   ( NTAPI *GetDmaAdapter )( PVOID context, PVOID description, ULONG* registers );
+    ULONG   ( NTAPI *SetBusData )( PVOID context, ULONG type, PVOID buffer, ULONG offset, ULONG length );
+    ULONG   ( NTAPI *GetBusData )( PVOID context, ULONG type, PVOID buffer, ULONG offset, ULONG length );
+} DM_BUS_INTERFACE;
+
+ULONG DriverManager_ConfigSpace( const DEVICE_OBJECT* pdo, ULONG offset, PVOID buffer, ULONG length, BOOL write )
+{
+    DM_NODE* node = dm_node_from_pdo( pdo );
+    BYTE* data = ( BYTE* )buffer;
+    if( !node || !node->pci || offset >= 256 ) return 0;
+    length = MIN( length, 256 - offset );
+    // 맞는 곳은 한 번에 읽고 쓴다: 바이트로 나누어 쓰면 값이 달라지는 레지스터가 있다
+    for( ULONG done = 0 ; done < length ; )
+    {
+        ULONG at = offset + done, left = length - done;
+        ULONG size = ( !( at & 3 ) && left >= 4 ) ? 4 : ( !( at & 1 ) && left >= 2 ) ? 2 : 1;
+        DWORD value = 0;
+        if( write )
+        {
+            MemCpy( &value, data + done, ( int )size );
+            if( size == 4 ) pci_configWrite_dword( node->pci, ( uint8_t )at, value );
+            else if( size == 2 ) pci_configWrite_word( node->pci, ( uint8_t )at, ( uint16_t )value );
+            else pci_configWrite_byte( node->pci, ( uint8_t )at, ( uint8_t )value );
+        }
+        else
+        {
+            value = pci_configRead( node->pci, ( uint8_t )at, ( uint8_t )size );
+            MemCpy( data + done, &value, ( int )size );
+        }
+        done += size;
+    }
+    return length;
+}
+
+static void NTAPI dm_interface_reference( PVOID context ) { ( void )context; }
+static BOOLEAN NTAPI dm_interface_translate( PVOID context, PHYSICAL_ADDRESS address, ULONG length, ULONG* space, PHYSICAL_ADDRESS* out )
+{
+    ( void )context; ( void )length; ( void )space;
+    *out = address;
+    return TRUE;
+}
+static PVOID NTAPI dm_interface_dma( PVOID context, PVOID description, ULONG* registers )
+{
+    return DriverNtos_GetDmaAdapter( ( DEVICE_OBJECT* )context, description, registers );
+}
+static ULONG NTAPI dm_interface_set( PVOID context, ULONG type, PVOID buffer, ULONG offset, ULONG length )
+{
+    return type ? 0 : DriverManager_ConfigSpace( ( DEVICE_OBJECT* )context, offset, buffer, length, TRUE );
+}
+static ULONG NTAPI dm_interface_get( PVOID context, ULONG type, PVOID buffer, ULONG offset, ULONG length )
+{
+    return type ? 0 : DriverManager_ConfigSpace( ( DEVICE_OBJECT* )context, offset, buffer, length, FALSE );
+}
+
+static NTSTATUS dm_query_interface( DM_NODE* node, const IO_STACK_LOCATION* s )
+{
+    USHORT size = ( USHORT )( QWORD )s->Parameters.Others.Argument2;
+    DM_BUS_INTERFACE* bus = ( DM_BUS_INTERFACE* )s->Parameters.Others.Argument3;
+    if( !node->pci || MemCmp( s->Parameters.Others.Argument1, gs_busInterfaceGuid, 16 ) != 0 ) return STATUS_NOT_SUPPORTED;
+    if( !bus || size < sizeof( DM_BUS_INTERFACE ) ) return STATUS_INVALID_PARAMETER;
+    bus->Size = sizeof( DM_BUS_INTERFACE );
+    bus->Version = 1;
+    bus->Context = &node->pdo;
+    bus->Reference = dm_interface_reference;
+    bus->Dereference = dm_interface_reference;
+    bus->TranslateBusAddress = dm_interface_translate;
+    bus->GetDmaAdapter = dm_interface_dma;
+    bus->SetBusData = dm_interface_set;
+    bus->GetBusData = dm_interface_get;
+    return STATUS_SUCCESS;
+}
+
 static NTSTATUS NTAPI dm_bus_dispatch( DEVICE_OBJECT* device, IRP* irp )
 {
     IO_STACK_LOCATION* s = IoGetCurrentIrpStackLocation( irp );
@@ -328,8 +413,11 @@ static NTSTATUS NTAPI dm_bus_dispatch( DEVICE_OBJECT* device, IRP* irp )
         {
         case IRP_MN_START_DEVICE:       case IRP_MN_QUERY_REMOVE_DEVICE: case IRP_MN_REMOVE_DEVICE:
         case IRP_MN_CANCEL_REMOVE_DEVICE: case IRP_MN_STOP_DEVICE:       case IRP_MN_QUERY_STOP_DEVICE:
-        case IRP_MN_CANCEL_STOP_DEVICE: case IRP_MN_SURPRISE_REMOVAL:
+        case IRP_MN_CANCEL_STOP_DEVICE: case IRP_MN_SURPRISE_REMOVAL:   case IRP_MN_QUERY_CAPABILITIES:
             status = STATUS_SUCCESS;
+            break;
+        case IRP_MN_QUERY_INTERFACE:
+            status = dm_query_interface( node, s );
             break;
         case IRP_MN_READ_CONFIG:
         case IRP_MN_WRITE_CONFIG:
@@ -353,6 +441,12 @@ const pciDev_t* DriverManager_GetPci( const DEVICE_OBJECT* pdo )
 {
     DM_NODE* node = dm_node_from_pdo( pdo );
     return node ? node->pci : NULL;
+}
+
+const char* DriverManager_GetParams( const DEVICE_OBJECT* pdo )
+{
+    DM_NODE* node = dm_node_from_pdo( pdo );
+    return node ? node->params : NULL;
 }
 
 usb_device_t* DriverManager_AcquireUsb( const DEVICE_OBJECT* pdo )
@@ -461,7 +555,9 @@ static BOOL dm_start_file( DM_NODE* node, const DM_CANDIDATE* c, DRIVER_STATUS* 
     node->pdo.DriverObject = &gs_busDriver;
     node->pdo.DeviceType = FILE_DEVICE_UNKNOWN;
     node->pdo.StackSize = 1;
-    NTSTATUS result = image->extension.AddDevice( &image->object, &node->pdo );
+    if( node->params ) FreeMemory( node->params );
+    node->params = Inf_ReadParams( c->infText, c->match.install );
+    NTSTATUS result = DriverKernel_AddDevice( image, &node->pdo );
     if( !NT_SUCCESS( result ) || !node->pdo.AttachedDevice )
     {
         status->problem = DRIVER_PROBLEM_ADD;
@@ -659,6 +755,7 @@ static void dm_remove_node( int index )
     Lock( &gs_nodeLock );
     gs_nodes[ index ] = NULL;
     Unlock( &gs_nodeLock );
+    if( released && node->params ) FreeMemory( node->params );
     if( released ) FreeMemory( node );                  // 아니면 드라이버가 아직 pdo를 쓸 수 있다
 }
 

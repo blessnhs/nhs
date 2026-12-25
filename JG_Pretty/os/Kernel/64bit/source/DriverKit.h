@@ -115,6 +115,7 @@ typedef BOOLEAN (NTAPI *PKSERVICE_ROUTINE)(PVOID interrupt, PVOID context);
 #define IRP_MN_STOP_DEVICE                  0x04
 #define IRP_MN_QUERY_STOP_DEVICE            0x05
 #define IRP_MN_CANCEL_STOP_DEVICE           0x06
+#define IRP_MN_QUERY_INTERFACE              0x08
 #define IRP_MN_QUERY_CAPABILITIES           0x09
 #define IRP_MN_READ_CONFIG                  0x0F
 #define IRP_MN_WRITE_CONFIG                 0x10

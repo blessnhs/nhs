@@ -157,7 +157,8 @@ typedef struct kTaskControlBlockStruct
 
     // Windows x64 TEB / IA32_GS_BASE (0이면 비활성, 16바이트 정렬 유지)
     QWORD qwGSBase;
-    QWORD qwGSReserved;
+    // Sleep() 중이면 깨어날 틱. 스케줄러는 그 전까지 이 태스크를 고르지 않는다
+    QWORD qwWakeTick;
 
     // TCB 전체를 16바이트 배수로 맞추기 위한 패딩
     char vcPadding[ 7 ];
@@ -272,7 +273,6 @@ BOOL ChangeProcessorAffinity( QWORD qwTaskID, WORD bAffinity );
 //  유휴 태스크 관련
 //==============================================================================
 void IdleTask( void );
-void HaltProcessorByLoad( WORD bAPICID );
 
 //==============================================================================
 //  FPU 관련

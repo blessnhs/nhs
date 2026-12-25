@@ -840,6 +840,14 @@ void Sleep( QWORD qwMillisecond )
     
     while( ( g_qwTickCount - qwLastTickCount ) <= qwMillisecond )
     {
+        // 깨어날 시각을 적어 두면 스케줄러가 그때까지 다른 태스크만 실행한다
+        BOOL bPrevious = SetInterruptFlag( FALSE );
+        TCB* pstTask = GetRunningTask( GetAPICID() );
+        if( pstTask != NULL && ( pstTask->qwFlags & TASK_FLAGS_IDLE ) == 0 )
+        {
+            pstTask->qwWakeTick = qwLastTickCount + qwMillisecond + 1;
+        }
+        SetInterruptFlag( bPrevious );
         Schedule();
         if( ( g_qwTickCount - qwLastTickCount ) > qwMillisecond )
         {

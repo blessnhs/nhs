@@ -10,6 +10,7 @@
 #include "HardDisk.h"
 #include "Mouse.h"
 #include "DebugLog.h"
+#include "DriverKernel.h"
 #include "CrashDump.h"
 #include "WIN32/PELoader.h"
 
@@ -371,6 +372,7 @@ void TimerHandler( int iVectorNumber, QWORD* pqwFrame )
     {
         // 타이머 발생 횟수를 증가
         g_qwTickCount++;
+        DriverNtos_Tick();
     }
 
     // 코어별 실시간 CPU 부하(Idle/Hlt 포함) 집계

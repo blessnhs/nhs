@@ -420,6 +420,7 @@ BOOL Inf_Match( const char* text, const INF_IDS* ids, INF_MATCH* out )
             }
         }
         inf_find_service( it, text, install, out );
+        Inf_CopyText( out->install, install, sizeof( out->install ) );
     }
     FreeMemory( it );
     return ( out->rank >= 0 ) ? TRUE : FALSE;
@@ -460,4 +461,78 @@ int Inf_ListFiles( const char* text, char files[][ 64 ], int maxFiles )
     }
     FreeMemory( it );
     return count;
+}
+
+/* 설정 하나를 "이름\0종류\0값\0"으로 적는다. 이미 있는 이름은 건너뛴다 */
+static int inf_add_param( char* out, int used, int capacity, const char* name, char type, const char* value )
+{
+    for( const char* p = out ; *p ; )
+    {
+        if( Inf_CompareText( p, name ) == 0 ) return used;
+        for( int i = 0 ; i < 3 ; i++ ) p += strlen( p ) + 1;
+    }
+    int n = ( int )strlen( name ) + 1, v = ( int )strlen( value ) + 1;
+    if( used + n + 2 + v + 1 > capacity ) return used;
+    MemCpy( out + used, name, n );
+    out[ used + n ] = type;
+    out[ used + n + 1 ] = '\0';
+    MemCpy( out + used + n + 2, value, v );
+    used += n + 2 + v;
+    out[ used ] = '\0';
+    return used;
+}
+
+/* 설치 섹션의 AddReg가 장치의 키(HKR)에 적는 값을 모은다. 고급 설정(Ndi\Params\이름)은 기본값을 쓴다 */
+char* Inf_ReadParams( const char* text, const char* install )
+{
+    static const char* const suffix[] = { ".NTamd64", ".NT", "" };
+    static const char ndi[] = "Ndi\\Params\\";
+    INF_ITER* it = ( INF_ITER* )AllocateMemory( sizeof( INF_ITER ) * 2 );
+    char* out = ( char* )AllocateMemory( INF_MAX_PARAMS );
+    int used = 0;
+    if( !it || !out )
+    {
+        if( it ) FreeMemory( it );
+        if( out ) FreeMemory( out );
+        return NULL;
+    }
+    INF_ITER* reg = it + 1;
+    out[ 0 ] = '\0';
+    for( int pass = 0 ; pass < 2 ; pass++ )             // 0: 직접 적은 값, 1: 고급 설정의 기본값
+        for( int s = 0 ; s < 3 ; s++ )
+        {
+            char section[ INF_NAME ], list[ INF_NAME ], field[ INF_NAME ], key[ INF_NAME ], name[ INF_NAME ], value[ 256 ];
+            inf_join( section, install, suffix[ s ], "" );
+            inf_begin( it, text, section );
+            while( inf_next( it ) )
+            {
+                if( Inf_CompareText( it->key, "AddReg" ) != 0 ) continue;
+                for( int i = 0 ; inf_field( it->value, i, list, sizeof( list ) ) ; i++ )
+                {
+                    if( !list[ 0 ] ) continue;
+                    inf_begin( reg, text, list );
+                    while( inf_next( reg ) )
+                    {
+                        if( reg->key[ 0 ] || !inf_field( reg->line, 0, field, sizeof( field ) ) || Inf_CompareText( field, "HKR" ) != 0 ) continue;
+                        inf_field( reg->line, 1, key, sizeof( key ) );
+                        inf_field( reg->line, 2, name, sizeof( name ) );
+                        inf_field( reg->line, 3, field, sizeof( field ) );
+                        inf_field( reg->line, 4, value, sizeof( value ) );
+                        const char* p = field;
+                        QWORD flags = inf_number( &p );
+                        char type = ( flags & 0x10001 ) == 0x10001 ? 'd' : ( flags & 1 ) ? 'b' : ( flags & 0x10000 ) ? 'm' : 's';
+                        const char* target = NULL;
+                        if( pass == 0 && !key[ 0 ] ) target = name;
+                        else if( pass == 1 && inf_starts( key, ndi ) && Inf_CompareText( name, "default" ) == 0 )
+                            target = key + sizeof( ndi ) - 1;
+                        if( !target || !target[ 0 ] ) continue;
+                        char expanded[ 256 ];
+                        inf_expand( text, value, expanded, sizeof( expanded ) );
+                        used = inf_add_param( out, used, INF_MAX_PARAMS, target, type, expanded );
+                    }
+                }
+            }
+        }
+    FreeMemory( it );
+    return out;
 }

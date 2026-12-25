@@ -3,7 +3,7 @@
  *  brief   드라이버 파일(.inf, .sys)로 장치를 인식하고 드라이버를 시작한다
  *
  *  DriverManager.c : 장치 목록, INF 찾기, 드라이버 선택, 시작과 제거 (플러그 앤 플레이)
- *  DriverKernel.c  : .sys 적재, 드라이버가 부르는 커널 함수
+ *  DriverKernel.c  : .sys 적재, 드라이버가 부르는 커널 함수 (DriverNtos.c, DriverNdis.c에 이어진다)
  *  DriverInf.c     : INF 해석
  */
 
@@ -50,6 +50,8 @@ BOOL DriverManager_SetUserMode( const char* hwId, const char* app, const char* d
 BOOL DriverManager_InstallInf( const char* path, char* message, int capacity );
 BOOL DriverManager_Rescan( char* message, int capacity );
 const pciDev_t* DriverManager_GetPci( const DEVICE_OBJECT* pdo );       // PCI 장치가 아니면 NULL
+ULONG DriverManager_ConfigSpace( const DEVICE_OBJECT* pdo, ULONG offset, PVOID buffer, ULONG length, BOOL write );
+const char* DriverManager_GetParams( const DEVICE_OBJECT* pdo );        // INF가 정한 장치의 설정. 없으면 NULL
 usb_device_t* DriverManager_AcquireUsb( const DEVICE_OBJECT* pdo );     // usb_releaseDevice()로 돌려준다
 
 /* DriverKernel.c */
@@ -71,6 +73,7 @@ typedef struct DRIVER_IMAGE
 
 void          DriverKernel_Initialize( void );
 DRIVER_IMAGE* DriverKernel_Load( const char* path, const char* service, DRIVER_STATUS* status );
+NTSTATUS      DriverKernel_AddDevice( DRIVER_IMAGE* image, DEVICE_OBJECT* pdo );
 void          DriverKernel_Release( DRIVER_IMAGE* image );
 NTSTATUS      DriverKernel_CallPnp( DEVICE_OBJECT* pdo, UCHAR minor, CM_RESOURCE_LIST* resources );
 BOOL          DriverKernel_ResolveAddress( QWORD address, char* out, int capacity );
