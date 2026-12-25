@@ -725,6 +725,7 @@ typedef struct
     QWORD sfnSectorLBA;
     DWORD sfnSlotIdx;
     int   lfnCount;
+    DWORD writeTime;
     QWORD lfnSectorLBA[FAT_MAX_LFN_SLOTS];   // the LFN slots can start in an earlier sector
     DWORD lfnSlotIdx[FAT_MAX_LFN_SLOTS];
 } FAT_ITEM;
@@ -858,7 +859,15 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
             if (hasLFN && lfnWBuf[0] != 0)
                 fat_utf16_to_utf8(lfnWBuf, VFS_MAX_NAME - 1, nm, sizeof(nm));
             else
-                fat_sfn_to_str(ent->name, nm);
+            {
+                // Windows keeps "report.txt" as a short name, with a mark for small letters in each part
+                char sfn[11];
+                int k;
+                for (k = 0; k < 11; k++)
+                    sfn[k] = (ent->name[k] >= 'A' && ent->name[k] <= 'Z' && (ent->ntRes & (k < 8 ? 0x08 : 0x10)))
+                             ? (char)(ent->name[k] + 32) : ent->name[k];
+                fat_sfn_to_str(sfn, nm);
+            }
 
             int curLfnCount = hasLFN ? lfnCount : 0;
             hasLFN = FALSE;
@@ -882,6 +891,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
                         foundItem->isDir = isDir;
                         foundItem->firstCluster = fClus;
                         foundItem->fileSize = ent->fileSize;
+                        foundItem->writeTime = (DWORD)ent->wrtDate << 16 | ent->wrtTime;
                         foundItem->sfnSectorLBA = lba;
                         foundItem->sfnSlotIdx = s;
                         foundItem->lfnCount = curLfnCount;
@@ -898,6 +908,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
                 MemCpy(outEntries[count].name, nm, strlen(nm) + 1);
                 outEntries[count].isDir = isDir;
                 outEntries[count].size = isDir ? 0 : ent->fileSize;
+                outEntries[count].mtime = VFS_FromDosTime((DWORD)ent->wrtDate << 16 | ent->wrtTime);
                 count++;
                 if (count >= maxEntries)
                 {
@@ -1400,8 +1411,9 @@ static BOOL fat_add_entry(FAT_VOLUME* vol, DWORD parentClus, const char* leaf, B
     de->fstClusHI = (WORD)(firstClus >> 16);
     de->fstClusLO = (WORD)(firstClus & 0xFFFF);
     de->fileSize = fileSize;
-    de->crtDate = de->wrtDate = de->lstAccDate = ((2026U - 1980U) << 9) | (1U << 5) | 1U;
-    de->crtTime = de->wrtTime = (12U << 11);
+    DWORD now = VFS_ToDosTime(VFS_Now());
+    de->crtDate = de->wrtDate = de->lstAccDate = (WORD)(now >> 16);
+    de->crtTime = de->wrtTime = (WORD)now;
 
     // Find totalSlots consecutive free slots in a single sector of the directory
     BYTE* sec = (BYTE*)AllocateMemory(vol->bytesPerSector);
@@ -1617,6 +1629,9 @@ BOOL FATVFS_WriteCommit(FAT_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job
             de->fstClusHI = (WORD)(firstClus >> 16);
             de->fstClusLO = (WORD)(firstClus & 0xFFFF);
             de->fileSize = (DWORD)job->len;
+            DWORD now = VFS_ToDosTime(VFS_Now());
+            de->wrtDate = de->lstAccDate = (WORD)(now >> 16);
+            de->wrtTime = (WORD)now;
             ok = fat_dev_write(vol, existing.sfnSectorLBA, 1, sec);
         }
         FreeMemory(sec);
@@ -1681,8 +1696,9 @@ BOOL FATVFS_CreateDir(FAT_VOLUME* vol, const char* relPath)
         de->attr = FAT_ATTR_DIRECTORY;
         de->fstClusHI = (WORD)(cl >> 16);
         de->fstClusLO = (WORD)(cl & 0xFFFF);
-        de->crtDate = de->wrtDate = de->lstAccDate = ((2026U - 1980U) << 9) | (1U << 5) | 1U;
-        de->crtTime = de->wrtTime = (12U << 11);
+        DWORD now = VFS_ToDosTime(VFS_Now());
+        de->crtDate = de->wrtDate = de->lstAccDate = (WORD)(now >> 16);
+        de->crtTime = de->wrtTime = (WORD)now;
     }
 
     BOOL ok = fat_dev_write(vol, fat_cluster_lba(vol, newCl), vol->sectorsPerCluster, clBuf);
@@ -1728,6 +1744,7 @@ BOOL FATVFS_Stat(FAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out)
     MemCpy(out->name, item.name, sizeof(out->name));
     out->isDir = item.isDir;
     out->size = item.isDir ? 0 : item.fileSize;
+    out->mtime = VFS_FromDosTime(item.writeTime);
     return TRUE;
 }
 

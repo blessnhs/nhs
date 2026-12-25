@@ -174,8 +174,6 @@ typedef struct
 #define NTFS_MFT_UPCASE         10
 #define NTFS_MFT_FIRST_USER     24
 
-// Default Windows FILETIME (~2026-01-01)
-#define NTFS_DEFAULT_FILETIME   0x01DC7B0000000000ULL
 
 // =============================================================================
 // String helpers (UTF-16LE <-> ASCII, case-insensitive comparison)
@@ -1736,6 +1734,7 @@ static BOOL ntfs_scan_node(NTFS_DIR* d, BYTE* node, DWORD off, DWORD total, NTFS
             MemSet(out, 0, sizeof(*out));
             MemCpy(out->name, name, strlen(name) + 1);
             out->isDir = isDir;
+            out->mtime = VFS_FromNtTime(fn->modifyTime);
             if (!isDir)
                 out->size = (fn->realSize > 0 || fn->allocSize == 0) ? fn->realSize
                             : ntfs_get_file_real_size(d->vol, mftNum, fn->realSize);
@@ -1947,6 +1946,13 @@ BOOL NTFS_Stat(NTFS_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out)
     MemSet(out, 0, sizeof(*out));
     out->isDir = isDir;
     out->size = isDir ? 0 : ntfs_get_file_real_size(vol, mftNum, 0);
+    BYTE* rec = (BYTE*)AllocateMemory(vol->mftRecordSize);
+    if (rec && ntfs_read_mft_record(vol, mftNum, rec))
+    {
+        NTFS_ATTR_HEADER* a = ntfs_find_attr(rec, vol->mftRecordSize, NTFS_ATTR_STD_INFO, TRUE);
+        if (a) out->mtime = VFS_FromNtTime(((NTFS_STD_INFO*)((BYTE*)a + a->res.valueOffset))->modifyTime);
+    }
+    if (rec) FreeMemory(rec);
     return TRUE;
 }
 
@@ -2258,10 +2264,7 @@ static BOOL ntfs_dir_insert_entry(NTFS_VOLUME* vol, QWORD dirMft, QWORD fileMftR
     if (!ntfs_dir_open(vol, dirMft, &d))
         return FALSE;
     fn->parentRef = (dirMft & 0x0000FFFFFFFFFFFFULL) | ((QWORD)((NTFS_MFT_HEADER*)d.rec)->sequenceNumber << 48);
-    fn->createTime = NTFS_DEFAULT_FILETIME;
-    fn->modifyTime = NTFS_DEFAULT_FILETIME;
-    fn->mftChangeTime = NTFS_DEFAULT_FILETIME;
-    fn->accessTime = NTFS_DEFAULT_FILETIME;
+    fn->createTime = fn->modifyTime = fn->mftChangeTime = fn->accessTime = VFS_ToNtTime(VFS_Now());
     fn->allocSize = allocSize;
     fn->realSize = realSize;
     fn->flags = isDir ? 0x10000000U : 0x20U;
@@ -2371,6 +2374,7 @@ static BOOL ntfs_dir_update_or_remove(NTFS_VOLUME* vol, QWORD dirMft, QWORD file
                 NTFS_FILENAME_ATTR* fn = (NTFS_FILENAME_ATTR*)(e + 1);
                 fn->realSize = newRealSize;
                 fn->allocSize = newAllocSize;
+                fn->modifyTime = fn->mftChangeTime = VFS_ToNtTime(VFS_Now());
                 off += e->entryLength;
                 continue;
             }
@@ -2468,7 +2472,7 @@ static void ntfs_build_record(NTFS_VOLUME* vol, QWORD mftNum, WORD seqNum, QWORD
     BYTE attr[32 + sizeof(value) + 8];
     NTFS_STD_INFO si;
     MemSet(&si, 0, sizeof(si));
-    si.createTime = si.modifyTime = si.mftChangeTime = si.accessTime = NTFS_DEFAULT_FILETIME;
+    si.createTime = si.modifyTime = si.mftChangeTime = si.accessTime = VFS_ToNtTime(VFS_Now());
     si.fileAttrs = isDir ? 0 : 0x20; // ARCHIVE
     DWORD len = ntfs_make_resident(attr, sizeof(attr), NTFS_ATTR_STD_INFO, FALSE, &si, sizeof(si));
     ntfs_set_attr(vol, rec, attr, len);
@@ -2478,7 +2482,7 @@ static void ntfs_build_record(NTFS_VOLUME* vol, QWORD mftNum, WORD seqNum, QWORD
     int nLen = ntfs_ascii_to_utf16(name, wName, VFS_MAX_NAME - 1);
     MemSet(value, 0, sizeof(value));
     fn->parentRef = parentRef;
-    fn->createTime = fn->modifyTime = fn->mftChangeTime = fn->accessTime = NTFS_DEFAULT_FILETIME;
+    fn->createTime = fn->modifyTime = fn->mftChangeTime = fn->accessTime = VFS_ToNtTime(VFS_Now());
     fn->allocSize = allocSize;
     fn->realSize = realSize;
     fn->flags = isDir ? 0x10000000U : 0x20;
@@ -2741,7 +2745,12 @@ BOOL NTFS_WriteCommit(NTFS_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job)
             if (ok)
             {
                 NTFS_ATTR_HEADER* a = ntfs_find_attr(rec, vol->mftRecordSize, NTFS_ATTR_STD_INFO, TRUE);
-                if (a) ((NTFS_STD_INFO*)((BYTE*)a + a->res.valueOffset))->fileAttrs &= ~(0x200U | 0x800U);
+                if (a)
+                {
+                    NTFS_STD_INFO* si = (NTFS_STD_INFO*)((BYTE*)a + a->res.valueOffset);
+                    si->fileAttrs &= ~(0x200U | 0x800U);
+                    si->modifyTime = si->mftChangeTime = VFS_ToNtTime(VFS_Now());
+                }
                 ok = ntfs_write_mft_record(vol, targetMft, rec);
             }
             if (ok)

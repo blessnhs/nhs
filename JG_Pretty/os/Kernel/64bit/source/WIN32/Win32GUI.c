@@ -9,6 +9,7 @@
 #include "../Font.h"
 #include "../Task.h"
 #include "../Keyboard.h"
+#include "../HangulIME.h"
 #include "../FS/vfs.h"
 #include "../AUDIO/hda.h"
 #include "../AUDIO/ac97.h"
@@ -2452,137 +2453,322 @@ static W32_BOOL    WIN32_ABI w32_MessageBeep(W32_UINT u)
 // ============================================================================
 // COMDLG32.DLL — Interactive VFS File Open / Save Dialogs!
 // ============================================================================
+// Text of the window manager (two-byte Korean) as UTF-8
+static void w32_from_kr(const char* s, char* out, int cap)
+{
+    int o = 0;
+    while (*s && o + 4 < cap)
+    {
+        BYTE c = (BYTE)*s++;
+        WORD u = c;
+        if (c >= 0x80)
+        {
+            u = *s ? jg_euckr_to_ucs((WORD)(c << 8 | (BYTE)*s++)) : 0;
+            if (!u) u = '_';
+        }
+        if (u < 0x80) out[o++] = (char)u;
+        else
+        {
+            if (u >= 0x800) { out[o++] = (char)(0xE0 | u >> 12); out[o++] = (char)(0x80 | (u >> 6 & 63)); }
+            else out[o++] = (char)(0xC0 | u >> 6);
+            out[o++] = (char)(0x80 | (u & 63));
+        }
+    }
+    out[o] = '\0';
+}
+
+// Korean text cut to `width` pixels
+static void dlg_text(QWORD wid, int x, int y, int width, COLOR fg, COLOR bg, const char* utf8)
+{
+    char kr[VFS_MAX_PATH + 64];
+    w32_to_kr(utf8, kr, sizeof(kr));
+    int n = (int)strlen(kr);
+    if (n > width / 8) n = jg_euckr_safe_len(kr, width / 8);
+    DrawText(wid, x, y, fg, bg, kr, n);
+}
+
+static int dlg_name_cmp(const VFS_DIRENTRY* a, const VFS_DIRENTRY* b)
+{
+    if (a->isDir != b->isDir) return a->isDir ? -1 : 1;
+    const BYTE *p = (const BYTE*)a->name, *q = (const BYTE*)b->name;
+    for (;; p++, q++)
+    {
+        int x = (*p >= 'A' && *p <= 'Z') ? *p + 32 : *p, y = (*q >= 'A' && *q <= 'Z') ? *q + 32 : *q;
+        if (x != y || !x) return x - y;
+    }
+}
+
+// Folders first, then by name (heap sort: folders can hold thousands of files). `order` holds indices.
+static void dlg_sort(const VFS_DIRENTRY* e, int* order, int n)
+{
+    int start = n / 2, end = n;
+    while (end > 1)
+    {
+        int root, child;
+        if (start > 0) root = --start;
+        else { int t = order[--end]; order[end] = order[0]; order[0] = t; root = 0; }
+        while ((child = root * 2 + 1) < end)
+        {
+            if (child + 1 < end && dlg_name_cmp(&e[order[child]], &e[order[child + 1]]) < 0) child++;
+            if (dlg_name_cmp(&e[order[root]], &e[order[child]]) >= 0) break;
+            int t = order[root]; order[root] = order[child]; order[child] = t;
+            root = child;
+        }
+    }
+}
+
+typedef struct { VFS_DIRENTRY* ents; int* order; int count, top, sel; char dir[VFS_MAX_PATH]; } DLG_LIST;
+
+static void dlg_open_dir(DLG_LIST* l, const char* dir)
+{
+    if (l->ents) FreeMemory(l->ents);
+    if (l->order) FreeMemory(l->order);
+    if (dir != l->dir) g_strncpy(l->dir, dir, sizeof(l->dir));
+    l->count = l->top = 0; l->sel = -1; l->order = NULL;
+    l->ents = VFS_ListDirAll(l->dir, &l->count);
+    if (l->ents) l->order = (int*)AllocateMemory((QWORD)(l->count + 1) * sizeof(int));
+    if (!l->order) { l->count = 0; return; }
+    for (int i = 0; i < l->count; i++) l->order[i] = i;
+    dlg_sort(l->ents, l->order, l->count);
+}
+
 static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
 {
     if (!ofn || !ofn->lpstrFile || ofn->nMaxFile < 16) return 0;
 
-    int winW = 460, winH = 340;
+    enum { ROW = 20, MAX_DRIVES = 12 };
+    const int winW = 640, winH = 470, listY = WINDOW_TITLEBAR_HEIGHT + 66, listH = 270, rows = (listH - 4) / ROW;
+    const COLOR back = RGB(242, 245, 250), dark = RGB(18, 24, 34), blue = RGB(0, 120, 215), white = RGB(255, 255, 255);
     RECT scr; GetScreenArea(&scr);
-    int wx = (GetRectangleWidth(&scr) - winW) / 2;
-    int wy = (GetRectangleHeight(&scr) - winH) / 2;
-
-    const char* title = (ofn->lpstrTitle && ofn->lpstrTitle[0])
-        ? ofn->lpstrTitle : (isSave ? "Save File (Win32 ComDlg)" : "Open File (Win32 ComDlg)");
-    QWORD wid = CreateWindow(wx, wy, winW, winH, WINDOW_FLAGS_DEFAULT, title);
+    char title[W32_TITLE_BUF];
+    QWORD wid = CreateWindow((GetRectangleWidth(&scr) - winW) / 2, (GetRectangleHeight(&scr) - winH) / 2, winW, winH, WINDOW_FLAGS_DEFAULT,
+                             w32_to_kr((ofn->lpstrTitle && ofn->lpstrTitle[0]) ? ofn->lpstrTitle : (isSave ? "Save File" : "Open File"), title, sizeof(title)));
     if (wid == WINDOW_INVALIDID) return 0;
 
-    char curDir[256];
-    if (ofn->lpstrInitialDir && ofn->lpstrInitialDir[0])
-        Win32_NormalizePath(ofn->lpstrInitialDir, curDir, sizeof(curDir));
-    else
-        strcpy(curDir, "C:/");
-    int dlen = (int)strlen(curDir);
-    if (dlen > 0 && curDir[dlen - 1] != '/') { curDir[dlen] = '/'; curDir[dlen + 1] = '\0'; }
+    // Where to start: the folder of the name that was given, or the folder that was asked for
+    DLG_LIST* list = (DLG_LIST*)AllocateMemory(sizeof(DLG_LIST));
+    if (!list) { DeleteWindow(wid); return 0; }
+    MemSet(list, 0, sizeof(*list));
+    char start[VFS_MAX_PATH], picked[VFS_MAX_PATH], name[VFS_MAX_PATH], result[VFS_MAX_PATH] = "";
+    int nameLen, split = -1, i;
+    Win32_NormalizePath((ofn->lpstrInitialDir && ofn->lpstrInitialDir[0]) ? ofn->lpstrInitialDir : "C:/", start, sizeof(start) - 1);
+    g_strncpy(picked, ofn->lpstrFile, sizeof(picked));
+    for (i = 0; picked[i]; i++) if (picked[i] == '/' || picked[i] == '\\') split = i;
+    if (split >= 0)
+    {
+        char keep = picked[split + 1];
+        picked[split + 1] = '\0';
+        Win32_NormalizePath(picked, start, sizeof(start) - 1);
+        picked[split + 1] = keep;
+        for (i = 0; (picked[i] = picked[split + 1 + i]) != 0; i++) {}
+    }
+    i = (int)strlen(start);
+    if (i > 0 && start[i - 1] != '/') { start[i] = '/'; start[i + 1] = '\0'; }
+    dlg_open_dir(list, start);
+    // `picked` is the exact name of the file in the list; typing makes a new one from what is in the field
+    w32_to_kr(picked, name, sizeof(name));
+    nameLen = (int)strlen(name);
 
-    char fileName[VFS_MAX_PATH];
-    if (ofn->lpstrFile[0])
-        g_strncpy(fileName, ofn->lpstrFile, sizeof(fileName));
-    else
-        strcpy(fileName, isSave ? "C:/untitled.txt" : "");
-
-    VFS_DIRENTRY* ents = (VFS_DIRENTRY*)AllocateMemory(sizeof(VFS_DIRENTRY) * 64);
-    int entCount = ents ? VFS_ListDir(curDir, ents, 64) : 0;
-    int selIdx = -1;
-
-    RECT rBtnC, rBtnD, rList, rEdit, rOk, rCancel;
-    SetRectangleData(14, WINDOW_TITLEBAR_HEIGHT + 8, 94, WINDOW_TITLEBAR_HEIGHT + 30, &rBtnC);
-    SetRectangleData(102, WINDOW_TITLEBAR_HEIGHT + 8, 182, WINDOW_TITLEBAR_HEIGHT + 30, &rBtnD);
-    SetRectangleData(14, WINDOW_TITLEBAR_HEIGHT + 38, winW - 14, winH - 90, &rList);
-    SetRectangleData(68, winH - 78, winW - 14, winH - 52, &rEdit);
+    VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
+    int drives = VFS_CopyVolumeSnapshot(vols);
+    if (drives > MAX_DRIVES) drives = MAX_DRIVES;
+    RECT rDrive[MAX_DRIVES], rUp, rList, rEdit, rOk, rCancel;
+    for (i = 0; i < drives; i++) SetRectangleData(14 + i * 46, WINDOW_TITLEBAR_HEIGHT + 8, 54 + i * 46, WINDOW_TITLEBAR_HEIGHT + 30, &rDrive[i]);
+    SetRectangleData(winW - 64, WINDOW_TITLEBAR_HEIGHT + 8, winW - 14, WINDOW_TITLEBAR_HEIGHT + 30, &rUp);
+    SetRectangleData(14, listY, winW - 14, listY + listH, &rList);
+    SetRectangleData(68, winH - 80, winW - 14, winH - 54, &rEdit);
     SetRectangleData(winW - 196, winH - 40, winW - 110, winH - 12, &rOk);
-    SetRectangleData(winW - 100, winH - 40, winW - 14,  winH - 12, &rCancel);
+    SetRectangleData(winW - 100, winH - 40, winW - 14, winH - 12, &rCancel);
 
+    HANGUL_IME_STATE ime;
+    HangulIME_Init(&ime);
+    const char* note = "";
     W32_BOOL accepted = 0;
-    BOOL needRedraw = TRUE;
+    BOOL needRedraw = TRUE, whole = (nameLen > 0);       // the whole name is selected: typing replaces it
+    QWORD lastClick = 0;
     EVENT ev;
-    while (1)
+    while (!accepted)
     {
         if (needRedraw)
         {
             needRedraw = FALSE;
-            DrawRect(wid, 2, WINDOW_TITLEBAR_HEIGHT, winW - 3, winH - 3, RGB(242, 245, 250), TRUE);
-            DrawButton(wid, &rBtnC, RGB(218, 228, 242), "C: NTFS", RGB(18, 24, 34));
-            DrawButton(wid, &rBtnD, RGB(218, 228, 242), "D: FAT32", RGB(18, 24, 34));
-            DrawText(wid, 194, WINDOW_TITLEBAR_HEIGHT + 12, RGB(40, 56, 80), RGB(242, 245, 250), curDir, (int)strlen(curDir));
-
-            DrawRect(wid, rList.iX1, rList.iY1, rList.iX2, rList.iY2, RGB(255, 255, 255), TRUE);
-            DrawRect(wid, rList.iX1, rList.iY1, rList.iX2, rList.iY2, RGB(150, 160, 175), FALSE);
-            int maxRows = (rList.iY2 - rList.iY1 - 4) / 20;
-            int r;
-            for (r = 0; r < entCount && r < maxRows; r++)
+            DrawRect(wid, 2, WINDOW_TITLEBAR_HEIGHT, winW - 3, winH - 3, back, TRUE);
+            for (i = 0; i < drives; i++)
             {
-                int ry = rList.iY1 + 2 + r * 20;
-                BOOL sel = (r == selIdx);
-                COLOR bg = sel ? RGB(0, 120, 215) : RGB(255, 255, 255);
-                COLOR fg = sel ? RGB(255, 255, 255) : (ents[r].isDir ? RGB(18, 92, 180) : RGB(20, 24, 32));
-                DrawRect(wid, rList.iX1 + 2, ry, rList.iX2 - 2, ry + 19, bg, TRUE);
-                char rowTxt[VFS_MAX_NAME + 32];
-                if (ents[r].isDir) SPrintf(rowTxt, "[DIR] %s", ents[r].name);
-                else SPrintf(rowTxt, "%s (%d B)", ents[r].name, (int)ents[r].size);
-                DrawText(wid, rList.iX1 + 8, ry + 2, fg, bg, rowTxt, (int)strlen(rowTxt));
+                char label[4] = { vols[i].letter, ':', '\0' };
+                BOOL here = (list->dir[0] == vols[i].letter);
+                DrawButton(wid, &rDrive[i], here ? blue : RGB(218, 228, 242), label, here ? white : dark);
+            }
+            DrawButton(wid, &rUp, RGB(218, 228, 242), "Up", dark);
+            dlg_text(wid, 16, WINDOW_TITLEBAR_HEIGHT + 40, winW - 32, RGB(40, 56, 80), back, list->dir);
+
+            DrawRect(wid, rList.iX1, rList.iY1, rList.iX2, rList.iY2, white, TRUE);
+            DrawRect(wid, rList.iX1, rList.iY1, rList.iX2, rList.iY2, RGB(150, 160, 175), FALSE);
+            if (list->top > list->count - rows) list->top = list->count - rows;
+            if (list->top < 0) list->top = 0;
+            for (i = 0; i < rows && list->top + i < list->count; i++)
+            {
+                const VFS_DIRENTRY* e = &list->ents[list->order[list->top + i]];
+                int y = rList.iY1 + 2 + i * ROW;
+                BOOL sel = (list->top + i == list->sel);
+                COLOR bg = sel ? blue : white, fg = sel ? white : (e->isDir ? RGB(18, 92, 180) : RGB(20, 24, 32));
+                if (sel) DrawRect(wid, rList.iX1 + 2, y, rList.iX2 - 14, y + ROW - 1, bg, TRUE);
+                char size[24] = "[DIR]";
+                if (!e->isDir)
+                {
+                    if (e->size < 10240) SPrintf(size, "%d B", (int)e->size);
+                    else if (e->size < (10240ULL << 10)) SPrintf(size, "%d KB", (int)(e->size >> 10));
+                    else SPrintf(size, "%d MB", (int)(e->size >> 20));
+                }
+                dlg_text(wid, rList.iX1 + 8, y + 2, winW - 160, fg, bg, e->name);
+                DrawText(wid, rList.iX2 - 90, y + 2, fg, bg, size, (int)strlen(size));
+            }
+            if (list->count > rows)
+            {
+                int h = listH - 4, barH = h * rows / list->count + 8, y = rList.iY1 + 2 + (int)((long long)(h - barH) * list->top / (list->count - rows));
+                DrawRect(wid, rList.iX2 - 11, y, rList.iX2 - 3, y + barH, RGB(150, 160, 175), TRUE);
             }
 
-            DrawText(wid, 14, winH - 72, RGB(20, 26, 36), RGB(242, 245, 250), "File:", 5);
-            DrawRect(wid, rEdit.iX1, rEdit.iY1, rEdit.iX2, rEdit.iY2, RGB(255, 255, 255), TRUE);
-            DrawRect(wid, rEdit.iX1, rEdit.iY1, rEdit.iX2, rEdit.iY2, RGB(0, 120, 215), FALSE);
-            DrawText(wid, rEdit.iX1 + 6, rEdit.iY1 + 5, RGB(15, 18, 24), RGB(255, 255, 255), fileName, (int)strlen(fileName));
-
-            DrawButton(wid, &rOk, RGB(0, 120, 215), isSave ? "Save" : "Open", RGB(255, 255, 255));
-            DrawButton(wid, &rCancel, RGB(220, 226, 236), "Cancel", RGB(20, 24, 32));
+            DrawText(wid, 14, rEdit.iY1 + 5, dark, back, "File:", 5);
+            DrawRect(wid, rEdit.iX1, rEdit.iY1, rEdit.iX2, rEdit.iY2, white, TRUE);
+            DrawRect(wid, rEdit.iX1, rEdit.iY1, rEdit.iX2, rEdit.iY2, blue, FALSE);
+            int room = (rEdit.iX2 - rEdit.iX1 - 16) / 8, from = 0;
+            while (nameLen - from > room) from += ((BYTE)name[from] >= 0x80 && name[from + 1]) ? 2 : 1;     // the end is shown
+            DrawText(wid, rEdit.iX1 + 6, rEdit.iY1 + 5, whole ? white : dark, whole ? blue : white, name + from, nameLen - from);
+            DrawRect(wid, rEdit.iX1 + 7 + (nameLen - from) * 8, rEdit.iY1 + 5, rEdit.iX1 + 8 + (nameLen - from) * 8, rEdit.iY1 + 20, blue, TRUE);
+            DrawText(wid, 16, winH - 34, RGB(200, 30, 30), back, note, (int)strlen(note));
+            DrawButton(wid, &rOk, blue, isSave ? "Save" : "Open", white);
+            DrawButton(wid, &rCancel, RGB(220, 226, 236), "Cancel", dark);
             ShowWindow(wid, TRUE);
         }
 
         if (!ReceiveEventFromWindowQueue(wid, &ev)) { Sleep(8); continue; }
         if (ev.qwType == EVENT_WINDOW_CLOSE) break;
+        BOOL go = FALSE, up = FALSE;
+        int choose = -1;
         if (ev.qwType == EVENT_KEY_DOWN)
         {
             BYTE ch = ev.stKeyEvent.bASCIICode;
             if (ch == KEY_ESC) break;
-            if (ch == KEY_ENTER && fileName[0]) { accepted = 1; break; }
-            int len = (int)strlen(fileName);
-            if (ch == KEY_BACKSPACE && len > 0) { fileName[len - 1] = '\0'; needRedraw = TRUE; }
-            else if (ch >= 0x20 && ch < 0x7F && len < 120) { fileName[len] = (char)ch; fileName[len + 1] = '\0'; needRedraw = TRUE; }
+            if (ch == KEY_ENTER) go = TRUE;
+            else if (ch == KEY_UP && list->sel > 0) choose = list->sel - 1;
+            else if (ch == KEY_DOWN && list->sel + 1 < list->count) choose = list->sel + 1;
+            else if (ch == KEY_PAGEUP) { list->top -= rows; needRedraw = TRUE; }
+            else if (ch == KEY_PAGEDOWN) { list->top += rows; needRedraw = TRUE; }
+            else if (ch == KEY_BACKSPACE || (ch >= 0x20 && ch < 0x7F))
+            {
+                if (whole) { HangulIME_Commit(&ime); nameLen = 0; name[0] = '\0'; whole = FALSE; }
+                HangulIME_EditBuffer(&ime, name, 200, &nameLen, ch == KEY_BACKSPACE ? 0x08 : ch);
+                name[nameLen] = '\0';
+                w32_from_kr(name, picked, sizeof(picked));
+                list->sel = -1; note = ""; needRedraw = TRUE;
+            }
         }
+        else if (ev.qwType == EVENT_MOUSE_WHEEL) { list->top -= ev.stMouseEvent.iWheelDelta * 3; needRedraw = TRUE; }
         else if (ev.qwType == EVENT_MOUSE_LBUTTONDOWN)
         {
             int mx = ev.stMouseEvent.stPoint.iX, my = ev.stMouseEvent.stPoint.iY;
-            if (IsInRectangle(&rBtnC, mx, my))
+            for (i = 0; i < drives; i++)
+                if (IsInRectangle(&rDrive[i], mx, my)) { char d[4] = { vols[i].letter, ':', '/', '\0' }; dlg_open_dir(list, d); needRedraw = TRUE; }
+            if (IsInRectangle(&rEdit, mx, my) && whole) { whole = FALSE; needRedraw = TRUE; }
+            else if (IsInRectangle(&rUp, mx, my)) up = TRUE;
+            else if (IsInRectangle(&rOk, mx, my)) go = TRUE;
+            else if (IsInRectangle(&rCancel, mx, my)) break;
+            else if (IsInRectangle(&rList, mx, my) && my >= rList.iY1 + 2)
             {
-                strcpy(curDir, "C:/"); entCount = ents ? VFS_ListDir(curDir, ents, 64) : 0; selIdx = -1; needRedraw = TRUE;
-            }
-            else if (IsInRectangle(&rBtnD, mx, my))
-            {
-                strcpy(curDir, "D:/"); entCount = ents ? VFS_ListDir(curDir, ents, 64) : 0; selIdx = -1; needRedraw = TRUE;
-            }
-            else if (IsInRectangle(&rList, mx, my))
-            {
-                int row = (my - rList.iY1 - 2) / 20;
-                if (row >= 0 && row < entCount)
+                int row = list->top + (my - rList.iY1 - 2) / ROW;
+                if (mx >= rList.iX2 - 14)
                 {
-                    if (ents[row].isDir)
+                    list->top = (int)((long long)(my - rList.iY1) * list->count / listH) - rows / 2;
+                    needRedraw = TRUE;
+                }
+                else if (row < list->count && row < list->top + rows)
+                {
+                    const VFS_DIRENTRY* e = &list->ents[list->order[row]];
+                    if (e->isDir)
                     {
-                        if (strlen(curDir) + strlen(ents[row].name) + 2 > sizeof(curDir)) continue;
-                        SPrintf(curDir, "%s%s/", curDir, ents[row].name);
-                        entCount = ents ? VFS_ListDir(curDir, ents, 64) : 0;
-                        selIdx = -1;
+                        if (strlen(list->dir) + strlen(e->name) + 2 < sizeof(start))
+                        {
+                            SPrintf(start, "%s%s/", list->dir, e->name);
+                            dlg_open_dir(list, start);
+                            needRedraw = TRUE;
+                        }
                     }
                     else
                     {
-                        selIdx = row;
-                        if (strlen(curDir) + strlen(ents[row].name) < sizeof(fileName))
-                            SPrintf(fileName, "%s%s", curDir, ents[row].name);
+                        if (row == list->sel && GetTickCount() - lastClick < 500) go = TRUE;
+                        choose = row;
+                        lastClick = GetTickCount();
                     }
-                    needRedraw = TRUE;
                 }
             }
-            else if (IsInRectangle(&rOk, mx, my) && fileName[0]) { accepted = 1; break; }
-            else if (IsInRectangle(&rCancel, mx, my)) break;
         }
+        if (choose >= 0)
+        {
+            const VFS_DIRENTRY* e = &list->ents[list->order[choose]];
+            list->sel = choose;
+            if (choose < list->top) list->top = choose;
+            if (choose >= list->top + rows) list->top = choose - rows + 1;
+            if (!e->isDir)
+            {
+                HangulIME_Commit(&ime);
+                g_strncpy(picked, e->name, sizeof(picked));
+                w32_to_kr(picked, name, sizeof(name));
+                nameLen = (int)strlen(name);
+                whole = TRUE;
+            }
+            note = "";
+            needRedraw = TRUE;
+        }
+        if (go && list->sel >= 0 && list->ents[list->order[list->sel]].isDir)       // Enter on a folder
+        {
+            const VFS_DIRENTRY* e = &list->ents[list->order[list->sel]];
+            if (strlen(list->dir) + strlen(e->name) + 2 < sizeof(start)) { SPrintf(start, "%s%s/", list->dir, e->name); dlg_open_dir(list, start); }
+            needRedraw = TRUE;
+            continue;
+        }
+        if (up)
+        {
+            i = (int)strlen(list->dir) - 1;
+            while (i > 3 && list->dir[i - 1] != '/') i--;
+            if (i >= 3) { list->dir[i] = '\0'; dlg_open_dir(list, list->dir); }
+            needRedraw = TRUE;
+        }
+        if (!go || !picked[0]) continue;
+
+        // A whole path, or a name in the folder that is shown
+        VFS_DIRENTRY st;
+        if (picked[1] == ':' || picked[0] == '/' || picked[0] == '\\') Win32_NormalizePath(picked, result, sizeof(result));
+        else if (strlen(list->dir) + strlen(picked) < sizeof(result)) SPrintf(result, "%s%s", list->dir, picked);
+        else { note = "The path is too long."; needRedraw = TRUE; continue; }
+        i = (int)strlen(result);
+        if (i > 3 && result[i - 1] == '/') result[--i] = '\0';
+        BOOL there = (i <= 3) ? VFS_IsDirectory(result) : VFS_Stat(result, &st);
+        if (there && (i <= 3 || st.isDir))
+        {
+            g_strncpy(start, result, sizeof(start) - 1);
+            if (start[i - 1] != '/') { start[i] = '/'; start[i + 1] = '\0'; }
+            dlg_open_dir(list, start);
+            picked[0] = name[0] = '\0'; nameLen = 0;
+            HangulIME_Commit(&ime);
+            needRedraw = TRUE;
+        }
+        else if (!isSave && !there) { note = "There is no such file."; needRedraw = TRUE; }
+        else if ((DWORD)i >= ofn->nMaxFile) { note = "The path is too long."; needRedraw = TRUE; }
+        else accepted = 1;
     }
 
     if (accepted)
-        g_strncpy(ofn->lpstrFile, fileName, (int)ofn->nMaxFile);
-    if (ents) FreeMemory(ents);
+    {
+        g_strncpy(ofn->lpstrFile, result, (int)ofn->nMaxFile);
+        split = 0;
+        for (i = 0; result[i]; i++) if (result[i] == '/') split = i + 1;
+        if (ofn->lpstrFileTitle && ofn->nMaxFileTitle) g_strncpy(ofn->lpstrFileTitle, result + split, (int)ofn->nMaxFileTitle);
+        ofn->nFileOffset = (WORD)split;
+    }
+    if (list->ents) FreeMemory(list->ents);
+    if (list->order) FreeMemory(list->order);
+    FreeMemory(list);
     DeleteWindow(wid);
     return accepted;
 }

@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-25
+- 새 앱 `filefind`(이름/내용 찾기), `backup`(바뀐 파일만 복사), `calc`(식 계산기), `paint`(그림판) 추가. 커널: 파일의 실제 날짜 기록과 표시(FAT32, exFAT, NTFS, ext4 읽기), 파일 열기/저장 창을 새로 작성(한글, 모든 드라이브, 정렬, 스크롤). QEMU와 리눅스 시험으로 확인, 실제 PC는 확인하지 못함. `Doc/JGOS_새_앱_백업_파일찾기_계산기_그림판.md`
 - 토렌트 사용법을 `WinApps/jgtorrent/토렌트_사용법.txt`로 추가. 디스크 이미지(`makefile.uefi`)와 USB 갱신(`update-usb.ps1`)에 같이 복사된다. JG OS 안에서 열리는 것을 QEMU에서 확인 (`update-usb.ps1`은 실행해 보지 못함).
 - **토렌트: 암호화 연결과 공유기 포트 자동 열기** (`torrent_mse.h`, `torrent_nat.h`, `Doc/JGOS_토렌트_앱.md`): Transmission(암호화 필수), aria2와 주고받기, 흉내 낸 공유기로 UPnP, NAT-PMP 확인. 실제 공유기 미확인
   - 커널: 멀티캐스트 주소로 보내기 추가 (`NETPROTOCOL/arp.c`)

@@ -35,6 +35,7 @@ typedef struct
     WORD  mode;
     DWORD flags;
     QWORD size;
+    DWORD mtime;            // UTC
     BYTE  block[60];
 } EXT_INODE;
 
@@ -183,6 +184,7 @@ static BOOL ext_read_inode(const EXT_VOLUME* vol, DWORD number, EXT_INODE* ino)
     ino->number = number;
     ino->mode = ext_w(p, 0);
     ino->flags = ext_d(p, 32);
+    ino->mtime = ext_d(p, 16);
     ino->size = ext_d(p, 4);
     if ((ino->mode & EXT_MODE_TYPE) != EXT_MODE_LINK) ino->size |= (QWORD)ext_d(p, 108) << 32;
     MemCpy(ino->block, p + 40, 60);
@@ -434,9 +436,14 @@ static int ext_scan_dir(EXT_VOLUME* vol, const EXT_INODE* dir, const char* findN
                     // and copying the directory would fail because of them
                     WORD type = 0;
                     if (!ext_read_inode(vol, ino, &item)) vol->scanError = TRUE;
-                    else if (ext_follow_link(vol, dir->number, &item, 0)) type = item.mode & EXT_MODE_TYPE;
+                    else
+                    {
+                        out->isLink = (item.mode & EXT_MODE_TYPE) == EXT_MODE_LINK;
+                        if (ext_follow_link(vol, dir->number, &item, 0)) type = item.mode & EXT_MODE_TYPE;
+                    }
                     out->isDir = (type == EXT_MODE_DIR);
                     if (type == EXT_MODE_FILE) out->size = item.size;
+                    out->mtime = item.mtime ? (QWORD)item.mtime + VFS_UTC_OFFSET : 0;
                     if ((type == EXT_MODE_DIR || type == EXT_MODE_FILE) && ++count >= maxEntries)
                     {
                         FreeMemory(blk);
@@ -522,6 +529,7 @@ BOOL EXT_Stat(EXT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out)
     MemSet(out, 0, sizeof(*out));
     out->isDir = (type == EXT_MODE_DIR);
     if (type == EXT_MODE_FILE) out->size = ino.size;
+    out->mtime = ino.mtime ? (QWORD)ino.mtime + VFS_UTC_OFFSET : 0;
     return TRUE;
 }
 

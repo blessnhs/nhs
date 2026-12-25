@@ -61,6 +61,7 @@ typedef struct
     BYTE  accessUtcOff;
     BYTE  reserved2[7];
 } EXFAT_FILE_ENTRY;
+#define EXFAT_UTC_OFFSET  (0x80 | (VFS_UTC_OFFSET / 900))    // valid bit and quarters of an hour
 
 typedef struct
 {
@@ -625,6 +626,7 @@ typedef struct
     DWORD entryIndex;     // 32-byte slot index of 0x85 within dirCluster
     BOOL  dirNoFatChain;  // how the clusters of that directory are linked
     BYTE  secondaryCount;
+    DWORD modifyTimestamp;
 } EXFAT_ITEM;
 
 #define EXFAT_MAX_DIR_BYTES (256ULL * 1024 * 1024)
@@ -686,6 +688,7 @@ static int exfat_scan_dir(EXFAT_VOLUME* vol, const EXFAT_ITEM* dir,
                 const EXFAT_FILE_ENTRY* fe = (const EXFAT_FILE_ENTRY*)ent;
                 MemSet(&curItem, 0, sizeof(curItem));
                 curItem.isDir = ((fe->fileAttributes & 0x10) != 0);
+                curItem.modifyTimestamp = fe->modifyTimestamp;
                 curItem.dirCluster = cur;
                 curItem.entryIndex = s;
                 curItem.dirNoFatChain = dir->noFatChain;
@@ -731,6 +734,7 @@ static int exfat_scan_dir(EXFAT_VOLUME* vol, const EXFAT_ITEM* dir,
                     MemCpy(outEntries[count].name, curItem.name, strlen(curItem.name) + 1);
                     outEntries[count].isDir = curItem.isDir;
                     outEntries[count].size = curItem.isDir ? 0 : curItem.dataLength;
+                    outEntries[count].mtime = VFS_FromDosTime(curItem.modifyTimestamp);
                     count++;
                     if (count >= maxEntries) done = TRUE;
                 }
@@ -831,6 +835,7 @@ BOOL EXFAT_Stat(EXFAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out)
     MemCpy(out->name, item.name, sizeof(out->name));
     out->isDir = item.isDir;
     out->size = item.isDir ? 0 : item.dataLength;
+    out->mtime = VFS_FromDosTime(item.modifyTimestamp);
     return TRUE;
 }
 
@@ -999,7 +1004,11 @@ static BOOL exfat_update_stream(EXFAT_VOLUME* vol, const EXFAT_ITEM* item, DWORD
         se->firstCluster = firstCluster;
         se->dataLength = len;
         se->validDataLength = len;
-        ((EXFAT_FILE_ENTRY*)set)->setChecksum = exfat_entry_set_checksum(set, (DWORD)(1 + item->secondaryCount) * 32);
+        EXFAT_FILE_ENTRY* fe = (EXFAT_FILE_ENTRY*)set;
+        fe->modifyTimestamp = fe->accessTimestamp = VFS_ToDosTime(VFS_Now());
+        fe->modify10ms = 0;
+        fe->modifyUtcOff = fe->accessUtcOff = EXFAT_UTC_OFFSET;
+        fe->setChecksum = exfat_entry_set_checksum(set, (DWORD)(1 + item->secondaryCount) * 32);
         ok = exfat_entry_set_io(vol, item, set, TRUE);
     }
     FreeMemory(set);
@@ -1050,11 +1059,11 @@ static BOOL exfat_add_entry(EXFAT_VOLUME* vol, EXFAT_ITEM* parent, const char* l
     fe->entryType = 0x85;
     fe->secondaryCount = (BYTE)(1 + nameEntries);
     fe->fileAttributes = attributes;
-    // DOS timestamp: 2026-01-01 12:00:00
-    DWORD dosTS = ((2026U - 1980U) << 25) | (1U << 21) | (1U << 16) | (12U << 11);
+    DWORD dosTS = VFS_ToDosTime(VFS_Now());
     fe->createTimestamp = dosTS;
     fe->modifyTimestamp = dosTS;
     fe->accessTimestamp = dosTS;
+    fe->createUtcOff = fe->modifyUtcOff = fe->accessUtcOff = EXFAT_UTC_OFFSET;
 
     EXFAT_STREAM_ENTRY* se = (EXFAT_STREAM_ENTRY*)(setBuf + 32);
     se->entryType = 0xC0;

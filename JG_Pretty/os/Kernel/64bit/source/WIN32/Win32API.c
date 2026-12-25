@@ -993,8 +993,16 @@ static BOOL w32_fill_find_data(WIN32_FIND* fn, W32_FIND_DATAA* out)
         {
             MemSet(out, 0, sizeof(W32_FIND_DATAA));
             out->dwFileAttributes = e->isDir ? W32_FILE_ATTRIBUTE_DIRECTORY : W32_FILE_ATTRIBUTE_NORMAL;
+            if (e->isLink) out->dwFileAttributes |= 0x400;      // FILE_ATTRIBUTE_REPARSE_POINT
             out->nFileSizeLow = (DWORD)(e->size & 0xFFFFFFFFULL);
             out->nFileSizeHigh = (DWORD)(e->size >> 32);
+            if (e->mtime)
+            {
+                QWORD t = VFS_ToNtTime(e->mtime);
+                out->ftLastWriteTime.dwLowDateTime = (DWORD)t;
+                out->ftLastWriteTime.dwHighDateTime = (DWORD)(t >> 32);
+                out->ftCreationTime = out->ftLastAccessTime = out->ftLastWriteTime;
+            }
             k_strncpy(out->cFileName, e->name, sizeof(out->cFileName));
             return TRUE;
         }
@@ -1048,6 +1056,7 @@ static W32_HANDLE WIN32_ABI w32_FindFirstFileA(const char* lpSpec, W32_FIND_DATA
     fn->index = 0;
     if (!fn->entries || !w32_fill_find_data(fn, lpData))
     {
+        pProc->dwLastError = fn->entries ? 2 : 3;   // nothing fits: ERROR_FILE_NOT_FOUND; no such folder or it cannot be read
         if (fn->entries) FreeMemory(fn->entries);
         fn->entries = NULL;
         return W32_INVALID_HANDLE_VALUE;
@@ -1072,7 +1081,9 @@ static W32_BOOL WIN32_ABI w32_FindNextFileA(W32_HANDLE hFind, W32_FIND_DATAA* lp
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     int idx = find_to_idx(hFind);
     if (!pProc || idx < 0 || !pProc->finds[idx].used || !lpData) return 0;
-    return w32_fill_find_data(&pProc->finds[idx], lpData) ? 1 : 0;
+    if (w32_fill_find_data(&pProc->finds[idx], lpData)) return 1;
+    pProc->dwLastError = 18;                        // ERROR_NO_MORE_FILES
+    return 0;
 }
 
 static W32_BOOL WIN32_ABI w32_FindNextFileW(W32_HANDLE hFind, W32_FIND_DATAW* dataW)

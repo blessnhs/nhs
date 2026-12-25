@@ -34,6 +34,8 @@ EXPORTS
     ExitProcess
     FindFirstFileA
     FindNextFileA
+    GetFileAttributesA
+    GetLastError
     FindClose
     GetLogicalDrives
     GetDriveTypeA

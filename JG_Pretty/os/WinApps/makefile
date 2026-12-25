@@ -23,7 +23,7 @@ RTW88_CFLAGS  = -target x86_64-w64-windows-gnu -ffreestanding -fno-stack-protect
 .PHONY: all clean
 
 # Note: videoplayer.exe is prebuilt with FFmpeg by videoplayer_build.sh
-all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe wow32test/wow32test.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe clock/clock.exe jgedit/jgedit.exe hexedit/hexedit.exe musicplayer/musicplayer.exe filediff/filediff.exe launcher/launcher.exe calendar/calendar.exe jgtorrent/jgtorrent.exe selftest/selftest.exe jgblocks/jgblocks.exe jgrobot/jgrobot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys $(NIC_DRIVERS)
+all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe wow32test/wow32test.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe clock/clock.exe jgedit/jgedit.exe hexedit/hexedit.exe musicplayer/musicplayer.exe filediff/filediff.exe launcher/launcher.exe calendar/calendar.exe jgtorrent/jgtorrent.exe selftest/selftest.exe filefind/filefind.exe backup/backup.exe calc/calc.exe paint/paint.exe jgblocks/jgblocks.exe jgrobot/jgrobot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys $(NIC_DRIVERS)
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -285,6 +285,26 @@ clean:
 
 selftest.obj: jgapp.h jgnet.h jgwlan.h tls_client.h
 selftest/selftest.exe: selftest.obj tls_client.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib winmm.lib ws2_32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+filefind.obj: jgapp.h jgfield.h utf8_euckr.h
+filefind/filefind.exe: filefind.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+backup.obj: jgapp.h jgfield.h utf8_euckr.h
+backup/backup.exe: backup.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+calc.obj: jgapp.h jgfield.h utf8_euckr.h textmask.h calc_math.h
+calc/calc.exe: calc.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+paint.obj: jgapp.h jgfield.h utf8_euckr.h textmask.h z_deflate.h img_decode.h
+paint/paint.exe: paint.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 

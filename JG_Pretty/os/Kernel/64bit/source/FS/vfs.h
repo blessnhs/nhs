@@ -24,6 +24,8 @@ typedef struct tagVfsDirEntry
     char  name[VFS_MAX_NAME];
     BOOL  isDir;
     QWORD size;
+    QWORD mtime;          // last change: seconds since 1970 as the local clock showed them, 0 = unknown
+    BOOL  isLink;         // a symbolic link: the rest tells about what it leads to
 } VFS_DIRENTRY;
 
 // A file that is being written: the space is reserved, but the file is not in its directory yet
@@ -102,6 +104,15 @@ BOOL VFS_ReserveFile(const char* path, QWORD len);
 BOOL VFS_UpdaterOpen(VFS_WRITER* w, const char* path);
 BOOL VFS_UpdaterWriteAt(VFS_WRITER* w, QWORD offset, const void* buf, QWORD len);
 void VFS_UpdaterClose(VFS_WRITER* w);
+
+// Dates of files. The clock of the computer runs in local time; NTFS and ext4 store UTC.
+#define VFS_UTC_OFFSET   (9 * 3600)      // Korea
+#define VFS_NT_EPOCH     11644473600ULL  // seconds from 1601 to 1970
+QWORD VFS_Now(void);
+QWORD VFS_FromDosTime(DWORD dosTime);    // date << 16 | time
+DWORD VFS_ToDosTime(QWORD seconds);
+QWORD VFS_FromNtTime(QWORD fileTime);
+QWORD VFS_ToNtTime(QWORD seconds);
 
 BOOL VFS_Stat(const char* path, VFS_DIRENTRY* out);
 VFS_DIRENTRY* VFS_ListDirAll(const char* path, int* outCount);

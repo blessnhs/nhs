@@ -67,6 +67,7 @@ typedef void* HBRUSH; typedef void* HMENU; typedef void* HGDIOBJ; typedef void* 
 #define OPEN_EXISTING       3
 #define INVALID_HANDLE_VALUE ((HANDLE)(long long)-1)
 #define FILE_ATTRIBUTE_DIRECTORY 0x10U
+#define FILE_ATTRIBUTE_REPARSE_POINT 0x400U      /* a symbolic link: following it could go round for ever */
 #define PATH_CAP 256
 
 typedef struct { int left, top, right, bottom; } RECT;

@@ -9,6 +9,7 @@
 #include "../Utility.h"
 #include "../Console.h"
 #include "../DebugLog.h"
+#include "../RTC.h"
 #include "../STORAGE/usb_msd.h"
 
 typedef struct
@@ -381,6 +382,66 @@ BOOL VFS_GetSpace(const char* path, QWORD* outFree, QWORD* outTotal)
     *outTotal = total;
     return TRUE;
 }
+
+static QWORD vfs_seconds(int y, int mo, int d, int h, int mi, int s)
+{
+    if (mo <= 2) { y--; mo += 12; }
+    QWORD days = 365ULL * y + y / 4 - y / 100 + y / 400 + (153 * (mo - 3) + 2) / 5 + d - 1 - 719468;
+    return days * 86400 + h * 3600 + mi * 60 + s;
+}
+
+// The clock chip is asked once a minute at most
+QWORD VFS_Now(void)
+{
+    static QWORD base = 0, baseTick = 0;
+    QWORD tick = GetTickCount();
+    if (base == 0 || tick - baseTick >= 60000)
+    {
+        WORD y = 0; BYTE mo = 0, d = 0, dow, h = 0, mi = 0, s = 0, s2 = 0;
+        int i;
+        for (i = 0; i < 4; i++)     // again when it changed in between
+        {
+            ReadRTCTime(&h, &mi, &s);
+            ReadRTCDate(&y, &mo, &d, &dow);
+            ReadRTCTime(&h, &mi, &s2);
+            if (s == s2) break;
+        }
+        if (y >= 2020 && y < 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h < 24 && mi < 60 && s2 < 60)
+        {
+            base = vfs_seconds(y, mo, d, h, mi, s2);
+            baseTick = tick;
+        }
+        else if (base == 0)
+            return vfs_seconds(2026, 1, 1, 12, 0, 0);
+    }
+    return base + (tick - baseTick) / 1000;
+}
+
+QWORD VFS_FromDosTime(DWORD t)
+{
+    int mo = (t >> 21) & 15, d = (t >> 16) & 31;
+    if (mo < 1 || mo > 12 || d < 1) return 0;
+    return vfs_seconds(1980 + (int)(t >> 25), mo, d, (t >> 11) & 31, (t >> 5) & 63, (t & 31) * 2);
+}
+
+DWORD VFS_ToDosTime(QWORD sec)
+{
+    QWORD z = sec / 86400 + 719468;
+    DWORD era = (DWORD)(z / 146097), doe = (DWORD)(z % 146097);
+    DWORD yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    DWORD mp = (5 * doy + 2) / 153, d = doy - (153 * mp + 2) / 5 + 1, mo = mp < 10 ? mp + 3 : mp - 9;
+    DWORD y = yoe + era * 400 + (mo <= 2 ? 1 : 0), rest = (DWORD)(sec % 86400);
+    if (y < 1980 || y > 2107) return (1U << 21) | (1U << 16);
+    return ((y - 1980) << 25) | (mo << 21) | (d << 16) | ((rest / 3600) << 11) | ((rest / 60 % 60) << 5) | (rest % 60 / 2);
+}
+
+QWORD VFS_FromNtTime(QWORD t)
+{
+    QWORD sec = t / 10000000ULL + VFS_UTC_OFFSET;
+    return sec > VFS_NT_EPOCH ? sec - VFS_NT_EPOCH : 0;
+}
+
+QWORD VFS_ToNtTime(QWORD sec) { return (sec + VFS_NT_EPOCH - VFS_UTC_OFFSET) * 10000000ULL; }
 
 int VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries)
 {
