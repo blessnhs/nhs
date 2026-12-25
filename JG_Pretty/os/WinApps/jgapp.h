@@ -406,6 +406,27 @@ static inline int arg_path(char* out, int cap)
     return n > 0;
 }
 
+/* The folder of the program with a / at the end, from how it was started. C:/ if that is not known. */
+static inline void app_dir(char* out, int cap)
+{
+    const char* c = GetCommandLineA();
+    char full[200];
+    int n = 0, slash = -1, quoted;
+    str_copy(out, "C:/", cap);
+    if (!c) return;
+    quoted = *c == '"';
+    if (quoted) ++c;
+    while (c[n] && n < (int)sizeof(full) - 1 && c[n] != '"' && (quoted || c[n] != ' '))
+    {
+        full[n] = c[n] == '\\' ? '/' : c[n];
+        if (full[n] == '/') slash = n;
+        ++n;
+    }
+    if (n < 4 || full[1] != ':' || slash < 2) return;
+    full[slash + 1] = 0;
+    str_copy(out, full, cap);
+}
+
 static inline void app_run(WNDPROC proc, const char* cls, const char* title, int w, int h)
 {
     WNDCLASSA wc;

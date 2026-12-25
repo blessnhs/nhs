@@ -1153,26 +1153,6 @@ static BYTE* start_argument(DWORD* len, int* magnet)
     return d;
 }
 
-static void set_data_dir(void)
-{
-    const char* c = GetCommandLineA();
-    int n = 0, slash = -1, quoted;
-    str_copy(g_dataDir, "C:/", sizeof(g_dataDir));
-    if (!c) return;
-    quoted = *c == '"';
-    if (quoted) ++c;
-    char full[160];
-    while (c[n] && n < (int)sizeof(full) - 1 && c[n] != '"' && (quoted || c[n] != ' '))
-    {
-        full[n] = c[n] == '\\' ? '/' : c[n];
-        if (full[n] == '/') slash = n;
-        ++n;
-    }
-    if (n < 4 || full[1] != ':' || slash < 2) return;
-    full[slash + 1] = 0;
-    str_copy(g_dataDir, full, sizeof(g_dataDir));
-}
-
 /* ------------------------------------------------------------------ window */
 static LRESULT torrent_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -1220,7 +1200,7 @@ void WinMainCRTStartup(void)
     char path[PATH_CAP];
     DWORD len;
     int magnet;
-    set_data_dir();
+    app_dir(g_dataDir, sizeof(g_dataDir));
     settings_load();
     snprintf(path, sizeof(path), "%sinbox", g_dataDir);
     CreateDirectoryA(path, 0);
