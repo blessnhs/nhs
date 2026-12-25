@@ -8,6 +8,7 @@
  *   4. GIF87a/89a decoder (LZW 2..12-bit, Global/Local Color Table, transparency, interlace)
  *   5. BMP decoder (8-bit paletted, 24-bit, 32-bit, top-down/bottom-up)
  *   6. Base64 decoder for data:image/...;base64,... URIs
+ *   WebP is read by web_webp.c (libwebp) in the programs that set img_webp_decoder.
  */
 
 #include "img_decode.h"
@@ -403,6 +404,13 @@ static void png_emit_pixel(img_u8* dst, const img_u8* cur, int x, int ctype, int
     blend_bgra(dst, r, g, b, a, bgColorRef);
 }
 
+/* More pixels than this are not read at all (memory, and sizes stay within 32 bits) */
+#define IMG_MAX_PIXELS 40000000ULL
+static int too_big(int w, int h, int maxDim)
+{
+    return w <= 0 || h <= 0 || w > maxDim || h > maxDim || (unsigned long long)w * (unsigned)h > IMG_MAX_PIXELS;
+}
+
 static int decode_png(const img_u8* data, img_u32 len, int maxDim, img_u32 bgColorRef,
                       int* outW, int* outH, img_u8** outBgra)
 {
@@ -433,7 +441,7 @@ static int decode_png(const img_u8* data, img_u32 len, int maxDim, img_u32 bgCol
             depth = cdata[8];
             ctype = cdata[9];
             interlace = cdata[12];
-            if (w <= 0 || h <= 0 || w > maxDim || h > maxDim) { if (idat) free(idat); return 0; }
+            if (too_big(w, h, maxDim)) { if (idat) free(idat); return 0; }
         }
         else if (memcmp(ctypeStr, "PLTE", 4) == 0)
         {
@@ -1041,7 +1049,7 @@ static int decode_jpeg(const img_u8* data, img_u32 len, int maxDim,
             j->h = jpg_get_u16(j);
             j->w = jpg_get_u16(j);
             j->ncomp = jpg_get_byte(j);
-            if (j->w <= 0 || j->h <= 0 || j->w > maxDim || j->h > maxDim || (j->ncomp != 1 && j->ncomp != 3))
+            if (too_big(j->w, j->h, maxDim) || (j->ncomp != 1 && j->ncomp != 3))
             {
                 for (int c = 0; c < 3; c++) if (pc.compCoefs[c]) free(pc.compCoefs[c]);
                 free(j); return 0;
@@ -1230,7 +1238,7 @@ static int decode_gif(const img_u8* data, img_u32 len, int maxDim, img_u32 bgCol
 {
     if (len < 14 || (memcmp(data, "GIF87a", 6) != 0 && memcmp(data, "GIF89a", 6) != 0)) return 0;
     int sw = rd_le16(data + 6), sh = rd_le16(data + 8);
-    if (sw <= 0 || sh <= 0 || sw > maxDim || sh > maxDim) return 0;
+    if (too_big(sw, sh, maxDim)) return 0;
 
     img_u8 packed = data[10];
     img_u8 gct[256][3];
@@ -1409,7 +1417,7 @@ static int decode_bmp(const img_u8* data, img_u32 len, int maxDim,
     img_u32 comp = rd_le32(data + 30);
     int topDown = 0;
     if (h < 0) { topDown = 1; h = -h; }
-    if (comp != 0 || w <= 0 || h <= 0 || w > maxDim || h > maxDim || (bpp != 8 && bpp != 24 && bpp != 32))
+    if (comp != 0 || too_big(w, h, maxDim) || (bpp != 8 && bpp != 24 && bpp != 32))
         return 0;
     img_u32 stride = (img_u32)(((w * bpp + 31) / 32) * 4);
     if (pixOff + stride * (img_u32)h > len) return 0;
@@ -1453,6 +1461,52 @@ static int decode_bmp(const img_u8* data, img_u32 len, int maxDim,
 /* ============================================================================
  * 7. Unified Auto-Detect Entry Point
  * ============================================================================ */
+IMG_WEBP img_webp_decoder;
+int img_is_webp(const img_u8* data, img_u32 len)
+{
+    return data && len > 20 && memcmp(data, "RIFF", 4) == 0 && memcmp(data + 8, "WEBP", 4) == 0;
+}
+
+void img_shrink(img_u8** bgra, int* w, int* h, int maxDim, img_u32 maxPixels)
+{
+    int W = *w, H = *h, nw = W, nh = H;
+    const img_u8* s = *bgra;
+    if (!s || W <= 0 || H <= 0 || maxDim <= 0) return;
+    if (nw > maxDim) { nh = (int)((long long)nh * maxDim / nw); nw = maxDim; }
+    if (nh > maxDim) { nw = (int)((long long)nw * maxDim / nh); nh = maxDim; }
+    while ((unsigned long long)nw * (unsigned)nh > maxPixels && nw > 1)
+    {
+        int step = nw / 64 + 1;
+        nw -= step; nh = (int)((long long)H * nw / W);
+    }
+    if (nw < 1) nw = 1;
+    if (nh < 1) nh = 1;
+    if (nw >= W && nh >= H) return;
+    img_u8* out = (img_u8*)malloc((size_t)nw * (size_t)nh * 4);
+    if (!out) return;
+    for (int y = 0; y < nh; y++)
+    {
+        int y0 = (int)((long long)y * H / nh), y1 = (int)((long long)(y + 1) * H / nh);
+        if (y1 <= y0) y1 = y0 + 1;
+        for (int x = 0; x < nw; x++)
+        {
+            int x0 = (int)((long long)x * W / nw), x1 = (int)((long long)(x + 1) * W / nw);
+            unsigned long long c0 = 0, c1 = 0, c2 = 0, c3 = 0, n;
+            if (x1 <= x0) x1 = x0 + 1;
+            n = (unsigned long long)(x1 - x0) * (unsigned)(y1 - y0);
+            for (int v = y0; v < y1; v++)
+            {
+                const img_u8* p = s + ((size_t)v * (size_t)W + (size_t)x0) * 4;
+                for (int u = x0; u < x1; u++, p += 4) { c0 += p[0]; c1 += p[1]; c2 += p[2]; c3 += p[3]; }
+            }
+            img_u8* d = out + ((size_t)y * (size_t)nw + (size_t)x) * 4;
+            d[0] = (img_u8)(c0 / n); d[1] = (img_u8)(c1 / n); d[2] = (img_u8)(c2 / n); d[3] = (img_u8)(c3 / n);
+        }
+    }
+    free(*bgra);
+    *bgra = out; *w = nw; *h = nh;
+}
+
 int img_decode_any(const img_u8* data, img_u32 len, int maxDim, img_u32 bgColorRef,
                    int* outW, int* outH, img_u8** outBgra, const char** outFmtName)
 {
@@ -1477,6 +1531,11 @@ int img_decode_any(const img_u8* data, img_u32 len, int maxDim, img_u32 bgColorR
     {
         if (outFmtName) *outFmtName = "BMP";
         return decode_bmp(data, len, maxDim, outW, outH, outBgra);
+    }
+    if (img_webp_decoder && img_is_webp(data, len))
+    {
+        if (outFmtName) *outFmtName = "WEBP";
+        return img_webp_decoder(data, len, maxDim, 0, bgColorRef, outW, outH, outBgra, 0);
     }
     return 0;
 }

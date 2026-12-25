@@ -1,7 +1,7 @@
 /*
  * imageviewer.c - Modern JG OS Image Viewer (PE32+)
  *
- * Supports JPEG, PNG, GIF, and BMP via shared img_decode.c.
+ * Supports JPEG, PNG, GIF, BMP and WebP via shared img_decode.c.
  * Features:
  *   - Command-line file argument (opens directly from File Explorer)
  *   - Open File dialog (comdlg32 GetOpenFileNameA)
@@ -167,7 +167,7 @@ static int     g_cw = WIN_W, g_ch = WIN_H;
 static char    g_curPath[MAX_PATH_LEN] = "";
 static char    g_curDir[MAX_PATH_LEN] = "";
 static char    g_fmtName[24] = "";
-static char    g_status[160] = "Click Open or launch an image from File Explorer (JPEG / PNG / GIF / BMP)";
+static char    g_status[160] = "Click Open or launch an image from File Explorer (JPEG / PNG / GIF / BMP / WebP)";
 static img_u8* g_bgra = 0;
 static int     g_imgW = 0, g_imgH = 0;
 static DWORD   g_fileBytes = 0;
@@ -213,7 +213,7 @@ static int is_image_ext(const char* name)
 {
     return ends_with_ci(name, ".jpg") || ends_with_ci(name, ".jpeg") ||
            ends_with_ci(name, ".png") || ends_with_ci(name, ".gif") ||
-           ends_with_ci(name, ".bmp");
+           ends_with_ci(name, ".bmp") || ends_with_ci(name, ".webp");
 }
 
 static const char* base_name(const char* path)
@@ -328,7 +328,8 @@ static int load_image_file(const char* path, int rescan)
     int w = 0, hgt = 0;
     img_u8* bgra = 0;
     const char* fmt = "IMG";
-    int ok = img_decode_any(raw, rd, 2048, RGB_W32(15, 23, 42), &w, &hgt, &bgra, &fmt);
+    int ok = img_decode_any(raw, rd, IMG_ANY_DIM, RGB_W32(15, 23, 42), &w, &hgt, &bgra, &fmt);
+    if (ok) img_shrink(&bgra, &w, &hgt, 4096, 8000000);
     free(raw);
     if (!ok || !bgra || w <= 0 || hgt <= 0)
     {
@@ -371,7 +372,7 @@ static void open_file_dialog(void)
     memset(&ofn, 0, sizeof(ofn));
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = g_hwnd;
-    ofn.lpstrFilter = "Images\0*.jpg;*.jpeg;*.png;*.gif;*.bmp\0All Files\0*.*\0\0";
+    ofn.lpstrFilter = "Images\0*.jpg;*.jpeg;*.png;*.gif;*.bmp;*.webp\0All Files\0*.*\0\0";
     ofn.lpstrFile = fileBuf;
     ofn.nMaxFile = sizeof(fileBuf);
     ofn.lpstrTitle = "Open Image";
@@ -514,7 +515,7 @@ static void paint_all(void)
     }
     else
     {
-        const char* hint1 = "JG OS Image Viewer (JPEG / PNG / GIF / BMP)";
+        const char* hint1 = "JG OS Image Viewer (JPEG / PNG / GIF / BMP / WebP)";
         const char* hint2 = "Click [Open] or double-click an image in File Explorer.";
         draw_str(dc, (g_cw - (int)strlen(hint1) * 8) / 2, viewT + viewH / 2 - 20, hint1, 60, fg);
         draw_str(dc, (g_cw - (int)strlen(hint2) * 8) / 2, viewT + viewH / 2 + 4, hint2, 64, muted);
@@ -648,6 +649,7 @@ static void parse_cmdline_path(const char* cmd, char* out, int cap)
 int WinMainCRTStartup(void)
 {
     HINSTANCE hInst = GetModuleHandleA(0);
+    img_webp_decoder = img_webp;
     WNDCLASSA wc;
     memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = WndProc;

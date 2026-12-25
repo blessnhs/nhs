@@ -9,6 +9,7 @@
 #ifndef __WEB_VIEW_H__
 #define __WEB_VIEW_H__
 
+#define PAGE_IMG_STEP   4096            /* image numbers of a page (MAXIMG) stay below this */
 #define PAGE_IMG_KIND   1000            /* + page number: images of a page that is gone are dropped */
 #define PAGE_CSS_BUDGET 8000            /* ms for all style sheets of a page */
 
@@ -176,10 +177,10 @@ static void page_img_done(TAB_STATE* t, int kind, int idx, int ok, int w, int h,
     (void)tlsInfo; (void)tlsVer;
     if (!t->page || kind != PAGE_IMG_KIND + (t->pageSerial & 0xFFFF)) { if (bgra) free(bgra); return; }
     if (!ok && bgra) { free(bgra); bgra = 0; }
-    const char* base; int* sh; WL_PAGE* p = idx >= 1000 ? wl_frame(t->page, idx / 1000 - 1, &base, &sh) : t->page;
+    const char* base; int* sh; WL_PAGE* p = idx >= PAGE_IMG_STEP ? wl_frame(t->page, idx / PAGE_IMG_STEP - 1, &base, &sh) : t->page;
     if (!p) { if (bgra) free(bgra); return; }
-    wl_image_set(p, idx % 1000, w, h, ok ? bgra : 0);
-    if (ok && bgra && (s_ieq(fmt, "SVG") || s_ieq(fmt, "PNG+A"))) wl_image_alpha(p, idx % 1000);
+    wl_image_set(p, idx % PAGE_IMG_STEP, w, h, ok ? bgra : 0);
+    if (ok && bgra && (s_ieq(fmt, "SVG") || s_ieq(fmt, "PNG+A"))) wl_image_alpha(p, idx % PAGE_IMG_STEP);
     t->pageNews = 1;
 }
 
@@ -217,7 +218,7 @@ static void page_img_data(WL_PAGE* p, int idx, const char* src)
         }
         raw[rawLen] = 0;
     }
-    if (raw && rawLen > 8) page_decode(raw, rawLen, 1024, &w, &h, &bgra, &fmt);
+    if (raw && rawLen > 8) page_decode(raw, rawLen, IMG_ANY_DIM, &w, &h, &bgra, &fmt);
     if (raw) free(raw);
     wl_image_set(p, idx, w, h, bgra);
     if (bgra && (s_ieq(fmt, "SVG") || s_ieq(fmt, "PNG+A"))) wl_image_alpha(p, idx);
@@ -343,13 +344,13 @@ static int page_tick(TAB_STATE* t, DWORD now)
             if (s_istarts(url, "file://") && s_istarts(t->url, "file://"))
             {
                 int n = 0, w = 0, h = 0; char* f = page_file(url, &n); BYTE* px = 0; const char* fmt = "";
-                if (f) { page_decode((const BYTE*)f, (DWORD)n, 1024, &w, &h, &px, &fmt); free(f); }
+                if (f) { page_decode((const BYTE*)f, (DWORD)n, IMG_ANY_DIM, &w, &h, &px, &fmt); free(f); }
                 wl_image_set(p, idx, w, h, px); if (px && fmt[0] != 'J' && (s_ieq(fmt, "SVG") || s_ieq(fmt, "PNG+A"))) wl_image_alpha(p, idx);
                 t->pageNews = 1; continue;
             }
             if (!s_istarts(url, "http") || net_is_blocked(url)) { wl_image_set(p, idx, 0, 0, 0); t->pageNews = 1; continue; }
             req_from(t->url, url, 's', "GET", 0, ref, sizeof(ref));
-            if (par_submit(t, kind, fr * 1000 + idx, url, ref, 1024, RGB_W32(255, 255, 255), 8000, page_img_done) < 0) { wl_image_retry(p, idx); break; }
+            if (par_submit(t, kind, fr * PAGE_IMG_STEP + idx, url, ref, IMG_ANY_DIM, RGB_W32(255, 255, 255), 8000, page_img_done) < 0) { wl_image_retry(p, idx); break; }
         }
     }
     if (t->pageRan && !par_has_active(t, kind) && page_frame_load(t)) t->pageNews = 1;

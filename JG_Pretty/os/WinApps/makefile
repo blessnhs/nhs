@@ -158,6 +158,17 @@ BROTLI_OBJS = Brotli/common/constants.obj Brotli/common/context.obj Brotli/commo
 $(BROTLI_OBJS): %.obj: %.c
 	$(CLANG) $(QJS_FLAGS) -IBrotli/include -c -o $@ $<
 
+# WebP pictures: the decoder of libwebp 1.3.1 (unchanged)
+WEBP_OBJS = web_webp.obj WebP/src/dec/alpha_dec.obj WebP/src/dec/buffer_dec.obj WebP/src/dec/frame_dec.obj WebP/src/dec/io_dec.obj WebP/src/dec/quant_dec.obj WebP/src/dec/tree_dec.obj WebP/src/dec/vp8_dec.obj WebP/src/dec/vp8l_dec.obj WebP/src/dec/webp_dec.obj \
+            WebP/src/dsp/alpha_processing.obj WebP/src/dsp/alpha_processing_sse2.obj WebP/src/dsp/cpu.obj WebP/src/dsp/dec.obj WebP/src/dsp/dec_clip_tables.obj WebP/src/dsp/dec_sse2.obj WebP/src/dsp/filters.obj WebP/src/dsp/filters_sse2.obj \
+            WebP/src/dsp/lossless.obj WebP/src/dsp/lossless_sse2.obj WebP/src/dsp/rescaler.obj WebP/src/dsp/rescaler_sse2.obj WebP/src/dsp/upsampling.obj WebP/src/dsp/upsampling_sse2.obj WebP/src/dsp/yuv.obj WebP/src/dsp/yuv_sse2.obj \
+            WebP/src/utils/bit_reader_utils.obj WebP/src/utils/color_cache_utils.obj WebP/src/utils/filters_utils.obj WebP/src/utils/huffman_utils.obj WebP/src/utils/quant_levels_dec_utils.obj WebP/src/utils/random_utils.obj WebP/src/utils/rescaler_utils.obj WebP/src/utils/thread_utils.obj WebP/src/utils/utils.obj WebP/src/utils/palette.obj
+
+$(WEBP_OBJS): %.obj: %.c
+	$(CLANG) $(QJS_FLAGS) -target x86_64-w64-windows-gnu -msse2 -include stdint.h -I. -IWebP -c -o $@ $<
+
+web_webp.obj: img_decode.h
+
 web_font.obj: web_font.c web_font.h img_decode.h
 	$(CLANG) $(CFLAGS) -IQuickJS/compat -IBrotli/include -O2 -msse2 -c -o $@ $<
 
@@ -167,7 +178,7 @@ web_layout.obj: web_layout.c web_layout.h web_layout_text.h web_font.h web_layou
 webbrowser.obj: webbrowser.c web_drive.h web_drive_app.h web_net.h web_store.h web_view.h web_layout.h browser_core.h browser_modern.h modern_pages.h webtoon_portal.h naver_portal.h tls_client.h img_decode.h js_engine.h yt_decipher.h web_video.h web_auth.h web_html5.h utf8_euckr.h
 	$(CLANG) $(CFLAGS) -IQuickJS/compat -IBrotli/include -O2 -msse2 -c -o $@ $<
 
-webbrowser/webbrowser.exe: webbrowser.obj web_layout.obj web_font.obj $(BROTLI_OBJS) web_html5.obj tls_client.obj img_decode.obj $(QJS_OBJS) yt_decipher.obj web_video.obj web_auth.obj $(EDGE264_OBJ) $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib winmm.lib msvcrt.lib
+webbrowser/webbrowser.exe: webbrowser.obj web_layout.obj web_font.obj $(BROTLI_OBJS) web_html5.obj tls_client.obj img_decode.obj $(WEBP_OBJS) $(QJS_OBJS) yt_decipher.obj web_video.obj web_auth.obj $(EDGE264_OBJ) $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib winmm.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /stack:8388608 /out:$@ $^
 
@@ -208,7 +219,7 @@ zipmgr/zipmgr.exe: zipmgr.obj img_decode.obj kernel32.lib user32.lib gdi32.lib c
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 imageviewer.obj: imageviewer.c img_decode.h
-imageviewer/imageviewer.exe: imageviewer.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+imageviewer/imageviewer.exe: imageviewer.obj img_decode.obj $(WEBP_OBJS) kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 

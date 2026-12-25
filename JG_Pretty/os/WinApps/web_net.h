@@ -567,7 +567,7 @@ static void par_pic_cb(NET_REQ* r, int what)
                             : img_decode_any(p->body, p->bodyLen, c->maxDim, c->blendBg, &w, &h, &bgra, &fmt)) && bgra && w > 0 && h > 0)
     {
         ok = 1;
-        if (c->maxDim <= 1024) img_cache_store(c->key, w, h, bgra, fmt);
+        if (c->maxDim <= 1024 || page_kind(r->kind)) img_cache_store(c->key, w, h, bgra, fmt);
     }
     r->dead = 1;
     c->cb(r->tab, r->kind, r->idx, ok, w, h, bgra, fmt, p->tlsInfo, p->tlsVer);
@@ -589,7 +589,7 @@ static int par_submit(TAB_STATE* t, int kind, int idx, const char* url, const ch
     if (!(c = (PAR_PIC*)calloc(1, sizeof(PAR_PIC)))) return -1;
     c->cb = cb; c->maxDim = maxDim; c->blendBg = blendBg;
     snprintf(c->key, sizeof(c->key), "%s%s", page_kind(kind) ? "alpha:" : "", url);
-    if (maxDim <= 1024 && img_cache_lookup(c->key, &cw, &ch, &px, fmt, sizeof(fmt))) { free(c); cb(t, kind, idx, 1, cw, ch, px, fmt, 0, 0); return 1; }
+    if ((maxDim <= 1024 || page_kind(kind)) && img_cache_lookup(c->key, &cw, &ch, &px, fmt, sizeof(fmt))) { free(c); cb(t, kind, idx, 1, cw, ch, px, fmt, 0, 0); return 1; }
     if (par_free_slot_idx() < 0) { free(c); return -1; }
     r = net_start(t, kind, idx, url, referer, 0, 0, 0, 0, timeoutMs ? timeoutMs : 8000U, par_pic_cb);
     if (!r) { free(c); return -1; }

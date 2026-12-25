@@ -7,7 +7,7 @@
  *   - Embedded JavaScript + DOM Engine + Interactive JS Console via js_engine.c
  *   - In-Browser Video Engine (MP4 H.264 Baseline + AAC-LC Audio + YouTube Storyboard Cinema + HTML5 <video>) via web_video.c
  *   - Live www.youtube.com Search, Thumbnails & Watch Player + www.google.com Web & Image Search
- *   - Multi-format Web Images (PNG, JPEG, GIF, BMP, Base64) via img_decode.c
+ *   - Multi-format Web Images (PNG, JPEG, GIF, BMP, WebP, Base64) via img_decode.c
  *   - Private tabs, session restore, tracker blocking, downloads, menu (browser_core.h, browser_modern.h)
  */
 
@@ -1701,7 +1701,7 @@ static char* http_build_request(const char* host, WORD port, int isHttps, const 
             "%s%s"
             "%s"
             "%s%s%s%sConnection: %s\r\n\r\n",
-            method[0] ? method : "GET", path, hostHdr, ua, has_header(eh, "Accept:") ? "" : "Accept: text/html,image/jpeg,image/png,image/gif,image/bmp,*/*;q=0.8\r\n",
+            method[0] ? method : "GET", path, hostHdr, ua, has_header(eh, "Accept:") ? "" : "Accept: text/html,image/webp,image/jpeg,image/png,image/gif,image/bmp,*/*;q=0.8\r\n",
             accLang, has_header(eh, "Upgrade:") ? "" : "Accept-Encoding: gzip, br\r\n", cookieHdr, eh,
             (g_opt.gpc && !(customUA && customUA[0])) ? "Sec-GPC: 1\r\nDNT: 1\r\n" : "",
             method[0] && !s_ieq(method, "GET") && !s_ieq(method, "HEAD") && !s_ieq(method, "OPTIONS") ? "Content-Length: 0\r\n" : "",
@@ -2284,6 +2284,10 @@ static void img_cache_store(const char* url, int w, int h, const BYTE* bgra, con
 
 /* Pictures for the page engine keep their transparency: premultiplied pixels, fmt "PNG+A" or "SVG".
  * The decoders only know a background colour, so such a file is read once on white and once on black. */
+static void page_fit(BYTE** bgra, int* w, int* h)      /* photos larger than the screen need not stay that large in memory */
+{
+    img_shrink(bgra, w, h, IMG_ANY_DIM, *w > 2048 ? 6000000U : 16000000U);
+}
 static int page_decode(const BYTE* body, DWORD len, int maxDim, int* w, int* h, BYTE** bgra, const char** fmt)
 {
     DWORD i = 0; int w2 = 0, h2 = 0; img_u8* dark = 0; const char* f2 = "";
@@ -2293,8 +2297,16 @@ static int page_decode(const BYTE* body, DWORD len, int maxDim, int* w, int* h, 
         *bgra = (BYTE*)wl_svg_image((const char*)body, (int)len, w, h); *fmt = "SVG";
         return *bgra != 0;
     }
+    if (img_is_webp(body, len))
+    {
+        int alpha = 0;
+        if (!img_webp(body, (img_u32)len, maxDim, 1, 0, w, h, bgra, &alpha)) return 0;
+        *fmt = alpha ? "PNG+A" : "WEBP";
+        page_fit(bgra, w, h);
+        return 1;
+    }
     if (!img_decode_any(body, len, maxDim, RGB_W32(255, 255, 255), w, h, bgra, fmt) || !*bgra) return 0;
-    if (len > 3 && body[0] == 0xFF && body[1] == 0xD8) return 1;       /* JPEG has none */
+    if (len > 3 && body[0] == 0xFF && body[1] == 0xD8) { page_fit(bgra, w, h); return 1; }      /* JPEG has none */
     if (img_decode_any(body, len, maxDim, RGB_W32(0, 0, 0), &w2, &h2, &dark, &f2) && dark && w2 == *w && h2 == *h)
     {
         int n = w2 * h2, any = 0; BYTE* a = *bgra;
@@ -2308,10 +2320,12 @@ static int page_decode(const BYTE* body, DWORD len, int maxDim, int* w, int* h, 
                 dark[k * 4 + 3] = (BYTE)(d > 255 ? 255 : d < m ? m : d);
             }
             free(*bgra); *bgra = dark; *fmt = "PNG+A";
+            page_fit(bgra, w, h);
             return 1;
         }
     }
     if (dark) free(dark);
+    page_fit(bgra, w, h);
     return 1;
 }
 static int  header_value(const char* h, const char* name, char* out, int cap);
@@ -5306,7 +5320,7 @@ static void load_about_demo(TAB_STATE* t)
         "<aside><span class=\"warn\">Aside Callout:</span> Semantic tags &lt;header&gt;, &lt;nav&gt;, &lt;aside&gt;, &lt;footer&gt;, &lt;dl&gt;, &lt;details&gt;, &lt;progress&gt;, &lt;meter&gt; are all supported!</aside>"
         "<h2>2. Interactive Accordion (&lt;details&gt; &amp; &lt;summary&gt;)</h2>"
         "<details><summary>Click here to expand/collapse TLS 1.3 &amp; Image details!</summary>"
-        "<p id=\"badge\">TLS 1.3 (X25519 + AES-128-GCM / ChaCha20-Poly1305) + PNG/JPEG/GIF/BMP + Gzip!</p>"
+        "<p id=\"badge\">TLS 1.3 (X25519 + AES-128-GCM / ChaCha20-Poly1305) + PNG/JPEG/GIF/BMP/WebP + Gzip!</p>"
         "<dl><dt>TLS Engine</dt><dd>Standalone RFC 8446 &amp; RFC 5246 client in WinApps/tls_client.c</dd>"
         "<dt>Image Engine</dt><dd>PNG (Deflate + Alpha), Baseline JPEG, GIF (LZW), BMP, Base64</dd></dl>"
         "</details>"
@@ -5325,7 +5339,7 @@ static void load_about_demo(TAB_STATE* t)
         "<table><caption>Supported Web Protocols &amp; Codecs</caption>"
         "<tr><th>Module</th><th>Formats / Ciphers</th><th>Status</th></tr>"
         "<tr><td>tls_client.c</td><td>TLS 1.3 / 1.2, X25519, AES-GCM, ChaCha20</td><td>Active</td></tr>"
-        "<tr><td>img_decode.c</td><td>PNG, JPEG, GIF, BMP, Gzip, Base64</td><td>Active</td></tr>"
+        "<tr><td>img_decode.c</td><td>PNG, JPEG, GIF, BMP, WebP, Gzip, Base64</td><td>Active</td></tr>"
         "</table>"
         "<pre>GET / HTTP/1.1\nHost: example.com\nAccept-Encoding: gzip, identity</pre>"
         "<footer>JG Mini Web Browser Pro v3.0 &copy; JG OS WinApps</footer></body></html>",
@@ -6194,7 +6208,7 @@ static void load_image_viewer(TAB_STATE* t, const char* viewerUrl)
                     tlsVer = r->tlsVer; s_copy(tlsInfo, r->tlsInfo, sizeof(tlsInfo));
                     s_copy(usedUrl, r->finalUrl, sizeof(usedUrl));
                 }
-                else s_copy(errDetail, "Original image format unsupported (e.g. WebP/AVIF), using JPEG preview", sizeof(errDetail));
+                else s_copy(errDetail, "Original image format unsupported (e.g. AVIF), using JPEG preview", sizeof(errDetail));
             }
             else s_copy(errDetail, r->errorMsg[0] ? r->errorMsg : "Original host unreachable", sizeof(errDetail));
             if (r->body) free(r->body);
@@ -10251,8 +10265,9 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
                 s_copy(t->title, "MP4 Video", MAX_TITLE);
             }
             else if (s_istarts(resp->contentType, "image/") &&
-                img_decode_any(t->rawBody, t->rawLen, 1600, g_th.viewBg, &iw, &ih, &bgra, &fmt))
+                img_decode_any(t->rawBody, t->rawLen, IMG_ANY_DIM, g_th.viewBg, &iw, &ih, &bgra, &fmt))
             {
+                img_shrink(&bgra, &iw, &ih, iw > ih ? 1600 : IMG_ANY_DIM, 8000000);
                 t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
                 tab_free_images(t);
                 t->imageCount = 1;
@@ -12521,6 +12536,7 @@ void WinMainCRTStartup(void)
     BYTE wsaBuf[32];
     WSAStartup(0x0202, wsaBuf);
     tls_set_clock(browser_tls_clock);
+    img_webp_decoder = img_webp;
 
     WNDCLASSA wc;
     memset(&wc, 0, sizeof(wc));

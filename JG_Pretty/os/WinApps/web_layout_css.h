@@ -1667,7 +1667,7 @@ static void attr_styles(CX* c, NODE* n)
 
 static int img_slot(WL_PAGE* p, const char* url)
 {
-    if (!url || !url[0] || url[0] == '#' || starts(url, "about:") || (slen(url) > 760 && !starts(url, "data:"))) return 0;
+    if (!url || !url[0] || url[0] == '#' || starts(url, "about:") || (slen(url) > 2000 && !starts(url, "data:"))) return 0;
     for (int i = 0; i < p->nimg; ++i) if (slen(p->img[i].url) == slen(url) && !memcmp(p->img[i].url, url, strlen(url))) return i + 1;
     if (p->nimg >= MAXIMG) return 0;
     memset(&p->img[p->nimg], 0, sizeof(IMG));
@@ -1677,13 +1677,23 @@ static int img_slot(WL_PAGE* p, const char* url)
 /* Address of an image; pages that load late keep it in another attribute */
 static const char* best_src(WL_PAGE* p, NODE* n)
 {
-    static const char* const lazy[] = {"data-src", "data-original", "data-lazy-src", "data-lazy", "data-image-src"};
+    static const char* const lazy[] = {"data-src", "data-original", "data-lazy-src", "data-lazy", "data-image-src", "data-lazyload", "data-echo"};
     const char* s = attr_of(n, "src");
     if (!s || !s[0] || starts(s, "data:") || find_i(s, "blank.") || find_i(s, "spacer") || find_i(s, "placeholder"))
-        for (int i = 0; i < 5; ++i) { const char* l = attr_of(n, lazy[i]); if (l && l[0]) return l; }
-    if (s && s[0]) return s;
+        for (int i = 0; i < 7; ++i) { const char* l = attr_of(n, lazy[i]); if (l && l[0]) return l; }
+    const char* own = s && s[0] ? s : 0;
+    if (own && !starts(own, "data:")) return own;
     s = attr_of(n, "srcset");
     if (!s) s = attr_of(n, "data-srcset");
+    if (!s && n->parent && tag_is(n->parent, "picture"))        /* a <picture> may name its files only in <source> */
+        for (NODE* q = n->parent->first; q && q != n && !s; q = q->next)
+        {
+            const char* type = tag_is(q, "source") ? attr_of(q, "type") : "image/avif";
+            if (type && (find_i(type, "avif") || find_i(type, "jxl") || find_i(type, "heic"))) continue;
+            s = attr_of(q, "srcset");
+            if (!s) s = attr_of(q, "data-srcset");
+        }
+    if (own && (!s || !s[0])) return own;
     if (!s) return 0;
     while (is_sp((u8)*s)) ++s;
     int k = 0;
