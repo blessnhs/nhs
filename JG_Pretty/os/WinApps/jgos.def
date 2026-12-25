@@ -1,0 +1,13 @@
+LIBRARY jgos.sys
+EXPORTS
+    JgNetRegisterAdapter
+    JgNetUnregisterAdapter
+    JgNetIndicateReceive
+    JgNetSetLink
+    JgUsbGetDevice
+    JgUsbGetEndpoint
+    JgUsbControl
+    JgUsbBulk
+    JgWlanRegisterAdapter
+    JgWlanUnregisterAdapter
+    JgWlanIndicateReceive

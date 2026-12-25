@@ -342,6 +342,7 @@ void WinMainCRTStartup(void)
 {
     char path[PATH_CAP];
     app_run(diff_proc, "JGFileDiff", "File Compare", WIN_W, WIN_H);
+    app_resizable();
     cv_ensure();
     if (arg_path(path, sizeof(path)) && side_load(&g_side[0], path)) compare();
     app_loop();

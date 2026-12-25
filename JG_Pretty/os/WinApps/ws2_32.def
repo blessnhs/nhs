@@ -31,3 +31,6 @@ EXPORTS
     accept
     getaddrinfo
     freeaddrinfo
+    WSAPoll
+    JgSockSend
+    JgSockName

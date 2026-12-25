@@ -32,6 +32,16 @@ int  wl_image_next(WL_PAGE* p, char* out, int cap);             /* index or -1 *
 void wl_image_retry(WL_PAGE* p, int i);
 void wl_image_set(WL_PAGE* p, int i, int w, int h, unsigned char* bgra);
 
+/* Fonts. load gives the malloc'd content of a file of the folder Fonts; without it the built-in bitmap font is used.
+ * Fonts of the page: next one to fetch (index or -1), its address as written; have: 1 if it is still here from another page */
+void wl_fonts(unsigned char* (*load)(const char* name, unsigned* len));
+int  wl_font_next(WL_PAGE* p);
+const char* wl_font_url(WL_PAGE* p, int i);
+int  wl_font_have(WL_PAGE* p, int i, const char* url);
+void wl_font_set(WL_PAGE* p, int i, const char* url, const unsigned char* data, unsigned len);
+void wl_font_retry(WL_PAGE* p, int i);
+int  wl_fonts_loading(const WL_PAGE* p);
+
 /* Lays the page out if anything changed; returns its height */
 int  wl_layout(WL_PAGE* p, int width, int viewHeight);
 void wl_paint(WL_PAGE* p, unsigned* px, int w, int h, int stride, int scrollY, int caretOn);
@@ -47,6 +57,7 @@ int  wl_anchor_y(WL_PAGE* p, const char* id);                   /* -1 if there i
  * helper to work on; wl_edit_close puts the rest back. */
 char* wl_edit_open(WL_PAGE* p, int* cap);
 void  wl_edit_close(WL_PAGE* p);
+int   wl_can_type(int cp);                                       /* 1: text boxes can hold this character */
 int   wl_edit_kind(const WL_PAGE* p);                           /* 0 none, 1 line, 2 text area, 3 other control */
 int   wl_edit_selected(const WL_PAGE* p);
 int   wl_edit_key(WL_PAGE* p, int key, int shift);              /* L R U D H E X(delete) B(ackspace) A(ll) */

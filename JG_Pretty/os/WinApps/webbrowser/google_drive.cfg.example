@@ -1,0 +1,4 @@
+# google-drive-login.ps1 makes google_drive.cfg. Never publish that file: it opens your Google Drive.
+client_id=xxxx.apps.googleusercontent.com
+client_secret=GOCSPX-xxxx
+refresh_token=1//xxxx

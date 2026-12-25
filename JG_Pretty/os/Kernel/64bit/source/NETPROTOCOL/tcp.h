@@ -205,6 +205,7 @@ void net_proto_tcp_lock (int lock);
 
 /* Like send, but never waits: returns how many bytes were taken, maybe 0 */
 int net_proto_tcp_send_some (int fd, char *msg, unsigned size);
+int net_proto_tcp_ready (int fd);
 
 /* what: 0 = own address, 1 = the peer's, 2 = state (1 connected, 0 not yet, -1 failed or closed). -2 = no TCP socket */
 int net_proto_tcp_info (int fd, int what, sockaddr_in *addr);

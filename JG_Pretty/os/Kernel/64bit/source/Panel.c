@@ -26,220 +26,163 @@
 #include "FS/vfs.h"
 #include "WIN32/PELoader.h"
 #include "WIN32/Win32API.h"
+#include "DriverManager.h"
+#include "UserSettings.h"
+#include "Utility.h"
+#include "DebugLog.h"
 
 void usb_read_led_diagnostics(DWORD values[2]);
 
-static void DeviceManagerLauncherTask( void )
+// =============================================================================
+// 프로그램 실행
+// =============================================================================
+// 바탕화면은 디스크보다 먼저 나타나므로, 디스크와 드라이버가 준비될 때까지 기다린 뒤 실행한다.
+#define LAUNCH_QUEUE 16
+static char gs_vvcLaunch[ LAUNCH_QUEUE ][ 32 ];
+static volatile DWORD gs_dwLaunchIn = 0;
+static volatile DWORD gs_dwLaunchOut = 0;
+
+static BOOL FindWinApp( const char* pcExe, char* pcPath, int iCapacity )
 {
     VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
     int cnt = VFS_CopyVolumeSnapshot( vols );
-    char path[ 128 ];
-    // Prefer USB/removable volumes first, then all others
+    // USB 디스크를 먼저 찾고, 없으면 나머지 디스크
     for( int pass = 0 ; pass < 2 ; pass++ )
-    {
         for( int i = 0 ; i < cnt ; i++ )
-        {
-            BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
-            if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
-            if( Win32_ResolveAppExePath( vols[ i ].letter, "devmgr.exe", path, sizeof( path ) ) )
-            {
-                Win32_ExecutePE( path, "", FALSE );
-                return;
-            }
-        }
-    }
-    Printf( "[DeviceManager] WinApps/devmgr/devmgr.exe not found on any volume.\n" );
+            if( ( vols[ i ].bus == BLOCKDEV_BUS_USB ) == ( pass == 0 ) &&
+                Win32_ResolveAppExePath( vols[ i ].letter, pcExe, pcPath, iCapacity ) )
+                return TRUE;
+    return FALSE;
 }
 
-static void DisplaySettingsLauncherTask( void )
+static void ShowLaunchError( const char* pcExe )
 {
-    VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
-    int cnt = VFS_CopyVolumeSnapshot( vols );
-    char path[ 128 ];
-    for( int pass = 0 ; pass < 2 ; pass++ )
+    char kr[ 96 ], line[ 128 ];
+    RECT stScreen;
+    EVENT stEvent;
+    GetScreenArea( &stScreen );
+    int w = 420, h = 110;
+    QWORD wid = CreateWindow( ( GetRectangleWidth( &stScreen ) - w ) / 2, ( GetRectangleHeight( &stScreen ) - h ) / 2, w, h,
+                              WINDOW_FLAGS_DEFAULT, Win32_Utf8ToKr( "실행할 수 없음", kr, sizeof( kr ) ) );
+    if( wid == WINDOW_INVALIDID ) return;
+    SPrintf( line, "%s", pcExe );
+    DrawText( wid, 20, 44, RGB( 235, 245, 255 ), RGB( 24, 36, 60 ), line, kStrLen( line ) );
+    Win32_Utf8ToKr( "WinApps 폴더에서 이 프로그램을 찾지 못했습니다.", kr, sizeof( kr ) );
+    DrawText( wid, 20, 68, RGB( 235, 245, 255 ), RGB( 24, 36, 60 ), kr, kStrLen( kr ) );
+    UpdateScreenByID( wid );
+    while( 1 )
     {
-        for( int i = 0 ; i < cnt ; i++ )
-        {
-            BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
-            if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
-            if( Win32_ResolveAppExePath( vols[ i ].letter, "display.exe", path, sizeof( path ) ) )
-            {
-                Win32_ExecutePE( path, "", FALSE );
-                return;
-            }
-        }
+        if( ReceiveEventFromWindowQueue( wid, &stEvent ) == FALSE ) { Sleep( 20 ); continue; }
+        if( stEvent.qwType == EVENT_WINDOW_CLOSE ) break;
     }
-    Printf( "[Display] WinApps/display/display.exe not found on any volume.\n" );
+    DeleteWindow( wid );
 }
 
-static void FileExplorerLauncherTask( void )
+static void LaunchTask( void )
 {
-    VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
-    int cnt = VFS_CopyVolumeSnapshot( vols );
-    char path[ 128 ];
-    for( int pass = 0 ; pass < 2 ; pass++ )
+    char exe[ 32 ], path[ 128 ];
+    DWORD slot = __sync_fetch_and_add( &gs_dwLaunchOut, 1 ) % LAUNCH_QUEUE;
+    MemCpy( exe, gs_vvcLaunch[ slot ], sizeof( exe ) );
+
+    for( int wait = 0 ; wait < 750 && IsBootDevicesReady() == FALSE ; wait++ )
+        Sleep( 20 );
+    if( FindWinApp( exe, path, sizeof( path ) ) )
+        Win32_ExecutePE( path, "", FALSE );
+    else if( MemCmp( exe, "explorer.exe", 13 ) == 0 )
+        FileExplorerTask();     // 커널에 들어 있는 탐색기
+    else
+        ShowLaunchError( exe );
+}
+
+static BOOL StartProgramTask( void* pvEntry )
+{
+    // 스택 할당에 실패하면 잠시 후 한 번 더 시도
+    for( int i = 0 ; i < 2 ; i++ )
     {
-        for( int i = 0 ; i < cnt ; i++ )
-        {
-            BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
-            if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
-            if( Win32_ResolveAppExePath( vols[ i ].letter, "explorer.exe", path, sizeof( path ) ) )
-            {
-                Win32_ExecutePE( path, "", FALSE );
-                return;
-            }
-        }
+        if( CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) pvEntry, TASK_LOADBALANCINGID ) != NULL )
+            return TRUE;
+        Sleep( 20 );
     }
-    FileExplorerTask();
+    g_vdwMouseDiag[ 6 ]++;
+    return FALSE;
 }
 
-static void LaunchWinAppPreferUSB( const char* exeName );
-
-static void ImageViewerLauncherTask(void)
+/**
+ *  WinApps의 프로그램을 실행 (패널과 설정 창에서 사용)
+ */
+void Panel_LaunchWinApp( const char* pcExe )
 {
-    LaunchWinAppPreferUSB("imageviewer.exe");
+    static MUTEX s_stLock;
+    Lock( &s_stLock );
+    char* slot = gs_vvcLaunch[ gs_dwLaunchIn % LAUNCH_QUEUE ];
+    int i = 0;
+    while( pcExe[ i ] && i < 31 ) { slot[ i ] = pcExe[ i ]; i++; }
+    slot[ i ] = '\0';
+    gs_dwLaunchIn++;
+    __sync_synchronize();
+    if( StartProgramTask( LaunchTask ) == FALSE ) gs_dwLaunchIn--;
+    Unlock( &s_stLock );
 }
 
-static void WallpaperLauncherTask( void )
+// 시작 메뉴와 바탕화면이 함께 쓰는 프로그램 목록
+#define ICON_VIDEO    16
+#define ICON_ALLAPPS  17
+#define ICON_TORRENT  18
+#define ICON_FIND     19
+#define ICON_CALC     20
+#define ICON_PAINT    21
+typedef struct
 {
-    VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
-    int cnt = VFS_CopyVolumeSnapshot( vols );
-    char path[ 128 ];
-    for( int pass = 0 ; pass < 2 ; pass++ )
-    {
-        for( int i = 0 ; i < cnt ; i++ )
-        {
-            BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
-            if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
-            if( Win32_ResolveAppExePath( vols[ i ].letter, "wallpaper.exe", path, sizeof( path ) ) )
-            {
-                Win32_ExecutePE( path, "", FALSE );
-                return;
-            }
-        }
-    }
-    Printf( "[Wallpaper] WinApps/wallpaper/wallpaper.exe not found on any volume.\n" );
-}
+    const char* pcName;
+    const char* pcInfo;
+    COLOR       stAccent;
+    int         iIcon;
+    void*       pvEntry;        // 커널에 들어 있는 프로그램, NULL이면 pcExe를 실행
+    const char* pcExe;
+    BOOL        bDesktop;       // 바탕화면에도 표시
+} PROGRAMENTRY;
 
-static void LaunchWinAppPreferUSB( const char* exeName )
+static const PROGRAMENTRY gs_vstPrograms[] =
 {
-    VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
-    int cnt = VFS_CopyVolumeSnapshot( vols );
-    char path[ 128 ];
-    for( int pass = 0 ; pass < 2 ; pass++ )
-    {
-        for( int i = 0 ; i < cnt ; i++ )
-        {
-            BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
-            if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
-            if( Win32_ResolveAppExePath( vols[ i ].letter, exeName, path, sizeof( path ) ) )
-            {
-                Win32_ExecutePE( path, "", FALSE );
-                return;
-            }
-        }
-    }
-    Printf( "[Launcher] WinApps/%s not found on any volume.\n", exeName );
-}
-
-static void WebBrowserLauncherTask( void )
-{
-    LaunchWinAppPreferUSB( "webbrowser.exe" );
-}
-
-static void WiFiManagerLauncherTask( void )
-{
-    LaunchWinAppPreferUSB( "wifimgr.exe" );
-}
-
-static void TaskManagerLauncherTask( void )
-{
-    LaunchWinAppPreferUSB( "taskmgr.exe" );
-}
-
-static void PPSSPPLauncherTask( void )
-{
-    LaunchWinAppPreferUSB( "ppsspp.exe" );
-}
-
-static void LoadDesktopConfigOnBoot( void )
-{
-    VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
-    int cnt = VFS_CopyVolumeSnapshot( vols );
-    char path[ 64 ];
-    for( int pass = 0 ; pass < 2 ; pass++ )
-    {
-        for( int i = 0 ; i < cnt ; i++ )
-        {
-            BOOL isUsb = ( vols[ i ].bus == BLOCKDEV_BUS_USB );
-            if( ( pass == 0 && !isUsb ) || ( pass == 1 && isUsb ) ) continue;
-            SPrintf( path, "%c:/WinApps/wallpaper/desktop_cfg.ini", vols[ i ].letter );
-            QWORD fsz = VFS_GetFileSize( path );
-            if( fsz == 0 || fsz >= 1024 )
-            {
-                SPrintf( path, "%c:/WinApps/desktop_cfg.ini", vols[ i ].letter );
-                fsz = VFS_GetFileSize( path );
-            }
-            if( fsz > 0 && fsz < 1024 )
-            {
-                char buf[ 1024 ];
-                MemSet( buf, 0, sizeof( buf ) );
-                QWORD rd = 0;
-                if( VFS_ReadFile( path, buf, ( QWORD ) fsz, &rd ) && rd > 0 )
-                {
-                    buf[ rd < 1023 ? rd : 1023 ] = '\0';
-                    const char* p = buf;
-                    while( *p )
-                    {
-                        if( MemCmp( p, "vol=", 4 ) == 0 )
-                        {
-                            int v = 0; p += 4;
-                            while( *p >= '0' && *p <= '9' ) { v = v * 10 + ( *p - '0' ); p++; }
-                            HDA_SetVolume( v );
-                        }
-                        else if( MemCmp( p, "muted=", 6 ) == 0 )
-                        {
-                            p += 6;
-                            HDA_SetMute( ( *p == '1' ) ? TRUE : FALSE );
-                        }
-                        else if( MemCmp( p, "style=", 6 ) == 0 )
-                        {
-                            int s = 0; p += 6;
-                            while( *p >= '0' && *p <= '9' ) { s = s * 10 + ( *p - '0' ); p++; }
-                            if( s >= 0 && s < DESKTOP_WALLPAPER_COUNT )
-                                SetDesktopWallpaperStyle( s );
-                        }
-                        while( *p && *p != '\n' ) p++;
-                        if( *p == '\n' ) p++;
-                    }
-                    return;
-                }
-            }
-        }
-    }
-}
-
-// 애플리케이션 테이블
-APPLICATIONENTRY gs_vstApplicationTable[] =
-{
-        { "File Explorer", FileExplorerLauncherTask },
-        { "File Viewer", FileViewerTask },
-        { "Network Settings", NetworkSettingsTask },
-        { "WindowManager GUITask", WindowManagerGUITask },
-//        { "Hello World GUI Task",  HelloWorldGUITask },
-        { "Task Manager", TaskManagerLauncherTask },
-        { "Console Shell for GUI", GUIConsoleShellTask },
-        { "Image Viewer", ImageViewerLauncherTask },
-        { "Remote Desktop (VNC)", VNCViewerTask },
-        { "System Settings", SettingsAppTask },
-        { "Web Browser", WebBrowserLauncherTask },
-        { "USB Camera", CameraAppTask },
-        { "Device Manager", DeviceManagerLauncherTask },
-        { "Display Resolution", DisplaySettingsLauncherTask },
-        { "Wallpaper & Audio", WallpaperLauncherTask },
-        { "Wi-Fi Manager", WiFiManagerLauncherTask },
-        { "PPSSPP Emulator", PPSSPPLauncherTask },
+    { "파일 탐색기",   "디스크와 파일",      RGB( 250, 204,  21 ), 0,            NULL, "explorer.exe",    TRUE },
+    { "웹 브라우저",   "인터넷",             RGB(  56, 189, 248 ), 9,            NULL, "webbrowser.exe",  TRUE },
+    { "동영상 재생",   "MP4, H.264, AAC",    RGB( 248, 113, 113 ), ICON_VIDEO,   NULL, "videoplayer.exe", TRUE },
+    { "이미지 보기",   "PNG, JPEG, BMP",     RGB( 244, 114, 182 ), 6,            NULL, "imageviewer.exe", TRUE },
+    { "문서 편집기",   "텍스트 쓰기",        RGB( 125, 211, 252 ), 1,            NULL, "jgedit.exe",      TRUE },
+    { "그림판",        "그리기, 자르기",     RGB( 251, 191,  36 ), ICON_PAINT,   NULL, "paint.exe",       FALSE },
+    { "계산기",        "",                   RGB( 148, 163, 184 ), ICON_CALC,    NULL, "calc.exe",        FALSE },
+    { "파일 찾기",     "",                   RGB( 250, 204,  21 ), ICON_FIND,    NULL, "filefind.exe",    FALSE },
+    { "토렌트",        "파일 받기",          RGB(  74, 222, 128 ), ICON_TORRENT, NULL, "jgtorrent.exe",   TRUE },
+    { "PSP 게임",      "PPSSPP",             RGB( 139,  92, 246 ), 15,           NULL, "ppsspp.exe",      TRUE },
+    { "USB 카메라",    "",                   RGB( 251, 113, 133 ), 10,           CameraAppTask, NULL,     FALSE },
+    { "원격 데스크톱", "",                   RGB(  74, 222, 128 ), 7,            VNCViewerTask, NULL,     FALSE },
+    { "콘솔",          "",                   RGB( 167, 139, 250 ), 5,            GUIConsoleShellTask, NULL, FALSE },
+    { "작업 관리자",   "CPU, 메모리",        RGB( 251, 146,  60 ), 4,            NULL, "taskmgr.exe",     TRUE },
+    { "모든 앱",       "WinApps 전체 목록",  RGB(  45, 212, 191 ), ICON_ALLAPPS, NULL, "launcher.exe",    TRUE },
+    { "설정",          "마우스, 화면", RGB( 125, 211, 252 ), 8,            SettingsAppTask, NULL,   TRUE },
 };
+#define PROGRAMCOUNT ( ( int )( sizeof( gs_vstPrograms ) / sizeof( gs_vstPrograms[ 0 ] ) ) )
+
+static void LaunchProgram( int iIndex )
+{
+    const PROGRAMENTRY* pst = &gs_vstPrograms[ iIndex ];
+    if( pst->pvEntry != NULL ) StartProgramTask( pst->pvEntry );
+    else Panel_LaunchWinApp( pst->pcExe );
+}
+
+static int DrawKoreanText( QWORD wid, int x, int y, COLOR stColor, const char* pcUtf8 )
+{
+    char kr[ 96 ];
+    int len = kStrLen( Win32_Utf8ToKr( pcUtf8, kr, sizeof( kr ) ) );
+    DrawText( wid, x, y, stColor, COLOR_TRANSPARENT, kr, len );
+    return len * FONT_ENGLISHWIDTH;
+}
+
+static int KoreanTextWidth( const char* pcUtf8 )
+{
+    char kr[ 96 ];
+    return kStrLen( Win32_Utf8ToKr( pcUtf8, kr, sizeof( kr ) ) ) * FONT_ENGLISHWIDTH;
+}
 
 // 애플리케이션 패널에서 사용하는 자료구조
 APPLICATIONPANELDATA gs_stApplicationPanelData;
@@ -251,7 +194,7 @@ void ApplicationPanelGUITask( void )
 {
     EVENT stReceivedEvent;
     BOOL bApplicationPanelEventResult;
-    BOOL bApplicationListEventResult;
+    BOOL bSettingsLoaded = FALSE;
 
     //--------------------------------------------------------------------------
     // 그래픽 모드 판단
@@ -267,7 +210,7 @@ void ApplicationPanelGUITask( void )
     //--------------------------------------------------------------------------
     // 윈도우를 생성
     //--------------------------------------------------------------------------
-    // 하단 패널 윈도우 생성 (좌측 하단 Application 메뉴 버튼/팝업은 제거됨)
+    // 하단 패널 윈도우 생성, 시작 메뉴는 버튼을 누를 때 만든다
     gs_stApplicationPanelData.qwApplicationListID = WINDOW_INVALIDID;
     gs_stApplicationPanelData.bApplicationWindowVisible = FALSE;
     if( CreateApplicationPanelWindow() == FALSE )
@@ -277,8 +220,7 @@ void ApplicationPanelGUITask( void )
 
     // 바탕화면 중앙에 빠른 실행 버튼 및 히어로 배너 렌더링
     InitializeDesktopLauncher();
-    // 저장된 볼륨/바탕화면 설정 복원 (X:/WinApps/desktop_cfg.ini)
-    LoadDesktopConfigOnBoot();
+    DebugLog_Write( "BOOT", "Desktop shown" );
 
     //--------------------------------------------------------------------------
     // GUI 태스크의 이벤트 처리 루프
@@ -287,12 +229,28 @@ void ApplicationPanelGUITask( void )
     {
         // 윈도우 이벤트를 처리
         bApplicationPanelEventResult = ProcessApplicationPanelWindowEvent();
-        bApplicationListEventResult = FALSE;
+        BOOL bMenuEventResult = ProcessStartMenuEvent();
         BOOL bDesktopEventResult = ProcessDesktopWindowEvent();
         
+        // 디스크가 준비되면 저장된 설정을 한 번 복원하고, 그 뒤에는 바뀐 설정을 저장
+        if( bSettingsLoaded == TRUE )
+        {
+            UserSettings_AutoSave();
+        }
+        else if( IsBootDevicesReady() == TRUE )
+        {
+            bSettingsLoaded = TRUE;
+            if( VFS_GetFileSize( "/bgr.jpg" ) > 0 )
+            {
+                DrawBackgroundImage();
+                Panel_RedrawDesktop();
+            }
+            UserSettings_Load();
+        }
+
         // 처리한 이벤트가 없으면 프로세서를 반환 (CPU 100% 점유 방지, 250Hz 즉각 응답 유지)
         if( ( bApplicationPanelEventResult == FALSE ) &&
-            ( bApplicationListEventResult == FALSE ) &&
+            ( bMenuEventResult == FALSE ) &&
             ( bDesktopEventResult == FALSE ) )
         {
             Sleep( 4 );
@@ -336,8 +294,7 @@ static BOOL CreateApplicationPanelWindow( void )
     DrawRect( qwWindowID, 3, 3, pstWindowManager->stScreenArea.iX2 - 3,
             APPLICATIONPANEL_HEIGHT - 4, APPLICATIONPANEL_COLOR_BACKGROUND, TRUE );
     
-    // 좌측 하단 Application 메뉴 버튼 제거 (영역 비활성화)
-    SetRectangleData( 0, 0, 0, 0, &( gs_stApplicationPanelData.stButtonArea ) );
+    SetRectangleData( 6, 5, 84, APPLICATIONPANEL_HEIGHT - 6, &( gs_stApplicationPanelData.stButtonArea ) );
     
     // 애플리케이션 패널 윈도우의 오른쪽에 시계를 표시
     DrawDigitalClock( qwWindowID );
@@ -365,14 +322,10 @@ typedef struct
 
 static TASKBAR_SLOT gs_vstTaskbarSlots[ TASKBAR_MAX_SLOTS ];
 static int  gs_iTaskbarSlotCount = 0;
-static RECT gs_stShutdownButtonArea;
-static RECT gs_stRestartButtonArea;
 static RECT gs_stIMEButtonArea;
-static RECT gs_stSysButtonArea;
 static RECT gs_stVolUpArea;
 static RECT gs_stVolMuteArea;
 static RECT gs_stVolDownArea;
-static RECT gs_stBgButtonArea;
 static int  gs_iLastTaskbarTheme = -1;
 static BOOL gs_bLastTaskbarKorean = FALSE;
 static int  gs_iLastTaskbarVol = -1;
@@ -443,14 +396,10 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     if( iWinCount == 0 ) s_qwLastIdleStatTick = qwNow;
 
     int clockX1 = W - APPLICATIONPANEL_CLOCKWIDTH - 22;
-    SetRectangleData( 6,   5, 72,  APPLICATIONPANEL_HEIGHT - 6, &gs_stShutdownButtonArea );
-    SetRectangleData( 78,  5, 160, APPLICATIONPANEL_HEIGHT - 6, &gs_stRestartButtonArea );
     SetRectangleData( clockX1 - 48,  5, clockX1 - 6,   APPLICATIONPANEL_HEIGHT - 6, &gs_stIMEButtonArea );
-    SetRectangleData( clockX1 - 96,  5, clockX1 - 52,  APPLICATIONPANEL_HEIGHT - 6, &gs_stSysButtonArea );
-    SetRectangleData( clockX1 - 122, 5, clockX1 - 100, APPLICATIONPANEL_HEIGHT - 6, &gs_stVolUpArea );
-    SetRectangleData( clockX1 - 198, 5, clockX1 - 124, APPLICATIONPANEL_HEIGHT - 6, &gs_stVolMuteArea );
-    SetRectangleData( clockX1 - 222, 5, clockX1 - 200, APPLICATIONPANEL_HEIGHT - 6, &gs_stVolDownArea );
-    SetRectangleData( clockX1 - 266, 5, clockX1 - 226, APPLICATIONPANEL_HEIGHT - 6, &gs_stBgButtonArea );
+    SetRectangleData( clockX1 - 74,  5, clockX1 - 52,  APPLICATIONPANEL_HEIGHT - 6, &gs_stVolUpArea );
+    SetRectangleData( clockX1 - 150, 5, clockX1 - 76,  APPLICATIONPANEL_HEIGHT - 6, &gs_stVolMuteArea );
+    SetRectangleData( clockX1 - 174, 5, clockX1 - 152, APPLICATIONPANEL_HEIGHT - 6, &gs_stVolDownArea );
 
     // 모던 그라데이션 글래스 태스크바 배경 + 상단 발광 헤어라인
     COLOR barTop = PanelBlendColor( pal->stPanelBg, RGB( 36, 56, 94 ), 64 );
@@ -464,54 +413,23 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     DrawLine( qwWindowID, 0, 1, W - 1, 1, PanelBlendColor( barTop, RGB( 255, 255, 255 ), 24 ) );
     DrawLine( qwWindowID, 0, APPLICATIONPANEL_HEIGHT - 1, W - 1, APPLICATIONPANEL_HEIGHT - 1, RGB( 8, 14, 26 ) );
 
-    // 좌측 하단 [종료] 및 [재시작] 버튼 렌더링
+    // 좌측 하단 [시작] 버튼: 네 칸 아이콘 + 글자
     {
-        int pwrTextY = ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2;
-
-        // 1) [종료] 버튼 (x = 6..72) + 전원(⏻) 벡터 아이콘
-        DrawTaskbarPill( qwWindowID, gs_stShutdownButtonArea.iX1, gs_stShutdownButtonArea.iY1,
-                         gs_stShutdownButtonArea.iX2, gs_stShutdownButtonArea.iY2,
-                         RGB( 126, 28, 38 ), RGB( 248, 113, 113 ) );
-        int pcx = gs_stShutdownButtonArea.iX1 + 12;
-        int pcy = APPLICATIONPANEL_HEIGHT / 2;
-        COLOR pwrIconCol = RGB( 255, 224, 228 );
-        DrawLine( qwWindowID, pcx - 3, pcy - 2, pcx - 4, pcy + 1, pwrIconCol );
-        DrawLine( qwWindowID, pcx - 4, pcy + 1, pcx - 2, pcy + 4, pwrIconCol );
-        DrawLine( qwWindowID, pcx - 2, pcy + 4, pcx + 2, pcy + 4, pwrIconCol );
-        DrawLine( qwWindowID, pcx + 2, pcy + 4, pcx + 4, pcy + 1, pwrIconCol );
-        DrawLine( qwWindowID, pcx + 4, pcy + 1, pcx + 3, pcy - 2, pwrIconCol );
-        DrawLine( qwWindowID, pcx, pcy - 5, pcx, pcy, RGB( 255, 255, 255 ) );
-        /* "종료" in EUC-KR: 0xC1 0xBE 0xB7 0xE1 */
-        char szOff[ 5 ] = { ( char ) 0xC1, ( char ) 0xBE, ( char ) 0xB7, ( char ) 0xE1, '\0' };
-        DrawText( qwWindowID, gs_stShutdownButtonArea.iX1 + 24, pwrTextY,
-                  RGB( 255, 245, 245 ), COLOR_TRANSPARENT, szOff, 4 );
-
-        // 2) [재시작] 버튼 (x = 78..160) + 순환 화살표(↻) 벡터 아이콘
-        DrawTaskbarPill( qwWindowID, gs_stRestartButtonArea.iX1, gs_stRestartButtonArea.iY1,
-                         gs_stRestartButtonArea.iX2, gs_stRestartButtonArea.iY2,
-                         RGB( 28, 64, 118 ), RGB( 96, 165, 250 ) );
-        int rcx = gs_stRestartButtonArea.iX1 + 12;
-        int rcy = APPLICATIONPANEL_HEIGHT / 2;
-        COLOR rstIconCol = RGB( 186, 230, 253 );
-        DrawLine( qwWindowID, rcx - 2, rcy - 4, rcx + 2, rcy - 4, rstIconCol );
-        DrawLine( qwWindowID, rcx + 2, rcy - 4, rcx + 4, rcy - 1, rstIconCol );
-        DrawLine( qwWindowID, rcx + 4, rcy - 1, rcx + 2, rcy + 4, rstIconCol );
-        DrawLine( qwWindowID, rcx + 2, rcy + 4, rcx - 2, rcy + 4, rstIconCol );
-        DrawLine( qwWindowID, rcx - 2, rcy + 4, rcx - 4, rcy + 1, rstIconCol );
-        /* 화살촉 */
-        DrawLine( qwWindowID, rcx + 2, rcy - 6, rcx + 4, rcy - 3, RGB( 255, 255, 255 ) );
-        DrawLine( qwWindowID, rcx + 1, rcy - 2, rcx + 4, rcy - 3, RGB( 255, 255, 255 ) );
-        /* "재시작" in EUC-KR: 0xC0 0xE7 0xBD 0xC3 0xC0 0xDB */
-        char szRst[ 7 ] = { ( char ) 0xC0, ( char ) 0xE7, ( char ) 0xBD, ( char ) 0xC3, ( char ) 0xC0, ( char ) 0xDB, '\0' };
-        DrawText( qwWindowID, gs_stRestartButtonArea.iX1 + 24, pwrTextY,
-                  RGB( 240, 249, 255 ), COLOR_TRANSPARENT, szRst, 6 );
-
-        // 구분선
-        DrawLine( qwWindowID, 167, 7, 167, APPLICATIONPANEL_HEIGHT - 8, RGB( 54, 78, 118 ) );
+        const RECT* rc = &( gs_stApplicationPanelData.stButtonArea );
+        BOOL bOpen = gs_stApplicationPanelData.bApplicationWindowVisible;
+        DrawTaskbarPill( qwWindowID, rc->iX1, rc->iY1, rc->iX2, rc->iY2,
+                         bOpen ? pal->stPanelActive : RGB( 28, 64, 118 ), RGB( 96, 165, 250 ) );
+        int ix = rc->iX1 + 12, iy = APPLICATIONPANEL_HEIGHT / 2 - 6;
+        for( int i = 0 ; i < 4 ; i++ )
+            DrawRect( qwWindowID, ix + ( i & 1 ) * 7, iy + ( i >> 1 ) * 7, ix + ( i & 1 ) * 7 + 4, iy + ( i >> 1 ) * 7 + 4,
+                      RGB( 125, 211, 252 ), TRUE );
+        DrawKoreanText( qwWindowID, rc->iX1 + 32, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
+                        RGB( 240, 249, 255 ), "시작" );
+        DrawLine( qwWindowID, rc->iX2 + 7, 7, rc->iX2 + 7, APPLICATIONPANEL_HEIGHT - 8, RGB( 54, 78, 118 ) );
     }
 
-    int leftStart = 174;
-    int tabsRightLimit = gs_stBgButtonArea.iX1 - 10;
+    int leftStart = gs_stApplicationPanelData.stButtonArea.iX2 + 14;
+    int tabsRightLimit = gs_stVolDownArea.iX1 - 10;
     gs_iTaskbarSlotCount = 0;
 
     if( iWinCount > 0 )
@@ -587,15 +505,6 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
 
     int btnTextY = ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2;
 
-    // [BG] 바탕화면 & 오디오 스튜디오 필
-    {
-        COLOR bgBtn = RGB( 42, 54, 94 );
-        DrawTaskbarPill( qwWindowID, gs_stBgButtonArea.iX1, gs_stBgButtonArea.iY1,
-                         gs_stBgButtonArea.iX2, gs_stBgButtonArea.iY2, bgBtn, RGB( 96, 132, 192 ) );
-        DrawText( qwWindowID, gs_stBgButtonArea.iX1 + 12, btnTextY,
-                  RGB( 252, 224, 148 ), COLOR_TRANSPARENT, "BG", 2 );
-    }
-
     // [-] [VOL 80%] [+] 마스터 볼륨 제어 그룹
     {
         COLOR stepBg = RGB( 26, 44, 76 );
@@ -633,13 +542,6 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
                   RGB( 235, 245, 255 ), COLOR_TRANSPARENT, "+", 1 );
     }
 
-    // [SYS] 시스템 설정 필
-    COLOR sysBg = RGB( 34, 58, 102 );
-    DrawTaskbarPill( qwWindowID, gs_stSysButtonArea.iX1, gs_stSysButtonArea.iY1,
-                     gs_stSysButtonArea.iX2, gs_stSysButtonArea.iY2, sysBg, RGB( 74, 114, 174 ) );
-    DrawText( qwWindowID, gs_stSysButtonArea.iX1 + 10, btnTextY,
-              RGB( 224, 240, 255 ), COLOR_TRANSPARENT, "SYS", 3 );
-
     // [EN] / [한] 입력기 필
     COLOR imeBg = bKor ? RGB( 28, 134, 88 ) : RGB( 42, 62, 98 );
     DrawTaskbarPill( qwWindowID, gs_stIMEButtonArea.iX1, gs_stIMEButtonArea.iY1,
@@ -672,11 +574,18 @@ static void DrawDigitalClock( QWORD qwWindowID )
     static QWORD s_qwLastRTCCheckTick = 0;
     static BOOL s_bClockInitialized = FALSE;
     static int s_iClockTheme = -1;
+    static int s_iClock24 = -1;
     BYTE bHour, bMinute, bSecond;
     char vcBuffer[ 10 ] = "00:00 AM";
 
     // 태스크바 윈도우 목록 & 한/영 배지 갱신
     DrawTaskbarContents( qwWindowID, FALSE );
+
+    if( s_iClock24 != g_stUserSettings.iClock24 )
+    {
+        s_iClock24 = g_stUserSettings.iClock24;
+        s_iClockTheme = -1;
+    }
 
     // CMOS RTC 포트 I/O(0x70/0x71)는 비용이 크므로 500ms 주기로만 조회
     QWORD qwNow = GetTickCount();
@@ -705,7 +614,11 @@ static void DrawDigitalClock( QWORD qwWindowID )
     s_bPreviousMinute = bMinute;
     s_bPreviousSecond = bSecond;
 
-    if( bHour >= 12 )
+    if( g_stUserSettings.iClock24 )
+    {
+        vcBuffer[ 5 ] = '\0';
+    }
+    else if( bHour >= 12 )
     {
         if( bHour > 12 )
             bHour -= 12;
@@ -724,7 +637,7 @@ static void DrawDigitalClock( QWORD qwWindowID )
     COLOR clkBg = RGB( 22, 36, 64 );
     DrawTaskbarPill( qwWindowID, stUpdateArea.iX1, stUpdateArea.iY1,
                      stUpdateArea.iX2, stUpdateArea.iY2, clkBg, pal->stPanelBorder );
-    DrawText( qwWindowID, stUpdateArea.iX1 + 6, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
+    DrawText( qwWindowID, stUpdateArea.iX1 + ( ( stUpdateArea.iX2 - stUpdateArea.iX1 ) - kStrLen( vcBuffer ) * FONT_ENGLISHWIDTH ) / 2, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
               pal->stPanelText, COLOR_TRANSPARENT, vcBuffer, kStrLen( vcBuffer ) );
     UpdateScreenByWindowArea( qwWindowID, &stUpdateArea );
 }
@@ -761,47 +674,20 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
             int mx = pstMouseEvent->stPoint.iX;
             int my = pstMouseEvent->stPoint.iY;
 
-            // 좌측 하단 [종료] 버튼 클릭 -> ACPI S5 하드웨어 전원 종료
-            if( IsInRectangle( &gs_stShutdownButtonArea, mx, my ) )
+            // [시작] 버튼 클릭
+            if( IsInRectangle( &( gs_stApplicationPanelData.stButtonArea ), mx, my ) )
             {
-                DrawTaskbarPill( qwApplicationPanelID, gs_stShutdownButtonArea.iX1, gs_stShutdownButtonArea.iY1,
-                                 gs_stShutdownButtonArea.iX2, gs_stShutdownButtonArea.iY2,
-                                 RGB( 185, 28, 28 ), RGB( 255, 200, 200 ) );
-                DrawText( qwApplicationPanelID, gs_stShutdownButtonArea.iX1 + 14,
-                          ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
-                          RGB( 255, 255, 255 ), COLOR_TRANSPARENT, "OFF..", 5 );
-                UpdateScreenByWindowArea( qwApplicationPanelID, &gs_stShutdownButtonArea );
-                ACPI_Shutdown();
+                if( gs_stApplicationPanelData.bApplicationWindowVisible ) CloseStartMenu();
+                else OpenStartMenu();
                 break;
             }
-
-            // 좌측 하단 [재시작] 버튼 클릭 -> ACPI / PCI 0xCF9 하드웨어 재부팅
-            if( IsInRectangle( &gs_stRestartButtonArea, mx, my ) )
-            {
-                DrawTaskbarPill( qwApplicationPanelID, gs_stRestartButtonArea.iX1, gs_stRestartButtonArea.iY1,
-                                 gs_stRestartButtonArea.iX2, gs_stRestartButtonArea.iY2,
-                                 RGB( 37, 99, 235 ), RGB( 191, 219, 254 ) );
-                DrawText( qwApplicationPanelID, gs_stRestartButtonArea.iX1 + 16,
-                          ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
-                          RGB( 255, 255, 255 ), COLOR_TRANSPARENT, "RST..", 5 );
-                UpdateScreenByWindowArea( qwApplicationPanelID, &gs_stRestartButtonArea );
-                ACPI_Reboot();
-                break;
-            }
+            CloseStartMenu();
 
             // [EN]/[한] IME 토글 클릭
             if( IsInRectangle( &gs_stIMEButtonArea, mx, my ) )
             {
                 HangulIME_Toggle();
                 DrawTaskbarContents( qwApplicationPanelID, TRUE );
-                break;
-            }
-
-            // [BG] 바탕화면 & 오디오 앱 실행 클릭
-            if( IsInRectangle( &gs_stBgButtonArea, mx, my ) )
-            {
-                CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
-                            ( QWORD ) WallpaperLauncherTask, TASK_LOADBALANCINGID );
                 break;
             }
 
@@ -830,14 +716,6 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
             {
                 HDA_SetMute( !HDA_IsMuted() );
                 DrawTaskbarContents( qwApplicationPanelID, TRUE );
-                break;
-            }
-
-            // [SYS] 시스템 설정 실행 클릭
-            if( IsInRectangle( &gs_stSysButtonArea, mx, my ) )
-            {
-                CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
-                            ( QWORD ) SettingsAppTask, TASK_LOADBALANCINGID );
                 break;
             }
 
@@ -887,263 +765,151 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
     return bProcessResult;
 }
 
-/**
- *  애플리케이션 리스트 윈도우를 생성
- */
-static BOOL CreateApplicationListWindow( void )
+// =============================================================================
+// 시작 메뉴: 프로그램 목록 + 다시 시작 / 시스템 종료
+// =============================================================================
+#define STARTMENU_WIDTH   250
+#define STARTMENU_ITEM    26
+#define STARTMENU_POWER   40
+#define STARTMENU_RESTART PROGRAMCOUNT
+#define STARTMENU_OFF     ( PROGRAMCOUNT + 1 )
+
+static void StartMenuItemArea( int iIndex, RECT* pstArea )
 {
-    int i;
-    int iCount;
-    int iMaxNameLength;
-    int iNameLength;
-    QWORD qwWindowID;
-    int iX;
-    int iY;
-    int iWindowWidth;
-    
-    // 애플리케이션 테이블에 정의된 이름 중에서 가장 긴 것을 검색
-    iMaxNameLength = 0;
-    iCount = sizeof( gs_vstApplicationTable ) / sizeof( APPLICATIONENTRY );
-
-    for( i = 0 ; i < iCount ; i++ )
+    if( iIndex < PROGRAMCOUNT )
+        SetRectangleData( 6, 6 + iIndex * STARTMENU_ITEM, STARTMENU_WIDTH - 7, 5 + ( iIndex + 1 ) * STARTMENU_ITEM, pstArea );
+    else
     {
-        iNameLength = kStrLen( gs_vstApplicationTable[ i ].pcApplicationName );
-        if( iMaxNameLength < iNameLength )
-        {
-            iMaxNameLength = iNameLength;
-        }
+        int half = STARTMENU_WIDTH / 2;
+        int y = 6 + PROGRAMCOUNT * STARTMENU_ITEM + 8;
+        int x = ( iIndex == STARTMENU_RESTART ) ? 6 : half + 3;
+        SetRectangleData( x, y, x + half - 10, y + STARTMENU_ITEM, pstArea );
     }
-    
-    // 윈도우의 너비 계산, 20은 좌우 10픽셀의 여유공간
-    iWindowWidth = iMaxNameLength * FONT_ENGLISHWIDTH + 20;
-    
-    // 윈도우의 위치는 애플리케이션 패널의 버튼 아래로 설정
-    iX = gs_stApplicationPanelData.stButtonArea.iX1;
-    iY = gs_stApplicationPanelData.stButtonArea.iY2 + 5;
-    
-
-    VBEMODEINFOBLOCK* pstModeInfo = GetVBEModeInfoBlock();;
-    if(pstModeInfo == NULL)
-    {
-    	return FALSE;
-    }
-
-    int baseY = pstModeInfo->wYResolution - APPLICATIONPANEL_HEIGHT - iCount * APPLICATIONPANEL_LISTITEMHEIGHT + 1;
-
-    // 아이템의 개수와 최대 길이로 애플리케이션 리스트 윈도우를 생성
-    // 애플리케이션 윈도우는 윈도우 제목 표시줄이 필요 없으므로 속성은 NULL로 전달
-    qwWindowID = CreateWindow( iX, baseY, iWindowWidth,
-        iCount * APPLICATIONPANEL_LISTITEMHEIGHT + 1, NULL, 
-        APPLICATIONPANEL_LISTTITLE );
-    // 윈도우를 생성하지 못했으면 실패
-    if( qwWindowID == WINDOW_INVALIDID )
-    {
-        return FALSE;
-    }
-    
-    // 애플리케이션 패널 자료구조에 윈도우의 너비를 저장
-    gs_stApplicationPanelData.iApplicationListWidth = iWindowWidth;
-    
-    // 시작할 때 애플리케이션 리스트는 숨겨놓음
-    gs_stApplicationPanelData.bApplicationWindowVisible = FALSE;
-
-    // 애플리케이션 패널 자료구조에 윈도우 ID를 저장하고 이전에 마우스가 위치한 아이템은 
-    // 없는 것으로 설정
-    gs_stApplicationPanelData.qwApplicationListID = qwWindowID;
-    gs_stApplicationPanelData.iPreviousMouseOverIndex = -1;
-
-    // 윈도우 내부에 응용프로그램 이름과 영역을 표시
-    for( i = 0 ; i < iCount ; i++ )
-    {
-        DrawApplicationListItem( i, FALSE );
-    }
-    
-    MoveWindow( qwWindowID, gs_stApplicationPanelData.stButtonArea.iX1, 
-            /*gs_stApplicationPanelData.stButtonArea.iY2*/baseY - 5 );
-    return TRUE;
 }
 
-/**
- *  애플리케이션 리스트 윈도우에 GUI 태스크 아이템을 표시
- */
-static void DrawApplicationListItem( int iIndex, BOOL bMouseOver )
+static void DrawStartMenuItem( int iIndex, BOOL bHover )
 {
-    QWORD qwWindowID;
-    int iWindowWidth;
-    COLOR stColor;
-    RECT stItemArea;
-    
-    // 애플리케이션 리스트 윈도우의 ID와 너비
-    qwWindowID = gs_stApplicationPanelData.qwApplicationListID;
-    iWindowWidth = gs_stApplicationPanelData.iApplicationListWidth;
-    
-    // 마우스가 위에 있는지 여부에 따라 내부 색을 다르게 표시
-    if( bMouseOver == TRUE )
+    QWORD wid = gs_stApplicationPanelData.qwApplicationListID;
+    const GUI_THEME_PALETTE* pal = GetGUIThemePalette( GetGUITheme() );
+    RECT rc;
+    if( iIndex < 0 ) return;
+    StartMenuItemArea( iIndex, &rc );
+    int textY = rc.iY1 + ( STARTMENU_ITEM - FONT_ENGLISHHEIGHT ) / 2;
+    if( iIndex < PROGRAMCOUNT )
     {
-        stColor = APPLICATIONPANEL_COLOR_ACTIVE;
+        DrawRect( wid, rc.iX1, rc.iY1, rc.iX2, rc.iY2, bHover ? pal->stPanelActive : pal->stPanelBg, TRUE );
+        DrawRect( wid, rc.iX1 + 8, rc.iY1 + 8, rc.iX1 + 17, rc.iY1 + 17, gs_vstPrograms[ iIndex ].stAccent, TRUE );
+        DrawKoreanText( wid, rc.iX1 + 28, textY, pal->stPanelText, gs_vstPrograms[ iIndex ].pcName );
     }
     else
     {
-        stColor = APPLICATIONPANEL_COLOR_BACKGROUND;        
+        BOOL bOff = ( iIndex == STARTMENU_OFF );
+        COLOR bg = bOff ? RGB( 126, 28, 38 ) : RGB( 28, 64, 118 );
+        const char* name = bOff ? "시스템 종료" : "다시 시작";
+        DrawTaskbarPill( wid, rc.iX1, rc.iY1, rc.iX2, rc.iY2, bHover ? PanelBlendColor( bg, RGB( 255, 255, 255 ), 48 ) : bg,
+                         bOff ? RGB( 248, 113, 113 ) : RGB( 96, 165, 250 ) );
+        DrawKoreanText( wid, ( rc.iX1 + rc.iX2 - KoreanTextWidth( name ) ) / 2, textY, RGB( 255, 255, 255 ), name );
     }
-    
-    VBEMODEINFOBLOCK* pstModeInfo = GetVBEModeInfoBlock();;
-    if(pstModeInfo == NULL)
-    {
-        return FALSE;
-    }
+    UpdateScreenByWindowArea( wid, &rc );
+}
 
-    // 리스트 아이템에 테두리를 표시
-    SetRectangleData( 0,
-					(iIndex * APPLICATIONPANEL_LISTITEMHEIGHT),
-					iWindowWidth - 1,
-					( iIndex + 1 ) * APPLICATIONPANEL_LISTITEMHEIGHT,
-					&stItemArea );
+static void CloseStartMenu( void )
+{
+    if( gs_stApplicationPanelData.bApplicationWindowVisible == FALSE ) return;
+    gs_stApplicationPanelData.bApplicationWindowVisible = FALSE;
+    DeleteWindow( gs_stApplicationPanelData.qwApplicationListID );
+    gs_stApplicationPanelData.qwApplicationListID = WINDOW_INVALIDID;
+    DrawTaskbarContents( gs_stApplicationPanelData.qwApplicationPanelID, TRUE );
+}
 
+static void OpenStartMenu( void )
+{
+    RECT stScreen;
+    int h = 6 + PROGRAMCOUNT * STARTMENU_ITEM + STARTMENU_POWER + 2;
+    GetScreenArea( &stScreen );
+    int y = GetRectangleHeight( &stScreen ) - APPLICATIONPANEL_HEIGHT - h - 4;
+    QWORD wid = CreateWindow( 4, y < 0 ? 0 : y, STARTMENU_WIDTH, h, 0, APPLICATIONPANEL_LISTTITLE );
+    if( wid == WINDOW_INVALIDID ) return;
 
-    DrawRect( qwWindowID, stItemArea.iX1, stItemArea.iY1, stItemArea.iX2, 
-            stItemArea.iY2, APPLICATIONPANEL_COLOR_INNERLINE, FALSE );
-    
-    // 리스트 아이템의 내부를 채움
-    DrawRect( qwWindowID, stItemArea.iX1 + 1, stItemArea.iY1 + 1, 
-               stItemArea.iX2 - 1, stItemArea.iY2 - 1, stColor, TRUE );
-    
-    // GUI 태스크의 이름을 표시
-    DrawText( qwWindowID, stItemArea.iX1 + 10, stItemArea.iY1 + 2, 
-            RGB( 255, 255, 255 ), stColor,
-            gs_vstApplicationTable[ iIndex ].pcApplicationName,
-            kStrLen( gs_vstApplicationTable[ iIndex ].pcApplicationName ) );    
-    
-    // 업데이트된 아이템을 화면에 업데이트
-    UpdateScreenByWindowArea( qwWindowID, &stItemArea );
+    const GUI_THEME_PALETTE* pal = GetGUIThemePalette( GetGUITheme() );
+    gs_stApplicationPanelData.qwApplicationListID = wid;
+    gs_stApplicationPanelData.iPreviousMouseOverIndex = -1;
+    DrawRect( wid, 0, 0, STARTMENU_WIDTH - 1, h - 1, pal->stPanelBg, TRUE );
+    DrawRect( wid, 0, 0, STARTMENU_WIDTH - 1, h - 1, pal->stPanelBorder, FALSE );
+    DrawLine( wid, 8, 9 + PROGRAMCOUNT * STARTMENU_ITEM, STARTMENU_WIDTH - 9, 9 + PROGRAMCOUNT * STARTMENU_ITEM, pal->stPanelBorder );
+    for( int i = 0 ; i <= STARTMENU_OFF ; i++ ) DrawStartMenuItem( i, FALSE );
+    ShowWindow( wid, TRUE );
+    MoveWindowToTop( wid );
+    gs_stApplicationPanelData.bApplicationWindowVisible = TRUE;
+    DrawTaskbarContents( gs_stApplicationPanelData.qwApplicationPanelID, TRUE );
+}
+
+static void RunStartMenuItem( int iIndex )
+{
+    CloseStartMenu();
+    if( iIndex >= PROGRAMCOUNT ) UserSettings_Flush();
+    if( iIndex == STARTMENU_OFF ) ACPI_Shutdown();
+    else if( iIndex == STARTMENU_RESTART ) ACPI_Reboot();
+    else LaunchProgram( iIndex );
 }
 
 /**
- *  애플리케이션 리스트에 수신된 이벤트를 처리
+ *  시작 메뉴의 마우스와 키보드 처리. 다른 창을 선택하면 닫힌다
  */
-static BOOL ProcessApplicationListWindowEvent( void )
+static BOOL ProcessStartMenuEvent( void )
 {
-    EVENT stReceivedEvent;
-    MOUSEEVENT* pstMouseEvent;
-    BOOL bProcessResult;
-    QWORD qwApplicationPanelID;
-    QWORD qwApplicationListID;
-    int iMouseOverIndex;
     EVENT stEvent;
-    
-    // 윈도우 ID 저장
-    qwApplicationPanelID = gs_stApplicationPanelData.qwApplicationPanelID;
-    qwApplicationListID = gs_stApplicationPanelData.qwApplicationListID;
-    bProcessResult = FALSE;
-    
-    // 이벤트를 처리하는 루프
-    while( 1 )
+    BOOL bProcessed = FALSE;
+    while( gs_stApplicationPanelData.bApplicationWindowVisible )
     {
-        // 이벤트 큐에서 이벤트를 수신
-        if( ReceiveEventFromWindowQueue( qwApplicationListID, &stReceivedEvent ) 
-                == FALSE )
+        QWORD wid = gs_stApplicationPanelData.qwApplicationListID;
+        int now = gs_stApplicationPanelData.iPreviousMouseOverIndex;
+        int next = now;
+        if( ReceiveEventFromWindowQueue( wid, &stEvent ) == FALSE )
         {
+            if( GetTopWindowID() != wid ) CloseStartMenu();
             break;
         }
-
-        bProcessResult = TRUE;
-        
-        // 수신된 이벤트를 타입에 따라 나누어 처리
-        switch( stReceivedEvent.qwType )
+        bProcessed = TRUE;
+        if( stEvent.qwType == EVENT_MOUSE_MOVE || stEvent.qwType == EVENT_MOUSE_LBUTTONDOWN )
         {
-            // 마우스 이동 처리
-        case EVENT_MOUSE_MOVE:
-            pstMouseEvent = &( stReceivedEvent.stMouseEvent );
-
-            // 마우스가 위치한 아이템 계산
-            iMouseOverIndex = GetMouseOverItemIndex( pstMouseEvent->stPoint.iY );
-            
-            // 현재 마우스가 위치한 아이템과 이전에 위치한 아이템이 다를 때만 수행
-            if( ( iMouseOverIndex == gs_stApplicationPanelData.iPreviousMouseOverIndex ) ||
-                ( iMouseOverIndex == -1 ) )
+            RECT rc;
+            next = -1;
+            for( int i = 0 ; i <= STARTMENU_OFF ; i++ )
             {
+                StartMenuItemArea( i, &rc );
+                if( IsInRectangle( &rc, stEvent.stMouseEvent.stPoint.iX, stEvent.stMouseEvent.stPoint.iY ) ) next = i;
+            }
+            if( stEvent.qwType == EVENT_MOUSE_LBUTTONDOWN && next >= 0 )
+            {
+                RunStartMenuItem( next );
                 break;
             }
-            
-            // 이전에 마우스가 위치한 아이템은 기본 상태로 표시
-            if( gs_stApplicationPanelData.iPreviousMouseOverIndex != -1 )
-            {
-                DrawApplicationListItem( 
-                    gs_stApplicationPanelData.iPreviousMouseOverIndex, FALSE );
-            }
-            
-            // 지금 마우스 커서가 있는 위치는 마우스가 위치한 상태로 표시
-            DrawApplicationListItem( iMouseOverIndex, TRUE );
-            
-            // 마우스가 위치한 아이템을 저장해둠
-            gs_stApplicationPanelData.iPreviousMouseOverIndex = iMouseOverIndex;            
-            break;
-            
-            // 마우스 왼쪽 버튼 처리
-        case EVENT_MOUSE_LBUTTONDOWN:
-            pstMouseEvent = &( stReceivedEvent.stMouseEvent );
-            
-            // 지금 마우스 커서가 있는 위치는 선택된 것으로 표시
-            iMouseOverIndex = GetMouseOverItemIndex( pstMouseEvent->stPoint.iY );
-            if( iMouseOverIndex == -1 )
-            {
-                break;
-            }
-
-            // 선택된 아이템을 실행
-            CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, 
-                    ( QWORD ) gs_vstApplicationTable[ iMouseOverIndex ].pvEntryPoint, 
-                    TASK_LOADBALANCINGID );            
-
-            // 실행 후 애플리케이션 리스트 팝업 메뉴를 깔끔하게 닫음
-            DrawButton( qwApplicationPanelID,
-                        &( gs_stApplicationPanelData.stButtonArea ),
-                        APPLICATIONPANEL_COLOR_ACTIVE, "Application",
-                        RGB( 255, 255, 255 ) );
-            UpdateScreenByWindowArea( qwApplicationPanelID,
-                        &( gs_stApplicationPanelData.stButtonArea ) );
-            ShowWindow( qwApplicationListID, FALSE );
-            gs_stApplicationPanelData.bApplicationWindowVisible = FALSE;
-            break;
-            
-            // 그 외 이벤트 처리
-        default:
-            break;
+        }
+        else if( stEvent.qwType == EVENT_KEY_DOWN )
+        {
+            BYTE ch = stEvent.stKeyEvent.bASCIICode;
+            if( ch == KEY_ESC ) { CloseStartMenu(); break; }
+            if( ch == KEY_DOWN ) next = ( now + 1 ) % ( STARTMENU_OFF + 1 );
+            if( ch == KEY_UP ) next = ( now <= 0 ) ? STARTMENU_OFF : now - 1;
+            if( ch == KEY_ENTER && now >= 0 ) { RunStartMenuItem( now ); break; }
+        }
+        else if( stEvent.qwType == EVENT_WINDOW_CLOSE ) { CloseStartMenu(); break; }
+        if( next != now )
+        {
+            DrawStartMenuItem( now, FALSE );
+            DrawStartMenuItem( next, TRUE );
+            gs_stApplicationPanelData.iPreviousMouseOverIndex = next;
         }
     }
-    
-    return bProcessResult;
+    return bProcessed;
 }
-
 
 RECT GetPannelButtonRect()
 {
 	return gs_stApplicationPanelData.stButtonArea;
 }
 
-
-
-/**
- *  마우스 커서가 위치한 애플리케이션 리스트 윈도우의 아이템 인덱스를 반환
- */
-static int GetMouseOverItemIndex( int iMouseY )
-{
-    int iCount;
-    int iItemIndex;
-    
-    // 애플리케이션 테이블의 총 아이템 수
-    iCount = sizeof( gs_vstApplicationTable ) / sizeof( APPLICATIONENTRY );
-    
-    // 마우스 좌표로 아이템의 인덱스를 계산
-    iItemIndex = iMouseY / APPLICATIONPANEL_LISTITEMHEIGHT;
-    // 범위를 벗어나면 -1을 반환
-    if( ( iItemIndex < 0 ) || ( iItemIndex >= iCount ) )
-    {
-        return -1;
-    }
-    
-    return iItemIndex;
-}
 
 
 QWORD GetPannelButtondWindowId()
@@ -1154,33 +920,6 @@ QWORD GetPannelButtondWindowId()
 // =============================================================================
 // 바탕화면 중앙 빠른 실행 버튼 (Desktop Quick Launch UI)
 // =============================================================================
-typedef struct
-{
-    int         appIndex;
-    const char* title;
-    const char* subtitle;
-    COLOR       accentColor;
-} DESKTOP_CARD_META;
-
-static const DESKTOP_CARD_META gs_vstDesktopCards[] =
-{
-    { 9,  "Web Browser",      "HTTPS / YouTube / JS", RGB(  56, 189, 248 ) },
-    { 14, "Wi-Fi Manager",    "AC1300 USB & DHCP",    RGB(  52, 211, 153 ) },
-    { 0,  "File Explorer",    "NVMe / NTFS / USB",    RGB( 250, 204,  21 ) },
-    { 11, "Device Manager",   "Win INF & Drivers",    RGB(  45, 212, 191 ) },
-    { 12, "Display",          "Resolution & Scale",   RGB(  96, 165, 250 ) },
-    { 13, "Wallpaper",        "BG & Audio Mixer",     RGB( 251, 191,  36 ) },
-    { 8,  "System Settings",  "HW / Audio / Theme",   RGB( 125, 211, 252 ) },
-    { 10, "USB Camera",       "UVC Live & Capture",   RGB( 251, 113, 133 ) },
-    { 5,  "Console Shell",    "Terminal & Tools",     RGB( 167, 139, 250 ) },
-    { 1,  "File Viewer",      "Text & Hex Viewer",    RGB(  56, 189, 248 ) },
-    { 2,  "Network Settings", "LAN / IPv4 & IPv6",    RGB(  52, 211, 153 ) },
-    { 4,  "Task Manager",     "CPU / Net / Logs",     RGB( 251, 146,  60 ) },
-    { 6,  "Image Viewer",     "PNG / JPEG / BMP",    RGB( 244, 114, 182 ) },
-    { 7,  "Remote Desktop",   "Windows VNC Client",   RGB(  74, 222, 128 ) },
-    { 15, "PPSSPP (PSP)",     "Play PSP ISO / PBP",   RGB( 139,  92, 246 ) },
-};
-
 static void DesktopBlendRect( QWORD qwWindowID, int x1, int y1, int x2, int y2,
                               int tr, int tg, int tb, int alpha256 )
 {
@@ -1387,6 +1126,26 @@ static void DrawDesktopAppIcon( QWORD wid, int cx, int cy, int appIndex, COLOR a
             DrawCircle( wid, cx + 13, cy + 2, 1, RGB( 96, 165, 250 ), TRUE );
             break;
 
+        case ICON_VIDEO: // 화면 + 재생 표시
+            DrawRect( wid, cx - 15, cy - 10, cx + 15, cy + 10, RGB( 34, 42, 68 ), TRUE );
+            DrawRect( wid, cx - 15, cy - 10, cx + 15, cy + 10, accent, FALSE );
+            for( int i = 0 ; i < 11 ; i++ )
+                DrawLine( wid, cx - 4 + i, cy - ( 10 - i ) * 6 / 10, cx - 4 + i, cy + ( 10 - i ) * 6 / 10, RGB( 255, 255, 255 ) );
+            break;
+
+        case ICON_ALLAPPS: // 아홉 칸
+            for( int i = 0 ; i < 9 ; i++ )
+                DrawRect( wid, cx - 12 + ( i % 3 ) * 9, cy - 12 + ( i / 3 ) * 9, cx - 7 + ( i % 3 ) * 9, cy - 7 + ( i / 3 ) * 9,
+                          ( i & 1 ) ? RGB( 96, 165, 250 ) : accent, TRUE );
+            break;
+
+        case ICON_TORRENT: // 아래쪽 화살표 + 받침
+            DrawRect( wid, cx - 3, cy - 13, cx + 3, cy, accent, TRUE );
+            for( int i = 0 ; i < 9 ; i++ )
+                DrawLine( wid, cx - 9 + i, cy + i, cx + 9 - i, cy + i, accent );
+            DrawRect( wid, cx - 12, cy + 11, cx + 12, cy + 13, RGB( 220, 240, 255 ), TRUE );
+            break;
+
         default:
             DrawCircle( wid, cx, cy, 8, accent, TRUE );
             break;
@@ -1420,7 +1179,7 @@ static void DrawDesktopLauncherButton( int iBtnIdx, int iState, BOOL bUpdateScre
 
     QWORD wid = GetBackgroundWindowID();
     RECT rc = gs_stApplicationPanelData.vstDesktopButtonArea[ iBtnIdx ];
-    const DESKTOP_CARD_META* meta = &gs_vstDesktopCards[ iBtnIdx ];
+    const PROGRAMENTRY* meta = &gs_vstPrograms[ gs_stApplicationPanelData.viDesktopAppIndex[ iBtnIdx ] ];
 
     int tr = 18, tg = 28, tb = 54, alpha = 192;
     COLOR border = RGB( 68, 102, 152 );
@@ -1440,7 +1199,7 @@ static void DrawDesktopLauncherButton( int iBtnIdx, int iState, BOOL bUpdateScre
     COLOR fillCol = RGB( tr, tg, tb );
     if( !bUpdateScreen )
     {
-        DrawDesktopGlassCard( wid, rc.iX1, rc.iY1, rc.iX2, rc.iY2, tr, tg, tb, alpha, border, meta->accentColor );
+        DrawDesktopGlassCard( wid, rc.iX1, rc.iY1, rc.iX2, rc.iY2, tr, tg, tb, alpha, border, meta->stAccent );
     }
     else
     {
@@ -1450,25 +1209,19 @@ static void DrawDesktopLauncherButton( int iBtnIdx, int iState, BOOL bUpdateScre
         DrawLine( wid, rc.iX1 + 1, rc.iY2, rc.iX2 - 1, rc.iY2, border );
         DrawLine( wid, rc.iX1, rc.iY1 + 1, rc.iX1, rc.iY2 - 1, border );
         DrawLine( wid, rc.iX2, rc.iY1 + 1, rc.iX2, rc.iY2 - 1, border );
-        DrawRect( wid, rc.iX1 + 10, rc.iY1 + 1, rc.iX2 - 10, rc.iY1 + 3, meta->accentColor, TRUE );
+        DrawRect( wid, rc.iX1 + 10, rc.iY1 + 1, rc.iX2 - 10, rc.iY1 + 3, meta->stAccent, TRUE );
     }
 
     // 아이콘 (카드 상단 중앙)
     int cx = ( rc.iX1 + rc.iX2 ) / 2;
     int iconY = rc.iY1 + 40;
-    DrawDesktopAppIcon( wid, cx, iconY, meta->appIndex, meta->accentColor );
+    DrawDesktopAppIcon( wid, cx, iconY, meta->iIcon, meta->stAccent );
 
     // 앱 이름 & 설명: 투명 AA 텍스트 (텍스트 뒤 네모 박스 제거)
-    int titleLen = kStrLen( meta->title );
-    int titleX = cx - ( titleLen * FONT_ENGLISHWIDTH ) / 2;
-    if( titleX < rc.iX1 + 6 ) titleX = rc.iX1 + 6;
-    DrawText( wid, titleX, rc.iY1 + 74, RGB( 245, 250, 255 ), COLOR_TRANSPARENT, meta->title, titleLen );
-
-    int subLen = kStrLen( meta->subtitle );
-    int subX = cx - ( subLen * FONT_ENGLISHWIDTH ) / 2;
-    if( subX < rc.iX1 + 4 ) subX = rc.iX1 + 4;
+    DrawKoreanText( wid, cx - KoreanTextWidth( meta->pcName ) / 2, rc.iY1 + 74, RGB( 245, 250, 255 ), meta->pcName );
     COLOR subColor = ( iState >= 1 ) ? RGB( 206, 232, 255 ) : RGB( 148, 178, 214 );
-    DrawText( wid, subX, rc.iY1 + 94, subColor, COLOR_TRANSPARENT, meta->subtitle, subLen );
+    if( ( rc.iY2 - rc.iY1 ) >= 112 || meta->pcInfo[ 0 ] )
+        DrawKoreanText( wid, cx - KoreanTextWidth( meta->pcInfo ) / 2, rc.iY1 + 94, subColor, meta->pcInfo );
 
     if( bUpdateScreen )
     {
@@ -1486,60 +1239,30 @@ static void InitializeDesktopLauncher( void )
     int scrW = GetRectangleWidth( &stScreen );
     int scrH = GetRectangleHeight( &stScreen ) - APPLICATIONPANEL_HEIGHT;
 
-    int count = ( int )( sizeof( gs_vstDesktopCards ) / sizeof( DESKTOP_CARD_META ) );
-    if( count > DESKTOP_MAX_BUTTONS ) count = DESKTOP_MAX_BUTTONS;
+    int count = 0;
+    for( int i = 0 ; i < PROGRAMCOUNT && count < DESKTOP_MAX_BUTTONS ; i++ )
+        if( gs_vstPrograms[ i ].bDesktop )
+            gs_stApplicationPanelData.viDesktopAppIndex[ count++ ] = i;
     gs_stApplicationPanelData.iDesktopButtonCount = count;
     gs_stApplicationPanelData.iDesktopHoverIndex = -1;
 
-    // 1. 상단 중앙 JG OS Fluent 글래스 히어로 배너 (네모 텍스트 박스 없이 완전 투명 AA 폰트)
-    int heroW = ( scrW >= 960 ) ? 660 : ( scrW - 80 );
-    int heroH = 76;
-    int heroX1 = ( scrW - heroW ) / 2;
-    int heroY1 = ( scrH / 2 ) - 264;
-    if( heroY1 < 34 ) heroY1 = 34;
-    int heroX2 = heroX1 + heroW;
-    int heroY2 = heroY1 + heroH;
-
-    DrawDesktopGlassCard( wid, heroX1, heroY1, heroX2, heroY2,
-                          12, 22, 46, 178, RGB( 76, 134, 204 ), RGB( 56, 189, 248 ) );
-
-    const char* heroTitle = "JG OS 64-bit Fluent Desktop";
-    char heroSub[ 96 ];
-    WINDOWMANAGER* pstWM = GetWindowManager();
-    SPrintf( heroSub, "%dx%d TrueColor  |  Multi-Core  |  NTFS/FAT32  |  Wi-Fi & Browser Pro",
-             scrW, GetRectangleHeight( &stScreen ) );
-    int htLen = kStrLen( heroTitle );
-    int hsLen = kStrLen( heroSub );
-    DrawText( wid, ( scrW - htLen * FONT_ENGLISHWIDTH ) / 2, heroY1 + 18,
-              RGB( 245, 250, 255 ), COLOR_TRANSPARENT, heroTitle, htLen );
-    DrawText( wid, ( scrW - hsLen * FONT_ENGLISHWIDTH ) / 2, heroY1 + 43,
-              RGB( 148, 212, 248 ), COLOR_TRANSPARENT, heroSub, hsLen );
-
-    // 2. 중앙 빠른 실행 글래스 독 컨테이너 (14개 카드 -> 7x2 또는 5x3 자동 배치)
-    int row1Cnt = ( scrW >= 1120 && count >= 14 ) ? 7 : ( ( count > 10 ) ? 6 : 5 );
-    int cardW = ( scrW >= 1220 ) ? 148 : ( ( scrW >= 1024 ) ? 128 : 112 );
-    int gapX  = ( scrW >= 1220 ) ? 14 : 10;
-    int cardH = ( scrH < 640 ) ? 106 : 120;
-    int gapY  = ( scrH < 640 ) ? 12 : 18;
+    // 자주 쓰는 프로그램만 두 줄로 놓는다. 나머지는 시작 메뉴와 "모든 앱"에 있다
+    int row1Cnt = ( count + 1 ) / 2;
+    int cardW = ( scrW >= 1024 ) ? 148 : 128;
+    int gapX  = ( scrW >= 1024 ) ? 14 : 10;
+    int cardH = 120;
+    int gapY  = 16;
     int rows  = ( count + row1Cnt - 1 ) / row1Cnt;
-
-    int row1W = row1Cnt * cardW + ( row1Cnt - 1 ) * gapX;
-    int panelW = row1W + 44;
-    int panelH = rows * cardH + ( rows - 1 ) * gapY + 62;
+    int panelW = row1Cnt * cardW + ( row1Cnt - 1 ) * gapX + 44;
+    int panelH = rows * cardH + ( rows - 1 ) * gapY + 60;
     int panelX1 = ( scrW - panelW ) / 2;
-    int panelY1 = heroY2 + 22;
-    int panelX2 = panelX1 + panelW;
-    int panelY2 = panelY1 + panelH;
+    int panelY1 = ( scrH - panelH ) / 2;
 
-    DrawDesktopGlassCard( wid, panelX1, panelY1, panelX2, panelY2,
+    DrawDesktopGlassCard( wid, panelX1, panelY1, panelX1 + panelW, panelY1 + panelH,
                           10, 18, 38, 156, RGB( 68, 118, 182 ), RGB( 118, 188, 246 ) );
+    DrawText( wid, ( scrW - 5 * FONT_ENGLISHWIDTH ) / 2, panelY1 + 14, RGB( 206, 232, 255 ), COLOR_TRANSPARENT, "JG OS", 5 );
 
-    const char* panelHdr = "Quick Launch Applications";
-    int phLen = kStrLen( panelHdr );
-    DrawText( wid, ( scrW - phLen * FONT_ENGLISHWIDTH ) / 2, panelY1 + 14,
-              RGB( 206, 232, 255 ), COLOR_TRANSPARENT, panelHdr, phLen );
-
-    int row1Y = panelY1 + 42;
+    int row1Y = panelY1 + 40;
     for( int i = 0 ; i < count ; i++ )
     {
         int r = i / row1Cnt;
@@ -1551,24 +1274,7 @@ static void InitializeDesktopLauncher( void )
         int by = row1Y + r * ( cardH + gapY );
         SetRectangleData( bx, by, bx + cardW - 1, by + cardH - 1,
                           &( gs_stApplicationPanelData.vstDesktopButtonArea[ i ] ) );
-        gs_stApplicationPanelData.viDesktopAppIndex[ i ] = gs_vstDesktopCards[ i ].appIndex;
         DrawDesktopLauncherButton( i, 0, FALSE );
-    }
-
-    // 4. 하단 플로팅 힌트 필 (완전 투명 글래스)
-    const char* hint = "Click any app card above  |  Bottom bar: [BG] Theme & Wallpaper, [-] [VOL] [+] Volume, [EN/KO]";
-    int hintLen = kStrLen( hint );
-    int hintW = hintLen * FONT_ENGLISHWIDTH + 28;
-    if( hintW < scrW - 40 )
-    {
-        int hx1 = ( scrW - hintW ) / 2;
-        int hy1 = panelY2 + 14;
-        if( hy1 + 26 < scrH )
-        {
-            DesktopBlendRect( wid, hx1 + 1, hy1, hx1 + hintW - 1, hy1 + 26, 12, 22, 44, 168 );
-            DrawRect( wid, hx1, hy1 + 1, hx1 + hintW, hy1 + 25, RGB( 54, 92, 144 ), FALSE );
-            DrawText( wid, hx1 + 14, hy1 + 6, RGB( 176, 212, 244 ), COLOR_TRANSPARENT, hint, hintLen );
-        }
     }
 
     UpdateScreenByID( wid );
@@ -1619,44 +1325,16 @@ static BOOL ProcessDesktopWindowEvent( void )
                 int my = stEvent.stMouseEvent.stPoint.iY;
                 g_vdwMouseDiag[ 5 ]++;
 
-                // 좌측 하단 Application 팝업 메뉴가 열려있으면 깔끔하게 닫음
-                if( gs_stApplicationPanelData.bApplicationWindowVisible == TRUE )
-                {
-                    DrawButton( gs_stApplicationPanelData.qwApplicationPanelID,
-                                &( gs_stApplicationPanelData.stButtonArea ),
-                                APPLICATIONPANEL_COLOR_ACTIVE, "Application",
-                                RGB( 255, 255, 255 ) );
-                    UpdateScreenByWindowArea( gs_stApplicationPanelData.qwApplicationPanelID,
-                                              &( gs_stApplicationPanelData.stButtonArea ) );
-                    ShowWindow( gs_stApplicationPanelData.qwApplicationListID, FALSE );
-                    gs_stApplicationPanelData.bApplicationWindowVisible = FALSE;
-                }
-
+                CloseStartMenu();
                 int hit = FindDesktopButtonAt( mx, my );
                 if( hit != -1 )
                 {
-                    int appIdx = gs_stApplicationPanelData.viDesktopAppIndex[ hit ];
-                    int totalApps = ( int )( sizeof( gs_vstApplicationTable ) / sizeof( APPLICATIONENTRY ) );
-                    if( appIdx >= 0 && appIdx < totalApps )
-                    {
-                        // 클릭 시각적 피드백 후 앱 실행
-                        DrawDesktopLauncherButton( hit, 2, TRUE );
-                        // [FIX] 태스크 생성 실패(스택 128KB 할당 실패 등) 시 조용히 무시하지 않고
-                        // 잠시 후 한 번 더 시도하고, 실패는 진단 카운터에 기록한다.
-                        if( CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
-                                    ( QWORD ) gs_vstApplicationTable[ appIdx ].pvEntryPoint,
-                                    TASK_LOADBALANCINGID ) == NULL )
-                        {
-                            Sleep( 20 );
-                            if( CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
-                                        ( QWORD ) gs_vstApplicationTable[ appIdx ].pvEntryPoint,
-                                        TASK_LOADBALANCINGID ) == NULL )
-                                g_vdwMouseDiag[ 6 ]++;
-                        }
-                        Sleep( 40 );
-                        DrawDesktopLauncherButton( hit, 1, TRUE );
-                        gs_stApplicationPanelData.iDesktopHoverIndex = hit;
-                    }
+                    // 클릭 시각적 피드백 후 앱 실행
+                    DrawDesktopLauncherButton( hit, 2, TRUE );
+                    LaunchProgram( gs_stApplicationPanelData.viDesktopAppIndex[ hit ] );
+                    Sleep( 40 );
+                    DrawDesktopLauncherButton( hit, 1, TRUE );
+                    gs_stApplicationPanelData.iDesktopHoverIndex = hit;
                 }
                 break;
             }
@@ -1677,6 +1355,7 @@ void Panel_RedrawDesktop( void )
 void Panel_OnResolutionChanged( int iNewWidth, int iNewHeight )
 {
     QWORD qwPanelID = gs_stApplicationPanelData.qwApplicationPanelID;
+    CloseStartMenu();
     if( qwPanelID != WINDOW_INVALIDID )
     {
         ResizeWindow( qwPanelID, 0, iNewHeight - APPLICATIONPANEL_HEIGHT,

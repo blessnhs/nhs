@@ -1,0 +1,5 @@
+LIBRARY wow32dll.dll
+EXPORTS
+    _DllAdd@8 @1 NONAME
+    _DllState@4 @2 NONAME
+    _DllTls@4 @3 NONAME

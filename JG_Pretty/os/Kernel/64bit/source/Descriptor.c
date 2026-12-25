@@ -10,6 +10,7 @@
 #include "Utility.h"
 #include "ISR.h"
 #include "MultiProcessor.h"
+#include "AssemblyUtility.h"
 
 //==============================================================================
 //  GDT 및 TSS
@@ -74,12 +75,14 @@ void InitializeGDTTableAndTSS( void )
     InitializeTSSSegment( pstTSS );    
 }
 
-void SetGDTCompat32FSBase( DWORD dwBaseAddress )
+/**
+ *  이 코어의 FS를 32비트 프로그램 스레드의 TEB로 설정
+ *      베이스는 GDT가 아니라 MSR에 쓰므로 코어와 스레드마다 다를 수 있다. 인터럽트를 끄고 호출해야 함
+ */
+void LoadCompat32FS( QWORD qwBaseAddress )
 {
-    GDTENTRY8* pstEntry = ( GDTENTRY8* ) ( GDTR_STARTADDRESS + sizeof( GDTR ) );
-    SetGDTEntry8( &( pstEntry[ 7 ] ), dwBaseAddress, 0x00FFF,
-            GDT_FLAGS_UPPER_DB,
-            GDT_FLAGS_LOWER_KERNELDATA, GDT_TYPE_DATA );
+    __asm__ volatile( "mov %w0, %%fs" : : "r"( 0x38 ) );
+    WriteMSR( 0xC0000100ULL, qwBaseAddress >> 32, qwBaseAddress & 0xFFFFFFFFULL );
 }
 
 void SetCoreISTAddress( WORD wCoreIndex, QWORD qwISTTop )
@@ -144,7 +147,7 @@ void InitializeTSSSegment( TSSSEGMENT* pstTSS )
     int i;
     
     // 최대 프로세서 또는 코어의 수만큼 루프를 돌면서 생성
-    // BSP(코어 0)는 정적 IST(0x700000..0x800000) 최상단을 사용하며,
+    // BSP(코어 0)는 정적 IST(0xC00000..0xD00000) 최상단을 사용하며,
     // AP(코어 1..N-1)는 부팅 직전 동적 할당된 전용 16KB IST1 스택이 SetCoreISTAddress()로 설정됨
     for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
     {

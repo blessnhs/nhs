@@ -10,8 +10,10 @@
 #include "HardDisk.h"
 #include "Mouse.h"
 #include "DebugLog.h"
+#include "DriverKernel.h"
 #include "CrashDump.h"
 #include "WIN32/PELoader.h"
+#include "WIN32/WoW64.h"
 
 // 인터럽트 핸들러 자료구조
 static INTERRUPTMANAGER gs_stInterruptManager;
@@ -174,6 +176,14 @@ void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFra
 
     MemSet( &stRegs, 0, sizeof( stRegs ) );
     CrashDump_ReadRegs( &stRegs, iVectorNumber, pqwFrame );
+
+    // 32비트 Windows 프로그램이 스스로 처리하는 예외 (SEH)
+    if( WoW64_HandleTrap( iVectorNumber, qwErrorCode, &stRegs,
+                          pqwFrame + ( ( iVectorNumber == 8 || ( iVectorNumber >= 10 && iVectorNumber <= 14 ) ||
+                                         iVectorNumber == 17 ) ? 2 : 1 ) ) == TRUE )
+    {
+        return;
+    }
 
     // 현재 예외가 발생한 코어를 반환
     bAPICID = GetAPICID();
@@ -371,6 +381,7 @@ void TimerHandler( int iVectorNumber, QWORD* pqwFrame )
     {
         // 타이머 발생 횟수를 증가
         g_qwTickCount++;
+        DriverNtos_Tick();
     }
 
     // 코어별 실시간 CPU 부하(Idle/Hlt 포함) 집계

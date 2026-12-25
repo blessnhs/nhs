@@ -42,6 +42,7 @@ typedef struct {
     void  (*on_scroll_to)(void* ctx, int x, int y);
     void  (*on_history_nav)(void* ctx, int delta);
     void  (*on_repaint)(void* ctx);
+    void  (*on_busy)(void* ctx, unsigned int ms);              /* a script has been running for ms and goes on */
     int   (*on_http_request)(void* ctx, const char* method, const char* url,
                              const char* reqHdrs, const char* reqBody,
                              int* outStatus, char* outHdrs, int hdrCap,
@@ -52,12 +53,14 @@ typedef struct {
     int   (*on_elem_attr)(void* ctx, const char* id, int op, const char* attr, const char* setVal, char* outVal, int cap);
     void* (*on_canvas_get)(void* ctx, const char* id, int* outW, int* outH);
     int   (*on_media_cmd)(void* ctx, const char* id, const char* cmd, double val, double* outVal, char* outStr, int cap);
-    int   (*on_storage)(void* ctx, int isSession, int op, const char* key, const char* val, int idx, char* out, int cap);
+    int   (*on_storage)(void* ctx, int kind, int op, const char* key, const char* val, int len, int idx, char** out, int* outLen);
     /* Modules: puts the address that name means in the module base into outUrl; with body also loads it (malloc'd) */
     int   (*on_module)(void* ctx, const char* base, const char* name, char* outUrl, int cap, char** body, int* len);
     /* Page engine: operation 0 tells if it shows the page. Text results are malloc'd. See web_layout_dom.h */
     int   (*on_canvas_draw)(void* ctx, int node, int kind, const double* s, int ns, const double* path, int np, const char* text, const double* paint, int nq, int srcNode, double* out);
     int   (*on_dom)(void* ctx, int op, int node, int num, const char* a, const char* b, char** out);
+    /* Requests that run beside the page. op 0 starts request id, 1 ends it, 2 sends data on a WebSocket. Results come with js_net_event */
+    int   (*on_net)(void* ctx, int op, int id, const char* method, const char* url, const char* hdrs, const void* body, int len, int flags);
     int   (*on_cookie)(void* ctx, int isSet, const char* val, char* out, int cap);
 } JS_HOST;
 
@@ -82,6 +85,8 @@ int        js_dispatch_event(JS_ENGINE* js, const char* targetId, const char* ev
 
 /* Event on a node of the page engine (-1 document, -2 window). Returns 1 if the page prevented the default action. */
 int        js_page_event(JS_ENGINE* js, int node, const char* type, int x, int y, int key, int ctrl, int shift);
+/* What happened to request id (what: 0 failed, 1 head of the answer, 2 data, 3 end). data is copied. */
+void       js_net_event(JS_ENGINE* js, int id, int what, int status, const char* hdrs, const char* url, const void* data, int len);
 /* The page engine shows the page of these scripts */
 int        js_has_page(const JS_ENGINE* js);
 /* <script type="module">; url is its address, or that of the page for a script inside the page */

@@ -18,6 +18,7 @@
 #include "GUITask.h"
 #include "Font.h"
 #include "Panel.h"
+#include "UserSettings.h"
 #include "pci.h"
 #include "UEFIBootTrace.h"
 #include "DebugLog.h"
@@ -161,6 +162,12 @@ BOOL ProcessMouseData( void )
             break;
         }
         iTotalWheel += iWheel;
+        if( g_stUserSettings.iMouseSwap )
+        {
+            bButtonStatus = ( bButtonStatus & ~( MOUSE_LBUTTONDOWN | MOUSE_RBUTTONDOWN ) ) |
+                            ( ( bButtonStatus & MOUSE_LBUTTONDOWN ) ? MOUSE_RBUTTONDOWN : 0 ) |
+                            ( ( bButtonStatus & MOUSE_RBUTTONDOWN ) ? MOUSE_LBUTTONDOWN : 0 );
+        }
 
         if( bIsAbs == TRUE )
         {
@@ -189,7 +196,8 @@ BOOL ProcessMouseData( void )
     }
     else
     {
-        // PS/2 및 상대 마우스: 비선형 가속 왜곡 제거 -> 1:1 정밀 추적
+        // PS/2 및 상대 마우스: 설정의 이동 속도 적용 (기본값은 1:1)
+        UserSettings_ScaleMouse( &iTotalDX, &iTotalDY );
         iMouseX = iPreviousMouseX + iTotalDX;
         iMouseY = iPreviousMouseY + iTotalDY;
     }
@@ -206,6 +214,17 @@ BOOL ProcessMouseData( void )
     //--------------------------------------------------------------------------
     // 현재 마우스 커서 아래에 있는 윈도우를 검색
     qwWindowIDUnderMouse = FindWindowByPoint( iMouseX, iMouseY );
+
+    // 확인 창이 답을 기다리는 동안 그 프로그램의 다른 창을 누르면 확인 창을 앞으로 가져온다
+    if( bChangedButton & bButtonStatus & ( MOUSE_LBUTTONDOWN | MOUSE_RBUTTONDOWN ) )
+    {
+        if( GetBlockingWindow( qwWindowIDUnderMouse ) != WINDOW_INVALIDID )
+        {
+            MoveWindowToTop( qwWindowIDUnderMouse );
+            pstWindowManager->bPreviousButtonStatus = bButtonStatus;
+            return TRUE;
+        }
+    }
 
     //--------------------------------------------------------------------------
     // 버튼 상태가 변했는지 확인하고 버튼 상태에 따라 마우스 메시지와 윈도우 메시지를
@@ -249,6 +268,7 @@ BOOL ProcessMouseData( void )
                 {
                     // 윈도우 크기 변경 모드 설정
                     pstWindowManager->bWindowResizeMode = TRUE;
+                    pstWindowManager->bResizeFromBottom = FALSE;
                     
                     // 현재 윈도우를 크기 변경 윈도우로 설정
                     pstWindowManager->qwResizingWindowID = qwWindowIDUnderMouse;
@@ -280,6 +300,15 @@ BOOL ProcessMouseData( void )
                     // 현재 윈도우를 이동하는 윈도우로 설정
                     pstWindowManager->qwMovingWindowID = qwWindowIDUnderMouse;
                 }
+            }
+            // 오른쪽 아래 모서리를 끌어서 크기 변경
+            else if( IsInResizeCorner( qwWindowIDUnderMouse, iMouseX, iMouseY ) == TRUE )
+            {
+                pstWindowManager->bWindowResizeMode = TRUE;
+                pstWindowManager->bResizeFromBottom = TRUE;
+                pstWindowManager->qwResizingWindowID = qwWindowIDUnderMouse;
+                GetWindowArea( qwWindowIDUnderMouse, &( pstWindowManager->stResizingWindowArea ) );
+                DrawResizeMarker( &( pstWindowManager->stResizingWindowArea ), TRUE );
             }
             // 윈도우 내부에서 눌린 것이면 왼쪽 버튼이 눌러졌음을 전송
             else
@@ -390,7 +419,7 @@ BOOL ProcessMouseData( void )
     {
         SetMouseEvent( qwWindowIDUnderMouse, EVENT_MOUSE_WHEEL, iMouseX, iMouseY,
                 bButtonStatus, &stEvent );
-        stEvent.stMouseEvent.iWheelDelta = iTotalWheel;
+        stEvent.stMouseEvent.iWheelDelta = iTotalWheel * g_stUserSettings.iWheelSpeed;
         SendEventToWindow( qwWindowIDUnderMouse, &stEvent );
     }
 
@@ -427,20 +456,29 @@ BOOL ProcessMouseData( void )
         
         // 마우스 이동 거리를 이용하여 새로운 윈도우 크기를 결정
         pstWindowManager->stResizingWindowArea.iX2 += iMouseX - iPreviousMouseX;
-        pstWindowManager->stResizingWindowArea.iY1 += iMouseY - iPreviousMouseY;
+        if( pstWindowManager->bResizeFromBottom == TRUE )
+            pstWindowManager->stResizingWindowArea.iY2 += iMouseY - iPreviousMouseY;
+        else
+            pstWindowManager->stResizingWindowArea.iY1 += iMouseY - iPreviousMouseY;
 
         // 윈도우의 크기가 최소 값 이하이면 최솟값으로 다시 설정
+        int iMinWidth, iMinHeight;
+        GetWindowMinSize( pstWindowManager->qwResizingWindowID, &iMinWidth, &iMinHeight );
         if( ( pstWindowManager->stResizingWindowArea.iX2 < pstWindowManager->stResizingWindowArea.iX1 ) ||
-            ( GetRectangleWidth( &( pstWindowManager->stResizingWindowArea ) ) < WINDOW_WIDTH_MIN ) )
+            ( GetRectangleWidth( &( pstWindowManager->stResizingWindowArea ) ) < iMinWidth ) )
         {
             pstWindowManager->stResizingWindowArea.iX2 = 
-                pstWindowManager->stResizingWindowArea.iX1 + WINDOW_WIDTH_MIN - 1;
+                pstWindowManager->stResizingWindowArea.iX1 + iMinWidth - 1;
         }        
         if( ( pstWindowManager->stResizingWindowArea.iY2 < pstWindowManager->stResizingWindowArea.iY1 ) ||
-            ( GetRectangleHeight( &( pstWindowManager->stResizingWindowArea ) ) < WINDOW_HEIGHT_MIN ) )
+            ( GetRectangleHeight( &( pstWindowManager->stResizingWindowArea ) ) < iMinHeight ) )
         {
-            pstWindowManager->stResizingWindowArea.iY1 = 
-                pstWindowManager->stResizingWindowArea.iY2 - WINDOW_HEIGHT_MIN - 1;
+            if( pstWindowManager->bResizeFromBottom == TRUE )
+                pstWindowManager->stResizingWindowArea.iY2 =
+                    pstWindowManager->stResizingWindowArea.iY1 + iMinHeight - 1;
+            else
+                pstWindowManager->stResizingWindowArea.iY1 =
+                    pstWindowManager->stResizingWindowArea.iY2 - iMinHeight + 1;
         }
         
         // 새로운 위치에 윈도우 크기 변경 표식을 출력
@@ -452,6 +490,55 @@ BOOL ProcessMouseData( void )
     return TRUE;
 }
 
+
+// 누르고 있는 키의 반복. USB 키보드는 스스로 반복하지 않고 PS/2 키보드는 반복하므로,
+// 키보드가 보내는 반복은 버리고 설정한 속도로 여기서 만든다.
+static KEY_DATA gs_stHeldKey;
+static BOOL gs_bKeyHeld = FALSE;
+static QWORD gs_qwNextRepeat = 0;
+static QWORD gs_qwRepeatWindow = 0;
+
+static BOOL TrackHeldKey( const KEY_DATA* pstKey )
+{
+    BYTE ch = pstKey->bASCIICode;
+    BOOL bSame = gs_bKeyHeld && ( pstKey->bScanCode & 0x7F ) == ( gs_stHeldKey.bScanCode & 0x7F ) &&
+                 ( ( pstKey->bFlags ^ gs_stHeldKey.bFlags ) & KEY_FLAGS_EXTENDEDKEY ) == 0;
+
+    if( ( pstKey->bFlags & KEY_FLAGS_DOWN ) == 0 )
+    {
+        if( bSame ) gs_bKeyHeld = FALSE;
+        return TRUE;
+    }
+    if( bSame )
+        return FALSE;
+    // 키를 떼면 스캔 코드에 0x80이 붙어 온다. 조합 키와 잠금 키는 반복하지 않는다
+    if( ch == KEY_CTRL || ch == KEY_LSHIFT || ch == KEY_RSHIFT || ch == KEY_LALT || ch == KEY_CAPSLOCK ||
+        ch == KEY_NUMLOCK || ch == KEY_SCROLLLOCK || ch == KEY_PRINTSCREEN || ch == KEY_PAUSE || ch == KEY_NONE ||
+        pstKey->bScanCode == 0x38 || pstKey->bScanCode == 0x72 )
+        return TRUE;
+    gs_stHeldKey = *pstKey;
+    gs_bKeyHeld = TRUE;
+    gs_qwNextRepeat = GetTickCount() + g_stUserSettings.iKeyDelayMs;
+    gs_qwRepeatWindow = GetTopWindowID();
+    return TRUE;
+}
+
+static BOOL RepeatHeldKey( KEY_DATA* pstKey )
+{
+    QWORD qwNow = GetTickCount();
+    if( gs_bKeyHeld == FALSE || g_stUserSettings.iKeyRepeat == 0 || qwNow < gs_qwNextRepeat )
+        return FALSE;
+    // 창이 바뀌면 반복을 멈춘다 (Enter나 Alt+F4로 닫은 뒤 다음 창에 입력되지 않게)
+    QWORD qwTop = GetTopWindowID();
+    if( gs_qwRepeatWindow != qwTop )
+    {
+        gs_qwNextRepeat = ( QWORD ) -1;
+        return FALSE;
+    }
+    gs_qwNextRepeat = qwNow + 1000 / g_stUserSettings.iKeyRate;
+    *pstKey = gs_stHeldKey;
+    return TRUE;
+}
 
 /**
  *  수신된 키 데이터를 처리
@@ -467,7 +554,12 @@ BOOL ProcessKeyData( void )
     // 키보드 데이터가 수신되기를 기다림
     if( GetKeyFromKeyQueue( &stKeyData ) == FALSE )
     {
-        return FALSE;
+        if( RepeatHeldKey( &stKeyData ) == FALSE )
+            return FALSE;
+    }
+    else if( TrackHeldKey( &stKeyData ) == FALSE )
+    {
+        return TRUE;
     }
 
     // 조합 키 상태 추적 (Alt / Shift)

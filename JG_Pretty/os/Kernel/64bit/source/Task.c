@@ -7,6 +7,7 @@
  */
 
 #include "Task.h"
+#include "Utility.h"
 #include "Descriptor.h"
 #include "MultiProcessor.h"
 #include "DynamicMemory.h"
@@ -228,7 +229,8 @@ static void SetUpTask( TCB* pstTCB, QWORD qwFlags, QWORD qwEntryPointAddress,
     // 콘텍스트 초기화
     MemSet( pstTCB->stContext.vqRegister, 0, sizeof( pstTCB->stContext.vqRegister ) );
     pstTCB->qwGSBase = 0;
-    pstTCB->qwGSReserved = 0;
+    pstTCB->qwFSBase = 0;
+    pstTCB->qwWakeTick = 0;
     
     // 스택에 관련된 RSP, RBP 레지스터 설정
     pstTCB->stContext.vqRegister[ TASK_RSPOFFSET ] = ( QWORD ) pvStackAddress + 
@@ -338,7 +340,7 @@ void InitializeScheduler( void )
     pstTask->qwParentProcessID = pstTask->stLink.qwID;
     pstTask->pvMemoryAddress = ( void* ) 0x100000;
     pstTask->qwMemorySize = 0x500000;
-    pstTask->pvStackAddress = ( void* ) 0x600000;
+    pstTask->pvStackAddress = ( void* ) 0xB00000;
     pstTask->qwStackSize = 0x100000;
     
     // 프로세서 사용률을 계산하는데 사용하는 자료구조 초기화
@@ -393,7 +395,13 @@ TCB* GetRunningTask( WORD bAPICID )
 static TCB* GetNextTaskToRun( WORD bAPICID )
 {
     TCB* pstTarget = NULL;
+    QWORD qwNextWakeTick = ~0ULL;
     int iTaskCount, i, j;
+
+    if( gs_vstScheduler[ bAPICID ].qwNextWakeTick > GetTickCount() )
+    {
+        return NULL;
+    }
     
     // 큐에 태스크가 있으나 모든 큐의 태스크가 1회씩 실행된 경우, 모든 큐가 프로세서를
     // 양보하여 태스크를 선택하지 못할 수 있으니 NULL일 경우 한번 더 수행
@@ -406,13 +414,23 @@ static TCB* GetNextTaskToRun( WORD bAPICID )
                     vstReadyList[ i ] ) );
             
             // 만약 실행한 횟수보다 리스트의 태스크 수가 더 많으면 현재 우선 순위의
-            // 태스크를 실행함
-            if( gs_vstScheduler[ bAPICID ].viExecuteCount[ i ] < iTaskCount )
+            // 태스크를 실행함. Sleep() 중인 태스크는 뒤로 보내고 다음 태스크를 봄
+            while( gs_vstScheduler[ bAPICID ].viExecuteCount[ i ] < iTaskCount )
             {
                 pstTarget = ( TCB* ) RemoveListFromHeader( 
                     &( gs_vstScheduler[ bAPICID ].vstReadyList[ i ] ) );
                 gs_vstScheduler[ bAPICID ].viExecuteCount[ i ]++;
-                break;            
+                if( ( pstTarget == NULL ) || ( pstTarget->qwWakeTick <= GetTickCount() ) )
+                {
+                    break;
+                }
+                qwNextWakeTick = MIN( qwNextWakeTick, pstTarget->qwWakeTick );
+                AddListToTail( &( gs_vstScheduler[ bAPICID ].vstReadyList[ i ] ), pstTarget );
+                pstTarget = NULL;
+            }
+            if( pstTarget != NULL )
+            {
+                break;
             }
             // 만약 실행한 횟수가 더 많으면 실행 횟수를 초기화하고 다음 우선 순위로 양보함
             else
@@ -427,6 +445,8 @@ static TCB* GetNextTaskToRun( WORD bAPICID )
             break;
         }
     }    
+    // 두 번 모두 못 찾았으면 준비 리스트의 태스크를 빠짐없이 확인한 것임
+    gs_vstScheduler[ bAPICID ].qwNextWakeTick = ( pstTarget == NULL ) ? qwNextWakeTick : 0;
     return pstTarget;
 }
 
@@ -450,6 +470,10 @@ static BOOL AddTaskToReadyList( WORD bAPICID, TCB* pstTask )
     
     AddListToTail( &( gs_vstScheduler[ bAPICID ].vstReadyList[ bPriority ] ), 
             pstTask );
+    if( pstTask->qwWakeTick < gs_vstScheduler[ bAPICID ].qwNextWakeTick )
+    {
+        gs_vstScheduler[ bAPICID ].qwNextWakeTick = pstTask->qwWakeTick;
+    }
     return TRUE;
 }
 
@@ -661,6 +685,10 @@ BOOL Schedule( void )
     {
         WriteMSR( 0xC0000101ULL, pstNextTask->qwGSBase >> 32, pstNextTask->qwGSBase & 0xFFFFFFFFULL );
     }
+    if( pstNextTask->qwFSBase != 0 )
+    {
+        LoadCompat32FS( pstNextTask->qwFSBase );
+    }
 
     // 태스크 종료 플래그가 설정된 경우 콘텍스트를 저장할 필요가 없으므로, 대기 리스트에
     // 삽입하고 콘텍스트 전환
@@ -785,6 +813,10 @@ BOOL ScheduleInInterrupt( void )
     {
         WriteMSR( 0xC0000101ULL, pstNextTask->qwGSBase >> 32, pstNextTask->qwGSBase & 0xFFFFFFFFULL );
     }
+    if( pstNextTask->qwFSBase != 0 )
+    {
+        LoadCompat32FS( pstNextTask->qwFSBase );
+    }
 
     // 종료하는 태스크가 아니면 스케줄러에 태스크 추가
     if( ( pstRunningTask->qwFlags & TASK_FLAGS_ENDTASK ) != TASK_FLAGS_ENDTASK )
@@ -804,7 +836,15 @@ BOOL ScheduleInInterrupt( void )
  */
 void DecreaseProcessorTime( WORD bAPICID )
 {
+    TCB* pstTask = gs_vstScheduler[ bAPICID ].pstRunningTask;
+
     gs_vstScheduler[ bAPICID ].iProcessorTime--;
+    // 유휴 태스크는 깨어난 태스크가 있는지 틱마다 확인하여 바로 양보함
+    if( ( pstTask != NULL ) && ( pstTask->qwFlags & TASK_FLAGS_IDLE ) )
+    {
+        gs_vstScheduler[ bAPICID ].iProcessorTime = 
+            ( gs_vstScheduler[ bAPICID ].qwNextWakeTick <= GetTickCount() ) ? 0 : TASK_PROCESSORTIME;
+    }
 }
 
 /**
@@ -1334,9 +1374,6 @@ void IdleTask( void )
     while( 1 )
     {
         // 프로세서 부하는 TimerHandler -> AccountProcessorLoadTick()에서 코어별로 실시간 계산됨
-        // 프로세서의 부하에 따라 쉬게 함
-        HaltProcessorByLoad( bCurrentAPICID );
-        
         // 대기 큐에 대기중인 태스크가 있으면 태스크를 종료함
         if( GetListCount( &( gs_vstScheduler[ bCurrentAPICID ].stWaitList ) ) 
                 > 0 )
@@ -1452,32 +1489,13 @@ void IdleTask( void )
             }
         }
         
-        Schedule();
+        // 깨어 있는 태스크가 없으면 다음 인터럽트까지 쉼
+        if( Schedule() == FALSE )
+        {
+            Hlt();
+        }
     }
 }
-
-/**
- *  측정된 프로세서 부하에 따라 프로세서를 쉬게 함
- */
-void HaltProcessorByLoad( WORD bAPICID )
-{
-    if( gs_vstScheduler[ bAPICID ].qwProcessorLoad < 40 )
-    {
-        Hlt();
-        Hlt();
-        Hlt();
-    }
-    else if( gs_vstScheduler[ bAPICID ].qwProcessorLoad < 80 )
-    {
-        Hlt();
-        Hlt();
-    }
-    else if( gs_vstScheduler[ bAPICID ].qwProcessorLoad < 95 )
-    {
-        Hlt();
-    }
-}
-
 
 //==============================================================================
 //  FPU 관련

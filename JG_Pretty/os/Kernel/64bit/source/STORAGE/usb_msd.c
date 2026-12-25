@@ -822,6 +822,7 @@ int ReadUSBSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA,int iSectorCount, ch
 int WriteUSBSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA,int iSectorCount, char* pcBuffer )
 {
 	int result = usb_writeSectors(dwLBA,pcBuffer,iSectorCount,GetDisk(0));
+	BlockDev_DropCache();
 	if(result == 0)
 		return TRUE;
 	else

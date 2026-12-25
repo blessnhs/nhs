@@ -10,6 +10,7 @@ extern WoW64_DispatchAPI
 
 global WoW64_Call32
 global WoW64_Thunk32To64
+global WoW64_Resume32
 
 ; ============================================================================
 ; DWORD WoW64_Call32(DWORD fn32 [rdi], DWORD argCount [rsi], const DWORD* args32 [rdx])
@@ -56,8 +57,8 @@ WoW64_Call32:
     mov  ds, ax
     mov  es, ax
     mov  ss, ax
-    mov  ax, 0x38          ; FS = 32-bit Windows TEB segment!
-    mov  fs, ax
+    ; FS already points to the TEB of this thread (LoadCompat32FS). It must not be reloaded here:
+    ; loading the selector would replace the per-thread base with the one in the GDT.
 
     ; Far return from 64-bit -> 32-bit CS (0x28) via sti trampoline into fn32 (edx)
     mov  edx, r12d          ; edx = fn32 target address (caller-saved in x86)
@@ -84,8 +85,6 @@ wow64_back_to_64:
     mov  ds, bx
     mov  es, bx
     mov  ss, bx
-    mov  fs, bx
-    mov  gs, bx
     sti
 
     ; Restore saved 64-bit registers & stack frame (5 qwords below rbp = 40 bytes)
@@ -125,8 +124,6 @@ wow64_thunk_enter64:
     mov  ds, bx
     mov  es, bx
     mov  ss, bx
-    mov  fs, bx
-    mov  gs, bx
     sti
 
     ; Prepare System V AMD64 args for WoW64_DispatchAPI(DWORD thunkIdx, DWORD* pArgs32)
@@ -151,8 +148,6 @@ wow64_thunk_enter64:
     mov  ds, bx
     mov  es, bx
     mov  ss, bx
-    mov  bx, 0x38          ; FS = TEB32
-    mov  fs, bx
 
     ; Far return back to 32-bit thunk exit
     push qword 0x28
@@ -172,3 +167,34 @@ wow64_thunk_exit32:
     pop  edx                ; EDX = 32-bit return address
     add  esp, ecx           ; clean up stdcall stack arguments!
     jmp  edx                ; return directly to 32-bit PE32 caller!
+
+; ============================================================================
+; void WoW64_Resume32(const DWORD* context [rdi])
+;   Continues 32-bit code with all the registers of an x86 CONTEXT structure
+;   (after an exception handler returned ExceptionContinueExecution).
+; ============================================================================
+[BITS 64]
+WoW64_Resume32:
+    mov  rbx, rdi
+    cli
+    mov  ax, 0x30
+    mov  ds, ax
+    mov  es, ax
+    mov  eax, dword [rbx + 0xC4]    ; Esp
+    mov  ecx, dword [rbx + 0xC0]    ; EFlags
+    and  ecx, 0x0CD5                ; arithmetic flags and DF
+    or   ecx, 0x202                 ; interrupts stay enabled
+    mov  edx, dword [rbx + 0xB8]    ; Eip
+    push qword 0x30
+    push rax
+    push rcx
+    push qword 0x28
+    push rdx
+    mov  edi, dword [rbx + 0x9C]
+    mov  esi, dword [rbx + 0xA0]
+    mov  edx, dword [rbx + 0xA8]
+    mov  ecx, dword [rbx + 0xAC]
+    mov  eax, dword [rbx + 0xB0]
+    mov  ebp, dword [rbx + 0xB4]
+    mov  ebx, dword [rbx + 0xA4]
+    iretq

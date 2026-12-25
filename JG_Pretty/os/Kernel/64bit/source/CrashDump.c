@@ -6,6 +6,7 @@
  */
 #include "CrashDump.h"
 #include "DebugLog.h"
+#include "DriverManager.h"
 #include "MultiProcessor.h"
 #include "Utility.h"
 #include "WIN32/PELoader.h"
@@ -68,7 +69,8 @@ static BOOL cd_readable( QWORD addr, DWORD len )
 static BOOL cd_is_code( QWORD addr )
 {
     char name[ 16 ];
-    return ( DebugLog_KernelFunctionStart( addr ) != 0 || Win32_ResolveAddress( addr, name, sizeof( name ) ) ) ? TRUE : FALSE;
+    return ( DebugLog_KernelFunctionStart( addr ) != 0 || Win32_ResolveAddress( addr, name, sizeof( name ) ) ||
+             DriverKernel_ResolveAddress( addr, name, sizeof( name ) ) ) ? TRUE : FALSE;
 }
 
 /* ---------------------------------------------------------------------------

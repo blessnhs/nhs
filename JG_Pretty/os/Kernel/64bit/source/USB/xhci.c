@@ -278,6 +278,7 @@ static void xhci_start(xhci_t* x)
     uint8_t j=0;
     for (j=0; j<MAX_HC_PORTS; j++)
         x->portsEnabled[j] = false;
+    x->portsDebounced = false;
     x->CmdCounter = 0;
     x->EvtCounter = 0;
 
@@ -309,6 +310,18 @@ static void xhci_start(xhci_t* x)
         xhci_prepareSlotsForControlTransfers(x);
         xhci_routeIntelPorts(x);
         xhci_power_root_ports(x);
+        // Connect debounce for all ports together: no port may change for 100ms
+        uint64_t connected = 0;
+        for (unsigned waited = 0, stableMs = 0; waited < 500 && stableMs < 100; waited += 10)
+        {
+            usb_delayMs(10);
+            uint64_t now = 0;
+            for (unsigned port = 0; port < x->hc.rootPortCount && port < 64; port++)
+                if (x->OpRegs->PortReg[port].portsc & PORT_CCS) now |= 1ULL << port;
+            stableMs = (now == connected) ? stableMs + 10 : 0;
+            connected = now;
+        }
+        x->portsDebounced = true;
         // Probe all root ports for USB 2.0/3.0 devices already attached at boot!
         uint8_t p;
         for (p = 0; p < x->hc.rootPortCount; p++)
@@ -321,6 +334,7 @@ static void xhci_start(xhci_t* x)
                 xhci_detectDevice(x, p);
             }
         }
+        x->portsDebounced = false;
     }
     else // HC Halted
     {
@@ -498,6 +512,7 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
     xhciProbeCount++;
 
     // Connect debounce (USB 2.0 7.1.7.3): the connection must be stable for 100ms
+    if (!x->portsDebounced)
     {
         unsigned stableMs = 0;
         for (unsigned waited = 0; waited < 500 && stableMs < 100; waited += 10)

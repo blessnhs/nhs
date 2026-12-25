@@ -1,5 +1,5 @@
 /*
- * wifimgr.c - JG OS Standalone USB Wi-Fi Driver & Connection Manager (WinApps/wifimgr.exe)
+ * wifimgr.c - JG OS Wi-Fi Connection Manager and USB Wi-Fi Driver (WinApps/wifimgr.exe)
  *
  * Architecture:
  *   - All chipset & Wi-Fi logic stays OUTSIDE the kernel in WinApps/ + WinApps/Drivers/
@@ -8,6 +8,8 @@
  *     JG_NetGetIfInfo, JG_NetRunDhcp).
  *   - Supports NEXTU 1300Mbps Dual-Antenna USB Wi-Fi (RTL8812BU / RTL8822BU / 0BDA:B812 etc.)
  *     via external driver files (WinApps/Drivers/rtwlanu.sys + rtwlanu.inf).
+ *   - Built-in (PCI Express) cards have a real driver file, e.g. Drivers/rtwlane.sys, that the kernel
+ *     runs. They appear here through JG_Wlan... (jgwlan.h). A USB dongle is preferred when both exist.
  */
 
 #include <stddef.h>
@@ -252,6 +254,7 @@ static char     g_driversDir[48] = "D:/WinApps/Drivers";
 static JG_USB_DEV_INFO g_usbDevs[24];
 static int      g_usbCount = 0;
 static int      g_wifiUsbIdx = -1;       /* index in g_usbDevs[] */
+static int      g_wlanIdx = -1;          /* built-in card, number for JG_Wlan... */
 static char     g_adapterName[80] = "Not detected (Connect NEXTU AC1300 USB)";
 static char     g_adapterChip[48] = "Waiting for USB device...";
 static char     g_adapterHwId[40] = "USB\\VID_0BDA&PID_B812";
@@ -603,10 +606,45 @@ static void check_firmware_blob(void)
     else g_fwBlobPresent = 0;
 }
 
+static void hw_ready(const char* state)
+{
+    memcpy(g_mac, g_rtwHw.macAddr, 6);
+    char regIf[16];
+    if (JG_NetTapRegister(g_mac, "wlan0", regIf, sizeof(regIf)))
+        s_copy(g_ifName, regIf, sizeof(g_ifName));
+    wifi_supp_init(&g_supp, &g_rtwHw, supp_log_bridge, 0);
+    s_copy(g_stage2State, state, sizeof(g_stage2State));
+}
+
+static int start_built_in(void)
+{
+    JG_WLAN_INFO info;
+    if (!JG_WlanGetInfo((DWORD)g_wlanIdx, &info)) return 0;
+    memset(&g_rtwHw, 0, sizeof(g_rtwHw));
+    g_rtwHw.builtIn   = 1;
+    g_rtwHw.usbDevIdx = (DWORD)g_wlanIdx;
+    g_rtwHw.rxStreams = info.streams;
+    memcpy(g_rtwHw.macAddr, info.mac, 6);
+    if (rtw8822b_init_stage2(&g_rtwHw, 0, 0, supp_log_bridge, 0) < 0)
+    {
+        s_copy(g_stage2State, "HW Init Failed", sizeof(g_stage2State));
+        return 0;
+    }
+    hw_ready("LIVE");
+    return 1;
+}
+
 static int ensure_stage2_hw_ready(void)
 {
+    if (g_wifiUsbIdx < 0 && g_wlanIdx >= 0)
+    {
+        if (g_rtwHw.builtIn && g_rtwHw.hwReady) return 1;
+        g_supp.connected = 0;
+        return start_built_in();
+    }
+
     /* devIndex changes with every plug-in: a replugged adapter has lost its firmware */
-    if (g_rtwHw.hwReady && g_rtwHw.fwReady && g_wifiUsbIdx >= 0 &&
+    if (g_rtwHw.hwReady && g_rtwHw.fwReady && !g_rtwHw.builtIn && g_wifiUsbIdx >= 0 &&
         g_rtwHw.usbDevIdx == g_usbDevs[g_wifiUsbIdx].devIndex) return 1;
     g_rtwHw.hwReady = 0;
     g_rtwHw.fwReady = 0;
@@ -661,14 +699,10 @@ static int ensure_stage2_hw_ready(void)
         return 0;
     }
 
-    memcpy(g_mac, g_rtwHw.macAddr, 6);
-    char regIf[16];
-    if (JG_NetTapRegister(g_mac, "wlan0", regIf, sizeof(regIf)))
-        s_copy(g_ifName, regIf, sizeof(g_ifName));
-
-    wifi_supp_init(&g_supp, &g_rtwHw, supp_log_bridge, 0);
-    snprintf(g_stage2State, sizeof(g_stage2State), "LIVE (FW v%u.%u)",
+    char state[64];
+    snprintf(state, sizeof(state), "LIVE (FW v%u.%u)",
              (unsigned)g_rtwHw.fwVersion, (unsigned)g_rtwHw.fwSubVer);
+    hw_ready(state);
     return 1;
 }
 
@@ -730,6 +764,29 @@ static void load_external_driver(const char* customPath)
         add_log(msg);
     }
     check_firmware_blob();
+}
+
+/* A card inside the computer whose driver file runs in the kernel */
+static int find_built_in(void)
+{
+    JG_WLAN_INFO info;
+    for (DWORD i = 0; i < 2; i++)
+    {
+        if (!JG_WlanGetInfo(i, &info)) continue;
+        snprintf(g_adapterName, sizeof(g_adapterName), "Built-in Wi-Fi card");
+        s_copy(g_adapterChip, info.name, sizeof(g_adapterChip));
+        s_copy(g_adapterHwId, info.name, sizeof(g_adapterHwId));
+        memcpy(g_mac, info.mac, 6);
+        if (g_wlanIdx != (int)i)
+        {
+            char msg[120];
+            snprintf(msg, sizeof(msg), "[PCI] Found built-in Wi-Fi card %s MAC=%02X:%02X:%02X:%02X:%02X:%02X", info.name,
+                     g_mac[0], g_mac[1], g_mac[2], g_mac[3], g_mac[4], g_mac[5]);
+            add_log(msg);
+        }
+        return (int)i;
+    }
+    return -1;
 }
 
 static void scan_usb_adapters(void)
@@ -799,7 +856,7 @@ static void scan_usb_adapters(void)
             }
         }
     }
-    else
+    else if ((g_wlanIdx = find_built_in()) < 0)
     {
         s_copy(g_adapterName, "NEXTU AC1300 USB (Not plugged in - Ready)", sizeof(g_adapterName));
         s_copy(g_adapterChip, "Plug in USB dongle & click [Rescan USB]", sizeof(g_adapterChip));
@@ -956,7 +1013,7 @@ static void refresh_net_status(void)
 static void do_scan_wifi(void)
 {
     scan_usb_adapters();
-    if (g_wifiUsbIdx >= 0 && g_fwBlobPresent)
+    if (g_wifiUsbIdx >= 0 ? g_fwBlobPresent : g_wlanIdx >= 0)
     {
         stop_pump_thread();
         if (g_supp.connected)
@@ -1017,9 +1074,34 @@ static int bssid_in_scan_list(const BYTE bssid[6])
 }
 
 /* Called by the UI timer: notices that the Wi-Fi adapter was unplugged or plugged in */
+static void adapter_gone(void)
+{
+    g_supp.connected = 0;
+    g_supp.state = MLME_IDLE;
+    stop_pump_thread();
+    g_rtwHw.hwReady = 0;
+    g_rtwHw.fwReady = 0;
+    g_isConnected = 0;
+    g_connSsid[0] = '\0';
+    for (int i = 0; i < g_netCount; i++) g_nets[i].connected = 0;
+    s_copy(g_stage2State, "Stage-2 Standby", sizeof(g_stage2State));
+}
+
 static void check_adapter_hotplug(void)
 {
     static JG_USB_DEV_INFO now[24];
+    JG_WLAN_INFO info;
+
+    /* The kernel may still be starting the built-in card's driver, or it was removed in the Device Manager */
+    if (g_wlanIdx >= 0 && !JG_WlanGetInfo((DWORD)g_wlanIdx, &info))
+    {
+        add_log("[PCI] The built-in Wi-Fi card is gone.");
+        g_wlanIdx = -1;
+        if (g_rtwHw.builtIn) adapter_gone();
+        scan_usb_adapters();
+    }
+    else if (g_wlanIdx < 0 && g_wifiUsbIdx < 0) g_wlanIdx = find_built_in();
+
     int n = JG_UsbEnumDevices(now, 24);
     int same = (n == g_usbCount);
     for (int i = 0; same && i < n; i++)
@@ -1042,17 +1124,15 @@ static void check_adapter_hotplug(void)
         }
 
         add_log("[USB] Wi-Fi adapter was unplugged.");
-        g_supp.connected = 0;
-        g_supp.state = MLME_IDLE;
-        stop_pump_thread();
-        g_rtwHw.hwReady = 0;
-        g_rtwHw.fwReady = 0;
-        g_isConnected = 0;
-        g_connSsid[0] = '\0';
-        for (int i = 0; i < g_netCount; i++) g_nets[i].connected = 0;
-        s_copy(g_stage2State, "Stage-2 Standby", sizeof(g_stage2State));
+        adapter_gone();
     }
     scan_usb_adapters();
+    if (g_wifiUsbIdx >= 0 && g_rtwHw.builtIn && g_rtwHw.hwReady)
+    {
+        add_log("[WIFI] Changing from the built-in card to the USB adapter; press Connect again.");
+        wifi_disconnect(&g_supp);
+        adapter_gone();
+    }
 }
 
 static void parse_bssid_str(const char* s, BYTE out[6])
@@ -1082,7 +1162,7 @@ static void parse_bssid_str(const char* s, BYTE out[6])
 
 static void do_connect(void)
 {
-    if (!g_driverLoaded)
+    if (!g_driverLoaded && g_wlanIdx < 0)
     {
         add_log("[ERR] Load external driver (rtwlanu.sys) first!");
         return;
@@ -1134,7 +1214,7 @@ static void do_connect(void)
     add_log(msg);
 
     const char* dhcpIf = "";
-    if (g_wifiUsbIdx >= 0 && ensure_stage2_hw_ready())
+    if ((g_wifiUsbIdx >= 0 || g_wlanIdx >= 0) && ensure_stage2_hw_ready())
     {
         BYTE targetBssid[6];
         BYTE targetCh = (idx >= 0) ? (BYTE)g_nets[idx].channel : 0;
@@ -1153,7 +1233,7 @@ static void do_connect(void)
         start_pump_thread();
         dhcpIf = g_ifName;
     }
-    else if (g_wifiUsbIdx < 0)
+    else if (g_wifiUsbIdx < 0 && g_wlanIdx < 0)
     {
         add_log("[STAGE2] No USB Wi-Fi dongle plugged in; probing default kernel uplink...");
     }
@@ -1329,18 +1409,22 @@ static void render_ui(HDC winDC)
     draw_border(dc, 10, 8, g_winW - 20, 74, colBorder);
 
     char hdr[128];
-    snprintf(hdr, sizeof(hdr), "USB Wi-Fi Adapter: %s  [%s]", g_adapterName, g_adapterHwId);
-    draw_text(dc, 20, 15, hdr, g_wifiUsbIdx >= 0 ? colGreen : colYellow);
+    int builtIn = (g_wifiUsbIdx < 0 && g_wlanIdx >= 0);
+    snprintf(hdr, sizeof(hdr), "%s: %s  [%s]", builtIn ? "Wi-Fi Adapter" : "USB Wi-Fi Adapter", g_adapterName, g_adapterHwId);
+    draw_text(dc, 20, 15, hdr, (g_wifiUsbIdx >= 0 || builtIn) ? colGreen : colYellow);
 
     char drvLine[144];
-    if (g_driverLoaded)
+    if (builtIn)
+        snprintf(drvLine, sizeof(drvLine), "Driver: running in the kernel (see Device Manager) | %s | %s | Air RX:%d TX:%d",
+                 g_ifName, g_rtwHw.hwReady ? g_stage2State : "Standby", (int)g_supp.rxFrames, (int)g_supp.txFrames);
+    else if (g_driverLoaded)
         snprintf(drvLine, sizeof(drvLine), "Driver: %s (%u B) | %s | Stage-2: %s | Air RX:%d TX:%d",
                  g_drvSysPath, (unsigned)g_drvSysSize, g_ifName,
                  g_rtwHw.hwReady ? g_stage2State : (g_fwBlobPresent ? "FW Ready" : "FW Missing"),
                  (int)g_supp.rxFrames, (int)g_supp.txFrames);
     else
         snprintf(drvLine, sizeof(drvLine), "External Driver: NOT LOADED (Click [Install Driver .inf/.sys])");
-    draw_text(dc, 20, 35, drvLine, g_driverLoaded ? colText : RGB(255, 130, 120));
+    draw_text(dc, 20, 35, drvLine, (g_driverLoaded || builtIn) ? colText : RGB(255, 130, 120));
 
     draw_button(dc, HIT_RESCAN_USB, 20, 56, 118, 22, "Rescan USB", RGB(42, 62, 98), colText, colBorder);
     draw_button(dc, HIT_LOAD_DRV,  146, 56, 186, 22, "Install Driver (.inf/.sys)", RGB(42, 86, 138), colText, colAccent);
@@ -1828,6 +1912,12 @@ static LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         stop_pump_thread();
         wifi_disconnect(&g_supp);
+        if (g_rtwHw.builtIn && g_rtwHw.hwReady)
+        {
+            JG_WLAN_REQUEST stop = { JG_WLAN_STOP };
+            g_rtwHw.hwReady = 0;
+            JG_WlanControl(g_rtwHw.usbDevIdx, &stop);   /* radio off */
+        }
         KillTimer(hwnd, 1);
         PostQuitMessage(0);
         return 0;
@@ -1842,7 +1932,7 @@ void WinMainCRTStartup(void)
     load_profiles_from_disk();
     if (g_netCount > 0) select_network(0);
 
-    add_log("JG OS USB Wi-Fi Manager ready (External driver mode: WinApps/Drivers/rtwlanu.sys)");
+    add_log("JG OS Wi-Fi Manager ready (drivers: WinApps/Drivers)");
     scan_usb_adapters();
     load_external_driver(0);
     refresh_net_status();
@@ -1854,7 +1944,7 @@ void WinMainCRTStartup(void)
     RegisterClassA(&wc);
 
     g_hwnd = CreateWindowExA(0, "JG_WiFiMgrClass",
-                             "JG OS Wi-Fi Manager (NEXTU AC1300 USB / External Driver)",
+                             "JG OS Wi-Fi Manager",
                              WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                              60, 24, g_winW, g_winH, 0, 0, 0, 0);
     if (!g_hwnd) ExitProcess(1);

@@ -64,26 +64,29 @@ static void installHandler(struct irq* irq, void* handler, irq_handlerType_t typ
     }
     else // Multiple handlers installed.
     {
-        if (irq->handlerCount == 1) // One handler installed. We have to create the handlers-List)
-        {
-            // Save old handler
-            element* elem = list_alloc_elem(sizeof(irq_handler_t), "irq handler");
-            irq_handler_t* tempHandler = elem->data;
-            *tempHandler = irq->handler.handler;
-
-            // Create list, insert old handler
-            cli(); // There must not occur an irq while the handler is in an invalid state
-            list_construct(&irq->handler.handlers);
-            list_append_elem(&irq->handler.handlers, elem);
-            sti();
-        }
-
-        // Create new handler. Insert to list.
+        // Create new handler
         element* elem = list_alloc_elem(sizeof(irq_handler_t), "irq handler");
         irq_handler_t* tempHandler = elem->data;
         tempHandler->func.def = handler;
         tempHandler->type = type;
         tempHandler->data.pciDev = data;
+
+        if (irq->handlerCount == 1) // One handler installed. We have to create the handlers-List)
+        {
+            // Save old handler
+            element* old = list_alloc_elem(sizeof(irq_handler_t), "irq handler");
+            *(irq_handler_t*)old->data = irq->handler.handler;
+
+            // Create list, insert both handlers
+            cli(); // There must not occur an irq while the handler is in an invalid state
+            list_construct(&irq->handler.handlers);
+            list_append_elem(&irq->handler.handlers, old);
+            list_append_elem(&irq->handler.handlers, elem);
+            irq->handlerCount = 2; // With interrupts still off: irq_handler() uses it to tell a list from a single handler
+            sti();
+            return;
+        }
+
         list_append_elem(&irq->handler.handlers, elem);
     }
     irq->handlerCount++;

@@ -73,9 +73,9 @@ static void forget(WL_PAGE* p, NODE* n)         /* the subtree leaves the page *
 }
 static void node_free(WL_PAGE* p, NODE* n)
 {
+    if (n->hid) return;                         /* a script still has it, and all that is in it */
     for (NODE *q = n->first, *next; q; q = next) { next = q->next; q->parent = q->prev = q->next = 0; node_free(p, q); }
     n->first = n->last = 0;
-    if (n->hid) return;                         /* a script still has it */
     if (n->ctl) { CTL* c = &p->ctl[n->ctl - 1]; memset(c, 0, sizeof(*c)); c->kind = C_HIDDEN; c->form = -1; }
     n->next = p->freeNodes; p->freeNodes = n; --p->nnode;
 }
@@ -143,7 +143,7 @@ static void set_attr(WL_PAGE* p, NODE* n, const char* name, const char* val)
 /* ---- text and HTML */
 static void text_of(NODE* n, GROW* g)
 {
-    if (n->text && (!n->tag || in_list(n->tag, "script style #comment"))) puts_(g, n->text);
+    if (n->text && !tag_is(n, "svg") && (!n->tag || in_list(n->tag, "script style #comment"))) puts_(g, n->text);
     for (NODE* q = dom_first(n); q; q = dom_next(q)) if (!tag_is(q, "#comment")) text_of(q, g);
 }
 static void put_escaped(GROW* g, const char* s, int attr)
@@ -154,30 +154,94 @@ static void put_escaped(GROW* g, const char* s, int attr)
         else if (*s == '<' && !attr) puts_(g, "&lt;");
         else if (*s == '>' && !attr) puts_(g, "&gt;");
         else if (*s == '"' && attr) puts_(g, "&quot;");
+        else if ((u8)s[0] == 0xC2 && (u8)s[1] == 0xA0) { puts_(g, "&nbsp;"); ++s; }
         else put(g, s, 1);
     }
 }
+/* Names of SVG are written with capitals; the tree has them in small letters */
+static const char* svg_name(const char* s)
+{
+    static const char list[] = "viewBox preserveAspectRatio gradientUnits gradientTransform spreadMethod clipPathUnits patternUnits patternTransform patternContentUnits maskUnits maskContentUnits markerWidth markerHeight markerUnits refX refY textLength lengthAdjust pathLength startOffset stdDeviation baseFrequency numOctaves tableValues attributeName repeatCount keyTimes keySplines calcMode linearGradient radialGradient clipPath textPath foreignObject feGaussianBlur feColorMatrix feOffset feBlend feFlood feMerge feMergeNode feComposite feDropShadow feTurbulence animateTransform animateMotion ";
+    static char out[24];
+    for (const char* q = list; *q; )
+    {
+        const char* e = q; int i = 0;
+        while (*e != ' ') ++e;
+        while (q + i < e && low(q[i]) == s[i]) ++i;
+        if (q + i == e && !s[i]) { memcpy(out, q, (unsigned)i); out[i] = 0; return out; }
+        q = e + 1;
+    }
+    return s;
+}
+static int g_inSvg;
 static void html_of(NODE* n, GROW* g, int outer)
 {
     if (!n->tag) { if (in_list(n->parent && n->parent->tag ? n->parent->tag : "", "script style")) puts_(g, n->text); else put_escaped(g, n->text, 0); return; }
     if (tag_is(n, "#comment")) { puts_(g, "<!--"); puts_(g, n->text); puts_(g, "-->"); return; }
-    if (tag_is(n, "svg") && n->text) { if (outer) puts_(g, n->text); return; }
+    int svg = tag_is(n, "svg"); const char* tag = 0;
+    if (svg) ++g_inSvg;
     if (outer && n->tag[0] != '#')
     {
-        puts_(g, "<"); puts_(g, n->tag);
-        for (ATTR* a = n->attr; a; a = a->next) { puts_(g, " "); puts_(g, a->name); puts_(g, "=\""); put_escaped(g, a->val, 1); puts_(g, "\""); }
+        tag = g_inSvg ? svg_name(n->tag) : n->tag;
+        puts_(g, "<"); puts_(g, tag);
+        for (ATTR* a = n->attr; a; a = a->next) { puts_(g, " "); puts_(g, g_inSvg ? svg_name(a->name) : a->name); puts_(g, "=\""); put_escaped(g, a->val, 1); puts_(g, "\""); }
         puts_(g, ">");
         if (in_list(n->tag, "br hr img input meta link area base col embed source track wbr param")) return;
     }
-    if (n->text) puts_(g, n->text);
+    if (n->text && !svg) puts_(g, n->text);
     for (NODE* q = dom_first(n); q; q = dom_next(q)) html_of(q, g, 1);
-    if (outer && n->tag[0] != '#') { puts_(g, "</"); puts_(g, n->tag); puts_(g, ">"); }
+    if (tag) { puts_(g, "</"); puts_(g, g_inSvg ? svg_name(n->tag) : n->tag); puts_(g, ">"); }
+    if (svg) --g_inSvg;
+}
+
+/* An <svg> of the page as text for svg_draw(): the style sheets of the page are written into it, and what <use> takes from another <svg> */
+static NODE* by_name(NODE* n, const char* id);
+static void svg_put(WL_PAGE* p, NODE* n, NODE* top, GROW* g, GROW* defs, int depth)
+{
+    RULE* m[60]; const char* st = attr_of(n, "style"); int k;
+    if (!n->tag) { put_escaped(g, n->text, 0); return; }
+    if (n->tag[0] == '#' || depth > 40) return;
+    puts_(g, "<"); puts_(g, n->tag);
+    for (ATTR* a = n->attr; a; a = a->next) if (!ieq(a->name, "style")) { puts_(g, " "); puts_(g, a->name); puts_(g, "=\""); put_escaped(g, a->val, 1); puts_(g, "\""); }
+    k = collect(p, n, m, 60, 0);
+    CX c; memset(&c, 0, sizeof(c)); c.p = p; c.s = top->st;
+    puts_(g, " style=\"");
+    for (int i = 0; i < k; ++i)
+        for (DECL* d = m[i]->decl; d; d = d->next)
+            if (d->name && (d->prop == PR_OTHER ? starts(d->name, "fill") || starts(d->name, "stroke") || starts(d->name, "stop-") || starts(d->name, "text-anchor") || starts(d->name, "clip-rule") :
+                            d->prop == PR_COLOR ? n != top : d->prop == PR_OPAC ? n != top : d->prop == PR_TRANSFORM ? n != top : d->prop == PR_DISPLAY ? n != top && starts(d->val, "none") : d->prop == PR_VIS || (n != top && (d->prop == PR_FS || d->prop == PR_FW || d->prop == PR_FF))))
+            {
+                const char* v = var_expand(&c, d->val, 0);
+                if (v && slen(v) < 300) { puts_(g, d->name); puts_(g, ":"); put_escaped(g, v, 1); puts_(g, ";"); }
+            }
+    if (st) { const char* v = var_expand(&c, st, 0); put_escaped(g, v ? v : st, 1); }
+    puts_(g, "\">");
+    if (tag_is(n, "use") && depth < 30)
+    {
+        const char* h = attr_of(n, "href");
+        if (!h) h = attr_of(n, "xlink:href");
+        NODE* q = h && h[0] == '#' && h[1] ? by_name(p->root, nm(p, h + 1)) : 0;
+        if (q && !in_node(q, top) && !in_node(n, q) && defs->n < 200000) svg_put(p, q, top, defs, defs, depth + 10);
+    }
+    if (n->text && n != top) put_escaped(g, n->text, 0);
+    for (NODE* q = dom_first(n); q; q = dom_next(q)) svg_put(p, q, top, g, defs, depth + 1);
+    if (n == top && defs->n) { puts_(g, "<defs>"); put(g, defs->s, defs->n); puts_(g, "</defs>"); }
+    puts_(g, "</"); puts_(g, n->tag); puts_(g, ">");
+}
+static const char* svg_source(WL_PAGE* p, NODE* n)
+{
+    GROW g = {0, 0, 0}, d = {0, 0, 0}; const char* r;
+    svg_put(p, n, n, &g, &d, 0);
+    r = g.s ? pstr(&p->lay, g.s, g.n) : "";
+    if (g.s) free(g.s);
+    if (d.s) free(d.s);
+    return r;
 }
 static NODE* clone(WL_PAGE* p, NODE* n, int deep)
 {
     NODE* c = node_new(p, 0, n->tag);
     if (!c) return 0;
-    c->text = n->text; c->id = n->id; c->cls = n->cls; c->ncls = n->ncls;
+    c->text = tag_is(n, "svg") ? 0 : n->text; c->id = n->id; c->cls = n->cls; c->ncls = n->ncls;
     ATTR** to = &c->attr;
     for (ATTR* a = n->attr; a; a = a->next) { ATTR* b = (ATTR*)pmem(p, sizeof(ATTR)); if (!b) break; b->name = a->name; b->val = a->val; *to = b; to = &b->next; }
     for (NODE* q = deep ? dom_first(n) : 0; q; q = dom_next(q))
@@ -197,12 +261,13 @@ static COMP* query_parse(WL_PAGE* p, const char* sel)
     CHUNK* keep = p->sheetMem; COMP* list = 0; const char* e = sel + slen(sel);
     if (p->qmem && p->qmem->next) chunk_free(&p->qmem);
     if (p->qmem) p->qmem->used = 0;
-    p->sheetMem = p->qmem;
+    p->sheetMem = p->qmem; p->badSel = 0;
     while (sel < e)
     {
         const char *c = css_until(sel, e, ","), *a = css_skip(sel, c), *b = c; int spec; u8 ps;
         while (b > a && is_sp((u8)b[-1])) --b;
         COMP* one = b > a ? parse_selector(p, a, b, &spec, &ps, 0) : 0;
+        if (!one) p->badSel = 1;
         if (one && !ps) { one->alt = list; list = one; }
         sel = c + 1;
     }
@@ -236,26 +301,86 @@ static void box_of(NODE* n, int* x, int* y, int* w, int* h)
         if (in_node(f->node, n)) { int fx = b->ax + f->x, fy = b->ay - b->scy + f->y; l = mini(l, fx); t = mini(t, fy); r = maxi(r, fx + f->w); u = maxi(u, fy + f->h); }
     if (r >= l) { *x = l; *y = t; *w = r - l; *h = u - t; } else *w = *h = 0;
 }
+static void put_color(GROW* g, u32 c)
+{
+    char b[48]; int a = (int)((float)(c >> 24) * 1000 / 255 + 0.5f), n = 3;
+    if (c >> 24 == 255) snprintf(b, sizeof(b), "rgb(%u, %u, %u)", c >> 16 & 255, c >> 8 & 255, c & 255);
+    else
+    {
+        int two = (a + 5) / 10;     /* two digits if they give the same byte again */
+        if ((int)((float)two * 2.55f + 0.5f) == (int)(c >> 24)) { a = two; n = 2; }
+        while (n > 1 && a % 10 == 0) { a /= 10; --n; }
+        if (!a) snprintf(b, sizeof(b), "rgba(%u, %u, %u, 0)", c >> 16 & 255, c >> 8 & 255, c & 255);
+        else snprintf(b, sizeof(b), n == 1 ? "rgba(%u, %u, %u, 0.%d)" : n == 2 ? "rgba(%u, %u, %u, 0.%02d)" : "rgba(%u, %u, %u, 0.%03d)", c >> 16 & 255, c >> 8 & 255, c & 255, a);
+    }
+    puts_(g, b);
+}
+/* What the style sheets say about a property that the engine has no value of its own for */
+static void declared(WL_PAGE* p, NODE* n, const char* k, GROW* g, int depth, int ps)
+{
+    static const char first[] = "cursor:auto;pointer-events:auto;user-select:auto;text-overflow:clip;justify-content:normal;align-items:normal;align-self:auto;align-content:normal;flex-grow:0;flex-shrink:1;flex-basis:auto;order:0;"
+        "object-fit:fill;vertical-align:baseline;letter-spacing:normal;word-spacing:0px;box-shadow:none;text-shadow:none;filter:none;backdrop-filter:none;clip-path:none;background-image:none;background-repeat:repeat;background-size:auto;background-position:0% 0%;"
+        "animation-name:none;animation-duration:0s;animation-delay:0s;transition-timing-function:ease;will-change:auto;scroll-behavior:auto;touch-action:auto;top:auto;left:auto;right:auto;bottom:auto;min-width:auto;min-height:auto;max-width:none;max-height:none;"
+        "row-gap:normal;column-gap:normal;grid-template-columns:none;grid-template-rows:none;content:normal;resize:none;direction:ltr;clear:none;word-break:normal;overflow-wrap:normal;border-collapse:separate;border-spacing:0px 0px;translate:none;rotate:none;scale:none;"
+        "border-top-left-radius:0px;border-top-right-radius:0px;border-bottom-right-radius:0px;border-bottom-left-radius:0px;border-radius:0px;outline-style:none;outline-width:0px;text-decoration-line:none;writing-mode:horizontal-tb;isolation:auto;mix-blend-mode:normal;"
+        "text-indent:0px;tab-size:8;aspect-ratio:auto;contain:none;container-type:normal;appearance:none;fill:rgb(0, 0, 0);stroke:none;stroke-width:1px;caret-color:auto;color-scheme:normal;overscroll-behavior:auto;font-stretch:100%;font-variant:normal;";
+    RULE* m[MAXMATCH]; const char *best = 0, *inl = ps ? 0 : attr_of(n, "style"); int imp = 0, c = collect(p, n, m, MAXMATCH, ps), id = PR_OTHER, kn = slen(k); CX cx; STYLE t;
+    for (unsigned i = 0; i < sizeof(g_props) / sizeof(g_props[0]); ++i) if (ieq(k, g_props[i].n)) { id = g_props[i].id; break; }
+    for (int i = 0; i <= c; ++i)
+        for (DECL* d = i < c ? m[i]->decl : inl ? parse_decls(p, &p->lay, inl, inl + slen(inl)) : 0; d; d = d->next)
+            if (d->prop == id && (id != PR_OTHER || (d->name && ieq(d->name, k))) && d->imp >= imp) { best = d->val; imp = d->imp; }
+    if (best && n->st) { t = *n->st; cx.p = p; cx.s = &t; cx.up = 0; cx.anim = 0; best = var_expand(&cx, best, 0); }
+    if ((!best || starts(best, "inherit")) && depth < 200 && in_list(k, "cursor pointer-events user-select letter-spacing word-spacing text-shadow direction word-break overflow-wrap text-indent fill stroke stroke-width color-scheme quotes"))
+    {
+        NODE* q = dom_parent(n);
+        if (q && q->st) { declared(p, q, k, g, depth + 1, 0); return; }
+    }
+    if (best && !in_list(best, "inherit initial unset revert"))
+    {
+        u32 col;
+        if ((find_i(k, "color") || ieq(k, "fill") || ieq(k, "stroke")) && n->st && color_of(&cx, best, &col)) put_color(g, col); else puts_(g, best);
+        return;
+    }
+    for (const char* q = first; *q; )
+    {
+        const char *v = q, *e;
+        while (*v != ':') ++v;
+        for (e = v + 1; *e != ';'; ) ++e;
+        if (ieqn(q, (int)(v - q), k) && kn == v - q) { put(g, v + 1, (int)(e - v - 1)); return; }
+        q = e + 1;
+    }
+    puts_(g, "");
+}
 static void computed(WL_PAGE* p, NODE* n, const char* k, GROW* g)
 {
     static const char* const disp[] = {"none", "inline", "block", "inline-block", "flex", "inline-flex", "grid", "table", "table-row-group", "table-row", "table-cell", "contents", "list-item"};
     static const char* const pos[] = {"static", "relative", "absolute", "fixed"};
-    char b[64]; const STYLE* s = n->st; u32 c = 0; int px = -1;
+    char b[64]; const STYLE* s = n->st; u32 c = 0; int px = -1, has = 0;
     NODE* q = n;
     while (q && q->st && q->st->disp != D_NONE) q = q->parent;
     b[0] = 0;
     if (q || !s) { if (ieq(k, "display")) puts_(g, "none"); else puts_(g, ""); return; }
+    if (k[0] == '-' && k[1] == '-')
+    {
+        const char* id = nm(p, k); const char* v = 0; CX cx; STYLE t = *s;
+        cx.p = p; cx.s = &t; cx.up = 0; cx.anim = 0;
+        for (VAR* q2 = s->vars; q2 && !v; q2 = q2->next) if (q2->name == id) v = q2->val;
+        if (v) v = var_expand(&cx, v, 0);
+        puts_(g, v ? v : "");
+        return;
+    }
     if (ieq(k, "display")) snprintf(b, sizeof(b), "%s", disp[s->disp]);
     else if (ieq(k, "position")) snprintf(b, sizeof(b), "%s", s->sticky ? "sticky" : pos[s->pos]);
     else if (ieq(k, "visibility")) snprintf(b, sizeof(b), "%s", s->hidden ? "hidden" : "visible");
-    else if (ieq(k, "opacity")) snprintf(b, sizeof(b), "%d.%02d", (int)s->opac, (int)(s->opac * 100) % 100);
-    else if (ieq(k, "font-weight")) snprintf(b, sizeof(b), "%s", s->bold ? "700" : "400");
+    else if (ieq(k, "opacity")) { int o = (int)(s->opac * 100 + 0.5f); snprintf(b, sizeof(b), o % 100 == 0 ? "%d" : o % 10 == 0 ? "%d.%d" : "%d.%02d", o / 100, o % 10 == 0 ? o % 100 / 10 : o % 100); }
+    else if (ieq(k, "font-weight")) snprintf(b, sizeof(b), "%d", s->wght);
     else if (ieq(k, "overflow") || ieq(k, "overflow-y")) snprintf(b, sizeof(b), "%s", s->ovf == 2 ? "auto" : s->ovf ? "hidden" : "visible");
     else if (ieq(k, "z-index")) { if (s->zset) snprintf(b, sizeof(b), "%d", s->z); else puts_(g, "auto"); }
     else if (ieq(k, "color") || ieq(k, "background-color"))
     {
         c = k[0] == 'c' || k[0] == 'C' ? s->color : s->bg;
-        if (c >> 24) snprintf(b, sizeof(b), "rgb(%u, %u, %u)", c >> 16 & 255, c >> 8 & 255, c & 255); else snprintf(b, sizeof(b), "rgba(0, 0, 0, 0)");
+        put_color(g, c);
+        return;
     }
     else if (ieq(k, "transition-duration") || ieq(k, "transition-delay")) { float v = k[12] == 'u' ? s->trd : s->trw; snprintf(b, sizeof(b), "%d.%03ds", (int)v, (int)(v * 1000 + 0.5f) % 1000); }
     else if (ieq(k, "transition-property")) snprintf(b, sizeof(b), "%s", s->trm == 1 ? "opacity" : s->trm == 2 ? "transform" : s->trm == 4 ? "color" : s->trm == 8 ? "background-color" : "all");
@@ -266,8 +391,42 @@ static void computed(WL_PAGE* p, NODE* n, const char* k, GROW* g)
         puts_(g, any ? o : ""); puts_(g, s->xform ? s->xform : any ? "" : "none");
         return;
     }
-    else if (ieq(k, "font-size")) px = (int)(s->fs + 0.5f);
-    else if (ieq(k, "line-height")) px = (int)line_h(s);
+    else if (ieq(k, "font-size") || ieq(k, "line-height"))
+    {
+        float v = s->fs / p->zoom; int i, f; char* z;
+        if (k[0] == 'l' || k[0] == 'L') { if (s->lh == LH_NORMAL) { puts_(g, "normal"); return; } v = s->lh < 0 ? -s->lh * v : s->lh / p->zoom; }
+        i = (int)v; f = (int)((v - (float)i) * 1000 + 0.5f);
+        if (f > 999) { ++i; f = 0; }
+        snprintf(b, sizeof(b), "%d.%03d", i, f);
+        for (z = b + slen(b) - 1; *z == '0'; --z) *z = 0;
+        if (*z == '.') *z = 0;
+        puts_(g, b); puts_(g, "px");
+        return;
+    }
+    else if (ieq(k, "box-sizing")) snprintf(b, sizeof(b), "%s", s->bbox ? "border-box" : "content-box");
+    else if (ieq(k, "text-align")) snprintf(b, sizeof(b), "%s", s->align == 1 ? "center" : s->align == 2 ? "right" : s->align == 3 ? "justify" : "start");
+    else if (ieq(k, "font-style")) snprintf(b, sizeof(b), "%s", s->italic ? "italic" : "normal");
+    else if (ieq(k, "font-family")) { puts_(g, s->ff ? s->ff : "\"Times New Roman\""); return; }
+    else if (ieq(k, "text-transform")) snprintf(b, sizeof(b), "%s", s->transform == 1 ? "uppercase" : s->transform == 2 ? "lowercase" : s->transform == 3 ? "capitalize" : "none");
+    else if (ieq(k, "white-space")) snprintf(b, sizeof(b), "%s", s->ws == WS_NOWRAP ? "nowrap" : s->ws == WS_PRE ? "pre" : s->ws == WS_PREWRAP ? "pre-wrap" : s->ws == WS_PRELINE ? "pre-line" : "normal");
+    else if (ieq(k, "float")) snprintf(b, sizeof(b), "%s", s->flt == 1 ? "left" : s->flt == 2 ? "right" : "none");
+    else if (ieq(k, "flex-direction")) snprintf(b, sizeof(b), "%s%s", s->col ? "column" : "row", s->rev ? "-reverse" : "");
+    else if (ieq(k, "flex-wrap")) snprintf(b, sizeof(b), "%s", s->wrap ? "wrap" : "nowrap");
+    else if (ieq(k, "list-style-type")) snprintf(b, sizeof(b), "%s", s->lstyle == 2 ? "decimal" : s->lstyle ? "disc" : "none");
+    else if (ieq(k, "outline-color")) { put_color(g, s->ocol ? s->ocol : s->color); return; }
+    else if (ieq(k, "grid-template-columns") && s->disp == D_GRID && s->gcols)
+    {
+        int last = -0x7FFFFFF, row = 0, any = 0;        /* the boxes of the first line tell the widths */
+        for (NODE* q2 = n->first; q2; q2 = q2->next)
+        {
+            if (!q2->st || q2->st->disp == D_NONE || q2->st->pos >= P_ABS) continue;
+            if (any && (q2->ax <= last)) break;
+            row = q2->w + q2->mg[1] + q2->mg[3]; last = q2->ax; any = 1;
+            snprintf(b, sizeof(b), "%s%dpx", g->n ? " " : "", (int)((float)row / p->zoom + 0.5f)); puts_(g, b);
+        }
+        if (!any) puts_(g, s->gcols);
+        return;
+    }
     else if (ieq(k, "width")) px = n->w - (s->bbox ? 0 : edge_w(n));
     else if (ieq(k, "height")) px = n->h - (s->bbox ? 0 : edge_h(n));
     else
@@ -275,13 +434,16 @@ static void computed(WL_PAGE* p, NODE* n, const char* k, GROW* g)
         static const char* const side[] = {"top", "right", "bottom", "left"};
         for (int i = 0; i < 4; ++i)
         {
-            snprintf(b, sizeof(b), "margin-%s", side[i]); if (ieq(k, b)) px = n->mg[i];
+            snprintf(b, sizeof(b), "border-%s-color", side[i]); if (ieq(k, b)) { put_color(g, s->bs[i] == 1 ? s->color : s->bc[i]); return; }
+            snprintf(b, sizeof(b), "border-%s-style", side[i]); if (ieq(k, b)) { static const char* const bs[] = {"hidden", "none", "solid", "dashed", "dotted", "double"}; puts_(g, s->bs[i] < 6 ? bs[s->bs[i]] : "solid"); return; }
+            snprintf(b, sizeof(b), "margin-%s", side[i]); if (ieq(k, b)) { px = n->mg[i]; has = 1; }
             snprintf(b, sizeof(b), "padding-%s", side[i]); if (ieq(k, b)) px = n->pd[i];
             snprintf(b, sizeof(b), "border-%s-width", side[i]); if (ieq(k, b)) px = n->bd[i];
         }
         b[0] = 0;
     }
-    if (px >= 0) snprintf(b, sizeof(b), "%dpx", (int)((float)px / p->zoom + 0.5f));
+    if (px >= 0 || has) snprintf(b, sizeof(b), "%dpx", (int)((float)px / p->zoom + (px < 0 ? -0.5f : 0.5f)));
+    if (!b[0]) { declared(p, n, k, g, 0, 0); return; }
     puts_(g, b);
 }
 
@@ -308,7 +470,7 @@ static int ctl_letters(const CTL* c, int at) { int k = 0; for (int i = 0; i < at
 static int ctl_place(const CTL* c, int k) { int i = 0; for (; k > 0 && c->val[i]; --k) i += (u8)c->val[i] >= 0x81 && c->val[i + 1] ? 2 : 1; return i; }
 int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char** out)
 {
-    GROW g = {0, 0, 0}; NODE* n = node_of(p, hn); int r = 0; char num[96];
+    GROW g = {0, 0, 0}; NODE* n = node_of(p, hn); int r = 0; char num[160];
     if (!p) return 0;
     if (!a) a = "";
     switch (op)
@@ -361,8 +523,12 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
             if (*a) { NODE* t = node_new(p, n, 0); if (t) t->text = pstr(&p->mem, a, slen(a)); }
             if (c && c->kind == C_AREA) ctl_setup(c);
             return 1;
-        case 23: case 24: { COMP* q = query_parse(p, a); if (op == 24) puts_(&g, ""); if (q) query(p, n, q, op == 24, &g, &r); if (op == 23) return r; break; }
-        case 25: { COMP* q = query_parse(p, a); return q && n->tag ? query_ok(p, n, q) : 0; }
+        case 23: case 24: { COMP* q = query_parse(p, a); if (op == 24) puts_(&g, ""); if (p->badSel) { if (g.s) free(g.s); return -1; } p->scope = n; if (q) query(p, n, q, op == 24, &g, &r); p->scope = 0; if (op == 23) return r; break; }
+        case 25: { if (!n->ctl && in_list(n->tag, "input select textarea button")) scan(p, n, 0); COMP* q = query_parse(p, a); if (p->badSel) return -1; p->scope = n; r = q && n->tag ? query_ok(p, n, q) : 0; p->scope = 0; return r; }
+        case 55: { CHUNK* keep = p->sheetMem; query_parse(p, "a"); p->sheetMem = p->qmem; r = b ? css_known(a, a + slen(a)) : css_supports(p, a, a + slen(a), 0); p->qmem = p->sheetMem; p->sheetMem = keep; return r; }
+        case 58: return media_ok(p, a, a + slen(a));
+        case 56: p->target = *a ? nm(p, a) : 0; changed(p, 1); return 1;
+        case 57: { u32 col; CX cx; STYLE st; memset(&st, 0, sizeof(st)); cx.p = p; cx.s = &st; cx.up = 0; cx.anim = 0; st.color = 0xFF000000; if (!*a || !color_of(&cx, a, &col)) return 0; put_color(&g, col); break; }
         case 26:
             puts_(&g, "");
             if (!c || c->kind == C_HIDDEN) { const char* v = attr_of(n, "value"); if (v) puts_(&g, v); else if (tag_is(n, "option")) text_of(n, &g); }
@@ -397,6 +563,7 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
         case 31: if (c) c->sel = maxi(0, m); return 1;
         case 32: case 33: case 38:
             if (p->dirty && p->width > 0) wl_layout(p, p->width, p->viewH);
+            if (op == 33 && m) { declared(p, n, a, &g, 0, m); break; }
             if (op == 33) { computed(p, n, a, &g); break; }
             if (op == 38) { if (m >= 0 && n->st) { n->scy = (int)((float)m * p->zoom); place_all(p); } return (int)((float)n->scy / p->zoom); }
             else
@@ -404,8 +571,11 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
                 int x = 0, y = 0, w = 0, h = 0; NODE* q = n;
                 while (q && (!q->tag || (q->st && q->st->disp != D_NONE))) q = q->parent;
                 if (!q && attached(p, n)) box_of(n, &x, &y, &w, &h);
-                snprintf(num, sizeof(num), "%d %d %d %d %d %d", (int)((float)x / p->zoom), (int)((float)y / p->zoom), (int)((float)w / p->zoom + 0.5f), (int)((float)h / p->zoom + 0.5f),
-                         (int)((float)(n->tag ? maxi(n->sch, h) : h) / p->zoom), n->tag && n->st && !q && is_fixed(n));
+                int bx[4] = {0, 0, 0, 0};
+                if (n->tag && w + h) memcpy(bx, n->bd, sizeof(bx));
+                snprintf(num, sizeof(num), "%d %d %d %d %d %d %d %d %d %d", (int)((float)x / p->zoom), (int)((float)y / p->zoom), (int)((float)w / p->zoom + 0.5f), (int)((float)h / p->zoom + 0.5f),
+                         (int)((float)(n->tag ? maxi(n->sch, h) : h) / p->zoom), n->tag && n->st && !q && is_fixed(n),
+                         (int)((float)bx[0] / p->zoom + 0.5f), (int)((float)bx[1] / p->zoom + 0.5f), (int)((float)bx[2] / p->zoom + 0.5f), (int)((float)bx[3] / p->zoom + 0.5f));
                 puts_(&g, num);
             }
             break;

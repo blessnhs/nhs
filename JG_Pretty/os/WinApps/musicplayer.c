@@ -33,7 +33,8 @@ void helix_free(void* p) { free(p); }
 #define LEAD_MS 300
 #define PCM_FRAMES 24000        /* largest piece: 200 ms at 96 kHz plus one AAC frame */
 #define LIST_Y 200
-#define LIST_ROWS 11
+#define LIST_ROWS ((g_h - LIST_Y - 28) / ROW_H)    /* 11 in the smallest window */
+#define LIST_W (g_w - 40)
 #define ROW_H 20
 #define BAR_X 20
 #define BAR_Y 84
@@ -415,8 +416,8 @@ static void draw(void)
     char s[64];
     if (!cv_ensure()) return;
     cv_fill(0, 0, g_w, g_h, COL_BG);
-    cv_text_fit(20, 18, 490, COL_TEXT, g_index >= 0 && g_index < g_songs ? g_song[g_index] : "Music Player");
-    cv_text_fit(20, 42, 490, COL_MUTED, g_status);
+    cv_text_fit(20, 18, LIST_W - 70, COL_TEXT, g_index >= 0 && g_index < g_songs ? g_song[g_index] : "Music Player");
+    cv_text_fit(20, 42, LIST_W - 70, COL_MUTED, g_status);
 
     DWORD now = g_out ? heard() : 0;
     cv_fill(BAR_X, BAR_Y, BAR_W, 8, COL_BORDER);
@@ -442,13 +443,13 @@ static void draw(void)
 
     snprintf(s, sizeof(s), "%d곡", g_songs);
     cv_text(20, 176, COL_MUTED, s);
-    cv_text_fit(80, 176, 500, COL_MUTED, g_dir);
-    cv_box(20, LIST_Y - 2, 560, LIST_ROWS * ROW_H + 4, COL_PANEL, COL_BORDER);
+    cv_text_fit(80, 176, LIST_W - 60, COL_MUTED, g_dir);
+    cv_box(20, LIST_Y - 2, LIST_W, LIST_ROWS * ROW_H + 4, COL_PANEL, COL_BORDER);
     for (int r = 0; r < LIST_ROWS && r + g_scroll < g_songs; ++r)
     {
         int i = r + g_scroll, y = LIST_Y + r * ROW_H;
-        if (i == g_sel) cv_fill(21, y, 558, ROW_H, COL_SELECT);
-        cv_text_fit(32, y + 2, 540, i == g_index ? COL_ACCENT : COL_TEXT, g_song[i]);
+        if (i == g_sel) cv_fill(21, y, LIST_W - 2, ROW_H, COL_SELECT);
+        cv_text_fit(32, y + 2, LIST_W - 20, i == g_index ? COL_ACCENT : COL_TEXT, g_song[i]);
     }
 }
 
@@ -498,7 +499,7 @@ static void click(int x, int y)
         seek((DWORD)((QWORD)g_total * (unsigned)(x - BAR_X) / BAR_W));
         return;
     }
-    if (!in_box(x, y, 20, LIST_Y, 560, LIST_ROWS * ROW_H)) return;
+    if (!in_box(x, y, 20, LIST_Y, LIST_W, LIST_ROWS * ROW_H)) return;
     int row = g_scroll + (y - LIST_Y) / ROW_H;
     if (row >= g_songs) return;
     DWORD t = GetTickCount();
@@ -565,6 +566,7 @@ void WinMainCRTStartup(void)
     srand(GetTickCount());
     JG_GetAudioVolume(&g_volume, &g_muted);
     app_run(music_proc, "JGMusic", "Music Player", WIN_W, WIN_H);
+    app_resizable();
     if (arg_path(path, sizeof(path))) open_song_file(path);
     else if (!load_folder("C:/Music/")) load_folder("C:/");
     SetTimer(g_win, 1, 30, 0);

@@ -337,7 +337,7 @@ static int anim_node(WL_PAGE* p, NODE* n)
     if (!kf || !(base.adur > 0)) return 0;
     if (n->anN != nm(p, nam)) { n->anN = nm(p, nam); n->anT = p->now; }
     float t = ((float)(int)(p->now - n->anT) / 1000 - base.adelay) / base.adur, it = base.aiter < 0 ? 1e9f : base.aiter; int loop, back;
-    if (base.apause && t > 0) t = 0;
+    if (base.apause && t > 0) t = base.adelay < 0 ? -base.adelay / base.adur : 0;
     if (t < 0) { if (!(base.afill & 2)) return 1; t = 0; loop = 0; }
     else if (t >= it) { r = 0; if (!(base.afill & 1)) return 0; loop = (int)it; t = it - (float)loop; if (t == 0 && loop) { --loop; t = 1; } }
     else { loop = (int)t; t -= (float)loop; }

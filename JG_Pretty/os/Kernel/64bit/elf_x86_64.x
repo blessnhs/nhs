@@ -30,6 +30,10 @@ SECTIONS
   }
   .data1          : { *(.data1) }
 
+  /* 0x400000..0x7FFFFF is left free for 32-bit Windows programs that can only run at
+     their fixed address 0x00400000. The uninitialized data comes after it. */
+  ASSERT(. <= 0x400000, "kernel code and data must end below 4MB")
+  . = 0x800000;
   __bss_start = .;
   .bss            :
   {
@@ -43,6 +47,8 @@ SECTIONS
       pad the .data section.  */
    . = ALIGN(. != 0 ? 64 / 8 : 1);
   }
+  __bss_end = .;
+  ASSERT(. <= 0xB00000, "bss must end below the boot stack at 11MB")
 /*********************************************************************************/  
   .interp         : { *(.interp) }
   .note.gnu.build-id : { *(.note.gnu.build-id) }

@@ -1,27 +1,29 @@
-; Realtek PCIe Wireless LAN Driver INF for JG OS
+; Realtek RTL8821CE PCI Express wireless LAN (802.11a/b/g/n/ac), built into many notebooks
 [Version]
 Signature   = "$Windows NT$"
 Class       = Net
 ClassGUID   = {4d36e972-e325-11ce-bfc1-08002be10318}
-Provider    = %Realtek%
-DriverVer   = 12/17/2026,6001.15.156.0
-CatalogFile = rtwlane.cat
+Provider    = %Provider%
+DriverVer   = 12/25/2026,1.0.0.0
 
 [Manufacturer]
 %Realtek% = RtkWifi, NTamd64
 
 [RtkWifi.NTamd64]
-%RTL8188EE% = RtkWifi_Inst, PCI\VEN_10EC&DEV_8179
-%RTL8723BE% = RtkWifi_Inst, PCI\VEN_10EC&DEV_B723
-%RTL8723DE% = RtkWifi_Inst, PCI\VEN_10EC&DEV_D723
-%RTL8821AE% = RtkWifi_Inst, PCI\VEN_10EC&DEV_8821
 %RTL8821CE% = RtkWifi_Inst, PCI\VEN_10EC&DEV_C821
-%RTL8822BE% = RtkWifi_Inst, PCI\VEN_10EC&DEV_B822
-%RTL8822CE% = RtkWifi_Inst, PCI\VEN_10EC&DEV_C822
-%RTL8852AE% = RtkWifi_Inst, PCI\VEN_10EC&DEV_8852
-%RTL8852BE% = RtkWifi_Inst, PCI\VEN_10EC&DEV_B852
-%RTL8852CE% = RtkWifi_Inst, PCI\VEN_10EC&DEV_C852
-%RTL8922AE% = RtkWifi_Inst, PCI\VEN_10EC&DEV_8922
+%RTL8821CE% = RtkWifi_Inst, PCI\VEN_10EC&DEV_B821
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksFiles]
+rtwlane.sys = 1
+
+[RtkWifi_Inst]
+CopyFiles = RtkWifi.Files
+
+[RtkWifi.Files]
+rtwlane.sys
 
 [RtkWifi_Inst.Services]
 AddService = rtwlane, 2, rtwlane_Service_Inst
@@ -34,16 +36,7 @@ ErrorControl  = 1
 ServiceBinary = %12%\rtwlane.sys
 
 [Strings]
+Provider    = "JG OS"
 Realtek     = "Realtek Semiconductor Corp."
 ServiceDesc = "Realtek Wireless LAN PCIe Driver (rtwlane)"
-RTL8188EE   = "Realtek RTL8188EE 802.11n PCIe Wireless Adapter"
-RTL8723BE   = "Realtek RTL8723BE 802.11n PCIe Wireless Adapter"
-RTL8723DE   = "Realtek RTL8723DE 802.11n PCIe Wireless Adapter"
-RTL8821AE   = "Realtek RTL8821AE 802.11ac PCIe Wireless Adapter"
 RTL8821CE   = "Realtek RTL8821CE 802.11ac PCIe Wireless Adapter"
-RTL8822BE   = "Realtek RTL8822BE 802.11ac PCIe Wireless Adapter"
-RTL8822CE   = "Realtek RTL8822CE 802.11ac PCIe Wireless Adapter"
-RTL8852AE   = "Realtek RTL8852AE Wi-Fi 6 802.11ax PCIe Adapter"
-RTL8852BE   = "Realtek RTL8852BE Wi-Fi 6 802.11ax PCIe Adapter"
-RTL8852CE   = "Realtek RTL8852CE Wi-Fi 6E 802.11ax PCIe Adapter"
-RTL8922AE   = "Realtek RTL8922AE Wi-Fi 7 802.11be PCIe Adapter"

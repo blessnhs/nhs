@@ -26,10 +26,10 @@ static void find_spot(WL_PAGE* p, NODE* n, int x, int y, int vy, SPOT* b)
         int dy = yy < fy - 2 ? fy - 2 - yy : yy > fy + f->h + 4 ? yy - fy - f->h - 4 : 0, dx = x < fx ? fx - x : x > fx + f->w ? x - fx - f->w : 0;
         int score = mini(dy, 100000) * 4000 + mini(dx, 3999);
         if (score >= b->score) continue;
-        const STYLE* s = f->node->parent->st; float w = (float)fx; int i = 0;
+        const STYLE* s = f->node->parent->st; float w = (float)fx + f->fx; int i = 0, prev = ' ';
         while (i < f->n)
         {
-            int c, k = utf8_next(f->s + i, f->n - i, &c); float cw = char_width(c, s);
+            int c, k = text_next(f->s + i, f->n - i, s, prev, &c); float cw = char_adv(c, prev, s); prev = c;
             if ((float)x < w + cw / 2) break;
             w += cw; i += k;
         }
@@ -126,7 +126,7 @@ static void copy_sel(NODE* n, COPY* c)
         {
             int cp, k = utf8_next(n->text + i, slen(n->text + i) < 4 ? slen(n->text + i) : 4, &cp); char o[2]; i += k;
             if (is_sp(cp) && !pre) { if (!c->sp) copy_byte(c, " ", 1); c->sp = 1; continue; }
-            c->sp = 0; cp = cp == '\n' ? '\n' : plain_char(cp);
+            c->sp = 0; cp = cp == '\n' ? '\n' : ucs_to_kr(cp) ? cp : plain_char(cp);
             if (cp < 0x80) { o[0] = (char)cp; if (cp == '\n') copy_byte(c, "\r", 1); copy_byte(c, o, 1); continue; }
             int kr = ucs_to_kr(cp); o[0] = kr ? (char)(kr >> 8) : '?'; o[1] = (char)kr;
             copy_byte(c, o, kr ? 2 : 1);

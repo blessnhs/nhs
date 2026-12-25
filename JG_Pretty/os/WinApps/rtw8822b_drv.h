@@ -7,6 +7,7 @@
 #define RTW8822B_DRV_H
 
 #include <stdint.h>
+#include "jgwlan.h"
 
 typedef unsigned char      BYTE;
 typedef unsigned short     WORD;
@@ -44,6 +45,11 @@ DLLIMP int JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req);
 typedef void (*rtw_log_cb)(void* user, const char* msg);
 
 typedef struct {
+    int   builtIn;      /* 1: a card inside the computer. Its driver runs in the kernel, the functions below
+                         * only pass on to it; usbDevIdx is its number for JG_Wlan... */
+    JG_WLAN_REQUEST link;   /* built-in card: what wifi_wpa2.c knows about the access point */
+    int   rxStreams;    /* antennas used for 802.11n: 1 or 2 */
+
     DWORD usbDevIdx;
     int   usbSpeed;     /* 1=FS, 2=LS, 3=HS, 4=SS */
     BYTE  bulkInEp;
@@ -90,6 +96,9 @@ void rtw8822b_set_channel(RTW_USB_CTX* ctx, BYTE channel, BYTE bw, BYTE priChanI
 
 /* Configure station MAC & optional BSSID filter (associated=0 opens monitor/scan RX) */
 void rtw8822b_set_link_state(RTW_USB_CTX* ctx, const BYTE* bssid, int associated);
+
+/* Tells the adapter that a sweep over the channels begins or ends */
+void rtw8822b_set_scanning(RTW_USB_CTX* ctx, int on);
 
 /* 0: the adapter drops frames for other stations itself instead of sending them over USB */
 void rtw8822b_set_promisc(RTW_USB_CTX* ctx, int on);

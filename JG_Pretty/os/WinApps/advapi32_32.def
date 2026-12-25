@@ -1,0 +1,9 @@
+LIBRARY advapi32.dll
+EXPORTS
+    _RegCreateKeyExA@36
+    _RegOpenKeyExA@20
+    _RegSetValueExA@24
+    _RegQueryValueExA@24
+    _RegEnumValueA@32
+    _RegCloseKey@4
+    _RegDeleteValueA@8

@@ -3,11 +3,13 @@
 #include "ntfs.h"
 #include "exfat.h"
 #include "fat32_vfs.h"
+#include "ext4.h"
 #include "../DynamicMemory.h"
 #include "../Synchronization.h"
 #include "../Utility.h"
 #include "../Console.h"
 #include "../DebugLog.h"
+#include "../RTC.h"
 #include "../STORAGE/usb_msd.h"
 
 typedef struct
@@ -19,6 +21,7 @@ typedef struct
         NTFS_VOLUME  ntfs;
         EXFAT_VOLUME exfat;
         FAT_VOLUME   fat;
+        EXT_VOLUME   ext;
     } fs;
 } VFS_VOLUME;
 
@@ -122,8 +125,8 @@ void VFS_RescanAll(void)
         BLOCKDEV* dev = BlockDev_Get(d);
         if (!dev) continue;
 
-        PARTITION_INFO parts[8];
-        int partCount = BlockDev_ScanPartitions(dev, parts, 8);
+        PARTITION_INFO parts[VFS_MAX_VOLUMES];
+        int partCount = BlockDev_ScanPartitions(dev, parts, VFS_MAX_VOLUMES);
         int p;
         for (p = 0; p < partCount && g_volumeCount < VFS_MAX_VOLUMES; p++)
         {
@@ -161,11 +164,19 @@ void VFS_RescanAll(void)
                         mounted = TRUE;
                     }
                 }
+                else if (EXT_Probe(dev, parts[p].startLBA) &&
+                         EXT_Mount(&v->fs.ext, dev, parts[p].startLBA, parts[p].sectorCount))
+                {
+                    v->info.fsType = VFS_FS_EXT;
+                    MemCpy(v->info.label, v->fs.ext.label, sizeof(v->info.label));
+                    mounted = TRUE;
+                }
             }
 
             if (mounted)
             {
-                v->info.fsTypeName = vfs_fstype_name(v->info.fsType);
+                v->info.fsTypeName = (v->info.fsType != VFS_FS_EXT) ? vfs_fstype_name(v->info.fsType)
+                                     : (v->fs.ext.version == 4) ? "ext4" : (v->fs.ext.version == 3) ? "ext3" : "ext2";
                 v->info.bus = dev->bus;
                 v->usbDisk = (dev->bus == BLOCKDEV_BUS_USB) ? dev->ctx : NULL;
                 v->info.busName = BlockDev_BusName(dev->bus);
@@ -178,9 +189,23 @@ void VFS_RescanAll(void)
         }
     }
 
+    // Linux volumes get the last letters: nothing can be saved there, and the other letters stay as they were
+    int i, sorted;
+    for (sorted = 0, i = 0; i < g_volumeCount; i++)
+    {
+        int k;
+        if (g_volumes[i].info.fsType == VFS_FS_EXT) continue;
+        if (i != sorted)
+        {
+            VFS_VOLUME tmp = g_volumes[i];
+            for (k = i; k > sorted; k--) g_volumes[k] = g_volumes[k - 1];
+            g_volumes[sorted] = tmp;
+        }
+        sorted++;
+    }
+
     // Prioritize first NTFS volume as default drive C: (system default filesystem = NTFS)
     int firstNtfs = -1;
-    int i;
     for (i = 0; i < g_volumeCount; i++)
     {
         if (g_volumes[i].info.fsType == VFS_FS_NTFS)
@@ -312,6 +337,112 @@ static VFS_VOLUME* vfs_resolve_volume(const char* path, const char** outRelPath)
     return NULL;
 }
 
+DWORD VFS_CountClearBits(const BYTE* bits, DWORD count)
+{
+    static const BYTE clear[16] = {4, 3, 3, 2, 3, 2, 2, 1, 3, 2, 2, 1, 2, 1, 1, 0};
+    DWORD i, n = 0;
+    for (i = 0; i + 8 <= count; i += 8) n += clear[bits[i / 8] & 15] + clear[bits[i / 8] >> 4];
+    for (; i < count; i++) if (!(bits[i / 8] & (1U << (i & 7)))) n++;
+    return n;
+}
+
+BOOL VFS_GetSpace(const char* path, QWORD* outFree, QWORD* outTotal)
+{
+    const char* rel = NULL;
+    QWORD freeBytes = ~0ULL, total = 0;
+    vfs_lock();
+    VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
+    if (vol)
+    {
+        switch (vol->info.fsType)
+        {
+            case VFS_FS_NTFS:
+                freeBytes = NTFS_GetFreeBytes(&vol->fs.ntfs);
+                total = vol->fs.ntfs.totalClusters * vol->fs.ntfs.clusterSize;
+                break;
+            case VFS_FS_EXFAT:
+                freeBytes = EXFAT_GetFreeBytes(&vol->fs.exfat);
+                total = (QWORD)vol->fs.exfat.clusterCount * vol->fs.exfat.clusterSize;
+                break;
+            case VFS_FS_FAT32:
+            case VFS_FS_FAT16:
+                freeBytes = FATVFS_GetFreeBytes(&vol->fs.fat);
+                total = (QWORD)vol->fs.fat.totalClusters * vol->fs.fat.clusterSize;
+                break;
+            case VFS_FS_EXT:
+                freeBytes = vol->fs.ext.freeBlocks * vol->fs.ext.blockSize;
+                total = vol->fs.ext.blocksCount * vol->fs.ext.blockSize;
+                break;
+            default: break;
+        }
+    }
+    vfs_unlock();
+    if (freeBytes == ~0ULL) return FALSE;
+    *outFree = freeBytes;
+    *outTotal = total;
+    return TRUE;
+}
+
+static QWORD vfs_seconds(int y, int mo, int d, int h, int mi, int s)
+{
+    if (mo <= 2) { y--; mo += 12; }
+    QWORD days = 365ULL * y + y / 4 - y / 100 + y / 400 + (153 * (mo - 3) + 2) / 5 + d - 1 - 719468;
+    return days * 86400 + h * 3600 + mi * 60 + s;
+}
+
+// The clock chip is asked once a minute at most
+QWORD VFS_Now(void)
+{
+    static QWORD base = 0, baseTick = 0;
+    QWORD tick = GetTickCount();
+    if (base == 0 || tick - baseTick >= 60000)
+    {
+        WORD y = 0; BYTE mo = 0, d = 0, dow, h = 0, mi = 0, s = 0, s2 = 0;
+        int i;
+        for (i = 0; i < 4; i++)     // again when it changed in between
+        {
+            ReadRTCTime(&h, &mi, &s);
+            ReadRTCDate(&y, &mo, &d, &dow);
+            ReadRTCTime(&h, &mi, &s2);
+            if (s == s2) break;
+        }
+        if (y >= 2020 && y < 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h < 24 && mi < 60 && s2 < 60)
+        {
+            base = vfs_seconds(y, mo, d, h, mi, s2);
+            baseTick = tick;
+        }
+        else if (base == 0)
+            return vfs_seconds(2026, 1, 1, 12, 0, 0);
+    }
+    return base + (tick - baseTick) / 1000;
+}
+
+QWORD VFS_FromDosTime(DWORD t)
+{
+    int mo = (t >> 21) & 15, d = (t >> 16) & 31;
+    if (mo < 1 || mo > 12 || d < 1) return 0;
+    return vfs_seconds(1980 + (int)(t >> 25), mo, d, (t >> 11) & 31, (t >> 5) & 63, (t & 31) * 2);
+}
+
+DWORD VFS_ToDosTime(QWORD sec)
+{
+    QWORD z = sec / 86400 + 719468;
+    DWORD era = (DWORD)(z / 146097), doe = (DWORD)(z % 146097);
+    DWORD yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    DWORD mp = (5 * doy + 2) / 153, d = doy - (153 * mp + 2) / 5 + 1, mo = mp < 10 ? mp + 3 : mp - 9;
+    DWORD y = yoe + era * 400 + (mo <= 2 ? 1 : 0), rest = (DWORD)(sec % 86400);
+    if (y < 1980 || y > 2107) return (1U << 21) | (1U << 16);
+    return ((y - 1980) << 25) | (mo << 21) | (d << 16) | ((rest / 3600) << 11) | ((rest / 60 % 60) << 5) | (rest % 60 / 2);
+}
+
+QWORD VFS_FromNtTime(QWORD t)
+{
+    QWORD sec = t / 10000000ULL + VFS_UTC_OFFSET;
+    return sec > VFS_NT_EPOCH ? sec - VFS_NT_EPOCH : 0;
+}
+
+QWORD VFS_ToNtTime(QWORD sec) { return (sec + VFS_NT_EPOCH - VFS_UTC_OFFSET) * 10000000ULL; }
+
 int VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries)
 {
     const char* safePath = path ? path : "";
@@ -331,6 +462,9 @@ int VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries)
                 break;
             case VFS_FS_EXFAT:
                 res = EXFAT_ListDir(&vol->fs.exfat, rel, entries, maxEntries);
+                break;
+            case VFS_FS_EXT:
+                res = EXT_ListDir(&vol->fs.ext, rel, entries, maxEntries);
                 break;
             case VFS_FS_FAT32:
             case VFS_FS_FAT16:
@@ -375,6 +509,9 @@ BOOL VFS_ReadFileAt(const char* path, QWORD offset, void* buf, QWORD maxLen, QWO
             case VFS_FS_EXFAT:
                 ok = EXFAT_ReadFileAt(&vol->fs.exfat, rel, offset, buf, maxLen, outBytesRead);
                 break;
+            case VFS_FS_EXT:
+                ok = EXT_ReadFileAt(&vol->fs.ext, rel, offset, buf, maxLen, outBytesRead);
+                break;
             case VFS_FS_FAT32:
             case VFS_FS_FAT16:
                 ok = FATVFS_ReadFileAt(&vol->fs.fat, rel, offset, buf, maxLen, outBytesRead);
@@ -393,8 +530,289 @@ BOOL VFS_ReadFile(const char* path, void* buf, QWORD maxLen, QWORD* outBytesRead
     return VFS_ReadFileAt(path, 0, buf, maxLen, outBytesRead);
 }
 
+// =============================================================================
+// Writing a file in pieces. The volume is locked only during each step, and looked up again every time,
+// because a disk can be removed in between.
+// =============================================================================
+static VFS_VOLUME* vfs_writer_volume(const VFS_WRITER* w)
+{
+    int i;
+    for (i = 0; i < g_volumeCount; i++)
+    {
+        const VFS_VOLUME_INFO* vi = &g_volumes[i].info;
+        if (vi->fsType == w->fsType && vi->startLBA == w->startLBA && vi->sectorCount == w->sectorCount &&
+            g_volumes[i].usbDisk == w->disk && strncmp(vi->devName, w->devName, sizeof(vi->devName)) == 0)
+            return &g_volumes[i];
+    }
+    return NULL;
+}
+
+BOOL VFS_WriterOpen(VFS_WRITER* w, const char* path, QWORD len)
+{
+    MemSet(w, 0, sizeof(*w));
+    if (!path || strlen(path) >= VFS_MAX_PATH) return FALSE;
+    vfs_lock();
+    const char* rel = NULL;
+    VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
+    BOOL ok = FALSE;
+    if (vol)
+    {
+        MemCpy(w->rel, rel, strlen(rel) + 1);
+        MemCpy(w->devName, vol->info.devName, sizeof(w->devName));
+        w->fsType = vol->info.fsType;
+        w->startLBA = vol->info.startLBA;
+        w->sectorCount = vol->info.sectorCount;
+        w->disk = vol->usbDisk;
+        switch (vol->info.fsType)
+        {
+            case VFS_FS_NTFS:  ok = NTFS_WriteBegin(&vol->fs.ntfs, len, &w->job); break;
+            case VFS_FS_EXFAT: ok = EXFAT_WriteBegin(&vol->fs.exfat, len, &w->job); break;
+            case VFS_FS_FAT32:
+            case VFS_FS_FAT16: ok = FATVFS_WriteBegin(&vol->fs.fat, len, &w->job); break;
+            default: break;
+        }
+    }
+    w->open = ok;
+    vfs_unlock();
+    return ok;
+}
+
+// All pieces but the last one must be a multiple of 4096 bytes
+BOOL VFS_WriterWrite(VFS_WRITER* w, const void* buf, QWORD len)
+{
+    vfs_lock();
+    VFS_VOLUME* vol = w->open ? vfs_writer_volume(w) : NULL;
+    BOOL ok = FALSE;
+    if (len == 0) ok = TRUE;
+    else if (vol)
+    {
+        switch (vol->info.fsType)
+        {
+            case VFS_FS_NTFS:  ok = NTFS_WriteChunk(&vol->fs.ntfs, &w->job, w->pos, buf, len); break;
+            case VFS_FS_EXFAT: ok = EXFAT_WriteChunk(&vol->fs.exfat, &w->job, w->pos, buf, len); break;
+            case VFS_FS_FAT32:
+            case VFS_FS_FAT16:
+                ok = len <= 0xFFFFFFFFULL && FATVFS_WriteChunk(&vol->fs.fat, &w->job, w->pos, buf, (DWORD)len);
+                break;
+            default: break;
+        }
+    }
+    if (ok) w->pos += len;
+    vfs_unlock();
+    return ok;
+}
+
+void VFS_WriterAbort(VFS_WRITER* w)
+{
+    vfs_lock();
+    VFS_VOLUME* vol = w->open ? vfs_writer_volume(w) : NULL;
+    if (vol)
+    {
+        switch (vol->info.fsType)
+        {
+            case VFS_FS_NTFS:  NTFS_WriteAbort(&vol->fs.ntfs, &w->job); break;
+            case VFS_FS_EXFAT: EXFAT_WriteAbort(&vol->fs.exfat, &w->job); break;
+            case VFS_FS_FAT32:
+            case VFS_FS_FAT16: FATVFS_WriteAbort(&vol->fs.fat, &w->job); break;
+            default: break;
+        }
+    }
+    else if (w->job.map) FreeMemory(w->job.map);
+    w->job.map = NULL;
+    w->open = FALSE;
+    vfs_unlock();
+}
+
+// The driver manager looks at new driver files by itself
+static volatile DWORD g_driverFolderChanges = 0;
+
+DWORD VFS_GetDriverFolderChanges(void) { return g_driverFolderChanges; }
+
+static BOOL vfs_in_driver_folder(const char* rel)
+{
+    static const char folder[] = "winapps/drivers/";
+    while (*rel == '/' || *rel == '\\') rel++;
+    for (int i = 0; folder[i]; i++)
+    {
+        char c = (rel[i] == '\\') ? '/' : rel[i];
+        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        if (c != folder[i]) return FALSE;
+    }
+    return TRUE;
+}
+
+// Publish the file. FALSE (and nothing left behind) if not all of its bytes were written.
+BOOL VFS_WriterClose(VFS_WRITER* w)
+{
+    vfs_lock();
+    VFS_VOLUME* vol = (w->open && w->pos == w->job.len) ? vfs_writer_volume(w) : NULL;
+    BOOL ok = FALSE;
+    if (vol)
+    {
+        switch (vol->info.fsType)
+        {
+            case VFS_FS_NTFS:  ok = NTFS_WriteCommit(&vol->fs.ntfs, w->rel, &w->job); break;
+            case VFS_FS_EXFAT: ok = EXFAT_WriteCommit(&vol->fs.exfat, w->rel, &w->job); break;
+            case VFS_FS_FAT32:
+            case VFS_FS_FAT16: ok = FATVFS_WriteCommit(&vol->fs.fat, w->rel, &w->job); break;
+            default: break;
+        }
+    }
+    if (ok)
+    {
+        w->open = FALSE;
+        if (vfs_in_driver_folder(w->rel)) g_driverFolderChanges++;
+    }
+    else VFS_WriterAbort(w);
+    vfs_unlock();
+    return ok;
+}
+
+// =============================================================================
+// Writing into the middle of a file that exists already
+// =============================================================================
+BOOL VFS_ReserveFile(const char* path, QWORD len)
+{
+    VFS_WRITER w;
+    vfs_lock();
+    BOOL ok = len > 65536 && VFS_WriterOpen(&w, path, len);
+    if (ok)
+    {
+        w.pos = len;    // the space is there, that is all that was asked for
+        ok = VFS_WriterClose(&w);
+    }
+    vfs_unlock();
+    return ok;
+}
+
+// The file can be deleted or replaced at any time, and its clusters given to another file. So it is looked up
+// before every write; the file systems keep their map when nothing changed.
+static VFS_VOLUME* vfs_updater_begin(VFS_WRITER* w)
+{
+    VFS_VOLUME* vol = w->open ? vfs_writer_volume(w) : NULL;
+    BOOL ok = FALSE;
+    if (vol)
+    {
+        switch (vol->info.fsType)
+        {
+            case VFS_FS_NTFS:  ok = NTFS_UpdateBegin(&vol->fs.ntfs, w->rel, &w->job); break;
+            case VFS_FS_EXFAT: ok = EXFAT_UpdateBegin(&vol->fs.exfat, w->rel, &w->job); break;
+            case VFS_FS_FAT32:
+            case VFS_FS_FAT16: ok = FATVFS_UpdateBegin(&vol->fs.fat, w->rel, &w->job); break;
+            default: break;
+        }
+    }
+    return ok ? vol : NULL;
+}
+
+BOOL VFS_UpdaterOpen(VFS_WRITER* w, const char* path)
+{
+    MemSet(w, 0, sizeof(*w));
+    if (!path || strlen(path) >= VFS_MAX_PATH) return FALSE;
+    vfs_lock();
+    const char* rel = NULL;
+    VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
+    if (vol)
+    {
+        MemCpy(w->rel, rel, strlen(rel) + 1);
+        MemCpy(w->devName, vol->info.devName, sizeof(w->devName));
+        w->fsType = vol->info.fsType;
+        w->startLBA = vol->info.startLBA;
+        w->sectorCount = vol->info.sectorCount;
+        w->disk = vol->usbDisk;
+        w->open = TRUE;
+        if (!vfs_updater_begin(w)) VFS_UpdaterClose(w);
+    }
+    BOOL ok = w->open;
+    vfs_unlock();
+    return ok;
+}
+
+void VFS_UpdaterClose(VFS_WRITER* w)
+{
+    if (w->job.map) FreeMemory(w->job.map);
+    w->job.map = NULL;
+    w->open = FALSE;
+}
+
+static BOOL vfs_updater_chunk(VFS_WRITER* w, VFS_VOLUME* vol, QWORD offset, const void* buf, DWORD len)
+{
+    switch (vol->info.fsType)
+    {
+        case VFS_FS_NTFS:  return NTFS_WriteChunk(&vol->fs.ntfs, &w->job, offset, buf, len);
+        case VFS_FS_EXFAT: return EXFAT_WriteChunk(&vol->fs.exfat, &w->job, offset, buf, len);
+        case VFS_FS_FAT32:
+        case VFS_FS_FAT16: return FATVFS_WriteChunk(&vol->fs.fat, &w->job, offset, buf, len);
+        default: return FALSE;
+    }
+}
+
+BOOL VFS_UpdaterWriteAt(VFS_WRITER* w, QWORD offset, const void* buf, QWORD len)
+{
+    const DWORD block = 4096;       // no sector is larger
+    const BYTE* in = (const BYTE*)buf;
+    BYTE* edge = NULL;
+    if (len == 0) return TRUE;
+    vfs_lock();
+    VFS_VOLUME* vol = vfs_updater_begin(w);
+    BOOL ok = vol && offset < w->job.len && len <= w->job.len - offset;
+    while (ok && len > 0)
+    {
+        DWORD in4 = (DWORD)(offset % block);
+        QWORD start = offset - in4;
+        if (in4 == 0 && (len >= block || offset + len == w->job.len))
+        {
+            // Whole blocks, or up to the end of the file
+            DWORD n = (len > 1024U * 1024U) ? 1024U * 1024U : (DWORD)len;
+            if (n % block && offset + n != w->job.len) n -= n % block;
+            ok = vfs_updater_chunk(w, vol, offset, in, n);
+            in += n; offset += n; len -= n;
+            continue;
+        }
+        // Part of a block: the rest of it must stay
+        DWORD have = (w->job.len - start < block) ? (DWORD)(w->job.len - start) : block;
+        DWORD n = have - in4;
+        QWORD got = 0;
+        if (n > len) n = (DWORD)len;
+        if (!edge) edge = (BYTE*)AllocateMemory(block);
+        ok = FALSE;
+        if (!edge) break;
+        switch (vol->info.fsType)
+        {
+            case VFS_FS_NTFS:  ok = NTFS_ReadFileAt(&vol->fs.ntfs, w->rel, start, edge, have, &got); break;
+            case VFS_FS_EXFAT: ok = EXFAT_ReadFileAt(&vol->fs.exfat, w->rel, start, edge, have, &got); break;
+            default:           ok = FATVFS_ReadFileAt(&vol->fs.fat, w->rel, start, edge, have, &got); break;
+        }
+        ok = ok && got == have;
+        if (!ok) break;
+        MemCpy(edge + in4, in, (int)n);
+        ok = vfs_updater_chunk(w, vol, start, edge, have);
+        in += n; offset += n; len -= n;
+    }
+    if (edge) FreeMemory(edge);
+    vfs_unlock();
+    return ok;
+}
+
 BOOL VFS_WriteFile(const char* path, const void* buf, QWORD len)
 {
+    VFS_WRITER w;
+    vfs_lock();
+    BOOL ok = VFS_WriterOpen(&w, path, len);
+    if (ok && !VFS_WriterWrite(&w, buf, len))
+    {
+        VFS_WriterAbort(&w);
+        ok = FALSE;
+    }
+    if (ok) ok = VFS_WriterClose(&w);
+    vfs_unlock();
+    return ok;
+}
+
+// Name, type and size of one file or directory. The name is not set on every file system.
+BOOL VFS_Stat(const char* path, VFS_DIRENTRY* out)
+{
+    if (!path || !out || strlen(path) >= VFS_MAX_PATH) return FALSE;
     vfs_lock();
     const char* rel = NULL;
     VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
@@ -403,23 +821,54 @@ BOOL VFS_WriteFile(const char* path, const void* buf, QWORD len)
     {
         switch (vol->info.fsType)
         {
-            case VFS_FS_NTFS:
-                ok = NTFS_WriteFile(&vol->fs.ntfs, rel, buf, len);
-                break;
-            case VFS_FS_EXFAT:
-                ok = EXFAT_WriteFile(&vol->fs.exfat, rel, buf, len);
-                break;
+            case VFS_FS_NTFS:  ok = NTFS_Stat(&vol->fs.ntfs, rel, out); break;
+            case VFS_FS_EXFAT: ok = EXFAT_Stat(&vol->fs.exfat, rel, out); break;
+            case VFS_FS_EXT:   ok = EXT_Stat(&vol->fs.ext, rel, out); break;
             case VFS_FS_FAT32:
-            case VFS_FS_FAT16:
-                ok = FATVFS_WriteFile(&vol->fs.fat, rel, buf, len);
-                break;
-            default:
-                ok = FALSE;
-                break;
+            case VFS_FS_FAT16: ok = FATVFS_Stat(&vol->fs.fat, rel, out); break;
+            default: break;
         }
     }
     vfs_unlock();
     return ok;
+}
+
+// All entries of a directory in a buffer for FreeMemory(). NULL if not all of them can be read.
+VFS_DIRENTRY* VFS_ListDirAll(const char* path, int* outCount)
+{
+    int cap;
+    *outCount = 0;
+    for (cap = 256; cap <= 1024 * 1024; cap *= 4)
+    {
+        VFS_DIRENTRY* entries = (VFS_DIRENTRY*)AllocateMemory((QWORD)cap * sizeof(VFS_DIRENTRY));
+        if (!entries) return NULL;
+        vfs_lock();
+        int count = VFS_ListDir(path, entries, cap);
+        const char* rel = NULL;
+        VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
+        BOOL error = !vol;
+        if (vol)
+        {
+            switch (vol->info.fsType)
+            {
+                case VFS_FS_NTFS:  error = vol->fs.ntfs.scanError; break;
+                case VFS_FS_EXFAT: error = vol->fs.exfat.scanError; break;
+                case VFS_FS_EXT:   error = vol->fs.ext.scanError; break;
+                case VFS_FS_FAT32:
+                case VFS_FS_FAT16: error = vol->fs.fat.scanError; break;
+                default: break;
+            }
+        }
+        vfs_unlock();
+        if (count >= 0 && count < cap && !error)
+        {
+            *outCount = count;
+            return entries;
+        }
+        FreeMemory(entries);
+        if (count < 0 || error) return NULL;
+    }
+    return NULL;
 }
 
 static BOOL vfs_create_new(const char* path, const void* buf, QWORD len, BOOL directory)
@@ -437,13 +886,12 @@ static BOOL vfs_create_new(const char* path, const void* buf, QWORD len, BOOL di
     MemCpy(parent, path, split + 1);
     parent[split + 1] = '\0';
     const char* leaf = path + split + 1;
-    VFS_DIRENTRY* entries = (VFS_DIRENTRY*)AllocateMemory(sizeof(*entries) * VFS_MAX_DIR_ENTRIES);
-    if (!entries) return FALSE;
 
     // Hold the recursive VFS mutex across lookup and write.
     vfs_lock();
-    int count = VFS_ListDir(parent, entries, VFS_MAX_DIR_ENTRIES);
-    BOOL available = count >= 0 && count < VFS_MAX_DIR_ENTRIES;
+    int count;
+    VFS_DIRENTRY* entries = VFS_ListDirAll(parent, &count);
+    BOOL available = entries != NULL;
     for (int i = 0; available && i < count; ++i)
     {
         const char* a = entries[i].name;
@@ -458,7 +906,7 @@ static BOOL vfs_create_new(const char* path, const void* buf, QWORD len, BOOL di
         available = FALSE;
     BOOL ok = available && (directory ? VFS_CreateDir(path) : VFS_WriteFile(path, buf, len));
     vfs_unlock();
-    FreeMemory(entries);
+    if (entries) FreeMemory(entries);
     return ok;
 }
 
@@ -501,48 +949,9 @@ BOOL VFS_DeleteFile(const char* path)
     return ok;
 }
 
-BOOL VFS_CopyFile(const char* srcPath, const char* dstPath, QWORD* outBytesCopied)
-{
-    if (outBytesCopied) *outBytesCopied = 0;
-    if (!srcPath || !dstPath)
-        return FALSE;
-
-    // Support files up to 4MB in a single copy buffer
-    const QWORD kMaxCopySize = 4ULL * 1024ULL * 1024ULL;
-    BYTE* buf = (BYTE*)AllocateMemory((size_t)kMaxCopySize);
-    if (!buf)
-    {
-        // Fallback to 512KB buffer if dynamic memory is tight
-        buf = (BYTE*)AllocateMemory(512 * 1024);
-        if (!buf) return FALSE;
-        QWORD bytesRead = 0;
-        if (!VFS_ReadFile(srcPath, buf, 512 * 1024, &bytesRead))
-        {
-            FreeMemory(buf);
-            return FALSE;
-        }
-        BOOL ok = VFS_WriteFile(dstPath, buf, bytesRead);
-        FreeMemory(buf);
-        if (ok && outBytesCopied) *outBytesCopied = bytesRead;
-        return ok;
-    }
-
-    QWORD bytesRead = 0;
-    if (!VFS_ReadFile(srcPath, buf, kMaxCopySize, &bytesRead))
-    {
-        FreeMemory(buf);
-        return FALSE;
-    }
-
-    BOOL ok = VFS_WriteFile(dstPath, buf, bytesRead);
-    FreeMemory(buf);
-    if (ok && outBytesCopied) *outBytesCopied = bytesRead;
-    return ok;
-}
-
 void VFS_PrintVolumes(void)
 {
-    Printf("================ Storage Volumes (NTFS / exFAT / FAT32) ================\n");
+    Printf("================ Storage Volumes (NTFS / exFAT / FAT / ext) ================\n");
     if (g_volumeCount == 0)
     {
         Printf("  No volumes detected. Try 'rescan'.\n");
@@ -624,22 +1033,21 @@ BOOL VFS_DeleteDir(const char* path)
 
 BOOL VFS_IsDirectory(const char* path)
 {
-    VFS_DIRENTRY dummy;
-    return (VFS_ListDir(path, &dummy, 1) >= 0) ? TRUE : FALSE;
+    VFS_DIRENTRY st;
+    return VFS_Stat(path, &st) && st.isDir;
 }
 
-static void vfs_join_path(const char* dir, const char* name, char* out, int maxLen)
+// FALSE if the path would be too long. A shortened path could name another file.
+static BOOL vfs_join_path(const char* dir, const char* name, char* out, int maxLen)
 {
     int len = (int)strlen(dir);
-    if (len >= maxLen - 2) len = maxLen - 2;
+    int nlen = (int)strlen(name);
+    if (len + nlen + 2 > maxLen) return FALSE;
     MemCpy(out, dir, len);
     if (len > 0 && out[len - 1] != '/' && out[len - 1] != '\\')
         out[len++] = '/';
-    int nlen = (int)strlen(name);
-    if (len + nlen >= maxLen) nlen = maxLen - 1 - len;
-    if (nlen > 0)
-        MemCpy(out + len, name, nlen);
-    out[len + nlen] = '\0';
+    MemCpy(out + len, name, nlen + 1);
+    return TRUE;
 }
 
 static BOOL vfs_path_is_prefix(const char* parent, const char* child)
@@ -683,51 +1091,8 @@ static void vfs_emit_progress(VFS_PROG_CTX* prog, const char* item, QWORD extraB
 
 QWORD VFS_GetFileSize(const char* path)
 {
-    if (!path) return 0;
-    char parent[VFS_MAX_PATH];
-    char leaf[VFS_MAX_NAME];
-    int len = (int)strlen(path);
-    if (len >= VFS_MAX_PATH) len = VFS_MAX_PATH - 1;
-    MemCpy(parent, path, len);
-    parent[len] = '\0';
-    while (len > 3 && (parent[len - 1] == '/' || parent[len - 1] == '\\'))
-        parent[--len] = '\0';
-
-    int lastSlash = -1, i;
-    for (i = 0; i < len; i++)
-    {
-        if (parent[i] == '/' || parent[i] == '\\')
-            lastSlash = i;
-    }
-    if (lastSlash < 0)
-        return 0;
-
-    int leafLen = len - lastSlash - 1;
-    if (leafLen <= 0 || leafLen >= VFS_MAX_NAME)
-        return 0;
-    MemCpy(leaf, parent + lastSlash + 1, leafLen);
-    leaf[leafLen] = '\0';
-    parent[lastSlash + 1] = '\0';
-
-    VFS_DIRENTRY* entries = (VFS_DIRENTRY*)AllocateMemory(sizeof(VFS_DIRENTRY) * VFS_MAX_DIR_ENTRIES);
-    if (!entries)
-        return 0;
-    int cnt = VFS_ListDir(parent, entries, VFS_MAX_DIR_ENTRIES);
-    QWORD sz = 0;
-    for (i = 0; i < cnt; i++)
-    {
-        if (entries[i].isDir) continue;
-        const char* a = entries[i].name;
-        const char* b = leaf;
-        while (*a && *b && vfs_toupper(*a) == vfs_toupper(*b)) { a++; b++; }
-        if (*a == '\0' && *b == '\0')
-        {
-            sz = entries[i].size;
-            break;
-        }
-    }
-    FreeMemory(entries);
-    return sz;
+    VFS_DIRENTRY st;
+    return (VFS_Stat(path, &st) && !st.isDir) ? st.size : 0;
 }
 
 static void vfs_calc_tree_stats_impl(const char* path, int depth, QWORD* outBytes, int* outItems)
@@ -744,19 +1109,19 @@ static void vfs_calc_tree_stats_impl(const char* path, int depth, QWORD* outByte
 
     if (outItems) (*outItems)++;
 
-    VFS_DIRENTRY* entries = (VFS_DIRENTRY*)AllocateMemory(sizeof(VFS_DIRENTRY) * VFS_MAX_DIR_ENTRIES);
+    int count;
+    VFS_DIRENTRY* entries = VFS_ListDirAll(path, &count);
     if (!entries)
         return;
 
-    int count = VFS_ListDir(path, entries, VFS_MAX_DIR_ENTRIES);
     int i;
     for (i = 0; i < count; i++)
     {
         if (entries[i].isDir)
         {
             char child[VFS_MAX_PATH];
-            vfs_join_path(path, entries[i].name, child, sizeof(child));
-            vfs_calc_tree_stats_impl(child, depth + 1, outBytes, outItems);
+            if (vfs_join_path(path, entries[i].name, child, sizeof(child)))
+                vfs_calc_tree_stats_impl(child, depth + 1, outBytes, outItems);
         }
         else
         {
@@ -767,6 +1132,43 @@ static void vfs_calc_tree_stats_impl(const char* path, int depth, QWORD* outByte
     FreeMemory(entries);
 }
 
+static BOOL vfs_paths_equal(const char* a, const char* b)
+{
+    int la = (int)strlen(a);
+    int lb = (int)strlen(b);
+    while (la > 0 && (a[la - 1] == '/' || a[la - 1] == '\\')) la--;
+    while (lb > 0 && (b[lb - 1] == '/' || b[lb - 1] == '\\')) lb--;
+    if (la != lb) return FALSE;
+    int i;
+    for (i = 0; i < la; i++)
+    {
+        char ca = (a[i] == '\\') ? '/' : vfs_toupper(a[i]);
+        char cb = (b[i] == '\\') ? '/' : vfs_toupper(b[i]);
+        if (ca != cb) return FALSE;
+    }
+    return TRUE;
+}
+
+static QWORD vfs_copy_buffer(BYTE** outBuf)
+{
+    QWORD cap;
+    for (cap = 4ULL * 1024 * 1024; cap >= 64 * 1024; cap /= 4)
+        if ((*outBuf = (BYTE*)AllocateMemory(cap)) != NULL) return cap;
+    return 0;
+}
+
+// Do both paths name the same file? "/a", "C:/a" and "c:\A" do.
+static BOOL vfs_same_file(const char* a, const char* b)
+{
+    const char* ra;
+    const char* rb;
+    if (vfs_resolve_volume(a, &ra) != vfs_resolve_volume(b, &rb)) return FALSE;
+    while (*ra == '/' || *ra == '\\') ra++;
+    while (*rb == '/' || *rb == '\\') rb++;
+    return vfs_paths_equal(ra, rb);
+}
+
+// Copy a file of any size in pieces. The destination appears (or is replaced) only when all bytes are written.
 static BOOL vfs_copy_file_progress(const char* srcPath, const char* dstPath,
                                    QWORD* outBytesCopied, VFS_PROG_CTX* prog)
 {
@@ -776,47 +1178,60 @@ static BOOL vfs_copy_file_progress(const char* srcPath, const char* dstPath,
 
     vfs_emit_progress(prog, srcPath, 0);
 
-    QWORD fileSize = VFS_GetFileSize(srcPath);
-    QWORD bufCap = (fileSize > 0) ? fileSize : (4ULL * 1024ULL * 1024ULL);
-    if (bufCap > 64ULL * 1024ULL * 1024ULL)
-        bufCap = 64ULL * 1024ULL * 1024ULL;
-    BYTE* buf = (BYTE*)AllocateMemory((size_t)bufCap);
-    if (!buf)
-    {
-        bufCap = 4ULL * 1024ULL * 1024ULL;
-        buf = (BYTE*)AllocateMemory((size_t)bufCap);
-        if (!buf)
-        {
-            bufCap = 512ULL * 1024ULL;
-            buf = (BYTE*)AllocateMemory((size_t)bufCap);
-            if (!buf)
-                return FALSE;
-        }
-    }
+    VFS_DIRENTRY src, dst;
+    if (!VFS_Stat(srcPath, &src) || src.isDir || vfs_same_file(srcPath, dstPath))
+        return FALSE;
+    if (VFS_Stat(dstPath, &dst) && dst.isDir)
+        return FALSE;
 
-    QWORD bytesRead = 0;
-    if (!VFS_ReadFile(srcPath, buf, bufCap, &bytesRead))
+    BYTE* buf = NULL;
+    QWORD cap = vfs_copy_buffer(&buf);
+    if (!cap)
+        return FALSE;
+    VFS_WRITER writer;
+    if (!VFS_WriterOpen(&writer, dstPath, src.size))
     {
         FreeMemory(buf);
         return FALSE;
     }
 
-    // Report mid-copy (read complete, writing to destination)
-    vfs_emit_progress(prog, srcPath, bytesRead / 2);
-
-    BOOL ok = VFS_WriteFile(dstPath, buf, bytesRead);
+    QWORD done = 0;
+    BOOL ok = TRUE;
+    while (ok && done < src.size)
+    {
+        QWORD want = (src.size - done < cap) ? src.size - done : cap;
+        QWORD got = 0;
+        ok = VFS_ReadFileAt(srcPath, done, buf, want, &got) && got == want && VFS_WriterWrite(&writer, buf, want);
+        done += want;
+        if (ok) vfs_emit_progress(prog, srcPath, done);
+    }
     FreeMemory(buf);
     if (!ok)
+    {
+        VFS_WriterAbort(&writer);
         return FALSE;
+    }
+    if (!VFS_WriterClose(&writer))
+        return FALSE;
+    if (!VFS_Stat(dstPath, &dst) || dst.isDir || dst.size != src.size)
+    {
+        DebugLog_Write("VFS", "COPY_VERIFY_FAIL dst='%s'", dstPath);
+        return FALSE;
+    }
 
-    if (outBytesCopied) *outBytesCopied = bytesRead;
+    if (outBytesCopied) *outBytesCopied = done;
     if (prog)
     {
-        prog->bytesDone += bytesRead;
+        prog->bytesDone += done;
         prog->itemsDone++;
         vfs_emit_progress(prog, srcPath, 0);
     }
     return TRUE;
+}
+
+BOOL VFS_CopyFile(const char* srcPath, const char* dstPath, QWORD* outBytesCopied)
+{
+    return vfs_copy_file_progress(srcPath, dstPath, outBytesCopied, NULL);
 }
 
 static BOOL vfs_copy_recursive_impl(const char* srcPath, const char* dstPath,
@@ -849,16 +1264,10 @@ static BOOL vfs_copy_recursive_impl(const char* srcPath, const char* dstPath,
         vfs_emit_progress(prog, srcPath, 0);
     }
 
-    VFS_DIRENTRY* entries = (VFS_DIRENTRY*)AllocateMemory(sizeof(VFS_DIRENTRY) * VFS_MAX_DIR_ENTRIES);
+    int count;
+    VFS_DIRENTRY* entries = VFS_ListDirAll(srcPath, &count);
     if (!entries)
         return FALSE;
-
-    int count = VFS_ListDir(srcPath, entries, VFS_MAX_DIR_ENTRIES);
-    if (count < 0)
-    {
-        FreeMemory(entries);
-        return FALSE;
-    }
 
     BOOL ok = TRUE;
     int i;
@@ -866,10 +1275,9 @@ static BOOL vfs_copy_recursive_impl(const char* srcPath, const char* dstPath,
     {
         char childSrc[VFS_MAX_PATH];
         char childDst[VFS_MAX_PATH];
-        vfs_join_path(srcPath, entries[i].name, childSrc, sizeof(childSrc));
-        vfs_join_path(dstPath, entries[i].name, childDst, sizeof(childDst));
-
-        if (!vfs_copy_recursive_impl(childSrc, childDst, depth + 1, outFiles, outDirs, prog))
+        if (!vfs_join_path(srcPath, entries[i].name, childSrc, sizeof(childSrc)) ||
+            !vfs_join_path(dstPath, entries[i].name, childDst, sizeof(childDst)) ||
+            !vfs_copy_recursive_impl(childSrc, childDst, depth + 1, outFiles, outDirs, prog))
         {
             ok = FALSE;
             break;
@@ -920,23 +1328,17 @@ static BOOL vfs_delete_recursive_impl(const char* path, int depth, int* outFiles
         return TRUE;
     }
 
-    VFS_DIRENTRY* entries = (VFS_DIRENTRY*)AllocateMemory(sizeof(VFS_DIRENTRY) * VFS_MAX_DIR_ENTRIES);
+    int count;
+    VFS_DIRENTRY* entries = VFS_ListDirAll(path, &count);
     if (!entries)
         return FALSE;
-
-    int count = VFS_ListDir(path, entries, VFS_MAX_DIR_ENTRIES);
-    if (count < 0)
-    {
-        FreeMemory(entries);
-        return FALSE;
-    }
 
     int i;
     for (i = 0; i < count; i++)
     {
         char childPath[VFS_MAX_PATH];
-        vfs_join_path(path, entries[i].name, childPath, sizeof(childPath));
-        if (!vfs_delete_recursive_impl(childPath, depth + 1, outFiles, outDirs))
+        if (!vfs_join_path(path, entries[i].name, childPath, sizeof(childPath)) ||
+            !vfs_delete_recursive_impl(childPath, depth + 1, outFiles, outDirs))
         {
             FreeMemory(entries);
             return FALSE;
@@ -956,23 +1358,6 @@ BOOL VFS_DeleteRecursive(const char* path, int* outFilesDeleted, int* outDirsDel
     if (outFilesDeleted) *outFilesDeleted = 0;
     if (outDirsDeleted) *outDirsDeleted = 0;
     return vfs_delete_recursive_impl(path, 0, outFilesDeleted, outDirsDeleted);
-}
-
-static BOOL vfs_paths_equal(const char* a, const char* b)
-{
-    int la = (int)strlen(a);
-    int lb = (int)strlen(b);
-    while (la > 0 && (a[la - 1] == '/' || a[la - 1] == '\\')) la--;
-    while (lb > 0 && (b[lb - 1] == '/' || b[lb - 1] == '\\')) lb--;
-    if (la != lb) return FALSE;
-    int i;
-    for (i = 0; i < la; i++)
-    {
-        char ca = (a[i] == '\\') ? '/' : vfs_toupper(a[i]);
-        char cb = (b[i] == '\\') ? '/' : vfs_toupper(b[i]);
-        if (ca != cb) return FALSE;
-    }
-    return TRUE;
 }
 
 BOOL VFS_MoveRecursiveWithProgress(const char* srcPath, const char* dstPath,

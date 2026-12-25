@@ -49,7 +49,7 @@
 #define TASK_SSOFFSET           23
 
 // 태스크 풀의 어드레스 (2048 코어 + 애플리케이션 동시 실행을 위해 4096 TCB 지원)
-#define TASK_TCBPOOLADDRESS     0x800000
+#define TASK_TCBPOOLADDRESS     0xD00000
 #define TASK_MAXCOUNT           4096
 
 // 스택 풀과 스택의 크기
@@ -157,10 +157,13 @@ typedef struct kTaskControlBlockStruct
 
     // Windows x64 TEB / IA32_GS_BASE (0이면 비활성, 16바이트 정렬 유지)
     QWORD qwGSBase;
-    QWORD qwGSReserved;
+    // 32비트 프로그램의 TEB(FS:[0]) 주소. 0이면 32비트 프로그램의 스레드가 아니다
+    QWORD qwFSBase;
+    // Sleep() 중이면 깨어날 틱. 스케줄러는 그 전까지 이 태스크를 고르지 않는다
+    QWORD qwWakeTick;
 
     // TCB 전체를 16바이트 배수로 맞추기 위한 패딩
-    char vcPadding[ 7 ];
+    char vcPadding[ 15 ];
 } TCB;
 
 // TCB 풀의 상태를 관리하는 자료구조
@@ -198,6 +201,9 @@ typedef struct kSchedulerStruct
     
     // 각 우선 순위별로 태스크를 실행한 횟수를 저장하는 자료구조
     int viExecuteCount[ TASK_MAXREADYLISTCOUNT ];
+
+    // 준비 리스트의 태스크가 모두 Sleep() 중이면 가장 먼저 깨어날 틱. 그 전에는 고를 태스크가 없음
+    volatile QWORD qwNextWakeTick;
     
     // 프로세서 부하를 계산하기 위한 자료구조
     QWORD qwProcessorLoad;
@@ -272,7 +278,6 @@ BOOL ChangeProcessorAffinity( QWORD qwTaskID, WORD bAffinity );
 //  유휴 태스크 관련
 //==============================================================================
 void IdleTask( void );
-void HaltProcessorByLoad( WORD bAPICID );
 
 //==============================================================================
 //  FPU 관련

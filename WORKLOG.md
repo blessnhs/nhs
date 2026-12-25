@@ -1,11 +1,73 @@
 # 작업 내역
 
 ## 2026-12-25
+- **메일 앱 추가** (`WinApps/jgmail.c`, `mail_core.h`, `mail_proto.h`, `jgtext.h`, `Doc/JGOS_메일_앱.md`): IMAP으로 읽기, SMTP로 보내기, 첨부, 답장, 전달, 검색, 삭제. 시험용 메일 서버와 QEMU에서 확인. 실제 메일 계정과 실제 PC는 미확인
+  - 커널: 확인 창과 파일 선택 창이 본 창 뒤로 숨지 않게 함(`GetBlockingWindow`). 모든 앱에 적용
+  - `jgnet.h`: 암호화 연결에서 받은 것이 없을 때를 연결 끊김으로 보던 문제 수정. 하드웨어 점검 앱의 인터넷 단계에도 해당
+- 부팅, 설정, 시작 메뉴 (`Doc/JGOS_부팅_설정_시작메뉴.md`)
+  - 바탕화면을 먼저 띄우고 장치는 뒤에서 준비한다. QEMU에서 바탕화면까지 1,108ms → 약 120ms. 실제 PC는 재지 못함
+  - 설정 앱을 새로 만듦: 마우스 속도와 가속, 휠, 두 번 클릭, 키 반복, 시계, 소리, 네트워크, 드라이버. `WinApps/settings.cfg`에 저장
+  - `시작` 메뉴를 만들고 바탕화면을 10개로 줄임. 흩어진 설정 창은 `설정`으로 합침
+  - `모든 앱`(launcher)에 한글 이름과 설명을 넣음. 버튼과 목록이 UTF-8 한글을 그리지 못하던 커널 문제를 고침
+  - 드라이버 파일을 `WinApps/Drivers`에 복사하면 재부팅이나 커널 빌드 없이 바로 사용. 하위 폴더도 찾음
+  - 모든 앱의 기능과 사용법 문서 `WinApps/JGOS_앱_안내.txt` 추가. 이미지와 USB 복사 스크립트에 포함
+- 새 앱 `filefind`(이름/내용 찾기), `backup`(바뀐 파일만 복사), `calc`(식 계산기), `paint`(그림판) 추가. 커널: 파일의 실제 날짜 기록과 표시(FAT32, exFAT, NTFS, ext4 읽기), 파일 열기/저장 창을 새로 작성(한글, 모든 드라이브, 정렬, 스크롤). QEMU와 리눅스 시험으로 확인, 실제 PC는 확인하지 못함. `Doc/JGOS_새_앱_백업_파일찾기_계산기_그림판.md`
+- 토렌트 사용법을 `WinApps/jgtorrent/토렌트_사용법.txt`로 추가. 디스크 이미지(`makefile.uefi`)와 USB 갱신(`update-usb.ps1`)에 같이 복사된다. JG OS 안에서 열리는 것을 QEMU에서 확인 (`update-usb.ps1`은 실행해 보지 못함).
+- **토렌트: 암호화 연결과 공유기 포트 자동 열기** (`torrent_mse.h`, `torrent_nat.h`, `Doc/JGOS_토렌트_앱.md`): Transmission(암호화 필수), aria2와 주고받기, 흉내 낸 공유기로 UPnP, NAT-PMP 확인. 실제 공유기 미확인
+  - 커널: 멀티캐스트 주소로 보내기 추가 (`NETPROTOCOL/arp.c`)
+- **하드웨어 점검 앱 추가** (`WinApps/selftest.c`, `Doc/JGOS_하드웨어_점검_앱.md`): 장치 11가지를 차례로 시험하고 결과를 USB에 텍스트 파일로 저장. 멈춘 단계도 파일에 남음
+  - 메일 앱과 함께 쓸 통신 부품 `jgnet.h` 추가. QEMU 확인, 인터넷 단계와 실기 미확인
+- 창 크기 조절과 드라이브 남은 공간 (`Doc/JGOS_창크기_남은공간.md`)
+  - 토렌트, 텍스트 편집기, 16진수 편집기, 파일 비교, 음악 플레이어 창을 모서리 끌기와 최대화로 바꿀 수 있음(`JG_SetResizable`)
+  - 앱에 고정값을 주던 남은 공간을 실제 값으로 바꿈. 토렌트 추가 창이 모자라면 알림. 호스트 시험과 QEMU 확인, 실기 미확인
+- **토렌트 앱 JG Torrent 추가** (`WinApps/jgtorrent.c`, `torrent_core.h`, `torrent_engine.h`, `torrent_net.h`)
+  - `.torrent`와 마그넷, HTTP/UDP 트래커, DHT, 파일 고르기, 이어받기, 속도 제한, 보내기. 브라우저의 마그넷 링크와 탐색기의 `.torrent` 파일이 이 앱으로 열림
+  - 커널: 큰 파일의 자리를 먼저 잡고 중간에 바로 쓰는 `JG_ReserveFile`, `JG_OpenUpdate` 추가(NTFS, exFAT, FAT)
+  - QEMU에서 Transmission과 주고받아 원본과 같음을 확인. 실제 인터넷 토렌트, HTTPS 트래커, 실제 PC는 미확인. 설명: [Doc/JGOS_토렌트_앱.md](Doc/JGOS_토렌트_앱.md)
+- 브라우저에서 구글 드라이브/문서/시트/슬라이드와 Word/Excel/PPT 파일 편집 추가: `about:drive` (`WinApps/web_drive*.{h,js,html,py}`, `google-drive-login.ps1`)
+  - 입력 칸이 KS X 1001 기호도 담도록 확장, 한글 뒤 글자를 지울 때 한글이 반쪽만 남던 백스페이스 오류와 클릭 처리 중 `focus()`가 풀리던 문제 수정
+  - 구글 API를 흉내 낸 서버로 QEMU에서 확인. 실제 구글 계정, PC 로그인 스크립트, 실제 PC는 미확인. 설명: [Doc/JGOS_브라우저_구글_드라이브_문서.md](Doc/JGOS_브라우저_구글_드라이브_문서.md)
+- 브라우저 YouTube 쇼츠 지원: `Shorts` 메뉴, 첫 화면/검색 결과의 쇼츠 줄, 채널 쇼츠 목록, 세로 화면 재생, 휠/화살표/버튼으로 이전/다음 영상, 반복 재생 (`WinApps/webbrowser.c`)
+  - 한 줄의 링크 수 제한(12→16)을 늘려 YouTube 메뉴 끝쪽 항목이 눌리지 않던 문제도 수정
+  - 목록과 이어보기는 실제 YouTube 응답으로, 재생은 모의 서버로 QEMU에서 확인. 실제 쇼츠 영상 재생과 실제 PC는 미확인. 설명: [Doc/JGOS_브라우저_유튜브_쇼츠.md](Doc/JGOS_브라우저_유튜브_쇼츠.md)
+- **32비트 Windows 프로그램 실행(WoW64) 재작성: 스타크래프트 브루드워 1.16.1 지원 준비** (`Doc/JGOS_브루드워_지원.md`)
+  - 커널 메모리 배치를 바꿔 `0x400000`에서만 도는 exe를 실행. SEH, TLS, 스레드별 TEB, 번호로 가져오는 DLL 함수, 레지스트리, 256색 전체 화면 DirectDraw, DirectSound 섞기와 `waveOut` 추가
+  - 큰 파일을 여기저기 읽을 때 64KB씩만 미리 읽도록 변경. 이미지와 `update-usb.ps1`이 앱 폴더의 DLL도 복사
+  - 시험 프로그램 `wow32test` 추가: QEMU에서 76개 항목 통과, 기존 앱 회귀 정상. 게임 파일이 없어 실제 게임은 미확인, 실기 미확인
+- **커널 파일 시스템 점검과 리눅스 파일 시스템(ext2/3/4) 읽기 추가**
+  - NTFS/exFAT/FAT: 64MB 넘는 파일 복사 잘림, 폴더 목록 128개 제한, 비어 있지 않은 폴더 삭제, 덮어쓰기 실패 시 원본 손실, exFAT 한글 이름과 폴더 확장 오류, NTFS 색인 순서와 파일 3만 개 제한 등을 고침. 쓰기는 새 공간에 쓴 뒤 마지막에 교체하는 방식으로 바꿈
+  - `FS/ext4.c` 추가(읽기 전용), MBR 논리 파티션 인식, 디스크 읽기 캐시, SATA 쓰기 대기 개선
+  - 탐색기 앱과 내장 탐색기, 콘솔 명령의 128개/64MB 제한 해제
+  - 호스트 무작위 시험과 QEMU 부팅으로 확인. 실제 PC와 Windows `chkdsk`로는 확인하지 못함. 문서: `Doc/JGOS_파일시스템_점검.md`
+- **JG OS 브라우저 준크롬 업데이트** (`Doc/JGOS_브라우저_준크롬_업데이트.md`)
+  - 부드러운 글꼴과 웹 글꼴, 동시 통신, 비동기 `fetch`, WebSocket, IndexedDB, brotli, 최신 CSS와 HTML 해석, DOM과 웹 API 보강(`js_dom3.js`, `js_dom4.js`)
+  - Chromium과 비교: 자바스크립트 405개 중 371개, 통신 28개 중 27개가 같음. jQuery, React, Vue, Alpine, lit 동작 확인
+  - 커널: 메모리 할당기가 빈 칸을 처음부터 찾던 문제 수정(`DynamicMemory.c`), `WSAPoll` 추가, 앱 스택 크기를 실행 파일 값에 맞춤
+  - QEMU에서 네이버 로그인 요청이 만들어지는 데까지 확인. 실기와 실제 계정 로그인 미확인
+- **JG OS에서 제조사의 Windows 랜카드 드라이버 실행** (`Doc/JGOS_Windows_드라이버_실행.md`)
+  - NDIS 6.x 유선랜 드라이버(`.inf`, `.sys`)를 고치지 않고 실행한다. `ndis.sys`(`DriverNdis.c`)와 `ntoskrnl.exe`, `hal.dll`(`DriverNtos.c`)의 함수를 새로 작성하고 IRQL, DPC, 인터럽트를 Windows 방식에 맞춤
+  - 서명된 실제 드라이버 `netkvm.sys`(Windows 10용, 8.1용)로 QEMU에서 주소 받기, 4MB 받기, 재설치 확인. 실제 랜카드와 실기 미확인. KMDF, 무선랜, 그래픽 드라이버는 동작하지 않음
+- **JG OS 스케줄러: 쉬는 태스크가 CPU를 잡아 앱이 느려지던 문제 수정** (`Task.c`, `Utility.c`)
+  - 스케줄러가 `Sleep()` 중인 태스크를 건너뛴다. 브라우저의 자바스크립트 계산이 QEMU에서 1.4 ~ 3.5배 빨라짐
+- **JG OS 내장 무선랜(RTL8821CE) 드라이버 작성** (`Doc/JGOS_내장_무선랜.md`)
+  - `rtwlane.sys`: Linux rtw88 코드와 펌웨어를 호환 계층 위에서 실행. 커널에 무선랜 등록 통로(`JG_Wlan...`) 추가, `wifimgr`에서 내장 카드 검색과 연결
+  - USB 동글에도 있던 문제 수정: 커널 `MemCmp`의 크기 비교 오류로 WPA2 연결이 가끔 실패, 검색에서 일부 공유기가 빠짐
+  - QEMU의 가상 카드와 가상 공유기로 연결, 4MB 받기, 재연결, 드라이버 재설치 확인. 실기 미확인
+- **JG OS 드라이버 시스템 구현: 드라이버 파일(.inf, .sys)로 장치 인식** (`Doc/JGOS_드라이버_시스템.md`)
+  - 커널: `WinApps/Drivers`의 INF에서 장치에 맞는 드라이버를 골라 `.sys`를 올리고 시작한다. 없으면 커널 드라이버를 쓴다 (`DriverManager.c`, `DriverKernel.c`, `DriverInf.c`, `DriverKit.h`). USB는 꽂고 뽑을 때 자동으로 처리
+  - 드라이버 파일 3개 작성: `rtl8139.sys`, `usbrndis.sys`(USB 테더링), `pcnet32.sys`
+  - 장치 관리자: 실제 동작 상태와 문제 코드 표시, `Install Driver`, `Rescan` 추가
+  - FAT32 폴더에 추가한 파일이 목록에 나타나지 않던 문제, 인터럽트를 함께 쓰기 시작할 때 멈출 수 있던 문제 수정
+  - QEMU에서 부팅, 설치, 재부팅, USB 꽂기와 뽑기, 손상 파일 확인. 실기 미확인. UHCI에서는 USB 네트워크가 느리고 OHCI는 미확인. 제조사의 Windows 드라이버는 대부분 동작하지 않음
+- **JG OS 브라우저: 네이버 로그인 버튼을 눌러도 반응이 없던 문제 수정** (`Doc/JGOS_브라우저_네이버_로그인.md`)
+  - 커널 `snprintf`가 `%.*s`를 처리하지 못해 `Referer`가 깨지고 CSS와 `login.js`를 받지 못함, `form.elements.이름`이 없음, 암호화 계산이 스크립트 제한 2초에 걸림: 세 가지 모두 수정
+  - 스크립트가 오래 걸리면 상태 줄에 표시. 주소창의 Enter가 새 페이지에 전달되던 문제 수정
+  - 실제 네이버 로그인 페이지를 QEMU에서 열어 로그인 요청이 만들어지는 데까지 확인. 실제 계정 로그인과 실기 미확인
 - **JG OS 비디오 플레이어 크기 조절, PPSSPP 오류 수정** (`Doc/JGOS_비디오플레이어_PPSSPP_화면크기.md`)
   - 비디오 플레이어: `Size -`, `Size +` 버튼 추가, `Full`은 화면 전체 사용. 영상도 창에 맞춰 커진다. MSVC 없이 만들도록 `videoplayer_crt.c`, `videoplayer_build.sh` 추가
   - PPSSPP: 메시지 창이 뜰 때 멈추던 `Critical Assert` 수정(커널이 가로 1920을 넘는 그림을 거절), 메시지 글자 표시, `Full(F11)` 동작, 창 최소 크기 980x646
   - QEMU에서 영상 4종류와 PPSSPP 시험 프로그램으로 확인, 실기 미확인
-- JG OS 빌드·실행 스크립트 추가(`JG_Pretty/os/build-run.ps1`): WSL에서 빌드한 뒤 USB 적용(`update-usb.ps1`)과 QEMU 실행 중 하나를 고른다. 모의 `wsl.exe`로 시험, Windows에서는 미확인.
+- JG OS 빌드·실행 스크립트 추가(`JG_Pretty/os/build-run.ps1`): WSL에서 빌드한 뒤 USB 적용(`update-usb.ps1`)과 QEMU 실행 중 하나를 고른다. 바뀐 파일만 빌드할지 전체를 새로 빌드할지도 고른다(`-Full`). 모의 `wsl.exe`로 시험, Windows에서는 미확인.
 - JG OS USB 업데이트 스크립트 추가(`JG_Pretty/os/update-usb.ps1`): 쓰던 USB를 찾아 커널, 앱, 드라이버만 덮어쓴다. 부팅 파일, 설정, 게임은 그대로 두고 이전 커널은 `Kernel64.old`로 남긴다. 모의 USB 폴더로 시험, Windows와 실제 USB에서는 미확인. 정리: `Doc/JGOS_USB에_빌드_적용하기.md`.
 
 ## 2026-12-24

@@ -668,6 +668,7 @@ number of words specified in the PRD table, ignoring any additional padding.**/
         __asm__ volatile("mfence" ::: "memory");
         port->ci = commandBit;
         start = GetTickCount();
+        unsigned loops = 0;
         while (port->ci & commandBit)
         {
             if ((port->is & HBA_PxIS_ERR_MASK) || GetTickCount() - start >= 5000)
@@ -679,7 +680,11 @@ number of words specified in the PRD table, ignoring any additional padding.**/
                     FreeMemory(dmaBuffer);
                 return 0;
             }
-            Sleep(1);
+            // Most writes end within microseconds in the cache of the drive, like the reads above
+            if (loops++ < 4000)
+                __asm__ volatile("pause");
+            else
+                Schedule();
         }
 
         int ok = (port->is & HBA_PxIS_ERR_MASK) == 0;

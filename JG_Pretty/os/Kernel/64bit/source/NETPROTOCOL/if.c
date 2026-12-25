@@ -158,13 +158,25 @@ netif_t *netif_create (struct netdev_t *dev)
 	netif_ipv6_addr (netif, ipv6_def, IF_CFG_TYPE_STATIC);
 	netif_gwv6_addr (netif, gwv6_def);
 
-	/* Add into interface list */
+	netif_attach (netif);
+	return netif;
+}
+
+/* Add into interface list */
+void netif_attach (netif_t *netif)
+{
 	netif->next = &netif_list;
 	netif->prev = netif_list.prev;
 	netif->prev->next = netif;
 	netif->next->prev = netif;
+}
 
-	return netif;
+/* Take an unplugged interface out of the list. Connections and running loops may still point to
+ * it, so it is not freed and keeps its own next pointer. */
+void netif_detach (netif_t *netif)
+{
+	netif->prev->next = netif->next;
+	netif->next->prev = netif->prev;
 }
 
 static void print_hex2 (unsigned char v)

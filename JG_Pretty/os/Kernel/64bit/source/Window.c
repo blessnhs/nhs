@@ -7,6 +7,7 @@
  */
 #include "Window.h"
 #include "Panel.h"
+#include "DriverManager.h"
 #include "VBE.h"
 #include "UEFIBootInfo.h"
 #include "Task.h"
@@ -1878,6 +1879,42 @@ QWORD GetTopWindowID( void )
 }
 
 /**
+ *  이 윈도우를 막고 있는 확인 창이나 파일 선택 창. 없으면 WINDOW_INVALIDID
+ */
+QWORD GetBlockingWindow( QWORD qwWindowID )
+{
+    WINDOW* pstWindow;
+    QWORD qwTaskID = 0;
+    QWORD qwResult = WINDOW_INVALIDID;
+    BOOL bFound = FALSE;
+
+    Lock( &( gs_stWindowManager.stLock ) );
+    pstWindow = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
+    while( pstWindow != NULL )
+    {
+        if( pstWindow->stLink.qwID == qwWindowID )
+        {
+            qwTaskID = pstWindow->qwTaskID;
+            bFound = ( pstWindow->dwFlags & WINDOW_FLAGS_MODAL ) == 0;
+        }
+        pstWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstWindow );
+    }
+    pstWindow = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
+    while( bFound && ( pstWindow != NULL ) )
+    {
+        if( ( pstWindow->qwTaskID == qwTaskID ) && ( pstWindow->dwFlags & WINDOW_FLAGS_MODAL ) &&
+            ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) )
+        {
+            qwResult = pstWindow->stLink.qwID;
+            break;
+        }
+        pstWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstWindow );
+    }
+    Unlock( &( gs_stWindowManager.stLock ) );
+    return qwResult;
+}
+
+/**
  *  윈도우의 Z 순서를 최상위로 만듦
  *      윈도우를 최상위로 이동시킴과 동시에 윈도우 선택과 선택 해제 이벤트를 전송
  */
@@ -1887,6 +1924,7 @@ BOOL MoveWindowToTop( QWORD qwWindowID )
     RECT stArea;
     DWORD dwFlags;
     QWORD qwTopWindowID;
+    QWORD qwBlockingID;
     EVENT stEvent;
     
     // 현재 윈도우 리스트에서 최상위 윈도우, 즉 선택된 윈도우의 ID를 반환
@@ -1951,6 +1989,12 @@ BOOL MoveWindowToTop( QWORD qwWindowID )
         SendEventToWindow( qwTopWindowID, &stEvent );   
         // 제목 표시줄을 선택되지 않은 상태로 업데이트
         UpdateWindowTitle( qwTopWindowID, FALSE );
+        // 답을 기다리는 창이 뒤로 숨으면 프로그램이 멈춘 것처럼 보인다
+        qwBlockingID = GetBlockingWindow( qwWindowID );
+        if( qwBlockingID != WINDOW_INVALIDID )
+        {
+            MoveWindowToTop( qwBlockingID );
+        }
         return TRUE;
     }
     
@@ -2172,6 +2216,46 @@ BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight )
     }
     
     return TRUE;
+}
+
+/**
+ *  사용자가 크기를 바꿀 수 있는 윈도우로 만들고 최소 크기를 정함
+ */
+void SetWindowResizable( QWORD qwWindowID, int iMinWidth, int iMinHeight )
+{
+    WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
+    if( pstWindow == NULL ) return;
+    pstWindow->dwFlags |= WINDOW_FLAGS_RESIZABLE;
+    pstWindow->iMinWidth = iMinWidth;
+    pstWindow->iMinHeight = iMinHeight;
+    DrawWindowTitle( qwWindowID, pstWindow->vcWindowTitle, TRUE );
+    Unlock( &( pstWindow->stLock ) );
+}
+
+void GetWindowMinSize( QWORD qwWindowID, int* piWidth, int* piHeight )
+{
+    WINDOW* pstWindow = GetWindow( qwWindowID );
+    *piWidth = WINDOW_WIDTH_MIN;
+    *piHeight = WINDOW_HEIGHT_MIN;
+    if( pstWindow == NULL ) return;
+    if( pstWindow->iMinWidth > *piWidth ) *piWidth = pstWindow->iMinWidth;
+    if( pstWindow->iMinHeight > *piHeight ) *piHeight = pstWindow->iMinHeight;
+}
+
+/**
+ *  X, Y좌표가 끌어서 크기를 바꾸는 오른쪽 아래 모서리에 있는지를 반환
+ */
+BOOL IsInResizeCorner( QWORD qwWindowID, int iX, int iY )
+{
+    WINDOW* pstWindow = GetWindow( qwWindowID );
+    if( ( pstWindow == NULL ) ||
+        ( ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) == 0 ) ||
+        ( pstWindow->dwFlags & WINDOW_FLAGS_MAXIMIZED ) )
+    {
+        return FALSE;
+    }
+    return iX > pstWindow->stArea.iX2 - 12 && iX <= pstWindow->stArea.iX2 &&
+           iY > pstWindow->stArea.iY2 - 12 && iY <= pstWindow->stArea.iY2;
 }
 
 /**
@@ -3082,6 +3166,21 @@ static BYTE gs_vwMouseBuffer[ MOUSE_CURSOR_WIDTH * MOUSE_CURSOR_HEIGHT ] =
     0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
 };
 
+// 마우스 커서를 그리지 않을 화면 영역 (커서를 숨기거나 직접 그리는 게임의 창)
+static RECT gs_stCursorHiddenArea;
+static volatile BOOL gs_bCursorHidden = FALSE;
+
+void SetCursorHiddenArea( const RECT* pstArea )
+{
+    if( pstArea == NULL )
+    {
+        gs_bCursorHidden = FALSE;
+        return;
+    }
+    gs_stCursorHiddenArea = *pstArea;
+    gs_bCursorHidden = TRUE;
+}
+
 /**
  *  X, Y 위치에 마우스 커서를 출력
  */
@@ -3090,6 +3189,13 @@ static void DrawCursor( int iX, int iY )
     int i;
     int j;
     BYTE* pbCurrentPos;
+
+    // 커서를 숨긴 프로그램의 화면 위에서는 그리지 않음
+    if( ( gs_bCursorHidden == TRUE ) &&
+        ( IsInRectangle( ( const RECT* ) &gs_stCursorHiddenArea, iX, iY ) == TRUE ) )
+    {
+        return;
+    }
 
     // 커서 데이터의 시작 위치를 설정
     pbCurrentPos = gs_vwMouseBuffer;
@@ -3942,7 +4048,11 @@ void DrawBackgroundImage( void )
     // 기본 프로시저럴 바탕화면을 렌더링
     DrawProceduralDesktopWallpaper( pstWindowManager->qwBackgoundWindowID );
 
-    // 사용자 커스텀 /bgr.jpg 파일이 존재할 때만 위에 덧그림
+    // 사용자 커스텀 /bgr.jpg 파일이 존재할 때만 위에 덧그림 (디스크를 찾은 뒤에 패널이 다시 그린다)
+    if( IsBootDevicesReady() == FALSE )
+    {
+        return ;
+    }
     fp = fl_fopen( "/bgr.jpg", "rb" );
     if( fp == NULL )
     {

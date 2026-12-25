@@ -6,11 +6,13 @@
 #include "../USB/array.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
+#include "../Synchronization.h"
 
 extern array(disk_t*) disks;
 
 static BLOCKDEV g_blockDevs[BLOCKDEV_MAX_DEVICES];
 static int g_blockDevCount = 0;
+static SPINLOCK g_cacheLock;
 
 const char* BlockDev_BusName(BLOCKDEV_BUS bus)
 {
@@ -107,6 +109,13 @@ static void addBlockDev(const BLOCKDEV* tmpl)
 
 void BlockDev_ScanAll(void)
 {
+    static BOOL lockReady = FALSE;
+    if (!lockReady)
+    {
+        InitializeSpinLock(&g_cacheLock);
+        lockReady = TRUE;
+    }
+    BlockDev_DropCache();
     g_blockDevCount = 0;
     MemSet(g_blockDevs, 0, sizeof(g_blockDevs));
 
@@ -233,10 +242,108 @@ BLOCKDEV* BlockDev_Get(int index)
     return &g_blockDevs[index];
 }
 
+// =============================================================================
+// Cache for small reads (directories, tables, bitmaps). Writes always go to the disk at once and only
+// remove the lines they touch.
+// =============================================================================
+#define BCACHE_LINES    1024            // * 4 KB
+#define BCACHE_SECTORS  8
+
+static BYTE*     g_cacheData;
+static BLOCKDEV* g_cacheDev[BCACHE_LINES];      // NULL = empty
+static QWORD     g_cacheTag[BCACHE_LINES];
+static DWORD     g_cacheGen;                    // Changes with every write: a line read meanwhile is not kept
+
+static DWORD bcache_slot(const BLOCKDEV* dev, QWORD line)
+{
+    return (DWORD)((line ^ (line >> 10) ^ ((QWORD)dev->id * 389)) % BCACHE_LINES);
+}
+
+void BlockDev_DropCache(void)
+{
+    LockForSpinLock(&g_cacheLock);
+    MemSet(g_cacheDev, 0, sizeof(g_cacheDev));
+    g_cacheGen++;
+    UnlockForSpinLock(&g_cacheLock);
+}
+
+static void bcache_forget(const BLOCKDEV* dev, QWORD lba, DWORD count)
+{
+    QWORD line;
+    LockForSpinLock(&g_cacheLock);
+    g_cacheGen++;
+    for (line = lba / BCACHE_SECTORS; line <= (lba + count - 1) / BCACHE_SECTORS; line++)
+    {
+        DWORD slot = bcache_slot(dev, line);
+        if (g_cacheDev[slot] == dev && g_cacheTag[slot] == line) g_cacheDev[slot] = NULL;
+    }
+    UnlockForSpinLock(&g_cacheLock);
+}
+
+static BOOL bcache_read(BLOCKDEV* dev, QWORD lba, DWORD count, BYTE* out)
+{
+    BYTE* tmp = NULL;
+    BOOL ok = TRUE;
+    while (count > 0 && ok)
+    {
+        QWORD line = lba / BCACHE_SECTORS;
+        DWORD in = (DWORD)(lba % BCACHE_SECTORS);
+        DWORD n = (count < BCACHE_SECTORS - in) ? count : BCACHE_SECTORS - in;
+        DWORD slot = bcache_slot(dev, line);
+        LockForSpinLock(&g_cacheLock);
+        BYTE* data = g_cacheData + (QWORD)slot * BCACHE_SECTORS * 512;
+        BOOL hit = g_cacheDev[slot] == dev && g_cacheTag[slot] == line;
+        if (hit) MemCpy(out, data + in * 512, (int)n * 512);
+        DWORD gen = g_cacheGen;
+        UnlockForSpinLock(&g_cacheLock);
+        if (!hit)
+        {
+            if (!tmp) tmp = (BYTE*)AllocateMemory(BCACHE_SECTORS * 512);
+            ok = tmp && dev->readSectors(dev, line * BCACHE_SECTORS, BCACHE_SECTORS, tmp);
+            if (ok)
+            {
+                MemCpy(out, tmp + in * 512, (int)n * 512);
+                LockForSpinLock(&g_cacheLock);
+                if (gen == g_cacheGen)
+                {
+                    MemCpy(data, tmp, BCACHE_SECTORS * 512);
+                    g_cacheDev[slot] = dev;
+                    g_cacheTag[slot] = line;
+                }
+                UnlockForSpinLock(&g_cacheLock);
+            }
+        }
+        out += n * 512;
+        lba += n;
+        count -= n;
+    }
+    if (tmp) FreeMemory(tmp);
+    return ok;
+}
+
 BOOL BlockDev_Read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
 {
     if (!dev || !dev->readSectors || !buf || count == 0)
         return FALSE;
+    if (dev->bus == BLOCKDEV_BUS_USB && (!dev->ctx || ((disk_t*)dev->ctx)->ejected))
+        return FALSE;
+    if (!g_cacheData)
+    {
+        BYTE* data = (BYTE*)AllocateMemory(BCACHE_LINES * BCACHE_SECTORS * 512);
+        LockForSpinLock(&g_cacheLock);
+        if (!g_cacheData)
+        {
+            g_cacheData = data;
+            data = NULL;
+        }
+        UnlockForSpinLock(&g_cacheLock);
+        if (data) FreeMemory(data);
+    }
+    // If the whole line cannot be read (bad sector next to it), read exactly what was asked for
+    if (g_cacheData && count <= 2 * BCACHE_SECTORS && dev->sectorSize == 512 &&
+        ((lba + count + BCACHE_SECTORS - 1) & ~(QWORD)(BCACHE_SECTORS - 1)) <= dev->totalSectors &&
+        bcache_read(dev, lba, count, (BYTE*)buf))
+        return TRUE;
     return dev->readSectors(dev, lba, count, buf);
 }
 
@@ -244,7 +351,10 @@ BOOL BlockDev_Write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
 {
     if (!dev || !dev->writeSectors || !buf || count == 0)
         return FALSE;
-    return dev->writeSectors(dev, lba, count, buf);
+    bcache_forget(dev, lba, count);
+    BOOL ok = dev->writeSectors(dev, lba, count, buf);
+    bcache_forget(dev, lba, count);
+    return ok;
 }
 
 static BOOL isDirectFilesystemBootSector(const BYTE* sec)
@@ -334,8 +444,21 @@ int BlockDev_ScanPartitions(BLOCKDEV* dev, PARTITION_INFO* outParts, int maxPart
 
     int count = 0;
 
-    // 1. Direct superfloppy filesystem at LBA 0 (NTFS / exFAT / FAT32 without MBR/GPT)
-    if (isDirectFilesystemBootSector(sec0))
+    // Linux file systems leave the first sector alone. Their superblock is in sector 2.
+    BOOL direct = isDirectFilesystemBootSector(sec0);
+    if (!direct)
+    {
+        BYTE* sb = (BYTE*)AllocateMemory(512);
+        const MBR_PART_ENTRY* pe = (const MBR_PART_ENTRY*)(sec0 + 446);
+        BOOL hasTable = sec0[510] == 0x55 && sec0[511] == 0xAA &&
+                        (pe[0].partType || pe[1].partType || pe[2].partType || pe[3].partType);
+        if (sb && !hasTable && BlockDev_Read(dev, 2, 1, sb) && *(WORD*)(sb + 56) == 0xEF53)
+            direct = TRUE;
+        if (sb) FreeMemory(sb);
+    }
+
+    // 1. Direct superfloppy filesystem at LBA 0 (NTFS / exFAT / FAT32 / ext without MBR/GPT)
+    if (direct)
     {
         outParts[0].dev = dev;
         outParts[0].startLBA = 0;
@@ -421,8 +544,8 @@ int BlockDev_ScanPartitions(BLOCKDEV* dev, PARTITION_INFO* outParts, int maxPart
     {
         if (mbrParts[i].partType == 0 || mbrParts[i].sectorCount == 0 || mbrParts[i].startLBA == 0)
             continue;
-        if (mbrParts[i].partType == 0x05 || mbrParts[i].partType == 0x0F)
-            continue; // skip extended container header itself
+        if (mbrParts[i].partType == 0x05 || mbrParts[i].partType == 0x0F || mbrParts[i].partType == 0x85)
+            continue; // logical partitions: below
         outParts[count].dev = dev;
         outParts[count].startLBA = mbrParts[i].startLBA;
         outParts[count].sectorCount = mbrParts[i].sectorCount;
@@ -430,6 +553,34 @@ int BlockDev_ScanPartitions(BLOCKDEV* dev, PARTITION_INFO* outParts, int maxPart
         outParts[count].isGPT = FALSE;
         outParts[count].partIndex = i;
         count++;
+    }
+
+    // 4. Logical partitions: a chain of small partition tables inside the extended partition
+    DWORD extBase = 0;
+    for (i = 0; i < 4 && !extBase; i++)
+        if (mbrParts[i].partType == 0x05 || mbrParts[i].partType == 0x0F || mbrParts[i].partType == 0x85)
+            extBase = mbrParts[i].startLBA;
+    DWORD ebr = extBase;
+    int index = 4, guard;
+    for (guard = 0; ebr != 0 && guard < 64 && count < maxParts; guard++, index++)
+    {
+        if (!BlockDev_Read(dev, ebr, 1, sec0) || sec0[510] != 0x55 || sec0[511] != 0xAA)
+            break;
+        // First entry: the partition, relative to this table. Second: the next table, relative to the first one.
+        if (mbrParts[0].partType != 0 && mbrParts[0].sectorCount != 0)
+        {
+            outParts[count].dev = dev;
+            outParts[count].startLBA = (QWORD)ebr + mbrParts[0].startLBA;
+            outParts[count].sectorCount = mbrParts[0].sectorCount;
+            outParts[count].mbrType = mbrParts[0].partType;
+            outParts[count].isGPT = FALSE;
+            outParts[count].partIndex = index;
+            count++;
+        }
+        DWORD next = (mbrParts[1].partType == 0x05 || mbrParts[1].partType == 0x0F || mbrParts[1].partType == 0x85)
+                     ? extBase + mbrParts[1].startLBA : 0;
+        if (next <= ebr) break;
+        ebr = next;
     }
 
     FreeMemory(sec0);

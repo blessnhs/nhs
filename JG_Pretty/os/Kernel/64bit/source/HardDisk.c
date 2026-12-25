@@ -154,6 +154,11 @@ static BOOL WaitForHDDReady(BOOL bPrimary)
         {
             return TRUE;
         }
+        // 드라이브가 있으면 회전을 시작하는 동안에도 Busy가 켜져 있다. 0이면 이 자리는 비어 있다
+        if( bStatus == 0 && ( GetTickCount() - qwStartTickCount ) >= 20 )
+        {
+            return FALSE;
+        }
         Sleep( 1 );
     }
     return FALSE;

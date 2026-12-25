@@ -16,6 +16,7 @@
 #include "USB/xhci.h"
 #include "USB/usb.h"
 #include "Task.h"
+#include "DriverManager.h"
 #include "WIN32/PELoader.h"
 #include <stdarg.h>
 
@@ -717,6 +718,8 @@ void DebugLog_ResolveSymbol(QWORD addr, char* out, int outCap)
 
     // 1. Check loaded Win32 PE/DLL address ranges first
     if (Win32_ResolveAddress(addr, out, outCap))
+        return;
+    if (DriverKernel_ResolveAddress(addr, out, outCap))
         return;
 
     // 2. Embedded kernel .text symbol table

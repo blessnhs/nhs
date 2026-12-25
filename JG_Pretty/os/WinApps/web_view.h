@@ -25,6 +25,10 @@ static int    g_pageEat = 0;            /* a script used the key: its character 
 static int    g_pageEdited = 0;         /* node of a text control that was typed into */
 static int    g_ctxOpen = 0;
 
+static void js_net_forget(TAB_STATE* t);
+#define NET_JS_KIND   901               /* requests of scripts */
+#define NET_FONT_KIND 902
+
 static int page_on(const TAB_STATE* t)
 {
     return t && t->page && g_engineOn && !t->viewSource && !g_readerMode && !t->isNaverPortal && !t->isWebtoonPortal && !t->isModernPage &&
@@ -36,6 +40,8 @@ static void page_drop(TAB_STATE* t)
     if (!t->page) return;
     WL_PAGE* p = t->page; int scripts = js_has_page(t->js);
     par_cancel_tab_kind(t, PAGE_IMG_KIND + (t->pageSerial & 0xFFFF));
+    net_cancel(t, NET_JS_KIND); net_cancel(t, NET_FONT_KIND);
+    js_net_forget(t);
     t->page = 0;
     if (scripts) js_reset(t->js);               /* they hold the canvases and node numbers of this page */
     for (int i = 0; i < PAGE_CANVASES; i++)
@@ -61,6 +67,9 @@ static void clip_put(TAB_STATE* t, const char* text);
 static void page_sheets(TAB_STATE* t, DWORD budget);
 static WL_PAGE* page_part(TAB_STATE* t, int frame, const char** base, int** sheet);
 static void part_resolve(TAB_STATE* t, int frame, const char* href, char* out, int cap);
+#define PAGE_FROM (MAX_URL + 700)           /* room for the headers of req_from */
+static int  page_script_wanted(const char* type);
+static void page_doc_free(HTTP_RESP* r) { if (r) { if (r->body) free(r->body); free(r); } }
 static void part_sheets(TAB_STATE* t, int frame, DWORD budget)
 {
     char href[MAX_URL], url[MAX_URL]; DWORD start = GetTickCount(); const char* base; int* at; WL_PAGE* p = page_part(t, frame, &base, &at);
@@ -73,15 +82,42 @@ static void part_sheets(TAB_STATE* t, int frame, DWORD budget)
         part_resolve(t, frame, href, url, sizeof(url));
         if (s_istarts(url, "file://") && s_istarts(t->url, "file://")) { int n = 0; char* f = page_file(url, &n); if (f) { wl_sheet_set(p, *at, f, (unsigned)n); free(f); } continue; }
         if (!s_istarts(url, "http") || net_is_blocked(url)) continue;
-        HTTP_RESP* r = (HTTP_RESP*)calloc(1, sizeof(HTTP_RESP));
-        if (!r) break;
-        DWORD left = budget - used;
-        char from[1400]; req_from(t->url, url, 's', "GET", 0, from, sizeof(from));
-        if (http_fetch_ex(url, 0, 0, 0, from, r, left < 4000 ? left : 4000) && r->body && r->statusCode == 200)
-            wl_sheet_set(p, *at, (const char*)r->body, r->bodyLen);
-        if (r->body) free(r->body);
-        free(r);
+        HTTP_RESP* r = 0; DWORD left = budget - used;
+        char from[PAGE_FROM]; req_from(t->url, url, 's', "GET", 0, from, sizeof(from));
+        if (net_doc(t, url, from, left < 4000 ? left : 4000, &r) && r->body && r->statusCode == 200) wl_sheet_set(p, *at, (const char*)r->body, r->bodyLen);
+        page_doc_free(r);
+        if (!t->page) return;
     }
+}
+
+/* Asks for a script or style sheet that will be needed soon */
+static void page_ahead(TAB_STATE* t, const char* href, int origin)
+{
+    char url[MAX_URL], from[PAGE_FROM];
+    if (!href || !href[0]) return;
+    page_resolve(t, href, url, sizeof(url));
+    if (!s_istarts(url, "http")) return;
+    req_from(t->url, url, 's', "GET", origin, from, sizeof(from));
+    net_ahead(t, url, from);
+}
+/* Everything the page starts with is on its way at the same time */
+static void page_ahead_all(TAB_STATE* t)
+{
+    char href[MAX_URL]; const char *src, *type, *code; char* list = 0;
+    for (int i = 0; i < 60 && wl_sheet_url(t->page, i, href, sizeof(href)); i++) if (href[0]) page_ahead(t, href, 0);
+    for (int i = 0, h; i < 60 && (h = wl_script(t->page, i, &src, &type, &code)); i++)
+        if (src && page_script_wanted(type)) { s_copy(href, src, sizeof(href)); page_ahead(t, href, s_ieq(type, "module")); }
+    if (wl_dom(t->page, 24, wl_dom(t->page, 1, 0, 0, 0, 0, 0), 0, "link[rel=modulepreload],link[rel=preload][as=script],link[rel=preload][as=style]", 0, &list) && list)
+        for (char* q = list; *q; )
+        {
+            int h = atoi(q); char* v = 0;
+            if (h > 0 && wl_dom(t->page, 15, h, 0, "href", 0, &v) && v) page_ahead(t, v, 1);
+            if (v) free(v);
+            while (*q >= '0' && *q <= '9') q++;
+            while (*q && !(*q >= '0' && *q <= '9')) q++;
+        }
+    if (list) free(list);
+    net_step();
 }
 
 /* Builds the page from t->rawBody and fetches its style sheets */
@@ -96,6 +132,7 @@ static void page_open(TAB_STATE* t)
     t->pageFrag[0] = '\0';
     const char* frag = strchr(t->url, '#');
     if (frag) s_copy(t->pageFrag, frag + 1, sizeof(t->pageFrag));
+    page_ahead_all(t);
     page_sheets(t, PAGE_CSS_BUDGET);
 }
 
@@ -200,7 +237,7 @@ static int page_frame_load(TAB_STATE* t)
     }
     else if (s_istarts(url, "http") && !net_is_blocked(url))
     {
-        HTTP_RESP* r = (HTTP_RESP*)calloc(1, sizeof(HTTP_RESP)); char from[1400]; req_from(t->url, url, 's', "GET", 0, from, sizeof(from));
+        HTTP_RESP* r = (HTTP_RESP*)calloc(1, sizeof(HTTP_RESP)); char from[PAGE_FROM]; req_from(t->url, url, 's', "GET", 0, from, sizeof(from));
         if (r && http_fetch_ex(url, 0, 0, 0, from, r, 4000) && r->body && r->statusCode == 200 && s_istarts(r->contentType, "text/html"))
         {
             /* Some sites do not want to be shown inside of others */
@@ -230,10 +267,63 @@ static void page_frame_go(TAB_STATE* t, const WL_HIT* hit, int newTab)
     else page_nav(t, url);
 }
 
+/* "data:font/woff2;base64,..." */
+static int data_bytes(const char* src, img_u8** raw, img_u32* len)
+{
+    const char* comma = strchr(src, ','); int b64 = 0;
+    *raw = 0; *len = 0;
+    for (const char* q = src; comma && q < comma; q++) if (s_istarts(q, ";base64")) b64 = 1;
+    return comma && b64 && img_base64_decode(comma + 1, (img_u32)strlen(comma + 1), raw, len);
+}
+/* A file of the folder WinApps/Fonts */
+static unsigned char* font_file(const char* name, unsigned* len)
+{
+    char path[200]; const char* dir = g_auth ? g_auth->storageDir : ""; const char* up = 0;
+    for (const char* c = dir; *c; c++) if (*c == '/' && s_ieq(c, "/webbrowser")) up = c;
+    if (up) snprintf(path, sizeof(path), "%.*s/Fonts/%s", (int)(up - dir), dir, name); else snprintf(path, sizeof(path), "%s/Fonts/%s", dir[0] ? dir : "C:/WinApps", name);
+    HANDLE h = CreateFileA(path, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0); unsigned char* d = 0; DWORD n, rd = 0;
+    if (h == INVALID_HANDLE_VALUE || !h) return 0;
+    n = GetFileSize(h, 0);
+    if (n > 0 && n < 32U * 1024 * 1024 && (d = (unsigned char*)malloc(n)) && !(ReadFile(h, d, n, &rd, 0) && rd == n)) { free(d); d = 0; }
+    CloseHandle(h);
+    *len = n;
+    return d;
+}
+
+/* Fonts of the page (@font-face). They are needed as soon as text uses them. */
+static void page_font_cb(NET_REQ* r, int what)
+{
+    TAB_STATE* t = r->tab; const char* base; int* sh; WL_PAGE* p; int ok;
+    if (what != NET_END || !t->page || !(p = page_part(t, r->idx / 1000, &base, &sh))) return;
+    ok = r->ok && r->resp->statusCode == 200 && r->resp->bodyLen > 0;
+    wl_font_set(p, r->idx % 1000, r->ctype, ok ? r->resp->body : 0, ok ? r->resp->bodyLen : 0);
+    t->pageNews = 1;
+}
+static void page_fonts(TAB_STATE* t)
+{
+    char url[MAX_URL], from[PAGE_FROM]; int i;
+    for (int fr = 0; fr <= wl_frames(t->page); fr++)
+    {
+        const char *base, *src; int* sh; WL_PAGE* p = page_part(t, fr, &base, &sh);
+        while (p && (i = wl_font_next(p)) >= 0)
+        {
+            t->pageNews = 1;
+            if (!(src = wl_font_url(p, i))) { wl_font_set(p, i, "", 0, 0); continue; }
+            if (s_istarts(src, "data:")) { img_u8* raw; img_u32 n; char key[96]; int ok = data_bytes(src, &raw, &n); snprintf(key, sizeof(key), "data:%u:%.60s", (unsigned)strlen(src), strlen(src) > 400 ? src + strlen(src) / 2 : src); wl_font_set(p, i, key, ok ? raw : 0, ok ? n : 0); if (raw) free(raw); continue; }
+            part_resolve(t, fr, src, url, sizeof(url));
+            if (wl_font_have(p, i, url)) continue;
+            if (s_istarts(url, "file://") && s_istarts(t->url, "file://")) { int n = 0; char* d = page_file(url, &n); wl_font_set(p, i, url, (unsigned char*)d, (unsigned)n); if (d) free(d); continue; }
+            req_from(t->url, url, 's', "GET", 1, from, sizeof(from));
+            if (!s_istarts(url, "http") || !net_start(t, NET_FONT_KIND, fr * 1000 + i, url, from, url, 0, 0, 0, 10000, page_font_cb)) wl_font_set(p, i, url, 0, 0);
+        }
+    }
+}
+
+static void js_net_flush(TAB_STATE* t);
 /* From the timer: loads images; returns 1 when the page has to be painted */
 static int page_tick(TAB_STATE* t, DWORD now)
 {
-    char src[MAX_URL], url[MAX_URL], ref[512]; int idx, rx = 0, kind;
+    char src[MAX_URL], url[MAX_URL], ref[PAGE_FROM]; int idx, kind;
     if (!page_on(t)) return 0;
     if (t->pageRan && (t->scrollY != t->pageLastY || t->pageLastW != g_rcView.right - g_rcView.left))
     {
@@ -274,7 +364,10 @@ static int page_tick(TAB_STATE* t, DWORD now)
             if (r) { page_after_js(t); return 1; }
         }
     }
-    if (par_has_active(t, kind)) par_step_all(&rx);
+    page_fonts(t);
+    net_step();
+    js_net_flush(t);
+    if (!t->page) return 1;
     /* Several images in a row share one layout */
     if (!t->pageNews || (par_has_active(t, kind) && now - t->pagePaintTick < 200)) return 0;
     t->pageNews = 0; t->pagePaintTick = now;
@@ -336,6 +429,7 @@ static void page_follow(TAB_STATE* t, const char* href, int newTab)
         if (t->js) js_eval(t->js, href + 11, (int)strlen(href + 11), 0, 0);
         return;
     }
+    if (open_magnet(t, href)) return;
     if (href[0] == '#') { s_copy(url, t->url, sizeof(url)); char* h = strchr(url, '#'); if (h) *h = '\0'; if (strlen(url) + strlen(href) < sizeof(url)) snprintf(url + strlen(url), sizeof(url) - strlen(url), "%s", href); }
     else page_resolve(t, href, url, sizeof(url));
     if (!newTab) page_nav(t, url);
@@ -408,6 +502,29 @@ static char* page_file(const char* url, int* len)
     }
     return text;
 }
+/* The modules that a module names are fetched side by side: looks for  from "..."  and  import "..."  */
+static void module_ahead(TAB_STATE* t, const char* base, const char* s, int len)
+{
+    char name[MAX_URL], url[MAX_URL], from[PAGE_FROM]; int found = 0;
+    for (int i = 0; i + 8 < len && found < 40; i++)
+    {
+        int k;
+        if (s[i] == 'f' && s[i + 1] == 'r' && s[i + 2] == 'o' && s[i + 3] == 'm') k = i + 4;
+        else if (s[i] == 'i' && memcmp(s + i, "import", 6) == 0) k = i + 6;
+        else continue;
+        while (k < len && (s[k] == ' ' || s[k] == '\n')) k++;
+        if (k + 3 >= len || (s[k] != '"' && s[k] != '\'') || (s[k + 1] != '.' && s[k + 1] != '/' && s[k + 1] != 'h')) continue;
+        int o = 0, e = k + 1;
+        while (e < len && s[e] != s[k] && s[e] != '\n' && o < MAX_URL - 1) name[o++] = s[e++];
+        if (e >= len || s[e] != s[k]) continue;
+        name[o] = '\0'; i = e; found++;
+        if (name[0] == 'h' && !s_istarts(name, "http")) continue;
+        resolve_rel_url(base, name, url, sizeof(url));
+        if (!s_istarts(url, "http")) continue;
+        req_from(t->url, url, 's', "GET", 1, from, sizeof(from));
+        net_ahead(t, url, from);
+    }
+}
 /* Address and text of a module for the script engine */
 static int js_cb_module(void* ctx, const char* base, const char* name, char* outUrl, int cap, char** body, int* len)
 {
@@ -420,12 +537,11 @@ static int js_cb_module(void* ctx, const char* base, const char* name, char* out
     *body = 0;
     if (s_istarts(outUrl, "file://")) return (*body = page_file(outUrl, len)) != 0;
     if (net_is_blocked(outUrl)) return 0;
-    HTTP_RESP* r = (HTTP_RESP*)calloc(1, sizeof(HTTP_RESP));
-    if (!r) return 0;
-    char from[1400]; req_from(t->url, outUrl, 's', "GET", 1, from, sizeof(from));
-    if (http_fetch_ex(outUrl, 0, 0, 0, from, r, 5000) && r->body && r->statusCode == 200 && r->bodyLen > 0) { *body = (char*)r->body; *len = (int)r->bodyLen; r->body = 0; }
-    if (r->body) free(r->body);
-    free(r);
+    HTTP_RESP* r = 0;
+    char from[PAGE_FROM]; req_from(t->url, outUrl, 's', "GET", 1, from, sizeof(from));
+    if (net_doc(t, outUrl, from, 6000, &r) && r->body && r->statusCode == 200 && r->bodyLen > 0) { *body = (char*)r->body; *len = (int)r->bodyLen; r->body = 0; }
+    page_doc_free(r);
+    if (*body) module_ahead(t, outUrl, *body, *len);
     return *body != 0;
 }
 
@@ -462,18 +578,18 @@ static void page_run_scripts(TAB_STATE* t)
             else
             {
                 page_resolve(t, s, url, sizeof(url));
-                if (s_istarts(url, "http") && !net_is_blocked(url) && (r = (HTTP_RESP*)calloc(1, sizeof(HTTP_RESP))))
+                if (s_istarts(url, "http") && !net_is_blocked(url))
                 {
                     snprintf(t->status, sizeof(t->status), "Loading script %d of %d...", i + 1, n);
                     t->extScriptCount++;
-                    char from[1400]; req_from(t->url, url, 's', "GET", mod[i], from, sizeof(from));
-                    if (http_fetch_ex(url, 0, 0, 0, from, r, 5000) && r->body && r->statusCode == 200 && r->bodyLen > 0 && r->bodyLen <= 4U * 1024 * 1024)
+                    char from[PAGE_FROM]; req_from(t->url, url, 's', "GET", mod[i], from, sizeof(from));
+                    if (net_doc(t, url, from, 6000, &r) && r->body && r->statusCode == 200 && r->bodyLen > 0 && r->bodyLen <= 12U * 1024 * 1024)
                     {
+                        if (mod[i]) module_ahead(t, url, (const char*)r->body, (int)r->bodyLen);
                         if (mod[i]) js_eval_module(t->js, url, (const char*)r->body, (int)r->bodyLen);
                         else js_eval(t->js, (const char*)r->body, (int)r->bodyLen, 0, 0);
                     }
-                    if (r->body) free(r->body);
-                    free(r);
+                    page_doc_free(r);
                 }
                 else if (s_istarts(url, "file://"))
                 {
@@ -493,15 +609,270 @@ static void page_run_scripts(TAB_STATE* t)
     t->pageNews = 1;
 }
 
+/* ---- fetch, XMLHttpRequest, WebSocket and EventSource. What happens is kept until the timer hands it to the script engine,
+ * because a script may be running (and waiting for a file) when an answer arrives. */
+enum { JSN_STREAM = 1, JSN_SOCKET = 2, JSN_NOCORS = 4, JSN_MANUAL = 8, JSN_ERROR = 16 };
+typedef struct JS_NEWS { struct JS_NEWS* next; TAB_STATE* tab; int id, what, status, len; char *hdrs, *url; BYTE* data; } JS_NEWS;
+static JS_NEWS *g_jsNews = 0, **g_jsNewsEnd = &g_jsNews;
+typedef struct {            /* user of the request */
+    int   flags, cred;
+    char  mine[300];        /* origin of the page */
+    /* a question to the other site comes first (preflight); then these are for the request itself */
+    int   ask, len; char *method, *url, *extra, *names; BYTE* body;
+} JS_REQ;
+static struct { char key[600]; DWORD until; } g_corsOk[16];
+
+static void js_req_drop(void* u)
+{
+    JS_REQ* q = (JS_REQ*)u;
+    if (q->method) free(q->method);
+    if (q->url) free(q->url);
+    if (q->extra) free(q->extra);
+    if (q->names) free(q->names);
+    if (q->body) free(q->body);
+    free(q);
+}
+static void js_news(TAB_STATE* t, int id, int what, int status, const char* hdrs, const char* url, const void* data, int len)
+{
+    JS_NEWS* e = (JS_NEWS*)calloc(1, sizeof(JS_NEWS));
+    if (!e) return;
+    e->tab = t; e->id = id; e->what = what; e->status = status;
+    e->hdrs = net_copy(hdrs); e->url = net_copy(url);
+    if (len > 0 && (e->data = (BYTE*)malloc((size_t)len))) { memcpy(e->data, data, (size_t)len); e->len = len; }
+    *g_jsNewsEnd = e; g_jsNewsEnd = &e->next;
+}
+static void js_news_free(JS_NEWS* e) { if (e->hdrs) free(e->hdrs); if (e->url) free(e->url); if (e->data) free(e->data); free(e); }
+static void js_net_forget(TAB_STATE* t)
+{
+    for (JS_NEWS** p = &g_jsNews; *p; ) if ((*p)->tab == t) { JS_NEWS* e = *p; *p = e->next; js_news_free(e); } else p = &(*p)->next;
+    for (g_jsNewsEnd = &g_jsNews; *g_jsNewsEnd; g_jsNewsEnd = &(*g_jsNewsEnd)->next) {}
+}
+static void js_net_flush(TAB_STATE* t)
+{
+    int serial = t->pageSerial; DWORD t0 = GetTickCount();
+    while (t->page && t->pageSerial == serial && GetTickCount() - t0 < 40)
+    {
+        JS_NEWS** p = &g_jsNews; JS_NEWS* e;
+        while (*p && (*p)->tab != t) p = &(*p)->next;
+        if (!(e = *p)) return;
+        *p = e->next;
+        for (g_jsNewsEnd = &g_jsNews; *g_jsNewsEnd; g_jsNewsEnd = &(*g_jsNewsEnd)->next) {}
+        js_net_event(t->js, e->id, e->what, e->status, e->hdrs ? e->hdrs : "", e->url ? e->url : "", e->data, e->len);
+        t->jsNeedsRepaint = 1;
+        js_news_free(e);
+    }
+}
+
+/* May the page read this answer? Pages of other sites are only readable if they allow it: without this rule
+ * any page could read the mail of somebody who is signed in. */
+static int cors_ok(const JS_REQ* q, const HTTP_RESP* p)
+{
+    char theirs[300], val[300];
+    if (!q->mine[0]) return 1;              /* a page on this computer */
+    url_origin(p->finalUrl, theirs, sizeof(theirs));
+    if (strcmp(theirs, q->mine) == 0 && !q->ask) return 1;
+    if (!header_value(p->headers, "Access-Control-Allow-Origin", val, sizeof(val))) return 0;
+    if (strcmp(val, q->mine) != 0 && !(strcmp(val, "*") == 0 && q->cred != 2)) return 0;
+    return q->cred != 2 || (header_value(p->headers, "Access-Control-Allow-Credentials", val, sizeof(val)) && s_ieq(val, "true"));
+}
+static char* script_visible(const char* h)          /* cookies are not for scripts */
+{
+    size_t n = strlen(h), o = 0; char* out = (char*)malloc(n + 1);
+    while (out && *h)
+    {
+        const char* e = h; while (*e && *e != '\n') e++;
+        if (*e) e++;
+        if (!s_istarts(h, "Set-Cookie")) { memcpy(out + o, h, (size_t)(e - h)); o += (size_t)(e - h); }
+        h = e;
+    }
+    if (out) out[o] = '\0';
+    return out;
+}
+static int in_list(const char* list, const char* name, int n)
+{
+    for (const char* p = list; *p; )
+    {
+        const char* e; while (*p == ' ' || *p == ',') p++;
+        for (e = p; *e && *e != ',' && *e != ' '; e++) {}
+        if (e - p == n) { int k = 0; while (k < n && (p[k] | 32) == (name[k] | 32)) k++; if (k == n) return 1; }
+        if (e - p == 1 && *p == '*') return 1;
+        p = e;
+    }
+    return 0;
+}
+static void js_req_cb(NET_REQ* r, int what);
+static int js_req_go(TAB_STATE* t, int id, JS_REQ* q, const char* url, const char* extra, const void* body, int len, DWORD timeoutMs)
+{
+    int f = (q->flags & JSN_STREAM ? NET_STREAM : 0) | (q->flags & JSN_SOCKET ? NET_SOCKET | NET_FRESH : 0) | (q->flags & (JSN_MANUAL | JSN_ERROR) ? NET_MANUAL : 0);
+    NET_REQ* r = net_start(t, NET_JS_KIND, id, url, extra, "text/plain;charset=UTF-8", body, len, f, timeoutMs, js_req_cb);
+    if (!r) { js_req_drop(q); return 0; }
+    r->user = q; r->drop = js_req_drop;
+    return 1;
+}
+static void js_req_cb(NET_REQ* r, int what)
+{
+    JS_REQ* q = (JS_REQ*)r->user; HTTP_RESP* p = r->resp; char* h; int st;
+    if (what == NET_DATA) { js_news(r->tab, r->idx, 2, 0, 0, 0, r->part, r->partLen); return; }
+    st = p ? p->statusCode : 0;
+    if (what == NET_END && r->streaming) { js_news(r->tab, r->idx, r->ok ? 3 : 0, st, "", r->url, 0, 0); return; }
+    if (q->ask)
+    {
+        char allow[2048]; int ok = r->ok && st >= 200 && st < 300 && cors_ok(q, p), n; const char* a;
+        if (ok && !s_ieq(q->method, "GET") && !s_ieq(q->method, "HEAD") && !s_ieq(q->method, "POST"))
+            ok = header_value(p->headers, "Access-Control-Allow-Methods", allow, sizeof(allow)) && in_list(allow, q->method, (int)strlen(q->method));
+        if (ok && q->names[0])
+        {
+            if (!header_value(p->headers, "Access-Control-Allow-Headers", allow, sizeof(allow))) ok = 0;
+            for (a = q->names; ok && *a; a += n) { while (*a == ',') a++; for (n = 0; a[n] && a[n] != ','; n++) {} if (n && !in_list(allow, a, n)) ok = 0; }
+        }
+        if (!ok) { js_news(r->tab, r->idx, 0, 0, "", "The other site does not allow this request (CORS)", 0, 0); return; }
+        n = header_value(p->headers, "Access-Control-Max-Age", allow, sizeof(allow)) ? atoi(allow) : 5;
+        {
+            static int at = 0; char key[600];
+            snprintf(key, sizeof(key), "%s %s %d %s %.300s", q->mine, q->method, q->cred, q->names, q->url);
+            s_copy(g_corsOk[at].key, key, sizeof(key)); g_corsOk[at].until = GetTickCount() + (DWORD)(n < 0 ? 0 : n > 7200 ? 7200 : n) * 1000U;
+            at = (at + 1) % 16;
+        }
+        r->user = 0; q->ask = 0;
+        { char *u = q->url, *x = q->extra; BYTE* b = q->body; q->url = q->extra = 0; q->body = 0;
+          if (!js_req_go(r->tab, r->idx, q, u, x, b, q->len, r->timeoutMs)) js_news(r->tab, r->idx, 0, 0, "", "Out of memory", 0, 0);
+          free(u); free(x); if (b) free(b); }
+        return;
+    }
+    if (what == NET_END && !r->ok) { js_news(r->tab, r->idx, 0, 0, "", p && p->errorMsg[0] ? p->errorMsg : "Failed to fetch", 0, 0); return; }
+    if ((q->flags & JSN_MANUAL) && st >= 300 && st < 400 && p->location[0]) { js_news(r->tab, r->idx, 3, -1, "", r->url, 0, 0); return; }
+    if ((q->flags & JSN_ERROR) && st >= 300 && st < 400 && p->location[0]) { js_news(r->tab, r->idx, 0, 0, "", "The answer is a redirect", 0, 0); return; }
+    if (!(q->flags & JSN_SOCKET) && !cors_ok(q, p))
+    {
+        if (q->flags & JSN_NOCORS) js_news(r->tab, r->idx, 3, -2, "", r->url, 0, 0);
+        else js_news(r->tab, r->idx, 0, 0, "", "The other site does not let this page read the answer (CORS)", 0, 0);
+        r->dead = 1;
+        return;
+    }
+    h = script_visible(p->headers);
+    js_news(r->tab, r->idx, what == NET_HEAD ? 1 : 3, st, h, r->url, what == NET_HEAD ? 0 : p->body, what == NET_HEAD ? 0 : (int)p->bodyLen);
+    if (h) free(h);
+}
+
+static int simple_header(const char* h, int n, const char* v)
+{
+    static const char* ok[] = { "accept", "accept-language", "content-language", "range", 0 };
+    for (int i = 0; ok[i]; i++) if ((int)strlen(ok[i]) == n && s_istarts(h, ok[i])) return 1;
+    if (n == 12 && s_istarts(h, "content-type"))
+        return s_istarts(v, "text/plain") || s_istarts(v, "application/x-www-form-urlencoded") || s_istarts(v, "multipart/form-data");
+    return 0;
+}
+
+static int js_cb_net(void* ctx, int op, int id, const char* method, const char* url, const char* hdrs, const void* body, int len, int flags)
+{
+    TAB_STATE* t = (TAB_STATE*)ctx; char full[MAX_URL], theirs[300], names[1024]; JS_REQ* q; char *own, *extra; int cross, web, cookies, plain, o = 0, r; size_t cap;
+    if (!t) return 0;
+    if (op == 1 || op == 2)
+    {
+        for (NET_REQ* x = g_net; x; x = x->next)
+            if (!x->dead && x->kind == NET_JS_KIND && x->tab == t && x->idx == id)
+            {
+                if (op == 1) { net_kill(x); net_sweep(); return 1; }
+                if (x->fd < 0 || !x->streaming) return 0;
+                return (x->tls ? tls_write(x->tls, (const tls_u8*)body, len) : ws_tls_send((void*)(long long)x->fd, (const tls_u8*)body, len)) == len;
+            }
+        return 0;
+    }
+    if (!url || !method) return 0;
+    if (flags & JSN_SOCKET) snprintf(full, sizeof(full), "%s%s", s_istarts(url, "wss:") ? "https:" : "http:", strchr(url, ':') ? strchr(url, ':') + 1 : url);
+    else if (s_istarts(url, "http://") || s_istarts(url, "https://")) s_copy(full, url, sizeof(full));
+    else resolve_rel_url(t->url, url, full, sizeof(full));
+    if (s_istarts(full, "about:api/"))
+    {
+        const char* json = "{\"ok\":true,\"browser\":\"JG Mini Web Browser Pro\",\"engine\":\"QuickJS ES2023\"}";
+        js_news(t, id, 3, 200, "Content-Type: application/json\r\n", full, json, (int)strlen(json));
+        return 1;
+    }
+    if (s_istarts(full, "about:drive-api/") && drive_page(t))
+    {
+        char* a = drive_api(t, url);        /* url: the parameters can be longer than full */
+        if (a) { js_news(t, id, 3, 200, "Content-Type: application/json\r\n", "about:drive-api", a, (int)strlen(a)); free(a); }
+        else js_news(t, id, 0, 0, "", "Out of memory", 0, 0);
+        return 1;
+    }
+    if (s_istarts(full, "file://") && s_istarts(t->url, "file://"))
+    {
+        int n = 0; char* f = page_file(full, &n);
+        if (f) { js_news(t, id, 3, 200, "", full, f, n); free(f); } else js_news(t, id, 0, 0, "", "File not found", 0, 0);
+        return 1;
+    }
+    if (!s_istarts(full, "http://") && !s_istarts(full, "https://")) return 0;
+    if (!(q = (JS_REQ*)calloc(1, sizeof(JS_REQ)))) return 0;
+    q->flags = flags;
+    plain = s_ieq(method, "GET") || s_ieq(method, "HEAD");
+    web = s_istarts(t->url, "http://") || s_istarts(t->url, "https://");
+    own = script_headers(hdrs, &q->cred);
+    if (own && drive_page(t))
+    {
+        char* k = drive_bearer(t, full); char* both = k ? (char*)malloc(strlen(own) + strlen(k) + 1) : 0;
+        if (both) { snprintf(both, strlen(own) + strlen(k) + 1, "%s%s", k, own); free(own); own = both; q->flags |= JSN_ERROR; }
+        if (k) free(k);
+    }
+    if (web) url_origin(t->url, q->mine, sizeof(q->mine));
+    url_origin(full, theirs, sizeof(theirs));
+    cross = strcmp(q->mine, theirs) != 0;
+    cookies = web && (q->cred == 2 || (q->cred == 1 && !cross) || (flags & JSN_SOCKET));
+    cap = PAGE_FROM + (own ? strlen(own) : 0) + 200;
+    extra = (char*)malloc(cap);
+    if (!own || !extra) { if (own) free(own); if (extra) free(extra); js_req_drop(q); return 0; }
+    req_from(t->url, full, cookies ? 's' : 'n', method, cross || (flags & JSN_SOCKET), extra, PAGE_FROM);
+    snprintf(extra + strlen(extra), cap - strlen(extra), "%s%s", own, flags & JSN_SOCKET ? "Upgrade: websocket\r\n" : "");
+    if (flags & JSN_SOCKET)     /* these two are not for scripts to choose; js_dom3.js gives them in the first line */
+    {
+        const char* k = strstr(hdrs, "\1ws="); size_t at = strlen(extra);
+        if (k) { k += 4; while (*k && *k != '\1' && at + 3 < cap) extra[at++] = *k++; extra[at] = '\0'; }
+    }
+    /* Names of the headers that need the consent of the other site */
+    names[0] = '\0';
+    for (const char* h = own; *h; )
+    {
+        int n = 0, v; while (h[n] && h[n] != ':') n++;
+        for (v = n + 1; h[v] == ' '; v++) {}
+        if (!simple_header(h, n, h + v) && o + n + 2 < (int)sizeof(names)) { if (o) names[o++] = ','; for (int k = 0; k < n; k++) names[o++] = (char)(h[k] >= 'A' && h[k] <= 'Z' ? h[k] | 32 : h[k]); names[o] = '\0'; }
+        while (*h && *h != '\n') h++;
+        if (*h) h++;
+    }
+    free(own);
+    if (plain) { body = 0; len = 0; }
+    if (web && cross && !(flags & (JSN_SOCKET | JSN_NOCORS)) && (names[0] || !(plain || s_ieq(method, "POST"))))
+    {
+        char key[600]; int known = 0;
+        snprintf(key, sizeof(key), "%s %s %d %s %.300s", q->mine, method, q->cred, names, full);
+        for (int i = 0; i < 16; i++) if (g_corsOk[i].key[0] && strcmp(g_corsOk[i].key, key) == 0 && (int)(g_corsOk[i].until - GetTickCount()) > 0) known = 1;
+        if (!known)
+        {
+            char* pre = (char*)malloc(PAGE_FROM + 1400); int f = q->flags;
+            q->ask = 1; q->method = net_copy(method); q->url = net_copy(full); q->extra = extra; q->names = net_copy(names); q->len = len;
+            if (body && (q->body = (BYTE*)malloc((size_t)len + 1))) memcpy(q->body, body, (size_t)len);
+            if (!pre || !q->method || !q->url || !q->names) { if (pre) free(pre); js_req_drop(q); return 0; }
+            req_from(t->url, full, 'n', "OPTIONS", 1, pre, PAGE_FROM);
+            snprintf(pre + strlen(pre), 1300, "Access-Control-Request-Method: %s\r\n%s%s%s", method, names[0] ? "Access-Control-Request-Headers: " : "", names, names[0] ? "\r\n" : "");
+            q->flags = JSN_MANUAL;
+            r = js_req_go(t, id, q, full, pre, 0, 0, 30000);
+            if (r) q->flags = f;
+            free(pre);
+            return r;
+        }
+    }
+    r = js_req_go(t, id, q, full, extra, plain ? 0 : body ? body : "", plain ? 0 : len, 60000);
+    free(extra);
+    return r;
+}
+
 /* Host side of js_dom.h */
 static int js_cb_dom(void* ctx, int op, int node, int num, const char* a, const char* b, char** out)
 {
     TAB_STATE* t = (TAB_STATE*)ctx;
     if (!t || !t->page) return 0;
     if (op == 0) return 1;
-    if (op == 52 || op == 53)                   /* navigator.userAgent, document.referrer */
+    if (op == 54 || op == 53)                   /* navigator.userAgent, document.referrer */
     {
-        const char* s = op == 52 ? site_ua(t->url) : t->referrer; int n = s ? (int)strlen(s) : 0;
+        const char* s = op == 54 ? page_ua(t->url) : t->referrer; int n = s ? (int)strlen(s) : 0;
         if (!out || !(*out = (char*)malloc((size_t)n + 1))) return 0;
         if (n) memcpy(*out, s, (size_t)n);
         (*out)[n] = '\0';
@@ -630,7 +1001,9 @@ static void page_click(TAB_STATE* t, int mx, int my, int ctrl)
     if (js_page_event(t->js, node, "click", cx, cy, 0, ctrl, 0) || !t->page || t->pageSerial != serial) { page_after_js(t); return; }
     page_fresh(t);
     blank = page_blank_target(t, node);
+    int chosen = wl_control_node(t->page, wl_focus_control(t->page));     /* what the page's click handler put the focus on */
     wl_act(t->page, node, x, y, &hit);
+    if (chosen && chosen != before && wl_focus_control(t->page) < 0) wl_dom(t->page, 35, chosen, 1, 0, 0, 0);
     page_hit(t, &hit, before, ctrl || blank);
     page_after_js(t);
 }
@@ -728,23 +1101,26 @@ static void page_typed(TAB_STATE* t)
     js_page_event(t->js, n, "input", 0, 0, 0, 0, 0);
     if (t->page) page_after_js(t);
 }
+static int g_pageKeyDown[256];      /* the page (pageSerial) that was told about the key going down */
 /* Before anything else sees a key. Returns 1 if a script used it. */
 static int page_key_script(TAB_STATE* t, int vk, int ctrl, int shift)
 {
     int n;
     g_pageEat = 0;
     if (!t->pageRan) return 0;
+    g_pageKeyDown[vk & 255] = t->pageSerial;
     n = wl_control_node(t->page, wl_focus_control(t->page));
     if (!n) n = wl_dom(t->page, 2, 0, 0, 0, 0, 0);
     g_pageEat = js_page_event(t->js, n, "keydown", 0, 0, vk == JG_KEY_HOME ? 36 : vk == JG_KEY_END ? 35 : vk >= 'A' && vk <= 'Z' && !shift ? vk + 32 : vk, ctrl, shift);
     if (page_after_js(t)) paint_all();
     return g_pageEat || !t->page;
 }
-/* A key was released */
+/* A key was released. Not told to a page that did not see it go down: Enter in the address bar comes up in the new page */
 static int page_key_up(TAB_STATE* t, int vk)
 {
     int n;
-    if (!t->pageRan) return 0;
+    if (!t->pageRan || g_pageKeyDown[vk & 255] != t->pageSerial) return 0;
+    g_pageKeyDown[vk & 255] = 0;
     n = wl_control_node(t->page, wl_focus_control(t->page));
     if (!n) n = wl_dom(t->page, 2, 0, 0, 0, 0, 0);
     js_page_event(t->js, n, "keyup", 0, 0, vk == JG_KEY_HOME ? 36 : vk == JG_KEY_END ? 35 : vk >= 'A' && vk <= 'Z' ? vk + 32 : vk, 0, 0);

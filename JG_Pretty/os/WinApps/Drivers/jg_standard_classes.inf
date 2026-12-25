@@ -13,78 +13,91 @@ DriverVer   = 12/16/2026,10.0.22621.1
 %AHCI.Desc%   = AHCI.Inst,   PCI\CC_010601
 %XHCI.Desc%   = XHCI.Inst,   PCI\CC_0C0330
 %EHCI.Desc%   = EHCI.Inst,   PCI\CC_0C0320
+%OHCI.Desc%   = OHCI.Inst,   PCI\CC_0C0310
+%UHCI.Desc%   = UHCI.Inst,   PCI\CC_0C0300
+%IDE.Desc%    = IDE.Inst,    PCI\CC_0101
+%HOST.Desc%   = BRIDGE.Inst, PCI\CC_0600
+%ISA.Desc%    = BRIDGE.Inst, PCI\CC_0601
+%BRIDGE.Desc% = BRIDGE.Inst, PCI\CC_0604
 %HDA.Desc%    = HDA.Inst,    PCI\CC_040300
+%AC97.Desc%   = AC97.Inst,   PCI\CC_0401
 %VGA.Desc%    = VGA.Inst,    PCI\CC_030000
 %USBMSD.Desc% = USBMSD.Inst, USB\CLASS_08&SUBCLASS_06
+%USBUFI.Desc% = USBMSD.Inst, USB\CLASS_08&SUBCLASS_04
 %USBHID.Desc% = USBHID.Inst, USB\CLASS_03
 %USBUVC.Desc% = USBUVC.Inst, USB\CLASS_0E
 %USBAUD.Desc% = USBAUD.Inst, USB\CLASS_01
 %USBHUB.Desc% = USBHUB.Inst, USB\CLASS_09
 
+; %11%\Kernel64.bin = the driver is part of the JG OS kernel and is chosen by the service name
 [NVME.Inst.Services]
-AddService = stornvme, 2, NVME.Svc
-[NVME.Svc]
-ServiceBinary = %12%\stornvme.sys
+AddService = nvme, 2, Kernel.Svc
 
 [AHCI.Inst.Services]
-AddService = storahci, 2, AHCI.Svc
-[AHCI.Svc]
-ServiceBinary = %12%\storahci.sys
+AddService = ahci, 2, Kernel.Svc
 
 [XHCI.Inst.Services]
-AddService = USBXHCI, 2, XHCI.Svc
-[XHCI.Svc]
-ServiceBinary = %12%\USBXHCI.SYS
+AddService = xhci, 2, Kernel.Svc
 
 [EHCI.Inst.Services]
-AddService = usbehci, 2, EHCI.Svc
-[EHCI.Svc]
-ServiceBinary = %12%\usbehci.sys
+AddService = ehci, 2, Kernel.Svc
+
+[OHCI.Inst.Services]
+AddService = ohci, 2, Kernel.Svc
+
+[UHCI.Inst.Services]
+AddService = uhci, 2, Kernel.Svc
+
+[IDE.Inst.Services]
+AddService = ide_ata, 2, Kernel.Svc
+
+[BRIDGE.Inst.Services]
+AddService = pci_bridge, 2, Kernel.Svc
 
 [HDA.Inst.Services]
-AddService = HDAudBus, 2, HDA.Svc
-[HDA.Svc]
-ServiceBinary = %12%\hdaudbus.sys
+AddService = hda_audio, 2, Kernel.Svc
+
+[AC97.Inst.Services]
+AddService = ac97_audio, 2, Kernel.Svc
 
 [VGA.Inst.Services]
-AddService = BasicDisplay, 2, VGA.Svc
-[VGA.Svc]
-ServiceBinary = %12%\BasicDisplay.sys
+AddService = uefi_gop, 2, Kernel.Svc
 
 [USBMSD.Inst.Services]
-AddService = USBSTOR, 2, USBMSD.Svc
-[USBMSD.Svc]
-ServiceBinary = %12%\USBSTOR.SYS
+AddService = usb_msd, 2, Kernel.Svc
 
 [USBHID.Inst.Services]
-AddService = HidUsb, 2, USBHID.Svc
-[USBHID.Svc]
-ServiceBinary = %12%\hidusb.sys
+AddService = usb_hid, 2, Kernel.Svc
 
 [USBUVC.Inst.Services]
-AddService = usbvideo, 2, USBUVC.Svc
-[USBUVC.Svc]
-ServiceBinary = %12%\usbvideo.sys
+AddService = usb_video, 2, Kernel.Svc
 
 [USBAUD.Inst.Services]
-AddService = usbaudio, 2, USBAUD.Svc
-[USBAUD.Svc]
-ServiceBinary = %12%\usbaudio.sys
+AddService = usb_audio, 2, Kernel.Svc
 
 [USBHUB.Inst.Services]
-AddService = USBHUB3, 2, USBHUB.Svc
-[USBHUB.Svc]
-ServiceBinary = %12%\USBHUB3.SYS
+AddService = usb_hub, 2, Kernel.Svc
+
+[Kernel.Svc]
+ServiceBinary = %11%\Kernel64.bin
 
 [Strings]
-MSFT        = "Microsoft Standard Windows Drivers"
+MSFT        = "JG OS"
 NVME.Desc   = "Standard NVM Express Controller"
 AHCI.Desc   = "Standard SATA AHCI Controller"
 XHCI.Desc   = "USB xHCI Compliant Host Controller"
 EHCI.Desc   = "Standard Enhanced PCI to USB Host Controller"
+OHCI.Desc   = "Standard OpenHCD USB Host Controller"
+UHCI.Desc   = "Standard Universal PCI to USB Host Controller"
+IDE.Desc    = "Standard Dual Channel PCI IDE Controller"
+HOST.Desc   = "PCI Host Bridge"
+ISA.Desc    = "PCI to ISA Bridge"
+BRIDGE.Desc = "PCI to PCI Bridge"
+AC97.Desc   = "AC'97 Audio Controller"
 HDA.Desc    = "High Definition Audio Controller"
-VGA.Desc    = "Microsoft Basic Display Adapter (UEFI GOP)"
+VGA.Desc    = "Basic Display Adapter (UEFI GOP)"
 USBMSD.Desc = "USB Mass Storage Device"
+USBUFI.Desc = "USB Floppy Disk Drive"
 USBHID.Desc = "USB Input Device (HID)"
 USBUVC.Desc = "USB Video Device (UVC Camera)"
 USBAUD.Desc = "USB Audio Device"

@@ -43,6 +43,8 @@
 // 윈도우 최소화 / 최대화 상태
 #define WINDOW_FLAGS_MINIMIZED          0x00000010
 #define WINDOW_FLAGS_MAXIMIZED          0x00000020
+// 답할 때까지 같은 태스크의 다른 윈도우를 막는 확인 창, 파일 선택 창
+#define WINDOW_FLAGS_MODAL              0x00000040
 // 윈도우 기본 속성, 제목 표시줄과 프레임을 모두 그리고 화면에 윈도우를 보이게 설정
 #define WINDOW_FLAGS_DEFAULT        ( WINDOW_FLAGS_SHOW | WINDOW_FLAGS_DRAWFRAME | \
                                       WINDOW_FLAGS_DRAWTITLE )
@@ -222,6 +224,10 @@ typedef struct kWindowStruct
     // 최대화 이전 복원 영역
     RECT stRestoreArea;
 
+    // 크기를 바꿀 때의 최소 크기 (0이면 WINDOW_WIDTH_MIN, WINDOW_HEIGHT_MIN)
+    int iMinWidth;
+    int iMinHeight;
+
     // 이벤트 큐와 큐에서 사용할 버퍼
     QUEUE stEventQueue;
     EVENT* pstEventBuffer;
@@ -298,6 +304,8 @@ typedef struct kWindowManagerStruct
     BOOL bWindowResizeMode;    
     QWORD qwResizingWindowID;
     RECT stResizingWindowArea;
+    // TRUE이면 오른쪽 아래 모서리를 끌고 있음
+    BOOL bResizeFromBottom;
     
     // 화면 업데이트용 비트맵 버퍼의 어드레스
     BYTE* pbDrawBitmap;
@@ -372,8 +380,12 @@ QWORD FindWindowByTitle( const char* pcTitle );
 BOOL IsWindowExist( QWORD qwWindowID );
 QWORD GetTopWindowID( void );
 BOOL MoveWindowToTop( QWORD qwWindowID );
+QWORD GetBlockingWindow( QWORD qwWindowID );
 BOOL IsInTitleBar( QWORD qwWindowID, int iX, int iY );
 BOOL IsInCloseButton( QWORD qwWindowID, int iX, int iY );
+void SetWindowResizable( QWORD qwWindowID, int iMinWidth, int iMinHeight );
+void GetWindowMinSize( QWORD qwWindowID, int* piWidth, int* piHeight );
+BOOL IsInResizeCorner( QWORD qwWindowID, int iX, int iY );
 BOOL kIsInResizeButton( QWORD qwWindowID, int iX, int iY );
 BOOL IsInMaximizeButton( QWORD qwWindowID, int iX, int iY );
 BOOL IsInMinimizeButton( QWORD qwWindowID, int iX, int iY );
@@ -432,6 +444,7 @@ BOOL DrawText( QWORD qwWindowID, int iX, int iY, COLOR stTextColor,
 static void DrawCursor( int iX, int iY );
 void MoveCursor( int iX, int iY );
 void GetCursorPosition( int* piX, int* piY );
+void SetCursorHiddenArea( const RECT* pstArea );
 BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth, 
         int iHeight );
 void DrawBackgroundImage( void );

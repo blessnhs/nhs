@@ -5,11 +5,10 @@ typedef struct { float a, b, c, d, e, f; } MAT;            /* x' = a x + c y + e
 typedef struct { float x, y; } PT;
 typedef struct { PT* v; int n, cap; int* sub; int nsub, capSub; } PATH;     /* sub: start of every part; closed parts end with their first point */
 typedef struct { u8 kind; u32 col; const char* id; int idn; } PAINTSRC;     /* 0 none, 1 colour, 2 url(#id) */
-typedef struct { PAINTSRC fill, stroke; float sw, op, fop, sop, fs, dash[8], doff, miter; int ndash; u32 color; u8 even, cap, join, anchor, bold, hide; } SSTY;
+typedef struct { PAINTSRC fill, stroke; float sw, op, fop, sop, fs, dash[8], doff, miter; int ndash; u32 color; u8 even, cap, join, anchor, italic, hide, base; short wght; const char* ff; } SSTY;
 typedef struct { float x0, y0, x1, y1; int dir; } EDGE;
 typedef struct { CHUNK* mem; SN* root; u32* px; int w, h; EDGE* e; int ne, capE; const char* css; int cssn; CX* cx; int budget; } SVG;
 
-static float fabs_(float v) { return v < 0 ? -v : v; }
 static float sqrt_(float v) { float r; if (!(v > 0)) return 0; __asm__("sqrtss %1, %0" : "=x"(r) : "x"(v)); return r; }
 static float sin_(float a)
 {
@@ -505,7 +504,10 @@ static void sv_prop(SVG* g, SSTY* s, const char* n, int nl, const char* v, int l
     else if (P("stroke-dasharray")) { s->ndash = 0; while (s->ndash < 4 && numf(&v, e, &x)) { s->dash[s->ndash++] = fabs_(x); while (v < e && is_name((u8)*v)) ++v; } if (s->ndash & 1) for (int i = 0, k = s->ndash; i < k; ++i) s->dash[s->ndash++] = s->dash[i]; }
     else if (P("stroke-dashoffset")) { if (numf(&v, e, &x)) s->doff = x; }
     else if (P("font-size")) { if (numf(&v, e, &x)) s->fs = v < e && *v == 'e' ? x * s->fs : v < e && *v == '%' ? x * s->fs / 100 : x; }
-    else if (P("font-weight")) s->bold = starts(v, "bold") || *v >= '6';
+    else if (P("font-weight")) s->wght = (short)weight_num(v, e);
+    else if (P("font-style")) s->italic = !starts(v, "normal");
+    else if (P("font-family")) s->ff = pstr(&g->mem, v, l);
+    else if (P("dominant-baseline")) s->base = starts(v, "middle") || starts(v, "central") ? 1 : starts(v, "hanging") || starts(v, "text-before") ? 2 : 0;
     else if (P("text-anchor")) s->anchor = starts(v, "middle") ? 1 : starts(v, "end") ? 2 : 0;
     else if (P("display")) s->hide = starts(v, "none");
     else if (P("visibility")) s->hide = starts(v, "hidden");
@@ -610,29 +612,42 @@ static void draw_path(SVG* g, const MAT* m, PATH* p, const SSTY* s)
     }
     if (s->sw > 0 && make_shade(g, &s->stroke, &sh, m, b, s)) { stroke_path(g, m, p, s); raster(g, 0, &sh, s->op * s->sop); }
 }
+/* The same for a colour that is premultiplied already */
+static u32 over_p(u32 d, u32 v, float op)
+{
+    u32 a = (u32)(op * 256 + 0.5f), r = 0, k = 255 - ((v >> 24) * a >> 8);
+    for (int i = 0; i < 32; i += 8) { u32 c = ((v >> i & 255) * a >> 8) + (d >> i & 255) * k / 255; r |= (c > 255 ? 255 : c) << i; }
+    return r;
+}
 /* Letters that start at q (canvas pixels), dx dy further along the turned line. st->fs is the size in pixels */
 static void text_run(SVG* g, const MAT* m, PT q, const char* b, int o, const STYLE* st, float dx, float dy, const SHADE* sh, float op)
 {
     float sc = mat_scale(m), ca = sc > 0 ? m->a / sc : 1, sa = sc > 0 ? m->b / sc : 0, cc = sc > 0 ? m->c / sc : 0, cd = sc > 0 ? m->d / sc : 1; int flat = fabs_(sa) < 0.01f && fabs_(cc) < 0.01f && fabs_(ca - 1) < 0.02f && fabs_(cd - 1) < 0.02f;
-    float x0 = dx, top = dy - st->fs * 0.8125f, det = ca * cd - sa * cc;
+    float x0 = dx, det = ca * cd - sa * cc; int prev = ' ';
     if (!(fabs_(det) >= 0.001f) || !(fabs_(q.x) < 1e6f) || !(fabs_(q.y) < 1e6f) || !(fabs_(dx) < 1e6f)) return;
     for (int i = 0; i < o; )
     {
-        int c; i += utf8_next(b + i, o - i, &c); if (c < 32) c = ' ';
-        const GLYPH* gl = c == ' ' ? 0 : glyph(c, maxi(1, (int)(st->fs + 0.5f)), st->bold, 0);
+        int c; i += text_next(b + i, o - i, st, prev, &c); if (c < 32) c = ' ';
+        float adv = char_adv(c, prev, st); PICK k = *pick(c, st); prev = c;
+        float at = q.x + x0 + adv - (k.adv * st->fs + st->lspace) + 4096.0f; int px = (int)(at * 4 + 0.5f), sub = flat && at > 0 ? px & 3 : 0;
+        const GLY* gl = c == ' ' || k.how > 1 || at < -60000 ? 0 : gly_of(&k, c, st->fs, sub, sh->kind ? 0xFF000000 : sh->solid);
         if (gl && flat)
         {
-            int gx = (int)(q.x + x0 + 4096.5f) - 4096, gy = (int)(q.y + top + 4096.5f) - 4096;
+            int gx = (px >> 2) - 4096 + gl->x, gy = (int)(q.y + dy + 4096.5f) - 4096 + gl->y;
             for (int y = 0; y < gl->h; ++y) for (int x = 0; x < gl->w; ++x)
-                if (gl->px[y * gl->w + x] && gx + x >= 0 && gx + x < g->w && gy + y >= 0 && gy + y < g->h)
-                { u32* d = g->px + (gy + y) * g->w + gx + x; *d = over(*d, shade_at(sh, (float)(gx + x) + 0.5f, (float)(gy + y) + 0.5f), (int)((float)gl->px[y * gl->w + x] * op)); }
+            {
+                if (gx + x < 0 || gx + x >= g->w || gy + y < 0 || gy + y >= g->h) continue;
+                u32* d = g->px + (gy + y) * g->w + gx + x;
+                if (gl->color) { u32 v = ((const u32*)gl->px)[y * gl->w + x]; if (v >> 24) *d = over_p(*d, v, op); }
+                else if (gl->px[y * gl->w + x]) { u32 v = shade_at(sh, (float)(gx + x) + 0.5f, (float)(gy + y) + 0.5f); *d = over(*d, v, (int)((float)gly_cov(gl->px[y * gl->w + x], v) * op)); }
+            }
         }
         else if (gl)
         {
-            float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f;
-            for (int k = 0; k < 4; ++k)
+            float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f, left = x0 + (float)gl->x, top = dy + (float)gl->y;
+            for (int k2 = 0; k2 < 4; ++k2)
             {
-                float u = x0 + (k & 1 ? (float)gl->w : 0), v = top + (k & 2 ? (float)gl->h : 0), x = q.x + u * ca + v * cc, y = q.y + u * sa + v * cd;
+                float u = left + (k2 & 1 ? (float)gl->w : 0), v = top + (k2 & 2 ? (float)gl->h : 0), x = q.x + u * ca + v * cc, y = q.y + u * sa + v * cd;
                 if (x < bx0) bx0 = x;
                 if (x > bx1) bx1 = x;
                 if (y < by0) by0 = y;
@@ -640,14 +655,21 @@ static void text_run(SVG* g, const MAT* m, PT q, const char* b, int o, const STY
             }
             for (int y = maxi(0, (int)by0 - 1); y < g->h && (float)y < by1 + 1; ++y) for (int x = maxi(0, (int)bx0 - 1); x < g->w && (float)x < bx1 + 1; ++x)
             {
-                float X = (float)x + 0.5f - q.x, Y = (float)y + 0.5f - q.y, u = (X * cd - Y * cc) / det - x0 - 0.5f, v = (Y * ca - X * sa) / det - top - 0.5f;
+                float X = (float)x + 0.5f - q.x, Y = (float)y + 0.5f - q.y, u = (X * cd - Y * cc) / det - left - 0.5f, v = (Y * ca - X * sa) / det - top - 0.5f;
                 if (u <= -1 || v <= -1 || u >= (float)gl->w || v >= (float)gl->h) continue;
-                int iu = (int)(u + 1) - 1, iv = (int)(v + 1) - 1; float fu = u - (float)iu, fv = v - (float)iv, a = 0;
-                for (int k = 0; k < 4; ++k) { int p = iu + (k & 1), r = iv + (k >> 1); if (p >= 0 && r >= 0 && p < gl->w && r < gl->h) a += (float)gl->px[r * gl->w + p] * (k & 1 ? fu : 1 - fu) * (k & 2 ? fv : 1 - fv); }
-                if (a >= 1) { u32* d = g->px + y * g->w + x; *d = over(*d, shade_at(sh, (float)x + 0.5f, (float)y + 0.5f), (int)(a * op)); }
+                int iu = (int)(u + 1) - 1, iv = (int)(v + 1) - 1; float fu = u - (float)iu, fv = v - (float)iv, a[4] = {0, 0, 0, 0};
+                for (int k2 = 0; k2 < 4; ++k2)
+                {
+                    int p = iu + (k2 & 1), r = iv + (k2 >> 1); float z = (k2 & 1 ? fu : 1 - fu) * (k2 & 2 ? fv : 1 - fv);
+                    if (p < 0 || r < 0 || p >= gl->w || r >= gl->h) continue;
+                    if (gl->color) for (int m2 = 0; m2 < 4; ++m2) a[m2] += (float)gl->px[(r * gl->w + p) * 4 + m2] * z; else a[3] += (float)gl->px[r * gl->w + p] * z;
+                }
+                if (a[3] < 1) continue;
+                u32* d = g->px + y * g->w + x;
+                *d = gl->color ? over_p(*d, (u32)a[0] | (u32)a[1] << 8 | (u32)a[2] << 16 | (u32)a[3] << 24, op) : over(*d, shade_at(sh, (float)x + 0.5f, (float)y + 0.5f), (int)(a[3] * op));
             }
         }
-        x0 += char_width(c, st);
+        x0 += adv;
     }
 }
 static void draw_svg_text(SVG* g, const MAT* m, const SN* n, const SSTY* s, float* px, float* py)
@@ -655,13 +677,13 @@ static void draw_svg_text(SVG* g, const MAT* m, const SN* n, const SSTY* s, floa
     char b[512]; int o = 0, sp = 1; const char *t = n->text, *e = t ? t + n->xn : 0; STYLE st; memset(&st, 0, sizeof(st)); float sc = mat_scale(m), w = 0; SHADE sh; float box[4] = {0, 0, 1, 1};
     *px = sv_num(n, "x", *px, (float)g->w) + sv_num(n, "dx", 0, 1); *py = sv_num(n, "y", *py, (float)g->h) + sv_num(n, "dy", 0, 1);
     for (; t && t < e && o < 500; ++t) { if (is_sp((u8)*t)) { if (!sp) b[o++] = ' '; sp = 1; } else if (*t == '&') { static const char* const en[] = {"&amp;", "&", "&lt;", "<", "&gt;", ">", "&quot;", "\"", "&#39;", "'"}; int k = 0; for (; k < 10; k += 2) if (starts(t, en[k])) break; b[o++] = k < 10 ? *en[k + 1] : '&'; if (k < 10) t += slen(en[k]) - 1; sp = 0; } else { b[o++] = *t; sp = 0; } }
-    b[o] = 0; st.fs = s->fs * sc; st.bold = s->bold;
-    if (st.fs > 180) st.fs = 180;
+    b[o] = 0; st.fs = s->fs * sc; st.wght = s->wght ? s->wght : 400; st.italic = s->italic; st.ff = s->ff; st.font = fset_of(g->cx ? g->cx->p : 0, s->ff, st.wght, s->italic);
+    if (st.fs > 1000) st.fs = 1000;
     if (st.fs < 1 || !make_shade(g, &s->fill, &sh, m, box, s)) return;
-    for (int i = 0; i < o; ) { int c; i += utf8_next(b + i, o - i, &c); w += char_width(c, &st); }
+    for (int i = 0, prev = ' '; i < o; ) { int c; i += text_next(b + i, o - i, &st, prev, &c); w += char_adv(c, prev, &st); prev = c; }
     PT q = mat_pt(m, *px, *py);
     if (sc > 0) *px += w / sc;
-    text_run(g, m, q, b, o, &st, s->anchor == 1 ? -w / 2 : s->anchor == 2 ? -w : 0, 0, &sh, s->op * s->fop);
+    text_run(g, m, q, b, o, &st, s->anchor == 1 ? -w / 2 : s->anchor == 2 ? -w : 0, s->base == 1 ? st.fs * fmet(&st)->xh / 2 : s->base ? st.fs * fmet(&st)->asc : 0, &sh, s->op * s->fop);
 }
 static MAT view_mat(const SN* n, float x, float y, float w, float h)
 {
@@ -705,7 +727,9 @@ static void sv_draw(SVG* g, SN* n, MAT m, const SSTY* up, int depth, int used)
         m = mat_mul(m, t);
         if (ieqn(q->name, q->nn, "symbol"))
         {
-            SSTY z = s; sv_style(g, &z, q); int k; float dw = W, dh = H; const char* vb = sv_attr(q, "viewbox", &k); float b[4];
+            SSTY z = s; sv_style(g, &z, q); int k = 0; float dw = W, dh = H; SN* top = g->root->first; float b[4];
+            while (top && !ieqn(top->name, top->nn, "svg")) top = top->next;
+            const char* vb = top ? sv_attr(top, "viewbox", &k) : 0;        /* as large as the picture, in its own units */
             if (vb) { const char* e = vb + k; int i = 0; while (i < 4 && numf(&vb, e, &b[i])) ++i; if (i == 4) { dw = b[2]; dh = b[3]; } }
             m = mat_mul(m, view_mat(q, 0, 0, sv_num(n, "width", dw, W), sv_num(n, "height", dh, H)));
             for (SN* a = q->first; a; a = a->next) sv_draw(g, a, m, &z, depth + 1, 0);

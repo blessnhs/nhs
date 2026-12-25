@@ -59,14 +59,21 @@ try {
         if (-not (Test-Path $exe)) { continue }
         New-Item -ItemType Directory -Force "$usb\WinApps\$($dir.Name)" | Out-Null
         Copy-Item -Force $exe "$usb\WinApps\$($dir.Name)\"
+        Copy-Item -Force "$src\WinApps\$($dir.Name)\*.dll" "$usb\WinApps\$($dir.Name)\"
         $apps++
     }
     Write-Host "앱: ${apps}개 복사 완료"
 
     New-Item -ItemType Directory -Force "$usb\WinApps\Drivers" | Out-Null
     Copy-Item -Force "$src\WinApps\Drivers\*" "$usb\WinApps\Drivers\" -Include *.sys, *.inf, *.bin
+    Copy-Item -Force "$src\WinApps\*.txt" "$usb\WinApps\"
+    Copy-Item -Force "$src\WinApps\jgtorrent\*.txt" "$usb\WinApps\jgtorrent\" -Exclude settings.txt
     Copy-Item -Force "$src\WinApps\jgrt.dll" "$usb\WinApps\"
     Write-Host '드라이버: 복사 완료'
+
+    New-Item -ItemType Directory -Force "$usb\WinApps\Fonts" | Out-Null
+    Copy-Item -Force "$src\WinApps\Fonts\*.woff2" "$usb\WinApps\Fonts\"
+    Write-Host '글꼴: 복사 완료'
 
     Write-Host "`n[완료] '하드웨어 안전하게 제거'를 한 뒤 USB를 뽑으세요." -ForegroundColor Green
     $exitCode = 0

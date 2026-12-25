@@ -20,18 +20,56 @@
 #include "HangulIME.h"
 #include "DebugLog.h"
 
-#define SETTINGS_WIN_W      660
-#define SETTINGS_WIN_H      470
+#include "DriverManager.h"
+#include "NetworkSettings.h"
+#include "Panel.h"
+#include "UserSettings.h"
+#include "Mouse.h"
+#include "WIN32/Win32API.h"
 
-#define SETTINGS_TAB_HW     0
-#define SETTINGS_TAB_NET    1
-#define SETTINGS_TAB_AUDIO  2
-#define SETTINGS_TAB_THEME  3
-#define SETTINGS_TAB_COUNT  4
+#define SETTINGS_WIN_W      800
+#define SETTINGS_WIN_H      500
+#define SETTINGS_SIDE_W     150
 
-static const char* gs_vpcTabNames[ SETTINGS_TAB_COUNT ] = {
-    "Hardware", "Network", "Audio", "Theme & IME"
+enum { PAGE_MOUSE, PAGE_KEYBOARD, PAGE_DISPLAY, PAGE_SOUND, PAGE_NETWORK, PAGE_DEVICE, PAGE_SYSTEM, PAGE_COUNT };
+
+static const char* const gs_vpcPages[ PAGE_COUNT ] = {
+    "마우스", "키보드와 한글", "화면과 시계", "소리", "네트워크", "장치와 드라이버", "시스템 정보"
 };
+
+// Everything that can be clicked is noted while the page is drawn, so the drawing and the clicks always agree
+enum
+{
+    ACT_PAGE = 1,       // value: page
+    ACT_SET,            // *target = value
+    ACT_SLIDER,         // *target = min + steps of the position
+    ACT_VOLUME, ACT_MUTE, ACT_THEME, ACT_IME, ACT_LAUNCH, ACT_NETSETTINGS,
+    ACT_DHCP, ACT_BEEP, ACT_CHIME, ACT_RESCAN, ACT_DEFAULT, ACT_DBLTEST
+};
+typedef struct
+{
+    RECT stArea;
+    int iAction, iValue;
+    int* piTarget;
+    int iMin, iStep, iSteps;
+    const char* pcExe;
+} HOTSPOT;
+
+typedef struct
+{
+    QWORD qwWinID;
+    int iPage;
+    HOTSPOT vstSpot[ 48 ];
+    int iSpots;
+    int iDragSpot;                      // slider that is being moved, -1 = none
+    char vcText[ 128 ];                 // typing test
+    int iTextLength;
+    HANGUL_IME_STATE stIME;
+    char vcStatus[ 160 ];               // result of the last button
+    QWORD qwLastClick;
+    int iDoubleClicks;
+    COLOR stText, stSub, stAccent, stCard, stBorder, stButton;
+} SETTINGSWINDOW;
 
 static void PlayUnifiedTone( DWORD freqHz, DWORD durMs )
 {
@@ -52,98 +90,306 @@ static void FormatIPv4( DWORD ip, char* out )
              ( int )( ( ip >> 24 ) & 0xFF ) );
 }
 
-static void DrawSettingsUI( QWORD qwWinID, int iActiveTab,
-                            const char* pcTestText, const char* pcAudioStatus )
+static HOTSPOT* AddSpot( SETTINGSWINDOW* s, int x1, int y1, int x2, int y2, int iAction, int iValue )
+{
+    static HOTSPOT s_stNone;
+    HOTSPOT* h = &s_stNone;
+    if( s->iSpots < ( int )( sizeof( s->vstSpot ) / sizeof( s->vstSpot[ 0 ] ) ) ) h = &s->vstSpot[ s->iSpots++ ];
+    MemSet( h, 0, sizeof( *h ) );
+    SetRectangleData( x1, y1, x2, y2, &h->stArea );
+    h->iAction = iAction;
+    h->iValue = iValue;
+    return h;
+}
+
+// UTF-8 text, returns its width
+static int Text( SETTINGSWINDOW* s, int x, int y, COLOR stColor, const char* pcText )
+{
+    char vcKr[ 160 ];
+    int iLength = kStrLen( Win32_Utf8ToKr( pcText, vcKr, sizeof( vcKr ) ) );
+    DrawText( s->qwWinID, x, y, stColor, COLOR_TRANSPARENT, vcKr, iLength );
+    return iLength * FONT_ENGLISHWIDTH;
+}
+
+static HOTSPOT* Button( SETTINGSWINDOW* s, int x, int y, int w, const char* pcText, BOOL bOn, int iAction, int iValue )
+{
+    char vcKr[ 96 ];
+    int iWidth = kStrLen( Win32_Utf8ToKr( pcText, vcKr, sizeof( vcKr ) ) ) * FONT_ENGLISHWIDTH;
+    DrawRect( s->qwWinID, x, y, x + w, y + 28, bOn ? s->stButton : s->stCard, TRUE );
+    DrawRect( s->qwWinID, x, y, x + w, y + 28, bOn ? s->stAccent : s->stBorder, FALSE );
+    DrawText( s->qwWinID, x + ( w - iWidth ) / 2, y + 7, bOn ? RGB( 255, 255, 255 ) : s->stText, COLOR_TRANSPARENT, vcKr, kStrLen( vcKr ) );
+    return AddSpot( s, x, y, x + w, y + 28, iAction, iValue );
+}
+
+static void AppButton( SETTINGSWINDOW* s, int x, int y, int w, const char* pcText, const char* pcExe )
+{
+    Button( s, x, y, w, pcText, TRUE, ACT_LAUNCH, 0 )->pcExe = pcExe;
+}
+
+#define ROW_CONTROL 190     // the controls of a row start here
+#define SLIDER_W    240
+
+static int SliderRow( SETTINGSWINDOW* s, int x, int y, const char* pcName, int* piTarget, int iNow,
+                      int iMin, int iStep, int iSteps, const char* pcValue, int iAction )
+{
+    int bx = x + ROW_CONTROL, by = y + 6;
+    int iPos = ( iNow - iMin ) / iStep;
+    if( iPos < 0 ) iPos = 0;
+    if( iPos > iSteps ) iPos = iSteps;
+    int kx = bx + iPos * SLIDER_W / iSteps;
+    Text( s, x, y, s->stText, pcName );
+    DrawRect( s->qwWinID, bx, by, bx + SLIDER_W, by + 5, s->stBorder, TRUE );
+    DrawRect( s->qwWinID, bx, by, kx, by + 5, s->stAccent, TRUE );
+    DrawRect( s->qwWinID, kx - 5, by - 6, kx + 5, by + 11, RGB( 245, 250, 255 ), TRUE );
+    DrawRect( s->qwWinID, kx - 5, by - 6, kx + 5, by + 11, s->stButton, FALSE );
+    Text( s, bx + SLIDER_W + 24, y, s->stSub, pcValue );
+    HOTSPOT* h = AddSpot( s, bx - 8, y - 6, bx + SLIDER_W + 8, y + 22, iAction, 0 );
+    h->piTarget = piTarget;
+    h->iMin = iMin;
+    h->iStep = iStep;
+    h->iSteps = iSteps;
+    return y + 40;
+}
+
+static int ChoiceRow( SETTINGSWINDOW* s, int x, int y, const char* pcName, int* piTarget, const char* pcOff, const char* pcOn )
+{
+    Text( s, x, y + 7, s->stText, pcName );
+    Button( s, x + ROW_CONTROL, y, 116, pcOff, *piTarget == 0, ACT_SET, 0 )->piTarget = piTarget;
+    Button( s, x + ROW_CONTROL + 124, y, 116, pcOn, *piTarget != 0, ACT_SET, 1 )->piTarget = piTarget;
+    return y + 42;
+}
+
+static void DrawSettingsUI( SETTINGSWINDOW* s )
 {
     RECT stArea;
+    QWORD qwWinID = s->qwWinID;
     if( GetWindowArea( qwWinID, &stArea ) == FALSE ) return;
     int W = GetRectangleWidth( &stArea );
     int H = GetRectangleHeight( &stArea );
-
     const GUI_THEME_PALETTE* theme = GetGUIThemePalette( GetGUITheme() );
     BOOL bLight = ( GetGUITheme() == GUI_THEME_LIGHT );
     COLOR bgMain   = bLight ? RGB( 242, 246, 252 ) : RGB( 18, 28, 48 );
     COLOR bgCard   = bLight ? RGB( 255, 255, 255 ) : RGB( 26, 40, 68 );
-    COLOR border   = bLight ? RGB( 186, 200, 220 ) : RGB( 58, 92, 146 );
     COLOR txtMain  = bLight ? RGB( 24, 34, 52 )    : RGB( 236, 244, 255 );
     COLOR txtSub   = bLight ? RGB( 84, 102, 128 )  : RGB( 154, 186, 224 );
-    COLOR accent   = theme->stDesktopAccent;
+    COLOR accent   = bLight ? RGB( 24, 104, 190 )  : theme->stDesktopAccent;
+    COLOR good     = bLight ? RGB( 20, 130, 80 )   : RGB( 82, 232, 152 );
+    USERSETTINGS* u = &g_stUserSettings;
+    char line[ 160 ];
 
-    // Client background
+    s->stText = txtMain;
+    s->stSub = txtSub;
+    s->stAccent = accent;
+    s->stCard = bgCard;
+    s->stBorder = bLight ? RGB( 186, 200, 220 ) : RGB( 58, 92, 146 );
+    s->stButton = theme->stPanelActive;
+    s->iSpots = 0;
+
     DrawRect( qwWinID, 2, WINDOW_TITLEBAR_HEIGHT, W - 3, H - 3, bgMain, TRUE );
-
-    // Top tab bar
-    int tabY1 = WINDOW_TITLEBAR_HEIGHT + 8;
-    int tabY2 = tabY1 + 28;
-    int tabW = ( W - 32 ) / SETTINGS_TAB_COUNT;
-    for( int t = 0 ; t < SETTINGS_TAB_COUNT ; t++ )
+    int top = WINDOW_TITLEBAR_HEIGHT + 10;
+    for( int i = 0 ; i < PAGE_COUNT ; i++ )
     {
-        int x1 = 12 + t * ( tabW + 4 );
-        int x2 = x1 + tabW - 2;
-        COLOR tbg = ( t == iActiveTab ) ? theme->stPanelActive : bgCard;
-        COLOR ttxt = ( t == iActiveTab ) ? RGB( 255, 255, 255 ) : txtMain;
-        DrawRect( qwWinID, x1, tabY1, x2, tabY2, tbg, TRUE );
-        DrawRect( qwWinID, x1, tabY1, x2, tabY2, ( t == iActiveTab ) ? accent : border, FALSE );
-        int len = kStrLen( gs_vpcTabNames[ t ] );
-        int tx = x1 + ( ( x2 - x1 ) - len * FONT_ENGLISHWIDTH ) / 2;
-        DrawText( qwWinID, tx, tabY1 + 6, ttxt, tbg, gs_vpcTabNames[ t ], len );
+        int y = top + i * 34;
+        BOOL bOn = ( i == s->iPage );
+        if( bOn )
+        {
+            DrawRect( qwWinID, 10, y, SETTINGS_SIDE_W, y + 29, s->stButton, TRUE );
+            DrawRect( qwWinID, 10, y, 13, y + 29, accent, TRUE );
+        }
+        Text( s, 22, y + 7, bOn ? RGB( 255, 255, 255 ) : txtMain, gs_vpcPages[ i ] );
+        AddSpot( s, 10, y, SETTINGS_SIDE_W, y + 29, ACT_PAGE, i );
     }
 
-    int bodyX1 = 12;
-    int bodyY1 = tabY2 + 10;
     int bodyX2 = W - 13;
     int bodyY2 = H - 14;
-    DrawRect( qwWinID, bodyX1, bodyY1, bodyX2, bodyY2, bgCard, TRUE );
-    DrawRect( qwWinID, bodyX1, bodyY1, bodyX2, bodyY2, border, FALSE );
+    DrawRect( qwWinID, SETTINGS_SIDE_W + 10, top, bodyX2, bodyY2, bgCard, TRUE );
+    DrawRect( qwWinID, SETTINGS_SIDE_W + 10, top, bodyX2, bodyY2, s->stBorder, FALSE );
+    int x = SETTINGS_SIDE_W + 26;
+    int y = top + 14;
 
-    char line[ 128 ];
-    int y = bodyY1 + 14;
-    int x = bodyX1 + 16;
-
-    if( iActiveTab == SETTINGS_TAB_HW )
+    if( s->iPage == PAGE_MOUSE )
     {
-        DrawText( qwWinID, x, y, accent, bgCard, "CPU & SMP Configuration (Up to 2048 Cores)", 42 );
-        y += 24;
-
-        SPrintf( line, "Online Cores : %d / Max Supported: %d  (Parked excess: %d)",
-                 GetOnlineProcessorCount(), ( int ) MAXPROCESSORCOUNT, ( int ) GetParkedCoreCount() );
-        DrawText( qwWinID, x, y, txtMain, bgCard, line, kStrLen( line ) );
-        y += 20;
-
-        SPrintf( line, "APIC Mode    : %s  |  Current Core Index: %d (HW APIC ID: %d)",
-                 IsX2APICEnabled() ? "x2APIC (32-bit MSR)" : "xAPIC (MMIO)",
-                 ( int ) GetAPICID(), ( int ) GetHardwareAPICID() );
-        DrawText( qwWinID, x, y, txtSub, bgCard, line, kStrLen( line ) );
-        y += 28;
-
-        // Memory
-        QWORD totalMB = GetTotalRAMSize();
-        QWORD dynTotal = 0, dynUsed = 0;
-        GetDynamicMemoryInformation( NULL, &dynTotal, NULL, &dynUsed );
-        DrawText( qwWinID, x, y, accent, bgCard, "Memory", 6 );
+        SPrintf( line, u->iMouseSpeed == 5 ? "%d (기본)" : "%d", u->iMouseSpeed );
+        y = SliderRow( s, x, y + 6, "포인터 이동 속도", &u->iMouseSpeed, u->iMouseSpeed, 1, 1, 9, line, ACT_SLIDER );
+        y = ChoiceRow( s, x, y, "빠르게 움직이면 가속", &u->iMouseAccel, "끄기", "켜기" );
+        SPrintf( line, "%d배", u->iWheelSpeed );
+        y = SliderRow( s, x, y + 6, "휠 속도", &u->iWheelSpeed, u->iWheelSpeed, 1, 1, 4, line, ACT_SLIDER );
+        y = ChoiceRow( s, x, y, "주로 쓰는 버튼", &u->iMouseSwap, "왼쪽", "오른쪽" );
+        SPrintf( line, "%d.%d초 안에 두 번", u->iDoubleClickMs / 1000, u->iDoubleClickMs / 100 % 10 );
+        y = SliderRow( s, x, y + 6, "두 번 클릭 간격", &u->iDoubleClickMs, u->iDoubleClickMs, 200, 100, 7, line, ACT_SLIDER );
+        SPrintf( line, "여기를 두 번 클릭: %d회 성공", s->iDoubleClicks );
+        Button( s, x + ROW_CONTROL, y, 248, line, ( s->iDoubleClicks & 1 ) != 0, ACT_DBLTEST, 0 );
+        Text( s, x, y + 46, txtSub, "이동 속도는 일반 마우스에 적용됩니다." );
+        Text( s, x, y + 66, txtSub, "펜 태블릿과 가상 머신의 마우스는 화면 위치를 직접 보냅니다." );
+    }
+    else if( s->iPage == PAGE_KEYBOARD )
+    {
+        y = ChoiceRow( s, x, y, "누르고 있으면 반복", &u->iKeyRepeat, "끄기", "켜기" );
+        SPrintf( line, "%d.%d초 뒤", u->iKeyDelayMs / 1000, u->iKeyDelayMs / 100 % 10 );
+        y = SliderRow( s, x, y + 6, "반복 시작", &u->iKeyDelayMs, u->iKeyDelayMs, 200, 100, 8, line, ACT_SLIDER );
+        SPrintf( line, "1초에 %d번", u->iKeyRate );
+        y = SliderRow( s, x, y + 2, "반복 속도", &u->iKeyRate, u->iKeyRate, 5, 5, 7, line, ACT_SLIDER );
+        Text( s, x, y + 7, txtMain, "입력 상태" );
+        Button( s, x + ROW_CONTROL, y, 116, "영문", !HangulIME_IsKorean(), ACT_IME, 0 );
+        Button( s, x + ROW_CONTROL + 124, y, 116, "한글 두벌식", HangulIME_IsKorean(), ACT_IME, 1 );
+        y += 40;
+        Text( s, x, y, txtSub, "바꾸는 키: 한/영, 오른쪽 Alt, Shift+Space" );
+        y += 34;
+        Text( s, x, y, txtMain, "여기에 입력해 보기 (Enter: 지우기)" );
         y += 22;
-        SPrintf( line, "Total RAM    : %d MB  |  Kernel Heap: %d MB used / %d MB total",
-                 ( int ) totalMB, ( int )( dynUsed / ( 1024 * 1024 ) ), ( int )( dynTotal / ( 1024 * 1024 ) ) );
-        DrawText( qwWinID, x, y, txtMain, bgCard, line, kStrLen( line ) );
-        y += 20;
-
+        DrawRect( qwWinID, x, y, bodyX2 - 16, y + 30, bLight ? RGB( 248, 250, 255 ) : RGB( 14, 22, 38 ), TRUE );
+        DrawRect( qwWinID, x, y, bodyX2 - 16, y + 30, accent, FALSE );
+        // the test text is Korean in two bytes already
+        int iMax = ( bodyX2 - 40 - x ) / FONT_ENGLISHWIDTH;
+        int iFrom = 0;
+        while( s->iTextLength - iFrom > iMax ) iFrom += ( ( BYTE ) s->vcText[ iFrom ] >= 0x80 ) ? 2 : 1;
+        DrawText( qwWinID, x + 8, y + 7, txtMain, COLOR_TRANSPARENT, s->vcText + iFrom, s->iTextLength - iFrom );
+        int cx = x + 8 + ( s->iTextLength - iFrom ) * FONT_ENGLISHWIDTH;
+        DrawRect( qwWinID, cx, y + 6, cx + 1, y + 24, accent, TRUE );
+    }
+    else if( s->iPage == PAGE_DISPLAY )
+    {
+        Text( s, x, y, accent, "창과 메뉴의 색" );
+        y += 26;
+        int bw = ( bodyX2 - x - 28 ) / 2;
+        for( int i = 0 ; i < GUI_THEME_COUNT ; i++ )
+        {
+            const GUI_THEME_PALETTE* pal = GetGUIThemePalette( i );
+            BOOL bOn = ( i == GetGUITheme() );
+            int bx1 = x + ( i % 2 ) * ( bw + 12 ), by1 = y + ( i / 2 ) * 48;
+            int bx2 = bx1 + bw, by2 = by1 + 38;
+            DrawRect( qwWinID, bx1, by1, bx2, by2, pal->stPanelBg, TRUE );
+            DrawRect( qwWinID, bx1, by1, bx2, by2, bOn ? RGB( 255, 224, 96 ) : pal->stPanelBorder, FALSE );
+            DrawRect( qwWinID, bx1 + 4, by1 + 4, bx1 + 26, by2 - 4, pal->stTitleActive, TRUE );
+            DrawRect( qwWinID, bx1 + 28, by1 + 4, bx1 + 36, by2 - 4, pal->stDesktopAccent, TRUE );
+            SPrintf( line, bOn ? "%s (사용 중)" : "%s", pal->pcName );
+            Text( s, bx1 + 46, by1 + 11, pal->stPanelText, line );
+            AddSpot( s, bx1, by1, bx2, by2, ACT_THEME, i );
+        }
+        y += 116;
+        y = ChoiceRow( s, x, y, "시계", &u->iClock24, "오전/오후", "24시간" ) + 10;
         WINDOWMANAGER* pstWM = GetWindowManager();
-        SPrintf( line, "Display      : %dx%d %d-bit TrueColor | DirectDraw/GDI: 16-bit RGB565 & 32-bit",
-                 GetRectangleWidth( &( pstWM->stScreenArea ) ),
-                 GetRectangleHeight( &( pstWM->stScreenArea ) ),
-                 ( int ) pstWM->dwBitsPerPixel );
-        DrawText( qwWinID, x, y, txtSub, bgCard, line, kStrLen( line ) );
+        SPrintf( line, "지금 해상도: %d x %d, %d비트 색", GetRectangleWidth( &( pstWM->stScreenArea ) ),
+                 GetRectangleHeight( &( pstWM->stScreenArea ) ), ( int ) pstWM->dwBitsPerPixel );
+        Text( s, x, y, txtMain, line );
+        y += 26;
+        AppButton( s, x, y, 180, "해상도 바꾸기", "display.exe" );
+        AppButton( s, x + 192, y, 180, "바탕화면 그림", "wallpaper.exe" );
+    }
+    else if( s->iPage == PAGE_SOUND )
+    {
+        SPrintf( line, "%d%%", HDA_GetVolume() );
+        y = SliderRow( s, x, y + 6, "소리 크기", NULL, HDA_GetVolume(), 0, 5, 20, line, ACT_VOLUME );
+        Text( s, x, y + 7, txtMain, "음소거" );
+        Button( s, x + ROW_CONTROL, y, 116, "소리 켜기", !HDA_IsMuted(), ACT_MUTE, 0 );
+        Button( s, x + ROW_CONTROL + 124, y, 116, "음소거", HDA_IsMuted(), ACT_MUTE, 1 );
+        y += 46;
+        Text( s, x, y + 7, txtMain, "소리 시험" );
+        Button( s, x + ROW_CONTROL, y, 116, "삐 소리", TRUE, ACT_BEEP, 0 );
+        Button( s, x + ROW_CONTROL + 124, y, 116, "멜로디", TRUE, ACT_CHIME, 0 );
+        y += 50;
+        Text( s, x, y, accent, "소리 장치" );
+        y += 24;
+        SPrintf( line, "1. Intel HD Audio (HDA) : %s", HDA_IsAvailable() ? HDA_GetCodecInfo() : "Not detected" );
+        DrawText( qwWinID, x, y, HDA_IsAvailable() ? good : txtSub, COLOR_TRANSPARENT, line, kStrLen( line ) );
+        y += 22;
+        if( HDA_IsAvailable() )
+        {
+            SPrintf( line, "   HDA PCM Frames Played: %d", ( int ) HDA_GetFramesPlayed() );
+            DrawText( qwWinID, x, y, txtSub, COLOR_TRANSPARENT, line, kStrLen( line ) );
+            y += 20;
+        }
+
+        SPrintf( line, "2. Intel AC'97 Audio    : %s (frames: %d)",
+                 AC97_IsAvailable() ? "READY" : "Not detected", ( int ) AC97_GetFramesPlayed() );
+        DrawText( qwWinID, x, y, AC97_IsAvailable() ? good : txtSub, COLOR_TRANSPARENT, line, kStrLen( line ) );
+        y += 22;
+
+        SPrintf( line, "3. USB Audio (UAC)      : %s (%d device(s))",
+                 USB_Audio_IsAvailable() ? "READY" : "Not detected", USB_Audio_GetDeviceCount() );
+        DrawText( qwWinID, x, y, USB_Audio_IsAvailable() ? good : txtSub, COLOR_TRANSPARENT, line, kStrLen( line ) );
+        y += 34;
+
+    }
+    else if( s->iPage == PAGE_NETWORK )
+    {
+        AppButton( s, x, y, 160, "무선랜(Wi-Fi) 연결", "wifimgr.exe" );
+        Button( s, x + 172, y, 160, "IP 주소 설정", TRUE, ACT_NETSETTINGS, 0 );
+        Button( s, x + 344, y, 160, "주소 다시 받기", netif_findbyname( "eth0" ) != NULL, ACT_DHCP, 0 );
+        y += 46;
+        DrawText( qwWinID, x, y, accent, COLOR_TRANSPARENT, "Network Interface Drivers", 25 );
         y += 24;
 
+        SPrintf( line, "Intel e1000/e1000e  : %s", e1000_isAvailable() ? e1000_getInfo() : "Not detected" );
+        DrawText( qwWinID, x, y, e1000_isAvailable() ? good : txtSub, COLOR_TRANSPARENT, line, kStrLen( line ) );
+        y += 22;
+
+        SPrintf( line, "Realtek PCIe GbE    : %s", rtl8169_isAvailable() ? rtl8169_getInfo() : "Not detected" );
+        DrawText( qwWinID, x, y, rtl8169_isAvailable() ? good : txtSub, COLOR_TRANSPARENT, line, kStrLen( line ) );
+        y += 22;
+        if( rtl8169_isAvailable() )
+        {
+            DWORD rTx = 0, rRx = 0, rErr = 0;
+            rtl8169_getStats( &rTx, &rRx, &rErr );
+            SPrintf( line, "   Realtek Link: %s (%d Mbps) | TX=%d RX=%d ERR=%d",
+                     rtl8169_isLinkUp() ? "UP" : "DOWN", ( int ) rtl8169_getSpeedMbps(),
+                     ( int ) rTx, ( int ) rRx, ( int ) rErr );
+            DrawText( qwWinID, x, y, txtSub, COLOR_TRANSPARENT, line, kStrLen( line ) );
+            y += 20;
+        }
+        y += 10;
+
+        DrawText( qwWinID, x, y, accent, COLOR_TRANSPARENT, "Active Interface (eth0)", 23 );
+        y += 24;
+
+        netif_t* nif = netif_findbyname( "eth0" );
+        if( nif == NULL )
+        {
+            DrawText( qwWinID, x, y, txtSub, COLOR_TRANSPARENT, "eth0 is not attached (no supported NIC found).", 46 );
+        }
+        else
+        {
+            char ipStr[ 24 ], maskStr[ 24 ], gwStr[ 24 ];
+            FormatIPv4( nif->ip, ipStr );
+            FormatIPv4( nif->netmask, maskStr );
+            FormatIPv4( nif->gw, gwStr );
+            SPrintf( line, "IPv4 Address : %s", ipStr );
+            DrawText( qwWinID, x, y, txtMain, COLOR_TRANSPARENT, line, kStrLen( line ) ); y += 22;
+            SPrintf( line, "Subnet Mask  : %s", maskStr );
+            DrawText( qwWinID, x, y, txtMain, COLOR_TRANSPARENT, line, kStrLen( line ) ); y += 22;
+            SPrintf( line, "Gateway      : %s", gwStr );
+            DrawText( qwWinID, x, y, txtMain, COLOR_TRANSPARENT, line, kStrLen( line ) ); y += 22;
+            if( nif->dev != NULL )
+            {
+                SPrintf( line, "MAC Address  : %X:%X:%X:%X:%X:%X",
+                         nif->dev->dev_addr[ 0 ], nif->dev->dev_addr[ 1 ],
+                         nif->dev->dev_addr[ 2 ], nif->dev->dev_addr[ 3 ],
+                         nif->dev->dev_addr[ 4 ], nif->dev->dev_addr[ 5 ] );
+                DrawText( qwWinID, x, y, txtSub, COLOR_TRANSPARENT, line, kStrLen( line ) ); y += 28;
+            }
+        }
+    }
+    else if( s->iPage == PAGE_DEVICE )
+    {
+        AppButton( s, x, y, 160, "장치 관리자", "devmgr.exe" );
+        Button( s, x + 172, y, 180, "드라이버 다시 찾기", TRUE, ACT_RESCAN, 0 );
+        AppButton( s, x + 364, y, 160, "하드웨어 점검", "selftest.exe" );
+        y += 42;
+        Text( s, x, y, accent, "드라이버 추가" );
+        y += 22;
+        Text( s, x, y, txtMain, "WinApps/Drivers 폴더에 .inf와 .sys 파일을 넣으면 바로 사용합니다." );
+        y += 20;
+        Text( s, x, y, txtSub, "폴더째 넣어도 됩니다. 커널을 다시 만들거나 재부팅하지 않습니다." );
+        y += 30;
         // Storage Devices
         int devCount = BlockDev_GetCount();
         SPrintf( line, "Storage Devices (%d detected, NVMe=%d)", devCount, nvme_getDriveCount() );
-        DrawText( qwWinID, x, y, accent, bgCard, line, kStrLen( line ) );
+        DrawText( qwWinID, x, y, accent, COLOR_TRANSPARENT, line, kStrLen( line ) );
         y += 22;
 
         if( devCount == 0 )
         {
-            DrawText( qwWinID, x, y, txtSub, bgCard, "No block storage devices detected.", 34 );
+            DrawText( qwWinID, x, y, txtSub, COLOR_TRANSPARENT, "No block storage devices detected.", 34 );
         }
         else
         {
@@ -157,164 +403,140 @@ static void DrawSettingsUI( QWORD qwWinID, int iActiveTab,
                 SPrintf( line, "[%s] %s - %s (%d MB, %dB/sec)",
                          BlockDev_BusName( bd->bus ), bd->name, bd->model, ( int ) mb, ( int ) bd->sectorSize );
                 if( kStrLen( line ) > 74 ) line[ 74 ] = '\0';
-                DrawText( qwWinID, x, y, txtMain, bgCard, line, kStrLen( line ) );
+                DrawText( qwWinID, x, y, txtMain, COLOR_TRANSPARENT, line, kStrLen( line ) );
                 y += 20;
             }
         }
     }
-    else if( iActiveTab == SETTINGS_TAB_NET )
+    else
     {
-        DrawText( qwWinID, x, y, accent, bgCard, "Network Interface Drivers", 25 );
+        DrawText( qwWinID, x, y, accent, COLOR_TRANSPARENT, "CPU & SMP Configuration (Up to 2048 Cores)", 42 );
         y += 24;
 
-        SPrintf( line, "Intel e1000/e1000e  : %s", e1000_isAvailable() ? e1000_getInfo() : "Not detected" );
-        DrawText( qwWinID, x, y, e1000_isAvailable() ? RGB( 82, 232, 152 ) : txtSub, bgCard, line, kStrLen( line ) );
-        y += 22;
+        SPrintf( line, "Online Cores : %d / Max Supported: %d  (Parked excess: %d)",
+                 GetOnlineProcessorCount(), ( int ) MAXPROCESSORCOUNT, ( int ) GetParkedCoreCount() );
+        DrawText( qwWinID, x, y, txtMain, COLOR_TRANSPARENT, line, kStrLen( line ) );
+        y += 20;
 
-        SPrintf( line, "Realtek PCIe GbE    : %s", rtl8169_isAvailable() ? rtl8169_getInfo() : "Not detected" );
-        DrawText( qwWinID, x, y, rtl8169_isAvailable() ? RGB( 82, 232, 152 ) : txtSub, bgCard, line, kStrLen( line ) );
+        SPrintf( line, "APIC Mode    : %s  |  Current Core Index: %d (HW APIC ID: %d)",
+                 IsX2APICEnabled() ? "x2APIC (32-bit MSR)" : "xAPIC (MMIO)",
+                 ( int ) GetAPICID(), ( int ) GetHardwareAPICID() );
+        DrawText( qwWinID, x, y, txtSub, COLOR_TRANSPARENT, line, kStrLen( line ) );
+        y += 28;
+
+        // Memory
+        QWORD totalMB = GetTotalRAMSize();
+        QWORD dynTotal = 0, dynUsed = 0;
+        GetDynamicMemoryInformation( NULL, &dynTotal, NULL, &dynUsed );
+        DrawText( qwWinID, x, y, accent, COLOR_TRANSPARENT, "Memory", 6 );
         y += 22;
-        if( rtl8169_isAvailable() )
-        {
-            DWORD rTx = 0, rRx = 0, rErr = 0;
-            rtl8169_getStats( &rTx, &rRx, &rErr );
-            SPrintf( line, "   Realtek Link: %s (%d Mbps) | TX=%d RX=%d ERR=%d",
-                     rtl8169_isLinkUp() ? "UP" : "DOWN", ( int ) rtl8169_getSpeedMbps(),
-                     ( int ) rTx, ( int ) rRx, ( int ) rErr );
-            DrawText( qwWinID, x, y, txtSub, bgCard, line, kStrLen( line ) );
-            y += 20;
-        }
+        SPrintf( line, "Total RAM    : %d MB  |  Kernel Heap: %d MB used / %d MB total",
+                 ( int ) totalMB, ( int )( dynUsed / ( 1024 * 1024 ) ), ( int )( dynTotal / ( 1024 * 1024 ) ) );
+        DrawText( qwWinID, x, y, txtMain, COLOR_TRANSPARENT, line, kStrLen( line ) );
+        y += 20;
+
+        y += 4;
+
         y += 10;
-
-        DrawText( qwWinID, x, y, accent, bgCard, "Active Interface (eth0)", 23 );
-        y += 24;
-
-        netif_t* nif = netif_findbyname( "eth0" );
-        if( nif == NULL )
-        {
-            DrawText( qwWinID, x, y, txtSub, bgCard, "eth0 is not attached (no supported NIC found).", 46 );
-        }
-        else
-        {
-            char ipStr[ 24 ], maskStr[ 24 ], gwStr[ 24 ];
-            FormatIPv4( nif->ip, ipStr );
-            FormatIPv4( nif->netmask, maskStr );
-            FormatIPv4( nif->gw, gwStr );
-            SPrintf( line, "IPv4 Address : %s", ipStr );
-            DrawText( qwWinID, x, y, txtMain, bgCard, line, kStrLen( line ) ); y += 22;
-            SPrintf( line, "Subnet Mask  : %s", maskStr );
-            DrawText( qwWinID, x, y, txtMain, bgCard, line, kStrLen( line ) ); y += 22;
-            SPrintf( line, "Gateway      : %s", gwStr );
-            DrawText( qwWinID, x, y, txtMain, bgCard, line, kStrLen( line ) ); y += 22;
-            if( nif->dev != NULL )
-            {
-                SPrintf( line, "MAC Address  : %X:%X:%X:%X:%X:%X",
-                         nif->dev->dev_addr[ 0 ], nif->dev->dev_addr[ 1 ],
-                         nif->dev->dev_addr[ 2 ], nif->dev->dev_addr[ 3 ],
-                         nif->dev->dev_addr[ 4 ], nif->dev->dev_addr[ 5 ] );
-                DrawText( qwWinID, x, y, txtSub, bgCard, line, kStrLen( line ) ); y += 28;
-            }
-            RECT btnDhcp;
-            SetRectangleData( x, y, x + 210, y + 32, &btnDhcp );
-            DrawButton( qwWinID, &btnDhcp, theme->stPanelActive, "Renew DHCP IP (eth0)", RGB( 255, 255, 255 ) );
-        }
-    }
-    else if( iActiveTab == SETTINGS_TAB_AUDIO )
-    {
-        DrawText( qwWinID, x, y, accent, bgCard, "Audio Hardware & Unified Output Routing", 39 );
-        y += 26;
-
-        SPrintf( line, "1. Intel HD Audio (HDA) : %s", HDA_IsAvailable() ? HDA_GetCodecInfo() : "Not detected" );
-        DrawText( qwWinID, x, y, HDA_IsAvailable() ? RGB( 82, 232, 152 ) : txtSub, bgCard, line, kStrLen( line ) );
-        y += 22;
-        if( HDA_IsAvailable() )
-        {
-            SPrintf( line, "   HDA PCM Frames Played: %d", ( int ) HDA_GetFramesPlayed() );
-            DrawText( qwWinID, x, y, txtSub, bgCard, line, kStrLen( line ) );
-            y += 20;
-        }
-
-        SPrintf( line, "2. Intel AC'97 Audio    : %s (frames: %d)",
-                 AC97_IsAvailable() ? "READY" : "Not detected", ( int ) AC97_GetFramesPlayed() );
-        DrawText( qwWinID, x, y, AC97_IsAvailable() ? RGB( 82, 232, 152 ) : txtSub, bgCard, line, kStrLen( line ) );
-        y += 22;
-
-        SPrintf( line, "3. USB Audio (UAC)      : %s (%d device(s))",
-                 USB_Audio_IsAvailable() ? "READY" : "Not detected", USB_Audio_GetDeviceCount() );
-        DrawText( qwWinID, x, y, USB_Audio_IsAvailable() ? RGB( 82, 232, 152 ) : txtSub, bgCard, line, kStrLen( line ) );
-        y += 34;
-
-        // Interactive Audio Test Buttons
-        RECT btnBeep, btnChime;
-        SetRectangleData( x, y, x + 190, y + 34, &btnBeep );
-        SetRectangleData( x + 210, y, x + 410, y + 34, &btnChime );
-        DrawButton( qwWinID, &btnBeep, theme->stPanelActive, "Test Beep (440Hz)", RGB( 255, 255, 255 ) );
-        DrawButton( qwWinID, &btnChime, RGB( 38, 138, 98 ), "Play Chime Melody", RGB( 255, 255, 255 ) );
-        y += 48;
-
-        if( pcAudioStatus != NULL && pcAudioStatus[ 0 ] != '\0' )
-        {
-            DrawText( qwWinID, x, y, accent, bgCard, pcAudioStatus, kStrLen( pcAudioStatus ) );
-        }
-    }
-    else if( iActiveTab == SETTINGS_TAB_THEME )
-    {
-        DrawText( qwWinID, x, y, accent, bgCard, "Desktop & Window UI Theme (Live Switch)", 39 );
-        y += 26;
-
-        int curTheme = GetGUITheme();
-        int bw = ( ( bodyX2 - bodyX1 ) - 44 ) / 2;
-        for( int i = 0 ; i < GUI_THEME_COUNT ; i++ )
-        {
-            const GUI_THEME_PALETTE* pal = GetGUIThemePalette( i );
-            int col = i % 2;
-            int row = i / 2;
-            int bx1 = x + col * ( bw + 12 );
-            int by1 = y + row * 48;
-            int bx2 = bx1 + bw;
-            int by2 = by1 + 38;
-
-            DrawRect( qwWinID, bx1, by1, bx2, by2, pal->stPanelBg, TRUE );
-            DrawRect( qwWinID, bx1, by1, bx2, by2, ( i == curTheme ) ? RGB( 255, 224, 96 ) : pal->stPanelBorder, FALSE );
-            DrawRect( qwWinID, bx1 + 4, by1 + 4, bx1 + 26, by2 - 4, pal->stTitleActive, TRUE );
-            DrawRect( qwWinID, bx1 + 28, by1 + 4, bx1 + 36, by2 - 4, pal->stDesktopAccent, TRUE );
-
-            SPrintf( line, "%s%s", pal->pcName, ( i == curTheme ) ? " [ACTIVE]" : "" );
-            DrawText( qwWinID, bx1 + 46, by1 + 11, pal->stPanelText, pal->stPanelBg, line, kStrLen( line ) );
-        }
-        y += 112;
-
-        // 2-Beolsik Korean IME Section
-        DrawText( qwWinID, x, y, accent, bgCard, "Korean 2-Beolsik IME (Shift+Space / Right Alt)", 46 );
-        y += 26;
-
-        RECT btnIME;
-        SetRectangleData( x, y, x + 210, y + 30, &btnIME );
-        BOOL bKor = HangulIME_IsKorean();
-        DrawButton( qwWinID, &btnIME, bKor ? RGB( 34, 146, 98 ) : theme->stPanelActive,
-                    bKor ? "Mode: Korean (2-Beolsik)" : "Mode: English (ASCII)",
-                    RGB( 255, 255, 255 ) );
-        y += 42;
-
-        DrawText( qwWinID, x, y, txtSub, bgCard, "Type below to test Korean / English input live:", 47 );
-        y += 22;
-
-        // Input box
-        int ix2 = bodyX2 - 16;
-        COLOR inBg = bLight ? RGB( 248, 250, 255 ) : RGB( 14, 22, 38 );
-        DrawRect( qwWinID, x, y, ix2, y + 30, inBg, TRUE );
-        DrawRect( qwWinID, x, y, ix2, y + 30, accent, FALSE );
-        if( pcTestText != NULL && pcTestText[ 0 ] != '\0' )
-        {
-            DrawText( qwWinID, x + 8, y + 7, txtMain, inBg, pcTestText, kStrLen( pcTestText ) );
-        }
-        else
-        {
-            DrawText( qwWinID, x + 8, y + 7, txtSub, inBg, "Click here and type (Shift+Space for Hangul)...", 47 );
-        }
+        Button( s, x, y, 220, "이 창의 설정을 처음 값으로", FALSE, ACT_DEFAULT, 0 );
     }
 
+    if( s->vcStatus[ 0 ] ) Text( s, x, bodyY2 - 26, accent, s->vcStatus );
     UpdateScreenByID( qwWinID );
+}
+
+static int FindSpot( SETTINGSWINDOW* s, int mx, int my )
+{
+    for( int i = 0 ; i < s->iSpots ; i++ )
+        if( IsInRectangle( &s->vstSpot[ i ].stArea, mx, my ) ) return i;
+    return -1;
+}
+
+static void MoveSlider( SETTINGSWINDOW* s, int iSpot, int mx )
+{
+    HOTSPOT* h = &s->vstSpot[ iSpot ];
+    int iPos = ( ( mx - ( h->stArea.iX1 + 8 ) ) * h->iSteps + SLIDER_W / 2 ) / SLIDER_W;
+    if( iPos < 0 ) iPos = 0;
+    if( iPos > h->iSteps ) iPos = h->iSteps;
+    int iValue = h->iMin + iPos * h->iStep;
+    if( h->iAction == ACT_VOLUME )
+    {
+        if( iValue == HDA_GetVolume() ) return;
+        HDA_SetVolume( iValue );
+    }
+    else
+    {
+        if( iValue == *h->piTarget ) return;
+        *h->piTarget = iValue;
+    }
+    DrawSettingsUI( s );
+}
+
+static void Click( SETTINGSWINDOW* s, int mx )
+{
+    HOTSPOT* h = &s->vstSpot[ s->iDragSpot ];
+    int iValue = h->iValue;
+    if( h->iAction == ACT_SLIDER || h->iAction == ACT_VOLUME )
+    {
+        MoveSlider( s, s->iDragSpot, mx );
+        return;
+    }
+    s->iDragSpot = -1;
+    s->vcStatus[ 0 ] = '\0';
+    switch( h->iAction )
+    {
+    case ACT_PAGE:        s->iPage = iValue; break;
+    case ACT_SET:         *h->piTarget = iValue; break;
+    case ACT_MUTE:        HDA_SetMute( iValue ? TRUE : FALSE ); break;
+    case ACT_THEME:       SetGUITheme( iValue ); break;
+    case ACT_LAUNCH:      Panel_LaunchWinApp( h->pcExe ); break;
+    case ACT_DEFAULT:
+        UserSettings_Default();
+        SPrintf( s->vcStatus, "마우스, 키보드, 시계 설정을 처음 값으로 되돌렸습니다." );
+        break;
+    case ACT_IME:
+        if( ( HangulIME_IsKorean() ? 1 : 0 ) != iValue ) HangulIME_Toggle();
+        HangulIME_Commit( &s->stIME );
+        break;
+    case ACT_NETSETTINGS:
+        CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) NetworkSettingsTask, TASK_LOADBALANCINGID );
+        break;
+    case ACT_DHCP:
+    {
+        netif_t* nif = netif_findbyname( "eth0" );
+        if( nif == NULL ) break;
+        dhcp_config_if( nif );
+        SPrintf( s->vcStatus, "주소를 요청했습니다." );
+        break;
+    }
+    case ACT_BEEP:
+        PlayUnifiedTone( 440, 220 );
+        break;
+    case ACT_CHIME:
+        PlayUnifiedTone( 523, 120 );
+        PlayUnifiedTone( 659, 120 );
+        PlayUnifiedTone( 784, 120 );
+        PlayUnifiedTone( 1046, 200 );
+        break;
+    case ACT_RESCAN:
+        SPrintf( s->vcStatus, "드라이버를 찾는 중입니다..." );
+        DrawSettingsUI( s );
+        if( DriverManager_Rescan( s->vcStatus, sizeof( s->vcStatus ) ) == FALSE && s->vcStatus[ 0 ] == '\0' )
+            SPrintf( s->vcStatus, "드라이버 관리자가 응답하지 않습니다." );
+        break;
+    case ACT_DBLTEST:
+    {
+        QWORD qwNow = GetTickCount();
+        if( qwNow - s->qwLastClick < ( QWORD ) g_stUserSettings.iDoubleClickMs )
+        {
+            s->iDoubleClicks++;
+            s->qwLastClick = 0;
+        }
+        else s->qwLastClick = qwNow;
+        break;
+    }
+    }
+    DrawSettingsUI( s );
 }
 
 void SettingsAppTask( void )
@@ -322,41 +544,40 @@ void SettingsAppTask( void )
     if( IsGraphicMode() == FALSE ) return;
 
     RECT stScr;
+    char vcTitle[ 32 ];
     GetScreenArea( &stScr );
     int iX = ( GetRectangleWidth( &stScr ) - SETTINGS_WIN_W ) / 2;
     int iY = ( GetRectangleHeight( &stScr ) - SETTINGS_WIN_H ) / 2 - 16;
-    if( iX < 10 ) iX = 10;
-    if( iY < 10 ) iY = 10;
+    if( iX < 0 ) iX = 0;
+    if( iY < 0 ) iY = 0;
 
-    QWORD qwWinID = CreateWindow( iX, iY, SETTINGS_WIN_W, SETTINGS_WIN_H,
-                                  WINDOW_FLAGS_DEFAULT | WINDOW_FLAGS_RESIZABLE,
-                                  "System Settings" );
-    if( qwWinID == WINDOW_INVALIDID ) return;
-
-    int iActiveTab = SETTINGS_TAB_HW;
-    char vcTestText[ 128 ];
-    int iTestLen = 0;
-    vcTestText[ 0 ] = '\0';
-    HANGUL_IME_STATE stIME;
-    HangulIME_Init( &stIME );
-    char vcAudioStatus[ 96 ];
-    vcAudioStatus[ 0 ] = '\0';
-    BOOL bLastKor = HangulIME_IsKorean();
-
+    SETTINGSWINDOW* s = ( SETTINGSWINDOW* ) AllocateMemory( sizeof( SETTINGSWINDOW ) );
+    if( s == NULL ) return;
+    MemSet( s, 0, sizeof( *s ) );
+    s->iDragSpot = -1;
+    HangulIME_Init( &s->stIME );
+    s->qwWinID = CreateWindow( iX, iY, SETTINGS_WIN_W, SETTINGS_WIN_H, WINDOW_FLAGS_DEFAULT | WINDOW_FLAGS_RESIZABLE,
+                               Win32_Utf8ToKr( "설정", vcTitle, sizeof( vcTitle ) ) );
+    if( s->qwWinID == WINDOW_INVALIDID )
+    {
+        FreeMemory( s );
+        return;
+    }
     DebugLog_Write( "APP", "System Settings opened" );
-    DrawSettingsUI( qwWinID, iActiveTab, vcTestText, vcAudioStatus );
+    DrawSettingsUI( s );
 
     EVENT stEvent;
+    DWORD dwShown = 0;
     while( 1 )
     {
-        if( ReceiveEventFromWindowQueue( qwWinID, &stEvent ) == FALSE )
+        if( ReceiveEventFromWindowQueue( s->qwWinID, &stEvent ) == FALSE )
         {
-            // Refresh IME pill inside Theme tab if toggled via hotkey
-            if( iActiveTab == SETTINGS_TAB_THEME && bLastKor != HangulIME_IsKorean() )
+            // The taskbar and the keyboard change the volume and the input mode too
+            DWORD dwNow = ( DWORD ) HDA_GetVolume() | ( HDA_IsMuted() ? 0x100U : 0U ) | ( HangulIME_IsKorean() ? 0x200U : 0U );
+            if( dwNow != dwShown )
             {
-                bLastKor = HangulIME_IsKorean();
-                HangulIME_Commit( &stIME );
-                DrawSettingsUI( qwWinID, iActiveTab, vcTestText, vcAudioStatus );
+                dwShown = dwNow;
+                DrawSettingsUI( s );
             }
             Sleep( 10 );
             continue;
@@ -365,140 +586,41 @@ void SettingsAppTask( void )
         switch( stEvent.qwType )
         {
         case EVENT_WINDOW_CLOSE:
-            DeleteWindow( qwWinID );
+            DeleteWindow( s->qwWinID );
+            FreeMemory( s );
             return;
 
         case EVENT_WINDOW_RESIZE:
-            DrawSettingsUI( qwWinID, iActiveTab, vcTestText, vcAudioStatus );
+            DrawSettingsUI( s );
             break;
 
         case EVENT_MOUSE_LBUTTONDOWN:
-        {
-            int mx = stEvent.stMouseEvent.stPoint.iX;
-            int my = stEvent.stMouseEvent.stPoint.iY;
-            RECT stArea;
-            GetWindowArea( qwWinID, &stArea );
-            int W = GetRectangleWidth( &stArea );
-
-            // Check top tabs
-            int tabY1 = WINDOW_TITLEBAR_HEIGHT + 8;
-            int tabY2 = tabY1 + 28;
-            int tabW = ( W - 32 ) / SETTINGS_TAB_COUNT;
-            if( my >= tabY1 && my <= tabY2 )
-            {
-                for( int t = 0 ; t < SETTINGS_TAB_COUNT ; t++ )
-                {
-                    int x1 = 12 + t * ( tabW + 4 );
-                    int x2 = x1 + tabW - 2;
-                    if( mx >= x1 && mx <= x2 )
-                    {
-                        iActiveTab = t;
-                        DrawSettingsUI( qwWinID, iActiveTab, vcTestText, vcAudioStatus );
-                        break;
-                    }
-                }
-                break;
-            }
-
-            int bodyX1 = 12;
-            int bodyY1 = tabY2 + 10;
-            int bodyX2 = W - 13;
-            int x = bodyX1 + 16;
-
-            if( iActiveTab == SETTINGS_TAB_NET )
-            {
-                // Renew DHCP IP button area (matches bottom button in Network tab)
-                int y = bodyY1 + 14 + 24 + 22 + 22 + ( rtl8169_isAvailable() ? 20 : 0 ) + 10 + 24 + 22 + 22 + 22 + 28;
-                if( mx >= x && mx <= x + 210 && my >= y && my <= y + 32 )
-                {
-                    netif_t* nif = netif_findbyname( "eth0" );
-                    if( nif != NULL )
-                    {
-                        dhcp_config_if( nif );
-                        DrawSettingsUI( qwWinID, iActiveTab, vcTestText, vcAudioStatus );
-                    }
-                }
-            }
-            else if( iActiveTab == SETTINGS_TAB_AUDIO )
-            {
-                int y = bodyY1 + 14 + 26 + 22 + ( HDA_IsAvailable() ? 20 : 0 ) + 22 + 34;
-                if( my >= y && my <= y + 34 )
-                {
-                    if( mx >= x && mx <= x + 190 )
-                    {
-                        SPrintf( vcAudioStatus, "Playing 440Hz tone via %s...",
-                                 HDA_IsAvailable() ? "Intel HDA" :
-                                 ( AC97_IsAvailable() ? "AC'97" :
-                                 ( USB_Audio_IsAvailable() ? "USB Audio" : "No Audio Device" ) ) );
-                        DrawSettingsUI( qwWinID, iActiveTab, vcTestText, vcAudioStatus );
-                        PlayUnifiedTone( 440, 220 );
-                        SPrintf( vcAudioStatus, "Beep complete! (HDA=%d, AC97=%d, USB=%d)",
-                                 ( int ) HDA_GetFramesPlayed(), ( int ) AC97_GetFramesPlayed(),
-                                 USB_Audio_GetDeviceCount() );
-                        DrawSettingsUI( qwWinID, iActiveTab, vcTestText, vcAudioStatus );
-                    }
-                    else if( mx >= x + 210 && mx <= x + 410 )
-                    {
-                        SPrintf( vcAudioStatus, "Playing C-E-G-C chime melody..." );
-                        DrawSettingsUI( qwWinID, iActiveTab, vcTestText, vcAudioStatus );
-                        PlayUnifiedTone( 523, 120 );
-                        PlayUnifiedTone( 659, 120 );
-                        PlayUnifiedTone( 784, 120 );
-                        PlayUnifiedTone( 1046, 200 );
-                        SPrintf( vcAudioStatus, "Melody finished! (HDA frames=%d)",
-                                 ( int ) HDA_GetFramesPlayed() );
-                        DrawSettingsUI( qwWinID, iActiveTab, vcTestText, vcAudioStatus );
-                    }
-                }
-            }
-            else if( iActiveTab == SETTINGS_TAB_THEME )
-            {
-                int y = bodyY1 + 14 + 26;
-                int bw = ( ( bodyX2 - bodyX1 ) - 44 ) / 2;
-                for( int i = 0 ; i < GUI_THEME_COUNT ; i++ )
-                {
-                    int col = i % 2;
-                    int row = i / 2;
-                    int bx1 = x + col * ( bw + 12 );
-                    int by1 = y + row * 48;
-                    int bx2 = bx1 + bw;
-                    int by2 = by1 + 38;
-                    if( mx >= bx1 && mx <= bx2 && my >= by1 && my <= by2 )
-                    {
-                        SetGUITheme( i );
-                        DrawSettingsUI( qwWinID, iActiveTab, vcTestText, vcAudioStatus );
-                        break;
-                    }
-                }
-                int imeBtnY = y + 112 + 26;
-                if( mx >= x && mx <= x + 210 && my >= imeBtnY && my <= imeBtnY + 30 )
-                {
-                    HangulIME_Toggle();
-                    bLastKor = HangulIME_IsKorean();
-                    HangulIME_Commit( &stIME );
-                    DrawSettingsUI( qwWinID, iActiveTab, vcTestText, vcAudioStatus );
-                }
-            }
+            s->iDragSpot = FindSpot( s, stEvent.stMouseEvent.stPoint.iX, stEvent.stMouseEvent.stPoint.iY );
+            if( s->iDragSpot >= 0 ) Click( s, stEvent.stMouseEvent.stPoint.iX );
             break;
-        }
+
+        case EVENT_MOUSE_MOVE:
+            if( ( stEvent.stMouseEvent.bButtonStatus & MOUSE_LBUTTONDOWN ) == 0 ) s->iDragSpot = -1;
+            if( s->iDragSpot >= 0 ) MoveSlider( s, s->iDragSpot, stEvent.stMouseEvent.stPoint.iX );
+            break;
+
+        case EVENT_MOUSE_LBUTTONUP:
+            s->iDragSpot = -1;
+            break;
 
         case EVENT_KEY_DOWN:
         {
-            if( iActiveTab == SETTINGS_TAB_THEME )
+            BYTE ch = stEvent.stKeyEvent.bASCIICode;
+            if( s->iPage != PAGE_KEYBOARD ) break;
+            if( ch == KEY_ENTER )
             {
-                BYTE ch = stEvent.stKeyEvent.bASCIICode;
-                if( ch == KEY_ENTER )
-                {
-                    HangulIME_Commit( &stIME );
-                    iTestLen = 0;
-                    vcTestText[ 0 ] = '\0';
-                    DrawSettingsUI( qwWinID, iActiveTab, vcTestText, vcAudioStatus );
-                }
-                else if( HangulIME_EditBuffer( &stIME, vcTestText, sizeof( vcTestText ), &iTestLen, ch ) )
-                {
-                    DrawSettingsUI( qwWinID, iActiveTab, vcTestText, vcAudioStatus );
-                }
+                HangulIME_Commit( &s->stIME );
+                s->iTextLength = 0;
+                s->vcText[ 0 ] = '\0';
+                DrawSettingsUI( s );
             }
+            else if( HangulIME_EditBuffer( &s->stIME, s->vcText, sizeof( s->vcText ), &s->iTextLength, ch ) )
+                DrawSettingsUI( s );
             break;
         }
 

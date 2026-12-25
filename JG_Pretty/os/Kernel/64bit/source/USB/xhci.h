@@ -559,6 +559,7 @@ typedef struct
     bool                  portIsUSB3[MAX_HC_PORTS];
     uint8_t               portWarmResets[MAX_HC_PORTS];
     QWORD                 portWarmRetry[MAX_HC_PORTS];  // tick of the next allowed warm reset
+    bool                  portsDebounced;               // xhci_start() has waited for all ports together
 } xhci_t;
 
 

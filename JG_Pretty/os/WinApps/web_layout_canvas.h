@@ -123,11 +123,13 @@ int wl_canvas_draw(WL_PAGE* page, unsigned* px, int w, int h, unsigned char** ma
     if (kind == CV_TEXT || kind == CV_STROKETEXT || kind == CV_MEASURE)
     {
         float x = 0; int o = len;
-        st.fs = (float)s[23]; st.bold = s[24] != 0;
+        st.fs = (float)s[23]; st.wght = (short)(s[24] < 1 ? 400 : (int)s[24] % 10000); st.italic = s[24] >= 10000;
+        for (int i = 0; i < len; ++i) if (text[i] == 1) { char fam[256]; int k = mini(i, 255); memcpy(fam, text, (unsigned)k); fam[k] = 0; st.font = fset_of(page, fam, st.wght, st.italic); text += i + 1; len -= i + 1; o = len; break; }
+        if (!st.font) st.font = fset_of(page, 0, st.wght, st.italic);
         if (kind != CV_MEASURE) st.fs *= sc > 0 ? sc : 1;
-        if (st.fs > 180) st.fs = 180;
+        if (st.fs > 1000) st.fs = 1000;
         if (st.fs < 1) st.fs = 1;
-        for (int i = 0; i < o; ) { int c; i += utf8_next(text + i, o - i, &c); x += char_width(c < 32 ? ' ' : c, &st); }
+        for (int i = 0, prev = ' '; i < o; ) { int c; i += text_next(text + i, o - i, &st, prev, &c); if (c < 32) c = ' '; x += char_adv(c, prev, &st); prev = c; }
         if (kind == CV_MEASURE) { *out = (double)x; return 1; }
         tw = (int)(x + 0.99f);
     }
@@ -185,7 +187,7 @@ int wl_canvas_draw(WL_PAGE* page, unsigned* px, int w, int h, unsigned char** ma
     }
     else if (kind == CV_TEXT || kind == CV_STROKETEXT)
     {
-        PT q; float x = (float)s[36], y = (float)s[37], dy = s[26] == 1 ? 0.8125f : s[26] == 2 ? 0.35f : s[26] == 3 ? -0.2f : 0;
+        PT q; float x = (float)s[36], y = (float)s[37], dy = s[26] == 1 ? fmet(&st)->asc * 0.92f : s[26] == 2 ? (fmet(&st)->asc - fmet(&st)->desc) / 2 : s[26] == 3 ? -fmet(&st)->desc : 0;
         q = mat_pt(&m, x, y); text_run(&g, &m, q, text, len, &st, s[25] == 1 ? -(float)tw / 2 : s[25] == 2 ? -(float)tw : 0, dy * st.fs, &sd, op);
     }
     else if (kind == CV_IMAGE && src && sw > 0 && sh > 0 && s[38] != 0 && s[39] != 0 && s[42] != 0 && s[43] != 0)

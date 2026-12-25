@@ -1,0 +1,41 @@
+; AMD PCnet Ethernet adapter (QEMU, VMware and VirtualBox emulate this card)
+[Version]
+Signature   = "$Windows NT$"
+Class       = Net
+ClassGUID   = {4d36e972-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 12/25/2026,1.0.0.0
+
+[Manufacturer]
+%Maker% = Models, NTamd64
+
+[Models.NTamd64]
+%PCNET% = Adapter.ndi, PCI\VEN_1022&DEV_2000
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksFiles]
+pcnet32.sys = 1
+
+[Adapter.ndi]
+CopyFiles = Adapter.Files
+
+[Adapter.Files]
+pcnet32.sys
+
+[Adapter.ndi.Services]
+AddService = pcnet32, 2, Adapter.Service
+
+[Adapter.Service]
+DisplayName   = %Service%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\pcnet32.sys
+
+[Strings]
+Provider = "JG OS"
+Maker    = "AMD"
+Service  = "AMD PCnet Ethernet Driver"
+PCNET    = "AMD PCNET Family PCI Ethernet Adapter"

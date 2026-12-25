@@ -179,51 +179,68 @@ static void draw_shape(PAINT* P, int kind, int x, int y, int fs, u32 col, float 
         if (on) fill(P, cx + dx, cy + dy, 1, 1, col, 0, op);
     }
 }
-static float draw_char(PAINT* P, int cp, float x, int y, const STYLE* s, u32 col, float op)
+/* y: top of the text box. Returns how far the next character is */
+static float draw_char(PAINT* P, int cp, int prev, float x, int y, const STYLE* s, u32 col, float op)
 {
-    float adv = char_width(cp, s); int fs = maxi(1, (int)(s->fs + 0.5f)), k = shape_of(cp), gx = (int)(x + 0.5f), a = (int)((float)(col >> 24) * op);
-    if (adv == 0 || y >= P->b || y + fs + 2 < P->t || plain_char(cp) == ' ') return adv;
-    if (k) { draw_shape(P, k, gx, y, fs, col, op); return adv; }
-    const GLYPH* g = glyph(cp, fs, s->bold, s->mono);
+    float adv = char_adv(cp, prev, s); int a = (int)((float)(col >> 24) * op + 0.5f), base = y + base_px(s), fs = (int)s->fs;
+    if (cp == ' ' || adv == 0 || s->fs < 1 || y - fs >= P->b || y + 2 * fs + 2 < P->t || a < 1) return adv;
+    PICK k = *pick(cp, s);
+    if (k.how == 3) return adv;
+    if (k.how == 2) { draw_shape(P, shape_of(cp), (int)(x + 0.5f), y, maxi(1, (int)(s->fs + 0.5f)), col, op); return adv; }
+    /* the kerning belongs to the left of the letter */
+    float at = x + adv - (k.adv * s->fs + s->lspace) + 4096; int px = (int)(at * 4 + 0.5f), sub = px & 3;
+    const GLY* g = gly_of(&k, cp, s->fs, sub, col);
+    px = (px >> 2) - 4096;
     if (!g)
     {
+        if (k.how || plain_char(cp) == ' ') return adv;
         /* Not in the fonts: an outline keeps the shape of the text */
         int w = maxi(3, (int)adv - 2), h = maxi(3, fs * 3 / 4), t = y + fs / 8; u32 c = (col & 0xFFFFFF) | 0x60000000;
-        fill(P, gx + 1, t, w, 1, c, 0, op); fill(P, gx + 1, t + h, w, 1, c, 0, op); fill(P, gx + 1, t, 1, h, c, 0, op); fill(P, gx + w, t, 1, h, c, 0, op);
+        fill(P, px + 1, t, w, 1, c, 0, op); fill(P, px + 1, t + h, w, 1, c, 0, op); fill(P, px + 1, t, 1, h, c, 0, op); fill(P, px + w, t, 1, h, c, 0, op);
         return adv;
     }
-    for (int j = maxi(0, P->t - y); j < g->h && y + j < P->b; ++j)
+    int x0 = px + g->x, y0 = base + g->y, A = (int)(op * 256 + 0.5f);
+    for (int j = maxi(0, P->t - y0); j < g->h && y0 + j < P->b; ++j)
     {
-        u32* d = P->px + (y + j) * P->stride; const u8* q = g->px + j * g->w; int sh = gx + (s->italic ? (g->h - j) / 5 : 0);
-        for (int i = maxi(0, P->l - sh); i < g->w && sh + i < P->r; ++i) if (q[i]) d[sh + i] = mix(d[sh + i], col, a * q[i] / 255);
+        u32* d = P->px + (y0 + j) * P->stride + x0; int i0 = maxi(0, P->l - x0), i1 = mini(g->w, P->r - x0);
+        if (g->color)
+        {
+            const u32* q = (const u32*)g->px + j * g->w;
+            for (int i = i0; i < i1; ++i) if (q[i] >> 24)
+            {
+                u32 v = q[i]; int r = 255 - (int)(v >> 24) * A / 256; u32 o = d[i];
+                #define CH(k) ((((v >> k & 255) * (u32)A >> 8) + (o >> k & 255) * (u32)r / 255) << k)
+                d[i] = CH(0) | CH(8) | CH(16) | CH(24);
+                #undef CH
+            }
+        }
+        else { const u8* q = g->px + j * g->w; for (int i = i0; i < i1; ++i) if (q[i]) d[i] = mix(d[i], col, a * gly_cov(q[i], col) / 255); }
     }
     return adv;
 }
-/* limit: right edge at which the text ends in dots, 0 = none */
-static void draw_text(PAINT* P, const char* t, int n, int x, int y, const STYLE* s, u32 col, float op, int limit)
+/* limit: right edge at which the text ends in dots, 0 = none. more: dots in any case */
+static void draw_words(PAINT* P, const char* t, int n, float x, int y, const STYLE* s, u32 col, float op, int limit, int more)
 {
     if (s->tscol >> 24 && op > 0)
     {
         STYLE q = *s; int b = s->tsb, k = b > 12 ? 4 : b > 5 ? 3 : b > 0 ? 2 : 0; q.tscol = 0;
-        if (!k) draw_text(P, t, n, x + s->tsx, y + s->tsy, &q, s->tscol, op, limit ? limit + s->tsx : 0);
-        else for (int j = -k; j <= k; j += k) for (int i = -k; i <= k; i += k) draw_text(P, t, n, x + s->tsx + i * b / 8, y + s->tsy + j * b / 8, &q, s->tscol, op * 0.16f, limit ? limit + s->tsx : 0);
+        if (!k) draw_words(P, t, n, x + (float)s->tsx, y + s->tsy, &q, s->tscol, op, limit ? limit + s->tsx : 0, more);
+        else for (int j = -k; j <= k; j += k) for (int i = -k; i <= k; i += k) draw_words(P, t, n, x + (float)(s->tsx + i * b / 8), y + s->tsy + j * b / 8, &q, s->tscol, op * 0.16f, limit ? limit + s->tsx : 0, more);
     }
-    float fx = (float)x; int prev = ' ';
+    float fx = x, dots = limit ? char_width(0x2026, s) : 0; int prev = ' ', whole = !limit || (!more && text_w(t, n, s) <= (float)limit - x + 0.6f);
     for (int i = 0; i < n; )
     {
-        int c; i += utf8_next(t + i, n - i, &c);
-        if (is_sp(c)) c = ' ';
-        if (s->transform == 2) c = low(c);
-        else if (c >= 'a' && c <= 'z' && (s->transform == 1 || (s->transform == 3 && prev == ' '))) c -= 32;
-        prev = c;
-        if (limit && i < n && fx + char_width(c, s) > (float)limit - s->fs * 0.8f) { draw_shape(P, SH_DOTS, (int)fx, y, (int)s->fs, col, op); return; }
-        fx += draw_char(P, c, fx, y, s, col, op);
+        int c; i += text_next(t + i, n - i, s, prev, &c);
+        if (!whole && fx + char_adv(c, prev, s) > (float)limit - dots) { draw_char(P, 0x2026, 0, fx, y, s, col, op); return; }
+        fx += draw_char(P, c, prev, fx, y, s, col, op); prev = c;
     }
+    if (more) draw_char(P, 0x2026, 0, fx, y, s, col, op);
 }
+static void draw_text(PAINT* P, const char* t, int n, int x, int y, const STYLE* s, u32 col, float op, int limit) { draw_words(P, t, n, (float)x, y, s, col, op, limit, 0); }
 static int draw_local(PAINT* P, const char* t, int x, int y, const STYLE* s, int pass)
 {
     float fx = (float)x;
-    while (*t) { int c; t += local_next(t, &c); fx += draw_char(P, pass ? 0x2022 : c, fx, y, s, s->color, s->opac); }
+    while (*t) { int c; t += local_next(t, &c); fx += draw_char(P, pass ? 0x2022 : c, 0, fx, y, s, s->color, s->opac); }
     return (int)(fx + 0.5f);
 }
 static int same_text(const char* a, const char* b, int n) { while (n && low((u8)*a) == low((u8)*b)) { ++a; ++b; --n; } return !n; }
@@ -387,9 +404,9 @@ static void area_at(const CTL* c, const STYLE* s, int cw, int pos, int* x, int* 
 static void paint_control(PAINT* P, NODE* n, int x, int y, int cx, int cy, int cw, int ch)
 {
     WL_PAGE* p = P->p; STYLE* s = n->st; CTL* c = &p->ctl[n->ctl - 1]; PAINT Q = *P;
-    int fs = (int)(s->fs + 0.5f), ty = cy + (ch - fs) / 2, focus = p->focus == n->ctl - 1, end = cx, w = n->w, h = n->h; const u32 blue = 0xFF2563EB;
+    int fs = (int)(s->fs + 0.5f), ty = cy + (ch - fs) / 2, focus = p->focus == n->ctl - 1, end = cx, w = n->w, h = n->h; const u32 blue = 0xFF0075FF;
     Q.l = maxi(P->l, cx); Q.r = mini(P->r, cx + cw); Q.t = maxi(P->t, y); Q.b = mini(P->b, y + h);
-    if (focus) { fill(P, x - 1, y - 1, w + 2, 2, blue, 0, 1); fill(P, x - 1, y + h - 1, w + 2, 2, blue, 0, 1); fill(P, x - 1, y, 2, h, blue, 0, 1); fill(P, x + w - 1, y, 2, h, blue, 0, 1); }
+    if (focus && !s->outs) { fill(P, x - 1, y - 1, w + 2, 2, blue, 0, 1); fill(P, x - 1, y + h - 1, w + 2, 2, blue, 0, 1); fill(P, x - 1, y, 2, h, blue, 0, 1); fill(P, x + w - 1, y, 2, h, blue, 0, 1); }
     switch (c->kind)
     {
         case C_RANGE:
@@ -421,7 +438,7 @@ static void paint_control(PAINT* P, NODE* n, int x, int y, int cx, int cy, int c
                 if (u == '\n' || fx + char_width(u, s) > (float)(cx + cw)) { fx = (float)cx; yy += lh; }
                 if (u < ' ') continue;
                 if (focus && at >= lo && at < hi) fill(&Q, (int)fx, yy - 1, (int)char_width(u, s) + 1, fs + 2, 0xFFB4D5FE, 0, 1);
-                fx += draw_char(&Q, u, fx, yy, s, s->color, s->opac);
+                fx += draw_char(&Q, u, 0, fx, yy, s, s->color, s->opac);
             }
             end = cx + x2; ty = cy + cy2 - up;
             break;
@@ -435,7 +452,7 @@ static void paint_control(PAINT* P, NODE* n, int x, int y, int cx, int cy, int c
         }
     }
     const char* ph = attr_of(n, "placeholder");
-    if (!c->val[0] && !focus && ph) draw_text(&Q, ph, slen(ph), cx, ty, s, 0xFF8A8F98, s->opac, 0);
+    if (!c->val[0] && !focus && ph) draw_text(&Q, ph, slen(ph), cx, ty, s, n->phc, s->opac, 0);
     if (focus && P->caret && c->kind <= C_AREA) fill(&Q, mini(end, cx + cw - 1), ty - 1, 1, fs + 2, 0xFF111111, 0, 1);
 }
 static u32 bg_behind(WL_PAGE* p, NODE* n) { for (; n; n = n->parent) if (n->st && n->st->bg >> 24 > 200) return n->st->bg; return p->pageBg; }
@@ -450,11 +467,13 @@ static void paint_replaced(PAINT* P, NODE* n, int x, int y)
         IMG* im;        /* kept in an image slot until its size or colour changes */
         if (!n->svg) { im = &p->img[p->nimg]; memset(im, 0, sizeof(*im)); im->url = ""; n->svg = n->img = ++p->nimg; }
         im = &p->img[n->svg - 1]; n->img = n->svg;
-        if (cw <= 2000 && ch <= 2000 && (!im->px || im->w != cw || im->h != ch || im->tint != s->color))
+        u32 sig = 5381;
+        for (const char* q = n->text; *q; ++q) sig = sig * 33 ^ (u8)*q;
+        if (cw <= 2000 && ch <= 2000 && (!im->px || im->w != cw || im->h != ch || im->tint != s->color || im->sig != sig))
         {
             int w = cw, h = ch; u32* px = svg_draw(p, n->text, slen(n->text), &w, &h, s->color);
             if (im->px) free(im->px);
-            im->px = (u8*)px; im->state = px ? 2 : 3; im->w = w; im->h = h; im->tint = s->color; im->alpha = 1;
+            im->px = (u8*)px; im->state = px ? 2 : 3; im->w = w; im->h = h; im->tint = s->color; im->sig = sig; im->alpha = 1;
         }
     }
     IMG* im = n->img ? &p->img[n->img - 1] : 0;
@@ -492,15 +511,15 @@ static void inline_boxes(PAINT* P, FRAG* f, NODE* q, NODE* blk, int x, int y)
 /* Letters in the colours of the background behind them */
 static void draw_grad_text(PAINT* P, const FRAG* f, const NODE* g, int x, int y, const STYLE* s)
 {
-    const GRAD* q = g->st->grad; float fx = (float)x, sx = q ? sin_deg(q->angle) : 0, sy = q ? -sin_deg(q->angle + 90) : 0, w = (float)maxi(1, g->w), h = (float)maxi(1, g->h), len = fabs_(sx) * w + fabs_(sy) * h;
+    const GRAD* q = g->st->grad; float fx = (float)x + f->fx, sx = q ? sin_deg(q->angle) : 0, sy = q ? -sin_deg(q->angle + 90) : 0, w = (float)maxi(1, g->w), h = (float)maxi(1, g->h), len = fabs_(sx) * w + fabs_(sy) * h;
     if (disp_of(g) == D_INLINE) { w = (float)maxi(1, f->w); h = (float)maxi(1, f->h); }
     float gx = disp_of(g) == D_INLINE ? (float)x : (float)(g->ax - P->sx), gy = disp_of(g) == D_INLINE ? (float)y : (float)(g->ay - P->sy);
     if (len < 1) len = 1;
-    for (int i = 0; i < f->n; )
+    for (int i = 0, prev = ' '; i < f->n; )
     {
-        int c; i += utf8_next(f->s + i, f->n - i, &c);
+        int c; i += text_next(f->s + i, f->n - i, s, prev, &c);
         float t = ((fx + char_width(c, s) / 2 - gx - w / 2) * sx + ((float)y + s->fs / 2 - gy - h / 2) * sy) / len + 0.5f;
-        fx += draw_char(P, is_sp(c) ? ' ' : c, fx, y, s, q ? grad_at(q, t < 0 ? 0 : t > 1 ? 1 : t) : g->st->bg, s->opac);
+        fx += draw_char(P, c, prev, fx, y, s, q ? grad_at(q, t < 0 ? 0 : t > 1 ? 1 : t) : g->st->bg, s->opac); prev = c;
     }
 }
 static void paint_frags(PAINT* P, NODE* n, int bx, int by)
@@ -509,8 +528,9 @@ static void paint_frags(PAINT* P, NODE* n, int bx, int by)
     for (FRAG* f = n->frag; f; f = f->next)
     {
         if (f->node->tag || !f->n) continue;
-        const STYLE* s = f->node->parent->st; int x = bx + f->x, y = by + f->y, w = right ? mini(f->w, right - x) : f->w, th = maxi(1, (int)(s->fs / 16));
+        const STYLE* s = f->node->parent->st; STYLE js; int x = bx + f->x, y = by + f->y, w = right ? mini(f->w, right - x) : f->w, th = maxi(1, (int)(s->fs / 16));
         if (s->hidden || y > P->b + 10 || y + f->h + 10 < P->t) continue;
+        if (f->sp > 0) { js = *s; js.wspace += f->sp; s = &js; }
         inline_boxes(P, f, f->node->parent, n, x, y);
         for (int i = 0; p->hlLen && i + p->hlLen <= f->n; ++i)
             if (same_text(f->s + i, p->hl, p->hlLen)) fill(P, x + text_px(f->s, i, s), y - 1, text_px(f->s + i, p->hlLen, s), f->h + 3, 0xFFFFE066, 0, 1);
@@ -522,19 +542,19 @@ static void paint_frags(PAINT* P, NODE* n, int bx, int by)
         const NODE* gt = f->node->parent;
         while (gt && !gt->st->bgclip && gt != n->parent) gt = gt->parent;
         if (gt && gt->st->bgclip && (gt->st->grad || gt->st->bg >> 24) && s->color >> 24 < 128) draw_grad_text(P, f, gt, x, y, s);
-        else draw_text(P, f->s, f->n, x, y, s, s->color, s->opac, right && x + f->w > right ? right : 0);
-        if (f->dots) { int e = bx + n->w - n->bd[1] - n->pd[1], d = (int)(s->fs * 0.8f), at = mini(x + f->w, e - d); if (at < x + f->w) fill(P, at, y - 1, x + f->w - at, f->h + 3, bg_behind(p, n), 0, 1); draw_shape(P, SH_DOTS, at, y, (int)s->fs, s->color, s->opac); }
-        if (s->deco & 1) fill(P, x, y + f->h + (int)(s->fs / 12), w, th, s->color, 0, s->opac);
-        if (s->deco & 2) fill(P, x, y + f->h * 5 / 9, w, th, s->color, 0, s->opac);
+        else if (f->dots) draw_words(P, f->s, f->n, (float)x + f->fx, y, s, s->color, s->opac, bx + n->w - n->bd[1] - n->pd[1], 1);
+        else draw_words(P, f->s, f->n, (float)x + f->fx, y, s, s->color, s->opac, right && x + f->w > right + 1 ? right : 0, 0);
+        if (s->deco & 1) fill(P, x, y + base_px(s) + maxi(1, (int)(s->fs / 9 + 0.5f)), w, th, s->color, 0, s->opac);
+        if (s->deco & 2) fill(P, x, y + base_px(s) - (int)(s->fs * 0.28f + 0.5f), w, th, s->color, 0, s->opac);
     }
 }
 static void paint_marker(PAINT* P, NODE* n, int x, int y)
 {
-    STYLE* s = n->st; int fs = (int)s->fs, ty = y + (n->base >= 0 ? n->base - (int)(s->fs * 0.8125f) : 0), k = maxi(4, fs / 3); char b[16];
+    STYLE* s = n->st; int fs = (int)s->fs, ty = y + (n->base >= 0 ? n->base - base_px(s) : 0), k = maxi(4, fs / 3); char b[16];
     if (!s->lstyle || s->hidden) return;
     if (s->lstyle == 1) { fill(P, x - fs, ty + fs / 2 - k / 2 + 1, k, k, s->color, k, s->opac); return; }
-    int m = snprintf(b, sizeof(b), "%d.", n->index);
-    draw_text(P, b, m, x - text_px(b, m, s) - 6, ty, s, s->color, s->opac, 0);
+    int m = snprintf(b, sizeof(b), "%d. ", n->index);
+    draw_words(P, b, m, (float)x - text_w(b, m, s), ty, s, s->color, s->opac, 0, 0);
 }
 
 /* ============================================================ order of painting */
@@ -566,7 +586,8 @@ static int corners_save(PAINT* P, const PAINT* full, const NODE* n, CORNERS* c)
     c->px = 0;
     if (r < 3 || !n->first || !clips(P->p, n) || n->st->hidden) return 0;
     PAINT q = *P; set_clip(&q, full, n);
-    c->x = n->ax - P->sx; c->y = n->ay - P->sy; c->w = n->w; c->h = n->h; c->r = r = mini(r, mini(n->w, n->h) / 2); c->l = q.l; c->t = q.t; c->rr = q.r; c->b = q.b; c->sq = n->st->radsq;
+    c->x = n->ax - P->sx + n->bd[3]; c->y = n->ay - P->sy + n->bd[0]; c->w = n->w - n->bd[1] - n->bd[3]; c->h = n->h - n->bd[0] - n->bd[2];
+    r = mini(r, mini(n->w, n->h) / 2) - maxi(n->bd[0], n->bd[3]); c->r = r = mini(r, mini(c->w, c->h) / 2); c->l = q.l; c->t = q.t; c->rr = q.r; c->b = q.b; c->sq = n->st->radsq;
     if (c->y > q.b || c->y + c->h < q.t || r < 2 || !(c->px = (u32*)malloc((unsigned)(4 * r * r) * 4U))) return 0;
     for (int j = 0; j < 2 * r; ++j) for (int i = 0; i < 2 * r; ++i)
     {

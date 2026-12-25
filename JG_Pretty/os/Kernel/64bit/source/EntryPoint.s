@@ -11,6 +11,7 @@ SECTION .text       ; text 섹션(세그먼트)을 정의
 ; 외부에서 정의된 함수를 쓸 수 있도록 선언함(Import)
 extern Main, MainForApplicationProcessor
 ; APIC 코어 슬롯 배정, 스택 풀, 깨어난/파킹된 코어 카운터
+extern __bss_start, __bss_end
 extern g_iWakeUpApplicationProcessorCount
 extern g_dwNextCoreSlot, g_dwMaxBootableCores, g_qwAPStackBase, g_dwParkedCoreCount
 
@@ -28,10 +29,20 @@ START:
     cmp byte [ 0x7C09 ], 0x01
     jne .APPLICATIONPROCESSORSTARTPOINT
 
-    ; BSP 전용 스택: 0x600000~0x6FFFFF 영역 (SysV ABI 16바이트 정렬: call 전 RSP%16==0)
+    ; BSP 전용 스택: 0xB00000~0xBFFFFF 영역 (SysV ABI 16바이트 정렬: call 전 RSP%16==0)
     mov ss, ax
-    mov rsp, 0x6FFFF0
-    mov rbp, 0x6FFFF0
+    mov rsp, 0xBFFFF0
+    mov rbp, 0xBFFFF0
+
+    ; .bss는 커널 이미지에서 떨어진 8MB부터 있으므로 (4~8MB는 32비트 프로그램용) 여기서 0으로 채움
+    cld
+    mov rdi, __bss_start
+    mov rcx, __bss_end
+    sub rcx, rdi
+    add rcx, 7
+    shr rcx, 3
+    xor eax, eax
+    rep stosq
     call Main
     jmp .PARK_LOOP
 

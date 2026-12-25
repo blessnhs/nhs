@@ -141,6 +141,16 @@ unsigned arp_cache_get (net_ipv4 ip, mac_addr_t *mac)
 		return 1;
 	}
 
+	/* Multicast (224.0.0.0/4) has fixed addresses, nobody answers for them */
+	if ((ip & 0xf0) == 0xe0) {
+		unsigned char *m = (unsigned char *) mac;
+		m[0] = 0x01; m[1] = 0x00; m[2] = 0x5e;
+		m[3] = (unsigned char) ((ip >> 8) & 0x7f);
+		m[4] = (unsigned char) (ip >> 16);
+		m[5] = (unsigned char) (ip >> 24);
+		return 1;
+	}
+
 	net_ipv4 lookup_ip = ip;
 	if (net_proto_ip_network (ip)) {
 		netif_t *eth = netif_get_default ();

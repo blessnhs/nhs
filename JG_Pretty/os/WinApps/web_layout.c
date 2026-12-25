@@ -25,9 +25,12 @@ IMP void* calloc(unsigned long long n, unsigned long long size);
 
 typedef unsigned char u8;
 typedef unsigned int  u32;
+typedef unsigned short u16;
+typedef struct FSET FSET;
 
 static int maxi(int a, int b) { return a > b ? a : b; }
 static int mini(int a, int b) { return a < b ? a : b; }
+static float fabs_(float v) { return v < 0 ? -v : v; }
 static int low(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 static int is_sp(int c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; }
 static int is_digit(int c) { return c >= '0' && c <= '9'; }
@@ -83,8 +86,10 @@ typedef struct {
     /* inherited */
     u32   color;
     float fs, lh;           /* lh < 0: factor of the font size, else pixels */
+    struct FSET* font; const char* ff; short wght;     /* resolved fonts; family as written; weight */
     u8    bold, italic, mono, align, ws, lstyle, transform, hidden, wbreak;
-    float lspace;
+    float lspace, wspace;
+    u8    collapse; short bspx, bspy;   /* borders of tables */
     int   tsx, tsy, tsb; u32 tscol;     /* text-shadow */
     VAR*  vars;
     /* not inherited */
@@ -113,7 +118,7 @@ typedef struct {
 typedef struct ATTR { struct ATTR* next; const char* name; const char* val; } ATTR;
 typedef struct TRANS { float op[2]; unsigned col[2], bg[2], t0; const char* xf[2]; unsigned char on, have; } TRANS;       /* a change of style on its way: from, to */
 typedef struct NODE NODE;
-typedef struct FRAG { struct FRAG* next; NODE* node; const char* s; int n, x, y, w, h, asc; u8 dots; } FRAG;
+typedef struct FRAG { struct FRAG* next; NODE* node; const char* s; int n, x, y, w, h, asc; float fx, fw, sp; u8 dots; } FRAG;     /* fx: part of a pixel right of x; fw: exact width; sp: added to every space (justify) */
 
 struct NODE {
     NODE *parent, *first, *last, *next, *prev;
@@ -136,6 +141,7 @@ struct NODE {
     STYLE* stb; const char* anN; unsigned anT; u8 anEnd;    /* style without the animation, its name and start */
     int   frm;              /* page inside an iframe, number + 1 */
     int   nline, clampH;    /* line-clamp */
+    u32   phc;              /* colour of the placeholder */
     int   index;            /* list item number; column of a table cell */
     int   colspan, rowspan;
     /* layout; x, y relative to the box lp that contains this one, ax, ay to the page */
@@ -147,7 +153,7 @@ struct NODE {
     NODE* lp;
 };
 
-enum { S_TAG, S_ID, S_CLASS, S_ATTR, S_FIRST, S_LAST, S_NTH, S_NTHLAST, S_ONLY, S_NOT, S_EMPTY, S_CHECKED, S_ROOT, S_NEVER, S_NTHTYPE, S_LASTTYPE, S_DISABLED, S_LINK, S_IS, S_HOVER, S_FOCUS, S_FOCUSIN, S_HAS };
+enum { S_TAG, S_ID, S_CLASS, S_ATTR, S_FIRST, S_LAST, S_NTH, S_NTHLAST, S_ONLY, S_NOT, S_EMPTY, S_CHECKED, S_ROOT, S_NEVER, S_NTHTYPE, S_LASTTYPE, S_DISABLED, S_LINK, S_IS, S_HOVER, S_FOCUS, S_FOCUSIN, S_HAS, S_SCOPE, S_FORM, S_NTHLASTTYPE };
 typedef struct COMP COMP;
 typedef struct { u8 kind, op; const char* a; const char* b; COMP* list; int n, m; } SIMPLE;
 struct COMP { COMP* left; char comb; int n; SIMPLE* s; COMP* alt; };
@@ -156,7 +162,7 @@ typedef struct RULE { struct RULE* next; COMP* sel; DECL* decl; int spec, order;
 
 enum { C_TEXT, C_PASS, C_AREA, C_CHECK, C_RADIO, C_SELECT, C_SUBMIT, C_BUTTON, C_HIDDEN, C_RESET, C_RANGE, C_COLOR };
 typedef struct { u8 kind, on, disabled; NODE* node; int form, sel; const char* name; int caret, mark; char val[1024]; } CTL;      /* mark..caret is selected */
-typedef struct { const char* url; int state, w, h; u8* px; u8 alpha; u32 tint; } IMG;     /* alpha: px is premultiplied */       /* state: 0 wanted, 1 asked for, 2 here, 3 failed */
+typedef struct { const char* url; int state, w, h; u8* px; u8 alpha; u32 tint, sig; } IMG;     /* alpha: px is premultiplied */       /* state: 0 wanted, 1 asked for, 2 here, 3 failed */
 
 #define NHASH 1024
 #define MAXCTL 400
@@ -165,7 +171,8 @@ typedef struct { const char* url; int state, w, h; u8* px; u8 alpha; u32 tint; }
 typedef struct KEYSTEP { struct KEYSTEP* next; float at; DECL* decl; } KEYSTEP;
 typedef struct KEYS { struct KEYS* next; const char* name; KEYSTEP* step; } KEYS;
 typedef struct { NODE* n; WL_PAGE* sub; int state, scroll, sheet; char url[768]; } FRAME;
-#define MAXIMG 256
+#define MAXIMG 2048
+#define MAXLAYER 190
 #define MAXSHEET 64
 #define MAXHOVER 1024
 
@@ -185,6 +192,7 @@ struct WL_PAGE {
     u32    pageBg;
     char   hl[128]; int hlLen;
     float  zoom;
+    struct FACE* face; struct FSET* fset; int nface, wantFont; u32 faceGen;    /* web_layout_text.h */
     COMP*  hovc[MAXHOVER]; int nhovc, regHover, hasFocus;   /* selectors with :hover */
     NODE*  hovNode;
     NODE  *selA, *selB; int selAo, selBo;
@@ -193,6 +201,9 @@ struct WL_PAGE {
     NODE*  freeNodes;
     NODE** hnd; int nhnd, capHnd;   /* nodes that scripts know, by number */
     CHUNK* qmem;
+    const NODE* scope; int badSel;  /* :scope; the last selector was wrong */
+    const char* target;             /* :target */
+    const char* layers[MAXLAYER]; int nlayer, layer;
     int    wantSubmit;
     KEYS*  keys; NODE* anim[MAXANIM]; int nanim, anmTicks; NODE* ended[32]; int nended;
     CHUNK* anm; CHUNK** am;         /* values of the current moment */
@@ -275,16 +286,18 @@ static int utf8_put(int c, char* o)
     o[0] = (char)(0xF0 | c >> 18); o[1] = (char)(0x80 | (c >> 12 & 63)); o[2] = (char)(0x80 | (c >> 6 & 63)); o[3] = (char)(0x80 | (c & 63));
     return 4;
 }
+#include "web_ksx_sym.h"
 static int kr_to_ucs(int k)
 {
-    static unsigned short t[(0xC9 - 0xA4) * 256]; static int ready;
+    static unsigned short t[(0xC9 - 0xA1) * 256]; static int ready;
     if (!ready)
     {
         for (unsigned i = 0; i < sizeof(g_ksx1001Map) / sizeof(g_ksx1001Map[0]); ++i)
-            if (g_ksx1001Map[i].euckr >= 0xA400 && g_ksx1001Map[i].euckr < 0xC900) t[g_ksx1001Map[i].euckr - 0xA400] = g_ksx1001Map[i].ucs;
+            if (g_ksx1001Map[i].euckr >= 0xA100 && g_ksx1001Map[i].euckr < 0xC900) t[g_ksx1001Map[i].euckr - 0xA100] = g_ksx1001Map[i].ucs;
+        for (unsigned i = 0; i < sizeof(kKsxSym) / sizeof(kKsxSym[0]); ++i) t[kKsxSym[i][1] - 0xA100] = kKsxSym[i][0];
         ready = 1;
     }
-    return k >= 0xA400 && k < 0xC900 ? t[k - 0xA400] : 0;
+    return k >= 0xA100 && k < 0xC900 ? t[k - 0xA100] : 0;
 }
 static int ucs_to_kr(int c)
 {
@@ -295,8 +308,16 @@ static int ucs_to_kr(int c)
         if (g_ksx1001Map[m].ucs == c) return g_ksx1001Map[m].euckr;
         if (g_ksx1001Map[m].ucs < c) lo = m + 1; else hi = m - 1;
     }
+    lo = 0; hi = (int)(sizeof(kKsxSym) / sizeof(kKsxSym[0])) - 1;
+    while (lo <= hi)
+    {
+        int m = (lo + hi) / 2;
+        if (kKsxSym[m][0] == c) return kKsxSym[m][1];
+        if (kKsxSym[m][0] < c) lo = m + 1; else hi = m - 1;
+    }
     return 0;
 }
+int wl_can_type(int c) { return c < 0x80 || ucs_to_kr(c) != 0; }
 
 /* Substitutes for characters the fonts do not have */
 static int plain_char(int c)
@@ -365,37 +386,6 @@ static int ink(int cp, int* l, int* r)
     return *r >= *l;
 }
 
-static float char_width(int cp, const STYLE* s)
-{
-    float u; int l, r;                          /* in 1/16 of the font size */
-    cp = plain_char(cp);
-    if (cp < 0x7F) u = s->mono ? 8.6f : cp == ' ' ? 4.5f : is_digit(cp) ? 8.2f : ink(cp, &l, &r) ? (float)(r - l + 1) + 1.5f : 8;
-    else if (cp == 0x200B || cp == 0xFEFF || cp == 0x200C || cp == 0x200D || (cp >= 0xFE00 && cp <= 0xFE0F) || cp == 0xAD) return 0;
-    else if (shape_of(cp)) u = cp == 0xB7 ? 5 : 12;
-    else u = cp < 0x1100 ? 8.5f : 16;
-    return u * s->fs / 16 + s->lspace;
-}
-static int text_px(const char* t, int n, const STYLE* s)
-{
-    float w = 0;
-    for (int i = 0; i < n; ) { int c; i += utf8_next(t + i, n - i, &c); w += char_width(c, s); }
-    return (int)(w + 0.99f);
-}
-static int local_next(const char* t, int* cp)   /* two-byte Korean */
-{
-    int c = (u8)*t;
-    if (c < 0x80 || !t[1]) { *cp = c < 0x80 ? c : '?'; return 1; }
-    c = kr_to_ucs(c << 8 | (u8)t[1]);
-    *cp = c ? c : '?';
-    return 2;
-}
-static int local_px(const char* t, const STYLE* s, int pass)
-{
-    float w = 0;
-    while (*t) { int c; t += local_next(t, &c); w += char_width(pass ? 0x2022 : c, s); }
-    return (int)(w + 0.99f);
-}
-
 typedef struct { int key; short fs, w, h; u8 bold; u8* px; } GLYPH;
 #define NGLYPH 2048
 static GLYPH g_glyph[NGLYPH];
@@ -449,6 +439,11 @@ static const GLYPH* glyph(int cp, int fs, int bold, int mono)
     g->key = key; g->fs = (short)fs; g->bold = (u8)bold; g->w = (short)w; g->h = (short)h; g->px = px;
     return g;
 }
+
+static const char* css_skip(const char* s, const char* e);
+static const char* css_until(const char* s, const char* e, const char* stop);
+static float css_num(const char** s);
+#include "web_layout_text.h"
 
 /* ============================================================ HTML */
 static const char* attr_of(const NODE* n, const char* name)
@@ -561,10 +556,31 @@ static void read_classes(WL_PAGE* p, NODE* n, const char* v)
     }
 }
 
+/* "<b>a<p>b</b>c": b, i and the like that were still open when the element around them ended go on behind it */
+#define FORMATS "b i u a em strong font small s strike code big tt nobr"
+static int still_open(NODE* cur, NODE* q, NODE** re, int n)
+{
+    NODE* t[8]; int k = 0;
+    for (; cur && cur != q; cur = cur->parent) if (k < 8 && in_list(cur->tag, FORMATS)) t[k++] = cur;
+    while (k && n < 8) re[n++] = t[--k];
+    return n;
+}
+static NODE* reopen(WL_PAGE* p, NODE* cur, NODE** re, int* n)
+{
+    for (int i = 0; i < *n; ++i)
+    {
+        NODE* c = node_new(p, cur, re[i]->tag);
+        if (!c) break;
+        c->attr = re[i]->attr; c->id = re[i]->id; c->cls = re[i]->cls; c->ncls = re[i]->ncls;
+        cur = c;
+    }
+    *n = 0;
+    return cur;
+}
 /* into: 0 for a whole page, else the element that gets the content */
 static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
 {
-    NODE *head = 0, *cur = into, *top = into;
+    NODE *head = 0, *cur = into, *top = into, *re[8]; int nre = 0, inSvg = 0;
     if (!into)
     {
         p->root = node_new(p, 0, nm(p, "html"));
@@ -582,6 +598,7 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
             int k = s;
             while (k < i && is_sp((u8)h[k])) ++k;
             if (cur == head && k < i) cur = top;
+            if (k < i && nre) cur = reopen(p, cur, re, &nre);
             add_text(p, cur, h + s, i - s);
         }
         if (i >= len) break;
@@ -590,13 +607,23 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
             if (i + 3 < len && h[i + 2] == '-' && h[i + 3] == '-')
             {
                 i += 4;
+                int a = i;
                 while (i + 2 < len && !(h[i] == '-' && h[i + 1] == '-' && h[i + 2] == '>')) ++i;
+                NODE* t = i - a < 4000 ? node_new(p, cur, nm(p, "#comment")) : 0;      /* frameworks mark places with them */
+                if (t) t->text = pstr(&p->mem, h + a, i + 2 < len ? i - a : maxi(0, len - a));
                 i += 3;
             }
-            else { while (i < len && h[i] != '>') ++i; ++i; }
+            else
+            {
+                int a = i + (h[i + 1] == '!' ? 2 : 1);
+                while (i < len && h[i] != '>') ++i;
+                NODE* t = i - a < 400 && i > a && low(h[a]) != 'd' && h[a] != '[' ? node_new(p, cur, nm(p, "#comment")) : 0;    /* <?mark> is a comment too */
+                if (t) t->text = pstr(&p->mem, h + a, i - a);
+                ++i;
+            }
             continue;
         }
-        int from = i, close = h[i + 1] == '/';
+        int close = h[i + 1] == '/';
         i += 1 + close;
         int a = i;
         while (i < len && is_name((u8)h[i])) ++i;
@@ -611,7 +638,17 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
             /* A stray end tag does not close the table cell around it */
             while (q && q->tag != tag && q != top && q != head &&
                    !(in_list(q->tag, "td th table") && !in_list(tag, "table tr td th tbody thead tfoot"))) q = q->parent;
-            if (q && q->tag == tag && q != top && q != head) cur = q->parent;
+            int fmt = in_list(tag, FORMATS), had = 0;
+            for (int k = nre; k-- && fmt && !had; ) if (re[k]->tag == tag) { for (int z = k; z + 1 < nre; ++z) re[z] = re[z + 1]; --nre; had = 1; }
+            if (had) continue;
+            if (q && q->tag == tag && q != top && q != head)
+            {
+                if (in_list(tag, "td th tr table tbody caption button")) nre = 0;
+                else if (!inSvg) nre = still_open(cur, q, re, nre);
+                cur = q->parent;
+                if (tag_is(q, "svg")) inSvg = 0;
+            }
+            else if (in_list(tag, "br")) node_new(p, cur, tag);
             continue;
         }
         ATTR *first = 0, *last = 0;
@@ -651,15 +688,29 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
             const char *stop = 0, *shut = 0;
             if (in_list(tag, "li")) { shut = "li"; stop = "ul ol menu"; }
             else if (in_list(tag, "dt dd")) { shut = "dt dd"; stop = "dl"; }
+            else if (in_list(tag, "a") && !inSvg) { shut = "a"; stop = "table td th button"; }
+            else if (in_list(tag, "button")) { shut = "button"; stop = "table"; }
             else if (in_list(tag, "tr")) { shut = "tr td th"; stop = "table"; }
             else if (in_list(tag, "td th")) { shut = "td th"; stop = "tr table"; }
             else if (in_list(tag, "tbody thead tfoot")) { shut = "tbody thead tfoot tr td th"; stop = "table"; }
             else if (in_list(tag, "option optgroup")) { shut = "option"; stop = "select"; }
+            if (shut && shut[0] == 't') nre = 0;
             for (NODE* q = cur; shut && q && q != top && !in_list(q->tag, stop); q = q->parent)
                 if (in_list(q->tag, shut)) cur = q->parent;
+            /* Parts of a table that may be left out */
+            if (in_list(tag, "tr") && tag_is(cur, "table")) cur = node_new(p, cur, nm(p, "tbody"));
+            else if (in_list(tag, "td th") && in_list(cur->tag, "table tbody thead tfoot"))
+            {
+                if (tag_is(cur, "table")) cur = node_new(p, cur, nm(p, "tbody"));
+                if (cur) cur = node_new(p, cur, nm(p, "tr"));
+            }
+            else if (in_list(tag, "col") && tag_is(cur, "table")) cur = node_new(p, cur, nm(p, "colgroup"));
+            else if (tag_is(cur, "colgroup") && !in_list(tag, "col template")) cur = cur->parent;
+            if (!cur) return;
             if (in_list(tag, "address article aside blockquote details div dl fieldset figure footer form h1 h2 h3 h4 h5 h6 header hr main nav ol p pre section table ul"))
                 for (NODE* q = cur; q && q != top && !in_list(q->tag, "td th div button li section article"); q = q->parent)
-                    if (in_list(q->tag, "p")) { cur = q->parent; break; }
+                    if (in_list(q->tag, "p")) { nre = still_open(cur, q, re, nre); cur = q->parent; break; }
+            if (nre && !in_list(tag, "script style link meta template table tr td th tbody thead tfoot caption col colgroup p div ul ol li dl dt dd h1 h2 h3 h4 h5 h6 section article header footer nav main aside form fieldset blockquote pre hr address center figure details summary")) cur = reopen(p, cur, re, &nre);
             int depth = 0;
             for (NODE* q = cur; q; q = q->parent) ++depth;
             if (depth > 300) continue;
@@ -673,13 +724,14 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
             if (ieq(at->name, "class") && !n->cls) read_classes(p, n, at->val);
         }
         if (n == p->root || n == p->body) continue;
-        if (in_list(tag, "script style title textarea svg template xmp iframe"))
+        if (in_list(tag, "svg")) inSvg = 1;
+        if (inSvg && selfClose) { if (in_list(tag, "svg")) inSvg = 0; continue; }
+        if (in_list(tag, "script style title textarea template xmp iframe"))
         {
             int b = i, tl = slen(tag);
-            if (!(selfClose && in_list(tag, "svg iframe")))
+            if (!(selfClose && in_list(tag, "iframe")))
                 while (i < len && !(h[i] == '<' && i + 2 + tl <= len && h[i + 1] == '/' && ieqn(h + i + 2, tl, tag))) ++i;
-            if (in_list(tag, "svg")) n->text = pstr(&p->mem, h + from, mini(len, i + 6) - from);
-            else if (in_list(tag, "style script template")) n->text = pstr(&p->mem, h + b, i - b);
+            if (in_list(tag, "style script template")) n->text = pstr(&p->mem, h + b, i - b);
             else if (in_list(tag, "title textarea xmp")) { NODE* t = node_new(p, n, 0); if (t) t->text = decode_text(p, h + b, i - b); }
             if (i > b || !selfClose) { while (i < len && h[i] != '>') ++i; ++i; }
             continue;
@@ -703,7 +755,7 @@ static void to_local(const char* s, char* out, int cap)
     int o = 0, n = slen(s);
     for (int i = 0; i < n && o < cap - 2; )
     {
-        int c, k; i += utf8_next(s + i, n - i, &c); c = plain_char(c);
+        int c, k; i += utf8_next(s + i, n - i, &c); if (!ucs_to_kr(c)) c = plain_char(c);
         if (c < 0x80) out[o++] = (char)c;
         else if ((k = ucs_to_kr(c))) { out[o++] = (char)(k >> 8); out[o++] = (char)k; }
         else out[o++] = '?';
@@ -737,7 +789,7 @@ static void ctl_setup(CTL* c)
 static void scan(WL_PAGE* p, NODE* n, int form)
 {
     if (tag_is(n, "form")) form = n->formno = ++p->forms;
-    if (tag_is(n, "title") && n->first && !p->title[0])
+    if (tag_is(n, "title") && n->first && !p->title[0] && n->parent && in_list(n->parent->tag, "head body html"))
     {
         const char* t = n->first->text;
         while (is_sp((u8)*t)) ++t;
@@ -821,6 +873,7 @@ void wl_destroy(WL_PAGE* p)
 {
     if (!p) return;
     for (int i = 0; i < p->nimg; ++i) if (p->img[i].px) free(p->img[i].px);
+    faces_drop(p); fsets_drop(p);
     chunk_free(&p->lay); chunk_free(&p->sheetMem); chunk_free(&p->mem);
     chunk_free(&p->qmem); chunk_free(&p->anm);
     for (int i = 0; i < p->nframe; ++i) if (p->frame[i].sub) wl_destroy(p->frame[i].sub);

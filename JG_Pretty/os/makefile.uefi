@@ -39,7 +39,7 @@ image: BootUEFI Kernel64 WinApps
 		       -n 2:116736:325631 -t 2:0700 -c 2:JGOS_NTFS $(ESP_IMG) >/dev/null; \
 		dd if=/dev/zero of=/tmp/jgos_esp.img bs=512 count=114688 status=none; \
 		mkfs.vfat -F 32 -n JGOS_ESP /tmp/jgos_esp.img >/dev/null; \
-		mmd -i /tmp/jgos_esp.img ::/EFI ::/EFI/BOOT ::/EFI/JGOS ::/WinApps ::/WinApps/Drivers; \
+		mmd -i /tmp/jgos_esp.img ::/EFI ::/EFI/BOOT ::/EFI/JGOS ::/WinApps ::/WinApps/Drivers ::/WinApps/Fonts; \
 		mcopy -i /tmp/jgos_esp.img BootUEFI/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI; \
 		mcopy -i /tmp/jgos_esp.img Kernel/64bit/Kernel64.bin ::/EFI/JGOS/Kernel64.bin; \
 		for appdir in WinApps/*/; do \
@@ -47,8 +47,11 @@ image: BootUEFI Kernel64 WinApps
 			if [ -f "WinApps/$$name/$$name.exe" ]; then \
 				mmd -i /tmp/jgos_esp.img "::/WinApps/$$name"; \
 				mcopy -i /tmp/jgos_esp.img "WinApps/$$name/$$name.exe" "::/WinApps/$$name/$$name.exe"; \
+				for dll in WinApps/$$name/*.dll; do if [ -f "$$dll" ]; then mcopy -i /tmp/jgos_esp.img "$$dll" "::/WinApps/$$name/"; fi; done; \
 			fi; \
 		done; \
+		for txt in WinApps/jgtorrent/*.txt; do if [ -f "$$txt" ]; then LC_ALL=C.UTF-8 mcopy -i /tmp/jgos_esp.img "$$txt" ::/WinApps/jgtorrent/; fi; done; \
+		for txt in WinApps/*.txt; do if [ -f "$$txt" ]; then LC_ALL=C.UTF-8 mcopy -i /tmp/jgos_esp.img "$$txt" ::/WinApps/; fi; done; \
 		if [ -f WinApps/jgrt.dll ]; then mcopy -i /tmp/jgos_esp.img WinApps/jgrt.dll ::/WinApps/jgrt.dll; fi; \
 		if sh JGRT/install.sh /tmp/jgos_hub/HUB; then mcopy -s -i /tmp/jgos_esp.img /tmp/jgos_hub/HUB ::/WinApps/; fi; rm -rf /tmp/jgos_hub; \
 		if [ -d WinApps/ppsspp/assets/flash0/font ]; then \
@@ -61,6 +64,7 @@ image: BootUEFI Kernel64 WinApps
 		if [ -f WinApps/wallpaper/desktop_cfg.ini ]; then mcopy -i /tmp/jgos_esp.img WinApps/wallpaper/desktop_cfg.ini ::/WinApps/wallpaper/; fi; \
 		if [ -f WinApps/wifimgr/wifi_profiles.cfg ]; then mcopy -i /tmp/jgos_esp.img WinApps/wifimgr/wifi_profiles.cfg ::/WinApps/wifimgr/; fi; \
 		if [ -f WinApps/launcher/launcher.ini ]; then mcopy -i /tmp/jgos_esp.img WinApps/launcher/launcher.ini ::/WinApps/launcher/; fi; \
+		for font in WinApps/Fonts/*.woff2; do mcopy -i /tmp/jgos_esp.img "$$font" ::/WinApps/Fonts/; done; \
 		for drv in WinApps/Drivers/*.sys WinApps/Drivers/*.inf WinApps/Drivers/*.bin; do if [ -f "$$drv" ]; then mcopy -i /tmp/jgos_esp.img "$$drv" ::/WinApps/Drivers/; fi; done; \
 		dd if=/tmp/jgos_esp.img of=$(ESP_IMG) bs=1M seek=1 conv=notrunc status=none; \
 		dd if=/dev/zero of=/tmp/jgos_ntfs.img bs=1M count=102 status=none; \
@@ -71,17 +75,21 @@ image: BootUEFI Kernel64 WinApps
 	else \
 		dd if=/dev/zero of=$(ESP_IMG) bs=1M count=64 status=none; \
 		mkfs.vfat -F 32 -n JGOS_ESP $(ESP_IMG) >/dev/null; \
-		mmd -i $(ESP_IMG) ::/EFI ::/EFI/BOOT ::/EFI/JGOS ::/WinApps ::/WinApps/Drivers; \
+		mmd -i $(ESP_IMG) ::/EFI ::/EFI/BOOT ::/EFI/JGOS ::/WinApps ::/WinApps/Drivers ::/WinApps/Fonts; \
 		mcopy -i $(ESP_IMG) BootUEFI/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI; \
 		for appdir in WinApps/*/; do \
 			name=$$(basename "$$appdir"); \
 			if [ -f "WinApps/$$name/$$name.exe" ]; then \
 				mmd -i $(ESP_IMG) "::/WinApps/$$name"; \
 				mcopy -i $(ESP_IMG) "WinApps/$$name/$$name.exe" "::/WinApps/$$name/$$name.exe"; \
+				for dll in WinApps/$$name/*.dll; do if [ -f "$$dll" ]; then mcopy -i $(ESP_IMG) "$$dll" "::/WinApps/$$name/"; fi; done; \
 			fi; \
 		done; \
+		for txt in WinApps/jgtorrent/*.txt; do if [ -f "$$txt" ]; then LC_ALL=C.UTF-8 mcopy -i $(ESP_IMG) "$$txt" ::/WinApps/jgtorrent/; fi; done; \
+		for txt in WinApps/*.txt; do if [ -f "$$txt" ]; then LC_ALL=C.UTF-8 mcopy -i $(ESP_IMG) "$$txt" ::/WinApps/; fi; done; \
 		if [ -f WinApps/jgrt.dll ]; then mcopy -i $(ESP_IMG) WinApps/jgrt.dll ::/WinApps/jgrt.dll; fi; \
 		if sh JGRT/install.sh /tmp/jgos_hub/HUB; then mcopy -s -i $(ESP_IMG) /tmp/jgos_hub/HUB ::/WinApps/; fi; rm -rf /tmp/jgos_hub; \
+		for font in WinApps/Fonts/*.woff2; do mcopy -i $(ESP_IMG) "$$font" ::/WinApps/Fonts/; done; \
 		mcopy -i $(ESP_IMG) Kernel/64bit/Kernel64.bin ::/EFI/JGOS/Kernel64.bin; \
 	fi
 	@echo "============== UEFI Image Complete: $(ESP_IMG) =================="

@@ -332,6 +332,7 @@ static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
 
     void* rawAlloc = AllocateMemory((QWORD)sizeOfImage + 0x1000);
     if (!rawAlloc) return FALSE;
+    if (pProc && !pProc->mainStack) pProc->mainStack = pNt->OptionalHeader.SizeOfStackReserve;     // 가장 먼저 읽는 것이 exe다
     BYTE* imageBase = (BYTE*)(((QWORD)rawAlloc + 0xFFFULL) & ~0xFFFULL);
     MemSet(imageBase, 0, (int)sizeOfImage);
 
@@ -799,6 +800,7 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
         QWORD selfTid = selfTask ? selfTask->stLink.qwID : 0;
         SetInterruptFlag(bPrevInt);
 
+        WoW64_StopMedia(pProc);
         // 다른 스레드가 커널의 뮤텍스를 쥔 채로 멈추면 네트워크와 파일이 모두 막힌다.
         // 여기서 먼저 잠가 두면 아무도 쥐고 있지 않은 때에만 종료된다.
         Win32_LockShared(TRUE);
@@ -833,8 +835,14 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
             if (pProc->files[i].data) FreeMemory(pProc->files[i].data);
             if (pProc->files[i].cacheBuf) FreeMemory(pProc->files[i].cacheBuf);
             pProc->files[i].cacheBuf = NULL;
+            if (pProc->files[i].update) { VFS_UpdaterClose(pProc->files[i].update); FreeMemory(pProc->files[i].update); pProc->files[i].update = NULL; }
             pProc->files[i].used = FALSE;
         }
+    }
+    for (i = 0; i < WIN32_MAX_FINDS; i++)
+    {
+        if (pProc->finds[i].used && pProc->finds[i].entries) FreeMemory(pProc->finds[i].entries);
+        pProc->finds[i].used = FALSE;
     }
 
     for (i = 0; i < WIN32_MAX_CONTROLS; i++)
@@ -867,9 +875,15 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
         }
     }
 
+    if (pProc->isPE32) WoW64_LeaveThread();
     for (i = 0; i < WIN32_MAX_THREADS; i++)
     {
-        if (pProc->threads[i].tebBlock)
+        if (pProc->isPE32)
+        {
+            WoW64_FreeThreadBlock(pProc->threads[i].tebBlock);
+            pProc->threads[i].tebBlock = NULL;
+        }
+        else if (pProc->threads[i].tebBlock)
         {
             QWORD* tlsArr = (QWORD*)((BYTE*)pProc->threads[i].tebBlock + 0x400);
             if (tlsArr[0]) FreeMemory((void*)tlsArr[0]);
@@ -879,7 +893,12 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
         pProc->threads[i].used = FALSE;
     }
 
-    if (pProc->mainTebBlock)
+    if (pProc->isPE32)
+    {
+        WoW64_FreeThreadBlock(pProc->mainTebBlock);
+        pProc->mainTebBlock = NULL;
+    }
+    else if (pProc->mainTebBlock)
     {
         QWORD* tlsArr = (QWORD*)((BYTE*)pProc->mainTebBlock + 0x400);
         if (tlsArr[0]) FreeMemory((void*)tlsArr[0]);
@@ -1284,9 +1303,11 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
     __atomic_store_n(&gs_pPendingLaunch, pProc, __ATOMIC_RELEASE);
     // Win32 앱은 독립 프로세스(TASK_FLAGS_PROCESS)로 생성해 파일 탐색기를 닫아도
     // 실행 중인 Win32 앱이 뮤텍스를 쥔 채 강제 종료되지 않도록 보호한다.
+    // 스택은 exe가 요청한 만큼(1MB가 보통) 주되 256KB와 8MB 사이로 한다
+    QWORD stackSize = pProc->mainStack > 8 * 1024 * 1024 ? 8 * 1024 * 1024 : pProc->mainStack;
+    if (stackSize < (pProc->useJgrt ? 1024 * 1024 : 256 * 1024)) stackSize = pProc->useJgrt ? 1024 * 1024 : 256 * 1024;
     TCB* pTask = CreateTaskWithStack(TASK_FLAGS_LOW | TASK_FLAGS_PROCESS, 0, 0,
-                            (QWORD)Win32_TaskTrampoline, TASK_LOADBALANCINGID,
-                            pProc->useJgrt ? 1024 * 1024 : TASK_STACKSIZE);
+                            (QWORD)Win32_TaskTrampoline, TASK_LOADBALANCINGID, stackSize);
     if (!pTask)
     {
         __atomic_store_n(&gs_pPendingLaunch, NULL, __ATOMIC_RELEASE);
