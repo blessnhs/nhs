@@ -162,7 +162,7 @@ typedef struct RULE { struct RULE* next; COMP* sel; DECL* decl; int spec, order;
 
 enum { C_TEXT, C_PASS, C_AREA, C_CHECK, C_RADIO, C_SELECT, C_SUBMIT, C_BUTTON, C_HIDDEN, C_RESET, C_RANGE, C_COLOR };
 typedef struct { u8 kind, on, disabled; NODE* node; int form, sel; const char* name; int caret, mark; char val[1024]; } CTL;      /* mark..caret is selected */
-typedef struct { const char* url; int state, w, h; u8* px; u8 alpha; u32 tint, sig; } IMG;     /* alpha: px is premultiplied */       /* state: 0 wanted, 1 asked for, 2 here, 3 failed */
+typedef struct { const char* url; int state, w, h; u8* px; u8 alpha; u32 tint, sig; int noref; } IMG;     /* alpha: px is premultiplied */       /* state: 0 wanted, 1 asked for, 2 here, 3 failed */
 
 #define NHASH 1024
 #define MAXCTL 400
@@ -928,6 +928,7 @@ void wl_image_set(WL_PAGE* p, int i, int w, int h, unsigned char* bgra)
     if (p) p->dirty = maxi(p->dirty, 1);
 }
 void wl_image_alpha(WL_PAGE* p, int i) { if (p && i >= 0 && i < p->nimg && p->img[i].px) p->img[i].alpha = 1; }
+int wl_image_noref(WL_PAGE* p, int i) { return p && i >= 0 && i < p->nimg && p->img[i].noref; }
 const char* wl_image_url(WL_PAGE* p, int i) { return p && i >= 0 && i < p->nimg ? p->img[i].url : ""; }
 unsigned* wl_svg_image(const char* s, int len, int* w, int* h) { *w = *h = 0; return s && len > 8 && len < 8 * 1024 * 1024 ? svg_draw(0, s, len, w, h, 0xFF000000) : 0; }
 const char* wl_title(WL_PAGE* p) { return p ? p->title : ""; }

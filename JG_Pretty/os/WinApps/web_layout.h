@@ -110,6 +110,7 @@ int   wl_tick(WL_PAGE* p, unsigned ms);
 int   wl_ended(WL_PAGE* p);
 /* Pictures: address of any length; the pixels are premultiplied; draws an SVG file (malloc'd, premultiplied) */
 const char* wl_image_url(WL_PAGE* p, int i);
+int   wl_image_noref(WL_PAGE* p, int i);        /* referrerpolicy="no-referrer" */
 void  wl_image_alpha(WL_PAGE* p, int i);
 unsigned* wl_svg_image(const char* s, int len, int* w, int* h);
 /* Pages in iframes: next address to load (index or -1), its text, the page (0: none), its address */

@@ -1885,6 +1885,7 @@ static void style_node(WL_PAGE* p, NODE* n, int item)
         if (anim_node(p, n) && p->nanim < MAXANIM) p->anim[p->nanim++] = n;
     }
     if (tag_is(n, "img") || (n->ctl && attr_of(n, "src"))) n->img = img_slot(p, best_src(p, n));
+    if (n->img && tag_is(n, "img")) { const char* rp = attr_of(n, "referrerpolicy"); if (rp && find_i(rp, "no-referrer") && slen(rp) == 11) p->img[n->img - 1].noref = 1; }
     if (tag_is(n, "video")) n->img = img_slot(p, attr_of(n, "poster"));
     if (tag_is(n, "iframe")) n->img = img_slot(p, embed_picture(p, n));
     if (tag_is(n, "svg") || tag_is(n, "canvas")) n->img = n->svg;

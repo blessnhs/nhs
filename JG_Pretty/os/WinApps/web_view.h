@@ -350,6 +350,11 @@ static int page_tick(TAB_STATE* t, DWORD now)
             }
             if (!s_istarts(url, "http") || net_is_blocked(url)) { wl_image_set(p, idx, 0, 0, 0); t->pageNews = 1; continue; }
             req_from(t->url, url, 's', "GET", 0, ref, sizeof(ref));
+            if (wl_image_noref(p, idx))
+            {
+                char* r = strstr(ref, "\r\nReferer: "); char* e = r ? strstr(r + 2, "\r\n") : 0;
+                if (e) memmove(r, e, strlen(e) + 1);
+            }
             if (par_submit(t, kind, fr * PAGE_IMG_STEP + idx, url, ref, IMG_ANY_DIM, RGB_W32(255, 255, 255), 8000, page_img_done) < 0) { wl_image_retry(p, idx); break; }
         }
     }
