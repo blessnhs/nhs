@@ -43,6 +43,8 @@
 // 윈도우 최소화 / 최대화 상태
 #define WINDOW_FLAGS_MINIMIZED          0x00000010
 #define WINDOW_FLAGS_MAXIMIZED          0x00000020
+// 답할 때까지 같은 태스크의 다른 윈도우를 막는 확인 창, 파일 선택 창
+#define WINDOW_FLAGS_MODAL              0x00000040
 // 윈도우 기본 속성, 제목 표시줄과 프레임을 모두 그리고 화면에 윈도우를 보이게 설정
 #define WINDOW_FLAGS_DEFAULT        ( WINDOW_FLAGS_SHOW | WINDOW_FLAGS_DRAWFRAME | \
                                       WINDOW_FLAGS_DRAWTITLE )
@@ -378,6 +380,7 @@ QWORD FindWindowByTitle( const char* pcTitle );
 BOOL IsWindowExist( QWORD qwWindowID );
 QWORD GetTopWindowID( void );
 BOOL MoveWindowToTop( QWORD qwWindowID );
+QWORD GetBlockingWindow( QWORD qwWindowID );
 BOOL IsInTitleBar( QWORD qwWindowID, int iX, int iY );
 BOOL IsInCloseButton( QWORD qwWindowID, int iX, int iY );
 void SetWindowResizable( QWORD qwWindowID, int iMinWidth, int iMinHeight );

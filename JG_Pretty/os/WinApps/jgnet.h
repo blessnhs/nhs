@@ -69,6 +69,13 @@ static int net_raw_recv(void* ctx, tls_u8* buf, int len, tls_u32 ms)
     return -1;
 }
 
+/* The TLS layer asks with ms = 0 when it must not wait, and then needs "nothing yet" and "closed" kept apart */
+static int net_tls_recv(void* ctx, tls_u8* buf, int len, tls_u32 ms)
+{
+    int k = net_raw_recv(ctx, buf, len, ms);
+    return !k && !ms ? TLS_ERR_WOULDBLOCK : k;
+}
+
 static tls_u32 net_tick(void) { return GetTickCount(); }
 
 /* Seconds since 1970 from the clock of this computer (Korean time) */
@@ -85,7 +92,7 @@ static tls_u64 net_unix(void)
 static int net_start_tls(NET* n, const char* host, char* err, int cap)
 {
     char text[200] = "";
-    TLS_IO io = { net_raw_send, net_raw_recv, net_tick, n };
+    TLS_IO io = { net_raw_send, net_tls_recv, net_tick, n };
     tls_set_clock(net_unix);
     n->tls = tls_connect(&io, host, 15000, text, sizeof(text));
     if (!n->tls) snprintf(err, (QWORD)cap, "보안 연결 실패: %.120s", text);

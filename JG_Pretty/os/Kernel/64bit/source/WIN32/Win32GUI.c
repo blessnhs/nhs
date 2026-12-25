@@ -2351,7 +2351,7 @@ static int WIN32_ABI w32_MessageBoxA(W32_HWND hwnd, const char* lpText,
     int x = (GetRectangleWidth(&stScreen) - winW) / 2;
     int y = (GetRectangleHeight(&stScreen) - winH) / 2;
 
-    QWORD wid = CreateWindow(x, y, winW, winH, WINDOW_FLAGS_DEFAULT, title);
+    QWORD wid = CreateWindow(x, y, winW, winH, WINDOW_FLAGS_DEFAULT | WINDOW_FLAGS_MODAL, title);
     if (wid == WINDOW_INVALIDID) return W32_IDOK;
 
     DrawRect(wid, 2, WINDOW_TITLEBAR_HEIGHT, winW - 3, winH - 3, RGB(246, 248, 252), TRUE);
@@ -2547,7 +2547,7 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
     const COLOR back = RGB(242, 245, 250), dark = RGB(18, 24, 34), blue = RGB(0, 120, 215), white = RGB(255, 255, 255);
     RECT scr; GetScreenArea(&scr);
     char title[W32_TITLE_BUF];
-    QWORD wid = CreateWindow((GetRectangleWidth(&scr) - winW) / 2, (GetRectangleHeight(&scr) - winH) / 2, winW, winH, WINDOW_FLAGS_DEFAULT,
+    QWORD wid = CreateWindow((GetRectangleWidth(&scr) - winW) / 2, (GetRectangleHeight(&scr) - winH) / 2, winW, winH, WINDOW_FLAGS_DEFAULT | WINDOW_FLAGS_MODAL,
                              w32_to_kr((ofn->lpstrTitle && ofn->lpstrTitle[0]) ? ofn->lpstrTitle : (isSave ? "Save File" : "Open File"), title, sizeof(title)));
     if (wid == WINDOW_INVALIDID) return 0;
 

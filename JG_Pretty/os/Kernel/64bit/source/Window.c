@@ -1879,6 +1879,42 @@ QWORD GetTopWindowID( void )
 }
 
 /**
+ *  이 윈도우를 막고 있는 확인 창이나 파일 선택 창. 없으면 WINDOW_INVALIDID
+ */
+QWORD GetBlockingWindow( QWORD qwWindowID )
+{
+    WINDOW* pstWindow;
+    QWORD qwTaskID = 0;
+    QWORD qwResult = WINDOW_INVALIDID;
+    BOOL bFound = FALSE;
+
+    Lock( &( gs_stWindowManager.stLock ) );
+    pstWindow = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
+    while( pstWindow != NULL )
+    {
+        if( pstWindow->stLink.qwID == qwWindowID )
+        {
+            qwTaskID = pstWindow->qwTaskID;
+            bFound = ( pstWindow->dwFlags & WINDOW_FLAGS_MODAL ) == 0;
+        }
+        pstWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstWindow );
+    }
+    pstWindow = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
+    while( bFound && ( pstWindow != NULL ) )
+    {
+        if( ( pstWindow->qwTaskID == qwTaskID ) && ( pstWindow->dwFlags & WINDOW_FLAGS_MODAL ) &&
+            ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) )
+        {
+            qwResult = pstWindow->stLink.qwID;
+            break;
+        }
+        pstWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstWindow );
+    }
+    Unlock( &( gs_stWindowManager.stLock ) );
+    return qwResult;
+}
+
+/**
  *  윈도우의 Z 순서를 최상위로 만듦
  *      윈도우를 최상위로 이동시킴과 동시에 윈도우 선택과 선택 해제 이벤트를 전송
  */
@@ -1888,6 +1924,7 @@ BOOL MoveWindowToTop( QWORD qwWindowID )
     RECT stArea;
     DWORD dwFlags;
     QWORD qwTopWindowID;
+    QWORD qwBlockingID;
     EVENT stEvent;
     
     // 현재 윈도우 리스트에서 최상위 윈도우, 즉 선택된 윈도우의 ID를 반환
@@ -1952,6 +1989,12 @@ BOOL MoveWindowToTop( QWORD qwWindowID )
         SendEventToWindow( qwTopWindowID, &stEvent );   
         // 제목 표시줄을 선택되지 않은 상태로 업데이트
         UpdateWindowTitle( qwTopWindowID, FALSE );
+        // 답을 기다리는 창이 뒤로 숨으면 프로그램이 멈춘 것처럼 보인다
+        qwBlockingID = GetBlockingWindow( qwWindowID );
+        if( qwBlockingID != WINDOW_INVALIDID )
+        {
+            MoveWindowToTop( qwBlockingID );
+        }
         return TRUE;
     }
     

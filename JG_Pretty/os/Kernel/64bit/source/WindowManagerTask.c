@@ -215,6 +215,17 @@ BOOL ProcessMouseData( void )
     // 현재 마우스 커서 아래에 있는 윈도우를 검색
     qwWindowIDUnderMouse = FindWindowByPoint( iMouseX, iMouseY );
 
+    // 확인 창이 답을 기다리는 동안 그 프로그램의 다른 창을 누르면 확인 창을 앞으로 가져온다
+    if( bChangedButton & bButtonStatus & ( MOUSE_LBUTTONDOWN | MOUSE_RBUTTONDOWN ) )
+    {
+        if( GetBlockingWindow( qwWindowIDUnderMouse ) != WINDOW_INVALIDID )
+        {
+            MoveWindowToTop( qwWindowIDUnderMouse );
+            pstWindowManager->bPreviousButtonStatus = bButtonStatus;
+            return TRUE;
+        }
+    }
+
     //--------------------------------------------------------------------------
     // 버튼 상태가 변했는지 확인하고 버튼 상태에 따라 마우스 메시지와 윈도우 메시지를
     // 전송

@@ -4,3 +4,6 @@ cookies.txt
 google_oauth.cfg
 google_drive.cfg
 yt_dbg.log
+
+# mail account of the user (may hold a password)
+mail.cfg

@@ -15,6 +15,7 @@ static const AppName appNames[] = {
     {"jgblocks.exe","JG 블록","블록 쌓기 게임",0},
     {"jgdoc.exe","문서(DOCX)","워드 문서의 글 고치기",0},
     {"jgedit.exe","문서 편집기","텍스트 파일 쓰기",0},
+    {"jgmail.exe","메일","메일 읽기와 보내기",0},
     {"jgrobot.exe","JG 로봇","점프 게임",0},
     {"jgsheet.exe","표(XLSX)","엑셀 표 고치기",0},
     {"jgtorrent.exe","토렌트","토렌트와 마그넷으로 파일 받기",0},
