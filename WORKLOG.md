@@ -1,6 +1,10 @@
 # 작업 내역
 
 ## 2026-12-25
+- **PC에만 있던 커밋 25개를 `main`과 합침** (`Doc/JGOS_PC커밋_병합_검토.md`): 유선랜 2개 중 연결된 쪽 선택, AMD HD 7850과 터치패드 컨트롤러 상태 기록, i915 시험, HDMI 소리, PPSSPP 소리와 키 처리
+  - PC의 병합에서 되돌려진 `main`의 수정(창 크기 변경, 여러 줄 글자, 한글 폭, 큰 그림, USB 검사)과 빠진 초기화 호출을 복구. `resize_top_window` 링크 오류 해결
+  - 랜카드를 바꾸는 동안 다른 태스크가 옛 버퍼를 쓰지 않게 함. HDMI 채널 수 명령 번호 수정. 64GB 위의 장치 주소 매핑 추가
+  - QEMU 확인. AMD, 터치패드, i915, HDMI는 실제 PC 미확인
 - **메일 앱 추가** (`WinApps/jgmail.c`, `mail_core.h`, `mail_proto.h`, `jgtext.h`, `Doc/JGOS_메일_앱.md`): IMAP으로 읽기, SMTP로 보내기, 첨부, 답장, 전달, 검색, 삭제. 시험용 메일 서버와 QEMU에서 확인. 실제 메일 계정과 실제 PC는 미확인
   - 커널: 확인 창과 파일 선택 창이 본 창 뒤로 숨지 않게 함(`GetBlockingWindow`). 모든 앱에 적용
   - `jgnet.h`: 암호화 연결에서 받은 것이 없을 때를 연결 끊김으로 보던 문제 수정. 하드웨어 점검 앱의 인터넷 단계에도 해당
@@ -71,6 +75,7 @@
 - JG OS USB 업데이트 스크립트 추가(`JG_Pretty/os/update-usb.ps1`): 쓰던 USB를 찾아 커널, 앱, 드라이버만 덮어쓴다. 부팅 파일, 설정, 게임은 그대로 두고 이전 커널은 `Kernel64.old`로 남긴다. 모의 USB 폴더로 시험, Windows와 실제 USB에서는 미확인. 정리: `Doc/JGOS_USB에_빌드_적용하기.md`.
 
 ## 2026-12-24
+- 원격 `main`(커밋 28개)을 로컬에 병합하고 USB 드라이버 충돌 3개(`usb.c`, `usb_hc.c`, `xhci.c`) 해결: 원격의 분리/잠금 구조를 쓰고 로컬의 NULL 검사와 로그 속도 제한 유지. 커널, 앱, 부트로더를 다시 빌드해 JGOS 부팅 USB에 적용. QEMU 부팅 확인, 실기 미확인. 정리: `Doc/JGOS_병합_빌드_USB적용.md`.
 - **JG OS에서 HUB.exe, Front.exe 실행** (`Doc/JGOS_Hub_Front_실행.md`)
   - 커널에 없는 Visual C++ 런타임, IOCP, 비동기 소켓 등을 모은 `jgrt.dll` 새로 작성 (`JG_Pretty/os/JGRT`, C++ 표준 라이브러리는 공개 소스 microsoft/STL 사용)
   - 로더: 함수가 없는 프로그램은 jgrt.dll과 다시 연결, 큰 DLL 지원, DllMain 호출 순서와 위치 수정

@@ -36,6 +36,8 @@
 #include "FS/vfs.h"
 #include "DebugLog.h"
 #include "GPU/i915_kbl.h"
+#include "GPU/amd_si.h"
+#include "HID/i2c_touchpad.h"
 #include "NETPROTOCOL/fd.h"
 #include "NETPROTOCOL/if.h"
 #include "NETPROTOCOL/dhcp.h"
@@ -132,6 +134,15 @@ static void BootDevices( void )
     // 장치마다 드라이버를 찾는다: WinApps/Drivers의 파일이 먼저이고, 없으면 커널에 들어 있는 것
     DriverManager_Boot();
     BootMark( "drivers" );
+    // 상태를 읽어 기록만 하므로 바탕화면을 띄운 뒤에 한다
+    if( AMD_SI_Init() )
+    {
+        AMD_SI_DMA_Init();
+        AMD_SI_GFX_Init();
+        AMD_SI_API_Init();
+    }
+    I2C_Touchpad_Init();
+    BootMark( "probe" );
     __atomic_store_n( &gs_bBootDevicesReady, TRUE, __ATOMIC_RELEASE );
     BootWriteMarks();
 

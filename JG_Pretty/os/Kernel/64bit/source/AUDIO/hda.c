@@ -200,20 +200,32 @@ static void hda_setup_codec(int codec)
             if (!hda_send_verb(codec, n, HDA_VERB_GET_PARAM, HDA_PARAM_AUDIO_WIDGET_CAP, &wcap))
                 continue;
             int wtype = (int)((wcap >> 20) & 0x0F);
-            if (wtype == 0) // Audio Output (DAC)
+            BOOL isDigital = ((wcap & (1U << 9)) != 0);
+            if (wtype == 0) // Audio Output (DAC / HDMI Digital Converter)
             {
                 hda_send_verb(codec, n, HDA_VERB_SET_POWER_STATE, 0x00, NULL);
                 hda_send_verb(codec, n, 0x2, HDA_FMT_48K_16_ST, NULL);
                 hda_send_verb(codec, n, HDA_VERB_SET_CHANNEL_STREAM, (HDA_STREAM_TAG << 4) | 0, NULL);
                 hda_send_verb(codec, n, 0x3, 0xB07F, NULL); // Unmute output amp L+R
+                if (isDigital || (vendor >> 16) == 0x1002U)
+                {
+                    /* Enable digital audio output (HDMI/DP) for AMD 1002:AA01 and similar codecs */
+                    hda_send_verb(codec, n, 0x70D, 0x01, NULL); // SET_DIGI_CONVERT_1: DIGEN=1
+                    hda_send_verb(codec, n, 0x72D, 0x01, NULL); // SET_CVT_CHAN_COUNT: 2 channels (N-1=1)
+                }
                 if (dacNid < 0) dacNid = n;
             }
             else if (wtype == 4) // Pin Complex
             {
                 hda_send_verb(codec, n, HDA_VERB_SET_POWER_STATE, 0x00, NULL);
-                hda_send_verb(codec, n, HDA_VERB_SET_PIN_CTL, 0xC0, NULL); // OUT_EN | HP_EN
+                hda_send_verb(codec, n, HDA_VERB_SET_PIN_CTL, (isDigital || (vendor >> 16) == 0x1002U) ? 0x40 : 0xC0, NULL);
                 hda_send_verb(codec, n, HDA_VERB_SET_EAPD, 0x02, NULL);    // EAPD enable (laptop speakers!)
                 hda_send_verb(codec, n, 0x3, 0xB07F, NULL);                // Unmute pin output amp
+                if (isDigital || (vendor >> 16) == 0x1002U)
+                {
+                    /* Enable continuous HDMI/DP Audio InfoFrame transmission */
+                    hda_send_verb(codec, n, 0x732, 0xC0, NULL); // SET_HDMI_DIP_XMIT_CTRL
+                }
                 if (pinNid < 0) pinNid = n;
             }
             else if (wtype == 2 || wtype == 3) // Mixer / Selector
@@ -463,7 +475,7 @@ BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD chan
     {
         MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
         gs_hdaLastLpib = 0;
-        gs_hdaWritePos = 15360U; // 80ms safe initial lead ahead of DMA read cursor
+        gs_hdaWritePos = 23040U; // 120ms safe initial lead ahead of DMA read cursor (reduces PPSSPP stutter)
         gs_hdaStreaming = TRUE;
     }
     else
@@ -475,11 +487,11 @@ BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD chan
         gs_hdaLastLpib = lpib;
 
         DWORD queued = (gs_hdaWritePos + HDA_RING_BYTES - lpib) % HDA_RING_BYTES;
-        // If underrun/idle (hardware passed old write cursor) or first packet after silence, re-anchor 80ms ahead
-        if (!gs_hdaStreaming || queued < 960U || queued > (HDA_RING_BYTES - 32768U))
+        // If underrun/idle (hardware passed old write cursor) or first packet after silence, re-anchor 120ms ahead
+        if (!gs_hdaStreaming || queued < 192U || queued > (HDA_RING_BYTES - 32768U))
         {
-            gs_hdaWritePos = (lpib + 15360U) % HDA_RING_BYTES;
-            queued = 15360U;
+            gs_hdaWritePos = (lpib + 23040U) % HDA_RING_BYTES;
+            queued = 23040U;
             gs_hdaStreaming = TRUE;
         }
         // Prevent lapping hardware playhead if caller writes >1.1s ahead

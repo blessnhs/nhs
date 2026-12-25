@@ -74,6 +74,7 @@ typedef struct {
 
 static volatile BYTE*   gs_e1000Mmio = NULL;
 static BOOL             gs_e1000Ready = FALSE;
+static volatile BOOL    gs_e1000Switching = FALSE;  // the rings and registers move to another card
 static E1000_RX_DESC*   gs_e1000RxRing = NULL;
 static E1000_TX_DESC*   gs_e1000TxRing = NULL;
 static BYTE*            gs_e1000RxBufs[E1000_RX_DESC_COUNT];
@@ -118,6 +119,11 @@ static unsigned e1000_net_write(char* buf, unsigned len)
         return 0;
 
     LockForSpinLock(&gs_e1000TxLock);
+    if (gs_e1000Switching)
+    {
+        UnlockForSpinLock(&gs_e1000TxLock);
+        return 0;
+    }
     WORD idx = gs_e1000TxCur;
     volatile E1000_TX_DESC* txd = &gs_e1000TxRing[idx];
 
@@ -152,7 +158,7 @@ void e1000_pollRx(void)
         return;
 
     LockForSpinLock(&gs_e1000RxLock);
-    int budget = 256;    // Interrupts are off here; the 1 ms poll takes the rest
+    int budget = gs_e1000Switching ? 0 : 256;    // Interrupts are off here; the 1 ms poll takes the rest
     while (budget-- > 0)
     {
         WORD idx = gs_e1000RxCur;
@@ -180,7 +186,7 @@ void e1000_pollRx(void)
 static void e1000_irq_handler(pciDev_t* pciDev)
 {
     (void)pciDev;
-    if (!gs_e1000Ready)
+    if (!gs_e1000Ready || gs_e1000Switching)
         return;
     DWORD icr = e1000_rd32(E1000_REG_ICR);
     if (icr & 0x000000D0U) // RXO | RXT0 | RXDMT0
@@ -199,10 +205,46 @@ static void e1000_rx_poll_task(void)
 
 BOOL e1000_installDevice(pciDev_t* pciDev)
 {
-    if (!pciDev || gs_e1000Ready)
+    if (!pciDev || pciDev->vendorID != 0x8086)
         return FALSE;
-    if (pciDev->vendorID != 0x8086)
-        return FALSE;
+
+    BOOL switchingFromUnlinked = FALSE;
+    if (gs_e1000Ready)
+    {
+        DWORD curStatus = e1000_rd32(E1000_REG_STATUS);
+        if ((curStatus & 0x02U) != 0U)
+            return FALSE; /* Current NIC already has link up */
+
+        WORD candCmd = (WORD)pci_configRead(pciDev, PCI_COMMAND, 2);
+        candCmd |= 0x0006;
+        pci_configWrite_word(pciDev, PCI_COMMAND, candCmd);
+        DWORD cbar0 = pci_configRead(pciDev, PCI_BAR0, 4);
+        DWORD cbar1 = pci_configRead(pciDev, PCI_BAR1, 4);
+        if (cbar0 & 1U) return FALSE;
+        QWORD cmmio = (QWORD)(cbar0 & ~0xFULL);
+        if (((cbar0 >> 1) & 3U) == 2U) cmmio |= ((QWORD)cbar1 << 32);
+        if (cmmio == 0) return FALSE;
+        pci_mapMMIO((uintptr_t)cmmio, 0x20000);
+        volatile DWORD* pCandSt = (volatile DWORD*)(uintptr_t)(cmmio + E1000_REG_STATUS);
+        DWORD candStatus = *pCandSt;
+        DebugLog_Write("NET", "E1000_PROBE dev=0x%X status=0x%X link=%d curStatus=0x%X",
+                       (DWORD)pciDev->deviceID, candStatus, (int)((candStatus & 0x02U) != 0U), curStatus);
+        if ((candStatus & 0x02U) == 0U)
+            return FALSE;
+
+        /* Keep the poll task, the IRQ handler and senders away while the card changes */
+        gs_e1000Switching = TRUE;
+        LockForSpinLock(&gs_e1000TxLock);
+        UnlockForSpinLock(&gs_e1000TxLock);
+        LockForSpinLock(&gs_e1000RxLock);
+        UnlockForSpinLock(&gs_e1000RxLock);
+
+        /* Quiesce unlinked first NIC before switching to linked second NIC */
+        e1000_wr32(E1000_REG_IMC, 0xFFFFFFFFU);
+        e1000_wr32(E1000_REG_RCTL, 0U);
+        e1000_wr32(E1000_REG_TCTL, 0U);
+        switchingFromUnlinked = TRUE;
+    }
 
     WORD cmd = (WORD)pci_configRead(pciDev, PCI_COMMAND, 2);
     cmd |= 0x0006; // Memory Space + Bus Master
@@ -220,8 +262,11 @@ BOOL e1000_installDevice(pciDev_t* pciDev)
 
     pci_mapMMIO((uintptr_t)mmioBase, 0x20000);
     gs_e1000Mmio = (volatile BYTE*)mmioBase;
-    InitializeSpinLock(&gs_e1000TxLock);
-    InitializeSpinLock(&gs_e1000RxLock);
+    if (!switchingFromUnlinked)
+    {
+        InitializeSpinLock(&gs_e1000TxLock);
+        InitializeSpinLock(&gs_e1000RxLock);
+    }
 
     // Mask interrupts and reset device
     e1000_wr32(E1000_REG_IMC, 0xFFFFFFFFU);
@@ -269,25 +314,28 @@ BOOL e1000_installDevice(pciDev_t* pciDev)
         e1000_wr32(E1000_REG_MTA + (DWORD)i * 4, 0);
 
     // Allocate 16-byte aligned RX and TX descriptor rings
-    void* rawRx = AllocateMemory(sizeof(E1000_RX_DESC) * E1000_RX_DESC_COUNT + 128);
-    void* rawTx = AllocateMemory(sizeof(E1000_TX_DESC) * E1000_TX_DESC_COUNT + 128);
-    if (!rawRx || !rawTx)
-        return FALSE;
-    gs_e1000RxRing = (E1000_RX_DESC*)(((QWORD)rawRx + 127ULL) & ~127ULL);
-    gs_e1000TxRing = (E1000_TX_DESC*)(((QWORD)rawTx + 127ULL) & ~127ULL);
+    if (!switchingFromUnlinked)     // the other card takes over the rings and buffers
+    {
+        void* rawRx = AllocateMemory(sizeof(E1000_RX_DESC) * E1000_RX_DESC_COUNT + 128);
+        void* rawTx = AllocateMemory(sizeof(E1000_TX_DESC) * E1000_TX_DESC_COUNT + 128);
+        if (!rawRx || !rawTx)
+            return FALSE;
+        gs_e1000RxRing = (E1000_RX_DESC*)(((QWORD)rawRx + 127ULL) & ~127ULL);
+        gs_e1000TxRing = (E1000_TX_DESC*)(((QWORD)rawTx + 127ULL) & ~127ULL);
+    }
     MemSet(gs_e1000RxRing, 0, sizeof(E1000_RX_DESC) * E1000_RX_DESC_COUNT);
     MemSet(gs_e1000TxRing, 0, sizeof(E1000_TX_DESC) * E1000_TX_DESC_COUNT);
 
     for (i = 0; i < E1000_RX_DESC_COUNT; i++)
     {
-        gs_e1000RxBufs[i] = (BYTE*)AllocateMemory(E1000_BUF_SIZE);
+        if (!switchingFromUnlinked) gs_e1000RxBufs[i] = (BYTE*)AllocateMemory(E1000_BUF_SIZE);
         if (!gs_e1000RxBufs[i]) return FALSE;
         gs_e1000RxRing[i].addr   = (QWORD)gs_e1000RxBufs[i];
         gs_e1000RxRing[i].status = 0;
     }
     for (i = 0; i < E1000_TX_DESC_COUNT; i++)
     {
-        gs_e1000TxBufs[i] = (BYTE*)AllocateMemory(E1000_BUF_SIZE);
+        if (!switchingFromUnlinked) gs_e1000TxBufs[i] = (BYTE*)AllocateMemory(E1000_BUF_SIZE);
         if (!gs_e1000TxBufs[i]) return FALSE;
         gs_e1000TxRing[i].addr   = (QWORD)gs_e1000TxBufs[i];
         gs_e1000TxRing[i].status = 0x01; // DD=1 (available)
@@ -315,25 +363,38 @@ BOOL e1000_installDevice(pciDev_t* pciDev)
     e1000_wr32(E1000_REG_TCTL, E1000_TCTL_EN | E1000_TCTL_PSP | (0x0FU << 4) | (0x40U << 12));
     e1000_wr32(E1000_REG_TIPG, 0x0060200AU);
 
-    gs_e1000NetDev = netdev_create(gs_e1000Mac, &e1000_net_read, &e1000_net_write, (unsigned)mmioBase);
-    if (!gs_e1000NetDev)
-        return FALSE;
+    if (!switchingFromUnlinked)
+    {
+        gs_e1000NetDev = netdev_create(gs_e1000Mac, &e1000_net_read, &e1000_net_write, (unsigned)mmioBase);
+        if (!gs_e1000NetDev)
+            return FALSE;
+    }
+    else if (gs_e1000NetDev)
+    {
+        MemCpy(gs_e1000NetDev->dev_addr, gs_e1000Mac, 6);
+        gs_e1000NetDev->base_addr = (unsigned long)mmioBase;
+    }
 
     gs_e1000Ready = TRUE;
+    gs_e1000Switching = FALSE;
     if (pciDev->irq < 16)
         irq_installPCIHandler(pciDev->irq, e1000_irq_handler, pciDev);
     e1000_wr32(E1000_REG_IMS, 0x000000D4U); // RXT0 | RXO | RXDMT0 | LSC
     (void)e1000_rd32(E1000_REG_ICR);
 
-    CreateTask(TASK_FLAGS_MEDIUM | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM, 0, 0,
-               (QWORD)e1000_rx_poll_task, TASK_LOADBALANCINGID);
+    if (!switchingFromUnlinked)
+        CreateTask(TASK_FLAGS_MEDIUM | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM, 0, 0,
+                   (QWORD)e1000_rx_poll_task, TASK_LOADBALANCINGID);
 
+    DWORD finalStatus = e1000_rd32(E1000_REG_STATUS);
     SPrintf(gs_e1000Info, "Intel e1000 (0x%04X) MAC=%02X:%02X:%02X:%02X:%02X:%02X",
             (DWORD)pciDev->deviceID,
             gs_e1000Mac[0], gs_e1000Mac[1], gs_e1000Mac[2],
             gs_e1000Mac[3], gs_e1000Mac[4], gs_e1000Mac[5]);
     Printf("[NET] %s ready (MMIO=0x%Q)\n", gs_e1000Info, mmioBase);
-    DebugLog_Write("NET", "E1000_READY %s mmio=0x%Q irq=%u", gs_e1000Info, mmioBase, (DWORD)pciDev->irq);
+    DebugLog_Write("NET", "E1000_READY %s mmio=0x%Q irq=%u status=0x%X link=%d switched=%d",
+                   gs_e1000Info, mmioBase, (DWORD)pciDev->irq,
+                   finalStatus, (int)((finalStatus & 0x02U) != 0U), (int)switchingFromUnlinked);
     return TRUE;
 }
 

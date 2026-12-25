@@ -2235,6 +2235,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                     }
                     outMsg->message = W32_WM_KEYDOWN;
                     outMsg->wParam = (W32_WPARAM)vk;
+                    outMsg->lParam = (W32_LPARAM)(((QWORD)(ev.stKeyEvent.bScanCode & 0x7FU) << 16) | 1ULL);
                     if (ch >= 0x20 && ch < 0x7F)
                     {
                         W32_MSG cm = *outMsg;
@@ -2247,6 +2248,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                 {
                     outMsg->message = W32_WM_KEYUP;
                     outMsg->wParam = (W32_WPARAM)vk;
+                    outMsg->lParam = (W32_LPARAM)(0xC0000001ULL | ((QWORD)(ev.stKeyEvent.bScanCode & 0x7FU) << 16));
                 }
                 if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
                 return TRUE;

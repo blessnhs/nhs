@@ -12,6 +12,7 @@
 #include "../DebugLog.h"
 
 static MUTEX gs_i915ApiLock;
+extern BOOL I915_KBL_BCS_BenchAsyncFill4(QWORD dstGgtt, DWORD pitchBytes, WORD w, WORD h, DWORD color);
 
 static inline void api_clflush_range(const void* addr, DWORD len)
 {
@@ -129,8 +130,10 @@ BOOL I915_KBL_API_Init(void)
     st->capsFlags = caps;
     st->apiReady = TRUE;
 
-    /* Real-hardware 1280x720 (3.5MB) BCS Fill + Copy runtime test & timing */
+    /* Real-hardware 4x 1280x720 (3.52MB) CPU vs GPU BCS Fill + Copy benchmark */
     DWORD benchFillMs = 0, benchCopyMs = 0;
+    DWORD cpuFillMs = 0, cpuCopyMs = 0;
+    DWORD gpuFill4Ms = 0, gpuAsyncFill4Ms = 0, gpuCopy4Ms = 0;
     BOOL benchFillOk = FALSE, benchCopyOk = FALSE;
     if (I915_KBL_API_CanUseHwBlit())
     {
@@ -156,6 +159,7 @@ BOOL I915_KBL_API_Init(void)
                 I915_KBL_GGTTWrite((DWORD)(vaB >> 12) + p, (QWORD)(uintptr_t)bufB + (QWORD)p * 4096ULL, I915_GGTT_PTE_PRESENT);
             }
 
+            /* 1) Single-shot correctness check + legacy single-frame ms */
             QWORD t0 = GetTickCount();
             BOOL fOk = I915_KBL_BCS_HwFill32(vaA, bp, 0, 0, (WORD)bw, (WORD)bh, 0x00123456U);
             QWORD t1 = GetTickCount();
@@ -177,14 +181,49 @@ BOOL I915_KBL_API_Init(void)
                 benchCopyOk = ((bufB[0] & 0x00FFFFFFU) == 0x00123456U &&
                                (bufB[bw * bh - 1U] & 0x00FFFFFFU) == 0x00123456U);
             }
+
+            /* 2) 4x 720p CPU vs GPU BCS comparison (reduces 1ms tick quantization) */
+            const DWORD qCnt = bsz >> 3;
+            QWORD qVal = 0x0012345600123456ULL;
+            QWORD ct0 = GetTickCount();
+            for (int it = 0; it < 4; it++)
+            {
+                QWORD* dstQ = (QWORD*)bufA;
+                for (DWORD qi = 0; qi < qCnt; qi++) dstQ[qi] = qVal;
+            }
+            cpuFillMs = (DWORD)(GetTickCount() - ct0);
+
+            QWORD gt0 = GetTickCount();
+            for (int it = 0; it < 4; it++)
+                I915_KBL_BCS_HwFill32(vaA, bp, 0, 0, (WORD)bw, (WORD)bh, 0x00123456U);
+            gpuFill4Ms = (DWORD)(GetTickCount() - gt0);
+
+            QWORD gat0 = GetTickCount();
+            I915_KBL_BCS_BenchAsyncFill4(vaA, bp, (WORD)bw, (WORD)bh, 0x00654321U);
+            gpuAsyncFill4Ms = (DWORD)(GetTickCount() - gat0);
+
+            QWORD ct1 = GetTickCount();
+            for (int it = 0; it < 4; it++)
+                MemCpy(bufB, bufA, bsz);
+            cpuCopyMs = (DWORD)(GetTickCount() - ct1);
+
+            QWORD gt1 = GetTickCount();
+            for (int it = 0; it < 4; it++)
+                I915_KBL_BCS_HwCopy32(vaB, bp, 0, 0, vaA, bp, 0, 0, (WORD)bw, (WORD)bh);
+            gpuCopy4Ms = (DWORD)(GetTickCount() - gt1);
         }
         if (rawA) FreeMemory(rawA);
         if (rawB) FreeMemory(rawB);
     }
 
+    int fillGainPct = (cpuFillMs > 0) ? (((int)cpuFillMs - (int)gpuFill4Ms) * 100) / (int)cpuFillMs : 0;
+    int copyGainPct = (cpuCopyMs > 0) ? (((int)cpuCopyMs - (int)gpuCopy4Ms) * 100) / (int)cpuCopyMs : 0;
+
     DebugLog_Write("I915", "S4 API ready caps=0x%X 720pFill=%d(%ums) 720pCopy=%d(%ums) 3DPRIM=%d EU_PS=%d(0x%X)",
                    caps, (int)benchFillOk, benchFillMs, (int)benchCopyOk, benchCopyMs,
                    (int)st->rcs3dPrimOk, (int)st->rcsEuShaderOk, st->rcsRtPixel);
+    DebugLog_Write("I915", "S4 BENCH 4x720p Fill cpu=%ums syncGpu=%ums asyncGpu=%ums (%d%%) | Copy cpu=%ums gpu=%ums (%d%%)",
+                   cpuFillMs, gpuFill4Ms, gpuAsyncFill4Ms, fillGainPct, cpuCopyMs, gpuCopy4Ms, copyGainPct);
     return TRUE;
 }
 
@@ -217,15 +256,25 @@ BOOL I915_KBL_API_FillRect32(DWORD* cpuBuf, DWORD pitchBytes,
     if (!cpuBuf || w == 0 || h == 0 || pitchBytes == 0)
         return FALSE;
 
-    /* Use Intel UHD 620 BCS hardware XY_COLOR_BLT for large fills (>= 64K pixels) */
-    if ((DWORD)w * (DWORD)h >= 65536U && bcs_hw_fill_cpu_buf(cpuBuf, pitchBytes, x, y, w, h, color))
-        return TRUE;
-
+    /* Real-hardware S4 BENCH showed 4x720p CPU QWORD fill = 1ms vs sync GPU BCS = 11ms (shared RAM + clflush + fence).
+     * Keep I915_KBL_BCS_HwFill32() available for explicit/async GPU work, use fast CPU QWORD path here. */
     DWORD stridePx = pitchBytes >> 2;
+    QWORD qColor = ((QWORD)color << 32) | (QWORD)color;
     for (WORD row = 0; row < h; row++)
     {
         DWORD* dst = cpuBuf + (QWORD)(y + row) * stridePx + x;
-        for (WORD col = 0; col < w; col++)
+        WORD col = 0;
+        if ((((uintptr_t)dst) & 7U) != 0U && w > 0)
+        {
+            dst[0] = color;
+            col = 1;
+        }
+        QWORD* dstQ = (QWORD*)(dst + col);
+        WORD qCount = (WORD)((w - col) >> 1);
+        for (WORD q = 0; q < qCount; q++)
+            dstQ[q] = qColor;
+        col = (WORD)(col + (qCount << 1));
+        if (col < w)
             dst[col] = color;
     }
     return TRUE;
@@ -238,10 +287,7 @@ BOOL I915_KBL_API_CopyRect32(DWORD* dstBuf, DWORD dstPitchBytes, WORD dx, WORD d
     if (!dstBuf || !srcBuf || w == 0 || h == 0 || dstPitchBytes == 0 || srcPitchBytes == 0)
         return FALSE;
 
-    if ((DWORD)w * (DWORD)h >= 65536U &&
-        bcs_hw_copy_cpu_buf(dstBuf, dstPitchBytes, dx, dy, srcBuf, srcPitchBytes, sx, sy, w, h))
-        return TRUE;
-
+    /* Real-hardware S4 BENCH showed 4x720p CPU MemCpy = 2ms vs sync GPU BCS = 22ms. */
     DWORD dstStride = dstPitchBytes >> 2;
     DWORD srcStride = srcPitchBytes >> 2;
     DWORD rowBytes  = (DWORD)w * 4U;
