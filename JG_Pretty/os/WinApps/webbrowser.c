@@ -19,6 +19,7 @@
 #include "web_auth.h"
 #include "web_html5.h"
 #include "web_layout.h"
+#include "Brotli/include/brotli/decode.h"
 #include "utf8_euckr.h"
 
 typedef unsigned char      BYTE;
@@ -187,6 +188,7 @@ DLLIMP int     CloseHandle(HANDLE h);
 DLLIMP DWORD   GetFileSize(HANDLE h, DWORD* hi);
 DLLIMP DWORD   GetLogicalDrives(void);
 DLLIMP DWORD   GetTickCount(void);
+DLLIMP HANDLE  CreateThread(void* sec, size_t stack, DWORD (*start)(void*), void* arg, DWORD flags, DWORD* id);
 DLLIMP void    GetLocalTime(SYSTEMTIME* st);
 DLLIMP void    Sleep(DWORD ms);
 DLLIMP const char* GetCommandLineA(void);
@@ -203,6 +205,8 @@ DLLIMP WORD     htons(WORD v);
 DLLIMP DWORD    inet_addr(const char* cp);
 DLLIMP int      ioctlsocket(int s, int cmd, DWORD* argp);
 DLLIMP HOSTENT* gethostbyname(const char* name);
+typedef struct { unsigned long long fd; short events, revents; } POLLFD_T;
+DLLIMP int      WSAPoll(POLLFD_T* fds, DWORD n, int timeout);
 
 DLLIMP void*   malloc(size_t sz);
 DLLIMP void*   calloc(size_t n, size_t sz);
@@ -232,7 +236,7 @@ DLLIMP int     JG_ImeToggle(void);
 #define CHAR_H              16
 
 #define MAX_TABS            8
-#define MAX_URL             768
+#define MAX_URL             2048
 #define MAX_TITLE           64
 #define MAX_LINES           2304
 #define MAX_LINE_TEXT       124
@@ -243,7 +247,6 @@ DLLIMP int     JG_ImeToggle(void);
 #define MAX_IMAGES          56
 #define MAX_CANVASES        16
 #define PAGE_CANVASES       96
-#define MAX_STORAGE_ITEMS   48
 #define MAX_DETAILS         16
 #define MAX_CSS_RULES       64
 #define MAX_HIST_PER_TAB    24
@@ -381,12 +384,6 @@ typedef struct {
 } DOC_CANVAS;
 
 typedef struct {
-    BYTE used;
-    char key[64];
-    char val[256];
-} WEB_STORAGE_KV;
-
-typedef struct {
     char  src[MAX_URL];
     char  alt[64];
     char  fmt[8];
@@ -469,7 +466,6 @@ typedef struct {
     char       audioSrc[MAX_URL];
     char       audioTitle[64];
     char       audioId[32];
-    WEB_STORAGE_KV sessionStorage[MAX_STORAGE_ITEMS];
     char       docCookie[1024];
     int        nextDynId;
     int        jsNeedsRepaint;
@@ -1158,7 +1154,7 @@ typedef struct {
     int   tlsVer;
     char  tlsInfo[48];
     char  contentType[64];
-    char  location[2304];
+    char  location[8192];
     char  finalUrl[MAX_URL];
     char  headers[8192];
     int   noCookies;    /* do not keep cookies of the answer */
@@ -1216,7 +1212,7 @@ static int parse_url(const char* url, int* isHttps, char* host, int hostCap, WOR
 /* Address that href means on the page baseUrl: http(s) and file, "//host", "/path", "?query", "../" */
 static void resolve_rel_url(const char* baseUrl, const char* href, char* out, int cap)
 {
-    char tmp[MAX_URL * 2]; int n = 0, start, o, isFile = s_istarts(baseUrl, "file://");
+    char tmp[MAX_URL * 4]; int n = 0, start, o, isFile = s_istarts(baseUrl, "file://");
     while (href && s_isspace(*href)) href++;
     if (!href || !href[0]) { s_copy(out, baseUrl, cap); return; }
     /* A scheme: letters up to the first ':' */
@@ -1287,6 +1283,20 @@ static DWORD decode_chunked_inplace(BYTE* buf, DWORD len)
 static void par_cancel_tab(TAB_STATE* t);
 static void par_cleanup_all(void);
 
+/* 1: the other side has closed the connection and everything has been read, 0: it is open, -1: not known (older kernel) */
+static int net_closed(int fd)
+{
+    POLLFD_T p = { (unsigned long long)fd, 0x0110, 0 };
+    if (WSAPoll(&p, 1, 0) <= 0) return -1;
+    return (p.revents & 0x0100) ? 0 : (p.revents & 0x0002) ? 1 : 0;
+}
+/* recv of this system says 0 for "nothing yet" and for "closed". Here: bytes, 0 nothing yet, -1 closed. */
+static int net_recv(int fd, void* buf, int len)
+{
+    int r = recv(fd, (char*)buf, len, 0);
+    return r ? r : net_closed(fd) == 1 ? -1 : 0;
+}
+
 /* TLS_IO Winsock2 Non-Blocking Callbacks */
 static int ws_tls_send(void* ctx, const tls_u8* buf, int len)
 {
@@ -1312,7 +1322,7 @@ static int ws_tls_recv(void* ctx, tls_u8* buf, int len, tls_u32 timeoutMs)
     int fd = (int)(long long)ctx;
     if (timeoutMs == 0)
     {
-        int r = recv(fd, (char*)buf, len, 0);
+        int r = net_recv(fd, buf, len);
         if (r > 0) return r;
         if (r < 0) return -1;
         return TLS_ERR_WOULDBLOCK;
@@ -1320,7 +1330,7 @@ static int ws_tls_recv(void* ctx, tls_u8* buf, int len, tls_u32 timeoutMs)
     DWORD start = GetTickCount();
     while (1)
     {
-        int r = recv(fd, (char*)buf, len, 0);
+        int r = net_recv(fd, buf, len);
         if (r > 0) return r;
         if (r < 0) return -1;
         if (GetTickCount() - start >= timeoutMs) return -1;
@@ -1350,7 +1360,7 @@ static tls_u64 browser_tls_clock(void)
  * Client DNS Cache + HTTP/1.1 Keep-Alive TLS Pool + Chunked Stream Tracker
  * ============================================================================ */
 #define DNS_CACHE_MAX  32
-#define KA_POOL_MAX    8
+#define KA_POOL_MAX    24
 
 typedef struct {
     int   valid;
@@ -1372,7 +1382,7 @@ typedef struct {
 static DNS_CACHE_ENTRY g_dnsCache[DNS_CACHE_MAX];
 static KA_CONN         g_kaPool[KA_POOL_MAX];
 
-static int web_dns_resolve(const char* host, DWORD* outIp4)
+static int dns_resolve(const char* host, DWORD* outIp4)
 {
     if (!host || !host[0] || !outIp4) return 0;
     DWORD ip4 = inet_addr(host);
@@ -1408,6 +1418,15 @@ static int web_dns_resolve(const char* host, DWORD* outIp4)
     return 1;
 }
 
+static int web_dns_resolve(const char* host, DWORD* outIp4)       /* also called by the threads of web_net.h */
+{
+    static int busy = 0; int r;
+    while (__atomic_exchange_n(&busy, 1, __ATOMIC_ACQUIRE)) Sleep(1);
+    r = dns_resolve(host, outIp4);
+    __atomic_store_n(&busy, 0, __ATOMIC_RELEASE);
+    return r;
+}
+
 static void ka_close_conn(int fd, TLS_CONN* tls)
 {
     if (tls) tls_close(tls);
@@ -1422,7 +1441,7 @@ static int ka_acquire(int isHttps, const char* host, WORD port, int* outFd, TLS_
     for (int i = 0; i < KA_POOL_MAX; i++)
     {
         if (!g_kaPool[i].valid) continue;
-        if ((now - g_kaPool[i].lastTick) > 45000U)
+        if ((now - g_kaPool[i].lastTick) > 45000U || net_closed(g_kaPool[i].fd) == 1)
         {
             ka_close_conn(g_kaPool[i].fd, g_kaPool[i].tls);
             g_kaPool[i].valid = 0;
@@ -1571,13 +1590,13 @@ static const char* site_ua(const char* host)
  * mode: 't' new page, 's' part of a page or script with cookies, 'n' without cookies. page 0: the user asks. */
 static void req_from(const char* page, const char* url, char mode, const char* method, int origin, char* out, int cap)
 {
-    int ps = 0, us = 0, o = 0; WORD pp = 0, up = 0; char ph[256], uh[256], port[8]; char* tmp = (char*)malloc(2304);
+    int ps = 0, us = 0, o = 0; WORD pp = 0, up = 0; char ph[256], uh[256], port[8]; char* tmp = (char*)malloc(8192);
     out[0] = '\0';
-    if (tmp && page && parse_url(page, &ps, ph, sizeof(ph), &pp, tmp, 2304) && (s_istarts(page, "http://") || s_istarts(page, "https://")))
+    if (tmp && page && parse_url(page, &ps, ph, sizeof(ph), &pp, tmp, 8192) && (s_istarts(page, "http://") || s_istarts(page, "https://")))
     {
         port[0] = '\0';
         if (pp != (ps ? 443 : 80)) snprintf(port, sizeof(port), ":%d", (int)pp);
-        int same = parse_url(url, &us, uh, sizeof(uh), &up, tmp, 2304) && us == ps && up == pp && s_ieq(uh, ph);
+        int same = parse_url(url, &us, uh, sizeof(uh), &up, tmp, 8192) && us == ps && up == pp && s_ieq(uh, ph);
         o = snprintf(out, (size_t)cap, "\1%c;%s;%s\r\n", mode, method, ph);
         if (origin || !s_ieq(method, "GET")) o += snprintf(out + o, (size_t)(cap - o), "Origin: %s://%s%s\r\n", ps ? "https" : "http", ph, port);
         if (!ps || us)      /* an address of a secure page is not told to an open one */
@@ -1593,10 +1612,10 @@ static void req_from(const char* page, const char* url, char mode, const char* m
 }
 
 static char* http_build_request(const char* host, WORD port, int isHttps, const char* path,
-                                const char* postBody, const char* contentType,
+                                const char* postBody, int pbLen, const char* contentType,
                                 const char* customUA, const char* extraHeaders, int* outReqLen)
 {
-    size_t reqCap = 24576 + strlen(path) + (postBody ? strlen(postBody) : 0) + (extraHeaders ? strlen(extraHeaders) : 0);
+    size_t reqCap = 24576 + strlen(path) + (postBody ? (size_t)pbLen : 0) + (extraHeaders ? strlen(extraHeaders) : 0);
     char* req = (char*)malloc(reqCap);
     char* cookieHdr = (char*)calloc(1, 16384);
     char* ytAuthHdr = (char*)calloc(1, 256);
@@ -1614,12 +1633,12 @@ static char* http_build_request(const char* host, WORD port, int isHttps, const 
     const char* ct = (contentType && contentType[0]) ? contentType : "application/x-www-form-urlencoded";
     const char* eh = (extraHeaders && extraHeaders[0]) ? extraHeaders : "";
 
-    char mode = 0, method[8] = "", from[256] = "";
+    char mode = 0, method[16] = "", from[256] = "";
     if (eh[0] == '\1')
     {
         int i = 0, k = 0;
         mode = eh[1];
-        for (i = 3; eh[i] && eh[i] != ';' && eh[i] != '\r'; i++) if (k < 7) method[k++] = eh[i];
+        for (i = 3; eh[i] && eh[i] != ';' && eh[i] != '\r'; i++) if (k < 15) method[k++] = eh[i];
         method[k] = '\0'; k = 0;
         if (eh[i] == ';') i++;
         for (; eh[i] && eh[i] != '\r'; i++) if (k < 255) from[k++] = eh[i];
@@ -1648,27 +1667,29 @@ static char* http_build_request(const char* host, WORD port, int isHttps, const 
     int reqLen = 0;
     if (postBody)
     {
-        int pbLen = (int)strlen(postBody);
         reqLen = snprintf(req, reqCap,
             "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\n"
             "%s%s"
-            "Accept-Encoding: gzip, identity\r\n"
+            "Accept-Encoding: gzip, br\r\n"
             "%s%s%s"
             "%s"
-            "Content-Length: %d\r\nConnection: keep-alive\r\n\r\n%s",
+            "Content-Length: %d\r\nConnection: keep-alive\r\n\r\n",
             method[0] && !s_ieq(method, "GET") ? method : "POST", path, hostHdr, ua, has_header(eh, "Accept:") ? "" : "Accept: */*\r\n",
-            accLang, cookieHdr, ytAuthHdr, eh, ctLine, pbLen, postBody);
+            accLang, cookieHdr, ytAuthHdr, eh, ctLine, pbLen);
+        if (reqLen > 0 && (size_t)reqLen + (size_t)pbLen < reqCap) { memcpy(req + reqLen, postBody, (size_t)pbLen); reqLen += pbLen; }
     }
     else
     {
         reqLen = snprintf(req, reqCap,
-            "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\n"
+            "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\n"
             "%s%s"
-            "Accept-Encoding: gzip, identity\r\n"
-            "%s%s%sConnection: keep-alive\r\n\r\n",
-            path, hostHdr, ua, has_header(eh, "Accept:") ? "" : "Accept: text/html,image/jpeg,image/png,image/gif,image/bmp,*/*;q=0.8\r\n",
-            accLang, cookieHdr, eh,
-            (g_opt.gpc && !(customUA && customUA[0])) ? "Sec-GPC: 1\r\nDNT: 1\r\n" : "");
+            "%s"
+            "%s%s%s%sConnection: %s\r\n\r\n",
+            method[0] ? method : "GET", path, hostHdr, ua, has_header(eh, "Accept:") ? "" : "Accept: text/html,image/jpeg,image/png,image/gif,image/bmp,*/*;q=0.8\r\n",
+            accLang, has_header(eh, "Upgrade:") ? "" : "Accept-Encoding: gzip, br\r\n", cookieHdr, eh,
+            (g_opt.gpc && !(customUA && customUA[0])) ? "Sec-GPC: 1\r\nDNT: 1\r\n" : "",
+            method[0] && !s_ieq(method, "GET") && !s_ieq(method, "HEAD") && !s_ieq(method, "OPTIONS") ? "Content-Length: 0\r\n" : "",
+            has_header(eh, "Upgrade:") ? "Upgrade" : "keep-alive");
     }
     if (reqLen < 0) reqLen = 0;
     if (reqLen >= (int)reqCap) reqLen = (int)reqCap - 1; /* truncated: never send past the buffer */
@@ -1730,6 +1751,28 @@ static void http_scan_headers_info(BYTE** rawPtr, DWORD* capPtr, DWORD total, DW
     }
 }
 
+static void* br_alloc(void* o, size_t n) { (void)o; return malloc(n); }
+static void  br_free(void* o, void* p) { (void)o; if (p) free(p); }
+static int http_unbrotli(const BYTE* in, DWORD len, BYTE** out, DWORD* outLen)
+{
+    BrotliDecoderState* s = BrotliDecoderCreateInstance(br_alloc, br_free, 0); BrotliDecoderResult r = BROTLI_DECODER_RESULT_ERROR;
+    size_t left = len, cap = (size_t)len * 4 + 65536, have = 0; const uint8_t* ip = in; BYTE* b = s ? (BYTE*)malloc(cap + 1) : 0;
+    while (b)
+    {
+        size_t room = cap - have; uint8_t* op = b + have; BYTE* nb;
+        r = BrotliDecoderDecompressStream(s, &left, &ip, &room, &op, 0);
+        have = (size_t)(op - b);
+        if (r != BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT || cap >= HTTP_MAX_BODY) break;
+        cap = cap * 2 > HTTP_MAX_BODY ? HTTP_MAX_BODY : cap * 2;
+        if (!(nb = (BYTE*)realloc(b, cap + 1))) break;
+        b = nb;
+    }
+    if (s) BrotliDecoderDestroyInstance(s);
+    if (!b || (r == BROTLI_DECODER_RESULT_ERROR && !have)) { if (b) free(b); return 0; }
+    b[have] = '\0'; *out = b; *outLen = (DWORD)have;
+    return 1;
+}
+
 static int http_finalize_response(BYTE* raw, DWORD total, DWORD headerEnd, const char* host, HTTP_RESP* resp)
 {
     raw[total] = '\0';
@@ -1745,7 +1788,7 @@ static int http_finalize_response(BYTE* raw, DWORD total, DWORD headerEnd, const
     while (*sp == ' ') sp++;
     resp->statusCode = atoi(sp);
 
-    int isChunked = 0, isGzip = 0;
+    int isChunked = 0, isGzip = 0, isBr = 0;
     uint64_t serverNow = 0;
     for (DWORD i = 0; i + 40 < headerEnd && !serverNow; i++)
         if (raw[i] == '\n' && s_istarts((const char*)raw + i + 1, "Date:")) { serverNow = wa_parse_date((const char*)raw + i + 6, 32); break; }
@@ -1784,6 +1827,10 @@ static int http_finalize_response(BYTE* raw, DWORD total, DWORD headerEnd, const
             {
                 for (DWORD k = 17; k + 4 <= lsz; k++)
                     if (s_istarts(line + k, "gzip")) { isGzip = 1; break; }
+                char enc[24]; int ei = 0;
+                for (DWORD k = 17; k < lsz && ei < 23; k++) if (line[k] != ' ') enc[ei++] = line[k];
+                enc[ei] = '\0';
+                isBr = s_ieq(enc, "br");
             }
             else if (lsz > 11 && s_istarts(line, "Set-Cookie:") && g_auth && !net_is_private() && !resp->noCookies)
             {
@@ -1819,6 +1866,12 @@ static int http_finalize_response(BYTE* raw, DWORD total, DWORD headerEnd, const
         }
     }
 
+    if (isBr && bodyLen > 0)
+    {
+        BYTE* dec = 0; DWORD decLen = 0;
+        if (http_unbrotli(body, bodyLen, &dec, &decLen)) { free(body); body = dec; bodyLen = decLen; }
+    }
+
     resp->body = body;
     resp->bodyLen = bodyLen;
     return 1;
@@ -1831,10 +1884,10 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
     int isHttps = 0;
     char host[256];
     resp->noCookies = extraHeaders && extraHeaders[0] == '\1' && extraHeaders[1] == 'n';
-    char* path = (char*)malloc(2304);
+    char* path = (char*)malloc(8192);
     if (!path) { s_copy(resp->errorMsg, "OOM allocating URL path", sizeof(resp->errorMsg)); return 0; }
     WORD port = 80;
-    if (!parse_url(url, &isHttps, host, sizeof(host), &port, path, 2304))
+    if (!parse_url(url, &isHttps, host, sizeof(host), &port, path, 8192))
     {
         free(path);
         s_copy(resp->errorMsg, "Invalid URL format (expected http:// or https://)", sizeof(resp->errorMsg));
@@ -1850,7 +1903,7 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
     }
 
     int reqLen = 0;
-    char* req = http_build_request(host, port, isHttps, path, postBody, contentType, customUA, extraHeaders, &reqLen);
+    char* req = http_build_request(host, port, isHttps, path, postBody, postBody ? (int)strlen(postBody) : 0, contentType, customUA, extraHeaders, &reqLen);
     free(path);
     if (!req) { s_copy(resp->errorMsg, "OOM building HTTP request", sizeof(resp->errorMsg)); return 0; }
 
@@ -1949,13 +2002,13 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
             }
             else
             {
-                r = recv(fd, (char*)(raw + total), (int)(cap - total), 0);
+                r = net_recv(fd, raw + total, (int)(cap - total));
                 if (r < 0) break;
                 if (r == 0)
                 {
                     DWORD now = GetTickCount();
                     if ((now - startTick) >= timeoutMs) break;
-                    if (total > 0 && (now - lastDataTick) >= 1100) break;
+                    if (total > 0 && (now - lastDataTick) >= (net_closed(fd) < 0 ? 1100U : 8000U)) break;
                     Sleep(1);
                     continue;
                 }
@@ -1966,6 +2019,7 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
             raw[total] = '\0';
 
             http_scan_headers_info(&raw, &cap, total, maxCap, &headerEnd, &contentLen, &isChunked, &serverClose);
+            if (headerEnd > 0 && extraHeaders && s_istarts(extraHeaders, "\1") && s_istarts(extraHeaders + 2, ";HEAD;")) { contentLen = 0; isChunked = 0; }
             if (headerEnd > 0 && isChunked)
                 chunk_track_advance(&ct, raw, headerEnd, total);
 
@@ -2007,15 +2061,15 @@ static int http_fetch_ex(const char* url, const char* postBody,
                          const char* contentType, const char* customUA, const char* extraHeaders,
                          HTTP_RESP* resp, DWORD timeoutMs)
 {
-    char* cur = (char*)malloc(2304);
-    char* nextUrl = (char*)malloc(2304);
+    char* cur = (char*)malloc(8192);
+    char* nextUrl = (char*)malloc(8192);
     if (!cur || !nextUrl)
     {
         if (cur) free(cur);
         if (nextUrl) free(nextUrl);
         return 0;
     }
-    s_copy(cur, url, 2304);
+    s_copy(cur, url, 8192);
     const char* curPost = postBody;
 
     for (int hop = 0; hop <= HTTP_MAX_REDIRECTS; hop++)
@@ -2053,7 +2107,7 @@ static int http_fetch_ex(const char* url, const char* postBody,
         if ((resp->statusCode == 301 || resp->statusCode == 302 || resp->statusCode == 303 ||
              resp->statusCode == 307 || resp->statusCode == 308) && resp->location[0])
         {
-            resolve_rel_url(cur, resp->location, nextUrl, 2304);
+            resolve_rel_url(cur, resp->location, nextUrl, 8192);
             if (resp->body) { free(resp->body); resp->body = 0; }
             if (extraHeaders && s_istrstr(extraHeaders, "Authorization:"))
             {
@@ -2062,7 +2116,7 @@ static int http_fetch_ex(const char* url, const char* postBody,
                 url_host(cur, h1, sizeof(h1)); url_host(nextUrl, h2, sizeof(h2));
                 if (!s_ieq(h1, h2) || !s_istarts(nextUrl, "https://")) extraHeaders = 0;
             }
-            s_copy(cur, nextUrl, 2304);
+            s_copy(cur, nextUrl, 8192);
             if (resp->statusCode == 301 || resp->statusCode == 302 || resp->statusCode == 303)
                 curPost = 0;
             continue;
@@ -2211,43 +2265,6 @@ static void img_cache_store(const char* url, int w, int h, const BYTE* bgra, con
     g_imgCacheBytes += bsz;
 }
 
-/* 4-Way Concurrent Non-Blocking HTTP/1.1 Keep-Alive Image & Cut Downloader */
-#define PAR_SLOTS_MAX 6
-typedef void (*PAR_DONE_CB)(TAB_STATE* t, int kind, int idx, int ok, int w, int h, BYTE* bgra, const char* fmt, const char* tlsInfo, int tlsVer);
-
-typedef struct {
-    int         active;
-    TAB_STATE*  tab;
-    int         kind;
-    int         idx;
-    char        url[MAX_URL];
-    char        host[256];
-    WORD        port;
-    int         isHttps;
-    char        referer[512];
-    int         maxDim;
-    DWORD       blendBg;
-    int         hops;
-    int         reused;
-    int         reusedRetried;
-    int         fd;
-    TLS_CONN*   tls;
-    BYTE*       raw;
-    DWORD       cap;
-    DWORD       total;
-    DWORD       headerEnd;
-    int         contentLen;
-    int         isChunked;
-    int         serverClose;
-    CHUNK_TRACK ct;
-    DWORD       startTick;
-    DWORD       lastDataTick;
-    DWORD       timeoutMs;
-    PAR_DONE_CB cb;
-} PAR_SLOT;
-
-static PAR_SLOT g_parSlots[PAR_SLOTS_MAX];
-
 /* Pictures for the page engine keep their transparency: premultiplied pixels, fmt "PNG+A" or "SVG".
  * The decoders only know a background colour, so such a file is read once on white and once on black. */
 static int page_decode(const BYTE* body, DWORD len, int maxDim, int* w, int* h, BYTE** bgra, const char** fmt)
@@ -2280,353 +2297,8 @@ static int page_decode(const BYTE* body, DWORD len, int maxDim, int* w, int* h, 
     if (dark) free(dark);
     return 1;
 }
-static int page_kind(int kind) { return kind >= 1000; }    /* PAGE_IMG_KIND */
-
-static void par_slot_release_io(PAR_SLOT* s)
-{
-    if (s->raw) { free(s->raw); s->raw = 0; }
-    ka_close_conn(s->fd, s->tls);
-    s->fd = -1;
-    s->tls = 0;
-    s->active = 0;
-}
-
-static void par_cancel_tab(TAB_STATE* t)
-{
-    for (int i = 0; i < PAR_SLOTS_MAX; i++)
-    {
-        if (g_parSlots[i].active && g_parSlots[i].tab == t)
-            par_slot_release_io(&g_parSlots[i]);
-    }
-}
-
-static void par_cancel_tab_kind(TAB_STATE* t, int kind)
-{
-    for (int i = 0; i < PAR_SLOTS_MAX; i++)
-    {
-        if (g_parSlots[i].active && g_parSlots[i].tab == t && g_parSlots[i].kind == kind)
-            par_slot_release_io(&g_parSlots[i]);
-    }
-}
-
-static void par_cleanup_all(void)
-{
-    for (int i = 0; i < PAR_SLOTS_MAX; i++)
-    {
-        if (g_parSlots[i].active) par_slot_release_io(&g_parSlots[i]);
-    }
-}
-
-static int par_has_active(TAB_STATE* t, int kind)
-{
-    for (int i = 0; i < PAR_SLOTS_MAX; i++)
-    {
-        if (g_parSlots[i].active && g_parSlots[i].tab == t && (kind < 0 || g_parSlots[i].kind == kind))
-            return 1;
-    }
-    return 0;
-}
-
-static int par_free_slot_idx(void)
-{
-    for (int i = 0; i < PAR_SLOTS_MAX; i++)
-        if (!g_parSlots[i].active) return i;
-    return -1;
-}
-
-static int par_slot_open_request(PAR_SLOT* s)
-{
-    if (net_is_blocked(s->url)) return 0;
-    int isHttps = 0;
-    char host[256];
-    char* path = (char*)malloc(2304);
-    if (!path) return 0;
-    WORD port = 80;
-    if (!parse_url(s->url, &isHttps, host, sizeof(host), &port, path, 2304))
-    {
-        free(path);
-        return 0;
-    }
-    DWORD ip4 = 0;
-    if (!web_dns_resolve(host, &ip4))
-    {
-        free(path);
-        return 0;
-    }
-
-    int reqLen = 0;
-    char* req = http_build_request(host, port, isHttps, path, 0, 0, 0, s->referer[0] ? s->referer : 0, &reqLen);
-    free(path);
-    if (!req) return 0;
-
-    for (int tries = 0; tries < 2; tries++)
-    {
-        int fd = -1;
-        TLS_CONN* tls = 0;
-        int reused = ka_acquire(isHttps, host, port, &fd, &tls);
-        if (!reused)
-        {
-            fd = socket(AF_INET, SOCK_STREAM, 0);
-            if (fd < 0) { free(req); return 0; }
-            SOCKADDR_IN sa;
-            memset(&sa, 0, sizeof(sa));
-            sa.sin_family = AF_INET;
-            sa.sin_port = htons(port);
-            sa.sin_addr = ip4;
-            if (connect(fd, &sa, (int)sizeof(sa)) != 0)
-            {
-                closesocket(fd);
-                free(req);
-                return 0;
-            }
-            DWORD nb = 1;
-            ioctlsocket(fd, (int)FIONBIO, &nb);
-            if (isHttps)
-            {
-                char dummyErr[96];
-                TLS_IO io = { ws_tls_send, ws_tls_recv, ws_tls_tick, (void*)(long long)fd };
-                tls = tls_connect(&io, host, s->timeoutMs, dummyErr, sizeof(dummyErr));
-                if (!tls) { closesocket(fd); free(req); return 0; }
-            }
-        }
-        int sendOk = tls ? (tls_write(tls, (const tls_u8*)req, reqLen) == reqLen)
-                         : (ws_tls_send((void*)(long long)fd, (const tls_u8*)req, reqLen) == reqLen);
-        if (!sendOk)
-        {
-            ka_close_conn(fd, tls);
-            if (reused && tries == 0) continue;
-            free(req);
-            return 0;
-        }
-        free(req);
-
-        s->cap = 65536;
-        s->raw = (BYTE*)malloc(s->cap + 1);
-        if (!s->raw) { ka_close_conn(fd, tls); return 0; }
-        s->isHttps = isHttps;
-        s_copy(s->host, host, sizeof(s->host));
-        s->port = port;
-        s->fd = fd;
-        s->tls = tls;
-        s->reused = reused;
-        s->total = 0;
-        s->headerEnd = 0;
-        s->contentLen = -1;
-        s->isChunked = 0;
-        s->serverClose = 0;
-        memset(&s->ct, 0, sizeof(s->ct));
-        s->startTick = GetTickCount();
-        s->lastDataTick = s->startTick;
-        return 1;
-    }
-    free(req);
-    return 0;
-}
-
-static int par_submit(TAB_STATE* t, int kind, int idx, const char* url, const char* referer,
-                      int maxDim, DWORD blendBg, DWORD timeoutMs, PAR_DONE_CB cb)
-{
-    if (!t || !url || !url[0] || !cb) return -1;
-
-    /* Instant hit from decoded LRU thumbnail cache */
-    int cw = 0, ch = 0;
-    BYTE* cbgra = 0;
-    char cfmt[8]; cfmt[0] = '\0';
-    char key[MAX_URL + 8];
-    snprintf(key, sizeof(key), "%s%s", page_kind(kind) ? "alpha:" : "", url);
-    if (maxDim <= 1024 && img_cache_lookup(key, &cw, &ch, &cbgra, cfmt, sizeof(cfmt)))
-    {
-        cb(t, kind, idx, 1, cw, ch, cbgra, cfmt, 0, 0);
-        return 1; /* completed synchronously from cache */
-    }
-
-    int slotIdx = par_free_slot_idx();
-    if (slotIdx < 0) return -1;
-
-    PAR_SLOT* s = &g_parSlots[slotIdx];
-    memset(s, 0, sizeof(*s));
-    s->active = 1;
-    s->fd = -1;
-    s->tab = t;
-    s->kind = kind;
-    s->idx = idx;
-    s_copy(s->url, url, sizeof(s->url));
-    if (referer) s_copy(s->referer, referer, sizeof(s->referer));
-    s->maxDim = maxDim;
-    s->blendBg = blendBg;
-    s->timeoutMs = (timeoutMs > 0) ? timeoutMs : 8000U;
-    s->cb = cb;
-
-    if (!par_slot_open_request(s))
-    {
-        s->active = 0;
-        cb(t, kind, idx, 0, 0, 0, 0, 0, 0, 0);
-        return 1;
-    }
-    return 0; /* queued in flight */
-}
-
-static int par_step_all(int* outProgressMade)
-{
-    int completed = 0;
-    int anyRx = 0;
-    DWORD now = GetTickCount();
-    DWORD maxCap = HTTP_MAX_BODY + 8192;
-
-    for (int i = 0; i < PAR_SLOTS_MAX; i++)
-    {
-        PAR_SLOT* s = &g_parSlots[i];
-        if (!s->active) continue;
-
-        int finished = 0, eofFlag = 0;
-        for (int burst = 0; burst < 32 && s->total < maxCap; burst++)
-        {
-            if (s->cap - s->total < 16384 && s->cap < maxCap)
-            {
-                DWORD nextCap = s->cap * 2;
-                if (nextCap > maxCap) nextCap = maxCap;
-                BYTE* nb = (BYTE*)realloc(s->raw, nextCap + 1);
-                if (!nb) { finished = 1; eofFlag = 1; break; }
-                s->raw = nb;
-                s->cap = nextCap;
-            }
-            int r;
-            if (s->tls)
-            {
-                r = tls_read_nb(s->tls, s->raw + s->total, (int)(s->cap - s->total));
-                if (r == TLS_ERR_WOULDBLOCK) break;
-                if (r <= 0) { finished = 1; eofFlag = 1; break; }
-            }
-            else
-            {
-                r = recv(s->fd, (char*)(s->raw + s->total), (int)(s->cap - s->total), 0);
-                if (r < 0) { finished = 1; eofFlag = 1; break; }
-                if (r == 0) break;
-            }
-
-            anyRx = 1;
-            s->total += (DWORD)r;
-            s->lastDataTick = now;
-            s->raw[s->total] = '\0';
-
-            http_scan_headers_info(&s->raw, &s->cap, s->total, maxCap,
-                                   &s->headerEnd, &s->contentLen, &s->isChunked, &s->serverClose);
-            if (s->headerEnd > 0 && s->isChunked)
-                chunk_track_advance(&s->ct, s->raw, s->headerEnd, s->total);
-
-            if (s->headerEnd > 0 && s->contentLen >= 0 && s->total >= s->headerEnd + (DWORD)s->contentLen)
-            {
-                if (s->total > s->headerEnd + (DWORD)s->contentLen) s->total = s->headerEnd + (DWORD)s->contentLen;
-                finished = 1;
-                break;
-            }
-            if (s->headerEnd > 0 && s->isChunked && s->ct.done)
-            {
-                finished = 1;
-                break;
-            }
-        }
-
-        if (!finished && (now - s->startTick >= s->timeoutMs ||
-                          (s->total > 0 && !s->tls && (now - s->lastDataTick) >= 1100U)))
-        {
-            finished = 1;
-            eofFlag = 1;
-        }
-        if (!finished) continue;
-
-        if (s->total == 0)
-        {
-            if (s->raw) { free(s->raw); s->raw = 0; }
-            ka_close_conn(s->fd, s->tls);
-            s->fd = -1; s->tls = 0;
-            if (s->reused && !s->reusedRetried)
-            {
-                s->reusedRetried = 1;
-                if (par_slot_open_request(s)) continue;
-            }
-            TAB_STATE* tab = s->tab; int kind = s->kind, idx = s->idx; PAR_DONE_CB cb = s->cb;
-            s->active = 0;
-            if (cb) cb(tab, kind, idx, 0, 0, 0, 0, 0, 0, 0);
-            completed++;
-            continue;
-        }
-
-        int canReuse = (!eofFlag && !s->serverClose && s->headerEnd > 0 &&
-                        ((s->contentLen >= 0 && s->total == s->headerEnd + (DWORD)s->contentLen) ||
-                         (s->isChunked && s->ct.done)));
-        char tlsInfoBuf[48]; tlsInfoBuf[0] = '\0';
-        int tlsVer = 0;
-        if (s->tls)
-        {
-            tlsVer = tls_get_version(s->tls);
-            s_copy(tlsInfoBuf, tls_get_info(s->tls), sizeof(tlsInfoBuf));
-        }
-
-        if (canReuse) ka_checkin(s->isHttps, s->host, s->port, s->fd, s->tls);
-        else ka_close_conn(s->fd, s->tls);
-        s->fd = -1; s->tls = 0;
-
-        HTTP_RESP* resp = (HTTP_RESP*)calloc(1, sizeof(HTTP_RESP));
-        if (!resp)
-        {
-            if (s->raw) { free(s->raw); s->raw = 0; }
-            TAB_STATE* tab = s->tab; int kind = s->kind, idx = s->idx; PAR_DONE_CB cb = s->cb;
-            s->active = 0;
-            if (cb) cb(tab, kind, idx, 0, 0, 0, 0, 0, 0, 0);
-            completed++;
-            continue;
-        }
-
-        BYTE* rawBuf = s->raw; s->raw = 0;
-        int okResp = http_finalize_response(rawBuf, s->total, s->headerEnd, s->host, resp);
-
-        /* Follow HTTP redirects cleanly if needed */
-        if (okResp && (resp->statusCode == 301 || resp->statusCode == 302 ||
-                       resp->statusCode == 303 || resp->statusCode == 307 || resp->statusCode == 308) &&
-            resp->location[0] && s->hops < 4)
-        {
-            char nextUrl[MAX_URL];
-            resolve_rel_url(s->url, resp->location, nextUrl, sizeof(nextUrl));
-            if (resp->body) free(resp->body);
-            free(resp);
-            s_copy(s->url, nextUrl, sizeof(s->url));
-            s->hops++;
-            s->reusedRetried = 0;
-            if (par_slot_open_request(s)) continue;
-            TAB_STATE* tab = s->tab; int kind = s->kind, idx = s->idx; PAR_DONE_CB cb = s->cb;
-            s->active = 0;
-            if (cb) cb(tab, kind, idx, 0, 0, 0, 0, 0, 0, 0);
-            completed++;
-            continue;
-        }
-
-        int decOk = 0, iw = 0, ih = 0;
-        BYTE* bgra = 0;
-        const char* fmt = "?";
-        if (okResp && resp->body && resp->bodyLen > 8 && resp->statusCode >= 200 && resp->statusCode < 400)
-        {
-            if ((page_kind(s->kind) ? page_decode(resp->body, resp->bodyLen, s->maxDim, &iw, &ih, &bgra, &fmt)
-                                    : img_decode_any(resp->body, resp->bodyLen, s->maxDim, s->blendBg, &iw, &ih, &bgra, &fmt)) &&
-                bgra && iw > 0 && ih > 0)
-            {
-                decOk = 1;
-                if (s->maxDim <= 1024) { char key[MAX_URL + 8]; snprintf(key, sizeof(key), "%s%s", page_kind(s->kind) ? "alpha:" : "", s->url); img_cache_store(key, iw, ih, bgra, fmt); }
-            }
-        }
-        if (resp->body) free(resp->body);
-        free(resp);
-
-        TAB_STATE* tab = s->tab; int kind = s->kind, idx = s->idx; PAR_DONE_CB cb = s->cb;
-        s->active = 0;
-        if (cb) cb(tab, kind, idx, decOk, iw, ih, bgra, fmt, tlsInfoBuf, tlsVer);
-        else if (bgra) free(bgra);
-        completed++;
-    }
-
-    if (outProgressMade) *outProgressMade = anyRx;
-    return completed;
-}
+static int  header_value(const char* h, const char* name, char* out, int cap);
+#include "web_net.h"
 
 static void load_inline_image(TAB_STATE* t, int imgIdx)
 {
@@ -2943,7 +2615,6 @@ static void match_css_for_tag(const CSS_RULE* rules, int ruleCount, const char* 
 /* ============================================================================
  * Tab Management & Rich Inline-Span HTML5 Parser / Layout Engine
  * ============================================================================ */
-static WEB_STORAGE_KV g_localStorage[MAX_STORAGE_ITEMS];
 
 static void tab_free_canvases(TAB_STATE* t)
 {
@@ -3055,7 +2726,7 @@ static void js_cb_navigate(void* ctx, const char* url)
     if (!t || !url || !url[0]) return;
     resolve_rel_url(t->url, url, t->jsPendingNav, MAX_URL);
     if (t->navLong) { free(t->navLong); t->navLong = 0; }
-    if (strlen(t->jsPendingNav) + 1 >= MAX_URL && s_istarts(url, "http") && strlen(url) < 2304)
+    if (strlen(t->jsPendingNav) + 1 >= MAX_URL && s_istarts(url, "http") && strlen(url) < 8192)
     {
         /* Sign-in pages hand over long addresses */
         t->navLong = (char*)malloc(strlen(url) + 1);
@@ -3373,9 +3044,9 @@ static char* script_headers(const char* h, int* cred)
 
 static void url_origin(const char* url, char* out, int cap)
 {
-    int s = 0; WORD port = 0; char host[256]; char* path = (char*)malloc(2304);
+    int s = 0; WORD port = 0; char host[256]; char* path = (char*)malloc(8192);
     out[0] = '\0';
-    if (path && parse_url(url, &s, host, sizeof(host), &port, path, 2304))
+    if (path && parse_url(url, &s, host, sizeof(host), &port, path, 8192))
     {
         if (port == (s ? 443 : 80)) snprintf(out, (size_t)cap, "%s://%s", s ? "https" : "http", host);
         else snprintf(out, (size_t)cap, "%s://%s:%d", s ? "https" : "http", host, (int)port);
@@ -3403,6 +3074,7 @@ static int header_value(const char* h, const char* name, char* out, int cap)
     return 0;
 }
 
+static int js_cb_net(void* ctx, int op, int id, const char* method, const char* url, const char* hdrs, const void* body, int len, int flags);
 static int js_cb_http_request(void* ctx, const char* method, const char* url,
                               const char* reqHdrs, const char* reqBody,
                               int* outStatus, char* outHdrs, int hdrCap,
@@ -3413,7 +3085,7 @@ static int js_cb_http_request(void* ctx, const char* method, const char* url,
     *outStatus = 0; *outBody = 0; *outLen = 0;
     if (outHdrs && hdrCap > 0) outHdrs[0] = '\0';
 
-    static char absUrl[2304];
+    static char absUrl[8192];
     if (s_istarts(url, "http://") || s_istarts(url, "https://")) s_copy(absUrl, url, sizeof(absUrl));
     else resolve_rel_url(t ? t->url : "about:home", url, absUrl, sizeof(absUrl));
 
@@ -3436,13 +3108,13 @@ static int js_cb_http_request(void* ctx, const char* method, const char* url,
     int plain = s_ieq(method, "GET") || s_ieq(method, "HEAD"), cred = 1, web = t && (s_istarts(t->url, "http://") || s_istarts(t->url, "https://"));
     const char* postPtr = plain ? 0 : reqBody ? reqBody : "";
     char *own = script_headers(reqHdrs, &cred), mine[300], theirs[300], val[300];
-    char* hdrs = own ? (char*)malloc(strlen(own) + 1600) : 0;
+    char* hdrs = own ? (char*)malloc(strlen(own) + MAX_URL + 800) : 0;
     if (!hdrs) { if (own) free(own); free(resp); return 0; }
     mine[0] = '\0';
     if (web) url_origin(t->url, mine, sizeof(mine));
     url_origin(absUrl, theirs, sizeof(theirs));
     int cross = strcmp(mine, theirs) != 0, cookies = web && (cred == 2 || (cred == 1 && !cross));
-    req_from(t ? t->url : "about:blank", absUrl, cookies ? 's' : 'n', plain ? "GET" : method, cross, hdrs, 1500);
+    req_from(t ? t->url : "about:blank", absUrl, cookies ? 's' : 'n', plain ? "GET" : method, cross, hdrs, MAX_URL + 700);
     snprintf(hdrs + strlen(hdrs), strlen(own) + 1, "%s", own);
     int ok = http_fetch_ex(absUrl, postPtr, "text/plain;charset=UTF-8", 0, hdrs, resp, 6000);
     free(own); free(hdrs);
@@ -3700,61 +3372,7 @@ static int js_cb_media_cmd(void* ctx, const char* id, const char* cmd, double va
     return 0;
 }
 
-static int js_cb_storage(void* ctx, int isSession, int op, const char* key, const char* val, int idx, char* out, int cap)
-{
-    TAB_STATE* t = (TAB_STATE*)ctx;
-    WEB_STORAGE_KV* arr = isSession ? (t ? t->sessionStorage : 0) : g_localStorage;
-    if (!arr) return 0;
-
-    if (op == 0) /* getItem */
-    {
-        for (int i = 0; i < MAX_STORAGE_ITEMS; i++)
-            if (arr[i].used && strcmp(arr[i].key, key) == 0) { s_copy(out, arr[i].val, cap); return 1; }
-        return 0;
-    }
-    if (op == 1) /* setItem */
-    {
-        int freeSlot = -1;
-        for (int i = 0; i < MAX_STORAGE_ITEMS; i++)
-        {
-            if (arr[i].used && strcmp(arr[i].key, key) == 0) { s_copy(arr[i].val, val, sizeof(arr[i].val)); return 1; }
-            if (!arr[i].used && freeSlot < 0) freeSlot = i;
-        }
-        if (freeSlot >= 0)
-        {
-            arr[freeSlot].used = 1;
-            s_copy(arr[freeSlot].key, key, sizeof(arr[freeSlot].key));
-            s_copy(arr[freeSlot].val, val, sizeof(arr[freeSlot].val));
-            return 1;
-        }
-        return 0;
-    }
-    if (op == 2) /* removeItem */
-    {
-        for (int i = 0; i < MAX_STORAGE_ITEMS; i++)
-            if (arr[i].used && strcmp(arr[i].key, key) == 0) { arr[i].used = 0; return 1; }
-        return 0;
-    }
-    if (op == 3) /* clear */
-    {
-        memset(arr, 0, sizeof(WEB_STORAGE_KV) * MAX_STORAGE_ITEMS);
-        return 1;
-    }
-    if (op == 4) /* key(idx) */
-    {
-        int n = 0;
-        for (int i = 0; i < MAX_STORAGE_ITEMS; i++)
-            if (arr[i].used) { if (n == idx) { s_copy(out, arr[i].key, cap); return 1; } n++; }
-        return 0;
-    }
-    if (op == 5) /* length */
-    {
-        int n = 0;
-        for (int i = 0; i < MAX_STORAGE_ITEMS; i++) if (arr[i].used) n++;
-        return n;
-    }
-    return 0;
-}
+#include "web_store.h"
 
 static int js_cb_cookie(void* ctx, int isSet, const char* val, char* out, int cap)
 {
@@ -3763,8 +3381,8 @@ static int js_cb_cookie(void* ctx, int isSet, const char* val, char* out, int ca
     if (g_auth && !t->isPrivate && !net_is_private() && (s_istarts(t->url, "http://") || s_istarts(t->url, "https://")))
     {
         /* The same cookies that the servers get, except those meant only for them */
-        int https = 0; WORD port = 0; char host[256]; char* path = (char*)malloc(2304); int r = 0;
-        if (path && parse_url(t->url, &https, host, sizeof(host), &port, path, 2304))
+        int https = 0; WORD port = 0; char host[256]; char* path = (char*)malloc(8192); int r = 0;
+        if (path && parse_url(t->url, &https, host, sizeof(host), &port, path, 8192))
         {
             if (!isSet) { if (out && cap > 0) wa_script_cookies(g_auth, host, path, https, browser_unix_now(), out, cap); r = 1; }
             else if (val && val[0]) r = wa_set_cookie(g_auth, host, val, browser_unix_now(), 0, 1);
@@ -3836,6 +3454,7 @@ static TAB_STATE* tab_create(void)
     host.on_elem_attr = js_cb_elem_attr;
     host.on_canvas_get = js_cb_canvas_get;
     host.on_dom = js_cb_dom;
+    host.on_net = js_cb_net;
     host.on_canvas_draw = js_cb_canvas_draw;
     host.on_module = js_cb_module;
     host.on_media_cmd = js_cb_media_cmd;
@@ -3855,6 +3474,8 @@ static void tab_destroy(TAB_STATE* t)
 {
     if (!t) return;
     page_drop(t);
+    net_cancel(t, -1);
+    store_forget_tab(t);
     if (t->video) wv_destroy(t->video);
     if (t->js) js_destroy(t->js);
     tab_free_images(t);
@@ -4493,7 +4114,7 @@ static void parse_html_document(TAB_STATE* t, const char* html, DWORD len, char*
                                 HTTP_RESP* jr = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
                                 if (jr)
                                 {
-                                    char from[1400]; req_from(t->url, absJs, 's', "GET", 0, from, sizeof(from));
+                                    char from[MAX_URL + 700]; req_from(t->url, absJs, 's', "GET", 0, from, sizeof(from));
                                     if (http_fetch_ex(absJs, 0, 0, 0, from, jr, 4500) && jr->body && jr->bodyLen > 0 && jr->bodyLen <= 131072)
                                     {
                                         t->scriptCount++; t->jsDocWrite[0] = '\0';
@@ -7121,9 +6742,9 @@ static int yt_ka_fetch_once_locked(const char* url, unsigned char** outBuf, unsi
     int isHttps = 0;
     WORD port = 443;
     char host[128];
-    char* path = (char*)malloc(2304);
+    char* path = (char*)malloc(8192);
     if (!path) return 0;
-    if (!parse_url(url, &isHttps, host, sizeof(host), &port, path, 2304) || !isHttps)
+    if (!parse_url(url, &isHttps, host, sizeof(host), &port, path, 8192) || !isHttps)
     {
         free(path);
         *outNeedFallback = 1;
@@ -7334,9 +6955,9 @@ static int yt_fetch_piece(void* ctx, int* outPartial, const char* url,
     *outPartial = 0;
     *outBuf = 0;
     *outLen = 0;
-    char* rurl = (char*)malloc(2304);
+    char* rurl = (char*)malloc(8192);
     if (!rurl) return 0;
-    snprintf(rurl, 2304, "%s&range=%llu-%llu", url, rangeStart, rangeEnd);
+    snprintf(rurl, 8192, "%s&range=%llu-%llu", url, rangeStart, rangeEnd);
 
     /* Fast path: reuse persistent Keep-Alive TLS connection if lock is free (zero thread race!) */
     int needFb = 0;
@@ -10217,7 +9838,7 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
             }
         }
 
-        char from[1400]; char* real = fullUrl; char* longUrl = 0;
+        char from[MAX_URL + 700]; char* real = fullUrl; char* longUrl = 0;
         if (t->navLong && strlen(fullUrl) + 1 >= sizeof(fullUrl) && memcmp(t->navLong, fullUrl, strlen(fullUrl)) == 0) { longUrl = real = t->navLong; t->navLong = 0; }
         req_from(fromPage ? t->url : 0, real, 't', postBody ? "POST" : "GET", 0, from, sizeof(from));
         t->referrer[0] = '\0';
@@ -11789,6 +11410,8 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         opt_load();
         apply_theme(g_opt.dark);
         auth_init_and_load();
+        wl_fonts(font_file);
+        store_load();
         bm_load_disk();
         history_load();
 
@@ -11825,6 +11448,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             needFullPaint = 1;
         }
         if (g_persistDirty && (now - g_persistTick) >= 3000) persist_now();
+        store_tick(now);
         if (g_auth && g_auth->dirty)
         {
             /* Stay signed in even if the computer is just switched off; not more than every 20 seconds */
@@ -12432,6 +12056,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         KillTimer(hwnd, 1);
         persist_now();
+        if (g_storeDirty) store_save();
         par_cleanup_all();
         ka_close_all();
         img_cache_clear();

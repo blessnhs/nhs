@@ -379,6 +379,18 @@ int sendto (int fd, char *msg, size_t size, int flags, sockaddr *to, socklen_t t
 	return -1;
 }
 
+/* See net_proto_tcp_ready; -1: not known for this kind of socket */
+int sock_ready (int fd)
+{
+	socket_t *sock = socket_getbyfd (fd);
+
+	if (!sock)
+		return 2;
+	if (sock->protocol != IPPROTO_TCP || !(sock->family == AF_INET || (sock->family == AF_INET6 && sock->v4mapped)))
+		return -1;
+	return net_proto_tcp_ready (fd);
+}
+
 int recv (int fd, char *msg, size_t size, int flags)
 {
 	(void) flags;

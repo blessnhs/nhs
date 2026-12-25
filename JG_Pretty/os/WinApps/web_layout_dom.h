@@ -249,7 +249,7 @@ static void computed(WL_PAGE* p, NODE* n, const char* k, GROW* g)
     else if (ieq(k, "position")) snprintf(b, sizeof(b), "%s", s->sticky ? "sticky" : pos[s->pos]);
     else if (ieq(k, "visibility")) snprintf(b, sizeof(b), "%s", s->hidden ? "hidden" : "visible");
     else if (ieq(k, "opacity")) snprintf(b, sizeof(b), "%d.%02d", (int)s->opac, (int)(s->opac * 100) % 100);
-    else if (ieq(k, "font-weight")) snprintf(b, sizeof(b), "%s", s->bold ? "700" : "400");
+    else if (ieq(k, "font-weight")) snprintf(b, sizeof(b), "%d", s->wght);
     else if (ieq(k, "overflow") || ieq(k, "overflow-y")) snprintf(b, sizeof(b), "%s", s->ovf == 2 ? "auto" : s->ovf ? "hidden" : "visible");
     else if (ieq(k, "z-index")) { if (s->zset) snprintf(b, sizeof(b), "%d", s->z); else puts_(g, "auto"); }
     else if (ieq(k, "color") || ieq(k, "background-color"))

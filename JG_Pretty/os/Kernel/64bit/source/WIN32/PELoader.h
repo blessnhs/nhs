@@ -230,6 +230,7 @@ typedef struct {
 
     // jgrt.dll: 커널에 없는 C/C++ 런타임과 서버용 Win32 함수 (JG_Pretty/os/JGRT)
     BOOL        useJgrt;
+    QWORD       mainStack;                     // 첫 스레드의 스택 크기 (exe 헤더의 SizeOfStackReserve)
     int         jgrtIndex;                     // dlls[] 번호 + 1
     int         dllInitCount;
     int         socks[WIN32_MAX_SOCKETS];      // 열어 둔 소켓. 끝날 때 남은 것을 닫는다

@@ -101,6 +101,7 @@ extern hostent *gethostbyname (char *hostname);
 extern int connect (int fd, sockaddr *addr, socklen_t len);
 extern int send (int fd, char *msg, size_t size, int flags);
 extern int sendto (int fd, char *msg, size_t size, int flags, sockaddr *to, socklen_t tolen);
+extern int sock_ready (int fd);
 extern int recv (int fd, char *msg, size_t size, int flags);
 extern int recvfrom (int fd, char *msg, size_t size, int flags, sockaddr *from, socklen_t fromlen);
 extern int bind (int fd, sockaddr *addr, socklen_t len);

@@ -31,3 +31,4 @@ EXPORTS
     accept
     getaddrinfo
     freeaddrinfo
+    WSAPoll

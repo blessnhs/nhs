@@ -4472,8 +4472,28 @@ static const char* WIN32_ABI w32_inet_ntop(int af, const void* src, char* dst, Q
 }
 static int WIN32_ABI w32_WSAAddressToStringW(void* sa, DWORD slen, void* pi, W32_WCHAR* str, DWORD* strLen)
 { (void)sa;(void)slen;(void)pi; if (str && strLen && *strLen > 8) { Win32_AsciiToWide("0.0.0.0", str, (int)*strLen); *strLen = 8; return 0; } return -1; }
-static int WIN32_ABI w32_WSAPoll(void* fds, W32_UINT nfds, int timeout)
-{ (void)fds;(void)nfds;(void)timeout; return 0; }
+typedef struct { QWORD fd; short events, revents; } W32_POLLFD;
+static int WIN32_ABI w32_WSAPoll(W32_POLLFD* fds, W32_UINT nfds, int timeout)
+{
+    QWORD start = GetTickCount();
+    if (!fds) return -1;
+    while (1)
+    {
+        int hits = 0;
+        for (W32_UINT i = 0; i < nfds; i++)
+        {
+            int r = (int)fds[i].fd < 0 ? 0 : sock_ready((int)fds[i].fd);
+            fds[i].revents = 0;
+            if (r < 0) continue;                                        // TCP(IPv4)가 아닌 소켓은 알 수 없다
+            if (r & 1) fds[i].revents |= fds[i].events & 0x0300;        // POLLRDNORM | POLLRDBAND
+            if (r & 2) fds[i].revents |= 0x0002;                        // POLLHUP
+            if (r & 4) fds[i].revents |= fds[i].events & 0x0010;        // POLLWRNORM
+            if (fds[i].revents) hits++;
+        }
+        if (hits || timeout == 0 || (timeout > 0 && GetTickCount() - start >= (QWORD)timeout)) return hits;
+        Sleep(1);
+    }
+}
 static int WIN32_ABI w32_WSAIoctl(int s, DWORD code, void* inB, DWORD inL, void* outB, DWORD outL, DWORD* retB, void* ov, void* cr)
 { (void)s;(void)code;(void)inB;(void)inL;(void)outB;(void)outL;(void)ov;(void)cr; if (retB) *retB = 0; return 0; }
 static int WIN32_ABI w32_WSARecvFrom(int s, void* bufs, DWORD cnt, DWORD* recvd, DWORD* fl, void* from, int* flen, void* ov, void* cr)

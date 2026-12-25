@@ -332,6 +332,7 @@ static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
 
     void* rawAlloc = AllocateMemory((QWORD)sizeOfImage + 0x1000);
     if (!rawAlloc) return FALSE;
+    if (pProc && !pProc->mainStack) pProc->mainStack = pNt->OptionalHeader.SizeOfStackReserve;     // 가장 먼저 읽는 것이 exe다
     BYTE* imageBase = (BYTE*)(((QWORD)rawAlloc + 0xFFFULL) & ~0xFFFULL);
     MemSet(imageBase, 0, (int)sizeOfImage);
 
@@ -1284,9 +1285,11 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
     __atomic_store_n(&gs_pPendingLaunch, pProc, __ATOMIC_RELEASE);
     // Win32 앱은 독립 프로세스(TASK_FLAGS_PROCESS)로 생성해 파일 탐색기를 닫아도
     // 실행 중인 Win32 앱이 뮤텍스를 쥔 채 강제 종료되지 않도록 보호한다.
+    // 스택은 exe가 요청한 만큼(1MB가 보통) 주되 256KB와 8MB 사이로 한다
+    QWORD stackSize = pProc->mainStack > 8 * 1024 * 1024 ? 8 * 1024 * 1024 : pProc->mainStack;
+    if (stackSize < (pProc->useJgrt ? 1024 * 1024 : 256 * 1024)) stackSize = pProc->useJgrt ? 1024 * 1024 : 256 * 1024;
     TCB* pTask = CreateTaskWithStack(TASK_FLAGS_LOW | TASK_FLAGS_PROCESS, 0, 0,
-                            (QWORD)Win32_TaskTrampoline, TASK_LOADBALANCINGID,
-                            pProc->useJgrt ? 1024 * 1024 : TASK_STACKSIZE);
+                            (QWORD)Win32_TaskTrampoline, TASK_LOADBALANCINGID, stackSize);
     if (!pTask)
     {
         __atomic_store_n(&gs_pPendingLaunch, NULL, __ATOMIC_RELEASE);

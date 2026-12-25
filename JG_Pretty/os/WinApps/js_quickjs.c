@@ -20,6 +20,8 @@
 #include "QuickJS/compat/stdio.h"
 #include "QuickJS/compat/math.h"
 #include "QuickJS/src/quickjs.h"
+#include "img_decode.h"
+#include "utf8_euckr.h"
 
 #define JS_MAX_LISTENERS 64
 
@@ -516,16 +518,18 @@ static JSValue qjs_storage_op(JSContext* ctx, JSValueConst tv, int argc, JSValue
     int isSess = 0, op = 0, idx = 0;
     JS_ToInt32(ctx, &isSess, argv[0]);
     JS_ToInt32(ctx, &op, argv[1]);
+    size_t n = 0; char* out = 0; int outLen = 0;
     const char* key = (argc > 2 && !JS_IsNull(argv[2]) && !JS_IsUndefined(argv[2])) ? JS_ToCString(ctx, argv[2]) : 0;
-    const char* val = (argc > 3 && !JS_IsNull(argv[3]) && !JS_IsUndefined(argv[3])) ? JS_ToCString(ctx, argv[3]) : 0;
+    const char* val = (argc > 3 && !JS_IsNull(argv[3]) && !JS_IsUndefined(argv[3])) ? JS_ToCStringLen(ctx, &n, argv[3]) : 0;
     if (argc > 4) JS_ToInt32(ctx, &idx, argv[4]);
-    char out[2048]; out[0] = '\0';
-    int ok = js->host.on_storage(js->host.userCtx, isSess, op, key ? key : "", val ? val : "", idx, out, sizeof(out));
+    int ok = js->host.on_storage(js->host.userCtx, isSess, op, key ? key : "", val ? val : "", (int)n, idx, &out, &outLen);
     if (key) JS_FreeCString(ctx, key);
     if (val) JS_FreeCString(ctx, val);
     if (op == 5) return JS_NewInt32(ctx, ok); /* length */
-    if (!ok) return JS_NULL;
-    return JS_NewString(ctx, out);
+    if (!out) return ok ? JS_TRUE : JS_NULL;
+    JSValue r = JS_NewStringLen(ctx, out, (size_t)outLen);
+    free(out);
+    return r;
 }
 
 static JSValue qjs_doc_get_cookie(JSContext* ctx, JSValueConst tv)
@@ -1518,6 +1522,396 @@ static JSValue qjs_dom(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* 
     free(out);
     return v;
 }
+/* ---- bytes for js_dom3.js: text encodings, compression and ciphers, which are slow in a script */
+static const uint8_t* bytes_arg(JSContext* ctx, JSValueConst v, size_t* n)
+{
+    size_t off = 0, each = 0; JSValue ab; uint8_t* p;
+    *n = 0;
+    if ((p = JS_GetArrayBuffer(ctx, n, v))) return p;
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    ab = JS_GetTypedArrayBuffer(ctx, v, &off, n, &each);
+    if (JS_IsException(ab)) { JS_FreeValue(ctx, JS_GetException(ctx)); *n = 0; return 0; }
+    size_t all = 0; p = JS_GetArrayBuffer(ctx, &all, ab);
+    JS_FreeValue(ctx, ab);          /* the view keeps it alive */
+    return p ? p + off : 0;
+}
+static char* utf8_put(char* q, unsigned c)
+{
+    if (c < 0x80) *q++ = (char)c;
+    else if (c < 0x800) { *q++ = (char)(0xC0 | c >> 6); *q++ = (char)(0x80 | (c & 63)); }
+    else if (c < 0x10000) { *q++ = (char)(0xE0 | c >> 12); *q++ = (char)(0x80 | (c >> 6 & 63)); *q++ = (char)(0x80 | (c & 63)); }
+    else { *q++ = (char)(0xF0 | c >> 18); *q++ = (char)(0x80 | (c >> 12 & 63)); *q++ = (char)(0x80 | (c >> 6 & 63)); *q++ = (char)(0x80 | (c & 63)); }
+    return q;
+}
+/* CP949: the Hangul syllables that KS X 1001 does not have follow in the order of Unicode in the gaps of the table */
+static unsigned cp949(unsigned a, unsigned b)
+{
+    static unsigned short ks[94 * 94], ext[8822]; static int ready = 0;
+    if (!ready)
+    {
+        static uint8_t have[11172]; int n = 0;
+        for (int i = 0; i < JG_KSX1001_COUNT; i++)
+        {
+            unsigned e = g_ksx1001Map[i].euckr, u = g_ksx1001Map[i].ucs;
+            if ((e >> 8) >= 0xA1 && (e & 255) >= 0xA1) ks[((e >> 8) - 0xA1) * 94 + (e & 255) - 0xA1] = (unsigned short)u;
+            if (u >= 0xAC00 && u < 0xAC00 + 11172) have[u - 0xAC00] = 1;
+        }
+        for (int i = 0; i < 11172 && n < 8822; i++) if (!have[i]) ext[n++] = (unsigned short)(0xAC00 + i);
+        ready = 1;
+    }
+    if (a >= 0xA1 && b >= 0xA1) return ks[(a - 0xA1) * 94 + b - 0xA1];
+    int k = b >= 0x41 && b <= 0x5A ? (int)b - 0x41 : b >= 0x61 && b <= 0x7A ? (int)b - 0x61 + 26 : b >= 0x81 && b <= 0xFE ? (int)b - 0x81 + 52 : -1, at;
+    if (k < 0 || a < 0x81 || a > 0xC6) return 0;
+    at = a <= 0xA0 ? ((int)a - 0x81) * 178 + k : k >= 84 ? -1 : 32 * 178 + ((int)a - 0xA1) * 84 + k;
+    return at >= 0 && at < 8822 ? ext[at] : 0;
+}
+/* __dec(bytes, kind, fatal): text of bytes. kind 0 utf-8, 1 windows-1252, 2 euc-kr, 3 utf-16le, 4 utf-16be; null if it is wrong and fatal */
+static JSValue qjs_dec(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    static const unsigned short w1252[32] = { 0x20AC, 0x81, 0x201A, 0x192, 0x201E, 0x2026, 0x2020, 0x2021, 0x2C6, 0x2030, 0x160, 0x2039, 0x152, 0x8D, 0x17D, 0x8F,
+        0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x2DC, 0x2122, 0x161, 0x203A, 0x153, 0x9D, 0x17E, 0x178 };
+    size_t n = 0; int32_t kind = 0; int fatal, bad = 0; const uint8_t* s; char *out, *q; JSValue r;
+    (void)tv;
+    if (argc < 2) return JS_NULL;
+    JS_ToInt32(ctx, &kind, argv[1]);
+    fatal = argc > 2 && JS_ToBool(ctx, argv[2]) > 0;
+    s = bytes_arg(ctx, argv[0], &n);
+    if (!s || !n) return JS_NewString(ctx, "");
+    if (!(out = q = (char*)malloc(n * 3 + 8))) return JS_NULL;
+    if (kind == 0)
+        for (size_t i = 0; i < n; )
+        {
+            unsigned c = s[i++], need = 0, lo = 0x80, hi = 0xBF, v;
+            if (c < 0x80) { *q++ = (char)c; continue; }
+            if (c >= 0xC2 && c <= 0xDF) { need = 1; v = c & 31; }
+            else if (c >= 0xE0 && c <= 0xEF) { need = 2; v = c & 15; if (c == 0xE0) lo = 0xA0; if (c == 0xED) hi = 0x9F; }
+            else if (c >= 0xF0 && c <= 0xF4) { need = 3; v = c & 7; if (c == 0xF0) lo = 0x90; if (c == 0xF4) hi = 0x8F; }
+            else { bad = 1; q = utf8_put(q, 0xFFFD); continue; }
+            while (need && i < n && s[i] >= lo && s[i] <= hi) { v = v << 6 | (s[i++] & 63); need--; lo = 0x80; hi = 0xBF; }
+            if (need) { bad = 1; v = 0xFFFD; }
+            q = utf8_put(q, v);
+        }
+    else if (kind == 1) for (size_t i = 0; i < n; i++) q = utf8_put(q, s[i] >= 0x80 && s[i] < 0xA0 ? w1252[s[i] - 0x80] : s[i]);
+    else if (kind == 2)
+        for (size_t i = 0; i < n; i++)
+        {
+            unsigned u;
+            if (s[i] < 0x80) { *q++ = (char)s[i]; continue; }
+            u = i + 1 < n ? cp949(s[i], s[i + 1]) : 0;
+            if (!u) { bad = 1; if (i + 1 < n && s[i + 1] >= 0x80) i++; u = 0xFFFD; } else i++;
+            q = utf8_put(q, u);
+        }
+    else
+        for (size_t i = 0; i + 1 < n; i += 2)
+        {
+            unsigned c = kind == 3 ? s[i] | (unsigned)s[i + 1] << 8 : s[i + 1] | (unsigned)s[i] << 8, d;
+            if (c >= 0xD800 && c < 0xDC00 && i + 3 < n)
+            {
+                d = kind == 3 ? s[i + 2] | (unsigned)s[i + 3] << 8 : s[i + 3] | (unsigned)s[i + 2] << 8;
+                if (d >= 0xDC00 && d < 0xE000) { c = 0x10000 + ((c - 0xD800) << 10) + (d - 0xDC00); i += 2; }
+            }
+            if (c >= 0xD800 && c < 0xE000) { bad = 1; c = 0xFFFD; }
+            q = utf8_put(q, c);
+        }
+    r = bad && fatal ? JS_NULL : JS_NewStringLen(ctx, out, (size_t)(q - out));
+    free(out);
+    return r;
+}
+/* __enc(text): UTF-8 bytes; half a pair becomes U+FFFD */
+static JSValue qjs_enc(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    size_t n = 0; const char* s = argc > 0 ? JS_ToCStringLen(ctx, &n, argv[0]) : 0; JSValue r;
+    (void)tv;
+    if (!s) return JS_EXCEPTION;
+    r = JS_NewArrayBufferCopy(ctx, (const uint8_t*)s, n);
+    JS_FreeCString(ctx, s);
+    if (JS_IsException(r)) return r;
+    size_t m = 0; uint8_t* b = JS_GetArrayBuffer(ctx, &m, r);
+    for (size_t i = 0; b && i + 2 < m; i++) if (b[i] == 0xED && b[i + 1] >= 0xA0) { b[i] = 0xEF; b[i + 1] = 0xBF; b[i + 2] = 0xBD; i += 2; }
+    return r;
+}
+
+/* Deflate with fixed codes and a table of the last place of each 3 bytes */
+typedef struct { uint8_t* p; size_t n; unsigned long long bits; int have; } ZOUT;
+static void z_bits(ZOUT* z, unsigned v, int n) { z->bits |= (unsigned long long)v << z->have; z->have += n; while (z->have >= 8) { z->p[z->n++] = (uint8_t)z->bits; z->bits >>= 8; z->have -= 8; } }
+static unsigned z_rev(unsigned v, int n) { unsigned r = 0; while (n--) { r = r << 1 | (v & 1); v >>= 1; } return r; }
+static void z_sym(ZOUT* z, int s)
+{
+    if (s < 144) z_bits(z, z_rev(0x30 + (unsigned)s, 8), 8); else if (s < 256) z_bits(z, z_rev(0x190 + (unsigned)s - 144, 9), 9);
+    else if (s < 280) z_bits(z, z_rev((unsigned)s - 256, 7), 7); else z_bits(z, z_rev(0xC0 + (unsigned)s - 280, 8), 8);
+}
+static size_t z_deflate(const uint8_t* s, size_t n, uint8_t* out)
+{
+    static const unsigned short lb[29] = { 3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258 };
+    static const uint8_t le[29] = { 0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0 };
+    static const unsigned short db[30] = { 1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577 };
+    static const uint8_t de[30] = { 0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13 };
+    ZOUT z = { out, 0, 0, 0 }; unsigned* last = (unsigned*)calloc(32768, sizeof(unsigned));
+    z_bits(&z, 1, 1); z_bits(&z, 1, 2);
+    for (size_t i = 0; i < n; )
+    {
+        size_t len = 0, dist = 0;
+        if (last && i + 3 <= n)
+        {
+            unsigned h = ((unsigned)s[i] * 2654435761U ^ (unsigned)s[i + 1] * 40503U * 97 ^ (unsigned)s[i + 2] * 69069U) >> 5 & 32767, at = last[h];
+            last[h] = (unsigned)i + 1;
+            if (at && i + 1 - at <= 32768) { size_t a = at - 1; while (len < 258 && i + len < n && s[a + len] == s[i + len]) len++; dist = i - a; }
+        }
+        if (len < 4) { z_sym(&z, s[i++]); continue; }
+        int k = 28, d = 29;
+        while (lb[k] > len) k--;
+        while (db[d] > dist) d--;
+        z_sym(&z, 257 + k); z_bits(&z, (unsigned)(len - lb[k]), le[k]);
+        z_bits(&z, z_rev((unsigned)d, 5), 5); z_bits(&z, (unsigned)(dist - db[d]), de[d]);
+        i += len;
+    }
+    z_sym(&z, 256);
+    if (z.have) z_bits(&z, 0, 8 - z.have);
+    if (last) free(last);
+    return z.n;
+}
+/* __zip(bytes, kind): 0 deflate, 1 inflate (raw); inflate gives null for damaged data. 2: crc32, 3: adler32 */
+static JSValue qjs_zip(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    size_t n = 0; int32_t kind = 0; const uint8_t* s = argc > 1 ? bytes_arg(ctx, argv[0], &n) : 0; JSValue r = JS_NULL;
+    (void)tv;
+    if (argc > 1) JS_ToInt32(ctx, &kind, argv[1]);
+    if (kind == 2) { unsigned c = ~0u; for (size_t i = 0; i < n; i++) { c ^= s[i]; for (int k = 0; k < 8; k++) c = c & 1 ? c >> 1 ^ 0xEDB88320U : c >> 1; } return JS_NewInt64(ctx, (long long)(~c & 0xFFFFFFFFu)); }
+    if (kind == 3) { unsigned a = 1, b = 0; for (size_t i = 0; i < n; i++) { a = (a + s[i]) % 65521; b = (b + a) % 65521; } return JS_NewInt64(ctx, (long long)(b << 16 | a)); }
+    if (kind == 0)
+    {
+        uint8_t* out = (uint8_t*)malloc(n + n / 8 + 64);
+        if (out) { r = JS_NewArrayBufferCopy(ctx, out, z_deflate(s ? s : (const uint8_t*)"", n, out)); free(out); }
+    }
+    else if (s)
+    {
+        img_u8* out = 0; img_u32 len = 0;
+        if (img_inflate_raw(s, (img_u32)n, &out, &len, 64u * 1024 * 1024)) r = JS_NewArrayBufferCopy(ctx, out, len);
+        if (out) free(out);
+    }
+    return r;
+}
+
+/* __aes(key, block bytes, mode, iv): mode 0 encrypts blocks, 1 decrypts blocks (each on its own), 2 counter mode with iv as the first counter */
+static uint8_t g_sbox[256], g_ibox[256];
+static uint8_t gx(uint8_t a) { return (uint8_t)(a << 1 ^ (a >> 7) * 0x1B); }
+static uint8_t gm(uint8_t a, uint8_t b) { uint8_t r = 0; while (b) { if (b & 1) r ^= a; a = gx(a); b >>= 1; } return r; }
+static void aes_init(void)
+{
+    uint8_t p = 1, q = 1;
+    if (g_sbox[0]) return;
+    do
+    {
+        p = (uint8_t)(p ^ gx(p));
+        q ^= (uint8_t)(q << 1); q ^= (uint8_t)(q << 2); q ^= (uint8_t)(q << 4); if (q & 0x80) q ^= 0x09;
+        uint8_t x = (uint8_t)(q ^ (q << 1 | q >> 7) ^ (q << 2 | q >> 6) ^ (q << 3 | q >> 5) ^ (q << 4 | q >> 4) ^ 0x63);
+        g_sbox[p] = x; g_ibox[x] = p;
+    } while (p != 1);
+    g_sbox[0] = 0x63; g_ibox[0x63] = 0;
+}
+static int aes_key(const uint8_t* k, int n, uint8_t* w)
+{
+    int nk = n / 4, nr = nk + 6; uint8_t rc = 1;
+    memcpy(w, k, (size_t)n);
+    for (int i = nk; i < 4 * (nr + 1); i++)
+    {
+        uint8_t t[4]; memcpy(t, w + 4 * (i - 1), 4);
+        if (i % nk == 0) { uint8_t a = t[0]; t[0] = (uint8_t)(g_sbox[t[1]] ^ rc); t[1] = g_sbox[t[2]]; t[2] = g_sbox[t[3]]; t[3] = g_sbox[a]; rc = gx(rc); }
+        else if (nk > 6 && i % nk == 4) for (int j = 0; j < 4; j++) t[j] = g_sbox[t[j]];
+        for (int j = 0; j < 4; j++) w[4 * i + j] = (uint8_t)(w[4 * (i - nk) + j] ^ t[j]);
+    }
+    return nr;
+}
+static void aes_enc(const uint8_t* w, int nr, const uint8_t* in, uint8_t* out)
+{
+    uint8_t s[16], t[16];
+    for (int i = 0; i < 16; i++) s[i] = (uint8_t)(in[i] ^ w[i]);
+    for (int r = 1; r <= nr; r++)
+    {
+        for (int c = 0; c < 4; c++) for (int k = 0; k < 4; k++) t[4 * c + k] = g_sbox[s[4 * ((c + k) & 3) + k]];
+        if (r < nr)
+            for (int c = 0; c < 4; c++)
+            {
+                uint8_t *a = t + 4 * c, x = (uint8_t)(a[0] ^ a[1] ^ a[2] ^ a[3]), f = a[0];
+                a[0] ^= (uint8_t)(x ^ gx((uint8_t)(a[0] ^ a[1]))); a[1] ^= (uint8_t)(x ^ gx((uint8_t)(a[1] ^ a[2])));
+                a[2] ^= (uint8_t)(x ^ gx((uint8_t)(a[2] ^ a[3]))); a[3] ^= (uint8_t)(x ^ gx((uint8_t)(a[3] ^ f)));
+            }
+        for (int i = 0; i < 16; i++) s[i] = (uint8_t)(t[i] ^ w[16 * r + i]);
+    }
+    memcpy(out, s, 16);
+}
+static void aes_dec(const uint8_t* w, int nr, const uint8_t* in, uint8_t* out)
+{
+    uint8_t s[16], t[16];
+    for (int i = 0; i < 16; i++) s[i] = (uint8_t)(in[i] ^ w[16 * nr + i]);
+    for (int r = nr - 1; r >= 0; r--)
+    {
+        for (int c = 0; c < 4; c++) for (int k = 0; k < 4; k++) t[4 * ((c + k) & 3) + k] = g_ibox[s[4 * c + k]];
+        for (int i = 0; i < 16; i++) t[i] ^= w[16 * r + i];
+        if (r) for (int c = 0; c < 4; c++) { uint8_t a[4]; memcpy(a, t + 4 * c, 4); for (int k = 0; k < 4; k++) t[4 * c + k] = (uint8_t)(gm(a[k], 14) ^ gm(a[(k + 1) & 3], 11) ^ gm(a[(k + 2) & 3], 13) ^ gm(a[(k + 3) & 3], 9)); }
+        memcpy(s, t, 16);
+    }
+    memcpy(out, s, 16);
+}
+static JSValue qjs_aes(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    size_t nk = 0, n = 0, ni = 0; int32_t mode = 0; const uint8_t *k, *s, *iv = 0; uint8_t w[240], c[16], b[16], *out; int nr; JSValue r;
+    (void)tv;
+    if (argc < 3) return JS_NULL;
+    k = bytes_arg(ctx, argv[0], &nk); s = bytes_arg(ctx, argv[1], &n); JS_ToInt32(ctx, &mode, argv[2]);
+    if (argc > 3) iv = bytes_arg(ctx, argv[3], &ni);
+    if (!k || !(nk == 16 || nk == 24 || nk == 32) || (mode < 2 && (n & 15)) || (mode == 2 && ni != 16)) return JS_NULL;
+    if (!(out = (uint8_t*)malloc(n + 16))) return JS_NULL;
+    aes_init(); nr = aes_key(k, (int)nk, w);
+    if (mode == 2)
+    {
+        memcpy(c, iv, 16);
+        for (size_t i = 0; i < n; i++)
+        {
+            if (!(i & 15)) { aes_enc(w, nr, c, b); for (int j = 15; j >= 0 && !++c[j]; j--) {} }
+            out[i] = (uint8_t)(s[i] ^ b[i & 15]);
+        }
+    }
+    else for (size_t i = 0; i < n; i += 16) if (mode) aes_dec(w, nr, s + i, out + i); else aes_enc(w, nr, s + i, out + i);
+    r = JS_NewArrayBufferCopy(ctx, out, n);
+    free(out);
+    return r;
+}
+
+/* __sha(bits, bytes): SHA-1 (1), 256, 384, 512; __sha(bits, key, bytes, rounds): HMAC, or PBKDF2 of one block (bytes = salt and number) */
+typedef struct { int big, len; unsigned h[8]; unsigned long long q[8]; uint8_t b[128]; size_t n; unsigned long long all; } SHA;
+static const unsigned long long k512[80] = {
+0x428a2f98d728ae22ULL,0x7137449123ef65cdULL,0xb5c0fbcfec4d3b2fULL,0xe9b5dba58189dbbcULL,0x3956c25bf348b538ULL,0x59f111f1b605d019ULL,0x923f82a4af194f9bULL,0xab1c5ed5da6d8118ULL,0xd807aa98a3030242ULL,0x12835b0145706fbeULL,
+0x243185be4ee4b28cULL,0x550c7dc3d5ffb4e2ULL,0x72be5d74f27b896fULL,0x80deb1fe3b1696b1ULL,0x9bdc06a725c71235ULL,0xc19bf174cf692694ULL,0xe49b69c19ef14ad2ULL,0xefbe4786384f25e3ULL,0x0fc19dc68b8cd5b5ULL,0x240ca1cc77ac9c65ULL,
+0x2de92c6f592b0275ULL,0x4a7484aa6ea6e483ULL,0x5cb0a9dcbd41fbd4ULL,0x76f988da831153b5ULL,0x983e5152ee66dfabULL,0xa831c66d2db43210ULL,0xb00327c898fb213fULL,0xbf597fc7beef0ee4ULL,0xc6e00bf33da88fc2ULL,0xd5a79147930aa725ULL,
+0x06ca6351e003826fULL,0x142929670a0e6e70ULL,0x27b70a8546d22ffcULL,0x2e1b21385c26c926ULL,0x4d2c6dfc5ac42aedULL,0x53380d139d95b3dfULL,0x650a73548baf63deULL,0x766a0abb3c77b2a8ULL,0x81c2c92e47edaee6ULL,0x92722c851482353bULL,
+0xa2bfe8a14cf10364ULL,0xa81a664bbc423001ULL,0xc24b8b70d0f89791ULL,0xc76c51a30654be30ULL,0xd192e819d6ef5218ULL,0xd69906245565a910ULL,0xf40e35855771202aULL,0x106aa07032bbd1b8ULL,0x19a4c116b8d2d0c8ULL,0x1e376c085141ab53ULL,
+0x2748774cdf8eeb99ULL,0x34b0bcb5e19b48a8ULL,0x391c0cb3c5c95a63ULL,0x4ed8aa4ae3418acbULL,0x5b9cca4f7763e373ULL,0x682e6ff3d6b2b8a3ULL,0x748f82ee5defb2fcULL,0x78a5636f43172f60ULL,0x84c87814a1f0ab72ULL,0x8cc702081a6439ecULL,
+0x90befffa23631e28ULL,0xa4506cebde82bde9ULL,0xbef9a3f7b2c67915ULL,0xc67178f2e372532bULL,0xca273eceea26619cULL,0xd186b8c721c0c207ULL,0xeada7dd6cde0eb1eULL,0xf57d4f7fee6ed178ULL,0x06f067aa72176fbaULL,0x0a637dc5a2c898a6ULL,
+0x113f9804bef90daeULL,0x1b710b35131c471bULL,0x28db77f523047d84ULL,0x32caab7b40c72493ULL,0x3c9ebe0a15c9bebcULL,0x431d67c49c100d4cULL,0x4cc5d4becb3e42b6ULL,0x597f299cfc657e2aULL,0x5fcb6fab3ad6faecULL,0x6c44198c4a475817ULL };
+#define ROR(x, k) ((x) >> (k) | (x) << (32 - (k)))
+#define ROQ(x, k) ((x) >> (k) | (x) << (64 - (k)))
+static void sha_start(SHA* s, int bits)
+{
+    static const unsigned long long i512[8] = { 0x6a09e667f3bcc908ULL,0xbb67ae8584caa73bULL,0x3c6ef372fe94f82bULL,0xa54ff53a5f1d36f1ULL,0x510e527fade682d1ULL,0x9b05688c2b3e6c1fULL,0x1f83d9abfb41bd6bULL,0x5be0cd19137e2179ULL };
+    static const unsigned long long i384[8] = { 0xcbbb9d5dc1059ed8ULL,0x629a292a367cd507ULL,0x9159015a3070dd17ULL,0x152fecd8f70e5939ULL,0x67332667ffc00b31ULL,0x8eb44a8768581511ULL,0xdb0c2e0d64f98fa7ULL,0x47b5481dbefa4fa4ULL };
+    static const unsigned i1[5] = { 0x67452301,0xEFCDAB89,0x98BADCFE,0x10325476,0xC3D2E1F0 };
+    memset(s, 0, sizeof(*s));
+    s->big = bits > 256 ? 2 : bits == 1 ? 0 : 1; s->len = bits == 1 ? 20 : bits / 8;
+    for (int i = 0; i < 8; i++) { s->q[i] = bits == 384 ? i384[i] : i512[i]; s->h[i] = bits == 1 ? (i < 5 ? i1[i] : 0) : (unsigned)(i512[i] >> 32); }
+}
+static void sha_block(SHA* s, const uint8_t* p)
+{
+    if (s->big == 2)
+    {
+        unsigned long long w[80], a[8], x, y;
+        for (int i = 0; i < 16; i++) { w[i] = 0; for (int k = 0; k < 8; k++) w[i] = w[i] << 8 | p[i * 8 + k]; }
+        for (int i = 16; i < 80; i++) w[i] = (ROQ(w[i - 2], 19) ^ ROQ(w[i - 2], 61) ^ w[i - 2] >> 6) + w[i - 7] + (ROQ(w[i - 15], 1) ^ ROQ(w[i - 15], 8) ^ w[i - 15] >> 7) + w[i - 16];
+        memcpy(a, s->q, sizeof(a));
+        for (int i = 0; i < 80; i++)
+        {
+            x = a[7] + (ROQ(a[4], 14) ^ ROQ(a[4], 18) ^ ROQ(a[4], 41)) + ((a[4] & a[5]) ^ (~a[4] & a[6])) + k512[i] + w[i];
+            y = (ROQ(a[0], 28) ^ ROQ(a[0], 34) ^ ROQ(a[0], 39)) + ((a[0] & a[1]) ^ (a[0] & a[2]) ^ (a[1] & a[2]));
+            a[7] = a[6]; a[6] = a[5]; a[5] = a[4]; a[4] = a[3] + x; a[3] = a[2]; a[2] = a[1]; a[1] = a[0]; a[0] = x + y;
+        }
+        for (int i = 0; i < 8; i++) s->q[i] += a[i];
+        return;
+    }
+    unsigned w[80], a[8], x, y;
+    for (int i = 0; i < 16; i++) w[i] = (unsigned)p[i * 4] << 24 | (unsigned)p[i * 4 + 1] << 16 | (unsigned)p[i * 4 + 2] << 8 | p[i * 4 + 3];
+    memcpy(a, s->h, sizeof(a));
+    if (!s->big)
+    {
+        for (int i = 16; i < 80; i++) { x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]; w[i] = x << 1 | x >> 31; }
+        for (int i = 0; i < 80; i++)
+        {
+            y = i < 20 ? ((a[1] & a[2]) | (~a[1] & a[3])) + 0x5A827999 : i < 40 ? (a[1] ^ a[2] ^ a[3]) + 0x6ED9EBA1 : i < 60 ? ((a[1] & a[2]) | (a[1] & a[3]) | (a[2] & a[3])) + 0x8F1BBCDC : (a[1] ^ a[2] ^ a[3]) + 0xCA62C1D6;
+            x = (a[0] << 5 | a[0] >> 27) + y + a[4] + w[i];
+            a[4] = a[3]; a[3] = a[2]; a[2] = a[1] << 30 | a[1] >> 2; a[1] = a[0]; a[0] = x;
+        }
+        for (int i = 0; i < 5; i++) s->h[i] += a[i];
+        return;
+    }
+    for (int i = 16; i < 64; i++) w[i] = (ROR(w[i - 2], 17) ^ ROR(w[i - 2], 19) ^ w[i - 2] >> 10) + w[i - 7] + (ROR(w[i - 15], 7) ^ ROR(w[i - 15], 18) ^ w[i - 15] >> 3) + w[i - 16];
+    for (int i = 0; i < 64; i++)
+    {
+        x = a[7] + (ROR(a[4], 6) ^ ROR(a[4], 11) ^ ROR(a[4], 25)) + ((a[4] & a[5]) ^ (~a[4] & a[6])) + (unsigned)(k512[i] >> 32) + w[i];
+        y = (ROR(a[0], 2) ^ ROR(a[0], 13) ^ ROR(a[0], 22)) + ((a[0] & a[1]) ^ (a[0] & a[2]) ^ (a[1] & a[2]));
+        a[7] = a[6]; a[6] = a[5]; a[5] = a[4]; a[4] = a[3] + x; a[3] = a[2]; a[2] = a[1]; a[1] = a[0]; a[0] = x + y;
+    }
+    for (int i = 0; i < 8; i++) s->h[i] += a[i];
+}
+static void sha_add(SHA* s, const uint8_t* p, size_t n)
+{
+    size_t B = s->big == 2 ? 128 : 64;
+    s->all += n;
+    while (n)
+    {
+        size_t k = B - s->n; if (k > n) k = n;
+        memcpy(s->b + s->n, p, k); s->n += k; p += k; n -= k;
+        if (s->n == B) { sha_block(s, s->b); s->n = 0; }
+    }
+}
+static void sha_end(SHA* s, uint8_t* out)
+{
+    size_t B = s->big == 2 ? 128 : 64; unsigned long long bits = s->all * 8; uint8_t one = 0x80, zero = 0, l[8];
+    sha_add(s, &one, 1);
+    while (s->n != B - 8) sha_add(s, &zero, 1);
+    for (int i = 0; i < 8; i++) l[i] = (uint8_t)(bits >> (56 - 8 * i));
+    sha_add(s, l, 8);
+    for (int i = 0; i < s->len; i++) out[i] = s->big == 2 ? (uint8_t)(s->q[i / 8] >> (56 - 8 * (i % 8))) : (uint8_t)(s->h[i / 4] >> (24 - 8 * (i % 4)));
+}
+static JSValue qjs_sha(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    int32_t bits = 0, rounds = 1; size_t n = 0, m = 0; const uint8_t *a, *b; SHA s; uint8_t out[64], sum[64];
+    (void)tv;
+    if (argc < 2) return JS_NULL;
+    JS_ToInt32(ctx, &bits, argv[0]);
+    if (bits != 1 && bits != 256 && bits != 384 && bits != 512) return JS_NULL;
+    a = bytes_arg(ctx, argv[1], &n);
+    sha_start(&s, bits);
+    if (argc < 3) { sha_add(&s, a, a ? n : 0); sha_end(&s, out); return JS_NewArrayBufferCopy(ctx, out, (size_t)s.len); }
+    b = bytes_arg(ctx, argv[2], &m);
+    if (argc > 3) JS_ToInt32(ctx, &rounds, argv[3]);
+    size_t B = bits > 256 ? 128 : 64; uint8_t k[128]; SHA in, ex; int L = s.len;
+    memset(k, 0, sizeof(k));
+    if (n > B) { sha_add(&s, a, n); sha_end(&s, k); } else if (a) memcpy(k, a, n);
+    for (size_t i = 0; i < B; i++) k[i] ^= 0x36;
+    sha_start(&in, bits); sha_add(&in, k, B);
+    for (size_t i = 0; i < B; i++) k[i] ^= 0x36 ^ 0x5C;
+    sha_start(&ex, bits); sha_add(&ex, k, B);
+    s = in; sha_add(&s, b, b ? m : 0); sha_end(&s, out);
+    s = ex; sha_add(&s, out, (size_t)L); sha_end(&s, out);
+    memcpy(sum, out, 64);
+    for (int r = 1; r < rounds; r++)
+    {
+        s = in; sha_add(&s, out, (size_t)L); sha_end(&s, out);
+        s = ex; sha_add(&s, out, (size_t)L); sha_end(&s, out);
+        for (int i = 0; i < L; i++) sum[i] ^= out[i];
+    }
+    return JS_NewArrayBufferCopy(ctx, sum, (size_t)L);
+}
+/* __net(op, id, method, url, headers, body, flags), see on_net */
+static JSValue qjs_net(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
+{
+    JS_ENGINE* js = get_eng(ctx); int32_t op = 0, id = 0, flags = 0; const char *s[3] = { 0, 0, 0 }, *text = 0; const void* body = 0; size_t len = 0; int r;
+    (void)tv;
+    if (!js || !js->host.on_net || argc < 2) return JS_FALSE;
+    JS_ToInt32(ctx, &op, argv[0]); JS_ToInt32(ctx, &id, argv[1]);
+    for (int i = 0; i < 3; i++) if (argc > 2 + i && JS_IsString(argv[2 + i])) s[i] = JS_ToCString(ctx, argv[2 + i]);
+    if (argc > 5 && JS_IsString(argv[5])) body = text = JS_ToCStringLen(ctx, &len, argv[5]);
+    else if (argc > 5 && JS_IsObject(argv[5]))
+    {
+        size_t off = 0, n = 0, each = 0; JSValue ab = JS_GetTypedArrayBuffer(ctx, argv[5], &off, &n, &each);
+        if (JS_IsException(ab)) JS_FreeValue(ctx, JS_GetException(ctx));
+        else { size_t all = 0; uint8_t* p = JS_GetArrayBuffer(ctx, &all, ab); body = p ? (const void*)(p + off) : (const void*)""; len = p ? n : 0; JS_FreeValue(ctx, ab); }
+    }
+    if (argc > 6) JS_ToInt32(ctx, &flags, argv[6]);
+    r = js->host.on_net(js->host.userCtx, op, id, s[0], s[1], s[2], body, (int)len, flags);
+    for (int i = 0; i < 3; i++) if (s[i]) JS_FreeCString(ctx, s[i]);
+    if (text) JS_FreeCString(ctx, text);
+    return JS_NewBool(ctx, r);
+}
 /* ---- modules */
 static void qjs_log_exception(JS_ENGINE* js)
 {
@@ -1527,7 +1921,7 @@ static void qjs_log_exception(JS_ENGINE* js)
 }
 static char* qjs_mod_name(JSContext* ctx, const char* base, const char* name, void* opaque)
 {
-    JS_ENGINE* js = (JS_ENGINE*)opaque; char out[1024]; const char* want = name; const char* mapped = 0; char full[1024];
+    JS_ENGINE* js = (JS_ENGINE*)opaque; char out[2304]; const char* want = name; const char* mapped = 0; char full[2304];
     int bare = !(name[0] == '/' || name[0] == '.' || strstr(name, "://"));
     if (bare)
     {
@@ -1560,7 +1954,7 @@ static void qjs_mod_meta(JSContext* ctx, JSModuleDef* m, const char* url)
 }
 static JSModuleDef* qjs_mod_load(JSContext* ctx, const char* url, void* opaque)
 {
-    JS_ENGINE* js = (JS_ENGINE*)opaque; char out[1024]; char* body = 0; int len = 0; JSValue f;
+    JS_ENGINE* js = (JS_ENGINE*)opaque; char out[2304]; char* body = 0; int len = 0; JSValue f;
     if (!js->host.on_module || !js->host.on_module(js->host.userCtx, "", url, out, sizeof(out), &body, &len) || !body) { JS_ThrowReferenceError(ctx, "cannot load module '%s'", url); return 0; }
     qjs_run_begin(js);       /* loading does not count */
     f = JS_Eval(ctx, body, (size_t)len, url, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
@@ -1573,7 +1967,7 @@ static JSModuleDef* qjs_mod_load(JSContext* ctx, const char* url, void* opaque)
 }
 int js_eval_module(JS_ENGINE* js, const char* url, const char* code, int codeLen)
 {
-    static int serial = 0; char name[1100]; int ok = 0; char* z;
+    static int serial = 0; char name[2400]; int ok = 0; char* z;
     if (!js || !js->ctx || !code || codeLen <= 0) return 0;
     if (!(z = (char*)malloc((size_t)codeLen + 1))) return 0;
     memcpy(z, code, (size_t)codeLen); z[codeLen] = '\0';
@@ -1619,7 +2013,7 @@ void js_import_map(JS_ENGINE* js, const char* json)
 /* __module(url, code): for scripts that a script adds; without code the address is loaded */
 static JSValue qjs_page_module(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* argv)
 {
-    JS_ENGINE* js = get_eng(ctx); const char *u, *c; char out[1024]; char* body = 0; int len = 0, ok = 0; size_t cl = 0;
+    JS_ENGINE* js = get_eng(ctx); const char *u, *c; char out[2304]; char* body = 0; int len = 0, ok = 0; size_t cl = 0;
     (void)tv;
     if (!js || argc < 2 || !(u = JS_ToCString(ctx, argv[0]))) return JS_FALSE;
     c = JS_IsString(argv[1]) ? JS_ToCStringLen(ctx, &cl, argv[1]) : 0;
@@ -1911,6 +2305,12 @@ static void qjs_install_dom(JSContext* ctx)
     if (js->host.on_dom && js->host.on_dom(js->host.userCtx, 0, 0, 0, 0, 0, 0))
     {
         JS_SetPropertyStr(ctx, global, "__dom", JS_NewCFunction(ctx, qjs_dom, "__dom", 5));
+        JS_SetPropertyStr(ctx, global, "__dec", JS_NewCFunction(ctx, qjs_dec, "__dec", 3));
+        JS_SetPropertyStr(ctx, global, "__enc", JS_NewCFunction(ctx, qjs_enc, "__enc", 1));
+        JS_SetPropertyStr(ctx, global, "__zip", JS_NewCFunction(ctx, qjs_zip, "__zip", 2));
+        JS_SetPropertyStr(ctx, global, "__aes", JS_NewCFunction(ctx, qjs_aes, "__aes", 4));
+        JS_SetPropertyStr(ctx, global, "__sha", JS_NewCFunction(ctx, qjs_sha, "__sha", 4));
+        JS_SetPropertyStr(ctx, global, "__net", JS_NewCFunction(ctx, qjs_net, "__net", 7));
         JS_SetPropertyStr(ctx, global, "__module", JS_NewCFunction(ctx, qjs_page_module, "__module", 2));
         JS_SetPropertyStr(ctx, global, "__b64", JS_NewCFunction(ctx, qjs_page_b64, "__b64", 1));
         JS_SetPropertyStr(ctx, global, "__unb64", JS_NewCFunction(ctx, qjs_page_unb64, "__unb64", 1));
@@ -1939,8 +2339,15 @@ static void qjs_init_vm(JS_ENGINE* js)
     static const JSClassDef kCtx2dDef = { "CanvasRenderingContext2D", qjs_ctx2d_finalizer };
     JS_NewClass(js->rt, g_ctx2dClassId, &kCtx2dDef);
 
-    JS_SetMemoryLimit(js->rt, 128U * 1024U * 1024U);
-    JS_SetMaxStackSize(js->rt, 512U * 1024U);
+    JS_SetMemoryLimit(js->rt, 512U * 1024U * 1024U);
+    {
+        /* Three quarters of the real stack of this thread (from its TEB) */
+        unsigned long long top = 0, low = 0, room;
+        __asm__ volatile ("movq %%gs:0x08, %0" : "=r"(top));
+        __asm__ volatile ("movq %%gs:0x10, %0" : "=r"(low));
+        room = top > low ? (top - low) / 4 * 3 : 96U * 1024U;
+        JS_SetMaxStackSize(js->rt, room > 6U * 1024U * 1024U ? 6U * 1024U * 1024U : room);
+    }
     JS_SetInterruptHandler(js->rt, qjs_interrupt_handler, js);
     js->runaway = 0;
     JS_SetModuleLoaderFunc(js->rt, qjs_mod_name, qjs_mod_load, js);
@@ -2139,6 +2546,13 @@ int js_page_event(JS_ENGINE* js, int node, const char* type, int x, int y, int k
     JSContext* c = js->ctx;
     JSValue a[7] = { JS_NewInt32(c, node), JS_NewString(c, type), JS_NewInt32(c, x), JS_NewInt32(c, y), JS_NewInt32(c, key), JS_NewBool(c, ctrl), JS_NewBool(c, shift) };
     return qjs_page_call(js, "__fire", 7, a);
+}
+void js_net_event(JS_ENGINE* js, int id, int what, int status, const char* hdrs, const char* url, const void* data, int len)
+{
+    if (!js_has_page(js)) return;
+    JSContext* c = js->ctx;
+    JSValue a[6] = { JS_NewInt32(c, id), JS_NewInt32(c, what), JS_NewInt32(c, status), JS_NewString(c, hdrs), JS_NewString(c, url), JS_NewArrayBufferCopy(c, (const uint8_t*)data, (size_t)len) };
+    qjs_page_call(js, "__netev", 6, a);
 }
 void js_current_script(JS_ENGINE* js, int node)
 {

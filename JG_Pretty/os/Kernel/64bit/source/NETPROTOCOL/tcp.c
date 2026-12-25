@@ -1124,6 +1124,28 @@ int net_proto_tcp_send_some (int fd, char *msg, unsigned size)
 	return tcp_send_data (fd, msg, size, 1);
 }
 
+/* What the socket is ready for: 1 data to read, 2 the other side has finished or the connection is gone, 4 sending */
+int net_proto_tcp_ready (int fd)
+{
+	proto_tcp_conn_t *conn;
+	int r = 0;
+
+	Lock (&mutex_tcp);
+	conn = conn_find_fd (fd);
+	if (!conn)
+		r = 2;
+	else {
+		if (conn->rcv_first)
+			r |= 1;
+		if (conn->remote_closed || conn->state == TCP_SOCKET_STATE_CLOSED)
+			r |= 2;
+		if (conn->state == TCP_SOCKET_STATE_OPEN)
+			r |= 4;
+	}
+	Unlock (&mutex_tcp);
+	return r;
+}
+
 int net_proto_tcp_recv (int fd, char *msg, unsigned size)
 {
 	unsigned long start = GetTickCount ();

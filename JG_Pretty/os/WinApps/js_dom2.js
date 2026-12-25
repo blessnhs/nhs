@@ -68,18 +68,6 @@ class TransformStream{ constructor(t){ t=t||{}; var c, r=this.readable=new Reada
   this.writable=new WritableStream({write:function(v){ return t.transform?t.transform(v,c):c.enqueue(v); },close:function(){ return Promise.resolve(t.flush&&t.flush(c)).then(function(){ c.close(); }); }}); } }
 class TextDecoderStream extends TransformStream{ constructor(){ super({transform:function(v,c){ c.enqueue(text8(v)); }}); } }
 class TextEncoderStream extends TransformStream{ constructor(){ super({transform:function(v,c){ c.enqueue(utf8(String(v))); }}); } }
-/* Bodies of requests that are not text */
-patch(Response,{
-  _raw(){ return this._y||(this._y=utf8(this._b)); },
-  arrayBuffer(){ this.bodyUsed=true; return Promise.resolve(this._raw().slice().buffer); }, bytes(){ return Promise.resolve(this._raw().slice()); },
-  blob(){ this.bodyUsed=true; return Promise.resolve(new Blob([this._raw()],{type:this.headers.get('content-type')||''})); },
-  formData(){ var f=new FormData(); new g.URLSearchParams(this._b).forEach(function(v,k){ f.append(k,v); }); return Promise.resolve(f); },
-  get body(){ var s=this; return s._s||(s._s=s._raw().length?new ReadableStream({start:function(c){ c.enqueue(s._raw()); c.close(); }}):null); }
-});
-Response.json=function(d,o){ o=Object.assign({},o); o.headers=new Headers(o.headers); o.headers.set('content-type','application/json'); return new Response(JSON.stringify(d),o); };
-Response.error=function(){ return new Response('',{status:0}); };
-Response.redirect=function(u,s){ return new Response('',{status:s||302,headers:{location:String(u)}}); };
-
 /* ---- workers: they run in the page, after what is running now */
 function Port(){ return new MessagePort(); }
 class MessagePort extends EventTarget{ postMessage(d){ var o=this._o; if(!o) return; d=clone(d); st(function(){ if(!o._x) dispatch(o,new MessageEvent('message',{data:d})); },0); } start(){} close(){ this._x=true; } }
@@ -103,14 +91,6 @@ class Worker extends EventTarget{
 }
 function handlersOn(o){ o.onmessage=null; }
 handlers(Worker,'message error messageerror');
-/* There is no lasting connection here: a page sees what it sees on a line that lets none through, and can use its other way */
-class WebSocket extends EventTarget{ constructor(u){ super(); this.url=String(u); this.readyState=0; this.protocol=this.extensions=''; this.bufferedAmount=0; this.binaryType='blob'; var s=this; st(function(){ if(s.readyState===3) return; s.readyState=3; dispatch(s,new Event('error')); s._end(1006); },50); }
-  _end(c){ var e=new Event('close'); e.code=c; e.reason=''; e.wasClean=false; dispatch(this,e); } send(){ if(!this.readyState) throw new DOMException('Still in CONNECTING state.','InvalidStateError'); } close(){ if(this.readyState===3) return; this.readyState=3; var s=this; st(function(){ s._end(1006); },0); } }
-handlers(WebSocket,'open message error close');
-class EventSource extends EventTarget{ constructor(u){ super(); this.url=abs(u); this.readyState=0; this.withCredentials=false; var s=this; st(function(){ if(s.readyState===2) return; s.readyState=2; dispatch(s,new Event('error')); },50); } close(){ this.readyState=2; } }
-handlers(EventSource,'open message error');
-[WebSocket,EventSource].forEach(function(C,i){ (i?['CONNECTING','OPEN','CLOSED']:['CONNECTING','OPEN','CLOSING','CLOSED']).forEach(function(n,k){ C[n]=C.prototype[n]=k; }); });
-
 function clone(v,seen){
   if(typeof v==='function'||typeof v==='symbol') throw new DOMException('could not be cloned.','DataCloneError');
   if(v===null||typeof v!=='object') return v;
@@ -638,7 +618,7 @@ patch(HTMLElement,{ get popover(){ return this.getAttribute('popover'); }, set p
 doc.addEventListener('click',function(e){ var b=e.target&&e.target.closest&&e.target.closest('[popovertarget]'), t=b&&doc.getElementById(b.getAttribute('popovertarget')), a=b&&b.getAttribute('popovertargetaction'); if(t&&!e.defaultPrevented) t.togglePopover(a==='show'?true:a==='hide'?false:undefined); if(!t) doc.querySelectorAll('[popover][jgopen]').forEach(function(p){ if(p.getAttribute('popover')!=='manual'&&!p.contains(e.target)) p.hidePopover(); });
   var f=e.target&&e.target.closest&&e.target.closest('form[method="dialog"] button'), d=f&&f.closest('dialog'); if(d&&!e.defaultPrevented){ e.preventDefault(); d.close(f.value); } });
 
-pub({btoa,atob,Blob,File,FileReader,ReadableStream,WritableStream,TransformStream,TextDecoderStream,TextEncoderStream,MessagePort,MessageChannel,BroadcastChannel,Worker,WebSocket,EventSource,customElements:new CustomElementRegistry(),CustomElementRegistry,ShadowRoot,CSSStyleSheet,CSSRule,HTMLSlotElement,
+pub({btoa,atob,Blob,File,FileReader,ReadableStream,WritableStream,TransformStream,TextDecoderStream,TextEncoderStream,MessagePort,MessageChannel,BroadcastChannel,Worker,customElements:new CustomElementRegistry(),CustomElementRegistry,ShadowRoot,CSSStyleSheet,CSSRule,HTMLSlotElement,
   CanvasRenderingContext2D,CanvasGradient,CanvasPattern,ImageData,Path2D,ImageBitmap,createImageBitmap,OffscreenCanvas,DOMPoint,DOMMatrix,WebKitCSSMatrix:DOMMatrix,DOMRectReadOnly:DOMRect,DOMMatrixReadOnly:DOMMatrix,DOMPointReadOnly:DOMPoint,Range,Selection,ClipboardItem,Animation,TransitionEvent,AnimationEvent,DragEvent,WheelEvent,TouchEvent,ProgressEvent,ErrorEvent,PromiseRejectionEvent,CloseEvent,StorageEvent,HashChangeEvent,PopStateEvent,SubmitEvent,CompositionEvent,ToggleEvent,
   XMLSerializer,PerformanceObserver,Notification,MediaQueryList,matchMedia:function(q){ return new MediaQueryList(q); },visualViewport:new VisualViewport(),structuredClone:function(v){ return clone(v); },getSelection:function(){ return sel; },Audio:function(u){ var a=doc.createElement('audio'); if(u) a.src=u; return a; },CSSStyleDeclaration:function(){},NodeList:Array,HTMLCollection:Array,Attr:function(){},Selection,XMLDocument:Document,reportError:report,
   postMessage:function(d){ d=clone(d); st(function(){ dispatch(g,new MessageEvent('message',{data:d,origin:g.location.origin,source:g})); },0); }});

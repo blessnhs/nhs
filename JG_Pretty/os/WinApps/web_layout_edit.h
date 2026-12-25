@@ -26,10 +26,10 @@ static void find_spot(WL_PAGE* p, NODE* n, int x, int y, int vy, SPOT* b)
         int dy = yy < fy - 2 ? fy - 2 - yy : yy > fy + f->h + 4 ? yy - fy - f->h - 4 : 0, dx = x < fx ? fx - x : x > fx + f->w ? x - fx - f->w : 0;
         int score = mini(dy, 100000) * 4000 + mini(dx, 3999);
         if (score >= b->score) continue;
-        const STYLE* s = f->node->parent->st; float w = (float)fx; int i = 0;
+        const STYLE* s = f->node->parent->st; float w = (float)fx + f->fx; int i = 0, prev = ' ';
         while (i < f->n)
         {
-            int c, k = utf8_next(f->s + i, f->n - i, &c); float cw = char_width(c, s);
+            int c, k = text_next(f->s + i, f->n - i, s, prev, &c); float cw = char_adv(c, prev, s); prev = c;
             if ((float)x < w + cw / 2) break;
             w += cw; i += k;
         }

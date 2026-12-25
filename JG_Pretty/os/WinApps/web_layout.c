@@ -25,9 +25,12 @@ IMP void* calloc(unsigned long long n, unsigned long long size);
 
 typedef unsigned char u8;
 typedef unsigned int  u32;
+typedef unsigned short u16;
+typedef struct FSET FSET;
 
 static int maxi(int a, int b) { return a > b ? a : b; }
 static int mini(int a, int b) { return a < b ? a : b; }
+static float fabs_(float v) { return v < 0 ? -v : v; }
 static int low(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 static int is_sp(int c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; }
 static int is_digit(int c) { return c >= '0' && c <= '9'; }
@@ -83,8 +86,10 @@ typedef struct {
     /* inherited */
     u32   color;
     float fs, lh;           /* lh < 0: factor of the font size, else pixels */
+    struct FSET* font; const char* ff; short wght;     /* resolved fonts; family as written; weight */
     u8    bold, italic, mono, align, ws, lstyle, transform, hidden, wbreak;
-    float lspace;
+    float lspace, wspace;
+    u8    collapse; short bspx, bspy;   /* borders of tables */
     int   tsx, tsy, tsb; u32 tscol;     /* text-shadow */
     VAR*  vars;
     /* not inherited */
@@ -113,7 +118,7 @@ typedef struct {
 typedef struct ATTR { struct ATTR* next; const char* name; const char* val; } ATTR;
 typedef struct TRANS { float op[2]; unsigned col[2], bg[2], t0; const char* xf[2]; unsigned char on, have; } TRANS;       /* a change of style on its way: from, to */
 typedef struct NODE NODE;
-typedef struct FRAG { struct FRAG* next; NODE* node; const char* s; int n, x, y, w, h, asc; u8 dots; } FRAG;
+typedef struct FRAG { struct FRAG* next; NODE* node; const char* s; int n, x, y, w, h, asc; float fx, fw, sp; u8 dots; } FRAG;     /* fx: part of a pixel right of x; fw: exact width; sp: added to every space (justify) */
 
 struct NODE {
     NODE *parent, *first, *last, *next, *prev;
@@ -185,6 +190,7 @@ struct WL_PAGE {
     u32    pageBg;
     char   hl[128]; int hlLen;
     float  zoom;
+    struct FACE* face; struct FSET* fset; int nface, wantFont; u32 faceGen;    /* web_layout_text.h */
     COMP*  hovc[MAXHOVER]; int nhovc, regHover, hasFocus;   /* selectors with :hover */
     NODE*  hovNode;
     NODE  *selA, *selB; int selAo, selBo;
@@ -365,37 +371,6 @@ static int ink(int cp, int* l, int* r)
     return *r >= *l;
 }
 
-static float char_width(int cp, const STYLE* s)
-{
-    float u; int l, r;                          /* in 1/16 of the font size */
-    cp = plain_char(cp);
-    if (cp < 0x7F) u = s->mono ? 8.6f : cp == ' ' ? 4.5f : is_digit(cp) ? 8.2f : ink(cp, &l, &r) ? (float)(r - l + 1) + 1.5f : 8;
-    else if (cp == 0x200B || cp == 0xFEFF || cp == 0x200C || cp == 0x200D || (cp >= 0xFE00 && cp <= 0xFE0F) || cp == 0xAD) return 0;
-    else if (shape_of(cp)) u = cp == 0xB7 ? 5 : 12;
-    else u = cp < 0x1100 ? 8.5f : 16;
-    return u * s->fs / 16 + s->lspace;
-}
-static int text_px(const char* t, int n, const STYLE* s)
-{
-    float w = 0;
-    for (int i = 0; i < n; ) { int c; i += utf8_next(t + i, n - i, &c); w += char_width(c, s); }
-    return (int)(w + 0.99f);
-}
-static int local_next(const char* t, int* cp)   /* two-byte Korean */
-{
-    int c = (u8)*t;
-    if (c < 0x80 || !t[1]) { *cp = c < 0x80 ? c : '?'; return 1; }
-    c = kr_to_ucs(c << 8 | (u8)t[1]);
-    *cp = c ? c : '?';
-    return 2;
-}
-static int local_px(const char* t, const STYLE* s, int pass)
-{
-    float w = 0;
-    while (*t) { int c; t += local_next(t, &c); w += char_width(pass ? 0x2022 : c, s); }
-    return (int)(w + 0.99f);
-}
-
 typedef struct { int key; short fs, w, h; u8 bold; u8* px; } GLYPH;
 #define NGLYPH 2048
 static GLYPH g_glyph[NGLYPH];
@@ -449,6 +424,11 @@ static const GLYPH* glyph(int cp, int fs, int bold, int mono)
     g->key = key; g->fs = (short)fs; g->bold = (u8)bold; g->w = (short)w; g->h = (short)h; g->px = px;
     return g;
 }
+
+static const char* css_skip(const char* s, const char* e);
+static const char* css_until(const char* s, const char* e, const char* stop);
+static float css_num(const char** s);
+#include "web_layout_text.h"
 
 /* ============================================================ HTML */
 static const char* attr_of(const NODE* n, const char* name)
@@ -821,6 +801,7 @@ void wl_destroy(WL_PAGE* p)
 {
     if (!p) return;
     for (int i = 0; i < p->nimg; ++i) if (p->img[i].px) free(p->img[i].px);
+    faces_drop(p); fsets_drop(p);
     chunk_free(&p->lay); chunk_free(&p->sheetMem); chunk_free(&p->mem);
     chunk_free(&p->qmem); chunk_free(&p->anm);
     for (int i = 0; i < p->nframe; ++i) if (p->frame[i].sub) wl_destroy(p->frame[i].sub);

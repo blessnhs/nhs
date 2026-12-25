@@ -8,7 +8,7 @@ enum {
     PR_GAP, PR_CGAP, PR_RGAP, PR_GTC, PR_GTR, PR_GTA, PR_GC, PR_GR, PR_GA, PR_LST, PR_VA, PR_RAD, PR_FIT, PR_TO, PR_SHADOW, PR_TRANSFORM, PR_CONTENT, PR_RATIO, PR_LSP,
     PR_WB, PR_PI, PR_PLACEC, PR_MI, PR_MBL, PR_PIN, PR_PBL,
     PR_XORG, PR_FILTER, PR_CLIP, PR_BACK, PR_BLEND, PR_OUT, PR_OUTW, PR_OUTS, PR_OUTC, PR_OUTO, PR_TSH, PR_BGCLIP, PR_CLAMP, PR_COLS, PR_COLC, PR_COLW, PR_CRESET, PR_CINC,
-    PR_TRANS, PR_TRPROP, PR_TRDUR, PR_TRDEL, PR_TREASE, PR_ANIM, PR_ANAME, PR_ADUR, PR_ADELAY, PR_AITER, PR_ADIR, PR_AFILL, PR_AEASE, PR_ASTATE, PR_ROT, PR_SCL, PR_TRL, PR_RTL, PR_RTR, PR_RBR, PR_RBL, PR_TFILL, PR_BGPX, PR_BGPY, PR_TDC
+    PR_TRANS, PR_TRPROP, PR_TRDUR, PR_TRDEL, PR_TREASE, PR_ANIM, PR_ANAME, PR_ADUR, PR_ADELAY, PR_AITER, PR_ADIR, PR_AFILL, PR_AEASE, PR_ASTATE, PR_ROT, PR_SCL, PR_TRL, PR_RTL, PR_RTR, PR_RBR, PR_RBL, PR_TFILL, PR_BGPX, PR_BGPY, PR_TDC, PR_WSP, PR_BCOL, PR_BSP
 };
 static const struct { const char* n; int id; } g_props[] = {
     {"display", PR_DISPLAY}, {"position", PR_POSITION}, {"float", PR_FLOAT}, {"clear", PR_CLEAR}, {"width", PR_WIDTH}, {"height", PR_HEIGHT}, {"min-width", PR_MINW}, {"min-height", PR_MINH},
@@ -26,7 +26,7 @@ static const struct { const char* n; int id; } g_props[] = {
     {"flex-basis", PR_BASIS}, {"justify-content", PR_JC}, {"align-items", PR_AI}, {"align-self", PR_AS}, {"align-content", PR_AC}, {"order", PR_ORDER}, {"gap", PR_GAP}, {"grid-gap", PR_GAP},
     {"column-gap", PR_CGAP}, {"row-gap", PR_RGAP}, {"grid-template-columns", PR_GTC}, {"grid-template-rows", PR_GTR}, {"grid-template-areas", PR_GTA}, {"grid-column", PR_GC}, {"grid-row", PR_GR},
     {"grid-area", PR_GA}, {"list-style", PR_LST}, {"list-style-type", PR_LST}, {"vertical-align", PR_VA}, {"border-radius", PR_RAD}, {"object-fit", PR_FIT}, {"text-overflow", PR_TO},
-    {"box-shadow", PR_SHADOW}, {"transform", PR_TRANSFORM}, {"content", PR_CONTENT}, {"aspect-ratio", PR_RATIO}, {"letter-spacing", PR_LSP}, {"word-break", PR_WB},
+    {"box-shadow", PR_SHADOW}, {"transform", PR_TRANSFORM}, {"content", PR_CONTENT}, {"aspect-ratio", PR_RATIO}, {"letter-spacing", PR_LSP}, {"word-spacing", PR_WSP}, {"border-collapse", PR_BCOL}, {"border-spacing", PR_BSP}, {"word-break", PR_WB},
     {"overflow-wrap", PR_WB}, {"word-wrap", PR_WB}, {"place-items", PR_PI}, {"place-content", PR_PLACEC},
     {"transform-origin", PR_XORG}, {"-webkit-transform", PR_TRANSFORM}, {"-webkit-transform-origin", PR_XORG}, {"filter", PR_FILTER}, {"-webkit-filter", PR_FILTER}, {"clip-path", PR_CLIP}, {"-webkit-clip-path", PR_CLIP},
     {"backdrop-filter", PR_BACK}, {"-webkit-backdrop-filter", PR_BACK}, {"mix-blend-mode", PR_BLEND}, {"outline", PR_OUT}, {"outline-width", PR_OUTW}, {"outline-style", PR_OUTS}, {"outline-color", PR_OUTC},
@@ -313,6 +313,7 @@ static void parse_sheet(WL_PAGE* p, const char* s, const char* e, int origin, in
                     q = e2 + 1;
                 }
             }
+            else if (starts(s, "@font-face")) parse_face(p, open + 1, end);
             else if (starts(s, "@layer")) use = 1;
             if (use && depth < 8) parse_sheet(p, open + 1, end, origin, depth + 1);
             s = end + 1;
@@ -765,13 +766,22 @@ static void font_size(CX* c, const char* v)
     if (ieq(v, "smaller")) own = up * 0.83f;
     else if (ieq(v, "larger")) own = up * 1.2f;
     else { c->s->fs = up; if (len_atom(c, &v, &l, 0)) own = l.v + l.p * up / 100; }
-    c->s->fs = !(own > 0) ? 0 : own > 180 ? 180 : own;
+    c->s->fs = !(own > 0) ? 0 : own > 1000 ? 1000 : own;
+}
+static void font_weight(CX* c, const char* v)
+{
+    int up = c->up ? c->up->wght : 400;
+    if (starts(v, "bolder")) c->s->wght = (short)(up < 400 ? 400 : up < 600 ? 700 : 900);
+    else if (starts(v, "lighter")) c->s->wght = (short)(up >= 800 ? 700 : up >= 600 ? 400 : 100);
+    else if (starts(v, "bold")) c->s->wght = 700;
+    else if (starts(v, "normal")) c->s->wght = 400;
+    else if (is_digit(*v)) { int w = (int)css_num(&v); if (w >= 1 && w <= 1000) c->s->wght = (short)w; }
 }
 static int has_unit(const char* v) { for (; *v; ++v) if (*v == '%' || low((u8)*v) >= 'a') return 1; return 0; }
 static void line_height(CX* c, const char* v)
 {
     const char* s = v; LEN l;
-    if (starts(v, "normal")) c->s->lh = -1.35f;
+    if (starts(v, "normal")) c->s->lh = LH_NORMAL;
     else if (len_atom(c, &s, &l, 0)) c->s->lh = !has_unit(v) ? -(l.v > 0 ? bound(l.v, 50) : 0.001f) : bound(l.v + l.p * c->s->fs / 100, 5000);
 }
 
@@ -782,9 +792,9 @@ static void apply_inherit(STYLE* s, const STYLE* up, int prop)
         case PR_COLOR: s->color = up->color; break;
         case PR_FS: s->fs = up->fs; break;
         case PR_LH: s->lh = up->lh; break;
-        case PR_FW: s->bold = up->bold; break;
-        case PR_FF: s->mono = up->mono; break;
-        case PR_FONT: s->fs = up->fs; s->bold = up->bold; s->mono = up->mono; s->lh = up->lh; s->italic = up->italic; break;
+        case PR_FW: s->wght = up->wght; break;
+        case PR_FF: s->ff = up->ff; break;
+        case PR_FONT: s->fs = up->fs; s->wght = up->wght; s->ff = up->ff; s->lh = up->lh; s->italic = up->italic; break;
         case PR_TA: s->align = up->align; break;
         case PR_BG: case PR_BGC: s->bg = up->bg; break;
         case PR_DISPLAY: s->disp = up->disp; break;
@@ -911,10 +921,10 @@ static void apply(CX* c, int prop, const char* v)
         case PR_FONT:
         {
             const char* q = v; int sized = 0;
-            s->bold = s->italic = 0;
+            s->wght = 400; s->italic = 0;
             while (!sized && word(&q, one, sizeof(one)))
             {
-                if (in_list(one, "bold bolder 600 700 800 900")) s->bold = 1;
+                if (in_list(one, "bold bolder lighter") || (is_digit(*one) && !has_unit(one))) font_weight(c, one);
                 else if (in_list(one, "italic oblique")) s->italic = 1;
                 else if ((is_digit(*one) || *one == '.') && has_unit(one))
                 {
@@ -922,18 +932,20 @@ static void apply(CX* c, int prop, const char* v)
                     while (*z && *z != '/') ++z;
                     int has = *z; *z = 0;
                     font_size(c, one); sized = 1;
-                    if (has) line_height(c, z + 1); else s->lh = -1.35f;
+                    if (has) line_height(c, z + 1); else s->lh = LH_NORMAL;
                 }
             }
-            s->mono = !!find_i(q, "mono");
+            while (is_sp((u8)*q)) ++q;
+            if (*q == '/') { ++q; if (word(&q, one, sizeof(one))) line_height(c, one); while (is_sp((u8)*q)) ++q; }
+            s->ff = *q ? name_of(c->p, q, slen(q), 0) : 0;
             break;
         }
         case PR_FS: font_size(c, v); break;
-        case PR_FW: s->bold = starts(v, "bold") || (*v >= '6' && *v <= '9') || IS("1000"); break;
+        case PR_FW: font_weight(c, v); break;
         case PR_FSTYLE: s->italic = !IS("normal"); break;
-        case PR_FF: s->mono = find_i(v, "mono") || find_i(v, "consolas") || find_i(v, "courier"); break;
+        case PR_FF: s->ff = name_of(c->p, v, slen(v), 0); break;
         case PR_LH: line_height(c, v); break;
-        case PR_TA: s->align = find_i(v, "center") ? 1 : IS("right") || IS("end") ? 2 : 0; break;
+        case PR_TA: s->align = find_i(v, "center") ? 1 : IS("right") || IS("end") ? 2 : IS("justify") ? 3 : 0; break;
         case PR_TD: s->deco = (u8)((find_i(v, "underline") ? 1 : 0) | (find_i(v, "line-through") ? 2 : 0)); break;
         case PR_TT: s->transform = IS("uppercase") ? 1 : IS("lowercase") ? 2 : IS("capitalize") ? 3 : 0; break;
         case PR_WS: s->ws = IS("nowrap") ? WS_NOWRAP : IS("pre") ? WS_PRE : IS("pre-wrap") || IS("break-spaces") ? WS_PREWRAP : IS("pre-line") ? WS_PRELINE : WS_NORMAL; break;
@@ -1126,6 +1138,9 @@ static void apply(CX* c, int prop, const char* v)
             if (s->ratio > 1000 || s->ratio < 0.001f) s->ratio = 0;
             break;
         }
+        case PR_WSP: if (IS("normal")) s->wspace = 0; else if (len_atom(c, &v, &l, 0)) s->wspace = bound(l.v, 200); break;
+        case PR_BCOL: s->collapse = starts(v, "collapse"); break;
+        case PR_BSP: if (len_atom(c, &v, &l, 0)) { s->bspx = s->bspy = (short)bound(l.v, 200); while (is_sp((u8)*v)) ++v; if (*v && len_atom(c, &v, &l, 0)) s->bspy = (short)bound(l.v, 200); } break;
         case PR_LSP: if (IS("normal")) s->lspace = 0; else if (len_atom(c, &v, &l, 0)) s->lspace = bound(l.v, 100); break;
         case PR_WB: s->wbreak = IS("break-all") || IS("break-word") || IS("anywhere") ? 1 : IS("keep-all") ? 2 : 0; break;
     }
@@ -1138,14 +1153,14 @@ static const char g_ua[] =
 "head,script,style,title,meta,link,template,base,source,track,param,area,datalist,option,optgroup,dialog,noframes{display:none}dialog[open]{display:block;background:#fff;color:#000;border:1px solid #333;padding:16px}"
 "body{margin:8px}p,ul,ol,dl,pre{margin:1em 0}blockquote,figure{margin:1em 40px}ul,ol,menu{padding-left:40px;list-style:disc}ol{list-style:decimal}ul ul,ol ul,ul ol,ol ol{margin:0}dd{margin-left:40px}"
 "h1{font-size:2em;margin:.67em 0}h2{font-size:1.5em;margin:.83em 0}h3{font-size:1.17em;margin:1em 0}h4{margin:1.33em 0}h5{font-size:.83em;margin:1.67em 0}h6{font-size:.67em;margin:2.33em 0}"
-"h1,h2,h3,h4,h5,h6,b,strong,th{font-weight:bold}i,em,cite,var,address,dfn{font-style:italic}u,ins,a[href]{text-decoration:underline}s,strike,del{text-decoration:line-through}"
-"a[href]{color:#1a56db}small{font-size:.83em}big{font-size:1.2em}sub{vertical-align:sub;font-size:.75em}sup{vertical-align:super;font-size:.75em}mark{background:#ff0;color:#000}"
-"code,kbd,samp,tt,pre,xmp{font-family:monospace;font-size:.9em}pre,xmp{white-space:pre}pre code{font-size:1em}hr{border:1px solid #ccc;border-width:1px 0 0;margin:8px 0}li{display:list-item}center{text-align:center}"
-"table{display:table}tr{display:table-row}td,th{display:table-cell;padding:1px;vertical-align:middle}th{text-align:center}thead,tbody,tfoot{display:table-row-group}caption{display:block;text-align:center}col,colgroup{display:none}"
+"h1,h2,h3,h4,h5,h6,th{font-weight:bold}b,strong{font-weight:bolder}i,em,cite,var,address,dfn{font-style:italic}u,ins,a[href]{text-decoration:underline}s,strike,del{text-decoration:line-through}"
+"a[href]{color:#0000ee}small{font-size:.83em}big{font-size:1.2em}sub{vertical-align:sub;font-size:smaller}sup{vertical-align:super;font-size:smaller}mark{background:#ff0;color:#000}"
+"code,kbd,samp,tt,pre,xmp{font-family:monospace;font-size:.8125em}pre,xmp{white-space:pre}pre code{font-size:1em}hr{border:1px solid #ccc;border-width:1px 0 0;margin:8px 0}li{display:list-item}center{text-align:center}"
+"table{display:table;border-spacing:2px;border-collapse:separate}tr{display:table-row}td,th{display:table-cell;padding:1px;vertical-align:middle}th{text-align:center}thead,tbody,tfoot{display:table-row-group}caption{display:block;text-align:center}col,colgroup{display:none}"
 "img,svg,canvas,video,iframe,object,embed,audio{display:inline-block;vertical-align:bottom}iframe,video,object,embed{background:#e5e7eb;color:#555}"
-"input,button,select,textarea{display:inline-block;font-size:13.33px;font-weight:normal;font-style:normal;line-height:normal;color:#111;background:#fff;border:1px solid #888;border-radius:3px;padding:3px 6px;box-sizing:border-box;text-align:left;letter-spacing:0;text-transform:none;white-space:nowrap}"
-"button,input[type=submit],input[type=button],input[type=reset]{background:#eee;padding:3px 10px;text-align:center}textarea{white-space:pre-wrap}input[type=hidden]{display:none}"
-"input[type=checkbox],input[type=radio]{width:14px;height:14px;padding:0;margin:3px 4px;vertical-align:middle}input[type=radio]{border-radius:7px}input[type=image]{border:0;padding:0}fieldset{border:1px solid #bbb;padding:8px;margin:0 2px}"
+"input,button,select,textarea{display:inline-block;font-size:13.33px;font-family:sans-serif;font-weight:normal;font-style:normal;line-height:normal;color:#000;background:#fff;border:1px solid #767676;border-radius:2px;padding:1px 2px;box-sizing:border-box;text-align:left;letter-spacing:0;text-transform:none;white-space:nowrap}"
+"button,input[type=submit],input[type=button],input[type=reset]{background:#efefef;padding:1px 6px;border-radius:3px;text-align:center}select{padding:1px 4px}textarea{white-space:pre-wrap;font-family:monospace;padding:2px}input[type=hidden]{display:none}"
+"input[type=checkbox],input[type=radio]{width:13px;height:13px;padding:0;margin:3px 3px 3px 4px}input[type=radio]{border-radius:7px;margin:3px 3px 0 5px}input[type=image]{border:0;padding:0}fieldset{border:1px solid #bbb;padding:8px;margin:0 2px}"
 "progress,meter{display:inline-block;width:160px;height:16px;vertical-align:middle}input[type=range]{border:0;background:transparent;padding:0;vertical-align:middle}input[type=color]{padding:2px}rt{font-size:.5em}rp{display:none}abbr[title]{text-decoration:underline}iframe{border:2px solid #ccc;background:#fff}[popover]:not([jgopen]){display:none}[popover]{position:fixed;z-index:2147483000;left:0;right:0;top:20%;margin:0 auto;width:fit-content;border:1px solid #888;background:#fff;color:#000;padding:4px}dialog[jgmodal]{position:fixed;left:0;right:0;top:15%;margin:0 auto;width:fit-content;z-index:2147482000;box-shadow:0 0 0 4000px rgba(0,0,0,.35)}"
 "[hidden]{display:none}q::before,q::after{content:'\"'}";
 #define UA_SPEC (-100000000)
@@ -1174,11 +1189,11 @@ static int collect(WL_PAGE* p, NODE* n, RULE** out, int cap, int pseudo)
 static void style_defaults(STYLE* s, const STYLE* up)
 {
     memset(s, 0, sizeof(*s));
-    s->color = 0xFF111111; s->fs = 16; s->lh = -1.35f;
+    s->color = 0xFF000000; s->fs = 16; s->lh = LH_NORMAL; s->wght = 400;
     if (up)
     {
-        s->color = up->color; s->fs = up->fs; s->lh = up->lh; s->bold = up->bold; s->italic = up->italic; s->mono = up->mono; s->align = up->align; s->ws = up->ws;
-        s->lstyle = up->lstyle; s->transform = up->transform; s->hidden = up->hidden; s->wbreak = up->wbreak; s->lspace = up->lspace; s->vars = up->vars;
+        s->color = up->color; s->fs = up->fs; s->lh = up->lh; s->wght = up->wght; s->ff = up->ff; s->font = up->font; s->italic = up->italic; s->align = up->align; s->ws = up->ws;
+        s->lstyle = up->lstyle; s->transform = up->transform; s->hidden = up->hidden; s->wbreak = up->wbreak; s->lspace = up->lspace; s->wspace = up->wspace; s->collapse = up->collapse; s->bspx = up->bspx; s->bspy = up->bspy; s->vars = up->vars;
         s->tsx = up->tsx; s->tsy = up->tsy; s->tsb = up->tsb; s->tscol = up->tscol;
     }
     s->disp = D_INLINE; s->shrink = 1; s->opac = s->lop = s->aiter = 1; s->bpx.set = s->bpy.set = 1; s->aitems = s->acontent = A_STRETCH; s->aself = A_AUTO;
@@ -1210,6 +1225,7 @@ static void cascade(CX* c, RULE** m, int n, DECL* inl)
                 apply(c, d->prop, v);
             }
     }
+    c->s->font = fset_of(c->p, c->s->ff, c->s->wght, c->s->italic);
 }
 
 static void attr_len(NODE* n, const char* a, LEN* out, float zoom)
@@ -1236,6 +1252,7 @@ static void attr_styles(CX* c, NODE* n)
         if (t && (t == n || in_list(n->tag, "td th")))
         {
             if (num_attr(t, "border", 0)) for (int i = 0; i < 4; ++i) { s->bw[i] = 1; s->bs[i] = 2; s->bc[i] = 0xFF999999; }
+            if (t == n && attr_of(t, "cellspacing")) s->bspx = s->bspy = (short)maxi(0, mini(100, num_attr(t, "cellspacing", 0)));
             if (t != n && attr_of(t, "cellpadding")) for (int i = 0; i < 4; ++i) s->pd[i] = len_px((float)num_attr(t, "cellpadding", 0));
         }
     }
@@ -1377,6 +1394,7 @@ static int content_text(WL_PAGE* p, NODE* n, const char* v, char* out, int cap)
             if (*v) ++v;
             continue;
         }
+        if (*v == '/') break;           /* text for screen readers */
         if (*v != '"' && *v != '\'') { ++v; continue; }
         char q = *v++;
         while (*v && *v != q && o < cap - 8)
@@ -1386,7 +1404,7 @@ static int content_text(WL_PAGE* p, NODE* n, const char* v, char* out, int cap)
             for (; d < 6 && (is_digit(*v) || (low(*v) >= 'a' && low(*v) <= 'f')); ++v, ++d) code = code * 16 + (is_digit(*v) ? *v - '0' : low(*v) - 'a' + 10);
             if (!d) { if (*v) out[o++] = *v++; continue; }
             if (*v == ' ') ++v;
-            if (code >= 32 && code < 0x110000 && !(code >= 0xE000 && code < 0xF900)) o += utf8_put(code, out + o);     /* no icon fonts */
+            if (code >= 32 && code < 0x110000) o += utf8_put(code, out + o);
         }
         if (*v) ++v;
     }

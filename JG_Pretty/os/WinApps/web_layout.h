@@ -32,6 +32,16 @@ int  wl_image_next(WL_PAGE* p, char* out, int cap);             /* index or -1 *
 void wl_image_retry(WL_PAGE* p, int i);
 void wl_image_set(WL_PAGE* p, int i, int w, int h, unsigned char* bgra);
 
+/* Fonts. load gives the malloc'd content of a file of the folder Fonts; without it the built-in bitmap font is used.
+ * Fonts of the page: next one to fetch (index or -1), its address as written; have: 1 if it is still here from another page */
+void wl_fonts(unsigned char* (*load)(const char* name, unsigned* len));
+int  wl_font_next(WL_PAGE* p);
+const char* wl_font_url(WL_PAGE* p, int i);
+int  wl_font_have(WL_PAGE* p, int i, const char* url);
+void wl_font_set(WL_PAGE* p, int i, const char* url, const unsigned char* data, unsigned len);
+void wl_font_retry(WL_PAGE* p, int i);
+int  wl_fonts_loading(const WL_PAGE* p);
+
 /* Lays the page out if anything changed; returns its height */
 int  wl_layout(WL_PAGE* p, int width, int viewHeight);
 void wl_paint(WL_PAGE* p, unsigned* px, int w, int h, int stride, int scrollY, int caretOn);
