@@ -3,7 +3,7 @@
 #   update-usb.ps1             JG OS USB를 스스로 찾는다
 #   update-usb.ps1 -Drive H    드라이브를 직접 정한다
 #
-# FAT32와 NTFS USB에 쓸 수 있다. 부팅 파일이 없는 USB에는 물어본 뒤 새로 넣는다.
+# 부트로더와 커널은 USB의 FAT32 드라이브에만 쓴다. 부팅 파일이 없으면 물어본 뒤 새로 넣는다.
 # 이미 있는 부팅 파일(EFI\BOOT), 설정(.cfg, .ini), 로그인 세션, 게임 파일은 건드리지 않는다.
 param([string]$Drive = '')
 
@@ -29,24 +29,24 @@ try {
         }
     })
 
+    # 부팅 드라이브: FAT32만. NTFS를 골랐으면 같은 USB의 FAT32를 쓴다.
+    $list = @($volumes | Where-Object { $_.Type -eq 'FAT32' })
     if ($Drive) {
         $letter = $Drive.Substring(0, 1).ToUpper()
-        $target = $volumes | Where-Object { $_.Letter -eq $letter }
-        if (-not $target) { throw "${letter}: 는 FAT32나 NTFS로 된 USB가 아닙니다." }
+        $chosen = $volumes | Where-Object { $_.Letter -eq $letter }
+        if (-not $chosen) { throw "${letter}: 는 FAT32나 NTFS로 된 USB가 아닙니다." }
+        $list = @($list | Where-Object { $_.Disk -eq $chosen.Disk })
+        if ($chosen.Type -eq 'FAT32') { $list = @($chosen) }
     }
-    else {
-        $list = @($volumes | Where-Object { $_.Boot })
-        if ($list.Count -eq 0) { $list = $volumes }
-        if ($list.Count -eq 0) { throw 'USB를 찾지 못했습니다. USB를 꽂고 다시 실행하세요.' }
-        # 한 USB에 부팅 드라이브가 둘이면 함께 바꾸므로 어느 것을 골라도 된다
-        $same = $list[0].Boot -and @($list | Where-Object { $_.Disk -ne $list[0].Disk }).Count -eq 0
-        if ($list.Count -gt 1 -and -not $same) { throw "USB 드라이브가 여러 개입니다($($list.Letter -join ', ')). -Drive H 처럼 하나를 정하세요." }
-        $target = $list[0]
+    if ($volumes.Count -eq 0) { throw 'USB를 찾지 못했습니다. USB를 꽂고 다시 실행하세요.' }
+    if ($list.Count -eq 0) { throw 'USB에 FAT32 드라이브가 없습니다. Doc\JGOS_USB_NTFS_포맷.md를 보고 FAT32 부팅 드라이브를 만드세요.' }
+    if ($list.Count -gt 1) {
+        $ready = @($list | Where-Object { $_.Boot })
+        if ($ready.Count -ne 1) { throw "FAT32 USB 드라이브가 여러 개입니다($($list.Letter -join ', ')). -Drive H 처럼 하나를 정하세요." }
+        $list = $ready
     }
-
-    # 커널: 고른 드라이브와, 같은 USB에서 이미 부팅용으로 쓰는 드라이브. 어느 쪽으로 부팅해도 같은 커널이 된다.
+    $target = $list[0]
     $sameDisk = @($volumes | Where-Object { $_.Disk -eq $target.Disk })
-    $boots = @($sameDisk | Where-Object { $_.Boot -or $_.Letter -eq $target.Letter })
     # 앱: 고른 드라이브에 WinApps가 없으면 같은 USB에서 WinApps가 있는 드라이브
     $appVolume = $target
     if (-not $target.Apps) {
@@ -56,9 +56,9 @@ try {
     $usb = "$($appVolume.Letter):"
 
     Write-Host ('새 커널: {0:yyyy-MM-dd HH:mm}, {1:N0}바이트' -f (Get-Item $newKernel).LastWriteTime, (Get-Item $newKernel).Length)
-    foreach ($v in $boots) { Write-Host "커널을 넣을 곳: $($v.Letter): ($($v.Type))" }
-    Write-Host "앱을 넣을 곳:   $usb ($($appVolume.Type))"
-    $new = -not $target.Boot
+    Write-Host "부팅 파일을 넣을 곳: $($target.Letter): ($($target.Type))"
+    Write-Host "앱을 넣을 곳:        $usb ($($appVolume.Type))"
+    $new = -not ($target.Boot -and (Test-Path "$($target.Letter):\EFI\BOOT\BOOTX64.EFI"))
     if ($new) {
         if (-not (Test-Path "$src\BootUEFI\BOOTX64.EFI")) { throw "빌드한 부트로더가 없습니다: $src\BootUEFI\BOOTX64.EFI" }
         Write-Host "$($target.Letter): 에 JG OS 부팅 파일이 없어 새로 넣습니다. USB에 있는 다른 파일은 그대로 둡니다." -ForegroundColor Yellow
@@ -77,20 +77,19 @@ try {
 
     # 커널이 이미 같으면 그대로 둔다. 다시 실행해도 이전 커널(Kernel64.old)을 잃지 않는다.
     $newHash = (Get-FileHash $newKernel).Hash
-    foreach ($v in $boots) {
-        $folder = "$($v.Letter):\EFI\JGOS"
-        $oldKernel = "$folder\Kernel64.bin"
-        if ((Test-Path $oldKernel) -and (Get-FileHash $oldKernel).Hash -eq $newHash) {
-            Write-Host "커널($($v.Letter):): 이미 최신입니다."
-            continue
-        }
+    $folder = "$($target.Letter):\EFI\JGOS"
+    $oldKernel = "$folder\Kernel64.bin"
+    if ((Test-Path $oldKernel) -and (Get-FileHash $oldKernel).Hash -eq $newHash) {
+        Write-Host '커널: 이미 최신입니다.'
+    }
+    else {
         # 다 복사되고 확인된 뒤에만 이름을 바꾼다. 중간에 멈춰도 쓰던 커널이 남는다.
         $tempKernel = "$folder\Kernel64.new"
         Copy-Item -Force $newKernel $tempKernel
         if ((Get-FileHash $tempKernel).Hash -ne $newHash) { throw '복사한 커널이 원본과 다릅니다.' }
         if (Test-Path $oldKernel) { Move-Item -Force $oldKernel "$folder\Kernel64.old" }
         Move-Item -Force $tempKernel $oldKernel
-        Write-Host "커널($($v.Letter):): 복사 완료"
+        Write-Host '커널: 복사 완료'
     }
 
     # WinApps\이름\이름.exe
@@ -128,8 +127,9 @@ try {
     }
 
     Write-Host "`n[완료] '하드웨어 안전하게 제거'를 한 뒤 USB를 뽑으세요." -ForegroundColor Green
-    if (@($boots | Where-Object { $_.Type -eq 'FAT32' }).Count -eq 0) {
-        Write-Host 'NTFS만으로 부팅되는지는 PC의 BIOS에 달려 있습니다. 부팅 목록에 USB가 없으면 Doc\JGOS_USB_NTFS_포맷.md를 보세요.' -ForegroundColor Yellow
+    # 앞서 NTFS에 넣은 부팅 파일이 남아 있으면 PC에 따라 옛 커널로 부팅될 수 있다
+    foreach ($v in @($sameDisk | Where-Object { $_.Type -eq 'NTFS' -and $_.Boot })) {
+        Write-Host "$($v.Letter): (NTFS)에 옛 부팅 파일이 남아 있습니다. $($v.Letter):\EFI 폴더는 쓰지 않으므로 확인하고 지우세요." -ForegroundColor Yellow
     }
     $exitCode = 0
 }

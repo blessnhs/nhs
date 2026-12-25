@@ -50,17 +50,10 @@ USB가 `H:`일 때의 예이다.
 - 옮긴 폴더의 드라이브 문자는 달라질 수 있다.
 - 이 순서는 실제 USB로 시험하지 못했다.
 
-## NTFS USB로 부팅하기 (내용을 지우지 않음)
-JG OS의 부트로더, 커널, 앱은 모두 NTFS에 두어도 된다. 남는 조건은 **PC의 BIOS가 NTFS를 읽을 수 있는가**뿐이다. 읽는 PC도 있고 못 읽는 PC도 있어 직접 해 봐야 안다.
+## 부팅 파일은 FAT32에만 쓴다
+NTFS만으로는 부팅되지 않아 `update-usb.ps1`과 `build-run.ps1`은 부트로더와 커널을 **FAT32에만** 쓴다. 앱은 `WinApps`가 있는 드라이브에 넣고, 둘 다 없으면 FAT32에 넣는다. FAT32가 없으면 아무것도 쓰지 않고 멈춘다.
 
-1. USB가 `H:`이면 다음을 실행한다. 부팅 파일이 없으면 새로 넣고, 있던 파일은 그대로 둔다.
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File C:\work\nhs\nhs\JG_Pretty\os\update-usb.ps1 -Drive H
-   ```
-2. BIOS에서 보안 부팅(Secure Boot)을 끄고 USB로 부팅한다. 서명된 부팅 파일의 백업이 있으면 `EFI`를 되돌려 쓰고 끄지 않아도 된다.
-
-### 부팅 목록에 USB가 나오지 않으면
-BIOS가 NTFS를 읽지 못하는 것이다. 200MB짜리 FAT32를 하나만 더 만든다. 앱, 게임, 영상은 계속 NTFS에 둔다. 관리자 PowerShell에서 `diskpart`를 실행하고 한 줄씩 입력한다.
+NTFS 하나뿐인 USB에는 200MB짜리 FAT32를 추가한다(내용을 지우지 않음). 관리자 PowerShell에서 `diskpart`를 실행하고 한 줄씩 입력한다.
 ```
 select volume H
 detail volume
@@ -73,8 +66,14 @@ exit
 - `detail volume`에 나온 디스크가 USB가 아니면 `exit`로 나온다.
 - `shrink`가 실패하면 그 뒤를 입력하지 않는다. 이때는 백업하고 위의 "다시 나누는 방법"을 쓴다.
 
-새 드라이브가 `I:`이면 `update-usb.ps1 -Drive I`를 실행한다. 커널은 두 드라이브에 모두 넣고, 앱은 `WinApps`가 있는 NTFS에 넣는다. 다음부터는 `-Drive` 없이 실행해도 된다.
+## 부팅되지 않을 때
+| 증상 | 할 일 |
+|---|---|
+| 부팅 목록에 USB가 없음 | 이름 앞에 `UEFI:`가 붙은 항목을 찾는다. FAT32에 `EFI\BOOT\BOOTX64.EFI`가 있는지 본다 |
+| `Security Violation`, `Invalid signature` | BIOS에서 보안 부팅(Secure Boot)을 끈다. 서명된 백업이 있으면 `EFI`를 되돌려도 된다 |
+| 바로 Windows로 넘어감 | 부팅 메뉴(F8, F11, F12 등)에서 USB의 `UEFI:` 항목을 직접 고른다 |
+| `Failed to load Kernel64.bin` | FAT32에 `EFI\JGOS\Kernel64.bin`이 있는지 보고 스크립트를 다시 실행한다 |
 
-### 확인한 것
-- QEMU에서 NTFS 하나만 있는 USB와, NTFS + FAT32 100MB USB로 바탕화면과 앱 실행 확인. 앞의 경우 QEMU의 BIOS가 NTFS를 읽지 못해 부트로더와 커널은 별도 디스크에서 읽었다.
-- 스크립트는 가짜 드라이브로 시험했다. 실제 USB와 `diskpart` 순서는 시험하지 못했다.
+## 확인한 것
+- QEMU에서 MBR, FAT32 2GB + NTFS USB로 부팅. 부팅 파일은 스크립트가 넣은 것을 썼다.
+- 스크립트의 드라이브 선택은 가짜 드라이브로 시험했다. 실제 USB는 시험하지 못했다.
