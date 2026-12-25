@@ -1,0 +1,51 @@
+# JG OS USB를 NTFS로 만들어도 될까
+
+## 질문
+USB가 FAT32라 4GB까지만 된다. NTFS로 포맷하고 새로 만들어도 문제없나?
+
+## 답
+**전체를 NTFS로 포맷하면 부팅되지 않는 PC가 많다.** UEFI가 FAT32의 `EFI\BOOT\BOOTX64.EFI`를 읽어 부팅하기 때문이다. `update-usb.ps1`도 FAT32 드라이브에만 적용한다.
+
+USB를 둘로 나누면 된다.
+
+| 파티션 | 형식 | 크기 | 넣을 것 |
+|---|---|---|---|
+| 1 | FAT32 | 2GB | `EFI`, `WinApps` (부팅, 앱, 드라이버) |
+| 2 | NTFS | 나머지 | 게임, 영상 등 큰 파일 |
+
+JG OS는 두 파티션을 각각 드라이브로 보여 주고, NTFS에 읽고 쓸 수 있다.
+
+## 4GB의 뜻
+- FAT32의 한계는 **파일 하나가 4GB 미만**인 것이다. USB 전체 용량의 한계가 아니다.
+- USB 전체가 4GB로 보인다면 파티션이 작게 만들어진 것이다. 디스크 관리에 "할당되지 않음"이 있으면 포맷하지 말고 그 공간에 NTFS 파티션만 추가한다.
+
+## 다시 나누는 방법 (USB의 내용이 모두 지워진다)
+USB가 `H:`일 때의 예이다.
+
+1. PowerShell에서 백업한다. 끝에 나오는 표의 "실패"가 모두 0인지 확인한다.
+   ```powershell
+   robocopy H:\ C:\usb_backup /E /XD "H:\System Volume Information" 'H:\$RECYCLE.BIN'
+   ```
+2. 관리자 PowerShell에서 `diskpart`를 실행하고 한 줄씩 입력한다. `N`은 `list disk`에서 **용량으로 확인한 USB 번호**다. 번호를 틀리면 PC 디스크가 지워진다.
+   ```
+   list disk
+   select disk N
+   detail disk
+   clean
+   convert mbr
+   create partition primary size=2048
+   format fs=fat32 quick label=JGOS
+   assign
+   create partition primary
+   format fs=ntfs quick label=JGDATA
+   assign
+   exit
+   ```
+   `detail disk`에 나온 이름이 USB가 아니면 `clean`을 입력하지 말고 `exit`로 나온다.
+3. `C:\usb_backup`의 `EFI`와 `WinApps`를 FAT32 드라이브에, 게임과 영상은 NTFS 드라이브에 복사한다. 보안 부팅 파일은 `EFI` 안에 같이 있다.
+4. `build-run.ps1`을 실행해 새 커널을 적용한다.
+
+## 주의
+- `UEFI_Disk.img`를 통째로 쓰는 방법은 부팅 56MB, NTFS 102MB로 만들어지고 보안 부팅 파일도 없다. 쓰던 USB에는 맞지 않는다.
+- 옮긴 폴더의 드라이브 문자는 달라질 수 있다.
+- 이 순서는 실제 USB로 시험하지 못했다.
