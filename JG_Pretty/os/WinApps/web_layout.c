@@ -286,16 +286,18 @@ static int utf8_put(int c, char* o)
     o[0] = (char)(0xF0 | c >> 18); o[1] = (char)(0x80 | (c >> 12 & 63)); o[2] = (char)(0x80 | (c >> 6 & 63)); o[3] = (char)(0x80 | (c & 63));
     return 4;
 }
+#include "web_ksx_sym.h"
 static int kr_to_ucs(int k)
 {
-    static unsigned short t[(0xC9 - 0xA4) * 256]; static int ready;
+    static unsigned short t[(0xC9 - 0xA1) * 256]; static int ready;
     if (!ready)
     {
         for (unsigned i = 0; i < sizeof(g_ksx1001Map) / sizeof(g_ksx1001Map[0]); ++i)
-            if (g_ksx1001Map[i].euckr >= 0xA400 && g_ksx1001Map[i].euckr < 0xC900) t[g_ksx1001Map[i].euckr - 0xA400] = g_ksx1001Map[i].ucs;
+            if (g_ksx1001Map[i].euckr >= 0xA100 && g_ksx1001Map[i].euckr < 0xC900) t[g_ksx1001Map[i].euckr - 0xA100] = g_ksx1001Map[i].ucs;
+        for (unsigned i = 0; i < sizeof(kKsxSym) / sizeof(kKsxSym[0]); ++i) t[kKsxSym[i][1] - 0xA100] = kKsxSym[i][0];
         ready = 1;
     }
-    return k >= 0xA400 && k < 0xC900 ? t[k - 0xA400] : 0;
+    return k >= 0xA100 && k < 0xC900 ? t[k - 0xA100] : 0;
 }
 static int ucs_to_kr(int c)
 {
@@ -306,8 +308,16 @@ static int ucs_to_kr(int c)
         if (g_ksx1001Map[m].ucs == c) return g_ksx1001Map[m].euckr;
         if (g_ksx1001Map[m].ucs < c) lo = m + 1; else hi = m - 1;
     }
+    lo = 0; hi = (int)(sizeof(kKsxSym) / sizeof(kKsxSym[0])) - 1;
+    while (lo <= hi)
+    {
+        int m = (lo + hi) / 2;
+        if (kKsxSym[m][0] == c) return kKsxSym[m][1];
+        if (kKsxSym[m][0] < c) lo = m + 1; else hi = m - 1;
+    }
     return 0;
 }
+int wl_can_type(int c) { return c < 0x80 || ucs_to_kr(c) != 0; }
 
 /* Substitutes for characters the fonts do not have */
 static int plain_char(int c)
@@ -745,7 +755,7 @@ static void to_local(const char* s, char* out, int cap)
     int o = 0, n = slen(s);
     for (int i = 0; i < n && o < cap - 2; )
     {
-        int c, k; i += utf8_next(s + i, n - i, &c); c = plain_char(c);
+        int c, k; i += utf8_next(s + i, n - i, &c); if (!ucs_to_kr(c)) c = plain_char(c);
         if (c < 0x80) out[o++] = (char)c;
         else if ((k = ucs_to_kr(c))) { out[o++] = (char)(k >> 8); out[o++] = (char)k; }
         else out[o++] = '?';

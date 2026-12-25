@@ -126,7 +126,7 @@ static void copy_sel(NODE* n, COPY* c)
         {
             int cp, k = utf8_next(n->text + i, slen(n->text + i) < 4 ? slen(n->text + i) : 4, &cp); char o[2]; i += k;
             if (is_sp(cp) && !pre) { if (!c->sp) copy_byte(c, " ", 1); c->sp = 1; continue; }
-            c->sp = 0; cp = cp == '\n' ? '\n' : plain_char(cp);
+            c->sp = 0; cp = cp == '\n' ? '\n' : ucs_to_kr(cp) ? cp : plain_char(cp);
             if (cp < 0x80) { o[0] = (char)cp; if (cp == '\n') copy_byte(c, "\r", 1); copy_byte(c, o, 1); continue; }
             int kr = ucs_to_kr(cp); o[0] = kr ? (char)(kr >> 8) : '?'; o[1] = (char)kr;
             copy_byte(c, o, kr ? 2 : 1);

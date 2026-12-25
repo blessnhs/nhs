@@ -20,6 +20,7 @@
 #include "web_html5.h"
 #include "web_layout.h"
 #include "Brotli/include/brotli/decode.h"
+#define JG_EUCKR_LEAD_MIN 0xA1
 #include "utf8_euckr.h"
 
 typedef unsigned char      BYTE;
@@ -179,6 +180,7 @@ DLLIMP int     MoveToEx(HDC hdc, int x, int y, POINT* prev);
 DLLIMP int     LineTo(HDC hdc, int x, int y);
 
 DLLIMP int     GetOpenFileNameA(OPENFILENAMEA* ofn);
+DLLIMP int     DeleteFileA(const char* path);
 DLLIMP int     GetSaveFileNameA(OPENFILENAMEA* ofn);
 
 DLLIMP HANDLE  CreateFileA(const char* name, DWORD acc, DWORD share, void* sec, DWORD disp, DWORD flg, HANDLE tmpl);
@@ -459,6 +461,7 @@ typedef struct {
     char       ytVidId[24];
     char       shAuthor[48];   /* YouTube Shorts: shown next to the video */
     char       shViews[24];
+    int        driveApp;       /* shows about:drive (web_drive.h) */
     int        ytPrefQuality;
     int        audioActive;
     int        audioPlaying;
@@ -1091,6 +1094,7 @@ static void bm_load_disk(void)
     bm_add_entry("Webtoon",  "https://comic.naver.com/index");
     bm_add_entry("YouTube",  "https://www.youtube.com/");
     bm_add_entry("Google",   "https://www.google.com/?hl=en");
+    bm_add_entry("Drive",    "about:drive");
     bm_add_entry("Images",   "https://www.google.com/imghp?hl=en");
     bm_add_entry("Account",  "about:account");
     bm_add_entry("JS+Video", "about:js");
@@ -1888,6 +1892,7 @@ static int http_finalize_response(BYTE* raw, DWORD total, DWORD headerEnd, const
     return 1;
 }
 
+static int g_postLen = -1;     /* length of a body that may hold zero bytes; -1: it is a text */
 static int http_fetch_once_ex(const char* url, const char* postBody,
                               const char* contentType, const char* customUA, const char* extraHeaders,
                               HTTP_RESP* resp, DWORD timeoutMs)
@@ -1914,7 +1919,7 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
     }
 
     int reqLen = 0;
-    char* req = http_build_request(host, port, isHttps, path, postBody, postBody ? (int)strlen(postBody) : 0, contentType, customUA, extraHeaders, &reqLen);
+    char* req = http_build_request(host, port, isHttps, path, postBody, !postBody ? 0 : g_postLen >= 0 ? g_postLen : (int)strlen(postBody), contentType, customUA, extraHeaders, &reqLen);
     free(path);
     if (!req) { s_copy(resp->errorMsg, "OOM building HTTP request", sizeof(resp->errorMsg)); return 0; }
 
@@ -8416,6 +8421,7 @@ static void auth_oauth_fetch_profile(void)
     auth_save_disk();
 }
 
+static int g_authDrive;         /* the sign-in also asks for Google Drive */
 static int auth_oauth_start_device(void)
 {
     if (!g_auth) return 0;
@@ -8427,8 +8433,8 @@ static int auth_oauth_start_device(void)
     char ecid[256], body[640];
     url_encode(g_auth->clientId, ecid, sizeof(ecid));
     snprintf(body, sizeof(body),
-             "client_id=%s&scope=openid%%20email%%20profile%%20https%%3A%%2F%%2Fwww.googleapis.com%%2Fauth%%2Fyoutube.readonly",
-             ecid);
+             "client_id=%s&scope=openid%%20email%%20profile%%20https%%3A%%2F%%2Fwww.googleapis.com%%2Fauth%%2Fyoutube.readonly%s",
+             ecid, g_authDrive ? "%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.file" : "");
 
     HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
     if (!r) return 0;
@@ -9859,6 +9865,8 @@ static void load_modern_home(TAB_STATE* t);
 static void load_modern_google_home(TAB_STATE* t, int isImgMode);
 static void load_modern_web_search(TAB_STATE* t, const char* rawQuery, int first, int isNaverBrand);
 
+static int  drive_route(const char* url, char* out, int cap);
+static void load_about_drive(TAB_STATE* t, const char* url);
 static int  download_wanted(const HTTP_RESP* r);
 static void download_save(const HTTP_RESP* r);
 
@@ -9898,6 +9906,8 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
         return;
     }
     t->certHost[0] = '\0';
+    t->driveApp = 0;
+    if (!s_istrstr(clean, "jgview=1")) drive_route(clean, clean, sizeof(clean));
     if (s_ieq(clean, "about:home"))      load_modern_home(t);
     else if (s_ieq(clean, "about:js") || s_ieq(clean, "about:video")) load_about_js(t);
     else if (s_ieq(clean, "about:html5")) load_about_html5(t);
@@ -9907,6 +9917,7 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
     else if (s_ieq(clean, "about:headers"))   load_about_headers(t);
     else if (s_ieq(clean, "about:account"))   load_about_account(t);
     else if (s_ieq(clean, "about:downloads")) load_about_downloads(t);
+    else if (s_ieq(clean, "about:drive") || s_istarts(clean, "about:drive?")) load_about_drive(t, clean);
     else if (s_ieq(clean, "about:settings") || s_istarts(clean, "about:set?")) load_about_settings(t, clean);
     else if (s_istarts(clean, "about:clear?")) load_about_clear(t, clean);
     else if (s_ieq(clean, "about:blank"))
@@ -10413,7 +10424,11 @@ static void draw_btn(HDC dc, const RECT* r, const char* label, DWORD bg, DWORD f
 #include "webtoon_portal.h"
 #include "modern_pages.h"
 #include "browser_modern.h"
+static int drive_page(const TAB_STATE* t);
+static char* drive_api(TAB_STATE* t, const char* url);
+static char* drive_bearer(const TAB_STATE* t, const char* url);
 #include "web_view.h"
+#include "web_drive.h"
 
 static void doc_surface_bounds(int* outL, int* outR)
 {

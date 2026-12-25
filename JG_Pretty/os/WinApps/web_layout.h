@@ -57,6 +57,7 @@ int  wl_anchor_y(WL_PAGE* p, const char* id);                   /* -1 if there i
  * helper to work on; wl_edit_close puts the rest back. */
 char* wl_edit_open(WL_PAGE* p, int* cap);
 void  wl_edit_close(WL_PAGE* p);
+int   wl_can_type(int cp);                                       /* 1: text boxes can hold this character */
 int   wl_edit_kind(const WL_PAGE* p);                           /* 0 none, 1 line, 2 text area, 3 other control */
 int   wl_edit_selected(const WL_PAGE* p);
 int   wl_edit_key(WL_PAGE* p, int key, int shift);              /* L R U D H E X(delete) B(ackspace) A(ll) */

@@ -787,6 +787,13 @@ static int js_cb_net(void* ctx, int op, int id, const char* method, const char* 
         js_news(t, id, 3, 200, "Content-Type: application/json\r\n", full, json, (int)strlen(json));
         return 1;
     }
+    if (s_istarts(full, "about:drive-api/") && drive_page(t))
+    {
+        char* a = drive_api(t, url);        /* url: the parameters can be longer than full */
+        if (a) { js_news(t, id, 3, 200, "Content-Type: application/json\r\n", "about:drive-api", a, (int)strlen(a)); free(a); }
+        else js_news(t, id, 0, 0, "", "Out of memory", 0, 0);
+        return 1;
+    }
     if (s_istarts(full, "file://") && s_istarts(t->url, "file://"))
     {
         int n = 0; char* f = page_file(full, &n);
@@ -799,6 +806,12 @@ static int js_cb_net(void* ctx, int op, int id, const char* method, const char* 
     plain = s_ieq(method, "GET") || s_ieq(method, "HEAD");
     web = s_istarts(t->url, "http://") || s_istarts(t->url, "https://");
     own = script_headers(hdrs, &q->cred);
+    if (own && drive_page(t))
+    {
+        char* k = drive_bearer(t, full); char* both = k ? (char*)malloc(strlen(own) + strlen(k) + 1) : 0;
+        if (both) { snprintf(both, strlen(own) + strlen(k) + 1, "%s%s", k, own); free(own); own = both; q->flags |= JSN_ERROR; }
+        if (k) free(k);
+    }
     if (web) url_origin(t->url, q->mine, sizeof(q->mine));
     url_origin(full, theirs, sizeof(theirs));
     cross = strcmp(q->mine, theirs) != 0;
@@ -987,7 +1000,9 @@ static void page_click(TAB_STATE* t, int mx, int my, int ctrl)
     if (js_page_event(t->js, node, "click", cx, cy, 0, ctrl, 0) || !t->page || t->pageSerial != serial) { page_after_js(t); return; }
     page_fresh(t);
     blank = page_blank_target(t, node);
+    int chosen = wl_control_node(t->page, wl_focus_control(t->page));     /* what the page's click handler put the focus on */
     wl_act(t->page, node, x, y, &hit);
+    if (chosen && chosen != before && wl_focus_control(t->page) < 0) wl_dom(t->page, 35, chosen, 1, 0, 0, 0);
     page_hit(t, &hit, before, ctrl || blank);
     page_after_js(t);
 }

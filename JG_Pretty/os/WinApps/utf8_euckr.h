@@ -325,9 +325,12 @@ static inline unsigned short jg_ucs_to_euckr(unsigned int cp)
     return 0;
 }
 
+#ifndef JG_EUCKR_LEAD_MIN
+#define JG_EUCKR_LEAD_MIN 0xA4      /* the browser also keeps signs (0xA1 and up) in its text boxes */
+#endif
 static inline int jg_euckr_is_lead(unsigned char b)
 {
-    return (b >= 0xA4 && b <= 0xC8);
+    return (b >= JG_EUCKR_LEAD_MIN && b <= 0xC8);
 }
 
 /* Decode one UTF-8 sequence starting at p (rem bytes left).
@@ -660,10 +663,7 @@ static inline int jg_ime_backspace(JG_HANGUL_IME* st, char* buf, int maxLen, int
         return 1;
     }
     jg_ime_commit(st);
-    if (*ioLen >= 2 && jg_euckr_is_lead((unsigned char)buf[*ioLen - 2]))
-        *ioLen -= 2;
-    else
-        (*ioLen)--;
+    *ioLen = jg_euckr_safe_len(buf, *ioLen - 1);    /* start of the last letter: the second byte of a Hangul letter can look like a first one */
     buf[*ioLen] = '\0';
     return 1;
 }

@@ -225,7 +225,7 @@ static int nav_allowed(const TAB_STATE* t, const char* url)
     while (*url == ' ' || *url == '\t' || *url == '\r' || *url == '\n') url++;
     if (!s_istarts(t->url, "http://") && !s_istarts(t->url, "https://")) return 1;
     return !(s_istarts(url, "file:") || s_istarts(url, "about:set?") || s_istarts(url, "about:clear?") ||
-             s_istarts(url, "about:oauth-") || s_istarts(url, "about:auth-"));
+             s_istarts(url, "about:oauth-") || s_istarts(url, "about:drive") || s_istarts(url, "about:auth-"));
 }
 
 /* ---- Search address -------------------------------------------------------- */
