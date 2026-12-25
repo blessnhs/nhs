@@ -26,26 +26,21 @@ DriverVer   = 12/16/2026,10.72.524.2026
 [AMD.NTamd64]
 %PCNET.Desc%   = PCNET.ndi, PCI\VEN_1022&DEV_2000
 
+; %11%\Kernel64.bin = the driver is part of the JG OS kernel and is chosen by the service name
 [RTL8168.ndi.Services]
-AddService = rt640x64, 2, RTL8168.Service
-
-[RTL8168.Service]
-ServiceBinary = %12%\rt640x64.sys
+AddService = rtl8169, 2, Kernel.Service
 
 [E1000.ndi.Services]
-AddService = e1dexpress, 2, E1000.Service
-
-[E1000.Service]
-ServiceBinary = %12%\e1d68x64.sys
+AddService = e1000, 2, Kernel.Service
 
 [PCNET.ndi.Services]
-AddService = pcntpci5, 2, PCNET.Service
+AddService = pcnet32, 2, Kernel.Service
 
-[PCNET.Service]
-ServiceBinary = %12%\pcntpci5.sys
+[Kernel.Service]
+ServiceBinary = %11%\Kernel64.bin
 
 [Strings]
-ProviderName = "Realtek / Intel / Microsoft"
+ProviderName = "JG OS"
 Realtek      = "Realtek"
 Intel        = "Intel Corporation"
 AMD          = "AMD"

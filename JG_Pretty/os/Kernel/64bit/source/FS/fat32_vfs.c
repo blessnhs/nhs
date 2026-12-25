@@ -1068,6 +1068,21 @@ BOOL FATVFS_DeleteFile(FAT_VOLUME* vol, const char* relPath)
     return ok;
 }
 
+// A free slot that starts with 0x00 ends the directory. If a new entry does not fit in front of the end of
+// this sector and goes to a later one, the rest of this sector has to become deleted slots (0xE5).
+// Otherwise the new entry lies behind the end and never shows up.
+static BOOL fat_move_dir_end(FAT_VOLUME* vol, QWORD lba, BYTE* sec)
+{
+    BOOL changed = FALSE;
+    for (DWORD s = 0; s < vol->bytesPerSector / 32; s++)
+    {
+        if (sec[s * 32] != 0x00) continue;
+        sec[s * 32] = 0xE5;
+        changed = TRUE;
+    }
+    return changed ? BlockDev_Write(vol->dev, lba, 1, sec) : TRUE;
+}
+
 BOOL FATVFS_WriteFile(FAT_VOLUME* vol, const char* relPath, const void* buf, QWORD len)
 {
     DWORD parentClus = 0;
@@ -1259,6 +1274,8 @@ BOOL FATVFS_WriteFile(FAT_VOLUME* vol, const char* relPath, const void* buf, QWO
                 runLen = 0;
             }
         }
+        if (!fat_move_dir_end(vol, lba, sec))
+            break;
     }
 
     // Grow directory cluster chain if FAT32 / subdirectory
@@ -1448,6 +1465,8 @@ BOOL FATVFS_CreateDir(FAT_VOLUME* vol, const char* relPath)
                 runLen = 0;
             }
         }
+        if (!fat_move_dir_end(vol, lba, sec))
+            break;
     }
 
     if (!fixedRoot && lastCluster >= 2)

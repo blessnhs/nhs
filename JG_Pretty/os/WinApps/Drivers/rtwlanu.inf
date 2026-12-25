@@ -28,6 +28,10 @@ CatalogFile = rtwlanu.cat
 [RtkUsbWifi_Inst.Services]
 AddService = rtwlanu, 2, rtwlanu_Service_Inst
 
+; JG OS: the program that runs this device (rtwlanu.sys only holds its device table)
+[RtkUsbWifi_Inst.JG]
+UserModeDriver = wifimgr.exe
+
 [rtwlanu_Service_Inst]
 DisplayName   = %ServiceDesc%
 ServiceType   = 1

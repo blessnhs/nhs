@@ -1,0 +1,44 @@
+; USB network devices that speak RNDIS: USB tethering of Android phones and similar adapters
+[Version]
+Signature   = "$Windows NT$"
+Class       = Net
+ClassGUID   = {4d36e972-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 12/25/2026,1.0.0.0
+
+[Manufacturer]
+%Maker% = Models, NTamd64
+
+[Models.NTamd64]
+%TETHER%  = Adapter.ndi, USB\Class_E0&SubClass_01&Prot_03
+%TETHER%  = Adapter.ndi, USB\Class_EF&SubClass_04&Prot_01
+%RNDIS%   = Adapter.ndi, USB\Class_02&SubClass_02&Prot_FF
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksFiles]
+usbrndis.sys = 1
+
+[Adapter.ndi]
+CopyFiles = Adapter.Files
+
+[Adapter.Files]
+usbrndis.sys
+
+[Adapter.ndi.Services]
+AddService = usbrndis, 2, Adapter.Service
+
+[Adapter.Service]
+DisplayName   = %Service%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\usbrndis.sys
+
+[Strings]
+Provider = "JG OS"
+Maker    = "RNDIS"
+Service  = "USB RNDIS Network Driver"
+TETHER   = "USB Tethering Network Adapter (RNDIS)"
+RNDIS    = "USB RNDIS Network Adapter"

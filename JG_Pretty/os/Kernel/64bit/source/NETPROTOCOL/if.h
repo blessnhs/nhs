@@ -39,6 +39,8 @@ netif_t *netif_findbyname (char *name);
 netif_t *netif_get_default (void);
 void netif_set_default (netif_t *netif);
 netif_t *netif_create (struct netdev_t *dev);
+void netif_attach (netif_t *netif);
+void netif_detach (netif_t *netif);
 void iflist_display ();
 net_port netif_port_get ();
 unsigned init_netif ();

@@ -11,13 +11,7 @@
 #include "DynamicMemory.h"
 #include "utility.h"
 #include "storage/ahci.h"
-#include "NETWORK/pcnet32.h"
-#include "AUDIO/ac97.h"
-#include "AUDIO/hda.h"
 #include "STORAGE/nvme.h"
-#include "NETWORK/e1000.h"
-#include "NETWORK/rtl8169.h"
-#include "DebugLog.h"
 
 list_t pci_devices = list_init();
 static  MUTEX pci_mutex;
@@ -526,6 +520,8 @@ void pci_scan(void)
     Printf("--------------------------------------------------------------------------------\n");
 }
 
+// Starts only what is needed to read the disks. Everything else (network, sound, ...) is started by
+// DriverManager_Boot(), which can use driver files from the disks.
 void pci_installDevices(void)
 {
     // Install device drivers
@@ -539,20 +535,6 @@ void pci_installDevices(void)
         	pci_trace_device(2, PCIdev);
             usb_hc_install(PCIdev);
         }
-        else if (PCIdev->classID == 0x02 && PCIdev->subclassID == 0x00) // Network Adapters
-        {
-        	pci_trace_device(3, PCIdev);
-            DebugLog_Write("PCI", "NIC %u:%u.%u ven=0x%X dev=0x%X rev=0x%X irq=%u",
-                           (DWORD)PCIdev->bus, (DWORD)PCIdev->device, (DWORD)PCIdev->func,
-                           (DWORD)PCIdev->vendorID, (DWORD)PCIdev->deviceID,
-                           (DWORD)PCIdev->revID, (DWORD)PCIdev->irq);
-            if (PCIdev->vendorID == 0x8086)
-                e1000_installDevice(PCIdev);
-            else if (PCIdev->vendorID == 0x10EC)
-                rtl8169_installDevice(PCIdev);
-            else
-                pcnet32_acthandler(DEV_ACT_INIT,0,0);
-        }
         else if (PCIdev->classID == 0x01 && PCIdev->subclassID == 0x06) // SATA
         {
         	pci_trace_device(4, PCIdev);
@@ -561,15 +543,6 @@ void pci_installDevices(void)
         else if (PCIdev->classID == 0x01 && PCIdev->subclassID == 0x08) // NVMe SSD
         {
             nvme_installDevice(PCIdev);
-        }
-        else if (PCIdev->classID == 0x04 && PCIdev->subclassID == 0x01) // Intel AC97 Audio
-        {
-        	pci_trace_device(5, PCIdev);
-            AC97_InstallDevice(PCIdev);
-        }
-        else if (PCIdev->classID == 0x04 && PCIdev->subclassID == 0x03) // Intel HD Audio
-        {
-            HDA_InstallDevice(PCIdev);
         }
  /*       else if (PCIdev->classID == 0x03)  // Graphics Adapter
             vga_installPCIDevice(PCIdev);

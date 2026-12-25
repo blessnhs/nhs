@@ -12,6 +12,7 @@ void* Win32_ResolveGUIImport(const char* szFuncName);
 void* Win32_ResolveDirectXImport(const char* szFuncName);
 void  Win32_CleanupDirectX(WIN32_PROCESS* pProc);
 DWORD Win32_ColorRefToJG(DWORD colorRef);
+int   Win32_VFormat(char* out, int maxLen, const char* fmt, __builtin_ms_va_list ap);     // ms_abi 가변 인자
 void  Win32_DrawWindowControls(WIN32_PROCESS* pProc, int winIdx);
 WIN32_WINDOW* Win32_GetWindowByHwnd(WIN32_PROCESS* pProc, W32_HWND hwnd);
 BOOL  Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, int clientH);

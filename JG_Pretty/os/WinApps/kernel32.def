@@ -39,6 +39,9 @@ EXPORTS
     GetDriveTypeA
     JG_EnumHardwareDevices
     JG_BindWinDriver
+    JG_EnumHardwareDevicesEx
+    JG_InstallDriver
+    JG_RescanDrivers
     JG_GetDisplayInfo
     JG_SetDisplayResolution
     JG_GetVolumes

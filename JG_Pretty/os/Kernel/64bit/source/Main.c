@@ -29,6 +29,7 @@
 #include "Window.h"
 #include "SystemCall.h"
 #include "PCI.h"
+#include "DriverManager.h"
 #include "usb/usb.h"
 #include "utility.h"
 #include "fat32/fat_filelib.h"
@@ -53,8 +54,14 @@ void InitNetwork( void );
 
 static void BootNetworkDhcpTask( void )
 {
+    // 드라이버 폴더가 있는 디스크가 늦게 나타나면 네트워크 드라이버도 늦게 시작한다
+    while( !DriverManager_IsBootBindingDone() )
+    {
+        Sleep( 50 );
+    }
     netif_t *netif = netif_findbyname( "eth0" );
-    if( netif != 0 )
+    // 드라이버 파일(.sys)로 동작하는 어댑터의 DHCP는 DriverKernel.c가 한다
+    if( netif != 0 && !DriverKernel_OwnsNetwork( netif ) )
     {
         // Skip blocking DHCP broadcast if Realtek Ethernet cable is unplugged (rtl_rx_poll_task handles hot-plug)
         if( !rtl8169_isAvailable() || rtl8169_isLinkUp() )
@@ -227,6 +234,8 @@ void Main( void )
     UEFIBootTraceMark( GetUEFIBootInfo(), 0xb );
 	VFS_Initialize();
 	DebugLog_Init();
+	// Find a driver for every device: driver files in WinApps/Drivers first, then the kernel's own
+	DriverManager_Boot();
 	if( I915_KBL_Init() )
 	{
 		I915_KBL_BCS_Init();

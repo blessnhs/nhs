@@ -1,0 +1,47 @@
+; Realtek RTL8139 family Fast Ethernet adapter
+[Version]
+Signature   = "$Windows NT$"
+Class       = Net
+ClassGUID   = {4d36e972-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 12/25/2026,1.0.0.0
+
+[Manufacturer]
+%Maker% = Models, NTamd64
+
+[Models.NTamd64]
+%RTL8139% = Adapter.ndi, PCI\VEN_10EC&DEV_8139
+%RTL8138% = Adapter.ndi, PCI\VEN_10EC&DEV_8138
+%SMC1211% = Adapter.ndi, PCI\VEN_1113&DEV_1211
+%DFE538%  = Adapter.ndi, PCI\VEN_1186&DEV_1300
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksFiles]
+rtl8139.sys = 1
+
+[Adapter.ndi]
+CopyFiles = Adapter.Files
+
+[Adapter.Files]
+rtl8139.sys
+
+[Adapter.ndi.Services]
+AddService = rtl8139, 2, Adapter.Service
+
+[Adapter.Service]
+DisplayName   = %Service%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\rtl8139.sys
+
+[Strings]
+Provider = "JG OS"
+Maker    = "Realtek"
+Service  = "Realtek RTL8139 Ethernet Driver"
+RTL8139  = "Realtek RTL8139 PCI Fast Ethernet Adapter"
+RTL8138  = "Realtek RTL8138 CardBus Fast Ethernet Adapter"
+SMC1211  = "Accton SMC1211TX EZCard 10/100 (RTL8139)"
+DFE538   = "D-Link DFE-538TX 10/100 (RTL8139)"

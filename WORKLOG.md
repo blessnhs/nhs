@@ -1,6 +1,12 @@
 # 작업 내역
 
 ## 2026-12-25
+- **JG OS 드라이버 시스템 구현: 드라이버 파일(.inf, .sys)로 장치 인식** (`Doc/JGOS_드라이버_시스템.md`)
+  - 커널: `WinApps/Drivers`의 INF에서 장치에 맞는 드라이버를 골라 `.sys`를 올리고 시작한다. 없으면 커널 드라이버를 쓴다 (`DriverManager.c`, `DriverKernel.c`, `DriverInf.c`, `DriverKit.h`). USB는 꽂고 뽑을 때 자동으로 처리
+  - 드라이버 파일 3개 작성: `rtl8139.sys`, `usbrndis.sys`(USB 테더링), `pcnet32.sys`
+  - 장치 관리자: 실제 동작 상태와 문제 코드 표시, `Install Driver`, `Rescan` 추가
+  - FAT32 폴더에 추가한 파일이 목록에 나타나지 않던 문제, 인터럽트를 함께 쓰기 시작할 때 멈출 수 있던 문제 수정
+  - QEMU에서 부팅, 설치, 재부팅, USB 꽂기와 뽑기, 손상 파일 확인. 실기 미확인. UHCI에서는 USB 네트워크가 느리고 OHCI는 미확인. 제조사의 Windows 드라이버는 대부분 동작하지 않음
 - **JG OS 브라우저: 네이버 로그인 버튼을 눌러도 반응이 없던 문제 수정** (`Doc/JGOS_브라우저_네이버_로그인.md`)
   - 커널 `snprintf`가 `%.*s`를 처리하지 못해 `Referer`가 깨지고 CSS와 `login.js`를 받지 못함, `form.elements.이름`이 없음, 암호화 계산이 스크립트 제한 2초에 걸림: 세 가지 모두 수정
   - 스크립트가 오래 걸리면 상태 줄에 표시. 주소창의 Enter가 새 페이지에 전달되던 문제 수정

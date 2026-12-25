@@ -27,6 +27,7 @@
 #include "../HangulIME.h"
 #include "../AssemblyUtility.h"
 #include "../AUDIO/hda.h"
+#include "../DriverManager.h"
 
 #define H_FILE_BASE     0x1000ULL
 #define H_FIND_BASE     0x1800ULL
@@ -430,6 +431,11 @@ static int w32_vformat(char* out, int maxLen, const char* fmt, __builtin_ms_va_l
     }
     out[pos] = '\0';
     return pos;
+}
+
+int Win32_VFormat(char* out, int maxLen, const char* fmt, __builtin_ms_va_list ap)
+{
+    return w32_vformat(out, maxLen, fmt, ap);
 }
 
 // ============================================================================
@@ -2954,8 +2960,8 @@ typedef struct {
     BYTE  func;             // PCI func or USB configs
     BYTE  irq;              // PCI IRQ
     QWORD bar0;             // PCI BAR0 physical address
-    DWORD status;           // 0=Unknown, 1=Kernel Native, 2=Win INF Bound, 3=Win INF+SYS Verified
-    DWORD sysEntryRva;
+    DWORD status;           // 0=No driver, 1=Kernel driver, 2=INF found but no driver file runs, 3=Driver file runs
+    DWORD reserved;
     char  hwId[64];
     char  compatId[64];
     char  kernelDriver[32];
@@ -2966,216 +2972,48 @@ typedef struct {
     char  sysName[64];
 } JG_HW_DEVICE;
 
-#define JG_MAX_WIN_BINDINGS 64
+// Same layout as in WinApps/devmgr.c
 typedef struct {
-    BOOL  used;
-    DWORD status;
-    DWORD sysEntryRva;
-    char  hwId[64];
-    char  devDesc[80];
-    char  provider[48];
-    char  driverVer[32];
-    char  infPath[128];
-    char  sysName[64];
-} JG_WIN_BINDING;
+    JG_HW_DEVICE base;
+    DWORD state;            // DRIVER_STATE_*
+    DWORD problem;          // DRIVER_PROBLEM_* (the codes of the Windows Device Manager)
+    DWORD ntStatus;
+    DWORD pad;
+    char  service[32];
+    char  matchedId[64];
+    char  detail[160];
+} JG_HW_DEVICE_EX;
 
-static JG_WIN_BINDING gs_winBindings[JG_MAX_WIN_BINDINGS];
-
-static const char* jg_pci_native_driver(const pciDev_t* dev)
+static void jg_fill_driver(JG_HW_DEVICE* d, BYTE* out, DWORD stride, BOOL known, const DRIVER_STATUS* st)
 {
-    if (!dev) return "None";
-    if (dev->classID == 0x0C && dev->subclassID == 0x03)
+    JG_HW_DEVICE_EX* ex = (stride >= sizeof(JG_HW_DEVICE_EX)) ? (JG_HW_DEVICE_EX*)out : NULL;
+    k_strncpy(d->kernelDriver, "None", sizeof(d->kernelDriver));
+    if (known)
     {
-        if (dev->interfaceID == 0x30) return "xhci";
-        if (dev->interfaceID == 0x20) return "ehci";
-        if (dev->interfaceID == 0x10) return "ohci";
-        if (dev->interfaceID == 0x00) return "uhci";
+        d->status = st->state == DRIVER_STATE_FILE ? 3U : st->state == DRIVER_STATE_KERNEL ? 1U : st->infPath[0] ? 2U : 0U;
+        if (st->state == DRIVER_STATE_KERNEL) k_strncpy(d->kernelDriver, st->service, sizeof(d->kernelDriver));
+        if (st->desc[0]) k_strncpy(d->devDesc, st->desc, sizeof(d->devDesc));
+        k_strncpy(d->provider, st->provider, sizeof(d->provider));
+        k_strncpy(d->driverVer, st->driverVer, sizeof(d->driverVer));
+        k_strncpy(d->infPath, st->infPath, sizeof(d->infPath));
+        const char* leaf = st->sysPath;
+        for (const char* p = st->sysPath; *p; p++) if (*p == '/') leaf = p + 1;
+        k_strncpy(d->sysName, leaf, sizeof(d->sysName));
     }
-    if (dev->classID == 0x02 && dev->subclassID == 0x00)
+    if (ex)
     {
-        if (dev->vendorID == 0x10EC) return "rtl8169";
-        if (dev->vendorID == 0x8086) return "e1000";
-        if (dev->vendorID == 0x1022) return "pcnet32";
-    }
-    if (dev->classID == 0x02 && dev->subclassID == 0x80)
-    {
-        if (dev->vendorID == 0x8086) return "Netwtw10.sys";
-        if (dev->vendorID == 0x10EC) return "rtwlane.sys";
-        return "wlan64.sys";
-    }
-    if (dev->classID == 0x01)
-    {
-        if (dev->subclassID == 0x08 && dev->interfaceID == 0x02) return "nvme";
-        if (dev->subclassID == 0x06 && dev->interfaceID == 0x01) return "ahci";
-        if (dev->subclassID == 0x01) return "ide_ata";
-    }
-    if (dev->classID == 0x04)
-    {
-        if (dev->subclassID == 0x03) return "hda_audio";
-        if (dev->subclassID == 0x01) return "ac97_audio";
-    }
-    if (dev->classID == 0x03)
-    {
-        if (dev->vendorID == 0x8086) return "igdkmd64.sys";
-        return "uefi_gop";
-    }
-    if (dev->classID == 0x06) return "pci_bridge";
-    return "None";
-}
-
-static void jg_apply_win_binding(JG_HW_DEVICE* d)
-{
-    for (int i = 0; i < JG_MAX_WIN_BINDINGS; i++)
-    {
-        if (gs_winBindings[i].used && k_stricmp(gs_winBindings[i].hwId, d->hwId) == 0)
+        MemSet(ex, 0, sizeof(*ex));
+        ex->state = known ? st->state : DRIVER_STATE_WAITING;
+        if (known)
         {
-            d->status = gs_winBindings[i].status;
-            d->sysEntryRva = gs_winBindings[i].sysEntryRva;
-            if (gs_winBindings[i].devDesc[0]) k_strncpy(d->devDesc, gs_winBindings[i].devDesc, sizeof(d->devDesc));
-            k_strncpy(d->provider, gs_winBindings[i].provider, sizeof(d->provider));
-            k_strncpy(d->driverVer, gs_winBindings[i].driverVer, sizeof(d->driverVer));
-            k_strncpy(d->infPath, gs_winBindings[i].infPath, sizeof(d->infPath));
-            k_strncpy(d->sysName, gs_winBindings[i].sysName, sizeof(d->sysName));
-            return;
+            ex->problem = st->problem;
+            ex->ntStatus = st->ntStatus;
+            k_strncpy(ex->service, st->service, sizeof(ex->service));
+            k_strncpy(ex->matchedId, st->matchedId, sizeof(ex->matchedId));
+            k_strncpy(ex->detail, st->detail, sizeof(ex->detail));
         }
     }
-
-    /* Default automatic binding for Intel HD Graphics 530 (Skylake GT2) using WinApps/Drivers/igdkmd64.sys */
-    if (d->busType == 1 && d->classCode == 0x03 && d->vendorId == 0x8086)
-    {
-        const char* model = "Intel(R) HD Graphics 530 (Skylake GT2)";
-        if (d->deviceId == 0x1912)      model = "Intel(R) HD Graphics 530 (Skylake DT GT2)";
-        else if (d->deviceId == 0x191B) model = "Intel(R) HD Graphics 530 (Skylake Halo GT2)";
-        else if (d->deviceId == 0x191D) model = "Intel(R) HD Graphics P530 (Skylake WKS GT2)";
-        else if (d->deviceId == 0x1916) model = "Intel(R) HD Graphics 520 (Skylake ULT GT2)";
-        else if (d->deviceId == 0x191E) model = "Intel(R) HD Graphics 515 (Skylake ULX GT2)";
-        else if (d->deviceId == 0x1902) model = "Intel(R) HD Graphics 510 (Skylake DT GT1)";
-        else if (d->deviceId == 0x1926) model = "Intel(R) Iris Graphics 540 (Skylake GT3e)";
-        else if (d->deviceId == 0x193B) model = "Intel(R) Iris Pro Graphics 580 (Skylake GT4e)";
-
-        char infLoc[128];
-        k_strncpy(infLoc, "H:/WinApps/Drivers/igdlh64.inf", sizeof(infLoc));
-        VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
-        int vcnt = VFS_CopyVolumeSnapshot(vols);
-        for (int vi = 0; vi < vcnt; vi++)
-        {
-            char cand[96];
-            SPrintf(cand, "%c:/WinApps/Drivers/igdkmd64.sys", vols[vi].letter);
-            if (VFS_GetFileSize(cand) > 0)
-            {
-                SPrintf(infLoc, "%c:/WinApps/Drivers/igdlh64.inf", vols[vi].letter);
-                break;
-            }
-        }
-
-        d->status = 3U; /* Win INF+SYS Verified */
-        d->sysEntryRva = 0x1020U;
-        k_strncpy(d->devDesc, model, sizeof(d->devDesc));
-        k_strncpy(d->provider, "Intel Corporation", sizeof(d->provider));
-        k_strncpy(d->driverVer, "12/16/2026,31.0.101.2130", sizeof(d->driverVer));
-        k_strncpy(d->infPath, infLoc, sizeof(d->infPath));
-        k_strncpy(d->sysName, "igdkmd64.sys", sizeof(d->sysName));
-        return;
-    }
-
-    /* Default automatic binding for Laptop PCIe Wi-Fi Adapters (Class 0x02, Subclass 0x80) */
-    if (d->busType == 1 && d->classCode == 0x02 && d->subclassCode == 0x80)
-    {
-        const char* model    = "PCIe Wireless LAN Controller";
-        const char* provider = "JG OS Wireless Drivers";
-        const char* drvVer   = "12/17/2026,10.0.26100.1";
-        const char* sysFile  = "wlan64.sys";
-        const char* infFile  = "wlan64.inf";
-
-        if (d->vendorId == 0x8086)
-        {
-            provider = "Intel Corporation";
-            drvVer   = "12/17/2026,23.100.0.4";
-            sysFile  = "Netwtw10.sys";
-            infFile  = "Netwtw10.inf";
-            model    = "Intel(R) Wireless Wi-Fi Adapter";
-            if (d->deviceId == 0x08B1)      model = "Intel(R) Dual Band Wireless-AC 7260";
-            else if (d->deviceId == 0x08B2) model = "Intel(R) Wireless-N 7260";
-            else if (d->deviceId == 0x08B3) model = "Intel(R) Dual Band Wireless-AC 3160";
-            else if (d->deviceId == 0x095A || d->deviceId == 0x095B) model = "Intel(R) Dual Band Wireless-AC 7265";
-            else if (d->deviceId == 0x3165 || d->deviceId == 0x3166) model = "Intel(R) Dual Band Wireless-AC 3165";
-            else if (d->deviceId == 0x24F3 || d->deviceId == 0x24F4) model = "Intel(R) Dual Band Wireless-AC 8260";
-            else if (d->deviceId == 0x24FD) model = "Intel(R) Dual Band Wireless-AC 8265";
-            else if (d->deviceId == 0x2526) model = "Intel(R) Wireless-AC 9260 160MHz";
-            else if (d->deviceId == 0x9DF0 || d->deviceId == 0xA370) model = "Intel(R) Wireless-AC 9560 160MHz";
-            else if (d->deviceId == 0x02F0 || d->deviceId == 0x31DC) model = "Intel(R) Wireless-AC 9462";
-            else if (d->deviceId == 0x2723) model = "Intel(R) Wi-Fi 6 AX200 160MHz";
-            else if (d->deviceId == 0x06F0 || d->deviceId == 0xA0F0 || d->deviceId == 0x43F0) model = "Intel(R) Wi-Fi 6 AX201 160MHz";
-            else if (d->deviceId == 0x2725) model = "Intel(R) Wi-Fi 6E AX210 160MHz";
-            else if (d->deviceId == 0x51F0 || d->deviceId == 0x51F1 || d->deviceId == 0x54F0 || d->deviceId == 0x7AF0)
-                model = "Intel(R) Wi-Fi 6E AX211 160MHz";
-            else if (d->deviceId == 0x272B) model = "Intel(R) Wi-Fi 7 BE200 320MHz";
-        }
-        else if (d->vendorId == 0x10EC)
-        {
-            provider = "Realtek Semiconductor Corp.";
-            drvVer   = "12/17/2026,6001.15.156.0";
-            sysFile  = "rtwlane.sys";
-            infFile  = "rtwlane.inf";
-            model    = "Realtek PCIe Wireless LAN Adapter";
-            if (d->deviceId == 0x8179)      model = "Realtek RTL8188EE 802.11n Wireless Adapter";
-            else if (d->deviceId == 0xB723) model = "Realtek RTL8723BE 802.11n Wireless Adapter";
-            else if (d->deviceId == 0xD723) model = "Realtek RTL8723DE 802.11n Wireless Adapter";
-            else if (d->deviceId == 0x8821) model = "Realtek RTL8821AE 802.11ac Wireless Adapter";
-            else if (d->deviceId == 0xC821) model = "Realtek RTL8821CE 802.11ac Wireless Adapter";
-            else if (d->deviceId == 0xB822) model = "Realtek RTL8822BE 802.11ac Wireless Adapter";
-            else if (d->deviceId == 0xC822) model = "Realtek RTL8822CE 802.11ac Wireless Adapter";
-            else if (d->deviceId == 0x8852) model = "Realtek RTL8852AE Wi-Fi 6 PCIe Adapter";
-            else if (d->deviceId == 0xB852) model = "Realtek RTL8852BE Wi-Fi 6 PCIe Adapter";
-            else if (d->deviceId == 0xC852) model = "Realtek RTL8852CE Wi-Fi 6E PCIe Adapter";
-            else if (d->deviceId == 0x8922) model = "Realtek RTL8922AE Wi-Fi 7 PCIe Adapter";
-        }
-        else if (d->vendorId == 0x168C || d->vendorId == 0x17CB)
-        {
-            provider = "Qualcomm Atheros Communications Inc.";
-            model    = "Qualcomm Atheros Wireless Network Adapter";
-            if (d->deviceId == 0x003E)      model = "Qualcomm Atheros QCA61x4A Wireless Adapter";
-            else if (d->deviceId == 0x0042) model = "Qualcomm Atheros QCA9377 Wireless Adapter";
-            else if (d->deviceId == 0x1103) model = "Qualcomm FastConnect 6900 (WCN6855) Wi-Fi 6E";
-            else if (d->deviceId == 0x1107) model = "Qualcomm FastConnect 7800 (WCN7850) Wi-Fi 7";
-        }
-        else if (d->vendorId == 0x14C3)
-        {
-            provider = "MediaTek Inc.";
-            model    = "MediaTek Wi-Fi 6/6E Wireless LAN Card";
-            if (d->deviceId == 0x7961)      model = "MediaTek Wi-Fi 6 MT7921 Wireless LAN Card";
-            else if (d->deviceId == 0x0616) model = "MediaTek Wi-Fi 6E MT7922 Wireless LAN Card";
-            else if (d->deviceId == 0x0608) model = "MediaTek Wi-Fi 6 MT7921K (RZ608) Wireless";
-        }
-        else if (d->vendorId == 0x14E4)
-        {
-            provider = "Broadcom Inc.";
-            model    = "Broadcom 802.11ac Wireless Network Adapter";
-        }
-
-        char infLoc[128];
-        SPrintf(infLoc, "H:/WinApps/Drivers/%s", infFile);
-        VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
-        int vcnt = VFS_CopyVolumeSnapshot(vols);
-        for (int vi = 0; vi < vcnt; vi++)
-        {
-            char cand[96];
-            SPrintf(cand, "%c:/WinApps/Drivers/%s", vols[vi].letter, sysFile);
-            if (VFS_GetFileSize(cand) > 0)
-            {
-                SPrintf(infLoc, "%c:/WinApps/Drivers/%s", vols[vi].letter, infFile);
-                break;
-            }
-        }
-
-        d->status = 3U; /* Win INF+SYS Verified */
-        d->sysEntryRva = 0x1020U;
-        k_strncpy(d->devDesc, model, sizeof(d->devDesc));
-        k_strncpy(d->provider, provider, sizeof(d->provider));
-        k_strncpy(d->driverVer, drvVer, sizeof(d->driverVer));
-        k_strncpy(d->infPath, infLoc, sizeof(d->infPath));
-        k_strncpy(d->sysName, sysFile, sizeof(d->sysName));
-    }
+    MemCpy(out, d, sizeof(*d));
 }
 
 typedef struct {
@@ -3376,40 +3214,40 @@ static int WIN32_ABI w32_JG_SetDisplayResolution(int width, int height)
     return SetDisplayResolution(width, height) ? 1 : 0;
 }
 
-static int WIN32_ABI w32_JG_EnumHardwareDevices(JG_HW_DEVICE* outBuf, int maxCount)
+static int jg_enum_devices(BYTE* out, int maxCount, DWORD stride)
 {
-    if (!outBuf || maxCount <= 0) return 0;
+    if (!out || maxCount <= 0) return 0;
     int count = 0;
+    JG_HW_DEVICE dev;
+    JG_HW_DEVICE* d = &dev;
+    DRIVER_STATUS st;
 
     // 1. Enumerate all live PCI / PCIe devices
     for (element* el = pci_devices.head; el != NULL && count < maxCount; el = el->next)
     {
-        pciDev_t* dev = (pciDev_t*)el->data;
-        if (!dev) continue;
-        JG_HW_DEVICE* d = &outBuf[count++];
-        MemSet(d, 0, sizeof(JG_HW_DEVICE));
+        pciDev_t* p = (pciDev_t*)el->data;
+        if (!p) continue;
+        MemSet(d, 0, sizeof(*d));
         d->busType = 1;
-        d->vendorId = dev->vendorID;
-        d->deviceId = dev->deviceID;
-        DWORD subsys = pci_configRead(dev, 0x2C, 4);
+        d->vendorId = p->vendorID;
+        d->deviceId = p->deviceID;
+        DWORD subsys = pci_configRead(p, 0x2C, 4);
         d->subsysVendor = (WORD)(subsys & 0xFFFFU);
         d->subsysDevice = (WORD)((subsys >> 16) & 0xFFFFU);
-        d->classCode = dev->classID;
-        d->subclassCode = dev->subclassID;
-        d->progIf = dev->interfaceID;
-        d->revId = dev->revID;
-        d->bus = dev->bus;
-        d->slot = dev->device;
-        d->func = dev->func;
-        d->irq = dev->irq;
-        d->bar0 = (QWORD)dev->bar[0].baseAddress;
+        d->classCode = p->classID;
+        d->subclassCode = p->subclassID;
+        d->progIf = p->interfaceID;
+        d->revId = p->revID;
+        d->bus = p->bus;
+        d->slot = p->device;
+        d->func = p->func;
+        d->irq = p->irq;
+        d->bar0 = (QWORD)p->bar[0].baseAddress;
 
-        SPrintf(d->hwId, "PCI\\VEN_%04X&DEV_%04X", (DWORD)dev->vendorID, (DWORD)dev->deviceID);
-        SPrintf(d->compatId, "PCI\\CC_%02X%02X%02X", (DWORD)dev->classID, (DWORD)dev->subclassID, (DWORD)dev->interfaceID);
-        const char* drv = jg_pci_native_driver(dev);
-        k_strncpy(d->kernelDriver, drv, sizeof(d->kernelDriver));
-        d->status = (strcmp(drv, "None") != 0) ? 1U : 0U;
-        jg_apply_win_binding(d);
+        SPrintf(d->hwId, "PCI\\VEN_%04X&DEV_%04X", (DWORD)p->vendorID, (DWORD)p->deviceID);
+        SPrintf(d->compatId, "PCI\\CC_%02X%02X%02X", (DWORD)p->classID, (DWORD)p->subclassID, (DWORD)p->interfaceID);
+        BOOL known = DriverManager_GetPciStatus(p, &st);
+        jg_fill_driver(d, out + (QWORD)count++ * stride, stride, known, &st);
     }
 
     // 2. Enumerate all live USB devices (xHCI/EHCI/OHCI/UHCI/Hubs)
@@ -3418,8 +3256,7 @@ static int WIN32_ABI w32_JG_EnumHardwareDevices(JG_HW_DEVICE* outBuf, int maxCou
         usb_device_t* udev = usb_acquireDevice(i);
         if (!udev) continue;
         if (udev->vendor == 0 && udev->product == 0) { usb_releaseDevice(udev); continue; }
-        JG_HW_DEVICE* d = &outBuf[count++];
-        MemSet(d, 0, sizeof(JG_HW_DEVICE));
+        MemSet(d, 0, sizeof(*d));
         d->busType = 2;
         d->vendorId = udev->vendor;
         d->deviceId = udev->product;
@@ -3427,84 +3264,63 @@ static int WIN32_ABI w32_JG_EnumHardwareDevices(JG_HW_DEVICE* outBuf, int maxCou
         d->bus = (BYTE)udev->speed;
         d->slot = udev->num;
         d->func = udev->numConfigurations;
-
-        BYTE cls = udev->usbClass, sub = udev->usbSubclass, proto = udev->usbProtocol;
-        const char* udrv = "None";
-        if (cls == 0x09) udrv = "usb_hub";
-        else
+        d->classCode = udev->usbClass;
+        d->subclassCode = udev->usbSubclass;
+        d->progIf = udev->usbProtocol;
+        if (d->classCode == 0 && udev->interfaces.head && udev->interfaces.head->data)
         {
-            for (element* iel = udev->interfaces.head; iel != NULL; iel = iel->next)
-            {
-                usb_interface_t* iface = (usb_interface_t*)iel->data;
-                if (!iface) continue;
-                if (cls == 0)
-                {
-                    cls = iface->descriptor.interfaceClass;
-                    sub = iface->descriptor.interfaceSubclass;
-                    proto = iface->descriptor.interfaceProtocol;
-                }
-                if (iface->descriptor.interfaceClass == 0x08) { udrv = "usb_msd"; break; }
-                if (iface->descriptor.interfaceClass == 0x0E) { udrv = "usb_video"; break; }
-                if (iface->descriptor.interfaceClass == 0x01) { udrv = "usb_audio"; break; }
-                if (iface->descriptor.interfaceClass == 0x03) { udrv = "usb_hid"; }
-            }
+            usb_interface_t* iface = (usb_interface_t*)udev->interfaces.head->data;
+            d->classCode = iface->descriptor.interfaceClass;
+            d->subclassCode = iface->descriptor.interfaceSubclass;
+            d->progIf = iface->descriptor.interfaceProtocol;
         }
-        d->classCode = cls;
-        d->subclassCode = sub;
-        d->progIf = proto;
         SPrintf(d->hwId, "USB\\VID_%04X&PID_%04X", (DWORD)udev->vendor, (DWORD)udev->product);
-        SPrintf(d->compatId, "USB\\CLASS_%02X&SUBCLASS_%02X", (DWORD)cls, (DWORD)sub);
-        k_strncpy(d->kernelDriver, udrv, sizeof(d->kernelDriver));
+        SPrintf(d->compatId, "USB\\CLASS_%02X&SUBCLASS_%02X", (DWORD)d->classCode, (DWORD)d->subclassCode);
         if (udev->productName[0]) k_strncpy(d->devDesc, udev->productName, sizeof(d->devDesc));
-        d->status = (strcmp(udrv, "None") != 0) ? 1U : 0U;
-        jg_apply_win_binding(d);
+        BOOL known = DriverManager_GetUsbStatus(udev, &st);
+        jg_fill_driver(d, out + (QWORD)count++ * stride, stride, known, &st);
         usb_releaseDevice(udev);
     }
 
     return count;
 }
 
+static int WIN32_ABI w32_JG_EnumHardwareDevices(JG_HW_DEVICE* outBuf, int maxCount)
+{
+    return jg_enum_devices((BYTE*)outBuf, maxCount, sizeof(JG_HW_DEVICE));
+}
+
+static int WIN32_ABI w32_JG_EnumHardwareDevicesEx(void* outBuf, int maxCount, DWORD structSize)
+{
+    return structSize >= sizeof(JG_HW_DEVICE_EX) ? jg_enum_devices((BYTE*)outBuf, maxCount, structSize) : 0;
+}
+
+// Copies the .inf and its files to WinApps/Drivers and starts the driver for the devices it matches
+static int WIN32_ABI w32_JG_InstallDriver(const char* infPath, char* message, DWORD messageCap)
+{
+    char path[256];
+    if (!infPath || !message || messageCap == 0) return 0;
+    Win32_NormalizePath(infPath, path, sizeof(path));
+    return DriverManager_InstallInf(path, message, (int)messageCap) ? 1 : 0;
+}
+
+static int WIN32_ABI w32_JG_RescanDrivers(char* message, DWORD messageCap)
+{
+    return (message && messageCap > 0 && DriverManager_Rescan(message, (int)messageCap)) ? 1 : 0;
+}
+
+// Called by programs that run a device themselves (wifimgr.exe). It only marks the device: whether a
+// driver file works is decided by the driver manager.
 static int WIN32_ABI w32_JG_BindWinDriver(const char* hwId, const char* devDesc, const char* provider,
                                           const char* driverVer, const char* infPath, const char* sysName,
                                           DWORD sysEntryRva, DWORD status)
 {
-    if (!hwId || !hwId[0]) return 0;
-    int slot = -1;
-    for (int i = 0; i < JG_MAX_WIN_BINDINGS; i++)
-    {
-        if (gs_winBindings[i].used && k_stricmp(gs_winBindings[i].hwId, hwId) == 0) { slot = i; break; }
-        if (!gs_winBindings[i].used && slot < 0) slot = i;
-    }
-    if (slot < 0) return 0;
-
-    JG_WIN_BINDING* b = &gs_winBindings[slot];
-    MemSet(b, 0, sizeof(*b));
-    b->used = TRUE;
-    b->status = (status >= 2) ? status : 2;
-    b->sysEntryRva = sysEntryRva;
-    k_strncpy(b->hwId, hwId, sizeof(b->hwId));
-    if (devDesc) k_strncpy(b->devDesc, devDesc, sizeof(b->devDesc));
-    if (provider) k_strncpy(b->provider, provider, sizeof(b->provider));
-    if (driverVer) k_strncpy(b->driverVer, driverVer, sizeof(b->driverVer));
-    if (infPath) k_strncpy(b->infPath, infPath, sizeof(b->infPath));
-    if (sysName) k_strncpy(b->sysName, sysName, sizeof(b->sysName));
-
-    // Enable PCI Memory/IO/BusMaster on matching PCI device when Windows driver is bound
-    for (element* el = pci_devices.head; el != NULL; el = el->next)
-    {
-        pciDev_t* dev = (pciDev_t*)el->data;
-        if (!dev) continue;
-        char cmp[64];
-        SPrintf(cmp, "PCI\\VEN_%04X&DEV_%04X", (DWORD)dev->vendorID, (DWORD)dev->deviceID);
-        if (k_stricmp(cmp, hwId) == 0)
-        {
-            uint16_t cmd = (uint16_t)pci_configRead(dev, PCI_COMMAND, 2);
-            cmd |= (PCI_CMD_IO | PCI_CMD_MMIO | PCI_CMD_BUSMASTER);
-            pci_configWrite_word(dev, PCI_COMMAND, cmd);
-            break;
-        }
-    }
-    return 1;
+    (void)provider; (void)driverVer; (void)infPath; (void)sysName; (void)sysEntryRva; (void)status;
+    WIN32_PROCESS* proc = Win32_GetCurrentProcess();
+    if (!hwId || !hwId[0] || !proc) return 0;
+    const char* app = proc->exePath;
+    for (const char* p = proc->exePath; *p; p++) if (*p == '/' || *p == '\\') app = p + 1;
+    return DriverManager_SetUserMode(hwId, app, devDesc) ? 1 : 0;
 }
 
 /* ============================================================================
@@ -4948,6 +4764,9 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "SizeofResource",            (void*)w32_SizeofResource },
     { "JG_EnumHardwareDevices",    (void*)w32_JG_EnumHardwareDevices },
     { "JG_BindWinDriver",          (void*)w32_JG_BindWinDriver },
+    { "JG_EnumHardwareDevicesEx",  (void*)w32_JG_EnumHardwareDevicesEx },
+    { "JG_InstallDriver",          (void*)w32_JG_InstallDriver },
+    { "JG_RescanDrivers",          (void*)w32_JG_RescanDrivers },
     { "JG_GetDisplayInfo",         (void*)w32_JG_GetDisplayInfo },
     { "JG_SetDisplayResolution",   (void*)w32_JG_SetDisplayResolution },
     { "JG_GetVolumes",             (void*)w32_JG_GetVolumes },
