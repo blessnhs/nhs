@@ -186,21 +186,24 @@ int MemCmp( const void* pvDestination, const void* pvSource, int iSize )
     int i, j;
     int iRemainByteStartOffset;
     QWORD qwValue;
-    char cValue;
+    int iValue;
     
     // 8 바이트씩 먼저 비교
     for( i = 0 ; i < ( iSize / 8 ) ; i++ )
     {
-        qwValue = ( ( QWORD* ) pvDestination )[ i ] - ( ( QWORD* ) pvSource )[ i ];
+        qwValue = ( ( QWORD* ) pvDestination )[ i ] ^ ( ( QWORD* ) pvSource )[ i ];
 
-        // 틀린 위치를 정확하게 찾아서 그 값을 반환
+        // 틀린 위치를 정확하게 찾아서 그 바이트의 차이를 반환. 앞쪽이 작으면 음수여야 한다
+        // (WPA2 키 계산처럼 크기 순서를 묻는 곳이 있다)
         if( qwValue != 0 )
         {
-            for( i = 0 ; i < 8 ; i++ )
+            for( j = i * 8 ; ; j++ )
             {
-                if( ( ( qwValue >> ( i * 8 ) ) & 0xFF ) != 0 )
+                iValue = ( int ) ( ( BYTE* ) pvDestination )[ j ] - 
+                    ( int ) ( ( BYTE* ) pvSource )[ j ];
+                if( iValue != 0 )
                 {
-                    return ( qwValue >> ( i * 8 ) ) & 0xFF;
+                    return iValue;
                 }
             }
         }
@@ -210,11 +213,11 @@ int MemCmp( const void* pvDestination, const void* pvSource, int iSize )
     iRemainByteStartOffset = i * 8;
     for( i = 0 ; i < ( iSize % 8 ) ; i++ )
     {
-        cValue = ( ( char* ) pvDestination )[ iRemainByteStartOffset ] -
-            ( ( char* ) pvSource )[ iRemainByteStartOffset ];
-        if( cValue != 0 )
+        iValue = ( int ) ( ( BYTE* ) pvDestination )[ iRemainByteStartOffset ] -
+            ( int ) ( ( BYTE* ) pvSource )[ iRemainByteStartOffset ];
+        if( iValue != 0 )
         {
-            return cValue;
+            return iValue;
         }
         iRemainByteStartOffset++;
     }    

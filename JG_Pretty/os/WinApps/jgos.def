@@ -8,3 +8,6 @@ EXPORTS
     JgUsbGetEndpoint
     JgUsbControl
     JgUsbBulk
+    JgWlanRegisterAdapter
+    JgWlanUnregisterAdapter
+    JgWlanIndicateReceive

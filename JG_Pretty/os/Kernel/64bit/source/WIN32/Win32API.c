@@ -3495,6 +3495,27 @@ static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
     return res;
 }
 
+/* Built-in Wi-Fi adapters whose driver file (.sys) runs in the kernel, see WinApps/jgwlan.h */
+static int WIN32_ABI w32_JG_WlanGetInfo(DWORD index, DRIVER_WLAN_INFO* out)
+{
+    return (out && DriverKernel_WlanGetInfo(index, out)) ? 1 : 0;
+}
+
+static int WIN32_ABI w32_JG_WlanControl(DWORD index, const JG_WLAN_REQUEST* request)
+{
+    return request ? DriverKernel_WlanControl(index, request) : STATUS_INVALID_PARAMETER;
+}
+
+static int WIN32_ABI w32_JG_WlanSend(DWORD index, const void* frame, DWORD length)
+{
+    return (frame && DriverKernel_WlanSend(index, frame, length)) ? 1 : 0;
+}
+
+static int WIN32_ABI w32_JG_WlanReceive(DWORD index, void* buffer, DWORD capacity, DWORD timeoutMs)
+{
+    return buffer ? DriverKernel_WlanReceive(index, (BYTE*)buffer, capacity, timeoutMs) : -1;
+}
+
 /* Generic User-Space Virtual NIC (TAP) Ring for External File Drivers */
 #define JG_TAP_TX_SLOTS 256
 #define JG_TAP_MTU_BUF  1600
@@ -4779,6 +4800,10 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_UsbGetEndpoints",        (void*)w32_JG_UsbGetEndpoints },
     { "JG_UsbControlTransfer",     (void*)w32_JG_UsbControlTransfer },
     { "JG_UsbBulkTransfer",        (void*)w32_JG_UsbBulkTransfer },
+    { "JG_WlanGetInfo",            (void*)w32_JG_WlanGetInfo },
+    { "JG_WlanControl",            (void*)w32_JG_WlanControl },
+    { "JG_WlanSend",               (void*)w32_JG_WlanSend },
+    { "JG_WlanReceive",            (void*)w32_JG_WlanReceive },
     { "JG_NetTapRegister",         (void*)w32_JG_NetTapRegister },
     { "JG_NetTapRx",               (void*)w32_JG_NetTapRx },
     { "JG_NetTapTxPop",            (void*)w32_JG_NetTapTxPop },

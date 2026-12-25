@@ -54,6 +54,10 @@ EXPORTS
     JG_UsbGetEndpoints
     JG_UsbControlTransfer
     JG_UsbBulkTransfer
+    JG_WlanGetInfo
+    JG_WlanControl
+    JG_WlanSend
+    JG_WlanReceive
     JG_NetTapRegister
     JG_NetTapRx
     JG_NetTapTxPop

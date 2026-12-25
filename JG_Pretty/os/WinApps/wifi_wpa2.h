@@ -25,6 +25,10 @@ typedef struct {
     BYTE  valid;
     BYTE  hasRsnie;
     BYTE  ht;           /* 802.11n */
+    WORD  htCap;
+    BYTE  htMcs[4];
+    WORD  beaconInt;
+    BYTE  dtim;
 } RTW_BSS_INFO;
 
 #define WIFI_BA_WIN  64     /* frames */

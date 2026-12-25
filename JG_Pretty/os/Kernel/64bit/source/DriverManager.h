@@ -49,6 +49,7 @@ BOOL DriverManager_GetUsbStatus( const usb_device_t* dev, DRIVER_STATUS* out );
 BOOL DriverManager_SetUserMode( const char* hwId, const char* app, const char* desc );
 BOOL DriverManager_InstallInf( const char* path, char* message, int capacity );
 BOOL DriverManager_Rescan( char* message, int capacity );
+const pciDev_t* DriverManager_GetPci( const DEVICE_OBJECT* pdo );       // PCI 장치가 아니면 NULL
 usb_device_t* DriverManager_AcquireUsb( const DEVICE_OBJECT* pdo );     // usb_releaseDevice()로 돌려준다
 
 /* DriverKernel.c */
@@ -75,5 +76,17 @@ NTSTATUS      DriverKernel_CallPnp( DEVICE_OBJECT* pdo, UCHAR minor, CM_RESOURCE
 BOOL          DriverKernel_ResolveAddress( QWORD address, char* out, int capacity );
 BOOL          DriverKernel_OwnsNetwork( const void* netif );
 void          DriverKernel_CompleteRequest( IRP* irp, NTSTATUS status );
+
+/* 무선랜 어댑터 (JG_Wlan... API, Win32API.c). 값은 WinApps/jgwlan.h와 같아야 한다 */
+typedef struct
+{
+    BYTE mac[ 6 ], bands, streams;
+    char name[ 32 ];
+} DRIVER_WLAN_INFO;
+
+BOOL          DriverKernel_WlanGetInfo( DWORD index, DRIVER_WLAN_INFO* out );
+NTSTATUS      DriverKernel_WlanControl( DWORD index, const JG_WLAN_REQUEST* request );
+BOOL          DriverKernel_WlanSend( DWORD index, const void* frame, DWORD length );
+int           DriverKernel_WlanReceive( DWORD index, BYTE* buffer, DWORD capacity, DWORD timeoutMs );
 
 #endif /*__DRIVERMANAGER_H__*/

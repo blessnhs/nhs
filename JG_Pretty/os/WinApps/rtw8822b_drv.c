@@ -1151,6 +1151,13 @@ static int map_qsel_ep(BYTE dmaMap, int maxEp)
     return 0;
 }
 
+/* Built-in card: see jgwlan.h */
+static int wlan_control(RTW_USB_CTX* ctx, DWORD code)
+{
+    ctx->link.code = code;
+    return JG_WlanControl(ctx->usbDevIdx, &ctx->link);
+}
+
 int rtw8822b_init_stage2(RTW_USB_CTX* ctx, const BYTE* fwData, DWORD fwSize,
                          rtw_log_cb logFn, void* logUser)
 {
@@ -1162,6 +1169,20 @@ int rtw8822b_init_stage2(RTW_USB_CTX* ctx, const BYTE* fwData, DWORD fwSize,
     ctx->rxPath  = BB_PATH_AB;
     ctx->fwReady = 0;
     ctx->hwReady = 0;
+
+    if (ctx->builtIn) {
+        int status = wlan_control(ctx, JG_WLAN_START);
+        if (status < 0) {
+            char msg[96];
+            snprintf(msg, sizeof(msg), "[HW] The built-in Wi-Fi card did not start (0x%08X).", (unsigned)status);
+            drv_log(ctx, msg);
+            return -1;
+        }
+        ctx->fwReady = ctx->hwReady = 1;
+        drv_log(ctx, "[RF] Built-in Wi-Fi card is on (2.4GHz + 5GHz ready)!");
+        return 0;
+    }
+    ctx->rxStreams = 2;
 
     if (ctx->numBulkOut < 1 || ctx->numBulkOut > 4 || !ctx->bulkInEp) {
         drv_log(ctx, "[DRV] Missing valid USB Bulk endpoints.");
@@ -1224,6 +1245,11 @@ void rtw8822b_set_channel(RTW_USB_CTX* ctx, BYTE ch, BYTE bw, BYTE priIdx)
     if (ch < 1) ch = 1;
     ctx->curChannel = ch;
     ctx->curBw = bw;
+    if (ctx->builtIn) {
+        ctx->link.channel = ch;
+        wlan_control(ctx, JG_WLAN_SET_CHANNEL);
+        return;
+    }
 
     /* 1. set_channel_bb (20MHz primary mode) */
     if (ch <= 14) {
@@ -1338,9 +1364,19 @@ void rtw8822b_set_channel(RTW_USB_CTX* ctx, BYTE ch, BYTE bw, BYTE priIdx)
     }
 }
 
+void rtw8822b_set_scanning(RTW_USB_CTX* ctx, int on)
+{
+    if (ctx && ctx->builtIn) wlan_control(ctx, on ? JG_WLAN_SCAN_BEGIN : JG_WLAN_SCAN_END);
+}
+
 void rtw8822b_set_link_state(RTW_USB_CTX* ctx, const BYTE* bssid, int associated)
 {
     if (!ctx) return;
+    if (ctx->builtIn) {
+        if (bssid) memcpy(ctx->link.bssid, bssid, 6);
+        wlan_control(ctx, !bssid ? JG_WLAN_LEAVE : associated ? JG_WLAN_ASSOCIATED : JG_WLAN_JOIN);
+        return;
+    }
     /* Program Station MAC ID for automatic HW 802.11 ACK generation */
     for (int i = 0; i < 6; i++)
         rtw_usb_write8(ctx, REG_MACID0 + (DWORD)i, ctx->macAddr[i]);
@@ -1370,13 +1406,14 @@ void rtw8822b_set_link_state(RTW_USB_CTX* ctx, const BYTE* bssid, int associated
 
 void rtw8822b_set_promisc(RTW_USB_CTX* ctx, int on)
 {
-    if (ctx && ctx->hwReady) rtw_usb_write32(ctx, REG_RCR, on ? WLAN_RCR_SCAN_CFG : (WLAN_RCR_SCAN_CFG & ~BIT_AAP));
+    if (ctx && ctx->hwReady && !ctx->builtIn) rtw_usb_write32(ctx, REG_RCR, on ? WLAN_RCR_SCAN_CFG : (WLAN_RCR_SCAN_CFG & ~BIT_AAP));
 }
 
 int rtw8822b_tx_80211(RTW_USB_CTX* ctx, const BYTE* frame, DWORD len,
                       BYTE qsel, BYTE rate, int isBmc)
 {
     if (!ctx || !ctx->hwReady || !frame || len < 10 || len > 2400) return -1;
+    if (ctx->builtIn) return JG_WlanSend(ctx->usbDevIdx, frame, len) ? 0 : -1;  /* it picks the rate itself */
 
     DWORD wireLen = RTW_TX_DESC_SIZE + len;
     if ((wireLen & 511U) == 0) wireLen += 1U;
@@ -1411,6 +1448,16 @@ int rtw8822b_rx_poll(RTW_USB_CTX* ctx, BYTE* scratchBuf, DWORD scratchCap,
                      int timeoutMs, rtw_rx_frame_cb cb, void* cbUser)
 {
     if (!ctx || !ctx->hwReady || !scratchBuf || scratchCap < 256) return 0;
+    if (ctx->builtIn) {
+        int got = JG_WlanReceive(ctx->usbDevIdx, scratchBuf, scratchCap, (DWORD)timeoutMs), count = 0;
+        if (got < 0) ctx->hwReady = 0;          /* the driver was removed */
+        for (int at = 0; at + 4 <= got; count++) {
+            DWORD len = rd_le16(scratchBuf + at);
+            if (cb) cb(cbUser, scratchBuf + at + 4, len, (signed char)scratchBuf[at + 2], 0);
+            at += 4 + (int)((len + 3U) & ~3U);
+        }
+        return count;
+    }
 
     JG_USB_BULK_REQ req;
     req.devIndex  = ctx->usbDevIdx;

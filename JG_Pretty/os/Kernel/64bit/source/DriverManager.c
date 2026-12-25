@@ -349,6 +349,12 @@ static NTSTATUS NTAPI dm_bus_dispatch( DEVICE_OBJECT* device, IRP* irp )
     return status;
 }
 
+const pciDev_t* DriverManager_GetPci( const DEVICE_OBJECT* pdo )
+{
+    DM_NODE* node = dm_node_from_pdo( pdo );
+    return node ? node->pci : NULL;
+}
+
 usb_device_t* DriverManager_AcquireUsb( const DEVICE_OBJECT* pdo )
 {
     DM_NODE* node = dm_node_from_pdo( pdo );

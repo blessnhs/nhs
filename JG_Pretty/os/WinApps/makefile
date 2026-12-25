@@ -11,6 +11,15 @@ CFLAGS32 = -target i386-unknown-windows -ffreestanding -fno-stack-protector \
 # Drivers that really run a device (WDM, see Kernel/64bit/source/DriverKit.h)
 NIC_DRIVERS = Drivers/pcnet32.sys Drivers/rtl8139.sys Drivers/usbrndis.sys
 
+# Built-in Wi-Fi (RTL8821CE): unchanged Linux sources (Drivers/rtw88), a small layer that replaces the Linux
+# functions (Drivers/rtw88/compat) and Drivers/rtwlane.c, which connects them to JG OS. The firmware is inside the .sys
+RTW88_SOURCES = $(wildcard Drivers/rtw88/*.c) Drivers/rtw88/compat/jglinux.c Drivers/rtwlane.c
+RTW88_OBJECTS = $(RTW88_SOURCES:.c=.obj)
+RTW88_CFLAGS  = -target x86_64-w64-windows-gnu -ffreestanding -fno-stack-protector -mno-stack-arg-probe \
+                -mno-red-zone -mgeneral-regs-only -mno-ms-bitfields -O2 -Wall -Wno-pointer-sign -Wno-unused-variable \
+                -Wno-unused-but-set-variable -Wno-unused-function -Wno-address-of-packed-member \
+                -nostdinc -IDrivers -IDrivers/rtw88/compat -include Drivers/rtw88/compat/jglinux.h
+
 .PHONY: all clean
 
 # Note: videoplayer.exe is prebuilt with FFmpeg by videoplayer_build.sh
@@ -241,8 +250,14 @@ $(NIC_DRIVERS:.sys=.obj): Drivers/jgnic.h ../Kernel/64bit/source/DriverKit.h
 $(NIC_DRIVERS): Drivers/%.sys: Drivers/%.obj ntoskrnl.lib jgos.lib
 	$(LLD_LINK) /subsystem:native /driver /nodefaultlib /entry:DriverEntry /out:$@ $^
 
+$(RTW88_OBJECTS): %.obj: %.c $(wildcard Drivers/rtw88/*.h Drivers/rtw88/compat/*.h) ../Kernel/64bit/source/DriverKit.h
+	$(CLANG) $(RTW88_CFLAGS) -c -o $@ $<
+Drivers/rtwlane.obj: Drivers/rtw88/rtw8821c_fw.bin
+Drivers/rtwlane.sys: $(RTW88_OBJECTS) ntoskrnl.lib jgos.lib
+	$(LLD_LINK) /subsystem:native /driver /nodefaultlib /entry:DriverEntry /opt:ref /out:$@ $^
+
 clean:
-	rm -f *.obj *.lib *.exp *.exe */*.exe $(VIDEO_CODEC_OBJECTS)
+	rm -f *.obj *.lib *.exp *.exe */*.exe $(VIDEO_CODEC_OBJECTS) $(RTW88_OBJECTS)
 
 calendar.obj: calendar.c utf8_euckr.h
 calendar/calendar.exe: calendar.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib

@@ -34,3 +34,7 @@ EXPORTS
     ZwClose
     memcpy
     memset
+    KeQueryPerformanceCounter
+    IoGetDeviceProperty
+    HalGetBusDataByOffset
+    HalSetBusDataByOffset

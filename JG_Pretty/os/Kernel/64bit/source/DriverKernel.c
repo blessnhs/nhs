@@ -27,6 +27,8 @@
 #define DK_MAX_THREADS      32
 #define DK_MAX_INTERRUPTS   16
 #define DK_MAX_ADAPTERS     4
+#define DK_MAX_WLANS        2
+#define DK_WLAN_RING        ( 1024 * 1024 )     // 앱이 아직 읽지 않은 무선 프레임
 #define DK_MAX_IMAGESIZE    ( 16 * 1024 * 1024 )
 #define DK_IRP_TIMEOUT_MS   10000
 #define DK_TYPE_THREAD      6
@@ -369,6 +371,16 @@ static void NTAPI dk_KeStallExecutionProcessor( ULONG microseconds )
     while( ReadTSC() - start < ( QWORD )microseconds * gs_tscPerUs ) Pause();
 }
 
+/* 부팅한 뒤의 시간, 10MHz */
+static LARGE_INTEGER NTAPI dk_KeQueryPerformanceCounter( LARGE_INTEGER* frequency )
+{
+    LARGE_INTEGER now;
+    QWORD tsc = ReadTSC();
+    now.QuadPart = ( LONGLONG )( tsc / gs_tscPerUs * 10 + tsc % gs_tscPerUs * 10 / gs_tscPerUs );
+    if( frequency ) frequency->QuadPart = 10000000;
+    return now;
+}
+
 static void dk_thread_release( DK_THREAD* t ) { __sync_fetch_and_sub( &t->refs, 1 ); }
 
 static DK_THREAD* dk_current_thread( void )
@@ -576,6 +588,61 @@ NTSTATUS DriverKernel_CallPnp( DEVICE_OBJECT* pdo, UCHAR minor, CM_RESOURCE_LIST
 }
 
 /* ---------------------------------------------------------------------------
+ * PCI 장치의 위치와 설정 공간
+ * ------------------------------------------------------------------------- */
+static NTSTATUS NTAPI dk_IoGetDeviceProperty( DEVICE_OBJECT* pdo, ULONG property, ULONG length, PVOID buffer, ULONG* resultLength )
+{
+    const pciDev_t* pci = DriverManager_GetPci( pdo );
+    if( !pci || ( property != DevicePropertyBusNumber && property != DevicePropertyAddress ) ) return STATUS_NOT_SUPPORTED;
+    *resultLength = sizeof( ULONG );
+    if( length < sizeof( ULONG ) ) return STATUS_BUFFER_TOO_SMALL;
+    *( ULONG* )buffer = ( property == DevicePropertyBusNumber ) ? pci->bus : ( ULONG )( pci->device << 16 | pci->func );
+    return STATUS_SUCCESS;
+}
+
+static ULONG dk_bus_data( ULONG type, ULONG bus, ULONG slot, BYTE* data, ULONG offset, ULONG length, BOOL write )
+{
+    pciDev_t d;
+    if( type != PCIConfiguration || bus > 255 || slot > 255 || offset >= 256 ) return 0;
+    MemSet( &d, 0, sizeof( d ) );
+    d.bus = ( uint8_t )bus;
+    d.device = ( uint8_t )( slot & 31 );
+    d.func = ( uint8_t )( slot >> 5 );
+    length = MIN( length, 256 - offset );
+    // 맞는 곳은 한 번에 읽고 쓴다: 바이트로 나누어 쓰면 값이 달라지는 레지스터가 있다
+    for( ULONG done = 0 ; done < length ; )
+    {
+        ULONG at = offset + done, left = length - done;
+        ULONG size = ( !( at & 3 ) && left >= 4 ) ? 4 : ( !( at & 1 ) && left >= 2 ) ? 2 : 1;
+        DWORD value = 0;
+        if( write )
+        {
+            MemCpy( &value, data + done, ( int )size );
+            if( size == 4 ) pci_configWrite_dword( &d, ( uint8_t )at, value );
+            else if( size == 2 ) pci_configWrite_word( &d, ( uint8_t )at, ( uint16_t )value );
+            else pci_configWrite_byte( &d, ( uint8_t )at, ( uint8_t )value );
+        }
+        else
+        {
+            value = pci_configRead( &d, ( uint8_t )at, ( uint8_t )size );
+            MemCpy( data + done, &value, ( int )size );
+        }
+        done += size;
+    }
+    return length;
+}
+
+static ULONG NTAPI dk_HalGetBusDataByOffset( ULONG type, ULONG bus, ULONG slot, PVOID buffer, ULONG offset, ULONG length )
+{
+    return dk_bus_data( type, bus, slot, ( BYTE* )buffer, offset, length, FALSE );
+}
+
+static ULONG NTAPI dk_HalSetBusDataByOffset( ULONG type, ULONG bus, ULONG slot, PVOID buffer, ULONG offset, ULONG length )
+{
+    return dk_bus_data( type, bus, slot, ( BYTE* )buffer, offset, length, TRUE );
+}
+
+/* ---------------------------------------------------------------------------
  * 네트워크 (jgos.sys)
  * ------------------------------------------------------------------------- */
 typedef struct
@@ -698,6 +765,167 @@ static void NTAPI dk_JgNetIndicateReceive( PVOID adapter, const void* frame, ULO
 {
     DK_ADAPTER* a = ( DK_ADAPTER* )adapter;
     if( a && a->alive && length >= 14 ) netdev_rx_add_queue( a->dev, ( char* )frame, length );
+}
+
+/* ---------------------------------------------------------------------------
+ * 무선랜 (jgos.sys). 드라이버와 WinApps/wifimgr.exe 사이를 잇는다
+ * ------------------------------------------------------------------------- */
+typedef struct
+{
+    volatile BOOL    alive;
+    volatile int     users;                             // 드라이버의 함수를 부르고 있는 앱
+    JG_WLAN_ADAPTER  adapter;
+    char             name[ 32 ];
+    BYTE*            ring;                              // [길이 2][rssi 1][0][프레임, 4바이트 정렬] ...
+    DWORD            head, tail;                        // 쓸 곳, 읽을 곳 (계속 커지는 값)
+    DWORD            dropped;
+} DK_WLAN;
+
+static DK_WLAN  gs_wlans[ DK_MAX_WLANS ];
+static SPINLOCK gs_wlanLock;
+
+static PVOID NTAPI dk_JgWlanRegisterAdapter( const JG_WLAN_ADAPTER* adapter )
+{
+    DK_WLAN* w = NULL;
+    if( adapter->Size != sizeof( *adapter ) ) return NULL;
+    for( int i = 0 ; i < DK_MAX_WLANS && !w ; i++ )
+        if( !gs_wlans[ i ].alive && gs_wlans[ i ].users == 0 ) w = &gs_wlans[ i ];
+    if( !w ) return NULL;
+    if( !w->ring ) w->ring = ( BYTE* )AllocateMemory( DK_WLAN_RING );
+    if( !w->ring ) return NULL;
+    w->adapter = *adapter;
+    Inf_CopyText( w->name, adapter->Name, sizeof( w->name ) );
+    w->head = w->tail = w->dropped = 0;
+    w->alive = TRUE;
+    return w;
+}
+
+static void NTAPI dk_JgWlanUnregisterAdapter( PVOID adapter )
+{
+    DK_WLAN* w = ( DK_WLAN* )adapter;
+    if( !w ) return;
+    LockForSpinLock( &gs_wlanLock );
+    w->alive = FALSE;
+    UnlockForSpinLock( &gs_wlanLock );
+    while( w->users > 0 ) Sleep( 1 );
+}
+
+static void dk_ring_copy( DK_WLAN* w, DWORD at, BYTE* data, DWORD length, BOOL write )
+{
+    at %= DK_WLAN_RING;
+    DWORD first = MIN( length, DK_WLAN_RING - at );
+    if( write )
+    {
+        dk_memcpy( w->ring + at, data, first );
+        dk_memcpy( w->ring, data + first, length - first );
+    }
+    else
+    {
+        dk_memcpy( data, w->ring + at, first );
+        dk_memcpy( data + first, w->ring, length - first );
+    }
+}
+
+static void NTAPI dk_JgWlanIndicateReceive( PVOID adapter, const void* frame, ULONG length, LONG rssi )
+{
+    DK_WLAN* w = ( DK_WLAN* )adapter;
+    if( !w || !w->alive || !length || length > 16000 ) return;
+    BYTE header[ 4 ] = { ( BYTE )length, ( BYTE )( length >> 8 ), ( BYTE )( rssi < -127 ? -127 : rssi > 0 ? 0 : rssi ), 0 };
+    DWORD size = 4 + ( ( length + 3 ) & ~3U );
+    LockForSpinLock( &gs_wlanLock );
+    if( w->head - w->tail + size <= DK_WLAN_RING )
+    {
+        dk_ring_copy( w, w->head, header, 4, TRUE );
+        dk_ring_copy( w, w->head + 4, ( BYTE* )frame, length, TRUE );
+        w->head += size;
+    }
+    else w->dropped++;
+    UnlockForSpinLock( &gs_wlanLock );
+}
+
+static DK_WLAN* dk_wlan_acquire( DWORD index )
+{
+    DK_WLAN* w = NULL;
+    if( index >= DK_MAX_WLANS ) return NULL;
+    LockForSpinLock( &gs_wlanLock );
+    if( gs_wlans[ index ].alive )
+    {
+        w = &gs_wlans[ index ];
+        w->users++;
+    }
+    UnlockForSpinLock( &gs_wlanLock );
+    return w;
+}
+
+static void dk_wlan_release( DK_WLAN* w ) { __sync_fetch_and_sub( &w->users, 1 ); }
+
+BOOL DriverKernel_WlanGetInfo( DWORD index, DRIVER_WLAN_INFO* out )
+{
+    DK_WLAN* w = dk_wlan_acquire( index );
+    if( !w ) return FALSE;
+    MemSet( out, 0, sizeof( *out ) );
+    MemCpy( out->mac, w->adapter.Mac, 6 );
+    out->bands = w->adapter.Bands;
+    out->streams = w->adapter.Streams;
+    Inf_CopyText( out->name, w->name, sizeof( out->name ) );
+    dk_wlan_release( w );
+    return TRUE;
+}
+
+NTSTATUS DriverKernel_WlanControl( DWORD index, const JG_WLAN_REQUEST* request )
+{
+    DK_WLAN* w = dk_wlan_acquire( index );
+    if( !w ) return STATUS_DEVICE_NOT_CONNECTED;
+    JG_WLAN_REQUEST copy = *request;
+    NTSTATUS status = w->adapter.Control( w->adapter.Context, &copy );
+    if( copy.Code == JG_WLAN_START )                    // 전에 쌓인 프레임은 버린다
+    {
+        LockForSpinLock( &gs_wlanLock );
+        w->tail = w->head;
+        UnlockForSpinLock( &gs_wlanLock );
+    }
+    dk_wlan_release( w );
+    return status;
+}
+
+BOOL DriverKernel_WlanSend( DWORD index, const void* frame, DWORD length )
+{
+    DK_WLAN* w = dk_wlan_acquire( index );
+    if( !w ) return FALSE;
+    BOOL sent = w->adapter.Send( w->adapter.Context, frame, length ) ? TRUE : FALSE;
+    dk_wlan_release( w );
+    return sent;
+}
+
+/* 받은 프레임들을 링에 있던 모양 그대로 담는다. 돌려주는 값은 바이트 수, 어댑터가 없으면 -1 */
+int DriverKernel_WlanReceive( DWORD index, BYTE* buffer, DWORD capacity, DWORD timeoutMs )
+{
+    DK_WLAN* w = dk_wlan_acquire( index );
+    QWORD start = GetTickCount();
+    DWORD done = 0;
+    if( !w ) return -1;
+    while( w->alive && w->head == w->tail && GetTickCount() - start < timeoutMs ) Sleep( 1 );
+    while( w->alive )
+    {
+        BYTE header[ 4 ];
+        LockForSpinLock( &gs_wlanLock );
+        DWORD used = w->head - w->tail, size = 0;
+        if( used ) dk_ring_copy( w, w->tail, header, 4, FALSE );
+        if( used ) size = 4 + ( ( header[ 0 ] + header[ 1 ] * 256U + 3 ) & ~3U );
+        if( used && size > capacity ) w->tail += size;  // 앱의 버퍼보다 큰 프레임은 버린다
+        else if( used && size <= capacity - done )
+        {
+            dk_ring_copy( w, w->tail, buffer + done, size, FALSE );
+            w->tail += size;
+            done += size;
+        }
+        else used = 0;
+        UnlockForSpinLock( &gs_wlanLock );
+        if( !used ) break;
+    }
+    if( !w->alive && !done ) done = ( DWORD )-1;
+    dk_wlan_release( w );
+    return ( int )done;
 }
 
 /* ---------------------------------------------------------------------------
@@ -846,13 +1074,15 @@ static const struct { const char* name; void* function; } gs_ntExports[] = {
     DK_EXPORT( KeAcquireSpinLockRaiseToDpc ), DK_EXPORT( KeReleaseSpinLock ),
     DK_EXPORT( IoConnectInterrupt ), DK_EXPORT( IoDisconnectInterrupt ),
     DK_EXPORT( KeInitializeEvent ), DK_EXPORT( KeSetEvent ), DK_EXPORT( KeClearEvent ), DK_EXPORT( KeWaitForSingleObject ),
-    DK_EXPORT( KeDelayExecutionThread ), DK_EXPORT( KeStallExecutionProcessor ),
+    DK_EXPORT( KeDelayExecutionThread ), DK_EXPORT( KeStallExecutionProcessor ), DK_EXPORT( KeQueryPerformanceCounter ),
+    DK_EXPORT( IoGetDeviceProperty ), DK_EXPORT( HalGetBusDataByOffset ), DK_EXPORT( HalSetBusDataByOffset ),
     DK_EXPORT( PsCreateSystemThread ), DK_EXPORT( PsTerminateSystemThread ),
     DK_EXPORT( ObReferenceObjectByHandle ), DK_EXPORT( ObfDereferenceObject ), DK_EXPORT( ZwClose ),
     DK_EXPORT( IoCreateDevice ), DK_EXPORT( IoDeleteDevice ), DK_EXPORT( IoAttachDeviceToDeviceStack ), DK_EXPORT( IoDetachDevice ),
     DK_EXPORT( IofCallDriver ), DK_EXPORT( IofCompleteRequest ),
 }, gs_jgExports[] = {
     DK_EXPORT( JgNetRegisterAdapter ), DK_EXPORT( JgNetUnregisterAdapter ), DK_EXPORT( JgNetIndicateReceive ), DK_EXPORT( JgNetSetLink ),
+    DK_EXPORT( JgWlanRegisterAdapter ), DK_EXPORT( JgWlanUnregisterAdapter ), DK_EXPORT( JgWlanIndicateReceive ),
     DK_EXPORT( JgUsbGetDevice ), DK_EXPORT( JgUsbGetEndpoint ), DK_EXPORT( JgUsbControl ), DK_EXPORT( JgUsbBulk ),
 };
 
@@ -1087,6 +1317,7 @@ void DriverKernel_Initialize( void )
     InitializeSpinLock( &gs_interruptLock );
     InitializeSpinLock( &gs_dpcLock );
     InitializeSpinLock( &gs_netLock );
+    InitializeSpinLock( &gs_wlanLock );
     // KeStallExecutionProcessor()가 쓸 TSC 속도를 잰다
     QWORD tick = GetTickCount();
     while( GetTickCount() == tick ) Pause();

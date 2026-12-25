@@ -49,6 +49,7 @@ typedef struct _LIST_ENTRY { struct _LIST_ENTRY *Flink, *Blink; } LIST_ENTRY;
 #define STATUS_NO_SUCH_DEVICE               ((NTSTATUS)0xC000000E)
 #define STATUS_INVALID_DEVICE_REQUEST       ((NTSTATUS)0xC0000010)
 #define STATUS_MORE_PROCESSING_REQUIRED     ((NTSTATUS)0xC0000016)
+#define STATUS_BUFFER_TOO_SMALL             ((NTSTATUS)0xC0000023)
 #define STATUS_INVALID_IMAGE_FORMAT         ((NTSTATUS)0xC000007B)
 #define STATUS_INSUFFICIENT_RESOURCES       ((NTSTATUS)0xC000009A)
 #define STATUS_DEVICE_NOT_CONNECTED         ((NTSTATUS)0xC000009D)
@@ -57,6 +58,10 @@ typedef struct _LIST_ENTRY { struct _LIST_ENTRY *Flink, *Blink; } LIST_ENTRY;
 #define STATUS_IO_DEVICE_ERROR              ((NTSTATUS)0xC0000185)
 #define STATUS_DEVICE_CONFIGURATION_ERROR   ((NTSTATUS)0xC0000182)
 #define STATUS_ENTRYPOINT_NOT_FOUND         ((NTSTATUS)0xC0000139)
+
+#define DevicePropertyBusNumber             14
+#define DevicePropertyAddress               16  /* PCI: 장치 번호 << 16 | 기능 번호 */
+#define PCIConfiguration                    4   /* slot: 장치 번호 | 기능 번호 << 5 */
 
 #define PASSIVE_LEVEL                       0
 #define DISPATCH_LEVEL                      2
@@ -323,6 +328,43 @@ typedef struct
     UCHAR   InterfaceClass, InterfaceSubClass, InterfaceProtocol;
 } JG_USB_ENDPOINT;
 
+/* 무선랜 어댑터. 드라이버는 802.11 프레임을 그대로 주고받고, 공유기 접속(인증, 연결, WPA2)은 wifimgr.exe가 한다.
+ * 값은 WinApps/jgwlan.h와 같아야 한다 */
+#define JG_WLAN_START                       1   /* 전원을 켜고 받을 준비를 한다. 이미 켜져 있으면 성공이다 */
+#define JG_WLAN_STOP                        2
+#define JG_WLAN_SCAN_BEGIN                  3
+#define JG_WLAN_SCAN_END                    4
+#define JG_WLAN_SET_CHANNEL                 5   /* Channel */
+#define JG_WLAN_JOIN                        6   /* Bssid, BeaconInterval: 이 공유기와 인증을 시작한다 */
+#define JG_WLAN_ASSOCIATED                  7   /* Aid, Capability, HtSupported...: 연결되었다 */
+#define JG_WLAN_LEAVE                       8
+
+typedef struct
+{
+    ULONG   Code;
+    UCHAR   Channel;
+    UCHAR   Bssid[ 6 ];
+    UCHAR   HtSupported;                        /* 802.11n으로 연결했다 */
+    USHORT  BeaconInterval, Aid, Capability;
+    USHORT  HtCapability;                       /* 공유기의 HT 능력 */
+    UCHAR   HtMcs[ 4 ];                         /* 공유기가 받는 MCS 0~31 */
+    UCHAR   DtimPeriod, Reserved[ 3 ];
+} JG_WLAN_REQUEST;
+
+typedef struct
+{
+    ULONG       Size;                           /* sizeof( JG_WLAN_ADAPTER ) */
+    UCHAR       Mac[ 6 ];
+    UCHAR       Bands;                          /* 1: 2.4GHz, 2: 5GHz */
+    UCHAR       Streams;
+    const char* Name;                           /* 칩 이름 */
+    PVOID       Context;
+    /* 스레드에서 부른다. 끝날 때까지 기다려도 된다 */
+    NTSTATUS    ( NTAPI *Control )( PVOID context, const JG_WLAN_REQUEST* request );
+    /* 802.11 프레임(FCS 제외) 하나를 보낸다. 버퍼가 없으면 FALSE */
+    BOOLEAN     ( NTAPI *Send )( PVOID context, const void* frame, ULONG length );
+} JG_WLAN_ADAPTER;
+
 #ifdef _WIN32
 /* ntoskrnl.exe / hal.dll */
 DK_IMPORT PVOID     ExAllocatePoolWithTag(ULONG type, SIZE_T size, ULONG tag);
@@ -355,6 +397,10 @@ DK_IMPORT void      KeClearEvent(KEVENT* event);
 DK_IMPORT NTSTATUS  KeWaitForSingleObject(PVOID object, ULONG reason, CHAR mode, BOOLEAN alertable, LARGE_INTEGER* timeout);
 DK_IMPORT NTSTATUS  KeDelayExecutionThread(CHAR mode, BOOLEAN alertable, LARGE_INTEGER* interval);
 DK_IMPORT void      KeStallExecutionProcessor(ULONG microseconds);
+DK_IMPORT LARGE_INTEGER KeQueryPerformanceCounter(LARGE_INTEGER* frequency);
+DK_IMPORT NTSTATUS  IoGetDeviceProperty(DEVICE_OBJECT* pdo, ULONG property, ULONG length, PVOID buffer, ULONG* resultLength);
+DK_IMPORT ULONG     HalGetBusDataByOffset(ULONG type, ULONG bus, ULONG slot, PVOID buffer, ULONG offset, ULONG length);
+DK_IMPORT ULONG     HalSetBusDataByOffset(ULONG type, ULONG bus, ULONG slot, PVOID buffer, ULONG offset, ULONG length);
 DK_IMPORT NTSTATUS  PsCreateSystemThread(HANDLE* thread, ULONG access, PVOID attributes, HANDLE process, PVOID clientId,
                                          PKSTART_ROUTINE routine, PVOID context);
 DK_IMPORT NTSTATUS  PsTerminateSystemThread(NTSTATUS status);
@@ -387,6 +433,10 @@ DK_IMPORT PVOID     JgNetRegisterAdapter(const UCHAR mac[ 6 ], PJG_NET_SEND send
 DK_IMPORT void      JgNetUnregisterAdapter(PVOID adapter);
 DK_IMPORT void      JgNetIndicateReceive(PVOID adapter, const void* frame, ULONG length);
 DK_IMPORT void      JgNetSetLink(PVOID adapter, BOOLEAN up);
+DK_IMPORT PVOID     JgWlanRegisterAdapter(const JG_WLAN_ADAPTER* adapter);
+DK_IMPORT void      JgWlanUnregisterAdapter(PVOID adapter);
+/* FCS를 뺀 802.11 프레임을 받았다. rssi는 dBm이다. DPC에서 불러도 된다 */
+DK_IMPORT void      JgWlanIndicateReceive(PVOID adapter, const void* frame, ULONG length, LONG rssi);
 DK_IMPORT NTSTATUS  JgUsbGetDevice(DEVICE_OBJECT* pdo, JG_USB_DEVICE* info);
 DK_IMPORT NTSTATUS  JgUsbGetEndpoint(DEVICE_OBJECT* pdo, ULONG index, JG_USB_ENDPOINT* endpoint);
 DK_IMPORT NTSTATUS  JgUsbControl(DEVICE_OBJECT* pdo, UCHAR requestType, UCHAR request, USHORT value, USHORT index,

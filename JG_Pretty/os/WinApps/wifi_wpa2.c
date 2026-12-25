@@ -515,10 +515,10 @@ static void fill_80211_hdr(BYTE* hdr, BYTE fc0, BYTE fc1, WORD dur,
     wr16_le(hdr + 22, (WORD)(seq << 4));
 }
 
-static void upsert_bss(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE bssid[6],
-                       BYTE ch, int rssi, int secMode, WORD capab, int hasRsn, int ht)
+static RTW_BSS_INFO* upsert_bss(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE bssid[6],
+                                BYTE ch, int rssi, int secMode, WORD capab, int hasRsn, int ht)
 {
-    if (!ssid || !ssid[0]) return;
+    if (!ssid || !ssid[0]) return NULL;
     int match = -1;
     for (int i = 0; i < ctx->scanCount; i++) {
         if (memcmp(ctx->scanList[i].bssid, bssid, 6) == 0) { match = i; break; }
@@ -530,9 +530,10 @@ static void upsert_bss(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE bssid[6]
             int worst = 0;
             for (int i = 1; i < ctx->scanCount; i++)
                 if (ctx->scanList[i].rssiDbm < ctx->scanList[worst].rssiDbm) worst = i;
-            if (rssi <= ctx->scanList[worst].rssiDbm) return;
+            if (rssi <= ctx->scanList[worst].rssiDbm) return NULL;
             match = worst;
         }
+        ctx->scanList[match].dtim = 0;
     }
     RTW_BSS_INFO* b = &ctx->scanList[match];
     memcpy(b->ssid, ssid, 33); b->ssid[32] = '\0';
@@ -545,6 +546,7 @@ static void upsert_bss(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE bssid[6]
     b->ht      = (BYTE)ht;
     b->valid   = 1;
     b->lastTick = GetTickCount();
+    return b;
 }
 
 static void parse_beacon_or_probe(WIFI_SUPP_CTX* ctx, const BYTE* frame, DWORD len, int rssi)
@@ -555,6 +557,8 @@ static void parse_beacon_or_probe(WIFI_SUPP_CTX* ctx, const BYTE* frame, DWORD l
     BYTE dsCh = ctx->hw->curChannel;
     char ssid[34] = {0};
     int hasRsn = 0, hasWpa1 = 0, ht = 0;
+    WORD htCap = 0;
+    BYTE htMcs[4] = {0}, dtim = 0;
     int sec = (capab & 0x0010U) ? WIFI_SEC_WPA2_PSK : WIFI_SEC_OPEN;
 
     DWORD off = 36;
@@ -573,6 +577,10 @@ static void parse_beacon_or_probe(WIFI_SUPP_CTX* ctx, const BYTE* frame, DWORD l
             ht |= 1;
         } else if (eid == 45 && elen >= 26) {
             ht |= 2;
+            htCap = rd16_le(val);
+            memcpy(htMcs, val + 3, 4);
+        } else if (eid == 5 && elen >= 4) {
+            dtim = val[1];
         } else if (eid == 48 && elen >= 8) {
             hasRsn = 1;
             sec = WIFI_SEC_WPA2_PSK;
@@ -599,7 +607,12 @@ static void parse_beacon_or_probe(WIFI_SUPP_CTX* ctx, const BYTE* frame, DWORD l
         off += 2 + elen;
     }
     (void)hasWpa1;
-    upsert_bss(ctx, ssid, bssid, dsCh, rssi, sec, capab, hasRsn, ht == 3);
+    RTW_BSS_INFO* b = upsert_bss(ctx, ssid, bssid, dsCh, rssi, sec, capab, hasRsn, ht == 3);
+    if (!b) return;
+    b->htCap = htCap;
+    memcpy(b->htMcs, htMcs, 4);
+    b->beaconInt = rd16_le(frame + 32);
+    if (dtim) b->dtim = dtim;       /* only beacons carry it */
 }
 
 static int ch_is_radar(BYTE ch) { return ch >= 52 && ch <= 144; }
@@ -1195,6 +1208,7 @@ int wifi_scan_channels(WIFI_SUPP_CTX* ctx, const char* optionalProbeSsid)
     ctx->scanCount = 0;
     rtw8822b_set_link_state(ctx->hw, NULL, 0);
     supp_log(ctx, "[SCAN] Sweeping 2.4GHz + 5GHz channels via RF Probe/Beacon...");
+    rtw8822b_set_scanning(ctx->hw, 1);
 
     for (size_t i = 0; i < sizeof(scanChs); i++) {
         BYTE ch = scanChs[i];
@@ -1202,12 +1216,17 @@ int wifi_scan_channels(WIFI_SUPP_CTX* ctx, const char* optionalProbeSsid)
         /* Channels shared with radar: only listen. A beacon comes every 102 ms. */
         DWORD waitMs = (i < 12) ? 80 : 65;
         if (ch_is_radar(ch)) waitMs = 125;
-        else send_probe_req(ctx, optionalProbeSsid, ch);
+        else {
+            /* Ask everybody, and by name for a hidden network */
+            send_probe_req(ctx, NULL, ch);
+            if (optionalProbeSsid && optionalProbeSsid[0]) send_probe_req(ctx, optionalProbeSsid, ch);
+        }
         DWORD endTick = GetTickCount() + waitMs;
         while ((int)(endTick - GetTickCount()) > 0) {
             poll_air(ctx, rxScratch, sizeof(rxScratch), 12);
         }
     }
+    rtw8822b_set_scanning(ctx->hw, 0);
 
     char msg[128];
     snprintf(msg, sizeof(msg), "[SCAN] Sweep complete: %d live AP beacon/probe entries captured.", ctx->scanCount);
@@ -1264,10 +1283,12 @@ static void send_assoc_req(WIFI_SUPP_CTX* ctx)
         p += 22;
     }
     if (ctx->useHt) {
-        /* 802.11n, 20 MHz, two streams, short guard interval, up to 32KB per burst; needs WMM */
+        /* 802.11n, 20 MHz, one or two streams, short guard interval, up to 32KB per burst; needs WMM */
         static const BYTE ht[28] = {45, 26, 0x2C, 0x00, 0x1E, 0xFF, 0xFF};
         static const BYTE wmm[9] = {221, 7, 0x00, 0x50, 0xF2, 0x02, 0x00, 0x01, 0x00};
-        memcpy(pkt + p, ht, 28); p += 28;
+        memcpy(pkt + p, ht, 28);
+        if (ctx->hw->rxStreams < 2) pkt[p + 6] = 0;
+        p += 28;
         memcpy(pkt + p, wmm, 9); p += 9;
     }
 
@@ -1340,8 +1361,19 @@ int wifi_connect_ap(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE* optBssid,
         if (ctx->htOff == 1) { memcpy(ctx->htOffAp, ctx->bssid, 6); ctx->htOff = 2; }
         ctx->useHt  = ap && ap->ht && !(ctx->htOff && memcmp(ctx->htOffAp, ctx->bssid, 6) == 0);
         ctx->txFast = ap && ap->rssiDbm >= -62;
+        memset(&ctx->hw->link, 0, sizeof(ctx->hw->link));
+        if (ap) {
+            JG_WLAN_REQUEST* l = &ctx->hw->link;
+            l->beaconInterval = ap->beaconInt;
+            l->dtimPeriod     = ap->dtim;
+            l->capability     = ap->capab;
+            l->htSupported    = (BYTE)ctx->useHt;
+            l->htCapability   = ap->htCap;
+            memcpy(l->htMcs, ap->htMcs, 4);
+        }
         if (wifi_connect_attempt(ctx) == 0) {
-            supp_log(ctx, ctx->useHt ? "[80211n] Connected with 802.11n (up to 144 Mbps receive)." :
+            supp_log(ctx, ctx->useHt ? (ctx->hw->rxStreams < 2 ? "[80211n] Connected with 802.11n (up to 72 Mbps)." :
+                                        "[80211n] Connected with 802.11n (up to 144 Mbps receive).") :
                                        "[MLME] Connected with 802.11a/g (up to 54 Mbps).");
             return 0;
         }
@@ -1440,6 +1472,8 @@ static int wifi_connect_attempt(WIFI_SUPP_CTX* ctx)
     }
     snprintf(msg, sizeof(msg), "[MLME] Associated (AID=%u)!", (unsigned)ctx->aid);
     supp_log(ctx, msg);
+    ctx->hw->link.aid = ctx->aid;
+    if (ctx->hw->builtIn) rtw8822b_set_link_state(ctx->hw, ctx->bssid, 1);  /* it wants to know before data flows */
 
     /* 3. WPA2-PSK 4-Way Handshake */
     if (ctx->targetSec == WIFI_SEC_WPA2_PSK) {
