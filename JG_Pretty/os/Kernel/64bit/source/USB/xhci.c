@@ -652,6 +652,7 @@ static void xhci_resetSlotRings(xhci_t* x, uint8_t slotNr)
         ep->tdFirst = 0;
         ep->tdLast = 0;
         ep->tdOpen = false;
+        ep->tdHeld = 0;
         ep->tdDone = false;
         ep->tdDataResidual = 0;
         ep->transferError = 0;
@@ -896,6 +897,11 @@ static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTR
     textColor(TEXT);
   #endif
 
+    // The xHC may look for the next TRB on its own, without a doorbell. So the first TRB of a
+    // transfer gets the wrong cycle bit until the whole transfer is on the ring: when the xHC
+    // took it before IOC was set, the transfer was carried out but its end was never reported.
+    bool firstTRB = false;
+
     // Register the TRB as part of the current transfer before the xHC can see it
     {
         xhci_endpoint_t* ep = &x->slots[slotNr-1]->endpoints[DCI-1];
@@ -906,6 +912,9 @@ static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTR
             ep->tdDataResidual = 0;
             ep->tdFirst = trbPhys;
             ep->tdOpen = true;
+            ep->tdHeld = ep->virtEnqTransferRingPtr;
+            ep->tdHeldCycle = ep->TransferRingProducerCycleState;
+            firstTRB = true;
         }
         ep->tdLast = trbPhys;
     }
@@ -923,7 +932,7 @@ static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTR
     dstDw[1] = srcDw[1];
     dstDw[2] = srcDw[2];
     __asm__ volatile("sfence" ::: "memory");
-    dstDw[3] = srcDw[3];
+    dstDw[3] = firstTRB ? srcDw[3] ^ 1U : srcDw[3];
 
     x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr++;
     x->slots[slotNr-1]->endpoints[DCI-1].TransferCounter++;
@@ -947,6 +956,7 @@ static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTR
     return destination;
 }
 
+// Marks the end of the ring, then hands the finished transfer to the xHC
 static void xhci_setEnqueueTransferPtr(xhci_t* x, uint8_t slotNr, uint8_t DCI)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -958,6 +968,15 @@ static void xhci_setEnqueueTransferPtr(xhci_t* x, uint8_t slotNr, uint8_t DCI)
     xhci_xfer_NormalTRB_t transfer = {0};
     transfer.cycle = !x->slots[slotNr - 1]->endpoints[DCI - 1].TransferRingProducerCycleState; // Enq Ptr is marked in the Transfer Ring itself by a transition of the Cycle bit.
     MemCpy(x->slots[slotNr - 1]->endpoints[DCI - 1].virtEnqTransferRingPtr, &transfer, sizeof(xhci_xfer_NormalTRB_t));
+
+    xhci_endpoint_t* ep = &x->slots[slotNr - 1]->endpoints[DCI - 1];
+    if (ep->tdHeld)
+    {
+        volatile uint32_t* dw = (volatile uint32_t*)(uintptr_t)ep->tdHeld;
+        __asm__ volatile("sfence" ::: "memory");
+        dw[3] = (dw[3] & ~1U) | (ep->tdHeldCycle ? 1U : 0U);
+        ep->tdHeld = 0;
+    }
 }
 
 
@@ -1572,7 +1591,26 @@ static bool xhci_stopAndFlushEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI, bo
     }
     if (state == 3) // Stopped -> advance TR Dequeue Pointer past the timed-out TRB
     {
-        uintptr_t enqPhys = paging_getPhysAddr(x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr);
+        xhci_endpoint_t* ep = &x->slots[slotNr-1]->endpoints[DCI-1];
+        uintptr_t enqPhys = paging_getPhysAddr(ep->virtEnqTransferRingPtr);
+
+        // The stopped endpoint tells how far the xHC came. Past the end: the transfer is done and
+        // only its event is missing.
+        xhci_endpointContext_t* out = xhci_outEndpoint(x, slotNr, DCI);
+        uint64_t deqPhys = ((uint64_t)out->TRdequeuePtrHi << 32) | ((uint64_t)out->TRdequeuePtrLo << 4);
+        if (!silent)
+        {
+            bool consumed = ep->tdFirst != 0 && (deqPhys == enqPhys || deqPhys == ep->tdLast + sizeof(xhci_xfer_NormalTRB_t));
+            if (ep->pendingTransfer)
+                DebugLog_Write("XHCI", "%s slot=%u dci=%u deq=0x%lX first=0x%lX last=0x%lX enq=0x%lX", consumed ? "LOST_EVENT" : "NOT_DONE",
+                               slotNr, DCI, deqPhys, (uint64_t)ep->tdFirst, (uint64_t)ep->tdLast, (uint64_t)enqPhys);
+            if (consumed && ep->pendingTransfer && !ep->tdDone)
+            {
+                ep->transferError = 1;
+                ep->transferResidual = 0;
+                ep->tdDone = true;
+            }
+        }
         xhci_TR_DequeuePointerTRB_t cmdDeq = {0};
         cmdDeq.NewTRDeqPtrLo = (uint32_t)(enqPhys & ~0xFULL) |
                                (x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState ? 1U : 0U);
@@ -2273,6 +2311,12 @@ void xhci_scheduleTransfer(usb_transfer_t* transfer)
     xhci_transaction_t* lastXTransaction = lastTransaction ? lastTransaction->data : 0;
     if (!lastXTransaction || !lastXTransaction->TD) // out of memory: there is nothing to wait for
     {
+        if (ep->tdHeld) // take the unfinished transfer off the ring
+        {
+            ep->virtEnqTransferRingPtr = ep->tdHeld;
+            ep->TransferRingProducerCycleState = ep->tdHeldCycle;
+            ep->tdHeld = 0;
+        }
         ep->tdOpen = false;
         ep->transferError = 5; // TRB error
         ep->pendingTransfer = false;

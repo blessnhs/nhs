@@ -843,9 +843,8 @@ BOOL InitializeUSBHDD( DWORD dwTotalSectorCount )
     return TRUE;
 }
 
-// Flash drives can answer "busy" for many seconds in the middle of a write while they erase
-// blocks. Aborting the command then only confuses them, so wait as long as other systems do.
-#define USB_MSD_IO_TIMEOUT 30000
+// Flash drives can answer "busy" for seconds in the middle of a write while they erase blocks
+#define USB_MSD_IO_TIMEOUT 10000
 
 BOOL USB_MSD_Flush(disk_t* disk)
 {
@@ -875,7 +874,7 @@ static bool usb_recoverMSD(usb_msd_t* msd)
     QWORD start = GetTickCount();
     QWORD limit = msd->failing ? 2000 : 20000;
     unsigned tries = 0;
-    msd->timeoutMs = msd->failing ? 1000 : 5000;
+    msd->timeoutMs = msd->failing ? 1000 : 2000;
     do
     {
         if ((tries++ % 5U) == 0U)

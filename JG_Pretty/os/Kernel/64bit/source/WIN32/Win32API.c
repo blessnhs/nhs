@@ -28,6 +28,7 @@
 #include "../AssemblyUtility.h"
 #include "../AUDIO/hda.h"
 #include "../DriverManager.h"
+#include "../NETWORK/rtl8169.h"
 
 #define H_FILE_BASE     0x1000ULL
 #define H_FIND_BASE     0x1800ULL
@@ -3768,9 +3769,7 @@ static netif_t* jg_find_netif_or_default(const char* ifName)
         netif_t* nf = netif_findbyname((char*)ifName);
         if (nf) return nf;
     }
-    if (netif_list.next && netif_list.next != &netif_list)
-        return netif_list.next;
-    return NULL;
+    return netif_get_default();
 }
 
 static void jg_fill_netif_info(netif_t* nf, JG_NET_IF_INFO* out)
@@ -3780,7 +3779,9 @@ static void jg_fill_netif_info(netif_t* nf, JG_NET_IF_INFO* out)
     if (nf->dev->name) k_strncpy(out->ifName, nf->dev->name, sizeof(out->ifName));
     MemCpy(out->mac, nf->dev->dev_addr, 6);
     out->cfgType = nf->cfg;
+    // eth0 has a fixed address until DHCP answers, also without a cable
     out->linkUp  = (nf->ip != 0) ? 1 : 0;
+    if (rtl8169_isAvailable() && !rtl8169_isLinkUp() && strcmp(out->ifName, "eth0") == 0) out->linkUp = 0;
     out->ip      = (DWORD)nf->ip;
     out->netmask = (DWORD)nf->netmask;
     out->gateway = (DWORD)nf->gw;

@@ -76,7 +76,7 @@ void Lock( MUTEX* pstMutex )
         // 자신이 아닌 경우는 잠긴 것이 해제될 때까지 대기
         {
             QWORD qwWaitStart = GetTickCount();
-            QWORD qwNextReportTick = qwWaitStart + 15000;
+            QWORD qwNextReportTick = qwWaitStart + 45000;   // a slow USB stick may keep the file system busy for half a minute
             int iReportCount = 0;
             while( CMPXCHG( &( pstMutex->bLockFlag ), 0, 1 ) == FALSE )
             {

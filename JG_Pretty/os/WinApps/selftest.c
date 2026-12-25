@@ -99,7 +99,23 @@ static void put(const char* s)
 }
 #define PUTF(...) do { char line_[400]; snprintf(line_, sizeof(line_), __VA_ARGS__); put(line_); } while (0)
 
-static void save_report(void) { g_saveOk = file_save(g_path, g_report, (DWORD)g_len); }
+/* One thread writes the file: the window must not wait for a slow USB stick. The checks do wait, so
+ * that the file tells which one the computer stopped in. */
+static volatile int g_saveAsked, g_saveDone;
+static void save_report(void) { __atomic_add_fetch(&g_saveAsked, 1, __ATOMIC_ACQ_REL); }
+static void save_wait(void) { int n = g_saveAsked; while (g_saveDone - n < 0 && !g_stop) Sleep(2); }
+
+static DWORD save_thread(void* arg)
+{
+    (void)arg;
+    while (1)
+    {
+        int n = g_saveAsked;
+        if (n != g_saveDone) { g_saveOk = file_save(g_path, g_report, (DWORD)g_len); g_saveDone = n; }
+        else Sleep(10);
+    }
+    return 0;
+}
 
 static void begin(int i)
 {
@@ -331,12 +347,14 @@ static void check_disk(void)
         GetDiskFreeSpaceExA(root, &avail, &total, &unused);
         PUTF("  %c: %s %s %s, 전체 %llu MB, 남은 공간 %llu MB\n", v[i].letter, v[i].fsName, v[i].busName, v[i].devName, total / 1048576, avail / 1048576);
         save_report();
+        save_wait();
         if (!disk_read(v[i].letter, t, sizeof(t))) ++bad;
         PUTF("     읽기: %s\n", t);
         if ((mine || g_allDrives) && !linux_fs)
         {
             PUTF("     쓰기 시험 시작\n");
             save_report();
+            save_wait();
             if (!disk_write(v[i].letter, t, sizeof(t))) ++bad;
             PUTF("     쓰기: %s\n", t);
             ++wrote;
@@ -397,6 +415,12 @@ static void check_net(void)
     if (!JG_NetGetIfInfo(0, &nf)) { finish(ST_NET, S_FAIL, wlan ? "연결된 네트워크 없음 (무선랜은 찾음)" : "네트워크 장치 없음"); return; }
     ip_text(nf.ip, ip, sizeof(ip)); ip_text(nf.gateway, gw, sizeof(gw)); ip_text(nf.dns1, dns, sizeof(dns));
     PUTF("  %.15s 주소 %s, 게이트웨이 %s, DNS %s, 카드 %02X:%02X:%02X:..\n", nf.ifName, ip, gw, dns, nf.mac[0], nf.mac[1], nf.mac[2]);
+    if (!nf.linkUp && nf.ip)
+    {
+        PUTF("  %.15s 연결 끊김: 위 주소는 기본값\n", nf.ifName);
+        finish(ST_NET, S_FAIL, wlan ? "연결 안 됨: 랜선을 꽂거나 와이파이에 연결하세요" : "연결 안 됨: 랜선을 꽂으세요");
+        return;
+    }
     if (!nf.ip) { finish(ST_NET, S_FAIL, "주소를 받지 못함 (랜선 또는 와이파이 연결 확인)"); return; }
     start = GetTickCount();
     if (!net_resolve("www.google.com", &addr)) { finish(ST_NET, S_FAIL, "주소는 있으나 이름 찾기(DNS)가 안 됨"); return; }
@@ -420,7 +444,7 @@ static DWORD auto_thread(void* arg)
 {
     static void (*const run[])(void) = { check_system, check_devices, check_memory, check_clock, check_disk, check_net };
     (void)arg;
-    for (int i = 0; i < COUNT(run) && !g_stop; ++i) { g_cur = i; begin(i); run[i](); }
+    for (int i = 0; i < COUNT(run) && !g_stop; ++i) { g_cur = i; begin(i); save_wait(); run[i](); save_wait(); }
     g_cur = ST_MANUAL;
     if (!g_stop) begin(ST_MANUAL);
     g_busy = 0;
@@ -760,7 +784,7 @@ static LRESULT test_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         case WM_DESTROY:
             g_stop = 1;
-            for (int i = 0; i < 100 && g_busy; ++i) Sleep(50);
+            for (int i = 0; i < 100 && (g_busy || g_saveDone != g_saveAsked); ++i) Sleep(50);
             PostQuitMessage(0);
             return 0;
     }
@@ -773,5 +797,6 @@ void WinMainCRTStartup(void)
     app_run(test_proc, "JGSelfTest", "Hardware Test", WIN_W, WIN_H);
     app_resizable();
     SetTimer(g_win, 1, 250, 0);
+    CloseHandle(CreateThread(0, 0, save_thread, 0, 0, 0));
     app_loop();
 }

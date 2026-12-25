@@ -478,6 +478,8 @@ typedef struct
    xhci_xfer_NormalTRB_t* virtDeqTransferRingPtr;
    xhci_xfer_NormalTRB_t* TransferRingbase;
    uint32_t               TransferCounter;
+   xhci_xfer_NormalTRB_t* tdHeld;         // first TRB of the transfer that is being built, not valid for the xHC yet
+   bool                   tdHeldCycle;    // its cycle bit once it is
 
    // Transfer currently on the ring. Events that do not point into it are stale.
    volatile uint64_t      tdFirst;        // physical address of its first TRB
