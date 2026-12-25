@@ -66,6 +66,7 @@ try {
 
     New-Item -ItemType Directory -Force "$usb\WinApps\Drivers" | Out-Null
     Copy-Item -Force "$src\WinApps\Drivers\*" "$usb\WinApps\Drivers\" -Include *.sys, *.inf, *.bin
+    Copy-Item -Force "$src\WinApps\jgtorrent\*.txt" "$usb\WinApps\jgtorrent\" -Exclude settings.txt
     Copy-Item -Force "$src\WinApps\jgrt.dll" "$usb\WinApps\"
     Write-Host '드라이버: 복사 완료'
 
