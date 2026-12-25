@@ -6306,7 +6306,6 @@ typedef struct {
     char channel[40];
     char duration[16];
     char views[28];
-    char thumb[320];     /* Shorts: signed address of the upright picture */
 } YT_VIDEO_ITEM;
 
 static int yt_extract_quoted_after(const char* p, const char* limit, const char* needle, char* out, int cap)
@@ -6672,7 +6671,6 @@ static int parse_youtube_shorts(const char* html, DWORD len, YT_VIDEO_ITEM* item
         {
             yt_extract_quoted_after(q, lim, "\"primaryText\":{\"content\":\"", it.title, sizeof(it.title));
             yt_extract_quoted_after(q, lim, "\"secondaryText\":{\"content\":\"", it.views, sizeof(it.views));
-            yt_extract_quoted_after(q, lim, "\"sources\":[{\"url\":\"", it.thumb, sizeof(it.thumb));
         }
         else if (k != 3)
         {
@@ -6680,9 +6678,7 @@ static int parse_youtube_shorts(const char* html, DWORD len, YT_VIDEO_ITEM* item
                 !yt_extract_quoted_after(q, lim, "\"headline\":{\"runs\":[{\"text\":\"", it.title, sizeof(it.title)))
                 yt_extract_quoted_after(q, lim, "\"title\":{\"runs\":[{\"text\":\"", it.title, sizeof(it.title));
             yt_extract_quoted_after(q, lim, "\"viewCountText\":{\"simpleText\":\"", it.views, sizeof(it.views));
-            yt_extract_quoted_after(q, lim, "\"thumbnails\":[{\"url\":\"", it.thumb, sizeof(it.thumb));
         }
-        if (strlen(it.thumb) >= sizeof(it.thumb) - 1) it.thumb[0] = '\0';     /* cut off: the signature would be wrong */
         items[count++] = it;
     }
     return count - have;
@@ -6769,8 +6765,8 @@ static void sh_append_shelf(TAB_STATE* t, const YT_VIDEO_ITEM* items, int count,
         char u[96];
         DOC_IMAGE* im = &t->images[t->imageCount++];
         memset(im, 0, sizeof(*im));
-        if (s_istarts(items[i].thumb, "https://")) s_copy(im->src, items[i].thumb, MAX_URL);
-        else snprintf(im->src, MAX_URL, "https://i.ytimg.com/vi/%s/hqdefault.jpg", items[i].id);
+        /* The page names an upright picture, but that one is WebP. The middle of this JPEG shows the same. */
+        snprintf(im->src, MAX_URL, "https://i.ytimg.com/vi/%s/hqdefault.jpg", items[i].id);
         snprintf(u, sizeof(u), "https://www.youtube.com/shorts/%s", items[i].id);
         im->linkIdx = doc_add_link(t, u);
         s_copy(im->alt, items[i].title[0] ? items[i].title : "YouTube Shorts", sizeof(im->alt));
@@ -6786,14 +6782,8 @@ static void sh_append_shelf(TAB_STATE* t, const YT_VIDEO_ITEM* items, int count,
     doc_compute_layout(t);
     for (int i = 0; i < added; i++)
     {
-        DOC_IMAGE* im = &t->images[first + i];
         snprintf(t->status, sizeof(t->status), "YouTube Shorts: loading picture %d/%d...", i + 1, added);
         load_inline_image(t, first + i);
-        if (!im->bgra && items[i].thumb[0])
-        {
-            snprintf(im->src, MAX_URL, "https://i.ytimg.com/vi/%s/hqdefault.jpg", items[i].id);
-            load_inline_image(t, first + i);
-        }
         if (t == g_tabs[g_activeTab] && ((i % 3) == 2 || i + 1 == added)) paint_all();
     }
 }
@@ -11254,14 +11244,19 @@ static void compose_frame(void)
                 int cx1 = baseX + c * (cardW + gap);
                 int cx2 = cx1 + cardW;
                 int cyTop = sy + 4, cyBot = sy + 4 + cardH;
-                if (cyTop < g_rcView.top + 1 || cyBot > g_rcView.bottom - 1) continue;
+                int cut = (cyTop < g_rcView.top + 1 || cyBot > g_rcView.bottom - 1);
+                if (cut && !ln->rowTall) continue;
 
                 int isHov = (im->linkIdx >= 0 && im->linkIdx == g_hoverLinkIdx);
-                mp_pill(dc, cx1, cyTop, cx2, cyBot, g_th.viewBg, isHov ? g_th.accent : g_th.tableBorder);
+                if (!cut) mp_pill(dc, cx1, cyTop, cx2, cyBot, g_th.viewBg, isHov ? g_th.accent : g_th.tableBorder);
 
                 int thumbBoxW = cardW - 12, thumbBoxH = cardH - 48;
                 int tx1 = cx1 + 6, ty1 = cyTop + 6;
-                fill_box(dc, tx1, ty1, tx1 + thumbBoxW, ty1 + thumbBoxH, g_th.quoteBg);
+                /* A tall card at the edge of the view is shown in part: v1..v2 of its picture box */
+                int v1 = ty1, v2 = ty1 + thumbBoxH;
+                if (v1 < g_rcView.top + 1) v1 = g_rcView.top + 1;
+                if (v2 > g_rcView.bottom - 1) v2 = g_rcView.bottom - 1;
+                if (v2 > v1) fill_box(dc, tx1, v1, tx1 + thumbBoxW, v2, g_th.quoteBg);
                 if (im->bgra && im->w > 0 && im->h > 0)
                 {
                     int dw = thumbBoxW, dh = (im->h * thumbBoxW) / im->w;
@@ -11276,6 +11271,11 @@ static void compose_frame(void)
                         dw = thumbBoxW; dh = thumbBoxH; dx = tx1; dy = ty1;
                         if (im->w * dh > im->h * dw) { srcW = im->h * dw / dh; if (srcW < 1) srcW = 1; srcX = (im->w - srcW) / 2; }
                         else { srcH = im->w * dh / dw; if (srcH < 1) srcH = 1; srcY = (im->h - srcH) / 2; }
+                        if (cut)
+                        {
+                            int top = srcY + srcH * (v1 - ty1) / thumbBoxH, bot = srcY + srcH * (v2 - ty1) / thumbBoxH;
+                            dy = v1; dh = v2 - v1; srcY = top; srcH = bot - top;
+                        }
                     }
                     BITMAPINFO bmi;
                     memset(&bmi, 0, sizeof(bmi));
@@ -11284,13 +11284,14 @@ static void compose_frame(void)
                     bmi.bmiHeader.biHeight = -im->h;
                     bmi.bmiHeader.biPlanes = 1;
                     bmi.bmiHeader.biBitCount = 32;
-                    StretchDIBits(dc, dx, dy, dw, dh, srcX, srcY, srcW, srcH, im->bgra, &bmi, 0, SRCCOPY);
+                    if (dh > 0 && srcH > 0) StretchDIBits(dc, dx, dy, dw, dh, srcX, srcY, srcW, srcH, im->bgra, &bmi, 0, SRCCOPY);
                 }
-                else
+                else if (!cut)
                 {
                     draw_str(dc, tx1 + (thumbBoxW - 80) / 2, ty1 + 60, "Loading...", 12, g_th.textMuted);
                 }
                 int maxCap = (cardW - 14) / CHAR_W;
+                if (cut && (cyTop + cardH - 37 < g_rcView.top + 1 || cyBot > g_rcView.bottom - 1)) continue;
                 draw_str(dc, cx1 + 7, cyTop + cardH - 37, im->alt, maxCap, isHov ? g_th.linkHover : g_th.textNormal);
                 if (ln->rowTall)
                 {
