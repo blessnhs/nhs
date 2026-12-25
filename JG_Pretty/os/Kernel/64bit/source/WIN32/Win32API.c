@@ -3946,6 +3946,16 @@ static int WIN32_ABI w32_JG_ReadDebugLog(char* outBuf, DWORD cap, DWORD* outLen)
     return 1;
 }
 
+// One line of a program for JGOSDBG.LOG
+static void WIN32_ABI w32_JG_WriteDebugLog(const char* tag, const char* text)
+{
+    char name[16], line[320];
+    if (!tag || !text) return;
+    k_strncpy(name, tag, sizeof(name) - 1);
+    k_strncpy(line, text, sizeof(line) - 1);
+    DebugLog_Write(name, "%s", line);
+}
+
 static int WIN32_ABI w32_JG_ImeIsKorean(void) { return HangulIME_IsKorean() ? 1 : 0; }
 static int WIN32_ABI w32_JG_ImeToggle(void)   { return HangulIME_Toggle() ? 1 : 0; }
 
@@ -4949,6 +4959,7 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_EnumTasks",              (void*)w32_JG_EnumTasks },
     { "JG_KillTask",               (void*)w32_JG_KillTask },
     { "JG_ReadDebugLog",           (void*)w32_JG_ReadDebugLog },
+    { "JG_WriteDebugLog",          (void*)w32_JG_WriteDebugLog },
     { "JG_ImeIsKorean",            (void*)w32_JG_ImeIsKorean },
     { "JG_ImeToggle",              (void*)w32_JG_ImeToggle },
     { "CreateIoCompletionPort",    (void*)w32_CreateIoCompletionPort },

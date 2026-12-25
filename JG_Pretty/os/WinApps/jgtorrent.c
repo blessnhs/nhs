@@ -618,10 +618,27 @@ static void draw_field(int i)
     if (g_focus == i) cv_fill(b.x + 6 + text_width(f->s + from, f->cur - from), b.y + 5, 2, 18, COL_ACCENT);
 }
 
+static volatile int g_volAsked = 1;                    /* a window with drives opened: volumes_read() by the thread */
+static void volumes_ask(void) { g_volAsked = 1; }
+
+/* Waits for the disk, so never from the window */
 static void volumes_read(void)
 {
-    g_volCount = JG_GetVolumes(g_vols, COUNT(g_vols), 0);
-    memset(g_volFree, 0xFF, sizeof(g_volFree));
+    VOLUME v[COUNT(g_vols)];
+    QWORD space, total, unused;
+    int n = JG_GetVolumes(v, COUNT(v), 0);
+    lock();
+    for (int i = 0; i < n; ++i) if (i >= g_volCount || g_vols[i].letter != v[i].letter) g_volFree[i] = ~0ULL;
+    memcpy(g_vols, v, sizeof(VOLUME) * (QWORD)n);
+    g_volCount = n;
+    unlock();
+    for (int i = 0; i < n; ++i)
+    {
+        char root[4] = {v[i].letter, ':', '/', 0};
+        space = 0;
+        GetDiskFreeSpaceExA(root, &space, &total, &unused);
+        g_volFree[i] = space;
+    }
 }
 
 static int dlg_buttons(BUTTON* b)
@@ -659,13 +676,11 @@ static int read_only_fs(const char* fs) { return same_text(fs, "ext4") || same_t
 /* The drive of dir: free space, red if need does not fit */
 static void volume_text(int x, int y, const char* dir, QWORD need)
 {
-    char s[96], a[32], root[4] = {dir[0], ':', '/', 0};
+    char s[96], a[32];
     for (int i = 0; i < g_volCount; ++i)
         if (low(g_vols[i].letter) == low(dir[0]))
         {
-            QWORD avail = 0, total = 0, free = 0;
-            if (g_volFree[i] == ~0ULL) g_volFree[i] = GetDiskFreeSpaceExA(root, &avail, &total, &free) ? free : 0;
-            size_text(g_volFree[i], a, sizeof(a));
+            if (g_volFree[i] == ~0ULL) str_copy(a, "확인 중", sizeof(a)); else size_text(g_volFree[i], a, sizeof(a));
             int bad = read_only_fs(g_vols[i].fsName) || need > g_volFree[i];
             if (read_only_fs(g_vols[i].fsName)) snprintf(s, sizeof(s), "%s: 읽기 전용이라 저장할 수 없음", g_vols[i].fsName);
             else snprintf(s, sizeof(s), "%s, 남은 공간 %s%s", g_vols[i].fsName, a, bad ? ": 모자람" : "");
@@ -815,14 +830,14 @@ static void add_open(BYTE* file, DWORD len)
     memset(g_addWant, 1, (QWORD)g_addMeta.fileCount);
     g_addFile = file; g_addLen = len;
     g_addScroll = 0;
-    volumes_read();
+    volumes_ask();
     field_set(0, g_set.dir);
     g_dlg = D_ADD; g_focus = 0;
 }
 
 static void magnet_open(const char* text)
 {
-    volumes_read();
+    volumes_ask();
     field_set(0, text);
     field_set(1, g_set.dir);
     g_dlg = D_MAGNET; g_focus = 0;
@@ -935,7 +950,7 @@ static void command(int id)
     if (id == B_MAGNET) { magnet_open(""); return; }
     if (id == B_SET)
     {
-        volumes_read();
+        volumes_ask();
         field_set(0, g_set.dir);
         field_num(1, g_set.maxDown); field_num(2, g_set.maxUp); field_num(3, g_set.maxPeers); field_num(4, g_set.port); field_num(5, g_set.ratio);
         g_setDht = g_set.dht != 0; g_setNat = g_set.nat != 0; g_setCrypt = g_set.crypt;
@@ -1093,8 +1108,11 @@ static void type_char(int c)
 /* A second start hands its file to the first one through this folder */
 static void inbox_push(BYTE* data, DWORD len, int magnet)
 {
-    if (g_inboxCount >= COUNT(g_inbox)) { free(data); return; }
-    g_inbox[g_inboxCount++] = (INBOX){data, len, magnet};
+    lock();
+    int full = g_inboxCount >= COUNT(g_inbox);
+    if (!full) g_inbox[g_inboxCount++] = (INBOX){data, len, magnet};
+    unlock();
+    if (full) free(data);
 }
 
 static void inbox_poll(void)
@@ -1126,11 +1144,27 @@ static void inbox_poll(void)
     }
 }
 
+/* Not in the timer of the window: a slow USB stick would stop all buttons */
+static DWORD inbox_main(void* arg)
+{
+    (void)arg;
+    for (int i = 0; !g_closing; ++i)
+    {
+        if (g_volAsked) { g_volAsked = 0; volumes_read(); }
+        if (i % 10 == 0) inbox_poll();
+        Sleep(100);
+    }
+    return 0;
+}
+
 static void inbox_show(void)
 {
-    if (g_dlg || !g_inboxCount) return;
+    if (g_dlg) return;
+    lock();
+    if (!g_inboxCount) { unlock(); return; }
     INBOX b = g_inbox[0];
     memmove(g_inbox, g_inbox + 1, sizeof(INBOX) * (QWORD)--g_inboxCount);
+    unlock();
     SetForegroundWindow(g_win);
     if (!b.magnet) { add_open(b.data, b.len); return; }
     char* s = (char*)b.data;
@@ -1179,7 +1213,6 @@ static LRESULT torrent_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         case WM_TIMER:
             if (g_closing) return 0;
             snapshot();
-            inbox_poll();
             inbox_show();
             redraw();
             return 0;
@@ -1237,5 +1270,6 @@ void WinMainCRTStartup(void)
     app_resizable();
     snapshot();
     SetTimer(g_win, 1, 1000, 0);
+    CreateThread(0, 0, inbox_main, 0, 0, 0);
     app_loop();
 }

@@ -216,7 +216,8 @@ static void formatSCSICommand(uint8_t SCSIcommand, struct usb_CommandBlockWrappe
 
     MemSet(cbw, 0, sizeof(struct usb_CommandBlockWrapper));
     cbw->CBWSignature  = CBWMagic;                      // magic
-    cbw->CBWTag        = 0x42424200 | SCSIcommand;      // device echoes this field in the CSWTag field of the associated CSW
+    // A new tag for each command: the late CSW of an aborted command must not pass for this one
+    cbw->CBWTag        = ++msd->tag;                    // device echoes this field in the CSWTag field of the associated CSW
     cbw->CBWDataTransferLength = TransferLength;        // Transfer length in bytes (only data)
     cbw->commandByte[0]        = SCSIcommand;           // Operation code
     switch (SCSIcommand)
@@ -349,7 +350,7 @@ static int checkSCSICommand(void* MSDStatus, usb_msd_t* msd, uint16_t TransferLe
     // check matching tag
     uint32_t CSWtag = *(((uint32_t*)MSDStatus)+1); // DWORD 1 (byte 4:7)
 
-    if ((BYTE1(CSWtag) == SCSIOpcode) && (BYTE2(CSWtag) == 0x42) && (BYTE3(CSWtag) == 0x42) && (BYTE4(CSWtag) == 0x42))
+    if (CSWtag == msd->tag)
     {
       #ifdef _USB_DIAGNOSIS_
         textColor(SUCCESS);
@@ -431,6 +432,7 @@ static bool usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LB
         formatSCSICommand(SCSIcommand, &cbw, LBA, TransferLength, msd);
         usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointOutMSD);
         usb_outTransaction(&transfer, false, &cbw, 31);
+        transfer.timeoutMs = msd->timeoutMs;
         usb_scheduleTransfer(&transfer);
         usb_waitForTransfer(&transfer);
         usb_destructTransfer(&transfer);
@@ -467,6 +469,7 @@ static bool usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LB
     {
         usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointInMSD);
         usb_inTransaction(&transfer, false, dataBuffer, TransferLength);
+        transfer.timeoutMs = msd->timeoutMs;
         usb_scheduleTransfer(&transfer);
         usb_waitForTransfer(&transfer);
         usb_destructTransfer(&transfer);
@@ -483,6 +486,7 @@ static bool usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LB
         MemSet(statusBuffer, 0, 13);
         usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointInMSD);
         usb_inTransaction(&transfer, false, statusBuffer, 13);
+        transfer.timeoutMs = msd->timeoutMs;
         usb_scheduleTransfer(&transfer);
         usb_waitForTransfer(&transfer);
         usb_destructTransfer(&transfer);
@@ -492,6 +496,7 @@ static bool usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LB
             usb_clearFeatureHALT(msd->interface->device, msd->endpointInMSD);
             usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointInMSD);
             usb_inTransaction(&transfer, false, statusBuffer, 13);
+            transfer.timeoutMs = msd->timeoutMs;
             usb_scheduleTransfer(&transfer);
             usb_waitForTransfer(&transfer);
             usb_destructTransfer(&transfer);
@@ -540,6 +545,7 @@ static bool usb_sendSCSICommand_out(usb_msd_t* msd, uint8_t SCSIcommand, uint32_
 
         usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointOutMSD);
         usb_outTransaction(&transfer, false, &cbw, 31);
+        transfer.timeoutMs = msd->timeoutMs;
         usb_scheduleTransfer(&transfer);
         usb_waitForTransfer(&transfer);
         usb_destructTransfer(&transfer);
@@ -553,6 +559,7 @@ static bool usb_sendSCSICommand_out(usb_msd_t* msd, uint8_t SCSIcommand, uint32_
         {
             usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointOutMSD);
             usb_outTransaction(&transfer, false, dataBuffer, TransferLength);
+            transfer.timeoutMs = msd->timeoutMs;
             usb_scheduleTransfer(&transfer);
             usb_waitForTransfer(&transfer);
             usb_destructTransfer(&transfer);
@@ -573,6 +580,7 @@ static bool usb_sendSCSICommand_out(usb_msd_t* msd, uint8_t SCSIcommand, uint32_
         // bulk out EP
         usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointOutMSD);
         usb_outTransaction(&transfer, false, dataBuffer, TransferLength);
+        transfer.timeoutMs = msd->timeoutMs;
         usb_scheduleTransfer(&transfer);
         usb_waitForTransfer(&transfer);
         usb_destructTransfer(&transfer);
@@ -588,6 +596,7 @@ static bool usb_sendSCSICommand_out(usb_msd_t* msd, uint8_t SCSIcommand, uint32_
     MemSet(statusBuffer, 0, 13);
     usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointInMSD);
     usb_inTransaction(&transfer, false, statusBuffer, 13);
+    transfer.timeoutMs = msd->timeoutMs;
     usb_scheduleTransfer(&transfer);
     usb_waitForTransfer(&transfer);
     usb_destructTransfer(&transfer);
@@ -834,13 +843,20 @@ BOOL InitializeUSBHDD( DWORD dwTotalSectorCount )
     return TRUE;
 }
 
+// Flash drives can answer "busy" for many seconds in the middle of a write while they erase
+// blocks. Aborting the command then only confuses them, so wait as long as other systems do.
+#define USB_MSD_IO_TIMEOUT 30000
+
 BOOL USB_MSD_Flush(disk_t* disk)
 {
     usb_msd_t* msd = disk->data;
     if (!msd || !msd->endpointInMSD || !msd->endpointOutMSD ||
         msd->interface->descriptor.interfaceSubclass != 0x06)
         return FALSE;
-    return usb_sendSCSICommand(msd, 0x35, 0, 0, 0, 0);
+    msd->timeoutMs = USB_MSD_IO_TIMEOUT;
+    bool ok = usb_sendSCSICommand(msd, 0x35, 0, 0, 0, 0);
+    msd->timeoutMs = 0;
+    return ok;
 }
 
 // Sectors per command: at most 64, and at most 32KB, because the SCSI layer passes the
@@ -850,6 +866,57 @@ static uint32_t usb_maxSectorsPerCommand(uint32_t secSize)
     uint32_t sectors = 32768U / secSize;
     if (sectors == 0) sectors = 1;
     return (sectors > 64) ? 64 : sectors;
+}
+
+// Reset recovery, then wait until the drive accepts commands again. A command sent right after
+// the reset is taken for the rest of the aborted one.
+static bool usb_recoverMSD(usb_msd_t* msd)
+{
+    QWORD start = GetTickCount();
+    QWORD limit = msd->failing ? 2000 : 20000;
+    unsigned tries = 0;
+    msd->timeoutMs = msd->failing ? 1000 : 5000;
+    do
+    {
+        if ((tries++ % 5U) == 0U)
+            usb_resetRecoveryMSD(msd);
+        usb_delayMs(200);
+        char sense[18];
+        if (msd->interface->device->gone)
+            break;
+        if (usb_sendSCSICommand(msd, 0x00, 0, 0, 0, 0)) // TEST UNIT READY
+        {
+            DebugLog_Write("USBMSD", "RECOVERED tries=%u dt=%lums", tries, GetTickCount() - start);
+            return true;
+        }
+        usb_sendSCSICommand(msd, 0x03, 0, 18, sense, 0); // REQUEST SENSE clears the error
+    } while (GetTickCount() - start < limit);
+    DebugLog_Write("USBMSD", "RECOVER_FAIL tries=%u dt=%lums", tries, GetTickCount() - start);
+    return false;
+}
+
+// READ(10) or WRITE(10) with recovery
+static bool usb_transferSectors(usb_msd_t* msd, bool write, uint32_t lba, uint16_t length, void* buffer)
+{
+    bool ok = false;
+    QWORD start = GetTickCount();
+    for (unsigned attempt = 0; attempt < 3 && !ok; attempt++)
+    {
+        if (attempt > 0)
+        {
+            DebugLog_Write("USBMSD", "%s lba=%u len=%u try=%u", write ? "WRITE_RETRY" : "READ_RETRY", lba, length, attempt);
+            if (!usb_recoverMSD(msd))
+                break;
+        }
+        msd->timeoutMs = msd->failing ? 5000 : USB_MSD_IO_TIMEOUT;
+        ok = write ? usb_sendSCSICommand_out(msd, 0x2A, lba, length, buffer, 0)
+                   : usb_sendSCSICommand(msd, 0x28, lba, length, buffer, 0);
+    }
+    msd->timeoutMs = 0;
+    msd->failing = !ok;
+    if (ok && GetTickCount() - start >= 2000)
+        DebugLog_Write("USBMSD", "SLOW %s lba=%u len=%u dt=%lums", write ? "write" : "read", lba, length, GetTickCount() - start);
+    return ok;
 }
 
 static FS_ERROR usb_readSectorsLocked(uint32_t sector, void* buffer, uint32_t count, disk_t* device, usb_msd_t* msd)
@@ -870,16 +937,10 @@ static FS_ERROR usb_readSectorsLocked(uint32_t sector, void* buffer, uint32_t co
     while (remain > 0)
     {
         uint32_t chunk = (remain > maxChunk) ? maxChunk : remain;
-        if (!usb_sendSCSICommand(msd, 0x28, curLba, (uint16_t)(chunk * secSize), p, 0))
+        if (!usb_transferSectors(msd, false, curLba, (uint16_t)(chunk * secSize), p))
         {
-            // Retry once after lightweight BBB recovery in case of transient STALL/phase glitch
-            DebugLog_Write("USBMSD", "READ_RETRY lba=%u chunk=%u", curLba, chunk);
-            usb_resetRecoveryMSD(msd);
-            if (!usb_sendSCSICommand(msd, 0x28, curLba, (uint16_t)(chunk * secSize), p, 0))
-            {
-                DebugLog_Write("USBMSD", "READ_FAIL lba=%u chunk=%u", curLba, chunk);
-                return CE_BAD_SECTOR_READ;
-            }
+            DebugLog_Write("USBMSD", "READ_FAIL lba=%u chunk=%u", curLba, chunk);
+            return CE_BAD_SECTOR_READ;
         }
         p += chunk * secSize;
         curLba += chunk;
@@ -920,15 +981,10 @@ static FS_ERROR usb_writeSectorsLocked(uint32_t sector, const void* buffer, uint
     while (remain > 0)
     {
         uint32_t chunk = (remain > maxChunk) ? maxChunk : remain;
-        if (!usb_sendSCSICommand_out(msd, 0x2A, curLba, (uint16_t)(chunk * secSize), p, 0))
+        if (!usb_transferSectors(msd, true, curLba, (uint16_t)(chunk * secSize), (void*)p))
         {
-            DebugLog_Write("USBMSD", "WRITE_RETRY lba=%u chunk=%u", curLba, chunk);
-            usb_resetRecoveryMSD(msd);
-            if (!usb_sendSCSICommand_out(msd, 0x2A, curLba, (uint16_t)(chunk * secSize), p, 0))
-            {
-                DebugLog_Write("USBMSD", "WRITE_FAIL lba=%u chunk=%u", curLba, chunk);
-                return CE_WRITE_ERROR;
-            }
+            DebugLog_Write("USBMSD", "WRITE_FAIL lba=%u chunk=%u", curLba, chunk);
+            return CE_WRITE_ERROR;
         }
         p += chunk * secSize;
         curLba += chunk;

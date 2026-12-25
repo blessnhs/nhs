@@ -2390,7 +2390,8 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
 
         QWORD timeoutMs = (transfer->timeoutMs > 0) ? (QWORD)transfer->timeoutMs
                           : ((transfer->type == USB_ISOCHRONOUS) ? 150ULL : 5000ULL);
-        unsigned maxLoops = (transfer->type == USB_ISOCHRONOUS) ? 30000U : 500000U;
+        // Only for the case that the tick stands still
+        unsigned maxLoops = (transfer->type == USB_ISOCHRONOUS) ? 30000U : (timeoutMs > 5000ULL) ? 3000000U : 500000U;
         // Do not wait for the full timeout when the device has been unplugged
         unplugged = xhci_isUnplugged(x, transfer->device);
         if (unplugged)

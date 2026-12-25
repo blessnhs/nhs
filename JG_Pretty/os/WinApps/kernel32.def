@@ -78,6 +78,7 @@ EXPORTS
     JG_EnumTasks
     JG_KillTask
     JG_ReadDebugLog
+    JG_WriteDebugLog
     JG_ImeIsKorean
     JG_ImeToggle
     CreateIoCompletionPort

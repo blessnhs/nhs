@@ -27,6 +27,7 @@ DLLIMP int GetDiskFreeSpaceExA(const char* dir, QWORD* avail, QWORD* total, QWOR
 DLLIMP int DeleteFileA(const char* path);
 DLLIMP int JG_GetDisplayInfo(int* curW, int* curH, int* physW, int* physH, int* bpp);
 DLLIMP int JG_ReadDebugLog(char* out, DWORD cap, DWORD* len);
+DLLIMP void JG_WriteDebugLog(const char* tag, const char* text);
 DLLIMP int JG_LaunchFile(const char* path, char* err, int cap);
 
 typedef struct {
@@ -65,7 +66,8 @@ static STEP g_step[ST_COUNT] = {
     {"화면"}, {"키보드"}, {"마우스"}, {"소리"}, {"USB 꽂고 뽑기"} };
 static const char* const g_stateName[] = {"-", "진행 중", "정상", "확인 필요", "문제", "건너뜀"};
 
-static char  g_report[REPORT_CAP]; static int g_len;
+static char  g_report[REPORT_CAP]; static int g_len, g_logged;
+static DWORD g_stepStart;
 static char  g_path[200], g_dir[160], g_note[160];
 static int   g_cur, g_shown, g_started, g_done, g_saveOk = 1, g_allDrives, g_pattern = -1;
 static volatile int g_busy, g_stop;
@@ -82,6 +84,18 @@ static void put(const char* s)
     memcpy(g_report + g_len, s, (QWORD)n);
     g_len += n;
     g_report[g_len] = 0;
+    /* Every finished line also goes to JGOSDBG.LOG, between the messages of the drivers */
+    for (int i = g_logged; i < g_len; ++i)
+    {
+        char line[300];
+        int len = i - g_logged;
+        if (g_report[i] != '\n') continue;
+        if (len > (int)sizeof(line) - 1) len = sizeof(line) - 1;
+        memcpy(line, g_report + g_logged, (QWORD)len);
+        line[len] = 0;
+        if (len) JG_WriteDebugLog("SELFTEST", line);
+        g_logged = i + 1;
+    }
 }
 #define PUTF(...) do { char line_[400]; snprintf(line_, sizeof(line_), __VA_ARGS__); put(line_); } while (0)
 
@@ -91,6 +105,7 @@ static void begin(int i)
 {
     g_step[i].state = S_RUN;
     g_step[i].text[0] = 0;
+    g_stepStart = GetTickCount();
     PUTF("\n[%d. %s] 시작\n", i + 1, g_step[i].name);
     save_report();
 }
@@ -98,7 +113,7 @@ static void begin(int i)
 static void finish(int i, int state, const char* text)
 {
     str_copy(g_step[i].text, text, sizeof(g_step[i].text));
-    PUTF("[%d. %s] 결과: %s%s%s\n", i + 1, g_step[i].name, g_stateName[state], text[0] ? " - " : "", text);
+    PUTF("[%d. %s] 결과: %s%s%s (%u ms)\n", i + 1, g_step[i].name, g_stateName[state], text[0] ? " - " : "", text, GetTickCount() - g_stepStart);
     save_report();
     g_step[i].state = state;
 }
@@ -187,12 +202,14 @@ static void check_memory(void)
     while (size >= 4U * 1024 * 1024 && !(p = (DWORD*)malloc(size))) size /= 2;
     if (!p) { finish(ST_MEMORY, S_FAIL, "시험할 메모리를 얻지 못함"); return; }
     words = size / 4;
+    PUTF("  %u MB 검사 시작\n", size / 1048576);
     for (int pass = 0; pass < 2 && !g_stop; ++pass)
     {
         DWORD flip = pass ? 0xFFFFFFFFU : 0;
         for (DWORD i = 0; i < words; ++i) ((volatile DWORD*)p)[i] = (i * 2654435761U) ^ flip;
         for (DWORD i = 0; i < words; ++i)
             if (((volatile DWORD*)p)[i] != ((i * 2654435761U) ^ flip) && errors++ < 8) PUTF("  다른 값: 위치 %u\n", i * 4);
+        PUTF("  %d번째 검사 끝, 다른 값 %u개, %u ms\n", pass + 1, errors, GetTickCount() - start);
     }
     free(p);
     snprintf(t, sizeof(t), "%u MB 검사, 다른 값 %u개, %u ms", size / 1048576, errors, GetTickCount() - start);
@@ -234,9 +251,10 @@ static int disk_write(char letter, char* out, int cap)
     for (DWORD i = 0; i < size; ++i) p[i] = (BYTE)((i * 2654435761U) >> 21);
     start = GetTickCount();
     HANDLE f = CreateFileA(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
-    int ok = f != INVALID_HANDLE_VALUE && WriteFile(f, p, size, &done, 0) && done == size;
-    if (f != INVALID_HANDLE_VALUE && !CloseHandle(f)) ok = 0;
+    int opened = f != INVALID_HANDLE_VALUE, ok = opened && WriteFile(f, p, size, &done, 0) && done == size, closed = 1;
+    if (opened && !CloseHandle(f)) ok = closed = 0;                  /* the disk is written here */
     wr = GetTickCount() - start;
+    PUTF("     %s %u KB: 만들기 %s, 쓰기 %u바이트, 디스크 저장 %s, %u ms\n", path, size / 1024, opened ? "됨" : "실패", done, !opened ? "-" : closed ? "됨" : "실패", wr);
     if (ok)
     {
         memset(p, 0, size);
@@ -250,6 +268,7 @@ static int disk_write(char letter, char* out, int cap)
         }
         if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
         rd = GetTickCount() - start;
+        PUTF("     다시 읽기 %u바이트, %u ms\n", got, rd);
         for (DWORD i = 0; i < size; ++i) errors += p[i] != (BYTE)((i * 2654435761U) >> 21);
         speed_text(per_second(size, wr), a, sizeof(a));
         speed_text(per_second(size, rd), b, sizeof(b));
@@ -283,6 +302,7 @@ static int disk_read(char letter, char* out, int cap)
     BYTE* p = (BYTE*)malloc(best);
     if (!p) { str_copy(out, "메모리 부족", cap); return 0; }
     snprintf(path, sizeof(path), "%c:/%s", letter, name);
+    PUTF("     읽을 파일 %.200s, %u KB\n", path, best / 1024);
     start = GetTickCount();
     HANDLE f = CreateFileA(path, GENERIC_READ, 1, 0, OPEN_EXISTING, 0, 0);
     while (f != INVALID_HANDLE_VALUE && got < best)
@@ -335,7 +355,11 @@ static int fetch(const char* host, const char* path, int secure, DWORD maxMs, DW
     int total = 0, k;
     DWORD start;
     *ms = 0;
-    if (!net_open(&n, host, secure ? 443 : 80, secure, &g_stop, err, cap)) return -1;
+    start = GetTickCount();
+    PUTF("  %s 포트 %d 연결 시작\n", host, secure ? 443 : 80);
+    int linked = net_open(&n, host, secure ? 443 : 80, secure, &g_stop, err, cap);
+    PUTF("  연결 %s, %u ms %.120s\n", linked ? "됨" : "실패", GetTickCount() - start, linked ? "" : err);
+    if (!linked) return -1;
     snprintf(req, sizeof(req), "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: JGOS-SelfTest\r\nAccept: */*\r\nConnection: close\r\n\r\n", path, host);
     if (!net_send(&n, req, (int)strlen(req))) { net_close(&n); str_copy(err, "보내지 못함", cap); return -1; }
     start = GetTickCount();
@@ -517,6 +541,17 @@ static int buttons(BUTTON* b)
     return n;
 }
 
+/* The system log into the report only, it must not be logged again */
+static void append_unlogged(const char* s)
+{
+    int n = (int)strlen(s);
+    if (n > REPORT_CAP - 1 - g_len) n = REPORT_CAP - 1 - g_len;
+    memcpy(g_report + g_len, s, (QWORD)n);
+    g_len += n;
+    g_report[g_len] = 0;
+    g_logged = g_len;
+}
+
 static void enter_step(int i)
 {
     g_note[0] = 0;
@@ -527,7 +562,7 @@ static void enter_step(int i)
         DWORD n = 0;
         put("\n===== 요약 =====\n");
         for (int k = 0; k < ST_COUNT; ++k) PUTF("%2d. %s: %s %s\n", k + 1, g_step[k].name, g_stateName[g_step[k].state], g_step[k].text);
-        if (log && JG_ReadDebugLog(log, 65536, &n)) { put("\n===== 시스템 기록 (마지막 부분) =====\n"); put(log); put("\n"); }
+        if (log && JG_ReadDebugLog(log, 65536, &n)) { put("\n===== 시스템 기록 (마지막 부분) =====\n"); append_unlogged(log); put("\n"); }
         if (log) free(log);
         save_report();
         g_done = 1;
@@ -560,7 +595,7 @@ static void start_all(void)
 {
     SYSTEMTIME t;
     GetLocalTime(&t);
-    g_len = 0; g_done = 0; g_cur = 0; g_shown = 0; g_note[0] = 0; g_pattern = -1; g_corner = 0;
+    g_len = 0; g_logged = 0; g_done = 0; g_cur = 0; g_shown = 0; g_note[0] = 0; g_pattern = -1; g_corner = 0;
     g_usbLogCount = g_usbChanges = g_usbPlug = g_usbPull = 0;
     memset(g_key, 0, sizeof(g_key)); memset(g_mouse, 0, sizeof(g_mouse));
     for (int i = 0; i < ST_COUNT; ++i) { g_step[i].state = S_WAIT; g_step[i].text[0] = 0; }
@@ -698,7 +733,7 @@ static void click(int x, int y)
         case B_GOOD: answer(S_OK); break;
         case B_BAD: answer(S_FAIL); break;
         case B_SKIP: answer(S_SKIP); break;
-        case B_PATTERN: g_pattern = 0; break;
+        case B_PATTERN: g_pattern = 0; put("  색 화면 보기\n"); break;
         case B_PLAY: start_thread(sound_thread); break;
         case B_OPEN: JG_LaunchFile(g_path, 0, 0); break;
     }
@@ -721,7 +756,7 @@ static LRESULT test_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         case WM_KEYDOWN:
         case 0x0104:                                                                      /* WM_SYSKEYDOWN */
             if (g_pattern >= 0) { g_pattern = -1; redraw(); return 0; }
-            if (g_cur == ST_KEYS) { g_key[wp & 255] = 1; redraw(); }
+            if (g_cur == ST_KEYS) { if (!g_key[wp & 255]) PUTF("  키 0x%02X, 스캔 코드 0x%02X\n", (unsigned)(wp & 255), (unsigned)(lp >> 16 & 0x7F)); g_key[wp & 255] = 1; redraw(); }
             return 0;
         case WM_DESTROY:
             g_stop = 1;
