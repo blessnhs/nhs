@@ -1,0 +1,2 @@
+# Shell scripts run in WSL: a CR at the end of a line breaks them, also with core.autocrlf on Windows
+*.sh text eol=lf

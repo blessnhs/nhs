@@ -1,4 +1,5 @@
 #!/bin/sh
+# Line ends must stay LF (.gitattributes).
 # Copies HUB.exe, Front.exe and the DLLs they need into one folder that JG OS can start them from.
 #   sh install.sh <folder> [HUB_IP]        for example: sh install.sh /mnt/usb/WinApps/HUB
 # The .ini files get smaller MAXUSER values: every user slot takes about 1.6 MB and JG OS can give out less than 3 GB.

@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-25
+- 이미지 만들기의 `JGRT/install.sh: Syntax error` 수정: Windows의 Git이 줄 끝을 CRLF로 바꾸지 않게 `.gitattributes` 추가(`*.sh`는 LF). 이 오류 때문에 QEMU 이미지에 HUB, Front가 빠졌음
 - PC 빌드의 `undefined symbol: JG_SetResizable` 오류 수정: `.def`보다 오래된 내용이던 `user32.lib`, `ws2_32.lib`를 다시 만들어 저장소에 반영. 앱 전체 빌드 확인
 - **USB 쓰기 멈춤 수정** (`Doc/JGOS_USB_쓰기멈춤_로그분석.md`): 실제 PC 로그에서 USB가 5초 넘게 답하지 않으면 저장에 실패했음. 최대 30초 기다리고 준비를 확인한 뒤 다시 시도. QEMU에서 같은 오류를 재현해 확인, 실제 PC는 미확인
   - 토렌트: USB가 멈춘 동안 버튼이 반응하지 않던 문제 수정(디스크 읽기를 별도 스레드로)
