@@ -11,6 +11,8 @@
 #include "DebugLog.h"
 
 static DYNAMICMEMORY gs_stDynamicMemory;
+/* No free block of a level lies before this offset. The search starts here and not at 0. */
+static int gs_viFirstFree[ 64 ];
 
 /**
  *  동적 메모리 영역 초기화    
@@ -314,7 +316,7 @@ static int FindFreeBlockInBitmap( int iBlockListIndex )
     // 블록 리스트에 존재하는 총 블록의 수를 구한 후, 그 개수만큼 비트맵을 검색
     iMaxCount = gs_stDynamicMemory.iBlockCountOfSmallestBlock >> iBlockListIndex;
     pbBitmap = gs_stDynamicMemory.pstBitmapOfLevel[ iBlockListIndex ].pbBitmap;
-    for( i = 0 ; i < iMaxCount ; )
+    for( i = gs_viFirstFree[ iBlockListIndex ] & ~63 ; i < iMaxCount ; )
     {
         // QWORD는 8 * 8비트 => 64비트이므로, 64비트를 한꺼번에 검사해서 1인 비트가
         // 있는 지 확인함
@@ -331,6 +333,7 @@ static int FindFreeBlockInBitmap( int iBlockListIndex )
         
         if( ( pbBitmap[ i / 8 ] & ( DYNAMICMEMORY_EXIST << ( i % 8 ) ) ) != 0 )
         {
+            gs_viFirstFree[ iBlockListIndex ] = i;
             return i;
         }
         i++;
@@ -352,6 +355,10 @@ static void SetFlagInBitmap( int iBlockListIndex, int iOffset, BYTE bFlag )
         if( ( pbBitmap[ iOffset / 8 ] & ( 0x01 << ( iOffset % 8 ) ) ) == 0 )
         {
             gs_stDynamicMemory.pstBitmapOfLevel[ iBlockListIndex ].qwExistBitCount++;
+        }
+        if( iOffset < gs_viFirstFree[ iBlockListIndex ] )
+        {
+            gs_viFirstFree[ iBlockListIndex ] = iOffset;
         }
         pbBitmap[ iOffset / 8 ] |= ( 0x01 << ( iOffset % 8 ) );
     }

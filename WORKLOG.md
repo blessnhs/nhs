@@ -1,6 +1,11 @@
 # 작업 내역
 
 ## 2026-12-25
+- **JG OS 브라우저 준크롬 업데이트** (`Doc/JGOS_브라우저_준크롬_업데이트.md`)
+  - 부드러운 글꼴과 웹 글꼴, 동시 통신, 비동기 `fetch`, WebSocket, IndexedDB, brotli, 최신 CSS와 HTML 해석, DOM과 웹 API 보강(`js_dom3.js`, `js_dom4.js`)
+  - Chromium과 비교: 자바스크립트 405개 중 371개, 통신 28개 중 27개가 같음. jQuery, React, Vue, Alpine, lit 동작 확인
+  - 커널: 메모리 할당기가 빈 칸을 처음부터 찾던 문제 수정(`DynamicMemory.c`), `WSAPoll` 추가, 앱 스택 크기를 실행 파일 값에 맞춤
+  - QEMU에서 네이버 로그인 요청이 만들어지는 데까지 확인. 실기와 실제 계정 로그인 미확인
 - **JG OS에서 제조사의 Windows 랜카드 드라이버 실행** (`Doc/JGOS_Windows_드라이버_실행.md`)
   - NDIS 6.x 유선랜 드라이버(`.inf`, `.sys`)를 고치지 않고 실행한다. `ndis.sys`(`DriverNdis.c`)와 `ntoskrnl.exe`, `hal.dll`(`DriverNtos.c`)의 함수를 새로 작성하고 IRQL, DPC, 인터럽트를 Windows 방식에 맞춤
   - 서명된 실제 드라이버 `netkvm.sys`(Windows 10용, 8.1용)로 QEMU에서 주소 받기, 4MB 받기, 재설치 확인. 실제 랜카드와 실기 미확인. KMDF, 무선랜, 그래픽 드라이버는 동작하지 않음

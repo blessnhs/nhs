@@ -1318,7 +1318,7 @@ int wl_layout(WL_PAGE* p, int width, int viewHeight)
     if (p->dirty == 2 || resized)           /* media queries depend on the window */
     {
         chunk_free(&p->sheetMem);
-        memset(p->bucket, 0, sizeof(p->bucket)); p->any = 0; p->nrule = 0; p->keys = 0; p->nhovc = p->hasFocus = 0; p->regHover = 1;
+        memset(p->bucket, 0, sizeof(p->bucket)); p->any = 0; p->nrule = 0; p->keys = 0; p->nhovc = p->hasFocus = p->nlayer = p->layer = 0; p->regHover = 1;
         parse_sheet(p, g_ua, g_ua + sizeof(g_ua) - 1, UA_SPEC, 0);
         for (int i = 0; i < p->nsheet; ++i) if (p->sheetText[i]) parse_sheet(p, p->sheetText[i], p->sheetText[i] + slen(p->sheetText[i]), 0, 0);
         p->regHover = 0;

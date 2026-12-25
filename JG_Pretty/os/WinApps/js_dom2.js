@@ -248,11 +248,11 @@ function raise(o){
 }
 function react(o,f,a){ if(typeof o[f]==='function') try{ o[f].apply(o,a||[]); }catch(e){ report(e); } }
 function customs(root){ var s=[]; reg.forEach(function(d,n){ s.push(d.ext?d.ext+'[is="'+n+'"]':n); }); s=s.join(','); var a=root.querySelectorAll?Array.from(root.querySelectorAll(s)):[]; if(root instanceof Element&&root.matches(s)) a.unshift(root); return a; }
-kidsChanged=function(t){
+kidsChanged=function(t,x){
   if(t&&t.__sr) spread(t); else if(shadows){ var r=t; while(r&&!(r instanceof ShadowRoot)) r=r.parentNode; if(r){ scoped(r); spread(r.host); } }
   if(!reg.size) return;
   live.forEach(function(o){ if(!o.isConnected){ live.delete(o); react(o,'disconnectedCallback'); } });
-  if(t) customs(t).forEach(function(o){ raise(o); if(o.isConnected&&!live.has(o)){ live.add(o); react(o,'connectedCallback'); } });
+  if(t&&!(x&&x.removedNodes)) (x&&x.addedNodes?x.addedNodes.reduce(function(l,n){ return n instanceof Element&&(n.firstChild||n.localName.indexOf('-')>0||n.hasAttribute('is'))?l.concat(customs(n)):l; },[]):customs(t)).forEach(function(o){ raise(o); if(o.isConnected&&!live.has(o)){ live.add(o); react(o,'connectedCallback'); } });
 };
 attrChanged=function(o,n,was,now){ if(o.__ce&&o.__ce.watch.indexOf(n)>=0) react(o,'attributeChangedCallback',[n,was,now,null]); };
 class CustomElementRegistry{

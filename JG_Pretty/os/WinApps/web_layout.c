@@ -141,6 +141,7 @@ struct NODE {
     STYLE* stb; const char* anN; unsigned anT; u8 anEnd;    /* style without the animation, its name and start */
     int   frm;              /* page inside an iframe, number + 1 */
     int   nline, clampH;    /* line-clamp */
+    u32   phc;              /* colour of the placeholder */
     int   index;            /* list item number; column of a table cell */
     int   colspan, rowspan;
     /* layout; x, y relative to the box lp that contains this one, ax, ay to the page */
@@ -152,7 +153,7 @@ struct NODE {
     NODE* lp;
 };
 
-enum { S_TAG, S_ID, S_CLASS, S_ATTR, S_FIRST, S_LAST, S_NTH, S_NTHLAST, S_ONLY, S_NOT, S_EMPTY, S_CHECKED, S_ROOT, S_NEVER, S_NTHTYPE, S_LASTTYPE, S_DISABLED, S_LINK, S_IS, S_HOVER, S_FOCUS, S_FOCUSIN, S_HAS };
+enum { S_TAG, S_ID, S_CLASS, S_ATTR, S_FIRST, S_LAST, S_NTH, S_NTHLAST, S_ONLY, S_NOT, S_EMPTY, S_CHECKED, S_ROOT, S_NEVER, S_NTHTYPE, S_LASTTYPE, S_DISABLED, S_LINK, S_IS, S_HOVER, S_FOCUS, S_FOCUSIN, S_HAS, S_SCOPE, S_FORM, S_NTHLASTTYPE };
 typedef struct COMP COMP;
 typedef struct { u8 kind, op; const char* a; const char* b; COMP* list; int n, m; } SIMPLE;
 struct COMP { COMP* left; char comb; int n; SIMPLE* s; COMP* alt; };
@@ -161,7 +162,7 @@ typedef struct RULE { struct RULE* next; COMP* sel; DECL* decl; int spec, order;
 
 enum { C_TEXT, C_PASS, C_AREA, C_CHECK, C_RADIO, C_SELECT, C_SUBMIT, C_BUTTON, C_HIDDEN, C_RESET, C_RANGE, C_COLOR };
 typedef struct { u8 kind, on, disabled; NODE* node; int form, sel; const char* name; int caret, mark; char val[1024]; } CTL;      /* mark..caret is selected */
-typedef struct { const char* url; int state, w, h; u8* px; u8 alpha; u32 tint; } IMG;     /* alpha: px is premultiplied */       /* state: 0 wanted, 1 asked for, 2 here, 3 failed */
+typedef struct { const char* url; int state, w, h; u8* px; u8 alpha; u32 tint, sig; } IMG;     /* alpha: px is premultiplied */       /* state: 0 wanted, 1 asked for, 2 here, 3 failed */
 
 #define NHASH 1024
 #define MAXCTL 400
@@ -170,7 +171,8 @@ typedef struct { const char* url; int state, w, h; u8* px; u8 alpha; u32 tint; }
 typedef struct KEYSTEP { struct KEYSTEP* next; float at; DECL* decl; } KEYSTEP;
 typedef struct KEYS { struct KEYS* next; const char* name; KEYSTEP* step; } KEYS;
 typedef struct { NODE* n; WL_PAGE* sub; int state, scroll, sheet; char url[768]; } FRAME;
-#define MAXIMG 256
+#define MAXIMG 2048
+#define MAXLAYER 190
 #define MAXSHEET 64
 #define MAXHOVER 1024
 
@@ -199,6 +201,9 @@ struct WL_PAGE {
     NODE*  freeNodes;
     NODE** hnd; int nhnd, capHnd;   /* nodes that scripts know, by number */
     CHUNK* qmem;
+    const NODE* scope; int badSel;  /* :scope; the last selector was wrong */
+    const char* target;             /* :target */
+    const char* layers[MAXLAYER]; int nlayer, layer;
     int    wantSubmit;
     KEYS*  keys; NODE* anim[MAXANIM]; int nanim, anmTicks; NODE* ended[32]; int nended;
     CHUNK* anm; CHUNK** am;         /* values of the current moment */
@@ -541,10 +546,31 @@ static void read_classes(WL_PAGE* p, NODE* n, const char* v)
     }
 }
 
+/* "<b>a<p>b</b>c": b, i and the like that were still open when the element around them ended go on behind it */
+#define FORMATS "b i u a em strong font small s strike code big tt nobr"
+static int still_open(NODE* cur, NODE* q, NODE** re, int n)
+{
+    NODE* t[8]; int k = 0;
+    for (; cur && cur != q; cur = cur->parent) if (k < 8 && in_list(cur->tag, FORMATS)) t[k++] = cur;
+    while (k && n < 8) re[n++] = t[--k];
+    return n;
+}
+static NODE* reopen(WL_PAGE* p, NODE* cur, NODE** re, int* n)
+{
+    for (int i = 0; i < *n; ++i)
+    {
+        NODE* c = node_new(p, cur, re[i]->tag);
+        if (!c) break;
+        c->attr = re[i]->attr; c->id = re[i]->id; c->cls = re[i]->cls; c->ncls = re[i]->ncls;
+        cur = c;
+    }
+    *n = 0;
+    return cur;
+}
 /* into: 0 for a whole page, else the element that gets the content */
 static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
 {
-    NODE *head = 0, *cur = into, *top = into;
+    NODE *head = 0, *cur = into, *top = into, *re[8]; int nre = 0, inSvg = 0;
     if (!into)
     {
         p->root = node_new(p, 0, nm(p, "html"));
@@ -562,6 +588,7 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
             int k = s;
             while (k < i && is_sp((u8)h[k])) ++k;
             if (cur == head && k < i) cur = top;
+            if (k < i && nre) cur = reopen(p, cur, re, &nre);
             add_text(p, cur, h + s, i - s);
         }
         if (i >= len) break;
@@ -570,13 +597,23 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
             if (i + 3 < len && h[i + 2] == '-' && h[i + 3] == '-')
             {
                 i += 4;
+                int a = i;
                 while (i + 2 < len && !(h[i] == '-' && h[i + 1] == '-' && h[i + 2] == '>')) ++i;
+                NODE* t = i - a < 4000 ? node_new(p, cur, nm(p, "#comment")) : 0;      /* frameworks mark places with them */
+                if (t) t->text = pstr(&p->mem, h + a, i + 2 < len ? i - a : maxi(0, len - a));
                 i += 3;
             }
-            else { while (i < len && h[i] != '>') ++i; ++i; }
+            else
+            {
+                int a = i + (h[i + 1] == '!' ? 2 : 1);
+                while (i < len && h[i] != '>') ++i;
+                NODE* t = i - a < 400 && i > a && low(h[a]) != 'd' && h[a] != '[' ? node_new(p, cur, nm(p, "#comment")) : 0;    /* <?mark> is a comment too */
+                if (t) t->text = pstr(&p->mem, h + a, i - a);
+                ++i;
+            }
             continue;
         }
-        int from = i, close = h[i + 1] == '/';
+        int close = h[i + 1] == '/';
         i += 1 + close;
         int a = i;
         while (i < len && is_name((u8)h[i])) ++i;
@@ -591,7 +628,17 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
             /* A stray end tag does not close the table cell around it */
             while (q && q->tag != tag && q != top && q != head &&
                    !(in_list(q->tag, "td th table") && !in_list(tag, "table tr td th tbody thead tfoot"))) q = q->parent;
-            if (q && q->tag == tag && q != top && q != head) cur = q->parent;
+            int fmt = in_list(tag, FORMATS), had = 0;
+            for (int k = nre; k-- && fmt && !had; ) if (re[k]->tag == tag) { for (int z = k; z + 1 < nre; ++z) re[z] = re[z + 1]; --nre; had = 1; }
+            if (had) continue;
+            if (q && q->tag == tag && q != top && q != head)
+            {
+                if (in_list(tag, "td th tr table tbody caption button")) nre = 0;
+                else if (!inSvg) nre = still_open(cur, q, re, nre);
+                cur = q->parent;
+                if (tag_is(q, "svg")) inSvg = 0;
+            }
+            else if (in_list(tag, "br")) node_new(p, cur, tag);
             continue;
         }
         ATTR *first = 0, *last = 0;
@@ -631,15 +678,29 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
             const char *stop = 0, *shut = 0;
             if (in_list(tag, "li")) { shut = "li"; stop = "ul ol menu"; }
             else if (in_list(tag, "dt dd")) { shut = "dt dd"; stop = "dl"; }
+            else if (in_list(tag, "a") && !inSvg) { shut = "a"; stop = "table td th button"; }
+            else if (in_list(tag, "button")) { shut = "button"; stop = "table"; }
             else if (in_list(tag, "tr")) { shut = "tr td th"; stop = "table"; }
             else if (in_list(tag, "td th")) { shut = "td th"; stop = "tr table"; }
             else if (in_list(tag, "tbody thead tfoot")) { shut = "tbody thead tfoot tr td th"; stop = "table"; }
             else if (in_list(tag, "option optgroup")) { shut = "option"; stop = "select"; }
+            if (shut && shut[0] == 't') nre = 0;
             for (NODE* q = cur; shut && q && q != top && !in_list(q->tag, stop); q = q->parent)
                 if (in_list(q->tag, shut)) cur = q->parent;
+            /* Parts of a table that may be left out */
+            if (in_list(tag, "tr") && tag_is(cur, "table")) cur = node_new(p, cur, nm(p, "tbody"));
+            else if (in_list(tag, "td th") && in_list(cur->tag, "table tbody thead tfoot"))
+            {
+                if (tag_is(cur, "table")) cur = node_new(p, cur, nm(p, "tbody"));
+                if (cur) cur = node_new(p, cur, nm(p, "tr"));
+            }
+            else if (in_list(tag, "col") && tag_is(cur, "table")) cur = node_new(p, cur, nm(p, "colgroup"));
+            else if (tag_is(cur, "colgroup") && !in_list(tag, "col template")) cur = cur->parent;
+            if (!cur) return;
             if (in_list(tag, "address article aside blockquote details div dl fieldset figure footer form h1 h2 h3 h4 h5 h6 header hr main nav ol p pre section table ul"))
                 for (NODE* q = cur; q && q != top && !in_list(q->tag, "td th div button li section article"); q = q->parent)
-                    if (in_list(q->tag, "p")) { cur = q->parent; break; }
+                    if (in_list(q->tag, "p")) { nre = still_open(cur, q, re, nre); cur = q->parent; break; }
+            if (nre && !in_list(tag, "script style link meta template table tr td th tbody thead tfoot caption col colgroup p div ul ol li dl dt dd h1 h2 h3 h4 h5 h6 section article header footer nav main aside form fieldset blockquote pre hr address center figure details summary")) cur = reopen(p, cur, re, &nre);
             int depth = 0;
             for (NODE* q = cur; q; q = q->parent) ++depth;
             if (depth > 300) continue;
@@ -653,13 +714,14 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
             if (ieq(at->name, "class") && !n->cls) read_classes(p, n, at->val);
         }
         if (n == p->root || n == p->body) continue;
-        if (in_list(tag, "script style title textarea svg template xmp iframe"))
+        if (in_list(tag, "svg")) inSvg = 1;
+        if (inSvg && selfClose) { if (in_list(tag, "svg")) inSvg = 0; continue; }
+        if (in_list(tag, "script style title textarea template xmp iframe"))
         {
             int b = i, tl = slen(tag);
-            if (!(selfClose && in_list(tag, "svg iframe")))
+            if (!(selfClose && in_list(tag, "iframe")))
                 while (i < len && !(h[i] == '<' && i + 2 + tl <= len && h[i + 1] == '/' && ieqn(h + i + 2, tl, tag))) ++i;
-            if (in_list(tag, "svg")) n->text = pstr(&p->mem, h + from, mini(len, i + 6) - from);
-            else if (in_list(tag, "style script template")) n->text = pstr(&p->mem, h + b, i - b);
+            if (in_list(tag, "style script template")) n->text = pstr(&p->mem, h + b, i - b);
             else if (in_list(tag, "title textarea xmp")) { NODE* t = node_new(p, n, 0); if (t) t->text = decode_text(p, h + b, i - b); }
             if (i > b || !selfClose) { while (i < len && h[i] != '>') ++i; ++i; }
             continue;
@@ -717,7 +779,7 @@ static void ctl_setup(CTL* c)
 static void scan(WL_PAGE* p, NODE* n, int form)
 {
     if (tag_is(n, "form")) form = n->formno = ++p->forms;
-    if (tag_is(n, "title") && n->first && !p->title[0])
+    if (tag_is(n, "title") && n->first && !p->title[0] && n->parent && in_list(n->parent->tag, "head body html"))
     {
         const char* t = n->first->text;
         while (is_sp((u8)*t)) ++t;

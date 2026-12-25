@@ -1584,6 +1584,13 @@ static const char* site_ua(const char* host)
             s_istrstr(host, "naver.com") || s_istrstr(host, "pstatic.net"))
            ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" : 0;
 }
+/* What the browser calls itself everywhere else. Pages choose their scripts by the number behind "Chrome/" */
+#define BROWSER_UA "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 JGBrowser/6.0"
+static const char* page_ua(const char* host)
+{
+    const char* s = site_ua(host);
+    return s ? s : s_istrstr(host, "google.") || s_istrstr(host, "youtube.com") || s_istrstr(host, "gstatic.com") || s_istrstr(host, "googlevideo.com") ? 0 : BROWSER_UA;
+}
 
 /* Headers of a request that a web page causes. The first line, starting with \1, is not sent: it tells
  * http_build_request who asks, so that cookies follow the SameSite rules.
@@ -1629,7 +1636,7 @@ static char* http_build_request(const char* host, WORD port, int isHttps, const 
     if (port == defPort) s_copy(hostHdr, host, sizeof(hostHdr));
     else snprintf(hostHdr, sizeof(hostHdr), "%s:%d", host, (int)port);
 
-    const char* ua = (customUA && customUA[0]) ? customUA : site_ua(host) ? site_ua(host) : "JG-MiniBrowser-PE64/5.0";
+    const char* ua = (customUA && customUA[0]) ? customUA : page_ua(host) ? page_ua(host) : "JG-MiniBrowser-PE64/5.0";
     const char* ct = (contentType && contentType[0]) ? contentType : "application/x-www-form-urlencoded";
     const char* eh = (extraHeaders && extraHeaders[0]) ? extraHeaders : "";
 

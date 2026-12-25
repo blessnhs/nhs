@@ -858,7 +858,7 @@ static int js_cb_dom(void* ctx, int op, int node, int num, const char* a, const 
     if (op == 0) return 1;
     if (op == 54 || op == 53)                   /* navigator.userAgent, document.referrer */
     {
-        const char* s = op == 54 ? site_ua(t->url) : t->referrer; int n = s ? (int)strlen(s) : 0;
+        const char* s = op == 54 ? page_ua(t->url) : t->referrer; int n = s ? (int)strlen(s) : 0;
         if (!out || !(*out = (char*)malloc((size_t)n + 1))) return 0;
         if (n) memcpy(*out, s, (size_t)n);
         (*out)[n] = '\0';

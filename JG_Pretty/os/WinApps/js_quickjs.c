@@ -1913,15 +1913,46 @@ static JSValue qjs_net(JSContext* ctx, JSValueConst tv, int argc, JSValueConst* 
     return JS_NewBool(ctx, r);
 }
 /* ---- modules */
+/* An error that no script caught: the page hears of it (window.onerror), else it is written down */
 static void qjs_log_exception(JS_ENGINE* js)
 {
-    JSValue exc = JS_GetException(js->ctx); const char* es = JS_ToCString(js->ctx, exc);
-    if (es) { js_console_push(js, 2, es); JS_FreeCString(js->ctx, es); }
-    JS_FreeValue(js->ctx, exc);
+    JSContext* ctx = js->ctx; JSValue exc = JS_GetException(ctx); int told = 0;
+    if (js->domMode && !js->runaway)
+    {
+        JSValue g = JS_GetGlobalObject(ctx), f = JS_GetPropertyStr(ctx, g, "__error");
+        if (JS_IsFunction(ctx, f))
+        {
+            JSValue v = JS_Call(ctx, f, g, 1, &exc);
+            if (JS_IsException(v)) JS_FreeValue(ctx, JS_GetException(ctx)); else told = 1;
+            JS_FreeValue(ctx, v);
+        }
+        JS_FreeValue(ctx, f); JS_FreeValue(ctx, g);
+    }
+    if (!told)
+    {
+        const char* es = JS_ToCString(ctx, exc);
+        if (es) { js_console_push(js, 2, es); JS_FreeCString(ctx, es); }
+    }
+    JS_FreeValue(ctx, exc);
+}
+/* A promise failed and nobody waits for it (yet) */
+static void qjs_rejected(JSContext* ctx, JSValueConst promise, JSValueConst reason, JS_BOOL handled, void* opaque)
+{
+    JS_ENGINE* js = (JS_ENGINE*)opaque;
+    if (!js->domMode || js->runaway) return;
+    JSValue g = JS_GetGlobalObject(ctx), f = JS_GetPropertyStr(ctx, g, "__rejected");
+    if (JS_IsFunction(ctx, f))
+    {
+        JSValueConst a[3] = { promise, reason, JS_NewBool(ctx, handled) }; JSValue v = JS_Call(ctx, f, g, 3, a);
+        if (JS_IsException(v)) JS_FreeValue(ctx, JS_GetException(ctx));
+        JS_FreeValue(ctx, v);
+    }
+    JS_FreeValue(ctx, f); JS_FreeValue(ctx, g);
 }
 static char* qjs_mod_name(JSContext* ctx, const char* base, const char* name, void* opaque)
 {
     JS_ENGINE* js = (JS_ENGINE*)opaque; char out[2304]; const char* want = name; const char* mapped = 0; char full[2304];
+    if (strncmp(name, "data:", 5) == 0) return js_strdup(ctx, name);
     int bare = !(name[0] == '/' || name[0] == '.' || strstr(name, "://"));
     if (bare)
     {
@@ -1955,7 +1986,18 @@ static void qjs_mod_meta(JSContext* ctx, JSModuleDef* m, const char* url)
 static JSModuleDef* qjs_mod_load(JSContext* ctx, const char* url, void* opaque)
 {
     JS_ENGINE* js = (JS_ENGINE*)opaque; char out[2304]; char* body = 0; int len = 0; JSValue f;
-    if (!js->host.on_module || !js->host.on_module(js->host.userCtx, "", url, out, sizeof(out), &body, &len) || !body) { JS_ThrowReferenceError(ctx, "cannot load module '%s'", url); return 0; }
+    if (strncmp(url, "data:", 5) == 0)
+    {
+        /* The script is in the address itself: __dataText() of js_dom4.js reads it */
+        JSValue g = JS_GetGlobalObject(ctx), h = JS_GetPropertyStr(ctx, g, "__dataText"), u = JS_NewString(ctx, url), t = JS_Call(ctx, h, g, 1, &u); size_t n = 0;
+        const char* s = JS_IsString(t) ? JS_ToCStringLen(ctx, &n, t) : 0;
+        if (JS_IsException(t)) JS_FreeValue(ctx, JS_GetException(ctx));
+        if (s && (body = (char*)malloc(n + 1))) { memcpy(body, s, n); body[n] = '\0'; len = (int)n; }
+        if (s) JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx, t); JS_FreeValue(ctx, u); JS_FreeValue(ctx, h); JS_FreeValue(ctx, g);
+        if (!body) { JS_ThrowReferenceError(ctx, "cannot read a data: module"); return 0; }
+    }
+    else if (!js->host.on_module || !js->host.on_module(js->host.userCtx, "", url, out, sizeof(out), &body, &len) || !body) { JS_ThrowReferenceError(ctx, "cannot load module '%s'", url); return 0; }
     qjs_run_begin(js);       /* loading does not count */
     f = JS_Eval(ctx, body, (size_t)len, url, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     free(body);
@@ -2324,7 +2366,7 @@ static void qjs_install_dom(JSContext* ctx)
             if (es) { js_console_push(js, 2, es); JS_FreeCString(ctx, es); }
             JS_FreeValue(ctx, exc);
         }
-        else js->domMode = 1;
+        else { js->domMode = 1; JS_SetHostPromiseRejectionTracker(JS_GetRuntime(ctx), qjs_rejected, js); }
         JS_FreeValue(ctx, v);
     }
 
@@ -2446,10 +2488,10 @@ int js_eval(JS_ENGINE* js, const char* code, int codeLen, char* outResult, int o
         if (es)
         {
             if (outResult && outCap > 0) qjs_scopy(outResult, es, outCap);
-            js_console_push(js, 2, es);
             JS_FreeCString(js->ctx, es);
         }
-        JS_FreeValue(js->ctx, exc);
+        JS_Throw(js->ctx, exc);
+        qjs_log_exception(js);
         JS_FreeValue(js->ctx, val);
         if (js->dirtyRepaint && js->host.on_repaint) { js->dirtyRepaint = 0; js->host.on_repaint(js->host.userCtx); }
         return 0;
@@ -2494,10 +2536,7 @@ int js_tick_timers(JS_ENGINE* js, unsigned int nowMs)
                 JS_FreeValue(js->ctx, arg);
                 if (JS_IsException(ret))
                 {
-                    JSValue exc = JS_GetException(js->ctx);
-                    const char* es = JS_ToCString(js->ctx, exc);
-                    if (es) { js_console_push(js, 2, es); JS_FreeCString(js->ctx, es); }
-                    JS_FreeValue(js->ctx, exc);
+                    qjs_log_exception(js);
                 }
                 JS_FreeValue(js->ctx, ret);
             }
@@ -2525,9 +2564,7 @@ static int qjs_page_call(JS_ENGINE* js, const char* fn, int argc, JSValue* argv)
         JSValue v = JS_Call(js->ctx, f, g, argc, argv);
         if (JS_IsException(v))
         {
-            JSValue exc = JS_GetException(js->ctx); const char* es = JS_ToCString(js->ctx, exc);
-            if (es) { js_console_push(js, 2, es); JS_FreeCString(js->ctx, es); }
-            JS_FreeValue(js->ctx, exc);
+            qjs_log_exception(js);
         }
         else r = JS_ToBool(js->ctx, v) > 0;
         JS_FreeValue(js->ctx, v);

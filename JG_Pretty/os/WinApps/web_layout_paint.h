@@ -406,7 +406,7 @@ static void paint_control(PAINT* P, NODE* n, int x, int y, int cx, int cy, int c
     WL_PAGE* p = P->p; STYLE* s = n->st; CTL* c = &p->ctl[n->ctl - 1]; PAINT Q = *P;
     int fs = (int)(s->fs + 0.5f), ty = cy + (ch - fs) / 2, focus = p->focus == n->ctl - 1, end = cx, w = n->w, h = n->h; const u32 blue = 0xFF0075FF;
     Q.l = maxi(P->l, cx); Q.r = mini(P->r, cx + cw); Q.t = maxi(P->t, y); Q.b = mini(P->b, y + h);
-    if (focus) { fill(P, x - 1, y - 1, w + 2, 2, blue, 0, 1); fill(P, x - 1, y + h - 1, w + 2, 2, blue, 0, 1); fill(P, x - 1, y, 2, h, blue, 0, 1); fill(P, x + w - 1, y, 2, h, blue, 0, 1); }
+    if (focus && !s->outs) { fill(P, x - 1, y - 1, w + 2, 2, blue, 0, 1); fill(P, x - 1, y + h - 1, w + 2, 2, blue, 0, 1); fill(P, x - 1, y, 2, h, blue, 0, 1); fill(P, x + w - 1, y, 2, h, blue, 0, 1); }
     switch (c->kind)
     {
         case C_RANGE:
@@ -452,7 +452,7 @@ static void paint_control(PAINT* P, NODE* n, int x, int y, int cx, int cy, int c
         }
     }
     const char* ph = attr_of(n, "placeholder");
-    if (!c->val[0] && !focus && ph) draw_text(&Q, ph, slen(ph), cx, ty, s, 0xFF757575, s->opac, 0);
+    if (!c->val[0] && !focus && ph) draw_text(&Q, ph, slen(ph), cx, ty, s, n->phc, s->opac, 0);
     if (focus && P->caret && c->kind <= C_AREA) fill(&Q, mini(end, cx + cw - 1), ty - 1, 1, fs + 2, 0xFF111111, 0, 1);
 }
 static u32 bg_behind(WL_PAGE* p, NODE* n) { for (; n; n = n->parent) if (n->st && n->st->bg >> 24 > 200) return n->st->bg; return p->pageBg; }
@@ -467,11 +467,13 @@ static void paint_replaced(PAINT* P, NODE* n, int x, int y)
         IMG* im;        /* kept in an image slot until its size or colour changes */
         if (!n->svg) { im = &p->img[p->nimg]; memset(im, 0, sizeof(*im)); im->url = ""; n->svg = n->img = ++p->nimg; }
         im = &p->img[n->svg - 1]; n->img = n->svg;
-        if (cw <= 2000 && ch <= 2000 && (!im->px || im->w != cw || im->h != ch || im->tint != s->color))
+        u32 sig = 5381;
+        for (const char* q = n->text; *q; ++q) sig = sig * 33 ^ (u8)*q;
+        if (cw <= 2000 && ch <= 2000 && (!im->px || im->w != cw || im->h != ch || im->tint != s->color || im->sig != sig))
         {
             int w = cw, h = ch; u32* px = svg_draw(p, n->text, slen(n->text), &w, &h, s->color);
             if (im->px) free(im->px);
-            im->px = (u8*)px; im->state = px ? 2 : 3; im->w = w; im->h = h; im->tint = s->color; im->alpha = 1;
+            im->px = (u8*)px; im->state = px ? 2 : 3; im->w = w; im->h = h; im->tint = s->color; im->sig = sig; im->alpha = 1;
         }
     }
     IMG* im = n->img ? &p->img[n->img - 1] : 0;

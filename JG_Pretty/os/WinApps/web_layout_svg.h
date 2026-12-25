@@ -727,7 +727,9 @@ static void sv_draw(SVG* g, SN* n, MAT m, const SSTY* up, int depth, int used)
         m = mat_mul(m, t);
         if (ieqn(q->name, q->nn, "symbol"))
         {
-            SSTY z = s; sv_style(g, &z, q); int k; float dw = W, dh = H; const char* vb = sv_attr(q, "viewbox", &k); float b[4];
+            SSTY z = s; sv_style(g, &z, q); int k = 0; float dw = W, dh = H; SN* top = g->root->first; float b[4];
+            while (top && !ieqn(top->name, top->nn, "svg")) top = top->next;
+            const char* vb = top ? sv_attr(top, "viewbox", &k) : 0;        /* as large as the picture, in its own units */
             if (vb) { const char* e = vb + k; int i = 0; while (i < 4 && numf(&vb, e, &b[i])) ++i; if (i == 4) { dw = b[2]; dh = b[3]; } }
             m = mat_mul(m, view_mat(q, 0, 0, sv_num(n, "width", dw, W), sv_num(n, "height", dh, H)));
             for (SN* a = q->first; a; a = a->next) sv_draw(g, a, m, &z, depth + 1, 0);
