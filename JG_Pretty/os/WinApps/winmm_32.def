@@ -1,3 +1,10 @@
 LIBRARY winmm.dll
 EXPORTS
     _timeGetTime@0
+    _timeSetEvent@20
+    _timeKillEvent@4
+    _waveOutOpen@24
+    _waveOutPrepareHeader@12
+    _waveOutWrite@12
+    _waveOutClose@4
+    _waveOutUnprepareHeader@12

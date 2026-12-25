@@ -7,7 +7,7 @@
 #include "Win32Types.h"
 
 #define WIN32_MAX_PROCS        8
-#define WIN32_MAX_CLASSES      16
+#define WIN32_MAX_CLASSES      64
 #define WIN32_MAX_WINDOWS      48
 #define WIN32_MAX_CONTROLS     48
 #define WIN32_MAX_GDIOBJS      96
@@ -148,6 +148,7 @@ typedef struct {
 typedef struct {
     BOOL           used;
     volatile BOOL  exited;
+    volatile BOOL  suspended; // CREATE_SUSPENDED로 만들었고 아직 ResumeThread 전 (PE32)
     volatile BOOL  closed;    // 핸들을 닫았다. 끝난 뒤에 자리를 다시 써도 된다
     QWORD          qwTaskID;
     W32_THREADPROC entry;
@@ -207,6 +208,12 @@ typedef struct {
     int         cursorX;
     int         cursorY;
     int         cursorShowCount;
+    BOOL        cursorNone;      // SetCursor(NULL)
+    // 32비트 게임이 바꾼 화면 해상도: 창 하나가 그 화면 노릇을 한다 (fsW가 0이면 사용 안 함)
+    int         fsW, fsH, fsScale, fsBpp;
+    W32_HWND    fsHwnd;
+    int         fsSaveX, fsSaveY, fsSaveW, fsSaveH;
+    int         fsLastX, fsLastY;
     W32_HWND    captureHwnd;
     W32_HWND    focusHwnd;
     W32_HWND    activeHwnd;
@@ -289,6 +296,8 @@ BOOL Win32_ResolveAddress(QWORD addr, char* out, int outCap);
 // 앱 코드에서 난 예외이면 OS를 멈추지 않고 그 앱만 종료한다 (InterruptHandler.c에서 호출)
 BOOL Win32_CanRecoverCrash(int vector, const CRASH_REGS* regs);
 void Win32_RedirectToCrashExit(int vector, const CRASH_REGS* regs, QWORD* iretFrame, QWORD stackHigh);
+// 창을 clientW x clientH 화면으로 쓴다. hwnd가 NULL이면 원래대로 되돌린다
+void Win32_SetFullScreen(WIN32_PROCESS* pProc, W32_HWND hwnd, int w, int h);
 void Win32_FormatActiveApps(char* out, int outCap);
 
 #endif /* __WIN32_PELOADER_H__ */

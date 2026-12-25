@@ -800,6 +800,7 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
         QWORD selfTid = selfTask ? selfTask->stLink.qwID : 0;
         SetInterruptFlag(bPrevInt);
 
+        WoW64_StopMedia(pProc);
         // 다른 스레드가 커널의 뮤텍스를 쥔 채로 멈추면 네트워크와 파일이 모두 막힌다.
         // 여기서 먼저 잠가 두면 아무도 쥐고 있지 않은 때에만 종료된다.
         Win32_LockShared(TRUE);
@@ -873,9 +874,15 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
         }
     }
 
+    if (pProc->isPE32) WoW64_LeaveThread();
     for (i = 0; i < WIN32_MAX_THREADS; i++)
     {
-        if (pProc->threads[i].tebBlock)
+        if (pProc->isPE32)
+        {
+            WoW64_FreeThreadBlock(pProc->threads[i].tebBlock);
+            pProc->threads[i].tebBlock = NULL;
+        }
+        else if (pProc->threads[i].tebBlock)
         {
             QWORD* tlsArr = (QWORD*)((BYTE*)pProc->threads[i].tebBlock + 0x400);
             if (tlsArr[0]) FreeMemory((void*)tlsArr[0]);
@@ -885,7 +892,12 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
         pProc->threads[i].used = FALSE;
     }
 
-    if (pProc->mainTebBlock)
+    if (pProc->isPE32)
+    {
+        WoW64_FreeThreadBlock(pProc->mainTebBlock);
+        pProc->mainTebBlock = NULL;
+    }
+    else if (pProc->mainTebBlock)
     {
         QWORD* tlsArr = (QWORD*)((BYTE*)pProc->mainTebBlock + 0x400);
         if (tlsArr[0]) FreeMemory((void*)tlsArr[0]);

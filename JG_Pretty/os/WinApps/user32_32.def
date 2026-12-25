@@ -8,3 +8,24 @@ EXPORTS
     _DispatchMessageA@4
     _DefWindowProcA@16
     _PostQuitMessage@4
+    _RegisterClassExA@4
+    _DestroyWindow@4
+    _GetMessageA@16
+    _SendMessageA@16
+    _PostMessageA@16
+    _SetWindowLongA@12
+    _GetWindowLongA@8
+    _SetTimer@16
+    _KillTimer@8
+    _SetCursor@4
+    _GetCursorPos@4
+    _GetSystemMetrics@4
+    _GetClientRect@8
+    _DialogBoxIndirectParamA@20
+    _EndDialog@8
+    _GetDlgItem@8
+    _GetDlgItemTextA@16
+    _MessageBoxA@16
+    _GetDC@4
+    _ReleaseDC@8
+    wsprintfA

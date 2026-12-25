@@ -432,6 +432,7 @@ BOOL DrawText( QWORD qwWindowID, int iX, int iY, COLOR stTextColor,
 static void DrawCursor( int iX, int iY );
 void MoveCursor( int iX, int iY );
 void GetCursorPosition( int* piX, int* piY );
+void SetCursorHiddenArea( const RECT* pstArea );
 BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth, 
         int iHeight );
 void DrawBackgroundImage( void );

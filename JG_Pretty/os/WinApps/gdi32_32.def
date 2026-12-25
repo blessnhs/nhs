@@ -1,0 +1,13 @@
+LIBRARY gdi32.dll
+EXPORTS
+    _CreateCompatibleDC@4
+    _DeleteDC@4
+    _CreateDIBSection@24
+    _SelectObject@8
+    _DeleteObject@4
+    _BitBlt@36
+    _SetPixel@16
+    _GetPixel@12
+    _TextOutA@20
+    _SetBkMode@8
+    _SetTextColor@8

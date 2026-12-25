@@ -23,7 +23,7 @@ RTW88_CFLAGS  = -target x86_64-w64-windows-gnu -ffreestanding -fno-stack-protect
 .PHONY: all clean
 
 # Note: videoplayer.exe is prebuilt with FFmpeg by videoplayer_build.sh
-all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe clock/clock.exe jgedit/jgedit.exe hexedit/hexedit.exe musicplayer/musicplayer.exe filediff/filediff.exe launcher/launcher.exe calendar/calendar.exe jgblocks/jgblocks.exe jgrobot/jgrobot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys $(NIC_DRIVERS)
+all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe wow32test/wow32test.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe clock/clock.exe jgedit/jgedit.exe hexedit/hexedit.exe musicplayer/musicplayer.exe filediff/filediff.exe launcher/launcher.exe calendar/calendar.exe jgblocks/jgblocks.exe jgrobot/jgrobot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys $(NIC_DRIVERS)
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -64,6 +64,21 @@ retro32.obj: retro32.c
 retro32/retro32.exe: retro32.obj kernel32_32.lib user32_32.lib ddraw_32.lib dsound_32.lib winmm_32.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /machine:x86 /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup@0 /out:$@ retro32.obj kernel32_32.lib user32_32.lib ddraw_32.lib dsound_32.lib winmm_32.lib
+
+# Checks of the 32-bit support: an exe without relocations at 0x400000 and a DLL imported by number
+wow32test.obj: wow32test.c
+	$(CLANG) $(CFLAGS32) -fno-builtin -c -o $@ $<
+
+wow32dll.obj: wow32dll.c
+	$(CLANG) $(CFLAGS32) -c -o $@ $<
+
+wow32test/wow32dll.dll: wow32dll.obj wow32dll.def kernel32_32.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /machine:x86 /dll /nodefaultlib /entry:DllMain@12 /def:wow32dll.def /out:$@ /noimplib wow32dll.obj kernel32_32.lib
+
+WOW32_LIBS = wow32dll_32.lib kernel32_32.lib user32_32.lib gdi32_32.lib advapi32_32.lib ddraw_32.lib dsound_32.lib winmm_32.lib
+wow32test/wow32test.exe: wow32test.obj wow32test/wow32dll.dll $(WOW32_LIBS)
+	$(LLD_LINK) /machine:x86 /subsystem:windows /nodefaultlib /safeseh:no /fixed /base:0x400000 /entry:WinMainCRTStartup@0 /out:$@ wow32test.obj $(WOW32_LIBS)
 
 VIDEO_CODEC_SOURCES = $(wildcard VideoCodecs/*.c VideoCodecs/h264bsd/*.c VideoCodecs/helix/*.c)
 VIDEO_CODEC_OBJECTS = $(VIDEO_CODEC_SOURCES:.c=.obj)

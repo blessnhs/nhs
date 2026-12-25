@@ -3082,6 +3082,21 @@ static BYTE gs_vwMouseBuffer[ MOUSE_CURSOR_WIDTH * MOUSE_CURSOR_HEIGHT ] =
     0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
 };
 
+// 마우스 커서를 그리지 않을 화면 영역 (커서를 숨기거나 직접 그리는 게임의 창)
+static RECT gs_stCursorHiddenArea;
+static volatile BOOL gs_bCursorHidden = FALSE;
+
+void SetCursorHiddenArea( const RECT* pstArea )
+{
+    if( pstArea == NULL )
+    {
+        gs_bCursorHidden = FALSE;
+        return;
+    }
+    gs_stCursorHiddenArea = *pstArea;
+    gs_bCursorHidden = TRUE;
+}
+
 /**
  *  X, Y 위치에 마우스 커서를 출력
  */
@@ -3090,6 +3105,13 @@ static void DrawCursor( int iX, int iY )
     int i;
     int j;
     BYTE* pbCurrentPos;
+
+    // 커서를 숨긴 프로그램의 화면 위에서는 그리지 않음
+    if( ( gs_bCursorHidden == TRUE ) &&
+        ( IsInRectangle( ( const RECT* ) &gs_stCursorHiddenArea, iX, iY ) == TRUE ) )
+    {
+        return;
+    }
 
     // 커서 데이터의 시작 위치를 설정
     pbCurrentPos = gs_vwMouseBuffer;

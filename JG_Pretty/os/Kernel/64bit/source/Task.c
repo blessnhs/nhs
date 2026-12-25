@@ -229,6 +229,7 @@ static void SetUpTask( TCB* pstTCB, QWORD qwFlags, QWORD qwEntryPointAddress,
     // 콘텍스트 초기화
     MemSet( pstTCB->stContext.vqRegister, 0, sizeof( pstTCB->stContext.vqRegister ) );
     pstTCB->qwGSBase = 0;
+    pstTCB->qwFSBase = 0;
     pstTCB->qwWakeTick = 0;
     
     // 스택에 관련된 RSP, RBP 레지스터 설정
@@ -339,7 +340,7 @@ void InitializeScheduler( void )
     pstTask->qwParentProcessID = pstTask->stLink.qwID;
     pstTask->pvMemoryAddress = ( void* ) 0x100000;
     pstTask->qwMemorySize = 0x500000;
-    pstTask->pvStackAddress = ( void* ) 0x600000;
+    pstTask->pvStackAddress = ( void* ) 0xB00000;
     pstTask->qwStackSize = 0x100000;
     
     // 프로세서 사용률을 계산하는데 사용하는 자료구조 초기화
@@ -684,6 +685,10 @@ BOOL Schedule( void )
     {
         WriteMSR( 0xC0000101ULL, pstNextTask->qwGSBase >> 32, pstNextTask->qwGSBase & 0xFFFFFFFFULL );
     }
+    if( pstNextTask->qwFSBase != 0 )
+    {
+        LoadCompat32FS( pstNextTask->qwFSBase );
+    }
 
     // 태스크 종료 플래그가 설정된 경우 콘텍스트를 저장할 필요가 없으므로, 대기 리스트에
     // 삽입하고 콘텍스트 전환
@@ -807,6 +812,10 @@ BOOL ScheduleInInterrupt( void )
     if( pstNextTask->qwGSBase != 0 || pstRunningTask->qwGSBase != 0 )
     {
         WriteMSR( 0xC0000101ULL, pstNextTask->qwGSBase >> 32, pstNextTask->qwGSBase & 0xFFFFFFFFULL );
+    }
+    if( pstNextTask->qwFSBase != 0 )
+    {
+        LoadCompat32FS( pstNextTask->qwFSBase );
     }
 
     // 종료하는 태스크가 아니면 스케줄러에 태스크 추가

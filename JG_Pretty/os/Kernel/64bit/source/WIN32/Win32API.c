@@ -568,6 +568,12 @@ static W32_HANDLE WIN32_ABI w32_CreateFileA(const char* lpFileName, DWORD dwAcce
 
     QWORD initCap = 131072; // Existing default file buffer
     QWORD realSz = 0;
+    if (f->writable && (dwDisp == W32_OPEN_EXISTING || dwDisp == W32_OPEN_ALWAYS))
+    {
+        // the whole file has to fit, or the rest would be lost when it is written back
+        realSz = VFS_GetFileSize(f->path);
+        if (realSz > initCap) initCap = realSz;
+    }
     BOOL wholeFile = !f->writable && (dwDisp == W32_OPEN_EXISTING || dwDisp == W32_OPEN_ALWAYS);
     if (wholeFile)
     {
@@ -707,7 +713,10 @@ static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nByt
         if (f->cacheBuf && toRead <= (cacheCap >> 1))
         {
             QWORD got = 0;
-            QWORD fetchLen = (avail < (QWORD)cacheCap) ? avail : (QWORD)cacheCap;
+            QWORD fetchLen = cacheCap;
+            // Little ahead when the program jumps around in the file (game archives)
+            if (f->pos != f->cacheOff + f->cacheLen && fetchLen > 65536) fetchLen = (toRead > 65536) ? toRead : 65536;
+            if (fetchLen > avail) fetchLen = avail;
             if (!VFS_ReadFileAt(f->path, f->pos, f->cacheBuf, fetchLen, &got))
             {
                 if (lpRead) *lpRead = 0;
@@ -1221,9 +1230,11 @@ void Win32_LockShared(BOOL lock)
         w32_lock_file_io();
         w32_vmem_lock();
         net_proto_tcp_lock(TRUE);
+        WoW64_LockMedia(TRUE);
     }
     else
     {
+        WoW64_LockMedia(FALSE);
         net_proto_tcp_lock(FALSE);
         Unlock(&gs_vmemLock);
         Unlock(&gs_fileIoLock);
@@ -2351,8 +2362,8 @@ static void Win32_ChildThreadTrampoline(void)
     {
         if (pOwner && pOwner->isPE32)
         {
-            DWORD p32 = (DWORD)(QWORD)pThr->param;
-            ret = WoW64_Call32((DWORD)(QWORD)pThr->entry, 1, &p32);
+            while (pThr->suspended) Sleep(1);
+            ret = WoW64_RunThread32(pOwner, (DWORD)(QWORD)pThr->entry, (DWORD)(QWORD)pThr->param, &pThr->tebBlock);
         }
         else
         {
@@ -2382,7 +2393,7 @@ static W32_HANDLE WIN32_ABI w32_CreateThread(void* lpSec, QWORD dwStackSize,
                                              W32_THREADPROC lpStart, void* lpParam,
                                              DWORD dwFlags, DWORD* lpThreadId)
 {
-    (void)lpSec; (void)dwStackSize; (void)dwFlags;
+    (void)lpSec; (void)dwStackSize;
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     if (!pProc || !lpStart) return NULL;
     int slot = -1, i, pass;
@@ -2408,7 +2419,12 @@ static W32_HANDLE WIN32_ABI w32_CreateThread(void* lpSec, QWORD dwStackSize,
     }
 
     WIN32_THREAD_ENTRY* t = &pProc->threads[slot];
-    if (t->used && t->tebBlock)
+    if (t->used && t->tebBlock && pProc->isPE32)
+    {
+        WaitForTaskOffCPU(t->qwTaskID);
+        WoW64_FreeThreadBlock(t->tebBlock);
+    }
+    else if (t->used && t->tebBlock)
     {
         QWORD* tlsArr = (QWORD*)((BYTE*)t->tebBlock + 0x400);       // ExitThread나 TerminateThread로 끝난 스레드
         WaitForTaskOffCPU(t->qwTaskID);
@@ -2420,12 +2436,13 @@ static W32_HANDLE WIN32_ABI w32_CreateThread(void* lpSec, QWORD dwStackSize,
     t->entry = lpStart;
     t->param = lpParam;
     t->ownerProc = pProc;
+    t->suspended = (pProc->isPE32 && (dwFlags & 4)) ? TRUE : FALSE;
     t->used = TRUE;
 
     __atomic_store_n(&gs_pPendingWin32Thread, t, __ATOMIC_RELEASE);
     TCB* pTask = CreateTaskWithStack(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                             (QWORD)Win32_ChildThreadTrampoline, TASK_LOADBALANCINGID,
-                            pProc->useJgrt ? WIN32_JGRT_STACKSIZE : TASK_STACKSIZE);
+                            (pProc->useJgrt || pProc->isPE32) ? WIN32_JGRT_STACKSIZE : TASK_STACKSIZE);
     if (!pTask)
     {
         __atomic_store_n(&gs_pPendingWin32Thread, NULL, __ATOMIC_RELEASE);
@@ -2503,7 +2520,14 @@ static W32_BOOL WIN32_ABI w32_TerminateThread(W32_HANDLE hThread, DWORD dwExitCo
 }
 
 static W32_BOOL WIN32_ABI w32_SetThreadPriority(W32_HANDLE hThread, int nPriority) { (void)hThread; (void)nPriority; return 1; }
-static DWORD WIN32_ABI w32_ResumeThread(W32_HANDLE hThread) { (void)hThread; return 0; }
+static DWORD WIN32_ABI w32_ResumeThread(W32_HANDLE hThread)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int idx = thread_to_idx(hThread);
+    if (!pProc || idx < 0 || !pProc->threads[idx].suspended) return 0;
+    pProc->threads[idx].suspended = FALSE;
+    return 1;
+}
 static DWORD WIN32_ABI w32_SuspendThread(W32_HANDLE hThread) { (void)hThread; return 0; }
 
 static W32_HANDLE WIN32_ABI w32_CreateEventA(void* lpSec, W32_BOOL bManualReset, W32_BOOL bInitialState, const char* lpName)

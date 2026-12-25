@@ -116,7 +116,7 @@
 #define IDT_TABLESIZE           ( IDT_MAXENTRYCOUNT * sizeof( IDTENTRY ) )
 
 // IST의 시작 어드레스
-#define IST_STARTADDRESS        0x700000
+#define IST_STARTADDRESS        0xC00000
 // IST의 크기
 #define IST_SIZE                0x100000
 
@@ -200,7 +200,7 @@ typedef struct kIDTEntryStruct
 //
 ////////////////////////////////////////////////////////////////////////////////
 void InitializeGDTTableAndTSS( void );
-void SetGDTCompat32FSBase( DWORD dwBaseAddress );
+void LoadCompat32FS( QWORD qwBaseAddress );
 void SetCoreISTAddress( WORD wCoreIndex, QWORD qwISTTop );
 QWORD GetCoreISTTop( WORD wCoreIndex );
 void SetGDTEntry8( GDTENTRY8* pstEntry, DWORD dwBaseAddress, DWORD dwLimit,

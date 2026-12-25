@@ -151,6 +151,67 @@ BOOL Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW, 
     return resize_top_window(pWin, nx, ny, newW, newH);
 }
 
+// The window becomes the screen of a program that changed the display mode: the program sees
+// w x h pixels, the window shows them enlarged by a whole number.
+void Win32_SetFullScreen(WIN32_PROCESS* pProc, W32_HWND hwnd, int w, int h)
+{
+    WIN32_WINDOW* pWin;
+    if (!pProc) return;
+    if (!hwnd)
+    {
+        if (!pProc->fsW) return;
+        pWin = Win32_GetWindowByHwnd(pProc, pProc->fsHwnd);
+        pProc->fsW = 0;
+        if (pWin && pWin->jgWinId != WINDOW_INVALIDID)
+            resize_top_window(pWin, pProc->fsSaveX, pProc->fsSaveY, pProc->fsSaveW, pProc->fsSaveH);
+        pProc->fsHwnd = NULL;
+        return;
+    }
+    pWin = Win32_GetWindowByHwnd(pProc, hwnd);
+    if (!pWin || pWin->isChild || pWin->jgWinId == WINDOW_INVALIDID) return;
+    RECT stScreen;
+    GetScreenArea(&stScreen);
+    int scale = (GetRectangleWidth(&stScreen) - 4) / w;
+    int scaleY = (GetRectangleHeight(&stScreen) - WINDOW_TITLEBAR_HEIGHT - 2) / h;
+    if (scaleY < scale) scale = scaleY;
+    if (scale < 1) scale = 1;
+    if (!pProc->fsW)
+    {
+        pProc->fsSaveX = pWin->x; pProc->fsSaveY = pWin->y;
+        pProc->fsSaveW = pWin->w; pProc->fsSaveH = pWin->h;
+    }
+    pProc->fsW = 0;
+    if (!Win32_ResizeWindowClient(pProc, hwnd, w * scale, h * scale)) return;
+    pWin->visible = TRUE;
+    pProc->fsHwnd = hwnd;
+    pProc->fsH = h;
+    pProc->fsScale = scale;
+    pProc->fsLastX = pProc->fsLastY = -1;
+    pProc->cursorX = w / 2; pProc->cursorY = h / 2;
+    pProc->fsW = w;
+}
+
+// Position of the mouse on the screen of the program. Outside of the window it stays at the edge.
+static void fs_mouse(WIN32_PROCESS* pProc, int* px, int* py)
+{
+    WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, pProc->fsHwnd);
+    RECT a;
+    int x = 0, y = 0;
+    if (!pWin || pWin->jgWinId == WINDOW_INVALIDID || GetTopWindowID() != pWin->jgWinId ||
+        !GetWindowArea(pWin->jgWinId, &a))
+    {
+        *px = pProc->cursorX; *py = pProc->cursorY;
+        return;
+    }
+    GetCursorPosition(&x, &y);
+    x = (x < a.iX1 + 2) ? 0 : (x - a.iX1 - 2) / pProc->fsScale;
+    y = (y < a.iY1 + WINDOW_TITLEBAR_HEIGHT) ? 0 : (y - a.iY1 - WINDOW_TITLEBAR_HEIGHT) / pProc->fsScale;
+    if (x >= pProc->fsW) x = pProc->fsW - 1;
+    if (y >= pProc->fsH) y = pProc->fsH - 1;
+    pProc->cursorX = *px = x;
+    pProc->cursorY = *py = y;
+}
+
 // ============================================================================
 // Unified Pixel / Primitive Rendering onto either Window DC or Memory Bitmap DC
 // ============================================================================
@@ -1239,7 +1300,7 @@ static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpCla
                                               W32_HWND hParent, W32_HMENU hMenu,
                                               W32_HINSTANCE hInst, void* lpParam)
 {
-    (void)dwExStyle; (void)hInst; (void)lpParam;
+    (void)dwExStyle; (void)hInst;
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     if (!pProc || !lpClassName) return NULL;
 
@@ -1337,7 +1398,22 @@ static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpCla
     DrawRect(pWin->jgWinId, 2, WINDOW_TITLEBAR_HEIGHT, w - 3, h - 3, Win32_ColorRefToJG(pWin->bgColor), TRUE);
     W32_HWND hwnd = idx_to_hwnd(wi);
     pProc->activeHwnd = hwnd;
-    if (pWin->wndProc) invoke_wndproc(pProc, pWin->wndProc, hwnd, W32_WM_CREATE, 0, 0);
+    if (pWin->wndProc && pProc->isPE32)
+    {
+        // lpParam is the CREATESTRUCT of the 32-bit program (WoW64Gui.c)
+        W32_LRESULT made = invoke_wndproc(pProc, pWin->wndProc, hwnd, 0x81, 0, (W32_LPARAM)lpParam);
+        if (made && pWin->used) made = invoke_wndproc(pProc, pWin->wndProc, hwnd, W32_WM_CREATE, 0, (W32_LPARAM)lpParam) != -1;
+        if (!pWin->used) return NULL;
+        if (!made)
+        {
+            DeleteWindow(pWin->jgWinId);
+            pWin->used = FALSE;
+            return NULL;
+        }
+        // Windows are created hidden unless WS_VISIBLE is given
+        if (!pWin->visible) return hwnd;
+    }
+    else if (pWin->wndProc) invoke_wndproc(pProc, pWin->wndProc, hwnd, W32_WM_CREATE, 0, 0);
     Win32_DrawWindowControls(pProc, wi);
     ShowWindow(pWin->jgWinId, TRUE);
     return hwnd;
@@ -1559,6 +1635,7 @@ static W32_BOOL WIN32_ABI w32_GetClientRect(W32_HWND hwnd, W32_RECT* lpRect)
     int wi = hwnd_to_idx(hwnd);
     if (!pProc || wi < 0 || !pProc->windows[wi].used || !lpRect) return 0;
     lpRect->left = 0; lpRect->top = 0;
+    if (pProc->fsW && pProc->fsHwnd == hwnd) { lpRect->right = pProc->fsW; lpRect->bottom = pProc->fsH; return 1; }
     lpRect->right = pProc->windows[wi].clientW;
     lpRect->bottom = pProc->windows[wi].clientH;
     return 1;
@@ -1569,6 +1646,11 @@ static W32_BOOL WIN32_ABI w32_GetWindowRect(W32_HWND hwnd, W32_RECT* lpRect)
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     int wi = hwnd_to_idx(hwnd);
     if (!pProc || wi < 0 || !pProc->windows[wi].used || !lpRect) return 0;
+    if (pProc->fsW && pProc->fsHwnd == hwnd)
+    {
+        lpRect->left = 0; lpRect->top = 0; lpRect->right = pProc->fsW; lpRect->bottom = pProc->fsH;
+        return 1;
+    }
     lpRect->left = pProc->windows[wi].x;
     lpRect->top = pProc->windows[wi].y;
     lpRect->right = pProc->windows[wi].x + pProc->windows[wi].w;
@@ -1699,6 +1781,12 @@ static W32_HDC WIN32_ABI w32_BeginPaint(W32_HWND hwnd, W32_PAINTSTRUCT* lpPaint)
     lpPaint->fErase = 1;
     lpPaint->rcPaint.left = 0; lpPaint->rcPaint.top = 0;
     lpPaint->rcPaint.right = pWin->clientW; lpPaint->rcPaint.bottom = pWin->clientH;
+    if (pProc->fsW && pProc->fsHwnd == hwnd)
+    {
+        lpPaint->fErase = 0;
+        lpPaint->rcPaint.right = pProc->fsW; lpPaint->rcPaint.bottom = pProc->fsH;
+        return lpPaint->hdc;
+    }
     DrawRect(pWin->jgWinId, 2, WINDOW_TITLEBAR_HEIGHT, pWin->w - 3, pWin->h - 3,
              Win32_ColorRefToJG(pWin->bgColor), TRUE);
     return lpPaint->hdc;
@@ -1926,7 +2014,32 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
             continue;
 
         EVENT ev;
-        if (ReceiveEventFromWindowQueue(pWin->jgWinId, &ev))
+        BOOL full = (pProc->fsW && pProc->fsHwnd == idx_to_hwnd(i)) ? TRUE : FALSE;
+        BOOL got = ReceiveEventFromWindowQueue(pWin->jgWinId, &ev);
+        if (full)
+        {
+            while (got && ev.qwType == EVENT_MOUSE_MOVE) got = ReceiveEventFromWindowQueue(pWin->jgWinId, &ev);
+            int fx, fy;
+            fs_mouse(pProc, &fx, &fy);
+            // A button that was released outside of the window
+            BOOL up = !got && pProc->keyState[W32_VK_LBUTTON] && !(GetWindowManager()->bPreviousButtonStatus & 1);
+            if (!got && (up || fx != pProc->fsLastX || fy != pProc->fsLastY))
+            {
+                if (up) pProc->keyState[W32_VK_LBUTTON] = 0;
+                pProc->fsLastX = fx; pProc->fsLastY = fy;
+                MemSet(outMsg, 0, sizeof(W32_MSG));
+                outMsg->hwnd = idx_to_hwnd(i);
+                outMsg->message = up ? W32_WM_LBUTTONUP : W32_WM_MOUSEMOVE;
+                outMsg->time = (DWORD)now;
+                outMsg->wParam = (pProc->keyState[W32_VK_LBUTTON] ? W32_MK_LBUTTON : 0) | (pProc->keyState[W32_VK_RBUTTON] ? W32_MK_RBUTTON : 0) |
+                                 (pProc->keyState[W32_VK_SHIFT] ? W32_MK_SHIFT : 0) | (pProc->keyState[W32_VK_CONTROL] ? W32_MK_CONTROL : 0);
+                outMsg->lParam = (W32_LPARAM)((fy << 16) | fx);
+                outMsg->pt.x = fx; outMsg->pt.y = fy;
+                if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
+                return TRUE;
+            }
+        }
+        if (got)
         {
             MemSet(outMsg, 0, sizeof(W32_MSG));
             outMsg->hwnd = idx_to_hwnd(i);
@@ -1962,8 +2075,19 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
                 int cy = ev.stMouseEvent.stPoint.iY - WINDOW_TITLEBAR_HEIGHT;
                 if (cx < 0) cx = 0;
                 if (cy < 0) cy = 0;
-                pProc->cursorX = pWin->x + 2 + cx;
-                pProc->cursorY = pWin->y + WINDOW_TITLEBAR_HEIGHT + cy;
+                if (full)
+                {
+                    cx /= pProc->fsScale; cy /= pProc->fsScale;
+                    if (cx >= pProc->fsW) cx = pProc->fsW - 1;
+                    if (cy >= pProc->fsH) cy = pProc->fsH - 1;
+                    pProc->cursorX = pProc->fsLastX = cx;
+                    pProc->cursorY = pProc->fsLastY = cy;
+                }
+                else
+                {
+                    pProc->cursorX = pWin->x + 2 + cx;
+                    pProc->cursorY = pWin->y + WINDOW_TITLEBAR_HEIGHT + cy;
+                }
                 BYTE bstat = ev.stMouseEvent.bButtonStatus;
                 pProc->keyState[W32_VK_LBUTTON] = (bstat & 1) ? 1 : 0;
                 pProc->keyState[W32_VK_RBUTTON] = (bstat & 2) ? 1 : 0;
@@ -2279,6 +2403,9 @@ static int WIN32_ABI w32_MessageBoxW(W32_HWND hwnd, const W32_WCHAR* txtW, const
 
 static int WIN32_ABI w32_GetSystemMetrics(int nIndex)
 {
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (pProc && pProc->fsW && nIndex == 0) return pProc->fsW;
+    if (pProc && pProc->fsW && nIndex == 1) return pProc->fsH;
     RECT r; GetScreenArea(&r);
     if (nIndex == 0) return GetRectangleWidth(&r);
     if (nIndex == 1) return GetRectangleHeight(&r);
@@ -2444,7 +2571,9 @@ static W32_BOOL WIN32_ABI w32_GetCursorPos(W32_POINT* lpPt)
 {
     if (!lpPt) return 0;
     int mx = 0, my = 0;
-    GetCursorPosition(&mx, &my);
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    if (pProc && pProc->fsW) fs_mouse(pProc, &mx, &my);
+    else GetCursorPosition(&mx, &my);
     lpPt->x = mx;
     lpPt->y = my;
     return 1;
@@ -2452,6 +2581,15 @@ static W32_BOOL WIN32_ABI w32_GetCursorPos(W32_POINT* lpPt)
 
 static W32_BOOL WIN32_ABI w32_SetCursorPos(int x, int y)
 {
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    WIN32_WINDOW* pWin = (pProc && pProc->fsW) ? Win32_GetWindowByHwnd(pProc, pProc->fsHwnd) : NULL;
+    RECT a;
+    if (pWin && pWin->jgWinId != WINDOW_INVALIDID)
+    {
+        if (GetTopWindowID() != pWin->jgWinId || !GetWindowArea(pWin->jgWinId, &a)) return 1;
+        x = a.iX1 + 2 + x * pProc->fsScale;
+        y = a.iY1 + WINDOW_TITLEBAR_HEIGHT + y * pProc->fsScale;
+    }
     MoveCursor(x, y);
     return 1;
 }
@@ -2461,6 +2599,7 @@ static W32_BOOL WIN32_ABI w32_ScreenToClient(W32_HWND hwnd, W32_POINT* lpPt)
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
     if (!pWin || !lpPt) return 0;
+    if (pProc->fsW && pProc->fsHwnd == hwnd) return 1;
     RECT stArea;
     if (pWin->jgWinId != WINDOW_INVALIDID && GetWindowArea(pWin->jgWinId, &stArea))
     {
@@ -2480,6 +2619,7 @@ static W32_BOOL WIN32_ABI w32_ClientToScreen(W32_HWND hwnd, W32_POINT* lpPt)
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(pProc, hwnd);
     if (!pWin || !lpPt) return 0;
+    if (pProc->fsW && pProc->fsHwnd == hwnd) return 1;
     RECT stArea;
     if (pWin->jgWinId != WINDOW_INVALIDID && GetWindowArea(pWin->jgWinId, &stArea))
     {

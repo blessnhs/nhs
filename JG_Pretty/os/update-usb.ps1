@@ -59,6 +59,7 @@ try {
         if (-not (Test-Path $exe)) { continue }
         New-Item -ItemType Directory -Force "$usb\WinApps\$($dir.Name)" | Out-Null
         Copy-Item -Force $exe "$usb\WinApps\$($dir.Name)\"
+        Copy-Item -Force "$src\WinApps\$($dir.Name)\*.dll" "$usb\WinApps\$($dir.Name)\"
         $apps++
     }
     Write-Host "앱: ${apps}개 복사 완료"

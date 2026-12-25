@@ -47,6 +47,7 @@ image: BootUEFI Kernel64 WinApps
 			if [ -f "WinApps/$$name/$$name.exe" ]; then \
 				mmd -i /tmp/jgos_esp.img "::/WinApps/$$name"; \
 				mcopy -i /tmp/jgos_esp.img "WinApps/$$name/$$name.exe" "::/WinApps/$$name/$$name.exe"; \
+				for dll in WinApps/$$name/*.dll; do if [ -f "$$dll" ]; then mcopy -i /tmp/jgos_esp.img "$$dll" "::/WinApps/$$name/"; fi; done; \
 			fi; \
 		done; \
 		if [ -f WinApps/jgrt.dll ]; then mcopy -i /tmp/jgos_esp.img WinApps/jgrt.dll ::/WinApps/jgrt.dll; fi; \
@@ -79,6 +80,7 @@ image: BootUEFI Kernel64 WinApps
 			if [ -f "WinApps/$$name/$$name.exe" ]; then \
 				mmd -i $(ESP_IMG) "::/WinApps/$$name"; \
 				mcopy -i $(ESP_IMG) "WinApps/$$name/$$name.exe" "::/WinApps/$$name/$$name.exe"; \
+				for dll in WinApps/$$name/*.dll; do if [ -f "$$dll" ]; then mcopy -i $(ESP_IMG) "$$dll" "::/WinApps/$$name/"; fi; done; \
 			fi; \
 		done; \
 		if [ -f WinApps/jgrt.dll ]; then mcopy -i $(ESP_IMG) WinApps/jgrt.dll ::/WinApps/jgrt.dll; fi; \
