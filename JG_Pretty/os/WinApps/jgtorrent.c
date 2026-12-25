@@ -15,6 +15,7 @@ typedef struct { char letter; BYTE isUsb; BYTE pad[2]; char fsName[16], busName[
 DLLIMP int JG_GetVolumes(VOLUME* out, int max, int rescan);
 DLLIMP int JG_LaunchFile(const char* path, char* err, int cap);
 DLLIMP int SetForegroundWindow(HWND w);
+DLLIMP int GetDiskFreeSpaceExA(const char* dir, QWORD* avail, QWORD* total, QWORD* free);
 
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 #define WIN_W   984
@@ -24,7 +25,8 @@ DLLIMP int SetForegroundWindow(HWND w);
 #define HEAD_H  24
 #define ROW_H   22
 #define LIST_Y  (BAR_H + HEAD_H)
-#define TABS_Y  318
+#define TABS_Y  (g_h / 2 + 14)
+#define NAME_W  (g_cols[0].w + g_w - (WIN_W - 4))      /* the names get what a wider window adds */
 #define TAB_H   26
 #define BODY_Y  (TABS_Y + TAB_H + 6)
 #define STAT_H  24
@@ -56,7 +58,7 @@ static BYTE* g_addWant;
 static META  g_addMeta;
 static int   g_addScroll;
 
-static VOLUME g_vols[12]; static int g_volCount;
+static VOLUME g_vols[12]; static int g_volCount; static QWORD g_volFree[12];     /* ~0: not asked yet */
 
 static const BUTTON g_bar[] = {
     {8, 7, 112, 28, B_FILE, "+ 토렌트 파일"}, {126, 7, 88, 28, B_MAGNET, "+ 마그넷"},
@@ -250,7 +252,7 @@ static void draw_list(void)
     int x = SIDE_W;
     cv_fill(SIDE_W, BAR_H, g_w - SIDE_W, TABS_Y - BAR_H, COL_PANEL);
     cv_fill(SIDE_W, BAR_H, g_w - SIDE_W, HEAD_H, COL_BG);
-    for (int i = 0; i < COUNT(g_cols); x += g_cols[i++].w)
+    for (int i = 0; i < COUNT(g_cols); x += i ? g_cols[i].w : NAME_W, ++i)
     {
         cv_text(x + 8, BAR_H + 4, COL_MUTED, g_cols[i].name);
         if (i) cv_fill(x, BAR_H + 4, 1, HEAD_H - 8, COL_BORDER);
@@ -266,7 +268,7 @@ static void draw_list(void)
         int y = LIST_Y + (v - g_scroll) * ROW_H, pm = r->hasInfo ? permille(r->size - r->left, r->size) : 0;
         if (r->id == g_sel) cv_fill(SIDE_W, y, g_w - SIDE_W, ROW_H, COL_SELECT);
         x = SIDE_W;
-        cv_text_fit(x + 8, y + 3, g_cols[0].w - 12, COL_TEXT, r->name); x += g_cols[0].w;
+        cv_text_fit(x + 8, y + 3, NAME_W - 12, COL_TEXT, r->name); x += NAME_W;
         if (r->hasInfo) { size_text(r->size, s, sizeof(s)); text_right(x + g_cols[1].w - 8, y + 3, COL_TEXT, s); }
         x += g_cols[1].w;
         progress(x + 2, y + 2, g_cols[2].w - 6, ROW_H - 4, pm, state_color(r)); x += g_cols[2].w;
@@ -392,7 +394,7 @@ static void head(const char* const* names, const int* xs, int n)
 static void draw_files(void)
 {
     static const char* const names[] = {"받기", "파일", "크기", "진행"};
-    static const int xs[] = {10, 54, 640, 724};
+    int more = g_w - (WIN_W - 4), xs[] = {10, 54, 640 + more, 724 + more};
     static struct { char path[REL_CAP]; QWORD size, got; int want, index; } f[32];
     int n = 0, rows = body_rows(), any = 0;
     lock();
@@ -420,10 +422,10 @@ static void draw_files(void)
         int y = BODY_Y + HEAD_H + i * 20;
         if (f[i].index == g_selFile) cv_fill(SIDE_W, y, g_w - SIDE_W, 20, COL_SELECT);
         check_box(SIDE_W + 18, y + 3, f[i].want);
-        cv_text_fit(SIDE_W + 54, y + 2, 520, f[i].want ? COL_TEXT : COL_MUTED, f[i].path);
+        cv_text_fit(SIDE_W + 54, y + 2, 520 + more, f[i].want ? COL_TEXT : COL_MUTED, f[i].path);
         size_text(f[i].size, s, sizeof(s));
-        text_right(SIDE_W + 700, y + 2, COL_TEXT, s);
-        progress(SIDE_W + 716, y + 2, 116, 16, f[i].size ? permille(f[i].got, f[i].size) : 1000, COL_ACCENT);
+        text_right(SIDE_W + 700 + more, y + 2, COL_TEXT, s);
+        progress(SIDE_W + 716 + more, y + 2, 116, 16, f[i].size ? permille(f[i].got, f[i].size) : 1000, COL_ACCENT);
     }
 }
 
@@ -612,7 +614,11 @@ static void draw_field(int i)
     if (g_focus == i) cv_fill(b.x + 6 + text_width(f->s + from, f->cur - from), b.y + 5, 2, 18, COL_ACCENT);
 }
 
-static void volumes_read(void) { g_volCount = JG_GetVolumes(g_vols, COUNT(g_vols), 0); }
+static void volumes_read(void)
+{
+    g_volCount = JG_GetVolumes(g_vols, COUNT(g_vols), 0);
+    memset(g_volFree, 0xFF, sizeof(g_volFree));
+}
 
 static int dlg_buttons(BUTTON* b)
 {
@@ -644,15 +650,22 @@ static int dlg_buttons(BUTTON* b)
 
 static int add_rows(void) { return (g_dh - 116 - 72) / 20; }
 
-static void volume_text(int x, int y, const char* dir)
+static int read_only_fs(const char* fs) { return same_text(fs, "ext4") || same_text(fs, "ext3") || same_text(fs, "ext2"); }
+
+/* The drive of dir: free space, red if need does not fit */
+static void volume_text(int x, int y, const char* dir, QWORD need)
 {
-    char s[96], a[32];
+    char s[96], a[32], root[4] = {dir[0], ':', '/', 0};
     for (int i = 0; i < g_volCount; ++i)
         if (low(g_vols[i].letter) == low(dir[0]))
         {
-            size_text(g_vols[i].sizeMB * 1048576, a, sizeof(a));
-            snprintf(s, sizeof(s), "%s %s 드라이브%s", a, g_vols[i].fsName, same_text(g_vols[i].fsName, "ext4") || same_text(g_vols[i].fsName, "ext3") || same_text(g_vols[i].fsName, "ext2") ? " (읽기 전용)" : "");
-            text_right(x, y, COL_MUTED, s);
+            QWORD avail = 0, total = 0, free = 0;
+            if (g_volFree[i] == ~0ULL) g_volFree[i] = GetDiskFreeSpaceExA(root, &avail, &total, &free) ? free : 0;
+            size_text(g_volFree[i], a, sizeof(a));
+            int bad = read_only_fs(g_vols[i].fsName) || need > g_volFree[i];
+            if (read_only_fs(g_vols[i].fsName)) snprintf(s, sizeof(s), "%s: 읽기 전용이라 저장할 수 없음", g_vols[i].fsName);
+            else snprintf(s, sizeof(s), "%s, 남은 공간 %s%s", g_vols[i].fsName, a, bad ? ": 모자람" : "");
+            text_right(x, y, bad ? COL_DANGER : COL_MUTED, s);
         }
 }
 
@@ -689,7 +702,7 @@ static void draw_dialog(void)
             cv_fill(g_dx + g_dw - 20, g_dy + 68 + (h - k) * g_addScroll / (total - add_rows()), 4, k, COL_MUTED);
         }
         cv_text(g_dx + 14, field_box(0).y + 6, COL_TEXT, "저장 위치");
-        volume_text(g_dx + g_dw - 16, field_box(0).y + 38, g_field[0].s);
+        volume_text(g_dx + g_dw - 16, field_box(0).y + 38, g_field[0].s, want);
     }
     else if (g_dlg == D_MAGNET)
     {
@@ -697,7 +710,7 @@ static void draw_dialog(void)
         cv_text(g_dx + 14, g_dy + 68, COL_TEXT, "주소");
         cv_text(g_dx + 100, g_dy + 98, COL_MUTED, "magnet:?xt=urn:btih:... 또는 40자리 해시");
         cv_text(g_dx + 14, g_dy + 128, COL_TEXT, "저장 위치");
-        volume_text(g_dx + g_dw - 16, field_box(1).y + 38, g_field[1].s);
+        volume_text(g_dx + g_dw - 16, field_box(1).y + 38, g_field[1].s, 0);
     }
     else if (g_dlg == D_REMOVE)
     {
@@ -1225,6 +1238,7 @@ void WinMainCRTStartup(void)
     engine_begin();
     if (arg) inbox_push(arg, len, magnet);
     app_run(torrent_proc, "JGTorrent", "JG Torrent", WIN_W, WIN_H);
+    app_resizable();
     snapshot();
     SetTimer(g_win, 1, 1000, 0);
     app_loop();

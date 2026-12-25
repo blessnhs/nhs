@@ -1009,19 +1009,51 @@ static BOOL ntfs_bmp_set_range(NTFS_VOLUME* vol, QWORD startLCN, QWORD count, BO
         return FALSE;
     }
 
-    QWORD i;
+    QWORD i, changed = 0;
     for (i = 0; i < count; i++)
     {
         QWORD bitIdx = startLCN + i;
         QWORD byteIdx = (bitIdx / 8) - firstByte;
         BYTE mask = (BYTE)(1U << (bitIdx & 7));
+        if (used == !(tmp[byteIdx] & mask)) changed++;
         if (used) tmp[byteIdx] |= mask;
         else      tmp[byteIdx] &= (BYTE)~mask;
     }
 
     BOOL ok = ntfs_write_runs(vol, vol->bmpRuns, vol->bmpRunCount, firstByte, span, tmp);
+    if (!ok)       vol->freeKnown = FALSE;
+    else if (used) vol->freeClusters -= changed;
+    else           vol->freeClusters += changed;
     FreeMemory(tmp);
     return ok;
+}
+
+// ~0 if the bitmap cannot be read
+QWORD NTFS_GetFreeBytes(NTFS_VOLUME* vol)
+{
+    if (!vol->freeKnown)
+    {
+        QWORD total = vol->totalClusters, lcn = 0, count = 0;
+        if (total > vol->bmpSizeBytes * 8) total = vol->bmpSizeBytes * 8;
+        if (vol->bmpRunCount == 0) return ~0ULL;
+        BYTE* buf = (BYTE*)AllocateMemory(65536);
+        if (!buf) return ~0ULL;
+        while (lcn < total)
+        {
+            QWORD bits = (total - lcn < 65536 * 8) ? total - lcn : 65536 * 8;
+            if (!ntfs_read_runs(vol, vol->bmpRuns, vol->bmpRunCount, lcn / 8, (bits + 7) / 8, buf))
+            {
+                FreeMemory(buf);
+                return ~0ULL;
+            }
+            count += VFS_CountClearBits(buf, (DWORD)bits);
+            lcn += bits;
+        }
+        FreeMemory(buf);
+        vol->freeClusters = count;
+        vol->freeKnown = TRUE;
+    }
+    return vol->freeClusters * vol->clusterSize;
 }
 
 // Search the bitmap for runs of at least minRun free clusters. `needed` clusters in at most maxRuns runs.

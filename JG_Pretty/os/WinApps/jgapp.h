@@ -101,6 +101,7 @@ DLLIMP HWND    CreateWindowExA(DWORD ex, const char* cls, const char* name, DWOR
 DLLIMP int     ShowWindow(HWND hwnd, int cmd);
 DLLIMP int     UpdateWindow(HWND hwnd);
 DLLIMP int     GetClientRect(HWND hwnd, RECT* rc);
+DLLIMP int     JG_SetResizable(HWND hwnd, int minClientW, int minClientH);
 DLLIMP int     GetMessageA(MSG* msg, HWND hwnd, UINT fMin, UINT fMax);
 DLLIMP int     TranslateMessage(const MSG* msg);
 DLLIMP LRESULT DispatchMessageA(const MSG* msg);
@@ -173,17 +174,20 @@ static HDC     g_dc;
 static HBITMAP g_bmp;
 static int     g_w, g_h;
 
+/* Also follows a window that changed its size (app_resizable) */
 static inline int cv_ensure(void)
 {
-    if (g_bmp) return 1;
     RECT rc = {0, 0, 0, 0};
-    if (!g_win || !GetClientRect(g_win, &rc) || rc.right <= 0 || rc.bottom <= 0) return 0;
-    g_w = rc.right; g_h = rc.bottom;
+    if (!g_win || !GetClientRect(g_win, &rc) || rc.right <= 0 || rc.bottom <= 0) return g_bmp != 0;
+    if (g_bmp && rc.right == g_w && rc.bottom == g_h) return 1;
     if (!g_dc) g_dc = CreateCompatibleDC(0);
     if (!g_dc) return 0;
-    g_bmp = CreateCompatibleBitmap(g_dc, g_w, g_h);
-    if (!g_bmp) return 0;
+    HBITMAP old = g_bmp, bmp = CreateCompatibleBitmap(g_dc, rc.right, rc.bottom);
+    if (!bmp) return old != 0;
+    g_bmp = bmp;
+    g_w = rc.right; g_h = rc.bottom;
     SelectObject(g_dc, g_bmp);
+    if (old) DeleteObject(old);
     SetBkMode(g_dc, TRANSPARENT);
     return 1;
 }
@@ -413,6 +417,13 @@ static inline void app_run(WNDPROC proc, const char* cls, const char* title, int
     g_win = CreateWindowExA(0, cls, title, WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                             CW_USEDEFAULT, CW_USEDEFAULT, w, h, 0, 0, 0, 0);
     if (!g_win) ExitProcess(1);
+}
+
+/* The user may change the size; the size the window has now is the smallest. The app lays out from g_w and g_h. */
+static inline void app_resizable(void)
+{
+    RECT rc;
+    if (GetClientRect(g_win, &rc)) JG_SetResizable(g_win, rc.right, rc.bottom);
 }
 
 static inline void app_loop(void)

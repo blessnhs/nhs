@@ -334,6 +334,7 @@ static void fat_invalidate_fsinfo(FAT_VOLUME* vol)
 
 static BOOL fat_set_entry(FAT_VOLUME* vol, DWORD cluster, DWORD val)
 {
+    vol->freeKnown = FALSE;
     vol->seqFirst = 0;
     BYTE* sec = (BYTE*)AllocateMemory(vol->bytesPerSector);
     if (!sec) return FALSE;
@@ -385,6 +386,7 @@ static DWORD fat_eoc_val(const FAT_VOLUME* vol)
 
 static BOOL fat_flush_window(FAT_VOLUME* vol, DWORD winSec, DWORD winCount, const BYTE* winBuf)
 {
+    vol->freeKnown = FALSE;
     vol->seqFirst = 0;
     fat_invalidate_fsinfo(vol);
     DWORD f;
@@ -395,6 +397,38 @@ static BOOL fat_flush_window(FAT_VOLUME* vol, DWORD winSec, DWORD winCount, cons
             return FALSE;
     }
     return TRUE;
+}
+
+// ~0 if the FAT cannot be read
+QWORD FATVFS_GetFreeBytes(FAT_VOLUME* vol)
+{
+    if (!vol->freeKnown)
+    {
+        DWORD perSec = vol->bytesPerSector / (vol->isFAT32 ? 4 : 2);
+        DWORD winSecs = 65536 / vol->bytesPerSector, end = vol->totalClusters + 2, cl = 0, count = 0;
+        BYTE* buf = (BYTE*)AllocateMemory(65536);
+        if (!buf) return ~0ULL;
+        while (cl < end)
+        {
+            DWORD sec = cl / perSec, secs = (end - cl + perSec - 1) / perSec, i;
+            if (secs > winSecs) secs = winSecs;
+            if (sec + secs > vol->fatSizeSectors ||
+                !BlockDev_Read(vol->dev, vol->partStartLBA + vol->fatStartLBA + sec, secs, buf))
+            {
+                FreeMemory(buf);
+                return ~0ULL;
+            }
+            for (i = 0; i < secs * perSec && cl < end; i++, cl++)
+            {
+                DWORD val = vol->isFAT32 ? (((const DWORD*)buf)[i] & 0x0FFFFFFFU) : ((const WORD*)buf)[i];
+                if (cl >= 2 && val == 0) count++;
+            }
+        }
+        FreeMemory(buf);
+        vol->freeClusters = count;
+        vol->freeKnown = TRUE;
+    }
+    return (QWORD)vol->freeClusters * vol->clusterSize;
 }
 
 static BOOL fat_alloc_chain(FAT_VOLUME* vol, DWORD count, DWORD* outClusters)

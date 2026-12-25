@@ -29,6 +29,8 @@ typedef struct tagFatVol
     DWORD     seqCluster;
     QWORD     seqIndex;
     BOOL      scanError;         // The last FATVFS_ListDir could not read the whole directory
+    BOOL      freeKnown;         // The FAT did not change since freeClusters was counted
+    DWORD     freeClusters;
     char      label[32];
 } FAT_VOLUME;
 
@@ -46,6 +48,7 @@ void FATVFS_WriteAbort(FAT_VOLUME* vol, VFS_WRITE_JOB* job);
 BOOL FATVFS_Stat(FAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out);
 BOOL FATVFS_DeleteFile(FAT_VOLUME* vol, const char* relPath);
 BOOL FATVFS_CreateDir(FAT_VOLUME* vol, const char* relPath);
+QWORD FATVFS_GetFreeBytes(FAT_VOLUME* vol);
 BOOL FATVFS_DeleteDir(FAT_VOLUME* vol, const char* relPath);
 int  FATVFS_GetFileSectorMap(FAT_VOLUME* vol, const char* relPath, QWORD* outLBAs, int maxSectors);
 

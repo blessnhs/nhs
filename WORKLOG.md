@@ -1,6 +1,9 @@
 # 작업 내역
 
 ## 2026-12-25
+- 창 크기 조절과 드라이브 남은 공간 (`Doc/JGOS_창크기_남은공간.md`)
+  - 토렌트, 텍스트 편집기, 16진수 편집기, 파일 비교, 음악 플레이어 창을 모서리 끌기와 최대화로 바꿀 수 있음(`JG_SetResizable`)
+  - 앱에 고정값을 주던 남은 공간을 실제 값으로 바꿈. 토렌트 추가 창이 모자라면 알림. 호스트 시험과 QEMU 확인, 실기 미확인
 - **토렌트 앱 JG Torrent 추가** (`WinApps/jgtorrent.c`, `torrent_core.h`, `torrent_engine.h`, `torrent_net.h`)
   - `.torrent`와 마그넷, HTTP/UDP 트래커, DHT, 파일 고르기, 이어받기, 속도 제한, 보내기. 브라우저의 마그넷 링크와 탐색기의 `.torrent` 파일이 이 앱으로 열림
   - 커널: 큰 파일의 자리를 먼저 잡고 중간에 바로 쓰는 `JG_ReserveFile`, `JG_OpenUpdate` 추가(NTFS, exFAT, FAT)

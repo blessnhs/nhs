@@ -24,6 +24,8 @@ typedef struct tagExfatVolume
     DWORD     seqCluster;
     QWORD     seqIndex;
     BOOL      scanError;     // The last EXFAT_ListDir could not read the whole directory
+    BOOL      freeKnown;     // freeClusters was counted and is kept up to date
+    DWORD     freeClusters;
     char      label[32];
 } EXFAT_VOLUME;
 
@@ -41,6 +43,7 @@ void EXFAT_WriteAbort(EXFAT_VOLUME* vol, VFS_WRITE_JOB* job);
 BOOL EXFAT_Stat(EXFAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out);
 BOOL EXFAT_DeleteFile(EXFAT_VOLUME* vol, const char* relPath);
 BOOL EXFAT_CreateDir(EXFAT_VOLUME* vol, const char* relPath);
+QWORD EXFAT_GetFreeBytes(EXFAT_VOLUME* vol);
 BOOL EXFAT_DeleteDir(EXFAT_VOLUME* vol, const char* relPath);
 
 #endif /* __FS_EXFAT_H__ */

@@ -336,6 +336,52 @@ static VFS_VOLUME* vfs_resolve_volume(const char* path, const char** outRelPath)
     return NULL;
 }
 
+DWORD VFS_CountClearBits(const BYTE* bits, DWORD count)
+{
+    static const BYTE clear[16] = {4, 3, 3, 2, 3, 2, 2, 1, 3, 2, 2, 1, 2, 1, 1, 0};
+    DWORD i, n = 0;
+    for (i = 0; i + 8 <= count; i += 8) n += clear[bits[i / 8] & 15] + clear[bits[i / 8] >> 4];
+    for (; i < count; i++) if (!(bits[i / 8] & (1U << (i & 7)))) n++;
+    return n;
+}
+
+BOOL VFS_GetSpace(const char* path, QWORD* outFree, QWORD* outTotal)
+{
+    const char* rel = NULL;
+    QWORD freeBytes = ~0ULL, total = 0;
+    vfs_lock();
+    VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
+    if (vol)
+    {
+        switch (vol->info.fsType)
+        {
+            case VFS_FS_NTFS:
+                freeBytes = NTFS_GetFreeBytes(&vol->fs.ntfs);
+                total = vol->fs.ntfs.totalClusters * vol->fs.ntfs.clusterSize;
+                break;
+            case VFS_FS_EXFAT:
+                freeBytes = EXFAT_GetFreeBytes(&vol->fs.exfat);
+                total = (QWORD)vol->fs.exfat.clusterCount * vol->fs.exfat.clusterSize;
+                break;
+            case VFS_FS_FAT32:
+            case VFS_FS_FAT16:
+                freeBytes = FATVFS_GetFreeBytes(&vol->fs.fat);
+                total = (QWORD)vol->fs.fat.totalClusters * vol->fs.fat.clusterSize;
+                break;
+            case VFS_FS_EXT:
+                freeBytes = vol->fs.ext.freeBlocks * vol->fs.ext.blockSize;
+                total = vol->fs.ext.blocksCount * vol->fs.ext.blockSize;
+                break;
+            default: break;
+        }
+    }
+    vfs_unlock();
+    if (freeBytes == ~0ULL) return FALSE;
+    *outFree = freeBytes;
+    *outTotal = total;
+    return TRUE;
+}
+
 int VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries)
 {
     const char* safePath = path ? path : "";

@@ -62,3 +62,4 @@ EXPORTS
     GetClipboardData
     wsprintfA
     SetForegroundWindow
+    JG_SetResizable

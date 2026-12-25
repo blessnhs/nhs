@@ -348,6 +348,7 @@ void WinMainCRTStartup(void)
 {
     char path[PATH_CAP];
     app_run(hex_proc, "JGHexEdit", "Hex Editor", WIN_W, WIN_H);
+    app_resizable();
     cv_ensure();
     if (arg_path(path, sizeof(path))) open_file(path);
     app_loop();

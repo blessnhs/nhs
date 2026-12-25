@@ -40,6 +40,8 @@ typedef struct tagNtfsVolume
     BOOL      mftFragmented;   // $MFT has an $ATTRIBUTE_LIST: it cannot grow here
     QWORD     allocHint;       // Where to look for free clusters / MFT records
     QWORD     mftHint;
+    BOOL      freeKnown;       // freeClusters was counted and is kept up to date
+    QWORD     freeClusters;
     BOOL      scanError;       // The last NTFS_ListDir could not read the whole directory
 } NTFS_VOLUME;
 
@@ -57,6 +59,7 @@ void NTFS_WriteAbort(NTFS_VOLUME* vol, VFS_WRITE_JOB* job);
 BOOL NTFS_Stat(NTFS_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out);
 BOOL NTFS_DeleteFile(NTFS_VOLUME* vol, const char* relPath);
 BOOL NTFS_CreateDir(NTFS_VOLUME* vol, const char* relPath);
+QWORD NTFS_GetFreeBytes(NTFS_VOLUME* vol);
 BOOL NTFS_DeleteDir(NTFS_VOLUME* vol, const char* relPath);
 
 #endif /* __FS_NTFS_H__ */

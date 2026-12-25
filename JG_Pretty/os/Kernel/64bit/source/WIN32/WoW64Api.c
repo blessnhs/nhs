@@ -1003,16 +1003,22 @@ H(GetVolumeInformationA)
 }
 H(GetDiskFreeSpaceA)
 {
+    QWORD avail = 0, total = 0, unused = 0;
+    if (!W64("GetDiskFreeSpaceExA", P32(a[0]), &avail, &total, &unused)) ERR(3, 0);
+    avail /= 32768; total /= 32768;                          // at most just below 2 GB, old programs use 32-bit numbers
     if (a[1]) *(DWORD*)P32(a[1]) = 64;
     if (a[2]) *(DWORD*)P32(a[2]) = 512;
-    if (a[3]) *(DWORD*)P32(a[3]) = 60000;                    // just below 2 GB, old programs use 32-bit numbers
-    if (a[4]) *(DWORD*)P32(a[4]) = 65000;
+    if (a[3]) *(DWORD*)P32(a[3]) = (DWORD)(avail < 60000 ? avail : 60000);
+    if (a[4]) *(DWORD*)P32(a[4]) = (DWORD)(total < 65000 ? total : 65000);
     return 1;
 }
 H(GetDiskFreeSpaceExA)
 {
-    int i;
-    for (i = 1; i < 4; i++) if (a[i]) *(QWORD*)P32(a[i]) = 60000ULL * 32768ULL;
+    QWORD avail = 0, total = 0, unused = 0;
+    if (!W64("GetDiskFreeSpaceExA", P32(a[0]), &avail, &total, &unused)) ERR(3, 0);
+    if (a[1]) *(QWORD*)P32(a[1]) = avail;
+    if (a[2]) *(QWORD*)P32(a[2]) = total;
+    if (a[3]) *(QWORD*)P32(a[3]) = avail;
     return 1;
 }
 // Files stay in memory while they are mapped: a mapping of a large file is a copy

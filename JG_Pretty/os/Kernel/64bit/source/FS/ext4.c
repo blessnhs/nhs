@@ -96,6 +96,7 @@ BOOL EXT_Mount(EXT_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sectorC
     vol->partStartLBA = partStartLBA;
     vol->blockSize = 1024U << ext_d(sb, 24);
     vol->blocksCount = ext_d(sb, 4);
+    vol->freeBlocks = ext_d(sb, 12);
     vol->inodesCount = ext_d(sb, 0);
     vol->firstDataBlock = ext_d(sb, 20);
     vol->blocksPerGroup = ext_d(sb, 32);
@@ -112,6 +113,7 @@ BOOL EXT_Mount(EXT_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sectorC
         {
             vol->descSize = ext_w(sb, 254);
             vol->blocksCount |= (QWORD)ext_d(sb, 336) << 32;
+            vol->freeBlocks |= (QWORD)ext_d(sb, 344) << 32;
         }
     }
     int i;

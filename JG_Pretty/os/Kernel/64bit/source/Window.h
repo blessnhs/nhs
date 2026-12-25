@@ -222,6 +222,10 @@ typedef struct kWindowStruct
     // 최대화 이전 복원 영역
     RECT stRestoreArea;
 
+    // 크기를 바꿀 때의 최소 크기 (0이면 WINDOW_WIDTH_MIN, WINDOW_HEIGHT_MIN)
+    int iMinWidth;
+    int iMinHeight;
+
     // 이벤트 큐와 큐에서 사용할 버퍼
     QUEUE stEventQueue;
     EVENT* pstEventBuffer;
@@ -298,6 +302,8 @@ typedef struct kWindowManagerStruct
     BOOL bWindowResizeMode;    
     QWORD qwResizingWindowID;
     RECT stResizingWindowArea;
+    // TRUE이면 오른쪽 아래 모서리를 끌고 있음
+    BOOL bResizeFromBottom;
     
     // 화면 업데이트용 비트맵 버퍼의 어드레스
     BYTE* pbDrawBitmap;
@@ -374,6 +380,9 @@ QWORD GetTopWindowID( void );
 BOOL MoveWindowToTop( QWORD qwWindowID );
 BOOL IsInTitleBar( QWORD qwWindowID, int iX, int iY );
 BOOL IsInCloseButton( QWORD qwWindowID, int iX, int iY );
+void SetWindowResizable( QWORD qwWindowID, int iMinWidth, int iMinHeight );
+void GetWindowMinSize( QWORD qwWindowID, int* piWidth, int* piHeight );
+BOOL IsInResizeCorner( QWORD qwWindowID, int iX, int iY );
 BOOL kIsInResizeButton( QWORD qwWindowID, int iX, int iY );
 BOOL IsInMaximizeButton( QWORD qwWindowID, int iX, int iY );
 BOOL IsInMinimizeButton( QWORD qwWindowID, int iX, int iY );

@@ -2175,6 +2175,46 @@ BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight )
 }
 
 /**
+ *  사용자가 크기를 바꿀 수 있는 윈도우로 만들고 최소 크기를 정함
+ */
+void SetWindowResizable( QWORD qwWindowID, int iMinWidth, int iMinHeight )
+{
+    WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
+    if( pstWindow == NULL ) return;
+    pstWindow->dwFlags |= WINDOW_FLAGS_RESIZABLE;
+    pstWindow->iMinWidth = iMinWidth;
+    pstWindow->iMinHeight = iMinHeight;
+    DrawWindowTitle( qwWindowID, pstWindow->vcWindowTitle, TRUE );
+    Unlock( &( pstWindow->stLock ) );
+}
+
+void GetWindowMinSize( QWORD qwWindowID, int* piWidth, int* piHeight )
+{
+    WINDOW* pstWindow = GetWindow( qwWindowID );
+    *piWidth = WINDOW_WIDTH_MIN;
+    *piHeight = WINDOW_HEIGHT_MIN;
+    if( pstWindow == NULL ) return;
+    if( pstWindow->iMinWidth > *piWidth ) *piWidth = pstWindow->iMinWidth;
+    if( pstWindow->iMinHeight > *piHeight ) *piHeight = pstWindow->iMinHeight;
+}
+
+/**
+ *  X, Y좌표가 끌어서 크기를 바꾸는 오른쪽 아래 모서리에 있는지를 반환
+ */
+BOOL IsInResizeCorner( QWORD qwWindowID, int iX, int iY )
+{
+    WINDOW* pstWindow = GetWindow( qwWindowID );
+    if( ( pstWindow == NULL ) ||
+        ( ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) == 0 ) ||
+        ( pstWindow->dwFlags & WINDOW_FLAGS_MAXIMIZED ) )
+    {
+        return FALSE;
+    }
+    return iX > pstWindow->stArea.iX2 - 12 && iX <= pstWindow->stArea.iX2 &&
+           iY > pstWindow->stArea.iY2 - 12 && iY <= pstWindow->stArea.iY2;
+}
+
+/**
  *  X, Y좌표가 윈도우의 크기 변경 버튼 위에 있는지를 반환
  */
 BOOL kIsInResizeButton( QWORD qwWindowID, int iX, int iY )

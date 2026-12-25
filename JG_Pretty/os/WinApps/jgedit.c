@@ -868,6 +868,7 @@ void WinMainCRTStartup(void)
     jg_ime_commit(&g_ime);
     if (!reserve(1024)) ExitProcess(1);
     app_run(edit_proc, "JGEdit", "JG Edit", WIN_W, WIN_H);
+    app_resizable();
     new_text();
     if (arg_path(path, sizeof(path))) open_file(path);
     app_loop();

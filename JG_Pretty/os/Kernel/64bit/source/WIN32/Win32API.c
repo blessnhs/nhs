@@ -2896,11 +2896,27 @@ static DWORD WIN32_ABI w32_GetDriveTypeA(const char* root)
 }
 static W32_BOOL WIN32_ABI w32_GetDiskFreeSpaceA(const char* root, DWORD* spc, DWORD* bps, DWORD* freeC, DWORD* totalC)
 {
-    (void)root;
-    if (spc) *spc = 8;
+    QWORD freeBytes, total;
+    char path[VFS_MAX_PATH];
+    Win32_NormalizePath(root && root[0] ? root : ".", path, sizeof(path));
+    if (!VFS_GetSpace(path, &freeBytes, &total)) return 0;
+    DWORD per = 8;      // sectors per cluster, enough for the cluster numbers to fit in 32 bits
+    while (total / (per * 512ULL) > 0xFFFFFFFFULL) per *= 2;
+    if (spc) *spc = per;
     if (bps) *bps = 512;
-    if (freeC) *freeC = 16384;
-    if (totalC) *totalC = 32768;
+    if (freeC) *freeC = (DWORD)(freeBytes / (per * 512ULL));
+    if (totalC) *totalC = (DWORD)(total / (per * 512ULL));
+    return 1;
+}
+static W32_BOOL WIN32_ABI w32_GetDiskFreeSpaceExA(const char* root, QWORD* avail, QWORD* tot, QWORD* freeB)
+{
+    QWORD freeBytes, total;
+    char path[VFS_MAX_PATH];
+    Win32_NormalizePath(root && root[0] ? root : ".", path, sizeof(path));
+    if (!VFS_GetSpace(path, &freeBytes, &total)) return 0;
+    if (avail) *avail = freeBytes;
+    if (tot)   *tot   = total;
+    if (freeB) *freeB = freeBytes;
     return 1;
 }
 static void WIN32_ABI w32_GlobalMemoryStatus(W32_MEMORYSTATUS* lpBuf)
@@ -4373,11 +4389,10 @@ static DWORD WIN32_ABI w32_GetLogicalDriveStringsW(DWORD nLen, W32_WCHAR* bufW)
 }
 static W32_BOOL WIN32_ABI w32_GetDiskFreeSpaceExW(const W32_WCHAR* rootW, QWORD* avail, QWORD* tot, QWORD* freeB)
 {
-    (void)rootW;
-    if (avail) *avail = 512ULL * 1024 * 1024;
-    if (tot)   *tot   = 1024ULL * 1024 * 1024;
-    if (freeB) *freeB = 512ULL * 1024 * 1024;
-    return 1;
+    char root[VFS_MAX_PATH];
+    root[0] = 0;
+    if (rootW) Win32_WideToAscii(rootW, root, sizeof(root));
+    return w32_GetDiskFreeSpaceExA(root, avail, tot, freeB);
 }
 
 static W32_BOOL WIN32_ABI w32_IsValidCodePage(W32_UINT cp) { (void)cp; return 1; }
@@ -5009,6 +5024,7 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "CreateFile2",               (void*)w32_CreateFile2 },
     { "CopyFile2",                 (void*)w32_CopyFile2 },
     { "GetLogicalDriveStringsW",   (void*)w32_GetLogicalDriveStringsW },
+    { "GetDiskFreeSpaceExA",       (void*)w32_GetDiskFreeSpaceExA },
     { "GetDiskFreeSpaceExW",       (void*)w32_GetDiskFreeSpaceExW },
     { "IsValidCodePage",           (void*)w32_IsValidCodePage },
     { "GetACP",                    (void*)w32_GetACP },

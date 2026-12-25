@@ -63,6 +63,9 @@ int   VFS_GetVolumeCount(void);
 int   VFS_CopyVolumeSnapshot(VFS_VOLUME_INFO* volumes);
 BOOL VFS_GetVolumeInfo(int index, VFS_VOLUME_INFO* outInfo);
 char VFS_GetDefaultDriveLetter(void);
+// Free and total bytes of the volume that path is on. FALSE if there is no such volume or it cannot be read.
+BOOL VFS_GetSpace(const char* path, QWORD* outFree, QWORD* outTotal);
+DWORD VFS_CountClearBits(const BYTE* bits, DWORD count);
 
 // Path format: "C:/dir/file.txt" or "C:\dir\file.txt" or "/file.txt" (uses default drive)
 int  VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries);

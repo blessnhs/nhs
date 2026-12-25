@@ -10,6 +10,7 @@ typedef struct tagExtVolume
     BLOCKDEV* dev;
     QWORD     partStartLBA;
     QWORD     blocksCount;
+    QWORD     freeBlocks;      // From the superblock
     DWORD     blockSize;
     DWORD     blocksPerGroup;
     DWORD     inodesPerGroup;

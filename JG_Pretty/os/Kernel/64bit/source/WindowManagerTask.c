@@ -249,6 +249,7 @@ BOOL ProcessMouseData( void )
                 {
                     // 윈도우 크기 변경 모드 설정
                     pstWindowManager->bWindowResizeMode = TRUE;
+                    pstWindowManager->bResizeFromBottom = FALSE;
                     
                     // 현재 윈도우를 크기 변경 윈도우로 설정
                     pstWindowManager->qwResizingWindowID = qwWindowIDUnderMouse;
@@ -280,6 +281,15 @@ BOOL ProcessMouseData( void )
                     // 현재 윈도우를 이동하는 윈도우로 설정
                     pstWindowManager->qwMovingWindowID = qwWindowIDUnderMouse;
                 }
+            }
+            // 오른쪽 아래 모서리를 끌어서 크기 변경
+            else if( IsInResizeCorner( qwWindowIDUnderMouse, iMouseX, iMouseY ) == TRUE )
+            {
+                pstWindowManager->bWindowResizeMode = TRUE;
+                pstWindowManager->bResizeFromBottom = TRUE;
+                pstWindowManager->qwResizingWindowID = qwWindowIDUnderMouse;
+                GetWindowArea( qwWindowIDUnderMouse, &( pstWindowManager->stResizingWindowArea ) );
+                DrawResizeMarker( &( pstWindowManager->stResizingWindowArea ), TRUE );
             }
             // 윈도우 내부에서 눌린 것이면 왼쪽 버튼이 눌러졌음을 전송
             else
@@ -427,20 +437,29 @@ BOOL ProcessMouseData( void )
         
         // 마우스 이동 거리를 이용하여 새로운 윈도우 크기를 결정
         pstWindowManager->stResizingWindowArea.iX2 += iMouseX - iPreviousMouseX;
-        pstWindowManager->stResizingWindowArea.iY1 += iMouseY - iPreviousMouseY;
+        if( pstWindowManager->bResizeFromBottom == TRUE )
+            pstWindowManager->stResizingWindowArea.iY2 += iMouseY - iPreviousMouseY;
+        else
+            pstWindowManager->stResizingWindowArea.iY1 += iMouseY - iPreviousMouseY;
 
         // 윈도우의 크기가 최소 값 이하이면 최솟값으로 다시 설정
+        int iMinWidth, iMinHeight;
+        GetWindowMinSize( pstWindowManager->qwResizingWindowID, &iMinWidth, &iMinHeight );
         if( ( pstWindowManager->stResizingWindowArea.iX2 < pstWindowManager->stResizingWindowArea.iX1 ) ||
-            ( GetRectangleWidth( &( pstWindowManager->stResizingWindowArea ) ) < WINDOW_WIDTH_MIN ) )
+            ( GetRectangleWidth( &( pstWindowManager->stResizingWindowArea ) ) < iMinWidth ) )
         {
             pstWindowManager->stResizingWindowArea.iX2 = 
-                pstWindowManager->stResizingWindowArea.iX1 + WINDOW_WIDTH_MIN - 1;
+                pstWindowManager->stResizingWindowArea.iX1 + iMinWidth - 1;
         }        
         if( ( pstWindowManager->stResizingWindowArea.iY2 < pstWindowManager->stResizingWindowArea.iY1 ) ||
-            ( GetRectangleHeight( &( pstWindowManager->stResizingWindowArea ) ) < WINDOW_HEIGHT_MIN ) )
+            ( GetRectangleHeight( &( pstWindowManager->stResizingWindowArea ) ) < iMinHeight ) )
         {
-            pstWindowManager->stResizingWindowArea.iY1 = 
-                pstWindowManager->stResizingWindowArea.iY2 - WINDOW_HEIGHT_MIN - 1;
+            if( pstWindowManager->bResizeFromBottom == TRUE )
+                pstWindowManager->stResizingWindowArea.iY2 =
+                    pstWindowManager->stResizingWindowArea.iY1 + iMinHeight - 1;
+            else
+                pstWindowManager->stResizingWindowArea.iY1 =
+                    pstWindowManager->stResizingWindowArea.iY2 - iMinHeight + 1;
         }
         
         // 새로운 위치에 윈도우 크기 변경 표식을 출력

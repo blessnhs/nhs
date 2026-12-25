@@ -1629,6 +1629,16 @@ static W32_BOOL WIN32_ABI w32_MoveWindow(W32_HWND hwnd, int x, int y, int w, int
     return 1;
 }
 
+// The user may change the size of this window (title buttons, lower right corner). The program gets WM_SIZE.
+static W32_BOOL WIN32_ABI w32_JG_SetResizable(W32_HWND hwnd, int minClientW, int minClientH)
+{
+    WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(Win32_GetCurrentProcess(), hwnd);
+    if (!pWin || pWin->isChild || pWin->jgWinId == WINDOW_INVALIDID) return 0;
+    SetWindowResizable(pWin->jgWinId, minClientW + 4, minClientH + WINDOW_TITLEBAR_HEIGHT + 2);
+    UpdateScreenByID(pWin->jgWinId);
+    return 1;
+}
+
 static W32_BOOL WIN32_ABI w32_GetClientRect(W32_HWND hwnd, W32_RECT* lpRect)
 {
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
@@ -2048,6 +2058,22 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
             if (ev.qwType == EVENT_WINDOW_CLOSE)
             {
                 outMsg->message = W32_WM_CLOSE;
+                if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
+                return TRUE;
+            }
+            else if (ev.qwType == EVENT_WINDOW_RESIZE)
+            {
+                // The user changed the size: the window manager has done it already
+                WINDOW* pstWindow = GetWindow(pWin->jgWinId);
+                RECT area;
+                if (full || !pstWindow || !GetWindowArea(pWin->jgWinId, &area)) continue;
+                pWin->x = area.iX1; pWin->y = area.iY1;
+                pWin->w = GetRectangleWidth(&area); pWin->h = GetRectangleHeight(&area);
+                pWin->clientW = pWin->w - 4; pWin->clientH = pWin->h - WINDOW_TITLEBAR_HEIGHT - 2;
+                pWin->needsPaint = TRUE;
+                outMsg->message = W32_WM_SIZE;
+                outMsg->wParam = (pstWindow->dwFlags & WINDOW_FLAGS_MAXIMIZED) ? 2 : 0;
+                outMsg->lParam = (W32_LPARAM)(((pWin->clientH & 0xFFFF) << 16) | (pWin->clientW & 0xFFFF));
                 if (!bRemove) Win32_PostQueueMsg(pProc, outMsg);
                 return TRUE;
             }
@@ -3695,6 +3721,7 @@ static const WIN32_GUI_EXPORT gs_vGuiExports[] = {
     { "MoveWindow",             (void*)w32_MoveWindow },
     { "GetClientRect",          (void*)w32_GetClientRect },
     { "GetWindowRect",          (void*)w32_GetWindowRect },
+    { "JG_SetResizable",        (void*)w32_JG_SetResizable },
     { "InvalidateRect",         (void*)w32_InvalidateRect },
     { "SetFocus",               (void*)w32_SetFocus },
     { "GetFocus",               (void*)w32_GetFocus },

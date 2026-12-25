@@ -287,6 +287,7 @@ static BOOL exfat_bmp_set_range(EXFAT_VOLUME* vol, DWORD cluster, DWORD count, B
     DWORD bitsPerSec = vol->bytesPerSector * 8;
     DWORD winSecs = EXFAT_BMP_WINDOW / vol->bytesPerSector;
     DWORD bit = cluster - 2;
+    DWORD changed = 0;
     BOOL ok = TRUE;
     while (count > 0 && ok)
     {
@@ -300,6 +301,7 @@ static BOOL exfat_bmp_set_range(EXFAT_VOLUME* vol, DWORD cluster, DWORD count, B
         while (count > 0 && bit < end)
         {
             DWORD rel = bit - sec * bitsPerSec;
+            if (used == !(win[rel / 8] & (1U << (rel & 7)))) changed++;
             if (used) win[rel / 8] |= (BYTE)(1U << (rel & 7));
             else      win[rel / 8] &= (BYTE)~(1U << (rel & 7));
             bit++;
@@ -307,8 +309,40 @@ static BOOL exfat_bmp_set_range(EXFAT_VOLUME* vol, DWORD cluster, DWORD count, B
         }
         ok = BlockDev_Write(vol->dev, lba, secs, win);
     }
+    if (!ok)       vol->freeKnown = FALSE;
+    else if (used) vol->freeClusters -= changed;
+    else           vol->freeClusters += changed;
     FreeMemory(win);
     return ok;
+}
+
+// ~0 if the bitmap cannot be read
+QWORD EXFAT_GetFreeBytes(EXFAT_VOLUME* vol)
+{
+    if (!vol->freeKnown)
+    {
+        DWORD bit = 0, count = 0;
+        if (vol->bitmapCluster < 2) return ~0ULL;
+        BYTE* win = (BYTE*)AllocateMemory(EXFAT_BMP_WINDOW);
+        if (!win) return ~0ULL;
+        while (bit < vol->clusterCount)
+        {
+            DWORD bits = EXFAT_BMP_WINDOW * 8;
+            if (bits > vol->clusterCount - bit) bits = vol->clusterCount - bit;
+            DWORD secs = ((bits + 7) / 8 + vol->bytesPerSector - 1) / vol->bytesPerSector;
+            if (!BlockDev_Read(vol->dev, exfat_cluster_lba(vol, vol->bitmapCluster) + bit / 8 / vol->bytesPerSector, secs, win))
+            {
+                FreeMemory(win);
+                return ~0ULL;
+            }
+            count += VFS_CountClearBits(win, bits);
+            bit += bits;
+        }
+        FreeMemory(win);
+        vol->freeClusters = count;
+        vol->freeKnown = TRUE;
+    }
+    return (QWORD)vol->freeClusters * vol->clusterSize;
 }
 
 // Find `count` free clusters (one run if possible), mark them in the bitmap and return the list.

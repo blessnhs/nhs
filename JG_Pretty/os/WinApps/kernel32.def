@@ -37,6 +37,7 @@ EXPORTS
     FindClose
     GetLogicalDrives
     GetDriveTypeA
+    GetDiskFreeSpaceExA
     JG_EnumHardwareDevices
     JG_BindWinDriver
     JG_EnumHardwareDevicesEx
