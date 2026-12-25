@@ -199,6 +199,9 @@ typedef struct kSchedulerStruct
     
     // 각 우선 순위별로 태스크를 실행한 횟수를 저장하는 자료구조
     int viExecuteCount[ TASK_MAXREADYLISTCOUNT ];
+
+    // 준비 리스트의 태스크가 모두 Sleep() 중이면 가장 먼저 깨어날 틱. 그 전에는 고를 태스크가 없음
+    volatile QWORD qwNextWakeTick;
     
     // 프로세서 부하를 계산하기 위한 자료구조
     QWORD qwProcessorLoad;

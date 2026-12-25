@@ -7,6 +7,7 @@
  */
 
 #include "Task.h"
+#include "Utility.h"
 #include "Descriptor.h"
 #include "MultiProcessor.h"
 #include "DynamicMemory.h"
@@ -393,7 +394,13 @@ TCB* GetRunningTask( WORD bAPICID )
 static TCB* GetNextTaskToRun( WORD bAPICID )
 {
     TCB* pstTarget = NULL;
+    QWORD qwNextWakeTick = ~0ULL;
     int iTaskCount, i, j;
+
+    if( gs_vstScheduler[ bAPICID ].qwNextWakeTick > GetTickCount() )
+    {
+        return NULL;
+    }
     
     // 큐에 태스크가 있으나 모든 큐의 태스크가 1회씩 실행된 경우, 모든 큐가 프로세서를
     // 양보하여 태스크를 선택하지 못할 수 있으니 NULL일 경우 한번 더 수행
@@ -416,6 +423,7 @@ static TCB* GetNextTaskToRun( WORD bAPICID )
                 {
                     break;
                 }
+                qwNextWakeTick = MIN( qwNextWakeTick, pstTarget->qwWakeTick );
                 AddListToTail( &( gs_vstScheduler[ bAPICID ].vstReadyList[ i ] ), pstTarget );
                 pstTarget = NULL;
             }
@@ -436,6 +444,8 @@ static TCB* GetNextTaskToRun( WORD bAPICID )
             break;
         }
     }    
+    // 두 번 모두 못 찾았으면 준비 리스트의 태스크를 빠짐없이 확인한 것임
+    gs_vstScheduler[ bAPICID ].qwNextWakeTick = ( pstTarget == NULL ) ? qwNextWakeTick : 0;
     return pstTarget;
 }
 
@@ -459,6 +469,10 @@ static BOOL AddTaskToReadyList( WORD bAPICID, TCB* pstTask )
     
     AddListToTail( &( gs_vstScheduler[ bAPICID ].vstReadyList[ bPriority ] ), 
             pstTask );
+    if( pstTask->qwWakeTick < gs_vstScheduler[ bAPICID ].qwNextWakeTick )
+    {
+        gs_vstScheduler[ bAPICID ].qwNextWakeTick = pstTask->qwWakeTick;
+    }
     return TRUE;
 }
 
@@ -819,7 +833,8 @@ void DecreaseProcessorTime( WORD bAPICID )
     // 유휴 태스크는 깨어난 태스크가 있는지 틱마다 확인하여 바로 양보함
     if( ( pstTask != NULL ) && ( pstTask->qwFlags & TASK_FLAGS_IDLE ) )
     {
-        gs_vstScheduler[ bAPICID ].iProcessorTime = 0;
+        gs_vstScheduler[ bAPICID ].iProcessorTime = 
+            ( gs_vstScheduler[ bAPICID ].qwNextWakeTick <= GetTickCount() ) ? 0 : TASK_PROCESSORTIME;
     }
 }
 

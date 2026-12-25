@@ -869,6 +869,16 @@ static BOOL dm_install( DM_REQUEST* r )
     if( raw ) FreeMemory( raw );
     int count = text ? Inf_ListFiles( text, files, DM_MAX_FILES ) : 0;
     if( text ) FreeMemory( text );
+    // Windows의 설정 화면과 도구는 여기서 쓰지 않으므로 없어도 된다
+    int needed = 0;
+    for( int i = 0 ; i < count ; i++ )
+        if( !dm_has_extension( files[ i ], ".dll" ) && !dm_has_extension( files[ i ], ".exe" ) && !dm_has_extension( files[ i ], ".cat" ) &&
+            !dm_has_extension( files[ i ], ".pdb" ) )
+        {
+            if( needed != i ) MemCpy( files[ needed ], files[ i ], sizeof( files[ 0 ] ) );
+            needed++;
+        }
+    count = needed;
     if( !text )
     {
         SPrintf( r->message, "Cannot read %s", r->path );

@@ -15,7 +15,7 @@
 #include "Utility.h"
 
 #define ND_MAX_MINIPORTS        8
-#define ND_TX_BUFFERS           128
+#define ND_TX_BUFFERS           1024            // 드라이버는 보낸 것을 모아서 늦게 돌려준다. 가장 큰 송신 링보다 많아야 한다
 #define ND_TX_SIZE              1536
 #define ND_VERSION              0x0006003C      // NDIS 6.60
 #define ND_TIMEOUT_MS           10000
@@ -1193,6 +1193,72 @@ static NET_BUFFER* NTAPI nd_NdisAllocateNetBuffer( ND_POOL* p, MDL* chain, ULONG
 static NET_BUFFER* NTAPI nd_NdisAllocateNetBufferMdlAndData( ND_POOL* p ) { return p->dataSize ? nd_NdisAllocateNetBuffer( p, NULL, 0, 0 ) : NULL; }
 static void NTAPI nd_NdisFreeNetBuffer( NET_BUFFER* nb ) { if( nb ) nd_pool_give( ( ND_POOL* )nb->NdisPoolHandle, nb ); }
 
+/* 복제: 데이터는 원본과 함께 쓰고 MDL만 새로 만든다 */
+static void nd_free_clone_buffers( NET_BUFFER_LIST* l )
+{
+    while( l->FirstNetBuffer )
+    {
+        NET_BUFFER* nb = l->FirstNetBuffer;
+        l->FirstNetBuffer = nb->Next;
+        while( nb->MdlChain && !( nb->ProtocolReserved[ 0 ] ) )
+        {
+            MDL* m = nb->MdlChain;
+            nb->MdlChain = m->Next;
+            FreeMemory( m );
+        }
+        nd_NdisFreeNetBuffer( nb );
+    }
+}
+static void NTAPI nd_NdisFreeCloneNetBufferList( NET_BUFFER_LIST* l, ULONG flags )
+{
+    ( void )flags;
+    nd_free_clone_buffers( l );
+    nd_NdisFreeNetBufferList( l );
+}
+static NET_BUFFER_LIST* NTAPI nd_NdisAllocateCloneNetBufferList( NET_BUFFER_LIST* source, ND_POOL* lists, ND_POOL* buffers, ULONG flags )
+{
+    static ND_POOL *defaultLists, *defaultBuffers;
+    if( !lists && !( lists = defaultLists ) ) lists = defaultLists = nd_pool_create( 1, FALSE, 0, 0 );
+    if( !buffers && !( buffers = defaultBuffers ) ) buffers = defaultBuffers = nd_pool_create( 2, TRUE, 0, 0 );
+    NET_BUFFER_LIST* l = ( lists && buffers ) ? nd_allocate_list( lists, 0, 0, FALSE, NULL, 0, 0 ) : NULL;
+    if( !l ) return NULL;
+    NET_BUFFER** tail = &l->FirstNetBuffer;
+    for( NET_BUFFER* s = source->FirstNetBuffer ; s ; s = s->Next )
+    {
+        BOOL share = ( flags & 2 ) ? TRUE : FALSE;      // NDIS_CLONE_FLAGS_USE_ORIGINAL_MDLS
+        NET_BUFFER* nb = nd_NdisAllocateNetBuffer( buffers, s->CurrentMdl, s->CurrentMdlOffset, s->DataLength );
+        if( !nb ) { nd_NdisFreeCloneNetBufferList( l, 0 ); return NULL; }
+        nb->ProtocolReserved[ 0 ] = share ? nb : NULL;
+        *tail = nb;
+        tail = &nb->Next;
+        if( share ) continue;
+        MDL *chain = NULL, **end = &chain;
+        nb->MdlChain = NULL;
+        for( const MDL* m = s->CurrentMdl ; m ; m = m->Next )
+        {
+            if( !( *end = dk_allocate_mdl( m->MappedSystemVa ? m->MappedSystemVa : ( PVOID )( ( QWORD )m->StartVa + m->ByteOffset ), m->ByteCount ) ) )
+            {
+                nb->MdlChain = chain;
+                nd_NdisFreeCloneNetBufferList( l, 0 );
+                return NULL;
+            }
+            end = &( *end )->Next;
+        }
+        nb->MdlChain = chain;
+        nd_set_current( nb );
+    }
+    return l;
+}
+
+/* 드라이버가 프로토콜로도 등록할 수 있게 하지만, 묶어 줄 다른 어댑터는 없다 */
+static NDIS_STATUS NTAPI nd_NdisRegisterProtocolDriver( NDIS_HANDLE context, PVOID characteristics, NDIS_HANDLE* handle )
+{
+    static ULONG protocol;
+    ( void )context; ( void )characteristics;
+    *handle = &protocol;
+    return NDIS_STATUS_SUCCESS;
+}
+
 static NDIS_STATUS NTAPI nd_NdisAllocateNetBufferListContext( NET_BUFFER_LIST* l, USHORT size, USHORT backFill, ULONG tag )
 {
     if( l->Context && l->Context->Offset >= size )
@@ -1551,6 +1617,8 @@ static const DK_EXPORT_ENTRY gs_exports[] =
     ND_EXPORT( NdisAllocateMemoryWithTag ), ND_EXPORT( NdisAllocateMemoryWithTagPriority ), ND_EXPORT( NdisFreeMemory ), ND_EXPORT( NdisFreeMemoryWithTagPriority ),
     ND_EXPORT( NdisAllocateMdl ), ND_EXPORT( NdisFreeMdl ), ND_EXPORT( NdisAllocateNetBufferListPool ), ND_EXPORT( NdisFreeNetBufferListPool ), ND_EXPORT( NdisAllocateNetBufferPool ), ND_AS( NdisFreeNetBufferPool, nd_NdisFreeNetBufferListPool ),
     ND_EXPORT( NdisAllocateNetBufferList ), ND_EXPORT( NdisAllocateNetBufferAndNetBufferList ), ND_EXPORT( NdisFreeNetBufferList ), ND_EXPORT( NdisAllocateNetBuffer ), ND_EXPORT( NdisAllocateNetBufferMdlAndData ), ND_EXPORT( NdisFreeNetBuffer ),
+    ND_EXPORT( NdisAllocateCloneNetBufferList ), ND_EXPORT( NdisFreeCloneNetBufferList ), ND_EXPORT( NdisRegisterProtocolDriver ), ND_AS( NdisDeregisterProtocolDriver, nd_zero ),
+    ND_AS( NdisOpenAdapterEx, nd_not_supported ), ND_AS( NdisCloseAdapterEx, nd_zero ), ND_AS( NdisOidRequest, nd_not_supported ), ND_AS( NdisSendNetBufferLists, nd_zero ), ND_AS( NdisReturnNetBufferLists, nd_zero ),
     ND_EXPORT( NdisAllocateNetBufferListContext ), ND_EXPORT( NdisFreeNetBufferListContext ), ND_EXPORT( NdisGetDataBuffer ), ND_EXPORT( NdisAdvanceNetBufferDataStart ), ND_EXPORT( NdisRetreatNetBufferDataStart ),
     ND_EXPORT( NdisAdjustNetBufferCurrentMdl ), ND_EXPORT( NdisAdjustMdlLength ), ND_EXPORT( NdisQueryNetBufferPhysicalCount ), ND_EXPORT( NdisCopyFromNetBufferToNetBuffer ), ND_EXPORT( NdisCopySendNetBufferListInfo ), ND_AS( NdisCopyReceiveNetBufferListInfo, nd_NdisCopySendNetBufferListInfo ),
     ND_EXPORT( NdisAllocateSpinLock ), ND_EXPORT( NdisFreeSpinLock ), ND_EXPORT( NdisAcquireSpinLock ), ND_EXPORT( NdisReleaseSpinLock ), ND_EXPORT( NdisDprAcquireSpinLock ), ND_EXPORT( NdisDprReleaseSpinLock ),

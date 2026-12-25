@@ -1685,6 +1685,41 @@ static LONG NTAPI dk___C_specific_handler( PVOID record, PVOID frame, PVOID cont
     ( void )record; ( void )frame; ( void )context; ( void )dispatcher;
     return 1;                                           // ExceptionContinueSearch
 }
+static void NTAPI dk__purecall( void ) { dk_KeBugCheckEx( 0, 0, 0, 0, 0 ); }
+
+/* RTL_BITMAP { ULONG SizeOfBitMap; ULONG* Buffer; } */
+typedef struct { ULONG size; ULONG* buffer; } NT_BITMAP;
+static BOOLEAN NTAPI dk_RtlTestBit( const NT_BITMAP* m, ULONG i ) { return i < m->size && ( m->buffer[ i / 32 ] >> ( i % 32 ) & 1 ); }
+static void NTAPI dk_RtlSetBit( NT_BITMAP* m, ULONG i ) { m->buffer[ i / 32 ] |= 1U << ( i % 32 ); }
+static void NTAPI dk_RtlClearBit( NT_BITMAP* m, ULONG i ) { m->buffer[ i / 32 ] &= ~( 1U << ( i % 32 ) ); }
+static void NTAPI dk_RtlInitializeBitMap( NT_BITMAP* m, ULONG* buffer, ULONG size ) { m->size = size; m->buffer = buffer; }
+static void NTAPI dk_RtlSetBits( NT_BITMAP* m, ULONG start, ULONG count ) { while( count-- ) dk_RtlSetBit( m, start++ ); }
+static void NTAPI dk_RtlClearBits( NT_BITMAP* m, ULONG start, ULONG count ) { while( count-- ) dk_RtlClearBit( m, start++ ); }
+static void NTAPI dk_RtlSetAllBits( NT_BITMAP* m ) { dk_memset( m->buffer, 0xFF, ( m->size + 31 ) / 32 * 4 ); }
+static void NTAPI dk_RtlClearAllBits( NT_BITMAP* m ) { dk_memset( m->buffer, 0, ( m->size + 31 ) / 32 * 4 ); }
+static ULONG NTAPI dk_RtlNumberOfSetBits( const NT_BITMAP* m )
+{
+    ULONG n = 0;
+    for( ULONG i = 0 ; i < m->size ; i++ ) n += dk_RtlTestBit( m, i );
+    return n;
+}
+static ULONG NTAPI dk_RtlFindClearBits( const NT_BITMAP* m, ULONG count, ULONG hint )
+{
+    for( int pass = 0 ; pass < 2 ; pass++ )
+        for( ULONG i = pass ? 0 : hint, run = 0 ; i < m->size ; i++ )
+        {
+            run = dk_RtlTestBit( m, i ) ? 0 : run + 1;
+            if( run >= count ) return i + 1 - count;
+        }
+    return 0xFFFFFFFF;
+}
+static ULONG NTAPI dk_RtlFindClearBitsAndSet( NT_BITMAP* m, ULONG count, ULONG hint )
+{
+    ULONG at = dk_RtlFindClearBits( m, count, hint );
+    if( at != 0xFFFFFFFF ) dk_RtlSetBits( m, at, count );
+    return at;
+}
+
 /* 스택 크기를 RAX로 받고 다른 레지스터를 바꾸지 않아야 한다. 커널 스택은 이미 모두 있다 */
 __asm__( ".text\ndk___chkstk:\n\tret\n" );
 extern void dk___chkstk( void );
@@ -1799,6 +1834,8 @@ static const DK_EXPORT_ENTRY gs_exports[] =
     NT_AS( RtlGetEnabledExtendedFeatures, nt_null ), NT_AS( KeFlushIoBuffers, nt_success ), NT_AS( KeInvalidateAllCaches, nt_one ),
     // 그 밖
     DK_EXPORT( RtlRandomEx ), NT_AS( RtlRandom, dk_RtlRandomEx ), DK_EXPORT( ExUuidCreate ), DK_EXPORT( KeBugCheckEx ), DK_EXPORT( KeBugCheck ), DK_EXPORT( MmGetSystemRoutineAddress ),
+    DK_EXPORT( RtlInitializeBitMap ), DK_EXPORT( RtlTestBit ), DK_EXPORT( RtlSetBit ), DK_EXPORT( RtlClearBit ), DK_EXPORT( RtlSetBits ), DK_EXPORT( RtlClearBits ),
+    DK_EXPORT( RtlSetAllBits ), DK_EXPORT( RtlClearAllBits ), DK_EXPORT( RtlNumberOfSetBits ), DK_EXPORT( RtlFindClearBits ), DK_EXPORT( RtlFindClearBitsAndSet ), DK_EXPORT( _purecall ),
     DK_EXPORT( EtwRegister ), NT_AS( EtwUnregister, nt_success ), NT_AS( EtwWrite, nt_success ), NT_AS( EtwWriteEx, nt_success ), NT_AS( EtwWriteTransfer, nt_success ), NT_AS( EtwWriteString, nt_success ),
     NT_AS( EtwEventEnabled, nt_null ), NT_AS( EtwProviderEnabled, nt_null ), NT_AS( EtwSetInformation, nt_success ), NT_AS( EtwActivityIdControl, nt_success ),
     NT_AS( WmiTraceMessage, nt_success ), NT_AS( WmiTraceMessageVa, nt_success ), NT_AS( WmiQueryTraceInformation, nt_not_supported ),

@@ -1,6 +1,11 @@
 # 작업 내역
 
 ## 2026-12-25
+- **JG OS에서 제조사의 Windows 랜카드 드라이버 실행** (`Doc/JGOS_Windows_드라이버_실행.md`)
+  - NDIS 6.x 유선랜 드라이버(`.inf`, `.sys`)를 고치지 않고 실행한다. `ndis.sys`(`DriverNdis.c`)와 `ntoskrnl.exe`, `hal.dll`(`DriverNtos.c`)의 함수를 새로 작성하고 IRQL, DPC, 인터럽트를 Windows 방식에 맞춤
+  - 서명된 실제 드라이버 `netkvm.sys`(Windows 10용, 8.1용)로 QEMU에서 주소 받기, 4MB 받기, 재설치 확인. 실제 랜카드와 실기 미확인. KMDF, 무선랜, 그래픽 드라이버는 동작하지 않음
+- **JG OS 스케줄러: 쉬는 태스크가 CPU를 잡아 앱이 느려지던 문제 수정** (`Task.c`, `Utility.c`)
+  - 스케줄러가 `Sleep()` 중인 태스크를 건너뛴다. 브라우저의 자바스크립트 계산이 QEMU에서 1.4 ~ 3.5배 빨라짐
 - **JG OS 내장 무선랜(RTL8821CE) 드라이버 작성** (`Doc/JGOS_내장_무선랜.md`)
   - `rtwlane.sys`: Linux rtw88 코드와 펌웨어를 호환 계층 위에서 실행. 커널에 무선랜 등록 통로(`JG_Wlan...`) 추가, `wifimgr`에서 내장 카드 검색과 연결
   - USB 동글에도 있던 문제 수정: 커널 `MemCmp`의 크기 비교 오류로 WPA2 연결이 가끔 실패, 검색에서 일부 공유기가 빠짐
