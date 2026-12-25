@@ -104,8 +104,9 @@ static const char* header_value(const char* head, const char* name)
     return 0;
 }
 
-/* The body of an answer, at most 1 MB. 0 and a text in msg when it did not work. */
-static int http_get(const char* address, OUTBUF* out, char* msg, int cap)
+/* The body of an answer, at most 1 MB. 0 and a text in msg when it did not work.
+ * head2: more lines for the header, for devices at home: no other place is followed then. post: what to send. */
+static int http_ask(const char* address, const char* head2, const OUTBUF* post, OUTBUF* out, char* msg, int cap)
 {
     char url[1800], err[180];
     str_copy(url, address, sizeof(url));
@@ -133,9 +134,13 @@ static int http_get(const char* address, OUTBUF* out, char* msg, int cap)
         char port[16];
         memset(&req, 0, sizeof(req));
         snprintf(port, sizeof(port), ":%d", u.port);
-        ob_text(&req, "GET "); ob_text(&req, u.path); ob_text(&req, " HTTP/1.1\r\nHost: "); ob_text(&req, u.host);
+        ob_text(&req, post ? "POST " : "GET "); ob_text(&req, u.path); ob_text(&req, " HTTP/1.1\r\nHost: "); ob_text(&req, u.host);
         if (u.port != 80 && u.port != 443) ob_text(&req, port);
-        ob_text(&req, "\r\nUser-Agent: JGTorrent/1.0\r\nAccept: */*\r\nConnection: close\r\n\r\n");
+        ob_text(&req, "\r\nUser-Agent: JGTorrent/1.0\r\nAccept: */*\r\nConnection: close\r\n");
+        if (head2) ob_text(&req, head2);
+        if (post) { ob_text(&req, "Content-Type: text/xml; charset=\"utf-8\"\r\nContent-Length: "); ob_num(&req, post->len); ob_text(&req, "\r\n"); }
+        ob_text(&req, "\r\n");
+        if (post) ob_add(&req, post->p, post->len);
         int ok = !req.bad && (tls ? tls_write(tls, req.p, (int)req.len) : io_send((void*)(long long)fd, req.p, (int)req.len)) == (int)req.len;
         ob_free(&req);
 
@@ -169,7 +174,7 @@ static int http_get(const char* address, OUTBUF* out, char* msg, int cap)
         int status = 0;
         for (const BYTE* p = raw.p + 9; raw.len > 12 && *p >= '0' && *p <= '9' && status < 1000; ++p) status = status * 10 + *p - '0';
         const char* to = header_value((const char*)raw.p, "location");
-        if (status >= 300 && status < 400 && to)
+        if (status >= 300 && status < 400 && to && !head2)
         {
             char next[1800];
             int n = 0;
@@ -203,6 +208,8 @@ static int http_get(const char* address, OUTBUF* out, char* msg, int cap)
     str_copy(msg, "이동이 너무 많습니다", cap);
     return 0;
 }
+
+static int http_get(const char* address, OUTBUF* out, char* msg, int cap) { return http_ask(address, 0, 0, out, msg, cap); }
 
 /* ---------------------------------------------------------------- trackers */
 typedef struct {
@@ -779,6 +786,8 @@ static DWORD dht_main(void* arg)
     return 0;
 }
 
+#include "torrent_nat.h"
+
 /* ------------------------------------------------------------ start and end */
 static void engine_begin(void)
 {
@@ -797,6 +806,7 @@ static void engine_begin(void)
     CreateThread(0, 0, disk_main, 0, 0, 0);
     CreateThread(0, 0, net_main, 0, 0, 0);
     CreateThread(0, 0, dht_main, 0, 0, 0);
+    CreateThread(0, 0, nat_main, 0, 0, 0);
     for (int i = 0; i < 5; ++i) CreateThread(0, 0, tracker_main, 0, 0, 0);
 }
 
@@ -808,7 +818,9 @@ static void engine_end(void)
     for (int i = 0; i < g_tCount; ++i) if (g_t[i]->state != TS_GONE) { t_stopped(g_t[i]); g_t[i]->dirty = 1; }
     int wait = g_stops != 0;
     unlock();
-    while (wait && GetTickCount() - start < 2500) { Sleep(20); lock(); wait = g_stops || g_asking; unlock(); }
+    g_nat.end = 1;
+    while (!g_nat.gone && GetTickCount() - start < 4000) Sleep(20);
+    while (wait && GetTickCount() - start < 4000) { Sleep(20); lock(); wait = g_stops || g_asking; unlock(); }
     g_saveAll = g_quit = 1;
     for (int quiet = 0; quiet < 5 && GetTickCount() - start < 60000; Sleep(5))
     {

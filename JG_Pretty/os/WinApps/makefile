@@ -288,7 +288,7 @@ selftest/selftest.exe: selftest.obj tls_client.obj kernel32.lib user32.lib gdi32
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
-jgtorrent.obj: jgtorrent.c jgapp.h utf8_euckr.h torrent_core.h torrent_engine.h torrent_net.h tls_client.h
+jgtorrent.obj: jgtorrent.c jgapp.h utf8_euckr.h torrent_core.h torrent_engine.h torrent_net.h tls_client.h torrent_mse.h torrent_nat.h
 jgtorrent/jgtorrent.exe: jgtorrent.obj tls_client.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^

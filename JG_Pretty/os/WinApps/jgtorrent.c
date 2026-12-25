@@ -8,6 +8,7 @@
 #include "utf8_euckr.h"
 #include "jgapp.h"
 #include "torrent_core.h"
+#include "torrent_mse.h"
 #include "torrent_engine.h"
 #include "torrent_net.h"
 
@@ -47,7 +48,8 @@ typedef struct { BYTE* data; DWORD len; int magnet; } INBOX;
 
 static ROW   g_rows[T_MAX];
 static int   g_rowCount, g_view[T_MAX], g_viewCount, g_sel, g_scroll, g_cat, g_tab, g_tabScroll, g_selFile = -1;
-static int   g_dlg, g_focus, g_closing, g_portOk, g_setDht;
+#define SET_Y (g_dy + g_dh - 134)        /* the switches of the settings */
+static int   g_dlg, g_focus, g_closing, g_portOk, g_setDht, g_setNat, g_setCrypt;
 static char  g_status[160];
 static FIELD g_field[6];
 static INBOX g_inbox[8]; static int g_inboxCount;
@@ -139,6 +141,7 @@ static void settings_fix(void)
     if (g_set.maxPeers > P_MAX - 20) g_set.maxPeers = P_MAX - 20;
     if (g_set.slots < 1) g_set.slots = 1;
     if (g_set.slots > 50) g_set.slots = 50;
+    if (g_set.crypt < 0 || g_set.crypt > 2) g_set.crypt = 1;
     if (g_set.maxDown > 1000000) g_set.maxDown = 0;
     if (g_set.maxUp > 1000000) g_set.maxUp = 0;
     if (g_set.ratio > 100000) g_set.ratio = 100000;
@@ -158,7 +161,7 @@ static void settings_load(void)
         if (!val) continue;
         struct { const char* name; int* at; } n[] = {
             {"port", &g_set.port}, {"maxdown", &g_set.maxDown}, {"maxup", &g_set.maxUp}, {"peers", &g_set.maxPeers},
-            {"dht", &g_set.dht}, {"ratio", &g_set.ratio}, {"slots", &g_set.slots} };
+            {"dht", &g_set.dht}, {"ratio", &g_set.ratio}, {"slots", &g_set.slots}, {"encrypt", &g_set.crypt}, {"upnp", &g_set.nat} };
         for (int i = 0; i < COUNT(n); ++i) if (same_text(key, n[i].name)) *n[i].at = number(val);
         if (same_text(key, "folder") && val[0] && val[1] == ':' && val[2] == '/') str_copy(g_set.dir, val, sizeof(g_set.dir));
         if (same_text(key, "bootstrap")) str_copy(g_set.bootstrap, val, sizeof(g_set.bootstrap));
@@ -171,8 +174,8 @@ static void settings_save(void)
 {
     char path[PATH_CAP], s[700];
     settings_path(path);
-    int n = snprintf(s, sizeof(s), "port=%d\nmaxdown=%d\nmaxup=%d\npeers=%d\ndht=%d\nratio=%d\nslots=%d\nfolder=%s\n", g_set.port,
-                     g_set.maxDown, g_set.maxUp, g_set.maxPeers, g_set.dht, g_set.ratio, g_set.slots, g_set.dir);
+    int n = snprintf(s, sizeof(s), "port=%d\nmaxdown=%d\nmaxup=%d\npeers=%d\ndht=%d\nratio=%d\nslots=%d\nencrypt=%d\nupnp=%d\nfolder=%s\n", g_set.port,
+                     g_set.maxDown, g_set.maxUp, g_set.maxPeers, g_set.dht, g_set.ratio, g_set.slots, g_set.crypt, g_set.nat, g_set.dir);
     if (g_set.bootstrap[0]) n += snprintf(s + n, sizeof(s) - n, "bootstrap=%s\n", g_set.bootstrap);
     if (!file_save(path, s, (DWORD)n)) say("설정을 저장하지 못했습니다.");
 }
@@ -432,8 +435,8 @@ static void draw_files(void)
 static void draw_peers(void)
 {
     static const char* const names[] = {"주소", "프로그램", "가진 양", "받기", "보내기", "상태"};
-    static const int xs[] = {10, 190, 420, 510, 610, 710};
-    static struct { DWORD ip, rd, ru; WORD port; int pm, st, cIn, cOut, incoming; char client[32]; } p[32];
+    static const int xs[] = {10, 180, 402, 486, 586, 686};
+    static struct { DWORD ip, rd, ru; WORD port; int pm, st, cIn, cOut, incoming, crypt; char client[32]; } p[32];
     int n = 0, seen = 0, rows = body_rows(), count = 0;
     lock();
     TORRENT* t = t_find(g_sel);
@@ -447,7 +450,7 @@ static void draw_peers(void)
         for (DWORD k = 0; k < x->bitsLen; ++k) have += (DWORD)__builtin_popcount(x->bits[k]);
         p[n].ip = x->ip; p[n].port = x->port; p[n].rd = x->rd.bps; p[n].ru = x->ru.bps; p[n].st = x->st;
         p[n].pm = x->seed ? 1000 : t->m.pieces ? permille(have, t->m.pieces) : 0;
-        p[n].cIn = !x->peerChoke && x->amInt; p[n].cOut = !x->amChoke && x->peerInt; p[n].incoming = x->incoming;
+        p[n].cIn = !x->peerChoke && x->amInt; p[n].cOut = !x->amChoke && x->peerInt; p[n].incoming = x->incoming; p[n].crypt = x->crypt;
         memcpy(p[n++].client, x->client, 32);
     }
     unlock();
@@ -460,13 +463,14 @@ static void draw_peers(void)
         const BYTE* b = (const BYTE*)&p[i].ip;
         snprintf(s, sizeof(s), "%d.%d.%d.%d:%d", b[0], b[1], b[2], b[3], swap16(p[i].port));
         cv_text(SIDE_W + xs[0], y, COL_TEXT, s);
-        cv_text_fit(SIDE_W + xs[1], y, 222, COL_TEXT, p[i].client);
+        cv_text_fit(SIDE_W + xs[1], y, 214, COL_TEXT, p[i].client);
         snprintf(s, sizeof(s), "%d.%d%%", p[i].pm / 10, p[i].pm % 10);
         if (p[i].st == P_OPEN) cv_text(SIDE_W + xs[2], y, COL_TEXT, s);
         speed_text(p[i].rd, s, sizeof(s)); cv_text(SIDE_W + xs[3], y, COL_TEXT, s);
         speed_text(p[i].ru, s, sizeof(s)); cv_text(SIDE_W + xs[4], y, COL_TEXT, s);
-        cv_text(SIDE_W + xs[5], y, COL_MUTED, p[i].st != P_OPEN ? "연결 중" : p[i].cIn && p[i].cOut ? "주고받는 중" :
-                p[i].cIn ? "받는 중" : p[i].cOut ? "보내는 중" : "대기");
+        snprintf(s, sizeof(s), "%s%s", p[i].st != P_OPEN ? "연결 중" : p[i].cIn && p[i].cOut ? "주고받는 중" :
+                 p[i].cIn ? "받는 중" : p[i].cOut ? "보내는 중" : "대기", p[i].crypt ? ", 암호화" : "");
+        cv_text(SIDE_W + xs[5], y, COL_MUTED, s);
     }
 }
 
@@ -565,7 +569,7 @@ static void draw_status(void)
     size_text(rd, d, sizeof(d)); size_text(ru, u, sizeof(u));
     if (g_set.maxDown) snprintf(ld, sizeof(ld), " [%dK]", g_set.maxDown);
     if (g_set.maxUp) snprintf(lu, sizeof(lu), " [%dK]", g_set.maxUp);
-    snprintf(s, sizeof(s), "받기 %s/s%s   보내기 %s/s%s   DHT %d   포트 %d%s", d, ld, u, lu, nodes, g_set.port, g_portOk ? "" : " (사용 불가)");
+    snprintf(s, sizeof(s), "받기 %s/s%s   보내기 %s/s%s   DHT %d   포트 %d%s", d, ld, u, lu, nodes, g_set.port, !g_portOk ? " (사용 불가)" : g_nat.state == NAT_OPEN ? " 열림" : "");
     int w = text_width(s, (int)strlen(s));
     cv_text(g_w - 10 - w, g_h - 20, COL_TEXT, s);
     cv_text_fit(10, g_h - 20, g_w - w - 40, COL_MUTED, g_status);
@@ -723,15 +727,25 @@ static void draw_dialog(void)
     {
         static const char* const names[] = {"저장 위치", "받기 속도 제한 (KB/s)", "보내기 속도 제한 (KB/s)", "토렌트당 최대 피어", "들어오는 연결 포트", "공유 비율 한도 (%)"};
         static const char* const hint[] = {"", "0: 제한 없음", "0: 제한 없음", "1 ~ 180", "1024 ~ 65535", "이만큼 보내면 멈춤, 0: 계속 보냄"};
-        dlg_frame(620, 390, "설정");
+        static const char* const crypt[] = {"상대가 원할 때만", "먼저 시도", "암호화만 허용"};
+        char s[160];
+        dlg_frame(640, 450, "설정");
         for (int i = 0; i < 6; ++i)
         {
             BOX f = field_box(i);
             cv_text(g_dx + 14, f.y + 6, COL_TEXT, names[i]);
             if (i) cv_text(f.x + f.w + 14, f.y + 6, COL_MUTED, hint[i]);
         }
-        check_box(g_dx + 14, g_dy + g_dh - 76, g_setDht);
-        cv_text(g_dx + 36, g_dy + g_dh - 77, COL_TEXT, "DHT 사용 (트래커가 없어도 피어를 찾음)");
+        check_box(g_dx + 14, SET_Y, g_setDht);
+        cv_text(g_dx + 36, SET_Y - 1, COL_TEXT, "DHT 사용 (트래커가 없어도 피어를 찾음)");
+        check_box(g_dx + 14, SET_Y + 28, g_setNat);
+        lock();
+        snprintf(s, sizeof(s), "공유기 포트 자동 열기: %s", g_nat.msg);
+        unlock();
+        cv_text_fit(g_dx + 36, SET_Y + 27, g_dw - 50, COL_TEXT, s);
+        cv_text(g_dx + 14, SET_Y + 57, COL_TEXT, "암호화 연결");
+        BUTTON c = {g_dx + 130, SET_Y + 52, 160, 26, 0, crypt[g_setCrypt]};
+        cv_button(&c, 0);
         cv_text(g_dx + 14, g_dy + g_dh - 34, COL_MUTED, "저작권자가 허락한 파일만 주고받으세요.");
     }
     for (int i = 0; i < field_count(); ++i) draw_field(i);
@@ -882,7 +896,7 @@ static void dlg_ok(void)
         str_copy(g_set.dir, g_field[0].s, sizeof(g_set.dir));
         g_set.maxDown = number(g_field[1].s); g_set.maxUp = number(g_field[2].s);
         g_set.maxPeers = number(g_field[3].s); g_set.port = number(g_field[4].s); g_set.ratio = number(g_field[5].s);
-        g_set.dht = g_setDht;
+        g_set.dht = g_setDht; g_set.nat = g_setNat; g_set.crypt = g_setCrypt;
         settings_fix();
         unlock();
         say("설정을 저장했습니다.");
@@ -924,7 +938,7 @@ static void command(int id)
         volumes_read();
         field_set(0, g_set.dir);
         field_num(1, g_set.maxDown); field_num(2, g_set.maxUp); field_num(3, g_set.maxPeers); field_num(4, g_set.port); field_num(5, g_set.ratio);
-        g_setDht = g_set.dht != 0;
+        g_setDht = g_set.dht != 0; g_setNat = g_set.nat != 0; g_setCrypt = g_set.crypt;
         g_dlg = D_SET; g_focus = 0;
         return;
     }
@@ -963,7 +977,9 @@ static void dlg_click(int x, int y)
         BOX f = field_box(i);
         if (in_box(x, y, f.x, f.y, f.w, f.h)) { g_focus = i; g_field[i].cur = g_field[i].len; return; }
     }
-    if (g_dlg == D_SET && in_box(x, y, g_dx + 14, g_dy + g_dh - 82, 380, 26)) g_setDht ^= 1;
+    if (g_dlg == D_SET && in_box(x, y, g_dx + 14, SET_Y - 6, 380, 26)) g_setDht ^= 1;
+    if (g_dlg == D_SET && in_box(x, y, g_dx + 14, SET_Y + 22, 380, 26)) g_setNat ^= 1;
+    if (g_dlg == D_SET && in_box(x, y, g_dx + 130, SET_Y + 52, 160, 26)) g_setCrypt = (g_setCrypt + 1) % 3;
     if (g_dlg == D_ADD && in_box(x, y, g_dx + 14, g_dy + 68, g_dw - 28, add_rows() * 20))
     {
         int i = shown_file(&g_addMeta, g_addScroll + (y - g_dy - 68) / 20);

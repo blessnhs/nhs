@@ -1,6 +1,8 @@
 # 작업 내역
 
 ## 2026-12-25
+- **토렌트: 암호화 연결과 공유기 포트 자동 열기** (`torrent_mse.h`, `torrent_nat.h`, `Doc/JGOS_토렌트_앱.md`): Transmission(암호화 필수), aria2와 주고받기, 흉내 낸 공유기로 UPnP, NAT-PMP 확인. 실제 공유기 미확인
+  - 커널: 멀티캐스트 주소로 보내기 추가 (`NETPROTOCOL/arp.c`)
 - **하드웨어 점검 앱 추가** (`WinApps/selftest.c`, `Doc/JGOS_하드웨어_점검_앱.md`): 장치 11가지를 차례로 시험하고 결과를 USB에 텍스트 파일로 저장. 멈춘 단계도 파일에 남음
   - 메일 앱과 함께 쓸 통신 부품 `jgnet.h` 추가. QEMU 확인, 인터넷 단계와 실기 미확인
 - 창 크기 조절과 드라이브 남은 공간 (`Doc/JGOS_창크기_남은공간.md`)

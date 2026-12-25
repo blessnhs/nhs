@@ -75,7 +75,7 @@ typedef struct {
     DWORD* who;                     /* address that sent it */
 } PIECE;
 
-typedef struct { DWORD ip, next; WORD port; BYTE tries, on, seed; } CAND;
+typedef struct { DWORD ip, next; WORD port; BYTE tries, on, seed, plain; } CAND;      /* plain: no encryption the next time */
 
 typedef struct {
     char  url[URL_CAP], msg[72];
@@ -109,6 +109,10 @@ typedef struct TORRENT {
 
 typedef struct { DWORD piece, begin, len; } REQ;
 
+/* How far the encrypted start of a connection is. A calls, B is called. */
+enum { M_NONE = 0, M_ASK, M_A_KEY, M_A_FIND, M_A_PAD, M_B_KEY, M_B_FIND, M_B_HEAD };
+typedef struct { RC4 in, out; BYTE key[20], secret[DH_BYTES], find[20]; DWORD mark; } MSE;
+
 typedef struct {
     int      fd, st, incoming, seed;
     DWORD    serial, ip, listenIp; WORD port, listenPort;
@@ -126,14 +130,18 @@ typedef struct {
     char     client[32];
     BYTE     pid[20];
     int      mreq;                  /* metadata part asked for, or -1 */
+    int      mst, crypt;            /* M_ state; crypt: everything goes through RC4 now */
+    MSE*     mse;
+    DWORD    rxDone, txDone;        /* bytes of rx and tx that went through it already */
 } PEER;
 
 typedef struct JOB { struct JOB* next; int kind, tid; DWORD piece, begin, len, peer; BYTE* buf; DWORD* who; DWORD whoCount; int flag; } JOB;
 
 static struct {
     int  port, maxDown, maxUp, maxPeers, dht, ratio, slots;     /* speeds in KB/s, 0: no limit; ratio in percent, 0: seed on */
+    int  crypt, nat;                /* crypt 0: only when others ask for it, 1: try first, 2: nothing else; nat: open the port of the router */
     char dir[80], bootstrap[128];
-} g_set = { 6881, 0, 0, 50, 1, 0, 6, "C:/Downloads", "" };
+} g_set = { 6881, 0, 0, 50, 1, 0, 6, 1, 1, "C:/Downloads", "" };
 
 static TORRENT* g_t[T_MAX];
 static int      g_tCount, g_nextId = 1;
@@ -927,12 +935,18 @@ static void p_close(int at, int retrySec)
             if (p->st == P_OPEN) c->tries = 0;
             if (c->tries < 200) ++c->tries;
             c->next = GetTickCount() + (DWORD)(retrySec ? retrySec : 60 * c->tries) * 1000U;
+            if (p->st == P_HAND && !p->incoming && g_set.crypt == 1 && c->tries < 200)     /* once more, the other way */
+            {
+                if (p->mse) { --c->tries; c->next = GetTickCount() + 500; }
+                c->plain = p->mse != 0;
+            }
         }
         if (t->avail) for (DWORD i = 0; i < t->m.pieces; ++i) if (has_bit(p, i) && t->avail[i]) --t->avail[i];
     }
     closesocket(p->fd);
     if (p->rx) free(p->rx);
     if (p->bits) free(p->bits);
+    if (p->mse) free(p->mse);
     ob_free(&p->tx);
     free(p);
     g_p[at] = g_p[--g_pCount];
@@ -962,6 +976,139 @@ static void p_handshake(PEER* p)
     memcpy(h + 28, p->t->hash, 20);
     memcpy(h + 48, g_peerId, 20);
     ob_add(&p->tx, h, 68);
+}
+
+/* ------------------------------------------------------- encrypted start */
+static void mse_hash(const char* name, const BYTE* d, DWORD n, BYTE out[20])
+{
+    SHA1 h;
+    sha1_init(&h); sha1_add(&h, name, 4); sha1_add(&h, d, n); sha1_end(&h, out);
+}
+
+/* Our number and some bytes without a meaning */
+static int mse_begin(PEER* p, int state)
+{
+    BYTE pub[DH_BYTES], pad[512];
+    DWORD n = rnd() % 513;
+    if (!(p->mse = (MSE*)zalloc(sizeof(MSE)))) return 0;
+    for (int i = 0; i < 20; ++i) p->mse->key[i] = (BYTE)rnd();
+    for (DWORD i = 0; i < n; ++i) pad[i] = (BYTE)rnd();
+    dh_power(0, p->mse->key, pub);
+    ob_add(&p->tx, pub, DH_BYTES);
+    ob_add(&p->tx, pad, n);
+    p->mst = state;
+    return 1;
+}
+
+static int mse_need(PEER* p, DWORD n)
+{
+    if (p->rxLen < n) return 0;
+    if (p->rxDone < n) { rc4(&p->mse->in, p->rx + p->rxDone, n - p->rxDone); p->rxDone = n; }
+    return 1;
+}
+
+/* From here on the bytes in rx are the ones of the torrent protocol */
+static int mse_ready(PEER* p, DWORD at, int crypt)
+{
+    if (crypt) mse_need(p, p->rxLen);
+    p->rxLen -= at;
+    if (p->rxLen) memmove(p->rx, p->rx + at, p->rxLen);
+    p->crypt = crypt;
+    p->txDone = p->tx.len;
+    p->rxDone = 0;
+    p->mst = M_NONE;
+    return 1;
+}
+
+/* 1: the handshake can be read, 0: more bytes are needed, -1: close */
+static int mse_step(PEER* p)
+{
+    static const BYTE plain[21] = "\023BitTorrent protocol";
+    MSE* m = p->mse;
+    BYTE a[20], b[20], head[14];
+    DWORD start;
+    if (p->mst == M_ASK)
+    {
+        DWORD n = p->rxLen < 20 ? p->rxLen : 20;
+        if (!memcmp(p->rx, plain, n)) return n < 20 ? 0 : g_set.crypt == 2 ? -1 : (p->mst = M_NONE, 1);
+        if (!mse_begin(p, M_B_KEY)) return -1;
+        m = p->mse;
+    }
+    if (p->mst == M_A_KEY || p->mst == M_B_KEY)
+    {
+        if (p->rxLen < DH_BYTES) return 0;
+        if (!dh_power(p->rx, m->key, m->secret)) return -1;
+        m->mark = DH_BYTES;
+        if (p->mst == M_B_KEY) { mse_hash("req1", m->secret, DH_BYTES, m->find); p->mst = M_B_FIND; }
+        else
+        {
+            mse_hash("req1", m->secret, DH_BYTES, a);
+            ob_add(&p->tx, a, 20);
+            mse_hash("req2", p->t->hash, 20, a); mse_hash("req3", m->secret, DH_BYTES, b);
+            for (int i = 0; i < 20; ++i) a[i] ^= b[i];
+            ob_add(&p->tx, a, 20);
+            rc4_key(&m->out, "keyA", m->secret, p->t->hash);
+            rc4_key(&m->in, "keyB", m->secret, p->t->hash);
+            start = p->tx.len;
+            memset(head, 0, sizeof(head));              /* eight zeros, what we can do, no padding */
+            head[11] = g_set.crypt == 2 ? 2 : 3;
+            ob_add(&p->tx, head, 14);
+            ob_add(&p->tx, "\0\104", 2);                /* the 68 bytes of the handshake follow */
+            p_handshake(p);
+            if (p->tx.bad) return -1;
+            rc4(&m->out, p->tx.p + start, p->tx.len - start);
+            memset(m->find, 0, 8);
+            rc4(&m->in, m->find, 8);                    /* what eight zeros look like */
+            p->mst = M_A_FIND;
+        }
+    }
+    if (p->mst == M_A_FIND || p->mst == M_B_FIND)
+    {
+        DWORD n = p->mst == M_A_FIND ? 8 : 20, most = DH_BYTES + 512;
+        while (m->mark <= most && m->mark + n <= p->rxLen && memcmp(p->rx + m->mark, m->find, n)) ++m->mark;
+        if (m->mark > most) return -1;
+        if (m->mark + n > p->rxLen) return 0;
+        if (n == 8) { m->mark += 8; p->rxDone = m->mark; p->mst = M_A_PAD; }
+        else
+        {
+            if (p->rxLen < m->mark + 40) return 0;
+            mse_hash("req3", m->secret, DH_BYTES, b);
+            for (int i = 0; i < 20; ++i) b[i] ^= p->rx[m->mark + 20 + (DWORD)i];
+            for (int i = 0; i < g_tCount && !p->t; ++i)
+            {
+                mse_hash("req2", g_t[i]->hash, 20, a);
+                if ((g_t[i]->state == TS_RUN || g_t[i]->state == TS_META) && !memcmp(a, b, 20)) p->t = g_t[i];
+            }
+            if (!p->t) return -1;
+            rc4_key(&m->in, "keyA", m->secret, p->t->hash);
+            rc4_key(&m->out, "keyB", m->secret, p->t->hash);
+            m->mark += 40;
+            p->rxDone = m->mark;
+            p->mst = M_B_HEAD;
+        }
+    }
+    const BYTE* h = p->rx + m->mark;
+    if (p->mst == M_A_PAD)
+    {
+        if (!mse_need(p, m->mark + 6)) return 0;
+        DWORD way = be32(h), pad = (DWORD)h[4] << 8 | h[5];
+        if (pad > 512 || (way != 2 && (way != 1 || g_set.crypt == 2))) return -1;
+        return mse_need(p, m->mark + 6 + pad) ? mse_ready(p, m->mark + 6 + pad, way == 2) : 0;
+    }
+    if (!mse_need(p, m->mark + 14)) return 0;
+    DWORD can = be32(h + 8), pad = (DWORD)h[12] << 8 | h[13], first;
+    if (be32(h) || be32(h + 4) || pad > 512 || !(can & (g_set.crypt == 2 ? 2 : 3))) return -1;
+    if (!mse_need(p, m->mark + 16 + pad)) return 0;
+    first = (DWORD)h[14 + pad] << 8 | h[15 + pad];
+    if (first > 16384) return -1;
+    if (!mse_need(p, m->mark + 16 + pad + first)) return 0;
+    start = p->tx.len;
+    memset(head, 0, sizeof(head));
+    head[11] = can & 2 ? 2 : 1;
+    ob_add(&p->tx, head, 14);
+    if (p->tx.bad) return -1;
+    rc4(&m->out, p->tx.p + start, 14);
+    return mse_ready(p, m->mark + 16 + pad, (can & 2) != 0);
 }
 
 /* What we say first when both sides know each other */
@@ -1337,7 +1484,8 @@ static int handshake_in(PEER* p)
 {
     const BYTE* h = p->rx;
     if (h[0] != 19 || memcmp(h + 1, "BitTorrent protocol", 19)) return 0;
-    if (!p->t)
+    if (p->t && memcmp(h + 28, p->t->hash, 20)) return 0;
+    if (p->incoming)
     {
         TORRENT* t = t_by_hash(h + 28);
         if (!t || (t->state != TS_RUN && t->state != TS_META)) return 0;
@@ -1347,7 +1495,6 @@ static int handshake_in(PEER* p)
         p->t = t;
         p_handshake(p);
     }
-    else if (memcmp(h + 28, p->t->hash, 20)) return 0;
     if (!memcmp(h + 48, g_peerId, 20)) { CAND* c = cand_of(p); if (c) c->tries = 200; return 0; }   /* that is us */
     memcpy(p->pid, h + 48, 20);
     for (int i = 0; i < g_pCount; ++i)                  /* the same client twice, once in each direction */
@@ -1372,7 +1519,9 @@ static int p_step(PEER* p, DWORD now)
         if (!r) return 1;
         p->st = P_HAND;
         p->since = p->lastRx = now;
-        p_handshake(p);
+        CAND* c = cand_of(p);
+        if (g_set.crypt == 2 || (g_set.crypt == 1 && !(c && c->plain))) { if (!mse_begin(p, M_A_KEY)) return 0; }
+        else p_handshake(p);
     }
     if (p->st == P_HAND && (int)(now - p->since) > 15000) return 0;
     if ((int)(now - p->lastRx) > 180000) return 0;
@@ -1392,7 +1541,6 @@ static int p_step(PEER* p, DWORD now)
             p->rx = b; p->rxCap = cap;
         }
         DWORD room = p->rxCap - p->rxLen;
-        if (p->st == P_HAND && room > 68 - p->rxLen) room = 68 - p->rxLen;
         if (g_set.maxDown && p->outCount)
         {
             if (g_downTok <= 0) break;
@@ -1407,17 +1555,23 @@ static int p_step(PEER* p, DWORD now)
             break;
         }
         g_downTok -= n;
+        if (p->crypt) rc4(&p->mse->in, p->rx + p->rxLen, (DWORD)n);
         p->rxLen += (DWORD)n;
         p->lastRx = now;
+        if (p->mst)
+        {
+            int r = mse_step(p);
+            if (r < 0) return 0;
+            if (!r) continue;
+        }
+        DWORD at = 0;
         if (p->st == P_HAND)
         {
             if (p->rxLen < 68) continue;
             if (!handshake_in(p)) return 0;
             t = p->t;
-            p->rxLen = 0;
-            continue;
+            at = 68;
         }
-        DWORD at = 0;
         while (p->rxLen - at >= 4)
         {
             DWORD len = be32(p->rx + at);
@@ -1447,6 +1601,7 @@ static int p_step(PEER* p, DWORD now)
 
     /* send */
     if (p->tx.bad) return 0;
+    if (p->crypt && p->txDone < p->tx.len) { rc4(&p->mse->out, p->tx.p + p->txDone, p->tx.len - p->txDone); p->txDone = p->tx.len; }
     while (p->txOff < p->tx.len)
     {
         int n = JgSockSend(p->fd, (const char*)p->tx.p + p->txOff, (int)(p->tx.len - p->txOff));
@@ -1455,8 +1610,8 @@ static int p_step(PEER* p, DWORD now)
         p->txOff += (DWORD)n;
         p->lastTx = now;
     }
-    if (p->txOff == p->tx.len) p->txOff = p->tx.len = 0;
-    else if (p->txOff > 262144) { memmove(p->tx.p, p->tx.p + p->txOff, p->tx.len - p->txOff); p->tx.len -= p->txOff; p->txOff = 0; }
+    if (p->txOff == p->tx.len) p->txOff = p->tx.len = p->txDone = 0;
+    else if (p->txOff > 262144) { memmove(p->tx.p, p->tx.p + p->txOff, p->tx.len - p->txOff); p->tx.len -= p->txOff; p->txDone = p->tx.len; p->txOff = 0; }
     return (int)(now - p->lastTx) < 180000 || p->txOff == p->tx.len;
 }
 
@@ -1628,6 +1783,7 @@ static DWORD net_main(void* arg)
             if (!p) { closesocket(fd); break; }
             p->incoming = 1;
             p->st = P_HAND;
+            p->mst = M_ASK;
         }
         static int start;                               /* everyone gets a turn at the limited speed */
         for (int n = g_pCount, k = 0; k < n && g_pCount; ++k)
