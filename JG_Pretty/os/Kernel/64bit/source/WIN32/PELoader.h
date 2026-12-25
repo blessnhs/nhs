@@ -24,6 +24,7 @@
 #define WIN32_JGRT_STACKSIZE   ( 512 * 1024 )     // jgrt.dll을 쓰는 프로그램의 스레드 스택
 #define WIN32_MAX_MAPPINGS     16
 #define WIN32_MAX_LB_ITEMS     32
+#define WIN32_MAX_LB_TEXT      96      /* bytes of one line, UTF-8 */
 #define WIN32_EDIT_MAX_BYTES   8192
 #define WIN32_MSG_QUEUE_SIZE   128
 #define WIN32_CON_LINES        28
@@ -50,7 +51,7 @@ typedef struct {
     BOOL        disabled;
     int         parentIdx;
     // ListBox items
-    char        lbItems[WIN32_MAX_LB_ITEMS][64];
+    char        lbItems[WIN32_MAX_LB_ITEMS][WIN32_MAX_LB_TEXT];
     int         lbCount;
     int         lbSelected;
 } WIN32_CONTROL;

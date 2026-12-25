@@ -67,16 +67,6 @@ typedef struct kApplicationPanelDataStruct
     int  viDesktopAppIndex[ DESKTOP_MAX_BUTTONS ];
 } APPLICATIONPANELDATA;
 
-// GUI 태스크의 정보를 저장하는 자료구조
-typedef struct kApplicationEntryStruct
-{   
-    // GUI 태스크의 이름
-    char* pcApplicationName;
-
-    // GUI 태스크의 엔트리 포인트   
-    void* pvEntryPoint;
-} APPLICATIONENTRY;
-
 ////////////////////////////////////////////////////////////////////////////////
 //
 // 함수
@@ -85,16 +75,16 @@ typedef struct kApplicationEntryStruct
 void ApplicationPanelGUITask( void );
 void Panel_OnResolutionChanged( int iNewWidth, int iNewHeight );
 void Panel_RedrawDesktop( void );
+void Panel_LaunchWinApp( const char* pcExe );
 
 static void DrawClockInApplicationPanel( QWORD qwApplicationPanelID );
 static BOOL CreateApplicationPanelWindow( void );
 static void DrawDigitalClock( QWORD qwApplicationPanelID );
-static BOOL CreateApplicationListWindow( void );
-static void DrawApplicationListItem( int iIndex, BOOL bSelected );
+static void OpenStartMenu( void );
+static void CloseStartMenu( void );
 static BOOL ProcessApplicationPanelWindowEvent( void );
-static BOOL ProcessApplicationListWindowEvent( void );
+static BOOL ProcessStartMenuEvent( void );
 static void InitializeDesktopLauncher( void );
 static BOOL ProcessDesktopWindowEvent( void );
-static int GetMouseOverItemIndex( int iMouseY );
 RECT GetPannelButtonRect();
 #endif /*__APPLICATIONPANELTASK_H__*/

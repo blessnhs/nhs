@@ -623,6 +623,24 @@ void VFS_WriterAbort(VFS_WRITER* w)
     vfs_unlock();
 }
 
+// The driver manager looks at new driver files by itself
+static volatile DWORD g_driverFolderChanges = 0;
+
+DWORD VFS_GetDriverFolderChanges(void) { return g_driverFolderChanges; }
+
+static BOOL vfs_in_driver_folder(const char* rel)
+{
+    static const char folder[] = "winapps/drivers/";
+    while (*rel == '/' || *rel == '\\') rel++;
+    for (int i = 0; folder[i]; i++)
+    {
+        char c = (rel[i] == '\\') ? '/' : rel[i];
+        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        if (c != folder[i]) return FALSE;
+    }
+    return TRUE;
+}
+
 // Publish the file. FALSE (and nothing left behind) if not all of its bytes were written.
 BOOL VFS_WriterClose(VFS_WRITER* w)
 {
@@ -640,7 +658,11 @@ BOOL VFS_WriterClose(VFS_WRITER* w)
             default: break;
         }
     }
-    if (ok) w->open = FALSE;
+    if (ok)
+    {
+        w->open = FALSE;
+        if (vfs_in_driver_folder(w->rel)) g_driverFolderChanges++;
+    }
     else VFS_WriterAbort(w);
     vfs_unlock();
     return ok;

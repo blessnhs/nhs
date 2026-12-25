@@ -1,4 +1,5 @@
 #include "Win32API.h"
+#include "../UserSettings.h"
 #include "PELoader.h"
 #include "WoW64.h"
 #include "../GPU/i915_kbl.h"
@@ -61,6 +62,8 @@ static const char* w32_to_kr(const char* src, char* dst, int cap)
     dst[o] = '\0';
     return dst;
 }
+
+const char* Win32_Utf8ToKr(const char* src, char* dst, int cap) { return w32_to_kr(src, dst, cap); }
 
 /* CreateWindow always copies WINDOW_TITLEMAXLENGTH bytes, so the buffer must not be shorter */
 #define W32_TITLE_BUF 128
@@ -511,6 +514,7 @@ static DWORD resolve_brush_color(WIN32_PROCESS* pProc, W32_HBRUSH hbr, DWORD fal
 // ============================================================================
 void Win32_DrawWindowControls(WIN32_PROCESS* pProc, int winIdx)
 {
+    char kr[256];
     if (!pProc || winIdx < 0 || winIdx >= WIN32_MAX_WINDOWS) return;
     WIN32_WINDOW* pWin = &pProc->windows[winIdx];
     if (!pWin->used || pWin->isChild || pWin->jgWinId == WINDOW_INVALIDID) return;
@@ -533,14 +537,14 @@ void Win32_DrawWindowControls(WIN32_PROCESS* pProc, int winIdx)
             r.iX1 = x1; r.iY1 = y1; r.iX2 = x2; r.iY2 = y2;
             COLOR bg = c->disabled ? RGB(204, 210, 220) : (c->pressed ? RGB(42, 118, 214) : RGB(236, 242, 250));
             COLOR fg = c->disabled ? RGB(130, 138, 148) : (c->pressed ? RGB(255, 255, 255) : RGB(18, 26, 40));
-            DrawButton(pWin->jgWinId, &r, bg, c->text, fg);
+            DrawButton(pWin->jgWinId, &r, bg, w32_to_kr(c->text, kr, sizeof(kr)), fg);
         }
         else if (c->ctrlType == 2) // STATIC
         {
             COLOR bg = Win32_ColorRefToJG(pWin->bgColor);
             DrawRect(pWin->jgWinId, x1, y1, x2, y2, bg, TRUE);
             DrawText(pWin->jgWinId, x1 + 2, y1 + (c->h - FONT_ENGLISHHEIGHT) / 2,
-                     RGB(20, 24, 32), COLOR_TRANSPARENT, c->text, (int)strlen(c->text));
+                     RGB(20, 24, 32), COLOR_TRANSPARENT, kr, (int)strlen(w32_to_kr(c->text, kr, sizeof(kr))));
         }
         else if (c->ctrlType == 3) // EDIT (Single-line or Multi-line!)
         {
@@ -634,7 +638,9 @@ void Win32_DrawWindowControls(WIN32_PROCESS* pProc, int winIdx)
                 COLOR bg = sel ? RGB(0, 120, 215) : RGB(255, 255, 255);
                 COLOR fg = sel ? RGB(255, 255, 255) : RGB(20, 24, 32);
                 DrawRect(pWin->jgWinId, x1 + 2, ry1, x2 - 2, ry2, bg, TRUE);
-                DrawText(pWin->jgWinId, x1 + 6, ry1 + 2, fg, bg, c->lbItems[r], (int)strlen(c->lbItems[r]));
+                int len = (int)strlen(w32_to_kr(c->lbItems[r], kr, sizeof(kr)));
+                if (len > (c->w - 8) / FONT_ENGLISHWIDTH) len = (c->w - 8) / FONT_ENGLISHWIDTH;
+                DrawText(pWin->jgWinId, x1 + 6, ry1 + 2, fg, bg, kr, len);
             }
         }
     }
@@ -1922,7 +1928,7 @@ static W32_LRESULT WIN32_ABI w32_SendMessageA(W32_HWND hwnd, W32_UINT msg,
                              pProc->windows[c->parentIdx].jgWinId != WINDOW_INVALIDID) ? TRUE : FALSE;
             if (msg == W32_LB_ADDSTRING && lParam && c->lbCount < WIN32_MAX_LB_ITEMS)
             {
-                g_strncpy(c->lbItems[c->lbCount], (const char*)lParam, 64);
+                g_strncpy(c->lbItems[c->lbCount], (const char*)lParam, WIN32_MAX_LB_TEXT);
                 int idx = c->lbCount++;
                 if (validPar)
                 {
@@ -2696,7 +2702,7 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
                     }
                     else
                     {
-                        if (row == list->sel && GetTickCount() - lastClick < 500) go = TRUE;
+                        if (row == list->sel && GetTickCount() - lastClick < (QWORD)g_stUserSettings.iDoubleClickMs) go = TRUE;
                         choose = row;
                         lastClick = GetTickCount();
                     }
@@ -3809,7 +3815,7 @@ static W32_BOOL WIN32_ABI w32_IsZoomed(W32_HWND hwnd)
     return (w && (w->dwFlags & WINDOW_FLAGS_MAXIMIZED)) ? 1 : 0;
 }
 static W32_BOOL WIN32_ABI w32_BringWindowToTop(W32_HWND hwnd) { return w32_SetForegroundWindow(hwnd); }
-static DWORD WIN32_ABI w32_GetDoubleClickTime(void) { return 500; }
+static DWORD WIN32_ABI w32_GetDoubleClickTime(void) { return (DWORD)g_stUserSettings.iDoubleClickMs; }
 static DWORD WIN32_ABI w32_GetSysColor(int nIndex)
 {
     if (nIndex == 5)  return 0x00FFFFFF; // COLOR_WINDOW

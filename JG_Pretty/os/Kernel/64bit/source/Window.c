@@ -7,6 +7,7 @@
  */
 #include "Window.h"
 #include "Panel.h"
+#include "DriverManager.h"
 #include "VBE.h"
 #include "UEFIBootInfo.h"
 #include "Task.h"
@@ -4004,7 +4005,11 @@ void DrawBackgroundImage( void )
     // 기본 프로시저럴 바탕화면을 렌더링
     DrawProceduralDesktopWallpaper( pstWindowManager->qwBackgoundWindowID );
 
-    // 사용자 커스텀 /bgr.jpg 파일이 존재할 때만 위에 덧그림
+    // 사용자 커스텀 /bgr.jpg 파일이 존재할 때만 위에 덧그림 (디스크를 찾은 뒤에 패널이 다시 그린다)
+    if( IsBootDevicesReady() == FALSE )
+    {
+        return ;
+    }
     fp = fl_fopen( "/bgr.jpg", "rb" );
     if( fp == NULL )
     {

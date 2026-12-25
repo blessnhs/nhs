@@ -77,6 +77,7 @@ DLLIMP int KillTimer(HWND,unsigned long long);
 #define LB_RESETCONTENT 0x0184
 #define LB_SETCURSEL 0x0186
 #define LB_GETCURSEL 0x0188
+#include "app_names.h"
 #define SEARCH_TIMER 1
 #define PATH_CAP 272
 #define APP_LIMIT 256
@@ -119,9 +120,8 @@ static int compare(const char* a,const char* b)
     return (unsigned char)lower(*a)-(unsigned char)lower(*b);
 }
 
-static int matches_query(const char* name)
+static int contains_query(const char* name)
 {
-    if(!query[0]) return 1;
     for(;*name;++name)
     {
         int i=0;
@@ -303,6 +303,21 @@ static int selection(void)
     return row>=0 && row<ROWS && offset<matchCount ? matches[offset] : -1;
 }
 
+static const AppName* app_name(const char* path)
+{
+    const char* exe=exe_basename(path);
+    for(unsigned i=0;i<sizeof(appNames)/sizeof(appNames[0]);++i)
+        if(!compare(appNames[i].exe,exe)) return &appNames[i];
+    return 0;
+}
+
+static int matches_query(const char* path)
+{
+    const AppName* known=app_name(path);
+    if(!query[0]) return !known || !known->hidden;
+    return contains_query(exe_basename(path)) || (known && (contains_query(known->name) || contains_query(known->info)));
+}
+
 static void show_selection(void)
 {
     int index=selection();
@@ -317,18 +332,21 @@ static void draw_page(int preferred)
     {
         int index=matches[i];
         const char* path=apps[index].path;
-        char label[64],name[53];
+        char label[160],name[53];
+        const AppName* known=app_name(path);
+        char mark=find_path(favorites,favoriteCount,path)>=0 ? '*' : ' ';
         copy(name,exe_basename(path),sizeof(name));
-        wsprintfA(label,"%c %c:  %s",find_path(favorites,favoriteCount,path)>=0 ? '*' : ' ',path[0],name);
+        if(known) wsprintfA(label,"%c %c:  %s - %s (%s)",mark,path[0],known->name,known->info,name);
+        else wsprintfA(label,"%c %c:  %s",mark,path[0],name);
         SendMessageA(list,LB_ADDSTRING,0,(LPARAM)label);
         if(index==preferred) selected=added;
         ++added;
     }
     if(added) SendMessageA(list,LB_SETCURSEL,(WPARAM)selected,0);
     char text[125];
-    const char* title=view==FAVORITES ? "Favorites" : view==RECENT ? "Recent" : "All apps";
-    wsprintfA(text,"%s | %d-%d of %d%s",title,added ? first+1 : 0,first+added,matchCount,
-              limited ? " | scan limited to 256 apps" : "");
+    const char* title=view==FAVORITES ? "즐겨찾기" : view==RECENT ? "최근" : "전체";
+    wsprintfA(text,"%s | %d-%d / %d%s",title,added ? first+1 : 0,first+added,matchCount,
+              limited ? " | 256개까지만 표시" : "");
     SetWindowTextA(summary,text);
     show_selection();
 }
@@ -341,14 +359,14 @@ static void refresh(int preferred)
         for(int i=0;i<recentCount;++i)
         {
             int index=find_path(apps,appCount,recent[i].path);
-            if(index>=0 && matches_query(exe_basename(apps[index].path))) matches[matchCount++]=index;
+            if(index>=0 && matches_query(apps[index].path)) matches[matchCount++]=index;
         }
     }
     else
     {
         for(int i=0;i<appCount;++i)
         {
-            if(!matches_query(exe_basename(apps[i].path))) continue;
+            if(!matches_query(apps[i].path)) continue;
             if(view==FAVORITES && find_path(favorites,favoriteCount,apps[i].path)<0) continue;
             matches[matchCount++]=i;
         }
@@ -373,13 +391,13 @@ static void toggle_favorite(void)
     {
         if(favoriteCount>=FAVORITE_LIMIT)
         {
-            SetWindowTextA(detail,"Favorites list is full.");
+            SetWindowTextA(detail,"즐겨찾기가 가득 찼습니다.");
             return;
         }
         copy(favorites[favoriteCount++].path,path,PATH_CAP);
     }
     refresh(index);
-    if(!write_state()) SetWindowTextA(detail,"Favorite changed for this session. Could not save launcher.ini.");
+    if(!write_state()) SetWindowTextA(detail,"즐겨찾기를 바꿨지만 launcher.ini에 저장하지 못했습니다.");
 }
 
 static void open_selected(HWND window)
@@ -389,7 +407,7 @@ static void open_selected(HWND window)
     const char* path=apps[index].path;
     if((long long)ShellExecuteA(window,"open",path,0,0,1)<=32)
     {
-        SetWindowTextA(detail,"Could not launch selected app. Rescan if the drive changed.");
+        SetWindowTextA(detail,"실행하지 못했습니다. 디스크를 바꿨으면 새로 고침을 누르세요.");
         return;
     }
     int found=find_path(recent,recentCount,path);
@@ -401,7 +419,7 @@ static void open_selected(HWND window)
     for(int i=found;i>0;--i) recent[i]=recent[i-1];
     copy(recent[0].path,path,PATH_CAP);
     if(view==RECENT) refresh(index);
-    if(!write_state()) SetWindowTextA(detail,"App launched. Could not save recent apps to launcher.ini.");
+    if(!write_state()) SetWindowTextA(detail,"실행했습니다. 최근 목록은 저장하지 못했습니다.");
 }
 
 static HWND control(HWND win,const char* cls,const char* text,DWORD extra,int x,int y,int w,int h,int id)
@@ -413,19 +431,19 @@ static LRESULT LauncherProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
 {
     if(message==WM_CREATE)
     {
-        control(window,"STATIC","Search apps",0,10,10,102,23,0);
+        control(window,"STATIC","앱 찾기",0,10,10,102,23,0);
         search=control(window,"EDIT","",0,116,8,458,25,201);
-        control(window,"BUTTON","All apps",0,10,42,88,24,ALL);
-        control(window,"BUTTON","Favorites",0,105,42,92,24,FAVORITES);
-        control(window,"BUTTON","Recent",0,204,42,82,24,RECENT);
-        control(window,"BUTTON","Rescan",0,492,42,82,24,RESCAN);
+        control(window,"BUTTON","전체",0,10,42,88,24,ALL);
+        control(window,"BUTTON","즐겨찾기",0,105,42,92,24,FAVORITES);
+        control(window,"BUTTON","최근",0,204,42,82,24,RECENT);
+        control(window,"BUTTON","새로 고침",0,492,42,82,24,RESCAN);
         list=control(window,"LISTBOX","",LBS_NOTIFY,10,74,564,286,RESULTS);
         summary=control(window,"STATIC","",0,10,369,520,23,202);
         detail=control(window,"STATIC","",0,10,393,564,23,203);
-        control(window,"BUTTON","Previous",0,10,421,90,26,PREVIOUS);
-        control(window,"BUTTON","Next",0,107,421,77,26,NEXT);
-        control(window,"BUTTON","Toggle favorite",0,332,421,133,26,TOGGLE_FAVORITE);
-        control(window,"BUTTON","Launch",0,473,421,101,26,OPEN_APP);
+        control(window,"BUTTON","이전",0,10,421,90,26,PREVIOUS);
+        control(window,"BUTTON","다음",0,107,421,77,26,NEXT);
+        control(window,"BUTTON","즐겨찾기 넣기/빼기",0,292,421,173,26,TOGGLE_FAVORITE);
+        control(window,"BUTTON","실행",0,473,421,101,26,OPEN_APP);
         scan();
         refresh(-1);
         SetTimer(window,SEARCH_TIMER,200,0);
@@ -479,7 +497,7 @@ void WinMainCRTStartup(void)
     wc.hbrBackground=CreateSolidBrush(RGB_W32(221,231,242));
     wc.lpszClassName="WinAppsLauncher";
     RegisterClassA(&wc);
-    HWND window=CreateWindowExA(0,wc.lpszClassName,"WinApps Launcher",WS_OVERLAPPEDWINDOW|WS_VISIBLE,
+    HWND window=CreateWindowExA(0,wc.lpszClassName,"모든 앱",WS_OVERLAPPEDWINDOW|WS_VISIBLE,
                                 CW_USEDEFAULT,CW_USEDEFAULT,598,490,0,0,0,0);
     if(!window) ExitProcess(1);
     ShowWindow(window,1);

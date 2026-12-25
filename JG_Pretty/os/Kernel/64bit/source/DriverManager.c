@@ -235,6 +235,36 @@ static BYTE* dm_read_file( const char* path, QWORD limit, QWORD* size )
     return data;
 }
 
+/* 폴더의 INF를 읽는다. 드라이버를 폴더째 넣을 수 있게 하위 폴더도 두 단계까지 본다 */
+static void dm_load_folder( DM_INFS* infs, const char* folder, VFS_DIRENTRY* entries, int maxEntries, int depth )
+{
+    int count = VFS_ListDir( folder, entries, maxEntries );
+    for( int i = 0 ; i < count && infs->count < DM_MAX_INFS ; i++ )
+    {
+        DM_INF* inf = &infs->inf[ infs->count ];
+        if( entries[ i ].isDir || !dm_has_extension( entries[ i ].name, ".inf" ) ||
+            strlen( folder ) + strlen( entries[ i ].name ) + 2 > sizeof( inf->path ) ) continue;
+        SPrintf( inf->path, "%s/%s", folder, entries[ i ].name );
+        QWORD size;
+        BYTE* raw = dm_read_file( inf->path, INF_MAX_FILESIZE, &size );
+        if( !raw ) continue;
+        inf->text = Inf_LoadText( raw, ( DWORD )size );
+        FreeMemory( raw );
+        if( inf->text ) infs->count++;
+    }
+    if( depth <= 0 || count <= 0 ) return;
+    // entries는 하위 폴더가 다시 쓰므로 이름을 먼저 옮겨 둔다
+    const int maxFolders = 64;
+    char* names = ( char* )AllocateMemory( maxFolders * 128 );
+    int folders = 0;
+    for( int i = 0 ; names && i < count && folders < maxFolders ; i++ )
+        if( entries[ i ].isDir && entries[ i ].name[ 0 ] != '.' && strlen( folder ) + strlen( entries[ i ].name ) + 2 <= 96 )
+            SPrintf( names + 128 * folders++, "%s/%s", folder, entries[ i ].name );
+    for( int i = 0 ; i < folders ; i++ )
+        dm_load_folder( infs, names + 128 * i, entries, maxEntries, depth - 1 );
+    if( names ) FreeMemory( names );
+}
+
 static void dm_load_infs( DM_INFS* infs )
 {
     VFS_VOLUME_INFO volumes[ VFS_MAX_VOLUMES ];
@@ -248,21 +278,9 @@ static void dm_load_infs( DM_INFS* infs )
     {
         char* folder = gs_folders[ gs_folderCount ];
         SPrintf( folder, "%c:/%s", volumes[ v ].letter, DM_FOLDER );
-        int count = VFS_ListDir( folder, entries, maxEntries );
-        if( count < 0 ) continue;
+        if( !VFS_IsDirectory( folder ) ) continue;
         gs_folderCount++;
-        for( int i = 0 ; i < count && infs->count < DM_MAX_INFS ; i++ )
-        {
-            DM_INF* inf = &infs->inf[ infs->count ];
-            if( entries[ i ].isDir || !dm_has_extension( entries[ i ].name, ".inf" ) || strlen( entries[ i ].name ) > 90 ) continue;
-            SPrintf( inf->path, "%s/%s", folder, entries[ i ].name );
-            QWORD size;
-            BYTE* raw = dm_read_file( inf->path, INF_MAX_FILESIZE, &size );
-            if( !raw ) continue;
-            inf->text = Inf_LoadText( raw, ( DWORD )size );
-            FreeMemory( raw );
-            if( inf->text ) infs->count++;
-        }
+        dm_load_folder( infs, folder, entries, maxEntries, 2 );
     }
     if( entries ) FreeMemory( entries );
 }
@@ -1028,9 +1046,24 @@ BOOL DriverManager_SetUserMode( const char* hwId, const char* app, const char* d
 static void dm_task( void )
 {
     QWORD start = GetTickCount();
+    DWORD changes = VFS_GetDriverFolderChanges(), handled = changes;
+    QWORD changedAt = 0;
     while( TRUE )
     {
         BOOL scan = dm_poll_usb();
+        // WinApps/Drivers에 파일이 들어왔다: 복사가 끝나고 1초 동안 조용하면 바로 드라이버를 찾는다
+        DWORD now = VFS_GetDriverFolderChanges();
+        if( now != changes )
+        {
+            changes = now;
+            changedAt = GetTickCount();
+        }
+        else if( changes != handled && GetTickCount() - changedAt >= 1000 )
+        {
+            handled = changes;
+            DebugLog_Write( "DRIVER", "New files in %s", DM_FOLDER );
+            dm_update( NULL );
+        }
         if( VFS_GetGeneration() != gs_generation ) scan = TRUE;         // 디스크가 추가되거나 빠졌다
         if( gs_waiting && GetTickCount() - start >= DM_WAIT_MS )
         {

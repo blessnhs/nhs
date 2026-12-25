@@ -18,6 +18,7 @@
 #include "GUITask.h"
 #include "Font.h"
 #include "Panel.h"
+#include "UserSettings.h"
 #include "pci.h"
 #include "UEFIBootTrace.h"
 #include "DebugLog.h"
@@ -161,6 +162,12 @@ BOOL ProcessMouseData( void )
             break;
         }
         iTotalWheel += iWheel;
+        if( g_stUserSettings.iMouseSwap )
+        {
+            bButtonStatus = ( bButtonStatus & ~( MOUSE_LBUTTONDOWN | MOUSE_RBUTTONDOWN ) ) |
+                            ( ( bButtonStatus & MOUSE_LBUTTONDOWN ) ? MOUSE_RBUTTONDOWN : 0 ) |
+                            ( ( bButtonStatus & MOUSE_RBUTTONDOWN ) ? MOUSE_LBUTTONDOWN : 0 );
+        }
 
         if( bIsAbs == TRUE )
         {
@@ -189,7 +196,8 @@ BOOL ProcessMouseData( void )
     }
     else
     {
-        // PS/2 및 상대 마우스: 비선형 가속 왜곡 제거 -> 1:1 정밀 추적
+        // PS/2 및 상대 마우스: 설정의 이동 속도 적용 (기본값은 1:1)
+        UserSettings_ScaleMouse( &iTotalDX, &iTotalDY );
         iMouseX = iPreviousMouseX + iTotalDX;
         iMouseY = iPreviousMouseY + iTotalDY;
     }
@@ -400,7 +408,7 @@ BOOL ProcessMouseData( void )
     {
         SetMouseEvent( qwWindowIDUnderMouse, EVENT_MOUSE_WHEEL, iMouseX, iMouseY,
                 bButtonStatus, &stEvent );
-        stEvent.stMouseEvent.iWheelDelta = iTotalWheel;
+        stEvent.stMouseEvent.iWheelDelta = iTotalWheel * g_stUserSettings.iWheelSpeed;
         SendEventToWindow( qwWindowIDUnderMouse, &stEvent );
     }
 
@@ -472,6 +480,55 @@ BOOL ProcessMouseData( void )
 }
 
 
+// 누르고 있는 키의 반복. USB 키보드는 스스로 반복하지 않고 PS/2 키보드는 반복하므로,
+// 키보드가 보내는 반복은 버리고 설정한 속도로 여기서 만든다.
+static KEY_DATA gs_stHeldKey;
+static BOOL gs_bKeyHeld = FALSE;
+static QWORD gs_qwNextRepeat = 0;
+static QWORD gs_qwRepeatWindow = 0;
+
+static BOOL TrackHeldKey( const KEY_DATA* pstKey )
+{
+    BYTE ch = pstKey->bASCIICode;
+    BOOL bSame = gs_bKeyHeld && ( pstKey->bScanCode & 0x7F ) == ( gs_stHeldKey.bScanCode & 0x7F ) &&
+                 ( ( pstKey->bFlags ^ gs_stHeldKey.bFlags ) & KEY_FLAGS_EXTENDEDKEY ) == 0;
+
+    if( ( pstKey->bFlags & KEY_FLAGS_DOWN ) == 0 )
+    {
+        if( bSame ) gs_bKeyHeld = FALSE;
+        return TRUE;
+    }
+    if( bSame )
+        return FALSE;
+    // 키를 떼면 스캔 코드에 0x80이 붙어 온다. 조합 키와 잠금 키는 반복하지 않는다
+    if( ch == KEY_CTRL || ch == KEY_LSHIFT || ch == KEY_RSHIFT || ch == KEY_LALT || ch == KEY_CAPSLOCK ||
+        ch == KEY_NUMLOCK || ch == KEY_SCROLLLOCK || ch == KEY_PRINTSCREEN || ch == KEY_PAUSE || ch == KEY_NONE ||
+        pstKey->bScanCode == 0x38 || pstKey->bScanCode == 0x72 )
+        return TRUE;
+    gs_stHeldKey = *pstKey;
+    gs_bKeyHeld = TRUE;
+    gs_qwNextRepeat = GetTickCount() + g_stUserSettings.iKeyDelayMs;
+    gs_qwRepeatWindow = GetTopWindowID();
+    return TRUE;
+}
+
+static BOOL RepeatHeldKey( KEY_DATA* pstKey )
+{
+    QWORD qwNow = GetTickCount();
+    if( gs_bKeyHeld == FALSE || g_stUserSettings.iKeyRepeat == 0 || qwNow < gs_qwNextRepeat )
+        return FALSE;
+    // 창이 바뀌면 반복을 멈춘다 (Enter나 Alt+F4로 닫은 뒤 다음 창에 입력되지 않게)
+    QWORD qwTop = GetTopWindowID();
+    if( gs_qwRepeatWindow != qwTop )
+    {
+        gs_qwNextRepeat = ( QWORD ) -1;
+        return FALSE;
+    }
+    gs_qwNextRepeat = qwNow + 1000 / g_stUserSettings.iKeyRate;
+    *pstKey = gs_stHeldKey;
+    return TRUE;
+}
+
 /**
  *  수신된 키 데이터를 처리
  */
@@ -486,7 +543,12 @@ BOOL ProcessKeyData( void )
     // 키보드 데이터가 수신되기를 기다림
     if( GetKeyFromKeyQueue( &stKeyData ) == FALSE )
     {
-        return FALSE;
+        if( RepeatHeldKey( &stKeyData ) == FALSE )
+            return FALSE;
+    }
+    else if( TrackHeldKey( &stKeyData ) == FALSE )
+    {
+        return TRUE;
     }
 
     // 조합 키 상태 추적 (Alt / Shift)

@@ -4,6 +4,7 @@
 */
 
 #include "UEFIBootTrace.h"
+#include "Window.h"
 #include "pci.h"
 #include "usb/list2.h"
 #include "Synchronization.h"
@@ -286,6 +287,7 @@ static BOOL pciVisitedBus[256];
 
 static void pci_trace_device(unsigned driver, const pciDev_t* dev)
 {
+    if (GetWindowManager()->pbDrawBitmap) return;       // the desktop is on the screen already
     const UEFIBOOTINFO* info = GetUEFIBootInfo();
     unsigned fields[] = {driver, dev->bus >> 4, dev->bus & 15, dev->device >> 4,
                          dev->device & 15, dev->func, dev->interfaceID >> 4, dev->interfaceID & 15};

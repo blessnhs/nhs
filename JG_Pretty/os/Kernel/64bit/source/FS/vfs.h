@@ -61,6 +61,7 @@ void  VFS_DetachUSBDisk(struct disk* disk);
 BOOL  VFS_EjectUSB(char drive);
 BOOL  VFS_IsInitialized(void);
 DWORD VFS_GetGeneration(void);
+DWORD VFS_GetDriverFolderChanges(void);         // counts the files written below X:/WinApps/Drivers
 int   VFS_GetVolumeCount(void);
 int   VFS_CopyVolumeSnapshot(VFS_VOLUME_INFO* volumes);
 BOOL VFS_GetVolumeInfo(int index, VFS_VOLUME_INFO* outInfo);

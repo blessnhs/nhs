@@ -44,6 +44,7 @@ typedef struct
 /* DriverManager.c */
 void DriverManager_Boot( void );                // VFS_Initialize() 다음에 한 번 부른다
 BOOL DriverManager_IsBootBindingDone( void );
+BOOL IsBootDevicesReady( void );            // Main.c: 부팅 때 있던 디스크와 장치를 모두 찾았다
 BOOL DriverManager_GetPciStatus( const pciDev_t* dev, DRIVER_STATUS* out );
 BOOL DriverManager_GetUsbStatus( const usb_device_t* dev, DRIVER_STATUS* out );
 BOOL DriverManager_SetUserMode( const char* hwId, const char* app, const char* desc );

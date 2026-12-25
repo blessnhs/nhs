@@ -20,6 +20,7 @@ BOOL  Win32_ResizeWindowClient(WIN32_PROCESS* pProc, W32_HWND hwnd, int clientW,
 // Shared UTF-16LE <-> ASCII helpers
 void Win32_WideToAscii(const W32_WCHAR* src, char* dst, int maxDst);
 void Win32_AsciiToWide(const char* src, W32_WCHAR* dst, int maxDst);
+const char* Win32_Utf8ToKr(const char* src, char* dst, int cap);     // for DrawText of the kernel
 void Win32_NormalizePath(const char* inPath, char* outPath, int maxLen);
 BOOL Win32_ResolveAppExePath(char driveLetter, const char* exeName, char* outPath, int maxLen);
 void Win32_SetupThreadTEB(WIN32_PROCESS* pProc, TCB* task, QWORD pid, QWORD tid, void** outTebBlock);

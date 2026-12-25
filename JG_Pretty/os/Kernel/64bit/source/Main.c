@@ -52,6 +52,37 @@ void StartGraphicModeTest( void );
 
 void InitNetwork( void );
 
+// 부팅 단계별 시간. 로그 파일이 아직 없으므로 모아 두었다가 마지막에 기록한다
+static struct { const char* pcName; QWORD qwTSC; } gs_vstBootMark[ 16 ];
+static int gs_iBootMarkCount = 0;
+static QWORD gs_qwBootTSC0, gs_qwBootTick0;       // 시계가 돌기 시작한 때: TSC의 속도를 여기서부터 잰다
+
+static void BootMark( const char* pcName )
+{
+    if( gs_iBootMarkCount < 16 )
+    {
+        gs_vstBootMark[ gs_iBootMarkCount ].pcName = pcName;
+        gs_vstBootMark[ gs_iBootMarkCount++ ].qwTSC = ReadTSC();
+    }
+}
+
+static void BootWriteMarks( void )
+{
+    char vcLine[ 512 ];
+    int i, iLength = 0;
+    QWORD qwPerMs = ( ReadTSC() - gs_qwBootTSC0 ) / ( GetTickCount() - gs_qwBootTick0 + 1 );
+    if( qwPerMs == 0 ) return;
+    vcLine[ 0 ] = '\0';
+    for( i = 1 ; i < gs_iBootMarkCount && iLength < 460 ; i++ )
+    {
+        SPrintf( vcLine + iLength, "%s=%d ", gs_vstBootMark[ i ].pcName,
+                 ( int )( ( gs_vstBootMark[ i ].qwTSC - gs_vstBootMark[ i - 1 ].qwTSC ) / qwPerMs ) );
+        iLength = strlen( vcLine );
+    }
+    DebugLog_Write( "BOOT", "TIME(ms) %stotal=%d", vcLine,
+                    ( int )( ( gs_vstBootMark[ gs_iBootMarkCount - 1 ].qwTSC - gs_vstBootMark[ 0 ].qwTSC ) / qwPerMs ) );
+}
+
 static void BootNetworkDhcpTask( void )
 {
     // 드라이버 폴더가 있는 디스크가 늦게 나타나면 네트워크 드라이버도 늦게 시작한다
@@ -69,6 +100,53 @@ static void BootNetworkDhcpTask( void )
             dhcp_config_if( netif );
         }
     }
+    ExitTask();
+}
+
+static volatile BOOL gs_bBootDevicesReady = FALSE;
+
+/**
+ *  부팅 때 있던 디스크와 장치를 모두 찾아서 쓸 수 있는가
+ */
+BOOL IsBootDevicesReady( void )
+{
+    return gs_bBootDevicesReady;
+}
+
+/**
+ *  USB 컨트롤러, 디스크, 드라이버를 준비한다. 장치마다 기다리는 시간이 길어서 바탕화면을 먼저 띄우고 뒤에서 한다
+ */
+static void BootDevices( void )
+{
+    pci_installDevices();
+    BootMark( "devices" );
+
+    // PCI/USB 컨트롤러가 초기화된 뒤에도 1ms 타이머가 유지되도록 다시 설정
+    InitializePIT( MSTOCOUNT( 1 ), TRUE );
+
+    // SATA, IDE, NVMe, USB 디스크의 모든 파티션
+    VFS_Initialize();
+    BootMark( "volumes" );
+    DebugLog_Init();
+    BootMark( "log" );
+    // 장치마다 드라이버를 찾는다: WinApps/Drivers의 파일이 먼저이고, 없으면 커널에 들어 있는 것
+    DriverManager_Boot();
+    BootMark( "drivers" );
+    __atomic_store_n( &gs_bBootDevicesReady, TRUE, __ATOMIC_RELEASE );
+    BootWriteMarks();
+
+    CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
+                     ( QWORD ) BootNetworkDhcpTask, TASK_LOADBALANCINGID );
+    // 여기부터 새로 꽂는 장치를 찾는다
+    CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
+                     ( QWORD ) deviceManager_checkDrives, TASK_LOADBALANCINGID );
+    CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
+                     ( QWORD ) DebugLog_FlushTask, TASK_LOADBALANCINGID );
+}
+
+static void BootDevicesTask( void )
+{
+    BootDevices();
     ExitTask();
 }
 
@@ -95,6 +173,7 @@ void Main( void )
     *( ( BYTE* ) BOOTSTRAPPROCESSOR_FLAGADDRESS ) = 0;
 
     // 콘솔을 먼저 초기화한 후, 다음 작업을 수행
+    BootMark( "start" );
     UEFIBootTraceMark( GetUEFIBootInfo(), 6 );
     InitializeConsole( 0, 10 );
     if( IsUEFIBoot() == TRUE )
@@ -146,6 +225,7 @@ void Main( void )
     iCursorY++;
     InitializeDynamicMemory();
     
+    BootMark( "memory" );
     // 1ms당 한번씩 인터럽트가 발생하도록 설정
     InitializePIT( MSTOCOUNT( 1 ), 1 );
     
@@ -185,6 +265,7 @@ void Main( void )
     EnableInterrupt();
     SetCursor( 45, iCursorY++ );
     Printf( "Pass\n" );
+    BootMark( "input" );
     
     // 시리얼 포트를 초기화
     Printf( "Serial Port Initialize......................[Pass]\n" );
@@ -213,6 +294,9 @@ void Main( void )
         SetCursor( 45, iCursorY++ );
         Printf( "Fail\n" );
     }
+    BootMark( "cores" );
+    gs_qwBootTick0 = GetTickCount();
+    gs_qwBootTSC0 = ReadTSC();
     // 시스템 콜에 관련된 MSR을 초기화
     Printf( "System Call MSR Initialize..................[Pass]\n" );
     iCursorY++;
@@ -224,40 +308,20 @@ void Main( void )
     UEFIBootTraceDigit( GetUEFIBootInfo(), 16, 88, 1, 0x00FFFFFFU );
     pci_scan();
     UEFIBootTraceDigit( GetUEFIBootInfo(), 16, 88, 0, 0x00FFFFFFU );
-	pci_installDevices();
-    UEFIBootTraceDigit( GetUEFIBootInfo(), 16, 88, 6, 0x00FFFFFFU );
+    BootMark( "pci" );
 
-	// Ensure 1ms periodic PIT timer remains active after PCI/USB controller resets
-	InitializePIT( MSTOCOUNT( 1 ), TRUE );
+    // 바탕화면이 이 GPU의 결과를 보여 주므로 화면보다 먼저 준비한다
+    if( I915_KBL_Init() )
+    {
+        I915_KBL_BCS_Init();
+        I915_KBL_RCS_Init();
+        I915_KBL_API_Init();
+    }
+    BootMark( "gpu" );
 
-	// Mount all SATA / IDE / USB storage partitions (NTFS, exFAT/FAT64, FAT32)
-    UEFIBootTraceMark( GetUEFIBootInfo(), 0xb );
-	VFS_Initialize();
-	DebugLog_Init();
-	// Find a driver for every device: driver files in WinApps/Drivers first, then the kernel's own
-	DriverManager_Boot();
-	if( I915_KBL_Init() )
-	{
-		I915_KBL_BCS_Init();
-		I915_KBL_RCS_Init();
-		I915_KBL_API_Init();
-	}
-
-
-    CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
-                     ( QWORD ) BootNetworkDhcpTask, TASK_LOADBALANCINGID );
-
-
-//	connectServer("ftp.twaren.net",21);
-
+    // USB 키보드와 마우스는 찾는 즉시 쓸 수 있도록 먼저 시작한다
     CreateTask( TASK_FLAGS_HIGH | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
                      ( QWORD ) usb_pollInterruptTransfers, TASK_LOADBALANCINGID );
-
-    CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
-                     ( QWORD ) deviceManager_checkDrives, TASK_LOADBALANCINGID );
-
-    CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM , 0, 0,
-                     ( QWORD ) DebugLog_FlushTask, TASK_LOADBALANCINGID );
 
     CreateTask( TASK_FLAGS_LOWEST | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM | TASK_FLAGS_IDLE, 0, 0,
                      ( QWORD ) IdleTask, GetAPICID() );
@@ -265,12 +329,16 @@ void Main( void )
     // 그래픽 모드가 아니면 콘솔 셸 실행
     if( *( BYTE* ) VBE_STARTGRAPHICMODEFLAGADDRESS == 0 )
     {
+        BootDevices();
         StartConsoleShell();
     }
     // 그래픽 모드이면 윈도우 매니저 루프 실행
     else
     {
-    UEFIBootTraceMark( GetUEFIBootInfo(), 0xc );
+        UEFIBootTraceMark( GetUEFIBootInfo(), 0xc );
+        if( CreateTask( TASK_FLAGS_MEDIUM | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM, 0, 0,
+                        ( QWORD ) BootDevicesTask, TASK_LOADBALANCINGID ) == NULL )
+            BootDevices();
         StartWindowManager();
     }
 }

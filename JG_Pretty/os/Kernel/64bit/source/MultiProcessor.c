@@ -291,10 +291,21 @@ static BOOL WakeUpApplicationProcessor( void )
     
     // 허용된 Application Processor가 모두 깨어날 때까지 대기 (5ms 단위 폴링으로 빠른 부팅)
     {
-        int iExpectedAPs = ( int ) g_dwMaxBootableCores - 1;
+        int iExpectedAPs = ( int ) g_dwMaxBootableCores - 1, iAwake = 0, iQuiet = 0;
         for( i = 0 ; i < 400 ; i++ )
         {
             if( __atomic_load_n( &g_iWakeUpApplicationProcessorCount, __ATOMIC_ACQUIRE ) >= iExpectedAPs )
+            {
+                break;
+            }
+            // 켤 수 없는 코어를 끝까지 기다리지 않는다: 0.2초 동안 더 깨어난 코어가 없으면 계속 진행
+            // (더 늦게 깨어난 코어도 그대로 동작한다)
+            if( iAwake != __atomic_load_n( &g_iWakeUpApplicationProcessorCount, __ATOMIC_ACQUIRE ) )
+            {
+                iAwake = __atomic_load_n( &g_iWakeUpApplicationProcessorCount, __ATOMIC_ACQUIRE );
+                iQuiet = 0;
+            }
+            else if( ++iQuiet >= 40 && iAwake > 0 )
             {
                 break;
             }
