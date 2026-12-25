@@ -240,7 +240,7 @@ DLLIMP int     JG_ImeToggle(void);
 #define MAX_TITLE           64
 #define MAX_LINES           2304
 #define MAX_LINE_TEXT       124
-#define MAX_SPANS_PER_LINE  12
+#define MAX_SPANS_PER_LINE  16
 #define MAX_LINKS           384
 #define MAX_FORMS           48
 #define MAX_FORM_OPTS       8
@@ -333,8 +333,9 @@ typedef struct {
     short    formIdx;      /* -1 if none */
     short    imgIdx;       /* -1 if none */
     short    canvasIdx;    /* -1 if none */
-    short    rowImgs[4];   /* Up to 4 images side-by-side for LK_IMG_ROW */
+    short    rowImgs[6];   /* Images side-by-side for LK_IMG_ROW: up to 4, 6 when rowTall */
     BYTE     rowImgCount;
+    BYTE     rowTall;      /* 9:16 pictures (YouTube Shorts) */
     short    detailsIdx;   /* >=0 if inside or header of a <details> block */
     BYTE     isDetailsHdr; /* 1 if <summary> header line */
     short    progVal;      /* 0..100 for LK_PROGRESS / meter */
@@ -456,6 +457,8 @@ typedef struct {
     JS_ENGINE* js;
     WEB_VIDEO* video;
     char       ytVidId[24];
+    char       shAuthor[48];   /* YouTube Shorts: shown next to the video */
+    char       shViews[24];
     int        ytPrefQuality;
     int        audioActive;
     int        audioPlaying;
@@ -574,6 +577,7 @@ static int  g_jsEditLen = 0;
 static int  g_timerTickCount = 0;
 static int  g_vidRectValid = 0;
 static RECT g_rcVidBox, g_rcVidCanvas, g_rcVidCanvasFull, g_rcVidBar, g_rcVidPlay, g_rcVidBack, g_rcVidFwd, g_rcVidStop, g_rcVidMute, g_rcVidSpeed;
+static RECT g_rcShPrev, g_rcShNext;
 static int  g_audioRectValid = 0;
 static RECT g_rcAudioBox, g_rcAudioPlay, g_rcAudioStop, g_rcAudioMute, g_rcAudioBar;
 static RECT g_rcView, g_rcScrollUp, g_rcScrollDown, g_rcScrollTrack, g_rcScrollThumb;
@@ -3495,8 +3499,28 @@ static void tab_destroy(TAB_STATE* t)
     free(t);
 }
 
-static void video_box_dims(int* outBoxW, int* outCvH, int* outBoxH)
+#define IMG_TALL_H 284   /* card with a 9:16 picture */
+
+static int yt_is_short(const TAB_STATE* t)
 {
+    return t && s_istrstr(t->url, "youtube.com/shorts/") != 0;
+}
+
+static void video_box_dims(const TAB_STATE* t, int* outBoxW, int* outCvH, int* outBoxH)
+{
+    if (yt_is_short(t))
+    {
+        /* Upright video: as high as the page, the controls stay visible */
+        int ch = (g_rcView.bottom - g_rcView.top) - 56 - 16;
+        if (ch < 240) ch = 240;
+        int bw = (ch * 9) / 16 + 8;
+        if (bw < 340) bw = 340;                 /* room for the buttons */
+        if (bw > g_clientW - 60) bw = g_clientW - 60;
+        if (outBoxW) *outBoxW = bw;
+        if (outCvH)  *outCvH  = ch;
+        if (outBoxH) *outBoxH = ch + 56;
+        return;
+    }
     int availW = g_clientW - 44;
     int availH = g_clientH - 120;
     /* Allow up to 1280x720 exact 1:1 native HD canvas when browser window is maximized */
@@ -3549,7 +3573,7 @@ static void doc_compute_layout(TAB_STATE* t)
         else if (ln->kind == LK_H5 || ln->kind == LK_H6) h = 21;
         else if (ln->kind == LK_HR) h = 14;
         else if (ln->kind == LK_SPACER) h = 9;
-        else if (ln->kind == LK_VIDEO) { int bh = 320; video_box_dims(0, 0, &bh); h = bh + 10; }
+        else if (ln->kind == LK_VIDEO) { int bh = 320; video_box_dims(t, 0, 0, &bh); h = bh + 10; }
         else if (ln->kind == LK_AUDIO) { h = 44; }
         else if (ln->kind == LK_IFRAME) { h = 68; }
         else if (ln->kind == LK_CANVAS)
@@ -3573,7 +3597,7 @@ static void doc_compute_layout(TAB_STATE* t)
         else if (ln->kind == LK_PROGRESS) h = 28;
         else if (ln->kind == LK_SUMMARY) h = 26;
         else if (ln->kind == LK_TABLE_HDR || ln->kind == LK_TABLE_ROW) h = 24;
-        else if (ln->kind == LK_IMG_ROW) h = 194;
+        else if (ln->kind == LK_IMG_ROW) h = ln->rowTall ? IMG_TALL_H + 8 : 194;
         else if (ln->kind == LK_IMAGE)
         {
             if (ln->imgIdx >= 0 && ln->imgIdx < t->imageCount && t->images[ln->imgIdx].bgra)
@@ -6282,6 +6306,7 @@ typedef struct {
     char channel[40];
     char duration[16];
     char views[28];
+    char thumb[320];     /* Shorts: signed address of the upright picture */
 } YT_VIDEO_ITEM;
 
 static int yt_extract_quoted_after(const char* p, const char* limit, const char* needle, char* out, int cap)
@@ -6448,9 +6473,10 @@ static void yt_add_header_ui(TAB_STATE* t, const char* query)
             else if (str_is_printable_ascii(g_auth->userEmail)) acctLbl = g_auth->userEmail;
             else acctLbl = "Google ON";
         }
-        const char* labels[] = { "YouTube", "My Subs", "Liked", "Playlists", "Nature 4K", "Music", acctLbl };
+        const char* labels[] = { "YouTube", "Shorts", "My Subs", "Liked", "Playlists", "Nature 4K", "Music", acctLbl };
         const char* urls[]   = {
             "https://www.youtube.com/",
+            "https://www.youtube.com/shorts",
             "about:yt-subs",
             "about:yt-liked",
             "about:yt-playlists",
@@ -6458,7 +6484,7 @@ static void yt_add_header_ui(TAB_STATE* t, const char* query)
             "https://www.youtube.com/results?search_query=lofi+chill+music",
             "about:account"
         };
-        for (int i = 0; i < 7; i++)
+        for (int i = 0; i < 8; i++)
         {
             if (i > 0)
             {
@@ -6467,9 +6493,9 @@ static void yt_add_header_ui(TAB_STATE* t, const char* query)
                 lb_append_char(&lb, ' ', 0, 0, 0, 0, -1);
             }
             short lk = doc_add_link(t, urls[i]);
-            DWORD fg = (i == 0) ? RGB_W32(248, 113, 113)
-                     : ((i == 6) ? ((g_auth && wa_has_google_session(g_auth)) ? RGB_W32(74, 222, 128) : RGB_W32(96, 165, 250)) : 0);
-            BYTE fl = (i == 0 || i == 6) ? (SF_BOLD | SF_HAS_FG) : 0;
+            DWORD fg = (i <= 1) ? RGB_W32(248, 113, 113)
+                     : ((i == 7) ? ((g_auth && wa_has_google_session(g_auth)) ? RGB_W32(74, 222, 128) : RGB_W32(96, 165, 250)) : 0);
+            BYTE fl = (i <= 1 || i == 7) ? (SF_BOLD | SF_HAS_FG) : 0;
             for (int k = 0; labels[i][k]; k++) lb_append_char(&lb, labels[i][k], fl, fg, 0, 0, lk);
         }
         memcpy(nav->text, lb.buf, (size_t)lb.len + 1);
@@ -6569,6 +6595,209 @@ static void yt_append_video_grid(TAB_STATE* t, const YT_VIDEO_ITEM* items, int c
     }
 }
 
+/* ---------------------------------------------------------------------------
+ * YouTube Shorts: list of upright videos, played one after the other
+ * --------------------------------------------------------------------------- */
+#define SH_MAX 200
+static YT_VIDEO_ITEM* g_sh;          /* the list the player walks through */
+static int            g_shCount;
+static DWORD          g_shTick;      /* end of the last change of the video */
+
+static int yt_id_ok(const char* s, const char* end)
+{
+    int i;
+    if (s + 11 >= end) return 0;
+    for (i = 0; i < 11; i++)
+    {
+        char c = s[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '_')) return 0;
+    }
+    return s[11] == '"' || s[11] == '?' || s[11] == '&' || s[11] == '\\';
+}
+
+static const char* yt_find(const char* p, const char* end, const char* needle)
+{
+    int n = (int)strlen(needle);
+    for (; p + n <= end; p++) if (*p == *needle && memcmp(p, needle, (size_t)n) == 0) return p;
+    return 0;
+}
+
+/* Finds Shorts in an answer of YouTube (page or JSON). Known forms: shortsLockupViewModel, reelItemRenderer,
+ * a videoRenderer that leads to /shorts/, and the bare list of the player (reelWatchEndpoint). */
+static int parse_youtube_shorts(const char* html, DWORD len, YT_VIDEO_ITEM* items, int have, int maxItems)
+{
+    static const char* const keys[4] = { "\"shortsLockupViewModel\":{", "\"reelItemRenderer\":{", "\"videoRenderer\":{\"videoId\":\"", "\"reelWatchEndpoint\":{\"videoId\":\"" };
+    const char* end = html + len;
+    const char* p = html;
+    int count = have;
+    while (p + 40 < end && count < maxItems)
+    {
+        int k, kl = 0;
+        if (*p != '"') { p++; continue; }
+        for (k = 0; k < 4; k++)
+        {
+            kl = (int)strlen(keys[k]);
+            if (p + kl < end && memcmp(p, keys[k], (size_t)kl) == 0) break;
+        }
+        if (k == 4) { p++; continue; }
+
+        /* Up to the next entry of the same kind, so nothing of a neighbour is taken */
+        const char* q = p + kl;
+        const char* lim = (end - q > 16000) ? q + 16000 : end;
+        const char* nx = yt_find(q, lim, keys[k]);
+        const char* id = 0;
+        if (nx) lim = nx;
+        if (k == 3) id = q;
+        else
+        {
+            id = yt_find(q, lim, "\"/shorts/");
+            if (id) id += 9;
+            else if (k != 2)
+            {
+                id = yt_find(q, lim, "\"videoId\":\"");
+                if (id) id += 11;
+            }
+        }
+        p = q;
+        if (!id || !yt_id_ok(id, end)) continue;
+        if (k == 2 && memcmp(id, q, 11) != 0) continue;     /* an ordinary video, the address belongs to a neighbour */
+
+        YT_VIDEO_ITEM it;
+        memset(&it, 0, sizeof(it));
+        memcpy(it.id, id, 11);
+        int dup = 0;
+        for (int i = 0; i < count; i++) if (strcmp(items[i].id, it.id) == 0) { dup = 1; break; }
+        if (dup) continue;
+        if (k == 0)
+        {
+            yt_extract_quoted_after(q, lim, "\"primaryText\":{\"content\":\"", it.title, sizeof(it.title));
+            yt_extract_quoted_after(q, lim, "\"secondaryText\":{\"content\":\"", it.views, sizeof(it.views));
+            yt_extract_quoted_after(q, lim, "\"sources\":[{\"url\":\"", it.thumb, sizeof(it.thumb));
+        }
+        else if (k != 3)
+        {
+            if (!yt_extract_quoted_after(q, lim, "\"headline\":{\"simpleText\":\"", it.title, sizeof(it.title)) &&
+                !yt_extract_quoted_after(q, lim, "\"headline\":{\"runs\":[{\"text\":\"", it.title, sizeof(it.title)))
+                yt_extract_quoted_after(q, lim, "\"title\":{\"runs\":[{\"text\":\"", it.title, sizeof(it.title));
+            yt_extract_quoted_after(q, lim, "\"viewCountText\":{\"simpleText\":\"", it.views, sizeof(it.views));
+            yt_extract_quoted_after(q, lim, "\"thumbnails\":[{\"url\":\"", it.thumb, sizeof(it.thumb));
+        }
+        if (strlen(it.thumb) >= sizeof(it.thumb) - 1) it.thumb[0] = '\0';     /* cut off: the signature would be wrong */
+        items[count++] = it;
+    }
+    return count - have;
+}
+
+static int sh_index(const char* vid)
+{
+    for (int i = 0; i < g_shCount; i++) if (strcmp(g_sh[i].id, vid) == 0) return i;
+    return -1;
+}
+
+static void sh_set(const YT_VIDEO_ITEM* items, int count)
+{
+    if (!g_sh) g_sh = (YT_VIDEO_ITEM*)calloc(SH_MAX, sizeof(YT_VIDEO_ITEM));
+    if (!g_sh) return;
+    if (count > SH_MAX) count = SH_MAX;
+    memcpy(g_sh, items, (size_t)count * sizeof(*items));
+    g_shCount = count;
+}
+
+/* Search with the filter "Shorts". Adds to the list, returns how many. */
+static int sh_search(const char* query, YT_VIDEO_ITEM* items, int have, int maxItems)
+{
+    char enc[256], url[MAX_URL];
+    int n = 0;
+    HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (!r) return 0;
+    url_encode(query, enc, sizeof(enc));
+    snprintf(url, sizeof(url), "https://www.youtube.com/results?search_query=%s&sp=EgIQCQ%%253D%%253D", enc);
+    if (http_fetch(url, 0, r, 12000) && r->body) n = parse_youtube_shorts((const char*)r->body, r->bodyLen, items, have, maxItems);
+    if (r->body) free(r->body);
+    free(r);
+    return n;
+}
+
+/* More videos behind the end of the list: what YouTube suggests after this video, else a search */
+static int sh_more(const char* vid)
+{
+    static const char* const topics[4] = { "\xEC\x87\xBC\xEC\xB8\xA0" /* Shorts, in Korean */, "shorts funny", "shorts animals", "shorts music" };
+    static int s_topic;
+    static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    int n = 0, i, o = 0;
+    if (!g_sh) sh_set(0, 0);
+    if (!g_sh) return 0;
+    if (g_shCount >= SH_MAX - 20)
+    {
+        memmove(g_sh, g_sh + SH_MAX / 2, (size_t)(g_shCount - SH_MAX / 2) * sizeof(*g_sh));
+        g_shCount -= SH_MAX / 2;
+    }
+    HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    if (r && vid && strlen(vid) == 11)
+    {
+        /* Position in the feed: field 1 = video, the others as the web page sends them */
+        BYTE raw[21];
+        char seq[32], body[512];
+        raw[0] = 0x0A; raw[1] = 11;
+        memcpy(raw + 2, vid, 11);
+        memcpy(raw + 13, "\x2A\x02\x18\x06\x50\x19\x68\x00", 8);
+        for (i = 0; i < 21; i += 3)
+        {
+            unsigned v = ((unsigned)raw[i] << 16) | ((unsigned)raw[i + 1] << 8) | raw[i + 2];
+            seq[o++] = b64[v >> 18]; seq[o++] = b64[(v >> 12) & 63]; seq[o++] = b64[(v >> 6) & 63]; seq[o++] = b64[v & 63];
+        }
+        seq[o] = '\0';
+        snprintf(body, sizeof(body), "{\"context\":{\"client\":{\"clientName\":\"WEB\",\"clientVersion\":\"2.20250923.01.00\",\"hl\":\"ko\",\"gl\":\"KR\"}},\"sequenceParams\":\"%s\"}", seq);
+        if (http_fetch_ex("https://www.youtube.com/youtubei/v1/reel/reel_watch_sequence?prettyPrint=false", body, "application/json", 0,
+                          "X-YouTube-Client-Name: 1\r\nX-YouTube-Client-Version: 2.20250923.01.00\r\nOrigin: https://www.youtube.com\r\n", r, 8000) && r->body)
+            n = parse_youtube_shorts((const char*)r->body, r->bodyLen, g_sh, g_shCount, SH_MAX);
+        if (r->body) free(r->body);
+    }
+    if (r) free(r);
+    for (i = 0; n == 0 && i < 4; i++, s_topic++) n = sh_search(topics[s_topic & 3], g_sh, g_shCount, SH_MAX);
+    g_shCount += n;
+    return n;
+}
+
+/* Cards with upright pictures. A click plays the video, the rest of the list follows. */
+static void sh_append_shelf(TAB_STATE* t, const YT_VIDEO_ITEM* items, int count, int maxCards)
+{
+    int first = t->imageCount;
+    if (count > maxCards) count = maxCards;
+    for (int i = 0; i < count && t->imageCount < MAX_IMAGES; i++)
+    {
+        char u[96];
+        DOC_IMAGE* im = &t->images[t->imageCount++];
+        memset(im, 0, sizeof(*im));
+        if (s_istarts(items[i].thumb, "https://")) s_copy(im->src, items[i].thumb, MAX_URL);
+        else snprintf(im->src, MAX_URL, "https://i.ytimg.com/vi/%s/hqdefault.jpg", items[i].id);
+        snprintf(u, sizeof(u), "https://www.youtube.com/shorts/%s", items[i].id);
+        im->linkIdx = doc_add_link(t, u);
+        s_copy(im->alt, items[i].title[0] ? items[i].title : "YouTube Shorts", sizeof(im->alt));
+    }
+    int added = t->imageCount - first;
+    for (int i = 0; i < added; i += 6)
+    {
+        DOC_LINE* ln = doc_new_line(t, LK_IMG_ROW, 0, 0, 0, 0, -1, 0);
+        if (!ln) break;
+        ln->rowTall = 1;
+        for (int c = 0; c < 6 && i + c < added; c++) ln->rowImgs[ln->rowImgCount++] = (short)(first + i + c);
+    }
+    doc_compute_layout(t);
+    for (int i = 0; i < added; i++)
+    {
+        DOC_IMAGE* im = &t->images[first + i];
+        snprintf(t->status, sizeof(t->status), "YouTube Shorts: loading picture %d/%d...", i + 1, added);
+        load_inline_image(t, first + i);
+        if (!im->bgra && items[i].thumb[0])
+        {
+            snprintf(im->src, MAX_URL, "https://i.ytimg.com/vi/%s/hqdefault.jpg", items[i].id);
+            load_inline_image(t, first + i);
+        }
+        if (t == g_tabs[g_activeTab] && ((i % 3) == 2 || i + 1 == added)) paint_all();
+    }
+}
+
 static void load_youtube_search(TAB_STATE* t, const char* query, int isHome)
 {
     const char* effQ = (query && query[0]) ? query : "blender 4k nature documentary";
@@ -6631,6 +6860,18 @@ static void load_youtube_search(TAB_STATE* t, const char* query, int isHome)
     if (count > 0)
     {
         yt_append_video_grid(t, items, count, 12);
+        {
+            YT_VIDEO_ITEM* sh = (YT_VIDEO_ITEM*)calloc(24, sizeof(YT_VIDEO_ITEM));
+            int sc = sh ? parse_youtube_shorts((const char*)t->rawBody, t->rawLen, sh, 0, 24) : 0;
+            if (sh && sc < 3) sc += sh_search(isHome ? "\xEC\x87\xBC\xEC\xB8\xA0" : effQ, sh, sc, 24);
+            if (sc > 0)
+            {
+                sh_set(sh, sc);
+                doc_add_simple(t, "Shorts", LK_H3, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+                sh_append_shelf(t, sh, sc, 6);
+            }
+            if (sh) free(sh);
+        }
         doc_add_simple(t, "Video Index:", LK_H3, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
         for (int i = 0; i < count; i++)
         {
@@ -6655,6 +6896,46 @@ static void load_youtube_search(TAB_STATE* t, const char* query, int isHome)
     if (items) free(items);
     doc_compute_layout(t);
     free(resp);
+}
+
+/* youtube.com/@name/shorts and /channel/ID/shorts: all Shorts of a channel */
+static int load_youtube_channel_shorts(TAB_STATE* t, const char* url)
+{
+    const char* e = s_istrstr(url, "/shorts");
+    if (!e || (e[7] && e[7] != '?' && e[7] != '/') || s_istrstr(url, "youtube.com/shorts")) return 0;
+    HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
+    YT_VIDEO_ITEM* sh = (YT_VIDEO_ITEM*)calloc(48, sizeof(YT_VIDEO_ITEM));
+    int n = 0;
+    char name[128];
+    if (r && sh)
+    {
+        name[0] = '\0';
+        if (http_fetch(url, 0, r, 12000) && r->body)
+        {
+            const char* b = (const char*)r->body;
+            n = parse_youtube_shorts(b, r->bodyLen, sh, 0, 48);
+            yt_extract_quoted_after(b, b + r->bodyLen, "\"channelMetadataRenderer\":{\"title\":\"", name, sizeof(name));
+        }
+        if (r->body) free(r->body);
+    }
+    if (n > 0)
+    {
+        t->lineCount = 0; t->linkCount = 0; t->formCount = 0; t->detailsCount = 0;
+        tab_free_images(t);
+        if (t->video) wv_close(t->video);
+        if (t->js) js_reset(t->js);
+        t->scrollY = 0;
+        s_copy(t->url, url, MAX_URL);
+        snprintf(t->title, MAX_TITLE, "%s - Shorts", name[0] ? name : "YouTube");
+        sh_set(sh, n);
+        yt_add_header_ui(t, "");
+        doc_add_simple(t, t->title, LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+        sh_append_shelf(t, sh, n, 24);
+        snprintf(t->status, sizeof(t->status), "YouTube: %d Shorts", n);
+    }
+    if (r) free(r);
+    if (sh) free(sh);
+    return n > 0;
 }
 
 static int yt_build_storyboard_url(const char* base, int lvlIdx, const char* namePat,
@@ -7615,14 +7896,20 @@ int yt_get_last_http_status(void)
     return g_ytLastHttpStatus;
 }
 
-static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality)
+static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality, int isShort)
 {
     char watchUrl[MAX_URL];
-    if (prefQuality > 0 && prefQuality != 720)
+    if (isShort && prefQuality != 480)
+        snprintf(watchUrl, sizeof(watchUrl), "https://www.youtube.com/shorts/%s?q=%d", vid, prefQuality);
+    else if (isShort)
+        snprintf(watchUrl, sizeof(watchUrl), "https://www.youtube.com/shorts/%s", vid);
+    else if (prefQuality > 0 && prefQuality != 720)
         snprintf(watchUrl, sizeof(watchUrl), "https://www.youtube.com/watch?v=%s&q=%d", vid, prefQuality);
     else
         snprintf(watchUrl, sizeof(watchUrl), "https://www.youtube.com/watch?v=%s", vid);
     s_copy(t->url, watchUrl, MAX_URL);
+    if (isShort) snprintf(watchUrl, sizeof(watchUrl), "https://www.youtube.com/watch?v=%s", vid);  /* for the fallback page */
+    t->shAuthor[0] = t->shViews[0] = '\0';
     s_copy(t->ytVidId, vid, sizeof(t->ytVidId));
     t->ytPrefQuality = (prefQuality > 0) ? prefQuality : 720;
     snprintf(t->title, MAX_TITLE, "YouTube: %s", vid);
@@ -7669,8 +7956,13 @@ again:
         int lenSec = vLenStr[0] ? atoi(vLenStr) : 0;
         s_copy(t->title, vTitle, MAX_TITLE);
 
-        yt_add_header_ui(t, "");
-        doc_add_simple(t, vTitle, LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+        if (!isShort)
+        {
+            yt_add_header_ui(t, "");
+            doc_add_simple(t, vTitle, LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+        }
+        s_copy(t->shAuthor, vAuthor, sizeof(t->shAuthor));
+        s_copy(t->shViews, vViews, sizeof(t->shViews));
         doc_new_line(t, LK_VIDEO, 0, 1, 0, 0, -1, 0);
 
         char meta[MAX_LINE_TEXT];
@@ -7699,9 +7991,10 @@ again:
                         lb_append_char(&lb, ' ', 0, 0, 0, 0, -1);
                     }
                     char qu[128];
-                    snprintf(qu, sizeof(qu), "https://www.youtube.com/watch?v=%s&q=%d", vid, qvals[qi]);
+                    snprintf(qu, sizeof(qu), isShort ? "https://www.youtube.com/shorts/%s?q=%d" : "https://www.youtube.com/watch?v=%s&q=%d", vid, qvals[qi]);
                     short lk = doc_add_link(t, qu);
-                    int active = (vH == qvals[qi]) || (qvals[qi] == 2160 && vH >= 2000);
+                    int vLow = (vW > 0 && vW < vH) ? vW : vH;       /* upright videos are named after the width */
+                    int active = (vLow == qvals[qi]) || (qvals[qi] == 2160 && vLow >= 2000);
                     DWORD fg = active ? RGB_W32(74, 222, 128) : 0;
                     BYTE fl = active ? (SF_BOLD | SF_HAS_FG) : 0;
                     for (int k = 0; qnames[qi][k]; k++) lb_append_char(&lb, qnames[qi][k], fl, fg, 0, 0, lk);
@@ -7712,6 +8005,7 @@ again:
             }
         }
         if (vDesc[0]) doc_add_wrapped_text(t, vDesc, LK_QUOTE, 1, 0, 0, 0, -1);
+        if (isShort) yt_add_header_ui(t, "");
         doc_compute_layout(t);
 
         int openOk = wv_open_yt_stream(t->video, vTitle,
@@ -7806,8 +8100,13 @@ again:
     int lenSec = vLenStr[0] ? atoi(vLenStr) : 0;
     s_copy(t->title, vTitle, MAX_TITLE);
 
-    yt_add_header_ui(t, "");
-    doc_add_simple(t, vTitle, LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+    if (!isShort)
+    {
+        yt_add_header_ui(t, "");
+        doc_add_simple(t, vTitle, LK_H2, 0, 0, SF_BOLD, 0, 0, 0, 0, -1, -1, 0);
+    }
+    s_copy(t->shAuthor, vAuthor, sizeof(t->shAuthor));
+    s_copy(t->shViews, vViews, sizeof(t->shViews));
     doc_new_line(t, LK_VIDEO, 0, 1, 0, 0, -1, 0);
 
     char meta[MAX_LINE_TEXT];
@@ -9749,6 +10048,7 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
         if ((s_istrstr(fullUrl, "youtube.com") || s_istrstr(fullUrl, "youtu.be/")) && !postBody)
         {
             char vid[32], sq[256];
+            int isShort = 0;
             vid[0] = sq[0] = '\0';
             if (s_istrstr(fullUrl, "youtu.be/"))
             {
@@ -9767,15 +10067,26 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
                 int vi = 0;
                 while (vp[vi] && vp[vi] != '?' && vp[vi] != '&' && vp[vi] != '/' && vi < 15) { vid[vi] = vp[vi]; vi++; }
                 vid[vi] = '\0';
+                isShort = 1;
+            }
+            else if (s_istrstr(fullUrl, "youtube.com/shorts"))
+            {
+                /* The feed starts with its first video */
+                snprintf(t->status, sizeof(t->status), "Looking for YouTube Shorts...");
+                if (t == g_tabs[g_activeTab]) paint_all();
+                g_shCount = 0;
+                if (sh_more(0) > 0) { s_copy(vid, g_sh[0].id, sizeof(vid)); isShort = 1; }
             }
 
             if (vid[0] && strlen(vid) >= 10)
             {
                 char qParam[16]; qParam[0] = '\0';
                 extract_query_param(fullUrl, "q", qParam, sizeof(qParam));
-                int prefQ = qParam[0] ? atoi(qParam) : 720;
-                load_youtube_watch(t, vid, prefQ);
+                int prefQ = qParam[0] ? atoi(qParam) : (isShort ? 480 : 720);
+                load_youtube_watch(t, vid, prefQ, isShort);
+                g_shTick = GetTickCount();
             }
+            else if (load_youtube_channel_shorts(t, fullUrl)) { }
             else if (s_istrstr(fullUrl, "youtube.com/results") &&
                      extract_query_param(fullUrl, "search_query", sq, sizeof(sq)) && sq[0])
             {
@@ -10124,16 +10435,90 @@ static void doc_surface_bounds(int* outL, int* outR)
     if (outR) *outR = sl + sw;
 }
 
-static void img_row_metrics(int* outBaseX, int* outCardW, int* outGap)
+/* Length of the part of s that fits into cols columns. Korean letters have two bytes and are not cut. */
+static int str_fit(const char* s, int cols)
+{
+    int n = 0;
+    while (s[n])
+    {
+        int step = ((unsigned char)s[n] >= 0x80 && s[n + 1]) ? 2 : 1;
+        if (n + step > cols) break;
+        n += step;
+    }
+    return n;
+}
+
+/* Right of a Short: buttons for the previous and next one, title, channel */
+static void sh_draw_side(HDC dc, TAB_STATE* t, int x, int y)
+{
+    int sl = 0, sr = 0;
+    doc_surface_bounds(&sl, &sr);
+    int w = sr - 12 - x, cols, idx = sh_index(t->ytVidId), line;
+    char buf[120];
+    const char* s = t->title;
+    set_rc(&g_rcShPrev, 0, 0, 0, 0);
+    set_rc(&g_rcShNext, 0, 0, 0, 0);
+    if (w < 80 || y < g_rcView.top || y + 250 > g_rcView.bottom) return;
+    set_rc(&g_rcShPrev, x, y, x + 76, y + 30);
+    set_rc(&g_rcShNext, x, y + 36, x + 76, y + 66);
+    draw_btn(dc, &g_rcShPrev, "Prev", g_th.btnBg, idx > 0 ? g_th.btnText : g_th.textMuted, g_th.tabBorder);
+    draw_btn(dc, &g_rcShNext, "Next", RGB_W32(220, 38, 38), RGB_W32(255, 255, 255), g_th.tabBorder);
+    y += 80;
+    cols = w / CHAR_W;
+    if (cols > (int)sizeof(buf) - 2) cols = (int)sizeof(buf) - 2;
+    for (line = 0; *s && line < 4; line++, y += 20)
+    {
+        int n = str_fit(s, cols);
+        if (n == 0) break;
+        memcpy(buf, s, (size_t)n); buf[n] = '\0';
+        draw_str(dc, x, y, buf, cols, g_th.textNormal);
+        s += n;
+    }
+    y += 6;
+    if (t->shAuthor[0]) { draw_str(dc, x, y, t->shAuthor, cols, g_th.accent); y += 20; }
+    if (t->shViews[0]) { snprintf(buf, sizeof(buf), "%s views", t->shViews); draw_str(dc, x, y, buf, cols, g_th.textMuted); y += 20; }
+    draw_str(dc, x, y, "Wheel, Up, Down: change", cols, g_th.textMuted);
+}
+
+/* Next (dir > 0) or previous Short */
+static void sh_go(TAB_STATE* t, int dir)
+{
+    int i = sh_index(t->ytVidId);
+    char u[96];
+    if (dir < 0 && i <= 0) return;
+    if (dir > 0 && (i < 0 || i + 1 >= g_shCount))
+    {
+        if (i < 0)
+        {
+            /* Opened by its address: the list starts here */
+            YT_VIDEO_ITEM it;
+            memset(&it, 0, sizeof(it));
+            s_copy(it.id, t->ytVidId, sizeof(it.id));
+            sh_set(&it, 1);
+        }
+        snprintf(t->status, sizeof(t->status), "Looking for more Shorts...");
+        paint_all();
+        if (sh_more(t->ytVidId) == 0) { snprintf(t->status, sizeof(t->status), "No more Shorts found"); g_shTick = GetTickCount(); return; }
+        i = sh_index(t->ytVidId);
+    }
+    snprintf(u, sizeof(u), "https://www.youtube.com/shorts/%s", g_sh[i + dir].id);
+    tab_navigate(t, u, 1);
+    g_shTick = GetTickCount();
+}
+
+static void img_row_metrics(int tall, int* outBaseX, int* outCardW, int* outGap)
 {
     int sl = 0, sr = 0;
     doc_surface_bounds(&sl, &sr);
     int avail = (sr - sl) - 32;
     int gap = 12;
-    int cw = (avail - gap * 3) / 4;
-    if (cw < 190) cw = 190;
+    int cols = tall ? 6 : 4;
+    int cw = (avail - gap * (cols - 1)) / cols;
+    if (!tall && cw < 190) cw = 190;
+    if (tall && cw < 100) cw = 100;
+    if (tall && cw > 142) cw = 142;
     if (cw > 262) cw = 262;
-    int rowW = cw * 4 + gap * 3;
+    int rowW = cw * cols + gap * (cols - 1);
     int bx = sl + ((sr - sl) - rowW) / 2;
     if (bx < g_rcView.left + 8) bx = g_rcView.left + 8;
     if (outBaseX) *outBaseX = bx;
@@ -10426,6 +10811,7 @@ static void compose_frame(void)
     /* 5. Main Document Viewport (shrinks cleanly when bottom JS Console is open) */
     int viewBottom = CLIENT_H - 24 - (t->jsConsoleOpen ? 116 : 0);
     set_rc(&g_rcView, 4, viewTop + 2, CLIENT_W - 22, viewBottom - 2);
+    if (yt_is_short(t)) doc_compute_layout(t);      /* the video is as high as the view */
     g_vidRectValid = 0;
     g_audioRectValid = 0;
     int viewH = g_rcView.bottom - g_rcView.top;
@@ -10725,7 +11111,7 @@ static void compose_frame(void)
         if (ln->kind == LK_VIDEO)
         {
             int boxW = 540, cvH = 264, boxH = 320;
-            video_box_dims(&boxW, &cvH, &boxH);
+            video_box_dims(t, &boxW, &cvH, &boxH);
             if (boxW > viewW - 16) boxW = viewW - 16;
             int bx1 = g_rcView.left + (viewW - boxW) / 2;
             if (bx1 < g_rcView.left + 8) bx1 = g_rcView.left + 8;
@@ -10850,6 +11236,7 @@ static void compose_frame(void)
                     set_rc(&g_rcVidMute, 0, 0, 0, 0); set_rc(&g_rcVidSpeed, 0, 0, 0, 0);
                 }
                 g_vidRectValid = 1;
+                if (yt_is_short(t)) sh_draw_side(dc, t, bx2 + 16, by1);
             }
             continue;
         }
@@ -10857,9 +11244,9 @@ static void compose_frame(void)
         /* 4-Column Responsive Image & Video Gallery Grid Row */
         if (ln->kind == LK_IMG_ROW)
         {
-            int cardW = 216, cardH = 186, gap = 12, baseX = g_rcView.left + 10;
-            img_row_metrics(&baseX, &cardW, &gap);
-            for (int c = 0; c < ln->rowImgCount && c < 4; c++)
+            int cardW = 216, cardH = ln->rowTall ? IMG_TALL_H : 186, gap = 12, baseX = g_rcView.left + 10;
+            img_row_metrics(ln->rowTall, &baseX, &cardW, &gap);
+            for (int c = 0; c < ln->rowImgCount && c < 6; c++)
             {
                 int ii = ln->rowImgs[c];
                 if (ii < 0 || ii >= t->imageCount) continue;
@@ -10872,7 +11259,7 @@ static void compose_frame(void)
                 int isHov = (im->linkIdx >= 0 && im->linkIdx == g_hoverLinkIdx);
                 mp_pill(dc, cx1, cyTop, cx2, cyBot, g_th.viewBg, isHov ? g_th.accent : g_th.tableBorder);
 
-                int thumbBoxW = cardW - 12, thumbBoxH = 138;
+                int thumbBoxW = cardW - 12, thumbBoxH = cardH - 48;
                 int tx1 = cx1 + 6, ty1 = cyTop + 6;
                 fill_box(dc, tx1, ty1, tx1 + thumbBoxW, ty1 + thumbBoxH, g_th.quoteBg);
                 if (im->bgra && im->w > 0 && im->h > 0)
@@ -10882,6 +11269,14 @@ static void compose_frame(void)
                     if (dw < 8) dw = 8; if (dh < 8) dh = 8;
                     int dx = tx1 + (thumbBoxW - dw) / 2;
                     int dy = ty1 + (thumbBoxH - dh) / 2;
+                    int srcX = 0, srcY = 0, srcW = im->w, srcH = im->h;
+                    if (ln->rowTall)
+                    {
+                        /* Fill the card; what sticks out is cut off on both sides */
+                        dw = thumbBoxW; dh = thumbBoxH; dx = tx1; dy = ty1;
+                        if (im->w * dh > im->h * dw) { srcW = im->h * dw / dh; if (srcW < 1) srcW = 1; srcX = (im->w - srcW) / 2; }
+                        else { srcH = im->w * dh / dw; if (srcH < 1) srcH = 1; srcY = (im->h - srcH) / 2; }
+                    }
                     BITMAPINFO bmi;
                     memset(&bmi, 0, sizeof(bmi));
                     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -10889,18 +11284,23 @@ static void compose_frame(void)
                     bmi.bmiHeader.biHeight = -im->h;
                     bmi.bmiHeader.biPlanes = 1;
                     bmi.bmiHeader.biBitCount = 32;
-                    StretchDIBits(dc, dx, dy, dw, dh, 0, 0, im->w, im->h, im->bgra, &bmi, 0, SRCCOPY);
+                    StretchDIBits(dc, dx, dy, dw, dh, srcX, srcY, srcW, srcH, im->bgra, &bmi, 0, SRCCOPY);
                 }
                 else
                 {
                     draw_str(dc, tx1 + (thumbBoxW - 80) / 2, ty1 + 60, "Loading...", 12, g_th.textMuted);
                 }
                 int maxCap = (cardW - 14) / CHAR_W;
-                draw_str(dc, cx1 + 7, cyTop + 149, im->alt, maxCap, isHov ? g_th.linkHover : g_th.textNormal);
+                draw_str(dc, cx1 + 7, cyTop + cardH - 37, im->alt, maxCap, isHov ? g_th.linkHover : g_th.textNormal);
+                if (ln->rowTall)
+                {
+                    draw_str(dc, cx1 + 7, cyTop + cardH - 19, im->alt + str_fit(im->alt, maxCap), maxCap, isHov ? g_th.linkHover : g_th.textNormal);
+                    continue;
+                }
                 char dimBuf[32];
                 if (im->w > 0) snprintf(dimBuf, sizeof(dimBuf), "%s %dx%d", im->fmt, im->w, im->h);
                 else s_copy(dimBuf, "Click to open", sizeof(dimBuf));
-                draw_str(dc, cx1 + 7, cyTop + 167, dimBuf, maxCap, g_th.textMuted);
+                draw_str(dc, cx1 + 7, cyTop + cardH - 19, dimBuf, maxCap, g_th.textMuted);
             }
             continue;
         }
@@ -11267,8 +11667,8 @@ static int find_link_at(TAB_STATE* t, int mx, int my)
     if (ln->kind == LK_IMG_ROW)
     {
         int cardW = 216, gap = 12, baseX = g_rcView.left + 10;
-        img_row_metrics(&baseX, &cardW, &gap);
-        for (int c = 0; c < ln->rowImgCount && c < 4; c++)
+        img_row_metrics(ln->rowTall, &baseX, &cardW, &gap);
+        for (int c = 0; c < ln->rowImgCount && c < 6; c++)
         {
             int cx1 = baseX + c * (cardW + gap);
             if (mx >= cx1 && mx < cx1 + cardW)
@@ -11469,6 +11869,14 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (t->video && wv_is_playing(t->video))
             {
                 if (wv_tick(t->video, now)) needVideoPaint = 1;
+                /* Shorts start again at the end */
+                if (!wv_is_playing(t->video) && yt_is_short(t) && wv_duration_ms(t->video) > 0 &&
+                    wv_pos_ms(t->video) + 1500U >= wv_duration_ms(t->video))
+                {
+                    wv_play(t->video, now);
+                    s_copy(t->status, t->title, sizeof(t->status));
+                    needFullPaint = 1;
+                }
             }
             if (page_tick(t, now)) needFullPaint = 1;
             if (t->isWebtoonPortal && t->webtoon)
@@ -11526,6 +11934,12 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             {
                 if (GetKeyState(VK_CONTROL) & 0x8000) { page_zoom(t, delta > 0 ? 1 : -1); paint_all(); return 0; }
                 if (page_wheel(t, g_mouseX, g_mouseY, delta > 0 ? -60 : 60)) { paint_all(); return 0; }
+            }
+            if (yt_is_short(t) && t->scrollY == 0)
+            {
+                /* One video per turn; what was turned while it was loading does not count */
+                if (GetTickCount() - g_shTick > 600U) { sh_go(t, delta > 0 ? -1 : 1); paint_all(); }
+                return 0;
             }
             t->scrollY += (delta > 0) ? -60 : 60;
             if (t->scrollY < 0) t->scrollY = 0;
@@ -11658,6 +12072,8 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
         }
 
+        if (yt_is_short(t) && pt_in(&g_rcShPrev, mx, my)) { sh_go(t, -1); paint_all(); return 0; }
+        if (yt_is_short(t) && pt_in(&g_rcShNext, mx, my)) { sh_go(t, 1); paint_all(); return 0; }
         if (g_vidRectValid && t->video && wv_mode(t->video) != WV_MODE_NONE)
         {
             DWORD now = GetTickCount();
@@ -12000,7 +12416,11 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
 
         int viewH = g_rcView.bottom - g_rcView.top;
-        if (vk == VK_UP)   { t->scrollY -= 32; paint_all(); }
+        if ((vk == VK_UP || vk == VK_DOWN) && yt_is_short(t) && t->scrollY == 0)
+        {
+            if (GetTickCount() - g_shTick > 300U) { sh_go(t, vk == VK_UP ? -1 : 1); paint_all(); }
+        }
+        else if (vk == VK_UP)   { t->scrollY -= 32; paint_all(); }
         else if (vk == VK_DOWN) { t->scrollY += 32; paint_all(); }
         else if (vk == 0x25 && t->video && wv_mode(t->video) != WV_MODE_NONE) { wv_seek_rel(t->video, -10000, GetTickCount()); paint_all(); }
         else if (vk == 0x27 && t->video && wv_mode(t->video) != WV_MODE_NONE) { wv_seek_rel(t->video, 10000, GetTickCount()); paint_all(); }
