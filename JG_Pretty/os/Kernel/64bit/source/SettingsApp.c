@@ -24,6 +24,7 @@
 #include "NetworkSettings.h"
 #include "Panel.h"
 #include "UserSettings.h"
+#include "Power.h"
 #include "Mouse.h"
 #include "WIN32/Win32API.h"
 
@@ -31,10 +32,10 @@
 #define SETTINGS_WIN_H      500
 #define SETTINGS_SIDE_W     150
 
-enum { PAGE_MOUSE, PAGE_KEYBOARD, PAGE_DISPLAY, PAGE_SOUND, PAGE_NETWORK, PAGE_DEVICE, PAGE_SYSTEM, PAGE_COUNT };
+enum { PAGE_MOUSE, PAGE_KEYBOARD, PAGE_DISPLAY, PAGE_POWER, PAGE_SOUND, PAGE_NETWORK, PAGE_DEVICE, PAGE_SYSTEM, PAGE_COUNT };
 
 static const char* const gs_vpcPages[ PAGE_COUNT ] = {
-    "마우스", "키보드와 한글", "화면과 시계", "소리", "네트워크", "장치와 드라이버", "시스템 정보"
+    "마우스", "키보드와 한글", "화면과 시계", "전원과 절전", "소리", "네트워크", "장치와 드라이버", "시스템 정보"
 };
 
 // Everything that can be clicked is noted while the page is drawn, so the drawing and the clicks always agree
@@ -44,7 +45,8 @@ enum
     ACT_SET,            // *target = value
     ACT_SLIDER,         // *target = min + steps of the position
     ACT_VOLUME, ACT_MUTE, ACT_THEME, ACT_IME, ACT_LAUNCH, ACT_NETSETTINGS,
-    ACT_DHCP, ACT_BEEP, ACT_CHIME, ACT_RESCAN, ACT_DEFAULT, ACT_DBLTEST
+    ACT_DHCP, ACT_BEEP, ACT_CHIME, ACT_RESCAN, ACT_DEFAULT, ACT_DBLTEST,
+    ACT_BRIGHTNESS, ACT_SLEEP
 };
 typedef struct
 {
@@ -279,6 +281,46 @@ static void DrawSettingsUI( SETTINGSWINDOW* s )
         y = ChoiceRow( s, x, y, "화면 오른쪽 아래 알림", &u->iNotify, "끄기", "켜기" );
         y = ChoiceRow( s, x, y, "알림 소리", &u->iNotifySound, "끄기", "켜기" );
     }
+    else if( s->iPage == PAGE_POWER )
+    {
+        POWERSTATE stPower;
+        int iBright = Power_GetBrightness();
+        Power_GetState( &stPower );
+        Text( s, x, y, accent, "배터리" );
+        y += 24;
+        if( stPower.bPresent )
+        {
+            SPrintf( line, "%d%%  %s", stPower.iPercent, stPower.bCharging ? "충전 중" : stPower.bAC ? "전원 연결됨" : "배터리로 동작 중" );
+            Text( s, x, y, txtMain, line );
+            y += 20;
+            line[ 0 ] = '\0';
+            if( stPower.iMinutes >= 0 )
+                SPrintf( line, "%s %d시간 %d분", stPower.bCharging ? "다 찰 때까지 약" : "남은 시간 약", stPower.iMinutes / 60, stPower.iMinutes % 60 );
+            if( stPower.iRate > 0 )
+                SPrintf( line + kStrLen( line ), "%s%s %d%s", line[ 0 ] ? ",  " : "", stPower.bCharging ? "충전" : "사용", stPower.iRate, stPower.bMilliAmp ? "mA" : "mW" );
+            if( stPower.iHealth > 0 )
+                SPrintf( line + kStrLen( line ), "%s처음 용량의 %d%%", line[ 0 ] ? ",  " : "", stPower.iHealth );
+            Text( s, x, y, txtSub, line );
+        }
+        else Text( s, x, y, txtSub, stPower.bValid ? "배터리가 꽂혀 있지 않습니다." : "배터리가 없는 컴퓨터이거나, 펌웨어가 알려 주지 않습니다." );
+        y += 34;
+        Text( s, x, y, accent, "화면" );
+        y += 26;
+        if( iBright >= 0 )
+        {
+            SPrintf( line, "%d%%", iBright );
+            y = SliderRow( s, x, y, "밝기", NULL, iBright, 5, 5, 19, line, ACT_BRIGHTNESS );
+        }
+        else { Text( s, x, y, txtSub, "이 화면은 밝기를 여기서 바꿀 수 없습니다. 모니터의 단추를 쓰세요." ); y += 30; }
+        if( u->iSleepMinutes ) SPrintf( line, "%d분 뒤", u->iSleepMinutes );
+        else SPrintf( line, "끄지 않음" );
+        y = SliderRow( s, x, y + 2, "쓰지 않으면 화면 끄기", &u->iSleepMinutes, u->iSleepMinutes, 0, 5, 12, line, ACT_SLIDER );
+        y = ChoiceRow( s, x, y, "노트북 덮개를 닫으면", &u->iLidSleep, "그대로", "화면 끄기" );
+        y = ChoiceRow( s, x, y, "전원 단추를 누르면", &u->iPowerButton, "컴퓨터 끄기", "화면 끄기" );
+        Text( s, x, y + 7, txtMain, "절전" );
+        Button( s, x + ROW_CONTROL, y, 116, "지금 절전", TRUE, ACT_SLEEP, 0 );
+        Text( s, x + ROW_CONTROL + 128, y + 7, txtSub, "키나 마우스로 다시 켜집니다" );
+    }
     else if( s->iPage == PAGE_SOUND )
     {
         SPrintf( line, "%d%%", HDA_GetVolume() );
@@ -462,7 +504,12 @@ static void MoveSlider( SETTINGSWINDOW* s, int iSpot, int mx )
     if( iPos < 0 ) iPos = 0;
     if( iPos > h->iSteps ) iPos = h->iSteps;
     int iValue = h->iMin + iPos * h->iStep;
-    if( h->iAction == ACT_VOLUME )
+    if( h->iAction == ACT_BRIGHTNESS )
+    {
+        if( iValue == Power_GetBrightness() ) return;
+        Power_SetBrightness( iValue );
+    }
+    else if( h->iAction == ACT_VOLUME )
     {
         if( iValue == HDA_GetVolume() ) return;
         HDA_SetVolume( iValue );
@@ -479,7 +526,7 @@ static void Click( SETTINGSWINDOW* s, int mx )
 {
     HOTSPOT* h = &s->vstSpot[ s->iDragSpot ];
     int iValue = h->iValue;
-    if( h->iAction == ACT_SLIDER || h->iAction == ACT_VOLUME )
+    if( h->iAction == ACT_SLIDER || h->iAction == ACT_VOLUME || h->iAction == ACT_BRIGHTNESS )
     {
         MoveSlider( s, s->iDragSpot, mx );
         return;
@@ -512,6 +559,9 @@ static void Click( SETTINGSWINDOW* s, int mx )
         SPrintf( s->vcStatus, "주소를 요청했습니다." );
         break;
     }
+    case ACT_SLEEP:
+        Power_RequestSleep();
+        break;
     case ACT_BEEP:
         PlayUnifiedTone( 440, 220 );
         break;
@@ -567,6 +617,7 @@ void SettingsAppTask( void )
         return;
     }
     DebugLog_Write( "APP", "System Settings opened" );
+    if( g_bSettingsPowerPage ) { g_bSettingsPowerPage = FALSE; s->iPage = PAGE_POWER; }
     DrawSettingsUI( s );
 
     EVENT stEvent;
@@ -577,6 +628,13 @@ void SettingsAppTask( void )
         {
             // The taskbar and the keyboard change the volume and the input mode too
             DWORD dwNow = ( DWORD ) HDA_GetVolume() | ( HDA_IsMuted() ? 0x100U : 0U ) | ( HangulIME_IsKorean() ? 0x200U : 0U );
+            if( s->iPage == PAGE_POWER )
+            {
+                POWERSTATE stPower;
+                Power_GetState( &stPower );
+                dwNow |= ( DWORD )( Power_GetBrightness() & 127 ) << 10 | ( DWORD )( stPower.iPercent & 127 ) << 17 |
+                         ( DWORD )( stPower.iMinutes & 63 ) << 24 | ( DWORD ) stPower.bAC << 30 | ( DWORD ) stPower.bCharging << 31;
+            }
             if( dwNow != dwShown )
             {
                 dwShown = dwNow;

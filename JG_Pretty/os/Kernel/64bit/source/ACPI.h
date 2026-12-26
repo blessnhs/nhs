@@ -153,6 +153,7 @@ typedef struct kACPIInfoStruct
 BOOL InitializeACPI( void );
 BOOL IsACPIAvailable( void );
 ACPIINFO* GetACPIInfo( void );
+const void* ACPI_GetTable( const char* pcSignature, int iIndex );    // also "DSDT". NULL = no more
 void ACPI_Shutdown( void );
 void ACPI_Reboot( void );
 

@@ -8,7 +8,7 @@
 
 #define USERSETTINGS_FILE   "WinApps/settings.cfg"
 
-USERSETTINGS g_stUserSettings = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1 };
+USERSETTINGS g_stUserSettings = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1 };
 
 static char gs_cDrive = 0;              // drive of the settings file
 static BOOL gs_bLoaded = FALSE;
@@ -30,13 +30,18 @@ static const SETTINGITEM gs_vstItems[] =
     { "key_rate",     &g_stUserSettings.iKeyRate,       2,   40 },
     { "clock24",      &g_stUserSettings.iClock24,       0,   1 },
     { "notify",       &g_stUserSettings.iNotify,        0,   1 },
+    { "brightness",   &g_stUserSettings.iBrightness,    0, 100 },
+    { "sleep_min",    &g_stUserSettings.iSleepMinutes,  0, 240 },
+    { "lid_sleep",    &g_stUserSettings.iLidSleep,      0,   1 },
+    { "power_button", &g_stUserSettings.iPowerButton,   0,   1 },
+    { "acpi",         &g_stUserSettings.iAcpi,          0,   1 },
     { "notify_sound", &g_stUserSettings.iNotifySound,   0,   1 },
 };
 #define ITEMCOUNT ( ( int )( sizeof( gs_vstItems ) / sizeof( gs_vstItems[ 0 ] ) ) )
 
 void UserSettings_Default( void )
 {
-    USERSETTINGS stDefault = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1 };
+    USERSETTINGS stDefault = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1 };
     g_stUserSettings = stDefault;
 }
 

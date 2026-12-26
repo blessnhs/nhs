@@ -19,6 +19,7 @@
 #include "Font.h"
 #include "Panel.h"
 #include "UserSettings.h"
+#include "Power.h"
 #include "pci.h"
 #include "UEFIBootTrace.h"
 #include "DebugLog.h"
@@ -160,6 +161,11 @@ BOOL ProcessMouseData( void )
             if( i == 0 )
                 return FALSE;
             break;
+        }
+        if( Power_OnInput( bButtonStatus != 0 || iWheel != 0 || iRelativeX > 1 || iRelativeX < -1 || iRelativeY > 1 || iRelativeY < -1 ) )
+        {
+            pstWindowManager->bPreviousButtonStatus = bButtonStatus;
+            return TRUE;
         }
         iTotalWheel += iWheel;
         if( g_stUserSettings.iMouseSwap )
@@ -558,6 +564,12 @@ BOOL ProcessKeyData( void )
             return FALSE;
     }
     else if( TrackHeldKey( &stKeyData ) == FALSE )
+    {
+        return TRUE;
+    }
+
+    // 화면이 꺼져 있을 때의 키는 화면을 켜기만 한다
+    if( Power_OnInput( ( stKeyData.bFlags & KEY_FLAGS_DOWN ) != 0 ) )
     {
         return TRUE;
     }

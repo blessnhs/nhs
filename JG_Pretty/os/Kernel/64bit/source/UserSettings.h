@@ -17,6 +17,11 @@ typedef struct
     int iClock24;           // 1 = 24 hour clock
     int iNotify;            // 1 = messages appear on the screen, 0 = only in the list
     int iNotifySound;       // 1 = with a sound
+    int iBrightness;        // 5..100, 0 = as the firmware set it
+    int iSleepMinutes;      // screen off after this time without input, 0 = never
+    int iLidSleep;          // 1 = screen off when the lid is closed
+    int iPowerButton;       // 0 = switches off, 1 = screen off
+    int iAcpi;              // 0 = do not run the programs of the firmware (no battery, no keys). Only in the file.
 } USERSETTINGS;
 
 extern USERSETTINGS g_stUserSettings;

@@ -29,6 +29,7 @@
 #include "DriverManager.h"
 #include "UserSettings.h"
 #include "Notify.h"
+#include "Power.h"
 #include "Utility.h"
 #include "DebugLog.h"
 
@@ -223,6 +224,7 @@ void ApplicationPanelGUITask( void )
     InitializeDesktopLauncher();
     DebugLog_Write( "BOOT", "Desktop shown" );
     CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) Notify_Task, TASK_LOADBALANCINGID );
+    CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) Power_Task, TASK_LOADBALANCINGID );
 
     //--------------------------------------------------------------------------
     // GUI 태스크의 이벤트 처리 루프
@@ -328,6 +330,8 @@ static TASKBAR_SLOT gs_vstTaskbarSlots[ TASKBAR_MAX_SLOTS ];
 static int  gs_iTaskbarSlotCount = 0;
 static RECT gs_stIMEButtonArea;
 static RECT gs_stBellArea;
+static RECT gs_stBatteryArea;
+BOOL g_bSettingsPowerPage = FALSE;      // the settings open with the page about power
 static RECT gs_stVolUpArea;
 static RECT gs_stVolMuteArea;
 static RECT gs_stVolDownArea;
@@ -375,6 +379,9 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     DWORD dwHash = ( DWORD ) iWinCount ^ ( ( DWORD ) iTheme << 8 ) ^ ( bKor ? 0x10000U : 0U )
                  ^ ( ( DWORD ) iVol << 18 ) ^ ( bMuted ? 0x80000000U : 0U )
                  ^ ( Notify_HasUnread() ? 0x20000000U : 0U ) ^ ( Notify_IsListOpen() ? 0x40000000U : 0U );
+    POWERSTATE stPower;
+    Power_GetState( &stPower );
+    if( stPower.bPresent ) dwHash ^= ( DWORD )( stPower.iPercent + 1 + ( stPower.bAC ? 128 : 0 ) ) << 20;
     for( int i = 0 ; i < iWinCount ; i++ )
     {
         dwHash = dwHash * 33U + ( DWORD )( vstSnap[ i ].qwWindowID & 0xFFFF )
@@ -408,6 +415,7 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     SetRectangleData( clockX1 - 174, 5, clockX1 - 152, APPLICATIONPANEL_HEIGHT - 6, &gs_stVolDownArea );
 
     SetRectangleData( clockX1 - 206, 5, clockX1 - 178, APPLICATIONPANEL_HEIGHT - 6, &gs_stBellArea );
+    SetRectangleData( clockX1 - 210 - ( stPower.bPresent ? 66 : 0 ), 5, clockX1 - 210, APPLICATIONPANEL_HEIGHT - 6, &gs_stBatteryArea );
 
     // 모던 그라데이션 글래스 태스크바 배경 + 상단 발광 헤어라인
     COLOR barTop = PanelBlendColor( pal->stPanelBg, RGB( 36, 56, 94 ), 64 );
@@ -437,7 +445,7 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     }
 
     int leftStart = gs_stApplicationPanelData.stButtonArea.iX2 + 14;
-    int tabsRightLimit = gs_stBellArea.iX1 - 10;
+    int tabsRightLimit = gs_stBatteryArea.iX1 - 6;
     gs_iTaskbarSlotCount = 0;
 
     if( iWinCount > 0 )
@@ -512,6 +520,23 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     }
 
     int btnTextY = ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2;
+
+    // 배터리: 남은 양의 그림과 숫자
+    if( stPower.bPresent )
+    {
+        const RECT* rc = &gs_stBatteryArea;
+        char vc[ 8 ];
+        int x = rc->iX1 + 6, y = APPLICATIONPANEL_HEIGHT / 2 - 5;
+        COLOR ink = RGB( 226, 240, 255 );
+        COLOR fill = stPower.bAC ? RGB( 90, 214, 130 ) : stPower.iPercent <= 10 ? RGB( 248, 80, 80 ) :
+                     stPower.iPercent <= 20 ? RGB( 250, 180, 60 ) : ink;
+        DrawTaskbarPill( qwWindowID, rc->iX1, rc->iY1, rc->iX2, rc->iY2, RGB( 26, 44, 76 ), RGB( 68, 102, 152 ) );
+        DrawRect( qwWindowID, x, y, x + 19, y + 10, ink, FALSE );
+        DrawRect( qwWindowID, x + 20, y + 3, x + 21, y + 7, ink, TRUE );
+        if( stPower.iPercent > 4 ) DrawRect( qwWindowID, x + 2, y + 2, x + 2 + stPower.iPercent * 15 / 100, y + 8, fill, TRUE );
+        SPrintf( vc, "%d%%", stPower.iPercent );
+        DrawText( qwWindowID, x + 25, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2, fill, COLOR_TRANSPARENT, vc, kStrLen( vc ) );
+    }
 
     // 알림 종. 읽지 않은 알림이 있으면 빨간 점
     {
@@ -714,6 +739,12 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
                 break;
             }
             Notify_CloseList();
+            if( gs_stBatteryArea.iX2 - gs_stBatteryArea.iX1 > 8 && IsInRectangle( &gs_stBatteryArea, mx, my ) )
+            {
+                g_bSettingsPowerPage = TRUE;
+                CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) SettingsAppTask, TASK_LOADBALANCINGID );
+                break;
+            }
 
             // [EN]/[한] IME 토글 클릭
             if( IsInRectangle( &gs_stIMEButtonArea, mx, my ) )
@@ -803,8 +834,9 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
 #define STARTMENU_WIDTH   250
 #define STARTMENU_ITEM    26
 #define STARTMENU_POWER   40
-#define STARTMENU_RESTART PROGRAMCOUNT
-#define STARTMENU_OFF     ( PROGRAMCOUNT + 1 )
+#define STARTMENU_SLEEP   PROGRAMCOUNT
+#define STARTMENU_RESTART ( PROGRAMCOUNT + 1 )
+#define STARTMENU_OFF     ( PROGRAMCOUNT + 2 )
 
 static void StartMenuItemArea( int iIndex, RECT* pstArea )
 {
@@ -812,10 +844,10 @@ static void StartMenuItemArea( int iIndex, RECT* pstArea )
         SetRectangleData( 6, 6 + iIndex * STARTMENU_ITEM, STARTMENU_WIDTH - 7, 5 + ( iIndex + 1 ) * STARTMENU_ITEM, pstArea );
     else
     {
-        int half = STARTMENU_WIDTH / 2;
+        int third = ( STARTMENU_WIDTH - 12 ) / 3;
         int y = 6 + PROGRAMCOUNT * STARTMENU_ITEM + 8;
-        int x = ( iIndex == STARTMENU_RESTART ) ? 6 : half + 3;
-        SetRectangleData( x, y, x + half - 10, y + STARTMENU_ITEM, pstArea );
+        int x = 6 + ( iIndex - STARTMENU_SLEEP ) * third;
+        SetRectangleData( x, y, x + third - 4, y + STARTMENU_ITEM, pstArea );
     }
 }
 
@@ -837,7 +869,7 @@ static void DrawStartMenuItem( int iIndex, BOOL bHover )
     {
         BOOL bOff = ( iIndex == STARTMENU_OFF );
         COLOR bg = bOff ? RGB( 126, 28, 38 ) : RGB( 28, 64, 118 );
-        const char* name = bOff ? "시스템 종료" : "다시 시작";
+        const char* name = bOff ? "끄기" : iIndex == STARTMENU_SLEEP ? "절전" : "다시 시작";
         DrawTaskbarPill( wid, rc.iX1, rc.iY1, rc.iX2, rc.iY2, bHover ? PanelBlendColor( bg, RGB( 255, 255, 255 ), 48 ) : bg,
                          bOff ? RGB( 248, 113, 113 ) : RGB( 96, 165, 250 ) );
         DrawKoreanText( wid, ( rc.iX1 + rc.iX2 - KoreanTextWidth( name ) ) / 2, textY, RGB( 255, 255, 255 ), name );
@@ -880,7 +912,8 @@ static void RunStartMenuItem( int iIndex )
 {
     CloseStartMenu();
     if( iIndex >= PROGRAMCOUNT ) UserSettings_Flush();
-    if( iIndex == STARTMENU_OFF ) ACPI_Shutdown();
+    if( iIndex == STARTMENU_SLEEP ) Power_RequestSleep();
+    else if( iIndex == STARTMENU_OFF ) ACPI_Shutdown();
     else if( iIndex == STARTMENU_RESTART ) ACPI_Reboot();
     else LaunchProgram( iIndex );
 }
