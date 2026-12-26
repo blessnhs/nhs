@@ -140,7 +140,7 @@ struct NODE {
     struct TRANS* tr;
     STYLE* stb; const char* anN; unsigned anT; u8 anEnd;    /* style without the animation, its name and start */
     int   frm;              /* page inside an iframe, number + 1 */
-    int   nline, clampH;    /* line-clamp */
+    int   nline, clampH; struct FRAG* clampF;    /* line-clamp */
     u32   phc;              /* colour of the placeholder */
     int   index;            /* list item number; column of a table cell */
     int   colspan, rowspan;

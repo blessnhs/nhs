@@ -32,16 +32,17 @@ static void js_net_forget(TAB_STATE* t);
 
 static int page_on(const TAB_STATE* t)
 {
-    return t && t->page && g_engineOn && !t->viewSource && !g_readerMode && !t->isNaverPortal && !t->isWebtoonPortal && !t->isModernPage &&
-           !(t->video && wv_mode(t->video) != WV_MODE_NONE);
+    return t && t->page && g_engineOn && !t->viewSource && (!g_readerMode || t->ytPage) && !t->isNaverPortal && !t->isWebtoonPortal && !t->isModernPage &&
+           (t->ytPage || !(t->video && wv_mode(t->video) != WV_MODE_NONE));
 }
 
 static void page_drop(TAB_STATE* t)
 {
+    if (t->ytPage) { t->ytPage = 0; if (t->video) wv_close(t->video); }
     if (!t->page) return;
     WL_PAGE* p = t->page; int scripts = js_has_page(t->js);
     par_cancel_tab_kind(t, PAGE_IMG_KIND + (t->pageSerial & 0xFFFF));
-    net_cancel(t, NET_JS_KIND); net_cancel(t, NET_FONT_KIND);
+    net_cancel(t, NET_JS_KIND); net_cancel(t, NET_FONT_KIND); net_cancel(t, 903 /* YT_MORE_KIND */);
     js_net_forget(t);
     t->page = 0;
     if (scripts) js_reset(t->js);               /* they hold the canvases and node numbers of this page */
@@ -427,9 +428,11 @@ static void page_nav(TAB_STATE* t, const char* url)
     t->navFrom = 0;
 }
 
+static void yt_action(TAB_STATE* t, const char* a);
 static void page_follow(TAB_STATE* t, const char* href, int newTab)
 {
     char url[MAX_URL];
+    if (s_istarts(href, "jgyt:")) { if (t->ytPage) yt_action(t, href + 5); return; }     /* button of our YouTube page */
     if (s_istarts(href, "javascript:"))
     {
         if (t->js) js_eval(t->js, href + 11, (int)strlen(href + 11), 0, 0);
@@ -1352,6 +1355,7 @@ static void page_find(TAB_STATE* t, int dir)
 
 static void page_toggle(TAB_STATE* t)
 {
+    if (s_istrstr(t->url, "youtube.com/")) { g_engineOn = !g_engineOn; if (g_focus == FOC_PAGE) g_focus = FOC_NONE; tab_navigate(t, t->url, 0); return; }
     int web = t->rawBody && s_istarts(t->contentType, "text/html") && !s_istrstr(t->contentType, "built-in") && !t->isNaverPortal && !t->isWebtoonPortal && !t->isModernPage;
     g_engineOn = !g_engineOn;
     g_findCurLine = -1;

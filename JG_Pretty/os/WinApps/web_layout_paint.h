@@ -252,15 +252,26 @@ static void paint_borders(PAINT* P, NODE* n, int x, int y, int rad)
 {
     STYLE* s = n->st; const int* b = n->bd; int w = n->w, h = n->h;
     if (!(b[0] | b[1] | b[2] | b[3])) return;
-    if (rad > 0 && b[0] == b[1] && b[1] == b[2] && b[2] == b[3] && s->bc[0] == s->bc[1] && s->bc[1] == s->bc[2] && s->bc[2] == s->bc[3])
+    int one = -1, same = 1; PAINT Q;
+    for (int e = 0; e < 4; ++e) if (b[e]) { if (one < 0) one = e; else if (b[e] != b[one] || s->bc[e] != s->bc[one]) same = 0; }
+    if (rad > 0 && same)
     {
-        int r = mini(rad, mini(w, h) / 2), t = b[0], m = maxi(t, r), a = (int)((float)(s->bc[0] >> 24) * s->opac);
+        int r = mini(rad, mini(w, h) / 2), t = b[one], m = maxi(t, r), a = (int)((float)(s->bc[one] >> 24) * s->opac), far = m + 1;
+        if (!(b[0] && b[1] && b[2] && b[3]))
+        {
+            /* A side without a border: the outline goes on there, outside of the box */
+            Q = *P; Q.l = maxi(P->l, x); Q.t = maxi(P->t, y); Q.r = mini(P->r, x + w); Q.b = mini(P->b, y + h); P = &Q;
+            if (!b[0]) { y -= far; h += far; }
+            if (!b[1]) w += far;
+            if (!b[2]) h += far;
+            if (!b[3]) { x -= far; w += far; }
+        }
         for (int j = maxi(y, P->t); j < mini(y + h, P->b); ++j) for (int i = maxi(x, P->l); i < mini(x + w, P->r); ++i)
         {
             int ix = i - x, iy = j - y, inside = ix >= t && iy >= t && ix < w - t && iy < h - t;
             if (inside && iy >= m && iy < h - m) { i = x + w - t - 1; continue; }
-            int k = s->bs[0] == 5 && t > 2 && ix >= t / 3 && iy >= t / 3 && ix < w - t / 3 && iy < h - t / 3 && !(ix >= t - t / 3 && iy >= t - t / 3 && ix < w - t + t / 3 && iy < h - t + t / 3) ? 0 : round_cov(ix, iy, w, h, r) - (inside ? round_cov(ix - t, iy - t, w - 2 * t, h - 2 * t, maxi(0, r - t)) : 0);
-            if (k > 0) { u32* d = P->px + j * P->stride + i; *d = mix(*d, s->bc[0], a * k / 255); }
+            int k = s->bs[one] == 5 && t > 2 && ix >= t / 3 && iy >= t / 3 && ix < w - t / 3 && iy < h - t / 3 && !(ix >= t - t / 3 && iy >= t - t / 3 && ix < w - t + t / 3 && iy < h - t + t / 3) ? 0 : round_cov(ix, iy, w, h, r) - (inside ? round_cov(ix - t, iy - t, w - 2 * t, h - 2 * t, maxi(0, r - t)) : 0);
+            if (k > 0) { u32* d = P->px + j * P->stride + i; *d = mix(*d, s->bc[one], a * k / 255); }
         }
         return;
     }

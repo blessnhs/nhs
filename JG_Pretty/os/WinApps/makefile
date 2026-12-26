@@ -175,7 +175,7 @@ web_font.obj: web_font.c web_font.h img_decode.h
 web_layout.obj: web_layout.c web_layout.h web_layout_text.h web_font.h web_layout_css.h web_layout_box.h web_layout_svg.h web_layout_canvas.h web_layout_fx.h web_layout_paint.h web_layout_edit.h web_layout_dom.h web_html5.h utf8_euckr.h web_ksx_sym.h
 	$(CLANG) $(CFLAGS) -O2 -msse2 -c -o $@ $<
 
-webbrowser.obj: webbrowser.c web_drive.h web_drive_app.h web_net.h web_store.h web_view.h web_layout.h browser_core.h browser_modern.h modern_pages.h webtoon_portal.h naver_portal.h tls_client.h img_decode.h js_engine.h yt_decipher.h web_video.h web_auth.h web_html5.h utf8_euckr.h
+webbrowser.obj: webbrowser.c web_drive.h web_drive_app.h web_net.h web_store.h web_view.h web_youtube.h web_yt_page.h web_layout.h browser_core.h browser_modern.h modern_pages.h webtoon_portal.h naver_portal.h tls_client.h img_decode.h js_engine.h yt_decipher.h web_video.h web_auth.h web_html5.h utf8_euckr.h
 	$(CLANG) $(CFLAGS) -IQuickJS/compat -IBrotli/include -O2 -msse2 -c -o $@ $<
 
 webbrowser/webbrowser.exe: webbrowser.obj web_layout.obj web_font.obj $(BROTLI_OBJS) web_html5.obj tls_client.obj img_decode.obj $(WEBP_OBJS) $(QJS_OBJS) yt_decipher.obj web_video.obj web_auth.obj $(EDGE264_OBJ) $(BROWSER_HELIX_OBJECTS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib winmm.lib msvcrt.lib

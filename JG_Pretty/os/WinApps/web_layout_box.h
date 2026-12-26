@@ -403,7 +403,8 @@ static void line_close(LINE* L, int force)
     if (L->blk->fragLast) L->blk->fragLast->next = L->first; else L->blk->frag = L->first;
     L->blk->fragLast = L->last;
     L->y += h;
-    if (bs->clampn && ++L->blk->nline == bs->clampn) { L->blk->clampH = L->y; if (L->last) L->last->dots = 1; }
+    if (bs->clampn && ++L->blk->nline == bs->clampn) { L->blk->clampH = L->y; L->blk->clampF = L->last; }
+    else if (bs->clampn && L->blk->nline == bs->clampn + 1 && L->blk->clampF) L->blk->clampF->dots = 1;     /* only if there is more */
     line_open(L);
 }
 static void line_put(LINE* L, NODE* n, const char* s, int len, float w, int h)
@@ -1197,19 +1198,20 @@ static int lay_columns(WL_PAGE* p, NODE* n, int cbh)
 static void lay(WL_PAGE* p, NODE* n, int w, int cbh, BFC* bf, int bx, int by)
 {
     int h, sh, d = disp_of(n), have = spec_h(n, cbh, &sh);
-    n->w = w; n->base = -1; n->frag = n->fragLast = 0; n->nline = n->clampH = 0;
+    n->w = w; n->base = -1; n->frag = n->fragLast = 0; n->nline = n->clampH = 0; n->clampF = 0;
+    int rh = !have && n->st->ratio > 0 ? (int)((float)w / n->st->ratio) : 0;     /* children may use it for their percentages */
     ++p->depth;
     if (is_flexbox(d)) h = lay_flex(p, n, cbh);
     else if (d == D_GRID) h = lay_grid(p, n, cbh);
     else if (d == D_TABLE) h = lay_table(p, n);
     else if ((n->st->cols > 1 || (n->st->colw.set && n->st->colw.v > 0)) && !n->st->clampn) h = lay_columns(p, n, cbh);
-    else h = lay_flow(p, n, have ? clamp_h(n, sh, cbh) - edge_h(n) : -1, bf, bx, by);
+    else h = lay_flow(p, n, have ? clamp_h(n, sh, cbh) - edge_h(n) : rh > 0 ? maxi(0, clamp_h(n, rh, cbh) - edge_h(n)) : -1, bf, bx, by);
     --p->depth;
     if (n->clampH) { h = mini(h, n->clampH - n->bd[0] - n->pd[0]); if (!n->st->ovf) n->st->ovf = 1; }
     h += edge_h(n);
     n->sch = h;
     if (have) h = d == D_TABLE || d == D_CELL ? maxi(h, sh) : sh;
-    else if (n->st->ratio > 0) h = maxi(h, (int)((float)w / n->st->ratio));
+    else if (n->st->ratio > 0) h = maxi(n->st->ovf ? 0 : h, rh);
     n->h = clamp_h(n, h, cbh);
     if (n->h > n->sch + 1 && tag_is(n, "button") && !is_flexbox(d) && d != D_GRID) move_content(n, (n->h - n->sch) / 2);     /* its text stays in the middle */
 }

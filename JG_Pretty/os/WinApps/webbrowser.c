@@ -464,6 +464,10 @@ typedef struct {
     char       shViews[24];
     int        driveApp;       /* shows about:drive (web_drive.h) */
     int        ytPrefQuality;
+    int        ytPage;         /* the page is one of web_youtube.h */
+    int        ytWide;         /* how the list of that page looks (web_yt_page.h) */
+    char       ytApi[16];
+    DWORD      ytTick;
     int        audioActive;
     int        audioPlaying;
     int        audioMuted;
@@ -6808,6 +6812,12 @@ static void sh_append_shelf(TAB_STATE* t, const YT_VIDEO_ITEM* items, int count,
     }
 }
 
+static int yt_home_page(TAB_STATE* t);
+static int yt_search_page(TAB_STATE* t, const char* query, const char* url);
+static int yt_video_page(TAB_STATE* t, const char* vid, int q, int isShort);
+static int yt_browse_page(TAB_STATE* t, const char* url);
+static void yt_no_video(TAB_STATE* t, const char* why);
+static void yt_title_late(TAB_STATE* t, const char* title);
 static void load_youtube_search(TAB_STATE* t, const char* query, int isHome)
 {
     const char* effQ = (query && query[0]) ? query : "blender 4k nature documentary";
@@ -6824,6 +6834,7 @@ static void load_youtube_search(TAB_STATE* t, const char* query, int isHome)
     else snprintf(t->title, MAX_TITLE, "YouTube: %s", dispQ);
     snprintf(t->status, sizeof(t->status), "Connecting to www.youtube.com (%s)...", dispQ);
     if (t == g_tabs[g_activeTab]) { sync_url_bar_from_active(); paint_all(); }
+    if (isHome && !(query && query[0]) ? yt_home_page(t) : yt_search_page(t, effQ, fetchUrl)) return;
 
     HTTP_RESP* resp = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
     if (!resp) return;
@@ -6906,6 +6917,15 @@ static void load_youtube_search(TAB_STATE* t, const char* query, int isHome)
     if (items) free(items);
     doc_compute_layout(t);
     free(resp);
+}
+
+/* A channel, a playlist or a feed: not the start page, a search or a video */
+static int yt_is_browse(const char* url)
+{
+    const char* p = s_istrstr(url, "youtube.com/");
+    if (!p) return 0;
+    p += 12;
+    return *p == '@' || s_istarts(p, "channel/") || s_istarts(p, "c/") || s_istarts(p, "user/") || s_istarts(p, "playlist?") || s_istarts(p, "feed/") || s_istarts(p, "hashtag/") || s_istarts(p, "gaming");
 }
 
 /* youtube.com/@name/shorts and /channel/ID/shorts: all Shorts of a channel */
@@ -7933,6 +7953,7 @@ static void load_youtube_watch(TAB_STATE* t, const char* vid, int prefQuality, i
     if (t->js) js_reset(t->js);
     t->jsConsoleOpen = 0;
     t->scrollY = 0;
+    int page = yt_video_page(t, vid, t->ytPrefQuality, isShort);    /* 1: the page is there already, only the video is missing */
 
     char vTitle[96], vAuthor[48], vLenStr[16], vViews[24], vDesc[320];
     vTitle[0] = vAuthor[0] = vLenStr[0] = vViews[0] = vDesc[0] = '\0';
@@ -8060,6 +8081,14 @@ again:
     if (vUrl) free(vUrl);
     if (aUrl) free(aUrl);
 
+    if (page) yt_title_late(t, vTitle);
+    if (page && !videoStarted)      /* like YouTube: the reason in the player */
+    {
+        if (t->video) wv_close(t->video);
+        yt_no_video(t, g_ytWhy);
+        s_copy(t->status, g_ytWhy, sizeof(t->status));
+        return;
+    }
     if (videoStarted)
     {
         doc_compute_layout(t);
@@ -10102,6 +10131,7 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
                 load_youtube_watch(t, vid, prefQ, isShort);
                 g_shTick = GetTickCount();
             }
+            else if (yt_is_browse(fullUrl) && yt_browse_page(t, fullUrl)) { }
             else if (load_youtube_channel_shorts(t, fullUrl)) { }
             else if (s_istrstr(fullUrl, "youtube.com/results") &&
                      extract_query_param(fullUrl, "search_query", sq, sizeof(sq)) && sq[0])
@@ -10445,6 +10475,8 @@ static char* drive_api(TAB_STATE* t, const char* url);
 static char* drive_bearer(const TAB_STATE* t, const char* url);
 #include "web_view.h"
 #include "web_drive.h"
+#include "web_yt_page.h"
+#include "web_youtube.h"
 
 static void doc_surface_bounds(int* outL, int* outR)
 {
@@ -10861,7 +10893,7 @@ static void compose_frame(void)
     draw_border(dc, g_rcView.left, g_rcView.top, g_rcView.right, g_rcView.bottom, g_th.viewBorder);
 
     int rowAlt = 0;
-    if (enginePage) page_paint(dc, t);
+    if (enginePage) { page_paint(dc, t); if (t->ytPage) yt_player_paint(dc, t); }
     else if (t->isNaverPortal && t->naver && !t->viewSource)
     {
         paint_naver_portal(dc, t);
@@ -11573,9 +11605,10 @@ static void paint_video_only(void)
     if (!t->video || wv_mode(t->video) == WV_MODE_NONE) return;
 
     HDC dc = g_memDC;
-    int fw = 0, fh = 0;
+    int fw = 0, fh = 0, ytp = yt_is_page(t);
+    if (ytp) { if (g_ctxOpen) return; yt_player_paint(dc, t); }
     const unsigned char* bgra = wv_frame_bgra(t->video, &fw, &fh);
-    if (bgra && fw > 0 && fh > 0 && g_rcVidCanvas.right > g_rcVidCanvas.left && g_rcVidCanvas.bottom > g_rcVidCanvas.top)
+    if (!ytp && bgra && fw > 0 && fh > 0 && g_rcVidCanvas.right > g_rcVidCanvas.left && g_rcVidCanvas.bottom > g_rcVidCanvas.top)
     {
         int cvX = g_rcVidCanvasFull.left, cvY = g_rcVidCanvasFull.top;
         int cvW = g_rcVidCanvasFull.right - g_rcVidCanvasFull.left;
@@ -11608,7 +11641,7 @@ static void paint_video_only(void)
     }
     s_lastStretchMs = GetTickCount() - tSt0;
 
-    if (g_rcVidBar.right > g_rcVidBar.left && g_rcVidBar.bottom > g_rcVidBar.top &&
+    if (!ytp && g_rcVidBar.right > g_rcVidBar.left && g_rcVidBar.bottom > g_rcVidBar.top &&
         g_rcVidBar.top >= g_rcView.top && g_rcVidBar.bottom <= g_rcView.bottom)
     {
         int barX1 = g_rcVidBar.left, barY1 = g_rcVidBar.top, barX2 = g_rcVidBar.right, barY2 = g_rcVidBar.bottom;
@@ -11910,6 +11943,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     needFullPaint = 1;
                 }
             }
+            yt_tick(t, now);
             if (page_tick(t, now)) needFullPaint = 1;
             if (t->isWebtoonPortal && t->webtoon)
             {
@@ -12035,7 +12069,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             paint_all();
             return 0;
         }
-        if (pt_in(&g_rcThemeBtn, mx, my))  { apply_theme(!g_darkMode); g_opt.dark = g_darkMode; opt_save(); paint_all(); return 0; }
+        if (pt_in(&g_rcThemeBtn, mx, my))  { apply_theme(!g_darkMode); g_opt.dark = g_darkMode; opt_save(); yt_theme(t); paint_all(); return 0; }
         if (pt_in(&g_rcImeBtn, mx, my))
         {
             jg_ime_commit(&g_ime);
@@ -12106,7 +12140,8 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
         if (yt_is_short(t) && pt_in(&g_rcShPrev, mx, my)) { sh_go(t, -1); paint_all(); return 0; }
         if (yt_is_short(t) && pt_in(&g_rcShNext, mx, my)) { sh_go(t, 1); paint_all(); return 0; }
-        if (g_vidRectValid && t->video && wv_mode(t->video) != WV_MODE_NONE)
+        if (yt_player_click(t, mx, my)) { paint_all(); return 0; }
+        if (g_vidRectValid && !t->ytPage && t->video && wv_mode(t->video) != WV_MODE_NONE)
         {
             DWORD now = GetTickCount();
             if (pt_in(&g_rcVidPlay, mx, my) || pt_in(&g_rcVidCanvas, mx, my)) { wv_toggle_play(t->video, now); paint_all(); return 0; }
@@ -12333,10 +12368,12 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             char href[MAX_URL]; int again;
             if (g_pageDrag) { if (page_move(t, mx, my)) paint_all(); return 0; }
+            if (yt_player_move(t, mx, my)) return 0;
             if (g_ctxOpen || g_menuOpen) return 0;
             again = page_hover(t, mx, my);
             if (!page_on(t)) { paint_all(); return 0; }
             page_link_at(t, mx, my, href, sizeof(href));
+            if (s_istarts(href, "jgyt:")) href[0] = '\0';
             if (strcmp(href, g_pageHover) != 0) { s_copy(g_pageHover, href, sizeof(g_pageHover)); again = 1; }
             if (again) paint_all();
             return 0;
@@ -12365,6 +12402,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
         if (g_menuOpen && vk == VK_ESCAPE) { g_menuOpen = 0; paint_all(); return 0; }
         if (g_ctxOpen && vk == VK_ESCAPE) { g_ctxOpen = 0; paint_all(); return 0; }
+        if (!ctrl && yt_player_key(t, vk)) { paint_all(); return 0; }
         if (page_on(t) && (g_focus == FOC_PAGE || g_focus == FOC_NONE))
         {
             if (page_key_script(t, vk, ctrl, shift)) { jg_ime_commit(&g_ime); paint_all(); return 0; }
