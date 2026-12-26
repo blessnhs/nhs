@@ -130,6 +130,7 @@ static void page_open(TAB_STATE* t)
     t->page = wl_create((const char*)t->rawBody, t->rawLen, g_darkMode);
     if (!t->page) return;
     t->pageSerial++;
+    t->logCount = 0;
     t->pageSheet = 0; t->pageRan = 0; t->pageLastY = 0; t->pageLastW = 0;
     t->pageFrag[0] = '\0';
     const char* frag = strchr(t->url, '#');
@@ -445,6 +446,25 @@ static void page_follow(TAB_STATE* t, const char* href, int newTab)
     else if (nav_allowed(t, url)) open_new_tab_ex(url, t->isPrivate);
 }
 
+/* Which fields a form sends: names, and whether they are empty. The check value of a sign-in page is shown if it says that the check failed. */
+static void page_log_form(TAB_STATE* t, const char* data)
+{
+    char line[400]; int o = 0; line[0] = 0;
+    for (const char* p = data; *p && o < (int)sizeof(line) - 120; )
+    {
+        const char *e = p, *v, *q; while (*e && *e != '&') e++;
+        for (v = p; v < e && *v != '='; v++) {}
+        q = v < e ? v + 1 : e;
+        if ((int)(v - p) == 6 && memcmp(p, "wtoken", 6) == 0 && (s_istarts(q, "error") || s_istarts(q, "timeout")))
+            snprintf(line + o, sizeof(line) - (unsigned)o, "wtoken=%.*s ", (int)(e - q) > 90 ? 90 : (int)(e - q), q);
+        else snprintf(line + o, sizeof(line) - (unsigned)o, "%.*s=%s ", (int)(v - p) > 24 ? 24 : (int)(v - p), p, e > q ? "+" : "(empty)");
+        o += (int)strlen(line + o);
+        p = *e ? e + 1 : e;
+    }
+    t->logCount = 0;
+    web_log(t, "form sent", line);
+}
+
 static void page_send_form(TAB_STATE* t, int control)
 {
     static char data[131072];
@@ -457,6 +477,7 @@ static void page_send_form(TAB_STATE* t, int control)
     if (action[0]) page_resolve(t, action, url, sizeof(url)); else s_copy(url, t->url, sizeof(url));
     char* hash = strchr(url, '#'); if (hash) *hash = '\0';
     if (!nav_allowed(t, url)) { s_copy(t->status, "Blocked: a web page may not open local files or browser actions", sizeof(t->status)); return; }
+    if (post) page_log_form(t, data);
     t->navFrom = 1;
     if (post) { tab_navigate_ex(t, url, 1, data); return; }
     if (action[0] == '\0') { char* q = strchr(url, '?'); if (q) *q = '\0'; }
@@ -598,6 +619,7 @@ static void page_run_scripts(TAB_STATE* t)
                         if (mod[i]) js_eval_module(t->js, url, (const char*)r->body, (int)r->bodyLen);
                         else js_eval(t->js, (const char*)r->body, (int)r->bodyLen, 0, 0);
                     }
+                    else web_log(t, r && r->statusCode ? "script not loaded (refused by the server)" : "script not loaded (no answer)", url);
                     page_doc_free(r);
                 }
                 else if (s_istarts(url, "file://"))

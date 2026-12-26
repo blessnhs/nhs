@@ -1,6 +1,8 @@
 # 작업 내역
 
 ## 2026-12-26
+- **네이버 자동입력 방지 문자가 계속 틀리던 문제 수정 (실제 네이버 미확인)** (`webbrowser.c`, `web_net.h`, `web_view.h`, `js_dom.js`, `Doc/JGOS_브라우저_네이버_로그인.md`): 저장하지 말라는 이미지를 다시 쓰던 것, 폼에서 한글 일부가 깨지던 것, 마우스 이벤트 표시를 고침
+  - 페이지의 스크립트 오류와 받지 못한 파일을 `JGOSDBG.LOG`에 `[WEB]`로 기록(입력 내용은 기록하지 않음)
 - **블루투스 키보드와 마우스 추가** (`BtHost.c`, `Bluetooth.c`, `BtHid.h`, `BtRealtek.h`, `Doc/JGOS_OS기능_7가지.md`): 설정에 "블루투스" 추가. 일반 블루투스와 LE 기기의 찾기, 등록(숫자 입력), 자동 재연결, 배터리, 음량 키. Realtek 칩의 펌웨어 올리기와 펌웨어 파일(`WinApps/Drivers/rtl*_fw.bin`) 포함
   - 가상 어댑터와 기기로 PC와 QEMU에서 확인. 실제 어댑터와 기기는 미확인. Intel, MediaTek 칩과 이어폰은 안 됨
 - **네트워크 인쇄 추가** (`WinApps/print.c`, `print_core.h`, `Doc/JGOS_OS기능_7가지.md`): 새 앱 "인쇄". 드라이버 없이 IPP(PWG Raster, Apple Raster)로 글, 그림, PDF 인쇄. 프린터 자동 찾기(mDNS), 용지, 컬러, 양면, 부수, 미리 보기. 문서 편집기, 이미지 보기, PDF 보기, 탐색기에 인쇄 단추

@@ -356,7 +356,7 @@ class HTMLElement extends Element{
     else if(this.form&&(this.type==='submit')) this.form.requestSubmit();
   }
 }
-function fire(n,t,b){ var C=t==='focus'||t==='blur'?FocusEvent:Event; dispatch(n,new C(t,{bubbles:!!b})); if(t==='focus') dispatch(n,new FocusEvent('focusin',{bubbles:true})); if(t==='blur') dispatch(n,new FocusEvent('focusout',{bubbles:true})); }
+function fire(n,t,b){ var C=t==='focus'||t==='blur'?FocusEvent:Event; var go=function(e){ e.isTrusted=true; dispatch(n,e); }; go(new C(t,{bubbles:!!b})); if(t==='focus') go(new FocusEvent('focusin',{bubbles:true})); if(t==='blur') go(new FocusEvent('focusout',{bubbles:true})); }
 
 /* attributes that are properties too: s text, b yes or no, n number, u address */
 function reflect(C,spec){
@@ -607,8 +607,9 @@ g.__fire=function(h,t,x,y,key,ctrl,shift){
     if(n&&n.nodeType===3) n=n.parentNode;
     if(n===over){ if(n) moveOn(n,x,y,ctrl); return false; }
     var o=over; over=n;
-    var M=function(k,b,r){ return new MouseEvent(k,{bubbles:b,cancelable:b,clientX:x,clientY:y,relatedTarget:r}); };
-    var Q=function(k,b,r){ return new PointerEvent(k,{bubbles:b,cancelable:b,clientX:x,clientY:y,relatedTarget:r}); };
+    var real=function(e){ e.isTrusted=true; return e; };
+    var M=function(k,b,r){ return real(new MouseEvent(k,{bubbles:b,cancelable:b,clientX:x,clientY:y,relatedTarget:r})); };
+    var Q=function(k,b,r){ return real(new PointerEvent(k,{bubbles:b,cancelable:b,clientX:x,clientY:y,relatedTarget:r})); };
     if(o&&o.isConnected){ dispatch(o,Q('pointerout',true,n)); dispatch(o,M('mouseout',true,n)); for(var p=o;p&&p!==doc;p=p.parentNode) if(!n||!p.contains(n)) { dispatch(p,Q('pointerleave',false,n)); dispatch(p,M('mouseleave',false,n)); } }
     if(n){ dispatch(n,Q('pointerover',true,o)); dispatch(n,M('mouseover',true,o)); for(p=n;p&&p!==doc;p=p.parentNode) if(!o||!p.contains(o)) { dispatch(p,Q('pointerenter',false,o)); dispatch(p,M('mouseenter',false,o)); } moveOn(n,x,y,ctrl); }
     return false;
@@ -622,7 +623,7 @@ g.__fire=function(h,t,x,y,key,ctrl,shift){
   domVer++; if(t==='focus'||t==='blur'){ fire(n,t); return false; }
   if(t==='click'||t==='mousedown'||t==='mouseup'){
     var o2={bubbles:true,cancelable:true,clientX:x,clientY:y,pageX:x,pageY:y+g.scrollY,screenX:x,screenY:y,detail:1,ctrlKey:!!ctrl,shiftKey:!!shift,view:g};
-    if(t!=='click') dispatch(n,new PointerEvent(t==='mousedown'?'pointerdown':'pointerup',o2));
+    if(t!=='click'){ e=new PointerEvent(t==='mousedown'?'pointerdown':'pointerup',o2); e.isTrusted=true; dispatch(n,e); }
     e=new (t==='click'?PointerEvent:MouseEvent)(t,o2);
   }
   else if(t==='keydown'||t==='keyup'||t==='keypress'){ var c=KEYS[key]||(key>=32&&key<127?String.fromCharCode(key):''); e=new KeyboardEvent(t,{bubbles:true,cancelable:true,key:c,code:CODES[c]?CODES[c][0]:KEYS[key]?c:/^[a-z]$/i.test(c)?'Key'+c.toUpperCase():/^\d$/.test(c)?'Digit'+c:'',keyCode:CODES[c]&&t!=='keypress'?CODES[c][1]:c.length===1?(t==='keypress'?c:c.toUpperCase()).charCodeAt(0):key,which:key,ctrlKey:!!ctrl,shiftKey:!!shift}); }

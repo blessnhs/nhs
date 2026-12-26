@@ -567,8 +567,9 @@ static void par_pic_cb(NET_REQ* r, int what)
                             : img_decode_any(p->body, p->bodyLen, c->maxDim, c->blendBg, &w, &h, &bgra, &fmt)) && bgra && w > 0 && h > 0)
     {
         ok = 1;
-        if (c->maxDim <= 1024 || page_kind(r->kind)) img_cache_store(c->key, w, h, bgra, fmt);
+        if ((c->maxDim <= 1024 || page_kind(r->kind)) && net_may_keep(p)) img_cache_store(c->key, w, h, bgra, fmt);
     }
+    if (!ok && page_kind(r->kind)) web_log(r->tab, r->ok ? "picture not shown" : "picture not loaded", r->url);
     r->dead = 1;
     c->cb(r->tab, r->kind, r->idx, ok, w, h, bgra, fmt, p->tlsInfo, p->tlsVer);
 }

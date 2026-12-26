@@ -227,6 +227,7 @@ DLLIMP int     snprintf(char* buf, size_t cap, const char* fmt, ...);
 DLLIMP int     JG_ImeIsKorean(void);
 DLLIMP int     JG_ImeToggle(void);
 DLLIMP int     JG_LaunchFile(const char* path, char* errBuf, int errCap);
+DLLIMP void    JG_WriteDebugLog(const char* tag, const char* text);
 
 /* ============================================================================
  * Browser Configuration & Rich Document Model
@@ -481,6 +482,7 @@ typedef struct {
     int        nextDynId;
     int        jsNeedsRepaint;
     int        jsConsoleOpen;
+    int        logCount;        /* lines of this page in JGOSDBG.LOG */
     char       jsAlertMsg[128];
     char       jsDocWrite[4096];
     char       jsPendingNav[MAX_URL];
@@ -692,7 +694,8 @@ static void url_encode(const char* src, char* dst, int cap)
             }
             i += 2;
         }
-        else if ((c & 0xE0U) == 0xC0U && src[i + 1] && (((unsigned char)src[i + 1] & 0xC0U) == 0x80U))
+        else if ((c & 0xE0U) == 0xC0U && src[i + 1] && (((unsigned char)src[i + 1] & 0xC0U) == 0x80U) &&
+                 !(jg_euckr_is_lead(c) && (unsigned char)src[i + 1] >= 0xA1U)) /* Korean letters such as C1 A1 look the same */
         {
             for (int k = 0; k < 2; k++)
             {
@@ -2215,6 +2218,18 @@ static void img_cache_clear(void)
     for (int i = 0; i < IMG_CACHE_MAX; i++) img_cache_free_slot(i);
 }
 
+static void web_log(TAB_STATE* t, const char* what, const char* text);
+static int header_value(const char* h, const char* name, char* out, int cap);
+/* May a picture be used again without asking? Sign-in questions have a new picture at the same address. */
+static int net_may_keep(const HTTP_RESP* r)
+{
+    char v[256]; const char* m;
+    if (!header_value(r->headers, "Cache-Control", v, sizeof(v))) return !header_value(r->headers, "Pragma", v, sizeof(v)) || !s_istrstr(v, "no-cache");
+    if (s_istrstr(v, "no-store") || s_istrstr(v, "no-cache")) return 0;
+    m = s_istrstr(v, "max-age=");
+    return !m || atoi(m + 8) > 0;
+}
+
 static int img_cache_lookup(const char* url, int* outW, int* outH, BYTE** outBgra, char* outFmt, int fmtCap)
 {
     if (!url || !url[0] || !outBgra) return 0;
@@ -2407,7 +2422,7 @@ static void load_inline_image(TAB_STATE* t, int imgIdx)
                 if (img_decode_any(r->body, r->bodyLen, maxDim, bgCol, &im->w, &im->h, &im->bgra, &fmt))
                 {
                     s_copy(im->fmt, fmt, sizeof(im->fmt));
-                    if (maxDim <= 1024) img_cache_store(fetchUrl, im->w, im->h, im->bgra, fmt);
+                    if (maxDim <= 1024 && net_may_keep(r)) img_cache_store(fetchUrl, im->w, im->h, im->bgra, fmt);
                 }
             }
             if (r->body) free(r->body);
@@ -2676,9 +2691,29 @@ static unsigned int js_cb_tick(void* ctx) { (void)ctx; return (unsigned int)GetT
 
 static void js_cb_busy(void* ctx, unsigned int ms);
 
+/* Problems of a page go into the log of the system (JGOSDBG.LOG), a few for each page. No addresses with their
+ * parameters, nothing that was typed, and nothing of private tabs. */
+static void web_log(TAB_STATE* t, const char* what, const char* text)
+{
+    char host[128], line[420]; int o;
+    if (!t || t->isPrivate || t->logCount >= 12) return;
+    t->logCount++;
+    url_host(t->url, host, sizeof(host));
+    snprintf(line, sizeof(line), "%s: %s: ", host, what);
+    o = (int)strlen(line);
+    for (int skip = 0; *text && o < (int)sizeof(line) - 1; text++)
+    {
+        if (*text == '?') skip = 1;
+        else if (*text == ' ' || *text == '\n' || *text == ')' || *text == '"') skip = 0;
+        if (!skip) line[o++] = (unsigned char)*text < ' ' ? ' ' : *text;
+    }
+    line[o] = '\0';
+    JG_WriteDebugLog("WEB", line);
+}
+
 static void js_cb_console(void* ctx, int level, const char* msg)
 {
-    (void)ctx; (void)level; (void)msg;
+    if (level == 2) web_log((TAB_STATE*)ctx, "script error", msg);
 }
 
 static void js_cb_alert(void* ctx, const char* msg)
