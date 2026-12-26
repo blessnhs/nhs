@@ -1600,7 +1600,7 @@ static void apply(CX* c, int prop, const char* v)
 /* ============================================================ cascade */
 static const char g_ua[] =
 "html,body,div,p,h1,h2,h3,h4,h5,h6,ul,ol,dl,dt,dd,form,header,footer,nav,section,article,aside,main,figure,figcaption,blockquote,pre,hr,fieldset,address,details,summary,center,legend,menu,hgroup,search,xmp{display:block}"
-"head,script,style,title,meta,link,template,base,source,track,param,area,datalist,option,optgroup,dialog,noframes{display:none}dialog[open]{display:block;background:#fff;color:#000;border:1px solid #333;padding:16px}"
+"head,script,style,title,meta,link,template,base,source,track,param,area,datalist,option,optgroup,dialog,noframes,noscript{display:none}dialog[open]{display:block;background:#fff;color:#000;border:1px solid #333;padding:16px}"
 "body{margin:8px}p,ul,ol,dl,pre{margin:1em 0}blockquote,figure{margin:1em 40px}ul,ol,menu{padding-left:40px;list-style:disc}ol{list-style:decimal}ul ul,ol ul,ul ol,ol ol{margin:0}dd{margin-left:40px}"
 "h1{font-size:2em;margin:.67em 0}h2{font-size:1.5em;margin:.83em 0}h3{font-size:1.17em;margin:1em 0}h4{margin:1.33em 0}h5{font-size:.83em;margin:1.67em 0}h6{font-size:.67em;margin:2.33em 0}"
 "h1,h2,h3,h4,h5,h6,th{font-weight:bold}b,strong{font-weight:bolder}i,em,cite,var,address,dfn{font-style:italic}u,ins,a[href]{text-decoration:underline}s,strike,del{text-decoration:line-through}"

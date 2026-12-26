@@ -672,6 +672,49 @@ static void* STD bf_Ptr(BUFFER* b) { return b->data; }
 static u32 STD bf_Size(BUFFER* b) { return b->size; }
 static const void* const vt_buf[] = { (const void*)bf_QI, (const void*)bf_AddRef, (const void*)bf_Release, (const void*)bf_Ptr, (const void*)bf_Size };
 
+// PNG with the pixels as they are ("stored" blocks). Programs read these files with a reader of their own, so a file
+// asked for as PNG must be one: King's Bounty shows the picture of a saved game with libpng and stops at anything else
+static u32 crc32(const u8* p, u32 n)
+{
+    static u32 t[256]; u32 c, i, k;
+    if (!t[1]) for (i = 0; i < 256; i++) { for (c = i, k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1; t[i] = c; }
+    for (c = 0xFFFFFFFFu, i = 0; i < n; i++) c = t[(c ^ p[i]) & 255] ^ (c >> 8);
+    return ~c;
+}
+static u8* be32(u8* p, u32 v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v; return p + 4; }
+static u8* png_end(u8* chunk, u8* p) { be32(chunk, (u32)(p - chunk) - 8); return be32(p, crc32(chunk + 4, (u32)(p - chunk) - 4)); }
+static u32 png_size(u32 w, u32 h, u32 bp) { u32 raw = h * (1 + w * bp); return 8 + 25 + 12 + 2 + raw + (raw / 65535 + 1) * 5 + 4 + 12; }
+static u32 png_write(u8* o, const float* c, u32 w, u32 h, u32 bp)
+{
+    static const u8 sig[8] = { 0x89, 'P', 'N', 'G', 13, 10, 26, 10 };
+    u32 raw = h * (1 + w * bp), row = 1 + w * bp, at, x, y, s1 = 1, s2 = 0; u8 *p = o + 8, *k = p;
+    memcpy(o, sig, 8);
+    memcpy(p + 4, "IHDR", 4); be32(p + 8, w); be32(p + 12, h);
+    p[16] = 8; p[17] = bp == 4 ? 6 : 2; p[18] = p[19] = p[20] = 0;
+    p = k = png_end(k, p + 21);
+    memcpy(p + 4, "IDAT", 4); p[8] = 0x78; p[9] = 1; p += 10;
+    for (at = 0; at < raw; at++)
+    {
+        u8 v = 0;
+        if (at % 65535 == 0)
+        {
+            u32 n = raw - at < 65535 ? raw - at : 65535;
+            p[0] = at + n == raw; p[1] = (u8)n; p[2] = (u8)(n >> 8); p[3] = (u8)~n; p[4] = (u8)(~n >> 8); p += 5;
+        }
+        y = at / row; x = at % row;
+        if (x)
+        {
+            u8 q[4]; u32 b = (x - 1) % bp;
+            px_put(F_ARGB, q, c + (y * w + (x - 1) / bp) * 4);
+            v = q[b == 3 ? 3 : 2 - b];
+        }
+        *p++ = v; s1 = (s1 + v) % 65521; s2 = (s2 + s1) % 65521;
+    }
+    p = k = png_end(k, be32(p, s2 << 16 | s1));
+    memcpy(p + 4, "IEND", 4);
+    return (u32)(png_end(k, p + 8) - o);
+}
+
 int STD D3DXSaveSurfaceToFileInMemory(BUFFER** out, u32 file, void* s, const void* pal, const RECT* rc)
 {
     u32 de[8], head, bp, x, y; LOCKED l; RECT r; BUFFER* b; float* c;
@@ -682,15 +725,18 @@ int STD D3DXSaveSurfaceToFileInMemory(BUFFER** out, u32 file, void* s, const voi
     u32 w = (u32)(r.r - r.l), h = (u32)(r.b - r.t);
     if (!(b = (BUFFER*)mem_new(sizeof(BUFFER)))) return E_MEM;
     b->vt = vt_buf; b->ref = 1;
-    if (file != 2 && file != 4) file = 0;                       // JPEG and PNG become BMP
+    if (file != 2 && file != 3 && file != 4) file = 0;          // JPEG becomes BMP
     bp = file == 0 ? 3 : 4; head = file == 0 ? 54 : file == 2 ? 18 : 128;
     u32 row = file == 0 ? (w * 3 + 3) & ~3u : w * 4;
-    b->size = head + row * h; b->data = (u8*)mem_new(b->size + 16);
+    b->size = head + row * h;
+    if (file == 3) { bp = de[0] == F_XRGB || de[0] == F_R8G8B8 || de[0] == F_565 || de[0] == F_X555 ? 3 : 4; b->size = png_size(w, h, bp); }
+    b->data = (u8*)mem_new(b->size + 16);
     if (!b->data || VT(s, 13, int, (void*, LOCKED*, const RECT*, u32))(s, &l, NULL, 0x10)) { bf_Release(b); return E_MEM; }
     c = img_read(de[0], (const u8*)l.bits, (u32)l.pitch, r.l, r.t, (int)w, (int)h);
     VT(s, 14, int, (void*))(s);
     if (!c) { bf_Release(b); return E_MEM; }
     u8* p = b->data;
+    if (file == 3) { b->size = png_write(p, c, w, h, bp); mem_del(c); *out = b; return OK_; }
     if (file == 0)
     {
         u32 v[13] = { b->size, 0, 54, 40, w, h, 1 | 24 << 16, 0, row * h, 0, 0, 0, 0 };

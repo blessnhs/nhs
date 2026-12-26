@@ -749,6 +749,54 @@ H(VerQueryValueA)
 // ============================================================================
 // Files
 // ============================================================================
+// WideCharToMultiByte gives '?' for a character without a place in the ANSI code page. A program that makes a file name
+// that way (King's Bounty: "<name of the map>.sav") would ask for "???.sav". No file can have a '?' in its name, so the
+// text it was made from is remembered and put back when a file is asked for
+static void lost_add(const WORD* s, int n)
+{
+    WOW64_STATE* st = wow_state();
+    int i, k;
+    while (n > 0 && !s[n - 1]) n--;
+    if (n < 1 || n > 63) return;
+    Lock(&st->lock);
+    WORD* d = st->lostName[(st->lostNext + 63) % 64];
+    for (i = 0; i < n && d[i] == s[i]; i++) ;
+    if (i < n || d[n])
+    {
+        d = st->lostName[st->lostNext % 64];
+        for (k = 0; k < n; k++) d[k] = s[k];
+        d[n] = 0;
+        st->lostNext = (st->lostNext + 1) % 64;
+    }
+    Unlock(&st->lock);
+}
+static const char* real_name(const char* name, char* out, int cap)
+{
+    WOW64_STATE* st = wow_state();
+    const char* p = name;
+    int i, k, from, len;
+    if (!name) return name;
+    while (*p && *p != '?') p++;
+    if (!*p) return name;
+    while (p > name && p[-1] != '\\' && p[-1] != '/') p--;
+    from = (int)(p - name);
+    Lock(&st->lock);
+    for (i = 1; i <= 64; i++)
+    {
+        const WORD* w = st->lostName[(st->lostNext + 64 - i) % 64];
+        for (k = 0; w[k] && (BYTE)p[k] == (w[k] < 256 ? w[k] : '?'); k++) ;
+        if (!k || w[k] || (p[k] && p[k] != '.' && p[k] != '\\' && p[k] != '/')) continue;
+        if (from + k * 3 + (int)strlen(p + k) + 1 > cap) continue;
+        MemCpy(out, name, from);
+        len = (int)W64("WideCharToMultiByte", 65001, 0, w, k, out + from, cap - 1 - from, 0, 0);
+        strcpy(out + from + len, p + k);
+        name = out;
+        break;
+    }
+    Unlock(&st->lock);
+    return name;
+}
+#define REALNAME(i)  char real##i[512]; const char* name##i = real_name((const char*)P32(a[i]), real##i, sizeof(real##i))
 static BOOL file_exists(const char* name)
 {
     return (DWORD)W64("GetFileAttributesA", name) != INVALID32;
@@ -756,7 +804,8 @@ static BOOL file_exists(const char* name)
 H(CreateFileA)
 {
     WOW64_STATE* st = wow_state();
-    const char* n = (const char*)P32(a[0]);
+    REALNAME(0);
+    const char* n = name0;
     if (!n || (n[0] == '\\' && n[1] == '\\')) ERR(n ? 2 : 87, INVALID32);              // devices, network
     BOOL had = (a[4] == W32_OPEN_EXISTING) ? TRUE : file_exists(n);
     if (a[4] == W32_CREATE_NEW && had) ERR(80, INVALID32);
@@ -827,11 +876,12 @@ H(GetFileSize)
 H(GetFileType)      { return a[0] >= 1 && a[0] <= 3 ? 2 : (a[0] >= 0x1000 && a[0] < 0x1000 + WIN32_MAX_FILES) ? 1 : 0; }
 H(GetFileAttributesA)
 {
-    DWORD r = a[0] ? (DWORD)W64("GetFileAttributesA", P32(a[0])) : INVALID32;
+    REALNAME(0);
+    DWORD r = a[0] ? (DWORD)W64("GetFileAttributesA", name0) : INVALID32;
     if (r == INVALID32) ERR(2, r);
     return r;
 }
-H(DeleteFileA)      { if (!a[0] || !(DWORD)W64("DeleteFileA", P32(a[0]))) ERR(2, 0); return 1; }
+H(DeleteFileA)      { REALNAME(0); if (!a[0] || !(DWORD)W64("DeleteFileA", name0)) ERR(2, 0); return 1; }
 H(CreateDirectoryA)
 {
     if (file_exists(P32(a[0]))) ERR(183, 0);
@@ -846,8 +896,9 @@ H(CopyFileA)
 }
 H(MoveFileExA)
 {
-    if ((a[2] & 1) && file_exists(P32(a[1])) && file_exists(P32(a[0]))) W64("DeleteFileA", P32(a[1]));
-    if (!(DWORD)W64("MoveFileA", P32(a[0]), P32(a[1]))) ERR(2, 0);
+    REALNAME(0); REALNAME(1);
+    if ((a[2] & 1) && file_exists(name1) && file_exists(name0)) W64("DeleteFileA", name1);
+    if (!(DWORD)W64("MoveFileA", name0, name1)) ERR(2, 0);
     return 1;
 }
 H(MoveFileA)        { DWORD b[3] = { a[0], a[1], 0 }; return h32_MoveFileExA(b); }
@@ -1317,7 +1368,9 @@ H(WideCharToMultiByte)
     if (a[7]) *(DWORD*)P32(a[7]) = 0;
     if (!a[5]) return (QWORD)n;
     if (n > (int)a[5]) ERR(122, 0);
-    for (i = 0; i < n; i++) o[i] = s[i] < 256 ? (BYTE)s[i] : '?';
+    BOOL lost = FALSE;
+    for (i = 0; i < n; i++) { if (s[i] >= 256) lost = TRUE; o[i] = s[i] < 256 ? (BYTE)s[i] : '?'; }
+    if (lost) lost_add(s, n);
     return (QWORD)n;
 }
 

@@ -731,7 +731,7 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
                 for (NODE* q = cur; q && q != top && !in_list(q->tag, "td th div button li section article"); q = q->parent)
                     if (in_list(q->tag, "p")) { nre = still_open(cur, q, re, nre); cur = q->parent; break; }
             if (in_list(tag, "h1 h2 h3 h4 h5 h6") && cur != top && in_list(cur->tag, "h1 h2 h3 h4 h5 h6")) cur = cur->parent;
-            if (nre && !in_list(tag, "script style link meta template table tr td th tbody thead tfoot caption col colgroup p div ul ol li dl dt dd h1 h2 h3 h4 h5 h6 section article header footer nav main aside form fieldset blockquote pre hr address center figure details summary")) cur = reopen(p, cur, re, &nre);
+            if (nre && !in_list(tag, "script style link meta template noscript table tr td th tbody thead tfoot caption col colgroup p div ul ol li dl dt dd h1 h2 h3 h4 h5 h6 section article header footer nav main aside form fieldset blockquote pre hr address center figure details summary")) cur = reopen(p, cur, re, &nre);
             int depth = 0;
             for (NODE* q = cur; q; q = q->parent) ++depth;
             if (depth > 300) continue;
@@ -747,13 +747,14 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
         if (n == p->root || n == p->body) continue;
         if (in_list(tag, "svg")) inSvg = 1;
         if (inSvg && selfClose) { if (in_list(tag, "svg")) inSvg = 0; continue; }
-        if (in_list(tag, "script style title textarea template xmp iframe"))
+        if (in_list(tag, "script style title textarea template xmp iframe noscript"))
         {
             if (tag_is(n, "textarea")) { if (i < len && h[i] == '\r') ++i; if (i < len && h[i] == '\n') ++i; }
             int b = i, tl = slen(tag);
             if (!(selfClose && in_list(tag, "iframe")))
                 while (i < len && !(h[i] == '<' && i + 2 + tl <= len && h[i + 1] == '/' && ieqn(h + i + 2, tl, tag))) ++i;
-            if (in_list(tag, "style script template")) n->text = pstr(&p->mem, h + b, i - b);
+            /* Scripts run here, so what is in <noscript> is a text that nobody sees */
+            if (in_list(tag, "style script template noscript")) n->text = pstr(&p->mem, h + b, i - b);
             else if (in_list(tag, "title textarea xmp")) { NODE* t = node_new(p, n, 0); if (t) t->text = decode_text(p, h + b, i - b, 0); }
             if (i > b || !selfClose) { while (i < len && h[i] != '>') ++i; ++i; }
             continue;

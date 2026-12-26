@@ -60,20 +60,37 @@ static HTTP_RESP* yt_get(TAB_STATE* t, const char* url, DWORD ms)
     page_doc_free(r);
     return 0;
 }
+static int yt_webIn = -1;           /* what YouTube itself says: 1 signed in, 0 not, -1 not asked yet */
+static void yt_who(void);
 static int yt_parse(JDOC* d, const HTTP_RESP* r)
 {
-    int n = 0; const char* j = 0;
+    int n = 0, ok; const char* j = 0;
     memset(d, 0, sizeof(*d));
     if (!r || !r->body) return 0;
     if (r->body[0] == '{') { j = (const char*)r->body; n = (int)r->bodyLen; }
     else j = yt_data((const char*)r->body, (int)r->bodyLen, &n);
-    return j && jd_parse(d, j, n);
+    ok = j && jd_parse(d, j, n);
+    if (ok && r->body[0] != '{')
+    {
+        const char* in = strstr((const char*)r->body, "\"LOGGED_IN\":"); int k = jd_at(d, 0, "topbar");
+        if (in) yt_webIn = in[12] == 't';
+        yt_myPic[0] = '\0';
+        if (yt_webIn == 1 && k >= 0 && (k = jd_find(d, k, "avatar")) >= 0 && (k = jd_find(d, k, "url")) >= 0) jd_text(d, k, yt_myPic, sizeof(yt_myPic));
+        if (!s_istarts(yt_myPic, "https://")) yt_myPic[0] = '\0';
+        yt_who();
+    }
+    return ok;
 }
 static void yt_begin(void)
 {
     yt_dark = g_darkMode;
+    yt_who();
+}
+static void yt_who(void)
+{
     yt_me[0] = '\0';
-    if (g_auth && wa_has_google_session(g_auth))
+    /* A session that Google has ended is no session: the page shows its sign-in button again */
+    if (g_auth && (g_auth->oauthSignedIn || (g_auth->cookieSignedIn && yt_webIn != 0)))
     {
         const char* n = g_auth->userName[0] ? g_auth->userName : g_auth->userEmail; int k = 1;
         if ((unsigned char)n[0] >= 0x80) while (k < 4 && ((unsigned char)n[k] & 0xC0) == 0x80) k++;
@@ -345,7 +362,7 @@ static void yt_action(TAB_STATE* t, const char* a)
 {
     int k;
     if (s_ieq(a, "menu")) yt_class(t, yt_node(t, "jgbody"), "hs", -1);
-    else if (s_ieq(a, "login")) tab_navigate(t, "about:account", 1);
+    else if (s_ieq(a, "login")) { yt_webIn = -1; tab_navigate(t, yt_me[0] ? "about:account" : GOOGLE_SIGNIN_URL, 1); }
     else if (s_ieq(a, "subs")) tab_navigate(t, g_auth && g_auth->oauthSignedIn && !g_auth->cookieSignedIn ? "about:yt-subs" : "https://www.youtube.com/feed/subscriptions", 1);
     else if (s_ieq(a, "set")) { apply_theme(!g_darkMode); g_opt.dark = g_darkMode; opt_save(); yt_theme(t); }
     else if (s_ieq(a, "q")) yt_class(t, yt_node(t, "jgq"), "on", -1);

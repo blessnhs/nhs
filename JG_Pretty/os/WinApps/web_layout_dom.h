@@ -150,7 +150,7 @@ static void set_attr(WL_PAGE* p, NODE* n, const char* name, const char* val, int
 /* ---- text and HTML */
 static void text_of(NODE* n, GROW* g)
 {
-    if (n->text && !tag_is(n, "svg") && (!n->tag || in_list(n->tag, "script style #comment"))) puts_(g, n->text);
+    if (n->text && !tag_is(n, "svg") && (!n->tag || in_list(n->tag, "script style noscript #comment"))) puts_(g, n->text);
     for (NODE* q = dom_first(n); q; q = dom_next(q)) if (!tag_is(q, "#comment")) text_of(q, g);
 }
 static void put_escaped(GROW* g, const char* s, int attr)
@@ -520,7 +520,7 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
         case 20:
             if (!n->tag) return 0;
             changed(p, 1);
-            if (in_list(n->tag, "script style template")) { clear_node(p, n); n->text = pstr(&p->mem, a, slen(a)); if (tag_is(n, "style")) p->dirty = 2; return 1; }
+            if (in_list(n->tag, "script style template noscript")) { clear_node(p, n); n->text = pstr(&p->mem, a, slen(a)); if (tag_is(n, "style")) p->dirty = 2; return 1; }
             clear_node(p, n);
             if (in_list(n->tag, "title textarea")) { NODE* t = *a ? node_new(p, n, 0) : 0; if (t) t->text = decode_text(p, a, slen(a), 0); }    /* text only, no elements */
             else parse_html(p, a, slen(a), n);
@@ -531,7 +531,7 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
         case 21: puts_(&g, ""); text_of(n, &g); break;
         case 22:
             changed(p, 1);
-            if (!n->tag || in_list(n->tag, "script style #comment"))
+            if (!n->tag || in_list(n->tag, "script style noscript #comment"))
             {
                 if (n == p->selA || n == p->selB) { p->selA = p->selB = 0; mark_selection(p); }
                 clear_node(p, n);

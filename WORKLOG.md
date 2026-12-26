@@ -1,6 +1,9 @@
 # 작업 내역
 
 ## 2026-12-26
+- **구글, 유튜브 로그인을 Chrome처럼 구글 페이지에서 하도록 변경** (`webbrowser.c`, `web_view.h`, `web_youtube.h`, `web_yt_page.h`, `web_layout*`, `js_quickjs.c`, `Doc/JGOS_브라우저_구글_유튜브_로그인.md`): 로그인 후 유튜브로 돌아와 프로필 사진을 표시하고 유지한다. 계정 화면(`about:account`)을 새로 만들었다. QEMU에서 흉내 서버로 전 과정 확인, 실제 구글 계정은 미확인
+  - `<noscript>` 안의 내용을 화면에 적용하던 것 수정(구글 로그인 페이지가 하얗게 보이던 원인)
+- **King's Bounty에서 저장하면 종료되던 문제 수정** (`win32/d3dx9.c`, `WoW64Api.c`, `Doc/JGOS_게임_KingsBounty_실행검토.md`): 저장 화면 그림을 BMP 대신 PNG로 만든다. 한글 지도 이름의 저장 파일 이름이 `????`가 되던 것도 수정. `wow32test` 80개 통과, 실제 게임의 저장은 미확인
 - **King's Bounty가 로딩 중 멈추던 문제 수정** (`WoW64Api.c`, `Win32API.c`, `Doc/JGOS_게임_KingsBounty_실행검토.md`): 파일 읽기가 끝났다는 신호를 보낼 때 이벤트 번호의 끝자리를 지워, 홀수 번호이면 엉뚱한 이벤트에 갔다. 여러 스레드가 같은 이벤트 자리를 받을 수 있던 것도 수정. 실제 게임은 미확인
   - 게임 글자의 한글 폭을 두 칸으로 계산하도록 수정(`WoW64Wide.c`). 단어가 겹쳐 보이던 원인. `wow32test`에 시험 2개 추가(75개 통과)
 - **작업 관리자에서 프로그램을 끝내면 화면이 멈출 수 있던 것 수정** (`Task.c`, `Synchronization.c`, `PELoader.c`, `Win32API.c`, `ConsoleShell.c`): 커널 잠금을 쥔 태스크는 놓은 뒤에 끝낸다. "End Task"가 프로그램 전체(스레드, 창, 메모리)를 정리한다. QEMU에서 확인

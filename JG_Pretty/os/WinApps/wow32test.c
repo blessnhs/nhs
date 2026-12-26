@@ -185,6 +185,12 @@ static void test_exceptions(void)
 }
 
 // ---------------------------------------------------------------- DLL, text, registry, files
+// A surface of 3 x 2 pixels, as much of one as D3DXSaveSurfaceToFileInMemory needs
+static DWORD g_pix[6] = { 0x112233, 0x445566, 0x778899, 0xAABBCC, 0xDDEEFF, 0x010203 };
+static int __stdcall sf_desc(void* s, DWORD* d) { d[0] = 22; d[1] = 1; d[2] = d[3] = d[4] = d[5] = 0; d[6] = 3; d[7] = 2; return 0; }
+static int __stdcall sf_lock(void* s, DWORD* l, void* r, DWORD f) { l[0] = 12; l[1] = (DWORD)g_pix; return 0; }
+static int __stdcall sf_unlock(void* s) { return 0; }
+
 static void test_system(void)
 {
     char t[300], u[300], *file;
@@ -272,6 +278,36 @@ static void test_system(void)
     DeleteFileA(u);
     check("MoveFileA", MoveFileA(t, u) && GetFileAttributesA(u) != 0xFFFFFFFF && GetFileAttributesA(t) == 0xFFFFFFFF, 0);
     DeleteFileA(u);
+    {   // the picture in the saved games of King's Bounty
+        static const BYTE want[] = { 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0, 3, 0, 0, 0, 2, 8, 2, 0, 0, 0 };
+        void *vt[15], *surf[1]; void** buf = NULL; int ok = 0;
+        int (__stdcall *save)(void***, DWORD, void*, void*, void*) = (void*)GetProcAddress(LoadLibraryA("d3dx9_33"), "D3DXSaveSurfaceToFileInMemory");
+        memset(vt, 0, sizeof(vt)); vt[12] = (void*)sf_desc; vt[13] = (void*)sf_lock; vt[14] = (void*)sf_unlock; surf[0] = vt;
+        if (save && save(&buf, 3, surf, NULL, NULL) == 0 && buf)
+        {
+            const BYTE* b = ((BYTE* (__stdcall*)(void*))((void**)buf[0])[3])(buf);
+            n = ((DWORD (__stdcall*)(void*))((void**)buf[0])[4])(buf);
+            for (ok = 1, i = 0; i < sizeof(want); i++) if (b[i] != want[i]) ok = 0;
+            // signature 8, IHDR 25, IDAT 8 + 2 + 5, then the first row: filter, red, green, blue
+            if (n != 8 + 25 + 12 + 2 + 5 + 20 + 4 + 12 || b[48] != 0 || b[49] != 0x11 || b[50] != 0x22 || b[51] != 0x33 || b[n - 8] != 'I' || b[n - 5] != 'D') ok = 0;
+        }
+        check("picture written as PNG", ok, n);
+    }
+    {   // Korean file name made with the ANSI code page, as King's Bounty names its saved games
+        static const unsigned short ko[] = { 0xC800, 0xC7A5, ' ', '1', 0 };
+        int (__stdcall *w2a)(DWORD, DWORD, const unsigned short*, int, char*, int, PTR, PTR) = (void*)GetProcAddress(GetModuleHandleA("kernel32"), "WideCharToMultiByte");
+        PTR (__stdcall *findw)(const unsigned short*, void*) = (void*)GetProcAddress(GetModuleHandleA("kernel32"), "FindFirstFileW");
+        unsigned short pat[300], fd[300]; char nm[8] = "", tmp[300]; int k;
+        w2a(0, 0x240, ko, 4, nm, 5, 0, 0); nm[4] = 0;
+        wsprintfA(tmp, "%s\\%s.sv.tmp", g_dir, nm); wsprintfA(t, "%s\\%s.sv", g_dir, nm);
+        f = CreateFileA(tmp, 0x40000000, 0, NULL, 2, 0x80, NULL); WriteFile(f, "abc", 3, &n, NULL); CloseHandle(f);
+        v = MoveFileA(tmp, t) && GetFileAttributesA(t) != 0xFFFFFFFF && GetFileAttributesA(tmp) == 0xFFFFFFFF;
+        wsprintfA(tmp, "%s\\*.sv", g_dir); for (k = 0; (pat[k] = (unsigned char)tmp[k]) != 0; k++) ;
+        memset(fd, 0, sizeof(fd));
+        PTR h = findw(pat, fd); FindClose(h);
+        check("saved game with a Korean name", v && h != (PTR)-1 && fd[22] == 0xC800 && fd[23] == 0xC7A5 && fd[24] == ' ' && fd[26] == '.', fd[22]);
+        check("  deleted", DeleteFileA(t) && findw(pat, fd) == (PTR)-1, 0);
+    }
     // Archives of games: a big file, read in small pieces in any order
     f = CreateFileA(u, 0x40000000, 0, NULL, 2, 0x80, NULL);
     for (i = 0, disp = 0; i < 5; i++)

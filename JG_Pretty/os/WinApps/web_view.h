@@ -468,7 +468,8 @@ static void page_log_form(TAB_STATE* t, const char* data)
 static void page_send_form(TAB_STATE* t, int control)
 {
     static char data[131072];
-    char action[MAX_URL], url[MAX_URL], target[MAX_URL]; int post = 0;
+    static char action[8192], url[8192];
+    char target[MAX_URL]; int post = 0;
     if (!wl_submit(t->page, control, action, sizeof(action), data, sizeof(data), &post, url_encode))
     {
         s_copy(t->status, "The form was not sent: too much data, or no form", sizeof(t->status));
@@ -479,7 +480,13 @@ static void page_send_form(TAB_STATE* t, int control)
     if (!nav_allowed(t, url)) { s_copy(t->status, "Blocked: a web page may not open local files or browser actions", sizeof(t->status)); return; }
     if (post) page_log_form(t, data);
     t->navFrom = 1;
-    if (post) { tab_navigate_ex(t, url, 1, data); return; }
+    if (post)
+    {
+        /* Sign-in pages have long addresses: tab_load takes the whole of it from navLong */
+        if (t->navLong) { free(t->navLong); t->navLong = 0; }
+        if (strlen(url) + 1 >= MAX_URL && (t->navLong = (char*)malloc(strlen(url) + 1)) != 0) s_copy(t->navLong, url, (int)strlen(url) + 1);
+        tab_navigate_ex(t, url, 1, data); return;
+    }
     if (action[0] == '\0') { char* q = strchr(url, '?'); if (q) *q = '\0'; }
     if (strlen(url) + strlen(data) + 2 > sizeof(target)) { s_copy(t->status, "The form was not sent: the address would be too long", sizeof(t->status)); return; }
     snprintf(target, sizeof(target), "%s%c%s", url, strchr(url, '?') ? '&' : '?', data);
@@ -903,7 +910,8 @@ static int js_cb_dom(void* ctx, int op, int node, int num, const char* a, const 
     if (op == 0) return 1;
     if (op == 54 || op == 53)                   /* navigator.userAgent, document.referrer */
     {
-        const char* s = op == 54 ? page_ua(t->url) : t->referrer; int n = s ? (int)strlen(s) : 0;
+        char h[256]; url_host(t->url, h, sizeof(h));
+        const char* s = op == 54 ? sent_ua(h) : t->referrer; int n = s ? (int)strlen(s) : 0;
         if (!out || !(*out = (char*)malloc((size_t)n + 1))) return 0;
         if (n) memcpy(*out, s, (size_t)n);
         (*out)[n] = '\0';

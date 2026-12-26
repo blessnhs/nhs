@@ -597,6 +597,8 @@ static void tab_navigate_ex(TAB_STATE* t, const char* targetUrl, int pushHist, c
 static void paint_all(void);
 static int  page_on(const TAB_STATE* t);
 static void page_open(TAB_STATE* t);
+static int  g_engineOn;
+static int  yt_webIn;
 static void page_run_scripts(TAB_STATE* t);
 static void do_save_file(void);
 static int  js_cb_dom(void* ctx, int op, int node, int num, const char* a, const char* b, char** out);
@@ -1655,6 +1657,25 @@ static const char* page_ua(const char* host)
     return s ? s : s_istrstr(host, "google.") || s_istrstr(host, "youtube.com") || s_istrstr(host, "gstatic.com") || s_istrstr(host, "googlevideo.com") ? 0 : BROWSER_UA;
 }
 
+/* The name sent with a request. Google gives a browser that it does not know the sign-in page made of plain forms. */
+#define PLAIN_UA "JG-MiniBrowser-PE64/5.0"
+static const char* sent_ua(const char* host) { const char* s = page_ua(host); return s ? s : PLAIN_UA; }
+
+/* Google's own sign-in page. Afterwards it goes to youtube.com/signin, which signs in there too */
+#define GOOGLE_SIGNIN_URL "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&hl=ko&continue=" \
+    "https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Dko%26next%3Dhttps%253A%252F%252Fwww.youtube.com%252F"
+static int is_youtube_host(const char* h) { int n = (int)strlen(h); return s_ieq(h, "youtube.com") || (n > 12 && s_ieq(h + n - 12, ".youtube.com")); }
+/* Pages on the way of a sign-in. They set cookies, so they are loaded as they are and not replaced by pages of our own */
+static int is_signin_url(const char* url)
+{
+    char h[256]; const char* p = strstr(url, "://");
+    if (!s_istarts(url, "https://")) return 0;
+    url_host(url, h, sizeof(h));
+    if (s_istarts(h, "accounts.google.") || s_ieq(h, "accounts.youtube.com") || s_ieq(h, "myaccount.google.com")) return 1;
+    p = strchr(p + 3, '/');
+    return p && is_youtube_host(h) && (s_istarts(p, "/signin") || s_istarts(p, "/logout"));
+}
+
 /* Headers of a request that a web page causes. The first line, starting with \1, is not sent: it tells
  * http_build_request who asks, so that cookies follow the SameSite rules.
  * mode: 't' new page, 's' part of a page or script with cookies, 'n' without cookies. page 0: the user asks. */
@@ -1699,7 +1720,7 @@ static char* http_build_request(const char* host, WORD port, int isHttps, const 
     if (port == defPort) s_copy(hostHdr, host, sizeof(hostHdr));
     else snprintf(hostHdr, sizeof(hostHdr), "%s:%d", host, (int)port);
 
-    const char* ua = (customUA && customUA[0]) ? customUA : page_ua(host) ? page_ua(host) : "JG-MiniBrowser-PE64/5.0";
+    const char* ua = (customUA && customUA[0]) ? customUA : sent_ua(host);
     const char* ct = (contentType && contentType[0]) ? contentType : "application/x-www-form-urlencoded";
     const char* eh = (extraHeaders && extraHeaders[0]) ? extraHeaders : "";
 
@@ -2130,12 +2151,38 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
     return 0;
 }
 
+/* The headers of req_from for the address that an answer points to. toGet: what follows a sent form is an ordinary GET;
+ * another site is only told the origin of the page. 0: no memory */
+static char* hop_headers(const char* h, int toGet, const char* next)
+{
+    char from[256], to[256]; char* out = (char*)malloc(strlen(h) + 8); int o, n = 0; const char* e;
+    if (!out) return 0;
+    if (toGet && !s_istarts(h + 3, "HEAD;") && (e = strchr(h + 3, ';')) != 0) { o = snprintf(out, 8, "\1%c;GET", h[1]); h = e; } else { out[0] = *h++; o = 1; }
+    url_host(next, to, sizeof(to));
+    for (; *h; h = e)
+    {
+        e = strchr(h, '\n'); e = e ? e + 1 : h + strlen(h); n = (int)(e - h);
+        if (toGet && s_istarts(h, "Origin: ")) continue;
+        if (s_istarts(h, "Referer: "))
+        {
+            url_host(h + 9, from, sizeof(from));
+            const char* p = strstr(h, "://"); p = p && p < e ? p + 3 : 0;
+            while (p && p < e && *p != '/') p++;
+            if (p && p < e && !s_ieq(from, to)) { memcpy(out + o, h, (size_t)(p - h)); o += (int)(p - h); memcpy(out + o, "/\r\n", 3); o += 3; continue; }
+        }
+        memcpy(out + o, h, (size_t)n); o += n;
+    }
+    out[o] = '\0';
+    return out;
+}
+
 static int http_fetch_ex(const char* url, const char* postBody,
                          const char* contentType, const char* customUA, const char* extraHeaders,
                          HTTP_RESP* resp, DWORD timeoutMs)
 {
     char* cur = (char*)malloc(8192);
     char* nextUrl = (char*)malloc(8192);
+    char* hopHdr = 0;
     if (!cur || !nextUrl)
     {
         if (cur) free(cur);
@@ -2154,7 +2201,7 @@ static int http_fetch_ex(const char* url, const char* postBody,
             memset(resp, 0, sizeof(HTTP_RESP));
             s_copy(resp->finalUrl, cur, sizeof(resp->finalUrl));
             s_copy(resp->errorMsg, "Blocked by tracker protection", sizeof(resp->errorMsg));
-            free(cur); free(nextUrl);
+            free(cur); free(nextUrl); if (hopHdr) free(hopHdr);
             return 0;
         }
         for (int attempt = 0; attempt < maxTry; attempt++)
@@ -2173,13 +2220,14 @@ static int http_fetch_ex(const char* url, const char* postBody,
         }
         if (!ok)
         {
-            free(cur); free(nextUrl);
+            free(cur); free(nextUrl); if (hopHdr) free(hopHdr);
             return 0;
         }
 
         if ((resp->statusCode == 301 || resp->statusCode == 302 || resp->statusCode == 303 ||
              resp->statusCode == 307 || resp->statusCode == 308) && resp->location[0])
         {
+            int toGet = 0; char* o;
             resolve_rel_url(cur, resp->location, nextUrl, 8192);
             if (resp->body) { free(resp->body); resp->body = 0; }
             if (extraHeaders && s_istrstr(extraHeaders, "Authorization:"))
@@ -2191,13 +2239,20 @@ static int http_fetch_ex(const char* url, const char* postBody,
             }
             s_copy(cur, nextUrl, 8192);
             if (resp->statusCode == 301 || resp->statusCode == 302 || resp->statusCode == 303)
-                curPost = 0;
+            {
+                curPost = 0; toGet = 1;
+            }
+            if (extraHeaders && extraHeaders[0] == '\1' && (o = hop_headers(extraHeaders, toGet, nextUrl)) != 0)
+            {
+                if (hopHdr) free(hopHdr);
+                extraHeaders = hopHdr = o;
+            }
             continue;
         }
-        free(cur); free(nextUrl);
+        free(cur); free(nextUrl); if (hopHdr) free(hopHdr);
         return 1;
     }
-    free(cur); free(nextUrl);
+    free(cur); free(nextUrl); if (hopHdr) free(hopHdr);
     s_copy(resp->errorMsg, "Too many HTTP(S) redirects", sizeof(resp->errorMsg));
     return 0;
 }
@@ -8558,7 +8613,7 @@ static int auth_oauth_start_device(void)
     if (!g_auth) return 0;
     if (!g_auth->clientId[0])
     {
-        s_copy(g_auth->lastMsg, "Enter Google OAuth Client ID first (or import cookies.txt below).", sizeof(g_auth->lastMsg));
+        s_copy(g_auth->lastMsg, "고급 설정에 클라이언트 ID를 먼저 넣으세요.", sizeof(g_auth->lastMsg));
         return 0;
     }
     char ecid[256], body[640];
@@ -8589,8 +8644,7 @@ static int auth_oauth_start_device(void)
             g_auth->deviceExpireUnix = browser_unix_now() + (uint64_t)(expIn > 60 ? expIn : 1800);
             g_auth->lastPollTickMs = GetTickCount();
             g_auth->devicePending = 1;
-            snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg),
-                     "Open %s on phone/PC and enter code: %s", g_auth->verifyUrl, g_auth->userCode);
+            g_auth->lastMsg[0] = '\0';
             ok = 1;
         }
         else
@@ -8617,7 +8671,7 @@ static int auth_oauth_poll_token(void)
     if (browser_unix_now() > g_auth->deviceExpireUnix)
     {
         g_auth->devicePending = 0;
-        s_copy(g_auth->lastMsg, "Device code expired. Click Start Google Device Sign-In again.", sizeof(g_auth->lastMsg));
+        s_copy(g_auth->lastMsg, "코드의 유효 시간이 지났습니다. 다시 시작하세요.", sizeof(g_auth->lastMsg));
         return 0;
     }
 
@@ -8647,9 +8701,9 @@ static int auth_oauth_poll_token(void)
             g_auth->oauthSignedIn = 1;
             g_auth->devicePending = 0;
             auth_oauth_fetch_profile();
-            snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg), "Signed in to Google as %s (%s)!",
-                     g_auth->userName[0] ? g_auth->userName : "Google Account",
-                     g_auth->userEmail[0] ? g_auth->userEmail : "OAuth Active");
+            snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg), "%s (%s) 계정으로 로그인했습니다.",
+                     g_auth->userName[0] ? g_auth->userName : "Google",
+                     g_auth->userEmail[0] ? g_auth->userEmail : "-");
             signedIn = 1;
         }
         else if (wa_json_extract_str(js, "error", err, sizeof(err)))
@@ -8709,119 +8763,76 @@ static void auth_import_cookies_dialog(TAB_STATE* t)
     (void)t;
 }
 
+/* A page of our own, shown by the page engine if it is on */
+static void load_own_page(TAB_STATE* t, const char* url, const char* html, const char* status)
+{
+    if (!g_engineOn) { load_virtual_html(t, url, html, status); return; }
+    s_copy(t->url, url, MAX_URL);
+    t->tlsVer = 0; t->tlsInfo[0] = '\0'; t->headers[0] = '\0';
+    if (t->rawBody) free(t->rawBody);
+    t->rawLen = (DWORD)strlen(html);
+    if (!(t->rawBody = (BYTE*)malloc(t->rawLen + 1))) { t->rawLen = 0; return; }
+    memcpy(t->rawBody, html, t->rawLen + 1);
+    s_copy(t->contentType, "text/html; charset=utf-8", sizeof(t->contentType));
+    t->httpStatus = 200; t->scrollY = 0;
+    page_open(t);
+    parse_html_document(t, (const char*)t->rawBody, t->rawLen, 0, 0);
+    s_copy(t->status, status, sizeof(t->status));
+}
+
 static void load_about_account(TAB_STATE* t)
 {
+    SBUF b;
     if (!g_auth) auth_init_and_load();
-    char* html = (char*)malloc(16384);
-    if (!html) return;
-    int o = 0;
-
-    int signedIn = wa_has_google_session(g_auth);
-    o += snprintf(html + o, 16384 - (size_t)o,
-        "<html><head><title>Google &amp; YouTube Account</title></head><body>"
-        "<header><h1>Google &amp; YouTube Sign-In &amp; Cookie Manager</h1>"
-        "<p class=\"lead\">Official Google OAuth 2.0 Device Sign-In (TV Flow) + Netscape cookies.txt + HTTP Cookie Jar</p></header>"
-        "<nav><a href=\"about:home\">Home</a> | <a href=\"https://www.youtube.com/\">YouTube</a> | "
-        "<a href=\"about:yt-subs\">My Subscriptions</a> | <a href=\"about:yt-liked\">Liked Videos</a> | "
-        "<a href=\"about:yt-playlists\">My Playlists</a> | <a href=\"https://www.google.com/?hl=en\">Google</a></nav><hr>");
-
-    if (g_auth->lastMsg[0])
-        o += snprintf(html + o, 16384 - (size_t)o, "<blockquote><b>Status:</b> %s</blockquote>", g_auth->lastMsg);
-
-    /* Current Account Status */
-    o += snprintf(html + o, 16384 - (size_t)o, "<h2>Current Sign-In Status</h2><ul>");
-    if (signedIn)
-    {
-        o += snprintf(html + o, 16384 - (size_t)o, "<li><b>Google/YouTube Session:</b> SIGNED IN (%s%s%s)</li>",
-                      g_auth->oauthSignedIn ? "OAuth 2.0" : "",
-                      (g_auth->oauthSignedIn && g_auth->cookieSignedIn) ? " + " : "",
-                      g_auth->cookieSignedIn ? "Cookies" : "");
-        if (g_auth->userName[0] || g_auth->userEmail[0])
-            o += snprintf(html + o, 16384 - (size_t)o, "<li><b>Google Profile:</b> %s (%s)</li>",
-                          g_auth->userName[0] ? g_auth->userName : "User",
-                          g_auth->userEmail[0] ? g_auth->userEmail : "Verified");
-        if (g_auth->channelTitle[0])
-            o += snprintf(html + o, 16384 - (size_t)o, "<li><b>YouTube Channel:</b> %s (Subscribers: %s)</li>",
-                          g_auth->channelTitle, g_auth->channelSubs[0] ? g_auth->channelSubs : "N/A");
-        o += snprintf(html + o, 16384 - (size_t)o,
-                      "<li><b>Actions:</b> <a href=\"about:yt-subs\">Open My Subscriptions</a> | "
-                      "<a href=\"about:yt-liked\">Liked Videos</a> | "
-                      "<a href=\"about:yt-playlists\">My Playlists</a> | "
-                      "<a href=\"about:auth-signout\">Sign Out</a></li>");
-    }
-    else
-    {
-        o += snprintf(html + o, 16384 - (size_t)o,
-                      "<li><b>Google/YouTube Session:</b> Not signed in (Guest mode)</li>");
-    }
-    o += snprintf(html + o, 16384 - (size_t)o,
-                  "<li><b>Cookie Jar:</b> %d active cookies | <b>Session Storage:</b> <code>%s/jgos_session.dat</code></li></ul><hr>",
-                  g_auth->cookieCount, g_auth->storageDir);
-
-    /* Method 1: Official Google OAuth 2.0 Device Flow (Smart TV Login) */
-    o += snprintf(html + o, 16384 - (size_t)o,
-        "<h2>Method 1: Official Google OAuth 2.0 Device Sign-In (Smart TV Style)</h2>"
-        "<p>Works with 2FA &amp; Passkeys! Create a Google Cloud OAuth Client ID (Type: <b>TVs and Limited Input devices</b>), "
-        "save it below (or in <code>%s/google_oauth.cfg</code>), then click Start.</p>", g_auth->storageDir);
+    if (!g_auth || !sb_init(&b, 16384)) return;
+    int in = g_auth->oauthSignedIn || (g_auth->cookieSignedIn && yt_webIn != 0);     /* YouTube may have ended the session */
+    sb_add(&b, "<!DOCTYPE html><html lang=\"ko\"><head><meta charset=\"utf-8\"><title>Google 계정</title><style>"
+        "body{margin:0;background:#f0f4f9;color:#1f1f1f;font:14px/1.6 sans-serif}main{max-width:560px;margin:40px auto;background:#fff;border-radius:24px;padding:32px 36px}"
+        "h1{font-size:26px;font-weight:400;margin:0 0 6px}h2{font-size:15px;margin:26px 0 6px}p{margin:6px 0}.g{color:#5f6368}"
+        ".b{display:block;text-align:center;text-decoration:none;border-radius:22px;padding:10px 0;margin:12px 0;font-weight:500;background:#0b57d0;color:#fff}"
+        ".b.w{background:#fff;color:#0b57d0;border:1px solid #747775}.n{background:#e8f0fe;border-radius:12px;padding:10px 14px;margin:14px 0}"
+        ".c{font-size:38px;font-weight:700;letter-spacing:4px;text-align:center;margin:10px 0}.l a{margin-right:18px;color:#0b57d0}"
+        "details{margin-top:24px;border-top:1px solid #e0e0e0;padding-top:12px}summary{color:#5f6368}input{width:100%;box-sizing:border-box;padding:8px;margin:4px 0 10px;border:1px solid #747775;border-radius:6px}"
+        "input[type=submit]{width:auto;padding:8px 20px}code{font-size:12px}</style></head><body><main><h1>Google 계정</h1>");
+    if (g_auth->lastMsg[0]) { sb_add(&b, "<p class=\"n\">"); sb_esc(&b, g_auth->lastMsg); sb_add(&b, "</p>"); }
 
     if (g_auth->devicePending && g_auth->userCode[0])
     {
-        o += snprintf(html + o, 16384 - (size_t)o,
-            "<blockquote><b>ACTION REQUIRED ON PHONE / PC:</b><br>"
-            "1. Open <code>%s</code> on your phone or PC browser<br>"
-            "2. Enter verification code: <b><code>%s</code></b><br>"
-            "3. Approve Google/YouTube access — this browser checks automatically every %ds! "
-            "<a href=\"about:oauth-poll\">[Check Approval Now]</a></blockquote>",
-            g_auth->verifyUrl, g_auth->userCode, g_auth->pollIntervalSec);
+        sb_add(&b, "<p>휴대폰이나 다른 컴퓨터에서 아래 주소를 열고 코드를 넣은 뒤 허용을 누르세요.</p><p style=\"text-align:center\"><b>");
+        sb_esc(&b, g_auth->verifyUrl); sb_add(&b, "</b></p><div class=\"c\">"); sb_esc(&b, g_auth->userCode);
+        sb_add(&b, "</div><p class=\"g\">허용하면 이 화면이 저절로 바뀝니다.</p><a class=\"b w\" href=\"about:oauth-poll\">지금 확인</a>");
     }
-
-    o += snprintf(html + o, 16384 - (size_t)o,
-        "<form action=\"about:oauth-save\" method=\"get\">"
-        "<p>OAuth Client ID: <input type=\"text\" name=\"cid\" value=\"%s\" placeholder=\"xxxx.apps.googleusercontent.com\"></p>"
-        "<p>OAuth Client Secret: <input type=\"password\" name=\"csec\" value=\"%s\" placeholder=\"GOCSPX-...\"></p>"
-        "<p><input type=\"submit\" value=\"Save OAuth Client\"></p></form>"
-        "<p><a href=\"about:oauth-start\"><b>[Start Google Device Sign-In (Get Code)]</b></a></p><hr>",
-        g_auth->clientId, g_auth->clientSecret);
-
-    /* Method 2: Netscape cookies.txt / Raw Cookie Header Import */
-    o += snprintf(html + o, 16384 - (size_t)o,
-        "<h2>Method 2: Google Search &amp; YouTube Cookie Session (cookies.txt)</h2>"
-        "<p>Enables signed-in <code>www.google.com</code> web search + YouTube cookies! Export Netscape <code>cookies.txt</code> "
-        "(or paste a single <code>Cookie: SID=...; SAPISID=...</code> header line from Chrome/Edge DevTools) into "
-        "<code>%s/cookies.txt</code> for automatic sign-in on startup, or click below:</p>"
-        "<p><a href=\"about:auth-reload-cookies\"><b>[Reload %s/cookies.txt]</b></a> | "
-        "<a href=\"about:auth-import-cookies\"><b>[Import cookies.txt File...]</b></a> | "
-        "<a href=\"about:auth-clear-cookies\">[Clear Cookie Jar]</a> | "
-        "<a href=\"about:auth-signout\">[Full Sign Out]</a></p><hr>",
-        g_auth->storageDir, g_auth->storageDir);
-
-    /* Method 3: Active Cookie Jar Viewer */
-    o += snprintf(html + o, 16384 - (size_t)o,
-        "<h2>Method 3: Active HTTP Cookie Jar (%d cookies)</h2>"
-        "<p>Standard websites using <code>Set-Cookie</code> / <code>&lt;form method=post&gt;</code> stay logged in automatically.</p>",
-        g_auth->cookieCount);
-    if (g_auth->cookieCount > 0)
+    else if (in)
     {
-        o += snprintf(html + o, 16384 - (size_t)o, "<ul>");
-        int shown = 0;
-        for (int i = 0; i < WA_MAX_COOKIES && shown < 20 && o < 15500; i++)
-        {
-            const WA_COOKIE* c = &g_auth->cookies[i];
-            if (!c->used) continue;
-            o += snprintf(html + o, 16384 - (size_t)o, "<li><code>%s%s</code> — <b>%s</b> (%s)</li>",
-                          c->domain, c->path, c->name, c->secure ? "Secure" : "HTTP");
-            shown++;
-        }
-        if (g_auth->cookieCount > shown)
-            o += snprintf(html + o, 16384 - (size_t)o, "<li>... and %d more cookies</li>", g_auth->cookieCount - shown);
-        o += snprintf(html + o, 16384 - (size_t)o, "</ul>");
+        sb_add(&b, "<p>로그인되어 있습니다.");
+        if (g_auth->userName[0] || g_auth->userEmail[0]) { sb_add(&b, " <b>"); sb_esc(&b, g_auth->userName); sb_add(&b, "</b> "); sb_esc(&b, g_auth->userEmail); }
+        sb_add(&b, "</p>");
+        if (g_auth->channelTitle[0]) { sb_add(&b, "<p class=\"g\">YouTube 채널: "); sb_esc(&b, g_auth->channelTitle); sb_add(&b, "</p>"); }
+        sb_add(&b, "<p class=\"l\"><a href=\"https://www.youtube.com/\">YouTube</a>");
+        sb_add(&b, g_auth->oauthSignedIn ? "<a href=\"about:yt-subs\">구독</a><a href=\"about:yt-liked\">좋아요 표시한 동영상</a><a href=\"about:yt-playlists\">재생목록</a>"
+                                         : "<a href=\"https://www.youtube.com/feed/subscriptions\">구독</a>");
+        sb_add(&b, "<a href=\"about:drive\">Drive</a></p>");
+        if (!g_auth->cookieSignedIn || !yt_webIn) sb_add(&b, "<p class=\"g\">코드로 로그인했습니다. YouTube 첫 화면까지 내 계정으로 보려면 아래로도 로그인하세요.</p><a class=\"b\" href=\"" GOOGLE_SIGNIN_URL "\">Google 화면에서 로그인</a>");
+        sb_add(&b, "<a class=\"b w\" href=\"about:auth-signout\">로그아웃</a>");
     }
-    o += snprintf(html + o, 16384 - (size_t)o, "</body></html>");
-
-    load_virtual_html(t, "about:account", html,
-                      signedIn ? "Google/YouTube Signed In | Account & Cookie Manager"
-                               : "Google/YouTube Sign-In | Choose OAuth Device Login or Import cookies.txt");
-    free(html);
+    else
+        sb_add(&b, "<p class=\"g\">한 번 로그인하면 YouTube에서도 로그인되고, 브라우저를 껐다 켜도 유지됩니다.</p>"
+                   "<a class=\"b\" href=\"" GOOGLE_SIGNIN_URL "\">Google 계정으로 로그인</a>");
+    if (!g_auth->oauthSignedIn && !g_auth->devicePending)
+    {
+        sb_add(&b, "<h2>Google이 이 브라우저를 거부하면</h2>");
+        sb_add(&b, g_auth->clientId[0] ? "<p class=\"g\">휴대폰에서 코드로 허용하는 방법입니다. 비밀번호를 여기에 넣지 않습니다.</p><a class=\"b w\" href=\"about:oauth-start\">휴대폰으로 코드 로그인</a>"
+                                       : "<p class=\"g\">휴대폰에서 코드로 허용하는 방법이 있습니다. 처음 한 번 아래 고급 설정에 클라이언트 ID를 넣어야 합니다.</p>");
+    }
+    sb_add(&b, "<details><summary>고급 설정</summary><form action=\"about:oauth-save\" method=\"get\"><p>클라이언트 ID (유형: TV 및 입력 제한 기기)</p><input type=\"text\" name=\"cid\" placeholder=\"xxxx.apps.googleusercontent.com\" value=\"");
+    sb_esc(&b, g_auth->clientId);
+    sb_add(&b, "\"><p>클라이언트 보안 비밀</p><input type=\"password\" name=\"csec\" placeholder=\"");
+    sb_add(&b, g_auth->clientSecret[0] ? "저장되어 있음" : "GOCSPX-...");
+    sb_add(&b, "\"><input type=\"submit\" value=\"저장\"></form><p class=\"l\"><a href=\"about:auth-reload-cookies\">cookies.txt 다시 읽기</a><a href=\"about:auth-import-cookies\">cookies.txt 고르기</a><a href=\"about:auth-clear-cookies\">쿠키 모두 지우기</a></p><p class=\"g\">쿠키 ");
+    sb_int(&b, g_auth->cookieCount);
+    sb_add(&b, "개, 저장 위치 <code>"); sb_esc(&b, g_auth->storageDir); sb_add(&b, "/jgos_session.dat</code></p></details></main></body></html>");
+    load_own_page(t, "about:account", b.p, in ? "Google: signed in" : "Google: not signed in");
+    free(b.p);
 }
 
 /* Parse YouTube Data API v3 JSON items into YT_VIDEO_ITEM grid */
@@ -10052,7 +10063,7 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
     }
     t->certHost[0] = '\0';
     t->driveApp = 0;
-    if (!s_istrstr(clean, "jgview=1")) drive_route(clean, clean, sizeof(clean));
+    if (!s_istrstr(clean, "jgview=1") && !is_signin_url(clean)) drive_route(clean, clean, sizeof(clean));
     if (s_ieq(clean, "about:home"))      load_modern_home(t);
     else if (s_ieq(clean, "about:js") || s_ieq(clean, "about:video")) load_about_js(t);
     else if (s_ieq(clean, "about:html5")) load_about_html5(t);
@@ -10077,7 +10088,7 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
             if (extract_query_param(clean, "csec", csec, sizeof(csec)) && csec[0])
                 s_copy(g_auth->clientSecret, csec, sizeof(g_auth->clientSecret));
             auth_save_disk();
-            s_copy(g_auth->lastMsg, "Saved Google OAuth Client credentials to disk. Click Start Google Device Sign-In!", sizeof(g_auth->lastMsg));
+            s_copy(g_auth->lastMsg, "저장했습니다. 이제 휴대폰으로 코드 로그인을 누르세요.", sizeof(g_auth->lastMsg));
         }
         load_about_account(t);
     }
@@ -10089,7 +10100,7 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
     else if (s_ieq(clean, "about:oauth-poll"))
     {
         if (!auth_oauth_poll_token() && g_auth && g_auth->devicePending)
-            s_copy(g_auth->lastMsg, "Still waiting for approval on google.com/device...", sizeof(g_auth->lastMsg));
+            s_copy(g_auth->lastMsg, "아직 허용되지 않았습니다.", sizeof(g_auth->lastMsg));
         load_about_account(t);
     }
     else if (s_ieq(clean, "about:auth-reload-cookies"))
@@ -10122,7 +10133,7 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
     }
     else if (s_ieq(clean, "about:auth-clear-cookies"))
     {
-        if (g_auth) { wa_clear_cookies(g_auth); auth_save_disk(); s_copy(g_auth->lastMsg, "Cleared all cookies from Cookie Jar.", sizeof(g_auth->lastMsg)); }
+        if (g_auth) { wa_clear_cookies(g_auth); auth_save_disk(); s_copy(g_auth->lastMsg, "쿠키를 모두 지웠습니다.", sizeof(g_auth->lastMsg)); }
         load_about_account(t);
     }
     else if (s_ieq(clean, "about:auth-signout"))
@@ -10155,20 +10166,13 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
             s_copy(fullUrl, "https://www.google.com/imghp?hl=en", sizeof(fullUrl));
         }
 
-        /* Intercept accounts.google.com -> built-in Official OAuth Device Sign-In & Cookie Manager */
-        if (s_istrstr(fullUrl, "accounts.google.com"))
-        {
-            if (g_auth)
-                s_copy(g_auth->lastMsg, "Redirected from accounts.google.com — sign in below via Google OAuth Device Code or cookies.txt.", sizeof(g_auth->lastMsg));
-            load_about_account(t);
-            if (pushHist) tab_push_history(t, t->url);
-            if (t == g_tabs[g_activeTab]) sync_url_bar_from_active();
-            return;
-        }
-
         /* Stop active video prefetch & Keep-Alive socket BEFORE opening a new page TLS connection */
         if (t->video) wv_close(t->video);
         yt_ka_close();
+
+        /* The address of a sign-in page names other sites (continue=...): none of the pages of our own below */
+        int signIn = is_signin_url(fullUrl);
+        if (signIn) goto fetch_page;
 
         /* Live Naver Webtoon Reader (comic.naver.com / m.comic.naver.com) */
         if (s_istrstr(fullUrl, "comic.naver.com") && !postBody)
@@ -10303,6 +10307,7 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
             }
         }
 
+fetch_page:;
         char from[MAX_URL + 700]; char* real = fullUrl; char* longUrl = 0;
         if (t->navLong && strlen(fullUrl) + 1 >= sizeof(fullUrl) && memcmp(t->navLong, fullUrl, strlen(fullUrl)) == 0) { longUrl = real = t->navLong; t->navLong = 0; }
         req_from(fromPage ? t->url : 0, real, 't', postBody ? "POST" : "GET", 0, from, sizeof(from));
@@ -10327,6 +10332,21 @@ static void tab_load(TAB_STATE* t, const char* targetUrl, int pushHist, const ch
             fetched = http_fetch(plain, postBody, resp, 7500);
         }
         g_topNav--;
+        if (fetched && signIn && !is_signin_url(resp->finalUrl) && s_autoNavDepth < 5)
+        {
+            char h[256]; url_host(resp->finalUrl, h, sizeof(h));
+            if (is_youtube_host(h))         /* signed in: on to the YouTube page of our own */
+            {
+                s_copy(fullUrl, resp->finalUrl, sizeof(fullUrl));
+                if (resp->body) free(resp->body);
+                free(resp);
+                auth_save_disk();
+                s_autoNavDepth++;
+                tab_navigate_ex(t, fullUrl, pushHist, 0);
+                s_autoNavDepth--;
+                return;
+            }
+        }
         if (!fetched && resp->badHost[0])
         {
             SBUF b;

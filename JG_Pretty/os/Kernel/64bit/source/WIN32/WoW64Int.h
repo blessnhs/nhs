@@ -101,6 +101,8 @@ typedef struct WOW64_STATE {
     // what the program is doing, for the log
     DWORD             runStart, runTick, runLines, runOpens;
     char              runFile[96];
+    WORD              lostName[64][64];             // last texts WideCharToMultiByte could not keep (lost_add)
+    DWORD             lostNext;
     struct { DWORD tid, call; } runThread[16];      // call: thunk number + 1, bit 31 = still inside
 } WOW64_STATE;
 

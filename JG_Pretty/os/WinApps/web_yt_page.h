@@ -559,6 +559,7 @@ static void yt_comment_page(YTP* p)
 /* ---- The parts around the content ---- */
 static int yt_dark;                     /* set before a page is made */
 static char yt_me[8];                   /* first letter of the signed-in name, empty: nobody */
+static char yt_myPic[300];                /* the picture of the account */
 static void yt_top(YTP* p, const char* title, const char* query, const char* bodyClass, int nav)
 {
     static const struct { const char *href, *name, *icon; } n[3] = {
@@ -570,7 +571,7 @@ static void yt_top(YTP* p, const char* title, const char* query, const char* bod
               "<div class=\"sf\"><form action=\"/results\" method=\"get\"><input type=\"text\" name=\"search_query\" autocomplete=\"off\" placeholder=\"\xEA\xB2\x80\xEC\x83\x89\"");
     yt_attr(p, "value", query);
     sb_add(b, "><button type=\"submit\">" YI_FIND "</button></form><a class=\"ib\" href=\"jgyt:mic\">" YI_MIC "</a></div><div class=\"r\"><a class=\"ib\" href=\"jgyt:set\">" YI_DOTS "</a>");
-    if (yt_me[0]) { sb_add(b, "<a class=\"me0\" href=\"jgyt:login\">"); sb_esc(b, yt_me); sb_add(b, "</a>"); }
+    if (yt_me[0]) { sb_add(b, "<a class=\"me0\" href=\"jgyt:login\">"); if (yt_myPic[0]) { sb_add(b, "<img width=\"32\" height=\"32\" style=\"border-radius:16px;display:block\" alt=\"\""); yt_attr(p, "src", yt_myPic); sb_add(b, ">"); } else sb_esc(b, yt_me); sb_add(b, "</a>"); }
     else sb_add(b, "<a class=\"in1\" href=\"jgyt:login\">" YI_USER "<span>\xEB\xA1\x9C\xEA\xB7\xB8\xEC\x9D\xB8</span></a>");
     sb_add(b, "</div></div><div class=\"sd\">");
     for (int i = 0; i < 3; i++)

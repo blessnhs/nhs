@@ -440,7 +440,7 @@ static JSValue qjs_loc_get_href(JSContext* ctx, JSValueConst tv)
 {
     (void)tv;
     JS_ENGINE* js = get_eng(ctx);
-    char buf[768]; buf[0] = '\0';
+    char buf[2048]; buf[0] = '\0';
     if (js && js->host.on_get_url) js->host.on_get_url(js->host.userCtx, buf, sizeof(buf));
     return JS_NewString(ctx, buf);
 }
@@ -460,7 +460,7 @@ static JSValue qjs_loc_nav_fn(JSContext* ctx, JSValueConst tv, int argc, JSValue
     (void)tv;
     if (argc > 0) return qjs_loc_set_href(ctx, JS_UNDEFINED, argv[0]);
     JS_ENGINE* js = get_eng(ctx);
-    char buf[768]; buf[0] = '\0';
+    char buf[2048]; buf[0] = '\0';
     if (js && js->host.on_get_url && js->host.on_navigate)
     {
         js->host.on_get_url(js->host.userCtx, buf, sizeof(buf));
