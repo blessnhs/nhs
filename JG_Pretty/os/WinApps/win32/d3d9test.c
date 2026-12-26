@@ -10,6 +10,8 @@ typedef struct { u32 style; void* proc; int a, b; void *inst, *icon, *cur, *br; 
 API u32   STD RegisterClassA(const WNDCLASS*);
 API void* STD CreateWindowExA(u32, const char*, const char*, u32, int, int, int, int, void*, void*, void*, void*);
 API BOOL  STD ShowWindow(void*, int);
+API int   STD SetWindowLongA(void*, int, int);
+static int active;      // WM_ACTIVATEAPP has come
 API BOOL  STD PeekMessageA(void*, void*, u32, u32, u32);
 API BOOL  STD TranslateMessage(const void*);
 API int   STD DispatchMessageA(const void*);
@@ -33,6 +35,7 @@ static volatile int quit;
 
 static int STD proc(void* h, u32 m, u32 w, u32 l)
 {
+    if (m == 0x1C) active = (int)w;
     if (m == 2 || (m == 0x100 && w == 27)) { quit = 1; PostQuitMessage(0); return 0; }
     return DefWindowProcA(h, m, w, l);
 }
@@ -93,14 +96,16 @@ void STD __attribute__((force_align_arg_pointer)) WinMainCRTStartup(void)
     if (full) { W = 1024; H = 768; }
     WNDCLASS wc = { 0, (void*)proc, 0, 0, GetModuleHandleA(NULL), NULL, NULL, NULL, NULL, "d3d9test" };
     RegisterClassA(&wc);
-    void* w = CreateWindowExA(0, "d3d9test", "Direct3D 9", 0x10CF0000, 60, 60, W, H, NULL, NULL, wc.inst, NULL);
-    ShowWindow(w, 5);
+    void* w = CreateWindowExA(0, "d3d9test", "Direct3D 9", full ? 0xCF0000 : 0x10CF0000, 60, 60, W, H, NULL, NULL, wc.inst, NULL);
+    // full screen: as some games do it, without ShowWindow. Direct3D has to make the window the active one
+    if (full) SetWindowLongA(w, -16, 0x90000008); else ShowWindow(w, 5);
     void* (STD* create)(u32) = (void* (STD*)(u32))GetProcAddress(LoadLibraryA("d3d9.dll"), "Direct3DCreate9");
     int (STD* backend)(int) = (int (STD*)(int))GetProcAddress(LoadLibraryA("d3d9.dll"), "JG_D3D9Backend");
     int (STD* input)(void*, u32, const void*, void**, void*) = (int (STD*)(void*, u32, const void*, void**, void*))GetProcAddress(LoadLibraryA("dinput8.dll"), "DirectInput8Create");
     if (!create || !(d3 = create(32))) { MessageBoxA(w, "d3d9.dll was not found in WinApps/SysWOW64", "d3d9test", 0); ExitProcess(1); }
     u32 pp[14] = { full ? (u32)W : 0, full ? (u32)H : 0, full ? 22 : 0, 1, 0, 0, 1, (u32)w, !full, 1, 75, 0, 0, 1 };
     if (VT(d3, 16, int, (void*, u32, u32, void*, u32, void*, void**))(d3, 0, 1, w, 0x40, pp, &dev)) { MessageBoxA(w, "CreateDevice failed", "d3d9test", 0); ExitProcess(1); }
+    OutputDebugStringA(active ? "d3d9test: the window is active\n" : "d3d9test: the window is NOT active\n");
     sc_pp = pp;
     compare(backend, w);
     int byGpu = backend && backend(1), wasG = 0;

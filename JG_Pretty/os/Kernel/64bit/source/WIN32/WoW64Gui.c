@@ -175,6 +175,9 @@ static void window_shown(DWORD hwnd)
     send_msg(hwnd, 0x07, 0, 0);
     if (win64(hwnd)) send_msg(hwnd, 0x05, 0, ((DWORD)p->clientH << 16) | (DWORD)p->clientW);
 }
+// Going to the full screen makes the window the active one, also when the program never calls ShowWindow
+void wow_activate_window(DWORD hwnd) { WIN32_WINDOW* p = win64(hwnd); if (p) p->visible = TRUE; window_shown(hwnd); }
+static void window_active(DWORD hwnd) { WIN32_WINDOW* p = win64(hwnd); if (p && p->visible) window_shown(hwnd); }
 
 static DWORD create_window(DWORD* a, DWORD dlgProc)
 {
@@ -238,6 +241,7 @@ H(SetWindowPos)
     if (w->isChild) { if (!(a[6] & 1) || !(a[6] & 2)) { WIN32_CONTROL* c = &p->controls[w->ctrlIdx]; if (!(a[6] & 2)) { c->x = (int)a[2]; c->y = (int)a[3]; } if (!(a[6] & 1)) { c->w = (int)a[4]; c->h = (int)a[5]; } } return 1; }
     W64("SetWindowPos", a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
     if (a[6] & 0x40) { W64("ShowWindow", a[0], 1); window_shown(a[0]); }
+    else if (!(a[6] & 0x10)) window_active(a[0]);       // without SWP_NOACTIVATE
     return 1;
 }
 H(MoveWindow)
@@ -279,7 +283,11 @@ H(SetWindowLongA)
         case -6:  w->inst = a[2]; break;
         case -8:  w->parent = a[2]; break;
         case -12: w->id = a[2]; break;
-        case -16: if (!p->isChild) p->style = a[2]; break;
+        case -16:
+            if (p->isChild) break;
+            p->style = a[2];
+            if ((a[2] & W32_WS_VISIBLE) && !p->visible) W64("ShowWindow", a[0], 1);
+            break;
         case -20: w->exStyle = a[2]; break;
         case -21: p->userData = a[2]; break;
     }
@@ -342,6 +350,9 @@ H(EnumChildWindows)
 }
 H(GetWindowThreadProcessId) { if (a[1]) *(DWORD*)P32(a[1]) = wow_teb()[8]; return winx(a[0]) ? gui()->uiTid : 0; }
 H(GetActiveWindow)  { (void)a; WIN32_WINDOW* w = win64(A32(wow_proc()->activeHwnd)); return w ? A32(wow_proc()->activeHwnd) : 0; }
+H(SetForegroundWindow) { QWORD r = W64("SetForegroundWindow", a[0]); window_active(a[0]); return r; }
+H(BringWindowToTop) { return h32_SetForegroundWindow(a); }
+H(SetFocus)         { QWORD r = W64("SetFocus", (QWORD)(long)(int)a[0]); window_active(a[0]); return r; }
 H(SetActiveWindow)  { DWORD o = A32(wow_proc()->activeHwnd); if (win64(a[0])) W64("SetForegroundWindow", a[0]); return o; }
 H(GetLastActivePopup) { return a[0]; }
 H(GetWindowPlacement)
@@ -1486,11 +1497,11 @@ const WOW64_SIG gs_vWoW64GuiSigs[] = {
     C(GetWindowLongA, 2), C(SetWindowLongA, 3), C(GetWindowWord, 2), C(SetWindowWord, 3), C(GetParent, 1), C(SetParent, 2), C(IsChild, 2),
     C(GetWindow, 2), A_(GetTopWindow, 1, ret0), C(FindWindowA, 2), A_(FindWindowExA, 4, ret0), C(EnumWindows, 2), C(EnumThreadWindows, 3),
     C(EnumChildWindows, 3), C(GetWindowThreadProcessId, 2), A_(AttachThreadInput, 3, ret1), C(GetActiveWindow, 0), C(SetActiveWindow, 1),
-    A_(GetForegroundWindow, 0, GetActiveWindow), D(SetForegroundWindow, 1), D(BringWindowToTop, 1), C(GetLastActivePopup, 1),
+    A_(GetForegroundWindow, 0, GetActiveWindow), C(SetForegroundWindow, 1), C(BringWindowToTop, 1), C(GetLastActivePopup, 1),
     D(IsWindow, 1), D(IsWindowVisible, 1), C(IsWindowEnabled, 1), D(EnableWindow, 2), D(IsIconic, 1), D(IsZoomed, 1), A_(IsWindowUnicode, 1, ret0),
     A_(OpenIcon, 1, ret1), C(WindowFromPoint, 2), C(ChildWindowFromPoint, 3), D(ScreenToClient, 2), D(ClientToScreen, 2), C(MapWindowPoints, 4),
     C(SetPropA, 3), C(GetPropA, 2), C(RemovePropA, 2), D(AdjustWindowRect, 3), D(AdjustWindowRectEx, 4), D(GetDesktopWindow, 0),
-    A_(GetShellWindow, 0, ret0), D(GetFocus, 0), D(SetFocus, 1), C(GetCapture, 0), D(SetCapture, 1), D(ReleaseCapture, 0),
+    A_(GetShellWindow, 0, ret0), D(GetFocus, 0), C(SetFocus, 1), C(GetCapture, 0), D(SetCapture, 1), D(ReleaseCapture, 0),
     C(BeginPaint, 2), C(EndPaint, 2), D(GetDC, 1), A_(GetDCEx, 3, CreateDCA), D(ReleaseDC, 2), A_(GetWindowDC, 1, CreateDCA),
     A_(WindowFromDC, 1, GetActiveWindow), A_(FlashWindow, 2, ret0), A_(ScrollWindow, 5, ret0), A_(SetWindowRgn, 3, ret1),
     A_(MonitorFromWindow, 2, ret1), A_(MonitorFromPoint, 3, ret1), A_(PaintDesktop, 1, ret1),

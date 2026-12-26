@@ -263,7 +263,7 @@ static int net_head(NET_REQ* r)
         memcpy(copy, r->raw, r->headerEnd);
         if (!(r->resp = (HTTP_RESP*)calloc(1, sizeof(HTTP_RESP)))) { free(copy); return 1; }
         r->resp->noCookies = r->extra && r->extra[0] == '\1' && r->extra[1] == 'n';
-        http_finalize_response(copy, r->headerEnd, r->headerEnd, r->host, r->resp);
+        http_finalize_response(copy, r->headerEnd, r->headerEnd, r->host, r->isHttps, r->resp);
         s_copy(r->resp->finalUrl, r->url, sizeof(r->resp->finalUrl));
         r->streaming = 1;
         if (r->flags & NET_SOCKET) { r->contentLen = -1; r->isChunked = 0; }
@@ -297,7 +297,7 @@ static void net_finish(NET_REQ* r, int eof)
     p->noCookies = r->extra && r->extra[0] == '\1' && r->extra[1] == 'n';
     if (reuse) ka_checkin(r->isHttps, r->host, r->port, r->fd, r->tls); else ka_close_conn(r->fd, r->tls);
     r->fd = -1; r->tls = 0; r->raw = 0; r->resp = p;
-    if (!r->headerEnd || !http_finalize_response(raw, r->total, r->headerEnd, r->host, p)) { if (!r->headerEnd) free(raw); net_end(r, 0, "The answer of the server is not complete"); return; }
+    if (!r->headerEnd || !http_finalize_response(raw, r->total, r->headerEnd, r->host, r->isHttps, p)) { if (!r->headerEnd) free(raw); net_end(r, 0, "The answer of the server is not complete"); return; }
     code = p->statusCode;
     if ((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && p->location[0] && !(r->flags & NET_MANUAL))
     {

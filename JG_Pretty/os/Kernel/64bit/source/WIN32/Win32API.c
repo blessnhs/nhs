@@ -2978,8 +2978,17 @@ static W32_HANDLE WIN32_ABI w32_GlobalReAlloc(W32_HANDLE hMem, QWORD dwBytes, DW
 static void WIN32_ABI w32_GetSystemTimeAsFileTime(QWORD* lpFT)
 {
     if (!lpFT) return;
-    // Epoch offset + ticks in 100ns units
-    *lpFT = 134100000000000000ULL + GetTickCount() * 10000ULL;
+    // The clock of the computer, read once, and the ticks since then (100 ns units since 1601)
+    static QWORD base;
+    if (!base)
+    {
+        WORD y = 2026; BYTE mo = 1, d = 1, dow = 0, h = 0, mi = 0, s = 0;
+        ReadRTCDate(&y, &mo, &d, &dow); ReadRTCTime(&h, &mi, &s);
+        QWORD yy = y - (mo <= 2), days = yy * 365 + yy / 4 - yy / 100 + yy / 400 + (153 * (QWORD)(mo > 2 ? mo - 3 : mo + 9) + 2) / 5 + d - 1;
+        QWORD sec = (days - 584694) * 86400ULL + h * 3600ULL + mi * 60ULL + s;     // 584694: 1601-01-01
+        base = sec * 10000000ULL - GetTickCount() * 10000ULL;
+    }
+    *lpFT = base + GetTickCount() * 10000ULL;
 }
 static DWORD WIN32_ABI w32_GetEnvironmentVariableA(const char* lpName, char* lpBuf, DWORD nSize)
 {

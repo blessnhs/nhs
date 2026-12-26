@@ -1358,12 +1358,43 @@ static tls_u32 ws_tls_tick(void) { return (tls_u32)GetTickCount(); }
 
 #define CERT_ERROR "Certificate problem"        /* start of the error text, see tls_client.h */
 
-static uint64_t browser_unix_now(void)
+/* The clock of the computer shows the local time and says nothing about the zone. Servers tell the real time (Date), the
+   difference is the zone. Until the first answer: Korea. */
+void qjs_set_clock(long long unixMs, int zoneMinutes);
+static int64_t g_clockOff = -9 * 3600;      /* UTC = clock of the computer + this */
+static int g_clockKnown;                    /* 1: from http, 2: from https */
+static uint64_t browser_local_now(void)
 {
     SYSTEMTIME st;
     memset(&st, 0, sizeof(st));
     GetLocalTime(&st);
     return wa_civil_to_unix(st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+}
+static uint64_t browser_unix_now(void) { return browser_local_now() + (uint64_t)g_clockOff; }
+static void browser_set_script_clock(void)
+{
+    int64_t zone = (-g_clockOff + (g_clockOff < 0 ? 450 : -450)) / 900 * 15;
+    if (zone < -720 || zone > 840) zone = 540;          /* the clock of the computer is simply wrong */
+    qjs_set_clock((long long)browser_unix_now() * 1000, (int)zone);
+}
+static void browser_check_token(void);
+/* A stored answer can carry an old Date, never a later one */
+static void browser_learn_clock(uint64_t server, int https)
+{
+    int64_t off;
+    if (server < 1782864000ULL || server > 4102444800ULL) return;
+    off = (int64_t)server - (int64_t)browser_local_now();
+    if (g_clockKnown > (https ? 2 : 1) || (g_clockKnown == (https ? 2 : 1) && off < g_clockOff + 5)) return;
+    if (!g_clockKnown)
+    {
+        char s[80];
+        snprintf(s, sizeof(s), "the clock of the computer is %d minutes from UTC", (int)(-off / 60));
+        JG_WriteDebugLog("WEB", s);
+    }
+    g_clockKnown = https ? 2 : 1;
+    g_clockOff = off;
+    browser_set_script_clock();
+    browser_check_token();
 }
 /* For the validity period of certificates; a clock that is obviously wrong counts as no clock */
 static tls_u64 browser_tls_clock(void)
@@ -1796,7 +1827,7 @@ static int http_unbrotli(const BYTE* in, DWORD len, BYTE** out, DWORD* outLen)
     return 1;
 }
 
-static int http_finalize_response(BYTE* raw, DWORD total, DWORD headerEnd, const char* host, HTTP_RESP* resp)
+static int http_finalize_response(BYTE* raw, DWORD total, DWORD headerEnd, const char* host, int isHttps, HTTP_RESP* resp)
 {
     raw[total] = '\0';
     if (headerEnd > 0)
@@ -1812,9 +1843,11 @@ static int http_finalize_response(BYTE* raw, DWORD total, DWORD headerEnd, const
     resp->statusCode = atoi(sp);
 
     int isChunked = 0, isGzip = 0, isBr = 0;
-    uint64_t serverNow = 0;
+    uint64_t serverNow = 0; int aged = 0;
     for (DWORD i = 0; i + 40 < headerEnd && !serverNow; i++)
-        if (raw[i] == '\n' && s_istarts((const char*)raw + i + 1, "Date:")) { serverNow = wa_parse_date((const char*)raw + i + 6, 32); break; }
+        if (raw[i] == '\n' && s_istarts((const char*)raw + i + 1, "Date:")) serverNow = wa_parse_date((const char*)raw + i + 6, 32);
+    for (DWORD i = 0; i + 5 < headerEnd && !aged; i++) aged = raw[i] == '\n' && s_istarts((const char*)raw + i + 1, "Age:");
+    if (!aged) browser_learn_clock(serverNow, isHttps);
     if (headerEnd > 0)
     {
         DWORD pos = 0;
@@ -2074,7 +2107,7 @@ static int http_fetch_once_ex(const char* url, const char* postBody,
 
         resp->incomplete = (headerEnd > 0) &&
                            ((contentLen >= 0 && !isChunked && total < headerEnd + (DWORD)contentLen) || (isChunked && !ct.done));
-        return http_finalize_response(raw, total, headerEnd, host, resp);
+        return http_finalize_response(raw, total, headerEnd, host, isHttps, resp);
     }
 
     free(req);
@@ -8389,6 +8422,7 @@ static void auth_try_load_file(const char* path, int kind) /* 0=session, 1=oauth
 
 static void auth_init_and_load(void)
 {
+    browser_set_script_clock();
     if (!g_auth) g_auth = wa_create();
     if (!g_auth) return;
 
@@ -8434,6 +8468,8 @@ static void auth_init_and_load(void)
     auth_try_load_file(p, 2);
 }
 
+/* A stored time that is too far ahead comes from another clock: ask for a new token */
+static void browser_check_token(void) { if (g_auth && g_auth->tokenExpireUnix > browser_unix_now() + 7200) g_auth->tokenExpireUnix = 1; }
 static int auth_oauth_refresh_if_needed(void)
 {
     if (!g_auth || !g_auth->oauthSignedIn) return 0;

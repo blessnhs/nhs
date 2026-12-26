@@ -123,9 +123,21 @@ double strtod(const char* s, char** end)
     return neg ? -val : val;
 }
 
+/* The clock of the scripts: the browser sets it from the clock of the computer and of the servers (qjs_set_clock) */
+static long long g_clockMs = 1798761600000LL;      /* 2027-01-01, until it is set */
+static uint32_t g_clockTick;
+static int g_clockZone;                            /* minutes east of UTC */
+void qjs_set_clock(long long unixMs, int zoneMinutes) { g_clockMs = unixMs; g_clockTick = GetTickCount(); g_clockZone = zoneMinutes; }
+static long long clock_ms(void)
+{
+    uint32_t gone = GetTickCount() - g_clockTick;
+    if (gone > 0x40000000U) { g_clockMs += gone; g_clockTick += gone; gone = 0; }
+    return g_clockMs + gone;
+}
+
 time_t time(time_t* t)
 {
-    time_t v = (time_t)(GetTickCount() / 1000U) + 1766200000LL;
+    time_t v = clock_ms() / 1000;
     if (t) *t = v;
     return v;
 }
@@ -135,9 +147,11 @@ int gettimeofday(struct timeval* tv, void* tz)
     (void)tz;
     if (tv)
     {
-        uint32_t ms = GetTickCount();
-        tv->tv_sec = (long long)(ms / 1000U) + 1766200000LL;
-        tv->tv_usec = (long)((ms % 1000U) * 1000U);
+        long long ms = clock_ms();
+        uint32_t lo, hi;
+        __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
+        tv->tv_sec = ms / 1000;
+        tv->tv_usec = (long)((ms % 1000) * 1000 + lo % 1000);      /* also the seed of Math.random */
     }
     return 0;
 }
@@ -145,17 +159,31 @@ int gettimeofday(struct timeval* tv, void* tz)
 struct tm* gmtime_r(const time_t* t, struct tm* out)
 {
     if (!out) return (struct tm*)0;
-    long long s = t ? (long long)(*t) : 0;
+    long long s = t ? (long long)(*t) : 0, days = s / 86400, r = s % 86400, era, y;
+    unsigned doe, yoe, doy, mp;
+    if (r < 0) { r += 86400; days--; }
     memset(out, 0, sizeof(*out));
-    out->tm_sec = (int)(s % 60);
-    out->tm_min = (int)((s / 60) % 60);
-    out->tm_hour = (int)((s / 3600) % 24);
-    out->tm_year = 126;
-    out->tm_mon = 11;
-    out->tm_mday = 20;
+    out->tm_sec = (int)(r % 60); out->tm_min = (int)(r / 60 % 60); out->tm_hour = (int)(r / 3600);
+    out->tm_wday = (int)(((days + 4) % 7 + 7) % 7);
+    days += 719468;
+    era = (days >= 0 ? days : days - 146096) / 146097;
+    doe = (unsigned)(days - era * 146097);
+    yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    mp = (5 * doy + 2) / 153;
+    out->tm_mday = (int)(doy - (153 * mp + 2) / 5 + 1);
+    out->tm_mon = (int)(mp < 10 ? mp + 2 : mp - 10);
+    y = (long long)yoe + era * 400 + (out->tm_mon <= 1);
+    out->tm_year = (int)(y - 1900);
     return out;
 }
-struct tm* localtime_r(const time_t* t, struct tm* out) { return gmtime_r(t, out); }
+struct tm* localtime_r(const time_t* t, struct tm* out)
+{
+    time_t v = (t ? *t : 0) + g_clockZone * 60LL;
+    if (!gmtime_r(&v, out)) return (struct tm*)0;
+    out->tm_gmtoff = g_clockZone * 60L;
+    return out;
+}
 struct tm* gmtime(const time_t* t) { static struct tm s; return gmtime_r(t, &s); }
 struct tm* localtime(const time_t* t) { static struct tm s; return localtime_r(t, &s); }
 
@@ -163,7 +191,14 @@ struct tm* localtime(const time_t* t) { static struct tm s; return localtime_r(t
 static uint64_t f64_bits(double x) { uint64_t b; memcpy(&b, &x, 8); return b; }
 static double bits_f64(uint64_t b) { double x; memcpy(&x, &b, 8); return x; }
 
-time_t mktime(struct tm* tm) { (void)tm; return time((time_t*)0); }
+/* Without the zone: QuickJS takes the difference of mktime(gmtime()) and mktime(localtime()) */
+time_t mktime(struct tm* tm)
+{
+    long long y = tm->tm_year + 1900LL - (tm->tm_mon <= 1), era = (y >= 0 ? y : y - 399) / 400;
+    unsigned yoe = (unsigned)(y - era * 400), mp = (unsigned)(tm->tm_mon + (tm->tm_mon > 1 ? -2 : 10));
+    unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + (153 * mp + 2) / 5 + (unsigned)tm->tm_mday - 1;
+    return (era * 146097 + (long long)doe - 719468) * 86400 + tm->tm_hour * 3600LL + tm->tm_min * 60LL + tm->tm_sec;
+}
 int clock_gettime(int clk, struct timespec* ts)
 {
     (void)clk;

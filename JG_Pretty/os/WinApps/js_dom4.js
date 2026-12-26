@@ -568,3 +568,61 @@ started=(function(f){ return function(){ f(); aim(); doc.querySelectorAll('ifram
 
 /* Names of styles are asked for all the time */
 kebab=(function(f){ var m=new Map(); return function(k){ var v=m.get(k); if(v===undefined) m.set(k,v=f(k)); return v; }; })(kebab);
+/* The interfaces of objects that exist here, by the names of the standard. Pages ask for PluginArray, Navigator.prototype and so on
+   without looking whether they are there. Only names of what the browser really has: no WebGL, USB or sound graph. */
+(function(){
+  var N=g.navigator, P=g.performance, def=Object.defineProperty, OP=Object.prototype, has=OP.hasOwnProperty;
+  function make(n,B){ var C=has.call(g,n)&&g[n]; if(typeof C==='function') return C; C=B?class extends B{ constructor(k){ throw new TypeError('Illegal constructor'); } }:class{ constructor(k){ throw new TypeError('Illegal constructor'); } }; def(C,'name',{value:n,configurable:true}); def(C.prototype,Symbol.toStringTag,{value:n,configurable:true}); pub({[n]:C}); return C; }
+  /* moves what one object has to its interface: functions as they are, values as getters. on...: can be set */
+  function adopt(n,o,B,keep){
+    var C=make(n,B), p=C.prototype; if(!o) return;
+    Reflect.ownKeys(o).forEach(function(k){
+      var d=Reflect.getOwnPropertyDescriptor(o,k); if(!d.configurable||typeof k!=='string'||/^\d|^_/.test(k)||keep&&keep.test(k)) return;
+      if(k==='length'&&Array.isArray(o)) return;
+      if(typeof d.value==='function'&&!/^on/.test(k)) def(p,k,{value:d.value,writable:true,enumerable:true,configurable:true});
+      else if(d.get||d.set) def(p,k,{get:d.get,set:d.set,enumerable:true,configurable:true});
+      else{ var v=d.value, s=/^on/.test(k)||k==='metadata'||k==='playbackState'||k==='scrollRestoration'; if(s) return; def(p,k,{get:function(){ return v; },set:undefined,enumerable:true,configurable:true}); def(Reflect.getOwnPropertyDescriptor(p,k).get,'name',{value:'get '+k,configurable:true}); }
+      delete o[k];
+    });
+    Object.setPrototypeOf(o,p); return o;
+  }
+  /* a list without entries, not an Array */
+  function empty(n,m){ var o={}, C=make(n), p=C.prototype; def(p,'length',{get:function length(){ return 0; },enumerable:true,configurable:true}); def(p,Symbol.iterator,{value:Array.prototype[Symbol.iterator],writable:true,configurable:true}); m.forEach(function(k){ def(p,k,{value:k==='refresh'?function(){}:function(){ return null; },writable:true,enumerable:true,configurable:true}); def(p[k],'name',{value:k,configurable:true}); }); Object.setPrototypeOf(o,p); return o; }
+  N.plugins=empty('PluginArray',['item','namedItem','refresh']); N.mimeTypes=empty('MimeTypeArray',['item','namedItem']);
+  ['Plugin','MimeType','PermissionStatus','BatteryManager','GeolocationPosition','GeolocationCoordinates','GeolocationPositionError','DOMRectList','TimeRanges','MediaError','IdleDeadline','HTMLAllCollection','MediaList','CSSRuleList','StyleSheetList','LockManager','Lock'].forEach(function(n){ make(n,/Status|Battery/.test(n)?EventTarget:undefined); });
+  N.productSub='20030107'; N.vendorSub=''; if(!N.getGamepads) N.getGamepads=function getGamepads(){ return [null,null,null,null]; };
+  adopt('Permissions',N.permissions); (function(p,q){ p.query=function query(o){ return q.call(this,o).then(function(r){ Object.setPrototypeOf(r,PermissionStatus.prototype); return r; }); }; })(Permissions.prototype,Permissions.prototype.query);
+  (function(q){ N.getBattery=function getBattery(){ return q.call(N).then(function(r){ Object.setPrototypeOf(r,BatteryManager.prototype); return r; }); }; })(N.getBattery);
+  adopt('Geolocation',N.geolocation); adopt('MediaDevices',N.mediaDevices,EventTarget); adopt('StorageManager',N.storage); adopt('LockManager',N.locks); adopt('NetworkInformation',N.connection,EventTarget);
+  adopt('MediaSession',N.mediaSession); adopt('CredentialsContainer',N.credentials); adopt('Clipboard',N.clipboard,EventTarget); adopt('UserActivation',N.userActivation); adopt('NavigatorUAData',N.userAgentData);
+  if(g.screen){ adopt('ScreenOrientation',g.screen.orientation,EventTarget); g.screen.isExtended=false; adopt('Screen',g.screen); }
+  if(!g.MediaMetadata) pub({MediaMetadata:class MediaMetadata{ constructor(o){ o=o||{}; this.title=String(o.title||''); this.artist=String(o.artist||''); this.album=String(o.album||''); this.artwork=o.artwork||[]; } }});
+  adopt('External',g.external); adopt('PerformanceTiming',P.timing); adopt('PerformanceNavigation',P.navigation);
+  /* entries of the performance list */
+  (function(){
+    var E=make('PerformanceEntry'), K={mark:make('PerformanceMark',E),measure:make('PerformanceMeasure',E),navigation:make('PerformanceNavigationTiming',make('PerformanceResourceTiming',E)),resource:g.PerformanceResourceTiming,paint:make('PerformancePaintTiming',E)}, js=function toJSON(){ return Object.assign({},this); };
+    function kind(e){ if(e&&typeof e==='object'&&Object.getPrototypeOf(e)===OP){ delete e.toJSON; Object.setPrototypeOf(e,(K[e.entryType]||E).prototype); } return e; }
+    def(E.prototype,'toJSON',{value:js,writable:true,enumerable:true,configurable:true});
+    ['getEntries','getEntriesByType','getEntriesByName'].forEach(function(k){ var f=P[k]; P[k]={[k]:function(a,b){ return f.call(P,a,b).map(kind); }}[k]; }); ['mark','measure'].forEach(function(k){ var f=P[k]; P[k]={[k]:function(a,b,c){ return kind(f.call(P,a,b,c)); }}[k]; });
+  })();
+  adopt('Performance',P,EventTarget); adopt('Navigator',N,undefined,/^clipboard$|^userAgent$/);
+  ['locationbar','menubar','personalbar','scrollbars','statusbar','toolbar'].forEach(function(k){ if(!(k in g)) pub({[k]:adopt('BarProp',{visible:true})}); });
+  /* Storage.prototype.setItem.call(localStorage,...) */
+  (function(){
+    var p=make('Storage').prototype, own=new Map(); [g.localStorage,g.sessionStorage].forEach(function(s){ if(!s) return; var f={}; ['getItem','setItem','removeItem','clear','key'].forEach(function(k){ f[k]=s[k]; }); own.set(s,f); });
+    ['getItem','setItem','removeItem','clear','key'].forEach(function(k){ def(p,k,{value:{[k]:function(a,b){ var f=own.get(this); if(!f) throw new TypeError('Illegal invocation'); return k==='setItem'?f[k](a,b):f[k](a); }}[k],writable:true,enumerable:true,configurable:true}); });
+    own.forEach(function(f,s){ try{ Object.setPrototypeOf(s,p); }catch(e){} });
+  })();
+  /* kinds that are made in many places: known by what they have */
+  function kinds(n,B,f){ var C=make(n,B); if(!has.call(C,Symbol.hasInstance)) def(C,Symbol.hasInstance,{value:function(o){ return o!==null&&typeof o==='object'&&(OP.isPrototypeOf.call(C.prototype,o)||!!f(o)); },configurable:true}); }
+  kinds('FileList',undefined,function(o){ return Array.isArray(o)&&typeof o.item==='function'&&o.length>0&&o[0] instanceof File; });
+  kinds('MutationRecord',undefined,function(o){ return 'addedNodes' in o&&'target' in o&&'type' in o; });
+  kinds('TextMetrics',undefined,function(o){ return typeof o.width==='number'&&'actualBoundingBoxAscent' in o; });
+  kinds('ValidityState',undefined,function(o){ return typeof o.valid==='boolean'; });
+  kinds('StyleSheet',undefined,function(o){ return typeof CSSStyleSheet==='function'&&o instanceof CSSStyleSheet; });
+  Object.setPrototypeOf(DSP,make('DOMStringMap').prototype);
+  if(!('srcElement' in Event.prototype)) def(Event.prototype,'srcElement',{get:function srcElement(){ return this.target; },set:function(v){},enumerable:true,configurable:true});
+  if(!('minLength' in HTMLInputElement.prototype)) [HTMLInputElement,HTMLTextAreaElement].forEach(function(C){ def(C.prototype,'minLength',{get:function(){ var v=parseInt(this.getAttribute('minlength'),10); return v>=0?v:-1; },set:function(v){ this.setAttribute('minlength',v); },enumerable:true,configurable:true}); });
+  /* functions without a name */
+  [doc,N,P,g.history,g.location].concat(Object.getOwnPropertyNames(g).map(function(n){ if(!/^[A-Z]/.test(n)) return; var d=Object.getOwnPropertyDescriptor(g,n); return d&&typeof d.value==='function'?d.value.prototype:undefined; })).forEach(function(o){ if(o) Object.getOwnPropertyNames(o).forEach(function(k){ var d=Object.getOwnPropertyDescriptor(o,k), f=d&&d.value; if(typeof f==='function'&&f.name===''&&f.fileName==='<dom>') def(f,'name',{value:k,configurable:true}); }); });
+})();

@@ -806,6 +806,7 @@ H(dd_SetMode)
     g->mw = w; g->mh = h; g->mbpp = bpp;
     has_mode_window(g);
     DebugLog_Write("WOW64", "Display mode %dx%dx%d, scale %d", w, h, bpp, g->st->proc->fsScale);
+    if (g->st->proc->fsW) wow_activate_window(A32(g->st->proc->fsHwnd));
     return DD_OK;
 }
 H(dd_VidMem)     { if (a[2]) *(DWORD*)P32(a[2]) = 64 * 1024 * 1024; if (a[3]) *(DWORD*)P32(a[3]) = 48 * 1024 * 1024; return DD_OK; }

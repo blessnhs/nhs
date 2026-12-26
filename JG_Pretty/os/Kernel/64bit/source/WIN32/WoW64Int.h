@@ -169,6 +169,7 @@ const BYTE* wow_find_resource(WOW64_MODULE* m, DWORD type, DWORD name, DWORD* si
 
 // WoW64Gui.c
 BOOL  wow_gui_init(WOW64_STATE* st);
+void  wow_activate_window(DWORD hwnd);              // makes it visible and sends WM_ACTIVATEAPP and so on, once
 
 // WoW64Com.c: DirectDraw and DirectSound
 BOOL  wow_com_init(WOW64_STATE* st);

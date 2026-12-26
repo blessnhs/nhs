@@ -263,10 +263,11 @@ class DOMTokenList{
   forEach(f,t){ this.l.forEach(f,t); } toString(){ return this.value; } supports(){ return true; }
   [Symbol.iterator](){ return this.l[Symbol.iterator](); }
 }
+var DSP={};   /* its prototype, see js_dom4.js */
 function dataset(el){
   function n(k){ return 'data-'+k.replace(/[A-Z]/g,function(c){ return '-'+c.toLowerCase(); }); }
-  return new Proxy({},{
-    get:function(t,k){ if(typeof k!=='string') return undefined; var v=el.getAttribute(n(k)); return v===null?undefined:v; },
+  return new Proxy(Object.create(DSP),{
+    get:function(t,k){ if(typeof k!=='string') return t[k]; var v=el.getAttribute(n(k)); return v===null?t[k]:v; },
     set:function(t,k,v){ el.setAttribute(n(k),String(v)); return true; },
     has:function(t,k){ return typeof k==='string'&&el.hasAttribute(n(k)); },
     deleteProperty:function(t,k){ el.removeAttribute(n(k)); return true; },

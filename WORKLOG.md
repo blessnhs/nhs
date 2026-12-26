@@ -1,6 +1,9 @@
 # 작업 내역
 
 ## 2026-12-26
+- **브라우저 스크립트의 시계가 1년 틀리던 문제 수정** (`QuickJS/qjs_compat.c`, `webbrowser.c`): 고정 날짜 대신 PC 시계와 서버 시각을 쓰고 시간대를 정한다. 표준 인터페이스 이름 추가(`js_dom4.js`, `PluginArray` 등). 네이버 이미지 문자 실패의 유력한 원인, 실제 네이버 미확인. `Doc/JGOS_브라우저_네이버_로그인.md`
+- **King's Bounty 검은 화면의 원인 수정** (`WoW64Gui.c`, `WoW64Com.c`): 전체 화면을 켤 때 창 활성화 메시지를 보내지 않던 것. 실제 PC 미확인. `Doc/JGOS_게임_KingsBounty_실행검토.md`
+- 커널의 `GetSystemTimeAsFileTime`이 고정 날짜 대신 PC 시계를 쓰도록 수정
 - King's Bounty 검은 화면 조사(원인 미확정): 32비트 프로그램의 큰 파일 읽기를 줄이고(점프 후 16KB, 읽은 곳 8군데 기억), 멈춘 곳을 알 수 있게 5초마다 `[WOW64] RUN` 줄과 첫 화면/밝은 점 수를 로그에 남긴다. `Doc/JGOS_게임_KingsBounty_실행검토.md`
 - **네이버 자동입력 방지 문자가 계속 틀리던 문제 수정 (실제 네이버 미확인)** (`webbrowser.c`, `web_net.h`, `web_view.h`, `js_dom.js`, `Doc/JGOS_브라우저_네이버_로그인.md`): 저장하지 말라는 이미지를 다시 쓰던 것, 폼에서 한글 일부가 깨지던 것, 마우스 이벤트 표시를 고침
   - 페이지의 스크립트 오류와 받지 못한 파일을 `JGOSDBG.LOG`에 `[WEB]`로 기록(입력 내용은 기록하지 않음)
