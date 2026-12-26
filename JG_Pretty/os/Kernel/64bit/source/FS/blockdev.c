@@ -22,6 +22,7 @@ const char* BlockDev_BusName(BLOCKDEV_BUS bus)
         case BLOCKDEV_BUS_IDE:  return "IDE";
         case BLOCKDEV_BUS_USB:  return "USB";
         case BLOCKDEV_BUS_NVME: return "NVMe";
+        case BLOCKDEV_BUS_NET:  return "Network";
         default:                return "DISK";
     }
 }

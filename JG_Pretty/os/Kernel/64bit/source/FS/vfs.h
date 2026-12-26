@@ -16,7 +16,8 @@ typedef enum
     VFS_FS_EXFAT   = 2,
     VFS_FS_FAT32   = 3,
     VFS_FS_FAT16   = 4,
-    VFS_FS_EXT     = 5     // Linux ext2/3/4, read only
+    VFS_FS_EXT     = 5,    // Linux ext2/3/4, read only
+    VFS_FS_SMB     = 6     // a shared folder of another computer (smb.c)
 } VFS_FSTYPE;
 
 typedef struct tagVfsDirEntry
@@ -64,6 +65,8 @@ DWORD VFS_GetGeneration(void);
 DWORD VFS_GetDriverFolderChanges(void);         // counts the files written below X:/WinApps/Drivers
 int   VFS_GetVolumeCount(void);
 int   VFS_CopyVolumeSnapshot(VFS_VOLUME_INFO* volumes);
+int   VFS_CopyAllVolumes(VFS_VOLUME_INFO* volumes);    // with the shared folders of other computers
+void  VFS_VolumesChanged(void);
 BOOL VFS_GetVolumeInfo(int index, VFS_VOLUME_INFO* outInfo);
 char VFS_GetDefaultDriveLetter(void);
 // Free and total bytes of the volume that path is on. FALSE if there is no such volume or it cannot be read.

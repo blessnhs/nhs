@@ -144,6 +144,7 @@ DLLIMP int     SetBkMode(HDC hdc, int mode);
 DLLIMP DWORD   SetTextColor(HDC hdc, DWORD color);
 DLLIMP int     TextOutA(HDC hdc, int x, int y, const char* str, int len);
 DLLIMP DWORD   GetTickCount(void);
+DLLIMP char*   GetCommandLineA(void);
 DLLIMP void    GetLocalTime(SYSTEMTIME* st);
 DLLIMP void*   CreateFileA(const char* name, DWORD access, DWORD share, void* sec, DWORD disp, DWORD flags, void* tmpl);
 DLLIMP int     ReadFile(void* h, void* buf, DWORD len, DWORD* done, void* ov);
@@ -444,6 +445,14 @@ static int exact_name(const char* name)
     return name[0] && strlen(name) < 126;
 }
 
+/* 다른 컴퓨터의 공유 폴더. 휴지통을 두지 않는다. */
+static int is_network(const char* path)
+{
+    for (int i = 0; i < g.volCount; i++)
+        if (low(g.vols[i].letter) == low(path[0])) return strcmp(g.vols[i].busName, "Network") == 0;
+    return 0;
+}
+
 /* 커널은 리눅스 파일 시스템을 읽기만 한다 */
 static int is_readonly(const char* path)
 {
@@ -638,7 +647,7 @@ static int list_trash(JG_DIR_ENTRY* out, TRASH_ITEM* item)
         char root[16];
         int n;
         snprintf(root, sizeof(root), "%c:/" TRASH_DIR, g.vols[v].letter);
-        if (is_readonly(root)) continue;
+        if (is_readonly(root) || is_network(root)) continue;
         JG_DIR_ENTRY* box = list_dir(root, &n);
         for (int i = 0; i < n && count < MAX_TRASH; i++)
         {
@@ -857,7 +866,8 @@ static void build_tree(void)
         char size[24];
         format_size(size, sizeof(size), vol->sizeMB * 1024 * 1024);
         snprintf(t->path, sizeof(t->path), "%c:/", vol->letter);
-        snprintf(t->label, sizeof(t->label), "%c: %s  %s", vol->letter, vol->isUsb ? "USB" : vol->fsName, size);
+        if (is_network(t->path)) snprintf(t->label, sizeof(t->label), "%c: %s (공유)", vol->letter, vol->devName);
+        else snprintf(t->label, sizeof(t->label), "%c: %s  %s", vol->letter, vol->isUsb ? "USB" : vol->fsName, size);
         t->depth = 0; t->isDrive = 1;
         t->expanded = is_expanded(t->path);
         if (t->expanded) add_tree(t->path, 1);
@@ -1314,8 +1324,8 @@ static void press(int id)
         case B_PASTE:   paste(); break;
         case B_RENAME:  begin_rename(); break;
         case B_DELETE:
-            /* 휴지통 안에서나 Shift를 누른 채로는 바로 지운다. 먼저 묻는다. */
-            if (in_trash() || GetKeyState(VK_SHIFT) || (strlen(g.path) > 12 && s_contains(g.path, ":/" TRASH_DIR "/"))) open_dialog(DLG_DELETE);
+            /* 휴지통 안, 공유 폴더에서나 Shift를 누른 채로는 바로 지운다. 먼저 묻는다. */
+            if (in_trash() || is_network(g.path) || GetKeyState(VK_SHIFT) || (strlen(g.path) > 12 && s_contains(g.path, ":/" TRASH_DIR "/"))) open_dialog(DLG_DELETE);
             else { end_input(); trash_selected(); }
             break;
         case B_RESTORE: restore_items(0); break;
@@ -2008,6 +2018,15 @@ static LRESULT ExplorerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         jg_ime_commit(&g.ime);
         fit_buffer();
         refresh_volumes(0);
+        const char* c = GetCommandLineA();          /* explorer.exe Z:/ : 그 폴더를 연다 */
+        for (int i = (int)strlen(c) - 1; i > 0; i--)
+            if (c[i] == ' ' && c[i + 1] && c[i + 2] == ':')
+            {
+                char dir[MAX_PATH_LEN];
+                s_copy(dir, c + i + 1, sizeof(dir));
+                if (strlen(dir) <= 3) { set_expanded(dir, 1); go(dir, 1); }
+                break;
+            }
         compose();
         return 0;
     }

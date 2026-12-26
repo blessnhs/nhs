@@ -11,6 +11,7 @@
 #include "../Keyboard.h"
 #include "../MultiProcessor.h"
 #include "../FS/vfs.h"
+#include "../FS/smb.h"
 #include "../PCI.h"
 #include "../USB/usb.h"
 #include "../USB/usb_hc.h"
@@ -2900,10 +2901,10 @@ static DWORD WIN32_ABI w32_GetDriveTypeA(const char* root)
     char path[256];
     Win32_NormalizePath(root && root[0] ? root : ".", path, sizeof(path));
     VFS_VOLUME_INFO volumes[VFS_MAX_VOLUMES];
-    int count = VFS_CopyVolumeSnapshot(volumes);
+    int count = VFS_CopyAllVolumes(volumes);
     for (int i = 0; i < count; ++i)
         if (volumes[i].letter == path[0] || volumes[i].letter + ('a' - 'A') == path[0])
-            return volumes[i].bus == BLOCKDEV_BUS_USB ? 2 : 3;
+            return volumes[i].bus == BLOCKDEV_BUS_USB ? 2 : volumes[i].bus == BLOCKDEV_BUS_NET ? 4 : 3;
     return 1;
 }
 static W32_BOOL WIN32_ABI w32_GetDiskFreeSpaceA(const char* root, DWORD* spc, DWORD* bps, DWORD* freeC, DWORD* totalC)
@@ -3124,7 +3125,7 @@ static int WIN32_ABI w32_JG_GetVolumes(JG_VOL_INFO* outBuf, int maxCount, int bR
     if (bRescan) VFS_RescanAll();
     if (!outBuf || maxCount <= 0) return 0;
     VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
-    int cnt = VFS_CopyVolumeSnapshot(vols);
+    int cnt = VFS_CopyAllVolumes(vols);
     if (cnt > maxCount) cnt = maxCount;
     for (int i = 0; i < cnt; i++)
     {
@@ -3138,6 +3139,19 @@ static int WIN32_ABI w32_JG_GetVolumes(JG_VOL_INFO* outBuf, int maxCount, int bR
     }
     return cnt;
 }
+
+// Shared folders of other computers (FS/smb.h). Texts are UTF-8.
+static int WIN32_ABI w32_JG_SmbConnect(const char* server, const char* share, const char* user, const char* password, int remember)
+{
+    return server && share && user && password ? SMB_Connect(server, share, user, password, remember != 0) : 0;
+}
+static int WIN32_ABI w32_JG_SmbDisconnect(int letter) { return SMB_Disconnect((char)letter) ? 1 : 0; }
+static int WIN32_ABI w32_JG_SmbShares(const char* server, const char* user, const char* password, char* out, int cap)
+{
+    return server && user && password && out && cap > 1 ? SMB_ListShares(server, user, password, out, cap) : -1;
+}
+static void WIN32_ABI w32_JG_SmbDrives(char* out, int cap) { if (out && cap > 1) SMB_List(out, cap); }
+static void WIN32_ABI w32_JG_SmbError(char* out, int cap) { if (out && cap > 1) k_strncpy(out, SMB_LastError(), cap); }
 
 static int WIN32_ABI w32_JG_ListDir(const char* path, JG_DIR_ENTRY* outBuf, int maxCount)
 {
@@ -4935,6 +4949,11 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_ListDir",                (void*)w32_JG_ListDir },
     { "JG_FileOp",                 (void*)w32_JG_FileOp },
     { "JG_LaunchFile",             (void*)w32_JG_LaunchFile },
+    { "JG_SmbConnect",             (void*)w32_JG_SmbConnect },
+    { "JG_SmbDisconnect",          (void*)w32_JG_SmbDisconnect },
+    { "JG_SmbShares",              (void*)w32_JG_SmbShares },
+    { "JG_SmbDrives",              (void*)w32_JG_SmbDrives },
+    { "JG_SmbError",               (void*)w32_JG_SmbError },
     { "JG_WriteNewFile",          (void*)w32_JG_WriteNewFile },
     { "JG_ReserveFile",           (void*)w32_JG_ReserveFile },
     { "JG_OpenUpdate",            (void*)w32_JG_OpenUpdate },

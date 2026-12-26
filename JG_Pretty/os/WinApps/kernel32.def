@@ -51,6 +51,11 @@ EXPORTS
     JG_ListDir
     JG_FileOp
     JG_LaunchFile
+    JG_SmbConnect
+    JG_SmbDisconnect
+    JG_SmbShares
+    JG_SmbDrives
+    JG_SmbError
     JG_WriteNewFile
     JG_ReserveFile
     JG_OpenUpdate

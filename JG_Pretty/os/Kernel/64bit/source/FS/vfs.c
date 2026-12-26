@@ -4,6 +4,7 @@
 #include "exfat.h"
 #include "fat32_vfs.h"
 #include "ext4.h"
+#include "smb.h"
 #include "../DynamicMemory.h"
 #include "../Synchronization.h"
 #include "../Utility.h"
@@ -57,6 +58,15 @@ int VFS_CopyVolumeSnapshot(VFS_VOLUME_INFO* volumes)
     UnlockForSpinLock(&g_volumeSnapshotLock);
     return count;
 }
+
+// With the shared folders of other computers. Only for lists that the user sees: a search on all drives must not
+// wait for a server.
+int VFS_CopyAllVolumes(VFS_VOLUME_INFO* volumes)
+{
+    return SMB_AddVolumes(volumes, VFS_CopyVolumeSnapshot(volumes));
+}
+
+void VFS_VolumesChanged(void) { g_vfsGeneration++; }
 
 static void vfs_lock(void)
 {
@@ -351,6 +361,7 @@ DWORD VFS_CountClearBits(const BYTE* bits, DWORD count)
 
 BOOL VFS_GetSpace(const char* path, QWORD* outFree, QWORD* outTotal)
 {
+    if (SMB_IsPath(path)) return SMB_GetSpace(path, outFree, outTotal);
     const char* rel = NULL;
     QWORD freeBytes = ~0ULL, total = 0;
     vfs_lock();
@@ -448,6 +459,7 @@ QWORD VFS_ToNtTime(QWORD sec) { return (sec + VFS_NT_EPOCH - VFS_UTC_OFFSET) * 1
 
 int VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries)
 {
+    if (SMB_IsPath(path)) return SMB_ListDir(path, entries, maxEntries);
     const char* safePath = path ? path : "";
     DebugLog_SetStage("VFS_ListDir:lock", safePath);
     QWORD t0 = GetTickCount();
@@ -498,6 +510,7 @@ int VFS_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries)
 
 BOOL VFS_ReadFileAt(const char* path, QWORD offset, void* buf, QWORD maxLen, QWORD* outBytesRead)
 {
+    if (SMB_IsPath(path)) return strlen(path) < VFS_MAX_PATH && SMB_ReadFileAt(path, offset, buf, maxLen, outBytesRead);
     vfs_lock();
     const char* rel = NULL;
     VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
@@ -550,10 +563,33 @@ static VFS_VOLUME* vfs_writer_volume(const VFS_WRITER* w)
     return NULL;
 }
 
+// A shared folder: the file is written under another name next to its place and gets its own name when it is complete
+static void vfs_smb_temp(const VFS_WRITER* w, char* temp)
+{
+    int i, name = 0;
+    for (i = 0; w->rel[i]; i++) if (w->rel[i] == '/' || w->rel[i] == '\\' || w->rel[i] == ':') name = i + 1;
+    MemCpy(temp, w->rel, name);
+    SPrintf(temp + name, "~jg%x.tmp", w->job.seq);
+}
+
+static BOOL vfs_smb_open(VFS_WRITER* w, const char* path, QWORD len)
+{
+    static volatile DWORD number = 0;
+    char temp[VFS_MAX_PATH + 24];
+    MemCpy(w->rel, path, strlen(path) + 1);
+    w->fsType = VFS_FS_SMB;
+    w->job.len = len;
+    w->job.seq = (DWORD)GetTickCount() * 16 + (number++ & 15);
+    vfs_smb_temp(w, temp);
+    w->open = strlen(temp) < VFS_MAX_PATH && SMB_WriteAt(temp, 0, NULL, 0, TRUE);
+    return w->open;
+}
+
 BOOL VFS_WriterOpen(VFS_WRITER* w, const char* path, QWORD len)
 {
     MemSet(w, 0, sizeof(*w));
     if (!path || strlen(path) >= VFS_MAX_PATH) return FALSE;
+    if (SMB_IsPath(path)) return vfs_smb_open(w, path, len);
     vfs_lock();
     const char* rel = NULL;
     VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
@@ -583,6 +619,14 @@ BOOL VFS_WriterOpen(VFS_WRITER* w, const char* path, QWORD len)
 // All pieces but the last one must be a multiple of 4096 bytes
 BOOL VFS_WriterWrite(VFS_WRITER* w, const void* buf, QWORD len)
 {
+    if (w->fsType == VFS_FS_SMB)
+    {
+        char temp[VFS_MAX_PATH + 24];
+        vfs_smb_temp(w, temp);
+        if (!w->open || (len && !SMB_WriteAt(temp, w->pos, buf, len, FALSE))) return FALSE;
+        w->pos += len;
+        return TRUE;
+    }
     vfs_lock();
     VFS_VOLUME* vol = w->open ? vfs_writer_volume(w) : NULL;
     BOOL ok = FALSE;
@@ -607,6 +651,14 @@ BOOL VFS_WriterWrite(VFS_WRITER* w, const void* buf, QWORD len)
 
 void VFS_WriterAbort(VFS_WRITER* w)
 {
+    if (w->fsType == VFS_FS_SMB)
+    {
+        char temp[VFS_MAX_PATH + 24];
+        vfs_smb_temp(w, temp);
+        if (w->open) SMB_Delete(temp, FALSE);
+        w->open = FALSE;
+        return;
+    }
     vfs_lock();
     VFS_VOLUME* vol = w->open ? vfs_writer_volume(w) : NULL;
     if (vol)
@@ -647,6 +699,15 @@ static BOOL vfs_in_driver_folder(const char* rel)
 // Publish the file. FALSE (and nothing left behind) if not all of its bytes were written.
 BOOL VFS_WriterClose(VFS_WRITER* w)
 {
+    if (w->fsType == VFS_FS_SMB)
+    {
+        char temp[VFS_MAX_PATH + 24];
+        vfs_smb_temp(w, temp);
+        BOOL done = w->open && w->pos == w->job.len && SMB_Rename(temp, w->rel, TRUE);
+        if (done) w->open = FALSE;
+        else VFS_WriterAbort(w);
+        return done;
+    }
     vfs_lock();
     VFS_VOLUME* vol = (w->open && w->pos == w->job.len) ? vfs_writer_volume(w) : NULL;
     BOOL ok = FALSE;
@@ -677,6 +738,7 @@ BOOL VFS_WriterClose(VFS_WRITER* w)
 BOOL VFS_ReserveFile(const char* path, QWORD len)
 {
     VFS_WRITER w;
+    if (SMB_IsPath(path)) return SMB_WriteAt(path, 0, NULL, 0, TRUE) && SMB_SetSize(path, len);
     vfs_lock();
     BOOL ok = len > 65536 && VFS_WriterOpen(&w, path, len);
     if (ok)
@@ -712,6 +774,15 @@ BOOL VFS_UpdaterOpen(VFS_WRITER* w, const char* path)
 {
     MemSet(w, 0, sizeof(*w));
     if (!path || strlen(path) >= VFS_MAX_PATH) return FALSE;
+    if (SMB_IsPath(path))
+    {
+        VFS_DIRENTRY st;
+        MemCpy(w->rel, path, strlen(path) + 1);
+        w->fsType = VFS_FS_SMB;
+        w->open = VFS_Stat(path, &st) && !st.isDir;
+        w->job.len = w->open ? st.size : 0;
+        return w->open;
+    }
     vfs_lock();
     const char* rel = NULL;
     VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
@@ -752,6 +823,8 @@ static BOOL vfs_updater_chunk(VFS_WRITER* w, VFS_VOLUME* vol, QWORD offset, cons
 
 BOOL VFS_UpdaterWriteAt(VFS_WRITER* w, QWORD offset, const void* buf, QWORD len)
 {
+    if (w->fsType == VFS_FS_SMB)
+        return w->open && offset <= w->job.len && len <= w->job.len - offset && SMB_WriteAt(w->rel, offset, buf, len, FALSE);
     const DWORD block = 4096;       // no sector is larger
     const BYTE* in = (const BYTE*)buf;
     BYTE* edge = NULL;
@@ -800,7 +873,8 @@ BOOL VFS_UpdaterWriteAt(VFS_WRITER* w, QWORD offset, const void* buf, QWORD len)
 BOOL VFS_WriteFile(const char* path, const void* buf, QWORD len)
 {
     VFS_WRITER w;
-    vfs_lock();
+    BOOL net = SMB_IsPath(path);        // no lock of the disks while a server is asked
+    if (!net) vfs_lock();
     BOOL ok = VFS_WriterOpen(&w, path, len);
     if (ok && !VFS_WriterWrite(&w, buf, len))
     {
@@ -808,7 +882,7 @@ BOOL VFS_WriteFile(const char* path, const void* buf, QWORD len)
         ok = FALSE;
     }
     if (ok) ok = VFS_WriterClose(&w);
-    vfs_unlock();
+    if (!net) vfs_unlock();
     return ok;
 }
 
@@ -816,6 +890,7 @@ BOOL VFS_WriteFile(const char* path, const void* buf, QWORD len)
 BOOL VFS_Stat(const char* path, VFS_DIRENTRY* out)
 {
     if (!path || !out || strlen(path) >= VFS_MAX_PATH) return FALSE;
+    if (SMB_IsPath(path)) return SMB_Stat(path, out);
     vfs_lock();
     const char* rel = NULL;
     VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
@@ -845,11 +920,12 @@ VFS_DIRENTRY* VFS_ListDirAll(const char* path, int* outCount)
     {
         VFS_DIRENTRY* entries = (VFS_DIRENTRY*)AllocateMemory((QWORD)cap * sizeof(VFS_DIRENTRY));
         if (!entries) return NULL;
-        vfs_lock();
+        BOOL net = SMB_IsPath(path);
+        if (!net) vfs_lock();
         int count = VFS_ListDir(path, entries, cap);
         const char* rel = NULL;
         VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
-        BOOL error = !vol;
+        BOOL error = !vol && !net;
         if (vol)
         {
             switch (vol->info.fsType)
@@ -862,7 +938,7 @@ VFS_DIRENTRY* VFS_ListDirAll(const char* path, int* outCount)
                 default: break;
             }
         }
-        vfs_unlock();
+        if (!net) vfs_unlock();
         if (count >= 0 && count < cap && !error)
         {
             *outCount = count;
@@ -889,6 +965,13 @@ static BOOL vfs_create_new(const char* path, const void* buf, QWORD len, BOOL di
     MemCpy(parent, path, split + 1);
     parent[split + 1] = '\0';
     const char* leaf = path + split + 1;
+
+    if (SMB_IsPath(path))
+    {
+        VFS_DIRENTRY st;
+        if (directory) return SMB_CreateDir(path);          // the server refuses a name that exists
+        return !SMB_Stat(path, &st) && VFS_WriteFile(path, buf, len);
+    }
 
     // Hold the recursive VFS mutex across lookup and write.
     vfs_lock();
@@ -925,6 +1008,7 @@ BOOL VFS_CreateNewDir(const char* path)
 
 BOOL VFS_DeleteFile(const char* path)
 {
+    if (SMB_IsPath(path)) return SMB_Delete(path, FALSE);
     vfs_lock();
     const char* rel = NULL;
     VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
@@ -978,6 +1062,7 @@ void VFS_PrintVolumes(void)
 
 BOOL VFS_CreateDir(const char* path)
 {
+    if (SMB_IsPath(path)) return SMB_CreateDir(path);
     vfs_lock();
     const char* rel = NULL;
     VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
@@ -1007,6 +1092,7 @@ BOOL VFS_CreateDir(const char* path)
 
 BOOL VFS_DeleteDir(const char* path)
 {
+    if (SMB_IsPath(path)) return SMB_Delete(path, TRUE);
     vfs_lock();
     const char* rel = NULL;
     VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
@@ -1165,6 +1251,7 @@ static BOOL vfs_same_file(const char* a, const char* b)
 {
     const char* ra;
     const char* rb;
+    if (SMB_IsPath(a) || SMB_IsPath(b)) return vfs_paths_equal(a, b);
     if (vfs_resolve_volume(a, &ra) != vfs_resolve_volume(b, &rb)) return FALSE;
     while (*ra == '/' || *ra == '\\') ra++;
     while (*rb == '/' || *rb == '\\') rb++;
@@ -1366,6 +1453,8 @@ BOOL VFS_DeleteRecursive(const char* path, int* outFilesDeleted, int* outDirsDel
 BOOL VFS_Rename(const char* oldPath, const char* newPath)
 {
     if (!oldPath || !newPath) return FALSE;
+    if (SMB_IsPath(oldPath) || SMB_IsPath(newPath))
+        return (!vfs_path_is_prefix(oldPath, newPath) || vfs_paths_equal(oldPath, newPath)) && SMB_Rename(oldPath, newPath, FALSE);
     vfs_lock();
     const char *from = NULL, *to = NULL;
     VFS_VOLUME* vol = vfs_resolve_volume(oldPath, &from);

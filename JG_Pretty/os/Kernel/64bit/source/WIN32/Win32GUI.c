@@ -2588,7 +2588,7 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
     nameLen = (int)strlen(name);
 
     VFS_VOLUME_INFO vols[VFS_MAX_VOLUMES];
-    int drives = VFS_CopyVolumeSnapshot(vols);
+    int drives = VFS_CopyAllVolumes(vols);
     if (drives > MAX_DRIVES) drives = MAX_DRIVES;
     RECT rDrive[MAX_DRIVES], rUp, rList, rEdit, rOk, rCancel;
     for (i = 0; i < drives; i++) SetRectangleData(14 + i * 46, WINDOW_TITLEBAR_HEIGHT + 8, 54 + i * 46, WINDOW_TITLEBAR_HEIGHT + 30, &rDrive[i]);

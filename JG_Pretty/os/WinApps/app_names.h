@@ -21,6 +21,7 @@ static const AppName appNames[] = {
     {"jgtorrent.exe","토렌트","토렌트와 마그넷으로 파일 받기",0},
     {"launcher.exe","모든 앱","이 창",1},
     {"musicplayer.exe","음악 재생","WAV, AAC",0},
+    {"netshare.exe","공유 폴더","다른 PC와 NAS의 폴더 연결",0},
     {"paint.exe","그림판","그리기, 글자, 자르기",0},
     {"pdfviewer.exe","PDF 보기","PDF 문서 읽기",0},
     {"ppsspp.exe","PSP 게임","PPSSPP 에뮬레이터",0},

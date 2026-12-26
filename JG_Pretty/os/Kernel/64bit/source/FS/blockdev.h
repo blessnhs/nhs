@@ -11,7 +11,8 @@ typedef enum
     BLOCKDEV_BUS_SATA = 0,
     BLOCKDEV_BUS_IDE  = 1,
     BLOCKDEV_BUS_USB  = 2,
-    BLOCKDEV_BUS_NVME = 3
+    BLOCKDEV_BUS_NVME = 3,
+    BLOCKDEV_BUS_NET  = 4
 } BLOCKDEV_BUS;
 
 typedef struct tagBlockDev

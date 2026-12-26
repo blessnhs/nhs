@@ -452,7 +452,7 @@ static void fe_refresh_volumes( FE_STATE* st, BOOL doRescan )
     if( doRescan )
         VFS_RescanAll();
 
-    st->volCount = VFS_CopyVolumeSnapshot(st->volumes);
+    st->volCount = VFS_CopyAllVolumes(st->volumes);
 
     if( st->volCount == 0 )
     {

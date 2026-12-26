@@ -10,6 +10,7 @@
 #include "UserSettings.h"
 #include "DebugLog.h"
 #include "FS/vfs.h"
+#include "FS/smb.h"
 #include "AUDIO/hda.h"
 #include "AUDIO/ac97.h"
 #include "USB/usb_audio.h"
@@ -401,6 +402,7 @@ void Notify_Task( void )
         BYTE bMonth, bDay, bWeek, bHour, bMinute, bSecond;
         char vcPath[ 64 ], vcDate[ 16 ];
         Sleep( 1000 );
+        SMB_Tick();
         if( dwGeneration != VFS_GetGeneration() )
         {
             Sleep( 500 );
