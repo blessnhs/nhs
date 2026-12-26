@@ -3,7 +3,7 @@
  * Service for programs that draw with the graphics unit (Direct3D 9, WinApps/win32/d3d9_gen9.h):
  * - memory that the graphics unit can reach (GGTT addresses from 0x10000000 up, far from the picture of the screen)
  * - runs one batch at a time on the render ring and waits for its end
- * - a batch that does not end: the render engine is reset and the service stays off until the next start
+ * - a batch that does not end: the render engine is reset and the program is told; after too many the service stays off
  * Commands and shaders are made by the program. The register values are those of the public documentation.
  */
 #include "i915_kbl.h"
@@ -23,6 +23,7 @@ typedef struct APPUSER { struct APPUSER* next; void* owner; } APPUSER;
 
 static MUTEX    gs_lock;
 static BOOL     gs_lockReady, gs_dead;
+static int      gs_hangs;
 static APPMEM*  gs_mem;             /* sorted by va */
 static APPUSER* gs_users;
 static QWORD    gs_scratch;         /* unused addresses lead here */
@@ -73,6 +74,14 @@ static BOOL app_ring(I915_KBL_STATE* st)
 static void app_reset(void)
 {
     int i;
+    /* the ring has to stand still before the reset, otherwise the whole computer can stop */
+    I915_KBL_Write32(RCS(I915_KBL_RING_MI_MODE), 0x01000100U);
+    app_wait(RCS(I915_KBL_RING_MI_MODE), I915_KBL_MI_MODE_IDLE, I915_KBL_MI_MODE_IDLE, 1000);
+    I915_KBL_Write32(RCS(I915_RING_HEAD), I915_KBL_Read32(RCS(I915_RING_TAIL)));
+    I915_KBL_Write32(RCS(I915_RING_HEAD), 0);
+    I915_KBL_Write32(RCS(I915_RING_TAIL), 0);
+    I915_KBL_Write32(RCS(I915_RING_CTL), 0);
+    (void)I915_KBL_Read32(RCS(I915_RING_CTL));
     I915_KBL_Write32(RCS(0xD0U), 0x00010001U);
     app_wait(RCS(0xD0U), 2U, 2U, 1000);
     for (i = 0; i < 2; i++) { I915_KBL_Write32(0x941CU, 2U); if (!app_wait(0x941CU, 2U, 0, 3000)) break; }
@@ -161,7 +170,8 @@ static void app_idle(void)          /* memory may only be given back when nothin
     if (gs_dead) return;
     if (app_wait(RCS(I915_RING_HEAD), 0x001FFFFCU, I915_KBL_GetState()->rcsRingTail, 1000000)) return;
     app_reset();
-    gs_dead = TRUE;
+    app_setup();
+    if (!app_ring(I915_KBL_GetMutableState())) gs_dead = TRUE;
 }
 BOOL I915_App_Free(void* owner, DWORD addr)
 {
@@ -222,7 +232,7 @@ static void app_hang_report(void* owner, DWORD va)
 int I915_App_Run(void* owner, DWORD va, DWORD ms)
 {
     I915_KBL_STATE* st = I915_KBL_GetMutableState();
-    volatile DWORD* fence; DWORD seq, i, t; DWORD c[16]; APPMEM* m; BOOL ok = FALSE;
+    volatile DWORD* fence; DWORD seq, i; QWORD t; DWORD c[16]; APPMEM* m; BOOL ok = FALSE;
     if (!gs_lockReady) return 1;
     Lock(&gs_lock);
     for (m = gs_mem; m && (m->owner != owner || va < m->va || va - m->va >= m->pages * 4096U); m = m->next) ;
@@ -245,8 +255,16 @@ int I915_App_Run(void* owner, DWORD va, DWORD ms)
     st->rcsRingTail = (st->rcsRingTail + 64U) & 4095U;
     I915_KBL_Write32(RCS(I915_RING_TAIL), st->rcsRingTail);
     for (i = 0; i < 20000 && !(ok = *fence == seq); i++) { if (!(i & 255)) app_flush((void*)fence, 4); __asm__ __volatile__("pause"); }
-    for (t = 0; t < ms && !ok; t++) { app_flush((void*)fence, 4); ok = *fence == seq; if (!ok) Sleep(1); }
-    if (!ok) { app_hang_report(owner, va); app_reset(); gs_dead = TRUE; }
+    for (t = GetTickCount(); !ok && GetTickCount() - t <= ms; ) { app_flush((void*)fence, 4); ok = *fence == seq; if (!ok) Sleep(1); }
+    if (!ok)
+    {
+        app_hang_report(owner, va);
+        Sleep(400);                 /* the log task writes the report before the reset, which is the dangerous part */
+        app_reset();
+        app_setup();
+        if (!app_ring(st) || ++gs_hangs >= 40) gs_dead = TRUE;
+        DebugLog_Write("I915", "S5 reset done, hang %d, %s", gs_hangs, gs_dead ? "off until the next start" : "continues");
+    }
     Unlock(&gs_lock);
     return ok ? 0 : 2;
 }

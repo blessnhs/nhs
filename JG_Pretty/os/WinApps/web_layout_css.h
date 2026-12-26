@@ -8,7 +8,7 @@ enum {
     PR_GAP, PR_CGAP, PR_RGAP, PR_GTC, PR_GTR, PR_GTA, PR_GC, PR_GR, PR_GA, PR_LST, PR_VA, PR_RAD, PR_FIT, PR_TO, PR_SHADOW, PR_TRANSFORM, PR_CONTENT, PR_RATIO, PR_LSP,
     PR_WB, PR_PI, PR_PLACEC, PR_MI, PR_MBL, PR_PIN, PR_PBL,
     PR_XORG, PR_FILTER, PR_CLIP, PR_BACK, PR_BLEND, PR_OUT, PR_OUTW, PR_OUTS, PR_OUTC, PR_OUTO, PR_TSH, PR_BGCLIP, PR_CLAMP, PR_COLS, PR_COLC, PR_COLW, PR_CRESET, PR_CINC,
-    PR_TRANS, PR_TRPROP, PR_TRDUR, PR_TRDEL, PR_TREASE, PR_ANIM, PR_ANAME, PR_ADUR, PR_ADELAY, PR_AITER, PR_ADIR, PR_AFILL, PR_AEASE, PR_ASTATE, PR_ROT, PR_SCL, PR_TRL, PR_RTL, PR_RTR, PR_RBR, PR_RBL, PR_TFILL, PR_BGPX, PR_BGPY, PR_TDC, PR_WSP, PR_BCOL, PR_BSP, PR_OTHER
+    PR_TRANS, PR_TRPROP, PR_TRDUR, PR_TRDEL, PR_TREASE, PR_ANIM, PR_ANAME, PR_ADUR, PR_ADELAY, PR_AITER, PR_ADIR, PR_AFILL, PR_AEASE, PR_ASTATE, PR_ROT, PR_SCL, PR_TRL, PR_RTL, PR_RTR, PR_RBR, PR_RBL, PR_TFILL, PR_BGPX, PR_BGPY, PR_TDC, PR_WSP, PR_BCOL, PR_BSP, PR_JI, PR_JS, PR_PSELF, PR_GAR, PR_TLAY, PR_OTHER
 };
 static const struct { const char* n; int id; } g_props[] = {
     {"display", PR_DISPLAY}, {"position", PR_POSITION}, {"float", PR_FLOAT}, {"clear", PR_CLEAR}, {"width", PR_WIDTH}, {"height", PR_HEIGHT}, {"min-width", PR_MINW}, {"min-height", PR_MINH},
@@ -27,7 +27,7 @@ static const struct { const char* n; int id; } g_props[] = {
     {"column-gap", PR_CGAP}, {"row-gap", PR_RGAP}, {"grid-template-columns", PR_GTC}, {"grid-template-rows", PR_GTR}, {"grid-template-areas", PR_GTA}, {"grid-column", PR_GC}, {"grid-row", PR_GR},
     {"grid-area", PR_GA}, {"list-style", PR_LST}, {"list-style-type", PR_LST}, {"vertical-align", PR_VA}, {"border-radius", PR_RAD}, {"object-fit", PR_FIT}, {"text-overflow", PR_TO},
     {"box-shadow", PR_SHADOW}, {"transform", PR_TRANSFORM}, {"content", PR_CONTENT}, {"aspect-ratio", PR_RATIO}, {"letter-spacing", PR_LSP}, {"word-spacing", PR_WSP}, {"border-collapse", PR_BCOL}, {"border-spacing", PR_BSP}, {"word-break", PR_WB},
-    {"overflow-wrap", PR_WB}, {"word-wrap", PR_WB}, {"place-items", PR_PI}, {"place-content", PR_PLACEC},
+    {"overflow-wrap", PR_WB}, {"word-wrap", PR_WB}, {"place-items", PR_PI}, {"justify-items", PR_JI}, {"justify-self", PR_JS}, {"place-self", PR_PSELF}, {"grid-auto-rows", PR_GAR}, {"table-layout", PR_TLAY}, {"place-content", PR_PLACEC},
     {"transform-origin", PR_XORG}, {"-webkit-transform", PR_TRANSFORM}, {"-webkit-transform-origin", PR_XORG}, {"filter", PR_FILTER}, {"-webkit-filter", PR_FILTER}, {"clip-path", PR_CLIP}, {"-webkit-clip-path", PR_CLIP},
     {"backdrop-filter", PR_BACK}, {"-webkit-backdrop-filter", PR_BACK}, {"mix-blend-mode", PR_BLEND}, {"outline", PR_OUT}, {"outline-width", PR_OUTW}, {"outline-style", PR_OUTS}, {"outline-color", PR_OUTC},
     {"outline-offset", PR_OUTO}, {"text-shadow", PR_TSH}, {"background-clip", PR_BGCLIP}, {"-webkit-background-clip", PR_BGCLIP}, {"-webkit-line-clamp", PR_CLAMP}, {"line-clamp", PR_CLAMP},
@@ -182,6 +182,9 @@ static COMP* parse_selector(WL_PAGE* p, const char* s, const char* e, int* spec,
                     const char* c = b;
                     while (c < end && (qt ? *c != qt : !is_sp((u8)*c))) ++c;
                     q->b = pstr(&p->sheetMem, b, (int)(c - b));
+                    if (qt && c < end) ++c;
+                    c = css_skip(c, end);
+                    if (c < end && low(*c) == 'i') q->n = 1;
                 }
                 *spec += 100; ++n; s = end < e ? end + 1 : e;
                 continue;
@@ -223,7 +226,15 @@ static COMP* parse_selector(WL_PAGE* p, const char* s, const char* e, int* spec,
             else if (PS("first-of-type")) { q->kind = S_NTHTYPE; q->m = 1; }
             else if (PS("last-of-type")) q->kind = S_LASTTYPE;
             else if (arg && (PS("nth-child") || PS("nth-last-child") || PS("nth-of-type")))
-            { q->kind = PS("nth-child") ? S_NTH : PS("nth-of-type") ? S_NTHTYPE : S_NTHLAST; nth_arg(arg, (int)(argE - arg), &q->n, &q->m); }
+            { q->kind = PS("nth-child") ? S_NTH : PS("nth-of-type") ? S_NTHTYPE : S_NTHLAST; nth_arg(arg, (int)(argE - arg), &q->n, &q->m);
+                /* "2 of .x": counts only what fits the list behind "of" */
+                for (const char* f = arg; q->kind != S_NTHTYPE && f + 3 < argE; ++f)
+                    if (is_sp((u8)f[0]) && ieqn(f + 1, 2, "of") && (is_sp((u8)f[3]) || f[3] == '.' || f[3] == '#'))
+                    {
+                        for (f += 3; f < argE; ) { int ss; u8 px; const char* c = css_until(f, argE, ","); COMP* one = parse_selector(p, f, c, &ss, &px, depth + 1); if (one) { one->alt = q->list; q->list = one; } f = c + 1; }
+                        break;
+                    }
+            }
             else if (arg && (PS("not") || PS("is") || PS("where") || PS("has") || PS("-webkit-any") || PS("matches")))
             {
                 int best = 0, ss; u8 px;
@@ -540,6 +551,16 @@ static int attr_ok(const NODE* n, const SIMPLE* s)
     for (ATTR* a = n->attr; a && !v; a = a->next) if (a->name == s->a) v = a->val;
     if (!v || !s->b) return v != 0;
     int vn = slen(v), bn = slen(s->b);
+    if (s->n)                   /* [type=text i] */
+    {
+        for (int j = 0; j + bn <= vn; ++j)
+        {
+            char z = v[j + bn];
+            if (ieqn(v + j, bn, s->b) && (s->op == '=' ? vn == bn : bn && (s->op == '^' ? !j : s->op == '$' ? j + bn == vn : s->op == '*' || (s->op == '|' && !j && (!z || z == '-')) ||
+                (s->op == '~' && (!j || is_sp((u8)v[j - 1])) && (!z || is_sp((u8)z)))))) return 1;
+        }
+        return 0;
+    }
     if (s->op == '=') return vn == bn && !memcmp(v, s->b, (unsigned)bn);
     if (!bn) return 0;
     if (s->op == '^') return vn >= bn && !memcmp(v, s->b, (unsigned)bn);
@@ -554,6 +575,7 @@ static int attr_ok(const NODE* n, const SIMPLE* s)
 }
 static int match(WL_PAGE* p, const NODE* n, const COMP* c);
 static int in_node(const NODE* n, const NODE* top);
+static int of_list(WL_PAGE* p, const NODE* n, const COMP* list) { if (!list) return 1; for (; list; list = list->alt) if (match(p, n, list)) return 1; return 0; }
 static int has_match(WL_PAGE* p, const NODE* n, const COMP* list, int depth)
 {
     if (!depth)
@@ -575,7 +597,7 @@ static int valid_ctl(WL_PAGE* p, const NODE* n)
     const CTL* c = n->ctl ? &p->ctl[n->ctl - 1] : 0; const char *t = attr_of(n, "type"), *v; int l;
     if (tag_is(n, "form") || tag_is(n, "fieldset")) { for (int i = 0; i < p->nctl; ++i) if (p->ctl[i].node && in_node(p->ctl[i].node, n) && p->ctl[i].node != n && !valid_ctl(p, p->ctl[i].node)) return 0; return 1; }
     if (!c || c->disabled || c->kind == C_HIDDEN || c->kind == C_BUTTON || c->kind == C_RESET) return 1;
-    if (c->kind == C_SELECT) return !attr_of(n, "required") || c->sel > 0;
+    if (c->kind == C_SELECT) { NODE* o = option_at(c->node, c->sel); const char* w = o ? attr_of(o, "value") : 0; return !attr_of(n, "required") || (o && (w ? w : option_text(o))[0]); }
     if (c->kind == C_CHECK || c->kind == C_RADIO) return !attr_of(n, "required") || c->on;
     v = c->val; l = slen(v);
     if (!l) return !attr_of(n, "required");
@@ -583,6 +605,22 @@ static int valid_ctl(WL_PAGE* p, const NODE* n)
     if (t && ieq(t, "email")) { const char* at = find_i(v, "@"); return at && at > v && at[1] && !find_i(at + 1, "@") && !find_i(v, " "); }
     if (t && ieq(t, "url")) return find_i(v, ":") != 0;
     return 1;
+}
+/* An option is chosen: as its list says, or as written if the list is not one yet or allows several */
+static int option_on(WL_PAGE* p, const NODE* n)
+{
+    const NODE* s = tag_is(n->parent, "optgroup") ? n->parent->parent : n->parent;
+    if (!s || !tag_is(s, "select") || !s->ctl || attr_of(s, "multiple")) return attr_of(n, "selected") != 0;
+    return p->ctl[s->ctl - 1].sel >= 0 && option_at((NODE*)s, p->ctl[s->ctl - 1].sel) == n;
+}
+/* Disabled itself or by the <fieldset> or <optgroup> around it */
+static int is_off(const NODE* n)
+{
+    if (!in_list(n->tag, "input button select textarea option optgroup fieldset")) return attr_of(n, "disabled") != 0;
+    if (attr_of(n, "disabled")) return 1;
+    if (tag_is(n, "option")) return tag_is(n->parent, "optgroup") && attr_of(n->parent, "disabled");
+    for (const NODE *q = n->parent, *c = n; q; c = q, q = q->parent) if (tag_is(q, "fieldset") && attr_of(q, "disabled") && !tag_is(c, "legend")) return 1;
+    return 0;
 }
 static int form_state(WL_PAGE* p, const NODE* n, const SIMPLE* s)
 {
@@ -600,7 +638,7 @@ static int form_state(WL_PAGE* p, const NODE* n, const SIMPLE* s)
         case 11: return attr_of(n, "jgmodal") != 0;
         case 12: for (const NODE* q = n; (q = prev_el(q)); ) if (q->tag == n->tag) return 0; for (const NODE* q = n; (q = next_el(q)); ) if (q->tag == n->tag) return 0; return 1;
         case 13: for (const NODE* q = n; q; q = q->parent) { const char* l = attr_of(q, "lang"); int k = slen(s->b); if (l) { int i = 0; while (i < k && l[i] && low(l[i]) == low(s->b[i])) ++i; return i == k && (!l[i] || l[i] == '-'); } } return 0;
-        case 14: return in_list(n->tag, "input button select textarea option optgroup fieldset") && !attr_of(n, "disabled");
+        case 14: return in_list(n->tag, "input button select textarea option optgroup fieldset") && !is_off(n);
     }
     return 0;
 }
@@ -620,16 +658,16 @@ static int match_self(WL_PAGE* p, const NODE* n, const COMP* c)
             case S_FIRST: ok = !prev_el(n); break;
             case S_LAST: ok = !next_el(n); break;
             case S_ONLY: ok = !prev_el(n) && !next_el(n); break;
-            case S_NTH: while ((q = prev_el(q))) ++k; ok = nth_ok(k, s->n, s->m); break;
-            case S_NTHLAST: while ((q = next_el(q))) ++k; ok = nth_ok(k, s->n, s->m); break;
+            case S_NTH: while ((q = prev_el(q))) k += of_list(p, q, s->list); ok = nth_ok(k, s->n, s->m) && of_list(p, n, s->list); break;
+            case S_NTHLAST: while ((q = next_el(q))) k += of_list(p, q, s->list); ok = nth_ok(k, s->n, s->m) && of_list(p, n, s->list); break;
             case S_NTHTYPE: while ((q = prev_el(q))) k += q->tag == n->tag; ok = nth_ok(k, s->n, s->m); break;
             case S_LASTTYPE: ok = 1; while ((q = next_el(q))) if (q->tag == n->tag) ok = 0; break;
             case S_NTHLASTTYPE: while ((q = next_el(q))) k += q->tag == n->tag; ok = nth_ok(k, s->n, s->m); break;
             case S_SCOPE: ok = n == (p->scope ? p->scope : p->root); break;
             case S_FORM: ok = form_state(p, n, s); break;
             case S_EMPTY: for (q = n->first; q && (q->synth || (q->tag && q->tag[0] == '#')); ) q = q->next; ok = !q; break;
-            case S_CHECKED: ok = n->ctl ? p->ctl[n->ctl - 1].on : attr_of(n, "selected") != 0; break;
-            case S_DISABLED: ok = attr_of(n, "disabled") != 0; break;
+            case S_CHECKED: ok = n->ctl ? p->ctl[n->ctl - 1].on : tag_is(n, "option") ? option_on(p, n) : 0; break;
+            case S_DISABLED: ok = is_off(n); break;
             case S_ROOT: ok = n == p->root; break;
             case S_HOVER: ok = n->hov; break;
             case S_FOCUS: ok = n->ctl && p->focus == n->ctl - 1; break;
@@ -1375,7 +1413,19 @@ static void apply(CX* c, int prop, const char* v)
         case PR_SHRINK: if (len_atom(c, &v, &l, 0)) s->shrink = bound(l.v, 1000); break;
         case PR_BASIS: set_len(c, v, &s->basis); break;
         case PR_JC: s->justify = (u8)align_kw(v); break;
-        case PR_AI: case PR_PI: s->aitems = (u8)align_kw(v); if (prop == PR_PI && s->aitems == A_CENTER) s->justify = A_CENTER; break;
+        case PR_AI: s->aitems = (u8)align_kw(v); break;
+        case PR_PI: case PR_PSELF:
+        {
+            char one[40]; int a = A_STRETCH, b;
+            if (!word(&v, one, sizeof(one))) break;
+            a = b = align_kw(one); if (word(&v, one, sizeof(one))) b = align_kw(one);
+            if (prop == PR_PI) { s->aitems = (u8)a; s->jitems = (u8)b; } else { s->aself = (u8)a; s->jself = (u8)b; }
+            break;
+        }
+        case PR_JI: s->jitems = (u8)align_kw(v); break;
+        case PR_JS: s->jself = (u8)align_kw(v); break;
+        case PR_TLAY: s->tfix = (u8)IS("fixed"); break;
+        case PR_GAR: s->gauto = IS("auto") ? 0 : pstr(&c->p->lay, v, slen(v)); break;
         case PR_AS: s->aself = (u8)align_kw(v); break;
         case PR_AC: s->acontent = (u8)align_kw(v); break;
         case PR_PLACEC: s->acontent = s->justify = (u8)align_kw(v); break;
@@ -1560,7 +1610,7 @@ static const char g_ua[] =
 "img,svg,canvas,video,iframe,object,embed,audio{display:inline-block}iframe,video,object,embed{background:#e5e7eb;color:#555}"
 "input,button,select,textarea{display:inline-block;font-size:13.33px;font-family:sans-serif;font-weight:normal;font-style:normal;line-height:normal;color:#000;background:#fff;border:1px solid #767676;border-radius:2px;padding:1px 2px;box-sizing:border-box;text-align:left;letter-spacing:0;text-transform:none;white-space:nowrap}"
 "button,input[type=submit],input[type=button],input[type=reset]{background:#efefef;padding:1px 6px;border-radius:3px;text-align:center}select{padding:1px 4px}textarea{white-space:pre-wrap;font-family:monospace;padding:2px}input[type=hidden]{display:none}"
-"input[type=checkbox],input[type=radio]{width:13px;height:13px;padding:0;margin:3px 3px 3px 4px}input[type=radio]{border-radius:7px;margin:3px 3px 0 5px}input[type=image]{border:0;padding:0}fieldset{border:1px solid #bbb;padding:8px;margin:0 2px}"
+"input[type=checkbox],input[type=radio]{width:13px;height:13px;padding:0;margin:3px 3px 3px 4px}input[type=radio]{border-radius:7px;margin:3px 3px 0 5px}input[type=image]{border:0;padding:0}fieldset{border:1px solid #bbb;padding:8px;margin:0 2px}legend{width:fit-content}"
 "progress,meter{display:inline-block;width:160px;height:16px;vertical-align:middle}input[type=range]{border:0;background:transparent;padding:0;vertical-align:middle}input[type=color]{padding:2px}rt{font-size:.5em}rp{display:none}abbr[title]{text-decoration:underline}iframe{border:2px solid #ccc;background:#fff}[popover]:not([jgopen]){display:none}[popover]{position:fixed;z-index:2147483000;left:0;right:0;top:20%;margin:0 auto;width:fit-content;border:1px solid #888;background:#fff;color:#000;padding:4px}dialog[jgmodal]{position:fixed;left:0;right:0;top:15%;margin:0 auto;width:fit-content;z-index:2147482000;box-shadow:0 0 0 4000px rgba(0,0,0,.35)}"
 "[hidden]{display:none}q::before,q::after{content:'\"'}";
 
@@ -1595,7 +1645,7 @@ static void style_defaults(STYLE* s, const STYLE* up)
         s->lstyle = up->lstyle; s->transform = up->transform; s->hidden = up->hidden; s->wbreak = up->wbreak; s->lspace = up->lspace; s->wspace = up->wspace; s->collapse = up->collapse; s->bspx = up->bspx; s->bspy = up->bspy; s->vars = up->vars;
         s->tsx = up->tsx; s->tsy = up->tsy; s->tsb = up->tsb; s->tscol = up->tscol;
     }
-    s->disp = D_INLINE; s->shrink = 1; s->opac = s->lop = s->aiter = 1; s->bpx.set = s->bpy.set = 1; s->aitems = s->acontent = A_STRETCH; s->aself = A_AUTO;
+    s->disp = D_INLINE; s->shrink = 1; s->opac = s->lop = s->aiter = 1; s->bpx.set = s->bpy.set = 1; s->aitems = s->acontent = s->jitems = A_STRETCH; s->aself = s->jself = A_AUTO;
     for (int i = 0; i < 4; ++i) { s->mg[i].set = s->pd[i].set = 1; s->bs[i] = 1; s->bw[i] = 3; }
 }
 
@@ -1640,7 +1690,7 @@ static void attr_styles(CX* c, NODE* n)
 {
     STYLE* s = c->s; const char* v; u32 col;
     if (!n->attr && !in_list(n->tag, "td th")) return;
-    if (in_list(n->tag, "table td th img iframe video canvas embed object hr")) { attr_len(n, "width", &s->w, c->p->zoom); if (!tag_is(n, "hr")) attr_len(n, "height", &s->h, c->p->zoom); }
+    if (in_list(n->tag, "table td th col img iframe video canvas embed object hr")) { attr_len(n, "width", &s->w, c->p->zoom); if (!tag_is(n, "hr")) attr_len(n, "height", &s->h, c->p->zoom); }
     if (in_list(n->tag, "table td th tr body font"))
     {
         if ((v = attr_of(n, "bgcolor")) && color_of(c, v, &col)) s->bg = col;
@@ -1857,7 +1907,7 @@ static void style_node(WL_PAGE* p, NODE* n, int item)
     if (n->tag[0] == '#') { static STYLE none; n->st = &none; n->frag = n->fragLast = 0; n->lp = 0; return; }     /* comment; D_NONE is 0 */
     RULE* m[MAXMATCH]; const STYLE* up = n->parent ? n->parent->st : 0;
     STYLE* s = (STYLE*)lmem(p, sizeof(STYLE));
-    n->st = s; n->frag = n->fragLast = 0; n->minc = -1; n->hasBlock = 0; n->lp = 0; n->img = n->bgi = 0;
+    n->st = s; n->frag = n->fragLast = 0; n->minc = -1; n->hasBlock = n->cells = 0; n->lp = 0; n->img = n->bgi = 0;
     if (!s) return;
     style_defaults(s, up);
     if (!up) s->fs *= p->zoom;
@@ -1875,7 +1925,7 @@ static void style_node(WL_PAGE* p, NODE* n, int item)
     }
     { CX c = {p, s, up}; one_transform(s, &c); }
     settle_style(s, up, item);
-    if (s->disp == D_NONE) { if (n->tr) n->tr->have = 0; for (NODE* q = n->first; q; q = q->next) drop_style(q); return; }
+    if (s->disp == D_NONE) { if (n->tr) n->tr->have = 0; for (NODE* q = n->first; q; q = q->next) if (tag_is(q, "col")) style_node(p, q, 0); else drop_style(q); return; }
 
     if (!n->synth && (s->creset || s->cinc)) { counters(p, s->creset, 0); counters(p, s->cinc, 1); }
     if (!s->aname) { n->anN = 0; n->anEnd = 0; if ((s->trd > 0 && s->trm) || n->tr) { if (trans_style(p, n) && p->nanim < MAXANIM) p->anim[p->nanim++] = n; } }
@@ -1913,16 +1963,20 @@ static void style_node(WL_PAGE* p, NODE* n, int item)
             q->parent = w; q->prev = q->next = 0; w->first = w->last = q;
             q = w;
         }
-    int num = tag_is(n, "ol") ? num_attr(n, "start", 1) : 1;
+    int ncell = 0, nrow = 0, other = 0, num = tag_is(n, "ol") ? num_attr(n, "start", 1) : 1;
     for (NODE* q = n->first; q; q = q->next)
     {
-        if (!q->tag) continue;
+        if (!q->tag) { other += !blank_text(q->text); continue; }
         if (q->synth != 1) style_node(p, q, box);
         if (!q->st) continue;
         int d = q->st->disp;
+        if (d == D_CELL) ++ncell; else if (d == D_ROW || d == D_ROWGROUP) ++nrow; else other += d != D_NONE && q->st->pos < P_ABS;
         if (d == D_LISTITEM) { num = num_attr(q, "value", num); q->index = num++; }
-        if (s->disp == D_INLINE && !q->st->flt && q->st->pos < P_ABS && (q->hasBlock || d == D_BLOCK || d == D_FLEX || d == D_GRID || d == D_TABLE || d == D_LISTITEM)) n->hasBlock = 1;
+        if (s->disp == D_INLINE && !q->st->flt && q->st->pos < P_ABS && (q->hasBlock || d == D_BLOCK || d == D_FLEX || d == D_GRID || d == D_TABLE || d == D_CELL || d == D_LISTITEM)) n->hasBlock = 1;
     }
+    if (s->disp == D_CONTENTS && (nrow || ncell || other)) for (NODE* q = n->first; q; q = q->next) if (q->tag && q->st && !q->st->flt && q->st->pos < P_ABS && q->st->disp != D_NONE && (q->hasBlock || (q->st->disp != D_INLINE && q->st->disp != D_IBLOCK && q->st->disp != D_IFLEX && q->st->disp != D_CONTENTS))) n->hasBlock = 1;
+    if (s->disp == D_TABLE && !nrow && !ncell) n->cells = 2;
+    else if (ncell && !nrow && s->disp != D_ROW && !box && (!other || s->disp == D_TABLE)) n->cells = 1;
 }
 
 /* Puts the tree back to what the parser made */

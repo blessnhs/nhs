@@ -9,7 +9,7 @@ static void lay_own(WL_PAGE* p, NODE* n, int w, int cbh) { BFC f = {0, 0, 0}; la
 
 static int len_at(LEN l, int base) { float v = l.v + l.p * (float)base / 100; return (int)(v >= 0 ? v + 0.5f : v - 0.5f); }
 static int disp_of(const NODE* n) { return n->st ? (n->st->disp == D_INLINE && n->hasBlock ? D_BLOCK : n->st->disp) : D_NONE; }
-static int is_inline(const NODE* n) { int d = n->tag ? disp_of(n) : D_INLINE; return d == D_INLINE || d == D_IBLOCK || d == D_IFLEX || d == D_CONTENTS; }
+static int is_inline(const NODE* n) { int d = n->tag ? disp_of(n) : D_INLINE; return d == D_INLINE || d == D_IBLOCK || d == D_IFLEX || (d == D_CONTENTS && !n->hasBlock); }
 static int skip_node(const NODE* n) { return n->tag && (!n->st || n->st->disp == D_NONE); }
 static int is_abs(const NODE* n) { return n->tag && n->st->pos >= P_ABS; }
 static int is_flexbox(int d) { return d == D_FLEX || d == D_IFLEX; }
@@ -190,29 +190,54 @@ static void cell_overlap(const NODE* t, int* ox, int* oy)
     for (const NODE* q = r ? r->first : 0; q; q = q->next) if (q->tag && q->st && disp_of(q) == D_CELL) { ++k; x = mini(x, mini((int)q->st->bw[1], (int)q->st->bw[3])); y = mini(y, mini((int)q->st->bw[0], (int)q->st->bw[2])); }
     if (k) { *ox = x; *oy = y; }
 }
+static void mm_row(WL_PAGE* p, NODE* r, int* cmn, int* cmx, int* nc)
+{
+    int c = 0, a, b;
+    for (NODE* q = r->first; q && c < 64; q = q->next)
+    {
+        if (!q->tag || skip_node(q) || is_abs(q)) continue;
+        int k = mini(q->colspan, 64 - c); minmax(p, q, &a, &b);
+        for (int i = 0; i < k; ++i) { cmn[c + i] = maxi(cmn[c + i], a / k); cmx[c + i] = maxi(cmx[c + i], b / k); }
+        c += k;
+    }
+    *nc = maxi(*nc, c);
+}
+/* Widths from <col>: px (0 none) and percent */
+static void table_cols(const NODE* n, int* px, float* pc, int cap)
+{
+    int c = 0;
+    for (const NODE* g = n->first; g && c < cap; g = g->next)
+    {
+        int grp = tag_is(g, "colgroup"), any = 0;
+        if (!grp && !tag_is(g, "col")) continue;
+        for (const NODE* q = grp ? g->first : g; q && c < cap; q = grp ? q->next : 0)
+        {
+            if (!tag_is(q, "col")) continue;
+            any = 1;
+            for (int k = maxi(1, mini(cap, num_attr(q, "span", 1))); k > 0 && c < cap; --k, ++c)
+                if (q->st && q->st->w.set) { if (q->st->w.p > 0) pc[c] = q->st->w.p; else px[c] = (int)(q->st->w.v + 0.5f); }
+        }
+        if (grp && !any)
+            for (int k = maxi(1, mini(cap, num_attr(g, "span", 1))); k > 0 && c < cap; --k, ++c)
+                if (g->st && g->st->w.set) { if (g->st->w.p > 0) pc[c] = g->st->w.p; else px[c] = (int)(g->st->w.v + 0.5f); }
+    }
+}
 static void mm_table(WL_PAGE* p, NODE* n, MM* m)
 {
     int cmn[64], cmx[64], nc = 0, a, b;
     memset(cmn, 0, sizeof(cmn)); memset(cmx, 0, sizeof(cmx));
-    for (NODE* g = n->first; g; g = g->next)
+    if (n->cells == 1) mm_row(p, n, cmn, cmx, &nc);
+    else for (NODE* g = n->first; g; g = g->next)
     {
         if (!g->tag || skip_node(g) || is_abs(g)) continue;
         int gd = disp_of(g);
         if (gd == D_BLOCK) { minmax(p, g, &a, &b); m->mn = maxi(m->mn, a); continue; }
-        for (NODE* r = gd == D_ROWGROUP ? g->first : g; r; r = gd == D_ROWGROUP ? r->next : 0)
+        for (NODE* r = gd == D_ROWGROUP && !g->cells ? g->first : g; r; r = gd == D_ROWGROUP && !g->cells ? r->next : 0)
         {
-            int c = 0;
-            if (!r->tag || skip_node(r)) continue;
-            for (NODE* q = r->first; q && c < 64; q = q->next)
-            {
-                if (!q->tag || skip_node(q) || is_abs(q)) continue;
-                int k = mini(q->colspan, 64 - c); minmax(p, q, &a, &b);
-                for (int i = 0; i < k; ++i) { cmn[c + i] = maxi(cmn[c + i], a / k); cmx[c + i] = maxi(cmx[c + i], b / k); }
-                c += k;
-            }
-            nc = maxi(nc, c);
+            if (r->tag && !skip_node(r)) mm_row(p, r, cmn, cmx, &nc);
         }
     }
+    if (tag_is(n, "table")) { int px[64]; float pc[64]; memset(px, 0, sizeof(px)); memset(pc, 0, sizeof(pc)); table_cols(n, px, pc, 64); for (int i = 0; i < nc; ++i) cmx[i] = maxi(cmx[i], px[i]); }
     int ox, oy, gap; cell_overlap(n, &ox, &oy); gap = n->st->collapse ? -ox * maxi(0, nc - 1) : n->st->bspx * (nc + 1); a = b = gap;
     for (int i = 0; i < nc; ++i) { a += cmn[i]; b += maxi(cmx[i], cmn[i]); }
     m->mn = maxi(m->mn, a); m->mx = maxi(m->mx, b);
@@ -256,7 +281,7 @@ static void minmax(WL_PAGE* p, NODE* n, int* mn, int* mx)
     int e = edge_w(n), rep = is_replaced(n);
     if (rep) { int w, h; replaced_size(p, n, 0, -1, &w, &h); m.mx = w - e; m.mn = s->w.p != 0 || s->maxw.p != 0 ? 0 : m.mx; if (s->maxw.p != 0) { LEN keep = s->maxw; s->maxw = len_auto(); replaced_size(p, n, 0, -1, &w, &h); s->maxw = keep; m.mx = w - e; } }
     else if (is_flexbox(d) || d == D_GRID) mm_flex(p, n, &m);
-    else if (d == D_TABLE) mm_table(p, n, &m);
+    else if (n->cells == 1 || (d == D_TABLE && !n->cells)) mm_table(p, n, &m);
     else
     {
         int fl = 0, a, b;
@@ -274,6 +299,7 @@ static void minmax(WL_PAGE* p, NODE* n, int* mn, int* mx)
     box_edges(n, 0);
     int a = mini(200000, m.mn + e), b = mini(200000, maxi(m.mx, m.mn) + e), x;
     if (s->ovf && !rep) a = mini(a, e + 20);
+    n->minin = maxi(0, a);
     if (!rep)
     {
         if (s->w.set && s->w.p == 0) a = b = spec_w(n, 0);
@@ -572,20 +598,20 @@ static int margin_edge(NODE* n, int side, int cbw, int depth)
 }
 static void lay_child(WL_PAGE* p, NODE* n, NODE* q, BFC* bf, int bx, int by, int x0, int w, int cbh, int top)
 {
-    int left = x0, avail = w, own = new_bfc(q), rep = is_replaced(q), bw;
+    int left = x0, avail = w, own = new_bfc(q), rep = is_replaced(q), cell = disp_of(q) == D_CELL, bw;
     if (own)
         for (;;)            /* beside the floats, or below them if there is no room */
         {
             int l = bx + x0, r = l + w;
             float_band(bf, by + top, 1, &l, &r);
-            int need = rep || q->st->w.set || disp_of(q) == D_TABLE ? shrink_fit(p, q, w) : mini(w, 60), ny = float_next(bf, by + top) - by;
+            int need = cell ? minmax(p, q, &bw, &avail), mini(w, maxi(q->minin, 20)) : rep || q->st->w.set || disp_of(q) == D_TABLE ? shrink_fit(p, q, w) : mini(w, 60), ny = float_next(bf, by + top) - by;
             if (r - l >= need || ny <= top) { left = l - bx; avail = r - l; break; }
             top = ny;
         }
     box_edges(q, w);
     if (rep) { replaced_size(p, q, w, cbh, &q->w, &q->h); q->base = -1; bw = q->w; }
-    else if (q->st->w.set) bw = clamp_w(q, spec_w(q, w), w);
-    else if (disp_of(q) == D_TABLE || q->st->wfit) { bw = shrink_fit(p, q, avail); box_edges(q, w); }
+    else if (q->st->w.set) { bw = clamp_w(q, spec_w(q, w), w); if (cell) bw = mini(bw, avail); }
+    else if (cell || disp_of(q) == D_TABLE || q->st->wfit) { bw = shrink_fit(p, q, avail); box_edges(q, w); }
     else bw = clamp_w(q, avail - mg_w(q), w);
     int room = maxi(0, avail - bw - mg_w(q));
     q->x = left + q->mg[3] + ((q->mgauto & 10) == 10 || (!(q->mgauto & 10) && tag_is(n, "center")) ? room / 2 : q->mgauto & 8 ? room : 0);
@@ -623,11 +649,12 @@ static int lay_flow(WL_PAGE* p, NODE* n, int cbh, BFC* bf, int bx, int by)
         if (L.first) line_close(&L, 0);
         int mt = margin_edge(q, 0, w, 0), mb = margin_edge(q, 2, w, 0), gap = first && openTop ? 0 : join_margins(prev, mt), top = L.y + gap;
         first = 0;
-        if (q->st->clr) top = maxi(top, float_clear(bf, q->st->clr, by + top) - by);
+        int low = q->st->clr ? float_clear(bf, q->st->clr, by + top) - by : top, moved = low > top;
+        top = maxi(top, low);
         lay_child(p, n, q, bf, bx, by, x0, w, cbh, top);
         if (n->base < 0 && q->base >= 0) n->base = q->y + q->base;
         /* The margins of an empty block collapse through it */
-        if (!q->h && !new_bfc(q)) prev = join_margins(gap, mb);
+        if (!q->h && !new_bfc(q) && !moved) prev = join_margins(gap, mb);
         else { L.y = q->y + q->h; prev = mb; }
         line_open(&L);
     }
@@ -726,7 +753,22 @@ static int lay_column(WL_PAGE* p, NODE* n, ITEM* it, int k, int w, int innerH, i
         for (int i = 0; i < k; ++i) if (it[i].n->st->grow > 0) { int a = (int)((float)all * it[i].n->st->grow / (grow < 1 ? 1 : grow)); room -= a; stretch_to(p, it[i].n, it[i].n->h + a, w); }
     }
     else if (room < 0)
-        for (int i = 0; i < k && room < 0; ++i) { NODE* q = it[i].n; if (q->st->ovf && q->st->shrink > 0 && !q->st->h.set) { int h = maxi(edge_h(q), q->h + room); room += q->h - h; q->h = h; } }
+        for (int pass = 0; pass < 6 && room < 0; ++pass)       /* no smaller than the content, unless it can scroll */
+        {
+            float sum = 0; int all = room;
+            #define LOW(q) maxi(clamp_h(q, 0, innerH), maxi(edge_h(q), (q)->st->ovf || (q)->st->minh.set ? 0 : mini((q)->h, (q)->sch)))
+            for (int i = 0; i < k; ++i) { NODE* q = it[i].n; if (!is_replaced(q) && q->h > LOW(q)) sum += q->st->shrink * (float)q->h; }
+            if (sum <= 0) break;
+            for (int i = 0; i < k && room < 0; ++i)
+            {
+                NODE* q = it[i].n; int low = LOW(q), cut;
+                if (is_replaced(q) || q->h <= low || !(q->st->shrink > 0)) continue;
+                cut = mini(-room, mini(q->h - low, (int)((float)-all * q->st->shrink * (float)q->h / sum + 0.99f)));
+                q->h -= cut; room += cut; it[i].frozen = 1;
+            }
+            #undef LOW
+        }
+    if (H - total < 0) for (int i = 0; i < k; ++i) if (it[i].frozen && (is_flexbox(disp_of(it[i].n)) || disp_of(it[i].n) == D_GRID)) { NODE* q = it[i].n; int h = q->h; q->h = h - 1; stretch_to(p, q, h, w); }
     if (room > 0 && autos) { for (int i = 0; i < k; ++i) { NODE* q = it[i].n; if (q->mgauto & 1) q->mg[0] = room / autos; if (q->mgauto & 4) q->mg[2] = room / autos; } room = 0; }
     spread(k ? s->justify : A_START, room, k, &start, &gap);
     y += start;
@@ -782,7 +824,7 @@ static int lay_flex(WL_PAGE* p, NODE* n, int cbh)
         if (is_replaced(q) && !t->basis.set) { int h; replaced_size(p, q, w, innerH, &it[i].base, &h); }
         /* An item gets no narrower than its content unless min-width or overflow allows it */
         it[i].mx = t->maxw.set ? clamp_w(q, 200000, w) : 200000;
-        it[i].mn = mini(it[i].mx, t->minw.set ? clamp_w(q, 0, w) : t->ovf ? edge_w(q) : t->w.set ? mini(a, spec_w(q, w)) : a);
+        it[i].mn = mini(it[i].mx, t->minw.set ? clamp_w(q, 0, w) : t->ovf ? edge_w(q) : t->w.set ? mini(is_replaced(q) ? a : maxi(q->minin, edge_w(q)), spec_w(q, w)) : a);
         it[i].main = maxi(it[i].mn, mini(it[i].mx, it[i].base));
         int full = it[i].main + mg_w(q);
         if (s->wrap && inLine && used + gx + full > w) { ++line; used = inLine = 0; }
@@ -987,12 +1029,13 @@ static void grid_columns(WL_PAGE* p, ITEM* it, int k, TRACK* t, int nc, int gx, 
 }
 static int lay_grid(WL_PAGE* p, NODE* n, int cbh)
 {
-    STYLE* s = n->st; CX c = {p, s, 0}; TRACK t[MAXTRACK], rt[MAXTRACK]; int cw[MAXTRACK], nc = 0, sh, left, gap, start, innerH = -1;
+    STYLE* s = n->st; CX c = {p, s, 0}; TRACK t[MAXTRACK], rt[MAXTRACK], at[MAXTRACK]; int cw[MAXTRACK], nc = 0, sh, left, gap, start, innerH = -1;
     int w = n->w - edge_w(n), x0 = n->bd[3] + n->pd[3], y0 = n->bd[0] + n->pd[0], gx = len_at(s->gapx, w), gy = len_at(s->gapy, w);
     ITEM* it = (ITEM*)lmem(p, (unsigned)(count_items(n) + 1) * (unsigned)sizeof(ITEM));
     if (!it) return 0;
     if (spec_h(n, cbh, &sh)) innerH = clamp_h(n, sh, cbh) - edge_h(n);
     int k = gather(n, n, it), nr = tracks(&c, s->grows, rt, MAXTRACK, maxi(0, innerH), gy, 0);
+    int na = s->gauto ? tracks(&c, s->gauto, at, MAXTRACK, maxi(0, innerH), gy, 0) : 0;
     nc = tracks(&c, s->gcols, t, MAXTRACK, w, gx, 0);
     if (!nc)
     {
@@ -1005,16 +1048,18 @@ static int lay_grid(WL_PAGE* p, NODE* n, int cbh)
     if (!rh) return 0;
     grid_columns(p, it, k, t, nc, gx, w, s->justify == A_START || s->justify == A_STRETCH, cw, &left);
     spread(s->justify, maxi(0, left), nc, &start, &gap);
-    for (int i = 0; i < mini(rows, nr); ++i) rh[i] = maxi(rt[i].px, rt[i].mn);
+    #define ROWT(i) ((i) < nr ? &rt[i] : na ? &at[((i) - nr) % na] : 0)
+    for (int i = 0; i < rows; ++i) if (ROWT(i)) rh[i] = maxi(ROWT(i)->px, ROWT(i)->mn);
     for (int i = 0; i < k; ++i)
     {
         NODE* q = it[i].n; int x = x0 + start, aw = (gx + gap) * (it[i].cs - 1);
         for (int b = 0; b < it[i].c; ++b) x += cw[b] + gx + gap;
         for (int b = 0; b < it[i].cs; ++b) aw += cw[it[i].c + b];
+        int ja = q->st->jself != A_AUTO ? q->st->jself : s->jitems;
         box_edges(q, aw);
-        if (is_replaced(q) || q->st->w.set || (q->mgauto & 10)) lay_fit(p, q, aw, -1);
+        if (is_replaced(q) || q->st->w.set || (q->mgauto & 10) || ja != A_STRETCH) lay_fit(p, q, aw, -1);
         else lay_item(p, q, clamp_w(q, aw - mg_w(q), aw), aw, -1);
-        q->x = x + q->mg[3] + align_off(A_START, aw - q->w - mg_w(q), q->mgauto, 8, 2);
+        q->x = x + q->mg[3] + align_off(ja, aw - q->w - mg_w(q), q->mgauto, 8, 2);
         it[i].main = aw;
         if (it[i].rs == 1) rh[it[i].r] = maxi(rh[it[i].r], q->h + mg_h(q));
     }
@@ -1025,12 +1070,25 @@ static int lay_grid(WL_PAGE* p, NODE* n, int cbh)
         if (it[i].rs > 1) rh[last] += maxi(0, it[i].n->h + mg_h(it[i].n) - sum);
     }
     int total = gy * maxi(0, rows - 1); float fr = 0;
-    for (int i = 0; i < rows; ++i) { total += rh[i]; if (i < nr) fr += rt[i].fr; }
+    for (int i = 0; i < rows; ++i) if (ROWT(i)) fr += ROWT(i)->fr;
+    if (fr > 0 && innerH < 0) { float u = 0; for (int i = 0; i < rows; ++i) if (ROWT(i) && ROWT(i)->fr > 0 && (float)rh[i] / ROWT(i)->fr > u) u = (float)rh[i] / ROWT(i)->fr; for (int i = 0; i < rows; ++i) if (ROWT(i) && ROWT(i)->fr > 0) rh[i] = maxi(rh[i], (int)(u * ROWT(i)->fr + 0.5f)); }
+    for (int i = 0; i < rows; ++i) total += rh[i];
     int H = innerH >= 0 ? innerH : maxi(total, clamp_h(n, 0, cbh) - edge_h(n)), room = H - total;
     if (room > 0 && rows)
     {
-        if (fr > 0) { for (int i = 0; i < mini(rows, nr); ++i) rh[i] += (int)((float)room * rt[i].fr / fr); }
-        else if (s->acontent == A_STRETCH && !nr) for (int i = 0; i < rows; ++i) rh[i] += room / rows;
+        if (fr > 0)         /* equal parts, except for rows whose content needs more */
+        {
+            u8* big = (u8*)lmem(p, (unsigned)rows + 1); int again = big != 0; float u = 0;
+            while (again)
+            {
+                float f = 0, rest = (float)(H - gy * (rows - 1)); again = 0;
+                for (int i = 0; i < rows; ++i) if (ROWT(i) && ROWT(i)->fr > 0 && !big[i]) f += ROWT(i)->fr; else rest -= (float)rh[i];
+                u = f > 0 ? rest / f : 0;
+                for (int i = 0; i < rows; ++i) if (ROWT(i) && ROWT(i)->fr > 0 && !big[i] && (float)rh[i] > u * ROWT(i)->fr + 0.5f) big[i] = 1, again = 1;
+            }
+            for (int i = 0; i < rows && big; ++i) if (ROWT(i) && ROWT(i)->fr > 0 && !big[i]) rh[i] = (int)(u * ROWT(i)->fr);
+        }
+        else if (s->acontent == A_STRETCH && !nr && !na) for (int i = 0; i < rows; ++i) rh[i] += room / rows;
         else if (s->acontent == A_CENTER) y0 += room / 2;
     }
     for (int i = 0; i < k; ++i)
@@ -1042,6 +1100,7 @@ static int lay_grid(WL_PAGE* p, NODE* n, int cbh)
         q->y = y + q->mg[0] + align_off(al, h - q->h, q->mgauto, 1, 4);
         keep_base(n, q);
     }
+    #undef ROWT
     return maxi(0, H);
 }
 
@@ -1050,6 +1109,7 @@ static int lay_grid(WL_PAGE* p, NODE* n, int cbh)
 static int table_rows(NODE* t, NODE* table, NODE** rows)
 {
     int n = 0;
+    if (t->cells == 1) { rows[0] = t; return 1; }     /* cells without a row: the box itself is the row */
     for (NODE* q = t->first; q; q = q->next)
     {
         if (!q->tag || skip_node(q)) continue;
@@ -1084,7 +1144,7 @@ static void table_columns(int avail, int nc, const int* mn, int* mx, const int* 
     for (int i = 0; i < nc && tot; ++i) if (!flex || (!(pc[i] > 0) && !sw[i])) { int a = (int)((long long)rest * maxi(1, cw[i]) / tot); cw[i] += a; left -= a; }
     if (last >= 0) cw[last] += left;
 }
-static int lay_table(WL_PAGE* p, NODE* n)
+static int lay_table(WL_PAGE* p, NODE* n, int cbh)
 {
     int w = n->w - edge_w(n), x0 = n->bd[3] + n->pd[3], y = n->bd[0] + n->pd[0], nc = 0, cnt = 1, a, b;
     for (NODE* q = n->first; q; q = q->next) { ++cnt; for (NODE* r = q->first; r; r = r->next) ++cnt; }
@@ -1094,7 +1154,18 @@ static int lay_table(WL_PAGE* p, NODE* n)
     memset(mn, 0, sizeof(mn)); memset(mx, 0, sizeof(mx)); memset(sw, 0, sizeof(sw)); memset(busy, 0, sizeof(busy)); memset(cw, 0, sizeof(cw)); memset(pc, 0, sizeof(pc));
     for (NODE* q = n->first; q; q = q->next)            /* caption */
         if (is_cell(q) && disp_of(q) == D_BLOCK) { box_edges(q, w); lay_own(p, q, w, -1); q->x = x0; q->y = y; q->lp = n; y += q->h; }
-    int nr = table_rows(n, n, rows), gap = n->st->bspx, gy = n->st->bspy, lead = gap, top = gy, end = gy;
+    int nr = table_rows(n, n, rows), gap = n->st->bspx, gy = n->st->bspy, lead = gap, top = gy, end = gy, self = n->cells == 1, y1 = y, sh;
+    if (self && disp_of(n) != D_TABLE)      /* a table without a name around the cells: as wide as they need */
+    {
+        float part = 0, need = 0, fixed = 0;
+        for (NODE* q = n->first; q; q = q->next)
+        {
+            if (!is_cell(q)) continue;
+            minmax(p, q, &a, &b);
+            if (q->st->w.p > 0) { part += q->st->w.p; if ((float)b * 100 / q->st->w.p > need) need = (float)b * 100 / q->st->w.p; } else fixed += (float)b;
+        }
+        if (part < 100) { fixed = fixed * 100 / (100 - part); if (fixed > need) need = fixed; if (need < (float)w) w = (int)(need + 0.5f); }
+    }
     if (n->st->collapse)
     {
         cell_overlap(n, &gap, &gy); lead = top = end = 0;
@@ -1102,6 +1173,8 @@ static int lay_table(WL_PAGE* p, NODE* n)
         if (gy && n->bd[0]) { y -= n->bd[0]; end = -n->bd[2]; }
         gap = -gap; gy = -gy;
     }
+    int fixed = n->st->tfix && n->st->w.set;       /* widths come from <col> and the first row only */
+    if (tag_is(n, "table")) table_cols(n, sw, pc, MAXCOL);
     for (int r = 0; r < nr; ++r)
     {
         int c = 0;
@@ -1113,7 +1186,11 @@ static int lay_table(WL_PAGE* p, NODE* n)
             if (c >= MAXCOL) continue;
             q->colspan = maxi(1, mini(q->colspan, MAXCOL - c)); q->rowspan = maxi(1, mini(q->rowspan, nr - r));
             minmax(p, q, &a, &b);
-            if (q->colspan == 1)
+            if (fixed)
+            {
+                if (!r && q->st->w.set) for (int i = 0; i < q->colspan; ++i) if (!sw[c + i] && !(pc[c + i] > 0)) { if (q->st->w.p > 0) pc[c + i] = q->st->w.p / (float)q->colspan; else sw[c + i] = maxi(1, b / q->colspan); }
+            }
+            else if (q->colspan == 1)
             {
                 mn[c] = maxi(mn[c], a); mx[c] = maxi(mx[c], b);
                 if (q->st->w.p > pc[c]) pc[c] = q->st->w.p;
@@ -1126,7 +1203,7 @@ static int lay_table(WL_PAGE* p, NODE* n)
     }
     for (int r = 0; r < nr; ++r) for (NODE* q = rows[r]->first; q; q = q->next)
     {
-        if (!is_cell(q) || q->index < 0 || q->colspan == 1) continue;
+        if (fixed || !is_cell(q) || q->index < 0 || q->colspan == 1) continue;
         int s1 = 0, s2 = 0, k = q->colspan; minmax(p, q, &a, &b);
         for (int i = 0; i < k; ++i) { s1 += mn[q->index + i]; s2 += mx[q->index + i]; }
         for (int i = 0; i < k; ++i) { mn[q->index + i] += maxi(0, a - s1 + k - 1) / k; mx[q->index + i] += maxi(0, b - s2) / k; }
@@ -1134,7 +1211,7 @@ static int lay_table(WL_PAGE* p, NODE* n)
     table_columns(w - gap * maxi(0, nc - 1) - 2 * lead, nc, mn, mx, sw, pc, cw);
     for (int r = 0; r < nr; ++r)
     {
-        box_edges(rows[r], w); spec_h(rows[r], -1, &rh[r]);
+        if (!self) { box_edges(rows[r], w); spec_h(rows[r], -1, &rh[r]); }
         for (NODE* q = rows[r]->first; q; q = q->next)
         {
             if (!q->tag || skip_node(q)) continue;
@@ -1156,9 +1233,16 @@ static int lay_table(WL_PAGE* p, NODE* n)
         rh[r + q->rowspan - 1] += maxi(0, q->h - h);
     }
     if (nr) y += top;
+    if (nr && disp_of(n) == D_TABLE && ((spec_h(n, cbh, &sh) && (sh = clamp_h(n, sh, cbh)) > 0) || (sh = clamp_h(n, 0, cbh)) > edge_h(n)))      /* a higher table shares the rest among its rows */
+    {
+        int sum = y - y1 + (n->st->collapse ? 0 : end) + gy * (nr - 1), room; long long all = 0;
+        for (int r = 0; r < nr; ++r) { sum += rh[r]; all += maxi(1, rh[r]); }
+        room = sh - edge_h(n) - sum;
+        for (int r = 0, left = room; r < nr && room > 0; ++r) { int a = r + 1 < nr ? (int)((long long)room * maxi(1, rh[r]) / all) : left; rh[r] += a; left -= a; }
+    }
     for (int r = 0; r < nr; ++r)
     {
-        NODE* t = rows[r]; t->x = x0; t->y = y; t->w = w; t->h = rh[r];
+        NODE* t = rows[r]; if (!self) { t->x = x0; t->y = y; t->w = w; t->h = rh[r]; }
         for (NODE* q = t->first; q; q = q->next)
         {
             if (!is_cell(q)) continue;
@@ -1167,8 +1251,16 @@ static int lay_table(WL_PAGE* p, NODE* n)
             int d = maxi(0, h - q->h), sh = va == 1 ? d / 2 : va == 3 ? d : 0;
             q->h += d;
             if (sh) move_content(q, sh);
+            if (self) { q->x += x0; q->y = y; }
         }
         y += rh[r] + (r + 1 < nr ? gy : end);
+    }
+    for (NODE* g = n->first; g; g = g->next)        /* the box of a group is that of its rows */
+    {
+        if (!is_cell(g) || disp_of(g) != D_ROWGROUP || g->cells) continue;
+        int lo = 0x7FFFFFFF, hi = 0;
+        for (NODE* q = g->first; q; q = q->next) if (is_cell(q) && disp_of(q) == D_ROW) { lo = mini(lo, q->y); hi = maxi(hi, q->y + q->h); }
+        if (hi > lo) { g->x = x0; g->y = lo; g->w = w; g->h = hi - lo; }
     }
     return maxi(0, y - n->bd[0] - n->pd[0]);
 }
@@ -1183,7 +1275,7 @@ static int lay_columns(WL_PAGE* p, NODE* n, int cbh)
     int cw = maxi(20, (inner - gap * (k - 1)) / k); BFC f = {0, 0, 0};
     n->w = cw + edge_w(n);
     int h = lay_flow(p, n, cbh, &f, 0, 0), part = (h + k - 1) / k, seen[21]; memset(seen, 0, sizeof(seen));
-    part = maxi(1, maxi(part, (int)line_h(s)));
+    part = maxi(1, n->frag ? maxi(part, (int)line_h(s)) : part);
     for (int pass = 0; pass < 2; ++pass)        /* 0 where each column starts, 1 moves */
     {
         #define COL(y, hh) (c = mini(k - 1, maxi(0, ((y) - y0 + (hh) / 2) / part)))
@@ -1203,7 +1295,7 @@ static void lay(WL_PAGE* p, NODE* n, int w, int cbh, BFC* bf, int bx, int by)
     ++p->depth;
     if (is_flexbox(d)) h = lay_flex(p, n, cbh);
     else if (d == D_GRID) h = lay_grid(p, n, cbh);
-    else if (d == D_TABLE) h = lay_table(p, n);
+    else if (n->cells == 1 || (d == D_TABLE && !n->cells)) h = lay_table(p, n, cbh);
     else if ((n->st->cols > 1 || (n->st->colw.set && n->st->colw.v > 0)) && !n->st->clampn) h = lay_columns(p, n, cbh);
     else h = lay_flow(p, n, have ? clamp_h(n, sh, cbh) - edge_h(n) : rh > 0 ? maxi(0, clamp_h(n, rh, cbh) - edge_h(n)) : -1, bf, bx, by);
     --p->depth;

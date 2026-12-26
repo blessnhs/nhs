@@ -1,7 +1,6 @@
 /* web_layout_dom.h - part of web_layout.c: what page scripts can read and change.
  * js_dom.h builds the objects that a script sees on top of wl_dom(). */
 
-typedef struct { char* s; int n, cap; } GROW;
 static void put(GROW* g, const char* s, int n)
 {
     if (g->n + n + 1 > g->cap)
@@ -76,24 +75,28 @@ static void node_free(WL_PAGE* p, NODE* n)
     if (n->hid) return;                         /* a script still has it, and all that is in it */
     for (NODE *q = n->first, *next; q; q = next) { next = q->next; q->parent = q->prev = q->next = 0; node_free(p, q); }
     n->first = n->last = 0;
-    if (n->ctl) { CTL* c = &p->ctl[n->ctl - 1]; memset(c, 0, sizeof(*c)); c->kind = C_HIDDEN; c->form = -1; }
+    if (n->ctl) { CTL* c = &p->ctl[n->ctl - 1]; ctl_clear(c); c->kind = C_HIDDEN; c->form = -1; }
     n->next = p->freeNodes; p->freeNodes = n; --p->nnode;
 }
 static void detach(WL_PAGE* p, NODE* n)
 {
-    if (!n->parent) return;
+    NODE *box = n->parent, *shown = shown_option(p, box);
+    if (!box) return;
     if (attached(p, n)) forget(p, n);
     drop_style(n);
     node_unlink(n);
     n->parent = n->prev = n->next = 0;
+    inside_changed(p, box, shown, 0);
 }
 static int form_of(NODE* n) { for (; n; n = n->parent) if (tag_is(n, "form")) return n->formno; return 0; }
 static void link_in(WL_PAGE* p, NODE* parent, NODE* n, NODE* before)
 {
+    NODE* shown = shown_option(p, parent);
     n->parent = parent; n->next = before; n->prev = before ? before->prev : parent->last;
     if (n->prev) n->prev->next = n; else parent->first = n;
     if (before) before->prev = n; else parent->last = n;
     if (n->tag && n->tag[0] != '#') scan(p, n, form_of(parent));
+    inside_changed(p, parent, shown, n);
 }
 static void insert_node(WL_PAGE* p, NODE* parent, NODE* n, NODE* before)
 {
@@ -115,9 +118,9 @@ static void clear_node(WL_PAGE* p, NODE* n)
         node_free(p, q);
     }
 }
-static void set_attr(WL_PAGE* p, NODE* n, const char* name, const char* val)
+static void set_attr(WL_PAGE* p, NODE* n, const char* name, const char* val, int caps)
 {
-    const char* k = name_of(p, name, slen(name), 1); ATTR** a = &n->attr;
+    const char* k = name_of(p, name, slen(name), !caps); ATTR** a = &n->attr;
     while (*a && (*a)->name != k) a = &(*a)->next;
     if (!val) { if (!*a) return; *a = (*a)->next; }
     else
@@ -133,8 +136,9 @@ static void set_attr(WL_PAGE* p, NODE* n, const char* name, const char* val)
         CTL* c = &p->ctl[n->ctl - 1];
         c->name = attr_of(n, "name"); c->disabled = attr_of(n, "disabled") != 0;
         if (ieq(k, "checked")) c->on = val != 0;
-        if (ieq(k, "type") || ieq(k, "value")) ctl_setup(c);
+        if (ieq(k, "type") || ieq(k, "value") || ieq(k, "multiple")) ctl_setup(c);
     }
+    if (tag_is(n, "option") && (ieq(k, "selected") || ieq(k, "disabled"))) inside_changed(p, n->parent, shown_option(p, n->parent), val ? n : 0);
     if (n->svg && tag_is(n, "link") && ieq(k, "href")) n->svg = 0;
     if (tag_is(n, "link") && attached(p, n)) scan(p, n, 0);
     changed(p, 1);
@@ -151,8 +155,8 @@ static void put_escaped(GROW* g, const char* s, int attr)
     for (; *s; ++s)
     {
         if (*s == '&') puts_(g, "&amp;");
-        else if (*s == '<' && !attr) puts_(g, "&lt;");
-        else if (*s == '>' && !attr) puts_(g, "&gt;");
+        else if (*s == '<') puts_(g, "&lt;");
+        else if (*s == '>') puts_(g, "&gt;");
         else if (*s == '"' && attr) puts_(g, "&quot;");
         else if ((u8)s[0] == 0xC2 && (u8)s[1] == 0xA0) { puts_(g, "&nbsp;"); ++s; }
         else put(g, s, 1);
@@ -299,6 +303,7 @@ static void box_of(NODE* n, int* x, int* y, int* w, int* h)
     while (b && disp_of(b) == D_INLINE && !b->hasBlock) b = b->parent;
     for (FRAG* f = b ? b->frag : 0; f; f = f->next)
         if (in_node(f->node, n)) { int fx = b->ax + f->x, fy = b->ay - b->scy + f->y; l = mini(l, fx); t = mini(t, fy); r = maxi(r, fx + f->w); u = maxi(u, fy + f->h); }
+    if (n->tag && n->st && r >= l) { l -= n->bd[3] + n->pd[3]; r += n->bd[1] + n->pd[1]; t -= n->bd[0] + n->pd[0]; u += n->bd[2] + n->pd[2]; }
     if (r >= l) { *x = l; *y = t; *w = r - l; *h = u - t; } else *w = *h = 0;
 }
 static void put_color(GROW* g, u32 c)
@@ -478,7 +483,7 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
         case 1: return handle(p, p->root);
         case 2: return handle(p, p->body);
         case 3: return handle(p, dom_first(p->root));
-        case 4: return handle(p, node_new(p, 0, name_of(p, a, slen(a), 1)));
+        case 4: return handle(p, node_new(p, 0, name_of(p, a, slen(a), m != 1)));        /* m: names of XML keep their capitals */
         case 5: { NODE* t = node_new(p, 0, 0); if (t) t->text = pstr(&p->mem, a, slen(a)); return handle(p, t); }
         case 34: return handle(p, by_name(p->root, nm(p, a)));
         case 39: r = p->wantSubmit; p->wantSubmit = 0; return r;
@@ -497,8 +502,8 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
         case 13: return !n->tag ? 3 : tag_is(n, "#comment") ? 8 : tag_is(n, "#fragment") ? 11 : 1;
         case 14: puts_(&g, n->tag ? n->tag : "#text"); break;
         case 15: { const char* v = attr_of(n, a); if (!v) return 0; puts_(&g, v); break; }
-        case 16: set_attr(p, n, a, b ? b : ""); return 1;
-        case 17: set_attr(p, n, a, 0); return 1;
+        case 16: set_attr(p, n, a, b ? b : "", m == 1); return 1;
+        case 17: set_attr(p, n, a, 0, m == 1); return 1;
         case 18: puts_(&g, ""); for (ATTR* k = n->attr; k; k = k->next) { puts_(&g, k->name); if (k->next) puts_(&g, "\n"); } break;
         case 19: puts_(&g, ""); html_of(n, &g, m); break;
         case 20:
@@ -506,8 +511,11 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
             changed(p, 1);
             if (in_list(n->tag, "script style template")) { n->text = pstr(&p->mem, a, slen(a)); if (n->svg) { p->sheetText[n->svg - 1] = n->text; p->dirty = 2; } return 1; }
             clear_node(p, n);
-            parse_html(p, a, slen(a), n);
+            if (in_list(n->tag, "title textarea")) { NODE* t = *a ? node_new(p, n, 0) : 0; if (t) t->text = decode_text(p, a, slen(a), 0); }    /* text only, no elements */
+            else parse_html(p, a, slen(a), n);
             for (NODE* q = n->first; q; q = q->next) if (q->tag) scan(p, q, form_of(n));
+            if (n->ctl && tag_is(n, "select")) c->set = 0;
+            inside_changed(p, n, 0, 0);
             return 1;
         case 21: puts_(&g, ""); text_of(n, &g); break;
         case 22:
@@ -517,39 +525,44 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
                 if (n == p->selA || n == p->selB) { p->selA = p->selB = 0; mark_selection(p); }
                 n->text = pstr(&p->mem, a, slen(a)); n->sa = n->sb = 0;
                 if (n->tag && tag_is(n, "style") && attached(p, n)) { if (n->svg) p->sheetText[n->svg - 1] = n->text; else scan(p, n, 0); p->dirty = 2; }
+                inside_changed(p, n->parent, 0, 0);
                 return 1;
             }
             clear_node(p, n);
             if (*a) { NODE* t = node_new(p, n, 0); if (t) t->text = pstr(&p->mem, a, slen(a)); }
-            if (c && c->kind == C_AREA) ctl_setup(c);
+            inside_changed(p, n, 0, 0);
             return 1;
-        case 23: case 24: { COMP* q = query_parse(p, a); if (op == 24) puts_(&g, ""); if (p->badSel) { if (g.s) free(g.s); return -1; } p->scope = n; if (q) query(p, n, q, op == 24, &g, &r); p->scope = 0; if (op == 23) return r; break; }
-        case 25: { if (!n->ctl && in_list(n->tag, "input select textarea button")) scan(p, n, 0); COMP* q = query_parse(p, a); if (p->badSel) return -1; p->scope = n; r = q && n->tag ? query_ok(p, n, q) : 0; p->scope = 0; return r; }
+        case 23: case 24: case 25: if (blank_text(a)) return -1;
+            if (op == 25) goto matches;
+            { COMP* q = query_parse(p, a); if (op == 24) puts_(&g, ""); if (p->badSel) { if (g.s) free(g.s); return -1; } p->scope = n; if (q) query(p, n, q, op == 24, &g, &r); p->scope = 0; if (op == 23) return r; break; }
+        matches: { if (!n->ctl && in_list(n->tag, "input select textarea button")) scan(p, n, 0); COMP* q = query_parse(p, a); if (p->badSel) return -1; p->scope = n; r = q && n->tag ? query_ok(p, n, q) : 0; p->scope = 0; return r; }
         case 55: { CHUNK* keep = p->sheetMem; query_parse(p, "a"); p->sheetMem = p->qmem; r = b ? css_known(a, a + slen(a)) : css_supports(p, a, a + slen(a), 0); p->qmem = p->sheetMem; p->sheetMem = keep; return r; }
         case 58: return media_ok(p, a, a + slen(a));
         case 56: p->target = *a ? nm(p, a) : 0; changed(p, 1); return 1;
         case 57: { u32 col; CX cx; STYLE st; memset(&st, 0, sizeof(st)); cx.p = p; cx.s = &st; cx.up = 0; cx.anim = 0; st.color = 0xFF000000; if (!*a || !color_of(&cx, a, &col)) return 0; put_color(&g, col); break; }
         case 26:
             puts_(&g, "");
-            if (!c || c->kind == C_HIDDEN) { const char* v = attr_of(n, "value"); if (v) puts_(&g, v); else if (tag_is(n, "option")) text_of(n, &g); }
+            if (!c && tag_is(n, "select")) { scan(p, n, 0); c = n->ctl ? &p->ctl[n->ctl - 1] : 0; }
+            if (tag_is(n, "textarea") && !(c && ctl_own(c))) text_of(n, &g);
+            else if (!c || (c->kind >= C_CHECK && c->kind <= C_RESET && c->kind != C_SELECT)) { const char* v = attr_of(n, "value"); if (v) puts_(&g, v); else if (tag_is(n, "option")) text_of(n, &g); }
             else if (c->kind == C_SELECT)
             {
                 NODE* o = option_at(n, c->sel); const char* v = o ? attr_of(o, "value") : 0;
                 if (v) puts_(&g, v); else if (o) text_of(o, &g);
             }
-            else if ((c->kind == C_CHECK || c->kind == C_RADIO) && !attr_of(n, "value")) puts_(&g, "on");
+            else if (ctl_raw(c)) puts_(&g, c->raw);
             else from_local(c->val, &g);
             break;
         case 27:
             if (!c && in_list(n->tag ? n->tag : "", "input textarea select")) { scan(p, n, 0); c = n->ctl ? &p->ctl[n->ctl - 1] : 0; }
-            if (!c || c->kind == C_HIDDEN) { set_attr(p, n, "value", a); return 1; }      /* of any length */
+            if (!c || (c->kind >= C_CHECK && c->kind <= C_RESET && c->kind != C_SELECT)) { set_attr(p, n, "value", a, 0); return 1; }
             if (c->kind == C_SELECT)
             {
                 NODE* o; int an = slen(a);
-                for (int i = 0; (o = option_at(n, i)); ++i) { const char* v = attr_of(o, "value"); if (!v) v = option_text(o); if (slen(v) == an && !memcmp(v, a, (unsigned)an)) c->sel = i; }
+                c->sel = -1; c->set = 1; changed(p, 1);
+                for (int i = 0; (o = option_at(n, i)); ++i) { const char* v = attr_of(o, "value"); if (!v) v = option_text(o); if (slen(v) == an && !memcmp(v, a, (unsigned)an)) { c->sel = i; break; } }
             }
-            else { to_local(a, c->val, sizeof(c->val)); c->caret = c->mark = slen(c->val); }
-            if (c->kind == C_SUBMIT || c->kind == C_BUTTON) changed(p, 1);
+            else { ctl_store(c, a); c->set = 1; changed(p, c->kind == C_RANGE || c->kind == C_COLOR); }
             return 1;
         case 28: return c ? c->on : attr_of(n, "checked") != 0;
         case 29:
@@ -559,8 +572,11 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
                 for (int i = 0; i < p->nctl; ++i) if (p->ctl[i].kind == C_RADIO && p->ctl[i].form == c->form && p->ctl[i].name && ieq(p->ctl[i].name, c->name)) p->ctl[i].on = 0;
             c->on = m != 0; changed(p, 1);
             return 1;
-        case 30: return c ? c->sel : -1;
-        case 31: if (c) c->sel = maxi(0, m); return 1;
+        case 30: case 31:
+            if (!c && tag_is(n, "select")) { scan(p, n, 0); c = n->ctl ? &p->ctl[n->ctl - 1] : 0; }
+            if (op == 30) return c ? c->sel : -1;
+            if (c) { c->sel = m >= 0 && option_at(n, m) ? m : -1; c->set = 1; changed(p, 1); }
+            return 1;
         case 32: case 33: case 38:
             if (p->dirty && p->width > 0) wl_layout(p, p->width, p->viewH);
             if (op == 33 && m) { declared(p, n, a, &g, 0, m); break; }
@@ -582,7 +598,8 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
         case 35: if (m) { if (c && !c->disabled) { set_focus(p, n->ctl - 1); c->caret = c->mark = slen(c->val); } } else if (c && p->focus == n->ctl - 1) set_focus(p, -1); return 1;
         case 36: return handle(p, clone(p, n, m));
         case 37: return attached(p, n);
-        case 40: p->wantSubmit = hn; return 1;
+        case 40: p->wantSubmit = hn; return 1;          /* a form, or the button that sends it */
+        case 59: if (!c) return 0; c->set = 0; if (c->raw) { free(c->raw); c->raw = 0; } ctl_setup(c); changed(p, 1); return 1;
         case 42: for (; n; n = n->parent) if (tag_is(n, "button") || (n->ctl && !n->first)) return 1; return 0;
         case 43: { NODE* q = p->dirty ? 0 : node_at(p, (int)((float)m * p->zoom), (int)(css_num(&a) * p->zoom), b ? (int)(css_num(&b) * p->zoom) : 0); while (q && (q->synth || !q->tag)) q = q->parent; return q ? handle(p, q) : 0; }
         case 44: if (!c || c->kind == C_HIDDEN) return 0; if (b) { c->mark = ctl_place(c, m); c->caret = ctl_place(c, (int)css_num(&b)); changed(p, 0); return 1; }
@@ -643,7 +660,7 @@ void wl_list_step(WL_PAGE* p, int d)
 {
     if (!p || p->focus < 0 || p->ctl[p->focus].kind != C_SELECT) return;
     CTL* c = &p->ctl[p->focus];
-    if (c->sel + d >= 0 && option_at(c->node, c->sel + d)) c->sel += d;
+    if (c->sel + d >= 0 && option_at(c->node, c->sel + d)) { c->sel += d; c->set = 1; }
 }
 
 /* Scripts in document order. Returns the handle of number i, 0 at the end; src: its address, code: its text. */

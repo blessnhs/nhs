@@ -4,10 +4,13 @@
 // Tables and numbers: Intel's public documentation and the files genxml/isl of Mesa.
 // Whatever is not possible here is drawn by the processor, so a missing feature never changes the picture.
 API u32   STD GetFileAttributesA(const char*);
+API void* STD CreateFileA(const char*, u32, u32, void*, u32, u32, void*);
+API int   STD WriteFile(void*, const void*, u32, u32*, void*);
+API int   STD CloseHandle(void*);
 API int   STD JG_GpuOpen(u32 version);                  // 1: usable
 API void* STD JG_GpuAlloc(u32 bytes, u32* address);     // memory with its address for the graphics unit
 API void  STD JG_GpuFree(void* p);
-API int   STD JG_GpuRun(u32 batch, u32 milliseconds);   // 0: finished
+API int   STD JG_GpuRun(u32 batch, u32 milliseconds);   // 0: finished, 2: it stopped and was reset
 
 typedef struct GPIC {
     struct GPIC *next, *prev;
@@ -20,6 +23,7 @@ typedef struct GPIC {
     int  lx[MAX_LEVELS], ly[MAX_LEVELS];          // position of a level, in elements
 } GPIC;
 typedef struct { EKEY k; u32 hash, va8, va16; ECODE c8, c16; int state; } EPROG;     // state 1: usable, 2: not possible
+#define G9_STEPS 4096               // draws of a batch that are followed, to find the one that stops the graphics unit
 
 #define G9_BATCH (2u << 20)
 #define G9_DYN   (4u << 20)
@@ -38,6 +42,7 @@ static struct {
     const GPIC* z; int zset, flushRT;
     int  count;                     // pixels are counted for queries
     u32  runs, cpuParts;
+    EPROG* step[G9_STEPS]; int nstep, hangs;
 } g9;
 
 static void gpu_cpu(TRI* t, int n);         // d3d9_draw.h: the processor draws n triangles
@@ -190,7 +195,7 @@ static void g9_begin(void)          // the state that does not change, as the dr
 {
     static const u32 pattern[8] = { 0xC75A7599, 0xB3DBAD36, 0x2C42816E, 0x10EFF408, 0xF1BF173D, 0x53D97B95, 0xAE2AE662, 0x008844CC };
     int i; u32 dva = g9.va + G9_BATCH, sva = dva + G9_DYN, cva = sva + G9_SURF, o; u32* d;
-    g9.n = 0; g9.dyn = 64; g9.bt = 32; g9.surf = 65536; g9.nidx = 0; g9.zset = 0; g9.flushRT = 0;
+    g9.n = 0; g9.dyn = 64; g9.bt = 32; g9.surf = 65536; g9.nidx = 0; g9.zset = 0; g9.flushRT = 0; g9.nstep = 0; g9.b[G9_BATCH / 4 - 12] = 0;
     g9_pc(0x00101021); g9_pc(0x00000C0C);
     B(0x69040300);
     g9_reg(0x7034, 0x60000060);                                 // cache: half for vertices, half for the rest
@@ -223,6 +228,37 @@ static void g9_begin(void)          // the state that does not change, as the dr
     B(0x78260000); B(0); B(0x78270000); B(0); B(0x78280000); B(0); B(0x78290000); B(0);
     if (g9.count) { u32 c = g9.va + G9_BATCH - 64; B(0x7A000004); B(1u << 24 | 2u << 14 | 1u << 13); B(c); B(0); B(0); B(0); }
 }
+// The graphics unit stopped: finds the draw, from now on the processor does what uses its program.
+// Everything that is needed to look for the reason goes to a file, once for every start of the program
+static void g9_hang(void)
+{
+    u32* done = g9.b + G9_BATCH / 4 - 12, head[24] = { 0x39474A47, 1 }, w; int i, n, v; EPROG* e;
+    char f[] = "C:/WinApps/SysWOW64/d3d9.dll", out[] = "C:/WinApps/gpu_hang.bin"; void* h;
+    g9_flushmem(done, 4);
+    v = (int)*done; e = v < g9.nstep ? g9.step[v] : NULL;
+    log_hex("d3d9: the graphics unit stopped. Draws in the batch", (u32)g9.nstep); log_hex("d3d9:   finished draws", (u32)v);
+    g9.hangs += e ? 1 : 4;
+    if (!e) return;
+    e->state = 2;
+    log_hex("d3d9:   shader version", e->k.tokens ? e->k.tokens[0] : 0); log_hex("d3d9:   textures", e->k.have); log_hex("d3d9:   inputs, targets, fog", (u32)e->k.nattr << 16 | (u32)e->k.rts << 8 | e->k.fog);
+    log_hex("d3d9:   size of the code, 16 pixels", (u32)e->c16.size); log_hex("d3d9:   constants", (u32)e->c8.nk);
+    if (g9.hangs > 1) return;
+    while (f[0] < 'Z' && GetFileAttributesA(f) == 0xFFFFFFFFu) f[0]++;
+    if (f[0] == 'Z') return;
+    out[0] = f[0];
+    if ((h = CreateFileA(out, 0x40000000u, 0, NULL, 2, 0x80, NULL)) == (void*)-1 || !h) return;
+    for (n = 0; e->k.tokens && e->k.tokens[n] != 0xFFFF && n < 16384; n++) if ((e->k.tokens[n] & 0xFFFF) == 0xFFFE) n += (int)(e->k.tokens[n] >> 16) & 0x7FFF;
+    head[2] = g9.va; head[3] = g9.n; head[4] = g9.dyn; head[5] = g9.bt; head[6] = g9.surf - 65536; head[7] = (u32)v; head[8] = (u32)g9.nstep;
+    head[9] = e->va8; head[10] = (u32)e->c8.size; head[11] = e->va16; head[12] = (u32)e->c16.size; head[13] = e->k.tokens ? (u32)n + 1 : 0; head[14] = sizeof(EKEY); head[15] = g9.vtxVa; head[16] = g9.idxVa;
+    WriteFile(h, head, sizeof(head), &w, NULL);
+    WriteFile(h, g9.b, g9.n * 4, &w, NULL); WriteFile(h, g9.mem + G9_BATCH, g9.dyn, &w, NULL);
+    WriteFile(h, g9.mem + G9_BATCH + G9_DYN, g9.bt, &w, NULL); WriteFile(h, g9.mem + G9_BATCH + G9_DYN + 65536, g9.surf - 65536, &w, NULL);
+    for (i = 0; i < 2; i++) { ECODE* o = i ? &e->c16 : &e->c8; if (o->size) WriteFile(h, g9.mem + G9_BATCH + G9_DYN + G9_SURF + (i ? e->va16 : e->va8), (u32)o->size, &w, NULL); }
+    WriteFile(h, &e->k, sizeof(EKEY), &w, NULL);
+    if (head[13]) WriteFile(h, e->k.tokens, head[13] * 4, &w, NULL);
+    CloseHandle(h);
+    OutputDebugStringA("d3d9:   details are in WinApps/gpu_hang.bin\n");
+}
 static int g9_run(void)             // 0: finished
 {
     int r;
@@ -232,8 +268,9 @@ static int g9_run(void)             // 0: finished
     g9_flushmem(g9.b, g9.n * 4); g9_flushmem(g9.b + G9_BATCH / 4 - 16, 64); g9_flushmem(g9.mem + G9_BATCH, g9.dyn);
     g9_flushmem(g9.mem + G9_BATCH + G9_DYN, g9.bt); g9_flushmem(g9.mem + G9_BATCH + G9_DYN + 65536, g9.surf - 65536);
     if (g9.nidx) { g9_flushmem(g9.idx, g9.nidx * 4); g9_flushmem(g9.vtx, g.used); }
-    r = JG_GpuRun(g9.va, 3000);
+    r = JG_GpuRun(g9.va, 2000);
     g9.runs++;
+    if (r == 2) g9_hang();
     if (g9.count && !r) { u32* c = g9.b + G9_BATCH / 4 - 16; g9_flushmem(c, 64); g.visible += c[2] - c[0]; }
     return r;
 }
@@ -329,7 +366,7 @@ static u32 g9_surface(const TARGET* t, const SAMPLER* s, int srgb)          // o
     d[2] = (u32)(m->w - 1) | (u32)(m->h - 1) << 16;
     d[3] = (u32)(q->pitch - 1) | (u32)(kind == 1 && !t ? 0 : layers - 1) << 21;
     if (t) { d[4] = (u32)t->face << 18; d[5] = (u32)t->level; }
-    else { d[4] = (u32)((kind == 1 ? 1 : layers) - 1) << 7; d[5] = (u32)(s->last - s->top) | (u32)s->top << 4; }
+    else { d[4] = (u32)((kind == 1 ? 1 : layers) - 1) << 7; d[5] = (u32)(s->last > s->top ? s->last - s->top : 0) | (u32)s->top << 4; }
     d[5] |= 15u << 8;           // no levels that share a tile
     d[7] = t ? 0x09770000u : (u32)q->swz << 16;
     d[8] = q->va;
@@ -365,6 +402,13 @@ static u32 g9_factor(int f, int noAlpha, int alpha)
 }
 static void g9_target(const TARGET* t) { PICTURE* p = t->pic; p->gpuNew = 1; p->cpuNew = 0; ((GPIC*)p->gp)->rendered = 1; }
 
+// a number is written when everything up to here is finished
+static void g9_mark(EPROG* e)
+{
+    if (g9.nstep >= G9_STEPS) return;
+    g9.step[g9.nstep++] = e;
+    B(0x7A000004); B(1u << 24 | 1u << 14); B(g9.va + G9_BATCH - 48); B(0); B((u32)g9.nstep); B(0);
+}
 static void g9_draw(CMD* c, EPROG* e, const TRI* tri, int ntri)
 {
     static const u8 sop[9] = { 0, 0, 1, 2, 3, 4, 7, 5, 6 };
@@ -524,6 +568,7 @@ static void g9_draw(CMD* c, EPROG* e, const TRI* tri, int ntri)
         for (i = 0; i < 6; i++) { d[i * 4] = fbits(xy[at[i][0]]); d[i * 4 + 1] = fbits(xy[at[i][1]]); d[i * 4 + 2] = fbits(zv); d[i * 4 + 3] = fbits(1.0f); }
         B(0x78080003); B(G9_MOCS << 16 | 1u << 14 | 16); B(g9.va + G9_BATCH + o); B(0); B(96);
         B(0x7B000005); B(4); B(6); B(0); B(1); B(0); B(0);
+        g9_mark(e);
         return;
     }
     B(0x780A0003); B(2u << 8 | G9_MOCS); B(g9.idxVa); B(0); B(MAX_TRIS * 12);
@@ -558,6 +603,7 @@ static void g9_draw(CMD* c, EPROG* e, const TRI* tri, int ntri)
             for (k = 0; k < 3; k++) g9.idx[g9.nidx++] = (off[k] - rem) / size;
         }
     }
+    g9_mark(e);
 }
 
 static void g9_stop(const char* why)
@@ -574,12 +620,20 @@ static int g9_wide(const CMD* c, const TRI* t, int n)       // coordinates outsi
     for (i = 0; i < n; i++) for (k = 0; k < 3; k++) { const VTX* v = t[i].v[k]; if (!(v->x > -16000 && v->x < 16000 && v->y > -16000 && v->y < 16000 && v->rw > 0)) return 1; }
     return 0;
 }
+// Sends the batch. 0: it did not work, its part of the list has to be drawn again
+static int g9_send(void)
+{
+    int r = g9_run();
+    if (r && (r != 2 || g9.hangs > 12)) g9_stop("no answer");
+    return !r;
+}
 // Draws the whole list. 0: nothing was done, the processor has to do it
 static int g9_flush(void)
 {
-    int i, j, k, open = 0;
-    for (i = 0; i < g.ntri; i = j)
+    int i, j, k, open = 0, first = 0;       // first: where the batch begins that is open
+    for (i = 0; i < g.ntri || open; i = j)
     {
+        if (i >= g.ntri) { open = 0; j = g9_send() ? i : first; continue; }      // the part that did not work is drawn again
         CMD* c = &g.cmd[g.tri[i].cmd]; EPROG* e;
         for (j = i + 1; j < g.ntri && g.tri[j].cmd == g.tri[i].cmd && j - i < 16384; j++) ;
         e = g9.on ? g9_ready(c) : NULL;
@@ -590,7 +644,7 @@ static int g9_flush(void)
         if (e)
         {
             if (open && (g9.n + 1200 + (u32)(j - i) * 12 > G9_BATCH / 4 - 4096 || g9.bt + 128 > 65536 || g9.dyn + 8192 > G9_DYN || g9.surf + 2048 > G9_SURF || g9.nidx + (u32)(j - i) * 3 > MAX_TRIS * 3))
-            { open = 0; if (g9_run()) { g9_stop("no answer"); e = NULL; } }
+            { open = 0; if (!g9_send()) { j = first; continue; } }
         }
         if (e)
         {
@@ -600,11 +654,11 @@ static int g9_flush(void)
             }
             for (k = 0; k < 4; k++) if (c->rt[k].bits) g9_togpu(c->rt[k].pic);
             if (c->z && c->zpic->gp) g9_togpu(c->zpic); 
-            if (!open) { g9_begin(); open = 1; }
+            if (!open) { g9_begin(); open = 1; first = i; }
             g9_draw(c, e, g.tri + i, j - i);
             continue;
         }
-        if (open) { open = 0; if (g9_run()) g9_stop("no answer"); }
+        if (open) { open = 0; if (!g9_send()) { j = first; continue; } }
         for (k = 0; k < 4; k++) g9_tocpu(c->rt[k].bits ? c->rt[k].pic : NULL);
         g9_tocpu(c->z ? c->zpic : NULL);
         if (!c->clear) for (k = 0; k < 16; k++) if (k < c->nstage || c->ps) g9_tocpu((PICTURE*)c->samp[k].pic);
@@ -613,7 +667,6 @@ static int g9_flush(void)
         for (k = 0; k < 4; k++) if (c->rt[k].bits) c->rt[k].pic->cpuNew = 1;
         if (c->z) c->zpic->cpuNew = 1;
     }
-    if (open && g9_run()) g9_stop("no answer");
     return 1;
 }
 static int g9_init(void)                    // 1: started now

@@ -1182,6 +1182,22 @@ typedef struct {
     int   incomplete;   /* the connection ended before the whole body arrived */
 } HTTP_RESP;
 
+/* An address may hold spaces, quotes and letters of other languages; in a request they are written as %20 and so on.
+   whole: the part behind '#' too, and letters stay as they are (for the address that is shown) */
+static void url_encode_part(const char* s, char* out, int cap, int whole)
+{
+    static const char hex[] = "0123456789ABCDEF"; int o = 0;
+    for (; *s && (whole || *s != '#') && o < cap - 1; ++s)
+    {
+        unsigned char c = (unsigned char)*s;
+        if (c == '\t' || c == '\r' || c == '\n') continue;
+        if (c > ' ' && c != '"' && c != '<' && c != '>' && c != 0x7F && (whole || c < 0x80)) { out[o++] = (char)c; continue; }
+        if (o + 3 >= cap) break;
+        out[o++] = '%'; out[o++] = hex[c >> 4]; out[o++] = hex[c & 15];
+    }
+    out[o] = '\0';
+}
+
 static int parse_url(const char* url, int* isHttps, char* host, int hostCap, WORD* port, char* path, int pathCap)
 {
     const char* p = url;
@@ -1208,25 +1224,14 @@ static int parse_url(const char* url, int* isHttps, char* host, int hostCap, WOR
     }
     *port = pt;
 
-    if (*p == '/')
-    {
-        int pi = 0;
-        while (*p && *p != '#' && pi < pathCap - 1) path[pi++] = *p++;
-        path[pi] = '\0';
-    }
-    else if (*p == '?')
-    {
-        int pi = 0;
-        if (pathCap > 1) path[pi++] = '/';
-        while (*p && *p != '#' && pi < pathCap - 1) path[pi++] = *p++;
-        path[pi] = '\0';
-    }
+    if (*p == '/') url_encode_part(p, path, pathCap, 0);
+    else if (*p == '?' && pathCap > 1) { path[0] = '/'; url_encode_part(p, path + 1, pathCap - 1, 0); }
     else s_copy(path, "/", pathCap);
     return 1;
 }
 
 /* Address that href means on the page baseUrl: http(s) and file, "//host", "/path", "?query", "../" */
-static void resolve_rel_url(const char* baseUrl, const char* href, char* out, int cap)
+static void resolve_rel_raw(const char* baseUrl, const char* href, char* out, int cap)
 {
     char tmp[MAX_URL * 4]; int n = 0, start, o, isFile = s_istarts(baseUrl, "file://");
     while (href && s_isspace(*href)) href++;
@@ -1268,6 +1273,17 @@ static void resolve_rel_url(const char* baseUrl, const char* href, char* out, in
     }
     tmp[o] = '\0';
     s_copy(out, tmp, cap);
+}
+static void resolve_rel_url(const char* baseUrl, const char* href, char* out, int cap)
+{
+    int n = 0; char* tmp = (char*)malloc((size_t)cap + 1);
+    if (!tmp) { resolve_rel_raw(baseUrl, href, out, cap); return; }
+    resolve_rel_raw(baseUrl, href, tmp, cap);
+    while (tmp[n]) n++;
+    while (n && s_isspace(tmp[n - 1])) tmp[--n] = '\0';
+    if (s_istarts(tmp, "http://") || s_istarts(tmp, "https://")) url_encode_part(tmp, out, cap, 1);
+    else s_copy(out, tmp, cap);
+    free(tmp);
 }
 
 static DWORD decode_chunked_inplace(BYTE* buf, DWORD len)

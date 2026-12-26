@@ -500,7 +500,7 @@ static int page_after_js(TAB_STATE* t)
     int paint = t->jsNeedsRepaint, form, ctl;
     if (t->page && t->pageRan)
     {
-        if ((form = wl_dom(t->page, 39, 0, 0, 0, 0, 0)) && (ctl = wl_control_in(t->page, form)) >= 0) { page_send_form(t, ctl + WL_BY_SCRIPT); paint = 1; }
+        if ((form = wl_dom(t->page, 39, 0, 0, 0, 0, 0)) && (ctl = wl_control_in(t->page, form)) >= 0) { page_send_form(t, wl_control_node(t->page, ctl) == form ? ctl : ctl + WL_BY_SCRIPT); paint = 1; }
         if (t->page && t == g_tabs[g_activeTab] && page_on(t))
         {
             if (wl_focus_control(t->page) >= 0) { if (g_focus == FOC_NONE) g_focus = FOC_PAGE; }
@@ -1029,7 +1029,7 @@ static void page_click(TAB_STATE* t, int mx, int my, int ctrl)
     int cx = page_css_px(t, x), cy = page_css_px(t, vy), serial = t->pageSerial;
     js_page_event(t->js, node, "mouseup", cx, cy, 0, ctrl, 0);
     if (!t->page || t->pageSerial != serial) return;
-    if (js_page_event(t->js, node, "click", cx, cy, 0, ctrl, 0) || !t->page || t->pageSerial != serial) { page_after_js(t); return; }
+    if (js_page_event(t->js, node, "click", cx, cy, 0, ctrl, 0) || !t->page || t->pageSerial != serial) { if (t->page && t->pageSerial == serial) page_focus_moved(t, before); page_after_js(t); return; }
     page_fresh(t);
     blank = page_blank_target(t, node);
     int chosen = wl_control_node(t->page, wl_focus_control(t->page));     /* what the page's click handler put the focus on */

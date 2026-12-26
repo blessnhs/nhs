@@ -1,6 +1,9 @@
 # 작업 내역
 
 ## 2026-12-26
+- **브라우저를 크롬과 비교해 다른 동작 수정** (`web_layout*.h/.c`, `web_entities.h`, `js_dom*.js`, `js_dom5.js`, `webbrowser.c`, `web_view.h`, `Doc/JGOS_브라우저_표준동작_점검.md`): 네이버 메일의 빈 제목과 깨진 메뉴가 계기. `textarea` 값, 빈칸이 든 주소, 체크 상자 클릭 순서, 양식, 표 모양 배치, clearfix, flex 축소, `<col>` 너비, grid 줄 높이
+  - 네이버 로그인은 실제 PC에서 성공 확인. 고친 메일 화면은 미확인. 서식 편집기에 글쓰기는 아직 안 됨
+- **내장 그래픽이 멈추면 다시 켜고 게임을 계속하도록 수정** (`GPU/i915_kbl_app.c`, `win32/d3d9_gen9.h`, `Doc/JGOS_내장그래픽_Direct3D_가속.md`): King's Bounty가 캐릭터 이동 화면에서 멈춘 것에 대한 조치. 멈춘 원인은 미확정, 시뮬레이터로만 확인
 - **브라우저 스크립트의 시계가 1년 틀리던 문제 수정** (`QuickJS/qjs_compat.c`, `webbrowser.c`): 고정 날짜 대신 PC 시계와 서버 시각을 쓰고 시간대를 정한다. 표준 인터페이스 이름 추가(`js_dom4.js`, `PluginArray` 등). 네이버 이미지 문자 실패의 유력한 원인, 실제 네이버 미확인. `Doc/JGOS_브라우저_네이버_로그인.md`
 - **King's Bounty 검은 화면의 원인 수정** (`WoW64Gui.c`, `WoW64Com.c`): 전체 화면을 켤 때 창 활성화 메시지를 보내지 않던 것. 실제 PC 미확인. `Doc/JGOS_게임_KingsBounty_실행검토.md`
 - 커널의 `GetSystemTimeAsFileTime`이 고정 날짜 대신 PC 시계를 쓰도록 수정
