@@ -42,7 +42,7 @@ static struct {
     const GPIC* z; int zset, flushRT;
     int  count;                     // pixels are counted for queries
     u32  runs, cpuParts;
-    EPROG* step[G9_STEPS]; int nstep, hangs;
+    EPROG* step[G9_STEPS]; int nstep;
 } g9;
 
 static void gpu_cpu(TRI* t, int n);         // d3d9_draw.h: the processor draws n triangles
@@ -228,8 +228,8 @@ static void g9_begin(void)          // the state that does not change, as the dr
     B(0x78260000); B(0); B(0x78270000); B(0); B(0x78280000); B(0); B(0x78290000); B(0);
     if (g9.count) { u32 c = g9.va + G9_BATCH - 64; B(0x7A000004); B(1u << 24 | 2u << 14 | 1u << 13); B(c); B(0); B(0); B(0); }
 }
-// The graphics unit stopped: finds the draw, from now on the processor does what uses its program.
-// Everything that is needed to look for the reason goes to a file, once for every start of the program
+// The graphics unit stopped and stays off until the next start of the computer: finds the draw.
+// Everything that is needed to look for the reason goes to a file
 static void g9_hang(void)
 {
     u32* done = g9.b + G9_BATCH / 4 - 12, head[24] = { 0x39474A47, 1 }, w; int i, n, v; EPROG* e;
@@ -237,12 +237,9 @@ static void g9_hang(void)
     g9_flushmem(done, 4);
     v = (int)*done; e = v < g9.nstep ? g9.step[v] : NULL;
     log_hex("d3d9: the graphics unit stopped. Draws in the batch", (u32)g9.nstep); log_hex("d3d9:   finished draws", (u32)v);
-    g9.hangs += e ? 1 : 4;
     if (!e) return;
-    e->state = 2;
     log_hex("d3d9:   shader version", e->k.tokens ? e->k.tokens[0] : 0); log_hex("d3d9:   textures", e->k.have); log_hex("d3d9:   inputs, targets, fog", (u32)e->k.nattr << 16 | (u32)e->k.rts << 8 | e->k.fog);
     log_hex("d3d9:   size of the code, 16 pixels", (u32)e->c16.size); log_hex("d3d9:   constants", (u32)e->c8.nk);
-    if (g9.hangs > 1) return;
     while (f[0] < 'Z' && GetFileAttributesA(f) == 0xFFFFFFFFu) f[0]++;
     if (f[0] == 'Z') return;
     out[0] = f[0];
@@ -624,7 +621,7 @@ static int g9_wide(const CMD* c, const TRI* t, int n)       // coordinates outsi
 static int g9_send(void)
 {
     int r = g9_run();
-    if (r && (r != 2 || g9.hangs > 12)) g9_stop("no answer");
+    if (r) g9_stop("no answer");
     return !r;
 }
 // Draws the whole list. 0: nothing was done, the processor has to do it

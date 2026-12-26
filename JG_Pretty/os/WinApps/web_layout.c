@@ -882,9 +882,9 @@ static void scan(WL_PAGE* p, NODE* n, int form)
         while (i < p->nctl && p->ctl[i].node) ++i;
         if (i < MAXCTL)
         {
-            if (i == p->nctl) ++p->nctl;
             CTL* c = &p->ctl[i];
-            ctl_clear(c);
+            if (i == p->nctl) { ++p->nctl; memset(c, 0, sizeof(*c)); }     /* never used before: nothing in it is valid */
+            else ctl_clear(c);
             c->node = n; n->ctl = i + 1;
             c->name = attr_of(n, "name"); c->disabled = attr_of(n, "disabled") != 0; c->on = attr_of(n, "checked") != 0;
             ctl_setup(c);

@@ -3,7 +3,8 @@
  * Service for programs that draw with the graphics unit (Direct3D 9, WinApps/win32/d3d9_gen9.h):
  * - memory that the graphics unit can reach (GGTT addresses from 0x10000000 up, far from the picture of the screen)
  * - runs one batch at a time on the render ring and waits for its end
- * - a batch that does not end: the render engine is reset and the program is told; after too many the service stays off
+ * - a batch that does not end: the program is told and the service stays off until the next start of the computer. The unit is
+ *   not reset: on a real UHD 620 the whole computer stood still during the reset. The picture on the screen does not need the unit
  * Commands and shaders are made by the program. The register values are those of the public documentation.
  */
 #include "i915_kbl.h"
@@ -23,7 +24,6 @@ typedef struct APPUSER { struct APPUSER* next; void* owner; } APPUSER;
 
 static MUTEX    gs_lock;
 static BOOL     gs_lockReady, gs_dead;
-static int      gs_hangs;
 static APPMEM*  gs_mem;             /* sorted by va */
 static APPUSER* gs_users;
 static QWORD    gs_scratch;         /* unused addresses lead here */
@@ -55,6 +55,13 @@ static void app_setup(void)         /* settings that every driver makes for this
     I915_KBL_Write32(0x4DDCU, I915_KBL_Read32(0x4DDCU) | 1U << 31 | 1U << 27);
     I915_KBL_Write32(0x940CU, I915_KBL_Read32(0x940CU) | 1U << 14);
     I915_KBL_Write32(0x4AB0U, I915_KBL_Read32(0x4AB0U) | 1U << 18);
+    /* The same settings as in the driver of Linux: without the first one the start of threads can stop for ever,
+       the next ones switch off uncached atomics in the cache, which can also stop the unit */
+    I915_KBL_Write32(0xB004U, I915_KBL_Read32(0xB004U) | 1U << 7);
+    I915_KBL_Write32(0xB008U, I915_KBL_Read32(0xB008U) & ~1U);
+    I915_KBL_Write32(0xB118U, (I915_KBL_Read32(0xB118U) | 1U << 21) & ~(1U << 22));
+    I915_KBL_Write32(0xB11CU, (I915_KBL_Read32(0xB11CU) | 1U << 2) & ~(1U << 8));
+    I915_KBL_Write32(0x20D4U, 0x00040004U);
     /* cache control: 0 none, 1 as the page table says, 2 all caches */
     I915_KBL_Write32(0xC800U, 0x09U); I915_KBL_Write32(0xC804U, 0x38U); I915_KBL_Write32(0xC808U, 0x3BU);
     I915_KBL_Write32(0xB020U, 0x00300010U); I915_KBL_Write32(0xB024U, 0x00100030U);
@@ -70,22 +77,6 @@ static BOOL app_ring(I915_KBL_STATE* st)
     I915_KBL_Write32(RCS(I915_KBL_RING_MI_MODE), 0x01000000U);
     st->rcsRingTail = 0;
     return app_wait(RCS(I915_RING_CTL), 1U, 1U, 5000);
-}
-static void app_reset(void)
-{
-    int i;
-    /* the ring has to stand still before the reset, otherwise the whole computer can stop */
-    I915_KBL_Write32(RCS(I915_KBL_RING_MI_MODE), 0x01000100U);
-    app_wait(RCS(I915_KBL_RING_MI_MODE), I915_KBL_MI_MODE_IDLE, I915_KBL_MI_MODE_IDLE, 1000);
-    I915_KBL_Write32(RCS(I915_RING_HEAD), I915_KBL_Read32(RCS(I915_RING_TAIL)));
-    I915_KBL_Write32(RCS(I915_RING_HEAD), 0);
-    I915_KBL_Write32(RCS(I915_RING_TAIL), 0);
-    I915_KBL_Write32(RCS(I915_RING_CTL), 0);
-    (void)I915_KBL_Read32(RCS(I915_RING_CTL));
-    I915_KBL_Write32(RCS(0xD0U), 0x00010001U);
-    app_wait(RCS(0xD0U), 2U, 2U, 1000);
-    for (i = 0; i < 2; i++) { I915_KBL_Write32(0x941CU, 2U); if (!app_wait(0x941CU, 2U, 0, 3000)) break; }
-    I915_KBL_Write32(RCS(0xD0U), 0x00010000U);
 }
 static void app_map(DWORD va, DWORD pages, QWORD phys)     /* phys 0: nothing there */
 {
@@ -165,24 +156,26 @@ DWORD I915_App_Alloc(void* owner, DWORD bytes, DWORD* va)
     *va = v;
     return m->addr;
 }
-static void app_idle(void)          /* memory may only be given back when nothing is running */
+static BOOL app_idle(void)          /* memory may only be given back when nothing is running. FALSE: the unit hangs and keeps its memory */
 {
-    if (gs_dead) return;
-    if (app_wait(RCS(I915_RING_HEAD), 0x001FFFFCU, I915_KBL_GetState()->rcsRingTail, 1000000)) return;
-    app_reset();
-    app_setup();
-    if (!app_ring(I915_KBL_GetMutableState())) gs_dead = TRUE;
+    if (!gs_dead && !app_wait(RCS(I915_RING_HEAD), 0x001FFFFCU, I915_KBL_GetState()->rcsRingTail, 1000000))
+    {
+        gs_dead = TRUE;
+        DebugLog_Write("I915", "S5 not idle, off until the next start of the computer");
+    }
+    return !gs_dead;
 }
 BOOL I915_App_Free(void* owner, DWORD addr)
 {
-    APPMEM **at, *m;
+    APPMEM **at, *m; BOOL idle = FALSE;
     if (!gs_lockReady) return FALSE;
     Lock(&gs_lock);
     for (at = &gs_mem; (m = *at) != NULL && (m->owner != owner || m->addr != addr); at = &m->next) ;
-    if (m) { app_idle(); *at = m->next; app_map(m->va, m->pages, 0); }
+    if (m && (idle = app_idle())) { *at = m->next; app_map(m->va, m->pages, 0); }
+    else if (m) m->owner = NULL;
     Unlock(&gs_lock);
     if (!m) return FALSE;
-    FreeMemory(m->raw); FreeMemory(m);
+    if (idle) { FreeMemory(m->raw); FreeMemory(m); }
     return TRUE;
 }
 void I915_App_Close(void* owner)    /* the program ends */
@@ -193,9 +186,10 @@ void I915_App_Close(void* owner)    /* the program ends */
     for (u = &gs_users; (d = *u) != NULL && d->owner != owner; u = &d->next) ;
     if (d)
     {
-        app_idle();
+        BOOL idle = app_idle();
         for (at = &gs_mem; (m = *at) != NULL; )
         {
+            if (m->owner == owner && !idle) m->owner = NULL;
             if (m->owner != owner) { at = &m->next; continue; }
             *at = m->next;
             app_map(m->va, m->pages, 0);
@@ -203,7 +197,7 @@ void I915_App_Close(void* owner)    /* the program ends */
         }
         *u = d->next;
         FreeMemory(d);
-        if (!gs_users)
+        if (!gs_users && idle)
         {
             I915_KBL_Write32(0xA008U, gs_oldFreq);
             I915_KBL_ForcewakeGet(I915_FORCEWAKE_BLITTER_GEN9, I915_FORCEWAKE_ACK_BLITTER_GEN9, FALSE);
@@ -259,11 +253,8 @@ int I915_App_Run(void* owner, DWORD va, DWORD ms)
     if (!ok)
     {
         app_hang_report(owner, va);
-        Sleep(400);                 /* the log task writes the report before the reset, which is the dangerous part */
-        app_reset();
-        app_setup();
-        if (!app_ring(st) || ++gs_hangs >= 40) gs_dead = TRUE;
-        DebugLog_Write("I915", "S5 reset done, hang %d, %s", gs_hangs, gs_dead ? "off until the next start" : "continues");
+        gs_dead = TRUE;
+        DebugLog_Write("I915", "S5 off until the next start of the computer, the processor draws");
     }
     Unlock(&gs_lock);
     return ok ? 0 : 2;

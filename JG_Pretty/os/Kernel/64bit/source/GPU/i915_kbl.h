@@ -271,7 +271,7 @@ BOOL I915_KBL_API_CopyRect32(DWORD* dstBuf, DWORD dstPitchBytes, WORD dx, WORD d
 int   I915_App_Open(void* owner);                               /* 1: usable */
 DWORD I915_App_Alloc(void* owner, DWORD bytes, DWORD* va);      /* address for the processor, 0: failed */
 BOOL  I915_App_Free(void* owner, DWORD addr);
-int   I915_App_Run(void* owner, DWORD va, DWORD ms);            /* 0: finished, 1: not possible, 2: hang, the ring works again */
+int   I915_App_Run(void* owner, DWORD va, DWORD ms);            /* 0: finished, 1: not possible, 2: hang, off until the next start of the computer */
 void  I915_App_Close(void* owner);
 
 #endif /* _I915_KBL_H_ */
