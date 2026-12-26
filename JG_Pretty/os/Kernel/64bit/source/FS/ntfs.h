@@ -60,6 +60,7 @@ BOOL NTFS_Stat(NTFS_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out);
 BOOL NTFS_DeleteFile(NTFS_VOLUME* vol, const char* relPath);
 BOOL NTFS_CreateDir(NTFS_VOLUME* vol, const char* relPath);
 QWORD NTFS_GetFreeBytes(NTFS_VOLUME* vol);
+BOOL NTFS_Rename(NTFS_VOLUME* vol, const char* oldPath, const char* newPath);
 BOOL NTFS_DeleteDir(NTFS_VOLUME* vol, const char* relPath);
 
 #endif /* __FS_NTFS_H__ */

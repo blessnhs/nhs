@@ -8,7 +8,10 @@
  *   - 여러 항목 선택(Ctrl/Shift+클릭, Ctrl+A), 복사/이동/삭제/이름 변경/속성, 한글 이름 입력
  *
  * 파일 작업의 안전 규칙
- *   - 이동은 [복사 -> 크기 확인 -> 원본 삭제]를 앱이 직접 한다. 확인에 실패하면 원본을 지우지 않는다.
+ *   - 같은 드라이브 안의 이동과 이름 변경은 커널이 이름표만 옮긴다. 다른 드라이브로는
+ *     [복사 -> 크기 확인 -> 원본 삭제]를 앱이 직접 한다. 확인에 실패하면 원본을 지우지 않는다.
+ *   - 삭제는 휴지통으로 옮긴다. 휴지통은 드라이브마다 X:/.jgtrash/시각-번호/ 폴더이고, 그 안에
+ *     지운 항목과 원래 위치를 적은 jgtrash.inf가 있다. Shift+Delete는 바로 지운다.
  *   - 폴더는 안의 항목을 먼저 지운 뒤에 지운다. 커널도 비어 있지 않은 폴더는 지우지 않는다.
  *   - 한 폴더에서 MAX_ENTRIES개까지 읽는다. 잘린 목록으로는 폴더를 복사하거나 이동하지 않는다.
  *   - 리눅스 드라이브(ext2/3/4)는 읽기 전용이다.
@@ -110,6 +113,8 @@ typedef struct {
     QWORD size;
 } JG_DIR_ENTRY;
 
+typedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;
+
 DLLIMP WORD    RegisterClassA(const WNDCLASSA* wc);
 DLLIMP HWND    CreateWindowExA(DWORD ex, const char* cls, const char* name, DWORD style,
                                int x, int y, int w, int h, HWND parent, HMENU menu, HINSTANCE inst, void* param);
@@ -139,6 +144,10 @@ DLLIMP int     SetBkMode(HDC hdc, int mode);
 DLLIMP DWORD   SetTextColor(HDC hdc, DWORD color);
 DLLIMP int     TextOutA(HDC hdc, int x, int y, const char* str, int len);
 DLLIMP DWORD   GetTickCount(void);
+DLLIMP void    GetLocalTime(SYSTEMTIME* st);
+DLLIMP void*   CreateFileA(const char* name, DWORD access, DWORD share, void* sec, DWORD disp, DWORD flags, void* tmpl);
+DLLIMP int     ReadFile(void* h, void* buf, DWORD len, DWORD* done, void* ov);
+DLLIMP int     CloseHandle(void* h);
 DLLIMP void    ExitProcess(UINT code);
 DLLIMP int     JG_GetVolumes(JG_VOL_INFO* outBuf, int maxCount, int bRescan);
 DLLIMP int     JG_ListDir(const char* path, JG_DIR_ENTRY* outBuf, int maxCount);
@@ -193,6 +202,10 @@ DLLIMP int     snprintf(char* buf, size_t cap, const char* fmt, ...);
 #define MAX_HISTORY    32
 #define MAX_CRUMBS     16
 #define INPUT_CAP      240
+#define TRASH_DIR      ".jgtrash"
+#define TRASH_INFO     "jgtrash.inf"
+#define TRASH_PATH     "휴지통/"    /* 드라이브가 아닌, 화면에만 있는 폴더 */
+#define MAX_TRASH      1024
 
 #define COL_BG         RGB_W32(15, 23, 42)
 #define COL_PANE       RGB_W32(20, 30, 52)
@@ -214,12 +227,13 @@ DLLIMP int     snprintf(char* buf, size_t cap, const char* fmt, ...);
 #define COL_DANGER     RGB_W32(200, 45, 45)
 
 enum { B_BACK, B_FWD, B_UP, B_RELOAD, B_NEWDIR, B_NEWFILE, B_CUT, B_COPY, B_PASTE,
-       B_RENAME, B_DELETE, B_PROPS, B_SMALL, B_BIG, B_MAX, B_COUNT };
+       B_RENAME, B_DELETE, B_PROPS, B_RESTORE, B_EMPTY, B_SMALL, B_BIG, B_MAX, B_COUNT };
 enum { IN_NONE, IN_SEARCH, IN_PATH, IN_RENAME };
-enum { DLG_NONE, DLG_DELETE, DLG_PROPS };
+enum { DLG_NONE, DLG_DELETE, DLG_PROPS, DLG_EMPTY };
 enum { SORT_NAME, SORT_TYPE, SORT_SIZE };
 enum { HOT_NONE, HOT_BTN, HOT_ROW, HOT_TREE, HOT_CRUMB, HOT_HEAD, HOT_MENU, HOT_OK, HOT_CANCEL };
 
+typedef struct { char box[48], from[MAX_PATH_LEN]; } TRASH_ITEM;     /* 보관 폴더와 원래 경로 */
 typedef struct { int depth, isDrive, expanded; char path[MAX_PATH_LEN]; char label[128]; } TREE_NODE;
 typedef struct { RECT rc; char path[MAX_PATH_LEN]; } CRUMB;
 typedef struct { int files, dirs, cut, badName; QWORD bytes; } TREE_STAT;
@@ -261,6 +275,9 @@ typedef struct {
     int     headLen;
     JG_HANGUL_IME ime;
     char    filter[INPUT_CAP * 2];          /* 검색어 (UTF-8) */
+
+    TRASH_ITEM trash[MAX_TRASH];            /* 휴지통을 볼 때 entry와 짝이 맞는다 */
+    char    undo[32];                       /* 마지막 삭제의 보관 폴더 이름 앞부분 */
 
     char    clipDir[MAX_PATH_LEN];
     char    clipName[MAX_ENTRIES][128];
@@ -410,7 +427,8 @@ static JG_DIR_ENTRY* list_dir(const char* path, int* count)
     *count = e ? JG_ListDir(path, e, MAX_ENTRIES) : -1;
     if (*count < 0 && e) { free(e); e = 0; }
     for (int i = 0; i < *count; i++)            /* 자신과 상위 폴더는 어떤 작업에도 넘기지 않는다 */
-        if (strcmp(e[i].name, ".") == 0 || strcmp(e[i].name, "..") == 0) e[i--] = e[--*count];
+        if (strcmp(e[i].name, ".") == 0 || strcmp(e[i].name, "..") == 0 ||
+            (strlen(path) <= 3 && s_icmp(e[i].name, TRASH_DIR) == 0)) e[i--] = e[--*count];
     return e;
 }
 
@@ -542,6 +560,7 @@ static const char* transfer(const char* src, const JG_DIR_ENTRY* e, const char* 
     memset(&st, 0, sizeof(st));
     if (!join(dst, dstDir, dstName)) return "경로가 너무 깁니다.";
     if (e->isDir && is_inside(src, dst)) return "폴더를 자기 안으로 옮기거나 복사할 수 없습니다.";
+    if (move && low(src[0]) == low(dst[0]) && JG_FileOp(4, src, dst)) return 0;     /* 이름표만 옮긴다 */
     stat_item(src, e, &st);
     if (st.badName) return "너무 긴 이름이 있습니다.";
     if (st.cut) return "항목이 4096개 이상이거나 너무 깊은 폴더입니다.";
@@ -570,6 +589,116 @@ static int free_name(const JG_DIR_ENTRY* e, int count, const char* name, int isD
         s_copy(out + strlen(out), name + stem, 128 - (int)strlen(out));
     }
     return 1;
+}
+
+/* ============================================================================
+ * 휴지통
+ * ============================================================================ */
+static int in_trash(void) { return strcmp(g.path, TRASH_PATH) == 0; }
+
+/* 화면에 보이는 i번째 항목이 실제로 있는 경로 */
+static int item_path(char* out, int i)
+{
+    return join(out, in_trash() ? g.trash[i].box : g.path, g.entry[i].name);
+}
+
+static int read_text(const char* path, char* out, int cap)
+{
+    DWORD n = 0;
+    void* h = CreateFileA(path, 0x80000000U, 1, 0, 3, 0, 0);
+    out[0] = '\0';
+    if (h == (void*)-1 || !h) return 0;
+    if (!ReadFile(h, out, (DWORD)cap - 1, &n, 0)) n = 0;
+    CloseHandle(h);
+    out[n] = '\0';
+    for (int i = 0; out[i]; i++) if (out[i] == '\r' || out[i] == '\n') out[i] = '\0';
+    return out[0] != 0;
+}
+
+/* 비어 버린 보관 폴더를 치운다. 안에 항목이 남아 있으면 커널이 폴더를 지우지 않는다. */
+static void drop_box(const char* box)
+{
+    char info[MAX_PATH_LEN];
+    int n;
+    JG_DIR_ENTRY* e = list_dir(box, &n);
+    int left = 0;
+    for (int i = 0; i < n; i++) if (s_icmp(e[i].name, TRASH_INFO) != 0) left++;
+    if (!e || left) { free(e); return; }
+    free(e);
+    if (join(info, box, TRASH_INFO)) JG_FileOp(2, info, 0);
+    JG_FileOp(2, box, 0);
+}
+
+/* 모든 드라이브의 휴지통을 읽는다. out이 0이면 개수만 센다. */
+static int list_trash(JG_DIR_ENTRY* out, TRASH_ITEM* item)
+{
+    int count = 0;
+    for (int v = 0; v < g.volCount; v++)
+    {
+        char root[16];
+        int n;
+        snprintf(root, sizeof(root), "%c:/" TRASH_DIR, g.vols[v].letter);
+        if (is_readonly(root)) continue;
+        JG_DIR_ENTRY* box = list_dir(root, &n);
+        for (int i = 0; i < n && count < MAX_TRASH; i++)
+        {
+            char path[MAX_PATH_LEN], info[MAX_PATH_LEN];
+            int k, files;
+            if (!box[i].isDir || strlen(box[i].name) > 30 || !join(path, root, box[i].name)) continue;
+            if (!out) { count++; continue; }
+            JG_DIR_ENTRY* e = list_dir(path, &files);
+            for (k = 0; k < files; k++) if (s_icmp(e[k].name, TRASH_INFO) != 0) break;
+            if (e && k < files)
+            {
+                out[count] = e[k];
+                s_copy(item[count].box, path, sizeof(item[count].box));
+                if (!join(info, path, TRASH_INFO) || !read_text(info, item[count].from, MAX_PATH_LEN)) item[count].from[0] = '\0';
+                count++;
+            }
+            free(e);
+            if (e && k == files) drop_box(path);    /* 중간에 꺼져서 빈 폴더만 남은 것 */
+        }
+        free(box);
+    }
+    return count;
+}
+
+/* 한 항목을 휴지통으로 옮긴다. 0 = 성공, 아니면 이유. stamp는 한 번에 지운 것들이 함께 쓴다. */
+static const char* to_trash(const char* path, const JG_DIR_ENTRY* e, const char* stamp, int number)
+{
+    char root[16], box[64], info[MAX_PATH_LEN];
+    snprintf(root, sizeof(root), "%c:/" TRASH_DIR, path[0]);
+    snprintf(box, sizeof(box), "%s/%s-%d", root, stamp, number);
+    JG_CreateNewDirectory(root);                    /* 이미 있으면 실패하지만 괜찮다 */
+    if (!JG_CreateNewDirectory(box)) return "휴지통 폴더를 만들지 못했습니다.";
+    const char* why = 0;
+    if (!join(info, box, TRASH_INFO) || !JG_WriteNewFile(info, path, (DWORD)strlen(path))) why = "휴지통에 쓰지 못했습니다.";
+    if (!why) why = transfer(path, e, box, e->name, 1);
+    if (why) drop_box(box);
+    return why;
+}
+
+/* 원래 폴더로 돌려놓는다. 폴더가 없어졌으면 다시 만들고, 같은 이름이 있으면 "이름 (2)"가 된다. */
+static const char* restore(int i, char* where)
+{
+    char dir[MAX_PATH_LEN], src[MAX_PATH_LEN], name[128];
+    const JG_DIR_ENTRY e = g.entry[i];
+    int n, end;
+    s_copy(dir, g.trash[i].from, sizeof(dir));
+    if (dir[0] && dir[1] == ':') dir[0] = g.trash[i].box[0];        /* 드라이브 글자는 바뀔 수 있다 */
+    else snprintf(dir, sizeof(dir), "%c:/x", g.trash[i].box[0]);
+    for (end = (int)strlen(dir); end > 0 && dir[end - 1] != '/'; end--) { }
+    dir[end] = '\0';
+    for (int k = 3; dir[k]; k++)
+        if (dir[k] == '/') { dir[k] = '\0'; JG_CreateNewDirectory(dir); dir[k] = '/'; }
+    JG_DIR_ENTRY* d = list_dir(dir, &n);
+    if (!d) return "원래 폴더를 열 수 없습니다.";
+    int ok = free_name(d, n, e.name, (int)e.isDir, name) && join(src, g.trash[i].box, e.name);
+    free(d);
+    if (!ok) return "비어 있는 이름이 없습니다.";
+    const char* why = transfer(src, &e, dir, name, 1);
+    if (!why) { drop_box(g.trash[i].box); s_copy(where, dir, MAX_PATH_LEN); }
+    return why;
 }
 
 /* ============================================================================
@@ -733,6 +862,14 @@ static void build_tree(void)
         t->expanded = is_expanded(t->path);
         if (t->expanded) add_tree(t->path, 1);
     }
+    if (g.treeCount < MAX_TREE_NODES)
+    {
+        TREE_NODE* t = &g.tree[g.treeCount++];
+        int n = list_trash(0, 0);
+        s_copy(t->path, TRASH_PATH, sizeof(t->path));
+        if (n) snprintf(t->label, sizeof(t->label), "휴지통 (%d)", n); else s_copy(t->label, "휴지통", sizeof(t->label));
+        t->depth = 0; t->isDrive = 2; t->expanded = 0;
+    }
     clamp_scroll();
 }
 
@@ -759,6 +896,13 @@ static void end_input(void)
 static int reload(const char* name)
 {
     int n;
+    if (in_trash())
+    {
+        memset(g.sel, 0, sizeof(g.sel));
+        g.count = list_trash(g.entry, g.trash);
+        build_view(-1);
+        return 1;
+    }
     JG_DIR_ENTRY* e = list_dir(g.path, &n);
     memset(g.sel, 0, sizeof(g.sel));
     g.count = 0;
@@ -775,9 +919,11 @@ static int reload(const char* name)
 static int go(const char* path, int remember)
 {
     char next[MAX_PATH_LEN], old[MAX_PATH_LEN];
-    int n;
+    int n, trash = strcmp(path, TRASH_PATH) == 0;
     s_copy(next, path, sizeof(next) - 1);
     n = (int)strlen(next);
+    if (!trash)
+    {
     for (int i = 0; i < n; i++) if (next[i] == '\\') next[i] = '/';
     if (n < 2 || next[1] != ':') { say("경로는 C:/폴더 처럼 입력하세요."); return 0; }
     if (next[n - 1] != '/') { next[n] = '/'; next[n + 1] = '\0'; }
@@ -786,6 +932,7 @@ static int go(const char* path, int remember)
     JG_DIR_ENTRY* probe = list_dir(next, &n);
     if (!probe) { snprintf(g.status, sizeof(g.status), "열 수 없는 폴더입니다: %s", next); return 0; }
     free(probe);
+    }
 
     end_input();
     g.filter[0] = '\0';
@@ -801,6 +948,7 @@ static int go(const char* path, int remember)
     }
     reload(from[0] ? from : 0);
     if (g.count >= MAX_ENTRIES) say("항목이 많아 처음 4096개만 보입니다.");
+    else if (trash) say(g.count ? "원래 자리로 돌리려면 고르고 [복원]을 누르세요." : "휴지통이 비어 있습니다.");
     else g.status[0] = '\0';
 
     if (remember && s_icmp(old, next) != 0)
@@ -813,7 +961,7 @@ static int go(const char* path, int remember)
     }
 
     /* 트리에서 상위 폴더를 모두 펼친다 */
-    for (int i = 0; next[i + 1]; i++)
+    for (int i = 0; !trash && next[i + 1]; i++)
         if (next[i] == '/')
         {
             char up[MAX_PATH_LEN];
@@ -836,7 +984,7 @@ static void go_up(void)
 {
     char up[MAX_PATH_LEN];
     int n = (int)strlen(g.path) - 1;
-    if (n <= 2) return;
+    if (n <= 2 || in_trash()) return;
     s_copy(up, g.path, sizeof(up));
     while (n > 0 && up[n - 1] != '/') n--;
     up[n] = '\0';
@@ -847,6 +995,7 @@ static void refresh_volumes(int rescan)
 {
     g.volCount = JG_GetVolumes(g.vols, MAX_VOLS, rescan);
     if (g.volCount <= 0) { g.volCount = g.treeCount = g.count = g.viewCount = 0; say("저장 장치를 찾지 못했습니다."); return; }
+    if (in_trash()) { reload(0); build_tree(); return; }
     int pick = -1;
     for (int i = 0; i < g.volCount; i++) if (low(g.vols[i].letter) == low(g.path[0])) pick = i;
     if (pick >= 0 && reload(0)) { build_tree(); g.status[0] = '\0'; return; }
@@ -874,6 +1023,13 @@ static int button_on(int id)
 {
     QWORD bytes;
     int n = selected_count(&bytes), readonly = is_readonly(g.path);
+    if (in_trash())
+        switch (id)
+        {
+            case B_UP: case B_NEWDIR: case B_NEWFILE: case B_CUT: case B_COPY: case B_PASTE: case B_RENAME: return 0;
+            case B_EMPTY: return g.count > 0;
+            case B_RESTORE: return n > 0;
+        }
     switch (id)
     {
         case B_BACK:  return g.histPos > 0;
@@ -883,6 +1039,7 @@ static int button_on(int id)
         case B_PASTE: return g.clipCount > 0 && !readonly && g.count < MAX_ENTRIES - 1;
         case B_RENAME: return n == 1 && !readonly && g.count < MAX_ENTRIES;
         case B_CUT: case B_DELETE: return n > 0 && !readonly;
+        case B_RESTORE: case B_EMPTY: return 0;
         case B_COPY: case B_PROPS: return n > 0;
         default: return 1;
     }
@@ -919,14 +1076,18 @@ static void finish_rename(void)
     s_copy(old, e.name, sizeof(old));
     if (strcmp(name, old) == 0) { end_input(); g.status[0] = '\0'; return; }
     const char* why = check_name(g.path, name);
-    if (!why && s_icmp(name, old) == 0) why = "대소문자만 바꾸는 것은 지원하지 않습니다.";
-    if (!why && find_name(g.entry, g.count, name) >= 0) why = "같은 이름이 이미 있습니다.";
+    if (!why && s_icmp(name, old) != 0 && find_name(g.entry, g.count, name) >= 0) why = "같은 이름이 이미 있습니다.";
     if (why) { say(why); return; }              /* 입력을 그대로 두고 고치게 한다 */
     if (!join(src, g.path, old)) { say("경로가 너무 깁니다."); return; }
     end_input();
     say("이름을 바꾸는 중...");
     redraw();
-    why = transfer(src, &e, g.path, name, 1);
+    if (s_icmp(name, old) == 0)                 /* 대소문자만 바뀌면 복사로는 할 수 없다 */
+    {
+        char dst[MAX_PATH_LEN];
+        why = join(dst, g.path, name) && JG_FileOp(4, src, dst) ? 0 : "바꾸지 못했습니다.";
+    }
+    else why = transfer(src, &e, g.path, name, 1);
     reload(why ? old : name);
     build_tree();
     if (why) snprintf(g.status, sizeof(g.status), "이름 변경 실패: %s", why);
@@ -955,6 +1116,7 @@ static void open_cur(void)
 {
     char full[MAX_PATH_LEN], err[128] = "";
     if (g.cur >= g.viewCount) return;
+    if (in_trash()) { snprintf(g.status, sizeof(g.status), "원래 위치: %s", g.trash[g.view[g.cur]].from); return; }
     const JG_DIR_ENTRY* e = &g.entry[g.view[g.cur]];
     if (!join(full, g.path, e->name)) { say("경로가 너무 깁니다."); return; }
     if (e->isDir) { go(full, 1); return; }
@@ -1011,7 +1173,8 @@ static void paste(void)
 static void open_dialog(int kind)
 {
     QWORD bytes;
-    int n = selected_count(&bytes);
+    int n = selected_count(&bytes), all = kind == DLG_EMPTY;
+    if (all) n = g.count;
     if (!n) return;
     end_input();
     memset(&g.dlgStat, 0, sizeof(g.dlgStat));
@@ -1020,27 +1183,101 @@ static void open_dialog(int kind)
     for (int i = 0; i < g.count; i++)
     {
         char full[MAX_PATH_LEN];
-        if (!g.sel[i]) continue;
+        if (!g.sel[i] && !all) continue;
         s_copy(g.dlgName, g.entry[i].name, sizeof(g.dlgName));
-        if (join(full, g.path, g.entry[i].name)) stat_item(full, &g.entry[i], &g.dlgStat); else g.dlgStat.cut = 1;
+        if (item_path(full, i)) stat_item(full, &g.entry[i], &g.dlgStat); else g.dlgStat.cut = 1;
     }
     g.status[0] = '\0';
     g.dlgCount = n;
     g.dialog = kind;
 }
 
+/* 고른 항목을 휴지통으로. 되돌릴 수 있으므로 묻지 않는다. */
+static void trash_selected(void)
+{
+    SYSTEMTIME t;
+    QWORD bytes;
+    char stamp[32];
+    const char* why = 0;
+    int done = 0, total = selected_count(&bytes);
+    GetLocalTime(&t);
+    snprintf(stamp, sizeof(stamp), "%c%04d%02d%02d%02d%02d%02d%03d", g.path[0], t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+    for (int i = 0; i < g.count && !why; i++)
+    {
+        char full[MAX_PATH_LEN];
+        if (!g.sel[i]) continue;
+        snprintf(g.status, sizeof(g.status), "휴지통으로 옮기는 중 (%d/%d): %s", done + 1, total, g.entry[i].name);
+        redraw();
+        if (!exact_name(g.entry[i].name)) why = "읽을 수 없는 글자가 든 이름입니다.";
+        else if (!join(full, g.path, g.entry[i].name)) why = "경로가 너무 깁니다.";
+        else why = to_trash(full, &g.entry[i], stamp, done + 1);
+        if (!why) done++;
+    }
+    if (done) s_copy(g.undo, stamp, sizeof(g.undo));
+    reload(0);
+    build_tree();
+    if (why) snprintf(g.status, sizeof(g.status), "%d/%d개를 옮기고 멈춤: %s 바로 지우기는 Shift+Delete.", done, total, why);
+    else snprintf(g.status, sizeof(g.status), "%d개 항목을 휴지통으로 옮겼습니다. 되돌리기는 Ctrl+Z.", done);
+}
+
+/* 휴지통에서 고른 항목을, 또는 prefix로 시작하는 보관 폴더를 모두 복원한다. */
+static void restore_items(const char* prefix)
+{
+    const char* why = 0;
+    int done = 0;
+    char where[MAX_PATH_LEN] = "";
+    for (int i = 0; i < g.count && !why; i++)
+    {
+        if (prefix)
+        {
+            const char* name = strrchr(g.trash[i].box, '/') + 1;
+            int k = 0;
+            while (prefix[k] && prefix[k] == name[k]) k++;
+            if (prefix[k] || name[k] != '-') continue;
+        }
+        else if (!g.sel[i]) continue;
+        snprintf(g.status, sizeof(g.status), "복원하는 중: %s", g.entry[i].name);
+        if (!prefix) redraw();
+        why = restore(i, where);
+        if (!why) done++;
+    }
+    if (!prefix) { reload(0); build_tree(); }
+    if (why) snprintf(g.status, sizeof(g.status), "%d개를 복원하고 멈춤: %s", done, why);
+    else if (!done) say("되돌릴 삭제가 없습니다.");
+    else snprintf(g.status, sizeof(g.status), "%d개 항목을 복원했습니다: %s", done, where);
+}
+
+static void undo_delete(void)
+{
+    char keep[MAX_PATH_LEN], result[320];
+    if (!g.undo[0]) { say("되돌릴 삭제가 없습니다."); return; }
+    s_copy(keep, g.path, sizeof(keep));
+    s_copy(g.path, TRASH_PATH, sizeof(g.path));
+    reload(0);
+    restore_items(g.undo);
+    g.undo[0] = '\0';
+    s_copy(result, g.status, sizeof(result));
+    s_copy(g.path, keep, sizeof(g.path));
+    reload(0);
+    build_tree();
+    say(result);
+}
+
 static void delete_selected(void)
 {
-    int done = 0, total = g.dlgCount, fail = 0;
+    int done = 0, total = g.dlgCount, fail = 0, all = g.dialog == DLG_EMPTY;
     g.dialog = DLG_NONE;
     for (int i = 0; i < g.count && !fail; i++)
     {
         char full[MAX_PATH_LEN];
-        if (!g.sel[i]) continue;
+        if (!g.sel[i] && !all) continue;
         snprintf(g.status, sizeof(g.status), "삭제 중 (%d/%d): %s", done + 1, total, g.entry[i].name);
         redraw();
-        if (exact_name(g.entry[i].name) && join(full, g.path, g.entry[i].name) &&
-            delete_item(full, (int)g.entry[i].isDir, 1)) done++;
+        if (exact_name(g.entry[i].name) && item_path(full, i) && delete_item(full, (int)g.entry[i].isDir, 1))
+        {
+            done++;
+            if (in_trash()) drop_box(g.trash[i].box);
+        }
         else fail = 1;
     }
     reload(0);
@@ -1076,7 +1313,13 @@ static void press(int id)
         case B_COPY:    put_clip(0); break;
         case B_PASTE:   paste(); break;
         case B_RENAME:  begin_rename(); break;
-        case B_DELETE:  open_dialog(DLG_DELETE); break;
+        case B_DELETE:
+            /* 휴지통 안에서나 Shift를 누른 채로는 바로 지운다. 먼저 묻는다. */
+            if (in_trash() || GetKeyState(VK_SHIFT) || (strlen(g.path) > 12 && s_contains(g.path, ":/" TRASH_DIR "/"))) open_dialog(DLG_DELETE);
+            else { end_input(); trash_selected(); }
+            break;
+        case B_RESTORE: restore_items(0); break;
+        case B_EMPTY:   open_dialog(DLG_EMPTY); break;
         case B_PROPS:   open_dialog(DLG_PROPS); break;
     }
 }
@@ -1202,8 +1445,9 @@ static void draw_input(int l, int t, int r, int b)
 
 static void draw_nav(void)
 {
-    static const struct { int id, w; const char* label; } tool[] = {
-        { B_NEWDIR, 64, "새 폴더" }, { B_NEWFILE, 64, "새 파일" }, { B_CUT, 72, "잘라내기" }, { B_COPY, 44, "복사" },
+    const int trash = in_trash();
+    const struct { int id, w; const char* label; } tool[] = {
+        { trash ? B_RESTORE : B_NEWDIR, 64, trash ? "복원" : "새 폴더" }, { trash ? B_EMPTY : B_NEWFILE, 64, trash ? "비우기" : "새 파일" }, { B_CUT, 72, "잘라내기" }, { B_COPY, 44, "복사" },
         { B_PASTE, 72, "붙여넣기" }, { B_RENAME, 80, "이름 변경" }, { B_DELETE, 44, "삭제" }, { B_PROPS, 44, "속성" }
     };
     int x = 6;
@@ -1268,6 +1512,7 @@ static void draw_nav(void)
     if (g.filter[0]) text(g.rcSearch.right - 16, NAV_Y + 5, "x", 8, g.input == IN_SEARCH ? COL_INK : COL_DIM);
 
     x = 6;
+    for (int i = B_NEWDIR; i <= B_EMPTY; i++) set_rc(&g.btn[i], 0, 0, 0, 0);
     for (int i = 0; i < 8; i++)
     {
         set_rc(&g.btn[tool[i].id], x, TOOL_Y, x + tool[i].w, TOOL_Y + BTN_H);
@@ -1293,8 +1538,15 @@ static void draw_tree(void)
         int cur = s_icmp(t->path, g.path) == 0, x = TREE_X + 6 + (t->depth > 8 ? 8 : t->depth) * 14;
         if (cur) box(TREE_X, y, right, y + ROW_H, COL_CUR);
         else if (g.hotKind == HOT_TREE && g.hotIndex == i) box(TREE_X, y, right, y + ROW_H, COL_HOVER);
-        arrow(x + 4, y + ROW_H / 2, t->expanded ? 3 : 1, 4, COL_DIM);
-        if (t->isDrive)
+        if (t->isDrive != 2) arrow(x + 4, y + ROW_H / 2, t->expanded ? 3 : 1, 4, COL_DIM);
+        if (t->isDrive == 2)
+        {
+            box(x + 14, y + 5, x + 27, y + 7, RGB_W32(148, 163, 184));
+            box(x + 18, y + 3, x + 23, y + 5, RGB_W32(148, 163, 184));
+            box(x + 15, y + 8, x + 26, y + 19, RGB_W32(100, 140, 190));
+            for (int k = 17; k < 26; k += 3) box(x + k, y + 10, x + k + 1, y + 17, COL_PANE);
+        }
+        else if (t->isDrive)
         {
             box(x + 13, y + 7, x + 28, y + 16, RGB_W32(148, 163, 184));
             box(x + 24, y + 12, x + 27, y + 14, RGB_W32(74, 222, 128));
@@ -1310,7 +1562,8 @@ static void draw_list(void)
 {
     static const char* head[3] = { "이름", "종류", "크기" };
     int left = LEFT_W + 6, end = g.w - 6, right = end - SCROLL_W - 1, bottom = pane_bottom();
-    int typeX = right - 190, sizeX = right - 90;
+    const int trash = in_trash();
+    int typeX = right - (trash ? 370 : 190), sizeX = right - 90;
     int col[4] = { left, typeX, sizeX, right };
     box(left, PANE_TOP, end, bottom, COL_PANE);
     box(left, PANE_TOP, end, LIST_TOP, COL_HEAD);
@@ -1318,14 +1571,14 @@ static void draw_list(void)
     {
         set_rc(&g.rcHead[i], col[i], PANE_TOP, col[i + 1], LIST_TOP);
         if (g.hotKind == HOT_HEAD && g.hotIndex == i) box(col[i], PANE_TOP, col[i + 1], LIST_TOP, COL_BTN_HOT);
-        text(col[i] + 8, PANE_TOP + 4, head[i], 60, g.sortKey == i ? COL_TEXT : COL_DIM);
-        if (g.sortKey == i) arrow(col[i] + 50, PANE_TOP + HDR_H / 2, g.sortDesc ? 3 : 2, 4, COL_ACCENT);
+        text(col[i] + 8, PANE_TOP + 4, trash && i == 1 ? "원래 위치" : head[i], 72, g.sortKey == i ? COL_TEXT : COL_DIM);
+        if (g.sortKey == i) arrow(col[i] + (trash && i == 1 ? 88 : 50), PANE_TOP + HDR_H / 2, g.sortDesc ? 3 : 2, 4, COL_ACCENT);
         if (i) box(col[i], PANE_TOP + 4, col[i] + 1, LIST_TOP - 4, COL_LINE);
     }
     if (!g.viewCount)
     {
         RECT r = { left, LIST_TOP + 30, right, LIST_TOP + 60 };
-        text_mid(&r, !g.volCount ? "저장 장치가 없습니다" : g.filter[0] ? "검색 결과가 없습니다" : "빈 폴더입니다", COL_DIM);
+        text_mid(&r, !g.volCount ? "저장 장치가 없습니다" : g.filter[0] ? "검색 결과가 없습니다" : trash ? "휴지통이 비어 있습니다" : "빈 폴더입니다", COL_DIM);
     }
     for (int r = 0; r < rows_visible() && g.scroll + r < g.viewCount; r++)
     {
@@ -1343,7 +1596,7 @@ static void draw_list(void)
         draw_icon(left + 8, y + 3, type);
         if (g.input == IN_RENAME && v == g.cur) draw_input(left + 28, y, typeX - 4, y + ROW_H);
         else text(left + 31, y + 3, e->name, typeX - left - 40, cut ? COL_OFF : sel ? COL_TEXT : e->isDir ? COL_ACCENT : COL_TEXT);
-        text(typeX + 8, y + 3, kType[type].label, 80, sel ? COL_TEXT : COL_DIM);
+        text(typeX + 8, y + 3, trash ? g.trash[i].from : kType[type].label, sizeX - typeX - 20, sel ? COL_TEXT : COL_DIM);
         if (!e->isDir)
         {
             char size[24];
@@ -1370,12 +1623,17 @@ static void draw_status(void)
     text(10, top + 4, g.status, g.w - w - 36, COL_TEXT);
 }
 
-static const struct { int id; const char* label; const char* key; } kMenu[] = {
+typedef struct { int id; const char* label; const char* key; } MENU_ITEM;
+static const MENU_ITEM kFileMenu[] = {
     { -1, "열기", "Enter" }, { B_CUT, "잘라내기", "Ctrl+X" }, { B_COPY, "복사", "Ctrl+C" }, { B_PASTE, "붙여넣기", "Ctrl+V" },
     { B_RENAME, "이름 변경", "F2" }, { B_DELETE, "삭제", "Del" }, { B_NEWDIR, "새 폴더", "" }, { B_NEWFILE, "새 파일", "" },
     { B_PROPS, "속성", "" }
 };
-#define MENU_COUNT 9
+static const MENU_ITEM kTrashMenu[] = {
+    { B_RESTORE, "복원", "Enter" }, { B_DELETE, "완전히 삭제", "Del" }, { B_PROPS, "속성", "" }, { B_EMPTY, "휴지통 비우기", "" }
+};
+#define kMenu      (in_trash() ? kTrashMenu : kFileMenu)
+#define MENU_COUNT (in_trash() ? 4 : 9)
 
 static int menu_on(int i)
 {
@@ -1395,7 +1653,7 @@ static void draw_menu(void)
     {
         int y = g.menuY + 4 + i * MENU_ROW, on = menu_on(i);
         if (on && g.hotKind == HOT_MENU && g.hotIndex == i) box(g.menuX + 2, y, g.menuX + MENU_W - 2, y + MENU_ROW, COL_SEL);
-        text(g.menuX + 14, y + 4, kMenu[i].label, 90, on ? COL_TEXT : COL_OFF);
+        text(g.menuX + 14, y + 4, kMenu[i].label, 110, on ? COL_TEXT : COL_OFF);
         text(g.menuX + MENU_W - 12 - text_width(kMenu[i].key), y + 4, kMenu[i].key, 60, on ? COL_DIM : COL_OFF);
     }
 }
@@ -1403,13 +1661,13 @@ static void draw_menu(void)
 static void draw_dialog(void)
 {
     char line[200], size[24];
-    int w = 460, h = 190, x = (g.w - w) / 2, y = (g.h - h) / 2, del = g.dialog == DLG_DELETE;
+    int w = 460, h = 190, x = (g.w - w) / 2, y = (g.h - h) / 2, del = g.dialog != DLG_PROPS;
     const TREE_STAT* st = &g.dlgStat;
     box(x + 5, y + 5, x + w + 5, y + h + 5, RGB_W32(6, 10, 20));
     box(x, y, x + w, y + h, COL_HEAD);
     box(x, y, x + w, y + 30, del ? COL_DANGER : COL_CUR);
     frame(x, y, x + w, y + h, COL_LINE);
-    text(x + 14, y + 7, del ? "삭제 확인" : "속성", 200, COL_TEXT);
+    text(x + 14, y + 7, g.dialog == DLG_EMPTY ? "휴지통 비우기" : del ? "완전히 삭제" : "속성", 200, COL_TEXT);
 
     if (g.dlgCount == 1) text(x + 18, y + 44, g.dlgName, w - 36, COL_ACCENT);
     else { snprintf(line, sizeof(line), "%d개 항목", g.dlgCount); text(x + 18, y + 44, line, w - 36, COL_ACCENT); }
@@ -1418,7 +1676,7 @@ static void draw_dialog(void)
     format_size(size, sizeof(size), st->bytes);
     snprintf(line, sizeof(line), "전체 크기 %s%s", size, st->cut ? " 이상" : "");
     text(x + 18, y + 88, line, w - 36, COL_TEXT);
-    if (del) text(x + 18, y + 114, "휴지통 없이 바로 지워지며 되돌릴 수 없습니다.", w - 36, RGB_W32(252, 165, 165));
+    if (del) text(x + 18, y + 114, "완전히 지워지며 되돌릴 수 없습니다.", w - 36, RGB_W32(252, 165, 165));
     else text(x + 18, y + 114, g.path, w - 36, COL_DIM);
 
     set_rc(&g.rcOk, x + w - (del ? 184 : 96), y + h - 40, x + w - (del ? 104 : 16), y + h - 12);
@@ -1561,7 +1819,7 @@ static void click(int x, int y)
     int i;
     if (g.dialog)
     {
-        if (pt_in(&g.rcOk, x, y)) { if (g.dialog == DLG_DELETE) delete_selected(); else g.dialog = DLG_NONE; }
+        if (pt_in(&g.rcOk, x, y)) { if (g.dialog != DLG_PROPS) delete_selected(); else g.dialog = DLG_NONE; }
         else if (pt_in(&g.rcCancel, x, y)) g.dialog = DLG_NONE;
         return;
     }
@@ -1608,6 +1866,7 @@ static void right_click(int x, int y)
     int v = list_at(x, y);
     g.menu = 0;
     if (g.dialog || v == -2) return;
+    if (v < 0 && in_trash() && !g.count) return;
     end_input();
     if (v < 0) select_only(-1);
     else if (!g.sel[g.view[v]]) select_only(v);     /* 이미 여러 개를 골랐으면 그대로 둔다 */
@@ -1691,6 +1950,7 @@ static void list_key(int vk)
         else if (vk == 'X') press(B_CUT);
         else if (vk == 'V') press(B_PASTE);
         else if (vk == 'A') select_all();
+        else if (vk == 'Z') undo_delete();
         else if (vk == 'F') begin_input(IN_SEARCH, g.filter, "");
         else if (vk == 'L') begin_input(IN_PATH, g.path, "");
         return;
@@ -1701,7 +1961,7 @@ static void list_key(int vk)
         else select_only(-1);
         return;
     }
-    if (vk == VK_RETURN) { open_cur(); return; }
+    if (vk == VK_RETURN) { if (in_trash()) press(B_RESTORE); else open_cur(); return; }
     if (vk == VK_BACK)   { go_up(); return; }
     if (vk == VK_DELETE) { press(B_DELETE); return; }
     if (vk == VK_F2)     { press(B_RENAME); return; }
@@ -1784,7 +2044,7 @@ static LRESULT ExplorerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (g.dialog)
         {
             if (vk == VK_ESCAPE) g.dialog = DLG_NONE;
-            else if (vk == VK_RETURN) { if (g.dialog == DLG_DELETE) delete_selected(); else g.dialog = DLG_NONE; }
+            else if (vk == VK_RETURN) { if (g.dialog != DLG_PROPS) delete_selected(); else g.dialog = DLG_NONE; }
             else return 0;
         }
         else if (g.menu) { if (vk != VK_ESCAPE) return 0; g.menu = 0; }

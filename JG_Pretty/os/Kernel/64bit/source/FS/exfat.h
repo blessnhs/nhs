@@ -44,6 +44,7 @@ BOOL EXFAT_Stat(EXFAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out);
 BOOL EXFAT_DeleteFile(EXFAT_VOLUME* vol, const char* relPath);
 BOOL EXFAT_CreateDir(EXFAT_VOLUME* vol, const char* relPath);
 QWORD EXFAT_GetFreeBytes(EXFAT_VOLUME* vol);
+BOOL EXFAT_Rename(EXFAT_VOLUME* vol, const char* oldPath, const char* newPath);
 BOOL EXFAT_DeleteDir(EXFAT_VOLUME* vol, const char* relPath);
 
 #endif /* __FS_EXFAT_H__ */

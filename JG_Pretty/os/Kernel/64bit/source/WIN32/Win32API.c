@@ -3165,6 +3165,7 @@ static int WIN32_ABI w32_JG_FileOp(int op, const char* src, const char* dst)
     if (op == 1 && dst && dst[0]) return VFS_MoveRecursive(src, dst, &fc, &dc) ? 1 : 0;
     if (op == 2) return VFS_IsDirectory(src) ? (VFS_DeleteDir(src) ? 1 : 0) : (VFS_DeleteFile(src) ? 1 : 0);
     if (op == 3) return VFS_CreateDir(src) ? 1 : 0;
+    if (op == 4 && dst && dst[0]) return VFS_Rename(src, dst) ? 1 : 0;     // only inside of one drive, at once
     return 0;
 }
 

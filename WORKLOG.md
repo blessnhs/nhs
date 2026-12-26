@@ -1,6 +1,9 @@
 # 작업 내역
 
 ## 2026-12-26
+- **휴지통 추가** (`WinApps/explorer.c`, `FS/`, `Doc/JGOS_OS기능_7가지.md`): 탐색기의 Delete는 휴지통으로 옮기고 복원, 비우기, Ctrl+Z 되돌리기 지원. Shift+Delete는 바로 삭제
+  - 파일시스템에 진짜 이동 `VFS_Rename` 추가(NTFS, exFAT, FAT). 같은 드라이브 안의 이동과 이름 변경이 복사 없이 끝나고, 대소문자만 바꾸기도 됨. `MoveFile`도 사용
+  - 네 가지 파일시스템 이미지를 외부 검사 도구(ntfsfix, fsck.exfat, fsck.vfat)로 확인, 화면은 QEMU에서 확인. 실제 PC는 미확인
 - **내장 그래픽(Intel UHD 620)으로 Direct3D 9 그리기** (`WinApps/win32/d3d9_eu.h`, `d3d9_gen9.h`, `GPU/i915_kbl_app.c`, `Doc/JGOS_내장그래픽_Direct3D_가속.md`): 게임의 픽셀 셰이더를 칩의 명령으로 번역하고 그리기 목록을 칩에서 실행. 안 되는 부분, 첫 그림이 틀린 경우, 칩이 멈춘 경우는 CPU가 그림. `WinApps/d3d9cpu.txt`가 있으면 항상 CPU
   - `d3d9test`에 칩과 CPU의 그림을 비교하는 시험 26개와 `G` 키(칩/CPU 전환) 추가
   - 칩 시뮬레이터로 확인, QEMU는 CPU 그리기만 확인. 실제 UHD 620은 미확인

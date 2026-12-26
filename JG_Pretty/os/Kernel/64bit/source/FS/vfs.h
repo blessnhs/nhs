@@ -121,6 +121,8 @@ BOOL VFS_DeleteFile(const char* path);
 BOOL VFS_CreateDir(const char* path);
 BOOL VFS_DeleteDir(const char* path);
 BOOL VFS_IsDirectory(const char* path);
+// Another name or another folder on the same drive. The data stays where it is, so it takes no time and no space.
+BOOL VFS_Rename(const char* oldPath, const char* newPath);
 typedef void (*VFS_PROGRESS_CALLBACK)(const char* currentItem,
                                       QWORD bytesDone, QWORD bytesTotal,
                                       int itemsDone, int itemsTotal,

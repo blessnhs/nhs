@@ -1772,3 +1772,55 @@ int FATVFS_GetFileSectorMap(FAT_VOLUME* vol, const char* relPath, QWORD* outLBAs
     }
     return count;
 }
+
+// Give a file or directory another name or another parent. The new entry comes first: a failure in between leaves
+// two names for the same data, never none.
+BOOL FATVFS_Rename(FAT_VOLUME* vol, const char* oldPath, const char* newPath)
+{
+    DWORD oldParent = 0, newParent = 0;
+    char oldLeaf[VFS_MAX_NAME], newLeaf[VFS_MAX_NAME];
+    FAT_ITEM item, other;
+    if (!fat_split_parent(vol, oldPath, &oldParent, oldLeaf) || !fat_split_parent(vol, newPath, &newParent, newLeaf) ||
+        fat_scan_dir(vol, oldParent, oldLeaf, &item, NULL, 0) != 1)
+        return FALSE;
+    BOOL sameName = FALSE;          // only capital and small letters change
+    if (fat_scan_dir(vol, newParent, newLeaf, &other, NULL, 0) == 1)
+    {
+        if (other.sfnSectorLBA != item.sfnSectorLBA || other.sfnSlotIdx != item.sfnSlotIdx) return FALSE;
+        sameName = TRUE;
+    }
+
+    BYTE* sec = (BYTE*)AllocateMemory(vol->bytesPerSector);
+    if (!sec) return FALSE;
+    BOOL ok = BlockDev_Read(vol->dev, item.sfnSectorLBA, 1, sec);
+    FAT_DIR_ENT old = *(FAT_DIR_ENT*)(sec + item.sfnSlotIdx * 32);
+    if (ok && sameName) ok = fat_remove_entry(vol, &item);
+    if (ok && !fat_add_entry(vol, newParent, newLeaf, old.attr, item.firstCluster, item.fileSize))
+    {
+        if (sameName) fat_add_entry(vol, oldParent, oldLeaf, old.attr, item.firstCluster, item.fileSize);
+        ok = FALSE;
+    }
+    // Dates of the old entry
+    if (ok && fat_scan_dir(vol, newParent, newLeaf, &other, NULL, 0) == 1 && BlockDev_Read(vol->dev, other.sfnSectorLBA, 1, sec))
+    {
+        FAT_DIR_ENT* de = (FAT_DIR_ENT*)(sec + other.sfnSlotIdx * 32);
+        de->crtDate = old.crtDate; de->crtTime = old.crtTime; de->wrtDate = old.wrtDate; de->wrtTime = old.wrtTime;
+        fat_dev_write(vol, other.sfnSectorLBA, 1, sec);
+    }
+    if (ok && !sameName) ok = fat_remove_entry(vol, &item);
+    // ".." of a directory leads to the new parent
+    if (ok && item.isDir && oldParent != newParent && item.firstCluster >= 2)
+    {
+        QWORD lba = fat_cluster_lba(vol, item.firstCluster);
+        FAT_DIR_ENT* de = (FAT_DIR_ENT*)(sec + 32);
+        if (BlockDev_Read(vol->dev, lba, 1, sec) && de->name[0] == '.' && de->name[1] == '.')
+        {
+            DWORD cl = (vol->isFAT32 && newParent == vol->rootCluster) ? 0 : newParent;
+            de->fstClusHI = (WORD)(cl >> 16);
+            de->fstClusLO = (WORD)(cl & 0xFFFF);
+            fat_dev_write(vol, lba, 1, sec);
+        }
+    }
+    FreeMemory(sec);
+    return ok;
+}

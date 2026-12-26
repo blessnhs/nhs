@@ -1365,3 +1365,51 @@ BOOL EXFAT_DeleteDir(EXFAT_VOLUME* vol, const char* relPath)
     exfat_free_chain(vol, item.firstCluster, item.dataLength, item.noFatChain);
     return TRUE;
 }
+
+// Give a file or directory another name or another parent. The new entry comes first: a failure in between leaves
+// two names for the same data, never none.
+BOOL EXFAT_Rename(EXFAT_VOLUME* vol, const char* oldPath, const char* newPath)
+{
+    EXFAT_ITEM oldParent, newParent, item, other;
+    char oldLeaf[VFS_MAX_NAME], newLeaf[VFS_MAX_NAME];
+    if (!exfat_split_parent(vol, oldPath, &oldParent, oldLeaf) || !exfat_split_parent(vol, newPath, &newParent, newLeaf) ||
+        exfat_scan_dir(vol, &oldParent, oldLeaf, &item, NULL, 0) != 1)
+        return FALSE;
+    BOOL sameName = FALSE;          // only capital and small letters change
+    if (exfat_scan_dir(vol, &newParent, newLeaf, &other, NULL, 0) == 1)
+    {
+        if (other.dirCluster != item.dirCluster || other.entryIndex != item.entryIndex) return FALSE;
+        sameName = TRUE;
+    }
+
+    BYTE* set = (BYTE*)AllocateMemory(256 * 32);
+    if (!set) return FALSE;
+    BOOL ok = exfat_entry_set_io(vol, &item, set, FALSE) && set[0] == 0x85 && set[32] == 0xC0;
+    EXFAT_FILE_ENTRY old = *(EXFAT_FILE_ENTRY*)set;
+    EXFAT_STREAM_ENTRY stream = *(EXFAT_STREAM_ENTRY*)(set + 32);
+    if (ok && sameName) ok = exfat_remove_entry(vol, &item);
+    if (ok && !exfat_add_entry(vol, &newParent, newLeaf, old.fileAttributes, item.firstCluster, item.dataLength, item.noFatChain))
+    {
+        if (sameName) exfat_add_entry(vol, &oldParent, oldLeaf, old.fileAttributes, item.firstCluster, item.dataLength, item.noFatChain);
+        ok = FALSE;
+    }
+    // The rest of the old entry: dates and how much of the data is valid
+    if (ok && exfat_resolve_path(vol, newPath, &other) && exfat_entry_set_io(vol, &other, set, FALSE) && set[0] == 0x85 && set[32] == 0xC0)
+    {
+        EXFAT_FILE_ENTRY* fe = (EXFAT_FILE_ENTRY*)set;
+        EXFAT_STREAM_ENTRY* se = (EXFAT_STREAM_ENTRY*)(set + 32);
+        old.secondaryCount = fe->secondaryCount;
+        *fe = old;
+        se->flags = stream.flags;
+        se->validDataLength = stream.validDataLength;
+        fe->setChecksum = exfat_entry_set_checksum(set, (DWORD)(1 + other.secondaryCount) * 32);
+        exfat_entry_set_io(vol, &other, set, TRUE);
+    }
+    else ok = FALSE;
+    FreeMemory(set);
+    // The old directory may have grown by the new entry, so look for the old name again
+    if (ok && !sameName)
+        ok = exfat_split_parent(vol, oldPath, &oldParent, oldLeaf) &&
+             exfat_scan_dir(vol, &oldParent, oldLeaf, &item, NULL, 0) == 1 && exfat_remove_entry(vol, &item);
+    return ok;
+}

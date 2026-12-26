@@ -2244,8 +2244,10 @@ done:
     return ok;
 }
 
+// like: dates and attributes of an entry that moves, NULL for a new one
 static BOOL ntfs_dir_insert_entry(NTFS_VOLUME* vol, QWORD dirMft, QWORD fileMftRef,
-                                  const char* fileName, QWORD realSize, QWORD allocSize, BOOL isDir)
+                                  const char* fileName, QWORD realSize, QWORD allocSize, BOOL isDir,
+                                  const NTFS_FILENAME_ATTR* like)
 {
     // The new entry
     BYTE newEnt[16 + 66 + VFS_MAX_NAME * 2 + 8];
@@ -2268,6 +2270,11 @@ static BOOL ntfs_dir_insert_entry(NTFS_VOLUME* vol, QWORD dirMft, QWORD fileMftR
     fn->allocSize = allocSize;
     fn->realSize = realSize;
     fn->flags = isDir ? 0x10000000U : 0x20U;
+    if (like)
+    {
+        fn->createTime = like->createTime; fn->modifyTime = like->modifyTime; fn->accessTime = like->accessTime;
+        fn->flags = like->flags; fn->reparse = like->reparse;
+    }
     fn->nameLength = (BYTE)nLen;
     fn->nameNamespace = ntfs_is_dos_name(fileName) ? 3 : 1;
     MemCpy(fn->name, wName, nLen * 2);
@@ -2770,7 +2777,7 @@ BOOL NTFS_WriteCommit(NTFS_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job)
     ntfs_build_record(vol, targetMft, seqNum, parentRef, leaf, FALSE, job->len, ntfs_job_alloc_size(vol, job), rec);
     ok = ntfs_set_job_data(vol, job, rec, attr) && ntfs_write_mft_record(vol, targetMft, rec);
     if (ok && !ntfs_dir_insert_entry(vol, parentMft, targetMft | ((QWORD)seqNum << 48), leaf,
-                                     job->len, ntfs_job_alloc_size(vol, job), FALSE))
+                                     job->len, ntfs_job_alloc_size(vol, job), FALSE, NULL))
     {
         ((NTFS_MFT_HEADER*)rec)->flags = 0;
         ntfs_write_mft_record(vol, targetMft, rec);
@@ -2860,7 +2867,7 @@ BOOL NTFS_CreateDir(NTFS_VOLUME* vol, const char* relPath)
     ntfs_build_record(vol, newMft, seqNum, parentRef, leaf, TRUE, 0, 0, rec);
     DWORD len = ntfs_make_resident(attr, sizeof(attr), NTFS_ATTR_INDEX_ROOT, TRUE, value, sizeof(value));
     BOOL ok = ntfs_set_attr(vol, rec, attr, len) && ntfs_write_mft_record(vol, newMft, rec);
-    if (ok && !ntfs_dir_insert_entry(vol, parentMft, newMft | ((QWORD)seqNum << 48), leaf, 0, 0, TRUE))
+    if (ok && !ntfs_dir_insert_entry(vol, parentMft, newMft | ((QWORD)seqNum << 48), leaf, 0, 0, TRUE, NULL))
     {
         ((NTFS_MFT_HEADER*)rec)->flags = 0;
         ntfs_write_mft_record(vol, newMft, rec);
@@ -2887,5 +2894,110 @@ BOOL NTFS_DeleteDir(NTFS_VOLUME* vol, const char* relPath)
               ntfs_dir_update_or_remove(vol, parentMft, targetMft, TRUE, 0, 0);
     if (ok) ntfs_release_record(vol, targetMft, rec, TRUE);
     FreeMemory(rec);
+    return ok;
+}
+
+// Is dirMft the directory inner, or somewhere below it?
+static BOOL ntfs_is_below(NTFS_VOLUME* vol, QWORD dirMft, QWORD inner, BYTE* rec)
+{
+    int depth;
+    for (depth = 0; depth < 64; depth++)
+    {
+        if (dirMft == inner) return TRUE;
+        if (dirMft == NTFS_MFT_ROOT) return FALSE;
+        if (!ntfs_read_mft_record(vol, dirMft, rec)) return TRUE;
+        NTFS_ATTR_HEADER* a = ntfs_find_attr(rec, vol->mftRecordSize, NTFS_ATTR_FILENAME, TRUE);
+        if (!a || a->nonResident) return TRUE;
+        dirMft = ((NTFS_FILENAME_ATTR*)((BYTE*)a + a->res.valueOffset))->parentRef & 0x0000FFFFFFFFFFFFULL;
+    }
+    return TRUE;
+}
+
+// Give a file or directory another name or another parent
+BOOL NTFS_Rename(NTFS_VOLUME* vol, const char* oldPath, const char* newPath)
+{
+    QWORD oldParent, newParent, parentRef, target = 0, other = 0, realSize = 0, allocSize = 0;
+    char oldLeaf[VFS_MAX_NAME], newLeaf[VFS_MAX_NAME];
+    BOOL isDir = FALSE, otherDir, ok = FALSE;
+    const DWORD recSize = vol->mftRecordSize;
+    BYTE* rec = (BYTE*)AllocateMemory(recSize);
+    BYTE* save = (BYTE*)AllocateMemory(recSize);
+    if (!rec || !save) goto done;
+    if (!ntfs_split_parent(vol, oldPath, &oldParent, oldLeaf) || !ntfs_resolve_path(vol, oldPath, &target, &isDir) ||
+        target < NTFS_MFT_FIRST_USER || !ntfs_read_parent(vol, newPath, &newParent, &parentRef, newLeaf, rec) || !ntfs_name_allowed(newLeaf))
+        goto done;
+    if (ntfs_resolve_path(vol, newPath, &other, &otherDir) && other != target) goto done;
+    if (isDir && ntfs_is_below(vol, newParent, target, rec)) goto done;
+
+    // Only plain cases. Everything else is copied by the caller.
+    if (!ntfs_read_mft_record(vol, target, rec) || ntfs_count_links(vol, rec) > 1 ||
+        ntfs_find_attr(rec, recSize, NTFS_ATTR_LIST, TRUE) || ntfs_find_attr(rec, recSize, NTFS_ATTR_REPARSE, TRUE))
+        goto done;
+    MemCpy(save, rec, recSize);
+    NTFS_ATTR_HEADER* a = ntfs_find_attr(save, recSize, NTFS_ATTR_FILENAME, TRUE);
+    if (!a || a->nonResident) goto done;
+    NTFS_FILENAME_ATTR like = *(NTFS_FILENAME_ATTR*)((BYTE*)a + a->res.valueOffset);
+    if ((a = ntfs_find_attr(save, recSize, NTFS_ATTR_STD_INFO, TRUE)) != NULL && !a->nonResident)
+    {
+        const NTFS_STD_INFO* si = (const NTFS_STD_INFO*)((BYTE*)a + a->res.valueOffset);
+        like.createTime = si->createTime; like.modifyTime = si->modifyTime; like.accessTime = si->accessTime;
+        like.flags = (like.flags & 0x30000000U) | (si->fileAttrs & 0x0000FFFFU);
+    }
+    if (isDir) like.flags |= 0x10000000U;
+    else if ((a = ntfs_find_attr(save, recSize, NTFS_ATTR_DATA, TRUE)) != NULL)
+    {
+        realSize = a->nonResident ? a->nonRes.realSize : a->res.valueLength;
+        allocSize = a->nonResident ? a->nonRes.allocSize : (realSize + 7) & ~7ULL;
+    }
+
+    // The record with its new name
+    BYTE value[66 + VFS_MAX_NAME * 2];
+    BYTE attr[32 + sizeof(value) + 8];
+    NTFS_FILENAME_ATTR* fn = (NTFS_FILENAME_ATTR*)value;
+    WORD wName[VFS_MAX_NAME];
+    int nLen = ntfs_ascii_to_utf16(newLeaf, wName, VFS_MAX_NAME - 1);
+    MemSet(value, 0, sizeof(value));
+    *fn = like;
+    fn->parentRef = parentRef;
+    fn->allocSize = allocSize;
+    fn->realSize = realSize;
+    fn->nameLength = (BYTE)nLen;
+    fn->nameNamespace = ntfs_is_dos_name(newLeaf) ? 3 : 1;
+    MemCpy(fn->name, wName, nLen * 2);
+    while ((a = ntfs_find_attr(rec, recSize, NTFS_ATTR_FILENAME, TRUE)) != NULL) ntfs_remove_attr(rec, a);
+    DWORD len = ntfs_make_resident(attr, sizeof(attr), NTFS_ATTR_FILENAME, FALSE, value, 66 + (DWORD)nLen * 2);
+    ((NTFS_ATTR_HEADER*)attr)->res.indexedFlag = 1;
+    if (!ntfs_set_attr(vol, rec, attr, len)) goto done;
+    NTFS_MFT_HEADER* hdr = (NTFS_MFT_HEADER*)rec;
+    hdr->hardLinkCount = 1;
+    const QWORD ref = target | ((QWORD)hdr->sequenceNumber << 48);
+
+    if (oldParent == newParent)
+    {
+        // The old entry is found by its number, so it has to go first
+        if (!ntfs_dir_update_or_remove(vol, oldParent, target, TRUE, 0, 0)) goto done;
+        ok = ntfs_dir_insert_entry(vol, newParent, ref, newLeaf, realSize, allocSize, isDir, &like);
+        if (ok && !ntfs_write_mft_record(vol, target, rec))
+        {
+            ntfs_dir_update_or_remove(vol, newParent, target, TRUE, 0, 0);
+            ok = FALSE;
+        }
+        if (!ok) ntfs_dir_insert_entry(vol, oldParent, ref, oldLeaf, realSize, allocSize, isDir, &like);
+    }
+    else
+    {
+        if (!ntfs_dir_insert_entry(vol, newParent, ref, newLeaf, realSize, allocSize, isDir, &like)) goto done;
+        ok = ntfs_write_mft_record(vol, target, rec);
+        if (ok && !ntfs_dir_update_or_remove(vol, oldParent, target, TRUE, 0, 0))
+        {
+            ntfs_write_mft_record(vol, target, save);
+            ok = FALSE;
+        }
+        if (!ok) ntfs_dir_update_or_remove(vol, newParent, target, TRUE, 0, 0);
+    }
+
+done:
+    if (rec) FreeMemory(rec);
+    if (save) FreeMemory(save);
     return ok;
 }

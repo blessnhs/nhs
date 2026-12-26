@@ -1363,6 +1363,29 @@ BOOL VFS_DeleteRecursive(const char* path, int* outFilesDeleted, int* outDirsDel
     return vfs_delete_recursive_impl(path, 0, outFilesDeleted, outDirsDeleted);
 }
 
+BOOL VFS_Rename(const char* oldPath, const char* newPath)
+{
+    if (!oldPath || !newPath) return FALSE;
+    vfs_lock();
+    const char *from = NULL, *to = NULL;
+    VFS_VOLUME* vol = vfs_resolve_volume(oldPath, &from);
+    BOOL ok = FALSE;
+    if (vol && vfs_resolve_volume(newPath, &to) == vol && (!vfs_path_is_prefix(oldPath, newPath) || vfs_paths_equal(oldPath, newPath)))
+    {
+        switch (vol->info.fsType)
+        {
+            case VFS_FS_NTFS:  ok = NTFS_Rename(&vol->fs.ntfs, from, to); break;
+            case VFS_FS_EXFAT: ok = EXFAT_Rename(&vol->fs.exfat, from, to); break;
+            case VFS_FS_FAT32:
+            case VFS_FS_FAT16: ok = FATVFS_Rename(&vol->fs.fat, from, to); break;
+            default: break;
+        }
+        if (ok && (vfs_in_driver_folder(from) || vfs_in_driver_folder(to))) g_driverFolderChanges++;
+    }
+    vfs_unlock();
+    return ok;
+}
+
 BOOL VFS_MoveRecursiveWithProgress(const char* srcPath, const char* dstPath,
                                    int* outFilesMoved, int* outDirsMoved,
                                    VFS_PROGRESS_CALLBACK cb, void* userData)
@@ -1381,6 +1404,11 @@ BOOL VFS_MoveRecursiveWithProgress(const char* srcPath, const char* dstPath,
         return FALSE;
 
     int filesCopied = 0, dirsCopied = 0;
+    if (VFS_Rename(srcPath, dstPath))
+    {
+        if (outFilesMoved) *outFilesMoved = 1;
+        return TRUE;
+    }
     if (!VFS_CopyRecursiveWithProgress(srcPath, dstPath, &filesCopied, &dirsCopied, cb, userData))
         return FALSE;
 

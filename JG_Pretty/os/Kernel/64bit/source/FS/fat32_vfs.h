@@ -49,6 +49,7 @@ BOOL FATVFS_Stat(FAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out);
 BOOL FATVFS_DeleteFile(FAT_VOLUME* vol, const char* relPath);
 BOOL FATVFS_CreateDir(FAT_VOLUME* vol, const char* relPath);
 QWORD FATVFS_GetFreeBytes(FAT_VOLUME* vol);
+BOOL FATVFS_Rename(FAT_VOLUME* vol, const char* oldPath, const char* newPath);
 BOOL FATVFS_DeleteDir(FAT_VOLUME* vol, const char* relPath);
 int  FATVFS_GetFileSectorMap(FAT_VOLUME* vol, const char* relPath, QWORD* outLBAs, int maxSectors);
 
