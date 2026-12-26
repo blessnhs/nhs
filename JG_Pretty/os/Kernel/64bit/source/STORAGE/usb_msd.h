@@ -34,6 +34,7 @@ typedef struct
     usb_endpoint_t* endpointInterruptMSD; // UFI specific
     uint32_t           tag;          // number of the last command, the CSW has to carry it
     uint16_t           timeoutMs;    // of each phase of the current command, 0 = default
+    volatile bool      busy;         // a sector command is under way
     bool               failing;      // the last access failed for good: do not wait long again
 } usb_msd_t;
 

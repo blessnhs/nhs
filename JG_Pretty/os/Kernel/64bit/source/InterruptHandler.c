@@ -191,7 +191,13 @@ void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFra
     // 예외를 기록하는 중에 같은 코어에서 또 예외가 나면 짧게만 남기고 멈춘다
     if( CrashDump_Enter( bAPICID ) == FALSE )
     {
+        static volatile BYTE s_bNestedSaved = 0;
         CrashDump_ReportNested( iVectorNumber, qwErrorCode, &stRegs, bAPICID );
+        // 저장하다가 또 예외가 나면 다시 저장하지 않는다
+        if( __atomic_exchange_n( &s_bNestedSaved, 1, __ATOMIC_ACQ_REL ) == 0 )
+        {
+            DebugLog_EmergencyFlushFromException();
+        }
         while( 1 )
         {
             __asm__ volatile( "hlt" );
@@ -221,7 +227,7 @@ void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFra
         return;
     }
 
-    // 가능하면 USB JGOSDBG.LOG에도 즉시 플러시
+    // USB JGOSDBG.LOG에 바로 기록하고 결과를 화면에 표시
     DebugLog_EmergencyFlushFromException();
 
     // 텍스트 모드용 레거시 출력도 유지

@@ -9,6 +9,9 @@
 #include "../Utility.h"
 #include "../Console.h"
 #include "../DebugLog.h"
+#include "../Task.h"
+#include "../MultiProcessor.h"
+#include "../AssemblyUtility.h"
 #include "../RTC.h"
 #include "../STORAGE/usb_msd.h"
 
@@ -1398,6 +1401,26 @@ BOOL VFS_MoveRecursive(const char* srcPath, const char* dstPath, int* outFilesMo
 BOOL VFS_IsLocked(void)
 {
     return g_vfsMutexInit ? g_vfsMutex.bLockFlag : FALSE;
+}
+
+BOOL VFS_TryLock(void)
+{
+    if (!g_vfsMutexInit || !CMPXCHG(&g_vfsMutex.bLockFlag, 0, 1))
+        return FALSE;
+    g_vfsMutex.dwLockCount = 1;
+    g_vfsMutex.qwTaskID = GetRunningTask(GetAPICID())->stLink.qwID;
+    g_vfsMutex.qwAcquireTick = GetTickCount();
+    return TRUE;
+}
+
+void VFS_Release(void)
+{
+    vfs_unlock();
+}
+
+BOOL VFS_IsLockedByCrash(void)
+{
+    return (VFS_IsLocked() && DebugLog_IsCrashedTask(g_vfsMutex.qwTaskID)) ? TRUE : FALSE;
 }
 
 int VFS_GetFileSectorMap(const char* path, BLOCKDEV** outDev, QWORD* outLBAs, int maxSectors)

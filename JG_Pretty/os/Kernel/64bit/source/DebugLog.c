@@ -12,6 +12,7 @@
 #include "FS/blockdev.h"
 #include "STORAGE/ahci.h"
 #include "STORAGE/nvme.h"
+#include "STORAGE/usb_msd.h"
 #include "AUDIO/hda.h"
 #include "USB/xhci.h"
 #include "USB/usb.h"
@@ -67,10 +68,14 @@ static volatile BYTE g_dbgLock = 0;
 static volatile int  g_dbgCrashMode = 0;    // >0 while an exception is being reported
 static volatile int  g_dbgCrashBottom = 0;  // bottom of the crash panel on screen (0 = none)
 static volatile BYTE g_dbgFlushing = 0;
+static volatile int  g_dbgCrashStatusY = 0;         // where the crash panel shows if the log was saved
+static QWORD         g_dbgCrashedTask[8];           // tasks that died in the kernel
+static volatile int  g_dbgCrashedTasks = 0;
 
 static char      g_dbgLastStage[96] = "BOOT";
 static char      g_dbgLastPath[256] = "";
 static BYTE      g_dbgFlushTmp[8 * DEBUGLOG_SECTOR_SIZE];
+static BYTE      g_dbgCrashTmp[8 * DEBUGLOG_SECTOR_SIZE];   // the interrupted flush may still use the other one
 static BOOL      g_dbgBufInitialized = FALSE;
 
 static void dbg_ensure_buf_locked(void)
@@ -338,7 +343,7 @@ void DebugLog_Init(void)
     g_dbgReady = TRUE;
     // Mark already-buffered boot lines dirty so they flush immediately
     if (g_dbgWritePos > 0)
-        dbg_mark_dirty_range(0, g_dbgWritePos + 96);
+        dbg_mark_dirty_range(0, g_dbgWrapCount ? DEBUGLOG_SIZE : g_dbgWritePos + 96);
     dbg_lock_release(bInt);
 
     // Write comprehensive boot & storage inventory header
@@ -429,14 +434,10 @@ char DebugLog_GetDriveLetter(void)
     return g_dbgDrive;
 }
 
+// The caller owns g_dbgFlushing. emergencyMode: the VFS mutex is not taken.
 static void dbg_flush_internal(BOOL emergencyMode)
 {
-    if (!g_dbgReady || !g_dbgDev || g_dbgSectorCount <= 0)
-        return;
-    if (__atomic_exchange_n(&g_dbgFlushing, 1, __ATOMIC_ACQUIRE) != 0)
-        return;
-
-    int sectorsWritten = 0;
+    BYTE* tmp = emergencyMode ? g_dbgCrashTmp : g_dbgFlushTmp;
     int s = 0;
     while (s < g_dbgSectorCount)
     {
@@ -461,7 +462,7 @@ static void dbg_flush_internal(BOOL emergencyMode)
 
         // Snapshot dirty sectors under short spinlock and clear their dirty flags
         BOOL bInt = dbg_lock_acquire();
-        MemCpy(g_dbgFlushTmp, g_dbgBuf + s * DEBUGLOG_SECTOR_SIZE, batch * DEBUGLOG_SECTOR_SIZE);
+        MemCpy(tmp, g_dbgBuf + s * DEBUGLOG_SECTOR_SIZE, batch * DEBUGLOG_SECTOR_SIZE);
         int k;
         for (k = 0; k < batch; k++)
         {
@@ -477,42 +478,86 @@ static void dbg_flush_internal(BOOL emergencyMode)
 
         BOOL ok;
         if (emergencyMode)
-            ok = BlockDev_Write(dev, baseLba, (DWORD)batch, g_dbgFlushTmp);
+            ok = BlockDev_Write(dev, baseLba, (DWORD)batch, tmp);
         else
-            ok = VFS_WriteRawSectors(dev, baseLba, (DWORD)batch, g_dbgFlushTmp);
+            ok = VFS_WriteRawSectors(dev, baseLba, (DWORD)batch, tmp);
 
         if (!ok)
         {
-            // Stop flushing on I/O failure to avoid hanging if USB was unplugged
+            // Stop flushing on I/O failure to avoid hanging if USB was unplugged.
+            // A crash report is kept, so that the log task can try again.
+            if (DebugLog_IsKernelCrashed())
+            {
+                bInt = dbg_lock_acquire();
+                dbg_mark_dirty_range((DWORD)s * DEBUGLOG_SECTOR_SIZE, (DWORD)batch * DEBUGLOG_SECTOR_SIZE);
+                dbg_lock_release(bInt);
+            }
             break;
         }
 
-        sectorsWritten += batch;
-        if (emergencyMode && sectorsWritten >= DEBUGLOG_EMERGENCY_SECTORS)
-            break;
         s += batch;
     }
-
-    __atomic_store_n(&g_dbgFlushing, 0, __ATOMIC_RELEASE);
 }
+
+static void dbg_draw_crash_status(BOOL saved);
 
 void DebugLog_Flush(void)
 {
     if (!g_dbgReady || g_dbgDirtyCount == 0)
         return;
     // Never deadlock if caller accidentally invokes flush while holding VFS mutex
-    if (VFS_IsLocked())
+    BOOL dead = VFS_IsLockedByCrash();
+    if (VFS_IsLocked() && !dead)
         return;
-    dbg_flush_internal(FALSE);
+    if (__atomic_exchange_n(&g_dbgFlushing, 1, __ATOMIC_ACQUIRE) != 0)
+        return;
+    dbg_flush_internal(dead);
+    __atomic_store_n(&g_dbgFlushing, 0, __ATOMIC_RELEASE);
+    if (DebugLog_IsKernelCrashed() && g_dbgDirtyCount == 0)
+        dbg_draw_crash_status(TRUE);
 }
 
-void DebugLog_EmergencyFlushFromException(void)
+// The disk is free when nobody holds the VFS mutex, or when its owner died. Another owner is
+// alive and may be in the middle of a disk command, so give it time to finish.
+BOOL DebugLog_EmergencyFlushFromException(void)
 {
-    if (!g_dbgReady || g_dbgDirtyCount == 0)
-        return;
-    if (g_dbgFlushing || VFS_IsLocked())
-        return;
-    dbg_flush_internal(TRUE);
+    BOOL crashed = DebugLog_IsKernelCrashed();
+    BOOL locked = FALSE, mine = FALSE;
+    if (g_dbgReady && g_dbgDirtyCount != 0)
+    {
+        QWORD start = GetTickCount();
+        // The loop limit is for the case that the tick stands still
+        for (DWORD i = 0; ; i++)
+        {
+            if (!locked)
+                locked = VFS_TryLock();
+            if (locked || VFS_IsLockedByCrash())
+                mine = __atomic_exchange_n(&g_dbgFlushing, 1, __ATOMIC_ACQUIRE) == 0;
+            if (mine || !crashed || i >= 3000000U || GetTickCount() - start >= 3000ULL)
+                break;
+            Schedule();
+            __asm__ volatile("pause");
+        }
+        // A flush that waits for the mutex of a dead task never ends
+        if (!mine && crashed && !locked && VFS_IsLockedByCrash())
+            mine = TRUE;
+        if (mine)
+        {
+            // The USB driver may add lines while it writes
+            for (int pass = 0; pass < 3 && g_dbgReady && g_dbgDirtyCount != 0; pass++)
+                dbg_flush_internal(TRUE);
+            BLOCKDEV* dev = g_dbgDev;
+            if (crashed && g_dbgReady && dev && dev->bus == BLOCKDEV_BUS_USB && g_dbgDirtyCount == 0)
+                USB_MSD_Flush((disk_t*)dev->ctx);   // the user is about to switch the power off
+            __atomic_store_n(&g_dbgFlushing, 0, __ATOMIC_RELEASE);
+        }
+        if (locked)
+            VFS_Release();
+    }
+    BOOL saved = (g_dbgReady && g_dbgDirtyCount == 0) ? TRUE : FALSE;
+    if (crashed)
+        dbg_draw_crash_status(saved);
+    return saved;
 }
 
 // =============================================================================
@@ -656,13 +701,29 @@ void DebugLog_DrawCrashLines(const char* const* lines, int count)
         if (i < count)
             SPrintf(row, "%.112s", lines[i]);
         else
-            SPrintf(row, "Saved to %c:/%s (if the drive is writable). Take a photo of this screen.", g_dbgDrive, DEBUGLOG_FILENAME);
+        {
+            SPrintf(row, "Saving to %c:/%s ...", g_dbgDrive, DEBUGLOG_FILENAME);
+            g_dbgCrashStatusY = y;
+        }
         len = (int)strlen(row);
         if (len > maxCols)
             row[maxCols > 0 ? maxCols : 0] = '\0';
         dbg_gop_text(uefi, bx1 + 12, y, (i < 2 || i == count) ? yellow : white, bg, row);
     }
     g_dbgCrashBottom = by2;
+}
+
+static void dbg_draw_crash_status(BOOL saved)
+{
+    UEFIBOOTINFO* uefi = GetUEFIBootInfo();
+    char row[112];
+    if (!g_dbgCrashStatusY || !uefi || !(uefi->dwFlags & UEFI_BOOTFLAG_GOP_VALID))
+        return;
+    if (saved)
+        SPrintf(row, "LOG SAVED. Copy %s on a PC before you start JG OS again.", DEBUGLOG_FILENAME);
+    else
+        SPrintf(row, "LOG NOT SAVED (drive missing or busy). Take a photo of this screen.");
+    dbg_gop_text(uefi, 28, g_dbgCrashStatusY, saved ? 0x0080FF80 : 0x00FFE066, 0x00660000, row);
 }
 
 void DebugLog_SetCrashMode(BOOL on)
@@ -672,10 +733,30 @@ void DebugLog_SetCrashMode(BOOL on)
 
 // A halted core stops taking timer IRQs; without this the watchdog reports it as a hang
 // every 10 seconds and the real crash record scrolls out of the 64KB log.
-void DebugLog_MarkCoreCrashed(WORD core)
+void DebugLog_MarkCoreCrashed(WORD core, QWORD taskId)
 {
+    int n = __atomic_load_n(&g_dbgCrashedTasks, __ATOMIC_ACQUIRE);  // CrashDump_Report() lets one core in at a time
+    if (n < (int)(sizeof(g_dbgCrashedTask) / sizeof(g_dbgCrashedTask[0])))
+    {
+        g_dbgCrashedTask[n] = taskId;
+        __atomic_store_n(&g_dbgCrashedTasks, n + 1, __ATOMIC_RELEASE);
+    }
     if (core < MAXPROCESSORCOUNT)
         g_coreSnap[core].active = FALSE;
+}
+
+BOOL DebugLog_IsKernelCrashed(void)
+{
+    return (__atomic_load_n(&g_dbgCrashedTasks, __ATOMIC_ACQUIRE) > 0) ? TRUE : FALSE;
+}
+
+BOOL DebugLog_IsCrashedTask(QWORD taskId)
+{
+    int n = __atomic_load_n(&g_dbgCrashedTasks, __ATOMIC_ACQUIRE);
+    for (int i = 0; i < n; i++)
+        if (g_dbgCrashedTask[i] == taskId)
+            return TRUE;
+    return FALSE;
 }
 
 // =============================================================================

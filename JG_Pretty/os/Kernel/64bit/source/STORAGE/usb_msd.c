@@ -899,6 +899,11 @@ static bool usb_transferSectors(usb_msd_t* msd, bool write, uint32_t lba, uint16
 {
     bool ok = false;
     QWORD start = GetTickCount();
+    // The task that sent the last command died before its end. The drive still waits for the rest
+    // and would take the next command for data.
+    if (msd->busy && DebugLog_IsKernelCrashed())
+        usb_recoverMSD(msd);
+    msd->busy = true;
     for (unsigned attempt = 0; attempt < 3 && !ok; attempt++)
     {
         if (attempt > 0)
@@ -911,6 +916,7 @@ static bool usb_transferSectors(usb_msd_t* msd, bool write, uint32_t lba, uint16
         ok = write ? usb_sendSCSICommand_out(msd, 0x2A, lba, length, buffer, 0)
                    : usb_sendSCSICommand(msd, 0x28, lba, length, buffer, 0);
     }
+    msd->busy = false;
     msd->timeoutMs = 0;
     msd->failing = !ok;
     if (ok && GetTickCount() - start >= 2000)

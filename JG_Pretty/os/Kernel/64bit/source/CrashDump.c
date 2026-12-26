@@ -346,7 +346,7 @@ void CrashDump_Report( int vector, const char* name, QWORD err, const CRASH_REGS
     if( !recovered )
     {
         DebugLog_DrawCrashLines( g_cdLinePtr, g_cdLines );
-        DebugLog_MarkCoreCrashed( core );
+        DebugLog_MarkCoreCrashed( core, taskId );
     }
     __atomic_store_n( &g_cdLock, 0, __ATOMIC_RELEASE );
 }

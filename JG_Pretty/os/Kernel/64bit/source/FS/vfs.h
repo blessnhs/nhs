@@ -140,6 +140,9 @@ BOOL VFS_DeleteRecursive(const char* path, int* outFilesDeleted, int* outDirsDel
 // Diagnostics / Shell helper
 void VFS_PrintVolumes(void);
 BOOL VFS_IsLocked(void);
+BOOL VFS_TryLock(void);                 // for the crash report; never waits
+void VFS_Release(void);
+BOOL VFS_IsLockedByCrash(void);         // the owner died in the kernel and never unlocks
 int  VFS_GetFileSectorMap(const char* path, BLOCKDEV** outDev, QWORD* outLBAs, int maxSectors);
 BOOL VFS_WriteRawSectors(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf);
 
