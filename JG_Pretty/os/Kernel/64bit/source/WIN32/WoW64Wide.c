@@ -3,6 +3,7 @@
 
 #include "WoW64Int.h"
 #include "../FS/vfs.h"
+#include "../GPU/i915_kbl.h"
 #include "../MultiProcessor.h"
 
 #define H(name)      static QWORD h32_##name(DWORD* a)
@@ -115,6 +116,11 @@ H(VariantInit)   { *(WORD*)P32(a[0]) = 0; return 0; }
 H(ret0)          { (void)a; return 0; }
 H(ret1)          { (void)a; return 1; }
 H(GetActiveProcessorCount) { int n = GetOnlineProcessorCount(); (void)a; return (QWORD)(n > 0 ? n : 1); }     // GetSystemInfo says 1 for old programs
+// Drawing with the Intel graphics unit (d3d9.dll)
+H(JG_GpuOpen)    { return a[0] == 1 ? (QWORD)I915_App_Open(wow_state()) : 0; }
+H(JG_GpuAlloc)   { DWORD va, p = a[1] ? I915_App_Alloc(wow_state(), a[0], &va) : 0; if (p) *(DWORD*)P32(a[1]) = va; return p; }
+H(JG_GpuFree)    { return (QWORD)I915_App_Free(wow_state(), a[0]); }
+H(JG_GpuRun)     { return (QWORD)I915_App_Run(wow_state(), a[0], a[1]); }
 H(nochange)      { (void)a; ERR(50, INVALID32); }       // changes of folders are not reported
 H(unsupported)   { (void)a; ERR(50, 0); }
 H(GetNumberOfConsoleInputEvents) { if (a[1]) *(DWORD*)P32(a[1]) = 0; return 1; }
@@ -210,5 +216,6 @@ const WOW64_SIG gs_vWoW64WideSigs[] = {
     C(MessageBoxW, 4), C(SetWindowTextW, 2), C(CharLowerBuffW, 2), C(EnumDisplaySettingsW, 3), A_(CreateIconFromResourceEx, 7, ret1),
     C(AddFontMemResourceEx, 4), A_(RemoveFontMemResourceEx, 1, ret1), A_(SetDeviceGammaRamp, 2, ret1), C(TextOutW, 5), C(GetTextExtentExPointW, 7),
     C(SHGetFolderPathA, 5), C(VariantInit, 1), A_(VariantClear, 1, VariantInit), C(GetActiveProcessorCount, 1),
+    C(JG_GpuOpen, 1), C(JG_GpuAlloc, 2), C(JG_GpuFree, 1), C(JG_GpuRun, 2),
     { NULL, 0, 0, NULL, 0 }
 };

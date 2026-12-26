@@ -29,6 +29,7 @@ typedef struct {
     int    dclCount, defCount;
     struct { u32 reg; float v[4]; } def[64];
     u8*    pool;
+    const u32* tokens; u32 serial;      // d3d9_gen9.h
 } SHADER;
 
 enum { H_REL, H_TEX, H_POW, H_EXP, H_LOG, H_BEM, H_SINCOS };

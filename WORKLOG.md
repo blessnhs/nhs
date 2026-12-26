@@ -1,6 +1,9 @@
 # 작업 내역
 
 ## 2026-12-26
+- **내장 그래픽(Intel UHD 620)으로 Direct3D 9 그리기** (`WinApps/win32/d3d9_eu.h`, `d3d9_gen9.h`, `GPU/i915_kbl_app.c`, `Doc/JGOS_내장그래픽_Direct3D_가속.md`): 게임의 픽셀 셰이더를 칩의 명령으로 번역하고 그리기 목록을 칩에서 실행. 안 되는 부분, 첫 그림이 틀린 경우, 칩이 멈춘 경우는 CPU가 그림. `WinApps/d3d9cpu.txt`가 있으면 항상 CPU
+  - `d3d9test`에 칩과 CPU의 그림을 비교하는 시험 26개와 `G` 키(칩/CPU 전환) 추가
+  - 칩 시뮬레이터로 확인, QEMU는 CPU 그리기만 확인. 실제 UHD 620은 미확인
 - **32비트 게임용 Direct3D 9 추가, King's Bounty 실행 준비** (`WinApps/win32`, `WinApps/SysWOW64`, `WIN32/WoW64Wide.c`, `Doc/JGOS_게임_KingsBounty_실행검토.md`): CPU로 그리는 `d3d9.dll`, `d3dx9_33.dll`, `dinput8.dll`, 부족한 유니코드 함수, 시스템 DLL 폴더, 시험 앱 `d3d9test`
   - QEMU에서 `kb.exe`가 Direct3D와 설정 창까지 만들고 데이터 파일이 없어 끝나는 것까지 확인. 게임 데이터와 실제 PC에서는 미확인
 - **크래시가 나면 로그를 USB에 바로 기록** (`Doc/JGOS_예외_디버깅_강화.md`): 파일 작업 중이나 USB 쓰기 중에 죽으면 `JGOSDBG.LOG`에 남지 않던 문제 수정. 저장 결과(`LOG SAVED` / `LOG NOT SAVED`)를 예외 화면에 표시

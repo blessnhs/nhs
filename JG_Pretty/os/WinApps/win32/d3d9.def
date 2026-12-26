@@ -8,3 +8,4 @@ EXPORTS
     D3DPERF_QueryRepeatFrame=_D3DPERF_QueryRepeatFrame@0
     D3DPERF_SetOptions=_D3DPERF_SetOptions@4
     D3DPERF_GetStatus=_D3DPERF_GetStatus@0
+    JG_D3D9Backend=_JG_D3D9Backend@4

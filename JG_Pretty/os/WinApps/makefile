@@ -99,7 +99,7 @@ SysWOW64/avifil32.dll SysWOW64/msvfw32.dll SysWOW64/luaide.dll: SysWOW64/%.dll: 
 	$(WIN32_LINK) /def:win32/$*.def /out:$@ win32/$*.obj
 
 # Test picture of Direct3D 9: fixed pipeline and shaders
-win32/d3d9test.obj: win32/d3d9test.c win32/rt32.h win32/d3d9_math.h
+win32/d3d9test.obj: win32/d3d9test.c win32/d3d9scenes.h win32/rt32.h win32/d3d9_math.h
 	$(CLANG) $(WIN32_CFLAGS) -c -o $@ $<
 
 d3d9test/d3d9test.exe: win32/d3d9test.obj SysWOW64/d3d9.dll SysWOW64/dinput8.dll kernel32_32.lib user32_32.lib gdi32_32.lib

@@ -65,3 +65,7 @@ EXPORTS
     __lclose@4
     _GlobalMemoryStatusEx@4
     _GetActiveProcessorCount@4
+    _JG_GpuOpen@4
+    _JG_GpuAlloc@8
+    _JG_GpuFree@4
+    _JG_GpuRun@8

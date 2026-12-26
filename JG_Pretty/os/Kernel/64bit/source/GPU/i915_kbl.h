@@ -267,4 +267,11 @@ BOOL I915_KBL_API_CopyRect32(DWORD* dstBuf, DWORD dstPitchBytes, WORD dx, WORD d
                              const DWORD* srcBuf, DWORD srcPitchBytes, WORD sx, WORD sy,
                              WORD w, WORD h);
 
+/* Stage 5: programs that draw with the graphics unit. owner: the program */
+int   I915_App_Open(void* owner);                               /* 1: usable */
+DWORD I915_App_Alloc(void* owner, DWORD bytes, DWORD* va);      /* address for the processor, 0: failed */
+BOOL  I915_App_Free(void* owner, DWORD addr);
+int   I915_App_Run(void* owner, DWORD va, DWORD ms);            /* 0: finished */
+void  I915_App_Close(void* owner);
+
 #endif /* _I915_KBL_H_ */

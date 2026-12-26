@@ -1,5 +1,7 @@
 // Test picture of Direct3D 9 for 32-bit programs: a floor with fog and a lit cube by the fixed pipeline, a cube by
 // shaders, and what DirectInput reports. "d3d9test.exe full" uses 1024x768 on the whole screen. ESC ends.
+// First small pictures are drawn by the graphics unit and by the processor and compared; the result goes to JGOSDBG.LOG.
+// Keys: G changes between the graphics unit and the processor.
 #define RT32_IMPL
 #include "rt32.h"
 #include "d3d9_math.h"
@@ -26,6 +28,7 @@ API void  STD ExitProcess(u32);
 #define CHK(x) { int r_ = (x); if (r_ < 0) { log_hex("d3d9test: " #x " ", (u32)r_); fails++; } }
 static int fails;
 static void* dev;
+static u32* sc_pp;
 static volatile int quit;
 
 static int STD proc(void* h, u32 m, u32 w, u32 l)
@@ -46,6 +49,31 @@ static void rot(float* m, float a, float b)
     y[5] = y[15] = x[0] = x[15] = 1;
     y[0] = y[10] = cos_(a); y[8] = sin_(a); y[2] = -y[8]; x[5] = x[10] = cos_(b); x[6] = sin_(b); x[9] = -x[6];
     m_mul(m, y, x);
+}
+#include "d3d9scenes.h"
+static int num(char* s, int at, u32 v) { char z[10]; int j; for (j = 0; j == 0 || v; j++, v /= 10) z[j] = (char)('0' + v % 10); while (j) s[at++] = z[--j]; s[at] = 0; return at; }
+static int put(char* s, int at, const char* t) { while (*t) s[at++] = *t++; s[at] = 0; return at; }
+static void compare(int (STD* backend)(int), void* w)
+{
+    static u32 a[SC * SC], b[SC * SC]; char s[160]; int i, n, good = 0; u32 r[3], v, t0, tc = 0, tg = 0;
+    if (!backend || !backend(1)) { OutputDebugStringA("d3d9test: no graphics unit, nothing to compare\n"); return; }
+    SetWindowTextA(w, "Direct3D 9 test - comparing the graphics unit with the processor");
+    if (sc_prepare()) { OutputDebugStringA("d3d9test: compare: preparation FAILED\n"); return; }
+    for (i = 0; i < SCENES; i++)
+    {
+        backend(0); t0 = GetTickCount(); n = sc_render(i, a); v = sc_visible; tc += GetTickCount() - t0;
+        if (!backend(1)) { OutputDebugStringA("d3d9test: compare: the graphics unit has STOPPED\n"); break; }
+        t0 = GetTickCount(); n &= sc_render(i, b); tg += GetTickCount() - t0;
+        sc_compare(a, b, r);
+        n = n && r[1] < 200;                    // single points at edges may differ
+        good += n;
+        int at = put(s, 0, "d3d9test: compare "); at = num(s, at, (u32)i); at = put(s, at, " "); at = put(s, at, sc_name[i]); at = put(s, at, n ? ": ok, differ " : ": DIFFERENT "); at = num(s, at, r[0]);
+        at = put(s, at, ", much "); at = num(s, at, r[1]); at = put(s, at, ", most "); at = num(s, at, r[2]); at = put(s, at, ", points "); at = num(s, at, v); at = put(s, at, " / "); at = num(s, at, sc_visible); put(s, at, "\n");
+        OutputDebugStringA(s);
+    }
+    i = put(s, 0, "d3d9test: compare: "); i = num(s, i, (u32)good); i = put(s, i, " of "); i = num(s, i, SCENES); i = put(s, i, " the same, processor ms "); i = num(s, i, tc); i = put(s, i, ", graphics ms "); i = num(s, i, tg); put(s, i, "\n");
+    OutputDebugStringA(s);
+    sc_defaults(); D_(16, int, (void*, u32*))(dev, sc_pp);
 }
 static const u32 VS[] = { 0xFFFE0101, 31, 0x80000000, 0x900F0000, 31, 0x80000005, 0x900F0001, 20, 0xC00F0000, 0x90E40000, 0xA0E40000, 1, 0xE00F0000, 0x90E40001, 0xFFFF };
 static const u32 PS[] = { 0xFFFF0200, 0x0200001F, 0x80000000, 0xB0030000, 0x0200001F, 0x90000000, 0xA00F0800, 0x03000042, 0x800F0000, 0xB0E40000, 0xA0E40800,
@@ -68,10 +96,14 @@ void STD __attribute__((force_align_arg_pointer)) WinMainCRTStartup(void)
     void* w = CreateWindowExA(0, "d3d9test", "Direct3D 9", 0x10CF0000, 60, 60, W, H, NULL, NULL, wc.inst, NULL);
     ShowWindow(w, 5);
     void* (STD* create)(u32) = (void* (STD*)(u32))GetProcAddress(LoadLibraryA("d3d9.dll"), "Direct3DCreate9");
+    int (STD* backend)(int) = (int (STD*)(int))GetProcAddress(LoadLibraryA("d3d9.dll"), "JG_D3D9Backend");
     int (STD* input)(void*, u32, const void*, void**, void*) = (int (STD*)(void*, u32, const void*, void**, void*))GetProcAddress(LoadLibraryA("dinput8.dll"), "DirectInput8Create");
     if (!create || !(d3 = create(32))) { MessageBoxA(w, "d3d9.dll was not found in WinApps/SysWOW64", "d3d9test", 0); ExitProcess(1); }
     u32 pp[14] = { full ? (u32)W : 0, full ? (u32)H : 0, full ? 22 : 0, 1, 0, 0, 1, (u32)w, !full, 1, 75, 0, 0, 1 };
     if (VT(d3, 16, int, (void*, u32, u32, void*, u32, void*, void**))(d3, 0, 1, w, 0x40, pp, &dev)) { MessageBoxA(w, "CreateDevice failed", "d3d9test", 0); ExitProcess(1); }
+    sc_pp = pp;
+    compare(backend, w);
+    int byGpu = backend && backend(1), wasG = 0;
     if (input && !input(wc.inst, 0x800, NULL, &di, NULL))
     {
         static const u32 id[2][4] = { { 0x6F1D2B61, 0x11CFD5A0, 0x4544C7BF, 0x5453 }, { 0x6F1D2B60, 0x11CFD5A0, 0x4544C7BF, 0x5453 } };
@@ -114,13 +146,13 @@ void STD __attribute__((force_align_arg_pointer)) WinMainCRTStartup(void)
     CHK(VT(dev, 51, int, (void*, u32, const void*))(dev, 0, light)); VT(dev, 53, int, (void*, u32, BOOL))(dev, 0, 1); VT(dev, 49, int, (void*, const void*))(dev, mat);
     if (fails) OutputDebugStringA("d3d9test: preparation FAILED\n"); else OutputDebugStringA("d3d9test: preparation ok\n");
 
-    u32 t0 = GetTickCount(), tl = t0, frames = 0; int mv[2] = { 0, 0 };
+    u32 t0 = GetTickCount(), tl = t0, frames = 0, logged = 0; int mv[2] = { 0, 0 };
     while (!quit)
     {
         u32 msg[7]; u8 keys[256]; int ms[5];
         while (PeekMessageA(msg, NULL, 0, 0, 1)) { if (msg[1] == 0x12) quit = 1; TranslateMessage(msg); DispatchMessageA(msg); }
         float t = (float)(GetTickCount() - t0) * 0.001f;
-        if (kb && !VT(kb, 9, int, (void*, u32, void*))(kb, 256, keys)) { if (keys[1] & 0x80) quit = 1; if (keys[0x39] & 0x80) t0 += 16; }      // space: slower
+        if (kb && !VT(kb, 9, int, (void*, u32, void*))(kb, 256, keys)) { if (keys[1] & 0x80) quit = 1; if (keys[0x39] & 0x80) t0 += 16; if ((keys[0x22] & 0x80) && !wasG && backend) byGpu = backend(!byGpu); wasG = keys[0x22] & 0x80; }      // space: slower
         if (mouse && !VT(mouse, 9, int, (void*, u32, void*))(mouse, 20, ms)) { mv[0] += ms[0]; mv[1] += ms[1]; }
         VT(dev, 43, int, (void*, u32, void*, u32, u32, float, u32))(dev, 0, NULL, 3, 0xFF8090C0, 1.0f, 0);
         VT(dev, 41, int, (void*))(dev);
@@ -149,11 +181,10 @@ void STD __attribute__((force_align_arg_pointer)) WinMainCRTStartup(void)
         u32 now = GetTickCount();
         if (now - tl >= 1000)
         {
-            char s[64] = "Direct3D 9 test - frames/s: "; int at = 28, j; u32 v = frames * 1000 / (now - tl); char z[10];
-            for (j = 0; j == 0 || v; j++, v /= 10) z[j] = (char)('0' + v % 10);
-            while (j) s[at++] = z[--j];
-            s[at] = 0;
+            char s[96]; int at = put(s, 0, "Direct3D 9 test - frames/s: ");
+            at = num(s, at, frames * 1000 / (now - tl)); put(s, at, byGpu ? " - graphics unit (G: change)" : " - processor (G: change)");
             SetWindowTextA(w, s);
+            if (logged < 12) { logged++; OutputDebugStringA(s); OutputDebugStringA("\n"); }
             frames = 0; tl = now;
         }
     }

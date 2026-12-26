@@ -156,13 +156,16 @@ static void px_put(u32 f, u8* p, const float* c)
 
 #define MAX_LEVELS 13
 typedef struct { u8* bits; int w, h, d; u32 pitch, slice; } IMG;
-typedef struct { u32 fmt; int kind, levels; IMG img[6][MAX_LEVELS]; } PICTURE;     // kind: 0 plain, 1 cube, 2 volume
+typedef struct {
+    u32 fmt; int kind, levels; IMG img[6][MAX_LEVELS];      // kind: 0 plain, 1 cube, 2 volume
+    void* gp; u8 cpuNew, gpuNew, gpuBad, linear;            // d3d9_gen9.h: the copy for the graphics unit
+} PICTURE;
 
 typedef struct {
     const PICTURE* pic;
     u32   addr[3];              // 1 wrap, 2 mirror, 3 clamp, 4 border, 5 mirror once
     int   mag, min, mip;        // 0 none, 1 point, 2 or more linear
-    int   top, last, wide, block, proj, srgb;
+    int   top, last, wide, block, proj, srgb, aniso;
     float bias;
     u32   border;
 } SAMPLER;

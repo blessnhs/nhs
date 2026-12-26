@@ -14,7 +14,7 @@ API BOOL  STD CloseHandle(void*);
 #define MAX_THREADS 16
 
 typedef struct { float x, y, z, rw; float cx, cy, cz, cw; float a[1][4]; } VTX;     // screen, clip space, attributes
-typedef struct { u8* bits; u32 pitch, fmt; int w, h; } TARGET;
+typedef struct { u8* bits; u32 pitch, fmt; int w, h; PICTURE* pic; int face, level; } TARGET;
 typedef struct { u8 op[2], arg[2][3], result; float constant[4]; } STAGE;
 typedef struct { u8 func, fail, zfail, pass; } STENCIL;
 
@@ -22,13 +22,15 @@ typedef struct {
     TARGET  rt[4];
     u8*     z;
     u32     zpitch;
+    PICTURE* zpic;
     int     x0, y0, x1, y1;
     u32     clear, clearColor, clearZS;         // clear: 1 color, 2 depth, 4 stencil
     SHADER* ps;                                 // NULL: texture stages
     int     nattr, nstage;
     u8      areg[MAX_ATTR];                     // shader register of each attribute; 255: fog
+    u32     vsize;                              // bytes of a vertex
     u32     flat;                               // attributes with one value for the triangle
-    u8      zfunc, zwrite, afunc, stencil, twoSided, smask, swmask, sref;       // zfunc 0: no test
+    u8      zfunc, zwrite, afunc, stencil, twoSided, smask, swmask, sref, quiet;       // zfunc 0: no test. quiet: its points are not counted
     STENCIL st[2];
     u8      blend, src, dst, bop, asrc, adst, abop, srgb, wmask[4];
     u8      fog, fogTable, specular, zfuncEarly;
@@ -51,7 +53,7 @@ static struct {
     WORKER* w[MAX_THREADS];
     int   threads;
     volatile int band, bandEnd;
-    int   y0, y1;
+    int   y0, y1, first, last;      // lines and triangles for the threads
     u32   visible, tris, flushes;
 } g;
 
@@ -337,7 +339,7 @@ static void draw_tri(WORKER* w, const CMD* c, const TRI* t, int by0, int by1)
                     _mm_storel_epi64((__m128i*)z0, n); _mm_storel_epi64((__m128i*)z1, _mm_srli_si128(n, 8));
                 }
             }
-            for (i = mask; i; i &= i - 1) w->visible++;
+            for (i = c->quiet ? 0 : mask; i; i &= i - 1) w->visible++;
             if (c->fog)
             {
                 if (c->fogTable)
@@ -460,7 +462,7 @@ static void gpu_work(WORKER* w)
     {
         int y0 = b * BAND, y1 = y0 + BAND, i, cur = -1;
         const CMD* c = NULL;
-        for (i = 0; i < g.ntri; i++)
+        for (i = g.first; i < g.last; i++)
         {
             const TRI* t = &g.tri[i];
             if (t->y0 >= y1 || t->y1 <= y0) continue;
@@ -519,18 +521,38 @@ static BOOL gpu_init(int threads)
     g.y0 = 0x7FFF; g.y1 = 0;
     return g.w[0] != NULL;
 }
-static void gpu_flush(void)
+static void* gpu_vtx(u32 bytes)
+{
+    void* p = g.vtx + g.used;
+    if (g.used + bytes > VTX_BYTES) return NULL;
+    g.used += (bytes + 15) & ~15u;
+    return p;
+}
+static void gpu_run(int y0, int y1)
 {
     int i, n;
+    g.band = y0 / BAND; g.bandEnd = (y1 + BAND - 1) / BAND;
+    n = g.bandEnd - g.band;
+    if (n > g.threads) n = g.threads;
+    for (i = 1; i < n; i++) SetEvent(g.w[i]->go);
+    gpu_work(g.w[0]);
+    for (i = 1; i < n; i++) WaitForSingleObject(g.w[i]->done, 0xFFFFFFFFu);
+    for (i = 0; i < g.threads; i++) { g.visible += g.w[i]->visible; g.w[i]->visible = 0; }
+}
+static void gpu_cpu(TRI* t, int n)
+{
+    int i, y0 = 0x7FFF, y1 = 0;
+    for (i = 0; i < n; i++) { if (t[i].y0 < y0) y0 = t[i].y0; if (t[i].y1 > y1) y1 = t[i].y1; }
+    g.first = (int)(t - g.tri); g.last = g.first + n;
+    if (y0 < y1) gpu_run(y0, y1);
+}
+#include "d3d9_eu.h"
+#include "d3d9_gen9.h"
+static void gpu_flush(void)
+{
     if (g.ntri)
     {
-        g.band = g.y0 / BAND; g.bandEnd = (g.y1 + BAND - 1) / BAND;
-        n = g.bandEnd - g.band;
-        if (n > g.threads) n = g.threads;
-        for (i = 1; i < n; i++) SetEvent(g.w[i]->go);
-        gpu_work(g.w[0]);
-        for (i = 1; i < n; i++) WaitForSingleObject(g.w[i]->done, 0xFFFFFFFFu);
-        for (i = 0; i < g.threads; i++) { g.visible += g.w[i]->visible; g.w[i]->visible = 0; }
+        if (!g9.on) { g.first = 0; g.last = g.ntri; gpu_run(g.y0, g.y1); } else g9_flush();
         g.tris += (u32)g.ntri; g.flushes++;
     }
     g.ntri = 0; g.ncmd = 0; g.used = 0; g.y0 = 0x7FFF; g.y1 = 0;
@@ -566,11 +588,4 @@ static void gpu_tri(VTX* a, VTX* b, VTX* d, int cull)
     if (y1 > c->y1) y1 = c->y1;
     if (y0 >= y1 || g.ntri >= MAX_TRIS) return;
     gpu_push(a, b, d, y0, y1, area < 0);
-}
-static void* gpu_vtx(u32 bytes)
-{
-    void* p = g.vtx + g.used;
-    if (g.used + bytes > VTX_BYTES) return NULL;
-    g.used += (bytes + 15) & ~15u;
-    return p;
 }

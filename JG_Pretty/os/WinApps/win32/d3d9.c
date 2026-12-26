@@ -115,7 +115,9 @@ static void* state_at(void* p, u32 bytes)
 // ---------------------------------------------------------------------------------------------------------------
 static OBJ* obj_new(int kind) { OBJ* o = (OBJ*)mem_new(sizeof(OBJ)); if (o) { o->kind = kind; o->vt = gs_vt[kind]; o->ref = 1; } return o; }
 static OBJ* top(OBJ* o) { return o && o->parent ? o->parent : o; }
-static void obj_wait(OBJ* o) { o = top(o); if (o && o->used == g.flushes + 1 && g.ntri) gpu_flush(); if (o && o->used) D.dirty = 1; }
+// Before the program touches a picture: everything is drawn and the picture is in the memory of the program
+static void obj_read(OBJ* o) { o = top(o); if (o && o->used == g.flushes + 1 && g.ntri) gpu_flush(); if (o && o->used) D.dirty = 1; if (o) g9_tocpu(&o->pic); }
+static void obj_wait(OBJ* o) { obj_read(o); if (o) top(o)->pic.cpuNew = 1; }       // it will be changed
 static void obj_use(OBJ* o) { o = top(o); if (o) o->used = g.flushes + 1; }
 static void blk_refs(BLK* b, int by);
 static void obj_kill(OBJ* o)
@@ -123,7 +125,8 @@ static void obj_kill(OBJ* o)
     int i;
     if (o->ref > 0 || o->iref > 0 || o == &D.d3d || o == &D.dev || o == &D.swap) return;
     if (o->kind == K_PSH && g.ntri) gpu_flush();
-    obj_wait(o);
+    if (o->used == g.flushes + 1 && g.ntri) gpu_flush();
+    g9_free(&o->pic);
     D.dirty = 1;
     if (o->sub) { for (i = 0; i < 6 * MAX_LEVELS; i++) mem_del(o->sub[i]); mem_del(o->sub); }
     if (o->blk) { blk_refs(o->blk, -1); mem_del(o->blk); }
@@ -289,7 +292,8 @@ typedef struct { int pitch; void* bits; } LOCKED;
 static int img_lock(OBJ* o, IMG* m, LOCKED* l, const RECT* r, u32 fl)
 {
     if (!l) return E_CALL;
-    obj_wait(o);
+    top(o)->lockRO = (fl & 0x10) != 0;
+    if (fl & 0x10) obj_read(o); else obj_wait(o);
     if (!(fl & 0x10)) { g_texGen++; if (top(o)->usage & 0x400) top(o)->dirtyMips = 1; }
     l->pitch = (int)m->pitch; l->bits = m->bits;
     if (r)
@@ -313,7 +317,8 @@ static void STD t_GenMips(OBJ* o) { obj_wait(o); mips_make(o); }
 static int STD t_Desc(OBJ* o, u32 l, u32* p) { if ((int)l >= o->levels || !p) return E_CALL; surf_desc(o, &o->pic.img[0][l], p); return OK_; }
 static int STD t_Surface(OBJ* o, u32 l, OBJ** out) { if (!out) return E_CALL; *out = sub_of(o, 0, (int)l); if (!*out) return E_CALL; o->ref++; return OK_; }
 static int STD t_Lock(OBJ* o, u32 l, LOCKED* p, const RECT* r, u32 fl) { return (int)l < o->levels ? img_lock(o, &o->pic.img[0][l], p, r, fl) : E_CALL; }
-static int STD t_Unlock(OBJ* o, u32 l) { (void)l; (void)o; g_texGen++; return OK_; }
+static int img_unlock(OBJ* o) { o = top(o); if (!o->lockRO && !o->pic.gpuNew) o->pic.cpuNew = 1; g_texGen++; return OK_; }
+static int STD t_Unlock(OBJ* o, u32 l) { (void)l; return img_unlock(o); }
 static int STD t_Dirty(OBJ* o, const RECT* r) { (void)o; (void)r; return OK_; }
 static int STD c_Surface(OBJ* o, u32 f, u32 l, OBJ** out) { if (!out) return E_CALL; *out = sub_of(o, (int)f, (int)l); if (!*out) return E_CALL; o->ref++; return OK_; }
 static int STD c_Lock(OBJ* o, u32 f, u32 l, LOCKED* p, const RECT* r, u32 fl) { return ((int)l < o->levels && f < 6) ? img_lock(o, &o->pic.img[f][l], p, r, fl) : E_CALL; }
@@ -332,12 +337,12 @@ static int STD v_Desc(OBJ* o, u32 l, u32* p) { return (int)l < o->levels && p ? 
 static int STD v_Lock(OBJ* o, u32 l, u32* p, const u32* b, u32 fl) { return (int)l < o->levels ? vol_lock(o, (int)l, p, b, fl) : E_CALL; }
 static int STD vv_Desc(OBJ* o, u32* p) { return p ? vol_desc(o->parent, o->level, p) : E_CALL; }
 static int STD vv_Lock(OBJ* o, u32* p, const u32* b, u32 fl) { return vol_lock(o->parent, o->level, p, b, fl); }
-static int STD vv_Unlock(OBJ* o) { (void)o; g_texGen++; return OK_; }
+static int STD vv_Unlock(OBJ* o) { return img_unlock(o); }
 
 static int STD s_Container(OBJ* o, const u32* iid, void** out) { if (!out) return E_CALL; *out = NULL; if (!o->parent) return o_GetDevice(o, out); return o_QI(o->parent, iid, out); }
 static int STD s_Desc(OBJ* o, u32* p) { if (!p) return E_CALL; surf_desc(o, img_of(o, 0, 0), p); p[4] = o->ms; return OK_; }
 static int STD s_Lock(OBJ* o, LOCKED* p, const RECT* r, u32 fl) { return img_lock(o, img_of(o, 0, 0), p, r, fl); }
-static int STD s_Unlock(OBJ* o) { (void)o; g_texGen++; return OK_; }
+static int STD s_Unlock(OBJ* o) { return img_unlock(o); }
 static int s_dib(OBJ* o, int put)
 {
     IMG* m = img_of(o, 0, 0); int y, bp = fmt_bytes(o->fmt);
@@ -364,7 +369,7 @@ static int STD s_GetDC(OBJ* o, void** dc)
     *dc = o->dc;
     return OK_;
 }
-static int STD s_ReleaseDC(OBJ* o, void* dc) { (void)dc; if (o->dc) s_dib(o, 1); g_texGen++; return OK_; }
+static int STD s_ReleaseDC(OBJ* o, void* dc) { (void)dc; if (o->dc) { obj_wait(o); s_dib(o, 1); } g_texGen++; return OK_; }
 
 // Copies a rectangle; other sizes are scaled, other formats converted
 static int img_copy(OBJ* s, const IMG* a, RECT sr, OBJ* d, const IMG* b, RECT dr, int linear)
@@ -372,7 +377,7 @@ static int img_copy(OBJ* s, const IMG* a, RECT sr, OBJ* d, const IMG* b, RECT dr
     int w = dr.r - dr.l, h = dr.b - dr.t, sw = sr.r - sr.l, sh = sr.b - sr.t, x, y;
     if (w <= 0 || h <= 0 || sw <= 0 || sh <= 0) return OK_;
     if (dr.l < 0 || dr.t < 0 || dr.r > ((b->w + 3) & ~3) || dr.b > ((b->h + 3) & ~3) || sr.l < 0 || sr.t < 0 || sr.r > ((a->w + 3) & ~3) || sr.b > ((a->h + 3) & ~3)) return E_CALL;
-    obj_wait(s); obj_wait(d);
+    obj_read(s); obj_wait(d);
     int same = s->fmt == d->fmt || (fmt_depth(s->fmt) && fmt_depth(d->fmt)) || ((s->fmt == F_ARGB || s->fmt == F_XRGB) && (d->fmt == F_ARGB || d->fmt == F_XRGB));
     if (same && w == sw && h == sh)
     {
@@ -480,6 +485,7 @@ static void target_of(OBJ* o, TARGET* t)
     if (!o) return;
     const IMG* m = img_of(o, 0, 0);
     t->bits = m->bits; t->pitch = m->pitch; t->fmt = o->fmt; t->w = m->w; t->h = m->h;
+    t->pic = &top(o)->pic; t->face = o->parent ? o->face : 0; t->level = o->parent ? o->level : 0;
     obj_use(o);
     if (top(o)->usage & 0x400) top(o)->dirtyMips = 1;
 }
@@ -489,10 +495,10 @@ static CMD* cmd_new(void)
     int i;
     if (g.ncmd >= MAX_CMDS || g.ntri > MAX_TRIS - 4) gpu_flush();
     c = &g.cmd[g.ncmd++];
-    c->clear = 0;
+    c->clear = 0; c->quiet = 0;
     for (i = 0; i < 4; i++) target_of(D.rt[i], &c->rt[i]);
-    c->z = NULL; c->zpitch = 0;
-    if (D.z) { const IMG* m = img_of(D.z, 0, 0); if (m->w >= c->rt[0].w && m->h >= c->rt[0].h) { c->z = m->bits; c->zpitch = m->pitch; } obj_use(D.z); }
+    c->z = NULL; c->zpitch = 0; c->zpic = NULL;
+    if (D.z) { const IMG* m = img_of(D.z, 0, 0); if (m->w >= c->rt[0].w && m->h >= c->rt[0].h) { c->z = m->bits; c->zpitch = m->pitch; c->zpic = &top(D.z)->pic; } obj_use(D.z); }
     c->x0 = (int)D.s.vp[0]; c->y0 = (int)D.s.vp[1]; c->x1 = c->x0 + (int)D.s.vp[2]; c->y1 = c->y0 + (int)D.s.vp[3];
     if (D.s.rs[174])
     {
@@ -517,7 +523,7 @@ static int sampler_set(SAMPLER* s, int i)
     obj_use(t);
     s->pic = &t->pic;
     s->addr[0] = v[1]; s->addr[1] = v[2]; s->addr[2] = v[3]; s->border = v[4];
-    s->mag = (int)v[5]; s->min = (int)v[6]; s->mip = (int)v[7]; s->bias = as_f(v[8]);
+    s->mag = (int)v[5]; s->min = (int)v[6]; s->mip = (int)v[7]; s->bias = as_f(v[8]); s->aniso = (int)v[10];
     s->last = t->levels - 1;
     s->top = (int)(v[9] > t->lod ? v[9] : t->lod);
     if (s->top > s->last) s->top = s->last;
@@ -619,7 +625,7 @@ static int draw_begin(const ELEM* el, int nel, int rhw)
     static u8 on[8];
     for (i = 0; i < 8; i++) on[i] = s->lightOn[i] != 0;
     v->lightOn = on; v->mat = s->mat;
-    v->size = (int)(32 + (n + 1) * 16);
+    v->size = (int)(32 + (n + 1) * 16); c->vsize = (u32)v->size;
     v->needPS = !vs || ((vs->outputs >> 17) & 1); v->psize = as_f(rs[154]);
     v->vx = (float)s->vp[0]; v->vy = (float)s->vp[1]; v->vw = (float)s->vp[2]; v->vh = (float)s->vp[3]; v->z0 = as_f(s->vp[4]); v->z1 = as_f(s->vp[5]);
     if (vs)
@@ -831,6 +837,7 @@ static int show(void* hwnd)
 {
     const IMG* m = &D.back->pic.img[0][0]; int y;
     gpu_flush();
+    g9_tocpu(&D.back->pic);
     D.dirty = 1;
     if (!hwnd) hwnd = D.pp.hwnd ? D.pp.hwnd : D.hwnd;
     if (!D.pp.windowed) mode_enter(m->w, m->h, D.pp.hwnd ? D.pp.hwnd : D.hwnd);
@@ -855,12 +862,12 @@ static int show(void* hwnd)
     u32 t = GetTickCount();
     if (t - D.frameTick >= 10000)
     {
-        char s[96]; int i = 0; u32 q[3] = { D.frames * 10000 / (t - D.frameTick), (g.tris - D.frameTris) / D.frames, (u32)g.threads };
-        static const char* const name[3] = { "d3d9: frames/s x10 ", ", triangles ", ", cores " };
-        for (int k = 0; k < 3; k++) { const char* p = name[k]; while (*p) s[i++] = *p++; char b[12]; int j = 12; u32 v = q[k]; do { b[--j] = (char)('0' + v % 10); v /= 10; } while (v); while (j < 12) s[i++] = b[j++]; }
+        char s[160]; int i = 0; u32 q[5] = { D.frames * 10000 / (t - D.frameTick), (g.tris - D.frameTris) / D.frames, (u32)g.threads, g9.runs, g9.cpuParts };
+        static const char* const name[5] = { "d3d9: frames/s x10 ", ", triangles ", ", cores ", ", graphics batches ", ", parts by the processor " };
+        for (int k = 0; k < (g9.on ? 5 : 3); k++) { const char* p = name[k]; while (*p) s[i++] = *p++; char b[12]; int j = 12; u32 v = q[k]; do { b[--j] = (char)('0' + v % 10); v /= 10; } while (v); while (j < 12) s[i++] = b[j++]; }
         s[i++] = '\n'; s[i] = 0;
         if (D.frameTick) OutputDebugStringA(s);
-        D.frames = 0; D.frameTick = t; D.frameTris = g.tris;
+        D.frames = 0; g9.runs = g9.cpuParts = 0; D.frameTick = t; D.frameTris = g.tris;
     }
     return OK_;
 }
@@ -910,6 +917,7 @@ static int buffers_make(PP* p)
     if (D.back) { D.back->ref = 0; drop(D.back); D.back = NULL; }
     if (D.zAuto) { D.zAuto->ref = 0; drop(D.zAuto); D.zAuto = NULL; }
     if (!(D.back = make_surface((int)p->w, (int)p->h, p->fmt == F_ARGB ? F_ARGB : F_XRGB, 1, 0))) return E_MEM;
+    D.back->pic.linear = 1;
     D.back->iref = 1; D.back->ref = 0;
     bind(&D.rt[0], D.back);
     if (p->autoZ)
@@ -1008,7 +1016,7 @@ static int STD d_UpdateTexture(OBJ* o, OBJ* s, OBJ* d)
     int f, l, skip = 0; u32 z; (void)o;
     if (!s || !d || s->kind != d->kind || s->fmt != d->fmt) return E_CALL;
     while (skip < s->levels - 1 && s->pic.img[0][skip].w > d->w) skip++;
-    obj_wait(s); obj_wait(d);
+    obj_read(s); obj_wait(d);
     for (f = 0; f < (s->kind == K_CUBE ? 6 : 1); f++)
         for (l = 0; l < d->levels && l + skip < s->levels; l++)
         {
@@ -1023,10 +1031,42 @@ static int STD d_UpdateTexture(OBJ* o, OBJ* s, OBJ* d)
 static int STD d_GetRTData(OBJ* o, OBJ* s, OBJ* d) { return d_UpdateSurface(o, s, NULL, d, NULL); }
 static int STD d_FrontData(OBJ* o, u32 sc, OBJ* d) { (void)o; (void)sc; if (!d) return E_CALL; const IMG *a = img_of(D.back, 0, 0), *b = img_of(d, 0, 0); RECT r = { 0, 0, a->w < b->w ? a->w : b->w, a->h < b->h ? a->h : b->h }; return img_copy(D.back, a, r, d, b, r, 0); }
 static int STD sw_FrontData(OBJ* o, OBJ* d) { return d_FrontData(o, 0, d); }
+// The same as a drawing, so that the picture can stay in the memory of the graphics unit
+static int stretch(OBJ* s, RECT sr, OBJ* d, RECT dr, int linear)
+{
+    const IMG* m = img_of(s, 0, 0); CMD* c; VTX* v; SAMPLER* p; GPIC* q; int i;
+    if (top(s) == top(d) || top(s)->kind == K_CUBE || top(s)->kind == K_VOLTEX || fmt_depth(s->fmt) || fmt_depth(d->fmt) || !g9_pic(&top(s)->pic) || !(q = g9_pic(&top(d)->pic)) || !q->hwRT) return 0;
+    if (dr.l >= dr.r || dr.t >= dr.b || sr.l >= sr.r || sr.t >= sr.b || dr.l < 0 || dr.t < 0 || sr.l < 0 || sr.t < 0) return 0;
+    if (dr.r - dr.l == sr.r - sr.l && dr.b - dr.t == sr.b - sr.t) linear = 0;
+    if (g.used + 1024 > VTX_BYTES) gpu_flush();
+    c = cmd_new();
+    memset(c, 0, sizeof(*c));
+    target_of(d, &c->rt[0]); obj_use(s); c->quiet = 1;
+    c->x0 = dr.l; c->y0 = dr.t; c->x1 = dr.r < c->rt[0].w ? dr.r : c->rt[0].w; c->y1 = dr.b < c->rt[0].h ? dr.b : c->rt[0].h;
+    c->nattr = 1; c->areg[0] = R_TEX; c->vsize = 64; c->wmask[0] = 15;
+    c->nstage = 1; c->stage[0].op[0] = c->stage[0].op[1] = 2; c->stage[0].arg[0][1] = c->stage[0].arg[1][1] = 2; c->stage[0].result = 1;
+    p = &c->samp[0];
+    p->pic = &top(s)->pic; p->addr[0] = p->addr[1] = p->addr[2] = 3; p->mag = p->min = linear ? 2 : 1;
+    p->top = p->last = s->parent ? s->level : 0; p->wide = fmt_wide(s->fmt); p->block = fmt_dxt(s->fmt) ? fmt_block(s->fmt) : 0;
+    if ((v = (VTX*)gpu_vtx(4 * 64)) != NULL && c->x0 < c->x1 && c->y0 < c->y1)
+    {
+        for (i = 0; i < 4; i++)
+        {
+            VTX* w = (VTX*)((u8*)v + i * 64); int r = i == 1 || i == 2, b = i >= 2;
+            memset(w, 0, 64);
+            w->x = (float)(r ? dr.r : dr.l) - 0.5f; w->y = (float)(b ? dr.b : dr.t) - 0.5f; w->rw = 1;
+            w->a[0][0] = (float)(r ? sr.r : sr.l) / (float)m->w; w->a[0][1] = (float)(b ? sr.b : sr.t) / (float)m->h; w->a[0][3] = 1;
+        }
+        gpu_tri(v, (VTX*)((u8*)v + 64), (VTX*)((u8*)v + 128), 1); gpu_tri(v, (VTX*)((u8*)v + 128), (VTX*)((u8*)v + 192), 1);
+    }
+    D.dirty = 1;
+    return 1;
+}
 static int STD d_StretchRect(OBJ* o, OBJ* s, const RECT* sr, OBJ* d, const RECT* dr, u32 filter)
 {
     (void)o;
     if (!s || !d) return E_CALL;
+    if (g9.on && stretch(s, rect_of(sr, img_of(s, 0, 0)), d, rect_of(dr, img_of(d, 0, 0)), filter >= 2)) return OK_;
     return img_copy(s, img_of(s, 0, 0), rect_of(sr, img_of(s, 0, 0)), d, img_of(d, 0, 0), rect_of(dr, img_of(d, 0, 0)), filter >= 2);
 }
 static int STD d_ColorFill(OBJ* o, OBJ* s, const RECT* r, u32 color)
@@ -1049,7 +1089,7 @@ static int STD d_SetRT(OBJ* o, u32 i, OBJ* s)
     if (i > 3 || (!i && !s)) return E_CALL;
     if (s == D.rt[i]) { if (!i) view_reset(s); return OK_; }
     // the picture that was drawn may be used as a texture from now on
-    if (g.ntri) gpu_flush();
+    if (g.ntri && !g9.on) gpu_flush();
     g_texGen++;
     bind(&D.rt[i], s);
     if (!i) view_reset(s);
@@ -1150,6 +1190,7 @@ static int shader_new(const u32* p, OBJ** out, int kind)
     D.codeUsed += (used + 15) & ~15u;
     s->ncode = sh_length(p);
     if ((s->code = (u32*)mem_new(s->ncode * 4))) memcpy(s->code, p, s->ncode * 4);
+    s->sh.tokens = s->code;
     *out = s;
     return OK_;
 }
@@ -1182,7 +1223,7 @@ static int STD d_GetFreq(OBJ* o, u32 i, u32* f) { (void)o; if (i > 15) return E_
 static int STD d_SetIB(OBJ* o, OBJ* b) { (void)o; if (D.rec) set_obj(&D.s.ib, b); else if (D.s.ib != b) bind(&D.s.ib, b); return OK_; }
 static int STD d_GetIB(OBJ* o, OBJ** out) { (void)o; return get_obj(D.s.ib, out); }
 static int STD d_Patch(OBJ* o, u32 h, void* a, void* b) { (void)o; (void)h; (void)a; (void)b; return E_CALL; }
-static int STD d_CreateQuery(OBJ* o, u32 t, OBJ** out) { (void)o; if (t != 8 && t != 9 && t != 10 && t != 11 && t != 12) return E_NOTAV; if (!out) return OK_; if (!(*out = obj_new(K_QUERY))) return E_MEM; (*out)->qtype = t; return OK_; }
+static int STD d_CreateQuery(OBJ* o, u32 t, OBJ** out) { (void)o; if (t != 8 && t != 9 && t != 10 && t != 11 && t != 12) return E_NOTAV; if (!out) return OK_; if (!(*out = obj_new(K_QUERY))) return E_MEM; (*out)->qtype = t; if (t == 9) g9.count = 1; return OK_; }
 
 // ---------------------------------------------------------------------------------------------------------------
 // IDirect3D9
@@ -1227,6 +1268,50 @@ static int STD i_CheckDS(OBJ* o, u32 a, u32 t, u32 af, u32 rt, u32 ds) { (void)o
 static int STD i_CheckConv(OBJ* o, u32 a, u32 t, u32 s, u32 d) { (void)o; (void)a; (void)t; (void)s; (void)d; return OK_; }
 static int STD i_Caps(OBJ* o, u32 a, u32 t, u32* c) { (void)a; (void)t; return d_Caps(o, c); }
 static u32 STD i_Monitor(OBJ* o, u32 a) { (void)o; (void)a; return 0x10001; }
+// Before anything is shown: a small picture whose result is known. If the graphics unit draws it wrong, the processor draws
+static void g9_check(void)
+{
+    static u32 px[3][32 * 32], got[2]; static PICTURE p[3]; int i, k, x, y, bad = 0;
+    for (i = 0; i < 3; i++)
+    {
+        IMG* m = &p[i].img[0][0];
+        memset(&p[i], 0, sizeof(p[i])); p[i].fmt = F_ARGB; p[i].levels = 1; p[i].linear = i == 2;
+        m->bits = (u8*)px[i]; m->w = m->h = 32; m->d = 1; m->pitch = 128; m->slice = 4096;
+        for (k = 0; k < 1024; k++) px[i][k] = i ? 0x11111111u : (u32)k * 0x01030507u ^ 0xFF00FF00u;
+    }
+    for (i = 1; i < 3 && g9.on; i++)            // a target in tiles and one in rows, like the picture for the screen
+    {
+        CMD* c; VTX* v; SAMPLER* s;
+        for (k = 0; k < 2; k++)
+        {
+            c = &g.cmd[g.ncmd++]; memset(c, 0, sizeof(*c));
+            c->rt[0].pic = &p[i]; c->rt[0].bits = (u8*)px[i]; c->rt[0].pitch = 128; c->rt[0].fmt = F_ARGB; c->rt[0].w = c->rt[0].h = 32;
+            c->x1 = c->y1 = 32; c->quiet = 1; c->wmask[0] = 15;
+            if (!k) { c->clear = 1; c->clearColor = 0x40FF8020; gpu_push(NULL, NULL, NULL, 0, 32, 0); }
+        }
+        c->nattr = 1; c->areg[0] = R_TEX; c->vsize = 64;
+        c->nstage = 1; c->stage[0].op[0] = c->stage[0].op[1] = 2; c->stage[0].arg[0][1] = c->stage[0].arg[1][1] = 2; c->stage[0].result = 1;
+        s = &c->samp[0]; s->pic = &p[0]; s->addr[0] = s->addr[1] = s->addr[2] = 3; s->mag = s->min = 1;
+        if (!(v = (VTX*)gpu_vtx(4 * 64))) break;
+        for (k = 0; k < 4; k++)
+        {
+            VTX* w = (VTX*)((u8*)v + k * 64); int r = k == 1 || k == 2, b = k >= 2;
+            memset(w, 0, 64); w->x = (r ? 32 : 8) - 0.5f; w->y = (b ? 32 : 4) - 0.5f; w->rw = 1; w->a[0][0] = r ? 1 : 0.25f; w->a[0][1] = b ? 1 : 0.125f; w->a[0][3] = 1;
+        }
+        gpu_tri(v, (VTX*)((u8*)v + 64), (VTX*)((u8*)v + 128), 1); gpu_tri(v, (VTX*)((u8*)v + 128), (VTX*)((u8*)v + 192), 1);
+        k = (int)g9.cpuParts;
+        gpu_flush();
+        if ((int)g9.cpuParts != k) bad = 5000;
+        g9_tocpu(&p[i]);
+        for (y = 0; y < 32; y++) for (x = 0; x < 32; x++) if (px[i][y * 32 + x] != (x >= 8 && y >= 4 ? px[0][y * 32 + x] : 0x40FF8020)) { if (!bad++) { got[0] = (u32)(i << 16 | y << 8 | x); got[1] = px[i][y * 32 + x]; } }
+    }
+    if (g9.on && bad)
+    {
+        log_hex("d3d9: first check of the graphics unit, wrong points ", (u32)bad); log_hex("  first at ", got[0]); log_hex("  colour ", got[1]);
+        g9_stop("wrong picture");
+    }
+    for (i = 0; i < 3; i++) g9_free(&p[i]);
+}
 static int STD i_CreateDevice(OBJ* o, u32 a, u32 t, void* hwnd, u32 fl, PP* pp, OBJ** out)
 {
     (void)o;
@@ -1234,6 +1319,7 @@ static int STD i_CreateDevice(OBJ* o, u32 a, u32 t, void* hwnd, u32 fl, PP* pp, 
     *out = NULL;
     if (t != 1) return E_NOTAV;
     if (!gpu_init((int)GetActiveProcessorCount(0))) return E_MEM;
+    if (g9_init()) g9_check();
     if (!D.vctx) { if (!(D.vctx = (SHCTX*)mem_new(sizeof(SHCTX)))) return E_MEM; sh_context(D.vctx); }
     D.hwnd = hwnd; D.cflags = fl;
     D.dev.kind = K_DEVICE; D.dev.vt = gs_vt[K_DEVICE]; D.swap.kind = K_SWAP; D.swap.vt = gs_vt[K_SWAP];
@@ -1277,6 +1363,17 @@ static const void* const* gs_vt[K_COUNT] = { vt_d3d, vt_dev, vt_swap, vt_tex, vt
 _Static_assert(sizeof(vt_dev) == 119 * 4 && sizeof(vt_d3d) == 17 * 4 && sizeof(vt_tex) == 22 * 4 && sizeof(vt_surf) == 17 * 4, "tables");
 _Static_assert(sizeof(LIGHT) == 104 && sizeof(MATERIAL) == 68 && sizeof(PP) == 56, "structures");
 
+// For tests: 1 draws with the graphics unit, 0 with the processor. Returns which one it is now
+int STD JG_D3D9Backend(int gpu)
+{
+    GPIC* p;
+    if (g.ntri) gpu_flush();
+    for (p = g9.pics; p; p = p->next) g9_tocpu(p->pic);
+    if (!gpu) for (p = g9.pics; p; p = p->next) p->pic->cpuNew = 1;
+    g9.on = gpu && g9.ready;
+    D.dirty = 1;
+    return g9.on;
+}
 OBJ* STD Direct3DCreate9(u32 version)
 {
     (void)version;
