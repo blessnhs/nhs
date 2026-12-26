@@ -770,7 +770,7 @@ void Win32_ConsoleWrite(WIN32_PROCESS* pProc, const char* data, DWORD len)
 // ============================================================================
 // Process Cleanup
 // ============================================================================
-void Win32_CleanupProcess(WIN32_PROCESS* pProc)
+static void win32_free_process(WIN32_PROCESS* pProc)
 {
     if (!pProc) return;
     int i;
@@ -801,28 +801,22 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
         SetInterruptFlag(bPrevInt);
 
         WoW64_StopMedia(pProc);
-        // 다른 스레드가 커널의 뮤텍스를 쥔 채로 멈추면 네트워크와 파일이 모두 막힌다.
-        // 여기서 먼저 잠가 두면 아무도 쥐고 있지 않은 때에만 종료된다.
-        Win32_LockShared(TRUE);
-        Lock(&gs_stWin32ConsoleMutex);
+        // 다른 스레드가 커널의 뮤텍스를 쥔 채로 멈추면 화면, 네트워크, 파일이 모두 막힌다.
+        // EndTaskSafely는 아무것도 쥐고 있지 않은 때에만 종료하고, CPU에서 내려올 때까지 기다린다.
         for (i = 0; i < WIN32_MAX_THREADS; i++)
         {
             if (pProc->threads[i].used && !pProc->threads[i].exited &&
                 pProc->threads[i].qwTaskID != 0 && pProc->threads[i].qwTaskID != selfTid)
             {
-                EndTask(pProc->threads[i].qwTaskID);
-                WaitForTaskOffCPU(pProc->threads[i].qwTaskID);
+                EndTaskSafely(pProc->threads[i].qwTaskID);
             }
             pProc->threads[i].exited = TRUE;
         }
 
         if (pProc->qwTaskID != 0 && pProc->qwTaskID != selfTid)
         {
-            EndTask(pProc->qwTaskID);
-            WaitForTaskOffCPU(pProc->qwTaskID);
+            EndTaskSafely(pProc->qwTaskID);
         }
-        Unlock(&gs_stWin32ConsoleMutex);
-        Win32_LockShared(FALSE);
     }
     Win32_CloseSockets(pProc);
 
@@ -875,7 +869,7 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
         }
     }
 
-    if (pProc->isPE32) WoW64_LeaveThread();
+    if (pProc->isPE32 && !Win32_GetCurrentProcess()) WoW64_LeaveThread();     // not when another program ends this one
     for (i = 0; i < WIN32_MAX_THREADS; i++)
     {
         if (pProc->isPE32)
@@ -938,6 +932,47 @@ void Win32_CleanupProcess(WIN32_PROCESS* pProc)
 
     pProc->used = FALSE;
     FreeMemory(pProc);
+}
+
+void Win32_CleanupProcess(WIN32_PROCESS* pProc)
+{
+    if (!pProc) return;
+    // Two threads can leave at once, or the task manager ends the program while it leaves:
+    // the first one frees it and ends the others
+    if (__atomic_exchange_n(&pProc->bCleaning, TRUE, __ATOMIC_ACQ_REL))
+        while (1) Sleep(100);
+    win32_free_process(pProc);
+}
+
+// Ends the program that a task belongs to, with all its threads, windows and memory. FALSE: the task is of no program
+BOOL Win32_KillProcessOfTask(QWORD tid)
+{
+    WIN32_PROCESS *self = Win32_GetCurrentProcess(), *p = NULL;
+    int i, t;
+    BOOL first = FALSE;
+
+    Lock(&gs_stWin32LaunchMutex);
+    LockForSpinLock(&gs_stWin32ProcLock);
+    for (i = 0; i < WIN32_MAX_PROCS && !p; i++)
+    {
+        WIN32_PROCESS* q = gs_apWin32Procs[i];
+        if (!q || !q->used) continue;
+        if (q->qwTaskID == tid) p = q;
+        for (t = 0; t < WIN32_MAX_THREADS && !p; t++)
+            if (q->threads[t].used && !q->threads[t].exited && q->threads[t].qwTaskID == tid) p = q;
+    }
+    if (p && p != self) first = !__atomic_exchange_n(&p->bCleaning, TRUE, __ATOMIC_ACQ_REL);
+    UnlockForSpinLock(&gs_stWin32ProcLock);
+    Unlock(&gs_stWin32LaunchMutex);
+    if (!p) return FALSE;
+    if (first)
+    {
+        DebugLog_Write("WIN32", "KILL exe='%s' task=0x%Q", p->exePath, tid);
+        p->dwExitCode = 1;
+        p->bExited = TRUE;
+        win32_free_process(p);
+    }
+    return TRUE;
 }
 
 // ============================================================================

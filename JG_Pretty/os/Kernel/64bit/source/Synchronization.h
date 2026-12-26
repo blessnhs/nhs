@@ -72,6 +72,7 @@ void LockForSpinLock( SPINLOCK* pstSpinLock );
 void UnlockForSpinLock( SPINLOCK* pstSpinLock );
 
 void InitializeMutex( MUTEX* pstMutex );
+void CountHeldLock( int iAdd );
 void Lock( MUTEX* pstMutex );
 void Unlock( MUTEX* pstMutex );
 

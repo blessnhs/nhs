@@ -499,7 +499,7 @@ static void paint_replaced(PAINT* P, NODE* n, int x, int y)
     }
     if (n->ctl) { paint_control(P, n, x, y, cx, cy, cw, ch); return; }
     if (im && im->state < 2) { fill(P, x, y, n->w, n->h, 0x18808080, radius_px(n), s->opac); return; }
-    const char* t = tag_is(n, "img") ? attr_of(n, "alt") : tag_is(n, "video") ? "Video (click to play)" : tag_is(n, "iframe") ? "Embedded page (click to open)" : tag_is(n, "audio") ? "Audio" : 0;
+    const char* t = tag_is(n, "img") ? attr_of(n, "alt") : tag_is(n, "video") ? "Video (click to play)" : tag_is(n, "iframe") ? embed_link(p, n) ? "Embedded page (click to open)" : 0 : tag_is(n, "audio") ? "Audio" : 0;
     PAINT Q = *P; Q.l = maxi(P->l, cx); Q.r = mini(P->r, cx + cw);
     if (t && cw > 10) draw_text(&Q, t, slen(t), cx + 2, cy + maxi(0, mini((ch - (int)s->fs) / 2, 40)), s, s->color, s->opac, 0);
 }

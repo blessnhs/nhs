@@ -162,6 +162,12 @@ typedef struct kTaskControlBlockStruct
     // Sleep() 중이면 깨어날 틱. 스케줄러는 그 전까지 이 태스크를 고르지 않는다
     QWORD qwWakeTick;
 
+    // 이 태스크가 쥐고 있는 뮤텍스의 수. 0이 아닐 때 종료하면 그 뮤텍스가 영원히 잠긴다
+    volatile DWORD dwHeldLocks;
+    // 다른 태스크가 종료를 요청했음. 스케줄러가 뮤텍스를 쥐고 있지 않은 때에 종료한다
+    volatile DWORD dwEndWanted;
+    QWORD qwReserved;
+
     // TCB 전체를 16바이트 배수로 맞추기 위한 패딩
     char vcPadding[ 15 ];
 } TCB;
@@ -261,6 +267,7 @@ static TCB* RemoveTaskFromReadyList( WORD bAPICID, QWORD qwTaskID );
 static BOOL FindSchedulerOfTaskAndLock( QWORD qwTaskID, WORD* pbAPICID );
 BOOL ChangePriority( QWORD qwID, BYTE bPriority );
 BOOL EndTask( QWORD qwTaskID );
+BOOL EndTaskSafely( QWORD qwTaskID );
 void WaitForTaskOffCPU( QWORD qwTaskID );
 void ExitTask( void );
 int GetReadyTaskCount( WORD bAPICID );

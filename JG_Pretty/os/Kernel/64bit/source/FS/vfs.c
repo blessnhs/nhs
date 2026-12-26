@@ -1527,6 +1527,7 @@ BOOL VFS_TryLock(void)
     g_vfsMutex.dwLockCount = 1;
     g_vfsMutex.qwTaskID = GetRunningTask(GetAPICID())->stLink.qwID;
     g_vfsMutex.qwAcquireTick = GetTickCount();
+    CountHeldLock(1);
     return TRUE;
 }
 

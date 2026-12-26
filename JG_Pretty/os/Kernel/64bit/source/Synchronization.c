@@ -33,6 +33,20 @@ void UnlockForSystemData( BOOL bInterruptFlag )
 #endif
 
 /**
+ *  현재 태스크가 쥐고 있는 뮤텍스의 수를 바꿈. EndTaskSafely()가 이 수를 보고 종료할 때를 정함
+ */
+void CountHeldLock( int iAdd )
+{
+    TCB* pstTask = GetRunningTask( GetAPICID() );
+
+    // 스케줄러가 시작되기 전에는 태스크가 없음
+    if( ( pstTask != NULL ) && ( ( iAdd > 0 ) || ( pstTask->dwHeldLocks > 0 ) ) )
+    {
+        pstTask->dwHeldLocks += iAdd;
+    }
+}
+
+/**
  *  뮤텍스를 초기화 
  */
 void InitializeMutex( MUTEX* pstMutex )
@@ -105,6 +119,7 @@ void Lock( MUTEX* pstMutex )
     pstMutex->qwTaskID = GetRunningTask( GetAPICID() )->stLink.qwID;
     pstMutex->qwOwnerRIP = qwCallerRIP;
     pstMutex->qwAcquireTick = GetTickCount();
+    CountHeldLock( 1 );
     // 인터럽트를 복원
     SetInterruptFlag( bInterruptFlag );
 }
@@ -141,6 +156,7 @@ void Unlock( MUTEX* pstMutex )
         pstMutex->qwTaskID = TASK_INVALIDID;
         pstMutex->dwLockCount = 0;
         pstMutex->bLockFlag = FALSE;
+        CountHeldLock( -1 );
     }
     // 인터럽트를 복원
     SetInterruptFlag( bInterruptFlag );

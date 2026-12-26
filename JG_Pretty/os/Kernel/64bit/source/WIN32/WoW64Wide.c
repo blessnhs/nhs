@@ -171,7 +171,23 @@ H(TextOutW)
     DWORD b[5] = { a[0], a[1], a[2], A32(t), (DWORD)strlen(t) };
     return call_a("TextOutA", b);
 }
-H(GetTextExtentExPointW) { return call_a("GetTextExtentExPointA", a); }        // counts characters only
+H(GetTextExtentExPointW)        // as wide as TextOutW draws it: Korean characters take twice the room of others
+{
+    const WORD* s = (const WORD*)P32(a[1]);
+    DWORD i, w = 0, fit = 0, *size = (DWORD*)P32(a[6]);
+    for (i = 0; s && i < a[2]; i++)
+    {
+        int one[2] = { 8, 16 };
+        W64("GetTextExtentPoint32W", a[0], s + i, 1, one);
+        w += (DWORD)one[0];
+        if (a[5] && (!a[4] || w <= a[3])) ((DWORD*)P32(a[5]))[i] = w;
+        if (w <= a[3]) fit = i + 1;
+    }
+    if (a[4]) *(DWORD*)P32(a[4]) = fit;
+    if (!size) return 0;
+    size[0] = w; size[1] = 16;
+    return 1;
+}
 
 // Folders of the user: \JGOS_User on the drive of the program, or on another one if that cannot be written
 static BOOL user_folder(char drive, const char* sub, char* out)

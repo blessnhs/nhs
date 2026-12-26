@@ -12,6 +12,7 @@
 #include "MultiProcessor.h"
 #include "DynamicMemory.h"
 #include "AssemblyUtility.h"
+#include "DebugLog.h"
 
 // 스케줄러 관련 자료구조
 static SCHEDULER gs_vstScheduler[ MAXPROCESSORCOUNT ];
@@ -231,6 +232,8 @@ static void SetUpTask( TCB* pstTCB, QWORD qwFlags, QWORD qwEntryPointAddress,
     pstTCB->qwGSBase = 0;
     pstTCB->qwFSBase = 0;
     pstTCB->qwWakeTick = 0;
+    pstTCB->dwHeldLocks = 0;
+    pstTCB->dwEndWanted = 0;
     
     // 스택에 관련된 RSP, RBP 레지스터 설정
     pstTCB->stContext.vqRegister[ TASK_RSPOFFSET ] = ( QWORD ) pvStackAddress + 
@@ -608,6 +611,19 @@ BOOL ChangePriority( QWORD qwTaskID, BYTE bPriority )
 }
 
 /**
+ *  EndTaskSafely()가 종료를 요청한 태스크이면, 뮤텍스를 쥐고 있지 않은 때에 종료 표시를 함
+ *      스케줄러의 스핀락을 잠근 상태에서 호출해야 함
+ */
+static void EndIfWanted( TCB* pstTask )
+{
+    if( ( pstTask->dwEndWanted != 0 ) && ( pstTask->dwHeldLocks == 0 ) )
+    {
+        pstTask->qwFlags |= TASK_FLAGS_ENDTASK;
+        SETPRIORITY( pstTask->qwFlags, TASK_FLAGS_WAIT );
+    }
+}
+
+/**
  *  다른 태스크를 찾아서 전환
  *      인터럽트나 예외가 발생했을 때 호출하면 안됨
  *      단, 인터럽트나 예외에서 태스크를 종료하는 경우는 사용 가능
@@ -647,6 +663,7 @@ BOOL Schedule( void )
     
     // 현재 수행중인 태스크의 정보를 수정한 뒤 콘텍스트 전환
     pstRunningTask = gs_vstScheduler[ bCurrentAPICID ].pstRunningTask; 
+    EndIfWanted( pstRunningTask );
     gs_vstScheduler[ bCurrentAPICID ].pstRunningTask = pstNextTask;
     gs_vstScheduler[ bCurrentAPICID ].bInHltSleep = 0;
 
@@ -756,6 +773,7 @@ BOOL ScheduleInInterrupt( void )
     pcContextAddress = ( char* ) qwISTStartAddress - sizeof( CONTEXT );
     
     pstRunningTask = gs_vstScheduler[ bCurrentAPICID ].pstRunningTask;
+    EndIfWanted( pstRunningTask );
     gs_vstScheduler[ bCurrentAPICID ].pstRunningTask = pstNextTask;
     gs_vstScheduler[ bCurrentAPICID ].bInHltSleep = 0;
 
@@ -968,6 +986,71 @@ void WaitForTaskOffCPU( QWORD qwTaskID )
         }
         Sleep( 1 );
     }
+}
+
+/**
+ *  다른 태스크를 커널의 뮤텍스(창 관리자, 파일, 네트워크 등)를 쥐고 있지 않은 때에 종료하고,
+ *  CPU에서 내려올 때까지 기다림
+ *      EndTask()는 아무 때나 멈추므로, 뮤텍스를 쥔 채로 끝나면 그것을 기다리는 모든 태스크가
+ *      영원히 멈춘다. 20초가 지나도 놓지 않으면 EndTask()로 종료하고 로그에 남긴다.
+ */
+BOOL EndTaskSafely( QWORD qwTaskID )
+{
+    QWORD qwStart = GetTickCount();
+    DWORD dwHeld = 0;
+    TCB* pstTarget;
+    WORD bAPICID;
+    BOOL bPreviousInterrupt;
+    BOOL bDone = FALSE;
+
+    if( GetRunningTask( GetAPICID() )->stLink.qwID == qwTaskID )
+    {
+        return EndTask( qwTaskID );
+    }
+
+    while( GetTickCount() - qwStart < 20000 )
+    {
+        // 스케줄러의 스핀락을 쥔 동안 다른 태스크로 전환되지 않도록 함
+        bPreviousInterrupt = SetInterruptFlag( FALSE );
+        if( FindSchedulerOfTaskAndLock( qwTaskID, &bAPICID ) == FALSE )
+        {
+            SetInterruptFlag( bPreviousInterrupt );
+            return bDone;
+        }
+        pstTarget = GetTCBInTCBPool( GETTCBOFFSET( qwTaskID ) );
+        dwHeld = pstTarget->dwHeldLocks;
+        if( pstTarget->qwFlags & TASK_FLAGS_ENDTASK )
+        {
+            bDone = TRUE;
+        }
+        // 실행 중이 아니면 여기서 바로 종료. 실행 중이면 스케줄러가 전환할 때 종료함
+        else if( ( gs_vstScheduler[ bAPICID ].pstRunningTask != pstTarget ) && ( dwHeld == 0 ) &&
+                 ( RemoveTaskFromReadyList( bAPICID, qwTaskID ) != NULL ) )
+        {
+            pstTarget->qwFlags |= TASK_FLAGS_ENDTASK;
+            SETPRIORITY( pstTarget->qwFlags, TASK_FLAGS_WAIT );
+            AddListToTail( &( gs_vstScheduler[ bAPICID ].stWaitList ), pstTarget );
+            bDone = TRUE;
+        }
+        else
+        {
+            pstTarget->dwEndWanted = 1;
+        }
+        UnlockForSpinLock( &( gs_vstScheduler[ bAPICID ].stSpinLock ) );
+        SetInterruptFlag( bPreviousInterrupt );
+
+        if( bDone == TRUE )
+        {
+            WaitForTaskOffCPU( qwTaskID );
+            return TRUE;
+        }
+        Sleep( 1 );
+    }
+
+    DebugLog_Write( "TASK", "END_FORCED task=0x%Q locks=%u", qwTaskID, dwHeld );
+    bDone = EndTask( qwTaskID );
+    WaitForTaskOffCPU( qwTaskID );
+    return bDone;
 }
 
 /**

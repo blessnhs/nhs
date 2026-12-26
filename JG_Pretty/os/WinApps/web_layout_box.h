@@ -1400,6 +1400,25 @@ static void place_all(WL_PAGE* p)
     p->height = mini(p->height, 2000000);
 }
 
+/* The style sheets in the order of the page. The text of a style element can also be in text nodes that a script put into it */
+static void parse_sheets(WL_PAGE* p)
+{
+    for (NODE* n = p->root; n; )
+    {
+        int st = n->tag && tag_is(n, "style"); const char *t = 0, *media;
+        if (st)
+        {
+            t = n->text;
+            if (n->first) { GROW g = {0, 0, 0}; text_of(n, &g); t = g.s ? pstr(&p->sheetMem, g.s, g.n) : 0; if (g.s) free(g.s); }
+        }
+        else if (n->tag && n->svg && tag_is(n, "link")) t = p->sheetText[n->svg - 1];
+        if (t && (!(media = attr_of(n, "media")) || !*media || media_ok(p, media, media + slen(media)))) parse_sheet(p, t, t + slen(t), 0, 0);
+        if (n->first && !st) { n = n->first; continue; }
+        while (n && !n->next) n = n->parent;
+        if (n) n = n->next;
+    }
+}
+
 int wl_layout(WL_PAGE* p, int width, int viewHeight)
 {
     if (!p) return 0;
@@ -1414,7 +1433,7 @@ int wl_layout(WL_PAGE* p, int width, int viewHeight)
         chunk_free(&p->sheetMem);
         memset(p->bucket, 0, sizeof(p->bucket)); p->any = 0; p->nrule = 0; p->keys = 0; p->nhovc = p->hasFocus = p->nlayer = p->layer = 0; p->regHover = 1;
         parse_sheet(p, g_ua, g_ua + sizeof(g_ua) - 1, UA_SPEC, 0);
-        for (int i = 0; i < p->nsheet; ++i) if (p->sheetText[i]) parse_sheet(p, p->sheetText[i], p->sheetText[i] + slen(p->sheetText[i]), 0, 0);
+        parse_sheets(p);
         p->regHover = 0;
     }
     p->root->st = 0;

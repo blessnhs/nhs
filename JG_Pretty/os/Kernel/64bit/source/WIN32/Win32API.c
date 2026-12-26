@@ -2559,8 +2559,7 @@ static W32_BOOL WIN32_ABI w32_TerminateThread(W32_HANDLE hThread, DWORD dwExitCo
         // 호출자가 곧바로 스레드가 쓰던 자원을 해제해도 안전하게 한다.
         if (tid == w32_current_task_id())
             ExitTask();
-        EndTask(tid);
-        WaitForTaskOffCPU(tid);
+        EndTaskSafely(tid);
     }
     return 1;
 }
@@ -2576,6 +2575,20 @@ static DWORD WIN32_ABI w32_ResumeThread(W32_HANDLE hThread)
 }
 static DWORD WIN32_ABI w32_SuspendThread(W32_HANDLE hThread) { (void)hThread; return 0; }
 
+// A free slot, taken in one step: threads create events at the same time. All but the kind is empty
+static int sync_new(WIN32_PROCESS* pProc)
+{
+    for (int i = 0; i < WIN32_MAX_SYNCOBJS; i++)
+    {
+        WIN32_SYNC_OBJ* o = &pProc->syncObjs[i];
+        BOOL unused = FALSE;
+        if (o->used || !__atomic_compare_exchange_n(&o->used, &unused, TRUE, FALSE, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) continue;
+        o->kind = 0; o->manualReset = FALSE; o->signaled = 0; o->maxCount = 0; o->ownerTaskID = 0; o->name[0] = '\0';
+        return i;
+    }
+    return -1;
+}
+
 static W32_HANDLE WIN32_ABI w32_CreateEventA(void* lpSec, W32_BOOL bManualReset, W32_BOOL bInitialState, const char* lpName)
 {
     (void)lpSec;
@@ -2586,12 +2599,10 @@ static W32_HANDLE WIN32_ABI w32_CreateEventA(void* lpSec, W32_BOOL bManualReset,
     {
         if (pProc->syncObjs[i].used && lpName && lpName[0] && strcmp(pProc->syncObjs[i].name, lpName) == 0)
             return (W32_HANDLE)(H_SYNC_BASE + (QWORD)i);
-        if (!pProc->syncObjs[i].used && slot < 0) slot = i;
     }
-    if (slot < 0) return NULL;
+    if ((slot = sync_new(pProc)) < 0) return NULL;
     WIN32_SYNC_OBJ* o = &pProc->syncObjs[slot];
-    MemSet(o, 0, sizeof(WIN32_SYNC_OBJ));
-    o->used = TRUE; o->kind = 1; o->manualReset = bManualReset ? TRUE : FALSE;
+    o->kind = 1; o->manualReset = bManualReset ? TRUE : FALSE;
     o->signaled = bInitialState ? 1 : 0;
     if (lpName) k_strncpy(o->name, lpName, sizeof(o->name));
     return (W32_HANDLE)(H_SYNC_BASE + (QWORD)slot);
@@ -2632,12 +2643,10 @@ static W32_HANDLE WIN32_ABI w32_CreateMutexA(void* lpSec, W32_BOOL bInitialOwner
     {
         if (pProc->syncObjs[i].used && lpName && lpName[0] && strcmp(pProc->syncObjs[i].name, lpName) == 0)
             return (W32_HANDLE)(H_SYNC_BASE + (QWORD)i);
-        if (!pProc->syncObjs[i].used && slot < 0) slot = i;
     }
-    if (slot < 0) return NULL;
+    if ((slot = sync_new(pProc)) < 0) return NULL;
     WIN32_SYNC_OBJ* o = &pProc->syncObjs[slot];
-    MemSet(o, 0, sizeof(WIN32_SYNC_OBJ));
-    o->used = TRUE; o->kind = 2; o->signaled = bInitialOwner ? 0 : 1;
+    o->kind = 2; o->signaled = bInitialOwner ? 0 : 1;
     if (bInitialOwner) o->ownerTaskID = w32_current_task_id();
     if (lpName) k_strncpy(o->name, lpName, sizeof(o->name));
     return (W32_HANDLE)(H_SYNC_BASE + (QWORD)slot);
@@ -2665,12 +2674,10 @@ static W32_HANDLE WIN32_ABI w32_CreateSemaphoreA(void* lpSec, int lInit, int lMa
     (void)lpSec;
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     if (!pProc) return NULL;
-    int i, slot = -1;
-    for (i = 0; i < WIN32_MAX_SYNCOBJS; i++) if (!pProc->syncObjs[i].used) { slot = i; break; }
+    int slot = sync_new(pProc);
     if (slot < 0) return NULL;
     WIN32_SYNC_OBJ* o = &pProc->syncObjs[slot];
-    MemSet(o, 0, sizeof(WIN32_SYNC_OBJ));
-    o->used = TRUE; o->kind = 3; o->signaled = lInit; o->maxCount = (lMax > 0) ? lMax : 1;
+    o->kind = 3; o->signaled = lInit; o->maxCount = (lMax > 0) ? lMax : 1;
     if (lpName) k_strncpy(o->name, lpName, sizeof(o->name));
     return (W32_HANDLE)(H_SYNC_BASE + (QWORD)slot);
 }
@@ -3981,7 +3988,8 @@ static int WIN32_ABI w32_JG_EnumTasks(JG_TASK_INFO* outBuf, int maxCount)
 static int WIN32_ABI w32_JG_KillTask(QWORD taskId)
 {
     if (taskId == 0 || taskId == w32_current_task_id()) return 0;
-    return EndTask(taskId) ? 1 : 0;
+    if (Win32_KillProcessOfTask(taskId)) return 1;
+    return EndTaskSafely(taskId) ? 1 : 0;
 }
 
 static int WIN32_ABI w32_JG_ReadDebugLog(char* outBuf, DWORD cap, DWORD* outLen)

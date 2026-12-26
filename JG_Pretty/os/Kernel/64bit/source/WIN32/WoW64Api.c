@@ -795,7 +795,7 @@ static QWORD file_io(DWORD* a, BOOL write)
     if (ov)
     {
         ov[0] = 0; ov[1] = done;
-        if (ov[4] & ~1U) W64("SetEvent", ov[4] & ~1U);
+        if (ov[4]) W64("SetEvent", ov[4]);     // the handles of JG OS can be odd
         if (!write && (DWORD)r && a[2] && !done) { ov[0] = 0xC0000011U; ERR(38, 0); }   // end of file
     }
     if (!(DWORD)r) ERR(wasFile ? 30 : 6, 0);

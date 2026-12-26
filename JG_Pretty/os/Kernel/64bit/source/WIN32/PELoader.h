@@ -204,6 +204,7 @@ typedef struct {
     char        conTitle[96];
 
     volatile BOOL  bExited;
+    volatile BOOL  bCleaning;        // a task is freeing the process
     DWORD          dwExitCode;
     DWORD          dwLastError;
 
@@ -290,6 +291,7 @@ WIN32_PROCESS* Win32_GetCurrentProcess(void);
 void Win32_ConsoleWrite(WIN32_PROCESS* pProc, const char* data, DWORD len);
 void Win32_ConsoleRedraw(WIN32_PROCESS* pProc);
 void Win32_CleanupProcess(WIN32_PROCESS* pProc);
+BOOL Win32_KillProcessOfTask(QWORD tid);
 void Win32_PostQueueMsg(WIN32_PROCESS* pProc, const W32_MSG* msg);
 BOOL Win32_PopQueueMsg(WIN32_PROCESS* pProc, W32_MSG* outMsg);
 BOOL Win32_PeekQueueMsg(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemove);

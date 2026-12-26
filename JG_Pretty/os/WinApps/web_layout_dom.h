@@ -67,7 +67,8 @@ static void forget(WL_PAGE* p, NODE* n)         /* the subtree leaves the page *
     n->sa = n->sb = 0;
     if (n == p->hovNode) { for (NODE* q = n; q; q = q->parent) q->hov = 0; p->hovNode = 0; }
     if (n->ctl) { if (p->focus == n->ctl - 1) p->focus = -1; if (p->openSel == n->ctl - 1) p->openSel = -1; }
-    if (n->svg && in_list(n->tag ? n->tag : "", "style link")) { p->sheetText[n->svg - 1] = p->sheetUrl[n->svg - 1] = 0; n->svg = 0; p->dirty = 2; }
+    if ((n->tag && tag_is(n, "style")) || (n->parent && n->parent->tag && tag_is(n->parent, "style"))) p->dirty = 2;
+    if (n->svg && n->tag && tag_is(n, "link")) { p->sheetText[n->svg - 1] = p->sheetUrl[n->svg - 1] = 0; n->svg = 0; p->dirty = 2; }
     for (NODE* q = n->first; q; q = q->next) forget(p, q);
 }
 static void node_free(WL_PAGE* p, NODE* n)
@@ -96,6 +97,7 @@ static void link_in(WL_PAGE* p, NODE* parent, NODE* n, NODE* before)
     if (n->prev) n->prev->next = n; else parent->first = n;
     if (before) before->prev = n; else parent->last = n;
     if (n->tag && n->tag[0] != '#') scan(p, n, form_of(parent));
+    if (tag_is(parent, "style")) p->dirty = 2;
     inside_changed(p, parent, shown, n);
 }
 static void insert_node(WL_PAGE* p, NODE* parent, NODE* n, NODE* before)
@@ -141,6 +143,7 @@ static void set_attr(WL_PAGE* p, NODE* n, const char* name, const char* val, int
     if (tag_is(n, "option") && (ieq(k, "selected") || ieq(k, "disabled"))) inside_changed(p, n->parent, shown_option(p, n->parent), val ? n : 0);
     if (n->svg && tag_is(n, "link") && ieq(k, "href")) n->svg = 0;
     if (tag_is(n, "link") && attached(p, n)) scan(p, n, 0);
+    if (in_list(n->tag, "style link") && ieq(k, "media")) p->dirty = 2;
     changed(p, 1);
 }
 
@@ -364,7 +367,15 @@ static void computed(WL_PAGE* p, NODE* n, const char* k, GROW* g)
     NODE* q = n;
     while (q && q->st && q->st->disp != D_NONE) q = q->parent;
     b[0] = 0;
-    if (q || !s) { if (ieq(k, "display")) puts_(g, "none"); else puts_(g, ""); return; }
+    if (q || !s)        /* not shown: what the style sheets say about the element itself */
+    {
+        int at = g->n;
+        if (s && s->disp == D_NONE && ieq(k, "display")) { puts_(g, "none"); return; }
+        if (!attached(p, n) || !in_list(k, "display position visibility opacity float")) { puts_(g, ""); return; }
+        declared(p, n, k, g, 0, 0);
+        if (g->n == at) puts_(g, ieq(k, "display") ? "inline" : ieq(k, "position") ? "static" : ieq(k, "visibility") ? "visible" : ieq(k, "opacity") ? "1" : "none");
+        return;
+    }
     if (k[0] == '-' && k[1] == '-')
     {
         const char* id = nm(p, k); const char* v = 0; CX cx; STYLE t = *s;
@@ -509,7 +520,7 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
         case 20:
             if (!n->tag) return 0;
             changed(p, 1);
-            if (in_list(n->tag, "script style template")) { n->text = pstr(&p->mem, a, slen(a)); if (n->svg) { p->sheetText[n->svg - 1] = n->text; p->dirty = 2; } return 1; }
+            if (in_list(n->tag, "script style template")) { clear_node(p, n); n->text = pstr(&p->mem, a, slen(a)); if (tag_is(n, "style")) p->dirty = 2; return 1; }
             clear_node(p, n);
             if (in_list(n->tag, "title textarea")) { NODE* t = *a ? node_new(p, n, 0) : 0; if (t) t->text = decode_text(p, a, slen(a), 0); }    /* text only, no elements */
             else parse_html(p, a, slen(a), n);
@@ -523,8 +534,9 @@ int wl_dom(WL_PAGE* p, int op, int hn, int m, const char* a, const char* b, char
             if (!n->tag || in_list(n->tag, "script style #comment"))
             {
                 if (n == p->selA || n == p->selB) { p->selA = p->selB = 0; mark_selection(p); }
+                clear_node(p, n);
                 n->text = pstr(&p->mem, a, slen(a)); n->sa = n->sb = 0;
-                if (n->tag && tag_is(n, "style") && attached(p, n)) { if (n->svg) p->sheetText[n->svg - 1] = n->text; else scan(p, n, 0); p->dirty = 2; }
+                if (tag_is(n->tag ? n : n->parent ? n->parent : n, "style")) p->dirty = 2;
                 inside_changed(p, n->parent, 0, 0);
                 return 1;
             }

@@ -697,7 +697,7 @@ static void KillTask( const char* pcParameterBuffer )
         if( ( ( qwID >> 32 ) != 0 ) && ( ( pstTCB->qwFlags & TASK_FLAGS_SYSTEM ) == 0x00 ) )
         {
             Printf( "Kill Task ID [0x%q] ", qwID );
-            if( EndTask( qwID ) == TRUE )
+            if( ( Win32_KillProcessOfTask( qwID ) == TRUE ) || ( EndTaskSafely( qwID ) == TRUE ) )
             {
                 Printf( "Success\n" );
             }
@@ -723,7 +723,7 @@ static void KillTask( const char* pcParameterBuffer )
             if( ( ( qwID >> 32 ) != 0 ) && ( ( pstTCB->qwFlags & TASK_FLAGS_SYSTEM ) == 0x00 ) )
             {
                 Printf( "Kill Task ID [0x%q] ", qwID );
-                if( EndTask( qwID ) == TRUE )
+                if( ( Win32_KillProcessOfTask( qwID ) == TRUE ) || ( EndTaskSafely( qwID ) == TRUE ) )
                 {
                     Printf( "Success\n" );
                 }

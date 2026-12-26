@@ -238,6 +238,24 @@ static void test_system(void)
     v = 0; ReadFile(f, &v, 4, &n, NULL);
     check("end of the file", v == (300000 / 4 - 1) * 7 && n == 4, v);
     { DWORD ov[5] = { 0, 0, 400, 0, 0 }; v = 0; ReadFile(f, &v, 4, &n, ov); check("OVERLAPPED", v == 700 && ov[1] == 4, v); }
+    {
+        PTR e[4]; DWORD bad = 0, k;                     /* the event of a read is set, and no other one */
+        for (k = 0; k < 4; k++) e[k] = CreateEventA(NULL, 0, 0, NULL);
+        for (k = 0; k < 4; k++)
+        {
+            DWORD ov[5] = { 0, 0, 400, 0, 0 }, o; ov[4] = (DWORD)e[k];
+            ReadFile(f, &v, 4, &n, ov);
+            for (o = 0; o < 4; o++) if ((WaitForSingleObject(e[o], 0) == 0) != (o == k)) bad |= 1U << (k * 4 + o);
+        }
+        for (k = 0; k < 4; k++) CloseHandle(e[k]);
+        check("events of OVERLAPPED reads", bad == 0, bad);
+    }
+    {
+        static const unsigned short ko[] = { 0xBD88, 0xB7EC, ' ', 'a', 0 };     /* two Korean characters */
+        BOOL (__stdcall *ext)(PTR, const unsigned short*, int, int, int*, int*, int*) = (void*)GetProcAddress(LoadLibraryA("gdi32"), "GetTextExtentExPointW");
+        int fit = 0, dx[4] = { 0, 0, 0, 0 }, size[2] = { 0, 0 };
+        check("width of Korean text", ext && ext(0, ko, 4, 40, &fit, dx, size) && fit == 3 && dx[0] == 16 && dx[1] == 32 && dx[2] == 40 && size[0] == 48, size[0]);
+    }
     SetFilePointer(f, 100, NULL, 0); v = 0xCAFE; WriteFile(f, &v, 4, &n, NULL);
     CloseHandle(f);
     f = CreateFileA(t, 0x80000000, 1, NULL, 3, 0x80, NULL);

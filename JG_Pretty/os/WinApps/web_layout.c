@@ -133,7 +133,7 @@ struct NODE {
     u8    mgauto;
     u8    cells;            /* its children are table cells without a row (1); a table without rows and cells (2) */
     int   ctl, img, bgi;    /* number + 1 */
-    int   svg;              /* kept image of an svg or canvas; style and link: sheet number + 1 */
+    int   svg;              /* kept image of an svg or canvas; link: sheet number + 1 */
     int   scy, sch;         /* scroll position and height of the content (overflow: auto) */
     int   sa, sb;           /* selected part of a text */
     int   hid, formno;      /* handle for scripts */
@@ -765,6 +765,7 @@ static void parse_html(WL_PAGE* p, const char* h, int len, NODE* into)
 static void copy_out(char* out, int cap, const char* s) { int i = 0; for (; s[i] && i < cap - 1; ++i) out[i] = s[i]; out[i] = 0; }
 
 typedef struct { char* s; int n, cap; } GROW;
+static void text_of(NODE* n, GROW* g);
 static NODE* option_at(NODE* sel, int k);
 static const char* option_text(NODE* o);
 static int attached(const WL_PAGE* p, const NODE* n);
@@ -816,7 +817,6 @@ static int first_choice(NODE* n)
     }
     return sel >= 0 ? sel : many ? -1 : free1;
 }
-static void text_of(NODE* n, GROW* g);
 static void ctl_setup(CTL* c)
 {
     NODE* n = c->node; const char *t = attr_of(n, "type"), *v = attr_of(n, "value"); GROW g = {0, 0, 0}; int own = ctl_own(c), was = c->kind;
@@ -871,10 +871,10 @@ static void scan(WL_PAGE* p, NODE* n, int form)
     }
     if (tag_is(n, "base") && !p->base && attached(p, n)) p->base = attr_of(n, "href");
     const char *media = attr_of(n, "media"), *rel = attr_of(n, "rel"), *href = attr_of(n, "href");
-    if (p->nsheet < MAXSHEET && !(n->svg && in_list(n->tag, "style link")) && !(media && find_i(media, "print")))
+    if (tag_is(n, "style")) p->dirty = 2;       /* read in the order of the page by the next layout */
+    if (p->nsheet < MAXSHEET && !(n->svg && tag_is(n, "link")) && !(media && find_i(media, "print")))
     {
-        if (tag_is(n, "style") && n->text) { p->sheetText[p->nsheet++] = n->text; n->svg = p->nsheet; p->dirty = 2; }
-        else if (tag_is(n, "link") && rel && href && href[0] && find_i(rel, "stylesheet") && !find_i(rel, "alternate")) { p->sheetUrl[p->nsheet++] = href; n->svg = p->nsheet; }
+        if (tag_is(n, "link") && rel && href && href[0] && find_i(rel, "stylesheet") && !find_i(rel, "alternate")) { p->sheetUrl[p->nsheet++] = href; n->svg = p->nsheet; }
     }
     if (in_list(n->tag, "input button select textarea") && !n->ctl)
     {
