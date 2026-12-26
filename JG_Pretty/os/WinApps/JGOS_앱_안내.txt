@@ -197,4 +197,5 @@ JG OS 앱 안내
 ------------------------
 "모든 앱"에서 이름을 검색할 때만 나옵니다.
 hello, retro32, wow32test    Windows 프로그램 실행 기능을 시험하는 프로그램
+d3d9test                     32비트 Direct3D 9 시험 화면. 뒤에 full을 붙이면 전체 화면, ESC로 끝냄
 wincalc, winpad, winpaint    옛 계산기, 메모장, 그림판. 새 calc, jgedit, paint를 쓰세요.

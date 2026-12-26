@@ -1,0 +1,17 @@
+LIBRARY avifil32.dll
+EXPORTS
+    AVIFileInit=_AVIFileInit@0
+    AVIFileExit=_AVIFileExit@0
+    AVIFileRelease=_AVIFileRelease@4
+    AVIFileOpenA=_AVIFileOpenA@16
+    AVIFileInfoA=_AVIFileInfoA@12
+    AVIFileGetStream=_AVIFileGetStream@16
+    AVIFileCreateStreamA=_AVIFileCreateStreamA@12
+    AVIStreamRelease=_AVIStreamRelease@4
+    AVIStreamInfoA=_AVIStreamInfoA@12
+    AVIStreamLength=_AVIStreamLength@4
+    AVIStreamSetFormat=_AVIStreamSetFormat@16
+    AVIStreamWrite=_AVIStreamWrite@32
+    AVIStreamGetFrameOpen=_AVIStreamGetFrameOpen@8
+    AVIStreamGetFrame=_AVIStreamGetFrame@8
+    AVIStreamGetFrameClose=_AVIStreamGetFrameClose@4

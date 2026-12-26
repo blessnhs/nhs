@@ -29,3 +29,6 @@ EXPORTS
     _GetDC@4
     _ReleaseDC@8
     wsprintfA
+    _GetAsyncKeyState@4
+    _CallWindowProcA@20
+    _SetWindowTextA@8

@@ -11,3 +11,4 @@ EXPORTS
     _TextOutA@20
     _SetBkMode@8
     _SetTextColor@8
+    _StretchDIBits@52

@@ -111,7 +111,8 @@ typedef struct {
 } WOW64_SIG;
 
 // Tables of API functions: WoW64Api.c, WoW64Gui.c, WoW64Com.c
-extern const WOW64_SIG gs_vWoW64ApiSigs[], gs_vWoW64GuiSigs[], gs_vWoW64ComSigs[];
+extern const WOW64_SIG gs_vWoW64ApiSigs[], gs_vWoW64GuiSigs[], gs_vWoW64ComSigs[], gs_vWoW64WideSigs[];
+const char* wow_same_function(const char* name);        // WoW64Wide.c
 
 // The TEB of the running 32-bit thread. FS stays valid while kernel code runs for it.
 static inline DWORD* wow_teb(void)

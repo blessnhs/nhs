@@ -20,10 +20,15 @@ RTW88_CFLAGS  = -target x86_64-w64-windows-gnu -ffreestanding -fno-stack-protect
                 -Wno-unused-but-set-variable -Wno-unused-function -Wno-address-of-packed-member \
                 -nostdinc -IDrivers -IDrivers/rtw88/compat -include Drivers/rtw88/compat/jglinux.h
 
+# Libraries for 32-bit programs that are files on the disk (source: win32/). Every program finds them in WinApps/SysWOW64
+WIN32_DLLS = SysWOW64/d3d9.dll SysWOW64/d3dx9_33.dll SysWOW64/dinput8.dll SysWOW64/avifil32.dll SysWOW64/msvfw32.dll SysWOW64/luaide.dll
+WIN32_CFLAGS = $(CFLAGS32) -O2 -msse2 -mfpmath=sse -mstackrealign -fno-builtin -Wno-unused-function
+WIN32_LINK = $(LLD_LINK) /machine:x86 /dll /nodefaultlib /safeseh:no /entry:DllMain@12 /noimplib
+
 .PHONY: all clean
 
 # Note: videoplayer.exe is prebuilt with FFmpeg by videoplayer_build.sh
-all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe wow32test/wow32test.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe clock/clock.exe jgedit/jgedit.exe hexedit/hexedit.exe musicplayer/musicplayer.exe filediff/filediff.exe launcher/launcher.exe calendar/calendar.exe jgtorrent/jgtorrent.exe selftest/selftest.exe filefind/filefind.exe jgmail/jgmail.exe backup/backup.exe calc/calc.exe paint/paint.exe jgblocks/jgblocks.exe jgrobot/jgrobot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys $(NIC_DRIVERS)
+all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe wow32test/wow32test.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe clock/clock.exe jgedit/jgedit.exe hexedit/hexedit.exe musicplayer/musicplayer.exe filediff/filediff.exe launcher/launcher.exe calendar/calendar.exe jgtorrent/jgtorrent.exe selftest/selftest.exe filefind/filefind.exe jgmail/jgmail.exe backup/backup.exe calc/calc.exe paint/paint.exe jgblocks/jgblocks.exe jgrobot/jgrobot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys $(NIC_DRIVERS) $(WIN32_DLLS) d3d9test/d3d9test.exe 
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -64,6 +69,42 @@ retro32.obj: retro32.c
 retro32/retro32.exe: retro32.obj kernel32_32.lib user32_32.lib ddraw_32.lib dsound_32.lib winmm_32.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /machine:x86 /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup@0 /out:$@ retro32.obj kernel32_32.lib user32_32.lib ddraw_32.lib dsound_32.lib winmm_32.lib
+
+win32/%.obj: win32/%.c win32/rt32.h
+	$(CLANG) $(WIN32_CFLAGS) -c -o $@ $<
+
+win32/d3d9.obj: $(wildcard win32/d3d9*.h)
+win32/d3dx9.obj: win32/d3d9_shader.h win32/d3d9_tex.h win32/d3d9_math.h img_decode.h
+
+win32/img_decode.obj: img_decode.c img_decode.h
+	$(CLANG) $(WIN32_CFLAGS) -DIMG_OWN_HEAP -c -o $@ $<
+
+win32/avifil32.obj win32/msvfw32.obj win32/luaide.obj: win32/%.obj: win32/stubs.c
+	$(CLANG) $(WIN32_CFLAGS) -DDLL_$(shell echo $* | tr a-z A-Z) -c -o $@ $<
+
+SysWOW64/d3d9.dll: win32/d3d9.obj win32/d3d9.def kernel32_32.lib user32_32.lib gdi32_32.lib ddraw_32.lib
+	@mkdir -p SysWOW64
+	$(WIN32_LINK) /def:win32/d3d9.def /out:$@ win32/d3d9.obj kernel32_32.lib user32_32.lib gdi32_32.lib ddraw_32.lib
+
+SysWOW64/d3dx9_33.dll: win32/d3dx9.obj win32/img_decode.obj win32/d3dx9_33.def kernel32_32.lib
+	@mkdir -p SysWOW64
+	$(WIN32_LINK) /def:win32/d3dx9_33.def /out:$@ win32/d3dx9.obj win32/img_decode.obj kernel32_32.lib
+
+SysWOW64/dinput8.dll: win32/dinput8.obj win32/dinput8.def kernel32_32.lib user32_32.lib
+	@mkdir -p SysWOW64
+	$(WIN32_LINK) /def:win32/dinput8.def /out:$@ win32/dinput8.obj kernel32_32.lib user32_32.lib
+
+SysWOW64/avifil32.dll SysWOW64/msvfw32.dll SysWOW64/luaide.dll: SysWOW64/%.dll: win32/%.obj win32/%.def
+	@mkdir -p SysWOW64
+	$(WIN32_LINK) /def:win32/$*.def /out:$@ win32/$*.obj
+
+# Test picture of Direct3D 9: fixed pipeline and shaders
+win32/d3d9test.obj: win32/d3d9test.c win32/rt32.h win32/d3d9_math.h
+	$(CLANG) $(WIN32_CFLAGS) -c -o $@ $<
+
+d3d9test/d3d9test.exe: win32/d3d9test.obj SysWOW64/d3d9.dll SysWOW64/dinput8.dll kernel32_32.lib user32_32.lib gdi32_32.lib
+	@mkdir -p d3d9test
+	$(LLD_LINK) /machine:x86 /subsystem:windows /nodefaultlib /safeseh:no /entry:WinMainCRTStartup@0 /out:$@ win32/d3d9test.obj kernel32_32.lib user32_32.lib
 
 # Checks of the 32-bit support: an exe without relocations at 0x400000 and a DLL imported by number
 wow32test.obj: wow32test.c
@@ -294,7 +335,7 @@ Drivers/rtwlane.sys: $(RTW88_OBJECTS) ntoskrnl.lib jgos.lib
 	$(LLD_LINK) /subsystem:native /driver /nodefaultlib /entry:DriverEntry /opt:ref /out:$@ $^
 
 clean:
-	rm -f *.obj *.lib *.exp *.exe */*.exe $(VIDEO_CODEC_OBJECTS) $(RTW88_OBJECTS)
+	rm -f *.obj *.lib *.exp *.exe */*.exe win32/*.obj $(WIN32_DLLS) $(VIDEO_CODEC_OBJECTS) $(RTW88_OBJECTS)
 
 selftest.obj: jgapp.h jgnet.h jgwlan.h tls_client.h
 selftest/selftest.exe: selftest.obj tls_client.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib winmm.lib ws2_32.lib msvcrt.lib

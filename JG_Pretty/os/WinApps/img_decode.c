@@ -17,8 +17,12 @@
 #include <stdlib.h>
 #include <string.h>
 #else
-typedef unsigned long long size_t;
+typedef __SIZE_TYPE__ size_t;
+#ifdef IMG_OWN_HEAP                 /* the 32-bit d3dx9_33.dll brings these functions itself */
+#define DLLIMP
+#else
 #define DLLIMP __declspec(dllimport)
+#endif
 DLLIMP void*  malloc(size_t sz);
 DLLIMP void*  calloc(size_t n, size_t sz);
 DLLIMP void*  realloc(void* p, size_t sz);

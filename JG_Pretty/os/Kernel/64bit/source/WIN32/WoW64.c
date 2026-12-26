@@ -119,7 +119,7 @@ static const char* wow_keep_name(WOW64_STATE* st, const char* name)
 typedef struct { const char* dll; WORD ordinal; const char* name; } WOW64_ORDINAL;
 static const WOW64_ORDINAL gs_vOrdinals[] = {
     { "dsound.dll", 1, "DirectSoundCreate" },  { "dsound.dll", 2, "DirectSoundEnumerateA" },
-    { "comctl32.dll", 17, "InitCommonControls" },
+    { "comctl32.dll", 17, "InitCommonControls" }, { "oleaut32.dll", 8, "VariantInit" }, { "oleaut32.dll", 9, "VariantClear" },
     { "wsock32.dll", 10, "inet_addr" }, { "wsock32.dll", 11, "inet_ntoa" }, { "wsock32.dll", 12, "ioctlsocket" },
     { "ws2_32.dll", 10, "ioctlsocket" }, { "ws2_32.dll", 11, "inet_addr" }, { "ws2_32.dll", 12, "inet_ntoa" },
     { "ws", 1, "accept" }, { "ws", 2, "bind" }, { "ws", 3, "closesocket" }, { "ws", 4, "connect" },
@@ -181,15 +181,16 @@ DWORD wow_get_import(WOW64_STATE* st, const char* dll, const char* func, DWORD o
     while (s[n] && (!decorated || s[n] != '@') && n < 127) { clean[n] = s[n]; n++; }
     clean[n] = '\0';
     if (strcmp(func, "__WSAFDIsSet") == 0) strcpy(clean, func);
+    strcpy(clean, wow_same_function(clean));
 
     int count = __atomic_load_n(&st->thunkCount, __ATOMIC_ACQUIRE);
     for (i = 0; i < count; i++)
         if (st->thunks[i].name && !st->thunks[i].isMissing && strcmp(st->thunks[i].name, clean) == 0)
             return A32(st->thunkCodeBuf + (QWORD)i * WOW64_THUNK_SIZE);
 
-    static const WOW64_SIG* const tables[] = { gs_vWoW64ApiSigs, gs_vWoW64GuiSigs, gs_vWoW64ComSigs };
+    static const WOW64_SIG* const tables[] = { gs_vWoW64ApiSigs, gs_vWoW64GuiSigs, gs_vWoW64ComSigs, gs_vWoW64WideSigs };
     int t;
-    for (t = 0; t < 3; t++)
+    for (t = 0; t < 4; t++)
     for (i = 0; tables[t][i].name; i++)
     {
         const WOW64_SIG* sig = &tables[t][i];
@@ -350,6 +351,11 @@ static BOOL wow_map_image(WOW64_STATE* st, WOW64_MODULE* m, const BYTE* file, QW
     IMAGE_DATA_DIRECTORY rel = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
     BOOL hasReloc = (nt->OptionalHeader.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_BASERELOC &&
                      rel.VirtualAddress && rel.Size) ? TRUE : FALSE;
+    if (!hasReloc && (nt->FileHeader.Characteristics & 0x2001) == 0x2000)
+    {
+        rel.Size = 0;                       // a DLL without any address in it: every place is right
+        hasReloc = TRUE;
+    }
     if (!hasReloc)
     {
         if (pref < WOW64_FIXED_START || (QWORD)pref + size > WOW64_FIXED_END)
@@ -545,6 +551,21 @@ static BYTE* wow_read_file(const char* path, QWORD* size)
     return buf;
 }
 
+// System DLLs that are files: WinApps/SysWOW64 on any drive (Direct3D 9, DirectInput 8, ...)
+static BYTE* wow_read_system(const char* nm, char* path, QWORD* size)
+{
+    int i, n = VFS_GetVolumeCount();
+    for (i = 0; i < n; i++)
+    {
+        VFS_VOLUME_INFO v;
+        if (!VFS_GetVolumeInfo(i, &v)) continue;
+        SPrintf(path, "%c:/WinApps/SysWOW64/%.60s", v.letter, nm);
+        BYTE* file = wow_read_file(path, size);
+        if (file) return file;
+    }
+    return NULL;
+}
+
 // Loads a DLL (once). Initialization follows in wow_attach_modules, in the order of the dependencies.
 WOW64_MODULE* wow_load_library(WOW64_STATE* st, const char* name)
 {
@@ -565,6 +586,7 @@ WOW64_MODULE* wow_load_library(WOW64_STATE* st, const char* name)
         Win32_NormalizePath(full, path, sizeof(path));
         file = wow_read_file(path, &size);
     }
+    if (!file) file = wow_read_system(nm, path, &size);
     if (!file)
     {
         SPrintf(path, "%.440s%.60s", st->exeDir, nm);

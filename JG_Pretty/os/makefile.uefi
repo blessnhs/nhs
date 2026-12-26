@@ -53,6 +53,7 @@ image: BootUEFI Kernel64 WinApps
 		for txt in WinApps/jgtorrent/*.txt; do if [ -f "$$txt" ]; then LC_ALL=C.UTF-8 mcopy -i /tmp/jgos_esp.img "$$txt" ::/WinApps/jgtorrent/; fi; done; \
 		for txt in WinApps/*.txt; do if [ -f "$$txt" ]; then LC_ALL=C.UTF-8 mcopy -i /tmp/jgos_esp.img "$$txt" ::/WinApps/; fi; done; \
 		if [ -f WinApps/jgrt.dll ]; then mcopy -i /tmp/jgos_esp.img WinApps/jgrt.dll ::/WinApps/jgrt.dll; fi; \
+		if ls WinApps/SysWOW64/*.dll >/dev/null 2>&1; then mmd -i /tmp/jgos_esp.img ::/WinApps/SysWOW64; mcopy -i /tmp/jgos_esp.img WinApps/SysWOW64/*.dll ::/WinApps/SysWOW64/; fi; \
 		if sh JGRT/install.sh /tmp/jgos_hub/HUB; then mcopy -s -i /tmp/jgos_esp.img /tmp/jgos_hub/HUB ::/WinApps/; fi; rm -rf /tmp/jgos_hub; \
 		if [ -d WinApps/ppsspp/assets/flash0/font ]; then \
 			mmd -i /tmp/jgos_esp.img ::/WinApps/ppsspp/assets ::/WinApps/ppsspp/assets/flash0 ::/WinApps/ppsspp/assets/flash0/font; \
@@ -88,6 +89,7 @@ image: BootUEFI Kernel64 WinApps
 		for txt in WinApps/jgtorrent/*.txt; do if [ -f "$$txt" ]; then LC_ALL=C.UTF-8 mcopy -i $(ESP_IMG) "$$txt" ::/WinApps/jgtorrent/; fi; done; \
 		for txt in WinApps/*.txt; do if [ -f "$$txt" ]; then LC_ALL=C.UTF-8 mcopy -i $(ESP_IMG) "$$txt" ::/WinApps/; fi; done; \
 		if [ -f WinApps/jgrt.dll ]; then mcopy -i $(ESP_IMG) WinApps/jgrt.dll ::/WinApps/jgrt.dll; fi; \
+		if ls WinApps/SysWOW64/*.dll >/dev/null 2>&1; then mmd -i $(ESP_IMG) ::/WinApps/SysWOW64; mcopy -i $(ESP_IMG) WinApps/SysWOW64/*.dll ::/WinApps/SysWOW64/; fi; \
 		if sh JGRT/install.sh /tmp/jgos_hub/HUB; then mcopy -s -i $(ESP_IMG) /tmp/jgos_hub/HUB ::/WinApps/; fi; rm -rf /tmp/jgos_hub; \
 		for font in WinApps/Fonts/*.woff2; do mcopy -i $(ESP_IMG) "$$font" ::/WinApps/Fonts/; done; \
 		mcopy -i $(ESP_IMG) Kernel/64bit/Kernel64.bin ::/EFI/JGOS/Kernel64.bin; \

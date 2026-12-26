@@ -1,0 +1,9 @@
+LIBRARY luaide.dll
+EXPORTS
+    LuaIDE_DebugLuaState=_LuaIDE_DebugLuaState@4 @2
+    LuaIDE_RegisterLuaFile=_LuaIDE_RegisterLuaFile@4 @3
+    LuaIDE_Hook=_LuaIDE_Hook@8 @4
+    LuaIDE_Start=_LuaIDE_Start@0 @5
+    LuaIDE_Stop=_LuaIDE_Stop@0 @6
+    LuaIDE_SetTrick=_LuaIDE_SetTrick@4 @7
+    LuaIDE_Trace=_LuaIDE_Trace@4 @8

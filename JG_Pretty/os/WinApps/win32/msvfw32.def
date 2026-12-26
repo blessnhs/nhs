@@ -1,0 +1,7 @@
+LIBRARY msvfw32.dll
+EXPORTS
+    ICLocate=_ICLocate@20
+    ICSendMessage=_ICSendMessage@16
+    ICGetInfo=_ICGetInfo@12
+    ICCompress
+    ICDecompress

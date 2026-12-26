@@ -109,6 +109,8 @@ try {
     Copy-Item -Force "$src\WinApps\*.txt" "$usb\WinApps\"
     Copy-Item -Force "$src\WinApps\jgtorrent\*.txt" "$usb\WinApps\jgtorrent\" -Exclude settings.txt
     Copy-Item -Force "$src\WinApps\jgrt.dll" "$usb\WinApps\"
+    New-Item -ItemType Directory -Force "$usb\WinApps\SysWOW64" | Out-Null
+    Copy-Item -Force "$src\WinApps\SysWOW64\*.dll" "$usb\WinApps\SysWOW64\"
     Write-Host '드라이버: 복사 완료'
 
     # HUB.exe, Front.exe와 DLL (JGRT\install.sh와 같은 내용). 디버그판은 JG OS에서 실행되지 않는다.

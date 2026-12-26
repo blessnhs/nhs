@@ -64,3 +64,4 @@ EXPORTS
     __llseek@12
     __lclose@4
     _GlobalMemoryStatusEx@4
+    _GetActiveProcessorCount@4

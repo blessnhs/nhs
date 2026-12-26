@@ -1924,7 +1924,7 @@ const WOW64_SIG gs_vWoW64ApiSigs[] = {
     A_(InternetGetConnectedState, 2, ret1), A_(RasEnumConnectionsA, 3, ret1),
     // shell and ole
     D(ShellExecuteA, 6), A_(ShellExecuteExA, 1, ret0), A_(SHGetMalloc, 1, sockfail), A_(SHGetSpecialFolderLocation, 3, sockfail),
-    A_(SHGetSpecialFolderPathA, 4, ret0), A_(SHGetFolderPathA, 5, sockfail), A_(SHGetPathFromIDListA, 2, ret0), A_(SHBrowseForFolderA, 1, ret0),
+    A_(SHGetSpecialFolderPathA, 4, ret0), A_(SHGetPathFromIDListA, 2, ret0), A_(SHBrowseForFolderA, 1, ret0),
     A_(SHGetFileInfoA, 5, ret0), A_(SHChangeNotify, 4, ret0), A_(SHAppBarMessage, 2, ret0), A_(FindExecutableA, 3, ret0),
     A_(DragAcceptFiles, 2, ret0), A_(ExtractIconA, 3, ret0), A_(ExtractIconExA, 5, ret0), A_(Shell_NotifyIconA, 2, ret0),
     A_(CoInitialize, 1, ret0), A_(CoInitializeEx, 2, ret0), A_(CoUninitialize, 0, ret0), A_(OleInitialize, 1, ret0), A_(OleUninitialize, 0, ret0),

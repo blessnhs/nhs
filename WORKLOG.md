@@ -1,6 +1,8 @@
 # 작업 내역
 
 ## 2026-12-26
+- **32비트 게임용 Direct3D 9 추가, King's Bounty 실행 준비** (`WinApps/win32`, `WinApps/SysWOW64`, `WIN32/WoW64Wide.c`, `Doc/JGOS_게임_KingsBounty_실행검토.md`): CPU로 그리는 `d3d9.dll`, `d3dx9_33.dll`, `dinput8.dll`, 부족한 유니코드 함수, 시스템 DLL 폴더, 시험 앱 `d3d9test`
+  - QEMU에서 `kb.exe`가 Direct3D와 설정 창까지 만들고 데이터 파일이 없어 끝나는 것까지 확인. 게임 데이터와 실제 PC에서는 미확인
 - **크래시가 나면 로그를 USB에 바로 기록** (`Doc/JGOS_예외_디버깅_강화.md`): 파일 작업 중이나 USB 쓰기 중에 죽으면 `JGOSDBG.LOG`에 남지 않던 문제 수정. 저장 결과(`LOG SAVED` / `LOG NOT SAVED`)를 예외 화면에 표시
   - QEMU의 USB 부팅에서 강제로 전원을 끊어 수정 전후를 비교. 실제 PC는 미확인
 - **브라우저 구글 로그인(기기 코드) 점검과 수정** (`Doc/JGOS_브라우저_구글_네이버_로그인_안되는이유.md`): 511자가 넘는 액세스 토큰이 잘리던 문제, 로그인이 거절돼도 코드 대기 화면에 멈추던 문제, 구독/좋아요/재생목록이 거절된 이유 대신 "없음"으로 나오던 문제 수정
