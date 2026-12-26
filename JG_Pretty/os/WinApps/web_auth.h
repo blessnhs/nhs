@@ -48,8 +48,8 @@ typedef struct {
 
     /* Active OAuth tokens + Google Profile */
     int       oauthSignedIn;
-    char      accessToken[512];
-    char      refreshToken[256];
+    char      accessToken[2048];
+    char      refreshToken[512];
     uint64_t  tokenExpireUnix;
 
     char      userName[64];

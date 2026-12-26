@@ -8407,8 +8407,8 @@ static int auth_oauth_refresh_if_needed(void)
         return 1;
     if (!g_auth->refreshToken[0] || !g_auth->clientId[0]) return (g_auth->accessToken[0] != '\0');
 
-    char body[768];
-    char ecid[256], esec[160], ert[384];
+    char body[2400];
+    char ecid[256], esec[160], ert[1600];
     url_encode(g_auth->clientId, ecid, sizeof(ecid));
     url_encode(g_auth->clientSecret, esec, sizeof(esec));
     url_encode(g_auth->refreshToken, ert, sizeof(ert));
@@ -8422,7 +8422,7 @@ static int auth_oauth_refresh_if_needed(void)
     if (http_fetch_ex("https://oauth2.googleapis.com/token", body,
                       "application/x-www-form-urlencoded", 0, 0, r, 8000) && r->body)
     {
-        char at[512];
+        char at[2048];
         if (wa_json_extract_str((const char*)r->body, "access_token", at, sizeof(at)))
         {
             s_copy(g_auth->accessToken, at, sizeof(g_auth->accessToken));
@@ -8440,7 +8440,7 @@ static int auth_oauth_refresh_if_needed(void)
 static void auth_oauth_fetch_profile(void)
 {
     if (!g_auth || !auth_oauth_refresh_if_needed()) return;
-    char hdr[600];
+    char hdr[2200];
     snprintf(hdr, sizeof(hdr), "Authorization: Bearer %s\r\n", g_auth->accessToken);
 
     HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
@@ -8549,7 +8549,7 @@ static int auth_oauth_poll_token(void)
                       "application/x-www-form-urlencoded", 0, 0, r, 7000) && r->body)
     {
         const char* js = (const char*)r->body;
-        char at[512], rt[256], err[64];
+        char at[2048], rt[512], err[120];
         if (wa_json_extract_str(js, "access_token", at, sizeof(at)))
         {
             s_copy(g_auth->accessToken, at, sizeof(g_auth->accessToken));
@@ -8571,7 +8571,9 @@ static int auth_oauth_poll_token(void)
             else if (!s_ieq(err, "authorization_pending"))
             {
                 g_auth->devicePending = 0;
-                snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg), "OAuth status: %s", err);
+                if (s_ieq(err, "access_denied")) s_copy(err, "the request was refused on the phone / PC", sizeof(err));
+                else if (!wa_json_extract_str(js, "error_description", err, sizeof(err))) wa_json_extract_str(js, "error", err, sizeof(err));
+                snprintf(g_auth->lastMsg, sizeof(g_auth->lastMsg), "Google sign-in failed: %s", err);
             }
         }
     }
@@ -8783,6 +8785,17 @@ static int parse_yt_api_videos(const char* json, DWORD len, YT_VIDEO_ITEM* items
     return count;
 }
 
+/* An empty list, or the reason why Google refused to send it */
+static void yt_account_note(TAB_STATE* t, const HTTP_RESP* r, const char* empty)
+{
+    char why[400], line[440];
+    const char* e = r->body ? strstr((const char*)r->body, "\"error\"") : 0;
+    if (!r->body) snprintf(line, sizeof(line), "Network error: %s", r->errorMsg);
+    else if (e && wa_json_extract_str(e, "message", why, sizeof(why))) snprintf(line, sizeof(line), "Google refused: %s", why);
+    else s_copy(line, empty, sizeof(line));
+    doc_add_simple(t, line, LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+}
+
 static void load_yt_account_feed(TAB_STATE* t, const char* route)
 {
     if (!g_auth || !wa_has_google_session(g_auth))
@@ -8803,7 +8816,7 @@ static void load_yt_account_feed(TAB_STATE* t, const char* route)
     /* OAuth Data API v3 path */
     if (g_auth->oauthSignedIn && auth_oauth_refresh_if_needed())
     {
-        char hdr[600];
+        char hdr[2200];
         snprintf(hdr, sizeof(hdr), "Authorization: Bearer %s\r\n", g_auth->accessToken);
         HTTP_RESP* r = (HTTP_RESP*)malloc(sizeof(HTTP_RESP));
         if (!r) return;
@@ -8833,14 +8846,14 @@ static void load_yt_account_feed(TAB_STATE* t, const char* route)
                         url_encode(chTitle, eq, sizeof(eq));
                         snprintf(searchUrl, sizeof(searchUrl), "https://www.youtube.com/results?search_query=%s", eq);
                         short lk = doc_add_link(t, searchUrl);
-                        snprintf(lineTxt, sizeof(lineTxt), "%d. %s — Browse Channel Videos", shown + 1, chTitle);
+                        snprintf(lineTxt, sizeof(lineTxt), "%d. %s - Browse Channel Videos", shown + 1, chTitle);
                         doc_add_simple(t, lineTxt, LK_TEXT, 1, 0, SF_BOLD, 0, 0, 0, 0, lk, -1, 0);
                         shown++;
                     }
                     p = sn + 10;
                 }
                 if (shown == 0)
-                    doc_add_simple(t, "No subscriptions found on this Google account.", LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+                    yt_account_note(t, r, "No subscriptions found on this Google account.");
             }
         }
         else if (s_ieq(route, "about:yt-playlists"))
@@ -8875,7 +8888,7 @@ static void load_yt_account_feed(TAB_STATE* t, const char* route)
                     p = sn + 10;
                 }
                 if (shown == 0)
-                    doc_add_simple(t, "No playlists found on this account.", LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+                    yt_account_note(t, r, "No playlists found on this account.");
             }
         }
         else if (s_istarts(route, "about:yt-pl?"))
@@ -8892,7 +8905,7 @@ static void load_yt_account_feed(TAB_STATE* t, const char* route)
                 YT_VIDEO_ITEM* items = (YT_VIDEO_ITEM*)calloc(12, sizeof(YT_VIDEO_ITEM));
                 int cnt = items ? parse_yt_api_videos((const char*)r->body, r->bodyLen, items, 12, 1) : 0;
                 if (cnt > 0) yt_append_video_grid(t, items, cnt, 12);
-                else doc_add_simple(t, "Playlist is empty or private.", LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+                else yt_account_note(t, r, "Playlist is empty or private.");
                 if (items) free(items);
             }
         }
@@ -8906,11 +8919,12 @@ static void load_yt_account_feed(TAB_STATE* t, const char* route)
                 YT_VIDEO_ITEM* items = (YT_VIDEO_ITEM*)calloc(12, sizeof(YT_VIDEO_ITEM));
                 int cnt = items ? parse_yt_api_videos((const char*)r->body, r->bodyLen, items, 12, 0) : 0;
                 if (cnt > 0) yt_append_video_grid(t, items, cnt, 12);
-                else doc_add_simple(t, "No liked videos returned.", LK_QUOTE, 1, 0, 0, 0, 0, 0, 0, -1, -1, 0);
+                else yt_account_note(t, r, "No liked videos returned.");
                 if (items) free(items);
             }
         }
         if (r->body) free(r->body);
+        else yt_account_note(t, r, "");
         free(r);
         doc_compute_layout(t);
         snprintf(t->status, sizeof(t->status), "YouTube Account (%s) | %s",
@@ -11973,7 +11987,7 @@ static LRESULT BrowserWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (g_auth && g_auth->devicePending && (now - g_auth->lastPollTickMs) >= (DWORD)(g_auth->pollIntervalSec * 1000))
         {
             g_auth->lastPollTickMs = now;
-            if (auth_oauth_poll_token() && g_tabCount > 0)
+            if ((auth_oauth_poll_token() || !g_auth->devicePending) && g_tabCount > 0)
             {
                 if (s_ieq(g_tabs[g_activeTab]->url, "about:account"))
                     load_about_account(g_tabs[g_activeTab]);
