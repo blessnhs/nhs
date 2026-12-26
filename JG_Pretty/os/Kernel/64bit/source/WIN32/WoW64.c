@@ -218,6 +218,43 @@ missing:
     return stub;
 }
 
+// A line in the log every five seconds (after a minute: every minute): how much was read, and which function every
+// thread called last (* = it has not returned). Shows where a game stands that shows nothing.
+extern QWORD g_qwStreamAsked, g_qwStreamDisk;
+extern DWORD g_dwStreamReads;
+static void wow_note_run(WOW64_STATE* st, DWORD now)
+{
+    char line[240];
+    int i, o = 0;
+    DWORD was = st->runTick;
+    if (st->runLines >= 40 || now - was < (now - st->runStart < 60000 ? 5000U : 60000U)) return;
+    if (!__sync_bool_compare_and_swap(&st->runTick, was, now)) return;
+    st->runLines++;
+    line[0] = '\0';
+    for (i = 0; i < 16 && o < (int)sizeof(line) - 60; i++)
+    {
+        DWORD c = st->runThread[i].call, k = (c & 0x7FFFFFFF) - 1;
+        if (!st->runThread[i].tid || !c || k >= (DWORD)st->thunkCount) continue;
+        SPrintf(line + o, " %u:%.32s%s", st->runThread[i].tid, st->thunks[k].name ? st->thunks[k].name : "COM", (c >> 31) ? "*" : "");
+        o += (int)strlen(line + o);
+    }
+    DebugLog_Write("WOW64", "RUN %us opened=%u read=%uMB disk=%uMB/%u%s", (now - st->runStart) / 1000, st->runOpens,
+                   (DWORD)(g_qwStreamAsked >> 20), (DWORD)(g_qwStreamDisk >> 20), g_dwStreamReads, line);
+    if (st->runFile[0]) DebugLog_Write("WOW64", "RUN last file %.95s", st->runFile);
+}
+
+static DWORD* wow_note_thread(WOW64_STATE* st)
+{
+    DWORD tid = wow_teb()[9];
+    int i;
+    for (i = 0; i < 16; i++)
+    {
+        if (st->runThread[i].tid == tid) return &st->runThread[i].call;
+        if (!st->runThread[i].tid && __sync_bool_compare_and_swap(&st->runThread[i].tid, 0, tid)) return &st->runThread[i].call;
+    }
+    return NULL;
+}
+
 // Called by WoW64Trampoline.asm for every API call of a 32-bit program
 QWORD WoW64_DispatchAPI(DWORD thunkIdx, DWORD* a)
 {
@@ -225,6 +262,11 @@ QWORD WoW64_DispatchAPI(DWORD thunkIdx, DWORD* a)
     if (thunkIdx >= (DWORD)st->thunkCount) return 0;
     WOW64_THUNK_ENTRY* e = &st->thunks[thunkIdx];
     QWORD ret = 0;
+    DWORD now = (DWORD)GetTickCount();
+    DWORD* note = wow_note_thread(st);
+    if (!st->runStart) st->runStart = st->runTick = now ? now : 1;
+    if (note) *note = (thunkIdx + 1) | 0x80000000U;
+    wow_note_run(st, now);
     if (e->custom)
         ret = e->custom(a);
     else if (e->fn64)
@@ -242,6 +284,7 @@ QWORD WoW64_DispatchAPI(DWORD thunkIdx, DWORD* a)
         SPrintf(text, "Windows function not supported:\n%.100s", e->name);
         wow_fatal(text);
     }
+    if (note) *note = thunkIdx + 1;
     DWORD popBytes = e->isCdecl ? 0U : ((DWORD)e->argCount * 4U);
     return ((QWORD)popBytes << 32) | (ret & 0xFFFFFFFFULL);
 }

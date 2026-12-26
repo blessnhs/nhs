@@ -857,14 +857,19 @@ static int show(void* hwnd)
         GetClientRect(hwnd, &r);
         if (dc) { StretchDIBits(dc, 0, 0, r.r, r.b, 0, 0, m->w, m->h, m->bits, bi, 0, 0x00CC0020); ReleaseDC(hwnd, dc); }
     }
-    // a line in the log every ten seconds
+    // a line in the log: every two seconds at first, then every ten; "lit" is how many of 1000 points are not black
     D.frames++;
     u32 t = GetTickCount();
-    if (t - D.frameTick >= 10000)
+    static int lines;
+    if (!D.frameTick) OutputDebugStringA("d3d9: first picture\n");
+    if (!D.frameTick || t - D.frameTick >= (lines < 10 ? 2000u : 10000u))
     {
-        char s[160]; int i = 0; u32 q[5] = { D.frames * 10000 / (t - D.frameTick), (g.tris - D.frameTris) / D.frames, (u32)g.threads, g9.runs, g9.cpuParts };
-        static const char* const name[5] = { "d3d9: frames/s x10 ", ", triangles ", ", cores ", ", graphics batches ", ", parts by the processor " };
-        for (int k = 0; k < (g9.on ? 5 : 3); k++) { const char* p = name[k]; while (*p) s[i++] = *p++; char b[12]; int j = 12; u32 v = q[k]; do { b[--j] = (char)('0' + v % 10); v /= 10; } while (v); while (j < 12) s[i++] = b[j++]; }
+        u32 lit = 0;
+        for (y = 0; y < 1000; y++) if (*(const u32*)(m->bits + (u32)((y * 37 % 1000) * m->h / 1000) * m->pitch + (u32)(y * m->w / 1000) * 4) & 0xFFFFFF) lit++;
+        lines++;
+        char s[200]; int i = 0; u32 q[6] = { D.frames * 10000 / (t - D.frameTick), (g.tris - D.frameTris) / D.frames, (u32)g.threads, lit, g9.runs, g9.cpuParts };
+        static const char* const name[6] = { "d3d9: frames/s x10 ", ", triangles ", ", cores ", ", lit ", ", graphics batches ", ", parts by the processor " };
+        for (int k = 0; k < (g9.on ? 6 : 4); k++) { const char* p = name[k]; while (*p) s[i++] = *p++; char b[12]; int j = 12; u32 v = q[k]; do { b[--j] = (char)('0' + v % 10); v /= 10; } while (v); while (j < 12) s[i++] = b[j++]; }
         s[i++] = '\n'; s[i] = 0;
         if (D.frameTick) OutputDebugStringA(s);
         D.frames = 0; g9.runs = g9.cpuParts = 0; D.frameTick = t; D.frameTris = g.tris;

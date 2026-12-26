@@ -761,6 +761,8 @@ H(CreateFileA)
     BOOL had = (a[4] == W32_OPEN_EXISTING) ? TRUE : file_exists(n);
     if (a[4] == W32_CREATE_NEW && had) ERR(80, INVALID32);
     QWORD h = W64("CreateFileA", n, a[1], a[2], 0, a[4], a[5], 0);
+    st->runOpens++;
+    copyn(st->runFile, n, sizeof(st->runFile));
     if ((DWORD)h == INVALID32)
     {
         BOOL exists = file_exists(n);

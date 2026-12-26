@@ -98,6 +98,10 @@ typedef struct WOW64_STATE {
     DWORD             nextTimerId;
     DWORD             mmTimers[16];  // thread handles of timeSetEvent
     BYTE              hostent32[512];
+    // what the program is doing, for the log
+    DWORD             runStart, runTick, runLines, runOpens;
+    char              runFile[96];
+    struct { DWORD tid, call; } runThread[16];      // call: thunk number + 1, bit 31 = still inside
 } WOW64_STATE;
 
 #define WOW64_NAMES_BYTES  32768

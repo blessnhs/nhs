@@ -115,9 +115,11 @@ typedef struct {
     BOOL        eof;
     BOOL        streaming;
     BYTE*       cacheBuf;
-    QWORD       cacheOff;
-    DWORD       cacheLen;
-    DWORD       cacheCap;
+    DWORD       cacheCap;       // cacheBuf is divided into parts of 64 KB
+    struct { QWORD off; DWORD len, use; } part[8];
+    QWORD       cacheEnd;       // where the last read of the disk ended
+    DWORD       cacheRun;       // how many reads went on from there
+    DWORD       cacheUse;
     VFS_WRITER* update;     // JG_OpenUpdate: writes go straight into the file on the disk
 } WIN32_FILE;
 

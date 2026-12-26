@@ -597,8 +597,6 @@ static W32_HANDLE WIN32_ABI w32_CreateFileA(const char* lpFileName, DWORD dwAcce
                 f->cacheBuf = (BYTE*)AllocateMemory(65536);
                 f->cacheCap = f->cacheBuf ? 65536U : 0U;
             }
-            f->cacheOff = 0;
-            f->cacheLen = 0;
             f->pos = 0; f->used = TRUE; f->eof = FALSE;
             return (W32_HANDLE)(H_FILE_BASE + (QWORD)slot);
         }
@@ -669,6 +667,69 @@ static void w32_lock_file_io(void)
     Lock(&gs_fileIoLock);
 }
 
+// Reads of large files. Game archives are read in small pieces all over the file, often in a few places by turns:
+// a jump fetches 16 KB, going on from there 64 KB, and a long run the whole buffer.
+#define STREAM_PART 65536U
+QWORD g_qwStreamAsked, g_qwStreamDisk;      // bytes, for the log
+DWORD g_dwStreamReads;
+
+static BOOL w32_stream_read(WIN32_FILE* f, BYTE* out, DWORD n, DWORD* done)
+{
+    DWORD parts = f->cacheBuf ? f->cacheCap / STREAM_PART : 0;
+    if (parts > 8) parts = 8;
+    g_qwStreamAsked += n;
+    while (n > 0)
+    {
+        DWORD i, slot = 0;
+        for (i = 0; i < parts; i++)
+            if (f->pos >= f->part[i].off && f->pos < f->part[i].off + f->part[i].len) break;
+        if (i < parts)
+        {
+            DWORD in = (DWORD)(f->pos - f->part[i].off), k = f->part[i].len - in;
+            if (k > n) k = n;
+            MemCpy(out, f->cacheBuf + i * STREAM_PART + in, (int)k);
+            f->part[i].use = ++f->cacheUse;
+            f->pos += k; out += k; n -= k; *done += k;
+            continue;
+        }
+        QWORD start = f->pos & ~4095ULL, got = 0, len;
+        f->cacheRun = f->pos == f->cacheEnd ? f->cacheRun + 1 : 0;
+        g_dwStreamReads++;
+        if (parts == 0 || n >= STREAM_PART)
+        {
+            if (!VFS_ReadFileAt(f->path, f->pos, out, n, &got)) return *done > 0;
+            f->pos += got; *done += (DWORD)got;
+            f->cacheEnd = f->pos;
+            g_qwStreamDisk += got;
+            return TRUE;
+        }
+        // a part that holds more than 64 KB covers the others
+        if (f->part[0].len > STREAM_PART) f->part[0].len = STREAM_PART;
+        if (f->cacheRun >= 3 && parts > 1)
+        {
+            for (i = 0; i < parts; i++) f->part[i].len = 0;
+            len = (QWORD)parts * STREAM_PART;
+        }
+        else
+        {
+            for (i = 1; i < parts; i++)
+                if (f->part[i].len == 0 ? f->part[slot].len != 0 : (f->part[slot].len != 0 && f->part[i].use < f->part[slot].use)) slot = i;
+            len = f->cacheRun ? STREAM_PART : 16384;
+            if (f->pos - start + n > len) len = STREAM_PART;
+        }
+        if (len > f->size - start) len = f->size - start;
+        f->part[slot].len = 0;
+        if (!VFS_ReadFileAt(f->path, start, f->cacheBuf + slot * STREAM_PART, len, &got)) return *done > 0;
+        g_qwStreamDisk += got;
+        f->part[slot].off = start;
+        f->part[slot].len = (DWORD)got;
+        f->part[slot].use = ++f->cacheUse;
+        f->cacheEnd = start + got;
+        if (start + got <= f->pos) return TRUE;     // the file is shorter than it was
+    }
+    return TRUE;
+}
+
 static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nBytes,
                                        DWORD* lpRead, void* lpOv)
 {
@@ -702,52 +763,12 @@ static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nByt
             Unlock(&gs_fileIoLock);
             return 1;
         }
-        if (f->cacheBuf && f->cacheLen > 0 &&
-            f->pos >= f->cacheOff && f->pos + toRead <= f->cacheOff + f->cacheLen)
-        {
-            MemCpy(lpBuf, f->cacheBuf + (DWORD)(f->pos - f->cacheOff), (int)toRead);
-            f->pos += toRead;
-            if (lpRead) *lpRead = toRead;
-            Unlock(&gs_fileIoLock);
-            return 1;
-        }
-        DWORD cacheCap = f->cacheCap ? f->cacheCap : 65536U;
-        if (f->cacheBuf && toRead <= (cacheCap >> 1))
-        {
-            QWORD got = 0;
-            QWORD fetchLen = cacheCap;
-            // Little ahead when the program jumps around in the file (game archives)
-            if (f->pos != f->cacheOff + f->cacheLen && fetchLen > 65536) fetchLen = (toRead > 65536) ? toRead : 65536;
-            if (fetchLen > avail) fetchLen = avail;
-            if (!VFS_ReadFileAt(f->path, f->pos, f->cacheBuf, fetchLen, &got))
-            {
-                if (lpRead) *lpRead = 0;
-                Unlock(&gs_fileIoLock);
-                return 0;
-            }
-            f->cacheOff = f->pos;
-            f->cacheLen = (DWORD)got;
-            DWORD copied = (got < toRead) ? (DWORD)got : toRead;
-            if (copied > 0) MemCpy(lpBuf, f->cacheBuf, (int)copied);
-            f->pos += copied;
-            if (copied < toRead) f->eof = TRUE;
-            if (lpRead) *lpRead = copied;
-            Unlock(&gs_fileIoLock);
-            return 1;
-        }
-        QWORD got = 0;
-        if (!VFS_ReadFileAt(f->path, f->pos, lpBuf, toRead, &got))
-        {
-            if (lpRead) *lpRead = 0;
-            Unlock(&gs_fileIoLock);
-            return 0;
-        }
-        DWORD copied = (DWORD)got;
-        f->pos += copied;
+        DWORD copied = 0;
+        BOOL ok = w32_stream_read(f, (BYTE*)lpBuf, toRead, &copied);
         if (copied < toRead) f->eof = TRUE;
         if (lpRead) *lpRead = copied;
         Unlock(&gs_fileIoLock);
-        return 1;
+        return ok ? 1 : 0;
     }
     MemCpy(lpBuf, f->data + f->pos, (int)toRead);
     f->pos += toRead;
@@ -770,7 +791,7 @@ static W32_BOOL WIN32_ABI w32_WriteFile(W32_HANDLE hFile, const void* lpBuf, DWO
     {
         w32_lock_file_io();
         BOOL done = VFS_UpdaterWriteAt(f->update, f->pos, lpBuf, nBytes);
-        f->cacheLen = 0;
+        MemSet(f->part, 0, sizeof(f->part));
         if (done) f->pos += nBytes;
         Unlock(&gs_fileIoLock);
         if (lpWritten) *lpWritten = done ? nBytes : 0;
