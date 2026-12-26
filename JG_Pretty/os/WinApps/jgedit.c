@@ -10,6 +10,7 @@
  */
 #include "jgapp.h"
 #include "utf8_euckr.h"
+#include "run_print.h"
 
 DLLIMP int JG_ImeIsKorean(void);
 DLLIMP int JG_ImeToggle(void);
@@ -26,7 +27,7 @@ DLLIMP int JG_ImeToggle(void);
 #define TAB_COLS 4
 
 enum { ENC_UTF8, ENC_KR, ENC_VIEW };
-enum { ID_NEW = 1, ID_OPEN, ID_SAVE, ID_SAVEAS, ID_UNDO, ID_REDO, ID_FIND, ID_LANG };
+enum { ID_NEW = 1, ID_OPEN, ID_SAVE, ID_SAVEAS, ID_UNDO, ID_REDO, ID_FIND, ID_PRINT, ID_LANG };
 enum { BAR_NONE, BAR_FIND, BAR_GOTO };
 
 typedef struct { int pos, delLen, insLen; char* text; } EDIT;  /* text = removed bytes, then added bytes */
@@ -52,7 +53,7 @@ static int g_queryLen;
 static const BUTTON g_buttons[] = {
     {8, 7, 56, 26, ID_NEW, "새 글"}, {68, 7, 56, 26, ID_OPEN, "열기"}, {128, 7, 56, 26, ID_SAVE, "저장"},
     {188, 7, 104, 26, ID_SAVEAS, "새 이름 저장"}, {304, 7, 72, 26, ID_UNDO, "되돌리기"},
-    {380, 7, 72, 26, ID_REDO, "다시하기"}, {464, 7, 56, 26, ID_FIND, "찾기"}, {736, 7, 56, 26, ID_LANG, ""}
+    {380, 7, 72, 26, ID_REDO, "다시하기"}, {464, 7, 56, 26, ID_FIND, "찾기"}, {524, 7, 56, 26, ID_PRINT, "인쇄"}, {736, 7, 56, 26, ID_LANG, ""}
 };
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
@@ -740,6 +741,10 @@ static void command(int id)
         case ID_UNDO: undo_step(0); break;
         case ID_REDO: undo_step(1); break;
         case ID_FIND: g_bar = g_bar == BAR_FIND ? BAR_NONE : BAR_FIND; g_queryLen = 0; g_query[0] = 0; break;
+        case ID_PRINT:                  /* what is printed is the file, so it is saved before */
+            if (g_dirty || !g_path[0]) { if (g_path[0]) save_file(g_path); else save_as(); }
+            if (g_path[0] && !g_dirty && !run_print(g_path)) str_copy(g_status, "인쇄 앱을 열지 못했습니다.", sizeof(g_status));
+            break;
         case ID_LANG: JG_ImeToggle(); break;
     }
 }

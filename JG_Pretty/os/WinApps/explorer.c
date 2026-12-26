@@ -145,6 +145,7 @@ DLLIMP DWORD   SetTextColor(HDC hdc, DWORD color);
 DLLIMP int     TextOutA(HDC hdc, int x, int y, const char* str, int len);
 DLLIMP DWORD   GetTickCount(void);
 DLLIMP char*   GetCommandLineA(void);
+#include "run_print.h"
 DLLIMP void    GetLocalTime(SYSTEMTIME* st);
 DLLIMP void*   CreateFileA(const char* name, DWORD access, DWORD share, void* sec, DWORD disp, DWORD flags, void* tmpl);
 DLLIMP int     ReadFile(void* h, void* buf, DWORD len, DWORD* done, void* ov);
@@ -228,7 +229,7 @@ DLLIMP int     snprintf(char* buf, size_t cap, const char* fmt, ...);
 #define COL_DANGER     RGB_W32(200, 45, 45)
 
 enum { B_BACK, B_FWD, B_UP, B_RELOAD, B_NEWDIR, B_NEWFILE, B_CUT, B_COPY, B_PASTE,
-       B_RENAME, B_DELETE, B_PROPS, B_RESTORE, B_EMPTY, B_SMALL, B_BIG, B_MAX, B_COUNT };
+       B_RENAME, B_DELETE, B_PROPS, B_PRINT, B_RESTORE, B_EMPTY, B_SMALL, B_BIG, B_MAX, B_COUNT };
 enum { IN_NONE, IN_SEARCH, IN_PATH, IN_RENAME };
 enum { DLG_NONE, DLG_DELETE, DLG_PROPS, DLG_EMPTY };
 enum { SORT_NAME, SORT_TYPE, SORT_SIZE };
@@ -1036,7 +1037,7 @@ static int button_on(int id)
     if (in_trash())
         switch (id)
         {
-            case B_UP: case B_NEWDIR: case B_NEWFILE: case B_CUT: case B_COPY: case B_PASTE: case B_RENAME: return 0;
+            case B_PRINT: case B_UP: case B_NEWDIR: case B_NEWFILE: case B_CUT: case B_COPY: case B_PASTE: case B_RENAME: return 0;
             case B_EMPTY: return g.count > 0;
             case B_RESTORE: return n > 0;
         }
@@ -1050,6 +1051,7 @@ static int button_on(int id)
         case B_RENAME: return n == 1 && !readonly && g.count < MAX_ENTRIES;
         case B_CUT: case B_DELETE: return n > 0 && !readonly;
         case B_RESTORE: case B_EMPTY: return 0;
+        case B_PRINT: return n == 1 && g.cur < g.viewCount && !g.entry[g.view[g.cur]].isDir;
         case B_COPY: case B_PROPS: return n > 0;
         default: return 1;
     }
@@ -1328,6 +1330,12 @@ static void press(int id)
             if (in_trash() || is_network(g.path) || GetKeyState(VK_SHIFT) || (strlen(g.path) > 12 && s_contains(g.path, ":/" TRASH_DIR "/"))) open_dialog(DLG_DELETE);
             else { end_input(); trash_selected(); }
             break;
+        case B_PRINT:
+        {
+            char full[MAX_PATH_LEN];
+            if (join(full, g.path, g.entry[g.view[g.cur]].name)) say(run_print(full) ? "인쇄 앱을 열었습니다." : "인쇄 앱을 열지 못했습니다.");
+            break;
+        }
         case B_RESTORE: restore_items(0); break;
         case B_EMPTY:   open_dialog(DLG_EMPTY); break;
         case B_PROPS:   open_dialog(DLG_PROPS); break;
@@ -1637,13 +1645,13 @@ typedef struct { int id; const char* label; const char* key; } MENU_ITEM;
 static const MENU_ITEM kFileMenu[] = {
     { -1, "열기", "Enter" }, { B_CUT, "잘라내기", "Ctrl+X" }, { B_COPY, "복사", "Ctrl+C" }, { B_PASTE, "붙여넣기", "Ctrl+V" },
     { B_RENAME, "이름 변경", "F2" }, { B_DELETE, "삭제", "Del" }, { B_NEWDIR, "새 폴더", "" }, { B_NEWFILE, "새 파일", "" },
-    { B_PROPS, "속성", "" }
+    { B_PRINT, "인쇄", "" }, { B_PROPS, "속성", "" }
 };
 static const MENU_ITEM kTrashMenu[] = {
     { B_RESTORE, "복원", "Enter" }, { B_DELETE, "완전히 삭제", "Del" }, { B_PROPS, "속성", "" }, { B_EMPTY, "휴지통 비우기", "" }
 };
 #define kMenu      (in_trash() ? kTrashMenu : kFileMenu)
-#define MENU_COUNT (in_trash() ? 4 : 9)
+#define MENU_COUNT (in_trash() ? 4 : 10)
 
 static int menu_on(int i)
 {

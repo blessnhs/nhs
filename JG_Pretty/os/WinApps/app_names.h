@@ -24,6 +24,7 @@ static const AppName appNames[] = {
     {"netshare.exe","공유 폴더","다른 PC와 NAS의 폴더 연결",0},
     {"paint.exe","그림판","그리기, 글자, 자르기",0},
     {"pdfviewer.exe","PDF 보기","PDF 문서 읽기",0},
+    {"print.exe","인쇄","글, 그림, PDF를 네트워크 프린터로",0},
     {"ppsspp.exe","PSP 게임","PPSSPP 에뮬레이터",0},
     {"screenshot.exe","화면 캡처","화면을 PNG로 저장",0},
     {"selftest.exe","하드웨어 점검","장치 시험과 결과 파일",0},

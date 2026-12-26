@@ -133,6 +133,7 @@ DLLIMP int ReadFile(HANDLE, void*, DWORD, DWORD*, void*);
 DLLIMP int CloseHandle(HANDLE);
 DLLIMP DWORD GetFileSize(HANDLE, DWORD*);
 DLLIMP const char* GetCommandLineA(void);
+#include "run_print.h"
 DLLIMP int wsprintfA(char*, const char*, ...);
 DLLIMP void ExitProcess(UINT);
 DLLIMP void* malloc(size_t);
@@ -852,8 +853,11 @@ static int render_page(HDC dc)
     return 1;
 }
 
+static char openPath[PATH_CAP];
+
 static void load_file(const char* path)
 {
+    int length=0;
     Document incoming={0};
     if(!open_document(&incoming,path))
     {
@@ -868,6 +872,8 @@ static void load_file(const char* path)
     zoomFactor=100;
     panX=panY=0;
     notice=0;
+    while(path[length] && length<PATH_CAP-1) { openPath[length]=path[length]; ++length; }
+    openPath[length]=0;
 }
 
 static void open_dialog(HWND window)
@@ -955,15 +961,15 @@ static void paint_window(HWND window)
     EndPaint(window,&ps);
 }
 
-enum { OPEN_PDF=101, PREVIOUS, NEXT, ZOOM_OUT, ZOOM_IN, FIT };
+enum { OPEN_PDF=101, PREVIOUS, NEXT, ZOOM_OUT, ZOOM_IN, FIT, PRINT };
 static LRESULT ViewerWndProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
 {
     switch(message)
     {
         case WM_CREATE:
         {
-            static const char* labels[]={"Open PDF...", "Previous", "Next", "Zoom -", "Zoom +", "Fit"};
-            for(int i=0;i<6;++i)
+            static const char* labels[]={"Open PDF...", "Previous", "Next", "Zoom -", "Zoom +", "Fit", "Print"};
+            for(int i=0;i<7;++i)
                 CreateWindowExA(0,"BUTTON",labels[i],WS_CHILD|WS_VISIBLE,8+92*i,7,86,28,
                                 window,(HMENU)(long long)(OPEN_PDF+i),0,0);
             return 0;
@@ -978,6 +984,7 @@ static LRESULT ViewerWndProc(HWND window,UINT message,WPARAM wp,LPARAM lp)
                 case ZOOM_OUT: zoom(-1);break;
                 case ZOOM_IN: zoom(1);break;
                 case FIT: zoomFactor=100;panX=panY=0;break;
+                case PRINT: if(document.count && !run_print(openPath)) notice="Could not start the print app.";break;
             }
             break;
         case WM_KEYDOWN:

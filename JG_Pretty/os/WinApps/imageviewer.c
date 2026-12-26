@@ -138,6 +138,7 @@ DLLIMP int     MoveToEx(HDC hdc, int x, int y, POINT* prev);
 DLLIMP int     LineTo(HDC hdc, int x, int y);
 DLLIMP HINSTANCE GetModuleHandleA(const char* name);
 DLLIMP char*   GetCommandLineA(void);
+#include "run_print.h"
 DLLIMP HANDLE  CreateFileA(const char* name, DWORD acc, DWORD share, void* sec, DWORD disp, DWORD flg, HANDLE tmpl);
 DLLIMP int     ReadFile(HANDLE h, void* buf, DWORD n, DWORD* rd, void* ov);
 DLLIMP int     CloseHandle(HANDLE h);
@@ -183,7 +184,7 @@ static char    g_sibs[MAX_SIBLINGS][MAX_PATH_LEN];
 static int     g_sibCount = 0;
 static int     g_sibIdx = -1;
 
-static RECT g_rcOpen, g_rcPrev, g_rcNext, g_rcFit, g_rc100, g_rcZoomOut, g_rcZoomIn;
+static RECT g_rcOpen, g_rcPrev, g_rcNext, g_rcFit, g_rc100, g_rcZoomOut, g_rcZoomIn, g_rcPrint;
 
 static int pt_in(const RECT* r, int x, int y)
 {
@@ -454,7 +455,8 @@ static void paint_all(void)
     g_rcFit     = (RECT){ bx, 7, bx + 52, 35 }; bx += 58;
     g_rc100     = (RECT){ bx, 7, bx + 54, 35 }; bx += 60;
     g_rcZoomOut = (RECT){ bx, 7, bx + 38, 35 }; bx += 44;
-    g_rcZoomIn  = (RECT){ bx, 7, bx + 38, 35 };
+    g_rcZoomIn  = (RECT){ bx, 7, bx + 38, 35 }; bx += 44;
+    g_rcPrint   = (RECT){ bx, 7, bx + 60, 35 };
 
     draw_btn(dc, &g_rcOpen,    "Open", RGB_W32(37, 99, 235), fg, accent);
     draw_btn(dc, &g_rcPrev,    "Prev", RGB_W32(30, 44, 72), fg, border);
@@ -463,6 +465,7 @@ static void paint_all(void)
     draw_btn(dc, &g_rc100,     "100%", (!g_fitMode && g_zoomPct == 100) ? accent : RGB_W32(30, 44, 72), (!g_fitMode && g_zoomPct == 100) ? bg : fg, border);
     draw_btn(dc, &g_rcZoomOut, "-",    RGB_W32(30, 44, 72), fg, border);
     draw_btn(dc, &g_rcZoomIn,  "+",    RGB_W32(30, 44, 72), fg, border);
+    draw_btn(dc, &g_rcPrint,   "Print", RGB_W32(30, 44, 72), fg, border);
 
     char zbuf[32];
     if (g_fitMode) s_copy(zbuf, "FIT", sizeof(zbuf));
@@ -563,6 +566,12 @@ static LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (pt_in(&g_rc100, mx, my))  { g_fitMode = 0; g_zoomPct = 100; g_panX = 0; g_panY = 0; InvalidateRect(hwnd, 0, 0); return 0; }
         if (pt_in(&g_rcZoomOut, mx, my)) { adjust_zoom(-20); return 0; }
         if (pt_in(&g_rcZoomIn, mx, my))  { adjust_zoom(20); return 0; }
+        if (pt_in(&g_rcPrint, mx, my))
+        {
+            if (g_bgra && !run_print(g_curPath)) s_copy(g_status, "Could not start the print app", sizeof(g_status));
+            InvalidateRect(hwnd, 0, 0);
+            return 0;
+        }
         if (my >= TOOLBAR_H && my < g_ch - STATUS_H && g_bgra)
         {
             g_dragging = 1;

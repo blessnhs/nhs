@@ -1,6 +1,8 @@
 # 작업 내역
 
 ## 2026-12-26
+- **네트워크 인쇄 추가** (`WinApps/print.c`, `print_core.h`, `Doc/JGOS_OS기능_7가지.md`): 새 앱 "인쇄". 드라이버 없이 IPP(PWG Raster, Apple Raster)로 글, 그림, PDF 인쇄. 프린터 자동 찾기(mDNS), 용지, 컬러, 양면, 부수, 미리 보기. 문서 편집기, 이미지 보기, PDF 보기, 탐색기에 인쇄 단추
+  - CUPS 시험용 프린터와 QEMU에서 확인. 실제 프린터는 미확인
 - **공유 폴더(SMB) 연결 추가** (`FS/smb.c`, `WinApps/netshare.c`, `Doc/JGOS_OS기능_7가지.md`): Windows PC, NAS, 리눅스의 공유 폴더를 `Z:`부터의 드라이브로 사용. SMB 2.0.2~3.0.2, NTLMv2, 서명. 새 앱 "공유 폴더", 탐색기와 열기 창에 표시
   - samba 5가지 설정과 QEMU에서 확인. 실제 Windows PC, NAS는 미확인. 암호화를 요구하는 서버는 안 됨
 - **배터리, 화면 밝기, 절전** (`AcpiAml.c`, `Power.c`, `Doc/JGOS_OS기능_7가지.md`): ACPI AML 해석기와 EC 통신을 새로 만들어 배터리를 읽고 작업 표시줄과 설정에 표시. Intel 백라이트(또는 `_BCM`)로 밝기 조절. 화면을 끄는 절전, 덮개와 전원 단추 처리

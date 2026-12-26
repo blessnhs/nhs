@@ -28,7 +28,7 @@ WIN32_LINK = $(LLD_LINK) /machine:x86 /dll /nodefaultlib /safeseh:no /entry:DllM
 .PHONY: all clean
 
 # Note: videoplayer.exe is prebuilt with FFmpeg by videoplayer_build.sh
-all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe wow32test/wow32test.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe clock/clock.exe jgedit/jgedit.exe hexedit/hexedit.exe musicplayer/musicplayer.exe filediff/filediff.exe launcher/launcher.exe calendar/calendar.exe jgtorrent/jgtorrent.exe selftest/selftest.exe filefind/filefind.exe jgmail/jgmail.exe backup/backup.exe calc/calc.exe paint/paint.exe netshare/netshare.exe jgblocks/jgblocks.exe jgrobot/jgrobot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys $(NIC_DRIVERS) $(WIN32_DLLS) d3d9test/d3d9test.exe 
+all: hello/hello.exe wincalc/wincalc.exe winpad/winpad.exe winpaint/winpaint.exe winsnake/winsnake.exe starcraft/starcraft.exe retro32/retro32.exe wow32test/wow32test.exe webbrowser/webbrowser.exe devmgr/devmgr.exe display/display.exe explorer/explorer.exe wifimgr/wifimgr.exe wallpaper/wallpaper.exe taskmgr/taskmgr.exe zipmgr/zipmgr.exe imageviewer/imageviewer.exe pdfviewer/pdfviewer.exe jgdoc/jgdoc.exe jgsheet/jgsheet.exe screenshot/screenshot.exe clock/clock.exe jgedit/jgedit.exe hexedit/hexedit.exe musicplayer/musicplayer.exe filediff/filediff.exe launcher/launcher.exe calendar/calendar.exe jgtorrent/jgtorrent.exe selftest/selftest.exe filefind/filefind.exe jgmail/jgmail.exe backup/backup.exe calc/calc.exe paint/paint.exe netshare/netshare.exe print/print.exe jgblocks/jgblocks.exe jgrobot/jgrobot.exe Drivers/igdkmd64.sys Drivers/Netwtw10.sys Drivers/rtwlane.sys Drivers/rtwlanu.sys Drivers/wlan64.sys $(NIC_DRIVERS) $(WIN32_DLLS) d3d9test/d3d9test.exe 
 
 %.lib: %.def
 	$(LLD_LINK) /def:$< /machine:x64 /out:$@
@@ -232,9 +232,9 @@ display/display.exe: display.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ display.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
 
 explorer.obj: explorer.c utf8_euckr.h
-explorer/explorer.exe: explorer.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+explorer/explorer.exe: explorer.obj kernel32.lib user32.lib gdi32.lib shell32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
-	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ explorer.obj kernel32.lib user32.lib gdi32.lib msvcrt.lib
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /out:$@ explorer.obj kernel32.lib user32.lib gdi32.lib shell32.lib msvcrt.lib
 
 rtw8822b_drv.obj: rtw8822b_drv.c rtw8822b_drv.h rtw8822b_tables.h
 	$(CLANG) $(CFLAGS) -O2 -c -o $@ $<
@@ -260,12 +260,12 @@ zipmgr/zipmgr.exe: zipmgr.obj img_decode.obj kernel32.lib user32.lib gdi32.lib c
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 imageviewer.obj: imageviewer.c img_decode.h
-imageviewer/imageviewer.exe: imageviewer.obj img_decode.obj $(WEBP_OBJS) kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+imageviewer/imageviewer.exe: imageviewer.obj img_decode.obj $(WEBP_OBJS) kernel32.lib user32.lib gdi32.lib comdlg32.lib shell32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
 pdfviewer.obj: pdfviewer.c img_decode.h
-pdfviewer/pdfviewer.exe: pdfviewer.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+pdfviewer/pdfviewer.exe: pdfviewer.obj img_decode.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib shell32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
@@ -296,7 +296,7 @@ clock/clock.exe: clock.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib winmm.
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
-jgedit/jgedit.exe: jgedit.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
+jgedit/jgedit.exe: jgedit.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib shell32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
 
@@ -351,6 +351,14 @@ jgmail.obj: jgapp.h jgfield.h jgtext.h jgnet.h utf8_euckr.h tls_client.h mail_co
 jgmail/jgmail.exe: jgmail.obj tls_client.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib shell32.lib ws2_32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+print.obj: print.c print_core.h jgapp.h jgfield.h jgnet.h utf8_euckr.h tls_client.h web_font.h img_decode.h
+	$(CLANG) $(CFLAGS) -O2 -msse2 -c -o $@ $<
+print/print.exe: print.obj web_font.obj img_decode.obj tls_client.obj $(BROTLI_OBJS) $(WEBP_OBJS) kernel32.lib user32.lib gdi32.lib comdlg32.lib ws2_32.lib msvcrt.lib
+	@mkdir -p $(dir $@)
+	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^
+
+jgedit.obj imageviewer.obj pdfviewer.obj explorer.obj: run_print.h
 
 netshare.obj: jgapp.h jgfield.h utf8_euckr.h
 netshare/netshare.exe: netshare.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib shell32.lib msvcrt.lib
