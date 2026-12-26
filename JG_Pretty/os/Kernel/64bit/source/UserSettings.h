@@ -15,6 +15,8 @@ typedef struct
     int iKeyDelayMs;        // 200..1000, time before the first repetition
     int iKeyRate;           // 2..40 repetitions per second
     int iClock24;           // 1 = 24 hour clock
+    int iNotify;            // 1 = messages appear on the screen, 0 = only in the list
+    int iNotifySound;       // 1 = with a sound
 } USERSETTINGS;
 
 extern USERSETTINGS g_stUserSettings;

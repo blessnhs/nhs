@@ -275,6 +275,9 @@ static void DrawSettingsUI( SETTINGSWINDOW* s )
         y += 26;
         AppButton( s, x, y, 180, "해상도 바꾸기", "display.exe" );
         AppButton( s, x + 192, y, 180, "바탕화면 그림", "wallpaper.exe" );
+        y += 44;
+        y = ChoiceRow( s, x, y, "화면 오른쪽 아래 알림", &u->iNotify, "끄기", "켜기" );
+        y = ChoiceRow( s, x, y, "알림 소리", &u->iNotifySound, "끄기", "켜기" );
     }
     else if( s->iPage == PAGE_SOUND )
     {
@@ -492,7 +495,7 @@ static void Click( SETTINGSWINDOW* s, int mx )
     case ACT_LAUNCH:      Panel_LaunchWinApp( h->pcExe ); break;
     case ACT_DEFAULT:
         UserSettings_Default();
-        SPrintf( s->vcStatus, "마우스, 키보드, 시계 설정을 처음 값으로 되돌렸습니다." );
+        SPrintf( s->vcStatus, "마우스, 키보드, 시계, 알림 설정을 처음 값으로 되돌렸습니다." );
         break;
     case ACT_IME:
         if( ( HangulIME_IsKorean() ? 1 : 0 ) != iValue ) HangulIME_Toggle();

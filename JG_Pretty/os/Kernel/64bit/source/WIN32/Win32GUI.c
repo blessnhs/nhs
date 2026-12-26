@@ -16,6 +16,7 @@
 #include "../AUDIO/ac97.h"
 #include "../USB/usb_audio.h"
 #include "../Synchronization.h"
+#include "../Notify.h"
 #include "../../../../WinApps/utf8_euckr.h"
 
 #define H_HWND_BASE     0x2000ULL
@@ -1643,6 +1644,15 @@ static W32_BOOL WIN32_ABI w32_JG_SetResizable(W32_HWND hwnd, int minClientW, int
     if (!pWin || pWin->isChild || pWin->jgWinId == WINDOW_INVALIDID) return 0;
     SetWindowResizable(pWin->jgWinId, minClientW + 4, minClientH + WINDOW_TITLEBAR_HEIGHT + 2);
     UpdateScreenByID(pWin->jgWinId);
+    return 1;
+}
+
+// A message in the corner of the screen. A click brings the window to the front.
+static W32_BOOL WIN32_ABI w32_JG_Notify(W32_HWND hwnd, const char* title, const char* text)
+{
+    WIN32_WINDOW* pWin = Win32_GetWindowByHwnd(Win32_GetCurrentProcess(), hwnd);
+    if (!title || !text) return 0;
+    Notify_Post(title, text, NULL, pWin && !pWin->isChild ? pWin->jgWinId : WINDOW_INVALIDID);
     return 1;
 }
 
@@ -3916,6 +3926,7 @@ static const WIN32_GUI_EXPORT gs_vGuiExports[] = {
     { "GetClientRect",          (void*)w32_GetClientRect },
     { "GetWindowRect",          (void*)w32_GetWindowRect },
     { "JG_SetResizable",        (void*)w32_JG_SetResizable },
+    { "JG_Notify",              (void*)w32_JG_Notify },
     { "InvalidateRect",         (void*)w32_InvalidateRect },
     { "SetFocus",               (void*)w32_SetFocus },
     { "GetFocus",               (void*)w32_GetFocus },

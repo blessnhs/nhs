@@ -478,7 +478,7 @@ static void finish(void)
         for (int i = 0; i < g_rows; ++i) { if (g_row[i].uid == keep && same_folder) g_sel = i; if (!g_row[i].seen) { ++unread; if (same_folder && newest && g_row[i].uid > newest) ++fresh; } }
         if (!g_ready) { g_ready = 1; cfg_save(); if (g_view == V_ACCOUNT) { g_view = V_MAIN; g_focus = F_SEARCH; } }
         g_lastLook = GetTickCount();
-        if (fresh) snprintf(s, sizeof(s), "새 메일 %d통이 왔습니다.", fresh);
+        if (fresh) { snprintf(s, sizeof(s), "새 메일 %d통이 왔습니다.", fresh); if (g_job.quiet) JG_Notify(g_win, "메일", s); }
         else snprintf(s, sizeof(s), "%s %d통%s", g_job.search[0] ? "찾은 메일" : "메일", g_total, unread ? "" : ". 보이는 메일은 모두 읽었습니다.");
         if (!g_job.quiet || fresh) say(s, 0);
     }

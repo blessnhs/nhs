@@ -224,7 +224,10 @@ static void snapshot(void)
         r->rd = t->state == TS_RUN || t->state == TS_META ? t->rd.bps : 0;
         r->ru = t->state == TS_RUN ? t->ru.bps : 0;
         if (old.id == r->id && old.state == TS_RUN && old.left && r->state == TS_RUN && !r->left && old.size == r->size)
+        {
             snprintf(g_status, sizeof(g_status), "다 받았습니다: %s", r->name);
+            JG_Notify(g_win, "다운로드 완료", r->name);
+        }
     }
     g_rowCount = n;
     unlock();

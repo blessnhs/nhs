@@ -1,6 +1,8 @@
 # 작업 내역
 
 ## 2026-12-26
+- **알림 추가** (`Notify.c`, `Panel.c`, `Doc/JGOS_OS기능_7가지.md`): 화면 오른쪽 아래 알림, 작업 표시줄의 종 단추와 목록, 설정에서 끄기. 일정(10분 전과 정각), 알람, 타이머, 새 메일, 토렌트 완료, USB 연결과 분리에 사용
+  - 앱용 함수 `JG_Notify`(`user32.def/.lib`). QEMU에서 확인, 실제 PC는 미확인
 - **휴지통 추가** (`WinApps/explorer.c`, `FS/`, `Doc/JGOS_OS기능_7가지.md`): 탐색기의 Delete는 휴지통으로 옮기고 복원, 비우기, Ctrl+Z 되돌리기 지원. Shift+Delete는 바로 삭제
   - 파일시스템에 진짜 이동 `VFS_Rename` 추가(NTFS, exFAT, FAT). 같은 드라이브 안의 이동과 이름 변경이 복사 없이 끝나고, 대소문자만 바꾸기도 됨. `MoveFile`도 사용
   - 네 가지 파일시스템 이미지를 외부 검사 도구(ntfsfix, fsck.exfat, fsck.vfat)로 확인, 화면은 QEMU에서 확인. 실제 PC는 미확인

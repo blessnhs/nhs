@@ -285,7 +285,7 @@ static void draw_alarm(void)
         };
         for (int k = 0; k < COUNT(b); ++k) cv_button(&b[k], k == 4 && a->on);
     }
-    cv_text(20, 346, COL_MUTED, "알람은 이 앱이 열려 있을 때만 울립니다.");
+    cv_text(20, 346, COL_MUTED, "앱을 닫아도 알람 시각에 알림이 뜹니다. 계속 울리게 하려면 앱을 열어 두세요.");
     cv_text(20, 366, COL_MUTED, g_status);
 }
 
@@ -433,7 +433,7 @@ static void tick(void)
     {
         g_timerOn = 0;
         g_timerLeft = 0;
-        ring("타이머가 끝났습니다.");
+        { ring("타이머가 끝났습니다."); JG_Notify(g_win, "타이머", "타이머가 끝났습니다."); }
     }
     DWORD t = GetTickCount();
     if (g_ringing)

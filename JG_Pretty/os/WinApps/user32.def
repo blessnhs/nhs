@@ -63,3 +63,4 @@ EXPORTS
     wsprintfA
     SetForegroundWindow
     JG_SetResizable
+    JG_Notify

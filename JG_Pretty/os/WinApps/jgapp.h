@@ -103,6 +103,8 @@ DLLIMP int     ShowWindow(HWND hwnd, int cmd);
 DLLIMP int     UpdateWindow(HWND hwnd);
 DLLIMP int     GetClientRect(HWND hwnd, RECT* rc);
 DLLIMP int     JG_SetResizable(HWND hwnd, int minClientW, int minClientH);
+/* 화면 오른쪽 아래에 알림을 띄운다 (UTF-8). 누르면 hwnd 창이 앞으로 온다. */
+DLLIMP int     JG_Notify(HWND hwnd, const char* title, const char* text);
 DLLIMP int     GetMessageA(MSG* msg, HWND hwnd, UINT fMin, UINT fMax);
 DLLIMP int     TranslateMessage(const MSG* msg);
 DLLIMP LRESULT DispatchMessageA(const MSG* msg);

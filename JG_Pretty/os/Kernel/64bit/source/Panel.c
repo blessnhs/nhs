@@ -28,6 +28,7 @@
 #include "WIN32/Win32API.h"
 #include "DriverManager.h"
 #include "UserSettings.h"
+#include "Notify.h"
 #include "Utility.h"
 #include "DebugLog.h"
 
@@ -221,6 +222,7 @@ void ApplicationPanelGUITask( void )
     // 바탕화면 중앙에 빠른 실행 버튼 및 히어로 배너 렌더링
     InitializeDesktopLauncher();
     DebugLog_Write( "BOOT", "Desktop shown" );
+    CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) Notify_Task, TASK_LOADBALANCINGID );
 
     //--------------------------------------------------------------------------
     // GUI 태스크의 이벤트 처리 루프
@@ -231,6 +233,7 @@ void ApplicationPanelGUITask( void )
         bApplicationPanelEventResult = ProcessApplicationPanelWindowEvent();
         BOOL bMenuEventResult = ProcessStartMenuEvent();
         BOOL bDesktopEventResult = ProcessDesktopWindowEvent();
+        BOOL bNotifyResult = Notify_Process();
         
         // 디스크가 준비되면 저장된 설정을 한 번 복원하고, 그 뒤에는 바뀐 설정을 저장
         if( bSettingsLoaded == TRUE )
@@ -251,7 +254,8 @@ void ApplicationPanelGUITask( void )
         // 처리한 이벤트가 없으면 프로세서를 반환 (CPU 100% 점유 방지, 250Hz 즉각 응답 유지)
         if( ( bApplicationPanelEventResult == FALSE ) &&
             ( bMenuEventResult == FALSE ) &&
-            ( bDesktopEventResult == FALSE ) )
+            ( bDesktopEventResult == FALSE ) &&
+            ( bNotifyResult == FALSE ) )
         {
             Sleep( 4 );
         }            
@@ -323,6 +327,7 @@ typedef struct
 static TASKBAR_SLOT gs_vstTaskbarSlots[ TASKBAR_MAX_SLOTS ];
 static int  gs_iTaskbarSlotCount = 0;
 static RECT gs_stIMEButtonArea;
+static RECT gs_stBellArea;
 static RECT gs_stVolUpArea;
 static RECT gs_stVolMuteArea;
 static RECT gs_stVolDownArea;
@@ -368,7 +373,8 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     int iWinCount = GetWindowListSnapshot( vstSnap, TASKBAR_MAX_SLOTS );
 
     DWORD dwHash = ( DWORD ) iWinCount ^ ( ( DWORD ) iTheme << 8 ) ^ ( bKor ? 0x10000U : 0U )
-                 ^ ( ( DWORD ) iVol << 18 ) ^ ( bMuted ? 0x80000000U : 0U );
+                 ^ ( ( DWORD ) iVol << 18 ) ^ ( bMuted ? 0x80000000U : 0U )
+                 ^ ( Notify_HasUnread() ? 0x20000000U : 0U ) ^ ( Notify_IsListOpen() ? 0x40000000U : 0U );
     for( int i = 0 ; i < iWinCount ; i++ )
     {
         dwHash = dwHash * 33U + ( DWORD )( vstSnap[ i ].qwWindowID & 0xFFFF )
@@ -401,6 +407,8 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     SetRectangleData( clockX1 - 150, 5, clockX1 - 76,  APPLICATIONPANEL_HEIGHT - 6, &gs_stVolMuteArea );
     SetRectangleData( clockX1 - 174, 5, clockX1 - 152, APPLICATIONPANEL_HEIGHT - 6, &gs_stVolDownArea );
 
+    SetRectangleData( clockX1 - 206, 5, clockX1 - 178, APPLICATIONPANEL_HEIGHT - 6, &gs_stBellArea );
+
     // 모던 그라데이션 글래스 태스크바 배경 + 상단 발광 헤어라인
     COLOR barTop = PanelBlendColor( pal->stPanelBg, RGB( 36, 56, 94 ), 64 );
     COLOR barBot = PanelBlendColor( pal->stPanelBg, RGB( 6, 10, 20 ), 72 );
@@ -429,7 +437,7 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     }
 
     int leftStart = gs_stApplicationPanelData.stButtonArea.iX2 + 14;
-    int tabsRightLimit = gs_stVolDownArea.iX1 - 10;
+    int tabsRightLimit = gs_stBellArea.iX1 - 10;
     gs_iTaskbarSlotCount = 0;
 
     if( iWinCount > 0 )
@@ -504,6 +512,21 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     }
 
     int btnTextY = ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2;
+
+    // 알림 종. 읽지 않은 알림이 있으면 빨간 점
+    {
+        const RECT* rc = &gs_stBellArea;
+        COLOR ink = RGB( 226, 240, 255 );
+        int cx = ( rc->iX1 + rc->iX2 ) / 2, y = APPLICATIONPANEL_HEIGHT / 2 - 7;
+        DrawTaskbarPill( qwWindowID, rc->iX1, rc->iY1, rc->iX2, rc->iY2,
+                         Notify_IsListOpen() ? pal->stPanelActive : RGB( 26, 44, 76 ), RGB( 68, 102, 152 ) );
+        DrawRect( qwWindowID, cx, y - 1, cx + 1, y, ink, TRUE );
+        DrawRect( qwWindowID, cx - 2, y + 1, cx + 3, y + 3, ink, TRUE );
+        DrawRect( qwWindowID, cx - 4, y + 4, cx + 5, y + 8, ink, TRUE );
+        DrawRect( qwWindowID, cx - 6, y + 9, cx + 7, y + 10, ink, TRUE );
+        DrawRect( qwWindowID, cx - 1, y + 12, cx + 2, y + 13, ink, TRUE );
+        if( Notify_HasUnread() ) DrawRect( qwWindowID, rc->iX2 - 9, rc->iY1 + 3, rc->iX2 - 4, rc->iY1 + 8, RGB( 248, 80, 80 ), TRUE );
+    }
 
     // [-] [VOL 80%] [+] 마스터 볼륨 제어 그룹
     {
@@ -678,10 +701,19 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
             if( IsInRectangle( &( gs_stApplicationPanelData.stButtonArea ), mx, my ) )
             {
                 if( gs_stApplicationPanelData.bApplicationWindowVisible ) CloseStartMenu();
-                else OpenStartMenu();
+                else { Notify_CloseList(); OpenStartMenu(); }
                 break;
             }
             CloseStartMenu();
+
+            // 알림 목록
+            if( IsInRectangle( &gs_stBellArea, mx, my ) )
+            {
+                Notify_ToggleList();
+                DrawTaskbarContents( qwApplicationPanelID, TRUE );
+                break;
+            }
+            Notify_CloseList();
 
             // [EN]/[한] IME 토글 클릭
             if( IsInRectangle( &gs_stIMEButtonArea, mx, my ) )

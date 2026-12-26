@@ -1029,6 +1029,10 @@ QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
     //--------------------------------------------------------------------------
     // 윈도우 영역만큼 화면에 업데이트하고 선택되었다는 이벤트를 전송
     UpdateScreenByID( pstWindow->stLink.qwID );
+    if( dwFlags & WINDOW_FLAGS_OVERLAY )
+    {
+        return pstWindow->stLink.qwID;
+    }
     SetWindowEvent( pstWindow->stLink.qwID, EVENT_WINDOW_SELECT, &stEvent );
     SendEventToWindow( pstWindow->stLink.qwID, &stEvent );
     
@@ -1863,6 +1867,10 @@ QWORD GetTopWindowID( void )
     
     // 윈도우 리스트의 가장 앞에 있는 윈도우를 반환
     pstActiveWindow = ( WINDOW* ) GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
+    while( pstActiveWindow != NULL && ( pstActiveWindow->dwFlags & WINDOW_FLAGS_OVERLAY ) )
+    {
+        pstActiveWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstActiveWindow );
+    }
     if( pstActiveWindow != NULL )
     {
         qwActiveWindowID = pstActiveWindow->stLink.qwID;
@@ -1927,6 +1935,12 @@ BOOL MoveWindowToTop( QWORD qwWindowID )
     QWORD qwBlockingID;
     EVENT stEvent;
     
+    pstWindow = GetWindow( qwWindowID );
+    if( pstWindow != NULL && ( pstWindow->dwFlags & WINDOW_FLAGS_OVERLAY ) )
+    {
+        return TRUE;
+    }
+
     // 현재 윈도우 리스트에서 최상위 윈도우, 즉 선택된 윈도우의 ID를 반환
     qwTopWindowID = GetTopWindowID();    
     // 최상위 윈도우가 자신이면 더 수행할 필요 없음
@@ -1999,6 +2013,31 @@ BOOL MoveWindowToTop( QWORD qwWindowID )
     }
     
     return FALSE;
+}
+
+/**
+ *  알림 창 위로 다른 창이 올라왔으면 알림 창을 다시 맨 위로 올림. 선택된 창은 바뀌지 않음
+ */
+void RaiseOverlayWindow( QWORD qwWindowID )
+{
+    WINDOW* pstWindow;
+    BOOL bRaise = FALSE;
+
+    Lock( &( gs_stWindowManager.stLock ) );
+    pstWindow = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
+    while( pstWindow != NULL && pstWindow->stLink.qwID != qwWindowID )
+    {
+        if( ( pstWindow->dwFlags & WINDOW_FLAGS_OVERLAY ) == 0 ) bRaise = TRUE;
+        pstWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstWindow );
+    }
+    if( pstWindow == NULL ) bRaise = FALSE;
+    if( bRaise )
+    {
+        RemoveList( &( gs_stWindowManager.stWindowList ), qwWindowID );
+        AddListToHeader( &( gs_stWindowManager.stWindowList ), pstWindow );
+    }
+    Unlock( &( gs_stWindowManager.stLock ) );
+    if( bRaise ) UpdateScreenByID( qwWindowID );
 }
 
 /**
