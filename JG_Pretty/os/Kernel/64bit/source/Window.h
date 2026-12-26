@@ -56,7 +56,8 @@
 #define GUI_THEME_LIGHT             1
 #define GUI_THEME_OCEAN             2
 #define GUI_THEME_EMERALD           3
-#define GUI_THEME_COUNT             4
+#define GUI_THEME_PIXEL             4
+#define GUI_THEME_COUNT             5
 
 // 제목 표시줄의 높이 (Win32 CLI_H = WIN_H - 30 정합: 28 + 하단 2px 프레임)
 #define WINDOW_TITLEBAR_HEIGHT      28
@@ -381,6 +382,8 @@ QWORD GetPannelButtondWindowId();
 QWORD FindWindowByTitle( const char* pcTitle );
 BOOL IsWindowExist( QWORD qwWindowID );
 QWORD GetTopWindowID( void );
+BOOL IsWindowAreaCovered( QWORD qwWindowID, const RECT* pstArea );  // one window above hides all of this area of the screen
+BOOL IsPixelSceneShown( void );                                     // the wallpaper is the forest of the pixel theme
 BOOL MoveWindowToTop( QWORD qwWindowID );
 void RaiseOverlayWindow( QWORD qwWindowID );    // 다른 창이 가렸으면 다시 맨 위로
 QWORD GetBlockingWindow( QWORD qwWindowID );

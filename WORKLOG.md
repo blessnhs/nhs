@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-26
+- **바탕화면, 시작 메뉴, 작업 표시줄에 도트 MMORPG 느낌의 "도트 모험" 테마 추가, 기본값으로 지정** (`PixelArt.c/.h`, `PanelPixel.h`, `Panel.c`, `Window.c`, `SettingsApp.c`, `UserSettings.c`, `Doc/JGOS_바탕화면_도트_테마.md`): 숲 배경, 섬 버튼, 두 줄 시작 메뉴, 버튼과 프로그램 실행 애니메이션. 설정에서 예전 테마로 되돌리거나 움직임만 끌 수 있음
 - **구글, 유튜브 로그인을 Chrome처럼 구글 페이지에서 하도록 변경** (`webbrowser.c`, `web_view.h`, `web_youtube.h`, `web_yt_page.h`, `web_layout*`, `js_quickjs.c`, `Doc/JGOS_브라우저_구글_유튜브_로그인.md`): 로그인 후 유튜브로 돌아와 프로필 사진을 표시하고 유지한다. 계정 화면(`about:account`)을 새로 만들었다. QEMU에서 흉내 서버로 전 과정 확인, 실제 구글 계정은 미확인
   - `<noscript>` 안의 내용을 화면에 적용하던 것 수정(구글 로그인 페이지가 하얗게 보이던 원인)
 - **King's Bounty에서 저장하면 종료되던 문제 수정** (`win32/d3dx9.c`, `WoW64Api.c`, `Doc/JGOS_게임_KingsBounty_실행검토.md`): 저장 화면 그림을 BMP 대신 PNG로 만든다. 한글 지도 이름의 저장 파일 이름이 `????`가 되던 것도 수정. `wow32test` 80개 통과, 실제 게임의 저장은 미확인

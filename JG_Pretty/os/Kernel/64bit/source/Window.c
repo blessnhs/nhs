@@ -173,7 +173,7 @@ static void FlushLogicalRectToPhysicalGOP( const RECT* pstLogRect )
 }
 
 // 글로벌 UI 테마 팔레트 테이블
-static volatile int gs_iCurrentGUITheme = GUI_THEME_MIDNIGHT;
+static volatile int gs_iCurrentGUITheme = GUI_THEME_PIXEL;
 static const GUI_THEME_PALETTE gs_vstGUIThemes[ GUI_THEME_COUNT ] = {
     {
         "Midnight Aurora",
@@ -222,6 +222,18 @@ static const GUI_THEME_PALETTE gs_vstGUIThemes[ GUI_THEME_COUNT ] = {
         RGB( 28, 132, 88 ),   // Panel Active
         RGB( 230, 255, 242 ), // Panel Text
         RGB( 68, 224, 132 )   // Desktop Accent
+    },
+    {
+        "도트 모험",
+        RGB( 100, 94, 190 ),  // Title Active
+        RGB( 112, 120, 152 ), // Title Inactive
+        RGB( 255, 255, 255 ), // Title Text
+        RGB( 190, 188, 246 ), // Title Underline
+        RGB( 42, 48, 88 ),    // Panel Bg
+        RGB( 158, 178, 210 ), // Panel Border
+        RGB( 72, 148, 96 ),   // Panel Active
+        RGB( 244, 249, 255 ), // Panel Text
+        RGB( 255, 214, 92 )   // Desktop Accent
     }
 };
 
@@ -241,7 +253,9 @@ const GUI_THEME_PALETTE* GetGUIThemePalette( int iTheme )
 void SetGUITheme( int iTheme )
 {
     if( iTheme < 0 || iTheme >= GUI_THEME_COUNT ) return;
+    BOOL bDesktop = ( iTheme == GUI_THEME_PIXEL ) != ( gs_iCurrentGUITheme == GUI_THEME_PIXEL );
     gs_iCurrentGUITheme = iTheme;
+    if( bDesktop ) Panel_RefreshDesktop();
 
     // 모든 열린 제목표시줄 윈도우의 타이틀바를 새 테마로 즉시 갱신
     QWORD vqwIDs[ 64 ];
@@ -2041,6 +2055,25 @@ void RaiseOverlayWindow( QWORD qwWindowID )
 }
 
 /**
+ *  화면의 한 영역을 위에 있는 윈도우 하나가 완전히 가리는지 확인
+ */
+BOOL IsWindowAreaCovered( QWORD qwWindowID, const RECT* pstArea )
+{
+    BOOL bCovered = FALSE;
+    Lock( &( gs_stWindowManager.stLock ) );
+    WINDOW* pstWindow = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
+    while( pstWindow != NULL && pstWindow->stLink.qwID != qwWindowID && bCovered == FALSE )
+    {
+        const RECT* pst = &( pstWindow->stArea );
+        bCovered = ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) && pst->iX1 <= pstArea->iX1 && pst->iY1 <= pstArea->iY1 &&
+                   pst->iX2 >= pstArea->iX2 && pst->iY2 >= pstArea->iY2;
+        pstWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstWindow );
+    }
+    Unlock( &( gs_stWindowManager.stLock ) );
+    return bCovered;
+}
+
+/**
  *  X, Y좌표가 윈도우의 제목 표시줄 위치에 있는지를 반환
  */
 BOOL IsInTitleBar( QWORD qwWindowID, int iX, int iY )
@@ -2927,11 +2960,12 @@ BOOL DrawWindowFrame( QWORD qwWindowID )
     SetRectangleData( 0, 0, iWidth - 1, iHeight - 1, &stArea );
 
     const GUI_THEME_PALETTE* pstTheme = GetGUIThemePalette( GetGUITheme() );
+    BOOL bPixel = ( GetGUITheme() == GUI_THEME_PIXEL );
     // 모던 1px 컬러 프레임 + 미세 내부 하이라이트
     InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
-            0, 0, iWidth - 1, iHeight - 1, pstTheme->stPanelBorder, FALSE );
+            0, 0, iWidth - 1, iHeight - 1, bPixel ? RGB( 48, 54, 92 ) : pstTheme->stPanelBorder, FALSE );
     InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
-            1, 1, iWidth - 2, iHeight - 2, RGB( 34, 50, 78 ), FALSE );
+            1, 1, iWidth - 2, iHeight - 2, bPixel ? RGB( 212, 224, 240 ) : RGB( 34, 50, 78 ), FALSE );
 
     Unlock( &( pstWindow->stLock ) );
     return TRUE;
@@ -3588,10 +3622,13 @@ BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth,
 
 // 배경 화면 이미지 파일이 저장된 데이터 버퍼와 버퍼의 크기
 #include "Panel.h"
+#include "PixelArt.h"
 extern unsigned char g_vbWallPaper[0];
 extern unsigned int size_g_vbWallPaper;
 
 static int    gs_iDesktopWallpaperStyle = 0;
+static volatile BOOL gs_bPixelScene = FALSE;
+BOOL IsPixelSceneShown( void ) { return gs_bPixelScene; }
 static COLOR* gs_pCustomWallpaper = NULL;
 static int    gs_iCustomWpW = 0;
 static int    gs_iCustomWpH = 0;
@@ -3680,6 +3717,7 @@ int GetDesktopWallpaperStyle( void )
 BOOL SetDesktopWallpaperStyle( int iStyle )
 {
     if( iStyle < 0 || iStyle >= DESKTOP_WALLPAPER_COUNT ) return FALSE;
+    Panel_LockDesktop();
     if( gs_pCustomWallpaper != NULL )
     {
         FreeMemory( gs_pCustomWallpaper );
@@ -3688,8 +3726,8 @@ BOOL SetDesktopWallpaperStyle( int iStyle )
         gs_iCustomWpH = 0;
     }
     gs_iDesktopWallpaperStyle = iStyle;
-    DrawBackgroundImage();
-    Panel_RedrawDesktop();
+    Panel_RefreshDesktop();
+    Panel_UnlockDesktop();
     return TRUE;
 }
 
@@ -3697,6 +3735,7 @@ BOOL SetDesktopWallpaperPixels( const DWORD* pdwBgra, int iWidth, int iHeight )
 {
     if( pdwBgra == NULL || iWidth <= 0 || iHeight <= 0 || iWidth > 2560 || iHeight > 1600 )
     {
+        Panel_LockDesktop();
         if( gs_pCustomWallpaper != NULL )
         {
             FreeMemory( gs_pCustomWallpaper );
@@ -3704,8 +3743,8 @@ BOOL SetDesktopWallpaperPixels( const DWORD* pdwBgra, int iWidth, int iHeight )
             gs_iCustomWpW = 0;
             gs_iCustomWpH = 0;
         }
-        DrawBackgroundImage();
-        Panel_RedrawDesktop();
+        Panel_RefreshDesktop();
+        Panel_UnlockDesktop();
         return TRUE;
     }
 
@@ -3715,14 +3754,15 @@ BOOL SetDesktopWallpaperPixels( const DWORD* pdwBgra, int iWidth, int iHeight )
     for( QWORD i = 0 ; i < pxCount ; i++ )
         copy[ i ] = pdwBgra[ i ] & 0x00FFFFFFU;
 
+    Panel_LockDesktop();
     COLOR* old = gs_pCustomWallpaper;
     gs_pCustomWallpaper = copy;
     gs_iCustomWpW = iWidth;
     gs_iCustomWpH = iHeight;
     if( old != NULL ) FreeMemory( old );
 
-    DrawBackgroundImage();
-    Panel_RedrawDesktop();
+    Panel_RefreshDesktop();
+    Panel_UnlockDesktop();
     return TRUE;
 }
 
@@ -3765,6 +3805,15 @@ static void DrawProceduralDesktopWallpaper( QWORD qwWindowID )
     COLOR* buf = pstWindow->pstWindowBuffer;
     int x, y;
     int style = gs_iDesktopWallpaperStyle;
+
+    // 도트 모험 테마의 기본 바탕화면은 숲
+    if( style == 0 && GetGUITheme() == GUI_THEME_PIXEL )
+    {
+        Px_Scene( buf, w, h );
+        gs_bPixelScene = TRUE;
+        Unlock( &( pstWindow->stLock ) );
+        return;
+    }
 
     // 스타일 1..5: Sunset / Cyber Grid / Emerald Forest / Minimal Slate / Ocean Breeze
     if( style >= 1 && style < DESKTOP_WALLPAPER_COUNT )
@@ -4077,6 +4126,8 @@ void DrawBackgroundImage( void )
     // 윈도우 매니저를 반환
     pstWindowManager = GetWindowManager();
 
+    gs_bPixelScene = FALSE;
+
     // 커스텀 이미지 배경화면이 설정되어 있으면 우선 렌더링 (SWAR 바이리니어)
     if( gs_pCustomWallpaper != NULL && gs_iCustomWpW > 0 && gs_iCustomWpH > 0 )
     {
@@ -4097,6 +4148,7 @@ void DrawBackgroundImage( void )
     {
         return ;
     }
+    gs_bPixelScene = FALSE;
 
     // JPEG 자료구조를 할당
     pstJpeg = ( JPEG* ) AllocateMemory( sizeof( JPEG ) );

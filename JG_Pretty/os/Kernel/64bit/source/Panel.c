@@ -29,6 +29,8 @@
 #include "DriverManager.h"
 #include "UserSettings.h"
 #include "Notify.h"
+#include "PixelArt.h"
+#include "DynamicMemory.h"
 #include "Power.h"
 #include "Bluetooth.h"
 #include "Utility.h"
@@ -166,9 +168,11 @@ static const PROGRAMENTRY gs_vstPrograms[] =
 };
 #define PROGRAMCOUNT ( ( int )( sizeof( gs_vstPrograms ) / sizeof( gs_vstPrograms[ 0 ] ) ) )
 
+static void PxBannerOpen( int iProgram );
 static void LaunchProgram( int iIndex )
 {
     const PROGRAMENTRY* pst = &gs_vstPrograms[ iIndex ];
+    PxBannerOpen( iIndex );
     if( pst->pvEntry != NULL ) StartProgramTask( pst->pvEntry );
     else Panel_LaunchWinApp( pst->pcExe );
 }
@@ -189,6 +193,8 @@ static int KoreanTextWidth( const char* pcUtf8 )
 
 // 애플리케이션 패널에서 사용하는 자료구조
 APPLICATIONPANELDATA gs_stApplicationPanelData;
+static BOOL PxTick( void );
+static void PxText( PXBUF* b, int x, int y, COLOR c, COLOR line, const char* pcUtf8 );
 
 /**
  *  애플리케이션 패널 태스크
@@ -238,6 +244,7 @@ void ApplicationPanelGUITask( void )
         BOOL bMenuEventResult = ProcessStartMenuEvent();
         BOOL bDesktopEventResult = ProcessDesktopWindowEvent();
         BOOL bNotifyResult = Notify_Process();
+        PxTick();
         
         // 디스크가 준비되면 저장된 설정을 한 번 복원하고, 그 뒤에는 바뀐 설정을 저장
         if( bSettingsLoaded == TRUE )
@@ -249,8 +256,7 @@ void ApplicationPanelGUITask( void )
             bSettingsLoaded = TRUE;
             if( VFS_GetFileSize( "/bgr.jpg" ) > 0 )
             {
-                DrawBackgroundImage();
-                Panel_RedrawDesktop();
+                Panel_RefreshDesktop();
             }
             UserSettings_Load();
         }
@@ -353,6 +359,15 @@ static inline COLOR PanelBlendColor( COLOR c0, COLOR c1, DWORD w )
 
 static void DrawTaskbarPill( QWORD qwWindowID, int x1, int y1, int x2, int y2, COLOR bg, COLOR border )
 {
+    if( GetGUITheme() == GUI_THEME_PIXEL )
+    {
+        WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
+        if( pstWindow == NULL ) return;
+        PXBUF b = { pstWindow->pstWindowBuffer, GetRectangleWidth( &pstWindow->stArea ), GetRectangleHeight( &pstWindow->stArea ) };
+        Px_Button( &b, x1, y1 - 1, x2, y2 + 1, bg, FALSE );
+        Unlock( &pstWindow->stLock );
+        return;
+    }
     DrawRect( qwWindowID, x1 + 1, y1, x2 - 1, y2, bg, TRUE );
     DrawRect( qwWindowID, x1, y1 + 1, x2, y2 - 1, bg, TRUE );
     DrawLine( qwWindowID, x1 + 1, y1, x2 - 1, y1, border );
@@ -430,11 +445,34 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     DrawLine( qwWindowID, 0, 0, W - 1, 0, PanelBlendColor( pal->stDesktopAccent, pal->stPanelBorder, 128 ) );
     DrawLine( qwWindowID, 0, 1, W - 1, 1, PanelBlendColor( barTop, RGB( 255, 255, 255 ), 24 ) );
     DrawLine( qwWindowID, 0, APPLICATIONPANEL_HEIGHT - 1, W - 1, APPLICATIONPANEL_HEIGHT - 1, RGB( 8, 14, 26 ) );
+    BOOL bPixel = ( iTheme == GUI_THEME_PIXEL );
+    if( bPixel )
+    {
+        DrawRect( qwWindowID, 0, 0, W - 1, APPLICATIONPANEL_HEIGHT - 1, RGB( 74, 82, 136 ), TRUE );
+        DrawRect( qwWindowID, 0, 0, W - 1, 1, RGB( 36, 40, 74 ), TRUE );
+        DrawRect( qwWindowID, 0, 2, W - 1, 3, RGB( 190, 204, 232 ), TRUE );
+        DrawRect( qwWindowID, 0, APPLICATIONPANEL_HEIGHT - 4, W - 1, APPLICATIONPANEL_HEIGHT - 1, RGB( 52, 58, 102 ), TRUE );
+    }
 
     // 좌측 하단 [시작] 버튼: 네 칸 아이콘 + 글자
     {
         const RECT* rc = &( gs_stApplicationPanelData.stButtonArea );
         BOOL bOpen = gs_stApplicationPanelData.bApplicationWindowVisible;
+        if( bPixel )
+        {
+            WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
+            if( pstWindow != NULL )
+            {
+                PXBUF b = { pstWindow->pstWindowBuffer, GetRectangleWidth( &pstWindow->stArea ), GetRectangleHeight( &pstWindow->stArea ) };
+                int d = bOpen ? 1 : 0;
+                Px_Button( &b, rc->iX1, rc->iY1, rc->iX2, rc->iY2 + 1, RGB( 88, 180, 92 ), bOpen );
+                Px_Sprite( &b, PX_GEM, rc->iX1 + 8, rc->iY1 + 4 + d, 2, 0 );
+                PxText( &b, rc->iX1 + 38, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2 + d, RGB( 255, 255, 255 ), RGB( 28, 70, 50 ), "시작" );
+                Unlock( &pstWindow->stLock );
+            }
+        }
+        else
+        {
         DrawTaskbarPill( qwWindowID, rc->iX1, rc->iY1, rc->iX2, rc->iY2,
                          bOpen ? pal->stPanelActive : RGB( 28, 64, 118 ), RGB( 96, 165, 250 ) );
         int ix = rc->iX1 + 12, iy = APPLICATIONPANEL_HEIGHT / 2 - 6;
@@ -444,6 +482,7 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
         DrawKoreanText( qwWindowID, rc->iX1 + 32, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
                         RGB( 240, 249, 255 ), "시작" );
         DrawLine( qwWindowID, rc->iX2 + 7, 7, rc->iX2 + 7, APPLICATIONPANEL_HEIGHT - 8, RGB( 54, 78, 118 ) );
+        }
     }
 
     int leftStart = gs_stApplicationPanelData.stButtonArea.iX2 + 14;
@@ -840,8 +879,29 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
 #define STARTMENU_RESTART ( PROGRAMCOUNT + 1 )
 #define STARTMENU_OFF     ( PROGRAMCOUNT + 2 )
 
+static void StartMenuItemArea( int iIndex, RECT* pstArea );
+#include "PanelPixel.h"
+
 static void StartMenuItemArea( int iIndex, RECT* pstArea )
 {
+    if( gs_bMenuPixel )
+    {
+        int w = ( PXMENU_W - 24 - 6 ) / 2, third = ( PXMENU_W - 24 + 6 ) / 3;
+        int y = PXMENU_HEAD + 2;
+        if( iIndex < PROGRAMCOUNT )
+        {
+            int x = 12 + ( iIndex & 1 ) * ( w + 6 );
+            y += iIndex / 2 * PXMENU_CARD;
+            SetRectangleData( x, y, x + w - 1, y + PXMENU_CARD - 5, pstArea );
+        }
+        else
+        {
+            int x = 12 + ( iIndex - STARTMENU_SLEEP ) * third;
+            y += ( PROGRAMCOUNT + 1 ) / 2 * PXMENU_CARD;
+            SetRectangleData( x, y, x + third - 7, y + 31, pstArea );
+        }
+        return;
+    }
     if( iIndex < PROGRAMCOUNT )
         SetRectangleData( 6, 6 + iIndex * STARTMENU_ITEM, STARTMENU_WIDTH - 7, 5 + ( iIndex + 1 ) * STARTMENU_ITEM, pstArea );
     else
@@ -859,6 +919,7 @@ static void DrawStartMenuItem( int iIndex, BOOL bHover )
     const GUI_THEME_PALETTE* pal = GetGUIThemePalette( GetGUITheme() );
     RECT rc;
     if( iIndex < 0 ) return;
+    if( gs_bMenuPixel ) { PxMenuItem( iIndex, bHover, FALSE ); return; }
     StartMenuItemArea( iIndex, &rc );
     int textY = rc.iY1 + ( STARTMENU_ITEM - FONT_ENGLISHHEIGHT ) / 2;
     if( iIndex < PROGRAMCOUNT )
@@ -888,11 +949,40 @@ static void CloseStartMenu( void )
     DrawTaskbarContents( gs_stApplicationPanelData.qwApplicationPanelID, TRUE );
 }
 
+// The bag comes up from behind the button
+static void OpenPixelMenu( int iScreenH )
+{
+    static const BYTE vbStep[] = { 44, 26, 12, 4 };
+    int h = PxMenuHeight(), y = iScreenH - APPLICATIONPANEL_HEIGHT - h - 4;
+    if( y < 0 ) y = 0;
+    int from = PxMoves() ? vbStep[ 0 ] : 0;
+    QWORD wid = CreateWindow( 4, y + from, PXMENU_W, h, 0, APPLICATIONPANEL_LISTTITLE );
+    if( wid == WINDOW_INVALIDID ) return;
+    gs_stApplicationPanelData.qwApplicationListID = wid;
+    gs_stApplicationPanelData.iPreviousMouseOverIndex = -1;
+    PxMenuBack( wid );
+    PxLoadValues();
+    PxMenuHead();
+    for( int i = 0 ; i <= STARTMENU_OFF ; i++ ) DrawStartMenuItem( i, FALSE );
+    ShowWindow( wid, TRUE );
+    MoveWindowToTop( wid );
+    gs_stApplicationPanelData.bApplicationWindowVisible = TRUE;
+    DrawTaskbarContents( gs_stApplicationPanelData.qwApplicationPanelID, TRUE );
+    if( from == 0 ) return;
+    for( int i = 1 ; i <= ( int ) sizeof( vbStep ) ; i++ )
+    {
+        Sleep( 18 );
+        MoveWindow( wid, 4, y + ( i < ( int ) sizeof( vbStep ) ? vbStep[ i ] : 0 ) );
+    }
+}
+
 static void OpenStartMenu( void )
 {
     RECT stScreen;
     int h = 6 + PROGRAMCOUNT * STARTMENU_ITEM + STARTMENU_POWER + 2;
     GetScreenArea( &stScreen );
+    gs_bMenuPixel = Panel_IsPixel();
+    if( gs_bMenuPixel ) { OpenPixelMenu( GetRectangleHeight( &stScreen ) ); return; }
     int y = GetRectangleHeight( &stScreen ) - APPLICATIONPANEL_HEIGHT - h - 4;
     QWORD wid = CreateWindow( 4, y < 0 ? 0 : y, STARTMENU_WIDTH, h, 0, APPLICATIONPANEL_LISTTITLE );
     if( wid == WINDOW_INVALIDID ) return;
@@ -912,6 +1002,7 @@ static void OpenStartMenu( void )
 
 static void RunStartMenuItem( int iIndex )
 {
+    if( gs_bMenuPixel ) { PxMenuItem( iIndex, TRUE, TRUE ); Sleep( 90 ); }
     CloseStartMenu();
     if( iIndex >= PROGRAMCOUNT ) UserSettings_Flush();
     if( iIndex == STARTMENU_SLEEP ) Power_RequestSleep();
@@ -957,8 +1048,18 @@ static BOOL ProcessStartMenuEvent( void )
         {
             BYTE ch = stEvent.stKeyEvent.bASCIICode;
             if( ch == KEY_ESC ) { CloseStartMenu(); break; }
-            if( ch == KEY_DOWN ) next = ( now + 1 ) % ( STARTMENU_OFF + 1 );
-            if( ch == KEY_UP ) next = ( now <= 0 ) ? STARTMENU_OFF : now - 1;
+            if( gs_bMenuPixel )     // two columns, the last row has three buttons
+            {
+                if( ch == KEY_DOWN ) next = now < 0 ? 0 : now + 2 < PROGRAMCOUNT ? now + 2 : now < PROGRAMCOUNT ? STARTMENU_SLEEP + ( now & 1 ) : 0;
+                if( ch == KEY_UP ) next = now < 0 || now == 0 || now == 1 ? STARTMENU_SLEEP : now < PROGRAMCOUNT ? now - 2 : PROGRAMCOUNT - 2;
+                if( ch == KEY_RIGHT ) next = now < STARTMENU_OFF ? now + 1 : 0;
+                if( ch == KEY_LEFT ) next = now > 0 ? now - 1 : STARTMENU_OFF;
+            }
+            else
+            {
+                if( ch == KEY_DOWN ) next = ( now + 1 ) % ( STARTMENU_OFF + 1 );
+                if( ch == KEY_UP ) next = ( now <= 0 ) ? STARTMENU_OFF : now - 1;
+            }
             if( ch == KEY_ENTER && now >= 0 ) { RunStartMenuItem( now ); break; }
         }
         else if( stEvent.qwType == EVENT_WINDOW_CLOSE ) { CloseStartMenu(); break; }
@@ -1243,6 +1344,13 @@ static void DrawDesktopLauncherButton( int iBtnIdx, int iState, BOOL bUpdateScre
 {
     if( iBtnIdx < 0 || iBtnIdx >= gs_stApplicationPanelData.iDesktopButtonCount )
         return;
+    if( Panel_IsPixel() )
+    {
+        Panel_LockDesktop();
+        PxDrawButton( iBtnIdx );
+        Panel_UnlockDesktop();
+        return;
+    }
 
     QWORD wid = GetBackgroundWindowID();
     RECT rc = gs_stApplicationPanelData.vstDesktopButtonArea[ iBtnIdx ];
@@ -1312,6 +1420,8 @@ static void InitializeDesktopLauncher( void )
             gs_stApplicationPanelData.viDesktopAppIndex[ count++ ] = i;
     gs_stApplicationPanelData.iDesktopButtonCount = count;
     gs_stApplicationPanelData.iDesktopHoverIndex = -1;
+    if( Panel_IsPixel() ) { PxInit(); return; }
+    PxLeave();
 
     // 자주 쓰는 프로그램만 두 줄로 놓는다. 나머지는 시작 메뉴와 "모든 앱"에 있다
     int row1Cnt = ( count + 1 ) / 2;
@@ -1377,11 +1487,11 @@ static BOOL ProcessDesktopWindowEvent( void )
                 int prev = gs_stApplicationPanelData.iDesktopHoverIndex;
                 if( hit != prev )
                 {
+                    gs_stApplicationPanelData.iDesktopHoverIndex = hit;
                     if( prev != -1 )
                         DrawDesktopLauncherButton( prev, 0, TRUE );
                     if( hit != -1 )
                         DrawDesktopLauncherButton( hit, 1, TRUE );
-                    gs_stApplicationPanelData.iDesktopHoverIndex = hit;
                 }
                 break;
             }
@@ -1396,6 +1506,15 @@ static BOOL ProcessDesktopWindowEvent( void )
                 int hit = FindDesktopButtonAt( mx, my );
                 if( hit != -1 )
                 {
+                    if( Panel_IsPixel() )       // 움직임은 PxTick()이 이어서 그린다
+                    {
+                        gs_stApplicationPanelData.iDesktopHoverIndex = hit;
+                        if( PxMoves() ) gs_vqwPress[ hit ] = GetTickCount();
+                        DrawDesktopLauncherButton( hit, 2, TRUE );
+                        if( PxMoves() ) PxLaunchSoon( gs_stApplicationPanelData.viDesktopAppIndex[ hit ] );
+                        else LaunchProgram( gs_stApplicationPanelData.viDesktopAppIndex[ hit ] );
+                        break;
+                    }
                     // 클릭 시각적 피드백 후 앱 실행
                     DrawDesktopLauncherButton( hit, 2, TRUE );
                     LaunchProgram( gs_stApplicationPanelData.viDesktopAppIndex[ hit ] );
@@ -1416,7 +1535,20 @@ static BOOL ProcessDesktopWindowEvent( void )
 
 void Panel_RedrawDesktop( void )
 {
+    if( gs_stApplicationPanelData.qwApplicationPanelID == 0 ) return;     // the panel has not started yet
+    Panel_LockDesktop();
     InitializeDesktopLauncher();
+    Panel_UnlockDesktop();
+}
+
+void Panel_RefreshDesktop( void )
+{
+    Panel_LockDesktop();
+    DrawBackgroundImage();
+    Panel_RedrawDesktop();
+    Panel_UnlockDesktop();
+    if( gs_stApplicationPanelData.qwApplicationPanelID != 0 && gs_stApplicationPanelData.qwApplicationPanelID != WINDOW_INVALIDID )
+        DrawTaskbarContents( gs_stApplicationPanelData.qwApplicationPanelID, TRUE );
 }
 
 void Panel_OnResolutionChanged( int iNewWidth, int iNewHeight )
@@ -1435,10 +1567,11 @@ void Panel_OnResolutionChanged( int iNewWidth, int iNewHeight )
                   APPLICATIONPANEL_HEIGHT - 3, APPLICATIONPANEL_COLOR_INNERLINE, FALSE );
         DrawRect( qwPanelID, 3, 3, iNewWidth - 4,
                   APPLICATIONPANEL_HEIGHT - 4, APPLICATIONPANEL_COLOR_BACKGROUND, TRUE );
+        DrawTaskbarContents( qwPanelID, TRUE );
         DrawDigitalClock( qwPanelID );
         ShowWindow( qwPanelID, TRUE );
     }
-    InitializeDesktopLauncher();
+    Panel_RedrawDesktop();
 }
 
 

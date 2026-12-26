@@ -18,6 +18,7 @@ typedef struct
 
 void Power_Task( void );
 void Power_GetState( POWERSTATE* pstState );
+QWORD Power_IdleMs( void );             // time without keyboard and mouse
 int  Power_GetBrightness( void );           // 5..100, -1 = cannot be changed
 void Power_SetBrightness( int iPercent );
 const char* Power_GetBrightnessDriver( void );

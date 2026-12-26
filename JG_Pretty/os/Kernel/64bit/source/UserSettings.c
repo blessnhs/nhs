@@ -8,7 +8,7 @@
 
 #define USERSETTINGS_FILE   "WinApps/settings.cfg"
 
-USERSETTINGS g_stUserSettings = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1, 1 };
+USERSETTINGS g_stUserSettings = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1 };
 
 static char gs_cDrive = 0;              // drive of the settings file
 static BOOL gs_bLoaded = FALSE;
@@ -37,12 +37,13 @@ static const SETTINGITEM gs_vstItems[] =
     { "acpi",         &g_stUserSettings.iAcpi,          0,   1 },
     { "notify_sound", &g_stUserSettings.iNotifySound,   0,   1 },
     { "bluetooth",    &g_stUserSettings.iBluetooth,     0,   1 },
+    { "desk_anim",    &g_stUserSettings.iDeskAnim,      0,   1 },
 };
 #define ITEMCOUNT ( ( int )( sizeof( gs_vstItems ) / sizeof( gs_vstItems[ 0 ] ) ) )
 
 void UserSettings_Default( void )
 {
-    USERSETTINGS stDefault = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1, 1 };
+    USERSETTINGS stDefault = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1 };
     g_stUserSettings = stDefault;
 }
 
@@ -82,7 +83,9 @@ static void Apply( const char* pcText )
     for( int i = 0 ; i < ITEMCOUNT ; i++ )
         if( FindValue( pcText, gs_vstItems[ i ].pcName, &v ) && v >= gs_vstItems[ i ].iMin && v <= gs_vstItems[ i ].iMax )
             *gs_vstItems[ i ].piValue = v;
-    if( FindValue( pcText, "theme", &v ) && v < GUI_THEME_COUNT && v != GetGUITheme() ) SetGUITheme( v );
+    // a file from before the pixel theme knows nothing about it: the new look stays until another one is chosen
+    int iAnim;
+    if( FindValue( pcText, "desk_anim", &iAnim ) && FindValue( pcText, "theme", &v ) && v < GUI_THEME_COUNT && v != GetGUITheme() ) SetGUITheme( v );
     if( FindValue( pcText, "vol", &v ) && v <= 100 ) HDA_SetVolume( v );
     if( FindValue( pcText, "muted", &v ) ) HDA_SetMute( v ? TRUE : FALSE );
     if( FindValue( pcText, "style", &v ) && v < DESKTOP_WALLPAPER_COUNT && v != GetDesktopWallpaperStyle() )

@@ -431,6 +431,8 @@ static BOOL PowerButton( void )
 // =============================================================================
 void Power_RequestSleep( void ) { gs_bSleepRequest = TRUE; }
 
+QWORD Power_IdleMs( void ) { return GetTickCount() - gs_qwLastInput; }
+
 BOOL Power_OnInput( BOOL bWakes )
 {
     gs_qwLastInput = GetTickCount();

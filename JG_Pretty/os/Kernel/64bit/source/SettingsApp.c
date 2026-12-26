@@ -30,7 +30,7 @@
 #include "WIN32/Win32API.h"
 
 #define SETTINGS_WIN_W      800
-#define SETTINGS_WIN_H      500
+#define SETTINGS_WIN_H      548
 #define SETTINGS_SIDE_W     150
 
 enum { PAGE_MOUSE, PAGE_KEYBOARD, PAGE_DISPLAY, PAGE_POWER, PAGE_SOUND, PAGE_NETWORK, PAGE_BLUETOOTH, PAGE_DEVICE, PAGE_SYSTEM, PAGE_COUNT };
@@ -259,12 +259,13 @@ static void DrawSettingsUI( SETTINGSWINDOW* s )
     int W = GetRectangleWidth( &stArea );
     int H = GetRectangleHeight( &stArea );
     const GUI_THEME_PALETTE* theme = GetGUIThemePalette( GetGUITheme() );
-    BOOL bLight = ( GetGUITheme() == GUI_THEME_LIGHT );
-    COLOR bgMain   = bLight ? RGB( 242, 246, 252 ) : RGB( 18, 28, 48 );
+    BOOL bPixel = ( GetGUITheme() == GUI_THEME_PIXEL );
+    BOOL bLight = ( GetGUITheme() == GUI_THEME_LIGHT ) || bPixel;
+    COLOR bgMain   = bPixel ? RGB( 212, 224, 240 ) : bLight ? RGB( 242, 246, 252 ) : RGB( 18, 28, 48 );
     COLOR bgCard   = bLight ? RGB( 255, 255, 255 ) : RGB( 26, 40, 68 );
     COLOR txtMain  = bLight ? RGB( 24, 34, 52 )    : RGB( 236, 244, 255 );
     COLOR txtSub   = bLight ? RGB( 84, 102, 128 )  : RGB( 154, 186, 224 );
-    COLOR accent   = bLight ? RGB( 24, 104, 190 )  : theme->stDesktopAccent;
+    COLOR accent   = bPixel ? RGB( 100, 94, 190 ) : bLight ? RGB( 24, 104, 190 )  : theme->stDesktopAccent;
     COLOR good     = bLight ? RGB( 20, 130, 80 )   : RGB( 82, 232, 152 );
     USERSETTINGS* u = &g_stUserSettings;
     char line[ 160 ];
@@ -358,7 +359,8 @@ static void DrawSettingsUI( SETTINGSWINDOW* s )
             Text( s, bx1 + 46, by1 + 11, pal->stPanelText, line );
             AddSpot( s, bx1, by1, bx2, by2, ACT_THEME, i );
         }
-        y += 116;
+        y += ( GUI_THEME_COUNT + 1 ) / 2 * 48 + 14;
+        y = ChoiceRow( s, x, y, "도트 모험 화면의 움직임", &u->iDeskAnim, "끄기", "켜기" );
         y = ChoiceRow( s, x, y, "시계", &u->iClock24, "오전/오후", "24시간" ) + 10;
         WINDOWMANAGER* pstWM = GetWindowManager();
         SPrintf( line, "지금 해상도: %d x %d, %d비트 색", GetRectangleWidth( &( pstWM->stScreenArea ) ),

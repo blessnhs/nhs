@@ -76,6 +76,10 @@ void ApplicationPanelGUITask( void );
 void Panel_OnResolutionChanged( int iNewWidth, int iNewHeight );
 void Panel_RedrawDesktop( void );
 void Panel_LaunchWinApp( const char* pcExe );
+BOOL Panel_IsPixel( void );             // the "pixel adventure" theme is used
+void Panel_LockDesktop( void );         // around everything that draws the wallpaper
+void Panel_UnlockDesktop( void );
+void Panel_RefreshDesktop( void );      // wallpaper and buttons again
 
 static void DrawClockInApplicationPanel( QWORD qwApplicationPanelID );
 static BOOL CreateApplicationPanelWindow( void );
