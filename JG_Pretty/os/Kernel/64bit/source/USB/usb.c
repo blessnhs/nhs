@@ -17,6 +17,7 @@
 #include "../Synchronization.h"
 #include "../MultiProcessor.h"
 #include "../DebugLog.h"
+#include "../Bluetooth.h"
 #include "../PIT.h"
 #include "devicemanager.h"
 
@@ -369,6 +370,11 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
                 foundSomething = true;
                 if (interface->descriptor.alternateSetting == 0)
                     usb_setupVideo(interface);
+            }
+            else if (interface->descriptor.interfaceClass == 0xE0) // Wireless controller: Bluetooth
+            {
+                foundSomething = true;
+                Bluetooth_Attach(interface);
             }
         }
         if (!foundSomething)

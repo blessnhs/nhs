@@ -22,6 +22,7 @@ typedef struct
     int iLidSleep;          // 1 = screen off when the lid is closed
     int iPowerButton;       // 0 = switches off, 1 = screen off
     int iAcpi;              // 0 = do not run the programs of the firmware (no battery, no keys). Only in the file.
+    int iBluetooth;         // 0 = Bluetooth is off
 } USERSETTINGS;
 
 extern USERSETTINGS g_stUserSettings;

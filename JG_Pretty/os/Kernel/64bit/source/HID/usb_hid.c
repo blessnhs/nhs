@@ -328,20 +328,20 @@ static void parseFlag(uint8_t flag, uint8_t bit, KEY_t key)
 
 
 
-static void parseKeyboardReport(usb_transfer_t* transfer, void* data)
+// Changes the report. Returns true if a key that switches a lamp was pressed.
+static bool keyboardInput(uint8_t* buffer)
 {
-    keyboardReports++;
- 	 usb_hid_t* hid = data;
+	 bool lamps = false;
 
 	 // The first byte of the report consists of 8 flags indicating the status of the Ctrl, Shift, Alt and GUI Keys
-	 parseFlag(hid->buffer[0], 0, USB_KEY_LCTRL);
-	 parseFlag(hid->buffer[0], 1, USB_KEY_LSHIFT);
-	 parseFlag(hid->buffer[0], 2, USB_KEY_LALT);
-	 parseFlag(hid->buffer[0], 3, USB_KEY_LGUI);
-	 parseFlag(hid->buffer[0], 4, USB_KEY_RCTRL);
-	 parseFlag(hid->buffer[0], 5, USB_KEY_RSHIFT);
-	 parseFlag(hid->buffer[0], 6, USB_KEY_ALTGR);
-	 parseFlag(hid->buffer[0], 7, USB_KEY_RGUI);
+	 parseFlag(buffer[0], 0, USB_KEY_LCTRL);
+	 parseFlag(buffer[0], 1, USB_KEY_LSHIFT);
+	 parseFlag(buffer[0], 2, USB_KEY_LALT);
+	 parseFlag(buffer[0], 3, USB_KEY_LGUI);
+	 parseFlag(buffer[0], 4, USB_KEY_RCTRL);
+	 parseFlag(buffer[0], 5, USB_KEY_RSHIFT);
+	 parseFlag(buffer[0], 6, USB_KEY_ALTGR);
+	 parseFlag(buffer[0], 7, USB_KEY_RGUI);
 
     // There are no notifications when keys are released, instead we have to check all pressed keys if they are still reported as pressed.
 	 KEY_t key;
@@ -358,11 +358,11 @@ static void parseKeyboardReport(usb_transfer_t* transfer, void* data)
 	            int i;
 	            for (i = 0; i < 6; i++)
 	            {
-	                KEY_t pressedKey = usageIdToKey[hid->buffer[2 + i]];
+	                KEY_t pressedKey = usageIdToKey[buffer[2 + i]];
 	                if (pressedKey == key)
 	                {
 	                    stillPressed = true;
-	                    hid->buffer[2 + i] = 0; // Avoid spurious repetitions of keyPressedEvent in the code below
+	                    buffer[2 + i] = 0; // Avoid spurious repetitions of keyPressedEvent in the code below
 	                    break;
 	                }
 	            }
@@ -377,20 +377,37 @@ static void parseKeyboardReport(usb_transfer_t* transfer, void* data)
     	uint8_t i;
 	    for (i = 0; i < 6; i++)
 	    {
-	        KEY_t key = usageIdToKey[hid->buffer[2 + i]];
+	        KEY_t key = usageIdToKey[buffer[2 + i]];
 	        if (key == _USB_KEY_INVALID)
 	            continue;
 	        keyboard_keyPressedEvent(key, true);
 	        if (key == USB_KEY_CAPS || key == USB_KEY_NUM || key == USB_KEY_SCROLL)
 	        {
-	            // [FIX] LED 상태는 Keyboard.c의 단일 상태에서 가져오고(키보드별 별도 토글로
-	            // 어긋나지 않게), 제어 전송은 워커 태스크로 넘겨 폴링 태스크를 막지 않는다.
-	            hid->LEDs = keyboard_getHidLedReport();
-	            usb_hidRequestLeds(hid);
+	            lamps = true;
 	        }
 	    }
+    return lamps;
+}
 
+static void parseKeyboardReport(usb_transfer_t* transfer, void* data)
+{
+    usb_hid_t* hid = data;
+    keyboardReports++;
+    if (keyboardInput(hid->buffer))
+    {
+        // [FIX] LED 상태는 Keyboard.c의 단일 상태에서 가져오고(키보드별 별도 토글로
+        // 어긋나지 않게), 제어 전송은 워커 태스크로 넘겨 폴링 태스크를 막지 않는다.
+        hid->LEDs = keyboard_getHidLedReport();
+        usb_hidRequestLeds(hid);
+    }
+}
 
+void usb_hidKeyboardInput(const uint8_t* report)
+{
+    uint8_t buffer[8];
+    MemCpy(buffer, report, 8);
+    if (keyboardInput(buffer))
+        __atomic_store_n(&s_ledPending, true, __ATOMIC_RELEASE); // the lamps of the USB keyboard follow
 }
 
 #ifdef _USB_HID_DIAGNOSIS_

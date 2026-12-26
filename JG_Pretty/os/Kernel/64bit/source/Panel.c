@@ -30,6 +30,7 @@
 #include "UserSettings.h"
 #include "Notify.h"
 #include "Power.h"
+#include "Bluetooth.h"
 #include "Utility.h"
 #include "DebugLog.h"
 
@@ -225,6 +226,7 @@ void ApplicationPanelGUITask( void )
     DebugLog_Write( "BOOT", "Desktop shown" );
     CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) Notify_Task, TASK_LOADBALANCINGID );
     CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) Power_Task, TASK_LOADBALANCINGID );
+    CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) Bluetooth_Task, TASK_LOADBALANCINGID );
 
     //--------------------------------------------------------------------------
     // GUI 태스크의 이벤트 처리 루프

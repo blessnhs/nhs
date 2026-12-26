@@ -25,6 +25,7 @@
 #include "Panel.h"
 #include "UserSettings.h"
 #include "Power.h"
+#include "Bluetooth.h"
 #include "Mouse.h"
 #include "WIN32/Win32API.h"
 
@@ -32,10 +33,10 @@
 #define SETTINGS_WIN_H      500
 #define SETTINGS_SIDE_W     150
 
-enum { PAGE_MOUSE, PAGE_KEYBOARD, PAGE_DISPLAY, PAGE_POWER, PAGE_SOUND, PAGE_NETWORK, PAGE_DEVICE, PAGE_SYSTEM, PAGE_COUNT };
+enum { PAGE_MOUSE, PAGE_KEYBOARD, PAGE_DISPLAY, PAGE_POWER, PAGE_SOUND, PAGE_NETWORK, PAGE_BLUETOOTH, PAGE_DEVICE, PAGE_SYSTEM, PAGE_COUNT };
 
 static const char* const gs_vpcPages[ PAGE_COUNT ] = {
-    "마우스", "키보드와 한글", "화면과 시계", "전원과 절전", "소리", "네트워크", "장치와 드라이버", "시스템 정보"
+    "마우스", "키보드와 한글", "화면과 시계", "전원과 절전", "소리", "네트워크", "블루투스", "장치와 드라이버", "시스템 정보"
 };
 
 // Everything that can be clicked is noted while the page is drawn, so the drawing and the clicks always agree
@@ -46,7 +47,8 @@ enum
     ACT_SLIDER,         // *target = min + steps of the position
     ACT_VOLUME, ACT_MUTE, ACT_THEME, ACT_IME, ACT_LAUNCH, ACT_NETSETTINGS,
     ACT_DHCP, ACT_BEEP, ACT_CHIME, ACT_RESCAN, ACT_DEFAULT, ACT_DBLTEST,
-    ACT_BRIGHTNESS, ACT_SLEEP
+    ACT_BRIGHTNESS, ACT_SLEEP,
+    ACT_BLUETOOTH       // value: request * 100 + number
 };
 typedef struct
 {
@@ -61,7 +63,7 @@ typedef struct
 {
     QWORD qwWinID;
     int iPage;
-    HOTSPOT vstSpot[ 48 ];
+    HOTSPOT vstSpot[ 72 ];
     int iSpots;
     int iDragSpot;                      // slider that is being moved, -1 = none
     char vcText[ 128 ];                 // typing test
@@ -159,6 +161,94 @@ static int ChoiceRow( SETTINGSWINDOW* s, int x, int y, const char* pcName, int* 
     Button( s, x + ROW_CONTROL, y, 116, pcOff, *piTarget == 0, ACT_SET, 0 )->piTarget = piTarget;
     Button( s, x + ROW_CONTROL + 124, y, 116, pcOn, *piTarget != 0, ACT_SET, 1 )->piTarget = piTarget;
     return y + 42;
+}
+
+// The page of Bluetooth: the adapter, paired devices, and the search or the pairing that is running
+static void DrawBluetooth( SETTINGSWINDOW* s, int x, int y, int iBottom, COLOR stGood )
+{
+    static const char* const vpcKind[] = { "기기", "키보드", "마우스", "키보드와 마우스" };
+    static BLUETOOTHSTATUS stNow;
+    BTSTATUS* b = &stNow.stBt;
+    USERSETTINGS* u = &g_stUserSettings;
+    char line[ 200 ];
+    Bluetooth_GetStatus( &stNow );
+
+    y = ChoiceRow( s, x, y, "블루투스", &u->iBluetooth, "끄기", "켜기" );
+    if( stNow.iAdapter == BLUETOOTH_NONE )
+    {
+        Text( s, x, y, s->stSub, "블루투스 어댑터를 찾지 못했습니다." );
+        Text( s, x, y + 22, s->stSub, "내장 블루투스나 USB 동글을 USB 3 컨트롤러(xHCI)에서 쓸 수 있습니다." );
+        return;
+    }
+    if( stNow.iAdapter == BLUETOOTH_OFF ) { Text( s, x, y, s->stSub, "꺼져 있습니다." ); return; }
+    SPrintf( line, "%s%s", stNow.vcAdapter, stNow.iAdapter == BLUETOOTH_START ? "  준비 중..." : stNow.iAdapter == BLUETOOTH_ON ? "  준비됨" : "" );
+    Text( s, x, y, stNow.iAdapter == BLUETOOTH_ON ? stGood : s->stSub, line );
+    y += 26;
+    if( stNow.iAdapter != BLUETOOTH_ON ) return;
+
+    int iDevices = 0;
+    for( int i = 0 ; i < BT_DEVICES ; i++ )
+    {
+        BTDEVICE* d = &b->vstDevice[ i ];
+        if( d->bUsed == 0 || d->bReady == 0 || MemCmp( d->vbLocal, b->vbLocal, 6 ) != 0 ) continue;
+        if( iDevices++ == 0 ) { Text( s, x, y, s->stAccent, "등록한 기기" ); y += 22; }
+        Text( s, x + 8, y + 7, s->stText, d->vcName );
+        SPrintf( line, "%s, %s", vpcKind[ d->bKind & 3 ], b->vbConnected[ i ] ? "연결됨" : d->bLE ? "기기를 켜면 연결" : "연결 안 됨" );
+        if( b->vbConnected[ i ] && b->vcBattery[ i ] >= 0 ) SPrintf( line + kStrLen( line ), ", 배터리 %d%%", b->vcBattery[ i ] );
+        Text( s, x + 226, y + 7, b->vbConnected[ i ] ? stGood : s->stSub, line );
+        if( b->vbConnected[ i ] == 0 && d->bLE == 0 ) Button( s, x + 462, y, 60, "연결", TRUE, ACT_BLUETOOTH, BLUETOOTH_CONNECT * 100 + i );
+        Button( s, x + 530, y, 60, "지우기", FALSE, ACT_BLUETOOTH, BLUETOOTH_REMOVE * 100 + i );
+        y += 32;
+    }
+    y += iDevices ? 8 : 0;
+
+    if( b->iPairState >= BT_PAIR_CONNECT && b->iPairState <= BT_PAIR_READ )
+    {
+        SPrintf( line, "%s 등록 중", b->vcPairName );
+        Text( s, x, y, s->stAccent, line );
+        y += 26;
+        if( b->iPairState == BT_PAIR_TYPE && b->vcPasskey[ 0 ] )
+        {
+            Text( s, x + 8, y, s->stText, "새 키보드에서 이 숫자를 치고 Enter를 누르세요." );
+            DrawRect( s->qwWinID, x + 8, y + 24, x + 140, y + 62, s->stCard, TRUE );
+            DrawRect( s->qwWinID, x + 8, y + 24, x + 140, y + 62, s->stAccent, FALSE );
+            SPrintf( line, "%c %c %c %c %c %c", b->vcPasskey[ 0 ], b->vcPasskey[ 1 ], b->vcPasskey[ 2 ], b->vcPasskey[ 3 ], b->vcPasskey[ 4 ], b->vcPasskey[ 5 ] );
+            Text( s, x + 30, y + 35, s->stText, line );
+            y += 72;
+        }
+        else
+        {
+            Text( s, x + 8, y, s->stText, b->iPairState == BT_PAIR_CONNECT ? "연결하는 중..." : b->iPairState == BT_PAIR_READ ? "기기 정보를 읽는 중..." : "암호를 정하는 중..." );
+            y += 28;
+        }
+        Button( s, x + 8, y, 116, "취소", FALSE, ACT_BLUETOOTH, BLUETOOTH_CANCEL * 100 );
+        return;
+    }
+
+    Text( s, x, y + 7, s->stAccent, "새 기기" );
+    Button( s, x + ROW_CONTROL, y, 140, b->bScanning ? "찾기 멈추기" : "기기 찾기", !b->bScanning, ACT_BLUETOOTH, BLUETOOTH_SCAN * 100 + ( b->bScanning ? 0 : 1 ) );
+    if( b->bScanning ) Text( s, x + ROW_CONTROL + 152, y + 7, s->stSub, "찾는 중..." );
+    y += 36;
+    if( b->iPairState == BT_PAIR_FAILED ) { Text( s, x + 8, y, s->stText, b->vcError ); y += 24; }
+    else if( b->iPairState == BT_PAIR_DONE ) { SPrintf( line, "%s 등록을 마쳤습니다.", b->vcPairName ); Text( s, x + 8, y, stGood, line ); y += 24; }
+    if( b->iFound == 0 )
+    {
+        Text( s, x + 8, y, s->stSub, b->bScanning ? "키보드나 마우스를 연결 모드로 두세요 (보통 블루투스 단추를 길게 누름)." : "키보드와 마우스만 쓸 수 있습니다." );
+        return;
+    }
+    for( int i = 0 ; i < b->iFound && y + 30 < iBottom ; i++ )
+    {
+        BTFOUND* f = &b->vstFound[ i ];
+        BOOL bPaired = FALSE;
+        for( int k = 0 ; k < BT_DEVICES ; k++ )
+            if( b->vstDevice[ k ].bUsed && b->vbConnected[ k ] && b->vstDevice[ k ].bLE == f->bLE && MemCmp( b->vstDevice[ k ].vbAddr, f->vbAddr, 6 ) == 0 ) bPaired = TRUE;
+        if( bPaired ) continue;
+        Text( s, x + 8, y + 7, s->stText, f->vcName[ 0 ] ? f->vcName : "이름 없는 기기" );
+        SPrintf( line, "%s%s", vpcKind[ f->bKind & 3 ], f->bLE ? " (LE)" : "" );
+        Text( s, x + 330, y + 7, s->stSub, line );
+        Button( s, x + 530, y, 60, "등록", TRUE, ACT_BLUETOOTH, BLUETOOTH_PAIR * 100 + i );
+        y += 32;
+    }
 }
 
 static void DrawSettingsUI( SETTINGSWINDOW* s )
@@ -414,6 +504,7 @@ static void DrawSettingsUI( SETTINGSWINDOW* s )
             }
         }
     }
+    else if( s->iPage == PAGE_BLUETOOTH ) DrawBluetooth( s, x, y + 6, bodyY2 - 30, good );
     else if( s->iPage == PAGE_DEVICE )
     {
         AppButton( s, x, y, 160, "장치 관리자", "devmgr.exe" );
@@ -559,6 +650,7 @@ static void Click( SETTINGSWINDOW* s, int mx )
         SPrintf( s->vcStatus, "주소를 요청했습니다." );
         break;
     }
+    case ACT_BLUETOOTH:   Bluetooth_Request( iValue / 100, iValue % 100 ); break;
     case ACT_SLEEP:
         Power_RequestSleep();
         break;
@@ -635,6 +727,7 @@ void SettingsAppTask( void )
                 dwNow |= ( DWORD )( Power_GetBrightness() & 127 ) << 10 | ( DWORD )( stPower.iPercent & 127 ) << 17 |
                          ( DWORD )( stPower.iMinutes & 63 ) << 24 | ( DWORD ) stPower.bAC << 30 | ( DWORD ) stPower.bCharging << 31;
             }
+            if( s->iPage == PAGE_BLUETOOTH ) dwNow = Bluetooth_GetStatus( NULL );
             if( dwNow != dwShown )
             {
                 dwShown = dwNow;
