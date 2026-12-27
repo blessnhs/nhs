@@ -37,6 +37,7 @@
 #define AMD_SI_MC_VM_APERTURE_HIGH  0x2038U
 #define AMD_SI_MC_VM_L1_TLB_CNTL    0x2064U
 #define AMD_SI_HDP_MEM_FLUSH        0x5480U
+#define AMD_SI_HDP_MISC_CNTL        0x2F4CU     /* bit 0: the flush also forgets what was read before */
 
 /* SI DMA packet opcodes (top 4 bits) */
 #define AMD_SI_DMA_PKT_HEADER(cmd, count) ((((DWORD)(cmd) & 0xFU) << 28) | ((DWORD)(count) & 0xFFFFFU))
@@ -179,6 +180,7 @@ BOOL AMD_SI_ShowClock(void);             /* "amdtest clock" */
 void AMD_SI_TestLog(const char* what, DWORD a, DWORD b);
 void AMD_SI_TestFlush(void);
 volatile BYTE* AMD_SI_TestOpen(QWORD* mc);
+DWORD AMD_SI_TestPeek(QWORD offset);    /* a value in the memory of the card, read through registers */
 void AMD_SI_TestQuiet(int quiet);       /* 0: console and log, 1: log, 2: log, not written at once */
 
 /* Stage 6: starts the 3D engine and draws, console command "amdtest 3d" */

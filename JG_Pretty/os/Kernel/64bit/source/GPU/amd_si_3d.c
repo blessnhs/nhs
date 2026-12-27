@@ -201,6 +201,7 @@ static void log_state(const char* what)
     AMD_SI_TestLog("  CP stalled 1, 2", rd(0x8674U), rd(0x8678U));
     AMD_SI_TestLog("  ring read, written", rd(AMD_SI_CP_RB0_RPTR), gs_at);
     AMD_SI_TestLog("  RLC control, status", rd(0xC300U), rd(0xC34CU));
+    AMD_SI_TestLog("  number seen, through registers", *mem(G_FENCE), AMD_SI_TestPeek((128ULL << 20) + G_FENCE));
     AMD_SI_TestLog("  memory error status, address", rd(0x14DCU), rd(0x14FCU));
 }
 
@@ -491,6 +492,7 @@ static BOOL check(int no, int ms, const char* what)
 {
     volatile DWORD* p = mem(G_RT + (DWORD)no * 0x20000U);
     DWORD wrong = 0, first = 0, firstAt = 0, n = G_SIZE * G_SIZE;
+    AMD_SI_TestFlush();
     for (DWORD i = 0; ms >= 0 && i < n; i++)
     {
         DWORD a = p[i], b = want(no, i % G_SIZE, i / G_SIZE);

@@ -34,11 +34,19 @@ void AMD_SI_TestLog(const char* what, DWORD a, DWORD b)
     if (gs_quiet < 2) DebugLog_Flush(); /* if the PC stops, the last line tells where */
 }
 
+/* What the processor wrote goes to the memory of the card, and what it reads next comes from there. The second part
+   needs bit 0 of HDP_MISC_CNTL (AMD_SI_TestOpen): without it the card repeats the value of an earlier read for ever */
 void AMD_SI_TestFlush(void)
 {
     __asm__ __volatile__("mfence" ::: "memory");
     AMD_SI_Write32(AMD_SI_HDP_MEM_FLUSH, 1U);
     AMD_SI_Read32(AMD_SI_HDP_MEM_FLUSH);
+}
+
+DWORD AMD_SI_TestPeek(QWORD offset)     /* below 2 GB */
+{
+    AMD_SI_Write32(0, (DWORD)offset | 1U << 31);    /* MM_INDEX, MM_DATA */
+    return AMD_SI_Read32(4);
 }
 
 static void t_put(DWORD v)
@@ -60,7 +68,12 @@ static int t_run(DWORD seq)
     {
         AMD_SI_TestFlush();
         if (*(volatile DWORD*)(gs_vram + T_FENCE) == seq) return (int)(GetTickCount() - t0);
-        if (GetTickCount() - t0 > 1000ULL) return -1;
+        if (GetTickCount() - t0 > 1000ULL)
+        {
+            AMD_SI_TestLog("  no number. Expected, seen", seq, *(volatile DWORD*)(gs_vram + T_FENCE));
+            AMD_SI_TestLog("  through registers: number, ring", AMD_SI_TestPeek(T_FENCE), AMD_SI_TestPeek(T_RING));
+            return -1;
+        }
     }
 }
 
@@ -79,6 +92,7 @@ static BOOL t_steps(void)
     int n = AMD_SI_DMA_EncodeConstFill(cmd, 8, gs_mc + T_DST, T_SMALL, 0x00AABBCCU);
     for (int i = 0; i < n; i++) t_put(cmd[i]);
     ms = t_run(0x68190102U);
+    AMD_SI_TestFlush();
     for (DWORD i = 0; i < T_SMALL / 4; i++) if (dst[i] != 0x00AABBCCU) bad++;
     if (dst[T_SMALL / 4] != 0x11111111U) bad += 0x10000U;      /* wrote too far */
     AMD_SI_TestLog("2 fill: ms, wrong", (DWORD)ms, bad);
@@ -89,6 +103,7 @@ static BOOL t_steps(void)
     n = AMD_SI_DMA_EncodeCopy(cmd, 8, gs_mc + T_DST, gs_mc + T_SRC, T_SMALL);
     for (int i = 0; i < n; i++) t_put(cmd[i]);
     ms = t_run(0x68190103U);
+    AMD_SI_TestFlush();
     for (DWORD i = 0; i < T_SMALL / 4; i++) if (dst[i] != i * 0x01010101U + 7U) bad++;
     if (dst[T_SMALL / 4] != 0x22222222U) bad += 0x10000U;
     AMD_SI_TestLog("3 copy: ms, wrong", (DWORD)ms, bad);
@@ -136,6 +151,9 @@ volatile BYTE* AMD_SI_TestOpen(QWORD* mc)
         return NULL;
     }
     pci_mapMMIO((uintptr_t)(st->vramPhys + T_AREA), (size_t)(T_END - T_AREA));
+    DWORD misc = AMD_SI_Read32(AMD_SI_HDP_MISC_CNTL);
+    AMD_SI_Write32(AMD_SI_HDP_MISC_CNTL, misc | 1U);
+    AMD_SI_TestLog("read cache control before, now", misc, AMD_SI_Read32(AMD_SI_HDP_MISC_CNTL));
 
     /* the processor reaches the memory of the card? */
     volatile DWORD* f = (volatile DWORD*)(uintptr_t)(st->vramPhys + T_FENCE);
