@@ -1,11 +1,14 @@
 /*
  * AMD Radeon HD 7850 (1002:6819) - Stage 6: starts the 3D engine and draws test pictures.
  * The 3D part needs four small programs of AMD (WinApps/Drivers/pitcairn_pfp/me/ce/rlc.bin).
- * Everything (command ring, shaders, pictures) lies in the memory of the card, addressed directly,
- * so the memory of the PC cannot be hit. The screen setup and the clocks of the start-up program stay.
- * Only started by the console command "amdtest 3d".
+ * The command ring, shaders and pictures of the tests lie in the memory of the card, addressed directly. The memory of
+ * the PC is reached only through a page table here, in which nothing but the memory of the programs that draw is entered
+ * (amd_si_app.c). The screen setup and the clocks of the start-up program stay.
+ * Started by the console command "amdtest 3d" and, after this has succeeded once, by programs.
  */
 #include "amd_si.h"
+#include "../PCI.h"
+#include "../DebugLog.h"
 #include "../Window.h"
 #include "../Console.h"
 #include "../Task.h"
@@ -26,6 +29,8 @@
 #define G_DEPTH     0x90000U
 #define G_RT        0x100000U           /* 128 KB for each drawing */
 #define G_BIG       0x800000U
+#define G_TABLE     0x1000000U          /* page table: 2 MB, 8 bytes for each 4 KB */
+#define TABLE_PAGES 0x40000U            /* 1 GB of addresses */
 #define G_SIZE      64U
 #define G_BIGSIZE   1024U
 #define G_RING_DW   4096U
@@ -46,7 +51,11 @@ typedef struct { float x, y, z, w, r, g, b, a, u, v; } VTX;
 
 static volatile BYTE* gs_area;
 static QWORD gs_mc;
-static DWORD gs_at;                     /* write position in the ring. One test never fills it */
+static DWORD gs_at, gs_used;            /* write position in the ring, dwords since the last end */
+static BOOL gs_running;
+static BYTE* gs_pc;                     /* two pages in the memory of the PC: for wrong addresses, for the number at the end */
+static DWORD gs_gart;                   /* first address of the memory of the PC as the card sees it */
+static DWORD gs_seq = 0x68200000U;
 
 /* own small shaders for GCN 1.0, in AMD's instruction encoding */
 static const DWORD gs_vs[] = {
@@ -169,7 +178,12 @@ static void wait_ms(DWORD ms)
 }
 static volatile DWORD* mem(DWORD at) { return (volatile DWORD*)(gs_area + at); }
 
-static void put(DWORD v) { if (gs_at < G_RING_DW - 1U) mem(G_RING)[gs_at++] = v; }
+static void put(DWORD v)               /* everything before is finished when something new is written, so half a ring is always free */
+{
+    if (gs_used++ >= G_RING_DW - 32U) return;
+    mem(G_RING)[gs_at] = v;
+    gs_at = (gs_at + 1U) & (G_RING_DW - 1U);
+}
 static void put3(DWORD op, DWORD n) { put(0xC0000000U | ((n - 1U) << 16) | (op << 8)); }   /* n values follow */
 static void put_reg(DWORD reg, DWORD v)
 {
@@ -190,29 +204,34 @@ static void log_state(const char* what)
     AMD_SI_TestLog("  memory error status, address", rd(0x14DCU), rd(0x14FCU));
 }
 
-/* Starts what is in the ring and waits for the end. Returns milliseconds, -1 = no answer */
-static int run(DWORD seq)
+/* Starts what is in the ring and waits for the end. Returns milliseconds, -1 = no answer. fence, at: where the number appears */
+static int run_to(DWORD seq, volatile DWORD* fence, QWORD at, DWORD ms, BOOL sleep)
 {
     put3(0x46, 1); put(0x2E);           /* EVENT_WRITE: the colour and depth units write everything back */
     put3(0x46, 1); put(0x2C);
     put3(AMD_SI_IT_EVENT_WRITE_EOP, 5); /* ... and then the number appears in memory */
     put(0x14U | 5U << 8);
-    put((DWORD)(gs_mc + G_FENCE)); put(((DWORD)((gs_mc + G_FENCE) >> 32) & 0xFFFFU) | 1U << 29);
+    put((DWORD)at); put(((DWORD)(at >> 32) & 0xFFFFU) | 1U << 29);
     put(seq); put(0);
+    while (gs_at & 15U) put(0x80000000U);
+    gs_used = 0;
     AMD_SI_TestFlush();
     wr(AMD_SI_CP_RB0_WPTR, gs_at);
     rd(AMD_SI_CP_RB0_WPTR);
     QWORD t0 = GetTickCount();
-    for (;;)
+    for (DWORD n = 0; ; n++)
     {
-        AMD_SI_TestFlush();
-        if (*mem(G_FENCE) == seq) return (int)(GetTickCount() - t0);
-        if (GetTickCount() - t0 > 2000ULL) return -1;
+        if (!sleep) AMD_SI_TestFlush();
+        if (*fence == seq) return (int)(GetTickCount() - t0);
+        if (GetTickCount() - t0 > ms) return -1;
+        if (sleep) { if (n < 20000U) __asm__ __volatile__("pause"); else Sleep(1); }
     }
 }
+static int run(DWORD seq) { return run_to(seq, mem(G_FENCE), gs_mc + G_FENCE, 2000, FALSE); }
 
 /* ---- the programs of AMD ---- */
 
+static char gs_letter;                  /* the volume with these files */
 static const char* const gs_fwName[4] = { "pfp", "me", "ce", "rlc" };
 
 static BYTE* fw_read(const char* name, const DWORD** code, DWORD* count)
@@ -226,6 +245,7 @@ static BYTE* fw_read(const char* name, const DWORD** code, DWORD* count)
         SPrintf(path, "%c:/WinApps/Drivers/pitcairn_%s.bin", vol[i].letter, name);
         QWORD size = VFS_GetFileSize(path);
         if (size < 64 || size > 0x10000) continue;
+        gs_letter = vol[i].letter;
         BYTE* p = (BYTE*)AllocateMemory(size);
         if (!p) return NULL;
         if (VFS_ReadFile(path, p, size, &got) && got == size)
@@ -349,11 +369,13 @@ static BOOL start_cp(const DWORD* const code[4], const DWORD count[4])
     wr(AMD_SI_CP_RB0_BASE, (DWORD)((gs_mc + G_RING) >> 8));
     rd(AMD_SI_CP_RB0_BASE);
 
-    gs_at = 0;
+    gs_at = gs_used = 0;
     put3(0x44, 6); put(1); put(0); put(7); put(1U << 16); put(0); put(0);   /* ME_INITIALIZE, 8 contexts */
     put3(0x11, 3); put(3); put(0xC000); put(0xE000);                        /* SET_BASE for the constant engine */
     wr(SCRATCH_REG0, 0xCAFEDEADU);
     put_reg(SCRATCH_REG0, 0xDEADBEEFU);
+    while (gs_at & 15U) put(0x80000000U);
+    gs_used = 0;
     AMD_SI_TestFlush();
     wr(AMD_SI_CP_RB0_WPTR, gs_at);
     wr(AMD_SI_CP_ME_CNTL, 0);
@@ -485,7 +507,7 @@ static BOOL check(int no, int ms, const char* what)
     return ms >= 0 && !wrong;
 }
 
-static BOOL draw_tests(void)
+static BOOL draw_tests(BOOL speed)
 {
     static VTX v[12];                   /* console task only */
     static const char* const name[4] = { "3 triangle with colours: ms, wrong", "4 picture: ms, wrong", "5 depth: ms, wrong", "6 transparent: ms, wrong" };
@@ -520,6 +542,7 @@ static BOOL draw_tests(void)
         if (ms < 0) return FALSE;
     }
 
+    if (!speed) return ok;
     DRAW d = { 4, G_BIG, G_BIGSIZE, TRUE, FALSE, TRUE };    /* speed: 1024 x 1024, 200 times, picture and transparent */
     quad(v, -1.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.5f);
     put_corners(4, v, 6);
@@ -552,13 +575,135 @@ static DWORD units_off(void)
     return off;
 }
 
-BOOL AMD_SI_RunTest3D(void)
+/* ---- the memory of the PC as the card sees it ---- */
+
+/* what is changed in the memory controller while the 3D part runs */
+static const DWORD gs_mcReg[] = { 0x1410U, 0x1414U, 0x2064U, 0x1400U, 0x1404U, 0x1408U, 0x155CU, 0x157CU, 0x153CU, 0x1518U, 0x1430U,
+                                  0x15D4U, 0x15D8U, 0x15DCU, 0x2028U, 0x202CU, 0x2030U, 0x2034U, 0x2038U };
+#define MC_REGS (sizeof(gs_mcReg) / sizeof(gs_mcReg[0]))
+static DWORD gs_mcOld[MC_REGS];
+
+static void forget_addresses(void) { AMD_SI_TestFlush(); wr(0x1478U, 1); rd(0x1478U); }
+
+void AMD_SI_3D_Map(DWORD va, DWORD pages, QWORD phys)       /* phys 0: nothing there. The addresses count from AMD_SI_3D_Base() */
+{
+    volatile QWORD* t = (volatile QWORD*)(gs_area + G_TABLE) + ((va - gs_gart) >> 12);
+    for (DWORD i = 0; i < pages; i++) t[i] = phys ? (phys + (QWORD)i * 4096ULL) | 0x67ULL : 0;  /* valid, PC, snooped, read, write */
+    forget_addresses();
+}
+DWORD AMD_SI_3D_Base(void) { return gs_gart; }
+
+static BOOL table_on(void)
+{
+    const AMD_SI_STATE* st = AMD_SI_GetState();
+    QWORD vram = gs_mc - (128ULL << 20), end = vram + ((QWORD)st->configMemSizeMb << 20);
+    if (!gs_pc)
+    {
+        BYTE* p = (BYTE*)AllocateMemory(3 * 4096);
+        if (!p) return FALSE;
+        gs_pc = (BYTE*)(((QWORD)p + 4095ULL) & ~4095ULL);
+        MemSet(gs_pc, 0, 2 * 4096);
+    }
+    gs_gart = vram >= 0xC0000000ULL || end <= 0x80000000ULL ? 0x80000000U : 0x10000000U;        /* where the memory of the card is not */
+    if (vram < (QWORD)gs_gart + 0x40000000ULL && end > gs_gart) return FALSE;
+
+    pciDev_t* dev = pcidev_find(AMD_VENDOR_ID, AMD_DEVID_PITCAIRN_PRO);
+    if (!dev) return FALSE;
+    pci_configWrite_word(dev, PCI_COMMAND, (WORD)(pci_configRead(dev, PCI_COMMAND, 2) | PCI_CMD_BUSMASTER));
+
+    volatile QWORD* t = (volatile QWORD*)(gs_area + G_TABLE);
+    for (DWORD i = 0; i < TABLE_PAGES; i++) t[i] = 0;
+    t[TABLE_PAGES - 1U] = (QWORD)(gs_pc + 4096) | 0x67ULL;  /* the page with the number at the end */
+    AMD_SI_TestFlush();
+
+    DWORD lo = rd(AMD_SI_MC_VM_APERTURE_LOW), hi = rd(AMD_SI_MC_VM_APERTURE_HIGH), first = (DWORD)(vram >> 12), last = (DWORD)((end - 1ULL) >> 12);
+    wr(0x2064U, 0xAU << 7 | 1U | 2U | 3U << 3 | 1U << 6);
+    wr(0x1400U, 1U | 1U << 1 | 1U << 9 | 1U << 10 | 7U << 15 | 1U << 19);
+    wr(0x1404U, 3);
+    wr(0x1408U, 1U << 20 | 4U | 4U << 15);
+    wr(0x155CU, gs_gart >> 12); wr(0x157CU, (gs_gart >> 12) + TABLE_PAGES - 1U);
+    wr(0x153CU, (DWORD)((gs_mc + G_TABLE) >> 12));
+    wr(0x1518U, (DWORD)((QWORD)gs_pc >> 12));
+    wr(0x1430U, 0);
+    wr(0x2030U, 0); wr(0x2028U, 0x0FFFFFFFU); wr(0x202CU, 0x0FFFFFFFU);     /* no AGP */
+    if (lo > first || hi < last || (hi >= gs_gart >> 12 && lo < (gs_gart >> 12) + TABLE_PAGES))
+    {
+        wr(AMD_SI_MC_VM_APERTURE_LOW, first); wr(AMD_SI_MC_VM_APERTURE_HIGH, last);
+    }
+    wr(0x1410U, 1U | 1U << 4);
+    wr(0x15D4U, 0); wr(0x15D8U, 0); wr(0x15DCU, 0);
+    forget_addresses();
+    AMD_SI_TestLog("memory of the PC: address, table", gs_gart, (DWORD)((gs_mc + G_TABLE) >> 12));
+    return TRUE;
+}
+
+/* ---- for the tests and for amd_si_app.c ---- */
+
+static void stop(void)
+{
+    halt();                             /* everything off again */
+    wr(0xC300U, 0);
+    if (rd(AMD_SI_GRBM_STATUS) & 1U << 31)
+    {
+        wait_ms(5);
+        reset(RESET_CP | RESET_GFX);
+        AMD_SI_TestLog("reset, status", rd(AMD_SI_GRBM_STATUS), rd(0x8008U));
+    }
+    for (DWORD i = 0; i < MC_REGS; i++) wr(gs_mcReg[i], gs_mcOld[i]);
+    forget_addresses();
+    gs_running = FALSE;
+}
+void AMD_SI_3D_Stop(void) { if (gs_running) stop(); }
+
+/* Runs commands in the memory of the PC. 0: finished, -1: no answer (then everything must stay as it is) */
+int AMD_SI_3D_RunBatch(DWORD va, DWORD dwords, DWORD ms)
+{
+    volatile DWORD* fence = (volatile DWORD*)(gs_pc + 4096);
+    if (rd(AMD_SI_CP_RB0_BASE) != (DWORD)((gs_mc + G_RING) >> 8)) return -1;        /* the card was switched off in between */
+    put_reg(0x85E8U, 0);                /* CP_COHER_CNTL2 */
+    put3(0x3F, 3); put(va); put(0); put(dwords);
+    if (run_to(++gs_seq, fence, (QWORD)gs_gart + (QWORD)(TABLE_PAGES - 1U) * 4096ULL, ms, TRUE) >= 0) return 0;
+    log_state("a program: no answer. GRBM status 1, 2");
+    AMD_SI_TestLog("  commands at, draw", va, rd(0x8504U));
+    halt();
+    return -1;
+}
+
+/* commands and data in the memory of the PC: there and back again */
+static BOOL pc_test(void)
+{
+    BYTE* raw = (BYTE*)AllocateMemory(5 * 4096);
+    if (!raw) return FALSE;
+    DWORD *p = (DWORD*)(((QWORD)raw + 4095ULL) & ~4095ULL), va = gs_gart, n = 0, wrong = 0;
+    QWORD big = gs_mc + G_BIG;
+    for (DWORD i = 0; i < 1024U; i++) { p[1024 + i] = i * 0x01030507U + 9U; p[2048 + i] = p[3072 + i] = 0x11223344U; }
+    AMD_SI_3D_Map(va, 4, (QWORD)p);
+    p[n++] = 0xC0044100U; p[n++] = va + 4096U; p[n++] = 1U << 31; p[n++] = (DWORD)big; p[n++] = (DWORD)(big >> 32) & 0xFFFFU; p[n++] = 4096U;
+    p[n++] = 0xC0044100U; p[n++] = (DWORD)big; p[n++] = 1U << 31 | ((DWORD)(big >> 32) & 0xFFFFU); p[n++] = va + 8192U; p[n++] = 0; p[n++] = 4096U;
+    while (n & 7U) p[n++] = 0x80000000U;
+    __asm__ __volatile__("mfence" ::: "memory");
+    int r = AMD_SI_3D_RunBatch(va, n, 2000);
+    for (DWORD i = 0; r == 0 && i < 1024U; i++)
+    {
+        if (p[2048 + i] != i * 0x01030507U + 9U) wrong++;
+        if (p[3072 + i] != 0x11223344U) wrong |= 0x10000U;      /* wrote too far */
+    }
+    AMD_SI_TestLog("8 memory of the PC: result, wrong", (DWORD)r, wrong);
+    if (r) return FALSE;                /* the card may still use the pages, they are not given back */
+    AMD_SI_3D_Map(va, 4, 0);
+    FreeMemory(raw);
+    return !wrong;
+}
+
+/* Starts the 3D part and checks it. Afterwards it runs until AMD_SI_3D_Stop */
+BOOL AMD_SI_3D_Start(BOOL test, BOOL speed)
 {
     BYTE* file[4] = { NULL, NULL, NULL, NULL };
     const DWORD* code[4];
     DWORD count[4];
     BOOL ok = FALSE, files = TRUE;
 
+    if (gs_running) return FALSE;
     gs_area = AMD_SI_TestOpen(&gs_mc);
     if (!gs_area) return FALSE;
     for (int i = 0; i < 4; i++)
@@ -576,12 +721,17 @@ BOOL AMD_SI_RunTest3D(void)
         return FALSE;
     }
 
-    static const DWORD mc[6] = { 0x1410U, 0x1414U, 0x2064U, 0x1400U, 0x1404U, 0x1408U };
-    static const DWORD mcNew[6] = { 0, 0, 3U << 3, 1U << 9 | 1U << 10 | 7U << 15 | 1U << 19, 0, 1U << 20 };
-    DWORD mcOld[6];
     halt();
-    for (int i = 0; i < 6; i++) { mcOld[i] = rd(mc[i]); wr(mc[i], mcNew[i]); }      /* addresses go straight to the card's memory */
-    AMD_SI_TestLog("address translation before", mcOld[0], mcOld[2]);
+    for (DWORD i = 0; i < MC_REGS; i++) gs_mcOld[i] = rd(gs_mcReg[i]);
+    AMD_SI_TestLog("address translation before", gs_mcOld[0], gs_mcOld[2]);
+    gs_running = TRUE;
+    if (!table_on())
+    {
+        AMD_SI_TestLog("no place for the page table", gs_gart, 0);
+        for (int i = 0; i < 4; i++) FreeMemory(file[i]);
+        stop();
+        return FALSE;
+    }
 
     for (DWORD i = 0; i < G_RING_DW; i++) mem(G_RING)[i] = 0x80000000U;
     for (DWORD i = 0; i < 0x20000U / 4U; i++) mem(G_RLC)[i] = 0;
@@ -600,20 +750,51 @@ BOOL AMD_SI_RunTest3D(void)
         int ms = run(0x68190301U);
         AMD_SI_TestLog("2 number in memory: ms, ring read", (DWORD)ms, rd(AMD_SI_CP_RB0_RPTR));
         if (ms < 0) log_state("  no answer. GRBM status 1, 2");
-        else ok = draw_tests();
+        else ok = !test || (draw_tests(speed) && pc_test());
     }
     else log_state("  no answer. GRBM status 1, 2");
-
-    AMD_SI_TestLog(ok ? "3D RESULT: OK, status" : "3D RESULT: FAILED, status", rd(AMD_SI_GRBM_STATUS), rd(0x8008U));
-    halt();                             /* everything off again */
-    wr(0xC300U, 0);
-    if (rd(AMD_SI_GRBM_STATUS) & 1U << 31)
-    {
-        wait_ms(5);
-        reset(RESET_CP | RESET_GFX);
-        AMD_SI_TestLog("reset, status", rd(AMD_SI_GRBM_STATUS), rd(0x8008U));
-    }
-    for (int i = 0; i < 6; i++) wr(mc[i], mcOld[i]);
+    if (test) AMD_SI_TestLog(ok ? "3D RESULT: OK, status" : "3D RESULT: FAILED, status", rd(AMD_SI_GRBM_STATUS), rd(0x8008U));
     for (int i = 0; i < 4; i++) FreeMemory(file[i]);
+    if (!ok) stop();
+    return ok;
+}
+
+/* The file which says that the 3D part has worked on this PC. Without it programs do not start the card, because a wrong
+   start could stop the whole PC */
+static void flag_path(char* path, char letter) { SPrintf(path, "%c:/WinApps/Drivers/amd3d_ok.txt", letter); }
+BOOL AMD_SI_3D_Flag(BOOL* set)          /* set NULL: is it there? */
+{
+    static const char text[] = "The 3D part of the Radeon HD 7850 has worked on this PC. Delete this file to draw with the processor.\r\n";
+    VFS_VOLUME_INFO vol[VFS_MAX_VOLUMES];
+    char path[80];
+    if (!set)
+    {
+        int n = VFS_CopyVolumeSnapshot(vol);
+        for (int i = 0; i < n; i++)
+        {
+            flag_path(path, vol[i].letter);
+            QWORD size = VFS_GetFileSize(path);
+            if (size && size < 4096) { gs_letter = vol[i].letter; return TRUE; }
+        }
+        return FALSE;
+    }
+    if (!gs_letter) return FALSE;
+    flag_path(path, gs_letter);
+    return *set ? VFS_WriteFile(path, text, sizeof(text) - 1U) : VFS_DeleteFile(path);
+}
+
+BOOL AMD_SI_RunTest3D(void)
+{
+    BOOL yes = TRUE, no = FALSE;
+    if (AMD_SI_App_Busy()) { Printf("[AMD] a program is drawing with the card.\n"); return FALSE; }
+    AMD_SI_ShowClock();
+    if (AMD_SI_3D_Flag(NULL)) AMD_SI_3D_Flag(&no);
+    BOOL ok = AMD_SI_3D_Start(TRUE, TRUE);
+    AMD_SI_3D_Stop();
+    if (ok)
+    {
+        ok = AMD_SI_3D_Flag(&yes);
+        AMD_SI_TestLog(ok ? "Direct3D programs may use the card from now on" : "WinApps/Drivers/amd3d_ok.txt could not be written", (DWORD)ok, 0);
+    }
     return ok;
 }

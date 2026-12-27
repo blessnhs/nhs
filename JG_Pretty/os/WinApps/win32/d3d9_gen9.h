@@ -3,15 +3,17 @@
 // Every picture has a second copy in memory that the graphics unit can reach. cpuNew / gpuNew tell which one is valid.
 // Tables and numbers: Intel's public documentation and the files genxml/isl of Mesa.
 // Whatever is not possible here is drawn by the processor, so a missing feature never changes the picture.
+// With AMD graphics (g9.amd) the list, the pictures and the programs are the same, d3d9_si.h makes the commands.
 API u32   STD GetFileAttributesA(const char*);
 API void* STD CreateFileA(const char*, u32, u32, void*, u32, u32, void*);
 API int   STD WriteFile(void*, const void*, u32, u32*, void*);
 API int   STD CloseHandle(void*);
-API int   STD JG_GpuOpen(u32 version);                  // 1: usable
+API int   STD JG_GpuOpen(u32 version);                  // 1: usable. version 1: Intel, 2: AMD
 API void* STD JG_GpuAlloc(u32 bytes, u32* address);     // memory with its address for the graphics unit
 API void  STD JG_GpuFree(void* p);
 API int   STD JG_GpuRun(u32 batch, u32 milliseconds);   // 0: finished, 2: it stopped and was reset
 
+typedef struct SIFMT SIFMT;
 typedef struct GPIC {
     struct GPIC *next, *prev;
     PICTURE* pic;
@@ -21,6 +23,8 @@ typedef struct GPIC {
     u8   conv, tile, depth, rendered;
     int  bpe, bw, bh, pitch, qpitch, spitch;      // bytes and pixels of an element
     int  lx[MAX_LEVELS], ly[MAX_LEVELS];          // position of a level, in elements
+    const SIFMT* si;                              // AMD: the format
+    u32  off[MAX_LEVELS], slice[MAX_LEVELS]; int rowp[MAX_LEVELS];      // AMD: a level, bytes of a slice and of a row
 } GPIC;
 typedef struct { EKEY k; u32 hash, va8, va16; ECODE c8, c16; int state; } EPROG;     // state 1: usable, 2: not possible
 #define G9_STEPS 4096               // draws of a batch that are followed, to find the one that stops the graphics unit
@@ -43,10 +47,16 @@ static struct {
     int  count;                     // pixels are counted for queries
     u32  runs, cpuParts;
     EPROG* step[G9_STEPS]; int nstep;
+    // only AMD: buffer for copies, corner programs, registers that are set, colours of borders
+    int  amd; u8* stage; u32 stageVa, stageSize, vs[MAX_ATTR + 1], have[64], regs[2048], bound, nborder; float* border;
 } g9;
 
 static void gpu_cpu(TRI* t, int n);         // d3d9_draw.h: the processor draws n triangles
 static void g9_flushmem(const void* p, u32 n) { const u8 *a = (const u8*)((u32)p & ~63u), *e = (const u8*)p + n; for (; a < e; a += 64) _mm_clflush(a); _mm_mfence(); }
+
+static int si_copy(GPIC* q, int back);
+static void si_depth(GPIC* q, const IMG* m, int back);
+static GPIC* si_pic(GPIC* q, PICTURE* p);
 
 // ---- pictures
 typedef struct { u8 f; u8 conv; u16 hw, srgb, rt, swz; } G9FMT;
@@ -100,6 +110,7 @@ static GPIC* g9_pic(PICTURE* p)
     p->gpuBad = 1;
     if (!(q = (GPIC*)mem_new(sizeof(GPIC)))) return NULL;
     q->pic = p; q->bw = q->bh = 1; q->tile = !p->linear;
+    if (g9.amd) { if (!si_pic(q, p)) { mem_del(q); return NULL; } goto ready; }
     if (p->fmt == F_D24S8)
     {
         q->depth = 1; q->bpe = 4; q->tile = 1;
@@ -116,6 +127,7 @@ static GPIC* g9_pic(PICTURE* p)
     }
     if (!g9_layout(q, p) || !(q->mem = (u8*)JG_GpuAlloc(q->size, &q->va)) || (q->ssize && !(q->smem = (u8*)JG_GpuAlloc(q->ssize, &q->sva))))
     { if (q->mem) JG_GpuFree(q->mem); mem_del(q); return NULL; }
+ready:
     if ((q->next = g9.pics)) q->next->prev = q;
     g9.pics = q;
     p->gp = q; p->gpuBad = 0; p->cpuNew = 1; p->gpuNew = 0;
@@ -143,8 +155,10 @@ static u32 g9_sat(int pitch, int x, int y)          // place of a stencil value
 static void g9_copy(PICTURE* p, int back)           // all levels, to the graphics unit or back
 {
     GPIC* q = (GPIC*)p->gp; int f, l, y, x, z, faces = p->kind == 1 ? 6 : 1;
-    if (back) { g9_flushmem(q->mem, q->size); if (q->smem) g9_flushmem(q->smem, q->ssize); }
-    if (q->depth)
+    if (g9.amd) { if (back && si_copy(q, 1)) return; }
+    else if (back) { g9_flushmem(q->mem, q->size); if (q->smem) g9_flushmem(q->smem, q->ssize); }
+    if (q->depth && g9.amd) si_depth(q, &p->img[0][0], back);
+    else if (q->depth)
     {
         const IMG* m = &p->img[0][0]; static u32 line[8192];
         for (y = 0; y < m->h; y++)
@@ -171,13 +185,16 @@ static void g9_copy(PICTURE* p, int back)           // all levels, to the graphi
                 }
                 s = (u8*)line;
             }
-            g9_block(q, gx, gy, s, n, back);
+            if (g9.amd) { u8* t = g9.stage + q->off[l] + (u32)(f + z) * q->slice[l] + (u32)y * (u32)q->rowp[l]; if (back) memcpy(s, t, n); else memcpy(t, s, n); }
+            else g9_block(q, gx, gy, s, n, back);
         }
     }
-    if (!back) { g9_flushmem(q->mem, q->size); if (q->smem) g9_flushmem(q->smem, q->ssize); }
+    if (g9.amd) { if (!back) si_copy(q, 0); }
+    else if (!back) { g9_flushmem(q->mem, q->size); if (q->smem) g9_flushmem(q->smem, q->ssize); }
 }
-static void g9_tocpu(PICTURE* p) { if (p && p->gpuNew) { g9_copy(p, 1); p->gpuNew = 0; g_texGen++; } }
-static void g9_togpu(PICTURE* p) { if (p->cpuNew) { g9_copy(p, 0); p->cpuNew = 0; } }
+static void g9_stop(const char* why);
+static void g9_tocpu(PICTURE* p) { if (p && p->gpuNew) { g9_copy(p, 1); p->gpuNew = 0; if (g9.dead) p->cpuNew = 1; g_texGen++; if (g9.dead && g9.on) g9_stop("no copy"); } }
+static void g9_togpu(PICTURE* p) { if (p->cpuNew) { g9_copy(p, 0); if (g9.dead && g9.on) { g9_stop("no copy"); return; } p->cpuNew = 0; } }
 
 // ---- commands
 #define B(v) (g9.b[g9.n++] = (u32)(v))
@@ -272,11 +289,30 @@ static int g9_run(void)             // 0: finished
     return r;
 }
 
+static void g9_constants(float* d, const CMD* c, const ECODE* k0)
+{
+    int i, k;
+    for (i = 0; i < k0->nk; i++)
+    {
+        int id = k0->klist[i]; float* f = d + i * 4;
+        f[0] = f[1] = f[2] = f[3] = 0;
+        if (c->clear) for (k = 0; k < 4; k++) f[k] = (float)((c->clearColor >> (k == 3 ? 24 : 16 - 8 * k)) & 255) / 255.0f;
+        else if (id < 32) memcpy(f, c->c[id], 16);
+        else if (id == EK_TFACT) memcpy(f, c->tfactor, 16);
+        else if (id < EK_BEM) memcpy(f, c->stage[id - EK_STAGE].constant, 16);
+        else if (id < EK_FOG) memcpy(f, &c->bem[(id - EK_BEM) / 2 * 6 + (id & 1) * 4], id & 1 ? 8 : 16);
+        else if (id == EK_FOG) memcpy(f, c->fogColor, 12);
+        else if (id == EK_ALPHA) f[0] = c->aref;
+        else { float r = c->fogEnd - c->fogStart; f[0] = 1.0f / (r != 0 ? r : 1e-6f); f[1] = c->fogEnd; f[2] = c->fogDensity; }
+    }
+}
+#include "d3d9_si.h"
+
 static EPROG* g9_program(const CMD* c, int clear)
 {
     EKEY k; int i, j, n = 0; u32 h = 2166136261u; EPROG* e;
     memset(&k, 0, sizeof(k));
-    k.rts = 1; k.clear = (u8)clear;
+    k.rts = 1; k.clear = (u8)clear; k.gcn = (u8)g9.amd;
     if (!clear)
     {
         for (i = 1; i < 4; i++) if (c->rt[i].bits && c->ps) k.rts |= (u8)(1 << i);
@@ -304,6 +340,11 @@ static EPROG* g9_program(const CMD* c, int clear)
             for (i = 0; i < c->nstage; i++) { memcpy(k.st[i].op, c->stage[i].op, 2); memcpy(k.st[i].arg, c->stage[i].arg, 6); k.st[i].result = c->stage[i].result; }
         }
     }
+    if (g9.amd && c)            // here the shader depends on these, too
+    {
+        if (!clear) k.afunc = c->afunc;
+        for (i = 0; i < 4; i++) if (((k.rts >> i) & 1) && c->rt[i].bits && (!clear || (c->clear & 1))) k.exf[i] = ((const GPIC*)c->rt[i].pic->gp)->si->exf;
+    }
     for (i = 0; i < (int)sizeof(k); i++) h = (h ^ ((const u8*)&k)[i]) * 16777619u;
     for (j = (int)(h & 1023); g9.hash[j]; j = (j + 1) & 1023)
     {
@@ -315,19 +356,19 @@ static EPROG* g9_program(const CMD* c, int clear)
     e->k = k; e->hash = h; e->state = 2;
     {
         static u32 buf[8192]; const char* r; u8* code = g9.mem + G9_BATCH + G9_DYN + G9_SURF;
-        if (c && c->ps && c->ps->usesDepth) return e;
-        for (i = 1; i <= 2; i++)
+        if (c && !clear && c->ps && c->ps->usesDepth) return e;
+        for (i = 1; i <= (g9.amd ? 1 : 2); i++)
         {
             ECODE* o = i == 1 ? &e->c8 : &e->c16;
             r = eu_compile(&k, i, buf, 8192, o);
             if (r && i == 1) { log_hex(r, k.serial); return e; }
             if (r || (i == 2 && (o->nk != e->c8.nk || memcmp(o->klist, e->c8.klist, (u32)o->nk)))) break;
-            u32 at = (g9.code + 63) & ~63u;
-            if (at + (u32)o->size + 256 > G9_CODE) return e;
-            memcpy(code + at, buf, (u32)o->size); memset(code + at + o->size, 0, 128);        // the hardware reads ahead
+            u32 at = g9.amd ? (g9.code + 255) & ~255u : (g9.code + 63) & ~63u;
+            if (at + (u32)o->size + 16384 > G9_CODE) return e;
+            memcpy(code + at, buf, (u32)o->size); memset(code + at + o->size, 0, 256);        // the hardware reads ahead
             g9_flushmem(code + at, (u32)o->size + 128);
             if (i == 1) e->va8 = at; else e->va16 = at;
-            g9.code = at + (u32)o->size + 128;
+            g9.code = at + (u32)o->size + (g9.amd ? 256 : 128);
             e->state = 1;
         }
     }
@@ -341,7 +382,7 @@ static EPROG* g9_ready(CMD* c)
     {
         if ((c->clear & 1) && c->rt[0].bits && (!(q = g9_pic(c->rt[0].pic)) || !q->hwRT)) return NULL;
         if ((c->clear & 6) && c->z && !g9_pic(c->zpic)) return NULL;
-        return g9_program(NULL, 1);
+        return g9_program(g9.amd ? c : NULL, 1);
     }
     for (i = 0; i < 4; i++) if (c->rt[i].bits && (!(q = g9_pic(c->rt[i].pic)) || !q->hwRT)) return NULL;
     if ((c->zfunc || c->stencil) && !g9_pic(c->zpic)) return NULL;
@@ -477,17 +518,7 @@ static void g9_draw(CMD* c, EPROG* e, const TRI* tri, int ntri)
     if (k0->nk)
     {
         d = g9_dyn((u32)AL(k0->nk, 2) * 16, 32, &o); memset(d, 0, (u32)AL(k0->nk, 2) * 16);
-        for (i = 0; i < k0->nk; i++)
-        {
-            int id = k0->klist[i]; float* f = (float*)d + i * 4;
-            if (c->clear) for (k = 0; k < 4; k++) f[k] = (float)((c->clearColor >> (k == 3 ? 24 : 16 - 8 * k)) & 255) / 255.0f;
-            else if (id < 32) memcpy(f, c->c[id], 16);
-            else if (id == EK_TFACT) memcpy(f, c->tfactor, 16);
-            else if (id < EK_BEM) memcpy(f, c->stage[id - EK_STAGE].constant, 16);
-            else if (id < EK_FOG) memcpy(f, &c->bem[(id - EK_BEM) / 2 * 6 + (id & 1) * 4], id & 1 ? 8 : 16);
-            else if (id == EK_FOG) memcpy(f, c->fogColor, 12);
-            else { float r = c->fogEnd - c->fogStart; f[0] = 1.0f / (r != 0 ? r : 1e-6f); f[1] = c->fogEnd; f[2] = c->fogDensity; }
-        }
+        g9_constants((float*)d, c, k0);
         B(0x78170009 | G9_MOCS << 8); B(0); B((u32)AL(k0->nk, 2) / 2 << 16); B(0); B(0); B(0); B(0); B(0); B(0); B(g9.va + G9_BATCH + o); B(0);
     }
     else g9_zero(0x78170009 | G9_MOCS << 8, 10);
@@ -606,7 +637,7 @@ static void g9_draw(CMD* c, EPROG* e, const TRI* tri, int ntri)
 static void g9_stop(const char* why)
 {
     GPIC* p;
-    OutputDebugStringA("d3d9: Intel graphics stopped, the processor draws from now on: "); OutputDebugStringA(why); OutputDebugStringA("\n");
+    OutputDebugStringA("d3d9: the graphics unit stopped, the processor draws from now on: "); OutputDebugStringA(why); OutputDebugStringA("\n");
     g9.on = g9.ready = 0; g9.dead = 1;
     for (p = g9.pics; p; p = p->next) g9_tocpu(p->pic);
 }
@@ -620,7 +651,7 @@ static int g9_wide(const CMD* c, const TRI* t, int n)       // coordinates outsi
 // Sends the batch. 0: it did not work, its part of the list has to be drawn again
 static int g9_send(void)
 {
-    int r = g9_run();
+    int r = g9.amd ? si_run() : g9_run();
     if (r) g9_stop("no answer");
     return !r;
 }
@@ -651,8 +682,9 @@ static int g9_flush(void)
             }
             for (k = 0; k < 4; k++) if (c->rt[k].bits) g9_togpu(c->rt[k].pic);
             if (c->z && c->zpic->gp) g9_togpu(c->zpic); 
-            if (!open) { g9_begin(); open = 1; first = i; }
-            g9_draw(c, e, g.tri + i, j - i);
+            if (!g9.on) { j = open ? first : i; open = 0; continue; }       // a picture could not be brought to the card
+            if (!open) { if (g9.amd) si_begin(); else g9_begin(); open = 1; first = i; }
+            if (g9.amd) si_draw(c, e, g.tri + i, j - i); else g9_draw(c, e, g.tri + i, j - i);
             continue;
         }
         if (open) { open = 0; if (!g9_send()) { j = first; continue; } }
@@ -674,11 +706,15 @@ static int g9_init(void)                    // 1: started now
     char off[] = "C:/WinApps/d3d9cpu.txt";
     while (off[0] < 'Z' && GetFileAttributesA(off) == 0xFFFFFFFFu) off[0]++;
     if (off[0] < 'Z') { OutputDebugStringA("d3d9: drawn by the processor (WinApps/d3d9cpu.txt)\n"); return 0; }
-    if (JG_GpuOpen(1) != 1) { OutputDebugStringA("d3d9: drawn by the processor (no supported Intel graphics)\n"); return 0; }
+    if (JG_GpuOpen(1) != 1)
+    {
+        if (JG_GpuOpen(2) != 1) { OutputDebugStringA("d3d9: drawn by the processor (no supported graphics unit)\n"); return 0; }
+        g9.amd = 1;
+    }
     if (!(g9.mem = (u8*)JG_GpuAlloc(G9_BATCH + G9_DYN + G9_SURF + G9_CODE, &g9.va)) || !(m = (u8*)JG_GpuAlloc(VTX_BYTES + 65536, &g9.vtxVa)) || !(g9.idx = (u32*)JG_GpuAlloc(MAX_TRIS * 12 + 4096, &g9.idxVa)) || !(g9.prog = (EPROG*)mem_new(1024 * sizeof(EPROG))))
-    { OutputDebugStringA("d3d9: no memory for the Intel graphics\n"); return 0; }
+    { OutputDebugStringA("d3d9: no memory for the graphics unit\n"); return 0; }
     g9.b = (u32*)g9.mem; g9.vtx = m; g9.on = g9.ready = 1;
     mem_del(g.vtx); g.vtx = m;                  // vertices are prepared directly where the graphics unit reads them
-    OutputDebugStringA("d3d9: drawn by the Intel graphics\n");
+    OutputDebugStringA(g9.amd ? "d3d9: drawn by the AMD graphics card\n" : "d3d9: drawn by the Intel graphics\n");
     return 1;
 }

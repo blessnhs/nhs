@@ -1,6 +1,8 @@
 # 작업 내역
 
 ## 2026-12-27
+- **Direct3D 9 게임을 Radeon HD 7850으로 그리는 기능 추가 (실제 카드 미확인)** (`GPU/amd_si_app.c`, `amd_si_3d.c`, `amd_si_test.c`, `amd_si.h`, `WoW64Wide.c`, `WoW64Api.c`, `ConsoleShell.c`, `win32/d3d9_gcn.h`, `d3d9_si.h`, `d3d9_eu.h`, `d3d9_gen9.h`, `SysWOW64/d3d9.dll`, `Doc/JGOS_AMD_HD7850_그래픽_드라이버.md`): 셰이더 번역기, 그리기 명령, 카드가 PC 메모리를 쓰는 주소표와 커널 창구. 그 PC에서 `amdtest 3d`가 성공해야 쓰이고, 카드가 멈추면 CPU로 그린다. 시뮬레이터로만 확인
+  - 클럭과 온도를 보여 주는 `amdtest clock` 추가. 클럭 올리기는 전압 제어가 필요해 하지 않기로 함
 - **Radeon HD 7850의 3D 엔진을 켜고 시험 그림을 그리는 콘솔 명령 `amdtest 3d` 추가** (`GPU/amd_si_3d.c`, `amd_si_test.c`, `amd_si.h`, `ConsoleShell.c`, `WinApps/Drivers/pitcairn_*`, `update-usb.ps1`, `makefile.uefi`, `Doc/JGOS_AMD_HD7850_그래픽_드라이버.md`): AMD 펌웨어 로드, 명령 처리기 시작, 삼각형, 텍스처, 깊이, 반투명, 속도 시험을 카드 메모리 안에서만 실행하고 로그에 기록. 시뮬레이터에서만 확인했고 실제 카드는 미확인. 게임 가속은 아직 연결하지 않음
 - **4GB 위쪽 RAM 사용, 전체 메모리 용량 표시** (`HighMemory.c`, `DynamicMemory.*`, `BootMain.c`, `UEFIBootInfo.h`, `blockdev.c`, `Win32API.c`, `PanelPixel.h`, `SettingsApp.c`, `Doc/JGOS_메모리_용량과_4GB_위쪽_RAM.md`): 3GB 아래의 이어진 구간만 쓰던 것을, 64비트 프로그램의 큰 메모리는 4GB 위쪽에서 주도록 바꿈. `update-usb.ps1`이 부트로더도 새 것으로 교체
 - **Radeon HD 7850의 DMA 엔진을 실제로 돌려 보는 콘솔 명령 `amdtest` 추가** (`GPU/amd_si_test.c`, `amd_si*.c/.h`, `ConsoleShell.c`, `Doc/JGOS_AMD_HD7850_그래픽_드라이버.md`): 카드 메모리 안에서 채우기, 복사, 속도를 시험하고 로그에 기록. 틀렸던 복사/채우기 명령 형식 수정. 실제 카드에서는 아직 확인 전이며 3D 가속은 없음

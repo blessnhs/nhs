@@ -1,11 +1,13 @@
 // Pixel shaders and texture stages translated to the machine code of the execution units of Intel graphics of the
 // 9th generation (Skylake, Kaby Lake). A component of a register is one GRF (8 pixels) or two (16 pixels).
+// The same translation serves AMD graphics: with EKEY.gcn set, d3d9_gcn.h writes the instructions.
 // The meaning of every instruction is the one of d3d9_shader.h and ff_shade in d3d9_draw.h.
 #define EU_CONST  72        // sources of push constants: 0-31 c, 32 texture factor, 40-47 stage constants,
 #define EK_TFACT  32        // 48-63 bump matrices (two each), 64 fog color, 65 fog: scale, end, density
 #define EK_STAGE  40
 #define EK_BEM    48
 #define EK_FOG    64
+#define EK_ALPHA  66        // AMD: value of the alpha test
 #define EU_MSG    112       // the last message has to be in the upper registers
 
 typedef struct {            // everything the code depends on, compared as bytes
@@ -17,6 +19,7 @@ typedef struct {            // everything the code depends on, compared as bytes
     u8    rts, clear;       // targets that are written
     u16   have, proj, cube, volume;         // textures
     struct { u8 op[2], arg[2][3], result, pad; } st[8];
+    u8    gcn, afunc, exf[4], pad2[2];      // AMD: the shader makes the alpha test; what a target gets: 0 half, 1 normalized 16 bits, 2 float
 } EKEY;
 
 typedef struct { u8 file, type, nr, sub, scalar, neg, abs; u32 imm; } EO;       // sub in bytes; file 0 ARF, 1 GRF, 3 immediate
@@ -35,6 +38,7 @@ typedef struct {
     int   kill, needZ, needW, needBary, count, lazy;    // lazy: inputs are interpolated where they are used
     const EKEY* k;
     const char* err;
+    int   gcn, least, kload; u32 pend[8];   // AMD: fewest free registers; constants, results of samples are on their way
 } EU;
 
 enum { EOP_MOV = 1, EOP_SEL = 2, EOP_CMP = 16, EOP_SEND = 49, EOP_SENDC = 50, EOP_MATH = 56, EOP_ADD = 64, EOP_MUL = 65, EOP_FRC = 67, EOP_RNDD = 69, EOP_PLN = 90, EOP_MAD = 91, EOP_LRP = 92 };
@@ -65,12 +69,15 @@ static u32 e_src(EO o)
 }
 static int e_temp(EU* e, int comps);
 static void e_op(EU* e, int op, EO d, EO a, EO b, u32 fl, u32 fl2);
+static EO e_k(EU* e, int id, int comp);
+#include "d3d9_gcn.h"
 static EO e_reg(EU* e, EO a) { EO t; if (a.file != 3) return a; t = eo_g(e_temp(e, 1)); e_op(e, EOP_MOV, t, a, eo_null(), 0, 0); return t; }
 // dst = a op b. An immediate value is only possible in the last operand
 static void e_op(EU* e, int op, EO d, EO a, EO b, u32 fl, u32 fl2)
 {
     int two = op != EOP_MOV && op != EOP_FRC && op != EOP_RNDD;
     u32 w1, w2, w3;
+    if (e->gcn) { gc_op(e, op, d, a, b, fl, fl2); return; }
     if (two && a.file == 3)
     {
         if ((op == EOP_ADD || op == EOP_MUL) && b.file != 3) { EO t = a; a = b; b = t; } else a = e_reg(e, a);
@@ -94,6 +101,7 @@ static void e_op3(EU* e, int op, EO d, EO a, EO b, EO c, u32 fl)
     EO s[3];
     int i;
     static const u8 at[3] = { 64, 85, 106 };
+    if (e->gcn) { gc_op3(e, op, d, a, b, c, fl); return; }
     s[0] = e_reg(e, a); s[1] = eo_same(b, a) ? s[0] : e_reg(e, b); s[2] = e_reg(e, c);
     q[0] = (u32)op | 1u << 8 | (e->w == 2 ? 4u : 3u) << 21 | fl;
     q[1] = (u32)s[0].abs << 5 | (u32)s[0].neg << 6 | (u32)s[1].abs << 7 | (u32)s[1].neg << 8 | (u32)s[2].abs << 9 | (u32)s[2].neg << 10 | 15u << 17 | (u32)d.nr << 24;
@@ -117,12 +125,14 @@ static int e_temp(EU* e, int comps)
     if (e->high - n < e->low) { e->err = eg_regs; return e->low; }
     e->high -= n;
     if (e->w == 2 && (e->high & 1)) e->high--;
+    if (e->high < e->least) e->least = e->high;
     return e->high;
 }
 static int e_fixed(EU* e, int comps)
 {
     int n = comps * e->w, r = (e->low + e->w - 1) & ~(e->w - 1);
-    if (r + n > EU_MSG || r + n > e->high) { e->err = eg_regs; return r > EU_MSG - 8 ? EU_MSG - 8 : r; }
+    int most = e->gcn ? 192 : EU_MSG;
+    if (r + n > most || r + n > e->high) { e->err = eg_regs; return r > most - 8 ? most - 8 : r; }
     e->low = r + n;
     return r;
 }
@@ -277,6 +287,7 @@ static void e_sample(EU* e, const EO* c, int s, int flags, int out)
         EO d = eo_g(m + (i + bias) * e->w);
         if (div && !(i == 2 && (flags & 4))) E2(EOP_MUL, d, c[i], q, 0); else E1(EOP_MOV, d, c[i], 0);
     }
+    if (e->gcn) { gc_sample(e, m, n, s, bias, out); return; }
     if ((e->k->cube >> s) & 1)              // the greatest component has to be 1
     {
         EO x = eo_g(m + bias * e->w), y = eo_g(m + (bias + 1) * e->w), z = eo_g(m + (bias + 2) * e->w), t = eo_g(e_temp(e, 1));
@@ -616,12 +627,13 @@ static void eu_body(EU* e)
         else
         {
             EO q;
-            if (k->fog > 4) { e->needW = 1; q = e_rcp(e, eo_g(e->wreg)); } else { e->needZ = 1; q = eo_g(e->zreg); }
+            if (k->fog > 4) { e->needW = 1; q = eo_g(e->wreg); if (!e->gcn) q = e_rcp(e, q); } else { e->needZ = 1; q = eo_g(e->zreg); }
             if (m == 3) { E2(EOP_ADD, f, eo_neg(q), e_k(e, EK_FOG + 1, 1), 0); E2(EOP_MUL, f, f, e_k(e, EK_FOG + 1, 0), E_SAT); }
             else { E2(EOP_MUL, f, q, e_k(e, EK_FOG + 1, 2), 0); if (m == 2) E2(EOP_MUL, f, f, f, 0); E2(EOP_MUL, f, f, eo_f(-1.44269504f), 0); e_math(e, EM_EXP, f, f, eo_null(), E_SAT); }
         }
         for (c = 0; c < 3; c++) { EO r = eo_g(e_temp(e, 1)); e_op3(e, EOP_LRP, r, f, out[0][c], e_k(e, EK_FOG, c), 0); out[0][c] = r; }
     }
+    if (e->gcn) { gc_end(e, out, left); return; }
     for (i = 0; i < 4; i++)
     {
         if (!((left >> i) & 1)) continue;
@@ -634,14 +646,14 @@ static void eu_body(EU* e)
     }
 }
 
-typedef struct { int size, start, kill, needZ, needW, needBary, nk; u8 klist[64]; } ECODE;
+typedef struct { int size, start, kill, needZ, needW, needBary, nk, regs; u8 klist[64]; } ECODE;
 // Translates for 8 (w = 1) or 16 pixels (w = 2) at a time. Returns NULL or the reason why it is not possible
 static const char* eu_try(const EKEY* k, int w, int lazy, u32* buf, u32 words, ECODE* o)
 {
-    static EU x, last; EU* e = &x; int pass, i, c, n = 0;
+    static EU x, last; EU* e = &x; int pass, i, c, n = 0, most = k->gcn ? 192 : 128, top = most;
     memset(&last, 0, sizeof(last));
     // the numbers of constants and inputs decide where registers begin: the first passes only collect them
-    for (pass = 0; pass < 5; pass++)
+    for (pass = 0; pass < 6; pass++)
     {
         memset(e, 0, sizeof(*e));
         e->p = buf; e->end = buf + words; e->w = w; e->k = k; e->lazy = lazy;
@@ -655,9 +667,11 @@ static const char* eu_try(const EKEY* k, int w, int lazy, u32* buf, u32 words, E
         e->wreg = n; if (e->needW) n += w;
         e->start = n; n += (e->nk + 1) / 2;
         e->setup = n; n += k->nattr * 2;
-        e->low = n; e->high = 128;
+        if (k->gcn) { e->gcn = 1; e->start = GC_KREG; e->setup = GC_SETUP; e->needBary = 1; e->zreg = 2; e->wreg = 2 + e->needZ; n = e->wreg + e->needW; }
+        e->low = n; e->high = e->least = top;
         if (!k->tokens) e->whole[R_TEMP + 8] = e->whole[R_TEMP + 9] = 1;
-        if (e->kill)            // f1.0: pixels that are drawn
+        if (e->gcn) gc_begin(e);
+        else if (e->kill)       // f1.0: pixels that are drawn
             e_words(e, EOP_MOV, 2u << 5 | 1u << 9 | 2u << 11 | 0x31u << 21 | 1u << 29 | E_ALL, 1u << 5 | 28u, 0);
         for (i = R_IN; i < R_OUT; i++)
             for (c = 0; c < 4; c++) if ((last.read[i] >> c) & 1) e_input(e, e_r(e, i, c), i, c);
@@ -666,6 +680,8 @@ static const char* eu_try(const EKEY* k, int w, int lazy, u32* buf, u32 words, E
         if (pass && e->err) return e->err;
         if (pass && !memcmp(e->read, last.read, sizeof(e->read)) && !memcmp(e->whole, last.whole, sizeof(e->whole)) && e->nk == last.nk && e->kill == last.kill && e->needZ == last.needZ && e->needW == last.needW && e->needBary == last.needBary)
         {
+            if (e->gcn && top == most && e->low < e->least) { top = e->low + most - e->least; last = *e; continue; }      // once more without a gap between the registers
+            o->regs = top;
             o->size = (int)(e->p - buf) * 4; o->start = e->start; o->kill = e->kill; o->needZ = e->needZ; o->needW = e->needW; o->needBary = e->needBary; o->nk = e->nk;
             memcpy(o->klist, e->klist, sizeof(o->klist));
             return NULL;

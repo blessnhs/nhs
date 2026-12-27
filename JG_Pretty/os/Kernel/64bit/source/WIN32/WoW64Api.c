@@ -1,6 +1,7 @@
 #include "WoW64Int.h"
 #include "../FS/vfs.h"
 #include "../GPU/i915_kbl.h"
+#include "../GPU/amd_si.h"
 
 // ============================================================================
 // Functions of kernel32, advapi32, version, wsock32, msvcrt and others for 32-bit programs.
@@ -1863,6 +1864,7 @@ void wow_api_cleanup(WOW64_STATE* st)
     int i;
     void *p, *n;
     I915_App_Close(st);
+    AMD_SI_App_Close(st);
     reg_save(st);
     while (st->reg) { WOW64_REGVAL* v = st->reg; st->reg = v->next; FreeMemory(v); }
     for (i = 0; i < st->regionCount; i++) FreeMemory(st->regions[i].raw);

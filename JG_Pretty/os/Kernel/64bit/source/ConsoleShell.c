@@ -95,7 +95,7 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
 		{"cat","cat file",Cat},
 		{"svr","svr",SVR},
 		{"usbinfo","USB device manager, or usbinfo eject E:",ShowUSBInfo},
-		{"amdtest","Test the DMA engine of a Radeon HD 7850, amdtest 3d: start the 3D engine and draw",AmdTestCmd},
+		{"amdtest","Test the DMA engine of a Radeon HD 7850, amdtest 3d: start the 3D engine and draw, amdtest clock",AmdTestCmd},
 		{"usbaudio","Show/Test USB Audio (UAC) Device, ex) usbaudio beep",UsbAudioCmd},
 		{"usbcam","Show USB Video / UVC Webcam Info & Formats",UsbCamCmd},
 		{"drives","Show NTFS/exFAT/FAT32 Mounted Volumes",ShowDrives},
@@ -2423,7 +2423,9 @@ static void AmdTestCmd( const char* pcParameterBuffer )
     char vcArg[ 32 ];
 
     InitializeParameter( &stList, pcParameterBuffer );
-    if( GetNextParameter( &stList, vcArg ) > 0 && strcmp( vcArg, "3d" ) == 0 ) AMD_SI_RunTest3D();
+    int iArg = GetNextParameter( &stList, vcArg );
+    if( iArg > 0 && strcmp( vcArg, "3d" ) == 0 ) AMD_SI_RunTest3D();
+    else if( iArg > 0 && strcmp( vcArg, "clock" ) == 0 ) AMD_SI_ShowClock();
     else AMD_SI_RunTest();
 }
 

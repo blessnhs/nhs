@@ -175,11 +175,28 @@ BOOL AMD_SI_API_CopyRect32(DWORD* dstBuf, DWORD dstPitchBytes, WORD dx, WORD dy,
 
 /* Stage 5: first run of the DMA engine, console command "amdtest" */
 BOOL AMD_SI_RunTest(void);
+BOOL AMD_SI_ShowClock(void);             /* "amdtest clock" */
 void AMD_SI_TestLog(const char* what, DWORD a, DWORD b);
 void AMD_SI_TestFlush(void);
 volatile BYTE* AMD_SI_TestOpen(QWORD* mc);
+void AMD_SI_TestQuiet(int quiet);       /* 0: console and log, 1: log, 2: log, not written at once */
 
 /* Stage 6: starts the 3D engine and draws, console command "amdtest 3d" */
 BOOL AMD_SI_RunTest3D(void);
+BOOL AMD_SI_3D_Start(BOOL test, BOOL speed);
+void AMD_SI_3D_Stop(void);
+int  AMD_SI_3D_RunBatch(DWORD va, DWORD dwords, DWORD ms);      /* 0: finished, -1: hang */
+void AMD_SI_3D_Map(DWORD va, DWORD pages, QWORD phys);
+DWORD AMD_SI_3D_Base(void);
+BOOL AMD_SI_3D_Flag(BOOL* set);         /* NULL: has it worked on this PC? */
+
+/* Stage 7: for programs that draw (Direct3D 9, WinApps/win32/d3d9_si.h), amd_si_app.c */
+int   AMD_SI_App_Open(void* owner);                             /* 1: usable */
+BOOL  AMD_SI_App_IsUser(void* owner);
+DWORD AMD_SI_App_Alloc(void* owner, DWORD bytes, DWORD* va);    /* bit 31 of bytes: memory of the card, *va in units of 256 bytes */
+BOOL  AMD_SI_App_Free(void* owner, DWORD addr);
+int   AMD_SI_App_Run(void* owner, DWORD va, DWORD ms);          /* 0: finished, 1: not possible, 2: hang, + draw << 4 */
+void  AMD_SI_App_Close(void* owner);
+BOOL  AMD_SI_App_Busy(void);
 
 #endif /* _AMD_SI_H_ */

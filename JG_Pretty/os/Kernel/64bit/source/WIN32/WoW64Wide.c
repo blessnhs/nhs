@@ -4,6 +4,7 @@
 #include "WoW64Int.h"
 #include "../FS/vfs.h"
 #include "../GPU/i915_kbl.h"
+#include "../GPU/amd_si.h"
 #include "../MultiProcessor.h"
 
 #define H(name)      static QWORD h32_##name(DWORD* a)
@@ -116,11 +117,18 @@ H(VariantInit)   { *(WORD*)P32(a[0]) = 0; return 0; }
 H(ret0)          { (void)a; return 0; }
 H(ret1)          { (void)a; return 1; }
 H(GetActiveProcessorCount) { int n = GetOnlineProcessorCount(); (void)a; return (QWORD)(n > 0 ? n : 1); }     // GetSystemInfo says 1 for old programs
-// Drawing with the Intel graphics unit (d3d9.dll)
-H(JG_GpuOpen)    { return a[0] == 1 ? (QWORD)I915_App_Open(wow_state()) : 0; }
-H(JG_GpuAlloc)   { DWORD va, p = a[1] ? I915_App_Alloc(wow_state(), a[0], &va) : 0; if (p) *(DWORD*)P32(a[1]) = va; return p; }
-H(JG_GpuFree)    { return (QWORD)I915_App_Free(wow_state(), a[0]); }
-H(JG_GpuRun)     { return (QWORD)I915_App_Run(wow_state(), a[0], a[1]); }
+// Drawing with the graphics unit (d3d9.dll). 1: Intel, 2: AMD Radeon HD 7850
+#define GPU_AMD AMD_SI_App_IsUser(wow_state())
+H(JG_GpuOpen)    { return a[0] == 1 ? (QWORD)I915_App_Open(wow_state()) : a[0] == 2 ? (QWORD)AMD_SI_App_Open(wow_state()) : 0; }
+H(JG_GpuAlloc)
+{
+    DWORD va, p = 0;
+    if (a[1]) p = GPU_AMD ? AMD_SI_App_Alloc(wow_state(), a[0], &va) : I915_App_Alloc(wow_state(), a[0], &va);
+    if (p) *(DWORD*)P32(a[1]) = va;
+    return p;
+}
+H(JG_GpuFree)    { return GPU_AMD ? (QWORD)AMD_SI_App_Free(wow_state(), a[0]) : (QWORD)I915_App_Free(wow_state(), a[0]); }
+H(JG_GpuRun)     { return GPU_AMD ? (QWORD)AMD_SI_App_Run(wow_state(), a[0], a[1]) : (QWORD)I915_App_Run(wow_state(), a[0], a[1]); }
 H(nochange)      { (void)a; ERR(50, INVALID32); }       // changes of folders are not reported
 H(unsupported)   { (void)a; ERR(50, 0); }
 H(GetNumberOfConsoleInputEvents) { if (a[1]) *(DWORD*)P32(a[1]) = 0; return 1; }
