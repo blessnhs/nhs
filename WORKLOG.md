@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-27
+- **YouTube가 봇 확인을 요구할 때 플레이어에 이유와 "로그인", "다시 시도" 버튼 표시** (`web_youtube.h`, `webbrowser.c`, `Doc/JGOS_브라우저_구글_유튜브_로그인.md`): 로그인하면 보던 영상으로 돌아온다. 거절된 뒤 새 방문자 번호로 되풀이하던 요청을 없애고 이유를 `JGOSDBG.LOG`에 기록. 흉내 서버로 확인, 실제 계정 로그인 후 재생은 미확인
 - **`update-usb.ps1`이 보안 부팅용 USB의 부트로더도 서명해서 교체** (`update-usb.ps1`, `BootUEFI/SecureBoot/sign-loader.sh`, `.gitignore`, `Doc/JGOS_메모리_용량과_4GB_위쪽_RAM.md`): PC에 있는 MOK 키로 서명하고 이전 것은 `grubx64.old`로 남긴다. 4GB 위쪽 RAM을 보안 부팅 USB에서도 쓰기 위한 것. 보안 부팅을 켠 QEMU에서 확인, Windows에서의 스크립트 실행은 미확인
 - **Direct3D 9 게임을 Radeon HD 7850으로 그리는 기능 추가 (실제 카드 미확인)** (`GPU/amd_si_app.c`, `amd_si_3d.c`, `amd_si_test.c`, `amd_si.h`, `WoW64Wide.c`, `WoW64Api.c`, `ConsoleShell.c`, `win32/d3d9_gcn.h`, `d3d9_si.h`, `d3d9_eu.h`, `d3d9_gen9.h`, `SysWOW64/d3d9.dll`, `Doc/JGOS_AMD_HD7850_그래픽_드라이버.md`): 셰이더 번역기, 그리기 명령, 카드가 PC 메모리를 쓰는 주소표와 커널 창구. 그 PC에서 `amdtest 3d`가 성공해야 쓰이고, 카드가 멈추면 CPU로 그린다. 시뮬레이터로만 확인
   - 클럭과 온도를 보여 주는 `amdtest clock` 추가. 클럭 올리기는 전압 제어가 필요해 하지 않기로 함

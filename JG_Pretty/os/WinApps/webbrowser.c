@@ -599,6 +599,7 @@ static int  page_on(const TAB_STATE* t);
 static void page_open(TAB_STATE* t);
 static int  g_engineOn;
 static int  yt_webIn;
+static int  g_ytBot;                    /* YouTube wants to know that this is a person */
 static void page_run_scripts(TAB_STATE* t);
 static void do_save_file(void);
 static int  js_cb_dom(void* ctx, int op, int node, int num, const char* a, const char* b, char** out);
@@ -7864,6 +7865,7 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
     int pq = (prefQuality > 0) ? prefQuality : 720;
     int gotAny = 0;
     g_ytUsedClient = -1;
+    g_ytBot = 0;
 
     for (int ci = g_ytFirstClient; ci < 4; ci++)
     {
@@ -8011,6 +8013,7 @@ static int yt_query_player_streams(const char* vid, int prefQuality,
                 }
                 snprintf(g_ytWhy, sizeof(g_ytWhy), "YouTube refused (%s, HTTP %d): %s %s", clients[ci].tag, apiResp->statusCode,
                          st[0] ? st : "no answer about the video", why[0] ? why : (sd ? "(no H.264 stream)" : "(no stream)"));
+                if (s_ieq(st, "LOGIN_REQUIRED") && s_istrstr(why, "not a bot")) g_ytBot = 1;
                 yt_dbg_log(g_ytWhy); yt_dbg_log("\n");
             }
             {
@@ -8205,6 +8208,7 @@ again:
         /* Before the preview pictures are used: the next client, a new visitor number, a small picture */
         int more = 0;
         if (g_ytUsedClient >= 0 && g_ytUsedClient < 3) { g_ytFirstClient = g_ytUsedClient + 1; more = 1; }
+        else if (g_ytBot) more = 0;         /* asking again as a new visitor only makes YouTube more careful */
         else if (!freshTried) { freshTried = 1; g_ytFirstClient = 0; yt_ensure_visitor_data(1); more = 1; }
         else if (!lowTried && prefQuality != 360 && vIdxEnd >= 64) { lowTried = 1; g_ytFirstClient = 0; prefQuality = 360; more = 1; }
         if (more)
@@ -8225,6 +8229,7 @@ again:
     {
         if (t->video) wv_close(t->video);
         yt_no_video(t, g_ytWhy);
+        JG_WriteDebugLog("WEB", g_ytWhy);
         s_copy(t->status, g_ytWhy, sizeof(t->status));
         return;
     }

@@ -266,10 +266,23 @@ static void yt_title_late(TAB_STATE* t, const char* title)
 /* The black box of the player says that the video cannot be shown, and why */
 static void yt_no_video(TAB_STATE* t, const char* why)
 {
-    SBUF b; char u[600]; int k = yt_node(t, "jgplayer");
-    if (!k || !sb_init(&b, 1000)) return;
+    SBUF b; char u[600]; int k = yt_node(t, "jgplayer"), in = g_auth && g_auth->cookieSignedIn && yt_webIn != 0;
+    if (!k || !sb_init(&b, 3000)) return;
     jg_euckr_to_utf8_copy(why, (unsigned)strlen(why), u, sizeof(u));
-    sb_add(&b, "<div style=\"position:absolute;left:24px;right:24px;top:40%;color:#fff;text-align:center;font-size:18px;line-height:26px\">\xEB\x8F\x99\xEC\x98\x81\xEC\x83\x81\xEC\x9D\x84 \xEC\x9E\xAC\xEC\x83\x9D\xED\x95\xA0 \xEC\x88\x98 \xEC\x97\x86\xEC\x8A\xB5\xEB\x8B\x88\xEB\x8B\xA4<div style=\"font-size:13px;color:#aaa\">");
+    sb_add(&b, "<div style=\"position:absolute;left:24px;right:24px;top:40%;color:#fff;text-align:center;font-size:18px;line-height:26px\">");
+    if (g_ytBot)
+    {
+        /* YouTube asks whether this is a person. Only the account of the user answers that, the browser does not go around it */
+        sb_add(&b, in ? "YouTube\xEA\xB0\x80 \xEC\x9D\xB4 \xEA\xB3\x84\xEC\xA0\x95\xEC\x9D\x98 \xEC\x9E\xAC\xEC\x83\x9D\xEC\x9D\x84 \xEA\xB1\xB0\xEC\xA0\x88\xED\x96\x88\xEC\x8A\xB5\xEB\x8B\x88\xEB\x8B\xA4" : "YouTube\xEA\xB0\x80 \xEB\xA1\x9C\xEA\xB7\xB8\xEC\x9D\xB8\xEC\x9D\x84 \xEC\x9A\x94\xEA\xB5\xAC\xED\x95\xA9\xEB\x8B\x88\xEB\x8B\xA4");
+        sb_add(&b, "<div style=\"font-size:14px;color:#ccc\">");
+        sb_add(&b, in ? "\xEB\xB4\x87\xEC\x9D\xB8\xEC\xA7\x80 \xED\x99\x95\xEC\x9D\xB8\xED\x95\x98\xEB\x8A\x94 \xEC\xA4\x91\xEC\x9E\x85\xEB\x8B\x88\xEB\x8B\xA4. \xEC\x9E\xA0\xEC\x8B\x9C \xEB\x92\xA4 \xEB\x8B\xA4\xEC\x8B\x9C \xEC\x8B\x9C\xEB\x8F\x84\xED\x95\x98\xEA\xB1\xB0\xEB\x82\x98 \xEA\xB3\x84\xEC\xA0\x95\xEC\x9D\x84 \xED\x99\x95\xEC\x9D\xB8\xED\x95\x98\xEC\x84\xB8\xEC\x9A\x94." : "\xEC\x9D\xB4 \xEC\x9D\xB8\xED\x84\xB0\xEB\x84\xB7 \xEC\x97\xB0\xEA\xB2\xB0\xEC\x97\x90\xEC\x84\x9C \xEB\xB4\x87\xEC\x9D\xB4 \xEC\x95\x84\xEB\x8B\x8C\xEC\xA7\x80 \xED\x99\x95\xEC\x9D\xB8\xED\x95\x98\xEB\xA0\xA4\xEB\x8A\x94 \xEA\xB2\x83\xEC\x9E\x85\xEB\x8B\x88\xEB\x8B\xA4. \xEB\xA1\x9C\xEA\xB7\xB8\xEC\x9D\xB8\xED\x95\x9C \xEB\x92\xA4 \xEB\x8B\xA4\xEC\x8B\x9C \xEC\x9E\xAC\xEC\x83\x9D\xED\x95\xB4 \xEB\xB3\xB4\xEC\x84\xB8\xEC\x9A\x94.");
+        sb_add(&b, "</div><div style=\"margin:14px 0 10px\"><a href=\"jgyt:");
+        sb_add(&b, in ? "login" : "signin");
+        sb_add(&b, "\" style=\"display:inline-block;padding:5px 18px;border-radius:18px;background:#fff;color:#0f0f0f;font-size:14px;margin:0 6px\">");
+        sb_add(&b, in ? "\xEB\x82\xB4 \xEA\xB3\x84\xEC\xA0\x95" : "\xEB\xA1\x9C\xEA\xB7\xB8\xEC\x9D\xB8");
+        sb_add(&b, "</a><a href=\"jgyt:again\" style=\"display:inline-block;padding:5px 18px;border-radius:18px;background:#3f3f3f;color:#fff;font-size:14px;margin:0 6px\">\xEB\x8B\xA4\xEC\x8B\x9C \xEC\x8B\x9C\xEB\x8F\x84</a></div><div style=\"font-size:12px;line-height:18px;color:#888\">");
+    }
+    else sb_add(&b, "\xEB\x8F\x99\xEC\x98\x81\xEC\x83\x81\xEC\x9D\x84 \xEC\x9E\xAC\xEC\x83\x9D\xED\x95\xA0 \xEC\x88\x98 \xEC\x97\x86\xEC\x8A\xB5\xEB\x8B\x88\xEB\x8B\xA4<div style=\"font-size:13px;color:#aaa\">");
     sb_esc(&b, u);
     sb_add(&b, "</div></div>");
     wl_dom(t->page, 20, k, 0, b.p, 0, 0);
@@ -363,6 +376,13 @@ static void yt_action(TAB_STATE* t, const char* a)
     int k;
     if (s_ieq(a, "menu")) yt_class(t, yt_node(t, "jgbody"), "hs", -1);
     else if (s_ieq(a, "login")) { yt_webIn = -1; tab_navigate(t, yt_me[0] ? "about:account" : GOOGLE_SIGNIN_URL, 1); }
+    else if (s_ieq(a, "signin") || s_ieq(a, "again"))      /* in the player: back to this video afterwards */
+    {
+        char u[700];
+        snprintf(u, sizeof(u), "%s%s", a[0] == 's' ? GOOGLE_SIGNIN_URL "watch%253Fv%253D" : "https://www.youtube.com/watch?v=", t->ytVidId);
+        yt_webIn = -1;
+        tab_navigate(t, u, 1);
+    }
     else if (s_ieq(a, "subs")) tab_navigate(t, g_auth && g_auth->oauthSignedIn && !g_auth->cookieSignedIn ? "about:yt-subs" : "https://www.youtube.com/feed/subscriptions", 1);
     else if (s_ieq(a, "set")) { apply_theme(!g_darkMode); g_opt.dark = g_darkMode; opt_save(); yt_theme(t); }
     else if (s_ieq(a, "q")) yt_class(t, yt_node(t, "jgq"), "on", -1);
