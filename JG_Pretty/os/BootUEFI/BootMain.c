@@ -503,6 +503,42 @@ static void AnalyzeMemoryMap(
         }
     }
 
+    // All RAM, and the largest usable range between 4GB and 64GB
+    UINT64 total = 0, limit64GB = 64ULL << 30, bestBase = 0, bestSize = 0;
+    for (UINTN i = 0; i < count; i++) {
+        EFI_MEMORY_DESCRIPTOR *d = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)map + i * descSize);
+        if (IsUsableAfterExit(d->Type) || d->Type == EfiRuntimeServicesCode || d->Type == EfiRuntimeServicesData ||
+            d->Type == EfiACPIReclaimMemory || d->Type == EfiACPIMemoryNVS) {
+            total += d->NumberOfPages * 4096ULL;
+        }
+        if (!IsUsableAfterExit(d->Type) || d->PhysicalStart < (4ULL << 30) || d->PhysicalStart >= limit64GB) {
+            continue;
+        }
+        UINT64 start = d->PhysicalStart;
+        UINT64 end   = start + d->NumberOfPages * 4096ULL;
+        BOOLEAN grown = 1;
+        while (grown) {     // the descriptors that follow without a gap, in any order
+            grown = 0;
+            for (UINTN j = 0; j < count; j++) {
+                EFI_MEMORY_DESCRIPTOR *e = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)map + j * descSize);
+                if (IsUsableAfterExit(e->Type) && e->PhysicalStart == end && e->NumberOfPages) {
+                    end += e->NumberOfPages * 4096ULL;
+                    grown = 1;
+                }
+            }
+        }
+        if (end > limit64GB) end = limit64GB;
+        start = (start + 0x1FFFFFULL) & ~0x1FFFFFULL;
+        end &= ~0x1FFFFFULL;
+        if (end > start && end - start > bestSize) {
+            bestBase = start;
+            bestSize = end - start;
+        }
+    }
+    bootInfo->qwInstalledRAMMB       = total / (1024ULL * 1024ULL);
+    bootInfo->qwHighRAMBase          = bestBase;
+    bootInfo->qwHighRAMSize          = bestSize;
+
     bootInfo->qwHighestUsableAddress = contiguousEnd;
     bootInfo->qwTotalRAMMB           = contiguousEnd / (1024ULL * 1024ULL);
     bootInfo->dwFlags               |= UEFI_BOOTFLAG_MEMMAP_VALID;
@@ -512,8 +548,9 @@ static void AnalyzeMemoryMap(
 // Step 5: Build Clean 64GB Identity-Mapped Page Tables at 0x100000
 //         0..3GB  = Write-Back Cacheable RAM
 //         3..64GB = Uncacheable (PCD|PWT) for PCI MMIO, GOP FB, IOAPIC, LAPIC
+//                   except the RAM above 4GB (ramBase, ramSize): Write-Back
 // =============================================================================
-static void BuildPageTables(UINT64 framebufferBase, UINT64 framebufferSize)
+static void BuildPageTables(UINT64 framebufferBase, UINT64 framebufferSize, UINT64 ramBase, UINT64 ramSize)
 {
     UINT64 *pml4 = (UINT64 *)0x100000ULL;
     UINT64 *pdpt = (UINT64 *)0x101000ULL;
@@ -541,7 +578,7 @@ static void BuildPageTables(UINT64 framebufferBase, UINT64 framebufferSize)
         // even when framebufferBase >= 0xC0000000; mark other >= 3GB MMIO/APIC UC.
         if (framebufferSize > 0 && physAddr >= fbStart && physAddr < fbEnd) {
             flags |= PT_FLAG_PWT;
-        } else if (physAddr >= 0xC0000000ULL) {
+        } else if (physAddr >= 0xC0000000ULL && !(physAddr >= ramBase && physAddr < ramBase + ramSize)) {
             flags |= PT_FLAG_PCD | PT_FLAG_PWT;
         }
 
@@ -800,7 +837,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable
     UEFIBootTraceMark(&bootInfo, 4);
 
     // Build 64GB identity-mapped Page Tables at 0x100000
-    BuildPageTables(bootInfo.qwFramebufferBase, bootInfo.qwFramebufferSize);
+    BuildPageTables(bootInfo.qwFramebufferBase, bootInfo.qwFramebufferSize, bootInfo.qwHighRAMBase, bootInfo.qwHighRAMSize);
 
     // Jump to Kernel64 EntryPoint.s (0x200000) with clean GDT and 0x6FFFF8 stack
     UEFIBootTraceMark(&bootInfo, 5);

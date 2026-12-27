@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-27
+- **4GB 위쪽 RAM 사용, 전체 메모리 용량 표시** (`HighMemory.c`, `DynamicMemory.*`, `BootMain.c`, `UEFIBootInfo.h`, `blockdev.c`, `Win32API.c`, `PanelPixel.h`, `SettingsApp.c`, `Doc/JGOS_메모리_용량과_4GB_위쪽_RAM.md`): 3GB 아래의 이어진 구간만 쓰던 것을, 64비트 프로그램의 큰 메모리는 4GB 위쪽에서 주도록 바꿈. `update-usb.ps1`이 부트로더도 새 것으로 교체
 - **Radeon HD 7850의 DMA 엔진을 실제로 돌려 보는 콘솔 명령 `amdtest` 추가** (`GPU/amd_si_test.c`, `amd_si*.c/.h`, `ConsoleShell.c`, `Doc/JGOS_AMD_HD7850_그래픽_드라이버.md`): 카드 메모리 안에서 채우기, 복사, 속도를 시험하고 로그에 기록. 틀렸던 복사/채우기 명령 형식 수정. 실제 카드에서는 아직 확인 전이며 3D 가속은 없음
 - **HD Audio 장치가 여러 개인 PC(Dell T7910 등)에서 소리가 나오는 장치를 고르도록 수정** (`AUDIO/hda.c/.h`, `DriverManager.c`, `SettingsApp.c`, `UserSettings.c`, `Doc/JGOS_사운드_소리가_안나올때.md`): 처음 찾은 장치(그래픽카드 HDMI)만 쓰던 것을 모두 찾아 스피커/이어폰 단자를 우선하도록 변경. 설정 > 소리에서 직접 선택 가능. 단자별 경로 연결, 명령 링 방식, 자세한 로그 추가
 - **도트 모험 테마 마무리** (`Window.c`, `Panel.c`, `PanelPixel.h`, `Notify.c`, `SettingsApp.c`, `PELoader.c`, `Doc/JGOS_바탕화면_도트_테마.md`): 창 제목줄과 공통 버튼, 작업 표시줄 오른쪽, 알림 창, 설정 창도 도트 모양으로 변경. 탐색기나 "모든 앱"에서 연 프로그램에도 실행 연출 표시

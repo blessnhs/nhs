@@ -4,7 +4,7 @@
 #   update-usb.ps1 -Drive H    드라이브를 직접 정한다
 #
 # 부트로더와 커널은 USB의 FAT32 드라이브에만 쓴다. 부팅 파일이 없으면 물어본 뒤 새로 넣는다.
-# 이미 있는 부팅 파일(EFI\BOOT), 설정(.cfg, .ini), 로그인 세션, 게임 파일은 건드리지 않는다.
+# JG OS 부트로더는 새 것으로 바꾸고 이전 것은 BOOTX64.old로 남긴다. 보안 부팅용 부트로더, 설정(.cfg, .ini), 로그인 세션, 게임 파일은 건드리지 않는다.
 param([string]$Drive = '')
 
 $ErrorActionPreference = 'Stop'
@@ -72,6 +72,23 @@ try {
         else {
             Copy-Item "$src\BootUEFI\BOOTX64.EFI" "$($target.Letter):\EFI\BOOT\"
             Write-Host '부트로더: 복사 완료 (서명이 없으므로 BIOS에서 보안 부팅을 꺼야 합니다)'
+        }
+    }
+
+    # 부트로더: JG OS 것(작은 파일)만 새 것으로 바꾼다. 보안 부팅용(shim, 큰 파일)은 서명이 필요하므로 그대로 둔다.
+    $newLoader = "$src\BootUEFI\BOOTX64.EFI"
+    $loader = "$($target.Letter):\EFI\BOOT\BOOTX64.EFI"
+    if ((Test-Path $newLoader) -and (Get-FileHash $loader).Hash -ne (Get-FileHash $newLoader).Hash) {
+        if ((Get-Item $loader).Length -gt 200KB) {
+            Write-Host '부트로더: 보안 부팅용이라 그대로 둡니다. 4GB 위쪽 메모리를 쓰려면 새 부트로더에 서명해 grubx64.efi로 넣어야 합니다.' -ForegroundColor Yellow
+        }
+        else {
+            $tempLoader = "$($target.Letter):\EFI\BOOT\BOOTX64.new"
+            Copy-Item -Force $newLoader $tempLoader
+            if ((Get-FileHash $tempLoader).Hash -ne (Get-FileHash $newLoader).Hash) { throw '복사한 부트로더가 원본과 다릅니다.' }
+            Move-Item -Force $loader "$($target.Letter):\EFI\BOOT\BOOTX64.old"
+            Move-Item -Force $tempLoader $loader
+            Write-Host '부트로더: 새 것으로 바꿨습니다. 이전 것은 BOOTX64.old에 있습니다.'
         }
     }
 

@@ -1192,25 +1192,41 @@ static DWORD WIN32_ABI w32_GetModuleFileNameA(W32_HMODULE hMod, char* lpBuf, DWO
 
 // Memory / Heap
 static W32_HANDLE WIN32_ABI w32_GetProcessHeap(void) { return H_HEAP_MAGIC; }
+static void w32_zero_mem_qword(void* dst, QWORD bytes);
+// 64비트 프로그램의 큰 블록은 4GB 위쪽에서 준다. 32비트 프로그램은 그 주소를 쓸 수 없다
+static void* w32_app_alloc(QWORD n)
+{
+    if (n >= HIGHMEMORY_MIN_SIZE)
+    {
+        WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+        if (pProc && !pProc->wow64State) return AllocateMemoryHigh(n);
+    }
+    return AllocateMemory(n);
+}
 static void* WIN32_ABI w32_HeapAlloc(W32_HANDLE h, DWORD f, QWORD n)
 {
     (void)h; if (!n) n = 16;
-    void* p = AllocateMemory(n);
-    if (p && (f & 0x08)) MemSet(p, 0, (int)n);
+    void* p = w32_app_alloc(n);
+    if (p && (f & 0x08)) w32_zero_mem_qword(p, n);
     return p;
 }
 static void* WIN32_ABI w32_HeapReAlloc(W32_HANDLE h, DWORD f, void* m, QWORD n)
 {
     (void)h;
     QWORD req = n ? n : 16;
-    void* p = AllocateMemory(req);
+    void* p = w32_app_alloc(req);
     if (!p) return NULL;
-    if (f & 0x08) MemSet(p, 0, (int)req);
+    if (f & 0x08) w32_zero_mem_qword(p, req);
     if (m)
     {
         QWORD oldSz = GetAllocatedBlockSize(m);
         QWORD copySz = (oldSz > 0 && oldSz < req) ? oldSz : req;
-        MemCpy(p, m, (int)copySz);
+        QWORD done, part;
+        for (done = 0; done < copySz; done += part)
+        {
+            part = copySz - done > 0x40000000ULL ? 0x40000000ULL : copySz - done;
+            MemCpy((BYTE*)p + done, (BYTE*)m + done, (int)part);
+        }
         FreeMemory(m);
     }
     return p;
@@ -1289,11 +1305,11 @@ void Win32_LockShared(BOOL lock)
 
 static void* WIN32_ABI w32_VirtualAlloc(void* a, QWORD n, DWORD t, DWORD pr)
 {
-    (void)pr;
     if (!n) n = 4096;
     if (a != NULL && (t & 0x3000U) == 0x1000U)
         return a;
-    void* p = AllocateMemory(n);
+    // 원하는 주소가 있거나 실행할 코드이면 프로그램 가까이(4GB 아래)에 둔다
+    void* p = (a != NULL || (pr & 0xF0U)) ? AllocateMemory(n) : w32_app_alloc(n);
     if (p) { w32_zero_mem_qword(p, n); w32_vmem_note(p, TRUE); }
     return p;
 }
@@ -1879,11 +1895,11 @@ static int WIN32_ABI w32_fflush(void* fp)
 }
 static int WIN32_ABI w32_remove(const char* path) { return w32_DeleteFileA(path) ? 0 : -1; }
 
-static void* WIN32_ABI w32_malloc(QWORD sz) { return AllocateMemory(sz ? sz : 16); }
+static void* WIN32_ABI w32_malloc(QWORD sz) { return w32_app_alloc(sz ? sz : 16); }
 static void* WIN32_ABI w32_calloc(QWORD nm, QWORD sz)
 {
-    QWORD tot = nm * sz; void* p = AllocateMemory(tot ? tot : 16);
-    if (p) MemSet(p, 0, (int)(tot ? tot : 16)); return p;
+    QWORD tot = nm * sz; void* p = w32_app_alloc(tot ? tot : 16);
+    if (p) w32_zero_mem_qword(p, tot ? tot : 16); return p;
 }
 static void* WIN32_ABI w32_realloc(void* ptr, QWORD sz) { return w32_HeapReAlloc(H_HEAP_MAGIC, 0, ptr, sz); }
 static void  WIN32_ABI w32_free(void* ptr) { if (ptr) FreeMemory(ptr); }
@@ -2964,10 +2980,14 @@ static void WIN32_ABI w32_GlobalMemoryStatus(W32_MEMORYSTATUS* lpBuf)
 {
     if (!lpBuf) return;
     QWORD start = 0, total = 0, meta = 0, used = 0;
+    QWORD highTotal, highUsed, avail;
     GetDynamicMemoryInformation(&start, &total, &meta, &used);
+    GetHighMemoryInformation(&highTotal, &highUsed);
+    total += highTotal; used += highUsed;
+    avail = (total > used) ? total - used : 0;
     lpBuf->dwLength = sizeof(W32_MEMORYSTATUS);
-    lpBuf->dwTotalPhys = (DWORD)total;
-    lpBuf->dwAvailPhys = (total > used) ? (DWORD)(total - used) : 0;
+    lpBuf->dwTotalPhys = total > 0xFFFFF000ULL ? 0xFFFFF000U : (DWORD)total;    // 이 구조체는 4GB까지만 나타낸다
+    lpBuf->dwAvailPhys = avail > 0xFFFFF000ULL ? 0xFFFFF000U : (DWORD)avail;
     lpBuf->dwMemoryLoad = (total > 0) ? (DWORD)((used * 100ULL) / total) : 10;
     lpBuf->dwTotalPageFile = lpBuf->dwTotalPhys;
     lpBuf->dwAvailPageFile = lpBuf->dwAvailPhys;
@@ -3602,10 +3622,28 @@ static int WIN32_ABI w32_JG_UsbGetEndpoints(DWORD devIndex, JG_USB_EP_INFO* outE
     return cnt;
 }
 
+// USB 컨트롤러가 닿지 못할 수 있는 4GB 위쪽 버퍼의 복사본
+static void* w32_usb_low(const void* buffer, DWORD length)
+{
+    void* p = AllocateMemory(length ? length : 16);
+    if (p) MemCpy(p, buffer, (int)length);
+    return p;
+}
+
 static int WIN32_ABI w32_JG_UsbControlTransfer(const JG_USB_CTRL_REQ* req)
 {
     if (!req) return 0;
     if (req->isIn && (!req->buffer || req->length == 0)) return 0;
+    if (req->buffer && IsHighMemory(req->buffer))
+    {
+        JG_USB_CTRL_REQ low = *req;
+        low.buffer = w32_usb_low(req->buffer, req->length);
+        if (!low.buffer) return 0;
+        int done = w32_JG_UsbControlTransfer(&low);
+        if (req->isIn) MemCpy(req->buffer, low.buffer, (int)req->length);
+        FreeMemory(low.buffer);
+        return done;
+    }
     usb_device_t* u = usb_acquireDevice((int)req->devIndex);
     if (!u) return 0; // unplugged
     BYTE hiVal = (BYTE)((req->value >> 8) & 0xFFU);
@@ -3624,6 +3662,16 @@ static int WIN32_ABI w32_JG_UsbControlTransfer(const JG_USB_CTRL_REQ* req)
 static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
 {
     if (!req || !req->buffer || req->length == 0 || req->length > 65536U) return -1;
+    if (IsHighMemory(req->buffer))
+    {
+        JG_USB_BULK_REQ low = *req;
+        low.buffer = w32_usb_low(req->buffer, req->length);
+        if (!low.buffer) return -1;
+        int done = w32_JG_UsbBulkTransfer(&low);
+        if (req->isIn && done > 0) MemCpy(req->buffer, low.buffer, done);
+        FreeMemory(low.buffer);
+        return done;
+    }
     usb_device_t* u = usb_acquireDevice((int)req->devIndex);
     if (!u) return -1; // unplugged
 
@@ -3944,6 +3992,9 @@ static int WIN32_ABI w32_JG_GetSystemStats(JG_SYS_STATS* out)
 
     QWORD start = 0, total = 0, meta = 0, used = 0;
     GetDynamicMemoryInformation(&start, &total, &meta, &used);
+    QWORD highTotal, highUsed;
+    GetHighMemoryInformation(&highTotal, &highUsed);
+    total += highTotal; used += highUsed;
     out->memTotalBytes = total;
     out->memUsedBytes  = used;
     out->memFreeBytes  = (total > used) ? (total - used) : 0;

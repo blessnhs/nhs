@@ -76,6 +76,16 @@ void GetDynamicMemoryInformation( QWORD* pqwDynamicMemoryStartAddress,
         QWORD* pqwUsedMemorySize ); 
 DYNAMICMEMORY* kGetDynamicMemoryManager( void );
 
+// 4GB 위쪽 메모리 (HighMemory.c)
+#define HIGHMEMORY_MIN_SIZE             0x10000ULL
+void InitializeHighMemory( void );
+void* AllocateMemoryHigh( QWORD qwSize );
+BOOL IsHighMemory( const void* pvAddress );
+BOOL FreeHighMemory( void* pvAddress );
+QWORD GetHighMemoryBlockSize( void* pvAddress );
+void GetHighMemoryInformation( QWORD* pqwTotal, QWORD* pqwUsed );
+QWORD GetInstalledRAMSize( void );
+
 static QWORD kCalculateDynamicMemorySize( void );
 static int CalculateMetaBlockCount( QWORD qwDynamicRAMSize );
 static int AllocationBuddyBlock( QWORD qwAlignedSize );

@@ -592,13 +592,15 @@ static void DrawSettingsUI( SETTINGSWINDOW* s )
         y += 28;
 
         // Memory
-        QWORD totalMB = GetTotalRAMSize();
-        QWORD dynTotal = 0, dynUsed = 0;
-        GetDynamicMemoryInformation( NULL, &dynTotal, NULL, &dynUsed );
+        QWORD totalMB = GetInstalledRAMSize();
+        QWORD dynTotal = 0, dynUsed = 0, highTotal = 0, highUsed = 0, dynStart, dynMeta;
+        GetDynamicMemoryInformation( &dynStart, &dynTotal, &dynMeta, &dynUsed );
+        GetHighMemoryInformation( &highTotal, &highUsed );
         DrawText( qwWinID, x, y, accent, COLOR_TRANSPARENT, "Memory", 6 );
         y += 22;
-        SPrintf( line, "Total RAM    : %d MB  |  Kernel Heap: %d MB used / %d MB total",
-                 ( int ) totalMB, ( int )( dynUsed / ( 1024 * 1024 ) ), ( int )( dynTotal / ( 1024 * 1024 ) ) );
+        SPrintf( line, "Total RAM    : %d MB  |  Below 4GB: %d / %d MB used  |  Above 4GB: %d / %d MB used",
+                 ( int ) totalMB, ( int )( dynUsed >> 20 ), ( int )( dynTotal >> 20 ),
+                 ( int )( highUsed >> 20 ), ( int )( highTotal >> 20 ) );
         DrawText( qwWinID, x, y, txtMain, COLOR_TRANSPARENT, line, kStrLen( line ) );
         y += 20;
 

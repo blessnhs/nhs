@@ -107,8 +107,9 @@ static void PxLoadValues( void )
     }
     GetDynamicMemoryInformation( &qwStart, &qwAll, &qwMeta, &qwUsed );
     gs_iCpu = n > 0 ? ( int )( qwLoad / n ) : 0;
-    gs_iMemUsed = ( int )( qwUsed >> 20 );
-    gs_iMemAll = ( int )( qwAll >> 20 );
+    GetHighMemoryInformation( &qwAll, &qwMeta );
+    gs_iMemUsed = ( int )( ( qwUsed + qwMeta ) >> 20 );
+    gs_iMemAll = ( int ) GetInstalledRAMSize();
     gs_iMem = gs_iMemAll > 0 ? ( int )( ( QWORD ) gs_iMemUsed * 100 / gs_iMemAll ) : 0;
 }
 

@@ -322,8 +322,30 @@ static BOOL bcache_read(BLOCKDEV* dev, QWORD lba, DWORD count, BYTE* out)
     return ok;
 }
 
+// Not every controller reaches a buffer above 4GB: it goes through a small one below
+#define BOUNCE_SECTORS 1024
+static BOOL bounce_io(BLOCKDEV* dev, QWORD lba, DWORD count, BYTE* buf, BOOL write)
+{
+    BYTE* low = (BYTE*)AllocateMemory(BOUNCE_SECTORS * 512);
+    BOOL ok = low != NULL;
+    while (ok && count > 0)
+    {
+        DWORD n = count > BOUNCE_SECTORS ? BOUNCE_SECTORS : count;
+        if (write) MemCpy(low, buf, (int)(n * 512));
+        ok = write ? BlockDev_Write(dev, lba, n, low) : BlockDev_Read(dev, lba, n, low);
+        if (ok && !write) MemCpy(buf, low, (int)(n * 512));
+        lba += n;
+        buf += (QWORD)n * 512;
+        count -= n;
+    }
+    if (low) FreeMemory(low);
+    return ok;
+}
+
 BOOL BlockDev_Read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
 {
+    if (buf && dev && IsHighMemory(buf))
+        return bounce_io(dev, lba, count, (BYTE*)buf, FALSE);
     if (!dev || !dev->readSectors || !buf || count == 0)
         return FALSE;
     if (dev->bus == BLOCKDEV_BUS_USB && (!dev->ctx || ((disk_t*)dev->ctx)->ejected))
@@ -350,6 +372,8 @@ BOOL BlockDev_Read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
 
 BOOL BlockDev_Write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
 {
+    if (buf && dev && IsHighMemory(buf))
+        return bounce_io(dev, lba, count, (BYTE*)buf, TRUE);
     if (!dev || !dev->writeSectors || !buf || count == 0)
         return FALSE;
     bcache_forget(dev, lba, count);

@@ -356,6 +356,12 @@ void DebugLog_Init(void)
                    drive, DEBUGLOG_FILENAME, secCount,
                    GetTotalRAMSize(), dynUsed / 1024, dynTotal / 1024);
     {
+        QWORD highTotal, highUsed;
+        GetHighMemoryInformation(&highTotal, &highUsed);
+        DebugLog_Write("BOOT", "MEMORY installed=%luMB, for programs below 4GB=%luMB, above 4GB=%luMB",
+                       GetInstalledRAMSize(), dynTotal >> 20, highTotal >> 20);
+    }
+    {
         char apicBuf[96];
         int apPos = 0, apCnt = GetOnlineProcessorCount(), ai;
         apicBuf[0] = '\0';

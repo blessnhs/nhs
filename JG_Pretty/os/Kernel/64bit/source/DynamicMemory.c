@@ -95,6 +95,7 @@ void InitializeDynamicMemory( void )
     
     // 스핀락 초기화
     InitializeSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
+    InitializeHighMemory();
 }
 
 /**
@@ -389,6 +390,10 @@ BOOL FreeMemory( void* pvAddress )
     {
         return FALSE;
     }
+    if( IsHighMemory( pvAddress ) )
+    {
+        return FreeHighMemory( pvAddress );
+    }
 
     LockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
 
@@ -456,6 +461,8 @@ QWORD GetAllocatedBlockSize( void* pvAddress )
 
     if( pvAddress == NULL )
         return 0;
+    if( IsHighMemory( pvAddress ) )
+        return GetHighMemoryBlockSize( pvAddress );
 
     LockForSpinLock( &( gs_stDynamicMemory.stSpinLock ) );
     qwAddr = ( QWORD ) pvAddress;

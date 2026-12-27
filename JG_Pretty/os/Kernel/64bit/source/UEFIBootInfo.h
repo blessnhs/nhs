@@ -23,7 +23,7 @@ typedef QWORD               UEFI_U64;
 // Legacy BootLoader occupies 0x7C00..0x7DFF and VBE ModeInfoBlock occupies 0x7E00..0x7EFF
 #define UEFI_BOOTINFO_ADDRESS           0x8000ULL
 #define UEFI_BOOTINFO_MAGIC             0x554546494A474F53ULL   // "UEFIJGOS"
-#define UEFI_BOOTINFO_VERSION           1
+#define UEFI_BOOTINFO_VERSION           2
 
 // Feature flags in dwFlags
 #define UEFI_BOOTFLAG_GOP_VALID         ( 1U << 0 )
@@ -75,6 +75,11 @@ typedef struct kUEFIBootInfoStruct
 
     // 16-bit -> 64-bit AP startup trampoline physical address (0x10000)
     UEFI_U64 qwAPTrampolineAddress;
+
+    // Version 2: all RAM of the PC, and the largest part between 4GB and 64GB (mapped write-back)
+    UEFI_U64 qwInstalledRAMMB;
+    UEFI_U64 qwHighRAMBase;
+    UEFI_U64 qwHighRAMSize;
 } UEFIBOOTINFO;
 
 #pragma pack( pop )
