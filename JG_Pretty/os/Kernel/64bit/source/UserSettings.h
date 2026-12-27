@@ -23,6 +23,7 @@ typedef struct
     int iPowerButton;       // 0 = switches off, 1 = screen off
     int iAcpi;              // 0 = do not run the programs of the firmware (no battery, no keys). Only in the file.
     int iBluetooth;         // 0 = Bluetooth is off
+    int iSoundOut;          // 0 = automatic, else number of the HD Audio output
     int iDeskAnim;          // 1 = the desktop of the pixel theme moves
 } USERSETTINGS;
 

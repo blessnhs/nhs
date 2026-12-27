@@ -459,7 +459,22 @@ static void DrawSettingsUI( SETTINGSWINDOW* s )
         SPrintf( line, "3. USB Audio (UAC)      : %s (%d device(s))",
                  USB_Audio_IsAvailable() ? "READY" : "Not detected", USB_Audio_GetDeviceCount() );
         DrawText( qwWinID, x, y, USB_Audio_IsAvailable() ? good : txtSub, COLOR_TRANSPARENT, line, kStrLen( line ) );
-        y += 34;
+        y += 30;
+        if( HDA_GetOutputCount() > 0 )
+        {
+            char vcName[ 64 ];
+            HDA_GetOutputName( HDA_GetActiveOutput(), vcName );
+            SPrintf( line, "소리가 나오는 곳: %s", vcName );
+            Text( s, x, y, accent, line );
+            y += 26;
+            for( int i = 0 ; i <= HDA_GetOutputCount() ; i++ )
+            {
+                HDA_GetOutputName( i, vcName );
+                if( i == 0 ) SPrintf( line, "자동" );
+                else SPrintf( line, "%d. %s", i, vcName );
+                Button( s, x + ( i & 1 ) * 300, y + i / 2 * 36, 290, line, u->iSoundOut == i, ACT_SET, i )->piTarget = &u->iSoundOut;
+            }
+        }
 
     }
     else if( s->iPage == PAGE_NETWORK )
@@ -643,12 +658,20 @@ static void Click( SETTINGSWINDOW* s, int mx )
     switch( h->iAction )
     {
     case ACT_PAGE:        s->iPage = iValue; break;
-    case ACT_SET:         *h->piTarget = iValue; break;
+    case ACT_SET:
+        *h->piTarget = iValue;
+        if( h->piTarget == &g_stUserSettings.iSoundOut )
+        {
+            HDA_SelectOutput( iValue );
+            PlayUnifiedTone( 440, 220 );
+        }
+        break;
     case ACT_MUTE:        HDA_SetMute( iValue ? TRUE : FALSE ); break;
     case ACT_THEME:       SetGUITheme( iValue ); break;
     case ACT_LAUNCH:      Panel_LaunchWinApp( h->pcExe ); break;
     case ACT_DEFAULT:
         UserSettings_Default();
+        HDA_SelectOutput( g_stUserSettings.iSoundOut );
         SPrintf( s->vcStatus, "마우스, 키보드, 시계, 알림 설정을 처음 값으로 되돌렸습니다." );
         break;
     case ACT_IME:

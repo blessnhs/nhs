@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-27
+- **HD Audio 장치가 여러 개인 PC(Dell T7910 등)에서 소리가 나오는 장치를 고르도록 수정** (`AUDIO/hda.c/.h`, `DriverManager.c`, `SettingsApp.c`, `UserSettings.c`, `Doc/JGOS_사운드_소리가_안나올때.md`): 처음 찾은 장치(그래픽카드 HDMI)만 쓰던 것을 모두 찾아 스피커/이어폰 단자를 우선하도록 변경. 설정 > 소리에서 직접 선택 가능. 단자별 경로 연결, 명령 링 방식, 자세한 로그 추가
 - **도트 모험 테마 마무리** (`Window.c`, `Panel.c`, `PanelPixel.h`, `Notify.c`, `SettingsApp.c`, `PELoader.c`, `Doc/JGOS_바탕화면_도트_테마.md`): 창 제목줄과 공통 버튼, 작업 표시줄 오른쪽, 알림 창, 설정 창도 도트 모양으로 변경. 탐색기나 "모든 앱"에서 연 프로그램에도 실행 연출 표시
 
 ## 2026-12-26

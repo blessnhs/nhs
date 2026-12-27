@@ -110,7 +110,7 @@ static BOOL dm_start_audio( pciDev_t* dev, void ( *install )( pciDev_t* ), BOOL 
     install( dev );
     return ready();
 }
-static BOOL dm_start_hda( pciDev_t* dev )  { return dm_start_audio( dev, HDA_InstallDevice, HDA_IsAvailable ); }
+static BOOL dm_start_hda( pciDev_t* dev )  { return HDA_InstallDevice( dev ); }     // the graphics card has one too
 static BOOL dm_start_ac97( pciDev_t* dev ) { return dm_start_audio( dev, AC97_InstallDevice, AC97_IsAvailable ); }
 
 static const DM_KERNEL_DRIVER gs_kernelDrivers[] = {

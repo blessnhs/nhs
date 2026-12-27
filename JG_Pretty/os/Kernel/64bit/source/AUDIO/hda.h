@@ -4,7 +4,11 @@
 #include "../Types.h"
 #include "../PCI.h"
 
-void HDA_InstallDevice(pciDev_t* pciDev);
+BOOL HDA_InstallDevice(pciDev_t* pciDev);
+void HDA_SelectOutput(int number);      // 0 = automatic, 1.. = one of the outputs
+int  HDA_GetOutputCount(void);
+int  HDA_GetActiveOutput(void);
+void HDA_GetOutputName(int number, char* text);     // at least 64 bytes
 BOOL HDA_IsAvailable(void);
 BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD channels, WORD bitsPerSample);
 void HDA_Stop(void);
