@@ -15,6 +15,7 @@
 #include "AUDIO/ac97.h"
 #include "USB/usb_audio.h"
 #include "WIN32/Win32API.h"
+#include "PixelArt.h"
 
 #define NOTIFY_KEEP     12      // messages in the list
 #define NOTIFY_TOASTS   3       // on the screen at the same time
@@ -133,6 +134,18 @@ static void Activate( const NOTIFYITEM* pst )
     else if( pst->vcExe[ 0 ] ) Panel_LaunchWinApp( pst->vcExe );
 }
 
+// Window of the pixel theme: frame and a small picture
+static void PixelBack( QWORD wid, int iSprite, int x, int y )
+{
+    WINDOW* pst = GetWindowWithWindowLock( wid );
+    if( pst == NULL ) return;
+    PXBUF b = { pst->pstWindowBuffer, GetRectangleWidth( &pst->stArea ), GetRectangleHeight( &pst->stArea ) };
+    Px_Fill( &b, 0, 0, b.w - 1, b.h - 1, RGB( 48, 54, 92 ) );
+    Px_Frame( &b, 0, 0, b.w - 1, b.h - 1, RGB( 238, 244, 252 ) );
+    if( iSprite >= 0 ) Px_Sprite( &b, iSprite, x, y, 2, 0 );
+    Unlock( &pst->stLock );
+}
+
 static void ShowToast( TOAST* pstToast, int iSlot )
 {
     RECT stScreen;
@@ -144,6 +157,23 @@ static void ShowToast( TOAST* pstToast, int iSlot )
     pstToast->qwWindowID = wid;
     if( wid == WINDOW_INVALIDID ) return;
     pstToast->qwEndTick = GetTickCount() + NOTIFY_MS;
+    if( Panel_IsPixel() )
+    {
+        BOOL bMove = g_stUserSettings.iDeskAnim != 0;
+        PixelBack( wid, PX_BELL, 16, 26 );
+        DrawLines( wid, 58, 13, RGB( 84, 76, 180 ), pstToast->stItem.vcTitle, ( TOAST_W - 96 ) / FONT_ENGLISHWIDTH, 1 );
+        DrawText( wid, TOAST_W - 24, 11, RGB( 74, 88, 128 ), COLOR_TRANSPARENT, "x", 1 );
+        DrawLines( wid, 58, 35, RGB( 48, 54, 92 ), pstToast->stItem.vcText, ( TOAST_W - 72 ) / FONT_ENGLISHWIDTH, 2 );
+        if( bMove ) MoveWindow( wid, x, y + 36 );
+        ShowWindow( wid, TRUE );
+        static const signed char vbStep[] = { 22, 10, 2, -6, -3, 0 };       // it jumps up
+        for( int i = 0 ; bMove && i < ( int ) sizeof( vbStep ) ; i++ )
+        {
+            Sleep( 18 );
+            MoveWindow( wid, x, y + vbStep[ i ] );
+        }
+        return;
+    }
     DrawRect( wid, 0, 0, TOAST_W - 1, TOAST_H - 1, pal->stPanelBg, TRUE );
     DrawRect( wid, 0, 0, TOAST_W - 1, TOAST_H - 1, pal->stDesktopAccent, FALSE );
     DrawRect( wid, 0, 0, 4, TOAST_H - 1, pal->stDesktopAccent, TRUE );
@@ -191,26 +221,36 @@ static void OpenList( void )
     gs_qwList = CreateWindow( GetRectangleWidth( &stScreen ) - LIST_W - 6,
                               GetRectangleHeight( &stScreen ) - APPLICATIONPANEL_HEIGHT - h - 4, LIST_W, h, 0, "Notifications" );
     if( gs_qwList == WINDOW_INVALIDID ) return;
-    DrawRect( gs_qwList, 0, 0, LIST_W - 1, h - 1, pal->stPanelBg, TRUE );
-    DrawRect( gs_qwList, 0, 0, LIST_W - 1, h - 1, pal->stPanelBorder, FALSE );
+    COLOR stHead = pal->stDesktopAccent, stText = pal->stPanelText;
+    if( Panel_IsPixel() )
+    {
+        stHead = RGB( 84, 76, 180 );
+        stText = RGB( 48, 54, 92 );
+        PixelBack( gs_qwList, -1, 0, 0 );
+    }
+    else
+    {
+        DrawRect( gs_qwList, 0, 0, LIST_W - 1, h - 1, pal->stPanelBg, TRUE );
+        DrawRect( gs_qwList, 0, 0, LIST_W - 1, h - 1, pal->stPanelBorder, FALSE );
+    }
     Win32_Utf8ToKr( "알림", vcKr, sizeof( vcKr ) );
-    DrawText( gs_qwList, 14, 10, pal->stDesktopAccent, COLOR_TRANSPARENT, vcKr, kStrLen( vcKr ) );
+    DrawText( gs_qwList, 14, Panel_IsPixel() ? 13 : 10, stHead, COLOR_TRANSPARENT, vcKr, kStrLen( vcKr ) );
     Win32_Utf8ToKr( gs_iListed ? "모두 지우기" : "", vcKr, sizeof( vcKr ) );
-    DrawText( gs_qwList, LIST_W - 102, 10, pal->stPanelText, COLOR_TRANSPARENT, vcKr, kStrLen( vcKr ) );
+    DrawText( gs_qwList, LIST_W - 102, Panel_IsPixel() ? 13 : 10, stText, COLOR_TRANSPARENT, vcKr, kStrLen( vcKr ) );
     if( gs_iListed == 0 )
     {
         Win32_Utf8ToKr( "새 알림이 없습니다", vcKr, sizeof( vcKr ) );
-        DrawText( gs_qwList, 14, LIST_HEAD + 14, pal->stPanelText, COLOR_TRANSPARENT, vcKr, kStrLen( vcKr ) );
+        DrawText( gs_qwList, 14, LIST_HEAD + 14, stText, COLOR_TRANSPARENT, vcKr, kStrLen( vcKr ) );
     }
     for( int i = 0 ; i < gs_iListed ; i++ )
     {
         int y = LIST_HEAD + i * LIST_ROW;
         if( GetItem( gs_vqwListed[ i ], &stItem ) == FALSE ) continue;
-        DrawLine( gs_qwList, 8, y, LIST_W - 9, y, pal->stPanelBorder );
+        DrawLine( gs_qwList, 12, y, LIST_W - 13, y, pal->stPanelBorder );
         SPrintf( vcLine, "%d%d:%d%d", stItem.bHour / 10, stItem.bHour % 10, stItem.bMinute / 10, stItem.bMinute % 10 );
-        DrawText( gs_qwList, LIST_W - 54, y + 8, pal->stPanelText, COLOR_TRANSPARENT, vcLine, 5 );
-        DrawLines( gs_qwList, 14, y + 8, pal->stDesktopAccent, stItem.vcTitle, ( LIST_W - 76 ) / FONT_ENGLISHWIDTH, 1 );
-        DrawLines( gs_qwList, 14, y + 28, pal->stPanelText, stItem.vcText, ( LIST_W - 28 ) / FONT_ENGLISHWIDTH, 1 );
+        DrawText( gs_qwList, LIST_W - 54, y + 8, stText, COLOR_TRANSPARENT, vcLine, 5 );
+        DrawLines( gs_qwList, 14, y + 8, stHead, stItem.vcTitle, ( LIST_W - 76 ) / FONT_ENGLISHWIDTH, 1 );
+        DrawLines( gs_qwList, 14, y + 28, stText, stItem.vcText, ( LIST_W - 28 ) / FONT_ENGLISHWIDTH, 1 );
     }
     ShowWindow( gs_qwList, TRUE );
     MoveWindowToTop( gs_qwList );

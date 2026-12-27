@@ -119,8 +119,13 @@ static HOTSPOT* Button( SETTINGSWINDOW* s, int x, int y, int w, const char* pcTe
 {
     char vcKr[ 96 ];
     int iWidth = kStrLen( Win32_Utf8ToKr( pcText, vcKr, sizeof( vcKr ) ) ) * FONT_ENGLISHWIDTH;
-    DrawRect( s->qwWinID, x, y, x + w, y + 28, bOn ? s->stButton : s->stCard, TRUE );
-    DrawRect( s->qwWinID, x, y, x + w, y + 28, bOn ? s->stAccent : s->stBorder, FALSE );
+    if( GetGUITheme() == GUI_THEME_PIXEL )
+        DrawPixelButton( s->qwWinID, x, y - 1, x + w, y + 29, bOn ? RGB( 84, 172, 96 ) : RGB( 226, 234, 246 ), FALSE );
+    else
+    {
+        DrawRect( s->qwWinID, x, y, x + w, y + 28, bOn ? s->stButton : s->stCard, TRUE );
+        DrawRect( s->qwWinID, x, y, x + w, y + 28, bOn ? s->stAccent : s->stBorder, FALSE );
+    }
     DrawText( s->qwWinID, x + ( w - iWidth ) / 2, y + 7, bOn ? RGB( 255, 255, 255 ) : s->stText, COLOR_TRANSPARENT, vcKr, kStrLen( vcKr ) );
     return AddSpot( s, x, y, x + w, y + 28, iAction, iValue );
 }
@@ -144,8 +149,13 @@ static int SliderRow( SETTINGSWINDOW* s, int x, int y, const char* pcName, int* 
     Text( s, x, y, s->stText, pcName );
     DrawRect( s->qwWinID, bx, by, bx + SLIDER_W, by + 5, s->stBorder, TRUE );
     DrawRect( s->qwWinID, bx, by, kx, by + 5, s->stAccent, TRUE );
-    DrawRect( s->qwWinID, kx - 5, by - 6, kx + 5, by + 11, RGB( 245, 250, 255 ), TRUE );
-    DrawRect( s->qwWinID, kx - 5, by - 6, kx + 5, by + 11, s->stButton, FALSE );
+    if( GetGUITheme() == GUI_THEME_PIXEL )
+        DrawPixelButton( s->qwWinID, kx - 6, by - 7, kx + 7, by + 12, RGB( 255, 214, 92 ), FALSE );
+    else
+    {
+        DrawRect( s->qwWinID, kx - 5, by - 6, kx + 5, by + 11, RGB( 245, 250, 255 ), TRUE );
+        DrawRect( s->qwWinID, kx - 5, by - 6, kx + 5, by + 11, s->stButton, FALSE );
+    }
     Text( s, bx + SLIDER_W + 24, y, s->stSub, pcValue );
     HOTSPOT* h = AddSpot( s, bx - 8, y - 6, bx + SLIDER_W + 8, y + 22, iAction, 0 );
     h->piTarget = piTarget;
@@ -286,8 +296,12 @@ static void DrawSettingsUI( SETTINGSWINDOW* s )
         BOOL bOn = ( i == s->iPage );
         if( bOn )
         {
-            DrawRect( qwWinID, 10, y, SETTINGS_SIDE_W, y + 29, s->stButton, TRUE );
-            DrawRect( qwWinID, 10, y, 13, y + 29, accent, TRUE );
+            if( bPixel ) DrawPixelButton( qwWinID, 8, y - 1, SETTINGS_SIDE_W, y + 30, RGB( 84, 172, 96 ), FALSE );
+            else
+            {
+                DrawRect( qwWinID, 10, y, SETTINGS_SIDE_W, y + 29, s->stButton, TRUE );
+                DrawRect( qwWinID, 10, y, 13, y + 29, accent, TRUE );
+            }
         }
         Text( s, 22, y + 7, bOn ? RGB( 255, 255, 255 ) : txtMain, gs_vpcPages[ i ] );
         AddSpot( s, 10, y, SETTINGS_SIDE_W, y + 29, ACT_PAGE, i );

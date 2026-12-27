@@ -364,6 +364,9 @@ static void DrawTaskbarPill( QWORD qwWindowID, int x1, int y1, int x2, int y2, C
         WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
         if( pstWindow == NULL ) return;
         PXBUF b = { pstWindow->pstWindowBuffer, GetRectangleWidth( &pstWindow->stArea ), GetRectangleHeight( &pstWindow->stArea ) };
+        int r = ( bg >> 16 ) & 0xFF, g = ( bg >> 8 ) & 0xFF, l = bg & 0xFF;
+        if( r + g + l < 90 ) bg = RGB( 60, 68, 116 );               // the dark blues of the other themes, minimized
+        else if( r < 60 && g < 80 && l < 110 ) bg = RGB( 98, 114, 182 );
         Px_Button( &b, x1, y1 - 1, x2, y2 + 1, bg, FALSE );
         Unlock( &pstWindow->stLock );
         return;
@@ -727,7 +730,7 @@ static void DrawDigitalClock( QWORD qwWindowID )
     DrawTaskbarPill( qwWindowID, stUpdateArea.iX1, stUpdateArea.iY1,
                      stUpdateArea.iX2, stUpdateArea.iY2, clkBg, pal->stPanelBorder );
     DrawText( qwWindowID, stUpdateArea.iX1 + ( ( stUpdateArea.iX2 - stUpdateArea.iX1 ) - kStrLen( vcBuffer ) * FONT_ENGLISHWIDTH ) / 2, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
-              pal->stPanelText, COLOR_TRANSPARENT, vcBuffer, kStrLen( vcBuffer ) );
+              curTheme == GUI_THEME_LIGHT ? RGB( 226, 240, 255 ) : pal->stPanelText, COLOR_TRANSPARENT, vcBuffer, kStrLen( vcBuffer ) );
     UpdateScreenByWindowArea( qwWindowID, &stUpdateArea );
 }
 

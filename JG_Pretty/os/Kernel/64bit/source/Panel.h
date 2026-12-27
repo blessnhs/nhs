@@ -76,6 +76,7 @@ void ApplicationPanelGUITask( void );
 void Panel_OnResolutionChanged( int iNewWidth, int iNewHeight );
 void Panel_RedrawDesktop( void );
 void Panel_LaunchWinApp( const char* pcExe );
+void Panel_ProgramStarting( const char* pcPath );    // shows "opening" in the pixel theme, NULL = it did not start
 BOOL Panel_IsPixel( void );             // the "pixel adventure" theme is used
 void Panel_LockDesktop( void );         // around everything that draws the wallpaper
 void Panel_UnlockDesktop( void );

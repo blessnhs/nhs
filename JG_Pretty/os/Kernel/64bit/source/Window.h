@@ -383,6 +383,7 @@ QWORD FindWindowByTitle( const char* pcTitle );
 BOOL IsWindowExist( QWORD qwWindowID );
 QWORD GetTopWindowID( void );
 BOOL IsWindowAreaCovered( QWORD qwWindowID, const RECT* pstArea );  // one window above hides all of this area of the screen
+BOOL DrawPixelButton( QWORD qwWindowID, int iX1, int iY1, int iX2, int iY2, COLOR stColor, BOOL bPressed );   // button of the pixel theme, without text
 BOOL IsPixelSceneShown( void );                                     // the wallpaper is the forest of the pixel theme
 BOOL MoveWindowToTop( QWORD qwWindowID );
 void RaiseOverlayWindow( QWORD qwWindowID );    // 다른 창이 가렸으면 다시 맨 위로

@@ -1,5 +1,8 @@
 # 작업 내역
 
+## 2026-12-27
+- **도트 모험 테마 마무리** (`Window.c`, `Panel.c`, `PanelPixel.h`, `Notify.c`, `SettingsApp.c`, `PELoader.c`, `Doc/JGOS_바탕화면_도트_테마.md`): 창 제목줄과 공통 버튼, 작업 표시줄 오른쪽, 알림 창, 설정 창도 도트 모양으로 변경. 탐색기나 "모든 앱"에서 연 프로그램에도 실행 연출 표시
+
 ## 2026-12-26
 - **바탕화면, 시작 메뉴, 작업 표시줄에 도트 MMORPG 느낌의 "도트 모험" 테마 추가, 기본값으로 지정** (`PixelArt.c/.h`, `PanelPixel.h`, `Panel.c`, `Window.c`, `SettingsApp.c`, `UserSettings.c`, `Doc/JGOS_바탕화면_도트_테마.md`): 숲 배경, 섬 버튼, 두 줄 시작 메뉴, 버튼과 프로그램 실행 애니메이션. 설정에서 예전 테마로 되돌리거나 움직임만 끌 수 있음
 - **구글, 유튜브 로그인을 Chrome처럼 구글 페이지에서 하도록 변경** (`webbrowser.c`, `web_view.h`, `web_youtube.h`, `web_yt_page.h`, `web_layout*`, `js_quickjs.c`, `Doc/JGOS_브라우저_구글_유튜브_로그인.md`): 로그인 후 유튜브로 돌아와 프로필 사진을 표시하고 유지한다. 계정 화면(`about:account`)을 새로 만들었다. QEMU에서 흉내 서버로 전 과정 확인, 실제 구글 계정은 미확인

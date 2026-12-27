@@ -6,6 +6,7 @@
  *  brief   GUI 시스템에 관련된 함수를 정의한 소스 파일
  */
 #include "Window.h"
+#include "PixelArt.h"
 #include "Panel.h"
 #include "DriverManager.h"
 #include "VBE.h"
@@ -3033,6 +3034,12 @@ BOOL DrawWindowBackground( QWORD qwWindowID )
  */
 static void DrawTitlePillButton( const RECT* pstArea, COLOR* pBuf, const RECT* pBtn, COLOR bg, COLOR border )
 {
+    if( GetGUITheme() == GUI_THEME_PIXEL )
+    {
+        PXBUF b = { pBuf, GetRectangleWidth( pstArea ), GetRectangleHeight( pstArea ) };
+        Px_Button( &b, pBtn->iX1, pBtn->iY1, pBtn->iX2, pBtn->iY2 + 1, bg, FALSE );
+        return;
+    }
     // 둥근 모서리 효과를 낸 플랫 캡션 버튼
     InternalDrawRect( pstArea, pBuf, pBtn->iX1 + 1, pBtn->iY1, pBtn->iX2 - 1, pBtn->iY2, bg, TRUE );
     InternalDrawRect( pstArea, pBuf, pBtn->iX1, pBtn->iY1 + 1, pBtn->iX2, pBtn->iY2 - 1, bg, TRUE );
@@ -3080,6 +3087,19 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
         InternalDrawLine( &stArea, pstWindow->pstWindowBuffer, 1, y, iWidth - 2, y, rowCol );
     }
 
+    BOOL bPixel = ( GetGUITheme() == GUI_THEME_PIXEL );
+    if( bPixel )    // 그라데이션 대신 2픽셀 띠와 점무늬
+    {
+        COLOR c = bSelectedTitle ? pstTheme->stTitleActive : pstTheme->stTitleInactive;
+        COLOR dark = BlendPixelsFast( c, RGB( 20, 16, 60 ), 60 );
+        InternalDrawRect( &stArea, pstWindow->pstWindowBuffer, 1, 1, iWidth - 2, WINDOW_TITLEBAR_HEIGHT - 3, c, TRUE );
+        InternalDrawRect( &stArea, pstWindow->pstWindowBuffer, 1, 2, iWidth - 2, 3, BlendPixelsFast( c, RGB( 255, 255, 255 ), 90 ), TRUE );
+        for( int x = 2 ; x + 1 < iWidth - 2 ; x += 4 )
+            InternalDrawRect( &stArea, pstWindow->pstWindowBuffer, x, WINDOW_TITLEBAR_HEIGHT - 9, x + 1, WINDOW_TITLEBAR_HEIGHT - 8, dark, TRUE );
+        InternalDrawRect( &stArea, pstWindow->pstWindowBuffer, 1, WINDOW_TITLEBAR_HEIGHT - 7, iWidth - 2, WINDOW_TITLEBAR_HEIGHT - 3, dark, TRUE );
+        stTitleBot = c;
+    }
+
     // 상단 미세 스페큘러 하이라이트 라인 & 하단 액센트 라인
     InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
             1, 1, iWidth - 2, 1,
@@ -3093,10 +3113,17 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
 
     // 좌측 상태 액센트 점 + 투명 AA 타이틀 텍스트 (그라데이션 위 깔끔한 출력)
     COLOR dotCol = bSelectedTitle ? pstTheme->stDesktopAccent : RGB( 130, 145, 168 );
-    InternalDrawRect( &stArea, pstWindow->pstWindowBuffer, 9, 10, 12, 17, dotCol, TRUE );
+    if( bPixel )
+    {
+        PXBUF b = { pstWindow->pstWindowBuffer, iWidth, iHeight };
+        Px_Sprite( &b, bSelectedTitle ? PX_STAR : PX_SPARK, 5, 9, 2, PX_NOOUTLINE );
+    }
+    else InternalDrawRect( &stArea, pstWindow->pstWindowBuffer, 9, 10, 12, 17, dotCol, TRUE );
     int iTextY = ( WINDOW_TITLEBAR_HEIGHT - FONT_ENGLISHHEIGHT ) / 2;
+    if( bPixel )
+        InternalDrawText( &stArea, pstWindow->pstWindowBuffer, 24, iTextY + 1, RGB( 46, 40, 92 ), COLOR_TRANSPARENT, pcTitle, kStrLen( pcTitle ) );
     InternalDrawText( &stArea, pstWindow->pstWindowBuffer,
-            18, iTextY, pstTheme->stTitleText, COLOR_TRANSPARENT, pcTitle,
+            bPixel ? 23 : 18, iTextY, pstTheme->stTitleText, COLOR_TRANSPARENT, pcTitle,
             kStrLen( pcTitle ) );
 
     COLOR glyphCol = RGB( 246, 250, 255 );
@@ -3159,6 +3186,16 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
 /**
  *  윈도우 내부에 버튼 그리기 (모던 플랫 스타일)
  */
+BOOL DrawPixelButton( QWORD qwWindowID, int iX1, int iY1, int iX2, int iY2, COLOR stColor, BOOL bPressed )
+{
+    WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
+    if( pstWindow == NULL ) return FALSE;
+    PXBUF b = { pstWindow->pstWindowBuffer, GetRectangleWidth( &pstWindow->stArea ), GetRectangleHeight( &pstWindow->stArea ) };
+    Px_Button( &b, iX1, iY1, iX2, iY2, stColor, bPressed );
+    Unlock( &pstWindow->stLock );
+    return TRUE;
+}
+
 BOOL DrawButton( QWORD qwWindowID, RECT* pstButtonArea, COLOR stBackgroundColor,
         const char* pcText, COLOR stTextColor )
 {
@@ -3181,6 +3218,17 @@ BOOL DrawButton( QWORD qwWindowID, RECT* pstButtonArea, COLOR stBackgroundColor,
     iWindowHeight = GetRectangleHeight( &( pstWindow->stArea ) );
     SetRectangleData( 0, 0, iWindowWidth - 1, iWindowHeight - 1, &stArea );
 
+    BOOL bPixel = ( GetGUITheme() == GUI_THEME_PIXEL ) && GetRectangleHeight( pstButtonArea ) >= 16 && GetRectangleWidth( pstButtonArea ) >= 16;
+    if( bPixel )
+    {
+        PXBUF b = { pstWindow->pstWindowBuffer, iWindowWidth, iWindowHeight };
+        // the corners stay as they were drawn before: fill them with the button colour first
+        InternalDrawRect( &stArea, pstWindow->pstWindowBuffer, pstButtonArea->iX1 + 2, pstButtonArea->iY1 + 2, pstButtonArea->iX2 - 2,
+                pstButtonArea->iY2 - 2, stBackgroundColor, TRUE );
+        Px_Button( &b, pstButtonArea->iX1, pstButtonArea->iY1, pstButtonArea->iX2, pstButtonArea->iY2, stBackgroundColor, FALSE );
+    }
+    else
+    {
     // 채우기 + 모던 1px 테두리 + 상단 미세 하이라이트
     InternalDrawRect( &stArea, pstWindow->pstWindowBuffer,
             pstButtonArea->iX1, pstButtonArea->iY1, pstButtonArea->iX2,
@@ -3196,6 +3244,7 @@ BOOL DrawButton( QWORD qwWindowID, RECT* pstButtonArea, COLOR stBackgroundColor,
         InternalDrawLine( &stArea, pstWindow->pstWindowBuffer,
                 pstButtonArea->iX1 + 1, pstButtonArea->iY1 + 1, pstButtonArea->iX2 - 1,
                 pstButtonArea->iY1 + 1, hiCol );
+    }
     }
 
     iButtonWidth = GetRectangleWidth( pstButtonArea );
@@ -3622,7 +3671,6 @@ BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth,
 
 // 배경 화면 이미지 파일이 저장된 데이터 버퍼와 버퍼의 크기
 #include "Panel.h"
-#include "PixelArt.h"
 extern unsigned char g_vbWallPaper[0];
 extern unsigned int size_g_vbWallPaper;
 

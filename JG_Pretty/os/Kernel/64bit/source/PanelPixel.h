@@ -28,7 +28,12 @@ static int    gs_viBob[ DESKTOP_MAX_BUTTONS ];
 static DWORD  gs_dwStep = 0;        // counts the pictures of the animation
 static int    gs_iCpu = -1, gs_iMem = -1, gs_iMemUsed = 0, gs_iMemAll = 0;
 
-static struct { QWORD qwWindowID; QWORD qwStart; int iProgram; int iOld; QWORD vqwOld[ 24 ]; } gs_stBanner = { WINDOW_INVALIDID };
+static struct { QWORD qwWindowID; QWORD qwStart; int iIcon; char vcName[ 40 ]; int iLimit; int iOld; QWORD vqwOld[ 24 ]; } gs_stBanner = { WINDOW_INVALIDID };
+
+// written by the task that starts a program, read by PxTick()
+static char gs_vcStarting[ 40 ];
+static volatile int gs_iStarting = 0;      // 1 = gs_vcStarting is being written, 2 = a program starts
+static volatile BOOL gs_bStartFailed = FALSE;
 
 BOOL Panel_IsPixel( void ) { return GetGUITheme() == GUI_THEME_PIXEL; }
 static BOOL PxMoves( void ) { return g_stUserSettings.iDeskAnim != 0; }
@@ -395,7 +400,6 @@ static void PxBannerDraw( void )
     PXBUF b = { s_vst, PXBANNER_W, PXBANNER_H };
     char line[ 64 ];
     int t = ( int )( GetTickCount() - gs_stBanner.qwStart );
-    const PROGRAMENTRY* meta = &gs_vstPrograms[ gs_stBanner.iProgram ];
     Px_Fill( &b, 0, 0, b.w - 1, b.h - 1, RGB( 48, 54, 92 ) );
     Px_Frame( &b, 0, 0, b.w - 1, b.h - 1, RGB( 124, 196, 128 ) );
     Px_Fill( &b, 12, 58, 92, 71, RGB( 188, 144, 98 ) );
@@ -406,8 +410,8 @@ static void PxBannerDraw( void )
     }
     Px_Sprite( &b, ( t / 130 & 1 ) ? PX_HERO2 : PX_HERO, 32, 12 - ( t / 130 & 1 ) * 3, 3, 0 );
     Px_Fill( &b, 96, 12, b.w - 13, b.h - 13, RGB( 228, 236, 248 ) );
-    Px_Sprite( &b, meta->iIcon, 104, 16, 1, 0 );
-    SPrintf( line, "%s", meta->pcName );
+    Px_Sprite( &b, gs_stBanner.iIcon, 104, 16, 1, 0 );
+    SPrintf( line, "%s", gs_stBanner.vcName );
     PxText( &b, 128, 16, RGB( 48, 54, 92 ), COLOR_TRANSPARENT, line );
     static const char* const vpc[ 4 ] = { "여는 중", "여는 중.", "여는 중..", "여는 중..." };
     PxText( &b, b.w - 100, 16, RGB( 110, 104, 196 ), COLOR_TRANSPARENT, vpc[ t / 250 & 3 ] );
@@ -429,7 +433,7 @@ static void PxBannerClose( void )
     gs_stBanner.qwWindowID = WINDOW_INVALIDID;
 }
 
-static void PxBannerOpen( int iProgram )
+static void PxBannerShow( const char* pcName, int iIcon, int iLimit )
 {
     WINDOW_SNAPSHOT vst[ 24 ];
     RECT stScreen;
@@ -439,7 +443,9 @@ static void PxBannerOpen( int iProgram )
     for( int i = 0 ; i < gs_stBanner.iOld ; i++ ) gs_stBanner.vqwOld[ i ] = vst[ i ].qwWindowID;
     GetScreenArea( &stScreen );
     gs_stBanner.qwStart = GetTickCount();
-    gs_stBanner.iProgram = iProgram;
+    gs_stBanner.iIcon = iIcon;
+    gs_stBanner.iLimit = iLimit;
+    SPrintf( gs_stBanner.vcName, "%s", pcName );
     gs_stBanner.qwWindowID = CreateWindow( ( GetRectangleWidth( &stScreen ) - PXBANNER_W ) / 2,
                                            GetRectangleHeight( &stScreen ) - APPLICATIONPANEL_HEIGHT - PXBANNER_H - 18,
                                            PXBANNER_W, PXBANNER_H, WINDOW_FLAGS_OVERLAY, "Loading" );
@@ -448,8 +454,42 @@ static void PxBannerOpen( int iProgram )
     ShowWindow( gs_stBanner.qwWindowID, TRUE );
 }
 
+static void PxBannerOpen( int iProgram )
+{
+    PxBannerShow( gs_vstPrograms[ iProgram ].pcName, gs_vstPrograms[ iProgram ].iIcon, 9000 );
+}
+
+void Panel_ProgramStarting( const char* pcPath )
+{
+    if( pcPath == NULL ) { gs_bStartFailed = TRUE; return; }
+    if( __sync_bool_compare_and_swap( &gs_iStarting, 0, 1 ) == FALSE ) return;
+    const char* p = pcPath;
+    for( const char* q = pcPath ; *q ; q++ ) if( *q == '/' || *q == '\\' ) p = q + 1;
+    int n = 0;
+    while( p[ n ] && n < 20 ) { gs_vcStarting[ n ] = p[ n ] >= 'A' && p[ n ] <= 'Z' ? p[ n ] + 32 : p[ n ]; n++; }
+    gs_vcStarting[ n ] = '\0';
+    __sync_synchronize();
+    gs_iStarting = 2;
+}
+
+static void PxBannerRequest( void )
+{
+    if( gs_iStarting != 2 ) return;
+    if( gs_stBanner.qwWindowID == WINDOW_INVALIDID )     // else it is the program of the button that was pressed
+    {
+        int i = 0;
+        while( i < PROGRAMCOUNT && ( gs_vstPrograms[ i ].pcExe == NULL ||
+               MemCmp( gs_vstPrograms[ i ].pcExe, gs_vcStarting, kStrLen( gs_vstPrograms[ i ].pcExe ) + 1 ) != 0 ) ) i++;
+        if( i < PROGRAMCOUNT ) PxBannerOpen( i );
+        else PxBannerShow( gs_vcStarting, ICON_ALLAPPS, 4000 );
+    }
+    gs_bStartFailed = FALSE;
+    gs_iStarting = 0;
+}
+
 static void PxBannerTick( void )
 {
+    PxBannerRequest();
     WINDOW_SNAPSHOT vst[ 24 ];
     EVENT stEvent;
     BOOL bNew = FALSE;
@@ -461,7 +501,7 @@ static void PxBannerTick( void )
         bNew = TRUE;
         for( int k = 0 ; k < gs_stBanner.iOld ; k++ ) if( gs_stBanner.vqwOld[ k ] == vst[ i ].qwWindowID ) bNew = FALSE;
     }
-    if( ( bNew && t > 600 ) || t > 9000 ) { PxBannerClose(); return; }
+    if( ( bNew && t > 600 ) || t > gs_stBanner.iLimit || ( gs_bStartFailed && t > 600 ) ) { PxBannerClose(); return; }
     PxBannerDraw();
     RaiseOverlayWindow( gs_stBanner.qwWindowID );
 }

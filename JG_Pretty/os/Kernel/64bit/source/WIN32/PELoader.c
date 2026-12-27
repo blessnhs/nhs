@@ -15,6 +15,7 @@
 #include "../DebugLog.h"
 #include "../CrashDump.h"
 #include "../AssemblyUtility.h"
+#include "../Panel.h"
 
 static WIN32_PROCESS* gs_apWin32Procs[WIN32_MAX_PROCS];
 static BOOL           gs_bWin32Inited = FALSE;
@@ -1188,6 +1189,7 @@ static BOOL pe_launch_error(char* error, int errorSize, BOOL shell, const char* 
     pe_copy_text(error, errorSize, message);
     DebugLog_Write("WIN32", "LAUNCH_ERR msg='%s'", message ? message : "");
     DebugLog_Flush();
+    if (!shell) Panel_ProgramStarting(NULL);
     if (shell) Printf("[Win32] %s\n", message);
     return FALSE;
 }
@@ -1203,6 +1205,7 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
     pe_copy_text(error, errorSize, "");
     Win32_InitSubsystem();
     if (!szVfsPath || !szVfsPath[0]) return pe_launch_error(error, errorSize, bSyncShell, "No executable path");
+    if (!bSyncShell) Panel_ProgramStarting(szVfsPath);
 
     DebugLog_SetStage("WIN32:load", szVfsPath);
     DebugLog_Write("WIN32", "LAUNCH_BEGIN path='%s' sync=%d", szVfsPath, bSyncShell ? 1 : 0);
