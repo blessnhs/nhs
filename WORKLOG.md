@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-27
+- USB 키보드가 가끔 잡히지 않던 문제 수정(T7910 로그): 장치 인식에 실패하면 포트를 리셋하고 다시 시도, 부팅 중 바로 재시도, 최대 10회까지 간격을 두고 시도. QEMU에서 실패를 넣어 확인, 실제 PC는 미확인. `Doc/JGOS_USB_키보드_입력_안됨.md`
 - **HD 7850 시험이 실제 카드에서 "답 없음"으로 실패하던 것 수정 (재시험 필요)** (`GPU/amd_si_test.c`, `amd_si_3d.c`, `amd_si.h`, `Doc/JGOS_AMD_HD7850_그래픽_드라이버.md`): 첫 실제 로그로 보면 카드는 명령을 끝냈고 CPU가 예전 값을 계속 읽었다. 카드의 읽기 캐시를 비우는 설정(`HDP_MISC_CNTL`)을 추가. 실패할 때 남기는 로그 추가
 - **YouTube가 봇 확인을 요구할 때 플레이어에 이유와 "로그인", "다시 시도" 버튼 표시** (`web_youtube.h`, `webbrowser.c`, `Doc/JGOS_브라우저_구글_유튜브_로그인.md`): 로그인하면 보던 영상으로 돌아온다. 거절된 뒤 새 방문자 번호로 되풀이하던 요청을 없애고 이유를 `JGOSDBG.LOG`에 기록. 흉내 서버로 확인, 실제 계정 로그인 후 재생은 미확인
 - **`update-usb.ps1`이 보안 부팅용 USB의 부트로더도 서명해서 교체** (`update-usb.ps1`, `BootUEFI/SecureBoot/sign-loader.sh`, `.gitignore`, `Doc/JGOS_메모리_용량과_4GB_위쪽_RAM.md`): PC에 있는 MOK 키로 서명하고 이전 것은 `grubx64.old`로 남긴다. 4GB 위쪽 RAM을 보안 부팅 USB에서도 쓰기 위한 것. 보안 부팅을 켠 QEMU에서 확인, Windows에서의 스크립트 실행은 미확인

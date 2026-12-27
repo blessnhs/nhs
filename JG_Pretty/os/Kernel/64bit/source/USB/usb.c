@@ -266,7 +266,16 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
 
 
     // SuperSpeed devices get their address first; many do not answer a request before that.
-    bool addressFirst = (device->speed == USB_SUPERSPEED && device->port->type == &USB_XHCI);
+    bool addressFirst = false;
+    if (device->port->type == &USB_XHCI)
+    {
+        // Every second attempt does it for the others, too: some keyboards only work one way round.
+        const hc_port_t* port = (const hc_port_t*)device->port->data;
+        unsigned portNr = (unsigned)(size_t)port->data;
+        unsigned attempt = (!port->parentHub && portNr > 0 && portNr <= MAX_HC_PORTS)
+                         ? ((const xhci_t*)port->hc)->portProbeAttempts[portNr - 1] : 0;
+        addressFirst = device->speed == USB_SUPERSPEED || (attempt > 0 && attempt % 2 == 0);
+    }
     if (addressFirst)
     {
         device->num = usb_setDeviceAddress(device, address);

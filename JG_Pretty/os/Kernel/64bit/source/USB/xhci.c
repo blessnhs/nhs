@@ -332,6 +332,8 @@ static void xhci_start(xhci_t* x)
                 // Clear CSC without clearing PED (RW1CS bits must not be inadvertently cleared)
                 x->OpRegs->PortReg[p].portsc = xhci_portsc_preserve(portsc) | PORT_CSC;
                 xhci_detectDevice(x, p);
+                if (!x->hc.ports.data[p]->device)
+                    xhci_detectDevice(x, p); // now with a port reset: a keyboard should be there from the start
             }
         }
         x->portsDebounced = false;
@@ -507,8 +509,11 @@ static void xhci_startHC(xhci_t* x)
 
 static void xhci_detectDevice(xhci_t* x, uint8_t j)
 {
-    if (j >= x->hc.rootPortCount || x->portProbeAttempts[j] >= 3) return;
+    if (j >= x->hc.rootPortCount || x->portProbeAttempts[j] >= 10) return;
+    if (x->portProbeAttempts[j] >= 3 && GetTickCount() < x->portProbeNext[j]) return;
     x->portProbeAttempts[j]++;
+    unsigned attemptNr = x->portProbeAttempts[j];
+    x->portProbeNext[j] = GetTickCount() + (attemptNr < 3 ? 0U : attemptNr < 6 ? 2000U << (attemptNr - 3) : 10000U);
     xhciProbeCount++;
 
     // Connect debounce (USB 2.0 7.1.7.3): the connection must be stable for 100ms
@@ -527,15 +532,18 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
     }
 
     // Reset port first if not already enabled (USB 3.0 SuperSpeed ports auto-enable to PED=1!)
+    // After a failed attempt always: the device may have taken its new address already and then
+    // no longer answers at address 0, although the port is still enabled.
     uint32_t psc = x->OpRegs->PortReg[j].portsc;
-    if (!(psc & PORT_PED))
+    if (!(psc & PORT_PED) || attemptNr > 1)
     {
+        x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(psc) | PORT_PRC;
         x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(psc) | PORT_PR;
         // PR may clear before PED is asserted. Wait for the port to become usable.
         for (unsigned attempt = 0; attempt < 300; attempt++)
         {
             uint32_t state = x->OpRegs->PortReg[j].portsc;
-            if (!(state & PORT_CCS) || ((state & PORT_PED) && !(state & PORT_PR)))
+            if (!(state & PORT_CCS) || ((state & PORT_PED) && (state & PORT_PRC) && !(state & PORT_PR)))
                 break;
             usb_delayMs(1);
         }
@@ -551,7 +559,7 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
         xhciLastCommandError = (psc & PORT_PP) ? 260 : 259;
         return;
     }
-    usb_delayMs(10); // reset recovery time (USB 2.0 7.1.7.5, TRSTRCY)
+    usb_delayMs(attemptNr > 1 ? 100 : 10); // reset recovery time (USB 2.0 7.1.7.5, TRSTRCY), more for slow devices
     // Some controllers report a connect change for the reset itself. A stale CSC would make
     // xhci_portCheck() take the working device for a replugged one.
     psc = x->OpRegs->PortReg[j].portsc;
@@ -615,7 +623,7 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
     hc_setupUSBDevice(&x->hc, j, speed);
 
     // Enumeration failed: release slot and device so that xhci_pollDisk() can try again
-    // (portProbeAttempts limits this to three attempts per connect).
+    // (three attempts at once, then up to ten with growing pauses).
     hc_port_t* port = x->hc.ports.data[j];
     if (port->device && !port->device->ready)
     {
@@ -624,7 +632,10 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
         xhci_detachRootDevice(x, j);
     }
     else if (port->device)
+    {
+        if (attemptNr > 1) DebugLog_Write("XHCI", "ENUM_OK port=%u try=%u", j + 1, attemptNr);
         x->portWarmResets[j] = 0;
+    }
 }
 
 // Puts all transfer rings of a slot back into their initial state. The slot must be disabled.
