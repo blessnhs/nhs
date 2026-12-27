@@ -4,7 +4,8 @@
 #   update-usb.ps1 -Drive H    드라이브를 직접 정한다
 #
 # 부트로더와 커널은 USB의 FAT32 드라이브에만 쓴다. 부팅 파일이 없으면 물어본 뒤 새로 넣는다.
-# JG OS 부트로더는 새 것으로 바꾸고 이전 것은 BOOTX64.old로 남긴다. 보안 부팅용 부트로더, 설정(.cfg, .ini), 로그인 세션, 게임 파일은 건드리지 않는다.
+# JG OS 부트로더는 새 것으로 바꾸고 이전 것은 BOOTX64.old로 남긴다. 보안 부팅용 USB면 이 PC의 키로 서명해 grubx64.efi를 바꾸고
+# 이전 것은 grubx64.old로 남긴다. 설정(.cfg, .ini), 로그인 세션, 게임 파일은 건드리지 않는다.
 param([string]$Drive = '')
 
 $ErrorActionPreference = 'Stop'
@@ -75,12 +76,41 @@ try {
         }
     }
 
-    # 부트로더: JG OS 것(작은 파일)만 새 것으로 바꾼다. 보안 부팅용(shim, 큰 파일)은 서명이 필요하므로 그대로 둔다.
+    # 부트로더: JG OS 것(작은 파일)은 바로 바꾼다. 보안 부팅용(shim, 큰 파일)이면 shim은 두고, 서명한 새 부트로더로 grubx64.efi를 바꾼다.
     $newLoader = "$src\BootUEFI\BOOTX64.EFI"
     $loader = "$($target.Letter):\EFI\BOOT\BOOTX64.EFI"
     if ((Test-Path $newLoader) -and (Get-FileHash $loader).Hash -ne (Get-FileHash $newLoader).Hash) {
         if ((Get-Item $loader).Length -gt 200KB) {
-            Write-Host '부트로더: 보안 부팅용이라 그대로 둡니다. 4GB 위쪽 메모리를 쓰려면 새 부트로더에 서명해 grubx64.efi로 넣어야 합니다.' -ForegroundColor Yellow
+            $sb = "$src\BootUEFI\SecureBoot"
+            $boot = "$($target.Letter):\EFI\BOOT"
+            $code = 14
+            if (-not (Test-Path "$boot\grubx64.efi")) { $code = 15 }
+            elseif (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { $code = 12 }
+            else {
+                Copy-Item -Force "$boot\grubx64.efi" "$sb\grubx64.now"
+                wsl.exe -u root --cd $sb --exec bash ./sign-loader.sh | Out-Null
+                $code = $LASTEXITCODE
+                Remove-Item -Force "$sb\grubx64.now"
+            }
+            if ($code -eq 0) {
+                Copy-Item -Force "$sb\grubx64.new" "$boot\grubx64.new"
+                if ((Get-FileHash "$boot\grubx64.new").Hash -ne (Get-FileHash "$sb\grubx64.new").Hash) { throw '복사한 부트로더가 원본과 다릅니다.' }
+                Remove-Item -Force "$sb\grubx64.new"
+                Move-Item -Force "$boot\grubx64.efi" "$boot\grubx64.old"
+                Move-Item -Force "$boot\grubx64.new" "$boot\grubx64.efi"
+                Write-Host '부트로더: 보안 부팅용으로 서명해 바꿨습니다. 이전 것은 grubx64.old에 있습니다.'
+            }
+            elseif ($code -eq 10) { Write-Host '부트로더: 이미 최신입니다.' }
+            else {
+                $why = switch ($code) {
+                    11 { '서명 키(BootUEFI\SecureBoot\JGOS_MOK.key)가 없습니다' }
+                    12 { 'WSL에 서명 프로그램이 없습니다. wsl -u root apt-get install -y sbsigntool 을 실행한 뒤 다시 하세요' }
+                    13 { 'USB의 부트로더가 다른 키로 서명되어 있습니다' }
+                    15 { 'USB에 grubx64.efi가 없습니다' }
+                    default { "서명하지 못했습니다(코드 $code)" }
+                }
+                Write-Host "부트로더: 그대로 둡니다. $why. 부팅은 되지만 4GB 위쪽 메모리를 쓰지 못합니다." -ForegroundColor Yellow
+            }
         }
         else {
             $tempLoader = "$($target.Letter):\EFI\BOOT\BOOTX64.new"

@@ -40,7 +40,7 @@ powershell -ExecutionPolicy Bypass -File C:\work\nhs\nhs\JG_Pretty\os\update-usb
 동작:
 - JG OS USB를 스스로 찾는다. 여러 개 꽂혀 있으면 멈추므로 끝에 `-Drive H`를 붙여 정한다.
 - 새 커널과 USB 커널의 시각과 크기를 보여 주고, Enter를 누르면 커널, 앱, 드라이버, `jgrt.dll`을 덮어쓴다. 새 커널의 시각이 방금 빌드한 시각인지 확인한다.
-- 부트로더(`EFI\BOOT\BOOTX64.EFI`)는 새 것으로 바꾸고 이전 것은 `BOOTX64.old`로 남긴다. 보안 부팅용이면 바꾸지 않는다.
+- 부트로더(`EFI\BOOT\BOOTX64.EFI`)는 새 것으로 바꾸고 이전 것은 `BOOTX64.old`로 남긴다. 보안 부팅용이면 이 PC의 키로 서명해 `grubx64.efi`를 바꾸고 이전 것은 `grubx64.old`로 남긴다(`Doc/JGOS_메모리_용량과_4GB_위쪽_RAM.md`).
 - 설정 파일(`.cfg`, `.ini`), 로그인 세션, 게임 파일은 건드리지 않는다.
 - 커널은 복사와 확인이 끝난 뒤에만 바꾼다. 중간에 실패하면 쓰던 커널이 남는다.
 - 이전 커널은 `H:\EFI\JGOS\Kernel64.old`로 남는다. 새 커널로 부팅되지 않으면 `Kernel64.bin`을 지우고 이 파일의 이름을 `Kernel64.bin`으로 바꾼다.

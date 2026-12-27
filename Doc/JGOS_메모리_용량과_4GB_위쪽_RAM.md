@@ -12,7 +12,18 @@
 
 ## 적용 방법
 **커널과 부트로더를 둘 다 바꿔야 합니다.** 부트로더가 예전 것이면 전처럼 동작합니다.
-`update-usb.ps1`은 이제 부트로더도 바꾸고, 이전 것은 `EFI\BOOT\BOOTX64.old`로 남깁니다. 보안 부팅용 부트로더는 서명이 필요해서 바꾸지 않고 안내만 합니다.
+`update-usb.ps1`은 이제 부트로더도 바꾸고, 이전 것은 `EFI\BOOT\BOOTX64.old`로 남깁니다.
+
+### 보안 부팅용 USB
+`update-usb.ps1`이 새 부트로더에 이 PC의 키(`BootUEFI/SecureBoot/JGOS_MOK.key`)로 서명해 `EFI\BOOT\grubx64.efi`를 바꿉니다. 이전 것은 `grubx64.old`로 남습니다. 이미 등록한 키를 그대로 쓰므로 PC에서 키를 다시 등록할 필요가 없습니다.
+- 서명 프로그램이 없다고 나오면 한 번만 설치합니다.
+```powershell
+wsl -u root apt-get install -y sbsigntool
+```
+- 키가 없거나 USB의 부트로더가 다른 키로 서명되어 있으면 바꾸지 않습니다. 부팅은 전처럼 되고 4GB 위쪽 RAM만 쓰지 못합니다.
+- 새 부트로더로 부팅되지 않으면 USB를 다른 PC에 꽂아 `grubx64.efi`를 지우고 `grubx64.old`의 이름을 `grubx64.efi`로 바꿉니다.
+- 키 파일은 저장소에 올리지 않습니다(`.gitignore`에 추가).
+- 확인: 보안 부팅을 켠 QEMU(6GB)에서 시험용 키로 서명해 바탕화면까지 부팅, 4GB 위쪽 4094MB 인식. 등록하지 않은 키로 서명한 것은 `Security Violation`으로 막힘. 실제 PC와 Windows에서 스크립트를 실행하는 것은 확인하지 못했습니다.
 
 ## 확인
 `JGOSDBG.LOG`에 다음 줄이 있습니다.
