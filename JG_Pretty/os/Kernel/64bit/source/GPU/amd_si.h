@@ -23,7 +23,20 @@
 #define AMD_SI_DMA0_RB_BASE         0xD004U
 #define AMD_SI_DMA0_RB_RPTR         0xD008U
 #define AMD_SI_DMA0_RB_WPTR         0xD00CU
+#define AMD_SI_DMA0_IB_CNTL         0xD024U
 #define AMD_SI_DMA0_CNTL            0xD02CU
+#define AMD_SI_DMA0_STATUS          0xD034U
+#define AMD_SI_DMA0_SEM_INCOMPLETE  0xD044U
+#define AMD_SI_DMA0_SEM_WAIT_FAIL   0xD048U
+
+/* Memory controller, as the firmware of the card has set it */
+#define AMD_SI_SRBM_STATUS2         0x0EC4U
+#define AMD_SI_VM_CONTEXT0_CNTL     0x1410U
+#define AMD_SI_MC_VM_FB_LOCATION    0x2024U
+#define AMD_SI_MC_VM_APERTURE_LOW   0x2034U
+#define AMD_SI_MC_VM_APERTURE_HIGH  0x2038U
+#define AMD_SI_MC_VM_L1_TLB_CNTL    0x2064U
+#define AMD_SI_HDP_MEM_FLUSH        0x5480U
 
 /* SI DMA packet opcodes (top 4 bits) */
 #define AMD_SI_DMA_PKT_HEADER(cmd, count) ((((DWORD)(cmd) & 0xFU) << 28) | ((DWORD)(count) & 0xFFFFFU))
@@ -140,6 +153,7 @@ BOOL AMD_SI_IsReady(void);
 const AMD_SI_STATE* AMD_SI_GetState(void);
 AMD_SI_STATE* AMD_SI_GetMutableState(void);
 DWORD AMD_SI_Read32(DWORD reg);
+void AMD_SI_Write32(DWORD reg, DWORD value);
 
 /* Stage 2: Async DMA0 packet encoder & ring allocation */
 BOOL AMD_SI_DMA_Init(void);
@@ -158,5 +172,8 @@ void AMD_SI_API_GetCaps(AMD_SI_CAPS* outCaps);
 BOOL AMD_SI_API_FillRect32(DWORD* cpuBuf, DWORD pitchBytes, WORD x, WORD y, WORD w, WORD h, DWORD color);
 BOOL AMD_SI_API_CopyRect32(DWORD* dstBuf, DWORD dstPitchBytes, WORD dx, WORD dy,
                            const DWORD* srcBuf, DWORD srcPitchBytes, WORD sx, WORD sy, WORD w, WORD h);
+
+/* Stage 5: first run of the DMA engine, console command "amdtest" */
+BOOL AMD_SI_RunTest(void);
 
 #endif /* _AMD_SI_H_ */

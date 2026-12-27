@@ -138,6 +138,7 @@ static void Ping(const char* pcParameterBuffer );
 static void SVR(const char* pcParameterBuffer );
 static void Cat(const char* pcParameterBuffer );
 static void ShowUSBInfo( const char* pcParameterBuffer );
+static void AmdTestCmd( const char* pcParameterBuffer );
 static void UsbAudioCmd( const char* pcParameterBuffer );
 static void UsbCamCmd( const char* pcParameterBuffer );
 static void ShowDrives( const char* pcParameterBuffer );

@@ -2,7 +2,7 @@
  * AMD Radeon HD 7850 (1002:6819, Pitcairn PRO / GCN 1.0) — Stage 2
  * Async DMA0 read-only probe, DMA ring/fence buffer allocation,
  * and SI DMA packet encoders (CONST_FILL, COPY, FENCE).
- * Safe by default: does not start/reset hardware DMA without Pitcairn microcode.
+ * Does not start the engine. That is done by amd_si_test.c; this engine needs no microcode.
  */
 #include "amd_si.h"
 #include "../DynamicMemory.h"
@@ -30,7 +30,7 @@ int AMD_SI_DMA_EncodeConstFill(DWORD* outBuf, int maxDwords, QWORD dstAddr, DWOR
     outBuf[n++] = AMD_SI_DMA_PKT_HEADER(AMD_SI_DMA_CMD_CONST_FILL, dwords);
     outBuf[n++] = (DWORD)(dstAddr & 0xFFFFFFFCULL);
     outBuf[n++] = color;
-    outBuf[n++] = (DWORD)((dstAddr >> 32) & 0xFFULL);
+    outBuf[n++] = (DWORD)((dstAddr >> 32) & 0xFFULL) << 16;
     outBuf[n++] = AMD_SI_DMA_PKT_HEADER(AMD_SI_DMA_CMD_NOP, 0U);
     return n;
 }
@@ -38,10 +38,10 @@ int AMD_SI_DMA_EncodeConstFill(DWORD* outBuf, int maxDwords, QWORD dstAddr, DWOR
 int AMD_SI_DMA_EncodeCopy(DWORD* outBuf, int maxDwords, QWORD dstAddr, QWORD srcAddr, DWORD byteSize)
 {
     if (!outBuf || maxDwords < 6 || byteSize == 0) return 0;
-    DWORD dwords = (byteSize + 3U) >> 2;
+    if (byteSize > 0xFFFFFU) return 0;
     int n = 0;
-    /* SI DMA_PACKET_COPY (0x03) linear DW copy */
-    outBuf[n++] = AMD_SI_DMA_PKT_HEADER(AMD_SI_DMA_CMD_COPY, dwords);
+    /* SI DMA_PACKET_COPY (0x03) linear copy, bit 26: the count is in bytes */
+    outBuf[n++] = AMD_SI_DMA_PKT_HEADER(AMD_SI_DMA_CMD_COPY, byteSize) | (1U << 26);
     outBuf[n++] = (DWORD)(dstAddr & 0xFFFFFFFCULL);
     outBuf[n++] = (DWORD)(srcAddr & 0xFFFFFFFCULL);
     outBuf[n++] = (DWORD)((dstAddr >> 32) & 0xFFULL);

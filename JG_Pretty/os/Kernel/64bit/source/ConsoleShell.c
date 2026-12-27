@@ -41,6 +41,7 @@
 #include "WIN32/PELoader.h"
 #include "VNCViewer.h"
 #include "CrashDump.h"
+#include "GPU/amd_si.h"
 #include "USB/usb_audio.h"
 #include "USB/usb_video.h"
 // �뜝�럥�맶�뜝�럥�쑅�뜝�럥裕됵옙�쐻占쎈윞�굜�굩�삕占쎌맶�뜝�럥�쑅�뜝�럩�젉占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥夷⑨옙�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�맶�뜝�럥�쑅占쎈쐻占쎈짗占쎌굲占쎈쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅�뜝�럡�꺓�뜝�럥�맶�뜝�럥�쑅�뜝�룞�삕占쎈쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪占쎌죧占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲
@@ -94,6 +95,7 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
 		{"cat","cat file",Cat},
 		{"svr","svr",SVR},
 		{"usbinfo","USB device manager, or usbinfo eject E:",ShowUSBInfo},
+		{"amdtest","Run the DMA engine of a Radeon HD 7850 once and log the result",AmdTestCmd},
 		{"usbaudio","Show/Test USB Audio (UAC) Device, ex) usbaudio beep",UsbAudioCmd},
 		{"usbcam","Show USB Video / UVC Webcam Info & Formats",UsbCamCmd},
 		{"drives","Show NTFS/exFAT/FAT32 Mounted Volumes",ShowDrives},
@@ -2413,6 +2415,11 @@ static void VncCmd( const char* pcParameterBuffer )
 
     Printf( "[VNC] Launching Remote Desktop Viewer -> %s:%d\n", vcHost, iPort );
     LaunchVNCViewer( vcHost, iPort );
+}
+
+static void AmdTestCmd( const char* pcParameterBuffer )
+{
+    AMD_SI_RunTest();
 }
 
 static void UsbAudioCmd( const char* pcParameterBuffer )

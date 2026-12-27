@@ -1,0 +1,173 @@
+/*
+ * AMD Radeon HD 7850 (1002:6819) - Stage 5: runs the DMA engine for the first time.
+ * This engine needs no firmware (the 3D part does). Everything stays inside the memory of the card,
+ * so nothing in the memory of the PC can be hit. Only started by the console command "amdtest".
+ */
+#include "amd_si.h"
+#include "../PCI.h"
+#include "../Window.h"
+#include "../Console.h"
+#include "../Task.h"
+#include "../Utility.h"
+#include "../DebugLog.h"
+
+#define T_AREA      (128ULL << 20)      /* offsets in the memory of the card, far behind the screen */
+#define T_RING      (T_AREA)
+#define T_FENCE     (T_AREA + 0x10000ULL)
+#define T_SRC       (T_AREA + 0x100000ULL)
+#define T_DST       (T_AREA + 0x1100000ULL)
+#define T_END       (T_AREA + 0x2100000ULL)
+#define T_COPY      (16U << 20)
+#define T_RING_LOG2 10                  /* 1024 dwords */
+#define T_SMALL     4096U
+
+static volatile BYTE* gs_vram;
+static QWORD gs_mc;                     /* address of the card's memory as the card sees it */
+static DWORD gs_wptr;
+
+static void t_log(const char* what, DWORD a, DWORD b)
+{
+    Printf("[AMD] %s 0x%X 0x%X\n", what, a, b);
+    DebugLog_Write("AMDSI", "TEST %s 0x%X 0x%X", what, a, b);
+    DebugLog_Flush();                   /* if the PC stops, the last line tells where */
+}
+
+static void t_flush(void)
+{
+    __asm__ __volatile__("mfence" ::: "memory");
+    AMD_SI_Write32(AMD_SI_HDP_MEM_FLUSH, 1U);
+    AMD_SI_Read32(AMD_SI_HDP_MEM_FLUSH);
+}
+
+static void t_put(DWORD v)
+{
+    ((volatile DWORD*)(gs_vram + T_RING))[gs_wptr] = v;
+    gs_wptr = (gs_wptr + 1U) & ((1U << T_RING_LOG2) - 1U);
+}
+
+/* Starts what is in the ring and waits for the fence. Returns milliseconds, -1 = no answer */
+static int t_run(DWORD seq)
+{
+    DWORD cmd[8];
+    int n = AMD_SI_DMA_EncodeFence(cmd, 8, gs_mc + T_FENCE, seq);
+    for (int i = 0; i < n; i++) t_put(cmd[i]);
+    t_flush();
+    AMD_SI_Write32(AMD_SI_DMA0_RB_WPTR, gs_wptr << 2);
+    QWORD t0 = GetTickCount();
+    for (;;)
+    {
+        t_flush();
+        if (*(volatile DWORD*)(gs_vram + T_FENCE) == seq) return (int)(GetTickCount() - t0);
+        if (GetTickCount() - t0 > 1000ULL) return -1;
+    }
+}
+
+static BOOL t_steps(void)
+{
+    DWORD cmd[8];
+    volatile DWORD* src = (volatile DWORD*)(gs_vram + T_SRC);
+    volatile DWORD* dst = (volatile DWORD*)(gs_vram + T_DST);
+    DWORD bad = 0;
+
+    int ms = t_run(0x68190101U);
+    t_log("1 fence: ms, status", (DWORD)ms, AMD_SI_Read32(AMD_SI_DMA0_STATUS));
+    if (ms < 0) return FALSE;
+
+    for (DWORD i = 0; i < T_SMALL / 4 + 1; i++) dst[i] = 0x11111111U;
+    int n = AMD_SI_DMA_EncodeConstFill(cmd, 8, gs_mc + T_DST, T_SMALL, 0x00AABBCCU);
+    for (int i = 0; i < n; i++) t_put(cmd[i]);
+    ms = t_run(0x68190102U);
+    for (DWORD i = 0; i < T_SMALL / 4; i++) if (dst[i] != 0x00AABBCCU) bad++;
+    if (dst[T_SMALL / 4] != 0x11111111U) bad += 0x10000U;      /* wrote too far */
+    t_log("2 fill: ms, wrong", (DWORD)ms, bad);
+    if (ms < 0 || bad) return FALSE;
+
+    for (DWORD i = 0; i < T_SMALL / 4; i++) src[i] = i * 0x01010101U + 7U;
+    dst[T_SMALL / 4] = 0x22222222U;
+    n = AMD_SI_DMA_EncodeCopy(cmd, 8, gs_mc + T_DST, gs_mc + T_SRC, T_SMALL);
+    for (int i = 0; i < n; i++) t_put(cmd[i]);
+    ms = t_run(0x68190103U);
+    for (DWORD i = 0; i < T_SMALL / 4; i++) if (dst[i] != i * 0x01010101U + 7U) bad++;
+    if (dst[T_SMALL / 4] != 0x22222222U) bad += 0x10000U;
+    t_log("3 copy: ms, wrong", (DWORD)ms, bad);
+    if (ms < 0 || bad) return FALSE;
+
+    /* speed: 16 MB, eight times */
+    QWORD t0 = GetTickCount();
+    for (int r = 0; r < 8; r++)
+        for (DWORD done = 0; done < T_COPY; done += 0x80000U)
+        {
+            n = AMD_SI_DMA_EncodeCopy(cmd, 8, gs_mc + T_DST + done, gs_mc + T_SRC + done, 0x80000U);
+            /* 256 packets of 5 dwords do not fit at once */
+            if (((gs_wptr + (DWORD)n + 8U) >> 9) != (gs_wptr >> 9) && (r || done))
+                if (t_run(0x68191000U + (DWORD)r * 64U + (done >> 19)) < 0) return FALSE;
+            for (int i = 0; i < n; i++) t_put(cmd[i]);
+        }
+    ms = t_run(0x68190104U);
+    t_log("4 copy of 128 MB: ms, status", ms < 0 ? 0xFFFFFFFFU : (DWORD)(GetTickCount() - t0), AMD_SI_Read32(AMD_SI_DMA0_STATUS));
+    return ms >= 0;
+}
+
+BOOL AMD_SI_RunTest(void)
+{
+    const AMD_SI_STATE* st = AMD_SI_GetState();
+    if (!st->initialized)
+    {
+        Printf("[AMD] Radeon HD 7850 (1002:6819) not found.\n");
+        return FALSE;
+    }
+    DWORD fbLoc = AMD_SI_Read32(AMD_SI_MC_VM_FB_LOCATION);
+    gs_mc = (QWORD)(fbLoc & 0xFFFFU) << 24;
+    t_log("memory of the card: location, MB", fbLoc, st->configMemSizeMb);
+    t_log("L1 TLB, context 0", AMD_SI_Read32(AMD_SI_MC_VM_L1_TLB_CNTL), AMD_SI_Read32(AMD_SI_VM_CONTEXT0_CNTL));
+    t_log("aperture low, high", AMD_SI_Read32(AMD_SI_MC_VM_APERTURE_LOW), AMD_SI_Read32(AMD_SI_MC_VM_APERTURE_HIGH));
+    t_log("SRBM, SRBM2", AMD_SI_Read32(AMD_SI_SRBM_STATUS), AMD_SI_Read32(AMD_SI_SRBM_STATUS2));
+    DWORD oldRb = AMD_SI_Read32(AMD_SI_DMA0_RB_CNTL), oldCntl = AMD_SI_Read32(AMD_SI_DMA0_CNTL);
+    DWORD oldIb = AMD_SI_Read32(AMD_SI_DMA0_IB_CNTL);
+    t_log("DMA ring control, status", oldRb, AMD_SI_Read32(AMD_SI_DMA0_STATUS));
+
+    WINDOWMANAGER* wm = GetWindowManager();
+    QWORD screen = wm->qwPhysVideoMemoryAddress;
+    if (st->vramSize < T_END || st->configMemSizeMb < 512U || st->configMemSizeMb > 16384U || (oldRb & 1U) ||
+        (screen < st->vramPhys + T_END && screen + (64ULL << 20) > st->vramPhys + T_AREA))
+    {
+        t_log("the card is not in the expected state, nothing was started. Window MB, screen", (DWORD)(st->vramSize >> 20),
+              (DWORD)((screen - st->vramPhys) >> 20));
+        return FALSE;
+    }
+    pci_mapMMIO((uintptr_t)(st->vramPhys + T_AREA), (size_t)(T_END - T_AREA));
+    gs_vram = (volatile BYTE*)(uintptr_t)st->vramPhys;
+
+    /* the processor reaches the memory of the card? */
+    volatile DWORD* f = (volatile DWORD*)(gs_vram + T_FENCE);
+    *f = 0x5A5A1234U;
+    t_flush();
+    if (*f != 0x5A5A1234U)
+    {
+        t_log("memory of the card does not keep a value", *f, 0);
+        return FALSE;
+    }
+    for (DWORD i = 0; i < (1U << T_RING_LOG2); i++)
+        ((volatile DWORD*)(gs_vram + T_RING))[i] = AMD_SI_DMA_PKT_HEADER(AMD_SI_DMA_CMD_NOP, 0U);
+    t_flush();
+
+    gs_wptr = 0;
+    AMD_SI_Write32(AMD_SI_DMA0_SEM_INCOMPLETE, 0);
+    AMD_SI_Write32(AMD_SI_DMA0_SEM_WAIT_FAIL, 0);
+    AMD_SI_Write32(AMD_SI_DMA0_RB_CNTL, T_RING_LOG2 << 1);
+    AMD_SI_Write32(AMD_SI_DMA0_RB_RPTR, 0);
+    AMD_SI_Write32(AMD_SI_DMA0_RB_WPTR, 0);
+    AMD_SI_Write32(AMD_SI_DMA0_RB_BASE, (DWORD)((gs_mc + T_RING) >> 8));
+    AMD_SI_Write32(AMD_SI_DMA0_CNTL, oldCntl & ~(1U << 28));    /* no interrupts */
+    AMD_SI_Write32(AMD_SI_DMA0_RB_CNTL, (T_RING_LOG2 << 1) | 1U);
+
+    QWORD t0 = GetTickCount();
+    BOOL ok = t_steps();
+    t_log("read and write position", AMD_SI_Read32(AMD_SI_DMA0_RB_RPTR), gs_wptr << 2);
+    t_log(ok ? "RESULT: OK, total ms" : "RESULT: FAILED, total ms", (DWORD)(GetTickCount() - t0), AMD_SI_Read32(AMD_SI_DMA0_STATUS));
+
+    AMD_SI_Write32(AMD_SI_DMA0_RB_CNTL, T_RING_LOG2 << 1);      /* stopped */
+    AMD_SI_Write32(AMD_SI_DMA0_CNTL, oldCntl);
+    AMD_SI_Write32(AMD_SI_DMA0_IB_CNTL, oldIb);
+    return ok;
+}

@@ -16,6 +16,13 @@ DWORD AMD_SI_Read32(DWORD reg)
     return *(volatile DWORD*)(gs_amdSi.mmio + reg);
 }
 
+void AMD_SI_Write32(DWORD reg, DWORD value)
+{
+    if (!gs_amdSi.mmio || (QWORD)reg + 4ULL > gs_amdSi.mmioSize)
+        return;
+    *(volatile DWORD*)(gs_amdSi.mmio + reg) = value;
+}
+
 BOOL AMD_SI_IsReady(void)
 {
     return gs_amdSi.initialized;
