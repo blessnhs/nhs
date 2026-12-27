@@ -66,7 +66,7 @@ image: BootUEFI Kernel64 WinApps
 		if [ -f WinApps/wifimgr/wifi_profiles.cfg ]; then mcopy -i /tmp/jgos_esp.img WinApps/wifimgr/wifi_profiles.cfg ::/WinApps/wifimgr/; fi; \
 		if [ -f WinApps/launcher/launcher.ini ]; then mcopy -i /tmp/jgos_esp.img WinApps/launcher/launcher.ini ::/WinApps/launcher/; fi; \
 		for font in WinApps/Fonts/*.woff2; do mcopy -i /tmp/jgos_esp.img "$$font" ::/WinApps/Fonts/; done; \
-		for drv in WinApps/Drivers/*.sys WinApps/Drivers/*.inf WinApps/Drivers/*.bin; do if [ -f "$$drv" ]; then mcopy -i /tmp/jgos_esp.img "$$drv" ::/WinApps/Drivers/; fi; done; \
+		for drv in WinApps/Drivers/*.sys WinApps/Drivers/*.inf WinApps/Drivers/*.bin WinApps/Drivers/*.txt; do if [ -f "$$drv" ]; then mcopy -i /tmp/jgos_esp.img "$$drv" ::/WinApps/Drivers/; fi; done; \
 		dd if=/tmp/jgos_esp.img of=$(ESP_IMG) bs=1M seek=1 conv=notrunc status=none; \
 		dd if=/dev/zero of=/tmp/jgos_ntfs.img bs=1M count=102 status=none; \
 		mkfs.ntfs -F -Q -L JGOS_NTFS /tmp/jgos_ntfs.img >/dev/null 2>&1; \

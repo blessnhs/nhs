@@ -175,5 +175,11 @@ BOOL AMD_SI_API_CopyRect32(DWORD* dstBuf, DWORD dstPitchBytes, WORD dx, WORD dy,
 
 /* Stage 5: first run of the DMA engine, console command "amdtest" */
 BOOL AMD_SI_RunTest(void);
+void AMD_SI_TestLog(const char* what, DWORD a, DWORD b);
+void AMD_SI_TestFlush(void);
+volatile BYTE* AMD_SI_TestOpen(QWORD* mc);
+
+/* Stage 6: starts the 3D engine and draws, console command "amdtest 3d" */
+BOOL AMD_SI_RunTest3D(void);
 
 #endif /* _AMD_SI_H_ */

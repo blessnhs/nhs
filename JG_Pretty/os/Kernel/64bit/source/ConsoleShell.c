@@ -95,7 +95,7 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
 		{"cat","cat file",Cat},
 		{"svr","svr",SVR},
 		{"usbinfo","USB device manager, or usbinfo eject E:",ShowUSBInfo},
-		{"amdtest","Run the DMA engine of a Radeon HD 7850 once and log the result",AmdTestCmd},
+		{"amdtest","Test the DMA engine of a Radeon HD 7850, amdtest 3d: start the 3D engine and draw",AmdTestCmd},
 		{"usbaudio","Show/Test USB Audio (UAC) Device, ex) usbaudio beep",UsbAudioCmd},
 		{"usbcam","Show USB Video / UVC Webcam Info & Formats",UsbCamCmd},
 		{"drives","Show NTFS/exFAT/FAT32 Mounted Volumes",ShowDrives},
@@ -2419,7 +2419,12 @@ static void VncCmd( const char* pcParameterBuffer )
 
 static void AmdTestCmd( const char* pcParameterBuffer )
 {
-    AMD_SI_RunTest();
+    PARAMETERLIST stList;
+    char vcArg[ 32 ];
+
+    InitializeParameter( &stList, pcParameterBuffer );
+    if( GetNextParameter( &stList, vcArg ) > 0 && strcmp( vcArg, "3d" ) == 0 ) AMD_SI_RunTest3D();
+    else AMD_SI_RunTest();
 }
 
 static void UsbAudioCmd( const char* pcParameterBuffer )
