@@ -1,3 +1,13 @@
+/**
+ *  파일 : GPU/i915_kbl_rcs.c
+ *
+ *  전체 기능 : 인텔 UHD 620 드라이버 3단계: 3D 그리기 장치(RCS)의 명령 고리를 만들고, 삼각형과 셰이더를 시험한다
+ *    시험은 차례로 어려워진다: 순서 번호 쓰기 → 명령 묶음 실행 → 삼각형(그림 없이) → 셰이더로 색칠 → 자르기 → 투명도
+ *    시험이 모두 성공해야 프로그램(Direct3D 9)이 그래픽 장치를 쓸 수 있다 (i915_kbl_app.c)
+ *    셰이더는 이 칩의 기계어를 32비트 네 개씩 직접 만들어 넣는다
+ *
+ *  이 파일을 쓰는 곳 : Main.c, Window.c
+ */
 /*
  * Intel UHD Graphics 620 (8086:5917, Gen9.5) — Stage 3
  * RCS (Render Command Streamer) ring startup, GGTT mapping,
@@ -15,6 +25,15 @@
 #define RCS_HWS_SEQNO_OFF   0x100U
 #define RCS_HWS_SEQNO_IDX   (RCS_HWS_SEQNO_OFF / 4U)
 
+/**
+ *  CPU 캐시의 내용을 메모리로 내보내기
+ *
+ *  입력   : addr (const void*) - 시작 주소
+ *           len (DWORD) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_RCS_Init() → rcs_clflush_range()
+ *  호출하는 곳 : rcs_alloc_4k(), rcs_wait_seqno(), I915_KBL_RCS_Init()
+ */
 static inline void rcs_clflush_range(const void* addr, DWORD len)
 {
     const BYTE* p = (const BYTE*)addr;
@@ -23,10 +42,21 @@ static inline void rcs_clflush_range(const void* addr, DWORD len)
     __asm__ __volatile__("sfence" ::: "memory");
 }
 
+/**
+ *  4096의 배수 주소에서 시작하는 메모리 얻기
+ *
+ *  입력   : size (DWORD) - 바이트 수
+ *  출력   : outPhys (QWORD*) - 실제 메모리 주소
+ *  반환   : void* - 메모리, 실패하면 NULL
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_RCS_Init() → rcs_alloc_4k()
+ *  호출하는 곳 : I915_KBL_RCS_Init()
+ *  호출하는 함수 : AllocateMemory(), memset(), rcs_clflush_range()
+ */
 static void* rcs_alloc_4k(DWORD size, QWORD* outPhys)
 {
     BYTE* raw = (BYTE*)AllocateMemory(size + 4096U);
     if (!raw) return NULL;
+    // [비트] 4096의 배수로 올린다
     QWORD aligned = (((QWORD)(uintptr_t)raw) + 4095ULL) & ~4095ULL;
     memset((void*)(uintptr_t)aligned, 0, (int)size);
     rcs_clflush_range((const void*)(uintptr_t)aligned, size);
@@ -34,13 +64,37 @@ static void* rcs_alloc_4k(DWORD size, QWORD* outPhys)
     return (void*)(uintptr_t)aligned;
 }
 
+/**
+ *  명령 고리에 한 칸 쓰기
+ *
+ *  입력   : st (I915_KBL_STATE*) - 그래픽 장치의 상태
+ *           dw (DWORD) - 값
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_RCS_Init() → rcs_ring_emit()
+ *  호출하는 곳 : I915_KBL_RCS_Init()
+ */
 static void rcs_ring_emit(I915_KBL_STATE* st, DWORD dw)
 {
+    // [비트] 바이트 위치를 4로 나눈 칸 번호
     DWORD idx = (st->rcsRingTail >> 2) % RCS_RING_DWORDS;
     st->rcsRingCpu[idx] = dw;
+    // [비트] 4096바이트의 고리를 돌아가며 쓴다
     st->rcsRingTail = (st->rcsRingTail + 4U) & (RCS_RING_SIZE - 1U);
 }
 
+/**
+ *  3D 부분을 켜고 순서 번호를 쓰는 명령 묶음 만들기 (그리지는 않는다)
+ *
+ *  입력   : maxDwords (int) - outBuf의 칸 수
+ *           vbGgtt (QWORD) - 꼭짓점의 주소 (그래픽 장치가 보는 주소)
+ *           vertexCount (DWORD) - 쓰지 않는다
+ *           fenceGgtt (QWORD) - 끝났을 때 순서 번호를 쓸 주소
+ *           fenceSeqno (DWORD) - 순서 번호
+ *  출력   : outBuf (DWORD*) - 만든 명령
+ *  반환   : int - 명령의 칸 수, 실패하면 0
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_RCS_Init() → I915_KBL_RCS_BuildInitBatch()
+ *  호출하는 곳 : I915_KBL_RCS_Init()
+ */
 int I915_KBL_RCS_BuildInitBatch(DWORD* outBuf, int maxDwords,
                                 QWORD vbGgtt, DWORD vertexCount,
                                 QWORD fenceGgtt, DWORD fenceSeqno)
@@ -61,6 +115,7 @@ int I915_KBL_RCS_BuildInitBatch(DWORD* outBuf, int maxDwords,
     /* 3. 3DSTATE_DRAWING_RECTANGLE (0,0 -> 63,63) */
     outBuf[n++] = I915_CMD_3DSTATE_DRAW_RECT;
     outBuf[n++] = 0x00000000U;               /* clip rect min */
+    // [비트] 위 16비트 = 아래쪽 끝, 아래 16비트 = 오른쪽 끝 (64x64 그림)
     outBuf[n++] = (63U << 16) | 63U;         /* clip rect max (inclusive) */
     outBuf[n++] = 0x00000000U;               /* drawing origin */
 
@@ -76,6 +131,7 @@ int I915_KBL_RCS_BuildInitBatch(DWORD* outBuf, int maxDwords,
 
     /* 7. PIPE_CONTROL with CS stall + GGTT QWORD fence write */
     outBuf[n++] = I915_CMD_PIPE_CONTROL;
+    // [비트] 다른 명령이 모두 끝날 때까지 기다린 뒤, 캐시를 비우고, 정한 곳에 값을 쓴다
     outBuf[n++] = I915_PIPE_CONTROL_CS_STALL | I915_PIPE_CONTROL_QW_WRITE |
                   I915_PIPE_CONTROL_USE_GGTT | (1U << 12) /* RT_CACHE_FLUSH */ | (1U << 9) /* DC_FLUSH */;
     outBuf[n++] = (DWORD)(fenceGgtt & 0xFFFFFFF8ULL);
@@ -85,10 +141,24 @@ int I915_KBL_RCS_BuildInitBatch(DWORD* outBuf, int maxDwords,
 
     /* 8. Return from batch buffer */
     outBuf[n++] = I915_MI_BATCH_BUFFER_END;
+    // [비트] 명령의 칸 수를 짝수로 맞춘다
     if (n & 1) outBuf[n++] = I915_MI_NOOP;
     return n;
 }
 
+/**
+ *  삼각형 하나를 끝까지 보내 보는 명령 묶음 만들기 (색은 칠하지 않는다)
+ *
+ *  입력   : maxDwords (int) - outBuf의 칸 수
+ *           vbGgtt (QWORD) - 꼭짓점의 주소 (그래픽 장치가 보는 주소)
+ *           vbBytes (DWORD) - 꼭짓점의 바이트 수
+ *           fenceGgtt (QWORD) - 끝났을 때 순서 번호를 쓸 주소
+ *           fenceSeqno (DWORD) - 순서 번호
+ *  출력   : outBuf (DWORD*) - 만든 명령
+ *  반환   : int - 명령의 칸 수, 실패하면 0
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_RCS_Init() → rcs_build_3dprim_batch()
+ *  호출하는 곳 : I915_KBL_RCS_Init()
+ */
 static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
                                   QWORD vbGgtt, DWORD vbBytes,
                                   QWORD fenceGgtt, DWORD fenceSeqno)
@@ -106,6 +176,7 @@ static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
     /* Fixed-function 3D clip / SF / raster / WM / DS / PS disabled (full pipeline validation) */
     outBuf[n++] = I915_CMD_3DSTATE_DRAW_RECT;
     outBuf[n++] = 0x00000000U;
+    // [비트] 비트를 나누어 하나로 합친다: 비트 16부터 63, 비트 0부터 63
     outBuf[n++] = (63U << 16) | 63U;
     outBuf[n++] = 0x00000000U;
 
@@ -116,6 +187,7 @@ static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = I915_CMD_3DSTATE_PUSH_GS;   outBuf[n++] = 0U;
     outBuf[n++] = I915_CMD_3DSTATE_PUSH_PS;   outBuf[n++] = 0U;
 
+    // [비트] 비트 31~25 = 시작 위치, 24~16 = 항목의 크기, 15~0 = 항목 수
     outBuf[n++] = I915_CMD_3DSTATE_URB_VS;    outBuf[n++] = (2U << 25) | (0U << 16) | 64U;
     outBuf[n++] = I915_CMD_3DSTATE_URB_HS;    outBuf[n++] = (2U << 25);
     outBuf[n++] = I915_CMD_3DSTATE_URB_DS;    outBuf[n++] = (2U << 25);
@@ -132,6 +204,7 @@ static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = I915_CMD_3DSTATE_SF;        for (int i = 0; i < 3; i++) outBuf[n++] = 0U;
 
     outBuf[n++] = I915_CMD_3DSTATE_RASTER;
+    // [비트] 비트 17~16 = 01: 뒷면도 그린다
     outBuf[n++] = (1U << 16); /* CULLMODE_NONE */
     outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
 
@@ -140,6 +213,7 @@ static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
 
     /* 3DSTATE_SBE (Gen9: 6 DWORDs) */
     outBuf[n++] = I915_CMD_3DSTATE_SBE;
+    // [비트] 비트 27~22 = 넘길 값의 수, 9~4 = 읽을 길이
     outBuf[n++] = (1U << 22) | (1U << 4) | 1U; /* Force URB read len=1, 1 output attr */
     outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
 
@@ -157,13 +231,16 @@ static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
     outBuf[n++] = 0x00000004U; /* 3DPRIM_TRILIST */
 
     outBuf[n++] = I915_CMD_3DSTATE_VERTEX_BUFFERS;
+    // [비트] 비트 14 = 새 주소를 쓴다, 11~0 = 꼭짓점 하나의 크기
     outBuf[n++] = (1U << 14) | 16U; /* VB0, Address Modify Enable, pitch=16B */
     outBuf[n++] = (DWORD)(vbGgtt & 0xFFFFFFFFULL);
     outBuf[n++] = (DWORD)(vbGgtt >> 32);
     outBuf[n++] = vbBytes;
 
     outBuf[n++] = I915_CMD_3DSTATE_VERTEX_ELEMS;
+    // [비트] 비트 25 = 쓰는 항목
     outBuf[n++] = (1U << 25) | 0U;  /* Valid (bit 25, HW-confirmed), R32G32B32A32_FLOAT (0x000), offset 0 */
+    // [비트] 네 값(X, Y, Z, W)을 꼭짓점에서 그대로 읽는다
     outBuf[n++] = (1U << 28) | (1U << 24) | (1U << 20) | (1U << 16); /* STORE_SRC x4 */
     outBuf[n++] = I915_CMD_3DSTATE_VF_INSTANCING;
     outBuf[n++] = 0U; outBuf[n++] = 0U;
@@ -179,42 +256,75 @@ static int rcs_build_3dprim_batch(DWORD* outBuf, int maxDwords,
 
     /* PIPE_CONTROL fence after 3DPRIMITIVE */
     outBuf[n++] = I915_CMD_PIPE_CONTROL;
+    // [비트] 두 값의 비트를 합친다
     outBuf[n++] = I915_PIPE_CONTROL_CS_STALL | I915_PIPE_CONTROL_QW_WRITE |
+                  // [비트] 비트 12만 1인 값, 비트 9만 1인 값
                   I915_PIPE_CONTROL_USE_GGTT | (1U << 12) /* RT_CACHE_FLUSH */ | (1U << 9) /* DC_FLUSH */;
+    // [비트] 비트 31~3만 쓴다
     outBuf[n++] = (DWORD)(fenceGgtt & 0xFFFFFFF8ULL);
+    // [비트] 비트 32 위쪽만 꺼낸다
     outBuf[n++] = (DWORD)(fenceGgtt >> 32);
     outBuf[n++] = fenceSeqno;
     outBuf[n++] = 0U;
 
     outBuf[n++] = I915_MI_BATCH_BUFFER_END;
+    // [비트] 비트 0을 확인한다
     if (n & 1) outBuf[n++] = I915_MI_NOOP;
     return n;
 }
 
+/**
+ *  셰이더 명령 만들기: 레지스터에 실수 넣기 (8개 한꺼번에)
+ *
+ *  입력   : dstGrf (DWORD) - 받을 레지스터 번호
+ *           immF32Bits (DWORD) - 넣을 실수의 비트
+ *  출력   : insn (DWORD*) - 명령
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 static void rcs_emit_gen9_mov_imm_f32(DWORD* insn, DWORD dstGrf, DWORD immF32Bits)
 {
     /* Gen9 EU: mov(8) g<dstGrf><1>:f imm32:f (Align1, NoMask) */
+    // [비트] 비트 6~0 = 명령 번호, 23~21 = 한 번에 처리할 수
     insn[0] = 0x00000001U | (3U << 21); /* OPCODE_MOV | ExecSize=8 */
     insn[1] = (1U << 3)                 /* DstRegFile = GRF (Gen8+ bits 36:35) */
             | (1U << 2)                 /* MaskCtrl = NoMask (bit 34) */
             | (7U << 5)                 /* DstType = F */
+            // [비트] 9비트 올린다 (512를 곱한 값)
             | (3U << 9)                 /* Src0RegFile = IMM */
+            // [비트] 11비트 올린다 (2048을 곱한 값)
             | (7U << 11)                /* Src0Type = F */
+            // [비트] 비트 28~21 = 받을 레지스터 번호
             | ((dstGrf & 0xFFU) << 21)  /* DstRegNum */
             | (1U << 29);               /* DstHorzStride = 1 */
     insn[2] = 0U;
     insn[3] = immF32Bits;
 }
 
+/**
+ *  셰이더 명령 만들기: 레지스터의 한 칸에 실수 넣기
+ *
+ *  입력   : dstGrf (DWORD) - 받을 레지스터 번호
+ *           subregBytes (DWORD) - 레지스터 안의 바이트 위치
+ *           immF32Bits (DWORD) - 넣을 실수의 비트
+ *  출력   : insn (DWORD*) - 명령
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_RCS_Init() → rcs_emit_gen9_mov1_subreg_imm_f32()
+ *  호출하는 곳 : rcs_emit_gen9_solid_ps(), I915_KBL_RCS_Init()
+ */
 static void rcs_emit_gen9_mov1_subreg_imm_f32(DWORD* insn, DWORD dstGrf, DWORD subregBytes, DWORD immF32Bits)
 {
     /* Gen9 EU: mov(1) g<dstGrf>.<subreg/4><1>:f imm32:f (Align1, NoMask) */
+    // [비트] 비트 6~0 = 명령 번호, 23~21 = 한 번에 처리할 수
     insn[0] = 0x00000001U | (0U << 21); /* OPCODE_MOV | ExecSize=1 */
     insn[1] = (1U << 3)                 /* DstRegFile = GRF (Gen8+ bits 36:35) */
             | (1U << 2)                 /* MaskCtrl = NoMask (bit 34) */
             | (7U << 5)                 /* DstType = F */
+            // [비트] 9비트 올린다 (512를 곱한 값)
             | (3U << 9)                 /* Src0RegFile = IMM */
+            // [비트] 11비트 올린다 (2048을 곱한 값)
             | (7U << 11)                /* Src0Type = F */
+            // [비트] 비트 20~16 = 레지스터 안의 바이트 위치
             | ((subregBytes & 0x1FU) << 16) /* DstSubRegNum (bytes) */
             | ((dstGrf & 0xFFU) << 21)  /* DstRegNum */
             | (1U << 29);               /* DstHorzStride = 1 */
@@ -222,29 +332,59 @@ static void rcs_emit_gen9_mov1_subreg_imm_f32(DWORD* insn, DWORD dstGrf, DWORD s
     insn[3] = immF32Bits;
 }
 
+/**
+ *  셰이더 명령 만들기: 색을 그림에 쓰고 셰이더 끝내기
+ *
+ *  입력   : srcGrf (DWORD) - 색이 든 레지스터 번호
+ *  출력   : insn (DWORD*) - 명령
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_RCS_Init() → rcs_emit_gen9_rt_write_eot()
+ *  호출하는 곳 : rcs_emit_gen9_solid_ps(), I915_KBL_RCS_Init()
+ */
 static void rcs_emit_gen9_rt_write_eot(DWORD* insn, DWORD srcGrf)
 {
     /* Gen9 EU: sendc(16) null<1>:ud g<srcGrf><8;8,1>:f RT_WRITE(SIMD16_REPDATA, Header=0, len=1, LastRT=1, BTI=0, EOT) */
+    // [비트] 비트 6~0 = 보내기 명령, 27~24 = 받는 장치 (5 = 그림 쓰기)
     insn[0] = 0x00000032U | (4U << 21) | (5U << 24); /* OPCODE_SENDC | ExecSize=16 | SFID=RT */
     insn[1] = (0U << 0)                 /* DstRegFile = ARF (null) */
             | (1U << 2)                 /* MaskCtrl = NoMask */
             | (0U << 5)                 /* DstType = UD */
+            // [비트] 비트 9만 1인 값
             | (1U << 9)                 /* Src0RegFile = GRF */
+            // [비트] 11비트 올린다 (2048을 곱한 값)
             | (7U << 11)                /* Src0Type = F */
+            // [비트] 비트 29만 1인 값
             | (1U << 29);               /* DstHorzStride = 1 */
+    // [비트] 비트 12~5 = 색이 든 레지스터 번호
     insn[2] = ((srcGrf & 0xFFU) << 5)   /* Src0RegNum */
             | (1U << 16)                /* Src0HorzStride = 1 */
             | (3U << 18)                /* Src0Width = 8 */
             | (3U << 21)                /* Src0VertStride = 8 */
+            // [비트] 25비트 올린다 (2의 25제곱을 곱한 값)
             | (3U << 25);               /* Src1RegFile = IMM (MsgDesc in d3) */
+    // [비트] 비트 31 = 셰이더의 끝
     insn[3] = (1U << 31)                /* EOT = 1 */
             | (1U << 25)                /* MsgLength = 1 GRF (4 floats RGBA) */
             | (0xCU << 14)              /* MsgType = RT_WRITE */
             | (1U << 12)                /* Last Render Target Select = 1 */
+            // [비트] 비트 8만 1인 값
             | (1U << 8)                 /* SubType = SIMD16 RepData (1) */
             | 0U;                       /* BTI = 0 */
 }
 
+/**
+ *  한 가지 색으로 칠하는 셰이더 만들기
+ *
+ *  입력   : rBits (DWORD) - 붉은색 (실수의 비트)
+ *           gBits (DWORD) - 초록색
+ *           bBits (DWORD) - 푸른색
+ *           aBits (DWORD) - 투명도
+ *  출력   : sh (DWORD*) - 셰이더 (명령을 이어서 넣는다)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_RCS_Init() → rcs_emit_gen9_solid_ps()
+ *  호출하는 곳 : I915_KBL_RCS_Init()
+ *  호출하는 함수 : rcs_emit_gen9_mov1_subreg_imm_f32(), rcs_emit_gen9_rt_write_eot()
+ */
 static void rcs_emit_gen9_solid_ps(DWORD* sh, DWORD rBits, DWORD gBits, DWORD bBits, DWORD aBits)
 {
     rcs_emit_gen9_mov1_subreg_imm_f32(&sh[0],  112, 0U,  rBits);
@@ -261,6 +401,23 @@ static void rcs_emit_gen9_solid_ps(DWORD* sh, DWORD rBits, DWORD gBits, DWORD bB
     rcs_emit_gen9_rt_write_eot(&sh[32], 112);
 }
 
+/**
+ *  셰이더로 색칠하는 삼각형의 명령 묶음 만들기
+ *
+ *  입력   : maxDwords (int) - outBuf의 칸 수
+ *           vbGgtt (QWORD) - 꼭짓점의 주소 (그래픽 장치가 보는 주소)
+ *           vbBytes (DWORD) - 꼭짓점의 바이트 수
+ *           psKspOffset (DWORD) - 셰이더의 위치
+ *           scissorOffset (DWORD) - 자를 사각형의 위치
+ *           enableScissor (BOOL) - TRUE면 사각형 밖을 그리지 않는다
+ *           enableAlphaBlend (BOOL) - TRUE면 투명하게 섞는다
+ *           fenceGgtt (QWORD) - 끝났을 때 순서 번호를 쓸 주소
+ *           fenceSeqno (DWORD) - 순서 번호
+ *  출력   : outBuf (DWORD*) - 만든 명령
+ *  반환   : int - 명령의 칸 수, 실패하면 0
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_RCS_Init() → rcs_build_eu_ps_batch_ex()
+ *  호출하는 곳 : I915_KBL_RCS_Init()
+ */
 static int rcs_build_eu_ps_batch_ex(DWORD* outBuf, int maxDwords,
                                      QWORD vbGgtt, DWORD vbBytes,
                                      DWORD psKspOffset, DWORD scissorOffset,
@@ -276,12 +433,15 @@ static int rcs_build_eu_ps_batch_ex(DWORD* outBuf, int maxDwords,
     outBuf[n++] = I915_CMD_STATE_BASE_ADDR;
     outBuf[n++] = 0U; outBuf[n++] = 0U; /* General State Base */
     outBuf[n++] = 0U;                   /* Stateless DP */
+    // [비트] 비트 0 = 이 주소를 새로 쓴다
     outBuf[n++] = (DWORD)(I915_KBL_RCS_STATE_VA | 1ULL); /* Surface Base Low + Modify */
     outBuf[n++] = (DWORD)(I915_KBL_RCS_STATE_VA >> 32);
     outBuf[n++] = (DWORD)(I915_KBL_RCS_STATE_VA | 1ULL); /* Dynamic Base Low + Modify */
     outBuf[n++] = (DWORD)(I915_KBL_RCS_STATE_VA >> 32);
     outBuf[n++] = 1U; outBuf[n++] = 0U; /* Indirect Base */
+    // [비트] I915_KBL_RCS_STATE_VA 표시를 함께 쓴다
     outBuf[n++] = (DWORD)(I915_KBL_RCS_STATE_VA | 1ULL); /* Instruction Base Low + Modify */
+    // [비트] 비트 32 위쪽만 꺼낸다
     outBuf[n++] = (DWORD)(I915_KBL_RCS_STATE_VA >> 32);
     outBuf[n++] = 1U;                   /* General Size */
     outBuf[n++] = 0x00001001U;          /* Dynamic Size = 4KB + Modify */
@@ -291,6 +451,7 @@ static int rcs_build_eu_ps_batch_ex(DWORD* outBuf, int maxDwords,
 
     outBuf[n++] = I915_CMD_3DSTATE_DRAW_RECT;
     outBuf[n++] = 0x00000000U;
+    // [비트] 비트를 나누어 하나로 합친다: 비트 16부터 63, 비트 0부터 63
     outBuf[n++] = (63U << 16) | 63U;
     outBuf[n++] = 0x00000000U;
 
@@ -305,7 +466,9 @@ static int rcs_build_eu_ps_batch_ex(DWORD* outBuf, int maxDwords,
     outBuf[n++] = I915_CMD_3DSTATE_PUSH_GS;   outBuf[n++] = 0U;
     outBuf[n++] = I915_CMD_3DSTATE_PUSH_PS;   outBuf[n++] = 0U;
 
+    // [비트] 비트를 나누어 하나로 합친다: 비트 25부터 2, 비트 0부터 64
     outBuf[n++] = I915_CMD_3DSTATE_URB_VS;    outBuf[n++] = (2U << 25) | 64U;
+    // [비트] 25비트 올린다 (2의 25제곱을 곱한 값)
     outBuf[n++] = I915_CMD_3DSTATE_URB_HS;    outBuf[n++] = (2U << 25);
     outBuf[n++] = I915_CMD_3DSTATE_URB_DS;    outBuf[n++] = (2U << 25);
     outBuf[n++] = I915_CMD_3DSTATE_URB_GS;    outBuf[n++] = (2U << 25);
@@ -318,14 +481,17 @@ static int rcs_build_eu_ps_batch_ex(DWORD* outBuf, int maxDwords,
     outBuf[n++] = I915_CMD_3DSTATE_STREAMOUT; for (int i = 0; i < 4; i++) outBuf[n++] = 0U;
 
     outBuf[n++] = I915_CMD_3DSTATE_CLIP;
+    // [비트] 비트 10만 1인 값
     outBuf[n++] = (1U << 10); /* Statistics Enable */
     outBuf[n++] = 0U;         /* Clip Enable = 0 (bypass) */
     outBuf[n++] = 0U;
     outBuf[n++] = I915_CMD_3DSTATE_SF;
+    // [비트] 비트 12만 1인 값
     outBuf[n++] = (1U << 12); /* Statistics Enable */
     outBuf[n++] = 0U; outBuf[n++] = 0U;
 
     outBuf[n++] = I915_CMD_3DSTATE_RASTER;
+    // [비트] 비트 17~16 = 01: 뒷면도 그린다, 비트 11 = 사각형 밖을 자른다
     outBuf[n++] = (1U << 16) | (enableScissor ? (1U << 11) : 0U); /* CULLMODE_NONE | optional Scissor Enable */
     outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
 
@@ -333,9 +499,11 @@ static int rcs_build_eu_ps_batch_ex(DWORD* outBuf, int maxDwords,
     outBuf[n++] = I915_CMD_3DSTATE_SAMPLE_MASK; outBuf[n++] = 1U;
 
     outBuf[n++] = I915_CMD_3DSTATE_SBE;
+    // [비트] 비트를 나누어 하나로 합친다: 비트 22부터 1, 비트 4부터 1, 비트 0부터 1
     outBuf[n++] = (1U << 22) | (1U << 4) | 1U;
     outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
 
+    // [비트] 비트 31 = 통계, 20~19 = 셰이더를 반드시 실행한다
     outBuf[n++] = I915_CMD_3DSTATE_WM;        outBuf[n++] = (1U << 31) | (2U << 19); /* Stats + FORCEON */
     outBuf[n++] = I915_CMD_3DSTATE_WM_DS;     outBuf[n++] = 0U; outBuf[n++] = 0U; outBuf[n++] = 0U;
 
@@ -343,16 +511,20 @@ static int rcs_build_eu_ps_batch_ex(DWORD* outBuf, int maxDwords,
     outBuf[n++] = I915_CMD_3DSTATE_PS;
     outBuf[n++] = psKspOffset;          /* Kernel Start Pointer 0 */
     outBuf[n++] = 0U;
+    // [비트] 비트 18만 1인 값
     outBuf[n++] = (1U << 18);           /* Binding Table Entry Count = 1 */
     outBuf[n++] = 0U; outBuf[n++] = 0U;
+    // [비트] 비트 31~23 = 한꺼번에 돌릴 최대 수, 비트 1 = 16점씩 처리한다
     outBuf[n++] = (62U << 23) | (1U << 1); /* MaxThreads=62 | 16-Pixel Dispatch Enable */
     outBuf[n++] = (2U << 16) | (2U << 0);  /* Dispatch GRF Start Reg 0 & 2 = r2 */
     outBuf[n++] = 0U; outBuf[n++] = 0U;
     outBuf[n++] = psKspOffset;          /* Kernel Start Pointer 2 */
     outBuf[n++] = 0U;
 
+    // [비트] 비트 31만 1인 값
     outBuf[n++] = I915_CMD_3DSTATE_PS_EXTRA; outBuf[n++] = (1U << 31); /* PS Valid = 1 */
     outBuf[n++] = I915_CMD_3DSTATE_PS_BLEND;
+    // [비트] 비트 30 = 그림에 쓴다, 비트 31 = 섞는다
     outBuf[n++] = (1U << 30) | (enableAlphaBlend ? (1U << 31) : 0U); /* HasWriteableRT(30) | AlphaBlendEnable(31) */
 
     outBuf[n++] = I915_CMD_3DSTATE_VF_SGVS;   outBuf[n++] = 0U;
@@ -361,20 +533,27 @@ static int rcs_build_eu_ps_batch_ex(DWORD* outBuf, int maxDwords,
     outBuf[n++] = I915_CMD_3DSTATE_VF_TOPOLOGY; outBuf[n++] = 0x00000004U;
 
     outBuf[n++] = I915_CMD_3DSTATE_VERTEX_BUFFERS;
+    // [비트] 비트를 나누어 하나로 합친다: 비트 14부터 1, 비트 0부터 16
     outBuf[n++] = (1U << 14) | 16U;
+    // [비트] 아래 32비트만 쓴다
     outBuf[n++] = (DWORD)(vbGgtt & 0xFFFFFFFFULL);
+    // [비트] 비트 32 위쪽만 꺼낸다
     outBuf[n++] = (DWORD)(vbGgtt >> 32);
     outBuf[n++] = vbBytes;
 
     /* VE[0]: 16B VUE Header (DW0..3 = 0,0,0,0) so CLIP/SF find XYZW at VUE DW4..7! */
     outBuf[n++] = I915_CMD_3DSTATE_VERTEX_ELEMS_2;
+    // [비트] 비트를 나누어 하나로 합친다: 비트 25부터 1, 비트 0부터 0
     outBuf[n++] = (1U << 25) | 0U; /* Valid (bit 25, HW-confirmed) */
+    // [비트] 비트를 나누어 하나로 합친다: 비트 28부터 2, 비트 24부터 2, 비트 20부터 2, 비트 16부터 2
     outBuf[n++] = (2U << 28) | (2U << 24) | (2U << 20) | (2U << 16); /* STORE_0 x4 */
     outBuf[n++] = (1U << 25) | 0U; /* Valid (bit 25, HW-confirmed) */
+    // [비트] 비트를 나누어 하나로 합친다: 비트 28부터 1, 비트 24부터 1, 비트 20부터 1, 비트 16부터 1
     outBuf[n++] = (1U << 28) | (1U << 24) | (1U << 20) | (1U << 16); /* STORE_SRC x4 (XYZW) */
     outBuf[n++] = I915_CMD_3DSTATE_VF_INSTANCING;
     outBuf[n++] = 0U; outBuf[n++] = 0U;
     outBuf[n++] = I915_CMD_3DSTATE_VF_INSTANCING;
+    // [비트] 비트 0만 1인 값
     outBuf[n++] = (1U << 0); outBuf[n++] = 0U; /* VE 1 */
 
     outBuf[n++] = I915_CMD_3DPRIMITIVE;
@@ -383,23 +562,40 @@ static int rcs_build_eu_ps_batch_ex(DWORD* outBuf, int maxDwords,
     outBuf[n++] = 0U; outBuf[n++] = 1U; outBuf[n++] = 0U; outBuf[n++] = 0U;
 
     outBuf[n++] = I915_CMD_PIPE_CONTROL;
+    // [비트] 두 값의 비트를 합친다
     outBuf[n++] = I915_PIPE_CONTROL_CS_STALL | I915_PIPE_CONTROL_QW_WRITE |
+                  // [비트] 비트 12만 1인 값, 비트 9만 1인 값
                   I915_PIPE_CONTROL_USE_GGTT | (1U << 12) /* RT_CACHE_FLUSH */ | (1U << 9) /* DC_FLUSH */;
+    // [비트] 비트 31~3만 쓴다
     outBuf[n++] = (DWORD)(fenceGgtt & 0xFFFFFFF8ULL);
+    // [비트] 비트 32 위쪽만 꺼낸다
     outBuf[n++] = (DWORD)(fenceGgtt >> 32);
     outBuf[n++] = fenceSeqno;
     outBuf[n++] = 0U;
 
     outBuf[n++] = I915_MI_BATCH_BUFFER_END;
+    // [비트] 비트 0을 확인한다
     if (n & 1) outBuf[n++] = I915_MI_NOOP;
     return n;
 }
 
+/**
+ *  순서 번호가 쓰일 때까지 기다리기
+ *
+ *  입력   : st (I915_KBL_STATE*) - 그래픽 장치의 상태
+ *           seqno (DWORD) - 기다릴 번호
+ *  출력   : outObs (DWORD*) - 실제로 읽은 번호
+ *  반환   : BOOL - 쓰였으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_RCS_Init() → rcs_wait_seqno()
+ *  호출하는 곳 : I915_KBL_RCS_Init()
+ *  호출하는 함수 : rcs_clflush_range()
+ */
 static BOOL rcs_wait_seqno(I915_KBL_STATE* st, DWORD seqno, DWORD* outObs)
 {
     DWORD obs = 0;
     for (DWORD i = 0; i < 250000U; i++)
     {
+        // [비트] 256번마다 CPU 캐시를 비우고 다시 읽는다
         if ((i & 0xFFU) == 0U)
             rcs_clflush_range(&st->rcsHwsCpu[RCS_HWS_SEQNO_IDX], 64U);
         obs = st->rcsHwsCpu[RCS_HWS_SEQNO_IDX];
@@ -415,6 +611,15 @@ static BOOL rcs_wait_seqno(I915_KBL_STATE* st, DWORD seqno, DWORD* outObs)
     return FALSE;
 }
 
+/**
+ *  3D 그리기 장치를 켜고 여섯 가지 시험을 차례로 하기
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 순서 번호 시험에 성공하면 TRUE. 나머지 결과는 상태 구조체에 남는다
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_RCS_Init()
+ *  호출하는 곳 : Main()
+ *  호출하는 함수 : I915_KBL_GetMutableState(), rcs_alloc_4k(), DebugLog_Write(), I915_KBL_GGTTWrite(), I915_KBL_RCS_BuildInitBatch(), rcs_clflush_range(), I915_KBL_ForcewakeGet(), I915_KBL_Write32(), I915_KBL_Read32(), rcs_ring_emit() 외 8개
+ */
 BOOL I915_KBL_RCS_Init(void)
 {
     I915_KBL_STATE* st = I915_KBL_GetMutableState();
@@ -434,6 +639,7 @@ BOOL I915_KBL_RCS_Init(void)
     }
     st->rcsRtCpu = (DWORD*)rtCpu;
 
+    // [비트] 12비트 내린다 (4KB로 나눈 몫)
     I915_KBL_GGTTWrite((DWORD)(I915_KBL_RCS_RING_VA  >> 12), st->rcsRingPhys,  I915_GGTT_PTE_PRESENT);
     I915_KBL_GGTTWrite((DWORD)(I915_KBL_RCS_HWS_VA   >> 12), st->rcsHwsPhys,   I915_GGTT_PTE_PRESENT);
     I915_KBL_GGTTWrite((DWORD)(I915_KBL_RCS_BATCH_VA >> 12), st->rcsBatchPhys, I915_GGTT_PTE_PRESENT);
@@ -455,6 +661,7 @@ BOOL I915_KBL_RCS_Init(void)
     BOOL fenceOk = FALSE, batchOk = FALSE;
     DWORD postHead = 0, postTail = 0, postCtl = 0, postMiMode = 0, postActhd = 0;
 
+    // [비트] 비트 15 = 새 방식(execlist)을 쓰는 중. 이때는 고리를 쓸 수 없다
     if (st->rcsReady && ((st->rcsMode & (1U << 15)) == 0U) &&
         I915_KBL_ForcewakeGet(I915_FORCEWAKE_RENDER_GEN9, I915_FORCEWAKE_ACK_RENDER_GEN9, TRUE))
     {
@@ -468,6 +675,7 @@ BOOL I915_KBL_RCS_Init(void)
         I915_KBL_Write32(I915_RCS_BASE + I915_RING_HEAD, 0U);
         I915_KBL_Write32(I915_RCS_BASE + I915_RING_TAIL, 0U);
         I915_KBL_Write32(I915_RCS_BASE + I915_RING_START, (DWORD)I915_KBL_RCS_RING_VA);
+        // [비트] 비트 20~12 = 고리의 크기, 비트 0 = 켜기
         I915_KBL_Write32(I915_RCS_BASE + I915_RING_CTL, ((RCS_RING_SIZE - 4096U) & 0x001FF000U) | 1U);
         (void)I915_KBL_Read32(I915_RCS_BASE + I915_RING_CTL);
 
@@ -475,8 +683,11 @@ BOOL I915_KBL_RCS_Init(void)
         rcs_ring_emit(st, I915_CMD_PIPELINE_SELECT_3D);
         rcs_ring_emit(st, I915_MI_NOOP);
         rcs_ring_emit(st, I915_CMD_PIPE_CONTROL);
+        // [비트] I915_PIPE_CONTROL_CS_STALL, I915_PIPE_CONTROL_QW_WRITE, I915_PIPE_CONTROL_USE_GGTT 표시를 함께 쓴다
         rcs_ring_emit(st, I915_PIPE_CONTROL_CS_STALL | I915_PIPE_CONTROL_QW_WRITE | I915_PIPE_CONTROL_USE_GGTT);
+        // [비트] 비트 31~3만 쓴다
         rcs_ring_emit(st, (DWORD)(fenceVa & 0xFFFFFFF8ULL));
+        // [비트] 비트 32 위쪽만 꺼낸다
         rcs_ring_emit(st, (DWORD)(fenceVa >> 32));
         rcs_ring_emit(st, 0x3D150001U);
         rcs_ring_emit(st, 0U);
@@ -490,6 +701,7 @@ BOOL I915_KBL_RCS_Init(void)
         if (fenceOk)
         {
             rcs_ring_emit(st, I915_MI_BATCH_BUFFER_START);
+            // [비트] 비트 31~2만 쓴다
             rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA & 0xFFFFFFFCULL));
             rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA >> 32));
             rcs_ring_emit(st, I915_MI_NOOP);
@@ -521,7 +733,9 @@ BOOL I915_KBL_RCS_Init(void)
             {
                 rcs_clflush_range(st->rcsBatchCpu, 4096U);
                 rcs_ring_emit(st, I915_MI_BATCH_BUFFER_START);
+                // [비트] 비트 31~2만 쓴다
                 rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA & 0xFFFFFFFCULL));
+                // [비트] 비트 32 위쪽만 꺼낸다
                 rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA >> 32));
                 rcs_ring_emit(st, I915_MI_NOOP);
                 rcs_clflush_range(st->rcsRingCpu, RCS_RING_SIZE);
@@ -545,9 +759,12 @@ BOOL I915_KBL_RCS_Init(void)
 
             DWORD* stD = (DWORD*)stateCpu;
             /* RENDER_SURFACE_STATE @ +0x000 (16 DWORDs): 2D B8G8R8A8_UNORM Linear 64x64 */
+            // [비트] 그림의 정보: 비트 31~29 = 종류(평면), 26~18 = 색 형식
             stD[0] = (1U << 29) | (0xC0U << 18) | (1U << 16) | (1U << 14);
+            // [비트] 비트 29~16 = 높이 - 1, 13~0 = 너비 - 1
             stD[2] = (63U << 16) | 63U;
             stD[3] = (64U * 4U) - 1U;
+            // [비트] 붉은색, 초록색, 푸른색, 투명도의 순서
             stD[7] = (4U << 25) | (5U << 22) | (6U << 19) | (7U << 16);
             stD[8] = (DWORD)(I915_KBL_RCS_RT_VA & 0xFFFFFFFFULL);
             stD[9] = (DWORD)(I915_KBL_RCS_RT_VA >> 32);
@@ -558,6 +775,7 @@ BOOL I915_KBL_RCS_Init(void)
             stD[(0x140 / 4) + 1] = 0x3F800000U;
             /* SCISSOR_RECT @ +0x160 (0,0 -> 63,63) */
             stD[0x160 / 4] = 0U;
+            // [비트] 비트를 나누어 하나로 합친다: 비트 16부터 63, 비트 0부터 63
             stD[(0x160 / 4) + 1] = (63U << 16) | 63U;
             /* BLEND_STATE @ +0x180 (all zeros = no write disable bits, blend off) */
             memset(&stD[0x180 / 4], 0, 32);
@@ -587,7 +805,9 @@ BOOL I915_KBL_RCS_Init(void)
             {
                 rcs_clflush_range(st->rcsBatchCpu, 4096U);
                 rcs_ring_emit(st, I915_MI_BATCH_BUFFER_START);
+                // [비트] 비트 31~2만 쓴다
                 rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA & 0xFFFFFFFCULL));
+                // [비트] 비트 32 위쪽만 꺼낸다
                 rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA >> 32));
                 rcs_ring_emit(st, I915_MI_NOOP);
                 rcs_clflush_range(st->rcsRingCpu, RCS_RING_SIZE);
@@ -624,6 +844,7 @@ BOOL I915_KBL_RCS_Init(void)
             DWORD* stD = (DWORD*)stateCpu;
             /* BLEND_STATE @ +0x180: Header (DW0=0), Entry[0] (DW1): Enable=1(bit31), Src=SRC_ALPHA(3<<5), Dst=INV_SRC_ALPHA(19<<0) */
             stD[(0x180 / 4) + 0] = 0U;
+            // [비트] 투명하게 섞는 방법 (원본의 투명도와 그 나머지)
             stD[(0x180 / 4) + 1] = (1U << 31) | (3U << 5) | (19U << 0);
             /* EU Pixel Shader #2 @ +0x300: translucent blue RGBA = (0.0, 0.25, 1.0, 0.5) */
             DWORD* sh2 = stD + (0x300 / 4);
@@ -658,7 +879,9 @@ BOOL I915_KBL_RCS_Init(void)
             {
                 rcs_clflush_range(st->rcsBatchCpu, 4096U);
                 rcs_ring_emit(st, I915_MI_BATCH_BUFFER_START);
+                // [비트] 비트 31~2만 쓴다
                 rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA & 0xFFFFFFFCULL));
+                // [비트] 비트 32 위쪽만 꺼낸다
                 rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA >> 32));
                 rcs_ring_emit(st, I915_MI_NOOP);
                 rcs_clflush_range(st->rcsRingCpu, RCS_RING_SIZE);
@@ -725,7 +948,9 @@ BOOL I915_KBL_RCS_Init(void)
                     }
                     rcs_clflush_range(st->rcsBatchCpu, 4096U);
                     rcs_ring_emit(st, I915_MI_BATCH_BUFFER_START);
+                    // [비트] 비트 31~2만 쓴다
                     rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA & 0xFFFFFFFCULL));
+                    // [비트] 비트 32 위쪽만 꺼낸다
                     rcs_ring_emit(st, (DWORD)(I915_KBL_RCS_BATCH_VA >> 32));
                     rcs_ring_emit(st, I915_MI_NOOP);
                     rcs_clflush_range(st->rcsRingCpu, RCS_RING_SIZE);
@@ -766,6 +991,15 @@ BOOL I915_KBL_RCS_Init(void)
     return st->rcsReady;
 }
 
+/**
+ *  셰이더 시험에서 그린 그림
+ *
+ *  입력   : 없음
+ *  반환   : const DWORD* - 그림, 시험에 실패했으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → I915_KBL_RCS_GetRenderTarget()
+ *  호출하는 곳 : InitializeGUISystem()
+ *  호출하는 함수 : I915_KBL_GetState()
+ */
 const DWORD* I915_KBL_RCS_GetRenderTarget(void)
 {
     const I915_KBL_STATE* st = I915_KBL_GetState();

@@ -1,3 +1,8 @@
+/**
+ *  파일 : AUDIO/hda.h
+ *
+ *  전체 기능 : HD 오디오 드라이버의 함수 선언
+ */
 #ifndef __AUDIO_HDA_H__
 #define __AUDIO_HDA_H__
 

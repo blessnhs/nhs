@@ -1,3 +1,8 @@
+/**
+ *  파일 : USB/usb_hc.h
+ *
+ *  전체 기능 : USB 컨트롤러 중간 층의 구조체와 함수 선언
+ */
 #ifndef USB_HC_H
 #define USB_HC_H
 

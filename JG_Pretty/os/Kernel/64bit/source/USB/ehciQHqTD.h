@@ -1,3 +1,8 @@
+/**
+ *  파일 : USB/ehciQHqTD.h
+ *
+ *  전체 기능 : EHCI의 큐 머리(QH), 전송 조각(qTD), 등시 전송 조각(iTD) 구조체와 함수 선언
+ */
 #ifndef EHCI_QH_QTD_H
 #define EHCI_QH_QTD_H
 
@@ -89,7 +94,7 @@ typedef struct
 typedef struct
 {
     uint32_t                nextLP;    // Next Link Pointer: 32-bit hardware descriptor pointer
-    ehci_iTDStatusControl_t tsc[8];    // control and status for one �frame's worth of transactions for a single hispeed-isochronous endpoint
+    ehci_iTDStatusControl_t tsc[8];    // control and status for one uframe's worth of transactions for a single hispeed-isochronous endpoint
     uint32_t                buffer[7]; // cf. Figure 3-4. Isochronous Transaction Descriptor (iTD), 3.3.3 iTD Buffer Page Pointer List (Plus)
                                        // physical memory pointers to data buffers that are 4K aligned
                                        // Endpoint capabilities: This area utilizes the unused low-order 12 bits of the buffer page pointer array

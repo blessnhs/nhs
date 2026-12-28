@@ -1,3 +1,8 @@
+/**
+ *  파일 : USB/uhci.h
+ *
+ *  전체 기능 : UHCI의 레지스터, QH, TD 구조체와 상수
+ */
 #ifndef UHCI_H
 #define UHCI_H
 
@@ -66,6 +71,7 @@
 #define UHCI_PORT_ENABLE             BIT(2)
 #define UHCI_PORT_CS_CHANGE          BIT(1)
 #define UHCI_PORT_CS                 BIT(0)
+// [비트] 1을 쓰면 지워지는 바뀜 표시 두 개
 #define UHCI_PORT_CHANGE_BITS        (UHCI_PORT_ENABLE_CHANGE | UHCI_PORT_CS_CHANGE) // cleared by writing 1
 
 /* *************** */

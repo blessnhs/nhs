@@ -1,3 +1,13 @@
+/**
+ *  파일 : BtHost.c
+ *
+ *  전체 기능 : 블루투스의 본체: 어댑터에 명령을 보내고 이벤트를 처리해 키보드와 마우스를 찾고, 등록하고, 연결한다
+ *    기다리는 곳이 없다. 받은 묶음(BtHost_Event, BtHost_Data)과 1ms마다의 BtHost_Tick()이 상태를 조금씩 앞으로 옮긴다
+ *    옛 방식(클래식: L2CAP, SDP, HID)과 새 방식(저전력 LE: ATT/GATT, SMP)을 모두 다룬다
+ *    블루투스의 값은 낮은 바이트가 먼저지만 암호 함수는 높은 바이트가 먼저라서, 암호 함수에 넣을 때는 순서를 뒤집는다
+ *
+ *  이 파일을 쓰는 곳 : Bluetooth.c
+ */
 // BtHost.c - see BtHost.h
 //
 // Everything is driven by packets and by BtHost_Tick; nothing waits. Values of Bluetooth are little endian. The
@@ -90,19 +100,88 @@ static WORD gs_sdpID;
 enum { SMP_IDLE, SMP_RESPONSE, SMP_CONFIRM, SMP_RANDOM, SMP_KEYS, SMP_ENCRYPT, SMP_DIST, SMP_CHECK };
 enum { GATT_IDLE, GATT_MTU, GATT_HID, GATT_BATTERY, GATT_CHARS, GATT_BATCHARS, GATT_MAP, GATT_DESC, GATT_REF, GATT_ENABLE, GATT_BATENABLE, GATT_BATREAD };
 
+/**
+ *  16비트 값 읽기 (낮은 바이트가 먼저)
+ *
+ *  입력   : p (const BYTE*) - 데이터
+ *  반환   : WORD - 값
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → Rd16()
+ *  호출하는 곳 : Signaling(), Smp(), Attribute(), AdvertisingData(), StartAnswer(), LowEvent(), BtHost_Event(), Fragment(), BtHost_Data()
+ */
+// [비트] 둘째 바이트를 8비트 위로 올려 합친다
 static WORD Rd16( const BYTE* p ) { return ( WORD )( p[ 0 ] | p[ 1 ] << 8 ); }
+/**
+ *  16비트 값 쓰기 (낮은 바이트가 먼저)
+ *
+ *  입력   : v (DWORD) - 값
+ *  출력   : p (BYTE*) - 쓸 위치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → Wr16()
+ *  호출하는 곳 : Command(), Send(), Hangup(), Signal(), OpenChannel(), SendConfig(), AnswerOpen(), SdpDone() 외 11곳
+ */
+// [비트] 아래 8비트와 위 8비트를 나누어 넣는다
 static void Wr16( BYTE* p, DWORD v ) { p[ 0 ] = ( BYTE ) v; p[ 1 ] = ( BYTE )( v >> 8 ); }
+/**
+ *  두 데이터가 같은가 (걸리는 시간으로 내용을 짐작하지 못하게 끝까지 비교)
+ *
+ *  입력   : a (const BYTE*) - 첫째 데이터
+ *           b (const BYTE*) - 둘째 데이터
+ *           n (int) - 바이트 수
+ *  반환   : BOOL - 같으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → Same()
+ *  호출하는 곳 : FindLinkAddr(), IsOurs(), FindDevice(), ScKeys(), Smp(), KeysDone(), Connected(), Found() 외 3곳
+ */
+// [비트] 다른 비트가 하나라도 있으면 d가 0이 아니게 된다
 static BOOL Same( const BYTE* a, const BYTE* b, int n ) { int d = 0; while( n-- ) d |= a[ n ] ^ b[ n ]; return d == 0; }
+/**
+ *  바이트 순서를 뒤집어 복사
+ *
+ *  입력   : from (const BYTE*) - 원본
+ *           n (int) - 바이트 수
+ *  출력   : to (BYTE*) - 복사할 곳
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → LowEvent() → Turn()
+ *  호출하는 곳 : SmpSend(), Encrypt(), SmpStart(), OurAddress(), TheirAddress(), ScKeys(), Smp(), LowEvent()
+ */
 static void Turn( BYTE* to, const BYTE* from, int n ) { for( int i = 0 ; i < n ; i++ ) to[ i ] = from[ n - 1 - i ]; }
+/**
+ *  글 복사 (넘치면 자른다)
+ *
+ *  입력   : from (const char*) - 원본
+ *           cap (int) - to의 크기
+ *  출력   : to (char*) - 복사할 곳
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Stop() → PairEnd() → Copy()
+ *  호출하는 곳 : PairEnd(), NewDevice(), BtHost_Pair(), StartAnswer()
+ */
 static void Copy( char* to, const char* from, int cap ) { int i = 0; for( ; i < cap - 1 && from[ i ] ; i++ ) to[ i ] = from[ i ]; to[ i ] = '\0'; }
 
+/**
+ *  로그 남기기
+ *
+ *  입력   : t (const char*) - 글
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → Log()
+ *  호출하는 곳 : LogHex(), Send(), PairEnd(), SdpDone(), Fail(), StartAnswer(), BtHost_Event()
+ */
 static void Log( const char* t ) { gs_op->Log( t ); }
 
+/**
+ *  글과 16진수 값을 로그에 남기기
+ *
+ *  입력   : t (const char*) - 글
+ *           v (DWORD) - 값
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → LogHex()
+ *  호출하는 곳 : Command(), CommandAnswer(), BtHost_Event()
+ *  호출하는 함수 : Log()
+ */
 static void LogHex( const char* t, DWORD v )
 {
     char s[ 100 ];
     int n = 0;
     while( *t && n < 86 ) s[ n++ ] = *t++;
+    // [비트] 위쪽부터 4비트씩 꺼내 16진수 글자로 바꾼다
     for( int i = 28 ; i >= 0 ; i -= 4 ) if( i < 8 || v >> i ) s[ n++ ] = "0123456789abcdef"[ v >> i & 15 ];
     s[ n ] = '\0';
     Log( s );
@@ -110,6 +189,15 @@ static void LogHex( const char* t, DWORD v )
 
 // ---------------------------------------------------------------------------------------------- commands and data
 
+/**
+ *  어댑터가 받을 수 있으면 줄 선 명령을 하나 보내기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → PumpCommands()
+ *  호출하는 곳 : Command(), BtHost_Event(), BtHost_Tick()
+ *  호출하는 함수 : Command()
+ */
 static void PumpCommands( void )
 {
     while( gs_cmdCredit > 0 && gs_cmdCount > 0 )
@@ -123,6 +211,17 @@ static void PumpCommands( void )
     }
 }
 
+/**
+ *  명령을 줄 세우기
+ *
+ *  입력   : op (WORD) - 명령 번호
+ *           p (const void*) - 명령의 내용
+ *           n (int) - 내용의 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → Command()
+ *  호출하는 곳 : PumpCommands(), Hangup(), Authenticate(), Signaling(), Encrypt(), ScKeys(), Smp(), StopLowScan() 외 15곳
+ *  호출하는 함수 : LogHex(), Wr16(), memcpy(), PumpCommands()
+ */
 static void Command( WORD op, const void* p, int n )
 {
     if( gs_cmdCount >= CMDQ || n > 255 ) { LogHex( "command queue full: ", op ); return; }
@@ -134,6 +233,14 @@ static void Command( WORD op, const void* p, int n )
     PumpCommands();
 }
 
+/**
+ *  어댑터에 빈 버퍼가 있는 만큼 줄 선 데이터 보내기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → PumpData()
+ *  호출하는 곳 : Send(), BtHost_Event()
+ */
 static void PumpData( void )
 {
     int tries = gs_outCount;
@@ -149,7 +256,19 @@ static void PumpData( void )
     }
 }
 
-// A packet of L2CAP, cut to the size that the adapter takes
+/**
+ *  L2CAP 묶음 보내기. 어댑터가 받는 크기로 나누어 줄 세운다
+ *
+ *  기능   : A packet of L2CAP, cut to the size that the adapter takes
+ *  입력   : l (LINK*) - 연결
+ *           cid (WORD) - 채널의 번호
+ *           p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_SetLamps() → Send()
+ *  호출하는 곳 : Signal(), AskSdp(), ChannelOpen(), SmpSend(), SmpFail(), SmpStart(), Att(), GattFindService() 외 4곳
+ *  호출하는 함수 : Wr16(), memcpy(), Log(), PumpData()
+ */
 static void Send( LINK* l, WORD cid, const BYTE* p, int n )
 {
     static BYTE b[ 700 ];
@@ -165,6 +284,7 @@ static void Send( LINK* l, WORD cid, const BYTE* p, int n )
     {
         OUTPACKET* o = &gs_out[ ( gs_outHead + gs_outCount++ ) % OUTQ ];
         int k = n - at < mtu ? n - at : mtu;
+        // [비트] 비트 13~12 = 01이면 앞 조각에 이어지는 조각
         Wr16( o->vb, l->wHandle | ( at ? 0x1000 : 0 ) );
         Wr16( o->vb + 2, k );
         memcpy( o->vb + 4, b + at, k );
@@ -174,29 +294,92 @@ static void Send( LINK* l, WORD cid, const BYTE* p, int n )
     PumpData();
 }
 
+/**
+ *  연결 번호로 연결 찾기
+ *
+ *  입력   : handle (WORD) - 연결 번호
+ *  반환   : LINK* - 연결, 없으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → FindLink()
+ *  호출하는 곳 : BtHost_Event(), Fragment(), BtHost_Data()
+ */
 static LINK* FindLink( WORD handle )
 {
     for( int i = 0 ; i < LINKS ; i++ ) if( gs_link[ i ].bUsed && gs_link[ i ].wHandle == handle ) return &gs_link[ i ];
     return NULL;
 }
+/**
+ *  주소로 클래식 연결 찾기
+ *
+ *  입력   : a (const BYTE*) - 장치의 주소
+ *  반환   : LINK* - 연결, 없으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → FindLinkAddr()
+ *  호출하는 곳 : BtHost_Event()
+ *  호출하는 함수 : Same()
+ */
 static LINK* FindLinkAddr( const BYTE* a )
 {
     for( int i = 0 ; i < LINKS ; i++ ) if( gs_link[ i ].bUsed && gs_link[ i ].bLE == 0 && Same( gs_link[ i ].vbAddr, a, 6 ) ) return &gs_link[ i ];
     return NULL;
 }
+/**
+ *  지금 꽂힌 어댑터에 등록한 장치인가 (어댑터마다 키가 다르다)
+ *
+ *  입력   : d (int) - 등록한 장치 번호
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick() → IsOurs()
+ *  호출하는 곳 : FindDevice(), NewDevice(), KeysDone(), Connected(), Advertising(), BtHost_Connect(), PageScan(), StartAnswer(), BtHost_Tick()
+ *  호출하는 함수 : Same()
+ */
 static BOOL IsOurs( int d ) { return g_stBt.vstDevice[ d ].bUsed && Same( g_stBt.vstDevice[ d ].vbLocal, g_stBt.vbLocal, 6 ); }
+/**
+ *  주소로 등록한 장치 찾기
+ *
+ *  입력   : a (const BYTE*) - 장치의 주소
+ *           le (BOOL) - 저전력(LE) 장치인가
+ *  반환   : int - 장치 번호, 없으면 -1
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → FindDevice()
+ *  호출하는 곳 : NewDevice(), Connected(), BtHost_Pair(), BtHost_Event()
+ *  호출하는 함수 : IsOurs(), Same()
+ */
 static int FindDevice( const BYTE* a, BOOL le )
 {
     for( int i = 0 ; i < BT_DEVICES ; i++ ) if( IsOurs( i ) && g_stBt.vstDevice[ i ].bLE == le && Same( g_stBt.vstDevice[ i ].vbAddr, a, 6 ) ) return i;
     return -1;
 }
+/**
+ *  등록한 장치의 연결 찾기
+ *
+ *  입력   : d (int) - 등록한 장치 번호
+ *  반환   : LINK* - 연결, 없으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick() → DeviceLink()
+ *  호출하는 곳 : NewDevice(), KeysDone(), Advertising(), BtHost_Pair(), BtHost_Connect(), BtHost_Remove(), BtHost_Tick()
+ */
 static LINK* DeviceLink( int d )
 {
     for( int i = 0 ; i < LINKS ; i++ ) if( gs_link[ i ].bUsed && gs_link[ i ].iDevice == d ) return &gs_link[ i ];
     return NULL;
 }
+/**
+ *  연결 끊기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           why (BYTE) - 끊거나 실패한 까닭의 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → DoRequests() → BtHost_Pair() → Hangup()
+ *  호출하는 곳 : PairFail(), NewDevice(), Signaling(), KeysDone(), Connected(), BtHost_Pair(), BtHost_Remove()
+ *  호출하는 함수 : Wr16(), Command()
+ */
 static void Hangup( LINK* l, BYTE why ) { BYTE p[ 3 ]; Wr16( p, l->wHandle ); p[ 2 ] = why; Command( 0x0406, p, 3 ); }
 
+/**
+ *  저장해 둔 보고 설명으로 입력 해석 표 만들기
+ *
+ *  입력   : d (int) - 등록한 장치 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Event() → CommandAnswer() → StartAnswer() → UseMaps()
+ *  호출하는 곳 : SdpDone(), GattSaveDone(), StartAnswer()
+ *  호출하는 함수 : memset(), Hid_Parse()
+ */
 static void UseMaps( int d )
 {
     BTDEVICE* v = &g_stBt.vstDevice[ d ];
@@ -208,6 +391,15 @@ static void UseMaps( int d )
 
 // ---------------------------------------------------------------------------------------------- pairing, seen by the user
 
+/**
+ *  등록 끝내기
+ *
+ *  입력   : error (const char*) - 오류 글. NULL이면 성공
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Stop() → PairEnd()
+ *  호출하는 곳 : PairFail(), LinkReady(), LinkLost(), CallFailed(), BtHost_CancelPair(), BtHost_Stop()
+ *  호출하는 함수 : Copy(), Log()
+ */
 static void PairEnd( const char* error )
 {
     if( gs_pair.on == FALSE ) return;
@@ -219,6 +411,14 @@ static void PairEnd( const char* error )
     if( error ) Log( error );
 }
 
+/**
+ *  실패 번호를 쉬운 글로 바꾸기
+ *
+ *  입력   : code (BYTE) - 종류
+ *  반환   : const char* - 글
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Stop() → LinkLost() → Reason()
+ *  호출하는 곳 : LinkLost(), CallFailed(), SecurityFailed()
+ */
 static const char* Reason( BYTE code )
 {
     switch( code )
@@ -231,6 +431,16 @@ static const char* Reason( BYTE code )
     return "연결하지 못했습니다.";
 }
 
+/**
+ *  등록 실패: 반쯤 만든 장치를 지우고 연결 끊기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           error (const char*) - 화면에 보일 오류 글
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → PairFail()
+ *  호출하는 곳 : Signaling(), SmpFail(), GattFail(), BtHost_CancelPair(), SecurityFailed(), BtHost_Event(), BtHost_Tick()
+ *  호출하는 함수 : PairEnd(), Hangup()
+ */
 static void PairFail( LINK* l, const char* error )
 {
     if( gs_pair.on && l->bPairing ) PairEnd( error );
@@ -244,6 +454,17 @@ static void PairFail( LINK* l, const char* error )
     Hangup( l, 0x13 );
 }
 
+/**
+ *  등록할 장치의 자리 만들기 (같은 장치가 있으면 그 자리를 쓴다)
+ *
+ *  입력   : addr (const BYTE*) - 장치의 주소 (6바이트)
+ *           le (BOOL) - 저전력(LE) 장치인가
+ *           type (BYTE) - 주소의 종류 (0 = 고정, 1 = 임의)
+ *  반환   : int - 장치 번호, 자리가 없으면 -1
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → NewDevice()
+ *  호출하는 곳 : LowSecure(), BtHost_Event()
+ *  호출하는 함수 : FindDevice(), IsOurs(), DeviceLink(), Hangup(), memset(), memcpy(), Copy()
+ */
 static int NewDevice( const BYTE* addr, BOOL le, BYTE type )
 {
     int d = FindDevice( addr, le );
@@ -263,7 +484,16 @@ static int NewDevice( const BYTE* addr, BOOL le, BYTE type )
     return d;
 }
 
-// Keys and movements work from now on
+/**
+ *  입력을 받을 수 있게 되었다: 상태를 바꾸고 알림을 보이고 불을 맞춘다
+ *
+ *  기능   : Keys and movements work from now on
+ *  입력   : l (LINK*) - 연결
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Fragment() → Packet() → Attribute() → GattNextInput() → LinkReady()
+ *  호출하는 곳 : ChannelOpen(), GattNextInput()
+ *  호출하는 함수 : PairEnd(), BtHost_SetLamps()
+ */
 static void LinkReady( LINK* l )
 {
     if( l->bReadyNoted || l->iDevice < 0 ) return;
@@ -277,6 +507,19 @@ static void LinkReady( LINK* l )
     gs_op->Note( BT_NOTE_CONNECTED, d );
 }
 
+/**
+ *  받은 입력 보고를 풀어 키보드, 마우스, 음량 키로 넘기기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           service (BYTE) - 서비스 번호
+ *           id (BYTE) - 보고 번호
+ *           p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Data() → Fragment() → Packet() → Report()
+ *  호출하는 곳 : Attribute(), Packet()
+ *  호출하는 함수 : Hid_Decode()
+ */
 static void Report( LINK* l, BYTE service, BYTE id, const BYTE* p, int n )
 {
     HIDINPUT in;
@@ -287,6 +530,15 @@ static void Report( LINK* l, BYTE service, BYTE id, const BYTE* p, int n )
     for( int i = 0 ; i < 4 ; i++ ) if( in.vwMedia[ i ] ) gs_op->Media( in.vwMedia[ i ] );
 }
 
+/**
+ *  배터리 양을 기억하고, 10% 아래로 떨어지면 알리기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           percent (int) - 배터리 양 (%)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Data() → Fragment() → Packet() → Attribute() → Battery()
+ *  호출하는 곳 : Attribute()
+ */
 static void Battery( LINK* l, int percent )
 {
     if( l->iDevice < 0 || percent > 100 ) return;
@@ -297,6 +549,19 @@ static void Battery( LINK* l, int percent )
 
 // ---------------------------------------------------------------------------------------------- classic: L2CAP, SDP, HID
 
+/**
+ *  L2CAP의 신호(채널 열기, 설정 등) 보내기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           code (BYTE) - 종류
+ *           id (BYTE) - 요청 번호
+ *           p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Event() → ClassicSecure() → AnswerOpen() → Signal()
+ *  호출하는 곳 : OpenChannel(), SendConfig(), AnswerOpen(), SdpDone(), Signaling()
+ *  호출하는 함수 : Wr16(), memcpy(), Send()
+ */
 static void Signal( LINK* l, BYTE code, BYTE id, const BYTE* p, int n )
 {
     BYTE b[ 64 ];
@@ -304,8 +569,26 @@ static void Signal( LINK* l, BYTE code, BYTE id, const BYTE* p, int n )
     memcpy( b + 4, p, n );
     Send( l, l->bLE ? 5 : 1, b, n + 4 );
 }
+/**
+ *  다음 신호 번호 (0은 쓰지 않는다)
+ *
+ *  입력   : l (LINK*) - 연결
+ *  반환   : BYTE - 번호
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Event() → ClassicSecure() → OpenChannel() → NextID()
+ *  호출하는 곳 : OpenChannel(), SendConfig(), SdpDone()
+ */
 static BYTE NextID( LINK* l ) { if( ++l->bSigID == 0 ) l->bSigID = 1; return l->bSigID; }
 
+/**
+ *  클래식 장치에 채널 열기 요청하기 (제어, 입력, SDP)
+ *
+ *  입력   : l (LINK*) - 연결
+ *           c (int) - 채널 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → ClassicSecure() → OpenChannel()
+ *  호출하는 곳 : ChannelOpen(), SdpDone(), ClassicSecure()
+ *  호출하는 함수 : memset(), Wr16(), Signal(), NextID()
+ */
 static void OpenChannel( LINK* l, int c )
 {
     static const BYTE psm[ CHANNELS ] = { 0x11, 0x13, 0x01 };
@@ -317,6 +600,16 @@ static void OpenChannel( LINK* l, int c )
     Signal( l, 2, NextID( l ), p, 4 );
 }
 
+/**
+ *  채널 설정 보내기 (받을 수 있는 크기 1024바이트)
+ *
+ *  입력   : l (LINK*) - 연결
+ *           c (int) - 채널 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Event() → ClassicSecure() → AnswerOpen() → SendConfig()
+ *  호출하는 곳 : AnswerOpen(), Signaling()
+ *  호출하는 함수 : Wr16(), Signal(), NextID()
+ */
 static void SendConfig( LINK* l, int c )
 {
     BYTE p[ 8 ];
@@ -325,6 +618,18 @@ static void SendConfig( LINK* l, int c )
     Signal( l, 4, NextID( l ), p, 8 );
 }
 
+/**
+ *  장치의 채널 열기 요청에 답하기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           c (int) - 채널 번호
+ *           result (WORD) - 답 (0 = 받아들임)
+ *           status (WORD) - 자세한 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → ClassicSecure() → AnswerOpen()
+ *  호출하는 곳 : Signaling(), ClassicSecure()
+ *  호출하는 함수 : Wr16(), Signal(), SendConfig()
+ */
 static void AnswerOpen( LINK* l, int c, WORD result, WORD status )
 {
     BYTE p[ 8 ];
@@ -333,11 +638,21 @@ static void AnswerOpen( LINK* l, int c, WORD result, WORD status )
     if( result == 0 ) { l->vstCh[ c ].bState = CH_CONFIG; SendConfig( l, c ); }
 }
 
+/**
+ *  장치의 서비스 정보(SDP) 요청하기 (HID 서비스의 모든 속성)
+ *
+ *  입력   : l (LINK*) - 연결
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Data() → Fragment() → Packet() → SdpAnswer() → AskSdp()
+ *  호출하는 곳 : ChannelOpen(), SdpAnswer()
+ *  호출하는 함수 : memcpy(), Send()
+ */
 static void AskSdp( LINK* l )
 {
     BYTE p[ 40 ];
     int n = 5;
     static const BYTE q[] = { 0x35, 3, 0x19, 0x11, 0x24, 0x02, 0x80, 0x35, 5, 0x0A, 0, 0, 0xFF, 0xFF };      // everything about the HID service
+    // [비트] SDP는 높은 바이트가 먼저다
     p[ 0 ] = 6; p[ 1 ] = ( BYTE )( ++gs_sdpID >> 8 ); p[ 2 ] = ( BYTE ) gs_sdpID;
     memcpy( p + n, q, sizeof( q ) ); n += sizeof( q );
     memcpy( p + n, gs_sdpMore, gs_sdpMore[ 0 ] + 1 ); n += gs_sdpMore[ 0 ] + 1;
@@ -345,6 +660,16 @@ static void AskSdp( LINK* l )
     Send( l, l->vstCh[ CH_SDP ].wRemote, p, n );
 }
 
+/**
+ *  채널이 열린 뒤의 일
+ *
+ *  입력   : l (LINK*) - 연결
+ *           c (int) - 채널 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Data() → Fragment() → Packet() → Signaling() → ChannelOpen()
+ *  호출하는 곳 : Signaling()
+ *  호출하는 함수 : AskSdp(), OpenChannel(), Send(), LinkReady()
+ */
 static void ChannelOpen( LINK* l, int c )
 {
     l->vstCh[ c ].bState = CH_OPEN;
@@ -361,19 +686,40 @@ static void ChannelOpen( LINK* l, int c )
     }
 }
 
-// The size of an element of SDP and where its content starts. -1: broken
+/**
+ *  SDP 요소의 크기와 내용의 시작 찾기
+ *
+ *  기능   : The size of an element of SDP and where its content starts. -1: broken
+ *  입력   : p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  출력   : start (int*) - 내용의 시작 위치
+ *  반환   : int - 내용의 바이트 수, 잘못됐으면 -1
+ *  콜스택 : 부트로더 → START → Main() → … → Fragment() → Packet() → Signaling() → SdpDone() → SdpElement()
+ *  호출하는 곳 : SdpDone()
+ */
 static int SdpElement( const BYTE* p, int n, int* start )
 {
     static const BYTE fixed[ 5 ] = { 1, 2, 4, 8, 16 };
     if( n < 1 ) return -1;
+    // [비트] 비트 2~0 = 크기의 종류 (0~4는 정해진 크기, 5~7은 뒤에 길이가 온다)
     int s = p[ 0 ] & 7, k = s < 5 ? 0 : s == 5 ? 1 : s == 6 ? 2 : 4, len = 0;
     if( n < 1 + k ) return -1;
     if( s < 5 ) len = p[ 0 ] ? fixed[ s ] : 0;
+    // [비트] 높은 바이트가 먼저인 길이를 읽는다
     else for( int i = 0 ; i < k ; i++ ) len = ( len & 0xFFFF ) << 8 | p[ 1 + i ];
     *start = 1 + k;
     return len > n - 1 - k ? -1 : len;
 }
 
+/**
+ *  SDP 정보에서 보고 설명과 이름을 꺼내 저장하기 (없으면 기본 키보드/마우스로 본다)
+ *
+ *  입력   : l (LINK*) - 연결
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Data() → Fragment() → Packet() → Signaling() → SdpDone()
+ *  호출하는 곳 : SdpAnswer(), Signaling()
+ *  호출하는 함수 : SdpElement(), memcpy(), Log(), UseMaps(), Wr16(), Signal(), NextID(), OpenChannel()
+ */
 static void SdpDone( LINK* l )
 {
     // Keyboard with report 1 and mouse with report 2: what boot protocol means, for devices without a descriptor
@@ -390,11 +736,13 @@ static void SdpDone( LINK* l )
             int at = i + 3, start, len;
             for( int k = 0 ; k < 2 ; k++ )
             {
+                // [비트] 비트 7~3 = 6이면 목록
                 if( ( len = SdpElement( gs_sdp + at, gs_sdpLen - at, &start ) ) < 0 || ( gs_sdp[ at ] >> 3 ) != 6 ) { at = -1; break; }
                 at += start;
             }
             if( at < 0 || ( len = SdpElement( gs_sdp + at, gs_sdpLen - at, &start ) ) < 0 ) continue;
             at += start + len;
+            // [비트] 비트 7~3 = 4면 글자열
             if( ( len = SdpElement( gs_sdp + at, gs_sdpLen - at, &start ) ) <= 0 || ( gs_sdp[ at ] >> 3 ) != 4 || len > ( int ) sizeof( d->vbMap ) ) continue;
             memcpy( d->vbMap, gs_sdp + at + start, len );
             d->vwMapLength[ 0 ] = ( WORD ) len;
@@ -415,10 +763,23 @@ static void SdpDone( LINK* l )
     OpenChannel( l, CH_CTRL );
 }
 
+/**
+ *  SDP의 답을 모으고, 다 왔으면 처리하기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Data() → Fragment() → Packet() → SdpAnswer()
+ *  호출하는 곳 : Packet()
+ *  호출하는 함수 : SdpDone(), memcpy(), AskSdp()
+ */
 static void SdpAnswer( LINK* l, const BYTE* p, int n )
 {
     if( n >= 5 && p[ 0 ] == 1 ) { SdpDone( l ); return; }                   // refused
+    // [비트] 요청 번호가 맞는 답만 받는다 (높은 바이트가 먼저)
     if( n < 8 || p[ 0 ] != 7 || ( WORD )( p[ 1 ] << 8 | p[ 2 ] ) != gs_sdpID ) return;
+    // [비트] 이번 조각의 길이
     int k = p[ 5 ] << 8 | p[ 6 ];
     if( k > n - 8 || gs_sdpLen + k > ( int ) sizeof( gs_sdp ) ) { SdpDone( l ); return; }
     memcpy( gs_sdp + gs_sdpLen, p + 7, k );
@@ -429,6 +790,15 @@ static void SdpAnswer( LINK* l, const BYTE* p, int n )
     AskSdp( l );
 }
 
+/**
+ *  클래식 연결의 확인(인증) 시작하기
+ *
+ *  입력   : l (LINK*) - 연결
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick() → Authenticate()
+ *  호출하는 곳 : Signaling(), Connected(), BtHost_Tick()
+ *  호출하는 함수 : Wr16(), Command()
+ */
 static void Authenticate( LINK* l )
 {
     BYTE p[ 2 ];
@@ -438,6 +808,17 @@ static void Authenticate( LINK* l )
     Command( 0x0411, p, 2 );
 }
 
+/**
+ *  L2CAP의 신호 처리하기 (채널 열기, 설정, 닫기, 정보 요청)
+ *
+ *  입력   : l (LINK*) - 연결
+ *           p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Data() → Fragment() → Packet() → Signaling()
+ *  호출하는 곳 : Packet()
+ *  호출하는 함수 : Rd16(), Wr16(), Signal(), memset(), AnswerOpen(), Authenticate(), SendConfig(), SdpDone(), PairFail(), Hangup() 외 3개
+ */
 static void Signaling( LINK* l, const BYTE* p, int n )
 {
     while( n >= 4 )
@@ -485,6 +866,7 @@ static void Signaling( LINK* l, const BYTE* p, int n )
             {
                 Wr16( a, l->vstCh[ c ].wRemote ); Wr16( a + 2, 0 ); Wr16( a + 4, 0 );
                 Signal( l, 5, id, a, 6 );
+                // [비트] 비트 0이 0이면 이어지는 설정이 없다
                 if( ( d[ 2 ] & 1 ) == 0 ) l->vstCh[ c ].bInDone = 1;
             }
         }
@@ -527,6 +909,15 @@ static void Signaling( LINK* l, const BYTE* p, int n )
     }
 }
 
+/**
+ *  클래식 연결이 암호화되었다: 기다리던 채널을 열거나 새로 연다
+ *
+ *  입력   : l (LINK*) - 연결
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → ClassicSecure()
+ *  호출하는 곳 : BtHost_Event()
+ *  호출하는 함수 : AnswerOpen(), OpenChannel()
+ */
 static void ClassicSecure( LINK* l )
 {
     l->bSecure = 1;
@@ -539,6 +930,17 @@ static void ClassicSecure( LINK* l )
 
 // ---------------------------------------------------------------------------------------------- Low Energy: security
 
+/**
+ *  AES-128로 16바이트 암호화하기
+ *
+ *  입력   : key (const BYTE*) - 키 (16바이트)
+ *           b (BYTE*) - 데이터 (암호화한 값으로 바뀐다)
+ *  출력   : b (BYTE*) - 데이터 (암호화한 값으로 바뀐다)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Event() → LowEvent() → Advertising() → AddressOf() → Aes()
+ *  호출하는 곳 : Cmac(), SmpC1(), SmpS1(), AddressOf()
+ *  호출하는 함수 : smb_aes_tables(), smb_aes_key(), smb_aes_block()
+ */
 static void Aes( const BYTE* key, BYTE* b )
 {
     static BOOL ready = FALSE;
@@ -547,27 +949,98 @@ static void Aes( const BYTE* key, BYTE* b )
     smb_aes_key( key, rk );
     smb_aes_block( rk, b );
 }
+/**
+ *  AES-CMAC 계산하기 (내용이 바뀌지 않았는지 확인하는 값)
+ *
+ *  입력   : key (const BYTE*) - 키 (16바이트)
+ *           p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  출력   : mac (BYTE*) - 결과 (16바이트)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Event() → LowEvent() → ScCheck() → SmpF5() → Cmac()
+ *  호출하는 곳 : SmpF4(), SmpF5(), SmpF6()
+ *  호출하는 함수 : Aes(), smb_cmac()
+ */
 static void Cmac( const BYTE* key, const BYTE* p, int n, BYTE* mac ) { BYTE z[ 16 ] = { 0 }; Aes( z, z ); smb_cmac( key, p, n, mac ); }
 
-// c1 and s1 of the older pairing
+/**
+ *  옛 등록 방식의 확인 값 c1
+ *
+ *  기능   : c1 and s1 of the older pairing
+ *  입력   : k (const BYTE*) - 키 (16바이트)
+ *           r (const BYTE*) - 난수
+ *           preq (const BYTE*) - 우리의 등록 요청
+ *           pres (const BYTE*) - 장치의 등록 답
+ *           iat (BYTE) - 거는 쪽 주소의 종류
+ *           ia (const BYTE*) - 거는 쪽 주소
+ *           rat (BYTE) - 받는 쪽 주소의 종류
+ *           ra (const BYTE*) - 받는 쪽 주소
+ *           out (BYTE*) - 결과
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Data() → Fragment() → Packet() → Smp() → SmpC1()
+ *  호출하는 곳 : Smp()
+ *  호출하는 함수 : memcpy(), Aes(), memset()
+ */
 static void SmpC1( const BYTE* k, const BYTE* r, const BYTE* preq, const BYTE* pres, BYTE iat, const BYTE* ia, BYTE rat, const BYTE* ra, BYTE* out )
 {
     BYTE p[ 16 ];
     memcpy( p, pres, 7 ); memcpy( p + 7, preq, 7 ); p[ 14 ] = rat; p[ 15 ] = iat;
+    // [비트] 난수와 첫 묶음을 섞는다(XOR)
     for( int i = 0 ; i < 16 ; i++ ) out[ i ] = r[ i ] ^ p[ i ];
     Aes( k, out );
     memset( p, 0, 4 ); memcpy( p + 4, ia, 6 ); memcpy( p + 10, ra, 6 );
+    // [비트] 암호화한 값과 둘째 묶음을 섞는다(XOR)
     for( int i = 0 ; i < 16 ; i++ ) out[ i ] ^= p[ i ];
     Aes( k, out );
 }
+/**
+ *  옛 등록 방식의 임시 키 s1
+ *
+ *  입력   : k (const BYTE*) - 키 (16바이트)
+ *           r1 (const BYTE*) - 장치의 난수
+ *           r2 (const BYTE*) - 우리의 난수
+ *           out (BYTE*) - 결과
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Data() → Fragment() → Packet() → Smp() → SmpS1()
+ *  호출하는 곳 : Smp()
+ *  호출하는 함수 : memcpy(), Aes()
+ */
 static void SmpS1( const BYTE* k, const BYTE* r1, const BYTE* r2, BYTE* out ) { memcpy( out, r1 + 8, 8 ); memcpy( out + 8, r2 + 8, 8 ); Aes( k, out ); }
 
+/**
+ *  새 등록 방식의 확인 값 f4
+ *
+ *  입력   : u (const BYTE*) - 첫째 공개 키 (X)
+ *           v (const BYTE*) - 둘째 공개 키 (X)
+ *           x (const BYTE*) - 난수
+ *           z (BYTE) - 암호 숫자의 비트
+ *           out (BYTE*) - 결과
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Event() → LowEvent() → ScKeys() → ScRound() → SmpF4()
+ *  호출하는 곳 : ScRound(), Smp()
+ *  호출하는 함수 : memcpy(), Cmac()
+ */
 static void SmpF4( const BYTE* u, const BYTE* v, const BYTE* x, BYTE z, BYTE* out )
 {
     BYTE m[ 65 ];
     memcpy( m, u, 32 ); memcpy( m + 32, v, 32 ); m[ 64 ] = z;
     Cmac( x, m, 65, out );
 }
+/**
+ *  새 등록 방식의 키 f5: 함께 만든 비밀에서 확인용 키와 장기 키 만들기
+ *
+ *  입력   : w (const BYTE*) - 함께 만든 비밀 (ECDH)
+ *           n1 (const BYTE*) - 우리의 난수
+ *           n2 (const BYTE*) - 장치의 난수
+ *           a1 (const BYTE*) - 우리의 주소
+ *           a2 (const BYTE*) - 장치의 주소
+ *  출력   : mac (BYTE*) - 확인용 키
+ *           ltk (BYTE*) - 장기 키
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Event() → LowEvent() → ScCheck() → SmpF5()
+ *  호출하는 곳 : ScCheck()
+ *  호출하는 함수 : Cmac(), memcpy()
+ */
 static void SmpF5( const BYTE* w, const BYTE* n1, const BYTE* n2, const BYTE* a1, const BYTE* a2, BYTE* mac, BYTE* ltk )
 {
     static const BYTE salt[ 16 ] = { 0x6C,0x88,0x83,0x91,0xAA,0xF5,0xA5,0x38,0x60,0x37,0x0B,0xDB,0x5A,0x60,0x83,0xBE };
@@ -578,6 +1051,22 @@ static void SmpF5( const BYTE* w, const BYTE* n1, const BYTE* n2, const BYTE* a1
     m[ 0 ] = 1;
     Cmac( t, m, 53, ltk );
 }
+/**
+ *  새 등록 방식의 마지막 확인 값 f6
+ *
+ *  입력   : w (const BYTE*) - 확인용 키
+ *           n1 (const BYTE*) - 첫째 난수
+ *           n2 (const BYTE*) - 둘째 난수
+ *           r (const BYTE*) - 암호 숫자
+ *           io (const BYTE*) - 입출력 능력
+ *           a1 (const BYTE*) - 첫째 주소
+ *           a2 (const BYTE*) - 둘째 주소
+ *           out (BYTE*) - 결과
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Event() → LowEvent() → ScCheck() → SmpF6()
+ *  호출하는 곳 : ScCheck(), Smp()
+ *  호출하는 함수 : memcpy(), Cmac()
+ */
 static void SmpF6( const BYTE* w, const BYTE* n1, const BYTE* n2, const BYTE* r, const BYTE* io, const BYTE* a1, const BYTE* a2, BYTE* out )
 {
     BYTE m[ 65 ];
@@ -585,10 +1074,21 @@ static void SmpF6( const BYTE* w, const BYTE* n1, const BYTE* n2, const BYTE* r,
     Cmac( w, m, 65, out );
 }
 
-// TRUE when a private address belongs to the owner of the key
+/**
+ *  자주 바뀌는 임의 주소가 등록한 장치의 것인지 알아내기
+ *
+ *  기능   : TRUE when a private address belongs to the owner of the key
+ *  입력   : irk (const BYTE*) - 장치의 신원 키
+ *           addr (const BYTE*) - 장치의 주소 (6바이트)
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Event() → LowEvent() → Advertising() → AddressOf()
+ *  호출하는 곳 : Advertising()
+ *  호출하는 함수 : memset(), Aes()
+ */
 static BOOL AddressOf( const BYTE* irk, const BYTE* addr )
 {
     BYTE b[ 16 ];
+    // [비트] 비트 7~6이 01이면 풀 수 있는 임의 주소다
     if( ( addr[ 5 ] & 0xC0 ) != 0x40 ) return FALSE;
     memset( b, 0, 13 );
     b[ 13 ] = addr[ 5 ]; b[ 14 ] = addr[ 4 ]; b[ 15 ] = addr[ 3 ];
@@ -596,6 +1096,17 @@ static BOOL AddressOf( const BYTE* irk, const BYTE* addr )
     return b[ 13 ] == addr[ 2 ] && b[ 14 ] == addr[ 1 ] && b[ 15 ] == addr[ 0 ];
 }
 
+/**
+ *  등록용 묶음 보내기
+ *
+ *  입력   : code (BYTE) - 종류
+ *           big (const BYTE*) - 보낼 수 (높은 바이트가 먼저라 뒤집어 보낸다)
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Event() → LowEvent() → ScCheck() → SmpSend()
+ *  호출하는 곳 : ScRound(), ScCheck(), Smp()
+ *  호출하는 함수 : Turn(), Send()
+ */
 static void SmpSend( BYTE code, const BYTE* big, int n )    // a big endian number
 {
     BYTE p[ 65 ];
@@ -604,6 +1115,16 @@ static void SmpSend( BYTE code, const BYTE* big, int n )    // a big endian numb
     Send( &gs_link[ gs_smp.link ], 6, p, n + 1 );
 }
 
+/**
+ *  등록 실패를 장치에 알리고 끝내기
+ *
+ *  입력   : code (BYTE) - 종류
+ *           error (const char*) - 화면에 보일 오류 글
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick() → SmpFail()
+ *  호출하는 곳 : ScKeys(), Smp(), LowSecure(), CommandAnswer(), LowEvent(), BtHost_Tick()
+ *  호출하는 함수 : Send(), PairFail()
+ */
 static void SmpFail( BYTE code, const char* error )
 {
     BYTE p[ 2 ] = { 5, code };
@@ -613,6 +1134,18 @@ static void SmpFail( BYTE code, const char* error )
     PairFail( l, error );
 }
 
+/**
+ *  연결 암호화 시작하기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           ltk (const BYTE*) - 장기 키
+ *           ediv (WORD) - 키 찾기 번호
+ *           rnd (const BYTE*) - 키 찾기 난수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → Connected() → Encrypt()
+ *  호출하는 곳 : Smp(), Connected()
+ *  호출하는 함수 : Wr16(), memcpy(), Turn(), Command()
+ */
 static void Encrypt( LINK* l, const BYTE* ltk, WORD ediv, const BYTE* rnd )     // ltk big endian
 {
     BYTE p[ 28 ];
@@ -623,8 +1156,18 @@ static void Encrypt( LINK* l, const BYTE* ltk, WORD ediv, const BYTE* rnd )     
     Command( 0x2019, p, 28 );
 }
 
+/**
+ *  저전력 장치의 등록 시작하기
+ *
+ *  입력   : l (LINK*) - 연결
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → Connected() → SmpStart()
+ *  호출하는 곳 : Smp(), Connected()
+ *  호출하는 함수 : memset(), Turn(), Send()
+ */
 static void SmpStart( LINK* l )
 {
+    // [비트] 비트 0 = 키 저장, 비트 2 = 가로채기 방지, 비트 3 = 새 방식 (어댑터가 할 수 있을 때)
     BYTE p[ 7 ] = { 1, 1, 0, ( BYTE )( 0x05 | ( gs_ecc ? 8 : 0 ) ), 16, 0, 3 };     // display and yes/no, bonding, the device sends its keys
     memset( &gs_smp, 0, sizeof( gs_smp ) );
     gs_smp.link = ( int )( l - gs_link );
@@ -634,6 +1177,14 @@ static void SmpStart( LINK* l )
     Send( l, 6, p, 7 );
 }
 
+/**
+ *  장치에서 칠 여섯 자리 숫자를 만들어 화면에 보이기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → SmpShowCode()
+ *  호출하는 곳 : Smp(), BtHost_Event()
+ */
 static void SmpShowCode( void )
 {
     DWORD v;
@@ -644,21 +1195,62 @@ static void SmpShowCode( void )
     for( int i = 5 ; i >= 0 ; i-- ) { g_stBt.vcPasskey[ i ] = ( char )( '0' + v % 10 ); v /= 10; }
     g_stBt.vcPasskey[ 6 ] = '\0';
     g_stBt.iPairState = BT_PAIR_TYPE;
+    // [비트] 숫자를 네 바이트로 나누어 넣는다 (높은 바이트가 먼저)
     gs_smp.tk[ 12 ] = ( BYTE )( gs_smp.code >> 24 ); gs_smp.tk[ 13 ] = ( BYTE )( gs_smp.code >> 16 ); gs_smp.tk[ 14 ] = ( BYTE )( gs_smp.code >> 8 ); gs_smp.tk[ 15 ] = ( BYTE ) gs_smp.code;
 }
 
+/**
+ *  우리 주소를 암호 함수에 넣을 모양으로 만들기
+ *
+ *  입력   : 없음
+ *  출력   : a7 (BYTE*) - 종류 1바이트 + 주소 6바이트
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Event() → LowEvent() → ScCheck() → OurAddress()
+ *  호출하는 곳 : ScCheck(), Smp()
+ *  호출하는 함수 : Turn()
+ */
 static void OurAddress( BYTE* a7 ) { a7[ 0 ] = 0; Turn( a7 + 1, g_stBt.vbLocal, 6 ); }
+/**
+ *  장치의 주소를 암호 함수에 넣을 모양으로 만들기
+ *
+ *  입력   : l (const LINK*) - 연결
+ *  출력   : a7 (BYTE*) - 종류 1바이트 + 주소 6바이트
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Event() → LowEvent() → ScCheck() → TheirAddress()
+ *  호출하는 곳 : ScCheck(), Smp()
+ *  호출하는 함수 : Turn()
+ */
+// [비트] 비트 0 = 임의 주소인가
 static void TheirAddress( const LINK* l, BYTE* a7 ) { a7[ 0 ] = l->bAddrType & 1; Turn( a7 + 1, l->vbAddr, 6 ); }
 
+/**
+ *  여섯 자리 숫자를 비트 하나씩 확인하는 한 차례 시작하기 (20번 되풀이한다)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Event() → LowEvent() → ScKeys() → ScRound()
+ *  호출하는 곳 : ScKeys(), Smp()
+ *  호출하는 함수 : SmpF4(), SmpSend()
+ */
 static void ScRound( void )                                 // our half of a round with the passkey
 {
     BYTE c[ 16 ];
     gs_op->Random( gs_smp.na, 16 );
+    // [비트] 숫자의 비트 하나에 0x80을 더해 넣는다
     SmpF4( gs_smp.pka, gs_smp.pkb, gs_smp.na, ( BYTE )( 0x80 | ( gs_smp.code >> gs_smp.round & 1 ) ), c );
     gs_smp.step = SMP_CONFIRM;
     SmpSend( 3, c, 16 );
 }
 
+/**
+ *  모든 값이 모였으면 키를 만들고 마지막 확인 값 보내기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → LowEvent() → ScCheck()
+ *  호출하는 곳 : Smp(), LowEvent()
+ *  호출하는 함수 : OurAddress(), TheirAddress(), SmpF5(), SmpF6(), SmpSend()
+ */
 static void ScCheck( void )                                 // both keys and all numbers are there
 {
     BYTE a[ 7 ], b[ 7 ], e[ 16 ];
@@ -669,6 +1261,15 @@ static void ScCheck( void )                                 // both keys and all
     SmpSend( 13, e, 16 );
 }
 
+/**
+ *  두 공개 키가 모였으면 함께 쓸 비밀의 계산을 어댑터에 맡기기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → LowEvent() → ScKeys()
+ *  호출하는 곳 : Smp(), LowEvent()
+ *  호출하는 함수 : Same(), SmpFail(), Turn(), Command(), ScRound()
+ */
 static void ScKeys( void )                                  // both public keys are there
 {
     if( gs_smp.havePka == FALSE || gs_smp.havePkb == FALSE ) return;
@@ -682,6 +1283,17 @@ static void ScKeys( void )                                  // both public keys 
 
 static void KeysDone( LINK* l );
 
+/**
+ *  저전력 장치의 등록용 묶음 처리하기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Data() → Fragment() → Packet() → Smp()
+ *  호출하는 곳 : Packet()
+ *  호출하는 함수 : SmpStart(), Turn(), OurAddress(), TheirAddress(), SmpFail(), SmpShowCode(), Command(), SmpC1(), SmpSend(), memcpy() 외 11개
+ */
 static void Smp( LINK* l, const BYTE* p, int n )
 {
     BYTE v[ 16 ], w[ 16 ], a[ 7 ], b[ 7 ];
@@ -700,10 +1312,14 @@ static void Smp( LINK* l, const BYTE* p, int n )
         if( gs_smp.step != SMP_RESPONSE || n < 7 ) return;
         Turn( gs_smp.pres, p, 7 );
         if( p[ 4 ] < 7 || p[ 4 ] > 16 ) { SmpFail( 6, "기기의 암호화가 너무 약합니다." ); return; }
+        // [비트] 비트 3 = 장치도 새 방식을 할 수 있다
         gs_smp.sc = gs_ecc && ( p[ 3 ] & 8 );
+        // [비트] 비트 0 = 장기 키, 비트 1 = 신원 키를 장치가 보내 준다
         gs_smp.keys = p[ 6 ] & 3;
+        // [비트] 새 방식에서는 장기 키를 함께 계산하므로 신원 키만 받는다
         if( gs_smp.sc ) gs_smp.keys &= 2;
         // A keyboard types a number that we show. All others are accepted without one.
+        // [비트] 비트 2 = 가로채기 방지를 원한다. 자판이 있는 장치면 숫자를 치게 한다
         if( ( ( p[ 3 ] & 4 ) || l->bLE ) && ( p[ 1 ] == 2 || ( p[ 1 ] == 4 && gs_smp.sc == FALSE ) ) ) SmpShowCode();
         if( gs_smp.sc ) { gs_smp.step = SMP_KEYS; Command( 0x2025, NULL, 0 ); return; }
         gs_op->Random( gs_smp.na, 16 );
@@ -721,6 +1337,7 @@ static void Smp( LINK* l, const BYTE* p, int n )
     case 4:
         if( gs_smp.step != SMP_RANDOM || n < 17 ) return;
         memcpy( gs_smp.nb, v, 16 );
+        // [비트] 숫자의 비트 하나에 0x80을 더해 넣는다
         if( gs_smp.sc ) SmpF4( gs_smp.pkb, gs_smp.pka, v, gs_smp.passkey ? ( BYTE )( 0x80 | ( gs_smp.code >> gs_smp.round & 1 ) ) : 0, w );
         else SmpC1( gs_smp.tk, v, gs_smp.preq, gs_smp.pres, 0, a + 1, b[ 0 ], b + 1, w );
         if( Same( w, gs_smp.cb, 16 ) == FALSE ) { SmpFail( 4, "숫자가 맞지 않습니다. 다시 하세요." ); return; }
@@ -760,14 +1377,17 @@ static void Smp( LINK* l, const BYTE* p, int n )
     if( gs_smp.step != SMP_DIST || l->iDevice < 0 ) return;
     BTDEVICE* d = &g_stBt.vstDevice[ l->iDevice ];
     if( p[ 0 ] == 6 && n >= 17 ) memcpy( d->vbKey, v, 16 );
+    // [비트] 장기 키를 받았으니 기다릴 목록에서 뺀다
     else if( p[ 0 ] == 7 && n >= 11 ) { d->wEdiv = Rd16( p + 1 ); memcpy( d->vbRand, p + 3, 8 ); gs_smp.keys &= ~1; }
     else if( p[ 0 ] == 8 && n >= 17 ) memcpy( d->vbIrk, v, 16 );
     else if( p[ 0 ] == 9 && n >= 8 )
     {
         static const BYTE zero[ 16 ];
         d->bHasIrk = Same( d->vbIrk, zero, 16 ) == FALSE;
+        // [비트] 비트 0 = 임의 주소인가
         d->bAddrType = p[ 1 ] & 1;
         memcpy( d->vbAddr, p + 2, 6 );
+        // [비트] 신원 키를 받았으니 기다릴 목록에서 뺀다
         gs_smp.keys &= ~2;
     }
     if( gs_smp.keys == 0 ) KeysDone( l );
@@ -775,6 +1395,20 @@ static void Smp( LINK* l, const BYTE* p, int n )
 
 // ---------------------------------------------------------------------------------------------- Low Energy: GATT
 
+/**
+ *  속성 프로토콜(ATT)의 요청 보내기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           op (BYTE) - 명령 번호
+ *           a (WORD) - 첫째 값
+ *           b (WORD) - 둘째 값
+ *           count (int) - 보낼 값의 수 (1~3)
+ *           c (WORD) - 셋째 값
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick() → GattStart() → Att()
+ *  호출하는 곳 : GattStart(), GattChars(), GattNextInput(), GattDescriptorsRead(), Attribute()
+ *  호출하는 함수 : Wr16(), Send()
+ */
 static void Att( LINK* l, BYTE op, WORD a, WORD b, int count, WORD c )
 {
     BYTE p[ 7 ] = { op };
@@ -783,8 +1417,26 @@ static void Att( LINK* l, BYTE op, WORD a, WORD b, int count, WORD c )
     Send( l, 4, p, 1 + count * 2 );
 }
 
+/**
+ *  장치의 정보를 읽지 못했을 때 끝내기
+ *
+ *  입력   : l (LINK*) - 연결
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Data() → Fragment() → Packet() → Attribute() → GattFail()
+ *  호출하는 곳 : GattSaveDone(), Attribute()
+ *  호출하는 함수 : PairFail()
+ */
 static void GattFail( LINK* l ) { gs_gatt.step = GATT_IDLE; PairFail( l, "기기에서 키보드나 마우스 정보를 읽지 못했습니다." ); }
 
+/**
+ *  저전력 장치의 서비스 읽기 시작하기 (이미 읽어 둔 장치면 입력만 켠다)
+ *
+ *  입력   : l (LINK*) - 연결
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick() → GattStart()
+ *  호출하는 곳 : KeysDone(), BtHost_Tick()
+ *  호출하는 함수 : memset(), Att()
+ */
 static void GattStart( LINK* l )
 {
     if( l->iDevice < 0 ) return;
@@ -801,6 +1453,17 @@ static void GattStart( LINK* l )
     Att( l, 0x02, 185, 0, 1, 0 );
 }
 
+/**
+ *  서비스 찾기 요청하기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           uuid (WORD) - 서비스 번호 (0x1812 입력 장치, 0x180F 배터리)
+ *           from (WORD) - 찾기 시작할 위치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Data() → Fragment() → Packet() → Attribute() → GattFindService()
+ *  호출하는 곳 : Attribute()
+ *  호출하는 함수 : Wr16(), Send()
+ */
 static void GattFindService( LINK* l, WORD uuid, WORD from )
 {
     BYTE p[ 9 ] = { 6 };
@@ -811,6 +1474,16 @@ static void GattFindService( LINK* l, WORD uuid, WORD from )
 
 static void GattNextInput( LINK* l );
 
+/**
+ *  서비스 안의 항목 목록 요청하기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           from (WORD) - 찾기 시작할 위치. 0이면 다음 서비스로
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Data() → Fragment() → Packet() → Attribute() → GattChars()
+ *  호출하는 곳 : Attribute()
+ *  호출하는 함수 : Att(), GattNextInput()
+ */
 static void GattChars( LINK* l, WORD from )
 {
     if( gs_gatt.step == GATT_CHARS && from && from <= gs_gatt.to[ gs_gatt.service ] ) { Att( l, 0x08, from, gs_gatt.to[ gs_gatt.service ], 3, 0x2803 ); return; }
@@ -823,6 +1496,15 @@ static void GattChars( LINK* l, WORD from )
     GattNextInput( l );
 }
 
+/**
+ *  읽은 정보를 저장하고 입력을 받기 시작하기
+ *
+ *  입력   : l (LINK*) - 연결
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Fragment() → Packet() → Attribute() → GattNextInput() → GattSaveDone()
+ *  호출하는 곳 : GattNextInput()
+ *  호출하는 함수 : GattFail(), UseMaps(), Hid_Lamps(), GattNextInput()
+ */
 static void GattSaveDone( LINK* l )
 {
     BTDEVICE* d = &g_stBt.vstDevice[ l->iDevice ];
@@ -838,7 +1520,16 @@ static void GattSaveDone( LINK* l )
     GattNextInput( l );
 }
 
-// The next step that needs a request: descriptors, references, notifications
+/**
+ *  다음에 읽을 것 정하기: 보고 설명, 항목의 설명, 보고 번호, 알림 켜기
+ *
+ *  기능   : The next step that needs a request: descriptors, references, notifications
+ *  입력   : l (LINK*) - 연결
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Data() → Fragment() → Packet() → Attribute() → GattNextInput()
+ *  호출하는 곳 : GattChars(), GattSaveDone(), GattDescriptorsRead(), Attribute()
+ *  호출하는 함수 : Att(), GattSaveDone(), LinkReady()
+ */
 static void GattNextInput( LINK* l )
 {
     BTDEVICE* d = &g_stBt.vstDevice[ l->iDevice ];
@@ -885,6 +1576,15 @@ static void GattNextInput( LINK* l )
     gs_gatt.step = GATT_IDLE;
 }
 
+/**
+ *  항목의 설명을 읽은 뒤의 일
+ *
+ *  입력   : l (LINK*) - 연결
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → BtHost_Data() → Fragment() → Packet() → Attribute() → GattDescriptorsRead()
+ *  호출하는 곳 : Attribute()
+ *  호출하는 함수 : Att(), GattNextInput()
+ */
 static void GattDescriptorsRead( LINK* l )
 {
     BTDEVICE* d = &g_stBt.vstDevice[ l->iDevice ];
@@ -893,6 +1593,17 @@ static void GattDescriptorsRead( LINK* l )
     GattNextInput( l );
 }
 
+/**
+ *  속성 프로토콜(ATT)의 묶음 처리하기 (알림으로 온 입력, 요청에 대한 답)
+ *
+ *  입력   : l (LINK*) - 연결
+ *           p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → BtHost_Data() → Fragment() → Packet() → Attribute()
+ *  호출하는 곳 : Packet()
+ *  호출하는 함수 : Rd16(), Send(), Report(), Battery(), Wr16(), GattFail(), GattFindService(), GattChars(), memcpy(), Att() 외 2개
+ */
 static void Attribute( LINK* l, const BYTE* p, int n )
 {
     BYTE a[ 5 ];
@@ -910,6 +1621,7 @@ static void Attribute( LINK* l, const BYTE* p, int n )
         return;
     }
     if( op == 0x02 ) { a[ 0 ] = 3; Wr16( a + 1, 185 ); Send( l, 4, a, 3 ); return; }
+    // [비트] 짝수 번호는 장치가 우리에게 묻는 것이다. 없다고 답한다
     if( ( op & 1 ) == 0 && op < 0x1E && op )                // the device asks us: there is nothing to see here
     {
         a[ 0 ] = 1; a[ 1 ] = op; Wr16( a + 2, n >= 3 ? Rd16( p + 1 ) : 0 ); a[ 4 ] = 0x0A;
@@ -956,6 +1668,7 @@ static void Attribute( LINK* l, const BYTE* p, int n )
     }
     case GATT_MAP:                                          // in parts
     {
+        // [비트] 비트 0 = 두 입력 서비스 가운데 어느 것인가
         int s = gs_gatt.c[ gs_gatt.at ].service & 1, base = s ? d->vwMapLength[ 0 ] : 0, k = error ? 0 : n - 1;
         if( gs_gatt.next + k > ( int ) sizeof( d->vbMap ) - base ) { GattFail( l ); return; }
         memcpy( d->vbMap + base + gs_gatt.next, p + 1, k );
@@ -1006,6 +1719,15 @@ static void Attribute( LINK* l, const BYTE* p, int n )
     }
 }
 
+/**
+ *  키를 다 받았다: 저장하고 서비스 읽기 시작하기
+ *
+ *  입력   : l (LINK*) - 연결
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick() → KeysDone()
+ *  호출하는 곳 : Smp(), LowSecure(), BtHost_Tick()
+ *  호출하는 함수 : IsOurs(), Same(), DeviceLink(), Hangup(), GattStart()
+ */
 static void KeysDone( LINK* l )
 {
     gs_smp.step = SMP_IDLE;
@@ -1023,6 +1745,15 @@ static void KeysDone( LINK* l )
     GattStart( l );
 }
 
+/**
+ *  저전력 연결이 암호화되었다
+ *
+ *  입력   : l (LINK*) - 연결
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → LowSecure()
+ *  호출하는 곳 : BtHost_Event()
+ *  호출하는 함수 : NewDevice(), SmpFail(), memcpy(), KeysDone()
+ */
 static void LowSecure( LINK* l )
 {
     l->bSecure = 1;
@@ -1042,6 +1773,15 @@ static void LowSecure( LINK* l )
 
 // ---------------------------------------------------------------------------------------------- connections
 
+/**
+ *  연결이 끊겼을 때 눌린 채였던 키와 버튼 떼기
+ *
+ *  입력   : d (int) - 등록한 장치 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Stop() → LinkLost() → ReleaseKeys()
+ *  호출하는 곳 : LinkLost(), BtHost_Remove()
+ *  호출하는 함수 : memset()
+ */
 static void ReleaseKeys( int d )
 {
     static const BYTE none[ 8 ];
@@ -1053,6 +1793,16 @@ static void ReleaseKeys( int d )
     memset( m->vwMedia, 0, sizeof( m->vwMedia ) );
 }
 
+/**
+ *  연결이 끊어졌을 때 정리하고 알리기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           why (BYTE) - 끊거나 실패한 까닭의 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Stop() → LinkLost()
+ *  호출하는 곳 : BtHost_Event(), BtHost_Stop()
+ *  호출하는 함수 : ReleaseKeys(), PairEnd(), Reason()
+ */
 static void LinkLost( LINK* l, BYTE why )
 {
     int d = l->iDevice;
@@ -1081,6 +1831,18 @@ static void LinkLost( LINK* l, BYTE why )
     if( pairing ) PairEnd( Reason( why ) );
 }
 
+/**
+ *  새 연결의 자리 만들기
+ *
+ *  입력   : handle (WORD) - 연결 번호
+ *           addr (const BYTE*) - 장치의 주소 (6바이트)
+ *           le (BOOL) - 저전력(LE) 장치인가
+ *           type (BYTE) - 주소의 종류 (0 = 고정, 1 = 임의)
+ *  반환   : LINK* - 연결, 자리가 없으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → Connected() → NewLink()
+ *  호출하는 곳 : Connected()
+ *  호출하는 함수 : memset(), memcpy()
+ */
 static LINK* NewLink( WORD handle, const BYTE* addr, BOOL le, BYTE type )
 {
     LINK* l = NULL;
@@ -1092,6 +1854,15 @@ static LINK* NewLink( WORD handle, const BYTE* addr, BOOL le, BYTE type )
     return l;
 }
 
+/**
+ *  저전력 장치 찾기 멈추기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick() → StopLowScan()
+ *  호출하는 곳 : StartLowScan(), Call(), BtHost_Scan(), BtHost_Tick()
+ *  호출하는 함수 : Command()
+ */
 static void StopLowScan( void )
 {
     BYTE p[ 2 ] = { 0, 0 };
@@ -1099,6 +1870,15 @@ static void StopLowScan( void )
     gs_leScan = 0;
 }
 
+/**
+ *  저전력 장치 찾기 시작하기
+ *
+ *  입력   : kind (BYTE) - 1 = 등록한 장치가 부르는지 듣기만, 2 = 새 장치 찾기
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick() → StartLowScan()
+ *  호출하는 곳 : BtHost_Scan(), BtHost_Tick()
+ *  호출하는 함수 : StopLowScan(), Command()
+ */
 static void StartLowScan( BYTE kind )
 {
     BYTE p[ 7 ] = { ( BYTE )( kind == 2 ), 0x60, 0, 0x30, 0, 0, 0 }, on[ 2 ] = { 1, ( BYTE )( kind == 2 ) };     // half of the time
@@ -1109,6 +1889,20 @@ static void StartLowScan( BYTE kind )
     gs_leScan = kind;
 }
 
+/**
+ *  장치에 연결 걸기
+ *
+ *  입력   : addr (const BYTE*) - 장치의 주소 (6바이트)
+ *           le (BOOL) - 저전력(LE) 장치인가
+ *           type (BYTE) - 주소의 종류 (0 = 고정, 1 = 임의)
+ *           device (int) - 등록한 장치 번호, 새 장치면 -1
+ *           pageMode (BYTE) - 부르는 방식 (클래식)
+ *           clock (WORD) - 장치의 시계 (빨리 연결하는 데 쓴다)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick() → Call()
+ *  호출하는 곳 : Advertising(), PairCall(), BtHost_Tick()
+ *  호출하는 함수 : memcpy(), Wr16(), StopLowScan(), Command()
+ */
 static void Call( const BYTE* addr, BOOL le, BYTE type, int device, BYTE pageMode, WORD clock )
 {
     gs_call.on = TRUE; gs_call.le = le; gs_call.canceled = FALSE; gs_call.device = device; gs_call.type = type; gs_call.since = gs_now;
@@ -1131,6 +1925,15 @@ static void Call( const BYTE* addr, BOOL le, BYTE type, int device, BYTE pageMod
     }
 }
 
+/**
+ *  연결이 안 됐을 때의 일 (등록 중이면 한 번 더 건다)
+ *
+ *  입력   : why (BYTE) - 끊거나 실패한 까닭의 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick() → CallFailed()
+ *  호출하는 곳 : Connected(), CommandAnswer(), BtHost_Tick()
+ *  호출하는 함수 : PairEnd(), Reason()
+ */
 static void CallFailed( BYTE why )
 {
     if( gs_call.on == FALSE ) return;
@@ -1142,6 +1945,19 @@ static void CallFailed( BYTE why )
     }
 }
 
+/**
+ *  연결됐을 때의 일
+ *
+ *  입력   : status (BYTE) - 결과 (0 = 성공)
+ *           handle (WORD) - 연결 번호
+ *           addr (const BYTE*) - 장치의 주소 (6바이트)
+ *           le (BOOL) - 저전력(LE) 장치인가
+ *           type (BYTE) - 주소의 종류 (0 = 고정, 1 = 임의)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → Connected()
+ *  호출하는 곳 : LowEvent(), BtHost_Event()
+ *  호출하는 함수 : Same(), IsOurs(), CallFailed(), NewLink(), Wr16(), Command(), FindDevice(), Hangup(), Authenticate(), Encrypt(), SmpStart()
+ */
 static void Connected( BYTE status, WORD handle, const BYTE* addr, BOOL le, BYTE type )
 {
     BOOL ours = gs_call.on && gs_call.le == le && ( le || Same( gs_call.addr, addr, 6 ) );
@@ -1164,12 +1980,32 @@ static void Connected( BYTE status, WORD handle, const BYTE* addr, BOOL le, BYTE
 
 // ---------------------------------------------------------------------------------------------- searching
 
+/**
+ *  장치 종류 값에서 키보드인지 마우스인지 알아내기
+ *
+ *  입력   : c (DWORD) - 장치 종류 값
+ *  반환   : BYTE - 0 기타 입력, 1 키보드, 2 마우스, 3 둘 다, 255 입력 장치가 아님
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → InquiryFound() → KindOfClass()
+ *  호출하는 곳 : InquiryFound()
+ */
 static BYTE KindOfClass( DWORD c )                          // class of device
 {
+    // [비트] 비트 12~8 = 5면 입력 장치, 비트 6 = 키보드, 비트 7 = 마우스
     if( ( c >> 8 & 31 ) != 5 || ( c & 0xC0 ) == 0 ) return 255;     // the others are game pads and the like
+    // [비트] 두 비트로 종류를 정한다
     return c & 0x40 ? ( c & 0x80 ? 3 : 1 ) : c & 0x80 ? 2 : 0;
 }
 
+/**
+ *  찾은 장치의 이름 넣기 (넘치면 글자 중간에서 끊기지 않게 자른다)
+ *
+ *  입력   : f (BTFOUND*) - 찾은 장치
+ *           p (const BYTE*) - 이름 (UTF-8)
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → FoundName()
+ *  호출하는 곳 : AdvertisingData(), BtHost_Event()
+ */
 static void FoundName( BTFOUND* f, const BYTE* p, int n )
 {
     int k = 0;
@@ -1178,13 +2014,26 @@ static void FoundName( BTFOUND* f, const BYTE* p, int n )
     while( k < n && p[ k ] ) { f->vcName[ k ] = p[ k ] < 32 ? ' ' : ( char ) p[ k ]; k++; }
     if( cut )                                               // not half a letter
     {
+        // [비트] 비트 7~6이 10인 바이트는 UTF-8 글자의 중간이다
         while( k > 0 && ( ( BYTE ) f->vcName[ k - 1 ] & 0xC0 ) == 0x80 ) k--;
+        // [비트] 비트 7이 1이면 여러 바이트로 된 글자의 처음이다
         if( k > 0 && ( ( BYTE ) f->vcName[ k - 1 ] & 0x80 ) ) k--;
     }
     f->vcName[ k ] = '\0';
     if( k ) f->bNamed = 1;
 }
 
+/**
+ *  찾은 장치 목록에서 자리 얻기
+ *
+ *  입력   : addr (const BYTE*) - 장치의 주소 (6바이트)
+ *           le (BOOL) - 저전력(LE) 장치인가
+ *           type (BYTE) - 주소의 종류 (0 = 고정, 1 = 임의)
+ *  반환   : BTFOUND* - 자리, 꽉 찼으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → InquiryFound() → Found()
+ *  호출하는 곳 : Advertising(), InquiryFound()
+ *  호출하는 함수 : Same(), memset(), memcpy()
+ */
 static BTFOUND* Found( const BYTE* addr, BOOL le, BYTE type )
 {
     for( int i = 0 ; i < g_stBt.iFound ; i++ ) if( g_stBt.vstFound[ i ].bLE == le && Same( g_stBt.vstFound[ i ].vbAddr, addr, 6 ) ) return &g_stBt.vstFound[ i ];
@@ -1196,6 +2045,19 @@ static BTFOUND* Found( const BYTE* addr, BOOL le, BYTE type )
     return f;
 }
 
+/**
+ *  장치가 알리는 정보 풀기 (서비스 번호, 생김새, 이름)
+ *
+ *  입력   : f (BTFOUND*) - 찾은 장치
+ *           p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  출력   : hid (BOOL*) - 입력 장치면 TRUE를 넣는다
+ *           look (int*) - 생김새 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → InquiryFound() → AdvertisingData()
+ *  호출하는 곳 : Advertising(), InquiryFound()
+ *  호출하는 함수 : Rd16(), FoundName()
+ */
 static void AdvertisingData( BTFOUND* f, const BYTE* p, int n, BOOL* hid, int* look )
 {
     for( int i = 0 ; i < n && p[ i ] && i + p[ i ] < n ; i += p[ i ] + 1 )
@@ -1208,6 +2070,16 @@ static void AdvertisingData( BTFOUND* f, const BYTE* p, int n, BOOL* hid, int* l
     }
 }
 
+/**
+ *  저전력 장치의 알림 처리하기: 등록한 장치면 연결하고, 찾는 중이면 목록에 넣는다
+ *
+ *  입력   : p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → LowEvent() → Advertising()
+ *  호출하는 곳 : LowEvent()
+ *  호출하는 함수 : IsOurs(), DeviceLink(), Same(), AddressOf(), Call(), AdvertisingData(), Found()
+ */
 static void Advertising( const BYTE* p, int n )
 {
     int count = n > 0 ? p[ 0 ] : 0, at = 1;
@@ -1225,6 +2097,7 @@ static void Advertising( const BYTE* p, int n )
             {
                 BTDEVICE* d = &g_stBt.vstDevice[ i ];
                 if( IsOurs( i ) == FALSE || d->bLE == 0 || DeviceLink( i ) || ( gs_forgot[ i ] && gs_now - gs_forgot[ i ] < 30000 ) ) continue;
+                // [비트] 등록한 주소와 같거나, 신원 키로 풀리는 임의 주소면 연결한다
                 if( Same( d->vbAddr, addr, 6 ) || ( type == 1 && d->bHasIrk && AddressOf( d->vbIrk, addr ) ) ) { Call( addr, TRUE, type & 1, i, 0, 0 ); return; }
             }
         if( gs_leScan != 2 || type > 1 ) continue;
@@ -1242,16 +2115,41 @@ static void Advertising( const BYTE* p, int n )
     }
 }
 
+/**
+ *  클래식 장치를 찾았을 때 목록에 넣기
+ *
+ *  입력   : addr (const BYTE*) - 장치의 주소 (6바이트)
+ *           pageMode (BYTE) - 부르는 방식
+ *           cls (const BYTE*) - 장치 종류 (3바이트)
+ *           clock (WORD) - 장치의 시계
+ *           rssi (signed char) - 신호 세기 (dBm)
+ *           eir (const BYTE*) - 이름 등이 든 정보 (없으면 NULL)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → InquiryFound()
+ *  호출하는 곳 : BtHost_Event()
+ *  호출하는 함수 : KindOfClass(), Found(), AdvertisingData()
+ */
 static void InquiryFound( const BYTE* addr, BYTE pageMode, const BYTE* cls, WORD clock, signed char rssi, const BYTE* eir )
 {
+    // [비트] 세 바이트를 합친다
     BYTE kind = KindOfClass( cls[ 0 ] | cls[ 1 ] << 8 | ( DWORD ) cls[ 2 ] << 16 );
     if( kind == 255 ) return;
     BTFOUND* f = Found( addr, FALSE, 0 );
     if( f == NULL ) return;
+    // [비트] 비트 15 = 시계 값이 있다
     f->bPageMode = pageMode; f->bKind = kind; f->wClock = ( WORD )( clock | 0x8000 ); f->cRssi = rssi;
     if( eir ) AdvertisingData( f, eir, 240, NULL, NULL );
 }
 
+/**
+ *  이름을 알리지 않은 다음 장치에 이름 물어보기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → AskName()
+ *  호출하는 곳 : CommandAnswer(), BtHost_Event()
+ *  호출하는 함수 : memcpy(), Wr16(), Command()
+ */
 static void AskName( void )                                 // of the next device that did not tell it
 {
     for( int i = 0 ; i < g_stBt.iFound ; i++ )
@@ -1269,12 +2167,30 @@ static void AskName( void )                                 // of the next devic
     gs_scan.naming = 0;
 }
 
+/**
+ *  클래식 장치 찾기 멈추기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → DoRequests() → BtHost_Scan() → StopInquiry()
+ *  호출하는 곳 : BtHost_Scan()
+ *  호출하는 함수 : Command()
+ */
 static void StopInquiry( void )
 {
     if( gs_scan.inquiry ) Command( 0x0402, NULL, 0 );
     gs_scan.inquiry = FALSE;
 }
 
+/**
+ *  장치 찾기 켜고 끄기 (설정 창)
+ *
+ *  입력   : bOn (BOOL) - TRUE면 찾기 시작
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → DoRequests() → BtHost_Scan()
+ *  호출하는 곳 : BtHost_Pair(), BtHost_Tick(), DoRequests()
+ *  호출하는 함수 : StopInquiry(), StopLowScan(), Command(), StartLowScan()
+ */
 void BtHost_Scan( BOOL bOn )
 {
     if( g_stBt.iState != BT_READY || gs_pair.on ) return;
@@ -1291,6 +2207,15 @@ void BtHost_Scan( BOOL bOn )
 
 // ---------------------------------------------------------------------------------------------- the user
 
+/**
+ *  등록할 장치에 연결 걸기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick() → PairCall()
+ *  호출하는 곳 : BtHost_Tick()
+ *  호출하는 함수 : Call()
+ */
 static void PairCall( void )
 {
     gs_pair.since = gs_now;
@@ -1298,6 +2223,15 @@ static void PairCall( void )
     Call( gs_pair.who.vbAddr, gs_pair.who.bLE, gs_pair.who.bAddrType, -1, gs_pair.who.bPageMode, gs_pair.who.wClock );
 }
 
+/**
+ *  찾은 장치 등록 시작하기 (설정 창)
+ *
+ *  입력   : i (int) - 찾은 장치 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → DoRequests() → BtHost_Pair()
+ *  호출하는 곳 : DoRequests()
+ *  호출하는 함수 : BtHost_Scan(), Command(), memset(), Copy(), FindDevice(), DeviceLink(), Hangup()
+ */
 void BtHost_Pair( int i )
 {
     if( g_stBt.iState != BT_READY || gs_pair.on || i < 0 || i >= g_stBt.iFound ) return;
@@ -1316,6 +2250,15 @@ void BtHost_Pair( int i )
     if( l ) Hangup( l, 0x13 );
 }
 
+/**
+ *  등록 취소하기 (설정 창)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → DoRequests() → BtHost_CancelPair()
+ *  호출하는 곳 : DoRequests()
+ *  호출하는 함수 : PairEnd(), Command(), PairFail()
+ */
 void BtHost_CancelPair( void )
 {
     if( gs_pair.on == FALSE ) { g_stBt.iPairState = BT_PAIR_NONE; return; }
@@ -1324,12 +2267,30 @@ void BtHost_CancelPair( void )
     for( int i = 0 ; i < LINKS ; i++ ) if( gs_link[ i ].bUsed && gs_link[ i ].bPairing ) PairFail( &gs_link[ i ], NULL );
 }
 
+/**
+ *  등록한 장치에 바로 연결해 보게 하기 (설정 창)
+ *
+ *  입력   : d (int) - 등록한 장치 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → DoRequests() → BtHost_Connect()
+ *  호출하는 곳 : DoRequests()
+ *  호출하는 함수 : IsOurs(), DeviceLink()
+ */
 void BtHost_Connect( int d )
 {
     if( g_stBt.iState != BT_READY || d < 0 || d >= BT_DEVICES || IsOurs( d ) == FALSE || DeviceLink( d ) ) return;
     if( g_stBt.vstDevice[ d ].bLE == 0 ) gs_tried[ d ] = 0;       // Low Energy devices are found when they wake up
 }
 
+/**
+ *  등록한 클래식 장치가 있으면 부르는 소리를 듣게 하기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → PageScan()
+ *  호출하는 곳 : BtHost_Remove(), StartAnswer(), BtHost_Event()
+ *  호출하는 함수 : IsOurs(), Command()
+ */
 static void PageScan( void )                                // paired devices may call us
 {
     BYTE on = 0;
@@ -1337,6 +2298,15 @@ static void PageScan( void )                                // paired devices ma
     Command( 0x0C1A, &on, 1 );
 }
 
+/**
+ *  등록한 장치 지우기 (설정 창)
+ *
+ *  입력   : d (int) - 등록한 장치 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → DoRequests() → BtHost_Remove()
+ *  호출하는 곳 : Packet(), DoRequests()
+ *  호출하는 함수 : DeviceLink(), memset(), Send(), Hangup(), ReleaseKeys(), PageScan()
+ */
 void BtHost_Remove( int d )
 {
     if( d < 0 || d >= BT_DEVICES || g_stBt.vstDevice[ d ].bUsed == 0 ) return;
@@ -1357,6 +2327,15 @@ void BtHost_Remove( int d )
     if( gs_op ) gs_op->Save();
 }
 
+/**
+ *  연결된 키보드의 불 맞추기
+ *
+ *  입력   : bLamps (BYTE) - 비트 0 Num, 1 Caps, 2 Scroll
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_SetLamps()
+ *  호출하는 곳 : LinkReady(), Bluetooth_Task()
+ *  호출하는 함수 : Hid_Lamps(), Wr16(), Send()
+ */
 void BtHost_SetLamps( BYTE bLamps )
 {
     gs_lamps = bLamps;
@@ -1387,9 +2366,29 @@ void BtHost_SetLamps( BYTE bLamps )
 
 // ---------------------------------------------------------------------------------------------- events of the adapter
 
+/**
+ *  어댑터를 쓸 수 없다고 표시하기
+ *
+ *  입력   : t (const char*) - 까닭
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick() → Fail()
+ *  호출하는 곳 : StartAnswer(), BtHost_Tick()
+ *  호출하는 함수 : Log()
+ */
 static void Fail( const char* t ) { Log( t ); g_stBt.iState = BT_FAILED; }
 
-// The adapter answered during the start: what comes next depends on what it is
+/**
+ *  시작하는 동안 온 답 처리하기: 능력에 따라 다음 명령을 보낸다
+ *
+ *  입력   : op (WORD) - 명령 번호
+ *           status (BYTE) - 결과 (0 = 성공)
+ *           p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → CommandAnswer() → StartAnswer()
+ *  호출하는 곳 : CommandAnswer()
+ *  호출하는 함수 : Fail(), Command(), memcpy(), Rd16(), memset(), Copy(), IsOurs(), UseMaps(), PageScan(), Log()
+ */
 static void StartAnswer( WORD op, BYTE status, const BYTE* p, int n )
 {
     static const BYTE mask[ 8 ] = { 0xFF, 0xFF, 0xFB, 0xFF, 0x07, 0xF8, 0xBF, 0x3D }, maskLE[ 8 ] = { 0x9F, 0x01 }, one = 1, two = 2;
@@ -1400,12 +2399,15 @@ static void StartAnswer( WORD op, BYTE status, const BYTE* p, int n )
     }
     else if( op == 0x1009 && status == 0 && n >= 6 ) memcpy( g_stBt.vbLocal, p, 6 );
     else if( op == 0x1005 && status == 0 && n >= 7 ) { gs_mtu = Rd16( p ); gs_free = Rd16( p + 3 ); }
+    // [비트] 비트 1과 2가 모두 1이면 어댑터가 새 등록 방식의 계산을 해 준다
     else if( op == 0x1002 && status == 0 && n >= 35 ) gs_ecc = ( p[ 34 ] & 6 ) == 6;
     else if( op == 0x1003 )
     {
         static const BYTE cls[ 3 ] = { 0x0C, 0x01, 0x00 }, policy[ 2 ] = { 5, 0 }, host[ 2 ] = { 1, 0 };
         BYTE name[ 248 ];
+        // [비트] 비트 6 = 저전력(LE)을 할 수 있다
         g_stBt.bLE = status == 0 && n >= 8 && ( p[ 4 ] & 0x40 );
+        // [비트] 비트 3 = 간편 등록을 할 수 있다
         gs_ssp = status == 0 && n >= 8 && ( p[ 6 ] & 8 );
         memset( name, 0, sizeof( name ) );
         Copy( ( char* ) name, "JG OS", 16 );
@@ -1428,10 +2430,23 @@ static void StartAnswer( WORD op, BYTE status, const BYTE* p, int n )
     }
 }
 
+/**
+ *  명령의 답 처리하기
+ *
+ *  입력   : op (WORD) - 명령 번호
+ *           status (BYTE) - 결과 (0 = 성공)
+ *           p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → CommandAnswer()
+ *  호출하는 곳 : BtHost_Event()
+ *  호출하는 함수 : StartAnswer(), LogHex(), CallFailed(), AskName(), SmpFail()
+ */
 static void CommandAnswer( WORD op, BYTE status, const BYTE* p, int n )
 {
     if( g_stBt.iState == BT_STARTING ) StartAnswer( op, status, p, n );
     if( status == 0 ) return;
+    // [비트] 명령 번호를 8비트 위로 올리고 결과를 붙인다
     LogHex( "command refused: ", ( DWORD ) op << 8 | status );
     if( op == 0x0405 || op == 0x200D ) CallFailed( status );
     else if( op == 0x0401 ) gs_scan.inquiry = FALSE;
@@ -1442,6 +2457,16 @@ static void CommandAnswer( WORD op, BYTE status, const BYTE* p, int n )
     else if( ( op == 0x2025 || op == 0x2026 ) && gs_smp.step != SMP_IDLE ) SmpFail( 8, "어댑터가 암호를 만들지 못했습니다." );
 }
 
+/**
+ *  확인이나 암호화에 실패했을 때의 일 (장치가 우리를 잊었으면 알린다)
+ *
+ *  입력   : l (LINK*) - 연결
+ *           status (BYTE) - 결과 (0 = 성공)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → SecurityFailed()
+ *  호출하는 곳 : BtHost_Event()
+ *  호출하는 함수 : PairFail(), Reason()
+ */
 static void SecurityFailed( LINK* l, BYTE status )
 {
     BTDEVICE* d = l->iDevice >= 0 ? &g_stBt.vstDevice[ l->iDevice ] : NULL;
@@ -1453,6 +2478,18 @@ static void SecurityFailed( LINK* l, BYTE status )
     PairFail( l, Reason( status ) );
 }
 
+/**
+ *  주소가 앞에 붙는 답 보내기
+ *
+ *  입력   : op (WORD) - 명령 번호
+ *           addr (const BYTE*) - 장치의 주소 (6바이트)
+ *           more (const void*) - 주소 뒤에 붙일 내용
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → ReplyAddress()
+ *  호출하는 곳 : BtHost_Event()
+ *  호출하는 함수 : memcpy(), Command()
+ */
 static void ReplyAddress( WORD op, const BYTE* addr, const void* more, int n )
 {
     BYTE p[ 40 ];
@@ -1461,9 +2498,20 @@ static void ReplyAddress( WORD op, const BYTE* addr, const void* more, int n )
     Command( op, p, 6 + n );
 }
 
+/**
+ *  저전력 장치의 이벤트 처리하기
+ *
+ *  입력   : p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event() → LowEvent()
+ *  호출하는 곳 : BtHost_Event()
+ *  호출하는 함수 : Connected(), Rd16(), Advertising(), Command(), SmpFail(), Turn(), memcpy(), Send(), ScKeys(), ScCheck()
+ */
 static void LowEvent( const BYTE* p, int n )
 {
     if( n < 1 ) return;
+    // [비트] 비트 11~0 = 연결 번호
     if( p[ 0 ] == 1 && n >= 19 ) Connected( p[ 1 ], ( WORD )( Rd16( p + 2 ) & 0xFFF ), p + 6, TRUE, p[ 5 ] );
     else if( p[ 0 ] == 2 ) Advertising( p + 1, n - 1 );
     else if( p[ 0 ] == 5 && n >= 13 ) Command( 0x201B, p + 1, 2 );      // we are never the one who is asked for a key
@@ -1486,6 +2534,16 @@ static void LowEvent( const BYTE* p, int n )
     }
 }
 
+/**
+ *  어댑터의 이벤트 처리하기 (Bluetooth.c에서 부른다)
+ *
+ *  입력   : p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Event()
+ *  호출하는 곳 : Bluetooth_Task()
+ *  호출하는 함수 : AskName(), InquiryFound(), Rd16(), Connected(), FindDevice(), FindLinkAddr(), ReplyAddress(), FindLink(), LogHex(), LinkLost() 외 18개
+ */
 void BtHost_Event( const BYTE* p, int n )
 {
     if( gs_op == NULL || n < 2 || p[ 1 ] > n - 2 ) return;
@@ -1509,6 +2567,7 @@ void BtHost_Event( const BYTE* p, int n )
         if( n >= 255 ) InquiryFound( p + 1, p[ 7 ], p + 9, Rd16( p + 12 ), ( signed char ) p[ 14 ], p + 15 );
         break;
     case 0x03:
+        // [비트] 비트 11~0 = 연결 번호
         if( n >= 11 ) Connected( p[ 0 ], ( WORD )( Rd16( p + 1 ) & 0xFFF ), p + 3, FALSE, 0 );
         break;
     case 0x04:                                              // a device calls
@@ -1521,6 +2580,7 @@ void BtHost_Event( const BYTE* p, int n )
         }
         break;
     case 0x05:
+        // [비트] 비트 11~0 = 연결 번호
         if( n >= 4 && p[ 0 ] == 0 && ( l = FindLink( ( WORD )( Rd16( p + 1 ) & 0xFFF ) ) ) != NULL )
         {
             LogHex( "disconnected, reason ", p[ 3 ] );
@@ -1528,6 +2588,7 @@ void BtHost_Event( const BYTE* p, int n )
         }
         break;
     case 0x06:                                              // the device proved who it is
+        // [비트] 비트 11~0 = 연결 번호
         if( n >= 3 && ( l = FindLink( ( WORD )( Rd16( p + 1 ) & 0xFFF ) ) ) != NULL )
         {
             BYTE e[ 3 ];
@@ -1545,6 +2606,7 @@ void BtHost_Event( const BYTE* p, int n )
         }
         break;
     case 0x08: case 0x30:
+        // [비트] 비트 11~0 = 연결 번호
         if( n >= 3 && ( l = FindLink( ( WORD )( Rd16( p + 1 ) & 0xFFF ) ) ) != NULL )
         {
             if( p[ 0 ] || ( code == 0x08 && n >= 4 && p[ 3 ] == 0 ) ) { l->bSecure = 0; SecurityFailed( l, p[ 0 ] ); break; }
@@ -1573,6 +2635,7 @@ void BtHost_Event( const BYTE* p, int n )
     case 0x13:
         for( int i = 0 ; n >= 1 && i < p[ 0 ] && 1 + ( i + 1 ) * 4 <= n ; i++ )
         {
+            // [비트] 비트 11~0 = 연결 번호
             l = FindLink( ( WORD )( Rd16( p + 1 + i * 4 ) & 0xFFF ) );
             if( l && l->bLE && gs_shareLE == FALSE ) gs_freeLE += Rd16( p + 3 + i * 4 );
             else gs_free += Rd16( p + 3 + i * 4 );
@@ -1638,6 +2701,7 @@ void BtHost_Event( const BYTE* p, int n )
     case 0x3B:
         if( n >= 10 && gs_pair.on )
         {
+            // [비트] 16비트 두 개를 합친 여섯 자리 숫자
             DWORD v = Rd16( p + 6 ) | ( DWORD ) Rd16( p + 8 ) << 16;
             for( int i = 5 ; i >= 0 ; i-- ) { g_stBt.vcPasskey[ i ] = ( char )( '0' + v % 10 ); v /= 10; }
             g_stBt.vcPasskey[ 6 ] = '\0';
@@ -1650,6 +2714,18 @@ void BtHost_Event( const BYTE* p, int n )
     }
 }
 
+/**
+ *  완성된 L2CAP 묶음을 채널에 맞는 함수로 넘기기
+ *
+ *  입력   : l (LINK*) - 연결
+ *           cid (WORD) - 채널의 번호
+ *           p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Data() → Fragment() → Packet()
+ *  호출하는 곳 : Fragment()
+ *  호출하는 함수 : Attribute(), Signaling(), Smp(), SdpAnswer(), Report(), BtHost_Remove()
+ */
 static void Packet( LINK* l, WORD cid, const BYTE* p, int n )
 {
     if( l->bLE )
@@ -1669,13 +2745,25 @@ static void Packet( LINK* l, WORD cid, const BYTE* p, int n )
     else if( cid == 0x40 + CH_CTRL && n >= 1 && p[ 0 ] == 0x15 && l->iDevice >= 0 && l->bSecure ) BtHost_Remove( l->iDevice );      // it forgot us
 }
 
+/**
+ *  조각으로 온 데이터를 모아 묶음 완성하기
+ *
+ *  입력   : p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Data() → Fragment()
+ *  호출하는 곳 : EarlyData(), BtHost_Data()
+ *  호출하는 함수 : Rd16(), FindLink(), memcpy(), Packet()
+ */
 static void Fragment( const BYTE* p, int n )
 {
     WORD h = Rd16( p );
     int len = Rd16( p + 2 );
+    // [비트] 비트 11~0 = 연결 번호
     LINK* l = FindLink( ( WORD )( h & 0xFFF ) );
     if( l == NULL || len > n - 4 ) return;
     p += 4;
+    // [비트] 비트 13~12가 1이면 이어지는 조각, 아니면 첫 조각
     if( ( h >> 12 & 3 ) != 1 )
     {
         l->iRx = l->iRxWant = 0;
@@ -1691,6 +2779,15 @@ static void Fragment( const BYTE* p, int n )
     Packet( l, Rd16( l->vbRx + 2 ), l->vbRx + 4, n );
 }
 
+/**
+ *  이벤트보다 먼저 온 데이터를 잠시 뒤에 처리하기
+ *
+ *  입력   : bAll (BOOL) - TRUE면 기다리지 않고 모두 처리한다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Data() → EarlyData()
+ *  호출하는 곳 : BtHost_Data(), BtHost_Tick()
+ *  호출하는 함수 : memcpy(), Fragment()
+ */
 static void EarlyData( BOOL bAll )
 {
     while( gs_earlyCount > 0 && ( bAll || gs_now - gs_early[ 0 ].at >= 12 ) )
@@ -1704,9 +2801,21 @@ static void EarlyData( BOOL bAll )
     }
 }
 
+/**
+ *  어댑터에서 온 데이터 처리하기 (Bluetooth.c에서 부른다)
+ *
+ *  기능   : USB에서는 연결 이벤트와 데이터가 다른 길로 와서 순서가 바뀔 수 있다. 모르는 연결의 데이터는 잠시 두었다가 처리한다
+ *  입력   : p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Data()
+ *  호출하는 곳 : Bluetooth_Task()
+ *  호출하는 함수 : FindLink(), Rd16(), EarlyData(), memcpy(), Fragment()
+ */
 void BtHost_Data( const BYTE* p, int n )
 {
     if( gs_op == NULL || n < 4 ) return;
+    // [비트] 비트 11~0 = 연결 번호
     LINK* l = FindLink( ( WORD )( Rd16( p ) & 0xFFF ) );
     if( gs_earlyCount || l == NULL || l->bSecure == 0 || gs_smp.step != SMP_IDLE )
     {
@@ -1724,6 +2833,15 @@ void BtHost_Data( const BYTE* p, int n )
 
 // ---------------------------------------------------------------------------------------------- start and time
 
+/**
+ *  블루투스 끝내기 (눌린 키를 떼고 모든 연결을 지운다)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Stop()
+ *  호출하는 곳 : BtHost_Start(), Bluetooth_Task()
+ *  호출하는 함수 : LinkLost(), PairEnd()
+ */
 void BtHost_Stop( void )
 {
     if( gs_op == NULL ) return;
@@ -1734,6 +2852,16 @@ void BtHost_Stop( void )
     gs_op = NULL;
 }
 
+/**
+ *  블루투스 시작하기 (어댑터를 처음 상태로 만드는 명령부터)
+ *
+ *  입력   : pstOps (const BTOPS*) - 바깥의 함수 표 (Bluetooth.c)
+ *           qwNow (QWORD) - 지금 시각 (ms)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → BtHost_Start()
+ *  호출하는 곳 : StartAdapter()
+ *  호출하는 함수 : BtHost_Stop(), memset(), Command()
+ */
 void BtHost_Start( const BTOPS* pstOps, QWORD qwNow )
 {
     BtHost_Stop();
@@ -1756,6 +2884,15 @@ void BtHost_Start( const BTOPS* pstOps, QWORD qwNow )
     Command( 0x0C03, NULL, 0 );
 }
 
+/**
+ *  시간에 따라 할 일: 응답 시간 초과, 등록 시간 초과, 등록한 장치 다시 연결
+ *
+ *  입력   : qwNow (QWORD) - 지금 시각 (ms)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → BtHost_Tick()
+ *  호출하는 곳 : Bluetooth_Task()
+ *  호출하는 함수 : EarlyData(), Fail(), PumpCommands(), BtHost_Scan(), Command(), CallFailed(), Authenticate(), SmpFail(), KeysDone(), GattStart() 외 8개
+ */
 void BtHost_Tick( QWORD qwNow )
 {
     if( gs_op == NULL ) return;
@@ -1785,6 +2922,7 @@ void BtHost_Tick( QWORD qwNow )
         if( l->bLE == 0 && l->bMaster == 0 && gs_now - l->qwSince > 700 ) Authenticate( l );       // it called and waits for us
         if( l->bKeyWait == 1 && gs_now > l->qwCheck )               // it does not send all keys that it promised
         {
+            // [비트] 비트 0 = 아직 장기 키를 받지 못했다
             if( gs_smp.keys & 1 ) SmpFail( 8, "기기가 등록을 끝내지 않았습니다." ); else KeysDone( l );
         }
         if( l->bKeyWait == 2 && gs_gatt.step == GATT_IDLE ) { l->bKeyWait = 0; GattStart( l ); }

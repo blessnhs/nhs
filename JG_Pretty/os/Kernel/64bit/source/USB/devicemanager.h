@@ -1,3 +1,8 @@
+/**
+ *  파일 : USB/devicemanager.h
+ *
+ *  전체 기능 : 포트와 디스크의 구조체, 장치 목록 함수 선언
+ */
 #ifndef DEVICEMANAGER_H
 #define DEVICEMANAGER_H
 

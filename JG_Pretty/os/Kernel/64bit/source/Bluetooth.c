@@ -1,3 +1,11 @@
+/**
+ *  파일 : Bluetooth.c
+ *
+ *  전체 기능 : 블루투스의 바깥 부분: USB 어댑터와 BtHost.c(프로토콜)를 잇는다
+ *    USB로 명령, 이벤트, 데이터를 주고받고, Realtek 칩에는 필요한 펌웨어를 올리고, 등록한 장치를 파일에 저장하고, 키와 마우스 움직임을 시스템에 넣는다
+ *
+ *  이 파일을 쓰는 곳 : SettingsApp.c, USB/usb.c, Panel.c
+ */
 // Bluetooth.c - brings the packets of BtHost.c to an adapter on USB, loads the program that chips of Realtek need,
 // keeps the paired devices in a file and gives the keys and movements to the system.
 
@@ -44,6 +52,16 @@ static int gs_iErrors = 0;
 
 // ---------------------------------------------------------------------------------------------- the user
 
+/**
+ *  USB 블루투스 어댑터가 꽂혔을 때 엔드포인트를 기억해 두기 (usb.c에서 부른다)
+ *
+ *  입력   : pstInterface (struct usb_interface*) - USB 인터페이스
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_setupHubChildDevice() → usb_setupDevice() → Bluetooth_Attach()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → Bluetooth_Attach()
+ *  호출하는 곳 : usb_setupDevice()
+ *  호출하는 함수 : DebugLog_Write(), Lock(), usb_acquireDevicePtr(), memcpy(), usb_releaseDevice(), Unlock()
+ */
 void Bluetooth_Attach( struct usb_interface* pstInterface )
 {
     usb_endpoint_t* vpst[ 3 ] = { NULL, NULL, NULL };
@@ -75,6 +93,17 @@ void Bluetooth_Attach( struct usb_interface* pstInterface )
     Unlock( &gs_stLock );
 }
 
+/**
+ *  설정 창에서 온 부탁(찾기, 등록, 지우기)을 줄 세우기
+ *
+ *  입력   : iWhat (int) - 부탁의 종류
+ *           iValue (int) - 값
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → Click() → Bluetooth_Request()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → Click() → Bluetooth_Request()
+ *  호출하는 곳 : Click()
+ *  호출하는 함수 : Lock(), Unlock()
+ */
 void Bluetooth_Request( int iWhat, int iValue )
 {
     Lock( &gs_stLock );
@@ -82,6 +111,17 @@ void Bluetooth_Request( int iWhat, int iValue )
     Unlock( &gs_stLock );
 }
 
+/**
+ *  설정 창에 보일 상태 읽기
+ *
+ *  입력   : 없음
+ *  출력   : pst (BLUETOOTHSTATUS*) - 상태 (NULL이면 바뀐 횟수만 돌려준다)
+ *  반환   : DWORD - 지금까지 바뀐 횟수
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → Bluetooth_GetStatus()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → Bluetooth_GetStatus()
+ *  호출하는 곳 : DrawBluetooth(), SettingsAppTask()
+ *  호출하는 함수 : Lock(), memcpy(), Unlock()
+ */
 DWORD Bluetooth_GetStatus( BLUETOOTHSTATUS* pst )
 {
     DWORD n = gs_dwChange;
@@ -93,6 +133,16 @@ DWORD Bluetooth_GetStatus( BLUETOOTHSTATUS* pst )
     return n;
 }
 
+/**
+ *  상태가 바뀌었으면 화면에 보일 사본 고치기
+ *
+ *  입력   : iAdapter (int) - 어댑터의 상태
+ *           pcText (const char*) - 어댑터의 이름이나 오류. NULL이면 그대로 둔다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → Show()
+ *  호출하는 곳 : Bluetooth_Task()
+ *  호출하는 함수 : Lock(), memcmp(), strcmp(), sprintf(), memcpy(), Unlock()
+ */
 static void Show( int iAdapter, const char* pcText )
 {
     Lock( &gs_stLock );
@@ -113,6 +163,16 @@ static void Show( int iAdapter, const char* pcText )
 
 // ---------------------------------------------------------------------------------------------- the file
 
+/**
+ *  WinApps 폴더나 등록 파일이 있는 드라이브 찾기 (USB를 먼저 본다)
+ *
+ *  입력   : bFile (BOOL) - TRUE면 등록 파일이 있어야 한다
+ *  출력   : pcPath (char*) - 등록 파일의 경로
+ *  반환   : BOOL - 찾았으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → SavePairs() → FindDrive()
+ *  호출하는 곳 : LoadPairs(), SavePairs(), StartAdapter()
+ *  호출하는 함수 : VFS_CopyVolumeSnapshot(), sprintf(), VFS_Stat()
+ */
 static BOOL FindDrive( char* pcPath, BOOL bFile )
 {
     VFS_VOLUME_INFO vstVolume[ VFS_MAX_VOLUMES ];
@@ -130,6 +190,15 @@ static BOOL FindDrive( char* pcPath, BOOL bFile )
     return FALSE;
 }
 
+/**
+ *  등록한 장치를 파일에서 읽기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → LoadPairs()
+ *  호출하는 곳 : StartAdapter()
+ *  호출하는 함수 : FindDrive(), AllocateMemory(), VFS_ReadFile(), memcpy(), memset(), FreeMemory()
+ */
 static void LoadPairs( void )
 {
     char vcPath[ 64 ];
@@ -147,6 +216,15 @@ static void LoadPairs( void )
     FreeMemory( f );
 }
 
+/**
+ *  등록한 장치를 파일에 저장하기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → SavePairs()
+ *  호출하는 곳 : Bluetooth_Task()
+ *  호출하는 함수 : FindDrive(), AllocateMemory(), memcpy(), VFS_WriteFile(), DebugLog_Write(), memset(), FreeMemory()
+ */
 static void SavePairs( void )
 {
     char vcPath[ 64 ];
@@ -165,6 +243,16 @@ static void SavePairs( void )
 
 // ---------------------------------------------------------------------------------------------- USB
 
+/**
+ *  어댑터에 명령 보내기 (제어 전송)
+ *
+ *  입력   : p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : BOOL - 보냈으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → Ask() → SendCommand()
+ *  호출하는 곳 : Ask(), OpCommand()
+ *  호출하는 함수 : usb_controlOut()
+ */
 static BOOL SendCommand( const BYTE* p, int n )
 {
     if( usb_controlOut( gs_pstDevice, p, 0x20, 0, 0, 0, 0, ( uint16_t ) n ) ) { gs_iErrors = 0; return TRUE; }
@@ -172,6 +260,16 @@ static BOOL SendCommand( const BYTE* p, int n )
     return FALSE;
 }
 
+/**
+ *  어댑터에 데이터 보내기 (벌크 전송)
+ *
+ *  입력   : p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → [gs_stOps] SendData()
+ *  등록된 표 : gs_stOps
+ *  호출하는 함수 : memset(), usb_constructTransfer(), usb_outTransaction(), usb_scheduleTransfer(), usb_waitForTransfer(), usb_destructTransfer()
+ */
 static void SendData( const BYTE* p, int n )
 {
     usb_transfer_t stTransfer;
@@ -185,8 +283,17 @@ static void SendData( const BYTE* p, int n )
     usb_destructTransfer( &stTransfer );
 }
 
-// Collects a packet. TRUE = a whole one is in r->vb. Each transfer takes one packet of the bus, because adapters do
-// not mark the end of a packet that fills the last one completely.
+/**
+ *  어댑터에서 온 조각을 모아 완전한 묶음 만들기
+ *
+ *  입력   : r (RECEIVER*) - 받는 중인 묶음
+ *  출력   : r (RECEIVER*) - 받는 중인 묶음
+ *           pbWork (BOOL*) - 새로 받은 것이 있으면 TRUE를 넣는다
+ *  반환   : BOOL - 묶음이 완성됐으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → Receive()
+ *  호출하는 곳 : Ask(), Bluetooth_Task()
+ *  호출하는 함수 : xhci_receiveBulk()
+ */
 static BOOL Receive( RECEIVER* r, BOOL* pbWork )
 {
     int iWant = r->iHeader == 2 ? 2 : 4;
@@ -197,16 +304,30 @@ static BOOL Receive( RECEIVER* r, BOOL* pbWork )
     *pbWork = TRUE;
     r->iLen += n;
     if( r->iLen < iWant ) return FALSE;
+    // [비트] 데이터 묶음의 길이는 3, 4번째 바이트(16비트), 이벤트의 길이는 2번째 바이트다
     iWant += r->iHeader == 2 ? r->vb[ 1 ] : r->vb[ 2 ] | r->vb[ 3 ] << 8;
     if( iWant > PACKETSIZE ) { r->iLen = 0; return FALSE; }
     return r->iLen >= iWant;
 }
 
-// A command before the start of BtHost.c. Returns the length of the answer (without its status), -1 = failed
+/**
+ *  명령을 보내고 그 답을 기다리기 (최대 2초, BtHost.c를 시작하기 전에만)
+ *
+ *  입력   : wOp (WORD) - 명령 번호
+ *           p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *           iCapacity (int) - 답 버퍼의 크기
+ *  출력   : pbAnswer (BYTE*) - 답
+ *  반환   : int - 답의 바이트 수, 실패하면 -1
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → Ask()
+ *  호출하는 곳 : StartRealtek(), StartAdapter(), Bluetooth_Task()
+ *  호출하는 함수 : memcpy(), SendCommand(), GetTickCount(), Receive(), Sleep()
+ */
 static int Ask( WORD wOp, const BYTE* p, int n, BYTE* pbAnswer, int iCapacity )
 {
     BYTE vb[ 258 ];
     BOOL bWork;
+    // [비트] 명령 번호를 낮은 바이트부터 넣는다
     vb[ 0 ] = ( BYTE ) wOp; vb[ 1 ] = ( BYTE )( wOp >> 8 ); vb[ 2 ] = ( BYTE ) n;
     if( n ) memcpy( vb + 3, p, n );
     if( SendCommand( vb, n + 3 ) == FALSE ) return -1;
@@ -222,7 +343,9 @@ static int Ask( WORD wOp, const BYTE* p, int n, BYTE* pbAnswer, int iCapacity )
         const BYTE* e = gs_stEvent.vb;
         int iLen = e[ 1 ] + 2;
         gs_stEvent.iLen = 0;
+        // [비트] 0x0F = 명령 상태 이벤트. 같은 명령이고 오류면 실패다
         if( e[ 0 ] == 0x0F && iLen >= 6 && ( e[ 4 ] | e[ 5 ] << 8 ) == wOp && e[ 2 ] ) return -1;
+        // [비트] 0x0E = 명령 완료 이벤트. 같은 명령의 답만 받는다
         if( e[ 0 ] != 0x0E || iLen < 6 || ( e[ 3 ] | e[ 4 ] << 8 ) != wOp ) continue;
         if( e[ 5 ] ) return -1;
         iLen -= 6;
@@ -235,6 +358,17 @@ static int Ask( WORD wOp, const BYTE* p, int n, BYTE* pbAnswer, int iCapacity )
 
 // ---------------------------------------------------------------------------------------------- Realtek
 
+/**
+ *  드라이브의 WinApps/Drivers 폴더에서 펌웨어 파일 읽기
+ *
+ *  입력   : pcName (const char*) - 칩 이름
+ *           pcEnd (const char*) - 파일 이름의 뒷부분
+ *  출력   : piSize (int*) - 바이트 수
+ *  반환   : BYTE* - 파일 내용 (다 쓰면 FreeMemory), 없으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → StartRealtek() → ReadFirmware()
+ *  호출하는 곳 : StartRealtek()
+ *  호출하는 함수 : VFS_CopyVolumeSnapshot(), sprintf(), VFS_GetFileSize(), AllocateMemory(), VFS_ReadFile(), FreeMemory()
+ */
 static BYTE* ReadFirmware( const char* pcName, const char* pcEnd, int* piSize )
 {
     VFS_VOLUME_INFO vstVolume[ VFS_MAX_VOLUMES ];
@@ -254,9 +388,19 @@ static BYTE* ReadFirmware( const char* pcName, const char* pcEnd, int* piSize )
     return NULL;
 }
 
-// FALSE = it cannot work, pcText tells why
+/**
+ *  Realtek 칩에 펌웨어 올리기 (252바이트씩)
+ *
+ *  입력   : pbVersion (const BYTE*) - 칩의 버전 정보
+ *  출력   : pcText (char*) - 실패한 까닭
+ *  반환   : BOOL - 쓸 수 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → StartRealtek()
+ *  호출하는 곳 : StartAdapter()
+ *  호출하는 함수 : BtRtl_Name(), Ask(), Sleep(), ReadFirmware(), sprintf(), AllocateMemory(), BtRtl_Program(), memcpy(), DebugLog_Write(), FreeMemory()
+ */
 static BOOL StartRealtek( const BYTE* pbVersion, char* pcText )
 {
+    // [비트] 두 바이트씩 합친다
     WORD wHci = pbVersion[ 1 ] | pbVersion[ 2 ] << 8, wLmp = pbVersion[ 6 ] | pbVersion[ 7 ] << 8;
     const char* pcName = BtRtl_Name( wLmp, wHci, pbVersion[ 0 ] );
     BYTE bRom = 0, vb[ 253 ];
@@ -287,6 +431,7 @@ static BOOL StartRealtek( const BYTE* pbVersion, char* pcText )
     {
         int k = iSize - at < 252 ? iSize - at : 252;
         vb[ 0 ] = ( BYTE )( i < 0x80 ? i : ( i - 1 ) % 0x7F + 1 );
+        // [비트] 비트 7 = 마지막 조각
         if( at + k == iSize ) vb[ 0 ] |= 0x80;              // the last one
         memcpy( vb + 1, pbCode + at, k );
         at += k;
@@ -306,14 +451,35 @@ static BOOL StartRealtek( const BYTE* pbVersion, char* pcText )
 
 // ---------------------------------------------------------------------------------------------- calls of BtHost.c
 
+/**
+ *  BtHost.c가 부르는 함수: 명령 보내기
+ *
+ *  입력   : p (const BYTE*) - 데이터
+ *           n (int) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → [gs_stOps] OpCommand()
+ *  등록된 표 : gs_stOps
+ *  호출하는 함수 : SendCommand()
+ */
 static void OpCommand( const BYTE* p, int n ) { SendCommand( p, n ); }
 
-// Numbers for keys: everything that is hard to guess goes through SHA-256
+/**
+ *  BtHost.c가 부르는 함수: 암호 키에 쓸, 짐작할 수 없는 수 만들기
+ *
+ *  기능   : CPU의 난수 명령과 시계 값 등을 SHA-256으로 섞는다
+ *  입력   : n (int) - 바이트 수
+ *  출력   : p (BYTE*) - 난수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → [gs_stOps] OpRandom()
+ *  등록된 표 : gs_stOps
+ *  호출하는 함수 : smb_hash_init(), smb_hash_add(), smb_hash_end(), memcpy()
+ */
 static void OpRandom( BYTE* p, int n )
 {
     static BYTE s_vbPool[ 32 ];
     DWORD a, b, c, d;
     __asm__ volatile( "cpuid" : "=a"( a ), "=b"( b ), "=c"( c ), "=d"( d ) : "a"( 1 ), "c"( 0 ) );
+    // [비트] CPUID의 비트 30 = rdrand 명령이 있다
     BOOL bRdRand = ( c >> 30 & 1 ) != 0;
     while( n > 0 )
     {
@@ -324,12 +490,14 @@ static void OpRandom( BYTE* p, int n )
         {
             DWORD lo, hi;
             __asm__ volatile( "rdtsc" : "=a"( lo ), "=d"( hi ) );
+            // [비트] 64비트로 합친 CPU 시계
             v[ i ] = ( QWORD ) hi << 32 | lo;
             if( bRdRand && i < 4 )
             {
                 QWORD r = 0;
                 BYTE ok = 0;
                 for( int t = 0 ; t < 10 && ok == 0 ; t++ ) __asm__ volatile( "rdrand %0; setc %1" : "=r"( r ), "=qm"( ok ) : : "cc" );
+                // [비트] 난수를 더 섞는다
                 v[ i ] ^= r;
             }
         }
@@ -347,11 +515,33 @@ static void OpRandom( BYTE* p, int n )
     }
 }
 
+/**
+ *  BtHost.c가 부르는 함수: 키보드 보고 넣기
+ *
+ *  입력   : pbReport (const BYTE*) - 보고 (8바이트)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → [gs_stOps] OpKeyboard()
+ *  등록된 표 : gs_stOps
+ *  호출하는 함수 : usb_hidKeyboardInput()
+ */
 static void OpKeyboard( const BYTE* pbReport ) { usb_hidKeyboardInput( pbReport ); }
 
+/**
+ *  BtHost.c가 부르는 함수: 마우스 움직임 넣기
+ *
+ *  입력   : x (int) - X 이동
+ *           y (int) - Y 이동
+ *           bButtons (BYTE) - 버튼 비트
+ *           iWheel (int) - 휠 이동
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → [gs_stOps] OpMouse()
+ *  등록된 표 : gs_stOps
+ *  호출하는 함수 : AccumulateMouseDataAndPutQueueUSBWheel()
+ */
 static void OpMouse( int x, int y, BYTE bButtons, int iWheel )
 {
     BYTE bStatus = 0;
+    // [비트] 비트 0, 1, 2 = 왼쪽, 오른쪽, 가운데 버튼
     if( bButtons & 1 ) bStatus |= MOUSE_LBUTTONDOWN;
     if( bButtons & 2 ) bStatus |= MOUSE_RBUTTONDOWN;
     if( bButtons & 4 ) bStatus |= MOUSE_MBUTTONDOWN;
@@ -366,6 +556,15 @@ static void OpMouse( int x, int y, BYTE bButtons, int iWheel )
     }
 }
 
+/**
+ *  BtHost.c가 부르는 함수: 음량 키 처리하기
+ *
+ *  입력   : wUsage (WORD) - 키 번호 (0xE2 음소거, 0xE9 크게, 0xEA 작게)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → [gs_stOps] OpMedia()
+ *  등록된 표 : gs_stOps
+ *  호출하는 함수 : HDA_GetVolume(), HDA_SetMute(), HDA_IsMuted(), HDA_SetVolume()
+ */
 static void OpMedia( WORD wUsage )
 {
     int v = HDA_GetVolume();
@@ -378,8 +577,26 @@ static void OpMedia( WORD wUsage )
     }
 }
 
+/**
+ *  BtHost.c가 부르는 함수: 등록 정보를 저장하라고 표시하기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → [gs_stOps] OpSave()
+ *  등록된 표 : gs_stOps
+ */
 static void OpSave( void ) { gs_bSave = TRUE; }
 
+/**
+ *  BtHost.c가 부르는 함수: 연결, 끊김, 배터리 부족을 알림으로 보이기
+ *
+ *  입력   : iWhat (int) - 알림의 종류
+ *           d (const BTDEVICE*) - 블루투스 장치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → [gs_stOps] OpNote()
+ *  등록된 표 : gs_stOps
+ *  호출하는 함수 : sprintf(), DebugLog_Write(), Notify_Post()
+ */
 static void OpNote( int iWhat, const BTDEVICE* d )
 {
     static const char* const vpcText[] = { "연결되었습니다.", "연결이 끊어졌습니다.", "배터리가 얼마 남지 않았습니다.",
@@ -390,12 +607,31 @@ static void OpNote( int iWhat, const BTDEVICE* d )
     Notify_Post( "블루투스", vc, NULL, 0 );
 }
 
+/**
+ *  BtHost.c가 부르는 함수: 로그 남기기
+ *
+ *  입력   : pcText (const char*) - 화면에 보일 글
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → [gs_stOps] OpLog()
+ *  등록된 표 : gs_stOps
+ *  호출하는 함수 : DebugLog_Write()
+ */
 static void OpLog( const char* pcText ) { DebugLog_Write( "BT", "%s", pcText ); }
 
 static const BTOPS gs_stOps = { OpCommand, SendData, OpRandom, OpKeyboard, OpMouse, OpMedia, OpSave, OpNote, OpLog };
 
 // ---------------------------------------------------------------------------------------------- the task
 
+/**
+ *  어댑터를 처음 상태로 만들고, 칩을 확인하고, 블루투스를 시작하기
+ *
+ *  입력   : 없음
+ *  출력   : pcText (char*) - 어댑터의 이름이나 실패한 까닭
+ *  반환   : BOOL - 시작했으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter()
+ *  호출하는 곳 : Bluetooth_Task()
+ *  호출하는 함수 : memset(), Lock(), Unlock(), Ask(), sprintf(), DebugLog_Write(), StartRealtek(), strlen(), FindDrive(), Sleep() 외 3개
+ */
 static BOOL StartAdapter( char* pcText )
 {
     BYTE vb[ 16 ];
@@ -413,12 +649,15 @@ static BOOL StartAdapter( char* pcText )
         n = Ask( 0x1001, NULL, 0, vb, sizeof( vb ) );
     }
     if( n < 8 ) { sprintf( pcText, "어댑터가 대답하지 않습니다." ); return FALSE; }
+    // [비트] 두 바이트를 합친 제조사 번호
     WORD wMaker = vb[ 4 ] | vb[ 5 ] << 8;
+    // [비트] 두 바이트씩 합쳐 로그에 남긴다
     DebugLog_Write( "BT", "version=%d rev=%x maker=%x sub=%x", vb[ 0 ], vb[ 1 ] | vb[ 2 ] << 8, wMaker, vb[ 6 ] | vb[ 7 ] << 8 );
     static const char* const vpcVersion[] = { "1.0", "1.1", "1.2", "2.0", "2.1", "3.0", "4.0", "4.1", "4.2", "5.0", "5.1", "5.2", "5.3", "5.4", "6.0" };
     sprintf( pcText, "%s 블루투스 %s", wMaker == 0x5D ? "Realtek" : wMaker == 2 ? "Intel" : wMaker == 10 ? "Cambridge" : wMaker == 15 ? "Broadcom" :
              wMaker == 70 ? "MediaTek" : wMaker == 29 || wMaker == 69 ? "Qualcomm" : "USB", vb[ 0 ] < 15 ? vpcVersion[ vb[ 0 ] ] : "" );
     if( wMaker == 0x5D && StartRealtek( vb, pcText ) == FALSE ) return FALSE;
+    // [비트] 주소의 여섯 바이트가 모두 0이면 펌웨어가 없어서 쓸 수 없는 칩이다
     if( Ask( 0x1009, NULL, 0, vb, 6 ) < 6 || ( vb[ 0 ] | vb[ 1 ] | vb[ 2 ] | vb[ 3 ] | vb[ 4 ] | vb[ 5 ] ) == 0 )
     {
         sprintf( pcText + strlen( pcText ), ": 이 칩은 아직 쓸 수 없습니다 (펌웨어 필요)." );
@@ -431,6 +670,15 @@ static BOOL StartAdapter( char* pcText )
     return TRUE;
 }
 
+/**
+ *  줄 세워 둔 부탁 처리하기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → DoRequests()
+ *  호출하는 곳 : Bluetooth_Task()
+ *  호출하는 함수 : Lock(), Unlock(), BtHost_Scan(), BtHost_Pair(), BtHost_CancelPair(), BtHost_Connect(), BtHost_Remove()
+ */
 static void DoRequests( void )
 {
     while( gs_iRequests > 0 )
@@ -448,6 +696,16 @@ static void DoRequests( void )
     }
 }
 
+/**
+ *  블루투스 태스크의 본체
+ *
+ *  기능   : 어댑터가 꽂히고 빠지는 것, 설정에서 켜고 끄는 것, 받은 이벤트와 데이터, 부탁, 저장을 되풀이해 처리한다. 오류가 많으면 15초 뒤 다시 시작한다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task()
+ *  호출하는 곳 : ApplicationPanelGUITask()(주소를 넘김)
+ *  호출하는 함수 : Lock(), Unlock(), usb_acquireDevicePtr(), BtHost_Stop(), DebugLog_Write(), SavePairs(), Show(), Sleep(), Ask(), usb_releaseDevice() 외 9개
+ */
 void Bluetooth_Task( void )
 {
     enum { OFF, RUNS, BROKEN } eState = OFF;
@@ -508,6 +766,7 @@ void Bluetooth_Task( void )
         while( Receive( &gs_stEvent, &bWork ) ) { gs_stEvent.iLen = 0; BtHost_Event( gs_stEvent.vb, gs_stEvent.vb[ 1 ] + 2 ); }
         while( Receive( &gs_stData, &bWork ) )
         {
+            // [비트] 데이터 묶음의 길이 + 머리 4바이트
             int n = ( gs_stData.vb[ 2 ] | gs_stData.vb[ 3 ] << 8 ) + 4;
             gs_stData.iLen = 0;
             BtHost_Data( gs_stData.vb, n );

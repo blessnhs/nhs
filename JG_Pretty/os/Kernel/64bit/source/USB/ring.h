@@ -1,3 +1,8 @@
+/**
+ *  파일 : USB/ring.h
+ *
+ *  전체 기능 : 끝이 처음과 이어진 목록의 구조체와 함수 선언
+ */
 #ifndef RING_H
 #define RING_H
 

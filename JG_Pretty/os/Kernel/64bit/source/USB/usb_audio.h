@@ -1,3 +1,8 @@
+/**
+ *  파일 : USB/usb_audio.h
+ *
+ *  전체 기능 : USB 소리 장치(UAC)의 상수, 구조체, 함수 선언
+ */
 #ifndef USB_AUDIO_H
 #define USB_AUDIO_H
 

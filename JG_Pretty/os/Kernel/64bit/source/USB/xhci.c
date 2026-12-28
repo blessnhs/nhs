@@ -2,6 +2,21 @@
 *  license and disclaimer for the use of this source code as per statement below
 *  Lizenz und Haftungsausschluss f泥큥 die Verwendung dieses Sourcecodes siehe unten
 */
+/**
+ *  파일 : USB/xhci.c
+ *
+ *  전체 기능 : USB 3 컨트롤러(xHCI) 드라이버
+ *    컨트롤러와 드라이버는 메모리에 있는 원형 목록(링)으로 일을 주고받는다. 목록의 한 칸을 TRB(16바이트)라고 한다
+ *      - 명령 링: 슬롯 만들기, 주소 정하기, 엔드포인트 설정 같은 명령
+ *      - 전송 링: 엔드포인트마다 하나. 보내고 받을 버퍼의 주소를 넣는다
+ *      - 이벤트 링: 컨트롤러가 결과를 적는 곳
+ *    새 칸은 cycle 비트로 알아본다. 링을 한 바퀴 돌 때마다 이 비트의 뜻이 뒤집힌다
+ *    칸을 넣은 뒤 도어벨 레지스터에 쓰면 컨트롤러가 읽기 시작한다
+ *    장치마다 슬롯 번호가 있고, 슬롯과 엔드포인트의 상태는 컨텍스트라는 메모리 구조체에 있다
+ *    PrettyOS 프로젝트의 코드를 바탕으로 한다 (라이선스는 파일 끝에 있다)
+ *
+ *  이 파일을 쓰는 곳 : USB/usb_hc.c, DebugLog.c, FileExplorer.c, USB/usb_hub.c, USB/usb_video.c, USB/usb.c, Bluetooth.c
+ */
 
 #include "xhci.h"
 #include "usb_hub.h"
@@ -12,11 +27,22 @@
 
 static list_t xhci = list_init();
 
+/**
+ *  정해진 배수의 주소에서 시작하는 메모리 얻기 (0으로 채움)
+ *
+ *  입력   : size (size_t) - 바이트 수
+ *           align (size_t) - 배수 (64보다 작으면 64)
+ *  반환   : void* - 메모리, 실패하면 0. 풀 수 없다
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hc_install() → xhci_install() → xhci_start() → xhci_startHC() → xhci_allocAligned()
+ *  호출하는 곳 : xhci_startHC(), xhci_prepareEventRing()
+ *  호출하는 함수 : AllocateMemory(), memset()
+ */
 static void* xhci_allocAligned(size_t size, size_t align)
 {
     if (align < 64) align = 64;
     uint8_t* raw = (uint8_t*)AllocateMemory(size + align);
     if (!raw) return 0;
+    // [비트] align - 1을 더하고 아래 비트를 지워 align의 배수로 올린다
     void* aligned = (void*)(((uintptr_t)raw + (align - 1)) & ~(uintptr_t)(align - 1));
     memset(aligned, 0, size);
     return aligned;
@@ -27,19 +53,50 @@ static void* xhci_allocAligned(size_t size, size_t align)
 #define XHCI_WAIT_MS(condition, ms) \
     do { for (unsigned waited_ = 0; !(condition) && waited_ < (ms); waited_++) usb_delayMs(1); } while (0)
 
-// The xHC writes the device context with 32 or 64 byte entries; entry 0 is the slot,
-// entry DCI the endpoint.
+/**
+ *  컨트롤러가 적은 슬롯 상태 얻기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *  반환   : xhci_slotContext_t* - 슬롯 컨텍스트
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_XHCI] xhci_pollDisk() → xhci_detectDevice() → xhci_outSlot()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_setupTransaction() → xhci_setupTransaction() → xhci_outSlot()
+ *  호출하는 곳 : xhci_detectDevice(), xhci_configureHubSlot(), xhci_setupTransaction(), xhci_showStates()
+ */
 static xhci_slotContext_t* xhci_outSlot(xhci_t* x, uint8_t slotNr)
 {
     return (xhci_slotContext_t*)x->devContextPtr[slotNr-1];
 }
 
+/**
+ *  컨트롤러가 적은 엔드포인트 상태 얻기
+ *
+ *  기능   : 한 칸의 크기는 컨트롤러에 따라 32바이트이거나 64바이트다
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *           DCI (uint8_t) - 엔드포인트 번호 (1 = 제어, 짝수 = 보내기, 홀수 = 받기)
+ *  반환   : xhci_endpointContext_t* - 엔드포인트 컨텍스트
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_getEndpointState() → xhci_outEndpoint()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_setupTransaction() → xhci_setupTransaction() → xhci_outEndpoint()
+ *  호출하는 곳 : xhci_getEndpointState(), xhci_stopAndFlushEndpoint(), xhci_setupTransaction(), xhci_showStates()
+ */
 static xhci_endpointContext_t* xhci_outEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI)
 {
     return (xhci_endpointContext_t*)((uint8_t*)x->devContextPtr[slotNr-1] + DCI * x->contextSize);
 }
 
-// Physical address of the input context in the layout of this controller
+/**
+ *  명령에 넘길 입력 컨텍스트의 주소
+ *
+ *  기능   : 드라이버는 32바이트 칸으로 만들어 두고, 64바이트 칸을 쓰는 컨트롤러면 옮겨 적은 사본을 쓴다
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *  반환   : uint32_t - 물리 주소
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_XHCI] xhci_pollDisk() → xhci_detectDevice() → xhci_Address_Device_Command() → xhci_inputContextPhys()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_setupTransaction() → xhci_setupTransaction() → xhci_Address_Device_Command() → xhci_inputContextPhys()
+ *  호출하는 곳 : xhci_Address_Device_Command(), xhci_Configure_Endpoint_Command(), xhci_Evaluate_Context_Command()
+ *  호출하는 함수 : paging_getPhysAddr(), memcpy()
+ */
 static uint32_t xhci_inputContextPhys(xhci_t* x, uint8_t slotNr)
 {
     if (x->contextSize == 32)
@@ -92,6 +149,16 @@ static volatile DWORD xhciDetectedControllers;
 static volatile DWORD xhciLastCommandError;
 static volatile DWORD xhciProbeCount, xhciSlotCount, xhciSetupCount;
 
+/**
+ *  부팅 화면에 보여 줄 진단 값 모으기
+ *
+ *  입력   : 없음
+ *  출력   : values (DWORD*) - 컨트롤러 수, 동작 중인 수, 포트 상태별 개수, 마지막 오류 등 12개
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → xhci_read_diagnostics()
+ *           또는 CPU 인터럽트 → ISRTimer → TimerHandler() → DebugLog_OnTimerTick() → DebugLog_TriggerFreezeDump() → xhci_read_diagnostics()
+ *  호출하는 곳 : DebugLog_Init(), dbg_draw_freeze_banner(), DebugLog_TriggerFreezeDump(), fe_list_directory()
+ */
 void xhci_read_diagnostics(DWORD* values)
 {
     values[0] = xhciDetectedControllers;
@@ -104,19 +171,34 @@ void xhci_read_diagnostics(DWORD* values)
     {
         const xhci_t* controller = item->data;
         values[1]++;
+        // [비트] HCH(멈춤)가 0이면 동작 중이다
         if (!(controller->OpRegs->status & STS_HCH)) values[2]++;
+        // [비트] 비트 2 = 컨텍스트 한 칸이 64바이트
         if (controller->CapRegs->hccparams1 & BIT(2)) values[3]++;
         for (unsigned i = 0; i < controller->hc.rootPortCount; i++)
         {
             uint32_t state = controller->OpRegs->PortReg[i].portsc;
             values[4]++;
+            // [비트] 전원이 들어온 포트
             if (state & PORT_PP) values[5]++;
+            // [비트] 장치가 꽂힌 포트
             if (state & PORT_CCS) values[6]++;
+            // [비트] 쓸 수 있게 된 포트
             if (state & PORT_PED) values[7]++;
         }
     }
 }
 
+/**
+ *  PCI에서 찾은 xHCI 컨트롤러 초기화
+ *
+ *  기능   : 레지스터 주소를 구하고, 포트 구조체를 만들고, 컨트롤러를 시작한다
+ *  입력   : PCIdev (pciDev_t*) - PCI 장치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → usb_hc_install() → xhci_install()
+ *  호출하는 곳 : usb_hc_install()
+ *  호출하는 함수 : list_alloc_elem(), pci_aquireMemoryForMMIO(), printf(), hc_constructRootPorts(), list_append_elem(), xhci_analyze(), xhci_start()
+ */
 void xhci_install(pciDev_t* PCIdev)
 {
     xhciDetectedControllers++;
@@ -142,13 +224,16 @@ void xhci_install(pciDev_t* PCIdev)
 
     x->CapRegs     = (xhci_CapRegs_t*)x->bar;
     x->OpRegs      = (xhci_OpRegs_t*)(x->bar + x->CapRegs->caplength);
+    // [비트] 아래 5비트는 예약된 비트라 지운다
     x->RuntimeRegs = (xhci_RuntimeRegs_t*)(x->bar + (x->CapRegs->rtsoff & ~0x1FU));
+    // [비트] 아래 2비트는 예약된 비트라 지운다
     x->DoorbellRegs = (xhci_DoorbellRegs_t*)(x->bar + (x->CapRegs->dboff & ~0x3U));
 
     uint8_t rootPorts = BYTE4(x->CapRegs->hcsparams1);
     if (rootPorts > MAX_HC_PORTS) rootPorts = MAX_HC_PORTS;
     hc_constructRootPorts(&x->hc, rootPorts, &USB_XHCI); // Number of Ports 24:31
     printf("\nxHCI USB 3.0 Controller Initialized (Ports=%u, MaxSlots=%u)\n",
+           // [비트] HCSPARAMS1의 비트 7~0 = 쓸 수 있는 슬롯 수
            x->hc.rootPortCount, (uint8_t)(x->CapRegs->hcsparams1 & 0xFF));
 
     list_append_elem(&xhci, elem);
@@ -164,21 +249,44 @@ void xhci_install(pciDev_t* PCIdev)
 //    task_passStackParameter(thread, &x, sizeof(x));
 //    scheduler_insertTask(thread);
 }
+/**
+ *  포트 레지스터에 다시 써도 되는 값 만들기
+ *
+ *  기능   : PORTSC에는 1을 쓰면 지워지거나 동작이 시작되는 비트가 있어, 그 비트를 모두 0으로 한다
+ *  입력   : portsc (uint32_t) - 읽은 값
+ *  반환   : uint32_t - 다시 써도 되는 값
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_XHCI] xhci_pollDisk() → xhci_portCheck() → xhci_portsc_preserve()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → [USB_XHCI] xhci_pollDisk() → xhci_portCheck() → xhci_portsc_preserve()
+ *  호출하는 곳 : xhci_power_root_ports(), xhci_warmReset(), xhci_start(), xhci_detectDevice(), xhci_portCheck()
+ */
 static uint32_t xhci_portsc_preserve(uint32_t portsc)
 {
     // Do not echo write-one-to-clear status or initiate another port operation.
+    // [비트] 바뀜 표시(비트 23~17), PED(비트 1), PR(비트 4), LWS(비트 16), WPR(비트 31)을 지운다
     return portsc & ~(0x00FE0000U | PORT_PED | PORT_PR | PORT_WPR | PORT_LWS);
 }
 
+/**
+ *  전원이 꺼진 포트 켜기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → usb_hc_install() → xhci_install() → xhci_start() → xhci_power_root_ports()
+ *  호출하는 곳 : xhci_start()
+ *  호출하는 함수 : xhci_portsc_preserve(), usb_delayMs()
+ */
 static void xhci_power_root_ports(xhci_t* x)
 {
+    // [비트] 비트 3이 1인 컨트롤러만 포트 전원을 끄고 켤 수 있다
     if (!(x->CapRegs->hccparams1 & BIT(3))) return; // Port Power Control
     bool powered = false;
     for (unsigned port = 0; port < x->hc.rootPortCount; port++)
     {
         uint32_t status = x->OpRegs->PortReg[port].portsc;
+        // [비트] PP(비트 9)가 0이면 전원이 꺼져 있다
         if (!(status & PORT_PP))
         {
+            // [비트] PP를 1로 한다
             x->OpRegs->PortReg[port].portsc = xhci_portsc_preserve(status) | PORT_PP;
             powered = true;
         }
@@ -186,31 +294,51 @@ static void xhci_power_root_ports(xhci_t* x)
     if (powered) usb_delayMs(100);
 }
 
-// Extended capability 2 (Supported Protocol) tells which root ports are USB 3 ports
+/**
+ *  어떤 포트가 USB 3인지 알아내기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → usb_hc_install() → xhci_install() → xhci_start() → xhci_findUSB3Ports()
+ *  호출하는 곳 : xhci_start()
+ *  호출하는 함수 : DebugLog_Write()
+ */
 static void xhci_findUSB3Ports(xhci_t* x)
 {
+    // [비트] 비트 31~16 = 확장 기능 목록의 위치 (4바이트 단위)
     uint32_t offset = (x->CapRegs->hccparams1 >> 16) << 2;
     for (unsigned n = 0; offset && n < 64; n++)
     {
         volatile uint32_t* cap = (volatile uint32_t*)((uint8_t*)x->bar + offset);
         uint32_t head = cap[0];
         if (head == 0xFFFFFFFFU) break;
+        // [비트] 비트 7~0 = 기능 종류 (2 = 지원하는 USB 버전)
         if ((head & 0xFF) == 2)
         {
             uint32_t range = cap[2];
+            // [비트] 비트 7~0 = 첫 포트 번호, 비트 15~8 = 포트 수
             unsigned first = range & 0xFF, count = (range >> 8) & 0xFF;
             DebugLog_Write("XHCI", "PROTOCOL usb%u ports=%u+%u", head >> 24, first, count);
+            // [비트] 비트 31~24 = USB 버전의 큰 자리
             if ((head >> 24) >= 3)
                 for (unsigned port = first; port && port < first + count && port <= MAX_HC_PORTS; port++)
                     x->portIsUSB3[port - 1] = true;
         }
+        // [비트] 비트 15~8 = 다음 기능까지의 거리 (4바이트 단위)
         uint32_t next = (head >> 8) & 0xFF;
         offset = next ? offset + (next << 2) : 0;
     }
 }
 
-// Intel 7/8/9 series: the USB 3 connectors belong to the EHCI controller, without SuperSpeed,
-// until the operating system switches them over.
+/**
+ *  인텔 7/8/9 시리즈에서 USB 3 포트를 EHCI에서 xHCI로 넘기기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → usb_hc_install() → xhci_install() → xhci_start() → xhci_routeIntelPorts()
+ *  호출하는 곳 : xhci_start()
+ *  호출하는 함수 : pci_configRead(), pci_configWrite_dword(), DebugLog_Write(), usb_delayMs()
+ */
 static void xhci_routeIntelPorts(xhci_t* x)
 {
     if (x->PCIdevice->vendorID != 0x8086) return;
@@ -231,27 +359,65 @@ static void xhci_routeIntelPorts(xhci_t* x)
     usb_delayMs(150); // the devices connect again, now to this controller
 }
 
-// The link of a USB 3 port is stuck: SS.Inactive, Compliance Mode or cold attach. The port may
-// still report a connected device. Only a warm reset helps (USB 3.0 10.3.1).
+/**
+ *  USB 3 포트의 연결이 멈춘 상태인가 (웜 리셋이 필요한가)
+ *
+ *  입력   : x (const xhci_t*) - 컨트롤러
+ *           j (uint8_t) - 포트 번호 (0부터)
+ *           portsc (uint32_t) - 포트의 상태
+ *  반환   : bool - 멈췄으면 true
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_XHCI] xhci_pollDisk() → xhci_portCheck() → xhci_linkIsDead()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_isUnplugged() → xhci_linkIsDead()
+ *  호출하는 곳 : xhci_isUnplugged(), xhci_portCheck()
+ */
 static bool xhci_linkIsDead(const xhci_t* x, uint8_t j, uint32_t portsc)
 {
+    // [비트] USB 2 포트이거나 다시 시작하는 중(PR)이면 아니다
     if (!x->portIsUSB3[j] || (portsc & PORT_PR)) return false;
+    // [비트] 비트 8~5 = 연결 상태 (6 = 비활성, 10 = 시험 모드)
     uint32_t link = (portsc >> 5) & 0xF;
+    // [비트] CAS(비트 24): 장치가 있는데 연결이 되지 않았다
     return (portsc & PORT_CAS) || link == 6 || link == 10;
 }
 
+/**
+ *  USB 3 포트를 웜 리셋으로 다시 연결하기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           j (uint8_t) - 포트 번호 (0부터)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_XHCI] xhci_pollDisk() → xhci_portCheck() → xhci_warmReset()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → [USB_XHCI] xhci_pollDisk() → xhci_portCheck() → xhci_warmReset()
+ *  호출하는 곳 : xhci_detectDevice(), xhci_portCheck()
+ *  호출하는 함수 : usb_delayMs(), DebugLog_Write(), xhci_portsc_preserve()
+ */
 static void xhci_warmReset(xhci_t* x, uint8_t j)
 {
     volatile uint32_t* portsc = &x->OpRegs->PortReg[j].portsc;
     DebugLog_Write("XHCI", "WARM_RESET port=%u portsc=0x%X", j + 1, *portsc);
+    // [비트] WPR(비트 31)을 1로 하면 시작한다
     *portsc = xhci_portsc_preserve(*portsc) | PORT_WPR;
+    // [비트] 끝나면 WRC(비트 19)가 1, PR(비트 4)이 0이 된다
     XHCI_WAIT_MS((*portsc & PORT_WRC) && !(*portsc & PORT_PR), 300);
     // The link needs some time to train again
+    // [비트] 장치가 있고(CCS) 쓸 수 있게(PED) 될 때까지 기다린다
     XHCI_WAIT_MS((*portsc & (PORT_CCS | PORT_PED)) == (PORT_CCS | PORT_PED), 200);
+    // [비트] 바뀜 표시는 1을 쓰면 지워진다
     *portsc = xhci_portsc_preserve(*portsc) | PORT_WRC | PORT_PRC | PORT_PLC | PORT_CEC | PORT_CSC;
 }
 
-// True if the root port that leads to the device has lost it
+/**
+ *  장치로 가는 길의 포트에서 뽑혔는가
+ *
+ *  기능   : 허브 아래 장치면 위로 올라가며 컨트롤러의 포트까지 확인한다
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           dev (const usb_device_t*) - USB 장치
+ *  반환   : bool - 뽑혔으면 true
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_isUnplugged()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_bulkIn() → xhci_receiveBulk() → xhci_isUnplugged()
+ *  호출하는 곳 : xhci_waitForTransfer(), xhci_receiveBulk()
+ *  호출하는 함수 : xhci_linkIsDead()
+ */
 static bool xhci_isUnplugged(xhci_t* x, const usb_device_t* dev)
 {
     if (dev->gone) return true;
@@ -264,9 +430,20 @@ static bool xhci_isUnplugged(xhci_t* x, const usb_device_t* dev)
     unsigned portNr = (unsigned)(size_t)port->data;
     if (portNr == 0 || portNr > x->hc.rootPortCount) return false;
     uint32_t portsc = x->OpRegs->PortReg[portNr - 1].portsc;
+    // [비트] CCS(비트 0)가 0이면 꽂혀 있지 않다
     return !(portsc & PORT_CCS) || xhci_linkIsDead(x, (uint8_t)(portNr - 1), portsc);
 }
 
+/**
+ *  컨트롤러 시작하기
+ *
+ *  기능   : BIOS에서 넘겨받기 → 초기화 → 링 만들기 → 시작 → 포트 전원 → 이미 꽂힌 장치 준비
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → usb_hc_install() → xhci_install() → xhci_start()
+ *  호출하는 곳 : xhci_install()
+ *  호출하는 함수 : usb_delayMs(), printf(), xhci_initHC(), xhci_deactivateLegacySupport(), xhci_resetHC(), xhci_findUSB3Ports(), DebugLog_Write(), xhci_startHC(), xhci_prepareSlotsForControlTransfers(), xhci_routeIntelPorts() 외 4개
+ */
 static void xhci_start(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -282,6 +459,7 @@ static void xhci_start(xhci_t* x)
     x->CmdCounter = 0;
     x->EvtCounter = 0;
 
+    // [비트] 비트 2 = 컨텍스트 한 칸이 64바이트
     x->contextSize = (x->CapRegs->hccparams1 & BIT(2)) ? 64 : 32;
     for (j=0; j<MAX_HC_PORTS; j++)
     {
@@ -293,11 +471,13 @@ static void xhci_start(xhci_t* x)
     xhci_initHC(x);
     xhci_deactivateLegacySupport(x); // 7.1 - take the controller from the BIOS before the reset
     xhci_resetHC(x);
+    // [비트] CNR(준비 안 됨)이 0이 될 때까지 기다린다
     XHCI_WAIT_MS(!(x->OpRegs->status & STS_CNR), 1000);
     xhci_findUSB3Ports(x);
     DebugLog_Write("XHCI", "START ven=0x%X dev=0x%X hcc=0x%X ctx=%u ports=%u status=0x%X",
                    x->PCIdevice->vendorID, x->PCIdevice->deviceID, x->CapRegs->hccparams1,
                    x->contextSize, x->hc.rootPortCount, x->OpRegs->status);
+    // [비트] 준비되지 않았거나 초기화가 끝나지 않았으면 포기한다
     if ((x->OpRegs->status & STS_CNR) || (x->OpRegs->command & CMD_RESET))
     {
         xhciLastCommandError = 258;
@@ -305,6 +485,7 @@ static void xhci_start(xhci_t* x)
     }
     xhci_startHC(x);
 
+    // [비트] HCH(멈춤)가 0이면 잘 시작한 것이다
     if (!(x->OpRegs->status & STS_HCH)) // HC not Halted
     {
         xhci_prepareSlotsForControlTransfers(x);
@@ -317,6 +498,7 @@ static void xhci_start(xhci_t* x)
             usb_delayMs(10);
             uint64_t now = 0;
             for (unsigned port = 0; port < x->hc.rootPortCount && port < 64; port++)
+                // [비트] 장치가 꽂힌 포트의 비트를 1로 한다
                 if (x->OpRegs->PortReg[port].portsc & PORT_CCS) now |= 1ULL << port;
             stableMs = (now == connected) ? stableMs + 10 : 0;
             connected = now;
@@ -327,9 +509,11 @@ static void xhci_start(xhci_t* x)
         for (p = 0; p < x->hc.rootPortCount; p++)
         {
             uint32_t portsc = x->OpRegs->PortReg[p].portsc;
+            // [비트] CCS(비트 0): 장치가 꽂혀 있다
             if (portsc & PORT_CCS)
             {
                 // Clear CSC without clearing PED (RW1CS bits must not be inadvertently cleared)
+                // [비트] CSC(비트 17)에 1을 써서 바뀜 표시를 지운다
                 x->OpRegs->PortReg[p].portsc = xhci_portsc_preserve(portsc) | PORT_CSC;
                 xhci_detectDevice(x, p);
                 if (!x->hc.ports.data[p]->device)
@@ -345,6 +529,15 @@ static void xhci_start(xhci_t* x)
     }
 }
 
+/**
+ *  PCI 장치로 켜기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → usb_hc_install() → xhci_install() → xhci_start() → xhci_initHC()
+ *  호출하는 곳 : xhci_start()
+ *  호출하는 함수 : printf(), pci_configRead(), pci_configWrite_word()
+ */
 static void xhci_initHC(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -353,9 +546,19 @@ static void xhci_initHC(xhci_t* x)
 
     // prepare PCI command register
     uint16_t pciCommandRegister = pci_configRead(x->PCIdevice, PCI_COMMAND, 2);
+    // [비트] 메모리 접근과 DMA(버스 마스터)를 켠다
     pci_configWrite_word(x->PCIdevice, PCI_COMMAND, pciCommandRegister | PCI_CMD_MMIO | PCI_CMD_BUSMASTER); // resets status register, sets command register
 }
 
+/**
+ *  컨트롤러를 멈추고 처음 상태로 만들기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → usb_hc_install() → xhci_install() → xhci_start() → xhci_resetHC()
+ *  호출하는 곳 : xhci_start()
+ *  호출하는 함수 : usb_delayMs(), printf()
+ */
 static void xhci_resetHC(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -364,16 +567,29 @@ static void xhci_resetHC(xhci_t* x)
     textColor(TEXT);
   #endif
 
+    // [비트] 실행 비트를 끈다
     x->OpRegs->command &= ~CMD_RUN;  // clear Run-Stop-Bit
 
+    // [비트] HCH(멈춤)가 1이 될 때까지 기다린다
     XHCI_WAIT_MS(x->OpRegs->status & STS_HCH, 100);
 
+    // [비트] 초기화를 시작한다
     x->OpRegs->command |= CMD_RESET; // set Reset-Bit
 
     usb_delayMs(1); // Intel: no register access right after the reset
+    // [비트] 초기화가 끝나면 이 비트가 0이 된다
     XHCI_WAIT_MS((x->OpRegs->command & CMD_RESET) == 0, 1000);
 }
 
+/**
+ *  인터럽트 함수 등록하기 (PCI 인터럽트 선)
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hc_install() → xhci_install() → xhci_start() → xhci_startHC() → xhci_configureInterrupts()
+ *  호출하는 곳 : xhci_startHC()
+ *  호출하는 함수 : irq_installPCIHandler(), xhci_handler()(주소를 넘김)
+ */
 static void xhci_configureInterrupts(xhci_t* x)
 {
     // Use legacy PCI IRQ routing compatible with JG OS IOAPIC + active event ring polling
@@ -382,6 +598,15 @@ static void xhci_configureInterrupts(xhci_t* x)
     irq_installPCIHandler(x->irq, xhci_handler, x->PCIdevice);
 }
 
+/**
+ *  컨트롤러가 쓸 메모리(컨텍스트 표, 링)를 만들고 실행하기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → usb_hc_install() → xhci_install() → xhci_start() → xhci_startHC()
+ *  호출하는 곳 : xhci_start()
+ *  호출하는 함수 : printf(), xhci_allocAligned(), paging_getPhysAddr(), AllocateMemory(), memset(), xhci_configureInterrupts(), xhci_prepareEventRing(), WaitUsingDirectPIT(), xhci_showStatus()
+ */
 static void xhci_startHC(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -394,28 +619,35 @@ static void xhci_startHC(xhci_t* x)
                                      // only for debugging a value other than 0x2 (cf. note below Table 35)
 
     // Program MaxSlotsEn clamped to hardware MaxSlots
+    // [비트] 비트 7~0 = 컨트롤러가 지원하는 슬롯 수
     uint8_t hwMaxSlots = (uint8_t)(x->CapRegs->hcsparams1 & 0xFF);
     uint8_t useSlots = (hwMaxSlots < MAX_HC_SLOTS) ? hwMaxSlots : MAX_HC_SLOTS;
+    // [비트] 비트 7~0에 쓸 슬롯 수를 적는다
     x->OpRegs->config = (x->OpRegs->config & ~0xFFU) | useSlots;
 
     // Program DCBAAP via 32-bit DWORD MMIO writes (QEMU xhci_oper_ops requires 4-byte accesses!)
     x->virt_deviceContextPointerArrayBase = xhci_allocAligned(sizeof(xhci_DeviceContextArray_t), 4096);
     {
         uint64_t dcbaapPhys = (uint64_t)paging_getPhysAddr(x->virt_deviceContextPointerArrayBase);
+        // [비트] 주소의 아래 32비트
         x->OpRegs->dcbaapLo = (uint32_t)(dcbaapPhys & 0xFFFFFFFFULL);
+        // [비트] 주소의 위 32비트
         x->OpRegs->dcbaapHi = (uint32_t)(dcbaapPhys >> 32);
     }
 
     // 6.1 - Scratchpad Buffers (each buffer is 1 page = 4096 bytes, 4KB aligned — NOT 4MB!)
+    // [비트] 컨트롤러가 요구하는 임시 버퍼 수: 비트 31~27이 아래 5비트, 비트 25~21이 위 5비트
     uint16_t MaxScratchpadBuffers = (uint16_t)(((x->CapRegs->hcsparams2 >> 27) & 0x1F) | (((x->CapRegs->hcsparams2 >> 21) & 0x1F) << 5));
     if (MaxScratchpadBuffers > 0)
     {
         uint64_t* ScratchpadBuffersPtr = AllocateMemory(sizeof(uint64_t) * MaxScratchpadBuffers + 64);
+        // [비트] 64의 배수로 올린다
         ScratchpadBuffersPtr = (uint64_t*)(((uintptr_t)ScratchpadBuffersPtr + 63ULL) & ~63ULL);
         uint16_t si;
         for (si = 0; si < MaxScratchpadBuffers; si++)
         {
             BYTE* rawPage = (BYTE*)AllocateMemory(4096 + 4096);
+            // [비트] 4096의 배수로 올린다
             BYTE* alignedPage = (BYTE*)(((uintptr_t)rawPage + 4095ULL) & ~4095ULL);
             memset(alignedPage, 0, 4096);
             ScratchpadBuffersPtr[si] = (uint64_t)paging_getPhysAddr(alignedPage);
@@ -485,15 +717,19 @@ static void xhci_startHC(xhci_t* x)
     // Command Ring Control Register (5.4.5), "crcr" — write as two 32-bit DWORDs!
     x->CmdRingProducerCycleState = true; // PCS
     {
+        // [비트] 비트 0에 cycle 비트의 처음 값을 넣는다
         uint64_t crcrPhys = ((uint64_t)paging_getPhysAddr(x->CmdRingbase)) | (uint64_t)x->CmdRingProducerCycleState;
+        // [비트] 주소의 아래 32비트
         x->OpRegs->crcrLo = (uint32_t)(crcrPhys & 0xFFFFFFFFULL);
+        // [비트] 주소의 위 32비트
         x->OpRegs->crcrHi = (uint32_t)(crcrPhys >> 32);
     }
 
     xhci_configureInterrupts(x);
     xhci_prepareEventRing(x);
 
-    // Write the USBCMD (5.4.1) to turn the host controller ON via setting the Run/Stop (R/S) bit to 占쏙옙占쏙옙 This operation allows the xHC to begin accepting doorbell references.
+    // Write the USBCMD (5.4.1) to turn the host controller ON via setting the Run/Stop (R/S) bit to '1'. This operation allows the xHC to begin accepting doorbell references.
+    // [비트] 실행 비트를 켠다
     x->OpRegs->command |= CMD_RUN; // set Run/Stop bit
     WaitUsingDirectPIT(100); //  IMPORTANT
 
@@ -507,12 +743,25 @@ static void xhci_startHC(xhci_t* x)
 *                                                                                                      *
 *******************************************************************************************************/
 
+/**
+ *  포트에 새로 꽂힌 장치 준비하기
+ *
+ *  기능   : 안정될 때까지 기다리고, 포트를 다시 시작하고, 슬롯을 만들고, hc_setupUSBDevice()로 넘긴다. 실패하면 간격을 늘리며 열 번까지 시도한다
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           j (uint8_t) - 포트 번호 (0부터)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_XHCI] xhci_pollDisk() → xhci_detectDevice()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → [USB_XHCI] xhci_pollDisk() → xhci_detectDevice()
+ *  호출하는 곳 : xhci_start(), xhci_portCheck(), xhci_pollDisk()
+ *  호출하는 함수 : GetTickCount(), usb_delayMs(), xhci_portsc_preserve(), xhci_warmReset(), xhci_Enable_Slot_Command(), xhci_ringDoorbellAndWait_HC(), xhci_resetSlot(), xhci_outSlot(), xhci_Reset_Device_Command(), printf() 외 5개
+ */
 static void xhci_detectDevice(xhci_t* x, uint8_t j)
 {
     if (j >= x->hc.rootPortCount || x->portProbeAttempts[j] >= 10) return;
     if (x->portProbeAttempts[j] >= 3 && GetTickCount() < x->portProbeNext[j]) return;
     x->portProbeAttempts[j]++;
     unsigned attemptNr = x->portProbeAttempts[j];
+    // [비트] 세 번째 실패부터 2초, 4초, 8초로 두 배씩 늘리고 그 뒤에는 10초마다 시도한다
     x->portProbeNext[j] = GetTickCount() + (attemptNr < 3 ? 0U : attemptNr < 6 ? 2000U << (attemptNr - 3) : 10000U);
     xhciProbeCount++;
 
@@ -523,11 +772,14 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
         for (unsigned waited = 0; waited < 500 && stableMs < 100; waited += 10)
         {
             usb_delayMs(10);
+            // [비트] 꽂힌 상태가 이어진 시간을 센다. 떨어지면 처음부터 다시 센다
             stableMs = (x->OpRegs->PortReg[j].portsc & PORT_CCS) ? stableMs + 10 : 0;
         }
         if (stableMs < 100) return;
         // Contact bounce up to here belongs to this attach, not to a new one
+        // [비트] CSC: 그 사이에 꽂힘 상태가 바뀌었다
         if (x->OpRegs->PortReg[j].portsc & PORT_CSC)
+            // [비트] 바뀜 표시를 지운다
             x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(x->OpRegs->PortReg[j].portsc) | PORT_CSC;
     }
 
@@ -535,27 +787,35 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
     // After a failed attempt always: the device may have taken its new address already and then
     // no longer answers at address 0, although the port is still enabled.
     uint32_t psc = x->OpRegs->PortReg[j].portsc;
+    // [비트] 아직 쓸 수 없거나 다시 시도하는 것이면 포트를 다시 시작한다
     if (!(psc & PORT_PED) || attemptNr > 1)
     {
+        // [비트] PRC(다시 시작 끝) 표시를 지운다
         x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(psc) | PORT_PRC;
+        // [비트] PR(비트 4)을 1로 하면 포트를 다시 시작한다
         x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(psc) | PORT_PR;
         // PR may clear before PED is asserted. Wait for the port to become usable.
         for (unsigned attempt = 0; attempt < 300; attempt++)
         {
             uint32_t state = x->OpRegs->PortReg[j].portsc;
+            // [비트] 뽑혔거나, 다시 시작이 끝나 쓸 수 있게 되면 그만 기다린다
             if (!(state & PORT_CCS) || ((state & PORT_PED) && (state & PORT_PRC) && !(state & PORT_PR)))
                 break;
             usb_delayMs(1);
         }
         // Clear PRC
+        // [비트] PRC 표시를 지운다
         x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(x->OpRegs->PortReg[j].portsc) | PORT_PRC;
+        // [비트] USB 3 포트가 쓸 수 있게 되지 않았으면 웜 리셋을 한다
         if (x->portIsUSB3[j] && !(x->OpRegs->PortReg[j].portsc & PORT_PED))
             xhci_warmReset(x, j);
     }
 
     psc = x->OpRegs->PortReg[j].portsc;
+    // [비트] 전원이 없거나 쓸 수 없으면 실패
     if (!(psc & PORT_PP) || !(psc & PORT_PED))
     {
+        // [비트] 260 = 포트를 쓸 수 없음, 259 = 전원이 없음
         xhciLastCommandError = (psc & PORT_PP) ? 260 : 259;
         return;
     }
@@ -563,8 +823,11 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
     // Some controllers report a connect change for the reset itself. A stale CSC would make
     // xhci_portCheck() take the working device for a replugged one.
     psc = x->OpRegs->PortReg[j].portsc;
+    // [비트] 그 사이에 뽑혔으면 그만둔다
     if (!(psc & PORT_CCS)) return;
+    // [비트] CSC: 꽂힘 상태가 바뀌었다
     if (psc & PORT_CSC)
+        // [비트] 바뀜 표시를 지운다
         x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(psc) | PORT_CSC;
 
     // Allocate/Enable a device slot dynamically if this port doesn't have one yet
@@ -592,6 +855,7 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
     }
 
     // Speed IDs above 4 are the faster SuperSpeedPlus rates; only the slot context needs them
+    // [비트] 비트 13~10 = 장치의 속도
     uint8_t portSpeed = (x->OpRegs->PortReg[j].portsc & 0x3C00) >> 10;
     usb_speed_t speed = (portSpeed > USB_SUPERSPEED) ? USB_SUPERSPEED : (usb_speed_t)portSpeed;
     printf("\nxHCI Port %u: device attached (slot=%u, speed=%u)\n", j + 1, slotNr, speed);
@@ -600,6 +864,7 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
     memset(inputContext, 0, sizeof(xhci_InputContext_t));
     xhci_resetSlot(x, slotNr);
 
+    // [비트] 비트 0 = 슬롯, 비트 1 = 0번 엔드포인트의 내용을 넣는다
     inputContext->ICC.A = BIT(0) | BIT(1);
     inputContext->ICC.D = 0; // Drop flags MUST be 0 on Address Device!
 
@@ -638,7 +903,18 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
     }
 }
 
-// Puts all transfer rings of a slot back into their initial state. The slot must be disabled.
+/**
+ *  슬롯의 전송 링을 모두 처음 상태로 되돌리기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *  반환   : 없음
+ *  주의   : 슬롯을 끈 뒤에만 불러야 한다
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_detachHubChildDevice() → xhci_destroyHubChildDevice() → xhci_resetSlotRings()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → xhci_destroyHubChildDevice() → xhci_resetSlotRings()
+ *  호출하는 곳 : xhci_detachRootDevice(), xhci_destroyHubChildDevice()
+ *  호출하는 함수 : memset(), paging_getPhysAddr()
+ */
 static void xhci_resetSlotRings(xhci_t* x, uint8_t slotNr)
 {
     for (uint16_t i = 0; i < NUM_ENDPOINTS; i++)
@@ -648,6 +924,7 @@ static void xhci_resetSlotRings(xhci_t* x, uint8_t slotNr)
         // Restore Link TRB at the end of the ring so replugged devices wrap cleanly
         xhci_LinkTRB_t* linkTrb = (xhci_LinkTRB_t*)(trb + 255);
         linkTrb->RingSegmentPtrLo = paging_getPhysAddr(trb);
+        // [비트] 주소의 위 32비트
         linkTrb->RingSegmentPtrHi = (uint32_t)(((uint64_t)paging_getPhysAddr(trb)) >> 32);
         linkTrb->IntTarget = 0;
         linkTrb->TC = 1;
@@ -671,6 +948,17 @@ static void xhci_resetSlotRings(xhci_t* x, uint8_t slotNr)
     }
 }
 
+/**
+ *  포트에서 뽑힌 장치 정리하기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           j (uint8_t) - 포트 번호 (0부터)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_XHCI] xhci_pollDisk() → xhci_portCheck() → xhci_detachRootDevice()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → [USB_XHCI] xhci_pollDisk() → xhci_portCheck() → xhci_detachRootDevice()
+ *  호출하는 곳 : xhci_detectDevice(), xhci_portCheck()
+ *  호출하는 함수 : usb_quiesceDevice(), usb_destroyHub(), printf(), xhci_Disable_Slot_Command(), xhci_ringDoorbellAndWait_HC(), memset(), xhci_resetSlotRings(), usb_destroyDevice()
+ */
 static void xhci_detachRootDevice(xhci_t* x, uint8_t j)
 {
     hc_port_t* port = x->hc.ports.data[j];
@@ -708,6 +996,16 @@ static void xhci_detachRootDevice(xhci_t* x, uint8_t j)
     port->port.insertedDisk = 0;
 }
 
+/**
+ *  모든 포트의 상태를 확인해 꽂고 뽑은 장치 처리하기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_XHCI] xhci_pollDisk() → xhci_portCheck()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → [USB_XHCI] xhci_pollDisk() → xhci_portCheck()
+ *  호출하는 곳 : xhci_pollDisk()
+ *  호출하는 함수 : printf(), xhci_linkIsDead(), DebugLog_Write(), xhci_detachRootDevice(), GetTickCount(), xhci_warmReset(), xhci_detectDevice(), xhci_portsc_preserve()
+ */
 static void xhci_portCheck(xhci_t* x)
 {
 
@@ -722,7 +1020,9 @@ static void xhci_portCheck(xhci_t* x)
     for (j=0; j<x->hc.rootPortCount; j++)
     {
         uint32_t status = x->OpRegs->PortReg[j].portsc;
+        // [비트] CCS(비트 0): 장치가 꽂혀 있다
         bool attached = (status & PORT_CCS) != 0;
+        // [비트] CSC(비트 17): 꽂힘 상태가 바뀌었다
         bool changed  = (status & PORT_CSC) != 0;
         hc_port_t* port = x->hc.ports.data[j];
 
@@ -741,6 +1041,7 @@ static void xhci_portCheck(xhci_t* x)
             xhci_warmReset(x, j);
             x->portWarmRetry[j] = GetTickCount() + (x->portWarmResets[j] < 3 ? 200 : 5000);
             x->portProbeAttempts[j] = 0;
+            // [비트] 정리한 뒤에도 꽂혀 있으면 새 장치로 준비한다
             if (x->OpRegs->PortReg[j].portsc & PORT_CCS)
                 xhci_detectDevice(x, j);
             continue;
@@ -748,6 +1049,7 @@ static void xhci_portCheck(xhci_t* x)
 
         if (!attached) x->portProbeAttempts[j] = 0;
         if (changed)
+            // [비트] 바뀜 표시를 지운다
             x->OpRegs->PortReg[j].portsc = xhci_portsc_preserve(status) | PORT_CSC; // clear CSC
         else if (attached || !port->device)
             continue;
@@ -779,6 +1081,17 @@ static void xhci_portCheck(xhci_t* x)
 *                                                                                                      *
 *******************************************************************************************************/
 
+/**
+ *  명령 링에 명령 넣기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           pCmd (xhci_LinkTRB_t*) - 명령
+ *  반환   : xhci_LinkTRB_t* - 링에 넣은 위치
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_recoverHaltedEndpoint() → xhci_enqueueCommand()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_stopAndFlushEndpoint() → xhci_enqueueCommand()
+ *  호출하는 곳 : xhci_Enable_Slot_Command(), xhci_Disable_Slot_Command(), xhci_Address_Device_Command(), xhci_recoverHaltedEndpoint(), xhci_stopAndFlushEndpoint(), xhci_Configure_Endpoint_Command(), xhci_Evaluate_Context_Command(), xhci_Reset_Device_Command()
+ *  호출하는 함수 : printf(), paging_getPhysAddr(), usb_lock(), memcpy(), showCounter()
+ */
 static xhci_LinkTRB_t* xhci_enqueueCommand(xhci_t* x, xhci_LinkTRB_t* pCmd)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -819,9 +1132,17 @@ static xhci_LinkTRB_t* xhci_enqueueCommand(xhci_t* x, xhci_LinkTRB_t* pCmd)
     return CmdRingPtr;
 }
 
-// 4.9.3 Command Ring Management
-// Software is responsible for advancing the Enqueue pointer.
-// It does this by toggling the Cycle bit each pass through the Command Ring as it writes Command TRBs.
+/**
+ *  명령 링의 끝 표시하기
+ *
+ *  기능   : 다음 칸의 cycle 비트를 지금과 반대로 해서 컨트롤러가 더 읽지 않게 한다
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_recoverHaltedEndpoint() → xhci_setEnqueueCommandPtr()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_stopAndFlushEndpoint() → xhci_setEnqueueCommandPtr()
+ *  호출하는 곳 : xhci_Enable_Slot_Command(), xhci_Disable_Slot_Command(), xhci_Address_Device_Command(), xhci_recoverHaltedEndpoint(), xhci_stopAndFlushEndpoint(), xhci_Configure_Endpoint_Command(), xhci_Evaluate_Context_Command(), xhci_Reset_Device_Command()
+ *  호출하는 함수 : printf(), memcpy()
+ */
 static void xhci_setEnqueueCommandPtr(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -835,9 +1156,19 @@ static void xhci_setEnqueueCommandPtr(xhci_t* x)
     memcpy(x->virtEnqCmdRingPtr, &cmd, sizeof(xhci_LinkTRB_t));
 }
 
-/*
-5.6: Note: Software shall not write the Doorbell of an endpoint until after it has issued a Configure Endpoint
-Command for the endpoint and received a successful Command Completion Event.*/
+/**
+ *  도어벨 누르기 (새 일이 있다고 알림)
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호. 0이면 명령 링
+ *           target (uint8_t) - 엔드포인트 번호
+ *           streamID (uint16_t) - 스트림 번호 (쓰지 않아 0)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_ringDoorbell_Device()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_scheduleTransfer() → xhci_scheduleTransfer() → xhci_ringDoorbell_Device()
+ *  호출하는 곳 : xhci_ringDoorbellAndWait_HC(), xhci_scheduleTransfer(), xhci_pollTransfer(), xhci_armReceive()
+ *  호출하는 함수 : printf()
+ */
 static void xhci_ringDoorbell_Device(xhci_t* x, uint8_t slotNr, uint8_t target, uint16_t streamID)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -847,9 +1178,21 @@ static void xhci_ringDoorbell_Device(xhci_t* x, uint8_t slotNr, uint8_t target, 
   #endif
 
     __asm__ volatile("mfence" ::: "memory");
+    // [비트] 비트 7~0 = 엔드포인트, 비트 31~16 = 스트림 번호
     x->DoorbellRegs[slotNr].dword = (target | (streamID<<16));
 }
 
+/**
+ *  명령을 시작시키고 끝날 때까지 기다리기 (5초까지)
+ *
+ *  기능   : 시간이 넘으면 명령 링을 멈추고 다시 쓸 수 있게 만든다
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_recoverHaltedEndpoint() → xhci_ringDoorbellAndWait_HC()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_setupTransaction() → xhci_setupTransaction() → xhci_ringDoorbellAndWait_HC()
+ *  호출하는 곳 : xhci_detectDevice(), xhci_detachRootDevice(), xhci_updateEndpointInformation(), xhci_recoverHaltedEndpoint(), xhci_stopAndFlushEndpoint(), xhci_configureHubSlot(), xhci_setupHubChildDevice(), xhci_destroyHubChildDevice() 외 2곳
+ *  호출하는 함수 : usb_delayMs(), xhci_ringDoorbell_Device(), GetTickCount(), xhci_parseEvents(), DebugLog_Write(), paging_getPhysAddr(), Schedule(), usb_unlock()
+ */
 static void xhci_ringDoorbellAndWait_HC(xhci_t* x)
 {
     xhci_ringDoorbell_Device(x, 0, 0, 0); // 4.7, 4.6.1, 5.6
@@ -859,6 +1202,7 @@ static void xhci_ringDoorbellAndWait_HC(xhci_t* x)
     while (__atomic_load_n(&x->CmdPending, __ATOMIC_ACQUIRE) > 0)
     {
         // Actively poll Event Ring so commands complete immediately even before IRQs settle
+        // [비트] EINT(이벤트 있음)는 1을 쓰면 지워진다
         if (x->OpRegs->status & STS_EINT)
             x->OpRegs->status = STS_EINT;
         xhci_parseEvents(x);
@@ -875,14 +1219,20 @@ static void xhci_ringDoorbellAndWait_HC(xhci_t* x)
             // The controller still works on the command and would never start another one:
             // abort it (4.6.1.2) and let the ring go on behind it.
             {
+                // [비트] 비트 0에 cycle 비트를 넣는다
                 uint64_t next = (uint64_t)paging_getPhysAddr(x->virtEnqCmdRingPtr) | (x->CmdRingProducerCycleState ? 1U : 0U);
+                // [비트] CA(비트 2)를 1로 하면 하던 명령을 취소한다
                 x->OpRegs->crcrLo = (uint32_t)next | BIT(2); // CA
+                // [비트] 주소의 위 32비트
                 x->OpRegs->crcrHi = (uint32_t)(next >> 32);
+                // [비트] CRR(비트 3)이 0이 되면 링이 멈춘 것이다
                 XHCI_WAIT_MS(!(x->OpRegs->crcrLo & BIT(3)), 1000);
                 xhci_parseEvents(x); // "aborted" and "ring stopped" events
+                // [비트] 멈췄으면 다음 칸부터 다시 읽게 한다
                 if (!(x->OpRegs->crcrLo & BIT(3)))
                 {
                     x->OpRegs->crcrLo = (uint32_t)next;
+                    // [비트] 주소의 위 32비트
                     x->OpRegs->crcrHi = (uint32_t)(next >> 32);
                 }
             }
@@ -900,6 +1250,20 @@ static void xhci_ringDoorbellAndWait_HC(xhci_t* x)
     usb_unlock(&x->ringLock);
 }
 
+/**
+ *  전송 링에 TRB 하나 넣기
+ *
+ *  기능   : 전송의 첫 칸은 cycle 비트를 반대로 넣어 두고, 전송 전체가 준비된 뒤에 바로잡는다
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           pTransfer (xhci_xfer_NormalTRB_t*) - 넣을 TRB
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *           DCI (uint8_t) - 엔드포인트 번호 (1 = 제어, 짝수 = 보내기, 홀수 = 받기)
+ *  반환   : xhci_xfer_NormalTRB_t* - 링에 넣은 위치
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_enqueueTransfer()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_outTransaction() → xhci_outTransaction() → xhci_enqueueTransfer()
+ *  호출하는 곳 : xhci_setupTransaction(), xhci_inTransaction(), xhci_outTransaction(), xhci_pollTransfer(), xhci_armReceive()
+ *  호출하는 함수 : printf(), paging_getPhysAddr(), memcpy(), showCounter(), DebugLog_Write()
+ */
 static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTRB_t* pTransfer, uint8_t slotNr, uint8_t DCI)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -943,6 +1307,7 @@ static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTR
     dstDw[1] = srcDw[1];
     dstDw[2] = srcDw[2];
     __asm__ volatile("sfence" ::: "memory");
+    // [비트] 첫 칸이면 비트 0(cycle)을 뒤집어 컨트롤러가 아직 읽지 못하게 한다
     dstDw[3] = firstTRB ? srcDw[3] ^ 1U : srcDw[3];
 
     x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr++;
@@ -967,7 +1332,18 @@ static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTR
     return destination;
 }
 
-// Marks the end of the ring, then hands the finished transfer to the xHC
+/**
+ *  전송 링의 끝을 표시하고 전송을 컨트롤러에 넘기기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *           DCI (uint8_t) - 엔드포인트 번호 (1 = 제어, 짝수 = 보내기, 홀수 = 받기)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_setEnqueueTransferPtr()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_scheduleTransfer() → xhci_scheduleTransfer() → xhci_setEnqueueTransferPtr()
+ *  호출하는 곳 : xhci_scheduleTransfer(), xhci_pollTransfer(), xhci_armReceive()
+ *  호출하는 함수 : printf(), memcpy()
+ */
 static void xhci_setEnqueueTransferPtr(xhci_t* x, uint8_t slotNr, uint8_t DCI)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -985,6 +1361,7 @@ static void xhci_setEnqueueTransferPtr(xhci_t* x, uint8_t slotNr, uint8_t DCI)
     {
         volatile uint32_t* dw = (volatile uint32_t*)(uintptr_t)ep->tdHeld;
         __asm__ volatile("sfence" ::: "memory");
+        // [비트] 첫 칸의 비트 0(cycle)을 올바른 값으로 바꾸면 컨트롤러가 전송 전체를 읽을 수 있다
         dw[3] = (dw[3] & ~1U) | (ep->tdHeldCycle ? 1U : 0U);
         ep->tdHeld = 0;
     }
@@ -997,25 +1374,39 @@ static void xhci_setEnqueueTransferPtr(xhci_t* x, uint8_t slotNr, uint8_t DCI)
 *                                                                                                      *
 *******************************************************************************************************/
 
+/**
+ *  주소 정하기 명령에 넣을 입력 컨텍스트를 기본값으로 만들기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_XHCI] xhci_pollDisk() → xhci_detectDevice() → xhci_resetSlot()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → [USB_XHCI] xhci_pollDisk() → xhci_detectDevice() → xhci_resetSlot()
+ *  호출하는 곳 : xhci_detectDevice(), xhci_setupHubChildDevice()
+ *  호출하는 함수 : paging_getPhysAddr()
+ */
 static void xhci_resetSlot(xhci_t* x, uint8_t slotNr)
 {
     // 6.2.2.1 Address Device Command Usage
-    /*The Input Slot Context is considered 占쎌릸alid占쏙옙by the Address Device Command if:
+    /*The Input Slot Context is considered 'valid' by the Address Device Command if:
     1) the Route String field defines a valid route string,
     2) the Speed field identifies the speed of the device,
-    3) the Context Entries field is set to 占쏙옙占쏙옙(i.e. Only the Control Endpoint Context is valid),
+    3) the Context Entries field is set to '1' (i.e. Only the Control Endpoint Context is valid),
     4) the value of the Root Hub Port Number field is between 1 and MaxPorts,
     5) if the device is LS/FS and connected through a HS hub, then the TT Hub Slot ID field references a Device Slot that is assigned to the HS hub,
     the MTT field indicates whether the HS hub supports Multi-TTs, and the TT Port Number field indicates the correct TT port number on the HS hub,
-    else these fields are cleared to 占쏙옙占쏙옙
+    else these fields are cleared to '0'.
     6) the Interrupter Target field set to a valid value, and
-    7) all other fields are cleared to 占쏙옙占쏙옙*/
+    7) all other fields are cleared to '0'.*/
 
     xhci_InputContext_t* inputContext = x->devInputContextPtr[slotNr-1];
     inputContext->ICC.A = 0;
+    // [비트] 비트 0 = 슬롯의 내용을 넣는다
     inputContext->ICC.A |= BIT(0); // 4.3.3 Device Slot Initialization
+    // [비트] 비트 1 = 0번 엔드포인트의 내용을 넣는다
     inputContext->ICC.A |= BIT(1); // These flags indicate that the Slot Context and the Endpoint 0 Context
                                                     // of the Input Context are affected by the command.
+    // [비트] 넣지 않는 나머지는 모두 빼는 것으로 표시한다
     inputContext->ICC.D = ~inputContext->ICC.A;
 
     xhci_slotContext_t* pSlot = &(inputContext->DC.slotContext);
@@ -1032,32 +1423,33 @@ static void xhci_resetSlot(xhci_t* x, uint8_t slotNr)
         pSlot->MTT = 0, // MTT is set to '1' by software if this is a High-speed hub (Speed = 占쏙옙占쏙옙and Hub = 占쏙옙占쏙옙
         pSlot->hub = 0; // set to '1' by software if this device is a USB hub, or '0' if it is a USB function.
 
-        pSlot->usbDeviceAddress = 0;    // As Input, software shall initialize the field to 占쏙옙占쏙옙
+        pSlot->usbDeviceAddress = 0;    // As Input, software shall initialize the field to '0'
     }
 
     /* 6.2.3.1 Address Device Command Usage (rev. 1.1)
-    The Input Endpoint 0 Context is considered 占쎌릸alid占쏙옙by the Address Device Command if:
+    The Input Endpoint 0 Context is considered 'valid' by the Address Device Command if:
     1) the EP Type field = Control,
     2) the values of the Max Packet Size, Max Burst Size, and the Interval are considered within range for endpoint type and the speed of the device,
     3) the TR Dequeue Pointer field points to a valid Transfer Ring,
-    4) the DCS field = 占쏙옙占쏙옙
-    5) the MaxPStreams field = 占쏙옙占쏙옙 and
+    4) the DCS field = '1',
+    5) the MaxPStreams field = '0' and
     6) all other fields are within the valid range of values.
     */
 
     xhci_endpointContext_t* pEP = inputContext->DC.endpointContext; // pEP[0] is for EP0
     if (pEP)
     {
-        pEP[0].epState = 0;        // As Input, this field is initialized to 占쏙옙占쏙옙by software.
+        pEP[0].epState = 0;        // As Input, this field is initialized to '0' by software.
         pEP[0].epType = 4;         // Control
         pEP[0].maxPacketSize = 8;  // not 512! The default maximum packet size for the Default Control Endpoint, as function of the PORTSC Port Speed field. HS = 64, SS = 512.
         pEP[0].maxBurstSize = 0;   // max number of consecutive USB transactions that should be executed per scheduling opportunity.
-                                    // This is a 占쎌릾ero-based占쏙옙value, where 0 to 15 represents burst sizes of 1 to 16, respectively.
+                                    // This is a 'zero-based' value, where 0 to 15 represents burst sizes of 1 to 16, respectively.
 
         //????????
+        // [비트] TR 위치 칸은 비트 4부터 시작한다 (주소는 16의 배수)
         pEP[0].TRdequeuePtrLo = paging_getPhysAddr(x->slots[slotNr-1]->endpoints[0].virtDeqTransferRingPtr) >> 4; // Start address of first segment of the Default Control EP Transfer (bits 63:4 !!)
         pEP[0].TRdequeuePtrHi = 0;
-        pEP[0].interval = 0;       // The Interval field defines the Interval for polling endpoint for data transfers, expressed in 125 �뿙s units.
+        pEP[0].interval = 0;       // The Interval field defines the Interval for polling endpoint for data transfers, expressed in 125 us units.
                                     // For SuperSpeed bulk and control endpoints, the Interval field shall not be used by the xHC.
         pEP[0].maxPStreams = 0;    // 占쏙옙占쏙옙indicates that Streams are not supported by this endpoint and the Endpoint Context TR Dequeue Pointer field references a Transfer Ring.
         pEP[0].mult = 0;           // This field shall be 占쏙옙占쏙옙for all endpoint types except for SS Isochronous.
@@ -1067,6 +1459,14 @@ static void xhci_resetSlot(xhci_t* x, uint8_t slotNr)
     }
 }
 
+/**
+ *  포트와 슬롯의 연결 정보 비우기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → usb_hc_install() → xhci_install() → xhci_start() → xhci_prepareSlotsForControlTransfers()
+ *  호출하는 곳 : xhci_start()
+ */
 static void xhci_prepareSlotsForControlTransfers(xhci_t* x)
 {
     uint8_t j = 0;
@@ -1079,18 +1479,31 @@ static void xhci_prepareSlotsForControlTransfers(xhci_t* x)
     }
 }
 
+/**
+ *  엔드포인트 하나의 설정을 입력 컨텍스트에 적기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *           ep (usb_endpoint_t*) - 엔드포인트
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → … → usb_sendSCSICommand() → usb_clearFeatureHALT() → xhci_resetEndpointToggle() → xhci_reconfigureEndpoint() → updateEndpointInformation()
+ *           또는 부트로더 → START → Main() → … → [gs_vstPrograms] CameraAppTask() → USB_Video_StartStream() → video_start_stream() → xhci_reconfigureEndpoint() → updateEndpointInformation()
+ *  호출하는 곳 : xhci_updateEndpointInformation(), xhci_reconfigureEndpoint()
+ *  호출하는 함수 : printf(), calculateDCI(), paging_getPhysAddr()
+ */
 static void updateEndpointInformation(xhci_t* x, uint8_t slotNr, usb_endpoint_t* ep)
 {
   #ifdef _XHCI_DIAGNOSIS_
     printf("\nendpoint %u: mps=%u, interval=%u, type=%u", ep->address, ep->mps, ep->interval, ep->type);
   #endif
     uint8_t DCI = calculateDCI(ep);
+    // [비트] 이 엔드포인트의 내용을 넣는다는 표시
     x->devInputContextPtr[slotNr-1]->ICC.A |= BIT(DCI);
 
     xhci_endpointContext_t* pEP = x->devInputContextPtr[slotNr-1]->DC.endpointContext;
     if (pEP) // cf. 4.8.2.3 Bulk Endpoints
     {
-        pEP[DCI - 1].epState = 0; // As Input, this field is initialized to 占쏙옙占쏙옙by software.
+        pEP[DCI - 1].epState = 0; // As Input, this field is initialized to '0' by software.
         switch (ep->type)
         {
             case EP_CONTROL:
@@ -1109,8 +1522,10 @@ static void updateEndpointInformation(xhci_t* x, uint8_t slotNr, usb_endpoint_t*
         if (ep->dir == EP_IN)
             pEP[DCI - 1].epType += 4;
         uint16_t rawMps  = ep->mps;
+        // [비트] 비트 10~0 = 최대 패킷 크기
         uint16_t baseMps = rawMps & 0x07FFU;
         uint8_t  burst   = (ep->type == EP_ISOCHRONOUS || ep->type == EP_INTERRUPT)
+                           // [비트] 비트 12~11 = 한 번에 더 보낼 수 있는 패킷 수
                            ? (uint8_t)((rawMps >> 11) & 0x03U) : 0;
         if (x->devInputContextPtr[slotNr-1]->DC.slotContext.speed >= USB_SUPERSPEED)
         {
@@ -1128,19 +1543,22 @@ static void updateEndpointInformation(xhci_t* x, uint8_t slotNr, usb_endpoint_t*
 
         //???????????
         uint64_t trDeqPhys = (uint64_t)paging_getPhysAddr(x->slots[slotNr-1]->endpoints[DCI - 1].virtEnqTransferRingPtr);
+        // [비트] 주소의 비트 31~4
         pEP[DCI - 1].TRdequeuePtrLo = (uint32_t)(trDeqPhys >> 4);
 
       #ifdef _XHCI_DIAGNOSIS_
         textColor(IMPORTANT);
+        // [비트] 비트 4부터 적힌 값을 주소로 되돌린다
         printf("\npEP[%u].TRdequeuePtrLo (32bit): virt: %X phys: %X", DCI-1, paging_getVirtAddr(pEP[DCI-1].TRdequeuePtrLo<<4), pEP[DCI-1].TRdequeuePtrLo<<4);
         textColor(TEXT);
       #endif
 
+        // [비트] 주소의 위 32비트
         pEP[DCI - 1].TRdequeuePtrHi = (uint32_t)(trDeqPhys >> 32);
         // For SuperSpeed bulk and control endpoints, the Interval field shall not be used by the xHC.
-        pEP[DCI - 1].interval = ep->interval; // The Interval field defines the Interval for polling endpoint for data transfers, expressed in 125 �뿙s units.
-        pEP[DCI - 1].maxPStreams = 0; // 占쏙옙占쏙옙indicates that Streams are not supported by this endpoint and the Endpoint Context TR Dequeue Pointer field references a Transfer Ring.
-        pEP[DCI - 1].mult = 0;        // This field shall be 占쏙옙占쏙옙for all endpoint types except for SS Isochronous.
+        pEP[DCI - 1].interval = ep->interval; // The Interval field defines the Interval for polling endpoint for data transfers, expressed in 125 us units.
+        pEP[DCI - 1].maxPStreams = 0; // '0' indicates that Streams are not supported by this endpoint and the Endpoint Context TR Dequeue Pointer field references a Transfer Ring.
+        pEP[DCI - 1].mult = 0;        // This field shall be '0' for all endpoint types except for SS Isochronous.
         pEP[DCI - 1].errCount = (ep->type == EP_ISOCHRONOUS) ? 0 : 3;
         pEP[DCI - 1].dcs = x->slots[slotNr-1]->endpoints[DCI - 1].TransferRingProducerCycleState ? 1 : 0;
         pEP[DCI - 1].averageTRBLenghth = (ep->type == EP_ISOCHRONOUS)
@@ -1149,6 +1567,17 @@ static void updateEndpointInformation(xhci_t* x, uint8_t slotNr, usb_endpoint_t*
     }
 }
 
+/**
+ *  주기적인 엔드포인트의 간격을 xHCI의 단위로 바꾸기
+ *
+ *  기능   : xHCI는 간격을 125us x 2^n의 n으로 적는다
+ *  입력   : dev (const usb_device_t*) - USB 장치
+ *           ep (const usb_endpoint_t*) - 엔드포인트
+ *  반환   : unsigned - n
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → … → usb_sendSCSICommand() → usb_clearFeatureHALT() → xhci_resetEndpointToggle() → xhci_reconfigureEndpoint() → xhci_periodic_interval()
+ *           또는 부트로더 → START → Main() → … → [gs_vstPrograms] CameraAppTask() → USB_Video_StartStream() → video_start_stream() → xhci_reconfigureEndpoint() → xhci_periodic_interval()
+ *  호출하는 곳 : xhci_updateEndpointInformation(), xhci_reconfigureEndpoint()
+ */
 static unsigned xhci_periodic_interval(const usb_device_t* dev, const usb_endpoint_t* ep)
 {
     unsigned interval = ep->interval;
@@ -1166,6 +1595,7 @@ static unsigned xhci_periodic_interval(const usb_device_t* dev, const usb_endpoi
         // Full/low-speed interrupt bInterval is in frames, not an exponent.
         unsigned microframes = interval * 8;
         unsigned exponent = 0;
+        // [비트] 2로 몇 번 나눌 수 있는지 센다 (2를 밑으로 하는 로그)
         while ((microframes >>= 1) != 0) exponent++;
         return exponent;
     }
@@ -1173,6 +1603,17 @@ static unsigned xhci_periodic_interval(const usb_device_t* dev, const usb_endpoi
     return interval - 1;
 }
 
+/**
+ *  장치의 모든 엔드포인트를 컨트롤러에 설정하기
+ *
+ *  기능   : 구성 디스크립터를 읽은 뒤와 0번 엔드포인트의 최대 크기가 바뀌었을 때 불린다
+ *  입력   : hc_port (hc_port_t*) - 장치가 꽂힌 포트
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → hc_setupHubChildDevice() → usb_setupDevice() → usb_getConfigDescriptor() → hc_updateEndpointInformation() → xhci_updateEndpointInformation()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_getConfigDescriptor() → hc_updateEndpointInformation() → xhci_updateEndpointInformation()
+ *  호출하는 곳 : hc_updateEndpointInformation()
+ *  호출하는 함수 : calculateDCI(), updateEndpointInformation(), xhci_periodic_interval(), xhci_Evaluate_Context_Command(), xhci_ringDoorbellAndWait_HC()
+ */
 void xhci_updateEndpointInformation(hc_port_t* hc_port)
 {
     xhci_t* x = (xhci_t*)hc_port->hc;
@@ -1189,12 +1630,14 @@ void xhci_updateEndpointInformation(hc_port_t* hc_port)
 
     /*
     The Add Context flag A1 and Drop Context flags D0 and D1 of the Input Control Context (in the Input
-    Context) shall be cleared to 占쏙옙占쏙옙 Endpoint 0 Context does not apply to the Configure Endpoint Command
-    and shall be ignored by the xHC. A0 shall be set to 占쏙옙占쏙옙and refer to section 6.2.2.2 for the Slot Context fields
+    Context) shall be cleared to '0'. Endpoint 0 Context does not apply to the Configure Endpoint Command
+    and shall be ignored by the xHC. A0 shall be set to '1' and refer to section 6.2.2.2 for the Slot Context fields
     used by the Configure Endpoint Command.
     */
     inputContext->ICC.A = 0;
+    // [비트] 비트 0 = 슬롯의 내용을 넣는다
     inputContext->ICC.A |= BIT(0);
+    // [비트] 비트 1(0번 엔드포인트)은 이 명령에서 쓰지 않는다
     inputContext->ICC.A &= ~BIT(1); //EP0
 
     usb_device_t* dev = hc_port->device;
@@ -1229,11 +1672,13 @@ void xhci_updateEndpointInformation(hc_port_t* hc_port)
     uint8_t savedEntries = inputContext->DC.slotContext.contextEntries;
     uint32_t savedAdd = inputContext->ICC.A;
     inputContext->DC.slotContext.contextEntries = 1;
+    // [비트] 슬롯과 0번 엔드포인트의 내용만 넣는다
     inputContext->ICC.A = BIT(0) | BIT(1);
     xhci_Evaluate_Context_Command(x, slotNr);
     xhci_ringDoorbellAndWait_HC(x);
     // Restore Add flags (Slot + non-EP0 endpoints) and contextEntries for Configure Endpoint on SET_CONFIGURE
     inputContext->DC.slotContext.contextEntries = (savedEntries > 0) ? savedEntries : 1;
+    // [비트] 0번 엔드포인트를 빼고 나머지 표시를 되돌린다
     inputContext->ICC.A = (savedAdd | BIT(0)) & ~BIT(1);
 }
 
@@ -1244,6 +1689,15 @@ void xhci_updateEndpointInformation(hc_port_t* hc_port)
 *                                                                                                      *
 *******************************************************************************************************/
 
+/**
+ *  이벤트 링을 만들고 인터럽트 켜기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hc_install() → xhci_install() → xhci_start() → xhci_startHC() → xhci_prepareEventRing()
+ *  호출하는 곳 : xhci_startHC()
+ *  호출하는 함수 : xhci_allocAligned(), paging_getPhysAddr(), pci_switchToMSI(), WaitUsingDirectPIT()
+ */
 static void xhci_prepareEventRing(xhci_t* x)
 {
     // Initialize each active interrupter by:
@@ -1265,12 +1719,15 @@ static void xhci_prepareEventRing(xhci_t* x)
     x->virtDeqEvtRingPtr = x->EvtRingbase;
 
     // Program ERSTSZ, ERDP, ERSTBA, IMOD, IMAN using strict 32-bit DWORD MMIO accesses!
+    // [비트] 비트 15~0 = 링의 조각 수
     x->RuntimeRegs->IRS[0].erstsz = (uint32_t)(x->evtNumberSegments & 0xFFFFU);
 
+    // [비트] EHB(비트 3)는 1을 쓰면 지워진다
     x->RuntimeRegs->IRS[0].eventRingDequeuePointerLo = EvtRingSegmentEntry->physBaseAddressLo | BIT(3);
     x->RuntimeRegs->IRS[0].eventRingDequeuePointerHi = EvtRingSegmentEntry->physBaseAddressHi;
 
     x->RuntimeRegs->IRS[0].eventRingSegmentTableBaseAddressLo = (uint32_t)paging_getPhysAddr(EvtRingSegmentEntry);
+    // [비트] 주소의 위 32비트
     x->RuntimeRegs->IRS[0].eventRingSegmentTableBaseAddressHi = (uint32_t)(((uint64_t)paging_getPhysAddr(EvtRingSegmentEntry)) >> 32);
 
     // Software CCS
@@ -1283,20 +1740,33 @@ static void xhci_prepareEventRing(xhci_t* x)
 
     x->RuntimeRegs->IRS[0].imod = 4000U; // Interval = 4000 (~1ms), Counter = 0
 
+    // [비트] INTE(비트 2): 컨트롤러의 인터럽트를 켠다
     x->OpRegs->command |= CMD_INTE; // Interrupter Enable
 
     // Enable Interrupter 0 (IE = bit 1; IP = bit 0 RW1C)
     if (!x->msiCapEnabled)
         x->RuntimeRegs->IRS[0].iman = 0x3U; // Clear IP (bit 0) + Set IE (bit 1)
     else
+        // [비트] IE(비트 1): 0번 인터럽트를 켠다
         x->RuntimeRegs->IRS[0].iman |= 0x2U; // Set IE (bit 1)
     WaitUsingDirectPIT(20);
 }
 
-// Decides whether a transfer event finishes the transfer that is on the ring now.
-// The slot/endpoint number alone is not enough: late events of a cancelled transfer and the
-// second event of a short control IN (data stage + status stage) used to finish the NEXT
-// transfer too early, with wrong data.
+/**
+ *  전송 이벤트가 지금 전송의 끝인지 판단하기
+ *
+ *  기능   : 취소한 전송의 늦은 이벤트나, 짧게 끝난 제어 전송의 두 번째 이벤트를 다음 전송의 끝으로 잘못 여기지 않게 한다
+ *  입력   : ep (xhci_endpoint_t*) - 엔드포인트의 상태
+ *           DCI (uint8_t) - 엔드포인트 번호 (1 = 제어, 짝수 = 보내기, 홀수 = 받기)
+ *           code (uint8_t) - 완료 코드 (1 = 성공, 6 = STALL, 13 = 짧게 끝남)
+ *           residual (uint32_t) - 전송하지 못한 바이트 수
+ *           trbPtr (uint64_t) - 이벤트를 만든 TRB의 주소
+ *  출력   : ep (xhci_endpoint_t*) - 엔드포인트의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_parseEvents() → xhci_handleTransferEvent()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_parseEvents() → xhci_handleTransferEvent()
+ *  호출하는 곳 : xhci_parseEvents()
+ */
 static void xhci_handleTransferEvent(xhci_endpoint_t* ep, uint8_t DCI, uint8_t code, uint32_t residual, uint64_t trbPtr)
 {
     // 14/15: Ring Underrun/Overrun, no TRB involved (xHCI 4.10.3.1)
@@ -1335,6 +1805,17 @@ static void xhci_handleTransferEvent(xhci_endpoint_t* ep, uint8_t DCI, uint8_t c
     __atomic_store_n(&ep->pendingTransfer, false, __ATOMIC_RELEASE);
 }
 
+/**
+ *  이벤트 링에 온 결과를 모두 처리하기
+ *
+ *  기능   : 명령이 끝난 것, 전송이 끝난 것, 포트가 바뀐 것을 구조체에 적어 기다리는 쪽이 보게 한다
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_parseEvents()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_parseEvents()
+ *  호출하는 곳 : xhci_ringDoorbellAndWait_HC(), xhci_pollTransfer(), xhci_waitForTransfer(), xhci_receiveBulk(), xhci_pollDisk()
+ *  호출하는 함수 : showCounter(), xhci_showCompletionCodeError(), xhci_handleTransferEvent(), printf(), paging_getPhysAddr(), xhci_showTRBType()
+ */
 static void xhci_parseEvents(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -1366,24 +1847,29 @@ static void xhci_parseEvents(xhci_t* x)
             case TRB_EVENT_TRANSFER:
                 if (events->slot == 0 || events->slot > sizeof(x->slots) / sizeof(x->slots[0]) ||
                     !x->slots[events->slot - 1] ||
+                    // [비트] 비트 4~0 = 엔드포인트 번호. 범위를 넘으면 버린다
                     (events->byte3 & 0x1F) == 0 || (events->byte3 & 0x1F) > NUM_ENDPOINTS)
                     break;
+                // [비트] 비트 4~0 = 엔드포인트 번호
                 xhci_handleTransferEvent(&x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1],
                                          events->byte3 & 0x1F, events->completionCode, events->transferLength,
+                                         // [비트] 위아래 32비트를 합쳐 TRB의 주소를 만든다
                                          ((uint64_t)events->eventDataHi << 32) | events->eventDataLo);
 
               #ifdef _XHCI_DIAGNOSIS_
                 printf("\tslot:%u EP:%u ED:%u Addr: %X len:%u type:%s time: %u",
                     events->slot,
+                    // [비트] 비트 4~0 = 엔드포인트 번호
                     events->byte3 & 0x1F, // bit 16-20
                     events->ED, /* ED = 1: event generated by an Event Data TRB,
                                             TRB Pointer points to a 64-bit value provided by the Event Data TRB.
                                     ED = 0: TRB Pointer points to the TRB that generated this event.
                                 */
                     events->eventDataLo,
-                    events->transferLength, // cf. Table 91: Offset 08h 占쏙옙Transfer Event TRB Field Definitions
+                    events->transferLength, // cf. Table 91: Offset 08h - Transfer Event TRB Field Definitions
                                             // This field shall reflect the residual number of bytes not transferred.
                     "Transfer",
+                    // [비트] 비트 4~0 = 엔드포인트 번호
                     x->slots[events->slot-1]->endpoints[(events->byte3 & 0x1F) - 1].timeEvent);
               #endif
 
@@ -1399,6 +1885,7 @@ static void xhci_parseEvents(xhci_t* x)
                 textColor(TEXT);
               #endif
 
+                // [비트] 결과가 온 TRB가 우리가 넣은 명령인가
                 bool expected = (((uint64_t)events->eventDataHi << 32) | events->eventDataLo) == x->cmdPhys;
                 if (expected && events->completionCode != 1) xhciLastCommandError = events->completionCode;
                 uint8_t j=0;
@@ -1458,11 +1945,15 @@ static void xhci_parseEvents(xhci_t* x)
     }//while
 
     // Only advance ERDP when events were consumed or EHB/IP needs clearing.
+    // [비트] IP(비트 0): 처리하지 않은 인터럽트가 있다
     if (processed > 0 || (x->RuntimeRegs->IRS[0].iman & 0x1U))
     {
         uint64_t erdpPhys = (uint64_t)paging_getPhysAddr((void*)events);
+        // [비트] 읽은 위치를 알리면서 EHB(비트 3)에 1을 써서 지운다
         x->RuntimeRegs->IRS[0].eventRingDequeuePointerLo = (uint32_t)(erdpPhys & 0xFFFFFFFFULL) | BIT(3);
+        // [비트] 주소의 위 32비트
         x->RuntimeRegs->IRS[0].eventRingDequeuePointerHi = (uint32_t)(erdpPhys >> 32);
+        // [비트] IP(비트 0)는 1을 쓰면 지워진다
         if (x->RuntimeRegs->IRS[0].iman & 0x1U)
             x->RuntimeRegs->IRS[0].iman = x->RuntimeRegs->IRS[0].iman | 0x1U;
     }
@@ -1490,6 +1981,16 @@ static void xhci_NoOp_Command(xhci_t* x)
 }
 */
 
+/**
+ *  새 슬롯을 달라는 명령 넣기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : xhci_LinkTRB_t* - 링에 넣은 위치
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_XHCI] xhci_pollDisk() → xhci_detectDevice() → xhci_Enable_Slot_Command()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → [USB_XHCI] xhci_pollDisk() → xhci_detectDevice() → xhci_Enable_Slot_Command()
+ *  호출하는 곳 : xhci_detectDevice(), xhci_setupHubChildDevice()
+ *  호출하는 함수 : printf(), xhci_enqueueCommand(), xhci_setEnqueueCommandPtr()
+ */
 static xhci_LinkTRB_t* xhci_Enable_Slot_Command(xhci_t* x)
 {
     printf("\nxhci_Enable_Slot_Command");
@@ -1502,6 +2003,17 @@ static xhci_LinkTRB_t* xhci_Enable_Slot_Command(xhci_t* x)
     return cmdPtr;
 }
 
+/**
+ *  슬롯을 돌려주는 명령 넣기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_detachHubChildDevice() → xhci_destroyHubChildDevice() → xhci_Disable_Slot_Command()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → xhci_destroyHubChildDevice() → xhci_Disable_Slot_Command()
+ *  호출하는 곳 : xhci_detachRootDevice(), xhci_setupHubChildDevice(), xhci_destroyHubChildDevice()
+ *  호출하는 함수 : xhci_enqueueCommand(), xhci_setEnqueueCommandPtr()
+ */
 static void xhci_Disable_Slot_Command(xhci_t* x, uint8_t slotNr)
 {
     xhci_cmd_DeviceTRB_t cmdDisSlot = {0};
@@ -1512,6 +2024,18 @@ static void xhci_Disable_Slot_Command(xhci_t* x, uint8_t slotNr)
     xhci_setEnqueueCommandPtr(x);
 }
 
+/**
+ *  장치의 주소를 정하는 명령 넣기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *           BSR (bool) - true면 장치에 요청을 보내지 않고 준비만 한다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_XHCI] xhci_pollDisk() → xhci_detectDevice() → xhci_Address_Device_Command()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_setupTransaction() → xhci_setupTransaction() → xhci_Address_Device_Command()
+ *  호출하는 곳 : xhci_detectDevice(), xhci_setupHubChildDevice(), xhci_setupTransaction()
+ *  호출하는 함수 : printf(), xhci_inputContextPhys(), xhci_enqueueCommand(), xhci_setEnqueueCommandPtr()
+ */
 static void xhci_Address_Device_Command(xhci_t* x, uint8_t slotNr, bool BSR)
 {
     printf("\nxhci_Address_Device_Command BSR=%u", BSR);
@@ -1521,22 +2045,44 @@ static void xhci_Address_Device_Command(xhci_t* x, uint8_t slotNr, bool BSR)
     cmdAddr.InputContextPtrHi = 0;
     cmdAddr.TRBtype = TRB_TYPE_ADDRESS_DEVICE; // 6.4.3.4 Address Device Command TRB
     cmdAddr.SlotID = slotNr;
-    cmdAddr.BSR_DC = BSR; // BSR = 占쏙옙占쏙옙 USB SET_ADDRESS request, '1': no request
+    cmdAddr.BSR_DC = BSR; // BSR = '0': USB SET_ADDRESS request, '1': no request
 
     xhci_enqueueCommand(x, (xhci_LinkTRB_t*)&cmdAddr);
     xhci_setEnqueueCommandPtr(x);
 }
 
-// [FIX] Halted 엔드포인트 복구 (xHCI 4.6.8 Reset Endpoint + 4.6.10 Set TR Dequeue Pointer)
-// STALL(완료 코드 6) 등으로 엔드포인트가 Halted 상태가 되면 xHC는 이후 doorbell을 무시한다.
-// 기존 코드에는 복구 경로가 없어서, EP0가 한 번 STALL되면 그 장치의 모든 제어 전송
-// (키보드 LED SET_REPORT 등)이 매번 5초 타임아웃으로 실패했다.
+/**
+ *  엔드포인트의 상태
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *           DCI (uint8_t) - 엔드포인트 번호 (1 = 제어, 짝수 = 보내기, 홀수 = 받기)
+ *  반환   : uint8_t - 0 꺼짐, 1 동작 중, 2 멈춤(STALL), 3 정지, 4 오류
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_getEndpointState()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_getEndpointState()
+ *  호출하는 곳 : xhci_recoverHaltedEndpoint(), xhci_stopAndFlushEndpoint(), xhci_reconfigureEndpoint(), xhci_pollTransfer(), xhci_waitForTransfer(), xhci_receiveBulk()
+ *  호출하는 함수 : xhci_outEndpoint()
+ */
 static uint8_t xhci_getEndpointState(xhci_t* x, uint8_t slotNr, uint8_t DCI)
 {
     if (!x->devContextPtr[slotNr-1]) return 0;
     return xhci_outEndpoint(x, slotNr, DCI)->epState;
 }
 
+/**
+ *  STALL로 멈춘 엔드포인트를 다시 쓸 수 있게 하기
+ *
+ *  기능   : Reset Endpoint 명령 뒤에 Set TR Dequeue Pointer 명령으로 읽을 위치를 새로 정한다
+ *           이것을 하지 않으면 컨트롤러가 도어벨을 무시해, 그 장치의 전송이 모두 시간 초과가 된다
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *           DCI (uint8_t) - 엔드포인트 번호 (1 = 제어, 짝수 = 보내기, 홀수 = 받기)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_recoverHaltedEndpoint()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_recoverHaltedEndpoint()
+ *  호출하는 곳 : xhci_stopAndFlushEndpoint(), xhci_pollTransfer(), xhci_waitForTransfer(), xhci_receiveBulk()
+ *  호출하는 함수 : xhci_getEndpointState(), DebugLog_Write(), xhci_enqueueCommand(), xhci_setEnqueueCommandPtr(), xhci_ringDoorbellAndWait_HC(), paging_getPhysAddr()
+ */
 static void xhci_recoverHaltedEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI)
 {
     uint8_t stateBefore = xhci_getEndpointState(x, slotNr, DCI);
@@ -1559,8 +2105,10 @@ static void xhci_recoverHaltedEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI)
     //    건너뛰고, 소프트웨어 enqueue 위치와 현재 Producer Cycle State로 링을 다시 맞춘다.
     uintptr_t enqPhys = paging_getPhysAddr(x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr);
     xhci_TR_DequeuePointerTRB_t cmdDeq = {0};
+    // [비트] 아래 4비트를 비우고 비트 0에 cycle 비트를 넣는다
     cmdDeq.NewTRDeqPtrLo = (uint32_t)(enqPhys & ~0xFULL) |
                            (x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState ? 1U : 0U); // DCS
+    // [비트] 주소의 위 32비트
     cmdDeq.NewTRDeqPtrHi = (uint32_t)(((uint64_t)enqPhys) >> 32);
     cmdDeq.TRBtype       = TRB_TYPE_SET_TR_DEQUEUE;
     cmdDeq.EndpointID    = DCI;
@@ -1572,6 +2120,19 @@ static void xhci_recoverHaltedEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI)
     __atomic_store_n(&x->slots[slotNr-1]->endpoints[DCI-1].pendingTransfer, false, __ATOMIC_RELEASE);
 }
 
+/**
+ *  엔드포인트를 멈추고 남은 전송 버리기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *           DCI (uint8_t) - 엔드포인트 번호 (1 = 제어, 짝수 = 보내기, 홀수 = 받기)
+ *           silent (bool) - true면 로그를 남기지 않는다
+ *  반환   : bool - 다시 쓸 수 있으면 true
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_stopAndFlushEndpoint()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_bulkIn() → xhci_receiveBulk() → xhci_stopAndFlushEndpoint()
+ *  호출하는 곳 : xhci_reconfigureEndpoint(), xhci_waitForTransfer(), xhci_receiveBulk()
+ *  호출하는 함수 : xhci_getEndpointState(), DebugLog_Write(), xhci_recoverHaltedEndpoint(), xhci_enqueueCommand(), xhci_setEnqueueCommandPtr(), xhci_ringDoorbellAndWait_HC(), paging_getPhysAddr(), xhci_outEndpoint()
+ */
 static bool xhci_stopAndFlushEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI, bool silent)
 {
     uint8_t state = xhci_getEndpointState(x, slotNr, DCI);
@@ -1608,6 +2169,7 @@ static bool xhci_stopAndFlushEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI, bo
         // The stopped endpoint tells how far the xHC came. Past the end: the transfer is done and
         // only its event is missing.
         xhci_endpointContext_t* out = xhci_outEndpoint(x, slotNr, DCI);
+        // [비트] 위아래로 나뉜 값을 합쳐 읽을 위치의 주소를 만든다 (아래 4비트는 0)
         uint64_t deqPhys = ((uint64_t)out->TRdequeuePtrHi << 32) | ((uint64_t)out->TRdequeuePtrLo << 4);
         if (!silent)
         {
@@ -1623,8 +2185,10 @@ static bool xhci_stopAndFlushEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI, bo
             }
         }
         xhci_TR_DequeuePointerTRB_t cmdDeq = {0};
+        // [비트] 아래 4비트를 비우고 비트 0에 cycle 비트를 넣는다
         cmdDeq.NewTRDeqPtrLo = (uint32_t)(enqPhys & ~0xFULL) |
                                (x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState ? 1U : 0U);
+        // [비트] 주소의 위 32비트
         cmdDeq.NewTRDeqPtrHi = (uint32_t)(((uint64_t)enqPhys) >> 32);
         cmdDeq.TRBtype       = TRB_TYPE_SET_TR_DEQUEUE;
         cmdDeq.EndpointID    = DCI;
@@ -1639,6 +2203,16 @@ static bool xhci_stopAndFlushEndpoint(xhci_t* x, uint8_t slotNr, uint8_t DCI, bo
     return false;
 }
 
+/**
+ *  포트 구조체의 번호 찾기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           target (const hc_port_t*) - 포트
+ *  반환   : uint8_t - 번호, 없으면 0xFF
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hubWatchdog() → hc_setupHubChildDevice() → xhci_setupHubChildDevice() → xhci_compute_hub_routing() → xhci_find_port_idx_for_hcport()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_setupTransaction() → xhci_setupTransaction() → xhci_configureHubSlot() → xhci_find_port_idx_for_hcport()
+ *  호출하는 곳 : xhci_compute_hub_routing(), xhci_configureHubSlot()
+ */
 static uint8_t xhci_find_port_idx_for_hcport(xhci_t* x, const hc_port_t* target)
 {
     if (!x || !target) return 0xFF;
@@ -1650,6 +2224,23 @@ static uint8_t xhci_find_port_idx_for_hcport(xhci_t* x, const hc_port_t* target)
     return 0xFF;
 }
 
+/**
+ *  허브 아래 장치까지 가는 길 계산하기
+ *
+ *  기능   : 허브를 위로 따라가며 각 단계의 포트 번호를 모은다. 느린 장치면 중간의 USB 2 허브(변환기)도 찾는다
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           parentHub (usb_device_t*) - 허브
+ *           hubPort (uint8_t) - 허브의 포트 번호 (1부터)
+ *  출력   : outRoute (uint32_t*) - 단계마다 4비트씩 넣은 포트 번호
+ *           outRootPort (uint8_t*) - 컨트롤러의 포트 번호 (1부터)
+ *           outTtSlot (uint8_t*) - 변환기가 있는 허브의 슬롯, 없으면 0
+ *           outTtPort (uint8_t*) - 변환기 쪽 포트 번호
+ *           outMtt (uint8_t*) - 포트마다 변환기가 있으면 1
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_setupHubChildDevice() → xhci_setupHubChildDevice() → xhci_compute_hub_routing()
+ *  호출하는 곳 : xhci_setupHubChildDevice()
+ *  호출하는 함수 : xhci_find_port_idx_for_hcport()
+ */
 static void xhci_compute_hub_routing(xhci_t* x, usb_device_t* parentHub, uint8_t hubPort,
                                      uint32_t* outRoute, uint8_t* outRootPort,
                                      uint8_t* outTtSlot, uint8_t* outTtPort, uint8_t* outMtt)
@@ -1695,6 +2286,7 @@ static void xhci_compute_hub_routing(xhci_t* x, usb_device_t* parentHub, uint8_t
     /* Route String nibble [3:0] = Tier 1 (port on root hub), [7:4] = Tier 2, ... (up to 5 hub tiers) */
     int shift = 0;
     for (int i = depth - 1; i >= 0 && shift < 20; i--, shift += 4)
+        // [비트] 단계마다 4비트씩 밀어 넣는다
         route |= ((uint32_t)(chainPorts[i] & 0xFU)) << shift;
 
     if (hsTtHub && hsTtHub->port && hsTtHub->port->data)
@@ -1719,6 +2311,19 @@ static void xhci_compute_hub_routing(xhci_t* x, usb_device_t* parentHub, uint8_t
     *outMtt      = mtt;
 }
 
+/**
+ *  슬롯의 장치가 허브라는 것을 컨트롤러에 알리기
+ *
+ *  입력   : hubDev (usb_device_t*) - 허브
+ *           numPorts (uint8_t) - 포트 수
+ *           ttt (uint8_t) - 변환기의 처리 시간
+ *           mtt (uint8_t) - 포트마다 변환기가 있으면 1
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_setupTransaction() → xhci_setupTransaction() → xhci_configureHubSlot()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbControl() → usb_controlSet() → usb_setupTransaction() → xhci_setupTransaction() → xhci_configureHubSlot()
+ *  호출하는 곳 : xhci_setupTransaction(), usb_setupHub()
+ *  호출하는 함수 : xhci_find_port_idx_for_hcport(), xhci_outSlot(), xhci_Evaluate_Context_Command(), xhci_ringDoorbellAndWait_HC(), DebugLog_Write()
+ */
 void xhci_configureHubSlot(usb_device_t* hubDev, uint8_t numPorts, uint8_t ttt, uint8_t mtt)
 {
     if (!hubDev || !hubDev->port || hubDev->port->type != &USB_XHCI || !hubDev->port->data)
@@ -1735,6 +2340,7 @@ void xhci_configureHubSlot(usb_device_t* hubDev, uint8_t numPorts, uint8_t ttt, 
     xhci_slotContext_t* pSlot = &(inputContext->DC.slotContext);
     pSlot->hub = 1;
     pSlot->numberOfPorts = numPorts;
+    // [비트] 비트 1~0만 쓴다
     pSlot->TTT = (hubDev->speed == USB_HIGHSPEED) ? (ttt & 0x3U) : 0;
     pSlot->MTT = (hubDev->speed == USB_HIGHSPEED && mtt) ? 1 : 0;
 
@@ -1756,6 +2362,19 @@ void xhci_configureHubSlot(usb_device_t* hubDev, uint8_t numPorts, uint8_t ttt, 
                    xhci_outSlot(x, slotNr)->slotState);
 }
 
+/**
+ *  허브에 꽂힌 장치의 슬롯 만들기
+ *
+ *  입력   : hc (hc_t*) - 컨트롤러
+ *           portNumber (uint8_t) - 포트 번호 (0부터)
+ *           speed (usb_speed_t) - 장치의 속도
+ *           parentHub (usb_device_t*) - 허브
+ *           hubPort (uint8_t) - 허브의 포트 번호 (1부터)
+ *  반환   : bool - 성공하면 true
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_setupHubChildDevice() → xhci_setupHubChildDevice()
+ *  호출하는 곳 : hc_setupHubChildDevice()
+ *  호출하는 함수 : xhci_compute_hub_routing(), xhci_Disable_Slot_Command(), xhci_ringDoorbellAndWait_HC(), xhci_Enable_Slot_Command(), DebugLog_Write(), memset(), xhci_resetSlot(), hc_getPort(), xhci_Address_Device_Command()
+ */
 bool xhci_setupHubChildDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed, usb_device_t* parentHub, uint8_t hubPort)
 {
     xhci_t* x = (xhci_t*)hc;
@@ -1788,8 +2407,10 @@ bool xhci_setupHubChildDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed, u
     memset(inputContext, 0, sizeof(xhci_InputContext_t));
     xhci_resetSlot(x, slotNr);
 
+    // [비트] 비트 0 = 슬롯, 비트 1 = 0번 엔드포인트의 내용을 넣는다
     inputContext->ICC.A = BIT(0) | BIT(1);
     inputContext->ICC.D = 0;
+    // [비트] 길은 20비트(5단계 x 4비트)다
     inputContext->DC.slotContext.routeString       = route & 0xFFFFFU;
     inputContext->DC.slotContext.speed             = speed;
     inputContext->DC.slotContext.contextEntries    = 1;
@@ -1822,6 +2443,17 @@ bool xhci_setupHubChildDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed, u
     return true;
 }
 
+/**
+ *  허브에서 뽑힌 장치의 슬롯 돌려주기
+ *
+ *  입력   : hc (hc_t*) - 컨트롤러
+ *           portNumber (uint8_t) - 포트 번호 (0부터)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_detachHubChildDevice() → xhci_destroyHubChildDevice()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → xhci_destroyHubChildDevice()
+ *  호출하는 곳 : hc_detachHubChildDevice()
+ *  호출하는 함수 : xhci_Disable_Slot_Command(), xhci_ringDoorbellAndWait_HC(), memset(), xhci_resetSlotRings()
+ */
 void xhci_destroyHubChildDevice(hc_t* hc, uint8_t portNumber)
 {
     xhci_t* x = (xhci_t*)hc;
@@ -1838,6 +2470,18 @@ void xhci_destroyHubChildDevice(hc_t* hc, uint8_t portNumber)
     x->portSlotLink[portNumber].cmdPtr = 0;
 }
 
+/**
+ *  엔드포인트를 설정하는 명령 넣기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *           DC (bool) - true면 모든 엔드포인트를 뺀다
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_setupTransaction() → xhci_setupTransaction() → xhci_Configure_Endpoint_Command()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbControl() → usb_controlSet() → usb_setupTransaction() → xhci_setupTransaction() → xhci_Configure_Endpoint_Command()
+ *  호출하는 곳 : xhci_reconfigureEndpoint(), xhci_setupTransaction()
+ *  호출하는 함수 : xhci_inputContextPhys(), xhci_enqueueCommand(), xhci_setEnqueueCommandPtr()
+ */
 static void xhci_Configure_Endpoint_Command(xhci_t* x, uint8_t slotNr, bool DC)
 {
     xhci_cmd_DeviceTRB_t cmdConfigEP = {0};
@@ -1851,7 +2495,18 @@ static void xhci_Configure_Endpoint_Command(xhci_t* x, uint8_t slotNr, bool DC)
     xhci_setEnqueueCommandPtr(x);
 }
 
-// Reconfigure a single endpoint (e.g. UVC/UAC Isoch AltSetting switch after SET_INTERFACE)
+/**
+ *  엔드포인트 하나만 다시 설정하기
+ *
+ *  기능   : 인터페이스의 설정을 바꾼 뒤(카메라, 소리)나 데이터 순서를 처음으로 되돌릴 때 쓴다
+ *  입력   : dev (usb_device_t*) - USB 장치
+ *           ep (usb_endpoint_t*) - 엔드포인트
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → USB_MSD_Flush() → usb_sendSCSICommand() → usb_clearFeatureHALT() → xhci_resetEndpointToggle() → xhci_reconfigureEndpoint()
+ *           또는 부트로더 → START → Main() → … → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_StartStream() → video_start_stream() → xhci_reconfigureEndpoint()
+ *  호출하는 곳 : xhci_resetEndpointToggle(), video_start_stream()
+ *  호출하는 함수 : calculateDCI(), xhci_getEndpointState(), xhci_stopAndFlushEndpoint(), usb_lock(), updateEndpointInformation(), xhci_periodic_interval(), xhci_Configure_Endpoint_Command(), xhci_ringDoorbellAndWait_HC(), usb_unlock(), DebugLog_Write()
+ */
 void xhci_reconfigureEndpoint(usb_device_t* dev, usb_endpoint_t* ep)
 {
     if (!dev || !dev->port || dev->port->type != &USB_XHCI || !ep)
@@ -1878,6 +2533,7 @@ void xhci_reconfigureEndpoint(usb_device_t* dev, usb_endpoint_t* ep)
     usb_lock(&x->ringLock); // the input context is shared by all endpoints of the slot
     xhci_InputContext_t* inputContext = x->devInputContextPtr[slotNr - 1];
     inputContext->ICC.D = BIT(dci);
+    // [비트] 비트 0 = 슬롯, 이 엔드포인트의 비트 = 새 내용을 넣는다
     inputContext->ICC.A = BIT(0) | BIT(dci);
     if (inputContext->DC.slotContext.contextEntries < dci)
         inputContext->DC.slotContext.contextEntries = dci;
@@ -1900,8 +2556,18 @@ void xhci_reconfigureEndpoint(usb_device_t* dev, usb_endpoint_t* ep)
                    (unsigned)pEP[dci - 1].interval, (unsigned)xhci_getEndpointState(x, slotNr, dci));
 }
 
-// CLEAR_FEATURE(ENDPOINT_HALT) sets the device back to DATA0. The controller keeps its own
-// toggle/sequence number, which only starts again when the endpoint is dropped and added.
+/**
+ *  컨트롤러가 가진 데이터 순서(DATA0/1)를 처음으로 되돌리기
+ *
+ *  기능   : 장치 쪽을 CLEAR_FEATURE로 되돌린 뒤에 부른다
+ *  입력   : dev (usb_device_t*) - USB 장치
+ *           ep (usb_endpoint_t*) - 엔드포인트
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → USB_MSD_Flush() → usb_sendSCSICommand() → usb_clearFeatureHALT() → xhci_resetEndpointToggle()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] FormatHDD() → testMSD() → usb_sendSCSICommand() → usb_clearFeatureHALT() → xhci_resetEndpointToggle()
+ *  호출하는 곳 : usb_clearFeatureHALT()
+ *  호출하는 함수 : usb_lock(), xhci_reconfigureEndpoint(), usb_unlock()
+ */
 void xhci_resetEndpointToggle(usb_device_t* dev, usb_endpoint_t* ep)
 {
     if (!dev || dev->gone || !ep || ep->type == EP_CONTROL)
@@ -1912,6 +2578,17 @@ void xhci_resetEndpointToggle(usb_device_t* dev, usb_endpoint_t* ep)
     usb_unlock(&ep->lock);
 }
 
+/**
+ *  바뀐 설정을 다시 읽게 하는 명령 넣기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_setupTransaction() → xhci_setupTransaction() → xhci_configureHubSlot() → xhci_Evaluate_Context_Command()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbControl() → usb_controlSet() → usb_setupTransaction() → xhci_setupTransaction() → xhci_configureHubSlot() → xhci_Evaluate_Context_Command()
+ *  호출하는 곳 : xhci_updateEndpointInformation(), xhci_configureHubSlot()
+ *  호출하는 함수 : xhci_inputContextPhys(), xhci_enqueueCommand(), xhci_setEnqueueCommandPtr()
+ */
 static void xhci_Evaluate_Context_Command(xhci_t* x, uint8_t slotNr)
 {
     xhci_cmd_DeviceTRB_t cmdEvalContext = {0};
@@ -1942,6 +2619,17 @@ static void xhci_Stop_Endpoint_Command(xhci_t* x, uint8_t slotNr, uint8_t DCI, b
 
 
 
+/**
+ *  장치를 다시 시작했다고 알리는 명령 넣기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_XHCI] xhci_pollDisk() → xhci_detectDevice() → xhci_Reset_Device_Command()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → [USB_XHCI] xhci_pollDisk() → xhci_detectDevice() → xhci_Reset_Device_Command()
+ *  호출하는 곳 : xhci_detectDevice()
+ *  호출하는 함수 : xhci_enqueueCommand(), xhci_setEnqueueCommandPtr()
+ */
 static void xhci_Reset_Device_Command(xhci_t* x, uint8_t slotNr)
 {
     xhci_cmd_DeviceTRB_t cmdReset = {0};
@@ -1969,7 +2657,17 @@ typedef struct
     size_t outLength;
 } xhci_transaction_t;
 
-/* Allocate a DMA buffer guaranteed not to cross a 64KB physical boundary (xHCI 4.11.5.1) */
+/**
+ *  DMA 버퍼 얻기 (64KB 경계를 넘지 않게)
+ *
+ *  입력   : length (size_t) - 바이트 수
+ *  출력   : outAlloc (void**) - 실제로 할당한 주소 (풀 때 쓴다)
+ *  반환   : void* - 버퍼, 실패하면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_alloc_dma_buf()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_bulkIn() → xhci_receiveBulk() → xhci_alloc_dma_buf()
+ *  호출하는 곳 : xhci_inTransaction(), xhci_outTransaction(), xhci_receiveBulk()
+ *  호출하는 함수 : AllocateMemory(), paging_getPhysAddr(), FreeMemory()
+ */
 static void* xhci_alloc_dma_buf(size_t length, void** outAlloc)
 {
     *outAlloc = 0;
@@ -1977,12 +2675,14 @@ static void* xhci_alloc_dma_buf(size_t length, void** outAlloc)
     void* base = AllocateMemory(length);
     if (!base) return 0;
     uint64_t phys = (uint64_t)paging_getPhysAddr(base);
+    // [비트] 주소의 아래 16비트에 길이를 더해 64KB를 넘으면 경계에 걸친 것이다
     if (length <= 32768 && ((phys & 0xFFFFULL) + (uint64_t)length) > 0x10000ULL)
     {
         FreeMemory(base);
         void* big = AllocateMemory(length + 65536ULL);
         if (!big) return 0;
         uint64_t bPhys = (uint64_t)paging_getPhysAddr(big);
+        // [비트] 다음 64KB 경계까지의 거리
         uint64_t rem = 0x10000ULL - (bPhys & 0xFFFFULL);
         uint64_t off = (rem < (uint64_t)length) ? rem : 0ULL;
         *outAlloc = big;
@@ -1992,6 +2692,16 @@ static void* xhci_alloc_dma_buf(size_t length, void** outAlloc)
     return base;
 }
 
+/**
+ *  전송 준비하기 (제어 전송이면 링을 잠근다)
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → xhci_setupTransfer()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_constructTransfer() → xhci_setupTransfer()
+ *  호출하는 곳 : usb_constructTransfer()
+ *  호출하는 함수 : usb_lock(), printf(), xhci_showStates()
+ */
 void xhci_setupTransfer(usb_transfer_t* transfer)
 {
     transfer->data = 0;
@@ -2013,6 +2723,25 @@ void xhci_setupTransfer(usb_transfer_t* transfer)
   #endif
 }
 
+/**
+ *  SETUP 단계 넣기
+ *
+ *  기능   : 주소 정하기 요청이면 TRB 대신 주소 정하기 명령을 쓴다. 구성 고르기 요청이면 엔드포인트도 설정한다
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *           uTransaction (usb_transaction_t*) - 트랜잭션
+ *           toggle (bool) - 쓰지 않음 (컨트롤러가 관리한다)
+ *           type (uint8_t) - 요청 종류
+ *           req (uint8_t) - 요청 번호
+ *           hiVal (uint8_t) - wValue의 위 바이트
+ *           loVal (uint8_t) - wValue의 아래 바이트
+ *           index (uint16_t) - wIndex
+ *           length (uint16_t) - 데이터의 바이트 수
+ *  반환   : uint8_t - loVal, 주소를 정했으면 정해진 주소
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_setupTransaction() → xhci_setupTransaction()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbControl() → usb_controlSet() → usb_setupTransaction() → xhci_setupTransaction()
+ *  호출하는 곳 : usb_setupTransaction()
+ *  호출하는 함수 : printf(), paging_getPhysAddr(), xhci_Address_Device_Command(), xhci_ringDoorbellAndWait_HC(), xhci_outSlot(), xhci_configureHubSlot(), xhci_Configure_Endpoint_Command(), xhci_showStates(), xhci_outEndpoint(), AllocateMemory() 외 2개
+ */
 uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransaction, bool toggle, uint8_t type, uint8_t req, uint8_t hiVal, uint8_t loVal, uint16_t index, uint16_t length)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -2033,9 +2762,12 @@ uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTran
     {
         // Sync EP0 Input Context TR Dequeue Pointer & DCS with current software EP0 enqueue pointer!
         uintptr_t ep0DeqPhys = paging_getPhysAddr(x->slots[slotNr-1]->endpoints[0].virtEnqTransferRingPtr);
+        // [비트] 비트 0 = 슬롯, 비트 1 = 0번 엔드포인트의 내용을 넣는다
         x->devInputContextPtr[slotNr-1]->ICC.A = BIT(0) | BIT(1);
         x->devInputContextPtr[slotNr-1]->ICC.D = 0;
+        // [비트] TR 위치 칸은 비트 4부터 시작한다
         x->devInputContextPtr[slotNr-1]->DC.endpointContext[0].TRdequeuePtrLo = (uint32_t)(ep0DeqPhys >> 4);
+        // [비트] 주소의 위 32비트
         x->devInputContextPtr[slotNr-1]->DC.endpointContext[0].TRdequeuePtrHi = (uint32_t)(((uint64_t)ep0DeqPhys) >> 32);
         x->devInputContextPtr[slotNr-1]->DC.endpointContext[0].dcs =
             x->slots[slotNr-1]->endpoints[0].TransferRingProducerCycleState ? 1 : 0;
@@ -2087,6 +2819,7 @@ uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTran
         for (uint8_t i=0; i<5;i++)
         {
             //printf("\nEP %u Context-Input:  type %u TRDeq %X dcs %u", i, pEP[i].epType,  pEP[i].TRdequeuePtrLo<<4,  pEP[i].dcs);
+            // [비트] 비트 4부터 적힌 값을 주소로 되돌린다
             printf("\nEP %u Context-Output: type %u TRDeq %X dcs %u", i, pEPo[i].epType, pEPo[i].TRdequeuePtrLo<<4, pEPo[i].dcs);
         }
       #endif
@@ -2103,10 +2836,11 @@ uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTran
     TD.TRBtype = TRB_TYPE_SETUP_STAGE;
     TD.transferLength = 8;
     TD.IOC = 0; // We want an interrupt only from last transaction
-    TD.IDT = 1; // This bit shall be set to 占쏙옙占쏙옙in a Setup Stage TRB. It specifies that the Parameter component of this TRB contains Setup Data.
+    TD.IDT = 1; // This bit shall be set to '1' in a Setup Stage TRB. It specifies that the Parameter component of this TRB contains Setup Data.
 
     TD.bmRequestType = type;
     TD.bRequest = req;
+    // [비트] 위 바이트와 아래 바이트를 합쳐 16비트 값으로 만든다
     TD.wValue = (hiVal << 8) | loVal;
     TD.wIndex = index;
     TD.wLength = length;
@@ -2124,6 +2858,21 @@ uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTran
     return loVal;
 }
 
+/**
+ *  받기 단계 넣기
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *           uTransaction (usb_transaction_t*) - 트랜잭션
+ *           toggle (bool) - 쓰지 않음 (컨트롤러가 관리한다)
+ *           length (size_t) - 바이트 수
+ *           remainingIn (uint16_t) - 뒤에 남은 패킷 수
+ *  출력   : buffer (void*) - 받은 데이터 (전송이 끝난 뒤에 채워진다)
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → USB_MSD_Flush() → usb_sendSCSICommand() → usb_inTransaction() → xhci_inTransaction()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_inTransaction() → xhci_inTransaction()
+ *  호출하는 곳 : usb_inTransaction()
+ *  호출하는 함수 : printf(), AllocateMemory(), xhci_alloc_dma_buf(), memset(), paging_getPhysAddr(), calculateDCI(), xhci_enqueueTransfer()
+ */
 void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransaction, bool toggle, void* buffer, size_t length, uint16_t remainingIn)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -2169,9 +2918,11 @@ void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransactio
         {
             TD.TRBtype = TRB_TYPE_ISOCH;
             TD.DIR = 0; // Bit 16 is TLBPC in Isoch TRB (xHCI 6.4.1.3)
+            // [비트] 비트 31(SIA) = 가장 빠른 때에 시작한다
             ((uint32_t*)&TD)[3] |= (1U << 31); // SIA = 1 (Start Isoch ASAP)
             // xHCI 4.11.2.3: Isoch TD Transfer Size must be <= Max ESIT Payload
             uint16_t rawMps = transfer->endpoint ? transfer->endpoint->mps : 0;
+            // [비트] 비트 10~0 = 패킷 크기, 비트 12~11 = 한 번에 더 보내는 수
             uint32_t maxEsit = (uint32_t)(rawMps & 0x07FFU) * (1U + (uint32_t)((rawMps >> 11) & 0x03U));
             if (maxEsit > 0 && length > maxEsit)
             {
@@ -2190,7 +2941,9 @@ void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransactio
             memset(xTransaction->TDBuffer, 0, length);
 
         uint64_t bufPhys = (uint64_t)paging_getPhysAddr(xTransaction->TDBuffer);
+        // [비트] 주소의 아래 32비트
         TD.dataBufferPtrLo = (uint32_t)(bufPhys & 0xFFFFFFFFULL);
+        // [비트] 주소의 위 32비트
         TD.dataBufferPtrHi = (uint32_t)(bufPhys >> 32);
     }
     else // Status transaction
@@ -2207,6 +2960,21 @@ void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransactio
     xTransaction->TD = xhci_enqueueTransfer(x, (xhci_xfer_NormalTRB_t*)&TD, slotNr, DCI);
 }
 
+/**
+ *  보내기 단계 넣기
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *           uTransaction (usb_transaction_t*) - 트랜잭션
+ *           toggle (bool) - 쓰지 않음 (컨트롤러가 관리한다)
+ *           buffer (const void*) - 보낼 데이터
+ *           length (size_t) - 바이트 수
+ *           remainingOut (uint16_t) - 뒤에 남은 패킷 수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_outTransaction() → xhci_outTransaction()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_outTransaction() → xhci_outTransaction()
+ *  호출하는 곳 : usb_outTransaction()
+ *  호출하는 함수 : printf(), AllocateMemory(), xhci_alloc_dma_buf(), memcpy(), paging_getPhysAddr(), calculateDCI(), xhci_enqueueTransfer()
+ */
 void xhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransaction, bool toggle, const void* buffer, size_t length, uint16_t remainingOut)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -2263,6 +3031,7 @@ void xhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
         else if (transfer->type == USB_ISOCHRONOUS)
         {
             TD.TRBtype = TRB_TYPE_ISOCH;
+            // [비트] 비트 31(SIA) = 가장 빠른 때에 시작한다
             ((uint32_t*)&TD)[3] |= (1U << 31); // SIA = 1 (Start Isoch ASAP)
         }
         else
@@ -2270,7 +3039,9 @@ void xhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
 
         TD.transferLength = length;
         uint64_t outPhys = (uint64_t)paging_getPhysAddr(xTransaction->TDBuffer);
+        // [비트] 주소의 아래 32비트
         TD.dataBufferPtrLo = (uint32_t)(outPhys & 0xFFFFFFFFULL);
+        // [비트] 주소의 위 32비트
         TD.dataBufferPtrHi = (uint32_t)(outPhys >> 32);
     }
     else // Status transaction
@@ -2287,6 +3058,16 @@ void xhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
     xTransaction->TD = xhci_enqueueTransfer(x, (xhci_xfer_NormalTRB_t*)&TD, slotNr, DCI);
 }
 
+/**
+ *  링에 넣은 전송을 시작시키기
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_scheduleTransfer() → xhci_scheduleTransfer()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_scheduleTransfer() → xhci_scheduleTransfer()
+ *  호출하는 곳 : usb_scheduleTransfer()
+ *  호출하는 함수 : printf(), calculateDCI(), xhci_setEnqueueTransferPtr(), xhci_ringDoorbell_Device()
+ */
 void xhci_scheduleTransfer(usb_transfer_t* transfer)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -2352,6 +3133,15 @@ void xhci_scheduleTransfer(usb_transfer_t* transfer)
     xhci_ringDoorbell_Device(x, slotNr, DCI, 0);
 }
 
+/**
+ *  인터럽트 전송에 새 데이터가 왔는지 확인하고, 왔으면 다음 읽기를 넣기
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *  반환   : bool - 왔으면 true
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer()
+ *  호출하는 곳 : usb_pollTransfer()
+ *  호출하는 함수 : calculateDCI(), xhci_parseEvents(), xhci_getEndpointState(), DebugLog_Write(), xhci_recoverHaltedEndpoint(), memcpy(), paging_getPhysAddr(), xhci_enqueueTransfer(), xhci_setEnqueueTransferPtr(), xhci_ringDoorbell_Device()
+ */
 bool xhci_pollTransfer(usb_transfer_t* transfer)
 {
     if (!transfer || transfer->type != USB_INTERRUPT)
@@ -2365,6 +3155,7 @@ bool xhci_pollTransfer(usb_transfer_t* transfer)
     if (transfer->device->gone) return false; // never put TRBs on the ring of an unplugged device
     uint8_t DCI = calculateDCI(transfer->endpoint);
 
+    // [비트] EINT(이벤트 있음)는 1을 쓰면 지워진다
     if (x->OpRegs->status & STS_EINT)
         x->OpRegs->status = STS_EINT;
     xhci_parseEvents(x);
@@ -2417,6 +3208,17 @@ bool xhci_pollTransfer(usb_transfer_t* transfer)
     return ok;
 }
 
+/**
+ *  전송이 끝날 때까지 기다리기
+ *
+ *  기능   : 장치가 뽑히거나 시간이 넘으면 엔드포인트를 멈추고 실패로 한다
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_waitForTransfer() → xhci_waitForTransfer()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_waitForTransfer() → xhci_waitForTransfer()
+ *  호출하는 곳 : usb_waitForTransfer()
+ *  호출하는 함수 : calculateDCI(), GetTickCount(), xhci_parseEvents(), xhci_isUnplugged(), DebugLog_Write(), xhci_getEndpointState(), Schedule(), xhci_stopAndFlushEndpoint(), xhci_recoverHaltedEndpoint(), memcpy()
+ */
 void xhci_waitForTransfer(usb_transfer_t* transfer)
 {
     if ((uintptr_t)transfer->data == 5) // SET_ADDRESS
@@ -2437,6 +3239,7 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
 
     while (__atomic_load_n(&x->slots[slotNr - 1]->endpoints[DCI - 1].pendingTransfer, __ATOMIC_ACQUIRE))
     {
+        // [비트] EINT(이벤트 있음)는 1을 쓰면 지워진다
         if (x->OpRegs->status & STS_EINT)
             x->OpRegs->status = STS_EINT;
         xhci_parseEvents(x);
@@ -2571,6 +3374,16 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
     transfer->actualLength = totalActual;
 }
 
+/**
+ *  전송 없애기 (버퍼 풀기, 잠금 풀기)
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_destructTransfer() → xhci_destructTransfer()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_destructTransfer() → xhci_destructTransfer()
+ *  호출하는 곳 : usb_destructTransfer()
+ *  호출하는 함수 : printf(), usb_unlock(), calculateDCI(), FreeMemory()
+ */
 void xhci_destructTransfer(usb_transfer_t* transfer)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -2596,8 +3409,10 @@ void xhci_destructTransfer(usb_transfer_t* transfer)
     for (elem = transfer->transactions.head; elem != 0; elem = elem->next)
     {
         usb_transaction_t* ut = (usb_transaction_t*)elem->data;
+        // [비트] 위 16비트가 0이 아니면 올바른 주소가 아니라 건너뛴다
         if (!ut || ((QWORD)ut >> 48) != 0) continue;
         xhci_transaction_t* transaction = (xhci_transaction_t*)ut->data;
+        // [비트] 위 16비트가 0이 아니면 올바른 주소가 아니라 건너뛴다
         if (!transaction || ((QWORD)transaction >> 48) != 0) continue;
         void* freePtr = transaction->TDBufferAlloc ? transaction->TDBufferAlloc : transaction->TDBuffer;
         if (freePtr)
@@ -2610,6 +3425,20 @@ void xhci_destructTransfer(usb_transfer_t* transfer)
         x->slots[slotNr-1]->endpoints[DCI-1].timeTransfer = x->slots[slotNr-1]->endpoints[DCI-1].timeEvent = 0;
 }
 
+/**
+ *  받기 전송 하나를 링에 넣어 두기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *           DCI (uint8_t) - 엔드포인트 번호 (1 = 제어, 짝수 = 보내기, 홀수 = 받기)
+ *           ep (usb_endpoint_t*) - 엔드포인트
+ *           length (uint32_t) - 받을 수 있는 바이트 수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_armReceive()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_bulkIn() → xhci_receiveBulk() → xhci_armReceive()
+ *  호출하는 곳 : xhci_receiveBulk()
+ *  호출하는 함수 : paging_getPhysAddr(), GetTickCount(), xhci_enqueueTransfer(), xhci_setEnqueueTransferPtr(), xhci_ringDoorbell_Device()
+ */
 static void xhci_armReceive(xhci_t* x, uint8_t slotNr, uint8_t DCI, usb_endpoint_t* ep, uint32_t length)
 {
     uint64_t bufPhys = (uint64_t)paging_getPhysAddr(ep->rxBuffer);
@@ -2619,7 +3448,9 @@ static void xhci_armReceive(xhci_t* x, uint8_t slotNr, uint8_t DCI, usb_endpoint
     TD.IOC = 1;
     TD.ISP = 1;
     TD.transferLength = length;
+    // [비트] 주소의 아래 32비트
     TD.dataBufferPtrLo = (uint32_t)(bufPhys & 0xFFFFFFFFULL);
+    // [비트] 주소의 위 32비트
     TD.dataBufferPtrHi = (uint32_t)(bufPhys >> 32);
 
     ep->rxLength = length;
@@ -2631,10 +3462,21 @@ static void xhci_armReceive(xhci_t* x, uint8_t slotNr, uint8_t DCI, usb_endpoint
     xhci_ringDoorbell_Device(x, slotNr, DCI, 0);
 }
 
-// Bulk IN for devices that send at any time (Wi-Fi). The transfer is not cancelled when the
-// timeout is over: it stays on the ring and the next call takes its data. Cancelling costs two
-// controller commands per call, and nothing could be received until the next call.
-// Returns the number of bytes, 0 if nothing arrived in time, -1 on error or unplug.
+/**
+ *  언제 올지 모르는 데이터 받기 (무선랜, 이더넷 어댑터)
+ *
+ *  기능   : 시간이 지나도 전송을 취소하지 않고 남겨 두어, 다음 호출이 그 데이터를 받는다
+ *  입력   : dev (usb_device_t*) - USB 장치
+ *           ep (usb_endpoint_t*) - 엔드포인트
+ *           length (uint32_t) - buffer의 크기
+ *           timeoutMs (uint32_t) - 기다릴 시간
+ *  출력   : buffer (void*) - 받은 데이터
+ *  반환   : int - 받은 바이트 수, 오지 않았으면 0, 오류나 뽑힘이면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_bulkIn() → xhci_receiveBulk()
+ *  호출하는 곳 : Receive(), usb_bulkIn()
+ *  호출하는 함수 : calculateDCI(), usb_lock(), usb_unlock(), xhci_alloc_dma_buf(), xhci_stopAndFlushEndpoint(), xhci_armReceive(), GetTickCount(), xhci_parseEvents(), xhci_isUnplugged(), Schedule() 외 4개
+ */
 int xhci_receiveBulk(usb_device_t* dev, usb_endpoint_t* ep, void* buffer, uint32_t length, uint32_t timeoutMs)
 {
     hc_port_t* port = (hc_port_t*)dev->port->data;
@@ -2677,6 +3519,7 @@ int xhci_receiveBulk(usb_device_t* dev, usb_endpoint_t* ep, void* buffer, uint32
     unsigned loops = 0;
     while (__atomic_load_n(&xe->pendingTransfer, __ATOMIC_ACQUIRE))
     {
+        // [비트] EINT(이벤트 있음)는 1을 쓰면 지워진다
         if (x->OpRegs->status & STS_EINT)
             x->OpRegs->status = STS_EINT;
         xhci_parseEvents(x);
@@ -2741,6 +3584,15 @@ int xhci_receiveBulk(usb_device_t* dev, usb_endpoint_t* ep, void* buffer, uint32
 *                                                                                                      *
 *******************************************************************************************************/
 
+/**
+ *  컨트롤러의 정보 출력 (진단용으로 빌드할 때)
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → usb_hc_install() → xhci_install() → xhci_analyze()
+ *  호출하는 곳 : xhci_install()
+ *  호출하는 함수 : printf(), paging_getPhysAddr()
+ */
 static void xhci_analyze(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
@@ -2764,8 +3616,8 @@ static void xhci_showPortStatus(xhci_t* x, uint8_t j) // TODO: clarify: ports or
     printf("  Port: %u PORTSC: %X\nCCS:%u CSC:%u PED:%u PEC:%u PP:%u PLS:%u PLC:%u WRC:%u PRC:%u",
             j+1, x->OpRegs->PortReg[j].portsc,
             (x->OpRegs->PortReg[j].portsc & PORT_CCS) ? 1 : 0,  // Current Connect Status
-            (x->OpRegs->PortReg[j].portsc & PORT_CSC) ? 1 : 0,  // Connect Status Change, 占쏙옙占쏙옙= Change in CCS. 占쏙옙占쏙옙= No change.
-            (x->OpRegs->PortReg[j].portsc & PORT_PED) ? 1 : 0,  // Port Enabled/Disabled, 占쏙옙占쏙옙= Change in PED. 占쏙옙占쏙옙= No change.
+            (x->OpRegs->PortReg[j].portsc & PORT_CSC) ? 1 : 0,  // Connect Status Change, '1' = Change in CCS. '0' = No change.
+            (x->OpRegs->PortReg[j].portsc & PORT_PED) ? 1 : 0,  // Port Enabled/Disabled, '1' = Change in PED. '0' = No change.
             (x->OpRegs->PortReg[j].portsc & PORT_PEC) ? 1 : 0,  // Port Enabled Change
             (x->OpRegs->PortReg[j].portsc & PORT_PP)  ? 1 : 0,  // Port Power
             (x->OpRegs->PortReg[j].portsc >> 5) & 0xF,          // Port Link State
@@ -2791,23 +3643,47 @@ static void xhci_showSlotStatus(xhci_t* x, uint8_t firstPort, uint8_t lastPort)
 }
 */
 
+/**
+ *  상태 레지스터의 비트를 글로 출력
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → usb_hc_install() → xhci_install() → xhci_start() → xhci_showStatus()
+ *  호출하는 곳 : xhci_start(), xhci_startHC()
+ *  호출하는 함수 : printf()
+ */
 static void xhci_showStatus(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
     printf("\nxHCI status: ");
     printf("%Xh", x->OpRegs->status);
   #endif
+    // [비트] 상태 비트마다 이름을 출력하고, 1을 써서 지운다
     if (x->OpRegs->status & STS_HCH)  { printf("\nStatus: HC Halted");                      x->OpRegs->status |= STS_HCH; }
     if (x->OpRegs->status & STS_HSE)  { printf("\nStatus: Host System Error");              x->OpRegs->status |= STS_HSE; }
     if (x->OpRegs->status & STS_HCE)  { printf("\nStatus: Internal Host Controller Error"); x->OpRegs->status |= STS_HCE; }
     if (x->OpRegs->status & STS_SRE)  { printf("\nStatus: Save/Restore Error");             x->OpRegs->status |= STS_SRE; }
+    // [비트] 상태 비트마다 이름을 출력하고, 1을 써서 지운다
     if (x->OpRegs->status & STS_EINT) { printf("\nStatus: Event Interrupt");                x->OpRegs->status |= STS_EINT;}
     if (x->OpRegs->status & STS_PCD)  { printf("\nStatus: Port Change Detect");             x->OpRegs->status |= STS_PCD; }
     if (x->OpRegs->status & STS_SSS)  { printf("\nStatus: Save State Status");              x->OpRegs->status |= STS_SSS; }
     if (x->OpRegs->status & STS_RSS)  { printf("\nStatus: Restore State Status");           x->OpRegs->status |= STS_RSS; }
+    // [비트] CNR: 컨트롤러가 준비되지 않았다
     if (x->OpRegs->status & STS_CNR)  { printf("\nStatus: Controller Not Ready");           x->OpRegs->status |= STS_CNR; }
 }
 
+/**
+ *  엔드포인트, 포트, 슬롯의 상태 출력
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호 (1부터)
+ *           portNr (uint8_t) - 포트 번호 (0부터)
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → xhci_setupTransfer() → xhci_showStates()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_constructTransfer() → xhci_setupTransfer() → xhci_showStates()
+ *  호출하는 곳 : xhci_setupTransfer(), xhci_setupTransaction()
+ *  호출하는 함수 : xhci_outEndpoint(), printf(), xhci_outSlot()
+ */
 static void xhci_showStates(xhci_t* x, uint8_t slotNr, uint8_t portNr)
 {
     // EP state
@@ -2820,6 +3696,7 @@ static void xhci_showStates(xhci_t* x, uint8_t slotNr, uint8_t portNr)
         slotNr, pEP[0].epState, pEP[1].epState, pEP[2].epState, pEP[3].epState, pEP[4].epState);
 
     // Port PLS
+    // [비트] 비트 8~5 = 연결 상태
     uint8_t pls = ((x->OpRegs->PortReg[portNr].portsc >> 5) & 0xF);
     printf(" pls: %u ", pls);
 
@@ -2837,6 +3714,17 @@ static void xhci_showStates(xhci_t* x, uint8_t slotNr, uint8_t portNr)
     printf("slot st.: %u, ", pSlot->slotState);
 }
 
+/**
+ *  명령, 이벤트, 전송 횟수 출력 (진단용으로 빌드할 때)
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           slotNr (uint8_t) - 슬롯 번호. 0이면 컨트롤러 전체
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_parseEvents() → showCounter()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_parseEvents() → showCounter()
+ *  호출하는 곳 : xhci_enqueueCommand(), xhci_enqueueTransfer(), xhci_parseEvents()
+ *  호출하는 함수 : printf()
+ */
 static void showCounter(xhci_t* x, uint8_t slotNr)
 {
 #ifdef _XHCI_DIAGNOSIS_
@@ -2861,6 +3749,15 @@ static void showCounter(xhci_t* x, uint8_t slotNr)
 #endif
 }
 
+/**
+ *  엔드포인트의 번호(DCI) 계산: 주소 x 2 + (받기면 1)
+ *
+ *  입력   : endpoint (usb_endpoint_t*) - 엔드포인트
+ *  반환   : uint8_t - DCI
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → calculateDCI()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → calculateDCI()
+ *  호출하는 곳 : updateEndpointInformation(), xhci_updateEndpointInformation(), xhci_reconfigureEndpoint(), xhci_setupTransaction(), xhci_inTransaction(), xhci_outTransaction(), xhci_scheduleTransfer(), xhci_pollTransfer() 외 3곳
+ */
 static uint8_t calculateDCI(usb_endpoint_t* endpoint)
 {
     if (endpoint->dir == EP_BIDIR || endpoint->dir == EP_IN) // Assumption: EP_BIDIR calculated like EP_IN
@@ -2870,6 +3767,16 @@ static uint8_t calculateDCI(usb_endpoint_t* endpoint)
     return (0); // Should not happen
 }
 
+/**
+ *  완료 코드의 이름 출력
+ *
+ *  입력   : CompletionCode (uint8_t) - 완료 코드
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_parseEvents() → xhci_showCompletionCodeError()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_parseEvents() → xhci_showCompletionCodeError()
+ *  호출하는 곳 : xhci_parseEvents()
+ *  호출하는 함수 : printf()
+ */
 void xhci_showCompletionCodeError(uint8_t CompletionCode)
 {
     // 6.4.5 TRB Completion Codes
@@ -2931,6 +3838,16 @@ void xhci_showCompletionCodeError(uint8_t CompletionCode)
  }
 
 #ifdef _XHCI_DIAGNOSIS_
+/**
+ *  TRB 종류의 이름 출력 (진단용으로 빌드할 때)
+ *
+ *  입력   : trbType (uint8_t) - TRB 종류
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → xhci_pollTransfer() → xhci_parseEvents() → xhci_showTRBType()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → xhci_receiveBulk() → xhci_parseEvents() → xhci_showTRBType()
+ *  호출하는 곳 : xhci_parseEvents()
+ *  호출하는 함수 : printf()
+ */
 static void xhci_showTRBType(uint8_t trbType)
 {
     textColor(IMPORTANT);
@@ -2966,30 +3883,48 @@ static void xhci_showTRBType(uint8_t trbType)
 }
 #endif
 
+/**
+ *  BIOS가 쓰던 컨트롤러를 넘겨받기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → usb_hc_install() → xhci_install() → xhci_start() → xhci_deactivateLegacySupport()
+ *  호출하는 곳 : xhci_start()
+ *  호출하는 함수 : usb_delayMs(), DebugLog_Write()
+ */
 static void xhci_deactivateLegacySupport(xhci_t* x)
 {
+    // [비트] 비트 31~16 = 확장 기능 목록의 위치 (4바이트 단위)
     uint32_t offset = (x->CapRegs->hccparams1 >> 16) << 2;
     for (unsigned n = 0; offset && n < 64; n++)
     {
         volatile uint32_t* cap = (volatile uint32_t*)((uint8_t*)x->bar + offset);
         uint32_t head = cap[0];
         if (head == 0xFFFFFFFFU) return;
+        // [비트] 비트 7~0 = 기능 종류 (1 = BIOS와의 소유권)
         if ((head & 0xFF) == 1) // USB Legacy Support
         {
+            // [비트] 비트 16 = BIOS가 쓰고 있다
             if (head & BIT(16)) // owned by the BIOS
             {
+                // [비트] 비트 24 = OS가 쓰겠다고 알린다
                 cap[0] = head | BIT(24);
+                // [비트] BIOS가 비트 16을 끌 때까지 1초까지 기다린다
                 XHCI_WAIT_MS(!(cap[0] & BIT(16)), 1000);
+                // [비트] 끝까지 놓지 않으면
                 if (cap[0] & BIT(16))
                 {
                     DebugLog_Write("XHCI", "BIOS_KEEPS_XHC cap=0x%X", cap[0]);
+                    // [비트] 강제로 OS의 것으로 표시한다
                     cap[0] = (cap[0] | BIT(24)) & ~BIT(16);
                 }
             }
             // No SMI from this controller any more, clear pending ones (bits 29-31, RW1C)
+            // [비트] BIOS의 관리 인터럽트(SMI)를 모두 끄고, 남은 표시는 1을 써서 지운다
             cap[1] = (cap[1] & 0x000E1FEEU) | 0xE0000000U;
             return;
         }
+        // [비트] 비트 15~8 = 다음 기능까지의 거리 (4바이트 단위)
         uint32_t next = (head >> 8) & 0xFF;
         offset = next ? offset + (next << 2) : 0;
     }
@@ -3002,6 +3937,15 @@ static void xhci_deactivateLegacySupport(xhci_t* x)
 *                                                                                                      *
 *******************************************************************************************************/
 
+/**
+ *  xHCI 인터럽트가 오면 이벤트 처리하기
+ *
+ *  입력   : device (pciDev_t*) - PCI 장치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → xhci_install() → xhci_start() → xhci_startHC() → xhci_configureInterrupts() → (콜백) xhci_handler()
+ *  호출하는 곳 : xhci_configureInterrupts()(주소를 넘김)
+ *  호출하는 함수 : printf(), DebugLog_Write(), pci_analyzeHostSystemError()
+ */
 static void xhci_handler(pciDev_t* device)
 {
     // Check if an xHCI controller issued this interrupt
@@ -3027,20 +3971,25 @@ static void xhci_handler(pciDev_t* device)
 
     uint32_t val = x->OpRegs->status;
 
+    // [비트] 이 컨트롤러의 상태 비트가 하나도 없으면 다른 장치의 인터럽트다
     if ((val & STS_INTMASK) == 0) // Interrupt came from another xHCI device
         return;
 
     // Software sets a bit to 1 in this register by writing a 1 to it (RW1C).
     x->OpRegs->status = val; // reset interrupt
+    // [비트] IP(비트 0): 처리하지 않은 인터럽트가 있다
     if (x->RuntimeRegs && (x->RuntimeRegs->IRS[0].iman & 0x1U))
+        // [비트] IP는 1을 쓰면 지워진다
         x->RuntimeRegs->IRS[0].iman = x->RuntimeRegs->IRS[0].iman | 0x1U;
 
+    // [비트] HCH: 컨트롤러가 멈췄다
     if (val & STS_HCH)
     {
         DebugLog_Write("XHCI", "IRQ_FATAL STS_HCH val=0x%X", val);
         printf("\nxhci-handler: HC Halted (RO)");
     }
 
+    // [비트] HSE: 버스 오류
     if (val & STS_HSE)
     {
         DebugLog_Write("XHCI", "IRQ_FATAL STS_HSE val=0x%X", val);
@@ -3048,6 +3997,7 @@ static void xhci_handler(pciDev_t* device)
         pci_analyzeHostSystemError(x->PCIdevice);
     }
 
+    // [비트] EINT: 이벤트 링에 결과가 있다
     if (val & STS_EINT)
     {
       #ifdef _XHCI_DIAGNOSIS_
@@ -3062,32 +4012,38 @@ static void xhci_handler(pciDev_t* device)
         // Command, transfer, and device polling consume the event ring in task context.
     }
 
+    // [비트] PCD: 포트 상태가 바뀌었다
     if (val & STS_PCD)
     {
         printf("\nxhci-handler: Port Change Detect (deferred)");
 
     }
 
+    // [비트] SSS: 상태 저장 중
     if (val & STS_SSS)
     {
         printf("xhci-handler: Save State Status (RO)");
     }
 
+    // [비트] RSS: 상태 되돌리는 중
     if (val & STS_RSS)
     {
         printf("xhci-handler: Restore State Status (RO)");
     }
 
+    // [비트] SRE: 저장이나 되돌리기 오류
     if (val & STS_SRE)
     {
         printf("xhci-handler: Save/Restore Error");
     }
 
+    // [비트] CNR: 컨트롤러가 준비되지 않았다
     if (val & STS_CNR)
     {
         printf("xhci-handler: Controller not ready (RO)");
    }
 
+    // [비트] HCE: 컨트롤러 안의 오류
     if (val & STS_HCE)
     {
         DebugLog_Write("XHCI", "IRQ_FATAL STS_HCE val=0x%X", val);
@@ -3095,6 +4051,16 @@ static void xhci_handler(pciDev_t* device)
     }
 }
 
+/**
+ *  주기적으로 이벤트와 포트를 확인하기 (장치 확인 태스크)
+ *
+ *  입력   : dev (port_t*) - 포트
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_XHCI] xhci_pollDisk()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_bulkIn() → [USB_XHCI] xhci_pollDisk()
+ *  등록된 표 : USB_XHCI
+ *  호출하는 함수 : xhci_parseEvents(), hc_getPort(), xhci_portCheck(), xhci_detectDevice()
+ */
 void xhci_pollDisk(port_t* dev)
 {
     if (!dev || !dev->data) return;
@@ -3102,12 +4068,15 @@ void xhci_pollDisk(port_t* dev)
     if (!x || !x->OpRegs) return;
     uint32_t val = x->OpRegs->status;
 
+    // [비트] EINT: 이벤트 링에 결과가 있다
     if (val & STS_EINT)
     {
         x->OpRegs->status = STS_EINT;
         xhci_parseEvents(x);
     }
+    // [비트] PCD 표시는 1을 쓰면 지워진다
     if (val & STS_PCD) x->OpRegs->status = STS_PCD;
+    // [비트] 멈춘 컨트롤러면 그만둔다
     if (val & STS_HCH) return;
 
     hc_port_t* port = dev->data;
@@ -3116,6 +4085,7 @@ void xhci_pollDisk(port_t* dev)
     for (unsigned i = 0; i < x->hc.rootPortCount; i++)
     {
         if (port != hc_getPort(&x->hc, i)) continue;
+        // [비트] 장치가 꽂혀 있는데 아직 준비되지 않았으면 준비한다
         if ((x->OpRegs->PortReg[i].portsc & PORT_CCS) && !port->connected)
             xhci_detectDevice(x, i);
         break;

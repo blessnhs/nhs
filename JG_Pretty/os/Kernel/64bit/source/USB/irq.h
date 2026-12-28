@@ -1,3 +1,8 @@
+/**
+ *  파일 : USB/irq.h
+ *
+ *  전체 기능 : 장치 인터럽트 등록 함수 선언
+ */
 #ifndef IRQ_H
 #define IRQ_H
 

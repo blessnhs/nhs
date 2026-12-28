@@ -1,3 +1,8 @@
+/**
+ *  파일 : USB/list2.h
+ *
+ *  전체 기능 : USB 코드가 쓰는 연결 목록의 구조체와 함수 선언
+ */
 #ifndef LIST2_H
 #define LIST2_H
 

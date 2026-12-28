@@ -1,3 +1,8 @@
+/**
+ *  파일 : GPU/i915_kbl.h
+ *
+ *  전체 기능 : 인텔 UHD 620 드라이버의 레지스터, 명령, 상태 구조체, 함수 선언
+ */
 #ifndef _I915_KBL_H_
 #define _I915_KBL_H_
 
@@ -56,13 +61,17 @@
 #define I915_KBL_EXECLIST_STATUS    0x0234U
 #define I915_KBL_RING_INSTPM        0x00C0U
 #define I915_KBL_RING_ACTHD         0x0074U
+// [비트] 비트 하나씩을 쓰는 표시. |로 합쳐 함께 쓰고 &로 하나씩 확인한다
 #define I915_KBL_MI_MODE_STOP_RING  (1U << 8)
 #define I915_KBL_MI_MODE_IDLE       (1U << 9)
 
 /* Gen9 MI / Blitter opcodes */
 #define I915_MI_NOOP                0x00000000U
+// [비트] 비트 26, 24가 1인 값
 #define I915_MI_BATCH_BUFFER_END    (0x0AU << 23)
+// [비트] 비트 28, 25, 24, 1이 1인 값
 #define I915_MI_FLUSH_DW            ((0x26U << 23) | 2U)
+// [비트] 비트 하나씩을 쓰는 표시. |로 합쳐 함께 쓰고 &로 하나씩 확인한다
 #define I915_MI_FLUSH_DW_POST_IMM   (1U << 14)
 #define I915_MI_FLUSH_DW_USE_GGTT   (1U << 2)
 #define I915_XY_COLOR_BLT_CMD       ((0x2U << 29) | (0x50U << 22) | 5U)
@@ -79,6 +88,7 @@
 #define I915_KBL_RCS_RT_VA          0x08240000ULL
 
 /* Gen9 MI indirect batch opcode (bit 8 = 0 selects GGTT, bit 8 = 1 selects PPGTT!) */
+// [비트] 비트 28, 27, 23, 0이 1인 값
 #define I915_MI_BATCH_BUFFER_START  ((0x31U << 23) | 1U) /* GGTT, 3 DWORDs */
 
 /* Gen9 3D state opcodes */
@@ -125,6 +135,7 @@
 #define I915_CMD_3DSTATE_DRAW_RECT      0x79000002U /* 4 DWORDs */
 #define I915_CMD_3DPRIMITIVE            0x7B000005U /* 7 DWORDs */
 #define I915_CMD_PIPE_CONTROL           0x7A000004U /* 6 DWORDs */
+// [비트] 비트 하나씩을 쓰는 표시. |로 합쳐 함께 쓰고 &로 하나씩 확인한다
 #define I915_PIPE_CONTROL_CS_STALL  (1U << 20)
 #define I915_PIPE_CONTROL_QW_WRITE  (1U << 14)
 #define I915_PIPE_CONTROL_USE_GGTT  (1U << 24)
@@ -202,6 +213,7 @@ typedef struct {
     DWORD    capsFlags;
 } I915_KBL_STATE;
 
+// [비트] 비트 하나씩을 쓰는 표시. |로 합쳐 함께 쓰고 &로 하나씩 확인한다
 #define I915_CAP_MMIO_OK            (1U << 0)
 #define I915_CAP_GGTT_OK            (1U << 1)
 #define I915_CAP_BCS_2D_READY       (1U << 2)

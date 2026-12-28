@@ -1,3 +1,10 @@
+/**
+ *  파일 : GPU/amd_si.c
+ *
+ *  전체 기능 : AMD Radeon HD 7850 드라이버 1단계: PCI에서 찾고 레지스터를 읽을 수 있는지 확인한다
+ *
+ *  이 파일을 쓰는 곳 : GPU/amd_si_test.c, GPU/amd_si_app.c, GPU/amd_si_3d.c, GPU/amd_si_dma.c, GPU/amd_si_gfx.c, GPU/amd_si_api.c, Main.c
+ */
 /*
  * AMD Radeon HD 7850 (VEN_1002&DEV_6819, Pitcairn PRO / GCN 1.0 / Southern Islands)
  * Stage 1 Driver: safe read-only PCI detection, BAR mapping, and MMIO status probe.
@@ -9,6 +16,15 @@
 
 static AMD_SI_STATE gs_amdSi;
 
+/**
+ *  레지스터 읽기
+ *
+ *  입력   : reg (DWORD) - 레지스터의 위치
+ *  반환   : DWORD - 값. 범위를 벗어나면 0
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → AMD_SI_Init() → AMD_SI_Read32()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuAlloc() → AMD_SI_App_Alloc() → AMD_SI_Read32()
+ *  호출하는 곳 : AMD_SI_Init(), rd(), AMD_SI_App_Alloc(), AMD_SI_App_Run(), AMD_SI_DMA_Init(), AMD_SI_GFX_Init(), AMD_SI_TestFlush(), AMD_SI_TestPeek() 외 4곳
+ */
 DWORD AMD_SI_Read32(DWORD reg)
 {
     if (!gs_amdSi.mmio || (QWORD)reg + 4ULL > gs_amdSi.mmioSize)
@@ -16,6 +32,16 @@ DWORD AMD_SI_Read32(DWORD reg)
     return *(volatile DWORD*)(gs_amdSi.mmio + reg);
 }
 
+/**
+ *  레지스터 쓰기
+ *
+ *  입력   : reg (DWORD) - 레지스터의 위치
+ *           value (DWORD) - 값
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest() → AMD_SI_Write32()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → AMD_SI_TestOpen() → AMD_SI_Write32()
+ *  호출하는 곳 : wr(), AMD_SI_TestFlush(), AMD_SI_TestPeek(), t_run(), AMD_SI_TestOpen(), AMD_SI_RunTest()
+ */
 void AMD_SI_Write32(DWORD reg, DWORD value)
 {
     if (!gs_amdSi.mmio || (QWORD)reg + 4ULL > gs_amdSi.mmioSize)
@@ -23,21 +49,54 @@ void AMD_SI_Write32(DWORD reg, DWORD value)
     *(volatile DWORD*)(gs_amdSi.mmio + reg) = value;
 }
 
+/**
+ *  드라이버를 쓸 수 있는가
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 있으면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 BOOL AMD_SI_IsReady(void)
 {
     return gs_amdSi.initialized;
 }
 
+/**
+ *  그래픽 카드의 상태 (읽기용)
+ *
+ *  입력   : 없음
+ *  반환   : const AMD_SI_STATE* - 상태
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → AMD_SI_GetState()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_ShowClock() → AMD_SI_GetState()
+ *  호출하는 곳 : table_on(), AMD_SI_API_GetCaps(), app_start(), AMD_SI_App_Open(), AMD_SI_App_Alloc(), AMD_SI_TestOpen(), AMD_SI_ShowClock()
+ */
 const AMD_SI_STATE* AMD_SI_GetState(void)
 {
     return &gs_amdSi;
 }
 
+/**
+ *  그래픽 카드의 상태 (고칠 수 있음. 드라이버 안에서만 쓴다)
+ *
+ *  입력   : 없음
+ *  반환   : AMD_SI_STATE* - 상태
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → AMD_SI_DMA_Init() → AMD_SI_GetMutableState()
+ *  호출하는 곳 : AMD_SI_API_Init(), AMD_SI_DMA_Init(), AMD_SI_GFX_Init()
+ */
 AMD_SI_STATE* AMD_SI_GetMutableState(void)
 {
     return &gs_amdSi;
 }
 
+/**
+ *  그래픽 카드를 찾아 주소를 연결하고 메모리 크기를 읽기
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 쓸 수 있으면 TRUE. 이 모델(1002:6819)이 아니면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → AMD_SI_Init()
+ *  호출하는 곳 : BootDevices()
+ *  호출하는 함수 : memset(), pcidev_find(), pci_configRead(), pci_configWrite_word(), DebugLog_Write(), pci_mapMMIO(), AMD_SI_Read32()
+ */
 BOOL AMD_SI_Init(void)
 {
     memset(&gs_amdSi, 0, sizeof(gs_amdSi));
@@ -57,6 +116,7 @@ BOOL AMD_SI_Init(void)
 
     /* Preserve existing PCI command bits and ensure MMIO decoding is enabled */
     WORD cmd = (WORD)pci_configRead(dev, PCI_COMMAND, 2);
+    // [비트] 메모리 접근을 켠다
     cmd |= (WORD)PCI_CMD_MMIO;
     pci_configWrite_word(dev, PCI_COMMAND, cmd);
 

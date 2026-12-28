@@ -1,10 +1,27 @@
+/**
+ *  파일 : BtRealtek.h
+ *
+ *  전체 기능 : Realtek 블루투스 칩의 펌웨어 파일 이름과, 파일에서 칩에 맞는 부분을 꺼내는 함수
+ *
+ *  이 파일을 쓰는 곳 : Bluetooth.c
+ */
 // BtRealtek.h - Bluetooth chips of Realtek start with a small program in ROM and need the rest from a file.
 // This finds the right file and the part of it that belongs to the chip. Used by Bluetooth.c. No other part of the
 // system is needed, so it can be tested on any computer.
 #ifndef __BTREALTEK_H__
 #define __BTREALTEK_H__
 
-// The first part of the file name, NULL = no file needed (it is loaded already) or an unknown chip
+/**
+ *  칩에 맞는 펌웨어 파일 이름의 앞부분
+ *
+ *  기능   : The first part of the file name, NULL = no file needed (it is loaded already) or an unknown chip
+ *  입력   : lmp (WORD) - 칩의 LMP 버전
+ *           hci (WORD) - 칩의 HCI 버전
+ *           version (BYTE) - 블루투스 버전
+ *  반환   : const char* - 이름. 필요 없거나 모르는 칩이면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → StartRealtek() → BtRtl_Name()
+ *  호출하는 곳 : StartRealtek()
+ */
 static const char* BtRtl_Name( WORD lmp, WORD hci, BYTE version )
 {
     static const struct { WORD lmp, hci; BYTE version; const char* name; } chip[] = {
@@ -16,11 +33,42 @@ static const char* BtRtl_Name( WORD lmp, WORD hci, BYTE version )
     return NULL;
 }
 
+/**
+ *  16비트 값 읽기 (낮은 바이트가 먼저)
+ *
+ *  입력   : p (const BYTE*) - 읽을 위치
+ *  반환   : DWORD - 값
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → StartAdapter() → StartRealtek() → BtRtl_Program() → BtRtl_16()
+ *  호출하는 곳 : BtRtl_32(), BtRtl_Program()
+ */
+// [비트] 둘째 바이트를 8비트 위로 올려 합친다
 static DWORD BtRtl_16( const BYTE* p ) { return p[ 0 ] | p[ 1 ] << 8; }
+/**
+ *  32비트 값 읽기 (낮은 바이트가 먼저)
+ *
+ *  입력   : p (const BYTE*) - 읽을 위치
+ *  반환   : DWORD - 값
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → StartAdapter() → StartRealtek() → BtRtl_Program() → BtRtl_32()
+ *  호출하는 곳 : BtRtl_Program()
+ *  호출하는 함수 : BtRtl_16()
+ */
+// [비트] 16비트 두 개를 합친다
 static DWORD BtRtl_32( const BYTE* p ) { return BtRtl_16( p ) | BtRtl_16( p + 2 ) << 16; }
 
-// Takes the program for the chip version rom out of the file. Returns its size, 0 = not in this file.
-// out must hold n bytes.
+/**
+ *  파일에서 칩 버전에 맞는 프로그램 꺼내기 (옛 형식과 새 형식)
+ *
+ *  기능   : Takes the program for the chip version rom out of the file. Returns its size, 0 = not in this file.
+ *           out must hold n bytes.
+ *  입력   : f (const BYTE*) - 파일 내용
+ *           n (int) - 파일의 바이트 수
+ *           rom (BYTE) - 칩의 ROM 버전
+ *  출력   : out (BYTE*) - 프로그램 (n바이트 이상)
+ *  반환   : int - 프로그램의 바이트 수, 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → StartRealtek() → BtRtl_Program()
+ *  호출하는 곳 : StartRealtek()
+ *  호출하는 함수 : BtRtl_16(), BtRtl_32(), memcpy()
+ */
 static int BtRtl_Program( const BYTE* f, int n, BYTE rom, BYTE* out )
 {
     static const char v1[] = "Realtech", v2[] = "RTBTCore";

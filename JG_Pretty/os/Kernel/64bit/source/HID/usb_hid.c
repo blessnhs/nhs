@@ -2,6 +2,16 @@
 *  license and disclaimer for the use of this source code as per statement below
 *  Lizenz und Haftungsausschluss f? die Verwendung dieses Sourcecodes siehe unten
 */
+/**
+ *  파일 : HID/usb_hid.c
+ *
+ *  전체 기능 : USB 키보드, 마우스, 태블릿 드라이버
+ *    장치가 보낸 보고(report)를 풀어 Keyboard.c와 Mouse.c의 큐에 넣는다. 블루투스 키보드도 여기의 함수를 쓴다
+ *    키보드 불(Num/Caps/Scroll Lock)은 별도 태스크가 보내, 느린 장치가 입력 전체를 멈추지 않게 한다
+ *    PrettyOS 프로젝트의 코드를 바탕으로 한다 (라이선스는 파일 끝에 있다)
+ *
+ *  이 파일을 쓰는 곳 : USB/usb.c, Bluetooth.c
+ */
 
 #include "usb_hid.h"
 #include "../USB/usb_hc.h"
@@ -19,6 +29,14 @@ static void parseKeyboardReport(usb_transfer_t* transfer, void* data);
 static volatile DWORD keyboardInterfaces, keyboardBootProtocols, keyboardReports;
 static volatile DWORD keyboardLedOk, keyboardLedFail;
 
+/**
+ *  키보드 진단 값 읽기 (selftest, 로그)
+ *
+ *  입력   : 없음
+ *  출력   : values (DWORD[3]) - [0] 찾은 키보드 수, [1] 부트 모드로 바꾼 수, [2] 받은 보고 수
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 void usb_read_keyboard_diagnostics(DWORD values[3])
 {
     values[0] = keyboardInterfaces;
@@ -26,6 +44,14 @@ void usb_read_keyboard_diagnostics(DWORD values[3])
     values[2] = keyboardReports;
 }
 
+/**
+ *  키보드 불 보내기의 성공과 실패 수
+ *
+ *  입력   : 없음
+ *  출력   : values (DWORD[2]) - [0] 성공, [1] 실패
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 void usb_read_led_diagnostics(DWORD values[2])
 {
     values[0] = keyboardLedOk;
@@ -44,6 +70,18 @@ static volatile uint8_t       s_ledInterface = 0;
 static volatile bool       s_ledPending = false;
 static volatile bool       s_ledWorkerStarted = false;
 
+/**
+ *  키보드의 불 켜고 끄기 (제어 전송)
+ *
+ *  입력   : device (usb_device_t*) - USB 장치
+ *           interfaceNumber (uint8_t) - 인터페이스 번호
+ *           leds (uint8_t) - 켤 불의 비트
+ *  반환   : bool - 보냈으면 true
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hubWatchdog() → hc_setupHubChildDevice() → usb_setupDevice() → usb_setupHID() → usb_hidSendLeds()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupHID() → usb_hidSendLeds()
+ *  호출하는 곳 : usb_hidLedWorker(), usb_setupHID()
+ *  호출하는 함수 : usb_controlOut()
+ */
 static bool usb_hidSendLeds(usb_device_t* device, uint8_t interfaceNumber, uint8_t leds)
 {
     uint8_t report = leds;
@@ -52,6 +90,16 @@ static bool usb_hidSendLeds(usb_device_t* device, uint8_t interfaceNumber, uint8
     return ok;
 }
 
+/**
+ *  키보드 불을 보내는 태스크의 본체
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → usb_setupDevice() → usb_setupHID() → (콜백) parseKeyboardReport() → usb_hidRequestLeds() → (태스크) usb_hidLedWorker()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → … → usb_setupDevice() → usb_setupHID() → (콜백) parseKeyboardReport() → usb_hidRequestLeds() → (태스크) usb_hidLedWorker()
+ *  호출하는 곳 : usb_hidRequestLeds()(주소를 넘김)
+ *  호출하는 함수 : usb_acquireDevicePtr(), usb_hidSendLeds(), keyboard_getHidLedReport(), usb_releaseDevice(), Sleep()
+ */
 static void usb_hidLedWorker(void)
 {
     while (1)
@@ -71,6 +119,16 @@ static void usb_hidLedWorker(void)
     }
 }
 
+/**
+ *  키보드 불을 바꿔 달라고 부탁하기 (바로 돌아온다)
+ *
+ *  입력   : hid (usb_hid_t*) - 키보드
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → hc_setupHubChildDevice() → usb_setupDevice() → usb_setupHID() → (콜백) parseKeyboardReport() → usb_hidRequestLeds()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupHID() → (콜백) parseKeyboardReport() → usb_hidRequestLeds()
+ *  호출하는 곳 : parseKeyboardReport()
+ *  호출하는 함수 : CreateTask(), usb_hidLedWorker()(주소를 넘김)
+ */
 static void usb_hidRequestLeds(usb_hid_t* hid)
 {
     s_ledInterface = hid->interface->descriptor.interfaceNumber;
@@ -78,6 +136,7 @@ static void usb_hidRequestLeds(usb_hid_t* hid)
     __atomic_store_n(&s_ledPending, true, __ATOMIC_RELEASE);
     if (!__atomic_exchange_n(&s_ledWorkerStarted, true, __ATOMIC_ACQ_REL))
     {
+        // [비트] 낮은 우선순위의 스레드로 만든다
         if (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                        (QWORD)usb_hidLedWorker, TASK_LOADBALANCINGID) == NULL)
             __atomic_store_n(&s_ledWorkerStarted, false, __ATOMIC_RELEASE);
@@ -123,6 +182,17 @@ static const KEY_t usageIdToKey[] =
 };
 
 
+/**
+ *  입력 장치 준비하기 (usb.c의 드라이버 표에서 부른다)
+ *
+ *  기능   : 키보드는 간단한 부트 모드로 바꾸고, 인터럽트 전송을 등록해 보고가 올 때마다 아래의 함수를 부르게 한다
+ *  입력   : interface (usb_interface_t*) - USB 인터페이스
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_setupHubChildDevice() → usb_setupDevice() → usb_setupHID()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupHID()
+ *  호출하는 곳 : usb_setupDevice()
+ *  호출하는 함수 : printf(), AllocateMemory(), usb_controlSet(), memset(), usb_startInterruptInTransfer(), parseTabletReport()(주소를 넘김), keyboard_getHidLedReport(), usb_hidSendLeds(), parseKeyboardReport()(주소를 넘김), parseMouseReport()(주소를 넘김)
+ */
 void usb_setupHID(usb_interface_t* interface)
 {
     printf("\n\nSetup HID...");
@@ -235,6 +305,16 @@ void usb_setupHID(usb_interface_t* interface)
 
 }
 
+/**
+ *  입력 장치가 빠졌을 때 정리하기 (눌린 채였던 키와 버튼을 떼어 준다)
+ *
+ *  입력   : interface (usb_interface_t*) - USB 인터페이스
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyHID()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyHID()
+ *  호출하는 곳 : usb_destroyDevice()
+ *  호출하는 함수 : parseTabletReport()(주소를 넘김), memset(), usb_destructTransfer(), FreeMemory()
+ */
 void usb_destroyHID(usb_interface_t* interface)
 {
     usb_hid_t* hid = interface->data;
@@ -258,6 +338,17 @@ void usb_destroyHID(usb_interface_t* interface)
     FreeMemory(hid);
 }
 
+/**
+ *  마우스 보고 풀기: [0] 버튼, [1] X 이동, [2] Y 이동, [3] 휠
+ *
+ *  입력   : transfer (usb_transfer_t*) - 끝난 전송
+ *           data (void*) - 입력 장치 (usb_hid_t)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hubWatchdog() → hc_setupHubChildDevice() → usb_setupDevice() → usb_setupHID() → (콜백) parseMouseReport()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupHID() → (콜백) parseMouseReport()
+ *  호출하는 곳 : usb_setupHID()(주소를 넘김)
+ *  호출하는 함수 : AccumulateMouseDataAndPutQueueUSBWheel()
+ */
 static void parseMouseReport(usb_transfer_t* transfer, void* data)
 {
     static BYTE s_bPrevStatus = 0;
@@ -266,10 +357,13 @@ static void parseMouseReport(usb_transfer_t* transfer, void* data)
     BYTE Status = 0;
 
     // USB HID Boot Mouse standard: Bit0=Left, Bit1=Right, Bit2=Middle
+    // [비트] 비트 0 = 왼쪽 버튼
     if(hid->buffer[0] & BIT(0))
         Status |= MOUSE_LBUTTONDOWN;
+    // [비트] 비트 1 = 오른쪽 버튼
     if(hid->buffer[0] & BIT(1))
         Status |= MOUSE_RBUTTONDOWN;
+    // [비트] 비트 2 = 가운데 버튼
     if(hid->buffer[0] & BIT(2))
         Status |= MOUSE_MBUTTONDOWN;
 
@@ -284,6 +378,17 @@ static void parseMouseReport(usb_transfer_t* transfer, void* data)
     }
 }
 
+/**
+ *  태블릿 보고 풀기: [0] 버튼, [1~2] X 위치, [3~4] Y 위치 (QEMU의 usb-tablet)
+ *
+ *  입력   : transfer (usb_transfer_t*) - 끝난 전송
+ *           data (void*) - 입력 장치 (usb_hid_t)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hubWatchdog() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyHID() → (콜백) parseTabletReport()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyHID() → (콜백) parseTabletReport()
+ *  호출하는 곳 : usb_setupHID()(주소를 넘김), usb_destroyHID()(주소를 넘김)
+ *  호출하는 함수 : AccumulateMouseDataAndPutQueueAbsoluteWheel()
+ */
 static void parseTabletReport(usb_transfer_t* transfer, void* data)
 {
     static WORD s_wPrevX = 0xFFFF;
@@ -295,10 +400,12 @@ static void parseTabletReport(usb_transfer_t* transfer, void* data)
     // QEMU / Standard USB HID Tablet report (6 bytes):
     // [0] buttons (bit0=L, bit1=R, bit2=M), [1..2] X (0..32767 LE), [3..4] Y (0..32767 LE), [5] wheel
     BYTE Status = 0;
+    // [비트] 비트 0, 1, 2 = 왼쪽, 오른쪽, 가운데 버튼
     if (hid->buffer[0] & BIT(0)) Status |= MOUSE_LBUTTONDOWN;
     if (hid->buffer[0] & BIT(1)) Status |= MOUSE_RBUTTONDOWN;
     if (hid->buffer[0] & BIT(2)) Status |= MOUSE_MBUTTONDOWN;
 
+    // [비트] 두 바이트를 합쳐 위치(0~32767)를 만든다
     WORD absX = (WORD)hid->buffer[1] | ((WORD)hid->buffer[2] << 8);
     WORD absY = (WORD)hid->buffer[3] | ((WORD)hid->buffer[4] << 8);
     if (absX > 32767) absX = 32767;
@@ -317,8 +424,21 @@ static void parseTabletReport(usb_transfer_t* transfer, void* data)
     }
 }
 
+/**
+ *  특수 키 하나의 상태가 바뀌었으면 알리기
+ *
+ *  입력   : flag (uint8_t) - 특수 키 바이트
+ *           bit (uint8_t) - 비트 번호
+ *           key (KEY_t) - 키
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → StartAdapter() → [gs_stOps] OpKeyboard() → usb_hidKeyboardInput() → keyboardInput() → parseFlag()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → … → usb_setupDevice() → usb_setupHID() → (콜백) parseKeyboardReport() → keyboardInput() → parseFlag()
+ *  호출하는 곳 : keyboardInput()
+ *  호출하는 함수 : keyPressed(), keyboard_keyPressedEvent()
+ */
 static void parseFlag(uint8_t flag, uint8_t bit, KEY_t key)
 {
+    // [비트] 해당하는 비트가 1이면 눌려 있다
     bool pressed = (flag & BIT(bit)) != 0;
     if (pressed != keyPressed(key))
     {
@@ -328,7 +448,18 @@ static void parseFlag(uint8_t flag, uint8_t bit, KEY_t key)
 
 
 
-// Changes the report. Returns true if a key that switches a lamp was pressed.
+/**
+ *  키보드 보고 풀기: [0] 특수 키 8개, [2~7] 눌린 키의 번호 (최대 6개)
+ *
+ *  기능   : Changes the report. Returns true if a key that switches a lamp was pressed.
+ *  입력   : buffer (uint8_t*) - 보고 (처리하면서 바꾼다)
+ *  출력   : buffer (uint8_t*) - 보고 (처리하면서 바꾼다)
+ *  반환   : bool - 불을 바꾸는 키가 눌렸으면 true
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) Bluetooth_Task() → StartAdapter() → [gs_stOps] OpKeyboard() → usb_hidKeyboardInput() → keyboardInput()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupHID() → (콜백) parseKeyboardReport() → keyboardInput()
+ *  호출하는 곳 : parseKeyboardReport(), usb_hidKeyboardInput()
+ *  호출하는 함수 : parseFlag(), keyPressed(), keyboard_keyPressedEvent()
+ */
 static bool keyboardInput(uint8_t* buffer)
 {
 	 bool lamps = false;
@@ -389,6 +520,17 @@ static bool keyboardInput(uint8_t* buffer)
     return lamps;
 }
 
+/**
+ *  USB 키보드의 보고 처리하기
+ *
+ *  입력   : transfer (usb_transfer_t*) - 끝난 전송
+ *           data (void*) - 입력 장치 (usb_hid_t)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hubWatchdog() → hc_setupHubChildDevice() → usb_setupDevice() → usb_setupHID() → (콜백) parseKeyboardReport()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupHID() → (콜백) parseKeyboardReport()
+ *  호출하는 곳 : usb_setupHID()(주소를 넘김)
+ *  호출하는 함수 : keyboardInput(), keyboard_getHidLedReport(), usb_hidRequestLeds()
+ */
 static void parseKeyboardReport(usb_transfer_t* transfer, void* data)
 {
     usb_hid_t* hid = data;
@@ -402,6 +544,15 @@ static void parseKeyboardReport(usb_transfer_t* transfer, void* data)
     }
 }
 
+/**
+ *  블루투스 키보드의 보고 처리하기 (Bluetooth.c에서 부른다)
+ *
+ *  입력   : report (const uint8_t*) - 보고 (8바이트)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → [gs_stOps] OpKeyboard() → usb_hidKeyboardInput()
+ *  호출하는 곳 : OpKeyboard()
+ *  호출하는 함수 : memcpy(), keyboardInput()
+ */
 void usb_hidKeyboardInput(const uint8_t* report)
 {
     uint8_t buffer[8];
@@ -411,6 +562,15 @@ void usb_hidKeyboardInput(const uint8_t* report)
 }
 
 #ifdef _USB_HID_DIAGNOSIS_
+/**
+ *  HID 설명자를 글로 출력 (진단용으로 빌드할 때)
+ *
+ *  입력   : d (usb_hidDescriptor_t*) - HID 설명자
+ *  반환   : 없음
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : usb_getHidDescriptor()
+ *  호출하는 함수 : printf()
+ */
 static void showHidDescriptor(usb_hidDescriptor_t* d)
 {
     textColor(IMPORTANT);
@@ -441,6 +601,17 @@ static void showHidDescriptor(usb_hidDescriptor_t* d)
 }
 #endif
 
+/**
+ *  HID 설명자 읽기
+ *
+ *  입력   : device (usb_device_t*) - USB 장치
+ *           descType (uint8_t) - 설명자 종류
+ *           descIndex (uint8_t) - 설명자 번호
+ *           interfaceNum (uint16_t) - 인터페이스 번호
+ *  반환   : bool - 읽었으면 true
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : printf(), usb_controlIn(), showHidDescriptor()
+ */
 static bool usb_getHidDescriptor(usb_device_t* device, uint8_t descType, uint8_t descIndex, uint16_t interfaceNum)
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_

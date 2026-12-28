@@ -1,3 +1,8 @@
+/**
+ *  파일 : HID/i2c_touchpad.h
+ *
+ *  전체 기능 : 인텔 I2C 컨트롤러의 레지스터 위치와 함수 선언
+ */
 #ifndef _I2C_TOUCHPAD_H_
 #define _I2C_TOUCHPAD_H_
 

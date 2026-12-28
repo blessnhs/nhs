@@ -1,3 +1,8 @@
+/**
+ *  파일 : USB/usb_hub.h
+ *
+ *  전체 기능 : USB 허브의 디스크립터, 포트 상태 구조체와 함수 선언
+ */
 #ifndef USB_HUB_H
 #define USB_HUB_H
 

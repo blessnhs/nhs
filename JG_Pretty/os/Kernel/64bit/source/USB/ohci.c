@@ -2,6 +2,16 @@
 *  license and disclaimer for the use of this source code as per statement below
 *  Lizenz und Haftungsausschluss f?r die Verwendung dieses Sourcecodes siehe unten
 */
+/**
+ *  파일 : USB/ohci.c
+ *
+ *  전체 기능 : USB 1 컨트롤러(OHCI) 드라이버 (AMD, NVIDIA 등의 메인보드)
+ *    엔드포인트마다 ED가 있고, 그 아래에 전송 조각 TD가 이어진다. 메모리 표(HCCA)에 주기적으로 볼 ED의 주소를 넣는다
+ *    제어와 벌크용 ED와 TD는 미리 만들어 둔 것을 돌려 쓴다
+ *    PrettyOS 프로젝트의 코드를 바탕으로 한다 (라이선스는 파일 끝에 있다)
+ *
+ *  이 파일을 쓰는 곳 : USB/usb_hc.c
+ */
 
 #include "../PCI.h"
 #include "ohci.h"
@@ -37,6 +47,15 @@ static void      ohci_initED(hc_port_t* port, ohciED_t* oED, ohciTD_t* head, ohc
 static uint8_t   ohci_showStatusbyteTD(ohciTD_t* TD);
 
 
+/**
+ *  PCI에서 찾은 OHCI 컨트롤러 초기화
+ *
+ *  입력   : PCIdev (pciDev_t*) - PCI 장치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → pci_installDevices() → usb_hc_install() → ohci_install()
+ *  호출하는 곳 : usb_hc_install()
+ *  호출하는 함수 : list_alloc_elem(), list_append_elem(), pci_aquireMemoryForMMIO(), printf(), ohci_start()
+ */
 void ohci_install(pciDev_t* PCIdev)
 {
     static uint8_t numHC = 0;
@@ -71,6 +90,16 @@ void ohci_install(pciDev_t* PCIdev)
     ohci_start(o);
 }
 
+/**
+ *  컨트롤러 시작하기: 켜기 → 넘겨받기 → 처음 상태로 → 설정
+ *
+ *  입력   : o (ohci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start()
+ *  호출하는 곳 : ohci_install(), ohci_pollDisk()
+ *  호출하는 함수 : printf(), pci_configRead(), pci_configWrite_word(), irq_installPCIHandler(), ohci_handler()(주소를 넘김), ohci_initHC(), ohci_resetHC(), ohci_setupHC()
+ */
 static void ohci_start(ohci_t* o)
 {
   #ifdef _OHCI_DIAGNOSIS_
@@ -81,6 +110,7 @@ static void ohci_start(ohci_t* o)
 
     // prepare PCI command register
     uint16_t pciCommandRegister = pci_configRead(o->PCIdevice, PCI_COMMAND, 2);
+    // [비트] 메모리 접근과 DMA(버스 마스터)를 켠다
     pci_configWrite_word(o->PCIdevice, PCI_COMMAND, pciCommandRegister | PCI_CMD_MMIO | PCI_CMD_BUSMASTER); // resets status register, sets command register
 
   #ifdef _OHCI_DIAGNOSIS_
@@ -101,13 +131,25 @@ static void ohci_start(ohci_t* o)
 //    getch();
 }
 
+/**
+ *  BIOS에서 컨트롤러를 넘겨받고 시작 상태로 만들기
+ *
+ *  입력   : o (ohci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → ohci_initHC()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → ohci_initHC()
+ *  호출하는 곳 : ohci_start()
+ *  호출하는 함수 : printf(), usb_delayMs()
+ */
 static void ohci_initHC(ohci_t* o)
 {
     // Check revision
     // When checking the Revision, the HC Driver must mask the rest of the bits in the HcRevision register
     // as they are used to specify which optional features that are supported by the HC.
     printf("\nOHCI: Revision %d.%d\n",
+        // [비트] 위 4비트 = 버전의 큰 자리
         BYTE1(o->OpRegs->HcRevision) >> 4,
+        // [비트] 아래 4비트 = 버전의 작은 자리
         BYTE1(o->OpRegs->HcRevision) & 0xF);
 
     if (!((BYTE1(o->OpRegs->HcRevision)) == 0x10 || BYTE1(o->OpRegs->HcRevision) == 0x11))
@@ -116,12 +158,15 @@ static void ohci_initHC(ohci_t* o)
     }
 
     // Take control of host controller (5.1.1.3)
+    // [비트] IR 비트가 1이면 BIOS(SMM)가 쓰고 있다
     if (o->OpRegs->HcControl & OHCI_CTRL_IR) // SMM driver is active because the InterruptRouting bit is set
     {
+        // [비트] 소유권을 넘겨 달라고 요청한다
         o->OpRegs->HcCommandStatus |= OHCI_STATUS_OCR; // ownership change request
 
         // monitor the IR bit to determine when the ownership change has taken effect
         uint16_t i;
+        // [비트] BIOS가 놓을 때까지 기다린다
         for (i=0; (o->OpRegs->HcControl & OHCI_CTRL_IR) && (i < 500); i++)
         {
             usb_delayMs(1);
@@ -140,12 +185,14 @@ static void ohci_initHC(ohci_t* o)
             printf("\nOwnership change request did not work. SMM has still control.");
           #endif
 
+            // [비트] 놓지 않으면 IR 비트를 강제로 끈다
             o->OpRegs->HcControl &= ~OHCI_CTRL_IR; // we try to reset the IR bit
             for (i = 0; (o->OpRegs->HcControl & OHCI_CTRL_IR) && (i < 20); i++)
             {
                 usb_delayMs(1);
             }
 
+            // [비트] 그래도 켜져 있으면 실패
             if (o->OpRegs->HcControl & OHCI_CTRL_IR) // SMM driver is still active
             {
                 printf("\nOHCI taking control from SMM did not work."); // evil
@@ -160,6 +207,7 @@ static void ohci_initHC(ohci_t* o)
     }
     else // InterruptRouting bit is not set
     {
+        // [비트] 비트 7~6 = 동작 상태 (00 = 처음 상태)
         if ((o->OpRegs->HcControl & OHCI_CTRL_HCFS) != OHCI_USB_RESET)
         {
             // there is an active BIOS driver, if the InterruptRouting bit is not set
@@ -168,12 +216,14 @@ static void ohci_initHC(ohci_t* o)
             printf("\nThere is an active BIOS OHCI driver");
           #endif
 
+            // [비트] 동작 중이 아니면 깨운다
             if ((o->OpRegs->HcControl & OHCI_CTRL_HCFS) != OHCI_USB_OPERATIONAL)
             {
                 // If the HostControllerFunctionalState is not USBOPERATIONAL, the OS driver should set the HCFS to USBRESUME
               #ifdef _OHCI_DIAGNOSIS_
                 printf("\nActivate RESUME");
               #endif
+                // [비트] 비트 7~6을 "깨우기"로 바꾼다
                 o->OpRegs->HcControl = (o->OpRegs->HcControl & ~OHCI_CTRL_HCFS) | OHCI_USB_RESUME; // set specific HCFS bit for USBRESUME
 
                 // and wait the minimum time specified in the USB Specification for assertion of resume on the USB (20ms in USB 1.1)
@@ -188,6 +238,16 @@ static void ohci_initHC(ohci_t* o)
     }
 }
 
+/**
+ *  컨트롤러를 처음 상태로 만들기
+ *
+ *  입력   : o (ohci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → ohci_resetHC()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → ohci_resetHC()
+ *  호출하는 곳 : ohci_start()
+ *  호출하는 함수 : printf(), WaitUsingDirectPIT(), ohci_toggleFrameInterval(), usb_delayMs()
+ */
 static void ohci_resetHC(ohci_t* o)
 {
   #ifdef _OHCI_DIAGNOSIS_
@@ -211,13 +271,25 @@ static void ohci_resetHC(ohci_t* o)
     // or the USBRESUME state will need to be entered for the minimum time specified
     // in the USB Specification for the assertion of resume on the USB (20ms in USB 1.1).
 
+    // [비트] 비트 7~6이 "잠듦"이면 깨운다
     if ((o->OpRegs->HcControl & OHCI_CTRL_HCFS) == OHCI_USB_SUSPEND)
     {
+        // [비트] 비트 7~6을 "깨우기"로 바꾼다
         o->OpRegs->HcControl = (o->OpRegs->HcControl & ~OHCI_CTRL_HCFS) | OHCI_USB_RESUME; // set specific HCFS bit for USBRESUME
         usb_delayMs(30);
     }
 }
 
+/**
+ *  HCCA, ED, TD를 미리 만들어 두기
+ *
+ *  입력   : o (ohci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → ohci_setupHC() → ohci_allocSchedule()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → ohci_setupHC() → ohci_allocSchedule()
+ *  호출하는 곳 : ohci_setupHC()
+ *  호출하는 함수 : printf(), AllocateMemory(), memset(), paging_getPhysAddr(), list_construct()
+ */
 static void ohci_allocSchedule(ohci_t* o)
 {
     // Setup of the Host Controller (5.1.1.4)
@@ -294,6 +366,16 @@ static void ohci_allocSchedule(ohci_t* o)
     }
 }
 
+/**
+ *  목록의 주소를 적고 컨트롤러를 실행하기
+ *
+ *  입력   : o (ohci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → ohci_setupHC()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → ohci_setupHC()
+ *  호출하는 곳 : ohci_start()
+ *  호출하는 함수 : ohci_allocSchedule(), paging_getPhysAddr(), printf(), usb_delayMs(), hc_constructRootPorts(), ohci_portCheck()
+ */
 static void ohci_setupHC(ohci_t* o)
 {
     if (!o->hcca) // the lists are kept when the controller is restarted
@@ -314,6 +396,7 @@ static void ohci_setupHC(ohci_t* o)
     // Set HcInterruptEnable to have all interrupt enabled except Start-of-Frame detect
     o->OpRegs->HcInterruptDisable = OHCI_INT_SF   | // start of frame
                                     OHCI_INT_MIE;   // deactivates interrupts
+    // [비트] 모든 인터럽트 표시를 지운다 (1을 쓰면 지워진다)
     o->OpRegs->HcInterruptStatus  = ~0U;
     o->OpRegs->HcInterruptEnable  = OHCI_INT_SO   | // scheduling overrun
                                     OHCI_INT_WDH  | // write back done head
@@ -324,12 +407,15 @@ static void ohci_setupHC(ohci_t* o)
                                     OHCI_INT_OC   | // ownership change
                                     OHCI_INT_MIE;   // activates interrupts
 
+    // [비트] 제어, 주기, 벌크 목록을 처리하게 한다
     o->OpRegs->HcControl |= (OHCI_CTRL_CLE | OHCI_CTRL_PLE | /*OHCI_CTRL_IE |*/ OHCI_CTRL_BLE);  // Set HcControl to have "all queues on" (5.1.1.4)
 
+    // [비트] 장치가 PC를 깨울 수 있게 한다
     o->OpRegs->HcControl |= OHCI_CTRL_RWE; // activate RemoteWakeup
 
     // Set HcPeriodicStart to a value that is 90% of the value in FrameInterval field of the HcFmInterval register
     // When HcFmRemaining reaches this value, periodic lists gets priority over control/bulk processing
+    // [비트] 비트 13~0 = 프레임 길이. 그 90%에서 주기 전송을 시작한다
     o->OpRegs->HcPeriodicStart = (o->OpRegs->HcFmInterval & 0x3FFF) * 90/100;
 
     // The HCD then begins to send SOF tokens on the USB by writing to the HcControl register with
@@ -337,6 +423,7 @@ static void ohci_setupHC(ohci_t* o)
     // The Host Controller begins sending SOF tokens within one ms
     // (if the HCD needs to know when the SOFs it may unmask the StartOfFrame interrupt).
     printf("\nHC will be set to USB Operational.\n");
+    // [비트] 비트 7~6을 "동작"으로 바꾼다
     o->OpRegs->HcControl = (o->OpRegs->HcControl & ~OHCI_CTRL_HCFS) | OHCI_USB_OPERATIONAL; // set HCFS bits
 
     // duration HCD has to wait before accessing a powered-on port of the Root Hub.
@@ -344,6 +431,7 @@ static void ohci_setupHC(ohci_t* o)
     uint16_t powerWait = max(20, 2 * BYTE4(o->OpRegs->HcRhDescriptorA));
 
     // Configure ports
+    // [비트] 포트 전원을 항상 켜 두게 설정한다
     o->OpRegs->HcRhDescriptorA = (o->OpRegs->HcRhDescriptorA & ~(OHCI_RHA_DT | OHCI_RHA_NDP)) | OHCI_RHA_NPS; // No power switching
     o->OpRegs->HcRhDescriptorB = 0; // DR: devices removable; PPCM: PortPowerControlMask is set to global power switching mode
 
@@ -366,21 +454,36 @@ static void ohci_setupHC(ohci_t* o)
 *                                                                                                      *
 *******************************************************************************************************/
 
+/**
+ *  포트에 꽂힌 장치 준비하기
+ *
+ *  입력   : o (ohci_t*) - 컨트롤러
+ *           j (uint8_t) - 포트 번호 (0부터)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_portCheck() → ohci_attachSequence()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_portCheck() → ohci_attachSequence()
+ *  호출하는 곳 : ohci_portCheck()
+ *  호출하는 함수 : usb_delayMs(), ohci_resetPort(), printf(), hc_setupUSBDevice(), hc_detachHubChildDevice()
+ */
 static void ohci_attachSequence(ohci_t* o, uint8_t j)
 {
     usb_delayMs(100); // Wait 100ms until power is stable (USB 2.0, 9.1.2)
+    // [비트] 그 사이에 빠졌으면 그만둔다
     if (!(o->OpRegs->HcRhPortStatus[j] & OHCI_PORT_CCS))
         return;
 
     ohci_resetPort(o, j);   // Reset on attached
 
     uint32_t val = o->OpRegs->HcRhPortStatus[j];
+    // [비트] 다시 시작한 뒤 포트를 쓸 수 있는가
     if (val & OHCI_PORT_PES)
     {
         printf(" enabled  ");
 
+        // [비트] 전원이 있고 장치가 꽂혀 있는가
         if ((val & OHCI_PORT_PPS) && (val & OHCI_PORT_CCS)) // powered, device attached
         {
+            // [비트] LSDA 비트가 1이면 저속 장치다
             hc_setupUSBDevice(&o->hc, j, (val & OHCI_PORT_LSDA)?USB_LOWSPEED:USB_FULLSPEED);
 
             // Enumeration failed: clean up, ohci_portCheck() tries again
@@ -394,13 +497,23 @@ static void ohci_attachSequence(ohci_t* o, uint8_t j)
         printf(" disabled ");
     }
 
+    // [비트] 전류가 너무 많이 흐른다
     if (val & OHCI_PORT_POCI)
     {
         printf(" overcurrent ");
     }
 }
 
-// Runs in task context only (start-up and ohci_pollDisk)
+/**
+ *  모든 포트를 확인해 꽂고 뽑은 장치 처리하기
+ *
+ *  입력   : o (ohci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_portCheck()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_portCheck()
+ *  호출하는 곳 : ohci_setupHC(), ohci_pollDisk()
+ *  호출하는 함수 : printf(), hc_detachHubChildDevice(), ohci_attachSequence()
+ */
 static void ohci_portCheck(ohci_t* o)
 {
     uint8_t j;
@@ -408,22 +521,27 @@ static void ohci_portCheck(ohci_t* o)
     {
         hc_port_t* port = o->hc.ports.data[j];
         uint32_t val = o->OpRegs->HcRhPortStatus[j];
+        // [비트] 바뀜 표시 다섯 가지를 모은다. 1을 써서 지운다
         uint32_t changes = val & (OHCI_PORT_CSC | OHCI_PORT_PESC | OHCI_PORT_PSSC | OHCI_PORT_OCIC | OHCI_PORT_PRSC);
 
         if (changes)
             o->OpRegs->HcRhPortStatus[j] = changes; // acknowledge
+        // [비트] 꽂힘 상태가 바뀌었으면 시도 횟수를 처음으로 되돌린다
         if (val & OHCI_PORT_CSC)
             port->probeAttempts = 0;
 
         // A quick replug shows "connected" again, but the old device is gone all the same.
+        // [비트] 뽑혔거나, 그 사이에 뽑았다 꽂았으면 장치를 정리한다
         if (port->device && ((val & OHCI_PORT_CSC) || !(val & OHCI_PORT_CCS)))
         {
             printf("\nOHCI port[%d]: device removed.", j + 1);
             hc_detachHubChildDevice(&o->hc, j);
         }
 
+        // [비트] 새로 꽂혔고 세 번 넘게 실패하지 않았으면 준비한다
         if ((val & OHCI_PORT_CCS) && !port->connected && port->probeAttempts < 3)
         {
+            // [비트] LSDA 비트가 1이면 저속 장치다
             printf("\nOHCI port[%d]: %s", j + 1, (val & OHCI_PORT_LSDA) ? "LowSpeed" : "FullSpeed");
             port->probeAttempts++;
             ohci_attachSequence(o, j);
@@ -431,6 +549,17 @@ static void ohci_portCheck(ohci_t* o)
     }
 }
 
+/**
+ *  포트를 다시 시작하기 (다섯 번)
+ *
+ *  입력   : o (ohci_t*) - 컨트롤러
+ *           j (uint8_t) - 포트 번호 (0부터)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_portCheck() → ohci_attachSequence() → ohci_resetPort()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_portCheck() → ohci_attachSequence() → ohci_resetPort()
+ *  호출하는 곳 : ohci_attachSequence()
+ *  호출하는 함수 : usb_delayMs()
+ */
 static void ohci_resetPort(ohci_t* o, uint8_t j)
 {
     // The controller ends each reset after 10 ms, a root port needs 50 ms in total
@@ -438,9 +567,11 @@ static void ohci_resetPort(ohci_t* o, uint8_t j)
     for (n = 0; n < 5; n++)
     {
         o->OpRegs->HcRhPortStatus[j] = OHCI_PORT_PRS; // reset
+        // [비트] 다시 시작이 끝나면 PRS 비트가 0이 된다
         for (ms = 0; ms < 30 && (o->OpRegs->HcRhPortStatus[j] & OHCI_PORT_PRS); ms++)
             usb_delayMs(1);
         o->OpRegs->HcRhPortStatus[j] = OHCI_PORT_PRSC;
+        // [비트] 그 사이에 빠졌으면 그만둔다
         if (!(o->OpRegs->HcRhPortStatus[j] & OHCI_PORT_CCS))
             return;
     }
@@ -457,6 +588,16 @@ static void ohci_resetPort(ohci_t* o, uint8_t j)
 *                                                                                                      *
 *******************************************************************************************************/
 
+/**
+ *  OHCI 인터럽트 처리하기
+ *
+ *  입력   : device (pciDev_t*) - PCI 장치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → (콜백) ohci_handler()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → (콜백) ohci_handler()
+ *  호출하는 곳 : ohci_start()(주소를 넘김)
+ *  호출하는 함수 : printf()
+ */
 void ohci_handler(pciDev_t* device)
 {
     // Check if an OHCI controller issued this interrupt
@@ -492,9 +633,11 @@ void ohci_handler(pciDev_t* device)
     }
 
     // Enumeration and teardown sleep and take locks, ohci_pollDisk() does that work.
+    // [비트] 포트 상태가 바뀌었다. 장치 확인 태스크가 처리한 뒤 다시 켠다
     if (val & OHCI_INT_RHSC) // root hub status change, enabled again by ohci_pollDisk()
         o->OpRegs->HcInterruptDisable = OHCI_INT_RHSC;
 
+    // [비트] 심각한 오류. 장치 확인 태스크가 컨트롤러를 다시 시작한다
     if (val & OHCI_INT_UE) // unrecoverable error
     {
         o->OpRegs->HcInterruptDisable = OHCI_INT_UE;
@@ -522,6 +665,16 @@ typedef struct
 } ohci_transaction_t;
 
 
+/**
+ *  전송에 쓸 ED 얻기
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → ohci_setupTransfer()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_constructTransfer() → ohci_setupTransfer()
+ *  호출하는 곳 : usb_constructTransfer()
+ *  호출하는 함수 : usb_delayMs(), AllocateMemory(), memset()
+ */
 void ohci_setupTransfer(usb_transfer_t* transfer)
 {
     ohci_t* o = (ohci_t*)((hc_port_t*)transfer->device->port->data)->hc;
@@ -552,6 +705,24 @@ void ohci_setupTransfer(usb_transfer_t* transfer)
 
 }
 
+/**
+ *  SETUP 단계 넣기
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *           uTransaction (usb_transaction_t*) - 트랜잭션
+ *           toggle (bool) - 데이터 순서 (DATA0이면 false, DATA1이면 true)
+ *           type (uint8_t) - 요청 종류
+ *           req (uint8_t) - 요청 번호
+ *           hiVal (uint8_t) - wValue의 위 바이트
+ *           loVal (uint8_t) - wValue의 아래 바이트
+ *           index (uint16_t) - wIndex
+ *           length (uint16_t) - 데이터의 바이트 수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_setupTransaction() → ohci_setupTransaction()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbControl() → usb_controlSet() → usb_setupTransaction() → ohci_setupTransaction()
+ *  호출하는 곳 : usb_setupTransaction()
+ *  호출하는 함수 : AllocateMemory(), ohci_createTD_SETUP(), printf()
+ */
 void ohci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransaction, bool toggle, uint8_t type, uint8_t req, uint8_t hiVal, uint8_t loVal, uint16_t index, uint16_t length)
 {
     ohci_transaction_t* oTransaction = uTransaction->data = AllocateMemory(sizeof(ohci_transaction_t));
@@ -572,6 +743,20 @@ void ohci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransac
   #endif
 }
 
+/**
+ *  받기 단계 넣기
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *           uTransaction (usb_transaction_t*) - 트랜잭션
+ *           toggle (bool) - 데이터 순서 (DATA0이면 false, DATA1이면 true)
+ *           length (size_t) - 데이터의 바이트 수
+ *  출력   : buffer (void*) - 받은 데이터 (전송이 끝난 뒤에 채워진다)
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → USB_MSD_Flush() → usb_sendSCSICommand() → usb_inTransaction() → ohci_inTransaction()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_inTransaction() → ohci_inTransaction()
+ *  호출하는 곳 : usb_inTransaction()
+ *  호출하는 함수 : AllocateMemory(), ohci_createTD_IO(), ohci_initTD_IO(), paging_getPhysAddr()
+ */
 void ohci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransaction, bool toggle, void* buffer, size_t length)
 {
     ohci_t* o = (ohci_t*)((hc_port_t*)transfer->device->port->data)->hc;
@@ -598,6 +783,20 @@ void ohci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransactio
     }
 }
 
+/**
+ *  보내기 단계 넣기
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *           uTransaction (usb_transaction_t*) - 트랜잭션
+ *           toggle (bool) - 데이터 순서 (DATA0이면 false, DATA1이면 true)
+ *           buffer (const void*) - 데이터
+ *           length (size_t) - 데이터의 바이트 수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_outTransaction() → ohci_outTransaction()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_outTransaction() → ohci_outTransaction()
+ *  호출하는 곳 : usb_outTransaction()
+ *  호출하는 함수 : AllocateMemory(), ohci_createTD_IO(), ohci_initTD_IO(), paging_getPhysAddr(), memcpy()
+ */
 void ohci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransaction, bool toggle, const void* buffer, size_t length)
 {
     ohci_t* o = (ohci_t*)((hc_port_t*)transfer->device->port->data)->hc;
@@ -629,6 +828,16 @@ void ohci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
     }
 }
 
+/**
+ *  인터럽트 전송의 간격에 맞는 목록 번호 (1, 2, 4, 8, 16, 32ms)
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *  반환   : size_t - 0부터 5까지
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_scheduleTransfer() → ohci_scheduleTransfer() → ohci_frequencyIndex()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_scheduleTransfer() → ohci_scheduleTransfer() → ohci_frequencyIndex()
+ *  호출하는 곳 : ohci_scheduleTransfer(), ohci_destructTransfer()
+ *  호출하는 함수 : bsr()
+ */
 static size_t ohci_frequencyIndex(usb_transfer_t* transfer)
 {
     // Calculate frequency index with bsr intrinsic (undefined for 0)
@@ -639,7 +848,16 @@ static size_t ohci_frequencyIndex(usb_transfer_t* transfer)
     return min(5, power);
 }
 
-// Bytes moved by a retired TD. CurrentBufferPointer is 0 when all of them were.
+/**
+ *  전송 조각이 옮긴 바이트 수
+ *
+ *  입력   : oT (ohci_transaction_t*) - 트랜잭션
+ *  반환   : uint32_t - 바이트 수
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → ohci_pollTransfer() → ohci_bytesDone()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_waitForTransfer() → ohci_waitForTransfer() → ohci_bytesDone()
+ *  호출하는 곳 : ohci_pollTransfer(), ohci_waitForTransfer()
+ *  호출하는 함수 : paging_getPhysAddr()
+ */
 static uint32_t ohci_bytesDone(ohci_transaction_t* oT)
 {
     if (oT->length == 0 || oT->TD->curBuffPtr == 0)
@@ -648,6 +866,16 @@ static uint32_t ohci_bytesDone(ohci_transaction_t* oT)
     return min(done, oT->length);
 }
 
+/**
+ *  ED에 전송 조각을 연결하고 시작하기
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_scheduleTransfer() → ohci_scheduleTransfer()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_scheduleTransfer() → ohci_scheduleTransfer()
+ *  호출하는 곳 : usb_scheduleTransfer()
+ *  호출하는 함수 : printf(), ohci_initED(), memcpy(), ohci_frequencyIndex(), usb_lock(), paging_getPhysAddr(), list_insert(), usb_unlock(), list_getCount()
+ */
 void ohci_scheduleTransfer(usb_transfer_t* transfer)
 {
 
@@ -674,6 +902,7 @@ void ohci_scheduleTransfer(usb_transfer_t* transfer)
 
       #ifdef _OHCI_DIAGNOSIS_
         printf("\nHcControlCurrentED: %X", o->OpRegs->HcControlCurrentED);
+        // [비트] 비트 0 = 오류로 멈춤
         printf(" ED->skip = %u ED->Halted = %u", ed->sKip, ed->tdQueueHead & BIT(0));
         printf("\nHeadP = %X TailP = %X", ed->tdQueueHead, ed->tdQueueTail);
         printf("\nHcCommandStatus: %X", o->OpRegs->HcCommandStatus);
@@ -705,6 +934,15 @@ void ohci_scheduleTransfer(usb_transfer_t* transfer)
   #endif
 }
 
+/**
+ *  인터럽트 전송에 새 데이터가 왔는지 확인하고, 왔으면 다음 읽기를 준비하기
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *  반환   : bool - 왔고 오류가 없으면 true
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → ohci_pollTransfer()
+ *  호출하는 곳 : usb_pollTransfer()
+ *  호출하는 함수 : memcpy(), ohci_bytesDone(), ohci_initED()
+ */
 bool ohci_pollTransfer(usb_transfer_t* transfer)
 {
     if (!transfer || transfer->type != USB_INTERRUPT || !transfer->data || !transfer->transactions.head)
@@ -716,6 +954,7 @@ bool ohci_pollTransfer(usb_transfer_t* transfer)
     if (firstTransaction->TD->cond >= 14) // not accessed
         return false;
     uint32_t head = ed->tdQueueHead;
+    // [비트] 멈추지 않았는데(비트 0) 아직 남은 조각이 있으면 끝나지 않은 것이다. 아래 4비트는 주소가 아니다
     if (!(head & BIT(0)) && (head & ~0xFU) != ed->tdQueueTail)
         return false;
 
@@ -735,7 +974,16 @@ bool ohci_pollTransfer(usb_transfer_t* transfer)
     return transfer->success;
 }
 
-// Device is gone, or the root port it is plugged into lost its connection
+/**
+ *  장치나 그 장치가 꽂힌 포트가 빠졌는가
+ *
+ *  입력   : o (ohci_t*) - 컨트롤러
+ *           transfer (usb_transfer_t*) - 전송
+ *  반환   : bool - 빠졌으면 true
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_waitForTransfer() → ohci_waitForTransfer() → ohci_unplugged()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_waitForTransfer() → ohci_waitForTransfer() → ohci_unplugged()
+ *  호출하는 곳 : ohci_waitForTransfer()
+ */
 static bool ohci_unplugged(ohci_t* o, usb_transfer_t* transfer)
 {
     if (transfer->device->gone)
@@ -743,10 +991,21 @@ static bool ohci_unplugged(ohci_t* o, usb_transfer_t* transfer)
     uint8_t j;
     for (j = 0; j < o->hc.rootPortCount; j++)
         if (o->hc.ports.data[j] == transfer->device->port->data)
+            // [비트] 꽂힘 비트가 0이면 빠진 것이다
             return !(o->OpRegs->HcRhPortStatus[j] & OHCI_PORT_CCS);
     return false;
 }
 
+/**
+ *  전송이 끝날 때까지 기다리고 받은 데이터를 옮기기
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_waitForTransfer() → ohci_waitForTransfer()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_waitForTransfer() → ohci_waitForTransfer()
+ *  호출하는 곳 : usb_waitForTransfer()
+ *  호출하는 함수 : GetTickCount(), paging_getPhysAddr(), ohci_unplugged(), DebugLog_Write(), usb_delayMs(), ohci_showStatusbyteTD(), ohci_bytesDone(), memcpy()
+ */
 void ohci_waitForTransfer(usb_transfer_t* transfer)
 {
     ohci_t* o = (ohci_t*)((hc_port_t*)transfer->device->port->data)->hc;
@@ -783,6 +1042,7 @@ void ohci_waitForTransfer(usb_transfer_t* transfer)
         }
         if (cond == OHCI_CC_DATAUNDERRUN && ((usb_transaction_t*)dlE->data)->type == USB_TT_IN)
         {
+            // [비트] 비트 0 = 오류나 짧은 패킷으로 멈춤
             if (ed->tdQueueHead & BIT(0)) // queue is halted now
             {
                 shortElem = dlE;
@@ -816,6 +1076,7 @@ void ohci_waitForTransfer(usb_transfer_t* transfer)
 
     // Take the queue away from the controller. It may use it until the end of the frame.
     ed->sKip = 1;
+    // [비트] 멈추지 않았고 조각이 남아 있으면 컨트롤러가 손을 뗄 때까지 잠시 기다린다
     if (!(ed->tdQueueHead & BIT(0)) && (ed->tdQueueHead & ~0xFU) != ed->tdQueueTail)
         usb_delayMs(2);
     ed->tdQueueHead = ed->tdQueueTail = paging_getPhysAddr(o->pooledTD[(size_t)transfer->data]);
@@ -864,6 +1125,16 @@ void ohci_waitForTransfer(usb_transfer_t* transfer)
     }
 }
 
+/**
+ *  전송 없애기
+ *
+ *  입력   : transfer (usb_transfer_t*) - 전송
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_destructTransfer() → ohci_destructTransfer()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_destructTransfer() → ohci_destructTransfer()
+ *  호출하는 곳 : usb_destructTransfer()
+ *  호출하는 함수 : ohci_frequencyIndex(), usb_lock(), list_find(), list_delete(), usb_unlock(), usb_delayMs(), FreeMemory()
+ */
 void ohci_destructTransfer(usb_transfer_t* transfer)
 {
     ohci_t* o = (ohci_t*)((hc_port_t*)transfer->device->port->data)->hc;
@@ -913,6 +1184,18 @@ void ohci_destructTransfer(usb_transfer_t* transfer)
 *                                                                                                      *
 *******************************************************************************************************/
 
+/**
+ *  다음에 쓸 빈 전송 조각을 만들어 잇기
+ *
+ *  입력   : o (ohci_t*) - 컨트롤러
+ *           oED (ohciED_t*) - 엔드포인트의 ED
+ *           oTD_at (ohciTD_t*) - 이 조각 뒤에 잇는다
+ *  반환   : ohciTD_t* - 새 조각
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_outTransaction() → ohci_outTransaction() → ohci_createTD_IO() → ohci_appendTDtoED()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_outTransaction() → ohci_outTransaction() → ohci_createTD_IO() → ohci_appendTDtoED()
+ *  호출하는 곳 : ohci_createTD_SETUP(), ohci_createTD_IO()
+ *  호출하는 함수 : AllocateMemory(), memset(), paging_getPhysAddr()
+ */
 static ohciTD_t* ohci_appendTDtoED(ohci_t* o, ohciED_t* oED, ohciTD_t* oTD_at)
 {
     // Create next TD (see 5.2.8.2)
@@ -926,6 +1209,26 @@ static ohciTD_t* ohci_appendTDtoED(ohci_t* o, ohciED_t* oED, ohciTD_t* oTD_at)
     return next;
 }
 
+/**
+ *  SETUP 조각 만들기 (요청 8바이트)
+ *
+ *  입력   : o (ohci_t*) - 컨트롤러
+ *           oED (ohciED_t*) - 엔드포인트의 ED
+ *           oTD (ohciTD_t*) - 전송 조각
+ *           toggle (bool) - 데이터 순서 (DATA0이면 false, DATA1이면 true)
+ *           type (uint8_t) - 요청 종류
+ *           req (uint8_t) - 요청 번호
+ *           hiVal (uint8_t) - wValue의 위 바이트
+ *           loVal (uint8_t) - wValue의 아래 바이트
+ *           i (uint16_t) - wIndex
+ *           length (uint16_t) - 데이터의 바이트 수
+ *  출력   : buffer (void**) - 요청이 든 버퍼
+ *  반환   : ohciTD_t* - 다음 조각
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbControlTransfer() → usb_controlIn() → usb_setupTransaction() → ohci_setupTransaction() → ohci_createTD_SETUP()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbControl() → usb_controlSet() → usb_setupTransaction() → ohci_setupTransaction() → ohci_createTD_SETUP()
+ *  호출하는 곳 : ohci_setupTransaction()
+ *  호출하는 함수 : ohci_appendTDtoED(), printf(), AllocateMemory(), paging_getPhysAddr()
+ */
 static ohciTD_t* ohci_createTD_SETUP(ohci_t* o, ohciED_t* oED, ohciTD_t* oTD, bool toggle, uint8_t type, uint8_t req, uint8_t hiVal, uint8_t loVal, uint16_t i, uint16_t length, void** buffer)
 {
     ohciTD_t* next = ohci_appendTDtoED(o, oED, oTD);
@@ -958,6 +1261,20 @@ static ohciTD_t* ohci_createTD_SETUP(ohci_t* o, ohciED_t* oED, ohciTD_t* oTD, bo
     return next;
 }
 
+/**
+ *  받기나 보내기 조각 채우기
+ *
+ *  입력   : direction (uint8_t) - 방향
+ *           toggle (bool) - 데이터 순서 (DATA0이면 false, DATA1이면 true)
+ *           tokenBytes (uint16_t) - 바이트 수
+ *           buffer (void*) - 데이터
+ *  출력   : oTD (ohciTD_t*) - 전송 조각
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_outTransaction() → ohci_outTransaction() → ohci_initTD_IO()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_outTransaction() → ohci_outTransaction() → ohci_initTD_IO()
+ *  호출하는 곳 : ohci_inTransaction(), ohci_outTransaction(), ohci_createTD_IO()
+ *  호출하는 함수 : paging_getPhysAddr()
+ */
 static void ohci_initTD_IO(ohciTD_t* oTD, uint8_t direction, bool toggle, uint16_t tokenBytes, void* buffer)
 {
     oTD->direction = direction;
@@ -973,6 +1290,22 @@ static void ohci_initTD_IO(ohciTD_t* oTD, uint8_t direction, bool toggle, uint16
     oTD->buffEnd    = tokenBytes ? oTD->curBuffPtr + tokenBytes - 1 : 0; // physical address of the last byte in the buffer
 }
 
+/**
+ *  받기나 보내기 조각 만들기
+ *
+ *  입력   : o (ohci_t*) - 컨트롤러
+ *           oED (ohciED_t*) - 엔드포인트의 ED
+ *           oTD (ohciTD_t*) - 전송 조각
+ *           direction (uint8_t) - 방향
+ *           toggle (bool) - 데이터 순서 (DATA0이면 false, DATA1이면 true)
+ *           tokenBytes (uint16_t) - 바이트 수
+ *           buffer (void*) - 데이터
+ *  반환   : ohciTD_t* - 다음 조각
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_outTransaction() → ohci_outTransaction() → ohci_createTD_IO()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_outTransaction() → ohci_outTransaction() → ohci_createTD_IO()
+ *  호출하는 곳 : ohci_inTransaction(), ohci_outTransaction()
+ *  호출하는 함수 : ohci_appendTDtoED(), printf(), ohci_initTD_IO(), paging_getPhysAddr()
+ */
 static ohciTD_t* ohci_createTD_IO(ohci_t* o, ohciED_t* oED, ohciTD_t* oTD, uint8_t direction, bool toggle, uint16_t tokenBytes, void* buffer)
 {
     ohciTD_t* next = ohci_appendTDtoED(o, oED, oTD);
@@ -990,6 +1323,21 @@ static ohciTD_t* ohci_createTD_IO(ohci_t* o, ohciED_t* oED, ohciTD_t* oTD, uint8
     return next;
 }
 
+/**
+ *  엔드포인트의 ED 채우기
+ *
+ *  입력   : port (hc_port_t*) - 장치가 꽂힌 포트
+ *           head (ohciTD_t*) - 첫 전송 조각
+ *           tail (ohciTD_t*) - 끝 표시 조각
+ *           device (uint32_t) - 장치 주소
+ *           endpoint (usb_endpoint_t*) - 엔드포인트
+ *  출력   : oED (ohciED_t*) - ED
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → ohci_pollTransfer() → ohci_initED()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_scheduleTransfer() → ohci_scheduleTransfer() → ohci_initED()
+ *  호출하는 곳 : ohci_scheduleTransfer(), ohci_pollTransfer()
+ *  호출하는 함수 : printf(), paging_getPhysAddr()
+ */
 static void ohci_initED(hc_port_t* port, ohciED_t* oED, ohciTD_t* head, ohciTD_t* tail, uint32_t device, usb_endpoint_t* endpoint)
 {
 
@@ -1024,6 +1372,16 @@ static void ohci_initED(hc_port_t* port, ohciED_t* oED, ohciTD_t* head, ohciTD_t
 // analysis tools //
 ////////////////////
 
+/**
+ *  전송 조각의 결과를 글로 출력
+ *
+ *  입력   : TD (ohciTD_t*) - 전송 조각
+ *  반환   : uint8_t - 결과 코드 (0 = 성공)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_waitForTransfer() → ohci_waitForTransfer() → ohci_showStatusbyteTD()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → usb_waitForTransfer() → ohci_waitForTransfer() → ohci_showStatusbyteTD()
+ *  호출하는 곳 : ohci_waitForTransfer()
+ *  호출하는 함수 : printf()
+ */
 static uint8_t ohci_showStatusbyteTD(ohciTD_t* TD)
 {
     static const char* texts[] =
@@ -1051,8 +1409,18 @@ static uint8_t ohci_showStatusbyteTD(ohciTD_t* TD)
 }
 
 
+/**
+ *  프레임 간격을 바꿨다고 알리기
+ *
+ *  입력   : o (ohci_t*) - 컨트롤러
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → ohci_resetHC() → ohci_toggleFrameInterval()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → ohci_resetHC() → ohci_toggleFrameInterval()
+ *  호출하는 곳 : ohci_resetHC()
+ */
 static void ohci_toggleFrameInterval(ohci_t* o)
 {
+    // [비트] 비트 31(FRT)을 뒤집으면 새 값을 읽는다
     o->OpRegs->HcFmInterval ^= BIT(31); // toggle FRT
 }
 
@@ -1085,6 +1453,16 @@ static void ohci_toggleFrameInterval(ohci_t* o)
 * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
+/**
+ *  주기적으로 포트를 확인하기 (장치 확인 태스크). 심각한 오류가 있었으면 컨트롤러를 다시 시작한다
+ *
+ *  입력   : dev (port_t*) - 포트
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_OHCI] ohci_pollDisk()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → [USB_OHCI] ohci_pollDisk()
+ *  등록된 표 : USB_OHCI
+ *  호출하는 함수 : hc_getPort(), DebugLog_Write(), hc_detachHubChildDevice(), ohci_start(), ohci_portCheck()
+ */
 void ohci_pollDisk(port_t* dev)
 {
     if (!dev || !dev->data) return;

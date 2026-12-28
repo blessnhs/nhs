@@ -1,3 +1,13 @@
+/**
+ *  파일 : GPU/amd_si_3d.c
+ *
+ *  전체 기능 : AMD HD 7850 드라이버 6단계: 3D 부분을 켜고, 시험 그림을 그리고, 프로그램의 명령을 실행한다
+ *    3D 부분은 AMD의 작은 프로그램 네 개(WinApps/Drivers/pitcairn_*.bin)가 있어야 돈다
+ *    명령 고리, 셰이더, 시험 그림은 카드의 메모리에 있다. PC의 메모리는 여기서 만든 페이지 표에 넣은 것만 카드가 볼 수 있다
+ *    콘솔 명령 "amdtest 3d"가 시험하고, 한 번 성공하면 프로그램도 쓸 수 있다
+ *
+ *  이 파일을 쓰는 곳 : GPU/amd_si_app.c, ConsoleShell.c
+ */
 /*
  * AMD Radeon HD 7850 (1002:6819) - Stage 6: starts the 3D engine and draws test pictures.
  * The 3D part needs four small programs of AMD (WinApps/Drivers/pitcairn_pfp/me/ce/rlc.bin).
@@ -35,12 +45,16 @@
 #define G_BIGSIZE   1024U
 #define G_RING_DW   4096U
 
+// [비트] 바이트 위치를 4로 나눈 번호
 #define R_CONFIG(r)  (((r) - AMD_SI_CONFIG_REG_BASE) >> 2)
+// [비트] 바이트 위치를 4로 나눈 번호
 #define R_CONTEXT(r) (((r) - AMD_SI_CONTEXT_REG_BASE) >> 2)
+// [비트] 바이트 위치를 4로 나눈 번호
 #define R_SH(r)      (((r) - AMD_SI_SH_REG_BASE) >> 2)
 
 #define CP_HALT             0x15000000U /* CE, PFP and ME */
 #define GRBM_SOFT_RESET     0x8020U
+// [비트] 비트 하나씩을 쓰는 표시. |로 합쳐 함께 쓰고 &로 하나씩 확인한다
 #define RESET_RLC           (1U << 2)
 #define RESET_CP            1U
 #define RESET_GFX           0xDDFAU     /* CB DB GDS PA SC BCI SPI SX TC TA VGT IA */
@@ -169,22 +183,96 @@ static const DWORD gs_fix[][3] = {
     { 0xAC14, 0x3FF, 0xF7 }, { 0xAC10, 0xFFFFFFFFU, 0 }, { 0xAC0C, 0xFFFFFFFFU, 0x32761054 }, { 0x88D4, 0x1F, 0x10 },
 };
 
+/**
+ *  레지스터 읽기
+ *
+ *  입력   : r (DWORD) - 레지스터의 위치
+ *  반환   : DWORD - 값
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuRun() → AMD_SI_App_Run() → AMD_SI_3D_RunBatch() → rd()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → rd()
+ *  호출하는 곳 : log_state(), run_to(), halt(), reset(), start_rlc(), setup_units(), start_cp(), units_off() 외 5곳
+ *  호출하는 함수 : AMD_SI_Read32()
+ */
 static DWORD rd(DWORD r) { return AMD_SI_Read32(r); }
+/**
+ *  레지스터 쓰기
+ *
+ *  입력   : r (DWORD) - 레지스터의 위치
+ *           v (DWORD) - 값
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuAlloc() → AMD_SI_App_Alloc() → AMD_SI_3D_Map() → forget_addresses() → wr()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → units_off() → wr()
+ *  호출하는 곳 : run_to(), fw_load(), halt(), reset(), start_rlc(), setup_units(), start_cp(), units_off() 외 3곳
+ *  호출하는 함수 : AMD_SI_Write32()
+ */
 static void wr(DWORD r, DWORD v) { AMD_SI_Write32(r, v); }
+/**
+ *  기다리기
+ *
+ *  입력   : ms (DWORD) - 시간 (ms)
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → stop() → wait_ms()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → stop() → wait_ms()
+ *  호출하는 곳 : reset(), start_rlc(), setup_units(), start_cp(), stop()
+ *  호출하는 함수 : GetTickCount()
+ */
 static void wait_ms(DWORD ms)
 {
     QWORD t0 = GetTickCount();
     while (GetTickCount() - t0 <= ms) __asm__ __volatile__("pause");
 }
+/**
+ *  시험 자리의 메모리 주소
+ *
+ *  입력   : at (DWORD) - 시험 자리 안의 위치
+ *  반환   : volatile DWORD* - CPU가 보는 주소
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → mem()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → mem()
+ *  호출하는 곳 : put(), log_state(), run(), set_state(), put_corners(), check(), draw_tests(), put_shader(), AMD_SI_3D_Start()
+ */
 static volatile DWORD* mem(DWORD at) { return (volatile DWORD*)(gs_area + at); }
 
+/**
+ *  명령 고리에 한 칸 쓰기
+ *
+ *  입력   : v (DWORD) - 값
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuRun() → AMD_SI_App_Run() → AMD_SI_3D_RunBatch() → put()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → start_cp() → put()
+ *  호출하는 곳 : put3(), put_reg(), run_to(), start_cp(), set_state(), draw(), AMD_SI_3D_RunBatch()
+ *  호출하는 함수 : mem()
+ */
 static void put(DWORD v)               /* everything before is finished when something new is written, so half a ring is always free */
 {
     if (gs_used++ >= G_RING_DW - 32U) return;
     mem(G_RING)[gs_at] = v;
+    // [비트] 4096칸의 고리를 돌아가며 쓴다
     gs_at = (gs_at + 1U) & (G_RING_DW - 1U);
 }
+/**
+ *  명령의 머리 쓰기
+ *
+ *  입력   : op (DWORD) - 명령 번호
+ *           n (DWORD) - 뒤따르는 값의 수
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuRun() → AMD_SI_App_Run() → AMD_SI_3D_RunBatch() → put3()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → start_cp() → put3()
+ *  호출하는 곳 : put_reg(), run_to(), start_cp(), set_state(), draw(), AMD_SI_3D_RunBatch()
+ *  호출하는 함수 : put()
+ */
+// [비트] 비트 31~30 = 11, 29~16 = 값의 수 - 1, 15~8 = 명령 번호
 static void put3(DWORD op, DWORD n) { put(0xC0000000U | ((n - 1U) << 16) | (op << 8)); }   /* n values follow */
+/**
+ *  "레지스터 쓰기" 명령 넣기
+ *
+ *  입력   : reg (DWORD) - 레지스터의 위치
+ *           v (DWORD) - 값
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuRun() → AMD_SI_App_Run() → AMD_SI_3D_RunBatch() → put_reg()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → start_cp() → put_reg()
+ *  호출하는 곳 : start_cp(), set_state(), AMD_SI_3D_RunBatch()
+ *  호출하는 함수 : put3(), put()
+ */
 static void put_reg(DWORD reg, DWORD v)
 {
     if (reg >= AMD_SI_CONTEXT_REG_BASE) { put3(AMD_SI_IT_SET_CONTEXT_REG, 2); put(R_CONTEXT(reg)); }
@@ -193,6 +281,16 @@ static void put_reg(DWORD reg, DWORD v)
     put(v);
 }
 
+/**
+ *  카드의 상태를 로그에 남기기 (답이 없을 때)
+ *
+ *  입력   : what (const char*) - 무엇인가
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuRun() → AMD_SI_App_Run() → AMD_SI_3D_RunBatch() → log_state()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → log_state()
+ *  호출하는 곳 : check(), draw_tests(), AMD_SI_3D_RunBatch(), AMD_SI_3D_Start()
+ *  호출하는 함수 : AMD_SI_TestLog(), rd(), mem(), AMD_SI_TestPeek()
+ */
 static void log_state(const char* what)
 {
     AMD_SI_TestLog(what, rd(0x8010U), rd(0x8008U));                         /* GRBM_STATUS, GRBM_STATUS2 */
@@ -201,19 +299,37 @@ static void log_state(const char* what)
     AMD_SI_TestLog("  CP stalled 1, 2", rd(0x8674U), rd(0x8678U));
     AMD_SI_TestLog("  ring read, written", rd(AMD_SI_CP_RB0_RPTR), gs_at);
     AMD_SI_TestLog("  RLC control, status", rd(0xC300U), rd(0xC34CU));
+    // [비트] 20비트 올린다 (1MB를 곱한 값)
     AMD_SI_TestLog("  number seen, through registers", *mem(G_FENCE), AMD_SI_TestPeek((128ULL << 20) + G_FENCE));
     AMD_SI_TestLog("  memory error status, address", rd(0x14DCU), rd(0x14FCU));
 }
 
-/* Starts what is in the ring and waits for the end. Returns milliseconds, -1 = no answer. fence, at: where the number appears */
+/**
+ *  고리의 명령을 실행하고 끝나기를 기다리기
+ *
+ *  기능   : Starts what is in the ring and waits for the end. Returns milliseconds, -1 = no answer. fence, at: where the number appears
+ *  입력   : seq (DWORD) - 순서 번호
+ *           fence (volatile DWORD*) - 번호가 나타날 곳 (CPU가 보는 주소)
+ *           at (QWORD) - 번호가 나타날 곳 (카드가 보는 주소)
+ *           ms (DWORD) - 최대 시간 (ms)
+ *           sleep (BOOL) - TRUE면 기다리는 동안 다른 태스크에 CPU를 넘긴다
+ *  반환   : int - 걸린 시간 (ms), 답이 없으면 -1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuRun() → AMD_SI_App_Run() → AMD_SI_3D_RunBatch() → run_to()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → run() → run_to()
+ *  호출하는 곳 : run(), AMD_SI_3D_RunBatch()
+ *  호출하는 함수 : put3(), put(), AMD_SI_TestFlush(), wr(), rd(), GetTickCount(), Sleep()
+ */
 static int run_to(DWORD seq, volatile DWORD* fence, QWORD at, DWORD ms, BOOL sleep)
 {
     put3(0x46, 1); put(0x2E);           /* EVENT_WRITE: the colour and depth units write everything back */
     put3(0x46, 1); put(0x2C);
     put3(AMD_SI_IT_EVENT_WRITE_EOP, 5); /* ... and then the number appears in memory */
+    // [비트] 비트 5~0 = 이벤트, 11~8 = 순서
     put(0x14U | 5U << 8);
+    // [비트] 비트 31~29 = 1: 32비트 값을 쓴다
     put((DWORD)at); put(((DWORD)(at >> 32) & 0xFFFFU) | 1U << 29);
     put(seq); put(0);
+    // [비트] 16의 배수가 될 때까지 빈 명령으로 채운다
     while (gs_at & 15U) put(0x80000000U);
     gs_used = 0;
     AMD_SI_TestFlush();
@@ -228,6 +344,16 @@ static int run_to(DWORD seq, volatile DWORD* fence, QWORD at, DWORD ms, BOOL sle
         if (sleep) { if (n < 20000U) __asm__ __volatile__("pause"); else Sleep(1); }
     }
 }
+/**
+ *  시험 자리의 순서 번호로 실행하기
+ *
+ *  입력   : seq (DWORD) - 순서 번호
+ *  반환   : int - 걸린 시간 (ms), 답이 없으면 -1
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → run()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → run()
+ *  호출하는 곳 : draw_tests(), AMD_SI_3D_Start()
+ *  호출하는 함수 : run_to(), mem()
+ */
 static int run(DWORD seq) { return run_to(seq, mem(G_FENCE), gs_mc + G_FENCE, 2000, FALSE); }
 
 /* ---- the programs of AMD ---- */
@@ -235,6 +361,18 @@ static int run(DWORD seq) { return run_to(seq, mem(G_FENCE), gs_mc + G_FENCE, 20
 static char gs_letter;                  /* the volume with these files */
 static const char* const gs_fwName[4] = { "pfp", "me", "ce", "rlc" };
 
+/**
+ *  AMD의 프로그램 파일 하나 읽고 확인하기
+ *
+ *  입력   : name (const char*) - 이름 (pfp, me, ce, rlc)
+ *  출력   : code (const DWORD**) - 프로그램의 시작
+ *           count (DWORD*) - 32비트 단위의 길이
+ *  반환   : BYTE* - 파일 내용 (다 쓰면 FreeMemory), 없거나 틀리면 NULL
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → fw_read()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → fw_read()
+ *  호출하는 곳 : AMD_SI_3D_Start()
+ *  호출하는 함수 : VFS_CopyVolumeSnapshot(), sprintf(), VFS_GetFileSize(), AllocateMemory(), VFS_ReadFile(), FreeMemory()
+ */
 static BYTE* fw_read(const char* name, const DWORD** code, DWORD* count)
 {
     VFS_VOLUME_INFO vol[VFS_MAX_VOLUMES];
@@ -253,6 +391,7 @@ static BYTE* fw_read(const char* name, const DWORD** code, DWORD* count)
         {
             const DWORD* h = (const DWORD*)p;   /* [0] size of the file, [5] size and [6] place of the program */
             DWORD len = h[5], at = h[6];
+            // [비트] 길이와 위치가 4의 배수이고 파일 안에 있는지 확인한다
             if (h[0] == size && len >= 256 && !(len & 3) && !(at & 3) && at >= 32 && at < size && len <= size - at)
             {
                 *code = (const DWORD*)(p + at);
@@ -265,6 +404,20 @@ static BYTE* fw_read(const char* name, const DWORD** code, DWORD* count)
     return NULL;
 }
 
+/**
+ *  프로그램을 카드에 넣기
+ *
+ *  입력   : addrReg (DWORD) - 위치를 적는 레지스터
+ *           dataReg (DWORD) - 값을 적는 레지스터
+ *           code (const DWORD*) - 프로그램
+ *           count (DWORD) - 32비트 단위의 길이
+ *           eachAddress (BOOL) - TRUE면 칸마다 위치를 다시 적는다
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → start_rlc() → fw_load()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → start_rlc() → fw_load()
+ *  호출하는 곳 : start_rlc(), start_cp()
+ *  호출하는 함수 : wr()
+ */
 static void fw_load(DWORD addrReg, DWORD dataReg, const DWORD* code, DWORD count, BOOL eachAddress)
 {
     wr(addrReg, 0);
@@ -278,6 +431,16 @@ static void fw_load(DWORD addrReg, DWORD dataReg, const DWORD* code, DWORD count
 
 /* ---- start and stop ---- */
 
+/**
+ *  명령 처리기 멈추기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuRun() → AMD_SI_App_Run() → AMD_SI_3D_RunBatch() → halt()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → halt()
+ *  호출하는 곳 : start_cp(), stop(), AMD_SI_3D_RunBatch(), AMD_SI_3D_Start()
+ *  호출하는 함수 : wr(), rd()
+ */
 static void halt(void)
 {
     wr(AMD_SI_CP_ME_CNTL, CP_HALT);
@@ -285,21 +448,45 @@ static void halt(void)
     rd(AMD_SI_CP_ME_CNTL);
 }
 
+/**
+ *  카드의 일부를 처음 상태로 되돌리기
+ *
+ *  입력   : bits (DWORD) - 되돌릴 부분의 비트
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → stop() → reset()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → stop() → reset()
+ *  호출하는 곳 : start_rlc(), stop()
+ *  호출하는 함수 : wr(), rd(), wait_ms()
+ */
 static void reset(DWORD bits)
 {
+    // [비트] 해당 부분의 비트를 켠다
     wr(GRBM_SOFT_RESET, rd(GRBM_SOFT_RESET) | bits);
     rd(GRBM_SOFT_RESET);
     wait_ms(1);
+    // [비트] 해당 부분의 비트를 다시 끈다
     wr(GRBM_SOFT_RESET, rd(GRBM_SOFT_RESET) & ~bits);
     rd(GRBM_SOFT_RESET);
     wait_ms(1);
 }
 
+/**
+ *  전원과 상태를 돌보는 작은 처리기(RLC) 켜기
+ *
+ *  입력   : code (const DWORD*) - 프로그램
+ *           count (DWORD) - 32비트 단위의 길이
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → start_rlc()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → start_rlc()
+ *  호출하는 곳 : AMD_SI_3D_Start()
+ *  호출하는 함수 : wr(), rd(), reset(), fw_load(), wait_ms()
+ */
 static void start_rlc(const DWORD* code, DWORD count)
 {
     wr(0xC300U, 0);
     for (DWORD i = 0; i < 100000U && (rd(0xC464U) || rd(0xC468U)); i++) ;
     reset(RESET_RLC);
+    // [비트] 주소를 256으로 나누어 넣는다
     wr(0xC310U, (DWORD)((gs_mc + G_RLC) >> 8));             /* only used when power is saved, which stays off */
     wr(0xC320U, (DWORD)((gs_mc + G_RLC + 0x10000U) >> 8));
     wr(0xC304U, 0); wr(0xC308U, 0); wr(0xC30CU, 0);
@@ -312,17 +499,30 @@ static void start_rlc(const DWORD* code, DWORD count)
     wait_ms(1);
 }
 
-/* fixed settings of the drawing units */
+/**
+ *  그리기 장치에 이 카드에 맞는 설정 넣기
+ *
+ *  기능   : fixed settings of the drawing units
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → setup_units()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → setup_units()
+ *  호출하는 곳 : AMD_SI_3D_Start()
+ *  호출하는 함수 : rd(), wr(), AMD_SI_TestLog(), wait_ms()
+ */
 static void setup_units(void)
 {
     for (DWORD i = 0; i < sizeof(gs_fix) / sizeof(gs_fix[0]); i++)
     {
         DWORD old = rd(gs_fix[i][0]);
+        // [비트] 표에서 정한 비트만 바꾸고 나머지는 그대로 둔다
         wr(gs_fix[i][0], gs_fix[i][1] == 0xFFFFFFFFU ? gs_fix[i][2] : (old & ~gs_fix[i][1]) | (gs_fix[i][2] & gs_fix[i][1]));
     }
     wr(0x8000U, 0xFF);                  /* GRBM_CNTL: read timeout */
 
+    // [비트] 비트 7~6 = 메모리 한 줄의 크기
     DWORD row = (rd(0x2760U) >> 6) & 3U;    /* MC_ARB_RAMCFG, columns: 1, 2 or 4 KB in a row */
+    // [비트] 비트 29~28에 메모리 한 줄의 크기를 넣는다
     DWORD cfg = 0x02011003U | (row > 2U ? 2U : row) << 28;
     AMD_SI_TestLog("address layout before, now", rd(0x98F8U), cfg);
     wr(0x98F8U, cfg); wr(0x0BD4U, cfg); wr(0x0C00U, cfg); wr(0x2F48U, cfg);
@@ -331,14 +531,19 @@ static void setup_units(void)
     wr(0x9910U + 4 * 4, 0x0035028AU); wr(0x9910U + 8 * 4, 0x00350284U);
     wr(0x9910U + 9 * 4, 0x00350288U); wr(0x9910U + 13 * 4, 0x00350289U);
 
+    // [비트] 비트를 나누어 하나로 합친다: 비트 8부터 0x2B, 비트 0부터 0x16
     wr(0x8760U, 0x16U | 0x2BU << 8);    /* CP_QUEUE_THRESHOLDS */
+    // [비트] 비트를 나누어 하나로 합친다: 비트 8부터 0x60, 비트 0부터 0x30
     wr(0x8764U, 0x30U | 0x60U << 8);    /* CP_MEQ_THRESHOLDS */
     wr(0x913CU, 4);                     /* SPI_CONFIG_CNTL_1 */
+    // [비트] 비트를 나누어 하나로 합친다: 비트 23부터 0x130, 비트 15부터 0x30, 비트 6부터 0x100, 비트 0부터 0x20
     wr(0x8BCCU, 0x20U | 0x100U << 6 | 0x30U << 15 | 0x130U << 23);
     wr(0x8974U, 1);                     /* VGT_NUM_INSTANCES */
     wr(0x87FCU, 0);                     /* CP_PERFMON_CNTL */
     wr(0x8C00U, 0);                     /* SQ_CONFIG */
+    // [비트] 비트를 나누어 하나로 합친다: 비트 16부터 255, 비트 0부터 4095
     wr(0x8B24U, 4095U | 255U << 16);
+    // [비트] 비트를 나누어 하나로 합친다: 비트 6부터 3, 비트 0부터 2
     wr(0x88C4U, 2U | 3U << 6);          /* VGT_CACHE_INVALIDATION */
     wr(0x88D4U, 16);
     wr(0x8B10U, 0);
@@ -346,6 +551,17 @@ static void setup_units(void)
     wait_ms(1);
 }
 
+/**
+ *  명령 처리기에 프로그램을 넣고 켜기
+ *
+ *  입력   : code (const DWORD*const[4]) - 프로그램 네 개
+ *           count (const DWORD[4]) - 길이 네 개
+ *  반환   : BOOL - 첫 명령이 실행됐으면 TRUE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → start_cp()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → start_cp()
+ *  호출하는 곳 : AMD_SI_3D_Start()
+ *  호출하는 함수 : halt(), wait_ms(), fw_load(), wr(), rd(), put3(), put(), put_reg(), AMD_SI_TestFlush(), GetTickCount(), AMD_SI_TestLog()
+ */
 static BOOL start_cp(const DWORD* const code[4], const DWORD count[4])
 {
     halt();
@@ -359,22 +575,28 @@ static BOOL start_cp(const DWORD* const code[4], const DWORD count[4])
     wr(0x8704U, 0);                     /* CP_RB_WPTR_DELAY */
     wr(0xC1FCU, 0);                     /* CP_DEBUG */
     wr(0x8544U, 0);                     /* SCRATCH_ADDR */
+    // [비트] 비트 20~19 = 인터럽트. 끈다
     wr(0xC1A8U, rd(0xC1A8U) & ~(3U << 19));     /* no interrupts */
+    // [비트] 비트 5~0 = 고리의 크기, 비트 27 = 읽는 위치를 메모리에 쓰지 않는다
     DWORD cntl = 11U | 9U << 8 | 1U << 27;      /* 16 KB, the read position stays in the register */
     wr(AMD_SI_CP_RB0_CNTL, cntl);
+    // [비트] 비트 31 = 읽는 위치를 바꿀 수 있게 한다
     wr(AMD_SI_CP_RB0_CNTL, cntl | 1U << 31);    /* the read position may be set */
     wr(AMD_SI_CP_RB0_WPTR, 0);
     wr(0xC10CU, (DWORD)(gs_mc + G_FENCE + 0x100U)); wr(0xC110U, (DWORD)((gs_mc + G_FENCE + 0x100U) >> 32) & 0xFFU);
     wait_ms(1);
     wr(AMD_SI_CP_RB0_CNTL, cntl);
+    // [비트] 주소를 256으로 나누어 넣는다
     wr(AMD_SI_CP_RB0_BASE, (DWORD)((gs_mc + G_RING) >> 8));
     rd(AMD_SI_CP_RB0_BASE);
 
     gs_at = gs_used = 0;
+    // [비트] 비트 16만 1인 값
     put3(0x44, 6); put(1); put(0); put(7); put(1U << 16); put(0); put(0);   /* ME_INITIALIZE, 8 contexts */
     put3(0x11, 3); put(3); put(0xC000); put(0xE000);                        /* SET_BASE for the constant engine */
     wr(SCRATCH_REG0, 0xCAFEDEADU);
     put_reg(SCRATCH_REG0, 0xDEADBEEFU);
+    // [비트] 16의 배수가 될 때까지 빈 명령으로 채운다
     while (gs_at & 15U) put(0x80000000U);
     gs_used = 0;
     AMD_SI_TestFlush();
@@ -394,8 +616,19 @@ typedef struct {
     BOOL texture, depth, blend;
 } DRAW;
 
+/**
+ *  그리기 설정을 모두 정하기 (그림, 깊이, 셰이더, 꼭짓점)
+ *
+ *  입력   : d (const DRAW*) - 무엇을 그릴지
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → draw_tests() → set_state()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → draw_tests() → set_state()
+ *  호출하는 곳 : draw_tests()
+ *  호출하는 함수 : put3(), put(), put_reg(), mem()
+ */
 static void set_state(const DRAW* d)
 {
+    // [비트] 위 16비트 = 아래쪽, 아래 16비트 = 오른쪽
     DWORD br = d->size << 16 | d->size;
     DWORD half = d->size == G_BIGSIZE ? 0x44000000U : 0x42000000U;          /* 512.0 or 32.0 */
     DWORD guard = d->size == G_BIGSIZE ? 0x42700000U : 0x447A0000U;         /* 60.0 or 1000.0: how far the clipping can wait */
@@ -410,12 +643,14 @@ static void set_state(const DRAW* d)
     put_reg(0x2844CU, 0x3F800000U); put_reg(0x28450U, 0);
     put_reg(0x28BE8U, guard); put_reg(0x28BF0U, guard);
 
+    // [비트] 주소를 256으로 나누어 넣는다
     put_reg(0x28C60U, (DWORD)(rt >> 8));                                    /* CB_COLOR0 */
     put_reg(0x28C64U, d->size / 8U - 1U);
     put_reg(0x28C68U, d->size * d->size / 64U - 1U);
     put_reg(0x28C6CU, 0);
     put_reg(0x28C70U, 0x28828U);
     put_reg(0x28C74U, 0x108U);
+    // [비트] 8비트 내린다 (256으로 나눈 몫)
     put_reg(0x28C7CU, (DWORD)(rt >> 8)); put_reg(0x28C80U, 0);
     put_reg(0x28C84U, (DWORD)(rt >> 8)); put_reg(0x28C88U, d->size * d->size / 64U - 1U);
     put_reg(0x28780U, d->blend ? 0x60010504U : 0U);
@@ -426,25 +661,32 @@ static void set_state(const DRAW* d)
         DWORD z = (DWORD)((gs_mc + G_DEPTH) >> 8);
         put_reg(0x2803CU, 1); put_reg(0x28040U, 0x80400003U); put_reg(0x28044U, 0x20000000U);
         put_reg(0x28048U, z); put_reg(0x2804CU, z); put_reg(0x28050U, z); put_reg(0x28054U, z);
+        // [비트] 비트를 나누어 하나로 합친다: 비트 11부터 7, 비트 0부터 7
         put_reg(0x28058U, 7U | 7U << 11); put_reg(0x2805CU, 63);
     }
     else { put_reg(0x28040U, 0); put_reg(0x28044U, 0); }
     put_reg(0x28800U, d->depth ? 0x36U : 0U);                               /* closer or equal is drawn */
 
     sh = gs_mc + G_VS;
+    // [비트] 셰이더의 주소를 256으로 나누어 두 칸에 넣는다
     put_reg(0xB120U, (DWORD)(sh >> 8)); put_reg(0xB124U, (DWORD)(sh >> 40));
     put_reg(0xB128U, 0x2C0042U); put_reg(0xB12CU, 2U << 1);
+    // [비트] 설명자의 주소를 두 칸에 나누어 넣는다
     put_reg(0xB130U, (DWORD)desc); put_reg(0xB134U, (DWORD)(desc >> 32));
     sh = gs_mc + (d->texture ? G_PT : G_PS);
     put_reg(0xB020U, (DWORD)(sh >> 8)); put_reg(0xB024U, (DWORD)(sh >> 40));
     put_reg(0xB028U, 0x2C0042U); put_reg(0xB02CU, 2U << 1);
+    // [비트] 비트 32 위쪽만 꺼낸다
     put_reg(0xB030U, (DWORD)desc + 32U); put_reg(0xB034U, (DWORD)(desc >> 32));
 
     /* 0: corners, 32: picture, 64: how the picture is read */
     volatile DWORD* t = mem(G_DESC + (DWORD)d->no * 256U);
     QWORD v = gs_mc + G_VTX + (DWORD)d->no * 4096U, x = gs_mc + G_TEX;
+    // [비트] 꼭짓점의 설명자: 비트 61~48 = 꼭짓점 하나의 크기
     t[0] = (DWORD)v; t[1] = ((DWORD)(v >> 32) & 0xFFFFU) | (DWORD)sizeof(VTX) << 16; t[2] = 4096U / sizeof(VTX); t[3] = 0x24FACU;
+    // [비트] 그림의 설명자: 주소를 256으로 나눈 값
     t[8] = (DWORD)(x >> 8); t[9] = ((DWORD)(x >> 40) & 0xFFU) | 0x00A00000U;
+    // [비트] 비트 27~14 = 높이 - 1, 13~0 = 너비 - 1
     t[10] = 0x40000000U | (G_SIZE - 1U) << 14 | (G_SIZE - 1U); t[11] = 0x90800F2EU; t[12] = (G_SIZE - 1U) << 13; t[13] = t[14] = t[15] = 0;
     t[16] = 0; t[17] = 0x00F00000U; t[18] = 0x64500000U; t[19] = 0;
 
@@ -452,14 +694,41 @@ static void set_state(const DRAW* d)
     put3(0x2F, 1); put(1);                                                  /* NUM_INSTANCES */
 }
 
+/**
+ *  그리기 명령 넣기
+ *
+ *  입력   : corners (DWORD) - 꼭짓점 수
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → draw_tests() → draw()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → draw_tests() → draw()
+ *  호출하는 곳 : draw_tests()
+ *  호출하는 함수 : put3(), put()
+ */
 static void draw(DWORD corners) { put3(AMD_SI_IT_DRAW_INDEX_AUTO, 2); put(corners); put(2); }
 
-/* two triangles from x0 to x1 over the whole height, colours as numbers 0..1 */
+/**
+ *  삼각형 두 개로 사각형의 꼭짓점 만들기 (높이는 그림 전체)
+ *
+ *  기능   : two triangles from x0 to x1 over the whole height, colours as numbers 0..1
+ *  입력   : x0 (float) - 왼쪽 (-1에서 1)
+ *           x1 (float) - 오른쪽
+ *           z (float) - 깊이
+ *           r (float) - 붉은색 (0에서 1)
+ *           g (float) - 초록색
+ *           b (float) - 푸른색
+ *           a (float) - 투명도
+ *  출력   : v (VTX*) - 꼭짓점 6개
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → draw_tests() → quad()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → draw_tests() → quad()
+ *  호출하는 곳 : draw_tests()
+ */
 static void quad(VTX* v, float x0, float x1, float z, float r, float g, float b, float a)
 {
     static const BYTE order[6] = { 0, 1, 2, 2, 1, 3 };
     for (int i = 0; i < 6; i++)
     {
+        // [비트] 비트 0 = 오른쪽인가, 비트 1 = 아래쪽인가
         int right = order[i] & 1, low = order[i] >> 1;
         v[i].x = right ? x1 : x0; v[i].y = low ? 1.0f : -1.0f; v[i].z = z; v[i].w = 1.0f;
         v[i].r = r; v[i].g = g; v[i].b = b; v[i].a = a;
@@ -467,6 +736,18 @@ static void quad(VTX* v, float x0, float x1, float z, float r, float g, float b,
     }
 }
 
+/**
+ *  꼭짓점을 카드의 메모리에 넣기
+ *
+ *  입력   : no (int) - 시험 번호 (0부터)
+ *           v (const VTX*) - 꼭짓점
+ *           n (int) - 꼭짓점 수
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → draw_tests() → put_corners()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → draw_tests() → put_corners()
+ *  호출하는 곳 : draw_tests()
+ *  호출하는 함수 : mem()
+ */
 static void put_corners(int no, const VTX* v, int n)
 {
     volatile DWORD* t = mem(G_VTX + (DWORD)no * 4096U);
@@ -474,13 +755,37 @@ static void put_corners(int no, const VTX* v, int n)
     for (DWORD i = 0; i < (DWORD)n * sizeof(VTX) / 4U; i++) t[i] = s[i];
 }
 
+/**
+ *  시험용 그림의 점 하나 (바둑판 무늬)
+ *
+ *  입력   : x (DWORD) - X 위치
+ *           y (DWORD) - Y 위치
+ *  반환   : DWORD - 색
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → draw_tests() → tex_pixel()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → draw_tests() → tex_pixel()
+ *  호출하는 곳 : want(), draw_tests()
+ */
+// [비트] X와 Y가 하나는 짝수, 하나는 홀수면 푸른색을 밝게 한다
 static DWORD tex_pixel(DWORD x, DWORD y) { return 0xFF000000U | (x * 4U) << 16 | (y * 4U) << 8 | ((x ^ y) & 1U ? 0xF0U : 0x10U); }
 
-/* what must be in the picture */
+/**
+ *  시험 그림에서 나와야 할 색
+ *
+ *  기능   : what must be in the picture
+ *  입력   : no (int) - 시험 번호 (0부터)
+ *           x (DWORD) - X 위치
+ *           y (DWORD) - Y 위치
+ *  반환   : DWORD - 색
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → draw_tests() → check() → want()
+ *           또는 부트로더 → START → Main() → … → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → draw_tests() → check() → want()
+ *  호출하는 곳 : check()
+ *  호출하는 함수 : tex_pixel()
+ */
 static DWORD want(int no, DWORD x, DWORD y)
 {
     switch (no)
     {
+        // [비트] 붉은색은 X, 초록색은 Y에 따라 커진다
         case 0: return 0xFF000040U | ((x * 2U + 1U) * 255U / 128U) << 16 | ((y * 2U + 1U) * 255U / 128U) << 8;
         case 1: return tex_pixel(x, y);
         case 2: return x < G_SIZE / 2U ? 0xFFFF0000U : 0xFF00FF00U;
@@ -488,6 +793,18 @@ static DWORD want(int no, DWORD x, DWORD y)
     }
 }
 
+/**
+ *  그려진 그림이 맞는지 점마다 확인하기
+ *
+ *  입력   : no (int) - 시험 번호 (0부터)
+ *           ms (int) - 걸린 시간, 답이 없었으면 -1
+ *           what (const char*) - 시험 이름
+ *  반환   : BOOL - 모두 맞으면 TRUE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → draw_tests() → check()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → draw_tests() → check()
+ *  호출하는 곳 : draw_tests()
+ *  호출하는 함수 : mem(), AMD_SI_TestFlush(), want(), AMD_SI_TestLog(), log_state()
+ */
 static BOOL check(int no, int ms, const char* what)
 {
     volatile DWORD* p = mem(G_RT + (DWORD)no * 0x20000U);
@@ -498,10 +815,12 @@ static BOOL check(int no, int ms, const char* what)
         DWORD a = p[i], b = want(no, i % G_SIZE, i / G_SIZE);
         for (int s = 0; s < 32; s += 8)
         {
+            // [비트] 색마다 2까지의 차이는 봐준다
             int e = (int)(a >> s & 255U) - (int)(b >> s & 255U);
             if (e < -2 || e > 2) { if (!wrong++) { first = a; firstAt = i; } break; }
         }
     }
+    // [비트] 그림 바깥에 쓴 것이 있으면 비트 16으로 표시한다
     if (ms >= 0) for (DWORD i = n; i < n + 1024U; i++) if (p[i] != 0x11223344U) wrong |= 0x10000U;  /* wrote too far */
     AMD_SI_TestLog(what, (DWORD)ms, wrong);
     if (wrong) AMD_SI_TestLog("  first wrong place, value", firstAt, first);
@@ -509,6 +828,16 @@ static BOOL check(int no, int ms, const char* what)
     return ms >= 0 && !wrong;
 }
 
+/**
+ *  네 가지 시험 그리기: 색, 그림, 깊이, 투명도. 원하면 큰 그림으로 속도도 잰다
+ *
+ *  입력   : speed (BOOL) - TRUE면 속도도 잰다
+ *  반환   : BOOL - 모두 맞으면 TRUE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → draw_tests()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → draw_tests()
+ *  호출하는 곳 : AMD_SI_3D_Start()
+ *  호출하는 함수 : H(), mem(), tex_pixel(), quad(), put_corners(), set_state(), draw(), run(), check(), AMD_SI_TestLog(), log_state()
+ */
 static BOOL draw_tests(BOOL speed)
 {
     static VTX v[12];                   /* console task only */
@@ -556,20 +885,44 @@ static BOOL draw_tests(BOOL speed)
     return ok && ms >= 0;
 }
 
+/**
+ *  셰이더를 카드의 메모리에 넣기
+ *
+ *  입력   : at (DWORD) - 시험 자리 안의 위치
+ *           code (const DWORD*) - 셰이더
+ *           bytes (DWORD) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → put_shader()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → put_shader()
+ *  호출하는 곳 : AMD_SI_3D_Start()
+ *  호출하는 함수 : mem()
+ */
 static void put_shader(DWORD at, const DWORD* code, DWORD bytes)
 {
     for (DWORD i = 0; i < 1024; i++) mem(at)[i] = i < bytes / 4U ? code[i] : 0xBF9F0000U;
 }
 
-/* colour units which are switched off in the factory: 0 = all eight work */
+/**
+ *  공장에서 꺼 둔 색칠 장치 찾기
+ *
+ *  기능   : colour units which are switched off in the factory: 0 = all eight work
+ *  입력   : 없음
+ *  반환   : DWORD - 꺼진 장치의 비트. 0이면 여덟 개가 모두 있다
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → units_off()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → units_off()
+ *  호출하는 곳 : AMD_SI_3D_Start()
+ *  호출하는 함수 : wr(), rd(), AMD_SI_TestLog()
+ */
 static DWORD units_off(void)
 {
     DWORD off = 0;
     for (DWORD se = 0; se < 2; se++)
         for (DWORD sh = 0; sh < 2; sh++)
         {
+            // [비트] 비트 30 = 모두에게, 비트 17~16 = 묶음, 비트 9~8 = 배열을 고른다
             wr(0x802CU, 1U << 30 | se << 16 | sh << 8);
             DWORD a = rd(AMD_SI_CC_RB_BACKEND_DIS), b = rd(0x9B7CU);
+            // [비트] 묶음마다 두 비트씩 모은다
             off |= ((((a & 1U) ? a : 0U) | b) >> 16 & 3U) << ((se * 2U + sh) * 2U);
             AMD_SI_TestLog("  shader units off", se * 2U + sh, rd(0x89BCU) | rd(0x89C0U));
         }
@@ -585,24 +938,68 @@ static const DWORD gs_mcReg[] = { 0x1410U, 0x1414U, 0x2064U, 0x1400U, 0x1404U, 0
 #define MC_REGS (sizeof(gs_mcReg) / sizeof(gs_mcReg[0]))
 static DWORD gs_mcOld[MC_REGS];
 
+/**
+ *  카드가 기억하고 있는 옛 주소를 버리게 하기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuAlloc() → AMD_SI_App_Alloc() → AMD_SI_3D_Map() → forget_addresses()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → table_on() → forget_addresses()
+ *  호출하는 곳 : AMD_SI_3D_Map(), table_on(), stop()
+ *  호출하는 함수 : AMD_SI_TestFlush(), wr(), rd()
+ */
 static void forget_addresses(void) { AMD_SI_TestFlush(); wr(0x1478U, 1); rd(0x1478U); }
 
+/**
+ *  카드의 주소에 PC의 메모리 연결하기
+ *
+ *  입력   : va (DWORD) - 카드가 보는 주소
+ *           pages (DWORD) - 4KB 페이지 수
+ *           phys (QWORD) - 메모리 주소. 0이면 연결을 푼다
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuAlloc() → AMD_SI_App_Alloc() → AMD_SI_3D_Map()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → pc_test() → AMD_SI_3D_Map()
+ *  호출하는 곳 : pc_test(), AMD_SI_App_Alloc(), app_release()
+ *  호출하는 함수 : forget_addresses()
+ */
 void AMD_SI_3D_Map(DWORD va, DWORD pages, QWORD phys)       /* phys 0: nothing there. The addresses count from AMD_SI_3D_Base() */
 {
+    // [비트] 주소를 4096으로 나누면 페이지 표의 칸 번호다
     volatile QWORD* t = (volatile QWORD*)(gs_area + G_TABLE) + ((va - gs_gart) >> 12);
+    // [비트] 0x67 = 쓰는 칸, PC의 메모리, 캐시 확인, 읽기와 쓰기 가능
     for (DWORD i = 0; i < pages; i++) t[i] = phys ? (phys + (QWORD)i * 4096ULL) | 0x67ULL : 0;  /* valid, PC, snooped, read, write */
     forget_addresses();
 }
+/**
+ *  카드가 보는 PC 메모리의 시작 주소
+ *
+ *  입력   : 없음
+ *  반환   : DWORD - 주소
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuAlloc() → AMD_SI_App_Alloc() → AMD_SI_3D_Base()
+ *  호출하는 곳 : AMD_SI_App_Alloc(), app_release(), AMD_SI_App_Run()
+ */
 DWORD AMD_SI_3D_Base(void) { return gs_gart; }
 
+/**
+ *  카드의 페이지 표를 만들어 켜기
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 켰으면 TRUE. 주소가 겹치면 FALSE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → table_on()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → table_on()
+ *  호출하는 곳 : AMD_SI_3D_Start()
+ *  호출하는 함수 : AMD_SI_GetState(), AllocateMemory(), memset(), pcidev_find(), pci_configWrite_word(), pci_configRead(), AMD_SI_TestFlush(), rd(), wr(), forget_addresses(), AMD_SI_TestLog()
+ */
 static BOOL table_on(void)
 {
     const AMD_SI_STATE* st = AMD_SI_GetState();
+    // [비트] 카드 메모리의 처음과 끝
     QWORD vram = gs_mc - (128ULL << 20), end = vram + ((QWORD)st->configMemSizeMb << 20);
     if (!gs_pc)
     {
         BYTE* p = (BYTE*)AllocateMemory(3 * 4096);
         if (!p) return FALSE;
+        // [비트] 4096의 배수로 올린다
         gs_pc = (BYTE*)(((QWORD)p + 4095ULL) & ~4095ULL);
         memset(gs_pc, 0, 2 * 4096);
     }
@@ -611,19 +1008,25 @@ static BOOL table_on(void)
 
     pciDev_t* dev = pcidev_find(AMD_VENDOR_ID, AMD_DEVID_PITCAIRN_PRO);
     if (!dev) return FALSE;
+    // [비트] 카드가 PC의 메모리를 읽을 수 있게 한다
     pci_configWrite_word(dev, PCI_COMMAND, (WORD)(pci_configRead(dev, PCI_COMMAND, 2) | PCI_CMD_BUSMASTER));
 
     volatile QWORD* t = (volatile QWORD*)(gs_area + G_TABLE);
     for (DWORD i = 0; i < TABLE_PAGES; i++) t[i] = 0;
+    // [비트] 마지막 칸은 순서 번호를 받는 페이지다
     t[TABLE_PAGES - 1U] = (QWORD)(gs_pc + 4096) | 0x67ULL;  /* the page with the number at the end */
     AMD_SI_TestFlush();
 
+    // [비트] 주소를 4096으로 나누어 비교한다
     DWORD lo = rd(AMD_SI_MC_VM_APERTURE_LOW), hi = rd(AMD_SI_MC_VM_APERTURE_HIGH), first = (DWORD)(vram >> 12), last = (DWORD)((end - 1ULL) >> 12);
+    // [비트] 카드 안의 주소 변환 캐시를 켠다
     wr(0x2064U, 0xAU << 7 | 1U | 2U | 3U << 3 | 1U << 6);
+    // [비트] 페이지 표를 쓰고, 틀린 주소는 빈 페이지로 보낸다
     wr(0x1400U, 1U | 1U << 1 | 1U << 9 | 1U << 10 | 7U << 15 | 1U << 19);
     wr(0x1404U, 3);
     wr(0x1408U, 1U << 20 | 4U | 4U << 15);
     wr(0x155CU, gs_gart >> 12); wr(0x157CU, (gs_gart >> 12) + TABLE_PAGES - 1U);
+    // [비트] 12비트 내린다 (4KB로 나눈 몫)
     wr(0x153CU, (DWORD)((gs_mc + G_TABLE) >> 12));
     wr(0x1518U, (DWORD)((QWORD)gs_pc >> 12));
     wr(0x1430U, 0);
@@ -632,6 +1035,7 @@ static BOOL table_on(void)
     {
         wr(AMD_SI_MC_VM_APERTURE_LOW, first); wr(AMD_SI_MC_VM_APERTURE_HIGH, last);
     }
+    // [비트] 비트를 나누어 하나로 합친다: 비트 4부터 1, 비트 0부터 1
     wr(0x1410U, 1U | 1U << 4);
     wr(0x15D4U, 0); wr(0x15D8U, 0); wr(0x15DCU, 0);
     forget_addresses();
@@ -641,10 +1045,21 @@ static BOOL table_on(void)
 
 /* ---- for the tests and for amd_si_app.c ---- */
 
+/**
+ *  3D 부분을 멈추고 바꾼 레지스터를 되돌리기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → stop()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → stop()
+ *  호출하는 곳 : AMD_SI_3D_Stop(), AMD_SI_3D_Start()
+ *  호출하는 함수 : halt(), wr(), rd(), wait_ms(), reset(), AMD_SI_TestLog(), forget_addresses()
+ */
 static void stop(void)
 {
     halt();                             /* everything off again */
     wr(0xC300U, 0);
+    // [비트] 비트 31 = 아직 일하는 중
     if (rd(AMD_SI_GRBM_STATUS) & 1U << 31)
     {
         wait_ms(5);
@@ -655,12 +1070,35 @@ static void stop(void)
     forget_addresses();
     gs_running = FALSE;
 }
+/**
+ *  3D 부분 끄기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Stop()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → Win32_CleanupProcess() → win32_free_process() → WoW64_CleanupProcess() → wow_api_cleanup() → AMD_SI_App_Close() → AMD_SI_3D_Stop()
+ *  호출하는 곳 : AMD_SI_RunTest3D(), AMD_SI_App_Close()
+ *  호출하는 함수 : stop()
+ */
 void AMD_SI_3D_Stop(void) { if (gs_running) stop(); }
 
-/* Runs commands in the memory of the PC. 0: finished, -1: no answer (then everything must stay as it is) */
+/**
+ *  PC의 메모리에 있는 명령 묶음 실행하기
+ *
+ *  기능   : Runs commands in the memory of the PC. 0: finished, -1: no answer (then everything must stay as it is)
+ *  입력   : va (DWORD) - 묶음의 주소 (카드가 보는 주소)
+ *           dwords (DWORD) - 명령의 칸 수
+ *           ms (DWORD) - 최대 시간 (ms)
+ *  반환   : int - 0 끝남, -1 답이 없음 (그 뒤로는 아무것도 건드리면 안 된다)
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuRun() → AMD_SI_App_Run() → AMD_SI_3D_RunBatch()
+ *           또는 부트로더 → START → Main() → … → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → pc_test() → AMD_SI_3D_RunBatch()
+ *  호출하는 곳 : pc_test(), AMD_SI_App_Run()
+ *  호출하는 함수 : rd(), put_reg(), put3(), put(), run_to(), log_state(), AMD_SI_TestLog(), halt()
+ */
 int AMD_SI_3D_RunBatch(DWORD va, DWORD dwords, DWORD ms)
 {
     volatile DWORD* fence = (volatile DWORD*)(gs_pc + 4096);
+    // [비트] 고리의 주소가 다르면 절전 등으로 카드가 꺼졌던 것이다
     if (rd(AMD_SI_CP_RB0_BASE) != (DWORD)((gs_mc + G_RING) >> 8)) return -1;        /* the card was switched off in between */
     put_reg(0x85E8U, 0);                /* CP_COHER_CNTL2 */
     put3(0x3F, 3); put(va); put(0); put(dwords);
@@ -671,23 +1109,38 @@ int AMD_SI_3D_RunBatch(DWORD va, DWORD dwords, DWORD ms)
     return -1;
 }
 
-/* commands and data in the memory of the PC: there and back again */
+/**
+ *  PC의 메모리에 있는 명령과 데이터로 복사 시험하기 (카드로 갔다가 되돌아온다)
+ *
+ *  기능   : commands and data in the memory of the PC: there and back again
+ *  입력   : 없음
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start() → pc_test()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start() → pc_test()
+ *  호출하는 곳 : AMD_SI_3D_Start()
+ *  호출하는 함수 : AllocateMemory(), AMD_SI_3D_Map(), AMD_SI_3D_RunBatch(), AMD_SI_TestLog(), FreeMemory()
+ */
 static BOOL pc_test(void)
 {
     BYTE* raw = (BYTE*)AllocateMemory(5 * 4096);
     if (!raw) return FALSE;
+    // [비트] 4096의 배수로 올린다
     DWORD *p = (DWORD*)(((QWORD)raw + 4095ULL) & ~4095ULL), va = gs_gart, n = 0, wrong = 0;
     QWORD big = gs_mc + G_BIG;
     for (DWORD i = 0; i < 1024U; i++) { p[1024 + i] = i * 0x01030507U + 9U; p[2048 + i] = p[3072 + i] = 0x11223344U; }
     AMD_SI_3D_Map(va, 4, (QWORD)p);
+    // [비트] 비트 47~32를 꺼낸다, 비트 31만 1인 값
     p[n++] = 0xC0044100U; p[n++] = va + 4096U; p[n++] = 1U << 31; p[n++] = (DWORD)big; p[n++] = (DWORD)(big >> 32) & 0xFFFFU; p[n++] = 4096U;
+    // [비트] 비트를 나누어 하나로 합친다: 비트 31부터 1, 비트 0부터 big >> 32
     p[n++] = 0xC0044100U; p[n++] = (DWORD)big; p[n++] = 1U << 31 | ((DWORD)(big >> 32) & 0xFFFFU); p[n++] = va + 8192U; p[n++] = 0; p[n++] = 4096U;
+    // [비트] 8의 배수가 될 때까지 빈 명령으로 채운다
     while (n & 7U) p[n++] = 0x80000000U;
     __asm__ __volatile__("mfence" ::: "memory");
     int r = AMD_SI_3D_RunBatch(va, n, 2000);
     for (DWORD i = 0; r == 0 && i < 1024U; i++)
     {
         if (p[2048 + i] != i * 0x01030507U + 9U) wrong++;
+        // [비트] 정한 곳보다 더 썼으면 비트 16으로 표시한다
         if (p[3072 + i] != 0x11223344U) wrong |= 0x10000U;      /* wrote too far */
     }
     AMD_SI_TestLog("8 memory of the PC: result, wrong", (DWORD)r, wrong);
@@ -697,7 +1150,18 @@ static BOOL pc_test(void)
     return !wrong;
 }
 
-/* Starts the 3D part and checks it. Afterwards it runs until AMD_SI_3D_Stop */
+/**
+ *  3D 부분 켜고 확인하기
+ *
+ *  기능   : Starts the 3D part and checks it. Afterwards it runs until AMD_SI_3D_Stop
+ *  입력   : test (BOOL) - TRUE면 시험 그림을 그린다
+ *           speed (BOOL) - TRUE면 속도도 잰다
+ *  반환   : BOOL - 켜졌으면 TRUE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Start()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Start()
+ *  호출하는 곳 : AMD_SI_RunTest3D(), app_start()
+ *  호출하는 함수 : AMD_SI_TestOpen(), fw_read(), printf(), rd(), units_off(), AMD_SI_TestLog(), FreeMemory(), halt(), table_on(), stop() 외 10개
+ */
 BOOL AMD_SI_3D_Start(BOOL test, BOOL speed)
 {
     BYTE* file[4] = { NULL, NULL, NULL, NULL };
@@ -716,6 +1180,7 @@ BOOL AMD_SI_3D_Start(BOOL test, BOOL speed)
         }
     DWORD state = rd(AMD_SI_GRBM_STATUS), off = files ? units_off() : 0;
     AMD_SI_TestLog("3D: status, colour units off", state, off);
+    // [비트] 비트 31 = 이미 일하는 중이면 건드리지 않는다
     if (!files || (state & 1U << 31) || off)
     {
         AMD_SI_TestLog("the 3D part is not in the expected state, nothing was started", (DWORD)files, off);
@@ -761,9 +1226,30 @@ BOOL AMD_SI_3D_Start(BOOL test, BOOL speed)
     return ok;
 }
 
-/* The file which says that the 3D part has worked on this PC. Without it programs do not start the card, because a wrong
-   start could stop the whole PC */
+/**
+ *  "이 컴퓨터에서 3D가 된다"는 표시 파일의 경로
+ *
+ *  기능   : The file which says that the 3D part has worked on this PC. Without it programs do not start the card, because a wrong
+ *           start could stop the whole PC
+ *  입력   : letter (char) - 드라이브 글자
+ *  출력   : path (char*) - 경로
+ *  반환   : 없음
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Flag() → flag_path()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Flag() → flag_path()
+ *  호출하는 곳 : AMD_SI_3D_Flag()
+ *  호출하는 함수 : sprintf()
+ */
 static void flag_path(char* path, char letter) { sprintf(path, "%c:/WinApps/Drivers/amd3d_ok.txt", letter); }
+/**
+ *  표시 파일을 확인하거나 만들거나 지우기
+ *
+ *  입력   : set (BOOL*) - NULL = 있는지 확인, TRUE = 만들기, FALSE = 지우기
+ *  반환   : BOOL - 성공(또는 있음)이면 TRUE
+ *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → AMD_SI_App_Open() → app_start() → AMD_SI_3D_Flag()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D() → AMD_SI_3D_Flag()
+ *  호출하는 곳 : AMD_SI_RunTest3D(), app_start()
+ *  호출하는 함수 : VFS_CopyVolumeSnapshot(), flag_path(), VFS_GetFileSize(), VFS_WriteFile(), VFS_DeleteFile()
+ */
 BOOL AMD_SI_3D_Flag(BOOL* set)          /* set NULL: is it there? */
 {
     static const char text[] = "The 3D part of the Radeon HD 7850 has worked on this PC. Delete this file to draw with the processor.\r\n";
@@ -785,6 +1271,15 @@ BOOL AMD_SI_3D_Flag(BOOL* set)          /* set NULL: is it there? */
     return *set ? VFS_WriteFile(path, text, sizeof(text) - 1U) : VFS_DeleteFile(path);
 }
 
+/**
+ *  3D 시험하기 (콘솔 명령 "amdtest 3d")
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] AmdTestCmd() → AMD_SI_RunTest3D()
+ *  호출하는 곳 : AmdTestCmd()
+ *  호출하는 함수 : AMD_SI_App_Busy(), printf(), AMD_SI_ShowClock(), AMD_SI_3D_Flag(), AMD_SI_3D_Start(), AMD_SI_3D_Stop(), AMD_SI_TestLog()
+ */
 BOOL AMD_SI_RunTest3D(void)
 {
     BOOL yes = TRUE, no = FALSE;

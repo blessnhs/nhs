@@ -1,3 +1,8 @@
+/**
+ *  파일 : USB/xhci.h
+ *
+ *  전체 기능 : xHCI의 레지스터, 컨텍스트, TRB 구조체와 상수
+ */
 #ifndef XHCI_H
 #define XHCI_H
 

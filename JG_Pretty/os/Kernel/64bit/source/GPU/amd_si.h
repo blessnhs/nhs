@@ -1,3 +1,8 @@
+/**
+ *  파일 : GPU/amd_si.h
+ *
+ *  전체 기능 : AMD HD 7850 드라이버의 레지스터, 명령, 상태 구조체, 함수 선언
+ */
 #ifndef _AMD_SI_H_
 #define _AMD_SI_H_
 
@@ -40,6 +45,7 @@
 #define AMD_SI_HDP_MISC_CNTL        0x2F4CU     /* bit 0: the flush also forgets what was read before */
 
 /* SI DMA packet opcodes (top 4 bits) */
+// [비트] 비트를 나누어 하나로 합친다: 비트 28부터 cmd, 비트 0부터 count
 #define AMD_SI_DMA_PKT_HEADER(cmd, count) ((((DWORD)(cmd) & 0xFU) << 28) | ((DWORD)(count) & 0xFFFFFU))
 #define AMD_SI_DMA_CMD_COPY         0x03U
 #define AMD_SI_DMA_CMD_FENCE        0x06U
@@ -78,6 +84,7 @@
 #define AMD_SI_CB_COLOR0_INFO           0x28C70U
 
 /* Capability flags */
+// [비트] 비트 하나씩을 쓰는 표시. |로 합쳐 함께 쓰고 &로 하나씩 확인한다
 #define AMD_SI_CAP_MMIO_OK          (1U << 0)
 #define AMD_SI_CAP_VRAM_DETECTED    (1U << 1)
 #define AMD_SI_CAP_DMA_RING_READY   (1U << 2)

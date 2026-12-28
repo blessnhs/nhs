@@ -1,3 +1,8 @@
+/**
+ *  파일 : HID/usb_hid.h
+ *
+ *  전체 기능 : USB 입력 장치 드라이버의 함수 선언
+ */
 #ifndef USB_HID_H
 #define USB_HID_H
 

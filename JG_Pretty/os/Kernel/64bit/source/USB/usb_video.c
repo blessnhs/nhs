@@ -1,3 +1,13 @@
+/**
+ *  파일 : USB/usb_video.c
+ *
+ *  전체 기능 : USB 카메라(UVC) 드라이버
+ *    설명자를 읽어 카메라가 낼 수 있는 화면 크기와 형식을 알아내고, PROBE/COMMIT으로 형식을 정한 뒤 사진을 한 장씩 받아 32비트 색으로 바꾼다
+ *    USB 묶음의 앞에는 짧은 머리가 있고, 그 안의 FID 비트가 뒤바뀌면 새 사진, EOF 비트가 1이면 사진의 끝이다
+ *    YUY2(압축하지 않은 색)와 MJPEG(사진마다 JPEG)을 다룬다
+ *
+ *  이 파일을 쓰는 곳 : CameraApp.c, USB/usb.c, ConsoleShell.c
+ */
 #include "usb_video.h"
 #include "usb_hc.h"
 #include "xhci.h"
@@ -10,6 +20,16 @@
 static usb_video_device_t gs_videoDevices[USB_VIDEO_MAX_DEVICES];
 static BOOL gs_videoInit = FALSE;
 
+/**
+ *  카메라 표를 처음 한 번 비우기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] UsbCamCmd() → USB_Video_PrintInfo() → video_ensure_init()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyVideo() → video_find_by_device() → video_ensure_init()
+ *  호출하는 곳 : video_find_by_device(), usb_setupVideo(), USB_Video_IsAvailable(), USB_Video_GetDeviceCount(), video_acquire(), USB_Video_GetDebugStatus(), USB_Video_PrintInfo()
+ *  호출하는 함수 : memset()
+ */
 static void video_ensure_init(void)
 {
     if (!gs_videoInit)
@@ -19,6 +39,16 @@ static void video_ensure_init(void)
     }
 }
 
+/**
+ *  USB 장치에 해당하는 카메라 찾기
+ *
+ *  입력   : dev (usb_device_t*) - USB 장치
+ *  반환   : usb_video_device_t* - 카메라, 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hubWatchdog() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyVideo() → video_find_by_device()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyVideo() → video_find_by_device()
+ *  호출하는 곳 : usb_setupVideo(), usb_destroyVideo()
+ *  호출하는 함수 : video_ensure_init()
+ */
 static usb_video_device_t* video_find_by_device(usb_device_t* dev)
 {
     int i;
@@ -31,6 +61,16 @@ static usb_video_device_t* video_find_by_device(usb_device_t* dev)
     return 0;
 }
 
+/**
+ *  번호가 맞는 받기 엔드포인트 찾기
+ *
+ *  입력   : dev (usb_device_t*) - USB 장치
+ *           epNum (uint8_t) - 엔드포인트 번호
+ *  반환   : usb_endpoint_t* - 엔드포인트, 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → … → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_StartStream() → video_start_stream() → video_find_in_endpoint()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupVideo() → video_parse_config_descriptor() → video_find_in_endpoint()
+ *  호출하는 곳 : video_parse_config_descriptor(), video_start_stream()
+ */
 static usb_endpoint_t* video_find_in_endpoint(usb_device_t* dev, uint8_t epNum)
 {
     element* el;
@@ -43,16 +83,48 @@ static usb_endpoint_t* video_find_in_endpoint(usb_device_t* dev, uint8_t epNum)
     return 0;
 }
 
+/**
+ *  메모리에서 16비트 값 읽기 (낮은 바이트가 먼저)
+ *
+ *  입력   : p (const uint8_t*) - 읽을 위치
+ *  반환   : uint16_t - 값
+ *  콜스택 : 부트로더 → START → Main() → … → hc_setupHubChildDevice() → usb_setupDevice() → usb_setupVideo() → video_parse_config_descriptor() → rd_u16()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupVideo() → video_parse_config_descriptor() → rd_u16()
+ *  호출하는 곳 : video_parse_config_descriptor()
+ */
 static uint16_t rd_u16(const uint8_t* p)
 {
+    // [비트] 둘째 바이트를 8비트 위로 올려 합친다
     return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
 }
 
+/**
+ *  메모리에서 32비트 값 읽기 (낮은 바이트가 먼저)
+ *
+ *  입력   : p (const uint8_t*) - 읽을 위치
+ *  반환   : uint32_t - 값
+ *  콜스택 : 부트로더 → START → Main() → … → hc_setupHubChildDevice() → usb_setupDevice() → usb_setupVideo() → video_parse_config_descriptor() → rd_u32()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupVideo() → video_parse_config_descriptor() → rd_u32()
+ *  호출하는 곳 : video_parse_config_descriptor()
+ */
 static uint32_t rd_u32(const uint8_t* p)
 {
+    // [비트] 바이트를 0, 8, 16, 24비트 위로 올려 합친다
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+/**
+ *  구성 설명자를 처음부터 끝까지 읽어 카메라의 정보를 모으기
+ *
+ *  기능   : 설명자는 [길이, 종류, 내용]이 이어진 것이다. 화면 형식, 크기의 목록, 스트림용 엔드포인트와 그 대체 설정들을 모은다
+ *  입력   : vid (usb_video_device_t*) - 카메라 (모은 정보를 넣는다)
+ *  출력   : vid (usb_video_device_t*) - 카메라 (모은 정보를 넣는다)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hubWatchdog() → hc_setupHubChildDevice() → usb_setupDevice() → usb_setupVideo() → video_parse_config_descriptor()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupVideo() → video_parse_config_descriptor()
+ *  호출하는 곳 : usb_setupVideo()
+ *  호출하는 함수 : rd_u16(), rd_u32(), video_find_in_endpoint()
+ */
 static void video_parse_config_descriptor(usb_video_device_t* vid)
 {
     usb_device_t* dev = vid->device;
@@ -176,8 +248,11 @@ static void video_parse_config_descriptor(usb_video_device_t* vid)
                  curIfaceSubclass == USB_SUBCLASS_VIDEOSTREAMING)
         {
             const struct usb_endpointDescriptor* epd = (const struct usb_endpointDescriptor*)ptr;
+            // [비트] 비트 1~0 = 전송 종류 (1 = 등시, 2 = 벌크, 3 = 인터럽트)
             uint8_t xferType = epd->attributes & 0x03;
+            // [비트] 비트 3~0 = 엔드포인트 번호
             uint8_t epNum    = epd->endpointAddress & 0x0F;
+            // [비트] 비트 7 = 방향 (1 = 받기)
             BOOL    isIn     = (epd->endpointAddress & 0x80) ? TRUE : FALSE;
 
             if (isIn && epNum != 0 && (xferType == EP_ISOCHRONOUS || xferType == EP_BULK))
@@ -185,6 +260,7 @@ static void video_parse_config_descriptor(usb_video_device_t* vid)
                 if (headerEpAddr == 0 || epd->endpointAddress == headerEpAddr)
                 {
                     uint16_t rawMps = epd->maxPacketSize;
+                    // [비트] 비트 10~0 = 최대 패킷, 비트 12~11 = 마이크로프레임마다 더 보내는 수. 곱하면 한 번에 받는 가장 큰 크기다
                     uint16_t mps    = (rawMps & 0x07FF) * (1 + ((rawMps >> 11) & 0x03));
                     uint8_t  intv   = epd->interval ? epd->interval : 1;
 
@@ -256,6 +332,17 @@ static void video_parse_config_descriptor(usb_video_device_t* vid)
     }
 }
 
+/**
+ *  카메라 인터페이스 준비하기 (usb.c의 드라이버 표에서 부른다)
+ *
+ *  기능   : 한 카메라에 인터페이스가 둘(제어, 스트림)이라 이미 준비했으면 다시 하지 않는다
+ *  입력   : interface (usb_interface_t*) - USB 인터페이스
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_setupHubChildDevice() → usb_setupDevice() → usb_setupVideo()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupVideo()
+ *  호출하는 곳 : usb_setupDevice()
+ *  호출하는 함수 : video_ensure_init(), video_find_by_device(), printf(), memset(), video_parse_config_descriptor()
+ */
 void usb_setupVideo(usb_interface_t* interface)
 {
     video_ensure_init();
@@ -296,6 +383,7 @@ void usb_setupVideo(usb_interface_t* interface)
     video_parse_config_descriptor(vid);
 
     printf("\n[USB-Video] Registered UVC %x.%02x Webcam #%d VID=%04X PID=%04X",
+           // [비트] 비트 15~8 = 버전의 큰 자리, 비트 7~0 = 작은 자리
            (vid->bcdUVC >> 8) & 0xFF, vid->bcdUVC & 0xFF,
            slot, vid->device->vendor, vid->device->product);
     if (vid->device->productName[0])
@@ -313,6 +401,16 @@ void usb_setupVideo(usb_interface_t* interface)
     }
 }
 
+/**
+ *  카메라가 빠졌을 때 정리하기
+ *
+ *  입력   : interface (usb_interface_t*) - USB 인터페이스
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives() → usb_hubWatchdog() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyVideo()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyVideo()
+ *  호출하는 곳 : usb_destroyDevice()
+ *  호출하는 함수 : video_find_by_device(), FreeMemory(), printf(), memset()
+ */
 void usb_destroyVideo(usb_interface_t* interface)
 {
     if (!interface || !interface->device)
@@ -332,6 +430,16 @@ void usb_destroyVideo(usb_interface_t* interface)
     interface->data = 0;
 }
 
+/**
+ *  사진을 받을 수 있는 카메라가 있는가
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_IsAvailable()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_IsAvailable()
+ *  호출하는 곳 : CameraAppTask()
+ *  호출하는 함수 : video_ensure_init()
+ */
 BOOL USB_Video_IsAvailable(void)
 {
     int i;
@@ -344,6 +452,14 @@ BOOL USB_Video_IsAvailable(void)
     return FALSE;
 }
 
+/**
+ *  꽂힌 카메라 수
+ *
+ *  입력   : 없음
+ *  반환   : int - 수
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : video_ensure_init()
+ */
 int USB_Video_GetDeviceCount(void)
 {
     int i, count = 0;
@@ -356,7 +472,17 @@ int USB_Video_GetDeviceCount(void)
     return count;
 }
 
-// Returns the USB device of an active camera with a reference held, 0 if it is unplugged.
+/**
+ *  카메라의 USB 장치를 잡아 두기 (쓰는 동안 빠져도 메모리가 사라지지 않게)
+ *
+ *  기능   : Returns the USB device of an active camera with a reference held, 0 if it is unplugged.
+ *  입력   : devIndex (int) - 카메라 번호 (0부터)
+ *  반환   : usb_device_t* - USB 장치, 빠졌으면 0. 다 쓰면 usb_releaseDevice()로 놓는다
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_StartStream() → video_acquire()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_StartStream() → video_acquire()
+ *  호출하는 곳 : USB_Video_StartStream(), USB_Video_StopStream(), USB_Video_CaptureFrame()
+ *  호출하는 함수 : video_ensure_init(), usb_acquireDevicePtr()
+ */
 static usb_device_t* video_acquire(int devIndex)
 {
     video_ensure_init();
@@ -366,6 +492,18 @@ static usb_device_t* video_acquire(int devIndex)
     return usb_acquireDevicePtr(device) ? device : 0;
 }
 
+/**
+ *  화면 형식을 정하고 사진 보내기를 시작하게 하기
+ *
+ *  기능   : 원하는 형식을 보내고(PROBE), 카메라가 정한 값을 읽고, 그 값으로 확정(COMMIT)한다
+ *           등시 전송이면 필요한 속도가 나오는 대체 설정 중에서 가장 작은 것을 고른다
+ *  입력   : devIndex (int) - 카메라 번호 (0부터)
+ *  반환   : BOOL - 시작했으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_StartStream() → video_start_stream()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_StartStream() → video_start_stream()
+ *  호출하는 곳 : USB_Video_StartStream(), video_capture_frame()
+ *  호출하는 함수 : memset(), usb_controlOut(), usb_controlIn(), video_find_in_endpoint(), usb_setInterface(), xhci_reconfigureEndpoint(), DebugLog_Write(), FreeMemory(), AllocateMemory()
+ */
 static BOOL video_start_stream(int devIndex)
 {
     usb_video_device_t* vid = &gs_videoDevices[devIndex];
@@ -424,6 +562,7 @@ static BOOL video_start_stream(int devIndex)
         vid->vsEpMps      = vid->alts[chosen].mps;
         vid->vsEpRawMps   = vid->alts[chosen].rawMps;
         vid->vsEpInterval = vid->alts[chosen].interval;
+        // [비트] 비트 3~0 = 엔드포인트 번호
         vid->vsEndpoint   = video_find_in_endpoint(vid->device, vid->vsEpAddr & 0x0F);
     }
 
@@ -469,6 +608,16 @@ static BOOL video_start_stream(int devIndex)
     return vid->streaming;
 }
 
+/**
+ *  카메라 켜기
+ *
+ *  입력   : devIndex (int) - 카메라 번호 (0부터)
+ *  반환   : BOOL - 켰으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_StartStream()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_StartStream()
+ *  호출하는 곳 : CameraAppTask()
+ *  호출하는 함수 : video_acquire(), video_start_stream(), usb_releaseDevice()
+ */
 BOOL USB_Video_StartStream(int devIndex)
 {
     usb_device_t* device = video_acquire(devIndex);
@@ -479,6 +628,16 @@ BOOL USB_Video_StartStream(int devIndex)
     return ok;
 }
 
+/**
+ *  카메라 끄기 (대체 설정을 0으로 되돌린다)
+ *
+ *  입력   : devIndex (int) - 카메라 번호 (0부터)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_StopStream()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_StopStream()
+ *  호출하는 곳 : CameraAppTask()
+ *  호출하는 함수 : video_acquire(), usb_setInterface(), usb_releaseDevice()
+ */
 void USB_Video_StopStream(int devIndex)
 {
     usb_device_t* device = video_acquire(devIndex);
@@ -494,6 +653,15 @@ void USB_Video_StopStream(int devIndex)
     usb_releaseDevice(device);
 }
 
+/**
+ *  값을 0에서 255 사이로 자르기
+ *
+ *  입력   : v (int) - 값
+ *  반환   : uint8_t - 자른 값
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_vstPrograms] CameraAppTask() → USB_Video_CaptureFrame() → video_capture_frame() → USB_Video_ConvertYUY2ToRGB32() → clamp_u8()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → [gs_vstPrograms] CameraAppTask() → USB_Video_CaptureFrame() → video_capture_frame() → USB_Video_ConvertYUY2ToRGB32() → clamp_u8()
+ *  호출하는 곳 : USB_Video_ConvertYUY2ToRGB32()
+ */
 static inline uint8_t clamp_u8(int v)
 {
     if (v < 0) return 0;
@@ -501,6 +669,20 @@ static inline uint8_t clamp_u8(int v)
     return (uint8_t)v;
 }
 
+/**
+ *  YUY2 사진을 32비트 색으로 바꾸기
+ *
+ *  기능   : YUY2는 두 점이 밝기(Y)는 따로, 색(U, V)은 함께 써서 4바이트다
+ *  입력   : yuy2 (const uint8_t*) - 원래 사진
+ *           width (int) - 너비
+ *           height (int) - 높이
+ *  출력   : rgb32 (DWORD*) - 바꾼 사진
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_CaptureFrame() → video_capture_frame() → USB_Video_ConvertYUY2ToRGB32()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_CaptureFrame() → video_capture_frame() → USB_Video_ConvertYUY2ToRGB32()
+ *  호출하는 곳 : video_capture_frame()
+ *  호출하는 함수 : clamp_u8()
+ */
 void USB_Video_ConvertYUY2ToRGB32(const uint8_t* yuy2, DWORD* rgb32, int width, int height)
 {
     if (!yuy2 || !rgb32 || width <= 0 || height <= 0)
@@ -515,15 +697,21 @@ void USB_Video_ConvertYUY2ToRGB32(const uint8_t* yuy2, DWORD* rgb32, int width, 
         int y1 = (int)yuy2[i * 4 + 2];
         int v  = (int)yuy2[i * 4 + 3] - 128;
 
+        // [비트] 붉은색 = Y + 1.402 V. 256을 곱한 수(359)로 계산하고 8비트를 내려 되돌린다
         int r0 = y0 + ((359 * v) >> 8);
+        // [비트] 초록색 = Y - 0.344 U - 0.714 V
         int g0 = y0 - ((88 * u + 183 * v) >> 8);
+        // [비트] 푸른색 = Y + 1.772 U
         int b0 = y0 + ((454 * u) >> 8);
 
+        // [비트] 둘째 점도 같은 방법으로 계산한다
         int r1 = y1 + ((359 * v) >> 8);
         int g1 = y1 - ((88 * u + 183 * v) >> 8);
         int b1 = y1 + ((454 * u) >> 8);
 
+        // [비트] 비트 31~24 = 0xFF, 23~16 = 붉은색, 15~8 = 초록색, 7~0 = 푸른색
         rgb32[i * 2 + 0] = 0xFF000000U | ((DWORD)clamp_u8(r0) << 16) | ((DWORD)clamp_u8(g0) << 8) | (DWORD)clamp_u8(b0);
+        // [비트] 둘째 점의 색
         rgb32[i * 2 + 1] = 0xFF000000U | ((DWORD)clamp_u8(r1) << 16) | ((DWORD)clamp_u8(g1) << 8) | (DWORD)clamp_u8(b1);
     }
 }
@@ -561,6 +749,22 @@ static const uint8_t gs_mjpegStdDHT[420] = {
     0xF9, 0xFA
 };
 
+/**
+ *  사진을 정해진 크기 안에 비율을 지켜 줄이기
+ *
+ *  입력   : src (const DWORD*) - 원래 사진
+ *           sw (int) - 원래 너비
+ *           sh (int) - 원래 높이
+ *           maxW (int) - outRGB32에 들어가는 가장 큰 너비
+ *           maxH (int) - outRGB32에 들어가는 가장 큰 높이
+ *           outW (int*) - 실제 너비 (NULL이면 넣지 않는다)
+ *           outH (int*) - 실제 높이 (NULL이면 넣지 않는다)
+ *  출력   : dst (DWORD*) - 줄인 사진
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_CaptureFrame() → video_capture_frame() → scale_rgb32_fit()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_CaptureFrame() → video_capture_frame() → scale_rgb32_fit()
+ *  호출하는 곳 : decode_mjpeg_frame(), video_capture_frame()
+ */
 static void scale_rgb32_fit(const DWORD* src, int sw, int sh, DWORD* dst, int maxW, int maxH, int* outW, int* outH)
 {
     int dw = sw, dh = sh;
@@ -581,6 +785,23 @@ static void scale_rgb32_fit(const DWORD* src, int sw, int sh, DWORD* dst, int ma
     if (outH) *outH = dh;
 }
 
+/**
+ *  MJPEG 사진 한 장 풀기
+ *
+ *  기능   : UVC 카메라는 허프만 표(DHT)를 빼고 보내는 일이 많으므로, 없으면 표준 표를 끼워 넣은 뒤 JPEG.c로 푼다
+ *  입력   : data (const uint8_t*) - JPEG 데이터
+ *           len (uint32_t) - 바이트 수
+ *           outRGB32 (DWORD*) - 32비트 색으로 바꾼 사진
+ *           maxW (int) - outRGB32에 들어가는 가장 큰 너비
+ *           maxH (int) - outRGB32에 들어가는 가장 큰 높이
+ *           outW (int*) - 실제 너비 (NULL이면 넣지 않는다)
+ *           outH (int*) - 실제 높이 (NULL이면 넣지 않는다)
+ *  반환   : BOOL - 풀었으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_CaptureFrame() → video_capture_frame() → decode_mjpeg_frame()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_CaptureFrame() → video_capture_frame() → decode_mjpeg_frame()
+ *  호출하는 곳 : video_capture_frame()
+ *  호출하는 함수 : AllocateMemory(), memcpy(), memset(), JPEGInit(), JPEGDecode(), scale_rgb32_fit(), FreeMemory()
+ */
 static BOOL decode_mjpeg_frame(const uint8_t* data, uint32_t len, DWORD* outRGB32, int maxW, int maxH, int* outW, int* outH)
 {
     if (!data || len < 16) return FALSE;
@@ -606,6 +827,7 @@ static BOOL decode_mjpeg_frame(const uint8_t* data, uint32_t len, DWORD* outRGB3
         if (marker == 0xC4) hasDHT = TRUE;
         if (marker == 0xDA) { sosPos = p - 2; break; }
         if (p + 2 > len) break;
+        // [비트] JPEG는 높은 바이트가 먼저다
         uint16_t segLen = ((uint16_t)data[p] << 8) | data[p + 1];
         if (segLen < 2) break;
         p += segLen;
@@ -660,6 +882,22 @@ static BOOL decode_mjpeg_frame(const uint8_t* data, uint32_t len, DWORD* outRGB3
     return decoded;
 }
 
+/**
+ *  사진 한 장 받기 (가장 오래 0.45초)
+ *
+ *  기능   : 먼저 사진의 시작(JPEG 시작 표시, FID가 바뀜, EOF 다음)을 찾고, 끝날 때까지 묶음을 이어 붙인 뒤 색을 바꾼다
+ *  입력   : devIndex (int) - 카메라 번호 (0부터)
+ *           outRGB32 (DWORD*) - 32비트 색으로 바꾼 사진
+ *           maxW (int) - outRGB32에 들어가는 가장 큰 너비
+ *           maxH (int) - outRGB32에 들어가는 가장 큰 높이
+ *           outW (int*) - 실제 너비 (NULL이면 넣지 않는다)
+ *           outH (int*) - 실제 높이 (NULL이면 넣지 않는다)
+ *  반환   : BOOL - 받았으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_CaptureFrame() → video_capture_frame()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_CaptureFrame() → video_capture_frame()
+ *  호출하는 곳 : USB_Video_CaptureFrame()
+ *  호출하는 함수 : video_start_stream(), AllocateMemory(), GetTickCount(), usb_IsochronousInTransferEx(), memset(), usb_constructTransfer(), usb_inTransaction(), usb_scheduleTransfer(), usb_waitForTransfer(), usb_destructTransfer() 외 6개
+ */
 static BOOL video_capture_frame(int devIndex, DWORD* outRGB32, int maxW, int maxH, int* outW, int* outH)
 {
     usb_video_device_t* vid = &gs_videoDevices[devIndex];
@@ -734,10 +972,13 @@ static BOOL video_capture_frame(int devIndex, DWORD* outRGB32, int maxW, int max
 
         uint8_t hdrLen  = pktBuf[0];
         uint8_t hdrInfo = pktBuf[1];
+        // [비트] 머리가 이상하거나 오류 비트가 있는 묶음은 버린다
         if (hdrLen < 2 || hdrLen > actualLen || (hdrInfo & UVC_STREAM_ERR))
             continue;
 
+        // [비트] 비트 0(FID) = 사진마다 뒤바뀌는 표시
         int fid = hdrInfo & UVC_STREAM_FID;
+        // [비트] 비트 1(EOF) = 사진의 끝
         BOOL isEof = (hdrInfo & UVC_STREAM_EOF) ? TRUE : FALSE;
         uint32_t payloadLen = actualLen - hdrLen;
 
@@ -860,6 +1101,21 @@ static BOOL video_capture_frame(int devIndex, DWORD* outRGB32, int maxW, int max
     return FALSE;
 }
 
+/**
+ *  사진 한 장 받기 (카메라 앱에서 부른다)
+ *
+ *  입력   : devIndex (int) - 카메라 번호 (0부터)
+ *           outRGB32 (DWORD*) - 32비트 색으로 바꾼 사진
+ *           maxW (int) - outRGB32에 들어가는 가장 큰 너비
+ *           maxH (int) - outRGB32에 들어가는 가장 큰 높이
+ *           outW (int*) - 실제 너비 (NULL이면 넣지 않는다)
+ *           outH (int*) - 실제 높이 (NULL이면 넣지 않는다)
+ *  반환   : BOOL - 받았으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_CaptureFrame()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_CaptureFrame()
+ *  호출하는 곳 : CameraAppTask()
+ *  호출하는 함수 : video_acquire(), video_capture_frame(), usb_releaseDevice()
+ */
 BOOL USB_Video_CaptureFrame(int devIndex, DWORD* outRGB32, int maxW, int maxH, int* outW, int* outH)
 {
     if (!outRGB32)
@@ -872,6 +1128,18 @@ BOOL USB_Video_CaptureFrame(int devIndex, DWORD* outRGB32, int maxW, int maxH, i
     return ok;
 }
 
+/**
+ *  마지막 사진의 묶음 수, 크기, 오류 수를 글로 만들기
+ *
+ *  입력   : devIndex (int) - 카메라 번호 (0부터)
+ *           cap (int) - outBuf의 크기
+ *  출력   : outBuf (char*) - 글
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_GetDebugStatus()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → USB_Video_GetDebugStatus()
+ *  호출하는 곳 : CameraAppTask()
+ *  호출하는 함수 : video_ensure_init(), sprintf()
+ */
 void USB_Video_GetDebugStatus(int devIndex, char* outBuf, int cap)
 {
     if (!outBuf || cap <= 0) return;
@@ -894,6 +1162,15 @@ void USB_Video_GetDebugStatus(int devIndex, char* outBuf, int cap)
             v->lastNonEmpty, v->lastPkts, v->lastBytes, v->lastFailCount, v->framesCaptured);
 }
 
+/**
+ *  카메라의 정보 출력 (콘솔 명령)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] UsbCamCmd() → USB_Video_PrintInfo()
+ *  호출하는 곳 : UsbCamCmd(), usb_printDeviceList()
+ *  호출하는 함수 : video_ensure_init(), printf()
+ */
 void USB_Video_PrintInfo(void)
 {
     int i, f, found = 0;
@@ -905,6 +1182,7 @@ void USB_Video_PrintInfo(void)
         if (!v->active) continue;
         found++;
         printf("  [Camera #%d] UVC %x.%02x VID=0x%04X PID=0x%04X",
+               // [비트] 비트 15~8 = 버전의 큰 자리, 비트 7~0 = 작은 자리
                i, (v->bcdUVC >> 8) & 0xFF, v->bcdUVC & 0xFF,
                v->device->vendor, v->device->product);
         if (v->device->productName[0])

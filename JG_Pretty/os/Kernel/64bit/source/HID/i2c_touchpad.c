@@ -1,3 +1,11 @@
+/**
+ *  파일 : HID/i2c_touchpad.c
+ *
+ *  전체 기능 : 노트북 터치패드가 연결되는 인텔 I2C 컨트롤러 찾기 (읽기만 한다)
+ *    PCI에서 컨트롤러를 찾아 상태를 로그에 남긴다. 터치패드의 입력을 직접 읽지는 않는다
+ *
+ *  이 파일을 쓰는 곳 : Main.c
+ */
 /*
  * Laptop Touchpad Discovery & Safe Read-Only Probe (Intel LPSS Serial IO I2C / DesignWare I2C)
  * Scans PCI Serial Bus (0x0C:0x80) controllers, checks DesignWare I2C signature and
@@ -13,11 +21,28 @@
 static I2C_TPAD_CTRL gs_i2cCtrls[I2C_TPAD_MAX_CTRLS];
 static int gs_i2cCtrlCount = 0;
 
+/**
+ *  I2C 컨트롤러의 32비트 레지스터 읽기
+ *
+ *  입력   : base (QWORD) - 컨트롤러의 메모리 주소
+ *           off (DWORD) - 레지스터의 위치
+ *  반환   : DWORD - 값
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → I2C_Touchpad_Init() → i2c_rd32()
+ *  호출하는 곳 : I2C_Touchpad_Init()
+ */
 static inline DWORD i2c_rd32(QWORD base, DWORD off)
 {
     return *(volatile DWORD*)(uintptr_t)(base + (QWORD)off);
 }
 
+/**
+ *  인텔의 I2C 컨트롤러인가 (장치 종류나 장치 번호로 판단)
+ *
+ *  입력   : d (const pciDev_t*) - PCI 장치
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → I2C_Touchpad_Init() → is_serial_io_i2c()
+ *  호출하는 곳 : I2C_Touchpad_Init()
+ */
 static BOOL is_serial_io_i2c(const pciDev_t* d)
 {
     if (!d) return FALSE;
@@ -37,6 +62,15 @@ static BOOL is_serial_io_i2c(const pciDev_t* d)
     return FALSE;
 }
 
+/**
+ *  I2C 컨트롤러를 모두 찾아 상태를 로그에 남기기
+ *
+ *  입력   : 없음
+ *  반환   : int - 찾은 수
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → I2C_Touchpad_Init()
+ *  호출하는 곳 : BootDevices()
+ *  호출하는 함수 : memset(), InPortByte, DebugLog_Write(), is_serial_io_i2c(), pci_configRead(), pci_configWrite_word(), pci_mapMMIO(), i2c_rd32()
+ */
 int I2C_Touchpad_Init(void)
 {
     memset(gs_i2cCtrls, 0, sizeof(gs_i2cCtrls));
@@ -66,6 +100,7 @@ int I2C_Touchpad_Init(void)
         c->bar0Size = (QWORD)d->bar[0].memorySize;
 
         WORD cmd = (WORD)pci_configRead(d, PCI_COMMAND, 2);
+        // [비트] 메모리 접근을 켠다
         cmd |= (WORD)PCI_CMD_MMIO;
         pci_configWrite_word(d, PCI_COMMAND, cmd);
 
@@ -97,11 +132,25 @@ int I2C_Touchpad_Init(void)
     return gs_i2cCtrlCount;
 }
 
+/**
+ *  찾은 컨트롤러 수
+ *
+ *  입력   : 없음
+ *  반환   : int - 수
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 int I2C_Touchpad_GetCtrlCount(void)
 {
     return gs_i2cCtrlCount;
 }
 
+/**
+ *  찾은 컨트롤러의 정보
+ *
+ *  입력   : idx (int) - 번호 (0부터)
+ *  반환   : const I2C_TPAD_CTRL* - 정보, 없으면 NULL
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 const I2C_TPAD_CTRL* I2C_Touchpad_GetCtrl(int idx)
 {
     if (idx < 0 || idx >= gs_i2cCtrlCount) return NULL;

@@ -1,3 +1,8 @@
+/**
+ *  파일 : USB/array.h
+ *
+ *  전체 기능 : 크기가 늘어나는 배열의 매크로와 함수 선언
+ */
 #ifndef ARRAY_H
 #define ARRAY_H
 

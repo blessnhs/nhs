@@ -1,3 +1,9 @@
+/**
+ *  파일 : HID/keyboard_US.h
+ *
+ *  전체 기능 : 미국 자판의 키를 글자로 바꾸는 표 (그냥, Shift, AltGr, Shift+AltGr)
+ *    AltGr 표의 글자 가운데 일부는 원래의 유럽 글자가 파일 변환 때 깨진 값이다
+ */
 #ifndef KEYBOARD_KEYTABLE_H
 #define KEYBOARD_KEYTABLE_H
 

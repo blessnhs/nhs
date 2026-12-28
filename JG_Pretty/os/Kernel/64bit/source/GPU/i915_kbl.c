@@ -1,3 +1,11 @@
+/**
+ *  파일 : GPU/i915_kbl.c
+ *
+ *  전체 기능 : 인텔 UHD Graphics 620 드라이버 1단계: PCI에서 찾고, 레지스터와 주소 변환표(GGTT)를 쓸 수 있는지 확인한다
+ *    GGTT는 그래픽 장치의 페이지 표다. 그래픽 장치가 보는 주소의 4KB마다 실제 메모리 주소를 하나씩 적는다
+ *
+ *  이 파일을 쓰는 곳 : GPU/i915_kbl_app.c, GPU/i915_kbl_bcs.c, GPU/i915_kbl_api.c, GPU/i915_kbl_rcs.c, Main.c
+ */
 /*
  * Intel UHD Graphics 620 (VEN_8086&DEV_5917, Kaby Lake-R / Gen9.5 GT2)
  * Stage 1 Driver: PCI detection, BAR0/BAR2 mapping, Forcewake handshake,
@@ -11,11 +19,29 @@
 
 static I915_KBL_STATE gs_i915;
 
+/**
+ *  잠깐 쉬기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → I915_KBL_ForcewakeGet() → i915_pause()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → I915_App_Open() → I915_KBL_ForcewakeGet() → i915_pause()
+ *  호출하는 곳 : I915_KBL_ForcewakeGet()
+ */
 static inline void i915_pause(void)
 {
     __asm__ __volatile__("pause" ::: "memory");
 }
 
+/**
+ *  레지스터 읽기
+ *
+ *  입력   : reg (DWORD) - 레지스터의 위치
+ *  반환   : DWORD - 값. 범위를 벗어나면 0
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → I915_KBL_Read32()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → I915_App_Open() → I915_KBL_Read32()
+ *  호출하는 곳 : I915_KBL_ForcewakeGet(), I915_KBL_Init(), app_wait(), app_setup(), app_map(), I915_App_Open(), app_hang_report(), I915_App_Run() 외 3곳
+ */
 DWORD I915_KBL_Read32(DWORD reg)
 {
     if (!gs_i915.mmio || reg >= I915_GEN9_MMIO_SIZE)
@@ -23,6 +49,16 @@ DWORD I915_KBL_Read32(DWORD reg)
     return *(volatile DWORD*)(gs_i915.mmio + reg);
 }
 
+/**
+ *  레지스터 쓰기
+ *
+ *  입력   : reg (DWORD) - 레지스터의 위치
+ *           val (DWORD) - 값
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_BCS_Init() → I915_KBL_Write32()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → I915_App_Open() → I915_KBL_Write32()
+ *  호출하는 곳 : I915_KBL_ForcewakeGet(), app_setup(), app_ring(), app_map(), I915_App_Open(), I915_App_Close(), I915_App_Run(), I915_KBL_BCS_SubmitFlushFence() 외 2곳
+ */
 void I915_KBL_Write32(DWORD reg, DWORD val)
 {
     if (!gs_i915.mmio || reg >= I915_GEN9_MMIO_SIZE)
@@ -30,6 +66,18 @@ void I915_KBL_Write32(DWORD reg, DWORD val)
     *(volatile DWORD*)(gs_i915.mmio + reg) = val;
 }
 
+/**
+ *  절전으로 잠든 부분을 깨우거나 다시 재우기 (자는 동안 레지스터가 0으로 읽힌다)
+ *
+ *  입력   : fwReg (DWORD) - 깨우기를 부탁하는 레지스터
+ *           ackReg (DWORD) - 답이 나타나는 레지스터
+ *           enable (BOOL) - TRUE면 깨우고 FALSE면 놓아 준다
+ *  반환   : BOOL - 답이 왔으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → I915_KBL_ForcewakeGet()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → I915_App_Open() → I915_KBL_ForcewakeGet()
+ *  호출하는 곳 : I915_KBL_Init(), I915_App_Open(), I915_App_Close(), I915_KBL_BCS_Init(), I915_KBL_BCS_HwFill32(), I915_KBL_BCS_BenchAsyncFill4(), I915_KBL_BCS_HwCopy32(), I915_KBL_RCS_Init()
+ *  호출하는 함수 : I915_KBL_Write32(), I915_KBL_Read32(), i915_pause()
+ */
 BOOL I915_KBL_ForcewakeGet(DWORD fwReg, DWORD ackReg, BOOL enable)
 {
     if (!gs_i915.mmio) return FALSE;
@@ -41,6 +89,7 @@ BOOL I915_KBL_ForcewakeGet(DWORD fwReg, DWORD ackReg, BOOL enable)
     for (DWORD i = 0; i < 100000U; i++)
     {
         DWORD ack = I915_KBL_Read32(ackReg);
+        // [비트] 비트 0 = 깨어 있음
         if (enable ? ((ack & 1U) != 0U) : ((ack & 1U) == 0U))
             return TRUE;
         i915_pause();
@@ -48,15 +97,34 @@ BOOL I915_KBL_ForcewakeGet(DWORD fwReg, DWORD ackReg, BOOL enable)
     return FALSE;
 }
 
+/**
+ *  주소 변환표의 한 칸 쓰기
+ *
+ *  입력   : pteIndex (DWORD) - 칸 번호 (그래픽 장치의 주소 / 4096)
+ *           physAddr (QWORD) - 실제 메모리 주소
+ *           flags (QWORD) - 비트 0 = 쓰는 칸
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → I915_KBL_GGTTWrite()
+ *  호출하는 곳 : I915_KBL_Init(), bcs_hw_fill_cpu_buf(), bcs_hw_copy_cpu_buf(), I915_KBL_API_Init(), I915_KBL_BCS_Init(), I915_KBL_RCS_Init()
+ */
 void I915_KBL_GGTTWrite(DWORD pteIndex, QWORD physAddr, QWORD flags)
 {
     if (!gs_i915.ggtt || pteIndex >= gs_i915.ggttEntries)
         return;
+    // [비트] 비트 47~12 = 주소, 아래 12비트 = 표시
     gs_i915.ggtt[pteIndex] = (physAddr & 0x000FFFFFFFFFF000ULL) | flags;
     /* Posting read to flush write-combined/MMIO posted write */
     (void)gs_i915.ggtt[pteIndex];
 }
 
+/**
+ *  주소 변환표의 한 칸 읽기
+ *
+ *  입력   : pteIndex (DWORD) - 칸 번호
+ *  반환   : QWORD - 값
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → I915_KBL_GGTTRead()
+ *  호출하는 곳 : I915_KBL_Init()
+ */
 QWORD I915_KBL_GGTTRead(DWORD pteIndex)
 {
     if (!gs_i915.ggtt || pteIndex >= gs_i915.ggttEntries)
@@ -64,21 +132,55 @@ QWORD I915_KBL_GGTTRead(DWORD pteIndex)
     return gs_i915.ggtt[pteIndex];
 }
 
+/**
+ *  드라이버를 쓸 수 있는가
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 있으면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 BOOL I915_KBL_IsReady(void)
 {
     return gs_i915.initialized;
 }
 
+/**
+ *  그래픽 장치의 상태 (읽기용)
+ *
+ *  입력   : 없음
+ *  반환   : const I915_KBL_STATE* - 상태
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_API_Init() → I915_KBL_API_CanUseHwBlit() → I915_KBL_GetState()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuAlloc() → I915_App_Alloc() → app_map() → I915_KBL_GetState()
+ *  호출하는 곳 : I915_KBL_API_GetCaps(), I915_KBL_API_CanUseHwBlit(), app_map(), app_idle(), I915_KBL_RCS_GetRenderTarget()
+ */
 const I915_KBL_STATE* I915_KBL_GetState(void)
 {
     return &gs_i915;
 }
 
+/**
+ *  그래픽 장치의 상태 (고칠 수 있음. 드라이버 안에서만 쓴다)
+ *
+ *  입력   : 없음
+ *  반환   : I915_KBL_STATE* - 상태
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_BCS_Init() → I915_KBL_GetMutableState()
+ *           또는 32비트 앱 → [gs_vWoW64WideSigs] h32_JG_GpuOpen() → I915_App_Open() → I915_KBL_GetMutableState()
+ *  호출하는 곳 : bcs_hw_fill_cpu_buf(), bcs_hw_copy_cpu_buf(), I915_KBL_API_Init(), I915_App_Open(), I915_App_Run(), I915_KBL_BCS_SubmitFlushFence(), I915_KBL_BCS_Init(), I915_KBL_BCS_HwFill32() 외 3곳
+ */
 I915_KBL_STATE* I915_KBL_GetMutableState(void)
 {
     return &gs_i915;
 }
 
+/**
+ *  그래픽 장치를 찾아 주소를 연결하고, 상태를 읽고, 주소 변환표의 쓰기를 시험하기
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 쓸 수 있으면 TRUE. 이 모델(8086:5917)이 아니면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init()
+ *  호출하는 곳 : Main()
+ *  호출하는 함수 : memset(), pcidev_find(), DebugLog_Write(), pci_configRead(), pci_configWrite_word(), pci_mapMMIO(), I915_KBL_ForcewakeGet(), I915_KBL_Read32(), I915_KBL_GGTTRead(), AllocateMemory() 외 2개
+ */
 BOOL I915_KBL_Init(void)
 {
     memset(&gs_i915, 0, sizeof(gs_i915));
@@ -112,6 +214,7 @@ BOOL I915_KBL_Init(void)
 
     /* Enable MMIO decoding + Bus Master DMA while preserving existing command bits */
     WORD cmd = (WORD)pci_configRead(dev, PCI_COMMAND, 2);
+    // [비트] 메모리 접근과 DMA를 켠다
     cmd |= (WORD)(PCI_CMD_MMIO | PCI_CMD_BUSMASTER);
     pci_configWrite_word(dev, PCI_COMMAND, cmd);
 
@@ -165,10 +268,12 @@ BOOL I915_KBL_Init(void)
     void* scratchRaw = AllocateMemory(4096 + 4096);
     if (scratchRaw)
     {
+        // [비트] 4096의 배수로 올린다
         QWORD scratchPhys = (((QWORD)(uintptr_t)scratchRaw) + 4095ULL) & ~4095ULL;
         memset((void*)(uintptr_t)scratchPhys, 0, 4096);
         I915_KBL_GGTTWrite((DWORD)I915_KBL_SCRATCH_PTE_IDX, scratchPhys, I915_GGTT_PTE_PRESENT);
         gs_i915.ggttScratchReadback = I915_KBL_GGTTRead((DWORD)I915_KBL_SCRATCH_PTE_IDX);
+        // [비트] 주소와 비트 0(쓰는 칸)이 쓴 대로 읽히는지 확인한다
         gs_i915.ggttProbeOk = ((gs_i915.ggttScratchReadback & 0x000FFFFFFFFFF001ULL) ==
                                (scratchPhys | I915_GGTT_PTE_PRESENT));
         /* Restore original scratch PTE cleanly in Stage 1 */

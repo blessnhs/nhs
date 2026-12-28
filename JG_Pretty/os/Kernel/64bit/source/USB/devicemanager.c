@@ -2,6 +2,13 @@
 *  license and disclaimer for the use of this source code as per statement below
 *  Lizenz und Haftungsausschluss f占� die Verwendung dieses Sourcecodes siehe unten
 */
+/**
+ *  파일 : USB/devicemanager.c
+ *
+ *  전체 기능 : 포트와 디스크 목록, 꽂힌 장치를 주기적으로 확인하는 태스크
+ *
+ *  이 파일을 쓰는 곳 : FAT32/fat_access.c, ConsoleShell.c, STORAGE/usb_msd.c, USB/usb_hc.c, FS/vfs.c, Main.c, STORAGE/ahci.c
+ */
 
 #include "devicemanager.h"
 #include "array.h"
@@ -42,6 +49,16 @@ const diskType_t //FLOPPYDISK = {.readSectors = &flpydsk_readSectors, .writeSect
 const diskType_t HDDDISK    = {.readSectors = &hdd_readSectors,     .writeSectors = &hdd_writeSectors};
 #endif
 
+/**
+ *  포트를 목록에 넣기
+ *
+ *  입력   : port (port_t*) - 포트
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hc_install() → xhci_install() → hc_constructRootPorts() → hc_constructPort() → deviceManager_attachPort()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_UsbBulkTransfer() → usb_constructTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → ohci_setupHC() → hc_constructRootPorts() → hc_constructPort() → deviceManager_attachPort()
+ *  호출하는 곳 : hc_constructPort()
+ *  호출하는 함수 : array_resize_(), Lock(), Unlock()
+ */
 void deviceManager_attachPort(port_t* port)
 {
 	Lock(&mutex);
@@ -61,6 +78,16 @@ void deviceManager_attachPort(port_t* port)
 }
 
 
+/**
+ *  포트를 목록에서 빼기
+ *
+ *  입력   : port (port_t*) - 포트
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → usb_hubWatchdog() → hc_detachHubChildDevice() → usb_destroyHub() → hc_destroyPort() → deviceManager_destructPort()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → usb_destroyHub() → hc_destroyPort() → deviceManager_destructPort()
+ *  호출하는 곳 : hc_destroyPort()
+ *  호출하는 함수 : Lock(), Unlock()
+ */
 void deviceManager_destructPort(port_t* port)
 {
 	Lock(&mutex);
@@ -78,6 +105,16 @@ void deviceManager_destructPort(port_t* port)
     Unlock(&mutex);
 }
 
+/**
+ *  USB 포트를 주기적으로 확인하는 태스크
+ *
+ *  기능   : 포트마다 컨트롤러의 확인 함수를 부르고, 허브도 정해진 간격으로 확인한다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → (태스크) deviceManager_checkDrives()
+ *  호출하는 곳 : BootDevices()(주소를 넘김)
+ *  호출하는 함수 : usb_hubWatchdog(), Sleep()
+ */
 void deviceManager_checkDrives(void)
 {
 	unsigned int hubTick = 0;
@@ -110,6 +147,16 @@ void deviceManager_checkDrives(void)
 	}
 }
 
+/**
+ *  디스크를 목록에 넣기
+ *
+ *  입력   : disk (disk_t*) - 디스크
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → ahca_installDevice() → probe_port() → identify_port() → attach_ahci_disk() → deviceManager_attachDisk()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupMSD() → VFS_AttachUSBDisk() → deviceManager_attachDisk()
+ *  호출하는 곳 : VFS_AttachUSBDisk(), attach_ahci_disk()
+ *  호출하는 함수 : array_resize_(), Lock(), Unlock()
+ */
 void deviceManager_attachDisk(disk_t* disk)
 {
 	Lock(&mutex);
@@ -131,6 +178,16 @@ void deviceManager_attachDisk(disk_t* disk)
     Unlock(&mutex);
 }
 
+/**
+ *  디스크를 목록에서 빼기
+ *
+ *  입력   : disk (disk_t*) - 디스크
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → usb_destroyDevice() → usb_destroyMSD() → VFS_DetachUSBDisk() → deviceManager_destructDisk() → removeDisk()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyMSD() → VFS_DetachUSBDisk() → deviceManager_destructDisk() → removeDisk()
+ *  호출하는 곳 : deviceManager_destructDisk()
+ *  호출하는 함수 : Lock(), Unlock()
+ */
 static void removeDisk(disk_t* disk)
 {
 	Lock(&mutex);
@@ -147,6 +204,16 @@ static void removeDisk(disk_t* disk)
     Unlock(&mutex);
 }
 
+/**
+ *  디스크를 포트와 목록에서 빼기
+ *
+ *  입력   : disk (disk_t*) - 디스크
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyMSD() → VFS_DetachUSBDisk() → deviceManager_destructDisk()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyMSD() → VFS_DetachUSBDisk() → deviceManager_destructDisk()
+ *  호출하는 곳 : VFS_DetachUSBDisk()
+ *  호출하는 함수 : removeDisk()
+ */
 void deviceManager_destructDisk(disk_t* disk)
 {
     if (!disk) return;
@@ -155,6 +222,14 @@ void deviceManager_destructDisk(disk_t* disk)
     removeDisk(disk);
 }
 
+/**
+ *  번호로 디스크 얻기
+ *
+ *  입력   : index (int) - 번호 (0부터)
+ *  반환   : disk_t* - 디스크, 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] UsbReadSector() → GetDisk()
+ *  호출하는 곳 : UsbReadSector(), UsbWriteSector(), FormatHDD(), usb_diskio_read(), usb_diskio_write(), ahci_diskio_read(), ahci_diskio_write(), UsbReadSector2() 외 2곳
+ */
 disk_t *GetDisk(int index)
 {
 //	Lock(&mutex);

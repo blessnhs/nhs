@@ -1,3 +1,8 @@
+/**
+ *  파일 : USB/ohci.h
+ *
+ *  전체 기능 : OHCI의 레지스터, ED, TD 구조체와 상수
+ */
 #ifndef OHCI_H
 #define OHCI_H
 
@@ -19,15 +24,18 @@
 #define MPS_FULLSPEED 64
 
 // HcControl Register
+// [비트] 비트 1~0 = 제어 전송과 벌크 전송의 비율
 #define OHCI_CTRL_CBSR (BIT(0)|BIT(1))   // relation between control und bulk (cbsr+1 vs. 1)
 #define OHCI_CTRL_PLE   BIT(2)           // activate periodical transfers
 #define OHCI_CTRL_IE    BIT(3)           // activate isochronous transfers
 #define OHCI_CTRL_CLE   BIT(4)           // activate control transfers
 #define OHCI_CTRL_BLE   BIT(5)           // activate bulk transfers
+// [비트] 비트 7~6 = 컨트롤러의 동작 상태
 #define OHCI_CTRL_HCFS (BIT(6)|BIT(7))   // HostControllerFunctionalState for USB
 #define OHCI_CTRL_IR    BIT(8)           // redirect IRQ to SMB
 #define OHCI_CTRL_RWC   BIT(9)           // remote wakeup
 #define OHCI_CTRL_RWE   BIT(10)          // activate remote wakeup
+// [비트] 비트 30~16 = 한 프레임에 넣을 수 있는 가장 큰 데이터
 #define OHCI_CTRL_FSLARGESTDATAPACKET (BIT(16)|BIT(17)|BIT(18)|BIT(19)|BIT(20)|BIT(21)|BIT(22)|BIT(23)|BIT(24)|BIT(25)|BIT(26)|BIT(27)|BIT(28)|BIT(29)|BIT(30))
 
 // HcCommandStatus Register
@@ -35,6 +43,7 @@
 #define OHCI_STATUS_CLF   BIT(1)         // control list filled
 #define OHCI_STATUS_BLF   BIT(2)         // bulk list filled
 #define OHCI_STATUS_OCR   BIT(3)         // ownership change request
+// [비트] 비트 17~16 = 처리하지 못하고 넘친 횟수
 #define OHCI_STATUS_SOC  (BIT(16)|BIT(17)) // scheduling overrun count
 
 // HcInterruptStatus
@@ -87,6 +96,7 @@
 #define OHCI_USB_RESET       0
 #define OHCI_USB_RESUME      BIT(6)
 #define OHCI_USB_OPERATIONAL BIT(7)
+// [비트] 비트 7~6이 모두 1이면 잠든 상태
 #define OHCI_USB_SUSPEND     (BIT(6)|BIT(7))
 
 // ED
@@ -180,8 +190,8 @@ typedef struct
     volatile uint32_t  delayInt           :  3;  // wait delayInt frames before sending interrupt. If DelayInterrupt is 111b, then there is no interrupt at completion of this TD.
 
     volatile uint32_t  toggle             :  1;  // toggle // This 2-bit field is used to generate/compare the data PID value (DATA0 or DATA1).
-                                                           // The MSb of this field is 占�0占� when the data toggle value is acquired from the toggleCarry field in the ED
-    volatile uint32_t  toggleFromTD       :  1;            // and 占�1占� when the data toggle value is taken from the LSb of this field
+                                                           // The MSb of this field is '0' when the data toggle value is acquired from the toggleCarry field in the ED
+    volatile uint32_t  toggleFromTD       :  1;            // and '1' when the data toggle value is taken from the LSb of this field
 
     volatile uint32_t  errCnt             :  2;  // Number of errors occured - if 11b status is stored in field ohciTD_t::cond
     volatile uint32_t  cond               :  4;  // status of the last attempted transaction

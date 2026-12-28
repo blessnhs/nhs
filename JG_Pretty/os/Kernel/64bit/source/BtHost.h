@@ -1,3 +1,8 @@
+/**
+ *  파일 : BtHost.h
+ *
+ *  전체 기능 : 블루투스 본체의 상태 구조체와 함수 선언
+ */
 // BtHost.h - Bluetooth for keyboards and mice: HCI, L2CAP, SDP and HID for "classic" devices, ATT/GATT, SMP and
 // HID over GATT for Low Energy ones. Works on packets only; Bluetooth.c brings them to the adapter.
 #ifndef __BTHOST_H__

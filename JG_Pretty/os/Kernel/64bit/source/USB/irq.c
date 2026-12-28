@@ -2,6 +2,14 @@
 *  license and disclaimer for the use of this source code as per statement below
 *  Lizenz und Haftungsausschluss f? die Verwendung dieses Sourcecodes siehe unten
 */
+/**
+ *  파일 : USB/irq.c
+ *
+ *  전체 기능 : 장치의 인터럽트를 등록된 함수로 나누어 주기
+ *    같은 인터럽트 번호를 여러 장치가 함께 쓸 수 있어, 번호마다 함수를 하나 또는 목록으로 가진다
+ *
+ *  이 파일을 쓰는 곳 : DriverKernel.c, NETWORK/e1000.c, NETWORK/pcnet32.c, NETWORK/rtl8169.c, USB/ehci.c, USB/ohci.c, USB/uhci.c, USB/xhci.c, InterruptHandler.c
+ */
 
 #include "irq.h"
 #include "../PCI.h"
@@ -42,6 +50,14 @@ static struct irq
 #ifdef _IRQ_DIAGNOSIS_
 static uint32_t numberOfInterrupts[4] = {0};
 
+/**
+ *  코어별 인터럽트 횟수 (진단용으로 빌드할 때)
+ *
+ *  입력   : 없음
+ *  반환   : void* - 횟수 네 개
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : cli(), memcpy(), memset(), sti()
+ */
 void* irq_getNumberOfInterrupts(void)
 {
     static uint32_t tmpNumberOfInterrupts[4];
@@ -53,7 +69,20 @@ void* irq_getNumberOfInterrupts(void)
 }
 #endif
 
-// Add an IRQ handler
+/**
+ *  인터럽트에 함수 하나 더하기 (공통)
+ *
+ *  입력   : irq (struct irq*) - 인터럽트 칸
+ *           handler (void*) - 인터럽트가 오면 부를 함수
+ *           type (irq_handlerType_t) - 함수의 종류
+ *           data (void*) - 함수에 넘길 장치
+ *  출력   : irq (struct irq*) - 인터럽트 칸
+ *  반환   : 없음
+ *  콜스택 : 드라이버(.sys) → [gs_ntExports] dk_IoConnectInterrupt() → irq_installPCIHandler() → installHandler()
+ *           또는 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → irq_installPCIHandler() → installHandler()
+ *  호출하는 곳 : irq_installHandler(), irq_installCDIHandler(), irq_installPCIHandler()
+ *  호출하는 함수 : list_alloc_elem(), cli(), list_construct(), list_append_elem(), sti()
+ */
 static void installHandler(struct irq* irq, void* handler, irq_handlerType_t type, void* data)
 {
     if (irq->handlerCount == 0) // No handler installed. Install first handler
@@ -92,25 +121,61 @@ static void installHandler(struct irq* irq, void* handler, irq_handlerType_t typ
     irq->handlerCount++;
 }
 
-// Add a default IRQ handler
+/**
+ *  보통 함수 등록하기
+ *
+ *  입력   : irq (IRQ_NUM_t) - 인터럽트 번호
+ *           handler (void (*)(registers_t*)) - 인터럽트가 오면 부를 함수
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : installHandler()
+ */
 void irq_installHandler(IRQ_NUM_t irq, void (*handler)(registers_t*))
 {
     installHandler(interrupts + 32 + irq, handler, IHT_DEFAULT, 0);
 }
 
-// Add a cdi IRQ handler
+/**
+ *  CDI 드라이버의 함수 등록하기
+ *
+ *  입력   : irq (IRQ_NUM_t) - 인터럽트 번호
+ *           handler (void (*)(struct cdi_device*)) - 인터럽트가 오면 부를 함수
+ *           device (struct cdi_device*) - 장치
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : installHandler()
+ */
 void irq_installCDIHandler(IRQ_NUM_t irq, void (*handler)(struct cdi_device*), struct cdi_device* device)
 {
     installHandler(interrupts + 32 + irq, handler, IHT_CDI, device);
 }
 
-// Add a pci IRQ handler
+/**
+ *  PCI 장치의 함수 등록하기
+ *
+ *  입력   : irq (IRQ_NUM_t) - 인터럽트 번호
+ *           handler (void (*)(registers_t*, pciDev_t*)) - 인터럽트가 오면 부를 함수
+ *           device (pciDev_t*) - 장치
+ *  반환   : 없음
+ *  콜스택 : 드라이버(.sys) → [gs_ntExports] dk_IoConnectInterrupt() → irq_installPCIHandler()
+ *           또는 부트로더 → START → Main() → (태스크) usb_pollInterruptTransfers() → usb_pollTransfer() → [USB_OHCI] ohci_pollDisk() → ohci_start() → irq_installPCIHandler()
+ *  호출하는 곳 : dk_IoConnectInterrupt(), e1000_installDevice(), init_pcnet32(), rtl8169_installDevice(), ehci_initHC(), ohci_start(), uhci_initHC(), xhci_configureInterrupts()
+ *  호출하는 함수 : installHandler()
+ */
 void irq_installPCIHandler(IRQ_NUM_t irq, void (*handler)(registers_t*, pciDev_t*), pciDev_t* device)
 {
     installHandler(&interrupts[irq], handler, IHT_PCI, device);
 }
 
-// Remove an IRQ handler
+/**
+ *  등록한 함수 빼기
+ *
+ *  입력   : irq (IRQ_NUM_t) - 인터럽트 번호
+ *           handler (void*) - 인터럽트가 오면 부를 함수
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : list_delete(), cli(), list_destruct(), sti()
+ */
 void irq_uninstallHandler(IRQ_NUM_t irq, void* handler)
 {
     irq += 32;
@@ -146,6 +211,14 @@ void irq_uninstallHandler(IRQ_NUM_t irq, void* handler)
     }
 }
 
+/**
+ *  인터럽트가 왔을 때 등록된 함수를 모두 부르기
+ *
+ *  입력   : irq (int) - 인터럽트 번호
+ *  반환   : uint32_t - 0
+ *  콜스택 : CPU 인터럽트 → ISRSlavePIC → CommonInterruptHandler() → irq_handler()
+ *  호출하는 곳 : CommonInterruptHandler()
+ */
 uint32_t irq_handler(int irq)
 {
     if (irq < 0 || irq >= 256)

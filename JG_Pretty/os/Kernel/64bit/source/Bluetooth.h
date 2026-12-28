@@ -1,3 +1,8 @@
+/**
+ *  파일 : Bluetooth.h
+ *
+ *  전체 기능 : 블루투스의 상태 구조체와 함수 선언 (설정 창에서 쓴다)
+ */
 #ifndef __BLUETOOTH_H__
 #define __BLUETOOTH_H__
 

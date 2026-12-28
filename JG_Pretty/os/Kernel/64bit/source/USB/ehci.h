@@ -1,3 +1,8 @@
+/**
+ *  파일 : USB/ehci.h
+ *
+ *  전체 기능 : EHCI의 레지스터 구조체, 상태 비트, 함수 선언
+ */
 #ifndef EHCI_H
 #define EHCI_H
 
@@ -84,6 +89,7 @@
 #define PSTS_ENABLED                   BIT(2)  // rw
 #define PSTS_CONNECTED_CHANGE          BIT(1)  // rwc
 #define PSTS_CONNECTED                 BIT(0)  // ro
+// [비트] 1을 쓰면 지워지는 바뀜 표시 세 개
 #define PSTS_CHANGE_BITS               (PSTS_OVERCURRENT_CHANGE | PSTS_ENABLED_CHANGE | PSTS_CONNECTED_CHANGE)
 
 // Wait up to ms milliseconds for a condition
