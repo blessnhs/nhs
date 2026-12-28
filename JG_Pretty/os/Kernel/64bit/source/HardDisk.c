@@ -425,7 +425,7 @@ int ReadHDDSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
             {
                 DWORD lba = dwLBA + ( DWORD ) i;
                 HDD_CACHE_ENTRY* ent = &gs_vstHDDCache[ lba & ( HDD_CACHE_SLOTS - 1 ) ];
-                MemCpy( pcBuffer + ( i * 512 ), ent->vbData, 512 );
+                memcpy( pcBuffer + ( i * 512 ), ent->vbData, 512 );
             }
             Unlock( &( gs_stHDDManager.stMutex ) );
             return iSectorCount;
@@ -475,7 +475,7 @@ int ReadHDDSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
         ent->bValid = TRUE;
         ent->bDriveKey = bDriveKey;
         ent->dwLBA = lba;
-        MemCpy( ent->vbData, pSecDst, 512 );
+        memcpy( ent->vbData, pSecDst, 512 );
     }
 
     SetHDDInterruptFlag( bPrimary, FALSE );
@@ -554,7 +554,7 @@ int WriteHDDSector(BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
         ent->bValid = TRUE;
         ent->bDriveKey = bDriveKey;
         ent->dwLBA = lba;
-        MemCpy( ent->vbData, pSecSrc, 512 );
+        memcpy( ent->vbData, pSecSrc, 512 );
     }
 
     // 마지막 섹터 쓰기 완료(BSY=0) 보장

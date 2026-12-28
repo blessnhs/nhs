@@ -1,7 +1,7 @@
 #ifndef USB_HID_H
 #define USB_HID_H
 
-#include "../usb/usb.h"
+#include "../USB/usb.h"
 
 
 // A keyboard that is not on USB gives its report (8 bytes, boot protocol) here

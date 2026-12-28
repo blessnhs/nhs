@@ -2,7 +2,7 @@
 #define EHCI_QH_QTD_H
 
 #include "ehci.h"
-#include "../types.h"
+#include "../Types.h"
 
 typedef struct
 {

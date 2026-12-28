@@ -65,7 +65,7 @@ static void Post( const char* pcTitleKr, const char* pcTextKr, const char* pcExe
 {
     NOTIFYITEM stItem;
     BYTE bSecond;
-    MemSet( &stItem, 0, sizeof( stItem ) );
+    memset( &stItem, 0, sizeof( stItem ) );
     CopyText( stItem.vcTitle, pcTitleKr, sizeof( stItem.vcTitle ) );
     CopyText( stItem.vcText, pcTextKr, sizeof( stItem.vcText ) );
     CopyText( stItem.vcExe, pcExe, sizeof( stItem.vcExe ) );
@@ -96,7 +96,7 @@ static BOOL GetItem( QWORD qwNumber, NOTIFYITEM* pstOut )
 // Draw up to iLines lines. A Korean character has two bytes and is never cut in the middle.
 static void DrawLines( QWORD wid, int x, int y, COLOR stColor, const char* pc, int iColumns, int iLines )
 {
-    int iLength = kStrLen( pc );
+    int iLength = strlen( pc );
     for( int iLine = 0 ; iLine < iLines && iLength > 0 ; iLine++ )
     {
         int n = 0, iSpace = 0;
@@ -234,20 +234,20 @@ static void OpenList( void )
         DrawRect( gs_qwList, 0, 0, LIST_W - 1, h - 1, pal->stPanelBorder, FALSE );
     }
     Win32_Utf8ToKr( "알림", vcKr, sizeof( vcKr ) );
-    DrawText( gs_qwList, 14, Panel_IsPixel() ? 13 : 10, stHead, COLOR_TRANSPARENT, vcKr, kStrLen( vcKr ) );
+    DrawText( gs_qwList, 14, Panel_IsPixel() ? 13 : 10, stHead, COLOR_TRANSPARENT, vcKr, strlen( vcKr ) );
     Win32_Utf8ToKr( gs_iListed ? "모두 지우기" : "", vcKr, sizeof( vcKr ) );
-    DrawText( gs_qwList, LIST_W - 102, Panel_IsPixel() ? 13 : 10, stText, COLOR_TRANSPARENT, vcKr, kStrLen( vcKr ) );
+    DrawText( gs_qwList, LIST_W - 102, Panel_IsPixel() ? 13 : 10, stText, COLOR_TRANSPARENT, vcKr, strlen( vcKr ) );
     if( gs_iListed == 0 )
     {
         Win32_Utf8ToKr( "새 알림이 없습니다", vcKr, sizeof( vcKr ) );
-        DrawText( gs_qwList, 14, LIST_HEAD + 14, stText, COLOR_TRANSPARENT, vcKr, kStrLen( vcKr ) );
+        DrawText( gs_qwList, 14, LIST_HEAD + 14, stText, COLOR_TRANSPARENT, vcKr, strlen( vcKr ) );
     }
     for( int i = 0 ; i < gs_iListed ; i++ )
     {
         int y = LIST_HEAD + i * LIST_ROW;
         if( GetItem( gs_vqwListed[ i ], &stItem ) == FALSE ) continue;
         DrawLine( gs_qwList, 12, y, LIST_W - 13, y, pal->stPanelBorder );
-        SPrintf( vcLine, "%d%d:%d%d", stItem.bHour / 10, stItem.bHour % 10, stItem.bMinute / 10, stItem.bMinute % 10 );
+        sprintf( vcLine, "%d%d:%d%d", stItem.bHour / 10, stItem.bHour % 10, stItem.bMinute / 10, stItem.bMinute % 10 );
         DrawText( gs_qwList, LIST_W - 54, y + 8, stText, COLOR_TRANSPARENT, vcLine, 5 );
         DrawLines( gs_qwList, 14, y + 8, stHead, stItem.vcTitle, ( LIST_W - 76 ) / FONT_ENGLISHWIDTH, 1 );
         DrawLines( gs_qwList, 14, y + 28, stText, stItem.vcText, ( LIST_W - 28 ) / FONT_ENGLISHWIDTH, 1 );
@@ -357,7 +357,7 @@ static char* ReadSmallFile( const char* pcPath )
     if( qwSize == 0 || qwSize > 512 * 1024 ) return NULL;
     char* pc = ( char* ) AllocateMemory( qwSize + 16 );
     if( pc == NULL ) return NULL;
-    MemSet( pc, 0, qwSize + 16 );
+    memset( pc, 0, qwSize + 16 );
     if( VFS_ReadFile( pcPath, pc, qwSize, &qwRead ) == FALSE ) { FreeMemory( pc ); return NULL; }
     return pc;
 }
@@ -383,7 +383,7 @@ static void CheckCalendar( const char* pcText, const char* pcDate, int iNow )
         if( iLeft != 0 && iLeft != 10 ) continue;
         for( ; t[ i ] && t[ i ] != '\r' && t[ i ] != '\n' && i < 159 ; i++ ) vcText[ i ] = t[ i ];
         vcText[ i ] = '\0';
-        SPrintf( vcTitle, iLeft ? "일정: %d분 뒤" : "일정", iLeft );
+        sprintf( vcTitle, iLeft ? "일정: %d분 뒤" : "일정", iLeft );
         Post( Win32_Utf8ToKr( vcTitle, vcKr, sizeof( vcKr ) ), vcText, "calendar.exe", WINDOW_INVALIDID );
     }
 }
@@ -397,7 +397,7 @@ static void CheckAlarms( const char* pcText, int iNow )
         char vcText[ 48 ];
         if( !TwoDigits( p, &h ) || p[ 2 ] != ':' || !TwoDigits( p + 3, &m ) || p[ 5 ] != ' ' || p[ 6 ] != '1' ) continue;
         if( h * 60 + m != iNow ) continue;
-        SPrintf( vcText, "%d시 %d분입니다.", h, m );
+        sprintf( vcText, "%d시 %d분입니다.", h, m );
         Notify_Post( "알람", vcText, "clock.exe", WINDOW_INVALIDID );
     }
 }
@@ -419,7 +419,7 @@ static void CheckDrives( VFS_VOLUME_INFO* pstOld, int* piOld, BOOL bTell )
             for( int k = 0 ; k < nb ; k++ )
                 if( a[ i ].letter == b[ k ].letter && a[ i ].bus == b[ k ].bus && a[ i ].sizeMB == b[ k ].sizeMB ) bSame = TRUE;
             if( bSame ) continue;
-            SPrintf( vcText, iPass ? "%c: 드라이브를 뺐습니다." : "%c: 드라이브 (%dMB). 누르면 엽니다.",
+            sprintf( vcText, iPass ? "%c: 드라이브를 뺐습니다." : "%c: 드라이브 (%dMB). 누르면 엽니다.",
                      a[ i ].letter, ( int ) a[ i ].sizeMB );
             Notify_Post( iPass ? "USB 디스크 분리" : "USB 디스크 연결", vcText, iPass ? NULL : "explorer.exe", WINDOW_INVALIDID );
         }
@@ -456,21 +456,21 @@ void Notify_Task( void )
         iLast = iNow;
         if( bFirst ) continue;
         ReadRTCDate( &wYear, &bMonth, &bDay, &bWeek );
-        SPrintf( vcDate, "%d-%d%d-%d%d", wYear, bMonth / 10, bMonth % 10, bDay / 10, bDay % 10 );
+        sprintf( vcDate, "%d-%d%d-%d%d", wYear, bMonth / 10, bMonth % 10, bDay / 10, bDay % 10 );
         BOOL bCalendar = FALSE, bAlarm = FALSE;
         for( int iPass = 0 ; iPass < 2 ; iPass++ )      // USB drives first, like the search for the programs
             for( int i = 0 ; i < iOld ; i++ )
             {
                 char* pc;
                 if( ( s_vstOld[ i ].bus == BLOCKDEV_BUS_USB ) != ( iPass == 0 ) ) continue;
-                SPrintf( vcPath, "%c:/WinApps/calendar/calendar.txt", s_vstOld[ i ].letter );
+                sprintf( vcPath, "%c:/WinApps/calendar/calendar.txt", s_vstOld[ i ].letter );
                 if( !bCalendar && ( pc = ReadSmallFile( vcPath ) ) != NULL )
                 {
                     bCalendar = TRUE;
                     CheckCalendar( pc, vcDate, iNow );
                     FreeMemory( pc );
                 }
-                SPrintf( vcPath, "%c:/clock_alarms.txt", s_vstOld[ i ].letter );
+                sprintf( vcPath, "%c:/clock_alarms.txt", s_vstOld[ i ].letter );
                 if( !bAlarm && ( pc = ReadSmallFile( vcPath ) ) != NULL )
                 {
                     bAlarm = TRUE;

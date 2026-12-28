@@ -3,7 +3,7 @@
 
 #include "ip.h"
 #include "socket.h"
-#include "../types.h"
+#include "../Types.h"
 
 #define IP_PROTOCOL_VERSION_4		4
 #define IP_DONT_FRAGMENT			0x4000
@@ -22,10 +22,10 @@
 #define IPPROTO_TCP					6
 #define IPPROTO_UDP					17
 
-#define TRACE Printf
-#define TRACE_QUEUE Printf
-#define TRACE_CHECKSUM Printf
-#define TRACE_PORT Printf
+#define TRACE printf
+#define TRACE_QUEUE printf
+#define TRACE_CHECKSUM printf
+#define TRACE_PORT printf
 
 #define PROTO_TCP_CONN_STATE_ESTABILISH		0x1
 #define PROTO_TCP_CONN_STATE_ESTABILISHED	0x2

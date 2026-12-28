@@ -54,7 +54,7 @@ int VFS_CopyVolumeSnapshot(VFS_VOLUME_INFO* volumes)
 {
     LockForSpinLock(&g_volumeSnapshotLock);
     int count = g_volumeSnapshotCount;
-    MemCpy(volumes, g_volumeSnapshot, count * sizeof(*volumes));
+    memcpy(volumes, g_volumeSnapshot, count * sizeof(*volumes));
     UnlockForSpinLock(&g_volumeSnapshotLock);
     return count;
 }
@@ -127,7 +127,7 @@ void VFS_RescanAll(void)
     vfs_lock();
 
     g_volumeCount = 0;
-    MemSet(g_volumes, 0, sizeof(g_volumes));
+    memset(g_volumes, 0, sizeof(g_volumes));
 
     BlockDev_ScanAll();
     int devCount = BlockDev_GetCount();
@@ -144,7 +144,7 @@ void VFS_RescanAll(void)
         for (p = 0; p < partCount && g_volumeCount < VFS_MAX_VOLUMES; p++)
         {
             VFS_VOLUME* v = &g_volumes[g_volumeCount];
-            MemSet(v, 0, sizeof(*v));
+            memset(v, 0, sizeof(*v));
 
             BOOL mounted = FALSE;
             if (NTFS_Probe(dev, parts[p].startLBA))
@@ -152,7 +152,7 @@ void VFS_RescanAll(void)
                 if (NTFS_Mount(&v->fs.ntfs, dev, parts[p].startLBA, parts[p].sectorCount))
                 {
                     v->info.fsType = VFS_FS_NTFS;
-                    MemCpy(v->info.label, v->fs.ntfs.label, sizeof(v->info.label));
+                    memcpy(v->info.label, v->fs.ntfs.label, sizeof(v->info.label));
                     mounted = TRUE;
                 }
             }
@@ -161,7 +161,7 @@ void VFS_RescanAll(void)
                 if (EXFAT_Mount(&v->fs.exfat, dev, parts[p].startLBA, parts[p].sectorCount))
                 {
                     v->info.fsType = VFS_FS_EXFAT;
-                    MemCpy(v->info.label, v->fs.exfat.label, sizeof(v->info.label));
+                    memcpy(v->info.label, v->fs.exfat.label, sizeof(v->info.label));
                     mounted = TRUE;
                 }
             }
@@ -173,7 +173,7 @@ void VFS_RescanAll(void)
                     if (FATVFS_Mount(&v->fs.fat, dev, parts[p].startLBA, parts[p].sectorCount))
                     {
                         v->info.fsType = v->fs.fat.isFAT32 ? VFS_FS_FAT32 : VFS_FS_FAT16;
-                        MemCpy(v->info.label, v->fs.fat.label, sizeof(v->info.label));
+                        memcpy(v->info.label, v->fs.fat.label, sizeof(v->info.label));
                         mounted = TRUE;
                     }
                 }
@@ -181,7 +181,7 @@ void VFS_RescanAll(void)
                          EXT_Mount(&v->fs.ext, dev, parts[p].startLBA, parts[p].sectorCount))
                 {
                     v->info.fsType = VFS_FS_EXT;
-                    MemCpy(v->info.label, v->fs.ext.label, sizeof(v->info.label));
+                    memcpy(v->info.label, v->fs.ext.label, sizeof(v->info.label));
                     mounted = TRUE;
                 }
             }
@@ -193,7 +193,7 @@ void VFS_RescanAll(void)
                 v->info.bus = dev->bus;
                 v->usbDisk = (dev->bus == BLOCKDEV_BUS_USB) ? dev->ctx : NULL;
                 v->info.busName = BlockDev_BusName(dev->bus);
-                MemCpy(v->info.devName, dev->name, sizeof(v->info.devName));
+                memcpy(v->info.devName, dev->name, sizeof(v->info.devName));
                 v->info.startLBA = parts[p].startLBA;
                 v->info.sectorCount = parts[p].sectorCount;
                 v->info.sizeMB = (parts[p].sectorCount * 512ULL) / (1024ULL * 1024ULL);
@@ -258,7 +258,7 @@ static void vfs_remove_usb_volumes(disk_t* disk)
         writeIndex++;
     }
     if (writeIndex == g_volumeCount) return;
-    MemSet(&g_volumes[writeIndex], 0, (g_volumeCount - writeIndex) * sizeof(VFS_VOLUME));
+    memset(&g_volumes[writeIndex], 0, (g_volumeCount - writeIndex) * sizeof(VFS_VOLUME));
     g_volumeCount = writeIndex;
     g_defaultDrive = writeIndex ? g_volumes[0].info.letter : 'C';
     if (writeIndex) g_volumes[0].info.isSystemDefault = TRUE;
@@ -568,15 +568,15 @@ static void vfs_smb_temp(const VFS_WRITER* w, char* temp)
 {
     int i, name = 0;
     for (i = 0; w->rel[i]; i++) if (w->rel[i] == '/' || w->rel[i] == '\\' || w->rel[i] == ':') name = i + 1;
-    MemCpy(temp, w->rel, name);
-    SPrintf(temp + name, "~jg%x.tmp", w->job.seq);
+    memcpy(temp, w->rel, name);
+    sprintf(temp + name, "~jg%x.tmp", w->job.seq);
 }
 
 static BOOL vfs_smb_open(VFS_WRITER* w, const char* path, QWORD len)
 {
     static volatile DWORD number = 0;
     char temp[VFS_MAX_PATH + 24];
-    MemCpy(w->rel, path, strlen(path) + 1);
+    memcpy(w->rel, path, strlen(path) + 1);
     w->fsType = VFS_FS_SMB;
     w->job.len = len;
     w->job.seq = (DWORD)GetTickCount() * 16 + (number++ & 15);
@@ -587,7 +587,7 @@ static BOOL vfs_smb_open(VFS_WRITER* w, const char* path, QWORD len)
 
 BOOL VFS_WriterOpen(VFS_WRITER* w, const char* path, QWORD len)
 {
-    MemSet(w, 0, sizeof(*w));
+    memset(w, 0, sizeof(*w));
     if (!path || strlen(path) >= VFS_MAX_PATH) return FALSE;
     if (SMB_IsPath(path)) return vfs_smb_open(w, path, len);
     vfs_lock();
@@ -596,8 +596,8 @@ BOOL VFS_WriterOpen(VFS_WRITER* w, const char* path, QWORD len)
     BOOL ok = FALSE;
     if (vol)
     {
-        MemCpy(w->rel, rel, strlen(rel) + 1);
-        MemCpy(w->devName, vol->info.devName, sizeof(w->devName));
+        memcpy(w->rel, rel, strlen(rel) + 1);
+        memcpy(w->devName, vol->info.devName, sizeof(w->devName));
         w->fsType = vol->info.fsType;
         w->startLBA = vol->info.startLBA;
         w->sectorCount = vol->info.sectorCount;
@@ -772,12 +772,12 @@ static VFS_VOLUME* vfs_updater_begin(VFS_WRITER* w)
 
 BOOL VFS_UpdaterOpen(VFS_WRITER* w, const char* path)
 {
-    MemSet(w, 0, sizeof(*w));
+    memset(w, 0, sizeof(*w));
     if (!path || strlen(path) >= VFS_MAX_PATH) return FALSE;
     if (SMB_IsPath(path))
     {
         VFS_DIRENTRY st;
-        MemCpy(w->rel, path, strlen(path) + 1);
+        memcpy(w->rel, path, strlen(path) + 1);
         w->fsType = VFS_FS_SMB;
         w->open = VFS_Stat(path, &st) && !st.isDir;
         w->job.len = w->open ? st.size : 0;
@@ -788,8 +788,8 @@ BOOL VFS_UpdaterOpen(VFS_WRITER* w, const char* path)
     VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
     if (vol)
     {
-        MemCpy(w->rel, rel, strlen(rel) + 1);
-        MemCpy(w->devName, vol->info.devName, sizeof(w->devName));
+        memcpy(w->rel, rel, strlen(rel) + 1);
+        memcpy(w->devName, vol->info.devName, sizeof(w->devName));
         w->fsType = vol->info.fsType;
         w->startLBA = vol->info.startLBA;
         w->sectorCount = vol->info.sectorCount;
@@ -861,7 +861,7 @@ BOOL VFS_UpdaterWriteAt(VFS_WRITER* w, QWORD offset, const void* buf, QWORD len)
         }
         ok = ok && got == have;
         if (!ok) break;
-        MemCpy(edge + in4, in, (int)n);
+        memcpy(edge + in4, in, (int)n);
         ok = vfs_updater_chunk(w, vol, start, edge, have);
         in += n; offset += n; len -= n;
     }
@@ -962,7 +962,7 @@ static BOOL vfs_create_new(const char* path, const void* buf, QWORD len, BOOL di
     if (split < 0 || split == length - 1 || length - split - 1 >= VFS_MAX_NAME)
         return FALSE;
 
-    MemCpy(parent, path, split + 1);
+    memcpy(parent, path, split + 1);
     parent[split + 1] = '\0';
     const char* leaf = path + split + 1;
 
@@ -1038,17 +1038,17 @@ BOOL VFS_DeleteFile(const char* path)
 
 void VFS_PrintVolumes(void)
 {
-    Printf("================ Storage Volumes (NTFS / exFAT / FAT / ext) ================\n");
+    printf("================ Storage Volumes (NTFS / exFAT / FAT / ext) ================\n");
     if (g_volumeCount == 0)
     {
-        Printf("  No volumes detected. Try 'rescan'.\n");
+        printf("  No volumes detected. Try 'rescan'.\n");
         return;
     }
     int i;
     for (i = 0; i < g_volumeCount; i++)
     {
         const VFS_VOLUME_INFO* vi = &g_volumes[i].info;
-        Printf("  %c: [%s] %s(%s) Label=%s (%d MB)%s\n",
+        printf("  %c: [%s] %s(%s) Label=%s (%d MB)%s\n",
                vi->letter,
                vi->fsTypeName,
                vi->busName,
@@ -1057,7 +1057,7 @@ void VFS_PrintVolumes(void)
                (int)vi->sizeMB,
                vi->isSystemDefault ? " [DEFAULT]" : "");
     }
-    Printf("Total Mounted Volumes: %d (Default Drive: %c:)\n", g_volumeCount, g_defaultDrive);
+    printf("Total Mounted Volumes: %d (Default Drive: %c:)\n", g_volumeCount, g_defaultDrive);
 }
 
 BOOL VFS_CreateDir(const char* path)
@@ -1132,10 +1132,10 @@ static BOOL vfs_join_path(const char* dir, const char* name, char* out, int maxL
     int len = (int)strlen(dir);
     int nlen = (int)strlen(name);
     if (len + nlen + 2 > maxLen) return FALSE;
-    MemCpy(out, dir, len);
+    memcpy(out, dir, len);
     if (len > 0 && out[len - 1] != '/' && out[len - 1] != '\\')
         out[len++] = '/';
-    MemCpy(out + len, name, nlen + 1);
+    memcpy(out + len, name, nlen + 1);
     return TRUE;
 }
 
@@ -1386,7 +1386,7 @@ BOOL VFS_CopyRecursiveWithProgress(const char* srcPath, const char* dstPath,
     if (outDirsCopied) *outDirsCopied = 0;
 
     VFS_PROG_CTX prog;
-    MemSet(&prog, 0, sizeof(prog));
+    memset(&prog, 0, sizeof(prog));
     prog.cb = cb;
     prog.userData = userData;
 

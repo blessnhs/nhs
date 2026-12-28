@@ -100,7 +100,7 @@ int I915_App_Open(void* owner)
     if (!gs_scratch)
     {
         BYTE* p = (BYTE*)AllocateMemory(8192);
-        if (p) { gs_scratch = ((QWORD)p + 4095) & ~4095ULL; MemSet((void*)gs_scratch, 0, 4096); app_flush((void*)gs_scratch, 4096); }
+        if (p) { gs_scratch = ((QWORD)p + 4095) & ~4095ULL; memset((void*)gs_scratch, 0, 4096); app_flush((void*)gs_scratch, 4096); }
     }
     u = (APPUSER*)AllocateMemory(sizeof(APPUSER));
     if (!u || !gs_scratch) { if (u) FreeMemory(u); Unlock(&gs_lock); return 0; }
@@ -144,7 +144,7 @@ DWORD I915_App_Alloc(void* owner, DWORD bytes, DWORD* va)
         return 0;
     }
     m->owner = owner; m->pages = pages; m->addr = (DWORD)(((QWORD)m->raw + 4095) & ~4095ULL);
-    MemSet((void*)(QWORD)m->addr, 0, (int)(pages * 4096U));
+    memset((void*)(QWORD)m->addr, 0, (int)(pages * 4096U));
     app_flush((void*)(QWORD)m->addr, pages * 4096U);
     Lock(&gs_lock);
     for (at = &gs_mem; *at && (*at)->va - v < (pages + 1) * 4096U; at = &(*at)->next) v = (*at)->va + ((*at)->pages + 1) * 4096U;   /* one free page behind each */

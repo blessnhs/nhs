@@ -3,7 +3,7 @@
 
 #include "ip.h"
 #include "file.h"
-#include "../types.h"
+#include "../Types.h"
 
 #define FD_SOCK		0x80
 #define AF_LOCAL	AF_UNIX

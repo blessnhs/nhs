@@ -2,9 +2,9 @@
 #define USB_HC_H
 
 #include "usb.h"
-#include "../pci.h"
+#include "../PCI.h"
 #include "array.h"
-#include "../types.h"
+#include "../Types.h"
 #include "devicemanager.h"
 
 #define UHCI    0x00

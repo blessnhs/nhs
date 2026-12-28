@@ -7,7 +7,7 @@
 #include "checksum.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
-#include "../console.h"
+#include "../Console.h"
 
 static unsigned short ip_ident = 1;
 
@@ -18,7 +18,7 @@ void net_proto_ip_print (net_ipv4 ip)
 	unsigned char c = (unsigned char) ((ip >> 16) & 0xff);
 	unsigned char d = (unsigned char) ((ip >> 24) & 0xff);
 
-	Printf ("%d.%d.%d.%d", a, b, c, d);
+	printf ("%d.%d.%d.%d", a, b, c, d);
 }
 
 /* Convert dotted-decimal IPv4 string to net_ipv4 without mutating caller buffer */
@@ -76,7 +76,7 @@ unsigned net_proto_ip_convert2 (net_ipv4 ip, char *ip_addr)
 	unsigned char c = (unsigned char) ((ip >> 16) & 0xff);
 	unsigned char d = (unsigned char) ((ip >> 24) & 0xff);
 
-	SPrintf (ip_addr, "%d.%d.%d.%d", a, b, c, d);
+	sprintf (ip_addr, "%d.%d.%d.%d", a, b, c, d);
 	return 1;
 }
 

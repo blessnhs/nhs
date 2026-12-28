@@ -136,7 +136,7 @@ static unsigned e1000_net_write(char* buf, unsigned len)
         return 0;
     }
 
-    MemCpy(gs_e1000TxBufs[idx], buf, (int)len);
+    memcpy(gs_e1000TxBufs[idx], buf, (int)len);
     txd->addr    = (QWORD)gs_e1000TxBufs[idx];
     txd->length  = (WORD)len;
     txd->cmd     = 0x0B; // EOP (bit 0) | IFCS (bit 1) | RS (bit 3)
@@ -323,8 +323,8 @@ BOOL e1000_installDevice(pciDev_t* pciDev)
         gs_e1000RxRing = (E1000_RX_DESC*)(((QWORD)rawRx + 127ULL) & ~127ULL);
         gs_e1000TxRing = (E1000_TX_DESC*)(((QWORD)rawTx + 127ULL) & ~127ULL);
     }
-    MemSet(gs_e1000RxRing, 0, sizeof(E1000_RX_DESC) * E1000_RX_DESC_COUNT);
-    MemSet(gs_e1000TxRing, 0, sizeof(E1000_TX_DESC) * E1000_TX_DESC_COUNT);
+    memset(gs_e1000RxRing, 0, sizeof(E1000_RX_DESC) * E1000_RX_DESC_COUNT);
+    memset(gs_e1000TxRing, 0, sizeof(E1000_TX_DESC) * E1000_TX_DESC_COUNT);
 
     for (i = 0; i < E1000_RX_DESC_COUNT; i++)
     {
@@ -371,7 +371,7 @@ BOOL e1000_installDevice(pciDev_t* pciDev)
     }
     else if (gs_e1000NetDev)
     {
-        MemCpy(gs_e1000NetDev->dev_addr, gs_e1000Mac, 6);
+        memcpy(gs_e1000NetDev->dev_addr, gs_e1000Mac, 6);
         gs_e1000NetDev->base_addr = (unsigned long)mmioBase;
     }
 
@@ -387,11 +387,11 @@ BOOL e1000_installDevice(pciDev_t* pciDev)
                    (QWORD)e1000_rx_poll_task, TASK_LOADBALANCINGID);
 
     DWORD finalStatus = e1000_rd32(E1000_REG_STATUS);
-    SPrintf(gs_e1000Info, "Intel e1000 (0x%04X) MAC=%02X:%02X:%02X:%02X:%02X:%02X",
+    sprintf(gs_e1000Info, "Intel e1000 (0x%04X) MAC=%02X:%02X:%02X:%02X:%02X:%02X",
             (DWORD)pciDev->deviceID,
             gs_e1000Mac[0], gs_e1000Mac[1], gs_e1000Mac[2],
             gs_e1000Mac[3], gs_e1000Mac[4], gs_e1000Mac[5]);
-    Printf("[NET] %s ready (MMIO=0x%Q)\n", gs_e1000Info, mmioBase);
+    printf("[NET] %s ready (MMIO=0x%Q)\n", gs_e1000Info, mmioBase);
     DebugLog_Write("NET", "E1000_READY %s mmio=0x%Q irq=%u status=0x%X link=%d switched=%d",
                    gs_e1000Info, mmioBase, (DWORD)pciDev->irq,
                    finalStatus, (int)((finalStatus & 0x02U) != 0U), (int)switchingFromUnlinked);

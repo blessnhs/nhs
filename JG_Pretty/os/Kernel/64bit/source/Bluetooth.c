@@ -69,7 +69,7 @@ void Bluetooth_Attach( struct usb_interface* pstInterface )
     if( gs_pstFound == NULL || usb_acquireDevicePtr( gs_pstFound ) == false )
     {
         gs_pstFound = d;
-        MemCpy( gs_vpstFound, vpst, sizeof( vpst ) );
+        memcpy( gs_vpstFound, vpst, sizeof( vpst ) );
     }
     else usb_releaseDevice( gs_pstFound );                  // one at a time, the first
     Unlock( &gs_stLock );
@@ -87,7 +87,7 @@ DWORD Bluetooth_GetStatus( BLUETOOTHSTATUS* pst )
     DWORD n = gs_dwChange;
     if( pst == NULL ) return n;
     Lock( &gs_stLock );
-    MemCpy( pst, &gs_stShown, sizeof( *pst ) );
+    memcpy( pst, &gs_stShown, sizeof( *pst ) );
     n = gs_dwChange;
     Unlock( &gs_stLock );
     return n;
@@ -96,16 +96,16 @@ DWORD Bluetooth_GetStatus( BLUETOOTHSTATUS* pst )
 static void Show( int iAdapter, const char* pcText )
 {
     Lock( &gs_stLock );
-    BOOL bNew = gs_stShown.iAdapter != iAdapter || MemCmp( &gs_stShown.stBt, &g_stBt, sizeof( g_stBt ) ) != 0;
+    BOOL bNew = gs_stShown.iAdapter != iAdapter || memcmp( &gs_stShown.stBt, &g_stBt, sizeof( g_stBt ) ) != 0;
     gs_stShown.iAdapter = iAdapter;
     if( pcText && strcmp( pcText, gs_stShown.vcAdapter ) != 0 )
     {
         bNew = TRUE;
-        SPrintf( gs_stShown.vcAdapter, "%s", pcText );
+        sprintf( gs_stShown.vcAdapter, "%s", pcText );
     }
     if( bNew )
     {
-        MemCpy( &gs_stShown.stBt, &g_stBt, sizeof( g_stBt ) );
+        memcpy( &gs_stShown.stBt, &g_stBt, sizeof( g_stBt ) );
         gs_dwChange++;
     }
     Unlock( &gs_stLock );
@@ -122,9 +122,9 @@ static BOOL FindDrive( char* pcPath, BOOL bFile )
         {
             VFS_DIRENTRY stEntry;
             if( ( vstVolume[ i ].bus == BLOCKDEV_BUS_USB ) != ( iPass == 0 ) ) continue;
-            SPrintf( pcPath, "%c:/%s", vstVolume[ i ].letter, bFile ? BLUETOOTH_FILE : "WinApps" );
+            sprintf( pcPath, "%c:/%s", vstVolume[ i ].letter, bFile ? BLUETOOTH_FILE : "WinApps" );
             if( VFS_Stat( pcPath, &stEntry ) == FALSE ) continue;
-            SPrintf( pcPath, "%c:/%s", vstVolume[ i ].letter, BLUETOOTH_FILE );
+            sprintf( pcPath, "%c:/%s", vstVolume[ i ].letter, BLUETOOTH_FILE );
             return TRUE;
         }
     return FALSE;
@@ -140,10 +140,10 @@ static void LoadPairs( void )
     if( VFS_ReadFile( vcPath, f, sizeof( *f ), &qwRead ) && qwRead == sizeof( *f ) && f->dwMagic == PAIRMAGIC && f->dwSize == sizeof( *f ) )
     {
         gs_bLoaded = TRUE;
-        MemCpy( g_stBt.vstDevice, f->vstDevice, sizeof( g_stBt.vstDevice ) );
+        memcpy( g_stBt.vstDevice, f->vstDevice, sizeof( g_stBt.vstDevice ) );
         for( int i = 0 ; i < BT_DEVICES ; i++ ) g_stBt.vstDevice[ i ].vcName[ sizeof( g_stBt.vstDevice[ i ].vcName ) - 1 ] = '\0';
     }
-    MemSet( f, 0, sizeof( *f ) );
+    memset( f, 0, sizeof( *f ) );
     FreeMemory( f );
 }
 
@@ -157,9 +157,9 @@ static void SavePairs( void )
     if( f == NULL ) return;
     f->dwMagic = PAIRMAGIC;
     f->dwSize = sizeof( *f );
-    MemCpy( f->vstDevice, g_stBt.vstDevice, sizeof( f->vstDevice ) );
+    memcpy( f->vstDevice, g_stBt.vstDevice, sizeof( f->vstDevice ) );
     if( VFS_WriteFile( vcPath, f, sizeof( *f ) ) == FALSE ) DebugLog_Write( "BT", "%s could not be written", vcPath );
-    MemSet( f, 0, sizeof( *f ) );
+    memset( f, 0, sizeof( *f ) );
     FreeMemory( f );
 }
 
@@ -175,7 +175,7 @@ static BOOL SendCommand( const BYTE* p, int n )
 static void SendData( const BYTE* p, int n )
 {
     usb_transfer_t stTransfer;
-    MemSet( &stTransfer, 0, sizeof( stTransfer ) );
+    memset( &stTransfer, 0, sizeof( stTransfer ) );
     usb_constructTransfer( gs_pstDevice, &stTransfer, USB_BULK, gs_pstOut );
     stTransfer.timeoutMs = 1000;
     usb_outTransaction( &stTransfer, false, p, n );
@@ -208,7 +208,7 @@ static int Ask( WORD wOp, const BYTE* p, int n, BYTE* pbAnswer, int iCapacity )
     BYTE vb[ 258 ];
     BOOL bWork;
     vb[ 0 ] = ( BYTE ) wOp; vb[ 1 ] = ( BYTE )( wOp >> 8 ); vb[ 2 ] = ( BYTE ) n;
-    if( n ) MemCpy( vb + 3, p, n );
+    if( n ) memcpy( vb + 3, p, n );
     if( SendCommand( vb, n + 3 ) == FALSE ) return -1;
     QWORD qwStart = GetTickCount();
     while( GetTickCount() - qwStart < 2000 )
@@ -227,7 +227,7 @@ static int Ask( WORD wOp, const BYTE* p, int n, BYTE* pbAnswer, int iCapacity )
         if( e[ 5 ] ) return -1;
         iLen -= 6;
         if( iLen > iCapacity ) iLen = iCapacity;
-        if( iLen ) MemCpy( pbAnswer, e + 6, iLen );
+        if( iLen ) memcpy( pbAnswer, e + 6, iLen );
         return iLen;
     }
     return -1;
@@ -243,7 +243,7 @@ static BYTE* ReadFirmware( const char* pcName, const char* pcEnd, int* piSize )
     for( int i = 0 ; i < iCount ; i++ )
     {
         QWORD qwRead = 0, qwSize;
-        SPrintf( vcPath, "%c:/WinApps/Drivers/%s%s", vstVolume[ i ].letter, pcName, pcEnd );
+        sprintf( vcPath, "%c:/WinApps/Drivers/%s%s", vstVolume[ i ].letter, pcName, pcEnd );
         qwSize = VFS_GetFileSize( vcPath );
         if( qwSize == 0 || qwSize > 0x100000 ) continue;
         BYTE* p = ( BYTE* ) AllocateMemory( qwSize );
@@ -273,7 +273,7 @@ static BOOL StartRealtek( const BYTE* pbVersion, char* pcText )
     }
     if( pbFile == NULL )
     {
-        SPrintf( pcText, "WinApps/Drivers/%s_fw.bin 파일이 필요합니다.", pcName );
+        sprintf( pcText, "WinApps/Drivers/%s_fw.bin 파일이 필요합니다.", pcName );
         return FALSE;
     }
     BYTE* pbConfig = ReadFirmware( pcName, "_config.bin", &iConfig );
@@ -281,18 +281,18 @@ static BOOL StartRealtek( const BYTE* pbVersion, char* pcText )
     BYTE* pbCode = ( BYTE* ) AllocateMemory( iFile + iConfig );
     int iSize = pbCode ? BtRtl_Program( pbFile, iFile, bRom, pbCode ) : 0;
     BOOL bOk = iSize > 0;
-    if( bOk && iConfig ) { MemCpy( pbCode + iSize, pbConfig, iConfig ); iSize += iConfig; }
-    if( bOk == FALSE ) SPrintf( pcText, "%s_fw.bin 파일이 이 칩(버전 %d)과 맞지 않습니다.", pcName, bRom + 1 );
+    if( bOk && iConfig ) { memcpy( pbCode + iSize, pbConfig, iConfig ); iSize += iConfig; }
+    if( bOk == FALSE ) sprintf( pcText, "%s_fw.bin 파일이 이 칩(버전 %d)과 맞지 않습니다.", pcName, bRom + 1 );
     for( int i = 0, at = 0 ; bOk && at < iSize ; i++ )      // in parts of 252 bytes
     {
         int k = iSize - at < 252 ? iSize - at : 252;
         vb[ 0 ] = ( BYTE )( i < 0x80 ? i : ( i - 1 ) % 0x7F + 1 );
         if( at + k == iSize ) vb[ 0 ] |= 0x80;              // the last one
-        MemCpy( vb + 1, pbCode + at, k );
+        memcpy( vb + 1, pbCode + at, k );
         at += k;
         if( Ask( 0xFC20, vb, k + 1, vb + 1, 1 ) < 0 )
         {
-            SPrintf( pcText, "%s 펌웨어를 올리지 못했습니다.", pcName );
+            sprintf( pcText, "%s 펌웨어를 올리지 못했습니다.", pcName );
             bOk = FALSE;
         }
     }
@@ -342,7 +342,7 @@ static void OpRandom( BYTE* p, int n )
         smb_hash_add( &h, s_vbPool, 32 );
         smb_hash_end( &h, vb );
         int k = n < 32 ? n : 32;
-        MemCpy( p, vb, k );
+        memcpy( p, vb, k );
         p += k; n -= k;
     }
 }
@@ -385,7 +385,7 @@ static void OpNote( int iWhat, const BTDEVICE* d )
     static const char* const vpcText[] = { "연결되었습니다.", "연결이 끊어졌습니다.", "배터리가 얼마 남지 않았습니다.",
                                            "이 컴퓨터를 잊었습니다. 설정에서 지우고 다시 등록하세요." };
     char vc[ 180 ];
-    SPrintf( vc, "%s: %s", d->vcName, vpcText[ iWhat ] );
+    sprintf( vc, "%s: %s", d->vcName, vpcText[ iWhat ] );
     DebugLog_Write( "BT", "device %d %s", ( int )( d - g_stBt.vstDevice ), iWhat == 0 ? "connected" : iWhat == 1 ? "disconnected" : iWhat == 2 ? "battery low" : "lost its key" );
     Notify_Post( "블루투스", vc, NULL, 0 );
 }
@@ -399,7 +399,7 @@ static const BTOPS gs_stOps = { OpCommand, SendData, OpRandom, OpKeyboard, OpMou
 static BOOL StartAdapter( char* pcText )
 {
     BYTE vb[ 16 ];
-    MemSet( &gs_stEvent, 0, sizeof( gs_stEvent ) ); MemSet( &gs_stData, 0, sizeof( gs_stData ) );
+    memset( &gs_stEvent, 0, sizeof( gs_stEvent ) ); memset( &gs_stData, 0, sizeof( gs_stData ) );
     Lock( &gs_stLock );
     gs_stEvent.pstEp = gs_vpstFound[ 0 ]; gs_stData.pstEp = gs_vpstFound[ 1 ]; gs_pstOut = gs_vpstFound[ 2 ];
     Unlock( &gs_stLock );
@@ -412,16 +412,16 @@ static BOOL StartAdapter( char* pcText )
         Ask( 0x0C03, NULL, 0, vb, sizeof( vb ) );
         n = Ask( 0x1001, NULL, 0, vb, sizeof( vb ) );
     }
-    if( n < 8 ) { SPrintf( pcText, "어댑터가 대답하지 않습니다." ); return FALSE; }
+    if( n < 8 ) { sprintf( pcText, "어댑터가 대답하지 않습니다." ); return FALSE; }
     WORD wMaker = vb[ 4 ] | vb[ 5 ] << 8;
     DebugLog_Write( "BT", "version=%d rev=%x maker=%x sub=%x", vb[ 0 ], vb[ 1 ] | vb[ 2 ] << 8, wMaker, vb[ 6 ] | vb[ 7 ] << 8 );
     static const char* const vpcVersion[] = { "1.0", "1.1", "1.2", "2.0", "2.1", "3.0", "4.0", "4.1", "4.2", "5.0", "5.1", "5.2", "5.3", "5.4", "6.0" };
-    SPrintf( pcText, "%s 블루투스 %s", wMaker == 0x5D ? "Realtek" : wMaker == 2 ? "Intel" : wMaker == 10 ? "Cambridge" : wMaker == 15 ? "Broadcom" :
+    sprintf( pcText, "%s 블루투스 %s", wMaker == 0x5D ? "Realtek" : wMaker == 2 ? "Intel" : wMaker == 10 ? "Cambridge" : wMaker == 15 ? "Broadcom" :
              wMaker == 70 ? "MediaTek" : wMaker == 29 || wMaker == 69 ? "Qualcomm" : "USB", vb[ 0 ] < 15 ? vpcVersion[ vb[ 0 ] ] : "" );
     if( wMaker == 0x5D && StartRealtek( vb, pcText ) == FALSE ) return FALSE;
     if( Ask( 0x1009, NULL, 0, vb, 6 ) < 6 || ( vb[ 0 ] | vb[ 1 ] | vb[ 2 ] | vb[ 3 ] | vb[ 4 ] | vb[ 5 ] ) == 0 )
     {
-        SPrintf( pcText + kStrLen( pcText ), ": 이 칩은 아직 쓸 수 없습니다 (펌웨어 필요)." );
+        sprintf( pcText + strlen( pcText ), ": 이 칩은 아직 쓸 수 없습니다 (펌웨어 필요)." );
         return FALSE;
     }
     char vcPath[ 64 ];

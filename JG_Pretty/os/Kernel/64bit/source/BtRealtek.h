@@ -35,8 +35,8 @@ static int BtRtl_Program( const BYTE* f, int n, BYTE rom, BYTE* out )
             DWORD len = BtRtl_16( f + 14 + count * 2 + i * 2 ), at = BtRtl_32( f + 14 + count * 4 + i * 4 );
             if( BtRtl_16( f + 14 + i * 2 ) != ( DWORD ) rom + 1 ) continue;
             if( len < 4 || at > ( DWORD ) n || len > ( DWORD ) n - at ) return 0;
-            MemCpy( out, f + at, len );
-            MemCpy( out + len - 4, f + 8, 4 );              // the end is the version of the file
+            memcpy( out, f + at, len );
+            memcpy( out + len - 4, f + 8, 4 );              // the end is the version of the file
             return ( int ) len;
         }
         return 0;
@@ -63,7 +63,7 @@ static int BtRtl_Program( const BYTE* f, int n, BYTE rom, BYTE* out )
                     if( f[ p ] == ( BYTE )( rom + 1 ) && f[ p + 1 ] == prio )
                     {
                         if( bytes > ( DWORD )( n - size ) ) return 0;
-                        MemCpy( out + size, f + p + 8, bytes );
+                        memcpy( out + size, f + p + 8, bytes );
                         size += ( int ) bytes;
                     }
                     p += 8 + bytes;

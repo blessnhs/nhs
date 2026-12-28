@@ -18,7 +18,7 @@
  */
 
 #include "fd.h"
-#include "../errno.h"
+#include "../Errno.h"
 #include "../Utility.h"
 #include "../DynamicMemory.h"
 #include "../Synchronization.h"

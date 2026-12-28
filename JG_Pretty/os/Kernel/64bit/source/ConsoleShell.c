@@ -26,10 +26,10 @@
 #include "VBE.h"
 #include "SystemCall.h"
 #include "Loader.h"
-#include "storage/usb_msd.h"
+#include "STORAGE/usb_msd.h"
 #include "RAMDisk.h"
-#include "utility.h"
-#include "fat32/fat_defs.h"
+#include "Utility.h"
+#include "FAT32/fat_defs.h"
 
 #include "NETPROTOCOL/socket.h"
 #include "NETPROTOCOL/if.h"
@@ -132,7 +132,7 @@ void StartConsoleShell( void )
     pstConsoleManager = GetConsoleManager();
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�맱猷잙쐻占쎈윪占쎈츐占쎈쐻占쎈윥獒뺤엺�쐻占쎈윥占쎈엶占쎈쐻占쎈윥�맱猷잙쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쎗�뜝�뜴�쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
-    Printf( CONSOLESHELL_PROMPTMESSAGE );
+    printf( CONSOLESHELL_PROMPTMESSAGE );
     
     // �뜝�럥�맶�뜝�럥�쐾�뜝�룞�삕�뜝�럥�맶�뜝�럥�쐾�뜝�럡�맰�뜝�럥�맶�뜝�럥�쐾�뜝�럡�떓 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲꾧퀗��占쎌굲 �뜝�럥�맶�뜝�럥�쑅占쎈빝占쎌돥占쎌맶�뜝�럥�쐾�뜝�럡�꺎�솾�꺂�뒩�뜮占썲뜝�럩援� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윞�맱�뎽�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞占쎈쑓占쎈쐻占쎈윪占쎈㎡占쎈쎗占쎈즴罹뉐뜝�럥諭ο옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� TRUE占쎈쐻占쎈윥鸚롤껊쐻占쎈윥筌앸ŀ�쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗傭��끉猷딉옙�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�걫�뜝�럥堉ｏ옙留긺솒�굦�꼥占쎈쐻占쎈짗占쎌굲�뜝�럥痢㏆옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈읁占쎈쐻占쎈윥筌앸벝�삕筌륅옙�뜝�럩逾쎾뜝�럩援꿴썒占쏙옙援�占쎌굲
     while( pstConsoleManager->bExit == FALSE )
@@ -164,7 +164,7 @@ void StartConsoleShell( void )
         }
         else if( bKey == KEY_ENTER )
         {
-            Printf( "\n" );
+            printf( "\n" );
             
             if( iCommandBufferIndex > 0 )
             {
@@ -174,8 +174,8 @@ void StartConsoleShell( void )
             }
             
             // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�맱猷잙쐻占쎈윪占쎈츐占쎈쐻占쎈윥獒뺤엺�쐻占쎈윥占쎈엶占쎈쐻占쎈윥�맱猷잙쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쎗�뜝�뜴�쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕 占쎈쐻占쎈윥占쎈읁占쎈쐻占쎈윥筌앸ŀ�쐻占쎈윪�뤃占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥裕됵옙�쐻占쎈윞�굜�굩�삕占쎌맶�뜝�럥�쑅�뜝�럩�젉占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥夷⑨옙�쐻�뜝占� 占쎈쐻占쎈윥占쎄틦�뜝�뜦維�占쎈뮝力놂옙癰귥옓�맶�뜝�럥�쑋�뛾占썲뜝占� �뜝�럥�맶�뜝�럥�쑅櫻뗫봾�뀋占쎌맶�뜝�럥�쑅�뜝�럥彛뉛옙�쐻占쎈윥占쎈젗�뜝�뜦踰�占쎄콬�뜝�럡�렊�뜝�럥�맶�뜝�럥�쑅占쎈き�뜝占�
-            Printf( "%s", CONSOLESHELL_PROMPTMESSAGE );            
-            MemSet( vcCommandBuffer, '\0', CONSOLESHELL_MAXCOMMANDBUFFERCOUNT );
+            printf( "%s", CONSOLESHELL_PROMPTMESSAGE );            
+            memset( vcCommandBuffer, '\0', CONSOLESHELL_MAXCOMMANDBUFFERCOUNT );
             iCommandBufferIndex = 0;
         }
         // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮�엪�삕占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�맱猷잙쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쎗�뜝�뜴�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�룞�삕, CAPS Lock, NUM Lock, Scroll Lock占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥堉볟뜝�럥�맶�뜝�럥�쑅�뜝�럡�돸�뜝�럥�맶�뜝�럥�쑅嶺뚮쵓�삕
@@ -197,13 +197,13 @@ void StartConsoleShell( void )
             if( iCommandBufferIndex < CONSOLESHELL_MAXCOMMANDBUFFERCOUNT )
             {
                 vcCommandBuffer[ iCommandBufferIndex++ ] = bKey;
-                Printf( "%c", bKey );
+                printf( "%c", bKey );
             }
         }
     }
 
 
-    Printf("Exist Console Shell");
+    printf("Exist Console Shell");
 
     *( BYTE* ) VBE_STARTGRAPHICMODEFLAGADDRESS = 1;
     StartWindowManager();
@@ -219,7 +219,7 @@ void ExecuteCommand( const char* pcCommandBuffer )
     int iCount;
     
     // �뜝�럥�맶�뜝�럥�몘力놂옙�뜝�뜾逾볠�⑤베彛좂춯節뗣�뺧옙�굲�뜝�럥�룚占쎈쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅�뜝�럡愿듸옙�쐻占쎈윪占쎈츐占쎈쐻占쎈윥占쎌넅占쎈쐻占쎈윪�뤃占� �뜝�럥�맶�뜝�럥�쑅勇싲즾踰귨옙�맶�뜝�럥�쑅嶺뚮씞援⑼옙�굲�뜝�럥�뿞�뜝�럩留띰옙�쐻占쎈윥占쎌몗傭��끉猷딉옙�굲 �뜝�럥�맶�뜝�럥�쑅�뜝�럥裕됵옙�쐻占쎈윞�굜�굩�삕占쎌맶�뜝�럥�쑅�뜝�럩�젉占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥夷ⓨ뜝�럥�솕�뜝�럩援뀐┼�슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷억옙�쐻占쎈윞�뙼占쏙옙�쐻占쎈윪占쎈��占쎈쐻占쎈짗占쎌굲
-    iCommandBufferLength = kStrLen( pcCommandBuffer );
+    iCommandBufferLength = strlen( pcCommandBuffer );
     for( iSpaceIndex = 0 ; iSpaceIndex < iCommandBufferLength ; iSpaceIndex++ )
     {
         if( pcCommandBuffer[ iSpaceIndex ] == ' ' )
@@ -232,10 +232,10 @@ void ExecuteCommand( const char* pcCommandBuffer )
     iCount = sizeof( gs_vstCommandTable ) / sizeof( SHELLCOMMANDENTRY );
     for( i = 0 ; i < iCount ; i++ )
     {
-        iCommandLength = kStrLen( gs_vstCommandTable[ i ].pcCommand );
+        iCommandLength = strlen( gs_vstCommandTable[ i ].pcCommand );
         // �뜝�럥�맶�뜝�럥�쑅�뜝�럥裕됵옙�쐻占쎈윞�굜�굩�삕占쎌맶�뜝�럥�쑅�뜝�럩�젉占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥夷ⓨ뜝�럥�꽣�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲 占쎈쐻占쎈윥占쏙옙占쎈쐻占쎈짗占쎌굲癲ル슪�삕嶺뚮슡�뫒占쎄뎡�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈짗占쎌굲占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윥筌μ렱�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉뀐옙�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞�꽴�뭿�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪甕곌낑�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럡�뜦占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉�占쎄턁占쎈닖占쎈쐻占쎈윞占쏙옙�뜝�럥�걤�뛾�룄�돪占쏙옙�뜝�럥�맶�뜝�럥�몧�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먲퐢彛ワ옙鍮듿뜝�뜴�쐻占쎈윪占쎈쨮占쎈쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈듋�뜝�럥�뇢�솻洹⑥삕�뜝�럡�렊占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�룞�삕
         if( ( iCommandLength == iSpaceIndex ) &&
-            ( MemCmp( gs_vstCommandTable[ i ].pcCommand, pcCommandBuffer,
+            ( memcmp( gs_vstCommandTable[ i ].pcCommand, pcCommandBuffer,
                        iSpaceIndex ) == 0 ) )
         {
             gs_vstCommandTable[ i ].pfFunction( pcCommandBuffer + iSpaceIndex + 1 );
@@ -246,7 +246,7 @@ void ExecuteCommand( const char* pcCommandBuffer )
     // �뜝�럥�맶�뜝�럥�쑅�뜝�럥�젛�뜝�럥�맶�뜝�럥�쑅占쎄괌占쎈펾筌욌냵�삕占쎈룯�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쎗�뜝�룞�삕�맱�슱�삕占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�뤃寃쇰쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥壤쏉옙 占쎌녇占쎄틓占쎈뮇�뜝�럥竊묈뜝�럩�쟼�뜝�럥堉졾뜝�럩援뀐옙�쎗�뜝�뜴�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎈윛占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럩�쟼�넭怨λ걠占쎈만占쎌뒙占쎈낄嫄쇿뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�뤃寃쇰쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윥筌ｏ옙 �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
     if( i >= iCount )
     {
-        Printf( "'%s' is not found.\n", pcCommandBuffer );
+        printf( "'%s' is not found.\n", pcCommandBuffer );
     }
 }
 
@@ -256,7 +256,7 @@ void ExecuteCommand( const char* pcCommandBuffer )
 void InitializeParameter( PARAMETERLIST* pstList, const char* pcParameter )
 {
     pstList->pcBuffer = pcParameter;
-    pstList->iLength = kStrLen( pcParameter );
+    pstList->iLength = strlen( pcParameter );
     pstList->iCurrentPosition = 0;
 }
 
@@ -285,7 +285,7 @@ int GetNextParameter( PARAMETERLIST* pstList, char* pcParameter )
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉�熬곣뫗占쏙옙�쐻占쎈윞占쎄퐶癲ル슪�삕嶺뚮―�돪�뜮�빆�돺�뜝�룞�삕占쎈즰�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭒占쎈뼀占쎈뼗甕겹룇�삕�뤃�쉩�쐻占쎈짗占쎌굲占쎈쐻占쎈윪�뤃轅⑤쐻占쎈윥占쏙옙�뜝�럥�맶�뜝�럥吏쀥뜝�럩援뀐옙�쐻占쎈윥�댚�엺�쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쏙옙占쎈쐻占쎈짗占쎌굲癲ル슪�삕嶺뚮슡�뫒占쎄뎡�뜝�럩堉싦펺�뮋�삕占쎄뎡癲ル슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈읁占쎈쐻占쎈윥筌앸벝�삕筌륅옙�뛾占썼쥈�뫗援뀐옙�쐻占쎈윞占쎄퐶
     iLength = i - pstList->iCurrentPosition;
-    MemCpy( pcParameter, pstList->pcBuffer + pstList->iCurrentPosition, iLength );
+    memcpy( pcParameter, pstList->pcBuffer + pstList->iCurrentPosition, iLength );
     pcParameter[ iLength ] = '\0';
 
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉�熬곣뫗占쏙옙�쐻占쎈윞占쎄퐶癲ル슪�삕嶺뚮―�돪�뜮�빆�돺�뜝�뜾紐닸�⑤㈇�렊�뜝�럥�맶�뜝�럥�쑅占쎈뙀�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝癲ル슢�뵩占쎈첍�뜝�럥�닖占쎈쐻占쎈윞占쎈릊占쎈쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쏙옙占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎄콣占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쎗�뜝�뜴�쐻�뜝占�
@@ -307,16 +307,16 @@ static void Help( const char* pcCommandBuffer )
     int iLength, iMaxCommandLength = 0;
     
     
-    Printf( "=========================================================\n" );
-    Printf( "                    MINT64 Shell Help                    \n" );
-    Printf( "=========================================================\n" );
+    printf( "=========================================================\n" );
+    printf( "                    MINT64 Shell Help                    \n" );
+    printf( "=========================================================\n" );
     
     iCount = sizeof( gs_vstCommandTable ) / sizeof( SHELLCOMMANDENTRY );
 
     // 占쎈쐻占쎈윥鸚롤껊쐻占쎈윥筌앸ŀ�쐻占쎈윪�뤃轅⑤쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞占쎈�� 占쎈쐻占쎈윥占쏙옙占쎈쐻占쎈윥�씙�뜝�럡�렊 �뜝�럥�맶�뜝�럥�쑅�뜝�럥裕됵옙�쐻占쎈윞�굜�굩�삕占쎌맶�뜝�럥�쑅�뜝�럩�젉占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥夷ⓨ뜝�럥�꽣�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲 占쎈쐻占쎈윥占쏙옙占쎈쐻占쎈짗占쎌굲癲ル슪�삕嶺뚮슡�뫒占쎄뎡�뜝�럩堉싦펺�뮋�삕占쎄뎡癲ル슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�몘嶺뚮쪇�뒻占쎌굲力놂옙沃섓옙甕겹룇�삕�뤃占썲뜝�럩援�
     for( i = 0 ; i < iCount ; i++ )
     {
-        iLength = kStrLen( gs_vstCommandTable[ i ].pcCommand );
+        iLength = strlen( gs_vstCommandTable[ i ].pcCommand );
         if( iLength > iMaxCommandLength )
         {
             iMaxCommandLength = iLength;
@@ -326,21 +326,21 @@ static void Help( const char* pcCommandBuffer )
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슣鍮볩옙肉ε뜝�럩留띰옙�쐻占쎈윥筌욎�λ쐻占쎈윪�뤃轅곗녇占쎄틓占쎈뮛�뜝�럥�뿭占쎈쐻占쎈윪�뤃占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
     for( i = 0 ; i < iCount ; i++ )
     {
-        Printf( "%s", gs_vstCommandTable[ i ].pcCommand );
+        printf( "%s", gs_vstCommandTable[ i ].pcCommand );
         GetCursor( &iCursorX, &iCursorY );
         SetCursor( iMaxCommandLength, iCursorY );
-        Printf( "  - %s\n", gs_vstCommandTable[ i ].pcHelp );
+        printf( "  - %s\n", gs_vstCommandTable[ i ].pcHelp );
 
         // 占쎌녇占쎄틓占쎈뮛�뜝�럥占쎈뛽�궔�뜝�룞彛쒙옙維��맱袁��쐻占쎈윥占쎈쟼占쎈쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅�뜝�럡�꺓 占쎌녇占쎄틓占쎈뮛�뜝�럥�럯占쎈쐻占쎈윪�몭�궪�삕占쎄뎡占쎈쎗�뜝�뜴�쐻�뜝占� 占쎈쐻占쎈윥占쎈듋�뜝�럥�뇢�뜝�럥�뿮�뜝�럩紐앭뜝�럥�맶�뜝�럥�쑅�뜏類㏃삕 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥筌앹뇯�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�젆怨⑸쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥壤쏉옙 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭒�뜝�럡�돸占쎈쐻占쎈윞占쎈쑆占쎈쐻占쎈윞占쎌삏占쎈㎟熬곎딆굲�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占�
         if( ( i != 0 ) && ( ( i % 20 ) == 0 ) )
         {
-            Printf( "Press any key to continue... ('q' is exit) : " );
+            printf( "Press any key to continue... ('q' is exit) : " );
             if( GetCh() == 'q' )
             {
-                Printf( "\n" );
+                printf( "\n" );
                 break;
             }        
-            Printf( "\n" );
+            printf( "\n" );
         }
     }
 }
@@ -367,26 +367,26 @@ static void UsbReadSector( const char* pcParameterBuffer )
 	{
 
 		Sleep(10);
-	    Printf("UsbReadSector Called usb_msd_count %s\n",pcParameterBuffer);
+	    printf("UsbReadSector Called usb_msd_count %s\n",pcParameterBuffer);
 
-	    MemSet(buffer,0,1024);
+	    memset(buffer,0,1024);
 
 	    disk_t *disk = GetDisk(0);
 	    if(disk == 0)
 	    	return;
 
-	    Printf("disk 0 Addr = %q\n",disk);
-	    Printf("disk 0 Sector Size = %q\n",disk->size);
-	    Printf("disk 0 Sector Name = %s\n",disk->port->name);
+	    printf("disk 0 Addr = %q\n",disk);
+	    printf("disk 0 Sector Size = %q\n",disk->size);
+	    printf("disk 0 Sector Name = %s\n",disk->port->name);
 
 
 	    int j = 0;
 	    for(j = 0 ; j<10;j++)
 	    {
-	    	 MemSet(buffer,0,1024);
+	    	 memset(buffer,0,1024);
 
 	    	usb_readSectors(j,buffer,1,disk);
-		    Printf("read buff %d\n",buffer[0]);
+		    printf("read buff %d\n",buffer[0]);
 
 		    Sleep(10);
 	    }
@@ -407,19 +407,19 @@ static void ShowUSBInfo( const char* pcParameterBuffer )
     {
         usb_printDeviceList();
         VFS_PrintVolumes();
-        Printf("Safe removal: usbinfo eject <drive:>\n");
+        printf("Safe removal: usbinfo eject <drive:>\n");
         return;
     }
-    if (strlen(pcParameterBuffer) != 8 || MemCmp(pcParameterBuffer, "eject ", 6) != 0 ||
+    if (strlen(pcParameterBuffer) != 8 || memcmp(pcParameterBuffer, "eject ", 6) != 0 ||
         pcParameterBuffer[7] != ':')
     {
-        Printf("Usage: usbinfo [eject <drive:>]\n");
+        printf("Usage: usbinfo [eject <drive:>]\n");
         return;
     }
     if (VFS_EjectUSB(pcParameterBuffer[6]))
-        Printf("USB drive %c: is safe to unplug.\n", pcParameterBuffer[6]);
+        printf("USB drive %c: is safe to unplug.\n", pcParameterBuffer[6]);
     else
-        Printf("USB eject failed: drive unavailable or cache flush failed.\n");
+        printf("USB eject failed: drive unavailable or cache flush failed.\n");
 }
 
 static void Ftp( const char* pcParameterBuffer )
@@ -437,17 +437,17 @@ static void UsbWriteSector( const char* pcParameterBuffer )
 	    //ClearScreen();
 
 
-	    Printf("UsbWriteSector Called usb_msd_count %s\n",pcParameterBuffer);
+	    printf("UsbWriteSector Called usb_msd_count %s\n",pcParameterBuffer);
 	    static char outbuffer[1024];
-	    MemSet(outbuffer,0,1024);
+	    memset(outbuffer,0,1024);
 
 	    disk_t *disk = GetDisk(0);
 	   	    if(disk == 0)
 	   	    	return;
 
-	    Printf("disk 0 Addr = %q\n",disk);
-	    Printf("disk 0 Sector Size = %q\n",disk->size);
-	    Printf("disk 0 Sector Name = %s\n",disk->port->name);
+	    printf("disk 0 Addr = %q\n",disk);
+	    printf("disk 0 Sector Size = %q\n",disk->size);
+	    printf("disk 0 Sector Name = %s\n",disk->port->name);
 
 
 	    int k;
@@ -457,7 +457,7 @@ static void UsbWriteSector( const char* pcParameterBuffer )
 		    usb_writeSectors(k,outbuffer,1,disk);
 		    BlockDev_DropCache();
 
-		    Printf("buff %s\n",outbuffer);
+		    printf("buff %s\n",outbuffer);
 
 		    Sleep(10);
 
@@ -469,7 +469,7 @@ static void UsbWriteSector( const char* pcParameterBuffer )
  */
 static void ShowTotalRAMSize( const char* pcParameterBuffer )
 {
-    Printf( "Total RAM Size = %d MB\n", GetTotalRAMSize() );
+    printf( "Total RAM Size = %d MB\n", GetTotalRAMSize() );
 }
 
 /**
@@ -477,21 +477,21 @@ static void ShowTotalRAMSize( const char* pcParameterBuffer )
  */
 static void Shutdown( const char* pcParamegerBuffer )
 {
-    Printf( "System Shutdown Start...\n" );
+    printf( "System Shutdown Start...\n" );
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉뀐옙�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮�엪�삕占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�맶�뜝�럥吏쀥뜝�럩援� 占쎌녇占쎄틓占쎈뮦�뜝�럩援뀐옙�쐻占쎈윪占쎄샵�뜝�럥�맶�뜝�럥吏쀥뜝�럩援뀐┼�슢理먩쾮�엪�삕占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥夷ⓨ뜝�럩紐긷뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐻占쎈윞占쎈쭡占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럡�뜦�뜝�럥占쎌꼻�삕占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦룂�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈짗占쎌굲占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윥筌μ렱�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쎗�뜝�뜴�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻占쎈짗占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥夷⑨옙�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윞占쎈뼃占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉��뜝�럩�뭶�뜝�럥裕뗰옙�쐻占쎈윥占쎌넅占쎈쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�썒占쏙옙寃뉒뙴紐꾨뼧�뜝�럩�꼥�뜝�럡�궚�뤃占�
-    Printf( "Cache Flush... ");
+    printf( "Cache Flush... ");
 /*    if( FlushFileSystemCache() == TRUE )
     {
-        Printf( "Pass\n" );
+        printf( "Pass\n" );
     }
     else
     {
-        Printf( "Fail\n" );
+        printf( "Fail\n" );
     }
     */
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�럩�돸占쎌굲�뜝�럥�뉛옙�쐺獄�袁る쭟�뜝�럩援꿨뜝�럥�럸占쎈쐻占쎈쑕占쎌맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥裕뉛쫲�냲�삕�윜諛잙쳛占쎄뎡占쎈쎗�뜝�룞�삕�맱�슱�삕占쎈츐占쎈쐻占쎈윥占쎄퐥占쎈쐻占쎈윞�굜�굩�삕占쎌맶�뜝�럥�쑋嶺뚮쪇짹占쎌맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥鍮앶뇦猿뗫닑占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥筌뚳옙 PC�뜝�럥�맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞占쎈륵占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮�엪�삕占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞占쎄틮
-    Printf( "Press Any Key To Reboot PC..." );
+    printf( "Press Any Key To Reboot PC..." );
     GetCh();
     Reboot();
 }
@@ -504,7 +504,7 @@ static void MeasureProcessorSpeed( const char* pcParameterBuffer )
     int i;
     QWORD qwLastTSC, qwTotalTSC = 0;
         
-    Printf( "Now Measuring." );
+    printf( "Now Measuring." );
     
     // 10�뜝�럥�맶�뜝�럥�쑅櫻뗫봾履뗰옙�굲�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슣�돵�뜝�떥�궡留띰옙�쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎈폆 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄쏆옓爾쎾뜝�럡�렊占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞占쏙옙占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃轅⑤쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럡�뜦占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜮節낅쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�맱占� 占쎈쐻占쎈윥占쎈닖占쎈쐻占쎈윞占쎈�뤄옙�쐻占쎈윪繹먮낑�삕占쎌맶�뜝�럥�쑅�뜏類쏅즵占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌끍�뜝�럥�맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈쐻占쎈윥筌μ렱�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻占쎈짗占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎈옘 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�맱猷잙쐻占쎈윪占쎈츐占쎈쐻占쎈윥�뙴湲븍쐪筌먲퐢占썲뜝�럥�뒌�뜝�럥�맶�뜝�럥�몧�뜝�럩留띰옙�쐻占쎈윥占쎌맽占쎈쐻占쎈윥壤쏅퀫�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥���뜝�떥�궡留띰옙�쐻占쎈윥占쎌몗癲ル슣鍮뽩뜝�럥흮占쎄뎡癲ル슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥鸚롤껊쐻占쎈윥筌앷엥�쐻占쎈윥�댚占썲뜝�럥�맶�뜝�럥�쑋�뜝�럩�젲占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪獄��뼃�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝癲ル슢�뀖獄��씛�삕占쎈츐占쎈쐻占쎈윥占쎌넅占쎈쐻占쎈윪�뤃占� 占쎌녇占쎄틓占쎈뤁�뜝�룞�삕占쎈쇀疫뀀８�맶�뜝�럥�쑋�뜝�럩議�
     DisableInterrupt();    
@@ -514,13 +514,13 @@ static void MeasureProcessorSpeed( const char* pcParameterBuffer )
         WaitUsingDirectPIT( MSTOCOUNT( 50 ) );
         qwTotalTSC += ReadTSC() - qwLastTSC;
 
-        Printf( "." );
+        printf( "." );
     }
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃轅⑤쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싦펺�뮋�삕占쎄뎡占쎈쐻占쎈윥�몭琯�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭒占쎈뼀占쎈뼠占쎌맶�뜝�럥�쑅�뜝�럥�렅
     InitializePIT( MSTOCOUNT( 1 ), TRUE );
     EnableInterrupt();
     
-    Printf( "\nCPU Speed = %d MHz\n", qwTotalTSC / 10 / 1000 / 1000 );
+    printf( "\nCPU Speed = %d MHz\n", qwTotalTSC / 10 / 1000 / 1000 );
 }
 
 /**
@@ -536,9 +536,9 @@ static void ShowDateAndTime( const char* pcParameterBuffer )
     ReadRTCTime( &bHour, &bMinute, &bSecond );
     ReadRTCDate( &wYear, &bMonth, &bDayOfMonth, &bDayOfWeek );
     
-    Printf( "Date: %d/%d/%d %s, ", wYear, bMonth, bDayOfMonth,
+    printf( "Date: %d/%d/%d %s, ", wYear, bMonth, bDayOfMonth,
              ConvertDayOfWeekToString( bDayOfWeek ) );
-    Printf( "Time: %d:%d:%d\n", bHour, bMinute, bSecond );
+    printf( "Time: %d:%d:%d\n", bHour, bMinute, bSecond );
 }
 
 /**
@@ -558,25 +558,25 @@ static void ChangeTaskPriority( const char* pcParameterBuffer )
     GetNextParameter( &stList, vcPriority );
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛�뜝�럩紐긷뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉��뜝�럩�뭶�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윥�뜝�뜦�뙔占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌맽占쎈쐻占쎈윥壤쏉옙 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥筌묒꼪�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝癲ル슢�뵩占쏙옙�뜝�럩援뀐┼�슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄쏆옓爾쎾뜝�럡�렊占쎈쐻占쎈윥占쎈듋�뜝�럥�뇢�솻洹⑥삕�뜝�럡�렊
-    if( MemCmp( vcID, "0x", 2 ) == 0 )
+    if( memcmp( vcID, "0x", 2 ) == 0 )
     {
-        qwID = AToI( vcID + 2, 16 );
+        qwID = atoi_radix( vcID + 2, 16 );
     }
     else
     {
-        qwID = AToI( vcID, 10 );
+        qwID = atoi_radix( vcID, 10 );
     }
     
-    bPriority = AToI( vcPriority, 10 );
+    bPriority = atoi_radix( vcPriority, 10 );
     
-    Printf( "Change Task Priority ID [0x%q] Priority[%d] ", qwID, bPriority );
+    printf( "Change Task Priority ID [0x%q] Priority[%d] ", qwID, bPriority );
     if( ChangePriority( qwID, bPriority ) == TRUE )
     {
-        Printf( "Success\n" );
+        printf( "Success\n" );
     }
     else
     {
-        Printf( "Fail\n" );
+        printf( "Fail\n" );
     }
 }
 
@@ -601,7 +601,7 @@ static void ShowTaskList( const char* pcParameterBuffer )
         iTotalTaskCount += GetTaskCount( GetOnlineAPICIDByIndex( i ) );
     }
     
-    Printf( "================= Task Total Count [%d] =================\n", 
+    printf( "================= Task Total Count [%d] =================\n", 
              iTotalTaskCount );
     
     // �뜝�럥�맶�뜝�럥�쐾�뜝�룞�삕占쎈쐻占쎈윞�뙼占쏙옙�쐻占쎈윪占쎈츛占쎈쐻占쎈윞占쎈쭡占쎈쐻占쎈윥鸚롤껊쐻占쎈윥筌앸ŀ�쐻占쎈윪�뤃占� 2占쎈쐻占쎈윥鸚롤껊쐻占쎈윥筌앸ŀ�쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌맽癲ル슢�뵯�뜝�룞�맊占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싦펺�맟鍮듿뜝�뜴�뒙占쎈낄嫄쇿뜝�럡�렊 占쎈쐻占쎈윥鸚롤껊쐻占쎈윥筌앸ŀ�쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�뤈�뜝�럩援뀐옙�쐻占쎈윥�댆�뿥�쐻占쎈윪�뤃轅⑺벖占쎌돳�몭�뉖눀�솒占썹댚恝�삕占쎌맶�뜝�럥�쑋嶺뚮쪋�삕 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁⑹굲占쎈쐻占쎈윥�댚管�뒍甕곗슦�뒭占쎄뎡 占쎈쐻占쎈윥鸚롤껊쐻占쎈윥筌앸뱺�쐪筌먲퐢猷뤷뜝�럩援뀐옙�쐻占쎈윥�눧袁ъ삕占쎌맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
@@ -613,26 +613,26 @@ static void ShowTaskList( const char* pcParameterBuffer )
             WORD bAPIC = GetOnlineAPICIDByIndex( i );
             if( ( i != 0 ) && ( ( i % 4 ) == 0 ) )
             {
-                Printf( "\n" );
+                printf( "\n" );
             }
             
-            SPrintf( vcBuffer, "Core %d : %d", ( int ) bAPIC, GetTaskCount( bAPIC ) );
-            Printf( vcBuffer );
+            sprintf( vcBuffer, "Core %d : %d", ( int ) bAPIC, GetTaskCount( bAPIC ) );
+            printf( vcBuffer );
             
             // �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨뺤탶占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻占쎈쑕占쎌맶�뜝�럥�몘力놂옙占쎄덩占쎌굲�뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�룞�맔占쎌굲�뜝�럩留띰옙�쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� �뜝�럥�맶�뜝�럥�몘力놂옙�뜝�뜾逾볠�ⓦ끉�굲占쎈쐻占쎈윥占쎈뮝�뜝�럥鍮껓옙�쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅占쎈쨨�뜝占� 占쎌녇占쎄틓占쎈뮛�뜝�럥占쎈뛽�궔�뜝�뜴�쐻占쎈쑟�빊占쏙옙紐댐옙援욑옙援� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐻占쎈윪獄��궍�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룲�뜝�럩�읁占쎈쐻占쎈윥筌앸떣�쐻占쎈짗占쎌굲嚥싳쉶瑗э옙�뒭占쎄뎡 占쎌녇占쎄틓占쎈뮦�뜝�럩援꿨뜝�럥苑좑옙�뫅�맊�댚諛㏓쐻占쎈윪�뤃占�
-            iRemainLength = 19 - kStrLen( vcBuffer );
-            MemSet( vcBuffer, ' ', iRemainLength );
+            iRemainLength = 19 - strlen( vcBuffer );
+            memset( vcBuffer, ' ', iRemainLength );
             vcBuffer[ iRemainLength ] = '\0';
-            Printf( vcBuffer );
+            printf( vcBuffer );
         }
         
-        Printf( "\nPress any key to continue... ('q' is exit) : " );
+        printf( "\nPress any key to continue... ('q' is exit) : " );
         if( GetCh() == 'q' )
         {
-            Printf( "\n" );
+            printf( "\n" );
             return ;
         }
-        Printf( "\n\n" );
+        printf( "\n\n" );
     }
     
     for( i = 0 ; i < TASK_MAXCOUNT ; i++ )
@@ -644,21 +644,21 @@ static void ShowTaskList( const char* pcParameterBuffer )
             // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛�뜝�럩紐긷뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉��뜝�럩�뭺嶺뚮슢�꺏占쎌굲占쎈쇀占쎈탟占쎌굲�뜝�럡�렊 6占쎈쐻占쎈윥鸚롤껊쐻占쎈윥筌앸ŀ�쐻占쎈윪�뤃占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨뺤탶占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗傭��끉猷딉옙�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�걫�뜝�럥堉ｏ옙鍮듿뜝�뜴�쐻占쎈윪�억옙占쎈쐻占쎈윪筌띻쒀�삕占쎌맶�뜝�럥�쑅�뜝�럥�젵, �뜝�럥�맶�뜝�럥�몘嶺뚮쪇�뒻占쎌굲力놂옙沃섓퐢�맶�뜝�럥�쐾�뜝�럥堉� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛�뜝�럩紐긷뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉�占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪占쎌죧占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭟�뜝�럩援뀐옙�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윞�꽴�떣�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮�엪�삕占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢�뵯筌띿옃鍮듿뜝�뜴�쐻占쎈윪占쎈쨮占쎈쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎈옘�뜝�럥�맶�뜝�럥�쐾占쎈쇊�뜝�뜴�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎈し癲ル슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞占쎄섐占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉뀐옙�굲
             if( ( iCount != 0 ) && ( ( iCount % 6 ) == 0 ) )
             {
-                Printf( "Press any key to continue... ('q' is exit) : " );
+                printf( "Press any key to continue... ('q' is exit) : " );
                 if( GetCh() == 'q' )
                 {
-                    Printf( "\n" );
+                    printf( "\n" );
                     break;
                 }
-                Printf( "\n" );
+                printf( "\n" );
             }
             
-            Printf( "[%d] Task ID[0x%Q], Priority[%d], Flags[0x%Q], Thread[%d]\n", 1 + iCount++,
+            printf( "[%d] Task ID[0x%Q], Priority[%d], Flags[0x%Q], Thread[%d]\n", 1 + iCount++,
                      pstTCB->stLink.qwID, GETPRIORITY( pstTCB->qwFlags ), 
                      pstTCB->qwFlags, GetListCount( &( pstTCB->stChildThreadList ) ) );
-            Printf( "    Core ID[0x%X] CPU Affinity[0x%X]\n", pstTCB->bAPICID,
+            printf( "    Core ID[0x%X] CPU Affinity[0x%X]\n", pstTCB->bAPICID,
                      pstTCB->bAffinity );
-            Printf( "    Parent PID[0x%Q], Memory Address[0x%Q], Size[0x%Q]\n",
+            printf( "    Parent PID[0x%Q], Memory Address[0x%Q], Size[0x%Q]\n",
                     pstTCB->qwParentProcessID, pstTCB->pvMemoryAddress, pstTCB->qwMemorySize );
         }
     }
@@ -680,13 +680,13 @@ static void KillTask( const char* pcParameterBuffer )
     GetNextParameter( &stList, vcID );
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛�뜝�럩紐긷뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉��뜝�럩�뮲�뜝�럩援뀐┼�슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅占쎈빝占쎌돥占쎌맶�뜝�럥�쐾�뜝�럡�꺎�솾�꺂�뒩�뜮占썲뜝�럩援�
-    if( MemCmp( vcID, "0x", 2 ) == 0 )
+    if( memcmp( vcID, "0x", 2 ) == 0 )
     {
-        qwID = AToI( vcID + 2, 16 );
+        qwID = atoi_radix( vcID + 2, 16 );
     }
     else
     {
-        qwID = AToI( vcID, 10 );
+        qwID = atoi_radix( vcID, 10 );
     }
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쎗�뜝�룞�삕占쎈옌�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈쐻占쎈윪占쎌죧 ID占쎌녇占쎄틓占쎈뮛�뜝�럥�뿭占쎈쐻占쎈윪�뤃占� �뜝�럥�맶�뜝�럥�쑅占쎈빝占쎌돥占쎌맶�뜝�럥�쐾�뜝�럡�꺎�솾�꺂�뒩�뜮戮녹삕占쎈뼒占쎈쐻占쎈윪�뤃轅⑤쐻占쎈윥占쏙옙�뜝�럥�맶�뜝�럥�몧�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦룂�굲 占쎈쐻占쎈윥占쎈듋�뜝�럥�뇢�뜝�럥�뿮�뜝�럩紐앭뜝�럥�맶�뜝�럥�쑅�뜏類㏃삕
@@ -698,19 +698,19 @@ static void KillTask( const char* pcParameterBuffer )
         // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮�엪�삕占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�맶�뜝�럥吏쀥뜝�럩援� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�맶�뜝�럥�쑅占쎈쐻占쎈짗占쎌굲占쎈쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅嶺뚋뀀쳹占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쎗�뜝�룞�삕�맱�슱�삕占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦룂�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪鈺곕끀�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윥占쎈떈
         if( ( ( qwID >> 32 ) != 0 ) && ( ( pstTCB->qwFlags & TASK_FLAGS_SYSTEM ) == 0x00 ) )
         {
-            Printf( "Kill Task ID [0x%q] ", qwID );
+            printf( "Kill Task ID [0x%q] ", qwID );
             if( ( Win32_KillProcessOfTask( qwID ) == TRUE ) || ( EndTaskSafely( qwID ) == TRUE ) )
             {
-                Printf( "Success\n" );
+                printf( "Success\n" );
             }
             else
             {
-                Printf( "Fail\n" );
+                printf( "Fail\n" );
             }
         }
         else
         {
-            Printf( "Task does not exist or task is system task\n" );
+            printf( "Task does not exist or task is system task\n" );
         }
     }
     // �뜝�럥�맶�뜝�럥�쐾�뜝�룞�삕�뜝�럥�맶�뜝�럥�쐾�뜝�럡�맰�뜝�럥�맶�뜝�럥�쐾�뜝�럡�떓 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲꾧퀗�뫒�뜝�룞�삕�뜝�럩援뀐옙�쐻占쎈윥�댚�엺�쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럥�맶�뜝�럥�몧�뜝�럩留띰옙�쐻占쎈윥占쎌몝癲ル슢履뗰옙�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛�뜝�럩紐긷뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉��뜝�럩�뮲�뜝�럩援뀐┼�슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪鈺곕끀�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윥占쎈떈占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻占쎈쑕占쎌맶�뜝�럥�몘力놂옙占쎄덩占쎌굲�뜝�럡�렊 占쎌녇占쎄틓占쎈뮛�뜝�럥占쎈뛽�궔�뜝�뜴�쐻占쎈쑟占쎌럸占쎈쐻占쎈쑕占쎌맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛�뜝�럩紐긷뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉�占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅占쎈빝占쎌돥占쎌맶�뜝�럥�쐾�뜝�럡�꺎�솾�꺂�뒩�뜮占썲뜝�럩援�
@@ -724,14 +724,14 @@ static void KillTask( const char* pcParameterBuffer )
             // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮�엪�삕占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�맶�뜝�럥吏쀥뜝�럩援� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�맶�뜝�럥�쑅占쎈쐻占쎈짗占쎌굲占쎈쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅嶺뚋뀀쳹占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쎗�뜝�룞�삕�맱�슱�삕占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦룂�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�룞�삕占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪鈺곤옙 占쎌녇占쎄틓占쎈뮛�뜝�럥占쎈뛽�궔�뜝�룞彛쒙옙維��맱袁��쐻占쎈윥占쎈쟼占쎈쐻占쎈윪�뤃轅⑤쐻占쎈윞占쎈쑆占쎈쐻占쎈윥占쎈쟼占쎈쐻占쎈윪�뤃轅⑤쐻占쎈윥�뜮�빢�삕占쎌맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪鈺곕끀�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윥占쎈떈
             if( ( ( qwID >> 32 ) != 0 ) && ( ( pstTCB->qwFlags & TASK_FLAGS_SYSTEM ) == 0x00 ) )
             {
-                Printf( "Kill Task ID [0x%q] ", qwID );
+                printf( "Kill Task ID [0x%q] ", qwID );
                 if( ( Win32_KillProcessOfTask( qwID ) == TRUE ) || ( EndTaskSafely( qwID ) == TRUE ) )
                 {
-                    Printf( "Success\n" );
+                    printf( "Success\n" );
                 }
                 else
                 {
-                    Printf( "Fail\n" );
+                    printf( "Fail\n" );
                 }
             }
         }
@@ -747,7 +747,7 @@ static void CPULoad( const char* pcParameterBuffer )
     char vcBuffer[ 50 ];
     int iRemainLength;
     
-    Printf( "================= Processor Load =================\n" ); 
+    printf( "================= Processor Load =================\n" ); 
     
     // 占쎈쐻占쎈윥鸚롤껊쐻占쎈윥筌앸ŀ�쐻占쎈윪�뤃占� �뜝�럥�맶�뜝�럥�쐾�뜝�룞�삕占쎈쐻占쎈윞�뙼占쏙옙�쐻占쎈윪占쎈츛占쎈쐻占쎈윞占쎈쭡 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁⑹굲占쎈쐻占쎈윥�댚管�뒍甕곗슦�뒭占쎄뎡 �뜝�럥�맶�뜝�럥�쐾占쎈쇊�뜝�뜴�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃轅⑤쐻占쎈윥占쏙옙�뜝�럥�맶�뜝�럥吏쀥뜝�럩援뀐┼�슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
     for( i = 0 ; i < GetOnlineProcessorCount() ; i++ )
@@ -755,19 +755,19 @@ static void CPULoad( const char* pcParameterBuffer )
         WORD bAPIC = GetOnlineAPICIDByIndex( i );
         if( ( i != 0 ) && ( ( i % 4 ) == 0 ) )
         {
-            Printf( "\n" );
+            printf( "\n" );
         }
         
-        SPrintf( vcBuffer, "Core %d : %d%%", ( int ) bAPIC, GetProcessorLoad( bAPIC ) );
-        Printf( "%s", vcBuffer );
+        sprintf( vcBuffer, "Core %d : %d%%", ( int ) bAPIC, GetProcessorLoad( bAPIC ) );
+        printf( "%s", vcBuffer );
         
         // �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨뺤탶占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻占쎈쑕占쎌맶�뜝�럥�몘力놂옙占쎄덩占쎌굲�뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�룞�맔占쎌굲�뜝�럩留띰옙�쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� �뜝�럥�맶�뜝�럥�몘力놂옙�뜝�뜾逾볠�ⓦ끉�굲占쎈쐻占쎈윥占쎈뮝�뜝�럥鍮껓옙�쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅占쎈쨨�뜝占� 占쎌녇占쎄틓占쎈뮛�뜝�럥占쎈뛽�궔�뜝�뜴�쐻占쎈쑟�빊占쏙옙紐댐옙援욑옙援� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐻占쎈윪獄��궍�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룲�뜝�럩�읁占쎈쐻占쎈윥筌앸떣�쐻占쎈짗占쎌굲嚥싳쉶瑗э옙�뒭占쎄뎡 占쎌녇占쎄틓占쎈뮦�뜝�럩援꿨뜝�럥苑좑옙�뫅�맊�댚諛㏓쐻占쎈윪�뤃占�
-        iRemainLength = 19 - kStrLen( vcBuffer );
-        MemSet( vcBuffer, ' ', iRemainLength );
+        iRemainLength = 19 - strlen( vcBuffer );
+        memset( vcBuffer, ' ', iRemainLength );
         vcBuffer[ iRemainLength ] = '\0';
-        Printf( vcBuffer );
+        printf( vcBuffer );
     }
-    Printf( "\n" );
+    printf( "\n" );
 }
 
 // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�럥逾껓옙�굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧袁ъ삕占쎌맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈읁占쎈쐻占쎈윥筌앸뱺�쐪筌먲퐢�젿�뜝�럥堉녶뜝�럥�맶�뜝�럥�몧�뜝�럩留띰옙�쐻占쎈윥占쎌몗癲ル슢理먩쾮�엪�삕占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�럩�돸占쎌굲占쎌젂占쎈쳟占쎌굲占쎌넂�뜝�룞�삕�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝癲ル슢�뵩占쎈㎉�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻�뜝占� 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄쏆옓爾쎾뜝�럡�렊占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧占�
@@ -837,7 +837,7 @@ static void MatrixProcess( void )
         Sleep( kRandom() % 5 + 5 );
     }
     
-    Printf( "%d Thread is created\n", i );
+    printf( "%d Thread is created\n", i );
 
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�럩�돸占쎌굲嶺뚮슢�꺏占쎌굲占쎈쇀占쎈탟占쎌굲�뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럡�뜦占쎈쐻占쎈짗占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈쐻占쎈윪雅뚮짘�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎈즼占쎌녇占쎄틓占쎈뮛�뜝�럥踰⑨옙�굲�뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�맱猷잙쐻占쎈윪占쎈츐占쎈쐻占쎈윥�뙴湲븍쐪筌먲퐢占썲뜝�럥�뒌�뜝�럥�맶�뜝�럥�몧�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦룂�굲 �뜝�럥�맶�뜝�럥�쑅占쎈빝占쎌돥占쎌맶�뜝�럥�쐾�뜝�럡�꺎�솾�꺂�뒩�뜮占썲뜝�럩援�
     GetCh();
@@ -854,7 +854,7 @@ static void ShowMatrix( const char* pcParameterBuffer )
                               ( QWORD ) MatrixProcess, TASK_LOADBALANCINGID );
     if( pstProcess != NULL )
     {
-        Printf( "Matrix Process [0x%Q] Create Success\n" );
+        printf( "Matrix Process [0x%Q] Create Success\n" );
 
         // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛�뜝�럩紐긷뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉��뜝�럩�뭺嶺뚮슢�꺏占쎌굲占쎈쇀占쎈탟占쎌굲�뜝�럡�렊 �뜝�럥�맶�뜝�럥�쑅占쎈빝占쎌돥占쎌맶�뜝�럥�쐾�뜝�럡�꺎�솾�꺂�뒩�뜮占썲뜝�럩援� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗傭��끉猷딉옙�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�걫�뜝�럥堉ｏ옙留긺솒�굦�꼥占쎈쐻占쎈짗占쎌굲�뜝�럥痢㏆옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃轅⑤쐻占쎈윥占쏙옙占쎈쐻占쎈윥�씙�뜝�럡�렊
         while( ( pstProcess->stLink.qwID >> 32 ) != 0 )
@@ -864,7 +864,7 @@ static void ShowMatrix( const char* pcParameterBuffer )
     }
     else
     {
-        Printf( "Matrix Process Create Fail\n" );
+        printf( "Matrix Process Create Fail\n" );
     }
 }
 
@@ -878,13 +878,13 @@ static void ShowDyanmicMemoryInformation( const char* pcParameterBuffer )
     GetDynamicMemoryInformation( &qwStartAddress, &qwTotalSize, &qwMetaSize, 
             &qwUsedSize );
 
-    Printf( "============ Dynamic Memory Information ============\n" );
-    Printf( "Start Address: [0x%Q]\n", qwStartAddress );
-    Printf( "Total Size:    [0x%Q]byte, [%d]MB\n", qwTotalSize, 
+    printf( "============ Dynamic Memory Information ============\n" );
+    printf( "Start Address: [0x%Q]\n", qwStartAddress );
+    printf( "Total Size:    [0x%Q]byte, [%d]MB\n", qwTotalSize, 
             qwTotalSize / 1024 / 1024 );
-    Printf( "Meta Size:     [0x%Q]byte, [%d]KB\n", qwMetaSize, 
+    printf( "Meta Size:     [0x%Q]byte, [%d]KB\n", qwMetaSize, 
             qwMetaSize / 1024 );
-    Printf( "Used Size:     [0x%Q]byte, [%d]KB\n", qwUsedSize, qwUsedSize / 1024 );
+    printf( "Used Size:     [0x%Q]byte, [%d]KB\n", qwUsedSize, qwUsedSize / 1024 );
 }
 
 /**
@@ -898,29 +898,29 @@ static void ShowHDDInformation( const char* pcParameterBuffer )
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻占쎈짗占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥夷⑨옙�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윞占쎈뼃占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉��뜝�럩�뭶�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪占쎌죧占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭟�뜝�럩援뀐옙�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉뀐옙�굲占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲
     if( GetHDDInformation( &stHDD ) == FALSE )
     {
-        Printf( "HDD Information Read Fail\n" );
+        printf( "HDD Information Read Fail\n" );
         return ;
     }        
     
-    Printf( "============ Primary Master HDD Information ============\n" );
+    printf( "============ Primary Master HDD Information ============\n" );
     
     // 占쎌녇占쎄틓占쎈뮛�뜝�럥占쎈뛽�궔�뜝�뜴�쐻占쎈쑕占쎌맶�뜝�럥�쑋嶺뚮쪋�삕 占쎈쐻占쎈윥占쎄틦�뜝�뜦維�甕곗쥜�삕筌띾돍�삕占쎌맶�뜝�럥�쐾�뜝�럥猷� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
-    MemCpy( vcBuffer, stHDD.vwModelNumber, sizeof( stHDD.vwModelNumber ) );
+    memcpy( vcBuffer, stHDD.vwModelNumber, sizeof( stHDD.vwModelNumber ) );
     vcBuffer[ sizeof( stHDD.vwModelNumber ) - 1 ] = '\0';
-    Printf( "Model Number:\t %s\n", vcBuffer );
+    printf( "Model Number:\t %s\n", vcBuffer );
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮�굩�삕占쎄뎡�뜝�럩堉뷂옙爰뗥뜝�럩援뀐옙�쐻占쎈윥占쎈뭸占쎈쐻占쎈윞占쎈뙃 占쎈쐻占쎈윥占쎄틦�뜝�뜦維�甕곗쥜�삕筌띾돍�삕占쎌맶�뜝�럥�쐾�뜝�럥猷� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
-    MemCpy( vcBuffer, stHDD.vwSerialNumber, sizeof( stHDD.vwSerialNumber ) );
+    memcpy( vcBuffer, stHDD.vwSerialNumber, sizeof( stHDD.vwSerialNumber ) );
     vcBuffer[ sizeof( stHDD.vwSerialNumber ) - 1 ] = '\0';
-    Printf( "Serial Number:\t %s\n", vcBuffer );
+    printf( "Serial Number:\t %s\n", vcBuffer );
 
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎈쾷占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥夷⑨옙�쐻�뜝占�, 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럩�쟼�넭怨롫봿援꿨뜝�럩堉뷂옙�렱�쐻占쎈쑆泳�占썹뵓怨쀬쪣占쎌굲嶺뚮엪�삕, 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럩�쟼�넭怨롫봿援꿨뜝�럩堉뷂옙�렱�쐻占쎈쑆泳�占썹뵓怨쀬쪣占쎌굲嶺뚮엪�삕 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럩�쟼占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뙴酉대쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌끍 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧袁ъ삕占쎌맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
-    Printf( "Head Count:\t %d\n", stHDD.wNumberOfHead );
-    Printf( "Cylinder Count:\t %d\n", stHDD.wNumberOfCylinder );
-    Printf( "Sector Count:\t %d\n", stHDD.wNumberOfSectorPerCylinder );
+    printf( "Head Count:\t %d\n", stHDD.wNumberOfHead );
+    printf( "Cylinder Count:\t %d\n", stHDD.wNumberOfCylinder );
+    printf( "Sector Count:\t %d\n", stHDD.wNumberOfSectorPerCylinder );
     
     // �뜝�럥�맶�뜝�럥�쑅櫻뗫봾履뗰옙�굲�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뙴酉대쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌끍 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
-    Printf( "Total Sector:\t %d Sector, %dMB\n", stHDD.dwTotalSectors, 
+    printf( "Total Sector:\t %d Sector, %dMB\n", stHDD.dwTotalSectors, 
             stHDD.dwTotalSectors / 2 / 1024 );*/
 }
 
@@ -943,17 +943,17 @@ static void ReadSector( const char* pcParameterBuffer )
     if( ( GetNextParameter( &stList, vcLBA ) == 0 ) ||
         ( GetNextParameter( &stList, vcSectorCount ) == 0 ) )
     {
-        Printf( "ex) readsector 0(LBA) 10(count)\n" );
+        printf( "ex) readsector 0(LBA) 10(count)\n" );
         return ;
     }
-    dwLBA = AToI( vcLBA, 10 );
-    iSectorCount = AToI( vcSectorCount, 10 );
+    dwLBA = atoi_radix( vcLBA, 10 );
+    iSectorCount = atoi_radix( vcSectorCount, 10 );
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뙴酉대쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌끍 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧袁ㅼ녇占쎄틓占쎈뮛�뜝�럥�럯占쎈쐻占쎈윥獒뺚댙�삕占쎈늾占쎈쇊癰귨옙占쎄뎡 占쎌녇占쎄틓占쎈뮛�뜝�럥�뼌占쎈쐻占쎈짗占쎌굲�뜝�럥�맶�뜝�럥�쐾占쎄턀占쎄뭍占쎌맶�뜝�럥�쑅�뜝�럥�젛�뜝�럥�맶�뜝�럥�쑅嶺뚮엪�삕占쎈쐻占쎈윪�뤃轅⑤쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢�뵯筌띾벨�삕占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럩�쟼占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈읁占쎈쐻占쎈윥筌앸벝�삕占쎌��뜝�럥猶얍뜝�럥占썲뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉뀐옙�굲占쎈쐻占쎈윥占쏙옙占쎈쐻占쎈윥�씙�뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧袁��쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理볩옙�굲
     pcBuffer = AllocateMemory( iSectorCount * 512 );
     if( ReadHDDSector( TRUE, TRUE, dwLBA, iSectorCount, pcBuffer ) == iSectorCount )
     {
-        Printf( "LBA [%d], [%d] Sector Read Success~!!", dwLBA, iSectorCount );
+        printf( "LBA [%d], [%d] Sector Read Success~!!", dwLBA, iSectorCount );
         // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎄콣占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌끍 占쎈쐻占쎈윥占쎄틦�뜝�뜦維�占쎈뮝力놂옙癰귥옓�맶�뜝�럥�쑋�뛾占썽뇡�빘�굲�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈짗占쎌굲占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윥筌μ렱�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쎗�뜝�뜴�쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
         for( j = 0 ; j < iSectorCount ; j++ )
         {
@@ -961,7 +961,7 @@ static void ReadSector( const char* pcParameterBuffer )
             {
                 if( !( ( j == 0 ) && ( i == 0 ) ) && ( ( i % 256 ) == 0 ) )
                 {
-                    Printf( "\nPress any key to continue... ('q' is exit) : " );
+                    printf( "\nPress any key to continue... ('q' is exit) : " );
                     if( GetCh() == 'q' )
                     {
                         bExit = TRUE;
@@ -971,16 +971,16 @@ static void ReadSector( const char* pcParameterBuffer )
 
                 if( ( i % 16 ) == 0 )
                 {
-                    Printf( "\n[LBA:%d, Offset:%d]\t| ", dwLBA + j, i ); 
+                    printf( "\n[LBA:%d, Offset:%d]\t| ", dwLBA + j, i ); 
                 }
 
                 // 占쎌녇占쎄틓占쎈뮛�뜝�럥占쎈뛽�궔�뜝�뜴�쐻占쎈쑟�빊占쏙옙紐댐옙援욑옙援� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윞�굜占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞�뙼臾뺤삕占쎌맶�뜝�럥�쑅�뜝�럥�젛�뜝�럥�맶�뜝�럥�쑅嶺뚮씚裕わ옙�뗰옙�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윞�꽴�떣�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮�엪�삕占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻占쎈짗占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈쐻占쎈윪雅뚮냲�삕占쎌맶�뜝�럥�몘力놂옙占쎄덩占쎌굲�뜝�럡�렊 16占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭟�뜝�럩援꿨뜝�럥�맶�뜝�럥�쑅�뜝�럥�젵 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞占쎄틮占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈듋�뜝�럥�뇢�뜝�럥�뿮�뜝�럩紐앭뜝�럥�맶�뜝�럥�쑅�뜏類㏃삕 0占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쎗�뜝�뜴�쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷억옙�쐻占쎈윞�뙼占쏙옙�쐻占쎈윥筌욎�λ쐻占쎈윪�뤃轅⑤쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥筌뚮겲�벖占쎌돳�몭�띿삕占쎈뮡�뜝�럡�렊
                 bData = pcBuffer[ j * 512 + i ] & 0xFF;
                 if( bData < 16 )
                 {
-                    Printf( "0" );
+                    printf( "0" );
                 }
-                Printf( "%X ", bData );
+                printf( "%X ", bData );
             }
             
             if( bExit == TRUE )
@@ -988,11 +988,11 @@ static void ReadSector( const char* pcParameterBuffer )
                 break;
             }
         }
-        Printf( "\n" );
+        printf( "\n" );
     }
     else
     {
-        Printf( "Read Fail\n" );
+        printf( "Read Fail\n" );
     }
     
     FreeMemory( pcBuffer );
@@ -1018,11 +1018,11 @@ static void WriteSector( const char* pcParameterBuffer )
     if( ( GetNextParameter( &stList, vcLBA ) == 0 ) ||
         ( GetNextParameter( &stList, vcSectorCount ) == 0 ) )
     {
-        Printf( "ex) writesector 0(LBA) 10(count)\n" );
+        printf( "ex) writesector 0(LBA) 10(count)\n" );
         return ;
     }
-    dwLBA = AToI( vcLBA, 10 );
-    iSectorCount = AToI( vcSectorCount, 10 );
+    dwLBA = atoi_radix( vcLBA, 10 );
+    iSectorCount = atoi_radix( vcSectorCount, 10 );
 
     s_dwWriteCount++;
     
@@ -1042,10 +1042,10 @@ static void WriteSector( const char* pcParameterBuffer )
     BlockDev_DropCache();
     if( WriteHDDSector( TRUE, TRUE, dwLBA, iSectorCount, pcBuffer ) != iSectorCount )
     {
-        Printf( "Write Fail\n" );
+        printf( "Write Fail\n" );
         return ;
     }
-    Printf( "LBA [%d], [%d] Sector Write Success~!!", dwLBA, iSectorCount );
+    printf( "LBA [%d], [%d] Sector Write Success~!!", dwLBA, iSectorCount );
 
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎄콣占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌끍 占쎈쐻占쎈윥占쎄틦�뜝�뜦維�占쎈뮝力놂옙癰귥옓�맶�뜝�럥�쑋�뛾占썽뇡�빘�굲�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈짗占쎌굲占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윥筌μ렱�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쎗�뜝�뜴�쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
     for( j = 0 ; j < iSectorCount ; j++ )
@@ -1054,7 +1054,7 @@ static void WriteSector( const char* pcParameterBuffer )
         {
             if( !( ( j == 0 ) && ( i == 0 ) ) && ( ( i % 256 ) == 0 ) )
             {
-                Printf( "\nPress any key to continue... ('q' is exit) : " );
+                printf( "\nPress any key to continue... ('q' is exit) : " );
                 if( GetCh() == 'q' )
                 {
                     bExit = TRUE;
@@ -1064,16 +1064,16 @@ static void WriteSector( const char* pcParameterBuffer )
 
             if( ( i % 16 ) == 0 )
             {
-                Printf( "\n[LBA:%d, Offset:%d]\t| ", dwLBA + j, i ); 
+                printf( "\n[LBA:%d, Offset:%d]\t| ", dwLBA + j, i ); 
             }
 
             // 占쎌녇占쎄틓占쎈뮛�뜝�럥占쎈뛽�궔�뜝�뜴�쐻占쎈쑟�빊占쏙옙紐댐옙援욑옙援� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윞�굜占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞�뙼臾뺤삕占쎌맶�뜝�럥�쑅�뜝�럥�젛�뜝�럥�맶�뜝�럥�쑅嶺뚮씚裕わ옙�뗰옙�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윞�꽴�떣�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮�엪�삕占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻占쎈짗占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈쐻占쎈윪雅뚮냲�삕占쎌맶�뜝�럥�몘力놂옙占쎄덩占쎌굲�뜝�럡�렊 16占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭟�뜝�럩援꿨뜝�럥�맶�뜝�럥�쑅�뜝�럥�젵 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞占쎄틮占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈듋�뜝�럥�뇢�뜝�럥�뿮�뜝�럩紐앭뜝�럥�맶�뜝�럥�쑅�뜏類㏃삕 0占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쎗�뜝�뜴�쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷억옙�쐻占쎈윞�뙼占쏙옙�쐻占쎈윥筌욎�λ쐻占쎈윪�뤃轅⑤쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥筌뚮겲�벖占쎌돳�몭�띿삕占쎈뮡�뜝�럡�렊
             bData = pcBuffer[ j * 512 + i ] & 0xFF;
             if( bData < 16 )
             {
-                Printf( "0" );
+                printf( "0" );
             }
-            Printf( "%X ", bData );
+            printf( "%X ", bData );
         }
         
         if( bExit == TRUE )
@@ -1081,7 +1081,7 @@ static void WriteSector( const char* pcParameterBuffer )
             break;
         }
     }
-    Printf( "\n" );    
+    printf( "\n" );    
     FreeMemory( pcBuffer );    
 }
 
@@ -1092,10 +1092,10 @@ static void MountHDD( const char* pcParameterBuffer )
 {
 /*    if( Mount() == FALSE )
     {
-        Printf( "HDD Mount Fail\n" );
+        printf( "HDD Mount Fail\n" );
         return ;
     }
-    Printf( "HDD Mount Success\n" );*/
+    printf( "HDD Mount Success\n" );*/
 }
 
 /**
@@ -1108,7 +1108,7 @@ static void FormatHDD( const char* pcParameterBuffer )
 	if(disk == 0)
 	   	return;
 
-	Printf("1.TotalSize %d sector cnt %d\n",disk->size,disk->size/512);
+	printf("1.TotalSize %d sector cnt %d\n",disk->size,disk->size/512);
 	fl_format(disk->size/512, "JG");
 
 	return ;
@@ -1118,13 +1118,13 @@ static void FormatHDD( const char* pcParameterBuffer )
 	{
 		testMSD(msd);
 
-		Printf("1.TotalSize %d \n",msd->disk.size/512);
+		printf("1.TotalSize %d \n",msd->disk.size/512);
 
 		fl_format(msd->disk.size/512, "JG");
 	}
 	else
 	{
-		Printf("2.TotalSize %d \n",disk->size/512);
+		printf("2.TotalSize %d \n",disk->size/512);
 		fl_format(disk->size, "JG");
 	}
 }
@@ -1138,14 +1138,14 @@ static void ShowFileSystemInformation( const char* pcParameterBuffer )
     
     GetFileSystemInformation( &stManager );
     
-    Printf( "================== File System Information ==================\n" );
-    Printf( "Mouted:\t\t\t\t\t %d\n", stManager.bMounted );
-    Printf( "Reserved Sector Count:\t\t\t %d Sector\n", stManager.dwReservedSectorCount );
-    Printf( "Cluster Link Table Start Address:\t %d Sector\n", 
+    printf( "================== File System Information ==================\n" );
+    printf( "Mouted:\t\t\t\t\t %d\n", stManager.bMounted );
+    printf( "Reserved Sector Count:\t\t\t %d Sector\n", stManager.dwReservedSectorCount );
+    printf( "Cluster Link Table Start Address:\t %d Sector\n", 
             stManager.dwClusterLinkAreaStartAddress );
-    Printf( "Cluster Link Table Size:\t\t %d Sector\n", stManager.dwClusterLinkAreaSize );
-    Printf( "Data Area Start Address:\t\t %d Sector\n", stManager.dwDataAreaStartAddress );
-    Printf( "Total Cluster Count:\t\t\t %d Cluster\n", stManager.dwTotalClusterCount );*/
+    printf( "Cluster Link Table Size:\t\t %d Sector\n", stManager.dwClusterLinkAreaSize );
+    printf( "Data Area Start Address:\t\t %d Sector\n", stManager.dwDataAreaStartAddress );
+    printf( "Total Cluster Count:\t\t\t %d Cluster\n", stManager.dwTotalClusterCount );*/
 }
 
 /**
@@ -1165,7 +1165,7 @@ static void CreateFile( const char* pcParameterBuffer )
 	void *fd = fl_fopen(name,"w");
 	if(fd == 0)
 	{
-		Printf("%s open fail\n");
+		printf("%s open fail\n");
 		return ;
 	}
 
@@ -1183,7 +1183,7 @@ static void CreateDirectory( const char* pcParameterBuffer )
 	InitializeParameter( &stList, pcParameterBuffer );
 	GetNextParameter( &stList, name );
 
-	Printf( "mkdir %s\n",name);
+	printf( "mkdir %s\n",name);
 
 	fl_createdirectory(name);
 }
@@ -1221,7 +1221,7 @@ static void WriteDataToFile( const char* pcParameterBuffer )
     vcFileName[ iLength ] = '\0';
     if( ( iLength > ( FILESYSTEM_MAXFILENAMELENGTH - 1 ) ) || ( iLength == 0 ) )
     {
-        Printf( "Too Long or Too Short File Name\n" );
+        printf( "Too Long or Too Short File Name\n" );
         return ;
     }
     
@@ -1229,7 +1229,7 @@ static void WriteDataToFile( const char* pcParameterBuffer )
     fp = fl_fopen( vcFileName, "w" );
     if( fp == NULL )
     {
-        Printf( "%s File Open Fail\n", vcFileName );
+        printf( "%s File Open Fail\n", vcFileName );
         return ;
     }
     
@@ -1253,15 +1253,15 @@ static void WriteDataToFile( const char* pcParameterBuffer )
             iEnterCount = 0;
         }
         
-        Printf( "%c", bKey );
+        printf( "%c", bKey );
         if( fl_fwrite( &bKey, 1, 1, fp ) != 1 )
         {
-            Printf( "File Wirte Fail\n" );
+            printf( "File Wirte Fail\n" );
             break;
         }
     }
     
-    Printf( "File Create Success\n" );
+    printf( "File Create Success\n" );
     fl_fclose( fp );
 }
 
@@ -1283,7 +1283,7 @@ static void ReadDataFromFile( const char* pcParameterBuffer )
     vcFileName[ iLength ] = '\0';
     if( ( iLength > ( FILESYSTEM_MAXFILENAMELENGTH - 1 ) ) || ( iLength == 0 ) )
     {
-        Printf( "Too Long or Too Short File Name\n" );
+        printf( "Too Long or Too Short File Name\n" );
         return ;
     }
     
@@ -1291,7 +1291,7 @@ static void ReadDataFromFile( const char* pcParameterBuffer )
     fp = fl_fopen( vcFileName, "r" );
     if( fp == NULL )
     {
-        Printf( "%s File Open Fail\n", vcFileName );
+        printf( "%s File Open Fail\n", vcFileName );
         return ;
     }
     
@@ -1303,7 +1303,7 @@ static void ReadDataFromFile( const char* pcParameterBuffer )
         {
             break;
         }
-        Printf( "%c", bKey );
+        printf( "%c", bKey );
         
         // 占쎌녇占쎄틓占쎈뮛�뜝�럥�럯占쎈쐻占쎈윥獒뺤빆�쐻占쎈윥占쎈ぁ�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�뜝�뜴�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌끍 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�럩�돸占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몝�뜝�럩堉싦펺�맟鍮듿뜝�뜴�뒙占쎈낄嫄쇿뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�뜝�뜴�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌끍 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�룞�삕 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윥筌λ끀�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧袁ъ삕占쎌맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎌녇占쎄틓占쎈뮝占쎈쑏占쎄설占쎌몡�솻洹μ삌占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅嶺뚮쵓�맔占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�럩�돥占쎌맶�뜝�럥�몘力놂옙占쎄덩占쎌굲�뜝�럡�렊 20占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉��뙼�봿留띰옙�쐻占쎈윥占쎌몝�뜝�럩釉ょ뙴紐꾨뼧�뜝�럩�꼥占쎈쐻占쎈짗占쎌굲�뜝�럥痢㏆옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨뺤탶占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗癲ル슢�궙占쎈쾳占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럩�쟼�넭怨λ걠占쎈만占쎌뒙占쎈낄嫄쇿뜝�럡�렊
         // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥壤쏉옙 �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨뺤탶占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗癲ル슢�뵯筌띿옃鍮듿뜝�뜴�쐻占쎈윪占쎈쨮占쎈쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎈옘�뜝�럥�맶�뜝�럥�쐾占쎈쇊�뜝�뜴�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎈し癲ル슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥堉볟뜝�럥�맶�뜝�럥�쑅�뜝�럥鍮�占쎈쐻占쎈윪占쎌읆嚥싲갭횧占쎄텠占쎄슈占쎌뒱占쎌굲�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占�
@@ -1313,13 +1313,13 @@ static void ReadDataFromFile( const char* pcParameterBuffer )
             
             if( ( iEnterCount != 0 ) && ( ( iEnterCount % 20 ) == 0 ) )
             {
-                Printf( "Press any key to continue... ('q' is exit) : " );
+                printf( "Press any key to continue... ('q' is exit) : " );
                 if( GetCh() == 'q' )
                 {
-                    Printf( "\n" );
+                    printf( "\n" );
                     break;
                 }
-                Printf( "\n" );
+                printf( "\n" );
                 iEnterCount = 0;
             }
         }
@@ -1335,16 +1335,16 @@ static void FlushCache( const char* pcParameterBuffer )
 /*    QWORD qwTickCount;
     
     qwTickCount = GetTickCount();
-    Printf( "Cache Flush... ");
+    printf( "Cache Flush... ");
     if( FlushFileSystemCache() == TRUE )
     {
-        Printf( "Pass\n" );
+        printf( "Pass\n" );
     }
     else
     {
-        Printf( "Fail\n" );
+        printf( "Fail\n" );
     }
-    Printf( "Total Time = %d ms\n", GetTickCount() - qwTickCount );*/
+    printf( "Total Time = %d ms\n", GetTickCount() - qwTickCount );*/
 }
 
 /**
@@ -1369,8 +1369,8 @@ static void DownloadFile( const char* pcParameterBuffer )
     if( ( iFileNameLength > ( FILESYSTEM_MAXFILENAMELENGTH - 1 ) ) || 
         ( iFileNameLength == 0 ) )
     {
-        Printf( "Too Long or Too Short File Name\n" );
-        Printf( "ex)download a.txt\n" );
+        printf( "Too Long or Too Short File Name\n" );
+        printf( "ex)download a.txt\n" );
         return ;
     }
     
@@ -1381,7 +1381,7 @@ static void DownloadFile( const char* pcParameterBuffer )
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎄콣占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌끍 占쎈쐻占쎈윥占쏙옙占쎈쐻占쎈짗占쎌굲癲ル슪�삕嶺뚮슡�뫒占쎄뎡�뜝�럩堉싴슎嶺뚮슢�꺏占쎌굲占쎈쇀占쎈탟占쎌굲�뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧袁��쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먲옙�뭶�뜝�럩留띰옙�쐻占쎈윥占쎌몗傭��끉猷딉옙�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�걫�뜝�럥堉ｏ옙留긺솒�굦�꼥占쎈쐻占쎈짗占쎌굲�뜝�럥痢㏆옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쏙옙��遺얘턁筌�硫⑤쐻占쎈쑆占쎈솕�뜝�럩援꿨뜝�럩�쟼�넭怨롫봿援꿨뜝�럩堉뷂옙�렱�쐻占쎈쑆泳�占썹뵓怨쀂깍옙�쟼�넭怨살삕�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦룂�굲 占쎌녇占쎄틓占쎈뮛�뜝�럥�뼌占쎈쐻占쎈윥占쎈탵�뜝�럥�맶�뜝�럥�쑅嶺뚮쵓�맔占쎈돗�뜝�럩�뮝�뜝�럥琉덌옙�쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨뺤탶占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻占쎈쑕占쎌맶�뜝�럥�몘力놂옙占쎄덩占쎌굲�뜝�럡�렊, 4 占쎈쐻占쎈윥占쎈읁占쎈쐻占쎈윥筌앸떣�쐻占쎈윥占쎈탵�뜝�럥�맶�뜝�럥�쑅�뜝�럡�꺓占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쎗�뜝�룞�삕獒뺣뿰�삕占쎄뎡癲ル슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧袁��쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먲옙�뭶�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル쉵�슦�굲
     // Ack�뜝�럥�맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪甕곌낑�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥鍮앾옙�쐻�뜝占�
     //==========================================================================
-    Printf( "Waiting For Data Length....." );
+    printf( "Waiting For Data Length....." );
     dwReceivedSize = 0;
     qwLastReceivedTickCount = GetTickCount();
     while( dwReceivedSize < 4 )
@@ -1399,7 +1399,7 @@ static void DownloadFile( const char* pcParameterBuffer )
             // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃轅⑤쐻占쎈윥占쏙옙��遺얘턁筌�硫⑤쐻占쎈뼩占쎈룂占쏙옙�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮瑜낆춸占쎈꺏占쎌굲占쎈쇀熬곎딆굲力놂옙沃섓퐢�맶�뜝�럥�쑅�뜝�럡�꺓 30�뜝�럥�맶�뜝�럥�쑅櫻뗫봾履뗰옙�굲�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌맽癲ル슢�뵯�뜝�룞�맊占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌몝�뜝�럩釉�占쎄턂占쎈만占쎌뒙占쎈낄嫄쇿뜝�럡�렊 Time Out占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝癲ル슢�뀖獄��씛�삕占쎈츐占쎈쐻占쎈윥占쎌넅占쎈쐻占쎈윪�뤃占� �슖�떝�돳�몭�띿삕亦끸댙�삕�댆�씢�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占�
             if( ( GetTickCount() - qwLastReceivedTickCount ) > 30000 )
             {
-                Printf( "Time Out Occur~!!\n" );
+                printf( "Time Out Occur~!!\n" );
                 return ;
             }
         }
@@ -1409,7 +1409,7 @@ static void DownloadFile( const char* pcParameterBuffer )
             qwLastReceivedTickCount = GetTickCount();
         }
     }
-    Printf( "[%d] Byte\n", dwDataLength );
+    printf( "[%d] Byte\n", dwDataLength );
 
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪占쎌죧占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽癲ル슢�뵯�뜝�룞�맊占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪獄��뼃�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝癲ル슢�뀖獄��씛�삕占쎈츐占쎈쐻占쎈윥占쎌넅占쎈쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎄콣占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌끍 占쎈쐻占쎈윥占쏙옙占쎈쐻占쎈짗占쎌굲癲ル슪�삕嶺뚮슡�뫒占쎄뎡�뜝�럩堉싦펺�뮋�삕占쎄뎡癲ル슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧袁��쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먲옙�뭶�뜝�럩留띰옙�쐻占쎈윥占쎌몗癲ル슢�궙占쎈쾳占쎈㎍占쎈쐻占쎈윥占쎌몝癲ル슢�뀖獄�猷⑸뼀占쎈씮�굲占쎈き占쎄땔占쎌굲�뜝�럡�렊占쎈쐻占쎈윪占쎈츐占쎈쐻占쎈윥占쎌넅占쎈쐻占쎈윪�뤃占�, Ack�뜝�럥�맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥鍮앭뜝�럥爰썲뜝�럩留띰옙�쐻占쎈윥占쎌몗癲ル슢理볩옙�굲
     SendSerialData( "A", 1 );
@@ -1421,12 +1421,12 @@ static void DownloadFile( const char* pcParameterBuffer )
     fp = fopen( vcFileName, "w" );
     if( fp == NULL )
     {
-        Printf( "%s File Open Fail\n", vcFileName );
+        printf( "%s File Open Fail\n", vcFileName );
         return ;
     }
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎄콣占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌끍 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧袁��쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理볩옙�굲
-    Printf( "Data Receive Start: " );
+    printf( "Data Receive Start: " );
     dwReceivedSize = 0;
     qwLastReceivedTickCount = GetTickCount();
     while( dwReceivedSize < dwDataLength )
@@ -1444,14 +1444,14 @@ static void DownloadFile( const char* pcParameterBuffer )
                 ( ( dwReceivedSize == dwDataLength ) ) )
             {
                 SendSerialData( "A", 1 );
-                Printf( "#" );
+                printf( "#" );
 
             }
             
             // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥堉�占쎈눀�뜝�뜴�젂占쎈쳟占쎌굲占쎌넂�뜝�룞�삕�뤃占� �슖�떝�돳�몭�띿삕亦끸댙�삕�댆�씢�쐻占쎈윞占쎈쑆�뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥堉볡솾�꺂�뒧占쎈�뺝뜝�럥爾�占쎈쐻占쎈윪鈺곕끀�쐻占쎈윥鸚롤껊쐻占쎈윥筌앸ŀ�쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛嶺뚮―�∽옙占썼��遺얘턁筌�硫⑤쐻占쎈쑆占쎈솕�뜝�럩援뀐옙�쐻占쎈윥獄�占� 占쎈쐻占쎈윥占쎈읁占쎈쐻占쎈윥筌앸떣�쐻占쎈짗占쎌굲嚥싳쉶瑗э옙�뒭占쎄뎡 �뜝�럥�맶�뜝�럥�쑅占쎈빝占쎌돥占쎌맶�뜝�럥�쐾�뜝�럡�꺎�솾�꺂�뒩�뜮占썲뜝�럩援�
             if( fwrite( vbDataBuffer, 1, dwTempSize, fp ) != dwTempSize )
             {
-                Printf( "File Write Error Occur\n" );
+                printf( "File Write Error Occur\n" );
                 break;
             }
             
@@ -1466,7 +1466,7 @@ static void DownloadFile( const char* pcParameterBuffer )
             // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃轅⑤쐻占쎈윥占쏙옙��遺얘턁筌�硫⑤쐻占쎈뼩占쎈룂占쏙옙�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮瑜낆춸占쎈꺏占쎌굲占쎈쇀熬곎딆굲力놂옙沃섓퐢�맶�뜝�럥�쑅�뜝�럡�꺓 10�뜝�럥�맶�뜝�럥�쑅櫻뗫봾履뗰옙�굲�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌맽癲ル슢�뵯�뜝�룞�맊占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌몝�뜝�럩釉�占쎄턂占쎈만占쎌뒙占쎈낄嫄쇿뜝�럡�렊 Time Out占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝癲ル슢�뀖獄��씛�삕占쎈츐占쎈쐻占쎈윥占쎌넅占쎈쐻占쎈윪�뤃占� �슖�떝�돳�몭�띿삕亦끸댙�삕�댆�씢�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占�
             if( ( GetTickCount() - qwLastReceivedTickCount ) > 10000 )
             {
-                Printf( "Time Out Occur~!!\n" );
+                printf( "Time Out Occur~!!\n" );
                 break;
             }
         }
@@ -1479,12 +1479,12 @@ static void DownloadFile( const char* pcParameterBuffer )
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧袁��쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먲옙�뭶�뜝�럩留띰옙�쐻占쎈윥占쎌몗傭��끉猷딉옙�굲 占쎈쐻占쎈윥占쏙옙占쎈쐻占쎈짗占쎌굲癲ル슪�삕嶺뚮슡�뫒占쎄뎡�뜝�럩堉싦펺�뮋�삕占쎄뎡癲ル슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥�걖�뜝�럥苑좑옙�뱫�궡�뵱�뜝�럥���뜝�럩逾℡뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐻占쎈윥筌뚮겭�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥壤쏉옙 �뜝�럥�맶�뜝�럥�쑅�뜝�럥堉볡솾�꺂�뒧占쎈�뺝뜝�럥爾�占쎈쐻占쎈윪鈺곕끀�쐻占쎈윥鸚롤껊쐻占쎈윥筌앸ŀ�쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈읁占쎈쐻占쎈윥筌앸뱺�쐪筌먲퐢�젿�뜝�럥堉녶뜝�럥�맶�뜝�럥�몧�뜝�럩留띰옙�쐻占쎈윥占쎌몗癲ル슢�궙占쎈쾳占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먲퐢彛ワ옙鍮듿뜝�뜴�쐻占쎈윪占쎈쨮占쎈쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윞�꽴�떣�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理볩옙�굲
     if( dwReceivedSize != dwDataLength )
     {
-        Printf( "\nError Occur. Total Size [%d] Received Size [%d]\n", 
+        printf( "\nError Occur. Total Size [%d] Received Size [%d]\n", 
                  dwReceivedSize, dwDataLength );
     }
     else
     {
-        Printf( "\nReceive Complete. Total Size [%d] Byte\n", dwReceivedSize );
+        printf( "\nReceive Complete. Total Size [%d] Byte\n", dwReceivedSize );
     }
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉��뙼�봿留띰옙�쐻占쎈윥占쎌몝占쎈쎗�뜝�뜴�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럩�쟼�뜝�럩肉ゅ뜝�럩援뀐옙�쐻占쎈윥�댚�엺�쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉뀐옙�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮�엪�삕占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�맶�뜝�럥吏쀥뜝�럩援� 占쎌녇占쎄틓占쎈뮦�뜝�럩援뀐옙�쐻占쎈윪占쎄샵�뜝�럥�맶�뜝�럥吏쀥뜝�럩援뀐┼�슢理먩쾮�굩�삕占쎄뎡癲ル슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈짗占쎌굲占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭟�뜝�럩援꿨슖�떜媛�占쎈룜�뜝�럩援�
@@ -1522,7 +1522,7 @@ static void ShowInterruptProcessingCount( const char* pcParameterBuffer )
     int iRemainLength;
     int iLineCount;
     
-    Printf( "========================== Interrupt Count ==========================\n" );
+    printf( "========================== Interrupt Count ==========================\n" );
     
     // MP 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥壤쎼깷�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪占쎌죧 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�맶�뜝�럥�쑅占쎈쐻占쎈짗占쎌굲占쎈쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅�뜝�럡�꺓�뜝�럥�맶�뜝�럥�쑅�뜝�룞�삕占쎈쐻占쎈윞�뙼占쏙옙�쐻占쎈윪占쎈츛占쎈쐻占쎈윥�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃轅⑤쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞占쎈�섓옙�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗傭��끉猷딉옙�굲 �뜝�럥�맶�뜝�럥�쐾�뜝�룞�삕占쎈쐻占쎈윞�뙼占쏙옙�쐻占쎈윪占쎈츛占쎈쐻占쎈윞占쎈쭡占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲 占쎈쐻占쎈윥鸚롤껊쐻占쎈윥筌앸뱺�쐪筌먲퐢猷뤷뜝�럩援뀐옙�쐻占쎈윥�눧袁ъ삕占쎌맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉뀐옙�굲占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲
     iProcessCount = GetOnlineProcessorCount();
@@ -1536,22 +1536,22 @@ static void ShowInterruptProcessingCount( const char* pcParameterBuffer )
     {
         if( i == 0 )
         {
-            Printf( "IRQ Num\t\t" );
+            printf( "IRQ Num\t\t" );
         }
         else if( ( i % 4 ) == 0 )
         {
-            Printf( "\n       \t\t" );
+            printf( "\n       \t\t" );
         }
-        SPrintf( vcBuffer, "Core %d", ( int ) GetOnlineAPICIDByIndex( i ) );
-        Printf( vcBuffer );
+        sprintf( vcBuffer, "Core %d", ( int ) GetOnlineAPICIDByIndex( i ) );
+        printf( vcBuffer );
         
         // �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨뺤탶占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻占쎈쑕占쎌맶�뜝�럥�몘力놂옙占쎄덩占쎌굲�뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�룞�맔占쎌굲�뜝�럩留띰옙�쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� �뜝�럥�맶�뜝�럥�몘力놂옙�뜝�뜾逾볠�ⓦ끉�굲占쎈쐻占쎈윥占쎈뮝�뜝�럥鍮껓옙�쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅占쎈쨨�뜝占� 占쎌녇占쎄틓占쎈뮛�뜝�럥占쎈뛽�궔�뜝�뜴�쐻占쎈쑟�빊占쏙옙紐댐옙援욑옙援� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐻占쎈윪獄��궍�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럥裕뗰옙�쐻占쎈윥占쎌넅占쎈쐻占쎈윪�뤃占� 占쎌녇占쎄틓占쎈뮦�뜝�럩援꿨뜝�럥苑좑옙�뫅�맊�댚諛㏓쐻占쎈윪�뤃占�
-        iRemainLength = 15 - kStrLen( vcBuffer );
-        MemSet( vcBuffer, ' ', iRemainLength );
+        iRemainLength = 15 - strlen( vcBuffer );
+        memset( vcBuffer, ' ', iRemainLength );
         vcBuffer[ iRemainLength ] = '\0';
-        Printf( vcBuffer );
+        printf( vcBuffer );
     }
-    Printf( "\n" );
+    printf( "\n" );
 
     //==========================================================================
     //  Row占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉わ옙踰됵옙留띰옙�쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌끍占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윥�뜝�뜴�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쎗�뜝�뜴�쐻�뜝占� 占쎌녇占쎄틓占쎈뮦�뜝�럥彛볟뜝�럥�걤�뜝�럩逾쎾뜝�럩援꿨뜝�럡愿뚳옙�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윥筌λ끀�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
@@ -1569,34 +1569,34 @@ static void ShowInterruptProcessingCount( const char* pcParameterBuffer )
                 // 20 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉��뙼�봿留띰옙�쐻占쎈윥占쎌몝�뜝�럩釉ょ뙴諛몃만占쎈쐻占쎈윪�억옙占쎈쐻占쎈윪筌띻쒀�삕占쎌맶�뜝�럥�쑅�뜝�럥�젵 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞占쏙옙占쎌녇占쎄틓占쎈뮛�뜝�럥踰⑨옙�굲�뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪占쎌죧占쎌녇占쎄틓占쎈뮝�뜝�럥琉덌옙�쐻占쎈윪�뤃占�
                 if( ( iLineCount != 0 ) && ( iLineCount > 10 ) )
                 {
-                    Printf( "\nPress any key to continue... ('q' is exit) : " );
+                    printf( "\nPress any key to continue... ('q' is exit) : " );
                     if( GetCh() == 'q' )
                     {
-                        Printf( "\n" );
+                        printf( "\n" );
                         return ;
                     }
                     iLineCount = 0;
-                    Printf( "\n" );
+                    printf( "\n" );
                 }
-                Printf( "---------------------------------------------------------------------\n" );
-                Printf( "IRQ %d\t\t", i );
+                printf( "---------------------------------------------------------------------\n" );
+                printf( "IRQ %d\t\t", i );
                 iLineCount += 2;
             }
             else if( ( j % 4 ) == 0 )
             {
-                Printf( "\n      \t\t" );
+                printf( "\n      \t\t" );
                 iLineCount++;
             }
             
-            SPrintf( vcBuffer, "0x%Q", pstInterruptManager->vvqwCoreInterruptCount[ GetOnlineAPICIDByIndex( j ) ][ i ] );
+            sprintf( vcBuffer, "0x%Q", pstInterruptManager->vvqwCoreInterruptCount[ GetOnlineAPICIDByIndex( j ) ][ i ] );
             // �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨뺤탶占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻占쎈쑕占쎌맶�뜝�럥�몘力놂옙占쎄덩占쎌굲�뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�룞�맔占쎌굲�뜝�럩留띰옙�쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈눇�뙼怨대춱�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쏙옙占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쎗�뜝�뜴�쐻�뜝占� 占쎌녇占쎄틓占쎈뮛�뜝�럥占쎈뛽�궔�뜝�뜴�쐻占쎈쑟�빊占쏙옙紐댐옙援욑옙援� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐻占쎈윪獄��궍�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싳㏏�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럥裕뗰옙�쐻占쎈윥占쎌넅占쎈쐻占쎈윪�뤃占� 占쎌녇占쎄틓占쎈뮦�뜝�럩援꿨뜝�럥苑좑옙�뫅�맊�댚諛㏓쐻占쎈윪�뤃占�
-            Printf( vcBuffer );
-            iRemainLength = 15 - kStrLen( vcBuffer );
-            MemSet( vcBuffer, ' ', iRemainLength );
+            printf( vcBuffer );
+            iRemainLength = 15 - strlen( vcBuffer );
+            memset( vcBuffer, ' ', iRemainLength );
             vcBuffer[ iRemainLength ] = '\0';
-            Printf( vcBuffer );
+            printf( vcBuffer );
         }
-        Printf( "\n" );
+        printf( "\n" );
     }
 }
 
@@ -1617,33 +1617,33 @@ static void ChangeTaskAffinity( const char* pcParameterBuffer )
     GetNextParameter( &stList, vcAffinity );
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛�뜝�럩紐긷뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉�占쎈쐻�뜝占� ID 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥占쎈�占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥夷⑨옙�쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷억옙�쐻占쎈윞�뙼占쏙옙�쐻占쎈윪占쎈��占쎈쐻占쎈짗占쎌굲
-    if( MemCmp( vcID, "0x", 2 ) == 0 )
+    if( memcmp( vcID, "0x", 2 ) == 0 )
     {
-        qwID = AToI( vcID + 2, 16 );
+        qwID = atoi_radix( vcID + 2, 16 );
     }
     else
     {
-        qwID = AToI( vcID, 10 );
+        qwID = atoi_radix( vcID, 10 );
     }
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�맱猷잙쐻占쎈윪占쎈츐占쎈쐻占쎈윥�뙴湲븍쐪筌먲퐢占썲뜝�럥�뒌�뜝�럥�맶�뜝�럥�몧�뜝�럩留띰옙�쐻占쎈윥占쎌맽占쎈쐻占쎈윥壤쏉옙 占쎈쐻占쎈윥占쎈닖占쎈쐻占쎈윞占쏙옙占쎈쐪筌먲퐢�렂�뜝�럩援뀐옙�쐻占쎈윞占쏙옙占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슣鍮�占쎌굲(Affinity) �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷억옙�쐻占쎈윞�뙼占쏙옙�쐻占쎈윪占쎈��占쎈쐻占쎈짗占쎌굲
-    if( MemCmp( vcID, "0x", 2 ) == 0 )
+    if( memcmp( vcID, "0x", 2 ) == 0 )
     {
-        bAffinity = AToI( vcAffinity + 2, 16 );
+        bAffinity = atoi_radix( vcAffinity + 2, 16 );
     }
     else
     {
-        bAffinity = AToI( vcAffinity, 10 );
+        bAffinity = atoi_radix( vcAffinity, 10 );
     }
     
-    Printf( "Change Task Affinity ID [0x%q] Affinity[0x%x] ", qwID, bAffinity );
+    printf( "Change Task Affinity ID [0x%q] Affinity[0x%x] ", qwID, bAffinity );
     if( ChangeProcessorAffinity( qwID, bAffinity ) == TRUE )
     {
-        Printf( "Success\n" );
+        printf( "Success\n" );
     }
     else
     {
-        Printf( "Fail\n" );
+        printf( "Fail\n" );
     }
 }
 
@@ -1658,24 +1658,24 @@ static void ShowVBEModeInfo( const char* pcParameterBuffer )
     pstModeInfo = GetVBEModeInfoBlock();
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥筌뚮겭�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽癲ル슢�뵯�뜝�룞�맊占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슣鍮볩옙肉ε뜝�럩留띰옙�쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뙴占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪占쎌죧占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭟�뜝�럩援뀐옙�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝癲ル슢�뵩占쎈쳛�뜝�럥�맚占쎈쐻占쎈윪占쎈츧占쎈쐻占쎈윥占쎈튉嚥싳쉶瑗э옙�뒭占쎄뎡 �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨ㅼ삕
-    Printf( "VESA %x\n", pstModeInfo->wWinGranulity );
-    Printf( "X Resolution: %d\n", pstModeInfo->wXResolution );
-    Printf( "Y Resolution: %d\n", pstModeInfo->wYResolution );
-    Printf( "Bits Per Pixel: %d\n", pstModeInfo->bBitsPerPixel );
+    printf( "VESA %x\n", pstModeInfo->wWinGranulity );
+    printf( "X Resolution: %d\n", pstModeInfo->wXResolution );
+    printf( "Y Resolution: %d\n", pstModeInfo->wYResolution );
+    printf( "Bits Per Pixel: %d\n", pstModeInfo->bBitsPerPixel );
     
-    Printf( "Red Mask Size: %d, Field Position: %d\n", pstModeInfo->bRedMaskSize, 
+    printf( "Red Mask Size: %d, Field Position: %d\n", pstModeInfo->bRedMaskSize, 
             pstModeInfo->bRedFieldPosition );
-    Printf( "Green Mask Size: %d, Field Position: %d\n", pstModeInfo->bGreenMaskSize, 
+    printf( "Green Mask Size: %d, Field Position: %d\n", pstModeInfo->bGreenMaskSize, 
             pstModeInfo->bGreenFieldPosition );
-    Printf( "Blue Mask Size: %d, Field Position: %d\n", pstModeInfo->bBlueMaskSize, 
+    printf( "Blue Mask Size: %d, Field Position: %d\n", pstModeInfo->bBlueMaskSize, 
             pstModeInfo->bBlueFieldPosition );
-    Printf( "Physical Base Pointer: 0x%X\n", pstModeInfo->dwPhysicalBasePointer );
+    printf( "Physical Base Pointer: 0x%X\n", pstModeInfo->dwPhysicalBasePointer );
     
-    Printf( "Linear Red Mask Size: %d, Field Position: %d\n", 
+    printf( "Linear Red Mask Size: %d, Field Position: %d\n", 
             pstModeInfo->bLinearRedMaskSize, pstModeInfo->bLinearRedFieldPosition );
-    Printf( "Linear Green Mask Size: %d, Field Position: %d\n", 
+    printf( "Linear Green Mask Size: %d, Field Position: %d\n", 
             pstModeInfo->bLinearGreenMaskSize, pstModeInfo->bLinearGreenFieldPosition );
-    Printf( "Linear Blue Mask Size: %d, Field Position: %d\n", 
+    printf( "Linear Blue Mask Size: %d, Field Position: %d\n", 
             pstModeInfo->bLinearBlueMaskSize, pstModeInfo->bLinearBlueFieldPosition );
 }
 
@@ -1694,7 +1694,7 @@ static void TestSystemCall( const char* pcParameterBuffer )
     }
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럥�맶�뜝�럥�몧�뜝�럩留띰옙�쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪占쎈쾫占쎈쐻占쎈윥占쎄틦�뜝�뜦踰�占쎄콬�뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛�뜝�럩紐긷뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉��뜝�럩�뭶�뜝�럥裕뗰옙�쐻占쎈윥占쎌넅占쎈쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�떬�씮�굲�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈쐻占쎈윥筌μ렱�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢�뿪占쎌굲 SystemCallTestTask() 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢�뵰占쎈떜�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧袁��쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲 �뜝�럥�맶�뜝�럥�쐾�뜝�룞�삕占쎈쐻占쎈윞�뙼占쏙옙�쐻占쎈윥占쎈즶�뜝�럥夷ⓨ뜝�럥�솕�뜝�럩援뀐┼�슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢�뵯筌띾벨�삕占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럩�쟼占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈읁占쎈쐻占쎈윥筌앸벝�삕占쎌��뜝�럥�젾�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎌녇占쎄틓占쎈뮛�뜝�럥�뼌占쎈쐻占쎈짗占쎌굲�뜝�럥�맶�뜝�럥�쐾占쎄턀占쎄뭍占쎌맶�뜝�럥�쑅�뜝�럥�젛�뜝�럥�맶�뜝�럥�쑅占쎄괌占쎈섣占쎌굲�뛾占썲뜝占� 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭒占쎈뼀占쎈뼗甕겹룇�삕�뤃占썲뜝�럩援�
-    MemCpy( pbUserMemory, SystemCallTestTask, 0x1000 );
+    memcpy( pbUserMemory, SystemCallTestTask, 0x1000 );
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럥�맶�뜝�럥�몧�뜝�럩留띰옙�쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윪占쎈쾫占쎈쐻占쎈윥占쎄틦�뜝�뜦踰�占쎄콬�뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛�뜝�럩紐긷뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉��뜝�럩�뭶�뜝�럥裕뗰옙�쐻占쎈윥占쎌넅占쎈쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛嶺뚮　維�占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌졑
     CreateTask( TASK_FLAGS_USERLEVEL | TASK_FLAGS_PROCESS,
@@ -1712,15 +1712,15 @@ static void Cat(const char* pcParameterBuffer )
 	 FL_FILE *fd = fl_fopen(Name, "r");
 	 if(fd == 0)
 	 {
-		 Printf("fail file open [%s]\n",Name);
+		 printf("fail file open [%s]\n",Name);
 		 return ;
 	 }
 
-	 Printf("size %d %d\n",fd->filelength,fd->bytenum);
+	 printf("size %d %d\n",fd->filelength,fd->bytenum);
 
 	 int i;
 	 for(i=0;i<fd->filelength;i++)
-		 Printf("%c",fl_fgetc(fd));
+		 printf("%c",fl_fgetc(fd));
 
 	 fl_fclose(fd);
 
@@ -1736,7 +1736,7 @@ static void SVR(const char* pcParameterBuffer )
 	int ncsock;
 	// Create socket
 	if ((ncsock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) == -1) {
-			Printf("Cant create socket\n");
+			printf("Cant create socket\n");
 		}
 
 	// Fill structure sockaddr_in
@@ -1756,12 +1756,12 @@ static void SVR(const char* pcParameterBuffer )
 	sockaddr_in newsd;
 	socklen_t len;
 
-	Printf("svr fd id %d\n",ncsock);
+	printf("svr fd id %d\n",ncsock);
 
 	while(1)
 	{
 		sfd = accept(ncsock,&newsd,&len);
-		Printf("accept fd id %d\n",sfd);
+		printf("accept fd id %d\n",sfd);
 		break;
 	}
 
@@ -1772,7 +1772,7 @@ static void SVR(const char* pcParameterBuffer )
 
 		int i;
 		for( i=0;i<len;i++)
-		Printf("len %d [%d]\n",len,buffer[i]);
+		printf("len %d [%d]\n",len,buffer[i]);
 	}
 	return;
 }
@@ -1785,15 +1785,15 @@ static void Ping(const char* pcParameterBuffer )
  // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉�熬곣뫗占쏙옙�쐻占쎈윞占쎄퐶癲ル슪�삕嶺뚮―�돪�뜮�빆�돺�뜝�룞�삕占쎈즰�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷억옙�쐻占쎈윞�뙼占쏙옙�쐻占쎈윪占쎈��占쎈쐻占쎈짗占쎌굲
     InitializeParameter( &stList, pcParameterBuffer );
     if (GetNextParameter( &stList, target_str ) == 0 || target_str[0] == '\0') {
-        Printf ("Usage: ping <IPv4 | IPv6 | hostname>\n");
-        Printf ("  ex) ping 10.0.2.2\n");
-        Printf ("  ex) ping fec0::2\n");
+        printf ("Usage: ping <IPv4 | IPv6 | hostname>\n");
+        printf ("  ex) ping 10.0.2.2\n");
+        printf ("  ex) ping fec0::2\n");
         return;
     }
 
     netif_t *netif = netif_findbyname ("eth0");
     if (!netif) {
-        Printf ("ping -> network interface eth0 does not exist\n");
+        printf ("ping -> network interface eth0 does not exist\n");
         return;
     }
 
@@ -1808,7 +1808,7 @@ static void Ping(const char* pcParameterBuffer )
     if (has_colon) {
         net_ipv6 target6;
         if (!net_proto_ipv6_convert (target6, target_str)) {
-            Printf ("ping -> invalid IPv6 address: %s\n", target_str);
+            printf ("ping -> invalid IPv6 address: %s\n", target_str);
             return;
         }
 
@@ -1816,14 +1816,14 @@ static void Ping(const char* pcParameterBuffer )
         if (net_proto_ipv6_is_v4mapped (target6, &mapped4)) {
             char v4str[20];
             net_proto_ip_convert2 (mapped4, v4str);
-            Printf ("PING %s (IPv4-mapped %s):\n", target_str, v4str);
+            printf ("PING %s (IPv4-mapped %s):\n", target_str, v4str);
             for (int i = 0; i < 4; i++) {
                 unsigned long t0 = GetTickCount ();
                 unsigned ret = net_proto_icmp_ping (netif, mapped4);
                 if (ret)
-                    Printf ("  Reply from %s: seq=%d time=%dms\n", v4str, i + 1, (int) (GetTickCount () - t0));
+                    printf ("  Reply from %s: seq=%d time=%dms\n", v4str, i + 1, (int) (GetTickCount () - t0));
                 else
-                    Printf ("  Request timed out (seq=%d)\n", i + 1);
+                    printf ("  Request timed out (seq=%d)\n", i + 1);
                 Sleep (100);
             }
             return;
@@ -1831,14 +1831,14 @@ static void Ping(const char* pcParameterBuffer )
 
         char v6str[48];
         net_proto_ipv6_format (target6, v6str, sizeof (v6str));
-        Printf ("PING6 %s (%s):\n", target_str, v6str);
+        printf ("PING6 %s (%s):\n", target_str, v6str);
         for (int i = 0; i < 4; i++) {
             unsigned long t0 = GetTickCount ();
             unsigned ret = net_proto_icmp6_ping (netif, target6);
             if (ret)
-                Printf ("  Reply from %s: seq=%d time=%dms\n", v6str, i + 1, (int) (GetTickCount () - t0));
+                printf ("  Reply from %s: seq=%d time=%dms\n", v6str, i + 1, (int) (GetTickCount () - t0));
             else
-                Printf ("  Request timed out (seq=%d)\n", i + 1);
+                printf ("  Request timed out (seq=%d)\n", i + 1);
             Sleep (100);
         }
         return;
@@ -1853,34 +1853,34 @@ static void Ping(const char* pcParameterBuffer )
                 dns_send_request (target_str, &target6, 16) == 1) {
                 char v6str[48];
                 net_proto_ipv6_format (target6, v6str, sizeof (v6str));
-                Printf ("PING6 %s (%s):\n", target_str, v6str);
+                printf ("PING6 %s (%s):\n", target_str, v6str);
                 for (int i = 0; i < 4; i++) {
                     unsigned long t0 = GetTickCount ();
                     unsigned ret = net_proto_icmp6_ping (netif, target6);
                     if (ret)
-                        Printf ("  Reply from %s: seq=%d time=%dms\n", v6str, i + 1, (int) (GetTickCount () - t0));
+                        printf ("  Reply from %s: seq=%d time=%dms\n", v6str, i + 1, (int) (GetTickCount () - t0));
                     else
-                        Printf ("  Request timed out (seq=%d)\n", i + 1);
+                        printf ("  Request timed out (seq=%d)\n", i + 1);
                     Sleep (100);
                 }
                 return;
             }
-            Printf ("ping -> unknown host or bad IP: %s\n", target_str);
+            printf ("ping -> unknown host or bad IP: %s\n", target_str);
             return;
         }
     }
 
     char address[20];
     net_proto_ip_convert2 (target4, address);
-    Printf ("PING %s (%s):\n", target_str, address);
+    printf ("PING %s (%s):\n", target_str, address);
 
     for (int i = 0; i < 4; i++) {
         unsigned long t0 = GetTickCount ();
         unsigned ret = net_proto_icmp_ping (netif, target4);
         if (ret)
-            Printf ("  Reply from %s: seq=%d time=%dms\n", address, i + 1, (int) (GetTickCount () - t0));
+            printf ("  Reply from %s: seq=%d time=%dms\n", address, i + 1, (int) (GetTickCount () - t0));
         else
-            Printf ("  Request timed out (seq=%d)\n", i + 1);
+            printf ("  Request timed out (seq=%d)\n", i + 1);
         Sleep (100);
     }
 }
@@ -1900,7 +1900,7 @@ static void ExecuteApplicationProgram( const char* pcParameterBuffer )
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럥夷ⓨ뜝�럥苡ュ뜝�럩留띰옙�쐻占쎈윥占쎌몗癲ル슢理먲옙�닍�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐻占쎈윥�뤃占� 占쎌녇占쎄틓占쎈뮛�뜝�럥�럵占쎈쐻占쎈윥筌뚮겭�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�걫�뜝�럡萸띶뜝�럩留띰옙�쐻占쎈윥占쎌몝癲ル슢�뀖獄�釉�鍮듿뜝�뜴�뒙占쎈낄嫄쇿뜝�럡�렊 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슣鍮볩옙肉ε뜝�럩留띰옙�쐻占쎈윥筌욎�λ쐻占쎈윪�뤃轅곗녇占쎄틓占쎈뮛�뜝�럥�럯�뜝�럩逾쀥뜝�럥�맶�뜝�럥�쑅占쎈쨨�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥猷얍뜝�럥�맶�뜝�럥�쑅嶺뚋삳꺽占쎌맶�뜝�럥�쑋�댖怨뺤탶占쎌굲�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻占쎈쑕占쎌맶�뜝�럥�몘力놂옙占쎄덩占쎌굲�뜝�럡�렊 �뜝�럥�맶�뜝�럥�쑅占쎈빝占쎌돥占쎌맶�뜝�럥�쐾�뜝�럡�꺎�솾�꺂�뒩�뜮占썲뜝�럩援�
     if( GetNextParameter( &stList, vcFileName ) == 0 )
     {
-        Printf( "ex)exec a.elf argument\n" );
+        printf( "ex)exec a.elf argument\n" );
         return ;
     }  
 
@@ -1910,12 +1910,12 @@ static void ExecuteApplicationProgram( const char* pcParameterBuffer )
         vcArgumentString[ 0 ] = '\0';
     }
     
-    Printf( "Execute Program... File [%s], Argument [%s]\n", vcFileName, 
+    printf( "Execute Program... File [%s], Argument [%s]\n", vcFileName, 
             vcArgumentString );
     
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛�뜝�럩紐긷뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌맽�뜝�럥堉�占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛嶺뚮　維�占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌졑
     qwID = ExecuteProgram( vcFileName, vcArgumentString, TASK_LOADBALANCINGID );
-    Printf( "Task ID = 0x%Q\n", qwID );
+    printf( "Task ID = 0x%Q\n", qwID );
 }
 
 /**
@@ -1930,7 +1930,7 @@ static void InstallPackage( const char* pcParameterBuffer )
     FL_FILE* fp;
     QWORD qwDataAddress;
 
-    Printf( "Package Install Start...\n" );
+    printf( "Package Install Start...\n" );
 
     // �뜝�럥�맶�뜝�럥�쐾占쎈쇊�뜝�뜴�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃�먯삕占쎌맶�뜝�럥�쑅占쎄턀�뜝占� 占쎈쐻占쎈윪占쎈츐占쎈쐻占쎈윥�뙴湲븍쐪筌먲퐢爰뤷뜝�럩援뀐옙�쐻占쎈윥壤쎪껊쐻占쎈윥鸚롤껊쐻占쎈윥筌앸ŀ�쐻占쎈윪�뤃占� 占쎈쐻占쎈윪占쎈츐占쎈쐻占쎈윥�뙴湲븍쐪筌먲퐢嫄�占쎈쐻占쎈윪筌묒뇴�뙀占쎈쐣占쎌굲�뜝�럡�렊�솾�꺂�뒧占쎈역�뜝�럩援� 0x7C05 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윞占쎈쭡占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥夷ⓨ뜝�럥�꽣�뜝�럩留띰옙�쐻占쎈윥占쎌몝占쎈쐻占쎈윪占쎈쾫占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌몗占쎈쐻占쎈윥�뤃寃쇰쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥壤쏉옙 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭒�뜝�럡�뒅�뜝�럥�맶�뜝�럥�쐾�뜝�럥猷� 占쎌녇占쎄틓占쎈뮛�뜝�럥占쎈뛽�궔�뜝�뜴�쐻占쎈쑟占쎌럸占쎈쐻占쎈쑕占쎌맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥裕됵옙�쐻占쎈윞�굜�굝�쐻占쎈윥占쎄광癲ル슢��泳��뮋�삕占쎄뎡占쎈쐻占쎈윥�댚�엺�쐻占쎈윪�뤃占� IA-32e 占쎌녇占쎄틓占쎈뮛�뜝�럥占쎈뛽�궔�뜝�뜴�쐻占쎈쑟占쎌럸占쎈쐻占쎈쑕占쎌맶占쎈쐻�뜝占� �뜝�럥�맶�뜝�럥�쑅�뜝�럥裕됵옙�쐻占쎈윞�굜�굝�쐻占쎈윥占쎄광癲ル슢�뀖占쎈뮝�뜝�럡�렊�뜝�럥�맶�뜝�럥�쑅占쎈쨨�뜝占�
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럥�맶�뜝�럥�몧�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�렓占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뙴酉대쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌끍 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�눧袁ъ삕占쎌맶�뜝�럥�쑅�뜝�럡愿댐옙�쐻占쎈윥占쎈㎍�뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉뀐옙�굲占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈탶�ⓦ끉�굲
@@ -1941,10 +1941,10 @@ static void InstallPackage( const char* pcParameterBuffer )
     pstHeader = ( PACKAGEHEADER* ) ( ( QWORD ) 0x10000 + wKernelTotalSectorCount * 512 );
 
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮�엪�삕占쎈㎡占쎈쎗占쎈즴筌�猷〓쨨占쎈뙔占쎌굲嶺뚮쪋�삕占쎈쐻占쎈윞占쎈뻺占쎈쐻占쎈윥占쎌뱺�뜝�럥�맶�뜝�럥�쐾�뜝�럡�맯占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥筌욎�λ쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝占쎈쐻占쎈윞占쎄섐占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉뀐옙�굲
-    if( MemCmp( pstHeader->vcSignature, PACKAGESIGNATURE,
+    if( memcmp( pstHeader->vcSignature, PACKAGESIGNATURE,
                  sizeof( pstHeader->vcSignature ) ) != 0 )
     {
-        Printf( "Package Signature Fail\n" );
+        printf( "Package Signature Fail\n" );
         return ;
     }
 
@@ -1959,14 +1959,14 @@ static void InstallPackage( const char* pcParameterBuffer )
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�땻�뼹�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�럩�돸占쎈돗�뜝�럩�뮝�뜝�럥琉덌옙�쐻占쎈윪�뤃轅⑤쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗輿삳뿫遊욕뜝�떥�궡留띰옙�쐻占쎈윥占쎌몗癲ル슢�뵰占쎈떜�뜝�럩留띰옙�쐻占쎈윥占쎌몗傭��끉猷딉옙�굲 占쎌녇占쎄틓占쎈뮛�뜝�럥占쎈뛽�궔�뜝�뜴�쐻占쎈쑟占쎌럸占쎈쐻占쎈쑕占쎌맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉��뙼�봿留띰옙�쐻占쎈윥占쎌몝占쎈쎗�뜝�뜴�쐻�뜝占� 占쎌녇占쎄틓占쎈뮇�뜝�럥竊묈뜝�럩�쟼�뜝�럥堉먨뜝�럥占쏙옙�쐻占쎈윞占쎄쉥占쎈쐻占쎈윪�뤃轅⑤쐻占쎈윥�뜮�빢�삕占쎌맶占쎈쐻�뜝占� 占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭒占쎈뼀占쎈뼗甕겹룇�삕�뤃占썲뜝�럩援�
     for( i = 0 ; i < pstHeader->dwHeaderSize / sizeof( PACKAGEITEM ) ; i++ )
     {
-        Printf( "[%d] file: %s, size: %d Byte\n", i + 1, pstItem[ i ].vcFileName,
+        printf( "[%d] file: %s, size: %d Byte\n", i + 1, pstItem[ i ].vcFileName,
                  pstItem[ i ].dwFileLength );
 
         // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�땻�뼹�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥�뜝�럩�돸占쎈돗�뜝�럩�뮝�뜝�럥琉덌옙�쐻占쎈윪�뤃轅⑤쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗輿삳뿫遊욕뜝�떥�궡留띰옙�쐻占쎈윥占쎌몗癲ル슢�뵰占쎈떜�뜝�럩留띰옙�쐻占쎈윥占쎌몗傭��끉猷딉옙�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉뀐옙�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉싦펺�뮋�삕占쎄뎡�뜝�럩堉뷂옙�뼺�렭占쎈쐣占쎌굲力놂옙占쏙옙壤쏆���삕獄��씛�삕占쎈츐占쎈쐻占쎈윥占쎌넅占쎈쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉��뙼�봿留띰옙�쐻占쎈윥占쎌몝占쎈쎗�뜝�뜴�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽�뜝�럥�떛嶺뚮　維�占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈윥占쎌졑
         fp = fl_fopen( pstItem[ i ].vcFileName, "w" );
         if( fp == NULL )
         {
-            Printf( "%s File Create Fail\n" );
+            printf( "%s File Create Fail\n" );
             return ;
         }
 
@@ -1974,7 +1974,7 @@ static void InstallPackage( const char* pcParameterBuffer )
         if( fl_fwrite( ( BYTE* ) qwDataAddress, 1, pstItem[ i ].dwFileLength, fp ) !=
                 pstItem[ i ].dwFileLength )
         {
-            Printf( "Write Fail\n" );
+            printf( "Write Fail\n" );
 
             // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩釉��뙼�봿留띰옙�쐻占쎈윥占쎌몝占쎈쎗�뜝�뜴�쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗�뜝�럩�쟼�뜝�럩肉ゅ뜝�럩援뀐옙�쐻占쎈윥�댚�엺�쐻占쎈윪�뤃占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉뀐옙�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮�엪�삕占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�맶�뜝�럥吏쀥뜝�럩援� 占쎌녇占쎄틓占쎈뮦�뜝�럩援뀐옙�쐻占쎈윪占쎄샵�뜝�럥�맶�뜝�럥吏쀥뜝�럩援뀐┼�슢理먩쾮�굩�삕占쎄뎡癲ル슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈짗占쎌굲占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭟�뜝�럩援꿨슖�떜媛�占쎈룜�뜝�럩援�
             fl_fclose( fp );
@@ -1990,7 +1990,7 @@ static void InstallPackage( const char* pcParameterBuffer )
         qwDataAddress += pstItem[ i ].dwFileLength;
     }
 
-    Printf( "Package Install Complete\n" );
+    printf( "Package Install Complete\n" );
 
     // 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐻占쎈윥�댆�벩�쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몝�뜝�럩堉뀐옙�굲 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌몗癲ル슢理먩쾮�엪�삕占쎈㎍占쎈쐻占쎈윥占쎌몗占쎈쐪筌먦끉�룯�뜝�럩留띰옙�쐻占쎈윥占쎌몗�뜝�럥�맶�뜝�럥吏쀥뜝�럩援� 占쎌녇占쎄틓占쎈뮦�뜝�럩援뀐옙�쐻占쎈윪占쎄샵�뜝�럥�맶�뜝�럥吏쀥뜝�럩援뀐┼�슢理먩쾮�굩�삕占쎄뎡癲ル슢�뀖占쎈폖�뜝�럩留뜹뜝�럥�맶占쎈쐻�뜝占� 占쎈쐻占쎈윥占쎈㎍占쎈쐻占쎈윥占쎌맽占쎈쐻占쎈짗占쎌굲占쎈쐻占쎈윪占쎈�뉛옙�쐺獄�袁る쭟�뜝�럩援꿨슖�떜媛�占쎈룜�뜝�럩援�
    // FlushFileSystemCache();
@@ -2004,7 +2004,7 @@ static void ShowDrives( const char* pcParameterBuffer )
 
 static void RescanDrives( const char* pcParameterBuffer )
 {
-    Printf( "Rescanning SATA / IDE / USB storage drives...\n" );
+    printf( "Rescanning SATA / IDE / USB storage drives...\n" );
     VFS_RescanAll();
     VFS_PrintVolumes();
 }
@@ -2019,23 +2019,23 @@ static void VfsListDirCmd( const char* pcParameterBuffer )
     InitializeParameter( &stList, pcParameterBuffer );
     if( GetNextParameter( &stList, vcPath ) == 0 )
     {
-        SPrintf( vcPath, "%c:/", VFS_GetDefaultDriveLetter() );
+        sprintf( vcPath, "%c:/", VFS_GetDefaultDriveLetter() );
     }
 
     entries = VFS_ListDirAll( vcPath, &count );
     if( !entries )
     {
-        Printf( "Cannot open directory: %s\n", vcPath );
+        printf( "Cannot open directory: %s\n", vcPath );
         return;
     }
 
-    Printf( "Directory of %s (%d items)\n", vcPath, count );
+    printf( "Directory of %s (%d items)\n", vcPath, count );
     for( i = 0; i < count; i++ )
     {
         if( entries[ i ].isDir )
-            Printf( "  <DIR>        %s\n", entries[ i ].name );
+            printf( "  <DIR>        %s\n", entries[ i ].name );
         else
-            Printf( "  %d bytes     %s\n", ( int ) entries[ i ].size, entries[ i ].name );
+            printf( "  %d bytes     %s\n", ( int ) entries[ i ].size, entries[ i ].name );
     }
     FreeMemory( entries );
 }
@@ -2050,27 +2050,27 @@ static void VfsReadFileCmd( const char* pcParameterBuffer )
     InitializeParameter( &stList, pcParameterBuffer );
     if( GetNextParameter( &stList, vcPath ) == 0 )
     {
-        Printf( "Usage: vcat <path>  (ex: vcat C:/README.txt)\n" );
+        printf( "Usage: vcat <path>  (ex: vcat C:/README.txt)\n" );
         return;
     }
 
     buf = ( BYTE* ) AllocateMemory( 65536 );
     if( !buf )
     {
-        Printf( "Memory allocation failed.\n" );
+        printf( "Memory allocation failed.\n" );
         return;
     }
-    MemSet( buf, 0, 65536 );
+    memset( buf, 0, 65536 );
 
     if( !VFS_ReadFile( vcPath, buf, 65535, &bytesRead ) )
     {
-        Printf( "Read failed: %s\n", vcPath );
+        printf( "Read failed: %s\n", vcPath );
         FreeMemory( buf );
         return;
     }
 
     buf[ bytesRead ] = '\0';
-    Printf( "%s\n", ( char* ) buf );
+    printf( "%s\n", ( char* ) buf );
     FreeMemory( buf );
 }
 
@@ -2083,7 +2083,7 @@ static void VfsWriteFileCmd( const char* pcParameterBuffer )
     InitializeParameter( &stList, pcParameterBuffer );
     if( GetNextParameter( &stList, vcPath ) == 0 )
     {
-        Printf( "Usage: write <path> <text...>\n" );
+        printf( "Usage: write <path> <text...>\n" );
         return;
     }
 
@@ -2091,9 +2091,9 @@ static void VfsWriteFileCmd( const char* pcParameterBuffer )
     while( *pText == ' ' ) pText++;
 
     if( VFS_WriteFile( vcPath, pText, strlen( pText ) ) )
-        Printf( "Wrote %d bytes to %s\n", ( int ) strlen( pText ), vcPath );
+        printf( "Wrote %d bytes to %s\n", ( int ) strlen( pText ), vcPath );
     else
-        Printf( "Write failed: %s\n", vcPath );
+        printf( "Write failed: %s\n", vcPath );
 }
 
 static void VfsCopyFileCmd( const char* pcParameterBuffer )
@@ -2107,14 +2107,14 @@ static void VfsCopyFileCmd( const char* pcParameterBuffer )
     if( GetNextParameter( &stList, vcSrc ) == 0 ||
         GetNextParameter( &stList, vcDst ) == 0 )
     {
-        Printf( "Usage: cp <srcPath> <dstPath>  (supports files & folders recursively)\n" );
+        printf( "Usage: cp <srcPath> <dstPath>  (supports files & folders recursively)\n" );
         return;
     }
 
     if( VFS_CopyRecursive( vcSrc, vcDst, &files, &dirs ) )
-        Printf( "Copied (%d dirs, %d files): %s -> %s\n", dirs, files, vcSrc, vcDst );
+        printf( "Copied (%d dirs, %d files): %s -> %s\n", dirs, files, vcSrc, vcDst );
     else
-        Printf( "Copy failed: %s -> %s\n", vcSrc, vcDst );
+        printf( "Copy failed: %s -> %s\n", vcSrc, vcDst );
 }
 
 static void VfsDeleteFileCmd( const char* pcParameterBuffer )
@@ -2126,14 +2126,14 @@ static void VfsDeleteFileCmd( const char* pcParameterBuffer )
     InitializeParameter( &stList, pcParameterBuffer );
     if( GetNextParameter( &stList, vcPath ) == 0 )
     {
-        Printf( "Usage: rm <path>  (supports files & folders recursively)\n" );
+        printf( "Usage: rm <path>  (supports files & folders recursively)\n" );
         return;
     }
 
     if( VFS_DeleteRecursive( vcPath, &files, &dirs ) )
-        Printf( "Deleted (%d dirs, %d files): %s\n", dirs, files, vcPath );
+        printf( "Deleted (%d dirs, %d files): %s\n", dirs, files, vcPath );
     else
-        Printf( "Delete failed: %s\n", vcPath );
+        printf( "Delete failed: %s\n", vcPath );
 }
 
 static void VfsCreateDirCmd( const char* pcParameterBuffer )
@@ -2144,14 +2144,14 @@ static void VfsCreateDirCmd( const char* pcParameterBuffer )
     InitializeParameter( &stList, pcParameterBuffer );
     if( GetNextParameter( &stList, vcPath ) == 0 )
     {
-        Printf( "Usage: vmkdir <path>  (ex: vmkdir C:/docs)\n" );
+        printf( "Usage: vmkdir <path>  (ex: vmkdir C:/docs)\n" );
         return;
     }
 
     if( VFS_CreateDir( vcPath ) )
-        Printf( "Created directory: %s\n", vcPath );
+        printf( "Created directory: %s\n", vcPath );
     else
-        Printf( "Create directory failed: %s\n", vcPath );
+        printf( "Create directory failed: %s\n", vcPath );
 }
 
 static void IfConfig( const char* pcParameterBuffer )
@@ -2183,7 +2183,7 @@ static void NetTest( const char* pcParameterBuffer )
     netif_t *netif = netif_findbyname( "eth0" );
     if( !netif )
     {
-        Printf( "nettest -> eth0 not found!\n" );
+        printf( "nettest -> eth0 not found!\n" );
         return;
     }
 
@@ -2191,13 +2191,13 @@ static void NetTest( const char* pcParameterBuffer )
     net_ipv6 ip6;
     net_proto_ipv6_convert( ip6, v6_host );
 
-    Printf( "=== JG OS Dual-Stack Network Test (v4=%s, v6=%s, port=%d) ===\n", v4_host, v6_host, port );
+    printf( "=== JG OS Dual-Stack Network Test (v4=%s, v6=%s, port=%d) ===\n", v4_host, v6_host, port );
 
     /* 1. ICMPv4 Ping */
     {
         unsigned long t0 = GetTickCount();
         unsigned ok = net_proto_icmp_ping( netif, ip4 );
-        Printf( "[1/7] ICMPv4 Ping %s ... %s (%dms)\n", v4_host, ok ? "PASS" : "FAIL", (int)(GetTickCount() - t0) );
+        printf( "[1/7] ICMPv4 Ping %s ... %s (%dms)\n", v4_host, ok ? "PASS" : "FAIL", (int)(GetTickCount() - t0) );
         if( ok ) passed++;
     }
 
@@ -2205,7 +2205,7 @@ static void NetTest( const char* pcParameterBuffer )
     {
         unsigned long t0 = GetTickCount();
         unsigned ok = net_proto_icmp6_ping( netif, ip6 );
-        Printf( "[2/7] ICMPv6 Ping %s ... %s (%dms)\n", v6_host, ok ? "PASS" : "FAIL", (int)(GetTickCount() - t0) );
+        printf( "[2/7] ICMPv6 Ping %s ... %s (%dms)\n", v6_host, ok ? "PASS" : "FAIL", (int)(GetTickCount() - t0) );
         if( ok ) passed++;
     }
 
@@ -2232,7 +2232,7 @@ static void NetTest( const char* pcParameterBuffer )
             }
             sclose( fd );
         }
-        Printf( "[3/7] UDPv4 Echo %s:%d ... %s\n", v4_host, port, ok ? "PASS" : "FAIL" );
+        printf( "[3/7] UDPv4 Echo %s:%d ... %s\n", v4_host, port, ok ? "PASS" : "FAIL" );
         if( ok ) passed++;
     }
 
@@ -2259,7 +2259,7 @@ static void NetTest( const char* pcParameterBuffer )
             }
             sclose( fd );
         }
-        Printf( "[4/7] UDPv6 Echo [%s]:%d ... %s\n", v6_host, port, ok ? "PASS" : "FAIL" );
+        printf( "[4/7] UDPv6 Echo [%s]:%d ... %s\n", v6_host, port, ok ? "PASS" : "FAIL" );
         if( ok ) passed++;
     }
 
@@ -2289,7 +2289,7 @@ static void NetTest( const char* pcParameterBuffer )
             }
             sclose( fd );
         }
-        Printf( "[5/7] TCPv4 Echo %s:%d ... %s\n", v4_host, port, ok ? "PASS" : "FAIL" );
+        printf( "[5/7] TCPv4 Echo %s:%d ... %s\n", v4_host, port, ok ? "PASS" : "FAIL" );
         if( ok ) passed++;
     }
 
@@ -2319,7 +2319,7 @@ static void NetTest( const char* pcParameterBuffer )
             }
             sclose( fd );
         }
-        Printf( "[6/7] TCPv6 Echo [%s]:%d ... %s\n", v6_host, port, ok ? "PASS" : "FAIL" );
+        printf( "[6/7] TCPv6 Echo [%s]:%d ... %s\n", v6_host, port, ok ? "PASS" : "FAIL" );
         if( ok ) passed++;
     }
 
@@ -2327,7 +2327,7 @@ static void NetTest( const char* pcParameterBuffer )
     {
         int ok = 0;
         char mapped_str[48];
-        SPrintf( mapped_str, "::ffff:%s", v4_host );
+        sprintf( mapped_str, "::ffff:%s", v4_host );
 
         int fd = socket( AF_INET6, SOCK_STREAM, 0 );
         if( fd >= 0 )
@@ -2353,11 +2353,11 @@ static void NetTest( const char* pcParameterBuffer )
             }
             sclose( fd );
         }
-        Printf( "[7/7] Dual-Stack %s:%d ... %s\n", mapped_str, port, ok ? "PASS" : "FAIL" );
+        printf( "[7/7] Dual-Stack %s:%d ... %s\n", mapped_str, port, ok ? "PASS" : "FAIL" );
         if( ok ) passed++;
     }
 
-    Printf( "=== NetTest Result: %d/%d PASSED ===\n", passed, total );
+    printf( "=== NetTest Result: %d/%d PASSED ===\n", passed, total );
 }
 
 static void WinExecCmd( const char* pcParameterBuffer )
@@ -2371,27 +2371,27 @@ static void WinExecCmd( const char* pcParameterBuffer )
     iLen = GetNextParameter( &stList, vcPath );
     if( iLen <= 0 )
     {
-        Printf( "Usage: winexec <path-to-exe> [args]\n" );
-        Printf( "Example: winexec D:/WinApps/hello/hello.exe\n" );
-        Printf( "         winexec D:/WinApps/wincalc/wincalc.exe\n" );
+        printf( "Usage: winexec <path-to-exe> [args]\n" );
+        printf( "Example: winexec D:/WinApps/hello/hello.exe\n" );
+        printf( "         winexec D:/WinApps/wincalc/wincalc.exe\n" );
         return;
     }
 
-    MemSet( vcArgs, 0, sizeof( vcArgs ) );
+    memset( vcArgs, 0, sizeof( vcArgs ) );
     if( stList.iCurrentPosition < stList.iLength )
     {
         const char* rest = stList.pcBuffer + stList.iCurrentPosition;
         while( *rest == ' ' ) rest++;
         int rlen = ( int ) strlen( rest );
         if( rlen >= ( int ) sizeof( vcArgs ) ) rlen = ( int ) sizeof( vcArgs ) - 1;
-        if( rlen > 0 ) MemCpy( vcArgs, rest, rlen );
+        if( rlen > 0 ) memcpy( vcArgs, rest, rlen );
         vcArgs[ rlen ] = '\0';
     }
 
-    Printf( "[Win32] Loading Windows executable: %s\n", vcPath );
+    printf( "[Win32] Loading Windows executable: %s\n", vcPath );
     if( !Win32_ExecutePE( vcPath, vcArgs, TRUE ) )
     {
-        Printf( "[Win32] Execution failed: %s\n", vcPath );
+        printf( "[Win32] Execution failed: %s\n", vcPath );
     }
 }
 
@@ -2413,7 +2413,7 @@ static void VncCmd( const char* pcParameterBuffer )
         if( iPort <= 0 ) iPort = 5900;
     }
 
-    Printf( "[VNC] Launching Remote Desktop Viewer -> %s:%d\n", vcHost, iPort );
+    printf( "[VNC] Launching Remote Desktop Viewer -> %s:%d\n", vcHost, iPort );
     LaunchVNCViewer( vcHost, iPort );
 }
 
@@ -2439,14 +2439,14 @@ static void UsbAudioCmd( const char* pcParameterBuffer )
     {
         if( !USB_Audio_IsAvailable() )
         {
-            Printf( "[USB-Audio] No USB Audio output device connected.\n" );
+            printf( "[USB-Audio] No USB Audio output device connected.\n" );
             return;
         }
-        Printf( "[USB-Audio] Playing 440Hz test tone (120ms)...\n" );
+        printf( "[USB-Audio] Playing 440Hz test tone (120ms)...\n" );
         if( USB_Audio_PlayTone( 440, 120 ) )
-            Printf( "[USB-Audio] Tone sent successfully.\n" );
+            printf( "[USB-Audio] Tone sent successfully.\n" );
         else
-            Printf( "[USB-Audio] Tone transfer failed.\n" );
+            printf( "[USB-Audio] Tone transfer failed.\n" );
     }
     USB_Audio_PrintInfo();
 }
@@ -2464,19 +2464,19 @@ static void HttpCmd( const char* pcParameterBuffer )
     InitializeParameter( &stList, pcParameterBuffer );
     if( GetNextParameter( &stList, vcUrl ) <= 0 )
     {
-        Printf( "Usage: http <http://host[:port]/path>\n" );
+        printf( "Usage: http <http://host[:port]/path>\n" );
         return;
     }
 
     HTTP_RESPONSE resp;
-    Printf( "[HTTP] GET %s ...\n", vcUrl );
+    printf( "[HTTP] GET %s ...\n", vcUrl );
     if( !HTTP_Get( vcUrl, &resp, 6000 ) )
     {
-        Printf( "[HTTP] Error: %s\n", resp.errorMsg );
+        printf( "[HTTP] Error: %s\n", resp.errorMsg );
         HTTP_FreeResponse( &resp );
         return;
     }
-    Printf( "[HTTP] Status: %d | Length: %d bytes | Type: %s\n",
+    printf( "[HTTP] Status: %d | Length: %d bytes | Type: %s\n",
             resp.statusCode, ( int ) resp.bodyLen,
             resp.contentType[ 0 ] ? resp.contentType : "unknown" );
     DWORD show = resp.bodyLen;
@@ -2485,9 +2485,9 @@ static void HttpCmd( const char* pcParameterBuffer )
     {
         char ch = ( char ) resp.body[ i ];
         if( ch == '\r' ) continue;
-        if( ch == '\n' || ( ch >= 0x20 && ch <= 0x7E ) ) Printf( "%c", ch );
+        if( ch == '\n' || ( ch >= 0x20 && ch <= 0x7E ) ) printf( "%c", ch );
     }
-    Printf( "\n" );
+    printf( "\n" );
     HTTP_FreeResponse( &resp );
 }
 
@@ -2497,7 +2497,7 @@ static void CrashTestCmd( const char* pcParameterBuffer )
     PARAMETERLIST stList;
     InitializeParameter( &stList, pcParameterBuffer );
     if( GetNextParameter( &stList, vcKind ) == 0 || CrashDump_Test( vcKind ) == FALSE )
-        Printf( "ex) crashtest pf\n  pf: bad address  gp: non-canonical address  de: divide by zero  ud: bad opcode\n"
+        printf( "ex) crashtest pf\n  pf: bad address  gp: non-canonical address  de: divide by zero  ud: bad opcode\n"
                 "  The core running this shell stops. Use it only to check the crash screen.\n" );
 }
 
@@ -2509,7 +2509,7 @@ static void WgetCmd( const char* pcParameterBuffer )
     InitializeParameter( &stList, pcParameterBuffer );
     if( GetNextParameter( &stList, vcUrl ) <= 0 )
     {
-        Printf( "Usage: wget <http://url> [C:/output.html]\n" );
+        printf( "Usage: wget <http://url> [C:/output.html]\n" );
         return;
     }
     if( GetNextParameter( &stList, vcOut ) <= 0 )
@@ -2519,9 +2519,9 @@ static void WgetCmd( const char* pcParameterBuffer )
     DWORD bytes = 0;
     char err[ 128 ];
     err[ 0 ] = '\0';
-    Printf( "[WGET] Downloading %s -> %s ...\n", vcUrl, vcOut );
+    printf( "[WGET] Downloading %s -> %s ...\n", vcUrl, vcOut );
     if( HTTP_DownloadToFile( vcUrl, vcOut, &status, &bytes, err, sizeof( err ) ) )
-        Printf( "[WGET] OK! HTTP %d, saved %d bytes to %s\n", status, ( int ) bytes, vcOut );
+        printf( "[WGET] OK! HTTP %d, saved %d bytes to %s\n", status, ( int ) bytes, vcOut );
     else
-        Printf( "[WGET] Failed: %s\n", err[ 0 ] ? err : "unknown error" );
+        printf( "[WGET] Failed: %s\n", err[ 0 ] ? err : "unknown error" );
 }

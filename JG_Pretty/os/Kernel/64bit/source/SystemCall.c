@@ -18,7 +18,7 @@
 #include "Window.h"
 #include "JPEG.h"
 #include "Loader.h"
-#include "Fat32/fat_filelib.h"
+#include "FAT32/fat_filelib.h"
 #include "FS/blockdev.h"
 /**
  *  시스템 콜(syscall/sysret)를 호출할 수 있도록 초기화
@@ -280,14 +280,14 @@ QWORD ProcessSystemCall( QWORD qwServiceNumber, PARAMETERTABLE* pstParameter )
     case SYSCALL_ISGRAPHICMODE:
         return IsGraphicMode();
     case SYSCALL_TEST:
-        Printf( "Test System Call... System Call Test Success~!!\n" );
+        printf( "Test System Call... System Call Test Success~!!\n" );
         return TRUE;
         
         //----------------------------------------------------------------------
         // 정의되지 않은 시스템 콜 처리
         //----------------------------------------------------------------------
     default:
-        Printf( "Undefined System Call~!!!, Service Number: %d\n", 
+        printf( "Undefined System Call~!!!, Service Number: %d\n", 
                  qwServiceNumber );
         return FALSE;
     }

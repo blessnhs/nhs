@@ -12,7 +12,7 @@
 #include "checksum.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
-#include "../console.h"
+#include "../Console.h"
 
 ndp_cache_t ndp_cache_list;
 static mac_addr_t ndp_macgw;

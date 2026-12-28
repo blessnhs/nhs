@@ -10,7 +10,7 @@
 #include "array.h"
 #include "../Synchronization.h"
 #include "../DynamicMemory.h"
-#include "../task.h"
+#include "../Task.h"
 
 static list_t hubs = list_init();
 static MUTEX mutex = {
@@ -36,7 +36,7 @@ static uint8_t usb_getHubDepth(usb_device_t* device)
 
 static bool usb_tryGetHubDescriptor(usb_device_t* device, usb_hubDescriptor_t* hd, uint8_t descType, uint16_t len)
 {
-    MemSet(hd, 0, sizeof(usb_hubDescriptor_t));
+    memset(hd, 0, sizeof(usb_hubDescriptor_t));
     bool ok = usb_controlIn(device, hd, GET_HUB, GET_DESCRIPTOR, descType, 0, 0, len);
     DebugLog_Write("HUB", "GET_DESC vid=0x%X pid=0x%X spec=0x%X spd=%u dt=0x%X len=%u ok=%u -> bLen=%u bType=%u ports=%u pwr=%u",
                    device->vendor, device->product, device->usbSpec, (unsigned)device->speed,
@@ -47,7 +47,7 @@ static bool usb_tryGetHubDescriptor(usb_device_t* device, usb_hubDescriptor_t* h
 static bool usb_getHubDescriptor(usb_device_t* device)
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: GET_HUB_DESCRIPTOR");
+    printf("\n\nUSB: GET_HUB_DESCRIPTOR");
   #endif
 
     usb_hubDescriptor_t* hd = &(((usb_hub_t*)device->hub)->hubDesc);
@@ -83,11 +83,11 @@ static bool usb_getHubDescriptor(usb_device_t* device)
     if (success)
     {
         if (hd->numberPorts > 16) hd->numberPorts = 16;
-        Printf("\nNumber of Ports:  %u (SS=%u)\n", hd->numberPorts, isSS ? 1 : 0);
+        printf("\nNumber of Ports:  %u (SS=%u)\n", hd->numberPorts, isSS ? 1 : 0);
     }
     else
     {
-        Printf("\nTransfer not successful!");
+        printf("\nTransfer not successful!");
     }
 
     return success;
@@ -126,14 +126,14 @@ static bool usb_hubWaitPortReset(usb_device_t* device, uint8_t port, portStatusA
 void usb_setupHub(usb_device_t* device)
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: SETUP_HUB");
+    printf("\n\nUSB: SETUP_HUB");
   #endif
 
-    Printf("\nThis is a hub.");
+    printf("\nThis is a hub.");
 
     // init usb_hub_t
     usb_hub_t* hub = AllocateMemory(sizeof(usb_hub_t));
-    MemSet(hub, 0, sizeof(usb_hub_t));
+    memset(hub, 0, sizeof(usb_hub_t));
     device->hub = hub;
     hub->device = device;
 
@@ -153,10 +153,10 @@ void usb_setupHub(usb_device_t* device)
 
     bool success = usb_getHubDescriptor(device);
     if (!success) {
-        Printf("\nHubDescriptor could not be read!");
+        printf("\nHubDescriptor could not be read!");
         return;
     }
-    Printf("\nThe hub owns %u downstream ports.",  hub->hubDesc.numberPorts);
+    printf("\nThe hub owns %u downstream ports.",  hub->hubDesc.numberPorts);
 
     if (device->port && device->port->type == &USB_XHCI)
         xhci_configureHubSlot(device, hub->hubDesc.numberPorts, (uint8_t)hub->hubDesc.ttThinkTime, (device->usbProtocol == 2) ? 1 : 0);
@@ -204,7 +204,7 @@ void usb_setupHub(usb_device_t* device)
             DebugLog_Write("HUB", "PORT_ENUM p=%u num=%u spd=%u", j, num, (unsigned)devSpeed);
 
           #ifdef _USB_HUB_DIAGNOSIS_
-            Printf("\nEnumerating now device at port %u as: %u (speed=%u)\n", j, num, devSpeed);
+            printf("\nEnumerating now device at port %u as: %u (speed=%u)\n", j, num, devSpeed);
           #endif
             hc_setupHubChildDevice(((hc_port_t*)device->port->data)->hc, num, devSpeed, device, j);
             Sleep(20);
@@ -224,7 +224,7 @@ void usb_setupHub(usb_device_t* device)
 void usb_destroyHub(usb_device_t* device)
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: DESTROY_HUB");
+    printf("\n\nUSB: DESTROY_HUB");
   #endif
 
     usb_hub_t* hub = (usb_hub_t*)device->hub;
@@ -259,7 +259,7 @@ void usb_destroyHub(usb_device_t* device)
 bool usb_clearHubFeature(usb_device_t* device, uint8_t feature)
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: ClearHubFeature");
+    printf("\n\nUSB: ClearHubFeature");
   #endif
 
     bool success = usb_controlSet(device, SET_HUB, CLEAR_FEATURE, 0, feature, 0); // check hi/lo val
@@ -270,7 +270,7 @@ bool usb_clearHubFeature(usb_device_t* device, uint8_t feature)
     }
     else
     {
-        Printf("\nClearHubFeature: Transfer not successful!");
+        printf("\nClearHubFeature: Transfer not successful!");
     }
 
     return success;
@@ -279,7 +279,7 @@ bool usb_clearHubFeature(usb_device_t* device, uint8_t feature)
 bool usb_clearPortFeature(usb_device_t* device, uint8_t feature, uint8_t port) // The port number must be a valid port number for that hub, greater than zero.
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: ClearPortFeature");
+    printf("\n\nUSB: ClearPortFeature");
   #endif
 
     bool success = usb_controlSet(device, SET_PORT, CLEAR_FEATURE, 0, feature, port); // check hi/lo val and wIndex
@@ -290,7 +290,7 @@ bool usb_clearPortFeature(usb_device_t* device, uint8_t feature, uint8_t port) /
     }
     else
     {
-        Printf("\nClearPortFeature: Transfer not successful!");
+        printf("\nClearPortFeature: Transfer not successful!");
     }
 
     return success;
@@ -299,7 +299,7 @@ bool usb_clearPortFeature(usb_device_t* device, uint8_t feature, uint8_t port) /
 bool usb_clearTTBuffer(usb_device_t* device, uint8_t port)
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: ClearTTBuffer");
+    printf("\n\nUSB: ClearTTBuffer");
   #endif
     /*
     If the hub supports a TT per port, then wIndex must specify the port number of the TT that encountered the high-speed errors (e.g., with the busy TT buffer).
@@ -314,7 +314,7 @@ bool usb_clearTTBuffer(usb_device_t* device, uint8_t port)
     }
     else
     {
-        Printf("\nClearTTBuffer: Transfer not successful!");
+        printf("\nClearTTBuffer: Transfer not successful!");
     }
 
     return success;
@@ -323,7 +323,7 @@ bool usb_clearTTBuffer(usb_device_t* device, uint8_t port)
 bool usb_getHubStatus(usb_device_t* device)
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: GetHubStatus");
+    printf("\n\nUSB: GetHubStatus");
   #endif
 
     bool success = usb_controlIn(device, &((usb_hub_t*)device->hub)->status, GET_HUB, GET_STATUS, 0, 0, 0, 4);
@@ -331,7 +331,7 @@ bool usb_getHubStatus(usb_device_t* device)
     if (success)
     {
       #ifdef _USB_HUB_DIAGNOSIS_
-        Printf("\nStatus/Change: LocalPowerSource: %u, Over-current condition: %u,\nLPS change: %u, OC change: %u",
+        printf("\nStatus/Change: LocalPowerSource: %u, Over-current condition: %u,\nLPS change: %u, OC change: %u",
             ((usb_hub_t*)device->hub)->status.localPowerSource,
             ((usb_hub_t*)device->hub)->status.overCurrent,
             ((usb_hub_t*)device->hub)->status.localPowerStatusChange,
@@ -340,7 +340,7 @@ bool usb_getHubStatus(usb_device_t* device)
     }
     else
     {
-        Printf("\nGetHubStatus: Transfer not successful!");
+        printf("\nGetHubStatus: Transfer not successful!");
     }
 
     return success;
@@ -349,7 +349,7 @@ bool usb_getHubStatus(usb_device_t* device)
 bool usb_getPortStatus(usb_device_t* device, uint8_t port, portStatusAndChange_t* portStatusAndChange)
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: GetPortStatus");
+    printf("\n\nUSB: GetPortStatus");
   #endif
 
     bool success = usb_controlIn(device, portStatusAndChange, GET_PORT, GET_STATUS, 0, 0, port, 4);
@@ -360,7 +360,7 @@ bool usb_getPortStatus(usb_device_t* device, uint8_t port, portStatusAndChange_t
     }
     else
     {
-        Printf("\nGetPortStatus: Transfer not successful!");
+        printf("\nGetPortStatus: Transfer not successful!");
     }
 
     return success;
@@ -369,7 +369,7 @@ bool usb_getPortStatus(usb_device_t* device, uint8_t port, portStatusAndChange_t
 bool usb_isHubPortConnected(usb_device_t* device, uint8_t port)
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: isHubPortEnabled");
+    printf("\n\nUSB: isHubPortEnabled");
   #endif
 
     portStatusAndChange_t portStatusAndChange;
@@ -382,7 +382,7 @@ bool usb_isHubPortConnected(usb_device_t* device, uint8_t port)
     }
     else
     {
-        Printf("\nisHubPortConnected - GetPortStatus: Transfer not successful!");
+        printf("\nisHubPortConnected - GetPortStatus: Transfer not successful!");
     }
     return false;
 }
@@ -390,7 +390,7 @@ bool usb_isHubPortConnected(usb_device_t* device, uint8_t port)
 bool usb_getTTState(usb_device_t* device, uint8_t TT_flags, uint8_t port) // for vendor specific Debugging
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: GetTTState");
+    printf("\n\nUSB: GetTTState");
   #endif
     /*
     The TT_Flags bits 7..0 are reserved for future USB definition and must be set to zero. <== loVal
@@ -408,7 +408,7 @@ bool usb_getTTState(usb_device_t* device, uint8_t TT_flags, uint8_t port) // for
     }
     else
     {
-        Printf("\nGetTTState: Transfer not successful!");
+        printf("\nGetTTState: Transfer not successful!");
     }
 
     return success;
@@ -417,7 +417,7 @@ bool usb_getTTState(usb_device_t* device, uint8_t TT_flags, uint8_t port) // for
 bool usb_resetTT(usb_device_t* device, uint8_t port)
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: ResetTT");
+    printf("\n\nUSB: ResetTT");
   #endif
     /*
     If the hub supports multiple TTs, then wIndex must specify the port number of the TT that is to be reset.
@@ -432,7 +432,7 @@ bool usb_resetTT(usb_device_t* device, uint8_t port)
     }
     else
     {
-        Printf("\nResetTT: Transfer not successful!");
+        printf("\nResetTT: Transfer not successful!");
     }
 
     return success;
@@ -441,7 +441,7 @@ bool usb_resetTT(usb_device_t* device, uint8_t port)
 bool usb_setHubDescriptor(usb_device_t* device, uint8_t* hdData, uint8_t hdLength) // write hd in once
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: SetHubDescriptor");
+    printf("\n\nUSB: SetHubDescriptor");
   #endif
 
     bool success = usb_controlOut(device, hdData, SET_HUB, SET_DESCRIPTOR, 0x29, 0, 0, hdLength);
@@ -452,7 +452,7 @@ bool usb_setHubDescriptor(usb_device_t* device, uint8_t* hdData, uint8_t hdLengt
     }
     else
     {
-        Printf("\nSetHubDescriptor: Transfer not successful!");
+        printf("\nSetHubDescriptor: Transfer not successful!");
     }
 
     return success;
@@ -461,7 +461,7 @@ bool usb_setHubDescriptor(usb_device_t* device, uint8_t* hdData, uint8_t hdLengt
 bool usb_setHubFeature(usb_device_t* device, uint8_t feature) // refer to Table 11-17 for the feature selector definitions
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: SetHubFeature");
+    printf("\n\nUSB: SetHubFeature");
   #endif
 
     bool success = usb_controlSet(device, SET_HUB, SET_FEATURE, 0, feature, 0);
@@ -472,7 +472,7 @@ bool usb_setHubFeature(usb_device_t* device, uint8_t feature) // refer to Table 
     }
     else
     {
-        Printf("\nSetHubFeature: Transfer not successful!");
+        printf("\nSetHubFeature: Transfer not successful!");
     }
 
     return success;
@@ -481,7 +481,7 @@ bool usb_setHubFeature(usb_device_t* device, uint8_t feature) // refer to Table 
 bool usb_setPortFeature(usb_device_t* device, uint8_t feature, uint8_t selector, uint8_t port)
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: SetPortFeature");
+    printf("\n\nUSB: SetPortFeature");
   #endif
 
     bool success = usb_controlSet(device, SET_PORT, SET_FEATURE, 0, feature, selector << 8 | port);
@@ -489,12 +489,12 @@ bool usb_setPortFeature(usb_device_t* device, uint8_t feature, uint8_t selector,
     if (success)
     {
       #ifdef _USB_TRANSFER_DIAGNOSIS_
-        Printf("\nSetPortFeature: Transfer successful! Hub-Port: %u Feature: %u", port, feature);
+        printf("\nSetPortFeature: Transfer successful! Hub-Port: %u Feature: %u", port, feature);
       #endif
     }
     else
     {
-        Printf("\nSetPortFeature: Transfer not successful! Feature: %u", feature);
+        printf("\nSetPortFeature: Transfer not successful! Feature: %u", feature);
     }
 
     return success;
@@ -503,7 +503,7 @@ bool usb_setPortFeature(usb_device_t* device, uint8_t feature, uint8_t selector,
 bool usb_stopTT(usb_device_t* device, uint8_t port) // Restart a TT after a Stop_TT request via the Reset_TT request.
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: StopTT");
+    printf("\n\nUSB: StopTT");
   #endif
 
     bool success = usb_controlSet(device, SET_PORT, STOP_TT, 0, 0, port);
@@ -514,7 +514,7 @@ bool usb_stopTT(usb_device_t* device, uint8_t port) // Restart a TT after a Stop
     }
     else
     {
-        Printf("\nStopTT: Transfer not successful!");
+        printf("\nStopTT: Transfer not successful!");
     }
 
     return success;
@@ -563,7 +563,7 @@ void usb_hubWatchdog(void)
             // Detached, or unplugged and plugged in again between two polls
             if (port->connected && (!val || change))
             {
-                Printf("\nDevice detached at hub port: %u", j);
+                printf("\nDevice detached at hub port: %u", j);
                 hc_detachHubChildDevice(hc, portNumber);
                 topologyChanged = true;
             }
@@ -605,7 +605,7 @@ void usb_showHubPortStatus(usb_device_t* device)
         usb_getPortStatus(device, j, &portStatusAndChange);
         WaitUsingDirectPIT(50);
 
-        Printf("\nport:%u  CS:%u CSC:%u  LS:%u HS:%u",
+        printf("\nport:%u  CS:%u CSC:%u  LS:%u HS:%u",
             j,
             portStatusAndChange.currentConnectStatus,
             portStatusAndChange.connectStatusChange,

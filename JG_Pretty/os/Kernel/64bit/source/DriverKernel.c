@@ -97,7 +97,7 @@ static void dk_write_gs( QWORD base ) { WriteMSR( DK_MSR_GS, base >> 32, base & 
 
 static void dk_initialize_pcr( BYTE* pcr, PVOID thread )
 {
-    MemSet( pcr, 0, DK_PCR_SIZE );
+    memset( pcr, 0, DK_PCR_SIZE );
     *( QWORD* )( pcr + 0x18 ) = ( QWORD )pcr;           // Self
     *( QWORD* )( pcr + 0x20 ) = ( QWORD )pcr + 0x180;   // CurrentPrcb. 프로세서 번호(gs:[0x184])는 0이다
     *( QWORD* )( pcr + 0x188 ) = ( QWORD )thread;       // CurrentThread
@@ -174,7 +174,7 @@ BOOL DriverKernel_ResolveAddress( QWORD address, char* out, int capacity )
     DRIVER_IMAGE* image = dk_image_from_address( address );
     if( !image ) return FALSE;
     char text[ 128 ];
-    SPrintf( text, "%s+0x%X", image->name, ( DWORD )( address - ( QWORD )image->base ) );
+    sprintf( text, "%s+0x%X", image->name, ( DWORD )( address - ( QWORD )image->base ) );
     Inf_CopyText( out, text, capacity );
     return TRUE;
 }
@@ -301,7 +301,7 @@ void dk_run_dpcs( void )
 
 void NTAPI dk_KeInitializeDpc( KDPC* dpc, PKDEFERRED_ROUTINE routine, PVOID context )
 {
-    MemSet( dpc, 0, sizeof( *dpc ) );
+    memset( dpc, 0, sizeof( *dpc ) );
     dpc->Type = 0x13;
     dpc->DeferredRoutine = routine;
     dpc->DeferredContext = context;
@@ -478,7 +478,7 @@ static DK_THREAD gs_threads[ DK_MAX_THREADS ];
 
 void NTAPI dk_KeInitializeEvent( KEVENT* event, EVENT_TYPE type, BOOLEAN state )
 {
-    MemSet( event, 0, sizeof( *event ) );
+    memset( event, 0, sizeof( *event ) );
     event->Header.Type = ( UCHAR )type;
     event->Header.Size = sizeof( *event ) / 4;
     event->Header.SignalState = state ? 1 : 0;
@@ -648,7 +648,7 @@ static NTSTATUS NTAPI dk_PsCreateSystemThread( HANDLE* handle, ULONG access, PVO
         if( gs_threads[ i ].refs == 0 )
         {
             t = &gs_threads[ i ];
-            MemSet( t, 0, sizeof( *t ) );
+            memset( t, 0, sizeof( *t ) );
             t->refs = 2;
         }
     UnlockForSpinLock( &gs_threadLock );
@@ -692,7 +692,7 @@ NTSTATUS NTAPI dk_IoCreateDevice( DRIVER_OBJECT* driver, ULONG extensionSize, UN
     DEVICE_OBJECT* d = ( DEVICE_OBJECT* )AllocateMemory( size + 128 );
     *device = NULL;
     if( !d ) return STATUS_INSUFFICIENT_RESOURCES;
-    MemSet( d, 0, size + 128 );
+    memset( d, 0, size + 128 );
     d->Type = 3;
     d->Size = ( USHORT )( sizeof( DEVICE_OBJECT ) + extensionSize );
     d->DriverObject = driver;
@@ -782,7 +782,7 @@ NTSTATUS DriverKernel_CallPnp( DEVICE_OBJECT* pdo, UCHAR minor, CM_RESOURCE_LIST
     int irpSize = sizeof( IRP ) + stackCount * sizeof( IO_STACK_LOCATION );
     IRP* irp = ( IRP* )AllocateMemory( irpSize + sizeof( KEVENT ) );
     if( !irp ) return STATUS_INSUFFICIENT_RESOURCES;
-    MemSet( irp, 0, irpSize );
+    memset( irp, 0, irpSize );
     KEVENT* event = ( KEVENT* )( ( BYTE* )irp + irpSize );
     dk_KeInitializeEvent( event, NotificationEvent, FALSE );
     irp->Type = 6;
@@ -828,7 +828,7 @@ static ULONG dk_bus_data( ULONG type, ULONG bus, ULONG slot, BYTE* data, ULONG o
 {
     pciDev_t d;
     if( type != PCIConfiguration || bus > 255 || slot > 255 || offset >= 256 ) return 0;
-    MemSet( &d, 0, sizeof( d ) );
+    memset( &d, 0, sizeof( d ) );
     d.bus = ( uint8_t )bus;
     d.device = ( uint8_t )( slot & 31 );
     d.func = ( uint8_t )( slot >> 5 );
@@ -841,7 +841,7 @@ static ULONG dk_bus_data( ULONG type, ULONG bus, ULONG slot, BYTE* data, ULONG o
         DWORD value = 0;
         if( write )
         {
-            MemCpy( &value, data + done, ( int )size );
+            memcpy( &value, data + done, ( int )size );
             if( size == 4 ) pci_configWrite_dword( &d, ( uint8_t )at, value );
             else if( size == 2 ) pci_configWrite_word( &d, ( uint8_t )at, ( uint16_t )value );
             else pci_configWrite_byte( &d, ( uint8_t )at, ( uint8_t )value );
@@ -849,7 +849,7 @@ static ULONG dk_bus_data( ULONG type, ULONG bus, ULONG slot, BYTE* data, ULONG o
         else
         {
             value = pci_configRead( &d, ( uint8_t )at, ( uint8_t )size );
-            MemCpy( data + done, &value, ( int )size );
+            memcpy( data + done, &value, ( int )size );
         }
         done += size;
     }
@@ -947,7 +947,7 @@ PVOID NTAPI dk_JgNetRegisterAdapter( const UCHAR mac[ 6 ], PJG_NET_SEND send, PV
     BOOL known = FALSE;
     // 뽑았다가 다시 꽂은 장치는 전에 쓰던 이름(eth0 등)을 그대로 쓴다
     for( int i = 0 ; i < DK_MAX_ADAPTERS && !a ; i++ )
-        if( gs_adapters[ i ].dev && !gs_adapters[ i ].alive && MemCmp( gs_adapters[ i ].dev->dev_addr, mac, 6 ) == 0 )
+        if( gs_adapters[ i ].dev && !gs_adapters[ i ].alive && memcmp( gs_adapters[ i ].dev->dev_addr, mac, 6 ) == 0 )
         {
             a = &gs_adapters[ i ];
             known = TRUE;
@@ -964,7 +964,7 @@ PVOID NTAPI dk_JgNetRegisterAdapter( const UCHAR mac[ 6 ], PJG_NET_SEND send, PV
     else
     {
         mac_addr_t address;
-        MemCpy( address, mac, 6 );
+        memcpy( address, mac, 6 );
         a->dev = netdev_create( address, dk_net_read, gs_netWrite[ a - gs_adapters ], 0 );
         if( !a->dev ) return NULL;
         a->netif = netif_findbyname( a->dev->name );
@@ -1092,8 +1092,8 @@ BOOL DriverKernel_WlanGetInfo( DWORD index, DRIVER_WLAN_INFO* out )
 {
     DK_WLAN* w = dk_wlan_acquire( index );
     if( !w ) return FALSE;
-    MemSet( out, 0, sizeof( *out ) );
-    MemCpy( out->mac, w->adapter.Mac, 6 );
+    memset( out, 0, sizeof( *out ) );
+    memcpy( out->mac, w->adapter.Mac, 6 );
     out->bands = w->adapter.Bands;
     out->streams = w->adapter.Streams;
     Inf_CopyText( out->name, w->name, sizeof( out->name ) );
@@ -1164,7 +1164,7 @@ static NTSTATUS NTAPI dk_JgUsbGetDevice( DEVICE_OBJECT* pdo, JG_USB_DEVICE* info
 {
     usb_device_t* u = DriverManager_AcquireUsb( pdo );
     if( !u ) return STATUS_DEVICE_NOT_CONNECTED;
-    MemSet( info, 0, sizeof( *info ) );
+    memset( info, 0, sizeof( *info ) );
     info->VendorId = u->vendor;
     info->ProductId = u->product;
     info->DeviceRelease = u->releaseNumber;
@@ -1231,7 +1231,7 @@ static int dk_uhci_bulk_in( usb_device_t* u, usb_endpoint_t* ep, BYTE* buffer, U
     {
         usb_transfer_t transfer;
         ULONG chunk = MIN( length - at, 2048 );
-        MemSet( &transfer, 0, sizeof( transfer ) );
+        memset( &transfer, 0, sizeof( transfer ) );
         usb_constructTransfer( u, &transfer, USB_BULK, ep );
         transfer.timeoutMs = 4;
         usb_inTransaction( &transfer, false, buffer + at, chunk );
@@ -1274,7 +1274,7 @@ static NTSTATUS NTAPI dk_JgUsbBulk( DEVICE_OBJECT* pdo, UCHAR endpoint, PVOID bu
         else
         {
             usb_transfer_t transfer;
-            MemSet( &transfer, 0, sizeof( transfer ) );
+            memset( &transfer, 0, sizeof( transfer ) );
             usb_constructTransfer( u, &transfer, USB_BULK, ep );
             transfer.timeoutMs = ( uint16_t )timeoutMs;
             usb_outTransaction( &transfer, false, buffer, length );
@@ -1357,8 +1357,8 @@ static const char* dk_map_image( DRIVER_IMAGE* image, const BYTE* file, QWORD fi
     if( !image->raw ) return "not enough memory";
     BYTE* base = ( BYTE* )( ( ( QWORD )image->raw + 0xFFF ) & ~0xFFFULL );
     image->size = size;
-    MemSet( base, 0, ( int )size );
-    MemCpy( base, file, ( int )nt->OptionalHeader.SizeOfHeaders );
+    memset( base, 0, ( int )size );
+    memcpy( base, file, ( int )nt->OptionalHeader.SizeOfHeaders );
     const IMAGE_SECTION_HEADER* section = ( const IMAGE_SECTION_HEADER* )( file + table );
     for( int i = 0 ; i < nt->FileHeader.NumberOfSections ; i++, section++ )
     {
@@ -1366,7 +1366,7 @@ static const char* dk_map_image( DRIVER_IMAGE* image, const BYTE* file, QWORD fi
         if( ( QWORD )section->PointerToRawData + section->SizeOfRawData > fileSize ||
             ( QWORD )section->VirtualAddress + section->SizeOfRawData > size )
             return "damaged file (truncated)";
-        MemCpy( base + section->VirtualAddress, file + section->PointerToRawData, ( int )section->SizeOfRawData );
+        memcpy( base + section->VirtualAddress, file + section->PointerToRawData, ( int )section->SizeOfRawData );
     }
 
     IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[ IMAGE_DIRECTORY_ENTRY_BASERELOC ];
@@ -1427,9 +1427,9 @@ static const char* dk_map_image( DRIVER_IMAGE* image, const BYTE* file, QWORD fi
                 {
                     char part[ 64 ];
                     Inf_CopyText( part, module, 24 );
-                    int n = SPrintf( missing, "needs %s!", part );
+                    int n = sprintf( missing, "needs %s!", part );
                     Inf_CopyText( part, symbol ? symbol : "(ordinal)", 60 );
-                    SPrintf( missing + n, "%s", part );
+                    sprintf( missing + n, "%s", part );
                 }
                 continue;
             }
@@ -1440,8 +1440,8 @@ static const char* dk_map_image( DRIVER_IMAGE* image, const BYTE* file, QWORD fi
     {
         char more[ 32 ];
         more[ 0 ] = '\0';
-        if( missingCount > 1 ) SPrintf( more, " and %d more", missingCount - 1 );
-        SPrintf( missing + strlen( missing ), "%s, which JG OS does not have", more );
+        if( missingCount > 1 ) sprintf( more, " and %d more", missingCount - 1 );
+        sprintf( missing + strlen( missing ), "%s, which JG OS does not have", more );
         return missing;
     }
     image->base = base;                                 // 이제부터 주소로 이 드라이버를 찾을 수 있다
@@ -1491,7 +1491,7 @@ DRIVER_IMAGE* DriverKernel_Load( const char* path, const char* service, DRIVER_S
     else if( !VFS_ReadFile( path, file, size, &read ) || read != size ) error = "driver file cannot be read";
     if( !error )
     {
-        MemSet( image, 0, sizeof( *image ) );
+        memset( image, 0, sizeof( *image ) );
         image->used = TRUE;
         Inf_CopyText( image->path, path, sizeof( image->path ) );
         image->name = image->path;
@@ -1508,7 +1508,7 @@ DRIVER_IMAGE* DriverKernel_Load( const char* path, const char* service, DRIVER_S
         const char* name = path;
         for( const char* p = path ; *p ; p++ )
             if( *p == '/' || *p == '\\' ) name = p + 1;
-        SPrintf( text, "%s: %s", name, error );
+        sprintf( text, "%s: %s", name, error );
         Inf_CopyText( status->detail, text, sizeof( status->detail ) );
         DebugLog_Write( "DRIVER", "LOAD_FAIL %s: %s", path, error );
         return NULL;
@@ -1541,7 +1541,7 @@ DRIVER_IMAGE* DriverKernel_Load( const char* path, const char* service, DRIVER_S
     {
         status->problem = DRIVER_PROBLEM_ENTRY;
         status->ntStatus = ( DWORD )result;
-        SPrintf( status->detail, "DriverEntry failed (0x%X)", ( DWORD )result );
+        sprintf( status->detail, "DriverEntry failed (0x%X)", ( DWORD )result );
         DebugLog_Write( "DRIVER", "ENTRY_FAIL %s status=0x%X", image->path, ( DWORD )result );
         if( image->threads == 0 ) dk_free_image( image );
         else image->path[ 0 ] = '\0';                     // 다시 쓰지 않는다

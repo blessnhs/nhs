@@ -54,7 +54,7 @@ void array_resize_(void* arr, size_t size, size_t typesize)
     {
         size_t reserve = alignUp(size, 16);
         void* new = AllocateMemory(reserve*typesize);
-        MemCpy(new, array->data, array->size*typesize);
+        memcpy(new, array->data, array->size*typesize);
         FreeMemory(array->data);
         array->data = new;
         array->size = size;

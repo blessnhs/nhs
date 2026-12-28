@@ -33,7 +33,7 @@ static ACPI_SDT_HEADER* FindACPITable( const ACPI_RSDP_V2* pstRSDP, const char* 
     if( ( pstRSDP->stV1.bRevision >= 2 ) && ( pstRSDP->qwXsdtAddress != 0 ) )
     {
         ACPI_SDT_HEADER* pstXSDT = ( ACPI_SDT_HEADER* ) pstRSDP->qwXsdtAddress;
-        if( ( MemCmp( pstXSDT->vcSignature, "XSDT", 4 ) == 0 ) &&
+        if( ( memcmp( pstXSDT->vcSignature, "XSDT", 4 ) == 0 ) &&
             ( pstXSDT->dwLength >= sizeof( ACPI_SDT_HEADER ) ) &&
             ( ValidateACPISum( pstXSDT, pstXSDT->dwLength ) == TRUE ) )
         {
@@ -44,7 +44,7 @@ static ACPI_SDT_HEADER* FindACPITable( const ACPI_RSDP_V2* pstRSDP, const char* 
             {
                 ACPI_SDT_HEADER* pstTable = ( ACPI_SDT_HEADER* ) pqwEntries[ i ];
                 if( ( pstTable != NULL ) &&
-                    ( MemCmp( pstTable->vcSignature, pcSignature, 4 ) == 0 ) &&
+                    ( memcmp( pstTable->vcSignature, pcSignature, 4 ) == 0 ) &&
                     ( ValidateACPISum( pstTable, pstTable->dwLength ) == TRUE ) )
                 {
                     return pstTable;
@@ -57,7 +57,7 @@ static ACPI_SDT_HEADER* FindACPITable( const ACPI_RSDP_V2* pstRSDP, const char* 
     if( pstRSDP->stV1.dwRsdtAddress != 0 )
     {
         ACPI_SDT_HEADER* pstRSDT = ( ACPI_SDT_HEADER* )( ( QWORD ) pstRSDP->stV1.dwRsdtAddress & 0xFFFFFFFFULL );
-        if( ( MemCmp( pstRSDT->vcSignature, "RSDT", 4 ) == 0 ) &&
+        if( ( memcmp( pstRSDT->vcSignature, "RSDT", 4 ) == 0 ) &&
             ( pstRSDT->dwLength >= sizeof( ACPI_SDT_HEADER ) ) &&
             ( ValidateACPISum( pstRSDT, pstRSDT->dwLength ) == TRUE ) )
         {
@@ -68,7 +68,7 @@ static ACPI_SDT_HEADER* FindACPITable( const ACPI_RSDP_V2* pstRSDP, const char* 
             {
                 ACPI_SDT_HEADER* pstTable = ( ACPI_SDT_HEADER* )( ( QWORD ) pdwEntries[ i ] & 0xFFFFFFFFULL );
                 if( ( pstTable != NULL ) &&
-                    ( MemCmp( pstTable->vcSignature, pcSignature, 4 ) == 0 ) &&
+                    ( memcmp( pstTable->vcSignature, pcSignature, 4 ) == 0 ) &&
                     ( ValidateACPISum( pstTable, pstTable->dwLength ) == TRUE ) )
                 {
                     return pstTable;
@@ -94,7 +94,7 @@ BOOL InitializeACPI( void )
         return TRUE;
     }
 
-    MemSet( &gs_stACPIInfo, 0, sizeof( ACPIINFO ) );
+    memset( &gs_stACPIInfo, 0, sizeof( ACPIINFO ) );
 
     pstUEFIInfo = GetUEFIBootInfo();
     if( ( pstUEFIInfo == NULL ) ||
@@ -105,7 +105,7 @@ BOOL InitializeACPI( void )
     }
 
     pstRSDP = ( ACPI_RSDP_V2* ) pstUEFIInfo->qwACPIRSDPAddress;
-    if( MemCmp( pstRSDP->stV1.vcSignature, "RSD PTR ", 8 ) != 0 )
+    if( memcmp( pstRSDP->stV1.vcSignature, "RSD PTR ", 8 ) != 0 )
     {
         return FALSE;
     }
@@ -405,14 +405,14 @@ const void* ACPI_GetTable( const char* pcSignature, int iIndex )
 {
     const ACPI_RSDP_V2* pstRSDP = ACPI_GetRSDP();
     if( pstRSDP == NULL ) return NULL;
-    if( MemCmp( pcSignature, "DSDT", 4 ) == 0 )
+    if( memcmp( pcSignature, "DSDT", 4 ) == 0 )
     {
         const BYTE* fadt = ( const BYTE* ) FindACPITable( pstRSDP, "FACP" );
         if( fadt == NULL || iIndex ) return NULL;
         QWORD qw = *( const DWORD* )( fadt + 40 );
         if( ( ( const ACPI_SDT_HEADER* ) fadt )->dwLength >= 148 && *( const QWORD* )( fadt + 140 ) ) qw = *( const QWORD* )( fadt + 140 );
         const ACPI_SDT_HEADER* p = ( const ACPI_SDT_HEADER* ) qw;
-        return p && MemCmp( p->vcSignature, "DSDT", 4 ) == 0 ? p : NULL;
+        return p && memcmp( p->vcSignature, "DSDT", 4 ) == 0 ? p : NULL;
     }
     BOOL bXsdt = pstRSDP->stV1.bRevision >= 2 && pstRSDP->qwXsdtAddress;
     const ACPI_SDT_HEADER* pstRoot = ( const ACPI_SDT_HEADER* )( bXsdt ? pstRSDP->qwXsdtAddress : ( QWORD ) pstRSDP->stV1.dwRsdtAddress );
@@ -423,7 +423,7 @@ const void* ACPI_GetTable( const char* pcSignature, int iIndex )
     {
         QWORD qw = bXsdt ? *( const QWORD* )( pbEntry + i * 8 ) : *( const DWORD* )( pbEntry + i * 4 );
         const ACPI_SDT_HEADER* p = ( const ACPI_SDT_HEADER* ) qw;
-        if( p == NULL || MemCmp( p->vcSignature, pcSignature, 4 ) != 0 || ValidateACPISum( p, p->dwLength ) == FALSE ) continue;
+        if( p == NULL || memcmp( p->vcSignature, pcSignature, 4 ) != 0 || ValidateACPISum( p, p->dwLength ) == FALSE ) continue;
         if( iIndex-- == 0 ) return p;
     }
     return NULL;
@@ -487,14 +487,14 @@ void ACPI_Shutdown( void )
             if( !bFoundS5 && pstRSDP->stV1.bRevision >= 2 && pstRSDP->qwXsdtAddress != 0 )
             {
                 const ACPI_SDT_HEADER* pstXSDT = ( const ACPI_SDT_HEADER* ) pstRSDP->qwXsdtAddress;
-                if( MemCmp( pstXSDT->vcSignature, "XSDT", 4 ) == 0 )
+                if( memcmp( pstXSDT->vcSignature, "XSDT", 4 ) == 0 )
                 {
                     const QWORD* pqw = ( const QWORD* )( ( const BYTE* ) pstXSDT + sizeof( ACPI_SDT_HEADER ) );
                     DWORD cnt = ( pstXSDT->dwLength - sizeof( ACPI_SDT_HEADER ) ) / sizeof( QWORD );
                     for( DWORD i = 0 ; i < cnt && !bFoundS5 ; i++ )
                     {
                         const ACPI_SDT_HEADER* tbl = ( const ACPI_SDT_HEADER* ) pqw[ i ];
-                        if( tbl != NULL && MemCmp( tbl->vcSignature, "SSDT", 4 ) == 0 )
+                        if( tbl != NULL && memcmp( tbl->vcSignature, "SSDT", 4 ) == 0 )
                             bFoundS5 = ACPI_SearchS5InTable( tbl, &wSlpA, &wSlpB );
                     }
                 }

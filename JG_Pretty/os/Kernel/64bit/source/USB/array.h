@@ -1,7 +1,7 @@
 #ifndef ARRAY_H
 #define ARRAY_H
 
-#include "../types.h"
+#include "../Types.h"
 
 // We use a macro as a substitute for a C++ template. The struct has to be the same structure as array_t in array.c
 #define  array(type) struct { type* data; size_t size; size_t reserved; }

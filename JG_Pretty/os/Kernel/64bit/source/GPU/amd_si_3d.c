@@ -243,7 +243,7 @@ static BYTE* fw_read(const char* name, const DWORD** code, DWORD* count)
     for (int i = 0; i < n; i++)
     {
         QWORD got = 0;
-        SPrintf(path, "%c:/WinApps/Drivers/pitcairn_%s.bin", vol[i].letter, name);
+        sprintf(path, "%c:/WinApps/Drivers/pitcairn_%s.bin", vol[i].letter, name);
         QWORD size = VFS_GetFileSize(path);
         if (size < 64 || size > 0x10000) continue;
         gs_letter = vol[i].letter;
@@ -604,7 +604,7 @@ static BOOL table_on(void)
         BYTE* p = (BYTE*)AllocateMemory(3 * 4096);
         if (!p) return FALSE;
         gs_pc = (BYTE*)(((QWORD)p + 4095ULL) & ~4095ULL);
-        MemSet(gs_pc, 0, 2 * 4096);
+        memset(gs_pc, 0, 2 * 4096);
     }
     gs_gart = vram >= 0xC0000000ULL || end <= 0x80000000ULL ? 0x80000000U : 0x10000000U;        /* where the memory of the card is not */
     if (vram < (QWORD)gs_gart + 0x40000000ULL && end > gs_gart) return FALSE;
@@ -711,7 +711,7 @@ BOOL AMD_SI_3D_Start(BOOL test, BOOL speed)
     for (int i = 0; i < 4; i++)
         if (!(file[i] = fw_read(gs_fwName[i], &code[i], &count[i])))
         {
-            Printf("[AMD] WinApps/Drivers/pitcairn_%s.bin is missing or damaged.\n", gs_fwName[i]);
+            printf("[AMD] WinApps/Drivers/pitcairn_%s.bin is missing or damaged.\n", gs_fwName[i]);
             files = FALSE;
         }
     DWORD state = rd(AMD_SI_GRBM_STATUS), off = files ? units_off() : 0;
@@ -763,7 +763,7 @@ BOOL AMD_SI_3D_Start(BOOL test, BOOL speed)
 
 /* The file which says that the 3D part has worked on this PC. Without it programs do not start the card, because a wrong
    start could stop the whole PC */
-static void flag_path(char* path, char letter) { SPrintf(path, "%c:/WinApps/Drivers/amd3d_ok.txt", letter); }
+static void flag_path(char* path, char letter) { sprintf(path, "%c:/WinApps/Drivers/amd3d_ok.txt", letter); }
 BOOL AMD_SI_3D_Flag(BOOL* set)          /* set NULL: is it there? */
 {
     static const char text[] = "The 3D part of the Radeon HD 7850 has worked on this PC. Delete this file to draw with the processor.\r\n";
@@ -788,7 +788,7 @@ BOOL AMD_SI_3D_Flag(BOOL* set)          /* set NULL: is it there? */
 BOOL AMD_SI_RunTest3D(void)
 {
     BOOL yes = TRUE, no = FALSE;
-    if (AMD_SI_App_Busy()) { Printf("[AMD] a program is drawing with the card.\n"); return FALSE; }
+    if (AMD_SI_App_Busy()) { printf("[AMD] a program is drawing with the card.\n"); return FALSE; }
     AMD_SI_ShowClock();
     if (AMD_SI_3D_Flag(NULL)) AMD_SI_3D_Flag(&no);
     BOOL ok = AMD_SI_3D_Start(TRUE, TRUE);

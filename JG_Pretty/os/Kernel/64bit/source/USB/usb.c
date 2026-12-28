@@ -10,9 +10,9 @@
 #include "usb_audio.h"
 #include "usb_video.h"
 #include "../DynamicMemory.h"
-#include "../storage/usb_msd.h"
-#include "../task.h"
-#include "../fat32/fat_access.h"
+#include "../STORAGE/usb_msd.h"
+#include "../Task.h"
+#include "../FAT32/fat_access.h"
 #include "../Utility.h"
 #include "../Synchronization.h"
 #include "../MultiProcessor.h"
@@ -156,7 +156,7 @@ static void showUnicodeStringDescriptor(const struct usb_stringDescriptorUnicode
 usb_device_t* usb_createDevice(port_t* port, usb_speed_t speed)
 {
     usb_device_t* device = AllocateMemory(sizeof(usb_device_t));
-    MemSet(device, 0, sizeof(usb_device_t));
+    memset(device, 0, sizeof(usb_device_t));
     device->port = port;
     device->speed = speed;
     list_construct(&device->interfaces);
@@ -182,7 +182,7 @@ usb_device_t* usb_createDevice(port_t* port, usb_speed_t speed)
     ep0->toggle = false;
     ep0->interval = 0;
     list_append_elem(&device->endpoints, ep0_elem);
-    MemSet(device->serialNumber, 0, 13);
+    memset(device->serialNumber, 0, 13);
     // Slots are handed out round-robin: applications keep the slot number as devIndex, and
     // a replugged device must not silently take over the index of the unplugged one.
     Lock(&gs_usbRegistryLock);
@@ -281,7 +281,7 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
         device->num = usb_setDeviceAddress(device, address);
         if (device->num == 0)
         {
-            Printf("\nSet Address failed!");
+            printf("\nSet Address failed!");
             return;
         }
         usb_delayMs(10);
@@ -296,7 +296,7 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
     }
     if (!success)
     {
-        Printf("\nGet Device Descriptor failed!");
+        printf("\nGet Device Descriptor failed!");
         return;
     }
   
@@ -305,7 +305,7 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
         device->num = usb_setDeviceAddress(device, address);
     if (device->num == 0 && device->port->type == &USB_XHCI)
     {
-        Printf("\nSet Address failed!"); // every further request would only run into its timeout
+        printf("\nSet Address failed!"); // every further request would only run into its timeout
         return;
     }
     usb_delayMs(10); // USB 2.0 9.2.6.3: the device needs time to accept its new address
@@ -314,7 +314,7 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
         usb_getDeviceDescriptor(device, 18, false); // Get all 18 bytes
 
  #ifdef _USB_DIAGNOSIS_
-    Printf("\ndevice address: %u", device->num);
+    printf("\ndevice address: %u", device->num);
  #endif
 
     success = usb_getConfigDescriptor(device);
@@ -326,7 +326,7 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
 
     if (!success)
     {
-        Printf("\nConfigDescriptor could not be read! Setup Device interrupted!");
+        printf("\nConfigDescriptor could not be read! Setup Device interrupted!");
         return;
     }
 
@@ -337,7 +337,7 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
         usb_getUnicodeStringDescriptor(device, device->productStringID); // fetch product name string
 
   #ifdef _USB_DIAGNOSIS_
-    Printf("\nconfiguration: %u", usb_getConfiguration(device)); // check configuration
+    printf("\nconfiguration: %u", usb_getConfiguration(device)); // check configuration
   #endif
 
     if (device->usbClass == 0x09) // Hub
@@ -388,7 +388,7 @@ void usb_setupDevice(usb_device_t* device, uint8_t address)
         }
         if (!foundSomething)
         {
-            Printf("\nUnsupported device type!");
+            printf("\nUnsupported device type!");
         }
     }
 
@@ -445,7 +445,7 @@ uint8_t usb_setDeviceAddress(usb_device_t* device, uint8_t num)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_CYAN);
-    Printf("\n\nUSB: SET_ADDRESS: %u", num);
+    printf("\n\nUSB: SET_ADDRESS: %u", num);
     textColor(TEXT);
   #endif
 
@@ -460,7 +460,7 @@ uint8_t usb_setDeviceAddress(usb_device_t* device, uint8_t num)
     usb_destructTransfer(&transfer);
 
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\nnew address: %u", new_address);
+    printf("\nnew address: %u", new_address);
   #endif
 
     return new_address;
@@ -469,11 +469,11 @@ uint8_t usb_setDeviceAddress(usb_device_t* device, uint8_t num)
 bool usb_getDeviceDescriptor(usb_device_t* device, uint8_t length, bool first)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
-    Printf("\n\nUSB: GET_DESCRIPTOR Device");
+    printf("\n\nUSB: GET_DESCRIPTOR Device");
   #endif
 
     struct usb_deviceDescriptor descriptor;
-    MemSet(&descriptor, 0, sizeof(descriptor)); // the first request may only fetch 8 bytes
+    memset(&descriptor, 0, sizeof(descriptor)); // the first request may only fetch 8 bytes
 
     bool success = usb_controlIn(device, &descriptor, 0x80, GET_DESCRIPTOR, 1, 0, 0, length);
 
@@ -490,7 +490,7 @@ bool usb_getDeviceDescriptor(usb_device_t* device, uint8_t length, bool first)
 bool usb_getConfigDescriptor(usb_device_t* device)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
-    Printf("\n\nUSB: GET_DESCRIPTOR Config");
+    printf("\n\nUSB: GET_DESCRIPTOR Config");
   #endif
 
     struct usb_configurationDescriptor cfgdesc;
@@ -506,7 +506,7 @@ bool usb_getConfigDescriptor(usb_device_t* device)
     char* buffer = AllocateMemory(bufferSize);
     if (!buffer)
         return false;
-    MemSet(buffer, 0, bufferSize);
+    memset(buffer, 0, bufferSize);
 
     success = usb_controlIn(device, buffer, 0x80, GET_DESCRIPTOR, 2, 0, 0, bufferSize);
 
@@ -515,16 +515,16 @@ bool usb_getConfigDescriptor(usb_device_t* device)
         uint16_t configSize = min(bufferSize, *(uint16_t*)(buffer + 2));
 
       #ifdef _USB_TRANSFER_DIAGNOSIS_
-        Printf("\n---------------------------------------------------------------------\n");
-        Printf("\nconfig descriptor - total length: %u", configSize);
+        printf("\n---------------------------------------------------------------------\n");
+        printf("\nconfig descriptor - total length: %u", configSize);
       #endif
         device->totalConfigDescriptor = AllocateMemory(configSize);
         device->totalConfigDescriptorSize = configSize;
-        MemCpy(device->totalConfigDescriptor, buffer, configSize);
+        memcpy(device->totalConfigDescriptor, buffer, configSize);
 
       #ifdef _USB_TRANSFER_DIAGNOSIS_
         //memshow(buffer, configSize, false);
-        Printf("\n");
+        printf("\n");
       #endif
 
         void* addr     = buffer;
@@ -558,7 +558,7 @@ bool usb_getConfigDescriptor(usb_device_t* device)
 
                 element* elem = list_alloc_elem(sizeof(usb_interface_t), "usb_interface_t");
                 usb_interface_t* interface = elem->data;
-                MemCpy(&interface->descriptor, descriptor, sizeof(struct usb_interfaceDescriptor));
+                memcpy(&interface->descriptor, descriptor, sizeof(struct usb_interfaceDescriptor));
                 interface->device = device;
                 interface->data   = 0;
                 list_append_elem(&device->interfaces, elem);
@@ -587,7 +587,7 @@ bool usb_getConfigDescriptor(usb_device_t* device)
                 ep->maxBurst = 0;
 
               #ifdef _USB_TRANSFER_DIAGNOSIS_
-                Printf("\nep address: %u", ep->address);
+                printf("\nep address: %u", ep->address);
               #endif
 
                 list_append_elem(&device->endpoints, elem);
@@ -600,7 +600,7 @@ bool usb_getConfigDescriptor(usb_device_t* device)
             else
             {
               #ifdef _USB_TRANSFER_DIAGNOSIS_
-                Printf("\nUnknown part of ConfigDescriptor: length: %u type: %u\n", length, type);
+                printf("\nUnknown part of ConfigDescriptor: length: %u type: %u\n", length, type);
                 //waitForKeyStroke();
               #endif
             }
@@ -618,17 +618,17 @@ void usb_getStringDescriptor(usb_device_t* device)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_CYAN);
-    Printf("\n\nUSB: GET_DESC string, dev: %X endpoint: 0 languageIDs", device);
+    printf("\n\nUSB: GET_DESC string, dev: %X endpoint: 0 languageIDs", device);
     textColor(TEXT);
   #endif
 
     struct usb_stringDescriptor descriptor;
-    MemSet(&descriptor, 0, sizeof(descriptor));
+    memset(&descriptor, 0, sizeof(descriptor));
     usb_controlIn(device, &descriptor, 0x80, GET_DESCRIPTOR, 3, 0, 0, sizeof(descriptor));
 
   #ifdef _USB_TRANSFER_DIAGNOSIS_
     //memshow(&descriptor, sizeof(descriptor), false);
-    Printf('\n');
+    printf('\n');
   #endif
     showStringDescriptor(&descriptor);
 }
@@ -637,17 +637,17 @@ void usb_getUnicodeStringDescriptor(usb_device_t* device, uint8_t stringIndex)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_CYAN);
-    Printf("\n\nUSB: GET_DESC unicode string, dev: %X endp.: 0 strIndex: %u", device, stringIndex);
+    printf("\n\nUSB: GET_DESC unicode string, dev: %X endp.: 0 strIndex: %u", device, stringIndex);
     textColor(TEXT);
   #endif
 
     char buffer[64];
-    MemSet(buffer, 0, sizeof(buffer));
+    memset(buffer, 0, sizeof(buffer));
     usb_controlIn(device, buffer, 0x80, GET_DESCRIPTOR, 3, stringIndex, 0x0409, 64);
 
   #ifdef _USB_TRANSFER_DIAGNOSIS_
     //memshow(buffer, 64, false);
-    Printf('\n');
+    printf('\n');
   #endif
 
     showUnicodeStringDescriptor((struct usb_stringDescriptorUnicode*)buffer, device, stringIndex);
@@ -658,7 +658,7 @@ void usb_setConfiguration(usb_device_t* device, uint8_t configuration)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_CYAN);
-    Printf("\n\nUSB: SET_CONFIGURATION %u", configuration);
+    printf("\n\nUSB: SET_CONFIGURATION %u", configuration);
     textColor(TEXT);
   #endif
 
@@ -669,7 +669,7 @@ uint8_t usb_getConfiguration(usb_device_t* device)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_CYAN);
-    Printf("\n\nUSB: GET_CONFIGURATION");
+    printf("\n\nUSB: GET_CONFIGURATION");
     textColor(TEXT);
   #endif
 
@@ -682,7 +682,7 @@ void usb_setInterface(usb_device_t* device, uint8_t alternateInterface, uint16_t
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_CYAN);
-    Printf("\n\nUSB: SET_INTERFACE %u alternate Interface: %u", interfaceID, alternateInterface);
+    printf("\n\nUSB: SET_INTERFACE %u alternate Interface: %u", interfaceID, alternateInterface);
     textColor(TEXT);
   #endif
 
@@ -693,7 +693,7 @@ uint8_t usb_getInterface(usb_device_t* device, uint16_t interfaceID)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_CYAN);
-    Printf("\n\nUSB: GET_INTERFACE %u", interfaceID);
+    printf("\n\nUSB: GET_INTERFACE %u", interfaceID);
     textColor(TEXT);
   #endif
 
@@ -707,14 +707,14 @@ void usb_setFeatureHALT(usb_device_t* device, usb_endpoint_t* endpoint)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_CYAN);
-    Printf("\n\nUSB: usbSetFeatureHALT, endpoint: %u", endpoint);
+    printf("\n\nUSB: usbSetFeatureHALT, endpoint: %u", endpoint);
     textColor(TEXT);
   #endif
 
     usb_controlSet(device, 0x02, SET_FEATURE, 0, 0, endpoint->address);
 
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\nset HALT at dev: %X endpoint: %u", device, endpoint);
+    printf("\nset HALT at dev: %X endpoint: %u", device, endpoint);
   #endif
 }
 
@@ -722,7 +722,7 @@ void usb_clearFeatureHALT(usb_device_t* device, usb_endpoint_t* endpoint)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_CYAN);
-    Printf("\n\nUSB: usbClearFeatureHALT, endpoint: %u", endpoint);
+    printf("\n\nUSB: usbClearFeatureHALT, endpoint: %u", endpoint);
     textColor(TEXT);
   #endif
 
@@ -736,7 +736,7 @@ void usb_clearFeatureHALT(usb_device_t* device, usb_endpoint_t* endpoint)
     }
 
   #ifdef _USB_DIAGNOSIS_
-    Printf("\nclear HALT at dev: %X endpoint: %u", device, endpoint);
+    printf("\nclear HALT at dev: %X endpoint: %u", device, endpoint);
   #endif
 }
 
@@ -744,7 +744,7 @@ uint16_t usb_getStatus(usb_device_t* device, usb_endpoint_t* endpoint)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_CYAN);
-    Printf("\n\nUSB: usbGetStatus at device: %X endp.: %u", device, endpoint);
+    printf("\n\nUSB: usbGetStatus at device: %X endp.: %u", device, endpoint);
     textColor(TEXT);
   #endif
 
@@ -793,12 +793,12 @@ static void showDevice(const usb_device_t* usbDev, bool first)
     {
         if (first)
         {
-            Printf("\nUSB %d.%d\t", BYTE2(usbDev->usbSpec), BYTE1(usbDev->usbSpec)); // e.g. 0x0210 means 2.10
+            printf("\nUSB %d.%d\t", BYTE2(usbDev->usbSpec), BYTE1(usbDev->usbSpec)); // e.g. 0x0210 means 2.10
         }
     }
     else
     {
-        Printf("\nInvalid USB version %y.%y!", BYTE2(usbDev->usbSpec), BYTE1(usbDev->usbSpec));
+        printf("\nInvalid USB version %y.%y!", BYTE2(usbDev->usbSpec), BYTE1(usbDev->usbSpec));
         return;
     }
 
@@ -809,29 +809,29 @@ static void showDevice(const usb_device_t* usbDev, bool first)
             switch (usbDev->usbProtocol)
             {
             case 0:
-                Printf(" - Full speed USB hub");
+                printf(" - Full speed USB hub");
                 break;
             case 1:
-                Printf(" - Hi-speed USB hub with single TT");
+                printf(" - Hi-speed USB hub with single TT");
                 break;
             case 2:
-                Printf(" - Hi-speed USB hub with multiple TTs");
+                printf(" - Hi-speed USB hub with multiple TTs");
                 break;
             }
         }
 
         usb_endpoint_t* ep0 = usbDev->endpoints.head->data;
-        Printf("\nendpoint 0 mps: %u bytes.", ep0->mps);
+        printf("\nendpoint 0 mps: %u bytes.", ep0->mps);
     }
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\nDevice: Class %d, subclass: %d, protocol %d.\n", usbDev->usbClass, usbDev->usbSubclass, usbDev->usbProtocol);
-    Printf("vendor:            %x\n",   usbDev->vendor);
-    Printf("product:           %x\t",   usbDev->product);
-    Printf("release number:    %x.%x\n", BYTE2(usbDev->releaseNumber), BYTE1(usbDev->releaseNumber));
-    Printf("manufacturer:      %x\t",   usbDev->manufacturerStringID);
-    Printf("product:           %x\n",   usbDev->productStringID);
-    Printf("serial number:     %x\t",   usbDev->serNumberStringID);
-    Printf("number of config.: %x\n",    usbDev->numConfigurations); // number of possible configurations
+    printf("\nDevice: Class %d, subclass: %d, protocol %d.\n", usbDev->usbClass, usbDev->usbSubclass, usbDev->usbProtocol);
+    printf("vendor:            %x\n",   usbDev->vendor);
+    printf("product:           %x\t",   usbDev->product);
+    printf("release number:    %x.%x\n", BYTE2(usbDev->releaseNumber), BYTE1(usbDev->releaseNumber));
+    printf("manufacturer:      %x\t",   usbDev->manufacturerStringID);
+    printf("product:           %x\n",   usbDev->productStringID);
+    printf("serial number:     %x\t",   usbDev->serNumberStringID);
+    printf("number of config.: %x\n",    usbDev->numConfigurations); // number of possible configurations
   #endif
 }
 
@@ -840,29 +840,29 @@ static void showConfigurationDescriptor(const struct usb_configurationDescriptor
   #ifdef _USB_TRANSFER_DIAGNOSIS_
     if (d->length)
     {
-        Printf("length:               %u\t\t", d->length);
-        Printf("descriptor type:      %u\n", d->descriptorType);
-        Printf("total length:         %u\t", d->totalLength);
-        Printf("\nNumber of interfaces: %u", d->numInterfaces);
-        Printf("ID of config:         %xh\t", d->configurationValue);
-        Printf("ID of config name     %xh\n", d->configuration);
-        Printf("remote wakeup:        %s\t", (d->attributes & BIT(5)) ? "yes" : "no");
-        Printf("self-powered:         %s\n", (d->attributes & BIT(6)) ? "yes" : "no");
-        Printf("max power (mA):       %u\n", d->maxPower*2); // 2 mA steps used
+        printf("length:               %u\t\t", d->length);
+        printf("descriptor type:      %u\n", d->descriptorType);
+        printf("total length:         %u\t", d->totalLength);
+        printf("\nNumber of interfaces: %u", d->numInterfaces);
+        printf("ID of config:         %xh\t", d->configurationValue);
+        printf("ID of config name     %xh\n", d->configuration);
+        printf("remote wakeup:        %s\t", (d->attributes & BIT(5)) ? "yes" : "no");
+        printf("self-powered:         %s\n", (d->attributes & BIT(6)) ? "yes" : "no");
+        printf("max power (mA):       %u\n", d->maxPower*2); // 2 mA steps used
     }
   #endif
 }
 
 static void showInterfaceAssociationDescriptor(const struct usb_interfaceAssociationDescriptor* d)
 {
-    Printf("\n\nInterfaceAssociationDescriptor:");
-    Printf("\n-------------------------------");
-    Printf("\nfirst interface:   %u",   d->firstInterface  );
-    Printf("\tinterface count:   %u",   d->interfaceCount  );
-    Printf("\nfunction class:    %u",   d->functionClass   );
-    Printf("\tfunction subclass: %u",   d->functionSubclass);
-    Printf("\nfunction protocol: %u",   d->functionProtocol);
-    Printf("\tIndex stringDesc:  %u\n", d->function        );
+    printf("\n\nInterfaceAssociationDescriptor:");
+    printf("\n-------------------------------");
+    printf("\nfirst interface:   %u",   d->firstInterface  );
+    printf("\tinterface count:   %u",   d->interfaceCount  );
+    printf("\nfunction class:    %u",   d->functionClass   );
+    printf("\tfunction subclass: %u",   d->functionSubclass);
+    printf("\nfunction protocol: %u",   d->functionProtocol);
+    printf("\tIndex stringDesc:  %u\n", d->function        );
 }
 
 static void showInterfaceDescriptor(const struct usb_interfaceDescriptor* d)
@@ -870,142 +870,142 @@ static void showInterfaceDescriptor(const struct usb_interfaceDescriptor* d)
   #ifdef _USB_TRANSFER_DIAGNOSIS_
     if (d->length)
     {
-    	Printf('\n');
+    	printf('\n');
 
-        Printf("---------------------------------------------------------------------\n");
-        Printf("length:               %u\t\t", d->length);          // 9
-        Printf("descriptor type:      %u\n",   d->descriptorType);  // 4
+        printf("---------------------------------------------------------------------\n");
+        printf("length:               %u\t\t", d->length);          // 9
+        printf("descriptor type:      %u\n",   d->descriptorType);  // 4
 
         switch (d->numEndpoints)
         {
             case 0:
-                Printf("Interface %u has no endpoint and belongs to class:\n", d->interfaceNumber);
+                printf("Interface %u has no endpoint and belongs to class:\n", d->interfaceNumber);
                 break;
             case 1:
-                Printf("Interface %u has only one endpoint and belongs to class:\n", d->interfaceNumber);
+                printf("Interface %u has only one endpoint and belongs to class:\n", d->interfaceNumber);
                 break;
             default:
-                Printf("Interface %u has %u endpoints and belongs to class:\n", d->interfaceNumber, d->numEndpoints);
+                printf("Interface %u has %u endpoints and belongs to class:\n", d->interfaceNumber, d->numEndpoints);
                 break;
         }
 
         switch (d->interfaceClass)
         {
             case 0x01:
-                Printf("Audio");
+                printf("Audio");
                 break;
             case 0x02:
-                Printf("Communications and CDC Control");
+                printf("Communications and CDC Control");
                 break;
             case 0x03:
-                Printf("HID (Human Interface Device)");
+                printf("HID (Human Interface Device)");
                 break;
             case 0x05:
-                Printf("Physical");
+                printf("Physical");
                 break;
             case 0x06:
-                Printf("Image");
+                printf("Image");
                 break;
             case 0x07:
-                Printf("Printer");
+                printf("Printer");
                 break;
             case 0x08:
-                Printf("Mass Storage, ");
+                printf("Mass Storage, ");
                 switch (d->interfaceSubclass)
                 {
                     case 0x01:
-                        Printf("Reduced Block Commands, ");
+                        printf("Reduced Block Commands, ");
                         break;
                     case 0x02:
-                        Printf("SFF-8020i or MMC-2(ATAPI), ");
+                        printf("SFF-8020i or MMC-2(ATAPI), ");
                         break;
                     case 0x03:
-                        Printf("QIC-157 (tape device), ");
+                        printf("QIC-157 (tape device), ");
                         break;
                     case 0x04:
-                        Printf("UFI (e.g. Floppy Disk), ");
+                        printf("UFI (e.g. Floppy Disk), ");
                         break;
                     case 0x05:
-                        Printf("SFF-8070i (e.g. Floppy Disk), ");
+                        printf("SFF-8070i (e.g. Floppy Disk), ");
                         break;
                     case 0x06:
-                        Printf("SCSI transparent command set, ");
+                        printf("SCSI transparent command set, ");
                         break;
                 }
                 switch (d->interfaceProtocol)
                 {
                     case 0x00:
-                        Printf("CBI protocol with command completion interrupt.");
+                        printf("CBI protocol with command completion interrupt.");
                         break;
                     case 0x01:
-                        Printf("CBI protocol without command completion interrupt.");
+                        printf("CBI protocol without command completion interrupt.");
                         break;
                     case 0x50:
-                        Printf("Bulk-Only Transport protocol.");
+                        printf("Bulk-Only Transport protocol.");
                         break;
                 }
                 break;
             case 0x0A:
-                Printf("CDC-Data");
+                printf("CDC-Data");
                 break;
             case 0x0B:
-                Printf("Smart Card");
+                printf("Smart Card");
                 break;
             case 0x0D:
-                Printf("Content Security");
+                printf("Content Security");
                 break;
             case 0x0E:
-                Printf("Video, ");
+                printf("Video, ");
                 switch (d->interfaceSubclass)
                 {
                     case 0x00:
-                        Printf("Subclass: Undefined, ");
+                        printf("Subclass: Undefined, ");
                         break;
                     case 0x01:
-                        Printf("Subclass: Video Control, ");
+                        printf("Subclass: Video Control, ");
                         break;
                     case 0x02:
-                        Printf("Subclass: Video Streaming, ");
+                        printf("Subclass: Video Streaming, ");
                         break;
                     case 0x03:
-                        Printf("Subclass: Video Interface Collection, ");
+                        printf("Subclass: Video Interface Collection, ");
                         break;
                 }
                 switch (d->interfaceProtocol)
                 {
                     case 0x00:
-                        Printf("Protocol: Undefined.");
+                        printf("Protocol: Undefined.");
                         break;
                     case 0x01:
-                        Printf("Protocol: Protocol_15.");
+                        printf("Protocol: Protocol_15.");
                         break;
                 }
                 break;
             case 0x0F:
-                Printf("Personal Healthcare");
+                printf("Personal Healthcare");
                 break;
             case 0xDC:
-                Printf("Diagnostic Device");
+                printf("Diagnostic Device");
                 break;
             case 0xE0:
-                Printf("Wireless Controller, subclass: %yh protocol: %yh.", d->interfaceSubclass, d->interfaceProtocol);
+                printf("Wireless Controller, subclass: %yh protocol: %yh.", d->interfaceSubclass, d->interfaceProtocol);
                 break;
             case 0xEF:
-                Printf("Miscellaneous");
+                printf("Miscellaneous");
                 break;
             case 0xFE:
-                Printf("Application Specific");
+                printf("Application Specific");
                 break;
             case 0xFF:
-                Printf("Vendor Specific");
+                printf("Vendor Specific");
                 break;
         }
 
-        Printf("\nalternate Setting:  %u\n",  d->alternateSetting);
-        Printf("interface class:      %u\n",  d->interfaceClass);
-        Printf("interface subclass:   %u\n",  d->interfaceSubclass);
-        Printf("interface protocol:   %u\n",  d->interfaceProtocol);
-        Printf("interface:            %xh\n", d->interface);
+        printf("\nalternate Setting:  %u\n",  d->alternateSetting);
+        printf("interface class:      %u\n",  d->interfaceClass);
+        printf("interface subclass:   %u\n",  d->interfaceSubclass);
+        printf("interface protocol:   %u\n",  d->interfaceProtocol);
+        printf("interface:            %xh\n", d->interface);
     }
   #endif
 }
@@ -1015,21 +1015,21 @@ static void showEndpointDescriptor(const struct usb_endpointDescriptor* d)
   #ifdef _USB_TRANSFER_DIAGNOSIS_
     if (d->length)
     {
-        Printf("\n---------------------------------------------------------------------\n");
-        //Printf("length:      %u\t\t",   d->length);         // 7
-        //Printf("descriptor type: %u\n", d->descriptorType); // 5
-        Printf("endpoint %u: %s, ",     d->endpointAddress & 0xF, (d->endpointAddress & 0x80) ? "IN " : "OUT");
-        Printf("attributes: %yh\t",     d->attributes);
+        printf("\n---------------------------------------------------------------------\n");
+        //printf("length:      %u\t\t",   d->length);         // 7
+        //printf("descriptor type: %u\n", d->descriptorType); // 5
+        printf("endpoint %u: %s, ",     d->endpointAddress & 0xF, (d->endpointAddress & 0x80) ? "IN " : "OUT");
+        printf("attributes: %yh\t",     d->attributes);
         // bit 1:0 00 control    01 isochronous    10 bulk                         11 interrupt
         // bit 3:2 00 no sync    01 async          10 adaptive                     11 sync (only if isochronous)
         // bit 5:4 00 data endp. 01 feedback endp. 10 explicit feedback data endp. 11 reserved (Iso Mode)
 
         if (d->attributes == 2)
         {
-            Printf("\nbulk data,");
+            printf("\nbulk data,");
         }
-        Printf(" mps: %u byte",  d->maxPacketSize);
-        Printf(" interval: %u\n",  d->interval);
+        printf(" mps: %u byte",  d->maxPacketSize);
+        printf(" interval: %u\n",  d->interval);
     }
   #endif
 }
@@ -1040,11 +1040,11 @@ static void showStringDescriptor(const struct usb_stringDescriptor* d)
     {
 
       #ifdef _USB_TRANSFER_DIAGNOSIS_
-        Printf("\nlength:          %u\t", d->length);         // 12
-        Printf("\tdescriptor type: %u\n", d->descriptorType); //  3
+        printf("\nlength:          %u\t", d->length);         // 12
+        printf("\tdescriptor type: %u\n", d->descriptorType); //  3
       #endif
 
-        Printf("\n\nlanguages: ");
+        printf("\n\nlanguages: ");
         uint8_t i=0;
         for (i=0; i<10; i++)
         {
@@ -1053,42 +1053,42 @@ static void showStringDescriptor(const struct usb_stringDescriptor* d)
                 switch (d->wstring[i])
                 {
                     case 0x401:
-                        Printf("Arabic");
+                        printf("Arabic");
                         break;
                     case 0x404:
-                        Printf("Chinese");
+                        printf("Chinese");
                         break;
                     case 0x407:
-                        Printf("German");
+                        printf("German");
                         break;
                     case 0x409:
-                        Printf("English");
+                        printf("English");
                         break;
                     case 0x40A:
-                        Printf("Spanish");
+                        printf("Spanish");
                         break;
                     case 0x40C:
-                        Printf("French");
+                        printf("French");
                         break;
                     case 0x410:
-                        Printf("Italian");
+                        printf("Italian");
                         break;
                     case 0x411:
-                        Printf("Japanese");
+                        printf("Japanese");
                         break;
                     case 0x416:
-                        Printf("Portuguese");
+                        printf("Portuguese");
                         break;
                     case 0x419:
-                        Printf("Russian");
+                        printf("Russian");
                         break;
                     default:
-                        Printf("language code: %xh", d->wstring[i]);
+                        printf("language code: %xh", d->wstring[i]);
                         break;
                 }
             }
         }
-        Printf("\n");
+        printf("\n");
     }
 }
 
@@ -1097,9 +1097,9 @@ static void showUnicodeStringDescriptor(const struct usb_stringDescriptorUnicode
     if (d->length)
     {
       #ifdef _USB_TRANSFER_DIAGNOSIS_
-        Printf("\nlength:          %u\t", d->length);
-        Printf("\tdescriptor type: %u", d->descriptorType);
-        Printf("\nstring:          ");
+        printf("\nlength:          %u\t", d->length);
+        printf("\tdescriptor type: %u", d->descriptorType);
+        printf("\nstring:          ");
        #endif
         char asciichar[31] = {0};
 
@@ -1109,22 +1109,22 @@ static void showUnicodeStringDescriptor(const struct usb_stringDescriptorUnicode
             if (d->string[i])
             {
               #ifdef _USB_TRANSFER_DIAGNOSIS_
-            	Printf(d->string[i]);
+            	printf(d->string[i]);
               #endif
                 asciichar[i/2] = (char)d->string[i];
             }
         }
       #ifdef _USB_TRANSFER_DIAGNOSIS_
-        Printf('\t');
+        printf('\t');
       #endif
 
         if (device->productStringID && stringIndex == device->productStringID) // product name
         {
-            MemCpy(device->productName, asciichar, 15);
+            memcpy(device->productName, asciichar, 15);
             device->productName[15] = 0;
 
           #ifdef _USB_TRANSFER_DIAGNOSIS_
-            Printf(" product name: %s", device->productName);
+            printf(" product name: %s", device->productName);
           #endif
         }
         else if (device->serNumberStringID && stringIndex == device->serNumberStringID) // serial number
@@ -1134,10 +1134,10 @@ static void showUnicodeStringDescriptor(const struct usb_stringDescriptorUnicode
             size_t last = strlen(asciichar); // store last position
             size_t j = (size_t)max((int)(last - 12), 0); // step 12 characters backwards, but not below zero
 
-            MemCpy(device->serialNumber, asciichar + j, 12);
+            memcpy(device->serialNumber, asciichar + j, 12);
             device->serialNumber[12] = 0;
           #ifdef _USB_TRANSFER_DIAGNOSIS_
-            Printf(" serial: %s", device->serialNumber);
+            printf(" serial: %s", device->serialNumber);
           #endif
         }
     }
@@ -1195,7 +1195,7 @@ void usb_printDeviceList(void)
 	extern array(port_t*) ports;
 	size_t i;
 	int found = 0;
-	Printf("================ USB Ports & Connected Devices ================\n");
+	printf("================ USB Ports & Connected Devices ================\n");
 	for (i = 0; i < ports.size; i++)
 	{
 		port_t* p = ports.data[i];
@@ -1209,18 +1209,18 @@ void usb_printDeviceList(void)
 		const char* hcType = (p->type == &USB_UHCI) ? "UHCI" :
 		                     (p->type == &USB_OHCI) ? "OHCI" :
 		                     (p->type == &USB_EHCI) ? "EHCI" : "xHCI";
-		Printf("  [%s] %s : ", hcType, p->name);
+		printf("  [%s] %s : ", hcType, p->name);
 		if (hcp && hcp->connected && hcp->device)
 		{
 			usb_device_t* dev = hcp->device;
 			static const char* speeds[] = {"Unknown", "Full 12 Mbps", "Low 1.5 Mbps",
 			                               "High 480 Mbps", "SuperSpeed"};
 			unsigned int speed = dev->speed;
-			Printf("%s ", speed < sizeof(speeds) / sizeof(speeds[0]) ? speeds[speed] : speeds[0]);
-			Printf("CONNECTED addr=%d VID=0x%X PID=0x%X class=0x%X",
+			printf("%s ", speed < sizeof(speeds) / sizeof(speeds[0]) ? speeds[speed] : speeds[0]);
+			printf("CONNECTED addr=%d VID=0x%X PID=0x%X class=0x%X",
 				dev->num, dev->vendor, dev->product, dev->usbClass);
 			if (dev->productName[0])
-				Printf(" (%s)", dev->productName);
+				printf(" (%s)", dev->productName);
 			element* el;
 			for (el = dev->interfaces.head; el; el = el->next)
 			{
@@ -1228,48 +1228,48 @@ void usb_printDeviceList(void)
 				if (iface->descriptor.interfaceClass == 0x03)
 				{
 					if (iface->descriptor.interfaceProtocol == 1)
-						Printf(" [HID:Keyboard]");
+						printf(" [HID:Keyboard]");
 					else if (iface->descriptor.interfaceProtocol == 2)
-						Printf(" [HID:Mouse]");
+						printf(" [HID:Mouse]");
 					else
-						Printf(" [HID:Other]");
+						printf(" [HID:Other]");
 				}
 				else if (iface->descriptor.interfaceClass == 0x08)
 				{
 					disk_t* disk = p->insertedDisk;
-					Printf(" [MassStorage: %s]", !disk || !disk->size ? "not ready" :
+					printf(" [MassStorage: %s]", !disk || !disk->size ? "not ready" :
 					       disk->ejected ? "safe to unplug" : "ready");
 				}
 				else if (iface->descriptor.interfaceClass == 0x09)
-					Printf(" [Hub]");
+					printf(" [Hub]");
 				else if (iface->descriptor.interfaceClass == 0x01 && iface->descriptor.alternateSetting == 0)
 				{
 					if (iface->descriptor.interfaceSubclass == 0x01)
-						Printf(" [Audio:Control]");
+						printf(" [Audio:Control]");
 					else if (iface->descriptor.interfaceSubclass == 0x02)
-						Printf(" [Audio:Stream]");
+						printf(" [Audio:Stream]");
 					else
-						Printf(" [Audio]");
+						printf(" [Audio]");
 				}
 				else if (iface->descriptor.interfaceClass == 0x0E && iface->descriptor.alternateSetting == 0)
 				{
 					if (iface->descriptor.interfaceSubclass == 0x01)
-						Printf(" [Video:UVC-Ctrl]");
+						printf(" [Video:UVC-Ctrl]");
 					else if (iface->descriptor.interfaceSubclass == 0x02)
-						Printf(" [Video:UVC-Stream]");
+						printf(" [Video:UVC-Stream]");
 					else
-						Printf(" [Video:UVC]");
+						printf(" [Video:UVC]");
 				}
 			}
-			Printf("\n");
+			printf("\n");
 			found++;
 		}
 		else
 		{
-			Printf("empty\n");
+			printf("empty\n");
 		}
 	}
-	Printf("Active USB Interrupt Transfers: %d (Connected devices: %d)\n",
+	printf("Active USB Interrupt Transfers: %d (Connected devices: %d)\n",
 		(int)list_getCount(&usb_interruptTransfers), found);
 	USB_Audio_PrintInfo();
 	USB_Video_PrintInfo();
@@ -1279,7 +1279,7 @@ bool usb_IsochronousInTransferEx(usb_device_t* device, usb_endpoint_t* epIsochro
 {
     if (outActualLen) *outActualLen = 0;
     usb_transfer_t transfer;
-    MemSet(&transfer, 0, sizeof(transfer));
+    memset(&transfer, 0, sizeof(transfer));
     uint32_t numberITD = ((uint32_t)times << 16) | numChains;
     transfer.data = &numberITD;
     usb_constructTransfer(device, &transfer, USB_ISOCHRONOUS, epIsochronous);
@@ -1301,7 +1301,7 @@ bool usb_IsochronousInTransfer(usb_device_t* device, usb_endpoint_t* epIsochrono
 bool usb_IsochronousOutTransfer(usb_device_t* device, usb_endpoint_t* epIsochronous, size_t length, const void* buffer, uint16_t times, uint16_t numChains)
 {
     usb_transfer_t transfer;
-    MemSet(&transfer, 0, sizeof(transfer));
+    memset(&transfer, 0, sizeof(transfer));
     uint32_t numberITD = ((uint32_t)times << 16) | numChains;
     transfer.data = &numberITD;
     usb_constructTransfer(device, &transfer, USB_ISOCHRONOUS, epIsochronous);
@@ -1359,7 +1359,7 @@ void* usb_allocAligned(size_t size, size_t align)
     void* raw = AllocateMemory(size + align);
     if (!raw)
         return 0;
-    MemSet(raw, 0, size + align);
+    memset(raw, 0, size + align);
     return (void*)(((uintptr_t)raw + align - 1) & ~(uintptr_t)(align - 1));
 }
 

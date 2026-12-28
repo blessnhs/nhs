@@ -4,15 +4,15 @@
 
 #include "pcnet32.h"
 #include "../PCI.h"
-#include "../task.h"
+#include "../Task.h"
 #include "../Synchronization.h"
 #include "../NETPROTOCOL/eth.h"
 #include "../NETPROTOCOL/net.h"
 #include "../AssemblyUtility.h"
 #include "../DynamicMemory.h"
-#include "../fat32/fat_filelib.h"
-#include "../types.h"
-#include "../consoleshell.h"
+#include "../FAT32/fat_filelib.h"
+#include "../Types.h"
+#include "../ConsoleShell.h"
 
 /* AMD Vendor ID */
 #define AMD_VENDORID				0x1022
@@ -328,7 +328,7 @@ unsigned pcnet32_ring_create (struct pcnet32_dev_t *dev, struct pcnet32_init_t *
 unsigned pcnet32_reset (struct pcnet32_dev_t *dev)
 {
 	if (!iblock) {
-		Printf ("pcnet32_reset block is 0\n");
+		printf ("pcnet32_reset block is 0\n");
 		return 0;
 	}
 
@@ -395,7 +395,7 @@ unsigned init_pcnet32 ()
 	for (j = 0; j < 6; ++j) {
 		if (pcidev->bar[j].memoryType == PCI_IO) {
 			dev->addr_io = pcidev->bar[j].baseAddress;
-			Printf ("\nCheck PCNet check io bar %d\n", j);
+			printf ("\nCheck PCNet check io bar %d\n", j);
 			break;
 		}
 	}

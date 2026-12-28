@@ -1,8 +1,8 @@
 #ifndef AHCI_H
 #define AHCI_H
 
-#include "../pci.h"
-#include "../types.h"
+#include "../PCI.h"
+#include "../Types.h"
 
 typedef enum
 {

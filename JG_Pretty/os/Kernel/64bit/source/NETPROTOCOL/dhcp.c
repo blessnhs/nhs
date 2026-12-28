@@ -7,7 +7,7 @@
 #include "hostname.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
-#include "../task.h"
+#include "../Task.h"
 
 #define DHCP_REQUEST_MAX_LEN 4096
 
@@ -59,7 +59,7 @@ int dhcp_config_if (netif_t *netif)
 	dhcp_request_t request;
 
 	if (!netif || !netif->dev) {
-		Printf ("dhcp_config_if is null\n");
+		printf ("dhcp_config_if is null\n");
 		return DHCP_BAD_PARAMETERS;
 	}
 
@@ -87,7 +87,7 @@ int dhcp_config_if (netif_t *netif)
 	int ret = 0;
 
 	if ((sock = socket (AF_INET, SOCK_DGRAM, IPPROTO_UDP)) == -1) {
-		Printf ("DHCP client -> Can't create socket.\n");
+		printf ("DHCP client -> Can't create socket.\n");
 		ret = DHCP_SOCKET_FAILED;
 		goto clear;
 	}
@@ -98,7 +98,7 @@ int dhcp_config_if (netif_t *netif)
 	memcpy (&(server_socket.sin_addr), &server_addr, sizeof (net_ipv4));
 
 	if (connect (sock, (sockaddr *) &server_socket, sizeof (server_socket)) == -1) {
-		Printf ("DHCP client -> Connection can't be established\n");
+		printf ("DHCP client -> Connection can't be established\n");
 		ret = DHCP_CONNECT_FAILED;
 		goto clear;
 	}
@@ -145,10 +145,10 @@ int dhcp_config_if (netif_t *netif)
 
 	int recv_ret = -1;
 	for (int attempt = 0; attempt < 4; attempt++) {
-		Printf ("DHCP client -> sending DISCOVER (%s try %d)\n",
+		printf ("DHCP client -> sending DISCOVER (%s try %d)\n",
 			netif->dev->name ? netif->dev->name : "if", attempt + 1);
 		if (send (sock, tx_packet, tx_len, 0) < 0) {
-			Printf ("DHCP client -> Can't send DISCOVER.\n");
+			printf ("DHCP client -> Can't send DISCOVER.\n");
 			ret = DHCP_CANT_SEND_REQUEST;
 			goto clear;
 		}
@@ -166,13 +166,13 @@ int dhcp_config_if (netif_t *netif)
 	}
 
 	if (recv_ret < (int) sizeof (dhcp_bootp_header_t)) {
-		Printf ("DHCP client -> Can't receive OFFER (%d)\n", recv_ret);
+		printf ("DHCP client -> Can't receive OFFER (%d)\n", recv_ret);
 		ret = DHCP_CANT_RECV_RESPONSE;
 		goto clear;
 	}
 
 	if (request.bootp_header->mag_cookie != DHCP_MAGIC_COOKIE) {
-		Printf ("DHCP client -> bad magic (0x%X != 0x%X)\n",
+		printf ("DHCP client -> bad magic (0x%X != 0x%X)\n",
 			request.bootp_header->mag_cookie, DHCP_MAGIC_COOKIE);
 		ret = DHCP_BAD_PACKET;
 		goto clear;
@@ -275,9 +275,9 @@ int dhcp_config_if (netif_t *netif)
 	memcpy (tx_packet, request.buffer, tx_len);
 
 send_request:
-	Printf ("DHCP client -> sending REQUEST (try %d)\n", request_try + 1);
+	printf ("DHCP client -> sending REQUEST (try %d)\n", request_try + 1);
 	if (send (sock, tx_packet, tx_len, 0) < 0) {
-		Printf ("DHCP client -> Can't send REQUEST.\n");
+		printf ("DHCP client -> Can't send REQUEST.\n");
 		ret = DHCP_CANT_SEND_REQUEST;
 		goto clear;
 	}
@@ -286,7 +286,7 @@ recv_dhcpack:
 	if ((recv_ret = recv (sock, request.buffer, DHCP_REQUEST_MAX_LEN, 0)) < (int) sizeof (dhcp_bootp_header_t)) {
 		if (++request_try < 3)
 			goto send_request;
-		Printf ("DHCP client -> Can't receive ACK (%d)\n", recv_ret);
+		printf ("DHCP client -> Can't receive ACK (%d)\n", recv_ret);
 		ret = DHCP_CANT_RECV_RESPONSE;
 		goto clear;
 	}
@@ -365,13 +365,13 @@ configure:
 	{
 		char ip_str[20];
 		net_proto_ip_convert2 (config_ip, ip_str);
-		Printf ("DHCP client -> IP: %s", ip_str);
+		printf ("DHCP client -> IP: %s", ip_str);
 		net_proto_ip_convert2 (config_mask, ip_str);
-		Printf ("  Mask: %s", ip_str);
+		printf ("  Mask: %s", ip_str);
 		net_proto_ip_convert2 (config_gw, ip_str);
-		Printf ("  GW: %s", ip_str);
+		printf ("  GW: %s", ip_str);
 		net_proto_ip_convert2 (config_dns, ip_str);
-		Printf ("  DNS: %s (lease %ds)\n", ip_str, config_lease_time);
+		printf ("  DNS: %s (lease %ds)\n", ip_str, config_lease_time);
 	}
 
 	netif_ip_addr (netif, config_ip, IF_CFG_TYPE_DHCP);

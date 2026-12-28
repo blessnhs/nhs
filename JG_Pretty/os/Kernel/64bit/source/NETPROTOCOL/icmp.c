@@ -8,7 +8,7 @@
 #include "checksum.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
-#include "../task.h"
+#include "../Task.h"
 
 static volatile unsigned char net_icmp_ping = 0;
 static volatile unsigned short net_icmp_expected_seq = 0;

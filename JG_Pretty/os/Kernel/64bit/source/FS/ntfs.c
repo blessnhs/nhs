@@ -502,7 +502,7 @@ static BOOL ntfs_read_runs(NTFS_VOLUME* vol, const NTFS_RUN* runs, int runCount,
 
                 if (runs[r].lcn == 0)
                 {
-                    MemSet(out, 0, (size_t)batchBytes);
+                    memset(out, 0, (size_t)batchBytes);
                 }
                 else if (!ntfs_read_clusters(vol, runs[r].lcn + clIdx, batchCl, out))
                 {
@@ -518,7 +518,7 @@ static BOOL ntfs_read_runs(NTFS_VOLUME* vol, const NTFS_RUN* runs, int runCount,
 
             if (runs[r].lcn == 0)
             {
-                MemSet(clBuf, 0, vol->clusterSize);
+                memset(clBuf, 0, vol->clusterSize);
             }
             else if (!ntfs_read_clusters(vol, runs[r].lcn + clIdx, 1, clBuf))
             {
@@ -527,7 +527,7 @@ static BOOL ntfs_read_runs(NTFS_VOLUME* vol, const NTFS_RUN* runs, int runCount,
             }
             DWORD avail = vol->clusterSize - offInCl;
             DWORD toCopy = (remaining < avail) ? (DWORD)remaining : avail;
-            MemCpy(out, clBuf + offInCl, toCopy);
+            memcpy(out, clBuf + offInCl, toCopy);
             out += toCopy;
             targetOff += toCopy;
             remaining -= toCopy;
@@ -602,7 +602,7 @@ static BOOL ntfs_write_runs(NTFS_VOLUME* vol, const NTFS_RUN* runs, int runCount
                     return FALSE;
                 }
             }
-            MemCpy(clBuf + offInCl, in, toCopy);
+            memcpy(clBuf + offInCl, in, toCopy);
             if (!ntfs_write_clusters(vol, runs[r].lcn + clIdx, 1, clBuf))
             {
                 FreeMemory(clBuf);
@@ -647,7 +647,7 @@ static BOOL ntfs_read_mft_record(NTFS_VOLUME* vol, QWORD mftNum, BYTE* outBuf)
     }
 
     NTFS_MFT_HEADER* hdr = (NTFS_MFT_HEADER*)outBuf;
-    if (MemCmp(hdr->magic, "FILE", 4) != 0)
+    if (memcmp(hdr->magic, "FILE", 4) != 0)
     {
         DebugLog_Write("NTFS", "MFT_BAD_MAGIC mft=%lu", mftNum);
         return FALSE;
@@ -665,7 +665,7 @@ static BOOL ntfs_write_mft_record(NTFS_VOLUME* vol, QWORD mftNum, const BYTE* in
     BYTE* tmp = (BYTE*)AllocateMemory(vol->mftRecordSize);
     if (!tmp)
         return FALSE;
-    MemCpy(tmp, inBuf, vol->mftRecordSize);
+    memcpy(tmp, inBuf, vol->mftRecordSize);
 
     NTFS_MFT_HEADER* hdr = (NTFS_MFT_HEADER*)tmp;
     ntfs_apply_fixup_write(tmp, vol->mftRecordSize, hdr->usaOffset, hdr->usaCount);
@@ -732,7 +732,7 @@ static void ntfs_close_stream(NTFS_STREAM* st)
 {
     if (st->data) FreeMemory(st->data);
     if (st->runs) FreeMemory(st->runs);
-    MemSet(st, 0, sizeof(*st));
+    memset(st, 0, sizeof(*st));
 }
 
 static NTFS_ATTR_HEADER* ntfs_find_attr_vcn(BYTE* rec, DWORD recSize, DWORD attrType, BYTE nameLength, QWORD startVCN)
@@ -758,7 +758,7 @@ static BOOL ntfs_stream_add(NTFS_STREAM* st, const NTFS_ATTR_HEADER* attr)
         if ((DWORD)attr->res.valueOffset + attr->res.valueLength > attr->length) return FALSE;
         st->data = (BYTE*)AllocateMemory((QWORD)attr->res.valueLength + 8);
         if (!st->data) return FALSE;
-        MemCpy(st->data, (const BYTE*)attr + attr->res.valueOffset, attr->res.valueLength);
+        memcpy(st->data, (const BYTE*)attr + attr->res.valueOffset, attr->res.valueLength);
         st->realSize = st->initSize = st->allocSize = attr->res.valueLength;
         st->flags = attr->flags;
         return TRUE;
@@ -777,7 +777,7 @@ static BOOL ntfs_stream_add(NTFS_STREAM* st, const NTFS_ATTR_HEADER* attr)
     if (!runs) return FALSE;
     if (st->runs)
     {
-        MemCpy(runs, st->runs, st->runCount * (int)sizeof(NTFS_RUN));
+        memcpy(runs, st->runs, st->runCount * (int)sizeof(NTFS_RUN));
         FreeMemory(st->runs);
     }
     st->runs = runs;
@@ -791,7 +791,7 @@ static BOOL ntfs_stream_read(NTFS_VOLUME* vol, const NTFS_STREAM* st, QWORD offs
     if (offset + len > st->realSize) return FALSE;
     if (st->data)
     {
-        MemCpy(out, st->data + offset, (int)len);
+        memcpy(out, st->data + offset, (int)len);
         return TRUE;
     }
     QWORD valid = (offset >= st->initSize) ? 0 : st->initSize - offset;
@@ -801,7 +801,7 @@ static BOOL ntfs_stream_read(NTFS_VOLUME* vol, const NTFS_STREAM* st, QWORD offs
     {
         QWORD n = len - z;
         if (n > 0x1000000) n = 0x1000000;
-        MemSet(out + z, 0, (int)n);
+        memset(out + z, 0, (int)n);
         z += n;
     }
     return valid == 0 || ntfs_read_runs(vol, st->runs, st->runCount, offset, valid, out);
@@ -829,7 +829,7 @@ static BOOL ntfs_load_attr_list(NTFS_VOLUME* vol, BYTE* rec, BYTE** outList, DWO
     NTFS_ATTR_HEADER* attr = ntfs_find_attr(rec, vol->mftRecordSize, NTFS_ATTR_LIST, TRUE);
     if (!attr) return TRUE;
     NTFS_STREAM st;
-    MemSet(&st, 0, sizeof(st));
+    memset(&st, 0, sizeof(st));
     BOOL ok = ntfs_stream_add(&st, attr) && st.realSize > 0 && st.realSize <= 0x100000;
     if (ok)
     {
@@ -854,7 +854,7 @@ static const NTFS_LIST_ENTRY* ntfs_next_list_entry(const BYTE* list, DWORD len, 
 // 1 = opened, 0 = the file has no such attribute, -1 = error
 static int ntfs_open_stream(NTFS_VOLUME* vol, QWORD mftNum, BYTE* rec, DWORD attrType, BYTE nameLength, NTFS_STREAM* st)
 {
-    MemSet(st, 0, sizeof(*st));
+    memset(st, 0, sizeof(*st));
     BYTE* list;
     DWORD listLen;
     if (!ntfs_load_attr_list(vol, rec, &list, &listLen))
@@ -915,13 +915,13 @@ static DWORD ntfs_make_resident(BYTE* out, DWORD outMax, DWORD type, BOOL i30, c
     DWORD valueOff = i30 ? 32 : 24;
     DWORD len = (valueOff + valueLen + 7) & ~7U;
     if (len > outMax) return 0;
-    MemSet(out, 0, len);
+    memset(out, 0, len);
     ntfs_put_attr_head(out, type, i30, 24);
     NTFS_ATTR_HEADER* a = (NTFS_ATTR_HEADER*)out;
     a->length = len;
     a->res.valueLength = valueLen;
     a->res.valueOffset = (WORD)valueOff;
-    if (valueLen) MemCpy(out + valueOff, value, valueLen);
+    if (valueLen) memcpy(out + valueOff, value, valueLen);
     return len;
 }
 
@@ -930,7 +930,7 @@ static DWORD ntfs_make_nonresident(NTFS_VOLUME* vol, BYTE* out, DWORD outMax, DW
 {
     DWORD runOff = i30 ? 72 : 64;
     if (outMax < runOff + 8) return 0;
-    MemSet(out, 0, outMax);
+    memset(out, 0, outMax);
     DWORD runLen = ntfs_encode_runs(runs, runCount, out + runOff, outMax - runOff);
     DWORD len = (runOff + runLen + 7) & ~7U;
     if (runLen == 0 || len > outMax) return 0;
@@ -955,7 +955,7 @@ static void ntfs_remove_attr(BYTE* rec, NTFS_ATTR_HEADER* attr)
     DWORD off = (DWORD)((BYTE*)attr - rec), len = attr->length;
     DWORD k;
     for (k = off; k + len < hdr->usedSize; k++) rec[k] = rec[k + len];
-    MemSet(rec + hdr->usedSize - len, 0, len);
+    memset(rec + hdr->usedSize - len, 0, len);
     hdr->usedSize -= len;
 }
 
@@ -981,7 +981,7 @@ static BOOL ntfs_set_attr(NTFS_VOLUME* vol, BYTE* rec, const BYTE* attr, DWORD l
     }
     DWORD k;
     for (k = hdr->usedSize - off; k > 0; k--) rec[off + len + k - 1] = rec[off + k - 1];
-    MemCpy(rec + off, attr, len);
+    memcpy(rec + off, attr, len);
     ((NTFS_ATTR_HEADER*)(rec + off))->attrId = id;
     hdr->usedSize += len;
     return TRUE;
@@ -1166,7 +1166,7 @@ static BOOL ntfs_grow_mft_bitmap(NTFS_VOLUME* vol, BYTE* mft0, QWORD records, NT
     if (bmp->nonRes.realSize >= needed) return TRUE;
 
     NTFS_STREAM st;
-    MemSet(&st, 0, sizeof(st));
+    memset(&st, 0, sizeof(st));
     if (!ntfs_stream_add(&st, bmp)) return FALSE;
     BOOL ok = TRUE;
     QWORD oldReal = st.realSize;
@@ -1179,7 +1179,7 @@ static BOOL ntfs_grow_mft_bitmap(NTFS_VOLUME* vol, BYTE* mft0, QWORD records, NT
         ok = runs && attr && ntfs_alloc_clusters(vol, 1, addRun, &count, 1);
         if (ok)
         {
-            MemCpy(runs, st.runs, st.runCount * (int)sizeof(NTFS_RUN));
+            memcpy(runs, st.runs, st.runCount * (int)sizeof(NTFS_RUN));
             count = st.runCount;
             if (runs[count - 1].lcn + runs[count - 1].length == addRun->lcn) runs[count - 1].length++;
             else runs[count++] = *addRun;
@@ -1205,7 +1205,7 @@ static BOOL ntfs_grow_mft_bitmap(NTFS_VOLUME* vol, BYTE* mft0, QWORD records, NT
         ok = zeros != NULL;
         if (ok)
         {
-            MemSet(zeros, 0, (int)(needed - oldReal));
+            memset(zeros, 0, (int)(needed - oldReal));
             ok = ntfs_write_runs(vol, st.runs, st.runCount, oldReal, needed - oldReal, zeros);
             FreeMemory(zeros);
         }
@@ -1235,7 +1235,7 @@ static BOOL ntfs_grow_mft(NTFS_VOLUME* vol, BYTE* mft0)
     BYTE* tmp = (BYTE*)AllocateMemory(recSize);
     int runCount = vol->mftRunCount;
     BOOL ok = runs && tmp;
-    if (ok) MemCpy(runs, vol->mftRuns, runCount * (int)sizeof(NTFS_RUN));
+    if (ok) memcpy(runs, vol->mftRuns, runCount * (int)sizeof(NTFS_RUN));
 
     if (ok && newSize < oldSize + recSize)
     {
@@ -1263,9 +1263,9 @@ static BOOL ntfs_grow_mft(NTFS_VOLUME* vol, BYTE* mft0)
         QWORD pos;
         for (pos = oldSize; ok && pos + recSize <= newSize; pos += recSize)
         {
-            MemSet(tmp, 0, recSize);
+            memset(tmp, 0, recSize);
             NTFS_MFT_HEADER* h = (NTFS_MFT_HEADER*)tmp;
-            MemCpy(h->magic, "FILE", 4);
+            memcpy(h->magic, "FILE", 4);
             h->usaOffset = 0x30;
             h->usaCount = (WORD)(1 + recSize / 512);
             h->sequenceNumber = 1;
@@ -1299,7 +1299,7 @@ static BOOL ntfs_grow_mft(NTFS_VOLUME* vol, BYTE* mft0)
     }
     if (ok)
     {
-        MemCpy(vol->mftRuns, runs, runCount * (int)sizeof(NTFS_RUN));
+        memcpy(vol->mftRuns, runs, runCount * (int)sizeof(NTFS_RUN));
         vol->mftRunCount = runCount;
         vol->mftSizeBytes = newSize;
     }
@@ -1411,7 +1411,7 @@ BOOL NTFS_Probe(BLOCKDEV* dev, QWORD partStartLBA)
     BOOL ok = FALSE;
     if (BlockDev_Read(dev, partStartLBA, 1, sec))
     {
-        if (MemCmp(sec + 3, "NTFS    ", 8) == 0 && sec[510] == 0x55 && sec[511] == 0xAA)
+        if (memcmp(sec + 3, "NTFS    ", 8) == 0 && sec[510] == 0x55 && sec[511] == 0xAA)
             ok = TRUE;
     }
     FreeMemory(sec);
@@ -1420,7 +1420,7 @@ BOOL NTFS_Probe(BLOCKDEV* dev, QWORD partStartLBA)
 
 BOOL NTFS_Mount(NTFS_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sectorCount)
 {
-    MemSet(vol, 0, sizeof(NTFS_VOLUME));
+    memset(vol, 0, sizeof(NTFS_VOLUME));
     BYTE* sec = (BYTE*)AllocateMemory(512);
     if (!sec) return FALSE;
     if (!BlockDev_Read(dev, partStartLBA, 1, sec))
@@ -1430,7 +1430,7 @@ BOOL NTFS_Mount(NTFS_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD secto
     }
 
     const NTFS_BOOT_SECTOR* bs = (const NTFS_BOOT_SECTOR*)sec;
-    if (MemCmp(bs->oem, "NTFS    ", 8) != 0 || bs->bytesPerSector == 0 || bs->sectorsPerCluster == 0)
+    if (memcmp(bs->oem, "NTFS    ", 8) != 0 || bs->bytesPerSector == 0 || bs->sectorsPerCluster == 0)
     {
         FreeMemory(sec);
         return FALSE;
@@ -1490,7 +1490,7 @@ BOOL NTFS_Mount(NTFS_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD secto
             {
                 if (st.runCount <= NTFS_MAX_RUNS)
                 {
-                    MemCpy(vol->mftRuns, st.runs, st.runCount * (int)sizeof(NTFS_RUN));
+                    memcpy(vol->mftRuns, st.runs, st.runCount * (int)sizeof(NTFS_RUN));
                     vol->mftRunCount = st.runCount;
                 }
                 ntfs_close_stream(&st);
@@ -1512,7 +1512,7 @@ BOOL NTFS_Mount(NTFS_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD secto
     }
 
     // 3. Read MFT Record #3 ($Volume) for volume label
-    SPrintf(vol->label, "NTFS");
+    sprintf(vol->label, "NTFS");
     if (ntfs_read_mft_record(vol, NTFS_MFT_VOLUME, rec))
     {
         NTFS_ATTR_HEADER* volName = ntfs_find_attr(rec, vol->mftRecordSize, NTFS_ATTR_VOLUME_NAME, TRUE);
@@ -1522,7 +1522,7 @@ BOOL NTFS_Mount(NTFS_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD secto
             ntfs_utf16_to_ascii((const WORD*)((BYTE*)volName + volName->res.valueOffset),
                                 chars, vol->label, sizeof(vol->label));
             if (vol->label[0] == '\0')
-                SPrintf(vol->label, "NTFS");
+                sprintf(vol->label, "NTFS");
         }
     }
 
@@ -1624,7 +1624,7 @@ static NTFS_INDEX_ROOT* ntfs_dir_root(NTFS_DIR* d)
 
 static BOOL ntfs_dir_open(NTFS_VOLUME* vol, QWORD dirMft, NTFS_DIR* d)
 {
-    MemSet(d, 0, sizeof(*d));
+    memset(d, 0, sizeof(*d));
     d->vol = vol;
     d->dirMft = dirMft;
     d->vcnSize = (vol->clusterSize <= vol->indexBlockSize) ? vol->clusterSize : 512;
@@ -1670,7 +1670,7 @@ static BOOL ntfs_dir_read_block(NTFS_DIR* d, QWORD block, BYTE* blk)
     if (block >= d->numBlocks || !ntfs_read_runs(d->vol, d->alloc.runs, d->alloc.runCount, block * size, size, blk))
         return FALSE;
     NTFS_INDX_HEADER* ih = (NTFS_INDX_HEADER*)blk;
-    return MemCmp(ih->magic, "INDX", 4) == 0 &&
+    return memcmp(ih->magic, "INDX", 4) == 0 &&
            ntfs_apply_fixup_read(blk, size, ih->usaOffset, ih->usaCount) &&
            ih->entriesOffset >= 16 && ih->entriesOffset <= ih->totalSize && ih->totalSize <= size - 24;
 }
@@ -1731,8 +1731,8 @@ static BOOL ntfs_scan_node(NTFS_DIR* d, BYTE* node, DWORD off, DWORD total, NTFS
         else if (ctx->count < ctx->maxEntries)
         {
             VFS_DIRENTRY* out = &ctx->entries[ctx->count++];
-            MemSet(out, 0, sizeof(*out));
-            MemCpy(out->name, name, strlen(name) + 1);
+            memset(out, 0, sizeof(*out));
+            memcpy(out->name, name, strlen(name) + 1);
             out->isDir = isDir;
             out->mtime = VFS_FromNtTime(fn->modifyTime);
             if (!isDir)
@@ -1777,7 +1777,7 @@ static BOOL ntfs_find_sorted(NTFS_DIR* d, NTFS_ENUM_CTX* ctx)
         e = (NTFS_INDEX_ENTRY*)(node + off);
         if (!(e->flags & 0x01)) break;
         QWORD vcn;
-        MemCpy(&vcn, (BYTE*)e + e->entryLength - 8, 8);
+        memcpy(&vcn, (BYTE*)e + e->entryLength - 8, 8);
         if (!blk) blk = (BYTE*)AllocateMemory(d->vol->indexBlockSize);
         if (!blk || !ntfs_dir_read_block(d, vcn * d->vcnSize / d->vol->indexBlockSize, blk)) break;
         node = blk + 24;
@@ -1866,7 +1866,7 @@ static BOOL ntfs_resolve_path(NTFS_VOLUME* vol, const char* relPath, QWORD* outM
             continue;
 
         NTFS_ENUM_CTX ctx;
-        MemSet(&ctx, 0, sizeof(ctx));
+        memset(&ctx, 0, sizeof(ctx));
         ctx.findName = comp;
         if (!ntfs_walk_dir(vol, curMft, &ctx) || !ctx.found)
         {
@@ -1908,12 +1908,12 @@ static BOOL ntfs_split_parent(NTFS_VOLUME* vol, const char* relPath, QWORD* outP
     if (lastSlash < 0)
     {
         *outParentMft = NTFS_MFT_ROOT;
-        MemCpy(outLeafName, clean, len + 1);
+        memcpy(outLeafName, clean, len + 1);
         return TRUE;
     }
 
     clean[lastSlash] = '\0';
-    MemCpy(outLeafName, clean + lastSlash + 1, len - lastSlash);
+    memcpy(outLeafName, clean + lastSlash + 1, len - lastSlash);
     BOOL isDir = FALSE;
     if (!ntfs_resolve_path(vol, clean, outParentMft, &isDir) || !isDir)
         return FALSE;
@@ -1928,7 +1928,7 @@ int NTFS_ListDir(NTFS_VOLUME* vol, const char* relPath, VFS_DIRENTRY* entries, i
         return -1;
 
     NTFS_ENUM_CTX ctx;
-    MemSet(&ctx, 0, sizeof(ctx));
+    memset(&ctx, 0, sizeof(ctx));
     ctx.entries = entries;
     ctx.maxEntries = maxEntries;
     vol->scanError = FALSE;
@@ -1943,7 +1943,7 @@ BOOL NTFS_Stat(NTFS_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out)
     BOOL isDir = FALSE;
     if (!ntfs_resolve_path(vol, relPath, &mftNum, &isDir))
         return FALSE;
-    MemSet(out, 0, sizeof(*out));
+    memset(out, 0, sizeof(*out));
     out->isDir = isDir;
     out->size = isDir ? 0 : ntfs_get_file_real_size(vol, mftNum, 0);
     BYTE* rec = (BYTE*)AllocateMemory(vol->mftRecordSize);
@@ -2025,7 +2025,7 @@ static void ntfs_sort_entries(NTFS_INDEX_ENTRY** list, NTFS_INDEX_ENTRY** tmp, i
             while (a < mid || b < hi)
                 tmp[k++] = (b >= hi || (a < mid && ntfs_cmp_entries(list[a], list[b]) <= 0)) ? list[a++] : list[b++];
         }
-        MemCpy(list, tmp, count * (int)sizeof(*list));
+        memcpy(list, tmp, count * (int)sizeof(*list));
     }
 }
 
@@ -2034,12 +2034,12 @@ static DWORD ntfs_put_entry(BYTE* out, const NTFS_INDEX_ENTRY* e, BOOL hasChild,
     // e == NULL: the last entry of a node
     DWORD len = e ? (DWORD)((sizeof(NTFS_INDEX_ENTRY) + e->keyLength + 7) & ~7U) : (DWORD)sizeof(NTFS_INDEX_ENTRY);
     NTFS_INDEX_ENTRY* o = (NTFS_INDEX_ENTRY*)out;
-    MemSet(out, 0, len);
-    if (e) MemCpy(out, e, sizeof(NTFS_INDEX_ENTRY) + e->keyLength);
+    memset(out, 0, len);
+    if (e) memcpy(out, e, sizeof(NTFS_INDEX_ENTRY) + e->keyLength);
     o->flags = (e ? 0 : 0x02) | (hasChild ? 0x01 : 0);
     if (hasChild)
     {
-        MemCpy(out + len, &child, 8);
+        memcpy(out + len, &child, 8);
         len += 8;
     }
     o->entryLength = (WORD)len;
@@ -2050,7 +2050,7 @@ static DWORD ntfs_put_entry(BYTE* out, const NTFS_INDEX_ENTRY* e, BOOL hasChild,
 static void ntfs_close_node(NTFS_VOLUME* vol, BYTE* blk, DWORD off, QWORD vcn, BOOL inner)
 {
     NTFS_INDX_HEADER* ih = (NTFS_INDX_HEADER*)blk;
-    MemCpy(ih->magic, "INDX", 4);
+    memcpy(ih->magic, "INDX", 4);
     ih->usaOffset = 0x28;
     ih->usaCount = (WORD)(1 + vol->indexBlockSize / 512);
     ih->vcn = vcn;
@@ -2134,7 +2134,7 @@ static BOOL ntfs_dir_rebuild(NTFS_DIR* d, QWORD removeMft, NTFS_INDEX_ENTRY* add
         totalBytes += (sizeof(NTFS_INDEX_ENTRY) + list[i]->keyLength + 7) & ~7U;
 
     // 2. Few entries: all of them in $INDEX_ROOT
-    MemCpy(newRec, d->rec, recSize);
+    memcpy(newRec, d->rec, recSize);
     NTFS_ATTR_HEADER* a;
     if ((a = ntfs_find_attr_vcn(newRec, recSize, NTFS_ATTR_INDEX_ALLOC, 4, 0)) != NULL) ntfs_remove_attr(newRec, a);
     if ((a = ntfs_find_attr_vcn(newRec, recSize, NTFS_ATTR_BITMAP, 4, 0)) != NULL) ntfs_remove_attr(newRec, a);
@@ -2142,7 +2142,7 @@ static BOOL ntfs_dir_rebuild(NTFS_DIR* d, QWORD removeMft, NTFS_INDEX_ENTRY* add
 
     BYTE root[4096];
     NTFS_INDEX_ROOT* nr = (NTFS_INDEX_ROOT*)root;
-    MemSet(root, 0, sizeof(*nr));
+    memset(root, 0, sizeof(*nr));
     nr->attrType = NTFS_ATTR_FILENAME;
     nr->collationRule = 1;
     nr->indexBlockSize = size;
@@ -2172,7 +2172,7 @@ static BOOL ntfs_dir_rebuild(NTFS_DIR* d, QWORD removeMft, NTFS_INDEX_ENTRY* add
             {
                 if (blocks >= maxBlocks) goto done;
                 BYTE* blk = image + blocks * size;
-                MemSet(blk, 0, size);
+                memset(blk, 0, size);
                 off = first;
                 BOOL split = FALSE;
                 DWORD start = off;
@@ -2210,7 +2210,7 @@ static BOOL ntfs_dir_rebuild(NTFS_DIR* d, QWORD removeMft, NTFS_INDEX_ENTRY* add
         DWORD bmpLen = (DWORD)((blocks + 63) / 64) * 8;
         if (bmpLen > recSize) goto done;
         BYTE* bmp = image;          // written already
-        MemSet(bmp, 0, bmpLen);
+        memset(bmp, 0, bmpLen);
         for (b = 0; b < blocks; b++) bmp[b / 8] |= (BYTE)(1U << (b & 7));
         len = ntfs_make_resident(attr, recSize, NTFS_ATTR_BITMAP, TRUE, bmp, bmpLen);
         if (!ntfs_set_attr(vol, newRec, attr, len)) goto done;
@@ -2227,7 +2227,7 @@ static BOOL ntfs_dir_rebuild(NTFS_DIR* d, QWORD removeMft, NTFS_INDEX_ENTRY* add
     if (ok)
     {
         ntfs_free_runs(vol, d->alloc.runs, d->alloc.runCount);
-        MemCpy(d->rec, newRec, recSize);
+        memcpy(d->rec, newRec, recSize);
     }
 
 done:
@@ -2251,7 +2251,7 @@ static BOOL ntfs_dir_insert_entry(NTFS_VOLUME* vol, QWORD dirMft, QWORD fileMftR
 {
     // The new entry
     BYTE newEnt[16 + 66 + VFS_MAX_NAME * 2 + 8];
-    MemSet(newEnt, 0, sizeof(newEnt));
+    memset(newEnt, 0, sizeof(newEnt));
     NTFS_INDEX_ENTRY* ie = (NTFS_INDEX_ENTRY*)newEnt;
     NTFS_FILENAME_ATTR* fn = (NTFS_FILENAME_ATTR*)(newEnt + sizeof(NTFS_INDEX_ENTRY));
     WORD wName[VFS_MAX_NAME];
@@ -2277,7 +2277,7 @@ static BOOL ntfs_dir_insert_entry(NTFS_VOLUME* vol, QWORD dirMft, QWORD fileMftR
     }
     fn->nameLength = (BYTE)nLen;
     fn->nameNamespace = ntfs_is_dos_name(fileName) ? 3 : 1;
-    MemCpy(fn->name, wName, nLen * 2);
+    memcpy(fn->name, wName, nLen * 2);
 
     // Go down to the leaf where the name belongs
     NTFS_INDEX_ROOT* ir = ntfs_dir_root(&d);
@@ -2297,7 +2297,7 @@ static BOOL ntfs_dir_insert_entry(NTFS_VOLUME* vol, QWORD dirMft, QWORD fileMftR
         e = (NTFS_INDEX_ENTRY*)(node + off);
         if (!(e->flags & 0x01)) break;
         QWORD vcn;
-        MemCpy(&vcn, (BYTE*)e + e->entryLength - 8, 8);
+        memcpy(&vcn, (BYTE*)e + e->entryLength - 8, 8);
         block = vcn * d.vcnSize / vol->indexBlockSize;
         if (!blk) blk = (BYTE*)AllocateMemory(vol->indexBlockSize);
         ok = blk && ntfs_dir_read_block(&d, block, blk);
@@ -2318,7 +2318,7 @@ static BOOL ntfs_dir_insert_entry(NTFS_VOLUME* vol, QWORD dirMft, QWORD fileMftR
             DWORD end = blk ? total : hdr->usedSize;
             DWORD at = (DWORD)(node + off - base);
             for (k = end - at; k > 0; k--) base[at + entLen + k - 1] = base[at + k - 1];
-            MemCpy(base + at, newEnt, entLen);
+            memcpy(base + at, newEnt, entLen);
             if (blk)
             {
                 ((NTFS_INDX_HEADER*)blk)->totalSize += entLen;
@@ -2393,7 +2393,7 @@ static BOOL ntfs_dir_update_or_remove(NTFS_VOLUME* vol, QWORD dirMft, QWORD file
                 NTFS_MFT_HEADER* hdr = (NTFS_MFT_HEADER*)d.rec;
                 NTFS_ATTR_HEADER* a = ntfs_find_attr_vcn(d.rec, vol->mftRecordSize, NTFS_ATTR_INDEX_ROOT, 4, 0);
                 for (k = (DWORD)((BYTE*)e - d.rec); k + len < hdr->usedSize; k++) d.rec[k] = d.rec[k + len];
-                MemSet(d.rec + hdr->usedSize - len, 0, len);
+                memset(d.rec + hdr->usedSize - len, 0, len);
                 hdr->usedSize -= len;
                 a->length -= len;
                 a->res.valueLength -= len;
@@ -2460,9 +2460,9 @@ static BOOL ntfs_name_allowed(const char* name)
 static void ntfs_build_record(NTFS_VOLUME* vol, QWORD mftNum, WORD seqNum, QWORD parentRef, const char* name,
                               BOOL isDir, QWORD realSize, QWORD allocSize, BYTE* rec)
 {
-    MemSet(rec, 0, vol->mftRecordSize);
+    memset(rec, 0, vol->mftRecordSize);
     NTFS_MFT_HEADER* hdr = (NTFS_MFT_HEADER*)rec;
-    MemCpy(hdr->magic, "FILE", 4);
+    memcpy(hdr->magic, "FILE", 4);
     hdr->usaOffset = 0x30;
     hdr->usaCount = (WORD)(1 + vol->mftRecordSize / 512);
     hdr->sequenceNumber = (seqNum == 0) ? 1 : seqNum;
@@ -2478,7 +2478,7 @@ static void ntfs_build_record(NTFS_VOLUME* vol, QWORD mftNum, WORD seqNum, QWORD
     BYTE value[66 + VFS_MAX_NAME * 2];
     BYTE attr[32 + sizeof(value) + 8];
     NTFS_STD_INFO si;
-    MemSet(&si, 0, sizeof(si));
+    memset(&si, 0, sizeof(si));
     si.createTime = si.modifyTime = si.mftChangeTime = si.accessTime = VFS_ToNtTime(VFS_Now());
     si.fileAttrs = isDir ? 0 : 0x20; // ARCHIVE
     DWORD len = ntfs_make_resident(attr, sizeof(attr), NTFS_ATTR_STD_INFO, FALSE, &si, sizeof(si));
@@ -2487,7 +2487,7 @@ static void ntfs_build_record(NTFS_VOLUME* vol, QWORD mftNum, WORD seqNum, QWORD
     NTFS_FILENAME_ATTR* fn = (NTFS_FILENAME_ATTR*)value;
     WORD wName[VFS_MAX_NAME];
     int nLen = ntfs_ascii_to_utf16(name, wName, VFS_MAX_NAME - 1);
-    MemSet(value, 0, sizeof(value));
+    memset(value, 0, sizeof(value));
     fn->parentRef = parentRef;
     fn->createTime = fn->modifyTime = fn->mftChangeTime = fn->accessTime = VFS_ToNtTime(VFS_Now());
     fn->allocSize = allocSize;
@@ -2495,7 +2495,7 @@ static void ntfs_build_record(NTFS_VOLUME* vol, QWORD mftNum, WORD seqNum, QWORD
     fn->flags = isDir ? 0x10000000U : 0x20;
     fn->nameLength = (BYTE)nLen;
     fn->nameNamespace = ntfs_is_dos_name(name) ? 3 : 1;
-    MemCpy(fn->name, wName, nLen * 2);
+    memcpy(fn->name, wName, nLen * 2);
     len = ntfs_make_resident(attr, sizeof(attr), NTFS_ATTR_FILENAME, FALSE, value, 66 + (DWORD)nLen * 2);
     ((NTFS_ATTR_HEADER*)attr)->res.indexedFlag = 1;
     ntfs_set_attr(vol, rec, attr, len);
@@ -2525,7 +2525,7 @@ static void ntfs_release_record(NTFS_VOLUME* vol, QWORD mftNum, BYTE* rec, BOOL 
         if (a->nonResident)
         {
             NTFS_STREAM st;
-            MemSet(&st, 0, sizeof(st));
+            memset(&st, 0, sizeof(st));
             if (ntfs_stream_add(&st, a)) ntfs_free_runs(vol, st.runs, st.runCount);
             ntfs_close_stream(&st);
         }
@@ -2614,7 +2614,7 @@ static BOOL ntfs_job_alloc(NTFS_VOLUME* vol, VFS_WRITE_JOB* job)
 
 BOOL NTFS_WriteBegin(NTFS_VOLUME* vol, QWORD len, VFS_WRITE_JOB* job)
 {
-    MemSet(job, 0, sizeof(*job));
+    memset(job, 0, sizeof(*job));
     job->len = len;
     if (len == 0) return TRUE;
     if (len > NTFS_RESIDENT_MAX) return ntfs_job_alloc(vol, job);
@@ -2626,7 +2626,7 @@ BOOL NTFS_WriteBegin(NTFS_VOLUME* vol, QWORD len, VFS_WRITE_JOB* job)
 BOOL NTFS_UpdateBegin(NTFS_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job)
 {
     if (job->map) FreeMemory(job->map);
-    MemSet(job, 0, sizeof(*job));
+    memset(job, 0, sizeof(*job));
     QWORD mftNum = 0;
     BOOL isDir = FALSE;
     if (!ntfs_resolve_path(vol, relPath, &mftNum, &isDir) || isDir || mftNum < NTFS_MFT_FIRST_USER)
@@ -2649,7 +2649,7 @@ BOOL NTFS_UpdateBegin(NTFS_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job)
         }
         if (ok && clusters * vol->clusterSize >= st.realSize && (job->map = AllocateMemory((QWORD)st.runCount * sizeof(NTFS_RUN))) != NULL)
         {
-            MemCpy(job->map, st.runs, st.runCount * (int)sizeof(NTFS_RUN));
+            memcpy(job->map, st.runs, st.runCount * (int)sizeof(NTFS_RUN));
             job->count = (DWORD)st.runCount;
             job->len = st.realSize;
         }
@@ -2665,7 +2665,7 @@ BOOL NTFS_WriteChunk(NTFS_VOLUME* vol, const VFS_WRITE_JOB* job, QWORD offset, c
     if (offset + len > job->len) return FALSE;
     if (job->count == 0)
     {
-        MemCpy((BYTE*)job->map + offset, buf, (int)len);
+        memcpy((BYTE*)job->map + offset, buf, (int)len);
         return TRUE;
     }
     return ntfs_write_runs(vol, (NTFS_RUN*)job->map, (int)job->count, offset, len, buf);
@@ -2687,7 +2687,7 @@ static BOOL ntfs_set_job_data(NTFS_VOLUME* vol, VFS_WRITE_JOB* job, BYTE* rec, B
 {
     BYTE* save = (BYTE*)AllocateMemory(vol->mftRecordSize);
     if (!save) return FALSE;
-    MemCpy(save, rec, vol->mftRecordSize);
+    memcpy(save, rec, vol->mftRecordSize);
     BOOL ok = FALSE;
     if (job->count == 0)
     {
@@ -2696,7 +2696,7 @@ static BOOL ntfs_set_job_data(NTFS_VOLUME* vol, VFS_WRITE_JOB* job, BYTE* rec, B
         if (!ok && job->len)
         {
             void* small = job->map;
-            MemCpy(rec, save, vol->mftRecordSize);
+            memcpy(rec, save, vol->mftRecordSize);
             if (ntfs_job_alloc(vol, job))
             {
                 ok = ntfs_write_runs(vol, (NTFS_RUN*)job->map, (int)job->count, 0, job->len, small);
@@ -2746,7 +2746,7 @@ BOOL NTFS_WriteCommit(NTFS_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job)
         {
             // Replace only $DATA. Names, permissions and other streams of the file stay.
             NTFS_STREAM oldData;
-            MemSet(&oldData, 0, sizeof(oldData));
+            memset(&oldData, 0, sizeof(oldData));
             if (old && !ntfs_stream_add(&oldData, old)) goto done;
             ok = ntfs_set_job_data(vol, job, rec, attr);
             if (ok)
@@ -2855,7 +2855,7 @@ BOOL NTFS_CreateDir(NTFS_VOLUME* vol, const char* relPath)
     BYTE value[sizeof(NTFS_INDEX_ROOT) + sizeof(NTFS_INDEX_ENTRY)];
     BYTE attr[32 + sizeof(value) + 8];
     NTFS_INDEX_ROOT* ir = (NTFS_INDEX_ROOT*)value;
-    MemSet(value, 0, sizeof(value));
+    memset(value, 0, sizeof(value));
     ir->attrType = NTFS_ATTR_FILENAME;
     ir->collationRule = 1;
     ir->indexBlockSize = vol->indexBlockSize;
@@ -2933,7 +2933,7 @@ BOOL NTFS_Rename(NTFS_VOLUME* vol, const char* oldPath, const char* newPath)
     if (!ntfs_read_mft_record(vol, target, rec) || ntfs_count_links(vol, rec) > 1 ||
         ntfs_find_attr(rec, recSize, NTFS_ATTR_LIST, TRUE) || ntfs_find_attr(rec, recSize, NTFS_ATTR_REPARSE, TRUE))
         goto done;
-    MemCpy(save, rec, recSize);
+    memcpy(save, rec, recSize);
     NTFS_ATTR_HEADER* a = ntfs_find_attr(save, recSize, NTFS_ATTR_FILENAME, TRUE);
     if (!a || a->nonResident) goto done;
     NTFS_FILENAME_ATTR like = *(NTFS_FILENAME_ATTR*)((BYTE*)a + a->res.valueOffset);
@@ -2956,14 +2956,14 @@ BOOL NTFS_Rename(NTFS_VOLUME* vol, const char* oldPath, const char* newPath)
     NTFS_FILENAME_ATTR* fn = (NTFS_FILENAME_ATTR*)value;
     WORD wName[VFS_MAX_NAME];
     int nLen = ntfs_ascii_to_utf16(newLeaf, wName, VFS_MAX_NAME - 1);
-    MemSet(value, 0, sizeof(value));
+    memset(value, 0, sizeof(value));
     *fn = like;
     fn->parentRef = parentRef;
     fn->allocSize = allocSize;
     fn->realSize = realSize;
     fn->nameLength = (BYTE)nLen;
     fn->nameNamespace = ntfs_is_dos_name(newLeaf) ? 3 : 1;
-    MemCpy(fn->name, wName, nLen * 2);
+    memcpy(fn->name, wName, nLen * 2);
     while ((a = ntfs_find_attr(rec, recSize, NTFS_ATTR_FILENAME, TRUE)) != NULL) ntfs_remove_attr(rec, a);
     DWORD len = ntfs_make_resident(attr, sizeof(attr), NTFS_ATTR_FILENAME, FALSE, value, 66 + (DWORD)nLen * 2);
     ((NTFS_ATTR_HEADER*)attr)->res.indexedFlag = 1;

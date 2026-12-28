@@ -21,7 +21,7 @@
 #include "AUDIO/hda.h"
 #include "NETWORK/e1000.h"
 #include "NETWORK/rtl8169.h"
-#include "vbe.h"
+#include "VBE.h"
 #include "Mouse.h"
 #include "FS/vfs.h"
 #include "WIN32/PELoader.h"
@@ -70,10 +70,10 @@ static void ShowLaunchError( const char* pcExe )
     QWORD wid = CreateWindow( ( GetRectangleWidth( &stScreen ) - w ) / 2, ( GetRectangleHeight( &stScreen ) - h ) / 2, w, h,
                               WINDOW_FLAGS_DEFAULT, Win32_Utf8ToKr( "실행할 수 없음", kr, sizeof( kr ) ) );
     if( wid == WINDOW_INVALIDID ) return;
-    SPrintf( line, "%s", pcExe );
-    DrawText( wid, 20, 44, RGB( 235, 245, 255 ), RGB( 24, 36, 60 ), line, kStrLen( line ) );
+    sprintf( line, "%s", pcExe );
+    DrawText( wid, 20, 44, RGB( 235, 245, 255 ), RGB( 24, 36, 60 ), line, strlen( line ) );
     Win32_Utf8ToKr( "WinApps 폴더에서 이 프로그램을 찾지 못했습니다.", kr, sizeof( kr ) );
-    DrawText( wid, 20, 68, RGB( 235, 245, 255 ), RGB( 24, 36, 60 ), kr, kStrLen( kr ) );
+    DrawText( wid, 20, 68, RGB( 235, 245, 255 ), RGB( 24, 36, 60 ), kr, strlen( kr ) );
     UpdateScreenByID( wid );
     while( 1 )
     {
@@ -87,13 +87,13 @@ static void LaunchTask( void )
 {
     char exe[ 32 ], path[ 128 ];
     DWORD slot = __sync_fetch_and_add( &gs_dwLaunchOut, 1 ) % LAUNCH_QUEUE;
-    MemCpy( exe, gs_vvcLaunch[ slot ], sizeof( exe ) );
+    memcpy( exe, gs_vvcLaunch[ slot ], sizeof( exe ) );
 
     for( int wait = 0 ; wait < 750 && IsBootDevicesReady() == FALSE ; wait++ )
         Sleep( 20 );
     if( FindWinApp( exe, path, sizeof( path ) ) )
         Win32_ExecutePE( path, "", FALSE );
-    else if( MemCmp( exe, "explorer.exe", 13 ) == 0 )
+    else if( memcmp( exe, "explorer.exe", 13 ) == 0 )
         FileExplorerTask();     // 커널에 들어 있는 탐색기
     else
         ShowLaunchError( exe );
@@ -180,7 +180,7 @@ static void LaunchProgram( int iIndex )
 static int DrawKoreanText( QWORD wid, int x, int y, COLOR stColor, const char* pcUtf8 )
 {
     char kr[ 96 ];
-    int len = kStrLen( Win32_Utf8ToKr( pcUtf8, kr, sizeof( kr ) ) );
+    int len = strlen( Win32_Utf8ToKr( pcUtf8, kr, sizeof( kr ) ) );
     DrawText( wid, x, y, stColor, COLOR_TRANSPARENT, kr, len );
     return len * FONT_ENGLISHWIDTH;
 }
@@ -188,7 +188,7 @@ static int DrawKoreanText( QWORD wid, int x, int y, COLOR stColor, const char* p
 static int KoreanTextWidth( const char* pcUtf8 )
 {
     char kr[ 96 ];
-    return kStrLen( Win32_Utf8ToKr( pcUtf8, kr, sizeof( kr ) ) ) * FONT_ENGLISHWIDTH;
+    return strlen( Win32_Utf8ToKr( pcUtf8, kr, sizeof( kr ) ) ) * FONT_ENGLISHWIDTH;
 }
 
 // 애플리케이션 패널에서 사용하는 자료구조
@@ -212,7 +212,7 @@ void ApplicationPanelGUITask( void )
     if( IsGraphicMode() == FALSE )
     {        
         // MINT64 OS가 그래픽 모드로 시작하지 않았다면 실패
-        Printf( "This task can run only GUI mode~!!!\n" );
+        printf( "This task can run only GUI mode~!!!\n" );
         return ;
     }
 
@@ -541,7 +541,7 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
             gs_vstTaskbarSlots[ gs_iTaskbarSlotCount ].bIsTop = bTop;
             SetRectangleData( curX, 5, x2, APPLICATIONPANEL_HEIGHT - 6,
                               &( gs_vstTaskbarSlots[ gs_iTaskbarSlotCount ].stArea ) );
-            MemCpy( gs_vstTaskbarSlots[ gs_iTaskbarSlotCount ].vcTitle, label, sizeof( label ) );
+            memcpy( gs_vstTaskbarSlots[ gs_iTaskbarSlotCount ].vcTitle, label, sizeof( label ) );
             gs_iTaskbarSlotCount++;
 
             curX = x2 + 6;
@@ -551,10 +551,10 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     {
         char status[ 128 ];
         const char* nic = e1000_isAvailable() ? "e1000" : ( rtl8169_isAvailable() ? "RTL8169" : "Wi-Fi Ready" );
-        SPrintf( status, "JG OS 64-bit  |  CPU: %d Cores  |  Audio: %s  |  NET: %s  |  Alt+Tab / Shift+Space",
+        sprintf( status, "JG OS 64-bit  |  CPU: %d Cores  |  Audio: %s  |  NET: %s  |  Alt+Tab / Shift+Space",
                  GetOnlineProcessorCount(), HDA_IsAvailable() ? "HD Audio" : "OFF", nic );
         int maxC = ( tabsRightLimit - leftStart - 4 ) / FONT_ENGLISHWIDTH;
-        int slen = kStrLen( status );
+        int slen = strlen( status );
         if( slen > maxC && maxC > 0 ) slen = maxC;
         if( maxC > 0 )
         {
@@ -578,8 +578,8 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
         DrawRect( qwWindowID, x, y, x + 19, y + 10, ink, FALSE );
         DrawRect( qwWindowID, x + 20, y + 3, x + 21, y + 7, ink, TRUE );
         if( stPower.iPercent > 4 ) DrawRect( qwWindowID, x + 2, y + 2, x + 2 + stPower.iPercent * 15 / 100, y + 8, fill, TRUE );
-        SPrintf( vc, "%d%%", stPower.iPercent );
-        DrawText( qwWindowID, x + 25, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2, fill, COLOR_TRANSPARENT, vc, kStrLen( vc ) );
+        sprintf( vc, "%d%%", stPower.iPercent );
+        DrawText( qwWindowID, x + 25, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2, fill, COLOR_TRANSPARENT, vc, strlen( vc ) );
     }
 
     // 알림 종. 읽지 않은 알림이 있으면 빨간 점
@@ -621,9 +621,9 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
             }
         }
         char vtxt[ 12 ];
-        if( bMuted || iVol == 0 ) SPrintf( vtxt, "MUTE" );
-        else SPrintf( vtxt, "VOL %d%%", iVol );
-        int vlen = kStrLen( vtxt );
+        if( bMuted || iVol == 0 ) sprintf( vtxt, "MUTE" );
+        else sprintf( vtxt, "VOL %d%%", iVol );
+        int vlen = strlen( vtxt );
         int vx = gs_stVolMuteArea.iX1 + ( ( gs_stVolMuteArea.iX2 - gs_stVolMuteArea.iX1 + 1 ) - vlen * FONT_ENGLISHWIDTH ) / 2;
         DrawText( qwWindowID, vx, btnTextY - 1,
                   bMuted ? RGB( 255, 210, 210 ) : RGB( 226, 248, 255 ), COLOR_TRANSPARENT, vtxt, vlen );
@@ -729,8 +729,8 @@ static void DrawDigitalClock( QWORD qwWindowID )
     COLOR clkBg = RGB( 22, 36, 64 );
     DrawTaskbarPill( qwWindowID, stUpdateArea.iX1, stUpdateArea.iY1,
                      stUpdateArea.iX2, stUpdateArea.iY2, clkBg, pal->stPanelBorder );
-    DrawText( qwWindowID, stUpdateArea.iX1 + ( ( stUpdateArea.iX2 - stUpdateArea.iX1 ) - kStrLen( vcBuffer ) * FONT_ENGLISHWIDTH ) / 2, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
-              curTheme == GUI_THEME_LIGHT ? RGB( 226, 240, 255 ) : pal->stPanelText, COLOR_TRANSPARENT, vcBuffer, kStrLen( vcBuffer ) );
+    DrawText( qwWindowID, stUpdateArea.iX1 + ( ( stUpdateArea.iX2 - stUpdateArea.iX1 ) - ( int ) strlen( vcBuffer ) * FONT_ENGLISHWIDTH ) / 2, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
+              curTheme == GUI_THEME_LIGHT ? RGB( 226, 240, 255 ) : pal->stPanelText, COLOR_TRANSPARENT, vcBuffer, strlen( vcBuffer ) );
     UpdateScreenByWindowArea( qwWindowID, &stUpdateArea );
 }
 

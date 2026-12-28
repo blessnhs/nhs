@@ -69,15 +69,15 @@
 // Sector size used
 #define FAT_SECTOR_SIZE                     512
 
-// Printf output (directory listing / debug)
+// printf output (directory listing / debug)
 #ifndef FAT_PRINTF
     // Don't include stdio, but there is a printf function available
     #ifdef FAT_PRINTF_NOINC_STDIO
         extern int printf(const char* ctrl1, ... );
-        #define FAT_PRINTF(a)               Printf a
+        #define FAT_PRINTF(a)               printf a
     // Include stdio to use printf
     #else
-        #define FAT_PRINTF(a)               Printf a
+        #define FAT_PRINTF(a)               printf a
     #endif
 #endif
 

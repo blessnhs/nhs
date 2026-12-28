@@ -244,7 +244,7 @@ static void vnc_disconnect(VNC_STATE* st, const char* reason)
     }
     st->fbW = 0;
     st->fbH = 0;
-    SPrintf(st->statusMsg, "%s", reason ? reason : "Disconnected.");
+    sprintf(st->statusMsg, "%s", reason ? reason : "Disconnected.");
     vnc_draw_toolbar(st);
     vnc_draw_placeholder(st);
     vnc_draw_status(st);
@@ -322,7 +322,7 @@ static BOOL vnc_connect(VNC_STATE* st)
     st->port = atoi(st->portStr);
     if (st->port <= 0 || st->port > 65535) st->port = 5900;
 
-    SPrintf(st->statusMsg, "Connecting to %s:%d ...", st->host, st->port);
+    sprintf(st->statusMsg, "Connecting to %s:%d ...", st->host, st->port);
     vnc_draw_status(st);
     UpdateScreenByID(st->qwWinId);
 
@@ -332,25 +332,25 @@ static BOOL vnc_connect(VNC_STATE* st)
         hostent* he = gethostbyname(st->host);
         if (!he || he->h_addrtype != AF_INET)
         {
-            SPrintf(st->statusMsg, "DNS / IP resolve failed for: %s", st->host);
+            sprintf(st->statusMsg, "DNS / IP resolve failed for: %s", st->host);
             vnc_draw_status(st);
             UpdateScreenByID(st->qwWinId);
             return FALSE;
         }
-        MemCpy(&ip4, he->h_addr, 4);
+        memcpy(&ip4, he->h_addr, 4);
     }
 
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0)
     {
-        SPrintf(st->statusMsg, "Socket creation failed.");
+        sprintf(st->statusMsg, "Socket creation failed.");
         vnc_draw_status(st);
         UpdateScreenByID(st->qwWinId);
         return FALSE;
     }
 
     sockaddr_in sa;
-    MemSet(&sa, 0, sizeof(sa));
+    memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
     sa.sin_port = htons((WORD)st->port);
     sa.sin_addr = ip4;
@@ -358,7 +358,7 @@ static BOOL vnc_connect(VNC_STATE* st)
     if (connect(fd, (sockaddr*)&sa, sizeof(sa)) != 0)
     {
         sclose(fd);
-        SPrintf(st->statusMsg, "TCP connect failed: %s:%d (check VNC server)", st->host, st->port);
+        sprintf(st->statusMsg, "TCP connect failed: %s:%d (check VNC server)", st->host, st->port);
         vnc_draw_status(st);
         UpdateScreenByID(st->qwWinId);
         return FALSE;
@@ -366,11 +366,11 @@ static BOOL vnc_connect(VNC_STATE* st)
 
     // 1. RFB ProtocolVersion handshake (12 bytes: "RFB 003.008\n")
     BYTE ver[13];
-    MemSet(ver, 0, sizeof(ver));
+    memset(ver, 0, sizeof(ver));
     if (!vnc_recv_exact(fd, ver, 12, 3000) || strncmp((char*)ver, "RFB ", 4) != 0)
     {
         sclose(fd);
-        SPrintf(st->statusMsg, "Invalid RFB server banner.");
+        sprintf(st->statusMsg, "Invalid RFB server banner.");
         vnc_draw_status(st);
         UpdateScreenByID(st->qwWinId);
         return FALSE;
@@ -381,7 +381,7 @@ static BOOL vnc_connect(VNC_STATE* st)
     if (!vnc_send_all(fd, (const BYTE*)cliVer, 12))
     {
         sclose(fd);
-        SPrintf(st->statusMsg, "Failed sending RFB version.");
+        sprintf(st->statusMsg, "Failed sending RFB version.");
         vnc_draw_status(st);
         UpdateScreenByID(st->qwWinId);
         return FALSE;
@@ -394,7 +394,7 @@ static BOOL vnc_connect(VNC_STATE* st)
         if (!vnc_recv_exact(fd, &nTypes, 1, 3000) || nTypes == 0)
         {
             sclose(fd);
-            SPrintf(st->statusMsg, "RFB security negotiation rejected.");
+            sprintf(st->statusMsg, "RFB security negotiation rejected.");
             vnc_draw_status(st);
             UpdateScreenByID(st->qwWinId);
             return FALSE;
@@ -404,7 +404,7 @@ static BOOL vnc_connect(VNC_STATE* st)
         if (!vnc_recv_exact(fd, types, nTypes, 3000))
         {
             sclose(fd);
-            SPrintf(st->statusMsg, "RFB security types read error.");
+            sprintf(st->statusMsg, "RFB security types read error.");
             vnc_draw_status(st);
             UpdateScreenByID(st->qwWinId);
             return FALSE;
@@ -416,7 +416,7 @@ static BOOL vnc_connect(VNC_STATE* st)
         if (!hasNone)
         {
             sclose(fd);
-            SPrintf(st->statusMsg, "Server requires password auth (enable No-Auth VNC).");
+            sprintf(st->statusMsg, "Server requires password auth (enable No-Auth VNC).");
             vnc_draw_status(st);
             UpdateScreenByID(st->qwWinId);
             return FALSE;
@@ -428,7 +428,7 @@ static BOOL vnc_connect(VNC_STATE* st)
         if (!vnc_recv_exact(fd, secRes, 4, 3000) || rfb_be32(secRes) != 0)
         {
             sclose(fd);
-            SPrintf(st->statusMsg, "RFB SecurityResult failed.");
+            sprintf(st->statusMsg, "RFB SecurityResult failed.");
             vnc_draw_status(st);
             UpdateScreenByID(st->qwWinId);
             return FALSE;
@@ -440,7 +440,7 @@ static BOOL vnc_connect(VNC_STATE* st)
         if (!vnc_recv_exact(fd, secType, 4, 3000) || rfb_be32(secType) != 1)
         {
             sclose(fd);
-            SPrintf(st->statusMsg, "RFB 3.3 server requires auth (use No-Auth mode).");
+            sprintf(st->statusMsg, "RFB 3.3 server requires auth (use No-Auth mode).");
             vnc_draw_status(st);
             UpdateScreenByID(st->qwWinId);
             return FALSE;
@@ -460,7 +460,7 @@ static BOOL vnc_connect(VNC_STATE* st)
     if (!vnc_recv_exact(fd, sinit, 24, 3000))
     {
         sclose(fd);
-        SPrintf(st->statusMsg, "RFB ServerInit read failed.");
+        sprintf(st->statusMsg, "RFB ServerInit read failed.");
         vnc_draw_status(st);
         UpdateScreenByID(st->qwWinId);
         return FALSE;
@@ -469,7 +469,7 @@ static BOOL vnc_connect(VNC_STATE* st)
     int fbW = (int)rfb_be16(sinit + 0);
     int fbH = (int)rfb_be16(sinit + 2);
     DWORD nameLen = rfb_be32(sinit + 20);
-    MemSet(st->desktopName, 0, sizeof(st->desktopName));
+    memset(st->desktopName, 0, sizeof(st->desktopName));
     if (nameLen > 0)
     {
         DWORD toSave = (nameLen < sizeof(st->desktopName) - 1) ? nameLen : (sizeof(st->desktopName) - 1);
@@ -488,7 +488,7 @@ static BOOL vnc_connect(VNC_STATE* st)
     if (fbW <= 0 || fbH <= 0 || fbW > VNC_MAX_FB_W || fbH > VNC_MAX_FB_H)
     {
         sclose(fd);
-        SPrintf(st->statusMsg, "Unsupported remote resolution: %dx%d", fbW, fbH);
+        sprintf(st->statusMsg, "Unsupported remote resolution: %dx%d", fbW, fbH);
         vnc_draw_status(st);
         UpdateScreenByID(st->qwWinId);
         return FALSE;
@@ -498,18 +498,18 @@ static BOOL vnc_connect(VNC_STATE* st)
     if (!st->pRemoteFB)
     {
         sclose(fd);
-        SPrintf(st->statusMsg, "Out of memory for %dx%d remote framebuffer.", fbW, fbH);
+        sprintf(st->statusMsg, "Out of memory for %dx%d remote framebuffer.", fbW, fbH);
         vnc_draw_status(st);
         UpdateScreenByID(st->qwWinId);
         return FALSE;
     }
-    MemSet(st->pRemoteFB, 0, fbW * fbH * (int)sizeof(COLOR));
+    memset(st->pRemoteFB, 0, fbW * fbH * (int)sizeof(COLOR));
     st->fbW = fbW;
     st->fbH = fbH;
 
     // 5. SetPixelFormat -> fast 16-bit RGB565 little-endian (half TCP bandwidth, universal RFB support)
     BYTE spf[20];
-    MemSet(spf, 0, sizeof(spf));
+    memset(spf, 0, sizeof(spf));
     spf[0]  = 0;   // SetPixelFormat
     spf[4]  = 16;  // bits-per-pixel
     spf[5]  = 16;  // depth
@@ -539,7 +539,7 @@ static BOOL vnc_connect(VNC_STATE* st)
     st->pendingRects = 0;
     st->inRawRect = FALSE;
     st->hasCarryByte = FALSE;
-    SPrintf(st->statusMsg, "Connected: %s (%dx%d) @ %s:%d",
+    sprintf(st->statusMsg, "Connected: %s (%dx%d) @ %s:%d",
             st->desktopName[0] ? st->desktopName : "Remote Desktop",
             st->fbW, st->fbH, st->host, st->port);
     vnc_draw_toolbar(st);
@@ -677,10 +677,10 @@ static void vnc_poll_server(VNC_STATE* st)
                 int y;
                 for (y = 0; y < rhgt; y++)
                     if (sy + y >= 0 && sy + y < st->fbH && sx >= 0 && sx + rw <= st->fbW)
-                        MemCpy(tmp + y * rw, st->pRemoteFB + (sy + y) * st->fbW + sx, rw * 4);
+                        memcpy(tmp + y * rw, st->pRemoteFB + (sy + y) * st->fbW + sx, rw * 4);
                 for (y = 0; y < rhgt; y++)
                     if (ry + y >= 0 && ry + y < st->fbH && rx >= 0 && rx + rw <= st->fbW)
-                        MemCpy(st->pRemoteFB + (ry + y) * st->fbW + rx, tmp + y * rw, rw * 4);
+                        memcpy(st->pRemoteFB + (ry + y) * st->fbW + rx, tmp + y * rw, rw * 4);
                 FreeMemory(tmp);
             }
             st->pendingRects--;
@@ -768,7 +768,7 @@ BOOL LaunchVNCViewer(const char* szHost, int iPort)
     {
         int len = (int)strlen(szHost);
         if (len >= (int)sizeof(gs_szPendingVNCHost)) len = (int)sizeof(gs_szPendingVNCHost) - 1;
-        MemCpy(gs_szPendingVNCHost, szHost, len);
+        memcpy(gs_szPendingVNCHost, szHost, len);
         gs_szPendingVNCHost[len] = '\0';
         gs_iPendingVNCPort = (iPort > 0) ? iPort : 5900;
         gs_bPendingAutoConnect = TRUE;
@@ -788,14 +788,14 @@ void VNCViewerTask(void)
 
     VNC_STATE* st = (VNC_STATE*)AllocateMemory(sizeof(VNC_STATE));
     if (!st) return;
-    MemSet(st, 0, sizeof(VNC_STATE));
+    memset(st, 0, sizeof(VNC_STATE));
     st->sock = -1;
     st->pViewBuf = (COLOR*)AllocateMemory((QWORD)VNC_VIEW_W * (QWORD)VNC_VIEW_H * sizeof(COLOR));
     st->pStreamBuf = (BYTE*)AllocateMemory(16384);
 
     strcpy(st->host, gs_szPendingVNCHost);
     st->port = gs_iPendingVNCPort;
-    SPrintf(st->portStr, "%d", st->port);
+    sprintf(st->portStr, "%d", st->port);
     BOOL autoConn = gs_bPendingAutoConnect;
     gs_bPendingAutoConnect = FALSE;
 
@@ -825,7 +825,7 @@ void VNCViewerTask(void)
                      VNC_VIEW_X + VNC_VIEW_W - 1, VNC_VIEW_Y + VNC_VIEW_H - 1,
                      &st->rViewport);
 
-    SPrintf(st->statusMsg, "Ready. Enter Host IP (10.0.2.2 = QEMU Host) and click [Connect].");
+    sprintf(st->statusMsg, "Ready. Enter Host IP (10.0.2.2 = QEMU Host) and click [Connect].");
     vnc_draw_toolbar(st);
     vnc_draw_placeholder(st);
     vnc_draw_status(st);

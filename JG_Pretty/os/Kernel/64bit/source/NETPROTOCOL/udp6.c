@@ -10,12 +10,12 @@
 #include "checksum.h"
 #include "socket.h"
 #include "../Synchronization.h"
-#include "../errno.h"
+#include "../Errno.h"
 #include "fd.h"
 #include "file.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
-#include "../task.h"
+#include "../Task.h"
 
 extern netif_t netif_list;
 

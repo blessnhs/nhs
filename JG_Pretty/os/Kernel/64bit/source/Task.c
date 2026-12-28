@@ -28,11 +28,11 @@ static void InitializeTCBPool( void )
 {
     int i;
     
-    MemSet( &( gs_stTCBPoolManager ), 0, sizeof( gs_stTCBPoolManager ) );
+    memset( &( gs_stTCBPoolManager ), 0, sizeof( gs_stTCBPoolManager ) );
     
     // 태스크 풀의 어드레스를 지정하고 초기화
     gs_stTCBPoolManager.pstStartAddress = ( TCB* ) TASK_TCBPOOLADDRESS;
-    MemSet( TASK_TCBPOOLADDRESS, 0, sizeof( TCB ) * TASK_MAXCOUNT );
+    memset( TASK_TCBPOOLADDRESS, 0, sizeof( TCB ) * TASK_MAXCOUNT );
 
     // TCB에 ID 할당
     for( i = 0 ; i < TASK_MAXCOUNT ; i++ )
@@ -102,7 +102,7 @@ static void FreeMemoryTCB( QWORD qwID )
     i = GETTCBOFFSET( qwID );
     
     // TCB를 초기화하고 ID 설정
-    MemSet( &( gs_stTCBPoolManager.pstStartAddress[ i ].stContext ), 0, sizeof( CONTEXT ) );
+    memset( &( gs_stTCBPoolManager.pstStartAddress[ i ].stContext ), 0, sizeof( CONTEXT ) );
 
     // 동기화 처리
     LockForSpinLock( &gs_stTCBPoolManager.stSpinLock );
@@ -228,7 +228,7 @@ static void SetUpTask( TCB* pstTCB, QWORD qwFlags, QWORD qwEntryPointAddress,
                  void* pvStackAddress, QWORD qwStackSize )
 {
     // 콘텍스트 초기화
-    MemSet( pstTCB->stContext.vqRegister, 0, sizeof( pstTCB->stContext.vqRegister ) );
+    memset( pstTCB->stContext.vqRegister, 0, sizeof( pstTCB->stContext.vqRegister ) );
     pstTCB->qwGSBase = 0;
     pstTCB->qwFSBase = 0;
     pstTCB->qwWakeTick = 0;
@@ -793,7 +793,7 @@ BOOL ScheduleInInterrupt( void )
     // 옮김
     else
     {
-        MemCpy( &( pstRunningTask->stContext ), pcContextAddress, sizeof( CONTEXT ) );
+        memcpy( &( pstRunningTask->stContext ), pcContextAddress, sizeof( CONTEXT ) );
     }
     
     // SMP 코어 마이그레이션 안전성: LoadBalancing으로 다른 코어로 옮겨가기 전에
@@ -825,7 +825,7 @@ BOOL ScheduleInInterrupt( void )
     
     // 전환해서 실행할 태스크를 Running Task로 설정하고 콘텍스트를 IST에 복사해서
     // 자동으로 태스크 전환이 일어나도록 함
-    MemCpy( pcContextAddress, &( pstNextTask->stContext ), sizeof( CONTEXT ) );
+    memcpy( pcContextAddress, &( pstNextTask->stContext ), sizeof( CONTEXT ) );
     
     if( pstNextTask->qwGSBase != 0 || pstRunningTask->qwGSBase != 0 )
     {
@@ -1567,7 +1567,7 @@ void IdleTask( void )
                  
                 // 태스크 자료구조(TCB)를 반환
                 FreeMemoryTCB( qwTaskID );                
- //               Printf( "IDLE: Task ID[0x%q] is completely ended.\n",
+ //               printf( "IDLE: Task ID[0x%q] is completely ended.\n",
  //                       qwTaskID );
             }
         }

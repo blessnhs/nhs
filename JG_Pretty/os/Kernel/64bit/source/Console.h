@@ -98,7 +98,7 @@ typedef struct kConsoleManagerStruct
 void InitializeConsole( int iX, int iY );
 void SetCursor( int iX, int iY );
 void GetCursor( int *piX, int *piY );
-void Printf( const char* pcFormatString, ... );
+void printf( const char* pcFormatString, ... );
 int PrintfString( const char* pcBuffer );
 void ClearScreen( void );
 BYTE GetCh( void );

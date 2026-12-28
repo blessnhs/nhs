@@ -244,7 +244,7 @@ static void BatteryMessages( void )
     if( p->bPresent == FALSE ) return;
     if( s_bFirst == FALSE && s_bAC != p->bAC )
     {
-        SPrintf( vc, "배터리 %d%%", p->iPercent );
+        sprintf( vc, "배터리 %d%%", p->iPercent );
         Notify_Post( p->bAC ? "전원 연결" : "배터리로 동작", vc, NULL, WINDOW_INVALIDID );
     }
     s_bFirst = FALSE;
@@ -253,7 +253,7 @@ static void BatteryMessages( void )
     int iLevel = p->iPercent <= 5 ? 5 : p->iPercent <= 10 ? 10 : p->iPercent <= 20 ? 20 : 100;
     if( iLevel < s_iLevel )
     {
-        SPrintf( vc, "%d%% 남았습니다. %s", p->iPercent, iLevel == 5 ? "지금 저장하고 충전기를 연결하세요." : "충전기를 연결하세요." );
+        sprintf( vc, "%d%% 남았습니다. %s", p->iPercent, iLevel == 5 ? "지금 저장하고 충전기를 연결하세요." : "충전기를 연결하세요." );
         Notify_Post( "배터리 부족", vc, NULL, WINDOW_INVALIDID );
     }
     s_iLevel = iLevel;

@@ -12,7 +12,7 @@ static void audio_ensure_init(void)
 {
     if (!gs_audioInit)
     {
-        MemSet(gs_audioDevices, 0, sizeof(gs_audioDevices));
+        memset(gs_audioDevices, 0, sizeof(gs_audioDevices));
         gs_audioInit = TRUE;
     }
 }
@@ -184,7 +184,7 @@ static void audio_parse_config_descriptor(usb_audio_device_t* audio)
                         audio->outSampleRate   = chosenRate;
                         audio->outRateCount    = curRateCount;
                         if (curRateCount > 0)
-                            MemCpy(audio->outSupportedRates, curRates, curRateCount * sizeof(uint32_t));
+                            memcpy(audio->outSupportedRates, curRates, curRateCount * sizeof(uint32_t));
                         audio->outEndpoint = audio_find_endpoint(dev, epNum, EP_OUT);
                     }
                 }
@@ -269,12 +269,12 @@ void usb_setupAudio(usb_interface_t* interface)
     }
     if (slot < 0)
     {
-        Printf("\n[USB-Audio] Maximum USB audio device count reached.");
+        printf("\n[USB-Audio] Maximum USB audio device count reached.");
         return;
     }
 
     usb_audio_device_t* audio = &gs_audioDevices[slot];
-    MemSet(audio, 0, sizeof(usb_audio_device_t));
+    memset(audio, 0, sizeof(usb_audio_device_t));
     audio->active = TRUE;
     audio->device = interface->device;
     audio->bcdADC = 0x0100;
@@ -283,20 +283,20 @@ void usb_setupAudio(usb_interface_t* interface)
     audio_parse_config_descriptor(audio);
     audio_configure_device(audio);
 
-    Printf("\n[USB-Audio] Registered UAC %x.%02x device #%d VID=%04X PID=%04X",
+    printf("\n[USB-Audio] Registered UAC %x.%02x device #%d VID=%04X PID=%04X",
            (audio->bcdADC >> 8) & 0xFF, audio->bcdADC & 0xFF,
            slot, audio->device->vendor, audio->device->product);
     if (audio->device->productName[0])
-        Printf(" (%s)", audio->device->productName);
+        printf(" (%s)", audio->device->productName);
     if (audio->hasOutStream)
     {
-        Printf("\n[USB-Audio]   Speaker OUT: if=%d alt=%d ep=0x%02X mps=%d %uHz %dch %dbit",
+        printf("\n[USB-Audio]   Speaker OUT: if=%d alt=%d ep=0x%02X mps=%d %uHz %dch %dbit",
                audio->outInterfaceNum, audio->outAltSetting, audio->outEpAddr,
                audio->outEpMps, audio->outSampleRate, audio->outChannels, audio->outBitDepth);
     }
     if (audio->hasInStream)
     {
-        Printf("\n[USB-Audio]   Mic IN:      if=%d alt=%d ep=0x%02X mps=%d %uHz %dch %dbit",
+        printf("\n[USB-Audio]   Mic IN:      if=%d alt=%d ep=0x%02X mps=%d %uHz %dch %dbit",
                audio->inInterfaceNum, audio->inAltSetting, audio->inEpAddr,
                audio->inEpMps, audio->inSampleRate, audio->inChannels, audio->inBitDepth);
     }
@@ -309,9 +309,9 @@ void usb_destroyAudio(usb_interface_t* interface)
     usb_audio_device_t* audio = audio_find_by_device(interface->device);
     if (audio)
     {
-        Printf("\n[USB-Audio] Detached device VID=%04X PID=%04X",
+        printf("\n[USB-Audio] Detached device VID=%04X PID=%04X",
                audio->device->vendor, audio->device->product);
-        MemSet(audio, 0, sizeof(usb_audio_device_t));
+        memset(audio, 0, sizeof(usb_audio_device_t));
     }
     interface->data = 0;
 }
@@ -495,27 +495,27 @@ void USB_Audio_PrintInfo(void)
 {
     int i, found = 0;
     audio_ensure_init();
-    Printf("---------------- USB Audio Devices (Class 0x01) ----------------\n");
+    printf("---------------- USB Audio Devices (Class 0x01) ----------------\n");
     for (i = 0; i < USB_AUDIO_MAX_DEVICES; i++)
     {
         usb_audio_device_t* a = &gs_audioDevices[i];
         if (!a->active) continue;
         found++;
-        Printf("  [Audio #%d] UAC %x.%02x VID=0x%04X PID=0x%04X",
+        printf("  [Audio #%d] UAC %x.%02x VID=0x%04X PID=0x%04X",
                i, (a->bcdADC >> 8) & 0xFF, a->bcdADC & 0xFF,
                a->device->vendor, a->device->product);
         if (a->device->productName[0])
-            Printf(" (%s)", a->device->productName);
-        Printf("\n");
+            printf(" (%s)", a->device->productName);
+        printf("\n");
         if (a->hasOutStream)
-            Printf("    OUT (Speaker): if=%d alt=%d ep=0x%02X mps=%d %uHz %dch %dbit sent=%u pkts (%u B)\n",
+            printf("    OUT (Speaker): if=%d alt=%d ep=0x%02X mps=%d %uHz %dch %dbit sent=%u pkts (%u B)\n",
                    a->outInterfaceNum, a->outAltSetting, a->outEpAddr, a->outEpMps,
                    a->outSampleRate, a->outChannels, a->outBitDepth, a->packetsSent, a->bytesSent);
         if (a->hasInStream)
-            Printf("    IN  (Mic):     if=%d alt=%d ep=0x%02X mps=%d %uHz %dch %dbit\n",
+            printf("    IN  (Mic):     if=%d alt=%d ep=0x%02X mps=%d %uHz %dch %dbit\n",
                    a->inInterfaceNum, a->inAltSetting, a->inEpAddr, a->inEpMps,
                    a->inSampleRate, a->inChannels, a->inBitDepth);
     }
     if (found == 0)
-        Printf("  (No USB Audio devices connected)\n");
+        printf("  (No USB Audio devices connected)\n");
 }

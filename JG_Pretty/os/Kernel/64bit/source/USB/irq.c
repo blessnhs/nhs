@@ -4,8 +4,8 @@
 */
 
 #include "irq.h"
-#include "../pci.h"
-#include "../task.h"
+#include "../PCI.h"
+#include "../Task.h"
 
 typedef enum
 {
@@ -46,8 +46,8 @@ void* irq_getNumberOfInterrupts(void)
 {
     static uint32_t tmpNumberOfInterrupts[4];
     cli();
-    MemCpy(tmpNumberOfInterrupts, numberOfInterrupts, 4 * sizeof(uint32_t));
-    MemSet(numberOfInterrupts, 0, 4 * sizeof(uint32_t));
+    memcpy(tmpNumberOfInterrupts, numberOfInterrupts, 4 * sizeof(uint32_t));
+    memset(numberOfInterrupts, 0, 4 * sizeof(uint32_t));
     sti();
     return tmpNumberOfInterrupts;
 }
@@ -246,19 +246,19 @@ static void quitTask(void)
         cli();
         console_current = &kernelConsole;
         console_display(11); // We need to switch to the kernel console before the system is halted. Otherwise the output is invisible.
-        Printf("\n| <Severe Failure - Kernel Halted> |");
+        printf("\n| <Severe Failure - Kernel Halted> |");
         hlt();
     }
     else
     {
         if (currentTask->type != VM86) {
-            Printf("\n| <Severe Failure - Task %u Halted> |"
+            printf("\n| <Severe Failure - Task %u Halted> |"
                 "\n         Press key to exit.", currentTask->pid);
             sti();
             getch();
         }
         else
-            Printf("\n| <Severe Failure - VM86-task %u Aborted> |", currentTask->pid);
+            printf("\n| <Severe Failure - VM86-task %u Aborted> |", currentTask->pid);
         exit();
     }
     for (;;);
@@ -266,11 +266,11 @@ static void quitTask(void)
 
 static void defaultError(registers_t* r)
 {
-    Printf("\n\n%s!", exceptionMessages[r->int_no]);
-    Printf("\nerr_code: %u  eip: %Xh\n", r->err_code, r->eip);
-    Printf("edi: %Xh esi: %Xh ebp: %Xh eax: %Xh ebx: %Xh ecx: %Xh edx: %Xh\n", r->edi, r->esi, r->ebp, r->eax, r->ebx, r->ecx, r->edx);
-    Printf("cs: %xh  ds: %xh  es: %xh  fs: %xh  gs: %xh  ss: %xh\n", r->cs, r->ds, r->es, r->fs, r->gs, r->ss);
-    Printf("eflags: %Xh  useresp: %Xh\n", r->eflags, r->useresp);
+    printf("\n\n%s!", exceptionMessages[r->int_no]);
+    printf("\nerr_code: %u  eip: %Xh\n", r->err_code, r->eip);
+    printf("edi: %Xh esi: %Xh ebp: %Xh eax: %Xh ebx: %Xh ecx: %Xh edx: %Xh\n", r->edi, r->esi, r->ebp, r->eax, r->ebx, r->ecx, r->edx);
+    printf("cs: %xh  ds: %xh  es: %xh  fs: %xh  gs: %xh  ss: %xh\n", r->cs, r->ds, r->es, r->fs, r->gs, r->ss);
+    printf("eflags: %Xh  useresp: %Xh\n", r->eflags, r->useresp);
 
     printStackTrace((void*)r->eip, (void*)r->ebp);
 
@@ -279,11 +279,11 @@ static void defaultError(registers_t* r)
 
 static void invalidOpcode(registers_t* r)
 {
-    Printf("\n\n%s!", exceptionMessages[r->int_no]);
-    Printf("\nerr_code: %u  eip: %Xh  instruction: %yh\n", r->err_code, r->eip, *(uint8_t*)FP_TO_LINEAR(r->cs, r->eip));
-    Printf("edi: %Xh esi: %Xh ebp: %Xh eax: %Xh ebx: %Xh ecx: %Xh edx: %Xh\n", r->edi, r->esi, r->ebp, r->eax, r->ebx, r->ecx, r->edx);
-    Printf("cs: %xh  ds: %xh  es: %xh  fs: %xh  gs: %xh  ss: %xh\n", r->cs, r->ds, r->es, r->fs, r->gs, r->ss);
-    Printf("eflags: %Xh  useresp: %Xh\n", r->eflags, r->useresp);
+    printf("\n\n%s!", exceptionMessages[r->int_no]);
+    printf("\nerr_code: %u  eip: %Xh  instruction: %yh\n", r->err_code, r->eip, *(uint8_t*)FP_TO_LINEAR(r->cs, r->eip));
+    printf("edi: %Xh esi: %Xh ebp: %Xh eax: %Xh ebx: %Xh ecx: %Xh edx: %Xh\n", r->edi, r->esi, r->ebp, r->eax, r->ebx, r->ecx, r->edx);
+    printf("cs: %xh  ds: %xh  es: %xh  fs: %xh  gs: %xh  ss: %xh\n", r->cs, r->ds, r->es, r->fs, r->gs, r->ss);
+    printf("eflags: %Xh  useresp: %Xh\n", r->eflags, r->useresp);
 
     printStackTrace((void*)r->eip, (void*)r->ebp);
 
@@ -293,7 +293,7 @@ static void invalidOpcode(registers_t* r)
 static void NM_fxsr(registers_t* r) // -> FPU (with support for SSE)
 {
   #ifdef _DIAGNOSIS_
-    Printf("#NM (fxsr): FPU is used. currentTask: %Xh\n", currentTask);
+    printf("#NM (fxsr): FPU is used. currentTask: %Xh\n", currentTask);
   #endif
 
     __asm__ volatile("clts"); // CLearTS: reset the TS bit (no. 3) in CR0 to disable #NM
@@ -314,7 +314,7 @@ static void NM_fxsr(registers_t* r) // -> FPU (with support for SSE)
 static void NM(registers_t* r) // -> FPU
 {
   #ifdef _DIAGNOSIS_
-    Printf("#NM: FPU is used. currentTask: %Xh\n", currentTask);
+    printf("#NM: FPU is used. currentTask: %Xh\n", currentTask);
   #endif
 
     __asm__ volatile("clts"); // CLearTS: reset the TS bit (no. 3) in CR0 to disable #NM
@@ -340,7 +340,7 @@ static void GPF(registers_t* r) // VM86
         if (!vm86_sensitiveOpcodehandler(r))
         {
             uint8_t* ip = FP_TO_LINEAR(r->cs, r->eip-1);
-            Printf("\nvm86: sensitive opcode error: %y. (prefix: %y)\n", ip[0], ip[-1]);
+            printf("\nvm86: sensitive opcode error: %y. (prefix: %y)\n", ip[0], ip[-1]);
             quitTask();
         }
     }
@@ -361,15 +361,15 @@ static void PF(registers_t* r)
     bool id    =   r->err_code & BIT(4);  // Caused by an instruction fetch?
 
     // Output an error message.
-    Printf("\n\n%s!", exceptionMessages[r->int_no]);
+    printf("\n\n%s!", exceptionMessages[r->int_no]);
     textColor(IMPORTANT);
-    Printf("\nAddress: %Xh   EIP: %Xh", faulting_address, r->eip);
+    printf("\nAddress: %Xh   EIP: %Xh", faulting_address, r->eip);
     textColor(TEXT);
-    if (pres) Printf("\npage not present");
-    if (rw)   Printf("\nread-only - write operation");
-    if (us)   Printf("\nuser-mode");
-    if (res)  Printf("\noverwritten CPU-reserved bits of page entry");
-    if (id)   Printf("\ncaused by an instruction fetch");
+    if (pres) printf("\npage not present");
+    if (rw)   printf("\nread-only - write operation");
+    if (us)   printf("\nuser-mode");
+    if (res)  printf("\noverwritten CPU-reserved bits of page entry");
+    if (id)   printf("\ncaused by an instruction fetch");
 
     printStackTrace((void*)r->eip, (void*)r->ebp);
 

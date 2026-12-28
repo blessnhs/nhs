@@ -39,7 +39,7 @@ static BOOL is_serial_io_i2c(const pciDev_t* d)
 
 int I2C_Touchpad_Init(void)
 {
-    MemSet(gs_i2cCtrls, 0, sizeof(gs_i2cCtrls));
+    memset(gs_i2cCtrls, 0, sizeof(gs_i2cCtrls));
     gs_i2cCtrlCount = 0;
 
     BYTE ps2Stat = InPortByte(0x64);

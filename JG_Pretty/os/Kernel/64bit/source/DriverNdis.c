@@ -278,7 +278,7 @@ static NDIS_STATUS nd_set_oid( ND_MINIPORT* mp, ULONG oid, PVOID data, ULONG len
     // 늦게 끝나는 드라이버가 계속 쓸 수 있으므로 스택에 두지 않는다
     NDIS_OID_REQUEST* r = ( NDIS_OID_REQUEST* )AllocateMemory( sizeof( NDIS_OID_REQUEST ) + length );
     if( !r ) return NDIS_STATUS_RESOURCES;
-    MemSet( r, 0, sizeof( *r ) );
+    memset( r, 0, sizeof( *r ) );
     r->Header.Type = 0x96;
     r->Header.Revision = 1;
     r->Header.Size = 0xF0;
@@ -322,7 +322,7 @@ static BOOL nd_prepare_tx( ND_MINIPORT* mp )
 {
     mp->tx = ( ND_TX* )AllocateMemory( sizeof( ND_TX ) * ND_TX_BUFFERS );
     if( !mp->tx ) return FALSE;
-    MemSet( mp->tx, 0, sizeof( ND_TX ) * ND_TX_BUFFERS );
+    memset( mp->tx, 0, sizeof( ND_TX ) * ND_TX_BUFFERS );
     for( int i = 0 ; i < ND_TX_BUFFERS ; i++ )
     {
         ND_TX* t = &mp->tx[ i ];
@@ -345,8 +345,8 @@ static BOOLEAN NTAPI nd_send( PVOID context, const void* frame, ULONG length )
     ND_TX* t = ( ND_TX* )nbl;
     ULONG size = MAX( length, 60 );
     dk_memcpy( t->data, frame, length );
-    if( size > length ) MemSet( t->data + length, 0, ( int )( size - length ) );
-    MemSet( &t->nbl, 0, sizeof( t->nbl ) + sizeof( t->nb ) + sizeof( t->mdl ) );
+    if( size > length ) memset( t->data + length, 0, ( int )( size - length ) );
+    memset( &t->nbl, 0, sizeof( t->nbl ) + sizeof( t->nb ) + sizeof( t->mdl ) );
     t->mdl.Size = sizeof( MDL ) + 16;
     t->mdl.StartVa = ( PVOID )( ( QWORD )t->data & ~0xFFFULL );
     t->mdl.ByteOffset = ( ULONG )( QWORD )t->data & 0xFFF;
@@ -433,7 +433,7 @@ static void NTAPI nd_NdisMResetComplete( ND_MINIPORT* mp, NDIS_STATUS status, BO
 static NDIS_STATUS nd_restart( ND_MINIPORT* mp )
 {
     struct { NDIS_HEADER Header; PVOID Attributes; ULONG Flags; } p;
-    MemSet( &p, 0, sizeof( p ) );
+    memset( &p, 0, sizeof( p ) );
     p.Header.Type = 0x80;
     p.Header.Revision = 1;
     p.Header.Size = 20;
@@ -450,7 +450,7 @@ static void nd_pause( ND_MINIPORT* mp )
 {
     struct { NDIS_HEADER Header; ULONG Flags, Reason; } p;
     if( !mp->running ) return;
-    MemSet( &p, 0, sizeof( p ) );
+    memset( &p, 0, sizeof( p ) );
     p.Header.Type = 0x80;
     p.Header.Revision = 1;
     p.Header.Size = sizeof( p );
@@ -484,7 +484,7 @@ static void NTAPI nd_dpc( KDPC* dpc, PVOID context, PVOID dpcContext, PVOID arg2
     struct { NDIS_HEADER Header; ULONG MaxNbls, More; } throttle;
     ( void )arg2;
     if( !i->active ) return;
-    MemSet( &throttle, 0, sizeof( throttle ) );
+    memset( &throttle, 0, sizeof( throttle ) );
     throttle.Header.Type = 0x80;
     throttle.Header.Revision = 1;
     throttle.Header.Size = sizeof( throttle );
@@ -499,7 +499,7 @@ static NDIS_STATUS NTAPI nd_NdisMRegisterInterruptEx( ND_MINIPORT* mp, PVOID con
     if( !c->Isr || !c->Dpc ) return NDIS_STATUS_FAILURE;
     ND_INTERRUPT* i = ( ND_INTERRUPT* )AllocateMemory( sizeof( ND_INTERRUPT ) );
     if( !i ) return NDIS_STATUS_RESOURCES;
-    MemSet( i, 0, sizeof( *i ) );
+    memset( i, 0, sizeof( *i ) );
     dk_memcpy( &i->c, c, MIN( c->Header.Size, sizeof( i->c ) ) );
     i->mp = mp;
     i->context = context;
@@ -608,7 +608,7 @@ static NTSTATUS nd_start( ND_MINIPORT* mp, const CM_RESOURCE_LIST* resources )
 {
     NDIS_INIT_PARAMETERS p;
     if( resources ) mp->resources = *resources;
-    MemSet( &p, 0, sizeof( p ) );
+    memset( &p, 0, sizeof( p ) );
     p.Header.Type = 0x81;
     p.Header.Revision = 1;
     p.Header.Size = 0x38;
@@ -642,7 +642,7 @@ static NTSTATUS nd_start( ND_MINIPORT* mp, const CM_RESOURCE_LIST* resources )
 static void nd_surprise_removal( ND_MINIPORT* mp )
 {
     struct { NDIS_HEADER Header; ULONG Port, Event; PVOID Buffer; ULONG Length; PVOID Reserved[ 2 ]; } e;
-    MemSet( &e, 0, sizeof( e ) );
+    memset( &e, 0, sizeof( e ) );
     e.Header.Type = 0x80;
     e.Header.Revision = 1;
     e.Header.Size = 0x30;
@@ -706,7 +706,7 @@ static NTSTATUS NTAPI nd_add_device( DRIVER_OBJECT* object, DEVICE_OBJECT* pdo )
     DEVICE_OBJECT* fdo;
     ND_MINIPORT* mp = ( ND_MINIPORT* )AllocateMemory( sizeof( ND_MINIPORT ) );
     if( !mp ) return STATUS_INSUFFICIENT_RESOURCES;
-    MemSet( mp, 0, sizeof( *mp ) );
+    memset( mp, 0, sizeof( *mp ) );
     NTSTATUS status = driver ? dk_IoCreateDevice( object, sizeof( PVOID ), NULL, FILE_DEVICE_NETWORK, 0, FALSE, &fdo ) : STATUS_UNSUCCESSFUL;
     if( !NT_SUCCESS( status ) ) { FreeMemory( mp ); return status; }
     *( ND_MINIPORT** )fdo->DeviceExtension = mp;
@@ -757,7 +757,7 @@ static NDIS_STATUS NTAPI nd_NdisMRegisterMiniportDriver( DRIVER_OBJECT* object, 
         if( d ) FreeMemory( d );
         return NDIS_STATUS_RESOURCES;
     }
-    MemSet( d, 0, sizeof( *d ) );
+    memset( d, 0, sizeof( *d ) );
     dk_memcpy( &d->c, c, MIN( c->Header.Size, sizeof( d->c ) ) );
     d->object = object;
     d->context = context;
@@ -891,7 +891,7 @@ static void NTAPI nd_NdisReadConfiguration( NDIS_STATUS* status, NDIS_PARAMETER*
     if( !text ) return;
     ND_CONFIG_VALUE* v = ( ND_CONFIG_VALUE* )AllocateMemory( sizeof( ND_CONFIG_VALUE ) );
     if( !v ) { *status = NDIS_STATUS_RESOURCES; return; }
-    MemSet( v, 0, sizeof( *v ) );
+    memset( v, 0, sizeof( *v ) );
     v->next = c->values;
     c->values = v;
     v->p.ParameterType = type;
@@ -1034,7 +1034,7 @@ static NDIS_STATUS NTAPI nd_NdisMAllocateSharedMemoryAsyncEx( ND_DMA* dma, ULONG
     ND_SHARED_WORK* w = ( ND_SHARED_WORK* )AllocateMemory( sizeof( ND_SHARED_WORK ) );
     ( void )cached;
     if( !w ) return NDIS_STATUS_RESOURCES;
-    MemSet( w, 0, sizeof( *w ) );
+    memset( w, 0, sizeof( *w ) );
     w->work.run = nd_shared_complete;
     w->dma = dma;
     w->length = length;
@@ -1093,7 +1093,7 @@ static ND_POOL* nd_pool_create( ULONG kind, BOOL withBuffer, ULONG contextSize, 
 {
     ND_POOL* p = ( ND_POOL* )AllocateMemory( sizeof( ND_POOL ) );
     if( !p ) return NULL;
-    MemSet( p, 0, sizeof( *p ) );
+    memset( p, 0, sizeof( *p ) );
     p->kind = kind;
     p->withBuffer = withBuffer;
     p->contextSize = contextSize ? ( ( contextSize + 15 ) & ~15U ) + sizeof( NET_BUFFER_LIST_CONTEXT ) : 0;
@@ -1446,7 +1446,7 @@ static NDIS_STATUS NTAPI nd_NdisAllocateTimerObject( NDIS_HANDLE handle, const N
     ( void )handle;
     *object = t;
     if( !t ) return NDIS_STATUS_RESOURCES;
-    MemSet( t, 0, sizeof( *t ) );
+    memset( t, 0, sizeof( *t ) );
     dk_initialize_timer( &t->timer, 0 );
     dk_KeInitializeDpc( &t->dpc, nd_timer_dpc, t );
     t->routine = c->TimerFunction;
@@ -1484,7 +1484,7 @@ static NDIS_HANDLE NTAPI nd_NdisAllocateIoWorkItem( NDIS_HANDLE handle )
     ND_IO_WORK* w = ( ND_IO_WORK* )AllocateMemory( sizeof( ND_IO_WORK ) );
     ( void )handle;
     if( !w ) return NULL;
-    MemSet( w, 0, sizeof( *w ) );
+    memset( w, 0, sizeof( *w ) );
     w->work.run = nd_run_work;
     return w;
 }
@@ -1508,7 +1508,7 @@ static NDIS_STATUS NTAPI nd_NdisScheduleWorkItem( NDIS_WORK_ITEM* item )
 {
     ND_OLD_WORK* w = ( ND_OLD_WORK* )AllocateMemory( sizeof( ND_OLD_WORK ) );
     if( !w ) return NDIS_STATUS_RESOURCES;
-    MemSet( w, 0, sizeof( *w ) );
+    memset( w, 0, sizeof( *w ) );
     w->work.run = nd_run_old_work;
     w->item = item;
     dk_queue_work( &w->work );
@@ -1542,7 +1542,7 @@ static NDIS_STATUS NTAPI nd_NdisGetRssProcessorInformation( NDIS_HANDLE handle, 
     ( void )handle;
     const SIZE_T need = 44 + 12;                // NDIS_RSS_PROCESSOR_INFO(2판) + NDIS_RSS_PROCESSOR 하나
     if( !info || *size < need ) { *size = need; return NDIS_STATUS_BUFFER_TOO_SHORT; }
-    MemSet( info, 0, ( int )need );
+    memset( info, 0, ( int )need );
     ( ( NDIS_HEADER* )info )->Type = 0xB1;
     ( ( NDIS_HEADER* )info )->Revision = 1;
     ( ( NDIS_HEADER* )info )->Size = 32;
@@ -1595,7 +1595,7 @@ static PVOID NTAPI nd_NdisAllocateGenericObject( DRIVER_OBJECT* driver, ULONG ta
     ( void )driver;
     NDIS_GENERIC_OBJECT* o = ( NDIS_GENERIC_OBJECT* )dk_ExAllocatePoolWithTag( 0, size + 128, tag );
     if( !o ) return NULL;
-    MemSet( o, 0, size + 128 );
+    memset( o, 0, size + 128 );
     o->Header.Type = 1;
     o->Header.Revision = 1;
     return o;

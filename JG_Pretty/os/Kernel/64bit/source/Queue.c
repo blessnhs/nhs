@@ -68,7 +68,7 @@ BOOL PutQueue( QUEUE* pstQueue, const void* pvData )
 	}
 	
 	// 삽입 인덱스가 가리키는 위치에서 데이터의 크기만큼을 복사
-	MemCpy( ( char* ) pstQueue->pvQueueArray + ( pstQueue->iDataSize * 
+	memcpy( ( char* ) pstQueue->pvQueueArray + ( pstQueue->iDataSize * 
 			pstQueue->iPutIndex ), pvData, pstQueue->iDataSize );
 	
     // 삽입 인덱스를 변경하고 삽입 동작을 수행했음을 기록
@@ -89,7 +89,7 @@ BOOL GetQueue( QUEUE* pstQueue, void* pvData )
     }
 	
 	// 제거 인덱스가 가리키는 위치에서 데이터의 크기만큼을 복사
-	MemCpy( pvData, ( char* ) pstQueue->pvQueueArray + ( pstQueue->iDataSize * 
+	memcpy( pvData, ( char* ) pstQueue->pvQueueArray + ( pstQueue->iDataSize * 
 			 pstQueue->iGetIndex ), pstQueue->iDataSize );
 	
     // 제거 인덱스를 변경하고 제거 동작을 수행했음을 기록

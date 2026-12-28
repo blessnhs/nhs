@@ -19,7 +19,7 @@ static RDDMANAGER gs_stRDDManager;
 BOOL InitializeRDD( DWORD dwTotalSectorCount )
 {
     // 자료구조 초기화
-    MemSet( &gs_stRDDManager, 0, sizeof( gs_stRDDManager ) );
+    memset( &gs_stRDDManager, 0, sizeof( gs_stRDDManager ) );
     
     // 램 디스크로 사용할 메모리를 할당
     gs_stRDDManager.pbBuffer = ( BYTE* ) AllocateMemory( dwTotalSectorCount * 512 );
@@ -41,12 +41,12 @@ BOOL ReadRDDInformation( BOOL bPrimary, BOOL bMaster,
         HDDINFORMATION* pstHDDInformation )
 {
     // 자료구조 초기화
-    MemSet( pstHDDInformation, 0, sizeof( HDDINFORMATION ) );
+    memset( pstHDDInformation, 0, sizeof( HDDINFORMATION ) );
     
     // 총 섹터 수와 시리얼 번호, 그리고 모델 번호만 설정
     pstHDDInformation->dwTotalSectors = gs_stRDDManager.dwTotalSectorCount;
-    MemCpy( pstHDDInformation->vwSerialNumber, "0000-0000", 9 );
-    MemCpy( pstHDDInformation->vwModelNumber, "MINT RAM Disk v1.0", 18 ); 
+    memcpy( pstHDDInformation->vwSerialNumber, "0000-0000", 9 );
+    memcpy( pstHDDInformation->vwModelNumber, "MINT RAM Disk v1.0", 18 ); 
 
     return TRUE;
 }
@@ -65,7 +65,7 @@ int ReadRDDSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
                       (dwLBA + iSectorCount), iSectorCount );
 
     // 램 디스크 메모리에서 데이터를 실제로 읽을 섹터 수만큼 복사해서 반환
-    MemCpy( pcBuffer, gs_stRDDManager.pbBuffer + ( dwLBA * 512 ), 
+    memcpy( pcBuffer, gs_stRDDManager.pbBuffer + ( dwLBA * 512 ), 
              iRealReadCount * 512 );
     
     return iRealReadCount;
@@ -85,7 +85,7 @@ int WriteRDDSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
                       (dwLBA + iSectorCount), iSectorCount );
 
     // 데이터를 실제로 쓸 섹터 수만큼 램 디스크 메모리에 복사
-    MemCpy( gs_stRDDManager.pbBuffer + ( dwLBA * 512 ), pcBuffer, 
+    memcpy( gs_stRDDManager.pbBuffer + ( dwLBA * 512 ), pcBuffer, 
              iRealWriteCount * 512 );
     
     return iRealWriteCount;    

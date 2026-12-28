@@ -2,7 +2,7 @@
 #include "net.h"
 #include "if.h"
 #include "packet.h"
-#include "../task.h"
+#include "../Task.h"
 #include "../Synchronization.h"
 #include "../DynamicMemory.h"
 
@@ -26,7 +26,7 @@ static void packet_ensure_lock (void)
 unsigned net_packet_send (netif_t *netif, packet_t *packet, char *buf, unsigned len)
 {
 	if (!netif || !packet || !buf || !netif->dev || !netif->dev->write) {
-		Printf ("net_packet_send failed\n");
+		printf ("net_packet_send failed\n");
 		return 0;
 	}
 
@@ -50,7 +50,7 @@ unsigned net_packet_send (netif_t *netif, packet_t *packet, char *buf, unsigned 
 unsigned net_packet_send2 (netif_t *netif, char *buf, unsigned len)
 {
 	if (!netif || !buf || !netif->dev || !netif->dev->write) {
-		Printf ("net_packet_send2 failed\n");
+		printf ("net_packet_send2 failed\n");
 		return 0;
 	}
 
@@ -134,42 +134,42 @@ unsigned init_packet ()
 	packet_ensure_lock ();
 
 	if (!init_net_proto_unix ()) {
-		Printf ("init_net_proto_unix Fail\n");
+		printf ("init_net_proto_unix Fail\n");
 		return 0;
 	}
 
 	if (!init_hostname ()) {
-		Printf ("init_hostname Fail\n");
+		printf ("init_hostname Fail\n");
 		return 0;
 	}
 
 	if (!init_net_proto_tcp ()) {
-		Printf ("init_net_proto_tcp Fail\n");
+		printf ("init_net_proto_tcp Fail\n");
 		return 0;
 	}
 
 	if (!init_net_proto_tcp6 ()) {
-		Printf ("init_net_proto_tcp6 Fail\n");
+		printf ("init_net_proto_tcp6 Fail\n");
 		return 0;
 	}
 
 	if (!init_net_proto_udp ()) {
-		Printf ("init_net_proto_udp Fail\n");
+		printf ("init_net_proto_udp Fail\n");
 		return 0;
 	}
 
 	if (!init_net_proto_udp6 ()) {
-		Printf ("init_net_proto_udp6 Fail\n");
+		printf ("init_net_proto_udp6 Fail\n");
 		return 0;
 	}
 
 	if (!init_net_proto_dns ()) {
-		Printf ("init_net_proto_dns Fail\n");
+		printf ("init_net_proto_dns Fail\n");
 		return 0;
 	}
 
 	if (!init_net_proto_tun6 ()) {
-		Printf ("init_net_proto_tun6 Fail\n");
+		printf ("init_net_proto_tun6 Fail\n");
 		return 0;
 	}
 

@@ -1,9 +1,9 @@
 #include "ftp.h"
-#include "../console.h"
-#include "../dynamicMemory.h"
-#include "../fat32/fat_filelib.h"
+#include "../Console.h"
+#include "../DynamicMemory.h"
+#include "../FAT32/fat_filelib.h"
 #include "../NETPROTOCOL/socket.h"
-#include "../utility.h"
+#include "../Utility.h"
 //////////////////////////////////////////////begin ftp
 
 // Map Ftp Command to Handler
@@ -14,7 +14,7 @@ FtpCmdHandler ftpCmdHandler[] = { { CMD_OPEN, openCon }, { CMD_LIST, list }, {
 
 void debug(char *msg) {
 	if (mode == MODE_DEBUG) {
-		Printf("[debug] : %s \n", msg);
+		printf("[debug] : %s \n", msg);
 	}
 }
 
@@ -32,7 +32,7 @@ int connectServer(char *hostName, short port) {
 	int ncsock;
 	// Create socket
 	if ((ncsock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) == -1) {
-		Printf("Cant create socket\n");
+		printf("Cant create socket\n");
 		return -1;
 	}
 
@@ -49,7 +49,7 @@ int connectServer(char *hostName, short port) {
 	// Now we are able to connect to remote server
 	if (connect(ncsock, (struct sockaddr *) &serverSock, sizeof(serverSock))
 			== -1) {
-		Printf("Connection cant be estabilished ->\n");
+		printf("Connection cant be estabilished ->\n");
 		return -1;
 	}
 	return ncsock;
@@ -62,7 +62,7 @@ int connectServer2(char *ip, short port) {
 	int ncsock;
 	// Create socket
 	if ((ncsock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) == -1) {
-		Printf("Cant create socket\n");
+		printf("Cant create socket\n");
 		return -1;
 	}
 
@@ -79,7 +79,7 @@ int connectServer2(char *ip, short port) {
 	// Now we are able to connect to remote server
 	if (connect(ncsock, (struct sockaddr *) &serverSock, sizeof(serverSock))
 			== -1) {
-		Printf("Connection cant be estabilished ->\n");
+		printf("Connection cant be estabilished ->\n");
 		return -1;
 	}
 
@@ -90,7 +90,7 @@ int connectServer2(char *ip, short port) {
 static void sendProtocol(int sock, char *protocol) {
 
 	if (send(sock, protocol, strlen(protocol), 0) != strlen(protocol)) {
-		Printf("send failed");
+		printf("send failed");
 		return;
 	}
 }
@@ -115,7 +115,7 @@ unsigned int downloadFile(int sock,int dptsock, char *filePath, unsigned int fil
 	char readBuffer[TEMP_BUFFER_SIZE];
 	int readBytes, totalBytes, numHash,cnt;
 
-	Printf("downloadFile %s\n",filePath);
+	printf("downloadFile %s\n",filePath);
 
 	FL_FILE *fd = fl_fopen(filePath, "wb");
 	if(fd == 0)
@@ -134,12 +134,12 @@ unsigned int downloadFile(int sock,int dptsock, char *filePath, unsigned int fil
 		 cnt = fl_fwrite(readBuffer, 1,readBytes,fd);
 		 if(cnt <= 0)
 		 {
-			 Printf("fl_fwrite fail %d\n",readBytes);
+			 printf("fl_fwrite fail %d\n",readBytes);
 		 }
 
 		 totalBytes += readBytes;
 
-		 Printf("readBytes %d cnt %d fileSize %d totalBytes %d\n",readBytes,cnt,fileSize,totalBytes);
+		 printf("readBytes %d cnt %d fileSize %d totalBytes %d\n",readBytes,cnt,fileSize,totalBytes);
 
 		 if(totalBytes >= (fileSize-1))
 			 break;
@@ -147,7 +147,7 @@ unsigned int downloadFile(int sock,int dptsock, char *filePath, unsigned int fil
 
 	 fl_fclose(fd);
 
-	 Printf("downloadFile end\n");
+	 printf("downloadFile end\n");
 
 	 return totalBytes;
 }
@@ -209,7 +209,7 @@ void startFtpClient(char *ip, char *port) {
 
 	while (1)
 	{
-		 Printf("ftp>");
+		 printf("ftp>");
 		 GUICommandShell(cmd);
 		 // call handler
 		 commandHandle(cmd);
@@ -237,7 +237,7 @@ void commandHandle(char *cmd) {
 }
 
 void defaultHandler(char *cmd) {
-	Printf("default handler: %s\n", cmd);
+	printf("default handler: %s\n", cmd);
 }
 
 // ftp server connect
@@ -247,10 +247,10 @@ void openCon(char *openCmd) {
 	char sendBuffer[BUFFER_SIZE];
 	char recvBuffer[BUFFER_SIZE];
 
-	Printf("\nhostname: ");
+	printf("\nhostname: ");
 	GUICommandShell(hostname);
 
-	Printf("serverPort: ");
+	printf("serverPort: ");
 	GUICommandShell(serverPort);
 
 	sock = connectServer(hostname, atoi(serverPort));
@@ -259,20 +259,20 @@ void openCon(char *openCmd) {
 	printMessage(recvBuffer,len);
 
 	// send user name
-	Printf("\nName: ");
+	printf("\nName: ");
 	GUICommandShell(cmd);
 
-	SPrintf(sendBuffer, "User %s\r\n", cmd);
+	sprintf(sendBuffer, "User %s\r\n", cmd);
 	send(sock, sendBuffer, strlen(sendBuffer), 0);
 	//sendProtocol(sock, sendBuffer);
 	len = recvProtocol(sock, recvBuffer, BUFFER_SIZE - 1);
 	printMessage(recvBuffer,len);
 
 	// send password
-	Printf("\nPassword: ");
+	printf("\nPassword: ");
 	GUICommandShell(cmd);
 
-	SPrintf(sendBuffer, "PASS %s\r\n", cmd);
+	sprintf(sendBuffer, "PASS %s\r\n", cmd);
 
 	sendProtocol(sock, sendBuffer);
 	len = recvProtocol(sock, recvBuffer, BUFFER_SIZE - 1);
@@ -280,7 +280,7 @@ void openCon(char *openCmd) {
 
 	// get server os information
 	memset(sendBuffer, 0, BUFFER_SIZE);
-	SPrintf(sendBuffer, "SYST%s", END_OF_PROTOCOL);
+	sprintf(sendBuffer, "SYST%s", END_OF_PROTOCOL);
 	sendProtocol(sock, sendBuffer);
 	len = recvProtocol(sock, recvBuffer, BUFFER_SIZE - 1);
 	printMessage(recvBuffer,len);
@@ -299,7 +299,7 @@ bool passiveMode(char *ip, int *port) {
 	 int host0, host1, host2, host3;
 	 int port0, port1;
 
-	 SPrintf(sendBuffer, "PASV%s", END_OF_PROTOCOL);
+	 sprintf(sendBuffer, "PASV%s", END_OF_PROTOCOL);
 	 sendProtocol(sock, sendBuffer);
 
 	 int passiveLen = 0;
@@ -311,7 +311,7 @@ bool passiveMode(char *ip, int *port) {
 
 		 recvBuffer[passiveLen] = 0;
 
-		 Printf("\n%s\n",recvBuffer);
+		 printf("\n%s\n",recvBuffer);
 
 		 findstr = strstr(recvBuffer,(char*)"227");
 	 }
@@ -352,7 +352,7 @@ bool passiveMode(char *ip, int *port) {
 			 char check = word[k];
 
 			 word[k] = 0;
-		//	 Printf("%d\n",atoi(word));
+		//	 printf("%d\n",atoi(word));
 			 array[wordindex] = atoi(word);
 			 wordindex++;
 			 k = 0;
@@ -371,10 +371,10 @@ bool passiveMode(char *ip, int *port) {
 			 break;
 	 }
 
-	 SPrintf(ip, "%d.%d.%d.%d", array[0], array[1], array[2], array[3]);
+	 sprintf(ip, "%d.%d.%d.%d", array[0], array[1], array[2], array[3]);
 	 *port = array[4]*256 + array[5];
 
-	 Printf("\nip %s port %d\n",ip,*port);
+	 printf("\nip %s port %d\n",ip,*port);
 
 	 return true;
 }
@@ -391,12 +391,12 @@ void list(char *listCmd) {
 	bool ret = passiveMode(ip, &port);
 	if(ret == false)
 	{
-		Printf("Passive Failed\n");
+		printf("Passive Failed\n");
 		return ;
 	}
 
 	// send LIST command to PI server
-	SPrintf(sendBuffer, "LIST%s", END_OF_PROTOCOL);
+	sprintf(sendBuffer, "LIST%s", END_OF_PROTOCOL);
 	sendProtocol(sock, sendBuffer);
 
 	len = recvProtocol(sock, recvBuffer, BUFFER_SIZE);
@@ -428,21 +428,21 @@ void get(char *getCmd) {
 	 memcpy(filePath,"",2);
 
 	 GUICommandShell(fileName);
-	 SPrintf(getCmd, "%*s %s%*c", fileName);
-	 SPrintf(filePath, "%s/%s", filePath, fileName);
+	 sprintf(getCmd, "%*s %s%*c", fileName);
+	 sprintf(filePath, "%s/%s", filePath, fileName);
 
 	 debug("get");
-	 Printf("fileName: %s\n", fileName);
-	 Printf("filePath: %s\n", filePath);
+	 printf("fileName: %s\n", fileName);
+	 printf("filePath: %s\n", filePath);
 
 	 if(passiveMode(ip, &port) == false)
 	 {
-		 Printf("passiveMode Fail\n");
+		 printf("passiveMode Fail\n");
 		 return ;
 	 }
 
 	 // request server for transfer start - RETR fileName
-	 SPrintf(sendBuffer, "SIZE %s%s", fileName, END_OF_PROTOCOL);
+	 sprintf(sendBuffer, "SIZE %s%s", fileName, END_OF_PROTOCOL);
 	 sendProtocol(sock, sendBuffer);
 	 int sizelen = recvProtocol(sock, recvBuffer, BUFFER_SIZE);
 	 printMessage(recvBuffer,sizelen);
@@ -453,19 +453,19 @@ void get(char *getCmd) {
 	 fileSize = atoi(sizebuff);
 	 //
 	 // sscanf(strchr(recvBuffer, '(')+1, "%u", &fileSize);
-	 Printf("fileSize: %d\n", atoi(sizebuff));
+	 printf("fileSize: %d\n", atoi(sizebuff));
 
-	 SPrintf(sendBuffer, "TYPE %s%s", "I", END_OF_PROTOCOL);
+	 sprintf(sendBuffer, "TYPE %s%s", "I", END_OF_PROTOCOL);
 	 sendProtocol(sock, sendBuffer);
 	 sizelen = recvProtocol(sock, recvBuffer, BUFFER_SIZE);
 	 printMessage(recvBuffer,sizelen);
 
-	 SPrintf(sendBuffer, "REST %s%s", "0", END_OF_PROTOCOL);
+	 sprintf(sendBuffer, "REST %s%s", "0", END_OF_PROTOCOL);
 	 sendProtocol(sock, sendBuffer);
 	 sizelen = recvProtocol(sock, recvBuffer, BUFFER_SIZE);
 	 printMessage(recvBuffer,sizelen);
 
-	 SPrintf(sendBuffer, "RETR %s%s", fileName, END_OF_PROTOCOL);
+	 sprintf(sendBuffer, "RETR %s%s", fileName, END_OF_PROTOCOL);
 	 sendProtocol(sock, sendBuffer);
 	 recvProtocol(sock, recvBuffer, BUFFER_SIZE);
 
@@ -499,7 +499,7 @@ void put(char *putCmd) {
 	 memcpy(filePath,"/",2);
 
 	 sscanf(putCmd, "%*s %s%*c", fileName);
-	 SPrintf(filePath, "%s/%s", filePath, fileName);
+	 sprintf(filePath, "%s/%s", filePath, fileName);
 
 	 debug("put");
 	 debug(filePath);
@@ -510,7 +510,7 @@ void put(char *putCmd) {
 	 dtpSock = connectServer(ip, port);
 
 	 // request server for transfer start - STOR fileName
-	 SPrintf(sendBuffer, "STOR %s%s", fileName, END_OF_PROTOCOL);
+	 sprintf(sendBuffer, "STOR %s%s", fileName, END_OF_PROTOCOL);
 	 sendProtocol(sock, sendBuffer);
 	 recvProtocol(sock, recvBuffer, BUFFER_SIZE);
 	 printMessage(recvBuffer);
@@ -532,10 +532,10 @@ void cd(char *cdCmd) {
 	debug("cd");
 
 	GUICommandShell(recvBuffer);
-	SPrintf(cdCmd, "%*s %s%*c", recvBuffer);
+	sprintf(cdCmd, "%*s %s%*c", recvBuffer);
 	debug(recvBuffer);
 
-	SPrintf(sendBuffer, "CWD %s%s", recvBuffer, END_OF_PROTOCOL);
+	sprintf(sendBuffer, "CWD %s%s", recvBuffer, END_OF_PROTOCOL);
 	sendProtocol(sock, sendBuffer);
 	int len = recvProtocol(sock, recvBuffer, BUFFER_SIZE);
 	printMessage(recvBuffer,len);
@@ -547,7 +547,7 @@ void quit(char *quitCmd) {
 	char recvBuffer[BUFFER_SIZE];
 	debug("quit");
 
-	SPrintf(sendBuffer, "QUIT%s", END_OF_PROTOCOL);
+	sprintf(sendBuffer, "QUIT%s", END_OF_PROTOCOL);
 	sendProtocol(sock, sendBuffer);
 	int len = recvProtocol(sock, recvBuffer, BUFFER_SIZE);
 	printMessage(recvBuffer,len);
@@ -567,7 +567,7 @@ void pwd(char *pwdCmd) {
 	char recvBuffer[BUFFER_SIZE];
 	debug("pwd");
 
-	SPrintf(sendBuffer, "PWD%s", END_OF_PROTOCOL);
+	sprintf(sendBuffer, "PWD%s", END_OF_PROTOCOL);
 	sendProtocol(sock, sendBuffer);
 	int len = recvProtocol(sock, recvBuffer, BUFFER_SIZE);
 	printMessage(recvBuffer,len);
@@ -598,7 +598,7 @@ void printMessage(char *msg,int len)
 		if(i == len)
 			break;
 
-		Printf("%c", msg[i]);
+		printf("%c", msg[i]);
 		i++;
 	}
 }

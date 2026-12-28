@@ -45,7 +45,7 @@ void Win32_InitSubsystem(void)
 {
     if (gs_bWin32Inited)
         return;
-    MemSet(gs_apWin32Procs, 0, sizeof(gs_apWin32Procs));
+    memset(gs_apWin32Procs, 0, sizeof(gs_apWin32Procs));
     InitializeMutex(&gs_stWin32LaunchMutex);
     InitializeMutex(&gs_stWin32ConsoleMutex);
     InitializeSpinLock(&gs_stWin32ProcLock);
@@ -293,7 +293,7 @@ void Win32_SetImportError(WIN32_PROCESS* proc, const char* dll, const char* symb
     if (symbol)
         pe_copy_text(name, sizeof(name), symbol);
     else
-        SPrintf(name, "ordinal #%d", ordinal);
+        sprintf(name, "ordinal #%d", ordinal);
     static const char* const builtIn[] = {
         "kernel32.dll", "kernelbase.dll", "ntdll.dll", "user32.dll", "gdi32.dll",
         "advapi32.dll", "ddraw.dll", "dsound.dll", "winmm.dll", "dinput.dll",
@@ -307,7 +307,7 @@ void Win32_SetImportError(WIN32_PROCESS* proc, const char* dll, const char* symb
             kind = "Unsupported API";
             break;
         }
-    SPrintf(proc->loadError, "%s: %s!%s", kind, module, name);
+    sprintf(proc->loadError, "%s: %s!%s", kind, module, name);
 }
 
 static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
@@ -335,12 +335,12 @@ static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
     if (!rawAlloc) return FALSE;
     if (pProc && !pProc->mainStack) pProc->mainStack = pNt->OptionalHeader.SizeOfStackReserve;     // 가장 먼저 읽는 것이 exe다
     BYTE* imageBase = (BYTE*)(((QWORD)rawAlloc + 0xFFFULL) & ~0xFFFULL);
-    MemSet(imageBase, 0, (int)sizeOfImage);
+    memset(imageBase, 0, (int)sizeOfImage);
 
     DWORD hdrSize = pNt->OptionalHeader.SizeOfHeaders;
     if (hdrSize > qwFileSize) hdrSize = (DWORD)qwFileSize;
     if (hdrSize > sizeOfImage) hdrSize = sizeOfImage;
-    MemCpy(imageBase, pbFile, (int)hdrSize);
+    memcpy(imageBase, pbFile, (int)hdrSize);
 
     const IMAGE_SECTION_HEADER* pSec = (const IMAGE_SECTION_HEADER*)((const BYTE*)&pNt->OptionalHeader + pNt->FileHeader.SizeOfOptionalHeader);
     WORD s;
@@ -350,7 +350,7 @@ static BOOL pe_map_and_bind(const BYTE* pbFile, QWORD qwFileSize,
             (QWORD)pSec[s].PointerToRawData + pSec[s].SizeOfRawData <= qwFileSize &&
             (QWORD)pSec[s].VirtualAddress + pSec[s].SizeOfRawData <= sizeOfImage)
         {
-            MemCpy(imageBase + pSec[s].VirtualAddress,
+            memcpy(imageBase + pSec[s].VirtualAddress,
                    pbFile + pSec[s].PointerToRawData,
                    (int)pSec[s].SizeOfRawData);
         }
@@ -522,7 +522,7 @@ W32_HMODULE Win32_LoadExternalDLL(WIN32_PROCESS* pProc, const char* szDllName)
     int moduleLen = (int)strlen(moduleBase);
     if (moduleLen <= 0 || moduleLen >= 60) return NULL;
     char moduleName[64];
-    MemCpy(moduleName, moduleBase, moduleLen + 1);
+    memcpy(moduleName, moduleBase, moduleLen + 1);
     BOOL hasExtension = FALSE;
     for (int c = moduleLen - 1; c >= 0; c--)
     {
@@ -551,11 +551,11 @@ W32_HMODULE Win32_LoadExternalDLL(WIN32_PROCESS* pProc, const char* szDllName)
 
     // Search exact path first, then its .dll form, executable directory, and WinApps (D: or the program's own drive).
     char tryPaths[5][256];
-    SPrintf(tryPaths[0], "%s", szDllName);
-    SPrintf(tryPaths[1], "%s.dll", szDllName);
-    SPrintf(tryPaths[2], "%s%s", pProc->curDir, moduleName);
-    SPrintf(tryPaths[3], "D:/WinApps/%s", moduleName);
-    SPrintf(tryPaths[4], "%c:/WinApps/%s", pProc->curDir[0] ? pProc->curDir[0] : 'C', moduleName);
+    sprintf(tryPaths[0], "%s", szDllName);
+    sprintf(tryPaths[1], "%s.dll", szDllName);
+    sprintf(tryPaths[2], "%s%s", pProc->curDir, moduleName);
+    sprintf(tryPaths[3], "D:/WinApps/%s", moduleName);
+    sprintf(tryPaths[4], "%c:/WinApps/%s", pProc->curDir[0] ? pProc->curDir[0] : 'C', moduleName);
 
     BYTE* pbFile = NULL;
     QWORD qwSize = 0;
@@ -575,10 +575,10 @@ W32_HMODULE Win32_LoadExternalDLL(WIN32_PROCESS* pProc, const char* szDllName)
 
     // 묶는 동안 다시 이 DLL을 찾는 경우(서로 가져오는 DLL)를 위해 자리를 먼저 잡는다
     WIN32_DLL_ENTRY* d = &pProc->dlls[freeSlot];
-    MemSet(d, 0, sizeof(WIN32_DLL_ENTRY));
+    memset(d, 0, sizeof(WIN32_DLL_ENTRY));
     int nlen = (int)strlen(moduleName);
     if (nlen >= (int)sizeof(d->name)) nlen = (int)sizeof(d->name) - 1;
-    MemCpy(d->name, moduleName, nlen);
+    memcpy(d->name, moduleName, nlen);
     d->name[nlen] = '\0';
     d->used = TRUE;
 
@@ -701,8 +701,8 @@ static void Win32_ConsoleScroll(WIN32_PROCESS* pProc)
 {
     int r;
     for (r = 0; r < WIN32_CON_LINES - 1; r++)
-        MemCpy(pProc->conBuf[r], pProc->conBuf[r + 1], WIN32_CON_COLS + 1);
-    MemSet(pProc->conBuf[WIN32_CON_LINES - 1], 0, WIN32_CON_COLS + 1);
+        memcpy(pProc->conBuf[r], pProc->conBuf[r + 1], WIN32_CON_COLS + 1);
+    memset(pProc->conBuf[WIN32_CON_LINES - 1], 0, WIN32_CON_COLS + 1);
     pProc->conCurRow = WIN32_CON_LINES - 1;
     pProc->conCurCol = 0;
 }
@@ -719,9 +719,9 @@ void Win32_ConsoleWrite(WIN32_PROCESS* pProc, const char* data, DWORD len)
         {
             DWORD chunk = len - off;
             if (chunk > 255) chunk = 255;
-            MemCpy(tmp, data + off, (int)chunk);
+            memcpy(tmp, data + off, (int)chunk);
             tmp[chunk] = '\0';
-            Printf("%s", tmp);
+            printf("%s", tmp);
             off += chunk;
         }
         return;
@@ -1007,7 +1007,7 @@ static void Win32_WaitConsoleWindowClose(WIN32_PROCESS* pProc)
     if (pProc->conWinId == WINDOW_INVALIDID || pProc->conWinId == 0) return;
 
     char footer[96];
-    SPrintf(footer, "\n[Process exited (code %d) - Close window or press ESC]\n", (int)pProc->dwExitCode);
+    sprintf(footer, "\n[Process exited (code %d) - Close window or press ESC]\n", (int)pProc->dwExitCode);
     Win32_ConsoleWrite(pProc, footer, (DWORD)strlen(footer));
 
     EVENT stEvent;
@@ -1095,8 +1095,8 @@ static BOOL crash_is_crt_wrapper(QWORD addr)
     char name[48];
     if (DebugLog_KernelFunctionStart(addr) == 0) return FALSE;
     DebugLog_ResolveSymbol(addr, name, sizeof(name));
-    return (MemCmp(name, "w32_mem", 7) == 0 ||
-            (MemCmp(name, "w32_str", 7) == 0 && MemCmp(name, "w32_stricmp", 11) != 0)) ? TRUE : FALSE;
+    return (memcmp(name, "w32_mem", 7) == 0 ||
+            (memcmp(name, "w32_str", 7) == 0 && memcmp(name, "w32_stricmp", 11) != 0)) ? TRUE : FALSE;
 }
 
 BOOL Win32_CanRecoverCrash(int vector, const CRASH_REGS* r)
@@ -1137,8 +1137,8 @@ static void Win32_CrashExitThunk(void)
                 continue;
             vector = gs_crashInfo[i].vector;
             DebugLog_ResolveSymbol(gs_crashInfo[i].rip, where, sizeof(where));
-            if (vector == 14) SPrintf(what, "Bad address 0x%Q", gs_crashInfo[i].address);
-            else SPrintf(what, "Exception #%d", vector);
+            if (vector == 14) sprintf(what, "Bad address 0x%Q", gs_crashInfo[i].address);
+            else sprintf(what, "Exception #%d", vector);
             gs_crashInfo[i].taskId = 0;
         }
 
@@ -1152,7 +1152,7 @@ static void Win32_CrashExitThunk(void)
             }
         }
 
-        SPrintf(text, "%.30s stopped.\n%.40s\nat %.38s\nDetails: %s", win32_path_basename(pProc->exePath),
+        sprintf(text, "%.30s stopped.\n%.40s\nat %.38s\nDetails: %s", win32_path_basename(pProc->exePath),
                 what, where, DEBUGLOG_FILENAME);
         if (pfnMessageBox) pfnMessageBox(NULL, text, "Application Error", 0x10);
 
@@ -1190,7 +1190,7 @@ static BOOL pe_launch_error(char* error, int errorSize, BOOL shell, const char* 
     DebugLog_Write("WIN32", "LAUNCH_ERR msg='%s'", message ? message : "");
     DebugLog_Flush();
     if (!shell) Panel_ProgramStarting(NULL);
-    if (shell) Printf("[Win32] %s\n", message);
+    if (shell) printf("[Win32] %s\n", message);
     return FALSE;
 }
 
@@ -1235,14 +1235,14 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
         FreeMemory(pbFile);
         return pe_launch_error(error, errorSize, bSyncShell, "Cannot allocate Win32 process");
     }
-    MemSet(pProc, 0, sizeof(WIN32_PROCESS));
+    memset(pProc, 0, sizeof(WIN32_PROCESS));
     pProc->used = TRUE;
     pProc->conWinId = WINDOW_INVALIDID;
 
     // Set initial current directory from exe path
     int plen = (int)strlen(szVfsPath);
     if (plen >= (int)sizeof(pProc->exePath)) plen = (int)sizeof(pProc->exePath) - 1;
-    MemCpy(pProc->exePath, szVfsPath, plen);
+    memcpy(pProc->exePath, szVfsPath, plen);
     pProc->exePath[plen] = '\0';
 
     int lastSlash = -1, k;
@@ -1250,7 +1250,7 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
         if (pProc->exePath[k] == '/' || pProc->exePath[k] == '\\') lastSlash = k;
     if (lastSlash >= 0)
     {
-        MemCpy(pProc->curDir, pProc->exePath, lastSlash + 1);
+        memcpy(pProc->curDir, pProc->exePath, lastSlash + 1);
         pProc->curDir[lastSlash + 1] = '\0';
     }
     else
@@ -1282,7 +1282,7 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
         {
             // 커널에 없는 함수를 쓰는 프로그램: jgrt.dll과 함께 처음부터 다시 연결한다
             char firstError[128];
-            MemCpy(firstError, pProc->loadError, sizeof(firstError));
+            memcpy(firstError, pProc->loadError, sizeof(firstError));
             pe_free_dlls(pProc);
             pProc->loadError[0] = '\0';
             if (pe_load_jgrt(pProc))
@@ -1290,7 +1290,7 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
                 DebugLog_Write("WIN32", "JGRT path='%s' because '%s'", szVfsPath, firstError);
                 bound = pe_map_and_bind(pbFile, qwFileSize, &imageBase, &rawAlloc, &imageSize, &entryRva, &subsystem, pProc, TRUE);
             }
-            else MemCpy(pProc->loadError, firstError, sizeof(firstError));
+            else memcpy(pProc->loadError, firstError, sizeof(firstError));
             if (!bound) pe_free_dlls(pProc);
         }
         if (!bound)
@@ -1312,14 +1312,14 @@ BOOL Win32_ExecutePEWithError(const char* szVfsPath, const char* szArgs, BOOL bS
 
     pProc->guiConsoleMode = (!bSyncShell) ? TRUE : FALSE;
 
-    if (szArgs && szArgs[0]) SPrintf(pProc->cmdLine, "%s %s", szVfsPath, szArgs);
-    else SPrintf(pProc->cmdLine, "%s", szVfsPath);
+    if (szArgs && szArgs[0]) sprintf(pProc->cmdLine, "%s %s", szVfsPath, szArgs);
+    else sprintf(pProc->cmdLine, "%s", szVfsPath);
 
     Win32_AsciiToWide(pProc->cmdLine, pProc->cmdLineW,
                       (int)(sizeof(pProc->cmdLineW) / sizeof(pProc->cmdLineW[0])));
 
     const char* baseName = (lastSlash >= 0) ? (pProc->exePath + lastSlash + 1) : pProc->exePath;
-    SPrintf(pProc->conTitle, "Win32 Console - %s", baseName);
+    sprintf(pProc->conTitle, "Win32 Console - %s", baseName);
 
     // [FIX] 슬롯 검색/등록을 런치 뮤텍스 + 스핀락 안에서 수행 (동시 실행/조회 경합 방지)
     int slot = -1, i;
@@ -1410,10 +1410,10 @@ BOOL Win32_ResolveAddress(QWORD addr, char* out, int outCap)
         if (base && p->imageSize > 0 && addr >= base && addr < base + (QWORD)p->imageSize)
         {
             char tmp[96];
-            SPrintf(tmp, "%s+0x%X", win32_path_basename(p->exePath), (DWORD)(addr - base));
+            sprintf(tmp, "%s+0x%X", win32_path_basename(p->exePath), (DWORD)(addr - base));
             int len = (int)strlen(tmp);
             if (len >= outCap) len = outCap - 1;
-            MemCpy(out, tmp, len);
+            memcpy(out, tmp, len);
             out[len] = '\0';
             return TRUE;
         }
@@ -1425,10 +1425,10 @@ BOOL Win32_ResolveAddress(QWORD addr, char* out, int outCap)
             if (addr >= dbase && addr < dbase + (QWORD)p->dlls[d].imageSize)
             {
                 char tmp[96];
-                SPrintf(tmp, "%s+0x%X", p->dlls[d].name, (DWORD)(addr - dbase));
+                sprintf(tmp, "%s+0x%X", p->dlls[d].name, (DWORD)(addr - dbase));
                 int len = (int)strlen(tmp);
                 if (len >= outCap) len = outCap - 1;
-                MemCpy(out, tmp, len);
+                memcpy(out, tmp, len);
                 out[len] = '\0';
                 return TRUE;
             }
@@ -1444,7 +1444,7 @@ void Win32_FormatActiveApps(char* out, int outCap)
     out[0] = '\0';
     if (!gs_bWin32Inited)
     {
-        MemCpy(out, "none", 5);
+        memcpy(out, "none", 5);
         return;
     }
 
@@ -1457,15 +1457,15 @@ void Win32_FormatActiveApps(char* out, int outCap)
         if (!p || !p->used || p->bExited)
             continue;
         char item[80];
-        int ilen = SPrintf(item, "%s%s(0x%Q)", count ? ", " : "",
+        int ilen = sprintf(item, "%s%s(0x%Q)", count ? ", " : "",
                            win32_path_basename(p->exePath), p->qwTaskID);
         if (pos + ilen >= outCap - 1)
             break;
-        MemCpy(out + pos, item, ilen);
+        memcpy(out + pos, item, ilen);
         pos += ilen;
         out[pos] = '\0';
         count++;
     }
     if (count == 0)
-        MemCpy(out, "none", 5);
+        memcpy(out, "none", 5);
 }

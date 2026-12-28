@@ -1,9 +1,9 @@
 #ifndef EHCI_H
 #define EHCI_H
 
-#include "../pci.h"
+#include "../PCI.h"
 #include "usb_hc.h"
-#include "../types.h"
+#include "../Types.h"
 
 
 // #define _EHCI_DIAGNOSIS_

@@ -2,6 +2,8 @@
 #ifndef __SMB_CRYPTO_H__
 #define __SMB_CRYPTO_H__
 
+#include "../Utility.h"
+
 static DWORD smb_rol(DWORD x, int n) { return x << n | x >> (32 - n); }
 
 typedef struct { DWORD s[8]; QWORD len; BYTE buf[64]; int kind; } SMB_HASH;     // kind: 4 = MD4, 5 = MD5, 256 = SHA-256
@@ -14,7 +16,7 @@ static void smb_md4_block(DWORD* s, const BYTE* p)
         {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15}};
     static const BYTE shift[3][4] = {{3, 7, 11, 19}, {3, 5, 9, 13}, {3, 9, 11, 15}};
     static const DWORD add[3] = {0, 0x5A827999, 0x6ED9EBA1};
-    MemCpy(x, p, 64);
+    memcpy(x, p, 64);
     for (int r = 0; r < 3; r++)
         for (int i = 0; i < 16; i++)
         {
@@ -37,7 +39,7 @@ static void smb_md5_block(DWORD* s, const BYTE* p)
         0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391};
     static const BYTE shift[4][4] = {{7, 12, 17, 22}, {5, 9, 14, 20}, {4, 11, 16, 23}, {6, 10, 15, 21}};
     DWORD x[16], a = s[0], b = s[1], c = s[2], d = s[3], t;
-    MemCpy(x, p, 64);
+    memcpy(x, p, 64);
     for (int i = 0; i < 64; i++)
     {
         DWORD f;
@@ -69,7 +71,7 @@ static void smb_sha256_block(DWORD* s, const BYTE* p)
     for (; i < 64; i++)
         w[i] = w[i - 16] + w[i - 7] + (smb_rol(w[i - 15], 25) ^ smb_rol(w[i - 15], 14) ^ w[i - 15] >> 3) +
                (smb_rol(w[i - 2], 15) ^ smb_rol(w[i - 2], 13) ^ w[i - 2] >> 10);
-    MemCpy(v, s, 32);
+    memcpy(v, s, 32);
     for (i = 0; i < 64; i++)
     {
         DWORD t1 = v[7] + (smb_rol(v[4], 26) ^ smb_rol(v[4], 21) ^ smb_rol(v[4], 7)) + ((v[4] & v[5]) ^ (~v[4] & v[6])) + k[i] + w[i];
@@ -87,8 +89,8 @@ static void smb_hash_init(SMB_HASH* h, int kind)
     static const DWORD sha[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
     h->kind = kind;
     h->len = 0;
-    if (kind == 256) MemCpy(h->s, sha, 32);
-    else MemCpy(h->s, md, 16);
+    if (kind == 256) memcpy(h->s, sha, 32);
+    else memcpy(h->s, md, 16);
 }
 
 static void smb_hash_block(SMB_HASH* h, const BYTE* p)
@@ -106,7 +108,7 @@ static void smb_hash_add(SMB_HASH* h, const void* data, DWORD len)
         DWORD at = (DWORD)(h->len & 63), n = 64 - at;
         if (at == 0 && len >= 64) { smb_hash_block(h, p); p += 64; len -= 64; h->len += 64; continue; }
         if (n > len) n = len;
-        MemCpy(h->buf + at, p, n);
+        memcpy(h->buf + at, p, n);
         h->len += n; p += n; len -= n;
         if (at + n == 64) smb_hash_block(h, h->buf);
     }
@@ -122,7 +124,7 @@ static void smb_hash_end(SMB_HASH* h, BYTE* out)
     for (i = 0; i < 8; i++) l[i] = (BYTE)(bits >> (h->kind == 256 ? 56 - i * 8 : i * 8));
     smb_hash_add(h, l, 8);
     if (h->kind == 256) for (i = 0; i < 32; i++) out[i] = (BYTE)(h->s[i / 4] >> (24 - (i & 3) * 8));
-    else MemCpy(out, h->s, 16);
+    else memcpy(out, h->s, 16);
 }
 
 typedef struct { SMB_HASH h; BYTE opad[64]; } SMB_HMAC;
@@ -174,11 +176,11 @@ static void smb_aes_key(const BYTE* key, BYTE rk[176])
 {
     BYTE rc = 1;
     smb_aes_tables();
-    MemCpy(rk, key, 16);
+    memcpy(rk, key, 16);
     for (int i = 16; i < 176; i += 4)
     {
         BYTE t[4];
-        MemCpy(t, rk + i - 4, 4);
+        memcpy(t, rk + i - 4, 4);
         if ((i & 15) == 0)
         {
             BYTE u = t[0];
@@ -218,7 +220,7 @@ static void smb_cmac(const BYTE* key, const BYTE* data, DWORD len, BYTE mac[16])
     DWORD i, blocks = (len + 15) / 16;
     int twice;
     smb_aes_key(key, rk);
-    MemSet(k1, 0, 16);
+    memset(k1, 0, 16);
     smb_aes_block(rk, k1);
     if (blocks == 0) blocks = 1;
     twice = (len == 0 || len % 16) ? 2 : 1;
@@ -228,15 +230,15 @@ static void smb_cmac(const BYTE* key, const BYTE* data, DWORD len, BYTE mac[16])
         for (i = 0; i < 16; i++) k1[i] = (BYTE)(k1[i] << 1 | (i < 15 ? k1[i + 1] >> 7 : 0));
         if (top) k1[15] ^= 0x87;
     }
-    MemSet(mac, 0, 16);
+    memset(mac, 0, 16);
     for (i = 0; i + 1 < blocks; i++)
     {
         for (int j = 0; j < 16; j++) mac[j] ^= data[i * 16 + j];
         smb_aes_block(rk, mac);
     }
-    MemSet(last, 0, 16);
+    memset(last, 0, 16);
     len -= i * 16;
-    MemCpy(last, data + i * 16, len);
+    memcpy(last, data + i * 16, len);
     if (len < 16) last[len] = 0x80;
     for (i = 0; i < 16; i++) mac[i] ^= last[i] ^ k1[i];
     smb_aes_block(rk, mac);

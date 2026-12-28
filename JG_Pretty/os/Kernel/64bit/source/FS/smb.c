@@ -88,7 +88,7 @@ static void smb_status_error(const char* what, DWORD status)
         default: break;
     }
     if (t) smb_error(t);
-    else SPrintf(g_smbError, "%s: 서버 오류 %X", what, status);
+    else sprintf(g_smbError, "%s: 서버 오류 %X", what, status);
 }
 
 // ----------------------------------------------------------------------------- text
@@ -133,7 +133,7 @@ static BOOL from_utf16(const BYTE* p, int chars, char* out, int cap)
         else if (u < 0x10000) { t[0] = 0xE0 | u >> 12; t[1] = 0x80 | (u >> 6 & 63); t[2] = 0x80 | (u & 63); n = 3; }
         else { t[0] = 0xF0 | u >> 18; t[1] = 0x80 | (u >> 12 & 63); t[2] = 0x80 | (u >> 6 & 63); t[3] = 0x80 | (u & 63); n = 4; }
         if (o + n >= cap) { out[o] = '\0'; return FALSE; }
-        MemCpy(out + o, t, n);
+        memcpy(out + o, t, n);
         o += n;
     }
     out[o] = '\0';
@@ -189,7 +189,7 @@ static BOOL smb_receive(SMB_DRIVE* d, BYTE* p, DWORD len)
 
 static BYTE* smb_body(SMB_DRIVE* d, DWORD size)       // the body of a new request, all 0
 {
-    MemSet(d->buf, 0, 68 + size);
+    memset(d->buf, 0, 68 + size);
     return d->buf + 68;
 }
 
@@ -205,7 +205,7 @@ static void smb_signature(SMB_DRIVE* d, DWORD len)
         smb_hash_add(&m.h, d->buf + 4, len);
         smb_hmac_end(&m, mac);
     }
-    MemCpy(d->buf + 4 + 48, mac, 16);
+    memcpy(d->buf + 4 + 48, mac, 16);
 }
 
 // Send the request in the buffer and wait for its answer. The answer replaces it: its body starts at buf + 68 too.
@@ -240,7 +240,7 @@ static DWORD smb_call(SMB_DRIVE* d, int command, DWORD bodyLen, DWORD payload)
         if (get32(h) != 0x424D53FE) break;
         if (get64(h + 24) != id) continue;                              // for example that somebody else opened the file
         if (get32(h + 8) == 0x103 && (get32(h + 16) & 2)) continue;     // "it takes a while"
-        MemSet(h + len, 0, 128);        // a short answer must not show parts of the request
+        memset(h + len, 0, 128);        // a short answer must not show parts of the request
         d->replyLen = len;
         return get32(h + 8);
     }
@@ -280,7 +280,7 @@ static int smb_ntlm_answer(SMB_DRIVE* d, const BYTE* in, DWORD inLen, BYTE* out,
     int i, n, userChars, domainChars;
     SMB_HMAC m;
 
-    if (inLen < 48 || MemCmp(in, "NTLMSSP", 8) != 0 || get32(in + 8) != 2) return 0;
+    if (inLen < 48 || memcmp(in, "NTLMSSP", 8) != 0 || get32(in + 8) != 2) return 0;
     infoLen = get16(in + 40);
     infoAt = get32(in + 44);
     if (infoAt > inLen || infoLen > inLen - infoAt || infoLen > 1024) return 0;
@@ -294,8 +294,8 @@ static int smb_ntlm_answer(SMB_DRIVE* d, const BYTE* in, DWORD inLen, BYTE* out,
             break;
         }
 
-    MemSet(out, 0, 72);
-    MemCpy(out, "NTLMSSP", 8);
+    memset(out, 0, 72);
+    memcpy(out, "NTLMSSP", 8);
     put32(out + 8, 3);
     put32(out + 60, 0xE2088215 & get32(in + 20) & ~0x40000000U);        // no exchange of another key
     at = 72;
@@ -315,14 +315,14 @@ static int smb_ntlm_answer(SMB_DRIVE* d, const BYTE* in, DWORD inLen, BYTE* out,
     smb_hmac_end(&m, v2);
 
     put16(out + 28, domainChars * 2); put16(out + 30, domainChars * 2); put32(out + 32, at);
-    MemCpy(out + at, w + userChars * 2, domainChars * 2);
+    memcpy(out + at, w + userChars * 2, domainChars * 2);
     at += domainChars * 2;
     userChars = to_utf16(name, w, 80);
     put16(out + 36, userChars * 2); put16(out + 38, userChars * 2); put32(out + 40, at);
-    MemCpy(out + at, w, userChars * 2);
+    memcpy(out + at, w, userChars * 2);
     at += userChars * 2;
     put16(out + 44, 8); put16(out + 46, 8); put32(out + 48, at);
-    MemCpy(out + at, "J\0G\0O\0S\0", 8);
+    memcpy(out + at, "J\0G\0O\0S\0", 8);
     at += 8;
 
     if (d->guest)       // an anonymous user: no answers
@@ -332,7 +332,7 @@ static int smb_ntlm_answer(SMB_DRIVE* d, const BYTE* in, DWORD inLen, BYTE* out,
         put32(out + 24, at);
         put32(out + 60, get32(out + 60) | 0x800);
         put32(out + 56, at);
-        MemSet(sessionKey, 0, 16);
+        memset(sessionKey, 0, 16);
         return at;
     }
 
@@ -349,18 +349,18 @@ static int smb_ntlm_answer(SMB_DRIVE* d, const BYTE* in, DWORD inLen, BYTE* out,
             p += 4 + l;
         }
         put16(out + 12, 24); put16(out + 14, 24); put32(out + 16, at);      // the old answer stays 0
-        MemSet(out + at, 0, 24 + 16 + 28);
+        memset(out + at, 0, 24 + 16 + 28);
         blob[0] = 1; blob[1] = 1;
         put64(blob + 8, time);
         put32(blob + 16, smb_random());
         put32(blob + 20, smb_random());
-        MemCpy(blob + 28, in + infoAt, infoLen);
+        memcpy(blob + 28, in + infoAt, infoLen);
         put32(blob + 28 + infoLen, 0);
         smb_hmac_init(&m, 5, v2, 16);
         smb_hash_add(&m.h, in + 24, 8);
         smb_hash_add(&m.h, blob, 28 + infoLen + 4);
         smb_hmac_end(&m, proof);
-        MemCpy(nt, proof, 16);
+        memcpy(nt, proof, 16);
         n = 16 + 28 + infoLen + 4;
         put16(out + 20, n); put16(out + 22, n); put32(out + 24, at + 24);
         at += 24 + n;
@@ -379,7 +379,7 @@ static DWORD smb_session_setup(SMB_DRIVE* d, const BYTE* token, int len)
     b[3] = 1;               // signing is possible
     put16(b + 12, 64 + 24);
     put16(b + 14, len);
-    MemCpy(b + 24, token, len);
+    memcpy(b + 24, token, len);
     return smb_call(d, C_SESSION, 24 + len, 0);
 }
 
@@ -413,8 +413,8 @@ static BOOL smb_login(SMB_DRIVE* d)
     if (d->maxRead < 4096 || d->maxWrite < 4096) { smb_error("서버의 대답을 이해할 수 없습니다."); return FALSE; }
 
     // Who we are
-    MemSet(msg, 0, 40);
-    MemCpy(msg, "NTLMSSP", 8);
+    memset(msg, 0, 40);
+    memcpy(msg, "NTLMSSP", 8);
     put32(msg + 8, 1);
     put32(msg + 12, 0xA2088215);
     st = smb_session_setup(d, msg, 40);
@@ -423,7 +423,7 @@ static BOOL smb_login(SMB_DRIVE* d)
     at = get16(b + 4);
     n = get16(b + 6);
     if (at < 72 || at + n > d->replyLen || n > sizeof(reply)) { smb_error("서버의 대답을 이해할 수 없습니다."); return FALSE; }
-    MemCpy(reply, d->buf + 4 + at, n);
+    memcpy(reply, d->buf + 4 + at, n);
     d->sessionId = get64(d->buf + 4 + 40);
     len = smb_ntlm_answer(d, reply, n, msg, key);
     if (len == 0) { smb_error("서버의 로그인 방법을 지원하지 않습니다."); return FALSE; }
@@ -440,7 +440,7 @@ static BOOL smb_login(SMB_DRIVE* d)
     d->sign = FALSE;
     if (!d->guest)
     {
-        MemCpy(d->signKey, key, 16);
+        memcpy(d->signKey, key, 16);
         if (d->dialect >= 0x300)
         {
             BYTE t[32], one[4] = {0, 0, 0, 1}, bits[5] = {0, 0, 0, 0, 128};
@@ -452,7 +452,7 @@ static BOOL smb_login(SMB_DRIVE* d)
             smb_hash_add(&m.h, "SmbSign", 8);
             smb_hash_add(&m.h, bits + 1, 4);
             smb_hmac_end(&m, t);
-            MemCpy(d->signKey, t, 16);
+            memcpy(d->signKey, t, 16);
         }
         d->sign = TRUE;         // always: servers that need it accept it, and the others do not mind
     }
@@ -463,7 +463,7 @@ static BOOL smb_login(SMB_DRIVE* d)
 static BOOL smb_tree(SMB_DRIVE* d, const char* share)
 {
     char path[200];
-    SPrintf(path, "\\\\%s\\%s", d->server, share);
+    sprintf(path, "\\\\%s\\%s", d->server, share);
     BYTE* b = smb_body(d, 8 + 400);
     int n = to_utf16(path, b + 8, 200) * 2;
     put16(b, 9);
@@ -498,10 +498,10 @@ static BOOL smb_open_connection(SMB_DRIVE* d, const char* share)
             smb_error("서버 이름을 찾지 못했습니다. IP 주소로 적어 보세요.");
             return FALSE;
         }
-        MemCpy(&ip, he->h_addr, 4);
+        memcpy(&ip, he->h_addr, 4);
     }
     d->fd = socket(AF_INET, SOCK_STREAM, 0);
-    MemSet(&sa, 0, sizeof(sa));
+    memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
     sa.sin_port = htons(d->port);
     sa.sin_addr = ip;
@@ -555,17 +555,17 @@ static DWORD smb_create(SMB_DRIVE* d, const char* rel, DWORD access, DWORD dispo
     f->mtime = VFS_FromNtTime(get64(b + 24));
     f->size = get64(b + 48);
     f->isDir = (get32(b + 56) & 0x10) != 0;
-    MemCpy(f->id, b + 64, 16);
+    memcpy(f->id, b + 64, 16);
     return 0;
 }
 
 static void smb_close(SMB_DRIVE* d, const BYTE* id)
 {
     BYTE keep[16];
-    MemCpy(keep, id, 16);
+    memcpy(keep, id, 16);
     BYTE* b = smb_body(d, 24);
     put16(b, 24);
-    MemCpy(b + 8, keep, 16);
+    memcpy(b + 8, keep, 16);
     smb_call(d, C_CLOSE, 24, 0);
 }
 
@@ -584,7 +584,7 @@ static DWORD smb_set_info(SMB_DRIVE* d, const BYTE* id, int infoClass, DWORD len
     b[3] = (BYTE)infoClass;
     put32(b + 4, len);
     put16(b + 8, 64 + 32);
-    MemCpy(b + 16, id, 16);
+    memcpy(b + 16, id, 16);
     return smb_call(d, C_SETINFO, 32 + len, 0);
 }
 
@@ -607,7 +607,7 @@ static DWORD smb_open_cached(SMB_DRIVE* d, const char* rel, BOOL write, DWORD di
     smb_close_cached(d);
     DWORD st = smb_create(d, rel, write ? A_READ | A_WRITE : A_READ, disposition, OPT_FILE, &f);
     if (st) return st;
-    MemCpy(d->openId, f.id, 16);
+    memcpy(d->openId, f.id, 16);
     copy_text(d->openPath, rel, sizeof(d->openPath));
     d->openWrite = write;
     d->openSize = f.size;
@@ -643,7 +643,7 @@ static DWORD op_list(SMB_DRIVE* d, SMB_ARGS* a)
         put16(b, 33);
         b[2] = 1;                       // names, sizes, dates
         b[3] = first ? 1 : 0;           // from the start
-        MemCpy(b + 8, f.id, 16);
+        memcpy(b + 8, f.id, 16);
         put16(b + 24, 64 + 32);
         put16(b + 26, 2);
         put32(b + 28, 65536);
@@ -661,7 +661,7 @@ static DWORD op_list(SMB_DRIVE* d, SMB_ARGS* a)
             DWORD next = get32(h + at), nameLen = get32(h + at + 60), attr = get32(h + at + 56);
             VFS_DIRENTRY* e = &a->entries[a->count];
             if (nameLen > end - at - 64) break;
-            MemSet(e, 0, sizeof(*e));
+            memset(e, 0, sizeof(*e));
             if (from_utf16(h + at + 64, nameLen / 2, e->name, sizeof(e->name)) && strcmp(e->name, ".") != 0 && strcmp(e->name, "..") != 0)
             {
                 e->isDir = (attr & 0x10) != 0;
@@ -702,13 +702,13 @@ static DWORD op_read(SMB_DRIVE* d, SMB_ARGS* a)
         b[2] = 80;
         put32(b + 4, n);
         put64(b + 8, a->offset + a->done);
-        MemCpy(b + 16, d->openId, 16);
+        memcpy(b + 16, d->openId, 16);
         st = smb_call(d, C_READ, 49, n);
         if (st == 0xC0000011) return 0;         // end of the file
         if (smb_failed(st)) return st;
         DWORD at = d->buf[68 + 2], got = get32(d->buf + 68 + 4);
         if (at + got > d->replyLen || got > n) return 0xC000000D;
-        MemCpy(a->out + a->done, d->buf + 4 + at, got);
+        memcpy(a->out + a->done, d->buf + 4 + at, got);
         a->done += got;
         if (got == 0) return 0;
     }
@@ -728,8 +728,8 @@ static DWORD op_write(SMB_DRIVE* d, SMB_ARGS* a)
         put16(b + 2, 64 + 48);
         put32(b + 4, n);
         put64(b + 8, a->offset + a->done);
-        MemCpy(b + 16, d->openId, 16);
-        MemCpy(b + 48, a->in + a->done, n);
+        memcpy(b + 16, d->openId, 16);
+        memcpy(b + 48, a->in + a->done, n);
         st = smb_call(d, C_WRITE, 48 + n, n);
         if (smb_failed(st)) return st;
         n = get32(d->buf + 68 + 4);
@@ -796,7 +796,7 @@ static DWORD op_space(SMB_DRIVE* d, SMB_ARGS* a)
     b[3] = 7;
     put32(b + 4, 32);
     put16(b + 8, 64 + 40);
-    MemCpy(b + 24, f.id, 16);
+    memcpy(b + 24, f.id, 16);
     st = smb_call(d, C_QUERYINFO, 40, 0);
     if (st == 0)
     {
@@ -857,7 +857,7 @@ int SMB_ListDir(const char* path, VFS_DIRENTRY* entries, int maxEntries)
 {
     char rel[VFS_MAX_PATH];
     SMB_ARGS a;
-    MemSet(&a, 0, sizeof(a));
+    memset(&a, 0, sizeof(a));
     smb_relative(path, rel);
     a.rel = rel; a.entries = entries; a.max = maxEntries;
     return smb_run(smb_drive(path), op_list, &a, "폴더 읽기") ? a.count : -1;
@@ -868,8 +868,8 @@ BOOL SMB_Stat(const char* path, VFS_DIRENTRY* out)
     char rel[VFS_MAX_PATH];
     SMB_ARGS a;
     int i, name = 0;
-    MemSet(&a, 0, sizeof(a));
-    MemSet(out, 0, sizeof(*out));
+    memset(&a, 0, sizeof(a));
+    memset(out, 0, sizeof(*out));
     smb_relative(path, rel);
     if (rel[0] == '\0') { out->isDir = TRUE; return TRUE; }     // the drive itself is there even without its server
     for (i = 0; rel[i]; i++) if (rel[i] == '\\') name = i + 1;
@@ -882,7 +882,7 @@ BOOL SMB_ReadFileAt(const char* path, QWORD offset, void* buf, QWORD maxLen, QWO
 {
     char rel[VFS_MAX_PATH];
     SMB_ARGS a;
-    MemSet(&a, 0, sizeof(a));
+    memset(&a, 0, sizeof(a));
     smb_relative(path, rel);
     a.rel = rel; a.out = (BYTE*)buf; a.offset = offset; a.len = maxLen;
     BOOL ok = smb_run(smb_drive(path), op_read, &a, "읽기");
@@ -894,7 +894,7 @@ BOOL SMB_WriteAt(const char* path, QWORD offset, const void* buf, QWORD len, BOO
 {
     char rel[VFS_MAX_PATH];
     SMB_ARGS a;
-    MemSet(&a, 0, sizeof(a));
+    memset(&a, 0, sizeof(a));
     smb_relative(path, rel);
     a.rel = rel; a.in = (const BYTE*)buf; a.offset = offset; a.len = len; a.flag = create;
     return smb_run(smb_drive(path), op_write, &a, "쓰기");
@@ -904,7 +904,7 @@ BOOL SMB_SetSize(const char* path, QWORD len)
 {
     char rel[VFS_MAX_PATH];
     SMB_ARGS a;
-    MemSet(&a, 0, sizeof(a));
+    memset(&a, 0, sizeof(a));
     smb_relative(path, rel);
     a.rel = rel; a.len = len;
     return smb_run(smb_drive(path), op_size, &a, "파일 크기");
@@ -914,7 +914,7 @@ BOOL SMB_CreateDir(const char* path)
 {
     char rel[VFS_MAX_PATH];
     SMB_ARGS a;
-    MemSet(&a, 0, sizeof(a));
+    memset(&a, 0, sizeof(a));
     smb_relative(path, rel);
     a.rel = rel;
     return smb_run(smb_drive(path), op_mkdir, &a, "폴더 만들기");
@@ -924,7 +924,7 @@ BOOL SMB_Delete(const char* path, BOOL directory)
 {
     char rel[VFS_MAX_PATH];
     SMB_ARGS a;
-    MemSet(&a, 0, sizeof(a));
+    memset(&a, 0, sizeof(a));
     smb_relative(path, rel);
     if (rel[0] == '\0') return FALSE;
     a.rel = rel; a.flag = directory;
@@ -936,7 +936,7 @@ BOOL SMB_Rename(const char* oldPath, const char* newPath, BOOL replace)
     char from[VFS_MAX_PATH], to[VFS_MAX_PATH];
     SMB_ARGS a;
     SMB_DRIVE* d = smb_drive(oldPath);
-    MemSet(&a, 0, sizeof(a));
+    memset(&a, 0, sizeof(a));
     if (d == NULL || smb_drive(newPath) != d) return FALSE;
     smb_relative(oldPath, from);
     smb_relative(newPath, to);
@@ -948,7 +948,7 @@ BOOL SMB_Rename(const char* oldPath, const char* newPath, BOOL replace)
 BOOL SMB_GetSpace(const char* path, QWORD* outFree, QWORD* outTotal)
 {
     SMB_ARGS a;
-    MemSet(&a, 0, sizeof(a));
+    memset(&a, 0, sizeof(a));
     if (!smb_run(smb_drive(path), op_space, &a, "남은 공간")) return FALSE;
     *outFree = a.a;
     *outTotal = a.b;
@@ -962,7 +962,7 @@ int SMB_AddVolumes(VFS_VOLUME_INFO* volumes, int count)
         SMB_DRIVE* d = &g_smb[i];
         VFS_VOLUME_INFO* v = &volumes[count];
         if (!d->used) continue;
-        MemSet(v, 0, sizeof(*v));
+        memset(v, 0, sizeof(*v));
         v->letter = d->letter;
         v->fsType = VFS_FS_SMB;
         v->fsTypeName = "SMB";
@@ -982,17 +982,17 @@ static int smb_pipe(SMB_DRIVE* d, const BYTE* id, const BYTE* data, DWORD len, B
     BYTE* b = smb_body(d, 56 + len);
     put16(b, 57);
     put32(b + 4, 0x0011C017);
-    MemCpy(b + 8, id, 16);
+    memcpy(b + 8, id, 16);
     put32(b + 24, 64 + 56);
     put32(b + 28, len);
     put32(b + 44, cap);
     put32(b + 48, 1);
-    MemCpy(b + 56, data, len);
+    memcpy(b + 56, data, len);
     DWORD st = smb_call(d, C_IOCTL, 56 + len, 0);
     if (st != 0 && st != 0x80000005) { smb_status_error("공유 목록", st); return -1; }
     DWORD at = get32(d->buf + 68 + 32), n = get32(d->buf + 68 + 36);
     if (at > d->replyLen || n > d->replyLen - at || n > cap) return -1;
-    MemCpy(out, d->buf + 4 + at, n);
+    memcpy(out, d->buf + 4 + at, n);
     while (st == 0x80000005 && n < cap)         // the message is longer than one answer
     {
         DWORD want = cap - n > 4096 ? 4096 : cap - n;
@@ -1000,13 +1000,13 @@ static int smb_pipe(SMB_DRIVE* d, const BYTE* id, const BYTE* data, DWORD len, B
         put16(b, 49);
         b[2] = 80;
         put32(b + 4, want);
-        MemCpy(b + 16, id, 16);
+        memcpy(b + 16, id, 16);
         st = smb_call(d, C_READ, 49, 0);
         if (st != 0 && st != 0x80000005) break;
         DWORD got = get32(d->buf + 68 + 4);
         at = d->buf[68 + 2];
         if (at + got > d->replyLen || got > want) break;
-        MemCpy(out + n, d->buf + 4 + at, got);
+        memcpy(out + n, d->buf + 4 + at, got);
         n += got;
     }
     return (int)n;
@@ -1052,9 +1052,9 @@ static int smb_list_shares(SMB_DRIVE* d, char* out, int cap)
     n = smb_pipe(d, f.id, bind, sizeof(bind), ans, size);
     if (n < 24 || ans[2] != 12) { count = -1; goto done; }
 
-    MemSet(req, 0, sizeof(req));
+    memset(req, 0, sizeof(req));
     char name[100];
-    SPrintf(name, "\\\\%s", d->server);
+    sprintf(name, "\\\\%s", d->server);
     int chars = to_utf16(name, req + 24 + 16, 99) + 1;
     put32(req + 24, 0x20000);
     put32(req + 28, chars); put32(req + 36, chars);
@@ -1083,17 +1083,17 @@ static int smb_list_shares(SMB_DRIVE* d, char* out, int cap)
             put16(b, 49);
             b[2] = 80;
             put32(b + 4, 8192);
-            MemCpy(b + 16, f.id, 16);
+            memcpy(b + 16, f.id, 16);
             st = smb_call(d, C_READ, 49, 0);
             DWORD got = get32(d->buf + 68 + 4), where = d->buf[68 + 2];
             if ((st != 0 && st != 0x80000005) || got < 24 || got > size || where + got > d->replyLen) break;
-            MemCpy(ans, d->buf + 4 + where, got);
+            memcpy(ans, d->buf + 4 + where, got);
             n = got;
             p = 0;
         }
         DWORD frag = get16(ans + p + 8);
         if (ans[p + 2] != 2 || frag < 24 || (int)frag > n - p || total + frag > size) break;
-        MemCpy(stub + total, ans + p + 24, frag - 24);
+        memcpy(stub + total, ans + p + 24, frag - 24);
         total += frag - 24;
         last = (ans[p + 3] & 2) != 0;
         p += frag;
@@ -1114,7 +1114,7 @@ static int smb_list_shares(SMB_DRIVE* d, char* out, int cap)
         ndr_text(&r, comment, sizeof(comment));
         if (r.error || (type & 0x0FFFFFFF) != 0 || (type & 0x80000000) || share[strlen(share) - 1] == '$') continue;       // only folders, not the hidden ones
         if (o + (int)strlen(share) + (int)strlen(comment) + 3 > cap) break;
-        SPrintf(out + o, "%s\t%s\n", share, comment);
+        sprintf(out + o, "%s\t%s\n", share, comment);
         o += (int)strlen(out + o);
         count++;
     }
@@ -1153,7 +1153,7 @@ int SMB_ListShares(const char* server, const char* user, const char* password, c
     smb_init();
     SMB_DRIVE* d = (SMB_DRIVE*)AllocateMemory(sizeof(SMB_DRIVE));
     if (!d) return -1;
-    MemSet(d, 0, sizeof(*d));
+    memset(d, 0, sizeof(*d));
     d->fd = -1;
     if (smb_set_server(d, server, user, password) && smb_open_connection(d, "IPC$")) n = smb_list_shares(d, out, cap);
     smb_drop(d);
@@ -1176,7 +1176,7 @@ static void smb_save(void)
     {
         SMB_DRIVE* d = &g_smb[i];
         if (!d->used || !d->remember) continue;
-        SPrintf(text + n, "%c|%s|%d|%s|%s|", d->letter, d->server, (int)d->port, d->share, d->user);
+        sprintf(text + n, "%c|%s|%d|%s|%s|", d->letter, d->server, (int)d->port, d->share, d->user);
         n += (int)strlen(text + n);
         for (int k = 0; k < 16; k++) { text[n++] = "0123456789abcdef"[d->ntHash[k] >> 4]; text[n++] = "0123456789abcdef"[d->ntHash[k] & 15]; }
         text[n++] = '\r'; text[n++] = '\n';
@@ -1187,9 +1187,9 @@ static void smb_save(void)
         {
             VFS_DIRENTRY st;
             if ((v[i].bus == BLOCKDEV_BUS_USB) != (pass == 0)) continue;
-            SPrintf(path, "%c:/WinApps", v[i].letter);
+            sprintf(path, "%c:/WinApps", v[i].letter);
             if (!VFS_Stat(path, &st)) continue;
-            SPrintf(path, "%c:/WinApps/smb.cfg", v[i].letter);
+            sprintf(path, "%c:/WinApps/smb.cfg", v[i].letter);
             if (n) VFS_WriteFile(path, text, n);
             else if (VFS_Stat(path, &st)) VFS_DeleteFile(path);
             pass = 2;
@@ -1213,7 +1213,7 @@ void SMB_LoadSaved(void)
             char path[64];
             QWORD got = 0;
             if ((v[i].bus == BLOCKDEV_BUS_USB) != (pass == 0)) continue;
-            SPrintf(path, "%c:/WinApps/smb.cfg", v[i].letter);
+            sprintf(path, "%c:/WinApps/smb.cfg", v[i].letter);
             if (VFS_GetFileSize(path) == 0 || !VFS_ReadFile(path, text, sizeof(text) - 1, &got)) continue;
             text[got] = '\0';
             g_smbLoaded = TRUE;
@@ -1304,7 +1304,7 @@ BOOL SMB_Disconnect(char letter)
         if (d->fd >= 0) { put16(smb_body(d, 4), 4); smb_call(d, C_LOGOFF, 4, 0); }
         smb_drop(d);
     }
-    MemSet(d->ntHash, 0, 16);
+    memset(d->ntHash, 0, 16);
     Unlock(&d->lock);
     Unlock(&g_smbList);
     if (saved) smb_save();
@@ -1320,7 +1320,7 @@ void SMB_List(char* out, int cap)
     {
         SMB_DRIVE* d = &g_smb[i];
         if (!d->used) continue;
-        SPrintf(out + n, "%c\t%s\t%s\t%s\t%d\n", d->letter, d->server, d->share, d->user, d->remember ? 1 : 0);
+        sprintf(out + n, "%c\t%s\t%s\t%s\t%d\n", d->letter, d->server, d->share, d->user, d->remember ? 1 : 0);
         n += (int)strlen(out + n);
     }
 }

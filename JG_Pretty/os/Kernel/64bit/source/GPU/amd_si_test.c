@@ -29,7 +29,7 @@ static int gs_quiet;                    /* 1: only into the log, 2: and it is wr
 void AMD_SI_TestQuiet(int quiet) { gs_quiet = quiet; }
 void AMD_SI_TestLog(const char* what, DWORD a, DWORD b)
 {
-    if (!gs_quiet) Printf("[AMD] %s 0x%X 0x%X\n", what, a, b);
+    if (!gs_quiet) printf("[AMD] %s 0x%X 0x%X\n", what, a, b);
     DebugLog_Write("AMDSI", "TEST %s 0x%X 0x%X", what, a, b);
     if (gs_quiet < 2) DebugLog_Flush(); /* if the PC stops, the last line tells where */
 }
@@ -131,7 +131,7 @@ volatile BYTE* AMD_SI_TestOpen(QWORD* mc)
     const AMD_SI_STATE* st = AMD_SI_GetState();
     if (!st->initialized)
     {
-        Printf("[AMD] Radeon HD 7850 (1002:6819) not found.\n");
+        printf("[AMD] Radeon HD 7850 (1002:6819) not found.\n");
         return NULL;
     }
     DWORD fbLoc = AMD_SI_Read32(AMD_SI_MC_VM_FB_LOCATION);
@@ -169,7 +169,7 @@ volatile BYTE* AMD_SI_TestOpen(QWORD* mc)
 
 BOOL AMD_SI_RunTest(void)
 {
-    if (AMD_SI_App_Busy()) { Printf("[AMD] a program is drawing with the card.\n"); return FALSE; }
+    if (AMD_SI_App_Busy()) { printf("[AMD] a program is drawing with the card.\n"); return FALSE; }
     volatile BYTE* area = AMD_SI_TestOpen(&gs_mc);
     if (!area) return FALSE;
     gs_vram = area - T_AREA;            /* offsets count from the start of the memory */
@@ -213,13 +213,13 @@ BOOL AMD_SI_ShowClock(void)
 {
     if (!AMD_SI_GetState()->initialized)
     {
-        Printf("[AMD] Radeon HD 7850 (1002:6819) not found.\n");
+        printf("[AMD] Radeon HD 7850 (1002:6819) not found.\n");
         return FALSE;
     }
     DWORD c1 = AMD_SI_Read32(0x600U), c2 = AMD_SI_Read32(0x604U), c3 = AMD_SI_Read32(0x608U), temp = (AMD_SI_Read32(0x714U) >> 9) & 0x1FFU;
     DWORD div = (((c1 >> 4) & 0x3FU) + 1U) * ((c1 >> 20) & 0x7FU), ref = AMD_SI_Read32(0x660U) & 2U ? 675U : 2700U;       /* 10 kHz */
     DWORD mhz = c1 & 8U ? ref / 100U : div ? (DWORD)((QWORD)ref * (c3 & 0x3FFFFFFU) / 16384ULL / div / 100ULL) : 0;
-    Printf("[AMD] drawing units: %d MHz, temperature: %d C\n", (int)mhz, (int)temp);
+    printf("[AMD] drawing units: %d MHz, temperature: %d C\n", (int)mhz, (int)temp);
     DebugLog_Write("AMDSI", "TEST clock %d MHz, %d C, engine 0x%X 0x%X 0x%X", (int)mhz, (int)temp, c1, c2, c3);
     DebugLog_Write("AMDSI", "TEST memory clock 0x%X 0x%X 0x%X", AMD_SI_Read32(0x2BB4U), AMD_SI_Read32(0x2BB8U), AMD_SI_Read32(0x2BC0U));
     return TRUE;

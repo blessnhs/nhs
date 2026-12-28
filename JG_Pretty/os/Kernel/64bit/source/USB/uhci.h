@@ -1,9 +1,9 @@
 #ifndef UHCI_H
 #define UHCI_H
 
-#include "../pci.h"
+#include "../PCI.h"
 #include "usb_hc.h"
-#include "../types.h"
+#include "../Types.h"
 
 #define UHCIPORTMAX  8  // max number of UHCI device ports
 

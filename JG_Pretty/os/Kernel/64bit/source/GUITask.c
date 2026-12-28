@@ -14,9 +14,9 @@
 #include "ConsoleShell.h"
 #include "JPEG.h"
 #include "DynamicMemory.h"
-#include "fat32/fat_defs.h"
-#include "fat32/fat_filelib.h"
-#include "fat32/fat_access.h"
+#include "FAT32/fat_defs.h"
+#include "FAT32/fat_filelib.h"
+#include "FAT32/fat_access.h"
 
 
 void UpdateWindowManger(QWORD qwWindowID,int count,DIRECTORY *dirlist,RECT *stButtonAreaArray,char *path)
@@ -54,9 +54,9 @@ void UpdateWindowManger(QWORD qwWindowID,int count,DIRECTORY *dirlist,RECT *stBu
     	char vcTempBuffer[1024];
 
         if(dirlist[idx].is_dir == 1)
-        	SPrintf( vcTempBuffer, "[%s]", dirlist[idx].filename );
+        	sprintf( vcTempBuffer, "[%s]", dirlist[idx].filename );
         else
-        	SPrintf( vcTempBuffer, "%s", dirlist[idx].filename );
+        	sprintf( vcTempBuffer, "%s", dirlist[idx].filename );
 
         DrawText( qwWindowID, 20 + ((idx/LineCount) * fileinfowidth), StartY + 8 + (yIdx * fileinfoheight), RGB( 0, 0, 0 ), RGB( 255, 255, 255 ),vcTempBuffer, strlen( vcTempBuffer ) );
     }
@@ -66,7 +66,7 @@ void WindowManagerGUITask( void )
 {
     if( IsGraphicMode() == FALSE )
     {
-        Printf( "This task can run only GUI mode~!!!\n" );
+        printf( "This task can run only GUI mode~!!!\n" );
         return ;
     }
 
@@ -78,17 +78,17 @@ void WindowManagerGUITask( void )
     WINDOWEVENT* pstWindowEvent;
 
     char pathBuffer[1024];
-    MemSet(pathBuffer,0,1024);
+    memset(pathBuffer,0,1024);
 
     if( IsGraphicMode() == FALSE )
     {
         // MINT64 OS媛 洹몃옒??紐⑤뱶濡??쒖옉?섏? ?딆븯?ㅻ㈃ ?ㅽ뙣
-     	Printf( "This task can run only GUI mode~!!!\n" );
+     	printf( "This task can run only GUI mode~!!!\n" );
         return ;
     }
 
     //current path
-    MemCpy(pathBuffer,"/",strlen("/"));
+    memcpy(pathBuffer,"/",strlen("/"));
 
     // ?덈룄?곗쓽 ?ш린? ?쒕ぉ ?ㅼ젙
     iWindowWidth = 800;
@@ -99,11 +99,11 @@ void WindowManagerGUITask( void )
     // ?덈룄?곕? ?앹꽦?섏? 紐삵뻽?쇰㈃ ?ㅽ뙣
     if( qwWindowID == WINDOW_INVALIDID )
     {
-      	Printf( "CreateWindow Failed\n" );
+      	printf( "CreateWindow Failed\n" );
         return ;
     }
 
-    Printf( "Start\n" );
+    printf( "Start\n" );
 
     int count = fl_directoryfilecount(pathBuffer);
     DIRECTORY *dirlist = (DIRECTORY* )fl_listdirectory(pathBuffer);;
@@ -143,12 +143,12 @@ void WindowManagerGUITask( void )
 					if(pathBuffer,dirlist[idx].is_dir == 0)
 					{
 						char exebuf[1024];
-						MemSet(exebuf,0,1024);
+						memset(exebuf,0,1024);
 
 						if(strcmp(pathBuffer,"/") == 0)
-							SPrintf(exebuf,"exec %s%s",pathBuffer,dirlist[idx].filename);
+							sprintf(exebuf,"exec %s%s",pathBuffer,dirlist[idx].filename);
 						else
-							SPrintf(exebuf,"exec %s/%s",pathBuffer,dirlist[idx].filename);
+							sprintf(exebuf,"exec %s/%s",pathBuffer,dirlist[idx].filename);
 
 						ExecuteCommand(exebuf);
 					}
@@ -175,14 +175,14 @@ void WindowManagerGUITask( void )
 						else
 						{
 							if(strcmp(pathBuffer,"/") == 0)
-								SPrintf(pathBuffer,"%s%s",pathBuffer,dirlist[idx].filename);
+								sprintf(pathBuffer,"%s%s",pathBuffer,dirlist[idx].filename);
 							else
 							{
-								SPrintf(pathBuffer,"%s/%s",pathBuffer,dirlist[idx].filename);
+								sprintf(pathBuffer,"%s/%s",pathBuffer,dirlist[idx].filename);
 							}
 						}
 
-						Printf("pathBuffer %s\n",pathBuffer);
+						printf("pathBuffer %s\n",pathBuffer);
 
 						count = fl_directoryfilecount(pathBuffer);
 
@@ -286,7 +286,7 @@ void HelloWorldGUITask( void )
     if( IsGraphicMode() == FALSE )
     {        
         // MINT64 OS媛 洹몃옒??紐⑤뱶濡??쒖옉?섏? ?딆븯?ㅻ㈃ ?ㅽ뙣
-        Printf( "This task can run only GUI mode~!!!\n" );
+        printf( "This task can run only GUI mode~!!!\n" );
         return ;
     }
     
@@ -302,7 +302,7 @@ void HelloWorldGUITask( void )
     
     // ?덈룄???앹꽦 ?⑥닔 ?몄텧, 留덉슦?ㅺ? ?덈뜕 ?꾩튂瑜?湲곗??쇰줈 ?앹꽦?섍퀬 踰덊샇瑜?異붽??섏뿬
     // ?덈룄?곕쭏??媛쒕퀎?곸씤 ?대쫫???좊떦
-    SPrintf( vcTempBuffer, "Hello World Window %d", s_iWindowCount++ );
+    sprintf( vcTempBuffer, "Hello World Window %d", s_iWindowCount++ );
     qwWindowID = CreateWindow( iMouseX - 10, iMouseY - WINDOW_TITLEBAR_HEIGHT / 2,
         iWindowWidth, iWindowHeight, WINDOW_FLAGS_DEFAULT, vcTempBuffer );
     // ?덈룄?곕? ?앹꽦?섏? 紐삵뻽?쇰㈃ ?ㅽ뙣
@@ -320,9 +320,9 @@ void HelloWorldGUITask( void )
     // ?대깽???뺣낫瑜??쒖떆?섎뒗 ?곸뿭???뚮몢由ъ? ?덈룄??ID瑜??쒖떆
     DrawRect( qwWindowID, 10, iY + 8, iWindowWidth - 10, iY + 70, RGB( 0, 0, 0 ),
             FALSE );
-    SPrintf( vcTempBuffer, "GUI Event Information[Window ID: 0x%Q]", qwWindowID );
+    sprintf( vcTempBuffer, "GUI Event Information[Window ID: 0x%Q]", qwWindowID );
     DrawText( qwWindowID, 20, iY, RGB( 0, 0, 0 ), RGB( 255, 255, 255 ), 
-               vcTempBuffer, kStrLen( vcTempBuffer ) );    
+               vcTempBuffer, strlen( vcTempBuffer ) );    
     
     //--------------------------------------------------------------------------
     // ?붾㈃ ?꾨옒???대깽???꾩넚 踰꾪듉??洹몃┝
@@ -368,17 +368,17 @@ void HelloWorldGUITask( void )
             pstMouseEvent = &( stReceivedEvent.stMouseEvent );
 
             // 留덉슦???대깽?몄쓽 ??낆쓣 異쒕젰
-            SPrintf( vcTempBuffer, "Mouse Event: %s", 
+            sprintf( vcTempBuffer, "Mouse Event: %s", 
                       vpcEventString[ stReceivedEvent.qwType ] );
             DrawText( qwWindowID, 20, iY + 20, RGB( 0, 0, 0 ), 
-                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, kStrLen( vcTempBuffer ) );
+                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, strlen( vcTempBuffer ) );
             
             // 留덉슦???곗씠?곕? 異쒕젰
-            SPrintf( vcTempBuffer, "Data: X = %d, Y = %d, Button = %X", 
+            sprintf( vcTempBuffer, "Data: X = %d, Y = %d, Button = %X", 
                      pstMouseEvent->stPoint.iX, pstMouseEvent->stPoint.iY,
                      pstMouseEvent->bButtonStatus );
             DrawText( qwWindowID, 20, iY + 40, RGB( 0, 0, 0 ), 
-                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, kStrLen( vcTempBuffer ) );
+                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, strlen( vcTempBuffer ) );
 
             //------------------------------------------------------------------
             // 留덉슦???뚮┝ ?먮뒗 ?⑥뼱吏??대깽?몄씠硫?踰꾪듉???됯퉼???ㅼ떆 洹몃┝
@@ -409,7 +409,7 @@ void HelloWorldGUITask( void )
                     for( i = 0 ; i < s_iWindowCount ; i++ )
                     {
                         // ?덈룄???쒕ぉ?쇰줈 ?덈룄?곕? 寃??
-                        SPrintf( vcTempBuffer, "Hello World Window %d", i );
+                        sprintf( vcTempBuffer, "Hello World Window %d", i );
                         qwFindWindowID = FindWindowByTitle( vcTempBuffer );
                         // ?덈룄?곌? 議댁옱?섎ŉ ?덈룄???먯떊???꾨땶 寃쎌슦???대깽?몃? ?꾩넚
                         if( ( qwFindWindowID != WINDOW_INVALIDID ) &&
@@ -438,16 +438,16 @@ void HelloWorldGUITask( void )
             pstKeyEvent = &( stReceivedEvent.stKeyEvent );
 
             // ???대깽?몄쓽 ??낆쓣 異쒕젰
-            SPrintf( vcTempBuffer, "Key Event: %s", 
+            sprintf( vcTempBuffer, "Key Event: %s", 
                       vpcEventString[ stReceivedEvent.qwType ] );
             DrawText( qwWindowID, 20, iY + 20, RGB( 0, 0, 0 ), 
-                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, kStrLen( vcTempBuffer ) );
+                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, strlen( vcTempBuffer ) );
             
             // ???곗씠?곕? 異쒕젰
-            SPrintf( vcTempBuffer, "Data: Key = %c, Flag = %X", 
+            sprintf( vcTempBuffer, "Data: Key = %c, Flag = %X", 
                     pstKeyEvent->bASCIICode, pstKeyEvent->bFlags );
             DrawText( qwWindowID, 20, iY + 40, RGB( 0, 0, 0 ), 
-                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, kStrLen( vcTempBuffer ) );
+                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, strlen( vcTempBuffer ) );
             break;
 
             // ?덈룄???대깽??泥섎━
@@ -460,17 +460,17 @@ void HelloWorldGUITask( void )
             pstWindowEvent = &( stReceivedEvent.stWindowEvent );
 
             // ?덈룄???대깽?몄쓽 ??낆쓣 異쒕젰
-            SPrintf( vcTempBuffer, "Window Event: %s", 
+            sprintf( vcTempBuffer, "Window Event: %s", 
                       vpcEventString[ stReceivedEvent.qwType ] );
             DrawText( qwWindowID, 20, iY + 20, RGB( 0, 0, 0 ), 
-                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, kStrLen( vcTempBuffer ) );
+                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, strlen( vcTempBuffer ) );
             
             // ?덈룄???곗씠?곕? 異쒕젰
-            SPrintf( vcTempBuffer, "Data: X1 = %d, Y1 = %d, X2 = %d, Y2 = %d", 
+            sprintf( vcTempBuffer, "Data: X1 = %d, Y1 = %d, X2 = %d, Y2 = %d", 
                     pstWindowEvent->stArea.iX1, pstWindowEvent->stArea.iY1, 
                     pstWindowEvent->stArea.iX2, pstWindowEvent->stArea.iY2 );
             DrawText( qwWindowID, 20, iY + 40, RGB( 0, 0, 0 ), 
-                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, kStrLen( vcTempBuffer ) );
+                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, strlen( vcTempBuffer ) );
             
             //------------------------------------------------------------------
             // ?덈룄???リ린 ?대깽?몄씠硫??덈룄?곕? ??젣?섍퀬 猷⑦봽瑜?鍮좎졇?섍? ?쒖뒪?щ? 醫낅즺
@@ -487,16 +487,16 @@ void HelloWorldGUITask( void )
         default:
             // ?ш린???????녿뒗 ?대깽??泥섎━ 肄붾뱶 ?ｊ린
             // ?????녿뒗 ?대깽?몃? 異쒕젰
-            SPrintf( vcTempBuffer, "Unknown Event: 0x%X", stReceivedEvent.qwType );
+            sprintf( vcTempBuffer, "Unknown Event: 0x%X", stReceivedEvent.qwType );
             DrawText( qwWindowID, 20, iY + 20, RGB( 0, 0, 0 ), WINDOW_COLOR_BACKGROUND,
-                       vcTempBuffer, kStrLen( vcTempBuffer ) );
+                       vcTempBuffer, strlen( vcTempBuffer ) );
             
             // ?곗씠?곕? 異쒕젰
-            SPrintf( vcTempBuffer, "Data0 = 0x%Q, Data1 = 0x%Q, Data2 = 0x%Q",
+            sprintf( vcTempBuffer, "Data0 = 0x%Q, Data1 = 0x%Q, Data2 = 0x%Q",
                       stReceivedEvent.vqwData[ 0 ], stReceivedEvent.vqwData[ 1 ], 
                       stReceivedEvent.vqwData[ 2 ] );
             DrawText( qwWindowID, 20, iY + 40, RGB( 0, 0, 0 ), 
-                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, kStrLen( vcTempBuffer ) );
+                    WINDOW_COLOR_BACKGROUND, vcTempBuffer, strlen( vcTempBuffer ) );
             break;
         }
 
@@ -535,7 +535,7 @@ void SystemMonitorTask( void )
     if( IsGraphicMode() == FALSE )
     {        
         // MINT64 OS媛 洹몃옒??紐⑤뱶濡??쒖옉?섏? ?딆븯?ㅻ㈃ ?ㅽ뙣
-        Printf( "This task can run only GUI mode~!!!\n" );
+        printf( "This task can run only GUI mode~!!!\n" );
         return ;
     }
 
@@ -596,8 +596,8 @@ void SystemMonitorTask( void )
     qwLastTickCount = 0;
     
     // 留덉?留됱쑝濡?痢≪젙???꾨줈?몄꽌??遺?섏? ?쒖뒪???? 洹몃━怨?硫붾え由??ъ슜?됱? 紐⑤몢 0?쇰줈 ?ㅼ젙
-    MemSet( vdwLastCPULoad, 0, sizeof( vdwLastCPULoad ) );
-    MemSet( viLastTaskCount, 0, sizeof( viLastTaskCount ) );
+    memset( vdwLastCPULoad, 0, sizeof( vdwLastCPULoad ) );
+    memset( viLastTaskCount, 0, sizeof( viLastTaskCount ) );
     qwLastDynamicMemoryUsedSize = 0;
     
     //--------------------------------------------------------------------------
@@ -704,14 +704,14 @@ static void DrawProcessorInformation( QWORD qwWindowID, int iX, int iY,
     int iMiddleX;
     
     // ?꾨줈?몄꽌 ID瑜??쒖떆
-    SPrintf( vcBuffer, "Processor ID: %d", bAPICID );
+    sprintf( vcBuffer, "Processor ID: %d", bAPICID );
     DrawText( qwWindowID, iX + 10, iY, RGB( 0, 0, 0 ), WINDOW_COLOR_BACKGROUND, 
-            vcBuffer, kStrLen( vcBuffer ) );
+            vcBuffer, strlen( vcBuffer ) );
     
     // ?꾨줈?몄꽌???쒖뒪??媛쒖닔瑜??쒖떆
-    SPrintf( vcBuffer, "Task Count: %d   ", GetTaskCount( bAPICID ) );
+    sprintf( vcBuffer, "Task Count: %d   ", GetTaskCount( bAPICID ) );
     DrawText( qwWindowID, iX + 10, iY + 18, RGB( 0, 0, 0 ), WINDOW_COLOR_BACKGROUND,
-            vcBuffer, kStrLen( vcBuffer ) );
+            vcBuffer, strlen( vcBuffer ) );
 
     //--------------------------------------------------------------------------
     // ?꾨줈?몄꽌 遺?섎? ?섑??대뒗 留됰?瑜??쒖떆
@@ -742,11 +742,11 @@ static void DrawProcessorInformation( QWORD qwWindowID, int iX, int iY,
             WINDOW_COLOR_BACKGROUND, TRUE );
     
     // ?꾨줈?몄꽌??遺?섎? ?쒖떆, 留됰???媛?대뜲??遺?섍? ?쒖떆?섎룄濡???
-    SPrintf( vcBuffer, "Usage: %d%%", qwProcessorLoad );
+    sprintf( vcBuffer, "Usage: %d%%", qwProcessorLoad );
     iMiddleX = ( SYSTEMMONITOR_PROCESSOR_WIDTH - 
-            ( kStrLen( vcBuffer ) * FONT_ENGLISHWIDTH ) ) / 2;
+            ( ( int ) strlen( vcBuffer ) * FONT_ENGLISHWIDTH ) ) / 2;
     DrawText( qwWindowID, iX + iMiddleX, iY + 80, RGB( 0, 0, 0 ), 
-            WINDOW_COLOR_BACKGROUND, vcBuffer, kStrLen( vcBuffer ) );
+            WINDOW_COLOR_BACKGROUND, vcBuffer, strlen( vcBuffer ) );
     
     // ?꾨줈?몄꽌 ?뺣낫媛 ?쒖떆???곸뿭留??ㅼ떆 ?붾㈃???낅뜲?댄듃
     SetRectangleData( iX, iY, iX + SYSTEMMONITOR_PROCESSOR_WIDTH, 
@@ -773,18 +773,18 @@ static void DrawMemoryInformation( QWORD qwWindowID, int iY, int iWindowWidth )
     qwTotalRAMKbyteSize = GetTotalRAMSize() * 1024;
     
     // 硫붾え由??뺣낫瑜??쒖떆
-    SPrintf( vcBuffer, "Total Size: %d KB        ", qwTotalRAMKbyteSize );
+    sprintf( vcBuffer, "Total Size: %d KB        ", qwTotalRAMKbyteSize );
     DrawText( qwWindowID, SYSTEMMONITOR_PROCESSOR_MARGIN + 10, iY + 3, RGB( 0, 0, 0 ), 
-            WINDOW_COLOR_BACKGROUND, vcBuffer, kStrLen( vcBuffer ) );
+            WINDOW_COLOR_BACKGROUND, vcBuffer, strlen( vcBuffer ) );
     
     // ?숈쟻 硫붾え由ъ쓽 ?뺣낫瑜?諛섑솚
     GetDynamicMemoryInformation( &qwDynamicMemoryStartAddress, &qwTemp, 
             &qwTemp, &qwDynamicMemoryUsedSize );
     
-    SPrintf( vcBuffer, "Used Size: %d KB        ", ( qwDynamicMemoryUsedSize + 
+    sprintf( vcBuffer, "Used Size: %d KB        ", ( qwDynamicMemoryUsedSize + 
             qwDynamicMemoryStartAddress ) / 1024 );
     DrawText( qwWindowID, SYSTEMMONITOR_PROCESSOR_MARGIN + 10, iY + 21, RGB( 0, 0, 0 ), 
-            WINDOW_COLOR_BACKGROUND, vcBuffer, kStrLen( vcBuffer ) );
+            WINDOW_COLOR_BACKGROUND, vcBuffer, strlen( vcBuffer ) );
     
     //--------------------------------------------------------------------------
     // 硫붾え由??ъ슜?됱쓣 ?섑??대뒗 留됰?瑜??쒖떆
@@ -816,10 +816,10 @@ static void DrawMemoryInformation( QWORD qwWindowID, int iY, int iWindowWidth )
         iY + SYSTEMMONITOR_MEMORY_HEIGHT - 34, WINDOW_COLOR_BACKGROUND, TRUE );    
     
     // ?ъ슜?됱쓣 ?섑??대뒗 ?띿뒪???쒖떆, 留됰???媛?대뜲???ъ슜?됱씠 ?쒖떆?섎룄濡???
-    SPrintf( vcBuffer, "Usage: %d%%", qwUsedPercent );
-    iMiddleX = ( iWindowWidth - ( kStrLen( vcBuffer ) * FONT_ENGLISHWIDTH ) ) / 2;
+    sprintf( vcBuffer, "Usage: %d%%", qwUsedPercent );
+    iMiddleX = ( iWindowWidth - ( ( int ) strlen( vcBuffer ) * FONT_ENGLISHWIDTH ) ) / 2;
     DrawText( qwWindowID, iMiddleX, iY + 45, RGB( 0, 0, 0 ), WINDOW_COLOR_BACKGROUND, 
-            vcBuffer, kStrLen( vcBuffer ) );
+            vcBuffer, strlen( vcBuffer ) );
     
     // 硫붾え由??뺣낫媛 ?쒖떆???곸뿭留??붾㈃???ㅼ떆 ?낅뜲?댄듃
     SetRectangleData(0, iY, iWindowWidth, iY + SYSTEMMONITOR_MEMORY_HEIGHT, &stArea );
@@ -853,7 +853,7 @@ void GUIConsoleShellTask( void )
     if( IsGraphicMode() == FALSE )
     {        
         // MINT64 OS媛 洹몃옒??紐⑤뱶濡??쒖옉?섏? ?딆븯?ㅻ㈃ ?ㅽ뙣
-        Printf( "This task can run only GUI mode~!!!\n" );
+        printf( "This task can run only GUI mode~!!!\n" );
         return ;
     }
     
@@ -897,7 +897,7 @@ void GUIConsoleShellTask( void )
     qwConsoleShellTaskID = pstConsoleShellTask->stLink.qwID;
 
     // ?댁쟾 ?붾㈃ 踰꾪띁瑜?珥덇린??
-    MemSet( gs_vstPreviousScreenBuffer, 0xFF, sizeof( gs_vstPreviousScreenBuffer ) );
+    memset( gs_vstPreviousScreenBuffer, 0xFF, sizeof( gs_vstPreviousScreenBuffer ) );
     
     ShowWindow( qwConsoleShellTaskID, TRUE );
 
@@ -1010,7 +1010,7 @@ static void ProcessConsoleBuffer( QWORD qwWindowID )
                 
                 // ?댁쟾 ?붾㈃ 踰꾪띁濡?媛믪쓣 ??꺼 ?볤퀬 ?꾩옱 ?쇱씤???댁쟾怨?
                 // ?ㅻⅨ ?곗씠?곌? ?덉쓬???쒖떆
-                MemCpy( pstPreviousScreenBuffer, pstScreenBuffer, sizeof( CHARACTER ) );
+                memcpy( pstPreviousScreenBuffer, pstScreenBuffer, sizeof( CHARACTER ) );
                 bChanged = TRUE;
             }
             

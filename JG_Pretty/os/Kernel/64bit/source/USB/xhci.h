@@ -1,9 +1,9 @@
 #ifndef XHCI_H
 #define XHCI_H
 
-#include "../pci.h"
+#include "../PCI.h"
 #include "usb_hc.h"
-#include "../types.h"
+#include "../Types.h"
 #include "../Synchronization.h"
 
 #define MAX_HC_SLOTS          32    // 6.1   - Max number of USB devices for any host controller

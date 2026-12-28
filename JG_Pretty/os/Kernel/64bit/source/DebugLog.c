@@ -82,8 +82,8 @@ static void dbg_ensure_buf_locked(void)
 {
     if (!g_dbgBufInitialized)
     {
-        MemSet(g_dbgBuf, ' ', sizeof(g_dbgBuf));
-        MemSet(g_dbgDirty, 0, sizeof(g_dbgDirty));
+        memset(g_dbgBuf, ' ', sizeof(g_dbgBuf));
+        memset(g_dbgDirty, 0, sizeof(g_dbgDirty));
         g_dbgBuf[DEBUGLOG_SIZE - 2] = '\r';
         g_dbgBuf[DEBUGLOG_SIZE - 1] = '\n';
         g_dbgWritePos = 0;
@@ -153,7 +153,7 @@ static void dbg_append_locked(const char* text, int len)
         DWORD rem = DEBUGLOG_SIZE - g_dbgWritePos;
         if (rem > 0)
         {
-            MemSet(g_dbgBuf + g_dbgWritePos, ' ', (int)rem);
+            memset(g_dbgBuf + g_dbgWritePos, ' ', (int)rem);
             if (rem >= 2)
             {
                 g_dbgBuf[DEBUGLOG_SIZE - 2] = '\r';
@@ -165,22 +165,22 @@ static void dbg_append_locked(const char* text, int len)
         g_dbgWrapCount++;
     }
 
-    MemCpy(g_dbgBuf + g_dbgWritePos, text, len);
+    memcpy(g_dbgBuf + g_dbgWritePos, text, len);
     dbg_mark_dirty_range(g_dbgWritePos, (DWORD)len);
     g_dbgWritePos += (DWORD)len;
 
     // Write a clear end marker immediately after the latest line so wraparound is unambiguous
     char marker[96];
-    int mlen = SPrintf(marker, "=== END_OF_LOG seq=%u wrap=%u tick=%lu ===\r\n",
+    int mlen = sprintf(marker, "=== END_OF_LOG seq=%u wrap=%u tick=%lu ===\r\n",
                        g_dbgSeq, g_dbgWrapCount, GetTickCount());
     if (g_dbgWritePos + (DWORD)mlen < DEBUGLOG_SIZE)
     {
-        MemCpy(g_dbgBuf + g_dbgWritePos, marker, mlen);
+        memcpy(g_dbgBuf + g_dbgWritePos, marker, mlen);
         // Clear next 64 bytes to spaces so previous wrap content doesn't glue onto marker
         DWORD clearPos = g_dbgWritePos + (DWORD)mlen;
         DWORD clearLen = (clearPos + 64 <= DEBUGLOG_SIZE) ? 64 : (DEBUGLOG_SIZE - clearPos);
         if (clearLen > 0)
-            MemSet(g_dbgBuf + clearPos, ' ', (int)clearLen);
+            memset(g_dbgBuf + clearPos, ' ', (int)clearLen);
         dbg_mark_dirty_range(g_dbgWritePos, (DWORD)mlen + clearLen);
     }
 }
@@ -192,14 +192,14 @@ void DebugLog_SetStage(const char* stage, const char* path)
     {
         int len = (int)strlen(stage);
         if (len >= (int)sizeof(g_dbgLastStage)) len = (int)sizeof(g_dbgLastStage) - 1;
-        MemCpy(g_dbgLastStage, stage, len);
+        memcpy(g_dbgLastStage, stage, len);
         g_dbgLastStage[len] = '\0';
     }
     if (path)
     {
         int len = (int)strlen(path);
         if (len >= (int)sizeof(g_dbgLastPath)) len = (int)sizeof(g_dbgLastPath) - 1;
-        MemCpy(g_dbgLastPath, path, len);
+        memcpy(g_dbgLastPath, path, len);
         g_dbgLastPath[len] = '\0';
     }
     dbg_lock_release(bInt);
@@ -212,14 +212,14 @@ void DebugLog_GetStage(char* outStage, int stageMax, char* outPath, int pathMax)
     {
         int len = (int)strlen(g_dbgLastStage);
         if (len >= stageMax) len = stageMax - 1;
-        MemCpy(outStage, g_dbgLastStage, len);
+        memcpy(outStage, g_dbgLastStage, len);
         outStage[len] = '\0';
     }
     if (outPath && pathMax > 0)
     {
         int len = (int)strlen(g_dbgLastPath);
         if (len >= pathMax) len = pathMax - 1;
-        MemCpy(outPath, g_dbgLastPath, len);
+        memcpy(outPath, g_dbgLastPath, len);
         outPath[len] = '\0';
     }
     dbg_lock_release(bInt);
@@ -230,7 +230,7 @@ void DebugLog_Write(const char* tag, const char* fmt, ...)
     char body[384];
     va_list ap;
     va_start(ap, fmt);
-    VSPrintf(body, fmt, ap);
+    vsprintf(body, fmt, ap);
     va_end(ap);
 
     char line[480];
@@ -240,7 +240,7 @@ void DebugLog_Write(const char* tag, const char* fmt, ...)
     BOOL bInt = dbg_lock_acquire();
     dbg_ensure_buf_locked();
     DWORD seq = ++g_dbgSeq;
-    int len = SPrintf(line, "[#%05u T:%08lu C%u] [%s] %s\r\n",
+    int len = sprintf(line, "[#%05u T:%08lu C%u] [%s] %s\r\n",
                       seq, tick, (DWORD)core, tag ? tag : "LOG", body);
     dbg_append_locked(line, len);
     for (int si = 0; si < len; si++)
@@ -304,14 +304,14 @@ void DebugLog_Init(void)
         return;
 
     char logPath[32];
-    SPrintf(logPath, "%c:/%s", drive, DEBUGLOG_FILENAME);
+    sprintf(logPath, "%c:/%s", drive, DEBUGLOG_FILENAME);
 
     // Pre-allocate fixed 64KB text file on FAT32 ONCE so subsequent flushes only
     // overwrite dirty 512-byte sectors directly (fast, zero FAT/dir churn, crash-safe).
     BYTE* initBuf = (BYTE*)AllocateMemory(DEBUGLOG_SIZE);
     if (!initBuf)
         return;
-    MemSet(initBuf, ' ', DEBUGLOG_SIZE);
+    memset(initBuf, ' ', DEBUGLOG_SIZE);
     initBuf[DEBUGLOG_SIZE - 2] = '\r';
     initBuf[DEBUGLOG_SIZE - 1] = '\n';
 
@@ -339,7 +339,7 @@ void DebugLog_Init(void)
     g_dbgDev = dev;
     g_dbgDrive = drive;
     g_dbgSectorCount = secCount;
-    MemCpy(g_dbgSectorLBA, lbas, secCount * (int)sizeof(QWORD));
+    memcpy(g_dbgSectorLBA, lbas, secCount * (int)sizeof(QWORD));
     g_dbgReady = TRUE;
     // Mark already-buffered boot lines dirty so they flush immediately
     if (g_dbgWritePos > 0)
@@ -369,10 +369,10 @@ void DebugLog_Init(void)
         {
             WORD cid = GetOnlineAPICIDByIndex(ai);
             DWORD hwid = GetHardwareAPICIDOfCore(cid);
-            apPos += SPrintf(apicBuf + apPos, "%s%u(hw%u)", ai ? "," : "", (DWORD)cid, hwid);
+            apPos += sprintf(apicBuf + apPos, "%s%u(hw%u)", ai ? "," : "", (DWORD)cid, hwid);
         }
         if (apCnt > 12 && apPos < 90)
-            apPos += SPrintf(apicBuf + apPos, ",...");
+            apPos += sprintf(apicBuf + apPos, ",...");
         DebugLog_Write("BOOT", "CPUs=%d(online=%d max=%u parked=%u x2apic=%d cores=[%s]) NVMe=%d AHCI=%d HDA=%d xHCI(ctrl=%u run=%u ports=%u pwr=%u conn=%u ped=%u err=%u probe=%u slot=%u setup=%u)",
                        GetProcessorCount(), apCnt, GetMaxBootableCores(), GetParkedCoreCount(),
                        IsX2APICEnabled() ? 1 : 0, apicBuf, nvme_getDriveCount(), ahci_getDriveCount(),
@@ -468,7 +468,7 @@ static void dbg_flush_internal(BOOL emergencyMode)
 
         // Snapshot dirty sectors under short spinlock and clear their dirty flags
         BOOL bInt = dbg_lock_acquire();
-        MemCpy(tmp, g_dbgBuf + s * DEBUGLOG_SECTOR_SIZE, batch * DEBUGLOG_SECTOR_SIZE);
+        memcpy(tmp, g_dbgBuf + s * DEBUGLOG_SECTOR_SIZE, batch * DEBUGLOG_SECTOR_SIZE);
         int k;
         for (k = 0; k < batch; k++)
         {
@@ -705,10 +705,10 @@ void DebugLog_DrawCrashLines(const char* const* lines, int count)
         if (y + rowH > by2)
             break;
         if (i < count)
-            SPrintf(row, "%.112s", lines[i]);
+            sprintf(row, "%.112s", lines[i]);
         else
         {
-            SPrintf(row, "Saving to %c:/%s ...", g_dbgDrive, DEBUGLOG_FILENAME);
+            sprintf(row, "Saving to %c:/%s ...", g_dbgDrive, DEBUGLOG_FILENAME);
             g_dbgCrashStatusY = y;
         }
         len = (int)strlen(row);
@@ -726,9 +726,9 @@ static void dbg_draw_crash_status(BOOL saved)
     if (!g_dbgCrashStatusY || !uefi || !(uefi->dwFlags & UEFI_BOOTFLAG_GOP_VALID))
         return;
     if (saved)
-        SPrintf(row, "LOG SAVED. Copy %s on a PC before you start JG OS again.", DEBUGLOG_FILENAME);
+        sprintf(row, "LOG SAVED. Copy %s on a PC before you start JG OS again.", DEBUGLOG_FILENAME);
     else
-        SPrintf(row, "LOG NOT SAVED (drive missing or busy). Take a photo of this screen.");
+        sprintf(row, "LOG NOT SAVED (drive missing or busy). Take a photo of this screen.");
     dbg_gop_text(uefi, 28, g_dbgCrashStatusY, saved ? 0x0080FF80 : 0x00FFE066, 0x00660000, row);
 }
 
@@ -814,16 +814,16 @@ void DebugLog_ResolveSymbol(QWORD addr, char* out, int outCap)
     if (idx >= 0)
     {
         char tmp[96];
-        SPrintf(tmp, "%s+0x%X", &g_vcKernelSymbolNames[g_vstKernelSymbols[idx].dwNameOffset],
+        sprintf(tmp, "%s+0x%X", &g_vcKernelSymbolNames[g_vstKernelSymbols[idx].dwNameOffset],
                 (DWORD)addr - g_vstKernelSymbols[idx].dwAddr);
         int len = (int)strlen(tmp);
         if (len >= outCap) len = outCap - 1;
-        MemCpy(out, tmp, len);
+        memcpy(out, tmp, len);
         out[len] = '\0';
         return;
     }
 
-    SPrintf(out, "0x%Q", addr);
+    sprintf(out, "0x%Q", addr);
 }
 
 // =============================================================================
@@ -856,19 +856,19 @@ static void dbg_draw_freeze_banner(const char* title, const char* detail1, const
     QWORD now = GetTickCount();
     QWORD wmAge = g_wmStarted ? (now - g_wmHeartbeatTick) : 0;
 
-    SPrintf(line, "=== JG OS FREEZE / WATCHDOG SNAPSHOT: %.56s ===", title ? title : "DUMP");
+    sprintf(line, "=== JG OS FREEZE / WATCHDOG SNAPSHOT: %.56s ===", title ? title : "DUMP");
     dbg_gop_text(uefi, bx1 + 12, by1 + 10, yellow, bg, line);
 
     int y = by1 + 32;
     if (detail1 && detail1[0])
     {
-        SPrintf(line, "%.102s", detail1);
+        sprintf(line, "%.102s", detail1);
         dbg_gop_text(uefi, bx1 + 12, y, white, bg, line);
         y += 20;
     }
     if (detail2 && detail2[0])
     {
-        SPrintf(line, "%.102s", detail2);
+        sprintf(line, "%.102s", detail2);
         dbg_gop_text(uefi, bx1 + 12, y, cyan, bg, line);
         y += 20;
     }
@@ -885,7 +885,7 @@ static void dbg_draw_freeze_banner(const char* title, const char* detail1, const
         QWORD tid = g_coreSnap[c].lastTaskID;
         QWORD age = (now >= g_coreSnap[c].lastTick) ? (now - g_coreSnap[c].lastTick) : 0;
         DebugLog_ResolveSymbol(rip, sym, sizeof(sym));
-        SPrintf(line, "C%d: RIP=0x%08Q (%.40s) Task=0x%Q age=%lums",
+        sprintf(line, "C%d: RIP=0x%08Q (%.40s) Task=0x%Q age=%lums",
                 c, rip, sym, tid, age);
         dbg_gop_text(uefi, bx1 + 12, y, white, bg, line);
         y += 18;
@@ -894,13 +894,13 @@ static void dbg_draw_freeze_banner(const char* title, const char* detail1, const
 
     char apps[96];
     Win32_FormatActiveApps(apps, sizeof(apps));
-    SPrintf(line, "Win32: %.94s", apps);
+    sprintf(line, "Win32: %.94s", apps);
     dbg_gop_text(uefi, bx1 + 12, y + 2, cyan, bg, line);
     y += 20;
 
     char stage[96], path[256];
     DebugLog_GetStage(stage, sizeof(stage), path, sizeof(path));
-    SPrintf(line, "Stage: %.36s  Path: %.52s", stage, path);
+    sprintf(line, "Stage: %.36s  Path: %.52s", stage, path);
     dbg_gop_text(uefi, bx1 + 12, y + 2, yellow, bg, line);
     y += 20;
 
@@ -908,7 +908,7 @@ static void dbg_draw_freeze_banner(const char* title, const char* detail1, const
     xhci_read_diagnostics(usb);
     QWORD dynStart = 0, dynTotal = 0, dynMeta = 0, dynUsed = 0;
     GetDynamicMemoryInformation(&dynStart, &dynTotal, &dynMeta, &dynUsed);
-    SPrintf(line, "Tick:%lu  WM_Age:%lums  Heap:%lu/%luKB  USB_Err:%u  Log:%c:/%s",
+    sprintf(line, "Tick:%lu  WM_Age:%lums  Heap:%lu/%luKB  USB_Err:%u  Log:%c:/%s",
             now, wmAge, dynUsed / 1024, dynTotal / 1024, usb[8], g_dbgDrive, DEBUGLOG_FILENAME);
     dbg_gop_text(uefi, bx1 + 12, y + 4, white, bg, line);
 }
@@ -983,7 +983,7 @@ void DebugLog_ReportDeadlock(const char* kind, QWORD lockAddr,
     if (ownerRIP)
         DebugLog_ResolveSymbol(ownerRIP, oSym, sizeof(oSym));
     else
-        SPrintf(oSym, "unknown");
+        sprintf(oSym, "unknown");
 
     DebugLog_Write("DEADLOCK", "%s lock=0x%Q wait=%lums waiter=0x%Q(%s) wCore=%u wTask=0x%Q owner=0x%Q(%s) oCore=%u oTask=0x%Q",
                    kind ? kind : "LOCK", lockAddr, waitMs,
@@ -991,9 +991,9 @@ void DebugLog_ReportDeadlock(const char* kind, QWORD lockAddr,
                    ownerRIP, oSym, (DWORD)ownerCore, ownerTask);
 
     char d1[128], d2[128];
-    SPrintf(d1, "Waiter: 0x%Q (%.36s) C%u T=0x%Q (%lums)",
+    sprintf(d1, "Waiter: 0x%Q (%.36s) C%u T=0x%Q (%lums)",
             waiterRIP, wSym, (DWORD)waiterCore, waiterTask, waitMs);
-    SPrintf(d2, "Owner:  0x%Q (%.36s) C%u T=0x%Q lock=0x%Q",
+    sprintf(d2, "Owner:  0x%Q (%.36s) C%u T=0x%Q lock=0x%Q",
             ownerRIP, oSym, (DWORD)ownerCore, ownerTask, lockAddr);
     dbg_draw_freeze_banner(kind ? kind : "DEADLOCK", d1, d2);
 
@@ -1101,12 +1101,12 @@ DWORD DebugLog_CopyTail(char* outBuf, DWORD cap)
     DWORD first = DEBUGLOG_SIZE - start;
     if (first >= take)
     {
-        MemCpy(outBuf, g_dbgBuf + start, (int)take);
+        memcpy(outBuf, g_dbgBuf + start, (int)take);
     }
     else
     {
-        MemCpy(outBuf, g_dbgBuf + start, (int)first);
-        MemCpy(outBuf + first, g_dbgBuf, (int)(take - first));
+        memcpy(outBuf, g_dbgBuf + start, (int)first);
+        memcpy(outBuf + first, g_dbgBuf, (int)(take - first));
     }
     outBuf[take] = '\0';
     dbg_lock_release(bInt);

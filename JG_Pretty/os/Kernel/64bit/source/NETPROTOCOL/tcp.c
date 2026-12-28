@@ -18,14 +18,14 @@
 #include "checksum.h"
 #include "socket.h"
 #include "../Synchronization.h"
-#include "../errno.h"
+#include "../Errno.h"
 #include "fd.h"
 #include "file.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
-#include "../types.h"
+#include "../Types.h"
 #include "arp.h"
-#include "../task.h"
+#include "../Task.h"
 
 #define SEQ_LT(a, b)	((int32_t) ((a) - (b)) < 0)
 #define SEQ_LE(a, b)	((int32_t) ((a) - (b)) <= 0)

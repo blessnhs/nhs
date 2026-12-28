@@ -93,7 +93,7 @@ static void* Arena( DWORD dwSize )
     if( gs_pbArena == NULL || dwSize > AML_ARENA - gs_dwArena ) { Fail( "memory" ); return NULL; }
     void* pv = gs_pbArena + gs_dwArena;
     gs_dwArena += dwSize;
-    MemSet( pv, 0, dwSize );
+    memset( pv, 0, dwSize );
     return pv;
 }
 
@@ -102,7 +102,7 @@ static void* NewData( BOOL bHeap, DWORD dwSize )
     if( bHeap == FALSE ) return Arena( dwSize );
     BYTE* pb = ( BYTE* ) AllocateMemory( dwSize + sizeof( AMLFREE ) + 8 );
     if( pb == NULL ) { Fail( "memory" ); return NULL; }
-    MemSet( pb, 0, dwSize + sizeof( AMLFREE ) + 8 );
+    memset( pb, 0, dwSize + sizeof( AMLFREE ) + 8 );
     return pb + sizeof( AMLFREE );
 }
 
@@ -123,7 +123,7 @@ static void Drop( AMLVALUE* v )
         DropData( v->u.pb );
     }
     BYTE bHeap = v->bHeap;
-    MemSet( v, 0, sizeof( *v ) );
+    memset( v, 0, sizeof( *v ) );
     v->bHeap = bHeap;
 }
 
@@ -135,7 +135,7 @@ static BOOL Copy( AMLVALUE* d, const AMLVALUE* s, int iLevel )
     if( s->bType == AML_STR || s->bType == AML_BUF )
     {
         if( ( n.u.pb = ( BYTE* ) NewData( n.bHeap, s->dwLen + 1 ) ) == NULL ) return FALSE;
-        if( s->dwLen ) MemCpy( n.u.pb, s->u.pb, s->dwLen );
+        if( s->dwLen ) memcpy( n.u.pb, s->u.pb, s->dwLen );
     }
     else if( s->bType == AML_PKG )
     {
@@ -149,7 +149,7 @@ static BOOL Copy( AMLVALUE* d, const AMLVALUE* s, int iLevel )
     else if( ( s->bType == AML_REFVALUE || s->bType == AML_REFBYTE ) && n.bHeap )
     {
         // a reference into the memory of one call must not stay in the tree
-        MemSet( &n, 0, sizeof( n ) );
+        memset( &n, 0, sizeof( n ) );
         n.bHeap = 1;
     }
     Drop( d );
@@ -159,7 +159,7 @@ static BOOL Copy( AMLVALUE* d, const AMLVALUE* s, int iLevel )
 
 static void SetInt( AMLVALUE* v, QWORD q )
 {
-    MemSet( v, 0, sizeof( *v ) );
+    memset( v, 0, sizeof( *v ) );
     v->bType = AML_INT;
     v->qwInt = gs_b32 ? ( q & 0xFFFFFFFFULL ) : q;
 }
@@ -191,7 +191,7 @@ static AMLNODE* Lookup( AMLNODE* pstScope, const AMLPATH* p )
 
 static BOOL ReadPath( AMLFRAME* f, AMLPATH* p )
 {
-    MemSet( p, 0, sizeof( *p ) );
+    memset( p, 0, sizeof( *p ) );
     if( f->p < f->pbEnd && *f->p == 0x5C ) { p->bRoot = TRUE; f->p++; }
     while( f->p < f->pbEnd && *f->p == 0x5E ) { p->iUp++; f->p++; }
     if( f->p >= f->pbEnd ) return FALSE;
@@ -229,7 +229,7 @@ static AMLNODE* Create( AMLFRAME* f, const AMLPATH* p, BYTE bType )
         if( bType == AMLN_DEVICE || bType == AMLN_SCOPE ) return n;
         AMLNODE stKeep = *n;
         Drop( &n->stValue );
-        MemSet( n, 0, sizeof( *n ) );
+        memset( n, 0, sizeof( *n ) );
         *( DWORD* ) n->vcName = *( const DWORD* ) stKeep.vcName;
         n->pstParent = stKeep.pstParent;
         n->pstChild = stKeep.pstChild;
@@ -527,7 +527,7 @@ static BOOL ReadField( AMLNODE* n, AMLVALUE* v )
     }
     DWORD dwBytes = ( DWORD )( ( n->qwLength + 7 ) / 8 );
     if( dwBytes > AML_MAXBUFFER ) { Fail( "field size" ); return FALSE; }
-    MemSet( v, 0, sizeof( *v ) );
+    memset( v, 0, sizeof( *v ) );
     if( ( v->u.pb = ( BYTE* ) Arena( dwBytes + 1 ) ) == NULL ) return FALSE;
     v->bType = AML_BUF;
     v->dwLen = dwBytes;
@@ -612,7 +612,7 @@ static BOOL ToInt( const AMLVALUE* v, QWORD* pq )
 
 static BOOL NewBytes( AMLVALUE* v, BYTE bType, DWORD dwLen )
 {
-    MemSet( v, 0, sizeof( *v ) );
+    memset( v, 0, sizeof( *v ) );
     if( dwLen > AML_MAXBUFFER ) { Fail( "buffer size" ); return FALSE; }
     v->bType = bType;
     v->dwLen = dwLen;
@@ -653,7 +653,7 @@ static BOOL ToBytes( const AMLVALUE* v, AMLVALUE* o, BYTE bType )
     if( bType == AML_BUF && t.bType == AML_STR )        // with the 0 at the end
     {
         if( !NewBytes( o, AML_BUF, t.dwLen + 1 ) ) return FALSE;
-        MemCpy( o->u.pb, t.u.pb, t.dwLen );
+        memcpy( o->u.pb, t.u.pb, t.dwLen );
         return TRUE;
     }
     *o = t;
@@ -679,8 +679,8 @@ static BOOL StoreNode( AMLNODE* n, const AMLVALUE* s, BOOL bConvert )
         DWORD dwCopy = b.dwLen < d->dwLen ? b.dwLen : d->dwLen;
         if( b.u.pb != d->u.pb )
         {
-            MemCpy( d->u.pb, b.u.pb, dwCopy );
-            MemSet( d->u.pb + dwCopy, 0, d->dwLen - dwCopy );
+            memcpy( d->u.pb, b.u.pb, dwCopy );
+            memset( d->u.pb + dwCopy, 0, d->dwLen - dwCopy );
         }
         return TRUE;
     }
@@ -732,7 +732,7 @@ static int Index( AMLFRAME* f, AMLVALUE* v );
 // Where to write to. *v = AML_NONE for "nowhere"
 static int Target( AMLFRAME* f, AMLVALUE* v )
 {
-    MemSet( v, 0, sizeof( *v ) );
+    memset( v, 0, sizeof( *v ) );
     if( f->p >= f->pbEnd ) return Fail( "end of code" );
     BYTE b = *f->p;
     if( b == 0x00 ) { f->p++; return FLOW_NEXT; }
@@ -782,7 +782,7 @@ static int Index( AMLFRAME* f, AMLVALUE* v )
     int r = Value( f, &stSource );
     if( r ) return r;
     if( Number( f, &q ) || Target( f, &stTarget ) ) return FLOW_ERROR;
-    MemSet( v, 0, sizeof( *v ) );
+    memset( v, 0, sizeof( *v ) );
     if( stSource.bType != AML_PKG && stSource.bType != AML_BUF && stSource.bType != AML_STR ) return Fail( "index of a number" );
     if( q >= stSource.dwLen ) return Fail( "index" );
     if( stSource.bType == AML_PKG ) { v->bType = AML_REFVALUE; v->u.pstRef = &stSource.u.pstElement[ q ]; }
@@ -838,7 +838,7 @@ static BOOL IsOSI( const AMLVALUE* v )
         "Module Device", "Processor Device", "3.0 Thermal Model", "Extended Address Space Descriptor" };
     if( v->bType != AML_STR ) return FALSE;
     for( DWORD i = 0 ; i < sizeof( vpc ) / sizeof( vpc[ 0 ] ) ; i++ )
-        if( ( DWORD ) kStrLen( vpc[ i ] ) == v->dwLen && MemCmp( vpc[ i ], v->u.pb, v->dwLen ) == 0 ) return TRUE;
+        if( ( DWORD ) strlen( vpc[ i ] ) == v->dwLen && memcmp( vpc[ i ], v->u.pb, v->dwLen ) == 0 ) return TRUE;
     return FALSE;
 }
 
@@ -989,14 +989,14 @@ static int Extended( AMLFRAME* f, AMLVALUE* v )
     {
         AMLVALUE stTarget;
         BOOL bFound = TRUE;
-        MemSet( &a, 0, sizeof( a ) );
+        memset( &a, 0, sizeof( a ) );
         if( f->p < f->pbEnd && IsNameStart( *f->p ) )
         {
             AMLPATH p;
             if( !ReadPath( f, &p ) ) return Fail( "name" );
             AMLNODE* n = Lookup( f->pstScope, &p );
             if( n ) { a.bType = AML_REFNODE; a.dwLen = 1; a.u.pstNode = n; }
-            else bFound = p.iCount == 1 && MemCmp( p.pbSegment, "_OSI", 4 ) == 0;
+            else bFound = p.iCount == 1 && memcmp( p.pbSegment, "_OSI", 4 ) == 0;
         }
         else if( Target( f, &a ) ) return FLOW_ERROR;
         else if( a.bType == AML_REFVALUE && a.u.pstRef->bType == AML_NONE ) bFound = FALSE;
@@ -1106,7 +1106,7 @@ static int TermInner( AMLFRAME* f, AMLVALUE* v )
     const BYTE* pbEnd;
     int r;
 
-    MemSet( v, 0, sizeof( *v ) );
+    memset( v, 0, sizeof( *v ) );
     if( f->p >= f->pbEnd ) return Fail( "end of code" );
     if( ++gs_dwSteps > AML_MAXSTEPS || ( ( gs_dwSteps & 63 ) == 0 && GetTickCount() - gs_qwStart > AML_MAXTIME ) )
         return Fail( "runs too long" );
@@ -1118,20 +1118,20 @@ static int TermInner( AMLFRAME* f, AMLVALUE* v )
         AMLNODE* n = Lookup( f->pstScope, &p );
         if( n == NULL )
         {
-            if( p.iCount == 1 && MemCmp( p.pbSegment, "_OSI", 4 ) == 0 )
+            if( p.iCount == 1 && memcmp( p.pbSegment, "_OSI", 4 ) == 0 )
             {
                 if( Value( f, &a ) ) return FLOW_ERROR;
                 SetInt( v, IsOSI( &a ) ? ~0ULL : 0 );
                 return FLOW_NEXT;
             }
-            if( p.iCount == 1 && MemCmp( p.pbSegment, "_REV", 4 ) == 0 ) { SetInt( v, 2 ); return FLOW_NEXT; }
-            if( p.iCount == 1 && MemCmp( p.pbSegment, "_OS_", 4 ) == 0 )
+            if( p.iCount == 1 && memcmp( p.pbSegment, "_REV", 4 ) == 0 ) { SetInt( v, 2 ); return FLOW_NEXT; }
+            if( p.iCount == 1 && memcmp( p.pbSegment, "_OS_", 4 ) == 0 )
             {
                 if( !NewBytes( v, AML_STR, 20 ) ) return FLOW_ERROR;
-                MemCpy( v->u.pb, "Microsoft Windows NT", 20 );
+                memcpy( v->u.pb, "Microsoft Windows NT", 20 );
                 return FLOW_NEXT;
             }
-            if( p.iCount == 1 && MemCmp( p.pbSegment, "_GL_", 4 ) == 0 ) return FLOW_NEXT;
+            if( p.iCount == 1 && memcmp( p.pbSegment, "_GL_", 4 ) == 0 ) return FLOW_NEXT;
             return Fail( "unknown name" );
         }
         if( n->bType == AMLN_METHOD )
@@ -1178,7 +1178,7 @@ static int TermInner( AMLFRAME* f, AMLVALUE* v )
         const BYTE* pb = f->p;
         while( f->p < f->pbEnd && *f->p ) f->p++;
         if( f->p >= f->pbEnd || !NewBytes( v, AML_STR, ( DWORD )( f->p - pb ) ) ) return Fail( "string" );
-        MemCpy( v->u.pb, pb, v->dwLen );
+        memcpy( v->u.pb, pb, v->dwLen );
         f->p++;
         return FLOW_NEXT;
     }
@@ -1224,7 +1224,7 @@ static int TermInner( AMLFRAME* f, AMLVALUE* v )
         if( f->p > pbEnd ) return Fail( "Buffer" );
         y = ( QWORD )( pbEnd - f->p );
         if( x > AML_MAXBUFFER || y > AML_MAXBUFFER || !NewBytes( v, AML_BUF, ( DWORD )( x > y ? x : y ) ) ) return Fail( "Buffer" );
-        MemCpy( v->u.pb, f->p, ( DWORD ) y );
+        memcpy( v->u.pb, f->p, ( DWORD ) y );
         f->p = pbEnd;
         return FLOW_NEXT;
     case 0x12: case 0x13:       // Package
@@ -1241,7 +1241,7 @@ static int TermInner( AMLFRAME* f, AMLVALUE* v )
                 AMLPATH p;
                 if( !ReadPath( f, &p ) ) return Fail( "name" );
                 AMLNODE* n = Lookup( f->pstScope, &p );
-                MemSet( &b, 0, sizeof( b ) );
+                memset( &b, 0, sizeof( b ) );
                 if( n ) { b.bType = AML_REFNODE; b.u.pstNode = n; }
             }
             else if( ( r = Term( f, &b ) ) != 0 ) return r;
@@ -1315,8 +1315,8 @@ static int TermInner( AMLFRAME* f, AMLVALUE* v )
         if( b.bType == AML_STR && bType == AML_BUF ) stB = b;
         else if( !ToBytes( &b, &stB, bType ) ) return FLOW_ERROR;
         if( !NewBytes( v, bType, stA.dwLen + stB.dwLen ) ) return FLOW_ERROR;
-        MemCpy( v->u.pb, stA.u.pb, stA.dwLen );
-        MemCpy( v->u.pb + stA.dwLen, stB.u.pb, stB.dwLen );
+        memcpy( v->u.pb, stA.u.pb, stA.dwLen );
+        memcpy( v->u.pb + stA.dwLen, stB.u.pb, stB.dwLen );
         return Store( &stTarget, v ) ? FLOW_NEXT : FLOW_ERROR;
     }
     case 0x84:                  // ConcatenateResTemplate
@@ -1324,8 +1324,8 @@ static int TermInner( AMLFRAME* f, AMLVALUE* v )
         if( a.bType != AML_BUF || b.bType != AML_BUF ) return Fail( "resources" );
         x = a.dwLen >= 2 ? a.dwLen - 2 : 0;
         if( !NewBytes( v, AML_BUF, ( DWORD ) x + b.dwLen ) ) return FLOW_ERROR;
-        MemCpy( v->u.pb, a.u.pb, ( DWORD ) x );
-        MemCpy( v->u.pb + x, b.u.pb, b.dwLen );
+        memcpy( v->u.pb, a.u.pb, ( DWORD ) x );
+        memcpy( v->u.pb + x, b.u.pb, b.dwLen );
         return Store( &stTarget, v ) ? FLOW_NEXT : FLOW_ERROR;
     case 0x83:                  // DerefOf
         if( ( r = Term( f, &a ) ) != 0 ) return r;
@@ -1430,7 +1430,7 @@ static int TermInner( AMLFRAME* f, AMLVALUE* v )
             x = a.qwInt;
             do vc[ --n ] = ( char )( '0' + x % 10 ), x /= 10; while( x );
             if( !NewBytes( v, AML_STR, 24 - n ) ) return FLOW_ERROR;
-            MemCpy( v->u.pb, vc + n, 24 - n );
+            memcpy( v->u.pb, vc + n, 24 - n );
         }
         else if( !ToBytes( &a, v, AML_STR ) ) return FLOW_ERROR;
         return Store( &stTarget, v ) ? FLOW_NEXT : FLOW_ERROR;
@@ -1439,7 +1439,7 @@ static int TermInner( AMLFRAME* f, AMLVALUE* v )
         if( a.bType != AML_BUF && a.bType != AML_STR ) return Fail( "ToString" );
         for( y = 0 ; y < a.dwLen && y < x && a.u.pb[ y ] ; ) y++;
         if( !NewBytes( v, AML_STR, ( DWORD ) y ) ) return FLOW_ERROR;
-        MemCpy( v->u.pb, a.u.pb, ( DWORD ) y );
+        memcpy( v->u.pb, a.u.pb, ( DWORD ) y );
         return Store( &stTarget, v ) ? FLOW_NEXT : FLOW_ERROR;
     case 0x9E:                  // Mid
         if( Value( f, &a ) || Number( f, &x ) || Number( f, &y ) || Target( f, &stTarget ) ) return FLOW_ERROR;
@@ -1447,7 +1447,7 @@ static int TermInner( AMLFRAME* f, AMLVALUE* v )
         if( x > a.dwLen ) x = a.dwLen;
         if( y > a.dwLen - x ) y = a.dwLen - x;
         if( !NewBytes( v, a.bType, ( DWORD ) y ) ) return FLOW_ERROR;
-        MemCpy( v->u.pb, a.u.pb + x, ( DWORD ) y );
+        memcpy( v->u.pb, a.u.pb + x, ( DWORD ) y );
         return Store( &stTarget, v ) ? FLOW_NEXT : FLOW_ERROR;
     case 0x9F: return FLOW_CONTINUE;
     case 0xA5: return FLOW_BREAK;
@@ -1542,7 +1542,7 @@ BOOL AML_LoadTable( const void* pvTable )
     if( dwLength < 36 || dwLength > 16 * 1024 * 1024 || !Begin() ) return FALSE;
     AMLFRAME* f = ( AMLFRAME* ) AllocateMemory( sizeof( AMLFRAME ) );
     if( f == NULL ) return FALSE;
-    MemSet( f, 0, sizeof( *f ) );
+    memset( f, 0, sizeof( *f ) );
     f->bLoad = TRUE;
     f->pstScope = &gs_stRoot;
     for( int i = 0 ; i < 5 ; i++ )
@@ -1581,7 +1581,7 @@ BOOL AML_Evaluate( AMLNODE* pstNode, int iArgs, const QWORD* pqwArgs, AMLVALUE* 
     AMLVALUE vstArgs[ 7 ], stDummy;
     if( pstNode == NULL || !Begin() ) return FALSE;
     if( pstResult == NULL ) pstResult = &stDummy;
-    MemSet( pstResult, 0, sizeof( *pstResult ) );
+    memset( pstResult, 0, sizeof( *pstResult ) );
     gs_b32 = FALSE;
     if( pstNode->bType == AMLN_METHOD )
     {
@@ -1634,7 +1634,7 @@ void AML_PathName( AMLNODE* n, char* pcOut, int iCapacity )
     while( c-- && o + 6 < iCapacity )
     {
         if( o ) pcOut[ o++ ] = '.';
-        MemCpy( pcOut + o, vpst[ c ]->vcName, 4 );
+        memcpy( pcOut + o, vpst[ c ]->vcName, 4 );
         o += 4;
     }
     pcOut[ o ] = '\0';
@@ -1642,7 +1642,7 @@ void AML_PathName( AMLNODE* n, char* pcOut, int iCapacity )
 
 static BOOL SameID( const AMLVALUE* v, const char* pcID )
 {
-    if( v->bType == AML_STR ) return v->dwLen == ( DWORD ) kStrLen( pcID ) && MemCmp( v->u.pb, pcID, v->dwLen ) == 0;
+    if( v->bType == AML_STR ) return v->dwLen == ( DWORD ) strlen( pcID ) && memcmp( v->u.pb, pcID, v->dwLen ) == 0;
     if( v->bType != AML_INT ) return FALSE;
     DWORD d = ( DWORD ) v->qwInt;
     d = ( d >> 24 ) | ( ( d >> 8 ) & 0xFF00 ) | ( ( d << 8 ) & 0xFF0000 ) | ( d << 24 );
@@ -1651,7 +1651,7 @@ static BOOL SameID( const AMLVALUE* v, const char* pcID )
     vc[ 1 ] = ( char )( 0x40 + ( ( d >> 21 ) & 31 ) );
     vc[ 2 ] = ( char )( 0x40 + ( ( d >> 16 ) & 31 ) );
     for( int i = 0 ; i < 4 ; i++ ) vc[ 3 + i ] = "0123456789ABCDEF"[ ( d >> ( 12 - i * 4 ) ) & 15 ];
-    return kStrLen( pcID ) == 7 && MemCmp( vc, pcID, 7 ) == 0;
+    return strlen( pcID ) == 7 && memcmp( vc, pcID, 7 ) == 0;
 }
 
 // Only identifiers that are plain names, so that this can be used while a program runs

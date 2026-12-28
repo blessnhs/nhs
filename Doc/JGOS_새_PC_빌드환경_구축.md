@@ -51,7 +51,7 @@ winget install --id Git.Git -e --source winget
 
 ## 3. 저장소 받기
 
-**반드시 Windows 드라이브(`C:`, `E:` 등)에 받는다.** WSL 안의 Linux 폴더(`~` 등)에 받으면 빌드가 `usb/list2.h: No such file or directory`로 멈춘다. 소스에 적힌 파일 이름의 대소문자가 실제와 다른 곳이 많은데, Windows 드라이브는 대소문자를 구분하지 않아 문제가 없다.
+Windows 드라이브(`C:`, `E:` 등)에 받는다. `build-run.ps1`과 `update-usb.ps1`을 Windows에서 바로 실행할 수 있다. WSL 안의 Linux 폴더나 일반 Linux PC에 받아도 빌드된다(2026-12-28에 소스의 include 대소문자를 고친 뒤부터).
 
 ```powershell
 mkdir C:\work\nhs
@@ -110,7 +110,7 @@ wsl.exe -u root --cd "C:\work\nhs\nhs\JG_Pretty\os" --exec make -f makefile.uefi
 |---|---|
 | `wsl --install`이 가상화 오류를 낸다 | BIOS에서 CPU 가상화를 켠다 |
 | `Ubuntu-24.04`를 찾지 못하거나 설치가 안 된다 | `wsl --update`를 실행한 뒤 다시 한다 |
-| `usb/list2.h: No such file or directory` | 저장소를 Linux 폴더에 받은 것이다. Windows 드라이브에 다시 받는다 |
+| `usb/list2.h: No such file or directory` | 2026-12-28 이전 소스를 Linux 폴더에서 빌드한 것이다. `git pull`로 새 소스를 받는다 |
 | `make`, `clang` 등을 찾을 수 없다 | 4단계를 다시 한다. 다른 배포판에 설치했을 수 있으니 `wsl -l -v`의 `*`도 본다 |
 | `[ERROR] OVMF firmware not found` | 4단계를 다시 한다 |
 | QEMU 창이 뜨지 않거나 `gtk initialization failed`가 나온다 | `wsl --update`, `wsl --shutdown`을 차례로 실행한 뒤 다시 한다 |
@@ -124,4 +124,4 @@ wsl.exe -u root --cd "C:\work\nhs\nhs\JG_Pretty\os" --exec make -f makefile.uefi
 - 새로 받은 저장소에서 부트로더, 커널, 앱, 디스크 이미지까지 오류 없이 빌드된다. Windows의 Git처럼 줄바꿈을 CRLF로 바꿔 받은 경우에도 부트로더, 커널, 앱이 빌드된다.
 - 만든 이미지를 `make ... run`으로 켜면 바탕화면까지 뜬다(화면 창 없이 실행해 캡처로 확인).
 
-Windows에서 하는 부분(1~3단계, QEMU 창 표시)은 이 시험에 들어 있지 않다. 대소문자를 구분하지 않는 Windows 드라이브의 조건은 Linux에서 흉내 내어 시험했다.
+Windows에서 하는 부분(1~3단계, QEMU 창 표시)은 이 시험에 들어 있지 않다.

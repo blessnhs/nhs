@@ -9,7 +9,7 @@
 #include "MultiProcessor.h"
 #include "Utility.h"
 #include "Types.h"
-#include "graphics.h"
+#include "Graphics.h"
 #include "Window.h"
 #include "WindowManagerTask.h"
 #include "VBE.h"
@@ -20,7 +20,7 @@
 #include "Panel.h"
 #include "UserSettings.h"
 #include "Power.h"
-#include "pci.h"
+#include "PCI.h"
 #include "UEFIBootTrace.h"
 #include "DebugLog.h"
 #include "HangulIME.h"
@@ -713,18 +713,18 @@ BOOL ProcessEventQueueData( void )
             }
             
             // 두 영역이 일치하거나 어느 한쪽이 포함되면 이벤트를 통합
-            if( MemCmp( &( pstWindowEvent->stArea ), &stOverlappedArea,
+            if( memcmp( &( pstWindowEvent->stArea ), &stOverlappedArea,
                     sizeof( RECT ) ) == 0 )
             {
                 // 현재 이벤트의 윈도우의 영역이 겹치는 영역과 일치한다면 
                 // 다음 이벤트의 윈도우 영역이 현재 윈도우 영역과 같거나 포함함
                 // 따라서 현재 이벤트에 다음 이벤트의 윈도우 영역을 복사하고
                 // 다음 이벤트는 삭제
-                MemCpy( &( pstWindowEvent->stArea ), &( pstNextWindowEvent->stArea ), 
+                memcpy( &( pstWindowEvent->stArea ), &( pstNextWindowEvent->stArea ), 
                          sizeof( RECT ) );
                 vstEvent[ i ].qwType = EVENT_UNKNOWN;
             }
-            else if( MemCmp( &( pstNextWindowEvent->stArea ), &stOverlappedArea,
+            else if( memcmp( &( pstNextWindowEvent->stArea ), &stOverlappedArea,
                      sizeof( RECT ) ) == 0 )
             {
                 // 다음 이벤트의 윈도우의 영역이 겹치는 영역과 일치한다면 

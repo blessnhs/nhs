@@ -98,7 +98,7 @@ unsigned net_proto_tun6_handler (packet_t *packet, proto_ip_t *ip, char *buf, un
 	/* ipv6 provide directly length of data - payload length */
 	unsigned data_len = swap16 (ipv6->pl_len);
 
-	//Printf ("tun6 -> 0x%x\n", ipv6->nhead);
+	//printf ("tun6 -> 0x%x\n", ipv6->nhead);
 
 	switch (ipv6->nhead) {
 		case NET_PROTO_IP_TYPE_TCP6:

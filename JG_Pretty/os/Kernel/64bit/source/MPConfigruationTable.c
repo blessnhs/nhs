@@ -28,9 +28,9 @@ BOOL FindMPFloatingPointerAddress( QWORD* pstAddress )
     QWORD qwSystemBaseMemory;
 
     // 확장 BIOS 데이터 영역과 시스템 기본 메모리를 출력
-    //Printf( "Extended BIOS Data Area = [0x%X] \n", 
+    //printf( "Extended BIOS Data Area = [0x%X] \n", 
     //        ( DWORD ) ( *( WORD* ) 0x040E ) * 16 );
-    //Printf( "System Base Address = [0x%X]\n", 
+    //printf( "System Base Address = [0x%X]\n", 
     //        ( DWORD ) ( *( WORD* ) 0x0413 ) * 1024 );
     
     // 확장 BIOS 데이터 영역을 검색하여 MP 플로팅 포인터를 찾음
@@ -43,9 +43,9 @@ BOOL FindMPFloatingPointerAddress( QWORD* pstAddress )
          ( QWORD ) pcMPFloatingPointer <= ( qwEBDAAddress + 1024 ) ; 
          pcMPFloatingPointer++ )
     {
-        if( MemCmp( pcMPFloatingPointer, "_MP_", 4 ) == 0 )
+        if( memcmp( pcMPFloatingPointer, "_MP_", 4 ) == 0 )
         {
-            //Printf( "MP Floating Pointer Is In EBDA, [0x%X] Address\n", 
+            //printf( "MP Floating Pointer Is In EBDA, [0x%X] Address\n", 
             //         ( QWORD ) pcMPFloatingPointer );
             *pstAddress = ( QWORD ) pcMPFloatingPointer;
             return 1;
@@ -63,9 +63,9 @@ BOOL FindMPFloatingPointerAddress( QWORD* pstAddress )
         ( QWORD ) pcMPFloatingPointer <= qwSystemBaseMemory ; 
         pcMPFloatingPointer++ )
     {
-        if( MemCmp( pcMPFloatingPointer, "_MP_", 4 ) == 0 )
+        if( memcmp( pcMPFloatingPointer, "_MP_", 4 ) == 0 )
         {
-            //Printf( "MP Floating Pointer Is In System Base Memory, [0x%X] Address\n",
+            //printf( "MP Floating Pointer Is In System Base Memory, [0x%X] Address\n",
             //         ( QWORD ) pcMPFloatingPointer );
             *pstAddress = ( QWORD ) pcMPFloatingPointer;
             return 1;
@@ -76,9 +76,9 @@ BOOL FindMPFloatingPointerAddress( QWORD* pstAddress )
     for( pcMPFloatingPointer = ( char* ) 0x0F0000; 
          ( QWORD) pcMPFloatingPointer < 0x0FFFFF; pcMPFloatingPointer++ )
     {
-        if( MemCmp( pcMPFloatingPointer, "_MP_", 4 ) == 0 )
+        if( memcmp( pcMPFloatingPointer, "_MP_", 4 ) == 0 )
         {
-            //Printf( "MP Floating Pointer Is In ROM, [0x%X] Address\n", 
+            //printf( "MP Floating Pointer Is In ROM, [0x%X] Address\n", 
             //         pcMPFloatingPointer );
             *pstAddress = ( QWORD ) pcMPFloatingPointer;
             return TRUE;
@@ -103,20 +103,20 @@ BOOL AnalysisMPConfigurationTable( void )
     BUSENTRY* pstBusEntry;
     
     // 자료구조 초기화
-    MemSet( &gs_stMPConfigurationManager, 0, sizeof( MPCONFIGRUATIONMANAGER ) );
+    memset( &gs_stMPConfigurationManager, 0, sizeof( MPCONFIGRUATIONMANAGER ) );
     gs_stMPConfigurationManager.bISABusID = 0xFF;
 
     // UEFI 부팅 환경에서는 ACPI MADT(APIC 테이블)를 우선 사용
     if( ( IsUEFIBoot() == TRUE ) && ( InitializeACPI() == TRUE ) )
     {
         ACPIINFO* pstACPI = GetACPIInfo();
-        MemSet( &gs_stACPICompatMPHeader, 0, sizeof( gs_stACPICompatMPHeader ) );
-        MemCpy( gs_stACPICompatMPHeader.vcSignature, "PCMP", 4 );
+        memset( &gs_stACPICompatMPHeader, 0, sizeof( gs_stACPICompatMPHeader ) );
+        memcpy( gs_stACPICompatMPHeader.vcSignature, "PCMP", 4 );
         gs_stACPICompatMPHeader.dwMemoryMapIOAddressOfLocalAPIC =
             ( DWORD )( pstACPI->qwLocalAPICAddress & 0xFFFFFFFFULL );
         gs_stACPICompatMPHeader.wEntryCount = 0;
 
-        MemSet( &gs_stACPICompatIOAPICEntry, 0, sizeof( gs_stACPICompatIOAPICEntry ) );
+        memset( &gs_stACPICompatIOAPICEntry, 0, sizeof( gs_stACPICompatIOAPICEntry ) );
         gs_stACPICompatIOAPICEntry.bEntryType = MP_ENTRYTYPE_IOAPIC;
         gs_stACPICompatIOAPICEntry.bIOAPICID = pstACPI->bIOAPICID;
         gs_stACPICompatIOAPICEntry.dwMemoryMapAddress =
@@ -136,12 +136,12 @@ BOOL AnalysisMPConfigurationTable( void )
         if( InitializeACPI() == TRUE )
         {
             ACPIINFO* pstACPI = GetACPIInfo();
-            MemSet( &gs_stACPICompatMPHeader, 0, sizeof( gs_stACPICompatMPHeader ) );
-            MemCpy( gs_stACPICompatMPHeader.vcSignature, "PCMP", 4 );
+            memset( &gs_stACPICompatMPHeader, 0, sizeof( gs_stACPICompatMPHeader ) );
+            memcpy( gs_stACPICompatMPHeader.vcSignature, "PCMP", 4 );
             gs_stACPICompatMPHeader.dwMemoryMapIOAddressOfLocalAPIC =
                 ( DWORD )( pstACPI->qwLocalAPICAddress & 0xFFFFFFFFULL );
 
-            MemSet( &gs_stACPICompatIOAPICEntry, 0, sizeof( gs_stACPICompatIOAPICEntry ) );
+            memset( &gs_stACPICompatIOAPICEntry, 0, sizeof( gs_stACPICompatIOAPICEntry ) );
             gs_stACPICompatIOAPICEntry.bEntryType = MP_ENTRYTYPE_IOAPIC;
             gs_stACPICompatIOAPICEntry.bIOAPICID = pstACPI->bIOAPICID;
             gs_stACPICompatIOAPICEntry.dwMemoryMapAddress =
@@ -196,8 +196,8 @@ BOOL AnalysisMPConfigurationTable( void )
             // 버스 엔트리이면 ISA 버스인지 확인하여 저장
         case MP_ENTRYTYPE_BUS:
             pstBusEntry = ( BUSENTRY* ) qwEntryAddress;
-            if( MemCmp( pstBusEntry->vcBusTypeString, MP_BUS_TYPESTRING_ISA,
-                    kStrLen( MP_BUS_TYPESTRING_ISA ) ) == 0 )
+            if( memcmp( pstBusEntry->vcBusTypeString, MP_BUS_TYPESTRING_ISA,
+                    strlen( MP_BUS_TYPESTRING_ISA ) ) == 0 )
             {
                 gs_stMPConfigurationManager.bISABusID = pstBusEntry->bBusID;
             }
@@ -252,124 +252,124 @@ void PrintMPConfigurationTable( void )
     //==========================================================================
     // MP 설정 테이블 처리 함수를 먼저 호출하여 시스템 처리에 필요한 정보를 저장
     //==========================================================================
-    Printf( "================ MP Configuration Table Summary ================\n" );
+    printf( "================ MP Configuration Table Summary ================\n" );
     pstMPConfigurationManager = kGetMPConfigurationManager();
     if( IsACPIAvailable() == TRUE )
     {
         ACPIINFO* pstACPI = GetACPIInfo();
-        Printf( "[UEFI ACPI MADT Mode]\n" );
-        Printf( "RSDP Address : 0x%Q\n", pstACPI->qwRSDPAddress );
-        Printf( "Local APIC Base : 0x%Q\n", pstACPI->qwLocalAPICAddress );
-        Printf( "I/O APIC Base : 0x%Q (ID=%d, GSI Base=%d)\n",
+        printf( "[UEFI ACPI MADT Mode]\n" );
+        printf( "RSDP Address : 0x%Q\n", pstACPI->qwRSDPAddress );
+        printf( "Local APIC Base : 0x%Q\n", pstACPI->qwLocalAPICAddress );
+        printf( "I/O APIC Base : 0x%Q (ID=%d, GSI Base=%d)\n",
                 pstACPI->qwIOAPICAddress, pstACPI->bIOAPICID, pstACPI->dwIOAPICGSIBase );
-        Printf( "Processor Count : %d\n", pstACPI->iProcessorCount );
+        printf( "Processor Count : %d\n", pstACPI->iProcessorCount );
         for( i = 0 ; i < pstACPI->iProcessorCount ; i++ )
         {
-            Printf( "  CPU[%d] Local APIC ID = %d\n", i, ( int ) pstACPI->vdwAPICIDs[ i ] );
+            printf( "  CPU[%d] Local APIC ID = %d\n", i, ( int ) pstACPI->vdwAPICIDs[ i ] );
         }
         return ;
     }
     if( ( pstMPConfigurationManager->qwBaseEntryStartAddress == 0 ) &&
         ( AnalysisMPConfigurationTable() == 0 ) )
     {
-        Printf( "MP Configuration Table Analysis Fail\n" );
+        printf( "MP Configuration Table Analysis Fail\n" );
         return ;
     }
-    Printf( "MP Configuration Table Analysis Success\n" );
+    printf( "MP Configuration Table Analysis Success\n" );
     
-    Printf( "MP Floating Pointer Address : 0x%Q\n", 
+    printf( "MP Floating Pointer Address : 0x%Q\n", 
             pstMPConfigurationManager->pstMPFloatingPointer );
-    Printf( "PIC Mode Support : %d\n", pstMPConfigurationManager->bUsePICMode );
-    Printf( "MP Configuration Table Header Address : 0x%Q\n",
+    printf( "PIC Mode Support : %d\n", pstMPConfigurationManager->bUsePICMode );
+    printf( "MP Configuration Table Header Address : 0x%Q\n",
             pstMPConfigurationManager->pstMPConfigurationTableHeader );
-    Printf( "Base MP Configuration Table Entry Start Address : 0x%Q\n",
+    printf( "Base MP Configuration Table Entry Start Address : 0x%Q\n",
             pstMPConfigurationManager->qwBaseEntryStartAddress );
-    Printf( "Processor Count : %d\n", pstMPConfigurationManager->iProcessorCount );
-    Printf( "ISA Bus ID : %d\n", pstMPConfigurationManager->bISABusID );
+    printf( "Processor Count : %d\n", pstMPConfigurationManager->iProcessorCount );
+    printf( "ISA Bus ID : %d\n", pstMPConfigurationManager->bISABusID );
 
-    Printf( "Press any key to continue... ('q' is exit) : " );
+    printf( "Press any key to continue... ('q' is exit) : " );
     if( GetCh() == 'q' )
     {
-        Printf( "\n" );
+        printf( "\n" );
         return ;
     }
-    Printf( "\n" );            
+    printf( "\n" );            
     
     //==========================================================================
     // MP 플로팅 포인터 정보를 출력
     //==========================================================================
-    Printf( "=================== MP Floating Pointer ===================\n" );
+    printf( "=================== MP Floating Pointer ===================\n" );
     pstMPFloatingPointer = pstMPConfigurationManager->pstMPFloatingPointer;
-    MemCpy( vcStringBuffer, pstMPFloatingPointer->vcSignature, 4 );
+    memcpy( vcStringBuffer, pstMPFloatingPointer->vcSignature, 4 );
     vcStringBuffer[ 4 ] = '\0';
-    Printf( "Signature : %s\n", vcStringBuffer );
-    Printf( "MP Configuration Table Address : 0x%Q\n", 
+    printf( "Signature : %s\n", vcStringBuffer );
+    printf( "MP Configuration Table Address : 0x%Q\n", 
             pstMPFloatingPointer->dwMPConfigurationTableAddress );
-    Printf( "Length : %d * 16 Byte\n", pstMPFloatingPointer->bLength );
-    Printf( "Version : %d\n", pstMPFloatingPointer->bRevision );
-    Printf( "CheckSum : 0x%X\n", pstMPFloatingPointer->bCheckSum );
-    Printf( "Feature Byte 1 : 0x%X ", pstMPFloatingPointer->vbMPFeatureByte[ 0 ] );
+    printf( "Length : %d * 16 Byte\n", pstMPFloatingPointer->bLength );
+    printf( "Version : %d\n", pstMPFloatingPointer->bRevision );
+    printf( "CheckSum : 0x%X\n", pstMPFloatingPointer->bCheckSum );
+    printf( "Feature Byte 1 : 0x%X ", pstMPFloatingPointer->vbMPFeatureByte[ 0 ] );
     // MP 설정 테이블 사용 여부 출력
     if( pstMPFloatingPointer->vbMPFeatureByte[ 0 ] == 0 )
     {
-        Printf( "(Use MP Configuration Table)\n" );
+        printf( "(Use MP Configuration Table)\n" );
     }
     else
     {
-        Printf( "(Use Default Configuration)\n" );
+        printf( "(Use Default Configuration)\n" );
     }    
     // PIC 모드 지원 여부 출력
-    Printf( "Feature Byte 2 : 0x%X ", pstMPFloatingPointer->vbMPFeatureByte[ 1 ] );
+    printf( "Feature Byte 2 : 0x%X ", pstMPFloatingPointer->vbMPFeatureByte[ 1 ] );
     if( pstMPFloatingPointer->vbMPFeatureByte[ 2 ] & 
             MP_FLOATINGPOINTER_FEATUREBYTE2_PICMODE )
     {
-        Printf( "(PIC Mode Support)\n" );
+        printf( "(PIC Mode Support)\n" );
     }
     else
     {
-        Printf( "(Virtual Wire Mode Support)\n" );
+        printf( "(Virtual Wire Mode Support)\n" );
     }
     
     //==========================================================================
     // MP 설정 테이블 헤더 정보를 출력
     //==========================================================================
-    Printf( "\n=============== MP Configuration Table Header ===============\n" );
+    printf( "\n=============== MP Configuration Table Header ===============\n" );
     pstMPTableHeader = pstMPConfigurationManager->pstMPConfigurationTableHeader;
-    MemCpy( vcStringBuffer, pstMPTableHeader->vcSignature, 4 );
+    memcpy( vcStringBuffer, pstMPTableHeader->vcSignature, 4 );
     vcStringBuffer[ 4 ] = '\0';
-    Printf( "Signature : %s\n", vcStringBuffer );
-    Printf( "Length : %d Byte\n", pstMPTableHeader->wBaseTableLength );
-    Printf( "Version : %d\n", pstMPTableHeader->bRevision );
-    Printf( "CheckSum : 0x%X\n", pstMPTableHeader->bCheckSum );
-    MemCpy( vcStringBuffer, pstMPTableHeader->vcOEMIDString, 8 );
+    printf( "Signature : %s\n", vcStringBuffer );
+    printf( "Length : %d Byte\n", pstMPTableHeader->wBaseTableLength );
+    printf( "Version : %d\n", pstMPTableHeader->bRevision );
+    printf( "CheckSum : 0x%X\n", pstMPTableHeader->bCheckSum );
+    memcpy( vcStringBuffer, pstMPTableHeader->vcOEMIDString, 8 );
     vcStringBuffer[ 8 ] = '\0';
-    Printf( "OEM ID String : %s\n", vcStringBuffer );
-    MemCpy( vcStringBuffer, pstMPTableHeader->vcProductIDString, 12 );
+    printf( "OEM ID String : %s\n", vcStringBuffer );
+    memcpy( vcStringBuffer, pstMPTableHeader->vcProductIDString, 12 );
     vcStringBuffer[ 12 ] = '\0';
-    Printf( "Product ID String : %s\n", vcStringBuffer );
-    Printf( "OEM Table Pointer : 0x%X\n", 
+    printf( "Product ID String : %s\n", vcStringBuffer );
+    printf( "OEM Table Pointer : 0x%X\n", 
              pstMPTableHeader->dwOEMTablePointerAddress );
-    Printf( "OEM Table Size : %d Byte\n", pstMPTableHeader->wOEMTableSize );
-    Printf( "Entry Count : %d\n", pstMPTableHeader->wEntryCount );
-    Printf( "Memory Mapped I/O Address Of Local APIC : 0x%X\n",
+    printf( "OEM Table Size : %d Byte\n", pstMPTableHeader->wOEMTableSize );
+    printf( "Entry Count : %d\n", pstMPTableHeader->wEntryCount );
+    printf( "Memory Mapped I/O Address Of Local APIC : 0x%X\n",
             pstMPTableHeader->dwMemoryMapIOAddressOfLocalAPIC );
-    Printf( "Extended Table Length : %d Byte\n", 
+    printf( "Extended Table Length : %d Byte\n", 
             pstMPTableHeader->wExtendedTableLength );
-    Printf( "Extended Table Checksum : 0x%X\n", 
+    printf( "Extended Table Checksum : 0x%X\n", 
             pstMPTableHeader->bExtendedTableChecksum );
     
-    Printf( "Press any key to continue... ('q' is exit) : " );
+    printf( "Press any key to continue... ('q' is exit) : " );
     if( GetCh() == 'q' )
     {
-        Printf( "\n" );
+        printf( "\n" );
         return ;
     }
-    Printf( "\n" );
+    printf( "\n" );
     
     //==========================================================================
     // 기본 MP 설정 테이블 엔트리 정보를 출력
     //==========================================================================
-    Printf( "\n============= Base MP Configuration Table Entry =============\n" );
+    printf( "\n============= Base MP Configuration Table Entry =============\n" );
     qwBaseEntryAddress = pstMPFloatingPointer->dwMPConfigurationTableAddress + 
         sizeof( MPCONFIGURATIONTABLEHEADER );
     for( i = 0 ; i < pstMPTableHeader->wEntryCount ; i++ )
@@ -380,30 +380,30 @@ void PrintMPConfigurationTable( void )
             // 프로세스 엔트리 정보 출력
         case MP_ENTRYTYPE_PROCESSOR:
             pstProcessorEntry = ( PROCESSORENTRY* ) qwBaseEntryAddress;
-            Printf( "Entry Type : Processor\n" );
-            Printf( "Local APIC ID : %d\n", pstProcessorEntry->bLocalAPICID );
-            Printf( "Local APIC Version : 0x%X\n", pstProcessorEntry->bLocalAPICVersion );
-            Printf( "CPU Flags : 0x%X ", pstProcessorEntry->bCPUFlags );
+            printf( "Entry Type : Processor\n" );
+            printf( "Local APIC ID : %d\n", pstProcessorEntry->bLocalAPICID );
+            printf( "Local APIC Version : 0x%X\n", pstProcessorEntry->bLocalAPICVersion );
+            printf( "CPU Flags : 0x%X ", pstProcessorEntry->bCPUFlags );
             // Enable/Disable 출력
             if( pstProcessorEntry->bCPUFlags & MP_PROCESSOR_CPUFLAGS_ENABLE )
             {
-                Printf( "(Enable, " );
+                printf( "(Enable, " );
             }
             else
             {
-                Printf( "(Disable, " );
+                printf( "(Disable, " );
             }
             // BSP/AP 출력
             if( pstProcessorEntry->bCPUFlags & MP_PROCESSOR_CPUFLAGS_BSP )
             {
-                Printf( "BSP)\n" );
+                printf( "BSP)\n" );
             }
             else
             {
-                Printf( "AP)\n" );
+                printf( "AP)\n" );
             }            
-            Printf( "CPU Signature : 0x%X\n", pstProcessorEntry->vbCPUSignature );
-            Printf( "Feature Flags : 0x%X\n\n", pstProcessorEntry->dwFeatureFlags );
+            printf( "CPU Signature : 0x%X\n", pstProcessorEntry->vbCPUSignature );
+            printf( "Feature Flags : 0x%X\n\n", pstProcessorEntry->dwFeatureFlags );
 
             // 프로세스 엔트리의 크기만큼 어드레스를 증가시켜 다음 엔트리로 이동
             qwBaseEntryAddress += sizeof( PROCESSORENTRY );
@@ -412,11 +412,11 @@ void PrintMPConfigurationTable( void )
             // 버스 엔트리 정보 출력
         case MP_ENTRYTYPE_BUS:
             pstBusEntry = ( BUSENTRY* ) qwBaseEntryAddress;
-            Printf( "Entry Type : Bus\n" );
-            Printf( "Bus ID : %d\n", pstBusEntry->bBusID );
-            MemCpy( vcStringBuffer, pstBusEntry->vcBusTypeString, 6 );
+            printf( "Entry Type : Bus\n" );
+            printf( "Bus ID : %d\n", pstBusEntry->bBusID );
+            memcpy( vcStringBuffer, pstBusEntry->vcBusTypeString, 6 );
             vcStringBuffer[ 6 ] = '\0';
-            Printf( "Bus Type String : %s\n\n", vcStringBuffer );
+            printf( "Bus Type String : %s\n\n", vcStringBuffer );
             
             // 버스 엔트리의 크기만큼 어드레스를 증가시켜 다음 엔트리로 이동
             qwBaseEntryAddress += sizeof( BUSENTRY );
@@ -425,20 +425,20 @@ void PrintMPConfigurationTable( void )
             // I/O APIC 엔트리
         case MP_ENTRYTYPE_IOAPIC:
             pstIOAPICEntry = ( IOAPICENTRY* ) qwBaseEntryAddress;
-            Printf( "Entry Type : I/O APIC\n" );
-            Printf( "I/O APIC ID : %d\n", pstIOAPICEntry->bIOAPICID );
-            Printf( "I/O APIC Version : 0x%X\n", pstIOAPICEntry->bIOAPICVersion );
-            Printf( "I/O APIC Flags : 0x%X ", pstIOAPICEntry->bIOAPICFlags );
+            printf( "Entry Type : I/O APIC\n" );
+            printf( "I/O APIC ID : %d\n", pstIOAPICEntry->bIOAPICID );
+            printf( "I/O APIC Version : 0x%X\n", pstIOAPICEntry->bIOAPICVersion );
+            printf( "I/O APIC Flags : 0x%X ", pstIOAPICEntry->bIOAPICFlags );
             // Enable/Disable 출력
             if( pstIOAPICEntry->bIOAPICFlags == 1 )
             {
-                Printf( "(Enable)\n" );
+                printf( "(Enable)\n" );
             }
             else
             {
-                Printf( "(Disable)\n" );
+                printf( "(Disable)\n" );
             }
-            Printf( "Memory Mapped I/O Address : 0x%X\n\n", 
+            printf( "Memory Mapped I/O Address : 0x%X\n\n", 
                     pstIOAPICEntry->dwMemoryMapAddress );
 
             // I/O APIC 엔트리의 크기만큼 어드레스를 증가시켜 다음 엔트리로 이동
@@ -449,19 +449,19 @@ void PrintMPConfigurationTable( void )
         case MP_ENTRYTYPE_IOINTERRUPTASSIGNMENT:
             pstIOAssignmentEntry = ( IOINTERRUPTASSIGNMENTENTRY* ) 
                 qwBaseEntryAddress;
-            Printf( "Entry Type : I/O Interrupt Assignment\n" );
-            Printf( "Interrupt Type : 0x%X ", pstIOAssignmentEntry->bInterruptType );
+            printf( "Entry Type : I/O Interrupt Assignment\n" );
+            printf( "Interrupt Type : 0x%X ", pstIOAssignmentEntry->bInterruptType );
             // 인터럽트 타입 출력
-            Printf( "(%s)\n", vpcInterruptType[ pstIOAssignmentEntry->bInterruptType ] );
-            Printf( "I/O Interrupt Flags : 0x%X ", pstIOAssignmentEntry->wInterruptFlags );
+            printf( "(%s)\n", vpcInterruptType[ pstIOAssignmentEntry->bInterruptType ] );
+            printf( "I/O Interrupt Flags : 0x%X ", pstIOAssignmentEntry->wInterruptFlags );
             // 극성과 트리거 모드 출력
-            Printf( "(%s, %s)\n", vpcInterruptFlagsPO[ pstIOAssignmentEntry->wInterruptFlags & 0x03 ], 
+            printf( "(%s, %s)\n", vpcInterruptFlagsPO[ pstIOAssignmentEntry->wInterruptFlags & 0x03 ], 
                     vpcInterruptFlagsEL[ ( pstIOAssignmentEntry->wInterruptFlags >> 2 ) & 0x03 ] );
-            Printf( "Source BUS ID : %d\n", pstIOAssignmentEntry->bSourceBUSID );
-            Printf( "Source BUS IRQ : %d\n", pstIOAssignmentEntry->bSourceBUSIRQ );
-            Printf( "Destination I/O APIC ID : %d\n", 
+            printf( "Source BUS ID : %d\n", pstIOAssignmentEntry->bSourceBUSID );
+            printf( "Source BUS IRQ : %d\n", pstIOAssignmentEntry->bSourceBUSIRQ );
+            printf( "Destination I/O APIC ID : %d\n", 
                      pstIOAssignmentEntry->bDestinationIOAPICID );
-            Printf( "Destination I/O APIC INTIN : %d\n\n", 
+            printf( "Destination I/O APIC INTIN : %d\n\n", 
                      pstIOAssignmentEntry->bDestinationIOAPICINTIN );
 
             // I/O 인터럽트 지정 엔트리의 크기만큼 어드레스를 증가시켜 다음 엔트리로 이동
@@ -472,19 +472,19 @@ void PrintMPConfigurationTable( void )
         case MP_ENTRYTYPE_LOCALINTERRUPTASSIGNMENT:
             pstLocalAssignmentEntry = ( LOCALINTERRUPTASSIGNMENTENTRY* )
                 qwBaseEntryAddress;
-            Printf( "Entry Type : Local Interrupt Assignment\n" );
-            Printf( "Interrupt Type : 0x%X ", pstLocalAssignmentEntry->bInterruptType );
+            printf( "Entry Type : Local Interrupt Assignment\n" );
+            printf( "Interrupt Type : 0x%X ", pstLocalAssignmentEntry->bInterruptType );
             // 인터럽트 타입 출력
-            Printf( "(%s)\n", vpcInterruptType[ pstLocalAssignmentEntry->bInterruptType ] );
-            Printf( "I/O Interrupt Flags : 0x%X ", pstLocalAssignmentEntry->wInterruptFlags );
+            printf( "(%s)\n", vpcInterruptType[ pstLocalAssignmentEntry->bInterruptType ] );
+            printf( "I/O Interrupt Flags : 0x%X ", pstLocalAssignmentEntry->wInterruptFlags );
             // 극성과 트리거 모드 출력
-            Printf( "(%s, %s)\n", vpcInterruptFlagsPO[ pstLocalAssignmentEntry->wInterruptFlags & 0x03 ], 
+            printf( "(%s, %s)\n", vpcInterruptFlagsPO[ pstLocalAssignmentEntry->wInterruptFlags & 0x03 ], 
                     vpcInterruptFlagsEL[ ( pstLocalAssignmentEntry->wInterruptFlags >> 2 ) & 0x03 ] );
-            Printf( "Source BUS ID : %d\n", pstLocalAssignmentEntry->bSourceBUSID );
-            Printf( "Source BUS IRQ : %d\n", pstLocalAssignmentEntry->bSourceBUSIRQ );
-            Printf( "Destination Local APIC ID : %d\n", 
+            printf( "Source BUS ID : %d\n", pstLocalAssignmentEntry->bSourceBUSID );
+            printf( "Source BUS IRQ : %d\n", pstLocalAssignmentEntry->bSourceBUSIRQ );
+            printf( "Destination Local APIC ID : %d\n", 
                      pstLocalAssignmentEntry->bDestinationLocalAPICID );
-            Printf( "Destination Local APIC LINTIN : %d\n\n", 
+            printf( "Destination Local APIC LINTIN : %d\n\n", 
                      pstLocalAssignmentEntry->bDestinationLocalAPICLINTIN );
             
             // 로컬 인터럽트 지정 엔트리의 크기만큼 어드레스를 증가시켜 다음 엔트리로 이동
@@ -492,20 +492,20 @@ void PrintMPConfigurationTable( void )
             break;
             
         default :
-            Printf( "Unknown Entry Type. %d\n", bEntryType );
+            printf( "Unknown Entry Type. %d\n", bEntryType );
             break;
         }
 
         // 3개를 출력하고 나면 키 입력을 대기
         if( ( i != 0 ) && ( ( ( i + 1 ) % 3 ) == 0 ) )
         {
-            Printf( "Press any key to continue... ('q' is exit) : " );
+            printf( "Press any key to continue... ('q' is exit) : " );
             if( GetCh() == 'q' )
             {
-                Printf( "\n" );
+                printf( "\n" );
                 return ;
             }
-            Printf( "\n" );            
+            printf( "\n" );            
         }        
     }
 }

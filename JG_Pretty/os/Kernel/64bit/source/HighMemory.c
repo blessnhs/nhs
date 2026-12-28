@@ -67,7 +67,7 @@ void InitializeHighMemory( void )
     gs_stHigh.pbOrder = ( BYTE* )( gs_stHigh.pdwPrev + qwUnits );
     gs_stHigh.qwBase = qwStart + qwMeta;
     gs_stHigh.dwUnits = ( DWORD )( ( qwSize - qwMeta ) >> HM_SHIFT );
-    MemSet( gs_stHigh.pbOrder, HM_INSIDE, ( int ) qwUnits );
+    memset( gs_stHigh.pbOrder, HM_INSIDE, ( int ) qwUnits );
     for( u = 0 ; u < gs_stHigh.dwUnits ; u += 1U << k )
     {
         for( k = HM_ORDERS - 1 ; ( u & ( ( 1U << k ) - 1 ) ) != 0 || ( QWORD ) u + ( 1U << k ) > gs_stHigh.dwUnits ; k-- ) ;

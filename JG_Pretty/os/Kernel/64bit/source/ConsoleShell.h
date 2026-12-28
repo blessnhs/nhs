@@ -10,7 +10,7 @@
 #define __CONSOLESHELL_H__
 
 #include "Types.h"
-#include "fat32/fat_filelib.h"
+#include "FAT32/fat_filelib.h"
 ////////////////////////////////////////////////////////////////////////////////
 //
 // 매크로

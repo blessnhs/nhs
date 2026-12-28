@@ -3,7 +3,7 @@
 #include "../Synchronization.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
-#include "../console.h"
+#include "../Console.h"
 
 #define ETH_RX_RING_SLOTS 3072	/* One full TCP window (4MB) of 1500 byte frames */
 #define ETH_RX_SLOT_SIZE  2048
@@ -41,7 +41,7 @@ netdev_t *netdev_create (mac_addr_t addr_mac, unsigned (*read) (char *, unsigned
 
 	dev = (struct netdev_t *) NEW (sizeof (struct netdev_t));
 	if (!dev) {
-		Printf ("netdev_create new fail \n");
+		printf ("netdev_create new fail \n");
 		return 0;
 	}
 
@@ -50,13 +50,13 @@ netdev_t *netdev_create (mac_addr_t addr_mac, unsigned (*read) (char *, unsigned
 
 	dev->name = (char *) NEW (sizeof (unsigned char) * 16);
 	if (!dev->name) {
-		Printf ("netdev_create !dev->name fail \n");
+		printf ("netdev_create !dev->name fail \n");
 		DEL (dev);
 		return 0;
 	}
 
 	memset (dev->name, 0, 16);
-	SPrintf (dev->name, "eth%d", netdev_count);
+	sprintf (dev->name, "eth%d", netdev_count);
 
 	dev->base_addr = addr_io;
 	dev->read = read;
@@ -73,7 +73,7 @@ netdev_t *netdev_create (mac_addr_t addr_mac, unsigned (*read) (char *, unsigned
 	dev->queue_tx_list.prev = &dev->queue_tx_list;
 
 	if (!netif_create (dev)) {
-		Printf ("netdev_create !netif_create fail \n");
+		printf ("netdev_create !netif_create fail \n");
 		DEL (dev->name);
 		DEL (dev);
 		return 0;

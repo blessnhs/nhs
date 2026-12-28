@@ -8,7 +8,7 @@
 
 #include "CacheManager.h"
 #include "DynamicMemory.h"
-#include "fat32/fat_defs.h"
+#include "FAT32/fat_defs.h"
 // 파일 시스템 캐시 자료구조
 static CACHEMANAGER gs_stCacheManager;
 
@@ -20,7 +20,7 @@ BOOL InitializeCacheManager( void )
     int i;
     
     // 자료구조 초기화
-    MemSet( &gs_stCacheManager, 0, sizeof( gs_stCacheManager ) );
+    memset( &gs_stCacheManager, 0, sizeof( gs_stCacheManager ) );
     
     // 접근 시간 초기화
     gs_stCacheManager.vdwAccessTime[ CACHE_CLUSTERLINKTABLEAREA ] = 0;
@@ -190,11 +190,11 @@ static void CutDownAccessTime( int iCacheTableIndex )
                 bSorted = FALSE;
 
                 // i번째 캐시와 i+1번째 캐시를 교환
-                MemCpy( &stTemp, &( pstCacheBuffer[ i ] ), 
+                memcpy( &stTemp, &( pstCacheBuffer[ i ] ), 
                         sizeof( CACHEBUFFER ) );
-                MemCpy( &( pstCacheBuffer[ i ] ), &( pstCacheBuffer[ i + 1 ] ), 
+                memcpy( &( pstCacheBuffer[ i ] ), &( pstCacheBuffer[ i + 1 ] ), 
                         sizeof( CACHEBUFFER ) );
-                MemCpy( &( pstCacheBuffer[ i + 1 ] ), &stTemp, 
+                memcpy( &( pstCacheBuffer[ i + 1 ] ), &stTemp, 
                         sizeof( CACHEBUFFER ) );
             }
         }
@@ -260,7 +260,7 @@ CACHEBUFFER* GetVictimInCacheBuffer( int iCacheTableIndex )
     // 캐시 버퍼를 찾지 못하면 문제가 발생한 것임
     if( iOldIndex == -1 )
     {
-        Printf( "Cache Buffer Find Error\n" );
+        printf( "Cache Buffer Find Error\n" );
         
         return NULL;
     }

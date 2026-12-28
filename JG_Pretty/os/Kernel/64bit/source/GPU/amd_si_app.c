@@ -107,7 +107,7 @@ DWORD AMD_SI_App_Alloc(void* owner, DWORD bytes, DWORD* va)
         return 0;
     }
     m->addr = (DWORD)(((QWORD)m->raw + 4095ULL) & ~4095ULL);
-    MemSet((void*)(QWORD)m->addr, 0, (int)size);
+    memset((void*)(QWORD)m->addr, 0, (int)size);
     Lock(&gs_lock);
     ok = app_place(&gs_pcMem, m, 0, PC_SPACE, 4096);        /* one page behind each leads nowhere */
     if (ok) { *va = AMD_SI_3D_Base() + (DWORD)m->at; AMD_SI_3D_Map(*va, size >> 12, m->addr); }

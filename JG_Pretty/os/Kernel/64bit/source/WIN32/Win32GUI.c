@@ -712,7 +712,7 @@ static W32_HDC WIN32_ABI w32_CreateCompatibleDC(W32_HDC hdc)
     {
         if (!pProc->dcs[i].used)
         {
-            MemSet(&pProc->dcs[i], 0, sizeof(WIN32_DC));
+            memset(&pProc->dcs[i], 0, sizeof(WIN32_DC));
             pProc->dcs[i].used = TRUE;
             pProc->dcs[i].isMemDC = TRUE;
             pProc->dcs[i].winIdx = -1;
@@ -750,7 +750,7 @@ static W32_HBITMAP WIN32_ABI w32_CreateCompatibleBitmap(W32_HDC hdc, int cx, int
 
     DWORD* px = (DWORD*)AllocateMemory((QWORD)cx * (QWORD)cy * 4ULL);
     if (!px) return NULL;
-    MemSet(px, 0xFF, cx * cy * 4);
+    memset(px, 0xFF, cx * cy * 4);
 
     pProc->bitmaps[bi].used = TRUE;
     pProc->bitmaps[bi].w = cx;
@@ -903,7 +903,7 @@ static W32_BOOL WIN32_ABI w32_BitBlt(W32_HDC hdcDst, int x, int y, int cx, int c
                     if (dx + w > winW)   w = winW - dx;
                     if (w > 0)
                     {
-                        MemCpy(pstWindow->pstWindowBuffer + (QWORD)dy * (QWORD)winW + dx,
+                        memcpy(pstWindow->pstWindowBuffer + (QWORD)dy * (QWORD)winW + dx,
                                sbm->pixels + (QWORD)sy * (QWORD)sbm->w + sx,
                                (QWORD)w * sizeof(COLOR));
                     }
@@ -1232,7 +1232,7 @@ static WORD WIN32_ABI w32_RegisterClassW(const W32_WNDCLASSW* lpWC)
     char cls[64];
     Win32_WideToAscii(lpWC->lpszClassName, cls, sizeof(cls));
     W32_WNDCLASSA a;
-    MemSet(&a, 0, sizeof(a));
+    memset(&a, 0, sizeof(a));
     a.style = lpWC->style; a.lpfnWndProc = lpWC->lpfnWndProc;
     a.hInstance = lpWC->hInstance; a.hbrBackground = lpWC->hbrBackground;
     a.lpszClassName = cls;
@@ -1243,7 +1243,7 @@ static WORD WIN32_ABI w32_RegisterClassExA(const W32_WNDCLASSEXA* lpWC)
 {
     if (!lpWC) return 0;
     W32_WNDCLASSA wc;
-    MemSet(&wc, 0, sizeof(wc));
+    memset(&wc, 0, sizeof(wc));
     wc.style = lpWC->style; wc.lpfnWndProc = lpWC->lpfnWndProc;
     wc.hInstance = lpWC->hInstance; wc.hbrBackground = lpWC->hbrBackground;
     wc.lpszClassName = lpWC->lpszClassName;
@@ -1256,7 +1256,7 @@ static WORD WIN32_ABI w32_RegisterClassExW(const W32_WNDCLASSEXW* lpWC)
     char cls[64];
     Win32_WideToAscii(lpWC->lpszClassName, cls, sizeof(cls));
     W32_WNDCLASSA wc;
-    MemSet(&wc, 0, sizeof(wc));
+    memset(&wc, 0, sizeof(wc));
     wc.style = lpWC->style; wc.lpfnWndProc = lpWC->lpfnWndProc;
     wc.hInstance = lpWC->hInstance; wc.hbrBackground = lpWC->hbrBackground;
     wc.lpszClassName = cls;
@@ -1332,7 +1332,7 @@ static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpCla
         if (ci < 0) return NULL;
 
         WIN32_CONTROL* c = &pProc->controls[ci];
-        MemSet(c, 0, sizeof(WIN32_CONTROL));
+        memset(c, 0, sizeof(WIN32_CONTROL));
         c->used = TRUE;
         c->ctrlType = ctrlType;
         c->ctrlId = (int)(QWORD)hMenu;
@@ -1347,14 +1347,14 @@ static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpCla
             c->multiText = (char*)AllocateMemory(WIN32_EDIT_MAX_BYTES);
             if (c->multiText)
             {
-                MemSet(c->multiText, 0, WIN32_EDIT_MAX_BYTES);
+                memset(c->multiText, 0, WIN32_EDIT_MAX_BYTES);
                 if (lpWindowName) g_strncpy(c->multiText, lpWindowName, WIN32_EDIT_MAX_BYTES);
             }
             c->focused = TRUE; // auto-focus primary multiline editor (like Notepad!)
         }
 
         WIN32_WINDOW* pW = &pProc->windows[wi];
-        MemSet(pW, 0, sizeof(WIN32_WINDOW));
+        memset(pW, 0, sizeof(WIN32_WINDOW));
         pW->used = TRUE; pW->isChild = TRUE; pW->ctrlIdx = ci; pW->jgWinId = WINDOW_INVALIDID;
         pProc->windows[pi].needsPaint = TRUE;
         return idx_to_hwnd(wi);
@@ -1389,7 +1389,7 @@ static W32_HWND WIN32_ABI w32_CreateWindowExA(DWORD dwExStyle, const char* lpCla
     if (y < 10) y = 10;
 
     WIN32_WINDOW* pWin = &pProc->windows[wi];
-    MemSet(pWin, 0, sizeof(WIN32_WINDOW));
+    memset(pWin, 0, sizeof(WIN32_WINDOW));
     pWin->used = TRUE; pWin->isChild = FALSE; pWin->wndProc = wndProc;
     pWin->x = x; pWin->y = y; pWin->w = w; pWin->h = h;
     pWin->clientW = w - 4; pWin->clientH = h - WINDOW_TITLEBAR_HEIGHT - 2;
@@ -1755,7 +1755,7 @@ static W32_HDC WIN32_ABI w32_GetDC(W32_HWND hwnd)
     {
         if (!pProc->dcs[i].used)
         {
-            MemSet(&pProc->dcs[i], 0, sizeof(WIN32_DC));
+            memset(&pProc->dcs[i], 0, sizeof(WIN32_DC));
             pProc->dcs[i].used = TRUE;
             pProc->dcs[i].isMemDC = FALSE;
             pProc->dcs[i].winIdx = wi;
@@ -1803,7 +1803,7 @@ static W32_HDC WIN32_ABI w32_BeginPaint(W32_HWND hwnd, W32_PAINTSTRUCT* lpPaint)
     int wi = hwnd_to_idx(hwnd);
     if (!pProc || wi < 0 || !pProc->windows[wi].used || !lpPaint) return NULL;
     WIN32_WINDOW* pWin = &pProc->windows[wi];
-    MemSet(lpPaint, 0, sizeof(W32_PAINTSTRUCT));
+    memset(lpPaint, 0, sizeof(W32_PAINTSTRUCT));
     lpPaint->hdc = w32_GetDC(hwnd);
     lpPaint->fErase = 1;
     lpPaint->rcPaint.left = 0; lpPaint->rcPaint.top = 0;
@@ -1898,7 +1898,7 @@ static void WIN32_ABI w32_PostQuitMessage(int nExitCode)
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     if (!pProc) return;
     W32_MSG m;
-    MemSet(&m, 0, sizeof(m));
+    memset(&m, 0, sizeof(m));
     m.message = W32_WM_QUIT; m.wParam = (W32_WPARAM)nExitCode;
     Win32_PostQueueMsg(pProc, &m);
 }
@@ -1909,7 +1909,7 @@ static W32_BOOL WIN32_ABI w32_PostMessageA(W32_HWND hwnd, W32_UINT msg,
     WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
     if (!pProc) return 0;
     W32_MSG m;
-    MemSet(&m, 0, sizeof(m));
+    memset(&m, 0, sizeof(m));
     m.hwnd = hwnd; m.message = msg; m.wParam = wParam; m.lParam = lParam;
     m.time = (DWORD)GetTickCount();
     Win32_PostQueueMsg(pProc, &m);
@@ -2054,7 +2054,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
             {
                 if (up) pProc->keyState[W32_VK_LBUTTON] = 0;
                 pProc->fsLastX = fx; pProc->fsLastY = fy;
-                MemSet(outMsg, 0, sizeof(W32_MSG));
+                memset(outMsg, 0, sizeof(W32_MSG));
                 outMsg->hwnd = idx_to_hwnd(i);
                 outMsg->message = up ? W32_WM_LBUTTONUP : W32_WM_MOUSEMOVE;
                 outMsg->time = (DWORD)now;
@@ -2068,7 +2068,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
         }
         if (got)
         {
-            MemSet(outMsg, 0, sizeof(W32_MSG));
+            memset(outMsg, 0, sizeof(W32_MSG));
             outMsg->hwnd = idx_to_hwnd(i);
             outMsg->time = (DWORD)now;
 
@@ -2268,7 +2268,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
         if (pWin->needsPaint)
         {
             if (bRemove) pWin->needsPaint = FALSE;
-            MemSet(outMsg, 0, sizeof(W32_MSG));
+            memset(outMsg, 0, sizeof(W32_MSG));
             outMsg->hwnd = idx_to_hwnd(i);
             outMsg->message = W32_WM_PAINT;
             outMsg->time = (DWORD)now;
@@ -2282,7 +2282,7 @@ static BOOL w32_poll_jg_events(WIN32_PROCESS* pProc, W32_MSG* outMsg, BOOL bRemo
         if (pProc->timers[i].used && (now - pProc->timers[i].lastTick) >= pProc->timers[i].elapseMs)
         {
             if (bRemove) pProc->timers[i].lastTick = now;
-            MemSet(outMsg, 0, sizeof(W32_MSG));
+            memset(outMsg, 0, sizeof(W32_MSG));
             outMsg->hwnd = pProc->timers[i].hwnd;
             outMsg->message = W32_WM_TIMER;
             outMsg->wParam = pProc->timers[i].idEvent;
@@ -2318,7 +2318,7 @@ static W32_BOOL WIN32_ABI w32_GetMessageA(W32_MSG* lpMsg, W32_HWND hwnd, W32_UIN
             }
             if (!hasTopWin)
             {
-                MemSet(lpMsg, 0, sizeof(W32_MSG));
+                memset(lpMsg, 0, sizeof(W32_MSG));
                 lpMsg->message = W32_WM_QUIT;
                 return 0;
             }
@@ -2566,7 +2566,7 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
     // Where to start: the folder of the name that was given, or the folder that was asked for
     DLG_LIST* list = (DLG_LIST*)AllocateMemory(sizeof(DLG_LIST));
     if (!list) { DeleteWindow(wid); return 0; }
-    MemSet(list, 0, sizeof(*list));
+    memset(list, 0, sizeof(*list));
     char start[VFS_MAX_PATH], picked[VFS_MAX_PATH], name[VFS_MAX_PATH], result[VFS_MAX_PATH] = "";
     int nameLen, split = -1, i;
     Win32_NormalizePath((ofn->lpstrInitialDir && ofn->lpstrInitialDir[0]) ? ofn->lpstrInitialDir : "C:/", start, sizeof(start) - 1);
@@ -2634,9 +2634,9 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
                 char size[24] = "[DIR]";
                 if (!e->isDir)
                 {
-                    if (e->size < 10240) SPrintf(size, "%d B", (int)e->size);
-                    else if (e->size < (10240ULL << 10)) SPrintf(size, "%d KB", (int)(e->size >> 10));
-                    else SPrintf(size, "%d MB", (int)(e->size >> 20));
+                    if (e->size < 10240) sprintf(size, "%d B", (int)e->size);
+                    else if (e->size < (10240ULL << 10)) sprintf(size, "%d KB", (int)(e->size >> 10));
+                    else sprintf(size, "%d MB", (int)(e->size >> 20));
                 }
                 dlg_text(wid, rList.iX1 + 8, y + 2, winW - 160, fg, bg, e->name);
                 DrawText(wid, rList.iX2 - 90, y + 2, fg, bg, size, (int)strlen(size));
@@ -2707,7 +2707,7 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
                     {
                         if (strlen(list->dir) + strlen(e->name) + 2 < sizeof(start))
                         {
-                            SPrintf(start, "%s%s/", list->dir, e->name);
+                            sprintf(start, "%s%s/", list->dir, e->name);
                             dlg_open_dir(list, start);
                             needRedraw = TRUE;
                         }
@@ -2741,7 +2741,7 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
         if (go && list->sel >= 0 && list->ents[list->order[list->sel]].isDir)       // Enter on a folder
         {
             const VFS_DIRENTRY* e = &list->ents[list->order[list->sel]];
-            if (strlen(list->dir) + strlen(e->name) + 2 < sizeof(start)) { SPrintf(start, "%s%s/", list->dir, e->name); dlg_open_dir(list, start); }
+            if (strlen(list->dir) + strlen(e->name) + 2 < sizeof(start)) { sprintf(start, "%s%s/", list->dir, e->name); dlg_open_dir(list, start); }
             needRedraw = TRUE;
             continue;
         }
@@ -2757,7 +2757,7 @@ static W32_BOOL w32_run_file_dialog(W32_OPENFILENAMEA* ofn, BOOL isSave)
         // A whole path, or a name in the folder that is shown
         VFS_DIRENTRY st;
         if (picked[1] == ':' || picked[0] == '/' || picked[0] == '\\') Win32_NormalizePath(picked, result, sizeof(result));
-        else if (strlen(list->dir) + strlen(picked) < sizeof(result)) SPrintf(result, "%s%s", list->dir, picked);
+        else if (strlen(list->dir) + strlen(picked) < sizeof(result)) sprintf(result, "%s%s", list->dir, picked);
         else { note = "The path is too long."; needRedraw = TRUE; continue; }
         i = (int)strlen(result);
         if (i > 3 && result[i - 1] == '/') result[--i] = '\0';
@@ -3069,7 +3069,7 @@ static W32_MENU_OBJ* menu_pool(void)
     if (!gs_pMenuPool)
     {
         gs_pMenuPool = (W32_MENU_OBJ*)AllocateMemory(sizeof(W32_MENU_OBJ) * W32_MAX_MENUS);
-        if (gs_pMenuPool) MemSet(gs_pMenuPool, 0, sizeof(W32_MENU_OBJ) * W32_MAX_MENUS);
+        if (gs_pMenuPool) memset(gs_pMenuPool, 0, sizeof(W32_MENU_OBJ) * W32_MAX_MENUS);
     }
     return gs_pMenuPool;
 }
@@ -3090,7 +3090,7 @@ static W32_HANDLE menu_alloc(BOOL isPopup)
     {
         if (!pool[i].used)
         {
-            MemSet(&pool[i], 0, sizeof(W32_MENU_OBJ));
+            memset(&pool[i], 0, sizeof(W32_MENU_OBJ));
             pool[i].used = TRUE;
             pool[i].isPopup = isPopup;
             return (W32_HANDLE)(H_MENU_BASE + (QWORD)i);
@@ -3235,7 +3235,7 @@ static W32_BOOL WIN32_ABI w32_TrackPopupMenu(W32_HANDLE hMenu, W32_UINT uFlags, 
                            ((i == hover) ? RGB(255, 255, 255) : RGB(20, 26, 36));
                 DrawRect(wid, 2, iy, popW - 3, iy + itemH - 1, bg, TRUE);
                 char disp[52];
-                SPrintf(disp, "%s%s", (it->flags & 0x0008) ? "* " : "  ", it->text);
+                sprintf(disp, "%s%s", (it->flags & 0x0008) ? "* " : "  ", it->text);
                 DrawText(wid, 6, iy + 3, fg, bg, disp, (int)strlen(disp));
             }
             UpdateScreenByID(wid);
@@ -3312,7 +3312,7 @@ static W32_BOOL WIN32_ABI w32_GetScrollInfo(W32_HWND hwnd, int nBar, W32_SCROLLI
 }
 static W32_BOOL WIN32_ABI w32_SetScrollRange(W32_HWND hwnd, int nBar, int nMin, int nMax, W32_BOOL bRedraw)
 {
-    W32_SCROLLINFO si; MemSet(&si, 0, sizeof(si));
+    W32_SCROLLINFO si; memset(&si, 0, sizeof(si));
     si.cbSize = sizeof(si); si.fMask = 0x0001; si.nMin = nMin; si.nMax = nMax;
     w32_SetScrollInfo(hwnd, nBar, &si, bRedraw);
     return 1;
@@ -3330,7 +3330,7 @@ static int WIN32_ABI w32_SetScrollPos(W32_HWND hwnd, int nBar, int nPos, W32_BOO
     int wi = hwnd_to_idx(hwnd);
     if (wi < 0 || (nBar != 0 && nBar != 1)) return 0;
     int old = gs_vWinScroll[wi][nBar].nPos;
-    W32_SCROLLINFO si; MemSet(&si, 0, sizeof(si));
+    W32_SCROLLINFO si; memset(&si, 0, sizeof(si));
     si.cbSize = sizeof(si); si.fMask = 0x0004; si.nPos = nPos;
     w32_SetScrollInfo(hwnd, nBar, &si, bRedraw);
     return old;
@@ -3409,7 +3409,7 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
                 COLOR* dstRow = bm->pixels + (QWORD)(yDest + dy) * (QWORD)bm->w;
                 if (xSrc + dxStart >= 0 && xSrc + dxEnd <= bmW)
                 {
-                    MemCpy(dstRow + xDest + dxStart, srcRow + xSrc + dxStart, (QWORD)(dxEnd - dxStart) * 4);
+                    memcpy(dstRow + xDest + dxStart, srcRow + xSrc + dxStart, (QWORD)(dxEnd - dxStart) * 4);
                 }
                 else
                 {
@@ -3597,14 +3597,14 @@ static int WIN32_ABI w32_StretchDIBits(W32_HDC hdc, int xDest, int yDest, int ds
                     COLOR* dstRow = pstWindow->pstWindowBuffer + (QWORD)(baseY + dy) * (QWORD)winW + xDest;
                     if (sy == prevSy && prevDstRow)
                     {
-                        MemCpy(dstRow + dxStart, prevDstRow + dxStart, copyBytes);
+                        memcpy(dstRow + dxStart, prevDstRow + dxStart, copyBytes);
                         continue;
                     }
                     int rowIdx = topDown ? sy : (bmH - 1 - sy);
                     const DWORD* srcRow = (const DWORD*)(bits + (QWORD)rowIdx * (QWORD)stride);
                     if (exact1to1)
                     {
-                        MemCpy(dstRow + dxStart, srcRow + xSrc + dxStart, copyBytes);
+                        memcpy(dstRow + dxStart, srcRow + xSrc + dxStart, copyBytes);
                         prevSy = sy;
                         prevDstRow = dstRow;
                     }
@@ -3787,7 +3787,7 @@ static W32_BOOL WIN32_ABI w32_GetTextMetricsA(W32_HDC hdc, W32_TEXTMETRICA* lptm
 {
     (void)hdc;
     if (!lptm) return 0;
-    MemSet(lptm, 0, sizeof(W32_TEXTMETRICA));
+    memset(lptm, 0, sizeof(W32_TEXTMETRICA));
     lptm->tmHeight = FONT_ENGLISHHEIGHT;
     lptm->tmAscent = 13;
     lptm->tmDescent = 3;

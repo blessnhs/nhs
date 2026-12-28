@@ -6,7 +6,7 @@
 #include "ndp.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
-#include "../console.h"
+#include "../Console.h"
 
 netif_t netif_list;
 static net_port netif_port = 49152;
@@ -186,7 +186,7 @@ static void print_hex2 (unsigned char v)
 	buf[0] = hex[(v >> 4) & 0xf];
 	buf[1] = hex[v & 0xf];
 	buf[2] = '\0';
-	Printf ("%s", buf);
+	printf ("%s", buf);
 }
 
 void iflist_display ()
@@ -203,29 +203,29 @@ void iflist_display ()
 		if (!netif->dev)
 			continue;
 
-		Printf ("%s\tLink encap: Ethernet  HWaddr ", netif->dev->name);
+		printf ("%s\tLink encap: Ethernet  HWaddr ", netif->dev->name);
 		for (int m = 0; m < 6; m++) {
 			print_hex2 (netif->dev->dev_addr[m]);
 			if (m < 5)
-				Printf (":");
+				printf (":");
 		}
-		Printf ("\n");
+		printf ("\n");
 
 		net_proto_ip_convert2 (netif->ip, ipv4_str);
 		net_proto_ip_convert2 (netif->netmask, mask_str);
 		net_proto_ip_convert2 (netif->gw, gw4_str);
-		Printf ("\tinet addr: %s  Mask: %s  GW: %s (%s)\n",
+		printf ("\tinet addr: %s  Mask: %s  GW: %s (%s)\n",
 			ipv4_str, mask_str, gw4_str,
 			netif->cfg == IF_CFG_TYPE_DHCP ? "DHCP" : "Static");
 
 		net_proto_ipv6_format (netif->ipv6, ipv6_str, sizeof (ipv6_str));
 		net_proto_ipv6_format (netif->ipv6_ll, ipv6ll_str, sizeof (ipv6ll_str));
 		net_proto_ipv6_format (netif->gwv6, gw6_str, sizeof (gw6_str));
-		Printf ("\tinet6 addr: %s/64 (%s)\n",
+		printf ("\tinet6 addr: %s/64 (%s)\n",
 			ipv6_str, netif->cfgv6 == IF_CFG_TYPE_RADVERT ? "SLAAC" : "Static");
-		Printf ("\tinet6 link: %s/64  GW6: %s\n", ipv6ll_str, gw6_str);
+		printf ("\tinet6 link: %s/64  GW6: %s\n", ipv6ll_str, gw6_str);
 
-		Printf ("\tRX bytes: %d  TX bytes: %d\n\n",
+		printf ("\tRX bytes: %d  TX bytes: %d\n\n",
 			(int) netif->dev->info_rx, (int) netif->dev->info_tx);
 	}
 }

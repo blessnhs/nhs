@@ -126,7 +126,7 @@ static WIN32_DX_STATE* dx_get_state(WIN32_PROCESS* pProc)
     {
         WIN32_DX_STATE* st = (WIN32_DX_STATE*)AllocateMemory(sizeof(WIN32_DX_STATE));
         if (!st) return NULL;
-        MemSet(st, 0, sizeof(WIN32_DX_STATE));
+        memset(st, 0, sizeof(WIN32_DX_STATE));
         pProc->dxState = st;
     }
     return (WIN32_DX_STATE*)pProc->dxState;
@@ -266,7 +266,7 @@ static void dd_present_surface(W32_DDSURF_IMPL* pSurf)
         {
             const DWORD* srcRow = (const DWORD*)(pSurf->pixels + (QWORD)y * pSurf->pitch);
             COLOR* dstRow = dstBase + (QWORD)(dstOffY + y) * winW + dstOffX;
-            MemCpy(dstRow, srcRow, copyW * 4);
+            memcpy(dstRow, srcRow, copyW * 4);
         }
     }
 
@@ -384,7 +384,7 @@ static W32_HRESULT WIN32_ABI dds_Blt(W32_DDSURF_IMPL* self, W32_RECT* lpDestRect
         for (y = dy0; y < dy1; y++)
         {
             if (self->bpp == 8)
-                MemSet(self->pixels + (QWORD)y * self->pitch + dx0, (BYTE)(fill & 0xFF), dx1 - dx0);
+                memset(self->pixels + (QWORD)y * self->pitch + dx0, (BYTE)(fill & 0xFF), dx1 - dx0);
             else if (self->bpp == 32)
             {
                 DWORD* row = (DWORD*)(self->pixels + (QWORD)y * self->pitch);
@@ -419,7 +419,7 @@ static W32_HRESULT WIN32_ABI dds_Blt(W32_DDSURF_IMPL* self, W32_RECT* lpDestRect
                 BYTE* drow = self->pixels + (QWORD)(dy0 + y) * self->pitch + dx0;
                 if (sw == dw && !useKey && sx0 >= 0 && sx0 + dw <= lpSrc->width)
                 {
-                    MemCpy(drow, srow + sx0, dw);
+                    memcpy(drow, srow + sx0, dw);
                 }
                 else
                 {
@@ -439,7 +439,7 @@ static W32_HRESULT WIN32_ABI dds_Blt(W32_DDSURF_IMPL* self, W32_RECT* lpDestRect
                 WORD* drow = (WORD*)(self->pixels + (QWORD)(dy0 + y) * self->pitch) + dx0;
                 if (sw == dw && !useKey && sx0 >= 0 && sx0 + dw <= lpSrc->width)
                 {
-                    MemCpy(drow, srow + sx0, dw * 2);
+                    memcpy(drow, srow + sx0, dw * 2);
                 }
                 else
                 {
@@ -459,7 +459,7 @@ static W32_HRESULT WIN32_ABI dds_Blt(W32_DDSURF_IMPL* self, W32_RECT* lpDestRect
                 DWORD* drow = (DWORD*)(self->pixels + (QWORD)(dy0 + y) * self->pitch) + dx0;
                 if (sw == dw && !useKey && sx0 >= 0 && sx0 + dw <= lpSrc->width)
                 {
-                    MemCpy(drow, srow + sx0, dw * 4);
+                    memcpy(drow, srow + sx0, dw * 4);
                 }
                 else
                 {
@@ -509,7 +509,7 @@ static W32_HRESULT WIN32_ABI dds_Flip(W32_DDSURF_IMPL* self, W32_DDSURF_IMPL* lp
     W32_DDSURF_IMPL* back = lpOverride ? lpOverride : self->backBuffer;
     if (back && back->pixels && self->pixels && back->pitch == self->pitch && back->height == self->height)
     {
-        MemCpy(self->pixels, back->pixels, (int)((QWORD)self->pitch * self->height));
+        memcpy(self->pixels, back->pixels, (int)((QWORD)self->pitch * self->height));
     }
     dd_present_surface(self);
     return DD_OK;
@@ -542,7 +542,7 @@ static W32_HRESULT WIN32_ABI dds_GetPalette(W32_DDSURF_IMPL* self, W32_DDPAL_IMP
 
 static void dds_fill_pixel_format(W32_DDSURF_IMPL* self, W32_DDPIXELFORMAT* pf)
 {
-    MemSet(pf, 0, sizeof(W32_DDPIXELFORMAT));
+    memset(pf, 0, sizeof(W32_DDPIXELFORMAT));
     pf->dwSize = sizeof(W32_DDPIXELFORMAT);
     pf->dwRGBBitCount = (DWORD)self->bpp;
     if (self->bpp == 8)
@@ -690,7 +690,7 @@ static W32_DDSURF_IMPL* dd_alloc_surface(W32_DD_OBJ* pDD, int w, int h, int bpp,
         if (!st->surfaces[i].used)
         {
             W32_DDSURF_IMPL* s = &st->surfaces[i];
-            MemSet(s, 0, sizeof(W32_DDSURF_IMPL));
+            memset(s, 0, sizeof(W32_DDSURF_IMPL));
             int bytesPerPx = (bpp == 8) ? 1 : ((bpp == 16) ? 2 : 4);
             int pitch = ((w * bytesPerPx) + 3) & ~3;
             QWORD total = (QWORD)pitch * h;
@@ -701,7 +701,7 @@ static W32_DDSURF_IMPL* dd_alloc_surface(W32_DD_OBJ* pDD, int w, int h, int bpp,
                 DebugLog_Flush();
                 return NULL;
             }
-            MemSet(buf, 0, (int)total);
+            memset(buf, 0, (int)total);
             s->lpVtbl = gs_vDDSurfVtbl;
             s->refCount = 1;
             s->used = TRUE;
@@ -756,7 +756,7 @@ static W32_HRESULT WIN32_ABI dd_CreatePalette(W32_DD_OBJ* self, DWORD dwFlags, W
         if (st->palettes[i].lpVtbl == NULL)
         {
             W32_DDPAL_IMPL* p = &st->palettes[i];
-            MemSet(p, 0, sizeof(W32_DDPAL_IMPL));
+            memset(p, 0, sizeof(W32_DDPAL_IMPL));
             p->lpVtbl = gs_vDDPalVtbl;
             p->refCount = 1;
             p->caps = dwFlags;
@@ -816,7 +816,7 @@ static W32_HRESULT WIN32_ABI dd_GetDisplayMode(W32_DD_OBJ* self, W32_DDSURFACEDE
     lpDesc->dwFlags = DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT;
     lpDesc->dwWidth = (DWORD)self->dispW;
     lpDesc->dwHeight = (DWORD)self->dispH;
-    MemSet(&lpDesc->ddpfPixelFormat, 0, sizeof(W32_DDPIXELFORMAT));
+    memset(&lpDesc->ddpfPixelFormat, 0, sizeof(W32_DDPIXELFORMAT));
     lpDesc->ddpfPixelFormat.dwSize = sizeof(W32_DDPIXELFORMAT);
     lpDesc->ddpfPixelFormat.dwRGBBitCount = (DWORD)self->dispBpp;
     if (self->dispBpp == 8)
@@ -911,7 +911,7 @@ static W32_HRESULT WIN32_ABI w32_DirectDrawCreate(W32_GUID* lpGUID, W32_DD_OBJ**
     {
         W32_DD_OBJ* dd = (W32_DD_OBJ*)AllocateMemory(sizeof(W32_DD_OBJ));
         if (!dd) return DDERR_OUTOFMEMORY;
-        MemSet(dd, 0, sizeof(W32_DD_OBJ));
+        memset(dd, 0, sizeof(W32_DD_OBJ));
         dd->lpVtbl = gs_vDDVtbl;
         dd->refCount = 1;
         dd->ownerProc = pProc;
@@ -1068,12 +1068,12 @@ static W32_HRESULT WIN32_ABI ds_CreateSoundBuffer(W32_DS_OBJ* self, const W32_DS
         if (!st->dsBufs[i].used)
         {
             W32_DSBUF_IMPL* b = &st->dsBufs[i];
-            MemSet(b, 0, sizeof(W32_DSBUF_IMPL));
+            memset(b, 0, sizeof(W32_DSBUF_IMPL));
             DWORD sz = (desc->dwBufferBytes > 0) ? desc->dwBufferBytes : 16384;
             if (sz > 512 * 1024) sz = 512 * 1024;
             b->data = (BYTE*)AllocateMemory(sz);
             if (!b->data) return DDERR_OUTOFMEMORY;
-            MemSet(b->data, 0, (int)sz);
+            memset(b->data, 0, (int)sz);
             b->lpVtbl = gs_vDSBufVtbl;
             b->refCount = 1;
             b->used = TRUE;
@@ -1115,7 +1115,7 @@ static W32_HRESULT WIN32_ABI w32_DirectSoundCreate(W32_GUID* guid, W32_DS_OBJ** 
     {
         W32_DS_OBJ* ds = (W32_DS_OBJ*)AllocateMemory(sizeof(W32_DS_OBJ));
         if (!ds) return DDERR_OUTOFMEMORY;
-        MemSet(ds, 0, sizeof(W32_DS_OBJ));
+        memset(ds, 0, sizeof(W32_DS_OBJ));
         ds->lpVtbl = gs_vDSVtbl;
         ds->refCount = 1;
         ds->ownerProc = pProc;
@@ -1137,7 +1137,7 @@ static W32_HRESULT WIN32_ABI did_StubOk(void* self) { (void)self; return DD_OK; 
 static W32_HRESULT WIN32_ABI did_GetDeviceState(W32_DIDEV_OBJ* self, DWORD cbData, void* lpvData)
 {
     if (!lpvData || cbData == 0) return DDERR_INVALIDPARAMS;
-    MemSet(lpvData, 0, (int)cbData);
+    memset(lpvData, 0, (int)cbData);
     WIN32_PROCESS* pProc = self->ownerProc;
     if (pProc && self->devKind == 1 && cbData >= 256)
     {
@@ -1187,7 +1187,7 @@ static W32_HRESULT WIN32_ABI w32_DirectInputCreateA(W32_HINSTANCE hinst, DWORD v
     {
         W32_DI_OBJ* di = (W32_DI_OBJ*)AllocateMemory(sizeof(W32_DI_OBJ));
         if (!di) return DDERR_OUTOFMEMORY;
-        MemSet(di, 0, sizeof(W32_DI_OBJ));
+        memset(di, 0, sizeof(W32_DI_OBJ));
         di->lpVtbl = gs_vDIVtbl;
         di->refCount = 1;
         di->ownerProc = pProc;

@@ -82,7 +82,7 @@ BOOL EXT_Probe(BLOCKDEV* dev, QWORD partStartLBA)
 
 BOOL EXT_Mount(EXT_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sectorCount)
 {
-    MemSet(vol, 0, sizeof(*vol));
+    memset(vol, 0, sizeof(*vol));
     if (!g_extBuf) g_extBuf = (BYTE*)AllocateMemory(65536);
     g_extBufDev = NULL;
     BYTE* sb = (BYTE*)AllocateMemory(1024);
@@ -125,7 +125,7 @@ BOOL EXT_Mount(EXT_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sectorC
     vol->version = ((vol->incompat & (EXT_INCOMPAT_EXTENTS | EXT_INCOMPAT_64BIT | 0x200)) || (roCompat & 0x478)) ? 4
                    : (compat & EXT_COMPAT_JOURNAL) ? 3 : 2;
     vol->needsRecovery = (vol->incompat & EXT_INCOMPAT_RECOVER) != 0;
-    if (vol->label[0] == '\0') SPrintf(vol->label, "ext%d", vol->version);
+    if (vol->label[0] == '\0') sprintf(vol->label, "ext%d", vol->version);
     FreeMemory(sb);
 
     BOOL ok = vol->inodeSize >= 128 && vol->inodeSize <= vol->blockSize && vol->descSize >= 32 &&
@@ -187,7 +187,7 @@ static BOOL ext_read_inode(const EXT_VOLUME* vol, DWORD number, EXT_INODE* ino)
     ino->mtime = ext_d(p, 16);
     ino->size = ext_d(p, 4);
     if ((ino->mode & EXT_MODE_TYPE) != EXT_MODE_LINK) ino->size |= (QWORD)ext_d(p, 108) << 32;
-    MemCpy(ino->block, p + 40, 60);
+    memcpy(ino->block, p + 40, 60);
     return ino->mode != 0;
 }
 
@@ -195,7 +195,7 @@ static BOOL ext_read_inode(const EXT_VOLUME* vol, DWORD number, EXT_INODE* ino)
 static BOOL ext_map_extent(const EXT_VOLUME* vol, const EXT_INODE* ino, QWORD lblock, QWORD* outBlock, QWORD* outCount)
 {
     BYTE root[60];
-    MemCpy(root, ino->block, 60);
+    memcpy(root, ino->block, 60);
     const BYTE* node = root;
     DWORD room = 60;
     QWORD limit = 1ULL << 32;       // the first block behind the part of this node
@@ -291,7 +291,7 @@ static BOOL ext_read_inline(const EXT_VOLUME* vol, const EXT_INODE* ino, QWORD o
     if (offset < 60)
     {
         QWORD n = (len < 60 - offset) ? len : 60 - offset;
-        MemCpy(out, ino->block + offset, (int)n);
+        memcpy(out, ino->block + offset, (int)n);
         out += n;
         offset += n;
         len -= n;
@@ -304,10 +304,10 @@ static BOOL ext_read_inline(const EXT_VOLUME* vol, const EXT_INODE* ino, QWORD o
     while (e + 16 <= vol->inodeSize && ext_d(p, e) != 0)
     {
         DWORD nameLen = p[e], value = first + ext_w(p, e + 2), size = ext_d(p, e + 8);
-        if (p[e + 1] == 7 && nameLen == 4 && e + 20 <= vol->inodeSize && MemCmp(p + e + 16, "data", 4) == 0)
+        if (p[e + 1] == 7 && nameLen == 4 && e + 20 <= vol->inodeSize && memcmp(p + e + 16, "data", 4) == 0)
         {
             if (offset - 60 + len > size || size > vol->inodeSize || value + size > vol->inodeSize) return FALSE;
-            MemCpy(out, p + value + (offset - 60), (int)len);
+            memcpy(out, p + value + (offset - 60), (int)len);
             return TRUE;
         }
         e += (16 + nameLen + 3) & ~3U;
@@ -335,13 +335,13 @@ static BOOL ext_read_data(const EXT_VOLUME* vol, const EXT_INODE* ino, QWORD off
         QWORD chunk = count * vol->blockSize - in;
         if (chunk > len) chunk = len;
         if (block == 0)
-            MemSet(out, 0, (int)chunk);
+            memset(out, 0, (int)chunk);
         else
         {
             DWORD blocks = (DWORD)((in + chunk + vol->blockSize - 1) / vol->blockSize);
             if (!bounce) bounce = (BYTE*)AllocateMemory(65536);
             ok = bounce && ext_read_blocks(vol, block, blocks, bounce);
-            if (ok) MemCpy(out, bounce + in, (int)chunk);
+            if (ok) memcpy(out, bounce + in, (int)chunk);
         }
         out += chunk;
         offset += chunk;
@@ -413,7 +413,7 @@ static int ext_scan_dir(EXT_VOLUME* vol, const EXT_INODE* dir, const char* findN
                 DWORD n = (nameLen < VFS_MAX_NAME) ? nameLen : VFS_MAX_NAME - 1;
                 if (n < nameLen)    // do not cut a UTF-8 character
                     while (n > 0 && (blk[off + 8 + n] & 0xC0) == 0x80) n--;
-                MemCpy(name, blk + off + 8, (int)n);
+                memcpy(name, blk + off + 8, (int)n);
                 name[n] = '\0';
                 BOOL dots = name[0] == '.' && (name[1] == '\0' || (name[1] == '.' && name[2] == '\0'));
                 if (findName)
@@ -430,8 +430,8 @@ static int ext_scan_dir(EXT_VOLUME* vol, const EXT_INODE* dir, const char* findN
                 {
                     EXT_INODE item;
                     VFS_DIRENTRY* out = &entries[count];
-                    MemSet(out, 0, sizeof(*out));
-                    MemCpy(out->name, name, (int)n + 1);
+                    memset(out, 0, sizeof(*out));
+                    memcpy(out->name, name, (int)n + 1);
                     // Links to nowhere, devices and sockets are left out: there is nothing to read,
                     // and copying the directory would fail because of them
                     WORD type = 0;
@@ -499,7 +499,7 @@ static BOOL ext_follow_link(EXT_VOLUME* vol, DWORD dir, EXT_INODE* ino, int dept
     // Short targets are stored in the inode itself
     if (ino->size < 60 && !(ino->flags & EXT_FLAG_ENCRYPTED))
     {
-        MemCpy(target, ino->block, (int)ino->size);
+        memcpy(target, ino->block, (int)ino->size);
         ok = TRUE;
     }
     else
@@ -526,7 +526,7 @@ BOOL EXT_Stat(EXT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out)
     if (!ext_walk_path(vol, EXT_ROOT_INODE, relPath, &ino, 0)) return FALSE;
     WORD type = ino.mode & EXT_MODE_TYPE;
     if (type != EXT_MODE_DIR && type != EXT_MODE_FILE) return FALSE;
-    MemSet(out, 0, sizeof(*out));
+    memset(out, 0, sizeof(*out));
     out->isDir = (type == EXT_MODE_DIR);
     if (type == EXT_MODE_FILE) out->size = ino.size;
     out->mtime = ino.mtime ? (QWORD)ino.mtime + VFS_UTC_OFFSET : 0;

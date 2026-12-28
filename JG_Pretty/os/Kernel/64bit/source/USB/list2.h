@@ -1,7 +1,7 @@
 #ifndef LIST2_H
 #define LIST2_H
 
-#include "../types.h"
+#include "../Types.h"
 
 // double linked list element
 typedef struct element_t element;

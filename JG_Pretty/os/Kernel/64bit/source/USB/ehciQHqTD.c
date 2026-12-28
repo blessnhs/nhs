@@ -6,7 +6,7 @@
 #include "ehciQHqTD.h"
 #include "ehci.h"
 #include "usb_hc.h"
-#include "../utility.h"
+#include "../Utility.h"
 #include "../DynamicMemory.h"
 #include "../DebugLog.h"
 /////////////////////
@@ -15,7 +15,7 @@
 
 void ehci_createQH(ehci_qhd_t* head, uint32_t horizPtr, ehci_qtd_t* firstQTD, uint8_t H, uint32_t device, uint8_t endpoint, uint32_t packetSize, uint8_t s_mask)
 {
-    MemSet(head, 0, sizeof(ehci_qhd_t));
+    memset(head, 0, sizeof(ehci_qhd_t));
                                                   // bit 31:5 Horizontal Link Pointer, bit 4:3 reserved,
     head->horizontalPointer     = horizPtr | 0x2; // bit 2:1  type:  00b iTD,   01b QH,   10b siTD,   11b FSTN
                                                   // bit 0    T-Bit: is set to zero
@@ -46,7 +46,7 @@ void ehci_createQH(ehci_qhd_t* head, uint32_t horizPtr, ehci_qtd_t* firstQTD, ui
 static ehci_qtd_t* allocQTD(uintptr_t next)
 {
     ehci_qtd_t* td = (ehci_qtd_t*)AllocateMemory(sizeof(ehci_qtd_t)); // can be 32 byte alignment
-    MemSet(td, 0, sizeof(ehci_qtd_t));
+    memset(td, 0, sizeof(ehci_qtd_t));
 
     if (next != 0x1)
         td->next = paging_getPhysAddr((void*)next);
@@ -69,7 +69,7 @@ static void* allocQTDbuffer(ehci_qtd_t* td, void** buffer, size_t size)
     if(*buffer == 0)
     {
         *buffer = AllocateMemory(size);
-        MemSet(*buffer, 0, size);
+        memset(*buffer, 0, size);
     }
 
     // The first pointer has a byte offset, the others are 4 KiB page addresses
@@ -127,18 +127,18 @@ uint8_t ehci_showStatusbyteQTD(const ehci_qtd_t* qTD)
     {
         if (qTD->token.status & BIT(6))
         {
-            Printf("\nHalted - serious error at the device/endpoint");
-            Printf("\nError Counter: %u", qTD->token.errorCounter);
+            printf("\nHalted - serious error at the device/endpoint");
+            printf("\nError Counter: %u", qTD->token.errorCounter);
         }
-        if (qTD->token.status & BIT(5)) { Printf("\nData Buffer Error (overrun or underrun)"); }
-        if (qTD->token.status & BIT(4)) { Printf("\nBabble - fatal error leads to Halted"); }
-        if (qTD->token.status & BIT(3)) { Printf("\nTransaction Err - no valid response, e.g. Timeout, CRC, Bad PID, etc."); }
-        if (qTD->token.status & BIT(2)) { Printf("\nMissed Micro-Frame"); }
+        if (qTD->token.status & BIT(5)) { printf("\nData Buffer Error (overrun or underrun)"); }
+        if (qTD->token.status & BIT(4)) { printf("\nBabble - fatal error leads to Halted"); }
+        if (qTD->token.status & BIT(3)) { printf("\nTransaction Err - no valid response, e.g. Timeout, CRC, Bad PID, etc."); }
+        if (qTD->token.status & BIT(2)) { printf("\nMissed Micro-Frame"); }
 
       //#ifdef _EHCI_DIAGNOSIS_
-       if (qTD->token.status & BIT(7)) { Printf("\nActive - HC transactions enabled"); }
-        if (qTD->token.status & BIT(1)) { Printf("\nDo Complete Split"); }
-        if (qTD->token.status & BIT(0)) { Printf("\nDo Ping"); }
+       if (qTD->token.status & BIT(7)) { printf("\nActive - HC transactions enabled"); }
+        if (qTD->token.status & BIT(1)) { printf("\nDo Complete Split"); }
+        if (qTD->token.status & BIT(0)) { printf("\nDo Ping"); }
       //#endif
 
      }
@@ -170,7 +170,7 @@ void ehci_initializeAsyncScheduler(ehci_t* e)
     if (!e->stopQTD)
     {
         ehci_qtd_t* stop = AllocateMemory(sizeof(ehci_qtd_t));
-        MemSet(stop, 0, sizeof(ehci_qtd_t)); // not active
+        memset(stop, 0, sizeof(ehci_qtd_t)); // not active
         stop->next = stop->nextAlt = 0x1;
         e->stopQTD = stop;
     }
@@ -445,7 +445,7 @@ void ehci_addToPeriodicScheduler(ehci_t* e, usb_transfer_t* transfer)
         }
 
         uint16_t endFrame = (e->OpRegs->FRINDEX & 0x1FF8) >>3;
-        Printf( "\n\n>>> FRINDEX - PRESTART: %u  START: %u  END: %u  sidesteps: %u <<<", frame, startFrame, endFrame, sidesteps);
+        printf( "\n\n>>> FRINDEX - PRESTART: %u  START: %u  END: %u  sidesteps: %u <<<", frame, startFrame, endFrame, sidesteps);
 
         uint16_t deltaFrame = 0;
         if (endFrame > startFrame)
@@ -459,16 +459,16 @@ void ehci_addToPeriodicScheduler(ehci_t* e, usb_transfer_t* transfer)
 
         if(deltaFrame > 0)
         {
-        	Printf( "\nDELTA FRAMES: %u    ===> iTD per frame: %u <===", deltaFrame, ehci_iTDchainTransfer->numChain * ehci_iTDchainTransfer->times/deltaFrame);
+        	printf( "\nDELTA FRAMES: %u    ===> iTD per frame: %u <===", deltaFrame, ehci_iTDchainTransfer->numChain * ehci_iTDchainTransfer->times/deltaFrame);
         }
         else
         {
-        	Printf( "\nDELTA FRAMES: %u    ===> iTD per frame: n/a <===", deltaFrame);
+        	printf( "\nDELTA FRAMES: %u    ===> iTD per frame: n/a <===", deltaFrame);
         }
 
         // check timeout
-        Printf( "\nEHCI Periodic Scheduler: Timeout = %u. Start timeout counter was: %u", timeout, startTimeout);
-        Printf( "\nlast iTD active Bit: %u nextLP: %X",
+        printf( "\nEHCI Periodic Scheduler: Timeout = %u. Start timeout counter was: %u", timeout, startTimeout);
+        printf( "\nlast iTD active Bit: %u nextLP: %X",
                                       ehci_iTDchainTransfer->veryLast_iTD->tsc[7].status_Active, ehci_iTDchainTransfer->veryLast_iTD->nextLP);
 
         // reset periodic list
@@ -486,7 +486,7 @@ void ehci_createiTD(ehci_t* e, ehci_iTD_t* iTD, uint8_t devNum, uint8_t epAddr, 
     //serial_log(SER_LOG_EHCI_ITD, "\nehci_createiTD[ %u ] at %X: devNum=%u ep=%u packetSize=%u virtBuffer=%X", counter, iTD, devNum, epAddr, packetSize, virtBuffer0);
     //counter++;
 
-    MemSet(iTD, 0, sizeof(ehci_iTD_t));
+    memset(iTD, 0, sizeof(ehci_iTD_t));
     iTD->nextLP = 0x01; // 1= Link Pointer field is not valid. bit 2:1 : 0x00 = iTD
 
     uint32_t totLength = 0; // bytes to be transferred by all transactions
@@ -532,7 +532,7 @@ void ehci_createiTDchain(usb_transfer_t* transfer, ehci_iTDchainTransfer_t* iTDc
     iTDchainTransfer->iTDblock = AllocateMemory(dataSize + EHCI_PAGE);
     if (!iTDchainTransfer->iTDblock)
         return;
-    MemSet(iTDchainTransfer->iTDblock, 0, dataSize + EHCI_PAGE);
+    memset(iTDchainTransfer->iTDblock, 0, dataSize + EHCI_PAGE);
     iTDchainTransfer->iTDvirtBuffer0 = (void*)(((uintptr_t)iTDchainTransfer->iTDblock + EHCI_PAGE - 1) &
                                                ~(uintptr_t)(EHCI_PAGE - 1));
 
@@ -566,15 +566,15 @@ void ehci_createiTDchain(usb_transfer_t* transfer, ehci_iTDchainTransfer_t* iTDc
 
 void ehci_show_iTD(ehci_iTD_t* iTD)
 {
-    Printf("\n\niTD:");
-    Printf("\n----");
+    printf("\n\niTD:");
+    printf("\n----");
 
-    Printf("\nNext Link Ptr: %X", iTD->nextLP);
+    printf("\nNext Link Ptr: %X", iTD->nextLP);
 
     uint8_t i;
     for (i=0; i<8; i++)
     {
-        Printf("\nT%u: sts: %u %u %u %u len: %u ioc: %u PG: %u off: %u \tlen: %u",
+        printf("\nT%u: sts: %u %u %u %u len: %u ioc: %u PG: %u off: %u \tlen: %u",
             i,
             iTD->tsc[i].status_Active,
             iTD->tsc[i].status_DataBufferError,
@@ -589,7 +589,7 @@ void ehci_show_iTD(ehci_iTD_t* iTD)
 
     for (i=0; i<7; i++)
     {
-        Printf("\nphys. bufPtr[%u]: %X", i, iTD->buffer[i]);
+        printf("\nphys. bufPtr[%u]: %X", i, iTD->buffer[i]);
     }
 }
 

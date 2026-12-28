@@ -1,7 +1,7 @@
 /*
  * AMD Radeon HD 7850 (1002:6819, Pitcairn PRO / GCN 1.0) — Stage 4
  * Unified capability & 2D/3D API bridge.
- * Uses fast aligned CPU QWORD Fill / MemCpy until Pitcairn microcode
+ * Uses fast aligned CPU QWORD Fill / memcpy until Pitcairn microcode
  * (pitcairn_pfp/me/ce/mc/rlc/smc.bin) is loaded for active HW submission.
  */
 #include "amd_si.h"
@@ -30,7 +30,7 @@ BOOL AMD_SI_API_Init(void)
 void AMD_SI_API_GetCaps(AMD_SI_CAPS* outCaps)
 {
     if (!outCaps) return;
-    MemSet(outCaps, 0, sizeof(*outCaps));
+    memset(outCaps, 0, sizeof(*outCaps));
     const AMD_SI_STATE* st = AMD_SI_GetState();
     if (!st || !st->initialized) return;
 
@@ -76,7 +76,7 @@ BOOL AMD_SI_API_CopyRect32(DWORD* dstBuf, DWORD dstPitchBytes, WORD dx, WORD dy,
     DWORD srcStride = srcPitchBytes >> 2;
     DWORD rowBytes  = (DWORD)w * 4U;
     for (WORD row = 0; row < h; row++)
-        MemCpy(dstBuf + (QWORD)(dy + row) * dstStride + dx,
+        memcpy(dstBuf + (QWORD)(dy + row) * dstStride + dx,
                srcBuf + (QWORD)(sy + row) * srcStride + sx,
                rowBytes);
     return TRUE;

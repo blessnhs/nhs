@@ -30,9 +30,9 @@
 #include "SystemCall.h"
 #include "PCI.h"
 #include "DriverManager.h"
-#include "usb/usb.h"
-#include "utility.h"
-#include "fat32/fat_filelib.h"
+#include "USB/usb.h"
+#include "Utility.h"
+#include "FAT32/fat_filelib.h"
 #include "FS/vfs.h"
 #include "DebugLog.h"
 #include "GPU/i915_kbl.h"
@@ -77,7 +77,7 @@ static void BootWriteMarks( void )
     vcLine[ 0 ] = '\0';
     for( i = 1 ; i < gs_iBootMarkCount && iLength < 460 ; i++ )
     {
-        SPrintf( vcLine + iLength, "%s=%d ", gs_vstBootMark[ i ].pcName,
+        sprintf( vcLine + iLength, "%s=%d ", gs_vstBootMark[ i ].pcName,
                  ( int )( ( gs_vstBootMark[ i ].qwTSC - gs_vstBootMark[ i - 1 ].qwTSC ) / qwPerMs ) );
         iLength = strlen( vcLine );
     }
@@ -190,49 +190,49 @@ void Main( void )
     if( IsUEFIBoot() == TRUE )
     {
         UEFIBOOTINFO* pstUEFIInfo = GetUEFIBootInfo();
-        Printf( "UEFI Boot Mode Active (%dx%dx%d, Pitch=%d, FB=0x%Q)\n",
+        printf( "UEFI Boot Mode Active (%dx%dx%d, Pitch=%d, FB=0x%Q)\n",
                 pstUEFIInfo->dwHorizontalResolution,
                 pstUEFIInfo->dwVerticalResolution,
                 pstUEFIInfo->dwBitsPerPixel,
                 pstUEFIInfo->dwPixelsPerScanLine,
                 pstUEFIInfo->qwFramebufferBase );
     }
-    Printf( "Switch To IA-32e Mode Success~!!\n" );
-    Printf( "IA-32e C Language Kernel Start..............[Pass]\n" );
-    Printf( "Initialize Console..........................[Pass]\n" );
+    printf( "Switch To IA-32e Mode Success~!!\n" );
+    printf( "IA-32e C Language Kernel Start..............[Pass]\n" );
+    printf( "Initialize Console..........................[Pass]\n" );
     
     // 부팅 상황을 화면에 출력
     GetCursor( &iCursorX, &iCursorY );
-    Printf( "GDT Initialize And Switch For IA-32e Mode...[    ]" );
+    printf( "GDT Initialize And Switch For IA-32e Mode...[    ]" );
     InitializeGDTTableAndTSS();
     LoadGDTR( GDTR_STARTADDRESS );
     SetCursor( 45, iCursorY++ );
-    Printf( "Pass\n" );
+    printf( "Pass\n" );
     
-    Printf( "TSS Segment Load............................[    ]" );
+    printf( "TSS Segment Load............................[    ]" );
     LoadTR( GDT_TSSSEGMENT );
     SetCoreIndexReady( TRUE );
     SetCursor( 45, iCursorY++ );
-    Printf( "Pass\n" );
+    printf( "Pass\n" );
     
-    Printf( "IDT Initialize..............................[    ]" );
+    printf( "IDT Initialize..............................[    ]" );
     InitializeIDTTables();    
     LoadIDTR( IDTR_STARTADDRESS );
     SetCursor( 45, iCursorY++ );
-    Printf( "Pass\n" );
+    printf( "Pass\n" );
     
-    Printf( "Total RAM Size Check........................[    ]" );
+    printf( "Total RAM Size Check........................[    ]" );
     UEFIBootTraceMark( GetUEFIBootInfo(), 0x7 );
     CheckTotalRAMSize();
     SetCursor( 45, iCursorY++ );
-    Printf( "Pass], Size = %d MB\n", GetTotalRAMSize() );
+    printf( "Pass], Size = %d MB\n", GetTotalRAMSize() );
     
-    Printf( "TCB Pool And Scheduler Initialize...........[Pass]\n" );
+    printf( "TCB Pool And Scheduler Initialize...........[Pass]\n" );
     iCursorY++;
     InitializeScheduler();
     
     // 동적 메모리 초기화
-    Printf( "Dynamic Memory Initialize...................[Pass]\n" );
+    printf( "Dynamic Memory Initialize...................[Pass]\n" );
     iCursorY++;
     InitializeDynamicMemory();
     
@@ -240,61 +240,61 @@ void Main( void )
     // 1ms당 한번씩 인터럽트가 발생하도록 설정
     InitializePIT( MSTOCOUNT( 1 ), 1 );
     
-    Printf( "Keyboard Activate And Queue Initialize......[    ]" );
+    printf( "Keyboard Activate And Queue Initialize......[    ]" );
     // 키보드를 활성화
     UEFIBootTraceMark( GetUEFIBootInfo(), 0x8 );
     if( InitializeKeyboard() == TRUE )
     {
         SetCursor( 45, iCursorY++ );
-        Printf( "Pass\n" );
+        printf( "Pass\n" );
         ChangeKeyboardLED( FALSE, FALSE, FALSE );
     }
     else
     {
         SetCursor( 45, iCursorY++ );
-        Printf( "Fail\n" );
+        printf( "Fail\n" );
     }
 
-    Printf( "Mouse Activate And Queue Initialize.........[    ]" );
+    printf( "Mouse Activate And Queue Initialize.........[    ]" );
     // 마우스를 활성화
     if( InitializeMouse() == TRUE )
     {
         EnableMouseInterrupt();
         SetCursor( 45, iCursorY++ );
-        Printf( "Pass\n" );
+        printf( "Pass\n" );
     }
     else
     {
         SetCursor( 45, iCursorY++ );
-        Printf( "Fail\n" );
+        printf( "Fail\n" );
     }
 
-    Printf( "PIC Controller And Interrupt Initialize.....[    ]" );
+    printf( "PIC Controller And Interrupt Initialize.....[    ]" );
     // PIC 컨트롤러 초기화 및 모든 인터럽트 활성화
     InitializePIC();
     MaskPICInterrupt( 0 );
     EnableInterrupt();
     SetCursor( 45, iCursorY++ );
-    Printf( "Pass\n" );
+    printf( "Pass\n" );
     BootMark( "input" );
     
     // 시리얼 포트를 초기화
-    Printf( "Serial Port Initialize......................[Pass]\n" );
+    printf( "Serial Port Initialize......................[Pass]\n" );
     iCursorY++;
     InitializeSerialPort();
     
     // 멀티코어 프로세서 모드로 전환
     // Application Processor 활성화, I/O 모드 활성화, 인터럽트와 태스크 부하 분산
     // 기능 활성화
-    Printf( "Change To MultiCore Processor Mode..........[    ]" );
+    printf( "Change To MultiCore Processor Mode..........[    ]" );
     UEFIBootTraceMark( GetUEFIBootInfo(), 0x9 );
     if( kChangeToMultiCoreMode() == TRUE )
     {
         SetCursor( 45, iCursorY++ );
-        Printf( "Pass\n" );
+        printf( "Pass\n" );
         if( IsACPIAvailable() == TRUE )
         {
-            Printf( "ACPI MADT SMP: %d Cores (LAPIC=0x%Q, IOAPIC=0x%Q)\n",
+            printf( "ACPI MADT SMP: %d Cores (LAPIC=0x%Q, IOAPIC=0x%Q)\n",
                     GetProcessorCount(), GetLocalAPICBaseAddress(),
                     GetIOAPICBaseAddressOfISA() );
             iCursorY++;
@@ -303,13 +303,13 @@ void Main( void )
     else
     {
         SetCursor( 45, iCursorY++ );
-        Printf( "Fail\n" );
+        printf( "Fail\n" );
     }
     BootMark( "cores" );
     gs_qwBootTick0 = GetTickCount();
     gs_qwBootTSC0 = ReadTSC();
     // 시스템 콜에 관련된 MSR을 초기화
-    Printf( "System Call MSR Initialize..................[Pass]\n" );
+    printf( "System Call MSR Initialize..................[Pass]\n" );
     iCursorY++;
     InitializeSystemCall();
 

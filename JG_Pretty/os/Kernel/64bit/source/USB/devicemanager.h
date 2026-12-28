@@ -1,7 +1,7 @@
 #ifndef DEVICEMANAGER_H
 #define DEVICEMANAGER_H
 
-#include "../types.h"
+#include "../Types.h"
 
 #define PARTITIONARRAYSIZE 4
 

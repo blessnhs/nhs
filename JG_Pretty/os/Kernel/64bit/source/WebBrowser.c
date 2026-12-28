@@ -106,13 +106,13 @@ static void wb_resolve_href( const char* baseUrl, const char* href, char* out, i
     {
         if( href[ 0 ] == '/' )
         {
-            if( port == 80 ) SPrintf( out, "http://%s%s", host, href );
-            else SPrintf( out, "http://%s:%d%s", host, ( int ) port, href );
+            if( port == 80 ) sprintf( out, "http://%s%s", host, href );
+            else sprintf( out, "http://%s:%d%s", host, ( int ) port, href );
             return;
         }
         // Relative path
-        if( port == 80 ) SPrintf( out, "http://%s/%s", host, href );
-        else SPrintf( out, "http://%s:%d/%s", host, ( int ) port, href );
+        if( port == 80 ) sprintf( out, "http://%s/%s", host, href );
+        else sprintf( out, "http://%s:%d/%s", host, ( int ) port, href );
         return;
     }
     wb_strncpy( out, href, cap );
@@ -157,7 +157,7 @@ static void wb_parse_html( WB_STATE* st, const char* html, DWORD len )
                 char tag[ 260 ];
                 DWORD tLen = tEnd - tStart;
                 if( tLen >= sizeof( tag ) ) tLen = sizeof( tag ) - 1;
-                MemCpy( tag, html + tStart, ( int ) tLen );
+                memcpy( tag, html + tStart, ( int ) tLen );
                 tag[ tLen ] = '\0';
                 i = tEnd + 1;
 
@@ -307,9 +307,9 @@ static void wb_load_builtin_home( WB_STATE* st )
         "</body></html>";
 
     wb_strncpy( st->url, "about:home", sizeof( st->url ) );
-    st->urlLen = kStrLen( st->url );
-    wb_parse_html( st, kHomeHTML, ( DWORD ) kStrLen( kHomeHTML ) );
-    SPrintf( st->status, "Ready - Built-in Start Page (%d links)", st->linkCount );
+    st->urlLen = strlen( st->url );
+    wb_parse_html( st, kHomeHTML, ( DWORD ) strlen( kHomeHTML ) );
+    sprintf( st->status, "Ready - Built-in Start Page (%d links)", st->linkCount );
 }
 
 static void wb_load_builtin_sysinfo( WB_STATE* st )
@@ -322,13 +322,13 @@ static void wb_load_builtin_sysinfo( WB_STATE* st )
     if( nif )
     {
         DWORD ip = nif->ip;
-        SPrintf( ipStr, "%d.%d.%d.%d", ( int )( ip & 0xFF ), ( int )( ( ip >> 8 ) & 0xFF ),
+        sprintf( ipStr, "%d.%d.%d.%d", ( int )( ip & 0xFF ), ( int )( ( ip >> 8 ) & 0xFF ),
                  ( int )( ( ip >> 16 ) & 0xFF ), ( int )( ( ip >> 24 ) & 0xFF ) );
     }
     const char* nic = e1000_isAvailable() ? e1000_getInfo() :
                       ( rtl8169_isAvailable() ? rtl8169_getInfo() : "PCnet32 / None" );
 
-    SPrintf( buf,
+    sprintf( buf,
         "<html><head><title>JG OS System Info</title></head><body>"
         "<h1>JG OS Live System Dashboard</h1>"
         "<p><a href=\"about:home\">&lt;-- Back to Start Page (about:home)</a></p>"
@@ -348,10 +348,10 @@ static void wb_load_builtin_sysinfo( WB_STATE* st )
         nic, ipStr );
 
     wb_strncpy( st->url, "about:sysinfo", sizeof( st->url ) );
-    st->urlLen = kStrLen( st->url );
-    wb_parse_html( st, buf, ( DWORD ) kStrLen( buf ) );
+    st->urlLen = strlen( st->url );
+    wb_parse_html( st, buf, ( DWORD ) strlen( buf ) );
     FreeMemory( buf );
-    SPrintf( st->status, "Loaded about:sysinfo (local diagnostics)" );
+    sprintf( st->status, "Loaded about:sysinfo (local diagnostics)" );
 }
 
 static void wb_draw( WB_STATE* st )
@@ -390,7 +390,7 @@ static void wb_draw( WB_STATE* st )
     DrawRect( wid, st->rUrlBox.iX1, st->rUrlBox.iY1, st->rUrlBox.iX2, st->rUrlBox.iY2,
               st->urlFocused ? RGB( 86, 198, 255 ) : RGB( 68, 102, 152 ), FALSE );
     int maxUrlChars = ( GetRectangleWidth( &st->rUrlBox ) - 12 ) / FONT_ENGLISHWIDTH;
-    int ulen = kStrLen( st->url );
+    int ulen = strlen( st->url );
     if( ulen > maxUrlChars && maxUrlChars > 0 ) ulen = maxUrlChars;
     DrawText( wid, st->rUrlBox.iX1 + 6, st->rUrlBox.iY1 + 5, RGB( 240, 248, 255 ), RGB( 14, 22, 38 ), st->url, ulen );
 
@@ -413,7 +413,7 @@ static void wb_draw( WB_STATE* st )
             DrawLine( wid, st->rView.iX1 + 10, ly + 8, st->rView.iX2 - 10, ly + 8, ln->color );
             continue;
         }
-        int tlen = kStrLen( ln->text );
+        int tlen = strlen( ln->text );
         if( tlen > maxCols && maxCols > 0 ) tlen = maxCols;
         if( tlen > 0 )
         {
@@ -436,7 +436,7 @@ static void wb_draw( WB_STATE* st )
     DrawRect( wid, 2, H - 26, W - 3, H - 3, RGB( 18, 30, 54 ), TRUE );
     DrawLine( wid, 2, H - 26, W - 3, H - 26, RGB( 56, 86, 136 ) );
     int maxSt = ( W - 20 ) / FONT_ENGLISHWIDTH;
-    int slen = kStrLen( st->status );
+    int slen = strlen( st->status );
     if( slen > maxSt && maxSt > 0 ) slen = maxSt;
     DrawText( wid, 10, H - 21, RGB( 170, 206, 244 ), RGB( 18, 30, 54 ), st->status, slen );
 
@@ -467,13 +467,13 @@ static void wb_navigate( WB_STATE* st, const char* targetUrl, BOOL pushHistory )
 
     char fullUrl[ 192 ];
     if( !wb_istarts( targetUrl, "http://" ) && !wb_istarts( targetUrl, "https://" ) )
-        SPrintf( fullUrl, "http://%s", targetUrl );
+        sprintf( fullUrl, "http://%s", targetUrl );
     else
         wb_strncpy( fullUrl, targetUrl, sizeof( fullUrl ) );
 
     wb_strncpy( st->url, fullUrl, sizeof( st->url ) );
-    st->urlLen = kStrLen( st->url );
-    SPrintf( st->status, "Fetching %s ...", st->url );
+    st->urlLen = strlen( st->url );
+    sprintf( st->status, "Fetching %s ...", st->url );
     wb_draw( st );
 
     HTTP_RESPONSE resp;
@@ -489,7 +489,7 @@ static void wb_navigate( WB_STATE* st, const char* targetUrl, BOOL pushHistory )
         wb_strncpy( st->links[ 0 ].href, "about:home", sizeof( st->links[ 0 ].href ) );
         st->linkCount = 1;
         wb_add_line( st, "[Click here to return to about:home]", RGB( 86, 198, 255 ), FALSE, FALSE, 0 );
-        SPrintf( st->status, "Error: %s", resp.errorMsg );
+        sprintf( st->status, "Error: %s", resp.errorMsg );
         HTTP_FreeResponse( &resp );
         wb_draw( st );
         return;
@@ -499,15 +499,15 @@ static void wb_navigate( WB_STATE* st, const char* targetUrl, BOOL pushHistory )
     st->lastRawBody = ( BYTE* ) AllocateMemory( resp.bodyLen + 1 );
     if( st->lastRawBody )
     {
-        MemCpy( st->lastRawBody, resp.body, ( int ) resp.bodyLen );
+        memcpy( st->lastRawBody, resp.body, ( int ) resp.bodyLen );
         st->lastRawBody[ resp.bodyLen ] = '\0';
         st->lastRawLen = resp.bodyLen;
     }
 
     wb_strncpy( st->url, resp.finalUrl, sizeof( st->url ) );
-    st->urlLen = kStrLen( st->url );
+    st->urlLen = strlen( st->url );
     wb_parse_html( st, ( const char* ) resp.body, resp.bodyLen );
-    SPrintf( st->status, "HTTP %d | %d bytes | %s | %d links",
+    sprintf( st->status, "HTTP %d | %d bytes | %s | %d links",
              resp.statusCode, ( int ) resp.bodyLen,
              resp.contentType[ 0 ] ? resp.contentType : "text/html", st->linkCount );
     HTTP_FreeResponse( &resp );
@@ -520,7 +520,7 @@ void WebBrowserTask( void )
 
     WB_STATE* st = ( WB_STATE* ) AllocateMemory( sizeof( WB_STATE ) );
     if( !st ) return;
-    MemSet( st, 0, sizeof( WB_STATE ) );
+    memset( st, 0, sizeof( WB_STATE ) );
 
     st->lines = ( WB_LINE* ) AllocateMemory( sizeof( WB_LINE ) * WB_MAX_LINES );
     st->links = ( WB_LINK* ) AllocateMemory( sizeof( WB_LINK ) * WB_MAX_LINKS );
@@ -615,13 +615,13 @@ void WebBrowserTask( void )
                 if( st->lastRawBody && st->lastRawLen > 0 )
                 {
                     if( VFS_WriteFile( savePath, st->lastRawBody, st->lastRawLen ) )
-                        SPrintf( st->status, "Saved %d bytes to %s", ( int ) st->lastRawLen, savePath );
+                        sprintf( st->status, "Saved %d bytes to %s", ( int ) st->lastRawLen, savePath );
                     else
-                        SPrintf( st->status, "Failed saving to %s (no writable C: volume?)", savePath );
+                        sprintf( st->status, "Failed saving to %s (no writable C: volume?)", savePath );
                 }
                 else
                 {
-                    SPrintf( st->status, "Nothing to save (load an http:// page first)" );
+                    sprintf( st->status, "Nothing to save (load an http:// page first)" );
                 }
                 wb_draw( st );
             }

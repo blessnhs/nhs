@@ -129,7 +129,7 @@ static void Command( WORD op, const void* p, int n )
     COMMAND* c = &gs_cmd[ ( gs_cmdHead + gs_cmdCount++ ) % CMDQ ];
     Wr16( c->vb, op );
     c->vb[ 2 ] = ( BYTE ) n;
-    if( n ) MemCpy( c->vb + 3, p, n );
+    if( n ) memcpy( c->vb + 3, p, n );
     c->wLen = ( WORD )( n + 3 );
     PumpCommands();
 }
@@ -158,7 +158,7 @@ static void Send( LINK* l, WORD cid, const BYTE* p, int n )
     if( mtu > 255 ) mtu = 255;
     if( mtu < 20 ) return;
     Wr16( b, n ); Wr16( b + 2, cid );
-    MemCpy( b + 4, p, n );
+    memcpy( b + 4, p, n );
     n += 4;
     if( gs_outCount + ( n + mtu - 1 ) / mtu > OUTQ ) { Log( "data queue full" ); return; }
     while( at < n )
@@ -167,7 +167,7 @@ static void Send( LINK* l, WORD cid, const BYTE* p, int n )
         int k = n - at < mtu ? n - at : mtu;
         Wr16( o->vb, l->wHandle | ( at ? 0x1000 : 0 ) );
         Wr16( o->vb + 2, k );
-        MemCpy( o->vb + 4, b + at, k );
+        memcpy( o->vb + 4, b + at, k );
         o->wLen = ( WORD )( k + 4 ); o->wHandle = l->wHandle; o->bLE = l->bLE;
         at += k;
     }
@@ -200,7 +200,7 @@ static void Hangup( LINK* l, BYTE why ) { BYTE p[ 3 ]; Wr16( p, l->wHandle ); p[
 static void UseMaps( int d )
 {
     BTDEVICE* v = &g_stBt.vstDevice[ d ];
-    MemSet( &gs_map[ d ], 0, sizeof( HIDMAP ) );
+    memset( &gs_map[ d ], 0, sizeof( HIDMAP ) );
     if( v->vwMapLength[ 0 ] > 1024 || v->vwMapLength[ 1 ] > 1024 - v->vwMapLength[ 0 ] ) { v->vwMapLength[ 0 ] = v->vwMapLength[ 1 ] = 0; v->bReady = 0; }
     Hid_Parse( &gs_map[ d ], v->vbMap, v->vwMapLength[ 0 ], 0 );
     Hid_Parse( &gs_map[ d ], v->vbMap + v->vwMapLength[ 0 ], v->vwMapLength[ 1 ], 1 );
@@ -253,10 +253,10 @@ static int NewDevice( const BYTE* addr, BOOL le, BYTE type )
     BTDEVICE* v = &g_stBt.vstDevice[ d ];
     LINK* old = DeviceLink( d );
     if( old ) { old->iDevice = -1; old->bKeyWait = 0; Hangup( old, 0x13 ); }
-    MemSet( v, 0, sizeof( *v ) );
+    memset( v, 0, sizeof( *v ) );
     v->bUsed = 1; v->bLE = ( BYTE ) le; v->bAddrType = type; v->bKind = gs_pair.who.bKind;
-    MemCpy( v->vbAddr, addr, 6 );
-    MemCpy( v->vbLocal, g_stBt.vbLocal, 6 );
+    memcpy( v->vbAddr, addr, 6 );
+    memcpy( v->vbLocal, g_stBt.vbLocal, 6 );
     Copy( v->vcName, gs_pair.who.vcName[ 0 ] ? gs_pair.who.vcName : "이름 없는 기기", sizeof( v->vcName ) );
     g_stBt.vcBattery[ d ] = -1;
     gs_forgot[ d ] = 0;
@@ -301,7 +301,7 @@ static void Signal( LINK* l, BYTE code, BYTE id, const BYTE* p, int n )
 {
     BYTE b[ 64 ];
     b[ 0 ] = code; b[ 1 ] = id; Wr16( b + 2, n );
-    MemCpy( b + 4, p, n );
+    memcpy( b + 4, p, n );
     Send( l, l->bLE ? 5 : 1, b, n + 4 );
 }
 static BYTE NextID( LINK* l ) { if( ++l->bSigID == 0 ) l->bSigID = 1; return l->bSigID; }
@@ -311,7 +311,7 @@ static void OpenChannel( LINK* l, int c )
     static const BYTE psm[ CHANNELS ] = { 0x11, 0x13, 0x01 };
     BYTE p[ 4 ];
     if( l->vstCh[ c ].bState != CH_FREE ) return;
-    MemSet( &l->vstCh[ c ], 0, sizeof( CHANNEL ) );
+    memset( &l->vstCh[ c ], 0, sizeof( CHANNEL ) );
     l->vstCh[ c ].bState = CH_ASKED;
     Wr16( p, psm[ c ] ); Wr16( p + 2, 0x40 + c );
     Signal( l, 2, NextID( l ), p, 4 );
@@ -339,8 +339,8 @@ static void AskSdp( LINK* l )
     int n = 5;
     static const BYTE q[] = { 0x35, 3, 0x19, 0x11, 0x24, 0x02, 0x80, 0x35, 5, 0x0A, 0, 0, 0xFF, 0xFF };      // everything about the HID service
     p[ 0 ] = 6; p[ 1 ] = ( BYTE )( ++gs_sdpID >> 8 ); p[ 2 ] = ( BYTE ) gs_sdpID;
-    MemCpy( p + n, q, sizeof( q ) ); n += sizeof( q );
-    MemCpy( p + n, gs_sdpMore, gs_sdpMore[ 0 ] + 1 ); n += gs_sdpMore[ 0 ] + 1;
+    memcpy( p + n, q, sizeof( q ) ); n += sizeof( q );
+    memcpy( p + n, gs_sdpMore, gs_sdpMore[ 0 ] + 1 ); n += gs_sdpMore[ 0 ] + 1;
     p[ 3 ] = 0; p[ 4 ] = ( BYTE )( n - 5 );
     Send( l, l->vstCh[ CH_SDP ].wRemote, p, n );
 }
@@ -396,13 +396,13 @@ static void SdpDone( LINK* l )
             if( at < 0 || ( len = SdpElement( gs_sdp + at, gs_sdpLen - at, &start ) ) < 0 ) continue;
             at += start + len;
             if( ( len = SdpElement( gs_sdp + at, gs_sdpLen - at, &start ) ) <= 0 || ( gs_sdp[ at ] >> 3 ) != 4 || len > ( int ) sizeof( d->vbMap ) ) continue;
-            MemCpy( d->vbMap, gs_sdp + at + start, len );
+            memcpy( d->vbMap, gs_sdp + at + start, len );
             d->vwMapLength[ 0 ] = ( WORD ) len;
         }
     if( d->vwMapLength[ 0 ] == 0 )
     {
         Log( "no report descriptor, using boot protocol" );
-        MemCpy( d->vbMap, boot, sizeof( boot ) );
+        memcpy( d->vbMap, boot, sizeof( boot ) );
         d->vwMapLength[ 0 ] = sizeof( boot );
         d->bInputs = 1;                                     // classic: 1 = boot protocol
     }
@@ -421,11 +421,11 @@ static void SdpAnswer( LINK* l, const BYTE* p, int n )
     if( n < 8 || p[ 0 ] != 7 || ( WORD )( p[ 1 ] << 8 | p[ 2 ] ) != gs_sdpID ) return;
     int k = p[ 5 ] << 8 | p[ 6 ];
     if( k > n - 8 || gs_sdpLen + k > ( int ) sizeof( gs_sdp ) ) { SdpDone( l ); return; }
-    MemCpy( gs_sdp + gs_sdpLen, p + 7, k );
+    memcpy( gs_sdp + gs_sdpLen, p + 7, k );
     gs_sdpLen += k;
     int more = p[ 7 + k ];
     if( more == 0 || more > 16 || 8 + k + more > n || k == 0 ) { SdpDone( l ); return; }
-    MemCpy( gs_sdpMore, p + 7 + k, more + 1 );
+    memcpy( gs_sdpMore, p + 7 + k, more + 1 );
     AskSdp( l );
 }
 
@@ -458,7 +458,7 @@ static void Signaling( LINK* l, const BYTE* p, int n )
             }
             else
             {
-                MemSet( &l->vstCh[ c ], 0, sizeof( CHANNEL ) );
+                memset( &l->vstCh[ c ], 0, sizeof( CHANNEL ) );
                 l->vstCh[ c ].wRemote = Rd16( d + 2 );
                 l->vstCh[ c ].bAskID = id;
                 if( l->bSecure ) AnswerOpen( l, c, 0, 0 );
@@ -509,7 +509,7 @@ static void Signaling( LINK* l, const BYTE* p, int n )
         else if( code == 8 ) Signal( l, 9, id, d, len > 40 ? 40 : len );
         else if( code == 10 && len >= 2 )
         {
-            Wr16( a, Rd16( d ) ); Wr16( a + 2, Rd16( d ) == 2 ? 0 : 1 ); MemSet( a + 4, 0, 4 );
+            Wr16( a, Rd16( d ) ); Wr16( a + 2, Rd16( d ) == 2 ? 0 : 1 ); memset( a + 4, 0, 4 );
             Signal( l, 11, id, a, Rd16( d ) == 2 ? 8 : 4 );
         }
         else if( code == 0x12 && len >= 8 && l->bLE )       // another rhythm of the connection
@@ -518,7 +518,7 @@ static void Signaling( LINK* l, const BYTE* p, int n )
             BOOL ok = Rd16( d ) >= 6 && Rd16( d ) <= Rd16( d + 2 ) && Rd16( d + 2 ) <= 3200 && Rd16( d + 4 ) < 500 && Rd16( d + 6 ) >= 10 && Rd16( d + 6 ) <= 3200;
             Wr16( a, ok ? 0 : 1 );
             Signal( l, 0x13, id, a, 2 );
-            Wr16( u, l->wHandle ); MemCpy( u + 2, d, 8 ); MemSet( u + 10, 0, 4 );
+            Wr16( u, l->wHandle ); memcpy( u + 2, d, 8 ); memset( u + 10, 0, 4 );
             if( ok ) Command( 0x2013, u, 14 );
         }
         else if( code != 1 && code != 9 && code != 11 && code != 0x13 ) { Wr16( a, 0 ); Signal( l, 1, id, a, 2 ); }
@@ -553,19 +553,19 @@ static void Cmac( const BYTE* key, const BYTE* p, int n, BYTE* mac ) { BYTE z[ 1
 static void SmpC1( const BYTE* k, const BYTE* r, const BYTE* preq, const BYTE* pres, BYTE iat, const BYTE* ia, BYTE rat, const BYTE* ra, BYTE* out )
 {
     BYTE p[ 16 ];
-    MemCpy( p, pres, 7 ); MemCpy( p + 7, preq, 7 ); p[ 14 ] = rat; p[ 15 ] = iat;
+    memcpy( p, pres, 7 ); memcpy( p + 7, preq, 7 ); p[ 14 ] = rat; p[ 15 ] = iat;
     for( int i = 0 ; i < 16 ; i++ ) out[ i ] = r[ i ] ^ p[ i ];
     Aes( k, out );
-    MemSet( p, 0, 4 ); MemCpy( p + 4, ia, 6 ); MemCpy( p + 10, ra, 6 );
+    memset( p, 0, 4 ); memcpy( p + 4, ia, 6 ); memcpy( p + 10, ra, 6 );
     for( int i = 0 ; i < 16 ; i++ ) out[ i ] ^= p[ i ];
     Aes( k, out );
 }
-static void SmpS1( const BYTE* k, const BYTE* r1, const BYTE* r2, BYTE* out ) { MemCpy( out, r1 + 8, 8 ); MemCpy( out + 8, r2 + 8, 8 ); Aes( k, out ); }
+static void SmpS1( const BYTE* k, const BYTE* r1, const BYTE* r2, BYTE* out ) { memcpy( out, r1 + 8, 8 ); memcpy( out + 8, r2 + 8, 8 ); Aes( k, out ); }
 
 static void SmpF4( const BYTE* u, const BYTE* v, const BYTE* x, BYTE z, BYTE* out )
 {
     BYTE m[ 65 ];
-    MemCpy( m, u, 32 ); MemCpy( m + 32, v, 32 ); m[ 64 ] = z;
+    memcpy( m, u, 32 ); memcpy( m + 32, v, 32 ); m[ 64 ] = z;
     Cmac( x, m, 65, out );
 }
 static void SmpF5( const BYTE* w, const BYTE* n1, const BYTE* n2, const BYTE* a1, const BYTE* a2, BYTE* mac, BYTE* ltk )
@@ -573,7 +573,7 @@ static void SmpF5( const BYTE* w, const BYTE* n1, const BYTE* n2, const BYTE* a1
     static const BYTE salt[ 16 ] = { 0x6C,0x88,0x83,0x91,0xAA,0xF5,0xA5,0x38,0x60,0x37,0x0B,0xDB,0x5A,0x60,0x83,0xBE };
     BYTE t[ 16 ], m[ 53 ] = { 0, 'b', 't', 'l', 'e' };
     Cmac( salt, w, 32, t );
-    MemCpy( m + 5, n1, 16 ); MemCpy( m + 21, n2, 16 ); MemCpy( m + 37, a1, 7 ); MemCpy( m + 44, a2, 7 ); m[ 51 ] = 1; m[ 52 ] = 0;
+    memcpy( m + 5, n1, 16 ); memcpy( m + 21, n2, 16 ); memcpy( m + 37, a1, 7 ); memcpy( m + 44, a2, 7 ); m[ 51 ] = 1; m[ 52 ] = 0;
     Cmac( t, m, 53, mac );
     m[ 0 ] = 1;
     Cmac( t, m, 53, ltk );
@@ -581,7 +581,7 @@ static void SmpF5( const BYTE* w, const BYTE* n1, const BYTE* n2, const BYTE* a1
 static void SmpF6( const BYTE* w, const BYTE* n1, const BYTE* n2, const BYTE* r, const BYTE* io, const BYTE* a1, const BYTE* a2, BYTE* out )
 {
     BYTE m[ 65 ];
-    MemCpy( m, n1, 16 ); MemCpy( m + 16, n2, 16 ); MemCpy( m + 32, r, 16 ); MemCpy( m + 48, io, 3 ); MemCpy( m + 51, a1, 7 ); MemCpy( m + 58, a2, 7 );
+    memcpy( m, n1, 16 ); memcpy( m + 16, n2, 16 ); memcpy( m + 32, r, 16 ); memcpy( m + 48, io, 3 ); memcpy( m + 51, a1, 7 ); memcpy( m + 58, a2, 7 );
     Cmac( w, m, 65, out );
 }
 
@@ -590,7 +590,7 @@ static BOOL AddressOf( const BYTE* irk, const BYTE* addr )
 {
     BYTE b[ 16 ];
     if( ( addr[ 5 ] & 0xC0 ) != 0x40 ) return FALSE;
-    MemSet( b, 0, 13 );
+    memset( b, 0, 13 );
     b[ 13 ] = addr[ 5 ]; b[ 14 ] = addr[ 4 ]; b[ 15 ] = addr[ 3 ];
     Aes( irk, b );
     return b[ 13 ] == addr[ 2 ] && b[ 14 ] == addr[ 1 ] && b[ 15 ] == addr[ 0 ];
@@ -617,7 +617,7 @@ static void Encrypt( LINK* l, const BYTE* ltk, WORD ediv, const BYTE* rnd )     
 {
     BYTE p[ 28 ];
     Wr16( p, l->wHandle );
-    MemCpy( p + 2, rnd, 8 );
+    memcpy( p + 2, rnd, 8 );
     Wr16( p + 10, ediv );
     Turn( p + 12, ltk, 16 );
     Command( 0x2019, p, 28 );
@@ -626,7 +626,7 @@ static void Encrypt( LINK* l, const BYTE* ltk, WORD ediv, const BYTE* rnd )     
 static void SmpStart( LINK* l )
 {
     BYTE p[ 7 ] = { 1, 1, 0, ( BYTE )( 0x05 | ( gs_ecc ? 8 : 0 ) ), 16, 0, 3 };     // display and yes/no, bonding, the device sends its keys
-    MemSet( &gs_smp, 0, sizeof( gs_smp ) );
+    memset( &gs_smp, 0, sizeof( gs_smp ) );
     gs_smp.link = ( int )( l - gs_link );
     gs_smp.step = SMP_RESPONSE;
     Turn( gs_smp.preq, p, 7 );
@@ -713,14 +713,14 @@ static void Smp( LINK* l, const BYTE* p, int n )
         return;
     case 3:
         if( gs_smp.step != SMP_CONFIRM || n < 17 ) return;
-        MemCpy( gs_smp.cb, v, 16 );
+        memcpy( gs_smp.cb, v, 16 );
         if( gs_smp.sc && gs_smp.passkey == FALSE ) gs_op->Random( gs_smp.na, 16 );
         gs_smp.step = SMP_RANDOM;
         SmpSend( 4, gs_smp.na, 16 );
         return;
     case 4:
         if( gs_smp.step != SMP_RANDOM || n < 17 ) return;
-        MemCpy( gs_smp.nb, v, 16 );
+        memcpy( gs_smp.nb, v, 16 );
         if( gs_smp.sc ) SmpF4( gs_smp.pkb, gs_smp.pka, v, gs_smp.passkey ? ( BYTE )( 0x80 | ( gs_smp.code >> gs_smp.round & 1 ) ) : 0, w );
         else SmpC1( gs_smp.tk, v, gs_smp.preq, gs_smp.pres, 0, a + 1, b[ 0 ], b + 1, w );
         if( Same( w, gs_smp.cb, 16 ) == FALSE ) { SmpFail( 4, "숫자가 맞지 않습니다. 다시 하세요." ); return; }
@@ -752,22 +752,22 @@ static void Smp( LINK* l, const BYTE* p, int n )
         if( Same( w, v, 16 ) == FALSE ) { SmpFail( 0x0B, "숫자가 맞지 않습니다. 다시 하세요." ); return; }
         for( int i = gs_smp.pres[ 2 ] ; i < 16 ; i++ ) gs_smp.ltk[ 15 - i ] = 0;
         gs_smp.step = SMP_ENCRYPT;
-        MemSet( v, 0, 8 );
+        memset( v, 0, 8 );
         Encrypt( l, gs_smp.ltk, 0, v );
         return;
     }
     // The keys of the device, sent over the encrypted connection
     if( gs_smp.step != SMP_DIST || l->iDevice < 0 ) return;
     BTDEVICE* d = &g_stBt.vstDevice[ l->iDevice ];
-    if( p[ 0 ] == 6 && n >= 17 ) MemCpy( d->vbKey, v, 16 );
-    else if( p[ 0 ] == 7 && n >= 11 ) { d->wEdiv = Rd16( p + 1 ); MemCpy( d->vbRand, p + 3, 8 ); gs_smp.keys &= ~1; }
-    else if( p[ 0 ] == 8 && n >= 17 ) MemCpy( d->vbIrk, v, 16 );
+    if( p[ 0 ] == 6 && n >= 17 ) memcpy( d->vbKey, v, 16 );
+    else if( p[ 0 ] == 7 && n >= 11 ) { d->wEdiv = Rd16( p + 1 ); memcpy( d->vbRand, p + 3, 8 ); gs_smp.keys &= ~1; }
+    else if( p[ 0 ] == 8 && n >= 17 ) memcpy( d->vbIrk, v, 16 );
     else if( p[ 0 ] == 9 && n >= 8 )
     {
         static const BYTE zero[ 16 ];
         d->bHasIrk = Same( d->vbIrk, zero, 16 ) == FALSE;
         d->bAddrType = p[ 1 ] & 1;
-        MemCpy( d->vbAddr, p + 2, 6 );
+        memcpy( d->vbAddr, p + 2, 6 );
         gs_smp.keys &= ~2;
     }
     if( gs_smp.keys == 0 ) KeysDone( l );
@@ -788,7 +788,7 @@ static void GattFail( LINK* l ) { gs_gatt.step = GATT_IDLE; PairFail( l, "기기
 static void GattStart( LINK* l )
 {
     if( l->iDevice < 0 ) return;
-    MemSet( &gs_gatt, 0, sizeof( gs_gatt ) );
+    memset( &gs_gatt, 0, sizeof( gs_gatt ) );
     gs_gatt.link = ( int )( l - gs_link );
     if( gs_pair.on && l->bPairing ) g_stBt.iPairState = BT_PAIR_READ;
     if( g_stBt.vstDevice[ l->iDevice ].bReady )             // known already: turn the reports on again
@@ -958,7 +958,7 @@ static void Attribute( LINK* l, const BYTE* p, int n )
     {
         int s = gs_gatt.c[ gs_gatt.at ].service & 1, base = s ? d->vwMapLength[ 0 ] : 0, k = error ? 0 : n - 1;
         if( gs_gatt.next + k > ( int ) sizeof( d->vbMap ) - base ) { GattFail( l ); return; }
-        MemCpy( d->vbMap + base + gs_gatt.next, p + 1, k );
+        memcpy( d->vbMap + base + gs_gatt.next, p + 1, k );
         gs_gatt.next = ( WORD )( gs_gatt.next + k );
         d->vwMapLength[ s ] = gs_gatt.next;
         if( k >= 22 ) { Att( l, 0x0C, gs_gatt.c[ gs_gatt.at ].value, gs_gatt.next, 2, 0 ); break; }
@@ -1031,7 +1031,7 @@ static void LowSecure( LINK* l )
         int d = NewDevice( l->vbAddr, TRUE, l->bAddrType );
         if( d < 0 ) { SmpFail( 8, "더 등록할 수 없습니다. 쓰지 않는 기기를 지우세요." ); return; }
         l->iDevice = d;
-        MemCpy( g_stBt.vstDevice[ d ].vbKey, gs_smp.ltk, 16 );      // the new way: both computed it
+        memcpy( g_stBt.vstDevice[ d ].vbKey, gs_smp.ltk, 16 );      // the new way: both computed it
         gs_smp.step = SMP_DIST;
         l->bKeyWait = 1;
         l->qwCheck = gs_now + 3000;
@@ -1049,8 +1049,8 @@ static void ReleaseKeys( int d )
     if( g_stBt.vstDevice[ d ].bKind != 2 ) gs_op->Keyboard( none );
     if( m->bButtons ) gs_op->Mouse( 0, 0, 0, 0 );
     m->bButtons = 0;
-    MemSet( m->vstKeys, 0, sizeof( m->vstKeys ) );
-    MemSet( m->vwMedia, 0, sizeof( m->vwMedia ) );
+    memset( m->vstKeys, 0, sizeof( m->vstKeys ) );
+    memset( m->vwMedia, 0, sizeof( m->vwMedia ) );
 }
 
 static void LinkLost( LINK* l, BYTE why )
@@ -1086,9 +1086,9 @@ static LINK* NewLink( WORD handle, const BYTE* addr, BOOL le, BYTE type )
     LINK* l = NULL;
     for( int i = 0 ; i < LINKS && l == NULL ; i++ ) if( gs_link[ i ].bUsed == 0 ) l = &gs_link[ i ];
     if( l == NULL ) return NULL;
-    MemSet( l, 0, sizeof( *l ) );
+    memset( l, 0, sizeof( *l ) );
     l->bUsed = 1; l->wHandle = handle; l->bLE = ( BYTE ) le; l->bAddrType = type; l->iDevice = -1; l->qwSince = gs_now;
-    MemCpy( l->vbAddr, addr, 6 );
+    memcpy( l->vbAddr, addr, 6 );
     return l;
 }
 
@@ -1112,11 +1112,11 @@ static void StartLowScan( BYTE kind )
 static void Call( const BYTE* addr, BOOL le, BYTE type, int device, BYTE pageMode, WORD clock )
 {
     gs_call.on = TRUE; gs_call.le = le; gs_call.canceled = FALSE; gs_call.device = device; gs_call.type = type; gs_call.since = gs_now;
-    MemCpy( gs_call.addr, addr, 6 );
+    memcpy( gs_call.addr, addr, 6 );
     if( le )
     {
         BYTE p[ 25 ] = { 0x60, 0, 0x60, 0, 0, type };
-        MemCpy( p + 6, addr, 6 );
+        memcpy( p + 6, addr, 6 );
         p[ 12 ] = 0; Wr16( p + 13, 6 ); Wr16( p + 15, 12 ); Wr16( p + 17, 0 ); Wr16( p + 19, 300 );     // every 7.5 to 15 ms
         Wr16( p + 21, 0 ); Wr16( p + 23, 0 );
         StopLowScan();
@@ -1125,7 +1125,7 @@ static void Call( const BYTE* addr, BOOL le, BYTE type, int device, BYTE pageMod
     else
     {
         BYTE p[ 13 ];
-        MemCpy( p, addr, 6 );
+        memcpy( p, addr, 6 );
         Wr16( p + 6, 0xCC18 ); p[ 8 ] = pageMode; p[ 9 ] = 0; Wr16( p + 10, clock ); p[ 12 ] = 1;
         Command( 0x0405, p, 13 );
     }
@@ -1190,8 +1190,8 @@ static BTFOUND* Found( const BYTE* addr, BOOL le, BYTE type )
     for( int i = 0 ; i < g_stBt.iFound ; i++ ) if( g_stBt.vstFound[ i ].bLE == le && Same( g_stBt.vstFound[ i ].vbAddr, addr, 6 ) ) return &g_stBt.vstFound[ i ];
     if( g_stBt.iFound >= BT_FOUND ) return NULL;
     BTFOUND* f = &g_stBt.vstFound[ g_stBt.iFound++ ];
-    MemSet( f, 0, sizeof( *f ) );
-    MemCpy( f->vbAddr, addr, 6 );
+    memset( f, 0, sizeof( *f ) );
+    memcpy( f->vbAddr, addr, 6 );
     f->bLE = ( BYTE ) le; f->bAddrType = type;
     return f;
 }
@@ -1261,7 +1261,7 @@ static void AskName( void )                                 // of the next devic
         if( f->bLE || f->bNamed || f->bAsked ) continue;
         f->bAsked = 1;
         gs_scan.naming = i + 1;
-        MemCpy( p, f->vbAddr, 6 );
+        memcpy( p, f->vbAddr, 6 );
         p[ 6 ] = f->bPageMode; p[ 7 ] = 0; Wr16( p + 8, f->wClock );
         Command( 0x0419, p, 10 );
         return;
@@ -1304,7 +1304,7 @@ void BtHost_Pair( int i )
     BTFOUND who = g_stBt.vstFound[ i ];
     BtHost_Scan( FALSE );
     if( gs_call.on && gs_call.canceled == FALSE ) { gs_call.canceled = TRUE; if( gs_call.le ) Command( 0x200E, NULL, 0 ); else Command( 0x0408, gs_call.addr, 6 ); }
-    MemSet( &gs_pair, 0, sizeof( gs_pair ) );
+    memset( &gs_pair, 0, sizeof( gs_pair ) );
     gs_pair.on = TRUE;
     gs_pair.who = who;
     Copy( g_stBt.vcPairName, who.vcName[ 0 ] ? who.vcName : "이름 없는 기기", sizeof( g_stBt.vcPairName ) );
@@ -1342,7 +1342,7 @@ void BtHost_Remove( int d )
     if( d < 0 || d >= BT_DEVICES || g_stBt.vstDevice[ d ].bUsed == 0 ) return;
     LINK* l = DeviceLink( d );
     g_stBt.vstDevice[ d ].bUsed = 0;
-    MemSet( g_stBt.vstDevice[ d ].vbKey, 0, 16 );
+    memset( g_stBt.vstDevice[ d ].vbKey, 0, 16 );
     if( l )
     {
         BYTE unplug = 0x15;                                 // classic: the device forgets us too
@@ -1398,7 +1398,7 @@ static void StartAnswer( WORD op, BYTE status, const BYTE* p, int n )
         if( status ) { Fail( "adapter does not reset" ); return; }
         Command( 0x1009, NULL, 0 ); Command( 0x1005, NULL, 0 ); Command( 0x1002, NULL, 0 ); Command( 0x1003, NULL, 0 );
     }
-    else if( op == 0x1009 && status == 0 && n >= 6 ) MemCpy( g_stBt.vbLocal, p, 6 );
+    else if( op == 0x1009 && status == 0 && n >= 6 ) memcpy( g_stBt.vbLocal, p, 6 );
     else if( op == 0x1005 && status == 0 && n >= 7 ) { gs_mtu = Rd16( p ); gs_free = Rd16( p + 3 ); }
     else if( op == 0x1002 && status == 0 && n >= 35 ) gs_ecc = ( p[ 34 ] & 6 ) == 6;
     else if( op == 0x1003 )
@@ -1407,7 +1407,7 @@ static void StartAnswer( WORD op, BYTE status, const BYTE* p, int n )
         BYTE name[ 248 ];
         g_stBt.bLE = status == 0 && n >= 8 && ( p[ 4 ] & 0x40 );
         gs_ssp = status == 0 && n >= 8 && ( p[ 6 ] & 8 );
-        MemSet( name, 0, sizeof( name ) );
+        memset( name, 0, sizeof( name ) );
         Copy( ( char* ) name, "JG OS", 16 );
         Command( 0x0C01, mask, 8 );
         if( gs_ssp ) { Command( 0x0C56, &one, 1 ); Command( 0x0C45, &two, 1 ); }
@@ -1456,8 +1456,8 @@ static void SecurityFailed( LINK* l, BYTE status )
 static void ReplyAddress( WORD op, const BYTE* addr, const void* more, int n )
 {
     BYTE p[ 40 ];
-    MemCpy( p, addr, 6 );
-    if( n ) MemCpy( p + 6, more, n );
+    memcpy( p, addr, 6 );
+    if( n ) memcpy( p + 6, more, n );
     Command( op, p, 6 + n );
 }
 
@@ -1473,7 +1473,7 @@ static void LowEvent( const BYTE* p, int n )
         if( p[ 1 ] ) { SmpFail( 8, "어댑터가 암호를 만들지 못했습니다." ); return; }
         Turn( gs_smp.pka, p + 2, 32 ); Turn( gs_smp.pka + 32, p + 34, 32 );
         gs_smp.havePka = TRUE;
-        MemCpy( k + 1, p + 2, 64 );
+        memcpy( k + 1, p + 2, 64 );
         Send( &gs_link[ gs_smp.link ], 6, k, 65 );
         ScKeys();
     }
@@ -1584,16 +1584,16 @@ void BtHost_Event( const BYTE* p, int n )
         {
             BYTE q[ 17 ];
             l = FindLinkAddr( p );
-            MemSet( q, 0, sizeof( q ) );
+            memset( q, 0, sizeof( q ) );
             if( l == NULL || l->bPairing == 0 || gs_pair.on == FALSE ) { ReplyAddress( 0x040E, p, NULL, 0 ); break; }
             if( gs_pair.who.bKind == 1 || gs_pair.who.bKind == 3 )
             {
                 SmpShowCode();
                 gs_smp.passkey = FALSE;
                 q[ 0 ] = 6;
-                MemCpy( q + 1, g_stBt.vcPasskey, 6 );
+                memcpy( q + 1, g_stBt.vcPasskey, 6 );
             }
-            else { q[ 0 ] = 4; MemCpy( q + 1, "0000", 4 ); }
+            else { q[ 0 ] = 4; memcpy( q + 1, "0000", 4 ); }
             ReplyAddress( 0x040D, p, q, 17 );
         }
         break;
@@ -1611,7 +1611,7 @@ void BtHost_Event( const BYTE* p, int n )
         {
             if( l->iDevice < 0 ) l->iDevice = NewDevice( p, FALSE, 0 );
             if( l->iDevice < 0 ) { PairFail( l, "더 등록할 수 없습니다. 쓰지 않는 기기를 지우세요." ); break; }
-            MemCpy( g_stBt.vstDevice[ l->iDevice ].vbKey, p + 6, 16 );
+            memcpy( g_stBt.vstDevice[ l->iDevice ].vbKey, p + 6, 16 );
             g_stBt.vcPasskey[ 0 ] = '\0';
             gs_op->Save();
             PageScan();
@@ -1683,7 +1683,7 @@ static void Fragment( const BYTE* p, int n )
         l->iRxWant = Rd16( p ) + 4;
     }
     if( l->iRxWant == 0 || l->iRxWant > RXSIZE || l->iRx + len > l->iRxWant ) { l->iRx = l->iRxWant = 0; return; }
-    MemCpy( l->vbRx + l->iRx, p, len );
+    memcpy( l->vbRx + l->iRx, p, len );
     l->iRx += len;
     if( l->iRx < l->iRxWant ) return;
     n = l->iRxWant - 4;
@@ -1697,9 +1697,9 @@ static void EarlyData( BOOL bAll )
     {
         BYTE vb[ 700 ];
         int n = gs_early[ 0 ].len;
-        MemCpy( vb, gs_early[ 0 ].vb, n );
+        memcpy( vb, gs_early[ 0 ].vb, n );
         gs_earlyCount--;
-        for( int i = 0 ; i < gs_earlyCount ; i++ ) MemCpy( &gs_early[ i ], &gs_early[ i + 1 ], sizeof( gs_early[ 0 ] ) );
+        for( int i = 0 ; i < gs_earlyCount ; i++ ) memcpy( &gs_early[ i ], &gs_early[ i + 1 ], sizeof( gs_early[ 0 ] ) );
         Fragment( vb, n );
     }
 }
@@ -1715,7 +1715,7 @@ void BtHost_Data( const BYTE* p, int n )
         {
             gs_early[ gs_earlyCount ].at = gs_now;
             gs_early[ gs_earlyCount ].len = ( WORD ) n;
-            MemCpy( gs_early[ gs_earlyCount++ ].vb, p, n );
+            memcpy( gs_early[ gs_earlyCount++ ].vb, p, n );
             return;
         }
     }
@@ -1739,14 +1739,14 @@ void BtHost_Start( const BTOPS* pstOps, QWORD qwNow )
     BtHost_Stop();
     gs_op = pstOps;
     gs_now = qwNow;
-    MemSet( gs_link, 0, sizeof( gs_link ) );
-    MemSet( &gs_call, 0, sizeof( gs_call ) ); MemSet( &gs_scan, 0, sizeof( gs_scan ) ); MemSet( &gs_pair, 0, sizeof( gs_pair ) );
-    MemSet( &gs_smp, 0, sizeof( gs_smp ) ); MemSet( &gs_gatt, 0, sizeof( gs_gatt ) );
-    MemSet( gs_tried, 0, sizeof( gs_tried ) );
-    MemSet( gs_forgot, 0, sizeof( gs_forgot ) );
-    MemSet( g_stBt.vbConnected, 0, sizeof( g_stBt.vbConnected ) );
-    MemSet( g_stBt.vcBattery, -1, sizeof( g_stBt.vcBattery ) );
-    MemSet( g_stBt.vbLocal, 0, 6 );
+    memset( gs_link, 0, sizeof( gs_link ) );
+    memset( &gs_call, 0, sizeof( gs_call ) ); memset( &gs_scan, 0, sizeof( gs_scan ) ); memset( &gs_pair, 0, sizeof( gs_pair ) );
+    memset( &gs_smp, 0, sizeof( gs_smp ) ); memset( &gs_gatt, 0, sizeof( gs_gatt ) );
+    memset( gs_tried, 0, sizeof( gs_tried ) );
+    memset( gs_forgot, 0, sizeof( gs_forgot ) );
+    memset( g_stBt.vbConnected, 0, sizeof( g_stBt.vbConnected ) );
+    memset( g_stBt.vcBattery, -1, sizeof( g_stBt.vcBattery ) );
+    memset( g_stBt.vbLocal, 0, 6 );
     gs_cmdHead = gs_cmdCount = gs_cmdFails = gs_outHead = gs_outCount = gs_leScan = gs_earlyCount = 0;
     gs_mtu = gs_free = gs_mtuLE = gs_freeLE = 0;
     gs_shareLE = gs_ssp = gs_ecc = gs_started = FALSE;

@@ -14,7 +14,7 @@ static void video_ensure_init(void)
 {
     if (!gs_videoInit)
     {
-        MemSet(gs_videoDevices, 0, sizeof(gs_videoDevices));
+        memset(gs_videoDevices, 0, sizeof(gs_videoDevices));
         gs_videoInit = TRUE;
     }
 }
@@ -282,12 +282,12 @@ void usb_setupVideo(usb_interface_t* interface)
     }
     if (slot < 0)
     {
-        Printf("\n[USB-Video] Maximum UVC device count reached.");
+        printf("\n[USB-Video] Maximum UVC device count reached.");
         return;
     }
 
     usb_video_device_t* vid = &gs_videoDevices[slot];
-    MemSet(vid, 0, sizeof(usb_video_device_t));
+    memset(vid, 0, sizeof(usb_video_device_t));
     vid->active = TRUE;
     vid->device = interface->device;
     vid->bcdUVC = 0x0100;
@@ -295,12 +295,12 @@ void usb_setupVideo(usb_interface_t* interface)
 
     video_parse_config_descriptor(vid);
 
-    Printf("\n[USB-Video] Registered UVC %x.%02x Webcam #%d VID=%04X PID=%04X",
+    printf("\n[USB-Video] Registered UVC %x.%02x Webcam #%d VID=%04X PID=%04X",
            (vid->bcdUVC >> 8) & 0xFF, vid->bcdUVC & 0xFF,
            slot, vid->device->vendor, vid->device->product);
     if (vid->device->productName[0])
-        Printf(" (%s)", vid->device->productName);
-    Printf("\n[USB-Video]   VC if=%d, VS if=%d alt=%d ep=0x%02X (%s mps=%d), formats/frames=%d",
+        printf(" (%s)", vid->device->productName);
+    printf("\n[USB-Video]   VC if=%d, VS if=%d alt=%d ep=0x%02X (%s mps=%d), formats/frames=%d",
            vid->vcInterfaceNum, vid->vsInterfaceNum, vid->vsAltSetting, vid->vsEpAddr,
            (vid->vsEpType == EP_ISOCHRONOUS) ? "ISO" : "BULK",
            vid->vsEpMps, vid->frameCount);
@@ -309,7 +309,7 @@ void usb_setupVideo(usb_interface_t* interface)
         uvc_frame_desc_t* fr = &vid->frames[vid->selectedFrame];
         const char* fn = (fr->pixelFormat == UVC_FMT_YUY2) ? "YUY2" :
                          (fr->pixelFormat == UVC_FMT_NV12) ? "NV12" : "MJPEG";
-        Printf(" [default: %s %ux%u]", fn, fr->width, fr->height);
+        printf(" [default: %s %ux%u]", fn, fr->width, fr->height);
     }
 }
 
@@ -325,9 +325,9 @@ void usb_destroyVideo(usb_interface_t* interface)
             FreeMemory(vid->rawFrameBuf);
             vid->rawFrameBuf = 0;
         }
-        Printf("\n[USB-Video] Detached UVC camera VID=%04X PID=%04X",
+        printf("\n[USB-Video] Detached UVC camera VID=%04X PID=%04X",
                vid->device->vendor, vid->device->product);
-        MemSet(vid, 0, sizeof(usb_video_device_t));
+        memset(vid, 0, sizeof(usb_video_device_t));
     }
     interface->data = 0;
 }
@@ -376,7 +376,7 @@ static BOOL video_start_stream(int devIndex)
 
     uint16_t probeLen = (vid->bcdUVC >= 0x0110) ? 34 : 26;
     uvc_probe_commit_t probe;
-    MemSet(&probe, 0, sizeof(probe));
+    memset(&probe, 0, sizeof(probe));
     probe.bmHint = 0x0001; // dwFrameInterval hint
     if (vid->frameCount > 0)
     {
@@ -620,9 +620,9 @@ static BOOL decode_mjpeg_frame(const uint8_t* data, uint32_t len, DWORD* outRGB3
         patched = (uint8_t*)AllocateMemory(jpgLen);
         if (patched)
         {
-            MemCpy(patched, data, sosPos);
-            MemCpy(patched + sosPos, gs_mjpegStdDHT, sizeof(gs_mjpegStdDHT));
-            MemCpy(patched + sosPos + sizeof(gs_mjpegStdDHT), data + sosPos, len - sosPos);
+            memcpy(patched, data, sosPos);
+            memcpy(patched + sosPos, gs_mjpegStdDHT, sizeof(gs_mjpegStdDHT));
+            memcpy(patched + sosPos + sizeof(gs_mjpegStdDHT), data + sosPos, len - sosPos);
             jpgData = patched;
         }
     }
@@ -631,7 +631,7 @@ static BOOL decode_mjpeg_frame(const uint8_t* data, uint32_t len, DWORD* outRGB3
     JPEG* jpg = (JPEG*)AllocateMemory(sizeof(JPEG));
     if (jpg)
     {
-        MemSet(jpg, 0, sizeof(JPEG));
+        memset(jpg, 0, sizeof(JPEG));
         if (JPEGInit(jpg, (BYTE*)jpgData, jpgLen) && jpg->width > 0 && jpg->height > 0 &&
             jpg->width <= 1920 && jpg->height <= 1080)
         {
@@ -717,7 +717,7 @@ static BOOL video_capture_frame(int devIndex, DWORD* outRGB32, int maxW, int max
         else
         {
             usb_transfer_t xfer;
-            MemSet(&xfer, 0, sizeof(xfer));
+            memset(&xfer, 0, sizeof(xfer));
             usb_constructTransfer(vid->device, &xfer, USB_BULK, vid->vsEndpoint);
             usb_inTransaction(&xfer, false, pktBuf, pktSize);
             usb_scheduleTransfer(&xfer);
@@ -792,7 +792,7 @@ static BOOL video_capture_frame(int devIndex, DWORD* outRGB32, int maxW, int max
                 copyLen = vid->rawFrameBufSize - dstPos;
             if (copyLen > 0)
             {
-                MemCpy(vid->rawFrameBuf + dstPos, pktBuf + hdrLen, copyLen);
+                memcpy(vid->rawFrameBuf + dstPos, pktBuf + hdrLen, copyLen);
                 dstPos += copyLen;
             }
         }
@@ -889,7 +889,7 @@ void USB_Video_GetDebugStatus(int devIndex, char* outBuf, int cap)
              (fr->pixelFormat == UVC_FMT_NV12) ? "NV12" : "MJPEG";
         fw = fr->width; fh = fr->height;
     }
-    SPrintf(outBuf, "UVC %s %dx%d alt=%u mps=%u | pkts=%u/%u B=%u fail=%u ok=%u",
+    sprintf(outBuf, "UVC %s %dx%d alt=%u mps=%u | pkts=%u/%u B=%u fail=%u ok=%u",
             fn, fw, fh, (DWORD)v->vsAltSetting, (DWORD)v->vsEpMps,
             v->lastNonEmpty, v->lastPkts, v->lastBytes, v->lastFailCount, v->framesCaptured);
 }
@@ -898,19 +898,19 @@ void USB_Video_PrintInfo(void)
 {
     int i, f, found = 0;
     video_ensure_init();
-    Printf("---------------- USB Video / UVC Webcams (Class 0x0E) ----------\n");
+    printf("---------------- USB Video / UVC Webcams (Class 0x0E) ----------\n");
     for (i = 0; i < USB_VIDEO_MAX_DEVICES; i++)
     {
         usb_video_device_t* v = &gs_videoDevices[i];
         if (!v->active) continue;
         found++;
-        Printf("  [Camera #%d] UVC %x.%02x VID=0x%04X PID=0x%04X",
+        printf("  [Camera #%d] UVC %x.%02x VID=0x%04X PID=0x%04X",
                i, (v->bcdUVC >> 8) & 0xFF, v->bcdUVC & 0xFF,
                v->device->vendor, v->device->product);
         if (v->device->productName[0])
-            Printf(" (%s)", v->device->productName);
-        Printf("\n");
-        Printf("    VC if=%d, VS if=%d alt=%d ep=0x%02X (%s mps=%d) frames=%u captured=%u\n",
+            printf(" (%s)", v->device->productName);
+        printf("\n");
+        printf("    VC if=%d, VS if=%d alt=%d ep=0x%02X (%s mps=%d) frames=%u captured=%u\n",
                v->vcInterfaceNum, v->vsInterfaceNum, v->vsAltSetting, v->vsEpAddr,
                (v->vsEpType == EP_ISOCHRONOUS) ? "ISO" : "BULK",
                v->vsEpMps, v->frameCount, v->framesCaptured);
@@ -920,11 +920,11 @@ void USB_Video_PrintInfo(void)
             const char* fn = (fr->pixelFormat == UVC_FMT_YUY2) ? "YUY2" :
                              (fr->pixelFormat == UVC_FMT_NV12) ? "NV12" : "MJPEG";
             uint32_t fps = fr->defaultInterval ? (10000000U / fr->defaultInterval) : 30;
-            Printf("      #%d: %s %ux%u @ %ufps%s\n",
+            printf("      #%d: %s %ux%u @ %ufps%s\n",
                    f, fn, fr->width, fr->height, fps,
                    (f == v->selectedFrame) ? " [default]" : "");
         }
     }
     if (found == 0)
-        Printf("  (No USB Video / UVC Webcams connected)\n");
+        printf("  (No USB Video / UVC Webcams connected)\n");
 }

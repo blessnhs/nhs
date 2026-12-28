@@ -26,7 +26,7 @@ QWORD ExecuteProgram( const char* pcFileName, const char* pcArgumentString,
     FL_FILE *pstFile = fl_fopen(pcFileName,"r");
     if(pstFile == 0)
     {
-    	Printf("fl_fopen fail %s \n",pcFileName);
+    	printf("fl_fopen fail %s \n",pcFileName);
     	return TASK_INVALIDID;
     }
 
@@ -34,12 +34,12 @@ QWORD ExecuteProgram( const char* pcFileName, const char* pcArgumentString,
 
     if( dwFileSize == 0 )
     {
-        Printf( "%s file doesn't exist or size is zero\n", 
+        printf( "%s file doesn't exist or size is zero\n", 
                 pcFileName );
         return TASK_INVALIDID;
     }
     
-    Printf("filelength %d \n",dwFileSize);
+    printf("filelength %d \n",dwFileSize);
 
     //--------------------------------------------------------------------------
     // 파일 전체를 저장할 수 있는 임시 버퍼를 할당 받아서 파일의 내용을 모두 저장
@@ -48,7 +48,7 @@ QWORD ExecuteProgram( const char* pcFileName, const char* pcArgumentString,
     pbTempFileBuffer = ( BYTE* ) AllocateMemory( dwFileSize );
     if( pbTempFileBuffer == NULL )
     {
-        Printf( "Memory %dbytes allocate fail\n", 
+        printf( "Memory %dbytes allocate fail\n", 
                  dwFileSize );
         return TASK_INVALIDID;
     }
@@ -59,11 +59,11 @@ QWORD ExecuteProgram( const char* pcFileName, const char* pcArgumentString,
         ( fl_fread( pbTempFileBuffer, 1, dwFileSize, pstFile ) == dwFileSize ) )
     {
     	fl_fclose( pstFile );
-        Printf( "%s file read success\n", pcFileName );
+        printf( "%s file read success\n", pcFileName );
     }
     else
     {
-        Printf( "%s file read fail\n", pcFileName );
+        printf( "%s file read fail\n", pcFileName );
         FreeMemory( pbTempFileBuffer );
         fl_fclose( pstFile );
         return TASK_INVALIDID;
@@ -75,7 +75,7 @@ QWORD ExecuteProgram( const char* pcFileName, const char* pcArgumentString,
     if( LoadProgramAndRelocation( pbTempFileBuffer, &qwApplicationMemory, 
             &qwMemorySize, &qwEntryPointAddress ) == FALSE )
     {
-        Printf( "%s file is invalid application file or loading fail\n", 
+        printf( "%s file is invalid application file or loading fail\n", 
                  pcFileName );
         FreeMemory( pbTempFileBuffer );
         return TASK_INVALIDID;
@@ -93,7 +93,7 @@ QWORD ExecuteProgram( const char* pcFileName, const char* pcArgumentString,
         bAffinity );
     if( pstTask == NULL )
     {
-    	Printf( "CreateTask fail\n" );
+    	printf( "CreateTask fail\n" );
         FreeMemory( ( void* ) qwApplicationMemory );
         return TASK_INVALIDID;
     }
@@ -128,16 +128,16 @@ static BOOL LoadProgramAndRelocation( BYTE* pbFileBuffer,
     pstSectionHeader = ( Elf64_Shdr* ) ( pbFileBuffer + pstELFHeader->e_shoff );
     pstSectionNameTableHeader = pstSectionHeader + pstELFHeader->e_shstrndx;
 
-    Printf( "========================= ELF Header Info =========================\n" );
-    Printf( "Magic Number [%c%c%c] Section Header Count [%d]\n", 
+    printf( "========================= ELF Header Info =========================\n" );
+    printf( "Magic Number [%c%c%c] Section Header Count [%d]\n", 
             pstELFHeader->e_ident[ 1 ], pstELFHeader->e_ident[ 2 ], 
         pstELFHeader->e_ident[ 3 ], pstELFHeader->e_shnum );
-    Printf( "File Type [%d]\n", pstELFHeader->e_type );
-    Printf( "Section Header Offset [0x%X] Size [0x%X]\n", pstELFHeader->e_shoff, 
+    printf( "File Type [%d]\n", pstELFHeader->e_type );
+    printf( "Section Header Offset [0x%X] Size [0x%X]\n", pstELFHeader->e_shoff, 
             pstELFHeader->e_shentsize );
-    Printf( "Program Header Offset [0x%X] Size [0x%X]\n", pstELFHeader->e_phoff, 
+    printf( "Program Header Offset [0x%X] Size [0x%X]\n", pstELFHeader->e_phoff, 
             pstELFHeader->e_phentsize );
-    Printf( "Section Name String Table Section Index [%d]\n", pstELFHeader->e_shstrndx );
+    printf( "Section Name String Table Section Index [%d]\n", pstELFHeader->e_shstrndx );
     
     // ELF의 ID와 클래스, 인코딩, 그리고 타입을 확인하여 올바른 응용프로그램인지 확인
     if( ( pstELFHeader->e_ident[ EI_MAG0 ] != ELFMAG0 ) ||
@@ -169,26 +169,26 @@ static BOOL LoadProgramAndRelocation( BYTE* pbFileBuffer,
         }
     }
     
-    Printf( "\n========================= Load & Relocaion ========================\n" );
+    printf( "\n========================= Load & Relocaion ========================\n" );
     // 마지막 Section의 위치 및 크기를 표시
-    Printf( "Last Section Address [0x%q] Size [0x%q]\n", qwLastSectionAddress,
+    printf( "Last Section Address [0x%q] Size [0x%q]\n", qwLastSectionAddress,
             qwLastSectionSize );
 
     // 마지막 섹션의 위치로 최대 메모리 량을 계산, 4Kbyte 단위로 정렬
     qwMemorySize = ( qwLastSectionAddress + qwLastSectionSize + 0x1000 - 1 ) & 
         0xfffffffffffff000;
-    Printf( "Aligned Memory Size [0x%q]\n", qwMemorySize );
+    printf( "Aligned Memory Size [0x%q]\n", qwMemorySize );
     
     // 응용프로그램에서 사용할 메모리를 할당
     pbLoadedAddress = ( char* ) AllocateMemory( qwMemorySize );
     if( pbLoadedAddress == NULL )
     {
-        Printf( "Memory allocate fail\n" );
+        printf( "Memory allocate fail\n" );
         return FALSE;
     }
     else
     {
-        Printf( "Loaded Address [0x%q]\n", pbLoadedAddress ); 
+        printf( "Loaded Address [0x%q]\n", pbLoadedAddress ); 
     }
     
     //--------------------------------------------------------------------------
@@ -210,34 +210,34 @@ static BOOL LoadProgramAndRelocation( BYTE* pbFileBuffer,
         if( pstSectionHeader[ i ].sh_type == SHT_NOBITS)
         {
             // 응용프로그램에게 할당된 메모리를 0으로 설정
-            MemSet( pstSectionHeader[ i ].sh_addr, 0, pstSectionHeader[ i ].sh_size );
+            memset( pstSectionHeader[ i ].sh_addr, 0, pstSectionHeader[ i ].sh_size );
         }
         else
         {
             // 파일 버퍼의 내용을 응용프로그램에게 할당된 메모리로 복사
-            MemCpy( pstSectionHeader[ i ].sh_addr, 
+            memcpy( pstSectionHeader[ i ].sh_addr, 
                     pbFileBuffer + pstSectionHeader[ i ].sh_offset,
                     pstSectionHeader[ i ].sh_size );
         }        
-        Printf( "Section [%x] Virtual Address [%q] File Address [%q] Size [%q]\n",
+        printf( "Section [%x] Virtual Address [%q] File Address [%q] Size [%q]\n",
                 i,
                 pstSectionHeader[ i ].sh_addr, 
                 pbFileBuffer + pstSectionHeader[ i ].sh_offset,
                 pstSectionHeader[ i ].sh_size );
     }    
-    Printf( "Program load success\n" );
+    printf( "Program load success\n" );
     
     //--------------------------------------------------------------------------
     // 재배치를 수행
     //--------------------------------------------------------------------------
     if( Relocation( pbFileBuffer ) == FALSE )
     {
-        Printf( "Relocation fail\n" );
+        printf( "Relocation fail\n" );
         return FALSE;
     }
     else
     {
-        Printf( "Relocation success\n" );
+        printf( "Relocation success\n" );
     }
     
     // 응용프로그램의 어드레스와 엔트리 포인트의 어드레스를 반환
@@ -337,7 +337,7 @@ static BOOL Relocation( BYTE* pbFileBuffer )
             else if( pstSymbolTable[ RELOCATION_UPPER32( ulInfo ) ].st_shndx == 
                 SHN_COMMON )
             {
-                Printf( "Common symbol is not supported\n" );
+                printf( "Common symbol is not supported\n" );
                 return FALSE;
             }
 
@@ -388,7 +388,7 @@ static BOOL Relocation( BYTE* pbFileBuffer )
 
                 // 그 외의 경우는 지원하지 않으므로 오류를 표시하고 종료
             default:
-                Printf( "Unsupported relocation type [%X]\n", 
+                printf( "Unsupported relocation type [%X]\n", 
                          RELOCATION_LOWER32( ulInfo ) );
                 return FALSE;
                 break;
@@ -428,7 +428,7 @@ static BOOL Relocation( BYTE* pbFileBuffer )
 
                 // 기타 타입은 오류를 표시하고 종료 
             default:
-                Printf( "Unsupported relocation type [%X]\n", 
+                printf( "Unsupported relocation type [%X]\n", 
                          RELOCATION_LOWER32( ulInfo ) );
                 return FALSE;
                 break;
@@ -465,7 +465,7 @@ static BOOL Relocation( BYTE* pbFileBuffer )
 
                 // 그 외의 크기는 지원하지 않으므로 오류를 표시하고 종료
             default:
-                Printf( "Relocation error. Relocation byte size is [%d]byte\n", 
+                printf( "Relocation error. Relocation byte size is [%d]byte\n", 
                          iNumberOfBytes );
                 return FALSE;
                 break;
@@ -492,7 +492,7 @@ static void AddArgumentStringToTask( TCB* pstTask, const char* pcArgumentString 
     else
     {
         // 인자 문자열은 최대 1Kbyte까지 전달
-        iLength = kStrLen( pcArgumentString );
+        iLength = strlen( pcArgumentString );
 
         if( iLength > 1023 )
         {
@@ -506,7 +506,7 @@ static void AddArgumentStringToTask( TCB* pstTask, const char* pcArgumentString 
     // 새로운 RSP 레지스터의 값을 계산하고 스택에 인자 리스트를 복사
     qwNewRSPAddress = pstTask->stContext.vqRegister[ TASK_RSPOFFSET ] - 
         ( QWORD ) iAlignedLength;
-    MemCpy( ( void* ) qwNewRSPAddress, pcArgumentString, iLength );
+    memcpy( ( void* ) qwNewRSPAddress, pcArgumentString, iLength );
     *( ( BYTE* ) qwNewRSPAddress + iLength ) = '\0';
     
     // RSP 레지스터와 RBP 레지스터의 값을 새로운 스택 어드레스로 갱신

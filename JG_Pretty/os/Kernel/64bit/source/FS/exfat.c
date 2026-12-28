@@ -501,7 +501,7 @@ BOOL EXFAT_Probe(BLOCKDEV* dev, QWORD partStartLBA)
     BOOL ok = FALSE;
     if (BlockDev_Read(dev, partStartLBA, 1, sec))
     {
-        if (MemCmp(sec + 3, "EXFAT   ", 8) == 0 && sec[510] == 0x55 && sec[511] == 0xAA)
+        if (memcmp(sec + 3, "EXFAT   ", 8) == 0 && sec[510] == 0x55 && sec[511] == 0xAA)
             ok = TRUE;
     }
     FreeMemory(sec);
@@ -535,7 +535,7 @@ static void exfat_load_upcase(EXFAT_VOLUME* vol, const EXFAT_BITMAP_ENTRY* ue)
 
 BOOL EXFAT_Mount(EXFAT_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sectorCount)
 {
-    MemSet(vol, 0, sizeof(EXFAT_VOLUME));
+    memset(vol, 0, sizeof(EXFAT_VOLUME));
     BYTE* sec = (BYTE*)AllocateMemory(512);
     if (!sec) return FALSE;
     if (!BlockDev_Read(dev, partStartLBA, 1, sec))
@@ -545,7 +545,7 @@ BOOL EXFAT_Mount(EXFAT_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sec
     }
 
     const EXFAT_BOOT_SECTOR* bs = (const EXFAT_BOOT_SECTOR*)sec;
-    if (MemCmp(bs->fsName, "EXFAT   ", 8) != 0 ||
+    if (memcmp(bs->fsName, "EXFAT   ", 8) != 0 ||
         bs->bytesPerSectorShift < 9 || bs->bytesPerSectorShift > 12 ||
         bs->sectorsPerClusterShift > 16)
     {
@@ -564,7 +564,7 @@ BOOL EXFAT_Mount(EXFAT_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sec
     vol->clusterHeapOffset = bs->clusterHeapOffset;
     vol->clusterCount = bs->clusterCount;
     vol->rootCluster = bs->rootDirFirstCluster;
-    SPrintf(vol->label, "exFAT");
+    sprintf(vol->label, "exFAT");
 
     FreeMemory(sec);
 
@@ -600,7 +600,7 @@ BOOL EXFAT_Mount(EXFAT_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sec
                 int n = (le->charCount > 11) ? 11 : le->charCount;
                 exfat_utf16_to_utf8(le->label, n, vol->label, sizeof(vol->label));
                 if (vol->label[0] == '\0')
-                    SPrintf(vol->label, "exFAT");
+                    sprintf(vol->label, "exFAT");
             }
         }
         cur = exfat_next_cluster(vol, cur, FALSE);
@@ -686,7 +686,7 @@ static int exfat_scan_dir(EXFAT_VOLUME* vol, const EXFAT_ITEM* dir,
             else if (et == 0x85)
             {
                 const EXFAT_FILE_ENTRY* fe = (const EXFAT_FILE_ENTRY*)ent;
-                MemSet(&curItem, 0, sizeof(curItem));
+                memset(&curItem, 0, sizeof(curItem));
                 curItem.isDir = ((fe->fileAttributes & 0x10) != 0);
                 curItem.modifyTimestamp = fe->modifyTimestamp;
                 curItem.dirCluster = cur;
@@ -730,8 +730,8 @@ static int exfat_scan_dir(EXFAT_VOLUME* vol, const EXFAT_ITEM* dir,
                 }
                 else if (outEntries && count < maxEntries)
                 {
-                    MemSet(&outEntries[count], 0, sizeof(VFS_DIRENTRY));
-                    MemCpy(outEntries[count].name, curItem.name, strlen(curItem.name) + 1);
+                    memset(&outEntries[count], 0, sizeof(VFS_DIRENTRY));
+                    memcpy(outEntries[count].name, curItem.name, strlen(curItem.name) + 1);
                     outEntries[count].isDir = curItem.isDir;
                     outEntries[count].size = curItem.isDir ? 0 : curItem.dataLength;
                     outEntries[count].mtime = VFS_FromDosTime(curItem.modifyTimestamp);
@@ -753,7 +753,7 @@ static int exfat_scan_dir(EXFAT_VOLUME* vol, const EXFAT_ITEM* dir,
 
 static BOOL exfat_resolve_path(EXFAT_VOLUME* vol, const char* relPath, EXFAT_ITEM* outItem)
 {
-    MemSet(outItem, 0, sizeof(*outItem));
+    memset(outItem, 0, sizeof(*outItem));
     outItem->isDir = TRUE;
     outItem->firstCluster = vol->rootCluster;
     outItem->noFatChain = FALSE;
@@ -806,12 +806,12 @@ static BOOL exfat_split_parent(EXFAT_VOLUME* vol, const char* relPath, EXFAT_ITE
 
     if (lastSlash < 0)
     {
-        MemCpy(outLeaf, clean, len + 1);
+        memcpy(outLeaf, clean, len + 1);
         return exfat_resolve_path(vol, "", outParent);
     }
 
     clean[lastSlash] = '\0';
-    MemCpy(outLeaf, clean + lastSlash + 1, len - lastSlash);
+    memcpy(outLeaf, clean + lastSlash + 1, len - lastSlash);
     if (!exfat_resolve_path(vol, clean, outParent) || !outParent->isDir)
         return FALSE;
     return TRUE;
@@ -831,8 +831,8 @@ BOOL EXFAT_Stat(EXFAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out)
     EXFAT_ITEM item;
     if (!exfat_resolve_path(vol, relPath, &item))
         return FALSE;
-    MemSet(out, 0, sizeof(*out));
-    MemCpy(out->name, item.name, sizeof(out->name));
+    memset(out, 0, sizeof(*out));
+    memcpy(out->name, item.name, sizeof(out->name));
     out->isDir = item.isDir;
     out->size = item.isDir ? 0 : item.dataLength;
     out->mtime = VFS_FromDosTime(item.modifyTimestamp);
@@ -866,7 +866,7 @@ BOOL EXFAT_ReadFileAt(EXFAT_VOLUME* vol, const char* relPath, QWORD offset, void
         {
             QWORD n = remaining - z;
             if (n > 0x1000000) n = 0x1000000;
-            MemSet(out + z, 0, (int)n);
+            memset(out + z, 0, (int)n);
             z += n;
         }
         remaining = valid;
@@ -922,7 +922,7 @@ BOOL EXFAT_ReadFileAt(EXFAT_VOLUME* vol, const char* relPath, QWORD offset, void
             FreeMemory(clBuf);
             return FALSE;
         }
-        MemCpy(out, clBuf + offInCl % vol->bytesPerSector, chunk);
+        memcpy(out, clBuf + offInCl % vol->bytesPerSector, chunk);
         out += chunk;
         remaining -= chunk;
         offInCl = 0;
@@ -963,11 +963,11 @@ static BOOL exfat_entry_set_io(EXFAT_VOLUME* vol, const EXFAT_ITEM* item, BYTE* 
         if (n > total - done) n = total - done;
         if (write)
         {
-            MemCpy(clBuf + idx * 32, set + done * 32, n * 32);
+            memcpy(clBuf + idx * 32, set + done * 32, n * 32);
             ok = exfat_write_cluster(vol, cur, clBuf);
         }
         else
-            MemCpy(set + done * 32, clBuf + idx * 32, n * 32);
+            memcpy(set + done * 32, clBuf + idx * 32, n * 32);
         done += n;
         idx = 0;
         if (done < total) cur = exfat_next_cluster(vol, cur, item->dirNoFatChain);
@@ -1053,7 +1053,7 @@ static BOOL exfat_add_entry(EXFAT_VOLUME* vol, EXFAT_ITEM* parent, const char* l
     int nameEntries = (nameLen + 14) / 15;
     int totalSlots = 2 + nameEntries;
     BYTE setBuf[32 * 12];
-    MemSet(setBuf, 0, sizeof(setBuf));
+    memset(setBuf, 0, sizeof(setBuf));
 
     EXFAT_FILE_ENTRY* fe = (EXFAT_FILE_ENTRY*)(setBuf + 0);
     fe->entryType = 0x85;
@@ -1112,7 +1112,7 @@ static BOOL exfat_add_entry(EXFAT_VOLUME* vol, EXFAT_ITEM* parent, const char* l
                 runLen++;
                 if (runLen >= totalSlots)
                 {
-                    MemCpy(clBuf + runStart * 32, setBuf, totalSlots * 32);
+                    memcpy(clBuf + runStart * 32, setBuf, totalSlots * 32);
                     ok = exfat_write_cluster(vol, cur, clBuf);
                     FreeMemory(clBuf);
                     return ok;
@@ -1143,8 +1143,8 @@ static BOOL exfat_add_entry(EXFAT_VOLUME* vol, EXFAT_ITEM* parent, const char* l
     ok = FALSE;
     if (newCl >= 2)
     {
-        MemSet(clBuf, 0, vol->clusterSize);
-        MemCpy(clBuf, setBuf, totalSlots * 32);
+        memset(clBuf, 0, vol->clusterSize);
+        memcpy(clBuf, setBuf, totalSlots * 32);
         ok = exfat_write_cluster(vol, newCl, clBuf) && exfat_grow_dir(vol, parent, lastCur, newCl);
         if (!ok) exfat_bmp_set_range(vol, newCl, 1, FALSE);
     }
@@ -1177,7 +1177,7 @@ BOOL EXFAT_DeleteFile(EXFAT_VOLUME* vol, const char* relPath)
 // An existing file stays untouched until the new data is completely on the disk.
 BOOL EXFAT_WriteBegin(EXFAT_VOLUME* vol, QWORD len, VFS_WRITE_JOB* job)
 {
-    MemSet(job, 0, sizeof(*job));
+    memset(job, 0, sizeof(*job));
     job->len = len;
     if (len == 0)
         return TRUE;
@@ -1210,7 +1210,7 @@ BOOL EXFAT_UpdateBegin(EXFAT_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* jo
     if (job->map && job->seq == vol->freeSeq && job->len == item.dataLength && ((DWORD*)job->map)[0] == item.firstCluster)
         return TRUE;
     if (job->map) FreeMemory(job->map);
-    MemSet(job, 0, sizeof(*job));
+    memset(job, 0, sizeof(*job));
     QWORD need = (item.dataLength + vol->clusterSize - 1) / vol->clusterSize;
     if (need > vol->clusterCount) return FALSE;
     DWORD* list = (DWORD*)AllocateMemory(need * sizeof(DWORD));
@@ -1254,8 +1254,8 @@ BOOL EXFAT_WriteChunk(EXFAT_VOLUME* vol, const VFS_WRITE_JOB* job, QWORD offset,
         DWORD chunk = (avail < bounce) ? (DWORD)avail : bounce;
         if (chunk > len) chunk = (DWORD)len;
         DWORD sectors = (chunk + vol->bytesPerSector - 1) / vol->bytesPerSector;
-        MemCpy(tmp, in, chunk);
-        MemSet(tmp + chunk, 0, sectors * vol->bytesPerSector - chunk);
+        memcpy(tmp, in, chunk);
+        memset(tmp + chunk, 0, sectors * vol->bytesPerSector - chunk);
         ok = BlockDev_Write(vol->dev, exfat_cluster_lba(vol, list[idx]) + inCl / vol->bytesPerSector, sectors, tmp);
         in += chunk;
         offset += chunk;
@@ -1331,7 +1331,7 @@ BOOL EXFAT_CreateDir(EXFAT_VOLUME* vol, const char* relPath)
     BOOL ok = FALSE;
     if (clZero)
     {
-        MemSet(clZero, 0, vol->clusterSize);
+        memset(clZero, 0, vol->clusterSize);
         ok = exfat_write_cluster(vol, newCl, clZero);
         FreeMemory(clZero);
     }

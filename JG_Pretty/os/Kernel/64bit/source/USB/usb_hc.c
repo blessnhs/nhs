@@ -70,7 +70,7 @@ void usb_constructTransfer(usb_device_t* usbDevice, usb_transfer_t* transfer, us
     }
     else
     {
-        Printf("\nusb_constructTransfer - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
+        printf("\nusb_constructTransfer - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
             transfer, transfer->device, transfer->device->port, transfer->device->port->type);
     }
 }
@@ -100,7 +100,7 @@ uint8_t usb_setupTransaction(usb_transfer_t* transfer, uint8_t type, uint8_t req
     }
     else
     {
-        Printf("\nusb_setupTransaction - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
+        printf("\nusb_setupTransaction - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
             transfer, transfer->device, transfer->device->port, transfer->device->port->type);
     }
 
@@ -159,7 +159,7 @@ void usb_inTransaction(usb_transfer_t* transfer, bool controlHandshake, void* bu
     }
     else
     {
-        Printf("\nusb_inTransaction - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
+        printf("\nusb_inTransaction - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
             transfer, transfer->device, transfer->device->port, transfer->device->port->type);
     }
 
@@ -223,7 +223,7 @@ void usb_outTransaction(usb_transfer_t* transfer, bool controlHandshake, const v
     }
     else
     {
-        Printf("\nusb_outTransaction - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
+        printf("\nusb_outTransaction - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
             transfer, transfer->device, transfer->device->port, transfer->device->port->type);
     }
 
@@ -248,7 +248,7 @@ void usb_scheduleTransfer(usb_transfer_t* transfer)
     else if (transfer->device->port->type == &USB_UHCI)
         uhci_scheduleTransfer(transfer);
     else
-        Printf("\nusb_scheduleTransfer - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
+        printf("\nusb_scheduleTransfer - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
             transfer, transfer->device, transfer->device->port, transfer->device->port->type);
 }
 
@@ -272,7 +272,7 @@ bool usb_pollTransfer(usb_transfer_t* transfer)
     if (now >= nextLog)
     {
         nextLog = now + 1000;
-        Printf("\nusb_pollTransfer - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
+        printf("\nusb_pollTransfer - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
             transfer, transfer->device, transfer->device->port, transfer->device->port->type);
     }
     return false;
@@ -289,7 +289,7 @@ void usb_waitForTransfer(usb_transfer_t* transfer)
     else if (transfer->device->port->type == &USB_UHCI)
         uhci_waitForTransfer(transfer);
     else
-        Printf("\nusb_waitForTransfer - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
+        printf("\nusb_waitForTransfer - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
             transfer, transfer->device, transfer->device->port, transfer->device->port->type);
 }
 
@@ -302,7 +302,7 @@ int usb_bulkIn(usb_device_t* device, usb_endpoint_t* endpoint, void* buffer, uin
         return xhci_receiveBulk(device, endpoint, buffer, length, timeoutMs ? timeoutMs : 5000);
 
     usb_transfer_t transfer;
-    MemSet(&transfer, 0, sizeof(transfer));
+    memset(&transfer, 0, sizeof(transfer));
     usb_constructTransfer(device, &transfer, USB_BULK, endpoint);
     transfer.timeoutMs = (uint16_t)timeoutMs;
     usb_inTransaction(&transfer, false, buffer, length);
@@ -328,7 +328,7 @@ void usb_destructTransfer(usb_transfer_t* transfer)
     else if (transfer->device->port->type == &USB_UHCI)
         uhci_destructTransfer(transfer);
     else
-        Printf("\nusb_destructTransfer - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
+        printf("\nusb_destructTransfer - Unknown port type: Xfer: %X, dev: %X, port: %X, type: %X",
             transfer, transfer->device, transfer->device->port, transfer->device->port->type);
 
     list_destruct(&transfer->transactions);
@@ -339,7 +339,7 @@ void usb_destructTransfer(usb_transfer_t* transfer)
 
 void hc_setupUSBDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed)
 {
-    Printf("\nhc_setupUSBDevice, portNumber: %d, usb speed: %d\n", portNumber, speed);
+    printf("\nhc_setupUSBDevice, portNumber: %d, usb speed: %d\n", portNumber, speed);
 
     hc_port_t* port = hc_getPort(hc, portNumber);
     port->connected = true;
@@ -439,23 +439,23 @@ static void hc_constructPort(hc_t* hc, uint8_t num, const portType_t* type)
 
     if (type == &USB_XHCI)
     {
-        SPrintf(port->port.name, "xHCI-Port %d", num + 1);
+        sprintf(port->port.name, "xHCI-Port %d", num + 1);
     }
     else if (type == &USB_EHCI)
     {
-        SPrintf(port->port.name, "EHCI-Port %d", num + 1);
+        sprintf(port->port.name, "EHCI-Port %d", num + 1);
     }
     else if (type == &USB_OHCI)
     {
-        SPrintf(port->port.name, "OHCI-Port %d", num + 1);
+        sprintf(port->port.name, "OHCI-Port %d", num + 1);
     }
     else if (type == &USB_UHCI)
     {
-        SPrintf(port->port.name, "UHCI-Port %d", num + 1);
+        sprintf(port->port.name, "UHCI-Port %d", num + 1);
     }
     else
     {
-        Printf("\nhc_constructPort - Unknown port type");
+        printf("\nhc_constructPort - Unknown port type");
     }
 
     deviceManager_attachPort(&port->port);
@@ -463,7 +463,7 @@ static void hc_constructPort(hc_t* hc, uint8_t num, const portType_t* type)
 
 void hc_constructRootPorts(hc_t* hc, uint8_t rootPortCount, const portType_t* type)
 {
-	Printf("hc rootpoRtCount %d\n",rootPortCount);
+	printf("hc rootpoRtCount %d\n",rootPortCount);
 
     array_construct(&hc->ports);
     hc_port_t* rootPorts = AllocateMemory(sizeof(hc_port_t)*rootPortCount);
@@ -504,7 +504,7 @@ uint8_t hc_addPort(usb_device_t* usbDevice)
     hc_constructPort(hc, num, usbDevice->port->type);
 
   #ifdef _USB_FUNCTION_DIAGNOSIS_
-    Printf("\nhc_addPort: %u", num+1);
+    printf("\nhc_addPort: %u", num+1);
   #endif
 
     return num;
@@ -534,7 +534,7 @@ hc_port_t* hc_getPort(hc_t* hc, uint8_t num)
 void hc_destroyPort(hc_t* hc, uint8_t num)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
-    Printf("\nhc_destroyPort: %u", num+1);
+    printf("\nhc_destroyPort: %u", num+1);
   #endif
 
     hc_port_t* port = hc_getPort(hc, num);

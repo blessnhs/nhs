@@ -1,10 +1,10 @@
 #ifndef USB_MSD_H
 #define USB_MSD_H
 
-#include "../usb/usb.h"
-#include "../types.h"
+#include "../USB/usb.h"
+#include "../Types.h"
 #include "../ConsoleShell.h"
-#include "../harddisk.h"
+#include "../HardDisk.h"
 
 BOOL USB_MSD_Flush(disk_t* disk);
 

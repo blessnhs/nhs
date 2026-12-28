@@ -6,8 +6,8 @@
 #include "xhci.h"
 #include "usb_hub.h"
 #include "irq.h"
-#include "../utility.h"
-#include "../dynamicmemory.h"
+#include "../Utility.h"
+#include "../DynamicMemory.h"
 #include "../DebugLog.h"
 
 static list_t xhci = list_init();
@@ -18,7 +18,7 @@ static void* xhci_allocAligned(size_t size, size_t align)
     uint8_t* raw = (uint8_t*)AllocateMemory(size + align);
     if (!raw) return 0;
     void* aligned = (void*)(((uintptr_t)raw + (align - 1)) & ~(uintptr_t)(align - 1));
-    MemSet(aligned, 0, size);
+    memset(aligned, 0, size);
     return aligned;
 }
 
@@ -47,7 +47,7 @@ static uint32_t xhci_inputContextPhys(xhci_t* x, uint8_t slotNr)
     const uint8_t* from = (const uint8_t*)x->devInputContextPtr[slotNr-1];
     uint8_t* to = x->hwInputContext[slotNr-1];
     for (unsigned i = 0; i < sizeof(xhci_InputContext_t) / 32; i++)
-        MemCpy(to + i * x->contextSize, from + i * 32, 32);
+        memcpy(to + i * x->contextSize, from + i * 32, 32);
     return (uint32_t)paging_getPhysAddr(to);
 }
 
@@ -136,7 +136,7 @@ void xhci_install(pciDev_t* PCIdev)
     }
     if (!x->bar)
     {
-        Printf("\nxHCI: No valid MMIO BAR found!");
+        printf("\nxHCI: No valid MMIO BAR found!");
         return;
     }
 
@@ -148,7 +148,7 @@ void xhci_install(pciDev_t* PCIdev)
     uint8_t rootPorts = BYTE4(x->CapRegs->hcsparams1);
     if (rootPorts > MAX_HC_PORTS) rootPorts = MAX_HC_PORTS;
     hc_constructRootPorts(&x->hc, rootPorts, &USB_XHCI); // Number of Ports 24:31
-    Printf("\nxHCI USB 3.0 Controller Initialized (Ports=%u, MaxSlots=%u)\n",
+    printf("\nxHCI USB 3.0 Controller Initialized (Ports=%u, MaxSlots=%u)\n",
            x->hc.rootPortCount, (uint8_t)(x->CapRegs->hcsparams1 & 0xFF));
 
     list_append_elem(&xhci, elem);
@@ -157,7 +157,7 @@ void xhci_install(pciDev_t* PCIdev)
 
 //    static uint8_t numPorts = 0;
 //    char str[10];
-//    snPrintf(str, 10, "xHCI %u", ++numPorts);
+//    snprintf(str, 10, "xHCI %u", ++numPorts);
 
     xhci_start(x);
 //    task_t* thread = create_cthread((void*)&xhci_start, str);
@@ -271,7 +271,7 @@ static void xhci_start(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
     textColor(HEADLINE);
-    Printf("Start xHC:");
+    printf("Start xHC:");
     textColor(TEXT);
   #endif
 
@@ -340,7 +340,7 @@ static void xhci_start(xhci_t* x)
     }
     else // HC Halted
     {
-        Printf("\nFatal Error: HCHalted set. Ports cannot be enabled.");
+        printf("\nFatal Error: HCHalted set. Ports cannot be enabled.");
         xhci_showStatus(x);
     }
 }
@@ -348,7 +348,7 @@ static void xhci_start(xhci_t* x)
 static void xhci_initHC(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
-    Printf("\ninitHC");
+    printf("\ninitHC");
   #endif
 
     // prepare PCI command register
@@ -360,7 +360,7 @@ static void xhci_resetHC(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
     textColor(HEADLINE);
-    Printf("\nresetHC");
+    printf("\nresetHC");
     textColor(TEXT);
   #endif
 
@@ -386,7 +386,7 @@ static void xhci_startHC(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
     textColor(HEADLINE);
-    Printf("\nstartHC");
+    printf("\nstartHC");
     textColor(TEXT);
   #endif
 
@@ -417,7 +417,7 @@ static void xhci_startHC(xhci_t* x)
         {
             BYTE* rawPage = (BYTE*)AllocateMemory(4096 + 4096);
             BYTE* alignedPage = (BYTE*)(((uintptr_t)rawPage + 4095ULL) & ~4095ULL);
-            MemSet(alignedPage, 0, 4096);
+            memset(alignedPage, 0, 4096);
             ScratchpadBuffersPtr[si] = (uint64_t)paging_getPhysAddr(alignedPage);
         }
         x->virt_deviceContextPointerArrayBase->scratchpadBufferArrBase = (uint64_t)paging_getPhysAddr(ScratchpadBuffersPtr);
@@ -448,7 +448,7 @@ static void xhci_startHC(xhci_t* x)
     for (slotNr = 0; slotNr < MAX_HC_SLOTS; slotNr++)
     {
         x->slots[slotNr] = AllocateMemory(sizeof(xhci_slot_t));
-        MemSet(x->slots[slotNr], 0, sizeof(xhci_slot_t));
+        memset(x->slots[slotNr], 0, sizeof(xhci_slot_t));
 
         uint16_t i=0;
         for (i=0; i<NUM_ENDPOINTS; i++)
@@ -594,10 +594,10 @@ static void xhci_detectDevice(xhci_t* x, uint8_t j)
     // Speed IDs above 4 are the faster SuperSpeedPlus rates; only the slot context needs them
     uint8_t portSpeed = (x->OpRegs->PortReg[j].portsc & 0x3C00) >> 10;
     usb_speed_t speed = (portSpeed > USB_SUPERSPEED) ? USB_SUPERSPEED : (usb_speed_t)portSpeed;
-    Printf("\nxHCI Port %u: device attached (slot=%u, speed=%u)\n", j + 1, slotNr, speed);
+    printf("\nxHCI Port %u: device attached (slot=%u, speed=%u)\n", j + 1, slotNr, speed);
 
     xhci_InputContext_t* inputContext = x->devInputContextPtr[slotNr - 1];
-    MemSet(inputContext, 0, sizeof(xhci_InputContext_t));
+    memset(inputContext, 0, sizeof(xhci_InputContext_t));
     xhci_resetSlot(x, slotNr);
 
     inputContext->ICC.A = BIT(0) | BIT(1);
@@ -644,7 +644,7 @@ static void xhci_resetSlotRings(xhci_t* x, uint8_t slotNr)
     for (uint16_t i = 0; i < NUM_ENDPOINTS; i++)
     {
         xhci_xfer_NormalTRB_t* trb = x->trb[slotNr-1][i];
-        MemSet(trb, 0, 256 * sizeof(xhci_xfer_NormalTRB_t));
+        memset(trb, 0, 256 * sizeof(xhci_xfer_NormalTRB_t));
         // Restore Link TRB at the end of the ring so replugged devices wrap cleanly
         xhci_LinkTRB_t* linkTrb = (xhci_LinkTRB_t*)(trb + 255);
         linkTrb->RingSegmentPtrLo = paging_getPhysAddr(trb);
@@ -688,12 +688,12 @@ static void xhci_detachRootDevice(xhci_t* x, uint8_t j)
     uint8_t slotNr = x->portSlotLink[j].slotNr;
     if (slotNr > 0 && slotNr <= MAX_HC_SLOTS)
     {
-        Printf("\nDisableSlot port: %u slot: %u", j+1, slotNr);
+        printf("\nDisableSlot port: %u slot: %u", j+1, slotNr);
         xhci_Disable_Slot_Command(x, slotNr);
         xhci_ringDoorbellAndWait_HC(x);
 
         // released devContext (slot) to be filled by zero in Disabled State (owner: software)
-        MemSet(x->devContextPtr[slotNr-1], 0, 32 * x->contextSize);
+        memset(x->devContextPtr[slotNr-1], 0, 32 * x->contextSize);
         xhci_resetSlotRings(x, slotNr);
     }
     x->portsEnabled[j] = false;
@@ -714,7 +714,7 @@ static void xhci_portCheck(xhci_t* x)
 
   #ifdef _XHCI_DIAGNOSIS_
     textColor(HEADLINE);
-    Printf("\nportCheck");
+    printf("\nportCheck");
     textColor(TEXT);
   #endif
 
@@ -758,7 +758,7 @@ static void xhci_portCheck(xhci_t* x)
         {
             DebugLog_Write("XHCI", "PORT_DETACH port=%u slot=%u portsc=0x%X",
                            j + 1, x->portSlotLink[j].slotNr, status);
-            Printf("Port: %u, device detached", j+1);
+            printf("Port: %u, device detached", j+1);
             if (port->device && port->device->ready)
                 x->portProbeAttempts[j] = 0; // it worked before: the replugged device gets new attempts
             xhci_detachRootDevice(x, j);
@@ -783,9 +783,9 @@ static xhci_LinkTRB_t* xhci_enqueueCommand(xhci_t* x, xhci_LinkTRB_t* pCmd)
 {
   #ifdef _XHCI_DIAGNOSIS_
     textColor(HEADLINE);
-    Printf("\nenqueueCommand at phys: ");
+    printf("\nenqueueCommand at phys: ");
     textColor(LIGHT_BLUE);
-    Printf("%X", paging_getPhysAddr(x->virtEnqCmdRingPtr));
+    printf("%X", paging_getPhysAddr(x->virtEnqCmdRingPtr));
     textColor(TEXT);
   #endif
 
@@ -797,7 +797,7 @@ static xhci_LinkTRB_t* xhci_enqueueCommand(xhci_t* x, xhci_LinkTRB_t* pCmd)
 
     x->cmdPhys = paging_getPhysAddr(x->virtEnqCmdRingPtr);
     pCmd->cycle = x->CmdRingProducerCycleState;
-    MemCpy(x->virtEnqCmdRingPtr, pCmd, sizeof(xhci_LinkTRB_t));
+    memcpy(x->virtEnqCmdRingPtr, pCmd, sizeof(xhci_LinkTRB_t));
 
     xhci_LinkTRB_t* CmdRingPtr = x->virtEnqCmdRingPtr;
 
@@ -826,13 +826,13 @@ static void xhci_setEnqueueCommandPtr(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
     textColor(HEADLINE);
-    Printf("\nsetEnqueueCommandPtr");
+    printf("\nsetEnqueueCommandPtr");
     textColor(TEXT);
   #endif
 
     xhci_LinkTRB_t cmd = { 0 };
     cmd.cycle = !x->CmdRingProducerCycleState; // The Enq Ptr is defined by a Cycle bit transition.
-    MemCpy(x->virtEnqCmdRingPtr, &cmd, sizeof(xhci_LinkTRB_t));
+    memcpy(x->virtEnqCmdRingPtr, &cmd, sizeof(xhci_LinkTRB_t));
 }
 
 /*
@@ -842,7 +842,7 @@ static void xhci_ringDoorbell_Device(xhci_t* x, uint8_t slotNr, uint8_t target, 
 {
   #ifdef _XHCI_DIAGNOSIS_
     textColor(HEADLINE);
-    Printf("\nringDoorbell_Device slot: %u target: %u streamID: %u time: %u", slotNr, target, streamID, 0);
+    printf("\nringDoorbell_Device slot: %u target: %u streamID: %u time: %u", slotNr, target, streamID, 0);
     textColor(TEXT);
   #endif
 
@@ -904,7 +904,7 @@ static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTR
 {
   #ifdef _XHCI_DIAGNOSIS_
     textColor(HEADLINE);
-    Printf("\nsetEnqueueTransfer DCI: %u EnqPtr: %X (%X)", DCI, x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr, paging_getPhysAddr(x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr));
+    printf("\nsetEnqueueTransfer DCI: %u EnqPtr: %X (%X)", DCI, x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr, paging_getPhysAddr(x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr));
     textColor(TEXT);
   #endif
 
@@ -937,7 +937,7 @@ static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTR
     xhci_xfer_NormalTRB_t* destination = x->slots[slotNr-1]->endpoints[DCI - 1].virtEnqTransferRingPtr;
     // xHCI 4.11.1.1: write DWORDs 0..2 first, then DWORD 3 (containing cycle bit) last.
     uint32_t srcDw[4];
-    MemCpy(srcDw, pTransfer, sizeof(srcDw));
+    memcpy(srcDw, pTransfer, sizeof(srcDw));
     volatile uint32_t* dstDw = (volatile uint32_t*)(uintptr_t)destination;
     dstDw[0] = srcDw[0];
     dstDw[1] = srcDw[1];
@@ -972,13 +972,13 @@ static void xhci_setEnqueueTransferPtr(xhci_t* x, uint8_t slotNr, uint8_t DCI)
 {
   #ifdef _XHCI_DIAGNOSIS_
     textColor(HEADLINE);
-    Printf("\nsetEnqueueTransferPtr");
+    printf("\nsetEnqueueTransferPtr");
     textColor(TEXT);
   #endif
 
     xhci_xfer_NormalTRB_t transfer = {0};
     transfer.cycle = !x->slots[slotNr - 1]->endpoints[DCI - 1].TransferRingProducerCycleState; // Enq Ptr is marked in the Transfer Ring itself by a transition of the Cycle bit.
-    MemCpy(x->slots[slotNr - 1]->endpoints[DCI - 1].virtEnqTransferRingPtr, &transfer, sizeof(xhci_xfer_NormalTRB_t));
+    memcpy(x->slots[slotNr - 1]->endpoints[DCI - 1].virtEnqTransferRingPtr, &transfer, sizeof(xhci_xfer_NormalTRB_t));
 
     xhci_endpoint_t* ep = &x->slots[slotNr - 1]->endpoints[DCI - 1];
     if (ep->tdHeld)
@@ -1082,7 +1082,7 @@ static void xhci_prepareSlotsForControlTransfers(xhci_t* x)
 static void updateEndpointInformation(xhci_t* x, uint8_t slotNr, usb_endpoint_t* ep)
 {
   #ifdef _XHCI_DIAGNOSIS_
-    Printf("\nendpoint %u: mps=%u, interval=%u, type=%u", ep->address, ep->mps, ep->interval, ep->type);
+    printf("\nendpoint %u: mps=%u, interval=%u, type=%u", ep->address, ep->mps, ep->interval, ep->type);
   #endif
     uint8_t DCI = calculateDCI(ep);
     x->devInputContextPtr[slotNr-1]->ICC.A |= BIT(DCI);
@@ -1132,7 +1132,7 @@ static void updateEndpointInformation(xhci_t* x, uint8_t slotNr, usb_endpoint_t*
 
       #ifdef _XHCI_DIAGNOSIS_
         textColor(IMPORTANT);
-        Printf("\npEP[%u].TRdequeuePtrLo (32bit): virt: %X phys: %X", DCI-1, paging_getVirtAddr(pEP[DCI-1].TRdequeuePtrLo<<4), pEP[DCI-1].TRdequeuePtrLo<<4);
+        printf("\npEP[%u].TRdequeuePtrLo (32bit): virt: %X phys: %X", DCI-1, paging_getVirtAddr(pEP[DCI-1].TRdequeuePtrLo<<4), pEP[DCI-1].TRdequeuePtrLo<<4);
         textColor(TEXT);
       #endif
 
@@ -1338,7 +1338,7 @@ static void xhci_handleTransferEvent(xhci_endpoint_t* ep, uint8_t DCI, uint8_t c
 static void xhci_parseEvents(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
-  //  Printf("\nparseEvents time: %u", timer_getMilliseconds());
+  //  printf("\nparseEvents time: %u", timer_getMilliseconds());
   #endif
 
     // Storage waits, HID polling and port polling share one event ring.
@@ -1373,7 +1373,7 @@ static void xhci_parseEvents(xhci_t* x)
                                          ((uint64_t)events->eventDataHi << 32) | events->eventDataLo);
 
               #ifdef _XHCI_DIAGNOSIS_
-                Printf("\tslot:%u EP:%u ED:%u Addr: %X len:%u type:%s time: %u",
+                printf("\tslot:%u EP:%u ED:%u Addr: %X len:%u type:%s time: %u",
                     events->slot,
                     events->byte3 & 0x1F, // bit 16-20
                     events->ED, /* ED = 1: event generated by an Event Data TRB,
@@ -1391,11 +1391,11 @@ static void xhci_parseEvents(xhci_t* x)
 
             case TRB_EVENT_CMD_COMPLETE:    // 6.4.2.2 - Command Completion Event TRB
              #ifdef _XHCI_DIAGNOSIS_
-                Printf("\tCmd: ");
+                printf("\tCmd: ");
                 textColor(LIGHT_BLUE);
-                Printf("%X ", events->eventDataLo);
+                printf("%X ", events->eventDataLo);
                 textColor(IMPORTANT);
-                Printf("slot: %u ", events->slot);
+                printf("slot: %u ", events->slot);
                 textColor(TEXT);
               #endif
 
@@ -1412,7 +1412,7 @@ static void xhci_parseEvents(xhci_t* x)
                         x->portSlotLink[j].cmdPtr = 0;
 
                       #ifdef _XHCI_DIAGNOSIS_
-                        Printf("\nLink: port=%u slot=%u ", j+1, x->portSlotLink[j].slotNr);
+                        printf("\nLink: port=%u slot=%u ", j+1, x->portSlotLink[j].slotNr);
                       #endif
                     }
                 }
@@ -1424,23 +1424,23 @@ static void xhci_parseEvents(xhci_t* x)
               #ifdef _XHCI_DIAGNOSIS_
                 xhci_showTRBType(((xhci_LinkTRB_t*)paging_getVirtAddr(events->eventDataLo))->TRBtype);
 
-                Printf("slot: %u", events->slot);
+                printf("slot: %u", events->slot);
               #endif
                 break;
 
           #ifdef _XHCI_DIAGNOSIS_
             case TRB_EVENT_PORT_STS_CHANGE: // 6.4.2.3 - Port Status Change Event TRB
-                Printf("\tPort: %u type: %s", BYTE4(events->eventDataLo), "Port Status Change");
+                printf("\tPort: %u type: %s", BYTE4(events->eventDataLo), "Port Status Change");
                 break;
 
             case TRB_EVENT_HOST_CTRL:       // 6.4.2.6 Host Controller Event TRB (xHC state changes and errors)
-                Printf("\tc:%u type:%s", events->cycle ? 1 : 0, "xHC Event");
+                printf("\tc:%u type:%s", events->cycle ? 1 : 0, "xHC Event");
                 break;
           #endif
 
             default:
               #ifdef _XHCI_DIAGNOSIS_
-                Printf("\tLo:%Xh Hi:%Xh Compl.:%u type:%yh", events->eventDataLo, events->eventDataHi, events->completionCode, events->TRBtype);
+                printf("\tLo:%Xh Hi:%Xh Compl.:%u type:%yh", events->eventDataLo, events->eventDataHi, events->completionCode, events->TRBtype);
               #endif
                 break;
         }//switch
@@ -1492,7 +1492,7 @@ static void xhci_NoOp_Command(xhci_t* x)
 
 static xhci_LinkTRB_t* xhci_Enable_Slot_Command(xhci_t* x)
 {
-    Printf("\nxhci_Enable_Slot_Command");
+    printf("\nxhci_Enable_Slot_Command");
 
     xhci_LinkTRB_t cmdEnSlot = { 0 };
     cmdEnSlot.TRBtype = TRB_TYPE_ENABLE_SLOT; // 6.4.3.2 Enable Slot Command TRB
@@ -1514,7 +1514,7 @@ static void xhci_Disable_Slot_Command(xhci_t* x, uint8_t slotNr)
 
 static void xhci_Address_Device_Command(xhci_t* x, uint8_t slotNr, bool BSR)
 {
-    Printf("\nxhci_Address_Device_Command BSR=%u", BSR);
+    printf("\nxhci_Address_Device_Command BSR=%u", BSR);
 
     xhci_cmd_DeviceTRB_t cmdAddr = {0};
     cmdAddr.InputContextPtrLo = xhci_inputContextPhys(x, slotNr);
@@ -1785,7 +1785,7 @@ bool xhci_setupHubChildDevice(hc_t* hc, uint8_t portNumber, usb_speed_t speed, u
 
     xhciSlotCount++;
     xhci_InputContext_t* inputContext = x->devInputContextPtr[slotNr - 1];
-    MemSet(inputContext, 0, sizeof(xhci_InputContext_t));
+    memset(inputContext, 0, sizeof(xhci_InputContext_t));
     xhci_resetSlot(x, slotNr);
 
     inputContext->ICC.A = BIT(0) | BIT(1);
@@ -1831,7 +1831,7 @@ void xhci_destroyHubChildDevice(hc_t* hc, uint8_t portNumber)
     {
         xhci_Disable_Slot_Command(x, slotNr);
         xhci_ringDoorbellAndWait_HC(x);
-        MemSet(x->devContextPtr[slotNr - 1], 0, 32 * x->contextSize);
+        memset(x->devContextPtr[slotNr - 1], 0, 32 * x->contextSize);
         xhci_resetSlotRings(x, slotNr);
     }
     x->portSlotLink[portNumber].slotNr = 0xFF;
@@ -2005,10 +2005,10 @@ void xhci_setupTransfer(usb_transfer_t* transfer)
     }
 
   #ifdef _XHCI_DIAGNOSIS_
-    Printf("\nxhci_setupTransfer");
+    printf("\nxhci_setupTransfer");
     xhci_t* x = (xhci_t*)((hc_port_t*)transfer->device->port->data)->hc;
     uint8_t slotNr = (uint8_t)(size_t)((hc_port_t*)transfer->device->port->data)->data;
-    Printf("\nbefore Xfer: ");
+    printf("\nbefore Xfer: ");
     xhci_showStates(x, slotNr, slotNr-1);
   #endif
 }
@@ -2016,7 +2016,7 @@ void xhci_setupTransfer(usb_transfer_t* transfer)
 uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransaction, bool toggle, uint8_t type, uint8_t req, uint8_t hiVal, uint8_t loVal, uint16_t index, uint16_t length)
 {
   #ifdef _XHCI_DIAGNOSIS_
-    Printf("\nxhci_setupTransaction. req = %u hiVal = %u loVal = %u", req, hiVal, loVal);
+    printf("\nxhci_setupTransaction. req = %u hiVal = %u loVal = %u", req, hiVal, loVal);
   #endif
 
     xhci_t* x = (xhci_t*)((hc_port_t*)transfer->device->port->data)->hc;
@@ -2046,11 +2046,11 @@ uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTran
         // wait for xHC Addressed State (2)
         if (xhci_outSlot(x, slotNr)->slotState < 2)
         {
-            Printf("\nAddress Device Command failed, current xHc slot state: %u", xhci_outSlot(x, slotNr)->slotState);
+            printf("\nAddress Device Command failed, current xHc slot state: %u", xhci_outSlot(x, slotNr)->slotState);
         }
 
       #ifdef _XHCI_DIAGNOSIS_
-        Printf("\nAfter Address Dev Cmd - slotContext.usbDeviceAddress: %u", xhci_outSlot(x, slotNr)->usbDeviceAddress);
+        printf("\nAfter Address Dev Cmd - slotContext.usbDeviceAddress: %u", xhci_outSlot(x, slotNr)->usbDeviceAddress);
       #endif
 
         return xhci_outSlot(x, slotNr)->usbDeviceAddress;
@@ -2059,7 +2059,7 @@ uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTran
     else if (isSetConfig) // SET_CONFIGURE (Standard Device Request bmRequestType=0x00, bRequest=9)
     {
       #ifdef _XHCI_DIAGNOSIS_
-        Printf("\nxhci: SET CONFIGURE");
+        printf("\nxhci: SET CONFIGURE");
       #endif
         if (transfer->device->usbClass == 0x09)
         {
@@ -2078,7 +2078,7 @@ uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTran
         // wait for xHC Configured State (3)
         if (xhci_outSlot(x, slotNr)->slotState < 3)
         {
-            Printf("\nSwitching to xHC Configured State failed! Current xHC State: %u", x->slots[slotNr-1]->slotState);
+            printf("\nSwitching to xHC Configured State failed! Current xHC State: %u", x->slots[slotNr-1]->slotState);
         }
 
       #ifdef _XHCI_DIAGNOSIS_
@@ -2086,8 +2086,8 @@ uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTran
         xhci_endpointContext_t* pEPo = xhci_outEndpoint(x, slotNr, 1); // diagnosis, 32 byte entries only
         for (uint8_t i=0; i<5;i++)
         {
-            //Printf("\nEP %u Context-Input:  type %u TRDeq %X dcs %u", i, pEP[i].epType,  pEP[i].TRdequeuePtrLo<<4,  pEP[i].dcs);
-            Printf("\nEP %u Context-Output: type %u TRDeq %X dcs %u", i, pEPo[i].epType, pEPo[i].TRdequeuePtrLo<<4, pEPo[i].dcs);
+            //printf("\nEP %u Context-Input:  type %u TRDeq %X dcs %u", i, pEP[i].epType,  pEP[i].TRdequeuePtrLo<<4,  pEP[i].dcs);
+            printf("\nEP %u Context-Output: type %u TRDeq %X dcs %u", i, pEPo[i].epType, pEPo[i].TRdequeuePtrLo<<4, pEPo[i].dcs);
         }
       #endif
     }
@@ -2127,7 +2127,7 @@ uint8_t xhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTran
 void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransaction, bool toggle, void* buffer, size_t length, uint16_t remainingIn)
 {
   #ifdef _XHCI_DIAGNOSIS_
-    Printf("\nxhci_inTransaction len=%u remaining=%u", length, remainingIn);
+    printf("\nxhci_inTransaction len=%u remaining=%u", length, remainingIn);
   #endif
 
     if ((uintptr_t)transfer->data == 5) // SET_ADDRESS
@@ -2187,7 +2187,7 @@ void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransactio
         if (!xTransaction->TDBuffer)
             return;
         if (transfer->type != USB_BULK) // bulk copies only the received bytes, see xhci_waitForTransfer
-            MemSet(xTransaction->TDBuffer, 0, length);
+            memset(xTransaction->TDBuffer, 0, length);
 
         uint64_t bufPhys = (uint64_t)paging_getPhysAddr(xTransaction->TDBuffer);
         TD.dataBufferPtrLo = (uint32_t)(bufPhys & 0xFFFFFFFFULL);
@@ -2196,7 +2196,7 @@ void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransactio
     else // Status transaction
     {
       #ifdef _XHCI_DIAGNOSIS_
-        Printf("\nxhci_inTransaction - Status transaction");
+        printf("\nxhci_inTransaction - Status transaction");
       #endif
 
         TD.TRBtype = TRB_TYPE_STATUS_STAGE;
@@ -2210,7 +2210,7 @@ void xhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransactio
 void xhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransaction, bool toggle, const void* buffer, size_t length, uint16_t remainingOut)
 {
   #ifdef _XHCI_DIAGNOSIS_
-    Printf("\nxhci_outTransaction");
+    printf("\nxhci_outTransaction");
   #endif
 
     if ((uintptr_t)transfer->data == 5) // SET_ADDRESS
@@ -2256,7 +2256,7 @@ void xhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
         xTransaction->TDBuffer = xhci_alloc_dma_buf(length, &xTransaction->TDBufferAlloc);
         if (!xTransaction->TDBuffer)
             return;
-        MemCpy(xTransaction->TDBuffer, buffer, length);
+        memcpy(xTransaction->TDBuffer, buffer, length);
 
         if (transfer->type == USB_CONTROL)
             TD.TRBtype = TRB_TYPE_DATA_STAGE;
@@ -2276,7 +2276,7 @@ void xhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
     else // Status transaction
     {
       #ifdef _XHCI_DIAGNOSIS_
-        Printf("\nxhci_outTransaction - Status transaction");
+        printf("\nxhci_outTransaction - Status transaction");
       #endif
 
         TD.TRBtype = TRB_TYPE_STATUS_STAGE;
@@ -2290,13 +2290,13 @@ void xhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
 void xhci_scheduleTransfer(usb_transfer_t* transfer)
 {
   #ifdef _XHCI_DIAGNOSIS_
-    Printf("\nxhci_scheduleTransfer");
+    printf("\nxhci_scheduleTransfer");
   #endif
 
     if ((uintptr_t)transfer->data == 5) // SET_ADDRESS
     {
       #ifdef _XHCI_DIAGNOSIS_
-        Printf("\tleft at once due to transfer->data == 5 <== SET_ADDRESS");
+        printf("\tleft at once due to transfer->data == 5 <== SET_ADDRESS");
       #endif
 
       return;
@@ -2309,7 +2309,7 @@ void xhci_scheduleTransfer(usb_transfer_t* transfer)
     if (slotNr == 0xFF || slotNr == 0x00) // no valid slot
     {
         transfer->success = false;
-        Printf("\nNo valid slot!");
+        printf("\nNo valid slot!");
         return;
     }
 
@@ -2343,8 +2343,8 @@ void xhci_scheduleTransfer(usb_transfer_t* transfer)
     xhci_setEnqueueTransferPtr(x, slotNr, DCI);
 
   #ifdef _XHCI_DIAGNOSIS_
-    if (transfer->type == USB_CONTROL) Printf("\nDoorbell Device at slotNr.: %u DCI(ctrl): %u", slotNr, DCI);
-    if (transfer->type == USB_BULK)    Printf("\nDoorbell Device at slotNr.: %u DCI(bulk): %u type: %s",
+    if (transfer->type == USB_CONTROL) printf("\nDoorbell Device at slotNr.: %u DCI(ctrl): %u", slotNr, DCI);
+    if (transfer->type == USB_BULK)    printf("\nDoorbell Device at slotNr.: %u DCI(bulk): %u type: %s",
                                                 slotNr, DCI, "TODO: correct code!"/*transfer->device->endpoints[transfer->endpoint]->type ? "IN" : "OUT"*/);
   #endif
 
@@ -2394,7 +2394,7 @@ bool xhci_pollTransfer(usb_transfer_t* transfer)
         if (tr && tr->inBuffer && tr->TDBuffer && tr->inLength > 0)
         {
             requeued = true;
-            if (ok) MemCpy(tr->inBuffer, tr->TDBuffer, tr->inLength);
+            if (ok) memcpy(tr->inBuffer, tr->TDBuffer, tr->inLength);
             // Re-enqueue Normal IN TRB for next periodic interrupt report
             xhci_xfer_DataStageTRB_t TD = { 0 };
             TD.TRBtype = TRB_TYPE_NORMAL;
@@ -2552,7 +2552,7 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
                     copyLen -= residual;
             }
             if (copyLen > 0)
-                MemCpy(transaction->inBuffer, transaction->TDBuffer, copyLen);
+                memcpy(transaction->inBuffer, transaction->TDBuffer, copyLen);
             totalActual += copyLen;
         }
         else if (transaction && transaction->outLength != 0 && transaction->TDBuffer != 0)
@@ -2574,7 +2574,7 @@ void xhci_waitForTransfer(usb_transfer_t* transfer)
 void xhci_destructTransfer(usb_transfer_t* transfer)
 {
   #ifdef _XHCI_DIAGNOSIS_
-    Printf("\nxhci_destructTransfer");
+    printf("\nxhci_destructTransfer");
   #endif
 
     // [FIX] xhci_setupTransfer()에서 잡은 EP0 락 해제 (SET_ADDRESS 조기 반환보다 먼저)
@@ -2716,7 +2716,7 @@ int xhci_receiveBulk(usb_device_t* dev, usb_endpoint_t* ep, void* buffer, uint32
             if (received > length)
                 received = length;
             if (received > 0)
-                MemCpy(buffer, ep->rxBuffer, received);
+                memcpy(buffer, ep->rxBuffer, received);
             result = (int)received;
         }
         else if (xe->tdDone)
@@ -2744,24 +2744,24 @@ int xhci_receiveBulk(usb_device_t* dev, usb_endpoint_t* ep, void* buffer, uint32
 static void xhci_analyze(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
-    Printf("\n--------------");
-    Printf("\nxHCI bar physical address: %Xh", (uintptr_t)paging_getPhysAddr(x->bar));
-    Printf("\nHCIVERSION:  %y.%y", BYTE2(x->CapRegs->hciversion), BYTE1(x->CapRegs->hciversion)); // Interface Version Number
-    Printf("\nHCSPARAMS 1: %Xh", x->CapRegs->hcsparams1);             // Structural Parameters
-    Printf("\tHCSPARAMS 2: %Xh", x->CapRegs->hcsparams2);             // Structural Parameters
-    Printf("\tHCSPARAMS 3: %Xh", x->CapRegs->hcsparams3);             // Structural Parameters
-    Printf("\nPorts:       %u",  x->hc.rootPortCount);                // Number of Ports
-    Printf("\nHCCPARAMS:   %Xh", x->CapRegs->hccparams1);             // Capability Parameters
-    Printf("\nOpRegs Address: %Xh", x->OpRegs);                       // Host Controller Operational Registers
-    Printf("\nRuntime Base: %Xh", x->RuntimeRegs);                    // Host Controller Runtime Registers
-    Printf("\n--------------\n");
+    printf("\n--------------");
+    printf("\nxHCI bar physical address: %Xh", (uintptr_t)paging_getPhysAddr(x->bar));
+    printf("\nHCIVERSION:  %y.%y", BYTE2(x->CapRegs->hciversion), BYTE1(x->CapRegs->hciversion)); // Interface Version Number
+    printf("\nHCSPARAMS 1: %Xh", x->CapRegs->hcsparams1);             // Structural Parameters
+    printf("\tHCSPARAMS 2: %Xh", x->CapRegs->hcsparams2);             // Structural Parameters
+    printf("\tHCSPARAMS 3: %Xh", x->CapRegs->hcsparams3);             // Structural Parameters
+    printf("\nPorts:       %u",  x->hc.rootPortCount);                // Number of Ports
+    printf("\nHCCPARAMS:   %Xh", x->CapRegs->hccparams1);             // Capability Parameters
+    printf("\nOpRegs Address: %Xh", x->OpRegs);                       // Host Controller Operational Registers
+    printf("\nRuntime Base: %Xh", x->RuntimeRegs);                    // Host Controller Runtime Registers
+    printf("\n--------------\n");
   #endif
 }
 
 /*
 static void xhci_showPortStatus(xhci_t* x, uint8_t j) // TODO: clarify: ports or slots???
 {
-    Printf("  Port: %u PORTSC: %X\nCCS:%u CSC:%u PED:%u PEC:%u PP:%u PLS:%u PLC:%u WRC:%u PRC:%u",
+    printf("  Port: %u PORTSC: %X\nCCS:%u CSC:%u PED:%u PEC:%u PP:%u PLS:%u PLC:%u WRC:%u PRC:%u",
             j+1, x->OpRegs->PortReg[j].portsc,
             (x->OpRegs->PortReg[j].portsc & PORT_CCS) ? 1 : 0,  // Current Connect Status
             (x->OpRegs->PortReg[j].portsc & PORT_CSC) ? 1 : 0,  // Connect Status Change, 占쏙옙占쏙옙= Change in CCS. 占쏙옙占쏙옙= No change.
@@ -2781,7 +2781,7 @@ static void xhci_showSlotStatus(xhci_t* x, uint8_t firstPort, uint8_t lastPort)
         uint8_t slotNr = x->portSlotLink[j].slotNr;
         xhci_slotContext_t* pSlot = xhci_outSlot(x, slotNr);
 
-        Printf("\nPort: %u  Slot: %u  Addr(slot): %u  Addr(usb): %u  slotState: %u",
+        printf("\nPort: %u  Slot: %u  Addr(slot): %u  Addr(usb): %u  slotState: %u",
                j+1,
                slotNr,
                pSlot->usbDeviceAddress,
@@ -2794,18 +2794,18 @@ static void xhci_showSlotStatus(xhci_t* x, uint8_t firstPort, uint8_t lastPort)
 static void xhci_showStatus(xhci_t* x)
 {
   #ifdef _XHCI_DIAGNOSIS_
-    Printf("\nxHCI status: ");
-    Printf("%Xh", x->OpRegs->status);
+    printf("\nxHCI status: ");
+    printf("%Xh", x->OpRegs->status);
   #endif
-    if (x->OpRegs->status & STS_HCH)  { Printf("\nStatus: HC Halted");                      x->OpRegs->status |= STS_HCH; }
-    if (x->OpRegs->status & STS_HSE)  { Printf("\nStatus: Host System Error");              x->OpRegs->status |= STS_HSE; }
-    if (x->OpRegs->status & STS_HCE)  { Printf("\nStatus: Internal Host Controller Error"); x->OpRegs->status |= STS_HCE; }
-    if (x->OpRegs->status & STS_SRE)  { Printf("\nStatus: Save/Restore Error");             x->OpRegs->status |= STS_SRE; }
-    if (x->OpRegs->status & STS_EINT) { Printf("\nStatus: Event Interrupt");                x->OpRegs->status |= STS_EINT;}
-    if (x->OpRegs->status & STS_PCD)  { Printf("\nStatus: Port Change Detect");             x->OpRegs->status |= STS_PCD; }
-    if (x->OpRegs->status & STS_SSS)  { Printf("\nStatus: Save State Status");              x->OpRegs->status |= STS_SSS; }
-    if (x->OpRegs->status & STS_RSS)  { Printf("\nStatus: Restore State Status");           x->OpRegs->status |= STS_RSS; }
-    if (x->OpRegs->status & STS_CNR)  { Printf("\nStatus: Controller Not Ready");           x->OpRegs->status |= STS_CNR; }
+    if (x->OpRegs->status & STS_HCH)  { printf("\nStatus: HC Halted");                      x->OpRegs->status |= STS_HCH; }
+    if (x->OpRegs->status & STS_HSE)  { printf("\nStatus: Host System Error");              x->OpRegs->status |= STS_HSE; }
+    if (x->OpRegs->status & STS_HCE)  { printf("\nStatus: Internal Host Controller Error"); x->OpRegs->status |= STS_HCE; }
+    if (x->OpRegs->status & STS_SRE)  { printf("\nStatus: Save/Restore Error");             x->OpRegs->status |= STS_SRE; }
+    if (x->OpRegs->status & STS_EINT) { printf("\nStatus: Event Interrupt");                x->OpRegs->status |= STS_EINT;}
+    if (x->OpRegs->status & STS_PCD)  { printf("\nStatus: Port Change Detect");             x->OpRegs->status |= STS_PCD; }
+    if (x->OpRegs->status & STS_SSS)  { printf("\nStatus: Save State Status");              x->OpRegs->status |= STS_SSS; }
+    if (x->OpRegs->status & STS_RSS)  { printf("\nStatus: Restore State Status");           x->OpRegs->status |= STS_RSS; }
+    if (x->OpRegs->status & STS_CNR)  { printf("\nStatus: Controller Not Ready");           x->OpRegs->status |= STS_CNR; }
 }
 
 static void xhci_showStates(xhci_t* x, uint8_t slotNr, uint8_t portNr)
@@ -2816,12 +2816,12 @@ static void xhci_showStates(xhci_t* x, uint8_t slotNr, uint8_t portNr)
     // uint8_t DCI_bulk_in  = DCI_bulk_out + 1;
 
     xhci_endpointContext_t* pEP = xhci_outEndpoint(x, slotNr, 1); // diagnosis, 32 byte entries only
-    Printf("\nslot: %u, states EP0: %u EP1: %u %u EP2: %u %u",
+    printf("\nslot: %u, states EP0: %u EP1: %u %u EP2: %u %u",
         slotNr, pEP[0].epState, pEP[1].epState, pEP[2].epState, pEP[3].epState, pEP[4].epState);
 
     // Port PLS
     uint8_t pls = ((x->OpRegs->PortReg[portNr].portsc >> 5) & 0xF);
-    Printf(" pls: %u ", pls);
+    printf(" pls: %u ", pls);
 
     //  PLS - Read Value Meaning
     //  0 Link is in the U0 State                   1 Link is in the U1 State
@@ -2834,7 +2834,7 @@ static void xhci_showStates(xhci_t* x, uint8_t slotNr, uint8_t portNr)
 
     // slotState
     xhci_slotContext_t* pSlot = xhci_outSlot(x, slotNr);
-    Printf("slot st.: %u, ", pSlot->slotState);
+    printf("slot st.: %u, ", pSlot->slotState);
 }
 
 static void showCounter(xhci_t* x, uint8_t slotNr)
@@ -2842,7 +2842,7 @@ static void showCounter(xhci_t* x, uint8_t slotNr)
 #ifdef _XHCI_DIAGNOSIS_
     if (slotNr)
     {
-        Printf("slot: %u Cmd: %u, Evt0: %u, Xfer: %u  %u %u  %u %u",
+        printf("slot: %u Cmd: %u, Evt0: %u, Xfer: %u  %u %u  %u %u",
             slotNr,
             x->CmdCounter,
             x->EvtCounter,
@@ -2855,7 +2855,7 @@ static void showCounter(xhci_t* x, uint8_t slotNr)
     else // xHC (slotNr == 0)
     {
       #ifdef _XHCI_DIAGNOSIS_
-        Printf("xHC Cmd: %u Evt0: %u", x->CmdCounter, x->EvtCounter);
+        printf("xHC Cmd: %u Evt0: %u", x->CmdCounter, x->EvtCounter);
       #endif
     }
 #endif
@@ -2918,16 +2918,16 @@ void xhci_showCompletionCodeError(uint8_t CompletionCode)
     {
       #ifdef _XHCI_DIAGNOSIS_
         textColor(SUCCESS);
-        Printf("\nSuccess              ");
+        printf("\nSuccess              ");
         textColor(TEXT);
       #endif
         return;
     }
-    Printf("\n");
+    printf("\n");
     if (CompletionCode < 37)
-        Printf("%s", completionCodes[CompletionCode]);
+        printf("%s", completionCodes[CompletionCode]);
     else
-        Printf("???                  ");
+        printf("???                  ");
  }
 
 #ifdef _XHCI_DIAGNOSIS_
@@ -2936,31 +2936,31 @@ static void xhci_showTRBType(uint8_t trbType)
     textColor(IMPORTANT);
     switch (trbType)
     {
-        case  0: Printf(" RESERVED        ");  break;
-        case  1: Printf(" NORMAL          ");  break;
-        case  2: Printf(" SETUP_STAGE     ");  break;
-        case  3: Printf(" DATA_STAGE      ");  break;
-        case  4: Printf(" STATUS_STAGE    ");  break;
-        case  5: Printf(" ISOCH           ");  break;
-        case  6: Printf(" LINK            ");  break;
-        case  7: Printf(" EVENT_DATA      ");  break;
-        case  8: Printf(" NOOP            ");  break;
-        case  9: Printf(" ENABLE_SLOT     ");  break;
-        case 10: Printf(" DISABLE_SLOT    ");  break;
-        case 11: Printf(" ADDRESS_DEVICE  ");  break;
-        case 12: Printf(" CONFIGURE_EP    ");  break;
-        case 13: Printf(" EVALUATE_CTX    ");  break;
-        case 14: Printf(" RESET_EP        ");  break;
-        case 15: Printf(" STOP_EP         ");  break;
-        case 16: Printf(" SET_TR_DEQUEUE  ");  break;
-        case 17: Printf(" RESET_DEVICE    ");  break;
-        case 18: Printf(" FORCE_EVENT     ");  break;
-        case 19: Printf(" NEGOTIATE_BW    ");  break;
-        case 20: Printf(" SET_LATENCY_TOL ");  break;
-        case 21: Printf(" GET_PORT_BW     ");  break;
-        case 22: Printf(" FORCE_HEADER    ");  break;
-        case 23: Printf(" NOOP_CMD        ");  break;
-        default: Printf(" ???             ");  break;
+        case  0: printf(" RESERVED        ");  break;
+        case  1: printf(" NORMAL          ");  break;
+        case  2: printf(" SETUP_STAGE     ");  break;
+        case  3: printf(" DATA_STAGE      ");  break;
+        case  4: printf(" STATUS_STAGE    ");  break;
+        case  5: printf(" ISOCH           ");  break;
+        case  6: printf(" LINK            ");  break;
+        case  7: printf(" EVENT_DATA      ");  break;
+        case  8: printf(" NOOP            ");  break;
+        case  9: printf(" ENABLE_SLOT     ");  break;
+        case 10: printf(" DISABLE_SLOT    ");  break;
+        case 11: printf(" ADDRESS_DEVICE  ");  break;
+        case 12: printf(" CONFIGURE_EP    ");  break;
+        case 13: printf(" EVALUATE_CTX    ");  break;
+        case 14: printf(" RESET_EP        ");  break;
+        case 15: printf(" STOP_EP         ");  break;
+        case 16: printf(" SET_TR_DEQUEUE  ");  break;
+        case 17: printf(" RESET_DEVICE    ");  break;
+        case 18: printf(" FORCE_EVENT     ");  break;
+        case 19: printf(" NEGOTIATE_BW    ");  break;
+        case 20: printf(" SET_LATENCY_TOL ");  break;
+        case 21: printf(" GET_PORT_BW     ");  break;
+        case 22: printf(" FORCE_HEADER    ");  break;
+        case 23: printf(" NOOP_CMD        ");  break;
+        default: printf(" ???             ");  break;
     }
     textColor(TEXT);
 }
@@ -3020,7 +3020,7 @@ static void xhci_handler(pciDev_t* device)
     if (!found || x == 0) // Interrupt did not come from xHCI device
     {
       #ifdef _XHCI_DIAGNOSIS_
-        Printf("Interrupt did not come from xHCI device!\n");
+        printf("Interrupt did not come from xHCI device!\n");
       #endif
         return;
     }
@@ -3038,13 +3038,13 @@ static void xhci_handler(pciDev_t* device)
     if (val & STS_HCH)
     {
         DebugLog_Write("XHCI", "IRQ_FATAL STS_HCH val=0x%X", val);
-        Printf("\nxhci-handler: HC Halted (RO)");
+        printf("\nxhci-handler: HC Halted (RO)");
     }
 
     if (val & STS_HSE)
     {
         DebugLog_Write("XHCI", "IRQ_FATAL STS_HSE val=0x%X", val);
-        Printf("\nxhci-handler: Host System Error");
+        printf("\nxhci-handler: Host System Error");
         pci_analyzeHostSystemError(x->PCIdevice);
     }
 
@@ -3055,7 +3055,7 @@ static void xhci_handler(pciDev_t* device)
         count++;
 
         textColor(LIGHT_BLUE);
-        Printf("\nxhci-handler: Event Interrupt No. %u", count);
+        printf("\nxhci-handler: Event Interrupt No. %u", count);
         textColor(TEXT);
       #endif
 
@@ -3064,34 +3064,34 @@ static void xhci_handler(pciDev_t* device)
 
     if (val & STS_PCD)
     {
-        Printf("\nxhci-handler: Port Change Detect (deferred)");
+        printf("\nxhci-handler: Port Change Detect (deferred)");
 
     }
 
     if (val & STS_SSS)
     {
-        Printf("xhci-handler: Save State Status (RO)");
+        printf("xhci-handler: Save State Status (RO)");
     }
 
     if (val & STS_RSS)
     {
-        Printf("xhci-handler: Restore State Status (RO)");
+        printf("xhci-handler: Restore State Status (RO)");
     }
 
     if (val & STS_SRE)
     {
-        Printf("xhci-handler: Save/Restore Error");
+        printf("xhci-handler: Save/Restore Error");
     }
 
     if (val & STS_CNR)
     {
-        Printf("xhci-handler: Controller not ready (RO)");
+        printf("xhci-handler: Controller not ready (RO)");
    }
 
     if (val & STS_HCE)
     {
         DebugLog_Write("XHCI", "IRQ_FATAL STS_HCE val=0x%X", val);
-        Printf("xhci-handler: Host Controller Error (RO)");
+        printf("xhci-handler: Host Controller Error (RO)");
     }
 }
 

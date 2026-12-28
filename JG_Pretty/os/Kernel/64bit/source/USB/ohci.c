@@ -7,7 +7,7 @@
 #include "ohci.h"
 #include "irq.h"
 #include "../DynamicMemory.h"
-#include "../utility.h"
+#include "../Utility.h"
 #include "../PIT.h"
 #include "../DebugLog.h"
 /*#include "util/util.h"
@@ -59,7 +59,7 @@ void ohci_install(pciDev_t* PCIdev)
 
     if (!bar)
     {
-        Printf("\nOHCI: No valid MMIO BAR found!");
+        printf("\nOHCI: No valid MMIO BAR found!");
         return;
     }
     o->OpRegs = (ohci_OpRegs_t*)bar;
@@ -74,9 +74,9 @@ void ohci_install(pciDev_t* PCIdev)
 static void ohci_start(ohci_t* o)
 {
   #ifdef _OHCI_DIAGNOSIS_
-    Printf("\n>>> ohci_start <<<\n");
+    printf("\n>>> ohci_start <<<\n");
   #else
-    Printf("Initialize OHCI Host Controller:\n");
+    printf("Initialize OHCI Host Controller:\n");
   #endif
 
     // prepare PCI command register
@@ -84,8 +84,8 @@ static void ohci_start(ohci_t* o)
     pci_configWrite_word(o->PCIdevice, PCI_COMMAND, pciCommandRegister | PCI_CMD_MMIO | PCI_CMD_BUSMASTER); // resets status register, sets command register
 
   #ifdef _OHCI_DIAGNOSIS_
-    Printf("\nPCI Command Register before: %xh", pciCommandRegister);
-    Printf("\nPCI Command Register after:  %xh", pci_configRead(o->PCIdevice, PCI_COMMAND, 2));
+    printf("\nPCI Command Register before: %xh", pciCommandRegister);
+    printf("\nPCI Command Register after:  %xh", pci_configRead(o->PCIdevice, PCI_COMMAND, 2));
   #endif
 
     if (!o->irqInstalled) // not again when the controller is restarted
@@ -106,13 +106,13 @@ static void ohci_initHC(ohci_t* o)
     // Check revision
     // When checking the Revision, the HC Driver must mask the rest of the bits in the HcRevision register
     // as they are used to specify which optional features that are supported by the HC.
-    Printf("\nOHCI: Revision %d.%d\n",
+    printf("\nOHCI: Revision %d.%d\n",
         BYTE1(o->OpRegs->HcRevision) >> 4,
         BYTE1(o->OpRegs->HcRevision) & 0xF);
 
     if (!((BYTE1(o->OpRegs->HcRevision)) == 0x10 || BYTE1(o->OpRegs->HcRevision) == 0x11))
     {
-        Printf("Revision not valid!");
+        printf("Revision not valid!");
     }
 
     // Take control of host controller (5.1.1.3)
@@ -131,13 +131,13 @@ static void ohci_initHC(ohci_t* o)
         {
           #ifdef _OHCI_DIAGNOSIS_
             // Once the IR bit is cleared, the HC driver may proceed to the setup of the HC.
-            Printf("\nOHCI took control from SMM after %u loops.", i);
+            printf("\nOHCI took control from SMM after %u loops.", i);
           #endif
         }
         else
         {
           #ifdef _OHCI_DIAGNOSIS_
-            Printf("\nOwnership change request did not work. SMM has still control.");
+            printf("\nOwnership change request did not work. SMM has still control.");
           #endif
 
             o->OpRegs->HcControl &= ~OHCI_CTRL_IR; // we try to reset the IR bit
@@ -148,12 +148,12 @@ static void ohci_initHC(ohci_t* o)
 
             if (o->OpRegs->HcControl & OHCI_CTRL_IR) // SMM driver is still active
             {
-                Printf("\nOHCI taking control from SMM did not work."); // evil
+                printf("\nOHCI taking control from SMM did not work."); // evil
             }
           #ifdef _OHCI_DIAGNOSIS_
             else
             {
-                Printf("\nSuccess in taking control from SMM.");
+                printf("\nSuccess in taking control from SMM.");
             }
           #endif
         }
@@ -165,14 +165,14 @@ static void ohci_initHC(ohci_t* o)
             // there is an active BIOS driver, if the InterruptRouting bit is not set
             // and the HostControllerFunctionalState (HCFS) is not USBRESET
           #ifdef _OHCI_DIAGNOSIS_
-            Printf("\nThere is an active BIOS OHCI driver");
+            printf("\nThere is an active BIOS OHCI driver");
           #endif
 
             if ((o->OpRegs->HcControl & OHCI_CTRL_HCFS) != OHCI_USB_OPERATIONAL)
             {
                 // If the HostControllerFunctionalState is not USBOPERATIONAL, the OS driver should set the HCFS to USBRESUME
               #ifdef _OHCI_DIAGNOSIS_
-                Printf("\nActivate RESUME");
+                printf("\nActivate RESUME");
               #endif
                 o->OpRegs->HcControl = (o->OpRegs->HcControl & ~OHCI_CTRL_HCFS) | OHCI_USB_RESUME; // set specific HCFS bit for USBRESUME
 
@@ -191,7 +191,7 @@ static void ohci_initHC(ohci_t* o)
 static void ohci_resetHC(ohci_t* o)
 {
   #ifdef _OHCI_DIAGNOSIS_
-    Printf("\n\n>>> ohci_resetHC <<<\n");
+    printf("\n\n>>> ohci_resetHC <<<\n");
   #endif
     // The HC Driver should now save the contents of the HcFmInterval register ...
     uint32_t saveHcFmInterval = o->OpRegs->HcFmInterval;
@@ -222,14 +222,14 @@ static void ohci_allocSchedule(ohci_t* o)
 {
     // Setup of the Host Controller (5.1.1.4)
   #ifdef _OHCI_DIAGNOSIS_
-    Printf("\n\n>>> ohci_setupHC <<<\n");
+    printf("\n\n>>> ohci_setupHC <<<\n");
   #endif
 
     // Initialize the device data HCCA block to match the current device data state;
     // i.e., all virtual queues are run and constructed into physical queues on the HCCA block
     // and other fields initialized accordingly.
     o->hcca = AllocateMemory(/*sizeof(ohci_HCCA_t)*/ 128 * 1024); // HCCA must be minimum 256-byte aligned
-    MemSet(o->hcca, 0, /*sizeof(ohci_HCCA_t)*/128 * 1024);
+    memset(o->hcca, 0, /*sizeof(ohci_HCCA_t)*/128 * 1024);
 
     // Initialize the Operational Registers to match the current device data state;
     // i.e., all virtual queues are run and constructed into physical queues for HcControlHeadED and HcBulkHeadED
@@ -237,7 +237,7 @@ static void ohci_allocSchedule(ohci_t* o)
     // 5.2.7.2 - Periodic list (interrupt and isochronous)
     const uint32_t maxFrequencyIndex = 6;
     o->interrupt_baseEDs = AllocateMemory((sizeof(ohciED_t) + sizeof(ohciTD_t)) * maxFrequencyIndex);
-    MemSet(o->interrupt_baseEDs, 0, (sizeof(ohciED_t) + sizeof(ohciTD_t)) * maxFrequencyIndex);
+    memset(o->interrupt_baseEDs, 0, (sizeof(ohciED_t) + sizeof(ohciTD_t)) * maxFrequencyIndex);
 
     uint32_t i = 0;
     for (i = 0; i < maxFrequencyIndex; i++)
@@ -257,7 +257,7 @@ static void ohci_allocSchedule(ohci_t* o)
         for (head = 0; head < 32/frequency; head++)
         {
             o->hcca->interrruptTable[start + head*frequency] = paging_getPhysAddr(o->interrupt_baseEDs + frequencyIndex);
-            //Printf("\nLink: %u -> %u ms", start + head*frequency, frequency);
+            //printf("\nLink: %u -> %u ms", start + head*frequency, frequency);
         }
         start++;
         frequencyIndex--;
@@ -275,7 +275,7 @@ static void ohci_allocSchedule(ohci_t* o)
     // ED pool: NUM_ED EDs
     o->pooledED = AllocateMemory(sizeof(ohciED_t)*NUM_ED);
     o->pooledTD = AllocateMemory(sizeof(ohciTD_t*)*NUM_ED);
-    MemSet(o->pooledED, 0, sizeof(ohciED_t)*NUM_ED);
+    memset(o->pooledED, 0, sizeof(ohciED_t)*NUM_ED);
     for (i=0; i<NUM_ED; i++)
     {
         if ((i == NUM_ED_BULK - 1) || (i == NUM_ED - 1))
@@ -288,7 +288,7 @@ static void ohci_allocSchedule(ohci_t* o)
         }
         o->pooledED[i].sKip = 1;
         o->pooledTD[i] = AllocateMemory(sizeof(ohciTD_t));
-        MemSet(o->pooledTD[i], 0, sizeof(ohciTD_t));
+        memset(o->pooledTD[i], 0, sizeof(ohciTD_t));
         o->pooledTD[i]->nextTD = BIT(0);
         o->pooledED[i].tdQueueHead = o->pooledED[i].tdQueueTail = paging_getPhysAddr(o->pooledTD[i]); // Each ED has to point on a valid TD
     }
@@ -308,7 +308,7 @@ static void ohci_setupHC(ohci_t* o)
     o->OpRegs->HcHCCA = paging_getPhysAddr(o->hcca);
 
   #ifdef _OHCI_DIAGNOSIS_
-    Printf("\nHCCA (phys. address): %X", o->OpRegs->HcHCCA);
+    printf("\nHCCA (phys. address): %X", o->OpRegs->HcHCCA);
   #endif
 
     // Set HcInterruptEnable to have all interrupt enabled except Start-of-Frame detect
@@ -336,7 +336,7 @@ static void ohci_setupHC(ohci_t* o)
     // the HostControllerFunctionalState set to USBOPERATIONAL and the appropriate enable bits set.
     // The Host Controller begins sending SOF tokens within one ms
     // (if the HCD needs to know when the SOFs it may unmask the StartOfFrame interrupt).
-    Printf("\nHC will be set to USB Operational.\n");
+    printf("\nHC will be set to USB Operational.\n");
     o->OpRegs->HcControl = (o->OpRegs->HcControl & ~OHCI_CTRL_HCFS) | OHCI_USB_OPERATIONAL; // set HCFS bits
 
     // duration HCD has to wait before accessing a powered-on port of the Root Hub.
@@ -351,7 +351,7 @@ static void ohci_setupHC(ohci_t* o)
     usb_delayMs(powerWait);
 
     uint8_t rootPortCount = min(OHCIPORTMAX, BYTE1(o->OpRegs->HcRhDescriptorA)); // NumberDownstreamPorts
-    Printf("\nFound %d Rootports. Power wait: %d ms\n", rootPortCount, powerWait);
+    printf("\nFound %d Rootports. Power wait: %d ms\n", rootPortCount, powerWait);
 
     if (!o->hc.rootPortCount)
         hc_constructRootPorts(&o->hc, rootPortCount, &USB_OHCI);
@@ -377,7 +377,7 @@ static void ohci_attachSequence(ohci_t* o, uint8_t j)
     uint32_t val = o->OpRegs->HcRhPortStatus[j];
     if (val & OHCI_PORT_PES)
     {
-        Printf(" enabled  ");
+        printf(" enabled  ");
 
         if ((val & OHCI_PORT_PPS) && (val & OHCI_PORT_CCS)) // powered, device attached
         {
@@ -391,12 +391,12 @@ static void ohci_attachSequence(ohci_t* o, uint8_t j)
     }
     else
     {
-        Printf(" disabled ");
+        printf(" disabled ");
     }
 
     if (val & OHCI_PORT_POCI)
     {
-        Printf(" overcurrent ");
+        printf(" overcurrent ");
     }
 }
 
@@ -418,13 +418,13 @@ static void ohci_portCheck(ohci_t* o)
         // A quick replug shows "connected" again, but the old device is gone all the same.
         if (port->device && ((val & OHCI_PORT_CSC) || !(val & OHCI_PORT_CCS)))
         {
-            Printf("\nOHCI port[%d]: device removed.", j + 1);
+            printf("\nOHCI port[%d]: device removed.", j + 1);
             hc_detachHubChildDevice(&o->hc, j);
         }
 
         if ((val & OHCI_PORT_CCS) && !port->connected && port->probeAttempts < 3)
         {
-            Printf("\nOHCI port[%d]: %s", j + 1, (val & OHCI_PORT_LSDA) ? "LowSpeed" : "FullSpeed");
+            printf("\nOHCI port[%d]: %s", j + 1, (val & OHCI_PORT_LSDA) ? "LowSpeed" : "FullSpeed");
             port->probeAttempts++;
             ohci_attachSequence(o, j);
         }
@@ -476,7 +476,7 @@ void ohci_handler(pciDev_t* device)
     if (!found || o == 0)
     {
       #ifdef _OHCI_DIAGNOSIS_
-        Printf("Interrupt did not came from OHCI device!\n");
+        printf("Interrupt did not came from OHCI device!\n");
       #endif
         return;
     }
@@ -486,7 +486,7 @@ void ohci_handler(pciDev_t* device)
     if (val==0)
     {
       #ifdef _OHCI_DIAGNOSIS_
-        Printf("Interrupt came from another OHCI device!\n");
+        printf("Interrupt came from another OHCI device!\n");
       #endif
         return;
     }
@@ -547,7 +547,7 @@ void ohci_setupTransfer(usb_transfer_t* transfer)
     else if (transfer->type == USB_INTERRUPT)
     {
         ohciED_t* ed = transfer->data = AllocateMemory(sizeof(ohciED_t));
-        MemSet(ed, 0, sizeof(ohciED_t));
+        memset(ed, 0, sizeof(ohciED_t));
     }
 
 }
@@ -568,7 +568,7 @@ void ohci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransac
 
   #ifdef _OHCI_DIAGNOSIS_
     usb_request_t* request = (usb_request_t*)oTransaction->TDBuffer;
-    Printf("\ntype: %u req: %u valHi: %u valLo: %u i: %u len: %u", request->type, request->request, request->valueHi, request->valueLo, request->index, request->length);
+    printf("\ntype: %u req: %u valHi: %u valLo: %u i: %u len: %u", request->type, request->request, request->valueHi, request->valueLo, request->index, request->length);
   #endif
 }
 
@@ -625,7 +625,7 @@ void ohci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
 
     if (buffer != 0 && length != 0)
     {
-        MemCpy(oTransaction->TDBuffer, buffer, length);
+        memcpy(oTransaction->TDBuffer, buffer, length);
     }
 }
 
@@ -655,7 +655,7 @@ void ohci_scheduleTransfer(usb_transfer_t* transfer)
     ohci_transaction_t* firstTransaction = ((usb_transaction_t*)transfer->transactions.head->data)->data;
 
   #ifdef _OHCI_DIAGNOSIS_
-    Printf("\nohci_createED: devNum = %u endp = %u packetsize = %u", transfer->device->num, transfer->endpoint, transfer->packetSize);
+    printf("\nohci_createED: devNum = %u endp = %u packetsize = %u", transfer->device->num, transfer->endpoint, transfer->packetSize);
   #endif
 
     if (transfer->type == USB_CONTROL || transfer->type == USB_BULK)
@@ -673,10 +673,10 @@ void ohci_scheduleTransfer(usb_transfer_t* transfer)
         ohci_initED(transfer->device->port->data, ed, firstTransaction->TD, o->pooledTD[indexED], transfer->device->num, transfer->endpoint);
 
       #ifdef _OHCI_DIAGNOSIS_
-        Printf("\nHcControlCurrentED: %X", o->OpRegs->HcControlCurrentED);
-        Printf(" ED->skip = %u ED->Halted = %u", ed->sKip, ed->tdQueueHead & BIT(0));
-        Printf("\nHeadP = %X TailP = %X", ed->tdQueueHead, ed->tdQueueTail);
-        Printf("\nHcCommandStatus: %X", o->OpRegs->HcCommandStatus);
+        printf("\nHcControlCurrentED: %X", o->OpRegs->HcControlCurrentED);
+        printf(" ED->skip = %u ED->Halted = %u", ed->sKip, ed->tdQueueHead & BIT(0));
+        printf("\nHeadP = %X TailP = %X", ed->tdQueueHead, ed->tdQueueTail);
+        printf("\nHcCommandStatus: %X", o->OpRegs->HcCommandStatus);
       #endif
 
         transfer->success = true;
@@ -687,7 +687,7 @@ void ohci_scheduleTransfer(usb_transfer_t* transfer)
     else if (transfer->type == USB_INTERRUPT)
     {
         ohciED_t* ed = transfer->data;
-        MemCpy(firstTransaction->TD, firstTransaction->TD_copy, sizeof(ohciTD_t) * 2);
+        memcpy(firstTransaction->TD, firstTransaction->TD_copy, sizeof(ohciTD_t) * 2);
         ohci_initED(transfer->device->port->data, ed, firstTransaction->TD, firstTransaction->TD + 1, transfer->device->num, transfer->endpoint);
         size_t index = ohci_frequencyIndex(transfer);
 
@@ -701,7 +701,7 @@ void ohci_scheduleTransfer(usb_transfer_t* transfer)
     }
 
   #ifdef _OHCI_DIAGNOSIS_
-    Printf("\nNumber of TD elements: %u", list_getCount(&transfer->transactions));
+    printf("\nNumber of TD elements: %u", list_getCount(&transfer->transactions));
   #endif
 }
 
@@ -722,14 +722,14 @@ bool ohci_pollTransfer(usb_transfer_t* transfer)
     transfer->success = (firstTransaction->TD->cond == 0);
     if (transfer->success && firstTransaction->inBuffer != 0)
     {
-        MemCpy(firstTransaction->inBuffer, firstTransaction->TDBuffer, ohci_bytesDone(firstTransaction));
+        memcpy(firstTransaction->inBuffer, firstTransaction->TDBuffer, ohci_bytesDone(firstTransaction));
 
         // The next report comes with the other data toggle
         firstTransaction->TD_copy->toggle = !firstTransaction->TD_copy->toggle;
     }
 
     // Schedule it again
-    MemCpy(firstTransaction->TD, firstTransaction->TD_copy, sizeof(ohciTD_t) * 2);
+    memcpy(firstTransaction->TD, firstTransaction->TD_copy, sizeof(ohciTD_t) * 2);
     ohci_initED(transfer->device->port->data, ed, firstTransaction->TD, firstTransaction->TD + 1, transfer->device->num, transfer->endpoint);
 
     return transfer->success;
@@ -842,7 +842,7 @@ void ohci_waitForTransfer(usb_transfer_t* transfer)
         if (uT->type != USB_TT_SETUP)
             transfer->actualLength += done;
         if (transaction->inBuffer != 0 && done != 0)
-            MemCpy(transaction->inBuffer, transaction->TDBuffer, done);
+            memcpy(transaction->inBuffer, transaction->TDBuffer, done);
 
         if (elem == shortElem)
         {
@@ -917,7 +917,7 @@ static ohciTD_t* ohci_appendTDtoED(ohci_t* o, ohciED_t* oED, ohciTD_t* oTD_at)
 {
     // Create next TD (see 5.2.8.2)
     ohciTD_t* next = AllocateMemory(sizeof(ohciTD_t));
-    MemSet(next, 0, sizeof(ohciTD_t));
+    memset(next, 0, sizeof(ohciTD_t));
     next->nextTD = BIT(0);
 
     if(oTD_at)
@@ -931,7 +931,7 @@ static ohciTD_t* ohci_createTD_SETUP(ohci_t* o, ohciED_t* oED, ohciTD_t* oTD, bo
     ohciTD_t* next = ohci_appendTDtoED(o, oED, oTD);
 
   #ifdef _OHCI_DIAGNOSIS_
-    Printf("\nohci_createTD_SETUP: toggle: %u", oTD->toggle);
+    printf("\nohci_createTD_SETUP: toggle: %u", oTD->toggle);
   #endif
 
     oTD->direction    = OHCI_TD_SETUP;
@@ -980,7 +980,7 @@ static ohciTD_t* ohci_createTD_IO(ohci_t* o, ohciED_t* oED, ohciTD_t* oTD, uint8
         oTD = next;
 
   #ifdef _OHCI_DIAGNOSIS_
-    Printf("\nohci_createTD_IO: toggle: %u", oTD->toggle);
+    printf("\nohci_createTD_IO: toggle: %u", oTD->toggle);
   #endif
 
     ohci_initTD_IO(oTD, direction, toggle, tokenBytes, buffer);
@@ -996,13 +996,13 @@ static void ohci_initED(hc_port_t* port, ohciED_t* oED, ohciTD_t* head, ohciTD_t
     oED->endpNum = endpoint->address;
 
   #ifdef _OHCI_DIAGNOSIS_
-    Printf("\nendpoint: %u", oED->endpNum);
+    printf("\nendpoint: %u", oED->endpNum);
   #endif
 
     oED->devAddr = device;
 
   #ifdef _OHCI_DIAGNOSIS_
-    Printf("  device: %u", oED->devAddr);
+    printf("  device: %u", oED->devAddr);
   #endif
 
     oED->mps     = endpoint->mps;
@@ -1013,7 +1013,7 @@ static void ohci_initED(hc_port_t* port, ohciED_t* oED, ohciTD_t* head, ohciTD_t
     oED->tdQueueHead = paging_getPhysAddr(head); // head TD in queue
     oED->tdQueueTail = paging_getPhysAddr(tail); // tail TD in queue
   #ifdef _OHCI_DIAGNOSIS_
-    //Printf("\nohci_createED: %X tdQueueHead = %X tdQueueTail = %X", paging_getPhysAddr(oED), ed->tdQueueHead, oED->tdQueueTail); // Tail is read-only
+    //printf("\nohci_createED: %X tdQueueHead = %X tdQueueTail = %X", paging_getPhysAddr(oED), ed->tdQueueHead, oED->tdQueueTail); // Tail is read-only
   #endif
 
     oED->sKip = 0;  // 1: HC continues on to next ED w/o attempting access to the TD queue or issuing any USB token for the endpoint
@@ -1046,7 +1046,7 @@ static uint8_t ohci_showStatusbyteTD(ohciTD_t* TD)
         0  // "Not accessed."
     };
     if (TD->cond < 16 && texts[TD->cond])
-        Printf("\nOHCI: %s", texts[TD->cond]);
+        printf("\nOHCI: %s", texts[TD->cond]);
     return TD->cond;
 }
 

@@ -17,29 +17,27 @@
 //  ÇÔ¼ö
 //
 ////////////////////////////////////////////////////////////////////////////////
-void MemSet( void* pvDestination, BYTE bData, int iSize );
-inline void MemSetWord( void* pvDestination, WORD wData, int iWordSize );
-int MemCpy( void* pvDestination, const void* pvSource, int iSize );
+void* memset( void* pvDestination, BYTE bData, int iSize );
+inline void memsetw( void* pvDestination, WORD wData, int iWordSize );
 int memcpy( void* pvDestination, const void* pvSource, int iSize );
-int MemCmp( const void* pvDestination, const void* pvSource, int iSize );
-void* memset(void* dest, char val, size_t bytes);
+int memcmp( const void* pvDestination, const void* pvSource, int iSize );
 
 BOOL SetInterruptFlag( BOOL bEnableInterrupt );
 void CheckTotalRAMSize( void );
 QWORD GetTotalRAMSize( void );
 void ReverseString( char* pcBuffer );
-long AToI( const char* pcBuffer, int iRadix );
+long atoi_radix( const char* pcBuffer, int iRadix );
 QWORD HexStringToQword( const char* pcBuffer );
 long DecimalStringToLong( const char* pcBuffer );
-int IToA( long lValue, char* pcBuffer, int iRadix );
+int itoa( long lValue, char* pcBuffer, int iRadix );
 int HexToString( QWORD qwValue, char* pcBuffer );
 int DecimalToString( long lValue, char* pcBuffer );
-int SPrintf( char* pcBuffer, const char* pcFormatString, ... );
-int VSPrintf( char* pcBuffer, const char* pcFormatString, va_list ap );
+int sprintf( char* pcBuffer, const char* pcFormatString, ... );
+int vsprintf( char* pcBuffer, const char* pcFormatString, va_list ap );
 QWORD GetTickCount( void );
 void Sleep( QWORD qwMillisecond );
 BOOL IsGraphicMode( void );
-void *MemChr(const void *buf, int c, int n);
+void *memchr(const void *buf, int c, int n);
 char* strcpy(char* dest, const char* src);
 char* strchr(const char* str, int character);
 long int strtol(const char* nptr, char** endptr, int base);
@@ -68,7 +66,7 @@ static inline void cli(void) { __asm__ volatile ("cli"); } // Disable interrupts
 	unsigned int timeout_;\
     for (timeout_ = 0; !(condition); timeout_++) {\
         if (timeout_ >= runs) {\
-             Printf(message);\
+             printf(message);\
              break;\
         }\
         WaitUsingDirectPIT(wait);\

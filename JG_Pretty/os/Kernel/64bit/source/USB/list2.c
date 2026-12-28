@@ -20,7 +20,7 @@ element* list_alloc_elem(size_t size, const char* description)
     {
         // Callers rely on zeroed payloads (e.g. usb_transaction_t.data stays 0 when the
         // device is already gone); garbage here ended up in FreeMemory().
-        MemSet(newElement, 0, (int)(sizeof(element) + size));
+        memset(newElement, 0, (int)(sizeof(element) + size));
         newElement->data = newElement + 1;
     }
     return newElement;
@@ -192,11 +192,11 @@ bool list_isEmpty(const list_t* list)
 
 void list_show(const list_t* list)
 {
-    Printf("\nlist element->data: ");
+    printf("\nlist element->data: ");
     element* e;
     for (e = list->head; e; e = e->next)
     {
-        Printf("\ndata: %X", e->data);
+        printf("\ndata: %X", e->data);
     }
     return;
 }

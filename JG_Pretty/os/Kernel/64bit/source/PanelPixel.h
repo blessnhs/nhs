@@ -53,7 +53,7 @@ static void PxText( PXBUF* b, int x, int y, COLOR c, COLOR line, const char* pcU
 {
     char kr[ 96 ];
     RECT all;
-    int len = kStrLen( Win32_Utf8ToKr( pcUtf8, kr, sizeof( kr ) ) );
+    int len = strlen( Win32_Utf8ToKr( pcUtf8, kr, sizeof( kr ) ) );
     SetRectangleData( 0, 0, b->w - 1, b->h - 1, &all );
     if( line != COLOR_TRANSPARENT )
         for( int j = -1 ; j <= 1 ; j++ )
@@ -76,7 +76,7 @@ static void PxPut( QWORD wid, const PXBUF* b, int x, int y )
     int x1 = x < 0 ? 0 : x, x2 = x + b->w > w ? w : x + b->w;
     for( int j = 0 ; j < b->h && x2 > x1 ; j++ )
         if( y + j >= 0 && y + j < h )
-            MemCpy( pst->pstWindowBuffer + ( QWORD )( y + j ) * w + x1, b->p + ( QWORD ) j * b->w + ( x1 - x ), ( x2 - x1 ) * sizeof( COLOR ) );
+            memcpy( pst->pstWindowBuffer + ( QWORD )( y + j ) * w + x1, b->p + ( QWORD ) j * b->w + ( x1 - x ), ( x2 - x1 ) * sizeof( COLOR ) );
     Unlock( &pst->stLock );
     RECT rc;
     SetRectangleData( x, y, x + b->w - 1, y + b->h - 1, &rc );
@@ -121,10 +121,10 @@ static void PxStatus( PXBUF* b, int x, int y, int w )
     Px_Sprite( b, PX_FACE, x + 5, y + 5, 3, 0 );
     Px_Bar( b, x + 62, y + 4, x + w - 1, y + 27, RGB( 232, 72, 80 ), gs_iCpu );
     Px_Bar( b, x + 62, y + 31, x + w - 1, y + 54, RGB( 80, 152, 244 ), gs_iMem );
-    SPrintf( line, "CPU %d%%", gs_iCpu );
+    sprintf( line, "CPU %d%%", gs_iCpu );
     PxTextCenter( b, x + ( 62 + w ) / 2, y + 8, RGB( 255, 255, 255 ), RGB( 40, 24, 48 ), line );
-    if( gs_iMemUsed < 1024 ) SPrintf( line, "메모리 %dMB / %d.%dGB", gs_iMemUsed, gs_iMemAll / 1024, gs_iMemAll % 1024 * 10 / 1024 );
-    else SPrintf( line, "메모리 %d.%d / %d.%dGB", gs_iMemUsed / 1024, gs_iMemUsed % 1024 * 10 / 1024, gs_iMemAll / 1024, gs_iMemAll % 1024 * 10 / 1024 );
+    if( gs_iMemUsed < 1024 ) sprintf( line, "메모리 %dMB / %d.%dGB", gs_iMemUsed, gs_iMemAll / 1024, gs_iMemAll % 1024 * 10 / 1024 );
+    else sprintf( line, "메모리 %d.%d / %d.%dGB", gs_iMemUsed / 1024, gs_iMemUsed % 1024 * 10 / 1024, gs_iMemAll / 1024, gs_iMemAll % 1024 * 10 / 1024 );
     PxTextCenter( b, x + ( 62 + w ) / 2, y + 35, RGB( 255, 255, 255 ), RGB( 24, 30, 64 ), line );
 }
 
@@ -168,8 +168,8 @@ static void PxDrawButton( int i )
         Px_Sprite( &b, PX_HAND, cx - 66 + ( gs_dwStep / 3 & 1 ) * 3, 46, 2, 0 );
 
     char num[ 4 ];
-    SPrintf( num, "%d", i + 1 );
-    int nw = 12 + kStrLen( num ) * 8, nx = cx + 28;
+    sprintf( num, "%d", i + 1 );
+    int nw = 12 + strlen( num ) * 8, nx = cx + 28;
     Px_Fill( &b, nx + 2, 16, nx + nw - 3, 35, RGB( 48, 54, 92 ) );
     Px_Fill( &b, nx, 18, nx + nw - 1, 33, RGB( 48, 54, 92 ) );
     PxText( &b, nx + 6, 18, RGB( 255, 255, 255 ), COLOR_TRANSPARENT, num );
@@ -225,7 +225,7 @@ static void PxLive( void )
     int fx, fy, px, py;
     DWORD n = gs_dwStep;
     QWORD wid = GetBackgroundWindowID();
-    MemCpy( vstOld, gs_vstActor, sizeof( vstOld ) );
+    memcpy( vstOld, gs_vstActor, sizeof( vstOld ) );
     Px_ScenePlaces( gs_iBaseW, gs_iBaseH, &fx, &fy, &px, &py );
 
     // the traveller and the slime behind
@@ -275,7 +275,7 @@ static void PxLive( void )
     {
         PXACTOR *o = &vstOld[ i ], *a = &gs_vstActor[ i ];
         if( o->iSprite < 0 && a->iSprite < 0 ) continue;
-        if( MemCmp( o, a, sizeof( PXACTOR ) ) == 0 ) continue;
+        if( memcmp( o, a, sizeof( PXACTOR ) ) == 0 ) continue;
         for( int part = 0 ; part < 2 ; part++ )
         {
             int x1, y1, x2, y2;
@@ -321,7 +321,7 @@ static void PxLive( void )
                     if( GetRectangleWidth( &pst->stArea ) == gs_iBaseW && GetRectangleHeight( &pst->stArea ) == gs_iBaseH )
                         for( int j = 0 ; j < b.h ; j++ )
                             if( y1 + j >= 0 && y1 + j < gs_iBaseH )
-                                MemCpy( pst->pstWindowBuffer + ( QWORD )( y1 + j ) * gs_iBaseW + x1, b.p + j * b.w, b.w * sizeof( COLOR ) );
+                                memcpy( pst->pstWindowBuffer + ( QWORD )( y1 + j ) * gs_iBaseW + x1, b.p + j * b.w, b.w * sizeof( COLOR ) );
                     Unlock( &pst->stLock );
                 }
             }
@@ -374,7 +374,7 @@ static void PxInit( void )
         gs_iBaseW = w;
         gs_iBaseH = h;
     }
-    if( gs_pstBase != NULL ) MemCpy( gs_pstBase, pst->pstWindowBuffer, ( QWORD ) w * h * sizeof( COLOR ) );
+    if( gs_pstBase != NULL ) memcpy( gs_pstBase, pst->pstWindowBuffer, ( QWORD ) w * h * sizeof( COLOR ) );
     Unlock( &pst->stLock );
 
     for( int i = 0 ; i < PXACTORS ; i++ ) gs_vstActor[ i ].iSprite = -1;
@@ -412,7 +412,7 @@ static void PxBannerDraw( void )
     Px_Sprite( &b, ( t / 130 & 1 ) ? PX_HERO2 : PX_HERO, 32, 12 - ( t / 130 & 1 ) * 3, 3, 0 );
     Px_Fill( &b, 96, 12, b.w - 13, b.h - 13, RGB( 228, 236, 248 ) );
     Px_Sprite( &b, gs_stBanner.iIcon, 104, 16, 1, 0 );
-    SPrintf( line, "%s", gs_stBanner.vcName );
+    sprintf( line, "%s", gs_stBanner.vcName );
     PxText( &b, 128, 16, RGB( 48, 54, 92 ), COLOR_TRANSPARENT, line );
     static const char* const vpc[ 4 ] = { "여는 중", "여는 중.", "여는 중..", "여는 중..." };
     PxText( &b, b.w - 100, 16, RGB( 110, 104, 196 ), COLOR_TRANSPARENT, vpc[ t / 250 & 3 ] );
@@ -446,7 +446,7 @@ static void PxBannerShow( const char* pcName, int iIcon, int iLimit )
     gs_stBanner.qwStart = GetTickCount();
     gs_stBanner.iIcon = iIcon;
     gs_stBanner.iLimit = iLimit;
-    SPrintf( gs_stBanner.vcName, "%s", pcName );
+    sprintf( gs_stBanner.vcName, "%s", pcName );
     gs_stBanner.qwWindowID = CreateWindow( ( GetRectangleWidth( &stScreen ) - PXBANNER_W ) / 2,
                                            GetRectangleHeight( &stScreen ) - APPLICATIONPANEL_HEIGHT - PXBANNER_H - 18,
                                            PXBANNER_W, PXBANNER_H, WINDOW_FLAGS_OVERLAY, "Loading" );
@@ -480,7 +480,7 @@ static void PxBannerRequest( void )
     {
         int i = 0;
         while( i < PROGRAMCOUNT && ( gs_vstPrograms[ i ].pcExe == NULL ||
-               MemCmp( gs_vstPrograms[ i ].pcExe, gs_vcStarting, kStrLen( gs_vstPrograms[ i ].pcExe ) + 1 ) != 0 ) ) i++;
+               memcmp( gs_vstPrograms[ i ].pcExe, gs_vcStarting, strlen( gs_vstPrograms[ i ].pcExe ) + 1 ) != 0 ) ) i++;
         if( i < PROGRAMCOUNT ) PxBannerOpen( i );
         else PxBannerShow( gs_vcStarting, ICON_ALLAPPS, 4000 );
     }

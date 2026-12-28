@@ -363,7 +363,7 @@ BOOL Inf_Match( const char* text, const INF_IDS* ids, INF_MATCH* out )
     INF_ITER* sub = it + 1;
     char install[ INF_NAME ], raw[ 128 ];
 
-    MemSet( out, 0, sizeof( *out ) );
+    memset( out, 0, sizeof( *out ) );
     out->rank = -1;
     install[ 0 ] = '\0';
 
@@ -473,10 +473,10 @@ static int inf_add_param( char* out, int used, int capacity, const char* name, c
     }
     int n = ( int )strlen( name ) + 1, v = ( int )strlen( value ) + 1;
     if( used + n + 2 + v + 1 > capacity ) return used;
-    MemCpy( out + used, name, n );
+    memcpy( out + used, name, n );
     out[ used + n ] = type;
     out[ used + n + 1 ] = '\0';
-    MemCpy( out + used + n + 2, value, v );
+    memcpy( out + used + n + 2, value, v );
     used += n + 2 + v;
     out[ used ] = '\0';
     return used;

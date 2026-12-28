@@ -7,7 +7,7 @@
 #include "ehciQHqTD.h"
 #include "irq.h"
 #include "../DynamicMemory.h"
-#include "../utility.h"
+#include "../Utility.h"
 #include "../PIT.h"
 #include "../DebugLog.h"
 
@@ -47,7 +47,7 @@ void ehci_install(pciDev_t* PCIdev)
     }
     if (!e->bar)
     {
-        Printf("\nEHCI: No valid MMIO BAR found!");
+        printf("\nEHCI: No valid MMIO BAR found!");
         return;
     }
 
@@ -65,7 +65,7 @@ void ehci_install(pciDev_t* PCIdev)
 
     /*
     char str[10];
-    snPrintf(str, 10, "EHCI %u", ++numPorts);
+    snprintf(str, 10, "EHCI %u", ++numPorts);
 
     task_t* thread = create_cthread((void*)&ehci_start, str);
     task_passStackParameter(thread, &e, sizeof(e));
@@ -77,19 +77,19 @@ void ehci_install(pciDev_t* PCIdev)
 void ehci_analyze(ehci_t* e)
 {
   #ifdef _EHCI_DIAGNOSIS_
-    Printf("\nEHCI bar get_physAddress: %Xh\n", (uintptr_t)paging_getPhysAddr((void*)e->bar));
-    Printf("HCIVERSION: %xh ",  e->CapRegs->HCIVERSION);             // Interface Version Number
-    Printf("HCSPARAMS: %Xh ",   e->CapRegs->HCSPARAMS);              // Structural Parameters
-    Printf("Ports: %u",         e->hc.rootPortCount);                // Number of Ports
-    Printf("\nHCCPARAMS: %Xh ", e->CapRegs->HCCPARAMS);              // Capability Parameters
-    if (BYTE2(e->CapRegs->HCCPARAMS)==0) Printf("No ext. capabil."); // Extended Capabilities Pointer
-    Printf("\nOpRegs Address: %Xh", e->OpRegs);                      // Host Controller Operational Registers
+    printf("\nEHCI bar get_physAddress: %Xh\n", (uintptr_t)paging_getPhysAddr((void*)e->bar));
+    printf("HCIVERSION: %xh ",  e->CapRegs->HCIVERSION);             // Interface Version Number
+    printf("HCSPARAMS: %Xh ",   e->CapRegs->HCSPARAMS);              // Structural Parameters
+    printf("Ports: %u",         e->hc.rootPortCount);                // Number of Ports
+    printf("\nHCCPARAMS: %Xh ", e->CapRegs->HCCPARAMS);              // Capability Parameters
+    if (BYTE2(e->CapRegs->HCCPARAMS)==0) printf("No ext. capabil."); // Extended Capabilities Pointer
+    printf("\nOpRegs Address: %Xh", e->OpRegs);                      // Host Controller Operational Registers
   #endif
 }
 
 void ehci_start(ehci_t* e)
 {
-    Printf("Start EHCI Host Controller:");
+    printf("Start EHCI Host Controller:");
 
     ehci_initHC(e);
     ehci_resetHC(e);
@@ -102,17 +102,17 @@ void ehci_start(ehci_t* e)
     }
     else
     {
-        Printf("\nFatal Error: HCHalted set. Ports cannot be enabled.");
+        printf("\nFatal Error: HCHalted set. Ports cannot be enabled.");
         ehci_showUSBSTS(e);
     }
 
-    Printf("\n\n>>> Press key to close this console. <<<");
+    printf("\n\n>>> Press key to close this console. <<<");
 //    getch();
 }
 
 void ehci_initHC(ehci_t* e)
 {
-    Printf(" Initialize %d",e->PCIdevice->irq);
+    printf(" Initialize %d",e->PCIdevice->irq);
 
     // prepare PCI command register
     uint16_t pciCommandRegister = pci_configRead(e->PCIdevice, PCI_COMMAND, 2);
@@ -120,9 +120,9 @@ void ehci_initHC(ehci_t* e)
 
   #ifdef _EHCI_DIAGNOSIS_
     uint8_t pciCapabilitiesList = pci_configRead(e->PCIdevice, PCI_CAPLIST, 1);
-    Printf("\nPCI Command Register before:          %xh", pciCommandRegister);
-    Printf("\nPCI Command Register plus bus master: %xh", pci_configRead(e->PCIdevice, PCI_COMMAND, 2));
-    Printf("\nPCI Capabilities List: first Pointer: %yh", pciCapabilitiesList);
+    printf("\nPCI Command Register before:          %xh", pciCommandRegister);
+    printf("\nPCI Command Register plus bus master: %xh", pci_configRead(e->PCIdevice, PCI_COMMAND, 2));
+    printf("\nPCI Capabilities List: first Pointer: %yh", pciCapabilitiesList);
 
     if (pciCapabilitiesList) // pointer != 0
     {
@@ -130,7 +130,7 @@ void ehci_initHC(ehci_t* e)
         do
         {
             nextCapability = pci_configRead(e->PCIdevice, BYTE2(nextCapability), 2);
-            Printf("\nPCI Capabilities List: ID: %yh, next Pointer: %yh", BYTE1(nextCapability), BYTE2(nextCapability));
+            printf("\nPCI Capabilities List: ID: %yh, next Pointer: %yh", BYTE1(nextCapability), BYTE2(nextCapability));
         } while (BYTE2(nextCapability)); // pointer to next capability != 0
     }
   #endif
@@ -144,7 +144,7 @@ void ehci_initHC(ehci_t* e)
 
 void ehci_startHC(ehci_t* e)
 {
-    Printf(" Start");
+    printf(" Start");
 
     /*
     Intel Intel吏� 82801EB (ICH5), 82801ER (ICH5R), and 82801DB (ICH4)
@@ -185,7 +185,7 @@ void ehci_startHC(ehci_t* e)
 
   #ifdef _EHCI_DIAGNOSIS_
     // 60 bits = 15 nibble  for the 15 possible ports of the EHCI show number of cHC
-    Printf("\nHCSPPORTROUTE_Hi: %X  HCSPPORTROUTE_Lo: %X", (uint32_t)(e->CapRegs->HCSPPORTROUTE<<32), (uint32_t)(e->CapRegs->HCSPPORTROUTE));
+    printf("\nHCSPPORTROUTE_Hi: %X  HCSPPORTROUTE_Lo: %X", (uint32_t)(e->CapRegs->HCSPPORTROUTE<<32), (uint32_t)(e->CapRegs->HCSPPORTROUTE));
     // There VMWare has a bug! You can write to this Read-Only register, and then it does not reset.
   #endif
 
@@ -193,7 +193,7 @@ void ehci_startHC(ehci_t* e)
 
 void ehci_resetHC(ehci_t* e)
 {
-    Printf(" Reset");
+    printf(" Reset");
     /*
     Intel Intel吏� 82801EB (ICH5), 82801ER (ICH5R), and 82801DB (ICH4)
     Enhanced Host Controller Interface (EHCI) Programmer占쎌뀼 Reference Manual (PRM) April 2003
@@ -221,7 +221,7 @@ void ehci_resetHC(ehci_t* e)
     // the host controller will set this bit to 0 upon completion of the reset.
     EHCI_WAIT((e->OpRegs->USBCMD & CMD_HCRESET) == 0, 250);
     if (e->OpRegs->USBCMD & CMD_HCRESET)
-        Printf("Timeout Error: HC Reset-Bit still set to 1\n");
+        printf("Timeout Error: HC Reset-Bit still set to 1\n");
 }
 
 void ehci_deactivateLegacySupport(ehci_t* e)
@@ -230,7 +230,7 @@ void ehci_deactivateLegacySupport(ehci_t* e)
     uint8_t eecp = BYTE2(e->CapRegs->HCCPARAMS);
 
   #ifdef _EHCI_DIAGNOSIS_
-    Printf("\nDeactivateLegacySupport: eecp = %yh\n",eecp);
+    printf("\nDeactivateLegacySupport: eecp = %yh\n",eecp);
   #endif
     /*
     cf. EHCI 1.0 spec, 2.2.4 HCCPARAMS - Capability Parameters, Bit 15:8 (BYTE2)
@@ -252,11 +252,11 @@ void ehci_deactivateLegacySupport(ehci_t* e)
         while (eecp) // 00h indicates end of the ext. cap. list.
         {
           #ifdef _EHCI_DIAGNOSIS_
-            Printf("eecp = %yh, ",eecp);
+            printf("eecp = %yh, ",eecp);
           #endif
             eecp_id = pci_configRead(dev, eecp, 1);
           #ifdef _EHCI_DIAGNOSIS_
-            Printf("eecp_id = %xh\n",eecp_id);
+            printf("eecp_id = %xh\n",eecp_id);
           #endif
             if (eecp_id == 1)
             {
@@ -272,13 +272,13 @@ void ehci_deactivateLegacySupport(ehci_t* e)
         if (eecp_id == 1 && (pci_configRead(dev, BIOSownedSemaphore, 1) & 0x01))
         {
           #ifdef _EHCI_DIAGNOSIS_
-            Printf("set OS-Semaphore.\n");
+            printf("set OS-Semaphore.\n");
           #endif
             pci_configWrite_byte(dev, OSownedSemaphore, 0x01);
             EHCI_WAIT((pci_configRead(dev, BIOSownedSemaphore, 1) & 0x01) == 0, 1000);
             EHCI_WAIT((pci_configRead(dev, OSownedSemaphore, 1) & 0x01) != 0, 100);
           #ifdef _EHCI_DIAGNOSIS_
-            Printf("Check: BIOSownedSemaphore: %u OSownedSemaphore: %u\n",
+            printf("Check: BIOSownedSemaphore: %u OSownedSemaphore: %u\n",
                 pci_configRead(dev, BIOSownedSemaphore, 1),
                 pci_configRead(dev, OSownedSemaphore, 1));
           #endif
@@ -290,12 +290,12 @@ void ehci_deactivateLegacySupport(ehci_t* e)
       #ifdef _EHCI_DIAGNOSIS_
         else
         {
-            Printf("\nBIOS did not own the EHCI. No action needed.\n");
+            printf("\nBIOS did not own the EHCI. No action needed.\n");
         }
     }
     else
     {
-        Printf("No valid eecp found.\n");
+        printf("No valid eecp found.\n");
   #endif
     }
 
@@ -321,7 +321,7 @@ void ehci_enablePorts(ehci_t* e)
 void ehci_resetPort(ehci_t* e, uint8_t j)
 {
   #ifdef _EHCI_DIAGNOSIS_
-    Printf("Reset port %u\n", j+1);
+    printf("Reset port %u\n", j+1);
   #endif
 
     // This field is zero if Port Power is zero.
@@ -333,7 +333,7 @@ void ehci_resetPort(ehci_t* e, uint8_t j)
     */
     if (e->OpRegs->USBSTS & STS_HCHALTED) // TEST
     {
-        Printf("\nHCHalted set to 1 (Not OK!)");
+        printf("\nHCHalted set to 1 (Not OK!)");
         ehci_showUSBSTS(e);
     }
 
@@ -378,7 +378,7 @@ void ehci_handler(pciDev_t* device)
     if (!found || e == 0) // Interrupt did not come from EHCI device
     {
       #ifdef _EHCI_DIAGNOSIS_
-        Printf("Interrupt did not came from EHCI device!\n");
+        printf("Interrupt did not came from EHCI device!\n");
       #endif
         return;
     }
@@ -388,7 +388,7 @@ void ehci_handler(pciDev_t* device)
     if (val==0) // Interrupt came from another EHCI device
     {
       #ifdef _EHCI_DIAGNOSIS_
-        Printf("Interrupt came from another EHCI device!\n");
+        printf("Interrupt came from another EHCI device!\n");
       #endif
         return;
     }
@@ -399,7 +399,7 @@ void ehci_handler(pciDev_t* device)
   #ifdef _EHCI_DIAGNOSIS_
     if (!(val & STS_FRAMELIST_ROLLOVER) && !(val & STS_USBINT))
     {
-        Printf("\nehci_handler: ");
+        printf("\nehci_handler: ");
     }
   #endif
 
@@ -410,7 +410,7 @@ void ehci_handler(pciDev_t* device)
 
     if (val & STS_FRAMELIST_ROLLOVER)
     {
-        //Printf("Frame List Rollover Interrupt");
+        //printf("Frame List Rollover Interrupt");
     }
 
     if (val & STS_HOST_SYSTEM_ERROR)
@@ -422,13 +422,13 @@ void ehci_handler(pciDev_t* device)
     {
         e->USBasyncIntPending = false;
       #ifdef _EHCI_DIAGNOSIS_
-        Printf("Interrupt on Async Advance");
+        printf("Interrupt on Async Advance");
       #endif
     }
 
     if (val & STS_USBINT)
     {
-        // Printf("USB Interrupt"); // Issued on completion of qTD/iTD if IOC is set
+        // printf("USB Interrupt"); // Issued on completion of qTD/iTD if IOC is set
     }
 }
 
@@ -457,7 +457,7 @@ void ehci_portCheck(ehci_t* e)
         // A quick replug shows "connected" again, but the old device is gone all the same.
         if (port->device && ((portsc & PSTS_CONNECTED_CHANGE) || !(portsc & PSTS_CONNECTED)))
         {
-            Printf("\nEHCI port %u: device removed", j+1);
+            printf("\nEHCI port %u: device removed", j+1);
             hc_detachHubChildDevice(&e->hc, j);
         }
 
@@ -474,7 +474,7 @@ void ehci_checkPortLineStatus(ehci_t* e, uint8_t j)
 {
     if (!(e->OpRegs->PORTSC[j] & PSTS_CONNECTED))
     {
-        Printf("\nline state: -");
+        printf("\nline state: -");
         return;
     }
 
@@ -485,10 +485,10 @@ void ehci_checkPortLineStatus(ehci_t* e, uint8_t j)
     static const char* const state[] = {"SE0", "K-state", "J-state", "undefined"};
   #ifdef _EHCI_DIAGNOSIS_
     // field lineStatus is valid only when the port enable bit is zero and the current connect status bit is set to a one
-    Printf("\nehci_checkPortLineStatus:  PSTS_ENABLED: %u  PSTS_CONNECTED: %u", e->OpRegs->PORTSC[j] & PSTS_ENABLED, e->OpRegs->PORTSC[j] & PSTS_CONNECTED);
-    Printf("\nport %u: %xh, line: %yh (%s) ", j+1, e->OpRegs->PORTSC[j], lineStatus, state[lineStatus]);
+    printf("\nehci_checkPortLineStatus:  PSTS_ENABLED: %u  PSTS_CONNECTED: %u", e->OpRegs->PORTSC[j] & PSTS_ENABLED, e->OpRegs->PORTSC[j] & PSTS_CONNECTED);
+    printf("\nport %u: %xh, line: %yh (%s) ", j+1, e->OpRegs->PORTSC[j], lineStatus, state[lineStatus]);
   #else
-    Printf("\nline state: %s", state[lineStatus]);
+    printf("\nline state: %s", state[lineStatus]);
   #endif
 
     switch (lineStatus)
@@ -513,7 +513,7 @@ void ehci_detectDevice(ehci_t* e, uint8_t j)
         // ehci only set PSTS_ENABLED when the reset sequence determines that the attached device is a high-speed device
         if (e->OpRegs->PORTSC[j] & PSTS_ENABLED)
         {
-        	Printf( "Port: %u, hi-speed device attached", j+1);
+        	printf( "Port: %u, hi-speed device attached", j+1);
             hc_setupUSBDevice(&e->hc, j, USB_HIGHSPEED);
 
             // Enumeration failed: clean up, ehci_portCheck() tries again
@@ -533,15 +533,15 @@ void ehci_detectDevice(ehci_t* e, uint8_t j)
 void ehci_showUSBSTS(ehci_t* e)
 {
   #ifdef _EHCI_DIAGNOSIS_
-    Printf("\nUSB status: ");
-    Printf("%Xh", e->OpRegs->USBSTS);
+    printf("\nUSB status: ");
+    printf("%Xh", e->OpRegs->USBSTS);
   #endif
     // These bits are read-only. Writing the register back would acknowledge pending events.
     uint32_t sts = e->OpRegs->USBSTS;
-    if (sts & STS_HCHALTED)         Printf("\nHCHalted");
-    if (sts & STS_RECLAMATION)      Printf("\nReclamation");
-    if (sts & STS_PERIODIC_ENABLED) Printf("\nPeriodic Schedule Status");
-    if (sts & STS_ASYNC_ENABLED)    Printf("\nAsynchronous Schedule Status");
+    if (sts & STS_HCHALTED)         printf("\nHCHalted");
+    if (sts & STS_RECLAMATION)      printf("\nReclamation");
+    if (sts & STS_PERIODIC_ENABLED) printf("\nPeriodic Schedule Status");
+    if (sts & STS_ASYNC_ENABLED)    printf("\nAsynchronous Schedule Status");
 }
 
 
@@ -558,7 +558,7 @@ void ehci_setupTransfer(usb_transfer_t* transfer)
     if (transfer->type == USB_ISOCHRONOUS)
     {
         ehci_iTDchainTransfer_t* iTDchainTransfer = AllocateMemory(sizeof(ehci_iTDchainTransfer_t));
-        MemSet(iTDchainTransfer, 0, sizeof(ehci_iTDchainTransfer_t));
+        memset(iTDchainTransfer, 0, sizeof(ehci_iTDchainTransfer_t));
         uint32_t cfg = transfer->data ? *(uint32_t*)transfer->data : ((1U << 16) | 1U);
         iTDchainTransfer->times = WORD2(cfg) ? WORD2(cfg) : 1;
         iTDchainTransfer->numChain = WORD1(cfg) ? WORD1(cfg) : 1;
@@ -664,7 +664,7 @@ void ehci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* uTransacti
         eTransaction->qTDBuffer = 0;
         eTransaction->qTD = ehci_createQTD_IO(1, USB_TT_OUT, toggle, length, &eTransaction->qTDBuffer);
         if (buffer != 0 && length != 0)
-            MemCpy(eTransaction->qTDBuffer, buffer, length);
+            memcpy(eTransaction->qTDBuffer, buffer, length);
         if (transfer->transactions.tail)
         {
             ehci_transaction_t* eLastTransaction = ((usb_transaction_t*)transfer->transactions.tail->data)->data;
@@ -843,7 +843,7 @@ void ehci_waitForTransfer(usb_transfer_t* transfer)
                             continue;
                         if (!dest || bytesTransferred + len > ehci_iTDchainTransfer->length)
                             continue;
-                        MemCpy(dest + bytesTransferred, source + i * 3072, len);
+                        memcpy(dest + bytesTransferred, source + i * 3072, len);
                         bytesTransferred += len;
                     }
 

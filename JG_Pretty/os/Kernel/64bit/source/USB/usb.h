@@ -1,7 +1,7 @@
 #ifndef USB_H
 #define USB_H
 
-#include "../types.h"
+#include "../Types.h"
 #include "devicemanager.h"
 #include "list2.h"
 #include "../PIT.h"

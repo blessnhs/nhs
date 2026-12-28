@@ -13,7 +13,7 @@
 #include "UEFIBootInfo.h"
 #include "Task.h"
 #include "MultiProcessor.h"
-#include "../../32bit/source/page.h"
+#include "../../32bit/Source/Page.h"
 
 // PIT 컨트롤러가 발생한 횟수를 저장할 카운터
 volatile QWORD g_qwTickCount = 0;
@@ -23,7 +23,7 @@ volatile QWORD g_qwTickCount = 0;
  */
 
 
-void *MemChr(const void *buf, int c, int n)
+void *memchr(const void *buf, int c, int n)
 {
     unsigned char *p = (unsigned char *)buf;
     unsigned char *end = p + n;
@@ -41,10 +41,10 @@ void *MemChr(const void *buf, int c, int n)
     return 0;
 }
 
-void MemSet( void* pvDestination, BYTE bData, int iSize )
+void* memset( void* pvDestination, BYTE bData, int iSize )
 {
     if( iSize <= 0 )
-        return;
+        return pvDestination;
 
     QWORD qwData = ( QWORD ) bData;
     qwData |= qwData << 8;
@@ -64,13 +64,14 @@ void MemSet( void* pvDestination, BYTE bData, int iSize )
         : "a"( qwData ), "r"( qwRemain )
         : "memory"
     );
+    return pvDestination;
 }
 
 /**
  *  메모리를 16bit 특정 값으로 채움
  *      iSize는 채울 16bit 데이터의 개수를 의미
  */
-inline void MemSetWord( void* pvDestination, WORD wData, int iWordSize )
+inline void memsetw( void* pvDestination, WORD wData, int iWordSize )
 {
     int i;
     QWORD qwData;
@@ -99,7 +100,7 @@ inline void MemSetWord( void* pvDestination, WORD wData, int iWordSize )
 
 
 /*
-void MemSet( void* pvDestination, BYTE bData, int iSize )
+void memset( void* pvDestination, BYTE bData, int iSize )
 {
     int i;
     
@@ -113,7 +114,7 @@ void MemSet( void* pvDestination, BYTE bData, int iSize )
 /**
  *  메모리 복사
  */
-int MemCpy( void* pvDestination, const void* pvSource, int iSize )
+int memcpy( void* pvDestination, const void* pvSource, int iSize )
 {
     if( iSize <= 0 )
         return 0;
@@ -159,13 +160,8 @@ int strncmp (const char *cs, const char *ct, size_t count)
 	return res;
 }
 
-int memcpy( void* pvDestination, const void* pvSource, int iSize )
-{
-	MemCpy(pvDestination,pvSource,iSize);
-}
-
 /*
-int MemCpy( void* pvDestination, const void* pvSource, int iSize )
+int memcpy( void* pvDestination, const void* pvSource, int iSize )
 {
     int i;
     
@@ -181,7 +177,7 @@ int MemCpy( void* pvDestination, const void* pvSource, int iSize )
 /**
  *  메모리 비교
  */
-int MemCmp( const void* pvDestination, const void* pvSource, int iSize )
+int memcmp( const void* pvDestination, const void* pvSource, int iSize )
 {
     int i, j;
     int iRemainByteStartOffset;
@@ -224,7 +220,7 @@ int MemCmp( const void* pvDestination, const void* pvSource, int iSize )
     return 0;
 }
 /*
-int MemCmp( const void* pvDestination, const void* pvSource, int iSize )
+int memcmp( const void* pvDestination, const void* pvSource, int iSize )
 {
     int i;
     char cTemp;
@@ -265,23 +261,6 @@ BOOL SetInterruptFlag( BOOL bEnableInterrupt )
         return TRUE;
     }
     return FALSE;
-}
-
-/**
- *  문자열의 길이를 반환
- */
-int kStrLen( const char* pcBuffer )
-{
-    int i;
-    
-    for( i = 0 ; ; i++ )
-    {
-        if( pcBuffer[ i ] == '\0' )
-        {
-            break;
-        }
-    }
-    return i;
 }
 
 // 램의 총 크기(Mbyte 단위)
@@ -342,7 +321,7 @@ QWORD GetTotalRAMSize( void )
 /**
  *  atoi() 함수의 내부 구현
  */
-long AToI( const char* pcBuffer, int iRadix )
+long atoi_radix( const char* pcBuffer, int iRadix )
 {
     long lReturn;
     
@@ -426,7 +405,7 @@ long DecimalStringToLong( const char* pcBuffer )
 /**
  *  itoa() 함수의 내부 구현
  */
-int IToA( long lValue, char* pcBuffer, int iRadix )
+int itoa( long lValue, char* pcBuffer, int iRadix )
 {
     int iReturn;
     
@@ -545,7 +524,7 @@ void ReverseString( char* pcBuffer )
    
    
    // 문자열의 가운데를 중심으로 좌/우를 바꿔서 순서를 뒤집음
-   iLength = kStrLen( pcBuffer );
+   iLength = strlen( pcBuffer );
    for( i = 0 ; i < iLength / 2 ; i++ )
    {
        cTemp = pcBuffer[ i ];
@@ -555,26 +534,26 @@ void ReverseString( char* pcBuffer )
 }
 
 /**
- *  sPrintf() 함수의 내부 구현
+ *  sprintf() 함수의 내부 구현
  */
-int SPrintf( char* pcBuffer, const char* pcFormatString, ... )
+int sprintf( char* pcBuffer, const char* pcFormatString, ... )
 {
     va_list ap;
     int iReturn;
     
-    // 가변 인자를 꺼내서 vsPrintf() 함수에 넘겨줌
+    // 가변 인자를 꺼내서 vsprintf() 함수에 넘겨줌
     va_start( ap, pcFormatString );
-    iReturn = VSPrintf( pcBuffer, pcFormatString, ap );
+    iReturn = vsprintf( pcBuffer, pcFormatString, ap );
     va_end( ap );
     
     return iReturn;
 }
 
 /**
- *  vsPrintf() 함수의 내부 구현
+ *  vsprintf() 함수의 내부 구현
  *      버퍼에 포맷 문자열에 따라 데이터를 복사
  */
-int VSPrintf( char* pcBuffer, const char* pcFormatString, va_list ap )
+int vsprintf( char* pcBuffer, const char* pcFormatString, va_list ap )
 {
     QWORD i, j, k;
     int iBufferIndex = 0;
@@ -586,7 +565,7 @@ int VSPrintf( char* pcBuffer, const char* pcFormatString, va_list ap )
     char vcNumBuf[ 64 ];
 
     // 포맷 문자열의 길이를 읽어서 문자열의 길이만큼 데이터를 출력 버퍼에 출력
-    iFormatLength = kStrLen( pcFormatString );
+    iFormatLength = strlen( pcFormatString );
     for( i = 0 ; i < ( QWORD )iFormatLength ; i++ ) 
     {
         // %로 시작하면 데이터 타입 문자로 처리
@@ -648,7 +627,7 @@ int VSPrintf( char* pcBuffer, const char* pcFormatString, va_list ap )
                 pcCopyString = ( char* ) ( va_arg( ap, char* ) );
                 if( pcCopyString == NULL )
                     pcCopyString = "(null)";
-                iCopyLength = kStrLen( pcCopyString );
+                iCopyLength = strlen( pcCopyString );
                 if( iPrecision >= 0 && iCopyLength > iPrecision )
                     iCopyLength = iPrecision;
                 if( !bLeftAlign && iWidth > iCopyLength )
@@ -656,7 +635,7 @@ int VSPrintf( char* pcBuffer, const char* pcFormatString, va_list ap )
                     for( j = 0 ; j < ( QWORD )( iWidth - iCopyLength ) ; j++ )
                         pcBuffer[ iBufferIndex++ ] = ' ';
                 }
-                MemCpy( pcBuffer + iBufferIndex, pcCopyString, iCopyLength );
+                memcpy( pcBuffer + iBufferIndex, pcCopyString, iCopyLength );
                 iBufferIndex += iCopyLength;
                 if( bLeftAlign && iWidth > iCopyLength )
                 {
@@ -689,12 +668,12 @@ int VSPrintf( char* pcBuffer, const char* pcFormatString, va_list ap )
                     }
                     for( j = 0 ; j < ( QWORD )iPad ; j++ )
                         pcBuffer[ iBufferIndex++ ] = cPad;
-                    MemCpy( pcBuffer + iBufferIndex, vcNumBuf + iStart, iNumLen );
+                    memcpy( pcBuffer + iBufferIndex, vcNumBuf + iStart, iNumLen );
                     iBufferIndex += iNumLen;
                 }
                 else
                 {
-                    MemCpy( pcBuffer + iBufferIndex, vcNumBuf, iNumLen );
+                    memcpy( pcBuffer + iBufferIndex, vcNumBuf, iNumLen );
                     iBufferIndex += iNumLen;
                     for( j = 0 ; j < ( QWORD )iPad ; j++ )
                         pcBuffer[ iBufferIndex++ ] = ' ';
@@ -728,7 +707,7 @@ int VSPrintf( char* pcBuffer, const char* pcFormatString, va_list ap )
                     for( j = 0 ; j < ( QWORD )iPad ; j++ )
                         pcBuffer[ iBufferIndex++ ] = cPad;
                 }
-                MemCpy( pcBuffer + iBufferIndex, vcNumBuf, iNumLen );
+                memcpy( pcBuffer + iBufferIndex, vcNumBuf, iNumLen );
                 iBufferIndex += iNumLen;
                 if( bLeftAlign )
                 {
@@ -771,7 +750,7 @@ int VSPrintf( char* pcBuffer, const char* pcFormatString, va_list ap )
                     for( j = 0 ; j < ( QWORD )iPad ; j++ )
                         pcBuffer[ iBufferIndex++ ] = cPad;
                 }
-                MemCpy( pcBuffer + iBufferIndex, vcNumBuf, iNumLen );
+                memcpy( pcBuffer + iBufferIndex, vcNumBuf, iNumLen );
                 iBufferIndex += iNumLen;
                 if( bLeftAlign )
                 {
@@ -917,7 +896,7 @@ unsigned long long *GetPhysAddr(void *virtualaddr)
 
 	//4단계까지만 사용 (pml4,pdp,pd)
 
-//	Printf("pml4 %d pdpindex %d pdindex %d \n",	pml4index,pdpindex,pdindex);
+//	printf("pml4 %d pdpindex %d pdindex %d \n",	pml4index,pdpindex,pdindex);
 
 	PML4TENTRY *pstPML4TEntry = ( PML4TENTRY* ) ReadCr3();
 //	PDPTENTRY  *pstPDPTEntry = ( PDPTENTRY* ) 0x101000;
@@ -928,7 +907,7 @@ unsigned long long *GetPhysAddr(void *virtualaddr)
 
 	unsigned long long pdp4Address = lowAddress;
 	pdp4Address = pdp4Address << 12 | upperAddress;
-//	Printf("lowAddress %q upperAddress %q pdpe Address %q base %q\n",lowAddress,upperAddress,pdp4Address,pstPML4TEntry->dwAttributeAndLowerBaseAddress);
+//	printf("lowAddress %q upperAddress %q pdpe Address %q base %q\n",lowAddress,upperAddress,pdp4Address,pstPML4TEntry->dwAttributeAndLowerBaseAddress);
 
 	PDPTENTRY *pstPDPTEntry = ( PDPTENTRY* ) pdp4Address;
 
@@ -937,7 +916,7 @@ unsigned long long *GetPhysAddr(void *virtualaddr)
 	unsigned long long pdAddress = lowAddress;
 	pdAddress = pdAddress << 12 | upperAddress;
 
-//	Printf("lowAddress %q upperAddress %q pde Address %q base %q\n",lowAddress,upperAddress,pdAddress,pstPDPTEntry->dwAttributeAndLowerBaseAddress);
+//	printf("lowAddress %q upperAddress %q pde Address %q base %q\n",lowAddress,upperAddress,pdAddress,pstPDPTEntry->dwAttributeAndLowerBaseAddress);
 	PDENTRY    *pstPDEntry = ( PDENTRY* ) pdAddress;
 
 	lowAddress = ((pstPDEntry[pdindex].dwAttributeAndLowerBaseAddress >> 12));
@@ -946,7 +925,7 @@ unsigned long long *GetPhysAddr(void *virtualaddr)
 	pdAddress = pdAddress << 12 | upperAddress;
 
 
-//	Printf("pdentry %q %q\n",virtualaddr,pdAddress);
+//	printf("pdentry %q %q\n",virtualaddr,pdAddress);
 
 	unsigned long virtualoffset = ((unsigned long )virtualaddr & 0x1FFFFF);
 
@@ -987,26 +966,12 @@ uint32_t alignDown(uint32_t val, uint32_t alignment)
     return val & ~(alignment-1);
 }
 
-uint32_t* MemSetl(uint32_t* dest, uint32_t val, size_t dwords)
+uint32_t* memsetl(uint32_t* dest, uint32_t val, size_t dwords)
 {
     uint32_t* retval = dest;
     __asm__ volatile("cld\n"
                      "rep stosl" : "+D"(dest), "+c"(dwords) : "a"(val) : "memory");
 
-    return retval;
-}
-
-void* memset(void* dest, char val, size_t bytes)
-{
-    void* retval = dest;
-    uint8_t uval = val;
-    size_t dwords = bytes/4; // Number of dwords (4 Byte blocks) to be written
-    bytes %= 4;              // Remaining bytes
-    uint32_t dval = (uval<<24)|(uval<<16)|(uval<<8)|uval; // Create dword from byte value
-    __asm__ volatile("cld\n"
-                     "rep stosl\n"
-                     "mov %%edx, %%ecx\n"
-                     "rep stosb" : "+D"(dest), "+c"(dwords) : "a"(dval), "d"(bytes) : "memory");
     return retval;
 }
 
@@ -1146,13 +1111,13 @@ void memshow(const void* start, size_t count, bool alpha)
     {
         if (alpha)
         {
-            Printf("%c",((const char*)start)[i]);
+            printf("%c",((const char*)start)[i]);
         }
         else
         {
             if (i%16 == 0)
-            	 Printf("\n");
-            Printf("%d ", ((const uint8_t*)start)[i]);
+            	 printf("\n");
+            printf("%d ", ((const uint8_t*)start)[i]);
         }
     }
 }

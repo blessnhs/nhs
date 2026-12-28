@@ -40,7 +40,7 @@ AMD_SI_STATE* AMD_SI_GetMutableState(void)
 
 BOOL AMD_SI_Init(void)
 {
-    MemSet(&gs_amdSi, 0, sizeof(gs_amdSi));
+    memset(&gs_amdSi, 0, sizeof(gs_amdSi));
 
     pciDev_t* dev = pcidev_find(AMD_VENDOR_ID, AMD_DEVID_PITCAIRN_PRO);
     if (!dev)

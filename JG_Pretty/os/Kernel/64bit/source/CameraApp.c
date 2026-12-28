@@ -24,7 +24,7 @@ static BOOL SaveRGB32AsBMP( const char* vfsPath, const DWORD* rgb32, int w, int 
 
     BYTE* bmp = ( BYTE* ) AllocateMemory( fileSize );
     if( !bmp ) return FALSE;
-    MemSet( bmp, 0, 54 );
+    memset( bmp, 0, 54 );
 
     // BITMAPFILEHEADER (14 bytes)
     bmp[ 0 ] = 'B'; bmp[ 1 ] = 'M';
@@ -107,7 +107,7 @@ void CameraAppTask( void )
 
     DWORD* frameBuf = ( DWORD* ) AllocateMemory( ( QWORD ) CAM_VIEW_W * CAM_VIEW_H * sizeof( DWORD ) );
     if( !frameBuf ) return;
-    MemSet( frameBuf, 0, CAM_VIEW_W * CAM_VIEW_H * sizeof( DWORD ) );
+    memset( frameBuf, 0, CAM_VIEW_W * CAM_VIEW_H * sizeof( DWORD ) );
 
     RECT scr; GetScreenArea( &scr );
     int wx = ( GetRectangleWidth( &scr ) - CAM_WIN_W ) / 2;
@@ -149,7 +149,7 @@ void CameraAppTask( void )
     int curW = CAM_VIEW_W, curH = CAM_VIEW_H;
     int snapIdx = 1;
     char status[ 128 ];
-    SPrintf( status, "%s | Ready",
+    sprintf( status, "%s | Ready",
              hasUVC ? "UVC USB Webcam Connected" : "No UVC Webcam detected (Live Test Signal active)" );
 
     DebugLog_Write( "APP", "USB Camera opened (uvc=%d)", hasUVC ? 1 : 0 );
@@ -178,20 +178,20 @@ void CameraAppTask( void )
                         if( streaming ) USB_Video_StartStream( 0 );
                         else USB_Video_StopStream( 0 );
                     }
-                    SPrintf( status, streaming ? "Streaming resumed" : "Stream paused" );
+                    sprintf( status, streaming ? "Streaming resumed" : "Stream paused" );
                 }
                 else if( IsInRectangle( &rBtnSnap, mx, my ) )
                 {
                     char path[ 64 ];
-                    SPrintf( path, "C:/cam_%d.bmp", snapIdx );
+                    sprintf( path, "C:/cam_%d.bmp", snapIdx );
                     if( SaveRGB32AsBMP( path, frameBuf, curW, curH ) )
                     {
-                        SPrintf( status, "Snapshot saved: %s (%dx%d 24bpp BMP)", path, curW, curH );
+                        sprintf( status, "Snapshot saved: %s (%dx%d 24bpp BMP)", path, curW, curH );
                         snapIdx++;
                     }
                     else
                     {
-                        SPrintf( status, "Snapshot failed: C: drive not writable" );
+                        sprintf( status, "Snapshot failed: C: drive not writable" );
                     }
                 }
                 else if( IsInRectangle( &rBtnMode, mx, my ) )
@@ -199,11 +199,11 @@ void CameraAppTask( void )
                     if( hasUVC )
                     {
                         useTestPattern = !useTestPattern;
-                        SPrintf( status, useTestPattern ? "Switched to Test Signal" : "Switched to Live UVC Webcam" );
+                        sprintf( status, useTestPattern ? "Switched to Test Signal" : "Switched to Live UVC Webcam" );
                     }
                     else
                     {
-                        SPrintf( status, "Plug a USB UVC webcam to switch from Test Signal" );
+                        sprintf( status, "Plug a USB UVC webcam to switch from Test Signal" );
                     }
                 }
             }
@@ -216,7 +216,7 @@ void CameraAppTask( void )
             if( USB_Video_StartStream( 0 ) )
             {
                 useTestPattern = FALSE;
-                SPrintf( status, "UVC USB Webcam Hot-Plugged! Streaming..." );
+                sprintf( status, "UVC USB Webcam Hot-Plugged! Streaming..." );
             }
         }
 
@@ -257,8 +257,8 @@ void CameraAppTask( void )
                     useTestPattern ? "Mode: Test Bar" : "Mode: Live UVC", RGB( 240, 248, 255 ) );
 
         char fpsTxt[ 32 ];
-        SPrintf( fpsTxt, "%dx%d  %d FPS", curW, curH, ( int ) fpsDisplay );
-        DrawText( wid, 512, tbY1 + 6, RGB( 116, 232, 166 ), RGB( 20, 32, 54 ), fpsTxt, kStrLen( fpsTxt ) );
+        sprintf( fpsTxt, "%dx%d  %d FPS", curW, curH, ( int ) fpsDisplay );
+        DrawText( wid, 512, tbY1 + 6, RGB( 116, 232, 166 ), RGB( 20, 32, 54 ), fpsTxt, strlen( fpsTxt ) );
 
         // Viewport background & centered fast BitBlt
         DrawRect( wid, 2, viewY - 2, CAM_WIN_W - 3, CAM_WIN_H - 3, RGB( 12, 18, 32 ), TRUE );
@@ -273,10 +273,10 @@ void CameraAppTask( void )
         if( useTestPattern )
         {
             char ov[ 80 ];
-            SPrintf( ov, "JG OS UVC Camera Viewer | %s | Frame #%d",
+            sprintf( ov, "JG OS UVC Camera Viewer | %s | Frame #%d",
                      hasUVC ? "Test Mode" : "Waiting for USB Webcam", ( int ) frameCount );
             DrawText( wid, viewX + 18, viewY + CAM_VIEW_H - 46, RGB( 236, 246, 255 ), RGB( 14, 22, 38 ),
-                      ov, kStrLen( ov ) );
+                      ov, strlen( ov ) );
         }
 
         // Status bar
@@ -284,7 +284,7 @@ void CameraAppTask( void )
         DrawRect( wid, 2, stY, CAM_WIN_W - 3, CAM_WIN_H - 3, RGB( 18, 28, 48 ), TRUE );
         DrawLine( wid, 2, stY, CAM_WIN_W - 3, stY, RGB( 54, 84, 134 ) );
         int maxS = ( CAM_WIN_W - 24 ) / FONT_ENGLISHWIDTH;
-        int slen = kStrLen( status );
+        int slen = strlen( status );
         if( slen > maxS ) slen = maxS;
         DrawText( wid, 12, stY + 8, RGB( 176, 212, 248 ), RGB( 18, 28, 48 ), status, slen );
 

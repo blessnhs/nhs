@@ -228,7 +228,7 @@ void jpeg_sos(JPEG *jpeg)
 
     for(i=0;i<jpeg->scan_count;i++) {
         c = get_byte(jpeg);
-        //Printf(" id :%d\n",c);
+        //printf(" id :%d\n",c);
         jpeg->scan_id[i] = c;
 
         c = get_byte(jpeg);
@@ -292,9 +292,9 @@ BOOL JPEGInit(JPEG *jpeg, BYTE* pbFileBuffer, DWORD dwFileSize)
 
         switch(c)
         {
-        case 0xD8:// Printf("SOI\n");
+        case 0xD8:// printf("SOI\n");
             break;
-        case 0xD9:// Printf("EOI\n");
+        case 0xD9:// printf("EOI\n");
             return FALSE;
             break;
         case 0xC0:
@@ -332,7 +332,7 @@ int jpeg_decode_init(JPEG *jpeg)
         for(j=0;j<jpeg->compo_count;j++) {
             // j:frame
             if(jpeg->scan_id[i] ==jpeg->compo_id[j]){
-                //Printf("scan %d is frame %d\n",i,j);
+                //printf("scan %d is frame %d\n",i,j);
                 jpeg->scan_h[i] = jpeg->compo_h[j];
                 jpeg->scan_v[i] = jpeg->compo_v[j];
                 jpeg->scan_qt[i]= jpeg->compo_qt[j];

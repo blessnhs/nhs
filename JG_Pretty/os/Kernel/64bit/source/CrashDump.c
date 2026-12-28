@@ -83,7 +83,7 @@ static void cd_line( const char* text )
     if( g_cdLines >= CD_LINES )
         return;
     if( len >= CD_LINE_LEN ) len = CD_LINE_LEN - 1;
-    MemCpy( g_cdLine[ g_cdLines ], text, len );
+    memcpy( g_cdLine[ g_cdLines ], text, len );
     g_cdLine[ g_cdLines ][ len ] = '\0';
     g_cdLinePtr[ g_cdLines ] = g_cdLine[ g_cdLines ];
     g_cdLines++;
@@ -100,51 +100,51 @@ static void cd_explain( char* out, int vector, QWORD err, const CRASH_REGS* r, Q
     if( high > low && ( vector == 8 || vector == 12 || vector == 14 ) &&
         ( r->rsp < low || ( vector == 14 && r->cr2 < low && r->cr2 + 0x10000 >= low ) ) && r->rsp + 0x10000 >= low )
     {
-        SPrintf( out, "Cause: STACK OVERFLOW. RSP=0x%Q is below stack 0x%Q-0x%Q", r->rsp, low, high );
+        sprintf( out, "Cause: STACK OVERFLOW. RSP=0x%Q is below stack 0x%Q-0x%Q", r->rsp, low, high );
         return;
     }
     switch( vector )
     {
     case 0:
-        SPrintf( out, "Cause: integer divide by zero, or the quotient does not fit" );
+        sprintf( out, "Cause: integer divide by zero, or the quotient does not fit" );
         break;
     case 3:
-        SPrintf( out, "Cause: int3 breakpoint (debug build assertion or __debugbreak)" );
+        sprintf( out, "Cause: int3 breakpoint (debug build assertion or __debugbreak)" );
         break;
     case 6:
-        SPrintf( out, "Cause: invalid instruction. %s",
+        sprintf( out, "Cause: invalid instruction. %s",
                  cd_is_code( r->rip ) ? "ud2/unsupported CPU feature or overwritten code" : "RIP is not in any known code (bad function pointer or return address)" );
         break;
     case 8:
-        SPrintf( out, "Cause: double fault. A handler faulted; check the stack first" );
+        sprintf( out, "Cause: double fault. A handler faulted; check the stack first" );
         break;
     case 13:
         if( err != 0 )
         {
-            SPrintf( out, "Cause: bad segment selector 0x%Q", err );
+            sprintf( out, "Cause: bad segment selector 0x%Q", err );
             break;
         }
-        pos = SPrintf( out, "Cause: general protection." );
+        pos = sprintf( out, "Cause: general protection." );
         for( i = 0 ; i < 16 && pos < 80 ; i++ )
             if( !cd_canonical( reg[ i ] ) )
-                pos += SPrintf( out + pos, " %s=0x%Q", regName[ i ], reg[ i ] );
-        SPrintf( out + pos, "%s", pos > 27 ? " is not a valid address" : " Misaligned SSE access or privileged instruction" );
+                pos += sprintf( out + pos, " %s=0x%Q", regName[ i ], reg[ i ] );
+        sprintf( out + pos, "%s", pos > 27 ? " is not a valid address" : " Misaligned SSE access or privileged instruction" );
         break;
     case 14:
-        SPrintf( out, "Cause: %s %s address 0x%Q%s%s",
+        sprintf( out, "Cause: %s %s address 0x%Q%s%s",
                  ( err & 16 ) ? "EXECUTE from" : ( err & 2 ) ? "WRITE to" : "READ from",
                  ( err & 8 ) ? "corrupted page table for" : ( err & 1 ) ? "protected" : "unmapped", r->cr2,
                  r->cr2 < 0x10000 ? " (NULL pointer + offset)" : "",
                  ( err & 16 ) ? " (bad function pointer or return address)" : "" );
         break;
     case 16: case 19:
-        SPrintf( out, "Cause: floating point exception was not masked (MXCSR/FCW)" );
+        sprintf( out, "Cause: floating point exception was not masked (MXCSR/FCW)" );
         break;
     case 18:
-        SPrintf( out, "Cause: machine check. Hardware error (RAM, CPU, PCIe)" );
+        sprintf( out, "Cause: machine check. Hardware error (RAM, CPU, PCIe)" );
         break;
     default:
-        SPrintf( out, "Cause: exception %d, error 0x%Q", vector, err );
+        sprintf( out, "Cause: exception %d, error 0x%Q", vector, err );
         break;
     }
 }
@@ -159,7 +159,7 @@ static BOOL cd_after_call( QWORD addr, QWORD* target )
     if( p[ -5 ] == 0xE8 )
     {
         int rel;
-        MemCpy( &rel, p - 4, 4 );
+        memcpy( &rel, p - 4, 4 );
         *target = addr + ( long )rel;
         if( cd_is_code( *target ) )
             return TRUE;
@@ -185,7 +185,7 @@ static void cd_backtrace( const CRASH_REGS* r, QWORD high )
     int frame = 0, i;
 
     DebugLog_ResolveSymbol( r->rip, sym, sizeof( sym ) );
-    SPrintf( line, " #0  = 0x%016Q %.64s", r->rip, sym );
+    sprintf( line, " #0  = 0x%016Q %.64s", r->rip, sym );
     cd_line( line );
     for( i = 0 ; i < CD_SCAN_WORDS && frame + 1 < CD_FRAMES ; i++, at += size )
     {
@@ -193,14 +193,14 @@ static void cd_backtrace( const CRASH_REGS* r, QWORD high )
         BOOL sure;
         if( ( high && at + size > high ) || !cd_readable( at, size ) )
             break;
-        MemCpy( &value, ( const void* )at, size );
+        memcpy( &value, ( const void* )at, size );
         if( !cd_is_code( value ) || !cd_after_call( value, &target ) )
             continue;
         sure = ( target != 0 && callee != 0 && target == callee ) ? TRUE : FALSE;
         callee = DebugLog_KernelFunctionStart( value );
         DebugLog_ResolveSymbol( value, sym, sizeof( sym ) );
         frame++;
-        SPrintf( line, " #%-2d %c 0x%016Q %.64s", frame, sure ? '=' : '?', value, sym );
+        sprintf( line, " #%-2d %c 0x%016Q %.64s", frame, sure ? '=' : '?', value, sym );
         cd_line( line );
     }
 }
@@ -232,9 +232,9 @@ static void cd_bytes( QWORD rip )
         cd_line( "Code: RIP does not point to readable code" );
         return;
     }
-    pos = SPrintf( line, "Code:" );
+    pos = sprintf( line, "Code:" );
     for( i = -8 ; i < 16 ; i++ )
-        pos += SPrintf( line + pos, i == 0 ? " [%02X]" : " %02X", ( DWORD )( ( const BYTE* )rip )[ i ] );
+        pos += sprintf( line + pos, i == 0 ? " [%02X]" : " %02X", ( DWORD )( ( const BYTE* )rip )[ i ] );
     cd_line( line );
 }
 
@@ -250,9 +250,9 @@ static void cd_stack( const CRASH_REGS* r )
             cd_line( "Stack: RSP does not point to readable memory" );
             return;
         }
-        pos = SPrintf( line, "Stk+%02X:", row * 32 );
+        pos = sprintf( line, "Stk+%02X:", row * 32 );
         for( i = 0 ; i < 4 ; i++ )
-            pos += SPrintf( line + pos, " %016Q", ( ( const QWORD* )at )[ i ] );
+            pos += sprintf( line + pos, " %016Q", ( ( const QWORD* )at )[ i ] );
         cd_line( line );
     }
 }
@@ -293,8 +293,8 @@ void CrashDump_ReportNested( int vector, QWORD err, const CRASH_REGS* r, WORD co
     char a[ 112 ], b[ 112 ];
     const char* lines[ 2 ];
     lines[ 0 ] = a; lines[ 1 ] = b;
-    SPrintf( a, "NESTED EXCEPTION #%d err=0x%Q core=%u while reporting the first one", vector, err, ( DWORD )core );
-    SPrintf( b, "RIP=0x%Q RSP=0x%Q CR2=0x%Q", r->rip, r->rsp, r->cr2 );
+    sprintf( a, "NESTED EXCEPTION #%d err=0x%Q core=%u while reporting the first one", vector, err, ( DWORD )core );
+    sprintf( b, "RIP=0x%Q RSP=0x%Q CR2=0x%Q", r->rip, r->rsp, r->cr2 );
     DebugLog_DrawCrashLines( lines, 2 );
     DebugLog_Write( "CRASH", "%s", a );
     DebugLog_Write( "CRASH", "%s", b );
@@ -312,35 +312,35 @@ void CrashDump_Report( int vector, const char* name, QWORD err, const CRASH_REGS
         __asm__ volatile( "pause" );
     g_cdLines = 0;
 
-    SPrintf( line, "=== %s #%d (%s) err=0x%Q core=%u task=0x%Q crash=%u tick=%lu ===",
+    sprintf( line, "=== %s #%d (%s) err=0x%Q core=%u task=0x%Q crash=%u tick=%lu ===",
              recovered ? "APP CRASH" : "JG OS KERNEL EXCEPTION", vector, name, err, ( DWORD )core, taskId, number, GetTickCount() );
     cd_line( line );
     cd_explain( line, vector, err, r, low, high );
     cd_line( line );
-    SPrintf( line, "RIP=%016Q RSP=%016Q RBP=%016Q CR2=%016Q", r->rip, r->rsp, r->rbp, r->cr2 );
+    sprintf( line, "RIP=%016Q RSP=%016Q RBP=%016Q CR2=%016Q", r->rip, r->rsp, r->rbp, r->cr2 );
     cd_line( line );
-    SPrintf( line, "RAX=%016Q RBX=%016Q RCX=%016Q RDX=%016Q", r->rax, r->rbx, r->rcx, r->rdx );
+    sprintf( line, "RAX=%016Q RBX=%016Q RCX=%016Q RDX=%016Q", r->rax, r->rbx, r->rcx, r->rdx );
     cd_line( line );
-    SPrintf( line, "RSI=%016Q RDI=%016Q R8 =%016Q R9 =%016Q", r->rsi, r->rdi, r->r8, r->r9 );
+    sprintf( line, "RSI=%016Q RDI=%016Q R8 =%016Q R9 =%016Q", r->rsi, r->rdi, r->r8, r->r9 );
     cd_line( line );
-    SPrintf( line, "R10=%016Q R11=%016Q R12=%016Q R13=%016Q", r->r10, r->r11, r->r12, r->r13 );
+    sprintf( line, "R10=%016Q R11=%016Q R12=%016Q R13=%016Q", r->r10, r->r11, r->r12, r->r13 );
     cd_line( line );
-    SPrintf( line, "R14=%016Q R15=%016Q FLAGS=%Q CS=%Q SS=%Q CR3=%Q", r->r14, r->r15, r->rflags, r->cs, r->ss, r->cr3 );
+    sprintf( line, "R14=%016Q R15=%016Q FLAGS=%Q CS=%Q SS=%Q CR3=%Q", r->r14, r->r15, r->rflags, r->cs, r->ss, r->cr3 );
     cd_line( line );
     cd_bytes( r->rip );
     cd_stack( r );
     if( high > low && r->rsp >= low && r->rsp <= high )
-        SPrintf( line, "Backtrace (= sure, ? maybe stale)  stack used %lu of %lu KB", ( high - r->rsp ) / 1024, ( high - low ) / 1024 );
+        sprintf( line, "Backtrace (= sure, ? maybe stale)  stack used %lu of %lu KB", ( high - r->rsp ) / 1024, ( high - low ) / 1024 );
     else
-        SPrintf( line, "Backtrace (= sure, ? maybe stale)  RSP is outside the task stack" );
+        sprintf( line, "Backtrace (= sure, ? maybe stale)  RSP is outside the task stack" );
     cd_line( line );
     cd_backtrace( r, ( high > low && r->rsp >= low && r->rsp < high ) ? high : 0 );
 
     Win32_FormatActiveApps( apps, sizeof( apps ) );
     DebugLog_GetStage( stage, sizeof( stage ), path, sizeof( path ) );
-    SPrintf( line, "Stage='%.60s' Path='%.90s'", stage, path );
+    sprintf( line, "Stage='%.60s' Path='%.90s'", stage, path );
     cd_line( line );
-    SPrintf( line, "Apps: %.100s", apps );
+    sprintf( line, "Apps: %.100s", apps );
     cd_line( line );
 
     if( !recovered )

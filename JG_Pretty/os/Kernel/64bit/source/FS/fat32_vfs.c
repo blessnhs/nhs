@@ -194,7 +194,7 @@ static BOOL fat_is_valid_sfn_char(BYTE c)
 static void fat_make_sfn(const char* name, char outSfn[11], BOOL* outNeedsLFN)
 {
     static const char hex[] = "0123456789ABCDEF";
-    MemSet(outSfn, ' ', 11);
+    memset(outSfn, ' ', 11);
     *outNeedsLFN = FALSE;
 
     int len = (int)strlen(name);
@@ -281,7 +281,7 @@ static BOOL fat_read_dir_sector(const FAT_VOLUME* vol, QWORD lba, BYTE* sec)
         g_fatDirLBA = lba;
         g_fatDirCount = count;
     }
-    MemCpy(sec, g_fatDirBuf + (lba - g_fatDirLBA) * vol->bytesPerSector, vol->bytesPerSector);
+    memcpy(sec, g_fatDirBuf + (lba - g_fatDirLBA) * vol->bytesPerSector, vol->bytesPerSector);
     return TRUE;
 }
 
@@ -636,7 +636,7 @@ BOOL FATVFS_Probe(BLOCKDEV* dev, QWORD partStartLBA, BOOL* outIsFAT32)
     BOOL ok = FALSE;
     if (BlockDev_Read(dev, partStartLBA, 1, sec) && sec[510] == 0x55 && sec[511] == 0xAA)
     {
-        if (MemCmp(sec + 3, "NTFS    ", 8) != 0 && MemCmp(sec + 3, "EXFAT   ", 8) != 0)
+        if (memcmp(sec + 3, "NTFS    ", 8) != 0 && memcmp(sec + 3, "EXFAT   ", 8) != 0)
         {
             const FAT_BPB* bpb = (const FAT_BPB*)sec;
             if (bpb->bytesPerSector == 512 && bpb->sectorsPerCluster != 0 &&
@@ -663,7 +663,7 @@ BOOL FATVFS_Probe(BLOCKDEV* dev, QWORD partStartLBA, BOOL* outIsFAT32)
 
 BOOL FATVFS_Mount(FAT_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sectorCount)
 {
-    MemSet(vol, 0, sizeof(FAT_VOLUME));
+    memset(vol, 0, sizeof(FAT_VOLUME));
     g_fatDirCount = 0;
     g_fatEntDev = NULL;
     BYTE* sec = (BYTE*)AllocateMemory(512);
@@ -707,7 +707,7 @@ BOOL FATVFS_Mount(FAT_VOLUME* vol, BLOCKDEV* dev, QWORD partStartLBA, QWORD sect
     for (k = 10; k >= 0 && vol->label[k] == ' '; k--)
         vol->label[k] = '\0';
     if (vol->label[0] == '\0')
-        SPrintf(vol->label, vol->isFAT32 ? "FAT32" : "FAT16");
+        sprintf(vol->label, vol->isFAT32 ? "FAT32" : "FAT16");
 
     FreeMemory(sec);
     return (vol->totalClusters >= 4085);
@@ -766,7 +766,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
     int lfnCount = 0;
     QWORD lfnLBA[FAT_MAX_LFN_SLOTS];
     DWORD lfnSlot[FAT_MAX_LFN_SLOTS];
-    MemSet(lfnWBuf, 0, sizeof(lfnWBuf));
+    memset(lfnWBuf, 0, sizeof(lfnWBuf));
 
     BOOL fixedRoot = (!vol->isFAT32 && dirCluster == 0);
     DWORD curCluster = dirCluster;
@@ -827,7 +827,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
             {
                 hasLFN = FALSE;
                 lfnCount = 0;
-                MemSet(lfnWBuf, 0, sizeof(lfnWBuf));
+                memset(lfnWBuf, 0, sizeof(lfnWBuf));
                 continue;
             }
             if (ent->attr == FAT_ATTR_LFN)
@@ -835,7 +835,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
                 const FAT_LFN_ENT* lfn = (const FAT_LFN_ENT*)ent;
                 if (lfn->ord & 0x40)
                 {
-                    MemSet(lfnWBuf, 0, sizeof(lfnWBuf));
+                    memset(lfnWBuf, 0, sizeof(lfnWBuf));
                     lfnCount = 0;
                 }
                 fat_extract_lfn_part(lfn, lfnWBuf, VFS_MAX_NAME);
@@ -872,7 +872,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
             int curLfnCount = hasLFN ? lfnCount : 0;
             hasLFN = FALSE;
             lfnCount = 0;
-            MemSet(lfnWBuf, 0, sizeof(lfnWBuf));
+            memset(lfnWBuf, 0, sizeof(lfnWBuf));
 
             if ((nm[0] == '.' && nm[1] == '\0') || (nm[0] == '.' && nm[1] == '.' && nm[2] == '\0'))
                 continue;
@@ -886,8 +886,8 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
                 {
                     if (foundItem)
                     {
-                        MemSet(foundItem, 0, sizeof(*foundItem));
-                        MemCpy(foundItem->name, nm, strlen(nm) + 1);
+                        memset(foundItem, 0, sizeof(*foundItem));
+                        memcpy(foundItem->name, nm, strlen(nm) + 1);
                         foundItem->isDir = isDir;
                         foundItem->firstCluster = fClus;
                         foundItem->fileSize = ent->fileSize;
@@ -895,8 +895,8 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
                         foundItem->sfnSectorLBA = lba;
                         foundItem->sfnSlotIdx = s;
                         foundItem->lfnCount = curLfnCount;
-                        MemCpy(foundItem->lfnSectorLBA, lfnLBA, curLfnCount * sizeof(lfnLBA[0]));
-                        MemCpy(foundItem->lfnSlotIdx, lfnSlot, curLfnCount * sizeof(lfnSlot[0]));
+                        memcpy(foundItem->lfnSectorLBA, lfnLBA, curLfnCount * sizeof(lfnLBA[0]));
+                        memcpy(foundItem->lfnSlotIdx, lfnSlot, curLfnCount * sizeof(lfnSlot[0]));
                     }
                     FreeMemory(sec);
                     return 1;
@@ -904,8 +904,8 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
             }
             else if (outEntries && count < maxEntries)
             {
-                MemSet(&outEntries[count], 0, sizeof(VFS_DIRENTRY));
-                MemCpy(outEntries[count].name, nm, strlen(nm) + 1);
+                memset(&outEntries[count], 0, sizeof(VFS_DIRENTRY));
+                memcpy(outEntries[count].name, nm, strlen(nm) + 1);
                 outEntries[count].isDir = isDir;
                 outEntries[count].size = isDir ? 0 : ent->fileSize;
                 outEntries[count].mtime = VFS_FromDosTime((DWORD)ent->wrtDate << 16 | ent->wrtTime);
@@ -930,7 +930,7 @@ static int fat_scan_dir(FAT_VOLUME* vol, DWORD dirCluster,
 
 static BOOL fat_resolve_path(FAT_VOLUME* vol, const char* relPath, FAT_ITEM* outItem)
 {
-    MemSet(outItem, 0, sizeof(*outItem));
+    memset(outItem, 0, sizeof(*outItem));
     outItem->isDir = TRUE;
     outItem->firstCluster = vol->isFAT32 ? vol->rootCluster : 0;
 
@@ -983,12 +983,12 @@ static BOOL fat_split_parent(FAT_VOLUME* vol, const char* relPath, DWORD* outPar
     if (lastSlash < 0)
     {
         *outParentCluster = vol->isFAT32 ? vol->rootCluster : 0;
-        MemCpy(outLeaf, clean, len + 1);
+        memcpy(outLeaf, clean, len + 1);
         return TRUE;
     }
 
     clean[lastSlash] = '\0';
-    MemCpy(outLeaf, clean + lastSlash + 1, len - lastSlash);
+    memcpy(outLeaf, clean + lastSlash + 1, len - lastSlash);
     FAT_ITEM parent;
     if (!fat_resolve_path(vol, clean, &parent) || !parent.isDir)
         return FALSE;
@@ -1077,7 +1077,7 @@ BOOL FATVFS_ReadFileAt(FAT_VOLUME* vol, const char* relPath, QWORD offset, void*
         }
         DWORD clAvail = vol->clusterSize - offInCl;
         DWORD chunk = (remaining < clAvail) ? (DWORD)remaining : clAvail;
-        MemCpy(out, runBuf + offInCl, chunk);
+        memcpy(out, runBuf + offInCl, chunk);
         out += chunk;
         remaining -= chunk;
 
@@ -1145,7 +1145,7 @@ BOOL FATVFS_ReadFileAt(FAT_VOLUME* vol, const char* relPath, QWORD offset, void*
         }
         QWORD runBytes = (QWORD)runClusters * vol->clusterSize;
         DWORD chunk = (remaining < runBytes) ? (DWORD)remaining : (DWORD)runBytes;
-        MemCpy(out, runBuf, chunk);
+        memcpy(out, runBuf, chunk);
         out += chunk;
         remaining -= chunk;
     }
@@ -1240,7 +1240,7 @@ typedef struct
 
 static void fat_dir_begin(const FAT_VOLUME* vol, DWORD dirCluster, FAT_DIR_ITER* it)
 {
-    MemSet(it, 0, sizeof(*it));
+    memset(it, 0, sizeof(*it));
     it->fixedRoot = (!vol->isFAT32 && dirCluster == 0);
     it->cluster = it->lastCluster = dirCluster;
 }
@@ -1289,7 +1289,7 @@ static BOOL fat_unique_sfn(FAT_VOLUME* vol, DWORD parentClus, char sfn[11], BOOL
 {
     int digits;
     char base[11];
-    MemCpy(base, sfn, 11);
+    memcpy(base, sfn, 11);
     int baseLen = 0;
     if (!*needsLFN)
     {
@@ -1309,7 +1309,7 @@ static BOOL fat_unique_sfn(FAT_VOLUME* vol, DWORD parentClus, char sfn[11], BOOL
         {
             int p = (baseLen > 7 - digits) ? 7 - digits : baseLen;
             BOOL exactTaken = FALSE;
-            MemSet(used, 0, 8192);
+            memset(used, 0, 8192);
 
             FAT_DIR_ITER it;
             fat_dir_begin(vol, parentClus, &it);
@@ -1324,9 +1324,9 @@ static BOOL fat_unique_sfn(FAT_VOLUME* vol, DWORD parentClus, char sfn[11], BOOL
                     const FAT_DIR_ENT* ent = (const FAT_DIR_ENT*)(sec + s * 32);
                     if ((BYTE)ent->name[0] == 0x00) { end = TRUE; break; }
                     if ((BYTE)ent->name[0] == 0xE5 || ent->attr == FAT_ATTR_LFN) continue;
-                    if (MemCmp(ent->name, base, 11) == 0) exactTaken = TRUE;
-                    if (MemCmp(ent->name, base, p) != 0 || ent->name[p] != '~' ||
-                        MemCmp(ent->name + 8, base + 8, 3) != 0)
+                    if (memcmp(ent->name, base, 11) == 0) exactTaken = TRUE;
+                    if (memcmp(ent->name, base, p) != 0 || ent->name[p] != '~' ||
+                        memcmp(ent->name + 8, base + 8, 3) != 0)
                         continue;
                     DWORD v = 0;
                     int i;
@@ -1376,7 +1376,7 @@ static BOOL fat_add_entry(FAT_VOLUME* vol, DWORD parentClus, const char* leaf, B
     int totalSlots = lfnCount + 1;
 
     BYTE entBuf[32 * 14];
-    MemSet(entBuf, 0, sizeof(entBuf));
+    memset(entBuf, 0, sizeof(entBuf));
     BYTE chk = fat_lfn_checksum(sfn);
 
     int i;
@@ -1406,7 +1406,7 @@ static BOOL fat_add_entry(FAT_VOLUME* vol, DWORD parentClus, const char* leaf, B
     }
 
     FAT_DIR_ENT* de = (FAT_DIR_ENT*)(entBuf + lfnCount * 32);
-    MemCpy(de->name, sfn, 11);
+    memcpy(de->name, sfn, 11);
     de->attr = attr;
     de->fstClusHI = (WORD)(firstClus >> 16);
     de->fstClusLO = (WORD)(firstClus & 0xFFFF);
@@ -1441,7 +1441,7 @@ static BOOL fat_add_entry(FAT_VOLUME* vol, DWORD parentClus, const char* leaf, B
                 runLen++;
                 if (runLen >= totalSlots)
                 {
-                    MemCpy(sec + runStart * 32, entBuf, totalSlots * 32);
+                    memcpy(sec + runStart * 32, entBuf, totalSlots * 32);
                     BOOL ok = fat_dev_write(vol, lba, 1, sec);
                     FreeMemory(sec);
                     return ok;
@@ -1471,8 +1471,8 @@ static BOOL fat_add_entry(FAT_VOLUME* vol, DWORD parentClus, const char* leaf, B
     BOOL ok = FALSE;
     if (clBuf)
     {
-        MemSet(clBuf, 0, vol->clusterSize);
-        MemCpy(clBuf, entBuf, totalSlots * 32);
+        memset(clBuf, 0, vol->clusterSize);
+        memcpy(clBuf, entBuf, totalSlots * 32);
         // Fill the cluster before it becomes part of the directory
         ok = fat_dev_write(vol, fat_cluster_lba(vol, newCl), vol->sectorsPerCluster, clBuf) &&
              fat_set_entry(vol, it.lastCluster, newCl);
@@ -1489,7 +1489,7 @@ static BOOL fat_add_entry(FAT_VOLUME* vol, DWORD parentClus, const char* leaf, B
 // =============================================================================
 BOOL FATVFS_WriteBegin(FAT_VOLUME* vol, QWORD len, VFS_WRITE_JOB* job)
 {
-    MemSet(job, 0, sizeof(*job));
+    memset(job, 0, sizeof(*job));
     job->len = len;
     if (len > 0xFFFFFFFFULL)
         return FALSE;   // FAT file size limit: 4 GB - 1
@@ -1520,7 +1520,7 @@ BOOL FATVFS_UpdateBegin(FAT_VOLUME* vol, const char* relPath, VFS_WRITE_JOB* job
     if (job->map && job->seq == vol->freeSeq && job->len == item.fileSize && ((DWORD*)job->map)[0] == item.firstCluster)
         return TRUE;
     if (job->map) FreeMemory(job->map);
-    MemSet(job, 0, sizeof(*job));
+    memset(job, 0, sizeof(*job));
     DWORD need = (DWORD)(((QWORD)item.fileSize + vol->clusterSize - 1) / vol->clusterSize);
     if (need > vol->totalClusters) return FALSE;
     const DWORD entSize = vol->isFAT32 ? 4 : 2;
@@ -1584,8 +1584,8 @@ BOOL FATVFS_WriteChunk(FAT_VOLUME* vol, const VFS_WRITE_JOB* job, QWORD offset, 
         }
         DWORD chunk = (len < avail) ? len : avail;
         DWORD sectors = (chunk + vol->bytesPerSector - 1) / vol->bytesPerSector;
-        MemCpy(runBuf, in, chunk);
-        MemSet(runBuf + chunk, 0, sectors * vol->bytesPerSector - chunk);
+        memcpy(runBuf, in, chunk);
+        memset(runBuf + chunk, 0, sectors * vol->bytesPerSector - chunk);
         ok = fat_dev_write(vol, fat_cluster_lba(vol, list[idx]) + inCl / vol->bytesPerSector, sectors, runBuf);
         in += chunk;
         offset += chunk;
@@ -1682,7 +1682,7 @@ BOOL FATVFS_CreateDir(FAT_VOLUME* vol, const char* relPath)
         fat_free_chain(vol, newCl);
         return FALSE;
     }
-    MemSet(clBuf, 0, vol->clusterSize);
+    memset(clBuf, 0, vol->clusterSize);
 
     DWORD dotDotCl = (vol->isFAT32 && parentClus == vol->rootCluster) ? 0 : parentClus;
     int i;
@@ -1690,7 +1690,7 @@ BOOL FATVFS_CreateDir(FAT_VOLUME* vol, const char* relPath)
     {
         FAT_DIR_ENT* de = (FAT_DIR_ENT*)(clBuf + i * 32);
         DWORD cl = i ? dotDotCl : newCl;
-        MemSet(de->name, ' ', 11);
+        memset(de->name, ' ', 11);
         de->name[0] = '.';
         if (i) de->name[1] = '.';
         de->attr = FAT_ATTR_DIRECTORY;
@@ -1740,8 +1740,8 @@ BOOL FATVFS_Stat(FAT_VOLUME* vol, const char* relPath, VFS_DIRENTRY* out)
     FAT_ITEM item;
     if (!fat_resolve_path(vol, relPath, &item))
         return FALSE;
-    MemSet(out, 0, sizeof(*out));
-    MemCpy(out->name, item.name, sizeof(out->name));
+    memset(out, 0, sizeof(*out));
+    memcpy(out->name, item.name, sizeof(out->name));
     out->isDir = item.isDir;
     out->size = item.isDir ? 0 : item.fileSize;
     out->mtime = VFS_FromDosTime(item.writeTime);

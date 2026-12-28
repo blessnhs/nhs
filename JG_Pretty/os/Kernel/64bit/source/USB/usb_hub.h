@@ -2,7 +2,7 @@
 #define USB_HUB_H
 
 #include "usb.h"
-#include "../types.h"
+#include "../Types.h"
 
 // Table 11-15. Hub Class Request Type
 

@@ -5,14 +5,14 @@
 
 #include "devicemanager.h"
 #include "array.h"
-#include "../task.h"
+#include "../Task.h"
 #include "../Synchronization.h"
-#include "../storage/usb_msd.h"
-#include "../usb/uhci.h"
-#include "../usb/ohci.h"
-#include "../usb/ehci.h"
-#include "../usb/xhci.h"
-#include "../usb/usb_hub.h"
+#include "../STORAGE/usb_msd.h"
+#include "../USB/uhci.h"
+#include "../USB/ohci.h"
+#include "../USB/ehci.h"
+#include "../USB/xhci.h"
+#include "../USB/usb_hub.h"
 
 const portType_t FDD, USB_UHCI, USB_OHCI, USB_EHCI, USB_XHCI, RAM, HDD;
 const diskType_t FLOPPYDISK, USB_MSD, RAMDISK, HDDDISK;
@@ -176,8 +176,8 @@ disk_t *GetDisk(int index)
 #include "usb_msd.h"
 #include "flpydsk.h"
 #include "filesystem/fat.h"
-#include "usb/uhci.h"
-#include "usb/xhci.h"
+#include "USB/uhci.h"
+#include "USB/xhci.h"
 #include "hdd.h"
 #include "ipc.h"
 #include "../FS/blockdev.h"
@@ -332,10 +332,10 @@ static const char* intToChars(int16_t i)
 void deviceManager_showPortList(void)
 {
     textColor(HEADLINE);
-    Printf("\n\nAvailable ports:");
+    printf("\n\nAvailable ports:");
     textColor(TABLE_HEADING);
-    Printf("\nType            Letter\tName\t\tInserted disk");
-    Printf("\n----------------------------------------------------------------------");
+    printf("\nType            Letter\tName\t\tInserted disk");
+    printf("\n----------------------------------------------------------------------");
     textColor(TEXT);
 
     mutex_lock(&devmgr_dpMutex);
@@ -343,19 +343,19 @@ void deviceManager_showPortList(void)
     {
         if (ports.data[i] != 0)
         {
-            if      (ports.data[i]->type == &FDD)      Printf("\nFDD\t");
-            else if (ports.data[i]->type == &RAM)      Printf("\nRAM\t");
-            else if (ports.data[i]->type == &USB_OHCI) Printf("\nUSB 1.1 (OHCI)");
-            else if (ports.data[i]->type == &USB_UHCI) Printf("\nUSB 1.0 (UHCI)");
-            else if (ports.data[i]->type == &USB_EHCI) Printf("\nUSB 2.0 (EHCI)");
-            else if (ports.data[i]->type == &USB_XHCI) Printf("\nUSB 3.0 (xHCI)");
-            else if (ports.data[i]->type == &HDD)      Printf("\nATA harddisk");
-            else                                       Printf("\nUnknown\t");
+            if      (ports.data[i]->type == &FDD)      printf("\nFDD\t");
+            else if (ports.data[i]->type == &RAM)      printf("\nRAM\t");
+            else if (ports.data[i]->type == &USB_OHCI) printf("\nUSB 1.1 (OHCI)");
+            else if (ports.data[i]->type == &USB_UHCI) printf("\nUSB 1.0 (UHCI)");
+            else if (ports.data[i]->type == &USB_EHCI) printf("\nUSB 2.0 (EHCI)");
+            else if (ports.data[i]->type == &USB_XHCI) printf("\nUSB 3.0 (xHCI)");
+            else if (ports.data[i]->type == &HDD)      printf("\nATA harddisk");
+            else                                       printf("\nUnknown\t");
 
             textColor(IMPORTANT);
-            Printf("\t%s", intToChars(i)); // number
+            printf("\t%s", intToChars(i)); // number
             textColor(TEXT);
-            size_t printed = Printf("\t%s", ports.data[i]->name); // The ports name
+            size_t printed = printf("\t%s", ports.data[i]->name); // The ports name
             if (printed < 9)
                 putch('\t');
 
@@ -365,30 +365,30 @@ void deviceManager_showPortList(void)
                 {
                     if (ports.data[i]->insertedDisk == disks.data[j])
                     {
-                        Printf("\t%u:", j+1); // Attached disk
+                        printf("\t%u:", j+1); // Attached disk
                         break;
                     }
                 }
             }
             else
             {
-                Printf("\t-");
+                printf("\t-");
             }
         }
     }
     mutex_unlock(&devmgr_dpMutex);
     textColor(TABLE_HEADING);
-    Printf("\n----------------------------------------------------------------------\n");
+    printf("\n----------------------------------------------------------------------\n");
     textColor(TEXT);
 }
 
 void deviceManager_showDiskList(void)
 {
     textColor(HEADLINE);
-    Printf("\n\nAttached disks:");
+    printf("\n\nAttached disks:");
     textColor(TABLE_HEADING);
-    Printf("\nType\tNumber\tSize\t\tPart.\tName\t\tSerial");
-    Printf("\n----------------------------------------------------------------------");
+    printf("\nType\tNumber\tSize\t\tPart.\tName\t\tSerial");
+    printf("\n----------------------------------------------------------------------");
     textColor(TEXT);
 
     mutex_lock(&devmgr_dpMutex);
@@ -404,19 +404,19 @@ void deviceManager_showDiskList(void)
             if (disks.data[i]->type == &FLOPPYDISK && (!disks.data[i]->partition[0] || *disks.data[i]->partition[0]->name == 0)) // Floppy workaround
                 continue;
 
-            if      (disks.data[i]->type == &FLOPPYDISK) Printf("\nFloppy");
-            else if (disks.data[i]->type == &RAMDISK)    Printf("\nRAMdisk");
-            else if (disks.data[i]->type == &USB_MSD)    Printf("\nUSB MSD");
+            if      (disks.data[i]->type == &FLOPPYDISK) printf("\nFloppy");
+            else if (disks.data[i]->type == &RAMDISK)    printf("\nRAMdisk");
+            else if (disks.data[i]->type == &USB_MSD)    printf("\nUSB MSD");
           #ifdef _ENABLE_HDD_
-            else if (disks.data[i]->type == &HDDDISK)    Printf("\nHDD");
+            else if (disks.data[i]->type == &HDDDISK)    printf("\nHDD");
           #endif
-            else                                         Printf("\nUnknown");
+            else                                         printf("\nUnknown");
 
             textColor(IMPORTANT);
-            Printf("\t%u", i+1); // Number
+            printf("\t%u", i+1); // Number
             textColor(TEXT);
 
-            if (Printf("\t%Sa", disks.data[i]->size) < 8)
+            if (printf("\t%Sa", disks.data[i]->size) < 8)
                 putch('\t');
 
             for (uint8_t j=0; j < PARTITIONARRAYSIZE; j++)
@@ -426,27 +426,27 @@ void deviceManager_showDiskList(void)
 
                 if (j!=0)
                 {
-                    Printf("\n\t\t\t"); // Not first, indent
+                    printf("\n\t\t\t"); // Not first, indent
                 }
 
-                Printf("\t%u\t", j); // Partition number
+                printf("\t%u\t", j); // Partition number
 
                 if (disks.data[i]->partition[j]->name)
                 {
-                    size_t printed = Printf("%s", disks.data[i]->partition[j]->name); // Name of disk
+                    size_t printed = printf("%s", disks.data[i]->partition[j]->name); // Name of disk
                     if (printed < 9)
                         putch('\t');
                 }
                 else
                     putch('\t');
 
-                Printf("\t%X", disks.data[i]->partition[j]->serial); // serial of partition
+                printf("\t%X", disks.data[i]->partition[j]->serial); // serial of partition
             }
         }
     }
     mutex_unlock(&devmgr_dpMutex);
     textColor(TABLE_HEADING);
-    Printf("\n----------------------------------------------------------------------\n");
+    printf("\n----------------------------------------------------------------------\n");
     textColor(TEXT);
 }
 
@@ -533,7 +533,7 @@ FS_ERROR deviceManager_analyzeDisk(disk_t* disk)
     FS_ERROR err = singleSectorRead(0, buffer, disk); // first sector of partition
     if (err != CE_GOOD)
     {
-        Printf("\nsingleSectorRead does not work! Error: %u", err);
+        printf("\nsingleSectorRead does not work! Error: %u", err);
         waitForKeyStroke();
         return err;
     }
@@ -543,14 +543,14 @@ FS_ERROR deviceManager_analyzeDisk(disk_t* disk)
         (buffer[510] == 0x55 && buffer[511] == 0xAA)) // ... but like a Master Boot Record (MBR)
     {
         // Read partitions from MBR
-        Printf("\nFound MBR (DiskID: %xh):", ((uint16_t*)buffer)[440/2]);
+        printf("\nFound MBR (DiskID: %xh):", ((uint16_t*)buffer)[440/2]);
         partitionEntry_t* entries = (partitionEntry_t*)(buffer+446);
 
         for (uint8_t i=0; i < 4; i++) // four entries in partition table
         {
             if (entries[i].type != 0) // valid entry
             {
-                Printf("\npartition entry %u: start: %u\tsize: %u\t type: ", i, entries[i].startLBA, entries[i].sizeLBA);
+                printf("\npartition entry %u: start: %u\tsize: %u\t type: ", i, entries[i].startLBA, entries[i].sizeLBA);
 
                 disk->partition[i]         = malloc(sizeof(partition_t), 0, "partition_t");
                 disk->partition[i]->start  = entries[i].startLBA;
@@ -561,7 +561,7 @@ FS_ERROR deviceManager_analyzeDisk(disk_t* disk)
 
                 if (analyzePartition(disk->partition[i]) != CE_GOOD)
                 {
-                    Printf("unknown");
+                    printf("unknown");
                 }
             }
             else
@@ -572,7 +572,7 @@ FS_ERROR deviceManager_analyzeDisk(disk_t* disk)
     }
     else // There is just one partition
     {
-        Printf("\n     => Only single partition on disk. (type: ");
+        printf("\n     => Only single partition on disk. (type: ");
 
         disk->partition[0]         = malloc(sizeof(partition_t), 0, "partition_t");
         disk->partition[0]->start  = 0;
@@ -586,7 +586,7 @@ FS_ERROR deviceManager_analyzeDisk(disk_t* disk)
 
         if (analyzePartition(disk->partition[0]) != CE_GOOD)
         {
-            Printf("unknown)");
+            printf("unknown)");
             return (CE_NOT_FORMATTED);
         }
         putch(')');
@@ -597,9 +597,9 @@ FS_ERROR deviceManager_analyzeDisk(disk_t* disk)
 #ifdef _CACHE_DIAGNOSIS_
 static void logCache(void)
 {
-    Printf("\n\nCaches:\nID\tdisk\t\tsector\tsize\t\tvalid\tsynced");
+    printf("\n\nCaches:\nID\tdisk\t\tsector\tsize\t\tvalid\tsynced");
     textColor(LIGHT_GRAY);
-    Printf("\n--------------------------------------------------------------------------------");
+    printf("\n--------------------------------------------------------------------------------");
     for (size_t i = 0; i < numCaches; i++)
     {
         if (caches[i].valid)
@@ -610,12 +610,12 @@ static void logCache(void)
         {
             textColor(LIGHT_GRAY);
         }
-        Printf("\n%u:\t%Xh\t%u\t%u\t%s\t%s",
+        printf("\n%u:\t%Xh\t%u\t%u\t%s\t%s",
                i, caches[i].disk, caches[i].sector, caches[i].cacheSize,
                caches[i].valid?"yes":"no", caches[i].write?"no":"yes");
     }
     textColor(LIGHT_GRAY);
-    Printf("\n--------------------------------------------------------------------------------");
+    printf("\n--------------------------------------------------------------------------------");
     textColor(TEXT);
     waitForKeyStroke();
 }
@@ -679,7 +679,7 @@ static void flushCache(cache_t* c)
         uint32_t count = sectorEnd - sectorStart + 1;
 
       #ifdef _DEVMGR_DIAGNOSIS_
-        Printf("\nFlush caches: from %u to %u (count: %u).", sectorStart, sectorEnd, count);
+        printf("\nFlush caches: from %u to %u (count: %u).", sectorStart, sectorEnd, count);
       #endif
         // Collect data, put into a single buffer
         static array(uint8_t) tempBuf; // Too large for stack
@@ -690,7 +690,7 @@ static void flushCache(cache_t* c)
             {
                 if (caches[j].valid && caches[j].sector == sectorStart + i && caches[j].disk == c->disk)
                 {
-                    MemCpy(tempBuf.data + i*c->disk->sectorSize, caches[j].buffer, c->disk->sectorSize);
+                    memcpy(tempBuf.data + i*c->disk->sectorSize, caches[j].buffer, c->disk->sectorSize);
                     caches[j].write = false;
                 }
             }
@@ -745,7 +745,7 @@ void deviceManager_fillCache(uint32_t sector, disk_t* disk, const uint8_t* buffe
                 {
                     caches[j].write = true;
                 }
-                MemCpy(caches[j].buffer, buffer, disk->sectorSize);
+                memcpy(caches[j].buffer, buffer, disk->sectorSize);
                 done = true;
             }
         }
@@ -772,7 +772,7 @@ void deviceManager_fillCache(uint32_t sector, disk_t* disk, const uint8_t* buffe
                 caches[currCache].buffer = malloc(disk->sectorSize, 0, "cache buffer");
                 caches[currCache].cacheSize = disk->sectorSize;
             }
-            MemCpy(caches[currCache].buffer, buffer, disk->sectorSize);
+            memcpy(caches[currCache].buffer, buffer, disk->sectorSize);
 
             currCache++;
             currCache %= numCaches;
@@ -790,7 +790,7 @@ FS_ERROR sectorWrite(uint32_t sector, const uint8_t* buffer, disk_t* disk)
 {
   #ifdef _DEVMGR_DIAGNOSIS_
     textColor(YELLOW);
-    Printf("\n>>>>> sectorWrite: %u <<<<<", sector);
+    printf("\n>>>>> sectorWrite: %u <<<<<", sector);
     textColor(TEXT);
   #endif
 
@@ -809,7 +809,7 @@ FS_ERROR sectorRead(uint32_t sector, uint8_t* buffer, disk_t* disk)
 {
   #ifdef _DEVMGR_DIAGNOSIS_
     textColor(0x03);
-    Printf("\n>>>>> sectorRead: %u <<<<<", sector);
+    printf("\n>>>>> sectorRead: %u <<<<<", sector);
     textColor(TEXT);
   #endif
 
@@ -819,10 +819,10 @@ FS_ERROR sectorRead(uint32_t sector, uint8_t* buffer, disk_t* disk)
         if (caches[i].valid && caches[i].sector == sector && caches[i].disk == disk)
         {
           #ifdef _DEVMGR_DIAGNOSIS_
-            Printf("\nsector: %u <--- read from RAM Cache", caches[i].sector);
+            printf("\nsector: %u <--- read from RAM Cache", caches[i].sector);
           #endif
 
-            MemCpy(buffer, caches[i].buffer, disk->sectorSize); // Take data from read cache
+            memcpy(buffer, caches[i].buffer, disk->sectorSize); // Take data from read cache
             mutex_unlock(&cacheMutex);
             disk->accessRemaining--;
             return (CE_GOOD);
@@ -851,7 +851,7 @@ FS_ERROR sectorRead(uint32_t sector, uint8_t* buffer, disk_t* disk)
     if (error == CE_GOOD)
         deviceManager_fillCache(firstSector, disk, tempBuf.data, count, false);
 
-    MemCpy(buffer, tempBuf.data + (sector - firstSector)*disk->sectorSize, disk->sectorSize);
+    memcpy(buffer, tempBuf.data + (sector - firstSector)*disk->sectorSize, disk->sectorSize);
     mutex_unlock(&cacheMutex);
     return (error);
 }

@@ -88,10 +88,10 @@ typedef struct
 
 static void ns_ipv4_to_octets( net_ipv4 ip, char octets[ 4 ][ 4 ] )
 {
-    SPrintf( octets[ 0 ], "%d", ( int ) ( ip & 0xff ) );
-    SPrintf( octets[ 1 ], "%d", ( int ) ( ( ip >> 8 ) & 0xff ) );
-    SPrintf( octets[ 2 ], "%d", ( int ) ( ( ip >> 16 ) & 0xff ) );
-    SPrintf( octets[ 3 ], "%d", ( int ) ( ( ip >> 24 ) & 0xff ) );
+    sprintf( octets[ 0 ], "%d", ( int ) ( ip & 0xff ) );
+    sprintf( octets[ 1 ], "%d", ( int ) ( ( ip >> 8 ) & 0xff ) );
+    sprintf( octets[ 2 ], "%d", ( int ) ( ( ip >> 16 ) & 0xff ) );
+    sprintf( octets[ 3 ], "%d", ( int ) ( ( ip >> 24 ) & 0xff ) );
 }
 
 static BOOL ns_octets_to_ipv4( char octets[ 4 ][ 4 ], net_ipv4* outIP, BOOL allowEmpty )
@@ -141,8 +141,8 @@ static void ns_load_from_netif( NS_STATE* st )
         ns_ipv4_to_octets( NET_IPV4_TO_ADDR( 192, 168, 0, 1 ), st->v4Octets[ NS_V4_FIELD_GW ] );
         ns_ipv4_to_octets( dns_addr_get(), st->v4Octets[ NS_V4_FIELD_DNS1 ] );
         ns_ipv4_to_octets( dns_addr2_get(), st->v4Octets[ NS_V4_FIELD_DNS2 ] );
-        SPrintf( st->statusLine1, "No network adapter (eth0) detected." );
-        SPrintf( st->statusLine2, "Showing OS default TCP/IPv4 settings." );
+        sprintf( st->statusLine1, "No network adapter (eth0) detected." );
+        sprintf( st->statusLine2, "Showing OS default TCP/IPv4 settings." );
         st->statusColor = NS_COLOR_ERR;
         return;
     }
@@ -158,7 +158,7 @@ static void ns_load_from_netif( NS_STATE* st )
 
     st->v6ManualIP = ( eth->cfgv6 == IF_CFG_TYPE_STATIC ) ? TRUE : FALSE;
     net_proto_ipv6_format( eth->ipv6, st->v6Text[ NS_V6_FIELD_IP ], 48 );
-    SPrintf( st->v6Text[ NS_V6_FIELD_PREFIX ], "64" );
+    sprintf( st->v6Text[ NS_V6_FIELD_PREFIX ], "64" );
     net_proto_ipv6_format( eth->gwv6, st->v6Text[ NS_V6_FIELD_GW ], 48 );
 
     char ipStr[ 20 ], gwStr[ 20 ], dnsStr[ 20 ];
@@ -166,9 +166,9 @@ static void ns_load_from_netif( NS_STATE* st )
     net_proto_ip_convert2( eth->gw, gwStr );
     net_proto_ip_convert2( dns_addr_get(), dnsStr );
 
-    SPrintf( st->statusLine1, "Active eth0: %s  GW: %s (%s)",
+    sprintf( st->statusLine1, "Active eth0: %s  GW: %s (%s)",
              ipStr, gwStr, eth->cfg == IF_CFG_TYPE_DHCP ? "DHCP" : "Static" );
-    SPrintf( st->statusLine2, "DNS: %s  |  IPv6: %s (%s)",
+    sprintf( st->statusLine2, "DNS: %s  |  IPv6: %s (%s)",
              dnsStr, st->v6Text[ NS_V6_FIELD_IP ],
              eth->cfgv6 == IF_CFG_TYPE_RADVERT ? "SLAAC" : "Static" );
     st->statusColor = NS_COLOR_OK;
@@ -181,7 +181,7 @@ static void ns_draw_text_clip( QWORD wid, int x, int y, COLOR fg, COLOR bg, cons
     if( len > maxChars ) len = maxChars;
     if( len > 127 ) len = 127;
     if( len <= 0 ) return;
-    MemCpy( buf, s, len );
+    memcpy( buf, s, len );
     buf[ len ] = '\0';
     DrawText( wid, x, y, fg, bg, buf, len );
 }
@@ -413,10 +413,10 @@ static void ns_draw( NS_STATE* st )
         {
             char llStr[ 48 ], info1[ 80 ];
             net_proto_ipv6_format( eth->ipv6_ll, llStr, sizeof( llStr ) );
-            SPrintf( info1, "Link-Local: %s/64", llStr );
+            sprintf( info1, "Link-Local: %s/64", llStr );
             ns_draw_text_clip( wid, 36, 314, NS_COLOR_TEXT, NS_COLOR_WHITE, info1, 52 );
 
-            SPrintf( info1, "Dual-Stack: AF_INET6 supports ::ffff:a.b.c.d" );
+            sprintf( info1, "Dual-Stack: AF_INET6 supports ::ffff:a.b.c.d" );
             ns_draw_text_clip( wid, 36, 338, NS_COLOR_TEXT_DIM, NS_COLOR_WHITE, info1, 52 );
         }
 
@@ -450,14 +450,14 @@ static void ns_test_connection( NS_STATE* st )
     netif_t* eth = netif_findbyname( "eth0" );
     if( !eth )
     {
-        SPrintf( st->statusLine1, "FAIL: eth0 interface not found." );
+        sprintf( st->statusLine1, "FAIL: eth0 interface not found." );
         st->statusLine2[ 0 ] = '\0';
         st->statusColor = NS_COLOR_ERR;
         return;
     }
 
-    SPrintf( st->statusLine1, "Testing gateway & DNS connectivity..." );
-    SPrintf( st->statusLine2, "Please wait..." );
+    sprintf( st->statusLine1, "Testing gateway & DNS connectivity..." );
+    sprintf( st->statusLine2, "Please wait..." );
     st->statusColor = NS_COLOR_TEXT;
     ns_draw( st );
 
@@ -483,19 +483,19 @@ static void ns_test_connection( NS_STATE* st )
 
     if( gw4_ok || gw6_ok )
     {
-        SPrintf( st->statusLine1, "CONNECTED! GW4(%s):%s(%dms) GW6:%s(%dms)",
+        sprintf( st->statusLine1, "CONNECTED! GW4(%s):%s(%dms) GW6:%s(%dms)",
                  gw4Str, gw4_ok ? "OK" : "NO", gw4_ms,
                  gw6_ok ? "OK" : "NO", gw6_ms );
         if( dns_ok )
-            SPrintf( st->statusLine2, "Internet DNS(%s) OK -> example.com=%s", dnsStr, resStr );
+            sprintf( st->statusLine2, "Internet DNS(%s) OK -> example.com=%s", dnsStr, resStr );
         else
-            SPrintf( st->statusLine2, "LAN Gateway reachable | DNS(%s): timeout/offline", dnsStr );
+            sprintf( st->statusLine2, "LAN Gateway reachable | DNS(%s): timeout/offline", dnsStr );
         st->statusColor = NS_COLOR_OK;
     }
     else
     {
-        SPrintf( st->statusLine1, "UNREACHABLE: GW4(%s) & GW6 ping failed", gw4Str );
-        SPrintf( st->statusLine2, "Check IP/Mask/Gateway or switch to DHCP." );
+        sprintf( st->statusLine1, "UNREACHABLE: GW4(%s) & GW6 ping failed", gw4Str );
+        sprintf( st->statusLine2, "Check IP/Mask/Gateway or switch to DHCP." );
         st->statusColor = NS_COLOR_ERR;
     }
 }
@@ -506,7 +506,7 @@ static void ns_apply_and_connect( NS_STATE* st )
     netif_t* eth = netif_findbyname( "eth0" );
     if( !eth )
     {
-        SPrintf( st->statusLine1, "Error: Network interface eth0 not found." );
+        sprintf( st->statusLine1, "Error: Network interface eth0 not found." );
         st->statusColor = NS_COLOR_ERR;
         return;
     }
@@ -516,15 +516,15 @@ static void ns_apply_and_connect( NS_STATE* st )
         /* Apply IPv4 Configuration */
         if( !st->v4ManualIP )
         {
-            SPrintf( st->statusLine1, "Requesting IPv4 lease via DHCP..." );
-            SPrintf( st->statusLine2, "Sending DISCOVER / REQUEST on eth0..." );
+            sprintf( st->statusLine1, "Requesting IPv4 lease via DHCP..." );
+            sprintf( st->statusLine2, "Sending DISCOVER / REQUEST on eth0..." );
             st->statusColor = NS_COLOR_TEXT;
             ns_draw( st );
 
             int r = dhcp_config_if( eth );
             if( r != 0 )
             {
-                SPrintf( st->statusLine1, "DHCP failed (err=%d). Keeping previous IP.", r );
+                sprintf( st->statusLine1, "DHCP failed (err=%d). Keeping previous IP.", r );
                 st->statusColor = NS_COLOR_ERR;
                 return;
             }
@@ -549,31 +549,31 @@ static void ns_apply_and_connect( NS_STATE* st )
             net_ipv4 ip = 0, mask = 0, gw = 0, dns1 = 0, dns2 = 0;
             if( !ns_octets_to_ipv4( st->v4Octets[ NS_V4_FIELD_IP ], &ip, FALSE ) || ip == 0 )
             {
-                SPrintf( st->statusLine1, "Invalid IPv4 address (each octet 0..255)." );
+                sprintf( st->statusLine1, "Invalid IPv4 address (each octet 0..255)." );
                 st->statusColor = NS_COLOR_ERR;
                 return;
             }
             if( !ns_octets_to_ipv4( st->v4Octets[ NS_V4_FIELD_MASK ], &mask, FALSE ) || mask == 0 )
             {
-                SPrintf( st->statusLine1, "Invalid Subnet mask (ex: 255.255.255.0)." );
+                sprintf( st->statusLine1, "Invalid Subnet mask (ex: 255.255.255.0)." );
                 st->statusColor = NS_COLOR_ERR;
                 return;
             }
             if( !ns_octets_to_ipv4( st->v4Octets[ NS_V4_FIELD_GW ], &gw, TRUE ) )
             {
-                SPrintf( st->statusLine1, "Invalid Default gateway address." );
+                sprintf( st->statusLine1, "Invalid Default gateway address." );
                 st->statusColor = NS_COLOR_ERR;
                 return;
             }
             if( !ns_octets_to_ipv4( st->v4Octets[ NS_V4_FIELD_DNS1 ], &dns1, TRUE ) )
             {
-                SPrintf( st->statusLine1, "Invalid Preferred DNS server address." );
+                sprintf( st->statusLine1, "Invalid Preferred DNS server address." );
                 st->statusColor = NS_COLOR_ERR;
                 return;
             }
             if( !ns_octets_to_ipv4( st->v4Octets[ NS_V4_FIELD_DNS2 ], &dns2, TRUE ) )
             {
-                SPrintf( st->statusLine1, "Invalid Alternate DNS server address." );
+                sprintf( st->statusLine1, "Invalid Alternate DNS server address." );
                 st->statusColor = NS_COLOR_ERR;
                 return;
             }
@@ -593,8 +593,8 @@ static void ns_apply_and_connect( NS_STATE* st )
             net_proto_ip_convert2( gw, gwStr );
             net_proto_ip_convert2( dns_addr_get(), dnsStr );
 
-            SPrintf( st->statusLine1, "Applied Static IPv4: %s  GW: %s", ipStr, gwStr );
-            SPrintf( st->statusLine2, "Preferred DNS: %s  Alt DNS applied.", dnsStr );
+            sprintf( st->statusLine1, "Applied Static IPv4: %s  GW: %s", ipStr, gwStr );
+            sprintf( st->statusLine2, "Preferred DNS: %s  Alt DNS applied.", dnsStr );
             st->statusColor = NS_COLOR_OK;
 
             if( st->validateOnApply )
@@ -606,7 +606,7 @@ static void ns_apply_and_connect( NS_STATE* st )
         /* Apply IPv6 Configuration */
         if( !st->v6ManualIP )
         {
-            SPrintf( st->statusLine1, "Sending IPv6 Router Solicitation (SLAAC)..." );
+            sprintf( st->statusLine1, "Sending IPv6 Router Solicitation (SLAAC)..." );
             st->statusLine2[ 0 ] = '\0';
             st->statusColor = NS_COLOR_TEXT;
             ns_draw( st );
@@ -629,7 +629,7 @@ static void ns_apply_and_connect( NS_STATE* st )
 
             if( !net_proto_ipv6_convert( ip6, st->v6Text[ NS_V6_FIELD_IP ] ) )
             {
-                SPrintf( st->statusLine1, "Invalid IPv6 address format (ex: fec0::10)." );
+                sprintf( st->statusLine1, "Invalid IPv6 address format (ex: fec0::10)." );
                 st->statusColor = NS_COLOR_ERR;
                 return;
             }
@@ -637,7 +637,7 @@ static void ns_apply_and_connect( NS_STATE* st )
             {
                 if( !net_proto_ipv6_convert( gw6, st->v6Text[ NS_V6_FIELD_GW ] ) )
                 {
-                    SPrintf( st->statusLine1, "Invalid IPv6 gateway format (ex: fec0::2)." );
+                    sprintf( st->statusLine1, "Invalid IPv6 gateway format (ex: fec0::2)." );
                     st->statusColor = NS_COLOR_ERR;
                     return;
                 }
@@ -651,8 +651,8 @@ static void ns_apply_and_connect( NS_STATE* st )
             char v6s[ 48 ], gws[ 48 ];
             net_proto_ipv6_format( ip6, v6s, sizeof( v6s ) );
             net_proto_ipv6_format( gw6, gws, sizeof( gws ) );
-            SPrintf( st->statusLine1, "Applied Static IPv6: %s", v6s );
-            SPrintf( st->statusLine2, "IPv6 Default Gateway: %s", gws );
+            sprintf( st->statusLine1, "Applied Static IPv6: %s", v6s );
+            sprintf( st->statusLine2, "IPv6 Default Gateway: %s", gws );
             st->statusColor = NS_COLOR_OK;
 
             if( st->validateOnApply )
@@ -710,7 +710,7 @@ static void ns_handle_key( NS_STATE* st, BYTE key )
                 /* Clamp to 255 & auto-advance after 3 digits */
                 if( atoi( cell ) > 255 )
                 {
-                    SPrintf( cell, "255" );
+                    sprintf( cell, "255" );
                 }
                 if( strlen( cell ) >= 3 )
                     ns_advance_v4_focus( st, +1 );
@@ -807,14 +807,14 @@ void NetworkSettingsTask( void )
 {
     if( IsGraphicMode() == FALSE )
     {
-        Printf( "Network Settings requires GUI mode.\n" );
+        printf( "Network Settings requires GUI mode.\n" );
         return;
     }
 
     NS_STATE* st = ( NS_STATE* ) AllocateMemory( sizeof( NS_STATE ) );
     if( !st )
         return;
-    MemSet( st, 0, sizeof( NS_STATE ) );
+    memset( st, 0, sizeof( NS_STATE ) );
     st->activeTab = 0;
     st->validateOnApply = TRUE;
     st->v4FocusField = -1;

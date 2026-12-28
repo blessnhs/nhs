@@ -81,7 +81,7 @@ I915_KBL_STATE* I915_KBL_GetMutableState(void)
 
 BOOL I915_KBL_Init(void)
 {
-    MemSet(&gs_i915, 0, sizeof(gs_i915));
+    memset(&gs_i915, 0, sizeof(gs_i915));
 
     /* Find exact target GPU: Intel UHD Graphics 620 (Kaby Lake-R, 8086:5917) */
     pciDev_t* dev = pcidev_find(I915_VENDOR_INTEL, I915_DEVID_KBL_UHD620);
@@ -166,7 +166,7 @@ BOOL I915_KBL_Init(void)
     if (scratchRaw)
     {
         QWORD scratchPhys = (((QWORD)(uintptr_t)scratchRaw) + 4095ULL) & ~4095ULL;
-        MemSet((void*)(uintptr_t)scratchPhys, 0, 4096);
+        memset((void*)(uintptr_t)scratchPhys, 0, 4096);
         I915_KBL_GGTTWrite((DWORD)I915_KBL_SCRATCH_PTE_IDX, scratchPhys, I915_GGTT_PTE_PRESENT);
         gs_i915.ggttScratchReadback = I915_KBL_GGTTRead((DWORD)I915_KBL_SCRATCH_PTE_IDX);
         gs_i915.ggttProbeOk = ((gs_i915.ggttScratchReadback & 0x000FFFFFFFFFF001ULL) ==

@@ -1,7 +1,7 @@
 #ifndef RING_H
 #define RING_H
 
-#include "../types.h"
+#include "../Types.h"
 
 // single linked list element
 typedef struct slelement slelement_t;

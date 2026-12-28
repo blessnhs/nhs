@@ -35,9 +35,9 @@
 #include "fat_write.h"
 #include "fat_string.h"
 #include "fat_misc.h"
-#include "../utility.h"
-#include "../usb/devicemanager.h"
-#include "../storage/ahci.h"
+#include "../Utility.h"
+#include "../USB/devicemanager.h"
+#include "../STORAGE/ahci.h"
 #include "../FS/blockdev.h"
 
 int usb_diskio_read (uint32 sector, uint8 *buffer, uint32 sector_count)
@@ -77,7 +77,7 @@ int ahci_diskio_read (uint32 sector, uint8 *buffer, uint32 sector_count)
    disk_t *disk = GetDisk(0);
    if(disk == 0)
    {
-	   Printf("cant found ahci_disk_read \n");
+	   printf("cant found ahci_disk_read \n");
 	   return -1;
    }
 
@@ -89,7 +89,7 @@ int ahci_diskio_write(uint32 sector, uint8 *buffer, uint32 sector_count)
    disk_t *disk = GetDisk(0);
    if(disk == 0)
    {
-	   Printf("cant found ahci_disk_write \n");
+	   printf("cant found ahci_disk_write \n");
 	   return -1;
    }
 

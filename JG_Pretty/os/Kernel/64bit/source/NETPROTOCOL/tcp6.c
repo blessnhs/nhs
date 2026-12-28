@@ -15,12 +15,12 @@
 #include "checksum.h"
 #include "socket.h"
 #include "../Synchronization.h"
-#include "../errno.h"
+#include "../Errno.h"
 #include "fd.h"
 #include "file.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
-#include "../task.h"
+#include "../Task.h"
 
 static MUTEX mutex_tcp6_accept;
 static MUTEX mutex_tcp6_read_cache;

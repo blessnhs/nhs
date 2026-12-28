@@ -903,14 +903,14 @@ char keyToASCII(KEY_t key)
         switch (retchar)
         {
         case 'f': // Taking a screenshot (Floppy)
-            Printf("Save screenshot to Floppy.");
+            printf("Save screenshot to Floppy.");
             break;
         case 'u': // Taking a screenshot (USB)
-            Printf("Save screenshot to USB.");
+            printf("Save screenshot to USB.");
             break;
 #ifdef _ENABLE_HDD_
         case 'h': // Taking a screenshot (HDD)
-            Printf("Save screenshot to HDD.");
+            printf("Save screenshot to HDD.");
             break;
 #endif
         }

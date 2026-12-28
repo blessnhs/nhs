@@ -53,7 +53,7 @@ QWORD GetIOAPICBaseAddressOfISA( void )
 void SetIOAPICRedirectionEntry( IOREDIRECTIONTABLE* pstEntry, BYTE bAPICID,
         BYTE bInterruptMask, BYTE bFlagsAndDeliveryMode, BYTE bVector )
 {
-    MemSet( pstEntry, 0, sizeof( IOREDIRECTIONTABLE ) );
+    memset( pstEntry, 0, sizeof( IOREDIRECTIONTABLE ) );
     
     pstEntry->bDestination = bAPICID;
     pstEntry->bFlagsAndDeliveryMode = bFlagsAndDeliveryMode;
@@ -184,7 +184,7 @@ void InitializeIORedirectionTable( void )
     //==========================================================================
     // I/O APIC를 관리하는 자료구조를 초기화
     //==========================================================================
-    MemSet( &gs_stIOAPICManager, 0, sizeof( gs_stIOAPICManager ) );
+    memset( &gs_stIOAPICManager, 0, sizeof( gs_stIOAPICManager ) );
     
     // I/O APIC의 메모리 맵 I/O 어드레스 저장, 아래 함수에서 내부적으로 처리함
     GetIOAPICBaseAddressOfISA();
@@ -361,11 +361,11 @@ void PrintIRQToINTINMap( void )
 {
     int i;
     
-    Printf( "=========== IRQ To I/O APIC INT IN Mapping Table ===========\n" );
+    printf( "=========== IRQ To I/O APIC INT IN Mapping Table ===========\n" );
     
     for( i = 0 ; i < IOAPIC_MAXIRQTOINTINMAPCOUNT ; i++ )
     {
-        Printf( "IRQ[%d] -> INTIN [%d]\n", i, gs_stIOAPICManager.vbIRQToINTINMap[ i ] );
+        printf( "IRQ[%d] -> INTIN [%d]\n", i, gs_stIOAPICManager.vbIRQToINTINMap[ i ] );
     }
 }
 

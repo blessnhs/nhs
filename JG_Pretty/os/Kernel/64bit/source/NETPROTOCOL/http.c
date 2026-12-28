@@ -104,7 +104,7 @@ static DWORD http_decode_chunked( BYTE* buf, DWORD len )
         if( r < len && buf[ r ] == '\n' ) r++;
         if( !hasDigit || chunkSz == 0 ) break;
         if( r + chunkSz > len ) chunkSz = len - r;
-        if( w != r ) MemCpy( buf + w, buf + r, ( int ) chunkSz );
+        if( w != r ) memcpy( buf + w, buf + r, ( int ) chunkSz );
         w += chunkSz;
         r += chunkSz;
         if( r < len && buf[ r ] == '\r' ) r++;
@@ -139,10 +139,10 @@ static BOOL http_get_once( const char* url, HTTP_RESPONSE* resp, DWORD timeoutMs
         hostent* he = gethostbyname( host );
         if( !he || !he->h_addr )
         {
-            SPrintf( resp->errorMsg, "DNS lookup failed for '%s'", host );
+            sprintf( resp->errorMsg, "DNS lookup failed for '%s'", host );
             return FALSE;
         }
-        MemCpy( &ip4, he->h_addr, 4 );
+        memcpy( &ip4, he->h_addr, 4 );
     }
 
     int fd = socket( AF_INET, SOCK_STREAM, 0 );
@@ -153,7 +153,7 @@ static BOOL http_get_once( const char* url, HTTP_RESPONSE* resp, DWORD timeoutMs
     }
 
     sockaddr_in sa;
-    MemSet( &sa, 0, sizeof( sa ) );
+    memset( &sa, 0, sizeof( sa ) );
     sa.sin_family = AF_INET;
     sa.sin_port = htons( port );
     sa.sin_addr = ip4;
@@ -161,20 +161,20 @@ static BOOL http_get_once( const char* url, HTTP_RESPONSE* resp, DWORD timeoutMs
     if( connect( fd, ( sockaddr* ) &sa, sizeof( sa ) ) != 0 )
     {
         sclose( fd );
-        SPrintf( resp->errorMsg, "TCP connect failed: %s:%d", host, ( int ) port );
+        sprintf( resp->errorMsg, "TCP connect failed: %s:%d", host, ( int ) port );
         return FALSE;
     }
 
     // Build HTTP/1.1 GET request
     char req[ 640 ];
     if( port == 80 )
-        SPrintf( req, "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: JG-OS-Browser/1.0\r\nAccept: text/html,*/*\r\nConnection: close\r\n\r\n",
+        sprintf( req, "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: JG-OS-Browser/1.0\r\nAccept: text/html,*/*\r\nConnection: close\r\n\r\n",
                  path, host );
     else
-        SPrintf( req, "GET %s HTTP/1.1\r\nHost: %s:%d\r\nUser-Agent: JG-OS-Browser/1.0\r\nAccept: text/html,*/*\r\nConnection: close\r\n\r\n",
+        sprintf( req, "GET %s HTTP/1.1\r\nHost: %s:%d\r\nUser-Agent: JG-OS-Browser/1.0\r\nAccept: text/html,*/*\r\nConnection: close\r\n\r\n",
                  path, host, ( int ) port );
 
-    int reqLen = kStrLen( req );
+    int reqLen = strlen( req );
     int sent = 0;
     while( sent < reqLen )
     {
@@ -337,7 +337,7 @@ static BOOL http_get_once( const char* url, HTTP_RESPONSE* resp, DWORD timeoutMs
         http_strncpy( resp->errorMsg, "Out of memory storing response body", sizeof( resp->errorMsg ) );
         return FALSE;
     }
-    if( bodyLen > 0 ) MemCpy( resp->body, raw + bodyStart, ( int ) bodyLen );
+    if( bodyLen > 0 ) memcpy( resp->body, raw + bodyStart, ( int ) bodyLen );
     resp->body[ bodyLen ] = '\0';
     resp->bodyLen = bodyLen;
     FreeMemory( raw );
@@ -352,7 +352,7 @@ static BOOL http_get_once( const char* url, HTTP_RESPONSE* resp, DWORD timeoutMs
 BOOL HTTP_Get( const char* url, HTTP_RESPONSE* resp, DWORD timeoutMs )
 {
     if( !url || !resp ) return FALSE;
-    MemSet( resp, 0, sizeof( HTTP_RESPONSE ) );
+    memset( resp, 0, sizeof( HTTP_RESPONSE ) );
     if( timeoutMs == 0 ) timeoutMs = 6000;
 
     char curUrl[ 256 ];
@@ -361,7 +361,7 @@ BOOL HTTP_Get( const char* url, HTTP_RESPONSE* resp, DWORD timeoutMs )
     for( int hop = 0 ; hop <= HTTP_MAX_REDIRECTS ; hop++ )
     {
         HTTP_FreeResponse( resp );
-        MemSet( resp, 0, sizeof( HTTP_RESPONSE ) );
+        memset( resp, 0, sizeof( HTTP_RESPONSE ) );
         if( !http_get_once( curUrl, resp, timeoutMs ) )
             return FALSE;
 
@@ -380,8 +380,8 @@ BOOL HTTP_Get( const char* url, HTTP_RESPONSE* resp, DWORD timeoutMs )
                 WORD pt = 80;
                 if( HTTP_ParseURL( curUrl, h, sizeof( h ), &pt, p, sizeof( p ) ) )
                 {
-                    if( pt == 80 ) SPrintf( curUrl, "http://%s%s", h, resp->location );
-                    else SPrintf( curUrl, "http://%s:%d%s", h, ( int ) pt, resp->location );
+                    if( pt == 80 ) sprintf( curUrl, "http://%s%s", h, resp->location );
+                    else sprintf( curUrl, "http://%s:%d%s", h, ( int ) pt, resp->location );
                     continue;
                 }
             }
@@ -416,7 +416,7 @@ BOOL HTTP_DownloadToFile( const char* url, const char* vfsPath, int* outStatus,
     if( outBytes ) *outBytes = resp.bodyLen;
     BOOL ok = VFS_WriteFile( vfsPath, resp.body, resp.bodyLen );
     if( !ok && errBuf && errCap > 0 )
-        SPrintf( errBuf, "VFS_WriteFile failed for '%s'", vfsPath );
+        sprintf( errBuf, "VFS_WriteFile failed for '%s'", vfsPath );
     HTTP_FreeResponse( &resp );
     return ok;
 }

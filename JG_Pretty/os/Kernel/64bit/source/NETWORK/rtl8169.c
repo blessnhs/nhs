@@ -195,9 +195,9 @@ static void rtl_update_info_string(void)
     BOOL up = rtl8169_isLinkUp();
     DWORD spd = rtl8169_getSpeedMbps();
     if (up)
-        SPrintf(gs_rtlInfo, "%s MAC=%s [%dMbps UP]", gs_rtlChipName, macStr, (int)spd);
+        sprintf(gs_rtlInfo, "%s MAC=%s [%dMbps UP]", gs_rtlChipName, macStr, (int)spd);
     else
-        SPrintf(gs_rtlInfo, "%s MAC=%s [LINK DOWN]", gs_rtlChipName, macStr);
+        sprintf(gs_rtlInfo, "%s MAC=%s [LINK DOWN]", gs_rtlChipName, macStr);
 }
 
 BOOL rtl8169_isLinkUp(void)
@@ -246,10 +246,10 @@ static unsigned rtl_net_write(char* buf, unsigned len)
     }
 
     unsigned sendLen = len;
-    MemCpy(gs_rtlTxBufs[idx], buf, (int)len);
+    memcpy(gs_rtlTxBufs[idx], buf, (int)len);
     if (sendLen < 60)
     {
-        MemSet(gs_rtlTxBufs[idx] + sendLen, 0, (int)(60 - sendLen));
+        memset(gs_rtlTxBufs[idx] + sendLen, 0, (int)(60 - sendLen));
         sendLen = 60;
     }
 
@@ -399,7 +399,7 @@ static void* rtl_alloc_aligned(size_t sz, size_t align)
     BYTE* raw = (BYTE*)AllocateMemory(sz + align);
     if (!raw) return NULL;
     void* aligned = (void*)(((QWORD)raw + (QWORD)(align - 1)) & ~(QWORD)(align - 1));
-    MemSet(aligned, 0, (int)sz);
+    memset(aligned, 0, (int)sz);
     return aligned;
 }
 
@@ -516,7 +516,7 @@ BOOL rtl8169_installDevice(pciDev_t* pciDev)
         gs_rtlMac[i] = rtl_rd8(RTL_REG_IDR0 + (DWORD)i);
     if (!rtl_is_valid_mac(gs_rtlMac) && rtl_is_valid_mac(savedMac))
     {
-        MemCpy(gs_rtlMac, savedMac, 6);
+        memcpy(gs_rtlMac, savedMac, 6);
         rtl_wr8(RTL_REG_9346CR, 0xC0);
         for (int i = 0; i < 6; i++)
             rtl_wr8(RTL_REG_IDR0 + (DWORD)i, gs_rtlMac[i]);
@@ -636,7 +636,7 @@ BOOL rtl8169_installDevice(pciDev_t* pciDev)
                (QWORD)rtl_rx_poll_task, TASK_LOADBALANCINGID);
 
     rtl_update_info_string();
-    Printf("[NET] %s ready (dev=0x%X xid=0x%X MMIO=0x%Q)\n",
+    printf("[NET] %s ready (dev=0x%X xid=0x%X MMIO=0x%Q)\n",
            gs_rtlInfo, (DWORD)gs_rtlDevId, gs_rtlXid, mmioBase);
     DebugLog_Write("NET", "RTL_READY %s dev=0x%X xid=0x%X mmio=0x%Q irq=%u physt=0x%X",
                    gs_rtlInfo, (DWORD)gs_rtlDevId, gs_rtlXid, mmioBase,

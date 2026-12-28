@@ -17,7 +17,7 @@
 #include "Utility.h"
 #include "JPEG.h"
 #include "GPU/i915_kbl.h"
-#include "fat32/fat_filelib.h"
+#include "FAT32/fat_filelib.h"
 // GUI 시스템 관련 자료구조
 static WINDOWPOOLMANAGER gs_stWindowPoolManager;
 // 윈도우 매니저 관련 자료구조
@@ -345,13 +345,13 @@ static void InitializeWindowPool( void )
     void* pvWindowPoolAddress;
     
     // 자료구조 초기화
-    MemSet( &gs_stWindowPoolManager, 0, sizeof( gs_stWindowPoolManager ) );
+    memset( &gs_stWindowPoolManager, 0, sizeof( gs_stWindowPoolManager ) );
     
     // 윈도우 풀의 메모리를 할당
     pvWindowPoolAddress = ( void* ) AllocateMemory( sizeof( WINDOW ) * WINDOW_MAXCOUNT );
     if( pvWindowPoolAddress == NULL )
     {
-        Printf( "Window Pool Allocate Fail\n" );
+        printf( "Window Pool Allocate Fail\n" );
         while( 1 )
         {
             ;
@@ -360,7 +360,7 @@ static void InitializeWindowPool( void )
     
     // 윈도우 풀의 어드레스를 지정하고 초기화
     gs_stWindowPoolManager.pstStartAddress = ( WINDOW* ) pvWindowPoolAddress;
-    MemSet( pvWindowPoolAddress, 0, sizeof( WINDOW ) * WINDOW_MAXCOUNT );
+    memset( pvWindowPoolAddress, 0, sizeof( WINDOW ) * WINDOW_MAXCOUNT );
 
     // 윈도우 풀에 ID를 할당
     for( i = 0 ; i < WINDOW_MAXCOUNT ; i++ )
@@ -442,7 +442,7 @@ static void FreeWindow( QWORD qwID )
     Lock( &( gs_stWindowPoolManager.stLock ) );
     
     // 윈도우 자료구조를 초기화하고 ID 설정
-    MemSet( &( gs_stWindowPoolManager.pstStartAddress[ i ] ), 0, sizeof( WINDOW ) );
+    memset( &( gs_stWindowPoolManager.pstStartAddress[ i ] ), 0, sizeof( WINDOW ) );
     gs_stWindowPoolManager.pstStartAddress[ i ].stLink.qwID = i;
 
     // 사용 중인 자료구조의 개수를 감소
@@ -667,7 +667,7 @@ void InitializeGUISystem( void )
         EVENTQUEUE_WNIDOWMANAGERMAXCOUNT );
     if( pstEventBuffer == NULL )
     {
-        Printf( "Window Manager Event Queue Allocate Fail\n" );
+        printf( "Window Manager Event Queue Allocate Fail\n" );
         while( 1 )
         {
             ;
@@ -683,7 +683,7 @@ void InitializeGUISystem( void )
         iScreenHeight + 7 ) / 8 );
     if( gs_stWindowManager.pbDrawBitmap == NULL )
     {
-        Printf( "Draw Bitmap Allocate Fail\n" );
+        printf( "Draw Bitmap Allocate Fail\n" );
         while( 1 )
         {
             ;
@@ -698,7 +698,7 @@ void InitializeGUISystem( void )
     // 윈도우 크기 변경 정보를 초기화
     gs_stWindowManager.bWindowResizeMode = FALSE;
     gs_stWindowManager.qwResizingWindowID = WINDOW_INVALIDID;
-    MemSet( &( gs_stWindowManager.stResizingWindowArea ), 0, sizeof( RECT ) );
+    memset( &( gs_stWindowManager.stResizingWindowArea ), 0, sizeof( RECT ) );
 
     //--------------------------------------------------------------------------
     // 배경 윈도우 생성
@@ -752,7 +752,7 @@ QWORD GetBackgroundWindowID( void )
  */
 void GetScreenArea( RECT* pstScreenArea )
 {
-    MemCpy( pstScreenArea, &( gs_stWindowManager.stScreenArea ), sizeof( RECT ) );
+    memcpy( pstScreenArea, &( gs_stWindowManager.stScreenArea ), sizeof( RECT ) );
 }
 
 void GetPhysicalDisplayResolution( int* piWidth, int* piHeight )
@@ -834,7 +834,7 @@ BOOL SetDisplayResolution( int iWidth, int iHeight )
             FreeMemory( pbNewBitmap );
             return FALSE;
         }
-        MemSet( pdwNewFB, 0, ( QWORD ) iWidth * ( QWORD ) iHeight * sizeof( DWORD ) );
+        memset( pdwNewFB, 0, ( QWORD ) iWidth * ( QWORD ) iHeight * sizeof( DWORD ) );
     }
 
     BYTE*  pbOldBitmap = NULL;
@@ -981,7 +981,7 @@ QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
     pstWindow->stArea.iY2 = iY + iHeight - 1;
     
     // 윈도우 제목 저장
-    MemCpy( pstWindow->vcWindowTitle, pcTitle, WINDOW_TITLEMAXLENGTH );
+    memcpy( pstWindow->vcWindowTitle, pcTitle, WINDOW_TITLEMAXLENGTH );
     pstWindow->vcWindowTitle[ WINDOW_TITLEMAXLENGTH ] = '\0';
 
     // 윈도우 화면 버퍼와 이벤트 큐에서 사용할 이벤트 자료구조 풀을 생성
@@ -1087,7 +1087,7 @@ BOOL DeleteWindow( QWORD qwWindowID )
     }
 
     // 윈도우를 삭제하기 전에 영역을 저장해둠
-    MemCpy( &stArea, &( pstWindow->stArea ), sizeof( RECT ) );
+    memcpy( &stArea, &( pstWindow->stArea ), sizeof( RECT ) );
 
     // 윈도우 리스트에서 마지막 윈도우, 즉 최상위 윈도우를 반환
     qwActiveWindowID = GetTopWindowID();
@@ -1301,7 +1301,7 @@ static void CopyRowToFB( void* pvDst, const void* pvSrc, int iBytes )
         int head = ( int )( ( 16ULL - ( ( QWORD ) d & 15ULL ) ) & 15ULL );
         if( head > 0 )
         {
-            MemCpy( d, s, head );
+            memcpy( d, s, head );
             d += head;
             s += head;
             left -= head;
@@ -1325,7 +1325,7 @@ static void CopyRowToFB( void* pvDst, const void* pvSrc, int iBytes )
         }
     }
     if( left > 0 )
-        MemCpy( d, s, left );
+        memcpy( d, s, left );
 }
 
 BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
@@ -1355,8 +1355,8 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
     // 업데이트할 영역과 겹치는 윈도우를 찾아 비디오 메모리로 전송
     //--------------------------------------------------------------------------
     // 화면에 업데이트할 영역을 기록할 공간을 초기화
-    MemSet( viLargestOverlappedAreaSize, 0, sizeof( viLargestOverlappedAreaSize ) );
-    MemSet( vstLargestOverlappedArea, 0, sizeof( vstLargestOverlappedArea ) );
+    memset( viLargestOverlappedAreaSize, 0, sizeof( viLargestOverlappedAreaSize ) );
+    memset( vstLargestOverlappedArea, 0, sizeof( vstLargestOverlappedArea ) );
 
     // 동기화 처리
     Lock( &( gs_stWindowManager.stLock ) );
@@ -1467,7 +1467,7 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
             // 교체하여 영역 크기 순으로 10개를 유지
             if( iMinAreaSize < iTempOverlappedAreaSize )
             {
-                MemCpy( &( vstLargestOverlappedArea[ iMinAreaIndex ] ), 
+                memcpy( &( vstLargestOverlappedArea[ iMinAreaIndex ] ), 
                          &stTempOverlappedArea, sizeof( RECT ) );
                 viLargestOverlappedAreaSize[ iMinAreaIndex ] = iTempOverlappedAreaSize;
             }
@@ -1611,7 +1611,7 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
                     if( dwPixelFormat != UEFI_PIXELFORMAT_RGBX8888 )
                     {
                         // 32비트 TrueColor 직접 64비트 단위 벌크 전송 (변환 오버헤드 0)
-                        MemCpy( pdwCurrentVideoMemoryAddress, pstCurrentWindowBufferAddress,
+                        memcpy( pdwCurrentVideoMemoryAddress, pstCurrentWindowBufferAddress,
                                 iPixelCount * ( int ) sizeof( DWORD ) );
                     }
                     else
@@ -1625,7 +1625,7 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
 
                     pdwCurrentVideoMemoryAddress += iPixelCount;
                     pstCurrentWindowBufferAddress += iPixelCount;
-                    MemSet( pstDrawBitmap->pbBitmap + iByteOffset, 0x00, iBulkCount );
+                    memset( pstDrawBitmap->pbBitmap + iByteOffset, 0x00, iBulkCount );
 
                     iOffsetX += iPixelCount;
                     iByteOffset += iBulkCount;
@@ -1724,7 +1724,7 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
 
                 pwCurrentVideoMemoryAddress += iPixelCount;
                 pstCurrentWindowBufferAddress += iPixelCount;
-                MemSet( pstDrawBitmap->pbBitmap + iByteOffset, 0x00, iBulkCount );
+                memset( pstDrawBitmap->pbBitmap + iByteOffset, 0x00, iBulkCount );
 
                 iOffsetX += iPixelCount;
                 iByteOffset += iBulkCount;
@@ -1829,7 +1829,7 @@ QWORD FindWindowByTitle( const char* pcTitle )
     int iTitleLength;
 
     qwWindowID = WINDOW_INVALIDID;
-    iTitleLength = kStrLen( pcTitle );
+    iTitleLength = strlen( pcTitle );
     
     // 동기화 처리
     Lock( &( gs_stWindowManager.stLock ) );
@@ -1839,8 +1839,8 @@ QWORD FindWindowByTitle( const char* pcTitle )
     while( pstWindow != NULL )
     {
         // 윈도우 제목이 일치하면 루프를 나가서 일치하는 윈도우의 ID를 반환
-        if( ( kStrLen( pstWindow->vcWindowTitle ) == iTitleLength ) &&
-            ( MemCmp( pstWindow->vcWindowTitle, pcTitle, iTitleLength ) == 0 ) )
+        if( ( strlen( pstWindow->vcWindowTitle ) == iTitleLength ) &&
+            ( memcmp( pstWindow->vcWindowTitle, pcTitle, iTitleLength ) == 0 ) )
         {
             qwWindowID = pstWindow->stLink.qwID;
             break;
@@ -2148,7 +2148,7 @@ BOOL MoveWindow( QWORD qwWindowID, int iX, int iY )
     }
     
     // 이전에 윈도우가 있던 곳을 저장
-    MemCpy( &stPreviousArea, &( pstWindow->stArea ), sizeof( RECT ) );
+    memcpy( &stPreviousArea, &( pstWindow->stArea ), sizeof( RECT ) );
 
     // 높이와 너비 계산하여 현재 윈도우 위치를 변경
     iWidth = GetRectangleWidth( &stPreviousArea );
@@ -2254,7 +2254,7 @@ BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight )
     FreeMemory( pstOldWindowBuffer );
     
     // 윈도우 크기 정보를 저장하고 새로운 크기로 변경
-    MemCpy( &stPreviousArea, &( pstWindow->stArea ), sizeof( RECT ) );
+    memcpy( &stPreviousArea, &( pstWindow->stArea ), sizeof( RECT ) );
     pstWindow->stArea.iX1 = iX;
     pstWindow->stArea.iY1 = iY;
     pstWindow->stArea.iX2 = iX + iWidth - 1;
@@ -2558,7 +2558,7 @@ int GetWindowListSnapshot( WINDOW_SNAPSHOT* pstOut, int iMaxCount )
             pstOut[ iCount ].qwWindowID = wid;
             pstOut[ iCount ].dwFlags = pstW->dwFlags;
             pstOut[ iCount ].bIsTop = ( wid == qwTopAppID ) ? TRUE : FALSE;
-            MemCpy( pstOut[ iCount ].vcTitle, pstW->vcWindowTitle, WINDOW_TITLEMAXLENGTH );
+            memcpy( pstOut[ iCount ].vcTitle, pstW->vcWindowTitle, WINDOW_TITLEMAXLENGTH );
             pstOut[ iCount ].vcTitle[ WINDOW_TITLEMAXLENGTH ] = '\0';
             iCount++;
         }
@@ -2588,7 +2588,7 @@ BOOL GetWindowArea( QWORD qwWindowID, RECT* pstArea )
     }
 
     // 윈도우 영역을 복사해서 반환
-    MemCpy( pstArea, &( pstWindow->stArea ), sizeof( RECT ) );
+    memcpy( pstArea, &( pstWindow->stArea ), sizeof( RECT ) );
     
     // 동기화 처리
     Unlock( &( pstWindow->stLock ) );
@@ -2724,7 +2724,7 @@ BOOL UpdateScreenByWindowArea( QWORD qwWindowID, const RECT* pstArea )
     // 이벤트 자료구조를 채움. 윈도우 ID와 윈도우 내부 영역을 저장
     stEvent.qwType = EVENT_WINDOWMANAGER_UPDATESCREENBYWINDOWAREA;
     stEvent.stWindowEvent.qwWindowID = qwWindowID;
-    MemCpy( &( stEvent.stWindowEvent.stArea ), pstArea, sizeof( RECT ) );
+    memcpy( &( stEvent.stWindowEvent.stArea ), pstArea, sizeof( RECT ) );
     
     return SendEventToWindowManager( &stEvent );  
 }
@@ -2740,7 +2740,7 @@ BOOL UpdateScreenByScreenArea( const RECT* pstArea )
     // 이벤트 자료구조를 채움. 윈도우 ID와 화면 영역을 저장
     stEvent.qwType = EVENT_WINDOWMANAGER_UPDATESCREENBYSCREENAREA;
     stEvent.stWindowEvent.qwWindowID = WINDOW_INVALIDID;
-    MemCpy( &( stEvent.stWindowEvent.stArea ), pstArea, sizeof( RECT ) );
+    memcpy( &( stEvent.stWindowEvent.stArea ), pstArea, sizeof( RECT ) );
     
     return SendEventToWindowManager( &stEvent );  
 }
@@ -2874,7 +2874,7 @@ BOOL SetMouseEvent( QWORD qwWindowID, QWORD qwEventType, int iMouseX, int iMouse
         pstEvent->stMouseEvent.bButtonStatus = bButtonStatus;
         pstEvent->stMouseEvent.iWheelDelta = 0;
         // 마우스 커서의 좌표를 윈도우 내부 좌표로 변환한 값을 설정
-        MemCpy( &( pstEvent->stMouseEvent.stPoint ), &stMouseXYInWindow, 
+        memcpy( &( pstEvent->stMouseEvent.stPoint ), &stMouseXYInWindow, 
                 sizeof( POINT ) );
         break;
         
@@ -2912,7 +2912,7 @@ BOOL SetWindowEvent( QWORD qwWindowID, QWORD qwEventType, EVENT* pstEvent )
         }
         
         // 윈도우의 현재 좌표를 설정
-        MemCpy( &( pstEvent->stWindowEvent.stArea ), &stArea, sizeof( RECT ) );
+        memcpy( &( pstEvent->stWindowEvent.stArea ), &stArea, sizeof( RECT ) );
         break;
         
     default:
@@ -3121,10 +3121,10 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
     else InternalDrawRect( &stArea, pstWindow->pstWindowBuffer, 9, 10, 12, 17, dotCol, TRUE );
     int iTextY = ( WINDOW_TITLEBAR_HEIGHT - FONT_ENGLISHHEIGHT ) / 2;
     if( bPixel )
-        InternalDrawText( &stArea, pstWindow->pstWindowBuffer, 24, iTextY + 1, RGB( 46, 40, 92 ), COLOR_TRANSPARENT, pcTitle, kStrLen( pcTitle ) );
+        InternalDrawText( &stArea, pstWindow->pstWindowBuffer, 24, iTextY + 1, RGB( 46, 40, 92 ), COLOR_TRANSPARENT, pcTitle, strlen( pcTitle ) );
     InternalDrawText( &stArea, pstWindow->pstWindowBuffer,
             bPixel ? 23 : 18, iTextY, pstTheme->stTitleText, COLOR_TRANSPARENT, pcTitle,
-            kStrLen( pcTitle ) );
+            strlen( pcTitle ) );
 
     COLOR glyphCol = RGB( 246, 250, 255 );
     COLOR btnBg    = bSelectedTitle ? BlendPixelsFast( stTitleBot, RGB( 255, 255, 255 ), 28 ) : RGB( 74, 84, 104 );
@@ -3249,7 +3249,7 @@ BOOL DrawButton( QWORD qwWindowID, RECT* pstButtonArea, COLOR stBackgroundColor,
 
     iButtonWidth = GetRectangleWidth( pstButtonArea );
     iButtonHeight = GetRectangleHeight( pstButtonArea );
-    iTextLength = kStrLen( pcText );
+    iTextLength = strlen( pcText );
     iTextWidth = iTextLength * FONT_ENGLISHWIDTH;
     iTextX = ( pstButtonArea->iX1 + iButtonWidth / 2 ) - iTextWidth / 2;
     iTextY = ( pstButtonArea->iY1 + iButtonHeight / 2 ) - FONT_ENGLISHHEIGHT / 2;
@@ -3659,7 +3659,7 @@ BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth,
         iBufferPosition = ( iWidth * ( j + iStartY ) ) + iStartX;
 
         // 한 라인씩 복사
-        MemCpy( pstWindow->pstWindowBuffer + iWindowPosition, 
+        memcpy( pstWindow->pstWindowBuffer + iWindowPosition, 
                 pstBuffer + iBufferPosition, iOverlappedWidth * sizeof( COLOR ) );
     }    
     
@@ -4212,7 +4212,7 @@ void DrawBackgroundImage( void )
     if( ( fl_fread( pbFileBuffer, 1, fp->filelength, fp ) != fp->filelength ) ||
            ( JPEGInit( pstJpeg, pbFileBuffer, fp->filelength ) == FALSE ) )
     {
-           Printf( "[ImageViewer] Read fail or file is not JPEG format %d\n" , fp->filelength);
+           printf( "[ImageViewer] Read fail or file is not JPEG format %d\n" , fp->filelength);
            FreeMemory( pbFileBuffer );
            FreeMemory( pstJpeg );
            fl_fclose( fp );
@@ -4333,12 +4333,12 @@ static BOOL FillDrawBitmap( DRAWBITMAP* pstDrawBitmap, RECT* pstArea, BOOL bFill
                 // 8픽셀 단위로 한번에 처리
                 if( bFill == TRUE )
                 {
-                    MemSet( pstDrawBitmap->pbBitmap + iByteOffset, 0xFF, 
+                    memset( pstDrawBitmap->pbBitmap + iByteOffset, 0xFF, 
                             iBulkCount );
                 }
                 else
                 {
-                    MemSet( pstDrawBitmap->pbBitmap + iByteOffset, 0x00, 
+                    memset( pstDrawBitmap->pbBitmap + iByteOffset, 0x00, 
                             iBulkCount );
                 }
                 

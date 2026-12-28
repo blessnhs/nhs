@@ -7,10 +7,10 @@
 #include "irq.h"
 #include "../DynamicMemory.h"
 #include "usb.h"
-#include "../utility.h"
+#include "../Utility.h"
 #include "../PIT.h"
 #include "../DebugLog.h"
-#include "../../../32bit/source/page.h"
+#include "../../../32bit/Source/Page.h"
 
 static list_t uhci = list_init();
 
@@ -30,7 +30,7 @@ static void      uhci_fillQH(uhci_t* u, uhciQH_t* head, const uhciTD_t* firstTD,
 void uhci_install(pciDev_t* PCIdev)
 {
   #ifdef _UHCI_DIAGNOSIS_
-    Printf("\n>>>uhci_install<<<");
+    printf("\n>>>uhci_install<<<");
   #endif
 
     static uint8_t numHC = 0;
@@ -52,20 +52,20 @@ void uhci_install(pciDev_t* PCIdev)
             u->bar = PCIdev->bar[i].baseAddress;
             u->memSize = PCIdev->bar[i].memorySize;
 
-            Printf("bar found %d memSize %d\n",i,u->memSize);
+            printf("bar found %d memSize %d\n",i,u->memSize);
             break;
         }
     }
     if (!u->bar)
     {
-        Printf("\nUHCI: No valid I/O BAR found!");
+        printf("\nUHCI: No valid I/O BAR found!");
         return;
     }
 
     list_append_elem(&uhci, elem);
 
     //char str[10];
-    //snPrintf(str, 10, "UHCI %u", u->num+1);
+    //snprintf(str, 10, "UHCI %u", u->num+1);
 
     uhci_start(u);
 
@@ -77,26 +77,26 @@ void uhci_install(pciDev_t* PCIdev)
 static void uhci_start(uhci_t* u)
 {
   #ifdef _UHCI_DIAGNOSIS_
-    Printf("\n>>>startUHCI<<<\n");
+    printf("\n>>>startUHCI<<<\n");
   #endif
 
     uhci_initHC(u);
 
-    Printf("\n\n>>> Press key to close this console. <<<");
+    printf("\n\n>>> Press key to close this console. <<<");
 //    getch();
 }
 
 static void uhci_initHC(uhci_t* u)
 {
-    Printf("Initialize UHCI Host Controller:");
+    printf("Initialize UHCI Host Controller:");
 
     // prepare PCI command register
     uint16_t pciCommandRegister = pci_configRead(u->PCIdevice, PCI_COMMAND, 2);
     pci_configWrite_word(u->PCIdevice, PCI_COMMAND, pciCommandRegister | PCI_CMD_IO | PCI_CMD_BUSMASTER); // resets status register, sets command register
 
   #ifdef _UHCI_DIAGNOSIS_
-    Printf("\nPCI Command Register before:          %d", pciCommandRegister);
-    Printf("\nPCI Command Register plus bus master: %d", pci_configRead(u->PCIdevice, PCI_COMMAND, 2));
+    printf("\nPCI Command Register before:          %d", pciCommandRegister);
+    printf("\nPCI Command Register plus bus master: %d", pci_configRead(u->PCIdevice, PCI_COMMAND, 2));
  #endif
 
     if (!u->irqInstalled) // not again when the controller is restarted
@@ -121,7 +121,7 @@ static void uhci_updateFrameList(uhci_t* u)
 static void uhci_resetHC(uhci_t* u)
 {
   #ifdef _UHCI_DIAGNOSIS_
-    Printf("\n\n>>>uhci_resetHostController<<<\n");
+    printf("\n\n>>>uhci_resetHostController<<<\n");
   #endif
 
     // http://www.lowlevel.eu/wiki/Universal_Host_Controller_Interface#Informationen_vom_PCI-Treiber_holen
@@ -155,7 +155,7 @@ static void uhci_resetHC(uhci_t* u)
         hc_constructRootPorts(&u->hc, rootPortCount, &USB_UHCI);
 
   #ifdef _UHCI_DIAGNOSIS_
-    Printf("\nUHCI root ports: %d", u->hc.rootPortCount);
+    printf("\nUHCI root ports: %d", u->hc.rootPortCount);
   #endif
 
     uint16_t uhci_usbcmd = InPortWord(u->bar + UHCI_USBCMD);
@@ -175,7 +175,7 @@ static void uhci_resetHC(uhci_t* u)
         OutPortWord(u->bar + UHCI_USBINTR, 0); // switch off all interrupts
         OutPortWord(u->bar + UHCI_USBCMD,  0); // switch off the host controller
 
-        Printf("\nUHCI lagacy disable root ports: %d", u->hc.rootPortCount);
+        printf("\nUHCI lagacy disable root ports: %d", u->hc.rootPortCount);
 
         for (i=0; i<u->hc.rootPortCount; i++) // switch off the valid root ports
         {
@@ -219,21 +219,21 @@ static void uhci_resetHC(uhci_t* u)
     Sleep(50);
 
   #ifdef _UHCI_DIAGNOSIS_
-    Printf("\n\nRoot-Ports   port1: %d  port2: %d\n", InPortWord (u->bar + UHCI_PORTSC1), InPortWord (u->bar + UHCI_PORTSC2));
+    printf("\n\nRoot-Ports   port1: %d  port2: %d\n", InPortWord (u->bar + UHCI_PORTSC1), InPortWord (u->bar + UHCI_PORTSC2));
   #endif
 
     bool run = InPortWord(u->bar + UHCI_USBCMD) & UHCI_CMD_RS;
 
     if (!(InPortWord(u->bar + UHCI_USBSTS) & UHCI_STS_HCHALTED))
     {
-        Printf("\n\nRunStop bit: %d\n", run);
+        printf("\n\nRunStop bit: %d\n", run);
 
         uhci_enablePorts(u); // attaches the ports
     }
     else
     {
-        Printf("\nFatal Error: UHCI - HCHalted. Ports will not be enabled.");
-        Printf("\nRunStop Bit: %d  Frame Number: %d", run, InPortWord(u->bar + UHCI_FRNUM));
+        printf("\nFatal Error: UHCI - HCHalted. Ports will not be enabled.");
+        printf("\nRunStop Bit: %d  Frame Number: %d", run, InPortWord(u->bar + UHCI_FRNUM));
     }
 
 
@@ -244,7 +244,7 @@ static void uhci_resetHC(uhci_t* u)
 static void uhci_enablePorts(uhci_t* u)
 {
   #ifdef _UHCI_DIAGNOSIS_
-    Printf("\n\n>>>uhci_enablePorts<<<\n");
+    printf("\n\n>>>uhci_enablePorts<<<\n");
   #endif
 
     u->enabledPortFlag = true;
@@ -273,7 +273,7 @@ static void uhci_resetPort(uhci_t* u, uint8_t port)
     usb_delayMs(10); // reset recovery
 
   #ifdef _UHCI_DIAGNOSIS_
-    Printf("Port Status: %d", InPortWord(u->bar + UHCI_PORTSC1 + 2 * port));
+    printf("Port Status: %d", InPortWord(u->bar + UHCI_PORTSC1 + 2 * port));
     //waitForKeyStroke();
   #endif
 }
@@ -305,7 +305,7 @@ static void uhci_handler(pciDev_t* device)
     if (!found || u == 0) // Interrupt did not came from UHCI device
     {
       #ifdef _UHCI_DIAGNOSIS_
-        Printf("Interrupt did not came from UHCI device!\n");
+        printf("Interrupt did not came from UHCI device!\n");
       #endif
         return;
     }
@@ -316,7 +316,7 @@ static void uhci_handler(pciDev_t* device)
     if (val==0) // Interrupt came from another UHCI device
     {
       #ifdef _UHCI_DIAGNOSIS_
-        Printf("Interrupt came from another UHCI device!\n");
+        printf("Interrupt came from another UHCI device!\n");
       #endif
         return;
     }
@@ -338,22 +338,22 @@ static void uhci_handler(pciDev_t* device)
 static void uhci_showPortState(uint16_t val)
 {
   #ifdef _UHCI_DIAGNOSIS_
-    if (val & UHCI_PORT_RESET)           {Printf(" RESET");}
+    if (val & UHCI_PORT_RESET)           {printf(" RESET");}
 
-    if (val & UHCI_SUSPEND)              {Printf(" SUSPEND");}
-    if (val & UHCI_PORT_RESUME_DETECT)   {Printf(" RESUME DETECT");}
+    if (val & UHCI_SUSPEND)              {printf(" SUSPEND");}
+    if (val & UHCI_PORT_RESUME_DETECT)   {printf(" RESUME DETECT");}
 
-    if (val & UHCI_PORT_LOWSPEED_DEVICE) {Printf(" LOWSPEED DEVICE");}
-    else                                 {Printf(" FULLSPEED DEVICE");}
-    if (val & BIT(5))                    {Printf(" Line State: D-");}
-    if (val & BIT(4))                    {Printf(" Line State: D+");}
+    if (val & UHCI_PORT_LOWSPEED_DEVICE) {printf(" LOWSPEED DEVICE");}
+    else                                 {printf(" FULLSPEED DEVICE");}
+    if (val & BIT(5))                    {printf(" Line State: D-");}
+    if (val & BIT(4))                    {printf(" Line State: D+");}
 
-    if (val & UHCI_PORT_ENABLE_CHANGE)   {Printf(" ENABLE CHANGE");}
-    if (val & UHCI_PORT_ENABLE)          {Printf(" ENABLED");}
+    if (val & UHCI_PORT_ENABLE_CHANGE)   {printf(" ENABLE CHANGE");}
+    if (val & UHCI_PORT_ENABLE)          {printf(" ENABLED");}
 
-    if (val & UHCI_PORT_CS_CHANGE)       {Printf(" DEVICE CHANGE");}
-    if (val & UHCI_PORT_CS)              {Printf(" DEVICE ATTACHED");}
-    else                                 {Printf(" NO DEVICE ATTACHED");}
+    if (val & UHCI_PORT_CS_CHANGE)       {printf(" DEVICE CHANGE");}
+    if (val & UHCI_PORT_CS)              {printf(" DEVICE ATTACHED");}
+    else                                 {printf(" NO DEVICE ATTACHED");}
   #endif
 }
 
@@ -375,7 +375,7 @@ static void uhci_portCheck(uhci_t* u)
         // A quick replug shows "connected" again, but the old device is gone all the same.
         if (port->device && ((val & UHCI_PORT_CS_CHANGE) || !(val & UHCI_PORT_CS)))
         {
-            Printf("\nUHCI %d: Port %d: device removed", u->num, j+1);
+            printf("\nUHCI %d: Port %d: device removed", u->num, j+1);
             hc_detachHubChildDevice(&u->hc, j);
         }
 
@@ -387,7 +387,7 @@ static void uhci_portCheck(uhci_t* u)
         val = InPortWord(reg);
         if (!(val & UHCI_PORT_CS))
             continue;
-        Printf("\nUHCI %d: Port %d: %s device attached", u->num, j+1,
+        printf("\nUHCI %d: Port %d: %s device attached", u->num, j+1,
                (val & UHCI_PORT_LOWSPEED_DEVICE) ? "Lowspeed" : "Fullspeed");
         uhci_resetPort(u, j);   // reset on attached
         uhci_showPortState(InPortWord(reg));
@@ -444,7 +444,7 @@ void uhci_setupTransfer(usb_transfer_t* transfer)
     if (transfer->type == USB_INTERRUPT)
     {
         transfer->data = AllocateMemory(sizeof(uhci_intQH_t));
-        MemSet(transfer->data, 0, sizeof(uhci_intQH_t));
+        memset(transfer->data, 0, sizeof(uhci_intQH_t));
     }
     else
         transfer->data = u->qhPointerVirt; // Use main QH
@@ -458,8 +458,8 @@ void uhci_setupTransaction(usb_transfer_t* transfer, usb_transaction_t* usbTrans
 
   #ifdef _UHCI_DIAGNOSIS_
     usb_request_t* request = (usb_request_t*)uTD->virtBuffer;
-    Printf("\ntype: %d req: %d valHi: %d valLo: %d index: %d len: %d", request->type, request->request, request->valueHi, request->valueLo, request->index, request->length);
-    Printf("\nuhci_setup - \ttoggle: %d \tlength: %d \tdev: %d \tendp: %d", toggle, length, transfer->device->num, transfer->endpoint->address);
+    printf("\ntype: %d req: %d valHi: %d valLo: %d index: %d len: %d", request->type, request->request, request->valueHi, request->valueLo, request->index, request->length);
+    printf("\nuhci_setup - \ttoggle: %d \tlength: %d \tdev: %d \tendp: %d", toggle, length, transfer->device->num, transfer->endpoint->address);
   #endif
 
     if (transfer->transactions.tail)
@@ -482,7 +482,7 @@ void uhci_inTransaction(usb_transfer_t* transfer, usb_transaction_t* usbTransact
     }
 
   #ifdef _UHCI_DIAGNOSIS_
-    Printf("\nuhci_in - \ttoggle: %d \tlength: %d \tdev: %d \tendp: %d", toggle, length, transfer->device->num, transfer->endpoint->address);
+    printf("\nuhci_in - \ttoggle: %d \tlength: %d \tdev: %d \tendp: %d", toggle, length, transfer->device->num, transfer->endpoint->address);
   #endif
 
     if (transfer->transactions.tail)
@@ -508,11 +508,11 @@ void uhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* usbTransac
 
     if (buffer != 0 && length != 0)
     {
-        MemCpy(uTD->virtBuffer, buffer, length);
+        memcpy(uTD->virtBuffer, buffer, length);
     }
 
   #ifdef _UHCI_DIAGNOSIS_
-    Printf("\nuhci_out - \ttoggle: %d \tlength: %d \tdev: %d \tendp: %d", toggle, length, transfer->device->num, transfer->endpoint->address);
+    printf("\nuhci_out - \ttoggle: %d \tlength: %d \tdev: %d \tendp: %d", toggle, length, transfer->device->num, transfer->endpoint->address);
   #endif
 
     if (transfer->transactions.tail)
@@ -527,7 +527,7 @@ void uhci_outTransaction(usb_transfer_t* transfer, usb_transaction_t* usbTransac
 void uhci_scheduleTransfer(usb_transfer_t* transfer)
 {
   #ifdef _UHCI_DIAGNOSIS_
-    Printf("\n\nuhci_issue_Transfer");
+    printf("\n\nuhci_issue_Transfer");
   #endif
 
     uhci_t* u = (uhci_t*)((hc_port_t*)transfer->device->port->data)->hc; // HC
@@ -596,7 +596,7 @@ bool uhci_pollTransfer(usb_transfer_t* transfer)
         uTD[1].dataToggle = transfer->success ? transfer->endpoint->toggle : uTD->dataToggle;
         if (transfer->success)
             transfer->endpoint->toggle = !transfer->endpoint->toggle;
-        MemCpy(uTD, uTD + 1, sizeof(*uTD));
+        memcpy(uTD, uTD + 1, sizeof(*uTD));
     }
 
     // Re-arm QH transfer pointer ONLY (do NOT overwrite qh->next so sibling HID QHs stay chained!)
@@ -713,7 +713,7 @@ void uhci_waitForTransfer(usb_transfer_t* transfer)
     }
 
     #ifdef _UHCI_DIAGNOSIS_
-    Printf("\nQH:%d,QH->tfer:%d,", paging_getPhysAddr(transfer->data), ((uhciQH_t*)transfer->data)->transfer);
+    printf("\nQH:%d,QH->tfer:%d,", paging_getPhysAddr(transfer->data), ((uhciQH_t*)transfer->data)->transfer);
 
     for (elem = transfer->transactions.head; elem != 0; elem = elem->next)
     {
@@ -721,11 +721,11 @@ void uhci_waitForTransfer(usb_transfer_t* transfer)
 
         if (elem == transfer->transactions.head)
         {
-            Printf("\nTD:%d->%d,", paging_getPhysAddr(uTD), uTD->next);
+            printf("\nTD:%d->%d,", paging_getPhysAddr(uTD), uTD->next);
         }
         else
         {
-            Printf(" TD:%d->%d,", paging_getPhysAddr(uTD), uTD->next);
+            printf(" TD:%d->%d,", paging_getPhysAddr(uTD), uTD->next);
         }
     }
     #endif
@@ -733,7 +733,7 @@ void uhci_waitForTransfer(usb_transfer_t* transfer)
     if (transfer->success)
     {
         #ifdef _UHCI_DIAGNOSIS_
-        Printf("\nTransfer successful.");
+        printf("\nTransfer successful.");
         #endif
     }
 }
@@ -793,7 +793,7 @@ static uhciTD_t* uhci_allocTD(uintptr_t next, hc_port_t* port, size_t duplicates
 {
     size_t size = (1 + duplicates) * sizeof(uhciTD_t);
     uhciTD_t* td = (uhciTD_t*)AllocateMemory(size); // 16 byte alignment
-    MemSet(td, 0, size);
+    memset(td, 0, size);
 
     if (next != BIT_T)
         td->next = (paging_getPhysAddr((void*)next) & 0xFFFFFFF0) | BIT_Vf;
@@ -872,7 +872,7 @@ static uhciTD_t* uhci_createTD_IO(hc_port_t* port, uintptr_t next, uint8_t direc
     size_t i = 0;
     for(i = 0; i < duplicates; i++)
     {
-        MemCpy(td + i + 1, td, sizeof(*td));
+        memcpy(td + i + 1, td, sizeof(*td));
     }
     return (td);
 }
@@ -897,18 +897,18 @@ static void uhci_fillQH(uhci_t* u, uhciQH_t* head, const uhciTD_t* firstTD, bool
 
 static void uhci_showStatusbyteTD(uhciTD_t* uTD)
 {
-    if (uTD->bitstuffError)     Printf("\nBitstuff Error ");          // receive data stream contained a sequence of more than 6 ones in a row
-    if (uTD->crc_timeoutError)  Printf("\nNo Response from Device "); // no response from the device (CRC or timeout)
-    if (uTD->nakReceived)       Printf("\nNAK received ");            // NAK handshake
-    if (uTD->babbleDetected)    Printf("\nBabble detected ");         // Babble (fatal error), e.g. more data from the device than MAXP
-    if (uTD->dataBufferError)   Printf("\nData Buffer Error ");       // HC cannot keep up with the data  (overrun) or cannot supply data fast enough (underrun)
-    if (uTD->stall)             Printf("\tStalled ");                 // can be caused by babble, error counter (0) or STALL from device
-    if (uTD->active)            Printf("\tHC still active ");         // 1: HC will execute   0: set by HC after excution (HC will not excute next time)
+    if (uTD->bitstuffError)     printf("\nBitstuff Error ");          // receive data stream contained a sequence of more than 6 ones in a row
+    if (uTD->crc_timeoutError)  printf("\nNo Response from Device "); // no response from the device (CRC or timeout)
+    if (uTD->nakReceived)       printf("\nNAK received ");            // NAK handshake
+    if (uTD->babbleDetected)    printf("\nBabble detected ");         // Babble (fatal error), e.g. more data from the device than MAXP
+    if (uTD->dataBufferError)   printf("\nData Buffer Error ");       // HC cannot keep up with the data  (overrun) or cannot supply data fast enough (underrun)
+    if (uTD->stall)             printf("\tStalled ");                 // can be caused by babble, error counter (0) or STALL from device
+    if (uTD->active)            printf("\tHC still active ");         // 1: HC will execute   0: set by HC after excution (HC will not excute next time)
   #ifdef _UHCI_DIAGNOSIS_
-    if (uTD->intOnComplete)     Printf("\ninterrupt on complete ");   // 1: HC issues interrupt on completion of the frame in which the TD is executed
-    if (uTD->isochrSelect)      Printf("\nisochronous TD ");          // 1: Isochronous TD
-    if (uTD->lowSpeedDevice)    Printf("\nLowspeed Device ");         // 1: LS      0: FS
-    if (uTD->shortPacketDetect) Printf("\nShortPacketDetect ");       // 1: enable  0: disable
+    if (uTD->intOnComplete)     printf("\ninterrupt on complete ");   // 1: HC issues interrupt on completion of the frame in which the TD is executed
+    if (uTD->isochrSelect)      printf("\nisochronous TD ");          // 1: Isochronous TD
+    if (uTD->lowSpeedDevice)    printf("\nLowspeed Device ");         // 1: LS      0: FS
+    if (uTD->shortPacketDetect) printf("\nShortPacketDetect ");       // 1: enable  0: disable
   #endif
 }
 

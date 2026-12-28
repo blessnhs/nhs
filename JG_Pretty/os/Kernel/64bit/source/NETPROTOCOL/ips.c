@@ -19,7 +19,7 @@
 
 #include "socket.h"
 #include "../Synchronization.h"
-#include "../types.h"
+#include "../Types.h"
 
 #define IPS_PROTO_CONNECT 	"/#ips#c"
 #define IPS_PROTO_CONNECTED 	"/#ips#k"
@@ -57,7 +57,7 @@ int ips_socket ()
 
 	fd = num[0] | (num[1] << 8) | (num[2] << 16) | (num[3] << 24);
 
-//	Printf ("ips_socket (): %d\n", fd);
+//	printf ("ips_socket (): %d\n", fd);
 
 	Unlock (&mutex_ips);
 */
@@ -74,7 +74,7 @@ int ips_connect (int fd, sockaddr_in *addr)
 	if (!net_proto_ip_convert2 (addr->sin_addr, ip))
 		return 0;
 
-	sPrintf (data, IPS_PROTO_CONNECT " %s %d", ip, addr->sin_port);
+	sprintf (data, IPS_PROTO_CONNECT " %s %d", ip, addr->sin_port);
 
 	ips_send2 (fd, data, strlen (data));
 
@@ -114,7 +114,7 @@ int ips_send22 (int fd, char *msg, size_t size)
 		len ++;
 	}
 
-//	Printf ("send (%d): %d, '%s', %d\n", len, fd, msg, size);
+//	printf ("send (%d): %d, '%s', %d\n", len, fd, msg, size);
 
 	Unlock (&mutex_ips);
 */
@@ -127,7 +127,7 @@ int ips_recv (int fd, char *msg, size_t size)
 	/*
 	char data[40];
 
-	sPrintf (data, IPS_PROTO_RECV " %d", size);
+	sprintf (data, IPS_PROTO_RECV " %d", size);
 	ips_send2 (fd, data, strlen (data));
 
 	Lock (&mutex_ips);
@@ -190,7 +190,7 @@ int ips_listen (int fd, int backlog)
 
 /*	char data[40];
 
-	sPrintf (data, IPS_PROTO_LISTEN " %d", backlog);
+	sprintf (data, IPS_PROTO_LISTEN " %d", backlog);
 	ips_send2 (fd, data, strlen (data));
 
 	Lock (&mutex_ips);
@@ -237,7 +237,7 @@ int ips_close (int fd)
 //	char cmd[] = IPS_PROTO_CLOSE;
 //	ips_send2 (fd, cmd, 7);
 	
-//	Printf ("ips_close (%d)\n", fd);
+//	printf ("ips_close (%d)\n", fd);
 
 //	Unlock (&mutex_ips);
 
@@ -250,7 +250,7 @@ int ips_fcntl (int fd, int cmd, long arg)
 
 	char data[40];
 /*
-	sPrintf (data, IPS_PROTO_FCNTL " %d %ld", cmd, arg);
+	sprintf (data, IPS_PROTO_FCNTL " %d %ld", cmd, arg);
 	ips_send2 (fd, data, strlen (data));
 
 	Lock (&mutex_ips);

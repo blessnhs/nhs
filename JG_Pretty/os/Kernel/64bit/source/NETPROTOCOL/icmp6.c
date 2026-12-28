@@ -10,7 +10,7 @@
 #include "checksum.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
-#include "../task.h"
+#include "../Task.h"
 
 static volatile unsigned char net_icmp6_ping = 0;
 static unsigned short net_icmp6_seq = 1;

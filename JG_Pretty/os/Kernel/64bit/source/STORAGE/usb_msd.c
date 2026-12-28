@@ -1,5 +1,5 @@
 #include "usb_msd.h"
-#include "../usb/usb_hc.h"
+#include "../USB/usb_hc.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
 #include "../FS/vfs.h"
@@ -19,10 +19,10 @@ static bool     usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_
 
 void usb_setupMSD(usb_interface_t* interface)
 {
-	Printf("usb_setupMSD called \n");
+	printf("usb_setupMSD called \n");
 	usb_msd_t* msd = AllocateMemory(sizeof(usb_msd_t));
     if (!msd) return;
-    MemSet(msd, 0, sizeof(*msd));
+    memset(msd, 0, sizeof(*msd));
     interface->data = msd;
     msd->interface = interface;
 
@@ -68,7 +68,7 @@ void usb_setupMSD(usb_interface_t* interface)
     }
 
     msd->disk.secPerTrack     = 0;
-//    MemSet(msd->disk.partition, 0, sizeof(partition_t*) * PARTITIONARRAYSIZE);
+//    memset(msd->disk.partition, 0, sizeof(partition_t*) * PARTITIONARRAYSIZE);
 
 //    beep(800, 100);
 //    beep(1000, 100);
@@ -100,7 +100,7 @@ void usb_setupMSD(usb_interface_t* interface)
         uint32_t capacityBuffer[2];
         for (tries = 0; tries < 5 && msd->disk.size == 0 && !interface->device->gone; tries++)
         {
-            MemSet(capacityBuffer, 0, sizeof(capacityBuffer));
+            memset(capacityBuffer, 0, sizeof(capacityBuffer));
             if (!usb_sendSCSICommand(msd, 0x25, 0, 8, capacityBuffer, 0)) // READ CAPACITY (10)
             {
                 usb_sendSCSICommand(msd, 0x03, 0, 18, senseBuf, 0); // REQUEST SENSE (clear Unit Attention)
@@ -115,7 +115,7 @@ void usb_setupMSD(usb_interface_t* interface)
                            (uint32_t)(msd->disk.size / (1024ULL * 1024ULL)),
                            (uint32_t)msd->disk.sectorSize,
                            (QWORD)capacityBuffer[0] + 1ULL);
-            Printf("\n[USB-MSD] Disk Ready: %u MB (%u bytes/sector)\n",
+            printf("\n[USB-MSD] Disk Ready: %u MB (%u bytes/sector)\n",
                    (uint32_t)(msd->disk.size / (1024ULL * 1024ULL)), (uint32_t)msd->disk.sectorSize);
         }
     }
@@ -124,7 +124,7 @@ void usb_setupMSD(usb_interface_t* interface)
     if (msd->disk.size == 0)
     {
         DebugLog_Write("USBMSD", "NO_CAPACITY not attached (no medium or not ready)");
-        Printf("\n[USB-MSD] No medium or not ready, drive not attached\n");
+        printf("\n[USB-MSD] No medium or not ready, drive not attached\n");
         return;
     }
     VFS_AttachUSBDisk(&msd->disk);
@@ -136,7 +136,7 @@ void UsbReadSector2( int index )
     // 맨 윗줄은 디버깅 용으로 사용하므로 화면을 지운 후, 라인 1로 커서 이동
     //ClearScreen();
 
-	Printf("UsbReadSector Called usb_msd_count [%d]\n",index);
+	printf("UsbReadSector Called usb_msd_count [%d]\n",index);
 
     buffer[513] = 0;
 
@@ -144,18 +144,18 @@ void UsbReadSector2( int index )
     if(disk == 0)
     	return;
 
-    Printf("disk 0 Addr = %q\n",disk);
-    Printf("disk 0 Sector Size = %q\n",disk->size);
-    Printf("disk 0 Sector Name = %s\n",disk->port->name);
+    printf("disk 0 Addr = %q\n",disk);
+    printf("disk 0 Sector Size = %q\n",disk->size);
+    printf("disk 0 Sector Name = %s\n",disk->port->name);
 
     usb_readSectors(1,buffer,1,disk);
 
-    Printf("buff %s\n",buffer);
+    printf("buff %s\n",buffer);
 }
 
 void usb_destroyMSD(usb_interface_t* interface)
 {
-    Printf("usb_destroyMSD called \n");
+    printf("usb_destroyMSD called \n");
 
     usb_msd_t* msd = interface->data;
     if (msd)
@@ -172,7 +172,7 @@ void usb_destroyMSD(usb_interface_t* interface)
 {
   #ifdef _USB_DIAGNOSIS_
     textColor(LIGHT_CYAN);
-    Printf("\nUSB2: usbTransferBulkOnlyGetMaxLUN, dev: %X interface: %u", device, numInterface);
+    printf("\nUSB2: usbTransferBulkOnlyGetMaxLUN, dev: %X interface: %u", device, numInterface);
     textColor(TEXT);
   #endif
 
@@ -199,7 +199,7 @@ static void usb_bulkReset(usb_msd_t* msd)  // only for bulk-only
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_CYAN);
-    Printf("\nusbTransferBulkOnlyMassStorageReset");
+    printf("\nusbTransferBulkOnlyMassStorageReset");
     textColor(TEXT);
   #endif
 
@@ -211,10 +211,10 @@ static void usb_bulkReset(usb_msd_t* msd)  // only for bulk-only
 static void formatSCSICommand(uint8_t SCSIcommand, struct usb_CommandBlockWrapper* cbw, uint32_t LBA, uint16_t TransferLength, usb_msd_t* msd)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
-    Printf("\nSCSICommand Bulk-only: %u LBA %q TransferLength: %u", SCSIcommand, LBA, TransferLength);
+    printf("\nSCSICommand Bulk-only: %u LBA %q TransferLength: %u", SCSIcommand, LBA, TransferLength);
   #endif
 
-    MemSet(cbw, 0, sizeof(struct usb_CommandBlockWrapper));
+    memset(cbw, 0, sizeof(struct usb_CommandBlockWrapper));
     cbw->CBWSignature  = CBWMagic;                      // magic
     // A new tag for each command: the late CSW of an aborted command must not pass for this one
     cbw->CBWTag        = ++msd->tag;                    // device echoes this field in the CSWTag field of the associated CSW
@@ -273,10 +273,10 @@ static void formatSCSICommand(uint8_t SCSIcommand, struct usb_CommandBlockWrappe
 static void formatSCSICommandUFI(uint8_t SCSIcommand, struct usb_CommandBlockWrapperUFI* cbw, uint32_t LBA, uint16_t TransferLength, usb_msd_t* msd)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
-    Printf("\nSCSICommand UFI: %u LBA %u TransferLength: %u", SCSIcommand, LBA, TransferLength);
+    printf("\nSCSICommand UFI: %u LBA %u TransferLength: %u", SCSIcommand, LBA, TransferLength);
   #endif
 
-    MemSet(cbw, 0, sizeof(struct usb_CommandBlockWrapperUFI));
+    memset(cbw, 0, sizeof(struct usb_CommandBlockWrapperUFI));
     cbw->commandByte[0]        = SCSIcommand;           // Operation code
     switch (SCSIcommand)
     {
@@ -330,20 +330,20 @@ static int checkSCSICommand(void* MSDStatus, usb_msd_t* msd, uint16_t TransferLe
     {
       #ifdef _USB_DIAGNOSIS_
         textColor(SUCCESS);
-        Printf("\nCSW signature OK    ");
+        printf("\nCSW signature OK    ");
         textColor(TEXT);
       #endif
     }
     else if (CSWsignature == CSWMagicNotOK)
     {
         DebugLog_Write("USBMSD", "CSW_SIG_NOTOK cmd=0x%X sig=0x%X", SCSIOpcode, CSWsignature);
-        Printf("\nCSW signature wrong (not processed)");
+        printf("\nCSW signature wrong (not processed)");
         return -1;
     }
     else
     {
         DebugLog_Write("USBMSD", "CSW_SIG_BAD cmd=0x%X sig=0x%X", SCSIOpcode, CSWsignature);
-        Printf("\nCSW signature wrong (processed, but wrong value)");
+        printf("\nCSW signature wrong (processed, but wrong value)");
         error = -2;
     }
 
@@ -354,14 +354,14 @@ static int checkSCSICommand(void* MSDStatus, usb_msd_t* msd, uint16_t TransferLe
     {
       #ifdef _USB_DIAGNOSIS_
         textColor(SUCCESS);
-        Printf("CSW tag %yh OK    ",BYTE1(CSWtag));
+        printf("CSW tag %yh OK    ",BYTE1(CSWtag));
         textColor(TEXT);
       #endif
     }
     else
     {
         DebugLog_Write("USBMSD", "CSW_TAG_BAD cmd=0x%X tag=0x%X", SCSIOpcode, CSWtag);
-        Printf("\nError: CSW tag wrong");
+        printf("\nError: CSW tag wrong");
         error = -3;
     }
 
@@ -371,14 +371,14 @@ static int checkSCSICommand(void* MSDStatus, usb_msd_t* msd, uint16_t TransferLe
     {
       #ifdef _USB_DIAGNOSIS_
         textColor(SUCCESS);
-        Printf("\tCSW data residue OK    ");
+        printf("\tCSW data residue OK    ");
         textColor(TEXT);
       #endif
     }
     else
     {
         DebugLog_Write("USBMSD", "CSW_RESIDUE cmd=0x%X res=%u reqLen=%u", SCSIOpcode, CSWDataResidue, TransferLength);
-        Printf("\nCSW data residue: %u", CSWDataResidue);
+        printf("\nCSW data residue: %u", CSWDataResidue);
     }
 
     // check status byte // DWORD 3 (byte 12)
@@ -388,22 +388,22 @@ static int checkSCSICommand(void* MSDStatus, usb_msd_t* msd, uint16_t TransferLe
     {
         case 0x00:
           #ifdef _USB_DIAGNOSIS_
-            Printf("\tCSW status OK");
+            printf("\tCSW status OK");
           #endif
             break;
         case 0x01:
             DebugLog_Write("USBMSD", "CSW_CMD_FAIL cmd=0x%X res=%u", SCSIOpcode, CSWDataResidue);
-            Printf("\nCommand %yh failed.", SCSIOpcode);
+            printf("\nCommand %yh failed.", SCSIOpcode);
             return -4;
         case 0x02:
             DebugLog_Write("USBMSD", "CSW_PHASE_ERR cmd=0x%X -> resetRecovery", SCSIOpcode);
-            Printf("\nPhase Error. ");
-            Printf("Reset recovery is needed.");
+            printf("\nPhase Error. ");
+            printf("Reset recovery is needed.");
             usb_resetRecoveryMSD(msd);
             return -5;
         default:
             DebugLog_Write("USBMSD", "CSW_STATUS_BAD cmd=0x%X st=0x%X", SCSIOpcode, CSWstatusByte);
-            Printf("\nCSW status byte: undefined value (error).");
+            printf("\nCSW status byte: undefined value (error).");
             return -6;
     }
 
@@ -414,12 +414,12 @@ static int checkSCSICommand(void* MSDStatus, usb_msd_t* msd, uint16_t TransferLe
 static bool usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LBA, uint16_t TransferLength, void* dataBuffer, void* statusBuffer)
 {
   #ifdef _USB_FUNCTION_DIAGNOSIS_
-    Printf("\nsendSCSICMD OUT part");
+    printf("\nsendSCSICMD OUT part");
   #endif
 
     if(msd == 0)
     {
-    	Printf("msd == 0\n");
+    	printf("msd == 0\n");
     	return false;
     }
 
@@ -441,7 +441,7 @@ static bool usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LB
     {
         struct usb_CommandBlockWrapperUFI cbw;
         formatSCSICommandUFI(SCSIcommand, &cbw, LBA, TransferLength, msd);
-        Printf("usb_sendSCSICommand formatSCSICommandUFI \n");
+        printf("usb_sendSCSICommand formatSCSICommandUFI \n");
         transfer.success = usb_controlOut(msd->interface->device, &cbw, 0x21, 0, 0, 0, msd->interface->descriptor.interfaceNumber, 12);
     }
 
@@ -454,7 +454,7 @@ static bool usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LB
   /**************************************************************************************************************************************/
 
   #ifdef _USB_FUNCTION_DIAGNOSIS_
-    Printf("\nsendSCSICMD IN part");
+    printf("\nsendSCSICMD IN part");
   #endif
 
     char tempStatusBuffer[13];
@@ -483,7 +483,7 @@ static bool usb_sendSCSICommand(usb_msd_t* msd, uint8_t SCSIcommand, uint32_t LB
 
     if (!UFI)
     {
-        MemSet(statusBuffer, 0, 13);
+        memset(statusBuffer, 0, 13);
         usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointInMSD);
         usb_inTransaction(&transfer, false, statusBuffer, 13);
         transfer.timeoutMs = msd->timeoutMs;
@@ -593,7 +593,7 @@ static bool usb_sendSCSICommand_out(usb_msd_t* msd, uint8_t SCSIcommand, uint32_
     if (statusBuffer == 0)
         statusBuffer = tempStatusBuffer;
 
-    MemSet(statusBuffer, 0, 13);
+    memset(statusBuffer, 0, 13);
     usb_constructTransfer(msd->interface->device, &transfer, USB_BULK, msd->endpointInMSD);
     usb_inTransaction(&transfer, false, statusBuffer, 13);
     transfer.timeoutMs = msd->timeoutMs;
@@ -631,7 +631,7 @@ static uint8_t testDeviceReady(usb_msd_t* msd)
         if (!UFI)
         {
           #ifdef _USB_FUNCTION_DIAGNOSIS_
-            Printf("\n\nSCSI: test unit ready");
+            printf("\n\nSCSI: test unit ready");
           #endif
 
             bool success = usb_sendSCSICommand(msd, 0x00, 0, 0, 0, statusBuffer); // dev, cmd, LBA, transfer length
@@ -646,7 +646,7 @@ static uint8_t testDeviceReady(usb_msd_t* msd)
         }
 
       #ifdef _USB_FUNCTION_DIAGNOSIS_
-        Printf("\n\nSCSI: request sense");
+        printf("\n\nSCSI: request sense");
       #endif
 
         char dataBuffer[18];
@@ -691,45 +691,45 @@ static char* analyzeInquiry(const void* addr)
     uint8_t Linked               = getField(addr, 7, 3, 1);
 
     char vendorID[9];
-    MemCpy(vendorID, addr+8, 8);
+    memcpy(vendorID, addr+8, 8);
     vendorID[8]=0;
 
     char productID[17];
-    MemCpy(productID, addr+16, 16);
+    memcpy(productID, addr+16, 16);
     productID[16]=0;
 
   #ifdef _USB_DIAGNOSIS_
     char productRevisionLevel[5];
-    MemCpy(productRevisionLevel, addr+32, 4);
+    memcpy(productRevisionLevel, addr+32, 4);
     productRevisionLevel[4]=0;
   #endif
 
-    Printf("\nVendor ID:  %s", vendorID);
-    Printf("\nProduct ID: %s", productID);
+    printf("\nVendor ID:  %s", vendorID);
+    printf("\nProduct ID: %s", productID);
 
   #ifdef _USB_DIAGNOSIS_
-    Printf("\nRevision:   %s", productRevisionLevel);
+    printf("\nRevision:   %s", productRevisionLevel);
 
     // Book of Jan Axelson, "USB Mass Storage", page 140:
-    // Printf("\nVersion ANSI: %u  ECMA: %u  ISO: %u", ANSIapprovedVersion, ECMAversion, ISOversion);
-    Printf("\nVersion: %u (4: SPC-2, 5: SPC-3)", ANSIapprovedVersion);
+    // printf("\nVersion ANSI: %u  ECMA: %u  ISO: %u", ANSIapprovedVersion, ECMAversion, ISOversion);
+    printf("\nVersion: %u (4: SPC-2, 5: SPC-3)", ANSIapprovedVersion);
   #endif
 
     // Jan Axelson, USB Mass Storage, page 140
     if (ResponseDataFormat == 2)
     {
-        Printf("\nResponse Data Format OK");
+        printf("\nResponse Data Format OK");
     }
     else
     {
-        Printf("\nResponse Data Format is not OK: %u (should be 2)", ResponseDataFormat);
+        printf("\nResponse Data Format is not OK: %u (should be 2)", ResponseDataFormat);
     }
 
-    Printf("\nRemovable device type:            %s", RMB     ? "yes" : "no");
-    Printf("\nSupports hierarch. addr. support: %s", HISUP   ? "yes" : "no");
-    Printf("\nSupports normal ACA bit support:  %s", NORMACA ? "yes" : "no");
-    Printf("\nSupports linked commands:         %s", Linked  ? "yes" : "no");
-    Printf("\nSupports tagged command queuing:  %s", CmdQue  ? "yes" : "no");
+    printf("\nRemovable device type:            %s", RMB     ? "yes" : "no");
+    printf("\nSupports hierarch. addr. support: %s", HISUP   ? "yes" : "no");
+    printf("\nSupports normal ACA bit support:  %s", NORMACA ? "yes" : "no");
+    printf("\nSupports linked commands:         %s", Linked  ? "yes" : "no");
+    printf("\nSupports tagged command queuing:  %s", CmdQue  ? "yes" : "no");
 
     static const char* const PeripheralDeviceTypes[] =
     {
@@ -757,7 +757,7 @@ static char* analyzeInquiry(const void* addr)
         "Reduced block command (RBC) direct-access device",
         "Unknown or no device type"
     };
-    Printf("\n%s", PeripheralDeviceTypes[PeripheralDeviceType]);
+    printf("\n%s", PeripheralDeviceTypes[PeripheralDeviceType]);
 
     return productID;
 }
@@ -777,7 +777,7 @@ void testMSD(usb_msd_t* msd)
    // send SCSI command "inquiry (opcode: 0x12)"
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_BLUE);
-    Printf("\n\nSCSI: inquiry");
+    printf("\n\nSCSI: inquiry");
     textColor(TEXT);
   #endif
 
@@ -785,7 +785,7 @@ void testMSD(usb_msd_t* msd)
     if (usb_sendSCSICommand(msd, 0x12 /*SCSI opcode*/, 0 /*LBA*/, 36 /*Bytes In*/, inquiryBuffer, 0))
        analyzeInquiry(inquiryBuffer);
     else
-        Printf("\n\nInquiry failed.");
+        printf("\n\nInquiry failed.");
 
 
     // send SCSI command "test unit ready(6)"
@@ -794,7 +794,7 @@ void testMSD(usb_msd_t* msd)
     // send SCSI command "read capacity(10)"
   #ifdef _USB_FUNCTION_DIAGNOSIS_
     textColor(LIGHT_BLUE);
-    Printf("\n\nSCSI: read capacity");
+    printf("\n\nSCSI: read capacity");
     textColor(TEXT);
   #endif
 
@@ -808,14 +808,14 @@ void testMSD(usb_msd_t* msd)
         msd->disk.size = (((uint64_t)capacityBuffer[0]) + 1) * ((uint64_t)capacityBuffer[1]);
         msd->disk.sectorSize = capacityBuffer[1];
 
-        Printf("\n\nCapacity: %q, Last LBA: %q, block size: %q\n", msd->disk.size, capacityBuffer[0], msd->disk.sectorSize);
+        printf("\n\nCapacity: %q, Last LBA: %q, block size: %q\n", msd->disk.size, capacityBuffer[0], msd->disk.sectorSize);
 
         //msd->disk.sectorSize = msd->disk.size / 512;
 
         //deviceManager_analyzeDisk(&msd->disk);
     }
     else
-        Printf("\n\nRead Capacity failed.");
+        printf("\n\nRead Capacity failed.");
 }
 
 
@@ -1031,35 +1031,35 @@ static uint32_t showResultsRequestSense(const void* addr)
     uint32_t ResponseCode = getField(addr, 0, 0, 7); // byte 0, bit 6:0
     uint32_t SenseKey     = getField(addr, 2, 0, 4); // byte 2, bit 3:0
 
-    Printf("\n\nResults of \"request sense\":\n");
+    printf("\n\nResults of \"request sense\":\n");
     if (ResponseCode >= 0x70 && ResponseCode <= 0x73)
     {
-        Printf("Valid:\t\t");
+        printf("Valid:\t\t");
         if (Valid == 0)
         {
-            Printf("Sense data are not SCSI compliant");
+            printf("Sense data are not SCSI compliant");
         }
         else
         {
-            Printf("Sense data are SCSI compliant");
+            printf("Sense data are SCSI compliant");
         }
-        Printf("\nResponse Code:\t");
+        printf("\nResponse Code:\t");
         switch (ResponseCode)
         {
             case 0x70:
-                Printf("Current errors, fixed format");
+                printf("Current errors, fixed format");
                 break;
             case 0x71:
-                Printf("Deferred errors, fixed format");
+                printf("Deferred errors, fixed format");
                 break;
             case 0x72:
-                Printf("Current error, descriptor format");
+                printf("Current error, descriptor format");
                 break;
             case 0x73:
-                Printf("Deferred error, descriptor format");
+                printf("Deferred error, descriptor format");
                 break;
             default:
-                Printf("No valid response code!");
+                printf("No valid response code!");
                 break;
         }
 
@@ -1082,11 +1082,11 @@ static uint32_t showResultsRequestSense(const void* addr)
             "Miscompare - source data did not match the data read from the medium",
             "Undefined"
         };
-        Printf("\nSense Key:\t%s", SenseKeys[SenseKey]);
+        printf("\nSense Key:\t%s", SenseKeys[SenseKey]);
         return SenseKey;
     }
 
-    Printf("No vaild response code!");
+    printf("No vaild response code!");
     return 0xFFFFFFFF;
 }
 

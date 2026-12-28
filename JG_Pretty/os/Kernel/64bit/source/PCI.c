@@ -5,13 +5,13 @@
 
 #include "UEFIBootTrace.h"
 #include "Window.h"
-#include "pci.h"
-#include "usb/list2.h"
+#include "PCI.h"
+#include "USB/list2.h"
 #include "Synchronization.h"
 #include "AssemblyUtility.h"
 #include "DynamicMemory.h"
-#include "utility.h"
-#include "storage/ahci.h"
+#include "Utility.h"
+#include "STORAGE/ahci.h"
 #include "STORAGE/nvme.h"
 
 list_t pci_devices = list_init();
@@ -22,20 +22,20 @@ void pci_analyzeHostSystemError(pciDev_t* pciDev)
     // check pci status register of the device
     uint16_t pciStatus = pci_configRead(pciDev, PCI_STATUS, 2);
 
-    Printf("\nPCI status word: %xh\n", pciStatus);
+    printf("\nPCI status word: %xh\n", pciStatus);
     // bits 0...2 reserved
-    if (pciStatus & PCI_STS_INTERRUPTSTATUS)       Printf("Interrupt Status\n");
-    if (pciStatus & PCI_STS_CAPABILITIESLIST)      Printf("Capabilities List\n");
-    if (pciStatus & PCI_STS_66MHZCAPABLE)          Printf("66 MHz Capable\n");
+    if (pciStatus & PCI_STS_INTERRUPTSTATUS)       printf("Interrupt Status\n");
+    if (pciStatus & PCI_STS_CAPABILITIESLIST)      printf("Capabilities List\n");
+    if (pciStatus & PCI_STS_66MHZCAPABLE)          printf("66 MHz Capable\n");
     // bit 6 reserved
-    if (pciStatus & PCI_STS_FASTBACKTOBACKCAPABLE) Printf("Fast Back-to-Back Transactions Capable\n");
-    if (pciStatus & PCI_STS_MASTERDATAPARITYERROR) Printf("Master Data Parity Error\n");
+    if (pciStatus & PCI_STS_FASTBACKTOBACKCAPABLE) printf("Fast Back-to-Back Transactions Capable\n");
+    if (pciStatus & PCI_STS_MASTERDATAPARITYERROR) printf("Master Data Parity Error\n");
     // DEVSEL Timing: bits 10:9
-    if (pciStatus & PCI_STS_SIGNALEDTARGETABORT)   Printf("Signalled Target-Abort\n");
-    if (pciStatus & PCI_STS_RECEIVEDTARGETABORT)   Printf("Received Target-Abort\n");
-    if (pciStatus & PCI_STS_RECEIVEDMASTERABORT)   Printf("Received Master-Abort\n");
-    if (pciStatus & PCI_STS_SIGNALEDSYSTEMERROR)   Printf("Signalled System Error\n");
-    if (pciStatus & PCI_STS_DETECTEDPARITYERROR)   Printf("Detected Parity Error\n");
+    if (pciStatus & PCI_STS_SIGNALEDTARGETABORT)   printf("Signalled Target-Abort\n");
+    if (pciStatus & PCI_STS_RECEIVEDTARGETABORT)   printf("Received Target-Abort\n");
+    if (pciStatus & PCI_STS_RECEIVEDMASTERABORT)   printf("Received Master-Abort\n");
+    if (pciStatus & PCI_STS_SIGNALEDSYSTEMERROR)   printf("Signalled System Error\n");
+    if (pciStatus & PCI_STS_DETECTEDPARITYERROR)   printf("Detected Parity Error\n");
 }
 
 static uint32_t config_read(uint8_t bus, uint8_t device, uint8_t func, uint8_t reg_off, uint8_t length)
@@ -159,7 +159,7 @@ bool pci_trySetMSIVector(pciDev_t* dev, IRQ_NUM_t irq)
     uint8_t xCP;
     if (pci_getExtendedCapability(dev, 5, &xCP))
     {
-        Printf("\nCapability for MSI found!"); // DEBUG
+        printf("\nCapability for MSI found!"); // DEBUG
 
         uint8_t MESSAGEADDRLO;
         uint8_t MESSAGEADDRHI;
@@ -172,14 +172,14 @@ bool pci_trySetMSIVector(pciDev_t* dev, IRQ_NUM_t irq)
 
         if (msiMessageControl & MSI_64BITADDR)
         {
-            Printf("\n64-bit-address");
+            printf("\n64-bit-address");
 
             MESSAGEADDRHI = xCP + 8; // Message Upper Address
             MESSAGEDATA = xCP + 12;  // Message Data
         }
         else
         {
-            Printf("\n32-bit-address");
+            printf("\n32-bit-address");
 
             MESSAGEADDRHI = 0;     // Does not exist
             MESSAGEDATA = xCP + 8; // Message Data
@@ -202,7 +202,7 @@ bool pci_trySetMSIVector(pciDev_t* dev, IRQ_NUM_t irq)
         pci_configWrite_word(dev, MESSAGEDATA, data);
         return true;
     }
-    Printf("\nCapability for MSI not found!");
+    printf("\nCapability for MSI not found!");
     return false;
 }
 
@@ -247,7 +247,7 @@ void pci_mapMMIO(uintptr_t physBase, size_t byteSize)
             uint8_t* raw = (uint8_t*)AllocateMemory(4096 + 4096);
             if (!raw) return;
             uint64_t* newPdpt = (uint64_t*)(((uintptr_t)raw + 4095ULL) & ~4095ULL);
-            MemSet(newPdpt, 0, 4096);
+            memset(newPdpt, 0, 4096);
             pml4[pml4Idx] = ((uint64_t)(uintptr_t)newPdpt) | 0x07ULL; // P | RW | US
         }
         uint64_t* pdpt = (uint64_t*)(uintptr_t)(pml4[pml4Idx] & 0x000FFFFFFFFFF000ULL);
@@ -258,7 +258,7 @@ void pci_mapMMIO(uintptr_t physBase, size_t byteSize)
             uint8_t* raw = (uint8_t*)AllocateMemory(4096 + 4096);
             if (!raw) return;
             uint64_t* newPd = (uint64_t*)(((uintptr_t)raw + 4095ULL) & ~4095ULL);
-            MemSet(newPd, 0, 4096);
+            memset(newPd, 0, 4096);
             pdpt[pdptIdx] = ((uint64_t)(uintptr_t)newPd) | 0x07ULL; // P | RW | US
         }
         uint64_t* pd = (uint64_t*)(uintptr_t)(pdpt[pdptIdx] & 0x000FFFFFFFFFF000ULL);
@@ -335,7 +335,7 @@ void pci_scanBus(uint8_t bus, int64_t* counter)
                 if ((PCIdev->classID == 0x06) && (PCIdev->subclassID == 0x04))
                 {
                     uint8_t secondaryBus = pci_configRead(PCIdev, PCI_SECONDARY, 1);
-                    Printf("\nPCI-to-PCI Bridge Device, secondary bus: %u", secondaryBus);
+                    printf("\nPCI-to-PCI Bridge Device, secondary bus: %u", secondaryBus);
                     uint8_t subordinateBus = pci_configRead(PCIdev, 0x1A, 1);
                     if (secondaryBus != 0)
                     {
@@ -349,9 +349,9 @@ void pci_scanBus(uint8_t bus, int64_t* counter)
                     uint32_t irqABCD = pci_configRead(PCIdev, PCI_IRQ_ABCD, 4);
                     uint32_t irqEFGH = pci_configRead(PCIdev, PCI_IRQ_EFGH, 4);
 
-                     Printf("\nPCI-to-(E)ISA-Bridge Device: #A %d  #B %d  #C %d  #D %d",
+                     printf("\nPCI-to-(E)ISA-Bridge Device: #A %d  #B %d  #C %d  #D %d",
                         BYTE1(irqABCD), BYTE2(irqABCD), BYTE3(irqABCD), BYTE4(irqABCD));
-                    Printf("\nPCI-to-(E)ISA-Bridge Device: #E %d  #F %d  #G %d  #H %d",
+                    printf("\nPCI-to-(E)ISA-Bridge Device: #E %d  #F %d  #G %d  #H %d",
                         BYTE1(irqEFGH), BYTE2(irqEFGH), BYTE3(irqEFGH), BYTE4(irqEFGH));
 
  //                   ipc_setTaskWorkingNode("PrettyOS/PCI/ISABridge", true);
@@ -467,7 +467,7 @@ void pci_scanBus(uint8_t bus, int64_t* counter)
 /*
                 // Fill IPC
                 char path[30];
-                snPrintf(path, 30, "PrettyOS/PCI/%u", (uint32_t)*counter);
+                snprintf(path, 30, "PrettyOS/PCI/%u", (uint32_t)*counter);
                 ipc_setTaskWorkingNode(path, true);
 
                 int64_t Bus = bus;
@@ -503,8 +503,8 @@ void pci_scanBus(uint8_t bus, int64_t* counter)
               #ifdef _DIAGNOSIS_
                 if (PCIdev->irq != 255)
                 {
-                    Printf("%d:%d.%d\t%d", PCIdev->bus, PCIdev->device, PCIdev->func, PCIdev->irq);
-                    Printf("\tvend: %xh, dev: %xh", PCIdev->vendorID, PCIdev->deviceID);
+                    printf("%d:%d.%d\t%d", PCIdev->bus, PCIdev->device, PCIdev->func, PCIdev->irq);
+                    printf("\tvend: %xh, dev: %xh", PCIdev->vendorID, PCIdev->deviceID);
                 }
               #endif
                 (*counter)++;
@@ -515,11 +515,11 @@ void pci_scanBus(uint8_t bus, int64_t* counter)
 
 void pci_scan(void)
 {
-    Printf("\n   => PCI devices:\n");
+    printf("\n   => PCI devices:\n");
     int64_t counter = 0;
-    MemSet(pciVisitedBus, 0, sizeof(pciVisitedBus));
+    memset(pciVisitedBus, 0, sizeof(pciVisitedBus));
     pci_scanBus(0, &counter); // Scan always bus 0, all others will be scanned recursively, if PCI-to-PCI bridges are found
-    Printf("--------------------------------------------------------------------------------\n");
+    printf("--------------------------------------------------------------------------------\n");
 }
 
 // Starts only what is needed to read the disks. Everything else (network, sound, ...) is started by
@@ -531,7 +531,7 @@ void pci_installDevices(void)
     for (elem = pci_devices.head; elem; elem = elem->next)
     {
         pciDev_t* PCIdev = elem->data;
-        Printf("   => PCI devices:\n");
+        printf("   => PCI devices:\n");
         if (PCIdev->classID == 0x0C && PCIdev->subclassID == 0x03)      // USB Host Controller
         {
         	pci_trace_device(2, PCIdev);

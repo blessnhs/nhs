@@ -4,10 +4,10 @@
  */
 
 #include "socket.h"
-#include "../task.h"
+#include "../Task.h"
 #include "fd.h"
 #include "dns.h"
-#include "../errno.h"
+#include "../Errno.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
 #include "../Synchronization.h"
@@ -181,7 +181,7 @@ int socket (int family, int type, int protocol)
 		int bad_fd = sock->fd;
 		DEL (sock);
 		fd_delete (fd);
-		Printf ("socket () -> %d : ERROR\n", bad_fd);
+		printf ("socket () -> %d : ERROR\n", bad_fd);
 		return -1;
 	}
 

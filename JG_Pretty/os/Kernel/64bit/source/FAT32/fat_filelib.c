@@ -1479,7 +1479,7 @@ struct fs_dir_ent* fl_listdirectory(const char *path)
     if (fl_opendir(path, &dirstat))
     {
         struct fs_dir_ent dirent;
-        MemSet(&dirent,0,sizeof(struct fs_dir_ent));
+        memset(&dirent,0,sizeof(struct fs_dir_ent));
 
         while (fl_readdir(&dirstat, &dirent) == 0)
         {

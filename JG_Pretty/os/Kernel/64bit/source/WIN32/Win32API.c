@@ -60,7 +60,7 @@ static BOOL w32_normalize_module_name(const char* src, char* dst, int capacity)
         if (*p == '/' || *p == '\\') base = p + 1;
     int len = (int)strlen(base);
     if (len <= 0 || len >= capacity) return FALSE;
-    MemCpy(dst, base, len + 1);
+    memcpy(dst, base, len + 1);
     BOOL hasExtension = FALSE;
     for (int i = len - 1; i >= 0; i--)
     {
@@ -271,13 +271,13 @@ BOOL Win32_ResolveAppExePath(char driveLetter, const char* exeName, char* outPat
     }
 
     char cand[128];
-    SPrintf(cand, "%c:/WinApps/%s/%s", driveLetter, stem, exeName);
+    sprintf(cand, "%c:/WinApps/%s/%s", driveLetter, stem, exeName);
     if (VFS_GetFileSize(cand) > 0)
     {
         k_strncpy(outPath, cand, maxLen);
         return TRUE;
     }
-    SPrintf(cand, "%c:/WinApps/%s", driveLetter, exeName);
+    sprintf(cand, "%c:/WinApps/%s", driveLetter, exeName);
     if (VFS_GetFileSize(cand) > 0)
     {
         k_strncpy(outPath, cand, maxLen);
@@ -564,7 +564,7 @@ static W32_HANDLE WIN32_ABI w32_CreateFileA(const char* lpFileName, DWORD dwAcce
     if (slot < 0) return W32_INVALID_HANDLE_VALUE;
 
     WIN32_FILE* f = &pProc->files[slot];
-    MemSet(f, 0, sizeof(WIN32_FILE));
+    memset(f, 0, sizeof(WIN32_FILE));
     Win32_NormalizePath(lpFileName, f->path, sizeof(f->path));
     f->writable = (dwAccess & W32_GENERIC_WRITE) ? TRUE : FALSE;
 
@@ -687,7 +687,7 @@ static BOOL w32_stream_read(WIN32_FILE* f, BYTE* out, DWORD n, DWORD* done)
         {
             DWORD in = (DWORD)(f->pos - f->part[i].off), k = f->part[i].len - in;
             if (k > n) k = n;
-            MemCpy(out, f->cacheBuf + i * STREAM_PART + in, (int)k);
+            memcpy(out, f->cacheBuf + i * STREAM_PART + in, (int)k);
             f->part[i].use = ++f->cacheUse;
             f->pos += k; out += k; n -= k; *done += k;
             continue;
@@ -770,7 +770,7 @@ static W32_BOOL WIN32_ABI w32_ReadFile(W32_HANDLE hFile, void* lpBuf, DWORD nByt
         Unlock(&gs_fileIoLock);
         return ok ? 1 : 0;
     }
-    MemCpy(lpBuf, f->data + f->pos, (int)toRead);
+    memcpy(lpBuf, f->data + f->pos, (int)toRead);
     f->pos += toRead;
     if (lpRead) *lpRead = toRead;
     Unlock(&gs_fileIoLock);
@@ -791,7 +791,7 @@ static W32_BOOL WIN32_ABI w32_WriteFile(W32_HANDLE hFile, const void* lpBuf, DWO
     {
         w32_lock_file_io();
         BOOL done = VFS_UpdaterWriteAt(f->update, f->pos, lpBuf, nBytes);
-        MemSet(f->part, 0, sizeof(f->part));
+        memset(f->part, 0, sizeof(f->part));
         if (done) f->pos += nBytes;
         Unlock(&gs_fileIoLock);
         if (lpWritten) *lpWritten = done ? nBytes : 0;
@@ -804,11 +804,11 @@ static W32_BOOL WIN32_ABI w32_WriteFile(W32_HANDLE hFile, const void* lpBuf, DWO
         if (newCap < f->pos + nBytes) newCap = f->pos + nBytes + 8192;
         BYTE* nb = (BYTE*)AllocateMemory(newCap);
         if (!nb) return 0;
-        if (f->size > 0) MemCpy(nb, f->data, (int)f->size);
+        if (f->size > 0) memcpy(nb, f->data, (int)f->size);
         FreeMemory(f->data);
         f->data = nb; f->capacity = newCap;
     }
-    MemCpy(f->data + f->pos, lpBuf, (int)nBytes);
+    memcpy(f->data + f->pos, lpBuf, (int)nBytes);
     f->pos += nBytes;
     if (f->pos > f->size) f->size = f->pos;
     f->dirty = TRUE;
@@ -1014,7 +1014,7 @@ static BOOL w32_fill_find_data(WIN32_FIND* fn, W32_FIND_DATAA* out)
         VFS_DIRENTRY* e = &fn->entries[fn->index++];
         if (wildcard_match(fn->pattern, e->name))
         {
-            MemSet(out, 0, sizeof(W32_FIND_DATAA));
+            memset(out, 0, sizeof(W32_FIND_DATAA));
             out->dwFileAttributes = e->isDir ? W32_FILE_ATTRIBUTE_DIRECTORY : W32_FILE_ATTRIBUTE_NORMAL;
             if (e->isLink) out->dwFileAttributes |= 0x400;      // FILE_ATTRIBUTE_REPARSE_POINT
             out->nFileSizeLow = (DWORD)(e->size & 0xFFFFFFFFULL);
@@ -1035,7 +1035,7 @@ static BOOL w32_fill_find_data(WIN32_FIND* fn, W32_FIND_DATAA* out)
 
 static void w32_find_data_a_to_w(const W32_FIND_DATAA* src, W32_FIND_DATAW* dst)
 {
-    MemSet(dst, 0, sizeof(*dst));
+    memset(dst, 0, sizeof(*dst));
     dst->dwFileAttributes = src->dwFileAttributes;
     dst->ftCreationTime = src->ftCreationTime;
     dst->ftLastAccessTime = src->ftLastAccessTime;
@@ -1063,10 +1063,10 @@ static W32_HANDLE WIN32_ABI w32_FindFirstFileA(const char* lpSpec, W32_FIND_DATA
 
     char dir[512];
     WIN32_FIND* fn = &pProc->finds[slot];
-    MemSet(fn, 0, sizeof(WIN32_FIND));
+    memset(fn, 0, sizeof(WIN32_FIND));
     if (lastSlash >= 0)
     {
-        MemCpy(dir, norm, lastSlash + 1);
+        memcpy(dir, norm, lastSlash + 1);
         dir[lastSlash + 1] = '\0';
         k_strncpy(fn->pattern, norm + lastSlash + 1, sizeof(fn->pattern));
     }
@@ -1225,7 +1225,7 @@ static void* WIN32_ABI w32_HeapReAlloc(W32_HANDLE h, DWORD f, void* m, QWORD n)
         for (done = 0; done < copySz; done += part)
         {
             part = copySz - done > 0x40000000ULL ? 0x40000000ULL : copySz - done;
-            MemCpy((BYTE*)p + done, (BYTE*)m + done, (int)part);
+            memcpy((BYTE*)p + done, (BYTE*)m + done, (int)part);
         }
         FreeMemory(m);
     }
@@ -1238,7 +1238,7 @@ static void w32_zero_mem_qword(void* dst, QWORD bytes)
     while (bytes > 0)
     {
         QWORD chunk = (bytes > (16ULL * 1024ULL * 1024ULL)) ? (16ULL * 1024ULL * 1024ULL) : bytes;
-        MemSet(p, 0, (int)chunk);
+        memset(p, 0, (int)chunk);
         p += chunk;
         bytes -= chunk;
     }
@@ -1268,7 +1268,7 @@ static void w32_vmem_note(void* p, BOOL add)
             {
                 if (pProc->vmem)
                 {
-                    MemCpy(v, pProc->vmem, pProc->vmemCount * (int)sizeof(void*));
+                    memcpy(v, pProc->vmem, pProc->vmemCount * (int)sizeof(void*));
                     FreeMemory(pProc->vmem);
                 }
                 pProc->vmem = v;
@@ -1322,7 +1322,7 @@ static W32_BOOL WIN32_ABI w32_VirtualFree(void* a, QWORD n, DWORD t)
 static void* WIN32_ABI w32_GlobalAlloc(W32_UINT f, QWORD n)
 {
     void* p = AllocateMemory(n ? n : 16);
-    if (p && (f & 0x40)) MemSet(p, 0, (int)(n ? n : 16));
+    if (p && (f & 0x40)) memset(p, 0, (int)(n ? n : 16));
     return p;
 }
 static void* WIN32_ABI w32_GlobalFree(void* m) { if (m) FreeMemory(m); return NULL; }
@@ -1335,7 +1335,7 @@ static void  WIN32_ABI w32_Sleep(DWORD dwMs)    { Sleep(dwMs); }
 static void WIN32_ABI w32_GetLocalTime(W32_SYSTEMTIME* lpTime)
 {
     if (!lpTime) return;
-    MemSet(lpTime, 0, sizeof(W32_SYSTEMTIME));
+    memset(lpTime, 0, sizeof(W32_SYSTEMTIME));
     WORD y = 2026; BYTE mo = 1, d = 1, dow = 0, h = 0, mi = 0, s = 0;
     ReadRTCDate(&y, &mo, &d, &dow); ReadRTCTime(&h, &mi, &s);
     lpTime->wYear = y; lpTime->wMonth = mo; lpTime->wDay = d; lpTime->wDayOfWeek = dow;
@@ -1349,7 +1349,7 @@ static W32_BOOL WIN32_ABI w32_QueryPerformanceFrequency(QWORD* f) { if (f) *f = 
 static void WIN32_ABI w32_GetStartupInfoA(W32_STARTUPINFOA* si)
 {
     if (!si) return;
-    MemSet(si, 0, sizeof(W32_STARTUPINFOA));
+    memset(si, 0, sizeof(W32_STARTUPINFOA));
     si->cb = sizeof(W32_STARTUPINFOA);
     si->hStdInput = (W32_HANDLE)1; si->hStdOutput = (W32_HANDLE)2; si->hStdError = (W32_HANDLE)3;
 }
@@ -1365,7 +1365,7 @@ static W32_BOOL WIN32_ABI w32_GetVersionExA(W32_OSVERSIONINFOA* vi)
 static void WIN32_ABI w32_GetSystemInfo(W32_SYSTEM_INFO* si)
 {
     if (!si) return;
-    MemSet(si, 0, sizeof(W32_SYSTEM_INFO));
+    memset(si, 0, sizeof(W32_SYSTEM_INFO));
     si->wProcessorArchitecture = 9; // PROCESSOR_ARCHITECTURE_AMD64
     si->dwPageSize = 4096;
     int online = GetOnlineProcessorCount();
@@ -1418,7 +1418,7 @@ static void WIN32_ABI w32_InitCritSec(void* cs)
     if (!cs) return;
     // Windows x64 CRITICAL_SECTION: LockCount at byte 8, recursion at 12,
     // OwningThread at 16. -1 means unowned.
-    MemSet(cs, 0, 40);
+    memset(cs, 0, 40);
     *(volatile int*)((BYTE*)cs + 8) = -1;
 }
 
@@ -1751,7 +1751,7 @@ static void WIN32_ABI w32_ExitProcess(W32_UINT uExitCode)
         if (pProc->guiConsoleMode && pProc->conWinId != WINDOW_INVALIDID && pProc->conWinId != 0)
         {
             char footer[96];
-            SPrintf(footer, "\n[Process exited (code %d) - Close window or press ESC]\n", (int)uExitCode);
+            sprintf(footer, "\n[Process exited (code %d) - Close window or press ESC]\n", (int)uExitCode);
             Win32_ConsoleWrite(pProc, footer, (DWORD)strlen(footer));
             EVENT stEvent;
             while (1)
@@ -1772,11 +1772,11 @@ static int   WIN32_ABI w32_lstrlenW(const W32_WCHAR* s) { int n = 0; if (s) whil
 static char* WIN32_ABI w32_lstrcpyA(char* d, const char* s) { return strcpy(d, s); }
 static char* WIN32_ABI w32_lstrcatA(char* d, const char* s) { return strcat(d, s); }
 static int   WIN32_ABI w32_lstrcmpA(const char* a, const char* b) { return strcmp(a, b); }
-static void  WIN32_ABI w32_RtlZeroMemory(void* d, QWORD n) { MemSet(d, 0, (int)n); }
+static void  WIN32_ABI w32_RtlZeroMemory(void* d, QWORD n) { memset(d, 0, (int)n); }
 static void  WIN32_ABI w32_RtlMoveMemory(void* d, const void* s, QWORD n)
 {
     BYTE* bd = (BYTE*)d; const BYTE* bs = (const BYTE*)s;
-    if (bd < bs) MemCpy(bd, bs, (int)n);
+    if (bd < bs) memcpy(bd, bs, (int)n);
     else if (bd > bs) { while (n--) bd[n] = bs[n]; }
 }
 
@@ -1903,10 +1903,10 @@ static void* WIN32_ABI w32_calloc(QWORD nm, QWORD sz)
 }
 static void* WIN32_ABI w32_realloc(void* ptr, QWORD sz) { return w32_HeapReAlloc(H_HEAP_MAGIC, 0, ptr, sz); }
 static void  WIN32_ABI w32_free(void* ptr) { if (ptr) FreeMemory(ptr); }
-static void* WIN32_ABI w32_memcpy(void* d, const void* s, QWORD n) { MemCpy(d, s, (int)n); return d; }
+static void* WIN32_ABI w32_memcpy(void* d, const void* s, QWORD n) { memcpy(d, s, (int)n); return d; }
 static void* WIN32_ABI w32_memmove(void* d, const void* s, QWORD n) { w32_RtlMoveMemory(d, s, n); return d; }
-static void* WIN32_ABI w32_memset(void* d, int v, QWORD n) { MemSet(d, (BYTE)v, (int)n); return d; }
-static int   WIN32_ABI w32_memcmp(const void* a, const void* b, QWORD n) { return MemCmp(a, b, (int)n); }
+static void* WIN32_ABI w32_memset(void* d, int v, QWORD n) { memset(d, (BYTE)v, (int)n); return d; }
+static int   WIN32_ABI w32_memcmp(const void* a, const void* b, QWORD n) { return memcmp(a, b, (int)n); }
 static QWORD WIN32_ABI w32_strlen(const char* s) { return s ? (QWORD)strlen(s) : 0; }
 static char* WIN32_ABI w32_strcpy(char* d, const char* s) { return strcpy(d, s); }
 static char* WIN32_ABI w32_strncpy(char* d, const char* s, QWORD n)
@@ -1954,14 +1954,14 @@ static void WIN32_ABI w32_qsort(void* base, QWORD nmemb, QWORD size,
     QWORD i, j;
     for (i = 1; i < nmemb; i++)
     {
-        MemCpy(tmp, b + i * size, (int)size);
+        memcpy(tmp, b + i * size, (int)size);
         j = i;
         while (j > 0 && compar(b + (j - 1) * size, tmp) > 0)
         {
-            MemCpy(b + j * size, b + (j - 1) * size, (int)size);
+            memcpy(b + j * size, b + (j - 1) * size, (int)size);
             j--;
         }
-        MemCpy(b + j * size, tmp, (int)size);
+        memcpy(b + j * size, tmp, (int)size);
     }
     FreeMemory(tmp);
 }
@@ -2015,7 +2015,7 @@ static int WIN32_ABI w32_RegSetValueExA(W32_HKEY hKey, const char* name, DWORD r
     k_strncpy(gs_vReg[freeSlot].name, name ? name : "", 48);
     gs_vReg[freeSlot].type = type;
     DWORD n = (cb > 128) ? 128 : cb;
-    if (data && n > 0) MemCpy(gs_vReg[freeSlot].data, data, (int)n);
+    if (data && n > 0) memcpy(gs_vReg[freeSlot].data, data, (int)n);
     gs_vReg[freeSlot].len = n;
     return 0;
 }
@@ -2033,7 +2033,7 @@ static int WIN32_ABI w32_RegQueryValueExA(W32_HKEY hKey, const char* name, DWORD
             if (cb)
             {
                 DWORD n = (gs_vReg[i].len < *cb) ? gs_vReg[i].len : *cb;
-                if (data && n > 0) MemCpy(data, gs_vReg[i].data, (int)n);
+                if (data && n > 0) memcpy(data, gs_vReg[i].data, (int)n);
                 *cb = gs_vReg[i].len;
             }
             return 0;
@@ -2064,7 +2064,7 @@ static W32_HINSTANCE WIN32_ABI w32_ShellExecuteA(W32_HWND hwnd, const char* op, 
 // ============================================================================
 // WS2_32.DLL — Winsock2 Mapped to JG OS Native TCP/IP Stack!
 // ============================================================================
-static int WIN32_ABI w32_WSAStartup(WORD ver, void* lpData) { (void)ver; if (lpData) MemSet(lpData, 0, 16); return 0; }
+static int WIN32_ABI w32_WSAStartup(WORD ver, void* lpData) { (void)ver; if (lpData) memset(lpData, 0, 16); return 0; }
 static int WIN32_ABI w32_WSACleanup(void) { return 0; }
 // 프로그램이 소켓을 닫지 않고 끝나도 포트가 풀리도록 누가 열었는지 기록한다
 static int w32_sock_note(int fd, BOOL add)
@@ -2187,7 +2187,7 @@ static int parse_ipv4_dotted(const char* s, DWORD* outNetOrder)
         if (i < 3) { if (*p != '.') return 0; p++; }
     }
     if (*p != '\0') return 0;
-    MemCpy(outNetOrder, b, 4);
+    memcpy(outNetOrder, b, 4);
     return 1;
 }
 
@@ -2200,13 +2200,13 @@ static int WIN32_ABI w32_getaddrinfo(const char* node, const char* service,
     if (!node || !node[0])
     {
         if (hints && (hints->ai_flags & 1)) ip = 0; /* AI_PASSIVE -> INADDR_ANY */
-        else { BYTE lo[4] = {127, 0, 0, 1}; MemCpy(&ip, lo, 4); }
+        else { BYTE lo[4] = {127, 0, 0, 1}; memcpy(&ip, lo, 4); }
     }
     else if (!parse_ipv4_dotted(node, &ip))
     {
         hostent* he = gethostbyname((char*)node);
         if (!he || !he->h_addr || he->h_length < 4) return 11001; /* WSAHOST_NOT_FOUND */
-        MemCpy(&ip, he->h_addr, 4);
+        memcpy(&ip, he->h_addr, 4);
         FreeMemory(he->h_addr);
         FreeMemory(he);
     }
@@ -2219,8 +2219,8 @@ static int WIN32_ABI w32_getaddrinfo(const char* node, const char* service,
         if (sa) FreeMemory(sa);
         return 8; /* WSA_NOT_ENOUGH_MEMORY */
     }
-    MemSet(ai, 0, sizeof(*ai));
-    MemSet(sa, 0, sizeof(*sa));
+    memset(ai, 0, sizeof(*ai));
+    memset(sa, 0, sizeof(*sa));
     sa->sin_family = (short)AF_INET;
     sa->sin_port = htons((WORD)port);
     sa->sin_addr = ip;
@@ -2277,7 +2277,7 @@ static char* WIN32_ABI w32_inet_ntoa(DWORD addr)
 {
     static char ipBuf[20];
     BYTE* b = (BYTE*)&addr;
-    SPrintf(ipBuf, "%u.%u.%u.%u", (DWORD)b[0], (DWORD)b[1], (DWORD)b[2], (DWORD)b[3]);
+    sprintf(ipBuf, "%u.%u.%u.%u", (DWORD)b[0], (DWORD)b[1], (DWORD)b[2], (DWORD)b[3]);
     return ipBuf;
 }
 static int WIN32_ABI w32_select(int nfds, void* r, void* w, void* e, void* tv)
@@ -2313,14 +2313,14 @@ static void* WIN32_ABI w32_gethostbyname(const char* name)
         static char own[16];
         netif_t* nif = netif_get_default();
         const BYTE* b = nif ? (const BYTE*)&nif->ip : NULL;
-        if (b && nif->ip) SPrintf(own, "%d.%d.%d.%d", b[0], b[1], b[2], b[3]);
-        else MemCpy(own, "127.0.0.1", 10);
+        if (b && nif->ip) sprintf(own, "%d.%d.%d.%d", b[0], b[1], b[2], b[3]);
+        else memcpy(own, "127.0.0.1", 10);
         name = own;
     }
     hostent* he = gethostbyname((char*)name);
     if (!he || !he->h_addr || he->h_length < 4) return NULL;
     k_strncpy(gs_w32HostName, name, sizeof(gs_w32HostName));
-    MemCpy(gs_w32HostAddr, he->h_addr, 4);
+    memcpy(gs_w32HostAddr, he->h_addr, 4);
     FreeMemory(he->h_addr);
     FreeMemory(he);
     gs_w32HostAddrList[0] = (char*)gs_w32HostAddr;
@@ -2344,7 +2344,7 @@ void Win32_SetupThreadTEB(WIN32_PROCESS* pProc, TCB* task, QWORD pid, QWORD tid,
     if (!task || !outTebBlock) return;
     BYTE* teb = (BYTE*)AllocateMemory(4096);
     if (!teb) return;
-    MemSet(teb, 0, 4096);
+    memset(teb, 0, 4096);
 
     QWORD stackBot = (QWORD)task->pvStackAddress;
     QWORD stackTop = stackBot + task->qwStackSize;
@@ -2373,7 +2373,7 @@ void Win32_SetupThreadTEB(WIN32_PROCESS* pProc, TCB* task, QWORD pid, QWORD tid,
         {
             if (total > 0) w32_zero_mem_qword(tlsMem, total);
             if (pProc->peTlsRawStart && pProc->peTlsRawSize > 0)
-                MemCpy(tlsMem, (const void*)pProc->peTlsRawStart, (int)pProc->peTlsRawSize);
+                memcpy(tlsMem, (const void*)pProc->peTlsRawStart, (int)pProc->peTlsRawSize);
             tlsArray[0] = (QWORD)tlsMem;
         }
     }
@@ -2493,7 +2493,7 @@ static W32_HANDLE WIN32_ABI w32_CreateThread(void* lpSec, QWORD dwStackSize,
         if (tlsArr[0]) FreeMemory((void*)tlsArr[0]);
         FreeMemory(t->tebBlock);
     }
-    MemSet(t, 0, sizeof(WIN32_THREAD_ENTRY));
+    memset(t, 0, sizeof(WIN32_THREAD_ENTRY));
     t->exited = FALSE;
     t->entry = lpStart;
     t->param = lpParam;
@@ -2837,7 +2837,7 @@ static W32_HANDLE WIN32_ABI w32_CreateFileMappingA(W32_HANDLE hFile, void* lpSec
     if (slot < 0) return NULL;
 
     WIN32_FILEMAP_ENTRY* m = &pProc->mappings[slot];
-    MemSet(m, 0, sizeof(WIN32_FILEMAP_ENTRY));
+    memset(m, 0, sizeof(WIN32_FILEMAP_ENTRY));
     int fidx = file_to_idx(hFile);
     if (fidx >= 0 && pProc->files[fidx].used)
     {
@@ -2852,7 +2852,7 @@ static W32_HANDLE WIN32_ABI w32_CreateFileMappingA(W32_HANDLE hFile, void* lpSec
     QWORD sz = (dwMaxLow > 0) ? (QWORD)dwMaxLow : 65536;
     BYTE* buf = (BYTE*)AllocateMemory(sz);
     if (!buf) return NULL;
-    MemSet(buf, 0, (int)sz);
+    memset(buf, 0, (int)sz);
     m->used = TRUE;
     m->fileIdx = -1;
     m->viewPtr = buf;
@@ -3133,7 +3133,7 @@ static void jg_fill_driver(JG_HW_DEVICE* d, BYTE* out, DWORD stride, BOOL known,
     }
     if (ex)
     {
-        MemSet(ex, 0, sizeof(*ex));
+        memset(ex, 0, sizeof(*ex));
         ex->state = known ? st->state : DRIVER_STATE_WAITING;
         if (known)
         {
@@ -3144,7 +3144,7 @@ static void jg_fill_driver(JG_HW_DEVICE* d, BYTE* out, DWORD stride, BOOL known,
             k_strncpy(ex->detail, st->detail, sizeof(ex->detail));
         }
     }
-    MemCpy(out, d, sizeof(*d));
+    memcpy(out, d, sizeof(*d));
 }
 
 typedef struct {
@@ -3186,7 +3186,7 @@ static int WIN32_ABI w32_JG_GetVolumes(JG_VOL_INFO* outBuf, int maxCount, int bR
     if (cnt > maxCount) cnt = maxCount;
     for (int i = 0; i < cnt; i++)
     {
-        MemSet(&outBuf[i], 0, sizeof(JG_VOL_INFO));
+        memset(&outBuf[i], 0, sizeof(JG_VOL_INFO));
         outBuf[i].letter = vols[i].letter;
         outBuf[i].isUsb  = (vols[i].bus == BLOCKDEV_BUS_USB) ? 1 : 0;
         k_strncpy(outBuf[i].fsName, vols[i].fsTypeName ? vols[i].fsTypeName : "FS", sizeof(outBuf[i].fsName));
@@ -3219,7 +3219,7 @@ static int WIN32_ABI w32_JG_ListDir(const char* path, JG_DIR_ENTRY* outBuf, int 
     int cnt = VFS_ListDir(path, tmp, maxCount);
     for (int i = 0; i < cnt; i++)
     {
-        MemSet(&outBuf[i], 0, sizeof(JG_DIR_ENTRY));
+        memset(&outBuf[i], 0, sizeof(JG_DIR_ENTRY));
         k_strncpy(outBuf[i].name, tmp[i].name, sizeof(outBuf[i].name));
         outBuf[i].isDir = tmp[i].isDir ? 1U : 0U;
         outBuf[i].size  = tmp[i].size;
@@ -3283,7 +3283,7 @@ static W32_HANDLE WIN32_ABI w32_JG_OpenUpdate(const char* path)
     for (slot = 0; slot < WIN32_MAX_FILES && pProc->files[slot].used; slot++) {}
     if (slot == WIN32_MAX_FILES) return W32_INVALID_HANDLE_VALUE;
     WIN32_FILE* f = &pProc->files[slot];
-    MemSet(f, 0, sizeof(WIN32_FILE));
+    memset(f, 0, sizeof(WIN32_FILE));
     Win32_NormalizePath(path, f->path, sizeof(f->path));
     f->update = (VFS_WRITER*)AllocateMemory(sizeof(VFS_WRITER));
     if (!f->update) return W32_INVALID_HANDLE_VALUE;
@@ -3350,7 +3350,7 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
             {
                 k_strncpy(gs_jgLaunchPath, app, sizeof(gs_jgLaunchPath));
                 if (strcmp(appName, "videoplayer.exe") == 0)
-                    SPrintf(gs_jgLaunchArgs, "\"%s\"", path);
+                    sprintf(gs_jgLaunchArgs, "\"%s\"", path);
                 else
                     k_strncpy(gs_jgLaunchArgs, path, sizeof(gs_jgLaunchArgs));
                 return (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
@@ -3368,7 +3368,7 @@ static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCa
             if (Win32_ResolveAppExePath(vols[i].letter, "webbrowser.exe", app, sizeof(app)))
             {
                 k_strncpy(gs_jgLaunchPath, app, sizeof(gs_jgLaunchPath));
-                SPrintf(gs_jgLaunchArgs, "file://%s", path);
+                sprintf(gs_jgLaunchArgs, "file://%s", path);
                 return (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                                    (QWORD)jg_async_launch_task, TASK_LOADBALANCINGID) != NULL) ? 1 : 0;
             }
@@ -3410,7 +3410,7 @@ static int jg_enum_devices(BYTE* out, int maxCount, DWORD stride)
     {
         pciDev_t* p = (pciDev_t*)el->data;
         if (!p) continue;
-        MemSet(d, 0, sizeof(*d));
+        memset(d, 0, sizeof(*d));
         d->busType = 1;
         d->vendorId = p->vendorID;
         d->deviceId = p->deviceID;
@@ -3427,8 +3427,8 @@ static int jg_enum_devices(BYTE* out, int maxCount, DWORD stride)
         d->irq = p->irq;
         d->bar0 = (QWORD)p->bar[0].baseAddress;
 
-        SPrintf(d->hwId, "PCI\\VEN_%04X&DEV_%04X", (DWORD)p->vendorID, (DWORD)p->deviceID);
-        SPrintf(d->compatId, "PCI\\CC_%02X%02X%02X", (DWORD)p->classID, (DWORD)p->subclassID, (DWORD)p->interfaceID);
+        sprintf(d->hwId, "PCI\\VEN_%04X&DEV_%04X", (DWORD)p->vendorID, (DWORD)p->deviceID);
+        sprintf(d->compatId, "PCI\\CC_%02X%02X%02X", (DWORD)p->classID, (DWORD)p->subclassID, (DWORD)p->interfaceID);
         BOOL known = DriverManager_GetPciStatus(p, &st);
         jg_fill_driver(d, out + (QWORD)count++ * stride, stride, known, &st);
     }
@@ -3439,7 +3439,7 @@ static int jg_enum_devices(BYTE* out, int maxCount, DWORD stride)
         usb_device_t* udev = usb_acquireDevice(i);
         if (!udev) continue;
         if (udev->vendor == 0 && udev->product == 0) { usb_releaseDevice(udev); continue; }
-        MemSet(d, 0, sizeof(*d));
+        memset(d, 0, sizeof(*d));
         d->busType = 2;
         d->vendorId = udev->vendor;
         d->deviceId = udev->product;
@@ -3457,8 +3457,8 @@ static int jg_enum_devices(BYTE* out, int maxCount, DWORD stride)
             d->subclassCode = iface->descriptor.interfaceSubclass;
             d->progIf = iface->descriptor.interfaceProtocol;
         }
-        SPrintf(d->hwId, "USB\\VID_%04X&PID_%04X", (DWORD)udev->vendor, (DWORD)udev->product);
-        SPrintf(d->compatId, "USB\\CLASS_%02X&SUBCLASS_%02X", (DWORD)d->classCode, (DWORD)d->subclassCode);
+        sprintf(d->hwId, "USB\\VID_%04X&PID_%04X", (DWORD)udev->vendor, (DWORD)udev->product);
+        sprintf(d->compatId, "USB\\CLASS_%02X&SUBCLASS_%02X", (DWORD)d->classCode, (DWORD)d->subclassCode);
         if (udev->productName[0]) k_strncpy(d->devDesc, udev->productName, sizeof(d->devDesc));
         BOOL known = DriverManager_GetUsbStatus(udev, &st);
         jg_fill_driver(d, out + (QWORD)count++ * stride, stride, known, &st);
@@ -3577,7 +3577,7 @@ static int WIN32_ABI w32_JG_UsbEnumDevices(JG_USB_DEV_INFO* outBuf, int maxCount
         if (!u) continue;
         if (u->vendor == 0 && u->product == 0) { usb_releaseDevice(u); continue; }
         JG_USB_DEV_INFO* d = &outBuf[cnt++];
-        MemSet(d, 0, sizeof(*d));
+        memset(d, 0, sizeof(*d));
         d->devIndex    = (DWORD)i;
         d->vendorId    = u->vendor;
         d->productId   = u->product;
@@ -3626,7 +3626,7 @@ static int WIN32_ABI w32_JG_UsbGetEndpoints(DWORD devIndex, JG_USB_EP_INFO* outE
 static void* w32_usb_low(const void* buffer, DWORD length)
 {
     void* p = AllocateMemory(length ? length : 16);
-    if (p) MemCpy(p, buffer, (int)length);
+    if (p) memcpy(p, buffer, (int)length);
     return p;
 }
 
@@ -3640,7 +3640,7 @@ static int WIN32_ABI w32_JG_UsbControlTransfer(const JG_USB_CTRL_REQ* req)
         low.buffer = w32_usb_low(req->buffer, req->length);
         if (!low.buffer) return 0;
         int done = w32_JG_UsbControlTransfer(&low);
-        if (req->isIn) MemCpy(req->buffer, low.buffer, (int)req->length);
+        if (req->isIn) memcpy(req->buffer, low.buffer, (int)req->length);
         FreeMemory(low.buffer);
         return done;
     }
@@ -3668,7 +3668,7 @@ static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
         low.buffer = w32_usb_low(req->buffer, req->length);
         if (!low.buffer) return -1;
         int done = w32_JG_UsbBulkTransfer(&low);
-        if (req->isIn && done > 0) MemCpy(req->buffer, low.buffer, done);
+        if (req->isIn && done > 0) memcpy(req->buffer, low.buffer, done);
         FreeMemory(low.buffer);
         return done;
     }
@@ -3694,7 +3694,7 @@ static int WIN32_ABI w32_JG_UsbBulkTransfer(const JG_USB_BULK_REQ* req)
     }
 
     usb_transfer_t xfer;
-    MemSet(&xfer, 0, sizeof(xfer));
+    memset(&xfer, 0, sizeof(xfer));
     usb_constructTransfer(u, &xfer, USB_BULK, targetEp);
     xfer.timeoutMs = req->pad; /* 0 = default 5000ms, >0 = custom ms timeout */
     usb_outTransaction(&xfer, false, req->buffer, req->length);
@@ -3767,13 +3767,13 @@ static unsigned jg_tap_write_cb(char* buf, unsigned len)
     {
         JG_TAP_SLOT* last = &gs_tapTxRing[(gs_tapTxHead + JG_TAP_TX_SLOTS - 1U) % JG_TAP_TX_SLOTS];
         const BYTE *n = (const BYTE*)buf, *o = last->data;
-        if (jg_tap_pure_ack(o, last->len) && MemCmp(n, o, 12) == 0 && MemCmp(n + 26, o + 26, 12) == 0)
+        if (jg_tap_pure_ack(o, last->len) && memcmp(n, o, 12) == 0 && memcmp(n + 26, o + 26, 12) == 0)
         {
             DWORD an = ((DWORD)n[42] << 24) | ((DWORD)n[43] << 16) | ((DWORD)n[44] << 8) | n[45];
             DWORD ao = ((DWORD)o[42] << 24) | ((DWORD)o[43] << 16) | ((DWORD)o[44] << 8) | o[45];
             if ((int)(an - ao) > 0)     /* equal ones report a loss and have to stay */
             {
-                MemCpy(last->data, buf, len);
+                memcpy(last->data, buf, len);
                 last->len = (WORD)len;
                 UnlockForSpinLock(&gs_tapLock);
                 return len;
@@ -3794,7 +3794,7 @@ static unsigned jg_tap_write_cb(char* buf, unsigned len)
     }
     gs_tapTxRing[gs_tapTxHead].tick = (DWORD)GetTickCount();
     gs_tapTxRing[gs_tapTxHead].len = (WORD)len;
-    MemCpy(gs_tapTxRing[gs_tapTxHead].data, buf, len);
+    memcpy(gs_tapTxRing[gs_tapTxHead].data, buf, len);
     gs_tapTxHead = next;
     if (gs_tapDev) gs_tapDev->info_tx += len;
     UnlockForSpinLock(&gs_tapLock);
@@ -3808,12 +3808,12 @@ static int WIN32_ABI w32_JG_NetTapRegister(const BYTE* mac6, const char* reqName
     {
         gs_tapTxRing = (JG_TAP_SLOT*)AllocateMemory(sizeof(JG_TAP_SLOT) * JG_TAP_TX_SLOTS);
         if (!gs_tapTxRing) return 0;
-        MemSet(gs_tapTxRing, 0, sizeof(JG_TAP_SLOT) * JG_TAP_TX_SLOTS);
+        memset(gs_tapTxRing, 0, sizeof(JG_TAP_SLOT) * JG_TAP_TX_SLOTS);
     }
 
     mac_addr_t mac = { 0x02, 0x4A, 0x47, 0x88, 0x12, 0xB2 };
     if (mac6 && (mac6[0] | mac6[1] | mac6[2] | mac6[3] | mac6[4] | mac6[5]))
-        MemCpy(mac, mac6, 6);
+        memcpy(mac, mac6, 6);
 
     if (!gs_tapDev)
     {
@@ -3824,7 +3824,7 @@ static int WIN32_ABI w32_JG_NetTapRegister(const BYTE* mac6, const char* reqName
     }
     else
     {
-        MemCpy(gs_tapDev->dev_addr, mac, 6);
+        memcpy(gs_tapDev->dev_addr, mac, 6);
         if (reqName && reqName[0] && gs_tapDev->name)
             k_strncpy(gs_tapDev->name, reqName, 16);
     }
@@ -3853,7 +3853,7 @@ static int WIN32_ABI w32_JG_NetTapTxPop(void* outBuf, DWORD maxLen)
         WORD l = gs_tapTxRing[gs_tapTxTail].len;
         if (l <= maxLen)
         {
-            MemCpy(outBuf, gs_tapTxRing[gs_tapTxTail].data, l);
+            memcpy(outBuf, gs_tapTxRing[gs_tapTxTail].data, l);
             outLen = (int)l;
         }
         gs_tapTxTail = (gs_tapTxTail + 1U) % JG_TAP_TX_SLOTS;
@@ -3874,10 +3874,10 @@ static netif_t* jg_find_netif_or_default(const char* ifName)
 
 static void jg_fill_netif_info(netif_t* nf, JG_NET_IF_INFO* out)
 {
-    MemSet(out, 0, sizeof(*out));
+    memset(out, 0, sizeof(*out));
     if (!nf || !nf->dev) return;
     if (nf->dev->name) k_strncpy(out->ifName, nf->dev->name, sizeof(out->ifName));
-    MemCpy(out->mac, nf->dev->dev_addr, 6);
+    memcpy(out->mac, nf->dev->dev_addr, 6);
     out->cfgType = nf->cfg;
     // eth0 has a fixed address until DHCP answers, also without a cable
     out->linkUp  = (nf->ip != 0) ? 1 : 0;
@@ -3895,7 +3895,7 @@ static int WIN32_ABI w32_JG_NetGetIfInfo(const char* ifName, JG_NET_IF_INFO* out
 {
     if (!outInfo) return 0;
     netif_t* nf = jg_find_netif_or_default(ifName);
-    if (!nf) { MemSet(outInfo, 0, sizeof(*outInfo)); return 0; }
+    if (!nf) { memset(outInfo, 0, sizeof(*outInfo)); return 0; }
     jg_fill_netif_info(nf, outInfo);
     return 1;
 }
@@ -3973,7 +3973,7 @@ typedef struct {
 static int WIN32_ABI w32_JG_GetSystemStats(JG_SYS_STATS* out)
 {
     if (!out) return 0;
-    MemSet(out, 0, sizeof(*out));
+    memset(out, 0, sizeof(*out));
     int online = GetOnlineProcessorCount();
     if (online < 1) online = 1;
     out->cpuCount = (DWORD)online;
@@ -4091,7 +4091,7 @@ static W32_HANDLE WIN32_ABI w32_CreateIoCompletionPort(W32_HANDLE fileH, W32_HAN
     {
         if (!gs_iocpPorts[i].used)
         {
-            MemSet(&gs_iocpPorts[i], 0, sizeof(JG_IOCP_PORT));
+            memset(&gs_iocpPorts[i], 0, sizeof(JG_IOCP_PORT));
             gs_iocpPorts[i].used = TRUE;
             return (W32_HANDLE)(0x9A00ULL + (QWORD)i);
         }
@@ -4178,7 +4178,7 @@ typedef struct {
 
 static void WIN32_ABI w32_InitializeSListHead(void* listHead)
 {
-    if (listHead) MemSet(listHead, 0, 16);
+    if (listHead) memset(listHead, 0, 16);
 }
 static void* WIN32_ABI w32_EncodePointer(void* p) { return (void*)((QWORD)p ^ 0x5A3C9E712D4B8F01ULL); }
 static void* WIN32_ABI w32_DecodePointer(void* p) { return (void*)((QWORD)p ^ 0x5A3C9E712D4B8F01ULL); }
@@ -4314,7 +4314,7 @@ static W32_BOOL WIN32_ABI w32_IsProcessorFeaturePresent(DWORD feat)
 static void WIN32_ABI w32_GetStartupInfoW(W32_STARTUPINFOW* si)
 {
     if (!si) return;
-    MemSet(si, 0, sizeof(W32_STARTUPINFOW));
+    memset(si, 0, sizeof(W32_STARTUPINFOW));
     si->cb = sizeof(W32_STARTUPINFOW);
     si->hStdInput = (W32_HANDLE)1;
     si->hStdOutput = (W32_HANDLE)2;
@@ -4365,7 +4365,7 @@ static DWORD WIN32_ABI w32_WaitForSingleObjectEx(W32_HANDLE h, DWORD ms, W32_BOO
 static QWORD WIN32_ABI w32_VirtualQuery(const void* addr, W32_MEM_BASIC_INFO* mbi, QWORD len)
 {
     if (!mbi || len < sizeof(W32_MEM_BASIC_INFO)) return 0;
-    MemSet(mbi, 0, sizeof(W32_MEM_BASIC_INFO));
+    memset(mbi, 0, sizeof(W32_MEM_BASIC_INFO));
     mbi->BaseAddress = (void*)((QWORD)addr & ~0xFFFULL);
     mbi->AllocationBase = mbi->BaseAddress;
     mbi->AllocationProtect = 0x40;
@@ -4391,7 +4391,7 @@ static void* WIN32_ABI w32_AddVectoredExceptionHandler(DWORD first, void* h) { (
 static DWORD WIN32_ABI w32_RemoveVectoredExceptionHandler(void* h) { (void)h; return 1; }
 static W32_BOOL WIN32_ABI w32_RtlAddFunctionTable(void* ft, DWORD cnt, QWORD base) { (void)ft;(void)cnt;(void)base; return 1; }
 static W32_BOOL WIN32_ABI w32_RtlDeleteFunctionTable(void* ft) { (void)ft; return 1; }
-static void WIN32_ABI w32_RtlCaptureContext(void* ctx) { if (ctx) MemSet(ctx, 0, 1232); }
+static void WIN32_ABI w32_RtlCaptureContext(void* ctx) { if (ctx) memset(ctx, 0, 1232); }
 static void* WIN32_ABI w32_RtlPcToFileHeader(void* pc, void** base) { (void)pc; if (base) *base = NULL; return NULL; }
 static void* WIN32_ABI w32_RtlLookupFunctionEntry(QWORD pc, QWORD* base, void* hist) { (void)pc;(void)hist; if (base) *base = 0; return NULL; }
 static void* WIN32_ABI w32_RtlVirtualUnwind(DWORD t, QWORD b, QWORD pc, void* rf, void* ctx, void** hd, QWORD* ed, void* kp)
@@ -4418,7 +4418,7 @@ static W32_BOOL WIN32_ABI w32_GetFileAttributesExW(const W32_WCHAR* pathW, int i
     Win32_WideToAscii(pathW, path, sizeof(path));
     Win32_NormalizePath(path, norm, sizeof(norm));
     W32_FILE_ATTRIBUTE_DATA* d = (W32_FILE_ATTRIBUTE_DATA*)lpInfo;
-    MemSet(d, 0, sizeof(W32_FILE_ATTRIBUTE_DATA));
+    memset(d, 0, sizeof(W32_FILE_ATTRIBUTE_DATA));
     if (VFS_IsDirectory(norm))
     {
         d->dwFileAttributes = W32_FILE_ATTRIBUTE_DIRECTORY;
@@ -4479,7 +4479,7 @@ static W32_BOOL WIN32_ABI w32_GetFileInformationByHandle(W32_HANDLE h, void* inf
     int idx = file_to_idx(h);
     if (!p || idx < 0 || !p->files[idx].used || !info) return 0;
     DWORD* dw = (DWORD*)info;
-    MemSet(info, 0, 52);
+    memset(info, 0, 52);
     dw[0] = W32_FILE_ATTRIBUTE_NORMAL;
     dw[8] = (DWORD)(p->files[idx].size >> 32);
     dw[9] = (DWORD)(p->files[idx].size & 0xFFFFFFFFULL);
@@ -4529,7 +4529,7 @@ static W32_BOOL WIN32_ABI w32_GetCPInfo(W32_UINT cp, BYTE* cpInfo)
 {
     (void)cp;
     if (!cpInfo) return 0;
-    MemSet(cpInfo, 0, 20);
+    memset(cpInfo, 0, 20);
     *(DWORD*)cpInfo = 4; // MaxCharSize
     cpInfo[4] = '?';
     return 1;
@@ -4603,11 +4603,11 @@ static int WIN32_ABI w32_GetDateFormatW(DWORD a, DWORD b, const void* c, const v
 { (void)a;(void)b;(void)c;(void)d; if (buf && n > 0) Win32_AsciiToWide("2026-12-22", buf, n); return 11; }
 static int WIN32_ABI w32_GetTimeFormatW(DWORD a, DWORD b, const void* c, const void* d, W32_WCHAR* buf, int n)
 { (void)a;(void)b;(void)c;(void)d; if (buf && n > 0) Win32_AsciiToWide("12:00:00", buf, n); return 9; }
-static DWORD WIN32_ABI w32_GetTimeZoneInformation(void* tzi) { if (tzi) MemSet(tzi, 0, 172); return 0; }
+static DWORD WIN32_ABI w32_GetTimeZoneInformation(void* tzi) { if (tzi) memset(tzi, 0, 172); return 0; }
 static W32_WCHAR* WIN32_ABI w32_GetEnvironmentStringsW(void)
 {
     W32_WCHAR* env = (W32_WCHAR*)AllocateMemory(64);
-    if (env) { MemSet(env, 0, 64); }
+    if (env) { memset(env, 0, 64); }
     return env;
 }
 static W32_BOOL WIN32_ABI w32_FreeEnvironmentStringsW(W32_WCHAR* env) { if (env) FreeMemory(env); return 1; }
@@ -4620,7 +4620,7 @@ static W32_BOOL WIN32_ABI w32_GetConsoleScreenBufferInfo(W32_HANDLE h, void* inf
     (void)h;
     if (!info) return 0;
     BYTE* b = (BYTE*)info;
-    MemSet(b, 0, 22);
+    memset(b, 0, 22);
     *(WORD*)(b + 0) = 80; *(WORD*)(b + 2) = 25;
     *(WORD*)(b + 12) = 79; *(WORD*)(b + 14) = 24;
     *(WORD*)(b + 18) = 80; *(WORD*)(b + 20) = 25;
@@ -4667,7 +4667,7 @@ static W32_HANDLE WIN32_ABI w32_OpenThread(DWORD acc, W32_BOOL inh, DWORD tid)
             return (W32_HANDLE)(H_THREAD_BASE + (QWORD)i);
     return NULL;
 }
-static W32_BOOL WIN32_ABI w32_GetThreadContext(W32_HANDLE h, void* ctx) { (void)h; if (ctx) MemSet(ctx, 0, 1232); return 1; }
+static W32_BOOL WIN32_ABI w32_GetThreadContext(W32_HANDLE h, void* ctx) { (void)h; if (ctx) memset(ctx, 0, 1232); return 1; }
 static W32_HANDLE WIN32_ABI w32_CreateWaitableTimerExW(void* sa, const W32_WCHAR* nm, DWORD fl, DWORD acc)
 { (void)sa;(void)nm;(void)fl;(void)acc; return w32_CreateEventA(NULL, 0, 1, NULL); }
 static W32_BOOL WIN32_ABI w32_SetWaitableTimer(W32_HANDLE h, const long long* due, long per, void* comp, void* arg, W32_BOOL res)
@@ -4679,7 +4679,7 @@ static W32_BOOL WIN32_ABI w32_VerifyVersionInfoW(void* vi, DWORD typeMask, QWORD
 static void WIN32_ABI w32_OutputDebugStringW(const W32_WCHAR* sW)
 { char tmp[256]; if (sW) { Win32_WideToAscii(sW, tmp, sizeof(tmp)); w32_OutputDebugStringA(tmp); } }
 static DWORD WIN32_ABI w32_FormatMessageA(DWORD fl, const void* src, DWORD id, DWORD lang, char* buf, DWORD sz, void* args)
-{ (void)fl;(void)src;(void)lang;(void)args; if (buf && sz > 0) SPrintf(buf, "Err %u", id); return buf ? (DWORD)strlen(buf) : 0; }
+{ (void)fl;(void)src;(void)lang;(void)args; if (buf && sz > 0) sprintf(buf, "Err %u", id); return buf ? (DWORD)strlen(buf) : 0; }
 static DWORD WIN32_ABI w32_FormatMessageW(DWORD fl, const void* src, DWORD id, DWORD lang, W32_WCHAR* buf, DWORD sz, void* args)
 { char tmp[64]; DWORD n = w32_FormatMessageA(fl, src, id, lang, tmp, sizeof(tmp), args); if (buf && sz > 0) Win32_AsciiToWide(tmp, buf, (int)sz); return n; }
 
@@ -4691,7 +4691,7 @@ static const char* WIN32_ABI w32_inet_ntop(int af, const void* src, char* dst, Q
     (void)af;
     if (!src || !dst || cnt < 16) return NULL;
     const BYTE* b = (const BYTE*)src;
-    SPrintf(dst, "%u.%u.%u.%u", (DWORD)b[0], (DWORD)b[1], (DWORD)b[2], (DWORD)b[3]);
+    sprintf(dst, "%u.%u.%u.%u", (DWORD)b[0], (DWORD)b[1], (DWORD)b[2], (DWORD)b[3]);
     return dst;
 }
 static int WIN32_ABI w32_WSAAddressToStringW(void* sa, DWORD slen, void* pi, W32_WCHAR* str, DWORD* strLen)

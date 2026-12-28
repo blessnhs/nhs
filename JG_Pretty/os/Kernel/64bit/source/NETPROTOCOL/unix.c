@@ -23,9 +23,9 @@
 #include "packet.h"
 #include "socket.h"
 #include "unix.h"
-#include "../errno.h"
+#include "../Errno.h"
 #include "../DynamicMemory.h"
-#include "../task.h"
+#include "../Task.h"
 
 proto_unix_conn_t proto_unix_conn_list;
 proto_unix_backlog_t proto_unix_backlog_list;

@@ -81,13 +81,13 @@ static DWORD reg_class(const DWORD* w)
     int i;
     char nm[64];
     if (!w[9]) { wow_set_error(87); return 0; }
-    if (w[9] < 0x10000U) SPrintf(nm, "#%d", w[9]); else copyn(nm, P32(w[9]), sizeof(nm));
+    if (w[9] < 0x10000U) sprintf(nm, "#%d", w[9]); else copyn(nm, P32(w[9]), sizeof(nm));
     for (i = 0; i < MAX_CLASS; i++)
         if (g->cls[i].used && wow_stricmp(g->cls[i].name, nm) == 0) { wow_set_error(1410); return 0; }
     for (i = 0; i < MAX_CLASS && g->cls[i].used; i++) ;
     if (i == MAX_CLASS) return 0;
     W32_WNDCLASSA c;
-    MemSet(&c, 0, sizeof(c));
+    memset(&c, 0, sizeof(c));
     c.style = w[0];
     c.lpfnWndProc = (W32_WNDPROC)P32(w[1]);
     c.hInstance = P32(w[4]);
@@ -96,7 +96,7 @@ static DWORD reg_class(const DWORD* w)
     if (!(WORD)W64("RegisterClassA", &c)) return 0;
     g->cls[i].used = TRUE;
     copyn(g->cls[i].name, nm, 64);
-    MemCpy(g->cls[i].w, w, 40);
+    memcpy(g->cls[i].w, w, 40);
     return CLASS_ATOM + (DWORD)i;
 }
 H(RegisterClassA)   { return reg_class(P32(a[0])); }
@@ -122,14 +122,14 @@ H(GetClassInfoA)
 {
     int c = find_class(a[1]);
     if (c < 0) { wow_set_error(1411); return 0; }
-    MemCpy(P32(a[2]), gui()->cls[c].w, 40);
+    memcpy(P32(a[2]), gui()->cls[c].w, 40);
     return CLASS_ATOM + (DWORD)c;
 }
 H(GetClassInfoExA)
 {
     int c = find_class(a[1]);
     if (c < 0) { wow_set_error(1411); return 0; }
-    MemCpy((DWORD*)P32(a[2]) + 1, gui()->cls[c].w, 40);
+    memcpy((DWORD*)P32(a[2]) + 1, gui()->cls[c].w, 40);
     ((DWORD*)P32(a[2]))[11] = 0;
     return CLASS_ATOM + (DWORD)c;
 }
@@ -191,13 +191,13 @@ static DWORD create_window(DWORD* a, DWORD dlgProc)
     if (i == WIN32_MAX_WINDOWS) return 0;
     if (!g->uiTid) g->uiTid = wow_teb()[9];
     GUI_WIN* w = &g->win[i];
-    MemSet(w, 0, sizeof(*w));
+    memset(w, 0, sizeof(*w));
     w->cls = find_class(a[1]);
     w->exStyle = a[0]; w->parent = a[8]; w->id = (a[3] & 0x40000000U) ? a[9] : 0; w->inst = a[10];
     w->isDialog = dlgProc ? TRUE : FALSE;
     w->extra[1] = dlgProc;
     if (w->cls >= 0) cn = g->cls[w->cls].name;
-    else if (a[1] < 0x10000U) { SPrintf(nm, "#%d", a[1]); cn = nm; }
+    else if (a[1] < 0x10000U) { sprintf(nm, "#%d", a[1]); cn = nm; }
     else cn = (const char*)P32(a[1]);
     cs[0] = a[11]; cs[1] = a[10]; cs[2] = a[9]; cs[3] = a[8]; cs[4] = a[7]; cs[5] = a[6]; cs[6] = a[5]; cs[7] = a[4];
     cs[8] = a[3]; cs[9] = a[2]; cs[10] = a[1]; cs[11] = a[0];
@@ -358,7 +358,7 @@ H(GetLastActivePopup) { return a[0]; }
 H(GetWindowPlacement)
 {
     DWORD* w = (DWORD*)P32(a[1]);
-    MemSet(w + 1, 0, 40);
+    memset(w + 1, 0, 40);
     w[2] = 1;
     return W64("GetWindowRect", a[0], w + 7);
 }
@@ -391,7 +391,7 @@ H(SetPropA)
     WOW64_GUI* g = gui();
     char nm[60];
     int i, f = -1;
-    if (a[1] < 0x10000U) SPrintf(nm, "#%d", a[1]); else copyn(nm, P32(a[1]), sizeof(nm));
+    if (a[1] < 0x10000U) sprintf(nm, "#%d", a[1]); else copyn(nm, P32(a[1]), sizeof(nm));
     for (i = 0; i < MAX_PROP; i++)
     {
         if (g->prop[i].hwnd == a[0] && wow_stricmp(g->prop[i].name, nm) == 0) { f = i; break; }
@@ -406,7 +406,7 @@ static GUI_PROP* prop_of(DWORD* a)
     WOW64_GUI* g = gui();
     char nm[60];
     int i;
-    if (a[1] < 0x10000U) SPrintf(nm, "#%d", a[1]); else copyn(nm, P32(a[1]), sizeof(nm));
+    if (a[1] < 0x10000U) sprintf(nm, "#%d", a[1]); else copyn(nm, P32(a[1]), sizeof(nm));
     for (i = 0; i < MAX_PROP; i++)
         if (g->prop[i].hwnd == a[0] && wow_stricmp(g->prop[i].name, nm) == 0) return &g->prop[i];
     return NULL;
@@ -417,7 +417,7 @@ H(ValidateRect) { WIN32_WINDOW* w = win64(a[0]); if (w) w->needsPaint = FALSE; r
 H(GetUpdateRect)
 {
     WIN32_WINDOW* w = win64(a[0]);
-    if (a[1]) MemSet(P32(a[1]), 0, 16);
+    if (a[1]) memset(P32(a[1]), 0, 16);
     if (!w || !w->needsPaint) return 0;
     if (a[1]) W64("GetClientRect", a[0], P32(a[1]));
     return 1;
@@ -428,20 +428,20 @@ H(BeginPaint)
 {
     DWORD* o = (DWORD*)P32(a[1]);
     W32_PAINTSTRUCT ps;
-    MemSet(&ps, 0, sizeof(ps));
+    memset(&ps, 0, sizeof(ps));
     DWORD hdc = (DWORD)W64("BeginPaint", a[0], &ps);
     if (o)
     {
-        MemSet(o, 0, 64);
+        memset(o, 0, 64);
         o[0] = hdc;
-        MemCpy(o + 2, &ps.rcPaint, 16);
+        memcpy(o + 2, &ps.rcPaint, 16);
     }
     return hdc;
 }
 H(EndPaint)
 {
     W32_PAINTSTRUCT ps;
-    MemSet(&ps, 0, sizeof(ps));
+    memset(&ps, 0, sizeof(ps));
     if (a[1]) ps.hdc = P32(*(DWORD*)P32(a[1]));
     W64("EndPaint", a[0], &ps);
     wow_com_expose(wow_state());
@@ -560,7 +560,7 @@ static BOOL msg_fetch(W32_MSG* m, const DWORD* f, BOOL remove)
     if (tid != (g->uiTid ? g->uiTid : wow_teb()[8])) return FALSE;
     for (n = 0; n < 64; n++)
     {
-        MemSet(m, 0, sizeof(*m));
+        memset(m, 0, sizeof(*m));
         if (!(DWORD)W64("PeekMessageA", m, 0, 0, 0, 1)) return FALSE;
         if (!g->uiTid) g->uiTid = tid;
         msg_adapt(g, m);
@@ -607,7 +607,7 @@ H(GetMessageA)
         if (i == WIN32_MAX_WINDOWS && p->activeHwnd && wow_teb()[9] == g->uiTid)
         {
             if (!empty) empty = GetTickCount();
-            else if (GetTickCount() - empty > 3000) { MemSet(&m, 0, sizeof(m)); m.message = W32_WM_QUIT; break; }
+            else if (GetTickCount() - empty > 3000) { memset(&m, 0, sizeof(m)); m.message = W32_WM_QUIT; break; }
         }
         else empty = 0;
         Sleep(1);
@@ -648,7 +648,7 @@ H(DispatchMessageA)
         return WoW64_Call32(m[3], 4, args);
     }
     W32_MSG q;
-    MemSet(&q, 0, sizeof(q));
+    memset(&q, 0, sizeof(q));
     q.hwnd = P32(m[0]); q.message = m[1]; q.wParam = m[2]; q.lParam = (W32_LPARAM)(int)m[3]; q.time = m[4];
     return W64("DispatchMessageA", &q);
 }
@@ -656,7 +656,7 @@ H(PostThreadMessageA)
 {
     WOW64_GUI* g = gui();
     W32_MSG m;
-    MemSet(&m, 0, sizeof(m));
+    memset(&m, 0, sizeof(m));
     m.message = a[1]; m.wParam = a[2]; m.lParam = (W32_LPARAM)(int)a[3]; m.time = (DWORD)GetTickCount();
     pend_add(g, &m, a[0], FALSE);
     return 1;
@@ -664,7 +664,7 @@ H(PostThreadMessageA)
 H(PostQuitMessage)
 {
     W32_MSG m;
-    MemSet(&m, 0, sizeof(m));
+    memset(&m, 0, sizeof(m));
     m.message = W32_WM_QUIT; m.wParam = a[0];
     pend_add(gui(), &m, wow_teb()[9], FALSE);
     return 0;
@@ -758,7 +758,7 @@ H(GetKeyNameTextA)
 {
     DWORD q[2] = { (a[0] >> 16) & 255, 1 }, vk = (DWORD)h32_MapVirtualKeyA(q);
     char t[8];
-    if (vk >= '0' && vk <= 'Z') SPrintf(t, "%c", vk); else SPrintf(t, "K%d", q[0]);
+    if (vk >= '0' && vk <= 'Z') sprintf(t, "%c", vk); else sprintf(t, "K%d", q[0]);
     copyn(P32(a[1]), t, (int)a[2]);
     return strlen(P32(a[1]));
 }
@@ -806,12 +806,12 @@ H(LoadImageA) { return a[2] ? 0x6800U + (a[1] & 0xFF) : 0; }
 // ============================================================================
 #define R(i)  ((int*)P32(a[i]))
 H(SetRect)       { int* r = R(0); r[0] = (int)a[1]; r[1] = (int)a[2]; r[2] = (int)a[3]; r[3] = (int)a[4]; return 1; }
-H(SetRectEmpty)  { MemSet(R(0), 0, 16); return 1; }
-H(CopyRect)      { MemCpy(R(0), R(1), 16); return 1; }
+H(SetRectEmpty)  { memset(R(0), 0, 16); return 1; }
+H(CopyRect)      { memcpy(R(0), R(1), 16); return 1; }
 H(InflateRect)   { int* r = R(0); r[0] -= (int)a[1]; r[1] -= (int)a[2]; r[2] += (int)a[1]; r[3] += (int)a[2]; return 1; }
 H(OffsetRect)    { int* r = R(0); r[0] += (int)a[1]; r[1] += (int)a[2]; r[2] += (int)a[1]; r[3] += (int)a[2]; return 1; }
 H(IsRectEmpty)   { int* r = R(0); return r[0] >= r[2] || r[1] >= r[3]; }
-H(EqualRect)     { return MemCmp(R(0), R(1), 16) == 0; }
+H(EqualRect)     { return memcmp(R(0), R(1), 16) == 0; }
 H(PtInRect)      { int* r = R(0); return (int)a[1] >= r[0] && (int)a[1] < r[2] && (int)a[2] >= r[1] && (int)a[2] < r[3]; }
 H(IntersectRect)
 {
@@ -819,8 +819,8 @@ H(IntersectRect)
     r[0] = x[0] > y[0] ? x[0] : y[0]; r[1] = x[1] > y[1] ? x[1] : y[1];
     r[2] = x[2] < y[2] ? x[2] : y[2]; r[3] = x[3] < y[3] ? x[3] : y[3];
     BOOL ok = r[0] < r[2] && r[1] < r[3];
-    if (!ok) MemSet(r, 0, 16);
-    MemCpy(R(0), r, 16);
+    if (!ok) memset(r, 0, 16);
+    memcpy(R(0), r, 16);
     return ok;
 }
 H(UnionRect)
@@ -830,7 +830,7 @@ H(UnionRect)
     if (y[0] >= y[2] || y[1] >= y[3]) y = x;
     r[0] = x[0] < y[0] ? x[0] : y[0]; r[1] = x[1] < y[1] ? x[1] : y[1];
     r[2] = x[2] > y[2] ? x[2] : y[2]; r[3] = x[3] > y[3] ? x[3] : y[3];
-    MemCpy(R(0), r, 16);
+    memcpy(R(0), r, 16);
     return r[0] < r[2] && r[1] < r[3];
 }
 #undef R
@@ -855,8 +855,8 @@ static DWORD dlg_create(DWORD inst, const void* tpl, DWORD parent, DWORD proc, D
     short r[4];
     if (!p || !proc) return 0;
     BOOL ex = (p[0] == 1 && p[1] == 0xFFFF) ? TRUE : FALSE;
-    if (ex) { style = *(const DWORD*)(p + 6); count = p[8]; MemCpy(r, p + 9, 8); p += 13; }
-    else { style = *(const DWORD*)p; count = p[4]; MemCpy(r, p + 5, 8); p += 9; }
+    if (ex) { style = *(const DWORD*)(p + 6); count = p[8]; memcpy(r, p + 9, 8); p += 13; }
+    else { style = *(const DWORD*)p; count = p[4]; memcpy(r, p + 5, 8); p += 9; }
     p = tpl_text(p, cls, sizeof(cls), &ord);
     p = tpl_text(p, cls, sizeof(cls), &ord);
     p = tpl_text(p, title, sizeof(title), &ord);
@@ -874,8 +874,8 @@ static DWORD dlg_create(DWORD inst, const void* tpl, DWORD parent, DWORD proc, D
     {
         DWORD st, id;
         p = (const WORD*)(((QWORD)p + 3) & ~3ULL);
-        if (ex) { st = *(const DWORD*)(p + 4); MemCpy(r, p + 6, 8); id = *(const DWORD*)(p + 10); p += 12; }
-        else { st = *(const DWORD*)p; MemCpy(r, p + 4, 8); id = p[8]; p += 9; }
+        if (ex) { st = *(const DWORD*)(p + 4); memcpy(r, p + 6, 8); id = *(const DWORD*)(p + 10); p += 12; }
+        else { st = *(const DWORD*)p; memcpy(r, p + 4, 8); id = p[8]; p += 9; }
         p = tpl_text(p, cls, sizeof(cls), &ord);
         if (ord) strcpy(cls, ord == 0x80 ? "BUTTON" : ord == 0x81 ? "EDIT" : ord == 0x83 ? "LISTBOX" : "STATIC");
         p = tpl_text(p, title, sizeof(title), &ord);
@@ -951,7 +951,7 @@ H(GetDlgItem)
 }
 H(SetDlgItemTextA)    { DWORD h = (DWORD)h32_GetDlgItem(a); return h ? W64("SetWindowTextA", h, P32(a[2])) : 0; }
 H(GetDlgItemTextA)    { DWORD h = (DWORD)h32_GetDlgItem(a); return h ? W64("GetWindowTextA", h, P32(a[2]), a[3]) : 0; }
-H(SetDlgItemInt)      { char t[16]; DWORD b[3] = { a[0], a[1], A32(t) }; SPrintf(t, "%d", (int)a[2]); return h32_SetDlgItemTextA(b); }
+H(SetDlgItemInt)      { char t[16]; DWORD b[3] = { a[0], a[1], A32(t) }; sprintf(t, "%d", (int)a[2]); return h32_SetDlgItemTextA(b); }
 H(GetDlgItemInt)
 {
     char t[32];
@@ -1075,7 +1075,7 @@ static DWORD dib_create(DWORD hdc, int w, int h, int bpp, BOOL topDown, int alig
     for (i = 0; i < MAX_DIB && g->dib[i].hbm; i++) ;
     if (i == MAX_DIB || w <= 0 || h <= 0 || w > 8192 || h > 8192) return 0;
     GUI_DIB* d = &g->dib[i];
-    MemSet(d, 0, sizeof(*d));
+    memset(d, 0, sizeof(*d));
     d->w = w; d->h = h; d->bpp = bpp; d->topDown = topDown;
     d->pitch = ((w * bpp + align * 8 - 1) / (align * 8)) * align;
     d->bits = (BYTE*)wow_heap_alloc(wow_state(), (QWORD)d->pitch * h, TRUE);
@@ -1111,14 +1111,14 @@ H(CreateBitmap)
     if (bpp != 1 && bpp != 4 && bpp != 8 && bpp != 16 && bpp != 24) bpp = 32;
     DWORD hbm = dib_create(0, (int)a[0], (int)a[1], bpp, TRUE, 2);
     GUI_DIB* d = dib_of(hbm);
-    if (d && a[4]) MemCpy(d->bits, P32(a[4]), d->pitch * d->h);
+    if (d && a[4]) memcpy(d->bits, P32(a[4]), d->pitch * d->h);
     return hbm;
 }
 H(CreateBitmapIndirect) { DWORD* b = (DWORD*)P32(a[0]); DWORD c[5] = { b[1], b[2], ((WORD*)b)[8], ((WORD*)b)[9], b[5] }; return h32_CreateBitmap(c); }
 static BOOL bits_format(GUI_DIB* t, const DWORD* bmi, void* bits)
 {
     int h = (int)bmi[2];
-    MemSet(t, 0, sizeof(*t));
+    memset(t, 0, sizeof(*t));
     t->w = (int)bmi[1]; t->h = h < 0 ? -h : h; t->topDown = h < 0 ? TRUE : FALSE;
     t->bpp = ((const WORD*)bmi)[7];
     t->pitch = ((t->w * t->bpp + 31) / 32) * 4;
@@ -1137,7 +1137,7 @@ H(GetDIBits)                                                // (hdc, bitmap, sta
     if (!((WORD*)bmi)[7])
     {
         DWORD size = bmi[0];
-        MemSet(bmi + 1, 0, (int)size - 4);
+        memset(bmi + 1, 0, (int)size - 4);
         bmi[1] = (DWORD)b->w; bmi[2] = (DWORD)b->h; ((WORD*)bmi)[6] = 1; ((WORD*)bmi)[7] = (WORD)(own ? own->bpp : 32);
         bmi[5] = (DWORD)(((b->w * ((WORD*)bmi)[7] + 31) / 32) * 4 * b->h);
         return 1;
@@ -1153,7 +1153,7 @@ H(GetDIBits)                                                // (hdc, bitmap, sta
             for (k = 0; k < m; k++)
                 t->pal[k] = own && own->bpp == t->bpp ? own->pal[k] : t->bpp == 1 ? (k ? 0xFFFFFF : 0) :
                             t->bpp == 4 ? (DWORD)k * 0x111111 : (((DWORD)k >> 5) * 36 << 16) | ((((DWORD)k >> 2) & 7) * 36 << 8) | ((k & 3) * 85);
-            MemCpy(c, t->pal, m * 4);
+            memcpy(c, t->pal, m * 4);
         }
         if (!a[4]) n = (DWORD)b->h;
         else for (i = 0; i < a[3]; i++)
@@ -1206,7 +1206,7 @@ H(GetBitmapBits)
     DWORD n = (DWORD)(d->pitch * d->h);
     if (!a[2]) return n;
     if (n > a[1]) n = a[1];
-    MemCpy(P32(a[2]), d->bits, (int)n);
+    memcpy(P32(a[2]), d->bits, (int)n);
     return n;
 }
 H(SetBitmapBits)
@@ -1215,7 +1215,7 @@ H(SetBitmapBits)
     if (!d) return 0;
     DWORD n = (DWORD)(d->pitch * d->h);
     if (n > a[1]) n = a[1];
-    MemCpy(d->bits, P32(a[2]), (int)n);
+    memcpy(d->bits, P32(a[2]), (int)n);
     return n;
 }
 H(SetDIBColorTable)
@@ -1251,7 +1251,7 @@ H(GetObjectA)
     WIN32_BITMAP* b = bitmap_of(a[0]);
     DWORD t[21];
     int i, n = 24;
-    MemSet(t, 0, sizeof(t));
+    memset(t, 0, sizeof(t));
     if (b)
     {
         t[1] = (DWORD)b->w; t[2] = (DWORD)b->h; t[3] = (DWORD)(d ? d->pitch : b->w * 4);
@@ -1261,12 +1261,12 @@ H(GetObjectA)
     }
     else
     {
-        for (i = 0; i < MAX_FONT; i++) if (gui()->font[i].h == a[0] && a[0]) { MemCpy(t, gui()->font[i].lf, 60); n = 60; break; }
+        for (i = 0; i < MAX_FONT; i++) if (gui()->font[i].h == a[0] && a[0]) { memcpy(t, gui()->font[i].lf, 60); n = 60; break; }
         if (i == MAX_FONT) { if (a[0] >= HPAL0 && a[0] < HPAL0 + MAX_PAL) { t[0] = (DWORD)gui()->pal[a[0] - HPAL0].count; n = 2; } else n = 16; }
     }
     if (!a[2]) return (QWORD)n;
     if (n > (int)a[1]) n = (int)a[1];
-    MemCpy(P32(a[2]), t, n);
+    memcpy(P32(a[2]), t, n);
     return (QWORD)n;
 }
 H(CreateFontIndirectA)
@@ -1275,7 +1275,7 @@ H(CreateFontIndirectA)
     WOW64_GUI* g = gui();
     int i;
     DWORD h = (DWORD)W64("CreateFontA", f[0], f[1], f[2], f[3], f[4], 0, 0, 0, 0, 0, 0, 0, 0, (char*)f + 28);
-    for (i = 0; i < MAX_FONT; i++) if (!g->font[i].h || g->font[i].h == h) { g->font[i].h = h; MemCpy(g->font[i].lf, f, 60); break; }
+    for (i = 0; i < MAX_FONT; i++) if (!g->font[i].h || g->font[i].h == h) { g->font[i].h = h; memcpy(g->font[i].lf, f, 60); break; }
     return h;
 }
 H(CreateFontA)
@@ -1283,7 +1283,7 @@ H(CreateFontA)
     BYTE lf[60];
     DWORD* f = (DWORD*)lf, p = A32(lf);
     int i;
-    MemSet(lf, 0, 60);
+    memset(lf, 0, 60);
     for (i = 0; i < 5; i++) f[i] = a[i];
     for (i = 0; i < 8; i++) lf[20 + i] = (BYTE)a[5 + i];
     if (a[13]) copyn((char*)lf + 28, P32(a[13]), 32);
@@ -1387,7 +1387,7 @@ H(EnumDisplaySettingsA)
     DWORD m[5] = { 32, (DWORD)W64("GetSystemMetrics", 0), (DWORD)W64("GetSystemMetrics", 1), 0, 60 };
     if (a[1] < 12) { m[0] = depth[a[1] / 4]; m[1] = size[a[1] % 4][0]; m[2] = size[a[1] % 4][1]; }
     else if (a[1] < 0xFFFFFFFEU) return 0;
-    MemCpy(d + 104, m, 20);
+    memcpy(d + 104, m, 20);
     *(DWORD*)(d + 40) = 0x5C0000;
     return 1;
 }
@@ -1399,10 +1399,10 @@ H(CreatePalette)
     DWORD i;
     for (i = 0; i < MAX_PAL && g->pal[i].used; i++) ;
     if (i == MAX_PAL || !lp) return 0;
-    MemSet(&g->pal[i], 0, sizeof(GUI_PAL));
+    memset(&g->pal[i], 0, sizeof(GUI_PAL));
     g->pal[i].used = TRUE;
     g->pal[i].count = lp[1] > 256 ? 256 : lp[1];
-    MemCpy(g->pal[i].e, lp + 2, g->pal[i].count * 4);
+    memcpy(g->pal[i].e, lp + 2, g->pal[i].count * 4);
     return HPAL0 + i;
 }
 static GUI_PAL* pal_of(DWORD h) { return (h >= HPAL0 && h < HPAL0 + MAX_PAL && gui()->pal[h - HPAL0].used) ? &gui()->pal[h - HPAL0] : NULL; }
@@ -1417,10 +1417,10 @@ H(SelectPalette)
 H(GetPaletteEntries)
 {
     GUI_PAL* p = pal_of(a[0]);
-    if (!p) { if (a[3] && a[2] <= 256) MemSet(P32(a[3]), 0, (int)a[2] * 4); return a[2]; }
+    if (!p) { if (a[3] && a[2] <= 256) memset(P32(a[3]), 0, (int)a[2] * 4); return a[2]; }
     if (!a[3]) return (DWORD)p->count;
     DWORD n = a[1] >= 256 ? 0 : a[1] + a[2] > 256 ? 256 - a[1] : a[2];
-    MemCpy(P32(a[3]), p->e[a[1]], (int)n * 4);
+    memcpy(P32(a[3]), p->e[a[1]], (int)n * 4);
     return n;
 }
 H(SetPaletteEntries)
@@ -1428,7 +1428,7 @@ H(SetPaletteEntries)
     GUI_PAL* p = pal_of(a[0]);
     if (!p || a[1] >= 256) return 0;
     DWORD n = a[1] + a[2] > 256 ? 256 - a[1] : a[2];
-    MemCpy(p->e[a[1]], P32(a[3]), (int)n * 4);
+    memcpy(p->e[a[1]], P32(a[3]), (int)n * 4);
     return n;
 }
 H(GetSystemPaletteEntries)
@@ -1443,8 +1443,8 @@ H(GetSystemPaletteEntries)
     {
         DWORD k = a[1] + i;
         o[3] = 0;
-        if (k < 10) MemCpy(o, sys[k], 3);
-        else if (k >= 246) MemCpy(o, sys2[k - 246], 3);
+        if (k < 10) memcpy(o, sys[k], 3);
+        else if (k >= 246) memcpy(o, sys2[k - 246], 3);
         else o[0] = o[1] = o[2] = (BYTE)k;
     }
     return a[2];

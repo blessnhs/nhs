@@ -193,7 +193,7 @@ void* wow_heap_alloc(WOW64_STATE* st, QWORD size, BOOL zero)
     h->magic = HEAP_MAGIC;
     h->cls = (DWORD)c;
     h->size = (DWORD)size;
-    if (zero) MemSet(h + 1, 0, (int)size);
+    if (zero) memset(h + 1, 0, (int)size);
     return h + 1;
 }
 
@@ -234,15 +234,15 @@ static void* heap_realloc(WOW64_STATE* st, void* p, QWORD size, BOOL zero, BOOL 
     QWORD room = (h->cls < WOW64_HEAP_CLASSES) ? gs_heapSize[h->cls] : old;
     if (size <= room)
     {
-        if (zero && size > old) MemSet((BYTE*)p + old, 0, (int)(size - old));
+        if (zero && size > old) memset((BYTE*)p + old, 0, (int)(size - old));
         h->size = (DWORD)size;
         return p;
     }
     if (inPlace) return NULL;
     void* n = wow_heap_alloc(st, size, FALSE);
     if (!n) return NULL;
-    MemCpy(n, p, (int)old);
-    if (zero) MemSet((BYTE*)n + old, 0, (int)(size - old));
+    memcpy(n, p, (int)old);
+    if (zero) memset((BYTE*)n + old, 0, (int)(size - old));
     wow_heap_free(st, p);
     return n;
 }
@@ -300,14 +300,14 @@ H(VirtualAlloc)
         DebugLog_Write("WOW64", "VirtualAlloc of %d KB failed", (int)(size / 1024));
         ERR(8, 0);
     }
-    MemSet(p, 0, (int)size);
+    memset(p, 0, (int)size);
     Lock(&st->heapLock);
     if (st->regionCount == st->regionCap)
     {
         int cap = st->regionCap ? st->regionCap * 2 : 128;
         WOW64_VREGION* n = (WOW64_VREGION*)AllocateMemory(sizeof(WOW64_VREGION) * cap);
         if (!n) { Unlock(&st->heapLock); FreeMemory(raw); ERR(8, 0); }
-        if (st->regions) { MemCpy(n, st->regions, (int)sizeof(WOW64_VREGION) * st->regionCount); FreeMemory(st->regions); }
+        if (st->regions) { memcpy(n, st->regions, (int)sizeof(WOW64_VREGION) * st->regionCount); FreeMemory(st->regions); }
         st->regions = n;
         st->regionCap = cap;
     }
@@ -331,7 +331,7 @@ H(VirtualFree)
     else if (r && (a[2] & 0x4000))
     {
         DWORD from = a[0] & ~0xFFFU, len = a[1] ? ((a[0] & 0xFFF) + a[1] + 0xFFF) & ~0xFFFU : r->size;
-        if (from - r->addr + (QWORD)len <= r->size) { MemSet(P32(from), 0, (int)len); ok = TRUE; }
+        if (from - r->addr + (QWORD)len <= r->size) { memset(P32(from), 0, (int)len); ok = TRUE; }
     }
     Unlock(&st->heapLock);
     if (raw) FreeMemory(raw);
@@ -358,7 +358,7 @@ H(VirtualQuery)
         Unlock(&st->heapLock);
     }
     if (!size && a[0] >= teb[2] && a[0] < teb[1]) { base = teb[2]; size = teb[1] - teb[2]; }
-    MemSet(m, 0, 28);
+    memset(m, 0, 28);
     m[0] = page;
     if (!size) { m[3] = 0x1000; m[4] = 0x10000; m[5] = 1; return 28; }
     m[1] = base; m[2] = 0x40; m[3] = size - (page - base); m[4] = 0x1000; m[5] = 0x40; m[6] = type;
@@ -379,8 +379,8 @@ static BOOL cs_try(volatile DWORD* cs, DWORD tid)
     cs[2] = 1;
     return TRUE;
 }
-H(InitializeCriticalSection) { DWORD* cs = (DWORD*)P32(a[0]); MemSet(cs, 0, 24); cs[1] = INVALID32; return 1; }
-H(DeleteCriticalSection)     { MemSet(P32(a[0]), 0, 24); return 0; }
+H(InitializeCriticalSection) { DWORD* cs = (DWORD*)P32(a[0]); memset(cs, 0, 24); cs[1] = INVALID32; return 1; }
+H(DeleteCriticalSection)     { memset(P32(a[0]), 0, 24); return 0; }
 H(TryEnterCriticalSection)   { return cs_try((DWORD*)P32(a[0]), wow_teb()[9]); }
 H(EnterCriticalSection)
 {
@@ -548,7 +548,7 @@ H(GetCommandLineA) { (void)a; return A32(wow_state()->cmdLine32); }
 H(GetStartupInfoA)
 {
     DWORD* s = (DWORD*)P32(a[0]);
-    MemSet(s, 0, 68);
+    memset(s, 0, 68);
     s[0] = 68; s[11] = 1; *(WORD*)&s[12] = 1;               // STARTF_USESHOWWINDOW, SW_SHOWNORMAL
     s[14] = 1; s[15] = 2; s[16] = 3;
     return 0;
@@ -649,7 +649,7 @@ static BYTE* ver_load(const char* name, DWORD* size)
     if (r)
     {
         out = (BYTE*)AllocateMemory(*size + 4);
-        if (out) MemCpy(out, r, (int)*size);
+        if (out) memcpy(out, r, (int)*size);
         return out;
     }
     // Not loaded: put the headers and the section with the resources in their places
@@ -657,7 +657,7 @@ static BYTE* ver_load(const char* name, DWORD* size)
     QWORD got = 0;
     BYTE* head = (BYTE*)AllocateMemory(4096);
     if (!head) return NULL;
-    MemSet(head, 0, 4096);
+    memset(head, 0, 4096);
     if (VFS_ReadFileAt(path, 0, head, 4096, &got) && WoW64_IsPE32File(head, got))
     {
         IMAGE_NT_HEADERS32* nt = (IMAGE_NT_HEADERS32*)(head + ((IMAGE_DOS_HEADER*)head)->e_lfanew);
@@ -670,13 +670,13 @@ static BYTE* ver_load(const char* name, DWORD* size)
             if (img > 0x8000000U || (QWORD)s->VirtualAddress + s->SizeOfRawData > img) break;
             BYTE* image = (BYTE*)AllocateMemory(img);
             if (!image) break;
-            MemSet(image, 0, (int)img);
-            MemCpy(image, head, 4096);
+            memset(image, 0, (int)img);
+            memcpy(image, head, 4096);
             if (VFS_ReadFileAt(path, s->PointerToRawData, image + s->VirtualAddress, s->SizeOfRawData, &got))
             {
                 r = res_find(image, img, 16, 1, size, NULL);
                 out = r ? (BYTE*)AllocateMemory(*size + 4) : NULL;
-                if (out) MemCpy(out, r, (int)*size);
+                if (out) memcpy(out, r, (int)*size);
             }
             FreeMemory(image);
             break;
@@ -699,7 +699,7 @@ H(GetFileVersionInfoA)
     DWORD size = 0;
     BYTE* p = (a[0] && a[3]) ? ver_load(P32(a[0]), &size) : NULL;
     if (!p) ERR(1813, 0);
-    MemCpy(P32(a[3]), p, (int)(size < a[2] ? size : a[2]));
+    memcpy(P32(a[3]), p, (int)(size < a[2] ? size : a[2]));
     FreeMemory(p);
     return 1;
 }
@@ -788,7 +788,7 @@ static const char* real_name(const char* name, char* out, int cap)
         for (k = 0; w[k] && (BYTE)p[k] == (w[k] < 256 ? w[k] : '?'); k++) ;
         if (!k || w[k] || (p[k] && p[k] != '.' && p[k] != '\\' && p[k] != '/')) continue;
         if (from + k * 3 + (int)strlen(p + k) + 1 > cap) continue;
-        MemCpy(out, name, from);
+        memcpy(out, name, from);
         len = (int)W64("WideCharToMultiByte", 65001, 0, w, k, out + from, cap - 1 - from, 0, 0);
         strcpy(out + from + len, p + k);
         name = out;
@@ -834,7 +834,7 @@ static QWORD file_io(DWORD* a, BOOL write)
     BOOL wasFile = (a[0] >= 0x1000 && a[0] < 0x1000 + WIN32_MAX_FILES);
     if (ov)
     {
-        MemSet(&o64, 0, sizeof(o64));
+        memset(&o64, 0, sizeof(o64));
         o64.off = ov[2]; o64.offHigh = ov[3];
         if (write && wasFile) W64("SetFilePointer", a[0], ov[2], &ov[3], 0);
     }
@@ -1015,7 +1015,7 @@ H(GetTempFileNameA)
     copyn(pre, a[1] ? (const char*)P32(a[1]) : "", 4);
     int l = (int)strlen(dir);
     if (!id) id = (DWORD)((GetTickCount() + (QWORD)__sync_fetch_and_add(&s_n, 1) * 17) & 0xFFFF) | 1;
-    SPrintf(P32(a[3]), "%.200s%s%s%x.tmp", dir, (l && dir[l - 1] != '\\' && dir[l - 1] != '/') ? "\\" : "", pre, id);
+    sprintf(P32(a[3]), "%.200s%s%s%x.tmp", dir, (l && dir[l - 1] != '\\' && dir[l - 1] != '/') ? "\\" : "", pre, id);
     return id;
 }
 H(GetWindowsDirectoryA) { return out_string("C:\\WINDOWS", P32(a[0]), a[1], TRUE); }
@@ -1120,7 +1120,7 @@ H(FileTimeToDosDateTime)
 H(DosDateTimeToFileTime)
 {
     W32_SYSTEMTIME s;
-    MemSet(&s, 0, sizeof(s));
+    memset(&s, 0, sizeof(s));
     s.wYear = (WORD)(1980 + ((a[0] >> 9) & 127)); s.wMonth = (WORD)((a[0] >> 5) & 15); s.wDay = (WORD)(a[0] & 31);
     s.wHour = (WORD)((a[1] >> 11) & 31); s.wMinute = (WORD)((a[1] >> 5) & 63); s.wSecond = (WORD)((a[1] & 31) * 2);
     *(QWORD*)P32(a[2]) = to_filetime(&s);
@@ -1134,13 +1134,13 @@ H(GetFileTime)
     for (i = 1; i < 4; i++) if (a[i]) *(QWORD*)P32(a[i]) = to_filetime(&s);
     return 1;
 }
-H(GetTimeZoneInformation) { MemSet(P32(a[0]), 0, 172); return 0; }
+H(GetTimeZoneInformation) { memset(P32(a[0]), 0, 172); return 0; }
 static DWORD date_time(DWORD* a, BOOL date)
 {
     W32_SYSTEMTIME now, *s = (W32_SYSTEMTIME*)P32(a[2]);
     char t[32];
     if (!s) { W64("GetLocalTime", &now); s = &now; }
-    if (date) SPrintf(t, "%d/%d/%d", s->wMonth, s->wDay, s->wYear);
+    if (date) sprintf(t, "%d/%d/%d", s->wMonth, s->wDay, s->wYear);
     else wow_format(t, sizeof(t), "%d:%02d:%02d", (DWORD[]){ s->wHour, s->wMinute, s->wSecond });
     if (!a[5]) return (DWORD)strlen(t) + 1;
     copyn(P32(a[4]), t, (int)a[5]);
@@ -1159,7 +1159,7 @@ H(GetVersionExA)
     DWORD* v = (DWORD*)P32(a[0]);
     DWORD size = v[0];
     if (size < 148) return 0;
-    MemSet(v + 1, 0, (int)size - 4);
+    memset(v + 1, 0, (int)size - 4);
     v[1] = 5; v[2] = 1; v[3] = 2600; v[4] = 2;
     strcpy((char*)(v + 5), "Service Pack 2");
     if (size >= 156) { ((WORD*)v)[74] = 2; ((BYTE*)v)[154] = 1; }
@@ -1168,7 +1168,7 @@ H(GetVersionExA)
 H(GetSystemInfo)
 {
     DWORD* s = (DWORD*)P32(a[0]);
-    MemSet(s, 0, 36);
+    memset(s, 0, 36);
     s[1] = 4096; s[2] = 0x10000; s[3] = 0x7FFEFFFF; s[4] = 1; s[5] = 1; s[6] = 586; s[7] = 65536;
     s[8] = 6 | (0x0F00U << 16);
     return 0;
@@ -1178,7 +1178,7 @@ H(GlobalMemoryStatusEx)
     static const DWORD v[14] = { 0x3FF00000U, 0, 0x20000000U, 0, 0x7FF00000U, 0, 0x40000000U, 0, 0x7FFE0000U, 0, 0x60000000U, 0, 0, 0 };
     DWORD* m = (DWORD*)P32(a[0]);
     m[1] = 40;
-    MemCpy(m + 2, v, sizeof(v));
+    memcpy(m + 2, v, sizeof(v));
     return 1;
 }
 H(GlobalMemoryStatus)
@@ -1208,7 +1208,7 @@ H(MulDiv)
 H(FormatMessageA)
 {
     char t[48];
-    SPrintf(t, "Error %d", (int)a[2]);
+    sprintf(t, "Error %d", (int)a[2]);
     if (a[0] & 0x100)
     {
         char* p = (char*)wow_heap_alloc(wow_state(), 64, TRUE);
@@ -1344,7 +1344,7 @@ H(GetLocaleInfoA)
 H(LangId)     { (void)a; return 0x0409; }
 H(GetACP)     { (void)a; return 1252; }
 H(GetOEMCP)   { (void)a; return 437; }
-H(GetCPInfo)  { DWORD* p = (DWORD*)P32(a[1]); MemSet(p, 0, 20); p[0] = 1; ((BYTE*)p)[4] = '?'; return 1; }
+H(GetCPInfo)  { DWORD* p = (DWORD*)P32(a[1]); memset(p, 0, 20); p[0] = 1; ((BYTE*)p)[4] = '?'; return 1; }
 H(MultiByteToWideChar)
 {
     const BYTE* s = (const BYTE*)P32(a[2]);
@@ -1431,7 +1431,7 @@ H(GetPrivateProfileStringA)
     if (!v) { v = a[2] ? (const char*)P32(a[2]) : ""; len = (int)strlen(v); }
     if (len > (int)a[4] - 1) len = (int)a[4] - 1;
     if (len < 0) len = 0;
-    if (a[4]) { MemCpy(o, v, len); o[len] = '\0'; }
+    if (a[4]) { memcpy(o, v, len); o[len] = '\0'; }
     if (t) FreeMemory(t);
     return (QWORD)len;
 }
@@ -1473,11 +1473,11 @@ static BOOL reg_put(WOW64_STATE* st, const char* key, const char* name, DWORD ty
     WOW64_REGVAL* n = (WOW64_REGVAL*)AllocateMemory(sizeof(WOW64_REGVAL) + len);
     WOW64_REGVAL** p;
     if (!n) return FALSE;
-    MemSet(n, 0, sizeof(*n));
+    memset(n, 0, sizeof(*n));
     copyn(n->key, key, sizeof(n->key));
     copyn(n->name, name, sizeof(n->name));
     n->type = type; n->len = len;
-    if (len) MemCpy(n->data, data, (int)len);
+    if (len) memcpy(n->data, data, (int)len);
     if (v) reg_remove(st, v);
     for (p = &st->reg; *p; p = &(*p)->next) ;
     *p = n;
@@ -1510,12 +1510,12 @@ static void reg_save(WOW64_STATE* st)
     for (v = st->reg; v; v = v->next)
     {
         DWORD r[4] = { (DWORD)strlen(v->key), (DWORD)strlen(v->name), v->type, v->len };
-        MemCpy(o, r, 16); o += 16;
-        MemCpy(o, v->key, (int)r[0]); o += r[0];
-        MemCpy(o, v->name, (int)r[1]); o += r[1];
-        MemCpy(o, v->data, (int)r[3]); o += r[3];
+        memcpy(o, r, 16); o += 16;
+        memcpy(o, v->key, (int)r[0]); o += r[0];
+        memcpy(o, v->name, (int)r[1]); o += r[1];
+        memcpy(o, v->data, (int)r[3]); o += r[3];
     }
-    SPrintf(path, "%.500s%s", st->exeDir, REG_FILE);
+    sprintf(path, "%.500s%s", st->exeDir, REG_FILE);
     if (VFS_WriteFile(path, b, size)) st->regDirty = FALSE;
     FreeMemory(b);
 }
@@ -1526,7 +1526,7 @@ static void reg_load(WOW64_STATE* st)
     QWORD size, got = 0;
     if (st->regLoaded) return;
     st->regLoaded = TRUE;
-    SPrintf(path, "%.500s%s", st->exeDir, REG_FILE);
+    sprintf(path, "%.500s%s", st->exeDir, REG_FILE);
     size = VFS_GetFileSize(path);
     if (size >= 8 && size < 4 * 1024 * 1024)
     {
@@ -1538,10 +1538,10 @@ static void reg_load(WOW64_STATE* st)
             {
                 DWORD r[4];
                 char key[256], name[128];
-                MemCpy(r, b + at, 16); at += 16;
+                memcpy(r, b + at, 16); at += 16;
                 if (r[0] >= sizeof(key) || r[1] >= sizeof(name) || r[3] > size || at + r[0] + r[1] + r[3] > size) break;
-                MemCpy(key, b + at, (int)r[0]); key[r[0]] = '\0'; at += r[0];
-                MemCpy(name, b + at, (int)r[1]); name[r[1]] = '\0'; at += r[1];
+                memcpy(key, b + at, (int)r[0]); key[r[0]] = '\0'; at += r[0];
+                memcpy(name, b + at, (int)r[1]); name[r[1]] = '\0'; at += r[1];
                 reg_put(st, key, name, r[2], b + at, r[3]); at += r[3];
             }
         }
@@ -1627,7 +1627,7 @@ static DWORD reg_out(const WOW64_REGVAL* v, DWORD type, DWORD data, DWORD cb)
     if (cb) *(DWORD*)P32(cb) = v->len;
     if (!data) return 0;
     if (cap < v->len) return 234;
-    MemCpy(P32(data), v->data, (int)v->len);
+    memcpy(P32(data), v->data, (int)v->len);
     return 0;
 }
 H(RegQueryValueExA)
@@ -1738,7 +1738,7 @@ static DWORD reg_subkey(WOW64_STATE* st, const char* path, DWORD index, char* ou
             if (i == k && (!w->key[k] || w->key[k] == '\\')) break;
         }
         if (w != v || index-- != 0) continue;
-        MemCpy(out, v->key + n + 1, k - n - 1);
+        memcpy(out, v->key + n + 1, k - n - 1);
         out[k - n - 1] = '\0';
         return (DWORD)(k - n - 1);
     }
@@ -1799,7 +1799,7 @@ H(WSAStartup)
     W64("WSAStartup", a[0], own);
     if (w)
     {
-        MemSet(w, 0, 400);
+        memset(w, 0, 400);
         *(WORD*)w = (WORD)a[0]; *(WORD*)(w + 2) = 0x0202;
         strcpy((char*)w + 4, "JG OS sockets");
         strcpy((char*)w + 261, "Running");
@@ -1813,7 +1813,7 @@ H(gethostbyname)
     char** he = (char**)W64("gethostbyname", P32(a[0]));    // { name, aliases, type and length, addresses }
     if (!he) { W64("WSASetLastError", 11001); return 0; }
     DWORD* o = (DWORD*)st->hostent32;
-    MemCpy(o + 8, ((char***)he)[3][0], 4);                  // address
+    memcpy(o + 8, ((char***)he)[3][0], 4);                  // address
     o[4] = 0; o[5] = A32(o + 8); o[6] = 0;                  // lists
     copyn((char*)(o + 16), he[0], 256);
     o[0] = A32(o + 16); o[1] = A32(o + 4); o[2] = 2 | (4U << 16); o[3] = A32(o + 5);
@@ -1855,7 +1855,7 @@ H(sockfail)   { (void)a; W64("WSASetLastError", 10045); return (QWORD)-1; }
 BOOL wow_api_init(WOW64_STATE* st)
 {
     static const char env[] = "PATH=C:\\WINDOWS\0TEMP=C:\\TEMP\0";
-    MemCpy(st->envA, env, sizeof(env));
+    memcpy(st->envA, env, sizeof(env));
     return TRUE;
 }
 

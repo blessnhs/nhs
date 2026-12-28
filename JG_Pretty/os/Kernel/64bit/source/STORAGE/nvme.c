@@ -129,7 +129,7 @@ static void* nvme_alloc_page4k(void** outRaw)
     }
     if (outRaw) *outRaw = raw;
     QWORD aligned = ((QWORD)raw + 4095ULL) & ~4095ULL;
-    MemSet((void*)aligned, 0, 4096);
+    memset((void*)aligned, 0, 4096);
     return (void*)aligned;
 }
 
@@ -239,7 +239,7 @@ void nvme_installDevice(pciDev_t* pciDev)
 
     pci_mapMMIO((uintptr_t)mmioBase, 0x20000);
     NVME_CTRL* c = &gs_nvmeCtrls[gs_nvmeCtrlCount];
-    MemSet(c, 0, sizeof(NVME_CTRL));
+    memset(c, 0, sizeof(NVME_CTRL));
     InitializeMutex(&c->lock);
     c->mmio = (volatile BYTE*)mmioBase;
 
@@ -304,7 +304,7 @@ void nvme_installDevice(pciDev_t* pciDev)
 
     // 4. Identify Controller (CNS = 1)
     NVME_SQE idCmd;
-    MemSet(&idCmd, 0, sizeof(idCmd));
+    memset(&idCmd, 0, sizeof(idCmd));
     idCmd.cdw0  = NVME_ADMIN_IDENTIFY;
     idCmd.prp1  = (QWORD)c->dmaPage;
     idCmd.cdw10 = 1; // CNS = Identify Controller
@@ -321,7 +321,7 @@ void nvme_installDevice(pciDev_t* pciDev)
 
     // 5. Create I/O Completion Queue (QID=1) & I/O Submission Queue (QID=1)
     NVME_SQE cqCmd;
-    MemSet(&cqCmd, 0, sizeof(cqCmd));
+    memset(&cqCmd, 0, sizeof(cqCmd));
     cqCmd.cdw0  = NVME_ADMIN_CREATE_IOCQ;
     cqCmd.prp1  = (QWORD)c->ioCQ;
     cqCmd.cdw10 = ((DWORD)(NVME_QUEUE_DEPTH - 1) << 16) | 1U;
@@ -333,7 +333,7 @@ void nvme_installDevice(pciDev_t* pciDev)
     }
 
     NVME_SQE sqCmd;
-    MemSet(&sqCmd, 0, sizeof(sqCmd));
+    memset(&sqCmd, 0, sizeof(sqCmd));
     sqCmd.cdw0  = NVME_ADMIN_CREATE_IOSQ;
     sqCmd.prp1  = (QWORD)c->ioSQ;
     sqCmd.cdw10 = ((DWORD)(NVME_QUEUE_DEPTH - 1) << 16) | 1U;
@@ -351,8 +351,8 @@ void nvme_installDevice(pciDev_t* pciDev)
     DWORD ns;
     for (ns = 1; ns <= nn && gs_nvmeDriveCount < NVME_MAX_DRIVES; ns++)
     {
-        MemSet(c->dmaPage, 0, 4096);
-        MemSet(&idCmd, 0, sizeof(idCmd));
+        memset(c->dmaPage, 0, 4096);
+        memset(&idCmd, 0, sizeof(idCmd));
         idCmd.cdw0  = NVME_ADMIN_IDENTIFY;
         idCmd.nsid  = ns;
         idCmd.prp1  = (QWORD)c->dmaPage;
@@ -374,10 +374,10 @@ void nvme_installDevice(pciDev_t* pciDev)
         drv->lbaSize         = lbaSize;
         drv->totalNativeLBAs = nsze;
         drv->total512Sectors = nsze * (QWORD)(lbaSize / 512U);
-        MemCpy(drv->model, c->model, sizeof(drv->model));
+        memcpy(drv->model, c->model, sizeof(drv->model));
         drv->used            = TRUE;
 
-        Printf("[NVMe] Drive %d: %s (NSID=%u, LBA=%uB, %u MB)\n",
+        printf("[NVMe] Drive %d: %s (NSID=%u, LBA=%uB, %u MB)\n",
                gs_nvmeDriveCount - 1, drv->model, ns, lbaSize,
                (DWORD)((drv->total512Sectors * 512ULL) / (1024ULL * 1024ULL)));
         DebugLog_Write("NVME", "READY drv=%d nsid=%u lbaSz=%u sec512=%lu model='%s'",
@@ -414,7 +414,7 @@ const char* nvme_getDriveModel(int driveIdx)
 static BOOL nvme_io_native(NVME_DRIVE* drv, BOOL isWrite, QWORD nativeLba, DWORD nativeCount)
 {
     NVME_SQE cmd;
-    MemSet(&cmd, 0, sizeof(cmd));
+    memset(&cmd, 0, sizeof(cmd));
     cmd.cdw0  = isWrite ? NVME_CMD_WRITE : NVME_CMD_READ;
     cmd.nsid  = drv->nsid;
     cmd.prp1  = (QWORD)drv->ctrl->dmaPage;
@@ -450,7 +450,7 @@ BOOL nvme_readSectors(int driveIdx, QWORD lba, DWORD count, void* buffer)
                 ok = FALSE;
                 break;
             }
-            MemCpy(dst, drv->ctrl->dmaPage, (int)(chunk * 512));
+            memcpy(dst, drv->ctrl->dmaPage, (int)(chunk * 512));
             dst += chunk * 512;
             cur += chunk;
             remain -= chunk;
@@ -470,7 +470,7 @@ BOOL nvme_readSectors(int driveIdx, QWORD lba, DWORD count, void* buffer)
                 ok = FALSE;
                 break;
             }
-            MemCpy(dst + i * 512, drv->ctrl->dmaPage + subIdx * 512, 512);
+            memcpy(dst + i * 512, drv->ctrl->dmaPage + subIdx * 512, 512);
         }
     }
 
@@ -499,7 +499,7 @@ BOOL nvme_writeSectors(int driveIdx, QWORD lba, DWORD count, const void* buffer)
         while (remain > 0)
         {
             DWORD chunk = (remain > 8) ? 8 : remain;
-            MemCpy(drv->ctrl->dmaPage, src, (int)(chunk * 512));
+            memcpy(drv->ctrl->dmaPage, src, (int)(chunk * 512));
             if (!nvme_io_native(drv, TRUE, cur, chunk))
             {
                 ok = FALSE;
@@ -524,7 +524,7 @@ BOOL nvme_writeSectors(int driveIdx, QWORD lba, DWORD count, const void* buffer)
                 ok = FALSE;
                 break;
             }
-            MemCpy(drv->ctrl->dmaPage + subIdx * 512, src + i * 512, 512);
+            memcpy(drv->ctrl->dmaPage + subIdx * 512, src + i * 512, 512);
             if (!nvme_io_native(drv, TRUE, natLba, 1))
             {
                 ok = FALSE;

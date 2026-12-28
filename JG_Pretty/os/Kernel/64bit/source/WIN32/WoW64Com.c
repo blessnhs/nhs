@@ -253,7 +253,7 @@ static void fill(WOW64_GFX* g, SURF* s, RC d, DWORD v)
     for (y = d.t; y < d.b; y++)
     {
         BYTE* row = s->bits + (long)y * s->pitch;
-        if (s->bpp == 8) MemSet(row + d.l, (BYTE)v, d.r - d.l);
+        if (s->bpp == 8) memset(row + d.l, (BYTE)v, d.r - d.l);
         else for (x = d.l; x < d.r; x++) px_put(s, row, x, v);
     }
     touched(g, s);
@@ -292,7 +292,7 @@ static void blit(WOW64_GFX* g, SURF* d, RC dr, SURF* s, RC sr, BOOL useKey, DWOR
             BYTE* t = dl + (dr.l + x0) * bytes;
             if (t > f && t < f + n) for (i = n - 1; i >= 0; i--) t[i] = f[i];
             else if (t < f && t + n > f) for (i = 0; i < n; i++) t[i] = f[i];
-            else MemCpy(t, f, n);
+            else memcpy(t, f, n);
             continue;
         }
         for (x = x0; x < x1; x++)
@@ -353,7 +353,7 @@ static QWORD present(WOW64_GFX* g)
             else
                 for (; x < n; x++) { COLOR c = (COLOR)px_rgb(s, pe, px_get(s, row, sx + x)); for (k = 0; k < sc; k++) *o++ = c; }
             for (i = 0; i < sc; i++)
-                MemCpy(w->pstWindowBuffer + (long)(WINDOW_TITLEBAR_HEIGHT + y * sc + i) * stride + 2, g->line, n * sc * (int)sizeof(COLOR));
+                memcpy(w->pstWindowBuffer + (long)(WINDOW_TITLEBAR_HEIGHT + y * sc + i) * stride + 2, g->line, n * sc * (int)sizeof(COLOR));
         }
     Unlock(&w->stLock);
     return id;
@@ -490,7 +490,7 @@ static void media_task(void)
     QWORD start = 0, produced = 0, now, drawn[WIN32_MAX_PROCS];
     BOOL running = FALSE;
     int i;
-    MemSet(drawn, 0, sizeof(drawn));
+    memset(drawn, 0, sizeof(drawn));
     while (1)
     {
         BOOL busy = FALSE;
@@ -523,7 +523,7 @@ static void media_task(void)
             int k;
             BOOL any = FALSE;
             if (running && (now - start) * 48 + MIX_LEAD < produced + MIX_FRAMES) break;
-            MemSet(gs_acc, 0, sizeof(gs_acc));
+            memset(gs_acc, 0, sizeof(gs_acc));
             for (k = 0; k < WIN32_MAX_PROCS; k++) if (gs_media[k]) any |= mix_program(gs_media[k]);
             if (!any) { running = FALSE; break; }
             if (!running) { running = TRUE; start = now; produced = 0; }
@@ -618,7 +618,7 @@ static void pal_set(PAL* p, DWORD first, DWORD count, const BYTE* e)
     DWORD i;
     for (i = 0; i < count && first + i < 256; i++, e += 4)
     {
-        MemCpy(p->raw[first + i], e, 4);
+        memcpy(p->raw[first + i], e, 4);
         p->e[first + i] = ((DWORD)e[0] << 16) | ((DWORD)e[1] << 8) | e[2];
     }
 }
@@ -635,7 +635,7 @@ H(dd_CreatePalette)
 }
 static void put_format(DWORD* f, int bpp)
 {
-    MemSet(f, 0, 32);
+    memset(f, 0, 32);
     f[0] = 32; f[1] = bpp == 8 ? 0x60 : 0x40; f[3] = (DWORD)bpp;
     if (bpp == 16) { f[4] = 0xF800; f[5] = 0x07E0; f[6] = 0x1F; }
     else if (bpp > 16) { f[4] = 0xFF0000; f[5] = 0xFF00; f[6] = 0xFF; }
@@ -644,7 +644,7 @@ static void put_desc(DWORD* o, const SURF* s, BOOL bits)
 {
     DWORD size = o[0];
     if (size != 124) size = 108;
-    MemSet(o, 0, (int)size);
+    memset(o, 0, (int)size);
     o[0] = size;
     o[1] = 1 | 2 | 4 | 8 | 0x1000 | (bits ? 0x800 : 0) | (s->backCount ? 0x20 : 0);
     o[2] = (DWORD)s->h; o[3] = (DWORD)s->w; o[4] = (DWORD)s->pitch; o[5] = (DWORD)s->backCount;
@@ -732,7 +732,7 @@ H(dd_EnumDisplayModes)                                      // (this, flags, des
             if (want && (want[1] & 4) && want[3] != size[i][0]) continue;
             if (want && (want[1] & 2) && want[2] != size[i][1]) continue;
             if (want && (want[1] & 0x1000) && want[21] != depth[k]) continue;
-            MemSet(ds, 0, sizeof(ds));
+            memset(ds, 0, sizeof(ds));
             ds[0] = 108; ds[1] = 2 | 4 | 8 | 0x1000 | 0x40000;
             ds[2] = size[i][1]; ds[3] = size[i][0]; ds[4] = (DWORD)size[i][0] * depth[k] / 8; ds[6] = 60;
             put_format(ds + 18, depth[k]);
@@ -750,7 +750,7 @@ H(dd_GetCaps)
         if (!c) continue;
         DWORD size = c[0];
         if (size < 128 || size > 1024) size = 316;
-        MemSet(c, 0, (int)size);
+        memset(c, 0, (int)size);
         c[0] = size;
         c[1] = 0x40 | 0x200 | 0x400000 | 0x4000000 | 0x100000 | 0x80;       // blit, stretch, colour key, fill, ...
         c[3] = 0x200;                                       // source colour key
@@ -767,7 +767,7 @@ H(dd_GetDisplayMode)
     int w, h, bpp;
     screen_mode(g, &w, &h, &bpp);
     DWORD size = o[0] == 124 ? 124 : 108;
-    MemSet(o, 0, (int)size);
+    memset(o, 0, (int)size);
     o[0] = size; o[1] = 2 | 4 | 8 | 0x1000 | 0x40000;
     o[2] = (DWORD)h; o[3] = (DWORD)w; o[4] = (DWORD)(w * bpp / 8); o[6] = 60;
     put_format(o + 18, bpp);
@@ -843,7 +843,7 @@ H(sf_AddAttached)
 static RC rect_or(DWORD p, const SURF* s)
 {
     RC r = { 0, 0, s->w, s->h };
-    if (p) MemCpy(&r, P32(p), 16);
+    if (p) memcpy(&r, P32(p), 16);
     return r;
 }
 static DWORD do_blt(WOW64_GFX* g, SURF* s, DWORD dst, DWORD srcFace, DWORD src, DWORD flags, DWORD fxp)
@@ -1048,7 +1048,7 @@ H(pl_QI)      { PL; if (!is_iid(a[1], 0) && !is_iid(a[1], 0x6C14DB84U)) { *(DWOR
 H(pl_AddRef)  { PL; return (DWORD)__sync_add_and_fetch(&p->o.refs, 1); }
 H(pl_Release) { PL; int r = p->o.refs - 1; pal_release(g, p); return (DWORD)(r < 0 ? 0 : r); }
 H(pl_GetCaps) { PL; *(DWORD*)P32(a[1]) = p->caps; return DD_OK; }
-H(pl_Get)     { PL; if (a[2] > 255 || a[2] + a[3] > 256 || !a[4]) return E_INVALID_; MemCpy(P32(a[4]), p->raw[a[2]], (int)a[3] * 4); return DD_OK; }
+H(pl_Get)     { PL; if (a[2] > 255 || a[2] + a[3] > 256 || !a[4]) return E_INVALID_; memcpy(P32(a[4]), p->raw[a[2]], (int)a[3] * 4); return DD_OK; }
 H(pl_Set)
 {
     PL;
@@ -1088,7 +1088,7 @@ static DWORD snd_data_new(WOW64_GFX* g, SNDBUF* b, DWORD size)
     if (!b->data) return E_OUTOFMEMORY_;
     b->data->bytes = (BYTE*)wow_heap_alloc(g->st, (QWORD)size + 16, TRUE);
     if (!b->data->bytes) { wow_heap_free(g->st, b->data); b->data = NULL; return E_OUTOFMEMORY_; }
-    if (b->bits == 8) MemSet(b->data->bytes, 0x80, (int)size);
+    if (b->bits == 8) memset(b->data->bytes, 0x80, (int)size);
     b->data->size = size;
     b->data->refs = 1;
     return DD_OK;
@@ -1167,7 +1167,7 @@ H(ds_CreateBuffer)
 H(ds_GetCaps)
 {
     DWORD* c = (DWORD*)P32(a[1]);
-    MemSet(c + 1, 0, 92);
+    memset(c + 1, 0, 92);
     c[1] = 0x0F | 0x0F00 | 0x10; c[2] = 100; c[3] = 200000; c[4] = 1;
     return DD_OK;
 }
@@ -1216,10 +1216,10 @@ H(sb_GetFormat)
 {
     SB;
     BYTE w[18];
-    MemSet(w, 0, sizeof(w));
+    memset(w, 0, sizeof(w));
     *(WORD*)w = 1; *(WORD*)(w + 2) = b->ch; *(DWORD*)(w + 4) = b->rate; *(DWORD*)(w + 8) = b->rate * BPF;
     *(WORD*)(w + 12) = (WORD)BPF; *(WORD*)(w + 14) = b->bits;
-    if (a[1]) MemCpy(P32(a[1]), w, (int)(a[2] < 18 ? a[2] : 18));
+    if (a[1]) memcpy(P32(a[1]), w, (int)(a[2] < 18 ? a[2] : 18));
     if (a[3]) *(DWORD*)P32(a[3]) = 18;
     return DD_OK;
 }
@@ -1273,11 +1273,11 @@ H(waveOutGetNumDevs) { (void)a; return 1; }
 H(waveOutGetDevCapsA)
 {
     BYTE c[52];
-    MemSet(c, 0, sizeof(c));
+    memset(c, 0, sizeof(c));
     c[5] = 1;
     strcpy((char*)c + 8, "JG OS sound");
     *(DWORD*)(c + 40) = 0xFFF; *(WORD*)(c + 44) = 2; *(DWORD*)(c + 48) = 0xC;
-    MemCpy(P32(a[1]), c, (int)(a[2] < 52 ? a[2] : 52));
+    memcpy(P32(a[1]), c, (int)(a[2] < 52 ? a[2] : 52));
     return 0;
 }
 static void wave_tell(WAVEDEV* w, DWORD msg, DWORD hdr)
@@ -1310,7 +1310,7 @@ H(waveOutOpen)                                              // (handle, device, 
     for (i = 0; i < 4 && g->wave[i].used; i++) ;
     if (i == 4 || !a[0]) return 4;
     WAVEDEV* w = &g->wave[i];
-    MemSet(w, 0, sizeof(*w));
+    memset(w, 0, sizeof(*w));
     w->handle = 0x9100U + (DWORD)i;
     w->rate = f.rate; w->ch = f.ch; w->bits = f.bits;
     w->cbType = a[5] & 0x70000; w->cb = a[3]; w->inst = a[4];

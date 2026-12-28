@@ -110,7 +110,7 @@ static const char* wow_keep_name(WOW64_STATE* st, const char* name)
     int len = (int)strlen(name) + 1;
     if (st->namesUsed + len > WOW64_NAMES_BYTES) return "?";
     char* p = st->names + st->namesUsed;
-    MemCpy(p, name, len);
+    memcpy(p, name, len);
     st->namesUsed += len;
     return p;
 }
@@ -170,7 +170,7 @@ DWORD wow_get_import(WOW64_STATE* st, const char* dll, const char* func, DWORD o
             }
         if (!func)
         {
-            SPrintf(clean, "%.60s#%d", dll, (int)ordinal);
+            sprintf(clean, "%.60s#%d", dll, (int)ordinal);
             goto missing;
         }
     }
@@ -235,7 +235,7 @@ static void wow_note_run(WOW64_STATE* st, DWORD now)
     {
         DWORD c = st->runThread[i].call, k = (c & 0x7FFFFFFF) - 1;
         if (!st->runThread[i].tid || !c || k >= (DWORD)st->thunkCount) continue;
-        SPrintf(line + o, " %u:%.32s%s", st->runThread[i].tid, st->thunks[k].name ? st->thunks[k].name : "COM", (c >> 31) ? "*" : "");
+        sprintf(line + o, " %u:%.32s%s", st->runThread[i].tid, st->thunks[k].name ? st->thunks[k].name : "COM", (c >> 31) ? "*" : "");
         o += (int)strlen(line + o);
     }
     DebugLog_Write("WOW64", "RUN %us opened=%u read=%uMB disk=%uMB/%u%s", (now - st->runStart) / 1000, st->runOpens,
@@ -281,7 +281,7 @@ QWORD WoW64_DispatchAPI(DWORD thunkIdx, DWORD* a)
     else if (e->isMissing)
     {
         char text[160];
-        SPrintf(text, "Windows function not supported:\n%.100s", e->name);
+        sprintf(text, "Windows function not supported:\n%.100s", e->name);
         wow_fatal(text);
     }
     if (note) *note = thunkIdx + 1;
@@ -336,7 +336,7 @@ static WOW64_MODULE* wow_new_module(WOW64_STATE* st, const char* name)
         if (!st->mods[i].used)
         {
             WOW64_MODULE* m = &st->mods[i];
-            MemSet(m, 0, sizeof(*m));
+            memset(m, 0, sizeof(*m));
             m->used = TRUE;
             m->refCount = 1;
             m->tlsIndex = -1;
@@ -361,7 +361,7 @@ static WOW64_MODULE* wow_builtin_module(WOW64_STATE* st, const char* name)
     m->raw = AllocateMemory(8192);
     if (!m->raw) { m->used = FALSE; return NULL; }
     m->base = (BYTE*)(((QWORD)m->raw + 0xFFF) & ~0xFFFULL);
-    MemSet(m->base, 0, 4096);
+    memset(m->base, 0, 4096);
     m->base[0] = 'M'; m->base[1] = 'Z';
     *(DWORD*)(m->base + 0x3C) = 0x40;
     IMAGE_NT_HEADERS32* nt = (IMAGE_NT_HEADERS32*)(m->base + 0x40);
@@ -370,7 +370,7 @@ static WOW64_MODULE* wow_builtin_module(WOW64_STATE* st, const char* name)
     nt->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR32_MAGIC;
     nt->OptionalHeader.ImageBase = A32(m->base);
     nt->OptionalHeader.SizeOfImage = 4096;
-    SPrintf(m->path, "C:/Windows/System32/%.60s", nm);
+    sprintf(m->path, "C:/Windows/System32/%.60s", nm);
     return m;
 }
 
@@ -388,7 +388,7 @@ static BOOL wow_map_image(WOW64_STATE* st, WOW64_MODULE* m, const BYTE* file, QW
     DWORD pref = nt->OptionalHeader.ImageBase;
     if (size == 0 || size > WOW64_MAX_IMAGE)
     {
-        SPrintf(proc->loadError, "%.40s: image size is not supported", m->name);
+        sprintf(proc->loadError, "%.40s: image size is not supported", m->name);
         return FALSE;
     }
     IMAGE_DATA_DIRECTORY rel = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
@@ -403,7 +403,7 @@ static BOOL wow_map_image(WOW64_STATE* st, WOW64_MODULE* m, const BYTE* file, QW
     {
         if (pref < WOW64_FIXED_START || (QWORD)pref + size > WOW64_FIXED_END)
         {
-            SPrintf(proc->loadError, "%.40s cannot be moved from address 0x%X (size 0x%X)", m->name, pref, size);
+            sprintf(proc->loadError, "%.40s cannot be moved from address 0x%X (size 0x%X)", m->name, pref, size);
             return FALSE;
         }
         if (st->usedFixed || __sync_lock_test_and_set(&gs_bFixedInUse, TRUE))
@@ -419,19 +419,19 @@ static BOOL wow_map_image(WOW64_STATE* st, WOW64_MODULE* m, const BYTE* file, QW
         m->raw = AllocateMemory((QWORD)size + 0x10000ULL);
         if (!m->raw || (QWORD)m->raw + size + 0x10000ULL > 0xFFFFFFFFULL)
         {
-            SPrintf(proc->loadError, "%.40s: not enough memory", m->name);
+            sprintf(proc->loadError, "%.40s: not enough memory", m->name);
             return FALSE;
         }
         m->base = (BYTE*)(((QWORD)m->raw + 0xFFFFULL) & ~0xFFFFULL);
     }
     m->size = size;
     m->entryRva = nt->OptionalHeader.AddressOfEntryPoint;
-    MemSet(m->base, 0, (int)size);
+    memset(m->base, 0, (int)size);
 
     DWORD hdr = nt->OptionalHeader.SizeOfHeaders;
     if (hdr > fileSize) hdr = (DWORD)fileSize;
     if (hdr > size) hdr = size;
-    MemCpy(m->base, file, (int)hdr);
+    memcpy(m->base, file, (int)hdr);
 
     QWORD secOff = (QWORD)dos->e_lfanew + 4 + sizeof(IMAGE_FILE_HEADER) + nt->FileHeader.SizeOfOptionalHeader;
     const IMAGE_SECTION_HEADER* sec = (const IMAGE_SECTION_HEADER*)(file + secOff);
@@ -443,7 +443,7 @@ static BOOL wow_map_image(WOW64_STATE* st, WOW64_MODULE* m, const BYTE* file, QW
         if (raw == 0 || off >= fileSize || va >= size) continue;
         if ((QWORD)off + raw > fileSize) raw = (DWORD)(fileSize - off);
         if ((QWORD)va + raw > size) raw = size - va;
-        MemCpy(m->base + va, file + off, (int)raw);
+        memcpy(m->base + va, file + off, (int)raw);
     }
 
     DWORD delta = A32(m->base) - pref;
@@ -510,7 +510,7 @@ static BOOL wow_bind_imports(WOW64_STATE* st, WOW64_MODULE* m)
             if (!dep)
             {
                 if (!proc->loadError[0])
-                    SPrintf(proc->loadError, "%.40s needs the file %.40s, which was not found", m->name, nm);
+                    sprintf(proc->loadError, "%.40s needs the file %.40s, which was not found", m->name, nm);
                 return FALSE;
             }
         }
@@ -531,15 +531,15 @@ static BOOL wow_bind_imports(WOW64_STATE* st, WOW64_MODULE* m)
             addr = builtin ? wow_get_import(st, nm, sym, ord, TRUE) : wow_module_proc(st, dep, sym, ord);
             if (!addr)
             {
-                if (sym) SPrintf(proc->loadError, "%.40s has no function %.60s", nm, sym);
-                else SPrintf(proc->loadError, "%.40s has no function #%d", nm, (int)ord);
+                if (sym) sprintf(proc->loadError, "%.40s has no function %.60s", nm, sym);
+                else sprintf(proc->loadError, "%.40s has no function #%d", nm, (int)ord);
                 return FALSE;
             }
             *(DWORD*)(m->base + iat) = addr;
         }
     }
 invalid:
-    SPrintf(proc->loadError, "%.40s: import table is invalid", m->name);
+    sprintf(proc->loadError, "%.40s: import table is invalid", m->name);
     return FALSE;
 }
 
@@ -574,7 +574,7 @@ DWORD wow_module_proc(WOW64_STATE* st, WOW64_MODULE* m, const char* name, DWORD 
         const char* dot = fwd ? strchr(fwd, '.') : NULL;
         char dll[64];
         if (!dot || dot - fwd >= 58) return 0;
-        MemCpy(dll, fwd, (int)(dot - fwd));
+        memcpy(dll, fwd, (int)(dot - fwd));
         dll[dot - fwd] = '\0';
         WOW64_MODULE* o = wow_load_library(st, dll);
         if (!o || o == m) return 0;
@@ -602,7 +602,7 @@ static BYTE* wow_read_system(const char* nm, char* path, QWORD* size)
     {
         VFS_VOLUME_INFO v;
         if (!VFS_GetVolumeInfo(i, &v)) continue;
-        SPrintf(path, "%c:/WinApps/SysWOW64/%.60s", v.letter, nm);
+        sprintf(path, "%c:/WinApps/SysWOW64/%.60s", v.letter, nm);
         BYTE* file = wow_read_file(path, size);
         if (file) return file;
     }
@@ -632,7 +632,7 @@ WOW64_MODULE* wow_load_library(WOW64_STATE* st, const char* name)
     if (!file) file = wow_read_system(nm, path, &size);
     if (!file)
     {
-        SPrintf(path, "%.440s%.60s", st->exeDir, nm);
+        sprintf(path, "%.440s%.60s", st->exeDir, nm);
         file = wow_read_file(path, &size);
     }
     if (!file)
@@ -727,8 +727,8 @@ static void wow_tls_for_module(DWORD* teb, WOW64_MODULE* m)
     DWORD total = m->tlsBytes + m->tlsZero;
     BYTE* mem = (BYTE*)AllocateMemory(total + 16);
     if (!mem) return;
-    MemSet(mem, 0, (int)total + 16);
-    if (m->tlsBytes) MemCpy(mem, P32(m->tlsStart), (int)m->tlsBytes);
+    memset(mem, 0, (int)total + 16);
+    if (m->tlsBytes) memcpy(mem, P32(m->tlsStart), (int)m->tlsBytes);
     teb[WOW64_TEB_TLSPTRS + m->tlsIndex] = A32(mem);
 }
 
@@ -745,7 +745,7 @@ static void* wow_thread_begin(WOW64_STATE* st)
 {
     BYTE* mem = (BYTE*)AllocateMemory(WOW64_TEB_SIZE);
     if (!mem) return NULL;
-    MemSet(mem, 0, WOW64_TEB_SIZE);
+    memset(mem, 0, WOW64_TEB_SIZE);
     BOOL prev = SetInterruptFlag(FALSE);
     TCB* task = GetRunningTask(GetAPICID());
     SetInterruptFlag(prev);
@@ -838,11 +838,11 @@ static void wow_describe(WOW64_STATE* st, DWORD addr, char* out)
         WOW64_MODULE* m = &st->mods[i];
         if (m->used && addr >= A32(m->base) && addr - A32(m->base) < m->size)
         {
-            SPrintf(out, "%.40s+0x%X", m->name, addr - A32(m->base));
+            sprintf(out, "%.40s+0x%X", m->name, addr - A32(m->base));
             return;
         }
     }
-    SPrintf(out, "0x%X", addr);
+    sprintf(out, "0x%X", addr);
 }
 
 static void wow_unhandled(WOW64_EXCEPTION32* rec, DWORD* ctx)
@@ -864,7 +864,7 @@ static void wow_unhandled(WOW64_EXCEPTION32* rec, DWORD* ctx)
         DebugLog_Write("WOW64", "  stack %s", w);
         n++;
     }
-    SPrintf(text, "Exception 0x%X\nat %.60s", rec->code, where);
+    sprintf(text, "Exception 0x%X\nat %.60s", rec->code, where);
     wow_fatal(text);
 }
 
@@ -872,8 +872,8 @@ QWORD h32_RaiseException(DWORD* a)
 {
     WOW64_EXCEPTION32 rec;
     DWORD ctx[CTX_SIZE / 4 + 1], i;
-    MemSet(&rec, 0, sizeof(rec));
-    MemSet(ctx, 0, sizeof(ctx));
+    memset(&rec, 0, sizeof(rec));
+    memset(ctx, 0, sizeof(ctx));
     rec.code = a[0];
     rec.flags = a[1] & 1;
     rec.address = a[-1];
@@ -901,11 +901,11 @@ QWORD h32_RtlUnwind(DWORD* a)
     DWORD ctx[CTX_SIZE / 4 + 1], disp = 0;
     DWORD* teb = wow_teb();
     int depth;
-    MemSet(ctx, 0, sizeof(ctx));
+    memset(ctx, 0, sizeof(ctx));
     CTX(ctx, CTX_EBP) = a[-2]; CTX(ctx, CTX_EIP) = a[-1]; CTX(ctx, CTX_ESP) = A32(a + 4);
     if (!rec)
     {
-        MemSet(&own, 0, sizeof(own));
+        memset(&own, 0, sizeof(own));
         own.code = 0xC0000027U;                         // STATUS_UNWIND
         own.address = a[-1];
         rec = &own;
@@ -931,8 +931,8 @@ static void WoW64_TrapEntry(void)
     DWORD* t = (DWORD*)((BYTE*)teb + WOW64_TEB_TRAP);
     WOW64_EXCEPTION32 rec;
     DWORD ctx[CTX_SIZE / 4 + 1];
-    MemSet(&rec, 0, sizeof(rec));
-    MemSet(ctx, 0, sizeof(ctx));
+    memset(&rec, 0, sizeof(rec));
+    memset(ctx, 0, sizeof(ctx));
     ctx[0] = 0x10007;
     CTX(ctx, CTX_EAX) = t[0]; CTX(ctx, CTX_EBX) = t[1]; CTX(ctx, CTX_ECX) = t[2]; CTX(ctx, CTX_EDX) = t[3];
     CTX(ctx, CTX_ESI) = t[4]; CTX(ctx, CTX_EDI) = t[5]; CTX(ctx, CTX_EBP) = t[6]; CTX(ctx, CTX_ESP) = t[7];
@@ -988,7 +988,7 @@ void wow_fatal(const char* what)
     char text[256];
     DebugLog_Write("WOW64", "STOP %s: %s", st->proc->exePath, what);
     DebugLog_Flush();
-    SPrintf(text, "%.40s stopped.\n%.150s\nDetails: %s", st->mods[0].name, what, DEBUGLOG_FILENAME);
+    sprintf(text, "%.40s stopped.\n%.150s\nDetails: %s", st->mods[0].name, what, DEBUGLOG_FILENAME);
     W64("MessageBoxA", 0, text, "Application Error", 0x10);
     W64("ExitProcess", 0xC0000005U);
     while (1) Sleep(100);
@@ -1018,7 +1018,7 @@ BOOL WoW64_LoadPE32(const BYTE* pbFile, QWORD qwFileSize, WIN32_PROCESS* pProc, 
 
     WOW64_STATE* st = (WOW64_STATE*)AllocateMemory(sizeof(WOW64_STATE));
     if (!st) return FALSE;
-    MemSet(st, 0, sizeof(WOW64_STATE));
+    memset(st, 0, sizeof(WOW64_STATE));
     InitializeMutex(&st->lock);
     st->proc = pProc;
     InitializeMutex(&st->heapLock);
@@ -1029,8 +1029,8 @@ BOOL WoW64_LoadPE32(const BYTE* pbFile, QWORD qwFileSize, WIN32_PROCESS* pProc, 
     st->names        = (char*)AllocateMemory(WOW64_NAMES_BYTES);
     if (!st->peb32 || !st->thunkCodeBuf || !st->names)
         return FALSE;                                   // the caller runs WoW64_CleanupProcess
-    MemSet(st->peb32, 0, 4096);
-    MemSet(st->thunkCodeBuf, 0xCC, WOW64_MAX_THUNKS * WOW64_THUNK_SIZE);
+    memset(st->peb32, 0, 4096);
+    memset(st->thunkCodeBuf, 0xCC, WOW64_MAX_THUNKS * WOW64_THUNK_SIZE);
 
     int i, slash = -1;
     wow_copy(st->exeDir, pProc->exePath, sizeof(st->exeDir));
@@ -1063,7 +1063,7 @@ BOOL WoW64_LoadPE32(const BYTE* pbFile, QWORD qwFileSize, WIN32_PROCESS* pProc, 
     pProc->mainStack   = nt->OptionalHeader.SizeOfStackReserve;
     if (pProc->mainStack < 1024 * 1024) pProc->mainStack = 1024 * 1024;
     if (bSyncShell)
-        Printf("[WoW64] Loaded 32-bit PE32: %s @ 0x%X (Entry 0x%X, %d functions)\n",
+        printf("[WoW64] Loaded 32-bit PE32: %s @ 0x%X (Entry 0x%X, %d functions)\n",
                pProc->exePath, A32(m->base), A32(pProc->entryPoint), st->thunkCount);
     DebugLog_Write("WOW64", "LOAD_OK path=%s base=0x%X entry=0x%X thunks=%d fixed=%d",
                    pProc->exePath, A32(m->base), A32(pProc->entryPoint), st->thunkCount, st->usedFixed ? 1 : 0);
@@ -1079,7 +1079,7 @@ DWORD WoW64_RunEntry32(WIN32_PROCESS* pProc)
     char path[512];
     const char* args = pProc->cmdLine + strlen(pProc->exePath);
     wow_path_out(pProc->exePath, path, sizeof(path));
-    SPrintf(st->cmdLine32, "\"%.500s\"%.120s", path, (strlen(pProc->cmdLine) > strlen(pProc->exePath)) ? args : "");
+    sprintf(st->cmdLine32, "\"%.500s\"%.120s", path, (strlen(pProc->cmdLine) > strlen(pProc->exePath)) ? args : "");
     if (wow_attach_modules(st))
     {
         if (st->mods[0].tlsCallbacks) wow_call_entry(&st->mods[0], 1);

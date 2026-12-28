@@ -5,7 +5,7 @@
 #include "ip.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
-#include "../console.h"
+#include "../Console.h"
 
 void NET_IPV6_TO_ADDR (net_ipv6 ip, unsigned short a, unsigned short b, unsigned short c, unsigned short d,
 	unsigned short e, unsigned short f, unsigned short g, unsigned short h)
@@ -111,7 +111,7 @@ unsigned net_proto_ipv6_format (const net_ipv6 ip, char *out, int outlen)
 	if (net_proto_ipv6_is_v4mapped (ip, &v4)) {
 		char v4str[20];
 		net_proto_ip_convert2 (v4, v4str);
-		SPrintf (out, "::ffff:%s", v4str);
+		sprintf (out, "::ffff:%s", v4str);
 		return 1;
 	}
 
@@ -190,7 +190,7 @@ void net_proto_ipv6_print (net_ipv6 ip)
 {
 	char buf[48];
 	net_proto_ipv6_format (ip, buf, sizeof (buf));
-	Printf ("%s", buf);
+	printf ("%s", buf);
 }
 
 static int hex_val (char c)

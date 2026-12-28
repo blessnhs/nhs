@@ -170,43 +170,43 @@ static void dm_pci_ids( DM_NODE* node )
     pciDev_t* d = node->pci;
     DWORD subsystem = pci_configRead( d, 0x2C, 4 );
     char cc[ 16 ];
-    SPrintf( node->hwId, "PCI\\VEN_%04X&DEV_%04X", ( DWORD )d->vendorID, ( DWORD )d->deviceID );
-    SPrintf( cc, "CC_%02X%02X%02X", ( DWORD )d->classID, ( DWORD )d->subclassID, ( DWORD )d->interfaceID );
-    SPrintf( dm_add_hw( ids ), "%s&SUBSYS_%08X&REV_%02X", node->hwId, subsystem, ( DWORD )d->revID );
-    SPrintf( dm_add_hw( ids ), "%s&SUBSYS_%08X", node->hwId, subsystem );
-    SPrintf( dm_add_hw( ids ), "%s&%s", node->hwId, cc );
+    sprintf( node->hwId, "PCI\\VEN_%04X&DEV_%04X", ( DWORD )d->vendorID, ( DWORD )d->deviceID );
+    sprintf( cc, "CC_%02X%02X%02X", ( DWORD )d->classID, ( DWORD )d->subclassID, ( DWORD )d->interfaceID );
+    sprintf( dm_add_hw( ids ), "%s&SUBSYS_%08X&REV_%02X", node->hwId, subsystem, ( DWORD )d->revID );
+    sprintf( dm_add_hw( ids ), "%s&SUBSYS_%08X", node->hwId, subsystem );
+    sprintf( dm_add_hw( ids ), "%s&%s", node->hwId, cc );
     cc[ 7 ] = '\0';
-    SPrintf( dm_add_hw( ids ), "%s&%s", node->hwId, cc );
-    SPrintf( dm_add_compat( ids ), "%s&REV_%02X", node->hwId, ( DWORD )d->revID );
-    SPrintf( dm_add_compat( ids ), "%s", node->hwId );
-    SPrintf( dm_add_compat( ids ), "PCI\\VEN_%04X&%s%02X", ( DWORD )d->vendorID, cc, ( DWORD )d->interfaceID );
-    SPrintf( dm_add_compat( ids ), "PCI\\VEN_%04X&%s", ( DWORD )d->vendorID, cc );
-    SPrintf( dm_add_compat( ids ), "PCI\\VEN_%04X", ( DWORD )d->vendorID );
-    SPrintf( dm_add_compat( ids ), "PCI\\%s%02X", cc, ( DWORD )d->interfaceID );
-    SPrintf( dm_add_compat( ids ), "PCI\\%s", cc );
+    sprintf( dm_add_hw( ids ), "%s&%s", node->hwId, cc );
+    sprintf( dm_add_compat( ids ), "%s&REV_%02X", node->hwId, ( DWORD )d->revID );
+    sprintf( dm_add_compat( ids ), "%s", node->hwId );
+    sprintf( dm_add_compat( ids ), "PCI\\VEN_%04X&%s%02X", ( DWORD )d->vendorID, cc, ( DWORD )d->interfaceID );
+    sprintf( dm_add_compat( ids ), "PCI\\VEN_%04X&%s", ( DWORD )d->vendorID, cc );
+    sprintf( dm_add_compat( ids ), "PCI\\VEN_%04X", ( DWORD )d->vendorID );
+    sprintf( dm_add_compat( ids ), "PCI\\%s%02X", cc, ( DWORD )d->interfaceID );
+    sprintf( dm_add_compat( ids ), "PCI\\%s", cc );
 }
 
 static void dm_usb_class_ids( INF_IDS* ids, BYTE cls, BYTE sub, BYTE protocol )
 {
     if( ids->compatCount > 13 ) return;
-    SPrintf( dm_add_compat( ids ), "USB\\Class_%02X&SubClass_%02X&Prot_%02X", ( DWORD )cls, ( DWORD )sub, ( DWORD )protocol );
-    SPrintf( dm_add_compat( ids ), "USB\\Class_%02X&SubClass_%02X", ( DWORD )cls, ( DWORD )sub );
-    SPrintf( dm_add_compat( ids ), "USB\\Class_%02X", ( DWORD )cls );
+    sprintf( dm_add_compat( ids ), "USB\\Class_%02X&SubClass_%02X&Prot_%02X", ( DWORD )cls, ( DWORD )sub, ( DWORD )protocol );
+    sprintf( dm_add_compat( ids ), "USB\\Class_%02X&SubClass_%02X", ( DWORD )cls, ( DWORD )sub );
+    sprintf( dm_add_compat( ids ), "USB\\Class_%02X", ( DWORD )cls );
 }
 
 static void dm_usb_ids( DM_NODE* node, const usb_device_t* u )
 {
     INF_IDS* ids = &node->ids;
-    SPrintf( node->hwId, "USB\\VID_%04X&PID_%04X", ( DWORD )u->vendor, ( DWORD )u->product );
-    SPrintf( dm_add_hw( ids ), "%s&REV_%04X", node->hwId, ( DWORD )u->releaseNumber );
-    SPrintf( dm_add_hw( ids ), "%s", node->hwId );
+    sprintf( node->hwId, "USB\\VID_%04X&PID_%04X", ( DWORD )u->vendor, ( DWORD )u->product );
+    sprintf( dm_add_hw( ids ), "%s&REV_%04X", node->hwId, ( DWORD )u->releaseNumber );
+    sprintf( dm_add_hw( ids ), "%s", node->hwId );
     if( u->usbClass != 0 && u->usbClass != 0xEF ) dm_usb_class_ids( ids, u->usbClass, u->usbSubclass, u->usbProtocol );
     for( element* e = u->interfaces.head ; e ; e = e->next )
     {
         const struct usb_interfaceDescriptor* d = &( ( usb_interface_t* )e->data )->descriptor;
         if( d->alternateSetting != 0 ) continue;
         if( ids->hwCount < 8 )
-            SPrintf( dm_add_hw( ids ), "%s&MI_%02X", node->hwId, ( DWORD )d->interfaceNumber );
+            sprintf( dm_add_hw( ids ), "%s&MI_%02X", node->hwId, ( DWORD )d->interfaceNumber );
         dm_usb_class_ids( ids, d->interfaceClass, d->interfaceSubclass, d->interfaceProtocol );
     }
 }
@@ -244,7 +244,7 @@ static void dm_load_folder( DM_INFS* infs, const char* folder, VFS_DIRENTRY* ent
         DM_INF* inf = &infs->inf[ infs->count ];
         if( entries[ i ].isDir || !dm_has_extension( entries[ i ].name, ".inf" ) ||
             strlen( folder ) + strlen( entries[ i ].name ) + 2 > sizeof( inf->path ) ) continue;
-        SPrintf( inf->path, "%s/%s", folder, entries[ i ].name );
+        sprintf( inf->path, "%s/%s", folder, entries[ i ].name );
         QWORD size;
         BYTE* raw = dm_read_file( inf->path, INF_MAX_FILESIZE, &size );
         if( !raw ) continue;
@@ -259,7 +259,7 @@ static void dm_load_folder( DM_INFS* infs, const char* folder, VFS_DIRENTRY* ent
     int folders = 0;
     for( int i = 0 ; names && i < count && folders < maxFolders ; i++ )
         if( entries[ i ].isDir && entries[ i ].name[ 0 ] != '.' && strlen( folder ) + strlen( entries[ i ].name ) + 2 <= 96 )
-            SPrintf( names + 128 * folders++, "%s/%s", folder, entries[ i ].name );
+            sprintf( names + 128 * folders++, "%s/%s", folder, entries[ i ].name );
     for( int i = 0 ; i < folders ; i++ )
         dm_load_folder( infs, names + 128 * i, entries, maxEntries, depth - 1 );
     if( names ) FreeMemory( names );
@@ -277,7 +277,7 @@ static void dm_load_infs( DM_INFS* infs )
     for( int v = 0 ; entries && infs->inf && v < volumeCount && gs_folderCount < DM_MAX_FOLDERS ; v++ )
     {
         char* folder = gs_folders[ gs_folderCount ];
-        SPrintf( folder, "%c:/%s", volumes[ v ].letter, DM_FOLDER );
+        sprintf( folder, "%c:/%s", volumes[ v ].letter, DM_FOLDER );
         if( !VFS_IsDirectory( folder ) ) continue;
         gs_folderCount++;
         dm_load_folder( infs, folder, entries, maxEntries, 2 );
@@ -368,7 +368,7 @@ ULONG DriverManager_ConfigSpace( const DEVICE_OBJECT* pdo, ULONG offset, PVOID b
         DWORD value = 0;
         if( write )
         {
-            MemCpy( &value, data + done, ( int )size );
+            memcpy( &value, data + done, ( int )size );
             if( size == 4 ) pci_configWrite_dword( node->pci, ( uint8_t )at, value );
             else if( size == 2 ) pci_configWrite_word( node->pci, ( uint8_t )at, ( uint16_t )value );
             else pci_configWrite_byte( node->pci, ( uint8_t )at, ( uint8_t )value );
@@ -376,7 +376,7 @@ ULONG DriverManager_ConfigSpace( const DEVICE_OBJECT* pdo, ULONG offset, PVOID b
         else
         {
             value = pci_configRead( node->pci, ( uint8_t )at, ( uint8_t )size );
-            MemCpy( data + done, &value, ( int )size );
+            memcpy( data + done, &value, ( int )size );
         }
         done += size;
     }
@@ -407,7 +407,7 @@ static NTSTATUS dm_query_interface( DM_NODE* node, const IO_STACK_LOCATION* s )
 {
     USHORT size = ( USHORT )( QWORD )s->Parameters.Others.Argument2;
     DM_BUS_INTERFACE* bus = ( DM_BUS_INTERFACE* )s->Parameters.Others.Argument3;
-    if( !node->pci || MemCmp( s->Parameters.Others.Argument1, gs_busInterfaceGuid, 16 ) != 0 ) return STATUS_NOT_SUPPORTED;
+    if( !node->pci || memcmp( s->Parameters.Others.Argument1, gs_busInterfaceGuid, 16 ) != 0 ) return STATUS_NOT_SUPPORTED;
     if( !bus || size < sizeof( DM_BUS_INTERFACE ) ) return STATUS_INVALID_PARAMETER;
     bus->Size = sizeof( DM_BUS_INTERFACE );
     bus->Version = 1;
@@ -504,7 +504,7 @@ static void dm_pci_enable( pciDev_t* d, BOOL enable )
 
 static void dm_pci_resources( const pciDev_t* d, CM_RESOURCE_LIST* list )
 {
-    MemSet( list, 0, sizeof( *list ) );
+    memset( list, 0, sizeof( *list ) );
     list->Count = 1;
     list->InterfaceType = 5;                            // PCIBus
     list->BusNumber = d->bus;
@@ -563,12 +563,12 @@ static BOOL dm_start_file( DM_NODE* node, const DM_CANDIDATE* c, DRIVER_STATUS* 
     if( !image->extension.AddDevice )
     {
         status->problem = DRIVER_PROBLEM_ADD;
-        SPrintf( status->detail, "%s loads but has no AddDevice: it cannot run a device", c->match.sysName );
+        sprintf( status->detail, "%s loads but has no AddDevice: it cannot run a device", c->match.sysName );
         DriverKernel_Release( image );
         return FALSE;
     }
 
-    MemSet( &node->pdo, 0, sizeof( node->pdo ) );
+    memset( &node->pdo, 0, sizeof( node->pdo ) );
     node->pdo.Type = 3;
     node->pdo.Size = sizeof( node->pdo );
     node->pdo.DriverObject = &gs_busDriver;
@@ -581,7 +581,7 @@ static BOOL dm_start_file( DM_NODE* node, const DM_CANDIDATE* c, DRIVER_STATUS* 
     {
         status->problem = DRIVER_PROBLEM_ADD;
         status->ntStatus = ( DWORD )result;
-        SPrintf( status->detail, "AddDevice failed (0x%X)", ( DWORD )result );
+        sprintf( status->detail, "AddDevice failed (0x%X)", ( DWORD )result );
         DriverKernel_Release( image );
         return FALSE;
     }
@@ -597,7 +597,7 @@ static BOOL dm_start_file( DM_NODE* node, const DM_CANDIDATE* c, DRIVER_STATUS* 
     {
         status->problem = DRIVER_PROBLEM_START;
         status->ntStatus = ( DWORD )result;
-        SPrintf( status->detail, "%s could not start the device (0x%X)", c->match.sysName, ( DWORD )result );
+        sprintf( status->detail, "%s could not start the device (0x%X)", c->match.sysName, ( DWORD )result );
         if( result != STATUS_IO_TIMEOUT ) dm_stop_file( node, FALSE );
         return FALSE;
     }
@@ -620,7 +620,7 @@ static void dm_describe( DRIVER_STATUS* status, const DM_CANDIDATE* c )
 static void dm_set_status( DM_NODE* node, const DRIVER_STATUS* status )
 {
     static const char* const name[] = { "no driver", "kernel driver", "driver file", "user mode", "not needed", "error", "waiting" };
-    if( MemCmp( &node->status, status, sizeof( *status ) ) != 0 )
+    if( memcmp( &node->status, status, sizeof( *status ) ) != 0 )
         DebugLog_Write( "DRIVER", "%s: %s %s %s%s", node->hwId, name[ status->state ],
                         status->state == DRIVER_STATE_FILE ? status->sysPath : status->service,
                         status->detail[ 0 ] ? "- " : "", status->detail );
@@ -660,22 +660,22 @@ static void dm_bind( DM_NODE* node, const DM_INFS* infs )
         return;
     }
     int count = dm_candidates( node, infs, list );
-    MemSet( &failed, 0, sizeof( failed ) );
+    memset( &failed, 0, sizeof( failed ) );
 
     if( k && k->early ) dm_start_kernel( node, k );
     BOOL passive = ( k && !k->early && !k->start ) ? TRUE : FALSE;     // 펌웨어가 켜 둔 화면: 파일을 언제든 시도할 수 있다
     if( node->kernelName && !passive )
     {
         // 이미 커널 드라이버가 쓰고 있다: INF에서 이름만 얻는다. 전에 실패한 파일의 설명은 남긴다
-        MemSet( &status, 0, sizeof( status ) );
+        memset( &status, 0, sizeof( status ) );
         if( count ) dm_describe( &status, &list[ 0 ] );
         if( count && !list[ 0 ].match.inKernel && list[ 0 ].match.sysName[ 0 ] )
         {
             if( node->status.state == DRIVER_STATE_KERNEL && node->status.detail[ 0 ] )
                 Inf_CopyText( status.detail, node->status.detail, sizeof( status.detail ) );
             else
-                SPrintf( status.detail, "%s is used after a restart", list[ 0 ].match.sysName );
-            if( !k || k->early ) SPrintf( status.detail, "%s is not used: the kernel already runs this device", list[ 0 ].match.sysName );
+                sprintf( status.detail, "%s is used after a restart", list[ 0 ].match.sysName );
+            if( !k || k->early ) sprintf( status.detail, "%s is not used: the kernel already runs this device", list[ 0 ].match.sysName );
         }
         dm_kernel_status( node, &status );
         dm_set_status( node, &status );
@@ -687,12 +687,12 @@ static void dm_bind( DM_NODE* node, const DM_INFS* infs )
     {
         const INF_MATCH* m = &list[ i ].match;
         BOOL done = TRUE;
-        MemSet( &status, 0, sizeof( status ) );
+        memset( &status, 0, sizeof( status ) );
         dm_describe( &status, &list[ i ] );
         if( m->userModeApp[ 0 ] )
         {
             status.state = DRIVER_STATE_USERMODE;
-            SPrintf( status.detail, "This device is run by the program %s", m->userModeApp );
+            sprintf( status.detail, "This device is run by the program %s", m->userModeApp );
         }
         else if( m->nullDriver ) status.state = DRIVER_STATE_NOTNEEDED;
         else if( m->inKernel )
@@ -703,7 +703,7 @@ static void dm_bind( DM_NODE* node, const DM_INFS* infs )
             {
                 done = FALSE;
                 status.problem = DRIVER_PROBLEM_START;
-                SPrintf( status.detail, "The kernel driver %s could not start this device", m->service );
+                sprintf( status.detail, "The kernel driver %s could not start this device", m->service );
             }
         }
         else if( m->sysName[ 0 ] )
@@ -715,7 +715,7 @@ static void dm_bind( DM_NODE* node, const DM_INFS* infs )
         {
             done = FALSE;
             status.problem = DRIVER_PROBLEM_NOTINSTALLED;
-            SPrintf( status.detail, "The INF names no driver file" );
+            sprintf( status.detail, "The INF names no driver file" );
         }
         if( done )
         {
@@ -739,7 +739,7 @@ static void dm_bind( DM_NODE* node, const DM_INFS* infs )
     {
         status.state = DRIVER_STATE_NONE;
         status.problem = DRIVER_PROBLEM_NOTINSTALLED;
-        if( k ) SPrintf( status.detail, "The kernel driver %s does not support this device", k->name );
+        if( k ) sprintf( status.detail, "The kernel driver %s does not support this device", k->name );
     }
     dm_set_status( node, &status );
     FreeMemory( list );
@@ -755,7 +755,7 @@ static DM_NODE* dm_add_node( int bus )
         if( gs_nodes[ i ] ) continue;
         DM_NODE* node = ( DM_NODE* )AllocateMemory( sizeof( DM_NODE ) );
         if( !node ) return NULL;
-        MemSet( node, 0, sizeof( DM_NODE ) );
+        memset( node, 0, sizeof( DM_NODE ) );
         node->bus = bus;
         node->status.state = DRIVER_STATE_WAITING;
         Lock( &gs_nodeLock );
@@ -880,7 +880,7 @@ static BOOL dm_install( DM_REQUEST* r )
     }
     if( !dm_has_extension( r->path, ".inf" ) || slash == 0 || strlen( r->path + slash ) > 90 )
     {
-        SPrintf( r->message, "Choose the .inf file of the driver." );
+        sprintf( r->message, "Choose the .inf file of the driver." );
         return FALSE;
     }
     BYTE* raw = dm_read_file( r->path, INF_MAX_FILESIZE, &size );
@@ -894,13 +894,13 @@ static BOOL dm_install( DM_REQUEST* r )
         if( !dm_has_extension( files[ i ], ".dll" ) && !dm_has_extension( files[ i ], ".exe" ) && !dm_has_extension( files[ i ], ".cat" ) &&
             !dm_has_extension( files[ i ], ".pdb" ) )
         {
-            if( needed != i ) MemCpy( files[ needed ], files[ i ], sizeof( files[ 0 ] ) );
+            if( needed != i ) memcpy( files[ needed ], files[ i ], sizeof( files[ 0 ] ) );
             needed++;
         }
     count = needed;
     if( !text )
     {
-        SPrintf( r->message, "Cannot read %s", r->path );
+        sprintf( r->message, "Cannot read %s", r->path );
         return FALSE;
     }
 
@@ -908,7 +908,7 @@ static BOOL dm_install( DM_REQUEST* r )
     dm_free_infs( &infs );
     if( gs_folderCount == 0 )
     {
-        SPrintf( r->message, "No disk with a %s folder was found.", DM_FOLDER );
+        sprintf( r->message, "No disk with a %s folder was found.", DM_FOLDER );
         return FALSE;
     }
     Inf_CopyText( folder, r->path, slash );
@@ -918,33 +918,33 @@ static BOOL dm_install( DM_REQUEST* r )
     Inf_CopyText( to, r->path, sizeof( to ) );
     for( int i = 0 ; i < count ; i++ )
     {
-        SPrintf( from, "%s/%s", folder, files[ i ] );
+        sprintf( from, "%s/%s", folder, files[ i ] );
         if( VFS_GetFileSize( from ) > 0 ) continue;
-        SPrintf( r->message, "%s is missing next to the .inf file.", files[ i ] );
+        sprintf( r->message, "%s is missing next to the .inf file.", files[ i ] );
         return FALSE;
     }
     for( int i = 0 ; !inside && i <= count ; i++ )      // INF는 마지막에 복사한다
     {
         const char* name = ( i < count ) ? files[ i ] : r->path + slash;
-        SPrintf( from, "%s/%s", folder, name );
-        SPrintf( to, "%s/%s", gs_folders[ 0 ], name );
+        sprintf( from, "%s/%s", folder, name );
+        sprintf( to, "%s/%s", gs_folders[ 0 ], name );
         if( dm_copy_file( from, to ) ) continue;
-        SPrintf( r->message, "Cannot write %s", to );
+        sprintf( r->message, "Cannot write %s", to );
         return FALSE;
     }
 
     DebugLog_Write( "DRIVER", "INSTALL %s", to );
     dm_update( to );
-    n = SPrintf( r->message, "Installed %s", to );
+    n = sprintf( r->message, "Installed %s", to );
     for( int i = 0 ; i < DM_MAX_NODES ; i++ )
     {
         DM_NODE* node = gs_nodes[ i ];
         if( !node || Inf_CompareText( node->status.infPath, to ) != 0 || used++ ) continue;
         char part[ 100 ];
         Inf_CopyText( part, node->status.detail[ 0 ] ? node->status.detail : "The device is working.", sizeof( part ) );
-        n += SPrintf( r->message + n, "\n%s", node->status.state == DRIVER_STATE_FILE ? "The device is working." : part );
+        n += sprintf( r->message + n, "\n%s", node->status.state == DRIVER_STATE_FILE ? "The device is working." : part );
     }
-    if( !used ) SPrintf( r->message + n, "\nNo connected device uses it." );
+    if( !used ) sprintf( r->message + n, "\nNo connected device uses it." );
     return TRUE;
 }
 
@@ -955,7 +955,7 @@ static void dm_run_request( DM_REQUEST* r )
     {
         dm_update( NULL );
         r->ok = TRUE;
-        SPrintf( r->message, "The driver folders were searched again." );
+        sprintf( r->message, "The driver folders were searched again." );
     }
     r->doneAt = GetTickCount();
     __atomic_store_n( &r->state, 3, __ATOMIC_RELEASE );
@@ -1033,7 +1033,7 @@ BOOL DriverManager_SetUserMode( const char* hwId, const char* app, const char* d
         if( desc && desc[ 0 ] && !node->status.desc[ 0 ] ) Inf_CopyText( node->status.desc, desc, sizeof( node->status.desc ) );
         char name[ 64 ];
         Inf_CopyText( name, app, sizeof( name ) );
-        SPrintf( node->status.detail, "In use by the program %s", name );
+        sprintf( node->status.detail, "In use by the program %s", name );
         found = TRUE;
     }
     Unlock( &gs_nodeLock );

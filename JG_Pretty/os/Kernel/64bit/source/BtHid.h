@@ -40,7 +40,7 @@ typedef struct
 static HIDFIELD* Hid_AddField( HIDMAP* m )
 {
     if( m->iFields >= HID_FIELDS ) return NULL;
-    MemSet( &m->vstField[ m->iFields ], 0, sizeof( HIDFIELD ) );
+    memset( &m->vstField[ m->iFields ], 0, sizeof( HIDFIELD ) );
     return &m->vstField[ m->iFields++ ];
 }
 
@@ -53,7 +53,7 @@ static void Hid_Parse( HIDMAP* m, const BYTE* p, int n, BYTE bService )
     BOOL range = FALSE;
     WORD bits[ 2 ][ 256 ];
 
-    MemSet( bits, 0, sizeof( bits ) );
+    memset( bits, 0, sizeof( bits ) );
     for( int i = 0 ; i < n ; )
     {
         BYTE b = p[ i++ ];
@@ -144,8 +144,8 @@ static void Hid_Decode( HIDMAP* m, BYTE bService, BYTE bID, const BYTE* p, int n
     BYTE keys[ 32 ];
     WORD media[ 4 ] = { 0, 0, 0, 0 };
     BOOL hasMedia = FALSE;
-    MemSet( out, 0, sizeof( *out ) );
-    MemSet( keys, 0, sizeof( keys ) );
+    memset( out, 0, sizeof( *out ) );
+    memset( keys, 0, sizeof( keys ) );
     for( int i = 0 ; i < m->iFields ; i++ )
     {
         const HIDFIELD* f = &m->vstField[ i ];
@@ -188,7 +188,7 @@ static void Hid_Decode( HIDMAP* m, BYTE bService, BYTE bID, const BYTE* p, int n
             for( int k = 0 ; k < 4 ; k++ ) old |= m->vwMedia[ k ] == media[ i ];
             if( media[ i ] && !old ) Hid_AddMedia( out->vwMedia, media[ i ] );
         }
-    if( hasMedia ) MemCpy( m->vwMedia, media, sizeof( media ) );
+    if( hasMedia ) memcpy( m->vwMedia, media, sizeof( media ) );
     if( out->bKeyboard == FALSE ) return;
 
     // A keyboard may have a second report for more than six keys: a key is down if any report has it
@@ -198,7 +198,7 @@ static void Hid_Decode( HIDMAP* m, BYTE bService, BYTE bID, const BYTE* p, int n
     if( slot >= 0 )
     {
         m->vstKeys[ slot ].bUsed = 1; m->vstKeys[ slot ].bID = bID; m->vstKeys[ slot ].bService = bService;
-        MemCpy( m->vstKeys[ slot ].vbKeys, keys, 32 );
+        memcpy( m->vstKeys[ slot ].vbKeys, keys, 32 );
         for( int i = 0 ; i < HID_SOURCES ; i++ )
             if( m->vstKeys[ i ].bUsed ) for( int k = 0 ; k < 32 ; k++ ) keys[ k ] |= m->vstKeys[ i ].vbKeys[ k ];
     }
@@ -216,7 +216,7 @@ static int Hid_Lamps( const HIDMAP* m, BYTE bService, BYTE* pbID, BYTE bLamps, B
     {
         const HIDFIELD* f = &m->vstField[ i ];
         if( f->bOutput == 0 || f->wPage != 8 || f->bVariable == 0 || f->bSize != 1 || f->bService != bService ) continue;
-        if( found == FALSE ) { *pbID = f->bID; MemSet( p, 0, cap ); found = TRUE; }
+        if( found == FALSE ) { *pbID = f->bID; memset( p, 0, cap ); found = TRUE; }
         if( f->bID != *pbID ) continue;
         for( int c = 0 ; c < f->wCount ; c++ )
         {

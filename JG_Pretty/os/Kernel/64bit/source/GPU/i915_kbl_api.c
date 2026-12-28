@@ -146,8 +146,8 @@ BOOL I915_KBL_API_Init(void)
         {
             DWORD* bufA = (DWORD*)((((QWORD)(uintptr_t)rawA) + 4095ULL) & ~4095ULL);
             DWORD* bufB = (DWORD*)((((QWORD)(uintptr_t)rawB) + 4095ULL) & ~4095ULL);
-            MemSet(bufA, 0, (int)bsz);
-            MemSet(bufB, 0, (int)bsz);
+            memset(bufA, 0, (int)bsz);
+            memset(bufB, 0, (int)bsz);
             api_clflush_range(bufA, bsz);
             api_clflush_range(bufB, bsz);
 
@@ -204,7 +204,7 @@ BOOL I915_KBL_API_Init(void)
 
             QWORD ct1 = GetTickCount();
             for (int it = 0; it < 4; it++)
-                MemCpy(bufB, bufA, bsz);
+                memcpy(bufB, bufA, bsz);
             cpuCopyMs = (DWORD)(GetTickCount() - ct1);
 
             QWORD gt1 = GetTickCount();
@@ -230,7 +230,7 @@ BOOL I915_KBL_API_Init(void)
 void I915_KBL_API_GetCaps(I915_KBL_CAPS* outCaps)
 {
     if (!outCaps) return;
-    MemSet(outCaps, 0, sizeof(*outCaps));
+    memset(outCaps, 0, sizeof(*outCaps));
     const I915_KBL_STATE* st = I915_KBL_GetState();
     if (!st || !st->initialized) return;
 
@@ -287,13 +287,13 @@ BOOL I915_KBL_API_CopyRect32(DWORD* dstBuf, DWORD dstPitchBytes, WORD dx, WORD d
     if (!dstBuf || !srcBuf || w == 0 || h == 0 || dstPitchBytes == 0 || srcPitchBytes == 0)
         return FALSE;
 
-    /* Real-hardware S4 BENCH showed 4x720p CPU MemCpy = 2ms vs sync GPU BCS = 22ms. */
+    /* Real-hardware S4 BENCH showed 4x720p CPU memcpy = 2ms vs sync GPU BCS = 22ms. */
     DWORD dstStride = dstPitchBytes >> 2;
     DWORD srcStride = srcPitchBytes >> 2;
     DWORD rowBytes  = (DWORD)w * 4U;
     for (WORD row = 0; row < h; row++)
     {
-        MemCpy(dstBuf + (QWORD)(dy + row) * dstStride + dx,
+        memcpy(dstBuf + (QWORD)(dy + row) * dstStride + dx,
                srcBuf + (QWORD)(sy + row) * srcStride + sx, (int)rowBytes);
     }
     return TRUE;

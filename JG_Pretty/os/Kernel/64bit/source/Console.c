@@ -44,9 +44,9 @@ static KEY_DATA gs_vstKeyQueueBuffer[ CONSOLE_GUIKEYQUEUE_MAXCOUNT ];
 void InitializeConsole( int iX, int iY )
 {
     // 콘솔 자료구조 초기화
-    MemSet( &gs_stConsoleManager, 0, sizeof( gs_stConsoleManager ) );
+    memset( &gs_stConsoleManager, 0, sizeof( gs_stConsoleManager ) );
     // 화면 버퍼 초기화
-    MemSet( &gs_vstScreenBuffer, 0, sizeof( gs_vstScreenBuffer ) );
+    memset( &gs_vstScreenBuffer, 0, sizeof( gs_vstScreenBuffer ) );
     
     if( IsGraphicMode() == FALSE )
     {
@@ -139,17 +139,17 @@ void GetCursor( int *piX, int *piY )
 }
 
 /**
- *  Printf 함수의 내부 구현
+ *  printf 함수의 내부 구현
  */
-void Printf( const char* pcFormatString, ... )
+void printf( const char* pcFormatString, ... )
 {
     va_list ap;
     char vcBuffer[ 2048 ];
     int iNextPrintOffset;
 
-    // 가변 인자 리스트를 사용해서 vsPrintf()로 처리
+    // 가변 인자 리스트를 사용해서 vsprintf()로 처리
     va_start( ap, pcFormatString );
-    VSPrintf( vcBuffer, pcFormatString, ap );
+    vsprintf( vcBuffer, pcFormatString, ap );
     va_end( ap );
     
     // 포맷 문자열을 화면에 출력
@@ -187,7 +187,7 @@ int PrintfString( const char* pcBuffer )
         iPrintOffset = 0;
 
     // 문자열의 길이만큼 화면에 출력
-    iLength = kStrLen( pcBuffer );    
+    iLength = strlen( pcBuffer );    
     for( i = 0 ; i < iLength ; i++ )
     {
         // 개행 처리
@@ -217,7 +217,7 @@ int PrintfString( const char* pcBuffer )
         if( iPrintOffset >= ( CONSOLE_HEIGHT * CONSOLE_WIDTH ) )
         {
             // 가장 윗줄을 제외한 나머지를 한 줄 위로 복사
-            MemCpy( pstScreen, pstScreen + CONSOLE_WIDTH,
+            memcpy( pstScreen, pstScreen + CONSOLE_WIDTH,
                      ( CONSOLE_HEIGHT - 1 ) * CONSOLE_WIDTH * sizeof( CHARACTER ) );
 
             // 가장 마지막 라인은 공백으로 채움
@@ -331,7 +331,7 @@ char* gets_s(char* str, size_t length)
                     str[i] = c;
                 i++;
             }
-            Printf("%c",c);
+            printf("%c",c);
           //  putchar(c);
         }
 
@@ -470,7 +470,7 @@ char* GUICommandShell(char *vcCommandBuffer)
         }
         else if( bKey == KEY_ENTER )
         {
-            Printf( "\n" );
+            printf( "\n" );
 
             if( iCommandBufferIndex > 0 )
             {
@@ -478,7 +478,7 @@ char* GUICommandShell(char *vcCommandBuffer)
                 return vcCommandBuffer;
             }
 
-            MemSet( vcCommandBuffer, '\0', COMMAND_MAX_SIZE );
+            memset( vcCommandBuffer, '\0', COMMAND_MAX_SIZE );
             iCommandBufferIndex = 0;
         }
          else if( ( bKey == KEY_LSHIFT ) || ( bKey == KEY_RSHIFT ) ||
@@ -497,7 +497,7 @@ char* GUICommandShell(char *vcCommandBuffer)
             if( iCommandBufferIndex < COMMAND_MAX_SIZE )
             {
                 vcCommandBuffer[ iCommandBufferIndex++ ] = bKey;
-                Printf( "%c", bKey );
+                printf( "%c", bKey );
             }
         }
     }

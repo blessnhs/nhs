@@ -118,7 +118,7 @@ void BlockDev_ScanAll(void)
     }
     BlockDev_DropCache();
     g_blockDevCount = 0;
-    MemSet(g_blockDevs, 0, sizeof(g_blockDevs));
+    memset(g_blockDevs, 0, sizeof(g_blockDevs));
 
     // 0. Scan all NVMe SSD drives
     int nvmeCount = nvme_getDriveCount();
@@ -129,17 +129,17 @@ void BlockDev_ScanAll(void)
         if (sectors == 0)
             continue;
         BLOCKDEV bd;
-        MemSet(&bd, 0, sizeof(bd));
+        memset(&bd, 0, sizeof(bd));
         bd.bus = BLOCKDEV_BUS_NVME;
         bd.sectorSize = 512;
         bd.totalSectors = sectors;
         bd.index = i;
-        SPrintf(bd.name, "NVME%d", i);
+        sprintf(bd.name, "NVME%d", i);
         const char* m = nvme_getDriveModel(i);
         if (m && m[0])
-            MemCpy(bd.model, m, 40);
+            memcpy(bd.model, m, 40);
         else
-            SPrintf(bd.model, "NVMe SSD %d", i);
+            sprintf(bd.model, "NVMe SSD %d", i);
         bd.readSectors = nvme_read;
         bd.writeSectors = nvme_write;
         addBlockDev(&bd);
@@ -153,17 +153,17 @@ void BlockDev_ScanAll(void)
         if (sectors == 0)
             continue;
         BLOCKDEV bd;
-        MemSet(&bd, 0, sizeof(bd));
+        memset(&bd, 0, sizeof(bd));
         bd.bus = BLOCKDEV_BUS_SATA;
         bd.sectorSize = 512;
         bd.totalSectors = sectors;
         bd.index = i;
-        SPrintf(bd.name, "SATA%d", i);
+        sprintf(bd.name, "SATA%d", i);
         const char* m = ahci_getDriveModel(i);
         if (m && m[0])
-            MemCpy(bd.model, m, 40);
+            memcpy(bd.model, m, 40);
         else
-            SPrintf(bd.model, "SATA Disk %d", i);
+            sprintf(bd.model, "SATA Disk %d", i);
         bd.readSectors = sata_read;
         bd.writeSectors = sata_write;
         addBlockDev(&bd);
@@ -184,18 +184,18 @@ void BlockDev_ScanAll(void)
                 continue;
 
             HDDINFORMATION hddInfo;
-            MemSet(&hddInfo, 0, sizeof(hddInfo));
+            memset(&hddInfo, 0, sizeof(hddInfo));
             if (ReadHDDInformation(kPrim[i], kMast[i], &hddInfo) && hddInfo.dwTotalSectors > 0)
             {
                 BLOCKDEV bd;
-                MemSet(&bd, 0, sizeof(bd));
+                memset(&bd, 0, sizeof(bd));
                 bd.bus = BLOCKDEV_BUS_IDE;
                 bd.sectorSize = 512;
                 bd.totalSectors = hddInfo.dwTotalSectors;
                 bd.bPrimary = kPrim[i];
                 bd.bMaster = kMast[i];
-                SPrintf(bd.name, "%s", kIdeNames[i]);
-                MemCpy(bd.model, hddInfo.vwModelNumber, 40);
+                sprintf(bd.name, "%s", kIdeNames[i]);
+                memcpy(bd.model, hddInfo.vwModelNumber, 40);
                 bd.model[40] = '\0';
                 bd.readSectors = ide_read;
                 bd.writeSectors = ide_write;
@@ -213,17 +213,17 @@ void BlockDev_ScanAll(void)
         if (!disk || disk->type != &USB_MSD || disk->ejected || !disk->size)
             continue;
         BLOCKDEV bd;
-        MemSet(&bd, 0, sizeof(bd));
+        memset(&bd, 0, sizeof(bd));
         bd.bus = BLOCKDEV_BUS_USB;
         bd.sectorSize = (disk->sectorSize != 0) ? (DWORD)disk->sectorSize : 512;
         bd.totalSectors = (disk->size != 0) ? (disk->size / bd.sectorSize) : 0;
         bd.ctx = disk;
         bd.index = usbIdx;
-        SPrintf(bd.name, "USB%d", usbIdx);
+        sprintf(bd.name, "USB%d", usbIdx);
         if (disk->port && disk->port->name[0])
-            SPrintf(bd.model, "USB MSD (%s)", disk->port->name);
+            sprintf(bd.model, "USB MSD (%s)", disk->port->name);
         else
-            SPrintf(bd.model, "USB Mass Storage %d", usbIdx);
+            sprintf(bd.model, "USB Mass Storage %d", usbIdx);
         bd.readSectors = usb_read;
         bd.writeSectors = usb_write;
         addBlockDev(&bd);
@@ -263,7 +263,7 @@ static DWORD bcache_slot(const BLOCKDEV* dev, QWORD line)
 void BlockDev_DropCache(void)
 {
     LockForSpinLock(&g_cacheLock);
-    MemSet(g_cacheDev, 0, sizeof(g_cacheDev));
+    memset(g_cacheDev, 0, sizeof(g_cacheDev));
     g_cacheGen++;
     UnlockForSpinLock(&g_cacheLock);
 }
@@ -294,7 +294,7 @@ static BOOL bcache_read(BLOCKDEV* dev, QWORD lba, DWORD count, BYTE* out)
         LockForSpinLock(&g_cacheLock);
         BYTE* data = g_cacheData + (QWORD)slot * BCACHE_SECTORS * 512;
         BOOL hit = g_cacheDev[slot] == dev && g_cacheTag[slot] == line;
-        if (hit) MemCpy(out, data + in * 512, (int)n * 512);
+        if (hit) memcpy(out, data + in * 512, (int)n * 512);
         DWORD gen = g_cacheGen;
         UnlockForSpinLock(&g_cacheLock);
         if (!hit)
@@ -303,11 +303,11 @@ static BOOL bcache_read(BLOCKDEV* dev, QWORD lba, DWORD count, BYTE* out)
             ok = tmp && dev->readSectors(dev, line * BCACHE_SECTORS, BCACHE_SECTORS, tmp);
             if (ok)
             {
-                MemCpy(out, tmp + in * 512, (int)n * 512);
+                memcpy(out, tmp + in * 512, (int)n * 512);
                 LockForSpinLock(&g_cacheLock);
                 if (gen == g_cacheGen)
                 {
-                    MemCpy(data, tmp, BCACHE_SECTORS * 512);
+                    memcpy(data, tmp, BCACHE_SECTORS * 512);
                     g_cacheDev[slot] = dev;
                     g_cacheTag[slot] = line;
                 }
@@ -331,9 +331,9 @@ static BOOL bounce_io(BLOCKDEV* dev, QWORD lba, DWORD count, BYTE* buf, BOOL wri
     while (ok && count > 0)
     {
         DWORD n = count > BOUNCE_SECTORS ? BOUNCE_SECTORS : count;
-        if (write) MemCpy(low, buf, (int)(n * 512));
+        if (write) memcpy(low, buf, (int)(n * 512));
         ok = write ? BlockDev_Write(dev, lba, n, low) : BlockDev_Read(dev, lba, n, low);
-        if (ok && !write) MemCpy(buf, low, (int)(n * 512));
+        if (ok && !write) memcpy(buf, low, (int)(n * 512));
         lba += n;
         buf += (QWORD)n * 512;
         count -= n;
@@ -387,16 +387,16 @@ static BOOL isDirectFilesystemBootSector(const BYTE* sec)
     if (sec[510] != 0x55 || sec[511] != 0xAA)
         return FALSE;
     // NTFS
-    if (MemCmp(sec + 3, "NTFS    ", 8) == 0)
+    if (memcmp(sec + 3, "NTFS    ", 8) == 0)
         return TRUE;
     // exFAT / FAT64
-    if (MemCmp(sec + 3, "EXFAT   ", 8) == 0)
+    if (memcmp(sec + 3, "EXFAT   ", 8) == 0)
         return TRUE;
     // FAT32 / FAT16 / FAT12
-    if (MemCmp(sec + 82, "FAT32", 5) == 0 ||
-        MemCmp(sec + 54, "FAT16", 5) == 0 ||
-        MemCmp(sec + 54, "FAT12", 5) == 0 ||
-        MemCmp(sec + 54, "FAT", 3) == 0)
+    if (memcmp(sec + 82, "FAT32", 5) == 0 ||
+        memcmp(sec + 54, "FAT16", 5) == 0 ||
+        memcmp(sec + 54, "FAT12", 5) == 0 ||
+        memcmp(sec + 54, "FAT", 3) == 0)
         return TRUE;
     return FALSE;
 }
@@ -520,7 +520,7 @@ int BlockDev_ScanPartitions(BLOCKDEV* dev, PARTITION_INFO* outParts, int maxPart
         if (gptSec && BlockDev_Read(dev, 1, 1, gptSec))
         {
             const GPT_HEADER* hdr = (const GPT_HEADER*)gptSec;
-            if (MemCmp(hdr->signature, "EFI PART", 8) == 0 &&
+            if (memcmp(hdr->signature, "EFI PART", 8) == 0 &&
                 hdr->sizeOfPartEntry >= sizeof(GPT_PART_ENTRY) &&
                 hdr->numPartEntries > 0)
             {

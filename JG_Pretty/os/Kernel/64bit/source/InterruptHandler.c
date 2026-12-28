@@ -23,7 +23,7 @@ static INTERRUPTMANAGER gs_stInterruptManager;
  */
 void InitializeHandler( void )
 {
-    MemSet( &gs_stInterruptManager, 0, sizeof( gs_stInterruptManager ) );
+    memset( &gs_stInterruptManager, 0, sizeof( gs_stInterruptManager ) );
 }
 
 /**
@@ -174,7 +174,7 @@ void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFra
     const char* pcName = GetExceptionName( iVectorNumber );
     BOOL bAppCrash;
 
-    MemSet( &stRegs, 0, sizeof( stRegs ) );
+    memset( &stRegs, 0, sizeof( stRegs ) );
     CrashDump_ReadRegs( &stRegs, iVectorNumber, pqwFrame );
 
     // 32비트 Windows 프로그램이 스스로 처리하는 예외 (SEH)
@@ -233,10 +233,10 @@ void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFra
     // 텍스트 모드용 레거시 출력도 유지
     PrintStringXY( 0, 0, "====================================================" );
     PrintStringXY( 0, 1, "                 Exception Occur~!!!!               " );
-    SPrintf( vcBuffer,   "     Vector:%d(%s) Core:0x%X Err:0x%X",
+    sprintf( vcBuffer,   "     Vector:%d(%s) Core:0x%X Err:0x%X",
             iVectorNumber, pcName, bAPICID, qwErrorCode );
     PrintStringXY( 0, 2, vcBuffer );
-    SPrintf( vcBuffer,   "     Task:0x%Q RIP:0x%Q CR2:0x%Q", qwTaskID, stRegs.rip, stRegs.cr2 );
+    sprintf( vcBuffer,   "     Task:0x%Q RIP:0x%Q CR2:0x%Q", qwTaskID, stRegs.rip, stRegs.cr2 );
     PrintStringXY( 0, 3, vcBuffer );
     PrintStringXY( 0, 4, "====================================================" );
 

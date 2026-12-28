@@ -1,11 +1,11 @@
 
 
 #include "ahci.h"
-#include "../console.h"
-#include "../pci.h"
-#include "../fat32/fat_access.h"
-#include "../usb/devicemanager.h"
-#include "../dynamicmemory.h"
+#include "../Console.h"
+#include "../PCI.h"
+#include "../FAT32/fat_access.h"
+#include "../USB/devicemanager.h"
+#include "../DynamicMemory.h"
 #include "../Utility.h"
 #include "../DebugLog.h"
 
@@ -124,7 +124,7 @@ BOOL port_rebase(HBA_PORT *port, int portno)
 {
 	if (!stop_cmd(port))
 	{
-		Printf("[AHCI] Port %d did not stop; skipping it.\n", portno);
+		printf("[AHCI] Port %d did not stop; skipping it.\n", portno);
 		return FALSE;
 	}
 
@@ -431,7 +431,7 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
 				ahci_recover_port(port);
 				if (port->tfd & (ATA_DEV_BUSY | ATA_DEV_DRQ))
 				{
-					Printf("Port is hung\n");
+					printf("Port is hung\n");
 					return false;
 				}
 				break;
@@ -529,7 +529,7 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
 		{
 			DebugLog_Write("AHCI", "READ_ERR lba=%lu cnt=%lu slot=%d is=0x%X tfd=0x%X serr=0x%X ci=0x%X",
 			               startl, count, slot, port->is, port->tfd, port->serr, port->ci);
-			Printf("Read disk error\n");
+			printf("Read disk error\n");
 			ok = false;
 			break;
 		}
@@ -537,7 +537,7 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
 		{
 			DebugLog_Write("AHCI", "READ_TIMEOUT lba=%lu cnt=%lu slot=%d dt=%lums is=0x%X tfd=0x%X serr=0x%X ci=0x%X",
 			               startl, count, slot, GetTickCount() - start, port->is, port->tfd, port->serr, port->ci);
-			Printf("AHCI read timeout at sector %Q\n", startl);
+			printf("AHCI read timeout at sector %Q\n", startl);
 			ok = false;
 			break;
 		}
@@ -552,7 +552,7 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
 	{
 		DebugLog_Write("AHCI", "READ_POST_ERR lba=%lu cnt=%lu is=0x%X tfd=0x%X serr=0x%X",
 		               startl, count, port->is, port->tfd, port->serr);
-		Printf("Read disk error\n");
+		printf("Read disk error\n");
 		ok = false;
 	}
 
@@ -570,7 +570,7 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
 		return false;
 	}
 
-	MemCpy(buf, dmaBuffer, (int)(count * 512));
+	memcpy(buf, dmaBuffer, (int)(count * 512));
 	FreeMemory(dmaBuffer);
 	return true;
 }
@@ -593,7 +593,7 @@ int ahci_write(HBA_PORT *port, QWORD startl, QWORD count, QWORD buf)
         int slot = find_cmdslot(port);
         if (slot == -1)
         {
-        	Printf(" cant found cmdslot %d\n",port);
+        	printf(" cant found cmdslot %d\n",port);
         	return 0;
         }
         uint64_t addr = (((uint64_t)port->clbu << 32) | port->clb);
@@ -603,7 +603,7 @@ int ahci_write(HBA_PORT *port, QWORD startl, QWORD count, QWORD buf)
         BYTE* dmaBuffer = AllocateMemory(count * 512);
         if (!dmaBuffer)
             return 0;
-        MemCpy(dmaBuffer, (void*)buf, count * 512);
+        memcpy(dmaBuffer, (void*)buf, count * 512);
 
         cmdheader += slot;
         cmdheader->prdbc = 0;
@@ -675,7 +675,7 @@ number of words specified in the PRD table, ignoring any additional padding.**/
             {
                 DebugLog_Write("AHCI", "WRITE_ERR_OR_TIMEOUT lba=%lu cnt=%lu dt=%lums is=0x%X tfd=0x%X serr=0x%X ci=0x%X",
                                startl, count, GetTickCount() - start, port->is, port->tfd, port->serr, port->ci);
-                Printf("AHCI write did not complete at sector %Q\n", startl);
+                printf("AHCI write did not complete at sector %Q\n", startl);
                 if (ahci_recover_port(port) && (port->ci & commandBit) == 0)
                     FreeMemory(dmaBuffer);
                 return 0;

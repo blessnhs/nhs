@@ -1,10 +1,10 @@
 #ifndef OHCI_H
 #define OHCI_H
 
-#include "../pci.h"
+#include "../PCI.h"
 #include "usb_hc.h"
-#include "../pit.h"
-#include "../storage/usb_msd.h"
+#include "../PIT.h"
+#include "../STORAGE/usb_msd.h"
 //#define _OHCI_DIAGNOSIS_
 
 #define OHCIPORTMAX      8  // max number of OHCI device ports

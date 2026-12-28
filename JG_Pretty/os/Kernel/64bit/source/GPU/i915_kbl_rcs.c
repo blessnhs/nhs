@@ -28,7 +28,7 @@ static void* rcs_alloc_4k(DWORD size, QWORD* outPhys)
     BYTE* raw = (BYTE*)AllocateMemory(size + 4096U);
     if (!raw) return NULL;
     QWORD aligned = (((QWORD)(uintptr_t)raw) + 4095ULL) & ~4095ULL;
-    MemSet((void*)(uintptr_t)aligned, 0, (int)size);
+    memset((void*)(uintptr_t)aligned, 0, (int)size);
     rcs_clflush_range((const void*)(uintptr_t)aligned, size);
     if (outPhys) *outPhys = aligned;
     return (void*)(uintptr_t)aligned;
@@ -511,7 +511,7 @@ BOOL I915_KBL_RCS_Init(void)
                 0x43800000U, 0xBF800000U, 0x3F000000U, 0x3F800000U, /* (256.0,  -1.0, 0.5, 1.0) */
                 0xBF800000U, 0x43800000U, 0x3F000000U, 0x3F800000U  /* ( -1.0, 256.0, 0.5, 1.0) */
             };
-            MemCpy(st->rcsVbCpu, triVerts, sizeof(triVerts));
+            memcpy(st->rcsVbCpu, triVerts, sizeof(triVerts));
             rcs_clflush_range(st->rcsVbCpu, 4096U);
 
             int pdw = rcs_build_3dprim_batch(st->rcsBatchCpu, 1024,
@@ -560,7 +560,7 @@ BOOL I915_KBL_RCS_Init(void)
             stD[0x160 / 4] = 0U;
             stD[(0x160 / 4) + 1] = (63U << 16) | 63U;
             /* BLEND_STATE @ +0x180 (all zeros = no write disable bits, blend off) */
-            MemSet(&stD[0x180 / 4], 0, 32);
+            memset(&stD[0x180 / 4], 0, 32);
             /* EU SIMD16 RepData Pixel Shader @ +0x200: g112.0..3 = RGBA (1.0, 0.5, 0.25, 1.0) -> expect uniform 0xFFFF8040 */
             DWORD* sh = stD + (0x200 / 4);
             rcs_emit_gen9_mov1_subreg_imm_f32(&sh[0],  112, 0U,  0x3F800000U); /* g112.0 R = 1.0f */
@@ -647,7 +647,7 @@ BOOL I915_KBL_RCS_Init(void)
                 0x42800000U, 0x42800000U, 0x3F000000U, 0x3F800000U, /* (64.0, 64.0, 0.5, 1.0) */
                 0x00000000U, 0x42800000U, 0x3F000000U, 0x3F800000U  /* ( 0.0, 64.0, 0.5, 1.0) */
             };
-            MemCpy(st->rcsVbCpu, tri2Verts, sizeof(tri2Verts));
+            memcpy(st->rcsVbCpu, tri2Verts, sizeof(tri2Verts));
             rcs_clflush_range(st->rcsVbCpu, 4096U);
 
             int bdw = rcs_build_eu_ps_batch_ex(st->rcsBatchCpu, 1024,
@@ -703,7 +703,7 @@ BOOL I915_KBL_RCS_Init(void)
                     x0, y0, z, w,  x1, y0, z, w,  x0, y1, z, w,
                     x1, y0, z, w,  x1, y1, z, w,  x0, y1, z, w
                 };
-                MemCpy(st->rcsVbCpu, qVerts, sizeof(qVerts));
+                memcpy(st->rcsVbCpu, qVerts, sizeof(qVerts));
                 rcs_clflush_range(st->rcsVbCpu, 4096U);
 
                 DWORD qObs = 0;

@@ -119,7 +119,7 @@ void HDA_SetVolume(int pct)
     if (pct == 0 && gs_hdaReady && gs_hdaRing)
     {
         Lock(&gs_hdaMutex);
-        MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+        memset(gs_hdaRing, 0, HDA_RING_BYTES);
         __asm__ __volatile__("sfence" ::: "memory");
         Unlock(&gs_hdaMutex);
     }
@@ -136,7 +136,7 @@ void HDA_SetMute(BOOL mute)
     if (gs_hdaMuted && gs_hdaReady && gs_hdaRing)
     {
         Lock(&gs_hdaMutex);
-        MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+        memset(gs_hdaRing, 0, HDA_RING_BYTES);
         __asm__ __volatile__("sfence" ::: "memory");
         Unlock(&gs_hdaMutex);
     }
@@ -165,7 +165,7 @@ static BOOL hda_start_rings(void)
         gs_hdaRirb = (volatile QWORD*)raw;          // 2 KB
         gs_hdaCorb = (DWORD*)(raw + 2048);          // 1 KB
     }
-    MemSet((void*)gs_hdaRirb, 0, 3072);
+    memset((void*)gs_hdaRirb, 0, 3072);
     hda_wr8(HDA_REG_CORBCTL, 0);
     hda_wr8(HDA_REG_RIRBCTL, 0);
     QWORD t0 = GetTickCount();
@@ -434,7 +434,7 @@ static void hda_setup_codec(int codec, HDA_OUTPUT* out)
             out->vendor    = vendor;
             out->digital   = allDigital;
             out->score     = score;
-            SPrintf(out->info, "Intel HDA Codec 0x%08X (DAC=%d Pin=%d)", vendor, dacNid, pinNid);
+            sprintf(out->info, "Intel HDA Codec 0x%08X (DAC=%d Pin=%d)", vendor, dacNid, pinNid);
             return;
         }
     }
@@ -473,12 +473,12 @@ static void hda_activate(int index)
         hda_wr8(gs_hdaOutStreamOff + HDA_SD_CTL, 0x00);
     gs_hdaMmio         = out->mmio;
     gs_hdaOutStreamOff = out->streamOff;
-    MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+    memset(gs_hdaRing, 0, HDA_RING_BYTES);
     gs_hdaWritePos = 0;
     gs_hdaLastLpib = 0;
     gs_hdaStreaming = FALSE;
     hda_prepare_stream();
-    MemCpy(gs_hdaInfo, out->info, sizeof(gs_hdaInfo));
+    memcpy(gs_hdaInfo, out->info, sizeof(gs_hdaInfo));
     gs_hdaActive = index;
     gs_hdaReady = TRUE;
     Unlock(&gs_hdaMutex);
@@ -514,7 +514,7 @@ void HDA_GetOutputName(int number, char* text)
     DWORD v = out->vendor >> 16;
     const char* maker = v == 0x10ECU ? "Realtek" : v == 0x1002U ? "AMD" : v == 0x10DEU ? "NVIDIA" : v == 0x8086U ? "Intel" :
                         v == 0x14F1U ? "Conexant" : v == 0x111DU ? "IDT" : v == 0x1013U ? "Cirrus" : "HDA";
-    SPrintf(text, "%s (%s)", out->digital ? "모니터 HDMI/DP" : "스피커, 이어폰 단자", maker);
+    sprintf(text, "%s (%s)", out->digital ? "모니터 HDMI/DP" : "스피커, 이어폰 단자", maker);
 }
 
 static BOOL hda_allocate(void)
@@ -525,13 +525,13 @@ static BOOL hda_allocate(void)
     if (!rawBDL)
         return FALSE;
     gs_hdaBDL = (HDA_BDL_ENTRY*)(((QWORD)rawBDL + 127ULL) & ~127ULL);
-    MemSet(gs_hdaBDL, 0, sizeof(HDA_BDL_ENTRY) * HDA_BDL_COUNT);
+    memset(gs_hdaBDL, 0, sizeof(HDA_BDL_ENTRY) * HDA_BDL_COUNT);
 
     void* rawRing = AllocateMemory(HDA_RING_BYTES + 256);
     if (!rawRing)
         return FALSE;
     gs_hdaRing = (BYTE*)(((QWORD)rawRing + 127ULL) & ~127ULL);
-    MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+    memset(gs_hdaRing, 0, HDA_RING_BYTES);
 
     for (int i = 0; i < HDA_BDL_COUNT; i++)
     {
@@ -663,7 +663,7 @@ BOOL HDA_InstallDevice(pciDev_t* pciDev)
     if (gs_hdaOutCount == before)
         return FALSE;
     hda_choose();
-    Printf("[HDA] %s ready (MMIO=0x%Q, OutSD=0x%X)\n", gs_hdaInfo, (QWORD)gs_hdaMmio, gs_hdaOutStreamOff);
+    printf("[HDA] %s ready (MMIO=0x%Q, OutSD=0x%X)\n", gs_hdaInfo, (QWORD)gs_hdaMmio, gs_hdaOutStreamOff);
     return TRUE;
 }
 
@@ -687,19 +687,19 @@ static void hda_zero_ring_span(DWORD startByte, DWORD countBytes)
     if (!gs_hdaRing || countBytes == 0) return;
     if (countBytes >= HDA_RING_BYTES)
     {
-        MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+        memset(gs_hdaRing, 0, HDA_RING_BYTES);
         return;
     }
     startByte %= HDA_RING_BYTES;
     DWORD first = HDA_RING_BYTES - startByte;
     if (first >= countBytes)
     {
-        MemSet(gs_hdaRing + startByte, 0, countBytes);
+        memset(gs_hdaRing + startByte, 0, countBytes);
     }
     else
     {
-        MemSet(gs_hdaRing + startByte, 0, first);
-        MemSet(gs_hdaRing, 0, countBytes - first);
+        memset(gs_hdaRing + startByte, 0, first);
+        memset(gs_hdaRing, 0, countBytes - first);
     }
 }
 
@@ -707,7 +707,7 @@ void HDA_Stop(void)
 {
     if (!gs_hdaReady || !gs_hdaRing) return;
     Lock(&gs_hdaMutex);
-    MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+    memset(gs_hdaRing, 0, HDA_RING_BYTES);
     __asm__ __volatile__("sfence" ::: "memory");
     DWORD sd = gs_hdaOutStreamOff;
     DWORD lpib = (hda_rd32(sd + HDA_SD_LPIB) % HDA_RING_BYTES) & ~3U;
@@ -745,7 +745,7 @@ void HDA_WatchdogTick(void)
     /* If hardware read cursor caught/passed gs_hdaWritePos (no new PCM fed), silence ring cleanly */
     if (queued == 0 || queued > (HDA_RING_BYTES - 16384U))
     {
-        MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+        memset(gs_hdaRing, 0, HDA_RING_BYTES);
         gs_hdaStreaming = FALSE;
     }
     __asm__ __volatile__("sfence" ::: "memory");
@@ -778,7 +778,7 @@ BOOL HDA_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD chan
 
     if (!running)
     {
-        MemSet(gs_hdaRing, 0, HDA_RING_BYTES);
+        memset(gs_hdaRing, 0, HDA_RING_BYTES);
         gs_hdaLastLpib = 0;
         gs_hdaWritePos = 23040U; // 120ms safe initial lead ahead of DMA read cursor (reduces PPSSPP stutter)
         gs_hdaStreaming = TRUE;

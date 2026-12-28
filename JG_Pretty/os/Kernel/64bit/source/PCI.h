@@ -1,8 +1,8 @@
 #ifndef PCI_H
 #define PCI_H
 
-#include "usb/list2.h"
-#include "types.h"
+#include "USB/list2.h"
+#include "Types.h"
 
 #define PCI_CONFIGURATION_ADDRESS 0x0CF8   // Address I/O Port
 #define PCI_CONFIGURATION_DATA    0x0CFC   // Data    I/O Port

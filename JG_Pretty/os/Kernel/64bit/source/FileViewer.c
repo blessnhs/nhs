@@ -70,12 +70,12 @@ BOOL LaunchFileViewer( const char* pcFilePath )
     }
 
     Lock( &g_fvLaunchMutex );
-    MemSet( g_fvPendingPath, 0, sizeof( g_fvPendingPath ) );
+    memset( g_fvPendingPath, 0, sizeof( g_fvPendingPath ) );
     if( pcFilePath && pcFilePath[ 0 ] )
     {
         int len = ( int ) strlen( pcFilePath );
         if( len >= VFS_MAX_PATH ) len = VFS_MAX_PATH - 1;
-        MemCpy( g_fvPendingPath, pcFilePath, len );
+        memcpy( g_fvPendingPath, pcFilePath, len );
         g_fvPendingPath[ len ] = '\0';
         g_fvHasPending = TRUE;
     }
@@ -140,7 +140,7 @@ static void fv_reload( FV_STATE* st )
     if( !st->filePath[ 0 ] || !st->fileData )
         return;
 
-    MemSet( st->fileData, 0, FV_MAX_FILE_SIZE );
+    memset( st->fileData, 0, FV_MAX_FILE_SIZE );
     QWORD bytesRead = 0;
     if( VFS_ReadFile( st->filePath, st->fileData, FV_MAX_FILE_SIZE - 1, &bytesRead ) )
     {
@@ -174,7 +174,7 @@ static void fv_draw_clipped( QWORD wid, int x, int y, COLOR fg, COLOR bg, const 
     int len = ( int ) strlen( s );
     if( len > maxChars ) len = maxChars;
     if( len > 127 ) len = 127;
-    MemCpy( buf, s, len );
+    memcpy( buf, s, len );
     buf[ len ] = '\0';
     DrawText( wid, x, y, fg, bg, buf, len );
 }
@@ -218,17 +218,17 @@ static void fv_draw( FV_STATE* st )
         char info[ 128 ];
         if( st->loadOK )
         {
-            SPrintf( info, "File: %s | Size: %d B | Lines: %d | Mode: %s",
+            sprintf( info, "File: %s | Size: %d B | Lines: %d | Mode: %s",
                      st->filePath, ( int ) st->fileSize, st->totalTextLines,
                      st->hexMode ? "HEX" : "TEXT" );
         }
         else if( st->filePath[ 0 ] )
         {
-            SPrintf( info, "Cannot open file: %s", st->filePath );
+            sprintf( info, "Cannot open file: %s", st->filePath );
         }
         else
         {
-            SPrintf( info, "No file selected. Open a file from File Explorer." );
+            sprintf( info, "No file selected. Open a file from File Explorer." );
         }
         fv_draw_clipped( wid, 12, 57, FV_COLOR_TEXT, FV_COLOR_WHITE, info, 76 );
     }
@@ -260,7 +260,7 @@ static void fv_draw( FV_STATE* st )
             int ry = 83 + i * FV_ROW_HEIGHT;
 
             char lnum[ 12 ];
-            SPrintf( lnum, "%d", lineIdx + 1 );
+            sprintf( lnum, "%d", lineIdx + 1 );
             fv_draw_clipped( wid, 12, ry, FV_COLOR_GUTTER_FG, FV_COLOR_GUTTER_BG, lnum, 5 );
 
             int off = st->lineOffsets[ lineIdx ];
@@ -291,7 +291,7 @@ static void fv_draw( FV_STATE* st )
             int baseOff = rowIdx * 16;
 
             char offStr[ 12 ];
-            SPrintf( offStr, "%X:", baseOff );
+            sprintf( offStr, "%X:", baseOff );
             fv_draw_clipped( wid, 12, ry, FV_COLOR_HEX_OFF, FV_COLOR_WHITE, offStr, 8 );
 
             char hexBuf[ 64 ];
@@ -329,7 +329,7 @@ static void fv_draw( FV_STATE* st )
     {
         char status[ 128 ];
         int tot = fv_total_rows( st );
-        SPrintf( status, "Row %d / %d  |  Up/Down/PgUp/PgDn: Scroll  |  H: Text/Hex  |  ESC: Close",
+        sprintf( status, "Row %d / %d  |  Up/Down/PgUp/PgDn: Scroll  |  H: Text/Hex  |  ESC: Close",
                  ( tot > 0 ) ? ( st->scrollLine + 1 ) : 0, tot );
         fv_draw_clipped( wid, 10, 440, FV_COLOR_TEXT, FV_COLOR_STATUS_BG, status, 76 );
     }
@@ -345,7 +345,7 @@ void FileViewerTask( void )
     FV_STATE* st = ( FV_STATE* ) AllocateMemory( sizeof( FV_STATE ) );
     if( !st )
         return;
-    MemSet( st, 0, sizeof( FV_STATE ) );
+    memset( st, 0, sizeof( FV_STATE ) );
 
     st->fileData = ( BYTE* ) AllocateMemory( FV_MAX_FILE_SIZE );
     if( !st->fileData )
@@ -359,7 +359,7 @@ void FileViewerTask( void )
         Lock( &g_fvLaunchMutex );
         if( g_fvHasPending )
         {
-            MemCpy( st->filePath, g_fvPendingPath, sizeof( st->filePath ) );
+            memcpy( st->filePath, g_fvPendingPath, sizeof( st->filePath ) );
             g_fvHasPending = FALSE;
         }
         Unlock( &g_fvLaunchMutex );
@@ -369,7 +369,7 @@ void FileViewerTask( void )
     if( st->filePath[ 0 ] == '\0' && VFS_GetVolumeCount() > 0 )
     {
         char rootPath[ 8 ];
-        SPrintf( rootPath, "%c:/", VFS_GetDefaultDriveLetter() );
+        sprintf( rootPath, "%c:/", VFS_GetDefaultDriveLetter() );
         VFS_DIRENTRY* ents = ( VFS_DIRENTRY* ) AllocateMemory( sizeof( VFS_DIRENTRY ) * 32 );
         if( ents )
         {
@@ -379,7 +379,7 @@ void FileViewerTask( void )
             {
                 if( !ents[ i ].isDir )
                 {
-                    SPrintf( st->filePath, "%c:/%s", VFS_GetDefaultDriveLetter(), ents[ i ].name );
+                    sprintf( st->filePath, "%c:/%s", VFS_GetDefaultDriveLetter(), ents[ i ].name );
                     break;
                 }
             }
@@ -389,9 +389,9 @@ void FileViewerTask( void )
 
     char winTitle[ 96 ];
     if( st->filePath[ 0 ] )
-        SPrintf( winTitle, "File Viewer - %s", st->filePath );
+        sprintf( winTitle, "File Viewer - %s", st->filePath );
     else
-        SPrintf( winTitle, "File Viewer" );
+        sprintf( winTitle, "File Viewer" );
 
     int wx = 210 + ( g_fvCascadeOffset % 4 ) * 24;
     int wy = 110 + ( g_fvCascadeOffset % 4 ) * 24;

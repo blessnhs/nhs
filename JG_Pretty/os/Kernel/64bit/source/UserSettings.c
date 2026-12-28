@@ -52,17 +52,17 @@ static void MakeText( char* pcOut )
 {
     int n = 0;
     for( int i = 0 ; i < ITEMCOUNT ; i++ )
-        n += SPrintf( pcOut + n, "%s=%d\n", gs_vstItems[ i ].pcName, *gs_vstItems[ i ].piValue );
-    n += SPrintf( pcOut + n, "theme=%d\nvol=%d\nmuted=%d\n", GetGUITheme(), HDA_GetVolume(), HDA_IsMuted() ? 1 : 0 );
+        n += sprintf( pcOut + n, "%s=%d\n", gs_vstItems[ i ].pcName, *gs_vstItems[ i ].piValue );
+    n += sprintf( pcOut + n, "theme=%d\nvol=%d\nmuted=%d\n", GetGUITheme(), HDA_GetVolume(), HDA_IsMuted() ? 1 : 0 );
     // -1 = a picture that a program has set, it is not kept
     int iStyle = GetDesktopWallpaperStyle();
     if( iStyle >= 0 )
-        SPrintf( pcOut + n, "style=%d\n", iStyle );
+        sprintf( pcOut + n, "style=%d\n", iStyle );
 }
 
 static BOOL FindValue( const char* pcText, const char* pcName, int* piValue )
 {
-    int iLength = kStrLen( pcName );
+    int iLength = strlen( pcName );
     for( const char* p = pcText ; *p ; )
     {
         if( strncmp( p, pcName, iLength ) == 0 && p[ iLength ] == '=' && p[ iLength + 1 ] >= '0' && p[ iLength + 1 ] <= '9' )
@@ -98,10 +98,10 @@ static BOOL ReadConfig( char cDrive, const char* pcFile, char* pcOut, int iCapac
 {
     char vcPath[ 64 ];
     QWORD qwRead = 0;
-    SPrintf( vcPath, "%c:/%s", cDrive, pcFile );
+    sprintf( vcPath, "%c:/%s", cDrive, pcFile );
     QWORD qwSize = VFS_GetFileSize( vcPath );
     if( qwSize == 0 || qwSize >= ( QWORD ) iCapacity ) return FALSE;
-    MemSet( pcOut, 0, iCapacity );
+    memset( pcOut, 0, iCapacity );
     return VFS_ReadFile( vcPath, pcOut, qwSize, &qwRead ) && qwRead > 0;
 }
 
@@ -134,7 +134,7 @@ void UserSettings_Load( void )
             char vcPath[ 32 ];
             if( ( vstVolume[ i ].bus == BLOCKDEV_BUS_USB ) != ( iPass == 0 ) ) continue;
             if( vstVolume[ i ].fsType == VFS_FS_EXT ) continue;
-            SPrintf( vcPath, "%c:/WinApps", vstVolume[ i ].letter );
+            sprintf( vcPath, "%c:/WinApps", vstVolume[ i ].letter );
             if( VFS_IsDirectory( vcPath ) ) gs_cDrive = vstVolume[ i ].letter;
         }
     MakeText( gs_vcSaved );
@@ -144,8 +144,8 @@ void UserSettings_Load( void )
 static void SaveTask( void )
 {
     char vcPath[ 64 ];
-    SPrintf( vcPath, "%c:/%s", gs_cDrive, USERSETTINGS_FILE );
-    BOOL bOk = VFS_WriteFile( vcPath, gs_vcPending, kStrLen( gs_vcPending ) );
+    sprintf( vcPath, "%c:/%s", gs_cDrive, USERSETTINGS_FILE );
+    BOOL bOk = VFS_WriteFile( vcPath, gs_vcPending, strlen( gs_vcPending ) );
     DebugLog_Write( "SETTINGS", "%s %s", vcPath, bOk ? "saved" : "could not be written" );
     __sync_synchronize();
     gs_bSaving = FALSE;
@@ -165,12 +165,12 @@ void UserSettings_AutoSave( void )
     // Wait until the value stays the same for a second (volume wheel, several clicks)
     if( strcmp( vcNow, s_vcSeen ) != 0 )
     {
-        MemCpy( s_vcSeen, vcNow, sizeof( s_vcSeen ) );
+        memcpy( s_vcSeen, vcNow, sizeof( s_vcSeen ) );
         return;
     }
     // Also after a failed write: not again before the next change
-    MemCpy( gs_vcSaved, vcNow, sizeof( gs_vcSaved ) );
-    MemCpy( gs_vcPending, vcNow, sizeof( gs_vcPending ) );
+    memcpy( gs_vcSaved, vcNow, sizeof( gs_vcSaved ) );
+    memcpy( gs_vcPending, vcNow, sizeof( gs_vcPending ) );
     gs_bSaving = TRUE;
     if( CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) SaveTask, TASK_LOADBALANCINGID ) == NULL )
         gs_bSaving = FALSE;
@@ -182,7 +182,7 @@ void UserSettings_Flush( void )
     for( int i = 0 ; i < 100 && gs_bSaving ; i++ ) Sleep( 10 );
     MakeText( gs_vcPending );
     if( gs_bSaving || strcmp( gs_vcPending, gs_vcSaved ) == 0 ) return;
-    MemCpy( gs_vcSaved, gs_vcPending, sizeof( gs_vcSaved ) );
+    memcpy( gs_vcSaved, gs_vcPending, sizeof( gs_vcSaved ) );
     SaveTask();
 }
 

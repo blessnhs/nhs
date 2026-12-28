@@ -4,13 +4,13 @@
 */
 
 #include "usb_hid.h"
-#include "../usb/usb_hc.h"
+#include "../USB/usb_hc.h"
 #include "../DynamicMemory.h"
 #include "../Task.h"
 #include "../Utility.h"
-//#include "mouse.h"
-#include "../keyboard.h"
-#include "../mouse.h"
+//#include "Mouse.h"
+#include "../Keyboard.h"
+#include "../Mouse.h"
 
 static bool usb_getHidDescriptor(usb_device_t* device, uint8_t descType, uint8_t descIndex, uint16_t interfaceNum);
 static void parseMouseReport(usb_transfer_t* transfer, void* data);
@@ -125,7 +125,7 @@ static const KEY_t usageIdToKey[] =
 
 void usb_setupHID(usb_interface_t* interface)
 {
-    Printf("\n\nSetup HID...");
+    printf("\n\nSetup HID...");
 
     if (interface->descriptor.alternateSetting != 0)
         return;
@@ -149,7 +149,7 @@ void usb_setupHID(usb_interface_t* interface)
     }
     if (!endpointInterrupt)
     {
-        Printf("\nHID has no interrupt endpoint!");
+        printf("\nHID has no interrupt endpoint!");
         return;
     }
 
@@ -188,28 +188,28 @@ void usb_setupHID(usb_interface_t* interface)
         usb_controlSet(interface->device, 0x21, HID_SET_IDLE, 0, 0, interface->descriptor.interfaceNumber);
     }
 
-    Printf("\nInterrupt endpoint: ep=%u, mps=%u, interval=%u", endpointInterrupt->address, endpointInterrupt->mps, endpointInterrupt->interval);
-    Printf("\nInterface protocol: ");
+    printf("\nInterrupt endpoint: ep=%u, mps=%u, interval=%u", endpointInterrupt->address, endpointInterrupt->mps, endpointInterrupt->interval);
+    printf("\nInterface protocol: ");
 
     if (isTablet)
     {
-        Printf("Absolute Tablet (1:1 Pointer) ");
+        printf("Absolute Tablet (1:1 Pointer) ");
         size_t size = (endpointInterrupt->mps >= 6) ? 6 : endpointInterrupt->mps;
         hid->reportSize = (uint8_t)size;
         hid->buffer = AllocateMemory(8);
-        MemSet(hid->buffer, 0, 8);
+        memset(hid->buffer, 0, 8);
         usb_startInterruptInTransfer(&hid->interruptTransfer, hid->interface->device, endpointInterrupt, hid->buffer, size, &parseTabletReport, hid, endpointInterrupt->interval);
     }
     else switch (interface->descriptor.interfaceProtocol)
     {
         case 1:
-            Printf("Keyboard ");
+            printf("Keyboard ");
             if (interface->descriptor.interfaceSubclass == 1 || endpointInterrupt->mps >= 8)
             {
                 size_t ksz = clamp(8, endpointInterrupt->mps, 16);
                 hid->reportSize = (uint8_t)ksz;
                 hid->buffer = AllocateMemory(ksz); // Keyboard sends reports of 8+ bytes
-                MemSet(hid->buffer, 0, ksz);
+                memset(hid->buffer, 0, ksz);
                 // [FIX] 부팅 시 현재 LED 상태(NumLock ON)를 키보드에 한 번 반영 (열거 중이므로 동기 전송)
                 hid->LEDs = keyboard_getHidLedReport();
                 usb_hidSendLeds(interface->device, interface->descriptor.interfaceNumber, hid->LEDs);
@@ -217,18 +217,18 @@ void usb_setupHID(usb_interface_t* interface)
             }
             break;
         case 2:
-        	Printf("Mouse ");
+        	printf("Mouse ");
             if (interface->descriptor.interfaceSubclass == 1 || endpointInterrupt->mps >= 3)
             {
                 size_t size = clamp(3, endpointInterrupt->mps, 8); // Mouse sends reports of 3+ bytes (byte 3 = wheel)
                 hid->reportSize = (uint8_t)size;
                 hid->buffer = AllocateMemory(size);
-                MemSet(hid->buffer, 0, size);
+                memset(hid->buffer, 0, size);
                 usb_startInterruptInTransfer(&hid->interruptTransfer, hid->interface->device, endpointInterrupt, hid->buffer, size, &parseMouseReport, hid, endpointInterrupt->interval);
             }
             break;
         case 0: default:
-            Printf("None (%u)", interface->descriptor.interfaceProtocol);
+            printf("None (%u)", interface->descriptor.interfaceProtocol);
             break;
     }
 
@@ -247,7 +247,7 @@ void usb_destroyHID(usb_interface_t* interface)
         if (hid->interruptTransfer.handler == &parseTabletReport)
             hid->buffer[0] = 0;
         else
-            MemSet(hid->buffer, 0, hid->reportSize);
+            memset(hid->buffer, 0, hid->reportSize);
         if (hid->interruptTransfer.handler)
             hid->interruptTransfer.handler(&hid->interruptTransfer, hid);
 
@@ -405,7 +405,7 @@ static void parseKeyboardReport(usb_transfer_t* transfer, void* data)
 void usb_hidKeyboardInput(const uint8_t* report)
 {
     uint8_t buffer[8];
-    MemCpy(buffer, report, 8);
+    memcpy(buffer, report, 8);
     if (keyboardInput(buffer))
         __atomic_store_n(&s_ledPending, true, __ATOMIC_RELEASE); // the lamps of the USB keyboard follow
 }
@@ -414,37 +414,37 @@ void usb_hidKeyboardInput(const uint8_t* report)
 static void showHidDescriptor(usb_hidDescriptor_t* d)
 {
     textColor(IMPORTANT);
-    Printf("\nHID descriptor (size: %u):", d->length);
+    printf("\nHID descriptor (size: %u):", d->length);
     textColor(TEXT);
 
-    Printf("\n    HID descriptor type:    ");
+    printf("\n    HID descriptor type:    ");
     switch (d->descType)
     {
-        case DESC_HID:      Printf("HID Descriptor"); break;
-        case DESC_REPORT:   Printf("Report Descriptor"); break;
-        case DESC_PHYSICAL: Printf("Physical Descriptor"); break;
+        case DESC_HID:      printf("HID Descriptor"); break;
+        case DESC_REPORT:   printf("Report Descriptor"); break;
+        case DESC_PHYSICAL: printf("Physical Descriptor"); break;
     }
 
-    Printf("\n    Specification release:  %x", d->cdHID);
-    Printf("\n    Country code:           %u", d->countryCode);
-    Printf("\n    Number of class desc:   %u", d->numDescriptors);
+    printf("\n    Specification release:  %x", d->cdHID);
+    printf("\n    Country code:           %u", d->countryCode);
+    printf("\n    Number of class desc:   %u", d->numDescriptors);
 
-    Printf("\n    Descriptor type 2:      ");
+    printf("\n    Descriptor type 2:      ");
     switch (d->descType2)
     {
-        case DESC_HID:      Printf("HID Descriptor"); break;
-        case DESC_REPORT:   Printf("Report Descriptor"); break;
-        case DESC_PHYSICAL: Printf("Physical Descriptor"); break;
+        case DESC_HID:      printf("HID Descriptor"); break;
+        case DESC_REPORT:   printf("Report Descriptor"); break;
+        case DESC_PHYSICAL: printf("Physical Descriptor"); break;
     }
 
-    Printf(" (size: %u)\n", d->descLength);
+    printf(" (size: %u)\n", d->descLength);
 }
 #endif
 
 static bool usb_getHidDescriptor(usb_device_t* device, uint8_t descType, uint8_t descIndex, uint16_t interfaceNum)
 {
   #ifdef _USB_TRANSFER_DIAGNOSIS_
-    Printf("\n\nUSB: GET_DESCRIPTOR HID");
+    printf("\n\nUSB: GET_DESCRIPTOR HID");
   #endif
 
     usb_hidDescriptor_t descriptor;

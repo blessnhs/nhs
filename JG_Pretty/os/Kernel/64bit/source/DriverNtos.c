@@ -70,7 +70,7 @@ static QWORD* nt_page_table( QWORD* entry )
         any.QuadPart = -1LL & 0x7FFFFFFFFFFFFFFFLL;
         void* page = dk_MmAllocateContiguousMemory( 4096, any );
         if( !page ) return NULL;
-        MemSet( page, 0, 4096 );
+        memset( page, 0, 4096 );
         *entry = ( QWORD )page | 3;
     }
     return ( QWORD* )( *entry & 0x000FFFFFFFFFF000ULL );
@@ -158,7 +158,7 @@ static void nt_link_timer( KTIMER* timer )
 
 void dk_initialize_timer( KTIMER* timer, int type )
 {
-    MemSet( timer, 0, sizeof( *timer ) );
+    memset( timer, 0, sizeof( *timer ) );
     timer->Header.Type = ( UCHAR )( DK_TYPE_TIMER + type );
     timer->Header.Size = sizeof( *timer ) / 4;
 }
@@ -309,7 +309,7 @@ static void nt_run_io_work( DK_WORK* work )
 
 static void NTAPI dk_IoInitializeWorkItem( PVOID object, IO_WORKITEM* item )
 {
-    MemSet( item, 0, sizeof( *item ) );
+    memset( item, 0, sizeof( *item ) );
     item->work.run = nt_run_io_work;
     item->device = object;
 }
@@ -354,7 +354,7 @@ static void NTAPI dk_ExQueueWorkItem( WORK_QUEUE_ITEM* item, ULONG queue )
     ( void )queue;
     NT_EX_WORK* w = ( NT_EX_WORK* )AllocateMemory( sizeof( NT_EX_WORK ) );
     if( !w ) return;
-    MemSet( w, 0, sizeof( *w ) );
+    memset( w, 0, sizeof( *w ) );
     w->work.run = nt_run_ex_work;
     w->item = item;
     dk_queue_work( &w->work );
@@ -462,13 +462,13 @@ static LONG NTAPI dk_KeResetEvent( KEVENT* event ) { return __atomic_exchange_n(
 static void NTAPI dk_KeInitializeMutex( KMUTANT* mutex, ULONG level )
 {
     ( void )level;
-    MemSet( mutex, 0, sizeof( *mutex ) );
+    memset( mutex, 0, sizeof( *mutex ) );
     mutex->Header.Type = DK_TYPE_MUTEX;
     mutex->Header.SignalState = 1;
 }
 static void NTAPI dk_KeInitializeSemaphore( DISPATCHER_HEADER* semaphore, LONG count, LONG limit )
 {
-    MemSet( semaphore, 0, sizeof( *semaphore ) );
+    memset( semaphore, 0, sizeof( *semaphore ) );
     semaphore->Type = DK_TYPE_SEMAPHORE;
     semaphore->SignalState = count;
     *( LONG* )( semaphore + 1 ) = limit;
@@ -487,7 +487,7 @@ static void NTAPI dk_ExAcquireFastMutex( FAST_MUTEX* mutex )
         if( dk_can_wait() ) Sleep( 1 ); else Pause();
 }
 static void NTAPI dk_ExReleaseFastMutex( FAST_MUTEX* mutex ) { __atomic_store_n( &mutex->Count, 1, __ATOMIC_RELEASE ); }
-static void NTAPI dk_KeInitializeGuardedMutex( FAST_MUTEX* mutex ) { MemSet( mutex, 0, sizeof( *mutex ) ); mutex->Count = 1; }
+static void NTAPI dk_KeInitializeGuardedMutex( FAST_MUTEX* mutex ) { memset( mutex, 0, sizeof( *mutex ) ); mutex->Count = 1; }
 
 /* ERESOURCE(0x68 바이트)의 자리에 상태를 적는다. state: 0 비어 있음, 양수 읽는 수, -1 쓰는 중 */
 typedef struct { volatile int state; int depth; QWORD owner; } NT_RESOURCE;
@@ -499,7 +499,7 @@ static QWORD nt_self( void )
     SetInterruptFlag( previous );
     return id;
 }
-static NTSTATUS NTAPI dk_ExInitializeResourceLite( NT_RESOURCE* r ) { MemSet( r, 0, 0x68 ); return STATUS_SUCCESS; }
+static NTSTATUS NTAPI dk_ExInitializeResourceLite( NT_RESOURCE* r ) { memset( r, 0, 0x68 ); return STATUS_SUCCESS; }
 static NTSTATUS NTAPI dk_ExDeleteResourceLite( NT_RESOURCE* r ) { ( void )r; return STATUS_SUCCESS; }
 static BOOLEAN NTAPI dk_ExAcquireResourceExclusiveLite( NT_RESOURCE* r, BOOLEAN wait )
 {
@@ -648,7 +648,7 @@ static void NTAPI dk_ExInitializeNPagedLookasideList( LOOKASIDE_LIST* list, PVOI
                                                       SIZE_T size, ULONG tag, USHORT depth )
 {
     ( void )flags; ( void )depth;
-    MemSet( list, 0, sizeof( *list ) );
+    memset( list, 0, sizeof( *list ) );
     list->Depth = list->MaximumDepth = 256;
     list->Type = 512;
     list->Tag = tag;
@@ -709,7 +709,7 @@ static SIZE_T NTAPI dk_MmSizeOfMdl( PVOID address, SIZE_T length ) { return size
 
 static void nt_initialize_mdl( MDL* mdl, PVOID address, ULONG length )
 {
-    MemSet( mdl, 0, sizeof( MDL ) );
+    memset( mdl, 0, sizeof( MDL ) );
     mdl->Size = ( CSHORT )( sizeof( MDL ) + MIN( nt_mdl_pages( address, length ), 4000 ) * 8 );
     mdl->StartVa = ( PVOID )( ( QWORD )address & ~0xFFFULL );
     mdl->ByteOffset = ( ULONG )( QWORD )address & 0xFFF;
@@ -1269,7 +1269,7 @@ static BOOLEAN NTAPI dk_RtlEqualString( const ANSI_STRING* a, const ANSI_STRING*
     return a->Length == b->Length && ( ignoreCase ? dk__strnicmp( a->Buffer, b->Buffer, a->Length ) : dk_memcmp( a->Buffer, b->Buffer, a->Length ) ) == 0;
 }
 static WCHAR NTAPI dk_RtlUpcaseUnicodeChar( WCHAR c ) { return ( WCHAR )NT_UPPER( c ); }
-static void NTAPI dk_RtlFreeUnicodeString( UNICODE_STRING* s ) { if( s->Buffer ) FreeMemory( s->Buffer ); MemSet( s, 0, sizeof( *s ) ); }
+static void NTAPI dk_RtlFreeUnicodeString( UNICODE_STRING* s ) { if( s->Buffer ) FreeMemory( s->Buffer ); memset( s, 0, sizeof( *s ) ); }
 static NTSTATUS NTAPI dk_RtlUpcaseUnicodeString( UNICODE_STRING* d, const UNICODE_STRING* s, BOOLEAN allocate )
 {
     if( allocate )
@@ -1455,7 +1455,7 @@ static LONGLONG NTAPI dk_ObfDereferenceObject( PVOID object ) { if( dk_is_thread
 
 static void NTAPI dk_IoInitializeIrp( IRP* irp, USHORT size, CHAR stackCount )
 {
-    MemSet( irp, 0, size );
+    memset( irp, 0, size );
     irp->Type = 6;
     irp->Size = size;
     irp->StackCount = stackCount;
@@ -1592,7 +1592,7 @@ static NTSTATUS NTAPI dk_RtlGetVersion( ULONG* info )
     info[ 2 ] = NT_MINOR;
     info[ 3 ] = NT_BUILD;
     info[ 4 ] = 2;
-    if( size >= 276 ) MemSet( info + 5, 0, ( int )( MIN( size, 284 ) - 20 ) );
+    if( size >= 276 ) memset( info + 5, 0, ( int )( MIN( size, 284 ) - 20 ) );
     if( size >= 284 ) ( ( BYTE* )info )[ 282 ] = 1;
     return STATUS_SUCCESS;
 }

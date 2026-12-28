@@ -70,7 +70,7 @@ H(GetCurrentDirectoryW)
     call_a("GetCurrentDirectoryA", b);
     DWORD n = (DWORD)widen(p, w, 512);
     if (!a[1] || a[0] <= n) return n + 1;
-    MemCpy(P32(a[1]), w, (int)(n + 1) * 2);
+    memcpy(P32(a[1]), w, (int)(n + 1) * 2);
     return n;
 }
 H(GetFullPathNameW)
@@ -81,14 +81,14 @@ H(GetFullPathNameW)
     if (!a[0] || !call_a("GetFullPathNameA", b)) return 0;
     DWORD n = (DWORD)widen(p, w, 512), i, last = 0;
     if (!a[2] || a[1] <= n) return n + 1;
-    MemCpy(P32(a[2]), w, (int)(n + 1) * 2);
+    memcpy(P32(a[2]), w, (int)(n + 1) * 2);
     for (i = 0; i < n; i++) if (w[i] == '\\') last = i + 1;
     if (a[3]) *(DWORD*)P32(a[3]) = last < n ? a[2] + last * 2 : 0;
     return n;
 }
 static void find_out(const BYTE* f, BYTE* o)            // WIN32_FIND_DATA: 44 bytes, name[260], short name[14]
 {
-    MemCpy(o, f, 44);
+    memcpy(o, f, 44);
     widen((const char*)f + 44, (WORD*)(o + 44), 260);
     widen((const char*)f + 304, (WORD*)(o + 564), 14);
 }
@@ -97,7 +97,7 @@ H(FindFirstFileW)
     char p[512];
     BYTE f[336];
     DWORD b[2] = { A32(narrow(a[0], p, sizeof(p))), A32(f) };
-    MemSet(f, 0, sizeof(f));
+    memset(f, 0, sizeof(f));
     if (!a[0] || !a[1]) ERR(87, INVALID32);
     DWORD h = (DWORD)call_a("FindFirstFileA", b);
     if (h != INVALID32) find_out(f, (BYTE*)P32(a[1]));
@@ -107,7 +107,7 @@ H(FindNextFileW)
 {
     BYTE f[336];
     DWORD b[2] = { a[0], A32(f) };
-    MemSet(f, 0, sizeof(f));
+    memset(f, 0, sizeof(f));
     if (!call_a("FindNextFileA", b)) return 0;
     find_out(f, (BYTE*)P32(a[1]));
     return 1;
@@ -161,10 +161,10 @@ H(EnumDisplaySettingsW)
 {
     BYTE m[156], *o = (BYTE*)P32(a[2]);
     DWORD b[3] = { 0, a[1], A32(m) };
-    MemSet(m, 0, sizeof(m));
+    memset(m, 0, sizeof(m));
     if (!o || !call_a("EnumDisplaySettingsA", b)) return 0;
     *(DWORD*)(o + 72) = *(DWORD*)(m + 40);              // the names are twice as long
-    MemCpy(o + 168, m + 104, 20);
+    memcpy(o + 168, m + 104, 20);
     return 1;
 }
 H(AddFontMemResourceEx) { if (a[3]) *(DWORD*)P32(a[3]) = 1; return 1; }
@@ -201,9 +201,9 @@ H(GetTextExtentExPointW)        // as wide as TextOutW draws it: Korean characte
 static BOOL user_folder(char drive, const char* sub, char* out)
 {
     char p[64];
-    SPrintf(p, "%c:/JGOS_User", drive);
+    sprintf(p, "%c:/JGOS_User", drive);
     if (!VFS_IsDirectory(p) && !VFS_CreateDir(p)) return FALSE;
-    SPrintf(out, "%c:/JGOS_User/%s", drive, sub);
+    sprintf(out, "%c:/JGOS_User/%s", drive, sub);
     return VFS_IsDirectory(out) || VFS_CreateDir(out);
 }
 H(SHGetFolderPathA)                                     // (window, folder, token, flags, path)

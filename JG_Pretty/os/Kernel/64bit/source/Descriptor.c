@@ -151,7 +151,7 @@ void InitializeTSSSegment( TSSSEGMENT* pstTSS )
     // AP(코어 1..N-1)는 부팅 직전 동적 할당된 전용 16KB IST1 스택이 SetCoreISTAddress()로 설정됨
     for( i = 0 ; i < MAXPROCESSORCOUNT ; i++ )
     {
-        MemSet( pstTSS, 0, sizeof( TSSSEGMENT ) );
+        memset( pstTSS, 0, sizeof( TSSSEGMENT ) );
         pstTSS->qwIST[ 0 ] = IST_STARTADDRESS + IST_SIZE;
         pstTSS->wIOMapBaseAddress = 0xFFFF;
         pstTSS++;

@@ -109,7 +109,7 @@ void AC97_InstallDevice(pciDev_t* pciDev)
     BYTE* rawBdl = (BYTE*)AllocateMemory(sizeof(AC97_BDL_ENTRY) * AC97_BDL_COUNT + 64);
     if (!rawBdl) return;
     gs_pBDL = (AC97_BDL_ENTRY*)(((QWORD)rawBdl + 15ULL) & ~15ULL);
-    MemSet(gs_pBDL, 0, sizeof(AC97_BDL_ENTRY) * AC97_BDL_COUNT);
+    memset(gs_pBDL, 0, sizeof(AC97_BDL_ENTRY) * AC97_BDL_COUNT);
 
     int i;
     for (i = 0; i < AC97_BDL_COUNT; i++)
@@ -117,7 +117,7 @@ void AC97_InstallDevice(pciDev_t* pciDev)
         BYTE* rawBuf = (BYTE*)AllocateMemory(AC97_BUF_BYTES + 64);
         if (!rawBuf) return;
         gs_apBufs[i] = (short*)(((QWORD)rawBuf + 15ULL) & ~15ULL);
-        MemSet(gs_apBufs[i], 0, AC97_BUF_BYTES);
+        memset(gs_apBufs[i], 0, AC97_BUF_BYTES);
         gs_pBDL[i].physAddr    = (DWORD)(QWORD)gs_apBufs[i];
         gs_pBDL[i].sampleCount = AC97_BUF_SAMPLES;
         gs_pBDL[i].flags       = 0;
@@ -134,7 +134,7 @@ void AC97_InstallDevice(pciDev_t* pciDev)
     gs_iNextDesc = 0;
     gs_bAC97Ready = TRUE;
 
-    Printf("   => Intel AC97 Audio Initialized (NAM=0x%X, NABM=0x%X, 48kHz Stereo DMA)\n",
+    printf("   => Intel AC97 Audio Initialized (NAM=0x%X, NABM=0x%X, 48kHz Stereo DMA)\n",
            gs_wNamBar, gs_wNabmBar);
 }
 

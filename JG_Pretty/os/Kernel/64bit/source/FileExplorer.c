@@ -162,13 +162,13 @@ static void fe_build_child_path( const char* dirPath, const char* name, char* ou
 {
     int len = ( int ) strlen( dirPath );
     if( len >= maxLen - 2 ) len = maxLen - 2;
-    MemCpy( outPath, dirPath, len );
+    memcpy( outPath, dirPath, len );
     if( len > 0 && outPath[ len - 1 ] != '/' && outPath[ len - 1 ] != '\\' )
         outPath[ len++ ] = '/';
     int nlen = ( int ) strlen( name );
     if( len + nlen >= maxLen ) nlen = maxLen - 1 - len;
     if( nlen > 0 )
-        MemCpy( outPath + len, name, nlen );
+        memcpy( outPath + len, name, nlen );
     outPath[ len + nlen ] = '\0';
 }
 
@@ -233,7 +233,7 @@ static void fe_set_expanded( FE_STATE* st, const char* path, BOOL expand )
         {
             int len = ( int ) strlen( path );
             if( len >= VFS_MAX_PATH ) len = VFS_MAX_PATH - 1;
-            MemCpy( st->expandedPaths[ st->expandedCount ], path, len );
+            memcpy( st->expandedPaths[ st->expandedCount ], path, len );
             st->expandedPaths[ st->expandedCount ][ len ] = '\0';
             st->expandedCount++;
         }
@@ -245,7 +245,7 @@ static void fe_set_expanded( FE_STATE* st, const char* path, BOOL expand )
             int j;
             for( j = idx; j < st->expandedCount - 1; j++ )
             {
-                MemCpy( st->expandedPaths[ j ], st->expandedPaths[ j + 1 ], VFS_MAX_PATH );
+                memcpy( st->expandedPaths[ j ], st->expandedPaths[ j + 1 ], VFS_MAX_PATH );
             }
             st->expandedCount--;
         }
@@ -279,7 +279,7 @@ static void fe_collapse_tree_node( FE_STATE* st, int nodeIdx )
 // *entries: a buffer for FreeMemory(), NULL if the result is negative
 static int fe_list_directory( FE_STATE* st, const char* path, VFS_DIRENTRY** entries )
 {
-    SPrintf(st->statusMsg, "Reading %s...", path);
+    sprintf(st->statusMsg, "Reading %s...", path);
     fe_draw(st);
 
     DebugLog_SetStage("FE:list_begin", path);
@@ -308,7 +308,7 @@ static int fe_list_directory( FE_STATE* st, const char* path, VFS_DIRENTRY** ent
     if( count >= 0 )
         return count;
 
-    SPrintf(st->statusMsg, "Failed to read %s (err=%d, USB=%d)", path, count, (int)usb[8]);
+    sprintf(st->statusMsg, "Failed to read %s (err=%d, USB=%d)", path, count, (int)usb[8]);
     fe_draw(st);
     return count;
 }
@@ -351,7 +351,7 @@ static void fe_insert_tree_children( FE_STATE* st, int volIdx, const char* paren
 
         FE_TREE_NODE* node = &st->treeNodes[(*insertAt)++];
         ++st->treeCount;
-        MemSet(node, 0, sizeof(*node));
+        memset(node, 0, sizeof(*node));
         node->volIdx = volIdx;
         node->depth = depth;
         fe_build_child_path(parentPath, entries[i].name, node->path, VFS_MAX_PATH);
@@ -360,7 +360,7 @@ static void fe_insert_tree_children( FE_STATE* st, int volIdx, const char* paren
         int length = (int)strlen(entries[i].name);
         if( length >= (int)sizeof(node->label) )
             length = sizeof(node->label) - 1;
-        MemCpy(node->label, entries[i].name, length);
+        memcpy(node->label, entries[i].name, length);
 
         node->hasChildren = depth < FE_TREE_MAX_DEPTH;
         if( node->hasChildren && fe_is_expanded(st, node->path) )
@@ -376,12 +376,12 @@ static void fe_rebuild_tree( FE_STATE* st )
     for( i = 0; i < st->volCount && i < VFS_MAX_VOLUMES && st->treeCount < FE_TREE_MAX_NODES; i++ )
     {
         FE_TREE_NODE* node = &st->treeNodes[ st->treeCount ];
-        MemSet( node, 0, sizeof( FE_TREE_NODE ) );
+        memset( node, 0, sizeof( FE_TREE_NODE ) );
         node->volIdx = i;
         node->depth = 0;
         node->isDrive = TRUE;
-        SPrintf( node->path, "%c:/", st->volumes[ i ].letter );
-        SPrintf( node->label, "%c: [%s] %s (%dM)",
+        sprintf( node->path, "%c:/", st->volumes[ i ].letter );
+        sprintf( node->label, "%c: [%s] %s (%dM)",
                  st->volumes[ i ].letter,
                  st->volumes[ i ].fsTypeName,
                  st->volumes[ i ].busName,
@@ -407,7 +407,7 @@ static void fe_change_tree_expansion( FE_STATE* st, int idx, BOOL expand )
     if( !node->hasChildren || node->expanded == expand )
         return;
 
-    SPrintf( st->statusMsg, "%s %s", expand ? "Expanded" : "Collapsed", node->path );
+    sprintf( st->statusMsg, "%s %s", expand ? "Expanded" : "Collapsed", node->path );
     if( expand )
     {
         int insertAt = idx + 1;
@@ -416,7 +416,7 @@ static void fe_change_tree_expansion( FE_STATE* st, int idx, BOOL expand )
         if( node->expanded )
         {
             fe_set_expanded(st, node->path, TRUE);
-            SPrintf(st->statusMsg, "Expanded %s", node->path);
+            sprintf(st->statusMsg, "Expanded %s", node->path);
         }
     }
     else
@@ -457,8 +457,8 @@ static void fe_refresh_volumes( FE_STATE* st, BOOL doRescan )
     if( st->volCount == 0 )
     {
         st->curVolIdx = -1;
-        SPrintf( st->curPath, "/" );
-        SPrintf( st->statusMsg, "No NTFS/exFAT/FAT/ext drives found. Click Rescan." );
+        sprintf( st->curPath, "/" );
+        sprintf( st->statusMsg, "No NTFS/exFAT/FAT/ext drives found. Click Rescan." );
         st->entryCount = 0;
         st->treeCount = 0;
         return;
@@ -475,8 +475,8 @@ static void fe_refresh_volumes( FE_STATE* st, BOOL doRescan )
         fe_refresh_dir( st );
     else
     {
-        SPrintf( st->curPath, "/" );
-        SPrintf( st->statusMsg, "Select a drive to browse its files." );
+        sprintf( st->curPath, "/" );
+        sprintf( st->statusMsg, "Select a drive to browse its files." );
     }
     fe_rebuild_tree( st );
 }
@@ -488,17 +488,17 @@ static void fe_navigate_to_tree_node( FE_STATE* st, int nodeIdx, BOOL toggleExpa
 
     int volIdx = st->treeNodes[ nodeIdx ].volIdx;
     char targetPath[ VFS_MAX_PATH ];
-    MemCpy( targetPath, st->treeNodes[ nodeIdx ].path, VFS_MAX_PATH );
+    memcpy( targetPath, st->treeNodes[ nodeIdx ].path, VFS_MAX_PATH );
     BOOL wasExpanded = st->treeNodes[ nodeIdx ].expanded;
 
     st->curVolIdx = volIdx;
-    MemCpy( st->curPath, targetPath, VFS_MAX_PATH );
+    memcpy( st->curPath, targetPath, VFS_MAX_PATH );
     if( !fe_refresh_dir(st) )
         return;
 
     if( toggleExpand )
     {
-        SPrintf( st->statusMsg, "%s %s (%d items)",
+        sprintf( st->statusMsg, "%s %s (%d items)",
                  wasExpanded ? "Collapsed" : "Expanded",
                  targetPath, st->entryCount );
         if( wasExpanded )
@@ -511,12 +511,12 @@ static void fe_navigate_to_tree_node( FE_STATE* st, int nodeIdx, BOOL toggleExpa
                                     &insertAt, st->entries, st->entryCount);
             node->expanded = TRUE;
             fe_set_expanded(st, targetPath, TRUE);
-            SPrintf(st->statusMsg, "Expanded %s (%d items)", targetPath, st->entryCount);
+            sprintf(st->statusMsg, "Expanded %s (%d items)", targetPath, st->entryCount);
         }
     }
     else
     {
-        SPrintf( st->statusMsg, "Opened %s (%d items)", targetPath, st->entryCount );
+        sprintf( st->statusMsg, "Opened %s (%d items)", targetPath, st->entryCount );
     }
 }
 
@@ -531,7 +531,7 @@ static void fe_go_up( FE_STATE* st )
         len--;
     st->curPath[ len ] = '\0';
     fe_refresh_dir( st );
-    SPrintf( st->statusMsg, "Navigated up to %s", st->curPath );
+    sprintf( st->statusMsg, "Navigated up to %s", st->curPath );
 }
 
 static BOOL fe_is_movie(const char* name)
@@ -583,31 +583,31 @@ static void fe_open_with(FE_STATE* st, const char* path, const char* executable,
     char args[VFS_MAX_PATH + 3];
     if (strlen(path) >= VFS_MAX_PATH)
     {
-        SPrintf(st->statusMsg, "File path is too long");
+        sprintf(st->statusMsg, "File path is too long");
         return;
     }
-    SPrintf(args, strcmp(executable, "videoplayer.exe") == 0 ? "\"%s\"" : "%s", path);
+    sprintf(args, strcmp(executable, "videoplayer.exe") == 0 ? "\"%s\"" : "%s", path);
     for (int i = 0; i < st->volCount; i++)
     {
         if (Win32_ResolveAppExePath(st->volumes[i].letter, executable, app, sizeof(app)))
         {
             if (Win32_ExecutePEWithError(app, args, FALSE, st->statusMsg, sizeof(st->statusMsg)))
-                SPrintf(st->statusMsg, "Opened %s", label);
+                sprintf(st->statusMsg, "Opened %s", label);
             return;
         }
     }
-    SPrintf(st->statusMsg, "%s is missing from WinApps", label);
+    sprintf(st->statusMsg, "%s is missing from WinApps", label);
 }
 
 static void fe_exe_launch_task(void)
 {
     char localPath[VFS_MAX_PATH];
     char localErr[128];
-    MemSet(localPath, 0, sizeof(localPath));
-    MemSet(localErr, 0, sizeof(localErr));
+    memset(localPath, 0, sizeof(localPath));
+    memset(localErr, 0, sizeof(localErr));
 
     LockForSpinLock(&g_exeLaunchLock);
-    MemCpy(localPath, g_exeLaunch.path, sizeof(localPath));
+    memcpy(localPath, g_exeLaunch.path, sizeof(localPath));
     localPath[sizeof(localPath) - 1] = '\0';
     UnlockForSpinLock(&g_exeLaunchLock);
 
@@ -624,7 +624,7 @@ static void fe_exe_launch_task(void)
 
     LockForSpinLock(&g_exeLaunchLock);
     g_exeLaunch.success = success;
-    MemCpy(g_exeLaunch.error, localErr, sizeof(g_exeLaunch.error));
+    memcpy(g_exeLaunch.error, localErr, sizeof(g_exeLaunch.error));
     g_exeLaunch.error[sizeof(g_exeLaunch.error) - 1] = '\0';
     g_exeLaunch.finished = TRUE;
     if( g_exeLaunch.windowID == WINDOW_INVALIDID )
@@ -639,17 +639,17 @@ static void fe_start_exe( FE_STATE* st, const char* path )
     if( g_exeLaunch.active )
     {
         UnlockForSpinLock(&g_exeLaunchLock);
-        SPrintf(st->statusMsg, "Another executable is still being loaded.");
+        sprintf(st->statusMsg, "Another executable is still being loaded.");
         return;
     }
 
     g_exeLaunch.active = TRUE;
     g_exeLaunch.finished = FALSE;
     g_exeLaunch.windowID = st->qwWindowID;
-    MemCpy(g_exeLaunch.path, path, strlen(path) + 1);
+    memcpy(g_exeLaunch.path, path, strlen(path) + 1);
     UnlockForSpinLock(&g_exeLaunchLock);
 
-    SPrintf(st->statusMsg, "Loading executable %s...", path);
+    sprintf(st->statusMsg, "Loading executable %s...", path);
     TCB* pstLoader = CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_PROCESS, 0, 0,
                                 (QWORD)fe_exe_launch_task, TASK_LOADBALANCINGID);
     if( !pstLoader )
@@ -659,7 +659,7 @@ static void fe_start_exe( FE_STATE* st, const char* path )
         UnlockForSpinLock(&g_exeLaunchLock);
         DebugLog_Write("FE", "EXE_TASK_FAIL path=%s", path);
         DebugLog_Flush();
-        SPrintf(st->statusMsg, "Cannot create the executable loader task.");
+        sprintf(st->statusMsg, "Cannot create the executable loader task.");
     }
     else
     {
@@ -682,7 +682,7 @@ static BOOL fe_update_exe_launch( FE_STATE* st )
         return TRUE;
     }
 
-    SPrintf(st->statusMsg, g_exeLaunch.success ? "Launched %s" : "Launch failed: %s",
+    sprintf(st->statusMsg, g_exeLaunch.success ? "Launched %s" : "Launch failed: %s",
             g_exeLaunch.success ? g_exeLaunch.path : g_exeLaunch.error);
     g_exeLaunch.active = FALSE;
     UnlockForSpinLock(&g_exeLaunchLock);
@@ -693,9 +693,9 @@ static BOOL fe_update_exe_launch( FE_STATE* st )
 static void fe_open_folder( FE_STATE* st, char* path )
 {
     fe_ensure_trailing_slash(path, VFS_MAX_PATH);
-    MemCpy(st->curPath, path, strlen(path) + 1);
+    memcpy(st->curPath, path, strlen(path) + 1);
     if( fe_refresh_dir(st) )
-        SPrintf(st->statusMsg, "Opened folder %s (%d items)", st->curPath, st->entryCount);
+        sprintf(st->statusMsg, "Opened folder %s (%d items)", st->curPath, st->entryCount);
 }
 
 static void fe_open_or_view_selected( FE_STATE* st )
@@ -776,9 +776,9 @@ static void fe_open_or_view_selected( FE_STATE* st )
             return;
         }
         if( LaunchFileViewer( fullPath ) )
-            SPrintf( st->statusMsg, "Opened File Viewer: %s (%d B)", fullPath, ( int ) ent->size );
+            sprintf( st->statusMsg, "Opened File Viewer: %s (%d B)", fullPath, ( int ) ent->size );
         else
-            SPrintf( st->statusMsg, "Could not open File Viewer: %s", ent->name );
+            sprintf( st->statusMsg, "Could not open File Viewer: %s", ent->name );
     }
 }
 
@@ -796,7 +796,7 @@ static void fe_extract_basename( const char* path, char* outName, int maxLen )
     char tmp[ VFS_MAX_PATH ];
     int len = ( int ) strlen( path );
     if( len >= VFS_MAX_PATH ) len = VFS_MAX_PATH - 1;
-    MemCpy( tmp, path, len );
+    memcpy( tmp, path, len );
     tmp[ len ] = '\0';
     fe_strip_trailing_slash( tmp );
 
@@ -809,7 +809,7 @@ static void fe_extract_basename( const char* path, char* outName, int maxLen )
     const char* base = ( lastSlash >= 0 ) ? ( tmp + lastSlash + 1 ) : tmp;
     int blen = ( int ) strlen( base );
     if( blen >= maxLen ) blen = maxLen - 1;
-    if( blen > 0 ) MemCpy( outName, base, blen );
+    if( blen > 0 ) memcpy( outName, base, blen );
     outName[ blen ] = '\0';
 }
 
@@ -817,7 +817,7 @@ static void fe_get_parent_dir( const char* path, char* outParent, int maxLen )
 {
     int len = ( int ) strlen( path );
     if( len >= maxLen ) len = maxLen - 1;
-    MemCpy( outParent, path, len );
+    memcpy( outParent, path, len );
     outParent[ len ] = '\0';
     fe_strip_trailing_slash( outParent );
     len = ( int ) strlen( outParent );
@@ -855,19 +855,19 @@ static void fe_set_clipboard( FE_STATE* st, const char* fullPath, const char* na
 {
     int plen = ( int ) strlen( fullPath );
     if( plen >= VFS_MAX_PATH ) plen = VFS_MAX_PATH - 1;
-    MemCpy( st->clipPath, fullPath, plen );
+    memcpy( st->clipPath, fullPath, plen );
     st->clipPath[ plen ] = '\0';
     fe_strip_trailing_slash( st->clipPath );
 
     int nlen = ( int ) strlen( name );
     if( nlen >= VFS_MAX_NAME ) nlen = VFS_MAX_NAME - 1;
-    MemCpy( st->clipName, name, nlen );
+    memcpy( st->clipName, name, nlen );
     st->clipName[ nlen ] = '\0';
 
     st->clipIsDir = isDir;
     st->clipIsMove = isMove;
     st->hasClip = TRUE;
-    SPrintf( st->statusMsg, "%s %s: %s (Right-click destination -> Paste)",
+    sprintf( st->statusMsg, "%s %s: %s (Right-click destination -> Paste)",
              isMove ? "Cut (Move)" : "Copied",
              isDir ? "folder" : "file", st->clipPath );
 }
@@ -876,7 +876,7 @@ static void fe_copy_selected( FE_STATE* st )
 {
     if( st->selectedIdx < 0 || st->selectedIdx >= st->entryCount )
     {
-        SPrintf( st->statusMsg, "Select a file or folder to copy." );
+        sprintf( st->statusMsg, "Select a file or folder to copy." );
         return;
     }
     VFS_DIRENTRY* ent = &st->entries[ st->selectedIdx ];
@@ -889,7 +889,7 @@ static void fe_move_selected( FE_STATE* st )
 {
     if( st->selectedIdx < 0 || st->selectedIdx >= st->entryCount )
     {
-        SPrintf( st->statusMsg, "Select a file or folder to move." );
+        sprintf( st->statusMsg, "Select a file or folder to move." );
         return;
     }
     VFS_DIRENTRY* ent = &st->entries[ st->selectedIdx ];
@@ -929,7 +929,7 @@ static void fe_progress_cb( const char* currentItem,
     {
         int len = ( int ) strlen( currentItem );
         if( len >= VFS_MAX_PATH ) len = VFS_MAX_PATH - 1;
-        MemCpy( st->progItem, currentItem, len );
+        memcpy( st->progItem, currentItem, len );
         st->progItem[ len ] = '\0';
     }
 
@@ -943,14 +943,14 @@ static void fe_paste_to_dir( FE_STATE* st, const char* targetDir )
 {
     if( !st->hasClip || st->volCount == 0 )
     {
-        SPrintf( st->statusMsg, "Clipboard is empty. Right-click a file/folder -> Copy or Move first." );
+        sprintf( st->statusMsg, "Clipboard is empty. Right-click a file/folder -> Copy or Move first." );
         return;
     }
 
     char destDir[ VFS_MAX_PATH ];
     int dlen = ( int ) strlen( targetDir );
     if( dlen >= VFS_MAX_PATH ) dlen = VFS_MAX_PATH - 1;
-    MemCpy( destDir, targetDir, dlen );
+    memcpy( destDir, targetDir, dlen );
     destDir[ dlen ] = '\0';
     fe_ensure_trailing_slash( destDir, sizeof( destDir ) );
 
@@ -961,7 +961,7 @@ static void fe_paste_to_dir( FE_STATE* st, const char* targetDir )
     {
         if( strcmp( st->clipPath, dstPath ) == 0 )
         {
-            SPrintf( st->statusMsg, "Move skipped: already in destination folder." );
+            sprintf( st->statusMsg, "Move skipped: already in destination folder." );
             return;
         }
 
@@ -973,9 +973,9 @@ static void fe_paste_to_dir( FE_STATE* st, const char* targetDir )
         st->progBytesTotal = 0;
         st->progItemsDone = 0;
         st->progItemsTotal = 1;
-        MemCpy( st->progSrc, st->clipPath, VFS_MAX_PATH );
-        MemCpy( st->progDst, dstPath, VFS_MAX_PATH );
-        MemCpy( st->progItem, st->clipName, strlen( st->clipName ) + 1 );
+        memcpy( st->progSrc, st->clipPath, VFS_MAX_PATH );
+        memcpy( st->progDst, dstPath, VFS_MAX_PATH );
+        memcpy( st->progItem, st->clipName, strlen( st->clipName ) + 1 );
         fe_draw( st );
 
         int files = 0, dirs = 0;
@@ -984,19 +984,19 @@ static void fe_paste_to_dir( FE_STATE* st, const char* targetDir )
             st->progPercent = 100;
             st->progItemsDone = st->progItemsTotal;
             st->progBytesDone = st->progBytesTotal;
-            SPrintf( st->progItem, "Completed!" );
+            sprintf( st->progItem, "Completed!" );
             fe_draw( st );
             Sleep( 350 );
             st->progVisible = FALSE;
 
             char movedSrc[ VFS_MAX_PATH ];
-            MemCpy( movedSrc, st->clipPath, VFS_MAX_PATH );
+            memcpy( movedSrc, st->clipPath, VFS_MAX_PATH );
             BOOL movedDir = st->clipIsDir;
 
             if( movedDir )
             {
                 char dirSlash[ VFS_MAX_PATH ];
-                MemCpy( dirSlash, movedSrc, strlen( movedSrc ) + 1 );
+                memcpy( dirSlash, movedSrc, strlen( movedSrc ) + 1 );
                 fe_ensure_trailing_slash( dirSlash, sizeof( dirSlash ) );
                 fe_set_expanded( st, dirSlash, FALSE );
                 if( fe_path_has_prefix( movedSrc, st->curPath ) )
@@ -1010,15 +1010,15 @@ static void fe_paste_to_dir( FE_STATE* st, const char* targetDir )
             fe_refresh_dir( st );
             fe_rebuild_tree( st );
             if( movedDir )
-                SPrintf( st->statusMsg, "Moved folder (%d dirs, %d files): %s -> %s",
+                sprintf( st->statusMsg, "Moved folder (%d dirs, %d files): %s -> %s",
                          dirs, files, movedSrc, dstPath );
             else
-                SPrintf( st->statusMsg, "Moved file: %s -> %s", movedSrc, dstPath );
+                sprintf( st->statusMsg, "Moved file: %s -> %s", movedSrc, dstPath );
         }
         else
         {
             st->progVisible = FALSE;
-            SPrintf( st->statusMsg, "Move failed (check target/self-move): %s -> %s",
+            sprintf( st->statusMsg, "Move failed (check target/self-move): %s -> %s",
                      st->clipPath, dstPath );
         }
     }
@@ -1027,7 +1027,7 @@ static void fe_paste_to_dir( FE_STATE* st, const char* targetDir )
         if( strcmp( st->clipPath, dstPath ) == 0 )
         {
             char copyName[ VFS_MAX_NAME ];
-            SPrintf( copyName, "copy_%s", st->clipName );
+            sprintf( copyName, "copy_%s", st->clipName );
             fe_build_child_path( destDir, copyName, dstPath, sizeof( dstPath ) );
         }
 
@@ -1039,9 +1039,9 @@ static void fe_paste_to_dir( FE_STATE* st, const char* targetDir )
         st->progBytesTotal = 0;
         st->progItemsDone = 0;
         st->progItemsTotal = 1;
-        MemCpy( st->progSrc, st->clipPath, VFS_MAX_PATH );
-        MemCpy( st->progDst, dstPath, VFS_MAX_PATH );
-        MemCpy( st->progItem, st->clipName, strlen( st->clipName ) + 1 );
+        memcpy( st->progSrc, st->clipPath, VFS_MAX_PATH );
+        memcpy( st->progDst, dstPath, VFS_MAX_PATH );
+        memcpy( st->progItem, st->clipName, strlen( st->clipName ) + 1 );
         fe_draw( st );
 
         int files = 0, dirs = 0;
@@ -1050,7 +1050,7 @@ static void fe_paste_to_dir( FE_STATE* st, const char* targetDir )
             st->progPercent = 100;
             st->progItemsDone = st->progItemsTotal;
             st->progBytesDone = st->progBytesTotal;
-            SPrintf( st->progItem, "Completed!" );
+            sprintf( st->progItem, "Completed!" );
             fe_draw( st );
             Sleep( 350 );
             st->progVisible = FALSE;
@@ -1058,15 +1058,15 @@ static void fe_paste_to_dir( FE_STATE* st, const char* targetDir )
             fe_refresh_dir( st );
             fe_rebuild_tree( st );
             if( st->clipIsDir )
-                SPrintf( st->statusMsg, "Copied folder (%d dirs, %d files): %s -> %s",
+                sprintf( st->statusMsg, "Copied folder (%d dirs, %d files): %s -> %s",
                          dirs, files, st->clipPath, dstPath );
             else
-                SPrintf( st->statusMsg, "Copied file: %s -> %s", st->clipPath, dstPath );
+                sprintf( st->statusMsg, "Copied file: %s -> %s", st->clipPath, dstPath );
         }
         else
         {
             st->progVisible = FALSE;
-            SPrintf( st->statusMsg, "Copy/Paste failed: %s -> %s", st->clipPath, dstPath );
+            sprintf( st->statusMsg, "Copy/Paste failed: %s -> %s", st->clipPath, dstPath );
         }
     }
 }
@@ -1089,7 +1089,7 @@ static void fe_create_new_dir_in( FE_STATE* st, const char* targetDir )
     for( tries = 0; tries < 1024; tries++ )
     {
         st->newDirCounter++;
-        SPrintf( dname, "folder%d", st->newDirCounter );
+        sprintf( dname, "folder%d", st->newDirCounter );
         fe_build_child_path( targetDir, dname, fullPath, sizeof( fullPath ) );
         if( !VFS_Stat( fullPath, &item ) )
             break;
@@ -1100,11 +1100,11 @@ static void fe_create_new_dir_in( FE_STATE* st, const char* targetDir )
     {
         fe_refresh_dir( st );
         fe_rebuild_tree( st );
-        SPrintf( st->statusMsg, "Created folder: %s", fullPath );
+        sprintf( st->statusMsg, "Created folder: %s", fullPath );
     }
     else
     {
-        SPrintf( st->statusMsg, "Create folder failed: %s", fullPath );
+        sprintf( st->statusMsg, "Create folder failed: %s", fullPath );
     }
 }
 
@@ -1121,9 +1121,9 @@ static void fe_create_new_file_in( FE_STATE* st, const char* targetDir )
     char fname[ 32 ];
     char fullPath[ VFS_MAX_PATH ];
     char content[ 192 ];
-    SPrintf( fname, "note%d.txt", st->newFileCounter );
+    sprintf( fname, "note%d.txt", st->newFileCounter );
     fe_build_child_path( targetDir, fname, fullPath, sizeof( fullPath ) );
-    SPrintf( content, "Created by JG OS File Explorer\nPath: %s\nVolume: %c: [%s] (%s)\n",
+    sprintf( content, "Created by JG OS File Explorer\nPath: %s\nVolume: %c: [%s] (%s)\n",
              fullPath,
              st->volumes[ st->curVolIdx ].letter,
              st->volumes[ st->curVolIdx ].fsTypeName,
@@ -1132,11 +1132,11 @@ static void fe_create_new_file_in( FE_STATE* st, const char* targetDir )
     if( VFS_WriteFile( fullPath, content, strlen( content ) ) )
     {
         fe_refresh_dir( st );
-        SPrintf( st->statusMsg, "Created %s (%d bytes)", fullPath, ( int ) strlen( content ) );
+        sprintf( st->statusMsg, "Created %s (%d bytes)", fullPath, ( int ) strlen( content ) );
     }
     else
     {
-        SPrintf( st->statusMsg, "Failed to create %s", fullPath );
+        sprintf( st->statusMsg, "Failed to create %s", fullPath );
     }
 }
 
@@ -1150,13 +1150,13 @@ static void fe_delete_path( FE_STATE* st, const char* targetPath, BOOL isDir )
     char fullPath[ VFS_MAX_PATH ];
     int plen = ( int ) strlen( targetPath );
     if( plen >= VFS_MAX_PATH ) plen = VFS_MAX_PATH - 1;
-    MemCpy( fullPath, targetPath, plen );
+    memcpy( fullPath, targetPath, plen );
     fullPath[ plen ] = '\0';
     fe_strip_trailing_slash( fullPath );
 
     if( strlen( fullPath ) <= 3 )
     {
-        SPrintf( st->statusMsg, "Cannot delete drive root: %s", fullPath );
+        sprintf( st->statusMsg, "Cannot delete drive root: %s", fullPath );
         return;
     }
 
@@ -1172,7 +1172,7 @@ static void fe_delete_path( FE_STATE* st, const char* targetPath, BOOL isDir )
         if( isDir )
         {
             char dirSlash[ VFS_MAX_PATH ];
-            MemCpy( dirSlash, fullPath, strlen( fullPath ) + 1 );
+            memcpy( dirSlash, fullPath, strlen( fullPath ) + 1 );
             fe_ensure_trailing_slash( dirSlash, sizeof( dirSlash ) );
             fe_set_expanded( st, dirSlash, FALSE );
             if( fe_path_has_prefix( fullPath, st->curPath ) )
@@ -1183,13 +1183,13 @@ static void fe_delete_path( FE_STATE* st, const char* targetPath, BOOL isDir )
         fe_refresh_dir( st );
         fe_rebuild_tree( st );
         if( isDir )
-            SPrintf( st->statusMsg, "Deleted folder (%d dirs, %d files): %s", dirs, files, fullPath );
+            sprintf( st->statusMsg, "Deleted folder (%d dirs, %d files): %s", dirs, files, fullPath );
         else
-            SPrintf( st->statusMsg, "Deleted file: %s", fullPath );
+            sprintf( st->statusMsg, "Deleted file: %s", fullPath );
     }
     else
     {
-        SPrintf( st->statusMsg, "Delete failed: %s", fullPath );
+        sprintf( st->statusMsg, "Delete failed: %s", fullPath );
     }
 }
 
@@ -1197,7 +1197,7 @@ static void fe_delete_selected( FE_STATE* st )
 {
     if( st->selectedIdx < 0 || st->selectedIdx >= st->entryCount )
     {
-        SPrintf( st->statusMsg, "Select a file or folder to delete." );
+        sprintf( st->statusMsg, "Select a file or folder to delete." );
         return;
     }
     VFS_DIRENTRY* ent = &st->entries[ st->selectedIdx ];
@@ -1265,7 +1265,7 @@ static void fe_exec_context_item( FE_STATE* st, int itemIdx )
             if( st->ctxTargetIsTree )
             {
                 char openDir[ VFS_MAX_PATH ];
-                MemCpy( openDir, st->ctxTargetPath, VFS_MAX_PATH );
+                memcpy( openDir, st->ctxTargetPath, VFS_MAX_PATH );
                 fe_open_folder(st, openDir);
             }
             else
@@ -1312,10 +1312,10 @@ static void fe_exec_context_item( FE_STATE* st, int itemIdx )
             {
                 fe_refresh_volumes( st, FALSE );
                 st->vfsGen = VFS_GetGeneration();
-                SPrintf( st->statusMsg, "USB drive is safe to unplug" );
+                sprintf( st->statusMsg, "USB drive is safe to unplug" );
             }
             else
-                SPrintf( st->statusMsg, "USB eject failed: drive unavailable or cache flush failed" );
+                sprintf( st->statusMsg, "USB eject failed: drive unavailable or cache flush failed" );
             break;
     }
 }
@@ -1330,7 +1330,7 @@ static void fe_draw_text_clipped( QWORD wid, int x, int y, COLOR fg, COLOR bg, c
     if( len > maxChars ) len = maxChars;
     if( len > 127 ) len = 127;
     if( len <= 0 ) return;
-    MemCpy( buf, str, len );
+    memcpy( buf, str, len );
     buf[ len ] = '\0';
     DrawText( wid, x, y, fg, bg, buf, len );
 }
@@ -1379,7 +1379,7 @@ static void fe_draw( FE_STATE* st )
         char addrLine[ VFS_MAX_PATH + 128 ];
         if( st->curVolIdx >= 0 && st->curVolIdx < st->volCount )
         {
-            SPrintf( addrLine, "Path: %s   [%s | %s %s | %d MB]",
+            sprintf( addrLine, "Path: %s   [%s | %s %s | %d MB]",
                      st->curPath,
                      st->volumes[ st->curVolIdx ].fsTypeName,
                      st->volumes[ st->curVolIdx ].busName,
@@ -1388,7 +1388,7 @@ static void fe_draw( FE_STATE* st )
         }
         else
         {
-            SPrintf( addrLine, "Path: %s", st->curPath );
+            sprintf( addrLine, "Path: %s", st->curPath );
         }
         fe_draw_text_clipped( wid, 12, 58, FE_COLOR_TEXT, FE_COLOR_WHITE, addrLine, 92 );
     }
@@ -1518,9 +1518,9 @@ static void fe_draw( FE_STATE* st )
         {
             char dirName[ VFS_MAX_NAME + 12 ];
             if( isCut )
-                SPrintf( dirName, "[%s] (Move)", st->entries[ idx ].name );
+                sprintf( dirName, "[%s] (Move)", st->entries[ idx ].name );
             else
-                SPrintf( dirName, "[%s]", st->entries[ idx ].name );
+                sprintf( dirName, "[%s]", st->entries[ idx ].name );
             fe_draw_text_clipped( wid, FE_RIGHT_X1 + 8, ry1 + 2, fg, bg, dirName, 40 );
             DrawText( wid, 575, ry1 + 2, fg, bg, "<DIR>", 5 );
         }
@@ -1528,16 +1528,16 @@ static void fe_draw( FE_STATE* st )
         {
             char fileName[ VFS_MAX_NAME + 12 ];
             if( isCut )
-                SPrintf( fileName, "%s (Move)", st->entries[ idx ].name );
+                sprintf( fileName, "%s (Move)", st->entries[ idx ].name );
             else
-                SPrintf( fileName, "%s", st->entries[ idx ].name );
+                sprintf( fileName, "%s", st->entries[ idx ].name );
             fe_draw_text_clipped( wid, FE_RIGHT_X1 + 8, ry1 + 2, fg, bg, fileName, 40 );
             if( isExe )
                 DrawText( wid, 575, ry1 + 2, fg, bg, "Win64 App", 9 );
             else
                 DrawText( wid, 575, ry1 + 2, fg, bg, "File", 4 );
             char szStr[ 24 ];
-            SPrintf( szStr, "%d B", ( int ) st->entries[ idx ].size );
+            sprintf( szStr, "%d B", ( int ) st->entries[ idx ].size );
             fe_draw_text_clipped( wid, 655, ry1 + 2, fg, bg, szStr, 13 );
         }
     }
@@ -1600,13 +1600,13 @@ static void fe_draw_ctx_menu_only( FE_STATE* st )
     if( st->hasClip )
     {
         if( st->clipIsMove )
-            SPrintf( pasteLabel, "Paste (Move Here)" );
+            sprintf( pasteLabel, "Paste (Move Here)" );
         else
-            SPrintf( pasteLabel, "Paste (Copy Here)" );
+            sprintf( pasteLabel, "Paste (Copy Here)" );
     }
     else
     {
-        SPrintf( pasteLabel, "Paste" );
+        sprintf( pasteLabel, "Paste" );
     }
 
     const char* kCtxLabels[ FE_CTX_ITEM_COUNT ];
@@ -1678,19 +1678,19 @@ static void fe_draw_progress_only( FE_STATE* st )
     DrawText( wid, dx1 + 12, dy1 + 5, RGB( 255, 255, 255 ), dlgTitle, titleTxt, strlen( titleTxt ) );
 
     char pctHdr[ 16 ];
-    SPrintf( pctHdr, "%d%%", st->progPercent );
+    sprintf( pctHdr, "%d%%", st->progPercent );
     int pctLen = ( int ) strlen( pctHdr );
     DrawText( wid, dx2 - 12 - pctLen * 8, dy1 + 5, RGB( 255, 255, 255 ), dlgTitle, pctHdr, pctLen );
 
     // Source & Destination paths
     char lineBuf[ VFS_MAX_PATH + 16 ];
-    SPrintf( lineBuf, "From: %s", st->progSrc );
+    sprintf( lineBuf, "From: %s", st->progSrc );
     fe_draw_text_clipped( wid, dx1 + 14, dy1 + 34, FE_COLOR_TEXT, dlgBg, lineBuf, 54 );
 
-    SPrintf( lineBuf, "To:   %s", st->progDst );
+    sprintf( lineBuf, "To:   %s", st->progDst );
     fe_draw_text_clipped( wid, dx1 + 14, dy1 + 54, FE_COLOR_TEXT, dlgBg, lineBuf, 54 );
 
-    SPrintf( lineBuf, "Item: %s", st->progItem );
+    sprintf( lineBuf, "Item: %s", st->progItem );
     fe_draw_text_clipped( wid, dx1 + 14, dy1 + 74, FE_COLOR_DIR_TEXT, dlgBg, lineBuf, 54 );
 
     // Progress Bar Track (y = dy1 + 98 .. dy1 + 124)
@@ -1718,7 +1718,7 @@ static void fe_draw_progress_only( FE_STATE* st )
     char statsBuf[ 96 ];
     if( st->progBytesTotal >= 1024 )
     {
-        SPrintf( statsBuf, "Items: %d / %d    |    %d KB / %d KB   (%d%%)",
+        sprintf( statsBuf, "Items: %d / %d    |    %d KB / %d KB   (%d%%)",
                  st->progItemsDone, st->progItemsTotal,
                  ( int )( st->progBytesDone / 1024 ),
                  ( int )( st->progBytesTotal / 1024 ),
@@ -1726,7 +1726,7 @@ static void fe_draw_progress_only( FE_STATE* st )
     }
     else
     {
-        SPrintf( statsBuf, "Items: %d / %d    |    %d B / %d B   (%d%%)",
+        sprintf( statsBuf, "Items: %d / %d    |    %d B / %d B   (%d%%)",
                  st->progItemsDone, st->progItemsTotal,
                  ( int ) st->progBytesDone,
                  ( int ) st->progBytesTotal,
@@ -1743,14 +1743,14 @@ void FileExplorerTask( void )
 {
     if( IsGraphicMode() == FALSE )
     {
-        Printf( "File Explorer requires GUI mode.\n" );
+        printf( "File Explorer requires GUI mode.\n" );
         return;
     }
 
     FE_STATE* st = ( FE_STATE* ) AllocateMemory( sizeof( FE_STATE ) );
     if( !st )
         return;
-    MemSet( st, 0, sizeof( FE_STATE ) );
+    memset( st, 0, sizeof( FE_STATE ) );
     st->curVolIdx = -1;
     st->selectedIdx = -1;
     st->lastClickIdx = -1;
@@ -1764,7 +1764,7 @@ void FileExplorerTask( void )
         return;
     }
 
-    SPrintf(st->statusMsg, "Loading drives...");
+    sprintf(st->statusMsg, "Loading drives...");
     fe_draw(st);
     ShowWindow(st->qwWindowID, TRUE);
     DebugLog_Init();
@@ -1787,7 +1787,7 @@ void FileExplorerTask( void )
                 st->vfsGen = VFS_GetGeneration();
                 DebugLog_Write("FE", "VFS_GEN_CHANGED gen=%u", st->vfsGen);
                 fe_refresh_volumes( st, FALSE );
-                SPrintf( st->statusMsg, "USB / Storage updated: %d volumes mounted", st->volCount );
+                sprintf( st->statusMsg, "USB / Storage updated: %d volumes mounted", st->volCount );
                 fe_draw( st );
                 DebugLog_Flush();
             }
@@ -1882,7 +1882,7 @@ void FileExplorerTask( void )
             st->ctxTargetIsDrive = FALSE;
             st->ctxTargetPath[ 0 ] = '\0';
             st->ctxTargetName[ 0 ] = '\0';
-            MemCpy( st->ctxPasteDir, st->curPath, VFS_MAX_PATH );
+            memcpy( st->ctxPasteDir, st->curPath, VFS_MAX_PATH );
 
             // 1. Check Left Directory Tree nodes (folders & drives)
             for( i = 0; i < FE_TREE_VISIBLE_ROWS; i++ )
@@ -1896,11 +1896,11 @@ void FileExplorerTask( void )
                     st->ctxTargetIsDir = TRUE;
                     st->ctxTargetIsDrive = node->isDrive;
                     st->ctxHasTarget = !node->isDrive;
-                    MemCpy( st->ctxTargetPath, node->path, VFS_MAX_PATH );
+                    memcpy( st->ctxTargetPath, node->path, VFS_MAX_PATH );
                     if( !node->isDrive )
                         fe_strip_trailing_slash( st->ctxTargetPath );
                     fe_extract_basename( node->path, st->ctxTargetName, sizeof( st->ctxTargetName ) );
-                    MemCpy( st->ctxPasteDir, node->path, VFS_MAX_PATH );
+                    memcpy( st->ctxPasteDir, node->path, VFS_MAX_PATH );
                     fe_ensure_trailing_slash( st->ctxPasteDir, sizeof( st->ctxPasteDir ) );
                     matched = TRUE;
                     break;
@@ -1923,16 +1923,16 @@ void FileExplorerTask( void )
                         st->ctxTargetIsTree = FALSE;
                         st->ctxTargetIsDrive = FALSE;
                         fe_build_child_path( st->curPath, ent->name, st->ctxTargetPath, sizeof( st->ctxTargetPath ) );
-                        MemCpy( st->ctxTargetName, ent->name, strlen( ent->name ) + 1 );
+                        memcpy( st->ctxTargetName, ent->name, strlen( ent->name ) + 1 );
                         if( ent->isDir )
                         {
                             // Pasting on a folder pastes directly inside that folder
-                            MemCpy( st->ctxPasteDir, st->ctxTargetPath, VFS_MAX_PATH );
+                            memcpy( st->ctxPasteDir, st->ctxTargetPath, VFS_MAX_PATH );
                             fe_ensure_trailing_slash( st->ctxPasteDir, sizeof( st->ctxPasteDir ) );
                         }
                         else
                         {
-                            MemCpy( st->ctxPasteDir, st->curPath, VFS_MAX_PATH );
+                            memcpy( st->ctxPasteDir, st->curPath, VFS_MAX_PATH );
                         }
                         matched = TRUE;
                         break;
@@ -2012,7 +2012,7 @@ void FileExplorerTask( void )
                         case 0: fe_go_up( st ); break;
                         case 1:
                             fe_refresh_volumes( st, TRUE );
-                            SPrintf( st->statusMsg, "Rescanned: %d volumes found", st->volCount );
+                            sprintf( st->statusMsg, "Rescanned: %d volumes found", st->volCount );
                             break;
                         case 2: fe_open_or_view_selected( st ); break;
                         case 3: fe_copy_selected( st ); break;
@@ -2054,7 +2054,7 @@ void FileExplorerTask( void )
                         BOOL clickedToggle = ( st->treeToggleRects[ i ].iX2 > st->treeToggleRects[ i ].iX1 &&
                                                IsInRectangle( &st->treeToggleRects[ i ], mx, my ) );
 
-                        MemCpy( st->treeFocusPath, node->path, VFS_MAX_PATH );
+                        memcpy( st->treeFocusPath, node->path, VFS_MAX_PATH );
                         DebugLog_Write("FE", "TREE_CLICK idx=%d path='%s' toggle=%d exp=%d",
                                        idx, node->path, clickedToggle ? 1 : 0, node->expanded ? 1 : 0);
                         if( clickedToggle )
@@ -2093,7 +2093,7 @@ void FileExplorerTask( void )
                             st->selectedIdx = idx;
                             st->lastClickIdx = idx;
                             st->lastClickTick = now;
-                            SPrintf( st->statusMsg, "Selected %s: %s (%d B) - Right-click for menu",
+                            sprintf( st->statusMsg, "Selected %s: %s (%d B) - Right-click for menu",
                                      st->entries[ idx ].isDir ? "folder" : "file",
                                      st->entries[ idx ].name,
                                      ( int ) st->entries[ idx ].size );
@@ -2181,7 +2181,7 @@ void FileExplorerTask( void )
             else if( key == 'r' || key == 'R' )
             {
                 fe_refresh_volumes( st, TRUE );
-                SPrintf( st->statusMsg, "Rescanned: %d volumes found", st->volCount );
+                sprintf( st->statusMsg, "Rescanned: %d volumes found", st->volCount );
             }
             else
             {

@@ -14,7 +14,7 @@ static void* amd_gfx_alloc_4k(DWORD size, QWORD* outPhys)
     BYTE* raw = (BYTE*)AllocateMemory(size + 4096U);
     if (!raw) return NULL;
     QWORD aligned = (((QWORD)(uintptr_t)raw) + 4095ULL) & ~4095ULL;
-    MemSet((void*)(uintptr_t)aligned, 0, (int)size);
+    memset((void*)(uintptr_t)aligned, 0, (int)size);
     if (outPhys) *outPhys = aligned;
     return (void*)(uintptr_t)aligned;
 }
