@@ -15,6 +15,7 @@
  */
 #include "Win32DirectX.h"
 #include "Win32API.h"
+#include "WaveIn.h"
 #include "../AUDIO/ac97.h"
 #include "../AUDIO/hda.h"
 #include "../USB/usb_audio.h"
@@ -2872,6 +2873,22 @@ static const WIN32_DX_EXPORT gs_vDXExports[] = {
     { "waveOutSetVolume",       (void*)w32_waveOutSetVolume },
     { "waveOutPause",           (void*)w32_waveOutPause },
     { "waveOutRestart",         (void*)w32_waveOutRestart },
+    { "waveInGetNumDevs",       (void*)w32_waveInGetNumDevs },
+    { "waveInGetDevCapsA",      (void*)w32_waveInGetDevCapsA },
+    { "waveInGetDevCapsW",      (void*)w32_waveInGetDevCapsW },
+    { "waveInOpen",             (void*)w32_waveInOpen },
+    { "waveInPrepareHeader",    (void*)w32_waveInPrepareHeader },
+    { "waveInUnprepareHeader",  (void*)w32_waveInUnprepareHeader },
+    { "waveInAddBuffer",        (void*)w32_waveInAddBuffer },
+    { "waveInStart",            (void*)w32_waveInStart },
+    { "waveInStop",             (void*)w32_waveInStop },
+    { "waveInReset",            (void*)w32_waveInReset },
+    { "waveInClose",            (void*)w32_waveInClose },
+    { "waveInGetPosition",      (void*)w32_waveInGetPosition },
+    { "waveInGetID",            (void*)w32_waveInGetID },
+    { "waveInGetErrorTextA",    (void*)w32_waveInGetErrorTextA },
+    { "JG_MicInfo",             (void*)w32_JG_MicInfo },
+    { "JG_MicGain",             (void*)w32_JG_MicGain },
     { "PlaySoundA",             (void*)w32_PlaySoundA },
     { "sndPlaySoundA",          (void*)w32_PlaySoundA },
     { "mciSendCommandA",        (void*)w32_mciSendCommandA },

@@ -1,6 +1,10 @@
 # 작업 내역
 
 ## 2026-12-28
+- **USB 마이크 입력과 녹음기 앱** (`USB/usb_mic*`, `USB/xhci.*`, `USB/usb_audio.*`, `WIN32/WaveIn.*`, `recorder.c`, `winmm.def`): 문서 `Doc/JGOS_USB_마이크.md`
+  - xHCI에서 끊기지 않는 등시 받기, 마이크 형식 고르기(UAC1, UAC2, 8/16/24/32비트), 음소거 풀기, 소리 키우기(`mic_gain`), 뽑았다가 꽂으면 이어서 받기, 연결 알림
+  - 64비트 앱용 `waveIn` 함수(함수, 이벤트, 창 메시지 알림, 표본 속도 변환), 콘솔 `usbaudio mic`
+  - QEMU와 가짜 USB 마이크로 확인, 실제 마이크는 미확인. USB 2 전용 컨트롤러의 포트, 32비트 앱, 웹 브라우저의 음성 입력은 아직 안 됨
 - **USB 도구 OS 다듬기: 구조 도구 앱과 내장 디스크 쓰기 보호** (`rescue.c`, `jgcopy.h`, `FS/vfs.c`, `STORAGE/disk_health.*`, `ahci.*`, `nvme.*`): 문서 `Doc/JGOS_구조_도구.md`
   - 디스크 상태(SMART, NVMe), BitLocker 파티션 표시, 사용자 파일을 USB로 꺼내고 다시 읽어 확인, 나쁜 섹터가 있는 파일은 읽히는 부분만 꺼냄
   - Windows가 빠른 시작이나 최대 절전으로 꺼져 있으면 내장 디스크를 읽기 전용으로 연다(기본값). 항상 보호/보호 안 함으로 바꿀 수 있음

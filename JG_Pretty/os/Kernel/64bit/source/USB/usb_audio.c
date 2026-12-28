@@ -12,6 +12,7 @@
 #include "../Utility.h"
 #include "../Console.h"
 #include "../DebugLog.h"
+#include "../Notify.h"
 
 static usb_audio_device_t gs_audioDevices[USB_AUDIO_MAX_DEVICES];
 static BOOL gs_audioInit = FALSE;
@@ -253,27 +254,27 @@ static void audio_parse_config_descriptor(usb_audio_device_t* audio)
                         audio->outEndpoint = audio_find_endpoint(dev, epNum, EP_OUT);
                     }
                 }
-                else
-                {
-                    if (!audio->hasInStream)
-                    {
-                        audio->hasInStream    = TRUE;
-                        audio->inInterfaceNum = curIfaceNum;
-                        audio->inAltSetting   = curAltSet;
-                        audio->inEpAddr       = epd->endpointAddress;
-                        // [비트] 비트 10~0 = 최대 패킷
-                        audio->inEpMps        = epd->maxPacketSize & 0x07FF;
-                        audio->inEpInterval   = epd->interval;
-                        audio->inChannels     = curChannels ? curChannels : 1;
-                        audio->inBitDepth     = curBitDepth ? curBitDepth : 16;
-                        audio->inSampleRate   = chosenRate;
-                        audio->inEndpoint     = audio_find_endpoint(dev, epNum, EP_IN);
-                    }
-                }
             }
         }
 
         ptr += len;
+    }
+
+    // Microphone: the best format of all alternate settings
+    if (Mic_FindFormat(base, dev->totalConfigDescriptorSize, dev->speed == USB_FULLSPEED, &audio->mic))
+    {
+        audio->hasInStream    = TRUE;
+        audio->inInterfaceNum = audio->mic.interfaceNum;
+        audio->inAltSetting   = audio->mic.altSetting;
+        audio->inEpAddr       = audio->mic.epAddr;
+        // [비트] 비트 10~0 = 최대 패킷
+        audio->inEpMps        = audio->mic.epMps & 0x07FF;
+        audio->inEpInterval   = audio->mic.epInterval;
+        audio->inChannels     = audio->mic.channels;
+        audio->inBitDepth     = audio->mic.bitDepth;
+        audio->inSampleRate   = audio->mic.rate;
+        // [비트] 비트 3~0 = 엔드포인트 번호
+        audio->inEndpoint     = audio_find_endpoint(dev, audio->inEpAddr & 0x0F, EP_IN);
     }
 }
 
@@ -389,6 +390,10 @@ void usb_setupAudio(usb_interface_t* interface)
                audio->inInterfaceNum, audio->inAltSetting, audio->inEpAddr,
                audio->inEpMps, audio->inSampleRate, audio->inChannels, audio->inBitDepth);
     }
+    // Not at the start of the system: there the device was already connected
+    if (audio->hasInStream && GetTickCount() > 10000)
+        Notify_Post("USB 마이크", audio->device->port->type == &USB_XHCI ? "연결되었습니다. 누르면 녹음기가 열립니다."
+                                  : "이 포트에서는 쓸 수 없습니다. USB 3 포트에 꽂으세요.", "recorder.exe", 0);
 }
 
 /**
@@ -413,6 +418,21 @@ void usb_destroyAudio(usb_interface_t* interface)
         memset(audio, 0, sizeof(usb_audio_device_t));
     }
     interface->data = 0;
+}
+
+/**
+ *  소리 장치 표의 한 자리 얻기
+ *
+ *  입력   : index (int) - 자리 번호 (0부터)
+ *  반환   : usb_audio_device_t* - 자리. active가 꺼져 있으면 비어 있다. 번호가 표를 넘으면 0
+ *  콜스택 : (태스크) mic_task() → mic_start() → mic_find() → USB_Audio_GetDevice()
+ *  호출하는 곳 : mic_find()
+ *  호출하는 함수 : audio_ensure_init()
+ */
+usb_audio_device_t* USB_Audio_GetDevice(int index)
+{
+    audio_ensure_init();
+    return index >= 0 && index < USB_AUDIO_MAX_DEVICES ? &gs_audioDevices[index] : 0;
 }
 
 /**

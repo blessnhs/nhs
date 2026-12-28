@@ -7,6 +7,7 @@
 #define USB_AUDIO_H
 
 #include "usb.h"
+#include "usb_mic_format.h"
 
 // USB Audio Class (Class 0x01) Subclasses
 #define USB_CLASS_AUDIO             0x01
@@ -83,6 +84,7 @@ typedef struct
     uint8_t         inChannels;
     uint8_t         inBitDepth;
     uint32_t        inSampleRate;
+    MIC_FORMAT      mic;                // all about it, see usb_mic.c
 
     // Telemetry & fault backoff
     uint32_t        packetsSent;
@@ -99,5 +101,6 @@ int  USB_Audio_GetDeviceCount(void);
 BOOL USB_Audio_PlayPCM(const void* pcmData, DWORD byteLen, DWORD sampleRate, WORD channels, WORD bitsPerSample);
 BOOL USB_Audio_PlayTone(DWORD freqHz, DWORD durationMs);
 void USB_Audio_PrintInfo(void);
+usb_audio_device_t* USB_Audio_GetDevice(int index);  // 0 behind the last place, also for places not in use check active
 
 #endif /* USB_AUDIO_H */

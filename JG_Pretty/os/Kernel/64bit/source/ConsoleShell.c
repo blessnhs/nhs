@@ -51,6 +51,7 @@
 #include "CrashDump.h"
 #include "GPU/amd_si.h"
 #include "USB/usb_audio.h"
+#include "USB/usb_mic.h"
 #include "USB/usb_video.h"
 SHELLCOMMANDENTRY gs_vstCommandTable[] =
 {
@@ -103,7 +104,7 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
 		{"svr","svr",SVR},
 		{"usbinfo","USB device manager, or usbinfo eject E:",ShowUSBInfo},
 		{"amdtest","Test the DMA engine of a Radeon HD 7850, amdtest 3d: start the 3D engine and draw, amdtest clock",AmdTestCmd},
-		{"usbaudio","Show/Test USB Audio (UAC) Device, ex) usbaudio beep",UsbAudioCmd},
+		{"usbaudio","Show/Test USB Audio (UAC) Device, ex) usbaudio beep, usbaudio mic (5 seconds)",UsbAudioCmd},
 		{"usbcam","Show USB Video / UVC Webcam Info & Formats",UsbCamCmd},
 		{"drives","Show NTFS/exFAT/FAT32 Mounted Volumes",ShowDrives},
 		{"rescan","Rescan SATA/IDE/USB Drives and Partitions",RescanDrives},
@@ -2758,6 +2759,7 @@ static void UsbAudioCmd( const char* pcParameterBuffer )
     char vcArg[ 32 ];
 
     InitializeParameter( &stList, pcParameterBuffer );
+    vcArg[ 0 ] = 0;
     if( GetNextParameter( &stList, vcArg ) > 0 && strcmp( vcArg, "beep" ) == 0 )
     {
         if( !USB_Audio_IsAvailable() )
@@ -2771,7 +2773,34 @@ static void UsbAudioCmd( const char* pcParameterBuffer )
         else
             printf( "[USB-Audio] Tone transfer failed.\n" );
     }
+    else if( strcmp( vcArg, "mic" ) == 0 )
+    {
+        static short vsSound[ 4096 * 2 ];
+        int i, j, iCount, iListener = USB_Mic_Open();
+        if( iListener < 0 ) printf( "[USB-Mic] No USB microphone, or not on a USB 3 port.\n" );
+        for( i = 0 ; i < 20 && iListener >= 0 ; i++ )
+        {
+            DWORD dwRate = 0, dwPeak = 0, dwFrames = 0;
+            Sleep( 250 );
+            while( ( iCount = USB_Mic_Read( iListener, vsSound, 4096, &dwRate ) ) > 0 )
+            {
+                dwFrames += iCount;
+                for( j = 0 ; j < iCount * 2 ; j++ )
+                {
+                    int iValue = vsSound[ j ] < 0 ? -vsSound[ j ] : vsSound[ j ];
+                    if( ( DWORD ) iValue > dwPeak ) dwPeak = iValue;
+                }
+            }
+            printf( "%d ", dwPeak );
+            for( j = 0 ; j < ( int ) ( dwPeak / 700 ) ; j++ ) printf( "#" );
+            printf( "  (%d frames, %d Hz)\n", dwFrames, dwRate );
+        }
+        USB_Mic_PrintInfo();
+        if( iListener >= 0 ) USB_Mic_Close( iListener );
+        return;
+    }
     USB_Audio_PrintInfo();
+    USB_Mic_PrintInfo();
 }
 
 /**

@@ -37,6 +37,7 @@ typedef struct
     int iDisplayRotate2;
     int iDisplayWidth;      // 0 = as the monitor
     int iDisplayHeight;
+    int iMicGain;           // 25..800 percent, 100 = as the microphone sends it
     int iDiskGuard;         // VFS_GUARD_...: when the built-in disks are read only
 } USERSETTINGS;
 

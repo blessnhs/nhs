@@ -943,6 +943,7 @@ static void xhci_resetSlotRings(xhci_t* x, uint8_t slotNr)
         ep->tdHeld = 0;
         ep->tdDone = false;
         ep->tdDataResidual = 0;
+        ep->isoch = 0;
         ep->transferError = 0;
         ep->pendingTransfer = false;
     }
@@ -1322,7 +1323,7 @@ static xhci_xfer_NormalTRB_t* xhci_enqueueTransfer(xhci_t* x, xhci_xfer_NormalTR
         x->slots[slotNr-1]->endpoints[DCI-1].virtEnqTransferRingPtr = x->slots[slotNr-1]->endpoints[DCI-1].TransferRingbase;
         x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState = !x->slots[slotNr-1]->endpoints[DCI-1].TransferRingProducerCycleState;
         uint32_t xferCnt = x->slots[slotNr-1]->endpoints[DCI-1].TransferCounter;
-        if (xferCnt == 255 || (xferCnt % 10200) == 0)
+        if (xferCnt == 255 || (xferCnt % (x->slots[slotNr-1]->endpoints[DCI-1].isoch ? 1020000 : 10200)) == 0)
         {
             DebugLog_Write("XHCI", "RING_WRAP slot=%u dci=%u cnt=%u pcs=%u",
                            slotNr, DCI, xferCnt,
@@ -1769,6 +1770,26 @@ static void xhci_prepareEventRing(xhci_t* x)
  */
 static void xhci_handleTransferEvent(xhci_endpoint_t* ep, uint8_t DCI, uint8_t code, uint32_t residual, uint64_t trbPtr)
 {
+    xhci_isochIn_t* iso = ep->isoch;
+    if (iso)
+    {
+        uint32_t wr = __atomic_load_n(&iso->wr, __ATOMIC_ACQUIRE), k = iso->hd;
+        while (k != wr && iso->trb[k % XHCI_ISOCH_PACKETS] != trbPtr) k++;
+        if (k == wr)
+            return; // ring overrun, stopped, or a missed interval that names no packet
+        // Events come in order: packets before this one were passed over (missed service interval)
+        for (uint32_t i = iso->hd; i != k; i++)
+        {
+            iso->length[i % XHCI_ISOCH_PACKETS] = 0;
+            iso->missed++;
+        }
+        bool good = code == 1 || code == 13;
+        if (!good) iso->errors++;
+        iso->length[k % XHCI_ISOCH_PACKETS] = (good && residual < iso->size) ? iso->size - residual : 0;
+        __atomic_store_n(&iso->hd, k + 1, __ATOMIC_RELEASE);
+        return;
+    }
+
     // 14/15: Ring Underrun/Overrun, no TRB involved (xHCI 4.10.3.1)
     // 26-28: Stopped, reported by the Stop Endpoint command; nothing was completed
     if (code == 14 || code == 15 || (code >= 26 && code <= 28))
@@ -3580,6 +3601,164 @@ int xhci_receiveBulk(usb_device_t* dev, usb_endpoint_t* ep, void* buffer, uint32
     }
     usb_unlock(&ep->lock);
     return result;
+}
+
+/**
+ *  빈 자리만큼 받기 전송을 링에 걸고 컨트롤러 깨우기
+ *
+ *  입력   : x (xhci_t*) - 컨트롤러
+ *           iso (xhci_isochIn_t*) - 연속 받기의 상태
+ *  반환   : 없음
+ *  콜스택 : (태스크) mic_task() → xhci_isochRead() → xhci_isochRefill()
+ *  호출하는 곳 : xhci_isochStart(), xhci_isochRead()
+ *  호출하는 함수 : paging_getPhysAddr(), xhci_enqueueTransfer(), xhci_setEnqueueTransferPtr(), xhci_ringDoorbell_Device()
+ */
+static void xhci_isochRefill(xhci_t* x, xhci_isochIn_t* iso)
+{
+    xhci_endpoint_t* xe = &x->slots[iso->slotNr-1]->endpoints[iso->DCI-1];
+    bool added = false;
+    while (iso->wr - iso->rd < iso->packets)
+    {
+        uint32_t k = iso->wr % XHCI_ISOCH_PACKETS;
+        uint64_t bufPhys = (uint64_t)paging_getPhysAddr(iso->buffer + (iso->wr % iso->packets) * iso->size);
+        xhci_xfer_DataStageTRB_t TD = { 0 };
+        TD.TRBtype = TRB_TYPE_ISOCH;
+        TD.IOC = 1;
+        TD.ISP = 1;
+        TD.transferLength = iso->size;
+        // [비트] 주소의 아래 32비트와 위 32비트
+        TD.dataBufferPtrLo = (uint32_t)(bufPhys & 0xFFFFFFFFULL);
+        TD.dataBufferPtrHi = (uint32_t)(bufPhys >> 32);
+        // [비트] 비트 31(SIA) = 가장 빠른 때에 시작한다. 앞의 전송이 있으면 바로 다음 간격이 된다
+        ((uint32_t*)&TD)[3] |= (1U << 31);
+
+        // The xHC sees the packet only after setEnqueueTransferPtr: its address is known by then
+        iso->trb[k] = (uint64_t)paging_getPhysAddr(xhci_enqueueTransfer(x, (xhci_xfer_NormalTRB_t*)&TD, iso->slotNr, iso->DCI));
+        __atomic_store_n(&iso->wr, iso->wr + 1, __ATOMIC_RELEASE);
+        xe->tdOpen = false;
+        xhci_setEnqueueTransferPtr(x, iso->slotNr, iso->DCI);
+        added = true;
+    }
+    if (added)
+        xhci_ringDoorbell_Device(x, iso->slotNr, iso->DCI, 0);
+}
+
+/**
+ *  등시 엔드포인트에서 끊김 없이 받기 시작 (마이크)
+ *
+ *  기능   : 전송 여러 개를 링에 미리 걸어 두어, 태스크가 잠시 늦어도 소리가 빠지지 않는다
+ *  입력   : iso (xhci_isochIn_t*) - 연속 받기의 상태 (정적 변수여야 한다. 버퍼는 다음에 다시 쓴다)
+ *           dev (usb_device_t*) - USB 장치 (부른 쪽이 usb_acquireDevicePtr()로 잡고 있어야 한다)
+ *           ep (usb_endpoint_t*) - 받기 엔드포인트. mps와 interval이 고른 대체 설정의 값이어야 한다
+ *  반환   : bool - 시작했으면 true. xHCI에 연결된 장치가 아니면 false
+ *  콜스택 : (태스크) mic_task() → mic_start() → xhci_isochStart()
+ *  호출하는 곳 : mic_start()
+ *  호출하는 함수 : calculateDCI(), usb_lock(), FreeMemory(), AllocateMemory(), xhci_reconfigureEndpoint(), xhci_isochRefill(), usb_unlock()
+ */
+bool xhci_isochStart(xhci_isochIn_t* iso, usb_device_t* dev, usb_endpoint_t* ep)
+{
+    if (!dev || !dev->port || dev->port->type != &USB_XHCI || !ep)
+        return false;
+    hc_port_t* port = (hc_port_t*)dev->port->data;
+    xhci_t* x = port ? (xhci_t*)port->hc : 0;
+    uint8_t portNr = port ? (uint8_t)(size_t)port->data : 0;
+    if (!x || portNr == 0 || portNr > MAX_HC_PORTS)
+        return false;
+
+    usb_lock(&ep->lock);
+    uint8_t slotNr = x->portSlotLink[portNr - 1].slotNr;
+    // [비트] 비트 10~0 = 패킷 크기, 비트 12~11 = 한 번에 더 보내는 수
+    uint32_t size = (uint32_t)(ep->mps & 0x07FFU) * (1U + ((ep->mps >> 11) & 3U));
+    uint32_t packets = 65536 / (size ? size : 1);
+    if (packets > XHCI_ISOCH_PACKETS) packets = XHCI_ISOCH_PACKETS;
+    bool ok = !dev->gone && slotNr != 0 && slotNr != 0xFF && slotNr <= MAX_HC_SLOTS && x->slots[slotNr-1] && size > 0;
+    if (ok && iso->bufferSize < size * packets)
+    {
+        if (iso->alloc) FreeMemory(iso->alloc); // no controller uses it: the last receive was stopped
+        iso->alloc = 0;
+        iso->alloc = AllocateMemory(size * packets + 65536ULL);
+        // [비트] 64KB의 배수로 올린다. 패킷 하나가 64KB 경계에 걸치면 안 된다
+        iso->buffer = iso->alloc ? (uint8_t*)(((uintptr_t)iso->alloc + 0xFFFFULL) & ~0xFFFFULL) : 0;
+        iso->bufferSize = iso->buffer ? size * packets : 0;
+    }
+    if (ok && iso->buffer)
+    {
+        xhci_reconfigureEndpoint(dev, ep);
+        iso->dev = dev; iso->ep = ep;
+        iso->slotNr = slotNr; iso->DCI = calculateDCI(ep); iso->portNr = portNr;
+        iso->size = size; iso->packets = packets;
+        iso->rd = iso->hd = iso->wr = 0;
+        iso->missed = iso->errors = 0;
+        __atomic_store_n(&x->slots[slotNr-1]->endpoints[iso->DCI-1].isoch, iso, __ATOMIC_RELEASE);
+        xhci_isochRefill(x, iso);
+    }
+    else
+        ok = false;
+    usb_unlock(&ep->lock);
+    return ok;
+}
+
+/**
+ *  연속 받기에 그동안 온 패킷 꺼내기 (기다리지 않는다)
+ *
+ *  입력   : iso (xhci_isochIn_t*) - 연속 받기의 상태
+ *           cap (uint32_t) - out의 크기. 패킷 하나보다 커야 한다
+ *  출력   : out (uint8_t*) - 받은 데이터를 이어 붙인 것
+ *  반환   : int - 받은 바이트 수, 장치가 뽑혔으면 -1
+ *  콜스택 : (태스크) mic_task() → xhci_isochRead()
+ *  호출하는 곳 : mic_task()
+ *  호출하는 함수 : usb_lock(), xhci_parseEvents(), memcpy(), xhci_isochRefill(), usb_unlock()
+ */
+int xhci_isochRead(xhci_isochIn_t* iso, uint8_t* out, uint32_t cap)
+{
+    usb_device_t* dev = iso->dev;
+    if (!dev || dev->gone)
+        return -1;
+    xhci_t* x = (xhci_t*)((hc_port_t*)dev->port->data)->hc;
+    int got = 0;
+    usb_lock(&iso->ep->lock);
+    // [비트] EINT(이벤트 있음)는 1을 쓰면 지워진다
+    if (x->OpRegs->status & STS_EINT)
+        x->OpRegs->status = STS_EINT;
+    xhci_parseEvents(x);
+    uint32_t hd = __atomic_load_n(&iso->hd, __ATOMIC_ACQUIRE);
+    while (iso->rd != hd)
+    {
+        uint32_t n = iso->length[iso->rd % XHCI_ISOCH_PACKETS];
+        if (got + n > cap)
+            break;
+        memcpy(out + got, iso->buffer + (iso->rd % iso->packets) * iso->size, n);
+        got += n;
+        iso->rd++;
+    }
+    if (!dev->gone)
+        xhci_isochRefill(x, iso);
+    usb_unlock(&iso->ep->lock);
+    return got;
+}
+
+/**
+ *  연속 받기 끝내기
+ *
+ *  입력   : iso (xhci_isochIn_t*) - 연속 받기의 상태
+ *  반환   : 없음
+ *  콜스택 : (태스크) mic_task() → mic_stop() → xhci_isochStop()
+ *  호출하는 곳 : mic_stop()
+ *  호출하는 함수 : usb_lock(), xhci_stopAndFlushEndpoint(), usb_unlock()
+ */
+void xhci_isochStop(xhci_isochIn_t* iso)
+{
+    usb_device_t* dev = iso->dev;
+    if (!dev)
+        return;
+    xhci_t* x = (xhci_t*)((hc_port_t*)dev->port->data)->hc;
+    usb_lock(&iso->ep->lock);
+    if (!dev->gone && x->portSlotLink[iso->portNr - 1].slotNr == iso->slotNr)
+        xhci_stopAndFlushEndpoint(x, iso->slotNr, iso->DCI, true);
+    x->slots[iso->slotNr-1]->endpoints[iso->DCI-1].isoch = 0;
+    x->slots[iso->slotNr-1]->endpoints[iso->DCI-1].pendingTransfer = false;
+    usb_unlock(&iso->ep->lock);
+    iso->dev = 0;
 }
 
 

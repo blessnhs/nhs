@@ -10,3 +10,19 @@ EXPORTS
     waveOutUnprepareHeader
     waveOutReset
     waveOutClose
+    waveInGetNumDevs
+    waveInGetDevCapsA
+    waveInGetDevCapsW
+    waveInOpen
+    waveInPrepareHeader
+    waveInUnprepareHeader
+    waveInAddBuffer
+    waveInStart
+    waveInStop
+    waveInReset
+    waveInClose
+    waveInGetPosition
+    waveInGetID
+    waveInGetErrorTextA
+    JG_MicInfo
+    JG_MicGain

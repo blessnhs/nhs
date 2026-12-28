@@ -516,7 +516,28 @@ typedef struct
    volatile bool          tdOpen;         // TRBs are still being added
    volatile bool          tdDone;         // completed by a transfer event
    uint32_t               tdDataResidual; // short packet in the data stage of a control transfer
+   struct xhci_isochIn*   isoch;          // endless isochronous receive (microphone), 0 if there is none
 } xhci_endpoint_t;
+
+// Isochronous IN packets that stay on the ring, so that no service interval is missed.
+// rd <= hd <= wr count packets: wr were given to the xHC, hd are finished, rd were read.
+#define XHCI_ISOCH_PACKETS 240            // less than the 255 TRBs of a ring
+typedef struct xhci_isochIn
+{
+   usb_device_t*     dev;
+   usb_endpoint_t*   ep;
+   uint8_t           slotNr, DCI;
+   uint8_t           portNr;
+   uint32_t          size;                // of one packet
+   uint32_t          packets;             // on the ring at the same time
+   uint8_t*          buffer;
+   void*             alloc;
+   uint32_t          bufferSize;
+   volatile uint32_t rd, hd, wr;
+   volatile uint32_t missed, errors;
+   uint64_t          trb[XHCI_ISOCH_PACKETS];
+   volatile uint32_t length[XHCI_ISOCH_PACKETS];
+} xhci_isochIn_t;
 
 typedef struct
 {
@@ -616,5 +637,10 @@ void xhci_destructTransfer(usb_transfer_t* transfer);
 
 #define XHCI_RX_SIZE 32768 // largest receive that stays on the ring
 int xhci_receiveBulk(usb_device_t* dev, usb_endpoint_t* ep, void* buffer, uint32_t length, uint32_t timeoutMs);
+
+// Endless isochronous receive, only for devices behind an xHC
+bool xhci_isochStart(xhci_isochIn_t* iso, usb_device_t* dev, usb_endpoint_t* ep);
+int  xhci_isochRead(xhci_isochIn_t* iso, uint8_t* out, uint32_t cap);
+void xhci_isochStop(xhci_isochIn_t* iso);
 
 #endif

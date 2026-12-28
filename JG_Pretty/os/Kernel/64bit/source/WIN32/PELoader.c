@@ -19,6 +19,7 @@
 #include "PELoader.h"
 #include "Win32API.h"
 #include "WoW64.h"
+#include "WaveIn.h"
 #include "../DynamicMemory.h"
 #include "../Utility.h"
 #include "../Console.h"
@@ -1289,6 +1290,7 @@ static void win32_free_process(WIN32_PROCESS* pProc)
         }
     }
     Win32_CloseSockets(pProc);
+    WaveIn_Cleanup(pProc);
 
     for (i = 0; i < WIN32_MAX_FILES; i++)
     {

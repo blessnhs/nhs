@@ -203,6 +203,7 @@ typedef struct {
     WORD        subsystem;
     WORD        waveChannels, waveBits;
     DWORD       waveRate;
+    void*       waveIn;             // open microphone (WaveIn.c)
 
     BOOL        guiConsoleMode;
     QWORD       conWinId;
