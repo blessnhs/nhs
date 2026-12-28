@@ -28,7 +28,8 @@ static const SIFMT* si_format(u32 f)
 }
 static int si_pow2(int v) { int n = 1; while (n < v) n *= 2; return n; }
 // The levels in rows, one behind the other, as the card expects them. With more than one level every size is a power of
-// two; all faces or slices of a level lie together
+// two; all faces or slices of a level lie together. Compressed pictures (DXT) lie in small tiles of 8 x 8 blocks: the
+// texture unit of the card cannot read them in rows (Mesa: "LINEAR_ALIGNED doesn't work with BC formats") and stops
 static void si_layout(GPIC* q, int w0, int h0, int levels, int kind, int d0)
 {
     int l; u32 at = 0;
@@ -47,7 +48,8 @@ static void si_layout(GPIC* q, int w0, int h0, int levels, int kind, int d0)
         if (d < 1) d = 1;
         w = (w + q->bw - 1) / q->bw; h = (h + q->bh - 1) / q->bh;
         if (kind == 2) n = d;
-        for (p = AL(w, al); p * h % unit; p += al) {}
+        if (q->tile) { p = AL(w, 8); h = AL(h, 8); }
+        else for (p = AL(w, al); p * h % unit; p += al) {}
         q->off[l] = at; q->rowp[l] = p * q->bpe; q->slice[l] = (u32)(p * h * q->bpe);
         at += q->slice[l] * (u32)n;
     }
@@ -62,7 +64,8 @@ static GPIC* si_pic(GPIC* q, PICTURE* p)            // q is new; NULL: not possi
         if (!(f = si_format(p->fmt))) return NULL;
         q->si = f; q->conv = f->conv; q->hwRT = f->cb;
         q->bpe = f->conv == 1 ? 4 : f->conv == 2 ? 8 : fmt_dxt(p->fmt) ? fmt_block(p->fmt) : fmt_bytes(p->fmt);
-        if (fmt_dxt(p->fmt)) q->bw = q->bh = 4;
+        q->tile = 0;
+        if (fmt_dxt(p->fmt)) { q->bw = q->bh = 4; q->tile = 1; }
     }
     if (m->w > 8192 || m->h > 8192 || m->d > 2048) return NULL;
     si_layout(q, m->w, m->h, p->levels, p->kind, m->d);
@@ -115,6 +118,16 @@ static int si_copy(GPIC* q, int back)               // between the buffer and th
     return r;
 }
 static u32 si_tiled(const GPIC* q, int x, int y) { x &= 0xFFFF; return ((u32)(y >> 3) * (u32)(q->pitch >> 3) + (u32)(x >> 3)) * 64 + ((x & 1) | (y & 1) << 1 | (x & 2) << 1 | (y & 2) << 2 | (x & 4) << 2 | (y & 4) << 3); }
+static void si_blocks(const GPIC* q, u8* slice, int l, int y, u8* line, u32 n, int back)     // n bytes of row y of a level in small tiles
+{
+    u32 size = (u32)q->bpe, x, row = ((y & 1) << 1 | (y & 2) << 2 | (y & 4) << 3) * size;
+    slice += (u32)(y >> 3) * (u32)q->rowp[l] * 8;
+    for (x = 0; x * size < n; x++)
+    {
+        u8 *t = slice + (x >> 3) * 64 * size + row + ((x & 1) | (x & 2) << 1 | (x & 4) << 2) * size, *s = line + x * size;
+        if (back) memcpy(s, t, size); else memcpy(t, s, size);
+    }
+}
 static void si_depth(GPIC* q, const IMG* m, int back)
 {
     float* z = (float*)g9.stage; u8* st = g9.stage + q->ssize; int x, y;
@@ -155,11 +168,33 @@ static void si_begin(void)
     si_config(0x8958, 4); SP(0x2F, 1); B(1); SP(0x2A, 1); B(1);     // triangles, once, numbers of corners with 32 bits
     if (g9.count) { SP(0x46, 3); B(0x15 | 1u << 8); B(g9.va + SI_COUNT); B(0); }
 }
+static void si_hangLine(const char* what, const u32* v, int n)
+{
+    char b[160]; int i, k = 0;
+    while (*what && k < 60) b[k++] = *what++;
+    while (n--) { b[k++] = ' '; for (i = 28; i >= 0; i -= 4) b[k++] = "0123456789ABCDEF"[(*v >> i) & 15]; v++; }
+    b[k++] = '\n'; b[k] = 0;
+    OutputDebugStringA(b);
+}
+// the last draws that were started: where their shader lies (the kernel writes the addresses at which shaders wait) and
+// what they read. Of a texture: place, format, size, kind and levels, pitch
+static void si_hangDraws(int step)
+{
+    int n, i; u32 v[3];
+    for (n = step; n > 0 && n > step - 10; n--)
+    {
+        const EPROG* e = g9.step[n - 1]; const u32* d = (const u32*)(g9.mem + G9_BATCH + g9.stepTex[n - 1]);
+        v[0] = (u32)n; v[1] = g9.va + G9_BATCH + G9_DYN + G9_SURF + e->va8; v[2] = (u32)e->c8.size;
+        si_hangLine("d3d9:   draw, code, size", v, 3);
+        for (i = 0; i < 16; i++) if ((e->k.have >> i) & 1) si_hangLine("d3d9:     texture", d + i * 12, 5);
+    }
+}
 static void si_hang(int step)
 {
     char f[] = "C:/WinApps/SysWOW64/d3d9.dll", out[] = "C:/WinApps/gpu_hang.bin"; void* h; u32 head[8] = { 0x5341474A, 1 }, w; EPROG* e = step && step <= g9.nstep ? g9.step[step - 1] : NULL;
     log_hex("d3d9: the graphics card stopped. Draws in the batch", (u32)g9.nstep); log_hex("d3d9:   draws that were started", (u32)step);
     if (e) { log_hex("d3d9:   shader version", e->k.tokens ? e->k.tokens[0] : 0); log_hex("d3d9:   textures", e->k.have); log_hex("d3d9:   size of the code", (u32)e->c8.size); }
+    if (step <= g9.nstep) si_hangDraws(step);
     while (f[0] < 'Z' && GetFileAttributesA(f) == 0xFFFFFFFFu) f[0]++;
     if (f[0] == 'Z') return;
     out[0] = f[0];
@@ -194,7 +229,7 @@ static void si_texture(u32* d, const SAMPLER* s)
     u32 cube = p->kind == 1, aniso = 0, lin = s->mag >= 2 || s->min >= 2, type = 0, ptr = 0, x, y, z;
     d[0] = q->va; d[1] = (u32)f->data << 20 | (u32)num << 26;
     d[2] = (u32)(m->w - 1) | (u32)(m->h - 1) << 14 | 4u << 28;
-    d[3] = ((f->swz >> 9) & 7u) | ((f->swz >> 6) & 7u) << 3 | ((f->swz >> 3) & 7u) << 6 | (f->swz & 7u) << 9 | (u32)s->top << 12 | (u32)last << 16 | 8u << 20 | (p->levels > 1 ? 1u << 25 : 0) | (cube ? 11u : p->kind == 2 ? 10u : 9u) << 28;
+    d[3] = ((f->swz >> 9) & 7u) | ((f->swz >> 6) & 7u) << 3 | ((f->swz >> 3) & 7u) << 6 | (f->swz & 7u) << 9 | (u32)s->top << 12 | (u32)last << 16 | (q->tile ? 13u : 8u) << 20 | (p->levels > 1 ? 1u << 25 : 0) | (cube ? 11u : p->kind == 2 ? 10u : 9u) << 28;
     d[4] = (p->kind == 2 ? (u32)(m->d - 1) : 0) | (u32)(q->pitch / q->bpe * q->bw - 1) << 13;
     d[5] = cube ? 5u << 13 : 0; d[6] = d[7] = 0;
     // how it is read
@@ -331,6 +366,7 @@ static void si_draw(CMD* c, EPROG* e, const TRI* tri, int ntri)
         d = g9_dyn((u32)nsamp * 48, 64, &o); memset(d, 0, (u32)nsamp * 48);
         for (i = 0; i < nsamp; i++) if ((e->k.have >> i) & 1) si_texture(d + i * 12, &c->samp[i]);
         si_reg(0xB030, g9.va + G9_BATCH + o); si_reg(0xB034, 0);
+        if (g9.nstep) g9.stepTex[g9.nstep - 1] = o;
     }
     if (k0->nk)
     {

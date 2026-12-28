@@ -46,7 +46,7 @@ static struct {
     const GPIC* z; int zset, flushRT;
     int  count;                     // pixels are counted for queries
     u32  runs, cpuParts;
-    EPROG* step[G9_STEPS]; int nstep;
+    EPROG* step[G9_STEPS]; int nstep; u32 stepTex[G9_STEPS];      // AMD: where the textures of a draw are described
     // only AMD: buffer for copies, corner programs, registers that are set, colours of borders
     int  amd; u8* stage; u32 stageVa, stageSize, vs[MAX_ATTR + 1], have[64], regs[2048], bound, nborder; float* border;
 } g9;
@@ -56,6 +56,7 @@ static void g9_flushmem(const void* p, u32 n) { const u8 *a = (const u8*)((u32)p
 
 static int si_copy(GPIC* q, int back);
 static void si_depth(GPIC* q, const IMG* m, int back);
+static void si_blocks(const GPIC* q, u8* slice, int l, int y, u8* line, u32 n, int back);
 static GPIC* si_pic(GPIC* q, PICTURE* p);
 
 // ---- pictures
@@ -185,7 +186,7 @@ static void g9_copy(PICTURE* p, int back)           // all levels, to the graphi
                 }
                 s = (u8*)line;
             }
-            if (g9.amd) { u8* t = g9.stage + q->off[l] + (u32)(f + z) * q->slice[l] + (u32)y * (u32)q->rowp[l]; if (back) memcpy(s, t, n); else memcpy(t, s, n); }
+            if (g9.amd) { u8* t = g9.stage + q->off[l] + (u32)(f + z) * q->slice[l] + (u32)y * (u32)q->rowp[l]; if (q->tile) si_blocks(q, g9.stage + q->off[l] + (u32)(f + z) * q->slice[l], l, y, s, n, back); else if (back) memcpy(s, t, n); else memcpy(t, s, n); }
             else g9_block(q, gx, gy, s, n, back);
         }
     }
