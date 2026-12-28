@@ -1,3 +1,11 @@
+/**
+ *  파일 : FileViewer.c
+ *
+ *  전체 기능 : 파일 보기 창: 글자 파일은 글자로, 나머지는 16진수로 보여 준다 (앞의 64KB까지)
+ *    파일 탐색기가 알맞은 앱을 찾지 못한 파일을 이 창으로 연다
+ *
+ *  이 파일을 쓰는 곳 : FileExplorer.c, WIN32/Win32API.c
+ */
 #include "FileViewer.h"
 #include "Window.h"
 #include "Font.h"
@@ -52,6 +60,14 @@ typedef struct
     RECT   btnRects[ FV_BTN_COUNT ];
 } FV_STATE;
 
+/**
+ *  여는 요청을 지키는 잠금 준비하기 (한 번만)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : InitializeMutex()
+ */
 static void fv_init_mutex( void )
 {
     if( !g_fvMutexInit )
@@ -61,6 +77,15 @@ static void fv_init_mutex( void )
     }
 }
 
+/**
+ *  파일 보기 창 열기
+ *
+ *  입력   : pcFilePath (const char*) - 파일 경로. 비어 있으면 빈 창
+ *  반환   : BOOL - 태스크를 만들었으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_LaunchFile() → LaunchFileViewer()
+ *  호출하는 곳 : fe_open_or_view_selected(), w32_JG_LaunchFile()
+ *  호출하는 함수 : InitializeMutex(), Lock(), memset(), strlen(), memcpy(), Unlock(), CreateTask(), FileViewerTask()(주소를 넘김)
+ */
 BOOL LaunchFileViewer( const char* pcFilePath )
 {
     if( !g_fvMutexInit )
@@ -85,6 +110,7 @@ BOOL LaunchFileViewer( const char* pcFilePath )
     }
     Unlock( &g_fvLaunchMutex );
 
+    // [비트] 스레드로 만들고, 우선순위는 낮게 한다
     if( CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                     ( QWORD ) FileViewerTask, TASK_LOADBALANCINGID ) == NULL )
     {
@@ -93,6 +119,14 @@ BOOL LaunchFileViewer( const char* pcFilePath )
     return TRUE;
 }
 
+/**
+ *  화면에 보일 줄마다 시작 자리와 길이를 적어 두기. 66자가 넘는 줄은 나눈다
+ *
+ *  입력   : st (FV_STATE*) - 창의 상태
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_LaunchFile() → LaunchFileViewer() → (태스크) FileViewerTask() → fv_reload() → fv_index_lines()
+ *  호출하는 곳 : fv_reload()
+ */
 static void fv_index_lines( FV_STATE* st )
 {
     st->totalTextLines = 0;
@@ -131,6 +165,15 @@ static void fv_index_lines( FV_STATE* st )
     }
 }
 
+/**
+ *  파일을 다시 읽기
+ *
+ *  입력   : st (FV_STATE*) - 창의 상태
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_LaunchFile() → LaunchFileViewer() → (태스크) FileViewerTask() → fv_reload()
+ *  호출하는 곳 : FileViewerTask()
+ *  호출하는 함수 : memset(), VFS_ReadFile(), fv_index_lines()
+ */
 static void fv_reload( FV_STATE* st )
 {
     st->loadOK = FALSE;
@@ -151,6 +194,14 @@ static void fv_reload( FV_STATE* st )
     }
 }
 
+/**
+ *  전체 줄 수 (16진수로 볼 때는 한 줄에 16바이트)
+ *
+ *  입력   : st (const FV_STATE*) - 창의 상태
+ *  반환   : int - 줄 수
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_LaunchFile() → LaunchFileViewer() → (태스크) FileViewerTask() → fv_total_rows()
+ *  호출하는 곳 : fv_clamp_scroll(), fv_draw(), FileViewerTask()
+ */
 static int fv_total_rows( const FV_STATE* st )
 {
     if( !st->loadOK ) return 0;
@@ -159,6 +210,15 @@ static int fv_total_rows( const FV_STATE* st )
     return st->totalTextLines;
 }
 
+/**
+ *  굴린 자리가 끝을 넘지 않게 하기
+ *
+ *  입력   : st (FV_STATE*) - 창의 상태
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_LaunchFile() → LaunchFileViewer() → (태스크) FileViewerTask() → fv_clamp_scroll()
+ *  호출하는 곳 : FileViewerTask()
+ *  호출하는 함수 : fv_total_rows()
+ */
 static void fv_clamp_scroll( FV_STATE* st )
 {
     int tot = fv_total_rows( st );
@@ -168,6 +228,21 @@ static void fv_clamp_scroll( FV_STATE* st )
     if( st->scrollLine > maxScroll ) st->scrollLine = maxScroll;
 }
 
+/**
+ *  글자를 정한 수까지만 쓰기
+ *
+ *  입력   : wid (QWORD) - 창 번호
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           fg (COLOR) - 글자색
+ *           bg (COLOR) - 바탕색
+ *           s (const char*) - 글자
+ *           maxChars (int) - 최대 글자 수
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_LaunchFile() → LaunchFileViewer() → (태스크) FileViewerTask() → fv_draw() → fv_draw_clipped()
+ *  호출하는 곳 : fv_draw()
+ *  호출하는 함수 : strlen(), memcpy(), DrawText()
+ */
 static void fv_draw_clipped( QWORD wid, int x, int y, COLOR fg, COLOR bg, const char* s, int maxChars )
 {
     char buf[ 128 ];
@@ -179,13 +254,32 @@ static void fv_draw_clipped( QWORD wid, int x, int y, COLOR fg, COLOR bg, const 
     DrawText( wid, x, y, fg, bg, buf, len );
 }
 
+/**
+ *  1바이트를 16진수 두 글자로
+ *
+ *  입력   : v (BYTE) - 값
+ *  출력   : out (char[ 2 ]) - 글자 두 개
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_LaunchFile() → LaunchFileViewer() → (태스크) FileViewerTask() → fv_draw() → fv_hex_byte()
+ *  호출하는 곳 : fv_draw()
+ */
 static void fv_hex_byte( BYTE v, char out[ 2 ] )
 {
     static const char kHex[ 16 ] = "0123456789ABCDEF";
+    // [비트] 위 4비트가 첫 글자, 아래 4비트가 둘째 글자다
     out[ 0 ] = kHex[ ( v >> 4 ) & 0x0F ];
     out[ 1 ] = kHex[ v & 0x0F ];
 }
 
+/**
+ *  창 전체 그리기: 버튼, 줄 번호, 내용, 상태 줄
+ *
+ *  입력   : st (FV_STATE*) - 창의 상태
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_LaunchFile() → LaunchFileViewer() → (태스크) FileViewerTask() → fv_draw()
+ *  호출하는 곳 : FileViewerTask()
+ *  호출하는 함수 : DrawRect(), SetRectangleData(), DrawButton(), sprintf(), fv_draw_clipped(), DrawText(), fv_total_rows(), fv_hex_byte(), UpdateScreenByID()
+ */
 static void fv_draw( FV_STATE* st )
 {
     QWORD wid = st->qwWindowID;
@@ -337,6 +431,15 @@ static void fv_draw( FV_STATE* st )
     UpdateScreenByID( wid );
 }
 
+/**
+ *  파일 보기 창 태스크: 파일을 읽고, 닫을 때까지 버튼과 키를 처리한다
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_LaunchFile() → LaunchFileViewer() → (태스크) FileViewerTask()
+ *  호출하는 곳 : LaunchFileViewer()(주소를 넘김)
+ *  호출하는 함수 : IsGraphicMode(), AllocateMemory(), memset(), FreeMemory(), Lock(), memcpy(), Unlock(), VFS_GetVolumeCount(), sprintf(), VFS_GetDefaultDriveLetter() 외 11개
+ */
 void FileViewerTask( void )
 {
     if( IsGraphicMode() == FALSE )

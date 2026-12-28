@@ -1,3 +1,13 @@
+/**
+ *  파일 : HangulIME.c
+ *
+ *  전체 기능 : 한글 입력기 (두벌식): 영문 키를 받아 초성, 중성, 종성을 모아 한 글자를 만든다
+ *    만드는 중인 글자는 입력 칸의 끝에 바로 보여 주고, 키가 더 들어오면 그 자리의 글자를 바꾼다
+ *    결과는 완성형(KS X 1001) 2바이트 코드다. 완성형에 없는 글자(예: "쀍")가 되면 합치지 않고 다음 글자로 넘긴다
+ *    한글/영문 상태는 모든 창이 함께 쓴다. 한/영 키를 누르면 창 관리자가 HangulIME_Toggle()을 부른다
+ *
+ *  이 파일을 쓰는 곳 : SettingsApp.c, WIN32/Win32API.c, WIN32/Win32GUI.c, WebBrowser.c, Panel.c, WindowManagerTask.c
+ */
 #include "HangulIME.h"
 #include "HangulIME_Table.h"
 #include "Utility.h"
@@ -89,34 +99,70 @@ static const signed char gs_vcJongToCho[ 28 ] = {
     18  // 27 ㅎ
 };
 
+/**
+ *  지금 한글 입력인가
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 한글이면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetSystemStats() → HangulIME_IsKorean()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → DrawTaskbarContents() → HangulIME_IsKorean()
+ *  호출하는 곳 : DrawTaskbarContents(), DrawSettingsUI(), Click(), SettingsAppTask(), w32_JG_GetSystemStats(), w32_JG_ImeIsKorean()
+ */
 BOOL HangulIME_IsKorean( void )
 {
     return gs_bKoreanMode;
 }
 
+/**
+ *  한글 또는 영문으로 정하기
+ *
+ *  입력   : bKorean (BOOL) - TRUE면 한글
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 void HangulIME_SetKorean( BOOL bKorean )
 {
     gs_bKoreanMode = bKorean ? TRUE : FALSE;
 }
 
+/**
+ *  한글과 영문을 바꾸기
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 바뀐 뒤 한글이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessKeyData() → HangulIME_Toggle()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_ImeToggle() → HangulIME_Toggle()
+ *  호출하는 곳 : ProcessApplicationPanelWindowEvent(), Click(), w32_JG_ImeToggle(), ProcessKeyData()
+ */
 BOOL HangulIME_Toggle( void )
 {
     gs_bKoreanMode = gs_bKoreanMode ? FALSE : TRUE;
     return gs_bKoreanMode;
 }
 
+/**
+ *  유니코드 한글을 완성형 코드로 바꾸기 (표에서 이진 탐색)
+ *
+ *  입력   : wUnicode (WORD) - 유니코드 (0xAC00 "가" ~ 0xD7A3 "힣")
+ *  반환   : WORD - 완성형 코드, 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → HangulIME_EditBuffer() → HangulIME_UnicodeToKSX1001()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → HangulIME_EditBuffer() → HangulIME_UnicodeToKSX1001()
+ *  호출하는 곳 : HangulIME_ComposeKSX1001(), HangulIME_EditBuffer()
+ */
 WORD HangulIME_UnicodeToKSX1001( WORD wUnicode )
 {
     int lo = 0;
     int hi = 2349;
     while( lo <= hi )
     {
+        // [비트] 2로 나누기 (이진 탐색의 가운데)
         int mid = ( lo + hi ) >> 1;
         WORD v = gs_vwKSX1001Unicode[ mid ];
         if( v == wUnicode )
         {
             int grp = mid / 94;
             int off = mid % 94;
+            // [비트] 앞 바이트 = 묶음 번호 + 0xB0, 뒤 바이트 = 묶음 안의 자리 + 0xA1
             return ( WORD )( ( ( 0xB0 + grp ) << 8 ) | ( 0xA1 + off ) );
         }
         if( v < wUnicode ) lo = mid + 1;
@@ -125,6 +171,19 @@ WORD HangulIME_UnicodeToKSX1001( WORD wUnicode )
     return 0;
 }
 
+/**
+ *  초성, 중성, 종성을 한 글자로 합치기
+ *
+ *  기능   : 유니코드 = 0xAC00 + (초성 x 21 + 중성) x 28 + 종성. 완성형에 없으면 종성을 빼고, 그래도 없으면 초성만 돌려준다
+ *  입력   : iCho (int) - 초성 번호 (0~18), 없으면 -1
+ *           iJung (int) - 중성 번호 (0~20), 없으면 -1
+ *           iJong (int) - 종성 번호 (1~27), 없으면 0
+ *  반환   : WORD - 완성형 코드, 아무것도 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → HangulIME_EditBuffer() → UpdateComposingInBuffer() → HangulIME_ComposeKSX1001()
+ *           또는 부트로더 → START → Main() → … → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → HangulIME_EditBuffer() → UpdateComposingInBuffer() → HangulIME_ComposeKSX1001()
+ *  호출하는 곳 : UpdateComposingInBuffer()
+ *  호출하는 함수 : HangulIME_UnicodeToKSX1001()
+ */
 WORD HangulIME_ComposeKSX1001( int iCho, int iJung, int iJong )
 {
     if( iCho >= 0 && iCho < 19 && iJung >= 0 && iJung < 21 )
@@ -151,7 +210,17 @@ WORD HangulIME_ComposeKSX1001( int iCho, int iJung, int iJong )
     return 0;
 }
 
-// Map ASCII key to 2-beolsik Jamo: returns TRUE if consonant (*pVal = cho 0..18) or vowel (*pIsVowel=TRUE, *pVal = jung 0..20)
+/**
+ *  두벌식 자판에서 영문 키가 어떤 자음, 모음인지
+ *
+ *  입력   : ch (BYTE) - 영문 글자 (대문자는 쌍자음과 ㅒ, ㅖ)
+ *  출력   : pbIsVowel (BOOL*) - 모음이면 TRUE
+ *           piVal (int*) - 초성 번호 또는 중성 번호
+ *  반환   : BOOL - 자음이나 모음이면 TRUE, 다른 글자면 FALSE
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → HangulIME_EditBuffer() → Map2Beolsik()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → HangulIME_EditBuffer() → Map2Beolsik()
+ *  호출하는 곳 : HangulIME_EditBuffer()
+ */
 static BOOL Map2Beolsik( BYTE ch, BOOL* pbIsVowel, int* piVal )
 {
     *pbIsVowel = FALSE;
@@ -198,6 +267,16 @@ static BOOL Map2Beolsik( BYTE ch, BOOL* pbIsVowel, int* piVal )
     }
 }
 
+/**
+ *  모음 둘을 하나로 합치기 (ㅗ+ㅏ=ㅘ, ㅜ+ㅓ=ㅝ, ㅡ+ㅣ=ㅢ …)
+ *
+ *  입력   : j1 (int) - 앞 모음
+ *           j2 (int) - 뒤 모음
+ *  반환   : int - 합친 모음, 합칠 수 없으면 -1
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → HangulIME_EditBuffer() → CombineJung()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → HangulIME_EditBuffer() → CombineJung()
+ *  호출하는 곳 : HangulIME_EditBuffer()
+ */
 static int CombineJung( int j1, int j2 )
 {
     if( j1 == 8 ) // ㅗ
@@ -219,6 +298,16 @@ static int CombineJung( int j1, int j2 )
     return -1;
 }
 
+/**
+ *  합쳐진 모음에서 앞 모음만 꺼내기 (지우기 키에 쓴다)
+ *
+ *  입력   : j (int) - 모음
+ *  출력   : pFirst (int*) - 앞 모음
+ *  반환   : BOOL - 합쳐진 모음이면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → HangulIME_EditBuffer() → SplitJung()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → HangulIME_EditBuffer() → SplitJung()
+ *  호출하는 곳 : HangulIME_EditBuffer()
+ */
 static BOOL SplitJung( int j, int* pFirst )
 {
     switch( j )
@@ -230,6 +319,16 @@ static BOOL SplitJung( int j, int* pFirst )
     }
 }
 
+/**
+ *  받침 둘을 하나로 합치기 (ㄱ+ㅅ=ㄳ, ㄹ+ㄱ=ㄺ …)
+ *
+ *  입력   : f1 (int) - 앞 받침
+ *           f2 (int) - 뒤 받침
+ *  반환   : int - 합친 받침, 합칠 수 없으면 0
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → HangulIME_EditBuffer() → CombineJong()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → HangulIME_EditBuffer() → CombineJong()
+ *  호출하는 곳 : HangulIME_EditBuffer()
+ */
 static int CombineJong( int f1, int f2 )
 {
     if( f1 == 1 && f2 == 19 ) return 3;  // ㄳ
@@ -249,7 +348,17 @@ static int CombineJong( int f1, int f2 )
     return 0;
 }
 
-// Split compound jongseong into (first jongseong, second choseong)
+/**
+ *  겹받침을 앞 받침과 다음 글자의 초성으로 나누기 (예: "닭" + ㅣ → "달기")
+ *
+ *  입력   : f (int) - 받침
+ *  출력   : pFirstJong (int*) - 남을 받침
+ *           pSecondCho (int*) - 다음 글자의 초성
+ *  반환   : BOOL - 겹받침이면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → HangulIME_EditBuffer() → SplitJong()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → HangulIME_EditBuffer() → SplitJong()
+ *  호출하는 곳 : HangulIME_EditBuffer()
+ */
 static BOOL SplitJong( int f, int* pFirstJong, int* pSecondCho )
 {
     switch( f )
@@ -269,6 +378,15 @@ static BOOL SplitJong( int f, int* pFirstJong, int* pSecondCho )
     }
 }
 
+/**
+ *  조합 상태를 처음으로 (입력 칸을 새로 만들 때)
+ *
+ *  입력   : pstState (HANGUL_IME_STATE*) - 입력 칸 하나의 조합 상태
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → HangulIME_Init()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → HangulIME_Init()
+ *  호출하는 곳 : SettingsAppTask(), w32_run_file_dialog(), WebBrowserTask()
+ */
 void HangulIME_Init( HANGUL_IME_STATE* pstState )
 {
     if( pstState == NULL ) return;
@@ -280,6 +398,15 @@ void HangulIME_Init( HANGUL_IME_STATE* pstState )
     pstState->iCompBytes = 0;
 }
 
+/**
+ *  만들던 글자를 확정하기. 글자는 그대로 두고 상태만 비운다
+ *
+ *  입력   : pstState (HANGUL_IME_STATE*) - 입력 칸 하나의 조합 상태
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → HangulIME_Commit()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → HangulIME_Commit()
+ *  호출하는 곳 : HangulIME_EditBuffer(), Click(), SettingsAppTask(), w32_run_file_dialog(), WebBrowserTask()
+ */
 void HangulIME_Commit( HANGUL_IME_STATE* pstState )
 {
     if( pstState == NULL ) return;
@@ -290,9 +417,24 @@ void HangulIME_Commit( HANGUL_IME_STATE* pstState )
     pstState->iCompBytes = 0;
 }
 
+/**
+ *  완성형 글자 하나(2바이트)를 정한 자리에 쓰기
+ *
+ *  입력   : pcBuf (char*) - 입력 칸의 글자
+ *           iMaxBufLen (int) - pcBuf의 크기
+ *           piLen (int*) - 글자들의 길이. 끝을 넘으면 늘린다
+ *           iPos (int) - 쓸 자리
+ *           wKS (WORD) - 완성형 코드
+ *  출력   : piLen (int*) - 글자들의 길이. 끝을 넘으면 늘린다
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → HangulIME_EditBuffer() → UpdateComposingInBuffer() → WriteKSCharAt()
+ *           또는 부트로더 → START → Main() → … → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → HangulIME_EditBuffer() → UpdateComposingInBuffer() → WriteKSCharAt()
+ *  호출하는 곳 : UpdateComposingInBuffer()
+ */
 static void WriteKSCharAt( char* pcBuf, int iMaxBufLen, int* piLen, int iPos, WORD wKS )
 {
     if( iPos < 0 || iPos + 2 >= iMaxBufLen ) return;
+    // [비트] 위 8비트가 앞 바이트, 아래 8비트가 뒤 바이트다
     pcBuf[ iPos ]     = ( char )( ( wKS >> 8 ) & 0xFF );
     pcBuf[ iPos + 1 ] = ( char )( wKS & 0xFF );
     if( *piLen < iPos + 2 )
@@ -300,6 +442,20 @@ static void WriteKSCharAt( char* pcBuf, int iMaxBufLen, int* piLen, int iPos, WO
     pcBuf[ *piLen ] = '\0';
 }
 
+/**
+ *  만드는 중인 글자를 입력 칸에 다시 쓰기. 남은 것이 없으면 지운다
+ *
+ *  입력   : st (HANGUL_IME_STATE*) - 입력 칸 하나의 조합 상태
+ *           pcBuf (char*) - 입력 칸의 글자
+ *           iMaxBufLen (int) - pcBuf의 크기
+ *           piLen (int*) - 글자들의 길이
+ *  출력   : piLen (int*) - 글자들의 길이
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → HangulIME_EditBuffer() → UpdateComposingInBuffer()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → HangulIME_EditBuffer() → UpdateComposingInBuffer()
+ *  호출하는 곳 : HangulIME_EditBuffer()
+ *  호출하는 함수 : HangulIME_ComposeKSX1001(), WriteKSCharAt()
+ */
 static void UpdateComposingInBuffer( HANGUL_IME_STATE* st, char* pcBuf, int iMaxBufLen, int* piLen )
 {
     WORD wKS = HangulIME_ComposeKSX1001( st->iCho, st->iJung, st->iJong );
@@ -324,6 +480,23 @@ static void UpdateComposingInBuffer( HANGUL_IME_STATE* st, char* pcBuf, int iMax
     WriteKSCharAt( pcBuf, iMaxBufLen, piLen, st->iCompPos, wKS );
 }
 
+/**
+ *  키 하나를 입력 칸에 넣기
+ *
+ *  기능   : 지우기 키: 만드는 중이면 받침 → 모음 → 자음 순서로 하나씩, 아니면 글자 하나(한글은 2바이트)를 지운다
+ *           받침 뒤에 모음이 오면 받침을 다음 글자의 초성으로 옮긴다 (예: "간" + ㅏ → "가나")
+ *  입력   : st (HANGUL_IME_STATE*) - 입력 칸 하나의 조합 상태
+ *           pcBuf (char*) - 입력 칸의 글자
+ *           iMaxBufLen (int) - pcBuf의 크기
+ *           piLen (int*) - 글자들의 길이
+ *           bAscii (BYTE) - 누른 키
+ *  출력   : piLen (int*) - 글자들의 길이
+ *  반환   : BOOL - 내용이 바뀌었으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_GetOpenFileNameA() → w32_run_file_dialog() → HangulIME_EditBuffer()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → HangulIME_EditBuffer()
+ *  호출하는 곳 : SettingsAppTask(), w32_run_file_dialog(), WebBrowserTask()
+ *  호출하는 함수 : HangulIME_Commit(), SplitJong(), UpdateComposingInBuffer(), SplitJung(), Map2Beolsik(), HangulIME_UnicodeToKSX1001(), CombineJong(), CombineJung()
+ */
 BOOL HangulIME_EditBuffer( HANGUL_IME_STATE* st, char* pcBuf, int iMaxBufLen,
                            int* piLen, BYTE bAscii )
 {
@@ -367,6 +540,7 @@ BOOL HangulIME_EditBuffer( HANGUL_IME_STATE* st, char* pcBuf, int iMaxBufLen,
         if( *piLen > 0 )
         {
             // Delete 2-byte Hangul char or 1-byte ASCII char
+            // [비트] 마지막 두 바이트가 모두 비트 7이 1이면 한글 한 글자다. 두 바이트를 함께 지운다
             if( *piLen >= 2 && ( ( BYTE ) pcBuf[ *piLen - 1 ] & 0x80 ) &&
                 ( ( BYTE ) pcBuf[ *piLen - 2 ] & 0x80 ) )
             {

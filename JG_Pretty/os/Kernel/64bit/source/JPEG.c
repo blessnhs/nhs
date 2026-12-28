@@ -8,6 +8,15 @@
  * 2003/05/12 | optimized DCT ( 20-bits fixed point, etc...) -> line 407-464 ( by I.Tak. )
  * 2009/11/21 | optimized to RGB565 ( by kkamagui )
  */
+/**
+ *  파일 : JPEG.c
+ *
+ *  전체 기능 : JPEG 풀기 (기본 방식, baseline DCT만): 바탕화면 그림을 읽는 데 쓴다
+ *    원래는 Hajime Uchimura의 JPEGLS이고, MINT64 OS용으로 고친 것이다 (아래의 저작권 표시)
+ *    차례: JPEGInit()이 머리말을 읽는다 → JPEGDecode()가 작은 네모(MCU)마다 허프만 → 역양자화 → 역 DCT → 색 바꾸기를 한다
+ *
+ *  이 파일을 쓰는 곳 : SystemCall.c, USB/usb_video.c, Window.c
+ */
 #include "JPEG.h"
 
 // 지그재그 테이블 
@@ -25,7 +34,15 @@ int zigzag_table[]={
 
 // -------------------------- I/O ----------------------------
 
-// 버퍼에서 데이터를 반환하는 함수들
+/**
+ *  파일에서 1바이트 읽기
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *  반환   : unsigned char - 값
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGInit() → get_byte()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGInit() → get_byte()
+ *  호출하는 곳 : get_word(), get_bits(), jpeg_sof(), jpeg_dqt(), jpeg_dht(), jpeg_sos(), JPEGInit()
+ */
 unsigned char get_byte(JPEG *jpeg)
 {
     unsigned char c;
@@ -34,14 +51,37 @@ unsigned char get_byte(JPEG *jpeg)
     
     return c;
 }
+/**
+ *  파일에서 2바이트 읽기 (빅 엔디언)
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *  반환   : int - 값
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGInit() → jpeg_sof() → get_word()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGInit() → jpeg_sof() → get_word()
+ *  호출하는 곳 : jpeg_skip(), jpeg_sof(), jpeg_dri(), jpeg_dqt(), jpeg_dht(), jpeg_sos()
+ *  호출하는 함수 : get_byte()
+ */
 int get_word(JPEG *jpeg)
 {
     unsigned char h,l;
     h = get_byte(jpeg);
     l = get_byte(jpeg);
+    // [비트] 먼저 온 바이트가 위 8비트다
     return (h<<8)|l;
 }
 
+/**
+ *  압축된 데이터에서 비트를 꺼내기
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *           bit (int) - 꺼낼 비트 수
+ *  반환   : unsigned short - 값
+ *           0xFF 뒤에 채워 넣은 0x00은 버린다
+ *  콜스택 : 부트로더 → START → Main() → … → JPEGDecode() → jpeg_decode_mcu() → jpeg_decode_huff() → jpeg_huff_decode() → get_bits()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGDecode() → jpeg_decode_mcu() → jpeg_decode_huff() → jpeg_huff_decode() → get_bits()
+ *  호출하는 곳 : jpeg_huff_decode(), jpeg_get_value()
+ *  호출하는 함수 : get_byte()
+ */
 unsigned short get_bits(JPEG *jpeg,int bit)
 {
     unsigned char  c;
@@ -57,9 +97,11 @@ unsigned short get_bits(JPEG *jpeg,int bit)
         if(c == 0xFF) {  // 마커 오류를 방지를 위해 FF - FF 00 는 제거
             get_byte(jpeg);
         }
+        // [비트] 새 바이트를 아래에 이어 붙인다
         buff = (buff << 8) | c;
         remain += 8;
     }
+    // [비트] 가장 먼저 들어온 비트들이 위에 있다. 남은 자리만큼 밀어 내리고 필요한 비트만 남긴다
     ret = (unsigned short)(buff>>(remain - bit))&((1<<bit)-1);
     remain -= bit;
 
@@ -71,7 +113,16 @@ unsigned short get_bits(JPEG *jpeg,int bit)
 
 // ------------------------ JPEG 세그먼트 구현 -----------------
 
-// 지원하지 않는 것은 버퍼에서 제외
+/**
+ *  지원하지 않는 것은 버퍼에서 제외
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGInit() → jpeg_skip()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGInit() → jpeg_skip()
+ *  호출하는 곳 : JPEGInit()
+ *  호출하는 함수 : get_word()
+ */
 void jpeg_skip(JPEG *jpeg)
 {
     unsigned w;
@@ -79,7 +130,16 @@ void jpeg_skip(JPEG *jpeg)
     jpeg->data_index += w;
 }
 
-// start of frame
+/**
+ *  SOF: 그림의 크기와 색 성분(밝기, 색)의 정보 읽기
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *  반환   : int - 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGInit() → jpeg_sof()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGInit() → jpeg_sof()
+ *  호출하는 곳 : JPEGInit()
+ *  호출하는 함수 : get_word(), get_byte()
+ */
 int jpeg_sof(JPEG *jpeg)
 {
     unsigned char c,n;
@@ -99,6 +159,7 @@ int jpeg_sof(JPEG *jpeg)
 
         c = get_byte(jpeg);
         jpeg->compo_sample[i] = c;
+        // [비트] 위 4비트 = 가로 배수, 아래 4비트 = 세로 배수
         h = (c>>4) & 0x0F;
         v =  c     & 0x0F;
 
@@ -107,6 +168,7 @@ int jpeg_sof(JPEG *jpeg)
         if(jpeg->max_v < v)
             jpeg->max_v = v;
         
+        // [비트] 위 4비트 = 가로 배수, 아래 4비트 = 세로 배수
         jpeg->compo_h[i] = (c>>4)&0x0F;
         jpeg->compo_v[i] = c & 0x0F;
 
@@ -115,14 +177,32 @@ int jpeg_sof(JPEG *jpeg)
     return 0;
 }
 
-// data restart interval
+/**
+ *  DRI: 몇 네모마다 처음부터 다시 시작하는지 읽기
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGInit() → jpeg_dri()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGInit() → jpeg_dri()
+ *  호출하는 곳 : JPEGInit()
+ *  호출하는 함수 : get_word()
+ */
 void jpeg_dri(JPEG *jpeg)
 {
     get_word(jpeg);
     jpeg->interval = get_word(jpeg);
 }
 
-// define quantize table
+/**
+ *  DQT: 양자화 표(나눈 수) 읽기
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *  반환   : int - 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGInit() → jpeg_dqt()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGInit() → jpeg_dqt()
+ *  호출하는 곳 : JPEGInit()
+ *  호출하는 함수 : get_word(), get_byte()
+ */
 int jpeg_dqt(JPEG *jpeg)
 {
     unsigned char c;
@@ -134,15 +214,18 @@ int jpeg_dqt(JPEG *jpeg)
         
         c = get_byte(jpeg);
         size--;
+        // [비트] 아래 3비트 = 표 번호
         j = c & 7;
         if(j > jpeg->n_dqt)
             jpeg->n_dqt = j;
 
+        // [비트] 위 비트가 0이 아니면 2바이트짜리 표다. 위 8비트만 쓴다
         if((c>>3)){
             // 16 bit DQT
             for(i=0;i<64;i++){
                 v = get_word(jpeg);
                 size-=2;
+                // [비트] 8비트 내린다 (256으로 나눈 몫)
                 jpeg->dqt[j][ i ] = (v>>8);
             }
         }
@@ -158,7 +241,16 @@ int jpeg_dqt(JPEG *jpeg)
     return 0;
 }
 
-// define huffman table
+/**
+ *  DHT: 허프만 표 읽기 (길이마다의 글자 수로 코드를 만든다)
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *  반환   : int - 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGInit() → jpeg_dht()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGInit() → jpeg_dht()
+ *  호출하는 곳 : JPEGInit()
+ *  호출하는 함수 : get_word(), get_byte()
+ */
 int jpeg_dht(JPEG *jpeg)
 {
     unsigned tc,th;
@@ -174,6 +266,7 @@ int jpeg_dht(JPEG *jpeg)
     {
         val = get_byte(jpeg);
         
+        // [비트] 위 4비트 = 종류(0 DC, 1 AC), 아래 4비트 = 표 번호
         tc = (val>>4) & 0x0F; // 테이블 클래스(DC/AC 성분 선택)
         th =  val     & 0x0F; // 테이블 헤더(몇 번째 플레인인가?)
 
@@ -204,6 +297,7 @@ int jpeg_dht(JPEG *jpeg)
             if(k>=num)
                 break;
             do{
+                // [비트] 코드의 길이가 한 비트 늘어나면 왼쪽으로 민다
                 code = code << 1;
                 i++;
             }while(table->size[k] != i);
@@ -217,7 +311,16 @@ int jpeg_dht(JPEG *jpeg)
     return 0;
 }
 
-// start of scan
+/**
+ *  SOS: 어느 성분이 어느 허프만 표를 쓰는지 읽기. 이 뒤부터 압축된 데이터다
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGInit() → jpeg_sos()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGInit() → jpeg_sos()
+ *  호출하는 곳 : JPEGInit()
+ *  호출하는 함수 : get_word(), get_byte()
+ */
 void jpeg_sos(JPEG *jpeg)
 {
     int i;
@@ -232,6 +335,7 @@ void jpeg_sos(JPEG *jpeg)
         jpeg->scan_id[i] = c;
 
         c = get_byte(jpeg);
+        // [비트] 위 4비트 = DC 표 번호, 아래 4비트 = AC 표 번호
         jpeg->scan_dc[i] = c >> 4;   // DC Huffman Table
         jpeg->scan_ac[i] = c & 0x0F; // AC Huffman Table
     }
@@ -245,7 +349,17 @@ void jpeg_idct_init(void);
 
 /**
  *  JPEG 이미지 파일의 전체가 담긴 파일 버퍼와 크기를 이용해서 JPEG 자료구조를 초기화
- *      파일 버퍼의 내용을 분석하여 이미지 전체의 크기와 기타 정보를 JPEG 자료구조에 삽입 
+ *
+ *  기능   : 파일 버퍼의 내용을 분석하여 이미지 전체의 크기와 기타 정보를 JPEG 자료구조에 삽입
+ *           머리말을 읽어 그림의 크기와 표들을 자료구조에 넣는다. 뒤이어 jpeg->width와 height만큼 메모리를 준비하고 JPEGDecode()를 부른다
+ *  입력   : pbFileBuffer (BYTE*) - 파일 전체
+ *           dwFileSize (DWORD) - 파일의 크기
+ *  출력   : jpeg (JPEG*) - 채울 자료구조
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGInit()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGInit()
+ *  호출하는 곳 : ProcessSystemCall(), decode_mjpeg_frame(), DrawBackgroundImage()
+ *  호출하는 함수 : jpeg_idct_init(), get_byte(), jpeg_sof(), jpeg_dht(), jpeg_dqt(), jpeg_dri(), jpeg_sos(), jpeg_skip()
  */
 BOOL JPEGInit(JPEG *jpeg, BYTE* pbFileBuffer, DWORD dwFileSize)
 {
@@ -322,7 +436,15 @@ BOOL JPEGInit(JPEG *jpeg, BYTE* pbFileBuffer, DWORD dwFileSize)
 
 // MCU decode
 
-// 디코딩
+/**
+ *  풀기 준비: 성분마다의 배수와 표를 찾아 네모(MCU)의 크기를 정한다
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *  반환   : int - 0이면 성공
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGDecode() → jpeg_decode_init()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGDecode() → jpeg_decode_init()
+ *  호출하는 곳 : JPEGDecode()
+ */
 int jpeg_decode_init(JPEG *jpeg)
 {
     int i,j;
@@ -356,7 +478,19 @@ int jpeg_decode_init(JPEG *jpeg)
     return 0;
 }
 
-// 허프만 1 코드 디코딩
+/**
+ *  허프만 1 코드 디코딩
+ *
+ *  기능   : 한 비트씩 더 읽으며 표에 있는 코드와 비교한다
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *           tc (int) - 종류 (0 DC, 1 AC)
+ *           th (int) - 표 번호
+ *  반환   : int - 풀린 값, 없으면 음수
+ *  콜스택 : 부트로더 → START → Main() → … → DrawBackgroundImage() → JPEGDecode() → jpeg_decode_mcu() → jpeg_decode_huff() → jpeg_huff_decode()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGDecode() → jpeg_decode_mcu() → jpeg_decode_huff() → jpeg_huff_decode()
+ *  호출하는 곳 : jpeg_decode_huff()
+ *  호출하는 함수 : get_bits()
+ */
 int jpeg_huff_decode(JPEG *jpeg,int tc,int th)
 {
     HUFF *h = &(jpeg->huff[tc][th]);
@@ -371,6 +505,7 @@ int jpeg_huff_decode(JPEG *jpeg,int tc,int th)
         if(v < 0){
             return v;
         }
+        // [비트] 한 비트를 더 읽어 코드의 끝에 붙인다
         code = (code << 1) | v;
 
         while(h->size[k] == size){
@@ -387,6 +522,15 @@ int jpeg_huff_decode(JPEG *jpeg,int tc,int th)
 // 역 DCT
 int base_img[64][64];
 
+/**
+ *  역 DCT에 쓸 기본 그림 64장을 미리 만들어 두기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGInit() → jpeg_idct_init()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGInit() → jpeg_idct_init()
+ *  호출하는 곳 : JPEGInit()
+ */
 void jpeg_idct_init(void)
 {
     int u, v, m, n;
@@ -404,6 +548,7 @@ void jpeg_idct_init(void)
                 i = 4;
             for (m = 0; m < 8; m++){
                 tmpm[m] = cost[i]; // 컬럼 Cos 값
+                // [비트] 각도를 32로 나눈 나머지 (한 바퀴 = 32)
                 i=(i+d)&31;
             }
         }
@@ -414,12 +559,14 @@ void jpeg_idct_init(void)
                     i=4;
                 for (n = 0; n < 8; n++){
                     tmpn[n] = cost[i]; // Row Cos 값
+                    // [비트] 각도를 32로 나눈 나머지 (한 바퀴 = 32)
                     i=(i+d)&31;
                 }
             }
             // 확장하여 기본 이미지 생성
             for (m = 0; m < 8; m++) {
                 for (n = 0; n < 8; n++) {
+                    // [비트] 고정 소수점(15비트)의 곱이라 15비트를 밀어 되돌린다
                     base_img[u * 8 + v][m * 8 + n] = (tmpm[m] * tmpn[n])>>15;
                 }
             }
@@ -428,6 +575,16 @@ void jpeg_idct_init(void)
     return;
 }
 
+/**
+ *  역 DCT: 계수마다 기본 그림을 곱해 더해 8x8 픽셀을 되살리기. 계수가 0이면 건너뛴다
+ *
+ *  입력   : block (int*) - 계수 64개
+ *  출력   : dest (int*) - 픽셀 64개
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGDecode() → jpeg_decode_mcu() → jpeg_idct()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGDecode() → jpeg_decode_mcu() → jpeg_idct()
+ *  호출하는 곳 : jpeg_decode_mcu()
+ */
 void jpeg_idct(int *block, int *dest)
 {
     int i, j ,k;
@@ -445,11 +602,23 @@ void jpeg_idct(int *block, int *dest)
     }
     // 고정 소수점을 정수로 변환
     for (i = 0; i < 64; i++)
+        // [비트] 고정 소수점(17비트)을 정수로 되돌린다
         dest[i] >>= 17;
     return;
 }
 
-// 디코딩된 숫자를 반환
+/**
+ *  정한 비트 수의 값 읽기 (가장 위 비트가 0이면 음수)
+ *
+ *  기능   : 디코딩된 숫자를 반환
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *           size (int) - 비트 수
+ *  반환   : int - 값
+ *  콜스택 : 부트로더 → START → Main() → … → DrawBackgroundImage() → JPEGDecode() → jpeg_decode_mcu() → jpeg_decode_huff() → jpeg_get_value()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGDecode() → jpeg_decode_mcu() → jpeg_decode_huff() → jpeg_get_value()
+ *  호출하는 곳 : jpeg_decode_huff()
+ *  호출하는 함수 : get_bits()
+ */
 int jpeg_get_value(JPEG *jpeg,int size) {
     int val = 0;
     if(size == 0)
@@ -457,14 +626,25 @@ int jpeg_get_value(JPEG *jpeg,int size) {
     else
     {
         val = get_bits(jpeg,size);
+        // [비트] 가장 위 비트가 0이면 음수다. 2의 거듭제곱을 빼서 되돌린다
         if (!(val & (1<<(size-1))))
             val = val - (1 << size) + 1;
     }
     return val;
 }
 
-// ---- 블록 디코딩 ---
-// 허프만 디코딩 + 역양자화 + 역 지그재그 
+/**
+ *  8x8 네모 하나의 계수를 풀고, 양자화 표를 곱하고, 지그재그 순서를 되돌리기
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *           scan (int) - 색 성분의 번호 (0 = 밝기, 1과 2 = 색)
+ *  출력   : block (int*) - 계수 64개
+ *  반환   : int - 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGDecode() → jpeg_decode_mcu() → jpeg_decode_huff()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGDecode() → jpeg_decode_mcu() → jpeg_decode_huff()
+ *  호출하는 곳 : jpeg_decode_mcu()
+ *  호출하는 함수 : jpeg_huff_decode(), jpeg_get_value()
+ */
 int jpeg_decode_huff(JPEG *jpeg,int scan,int *block)
 {
     int size, val, run, index;
@@ -490,6 +670,7 @@ int jpeg_decode_huff(JPEG *jpeg,int scan,int *block)
             break;
         
         // RLE
+        // [비트] 위 4비트 = 건너뛸 0의 수, 아래 4비트 = 이어지는 값의 비트 수
         run  = (size>>4)&0xF;
         size = size & 0x0F;
         
@@ -511,8 +692,21 @@ int jpeg_decode_huff(JPEG *jpeg,int scan,int *block)
     return 0;
 }
 
-// 블록 복원
-// 리셈플링
+/**
+ *  8x8 네모를 성분의 배수에 맞춰 늘려 붙이기
+ *
+ *  입력   : src (int*) - 8x8 픽셀
+ *           width (int) - dest의 가로 크기
+ *           x0 (int) - 왼쪽
+ *           y0 (int) - 위쪽
+ *           x1 (int) - 오른쪽
+ *           y1 (int) - 아래쪽
+ *  출력   : dest (int*) - 붙일 곳
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGDecode() → jpeg_decode_mcu() → jpeg_mcu_bitblt()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGDecode() → jpeg_decode_mcu() → jpeg_mcu_bitblt()
+ *  호출하는 곳 : jpeg_decode_mcu()
+ */
 void jpeg_mcu_bitblt(int *src,int *dest,int width,
                      int x0,int y0,int x1,int y1)
 {
@@ -532,7 +726,16 @@ void jpeg_mcu_bitblt(int *src,int *dest,int width,
     }
 }
 
-// MCU 한 개를 변환
+/**
+ *  네모(MCU) 하나를 풀기: 성분마다 필요한 8x8 네모를 모두 푼다
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *  반환   : int - 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGDecode() → jpeg_decode_mcu()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGDecode() → jpeg_decode_mcu()
+ *  호출하는 곳 : JPEGDecode()
+ *  호출하는 함수 : jpeg_decode_huff(), jpeg_idct(), jpeg_mcu_bitblt()
+ */
 int jpeg_decode_mcu(JPEG *jpeg)
 {
     int scan,val;
@@ -571,7 +774,18 @@ int jpeg_decode_mcu(JPEG *jpeg)
     return 0;
 }
 
-// YCrCb => RGB 변환
+/**
+ *  밝기와 색(YCbCr)을 빨강, 초록, 파랑으로 바꿔 그림에 넣기
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *           h (int) - 가로로 몇 번째 네모
+ *           v (int) - 세로로 몇 번째 네모
+ *  출력   : rgb (COLOR*) - 그림 전체
+ *  반환   : int - 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGDecode() → jpeg_decode_yuv()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGDecode() → jpeg_decode_yuv()
+ *  호출하는 곳 : JPEGDecode()
+ */
 int jpeg_decode_yuv(JPEG *jpeg,int h,int v,COLOR *rgb)
 {
     int x0,y0,x,y,x1,y1;
@@ -608,12 +822,15 @@ int jpeg_decode_yuv(JPEG *jpeg,int h,int v,COLOR *rgb)
             V = pv[ k ];
             
             R = 128 + ((Y*0x1000 + V*0x166E) / 4096) * 1300 / 1000;
+            // [비트] 0~255를 벗어나면: 음수는 위 8비트가 0xFF라 XOR하면 0, 너무 크면 0xFF가 된다
             R = (R & 0xffffff00) ? (R >> 24) ^ 0xff : R;
 
             G = 128 + ((Y*0x1000 - V*0x0B6C) / 4096) * 1300 / 1000;
+            // [비트] 위와 같다
             G = (G & 0xffffff00) ? (G >> 24) ^ 0xff : G;
             
             B = 128 + ((Y*0x1000 - V*4 + U*0x1C59) / 4096) * 1300 / 1000;
+            // [비트] 위와 같다
             B = (B & 0xffffff00) ? (B >> 24) ^ 0xff : B;
             
             // RGB888 -> RGB565로 변환
@@ -625,6 +842,14 @@ int jpeg_decode_yuv(JPEG *jpeg,int h,int v,COLOR *rgb)
 
 /**
  *  JPEG 자료구조에 저장된 정보를 이용하여 디코딩한 결과를 출력 버퍼에 저장
+ *
+ *  입력   : jpeg (JPEG*) - 풀기에 쓰는 자료구조
+ *  출력   : pstOutputBuffer (COLOR*) - 그림 (가로 x 세로 픽셀). 미리 준비해 두어야 한다
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → JPEGDecode()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → JPEGDecode()
+ *  호출하는 곳 : ProcessSystemCall(), decode_mjpeg_frame(), DrawBackgroundImage()
+ *  호출하는 함수 : jpeg_decode_init(), jpeg_decode_mcu(), jpeg_decode_yuv()
  */
 BOOL JPEGDecode(JPEG *jpeg,COLOR* pstOutputBuffer)
 {
@@ -656,6 +881,7 @@ BOOL JPEGDecode(JPEG *jpeg,COLOR* pstOutputBuffer)
                 
                 // RST 마커를 제외(FF hoge)
                 // hoge 뒤에 붙은 FF도 제외
+                // [비트] 비트 수를 8의 배수로 맞춰 바이트의 경계로 옮긴다 (아래 3비트만큼 버린다)
                 jpeg->bit_remain -= (jpeg->bit_remain & 7);
                 jpeg->bit_remain -= 8;
                 

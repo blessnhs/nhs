@@ -5,6 +5,15 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   윈도우 매니저에 관련된 함수를 정의한 소스 파일
  */
+/**
+ *  파일 : WindowManagerTask.c
+ *
+ *  전체 기능 : 창 관리자 태스크: 마우스와 키보드의 입력을 알맞은 창에 보내고, 창들이 부탁한 화면 그리기를 한다
+ *    끝나지 않는 반복: 마우스 처리 → 키보드 처리 → 화면 그리기. 할 일이 없으면 1ms 쉰다
+ *    이 태스크가 멈추면 화면이 굳는다. 그래서 살아 있다는 신호(DebugLog_HeartbeatWM)를 계속 남긴다
+ *
+ *  이 파일을 쓰는 곳 : ConsoleShell.c, Main.c
+ */
  
 #include "MultiProcessor.h"
 #include "Utility.h"
@@ -27,6 +36,13 @@
 #include "AUDIO/hda.h"
 /**
  *  윈도우 매니저 태스크
+ *
+ *  기능   : 창 시스템을 준비하고, 작업 표시줄 태스크를 만든 뒤, 끝나지 않는 반복에 들어간다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager()
+ *  호출하는 곳 : StartConsoleShell(), Main()
+ *  호출하는 함수 : InitializeGUISystem(), GetCursorPosition(), MoveCursor(), UEFIBootTraceMark(), GetUEFIBootInfo(), GetTickCount(), UEFIBootTraceDigit(), CreateTask(), ApplicationPanelGUITask()(주소를 넘김), GetAPICID() 외 8개
  */
 void StartWindowManager( void )
 {
@@ -48,6 +64,7 @@ void StartWindowManager( void )
     if( GetTickCount() == 0 ) UEFIBootTraceDigit( GetUEFIBootInfo(), 16, 48, 0, 0x00FFFFFFU );
 
     // 애플리케이션 패널 태스크를 실행
+    // [비트] 시스템 태스크, 스레드, 낮은 우선순위
     if( CreateTask( TASK_FLAGS_SYSTEM | TASK_FLAGS_THREAD | TASK_FLAGS_LOW, 0, 0,
             ( QWORD ) ApplicationPanelGUITask, GetAPICID() ) != NULL )
         UEFIBootTraceMark( GetUEFIBootInfo(), 0xE );
@@ -96,7 +113,14 @@ void StartWindowManager( void )
 
 /**
  *  [FIX] 버튼 이벤트는 유실되면 "클릭이 안 먹는" 현상이 되므로, 윈도우 이벤트 큐가 가득 찼을 때
- *  잠깐 재시도한다. (이동 이벤트는 다음 이동으로 대체되므로 재시도하지 않음)
+ *
+ *  기능   : 잠깐 재시도한다. (이동 이벤트는 다음 이동으로 대체되므로 재시도하지 않음)
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           pstEvent (const EVENT*) - 버튼 이벤트
+ *  반환   : BOOL - 넣었으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → SendButtonEventToWindow()
+ *  호출하는 곳 : ProcessMouseData()
+ *  호출하는 함수 : SendEventToWindow(), IsWindowExist(), Sleep()
  */
 static BOOL SendButtonEventToWindow( QWORD qwWindowID, const EVENT* pstEvent )
 {
@@ -115,6 +139,14 @@ static BOOL SendButtonEventToWindow( QWORD qwWindowID, const EVENT* pstEvent )
 
 /**
  *  수신된 마우스 데이터를 처리
+ *
+ *  기능   : 쌓인 마우스 자료를 한꺼번에 모아 커서를 한 번만 옮긴 뒤, 버튼과 휠을 처리한다
+ *           제목 줄의 버튼(닫기, 크기, 최대화, 최소화), 창 옮기기, 모서리를 끌어 크기 바꾸기는 여기서 처리하고, 나머지는 커서 아래의 창에 보낸다
+ *  입력   : 없음
+ *  반환   : BOOL - 처리한 것이 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData()
+ *  호출하는 곳 : StartWindowManager()
+ *  호출하는 함수 : GetWindowManager(), GetCursorPosition(), GetRectangleWidth(), GetRectangleHeight(), GetMouseDataFromMouseQueueWheel(), Power_OnInput(), UserSettings_ScaleMouse(), MoveCursor(), FindWindowByPoint(), GetBlockingWindow() 외 19개
  */
 BOOL ProcessMouseData( void )
 {
@@ -170,6 +202,7 @@ BOOL ProcessMouseData( void )
         iTotalWheel += iWheel;
         if( g_stUserSettings.iMouseSwap )
         {
+            // [비트] 왼손잡이 설정: 왼쪽 버튼 비트와 오른쪽 버튼 비트의 자리를 바꾼다
             bButtonStatus = ( bButtonStatus & ~( MOUSE_LBUTTONDOWN | MOUSE_RBUTTONDOWN ) ) |
                             ( ( bButtonStatus & MOUSE_LBUTTONDOWN ) ? MOUSE_RBUTTONDOWN : 0 ) |
                             ( ( bButtonStatus & MOUSE_RBUTTONDOWN ) ? MOUSE_LBUTTONDOWN : 0 );
@@ -190,6 +223,7 @@ BOOL ProcessMouseData( void )
             iTotalDY += iRelativeY;
         }
 
+        // [비트] 앞의 상태와 XOR하면 바뀐 버튼의 비트만 1로 남는다
         bChangedButton = pstWindowManager->bPreviousButtonStatus ^ bButtonStatus;
         if( bChangedButton != 0 )
             break;
@@ -222,6 +256,7 @@ BOOL ProcessMouseData( void )
     qwWindowIDUnderMouse = FindWindowByPoint( iMouseX, iMouseY );
 
     // 확인 창이 답을 기다리는 동안 그 프로그램의 다른 창을 누르면 확인 창을 앞으로 가져온다
+    // [비트] 바뀐 버튼 가운데 지금 눌려 있는 것 = 방금 누른 버튼
     if( bChangedButton & bButtonStatus & ( MOUSE_LBUTTONDOWN | MOUSE_RBUTTONDOWN ) )
     {
         if( GetBlockingWindow( qwWindowIDUnderMouse ) != WINDOW_INVALIDID )
@@ -237,6 +272,7 @@ BOOL ProcessMouseData( void )
     // 전송
     //--------------------------------------------------------------------------
     // 마우스 왼쪽 버튼에 변화가 생긴 경우 처리
+    // [비트] 왼쪽 버튼이 바뀌었으면, 눌린 것인지 뗀 것인지 본다
     if( bChangedButton & MOUSE_LBUTTONDOWN )
     {
         // 왼쪽 버튼이 눌린 경우 처리
@@ -370,6 +406,7 @@ BOOL ProcessMouseData( void )
         }
     }            
     // 마우스 오른쪽 버튼에 변화가 생긴 경우 처리
+    // [비트] 오른쪽 버튼이 바뀌었으면, 눌린 것인지 뗀 것인지 본다
     else if( bChangedButton & MOUSE_RBUTTONDOWN )
     {
         // 오른쪽 버튼이 눌린 경우 처리
@@ -393,6 +430,7 @@ BOOL ProcessMouseData( void )
         }
     }
     // 마우스 가운데 버튼에 변화가 생긴 경우 처리
+    // [비트] 가운데 버튼이 바뀌었으면, 눌린 것인지 뗀 것인지 본다
     else if( bChangedButton & MOUSE_MBUTTONDOWN )
     {
         // 가운데 버튼이 눌린 경우 처리
@@ -504,12 +542,23 @@ static BOOL gs_bKeyHeld = FALSE;
 static QWORD gs_qwNextRepeat = 0;
 static QWORD gs_qwRepeatWindow = 0;
 
+/**
+ *  누르고 있는 키 기억하기 (키 반복에 쓴다)
+ *
+ *  입력   : pstKey (const KEY_DATA*) - 받은 키
+ *  반환   : BOOL - 창에 보낼 키면 TRUE, 키보드가 스스로 반복한 것이면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessKeyData() → TrackHeldKey()
+ *  호출하는 곳 : ProcessKeyData()
+ *  호출하는 함수 : GetTickCount(), GetTopWindowID()
+ */
 static BOOL TrackHeldKey( const KEY_DATA* pstKey )
 {
     BYTE ch = pstKey->bASCIICode;
+    // [비트] 비트 7(뗌 표시)을 뺀 스캔 코드가 같고, 확장 키 표시도 같으면 같은 키다
     BOOL bSame = gs_bKeyHeld && ( pstKey->bScanCode & 0x7F ) == ( gs_stHeldKey.bScanCode & 0x7F ) &&
                  ( ( pstKey->bFlags ^ gs_stHeldKey.bFlags ) & KEY_FLAGS_EXTENDEDKEY ) == 0;
 
+    // [비트] 눌림 비트가 0이면 뗀 것이다
     if( ( pstKey->bFlags & KEY_FLAGS_DOWN ) == 0 )
     {
         if( bSame ) gs_bKeyHeld = FALSE;
@@ -529,6 +578,16 @@ static BOOL TrackHeldKey( const KEY_DATA* pstKey )
     return TRUE;
 }
 
+/**
+ *  누르고 있는 키를 설정한 속도로 반복하기
+ *
+ *  입력   : 없음
+ *  출력   : pstKey (KEY_DATA*) - 반복할 키
+ *  반환   : BOOL - 반복할 때가 되었으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessKeyData() → RepeatHeldKey()
+ *  호출하는 곳 : ProcessKeyData()
+ *  호출하는 함수 : GetTickCount(), GetTopWindowID()
+ */
 static BOOL RepeatHeldKey( KEY_DATA* pstKey )
 {
     QWORD qwNow = GetTickCount();
@@ -548,6 +607,13 @@ static BOOL RepeatHeldKey( KEY_DATA* pstKey )
 
 /**
  *  수신된 키 데이터를 처리
+ *
+ *  기능   : 한/영 키와 Shift+Space(한글 전환), Alt+Tab(창 바꾸기), Alt+F4(닫기)는 여기서 처리하고, 나머지는 맨 앞의 창에 보낸다
+ *  입력   : 없음
+ *  반환   : BOOL - 처리한 것이 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessKeyData()
+ *  호출하는 곳 : StartWindowManager()
+ *  호출하는 함수 : GetKeyFromKeyQueue(), RepeatHeldKey(), TrackHeldKey(), Power_OnInput(), HangulIME_Toggle(), SwitchToNextWindow(), GetTopWindowID(), GetBackgroundWindowID(), GetPannelButtondWindowId(), SetWindowEvent() 외 2개
  */
 BOOL ProcessKeyData( void )
 {
@@ -569,6 +635,7 @@ BOOL ProcessKeyData( void )
     }
 
     // 화면이 꺼져 있을 때의 키는 화면을 켜기만 한다
+    // [비트] 눌림 비트가 1인가
     if( Power_OnInput( ( stKeyData.bFlags & KEY_FLAGS_DOWN ) != 0 ) )
     {
         return TRUE;
@@ -578,19 +645,23 @@ BOOL ProcessKeyData( void )
     if( stKeyData.bASCIICode == KEY_LALT || stKeyData.bScanCode == 0x38 )
     {
         // 확장 스캔코드(0xE0 0x38) = Right Alt -> 한/영 전환
+        // [비트] 확장 표시(0xE0)가 붙은 Alt = 오른쪽 Alt = 한/영 키
         if( ( stKeyData.bFlags & KEY_FLAGS_EXTENDEDKEY ) && ( stKeyData.bFlags & KEY_FLAGS_DOWN ) )
         {
             HangulIME_Toggle();
             return TRUE;
         }
+        // [비트] 눌림 비트로 Alt를 누르고 있는지 기억한다
         s_bAltDown = ( stKeyData.bFlags & KEY_FLAGS_DOWN ) ? TRUE : FALSE;
     }
     else if( stKeyData.bASCIICode == KEY_LSHIFT || stKeyData.bASCIICode == KEY_RSHIFT )
     {
+        // [비트] 눌림 비트로 Shift를 누르고 있는지 기억한다
         s_bShiftDown = ( stKeyData.bFlags & KEY_FLAGS_DOWN ) ? TRUE : FALSE;
     }
 
     // 전용 한/영 키(0x72) 또는 Shift+Space -> 2벌식 한글 IME 전환
+    // [비트] 눌림 비트가 1일 때만 (뗄 때는 하지 않는다)
     if( ( stKeyData.bFlags & KEY_FLAGS_DOWN ) &&
         ( stKeyData.bScanCode == 0x72 ||
           ( s_bShiftDown && stKeyData.bASCIICode == ' ' ) ) )
@@ -600,6 +671,7 @@ BOOL ProcessKeyData( void )
     }
 
     // Alt + Tab -> 열린 윈도우 순환 전환
+    // [비트] KEY_FLAGS_DOWN 표시가 있는지 확인한다
     if( s_bAltDown && ( stKeyData.bFlags & KEY_FLAGS_DOWN ) && stKeyData.bASCIICode == KEY_TAB )
     {
         SwitchToNextWindow();
@@ -628,6 +700,13 @@ BOOL ProcessKeyData( void )
 
 /**
  *  이벤트 큐에 수신된 이벤트 처리
+ *
+ *  기능   : 쌓인 "그려 달라"는 부탁을 모아, 한쪽이 다른 쪽을 덮으면 하나로 합친 뒤 그린다
+ *  입력   : 없음
+ *  반환   : BOOL - 처리한 것이 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessEventQueueData()
+ *  호출하는 곳 : StartWindowManager()
+ *  호출하는 함수 : ReceiveEventFromWindowManagerQueue(), GetWindowArea(), SetRectangleData(), GetRectangleWidth(), GetRectangleHeight(), GetOverlappedRectangle(), memcmp(), memcpy(), ConvertRectClientToScreen(), RedrawWindowByArea()
  */
 BOOL ProcessEventQueueData( void )
 {
@@ -771,6 +850,13 @@ BOOL ProcessEventQueueData( void )
 
 /**
  *  비디오 메모리에 윈도우 크기 변경 표식을 출력하거나 출력된 표식을 삭제
+ *
+ *  입력   : pstArea (const RECT*) - 창의 영역
+ *           bShowMarker (BOOL) - TRUE면 네 모서리에 표식을 그리고, FALSE면 그 자리를 다시 그려 지운다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → DrawResizeMarker()
+ *  호출하는 곳 : StartWindowManager(), ProcessMouseData()
+ *  호출하는 함수 : GetWindowManager(), SetRectangleData(), InternalDrawRect(), RedrawWindowByArea()
  */
 void DrawResizeMarker( const RECT* pstArea, BOOL bShowMarker )
 {

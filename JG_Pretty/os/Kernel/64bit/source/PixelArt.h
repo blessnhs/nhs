@@ -1,3 +1,8 @@
+/**
+ *  파일 : PixelArt.h
+ *
+ *  전체 기능 : 도트 모험 테마의 그림(PixelArt.c)의 그림 번호와 함수
+ */
 #ifndef __PIXELART_H__
 #define __PIXELART_H__
 

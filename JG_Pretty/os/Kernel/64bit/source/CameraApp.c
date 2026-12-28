@@ -1,3 +1,9 @@
+/**
+ *  파일 : CameraApp.c
+ *
+ *  전체 기능 : USB 카메라 창: 카메라(UVC)의 영상을 보여 주고 사진(BMP)을 저장한다
+ *    카메라가 없으면 색 막대로 된 시험 영상을 보여 준다
+ */
 #include "CameraApp.h"
 #include "Window.h"
 #include "Graphics.h"
@@ -14,6 +20,19 @@
 #define CAM_VIEW_W      640
 #define CAM_VIEW_H      360
 
+/**
+ *  32비트 그림을 24비트 BMP 파일로 저장하기
+ *
+ *  입력   : vfsPath (const char*) - 파일 경로
+ *           rgb32 (const DWORD*) - 그림
+ *           w (int) - 가로 크기
+ *           h (int) - 세로 크기
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → SaveRGB32AsBMP()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → SaveRGB32AsBMP()
+ *  호출하는 곳 : CameraAppTask()
+ *  호출하는 함수 : AllocateMemory(), memset(), VFS_WriteFile(), FreeMemory()
+ */
 static BOOL SaveRGB32AsBMP( const char* vfsPath, const DWORD* rgb32, int w, int h )
 {
     if( !vfsPath || !rgb32 || w <= 0 || h <= 0 ) return FALSE;
@@ -46,6 +65,7 @@ static BOOL SaveRGB32AsBMP( const char* vfsPath, const DWORD* rgb32, int w, int 
         for( int x = 0 ; x < w ; x++ )
         {
             DWORD c = srcRow[ x ];
+            // [비트] 색을 한 바이트씩 꺼낸다. BMP는 파랑, 초록, 빨강 순서다
             dstRow[ x * 3 + 0 ] = ( BYTE )( c & 0xFF );         // B
             dstRow[ x * 3 + 1 ] = ( BYTE )( ( c >> 8 ) & 0xFF );// G
             dstRow[ x * 3 + 2 ] = ( BYTE )( ( c >> 16 ) & 0xFF );// R
@@ -57,7 +77,18 @@ static BOOL SaveRGB32AsBMP( const char* vfsPath, const DWORD* rgb32, int w, int 
     return ok;
 }
 
-// Smooth 60fps SMPTE HD Color-Bar & Sweep Signal (when no physical UVC camera is plugged in)
+/**
+ *  시험 영상 한 장 그리기: 색 막대와 지나가는 줄
+ *
+ *  입력   : w (int) - 가로 크기
+ *           h (int) - 세로 크기
+ *           frameNum (DWORD) - 몇 번째 장인지
+ *  출력   : buf (DWORD*) - 그림
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → RenderTestPatternFrame()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask() → RenderTestPatternFrame()
+ *  호출하는 곳 : CameraAppTask()
+ */
 static void RenderTestPatternFrame( DWORD* buf, int w, int h, DWORD frameNum )
 {
     static const DWORD kBars[ 8 ] = {
@@ -101,6 +132,17 @@ static void RenderTestPatternFrame( DWORD* buf, int w, int h, DWORD frameNum )
     }
 }
 
+/**
+ *  카메라 창 태스크: 창을 만들고, 닫을 때까지 영상을 받아 보여 준다
+ *
+ *  기능   : 버튼: 영상 멈춤/다시 시작, 사진 저장, 카메라와 시험 영상 바꾸기
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] CameraAppTask()
+ *  등록된 표 : gs_vstPrograms
+ *  호출하는 함수 : IsGraphicMode(), AllocateMemory(), memset(), GetScreenArea(), GetRectangleWidth(), GetRectangleHeight(), CreateWindow(), FreeMemory(), SetRectangleData(), USB_Video_IsAvailable() 외 20개
+ */
 void CameraAppTask( void )
 {
     if( IsGraphicMode() == FALSE ) return;

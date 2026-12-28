@@ -8,6 +8,11 @@
  * 2003/05/12 | optimized DCT ( 20-bits fixed point, etc...) -> line 407-464 ( by I.Tak. )
  * 2009/11/21 | optimized to RGB565 ( by kkamagui )
  */
+/**
+ *  파일 : JPEG.h
+ *
+ *  전체 기능 : JPEG 풀기(JPEG.c)의 자료구조와 함수
+ */
 
 #ifndef __JPEG_H__
 #define __JPEG_H__

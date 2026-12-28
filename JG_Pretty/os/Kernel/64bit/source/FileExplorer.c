@@ -1,3 +1,12 @@
+/**
+ *  파일 : FileExplorer.c
+ *
+ *  전체 기능 : 커널에 들어 있는 파일 탐색기 (WinApps의 explorer.exe가 없을 때 쓴다)
+ *    왼쪽은 드라이브와 폴더 나무, 오른쪽은 파일 목록이다. 열기, 복사, 이동, 지우기, 새 폴더, 새 파일, USB 안전하게 빼기를 할 수 있다
+ *    창 하나의 상태는 모두 FE_STATE에 들어 있다. 무엇이 바뀌면 상태를 고치고 fe_draw()로 전부 다시 그린다
+ *
+ *  이 파일을 쓰는 곳 : Panel.c
+ */
 #include "FileExplorer.h"
 #include "FileViewer.h"
 #include "Window.h"
@@ -158,6 +167,18 @@ static void fe_draw( FE_STATE* st );
 static void fe_draw_progress_only( FE_STATE* st );
 static void fe_draw_ctx_menu_only( FE_STATE* st );
 
+/**
+ *  폴더 경로에 이름을 붙이기 ("C:/a" + "b" → "C:/a/b")
+ *
+ *  입력   : dirPath (const char*) - 폴더 경로
+ *           name (const char*) - 파일 이름
+ *           maxLen (int) - 받을 곳의 크기
+ *  출력   : outPath (char*) - 합친 경로
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_build_child_path()
+ *  호출하는 곳 : fe_insert_tree_children(), fe_open_or_view_selected(), fe_copy_selected(), fe_move_selected(), fe_paste_to_dir(), fe_create_new_dir_in(), fe_create_new_file_in(), fe_delete_selected() 외 2곳
+ *  호출하는 함수 : strlen(), memcpy()
+ */
 static void fe_build_child_path( const char* dirPath, const char* name, char* outPath, int maxLen )
 {
     int len = ( int ) strlen( dirPath );
@@ -172,6 +193,17 @@ static void fe_build_child_path( const char* dirPath, const char* name, char* ou
     outPath[ len + nlen ] = '\0';
 }
 
+/**
+ *  경로의 끝에 /가 없으면 붙이기
+ *
+ *  입력   : path (char*) - 경로
+ *           maxLen (int) - 받을 곳의 크기
+ *  출력   : path (char*) - 경로
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_ensure_trailing_slash()
+ *  호출하는 곳 : fe_insert_tree_children(), fe_open_folder(), fe_get_parent_dir(), fe_paste_to_dir(), fe_delete_path(), FileExplorerTask()
+ *  호출하는 함수 : strlen()
+ */
 static void fe_ensure_trailing_slash( char* path, int maxLen )
 {
     int len = ( int ) strlen( path );
@@ -182,6 +214,16 @@ static void fe_ensure_trailing_slash( char* path, int maxLen )
     }
 }
 
+/**
+ *  정렬할 때 a가 b보다 뒤인가 (폴더가 먼저, 그다음 이름 순서)
+ *
+ *  입력   : a (const VFS_DIRENTRY*) - 첫째 항목
+ *           b (const VFS_DIRENTRY*) - 둘째 항목
+ *  반환   : BOOL - 뒤면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → FileExplorerTask() → fe_refresh_volumes() → fe_refresh_dir() → fe_sort_entries() → fe_entry_after()
+ *  호출하는 곳 : fe_sort_entries()
+ *  호출하는 함수 : strcmp()
+ */
 static BOOL fe_entry_after( const VFS_DIRENTRY* a, const VFS_DIRENTRY* b )
 {
     if( ( a->isDir != 0 ) != ( b->isDir != 0 ) )
@@ -189,7 +231,17 @@ static BOOL fe_entry_after( const VFS_DIRENTRY* a, const VFS_DIRENTRY* b )
     return strcmp( a->name, b->name ) > 0;
 }
 
-// Folders first, then by name (shell sort: a folder can have thousands of files)
+/**
+ *  목록 정렬하기: 폴더 먼저, 그다음 이름 순서 (셸 정렬. 한 폴더에 파일이 수천 개일 수 있다)
+ *
+ *  입력   : entries (VFS_DIRENTRY*) - 항목들
+ *           count (int) - 항목의 수
+ *  출력   : entries (VFS_DIRENTRY*) - 항목들
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (콜백) LaunchTask() → FileExplorerTask() → fe_refresh_volumes() → fe_refresh_dir() → fe_sort_entries()
+ *  호출하는 곳 : fe_load_tree_children(), fe_refresh_dir()
+ *  호출하는 함수 : fe_entry_after()
+ */
 static void fe_sort_entries( VFS_DIRENTRY* entries, int count )
 {
     int gap, i, j;
@@ -208,6 +260,16 @@ static void fe_sort_entries( VFS_DIRENTRY* entries, int count )
 // =============================================================================
 // Expandable / Collapsible Directory Tree Helpers
 // =============================================================================
+/**
+ *  펼친 폴더 목록에서 찾기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           path (const char*) - 경로
+ *  반환   : int - 번호, 없으면 -1
+ *  콜스택 : 부트로더 → START → Main() → … → (콜백) LaunchTask() → FileExplorerTask() → fe_change_tree_expansion() → fe_set_expanded() → fe_find_expanded()
+ *  호출하는 곳 : fe_is_expanded(), fe_set_expanded()
+ *  호출하는 함수 : strcmp()
+ */
 static int fe_find_expanded( FE_STATE* st, const char* path )
 {
     int i;
@@ -219,11 +281,32 @@ static int fe_find_expanded( FE_STATE* st, const char* path )
     return -1;
 }
 
+/**
+ *  펼쳐 놓은 폴더인가
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           path (const char*) - 경로
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → (콜백) LaunchTask() → FileExplorerTask() → fe_refresh_volumes() → fe_rebuild_tree() → fe_is_expanded()
+ *  호출하는 곳 : fe_insert_tree_children(), fe_rebuild_tree()
+ *  호출하는 함수 : fe_find_expanded()
+ */
 static BOOL fe_is_expanded( FE_STATE* st, const char* path )
 {
     return fe_find_expanded( st, path ) >= 0;
 }
 
+/**
+ *  폴더를 펼친 것으로 또는 접은 것으로 기억하기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           path (const char*) - 경로
+ *           expand (BOOL) - TRUE면 펼침
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_change_tree_expansion() → fe_set_expanded()
+ *  호출하는 곳 : fe_collapse_tree_node(), fe_change_tree_expansion(), fe_navigate_to_tree_node(), fe_paste_to_dir(), fe_delete_path()
+ *  호출하는 함수 : fe_find_expanded(), strlen(), memcpy()
+ */
 static void fe_set_expanded( FE_STATE* st, const char* path, BOOL expand )
 {
     int idx = fe_find_expanded( st, path );
@@ -252,6 +335,16 @@ static void fe_set_expanded( FE_STATE* st, const char* path, BOOL expand )
     }
 }
 
+/**
+ *  나무의 한 줄 접기: 그 아래의 줄을 모두 뺀다
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           nodeIdx (int) - 나무에서의 줄 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_change_tree_expansion() → fe_collapse_tree_node()
+ *  호출하는 곳 : fe_change_tree_expansion(), fe_navigate_to_tree_node()
+ *  호출하는 함수 : fe_set_expanded()
+ */
 static void fe_collapse_tree_node( FE_STATE* st, int nodeIdx )
 {
     FE_TREE_NODE* node = &st->treeNodes[ nodeIdx ];
@@ -276,7 +369,17 @@ static void fe_collapse_tree_node( FE_STATE* st, int nodeIdx )
         st->treeScroll = 0;
 }
 
-// *entries: a buffer for FreeMemory(), NULL if the result is negative
+/**
+ *  폴더의 내용 읽기. 읽기 전과 뒤를 로그에 남긴다 (USB에서 멈추면 어디인지 알 수 있게)
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           path (const char*) - 경로
+ *  출력   : entries (VFS_DIRENTRY**) - 항목들. 다 쓰면 FreeMemory()로 돌려준다. 실패하면 NULL
+ *  반환   : int - 항목의 수, 실패하면 음수
+ *  콜스택 : 부트로더 → START → Main() → … → (콜백) LaunchTask() → FileExplorerTask() → fe_refresh_volumes() → fe_refresh_dir() → fe_list_directory()
+ *  호출하는 곳 : fe_load_tree_children(), fe_refresh_dir()
+ *  호출하는 함수 : sprintf(), fe_draw(), DebugLog_SetStage(), DebugLog_Write(), DebugLog_Flush(), GetTickCount(), VFS_ListDirAll(), xhci_read_diagnostics(), GetDynamicMemoryInformation()
+ */
 static int fe_list_directory( FE_STATE* st, const char* path, VFS_DIRENTRY** entries )
 {
     sprintf(st->statusMsg, "Reading %s...", path);
@@ -317,6 +420,20 @@ static void fe_insert_tree_children( FE_STATE* st, int volIdx, const char* paren
                                      int depth, int* insertAt,
                                      const VFS_DIRENTRY* entries, int count );
 
+/**
+ *  나무의 한 폴더 아래에 있는 폴더들을 읽어 넣기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           volIdx (int) - 드라이브 번호
+ *           parentPath (const char*) - 폴더 경로
+ *           depth (int) - 나무에서의 깊이 (드라이브 = 0)
+ *           insertAt (int*) - 넣을 줄 번호. 넣은 만큼 늘어난다
+ *  출력   : insertAt (int*) - 넣을 줄 번호. 넣은 만큼 늘어난다
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_change_tree_expansion() → fe_load_tree_children()
+ *  호출하는 곳 : fe_insert_tree_children(), fe_rebuild_tree(), fe_change_tree_expansion()
+ *  호출하는 함수 : fe_list_directory(), fe_sort_entries(), fe_insert_tree_children(), FreeMemory()
+ */
 static BOOL fe_load_tree_children( FE_STATE* st, int volIdx, const char* parentPath,
                                   int depth, int* insertAt )
 {
@@ -334,6 +451,22 @@ static BOOL fe_load_tree_children( FE_STATE* st, int volIdx, const char* parentP
     return count >= 0;
 }
 
+/**
+ *  읽은 폴더들을 나무에 줄로 넣기 (펼쳐 둔 폴더면 그 아래도 이어서 읽는다)
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           volIdx (int) - 드라이브 번호
+ *           parentPath (const char*) - 폴더 경로
+ *           depth (int) - 나무에서의 깊이 (드라이브 = 0)
+ *           insertAt (int*) - 넣을 줄 번호
+ *           entries (const VFS_DIRENTRY*) - 항목들
+ *           count (int) - 항목의 수
+ *  출력   : insertAt (int*) - 넣을 줄 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_navigate_to_tree_node() → fe_insert_tree_children()
+ *  호출하는 곳 : fe_load_tree_children(), fe_navigate_to_tree_node()
+ *  호출하는 함수 : memset(), fe_build_child_path(), fe_ensure_trailing_slash(), strlen(), memcpy(), fe_is_expanded(), fe_load_tree_children()
+ */
 static void fe_insert_tree_children( FE_STATE* st, int volIdx, const char* parentPath,
                                      int depth, int* insertAt,
                                      const VFS_DIRENTRY* entries, int count )
@@ -368,6 +501,15 @@ static void fe_insert_tree_children( FE_STATE* st, int volIdx, const char* paren
     }
 }
 
+/**
+ *  나무 전체를 처음부터 다시 만들기: 드라이브마다 한 줄, 펼친 폴더는 그 아래까지
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_refresh_volumes() → fe_rebuild_tree()
+ *  호출하는 곳 : fe_refresh_volumes(), fe_paste_to_dir(), fe_create_new_dir_in(), fe_delete_path()
+ *  호출하는 함수 : memset(), sprintf(), fe_is_expanded(), fe_load_tree_children()
+ */
 static void fe_rebuild_tree( FE_STATE* st )
 {
     st->treeCount = 0;
@@ -401,6 +543,17 @@ static void fe_rebuild_tree( FE_STATE* st )
         st->treeScroll = ( st->treeCount > 0 ) ? st->treeCount - 1 : 0;
 }
 
+/**
+ *  나무의 한 줄을 펼치거나 접기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           idx (int) - 나무에서의 줄 번호
+ *           expand (BOOL) - TRUE면 펼침
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_change_tree_expansion()
+ *  호출하는 곳 : FileExplorerTask()
+ *  호출하는 함수 : sprintf(), fe_load_tree_children(), fe_set_expanded(), fe_collapse_tree_node()
+ */
 static void fe_change_tree_expansion( FE_STATE* st, int idx, BOOL expand )
 {
     FE_TREE_NODE* node = &st->treeNodes[ idx ];
@@ -423,6 +576,15 @@ static void fe_change_tree_expansion( FE_STATE* st, int idx, BOOL expand )
         fe_collapse_tree_node( st, idx );
 }
 
+/**
+ *  지금 폴더의 목록을 다시 읽기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_refresh_volumes() → fe_refresh_dir()
+ *  호출하는 곳 : fe_refresh_volumes(), fe_navigate_to_tree_node(), fe_go_up(), fe_open_folder(), fe_paste_to_dir(), fe_create_new_dir_in(), fe_create_new_file_in(), fe_delete_path()
+ *  호출하는 함수 : FreeMemory(), fe_list_directory(), fe_sort_entries()
+ */
 static BOOL fe_refresh_dir( FE_STATE* st )
 {
     st->entryCount = 0;
@@ -447,6 +609,16 @@ static BOOL fe_refresh_dir( FE_STATE* st )
     return TRUE;
 }
 
+/**
+ *  드라이브 목록을 다시 읽기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           doRescan (BOOL) - TRUE면 디스크를 다시 찾는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_refresh_volumes()
+ *  호출하는 곳 : fe_exec_context_item(), FileExplorerTask()
+ *  호출하는 함수 : VFS_RescanAll(), VFS_CopyAllVolumes(), sprintf(), fe_refresh_dir(), fe_rebuild_tree()
+ */
 static void fe_refresh_volumes( FE_STATE* st, BOOL doRescan )
 {
     if( doRescan )
@@ -481,6 +653,17 @@ static void fe_refresh_volumes( FE_STATE* st, BOOL doRescan )
     fe_rebuild_tree( st );
 }
 
+/**
+ *  나무에서 누른 폴더로 옮겨 가기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           nodeIdx (int) - 나무에서의 줄 번호
+ *           toggleExpand (BOOL) - TRUE면 펼치기와 접기도 바꾼다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_navigate_to_tree_node()
+ *  호출하는 곳 : FileExplorerTask()
+ *  호출하는 함수 : memcpy(), fe_refresh_dir(), sprintf(), fe_collapse_tree_node(), fe_insert_tree_children(), fe_set_expanded()
+ */
 static void fe_navigate_to_tree_node( FE_STATE* st, int nodeIdx, BOOL toggleExpand )
 {
     if( nodeIdx < 0 || nodeIdx >= st->treeCount )
@@ -520,6 +703,15 @@ static void fe_navigate_to_tree_node( FE_STATE* st, int nodeIdx, BOOL toggleExpa
     }
 }
 
+/**
+ *  위 폴더로 가기 (드라이브의 맨 위면 그대로)
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_go_up()
+ *  호출하는 곳 : FileExplorerTask()
+ *  호출하는 함수 : strlen(), fe_refresh_dir(), sprintf()
+ */
 static void fe_go_up( FE_STATE* st )
 {
     int len = ( int ) strlen( st->curPath );
@@ -534,6 +726,15 @@ static void fe_go_up( FE_STATE* st )
     sprintf( st->statusMsg, "Navigated up to %s", st->curPath );
 }
 
+/**
+ *  동영상 파일인가 (확장자로 구별)
+ *
+ *  입력   : name (const char*) - 파일 이름
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_open_or_view_selected() → fe_is_movie()
+ *  호출하는 곳 : fe_open_or_view_selected()
+ *  호출하는 함수 : strcmp()
+ */
 static BOOL fe_is_movie(const char* name)
 {
     static const char* const kMovieExts[] = { "avi", "mp4", "mkv", "flv", "mov", "m4v" };
@@ -558,6 +759,15 @@ static BOOL fe_is_movie(const char* name)
     return FALSE;
 }
 
+/**
+ *  이미지 파일인가 (확장자로 구별)
+ *
+ *  입력   : name (const char*) - 파일 이름
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_open_or_view_selected() → fe_is_image()
+ *  호출하는 곳 : fe_open_or_view_selected()
+ *  호출하는 함수 : strcmp()
+ */
 static BOOL fe_is_image(const char* name)
 {
     const char* extension = NULL;
@@ -577,6 +787,18 @@ static BOOL fe_is_image(const char* name)
            strcmp(lower, "png") == 0 || strcmp(lower, "bmp") == 0;
 }
 
+/**
+ *  정한 앱으로 파일 열기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           path (const char*) - 경로
+ *           executable (const char*) - 실행 파일 이름
+ *           label (const char*) - 화면에 보일 앱 이름
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_open_or_view_selected() → fe_open_with()
+ *  호출하는 곳 : fe_open_or_view_selected()
+ *  호출하는 함수 : strlen(), sprintf(), strcmp(), Win32_ResolveAppExePath(), Win32_ExecutePEWithError()
+ */
 static void fe_open_with(FE_STATE* st, const char* path, const char* executable, const char* label)
 {
     char app[128];
@@ -599,6 +821,15 @@ static void fe_open_with(FE_STATE* st, const char* path, const char* executable,
     sprintf(st->statusMsg, "%s is missing from WinApps", label);
 }
 
+/**
+ *  실행 파일을 여는 태스크. 읽는 동안 탐색기 창이 멈추지 않게 따로 돈다
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (콜백) LaunchTask() → FileExplorerTask() → fe_open_or_view_selected() → fe_start_exe() → (태스크) fe_exe_launch_task()
+ *  호출하는 곳 : fe_start_exe()(주소를 넘김)
+ *  호출하는 함수 : memset(), LockForSpinLock(), memcpy(), UnlockForSpinLock(), DebugLog_SetStage(), DebugLog_Write(), DebugLog_Flush(), Win32_ExecutePEWithError(), ExitTask()
+ */
 static void fe_exe_launch_task(void)
 {
     char localPath[VFS_MAX_PATH];
@@ -633,6 +864,16 @@ static void fe_exe_launch_task(void)
     ExitTask();
 }
 
+/**
+ *  실행 파일 열기 (한 번에 하나만)
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           path (const char*) - 경로
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_open_or_view_selected() → fe_start_exe()
+ *  호출하는 곳 : fe_open_or_view_selected()
+ *  호출하는 함수 : LockForSpinLock(), UnlockForSpinLock(), sprintf(), memcpy(), strlen(), CreateTask(), fe_exe_launch_task()(주소를 넘김), DebugLog_Write(), DebugLog_Flush()
+ */
 static void fe_start_exe( FE_STATE* st, const char* path )
 {
     LockForSpinLock(&g_exeLaunchLock);
@@ -650,6 +891,7 @@ static void fe_start_exe( FE_STATE* st, const char* path )
     UnlockForSpinLock(&g_exeLaunchLock);
 
     sprintf(st->statusMsg, "Loading executable %s...", path);
+    // [비트] 프로세스로 만들고, 우선순위는 낮게 한다
     TCB* pstLoader = CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_PROCESS, 0, 0,
                                 (QWORD)fe_exe_launch_task, TASK_LOADBALANCINGID);
     if( !pstLoader )
@@ -668,6 +910,15 @@ static void fe_start_exe( FE_STATE* st, const char* path )
     }
 }
 
+/**
+ *  실행 파일을 여는 일이 끝났는지 보고 결과를 알리기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : BOOL - 아직 여는 중이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_update_exe_launch()
+ *  호출하는 곳 : FileExplorerTask()
+ *  호출하는 함수 : LockForSpinLock(), UnlockForSpinLock(), sprintf(), fe_draw()
+ */
 static BOOL fe_update_exe_launch( FE_STATE* st )
 {
     LockForSpinLock(&g_exeLaunchLock);
@@ -690,6 +941,16 @@ static BOOL fe_update_exe_launch( FE_STATE* st )
     return FALSE;
 }
 
+/**
+ *  폴더 열기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           path (char*) - 경로
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_exec_context_item() → fe_open_folder()
+ *  호출하는 곳 : fe_open_or_view_selected(), fe_exec_context_item()
+ *  호출하는 함수 : fe_ensure_trailing_slash(), memcpy(), strlen(), fe_refresh_dir(), sprintf()
+ */
 static void fe_open_folder( FE_STATE* st, char* path )
 {
     fe_ensure_trailing_slash(path, VFS_MAX_PATH);
@@ -698,6 +959,16 @@ static void fe_open_folder( FE_STATE* st, char* path )
         sprintf(st->statusMsg, "Opened folder %s (%d items)", st->curPath, st->entryCount);
 }
 
+/**
+ *  고른 항목 열기
+ *
+ *  기능   : 폴더는 들어가고, 파일은 확장자에 맞는 앱으로 연다: 동영상, 이미지, 문서(docx, xlsx), PDF, ZIP, 게임(ISO, CSO, PBP), 음악, 실행 파일. 나머지는 파일 보기 창으로
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_open_or_view_selected()
+ *  호출하는 곳 : fe_exec_context_item(), FileExplorerTask()
+ *  호출하는 함수 : fe_build_child_path(), fe_open_folder(), fe_is_movie(), fe_open_with(), fe_is_image(), strlen(), Win32_IsExeFileName(), fe_start_exe(), LaunchFileViewer(), sprintf()
+ */
 static void fe_open_or_view_selected( FE_STATE* st )
 {
     if( st->selectedIdx < 0 || st->selectedIdx >= st->entryCount )
@@ -725,14 +996,17 @@ static void fe_open_or_view_selected( FE_STATE* st )
         }
         size_t nameLength = strlen(ent->name);
         if (nameLength >= 5 && ent->name[nameLength - 5] == '.' &&
+            // [비트] 비트 5(값 32)를 켜면 영어 대문자가 소문자가 된다. 대소문자를 가리지 않고 확장자를 비교한다
             (ent->name[nameLength - 1] | 32) == 'x')
         {
             const char* ext = ent->name + nameLength - 4;
+            // [비트] 비트 5(값 32)를 켜면 영어 대문자가 소문자가 된다
             if ((ext[0] | 32) == 'd' && (ext[1] | 32) == 'o' && (ext[2] | 32) == 'c')
             {
                 fe_open_with(st, fullPath, "jgdoc.exe", "Document Editor");
                 return;
             }
+            // [비트] 비트 5(값 32)를 켜면 영어 대문자가 소문자가 된다
             if ((ext[0] | 32) == 'x' && (ext[1] | 32) == 'l' && (ext[2] | 32) == 's')
             {
                 fe_open_with(st, fullPath, "jgsheet.exe", "Sheet Editor");
@@ -740,6 +1014,7 @@ static void fe_open_or_view_selected( FE_STATE* st )
             }
         }
         if (nameLength >= 4 && ent->name[nameLength - 4] == '.' &&
+            // [비트] 비트 5(값 32)를 켜면 영어 대문자가 소문자가 된다
             (ent->name[nameLength - 3] | 32) == 'p' &&
             (ent->name[nameLength - 2] | 32) == 'd' &&
             (ent->name[nameLength - 1] | 32) == 'f')
@@ -748,6 +1023,7 @@ static void fe_open_or_view_selected( FE_STATE* st )
             return;
         }
         if (nameLength >= 4 && ent->name[nameLength - 4] == '.' &&
+            // [비트] 비트 5(값 32)를 켜면 영어 대문자가 소문자가 된다
             (ent->name[nameLength - 3] | 32) == 'z' &&
             (ent->name[nameLength - 2] | 32) == 'i' &&
             (ent->name[nameLength - 1] | 32) == 'p')
@@ -756,6 +1032,7 @@ static void fe_open_or_view_selected( FE_STATE* st )
             return;
         }
         if (nameLength >= 4 && ent->name[nameLength - 4] == '.' &&
+            // [비트] 비트 5(값 32)를 켜면 영어 대문자가 소문자가 된다
             (((ent->name[nameLength - 3] | 32) == 'i' && (ent->name[nameLength - 2] | 32) == 's' && (ent->name[nameLength - 1] | 32) == 'o') ||
              ((ent->name[nameLength - 3] | 32) == 'c' && (ent->name[nameLength - 2] | 32) == 's' && (ent->name[nameLength - 1] | 32) == 'o') ||
              ((ent->name[nameLength - 3] | 32) == 'p' && (ent->name[nameLength - 2] | 32) == 'b' && (ent->name[nameLength - 1] | 32) == 'p')))
@@ -764,6 +1041,7 @@ static void fe_open_or_view_selected( FE_STATE* st )
             return;
         }
         if (nameLength >= 4 && ent->name[nameLength - 4] == '.' &&
+            // [비트] 비트 5(값 32)를 켜면 영어 대문자가 소문자가 된다
             (((ent->name[nameLength - 3] | 32) == 'w' && (ent->name[nameLength - 2] | 32) == 'a' && (ent->name[nameLength - 1] | 32) == 'v') ||
              ((ent->name[nameLength - 3] | 32) == 'a' && (ent->name[nameLength - 2] | 32) == 'a' && (ent->name[nameLength - 1] | 32) == 'c')))
         {
@@ -782,6 +1060,16 @@ static void fe_open_or_view_selected( FE_STATE* st )
     }
 }
 
+/**
+ *  경로 끝의 /를 떼기 (드라이브의 맨 위 "C:/"는 그대로)
+ *
+ *  입력   : path (char*) - 경로
+ *  출력   : path (char*) - 경로
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_strip_trailing_slash()
+ *  호출하는 곳 : fe_extract_basename(), fe_get_parent_dir(), fe_set_clipboard(), fe_delete_path(), FileExplorerTask()
+ *  호출하는 함수 : strlen()
+ */
 static void fe_strip_trailing_slash( char* path )
 {
     int len = ( int ) strlen( path );
@@ -791,6 +1079,17 @@ static void fe_strip_trailing_slash( char* path )
     }
 }
 
+/**
+ *  경로에서 마지막 이름만 꺼내기
+ *
+ *  입력   : path (const char*) - 경로
+ *           maxLen (int) - 받을 곳의 크기
+ *  출력   : outName (char*) - 이름
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_extract_basename()
+ *  호출하는 곳 : FileExplorerTask()
+ *  호출하는 함수 : strlen(), memcpy(), fe_strip_trailing_slash()
+ */
 static void fe_extract_basename( const char* path, char* outName, int maxLen )
 {
     char tmp[ VFS_MAX_PATH ];
@@ -813,6 +1112,17 @@ static void fe_extract_basename( const char* path, char* outName, int maxLen )
     outName[ blen ] = '\0';
 }
 
+/**
+ *  위 폴더의 경로
+ *
+ *  입력   : path (const char*) - 경로
+ *           maxLen (int) - 받을 곳의 크기
+ *  출력   : outParent (char*) - 위 폴더 경로 (끝에 /가 있다)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (콜백) LaunchTask() → FileExplorerTask() → fe_exec_context_item() → fe_paste_to_dir() → fe_get_parent_dir()
+ *  호출하는 곳 : fe_paste_to_dir(), fe_delete_path()
+ *  호출하는 함수 : strlen(), memcpy(), fe_strip_trailing_slash(), fe_ensure_trailing_slash()
+ */
 static void fe_get_parent_dir( const char* path, char* outParent, int maxLen )
 {
     int len = ( int ) strlen( path );
@@ -832,6 +1142,16 @@ static void fe_get_parent_dir( const char* path, char* outParent, int maxLen )
     fe_ensure_trailing_slash( outParent, maxLen );
 }
 
+/**
+ *  경로가 어떤 폴더 자신이거나 그 안인가 (대소문자를 가리지 않는다)
+ *
+ *  입력   : prefixNoSlash (const char*) - 폴더 경로
+ *           path (const char*) - 경로
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → (콜백) LaunchTask() → FileExplorerTask() → fe_exec_context_item() → fe_paste_to_dir() → fe_path_has_prefix()
+ *  호출하는 곳 : fe_paste_to_dir(), fe_delete_path()
+ *  호출하는 함수 : strlen()
+ */
 static BOOL fe_path_has_prefix( const char* prefixNoSlash, const char* path )
 {
     int plen = ( int ) strlen( prefixNoSlash );
@@ -851,6 +1171,19 @@ static BOOL fe_path_has_prefix( const char* prefixNoSlash, const char* path )
     return ( path[ plen ] == '\0' || path[ plen ] == '/' || path[ plen ] == '\\' );
 }
 
+/**
+ *  복사하거나 옮길 것을 기억하기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           fullPath (const char*) - 경로
+ *           name (const char*) - 파일 이름
+ *           isDir (BOOL) - 폴더면 TRUE
+ *           isMove (BOOL) - 이동이면 TRUE, 복사면 FALSE
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_exec_context_item() → fe_set_clipboard()
+ *  호출하는 곳 : fe_copy_selected(), fe_move_selected(), fe_exec_context_item()
+ *  호출하는 함수 : strlen(), memcpy(), fe_strip_trailing_slash(), sprintf()
+ */
 static void fe_set_clipboard( FE_STATE* st, const char* fullPath, const char* name, BOOL isDir, BOOL isMove )
 {
     int plen = ( int ) strlen( fullPath );
@@ -872,6 +1205,15 @@ static void fe_set_clipboard( FE_STATE* st, const char* fullPath, const char* na
              isDir ? "folder" : "file", st->clipPath );
 }
 
+/**
+ *  고른 항목을 복사할 것으로 기억하기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_copy_selected()
+ *  호출하는 곳 : FileExplorerTask()
+ *  호출하는 함수 : sprintf(), fe_build_child_path(), fe_set_clipboard()
+ */
 static void fe_copy_selected( FE_STATE* st )
 {
     if( st->selectedIdx < 0 || st->selectedIdx >= st->entryCount )
@@ -885,6 +1227,15 @@ static void fe_copy_selected( FE_STATE* st )
     fe_set_clipboard( st, fullPath, ent->name, ent->isDir, FALSE );
 }
 
+/**
+ *  고른 항목을 옮길 것으로 기억하기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_move_selected()
+ *  호출하는 곳 : FileExplorerTask()
+ *  호출하는 함수 : sprintf(), fe_build_child_path(), fe_set_clipboard()
+ */
 static void fe_move_selected( FE_STATE* st )
 {
     if( st->selectedIdx < 0 || st->selectedIdx >= st->entryCount )
@@ -898,6 +1249,20 @@ static void fe_move_selected( FE_STATE* st )
     fe_set_clipboard( st, fullPath, ent->name, ent->isDir, TRUE );
 }
 
+/**
+ *  복사하거나 옮기는 동안 진행 상황을 받아 막대를 다시 그리기 (vfs.c가 부른다)
+ *
+ *  입력   : currentItem (const char*) - 지금 하고 있는 파일
+ *           bytesDone (QWORD) - 끝난 바이트 수
+ *           bytesTotal (QWORD) - 전체 바이트 수
+ *           itemsDone (int) - 끝난 파일 수
+ *           itemsTotal (int) - 전체 파일 수
+ *           userData (void*) - 탐색기 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (콜백) LaunchTask() → FileExplorerTask() → fe_exec_context_item() → fe_paste_to_dir() → (콜백) fe_progress_cb()
+ *  호출하는 곳 : fe_paste_to_dir()(주소를 넘김)
+ *  호출하는 함수 : strlen(), memcpy(), fe_draw_progress_only(), Sleep()
+ */
 static void fe_progress_cb( const char* currentItem,
                             QWORD bytesDone, QWORD bytesTotal,
                             int itemsDone, int itemsTotal,
@@ -939,6 +1304,16 @@ static void fe_progress_cb( const char* currentItem,
         Sleep( 15 );
 }
 
+/**
+ *  기억해 둔 것을 폴더에 붙여 넣기 (복사 또는 이동). 진행 상황을 보여 준다
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           targetDir (const char*) - 대상 폴더
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_exec_context_item() → fe_paste_to_dir()
+ *  호출하는 곳 : fe_paste_clipboard(), fe_exec_context_item()
+ *  호출하는 함수 : sprintf(), strlen(), memcpy(), fe_ensure_trailing_slash(), fe_build_child_path(), strcmp(), fe_draw(), VFS_MoveRecursiveWithProgress(), fe_progress_cb()(주소를 넘김), Sleep() 외 6개
+ */
 static void fe_paste_to_dir( FE_STATE* st, const char* targetDir )
 {
     if( !st->hasClip || st->volCount == 0 )
@@ -1071,11 +1446,30 @@ static void fe_paste_to_dir( FE_STATE* st, const char* targetDir )
     }
 }
 
+/**
+ *  지금 폴더에 붙여 넣기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_paste_clipboard()
+ *  호출하는 곳 : FileExplorerTask()
+ *  호출하는 함수 : fe_paste_to_dir()
+ */
 static void fe_paste_clipboard( FE_STATE* st )
 {
     fe_paste_to_dir( st, st->curPath );
 }
 
+/**
+ *  새 폴더 만들기 (folder1, folder2 … 가운데 비어 있는 이름)
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           targetDir (const char*) - 대상 폴더
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_exec_context_item() → fe_create_new_dir_in()
+ *  호출하는 곳 : fe_create_new_dir(), fe_exec_context_item()
+ *  호출하는 함수 : sprintf(), fe_build_child_path(), VFS_Stat(), VFS_CreateDir(), fe_refresh_dir(), fe_rebuild_tree()
+ */
 static void fe_create_new_dir_in( FE_STATE* st, const char* targetDir )
 {
     if( st->volCount == 0 || st->curVolIdx < 0 )
@@ -1108,11 +1502,30 @@ static void fe_create_new_dir_in( FE_STATE* st, const char* targetDir )
     }
 }
 
+/**
+ *  지금 폴더에 새 폴더 만들기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_create_new_dir()
+ *  호출하는 곳 : FileExplorerTask()
+ *  호출하는 함수 : fe_create_new_dir_in()
+ */
 static void fe_create_new_dir( FE_STATE* st )
 {
     fe_create_new_dir_in( st, st->curPath );
 }
 
+/**
+ *  새 글자 파일(note1.txt …) 만들기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           targetDir (const char*) - 대상 폴더
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_exec_context_item() → fe_create_new_file_in()
+ *  호출하는 곳 : fe_create_new_file(), fe_exec_context_item()
+ *  호출하는 함수 : sprintf(), fe_build_child_path(), VFS_WriteFile(), strlen(), fe_refresh_dir()
+ */
 static void fe_create_new_file_in( FE_STATE* st, const char* targetDir )
 {
     if( st->volCount == 0 || st->curVolIdx < 0 )
@@ -1140,11 +1553,31 @@ static void fe_create_new_file_in( FE_STATE* st, const char* targetDir )
     }
 }
 
+/**
+ *  지금 폴더에 새 글자 파일 만들기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_create_new_file()
+ *  호출하는 곳 : FileExplorerTask()
+ *  호출하는 함수 : fe_create_new_file_in()
+ */
 static void fe_create_new_file( FE_STATE* st )
 {
     fe_create_new_file_in( st, st->curPath );
 }
 
+/**
+ *  파일이나 폴더 지우기 (폴더면 안의 것도 모두). 드라이브 자체는 지울 수 없다
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           targetPath (const char*) - 경로
+ *           isDir (BOOL) - 폴더면 TRUE
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_exec_context_item() → fe_delete_path()
+ *  호출하는 곳 : fe_delete_selected(), fe_exec_context_item()
+ *  호출하는 함수 : strlen(), memcpy(), fe_strip_trailing_slash(), sprintf(), VFS_DeleteRecursive(), fe_path_has_prefix(), fe_ensure_trailing_slash(), fe_set_expanded(), fe_get_parent_dir(), fe_refresh_dir(), fe_rebuild_tree()
+ */
 static void fe_delete_path( FE_STATE* st, const char* targetPath, BOOL isDir )
 {
     char fullPath[ VFS_MAX_PATH ];
@@ -1193,6 +1626,15 @@ static void fe_delete_path( FE_STATE* st, const char* targetPath, BOOL isDir )
     }
 }
 
+/**
+ *  고른 항목 지우기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_delete_selected()
+ *  호출하는 곳 : FileExplorerTask()
+ *  호출하는 함수 : sprintf(), fe_build_child_path(), fe_delete_path()
+ */
 static void fe_delete_selected( FE_STATE* st )
 {
     if( st->selectedIdx < 0 || st->selectedIdx >= st->entryCount )
@@ -1206,6 +1648,15 @@ static void fe_delete_selected( FE_STATE* st )
     fe_delete_path( st, fullPath, ent->isDir );
 }
 
+/**
+ *  오른쪽 버튼 메뉴의 항목을 누를 수 있는가
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           itemIdx (int) - 메뉴 항목 번호 (0 열기, 1 복사, 2 이동, 3 붙여넣기, 4 지우기, 5 새 폴더, 6 새 파일, 7 USB 빼기)
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_ctx_item_enabled()
+ *  호출하는 곳 : fe_exec_context_item(), fe_draw_ctx_menu_only(), FileExplorerTask()
+ */
 static BOOL fe_ctx_item_enabled( FE_STATE* st, int itemIdx )
 {
     switch( itemIdx )
@@ -1227,6 +1678,17 @@ static BOOL fe_ctx_item_enabled( FE_STATE* st, int itemIdx )
     }
 }
 
+/**
+ *  오른쪽 버튼 메뉴 열기 (창 밖으로 나가지 않게 자리를 옮긴다)
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_open_context_menu()
+ *  호출하는 곳 : FileExplorerTask()
+ *  호출하는 함수 : SetRectangleData()
+ */
 static void fe_open_context_menu( FE_STATE* st, int x, int y )
 {
     int sepH = 6;
@@ -1253,6 +1715,16 @@ static void fe_open_context_menu( FE_STATE* st, int x, int y )
     }
 }
 
+/**
+ *  오른쪽 버튼 메뉴의 항목 실행하기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           itemIdx (int) - 메뉴 항목 번호 (0 열기, 1 복사, 2 이동, 3 붙여넣기, 4 지우기, 5 새 폴더, 6 새 파일, 7 USB 빼기)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_exec_context_item()
+ *  호출하는 곳 : FileExplorerTask()
+ *  호출하는 함수 : fe_ctx_item_enabled(), memcpy(), fe_open_folder(), fe_open_or_view_selected(), fe_set_clipboard(), strcmp(), fe_paste_to_dir(), fe_delete_path(), fe_create_new_dir_in(), fe_create_new_file_in() 외 4개
+ */
 static void fe_exec_context_item( FE_STATE* st, int itemIdx )
 {
     if( !fe_ctx_item_enabled( st, itemIdx ) )
@@ -1323,6 +1795,21 @@ static void fe_exec_context_item( FE_STATE* st, int itemIdx )
 // =============================================================================
 // Rendering
 // =============================================================================
+/**
+ *  글자를 정한 수까지만 쓰기
+ *
+ *  입력   : wid (QWORD) - 창 번호
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           fg (COLOR) - 글자색
+ *           bg (COLOR) - 바탕색
+ *           str (const char*) - 글자
+ *           maxChars (int) - 최대 글자 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_draw() → fe_draw_text_clipped()
+ *  호출하는 곳 : fe_draw(), fe_draw_ctx_menu_only(), fe_draw_progress_only()
+ *  호출하는 함수 : strlen(), memcpy(), DrawText()
+ */
 static void fe_draw_text_clipped( QWORD wid, int x, int y, COLOR fg, COLOR bg, const char* str, int maxChars )
 {
     char buf[ 128 ];
@@ -1335,6 +1822,15 @@ static void fe_draw_text_clipped( QWORD wid, int x, int y, COLOR fg, COLOR bg, c
     DrawText( wid, x, y, fg, bg, buf, len );
 }
 
+/**
+ *  파일 목록을 굴리기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *           offset (int) - 맨 위에 보일 줄 번호
+ *  반환   : BOOL - 바뀌었으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_set_file_scroll()
+ *  호출하는 곳 : fe_draw(), FileExplorerTask()
+ */
 static BOOL fe_set_file_scroll( FE_STATE* st, int offset )
 {
     int limit = st->entryCount - FE_MAX_VISIBLE_ROWS;
@@ -1349,6 +1845,15 @@ static BOOL fe_set_file_scroll( FE_STATE* st, int offset )
     return TRUE;
 }
 
+/**
+ *  탐색기 창 전체 그리기: 도구 막대, 나무, 파일 목록, 스크롤 막대, 상태 줄, 메뉴
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_draw()
+ *  호출하는 곳 : fe_list_directory(), fe_update_exe_launch(), fe_paste_to_dir(), FileExplorerTask()
+ *  호출하는 함수 : DrawRect(), SetRectangleData(), DrawButton(), sprintf(), fe_draw_text_clipped(), DrawText(), strcmp(), fe_set_file_scroll(), fe_build_child_path(), Win32_IsExeFileName() 외 4개
+ */
 static void fe_draw( FE_STATE* st )
 {
     QWORD wid = st->qwWindowID;
@@ -1589,6 +2094,15 @@ static void fe_draw( FE_STATE* st )
     UpdateScreenByID( wid );
 }
 
+/**
+ *  오른쪽 버튼 메뉴만 그리기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_draw_ctx_menu_only()
+ *  호출하는 곳 : fe_draw(), FileExplorerTask()
+ *  호출하는 함수 : sprintf(), DrawRect(), fe_ctx_item_enabled(), fe_draw_text_clipped(), SetRectangleData(), UpdateScreenByWindowArea()
+ */
 static void fe_draw_ctx_menu_only( FE_STATE* st )
 {
     if( !st->ctxVisible )
@@ -1649,6 +2163,15 @@ static void fe_draw_ctx_menu_only( FE_STATE* st )
     UpdateScreenByWindowArea( wid, &upd );
 }
 
+/**
+ *  진행 상황 창만 그리기
+ *
+ *  입력   : st (FE_STATE*) - 탐색기 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask() → fe_draw() → fe_draw_progress_only()
+ *  호출하는 곳 : fe_progress_cb(), fe_draw()
+ *  호출하는 함수 : DrawRect(), DrawText(), strlen(), sprintf(), fe_draw_text_clipped(), SetRectangleData(), UpdateScreenByWindowArea()
+ */
 static void fe_draw_progress_only( FE_STATE* st )
 {
     if( !st->progVisible )
@@ -1739,6 +2262,16 @@ static void fe_draw_progress_only( FE_STATE* st )
     UpdateScreenByWindowArea( wid, &upd );
 }
 
+/**
+ *  파일 탐색기 태스크: 창을 만들고, 닫을 때까지 마우스를 처리한다
+ *
+ *  기능   : USB를 꽂거나 뽑아 드라이브가 바뀌면 목록을 다시 읽는다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → ProcessDesktopWindowEvent() → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FileExplorerTask()
+ *  호출하는 곳 : LaunchTask()
+ *  호출하는 함수 : IsGraphicMode(), printf(), AllocateMemory(), memset(), CreateWindow(), FreeMemory(), sprintf(), fe_draw(), ShowWindow(), DebugLog_Init() 외 36개
+ */
 void FileExplorerTask( void )
 {
     if( IsGraphicMode() == FALSE )
@@ -1829,6 +2362,7 @@ void FileExplorerTask( void )
         {
             if( st->fileScrollDragging )
             {
+                // [비트] 왼쪽 버튼을 떼었으면 스크롤 막대 끌기를 끝낸다
                 if( !( stEvent.stMouseEvent.bButtonStatus & MOUSE_LBUTTONDOWN ) ||
                     st->entryCount <= FE_MAX_VISIBLE_ROWS )
                 {

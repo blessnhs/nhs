@@ -1,3 +1,12 @@
+/**
+ *  파일 : SettingsApp.c
+ *
+ *  전체 기능 : 설정 창: 마우스, 키보드와 한글, 화면과 시계, 전원과 절전, 소리, 네트워크, 블루투스, 장치와 드라이버, 시스템 정보
+ *    화면을 그릴 때 누를 수 있는 자리(HOTSPOT)와 할 일을 함께 적어 둔다. 그래서 보이는 자리와 눌리는 자리가 늘 같다
+ *    값은 UserSettings.c가 디스크에 저장한다
+ *
+ *  이 파일을 쓰는 곳 : Panel.c
+ */
 #include "SettingsApp.h"
 #include "Window.h"
 #include "Graphics.h"
@@ -75,6 +84,17 @@ typedef struct
     COLOR stText, stSub, stAccent, stCard, stBorder, stButton;
 } SETTINGSWINDOW;
 
+/**
+ *  소리 내 보기: 쓸 수 있는 소리 장치(HDA → AC97 → USB)를 골라 낸다
+ *
+ *  입력   : freqHz (DWORD) - 높이 (Hz)
+ *           durMs (DWORD) - 길이 (ms)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → Click() → PlayUnifiedTone()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → Click() → PlayUnifiedTone()
+ *  호출하는 곳 : Click()
+ *  호출하는 함수 : HDA_IsAvailable(), HDA_PlayTone(), AC97_IsAvailable(), AC97_PlayTone(), USB_Audio_IsAvailable(), USB_Audio_PlayTone()
+ */
 static void PlayUnifiedTone( DWORD freqHz, DWORD durMs )
 {
     if( HDA_IsAvailable() )
@@ -85,15 +105,43 @@ static void PlayUnifiedTone( DWORD freqHz, DWORD durMs )
         USB_Audio_PlayTone( freqHz, durMs );
 }
 
+/**
+ *  IP 주소를 글자로 바꾸기
+ *
+ *  입력   : ip (DWORD) - 주소
+ *  출력   : out (char*) - 글자
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → DrawSettingsUI() → FormatIPv4()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → DrawSettingsUI() → FormatIPv4()
+ *  호출하는 곳 : DrawSettingsUI()
+ *  호출하는 함수 : sprintf()
+ */
 static void FormatIPv4( DWORD ip, char* out )
 {
     sprintf( out, "%d.%d.%d.%d",
+             // [비트] 아래 바이트부터 한 바이트씩 꺼낸다
              ( int )( ip & 0xFF ),
              ( int )( ( ip >> 8 ) & 0xFF ),
              ( int )( ( ip >> 16 ) & 0xFF ),
              ( int )( ( ip >> 24 ) & 0xFF ) );
 }
 
+/**
+ *  누를 수 있는 자리 하나 적어 두기
+ *
+ *  입력   : s (SETTINGSWINDOW*) - 설정 창의 상태
+ *           x1 (int) - 왼쪽
+ *           y1 (int) - 위쪽
+ *           x2 (int) - 오른쪽
+ *           y2 (int) - 아래쪽
+ *           iAction (int) - 눌렀을 때 할 일 (ACT_…)
+ *           iValue (int) - 할 일에 쓸 값
+ *  반환   : HOTSPOT* - 적어 둔 자리. 더 넣을 값이 있으면 여기에 쓴다
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → DrawSettingsUI() → AddSpot()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → DrawSettingsUI() → AddSpot()
+ *  호출하는 곳 : Button(), SliderRow(), DrawSettingsUI()
+ *  호출하는 함수 : memset(), SetRectangleData()
+ */
 static HOTSPOT* AddSpot( SETTINGSWINDOW* s, int x1, int y1, int x2, int y2, int iAction, int iValue )
 {
     static HOTSPOT s_stNone;
@@ -106,7 +154,20 @@ static HOTSPOT* AddSpot( SETTINGSWINDOW* s, int x1, int y1, int x2, int y2, int 
     return h;
 }
 
-// UTF-8 text, returns its width
+/**
+ *  글자 쓰기
+ *
+ *  입력   : s (SETTINGSWINDOW*) - 설정 창의 상태
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           stColor (COLOR) - 글자색
+ *           pcText (const char*) - 글자 (UTF-8)
+ *  반환   : int - 글자의 가로 크기
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → DrawSettingsUI() → Text()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → DrawSettingsUI() → Text()
+ *  호출하는 곳 : SliderRow(), ChoiceRow(), DrawBluetooth(), DrawSettingsUI()
+ *  호출하는 함수 : strlen(), Win32_Utf8ToKr(), DrawText()
+ */
 static int Text( SETTINGSWINDOW* s, int x, int y, COLOR stColor, const char* pcText )
 {
     char vcKr[ 160 ];
@@ -115,6 +176,23 @@ static int Text( SETTINGSWINDOW* s, int x, int y, COLOR stColor, const char* pcT
     return iLength * FONT_ENGLISHWIDTH;
 }
 
+/**
+ *  버튼 하나 그리고 누를 자리 적어 두기
+ *
+ *  입력   : s (SETTINGSWINDOW*) - 설정 창의 상태
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           w (int) - 가로 크기
+ *           pcText (const char*) - 글자 (UTF-8)
+ *           bOn (BOOL) - TRUE면 골라진 모양
+ *           iAction (int) - 눌렀을 때 할 일 (ACT_…)
+ *           iValue (int) - 할 일에 쓸 값
+ *  반환   : HOTSPOT* - 적어 둔 자리
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → DrawSettingsUI() → Button()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → DrawSettingsUI() → Button()
+ *  호출하는 곳 : AppButton(), ChoiceRow(), DrawBluetooth(), DrawSettingsUI()
+ *  호출하는 함수 : strlen(), Win32_Utf8ToKr(), GetGUITheme(), DrawPixelButton(), DrawRect(), DrawText(), AddSpot()
+ */
 static HOTSPOT* Button( SETTINGSWINDOW* s, int x, int y, int w, const char* pcText, BOOL bOn, int iAction, int iValue )
 {
     char vcKr[ 96 ];
@@ -130,6 +208,21 @@ static HOTSPOT* Button( SETTINGSWINDOW* s, int x, int y, int w, const char* pcTe
     return AddSpot( s, x, y, x + w, y + 28, iAction, iValue );
 }
 
+/**
+ *  앱을 실행하는 버튼
+ *
+ *  입력   : s (SETTINGSWINDOW*) - 설정 창의 상태
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           w (int) - 가로 크기
+ *           pcText (const char*) - 글자 (UTF-8)
+ *           pcExe (const char*) - 실행 파일 이름
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → DrawSettingsUI() → AppButton()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → DrawSettingsUI() → AppButton()
+ *  호출하는 곳 : DrawSettingsUI()
+ *  호출하는 함수 : Button()
+ */
 static void AppButton( SETTINGSWINDOW* s, int x, int y, int w, const char* pcText, const char* pcExe )
 {
     Button( s, x, y, w, pcText, TRUE, ACT_LAUNCH, 0 )->pcExe = pcExe;
@@ -138,6 +231,26 @@ static void AppButton( SETTINGSWINDOW* s, int x, int y, int w, const char* pcTex
 #define ROW_CONTROL 190     // the controls of a row start here
 #define SLIDER_W    240
 
+/**
+ *  밀어서 값을 정하는 줄 그리기
+ *
+ *  입력   : s (SETTINGSWINDOW*) - 설정 창의 상태
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           pcName (const char*) - 줄의 이름
+ *           piTarget (int*) - 바꿀 설정 값의 자리
+ *           iNow (int) - 지금 값
+ *           iMin (int) - 가장 작은 값
+ *           iStep (int) - 한 칸의 값
+ *           iSteps (int) - 칸의 수
+ *           pcValue (const char*) - 오른쪽에 보일 값
+ *           iAction (int) - 눌렀을 때 할 일 (ACT_…)
+ *  반환   : int - 다음 줄의 세로 위치
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → DrawSettingsUI() → SliderRow()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → DrawSettingsUI() → SliderRow()
+ *  호출하는 곳 : DrawSettingsUI()
+ *  호출하는 함수 : Text(), DrawRect(), GetGUITheme(), DrawPixelButton(), AddSpot()
+ */
 static int SliderRow( SETTINGSWINDOW* s, int x, int y, const char* pcName, int* piTarget, int iNow,
                       int iMin, int iStep, int iSteps, const char* pcValue, int iAction )
 {
@@ -165,6 +278,22 @@ static int SliderRow( SETTINGSWINDOW* s, int x, int y, const char* pcName, int* 
     return y + 40;
 }
 
+/**
+ *  둘 가운데 하나를 고르는 줄 그리기
+ *
+ *  입력   : s (SETTINGSWINDOW*) - 설정 창의 상태
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           pcName (const char*) - 줄의 이름
+ *           piTarget (int*) - 바꿀 설정 값의 자리
+ *           pcOff (const char*) - 값이 0일 때의 버튼 글자
+ *           pcOn (const char*) - 값이 1일 때의 버튼 글자
+ *  반환   : int - 다음 줄의 세로 위치
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → DrawSettingsUI() → ChoiceRow()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → DrawSettingsUI() → ChoiceRow()
+ *  호출하는 곳 : DrawBluetooth(), DrawSettingsUI()
+ *  호출하는 함수 : Text(), Button()
+ */
 static int ChoiceRow( SETTINGSWINDOW* s, int x, int y, const char* pcName, int* piTarget, const char* pcOff, const char* pcOn )
 {
     Text( s, x, y + 7, s->stText, pcName );
@@ -173,7 +302,20 @@ static int ChoiceRow( SETTINGSWINDOW* s, int x, int y, const char* pcName, int* 
     return y + 42;
 }
 
-// The page of Bluetooth: the adapter, paired devices, and the search or the pairing that is running
+/**
+ *  블루투스 페이지 그리기: 어댑터, 연결한 기기, 찾기와 연결의 진행 상황
+ *
+ *  입력   : s (SETTINGSWINDOW*) - 설정 창의 상태
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           iBottom (int) - 쓸 수 있는 가장 아래
+ *           stGood (COLOR) - 연결됨을 나타내는 색
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → DrawSettingsUI() → DrawBluetooth()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → DrawSettingsUI() → DrawBluetooth()
+ *  호출하는 곳 : DrawSettingsUI()
+ *  호출하는 함수 : Bluetooth_GetStatus(), ChoiceRow(), Text(), sprintf(), memcmp(), strlen(), Button(), DrawRect()
+ */
 static void DrawBluetooth( SETTINGSWINDOW* s, int x, int y, int iBottom, COLOR stGood )
 {
     static const char* const vpcKind[] = { "기기", "키보드", "마우스", "키보드와 마우스" };
@@ -203,6 +345,7 @@ static void DrawBluetooth( SETTINGSWINDOW* s, int x, int y, int iBottom, COLOR s
         if( d->bUsed == 0 || d->bReady == 0 || memcmp( d->vbLocal, b->vbLocal, 6 ) != 0 ) continue;
         if( iDevices++ == 0 ) { Text( s, x, y, s->stAccent, "등록한 기기" ); y += 22; }
         Text( s, x + 8, y + 7, s->stText, d->vcName );
+        // [비트] 아래 2비트 = 기기의 종류 (0 기기, 1 키보드, 2 마우스, 3 둘 다)
         sprintf( line, "%s, %s", vpcKind[ d->bKind & 3 ], b->vbConnected[ i ] ? "연결됨" : d->bLE ? "기기를 켜면 연결" : "연결 안 됨" );
         if( b->vbConnected[ i ] && b->vcBattery[ i ] >= 0 ) sprintf( line + strlen( line ), ", 배터리 %d%%", b->vcBattery[ i ] );
         Text( s, x + 226, y + 7, b->vbConnected[ i ] ? stGood : s->stSub, line );
@@ -254,6 +397,7 @@ static void DrawBluetooth( SETTINGSWINDOW* s, int x, int y, int iBottom, COLOR s
             if( b->vstDevice[ k ].bUsed && b->vbConnected[ k ] && b->vstDevice[ k ].bLE == f->bLE && memcmp( b->vstDevice[ k ].vbAddr, f->vbAddr, 6 ) == 0 ) bPaired = TRUE;
         if( bPaired ) continue;
         Text( s, x + 8, y + 7, s->stText, f->vcName[ 0 ] ? f->vcName : "이름 없는 기기" );
+        // [비트] 아래 2비트 = 기기의 종류
         sprintf( line, "%s%s", vpcKind[ f->bKind & 3 ], f->bLE ? " (LE)" : "" );
         Text( s, x + 330, y + 7, s->stSub, line );
         Button( s, x + 530, y, 60, "등록", TRUE, ACT_BLUETOOTH, BLUETOOTH_PAIR * 100 + i );
@@ -261,6 +405,16 @@ static void DrawBluetooth( SETTINGSWINDOW* s, int x, int y, int iBottom, COLOR s
     }
 }
 
+/**
+ *  설정 창 전체 그리기: 왼쪽은 페이지 목록, 오른쪽은 고른 페이지
+ *
+ *  입력   : s (SETTINGSWINDOW*) - 설정 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → DrawSettingsUI()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → DrawSettingsUI()
+ *  호출하는 곳 : MoveSlider(), Click(), SettingsAppTask()
+ *  호출하는 함수 : GetWindowArea(), GetRectangleWidth(), GetRectangleHeight(), GetGUIThemePalette(), GetGUITheme(), DrawRect(), DrawPixelButton(), Text(), AddSpot(), sprintf() 외 45개
+ */
 static void DrawSettingsUI( SETTINGSWINDOW* s )
 {
     RECT stArea;
@@ -325,6 +479,7 @@ static void DrawSettingsUI( SETTINGSWINDOW* s )
         sprintf( line, "%d.%d초 안에 두 번", u->iDoubleClickMs / 1000, u->iDoubleClickMs / 100 % 10 );
         y = SliderRow( s, x, y + 6, "두 번 클릭 간격", &u->iDoubleClickMs, u->iDoubleClickMs, 200, 100, 7, line, ACT_SLIDER );
         sprintf( line, "여기를 두 번 클릭: %d회 성공", s->iDoubleClicks );
+        // [비트] 두 번 누를 때마다 비트 0이 바뀌어 버튼의 색이 번갈아 바뀐다
         Button( s, x + ROW_CONTROL, y, 248, line, ( s->iDoubleClicks & 1 ) != 0, ACT_DBLTEST, 0 );
         Text( s, x, y + 46, txtSub, "이동 속도는 일반 마우스에 적용됩니다." );
         Text( s, x, y + 66, txtSub, "펜 태블릿과 가상 머신의 마우스는 화면 위치를 직접 보냅니다." );
@@ -472,6 +627,7 @@ static void DrawSettingsUI( SETTINGSWINDOW* s )
                 HDA_GetOutputName( i, vcName );
                 if( i == 0 ) sprintf( line, "자동" );
                 else sprintf( line, "%d. %s", i, vcName );
+                // [비트] 비트 0 = 왼쪽 칸(0)인지 오른쪽 칸(1)인지
                 Button( s, x + ( i & 1 ) * 300, y + i / 2 * 36, 290, line, u->iSoundOut == i, ACT_SET, i )->piTarget = &u->iSoundOut;
             }
         }
@@ -599,6 +755,7 @@ static void DrawSettingsUI( SETTINGSWINDOW* s )
         DrawText( qwWinID, x, y, accent, COLOR_TRANSPARENT, "Memory", 6 );
         y += 22;
         sprintf( line, "Total RAM    : %d MB  |  Below 4GB: %d / %d MB used  |  Above 4GB: %d / %d MB used",
+                 // [비트] 바이트를 MB로 바꾼다 (2의 20제곱으로 나누기)
                  ( int ) totalMB, ( int )( dynUsed >> 20 ), ( int )( dynTotal >> 20 ),
                  ( int )( highUsed >> 20 ), ( int )( highTotal >> 20 ) );
         DrawText( qwWinID, x, y, txtMain, COLOR_TRANSPARENT, line, strlen( line ) );
@@ -614,6 +771,18 @@ static void DrawSettingsUI( SETTINGSWINDOW* s )
     UpdateScreenByID( qwWinID );
 }
 
+/**
+ *  마우스 아래의 누를 자리 찾기
+ *
+ *  입력   : s (SETTINGSWINDOW*) - 설정 창의 상태
+ *           mx (int) - 마우스의 가로 위치
+ *           my (int) - 마우스의 세로 위치
+ *  반환   : int - 번호, 없으면 -1
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → FindSpot()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → FindSpot()
+ *  호출하는 곳 : SettingsAppTask()
+ *  호출하는 함수 : IsInRectangle()
+ */
 static int FindSpot( SETTINGSWINDOW* s, int mx, int my )
 {
     for( int i = 0 ; i < s->iSpots ; i++ )
@@ -621,6 +790,18 @@ static int FindSpot( SETTINGSWINDOW* s, int mx, int my )
     return -1;
 }
 
+/**
+ *  미는 막대를 마우스 자리로 옮기고 값 바꾸기 (밝기, 소리는 바로 적용한다)
+ *
+ *  입력   : s (SETTINGSWINDOW*) - 설정 창의 상태
+ *           iSpot (int) - 막대의 번호
+ *           mx (int) - 마우스의 가로 위치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → MoveSlider()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → MoveSlider()
+ *  호출하는 곳 : Click(), SettingsAppTask()
+ *  호출하는 함수 : Power_GetBrightness(), Power_SetBrightness(), HDA_GetVolume(), HDA_SetVolume(), DrawSettingsUI()
+ */
 static void MoveSlider( SETTINGSWINDOW* s, int iSpot, int mx )
 {
     HOTSPOT* h = &s->vstSpot[ iSpot ];
@@ -646,6 +827,17 @@ static void MoveSlider( SETTINGSWINDOW* s, int iSpot, int mx )
     DrawSettingsUI( s );
 }
 
+/**
+ *  누른 자리에 적혀 있는 일 하기
+ *
+ *  입력   : s (SETTINGSWINDOW*) - 설정 창의 상태
+ *           mx (int) - 마우스의 가로 위치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → Click()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → Click()
+ *  호출하는 곳 : SettingsAppTask()
+ *  호출하는 함수 : MoveSlider(), HDA_SelectOutput(), PlayUnifiedTone(), HDA_SetMute(), SetGUITheme(), Panel_LaunchWinApp(), UserSettings_Default(), sprintf(), HangulIME_IsKorean(), HangulIME_Toggle() 외 10개
+ */
 static void Click( SETTINGSWINDOW* s, int mx )
 {
     HOTSPOT* h = &s->vstSpot[ s->iDragSpot ];
@@ -681,6 +873,7 @@ static void Click( SETTINGSWINDOW* s, int mx )
         HangulIME_Commit( &s->stIME );
         break;
     case ACT_NETSETTINGS:
+        // [비트] 스레드로 만들고, 우선순위는 낮게 한다
         CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) NetworkSettingsTask, TASK_LOADBALANCINGID );
         break;
     case ACT_DHCP:
@@ -725,6 +918,18 @@ static void Click( SETTINGSWINDOW* s, int mx )
     DrawSettingsUI( s );
 }
 
+/**
+ *  설정 창 태스크: 창을 만들고, 닫을 때까지 마우스와 키보드를 처리한다
+ *
+ *  기능   : 소리 크기나 배터리처럼 밖에서 바뀌는 값은 수 하나로 묶어 두고, 달라졌을 때만 다시 그린다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask()
+ *  등록된 표 : gs_vstPrograms
+ *  호출하는 곳 : ProcessApplicationPanelWindowEvent()(주소를 넘김)
+ *  호출하는 함수 : IsGraphicMode(), GetScreenArea(), GetRectangleWidth(), GetRectangleHeight(), AllocateMemory(), memset(), HangulIME_Init(), CreateWindow(), Win32_Utf8ToKr(), FreeMemory() 외 16개
+ */
 void SettingsAppTask( void )
 {
     if( IsGraphicMode() == FALSE ) return;
@@ -742,6 +947,7 @@ void SettingsAppTask( void )
     memset( s, 0, sizeof( *s ) );
     s->iDragSpot = -1;
     HangulIME_Init( &s->stIME );
+    // [비트] WINDOW_FLAGS_DEFAULT, WINDOW_FLAGS_RESIZABLE 표시를 함께 쓴다
     s->qwWinID = CreateWindow( iX, iY, SETTINGS_WIN_W, SETTINGS_WIN_H, WINDOW_FLAGS_DEFAULT | WINDOW_FLAGS_RESIZABLE,
                                Win32_Utf8ToKr( "설정", vcTitle, sizeof( vcTitle ) ) );
     if( s->qwWinID == WINDOW_INVALIDID )
@@ -760,11 +966,13 @@ void SettingsAppTask( void )
         if( ReceiveEventFromWindowQueue( s->qwWinID, &stEvent ) == FALSE )
         {
             // The taskbar and the keyboard change the volume and the input mode too
+            // [비트] 비트 7~0 = 소리 크기, 비트 8 = 음소거, 비트 9 = 한글 입력
             DWORD dwNow = ( DWORD ) HDA_GetVolume() | ( HDA_IsMuted() ? 0x100U : 0U ) | ( HangulIME_IsKorean() ? 0x200U : 0U );
             if( s->iPage == PAGE_POWER )
             {
                 POWERSTATE stPower;
                 Power_GetState( &stPower );
+                // [비트] 비트 16~10 = 밝기, 23~17 = 배터리 남은 양, 29~24 = 남은 시간, 30 = 전원 연결, 31 = 충전 중
                 dwNow |= ( DWORD )( Power_GetBrightness() & 127 ) << 10 | ( DWORD )( stPower.iPercent & 127 ) << 17 |
                          ( DWORD )( stPower.iMinutes & 63 ) << 24 | ( DWORD ) stPower.bAC << 30 | ( DWORD ) stPower.bCharging << 31;
             }
@@ -795,6 +1003,7 @@ void SettingsAppTask( void )
             break;
 
         case EVENT_MOUSE_MOVE:
+            // [비트] MOUSE_LBUTTONDOWN 표시가 없는지 확인한다
             if( ( stEvent.stMouseEvent.bButtonStatus & MOUSE_LBUTTONDOWN ) == 0 ) s->iDragSpot = -1;
             if( s->iDragSpot >= 0 ) MoveSlider( s, s->iDragSpot, stEvent.stMouseEvent.stPoint.iX );
             break;

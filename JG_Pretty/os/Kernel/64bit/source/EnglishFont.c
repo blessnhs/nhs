@@ -2,6 +2,14 @@
  *  file    EnglishFont.c
  *  brief   Modern Anti-Aliased 8x16 English Font (Consolas Bold 14px) + 1-bit fallback
  */
+/**
+ *  파일 : EnglishFont.c
+ *
+ *  전체 기능 : 영문 글꼴: 8x16 점. 두 가지가 들어 있다
+ *    g_vucEnglishFont: 글자 256개, 한 줄이 1바이트인 1비트 글꼴 (비트 7이 가장 왼쪽 점). 선 글자처럼 특별한 글자에 쓴다
+ *    g_vucEnglishFontAA: 0x20~0x7E의 글자, 점마다 진하기 0~255. 보통 글자를 부드럽게 그리는 데 쓴다
+ *    InternalDrawEnglishText() (Graphics.c)가 읽어서 그린다
+ */
 
 // 1-bit bitmap font (256 glyphs x 16 bytes; 0x00..0x1F & 0x80..0xFF preserved)
 unsigned char g_vucEnglishFont[] = {

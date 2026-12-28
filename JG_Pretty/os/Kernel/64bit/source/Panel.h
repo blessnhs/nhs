@@ -1,3 +1,8 @@
+/**
+ *  파일 : Panel.h
+ *
+ *  전체 기능 : 작업 표시줄과 바탕화면(Panel.c)의 크기, 색, 자료 구조, 함수
+ */
 #ifndef __APPLICATIONPANELTASK_H__
 #define __APPLICATIONPANELTASK_H__
 

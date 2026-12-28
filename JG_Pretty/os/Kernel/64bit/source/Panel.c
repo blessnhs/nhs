@@ -1,3 +1,13 @@
+/**
+ *  파일 : Panel.c
+ *
+ *  전체 기능 : 작업 표시줄, 시작 메뉴, 바탕화면의 실행 버튼
+ *    태스크 하나(ApplicationPanelGUITask)가 모두 맡는다: 버튼 그리기, 마우스 처리, 프로그램 실행, 시계, 소리 크기, 알림 표시
+ *    프로그램 실행: 버튼 → LaunchProgram() → LaunchTask()가 디스크가 준비될 때까지 기다린 뒤 WinApps에서 찾아 실행
+ *    도트 모험 테마의 그림과 움직임은 PanelPixel.h에 있다 (이 파일의 일부로 함께 컴파일된다)
+ *
+ *  이 파일을 쓰는 곳 : Window.c, WindowManagerTask.c, Notify.c, SettingsApp.c
+ */
 #include "HID/usb_hid.h"
 
 
@@ -48,6 +58,17 @@ static char gs_vvcLaunch[ LAUNCH_QUEUE ][ 32 ];
 static volatile DWORD gs_dwLaunchIn = 0;
 static volatile DWORD gs_dwLaunchOut = 0;
 
+/**
+ *  WinApps 폴더에서 프로그램 찾기 (USB를 먼저 보고, 그다음 다른 디스크)
+ *
+ *  입력   : pcExe (const char*) - 실행 파일 이름 (예: "calc.exe")
+ *           iCapacity (int) - pcPath의 크기
+ *  출력   : pcPath (char*) - 찾은 경로
+ *  반환   : BOOL - 찾았으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → ProcessDesktopWindowEvent() → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → FindWinApp()
+ *  호출하는 곳 : LaunchTask()
+ *  호출하는 함수 : VFS_CopyVolumeSnapshot(), Win32_ResolveAppExePath()
+ */
 static BOOL FindWinApp( const char* pcExe, char* pcPath, int iCapacity )
 {
     VFS_VOLUME_INFO vols[ VFS_MAX_VOLUMES ];
@@ -61,6 +82,15 @@ static BOOL FindWinApp( const char* pcExe, char* pcPath, int iCapacity )
     return FALSE;
 }
 
+/**
+ *  "이 프로그램을 찾지 못했습니다" 창 띄우기
+ *
+ *  입력   : pcExe (const char*) - 실행 파일 이름 (예: "calc.exe")
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → ProcessDesktopWindowEvent() → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask() → ShowLaunchError()
+ *  호출하는 곳 : LaunchTask()
+ *  호출하는 함수 : GetScreenArea(), CreateWindow(), GetRectangleWidth(), GetRectangleHeight(), Win32_Utf8ToKr(), sprintf(), DrawText(), strlen(), UpdateScreenByID(), ReceiveEventFromWindowQueue() 외 2개
+ */
 static void ShowLaunchError( const char* pcExe )
 {
     char kr[ 96 ], line[ 128 ];
@@ -84,6 +114,16 @@ static void ShowLaunchError( const char* pcExe )
     DeleteWindow( wid );
 }
 
+/**
+ *  프로그램 하나를 실행하는 태스크
+ *
+ *  기능   : 줄에서 이름을 꺼내, 디스크가 준비될 때까지(최대 15초) 기다린 뒤 실행한다. explorer.exe가 없으면 커널에 들어 있는 파일 탐색기를 연다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent() → LaunchProgram() → Panel_LaunchWinApp() → (콜백) LaunchTask()
+ *  호출하는 곳 : Panel_LaunchWinApp()(주소를 넘김)
+ *  호출하는 함수 : memcpy(), IsBootDevicesReady(), Sleep(), FindWinApp(), Win32_ExecutePE(), memcmp(), FileExplorerTask(), ShowLaunchError()
+ */
 static void LaunchTask( void )
 {
     char exe[ 32 ], path[ 128 ];
@@ -100,11 +140,21 @@ static void LaunchTask( void )
         ShowLaunchError( exe );
 }
 
+/**
+ *  태스크를 만들어 프로그램 시작하기 (실패하면 한 번 더)
+ *
+ *  입력   : pvEntry (void*) - 태스크가 실행할 함수
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent() → LaunchProgram() → StartProgramTask()
+ *  호출하는 곳 : Panel_LaunchWinApp(), LaunchProgram()
+ *  호출하는 함수 : CreateTask(), Sleep()
+ */
 static BOOL StartProgramTask( void* pvEntry )
 {
     // 스택 할당에 실패하면 잠시 후 한 번 더 시도
     for( int i = 0 ; i < 2 ; i++ )
     {
+        // [비트] 스레드로 만들고, 우선순위는 낮게 한다
         if( CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) pvEntry, TASK_LOADBALANCINGID ) != NULL )
             return TRUE;
         Sleep( 20 );
@@ -114,7 +164,15 @@ static BOOL StartProgramTask( void* pvEntry )
 }
 
 /**
- *  WinApps의 프로그램을 실행 (패널과 설정 창에서 사용)
+ *  WinApps의 프로그램을 실행하기 (작업 표시줄, 설정 창, 바탕화면에서 사용)
+ *
+ *  기능   : WinApps의 프로그램을 실행 (패널과 설정 창에서 사용)
+ *           이름을 줄에 넣고 태스크를 만든 뒤 바로 돌아온다
+ *  입력   : pcExe (const char*) - 실행 파일 이름 (예: "calc.exe")
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent() → LaunchProgram() → Panel_LaunchWinApp()
+ *  호출하는 곳 : LaunchProgram(), Activate(), Click()
+ *  호출하는 함수 : Lock(), StartProgramTask(), LaunchTask()(주소를 넘김), Unlock()
  */
 void Panel_LaunchWinApp( const char* pcExe )
 {
@@ -170,6 +228,15 @@ static const PROGRAMENTRY gs_vstPrograms[] =
 #define PROGRAMCOUNT ( ( int )( sizeof( gs_vstPrograms ) / sizeof( gs_vstPrograms[ 0 ] ) ) )
 
 static void PxBannerOpen( int iProgram );
+/**
+ *  시작 메뉴 목록의 프로그램 실행하기
+ *
+ *  입력   : iIndex (int) - 목록에서의 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent() → LaunchProgram()
+ *  호출하는 곳 : RunStartMenuItem(), ProcessDesktopWindowEvent()
+ *  호출하는 함수 : PxBannerOpen(), StartProgramTask(), Panel_LaunchWinApp()
+ */
 static void LaunchProgram( int iIndex )
 {
     const PROGRAMENTRY* pst = &gs_vstPrograms[ iIndex ];
@@ -178,6 +245,20 @@ static void LaunchProgram( int iIndex )
     else Panel_LaunchWinApp( pst->pcExe );
 }
 
+/**
+ *  한글이 섞인 글자를 창에 쓰기 (UTF-8을 커널의 한글 코드로 바꾼다)
+ *
+ *  입력   : wid (QWORD) - 창 번호
+ *           x (int) - 왼쪽 위치
+ *           y (int) - 위쪽 위치
+ *           stColor (COLOR) - 글자색
+ *           pcUtf8 (const char*) - 글자 (UTF-8)
+ *  반환   : int - 글자의 가로 크기 (픽셀)
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → DrawDesktopLauncherButton() → DrawKoreanText()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → DrawTaskbarContents() → DrawKoreanText()
+ *  호출하는 곳 : DrawTaskbarContents(), DrawStartMenuItem(), DrawDesktopLauncherButton()
+ *  호출하는 함수 : strlen(), Win32_Utf8ToKr(), DrawText()
+ */
 static int DrawKoreanText( QWORD wid, int x, int y, COLOR stColor, const char* pcUtf8 )
 {
     char kr[ 96 ];
@@ -186,6 +267,16 @@ static int DrawKoreanText( QWORD wid, int x, int y, COLOR stColor, const char* p
     return len * FONT_ENGLISHWIDTH;
 }
 
+/**
+ *  글자의 가로 크기 재기
+ *
+ *  입력   : pcUtf8 (const char*) - 글자 (UTF-8)
+ *  반환   : int - 픽셀 수
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → DrawDesktopLauncherButton() → KoreanTextWidth()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → DrawDesktopLauncherButton() → KoreanTextWidth()
+ *  호출하는 곳 : DrawStartMenuItem(), DrawDesktopLauncherButton()
+ *  호출하는 함수 : strlen(), Win32_Utf8ToKr()
+ */
 static int KoreanTextWidth( const char* pcUtf8 )
 {
     char kr[ 96 ];
@@ -199,6 +290,13 @@ static void PxText( PXBUF* b, int x, int y, COLOR c, COLOR line, const char* pcU
 
 /**
  *  애플리케이션 패널 태스크
+ *
+ *  기능   : 작업 표시줄과 바탕화면을 만들고, 알림·전원·블루투스 태스크를 시작한 뒤, 끝나지 않는 반복으로 마우스와 시계를 처리한다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask()
+ *  호출하는 곳 : StartWindowManager()(주소를 넘김)
+ *  호출하는 함수 : IsGraphicMode(), printf(), CreateApplicationPanelWindow(), InitializeDesktopLauncher(), DebugLog_Write(), CreateTask(), Notify_Task()(주소를 넘김), Power_Task()(주소를 넘김), Bluetooth_Task()(주소를 넘김), ProcessApplicationPanelWindowEvent() 외 10개
  */
 void ApplicationPanelGUITask( void )
 {
@@ -231,6 +329,7 @@ void ApplicationPanelGUITask( void )
     // 바탕화면 중앙에 빠른 실행 버튼 및 히어로 배너 렌더링
     InitializeDesktopLauncher();
     DebugLog_Write( "BOOT", "Desktop shown" );
+    // [비트] 스레드로 만들고, 우선순위는 낮게 한다
     CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) Notify_Task, TASK_LOADBALANCINGID );
     CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) Power_Task, TASK_LOADBALANCINGID );
     CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) Bluetooth_Task, TASK_LOADBALANCINGID );
@@ -275,6 +374,12 @@ void ApplicationPanelGUITask( void )
 
 /**
  *  애플리케이션 패널 윈도우를 생성
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → CreateApplicationPanelWindow()
+ *  호출하는 곳 : ApplicationPanelGUITask()
+ *  호출하는 함수 : GetWindowManager(), GetVBEModeInfoBlock(), CreateWindow(), DrawRect(), SetRectangleData(), DrawDigitalClock(), ShowWindow()
  */
 static BOOL CreateApplicationPanelWindow( void )
 {
@@ -350,14 +455,43 @@ static int  gs_iLastTaskbarVol = -1;
 static BOOL gs_bLastTaskbarMute = FALSE;
 static DWORD gs_dwLastTaskbarHash = 0;
 
+/**
+ *  두 색을 섞기
+ *
+ *  입력   : c0 (COLOR) - 첫째 색
+ *           c1 (COLOR) - 둘째 색
+ *           w (DWORD) - 둘째 색의 비율 (0~256)
+ *  반환   : COLOR - 섞은 색
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → DrawTaskbarContents() → PanelBlendColor()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → DrawTaskbarContents() → PanelBlendColor()
+ *  호출하는 곳 : DrawTaskbarPill(), DrawTaskbarContents(), DrawStartMenuItem()
+ */
 static inline COLOR PanelBlendColor( COLOR c0, COLOR c1, DWORD w )
 {
     DWORD inv = 256U - w;
+    // [비트] 빨강과 파랑을 한 번에, 초록을 따로 계산해 곱셈을 줄인다
     DWORD rb = ( ( ( c0 & 0x00FF00FFU ) * inv + ( c1 & 0x00FF00FFU ) * w ) >> 8 ) & 0x00FF00FFU;
     DWORD g  = ( ( ( c0 & 0x0000FF00U ) * inv + ( c1 & 0x0000FF00U ) * w ) >> 8 ) & 0x0000FF00U;
+    // [비트] 따로 계산한 빨강·파랑과 초록을 합친다
     return rb | g;
 }
 
+/**
+ *  작업 표시줄의 버튼 하나 그리기 (도트 테마면 도트 버튼으로)
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           x1 (int) - 왼쪽 위치
+ *           y1 (int) - 위쪽 위치
+ *           x2 (int) - 오른쪽 위치
+ *           y2 (int) - 아래쪽 위치
+ *           bg (COLOR) - 바탕색
+ *           border (COLOR) - 테두리 색
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → CreateApplicationPanelWindow() → DrawDigitalClock() → DrawTaskbarPill()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → DrawTaskbarContents() → DrawTaskbarPill()
+ *  호출하는 곳 : DrawTaskbarContents(), DrawDigitalClock(), DrawStartMenuItem()
+ *  호출하는 함수 : GetGUITheme(), GetWindowWithWindowLock(), GetRectangleWidth(), GetRectangleHeight(), Px_Button(), Unlock(), DrawRect(), DrawLine(), PanelBlendColor()
+ */
 static void DrawTaskbarPill( QWORD qwWindowID, int x1, int y1, int x2, int y2, COLOR bg, COLOR border )
 {
     if( GetGUITheme() == GUI_THEME_PIXEL )
@@ -365,6 +499,7 @@ static void DrawTaskbarPill( QWORD qwWindowID, int x1, int y1, int x2, int y2, C
         WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
         if( pstWindow == NULL ) return;
         PXBUF b = { pstWindow->pstWindowBuffer, GetRectangleWidth( &pstWindow->stArea ), GetRectangleHeight( &pstWindow->stArea ) };
+        // [비트] 8비트씩 꺼내 빨강, 초록, 파랑을 얻는다
         int r = ( bg >> 16 ) & 0xFF, g = ( bg >> 8 ) & 0xFF, l = bg & 0xFF;
         if( r + g + l < 90 ) bg = RGB( 60, 68, 116 );               // the dark blues of the other themes, minimized
         else if( r < 60 && g < 80 && l < 110 ) bg = RGB( 98, 114, 182 );
@@ -382,6 +517,18 @@ static void DrawTaskbarPill( QWORD qwWindowID, int x1, int y1, int x2, int y2, C
         DrawLine( qwWindowID, x1 + 2, y1 + 1, x2 - 2, y1 + 1, PanelBlendColor( bg, RGB( 255, 255, 255 ), 40 ) );
 }
 
+/**
+ *  작업 표시줄 전체 그리기: 시작 버튼, 창 목록, 네트워크, 한/영, 소리, 알림, 배터리
+ *
+ *  기능   : 보여 줄 내용을 수 하나(해시)로 만들어 두고, 앞에서 그린 것과 같으면 다시 그리지 않는다
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           bForce (BOOL) - TRUE면 바뀌지 않았어도 다시 그린다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → DrawTaskbarContents()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → DrawTaskbarContents()
+ *  호출하는 곳 : DrawDigitalClock(), ProcessApplicationPanelWindowEvent(), CloseStartMenu(), OpenPixelMenu(), OpenStartMenu(), Panel_RefreshDesktop(), Panel_OnResolutionChanged()
+ *  호출하는 함수 : GetWindowArea(), GetRectangleWidth(), GetGUITheme(), GetGUIThemePalette(), HangulIME_IsKorean(), HDA_GetVolume(), HDA_IsMuted(), GetWindowListSnapshot(), Notify_HasUnread(), Notify_IsListOpen() 외 23개
+ */
 static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
 {
     RECT stWindowArea;
@@ -397,14 +544,17 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
     WINDOW_SNAPSHOT vstSnap[ TASKBAR_MAX_SLOTS ];
     int iWinCount = GetWindowListSnapshot( vstSnap, TASKBAR_MAX_SLOTS );
 
+    // [비트] 창의 수, 테마, 한/영, 소리 크기, 알림 상태를 XOR로 섞어 수 하나로 만든다
     DWORD dwHash = ( DWORD ) iWinCount ^ ( ( DWORD ) iTheme << 8 ) ^ ( bKor ? 0x10000U : 0U )
                  ^ ( ( DWORD ) iVol << 18 ) ^ ( bMuted ? 0x80000000U : 0U )
                  ^ ( Notify_HasUnread() ? 0x20000000U : 0U ) ^ ( Notify_IsListOpen() ? 0x40000000U : 0U );
     POWERSTATE stPower;
     Power_GetState( &stPower );
+    // [비트] 배터리의 남은 양과 충전 상태도 섞는다
     if( stPower.bPresent ) dwHash ^= ( DWORD )( stPower.iPercent + 1 + ( stPower.bAC ? 128 : 0 ) ) << 20;
     for( int i = 0 ; i < iWinCount ; i++ )
     {
+        // [비트] 창마다 번호와 상태를 섞는다 (33을 곱하며 더해 순서도 반영한다)
         dwHash = dwHash * 33U + ( DWORD )( vstSnap[ i ].qwWindowID & 0xFFFF )
                  + ( vstSnap[ i ].bIsTop ? 7U : 0U )
                  + ( ( vstSnap[ i ].dwFlags & WINDOW_FLAGS_MINIMIZED ) ? 13U : 0U );
@@ -481,6 +631,7 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
                          bOpen ? pal->stPanelActive : RGB( 28, 64, 118 ), RGB( 96, 165, 250 ) );
         int ix = rc->iX1 + 12, iy = APPLICATIONPANEL_HEIGHT / 2 - 6;
         for( int i = 0 ; i < 4 ; i++ )
+            // [비트] 비트 0은 가로, 비트 1은 세로: 네모 네 개를 2x2로 놓는다
             DrawRect( qwWindowID, ix + ( i & 1 ) * 7, iy + ( i >> 1 ) * 7, ix + ( i & 1 ) * 7 + 4, iy + ( i >> 1 ) * 7 + 4,
                       RGB( 125, 211, 252 ), TRUE );
         DrawKoreanText( qwWindowID, rc->iX1 + 32, ( APPLICATIONPANEL_HEIGHT - FONT_ENGLISHHEIGHT ) / 2,
@@ -506,6 +657,7 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
             int x2 = curX + tabW - 1;
             if( x2 > tabsRightLimit ) x2 = tabsRightLimit;
 
+            // [비트] WINDOW_FLAGS_MINIMIZED 표시가 있는지 확인한다
             BOOL bMin = ( vstSnap[ i ].dwFlags & WINDOW_FLAGS_MINIMIZED ) ? TRUE : FALSE;
             BOOL bTop = vstSnap[ i ].bIsTop;
             COLOR bg = bTop ? PanelBlendColor( pal->stPanelActive, RGB( 56, 152, 240 ), 48 )
@@ -665,6 +817,14 @@ static void DrawTaskbarContents( QWORD qwWindowID, BOOL bForce )
 
 /**
  *  애플리케이션 패널에 시계를 표시
+ *
+ *  기능   : 시각은 1초에 한 번만 읽고, 바뀌었을 때만 다시 그린다
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → CreateApplicationPanelWindow() → DrawDigitalClock()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → DrawDigitalClock()
+ *  호출하는 곳 : CreateApplicationPanelWindow(), ProcessApplicationPanelWindowEvent(), Panel_OnResolutionChanged()
+ *  호출하는 함수 : DrawTaskbarContents(), GetTickCount(), GetGUITheme(), ReadRTCTime(), GetGUIThemePalette(), GetWindowArea(), SetRectangleData(), DrawTaskbarPill(), DrawText(), strlen(), UpdateScreenByWindowArea()
  */
 static void DrawDigitalClock( QWORD qwWindowID )
 {
@@ -744,6 +904,13 @@ static void DrawDigitalClock( QWORD qwWindowID )
 
 /**
  *  애플리케이션 패널에 수신된 이벤트를 처리
+ *
+ *  기능   : 시작 버튼, 창 버튼(누르면 앞으로 또는 최소화), 소리 버튼, 알림, 시계, 휠(소리 크기)을 처리한다
+ *  입력   : 없음
+ *  반환   : BOOL - 처리한 것이 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent()
+ *  호출하는 곳 : ApplicationPanelGUITask()
+ *  호출하는 함수 : DrawDigitalClock(), ReceiveEventFromWindowQueue(), IsInRectangle(), CloseStartMenu(), Notify_CloseList(), OpenStartMenu(), Notify_ToggleList(), DrawTaskbarContents(), CreateTask(), SettingsAppTask()(주소를 넘김) 외 8개
  */
 static BOOL ProcessApplicationPanelWindowEvent( void )
 {
@@ -794,6 +961,7 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
             if( gs_stBatteryArea.iX2 - gs_stBatteryArea.iX1 > 8 && IsInRectangle( &gs_stBatteryArea, mx, my ) )
             {
                 g_bSettingsPowerPage = TRUE;
+                // [비트] 스레드로 만들고, 우선순위는 낮게 한다
                 CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, ( QWORD ) SettingsAppTask, TASK_LOADBALANCINGID );
                 break;
             }
@@ -840,6 +1008,7 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
                 if( IsInRectangle( &( gs_vstTaskbarSlots[ i ].stArea ), mx, my ) )
                 {
                     QWORD targetID = gs_vstTaskbarSlots[ i ].qwWindowID;
+                    // [비트] WINDOW_FLAGS_MINIMIZED 표시가 있는지 확인한다
                     if( gs_vstTaskbarSlots[ i ].dwFlags & WINDOW_FLAGS_MINIMIZED )
                     {
                         RestoreWindow( targetID );
@@ -893,6 +1062,16 @@ static BOOL ProcessApplicationPanelWindowEvent( void )
 static void StartMenuItemArea( int iIndex, RECT* pstArea );
 #include "PanelPixel.h"
 
+/**
+ *  시작 메뉴에서 한 칸의 자리 계산
+ *
+ *  입력   : iIndex (int) - 목록에서의 번호
+ *  출력   : pstArea (RECT*) - 칸의 자리 (창 안의 좌표)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessStartMenuEvent() → StartMenuItemArea()
+ *  호출하는 곳 : DrawStartMenuItem(), ProcessStartMenuEvent()
+ *  호출하는 함수 : SetRectangleData()
+ */
 static void StartMenuItemArea( int iIndex, RECT* pstArea )
 {
     if( gs_bMenuPixel )
@@ -901,6 +1080,7 @@ static void StartMenuItemArea( int iIndex, RECT* pstArea )
         int y = PXMENU_HEAD + 2;
         if( iIndex < PROGRAMCOUNT )
         {
+            // [비트] 번호의 비트 0이 1이면 오른쪽 열이다
             int x = 12 + ( iIndex & 1 ) * ( w + 6 );
             y += iIndex / 2 * PXMENU_CARD;
             SetRectangleData( x, y, x + w - 1, y + PXMENU_CARD - 5, pstArea );
@@ -924,6 +1104,16 @@ static void StartMenuItemArea( int iIndex, RECT* pstArea )
     }
 }
 
+/**
+ *  시작 메뉴의 한 칸 그리기
+ *
+ *  입력   : iIndex (int) - 목록에서의 번호
+ *           bHover (BOOL) - 마우스가 올라가 있으면 TRUE
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessStartMenuEvent() → DrawStartMenuItem()
+ *  호출하는 곳 : OpenPixelMenu(), OpenStartMenu(), ProcessStartMenuEvent()
+ *  호출하는 함수 : GetGUIThemePalette(), GetGUITheme(), PxMenuItem(), StartMenuItemArea(), DrawRect(), DrawKoreanText(), DrawTaskbarPill(), PanelBlendColor(), KoreanTextWidth(), UpdateScreenByWindowArea()
+ */
 static void DrawStartMenuItem( int iIndex, BOOL bHover )
 {
     QWORD wid = gs_stApplicationPanelData.qwApplicationListID;
@@ -951,6 +1141,16 @@ static void DrawStartMenuItem( int iIndex, BOOL bHover )
     UpdateScreenByWindowArea( wid, &rc );
 }
 
+/**
+ *  시작 메뉴 닫기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → CloseStartMenu()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → CloseStartMenu()
+ *  호출하는 곳 : ProcessApplicationPanelWindowEvent(), RunStartMenuItem(), ProcessStartMenuEvent(), ProcessDesktopWindowEvent(), Panel_OnResolutionChanged()
+ *  호출하는 함수 : DeleteWindow(), DrawTaskbarContents()
+ */
 static void CloseStartMenu( void )
 {
     if( gs_stApplicationPanelData.bApplicationWindowVisible == FALSE ) return;
@@ -960,7 +1160,15 @@ static void CloseStartMenu( void )
     DrawTaskbarContents( gs_stApplicationPanelData.qwApplicationPanelID, TRUE );
 }
 
-// The bag comes up from behind the button
+/**
+ *  도트 테마의 시작 메뉴 열기 (버튼 뒤에서 위로 올라오는 움직임)
+ *
+ *  입력   : iScreenH (int) - 화면의 세로 크기
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → OpenStartMenu() → OpenPixelMenu()
+ *  호출하는 곳 : OpenStartMenu()
+ *  호출하는 함수 : PxMenuHeight(), PxMoves(), CreateWindow(), PxMenuBack(), PxLoadValues(), PxMenuHead(), DrawStartMenuItem(), ShowWindow(), MoveWindowToTop(), DrawTaskbarContents() 외 2개
+ */
 static void OpenPixelMenu( int iScreenH )
 {
     static const BYTE vbStep[] = { 44, 26, 12, 4 };
@@ -987,6 +1195,15 @@ static void OpenPixelMenu( int iScreenH )
     }
 }
 
+/**
+ *  시작 메뉴 열기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → OpenStartMenu()
+ *  호출하는 곳 : ProcessApplicationPanelWindowEvent()
+ *  호출하는 함수 : GetScreenArea(), Panel_IsPixel(), OpenPixelMenu(), GetRectangleHeight(), CreateWindow(), GetGUIThemePalette(), GetGUITheme(), DrawRect(), DrawLine(), DrawStartMenuItem() 외 3개
+ */
 static void OpenStartMenu( void )
 {
     RECT stScreen;
@@ -1011,6 +1228,15 @@ static void OpenStartMenu( void )
     DrawTaskbarContents( gs_stApplicationPanelData.qwApplicationPanelID, TRUE );
 }
 
+/**
+ *  시작 메뉴의 한 칸 실행: 프로그램, 절전, 다시 시작, 시스템 종료
+ *
+ *  입력   : iIndex (int) - 목록에서의 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessStartMenuEvent() → RunStartMenuItem()
+ *  호출하는 곳 : ProcessStartMenuEvent()
+ *  호출하는 함수 : PxMenuItem(), Sleep(), CloseStartMenu(), UserSettings_Flush(), Power_RequestSleep(), ACPI_Shutdown(), ACPI_Reboot(), LaunchProgram()
+ */
 static void RunStartMenuItem( int iIndex )
 {
     if( gs_bMenuPixel ) { PxMenuItem( iIndex, TRUE, TRUE ); Sleep( 90 ); }
@@ -1024,6 +1250,12 @@ static void RunStartMenuItem( int iIndex )
 
 /**
  *  시작 메뉴의 마우스와 키보드 처리. 다른 창을 선택하면 닫힌다
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 처리한 것이 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessStartMenuEvent()
+ *  호출하는 곳 : ApplicationPanelGUITask()
+ *  호출하는 함수 : ReceiveEventFromWindowQueue(), GetTopWindowID(), CloseStartMenu(), StartMenuItemArea(), IsInRectangle(), RunStartMenuItem(), DrawStartMenuItem()
  */
 static BOOL ProcessStartMenuEvent( void )
 {
@@ -1061,6 +1293,7 @@ static BOOL ProcessStartMenuEvent( void )
             if( ch == KEY_ESC ) { CloseStartMenu(); break; }
             if( gs_bMenuPixel )     // two columns, the last row has three buttons
             {
+                // [비트] 비트 0 = 왼쪽 열(0)인지 오른쪽 열(1)인지
                 if( ch == KEY_DOWN ) next = now < 0 ? 0 : now + 2 < PROGRAMCOUNT ? now + 2 : now < PROGRAMCOUNT ? STARTMENU_SLEEP + ( now & 1 ) : 0;
                 if( ch == KEY_UP ) next = now < 0 || now == 0 || now == 1 ? STARTMENU_SLEEP : now < PROGRAMCOUNT ? now - 2 : PROGRAMCOUNT - 2;
                 if( ch == KEY_RIGHT ) next = now < STARTMENU_OFF ? now + 1 : 0;
@@ -1084,6 +1317,13 @@ static BOOL ProcessStartMenuEvent( void )
     return bProcessed;
 }
 
+/**
+ *  시작 버튼의 자리
+ *
+ *  입력   : 없음
+ *  반환   : RECT - 영역
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 RECT GetPannelButtonRect()
 {
 	return gs_stApplicationPanelData.stButtonArea;
@@ -1091,6 +1331,14 @@ RECT GetPannelButtonRect()
 
 
 
+/**
+ *  작업 표시줄 창의 번호
+ *
+ *  입력   : 없음
+ *  반환   : QWORD - 창 번호
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → GetPannelButtondWindowId()
+ *  호출하는 곳 : MinimizeWindow(), GetWindowListSnapshot(), ProcessMouseData(), ProcessKeyData()
+ */
 QWORD GetPannelButtondWindowId()
 {
 	return gs_stApplicationPanelData.qwApplicationPanelID;
@@ -1099,6 +1347,24 @@ QWORD GetPannelButtondWindowId()
 // =============================================================================
 // 바탕화면 중앙 빠른 실행 버튼 (Desktop Quick Launch UI)
 // =============================================================================
+/**
+ *  바탕화면 위에 반투명한 네모 그리기
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           x1 (int) - 왼쪽 위치
+ *           y1 (int) - 위쪽 위치
+ *           x2 (int) - 오른쪽 위치
+ *           y2 (int) - 아래쪽 위치
+ *           tr (int) - 빨강
+ *           tg (int) - 초록
+ *           tb (int) - 파랑
+ *           alpha256 (int) - 진하기 (0~256)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → DrawDesktopGlassCard() → DesktopBlendRect()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → DrawDesktopGlassCard() → DesktopBlendRect()
+ *  호출하는 곳 : DrawDesktopGlassCard()
+ *  호출하는 함수 : GetWindowWithWindowLock(), GetRectangleWidth(), GetRectangleHeight(), Unlock()
+ */
 static void DesktopBlendRect( QWORD qwWindowID, int x1, int y1, int x2, int y2,
                               int tr, int tg, int tb, int alpha256 )
 {
@@ -1121,10 +1387,12 @@ static void DesktopBlendRect( QWORD qwWindowID, int x1, int y1, int x2, int y2,
         for( x = x1 ; x <= x2 ; x++ )
         {
             COLOR c = row[ x ];
+            // [비트] 바탕의 색을 8비트씩 꺼낸다
             int sr = ( c >> 16 ) & 0xFF;
             int sg = ( c >> 8 ) & 0xFF;
             int sb = c & 0xFF;
 
+            // [비트] 비율을 곱해 더한 뒤 256(2의 8제곱)으로 나눈다
             int nr = ( sr * inv + tr * alpha256 ) >> 8;
             int ng = ( sg * inv + tg * alpha256 ) >> 8;
             int nb = ( sb * inv + tb * alpha256 ) >> 8;
@@ -1135,6 +1403,20 @@ static void DesktopBlendRect( QWORD qwWindowID, int x1, int y1, int x2, int y2,
     Unlock( &( pstWindow->stLock ) );
 }
 
+/**
+ *  바탕화면 버튼의 그림 그리기 (번호마다 선과 네모로 그린다)
+ *
+ *  입력   : wid (QWORD) - 창 번호
+ *           cx (int) - 가운데의 가로 위치
+ *           cy (int) - 가운데의 세로 위치
+ *           appIndex (int) - 그림 번호
+ *           accent (COLOR) - 강조 색
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → DrawDesktopLauncherButton() → DrawDesktopAppIcon()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → DrawDesktopLauncherButton() → DrawDesktopAppIcon()
+ *  호출하는 곳 : DrawDesktopLauncherButton()
+ *  호출하는 함수 : DrawCircle(), DrawRect(), DrawLine()
+ */
 static void DrawDesktopAppIcon( QWORD wid, int cx, int cy, int appIndex, COLOR accent )
 {
     // 아이콘 원형/둥근 배지 배경
@@ -1315,6 +1597,7 @@ static void DrawDesktopAppIcon( QWORD wid, int cx, int cy, int appIndex, COLOR a
         case ICON_ALLAPPS: // 아홉 칸
             for( int i = 0 ; i < 9 ; i++ )
                 DrawRect( wid, cx - 12 + ( i % 3 ) * 9, cy - 12 + ( i / 3 ) * 9, cx - 7 + ( i % 3 ) * 9, cy - 7 + ( i / 3 ) * 9,
+                          // [비트] 줄마다 색을 번갈아 쓴다
                           ( i & 1 ) ? RGB( 96, 165, 250 ) : accent, TRUE );
             break;
 
@@ -1331,6 +1614,26 @@ static void DrawDesktopAppIcon( QWORD wid, int cx, int cy, int appIndex, COLOR a
     }
 }
 
+/**
+ *  바탕화면 버튼의 유리판(반투명한 네모, 그림자, 테두리) 그리기
+ *
+ *  입력   : wid (QWORD) - 창 번호
+ *           x1 (int) - 왼쪽 위치
+ *           y1 (int) - 위쪽 위치
+ *           x2 (int) - 오른쪽 위치
+ *           y2 (int) - 아래쪽 위치
+ *           tr (int) - 빨강
+ *           tg (int) - 초록
+ *           tb (int) - 파랑
+ *           alpha (int) - 진하기 (0~256)
+ *           border (COLOR) - 테두리 색
+ *           topAccent (COLOR) - 위쪽 줄의 색
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → DrawDesktopGlassCard()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → DrawDesktopGlassCard()
+ *  호출하는 곳 : DrawDesktopLauncherButton(), InitializeDesktopLauncher()
+ *  호출하는 함수 : DesktopBlendRect(), DrawLine(), DrawRect()
+ */
 static void DrawDesktopGlassCard( QWORD wid, int x1, int y1, int x2, int y2,
                                   int tr, int tg, int tb, int alpha, COLOR border, COLOR topAccent )
 {
@@ -1351,6 +1654,18 @@ static void DrawDesktopGlassCard( QWORD wid, int x1, int y1, int x2, int y2,
     DrawRect( wid, x1 + 10, y1 + 1, x2 - 10, y1 + 3, topAccent, TRUE );
 }
 
+/**
+ *  바탕화면의 버튼 하나 그리기
+ *
+ *  입력   : iBtnIdx (int) - 버튼 번호
+ *           iState (int) - 0 = 보통, 1 = 마우스가 올라감, 2 = 눌림
+ *           bUpdateScreen (BOOL) - TRUE면 화면에도 바로 그린다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → DrawDesktopLauncherButton()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → DrawDesktopLauncherButton()
+ *  호출하는 곳 : InitializeDesktopLauncher(), ProcessDesktopWindowEvent()
+ *  호출하는 함수 : Panel_IsPixel(), Panel_LockDesktop(), PxDrawButton(), Panel_UnlockDesktop(), GetBackgroundWindowID(), DrawDesktopGlassCard(), DrawRect(), DrawLine(), DrawDesktopAppIcon(), DrawKoreanText() 외 3개
+ */
 static void DrawDesktopLauncherButton( int iBtnIdx, int iState, BOOL bUpdateScreen )
 {
     if( iBtnIdx < 0 || iBtnIdx >= gs_stApplicationPanelData.iDesktopButtonCount )
@@ -1417,6 +1732,16 @@ static void DrawDesktopLauncherButton( int iBtnIdx, int iState, BOOL bUpdateScre
     }
 }
 
+/**
+ *  바탕화면 버튼의 자리를 정하고 모두 그리기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher()
+ *  호출하는 곳 : ApplicationPanelGUITask(), Panel_RedrawDesktop()
+ *  호출하는 함수 : GetBackgroundWindowID(), GetScreenArea(), GetRectangleWidth(), GetRectangleHeight(), Panel_IsPixel(), PxInit(), PxLeave(), DrawDesktopGlassCard(), DrawText(), SetRectangleData() 외 2개
+ */
 static void InitializeDesktopLauncher( void )
 {
     QWORD wid = GetBackgroundWindowID();
@@ -1468,6 +1793,16 @@ static void InitializeDesktopLauncher( void )
     UpdateScreenByID( wid );
 }
 
+/**
+ *  마우스 아래의 바탕화면 버튼 찾기
+ *
+ *  입력   : mx (int) - 가로 위치
+ *           my (int) - 세로 위치
+ *  반환   : int - 버튼 번호, 없으면 -1
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent() → FindDesktopButtonAt()
+ *  호출하는 곳 : ProcessDesktopWindowEvent()
+ *  호출하는 함수 : IsInRectangle()
+ */
 static int FindDesktopButtonAt( int mx, int my )
 {
     int i;
@@ -1479,6 +1814,15 @@ static int FindDesktopButtonAt( int mx, int my )
     return -1;
 }
 
+/**
+ *  바탕화면의 마우스 처리: 올라가면 밝게, 누르면 실행
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 처리한 것이 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent()
+ *  호출하는 곳 : ApplicationPanelGUITask()
+ *  호출하는 함수 : GetBackgroundWindowID(), ReceiveEventFromWindowQueue(), FindDesktopButtonAt(), DrawDesktopLauncherButton(), CloseStartMenu(), Panel_IsPixel(), PxMoves(), GetTickCount(), PxLaunchSoon(), LaunchProgram(), Sleep()
+ */
 static BOOL ProcessDesktopWindowEvent( void )
 {
     QWORD qwBgID = GetBackgroundWindowID();
@@ -1544,6 +1888,16 @@ static BOOL ProcessDesktopWindowEvent( void )
     return bProcessed;
 }
 
+/**
+ *  바탕화면의 버튼을 다시 그리기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → Panel_RefreshDesktop() → Panel_RedrawDesktop()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop()
+ *  호출하는 곳 : Panel_RefreshDesktop(), Panel_OnResolutionChanged()
+ *  호출하는 함수 : Panel_LockDesktop(), InitializeDesktopLauncher(), Panel_UnlockDesktop()
+ */
 void Panel_RedrawDesktop( void )
 {
     if( gs_stApplicationPanelData.qwApplicationPanelID == 0 ) return;     // the panel has not started yet
@@ -1552,6 +1906,16 @@ void Panel_RedrawDesktop( void )
     Panel_UnlockDesktop();
 }
 
+/**
+ *  바탕화면 그림부터 버튼, 작업 표시줄까지 모두 다시 그리기 (테마나 그림을 바꾼 뒤)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → Panel_RefreshDesktop()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetWallpaperStyle() → SetDesktopWallpaperStyle() → Panel_RefreshDesktop()
+ *  호출하는 곳 : ApplicationPanelGUITask(), SetGUITheme(), SetDesktopWallpaperStyle(), SetDesktopWallpaperPixels()
+ *  호출하는 함수 : Panel_LockDesktop(), DrawBackgroundImage(), Panel_RedrawDesktop(), Panel_UnlockDesktop(), DrawTaskbarContents()
+ */
 void Panel_RefreshDesktop( void )
 {
     Panel_LockDesktop();
@@ -1562,6 +1926,16 @@ void Panel_RefreshDesktop( void )
         DrawTaskbarContents( gs_stApplicationPanelData.qwApplicationPanelID, TRUE );
 }
 
+/**
+ *  해상도가 바뀌었을 때 작업 표시줄과 바탕화면을 새 크기에 맞추기
+ *
+ *  입력   : iNewWidth (int) - 새 가로 크기
+ *           iNewHeight (int) - 새 세로 크기
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged()
+ *  호출하는 곳 : SetDisplayResolution()
+ *  호출하는 함수 : CloseStartMenu(), ResizeWindow(), DrawRect(), DrawTaskbarContents(), DrawDigitalClock(), ShowWindow(), Panel_RedrawDesktop()
+ */
 void Panel_OnResolutionChanged( int iNewWidth, int iNewHeight )
 {
     QWORD qwPanelID = gs_stApplicationPanelData.qwApplicationPanelID;

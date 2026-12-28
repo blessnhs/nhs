@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   윈도우 매니저에 관련된 함수를 정의한 헤더 파일
  */
+/**
+ *  파일 : WindowManagerTask.h
+ *
+ *  전체 기능 : 창 관리자(WindowManagerTask.c)의 상수와 함수
+ */
 
 #ifndef __WINDOWMANAGER_H__
 #define __WINDOWMANAGER_H__

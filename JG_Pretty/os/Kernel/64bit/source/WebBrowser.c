@@ -1,3 +1,9 @@
+/**
+ *  파일 : WebBrowser.c
+ *
+ *  전체 기능 : 커널에 들어 있는 작은 브라우저 (글자와 링크만). WinApps의 webbrowser.exe가 진짜 브라우저다
+ *    HTML을 앞에서부터 읽으며 태그에 따라 줄을 나누고, 글자 줄의 목록(WB_LINE)으로 만들어 그린다. http만 된다
+ */
 #include "WebBrowser.h"
 #include "Window.h"
 #include "Graphics.h"
@@ -63,7 +69,25 @@ typedef struct
     RECT rBtnUp, rBtnDown, rView;
 } WB_STATE;
 
+/**
+ *  영문 대문자를 소문자로
+ *
+ *  입력   : c (int) - 글자
+ *  반환   : int - 글자
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : wb_istarts()
+ */
 static int wb_tolower( int c ) { return ( c >= 'A' && c <= 'Z' ) ? ( c + 32 ) : c; }
+/**
+ *  앞부분이 같은가 (대소문자를 가리지 않는다)
+ *
+ *  입력   : s (const char*) - 글자
+ *           p (const char*) - 앞부분
+ *  반환   : BOOL - 같으면 TRUE
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : wb_resolve_href(), wb_parse_html(), wb_navigate()
+ *  호출하는 함수 : wb_tolower()
+ */
 static BOOL wb_istarts( const char* s, const char* p )
 {
     while( *p )
@@ -73,6 +97,16 @@ static BOOL wb_istarts( const char* s, const char* p )
     }
     return TRUE;
 }
+/**
+ *  크기를 넘지 않게 글자 복사하기
+ *
+ *  입력   : src (const char*) - 원본
+ *           cap (int) - dst의 크기
+ *  출력   : dst (char*) - 받을 곳
+ *  반환   : 없음
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : wb_add_line(), wb_resolve_href(), wb_parse_html(), wb_load_builtin_home(), wb_load_builtin_sysinfo(), wb_navigate(), WebBrowserTask()
+ */
 static void wb_strncpy( char* dst, const char* src, int cap )
 {
     if( !dst || cap <= 0 ) return;
@@ -82,6 +116,20 @@ static void wb_strncpy( char* dst, const char* src, int cap )
     dst[ i ] = '\0';
 }
 
+/**
+ *  화면에 보일 줄 하나 더하기
+ *
+ *  입력   : st (WB_STATE*) - 브라우저 창의 상태
+ *           txt (const char*) - 글자
+ *           col (COLOR) - 글자색
+ *           heading (BOOL) - 제목이면 TRUE
+ *           hr (BOOL) - 가로줄이면 TRUE
+ *           linkIdx (int) - 링크 번호, 아니면 -1
+ *  반환   : 없음
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : wb_parse_html(), wb_navigate()
+ *  호출하는 함수 : wb_strncpy()
+ */
 static void wb_add_line( WB_STATE* st, const char* txt, COLOR col, BOOL heading, BOOL hr, int linkIdx )
 {
     if( st->lineCount >= WB_MAX_LINES ) return;
@@ -93,6 +141,18 @@ static void wb_add_line( WB_STATE* st, const char* txt, COLOR col, BOOL heading,
     ln->linkIdx = linkIdx;
 }
 
+/**
+ *  링크의 주소를 온전한 주소로 만들기
+ *
+ *  입력   : baseUrl (const char*) - 지금 페이지의 주소
+ *           href (const char*) - 링크에 적힌 주소
+ *           cap (int) - out의 크기
+ *  출력   : out (char*) - 온전한 주소
+ *  반환   : 없음
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : wb_parse_html()
+ *  호출하는 함수 : wb_istarts(), wb_strncpy(), HTTP_ParseURL(), sprintf()
+ */
 static void wb_resolve_href( const char* baseUrl, const char* href, char* out, int cap )
 {
     if( wb_istarts( href, "http://" ) || wb_istarts( href, "about:" ) )
@@ -118,6 +178,18 @@ static void wb_resolve_href( const char* baseUrl, const char* href, char* out, i
     wb_strncpy( out, href, cap );
 }
 
+/**
+ *  HTML을 줄의 목록으로 바꾸기
+ *
+ *  기능   : script와 style은 버리고, 제목, 문단, 목록, 가로줄, 링크, &문자; 를 처리한다. 한 줄은 84자까지
+ *  입력   : st (WB_STATE*) - 브라우저 창의 상태
+ *           html (const char*) - HTML 글자
+ *           len (DWORD) - 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : wb_load_builtin_home(), wb_load_builtin_sysinfo(), wb_navigate()
+ *  호출하는 함수 : wb_add_line(), wb_strncpy(), memcpy(), wb_istarts(), wb_resolve_href()
+ */
 static void wb_parse_html( WB_STATE* st, const char* html, DWORD len )
 {
     st->lineCount = 0;
@@ -285,6 +357,15 @@ static void wb_parse_html( WB_STATE* st, const char* html, DWORD len )
     #undef FLUSH_CUR_LINE
 }
 
+/**
+ *  처음 화면(about:home) 보여 주기
+ *
+ *  입력   : st (WB_STATE*) - 브라우저 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : wb_navigate(), WebBrowserTask()
+ *  호출하는 함수 : wb_strncpy(), strlen(), wb_parse_html(), sprintf()
+ */
 static void wb_load_builtin_home( WB_STATE* st )
 {
     static const char kHomeHTML[] =
@@ -312,6 +393,15 @@ static void wb_load_builtin_home( WB_STATE* st )
     sprintf( st->status, "Ready - Built-in Start Page (%d links)", st->linkCount );
 }
 
+/**
+ *  시스템 정보(about:sysinfo) 보여 주기
+ *
+ *  입력   : st (WB_STATE*) - 브라우저 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : wb_navigate()
+ *  호출하는 함수 : AllocateMemory(), netif_findbyname(), sprintf(), e1000_isAvailable(), e1000_getInfo(), rtl8169_isAvailable(), rtl8169_getInfo(), GetOnlineProcessorCount(), GetTotalRAMSize(), BlockDev_GetCount() 외 7개
+ */
 static void wb_load_builtin_sysinfo( WB_STATE* st )
 {
     char* buf = ( char* ) AllocateMemory( 4096 );
@@ -322,6 +412,7 @@ static void wb_load_builtin_sysinfo( WB_STATE* st )
     if( nif )
     {
         DWORD ip = nif->ip;
+        // [비트] 아래 바이트부터 한 바이트씩 꺼내 IP 주소의 숫자 네 개로
         sprintf( ipStr, "%d.%d.%d.%d", ( int )( ip & 0xFF ), ( int )( ( ip >> 8 ) & 0xFF ),
                  ( int )( ( ip >> 16 ) & 0xFF ), ( int )( ( ip >> 24 ) & 0xFF ) );
     }
@@ -354,6 +445,15 @@ static void wb_load_builtin_sysinfo( WB_STATE* st )
     sprintf( st->status, "Loaded about:sysinfo (local diagnostics)" );
 }
 
+/**
+ *  창 전체 그리기: 뒤로, 주소 칸, 글자 줄, 상태 줄
+ *
+ *  입력   : st (WB_STATE*) - 브라우저 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : wb_navigate(), WebBrowserTask()
+ *  호출하는 함수 : GetWindowArea(), GetRectangleWidth(), GetRectangleHeight(), SetRectangleData(), DrawRect(), DrawButton(), strlen(), DrawText(), DrawLine(), UpdateScreenByID()
+ */
 static void wb_draw( WB_STATE* st )
 {
     QWORD wid = st->qwWinId;
@@ -443,6 +543,17 @@ static void wb_draw( WB_STATE* st )
     UpdateScreenByID( wid );
 }
 
+/**
+ *  주소로 가기
+ *
+ *  입력   : st (WB_STATE*) - 브라우저 창의 상태
+ *           targetUrl (const char*) - 주소
+ *           pushHistory (BOOL) - TRUE면 지금 주소를 "뒤로" 목록에 넣는다
+ *  반환   : 없음
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : WebBrowserTask()
+ *  호출하는 함수 : strcmp(), wb_strncpy(), wb_istarts(), wb_load_builtin_home(), wb_draw(), wb_load_builtin_sysinfo(), sprintf(), strlen(), HTTP_Get(), wb_add_line() 외 5개
+ */
 static void wb_navigate( WB_STATE* st, const char* targetUrl, BOOL pushHistory )
 {
     if( !targetUrl || !targetUrl[ 0 ] ) return;
@@ -514,6 +625,14 @@ static void wb_navigate( WB_STATE* st, const char* targetUrl, BOOL pushHistory )
     wb_draw( st );
 }
 
+/**
+ *  브라우저 창 태스크: 창을 만들고, 닫을 때까지 마우스와 키를 처리한다
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : IsGraphicMode(), AllocateMemory(), memset(), FreeMemory(), HangulIME_Init(), GetScreenArea(), GetRectangleWidth(), GetRectangleHeight(), CreateWindow(), DebugLog_Write() 외 12개
+ */
 void WebBrowserTask( void )
 {
     if( IsGraphicMode() == FALSE ) return;
@@ -540,6 +659,7 @@ void WebBrowserTask( void )
     if( wy < 8 ) wy = 8;
 
     st->qwWinId = CreateWindow( wx, wy, WB_WIN_W, WB_WIN_H,
+                                // [비트] 기본 모양에 "크기를 바꿀 수 있음" 비트를 더한다
                                 WINDOW_FLAGS_DEFAULT | WINDOW_FLAGS_RESIZABLE,
                                 "JG Web Browser" );
     if( st->qwWinId == WINDOW_INVALIDID )

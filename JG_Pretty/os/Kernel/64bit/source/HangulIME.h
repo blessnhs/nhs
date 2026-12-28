@@ -1,3 +1,8 @@
+/**
+ *  파일 : HangulIME.h
+ *
+ *  전체 기능 : 한글 입력기(HangulIME.c)의 조합 상태와 함수
+ */
 #ifndef __HANGULIME_H__
 #define __HANGULIME_H__
 

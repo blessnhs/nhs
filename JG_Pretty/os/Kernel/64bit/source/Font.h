@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   비트맵 폰트에 관련된 헤더 파일
  */
+/**
+ *  파일 : Font.h
+ *
+ *  전체 기능 : 글꼴의 크기와 글꼴 데이터의 선언 (데이터는 EnglishFont.c, HangulFont.c에 있다)
+ */
 
 #ifndef __FONT_H__
 #define __FONT_H__

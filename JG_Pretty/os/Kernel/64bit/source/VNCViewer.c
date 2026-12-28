@@ -1,3 +1,12 @@
+/**
+ *  파일 : VNCViewer.c
+ *
+ *  전체 기능 : 원격 화면(VNC, RFB 규약) 보기: 다른 PC의 화면을 창에 보여 주고 마우스와 키보드를 보낸다
+ *    연결: 버전 맞추기 → 보안(암호 없음만 된다) → 화면 크기 받기 → 픽셀 형식을 RGB565로 → 화면 달라고 부탁하기
+ *    받은 화면은 pRemoteFB에 원래 크기로 두고, 창 크기에 맞춰 줄이거나 늘려 보여 준다
+ *
+ *  이 파일을 쓰는 곳 : ConsoleShell.c
+ */
 #include "VNCViewer.h"
 #include "Window.h"
 #include "Graphics.h"
@@ -73,12 +82,66 @@ typedef struct {
     RECT    rViewport;
 } VNC_STATE;
 
+/**
+ *  빅 엔디언 2바이트 읽기
+ *
+ *  입력   : p (const BYTE*) - 바이트 배열
+ *  반환   : WORD - 값
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect() → rfb_be16()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect() → rfb_be16()
+ *  호출하는 곳 : vnc_connect(), vnc_poll_server()
+ */
+// [비트] 첫 바이트가 위 8비트다
 static WORD rfb_be16(const BYTE* p) { return (WORD)(((WORD)p[0] << 8) | p[1]); }
+/**
+ *  빅 엔디언 4바이트 읽기
+ *
+ *  입력   : p (const BYTE*) - 바이트 배열
+ *  반환   : DWORD - 값
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect() → rfb_be32()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect() → rfb_be32()
+ *  호출하는 곳 : vnc_connect(), vnc_poll_server()
+ */
+// [비트] 첫 바이트가 가장 위 8비트다
 static DWORD rfb_be32(const BYTE* p) { return ((DWORD)p[0] << 24) | ((DWORD)p[1] << 16) | ((DWORD)p[2] << 8) | p[3]; }
+/**
+ *  빅 엔디언 2바이트 쓰기
+ *
+ *  입력   : v (WORD) - 값
+ *  출력   : p (BYTE*) - 쓸 곳
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect() → rfb_put_be16()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect() → rfb_put_be16()
+ *  호출하는 곳 : vnc_send_fb_req(), vnc_send_pointer(), vnc_connect()
+ */
+// [비트] 위 8비트를 먼저 쓴다
 static void rfb_put_be16(BYTE* p, WORD v) { p[0] = (BYTE)(v >> 8); p[1] = (BYTE)(v & 0xFF); }
+/**
+ *  빅 엔디언 4바이트 쓰기
+ *
+ *  입력   : v (DWORD) - 값
+ *  출력   : p (BYTE*) - 쓸 곳
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect() → rfb_put_be32()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect() → rfb_put_be32()
+ *  호출하는 곳 : vnc_send_key(), vnc_connect()
+ */
+// [비트] 가장 위 8비트부터 쓴다
 static void rfb_put_be32(BYTE* p, DWORD v) { p[0] = (BYTE)(v >> 24); p[1] = (BYTE)(v >> 16); p[2] = (BYTE)(v >> 8); p[3] = (BYTE)(v & 0xFF); }
 
-// Blocking exact-length TCP read with overall timeout (ms)
+/**
+ *  정한 바이트 수를 모두 받을 때까지 기다리기
+ *
+ *  입력   : fd (int) - 소켓
+ *           len (int) - 바이트 수
+ *           timeoutMs (DWORD) - 이 시간(ms) 동안 아무것도 오지 않으면 그만둔다
+ *  출력   : buf (BYTE*) - 받은 데이터
+ *  반환   : BOOL - 모두 받았으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect() → vnc_recv_exact()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect() → vnc_recv_exact()
+ *  호출하는 곳 : vnc_connect(), vnc_poll_server()
+ *  호출하는 함수 : GetTickCount(), recv(), Sleep()
+ */
 static BOOL vnc_recv_exact(int fd, BYTE* buf, int len, DWORD timeoutMs)
 {
     int got = 0;
@@ -105,6 +168,18 @@ static BOOL vnc_recv_exact(int fd, BYTE* buf, int len, DWORD timeoutMs)
     return TRUE;
 }
 
+/**
+ *  모두 보내기
+ *
+ *  입력   : fd (int) - 소켓
+ *           buf (const BYTE*) - 데이터
+ *           len (int) - 바이트 수
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect() → vnc_send_all()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect() → vnc_send_all()
+ *  호출하는 곳 : vnc_send_fb_req(), vnc_send_pointer(), vnc_send_key(), vnc_connect()
+ *  호출하는 함수 : send()
+ */
 static BOOL vnc_send_all(int fd, const BYTE* buf, int len)
 {
     int sent = 0;
@@ -117,6 +192,16 @@ static BOOL vnc_send_all(int fd, const BYTE* buf, int len)
     return TRUE;
 }
 
+/**
+ *  위쪽 막대 그리기: 주소와 포트 칸, 연결 버튼
+ *
+ *  입력   : st (VNC_STATE*) - 창과 연결의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_draw_toolbar()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_draw_toolbar()
+ *  호출하는 곳 : vnc_disconnect(), vnc_connect(), VNCViewerTask()
+ *  호출하는 함수 : DrawRect(), DrawLine(), DrawText(), strlen(), DrawButton(), DrawCircle()
+ */
 static void vnc_draw_toolbar(VNC_STATE* st)
 {
     QWORD wid = st->qwWinId;
@@ -153,6 +238,16 @@ static void vnc_draw_toolbar(VNC_STATE* st)
     DrawCircle(wid, VNC_WIN_W - 24, ty + 14, 6, badgeCol, TRUE);
 }
 
+/**
+ *  아래쪽 상태 줄 그리기
+ *
+ *  입력   : st (VNC_STATE*) - 창과 연결의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_draw_status()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_draw_status()
+ *  호출하는 곳 : vnc_disconnect(), vnc_connect(), VNCViewerTask()
+ *  호출하는 함수 : DrawRect(), DrawLine(), DrawText(), strlen()
+ */
 static void vnc_draw_status(VNC_STATE* st)
 {
     QWORD wid = st->qwWinId;
@@ -162,6 +257,16 @@ static void vnc_draw_status(VNC_STATE* st)
              st->statusMsg, (int)strlen(st->statusMsg));
 }
 
+/**
+ *  연결하지 않았을 때의 안내 그리기
+ *
+ *  입력   : st (VNC_STATE*) - 창과 연결의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_draw_placeholder()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_draw_placeholder()
+ *  호출하는 곳 : vnc_disconnect(), VNCViewerTask()
+ *  호출하는 함수 : DrawRect(), strlen(), DrawText()
+ */
 static void vnc_draw_placeholder(VNC_STATE* st)
 {
     QWORD wid = st->qwWinId;
@@ -188,6 +293,16 @@ static void vnc_draw_placeholder(VNC_STATE* st)
     }
 }
 
+/**
+ *  받은 화면을 창 크기에 맞춰 그리기
+ *
+ *  입력   : st (VNC_STATE*) - 창과 연결의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_poll_server() → vnc_blit_viewport()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_poll_server() → vnc_blit_viewport()
+ *  호출하는 곳 : vnc_poll_server()
+ *  호출하는 함수 : BitBlt(), UpdateScreenByWindowArea()
+ */
 static void vnc_blit_viewport(VNC_STATE* st)
 {
     if (!st->pRemoteFB || !st->pViewBuf || st->fbW <= 0 || st->fbH <= 0)
@@ -206,10 +321,12 @@ static void vnc_blit_viewport(VNC_STATE* st)
     {
         // Fast fixed-point nearest-neighbor scaling into pViewBuf
         int y, x;
+        // [비트] 한 칸에 옮겨 갈 거리를 16비트 소수로 계산한다 (위 16비트 = 정수, 아래 16비트 = 소수)
         int xStep = (srcW << 16) / dstW;
         int yStep = (srcH << 16) / dstH;
         for (y = 0; y < dstH; y++)
         {
+            // [비트] 16비트를 밀어 정수 부분만 쓴다
             int sy = (y * yStep) >> 16;
             if (sy >= srcH) sy = srcH - 1;
             COLOR* srcRow = st->pRemoteFB + sy * srcW;
@@ -217,6 +334,7 @@ static void vnc_blit_viewport(VNC_STATE* st)
             int sxFixed = 0;
             for (x = 0; x < dstW; x++)
             {
+                // [비트] 16비트를 밀어 정수 부분만 쓴다
                 int sx = sxFixed >> 16;
                 if (sx >= srcW) sx = srcW - 1;
                 dstRow[x] = srcRow[sx];
@@ -228,6 +346,17 @@ static void vnc_blit_viewport(VNC_STATE* st)
     UpdateScreenByWindowArea(st->qwWinId, &st->rViewport);
 }
 
+/**
+ *  연결을 끊고 화면 메모리를 돌려주기
+ *
+ *  입력   : st (VNC_STATE*) - 창과 연결의 상태
+ *           reason (const char*) - 상태 줄에 보일 까닭
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_disconnect()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_disconnect()
+ *  호출하는 곳 : vnc_send_fb_req(), vnc_connect(), vnc_poll_server(), VNCViewerTask()
+ *  호출하는 함수 : sclose(), FreeMemory(), sprintf(), vnc_draw_toolbar(), vnc_draw_placeholder(), vnc_draw_status(), UpdateScreenByID()
+ */
 static void vnc_disconnect(VNC_STATE* st, const char* reason)
 {
     if (st->sock >= 0)
@@ -251,6 +380,17 @@ static void vnc_disconnect(VNC_STATE* st, const char* reason)
     UpdateScreenByID(st->qwWinId);
 }
 
+/**
+ *  화면을 달라고 부탁하기
+ *
+ *  입력   : st (VNC_STATE*) - 창과 연결의 상태
+ *           incremental (BOOL) - TRUE면 바뀐 부분만
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_send_fb_req()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_send_fb_req()
+ *  호출하는 곳 : vnc_connect(), vnc_poll_server(), VNCViewerTask()
+ *  호출하는 함수 : rfb_put_be16(), vnc_send_all(), vnc_disconnect(), GetTickCount()
+ */
 static void vnc_send_fb_req(VNC_STATE* st, BOOL incremental)
 {
     if (!st->connected || st->sock < 0) return;
@@ -270,6 +410,19 @@ static void vnc_send_fb_req(VNC_STATE* st, BOOL incremental)
     st->lastReqTick = GetTickCount();
 }
 
+/**
+ *  마우스 자리와 버튼 보내기
+ *
+ *  입력   : st (VNC_STATE*) - 창과 연결의 상태
+ *           vx (int) - 창 안의 가로 위치
+ *           vy (int) - 창 안의 세로 위치
+ *           mask (BYTE) - 눌린 버튼 (비트 0 왼쪽, 비트 2 오른쪽)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_send_pointer()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_send_pointer()
+ *  호출하는 곳 : VNCViewerTask()
+ *  호출하는 함수 : rfb_put_be16(), vnc_send_all()
+ */
 static void vnc_send_pointer(VNC_STATE* st, int vx, int vy, BYTE mask)
 {
     if (!st->connected || st->sock < 0 || st->fbW <= 0 || st->fbH <= 0) return;
@@ -288,6 +441,18 @@ static void vnc_send_pointer(VNC_STATE* st, int vx, int vy, BYTE mask)
     vnc_send_all(st->sock, msg, 6);
 }
 
+/**
+ *  키 보내기
+ *
+ *  입력   : st (VNC_STATE*) - 창과 연결의 상태
+ *           keysym (DWORD) - 키 번호 (X11 방식)
+ *           down (BOOL) - TRUE면 누름, FALSE면 뗌
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_send_key()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_send_key()
+ *  호출하는 곳 : VNCViewerTask()
+ *  호출하는 함수 : rfb_put_be32(), vnc_send_all()
+ */
 static void vnc_send_key(VNC_STATE* st, DWORD keysym, BOOL down)
 {
     if (!st->connected || st->sock < 0) return;
@@ -299,6 +464,15 @@ static void vnc_send_key(VNC_STATE* st, DWORD keysym, BOOL down)
     vnc_send_all(st->sock, msg, 8);
 }
 
+/**
+ *  이 OS의 키 번호를 X11 방식으로 바꾸기
+ *
+ *  입력   : ch (BYTE) - 키
+ *  반환   : DWORD - X11 키 번호, 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_ascii_to_keysym()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_ascii_to_keysym()
+ *  호출하는 곳 : VNCViewerTask()
+ */
 static DWORD vnc_ascii_to_keysym(BYTE ch)
 {
     if (ch == KEY_ENTER)     return 0xFF0D;
@@ -314,6 +488,16 @@ static DWORD vnc_ascii_to_keysym(BYTE ch)
     return 0;
 }
 
+/**
+ *  서버에 연결하기 (주소 찾기 → TCP → RFB 약속 → 첫 화면 부탁)
+ *
+ *  입력   : st (VNC_STATE*) - 창과 연결의 상태
+ *  반환   : BOOL - 성공이면 TRUE. 까닭은 상태 줄에 쓴다
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_connect()
+ *  호출하는 곳 : VNCViewerTask()
+ *  호출하는 함수 : vnc_disconnect(), atoi(), sprintf(), vnc_draw_status(), UpdateScreenByID(), inet_pton(), gethostbyname(), memcpy(), socket(), memset() 외 14개
+ */
 static BOOL vnc_connect(VNC_STATE* st)
 {
     if (st->connected)
@@ -551,14 +735,35 @@ static BOOL vnc_connect(VNC_STATE* st)
     return TRUE;
 }
 
+/**
+ *  16비트 색(RGB565)을 32비트 색으로
+ *
+ *  입력   : p (WORD) - 16비트 색
+ *  반환   : COLOR - 색
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_poll_server() → vnc_rgb565_to_color()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_poll_server() → vnc_rgb565_to_color()
+ *  호출하는 곳 : vnc_poll_server()
+ */
 static inline COLOR vnc_rgb565_to_color(WORD p)
 {
+    // [비트] 비트 15~11 = 빨강(0~31), 10~5 = 초록(0~63), 4~0 = 파랑(0~31). 0~255로 늘린다
     BYTE r = (BYTE)(((p >> 11) & 0x1F) * 255 / 31);
     BYTE g = (BYTE)(((p >> 5)  & 0x3F) * 255 / 63);
     BYTE b = (BYTE)((p & 0x1F) * 255 / 31);
     return RGB(r, g, b);
 }
 
+/**
+ *  서버가 보낸 것을 조금씩 받아 처리하기 (창이 멈추지 않게 한 번에 조금만)
+ *
+ *  기능   : 네모마다 그대로 온 픽셀(Raw) 또는 화면 안의 다른 곳을 복사하라는 명령(CopyRect)이다
+ *  입력   : st (VNC_STATE*) - 창과 연결의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_poll_server()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask() → vnc_poll_server()
+ *  호출하는 곳 : VNCViewerTask()
+ *  호출하는 함수 : recv(), vnc_disconnect(), vnc_rgb565_to_color(), vnc_blit_viewport(), vnc_send_fb_req(), vnc_recv_exact(), rfb_be16(), rfb_be32(), AllocateMemory(), memcpy() 외 2개
+ */
 static void vnc_poll_server(VNC_STATE* st)
 {
     if (!st->connected || st->sock < 0) return;
@@ -593,11 +798,13 @@ static void vnc_poll_server(VNC_STATE* st)
                 WORD px;
                 if (st->hasCarryByte)
                 {
+                    // [비트] 앞에서 남은 한 바이트가 아래 8비트, 새로 온 바이트가 위 8비트다 (리틀 엔디언)
                     px = (WORD)st->rawCarryByte | ((WORD)st->pStreamBuf[idx++] << 8);
                     st->hasCarryByte = FALSE;
                 }
                 else if (idx + 1 < r)
                 {
+                    // [비트] 먼저 온 바이트가 아래 8비트다 (리틀 엔디언)
                     px = (WORD)st->pStreamBuf[idx] | ((WORD)st->pStreamBuf[idx + 1] << 8);
                     idx += 2;
                 }
@@ -762,6 +969,16 @@ static void vnc_poll_server(VNC_STATE* st)
     }
 }
 
+/**
+ *  원격 화면 창 열기
+ *
+ *  입력   : szHost (const char*) - 연결할 주소. NULL이거나 비어 있으면 연결하지 않고 창만 연다
+ *           iPort (int) - 포트. 0 이하면 5900
+ *  반환   : BOOL - 태스크를 만들었으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] VncCmd() → LaunchVNCViewer()
+ *  호출하는 곳 : VncCmd()
+ *  호출하는 함수 : strlen(), memcpy(), CreateTask(), VNCViewerTask()(주소를 넘김)
+ */
 BOOL LaunchVNCViewer(const char* szHost, int iPort)
 {
     if (szHost && szHost[0])
@@ -777,10 +994,22 @@ BOOL LaunchVNCViewer(const char* szHost, int iPort)
     {
         gs_bPendingAutoConnect = FALSE;
     }
+    // [비트] 스레드로 만들고, 우선순위는 낮게 한다
     return (CreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
                        (QWORD)VNCViewerTask, TASK_LOADBALANCINGID) != NULL) ? TRUE : FALSE;
 }
 
+/**
+ *  원격 화면 창 태스크: 창을 만들고, 닫을 때까지 서버와 마우스, 키를 처리한다
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] VNCViewerTask()
+ *  등록된 표 : gs_vstPrograms
+ *  호출하는 곳 : LaunchVNCViewer()(주소를 넘김)
+ *  호출하는 함수 : IsGraphicMode(), AllocateMemory(), memset(), strcpy(), sprintf(), GetScreenArea(), GetRectangleWidth(), GetRectangleHeight(), CreateWindow(), FreeMemory() 외 19개
+ */
 void VNCViewerTask(void)
 {
     if (IsGraphicMode() == FALSE)
@@ -913,6 +1142,7 @@ void VNCViewerTask(void)
                 // Forward mouse events inside remote viewport
                 if (st->connected && IsInRectangle(&st->rViewport, mx, my))
                 {
+                    // [비트] 눌린 버튼을 비트로 기억한다: 비트 0 = 왼쪽, 비트 2 = 오른쪽
                     if (ev.qwType == EVENT_MOUSE_LBUTTONDOWN)      st->mouseButtons |= 1;
                     else if (ev.qwType == EVENT_MOUSE_LBUTTONUP)   st->mouseButtons &= ~1;
                     else if (ev.qwType == EVENT_MOUSE_RBUTTONDOWN) st->mouseButtons |= 4;

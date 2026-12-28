@@ -5,6 +5,16 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   2D Graphic에 대한 소스 파일
  */
+/**
+ *  파일 : Graphics.c
+ *
+ *  전체 기능 : 그림 그리기의 바탕: 점, 선, 네모, 원, 글자를 메모리에 그린다
+ *    창 시스템(Window.c)과 Windows 프로그램 실행(WIN32)이 모두 여기의 함수로 그린다
+ *    "메모리 영역"은 그릴 그림의 크기이고, 그 밖으로 나가는 부분은 잘라 낸다
+ *    한글 코드는 완성형(EUC-KR, 2바이트)이다. UTF-8 글자는 그리기 전에 Win32_Utf8ToKr()로 바꾸어야 한다
+ *
+ *  이 파일을 쓰는 곳 : Window.c, WIN32/Win32GUI.c, PanelPixel.h, Panel.c, WindowManagerTask.c, GUITask.c, NetworkSettings.c, SettingsApp.c, WebBrowser.c, Notify.c 외 9곳
+ */
 
 #include "Graphics.h"
 #include "VBE.h"
@@ -13,6 +23,14 @@
 
 /**
  *  (x, y)가 사각형 영역 안에 있는지 여부를 반환
+ *
+ *  입력   : pstArea (const RECT*) - 사각형
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *  반환   : BOOL - 안에 있으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_MessageBoxA() → IsInRectangle()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → IsInRectangle()
+ *  호출하는 곳 : InternalDrawPixel(), CameraAppTask(), FileExplorerTask(), FileViewerTask(), WindowManagerGUITask(), HelloWorldGUITask(), NetworkSettingsTask(), ProcessApplicationPanelWindowEvent() 외 15곳
  */
 inline BOOL IsInRectangle( const RECT* pstArea, int iX, int iY )
 {
@@ -28,6 +46,12 @@ inline BOOL IsInRectangle( const RECT* pstArea, int iX, int iY )
 
 /**
  *  사각형의 너비를 반환
+ *
+ *  입력   : pstArea (const RECT*) - 사각형
+ *  반환   : int - 너비 (픽셀)
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → GetRectangleWidth()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetDisplayInfo() → GetRectangleWidth()
+ *  호출하는 곳 : InternalDrawPixel(), InternalDrawRect(), InternalDrawEnglishText(), InternalDrawHangulText(), CameraAppTask(), PixelBack(), ShowToast(), OpenList() 외 59곳
  */
 inline int GetRectangleWidth( const RECT* pstArea )
 {
@@ -45,6 +69,12 @@ inline int GetRectangleWidth( const RECT* pstArea )
 
 /**
  *  사각형의 높이를 반환
+ *
+ *  입력   : pstArea (const RECT*) - 사각형
+ *  반환   : int - 높이 (픽셀)
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → GetRectangleHeight()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetDisplayInfo() → GetRectangleHeight()
+ *  호출하는 곳 : InternalDrawEnglishText(), InternalDrawHangulText(), CameraAppTask(), PixelBack(), ShowToast(), OpenList(), ShowLaunchError(), DrawTaskbarPill() 외 52곳
  */
 inline int GetRectangleHeight( const RECT* pstArea )
 {
@@ -62,6 +92,13 @@ inline int GetRectangleHeight( const RECT* pstArea )
 
 /**
  *  두 개의 사각형이 교차하는가 판단하여 결과를 반환
+ *
+ *  입력   : pstArea1 (const RECT*) - 첫째 사각형
+ *           pstArea2 (const RECT*) - 둘째 사각형
+ *  반환   : BOOL - 겹치면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → IsRectangleOverlapped()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_SetCursorPos() → MoveCursor() → IsRectangleOverlapped()
+ *  호출하는 곳 : InternalDrawLine(), RedrawWindowByArea(), MoveCursor()
  */
 inline BOOL IsRectangleOverlapped( const RECT* pstArea1, const RECT* pstArea2 )
 {
@@ -77,6 +114,14 @@ inline BOOL IsRectangleOverlapped( const RECT* pstArea1, const RECT* pstArea2 )
 
 /**
  *  영역 1과 영역 2의 겹치는 영역을 반환
+ *
+ *  입력   : pstArea1 (const RECT*) - 첫째 사각형
+ *           pstArea2 (const RECT*) - 둘째 사각형
+ *  출력   : pstIntersection (RECT*) - 겹치는 영역
+ *  반환   : BOOL - 겹치면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessEventQueueData() → GetOverlappedRectangle()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_BitBlt() → BitBlt() → GetOverlappedRectangle()
+ *  호출하는 곳 : InternalDrawRect(), InternalDrawEnglishText(), InternalDrawHangulText(), RedrawWindowByArea(), CopyWindowBufferToFrameBuffer(), BitBlt(), CreateDrawBitmap(), FillDrawBitmap(), ProcessEventQueueData()
  */
 inline BOOL GetOverlappedRectangle( const RECT* pstArea1, const RECT* pstArea2, 
         RECT* pstIntersection  )
@@ -117,7 +162,17 @@ inline BOOL GetOverlappedRectangle( const RECT* pstArea1, const RECT* pstArea2,
 
 /**
  *  사각형 자료구조를 채움
- *      x1과 x2, y1과 y2를 비교해서 x1 < x2, y1 < y2가 되도록 저장
+ *
+ *  기능   : x1과 x2, y1과 y2를 비교해서 x1 < x2, y1 < y2가 되도록 저장
+ *  입력   : iX1 (int) - 가로 위치
+ *           iY1 (int) - 세로 위치
+ *           iX2 (int) - 오른쪽 끝의 가로 위치
+ *           iY2 (int) - 아래쪽 끝의 세로 위치
+ *  출력   : pstRect (RECT*) - 채울 사각형
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → SetRectangleData()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_MessageBoxA() → SetRectangleData()
+ *  호출하는 곳 : InternalDrawLine(), InternalDrawRect(), InternalDrawEnglishText(), InternalDrawHangulText(), CameraAppTask(), fe_open_context_menu(), fe_draw(), fe_draw_ctx_menu_only() 외 47곳
  */
 inline void SetRectangleData( int iX1, int iY1, int iX2, int iY2, RECT* pstRect )
 {
@@ -148,6 +203,17 @@ inline void SetRectangleData( int iX1, int iY1, int iX2, int iY2, RECT* pstRect 
 
 /**
  *  점 그리기
+ *
+ *  입력   : pstMemoryArea (const RECT*) - 그릴 그림의 영역 (크기를 알려 준다)
+ *           pstMemoryAddress (COLOR*) - 그릴 그림의 픽셀 배열
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *           stColor (COLOR) - 색 (0x00RRGGBB)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → DrawResizeMarker() → InternalDrawRect() → InternalDrawLine() → InternalDrawPixel()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → DrawPixel() → InternalDrawPixel()
+ *  호출하는 곳 : InternalDrawLine(), InternalDrawCircle(), DrawPixel()
+ *  호출하는 함수 : IsInRectangle(), GetRectangleWidth()
  */
 inline void InternalDrawPixel( const RECT* pstMemoryArea, COLOR* pstMemoryAddress, 
         int iX, int iY, COLOR stColor )
@@ -170,6 +236,20 @@ inline void InternalDrawPixel( const RECT* pstMemoryArea, COLOR* pstMemoryAddres
 
 /**
  *  직선 그리기
+ *
+ *  기능   : 브레젠험 알고리즘: 실수 계산 없이 오차를 더해 가며, 오차가 커지면 옆 줄로 옮긴다
+ *  입력   : pstMemoryArea (const RECT*) - 그릴 그림의 영역 (크기를 알려 준다)
+ *           pstMemoryAddress (COLOR*) - 그릴 그림의 픽셀 배열
+ *           iX1 (int) - 가로 위치
+ *           iY1 (int) - 세로 위치
+ *           iX2 (int) - 오른쪽 끝의 가로 위치
+ *           iY2 (int) - 아래쪽 끝의 세로 위치
+ *           stColor (COLOR) - 색 (0x00RRGGBB)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → DrawResizeMarker() → InternalDrawRect() → InternalDrawLine()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle() → InternalDrawLine()
+ *  호출하는 곳 : InternalDrawRect(), InternalDrawCircle(), DrawTitlePillButton(), DrawWindowTitle(), DrawButton(), DrawLine()
+ *  호출하는 함수 : SetRectangleData(), IsRectangleOverlapped(), InternalDrawPixel()
  */
 void InternalDrawLine( const RECT* pstMemoryArea, COLOR* pstMemoryAddress, 
         int iX1, int iY1, int iX2, int iY2, COLOR stColor )
@@ -220,6 +300,7 @@ void InternalDrawLine( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
     {
         // 기울기로 매 픽셀마다 더해줄 오차, Y축 변화량의 2배
         // 시프트 연산으로 * 2를 대체
+        // [비트] 1비트 왼쪽으로 밀기 = 2를 곱하기 (오차의 증가량)
         iDeltaError = iDeltaY << 1;
         iY = iY1;
         for( iX = iX1 ; iX != iX2 ; iX += iStepX )
@@ -237,6 +318,7 @@ void InternalDrawLine( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
                 iY += iStepY;
                 // X축의 변화량의 2배를 빼줌
                 // 시프트 연산으로 *2를 대체
+                // [비트] 1비트 왼쪽으로 밀기 = 2를 곱하기
                 iError -= iDeltaX << 1;
             }
         }
@@ -249,6 +331,7 @@ void InternalDrawLine( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
     {
         // 기울기로 매 픽셀마다 더해줄 오차, X축 변화량의 2배
         // 시프트 연산으로 * 2를 대체
+        // [비트] 1비트 왼쪽으로 밀기 = 2를 곱하기 (오차의 증가량)
         iDeltaError = iDeltaX << 1;
         iX = iX1;
         for( iY = iY1 ; iY != iY2 ; iY += iStepY )
@@ -266,6 +349,7 @@ void InternalDrawLine( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
                 iX += iStepX;
                 // Y축의 변화량의 2배를 빼줌
                 // 시프트 연산으로 *2를 대체
+                // [비트] 1비트 왼쪽으로 밀기 = 2를 곱하기
                 iError -= iDeltaY << 1;
             }
         }
@@ -277,13 +361,24 @@ void InternalDrawLine( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
 
 /**
  *  32비트 COLOR 픽셀 배열을 x86_64 rep stosq로 고속 채우기
+ *
+ *  기능   : CPU의 rep stosq 명령으로 픽셀 두 개(8바이트)씩 채운다
+ *  입력   : stColor (COLOR) - 색 (0x00RRGGBB)
+ *           iCount (int) - 픽셀 수
+ *  출력   : pstDest (COLOR*) - 채울 곳
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → DrawResizeMarker() → InternalDrawRect() → GraphicsFillColor32()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle() → InternalDrawRect() → GraphicsFillColor32()
+ *  호출하는 곳 : InternalDrawRect()
  */
 static inline void GraphicsFillColor32( COLOR* pstDest, COLOR stColor, int iCount )
 {
     if( iCount <= 0 )
         return;
 
+    // [비트] 같은 색을 위 32비트와 아래 32비트에 넣어 픽셀 두 개를 한 번에 쓴다
     QWORD qwPair = ( ( QWORD ) stColor << 32 ) | ( QWORD ) stColor;
+    // [비트] 2로 나누기 = 두 개씩 묶은 수
     QWORD qwPairs = ( QWORD ) iCount >> 1;
     COLOR* pCur = pstDest;
     if( qwPairs > 0 )
@@ -296,6 +391,7 @@ static inline void GraphicsFillColor32( COLOR* pstDest, COLOR stColor, int iCoun
             : "memory"
         );
     }
+    // [비트] 비트 0이 1이면 홀수다. 남은 픽셀 하나를 따로 쓴다
     if( iCount & 1 )
     {
         *pCur = stColor;
@@ -304,6 +400,20 @@ static inline void GraphicsFillColor32( COLOR* pstDest, COLOR stColor, int iCoun
 
 /**
  *  사각형 그리기
+ *
+ *  입력   : pstMemoryArea (const RECT*) - 그릴 그림의 영역 (크기를 알려 준다)
+ *           pstMemoryAddress (COLOR*) - 그릴 그림의 픽셀 배열
+ *           iX1 (int) - 가로 위치
+ *           iY1 (int) - 세로 위치
+ *           iX2 (int) - 오른쪽 끝의 가로 위치
+ *           iY2 (int) - 아래쪽 끝의 세로 위치
+ *           stColor (COLOR) - 색 (0x00RRGGBB)
+ *           bFill (BOOL) - TRUE면 안을 채우고, FALSE면 테두리만 그린다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → DrawResizeMarker() → InternalDrawRect()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle() → InternalDrawRect()
+ *  호출하는 곳 : InternalDrawCircle(), DrawWindowFrame(), DrawWindowBackground(), DrawTitlePillButton(), DrawWindowTitle(), DrawButton(), DrawRect(), DrawResizeMarker()
+ *  호출하는 함수 : InternalDrawLine(), SetRectangleData(), GetOverlappedRectangle(), GetRectangleWidth(), GraphicsFillColor32()
  */
 void InternalDrawRect( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
         int iX1, int iY1, int iX2, int iY2, COLOR stColor, BOOL bFill )
@@ -366,6 +476,20 @@ void InternalDrawRect( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
 
 /**
  *  원 그리기
+ *
+ *  입력   : pstMemoryArea (const RECT*) - 그릴 그림의 영역 (크기를 알려 준다)
+ *           pstMemoryAddress (COLOR*) - 그릴 그림의 픽셀 배열
+ *           iX (int) - 중심의 가로 위치
+ *           iY (int) - 중심의 세로 위치
+ *           iRadius (int) - 반지름
+ *             중심점 알고리즘으로 1/8만 계산하고, 나머지는 대칭으로 그린다
+ *           stColor (COLOR) - 색 (0x00RRGGBB)
+ *           bFill (BOOL) - TRUE면 안을 채우고, FALSE면 테두리만 그린다
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_MessageBoxA() → DrawCircle() → InternalDrawCircle()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → DrawCircle() → InternalDrawCircle()
+ *  호출하는 곳 : DrawCircle()
+ *  호출하는 함수 : InternalDrawPixel(), InternalDrawLine(), InternalDrawRect()
  */
 void InternalDrawCircle( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
         int iX, int iY, int iRadius, COLOR stColor, BOOL bFill )
@@ -408,6 +532,7 @@ void InternalDrawCircle( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
     {
         // 원에서 떨어진 거리 계산
         // 시프트 연산으로 * 2를 대체
+        // [비트] 1비트 왼쪽으로 밀기 = 2를 곱하기
         iDistance += ( iCircleX << 1 ) - 1;  //2 * iCircleX - 1;
                     
         // 중심점이 원의 외부에 있으면 아래에 있는 점 선택
@@ -417,6 +542,7 @@ void InternalDrawCircle( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
             
             // 새로운 점에서 다시 원과 거리 계산
             // 시프트 연산으로 * 2를 대체
+            // [비트] 1비트 왼쪽으로 밀기 = 2를 곱하기
             iDistance += ( -iCircleY << 1 ) + 2; //-2 * iCircleY + 2;
         }
         
@@ -459,6 +585,21 @@ void InternalDrawCircle( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
 
 /**
  *  문자 출력
+ *
+ *  기능   : 한글과 영문이 섞인 글자를 같은 종류끼리 잘라 한글 함수와 영문 함수에 넘긴다
+ *  입력   : pstMemoryArea (const RECT*) - 그릴 그림의 영역 (크기를 알려 준다)
+ *           pstMemoryAddress (COLOR*) - 그릴 그림의 픽셀 배열
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *           stTextColor (COLOR) - 글자색
+ *           stBackgroundColor (COLOR) - 글자 바탕색. COLOR_TRANSPARENT면 바탕을 칠하지 않는다
+ *           pcString (const char*) - 글자들
+ *           iLength (int) - 글자의 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawText() → InternalDrawText()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle() → InternalDrawText()
+ *  호출하는 곳 : PxText(), DrawWindowTitle(), DrawButton(), DrawText()
+ *  호출하는 함수 : InternalDrawEnglishText(), InternalDrawHangulText()
  */
 void InternalDrawText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
         int iX, int iY, COLOR stTextColor, COLOR stBackgroundColor,
@@ -470,11 +611,13 @@ void InternalDrawText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
     for( i = 0 ; i < iLength ; )
     {
         // 현재 문자가 한글이 아니면 영문자가 끝나는 곳을 검색
+        // [비트] 비트 7이 0이면 영문(1바이트), 1이면 한글(2바이트)이다
         if( ( pcString[ i ] & 0x80 ) == 0 )
         {
             // 문자열의 끝까지 검색
             for( j = i ; j < iLength ; j++ )
             {
+                // [비트] 비트 7이 1인 글자가 나오면 영문이 끝난 것이다
                 if( pcString[ j ] & 0x80 )
                 {
                     break;
@@ -493,6 +636,7 @@ void InternalDrawText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
             // 문자열의 끝까지 검색
             for( j = i ; j < iLength ; j++ )
             {
+                // [비트] 비트 7이 0인 글자가 나오면 한글이 끝난 것이다
                 if( ( pcString[ j ] & 0x80 ) == 0 )
                 {
                     break;
@@ -513,17 +657,48 @@ void InternalDrawText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
  */
 extern const unsigned char g_vucEnglishFontAA[];
 
+/**
+ *  글자의 가장자리를 부드럽게: 글자색과 바탕색을 섞기
+ *
+ *  입력   : bg (COLOR) - 바탕색
+ *           fg (COLOR) - 글자색
+ *           a (BYTE) - 글자색의 진하기 (0~255)
+ *  반환   : COLOR - 섞은 색
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawText() → InternalDrawText() → InternalDrawEnglishText() → BlendColorAA()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle() → InternalDrawText() → InternalDrawEnglishText() → BlendColorAA()
+ *  호출하는 곳 : InternalDrawEnglishText()
+ */
 static inline COLOR BlendColorAA( COLOR bg, COLOR fg, BYTE a )
 {
     if( a == 0 ) return bg;
     if( a == 255 ) return fg;
     DWORD inv = 255U - ( DWORD )a;
+    // [비트] 색마다 8비트씩 꺼내 비율을 곱해 더하고, 8비트 밀어 256으로 나눈다
     DWORD r = ( ( ( ( fg >> 16 ) & 0xFFU ) * ( DWORD )a ) + ( ( ( bg >> 16 ) & 0xFFU ) * inv ) + 127U ) >> 8;
     DWORD g = ( ( ( ( fg >> 8 )  & 0xFFU ) * ( DWORD )a ) + ( ( ( bg >> 8 )  & 0xFFU ) * inv ) + 127U ) >> 8;
     DWORD b = ( ( ( fg           & 0xFFU ) * ( DWORD )a ) + ( ( bg           & 0xFFU ) * inv ) + 127U ) >> 8;
+    // [비트] 빨강, 초록, 파랑을 제자리로 밀어 합친다
     return ( COLOR )( ( r << 16 ) | ( g << 8 ) | b );
 }
 
+/**
+ *  영문 글자 쓰기
+ *
+ *  기능   : 보통 글자(0x20~0x7E)는 픽셀마다 진하기가 있는 글꼴로 부드럽게, 나머지는 1비트 글꼴로 그린다
+ *  입력   : pstMemoryArea (const RECT*) - 그릴 그림의 영역 (크기를 알려 준다)
+ *           pstMemoryAddress (COLOR*) - 그릴 그림의 픽셀 배열
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *           stTextColor (COLOR) - 글자색
+ *           stBackgroundColor (COLOR) - 글자 바탕색. COLOR_TRANSPARENT면 바탕을 칠하지 않는다
+ *           pcString (const char*) - 글자들
+ *           iLength (int) - 글자의 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawText() → InternalDrawText() → InternalDrawEnglishText()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle() → InternalDrawText() → InternalDrawEnglishText()
+ *  호출하는 곳 : InternalDrawText()
+ *  호출하는 함수 : GetRectangleWidth(), SetRectangleData(), GetOverlappedRectangle(), GetRectangleHeight(), BlendColorAA()
+ */
 void InternalDrawEnglishText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
         int iX, int iY, COLOR stTextColor, COLOR stBackgroundColor, 
         const char* pcString, int iLength )
@@ -571,6 +746,7 @@ void InternalDrawEnglishText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress
         iCurrentY = ( iY + iStartYOffset ) * iMemoryAreaWidth;
 
         // Printable ASCII (0x20..0x7E): 256-level Anti-Aliased TrueType rendering (Consolas Bold)
+        // [비트] 위 8비트가 0이 아니면 "바탕 없음"이다 (COLOR_TRANSPARENT)
         BOOL bTransp = ( ( stBackgroundColor & 0xFF000000U ) != 0 );
         if( ucChar >= 0x20 && ucChar <= 0x7E )
         {
@@ -602,14 +778,17 @@ void InternalDrawEnglishText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress
             for( j = 0 ; j < iOverlappedHeight ; j++ )
             {
                 bBitmap = g_vucEnglishFont[ iBitmapStartIndex++ ];
+                // [비트] 글꼴의 왼쪽 점이 가장 위 비트다. 잘려 나간 만큼 건너뛴 자리에서 시작한다
                 bCurrentBitmask = 0x01 << ( FONT_ENGLISHWIDTH - 1 - iStartXOffset );
                 COLOR* pDst = &pstMemoryAddress[ iCurrentY + iCurrentX + iStartXOffset ];
                 for( i = 0 ; i < iOverlappedWidth ; i++ )
                 {
+                    // [비트] 이 자리의 비트가 1이면 글자의 점이다
                     if( bBitmap & bCurrentBitmask )
                         pDst[ i ] = stTextColor;
                     else if( !bTransp )
                         pDst[ i ] = stBackgroundColor;
+                    // [비트] 다음 점(오른쪽)으로
                     bCurrentBitmask >>= 1;
                 }
                 iCurrentY += iMemoryAreaWidth;
@@ -622,6 +801,22 @@ void InternalDrawEnglishText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress
 
 /**
  *  한글 출력
+ *
+ *  기능   : 완성형 코드로 글꼴에서 몇 번째 글자인지 계산해 16x16 점을 그린다
+ *  입력   : pstMemoryArea (const RECT*) - 그릴 그림의 영역 (크기를 알려 준다)
+ *           pstMemoryAddress (COLOR*) - 그릴 그림의 픽셀 배열
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *           stTextColor (COLOR) - 글자색
+ *           stBackgroundColor (COLOR) - 글자 바탕색. COLOR_TRANSPARENT면 바탕을 칠하지 않는다
+ *           pcString (const char*) - 글자들
+ *           iLength (int) - 글자의 바이트 수
+ *  반환   : 없음
+ *  주의   : 완성형에 없는 글자는 건너뛰며, 이때 자리도 옮기지 않는다
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawText() → InternalDrawText() → InternalDrawHangulText()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle() → InternalDrawText() → InternalDrawHangulText()
+ *  호출하는 곳 : InternalDrawText()
+ *  호출하는 함수 : GetRectangleWidth(), SetRectangleData(), GetOverlappedRectangle(), GetRectangleHeight()
  */
 void InternalDrawHangulText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
         int iX, int iY, COLOR stTextColor, COLOR stBackgroundColor,
@@ -672,11 +867,13 @@ void InternalDrawHangulText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
         // 2바이트 * FONT_HEIGHT로 구성되어 있으므로 문자의 비트맵 위치는
         // 아래와 같이 계산 가능
         // 바이트를 워드로 변환
+        // [비트] 앞 바이트를 위 8비트로, 뒤 바이트를 아래 8비트로 합친다
         wHangul = ( ( WORD ) pcString[ k ] << 8 ) | ( BYTE ) ( pcString[ k + 1 ] );
 
         // 완성형 가~힝까지이면 자/모 오프셋을 더해줌
         if( ( 0xB0A1 <= wHangul ) && ( wHangul <= 0xC8FE ) )
         {
+            // [비트] 아래 8비트 = 묶음 안에서의 자리, 위 8비트 = 몇 번째 묶음인지
             wOffsetInGroup = ( wHangul - 0xB0A1 ) & 0xFF;
             wGroupIndex = ( ( wHangul - 0xB0A1 ) >> 8 ) & 0xFF;
             // 그룹당 94개 문자가 있고 51개는 완성형에 없는 자모가 들어있으므로 그룹 인덱스에 94를 곱한 뒤
@@ -712,20 +909,24 @@ void InternalDrawHangulText( const RECT* pstMemoryArea, COLOR* pstMemoryAddress,
         {
             // 이번 라인에서 출력할 폰트 비트맵과 비트 오프셋 계산
             wBitmap = g_vusHangulFont[ iBitmapStartIndex++ ];
+            // [비트] 글꼴의 왼쪽 점이 가장 위 비트다. 잘려 나간 만큼 건너뛴 자리에서 시작한다
             wCurrentBitmask = 0x01 << ( FONT_HANGULWIDTH - 1 - iStartXOffset );
 
             // 겹치는 영역의 x오프셋부터 너비만큼 현재 라인에 출력
             for( i = iStartXOffset ; i < iOverlappedWidth ; i++ )
             {
+                // [비트] 이 자리의 비트가 1이면 글자의 점이다
                 if( wBitmap & wCurrentBitmask )
                 {
                     pstMemoryAddress[ iCurrentY + iCurrentX + i ] = stTextColor;
                 }
+                // [비트] 위 8비트가 0이면 바탕색을 칠한다 (COLOR_TRANSPARENT가 아닐 때)
                 else if( ( stBackgroundColor & 0xFF000000U ) == 0 )
                 {
                     pstMemoryAddress[ iCurrentY + iCurrentX + i ] = stBackgroundColor;
                 }
 
+                // [비트] 다음 점(오른쪽)으로
                 wCurrentBitmask = wCurrentBitmask >> 1;
             }
 

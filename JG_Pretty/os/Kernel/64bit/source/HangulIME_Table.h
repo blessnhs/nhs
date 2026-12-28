@@ -1,3 +1,10 @@
+/**
+ *  파일 : HangulIME_Table.h
+ *
+ *  전체 기능 : 완성형(KS X 1001) 한글 2350자의 유니코드 표
+ *    순서가 곧 완성형의 순서다. 한 묶음은 94자이고, 번호 / 94 = 묶음, 번호 % 94 = 묶음 안의 자리다
+ *    유니코드가 작은 것부터 늘어서 있어서 이진 탐색으로 찾을 수 있다 (HangulIME.c, Win32의 글자 변환이 쓴다)
+ */
 #ifndef __HANGULIME_TABLE_H__
 #define __HANGULIME_TABLE_H__
 #include "Types.h"

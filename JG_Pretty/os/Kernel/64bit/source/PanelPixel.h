@@ -1,3 +1,12 @@
+/**
+ *  파일 : PanelPixel.h
+ *
+ *  전체 기능 : 도트 모험 테마의 바탕화면, 시작 메뉴, 실행 그림 (Panel.c에 포함되어 함께 컴파일된다)
+ *    숲 그림(gs_pstBase)을 한 번 그려 두고, 움직이는 것은 그 위에 그렸다가 원래 그림으로 지우는 방식이다
+ *    1초에 15번쯤(66ms) PxTick()이 불려 한 장면씩 움직인다. 90초 동안 손대지 않으면 멈춘다
+ *
+ *  이 파일을 쓰는 곳 : Panel.c, Window.c, Notify.c, WIN32/PELoader.c
+ */
 // The desktop of the "pixel adventure" theme, a part of Panel.c:
 // a forest with a big event window, the programs stand on floating islands, everything moves a little.
 #include "PixelArt.h"
@@ -35,20 +44,81 @@ static char gs_vcStarting[ 40 ];
 static volatile int gs_iStarting = 0;      // 1 = gs_vcStarting is being written, 2 = a program starts
 static volatile BOOL gs_bStartFailed = FALSE;
 
+/**
+ *  도트 모험 테마를 쓰고 있는가
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → Panel_IsPixel()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → Panel_IsPixel()
+ *  호출하는 곳 : PxBannerShow(), PxTick(), ShowToast(), OpenList(), OpenStartMenu(), DrawDesktopLauncherButton(), InitializeDesktopLauncher(), ProcessDesktopWindowEvent()
+ *  호출하는 함수 : GetGUITheme()
+ */
 BOOL Panel_IsPixel( void ) { return GetGUITheme() == GUI_THEME_PIXEL; }
+/**
+ *  움직이는 그림을 켰는가 (설정)
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 켰으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent() → PxMoves()
+ *  호출하는 곳 : PxBannerShow(), PxMenuItem(), PxTick(), OpenPixelMenu(), ProcessDesktopWindowEvent()
+ */
 static BOOL PxMoves( void ) { return g_stUserSettings.iDeskAnim != 0; }
+/**
+ *  바탕화면을 그리는 동안 다른 태스크가 그리지 못하게 잠그기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → Panel_LockDesktop()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetWallpaperStyle() → SetDesktopWallpaperStyle() → Panel_LockDesktop()
+ *  호출하는 곳 : PxTick(), DrawDesktopLauncherButton(), Panel_RedrawDesktop(), Panel_RefreshDesktop(), SetDesktopWallpaperStyle(), SetDesktopWallpaperPixels()
+ *  호출하는 함수 : Lock()
+ */
 void Panel_LockDesktop( void )   { Lock( &gs_stDeskLock ); }
+/**
+ *  잠금 풀기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → Panel_UnlockDesktop()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetWallpaperStyle() → SetDesktopWallpaperStyle() → Panel_UnlockDesktop()
+ *  호출하는 곳 : PxTick(), DrawDesktopLauncherButton(), Panel_RedrawDesktop(), Panel_RefreshDesktop(), SetDesktopWallpaperStyle(), SetDesktopWallpaperPixels()
+ *  호출하는 함수 : Unlock()
+ */
 void Panel_UnlockDesktop( void ) { Unlock( &gs_stDeskLock ); }
 
+/**
+ *  흔들림에 쓰는 사인 값 (한 바퀴 = 64)
+ *
+ *  입력   : i (int) - 각도
+ *  반환   : int - -16~16
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxSin()
+ *  호출하는 곳 : PxDrawButton(), PxLive(), PxMenuItem(), PxTick()
+ */
 static int PxSin( int i )       // 64 steps, -16..16
 {
     static const signed char v[ 17 ] = { 0, 2, 3, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 15, 16, 16, 16 };
+    // [비트] 64로 나눈 나머지 = 각도, 32로 나눈 나머지 = 반 바퀴 안의 자리
     i &= 63;
     int k = i & 31, a = v[ k <= 16 ? k : 32 - k ];
     return i < 32 ? a : -a;
 }
 
-// Text with a dark line around it, into a picture
+/**
+ *  그림에 글자 쓰기 (어두운 테두리를 두른다)
+ *
+ *  입력   : b (PXBUF*) - 그릴 그림 (픽셀 배열, 가로, 세로)
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           c (COLOR) - 색
+ *           line (COLOR) - 테두리 색. COLOR_TRANSPARENT면 두르지 않는다
+ *           pcUtf8 (const char*) - 글자 (UTF-8)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → PxInit() → PxText()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → DrawTaskbarContents() → PxText()
+ *  호출하는 곳 : PxTextCenter(), PxDrawButton(), PxInit(), PxBannerDraw(), PxMenuItem(), DrawTaskbarContents()
+ *  호출하는 함수 : strlen(), Win32_Utf8ToKr(), SetRectangleData(), InternalDrawText()
+ */
 static void PxText( PXBUF* b, int x, int y, COLOR c, COLOR line, const char* pcUtf8 )
 {
     char kr[ 96 ];
@@ -62,12 +132,38 @@ static void PxText( PXBUF* b, int x, int y, COLOR c, COLOR line, const char* pcU
     InternalDrawText( &all, b->p, x, y, c, COLOR_TRANSPARENT, kr, len );
 }
 
+/**
+ *  가운데를 맞춰 글자 쓰기
+ *
+ *  입력   : b (PXBUF*) - 그릴 그림 (픽셀 배열, 가로, 세로)
+ *           cx (int) - 가운데의 가로 위치
+ *           y (int) - 세로 위치
+ *           c (COLOR) - 색
+ *           line (COLOR) - 테두리 색
+ *           pcUtf8 (const char*) - 글자 (UTF-8)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → PxInit() → PxTextCenter()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → PxInit() → PxTextCenter()
+ *  호출하는 곳 : PxStatus(), PxDrawButton(), PxInit(), PxMenuItem(), PxMenuBack()
+ *  호출하는 함수 : PxText()
+ */
 static void PxTextCenter( PXBUF* b, int cx, int y, COLOR c, COLOR line, const char* pcUtf8 )
 {
     PxText( b, cx - KoreanTextWidth( pcUtf8 ) / 2, y, c, line, pcUtf8 );
 }
 
-// Copies a picture into a window and asks for the update of the screen
+/**
+ *  그림을 창에 복사하고 화면에 그려 달라고 부탁하기 (창 밖은 잘라 낸다)
+ *
+ *  입력   : wid (QWORD) - 창 번호
+ *           b (const PXBUF*) - 그릴 그림 (픽셀 배열, 가로, 세로)
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxMenuHead() → PxPut()
+ *  호출하는 곳 : PxDrawHud(), PxDrawButton(), PxLive(), PxBannerDraw(), PxMenuItem(), PxMenuHead()
+ *  호출하는 함수 : GetWindowWithWindowLock(), GetRectangleWidth(), GetRectangleHeight(), memcpy(), Unlock(), SetRectangleData(), UpdateScreenByWindowArea()
+ */
 static void PxPut( QWORD wid, const PXBUF* b, int x, int y )
 {
     WINDOW* pst = GetWindowWithWindowLock( wid );
@@ -83,7 +179,17 @@ static void PxPut( QWORD wid, const PXBUF* b, int x, int y )
     UpdateScreenByWindowArea( wid, &rc );
 }
 
-// The piece of the still desktop behind a picture. FALSE = there is none or the resolution is being changed
+/**
+ *  그 자리의 숲 그림을 가져오기. 이 위에 그리면 앞의 그림이 지워진 것처럼 보인다
+ *
+ *  입력   : x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *  출력   : b (PXBUF*) - 받을 그림
+ *  반환   : BOOL - 성공이면 TRUE, 숲 그림이 없거나 해상도가 바뀌는 중이면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxDrawHud() → PxFromBase()
+ *  호출하는 곳 : PxDrawHud(), PxDrawButton(), PxLive()
+ *  호출하는 함수 : GetScreenArea(), GetRectangleWidth(), GetRectangleHeight()
+ */
 static BOOL PxFromBase( PXBUF* b, int x, int y )
 {
     RECT stScreen;
@@ -96,6 +202,15 @@ static BOOL PxFromBase( PXBUF* b, int x, int y )
     return TRUE;
 }
 
+/**
+ *  CPU와 메모리 사용량 읽기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxLoadValues()
+ *  호출하는 곳 : PxInit(), PxTick(), OpenPixelMenu()
+ *  호출하는 함수 : GetOnlineProcessorCount(), GetProcessorLoad(), GetDynamicMemoryInformation(), GetHighMemoryInformation(), GetInstalledRAMSize()
+ */
 static void PxLoadValues( void )
 {
     QWORD qwStart, qwAll, qwMeta, qwUsed, qwLoad = 0;
@@ -108,12 +223,24 @@ static void PxLoadValues( void )
     GetDynamicMemoryInformation( &qwStart, &qwAll, &qwMeta, &qwUsed );
     gs_iCpu = n > 0 ? ( int )( qwLoad / n ) : 0;
     GetHighMemoryInformation( &qwAll, &qwMeta );
+    // [비트] 바이트를 MB로 바꾼다 (2의 20제곱으로 나누기)
     gs_iMemUsed = ( int )( ( qwUsed + qwMeta ) >> 20 );
     gs_iMemAll = ( int ) GetInstalledRAMSize();
     gs_iMem = gs_iMemAll > 0 ? ( int )( ( QWORD ) gs_iMemUsed * 100 / gs_iMemAll ) : 0;
 }
 
-// The face with the two bars: CPU like the health points, memory like the magic points of a game
+/**
+ *  얼굴 그림과 막대 두 개 그리기: 위는 CPU(체력처럼), 아래는 메모리(마력처럼)
+ *
+ *  입력   : b (PXBUF*) - 그릴 그림 (픽셀 배열, 가로, 세로)
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           w (int) - 가로 크기
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxMenuHead() → PxStatus()
+ *  호출하는 곳 : PxDrawHud(), PxMenuHead()
+ *  호출하는 함수 : Px_Button(), Px_Sprite(), Px_Bar(), sprintf(), PxTextCenter()
+ */
 static void PxStatus( PXBUF* b, int x, int y, int w )
 {
     char line[ 48 ];
@@ -128,6 +255,15 @@ static void PxStatus( PXBUF* b, int x, int y, int w )
     PxTextCenter( b, x + ( 62 + w ) / 2, y + 35, RGB( 255, 255, 255 ), RGB( 24, 30, 64 ), line );
 }
 
+/**
+ *  화면 왼쪽 위의 상태 창 그리기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxDrawHud()
+ *  호출하는 곳 : PxInit(), PxTick()
+ *  호출하는 함수 : PxFromBase(), PxStatus(), PxPut(), GetBackgroundWindowID()
+ */
 static void PxDrawHud( void )
 {
     PXBUF b = { gs_vstHud, PXHUD_W, PXHUD_H };
@@ -136,7 +272,15 @@ static void PxDrawHud( void )
     PxPut( GetBackgroundWindowID(), &b, PXHUD_X, PXHUD_Y );
 }
 
-// One program: picture, island, name
+/**
+ *  바탕화면의 프로그램 하나 그리기: 떠 있는 섬, 그림, 이름, 누를 때 튀는 별
+ *
+ *  입력   : i (int) - 버튼 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxDrawButton()
+ *  호출하는 곳 : PxInit(), PxTick(), DrawDesktopLauncherButton()
+ *  호출하는 함수 : GetRectangleWidth(), GetRectangleHeight(), PxFromBase(), GetTickCount(), Px_Blend(), Px_Island(), Px_Sprite(), PxSin(), sprintf(), strlen() 외 5개
+ */
 static void PxDrawButton( int i )
 {
     if( i < 0 || i >= gs_stApplicationPanelData.iDesktopButtonCount ) return;
@@ -161,10 +305,12 @@ static void PxDrawButton( int i )
         for( int k = 0 ; k < 8 ; k++ )
         {
             int sx = cx + PxSin( k * 8 + 16 ) * r / 16, sy = 42 + PxSin( k * 8 ) * r * 3 / 64 + ( t - 90 ) * ( t - 90 ) / 14000;
+            // [비트] 별을 번갈아 깜빡이게 하고, 번호의 비트 0으로 별과 반짝임을 번갈아 고른다
             if( t < 380 || ( ( t / 60 + k ) & 1 ) ) Px_Sprite( &b, ( k & 1 ) ? PX_STAR : PX_SPARK, sx - 6, sy - 6, 2, ( k & 1 ) ? 0 : PX_NOOUTLINE );
         }
     }
     if( bHover && t < 0 )
+        // [비트] 손가락 그림을 좌우로 번갈아 움직인다
         Px_Sprite( &b, PX_HAND, cx - 66 + ( gs_dwStep / 3 & 1 ) * 3, 46, 2, 0 );
 
     char num[ 4 ];
@@ -186,6 +332,18 @@ static void PxDrawButton( int i )
     PxPut( GetBackgroundWindowID(), &b, rc.iX1, rc.iY1 );
 }
 
+/**
+ *  두 네모가 겹치는가
+ *
+ *  입력   : x1 (int) - 왼쪽
+ *           y1 (int) - 위쪽
+ *           x2 (int) - 오른쪽
+ *           y2 (int) - 아래쪽
+ *           rc (const RECT*) - 다른 네모
+ *  반환   : BOOL - 겹치면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxLive() → PxTouches()
+ *  호출하는 곳 : PxPlace(), PxLive()
+ */
 static BOOL PxTouches( int x1, int y1, int x2, int y2, const RECT* rc )
 {
     return x1 <= rc->iX2 && x2 >= rc->iX1 && y1 <= rc->iY2 && y2 >= rc->iY1;
@@ -199,6 +357,19 @@ typedef struct { int x, y, w, h; int iSprite, iFlags; COLOR stSmoke; } PXACTOR; 
 static PXACTOR gs_vstActor[ PXACTORS ];
 static int gs_iHeroX = -200, gs_iHeroDir = 1, gs_iHeroRest = 0;
 
+/**
+ *  숲에 사는 것(주인공, 슬라임, 새 …) 하나의 자리 정하기. 창이나 버튼에 가리면 그리지 않는다
+ *
+ *  입력   : i (int) - 번호
+ *           iSprite (int) - 그림 번호, 음수면 없음
+ *           x (int) - 가운데의 가로 위치
+ *           y (int) - 땅의 세로 위치
+ *           iFlags (int) - 뒤집기 등의 표시
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxLive() → PxPlace()
+ *  호출하는 곳 : PxLive()
+ *  호출하는 함수 : Px_SceneScale(), Px_Width(), Px_Height(), SetRectangleData(), PxTouches()
+ */
 static void PxPlace( int i, int iSprite, int x, int y, int iFlags )     // x: middle, y: ground
 {
     PXACTOR* a = &gs_vstActor[ i ];
@@ -217,6 +388,15 @@ static void PxPlace( int i, int iSprite, int x, int y, int iFlags )     // x: mi
     a->iFlags = iFlags;
 }
 
+/**
+ *  숲에 사는 것들을 한 걸음 움직이고, 바뀐 자리만 다시 그리기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxLive()
+ *  호출하는 곳 : PxInit(), PxTick()
+ *  호출하는 함수 : Px_SceneScale(), GetBackgroundWindowID(), memcpy(), Px_ScenePlaces(), PxPlace(), Px_PathY(), PxSin(), PxTouches(), memcmp(), PxFromBase() 외 8개
+ */
 static void PxLive( void )
 {
     static COLOR s_vstArea[ 150 * 150 ];
@@ -239,11 +419,13 @@ static void PxLive( void )
         if( gs_iHeroX < -160 ) gs_iHeroDir = 1;
     }
     BOOL bLeft = gs_iHeroDir < 0;
+    // [비트] 비트 0을 번갈아 보아 걷는 그림 두 장을 바꿔 가며 쓴다
     PxPlace( 0, gs_iHeroRest == 0 && ( n / 3 & 1 ) ? PX_HERO2 : PX_HERO, gs_iHeroX,
              Px_PathY( gs_iHeroX, w, gs_iBaseH ) + 4 * s - ( gs_iHeroRest == 0 && ( n / 3 & 1 ) ? s : 0 ), bLeft ? PX_FLIP : 0 );
     int hop = n % 12, sx = gs_iHeroX - gs_iHeroDir * 32 * s;
     PxPlace( 1, hop < 5 ? PX_SLIME2 : PX_SLIME, sx, Px_PathY( sx, w, gs_iBaseH ) + 6 * s - ( hop < 5 ? ( hop < 3 ? hop : 4 - hop ) * 3 * s : 0 ), bLeft ? PX_FLIP : 0 );
     int hop2 = ( n + 5 ) % 16;
+    // [비트] 비트 5~0(0~63)으로 되풀이되는 움직임의 어느 때인지 안다
     PxPlace( 2, hop2 < 5 ? PX_SLIME2 : PX_SLIME, fx + 52 * s + PxSin( n / 8 ) * s, fy + 34 * s - ( hop2 < 5 ? 3 * s : 0 ), ( n / 8 & 63 ) < 16 || ( n / 8 & 63 ) >= 48 ? 0 : PX_FLIP );
 
     // fire, smoke of the house, light on the water, butterflies
@@ -254,6 +436,7 @@ static void PxLive( void )
         DWORD r = ( m / 13 ) * 7919U + k * 131U;
         PxPlace( 4 + k, m % 13 < 9 ? PX_SPARK : -1, px + ( int )( r % 60 - 30 ) * s, py + ( int )( r / 60 % 28 - 14 ) * s, PX_NOOUTLINE );
         int f = ( int )( n / 2 + k * 21 );
+        // [비트] 비트 0을 번갈아 보아 날갯짓 그림 두 장을 바꿔 쓴다
         PxPlace( 7 + k, ( n / 2 & 1 ) ? PX_FLY : PX_FLY2,
                  ( k == 0 ? w * 14 / 100 : k == 1 ? w * 86 / 100 : w * 60 / 100 ) + PxSin( f ) * 5 * s / 2,
                  ( k == 0 ? h * 40 / 100 : k == 1 ? h * 56 / 100 : h * 76 / 100 ) + PxSin( f * 2 + 9 ) * s, 0 );
@@ -332,6 +515,16 @@ static void PxLive( void )
 // =============================================================================
 // The whole desktop
 // =============================================================================
+/**
+ *  도트 바탕화면 전체 그리기: 숲, 큰 창, 떠 있는 섬들, 섬을 잇는 길. 다 그린 모습을 gs_pstBase에 기억한다
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → PxInit()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → PxInit()
+ *  호출하는 곳 : InitializeDesktopLauncher()
+ *  호출하는 함수 : GetBackgroundWindowID(), GetScreenArea(), GetRectangleWidth(), GetRectangleHeight(), SetRectangleData(), GetWindowWithWindowLock(), Px_Frame(), Px_Map(), Px_Trail(), Px_Ribbon() 외 12개
+ */
 static void PxInit( void )
 {
     QWORD wid = GetBackgroundWindowID();
@@ -356,9 +549,11 @@ static void PxInit( void )
     for( int i = 0 ; i < count ; i++ )
     {
         int c = i % cols, r = i / cols;
+        // [비트] 비트 0이 1인 열은 조금 아래에 놓아 지그재그로 만든다
         int bx = mx + 6 + c * cardW, by = my + 6 + r * cardH + ( c & 1 ) * zig;
         SetRectangleData( bx, by, bx + cardW - 1, by + cardH - 1, &gs_stApplicationPanelData.vstDesktopButtonArea[ i ] );
         if( c + 1 < cols && i + 1 < count )
+            // [비트] 비트 0에 따라 길이 올라가거나 내려간다
             Px_Trail( &b, bx + cardW / 2 + 44, by + 74, bx + cardW * 3 / 2 - 44, by + 74 + ( ( c & 1 ) ? -zig : zig ) );
         gs_vqwPress[ i ] = 0;
         gs_viBob[ i ] = 0;
@@ -385,7 +580,16 @@ static void PxInit( void )
     UpdateScreenByID( wid );
 }
 
-// Gives the memory back when another theme is used
+/**
+ *  다른 테마로 바꿀 때 기억해 둔 그림의 메모리 돌려주기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → PxLeave()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → PxLeave()
+ *  호출하는 곳 : InitializeDesktopLauncher()
+ *  호출하는 함수 : FreeMemory()
+ */
 static void PxLeave( void )
 {
     if( gs_pstBase != NULL ) FreeMemory( gs_pstBase );
@@ -395,6 +599,15 @@ static void PxLeave( void )
 // =============================================================================
 // "Entering ..." while a program is being loaded
 // =============================================================================
+/**
+ *  프로그램을 여는 동안 보이는 "입장 중" 창 그리기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxBannerTick() → PxBannerDraw()
+ *  호출하는 곳 : PxBannerShow(), PxBannerTick()
+ *  호출하는 함수 : GetTickCount(), Px_Fill(), Px_Frame(), Px_Sprite(), sprintf(), PxText(), Px_Bar(), PxPut()
+ */
 static void PxBannerDraw( void )
 {
     static COLOR s_vst[ PXBANNER_W * PXBANNER_H ];
@@ -409,12 +622,14 @@ static void PxBannerDraw( void )
         int x = 92 - ( t / 7 + k * 20 ) % 80;
         Px_Fill( &b, x - 5 < 12 ? 12 : x - 5, 62, x, 64, RGB( 142, 104, 76 ) );
     }
+    // [비트] 비트 0을 번갈아 보아 달리는 그림 두 장을 바꿔 쓴다
     Px_Sprite( &b, ( t / 130 & 1 ) ? PX_HERO2 : PX_HERO, 32, 12 - ( t / 130 & 1 ) * 3, 3, 0 );
     Px_Fill( &b, 96, 12, b.w - 13, b.h - 13, RGB( 228, 236, 248 ) );
     Px_Sprite( &b, gs_stBanner.iIcon, 104, 16, 1, 0 );
     sprintf( line, "%s", gs_stBanner.vcName );
     PxText( &b, 128, 16, RGB( 48, 54, 92 ), COLOR_TRANSPARENT, line );
     static const char* const vpc[ 4 ] = { "여는 중", "여는 중.", "여는 중..", "여는 중..." };
+    // [비트] 아래 2비트로 점의 수(0~3개)를 돌아가며 고른다
     PxText( &b, b.w - 100, 16, RGB( 110, 104, 196 ), COLOR_TRANSPARENT, vpc[ t / 250 & 3 ] );
     Px_Bar( &b, 104, 42, b.w - 21, 64, RGB( 104, 204, 96 ), 0 );
     int full = b.w - 21 - 104 - 4;
@@ -427,6 +642,15 @@ static void PxBannerDraw( void )
     PxPut( gs_stBanner.qwWindowID, &b, 0, 0 );
 }
 
+/**
+ *  "입장 중" 창 닫기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxBannerTick() → PxBannerClose()
+ *  호출하는 곳 : PxBannerShow(), PxBannerTick()
+ *  호출하는 함수 : DeleteWindow()
+ */
 static void PxBannerClose( void )
 {
     if( gs_stBanner.qwWindowID == WINDOW_INVALIDID ) return;
@@ -434,6 +658,17 @@ static void PxBannerClose( void )
     gs_stBanner.qwWindowID = WINDOW_INVALIDID;
 }
 
+/**
+ *  "입장 중" 창 띄우기. 지금 있는 창들을 기억해 두었다가 새 창이 나타나면 닫는다
+ *
+ *  입력   : pcName (const char*) - 프로그램 이름
+ *           iIcon (int) - 그림 번호
+ *           iLimit (int) - 이 시간(ms)이 지나면 닫는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent() → LaunchProgram() → PxBannerOpen() → PxBannerShow()
+ *  호출하는 곳 : PxBannerOpen(), PxBannerRequest()
+ *  호출하는 함수 : PxBannerClose(), Panel_IsPixel(), PxMoves(), GetWindowListSnapshot(), GetScreenArea(), GetTickCount(), sprintf(), CreateWindow(), GetRectangleWidth(), GetRectangleHeight() 외 2개
+ */
 static void PxBannerShow( const char* pcName, int iIcon, int iLimit )
 {
     WINDOW_SNAPSHOT vst[ 24 ];
@@ -455,11 +690,29 @@ static void PxBannerShow( const char* pcName, int iIcon, int iLimit )
     ShowWindow( gs_stBanner.qwWindowID, TRUE );
 }
 
+/**
+ *  시작 메뉴 목록의 프로그램으로 "입장 중" 창 띄우기
+ *
+ *  입력   : iProgram (int) - 목록에서의 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent() → LaunchProgram() → PxBannerOpen()
+ *  호출하는 곳 : PxBannerRequest(), LaunchProgram()
+ *  호출하는 함수 : PxBannerShow()
+ */
 static void PxBannerOpen( int iProgram )
 {
     PxBannerShow( gs_vstPrograms[ iProgram ].pcName, gs_vstPrograms[ iProgram ].iIcon, 9000 );
 }
 
+/**
+ *  프로그램을 실행하는 쪽(PELoader)이 "이제 시작한다"고 알리는 함수
+ *
+ *  입력   : pcPath (const char*) - 실행 파일 경로, NULL이면 실행에 실패했다
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ShellExecuteA() → Win32_ExecutePE() → Win32_ExecutePEWithError() → Panel_ProgramStarting()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] WinExecCmd() → Win32_ExecutePE() → Win32_ExecutePEWithError() → Panel_ProgramStarting()
+ *  호출하는 곳 : pe_launch_error(), Win32_ExecutePEWithError()
+ */
 void Panel_ProgramStarting( const char* pcPath )
 {
     if( pcPath == NULL ) { gs_bStartFailed = TRUE; return; }
@@ -473,6 +726,15 @@ void Panel_ProgramStarting( const char* pcPath )
     gs_iStarting = 2;
 }
 
+/**
+ *  다른 곳에서 시작한 프로그램이면 그 이름으로 "입장 중" 창 띄우기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxBannerTick() → PxBannerRequest()
+ *  호출하는 곳 : PxBannerTick()
+ *  호출하는 함수 : memcmp(), strlen(), PxBannerOpen(), PxBannerShow()
+ */
 static void PxBannerRequest( void )
 {
     if( gs_iStarting != 2 ) return;
@@ -488,6 +750,15 @@ static void PxBannerRequest( void )
     gs_iStarting = 0;
 }
 
+/**
+ *  "입장 중" 창을 한 장면 움직이기. 새 창이 나타났거나 시간이 지나면 닫는다
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxBannerTick()
+ *  호출하는 곳 : PxTick()
+ *  호출하는 함수 : PxBannerRequest(), ReceiveEventFromWindowQueue(), GetTickCount(), GetWindowListSnapshot(), PxBannerClose(), PxBannerDraw(), RaiseOverlayWindow()
+ */
 static void PxBannerTick( void )
 {
     PxBannerRequest();
@@ -512,6 +783,17 @@ static void PxBannerTick( void )
 // =============================================================================
 static BOOL gs_bMenuPixel = FALSE;
 
+/**
+ *  도트 시작 메뉴의 한 칸 그리기
+ *
+ *  입력   : iIndex (int) - 칸 번호
+ *           bHover (BOOL) - 마우스가 올라가 있으면 TRUE
+ *           bPressed (BOOL) - 눌렸으면 TRUE
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxMenuItem()
+ *  호출하는 곳 : PxTick(), DrawStartMenuItem(), RunStartMenuItem()
+ *  호출하는 함수 : GetRectangleWidth(), GetRectangleHeight(), Px_Fill(), Px_Button(), PxTextCenter(), PxMoves(), PxSin(), Px_Sprite(), PxText(), PxPut()
+ */
 static void PxMenuItem( int iIndex, BOOL bHover, BOOL bPressed )
 {
     QWORD wid = gs_stApplicationPanelData.qwApplicationListID;
@@ -542,11 +824,21 @@ static void PxMenuItem( int iIndex, BOOL bHover, BOOL bPressed )
         Px_Sprite( &b, meta->iIcon, 9, 4 + ( bPressed ? 2 : 0 ) - bob, 2, 0 );
         if( bHover ) PxText( &b, 50, 12 + ( bPressed ? 1 : 0 ), RGB( 255, 255, 255 ), RGB( 30, 74, 56 ), meta->pcName );
         else PxText( &b, 50, 12, RGB( 48, 54, 92 ), COLOR_TRANSPARENT, meta->pcName );
+        // [비트] 손가락 그림을 좌우로 번갈아 움직인다
         if( bHover ) Px_Sprite( &b, PX_HAND, b.w - 24 + ( gs_dwStep / 3 & 1 ) * 3, 13, 2, PX_FLIP );
     }
     PxPut( wid, &b, rc.iX1, rc.iY1 );
 }
 
+/**
+ *  도트 시작 메뉴의 윗부분(상태 막대) 그리기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxMenuHead()
+ *  호출하는 곳 : PxTick(), OpenPixelMenu()
+ *  호출하는 함수 : Px_Fill(), PxStatus(), PxPut()
+ */
 static void PxMenuHead( void )
 {
     PXBUF b = { gs_vstItem, PXMENU_W - 24, 60 };
@@ -555,8 +847,25 @@ static void PxMenuHead( void )
     PxPut( gs_stApplicationPanelData.qwApplicationListID, &b, 12, 38 );
 }
 
+/**
+ *  도트 시작 메뉴의 세로 크기
+ *
+ *  입력   : 없음
+ *  반환   : int - 픽셀 수
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → OpenStartMenu() → OpenPixelMenu() → PxMenuHeight()
+ *  호출하는 곳 : OpenPixelMenu()
+ */
 static int PxMenuHeight( void ) { return PXMENU_HEAD + ( PROGRAMCOUNT + 1 ) / 2 * PXMENU_CARD + 48; }
 
+/**
+ *  도트 시작 메뉴의 바탕과 제목 그리기
+ *
+ *  입력   : wid (QWORD) - 창 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → OpenStartMenu() → OpenPixelMenu() → PxMenuBack()
+ *  호출하는 곳 : OpenPixelMenu()
+ *  호출하는 함수 : GetWindowWithWindowLock(), GetRectangleWidth(), GetRectangleHeight(), Px_Fill(), Px_Frame(), Px_Ribbon(), PxTextCenter(), Unlock()
+ */
 static void PxMenuBack( QWORD wid )
 {
     WINDOW* pst = GetWindowWithWindowLock( wid );
@@ -574,6 +883,15 @@ static void PxMenuBack( QWORD wid )
 // =============================================================================
 static int gs_iSoon = -1;       // the program whose button has just been pressed: it starts when the stars fly
 static QWORD gs_qwSoon = 0;
+/**
+ *  잠깐(0.24초) 뒤에 프로그램 실행하기. 버튼이 눌리는 그림을 먼저 보여 준다
+ *
+ *  입력   : iProgram (int) - 목록에서의 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent() → PxLaunchSoon()
+ *  호출하는 곳 : ProcessDesktopWindowEvent()
+ *  호출하는 함수 : GetTickCount()
+ */
 static void PxLaunchSoon( int iProgram )
 {
     if( gs_iSoon >= 0 ) LaunchProgram( gs_iSoon );
@@ -581,6 +899,15 @@ static void PxLaunchSoon( int iProgram )
     gs_qwSoon = GetTickCount() + 240;
 }
 
+/**
+ *  도트 테마의 움직임을 한 장면 진행하기 (작업 표시줄 태스크가 계속 부른다)
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 그렸으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick()
+ *  호출하는 곳 : ApplicationPanelGUITask()
+ *  호출하는 함수 : GetTickCount(), PxBannerTick(), Panel_IsPixel(), Power_IdleMs(), GetBackgroundWindowID(), PxLoadValues(), PxMenuHead(), PxMoves(), PxMenuItem(), Panel_LockDesktop() 외 8개
+ */
 static BOOL PxTick( void )
 {
     static QWORD s_qwLast = 0, s_qwValues = 0;
@@ -616,6 +943,7 @@ static BOOL PxTick( void )
         SetRectangleData( PXHUD_X, PXHUD_Y, PXHUD_X + PXHUD_W - 1, PXHUD_Y + PXHUD_H - 1, &hud );
         if( bValues && IsWindowAreaCovered( wid, &hud ) == FALSE ) PxDrawHud();
         // slower while programs are open, they need the time more
+        // [비트] 프로그램 창이 열려 있으면 두 번에 한 번만 움직인다 (비트 0으로 번갈아)
         BOOL bTurn = gs_iTaskbarSlotCount == 0 || ( gs_dwStep & 1 );
         for( int i = 0 ; i < gs_stApplicationPanelData.iDesktopButtonCount ; i++ )
         {

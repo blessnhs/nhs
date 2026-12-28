@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   2D Graphic에 대한 헤더 파일
  */
+/**
+ *  파일 : Graphics.h
+ *
+ *  전체 기능 : 그림 그리기(Graphics.c)의 색, 사각형, 점, 함수
+ */
 
 #ifndef __2DGRAPHICS_H__
 #define __2DGRAPHICS_H__
@@ -20,6 +25,8 @@
 typedef DWORD               COLOR;
 
 // 0~255 범위의 R, G, B를 32비트 TrueColor(BGRX8888 / 0x00RRGGBB) 형식으로 변환하는 매크로
+// [비트] 비트 16부터의 자리로 올린다
+// [비트] 8비트 올린다 (256을 곱한 값)
 #define RGB( r, g, b )      ( ( ( ( DWORD )( BYTE )( r ) ) << 16 ) | \
                               ( ( ( DWORD )( BYTE )( g ) ) << 8 )  | \
                               ( ( DWORD )( BYTE )( b ) ) )

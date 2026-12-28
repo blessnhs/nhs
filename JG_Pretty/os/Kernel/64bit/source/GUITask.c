@@ -3,7 +3,13 @@
  *  date    2009/10/20
  *  author  kkamagui 
  *          Copyright(c)2008 All rights reserved by kkamagui
- *  brief   GUI ?쒖뒪?ъ뿉 愿?⑤맂 ?⑥닔瑜??뺤쓽???뚯뒪 ?뚯씪
+ */
+/**
+ *  파일 : GUITask.c
+ *
+ *  전체 기능 : 커널에 들어 있는 GUI 태스크들: 옛 파일 목록 창, 이벤트 시험 창, 시스템 모니터, 콘솔 창
+ *    모두 같은 모양이다: 창을 만든다 → 이벤트를 기다린다 → 종류에 따라 처리한다 → 닫기를 받으면 창을 지우고 끝낸다
+ *    콘솔 창은 글자 화면(콘솔의 화면 버퍼)을 그대로 창에 옮겨 그리고, 창이 받은 키를 셸에 넘긴다
  */
 #include "GUITask.h"
 #include "Window.h"
@@ -19,6 +25,19 @@
 #include "FAT32/fat_access.h"
 
 
+/**
+ *  옛 파일 목록 창 그리기: 파일마다 네모 하나, 세로로 12개씩
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           count (int) - 항목의 수
+ *           dirlist (DIRECTORY*) - 항목들
+ *           path (char*) - 폴더 경로
+ *  출력   : stButtonAreaArray (RECT*) - 항목마다의 네모 자리 (마우스로 누른 것을 찾는 데 쓴다)
+ *  반환   : 없음
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : WindowManagerGUITask()
+ *  호출하는 함수 : DrawRect(), DrawText(), strlen(), SetRectangleData(), sprintf()
+ */
 void UpdateWindowManger(QWORD qwWindowID,int count,DIRECTORY *dirlist,RECT *stButtonAreaArray,char *path)
 {
     DrawRect( qwWindowID, 0, WINDOW_TITLEBAR_HEIGHT, 800, 600, RGB( 255, 255, 255 ),  TRUE );
@@ -41,7 +60,7 @@ void UpdateWindowManger(QWORD qwWindowID,int count,DIRECTORY *dirlist,RECT *stBu
     {
     	int yIdx = idx % LineCount;
 
-     	// ?대깽???뺣낫瑜??쒖떆?섎뒗 ?곸뿭???뚮몢由ъ? ?덈룄??ID瑜??쒖떆
+     	// 테두리와 이름을 그린다
         DrawRect( qwWindowID,
         		10 + ((idx/LineCount) * fileinfowidth), StartY + (yIdx * fileinfoheight),
         		160 + ((idx/LineCount) * fileinfowidth), StartY + fileinfoheight + (yIdx * fileinfoheight),
@@ -62,6 +81,15 @@ void UpdateWindowManger(QWORD qwWindowID,int count,DIRECTORY *dirlist,RECT *stBu
     }
 }
 
+/**
+ *  옛 파일 목록 창 (FAT32 라이브러리로 RAM 디스크를 본다)
+ *
+ *  기능   : 폴더를 누르면 들어가고, 파일을 누르면 셸의 exec 명령으로 실행한다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : AllocateMemory(), IsGraphicMode(), printf(), memset(), memcpy(), strlen(), CreateWindow(), fl_directoryfilecount(), fl_listdirectory(), UpdateWindowManger() 외 11개
+ */
 void WindowManagerGUITask( void )
 {
     if( IsGraphicMode() == FALSE )
@@ -82,7 +110,7 @@ void WindowManagerGUITask( void )
 
     if( IsGraphicMode() == FALSE )
     {
-        // MINT64 OS媛 洹몃옒??紐⑤뱶濡??쒖옉?섏? ?딆븯?ㅻ㈃ ?ㅽ뙣
+        // 그래픽 화면이 아니면 쓸 수 없다
      	printf( "This task can run only GUI mode~!!!\n" );
         return ;
     }
@@ -90,13 +118,12 @@ void WindowManagerGUITask( void )
     //current path
     memcpy(pathBuffer,"/",strlen("/"));
 
-    // ?덈룄?곗쓽 ?ш린? ?쒕ぉ ?ㅼ젙
     iWindowWidth = 800;
     iWindowHeight = 600;
 
     qwWindowID = CreateWindow( 100, 100,
     iWindowWidth, iWindowHeight, WINDOW_FLAGS_DEFAULT, pathBuffer );
-    // ?덈룄?곕? ?앹꽦?섏? 紐삵뻽?쇰㈃ ?ㅽ뙣
+    // 창을 만들지 못했다
     if( qwWindowID == WINDOW_INVALIDID )
     {
       	printf( "CreateWindow Failed\n" );
@@ -204,24 +231,21 @@ void WindowManagerGUITask( void )
 			}
             break;
 
-            // ???대깽??泥섎━
+            // 키 이벤트는 쓰지 않는다
         case EVENT_KEY_DOWN:
         case EVENT_KEY_UP:
-            // ?ш린???ㅻ낫???대깽??泥섎━ 肄붾뱶 ?ｊ린
             pstKeyEvent = &( stReceivedEvent.stKeyEvent );
             break;
 
-            // ?덈룄???대깽??泥섎━
         case EVENT_WINDOW_SELECT:
         case EVENT_WINDOW_DESELECT:
         case EVENT_WINDOW_MOVE:
         case EVENT_WINDOW_RESIZE:
         case EVENT_WINDOW_CLOSE:
-            // ?ш린???덈룄???대깽??泥섎━ 肄붾뱶 ?ｊ린
             pstWindowEvent = &( stReceivedEvent.stWindowEvent );
 
             //------------------------------------------------------------------
-            // ?덈룄???リ린 ?대깽?몄씠硫??덈룄?곕? ??젣?섍퀬 猷⑦봽瑜?鍮좎졇?섍? ?쒖뒪?щ? 醫낅즺
+            // 닫기를 받으면 창을 지우고 끝낸다
             //------------------------------------------------------------------
             if( stReceivedEvent.qwType == EVENT_WINDOW_CLOSE )
             {
@@ -231,9 +255,7 @@ void WindowManagerGUITask( void )
             }
             break;
             
-            // 洹????뺣낫
         default:
-            // ?ш린???????녿뒗 ?대깽??泥섎━ 肄붾뱶 ?ｊ린
             break;
         }
     }
@@ -243,7 +265,13 @@ void WindowManagerGUITask( void )
 //  Hello World GUI ?쒖뒪??
 //------------------------------------------------------------------------------
 /**
- *  Hello World GUI ?쒖뒪??
+ *  이벤트 시험 창: 받은 이벤트의 이름과 내용을 보여 준다
+ *
+ *  기능   : 버튼을 누르면 다른 시험 창들에 사용자 이벤트(EVENT_USER_TESTMESSAGE)를 보낸다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : IsGraphicMode(), printf(), GetCursorPosition(), sprintf(), CreateWindow(), DrawRect(), DrawText(), strlen(), SetRectangleData(), DrawButton() 외 8개
  */
 void HelloWorldGUITask( void )
 {
@@ -257,7 +285,7 @@ void HelloWorldGUITask( void )
     int iY;
     char vcTempBuffer[ 50 ];
     static int s_iWindowCount = 0;
-    // ?대깽?????臾몄옄??
+    // 이벤트 번호마다의 이름
     char* vpcEventString[] = { 
             "Unknown",
             "MOUSE_MOVE       ",
@@ -280,44 +308,36 @@ void HelloWorldGUITask( void )
     int i;
 
     //--------------------------------------------------------------------------
-    // 洹몃옒??紐⑤뱶 ?먮떒
+    // 그래픽 화면이 아니면 쓸 수 없다
     //--------------------------------------------------------------------------
-    // MINT64 OS媛 洹몃옒??紐⑤뱶濡??쒖옉?덈뒗吏 ?뺤씤
     if( IsGraphicMode() == FALSE )
     {        
-        // MINT64 OS媛 洹몃옒??紐⑤뱶濡??쒖옉?섏? ?딆븯?ㅻ㈃ ?ㅽ뙣
         printf( "This task can run only GUI mode~!!!\n" );
         return ;
     }
     
     //--------------------------------------------------------------------------
-    // ?덈룄?곕? ?앹꽦
     //--------------------------------------------------------------------------
-    // 留덉슦?ㅼ쓽 ?꾩옱 ?꾩튂瑜?諛섑솚
+    // 마우스가 있는 곳에 창을 만든다
     GetCursorPosition( &iMouseX, &iMouseY );
 
-    // ?덈룄?곗쓽 ?ш린? ?쒕ぉ ?ㅼ젙
     iWindowWidth = 500;
     iWindowHeight = 200;
     
-    // ?덈룄???앹꽦 ?⑥닔 ?몄텧, 留덉슦?ㅺ? ?덈뜕 ?꾩튂瑜?湲곗??쇰줈 ?앹꽦?섍퀬 踰덊샇瑜?異붽??섏뿬
-    // ?덈룄?곕쭏??媛쒕퀎?곸씤 ?대쫫???좊떦
+    // 제목에 번호를 붙여 창마다 이름을 다르게 한다. 다른 창을 제목으로 찾기 때문이다
     sprintf( vcTempBuffer, "Hello World Window %d", s_iWindowCount++ );
     qwWindowID = CreateWindow( iMouseX - 10, iMouseY - WINDOW_TITLEBAR_HEIGHT / 2,
         iWindowWidth, iWindowHeight, WINDOW_FLAGS_DEFAULT, vcTempBuffer );
-    // ?덈룄?곕? ?앹꽦?섏? 紐삵뻽?쇰㈃ ?ㅽ뙣
     if( qwWindowID == WINDOW_INVALIDID )
     {
         return ;
     }
     
     //--------------------------------------------------------------------------
-    // ?덈룄??留ㅻ땲?媛 ?덈룄?곕줈 ?꾩넚?섎뒗 ?대깽?몃? ?쒖떆?섎뒗 ?곸뿭??洹몃┝
     //--------------------------------------------------------------------------
-    // ?대깽???뺣낫瑜?異쒕젰???꾩튂 ???
+    // 받은 이벤트를 보여 줄 자리
     iY = WINDOW_TITLEBAR_HEIGHT + 10;
     
-    // ?대깽???뺣낫瑜??쒖떆?섎뒗 ?곸뿭???뚮몢由ъ? ?덈룄??ID瑜??쒖떆
     DrawRect( qwWindowID, 10, iY + 8, iWindowWidth - 10, iY + 70, RGB( 0, 0, 0 ),
             FALSE );
     sprintf( vcTempBuffer, "GUI Event Information[Window ID: 0x%Q]", qwWindowID );
@@ -325,38 +345,32 @@ void HelloWorldGUITask( void )
                vcTempBuffer, strlen( vcTempBuffer ) );    
     
     //--------------------------------------------------------------------------
-    // ?붾㈃ ?꾨옒???대깽???꾩넚 踰꾪듉??洹몃┝
+    // 다른 창에 이벤트를 보내는 버튼
     //--------------------------------------------------------------------------
-    // 踰꾪듉 ?곸뿭???ㅼ젙
     SetRectangleData( 10, iY + 80, iWindowWidth - 10, iWindowHeight - 10, 
             &stButtonArea );
-    // 諛곌꼍? ?덈룄?곗쓽 諛곌꼍?됱쑝濡??ㅼ젙?섍퀬 臾몄옄??寃??됱쑝濡??ㅼ젙?섏뿬 踰꾪듉??洹몃┝
     DrawButton( qwWindowID, &stButtonArea, WINDOW_COLOR_BACKGROUND, 
             "User Message Send Button(Up)", RGB( 0, 0, 0 ) );
-    // ?덈룄?곕? ?붾㈃???쒖떆
     ShowWindow( qwWindowID, TRUE );
     
     //--------------------------------------------------------------------------
-    // GUI ?쒖뒪?ъ쓽 ?대깽??泥섎━ 猷⑦봽
+    // 이벤트를 기다리는 반복
     //--------------------------------------------------------------------------
     while( 1 )
     {
-        // ?대깽???먯뿉???대깽?몃? ?섏떊
         if( ReceiveEventFromWindowQueue( qwWindowID, &stReceivedEvent ) == FALSE )
         {
             Sleep( 0 );
             continue;
         }
         
-        // ?덈룄???대깽???뺣낫媛 ?쒖떆???곸뿭??諛곌꼍?됱쑝濡?移좏븯???댁쟾???쒖떆???곗씠?곕?
-        // 紐⑤몢 吏?
+        // 앞에 쓴 글자를 지운다
         DrawRect( qwWindowID, 11, iY + 20, iWindowWidth - 11, iY + 69, 
                    WINDOW_COLOR_BACKGROUND, TRUE );        
         
-        // ?섏떊???대깽?몃? ??낆뿉 ?곕씪 ?섎늻??泥섎━
         switch( stReceivedEvent.qwType )
         {
-            // 留덉슦???대깽??泥섎━
+            // 마우스 이벤트: 종류, 자리, 버튼을 보여 준다
         case EVENT_MOUSE_MOVE:
         case EVENT_MOUSE_LBUTTONDOWN:
         case EVENT_MOUSE_LBUTTONUP:            
@@ -364,16 +378,13 @@ void HelloWorldGUITask( void )
         case EVENT_MOUSE_RBUTTONUP:
         case EVENT_MOUSE_MBUTTONDOWN:
         case EVENT_MOUSE_MBUTTONUP:
-            // ?ш린??留덉슦???대깽??泥섎━ 肄붾뱶 ?ｊ린
             pstMouseEvent = &( stReceivedEvent.stMouseEvent );
 
-            // 留덉슦???대깽?몄쓽 ??낆쓣 異쒕젰
             sprintf( vcTempBuffer, "Mouse Event: %s", 
                       vpcEventString[ stReceivedEvent.qwType ] );
             DrawText( qwWindowID, 20, iY + 20, RGB( 0, 0, 0 ), 
                     WINDOW_COLOR_BACKGROUND, vcTempBuffer, strlen( vcTempBuffer ) );
             
-            // 留덉슦???곗씠?곕? 異쒕젰
             sprintf( vcTempBuffer, "Data: X = %d, Y = %d, Button = %X", 
                      pstMouseEvent->stPoint.iX, pstMouseEvent->stPoint.iY,
                      pstMouseEvent->bButtonStatus );
@@ -381,91 +392,76 @@ void HelloWorldGUITask( void )
                     WINDOW_COLOR_BACKGROUND, vcTempBuffer, strlen( vcTempBuffer ) );
 
             //------------------------------------------------------------------
-            // 留덉슦???뚮┝ ?먮뒗 ?⑥뼱吏??대깽?몄씠硫?踰꾪듉???됯퉼???ㅼ떆 洹몃┝
             //------------------------------------------------------------------
-            // 留덉슦???쇱そ 踰꾪듉???뚮졇????踰꾪듉 泥섎━
+            // 버튼 안에서 눌렀으면 버튼을 초록으로 바꾼다
             if( stReceivedEvent.qwType == EVENT_MOUSE_LBUTTONDOWN )
             {
-                // 踰꾪듉 ?곸뿭??留덉슦???쇱そ 踰꾪듉???뚮졇?붿?瑜??먮떒
                 if( IsInRectangle( &stButtonArea, pstMouseEvent->stPoint.iX, 
                                     pstMouseEvent->stPoint.iY ) == TRUE )
                 {
-                    // 踰꾪듉??諛곌꼍??諛앹? ?뱀깋?쇰줈 蹂寃쏀븯???뚮졇?뚯쓣 ?쒖떆
                     DrawButton( qwWindowID, &stButtonArea, 
                                  RGB( 79, 204, 11 ), "User Message Send Button(Down)",
                                  RGB( 255, 255, 255 ) );
                     UpdateScreenByID( qwWindowID );
                     
                     //----------------------------------------------------------
-                    // ?ㅻⅨ ?덈룄?곕줈 ?좎? ?대깽?몃? ?꾩넚
                     //----------------------------------------------------------
-                    // ?앹꽦??紐⑤뱺 ?덈룄?곕? 李얠븘???대깽?몃? ?꾩넚
+                    // 다른 시험 창을 제목으로 찾아 이벤트를 보낸다
                     stSendEvent.qwType = EVENT_USER_TESTMESSAGE;
                     stSendEvent.vqwData[ 0 ] = qwWindowID;
                     stSendEvent.vqwData[ 1 ] = 0x1234;
                     stSendEvent.vqwData[ 2 ] = 0x5678;
                     
-                    // ?앹꽦???덈룄?곗쓽 ??留뚰겮 猷⑦봽瑜??섑뻾?섎㈃???대깽?몃? ?꾩넚
                     for( i = 0 ; i < s_iWindowCount ; i++ )
                     {
-                        // ?덈룄???쒕ぉ?쇰줈 ?덈룄?곕? 寃??
                         sprintf( vcTempBuffer, "Hello World Window %d", i );
                         qwFindWindowID = FindWindowByTitle( vcTempBuffer );
-                        // ?덈룄?곌? 議댁옱?섎ŉ ?덈룄???먯떊???꾨땶 寃쎌슦???대깽?몃? ?꾩넚
                         if( ( qwFindWindowID != WINDOW_INVALIDID ) &&
                             ( qwFindWindowID != qwWindowID ) )
                         {
-                            // ?덈룄?곕줈 ?대깽???꾩넚
                             SendEventToWindow( qwFindWindowID, &stSendEvent );
                         }
                     }
                 }
             }
-            // 留덉슦???쇱そ 踰꾪듉???⑥뼱議뚯쓣 ??踰꾪듉 泥섎━
+            // 떼었으면 버튼을 처음 모양으로
             else if( stReceivedEvent.qwType == EVENT_MOUSE_LBUTTONUP )
             {
-                // 踰꾪듉??諛곌꼍???곗깋?쇰줈 蹂寃쏀븯???뚮━吏 ?딆븯?뚯쓣 ?쒖떆
                 DrawButton( qwWindowID, &stButtonArea, 
                     WINDOW_COLOR_BACKGROUND, "User Message Send Button(Up)", 
                     RGB( 0, 0, 0 ) );
             }            
             break;
 
-            // ???대깽??泥섎━
+            // 키 이벤트: 글자와 표시를 보여 준다
         case EVENT_KEY_DOWN:
         case EVENT_KEY_UP:
-            // ?ш린???ㅻ낫???대깽??泥섎━ 肄붾뱶 ?ｊ린
             pstKeyEvent = &( stReceivedEvent.stKeyEvent );
 
-            // ???대깽?몄쓽 ??낆쓣 異쒕젰
             sprintf( vcTempBuffer, "Key Event: %s", 
                       vpcEventString[ stReceivedEvent.qwType ] );
             DrawText( qwWindowID, 20, iY + 20, RGB( 0, 0, 0 ), 
                     WINDOW_COLOR_BACKGROUND, vcTempBuffer, strlen( vcTempBuffer ) );
             
-            // ???곗씠?곕? 異쒕젰
             sprintf( vcTempBuffer, "Data: Key = %c, Flag = %X", 
                     pstKeyEvent->bASCIICode, pstKeyEvent->bFlags );
             DrawText( qwWindowID, 20, iY + 40, RGB( 0, 0, 0 ), 
                     WINDOW_COLOR_BACKGROUND, vcTempBuffer, strlen( vcTempBuffer ) );
             break;
 
-            // ?덈룄???대깽??泥섎━
+            // 창 이벤트: 영역을 보여 준다
         case EVENT_WINDOW_SELECT:
         case EVENT_WINDOW_DESELECT:
         case EVENT_WINDOW_MOVE:
         case EVENT_WINDOW_RESIZE:
         case EVENT_WINDOW_CLOSE:
-            // ?ш린???덈룄???대깽??泥섎━ 肄붾뱶 ?ｊ린
             pstWindowEvent = &( stReceivedEvent.stWindowEvent );
 
-            // ?덈룄???대깽?몄쓽 ??낆쓣 異쒕젰
             sprintf( vcTempBuffer, "Window Event: %s", 
                       vpcEventString[ stReceivedEvent.qwType ] );
             DrawText( qwWindowID, 20, iY + 20, RGB( 0, 0, 0 ), 
                     WINDOW_COLOR_BACKGROUND, vcTempBuffer, strlen( vcTempBuffer ) );
             
-            // ?덈룄???곗씠?곕? 異쒕젰
             sprintf( vcTempBuffer, "Data: X1 = %d, Y1 = %d, X2 = %d, Y2 = %d", 
                     pstWindowEvent->stArea.iX1, pstWindowEvent->stArea.iY1, 
                     pstWindowEvent->stArea.iX2, pstWindowEvent->stArea.iY2 );
@@ -473,7 +469,7 @@ void HelloWorldGUITask( void )
                     WINDOW_COLOR_BACKGROUND, vcTempBuffer, strlen( vcTempBuffer ) );
             
             //------------------------------------------------------------------
-            // ?덈룄???リ린 ?대깽?몄씠硫??덈룄?곕? ??젣?섍퀬 猷⑦봽瑜?鍮좎졇?섍? ?쒖뒪?щ? 醫낅즺
+            // 닫기를 받으면 창을 지우고 끝낸다
             //------------------------------------------------------------------
             if( stReceivedEvent.qwType == EVENT_WINDOW_CLOSE )
             {
@@ -483,15 +479,12 @@ void HelloWorldGUITask( void )
             }
             break;
             
-            // 洹????뺣낫
+            // 모르는 이벤트: 번호와 값을 그대로 보여 준다
         default:
-            // ?ш린???????녿뒗 ?대깽??泥섎━ 肄붾뱶 ?ｊ린
-            // ?????녿뒗 ?대깽?몃? 異쒕젰
             sprintf( vcTempBuffer, "Unknown Event: 0x%X", stReceivedEvent.qwType );
             DrawText( qwWindowID, 20, iY + 20, RGB( 0, 0, 0 ), WINDOW_COLOR_BACKGROUND,
                        vcTempBuffer, strlen( vcTempBuffer ) );
             
-            // ?곗씠?곕? 異쒕젰
             sprintf( vcTempBuffer, "Data0 = 0x%Q, Data1 = 0x%Q, Data2 = 0x%Q",
                       stReceivedEvent.vqwData[ 0 ], stReceivedEvent.vqwData[ 1 ], 
                       stReceivedEvent.vqwData[ 2 ] );
@@ -500,16 +493,20 @@ void HelloWorldGUITask( void )
             break;
         }
 
-        // ?덈룄?곕? ?붾㈃???낅뜲?댄듃
         ShowWindow( qwWindowID, TRUE );
     }
 }
 
 //------------------------------------------------------------------------------
-//  ?쒖뒪??紐⑤땲???쒖뒪??
 //------------------------------------------------------------------------------
 /**
- *  ?쒖뒪?쒖쓽 ?곹깭瑜?媛먯떆?섏뿬 ?붾㈃???쒖떆?섎뒗 ?쒖뒪??
+ *  시스템 모니터: 코어마다의 사용률과 태스크 수, 메모리 사용량
+ *
+ *  기능   : 0.5초마다 재고, 바뀐 것만 다시 그린다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : IsGraphicMode(), printf(), GetScreenArea(), GetOnlineProcessorCount(), CreateWindow(), DrawLine(), DrawText(), ShowWindow(), memset(), ReceiveEventFromWindowQueue() 외 9개
  */
 void SystemMonitorTask( void )
 {
@@ -529,23 +526,19 @@ void SystemMonitorTask( void )
     QWORD qwTemp;
     
     //--------------------------------------------------------------------------
-    // 洹몃옒??紐⑤뱶 ?먮떒
+    // 그래픽 화면이 아니면 쓸 수 없다
     //--------------------------------------------------------------------------
-    // MINT64 OS媛 洹몃옒??紐⑤뱶濡??쒖옉?덈뒗吏 ?뺤씤
     if( IsGraphicMode() == FALSE )
     {        
-        // MINT64 OS媛 洹몃옒??紐⑤뱶濡??쒖옉?섏? ?딆븯?ㅻ㈃ ?ㅽ뙣
         printf( "This task can run only GUI mode~!!!\n" );
         return ;
     }
 
     //--------------------------------------------------------------------------
-    // ?덈룄?곕? ?앹꽦
     //--------------------------------------------------------------------------
-    // ?붾㈃ ?곸뿭???ш린瑜?諛섑솚
     GetScreenArea( &stScreenArea );
     
-    // ?ㅼ젣 ?⑤씪???꾨줈?몄꽌??媛쒖닔濡??덈룄?곗쓽 ?덈퉬瑜?怨꾩궛 (?붾㈃ ?쒖떆 理쒕? 16肄붿뼱 而щ읆)
+    // 코어의 수에 맞춰 창의 가로 크기를 정한다 (많아도 16개)
     iProcessorCount = GetOnlineProcessorCount();
     if( iProcessorCount > 16 )
     {
@@ -554,19 +547,17 @@ void SystemMonitorTask( void )
     iWindowWidth = iProcessorCount * ( SYSTEMMONITOR_PROCESSOR_WIDTH + 
             SYSTEMMONITOR_PROCESSOR_MARGIN ) + SYSTEMMONITOR_PROCESSOR_MARGIN;
     
-    // ?덈룄?곕? ?붾㈃ 媛?대뜲???앹꽦?????붾㈃???쒖떆?섏? ?딆쓬. ?꾨줈?몄꽌 ?뺣낫? 硫붾え由??뺣낫瑜?
-    // ?쒖떆?섎뒗 ?곸뿭??洹몃┛ ???붾㈃???쒖떆
     qwWindowID = CreateWindow( ( stScreenArea.iX2 - iWindowWidth ) / 2, 
         ( stScreenArea.iY2 - SYSTEMMONITOR_WINDOW_HEIGHT ) / 2, 
+        // [비트] 기본 모양에서 "보임" 비트만 끈다. 다 그린 뒤에 보여 준다
         iWindowWidth, SYSTEMMONITOR_WINDOW_HEIGHT, WINDOW_FLAGS_DEFAULT & 
         ~WINDOW_FLAGS_SHOW, "System Monitor" );
-    // ?덈룄?곕? ?앹꽦?섏? 紐삵뻽?쇰㈃ ?ㅽ뙣
     if( qwWindowID == WINDOW_INVALIDID )
     {
         return ;
     }
 
-    // ?꾨줈?몄꽌 ?뺣낫瑜??쒖떆?섎뒗 ?곸뿭??3?쎌? ?먭퍡濡??쒖떆?섍퀬 臾몄옄?댁쓣 異쒕젰
+    // 위쪽: 코어 정보의 제목과 줄
     DrawLine( qwWindowID, 5, WINDOW_TITLEBAR_HEIGHT + 15, iWindowWidth - 5, 
             WINDOW_TITLEBAR_HEIGHT + 15, RGB( 0, 0, 0 ) );
     DrawLine( qwWindowID, 5, WINDOW_TITLEBAR_HEIGHT + 16, iWindowWidth - 5, 
@@ -577,7 +568,7 @@ void SystemMonitorTask( void )
             WINDOW_COLOR_BACKGROUND, "Processor Information", 21 );
 
 
-    // 硫붾え由??뺣낫瑜??쒖떆?섎뒗 ?곸뿭??3?쎌? ?먭퍡濡??쒖떆?섍퀬 臾몄옄?댁쓣 異쒕젰
+    // 아래쪽: 메모리 정보의 제목과 줄
     DrawLine( qwWindowID, 5, WINDOW_TITLEBAR_HEIGHT + SYSTEMMONITOR_PROCESSOR_HEIGHT + 50, 
             iWindowWidth - 5, WINDOW_TITLEBAR_HEIGHT + SYSTEMMONITOR_PROCESSOR_HEIGHT + 50, 
             RGB( 0, 0, 0 ) );
@@ -589,83 +580,69 @@ void SystemMonitorTask( void )
                 RGB( 0, 0, 0 ) );
     DrawText( qwWindowID, 9, WINDOW_TITLEBAR_HEIGHT + SYSTEMMONITOR_PROCESSOR_HEIGHT + 43, 
             RGB( 0, 0, 0 ), WINDOW_COLOR_BACKGROUND, "Memory Information", 18 );
-    // ?덈룄?곕? ?붾㈃???쒖떆
     ShowWindow( qwWindowID, TRUE );
     
-    // 猷⑦봽瑜??뚮㈃???쒖뒪???뺣낫瑜?媛먯떆?섏뿬 ?붾㈃???쒖떆
+    // 앞에서 잰 값. 처음에는 0으로 두어 모두 그리게 한다
     qwLastTickCount = 0;
     
-    // 留덉?留됱쑝濡?痢≪젙???꾨줈?몄꽌??遺?섏? ?쒖뒪???? 洹몃━怨?硫붾え由??ъ슜?됱? 紐⑤몢 0?쇰줈 ?ㅼ젙
     memset( vdwLastCPULoad, 0, sizeof( vdwLastCPULoad ) );
     memset( viLastTaskCount, 0, sizeof( viLastTaskCount ) );
     qwLastDynamicMemoryUsedSize = 0;
     
     //--------------------------------------------------------------------------
-    // GUI ?쒖뒪?ъ쓽 ?대깽??泥섎━ 猷⑦봽
     //--------------------------------------------------------------------------
     while( 1 )
     {
         //----------------------------------------------------------------------
-        // ?대깽???먯쓽 ?대깽??泥섎━
+        // 이벤트가 있으면 처리한다
         //----------------------------------------------------------------------
-        // ?대깽???먯뿉???대깽?몃? ?섏떊
         if( ReceiveEventFromWindowQueue( qwWindowID, &stReceivedEvent ) == TRUE )
         {
-            // ?섏떊???대깽?몃? ??낆뿉 ?곕씪 ?섎늻??泥섎━
             switch( stReceivedEvent.qwType )
             {
-                // ?덈룄???대깽??泥섎━
             case EVENT_WINDOW_CLOSE:
                 //--------------------------------------------------------------
-                // ?덈룄???リ린 ?대깽?몄씠硫??덈룄?곕? ??젣?섍퀬 猷⑦봽瑜?鍮좎졇?섍? ?쒖뒪?щ? 醫낅즺
                 //--------------------------------------------------------------
                 // ?덈룄????젣
                 DeleteWindow( qwWindowID );
                 return ;
                 break;
                 
-                // 洹????뺣낫
             default:
                 break;
             }
         }
         
-        // 0.5珥덈쭏???쒕쾲???쒖뒪???곹깭瑜??뺤씤
+        // 0.5초가 지나지 않았으면 쉰다
         if( ( GetTickCount() - qwLastTickCount ) < 500 )
         {
             Sleep( 1 );
             continue;
         }
 
-        // 留덉?留됱쑝濡?痢≪젙???쒓컙??理쒖떊?쇰줈 ?낅뜲?댄듃
         qwLastTickCount = GetTickCount();
 
         //----------------------------------------------------------------------
-        // ?꾨줈?몄꽌 ?뺣낫 異쒕젰
+        // 코어마다 사용률이나 태스크 수가 바뀌었으면 다시 그린다
         //----------------------------------------------------------------------
-        // ?꾨줈?몄꽌 ?섎쭔??遺?섏? ?쒖뒪???섎? ?뺤씤?섏뿬 ?щ씪吏??먯씠 ?덉쑝硫??붾㈃???낅뜲?댄듃
         for( i = 0 ; i < iProcessorCount ; i++ )
         {
             WORD bAPIC = GetOnlineAPICIDByIndex( i );
             bChanged = FALSE;
             
-            // ?꾨줈?몄꽌 遺??寃??
             if( vdwLastCPULoad[ i ] != GetProcessorLoad( bAPIC ) )
             {
                 vdwLastCPULoad [ i ] = GetProcessorLoad( bAPIC );
                 bChanged = TRUE;
             }
-            // ?쒖뒪????寃??
             else if( viLastTaskCount[ i ] != GetTaskCount( bAPIC ) )
             {
                 viLastTaskCount[ i ] = GetTaskCount( bAPIC );
                 bChanged = TRUE;
             }
             
-            // ?댁쟾怨?鍮꾧탳?댁꽌 蹂寃??ы빆???덉쑝硫??붾㈃???낅뜲?댄듃
             if( bChanged == TRUE )
             {
-                // ?붾㈃???꾩옱 ?꾨줈?몄꽌??遺?섎? ?쒖떆 
                 DrawProcessorInformation( qwWindowID, i * SYSTEMMONITOR_PROCESSOR_WIDTH + 
                     ( i + 1 ) * SYSTEMMONITOR_PROCESSOR_MARGIN, WINDOW_TITLEBAR_HEIGHT + 28,
                     bAPIC );
@@ -673,18 +650,15 @@ void SystemMonitorTask( void )
         }
         
         //----------------------------------------------------------------------
-        // ?숈쟻 硫붾え由??뺣낫 異쒕젰
+        // 메모리 사용량이 바뀌었으면 다시 그린다
         //----------------------------------------------------------------------
-        // ?숈쟻 硫붾え由ъ쓽 ?뺣낫瑜?諛섑솚
         GetDynamicMemoryInformation( &qwTemp, &qwTemp, &qwTemp, 
                 &qwDynamicMemoryUsedSize );
         
-        // ?꾩옱 ?숈쟻 ?좊떦 硫붾え由??ъ슜?됱씠 ?댁쟾怨??ㅻⅤ?ㅻ㈃ 硫붾え由??뺣낫瑜?異쒕젰
         if( qwDynamicMemoryUsedSize != qwLastDynamicMemoryUsedSize )
         {
             qwLastDynamicMemoryUsedSize = qwDynamicMemoryUsedSize;
             
-            // 硫붾え由??뺣낫瑜?異쒕젰
             DrawMemoryInformation( qwWindowID, WINDOW_TITLEBAR_HEIGHT + 
                     SYSTEMMONITOR_PROCESSOR_HEIGHT + 60, iWindowWidth );
         }
@@ -692,7 +666,16 @@ void SystemMonitorTask( void )
 }
 
 /**
- *  媛쒕퀎 ?꾨줈?몄꽌???뺣낫瑜??붾㈃???쒖떆
+ *  코어 하나의 정보 그리기: 번호, 태스크 수, 사용률 막대
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *           bAPICID (WORD) - 코어 번호
+ *  반환   : 없음
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : SystemMonitorTask()
+ *  호출하는 함수 : sprintf(), DrawText(), strlen(), GetTaskCount(), GetProcessorLoad(), DrawRect(), SetRectangleData(), UpdateScreenByWindowArea()
  */
 static void DrawProcessorInformation( QWORD qwWindowID, int iX, int iY, 
         WORD bAPICID )
@@ -703,59 +686,61 @@ static void DrawProcessorInformation( QWORD qwWindowID, int iX, int iY,
     QWORD iUsageBarHeight;
     int iMiddleX;
     
-    // ?꾨줈?몄꽌 ID瑜??쒖떆
     sprintf( vcBuffer, "Processor ID: %d", bAPICID );
     DrawText( qwWindowID, iX + 10, iY, RGB( 0, 0, 0 ), WINDOW_COLOR_BACKGROUND, 
             vcBuffer, strlen( vcBuffer ) );
     
-    // ?꾨줈?몄꽌???쒖뒪??媛쒖닔瑜??쒖떆
     sprintf( vcBuffer, "Task Count: %d   ", GetTaskCount( bAPICID ) );
     DrawText( qwWindowID, iX + 10, iY + 18, RGB( 0, 0, 0 ), WINDOW_COLOR_BACKGROUND,
             vcBuffer, strlen( vcBuffer ) );
 
     //--------------------------------------------------------------------------
-    // ?꾨줈?몄꽌 遺?섎? ?섑??대뒗 留됰?瑜??쒖떆
+    // 사용률은 100을 넘지 않게 한다
     //--------------------------------------------------------------------------
-    // ?꾨줈?몄꽌 遺?섎? ?쒖떆
     qwProcessorLoad = GetProcessorLoad( bAPICID );
     if( qwProcessorLoad > 100 )
     {
         qwProcessorLoad = 100;
     }
     
-    // 遺?섎? ?쒖떆?섎뒗 留됰????꾩껜???뚮몢由щ? ?쒖떆
+    // 막대의 테두리
     DrawRect( qwWindowID, iX, iY + 36, iX + SYSTEMMONITOR_PROCESSOR_WIDTH, 
             iY + SYSTEMMONITOR_PROCESSOR_HEIGHT, RGB( 0, 0, 0 ), FALSE );
 
-    // ?꾨줈?몄꽌 ?ъ슜?됱쓣 ?섑??대뒗 留됰???湲몄씠, ( 留됰? ?꾩껜??湲몄씠 * ?꾨줈?몄꽌 遺??/ 100 ) 
     iUsageBarHeight = ( SYSTEMMONITOR_PROCESSOR_HEIGHT - 40 ) * qwProcessorLoad / 100;
 
-    // 遺?섎? ?쒖떆?섎뒗 ?곸뿭??留됰? ?대?瑜??쒖떆
-    // 梨꾩썙吏?留됰?瑜??쒖떆, ?뚮몢由ъ? 2?쎌? ?뺣룄 ?ъ쑀 怨듦컙????
+    // 아래부터 사용률만큼 채운다
     DrawRect( qwWindowID, iX + 2,
         iY + ( SYSTEMMONITOR_PROCESSOR_HEIGHT - iUsageBarHeight ) - 2, 
         iX + SYSTEMMONITOR_PROCESSOR_WIDTH - 2, 
         iY + SYSTEMMONITOR_PROCESSOR_HEIGHT - 2, SYSTEMMONITOR_BAR_COLOR, TRUE );
-    // 鍮?留됰?瑜??쒖떆, ?뚮몢由ъ? 2?쎌? ?뺣룄 ?ъ쑀 怨듦컙????
+    // 나머지는 바탕색으로 지운다
     DrawRect( qwWindowID, iX + 2, iY + 38, iX + SYSTEMMONITOR_PROCESSOR_WIDTH - 2,
             iY + ( SYSTEMMONITOR_PROCESSOR_HEIGHT - iUsageBarHeight ) - 1, 
             WINDOW_COLOR_BACKGROUND, TRUE );
     
-    // ?꾨줈?몄꽌??遺?섎? ?쒖떆, 留됰???媛?대뜲??遺?섍? ?쒖떆?섎룄濡???
     sprintf( vcBuffer, "Usage: %d%%", qwProcessorLoad );
     iMiddleX = ( SYSTEMMONITOR_PROCESSOR_WIDTH - 
             ( ( int ) strlen( vcBuffer ) * FONT_ENGLISHWIDTH ) ) / 2;
     DrawText( qwWindowID, iX + iMiddleX, iY + 80, RGB( 0, 0, 0 ), 
             WINDOW_COLOR_BACKGROUND, vcBuffer, strlen( vcBuffer ) );
     
-    // ?꾨줈?몄꽌 ?뺣낫媛 ?쒖떆???곸뿭留??ㅼ떆 ?붾㈃???낅뜲?댄듃
+    // 이 코어의 자리만 화면에 그려 달라고 부탁한다
     SetRectangleData( iX, iY, iX + SYSTEMMONITOR_PROCESSOR_WIDTH, 
             iY + SYSTEMMONITOR_PROCESSOR_HEIGHT, &stArea );    
     UpdateScreenByWindowArea( qwWindowID, &stArea );
 }
 
 /**
- *  硫붾え由??뺣낫瑜?異쒕젰
+ *  메모리 정보 그리기: 전체 크기, 쓴 크기, 사용률 막대
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iY (int) - 세로 위치
+ *           iWindowWidth (int) - 창의 가로 크기
+ *  반환   : 없음
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : SystemMonitorTask()
+ *  호출하는 함수 : GetTotalRAMSize(), sprintf(), DrawText(), strlen(), GetDynamicMemoryInformation(), DrawRect(), SetRectangleData(), UpdateScreenByWindowArea()
  */
 static void DrawMemoryInformation( QWORD qwWindowID, int iY, int iWindowWidth )
 {
@@ -769,15 +754,13 @@ static void DrawMemoryInformation( QWORD qwWindowID, int iY, int iWindowWidth )
     RECT stArea;
     int iMiddleX;
     
-    // Mbyte ?⑥쐞??硫붾え由щ? Kbyte ?⑥쐞濡?蹂??
+    // MB를 KB로 바꾼다
     qwTotalRAMKbyteSize = GetTotalRAMSize() * 1024;
     
-    // 硫붾え由??뺣낫瑜??쒖떆
     sprintf( vcBuffer, "Total Size: %d KB        ", qwTotalRAMKbyteSize );
     DrawText( qwWindowID, SYSTEMMONITOR_PROCESSOR_MARGIN + 10, iY + 3, RGB( 0, 0, 0 ), 
             WINDOW_COLOR_BACKGROUND, vcBuffer, strlen( vcBuffer ) );
     
-    // ?숈쟻 硫붾え由ъ쓽 ?뺣낫瑜?諛섑솚
     GetDynamicMemoryInformation( &qwDynamicMemoryStartAddress, &qwTemp, 
             &qwTemp, &qwDynamicMemoryUsedSize );
     
@@ -787,13 +770,11 @@ static void DrawMemoryInformation( QWORD qwWindowID, int iY, int iWindowWidth )
             WINDOW_COLOR_BACKGROUND, vcBuffer, strlen( vcBuffer ) );
     
     //--------------------------------------------------------------------------
-    // 硫붾え由??ъ슜?됱쓣 ?섑??대뒗 留됰?瑜??쒖떆
     //--------------------------------------------------------------------------
-    // 硫붾え由??ъ슜?됱쓣 ?쒖떆?섎뒗 留됰????꾩껜???뚮몢由щ? ?쒖떆
     DrawRect( qwWindowID, SYSTEMMONITOR_PROCESSOR_MARGIN, iY + 40,
             iWindowWidth - SYSTEMMONITOR_PROCESSOR_MARGIN, 
             iY + SYSTEMMONITOR_MEMORY_HEIGHT - 32, RGB( 0, 0, 0 ), FALSE );
-    // 硫붾え由??ъ슜??%)??怨꾩궛
+    // 커널이 쓰는 앞부분과 할당한 양을 더해 비율을 구한다
     qwUsedPercent = ( qwDynamicMemoryStartAddress + qwDynamicMemoryUsedSize ) * 
         100 / 1024 / qwTotalRAMKbyteSize;
     if( qwUsedPercent > 100 )
@@ -801,39 +782,41 @@ static void DrawMemoryInformation( QWORD qwWindowID, int iY, int iWindowWidth )
         qwUsedPercent = 100;
     }
     
-    // 硫붾え由??ъ슜?됱쓣 ?섑??대뒗 留됰???湲몄씠, ( 留됰? ?꾩껜??湲몄씠 * 硫붾え由??ъ슜??/ 100 )     
     iUsageBarWidth = ( iWindowWidth - 2 * SYSTEMMONITOR_PROCESSOR_MARGIN ) * 
         qwUsedPercent / 100;
     
-    // 硫붾え由??ъ슜?됱쓣 ?쒖떆?섎뒗 ?곸뿭??留됰? ?대?瑜??쒖떆
-    // ?됱튌??留됰?瑜??쒖떆, ?뚮몢由ъ? 2?쎌? ?뺣룄 ?ъ쑀 怨듦컙????
+    // 왼쪽부터 사용률만큼 채운다
     DrawRect( qwWindowID, SYSTEMMONITOR_PROCESSOR_MARGIN + 2, iY + 42, 
             SYSTEMMONITOR_PROCESSOR_MARGIN + 2 + iUsageBarWidth, 
             iY + SYSTEMMONITOR_MEMORY_HEIGHT - 34, SYSTEMMONITOR_BAR_COLOR, TRUE );  
-    // 鍮?留됰?瑜??쒖떆, ?뚮몢由ъ? 2?쎌? ?뺣룄 ?ъ쑀 怨듦컙????
+    // 나머지는 바탕색으로 지운다
     DrawRect( qwWindowID, SYSTEMMONITOR_PROCESSOR_MARGIN + 2 + iUsageBarWidth, 
         iY + 42, iWindowWidth - SYSTEMMONITOR_PROCESSOR_MARGIN - 2,
         iY + SYSTEMMONITOR_MEMORY_HEIGHT - 34, WINDOW_COLOR_BACKGROUND, TRUE );    
     
-    // ?ъ슜?됱쓣 ?섑??대뒗 ?띿뒪???쒖떆, 留됰???媛?대뜲???ъ슜?됱씠 ?쒖떆?섎룄濡???
     sprintf( vcBuffer, "Usage: %d%%", qwUsedPercent );
     iMiddleX = ( iWindowWidth - ( ( int ) strlen( vcBuffer ) * FONT_ENGLISHWIDTH ) ) / 2;
     DrawText( qwWindowID, iMiddleX, iY + 45, RGB( 0, 0, 0 ), WINDOW_COLOR_BACKGROUND, 
             vcBuffer, strlen( vcBuffer ) );
     
-    // 硫붾え由??뺣낫媛 ?쒖떆???곸뿭留??붾㈃???ㅼ떆 ?낅뜲?댄듃
     SetRectangleData(0, iY, iWindowWidth, iY + SYSTEMMONITOR_MEMORY_HEIGHT, &stArea );
     UpdateScreenByWindowArea( qwWindowID, &stArea );
 }
 
 //------------------------------------------------------------------------------
-//  GUI 踰꾩쟾??肄섏넄 ???쒖뒪??
 //------------------------------------------------------------------------------
-// ?댁쟾 ?붾㈃ 踰꾪띁??媛믪쓣 蹂닿??섎뒗 ?곸뿭
 static CHARACTER gs_vstPreviousScreenBuffer[ CONSOLE_WIDTH * CONSOLE_HEIGHT ];
 
 /**
- *  GUI 踰꾩쟾??肄섏넄 ???쒖뒪??
+ *  콘솔 창: 콘솔 셸을 창에서 쓰기. 이미 열려 있으면 그 창을 앞으로 가져온다
+ *
+ *  기능   : 셸은 따로 태스크로 돌고, 이 태스크는 화면 버퍼를 창에 옮기고 키를 셸에 넘긴다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] GUIConsoleShellTask()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] GUIConsoleShellTask()
+ *  등록된 표 : gs_vstPrograms
+ *  호출하는 함수 : IsGraphicMode(), printf(), MoveWindowToTop(), GetScreenArea(), CreateWindow(), SetConsoleShellExitFlag(), CreateTask(), StartConsoleShell()(주소를 넘김), DeleteWindow(), memset() 외 6개
  */
 void GUIConsoleShellTask( void )
 {
@@ -847,17 +830,14 @@ void GUIConsoleShellTask( void )
     QWORD qwConsoleShellTaskID;
 
     //--------------------------------------------------------------------------
-    // 洹몃옒??紐⑤뱶 ?먮떒
     //--------------------------------------------------------------------------
-    // MINT64 OS媛 洹몃옒??紐⑤뱶濡??쒖옉?덈뒗吏 ?뺤씤
     if( IsGraphicMode() == FALSE )
     {        
-        // MINT64 OS媛 洹몃옒??紐⑤뱶濡??쒖옉?섏? ?딆븯?ㅻ㈃ ?ㅽ뙣
         printf( "This task can run only GUI mode~!!!\n" );
         return ;
     }
     
-    // GUI 肄섏넄 ???덈룄?곌? 議댁옱?섎㈃ ?앹꽦???덈룄?곕? 理쒖긽?꾨줈 留뚮뱾怨??쒖뒪??醫낅즺
+    // 이미 열려 있으면 앞으로 가져오고 끝낸다
     if( s_qwWindowID != WINDOW_INVALIDID )
     {
         MoveWindowToTop( s_qwWindowID );
@@ -865,99 +845,92 @@ void GUIConsoleShellTask( void )
     }
     
     //--------------------------------------------------------------------------
-    // ?덈룄?곕? ?앹꽦
     //--------------------------------------------------------------------------
-    // ?꾩껜 ?붾㈃ ?곸뿭???ш린瑜?諛섑솚
+    // 글자 화면이 모두 들어가는 크기로 화면 가운데에 만든다
     GetScreenArea( &stScreenArea );
     
-    // ?덈룄?곗쓽 ?ш린 ?ㅼ젙, ?붾㈃ 踰꾪띁???ㅼ뼱媛??臾몄옄??理쒕? ?덈퉬? ?믪씠瑜?怨좊젮?댁꽌 怨꾩궛
     iWindowWidth = CONSOLE_WIDTH * FONT_ENGLISHWIDTH + 4;
     iWindowHeight = CONSOLE_HEIGHT * FONT_ENGLISHHEIGHT + WINDOW_TITLEBAR_HEIGHT + 2;
-    // ?덈룄???앹꽦 ?⑥닔 ?몄텧, ?붾㈃ 媛?대뜲???앹꽦
     s_qwWindowID = CreateWindow( ( stScreenArea.iX2 - iWindowWidth ) / 2, 
         ( stScreenArea.iY2 - iWindowHeight ) / 2, iWindowWidth, iWindowHeight, 
         WINDOW_FLAGS_DEFAULT, "Console Shell for GUI" );
-    // ?덈룄?곕? ?앹꽦?섏? 紐삵뻽?쇰㈃ ?ㅽ뙣
     if( s_qwWindowID == WINDOW_INVALIDID )
     {
         return ;
     }
 
-    // ??而ㅻ㎤?쒕? 泥섎━?섎뒗 肄섏넄 ???쒖뒪?щ? ?앹꽦
+    // 명령을 처리하는 셸 태스크를 만든다
     SetConsoleShellExitFlag( FALSE );
+    // [비트] 스레드로 만들고, 우선순위는 낮게 한다
     pstConsoleShellTask = CreateTask( TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, 
         ( QWORD ) StartConsoleShell, TASK_LOADBALANCINGID );
     if( pstConsoleShellTask == NULL )
     {
-        // 肄섏넄 ???쒖뒪???앹꽦???ㅽ뙣?섎㈃ ?덈룄?곕? ??젣?섍퀬 醫낅즺
         DeleteWindow( s_qwWindowID );
         return ;
     }
-    // 肄섏넄 ???쒖뒪?ъ쓽 ID瑜????
     qwConsoleShellTaskID = pstConsoleShellTask->stLink.qwID;
 
-    // ?댁쟾 ?붾㈃ 踰꾪띁瑜?珥덇린??
+    // 앞의 화면을 0xFF로 채워, 처음에는 모두 그리게 한다
     memset( gs_vstPreviousScreenBuffer, 0xFF, sizeof( gs_vstPreviousScreenBuffer ) );
     
     ShowWindow( qwConsoleShellTaskID, TRUE );
 
     //--------------------------------------------------------------------------
-    // GUI ?쒖뒪?ъ쓽 ?대깽??泥섎━ 猷⑦봽
     //--------------------------------------------------------------------------
     while( 1 )
     {
-        // ?붾㈃ 踰꾪띁??蹂寃쎈맂 ?댁슜???덈룄?곗뿉 ?낅뜲?댄듃
+        // 바뀐 글자를 창에 그린다
         ProcessConsoleBuffer( s_qwWindowID );
         
-        // ?대깽???먯뿉???대깽?몃? ?섏떊
         if( ReceiveEventFromWindowQueue( s_qwWindowID, &stReceivedEvent ) == FALSE )
         {
             Sleep( 0 );
             continue;
         }
         
-        // ?섏떊???대깽?몃? ??낆뿉 ?곕씪 ?섎늻??泥섎━
         switch( stReceivedEvent.qwType )
         {
-            // ???대깽??泥섎━
+            // 키를 GUI용 키 큐에 넣으면 셸이 꺼내 쓴다
         case EVENT_KEY_DOWN:
         case EVENT_KEY_UP:
-            // ?ш린???ㅻ낫???대깽??泥섎━ 肄붾뱶 ?ｊ린
             pstKeyEvent = &( stReceivedEvent.stKeyEvent );
             stKEY_DATA.bASCIICode = pstKeyEvent->bASCIICode;
             stKEY_DATA.bFlags = pstKeyEvent->bFlags;
             stKEY_DATA.bScanCode = pstKeyEvent->bScanCode;
 
-            // ?ㅻ? 洹몃옒??紐⑤뱶?????먮줈 ?쎌엯?섏뿬 ???쒖뒪?ъ쓽 ?낅젰?쇰줈 ?꾨떖
             PutKeyToGUIKeyQueue( &stKEY_DATA );
             break;
 
-            // ?덈룄???대깽??泥섎━
+            // 닫기: 셸에 끝내라고 알리고, 끝날 때까지 기다린 뒤 창을 지운다
         case EVENT_WINDOW_CLOSE:
-            // ?앹꽦?????쒖뒪?ш? 醫낅즺?섎룄濡?醫낅즺 ?뚮옒洹몃? ?ㅼ젙?섍퀬 醫낅즺???뚭퉴吏 ?湲?
             SetConsoleShellExitFlag( TRUE );
             while( IsTaskExist( qwConsoleShellTaskID ) == TRUE )
             {
                 Sleep( 1 );
             }
             
-            // ?덈룄?곕? ??젣?섍퀬 ?덈룄??ID瑜?珥덇린??
             DeleteWindow( s_qwWindowID );
             s_qwWindowID = WINDOW_INVALIDID;            
             return ;
             
             break;
             
-            // 洹????뺣낫
         default:
-            // ?ш린???????녿뒗 ?대깽??泥섎━ 肄붾뱶 ?ｊ린
             break;
         }
     }
 }
 
 /**
- *  ?붾㈃ 踰꾪띁??蹂寃쎈맂 ?댁슜??GUI 肄섏넄 ???덈룄???붾㈃???낅뜲?댄듃
+ *  화면 버퍼에서 바뀐 글자만 창에 그리기 (5초에 한 번은 모두 그린다)
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] GUIConsoleShellTask() → ProcessConsoleBuffer()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] GUIConsoleShellTask() → ProcessConsoleBuffer()
+ *  호출하는 곳 : GUIConsoleShellTask()
+ *  호출하는 함수 : GetConsoleManager(), GetTickCount(), DrawText(), memcpy(), SetRectangleData(), UpdateScreenByWindowArea()
  */
 static void ProcessConsoleBuffer( QWORD qwWindowID )
 {
@@ -971,13 +944,11 @@ static void ProcessConsoleBuffer( QWORD qwWindowID )
     static QWORD s_qwLastTickCount = 0;
     BOOL bFullRedraw;
     
-    // 肄섏넄??愿由ы븯???먮즺援ъ“瑜?諛섑솚 諛쏆븘 ?붾㈃ 踰꾪띁???대뱶?덉뒪瑜???ν븯怨?
-    // ?댁쟾 ?붾㈃ 踰꾪띁???대뱶?덉뒪?????
+    // 화면 버퍼와 앞에서 그린 내용을 비교한다
     pstManager = GetConsoleManager();
     pstScreenBuffer = pstManager->pstScreenBuffer;
     pstPreviousScreenBuffer = gs_vstPreviousScreenBuffer;
     
-    // ?붾㈃???꾩껜瑜??낅뜲?댄듃 ??吏 5珥덇? 吏?ъ쑝硫?臾댁“嫄??붾㈃ ?꾩껜瑜??ㅼ떆 洹몃┝
     if( GetTickCount() - s_qwLastTickCount > 5000 )
     {
         s_qwLastTickCount = GetTickCount();
@@ -988,28 +959,22 @@ static void ProcessConsoleBuffer( QWORD qwWindowID )
         bFullRedraw = FALSE;
     }
 
-    // ?붾㈃ 踰꾪띁???믪씠留뚰겮 諛섎났
+    // 줄마다
     for( j = 0 ; j < CONSOLE_HEIGHT ; j++ )
     {
-        // 泥섏쓬?먮뒗 蹂寃쎈릺吏 ?딆? 寃껋쑝濡??뚮옒洹??ㅼ젙
         bChanged = FALSE;
         
-        // ?꾩옱 ?쇱씤??蹂?붽? ?덈뒗吏 鍮꾧탳?섏뿬 蹂寃??щ? ?뚮옒洹몃? 泥섎━
         for( i = 0 ; i < CONSOLE_WIDTH ; i++ )
         {
-            // 臾몄옄瑜?鍮꾧탳?섏뿬 ?ㅻⅤ嫄곕굹 ?꾩껜瑜??덈줈 洹몃젮???섎㈃ ?댁쟾 ?붾㈃ 踰꾪띁??
-            // ?낅뜲?댄듃?섍퀬 蹂寃??щ? ?뚮옒洹몃? ?ㅼ젙
+            // 글자가 바뀌었으면 그리고, 앞의 내용에 기억한다
             if( ( pstScreenBuffer->bCharactor != pstPreviousScreenBuffer->bCharactor ) ||
                 ( bFullRedraw == TRUE ) )
             {
-                // 臾몄옄瑜??붾㈃??異쒕젰
                 DrawText( qwWindowID, i * FONT_ENGLISHWIDTH + 2, 
                            j * FONT_ENGLISHHEIGHT + WINDOW_TITLEBAR_HEIGHT, 
                            RGB( 255, 255, 255 ), RGB( 0, 0, 0 ),
                            &( pstScreenBuffer->bCharactor ), 1);
                 
-                // ?댁쟾 ?붾㈃ 踰꾪띁濡?媛믪쓣 ??꺼 ?볤퀬 ?꾩옱 ?쇱씤???댁쟾怨?
-                // ?ㅻⅨ ?곗씠?곌? ?덉쓬???쒖떆
                 memcpy( pstPreviousScreenBuffer, pstScreenBuffer, sizeof( CHARACTER ) );
                 bChanged = TRUE;
             }
@@ -1018,14 +983,12 @@ static void ProcessConsoleBuffer( QWORD qwWindowID )
             pstPreviousScreenBuffer++;
         }
         
-        // ?꾩옱 ?쇱씤?먯꽌 蹂寃쎈맂 ?곗씠?곌? ?덈떎硫??꾩옱 ?쇱씤留??붾㈃???낅뜲?댄듃
+        // 바뀐 줄만 화면에 그려 달라고 부탁한다
         if( bChanged == TRUE )
         {
-            // ?꾩옱 ?쇱씤???곸뿭??怨꾩궛
             SetRectangleData( 2, j * FONT_ENGLISHHEIGHT + WINDOW_TITLEBAR_HEIGHT,
                 5 + FONT_ENGLISHWIDTH * CONSOLE_WIDTH, ( j + 1 ) * FONT_ENGLISHHEIGHT + 
                 WINDOW_TITLEBAR_HEIGHT - 1, &stLineArea );
-            // ?덈룄?곗쓽 ?쇰?留??붾㈃ ?낅뜲?댄듃
             UpdateScreenByWindowArea( qwWindowID, &stLineArea );
         }
     }

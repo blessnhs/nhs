@@ -5,6 +5,17 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   GUI 시스템에 관련된 함수를 정의한 소스 파일
  */
+/**
+ *  파일 : Window.c
+ *
+ *  전체 기능 : 창(윈도우) 시스템: 창 만들기, 옮기기, 지우기, 화면에 그리기, 마우스 커서, 바탕화면
+ *    창마다 자기 그림 버퍼(pstWindowBuffer)가 있다. 앱은 이 버퍼에 그린 뒤 "화면에 그려 달라"고 창 관리자에게 부탁한다
+ *    그리는 순서: DrawText() 등 → 창 버퍼 → UpdateScreenByID() → 창 관리자 태스크 → RedrawWindowByArea() → 화면 메모리
+ *    창의 앞뒤 순서는 목록(stWindowList)의 순서다. 맨 앞이 가장 위에 보인다
+ *    색은 0x00RRGGBB로 다루고, 화면으로 나갈 때 그 화면의 방식(BGRX, RGBX, 16비트)으로 바꾼다
+ *
+ *  이 파일을 쓰는 곳 : WIN32/Win32GUI.c, Panel.c, WindowManagerTask.c, GUITask.c, SystemCall.c, Notify.c, PanelPixel.h, SettingsApp.c, VNCViewer.c, NetworkSettings.c 외 15곳
+ */
 #include "Window.h"
 #include "PixelArt.h"
 #include "Panel.h"
@@ -37,16 +48,40 @@ static BYTE gs_abPhysWeightY[ DISPLAY_LUT_MAX_H ];
 extern void Panel_OnResolutionChanged( int iNewWidth, int iNewHeight );
 static inline WORD ConvertColorToRGB565( COLOR stColor );
 
-/* 32-bit SWAR fixed-point linear blend (w1 in 0..255, zero R/B carry overflow) */
+/**
+ *  두 색을 섞기
+ *
+ *  기능   : 빨강과 파랑을 한 번에, 초록을 따로 계산하여 곱셈을 줄인다
+ *  입력   : c0 (DWORD) - 첫째 색
+ *           c1 (DWORD) - 둘째 색
+ *           w1 (DWORD) - 둘째 색의 비율 (0~255)
+ *  반환   : DWORD - 섞은 색
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle() → BlendPixelsFast()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → DrawWindowTitle() → BlendPixelsFast()
+ *  호출하는 곳 : FlushLogicalRectToPhysicalGOP(), DrawWindowTitle(), DrawButton()
+ */
 static inline DWORD BlendPixelsFast( DWORD c0, DWORD c1, DWORD w1 )
 {
     if( w1 == 0 || c0 == c1 ) return c0;
     DWORD w0 = 256U - w1;
+    // [비트] 0x00FF00FF로 빨강과 파랑만, 0x0000FF00으로 초록만 골라 비율을 곱하고 256(2의 8제곱)으로 나눈다
     DWORD rb = ( ( ( c0 & 0x00FF00FFU ) * w0 + ( c1 & 0x00FF00FFU ) * w1 ) >> 8 ) & 0x00FF00FFU;
     DWORD g  = ( ( ( c0 & 0x0000FF00U ) * w0 + ( c1 & 0x0000FF00U ) * w1 ) >> 8 ) & 0x0000FF00U;
+    // [비트] 따로 계산한 빨강·파랑과 초록을 다시 합친다
     return rb | g;
 }
 
+/**
+ *  화면 크기를 바꿔 볼 때 쓸 표 만들기: 화면의 각 점이 원래 그림의 어느 두 점을 몇 대 몇으로 섞는지
+ *
+ *  입력   : iLogW (int) - 원래 그림의 가로 크기
+ *           iLogH (int) - 원래 그림의 세로 크기
+ *           iPhysW (int) - 실제 화면의 가로 크기
+ *           iPhysH (int) - 실제 화면의 세로 크기
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RebuildDisplayScaleLUT()
+ *  호출하는 곳 : SetDisplayResolution()
+ */
 static void RebuildDisplayScaleLUT( int iLogW, int iLogH, int iPhysW, int iPhysH )
 {
     int pw = ( iPhysW > DISPLAY_LUT_MAX_W ) ? DISPLAY_LUT_MAX_W : iPhysW;
@@ -60,10 +95,12 @@ static void RebuildDisplayScaleLUT( int iLogW, int iLogH, int iPhysW, int iPhysH
         long fp = ( ( ( long )( x * 2 + 1 ) * ( long ) iLogW * 128L ) / ( long ) iPhysW ) - 128L;
         if( fp < 0 ) fp = 0;
         if( fp > maxX ) fp = maxX;
+        // [비트] 위쪽은 점 번호, 아래 8비트는 섞는 비율이다 (소수를 정수로 나타낸 것)
         int x0 = ( int )( fp >> 8 );
         int x1 = ( x0 + 1 < iLogW ) ? ( x0 + 1 ) : x0;
         gs_awPhysToLogX0[ x ] = ( WORD ) x0;
         gs_awPhysToLogX1[ x ] = ( WORD ) x1;
+        // [비트] 아래 8비트만 쓴다
         gs_abPhysWeightX[ x ] = ( BYTE )( fp & 0xFF );
     }
     for( int y = 0 ; y < ph ; y++ )
@@ -71,6 +108,7 @@ static void RebuildDisplayScaleLUT( int iLogW, int iLogH, int iPhysW, int iPhysH
         long fp = ( ( ( long )( y * 2 + 1 ) * ( long ) iLogH * 128L ) / ( long ) iPhysH ) - 128L;
         if( fp < 0 ) fp = 0;
         if( fp > maxY ) fp = maxY;
+        // [비트] 위쪽은 점 번호, 아래 8비트는 섞는 비율이다
         int y0 = ( int )( fp >> 8 );
         int y1 = ( y0 + 1 < iLogH ) ? ( y0 + 1 ) : y0;
         gs_awPhysToLogY0[ y ] = ( WORD ) y0;
@@ -79,6 +117,17 @@ static void RebuildDisplayScaleLUT( int iLogW, int iLogH, int iPhysW, int iPhysH
     }
 }
 
+/**
+ *  정한 해상도의 그림을 실제 화면 크기로 늘리거나 줄여 보내기
+ *
+ *  기능   : 표에 적힌 네 점을 섞어 부드럽게 만든다. 실제 해상도로 쓰고 있으면 아무 일도 하지 않는다
+ *  입력   : pstLogRect (const RECT*) - 바뀐 영역
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → FlushLogicalRectToPhysicalGOP()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RedrawWindowByArea() → FlushLogicalRectToPhysicalGOP()
+ *  호출하는 곳 : RedrawWindowByArea(), DrawCursor()
+ *  호출하는 함수 : BlendPixelsFast(), ConvertColorToRGB565()
+ */
 static void FlushLogicalRectToPhysicalGOP( const RECT* pstLogRect )
 {
     if( !gs_stWindowManager.bScaledDisplay || !gs_stWindowManager.pdwLogicalFB || !pstLogRect )
@@ -129,6 +178,7 @@ static void FlushLogicalRectToPhysicalGOP( const RECT* pstLogRect )
                                                pRow0[ gs_awPhysToLogX1[ px ] ],
                                                gs_abPhysWeightX[ px ] );
                     if( bSwapRB )
+                        // [비트] 화면이 RGBX 순서면 빨강과 파랑의 자리를 바꾼다
                         c = ( ( c & 0xFFU ) << 16 ) | ( c & 0xFF00U ) | ( ( c >> 16 ) & 0xFFU );
                     pDstRow[ px ] = c;
                 }
@@ -144,6 +194,7 @@ static void FlushLogicalRectToPhysicalGOP( const RECT* pstLogRect )
                     DWORD bot = BlendPixelsFast( pRow1[ x0 ], pRow1[ x1 ], wx );
                     DWORD c   = BlendPixelsFast( top, bot, wy );
                     if( bSwapRB )
+                        // [비트] 화면이 RGBX 순서면 빨강과 파랑의 자리를 바꾼다
                         c = ( ( c & 0xFFU ) << 16 ) | ( c & 0xFF00U ) | ( ( c >> 16 ) & 0xFFU );
                     pDstRow[ px ] = c;
                 }
@@ -238,6 +289,15 @@ static const GUI_THEME_PALETTE gs_vstGUIThemes[ GUI_THEME_COUNT ] = {
     }
 };
 
+/**
+ *  지금 테마 번호
+ *
+ *  입력   : 없음
+ *  반환   : int - 테마 번호
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle() → GetGUITheme()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → DrawWindowFrame() → GetGUITheme()
+ *  호출하는 곳 : GetGUIThemePalette(), DrawWindowFrame(), DrawTitlePillButton(), DrawWindowTitle(), DrawButton(), DrawProceduralDesktopWallpaper(), ShowToast(), OpenList() 외 11곳
+ */
 int GetGUITheme( void )
 {
     int t = gs_iCurrentGUITheme;
@@ -245,12 +305,31 @@ int GetGUITheme( void )
     return t;
 }
 
+/**
+ *  테마의 색 모음
+ *
+ *  입력   : iTheme (int) - 테마 번호 (GUI_THEME_…)
+ *  반환   : const GUI_THEME_PALETTE* - 색 모음. 틀린 번호면 지금 테마의 것
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle() → GetGUIThemePalette()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → DrawWindowFrame() → GetGUIThemePalette()
+ *  호출하는 곳 : DrawWindowFrame(), DrawWindowTitle(), ShowToast(), OpenList(), DrawTaskbarContents(), DrawDigitalClock(), DrawStartMenuItem(), OpenStartMenu(), DrawSettingsUI()
+ *  호출하는 함수 : GetGUITheme()
+ */
 const GUI_THEME_PALETTE* GetGUIThemePalette( int iTheme )
 {
     if( iTheme < 0 || iTheme >= GUI_THEME_COUNT ) iTheme = GetGUITheme();
     return &gs_vstGUIThemes[ iTheme ];
 }
 
+/**
+ *  테마 바꾸기: 열린 창의 제목 줄을 새 색으로 다시 그리고, 도트 테마로 들어가거나 나오면 바탕화면도 바꾼다
+ *
+ *  입력   : iTheme (int) - 테마 번호 (GUI_THEME_…)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → UserSettings_Load() → Apply() → SetGUITheme()
+ *  호출하는 곳 : Click(), Apply()
+ *  호출하는 함수 : Panel_RefreshDesktop(), GetTopWindowID(), Lock(), GetHeaderFromList(), GetNextFromList(), Unlock(), UpdateWindowTitle()
+ */
 void SetGUITheme( int iTheme )
 {
     if( iTheme < 0 || iTheme >= GUI_THEME_COUNT ) return;
@@ -267,6 +346,7 @@ void SetGUITheme( int iTheme )
     WINDOW* pstW = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
     while( pstW != NULL && iCount < 64 )
     {
+        // [비트] 제목 줄이 있는 창만 고른다
         if( pstW->dwFlags & WINDOW_FLAGS_DRAWTITLE )
             vqwIDs[ iCount++ ] = pstW->stLink.qwID;
         pstW = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstW );
@@ -281,11 +361,19 @@ void SetGUITheme( int iTheme )
 
 /**
  *  내부 32비트 TrueColor(0x00RRGGBB)를 UEFI GOP 32비트 픽셀(BGRX8888/RGBX8888)로 변환
+ *
+ *  입력   : stColor (COLOR) - 색 (0x00RRGGBB)
+ *           dwPixelFormat (DWORD) - 화면의 색 순서
+ *  반환   : DWORD - 화면에 쓸 값
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → CopyWindowBufferToFrameBuffer() → ConvertColorTo32Bit()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RedrawWindowByArea() → CopyWindowBufferToFrameBuffer() → ConvertColorTo32Bit()
+ *  호출하는 곳 : DrawPixelToFrameBuffer(), CopyWindowBufferToFrameBuffer()
  */
 static inline DWORD ConvertColorTo32Bit( COLOR stColor, DWORD dwPixelFormat )
 {
     if( dwPixelFormat == UEFI_PIXELFORMAT_RGBX8888 )
     {
+        // [비트] 8비트씩 꺼내 빨강과 파랑의 자리를 바꾼다
         DWORD dwR = ( stColor >> 16 ) & 0xFF;
         DWORD dwG = ( stColor >> 8 ) & 0xFF;
         DWORD dwB = stColor & 0xFF;
@@ -297,17 +385,34 @@ static inline DWORD ConvertColorTo32Bit( COLOR stColor, DWORD dwPixelFormat )
 
 /**
  *  레거시 16bpp VBE 호환용 32비트 TrueColor -> RGB565 변환
+ *
+ *  입력   : stColor (COLOR) - 색 (0x00RRGGBB)
+ *  반환   : WORD - 16비트 색 (빨강 5비트, 초록 6비트, 파랑 5비트)
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → FlushLogicalRectToPhysicalGOP() → ConvertColorToRGB565()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RedrawWindowByArea() → FlushLogicalRectToPhysicalGOP() → ConvertColorToRGB565()
+ *  호출하는 곳 : FlushLogicalRectToPhysicalGOP(), DrawPixelToFrameBuffer(), CopyWindowBufferToFrameBuffer()
  */
 static inline WORD ConvertColorToRGB565( COLOR stColor )
 {
+    // [비트] 각 색에서 위쪽 비트만 남긴다: 빨강 5비트, 초록 6비트, 파랑 5비트
     WORD wR = ( WORD )( ( stColor >> 19 ) & 0x1F );
     WORD wG = ( WORD )( ( stColor >> 10 ) & 0x3F );
     WORD wB = ( WORD )( ( stColor >> 3 ) & 0x1F );
+    // [비트] 빨강 비트 15~11, 초록 비트 10~5, 파랑 비트 4~0으로 합친다
     return ( WORD )( ( wR << 11 ) | ( wG << 5 ) | wB );
 }
 
 /**
  *  프레임버퍼(32bpp UEFI GOP TrueColor 또는 레거시 16bpp VBE)에 1픽셀 직접 출력
+ *
+ *  입력   : iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *           stColor (COLOR) - 색 (0x00RRGGBB)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → DrawCursor() → DrawPixelToFrameBuffer()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_SetCursorPos() → MoveCursor() → DrawCursor() → DrawPixelToFrameBuffer()
+ *  호출하는 곳 : DrawCursor()
+ *  호출하는 함수 : ConvertColorTo32Bit(), ConvertColorToRGB565()
  */
 static inline void DrawPixelToFrameBuffer( int iX, int iY, COLOR stColor )
 {
@@ -338,6 +443,13 @@ static inline void DrawPixelToFrameBuffer( int iX, int iY, COLOR stColor )
 //==============================================================================
 /**
  *  윈도우 풀을 초기화
+ *
+ *  기능   : 창 정보를 담을 자리를 한꺼번에 얻어 둔다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → InitializeWindowPool()
+ *  호출하는 곳 : InitializeGUISystem()
+ *  호출하는 함수 : memset(), AllocateMemory(), printf(), InitializeMutex()
  */
 static void InitializeWindowPool( void )
 {
@@ -379,6 +491,13 @@ static void InitializeWindowPool( void )
 
 /**
  *  윈도우 자료구조를 할당
+ *
+ *  입력   : 없음
+ *  반환   : WINDOW* - 창, 자리가 없으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → AllocateWindow()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → CreateWindow() → AllocateWindow()
+ *  호출하는 곳 : CreateWindow()
+ *  호출하는 함수 : Lock(), Unlock(), InitializeMutex()
  */
 static WINDOW* AllocateWindow( void )
 {
@@ -400,6 +519,7 @@ static WINDOW* AllocateWindow( void )
     for( i = 0 ; i < gs_stWindowPoolManager.iMaxCount ; i++ )
     {
         // ID의 상위 32비트가 0이면 비어있는 윈도우 자료구조임
+        // [비트] 번호의 위 32비트가 0이면 비어 있는 자리다
         if( ( gs_stWindowPoolManager.pstStartAddress[ i ].stLink.qwID >> 32 ) == 0 )
         {
             pstEmptyWindow = &( gs_stWindowPoolManager.pstStartAddress[ i ] );
@@ -409,6 +529,7 @@ static WINDOW* AllocateWindow( void )
 
     // 상위 32비트를 0이 아닌 값으로 설정해서 할당된 윈도우로 설정
     pstEmptyWindow->stLink.qwID =
+        // [비트] 위 32비트 = 만든 횟수, 아래 32비트 = 자리 번호. 같은 자리를 다시 써도 창 번호가 달라진다
         ( ( QWORD ) gs_stWindowPoolManager.iAllocatedCount << 32 ) | i;
 
     // 자료구조가 사용 중인 개수와 할당된 횟수를 증가
@@ -430,6 +551,13 @@ static WINDOW* AllocateWindow( void )
 
 /**
  *  윈도우 자료구조를 해제
+ *
+ *  입력   : qwID (QWORD) - 창 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → FreeWindow()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → CreateWindow() → FreeWindow()
+ *  호출하는 곳 : CreateWindow(), DeleteWindow()
+ *  호출하는 함수 : Lock(), memset(), Unlock()
  */
 static void FreeWindow( QWORD qwID )
 {
@@ -456,36 +584,65 @@ static void FreeWindow( QWORD qwID )
 //  윈도우와 윈도우 매니저 관련
 //==============================================================================
 /**
- *  GUI 시스템을 초기화
+ *  CPU 설정 레지스터(MSR) 읽기
+ *
+ *  입력   : msr (DWORD) - CPU 설정 레지스터(MSR) 번호
+ *  반환   : QWORD - 64비트 값
+ *  콜스택 : 부트로더 → START → MainForApplicationProcessor() → EnableCurrentCPUFramebufferWC() → EnablePATWriteCombining() → wm_rdmsr()
+ *  호출하는 곳 : EnableFramebufferWriteCombining(), EnablePATWriteCombining()
  */
 static inline QWORD wm_rdmsr( DWORD msr )
 {
     DWORD lo = 0, hi = 0;
     __asm__ volatile ( "rdmsr" : "=a"( lo ), "=d"( hi ) : "c"( msr ) );
+    // [비트] 위쪽 32비트(EDX)와 아래쪽 32비트(EAX)를 합친다
     return ( ( QWORD ) hi << 32 ) | ( QWORD ) lo;
 }
 
+/**
+ *  CPU 설정 레지스터(MSR) 쓰기
+ *
+ *  입력   : msr (DWORD) - CPU 설정 레지스터(MSR) 번호
+ *           val (QWORD) - 64비트 값
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → MainForApplicationProcessor() → EnableCurrentCPUFramebufferWC() → EnablePATWriteCombining() → wm_wrmsr()
+ *  호출하는 곳 : EnableFramebufferWriteCombining(), EnablePATWriteCombining()
+ */
 static inline void wm_wrmsr( DWORD msr, QWORD val )
 {
+    // [비트] 아래쪽 32비트는 EAX로, 위쪽 32비트는 EDX로 나누어 쓴다
     DWORD lo = ( DWORD )( val & 0xFFFFFFFFULL );
     DWORD hi = ( DWORD )( val >> 32 );
     __asm__ volatile ( "wrmsr" : : "c"( msr ), "a"( lo ), "d"( hi ) );
 }
 
-/* Enable hardware Write-Combining (MTRR type 0x01) on the UEFI GOP framebuffer
- * so CPU writes burst over PCIe at ~2 GB/s instead of ~30 MB/s uncached (~90ms -> ~2ms). */
+/**
+ *  화면 메모리를 "모아서 쓰기"(Write-Combining)로 바꾸기 (MTRR 사용)
+ *
+ *  기능   : 화면 메모리는 캐시를 쓰지 않아 매우 느리다. 여러 번의 쓰기를 모아 보내게 하면 몇십 배 빨라진다
+ *           빈 MTRR 칸이 없거나 주소가 맞지 않으면 그대로 둔다
+ *  입력   : qwBase (QWORD) - 화면 메모리의 주소
+ *           qwSize (QWORD) - 화면 메모리의 크기
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → MainForApplicationProcessor() → EnableCurrentCPUFramebufferWC() → EnableFramebufferWriteCombining()
+ *  호출하는 곳 : EnableCurrentCPUFramebufferWC(), InitializeGUISystem()
+ *  호출하는 함수 : wm_rdmsr(), SetInterruptFlag(), wm_wrmsr()
+ */
 static void EnableFramebufferWriteCombining( QWORD qwBase, QWORD qwSize )
 {
+    // [비트] 주소가 4KB(아래 12비트가 0)에 맞아야 한다
     if( qwBase == 0 || ( qwBase & 0xFFFULL ) != 0 || qwSize == 0 )
         return;
 
     QWORD cap = wm_rdmsr( 0xFE ); /* IA32_MTRRCAP */
+    // [비트] 비트 7~0 = MTRR 칸의 수, 비트 10 = 모아서 쓰기를 할 수 있음
     int vcnt = ( int )( cap & 0xFFULL );
     int hasWC = ( int )( ( cap >> 10 ) & 1ULL );
     if( !hasWC || vcnt <= 0 || vcnt > 32 )
         return;
 
     QWORD defType = wm_rdmsr( 0x2FF ); /* IA32_MTRR_DEF_TYPE */
+    // [비트] 비트 11 = MTRR을 쓰고 있음
     if( ( defType & ( 1ULL << 11 ) ) == 0 )
         return;
 
@@ -495,15 +652,19 @@ static void EnableFramebufferWriteCombining( QWORD qwBase, QWORD qwSize )
     if( maxExt >= 0x80000008U )
     {
         __asm__ volatile ( "cpuid" : "=a"( eax ), "=b"( ebx ), "=c"( ecx ), "=d"( edx ) : "a"( 0x80000008U ) );
+        // [비트] 아래 8비트 = CPU가 쓰는 주소의 비트 수
         int pb = ( int )( eax & 0xFFU );
         if( pb >= 32 && pb <= 52 ) physBits = pb;
     }
+    // [비트] 주소로 쓰는 비트 가운데 아래 12비트를 뺀 무늬
     QWORD physMask = ( ( physBits >= 52 ) ? 0x000FFFFFFFFFF000ULL : ( ( 1ULL << physBits ) - 1ULL ) ) & ~0xFFFULL;
 
     /* Round size up to power of two (8MB..256MB), require natural alignment of qwBase */
     QWORD sz = 8ULL * 1024ULL * 1024ULL;
     while( sz < qwSize && sz < ( 256ULL * 1024ULL * 1024ULL ) )
+        // [비트] 화면 메모리를 덮을 때까지 크기를 두 배씩 늘린다
         sz <<= 1;
+    // [비트] 시작 주소가 그 크기의 배수여야 한다
     if( ( qwBase & ( sz - 1ULL ) ) != 0 )
         return;
 
@@ -512,10 +673,12 @@ static void EnableFramebufferWriteCombining( QWORD qwBase, QWORD qwSize )
     {
         QWORD base = wm_rdmsr( 0x200U + ( DWORD )( i * 2 ) );
         QWORD mask = wm_rdmsr( 0x201U + ( DWORD )( i * 2 ) );
+        // [비트] 비트 11이 0이면 비어 있는 칸이다
         if( ( mask & ( 1ULL << 11 ) ) == 0 )
         {
             if( freeIdx < 0 ) freeIdx = i;
         }
+        // [비트] 이미 같은 주소를 정해 둔 칸이 있으면 그만둔다
         else if( ( base & physMask ) == ( qwBase & physMask ) )
         {
             /* Already mapped by an MTRR entry; skip if already WC or don't conflict */
@@ -532,18 +695,22 @@ static void EnableFramebufferWriteCombining( QWORD qwBase, QWORD qwSize )
     __asm__ volatile ( "mov %%cr3, %0" : "=r"( cr3 ) );
 
     /* Intel SDM 11.11.8: CD=1, NW=0, wbinvd, clear PGE, flush TLB, disable MTRRs */
+    // [비트] CR0의 비트 30(캐시 끄기)을 켜고 비트 29를 끈다
     QWORD newCr0 = ( cr0 | ( 1ULL << 30 ) ) & ~( 1ULL << 29 );
     __asm__ volatile ( "mov %0, %%cr0\n\twbinvd" : : "r"( newCr0 ) : "memory" );
+    // [비트] CR4의 비트 7(전역 페이지)을 잠깐 끄면 주소 변환 기억이 모두 지워진다
     if( cr4 & ( 1ULL << 7 ) )
         __asm__ volatile ( "mov %0, %%cr4" : : "r"( cr4 & ~( 1ULL << 7 ) ) : "memory" );
     __asm__ volatile ( "mov %0, %%cr3" : : "r"( cr3 ) : "memory" );
 
+    // [비트] 비트 11을 꺼서 MTRR을 잠깐 멈춘 뒤, 주소와 종류(1 = 모아서 쓰기), 크기의 무늬와 "쓰는 칸" 표시를 적는다
     wm_wrmsr( 0x2FF, defType & ~( 1ULL << 11 ) );
     wm_wrmsr( 0x200U + ( DWORD )( freeIdx * 2 ), ( qwBase & physMask ) | 0x01ULL ); /* WC */
     wm_wrmsr( 0x201U + ( DWORD )( freeIdx * 2 ), ( ( ~( sz - 1ULL ) ) & physMask ) | ( 1ULL << 11 ) );
     wm_wrmsr( 0x2FF, defType );
 
     __asm__ volatile ( "wbinvd\n\tmov %0, %%cr3" : : "r"( cr3 ) : "memory" );
+    // [비트] 꺼 둔 것을 원래대로 되돌린다
     if( cr4 & ( 1ULL << 7 ) )
         __asm__ volatile ( "mov %0, %%cr4" : : "r"( cr4 ) : "memory" );
     __asm__ volatile ( "mov %0, %%cr0" : : "r"( cr0 ) : "memory" );
@@ -551,12 +718,21 @@ static void EnableFramebufferWriteCombining( QWORD qwBase, QWORD qwSize )
     SetInterruptFlag( bInt );
 }
 
-/* Program IA32_PAT (MSR 0x277) entry PA1 (PWT=1, PCD=0, PAT=0) to Write-Combining (0x01)
- * so GOP framebuffer pages mapped with PT_FLAG_PWT bypass firmware MTRR UC conflicts. */
+/**
+ *  페이지 표(PAT)의 1번 칸을 "모아서 쓰기"로 바꾸기
+ *
+ *  기능   : 페이지에 PWT 표시만 하면 그 페이지가 모아서 쓰기가 된다. MTRR을 바꿀 수 없는 컴퓨터에서도 된다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → MainForApplicationProcessor() → EnableCurrentCPUFramebufferWC() → EnablePATWriteCombining()
+ *  호출하는 곳 : EnableCurrentCPUFramebufferWC(), InitializeGUISystem()
+ *  호출하는 함수 : SetInterruptFlag(), wm_rdmsr(), wm_wrmsr()
+ */
 static void EnablePATWriteCombining( void )
 {
     DWORD eax = 0, ebx = 0, ecx = 0, edx = 0;
     __asm__ volatile ( "cpuid" : "=a"( eax ), "=b"( ebx ), "=c"( ecx ), "=d"( edx ) : "a"( 1 ) );
+    // [비트] CPUID의 비트 16 = PAT을 지원함
     if( ( edx & ( 1U << 16 ) ) == 0 )
         return;
 
@@ -567,18 +743,22 @@ static void EnablePATWriteCombining( void )
     __asm__ volatile ( "mov %%cr4, %0" : "=r"( cr4 ) );
 
     QWORD pat = wm_rdmsr( 0x277 );
+    // [비트] 비트 15~8이 1번 칸이다. 이미 1(모아서 쓰기)이면 그대로 둔다
     if( ( ( pat >> 8 ) & 0xFFULL ) != 0x01ULL )
     {
+        // [비트] 캐시를 끄고(비트 30 = 1, 비트 29 = 0) 바꾼 뒤 되돌린다
         QWORD newCr0 = ( cr0 | ( 1ULL << 30 ) ) & ~( 1ULL << 29 );
         __asm__ volatile ( "mov %0, %%cr0\n\twbinvd" : : "r"( newCr0 ) : "memory" );
         if( cr4 & ( 1ULL << 7 ) )
             __asm__ volatile ( "mov %0, %%cr4" : : "r"( cr4 & ~( 1ULL << 7 ) ) : "memory" );
         __asm__ volatile ( "mov %0, %%cr3" : : "r"( cr3 ) : "memory" );
 
+        // [비트] 1번 칸만 지우고 1을 넣는다
         pat = ( pat & ~( 0xFFULL << 8 ) ) | ( 0x01ULL << 8 ); /* PA1 = WC */
         wm_wrmsr( 0x277, pat );
 
         __asm__ volatile ( "wbinvd\n\tmov %0, %%cr3" : : "r"( cr3 ) : "memory" );
+        // [비트] 비트 7을 확인한다
         if( cr4 & ( 1ULL << 7 ) )
             __asm__ volatile ( "mov %0, %%cr4" : : "r"( cr4 ) : "memory" );
         __asm__ volatile ( "mov %0, %%cr0" : : "r"( cr0 ) : "memory" );
@@ -586,16 +766,36 @@ static void EnablePATWriteCombining( void )
     SetInterruptFlag( bInt );
 }
 
+/**
+ *  지금 CPU에서 화면 메모리를 "모아서 쓰기"로 바꾸기 (CPU마다 한 번씩 부른다)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → MainForApplicationProcessor() → EnableCurrentCPUFramebufferWC()
+ *  호출하는 곳 : MainForApplicationProcessor()
+ *  호출하는 함수 : EnablePATWriteCombining(), GetUEFIBootInfo(), EnableFramebufferWriteCombining()
+ */
 void EnableCurrentCPUFramebufferWC( void )
 {
     EnablePATWriteCombining();
     UEFIBOOTINFO* pstUEFIInfo = GetUEFIBootInfo();
+    // [비트] UEFI_BOOTFLAG_GOP_VALID 표시가 있는지 확인한다
     if( ( pstUEFIInfo != NULL ) && ( pstUEFIInfo->dwFlags & UEFI_BOOTFLAG_GOP_VALID ) )
     {
         EnableFramebufferWriteCombining( pstUEFIInfo->qwFramebufferBase, pstUEFIInfo->qwFramebufferSize );
     }
 }
 
+/**
+ *  창 시스템 준비: 화면 정보 읽기, 목록과 버퍼 만들기, 바탕화면 창 만들기
+ *
+ *  기능   : UEFI가 알려 준 화면이 있으면 그것을, 없으면 옛 VBE 화면을 쓴다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem()
+ *  호출하는 곳 : StartWindowManager()
+ *  호출하는 함수 : InitializeWindowPool(), GetUEFIBootInfo(), EnablePATWriteCombining(), EnableFramebufferWriteCombining(), GetVBEModeInfoBlock(), InitializeMutex(), InitializeList(), AllocateMemory(), printf(), InitializeQueue() 외 8개
+ */
 void InitializeGUISystem( void )
 {
     VBEMODEINFOBLOCK* pstModeInfo;
@@ -610,6 +810,7 @@ void InitializeGUISystem( void )
 
     // UEFI GOP 또는 레거시 VBE 모드 정보 획득
     pstUEFIInfo = GetUEFIBootInfo();
+    // [비트] UEFI_BOOTFLAG_GOP_VALID 표시가 있는지 확인한다
     if( ( pstUEFIInfo != NULL ) && ( pstUEFIInfo->dwFlags & UEFI_BOOTFLAG_GOP_VALID ) )
     {
         gs_stWindowManager.qwVideoMemoryAddress = pstUEFIInfo->qwFramebufferBase;
@@ -626,6 +827,7 @@ void InitializeGUISystem( void )
     {
         pstModeInfo = GetVBEModeInfoBlock();
         gs_stWindowManager.qwVideoMemoryAddress =
+            // [비트] 아래 32비트만 쓴다
             ( ( QWORD ) pstModeInfo->dwPhysicalBasePointer & 0xFFFFFFFF );
         gs_stWindowManager.pstVideoMemory = ( COLOR* ) gs_stWindowManager.qwVideoMemoryAddress;
         gs_stWindowManager.dwBitsPerPixel = pstModeInfo->bBitsPerPixel;
@@ -733,6 +935,12 @@ void InitializeGUISystem( void )
 
 /**
  *  윈도우 매니저를 반환
+ *
+ *  입력   : 없음
+ *  반환   : WINDOWMANAGER* - 창 관리자의 자료
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → GetWindowManager()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetDisplayInfo() → GetWindowManager()
+ *  호출하는 곳 : DrawBackgroundImage(), app_start(), AMD_SI_TestOpen(), pci_trace_device(), CreateApplicationPanelWindow(), DrawSettingsUI(), w32_JG_GetDisplayInfo(), w32_poll_jg_events() 외 3곳
  */
 WINDOWMANAGER* GetWindowManager( void )
 {
@@ -741,6 +949,12 @@ WINDOWMANAGER* GetWindowManager( void )
 
 /**
  *  배경 윈도우의 ID를 반환
+ *
+ *  입력   : 없음
+ *  반환   : QWORD - 바탕화면 창의 번호
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessKeyData() → GetBackgroundWindowID()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → GetBackgroundWindowID()
+ *  호출하는 곳 : DrawDesktopLauncherButton(), InitializeDesktopLauncher(), ProcessDesktopWindowEvent(), PxDrawHud(), PxDrawButton(), PxLive(), PxInit(), PxTick() 외 2곳
  */
 QWORD GetBackgroundWindowID( void )
 {
@@ -749,18 +963,50 @@ QWORD GetBackgroundWindowID( void )
 
 /**
  *  화면 영역의 크기를 반환
+ *
+ *  입력   : 없음
+ *  출력   : pstScreenArea (RECT*) - 화면 영역
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetDisplayInfo() → GetScreenArea()
+ *           또는 32비트 앱 → [gs_dd] h32_dd_SetMode() → GetScreenArea()
+ *  호출하는 곳 : CameraAppTask(), SystemMonitorTask(), GUIConsoleShellTask(), ShowToast(), OpenList(), ShowLaunchError(), OpenStartMenu(), InitializeDesktopLauncher() 외 21곳
+ *  호출하는 함수 : memcpy()
  */
 void GetScreenArea( RECT* pstScreenArea )
 {
     memcpy( pstScreenArea, &( gs_stWindowManager.stScreenArea ), sizeof( RECT ) );
 }
 
+/**
+ *  실제 화면(모니터)의 해상도
+ *
+ *  입력   : 없음
+ *  출력   : piWidth (int*) - 가로
+ *           piHeight (int*) - 세로
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetDisplayInfo() → GetPhysicalDisplayResolution()
+ *  호출하는 곳 : w32_JG_GetDisplayInfo()
+ */
 void GetPhysicalDisplayResolution( int* piWidth, int* piHeight )
 {
     if( piWidth )  *piWidth  = gs_stWindowManager.iPhysWidth;
     if( piHeight ) *piHeight = gs_stWindowManager.iPhysHeight;
 }
 
+/**
+ *  화면의 한 부분을 메모리로 복사하기 (화면 저장, 투명 효과)
+ *
+ *  입력   : stride (int) - 받을 버퍼의 한 줄 크기 (픽셀)
+ *           x (int) - 화면의 가로 위치
+ *           y (int) - 화면의 세로 위치
+ *           width (int) - 가로 크기
+ *           height (int) - 세로 크기
+ *  출력   : destination (COLOR*) - 받을 버퍼
+ *  반환   : BOOL - 성공이면 TRUE, 화면을 벗어나면 FALSE
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_BitBlt() → CopyScreenRectangle()
+ *  호출하는 곳 : w32_BitBlt()
+ *  호출하는 함수 : Lock(), GetRectangleWidth(), GetRectangleHeight(), Unlock()
+ */
 BOOL CopyScreenRectangle( COLOR* destination, int stride, int x, int y, int width, int height )
 {
     if( !destination || x < 0 || y < 0 || width <= 0 || height <= 0 || stride < width )
@@ -783,6 +1029,7 @@ BOOL CopyScreenRectangle( COLOR* destination, int stride, int x, int y, int widt
             for( int col = 0; col < width; ++col )
             {
                 DWORD c = source[col];
+                // [비트] 화면이 RGBX 순서면 빨강과 파랑의 자리를 바꾸고, 아니면 아래 24비트만 쓴다
                 destination[col] = swap ? ((c & 255U) << 16) | (c & 0xff00U) | ((c >> 16) & 255U) :
                                            c & 0x00ffffffU;
             }
@@ -798,6 +1045,7 @@ BOOL CopyScreenRectangle( COLOR* destination, int stride, int x, int y, int widt
             for( int col = 0; col < width; ++col )
             {
                 WORD c = source[col];
+                // [비트] 16비트 색에서 빨강 5비트, 초록 6비트, 파랑 5비트를 꺼내 8비트로 늘린다 (위쪽 비트를 아래에 다시 넣는다)
                 int r = c >> 11, g = (c >> 5) & 63, b = c & 31;
                 destination[col] = RGB((r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2));
             }
@@ -809,6 +1057,17 @@ BOOL CopyScreenRectangle( COLOR* destination, int stride, int x, int y, int widt
     return ok;
 }
 
+/**
+ *  화면 해상도 바꾸기
+ *
+ *  기능   : 모니터의 해상도와 다르면 메모리에 그린 뒤 늘리거나 줄여 보낸다. 화면 밖으로 나간 창은 안으로 옮긴다
+ *  입력   : iWidth (int) - 가로 크기 (픽셀)
+ *           iHeight (int) - 세로 크기 (픽셀)
+ *  반환   : BOOL - 성공이면 TRUE, 640x480보다 작거나 2560x1600보다 크면 FALSE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution()
+ *  호출하는 곳 : w32_JG_SetDisplayResolution()
+ *  호출하는 함수 : AllocateMemory(), FreeMemory(), memset(), Lock(), RebuildDisplayScaleLUT(), GetVBEModeInfoBlock(), Unlock(), ResizeWindow(), DrawRect(), DrawBackgroundImage() 외 8개
+ */
 BOOL SetDisplayResolution( int iWidth, int iHeight )
 {
     if( iWidth < 640 || iWidth > 2560 || iHeight < 480 || iHeight > 1600 )
@@ -903,6 +1162,7 @@ BOOL SetDisplayResolution( int iWidth, int iHeight )
     WINDOW* pstW = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
     while( pstW != NULL && iMoveCnt < 32 )
     {
+        // [비트] 바탕화면이 아니고 제목 줄이 있는 창만 옮긴다
         if( pstW->stLink.qwID != qwBgID && ( pstW->dwFlags & WINDOW_FLAGS_DRAWTITLE ) )
         {
             int wx = pstW->stArea.iX1;
@@ -936,7 +1196,20 @@ BOOL SetDisplayResolution( int iWidth, int iHeight )
 
 /**
  *  윈도우를 생성
- *      윈도우 선택과 선택 해제 이벤트도 같이 전송
+ *
+ *  기능   : 윈도우 선택과 선택 해제 이벤트도 같이 전송
+ *           크기가 너무 작으면 최소 크기로 늘린다. 새 창은 맨 앞에 놓이고, 앞에 있던 창은 선택이 풀린다
+ *  입력   : iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *           iWidth (int) - 가로 크기 (픽셀)
+ *           iHeight (int) - 세로 크기 (픽셀)
+ *           dwFlags (DWORD) - 창의 모양 (WINDOW_FLAGS_SHOW 보임, DRAWFRAME 테두리, DRAWTITLE 제목 줄, RESIZABLE 크기 바꾸기 …)
+ *           pcTitle (const char*) - 제목
+ *  반환   : QWORD - 창 번호, 실패하면 WINDOW_INVALIDID
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → CreateWindow()
+ *  호출하는 곳 : InitializeGUISystem(), CameraAppTask(), FileExplorerTask(), FileViewerTask(), WindowManagerGUITask(), HelloWorldGUITask(), SystemMonitorTask(), GUIConsoleShellTask() 외 18곳
+ *  호출하는 함수 : AllocateWindow(), memcpy(), AllocateMemory(), FreeMemory(), FreeWindow(), InitializeQueue(), GetRunningTask(), GetAPICID(), DrawWindowBackground(), DrawWindowFrame() 외 9개
  */
 QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
         const char* pcTitle )
@@ -954,6 +1227,7 @@ QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
     
     // 윈도우에 제목 표시줄이 있을 경우 최소 크기 변경 버튼과 닫기 버튼이 표시될 자리는
     // 필요하므로 최소 크기 이하일 경우 그 이상으로 설정
+    // [비트] WINDOW_FLAGS_DRAWTITLE 표시가 있는지 확인한다
     if( dwFlags & WINDOW_FLAGS_DRAWTITLE )
     {
         if( iWidth < WINDOW_WIDTH_MIN )
@@ -1016,12 +1290,14 @@ QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
     DrawWindowBackground( pstWindow->stLink.qwID );
 
     // 윈도우 테두리 그리기
+    // [비트] WINDOW_FLAGS_DRAWFRAME 표시가 있는지 확인한다
     if( dwFlags & WINDOW_FLAGS_DRAWFRAME )
     {
         DrawWindowFrame( pstWindow->stLink.qwID );
     }
 
     // 윈도우 제목 표시줄 그리기
+    // [비트] WINDOW_FLAGS_DRAWTITLE 표시가 있는지 확인한다
     if( dwFlags & WINDOW_FLAGS_DRAWTITLE )
     {
         DrawWindowTitle( pstWindow->stLink.qwID, pcTitle, TRUE );
@@ -1044,6 +1320,7 @@ QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
     //--------------------------------------------------------------------------
     // 윈도우 영역만큼 화면에 업데이트하고 선택되었다는 이벤트를 전송
     UpdateScreenByID( pstWindow->stLink.qwID );
+    // [비트] 알림 창(OVERLAY)은 선택을 빼앗지 않는다
     if( dwFlags & WINDOW_FLAGS_OVERLAY )
     {
         return pstWindow->stLink.qwID;
@@ -1064,7 +1341,15 @@ QWORD CreateWindow( int iX, int iY, int iWidth, int iHeight, DWORD dwFlags,
 
 /**
  *  윈도우를 삭제
- *      윈도우 선택 이벤트도 같이 전송
+ *
+ *  기능   : 윈도우 선택 이벤트도 같이 전송
+ *           창이 있던 자리를 다시 그리고, 다음 창을 선택한다
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → DeleteWindow()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → DeleteWindow()
+ *  호출하는 곳 : DeleteAllWindowInTaskID(), CameraAppTask(), FileExplorerTask(), FileViewerTask(), WindowManagerGUITask(), HelloWorldGUITask(), SystemMonitorTask(), GUIConsoleShellTask() 외 18곳
+ *  호출하는 함수 : Lock(), GetWindowWithWindowLock(), Unlock(), memcpy(), GetTopWindowID(), RemoveList(), FreeMemory(), FreeWindow(), UpdateScreenByScreenArea(), UpdateWindowTitle() 외 2개
  */
 BOOL DeleteWindow( QWORD qwWindowID )
 {
@@ -1157,6 +1442,11 @@ BOOL DeleteWindow( QWORD qwWindowID )
 
 /**
  *  태스크 ID가 일치하는 모든 윈도우를 삭제
+ *
+ *  입력   : qwTaskID (QWORD) - 태스크 번호
+ *  반환   : BOOL - TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : Lock(), GetHeaderFromList(), GetNextFromList(), DeleteWindow(), Unlock()
  */
 BOOL DeleteAllWindowInTaskID( QWORD qwTaskID )
 {
@@ -1191,6 +1481,12 @@ BOOL DeleteAllWindowInTaskID( QWORD qwTaskID )
 
 /**
  *  윈도우 ID로 윈도우 포인터를 반환
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : WINDOW* - 창, 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_IsIconic() → GetWindow()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → MoveWindowToTop() → GetWindow()
+ *  호출하는 곳 : GetWindowWithWindowLock(), IsWindowExist(), MoveWindowToTop(), IsInTitleBar(), IsInCloseButton(), UpdateWindowTitle(), GetWindowMinSize(), IsInResizeCorner() 외 8곳
  */
 WINDOW* GetWindow( QWORD qwWindowID )
 {
@@ -1214,6 +1510,13 @@ WINDOW* GetWindow( QWORD qwWindowID )
 
 /**
  *  윈도우 ID로 윈도우 포인터를 찾아 윈도우 뮤텍스를 잠근 뒤 반환
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : WINDOW* - 잠근 창. 다 쓰면 stLock을 풀어야 한다. 없으면 NULL
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_BitBlt() → GetWindowWithWindowLock()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawRect() → GetWindowWithWindowLock()
+ *  호출하는 곳 : DeleteWindow(), ShowWindow(), MoveWindow(), ResizeWindow(), SetWindowResizable(), MinimizeWindow(), RestoreWindow(), ToggleMaximizeWindow() 외 28곳
+ *  호출하는 함수 : GetWindow(), Lock(), Unlock()
  */
 WINDOW* GetWindowWithWindowLock( QWORD qwWindowID )
 {
@@ -1248,6 +1551,14 @@ WINDOW* GetWindowWithWindowLock( QWORD qwWindowID )
 
 /**
  *  윈도우를 화면에 나타내거나 숨김
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           bShow (BOOL) - TRUE면 보이고, FALSE면 숨긴다
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → ShowWindow()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → ShowWindow()
+ *  호출하는 곳 : InitializeGUISystem(), ResizeWindow(), FileExplorerTask(), FileViewerTask(), WindowManagerGUITask(), HelloWorldGUITask(), SystemMonitorTask(), GUIConsoleShellTask() 외 17곳
+ *  호출하는 함수 : GetWindowWithWindowLock(), Unlock(), UpdateScreenByID(), GetWindowArea(), UpdateScreenByScreenArea()
  */
 BOOL ShowWindow( QWORD qwWindowID, BOOL bShow )
 {
@@ -1264,10 +1575,12 @@ BOOL ShowWindow( QWORD qwWindowID, BOOL bShow )
     // 윈도우 속성 설정
     if( bShow == TRUE )
     {
+        // [비트] SHOW 비트만 켜거나 끈다
         pstWindow->dwFlags |= WINDOW_FLAGS_SHOW;
     }
     else
     {
+        // [비트] WINDOW_FLAGS_SHOW 표시를 끈다 (다른 비트는 그대로)
         pstWindow->dwFlags &= ~WINDOW_FLAGS_SHOW;
     }
 
@@ -1288,8 +1601,17 @@ BOOL ShowWindow( QWORD qwWindowID, BOOL bShow )
 }
 
 /**
- *  특정 영역을 포함하는 윈도우는 모두 그림
- *      윈도우 매니저가 호출하는 함수, 유저는 kUpdateScreen()류 함수를 사용
+ *  한 줄을 화면 메모리로 빠르게 복사하기
+ *
+ *  기능   : 받는 주소를 16바이트에 맞춘 뒤, 캐시를 거치지 않는 명령(movntdq)으로 16바이트씩 보낸다
+ *  입력   : pvSrc (const void*) - 창 버퍼
+ *           iBytes (int) - 바이트 수
+ *  출력   : pvDst (void*) - 화면 메모리
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → CopyRowToFB()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RedrawWindowByArea() → CopyRowToFB()
+ *  호출하는 곳 : RedrawWindowByArea()
+ *  호출하는 함수 : memcpy()
  */
 static void CopyRowToFB( void* pvDst, const void* pvSrc, int iBytes )
 {
@@ -1298,6 +1620,7 @@ static void CopyRowToFB( void* pvDst, const void* pvSrc, int iBytes )
     int left = iBytes;
     if( left >= 64 )
     {
+        // [비트] 받는 주소가 16의 배수가 될 때까지 필요한 바이트 수
         int head = ( int )( ( 16ULL - ( ( QWORD ) d & 15ULL ) ) & 15ULL );
         if( head > 0 )
         {
@@ -1306,6 +1629,7 @@ static void CopyRowToFB( void* pvDst, const void* pvSrc, int iBytes )
             s += head;
             left -= head;
         }
+        // [비트] 16으로 나눈 몫 = 한 번에 옮길 묶음의 수
         int blocks = left >> 4;
         if( blocks > 0 )
         {
@@ -1321,6 +1645,7 @@ static void CopyRowToFB( void* pvDst, const void* pvSrc, int iBytes )
                 :
                 : "xmm0", "memory", "cc"
             );
+            // [비트] 16으로 나눈 나머지만 남긴다
             left &= 15;
         }
     }
@@ -1328,6 +1653,19 @@ static void CopyRowToFB( void* pvDst, const void* pvSrc, int iBytes )
         memcpy( d, s, left );
 }
 
+/**
+ *  화면의 한 영역을 그 자리에 보이는 창들로 다시 그리기
+ *
+ *  기능   : 맨 앞의 창 하나면 바로 복사한다. 아니면 앞에서부터 창을 하나씩 그리면서, 이미 그린 자리는 지도(비트맵)에서 지워 두 번 그리지 않는다
+ *           창 관리자 태스크만 부른다. 앱은 UpdateScreenByID() 등을 쓴다
+ *  입력   : pstArea (const RECT*) - 영역
+ *           qwDrawWindowID (QWORD) - 이 창만 그린다. WINDOW_INVALIDID면 모두
+ *  반환   : BOOL - 그렸으면 TRUE, 화면 밖이면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RedrawWindowByArea()
+ *  호출하는 곳 : SetDisplayResolution(), MoveCursor(), ProcessEventQueueData(), DrawResizeMarker()
+ *  호출하는 함수 : GetOverlappedRectangle(), memset(), Lock(), GetHeaderFromList(), GetRectangleWidth(), GetRectangleHeight(), CopyRowToFB(), Unlock(), SetRectangleData(), IsRectangleOverlapped() 외 9개
+ */
 BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
 {
     WINDOW* pstWindow;
@@ -1367,6 +1705,7 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
     if( pstWindow != NULL &&
         qwDrawWindowID != WINDOW_INVALIDID &&
         pstWindow->stLink.qwID == qwDrawWindowID &&
+        // [비트] 보이는 창이면 바로 복사하는 빠른 길로 간다
         ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) &&
         gs_stWindowManager.dwBitsPerPixel == 32 &&
         gs_stWindowManager.dwPixelFormat != UEFI_PIXELFORMAT_RGBX8888 )
@@ -1416,6 +1755,7 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
     {
         // 윈도우를 화면에 나타내는 옵션이 설정되어있으며,
         // 업데이트할 부분과 윈도우가 차지하는 영역이 겹치면 겹치는 만큼을 화면에 전송
+        // [비트] WINDOW_FLAGS_SHOW 표시가 있는지 확인한다
         if( ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) &&
             ( GetOverlappedRectangle( &( pstWindow->stArea ), &stOverlappedArea,
                                        &stTempOverlappedArea ) == TRUE ) )
@@ -1524,6 +1864,15 @@ BOOL RedrawWindowByArea( const RECT* pstArea, QWORD qwDrawWindowID )
 
 /**
  *  윈도우 화면 버퍼의 일부 또는 전체를 프레임 버퍼로 복사
+ *
+ *  기능   : 지도에서 1인 픽셀만 그리고, 그린 자리는 0으로 바꾼다. 여덟 픽셀이 모두 1이면 한꺼번에 복사한다
+ *  입력   : pstWindow (const WINDOW*) - 창
+ *           pstDrawBitmap (DRAWBITMAP*) - 아직 그려야 할 자리를 픽셀마다 한 비트로 적은 지도
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → CopyWindowBufferToFrameBuffer()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RedrawWindowByArea() → CopyWindowBufferToFrameBuffer()
+ *  호출하는 곳 : RedrawWindowByArea()
+ *  호출하는 함수 : GetOverlappedRectangle(), GetRectangleWidth(), GetRectangleHeight(), GetStartPositionInDrawBitmap(), memcpy(), ConvertColorTo32Bit(), memset(), ConvertColorToRGB565()
  */
 static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
         DRAWBITMAP* pstDrawBitmap )
@@ -1598,6 +1947,7 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
                     ( ( iOverlappedWidth - iOffsetX ) >= 8 ) )
                 {
                     for( iBulkCount = 0 ;
+                         // [비트] 남은 픽셀을 8(2의 3제곱)로 나눈 바이트 수까지, 모두 1인 바이트가 몇 개 이어지는지 센다
                          ( iBulkCount < ( ( iOverlappedWidth - iOffsetX ) >> 3 ) ) ;
                          iBulkCount++ )
                     {
@@ -1607,6 +1957,7 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
                         }
                     }
 
+                    // [비트] 바이트 수에 8을 곱하면 픽셀 수다
                     int iPixelCount = iBulkCount << 3;
                     if( dwPixelFormat != UEFI_PIXELFORMAT_RGBX8888 )
                     {
@@ -1636,6 +1987,7 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
                     ( ( iOverlappedWidth - iOffsetX ) >= 8 ) )
                 {
                     for( iBulkCount = 0 ;
+                         // [비트] 모두 0인 바이트가 몇 개 이어지는지 센다 (그릴 것이 없으니 건너뛴다)
                          ( iBulkCount < ( ( iOverlappedWidth - iOffsetX ) >> 3 ) ) ;
                          iBulkCount++ )
                     {
@@ -1645,6 +1997,7 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
                         }
                     }
 
+                    // [비트] 건너뛴 바이트 수에 8을 곱한 만큼 앞으로 간다
                     pdwCurrentVideoMemoryAddress += iBulkCount << 3;
                     pstCurrentWindowBufferAddress += iBulkCount << 3;
 
@@ -1659,10 +2012,12 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
 
                     for( i = iBitOffset ; i < iLastBitOffset ; i++ )
                     {
+                        // [비트] 비트 하나가 픽셀 하나다. 1이면 그리고 0으로 바꾼다
                         if( bTempBitmap & ( 0x01 << i ) )
                         {
                             *pdwCurrentVideoMemoryAddress =
                                 ConvertColorTo32Bit( *pstCurrentWindowBufferAddress, dwPixelFormat );
+                            // [비트] (i)번째 비트를 끈다
                             bTempBitmap &= ~( 0x01 << i );
                         }
 
@@ -1706,6 +2061,7 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
                 ( ( iOverlappedWidth - iOffsetX ) >= 8 ) )
             {
                 for( iBulkCount = 0 ;
+                     // [비트] 모두 1인 바이트가 몇 개 이어지는지 센다
                      ( iBulkCount < ( ( iOverlappedWidth - iOffsetX ) >> 3 ) ) ;
                      iBulkCount++ )
                 {
@@ -1715,6 +2071,7 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
                     }
                 }
 
+                // [비트] 바이트 수에 8을 곱하면 픽셀 수다
                 int iPixelCount = iBulkCount << 3;
                 for( i = 0 ; i < iPixelCount ; i++ )
                 {
@@ -1735,6 +2092,7 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
                 ( ( iOverlappedWidth - iOffsetX ) >= 8 ) )
             {
                 for( iBulkCount = 0 ;
+                     // [비트] 모두 0인 바이트가 몇 개 이어지는지 센다
                      ( iBulkCount < ( ( iOverlappedWidth - iOffsetX ) >> 3 ) ) ;
                      iBulkCount++ )
                 {
@@ -1744,6 +2102,7 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
                     }
                 }
 
+                // [비트] 건너뛴 바이트 수에 8을 곱한 만큼 앞으로 간다
                 pwCurrentVideoMemoryAddress += iBulkCount << 3;
                 pstCurrentWindowBufferAddress += iBulkCount << 3;
 
@@ -1758,10 +2117,12 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
 
                 for( i = iBitOffset ; i < iLastBitOffset ; i++ )
                 {
+                    // [비트] 비트 하나가 픽셀 하나다. 1이면 그리고 0으로 바꾼다
                     if( bTempBitmap & ( 0x01 << i ) )
                     {
                         *pwCurrentVideoMemoryAddress =
                             ConvertColorToRGB565( *pstCurrentWindowBufferAddress );
+                        // [비트] (i)번째 비트를 끈다
                         bTempBitmap &= ~( 0x01 << i );
                     }
 
@@ -1780,6 +2141,14 @@ static void CopyWindowBufferToFrameBuffer( const WINDOW* pstWindow,
 
 /**
  *  특정 위치를 포함하는 윈도우 중에서 가장 위에 있는 윈도우를 반환
+ *
+ *  입력   : iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *  반환   : QWORD - 창 번호
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → FindWindowByPoint()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → FindWindowByPoint()
+ *  호출하는 곳 : ProcessSystemCall(), ProcessMouseData()
+ *  호출하는 함수 : Lock(), GetHeaderFromList(), IsInRectangle(), GetNextFromList(), Unlock()
  */
 QWORD FindWindowByPoint( int iX, int iY )
 {
@@ -1797,6 +2166,7 @@ QWORD FindWindowByPoint( int iX, int iY )
     do
     {
         // 윈도우가 화면에 보이고 윈도우가 X, Y 좌표를 포함한다면 윈도우 ID 업데이트
+        // [비트] WINDOW_FLAGS_SHOW 표시가 있는지 확인한다
         if( ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) &&
             ( IsInRectangle( &( pstWindow->stArea ), iX, iY ) == TRUE ) )
         {
@@ -1814,6 +2184,13 @@ QWORD FindWindowByPoint( int iX, int iY )
 }
 
 
+/**
+ *  바탕화면 창의 번호 (GetBackgroundWindowID와 같다)
+ *
+ *  입력   : 없음
+ *  반환   : QWORD - 창 번호
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 QWORD GetBackgroundWindowId()
 {
 	return gs_stWindowManager.qwBackgoundWindowID;
@@ -1821,6 +2198,13 @@ QWORD GetBackgroundWindowId()
 
 /**
  *  윈도우 제목이 일치하는 윈도우를 반환
+ *
+ *  입력   : pcTitle (const char*) - 제목
+ *  반환   : QWORD - 창 번호, 없으면 WINDOW_INVALIDID
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → FindWindowByTitle()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → FindWindowByTitle()
+ *  호출하는 곳 : HelloWorldGUITask(), ProcessSystemCall()
+ *  호출하는 함수 : strlen(), Lock(), GetHeaderFromList(), memcmp(), GetNextFromList(), Unlock()
  */
 QWORD FindWindowByTitle( const char* pcTitle )
 {
@@ -1858,6 +2242,13 @@ QWORD FindWindowByTitle( const char* pcTitle )
 
 /**
  *  윈도우가 존재하는지 여부를 반환
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : BOOL - 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → SendButtonEventToWindow() → IsWindowExist()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → IsWindowExist()
+ *  호출하는 곳 : Activate(), ProcessSystemCall(), SendButtonEventToWindow()
+ *  호출하는 함수 : GetWindow()
  */
 BOOL IsWindowExist( QWORD qwWindowID )
 {
@@ -1871,6 +2262,13 @@ BOOL IsWindowExist( QWORD qwWindowID )
 
 /**
  *  최상위 윈도우의 ID를 반환
+ *
+ *  입력   : 없음
+ *  반환   : QWORD - 창 번호. 알림 창(OVERLAY)은 세지 않는다
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessKeyData() → GetTopWindowID()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_SetCursorPos() → GetTopWindowID()
+ *  호출하는 곳 : SetGUITheme(), CreateWindow(), DeleteWindow(), MoveWindowToTop(), ProcessList(), ProcessStartMenuEvent(), ProcessSystemCall(), fs_mouse() 외 5곳
+ *  호출하는 함수 : Lock(), GetHeaderFromList(), GetNextFromList(), Unlock()
  */
 QWORD GetTopWindowID( void )
 {
@@ -1882,6 +2280,7 @@ QWORD GetTopWindowID( void )
     
     // 윈도우 리스트의 가장 앞에 있는 윈도우를 반환
     pstActiveWindow = ( WINDOW* ) GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
+    // [비트] WINDOW_FLAGS_OVERLAY 표시가 있는지 확인한다
     while( pstActiveWindow != NULL && ( pstActiveWindow->dwFlags & WINDOW_FLAGS_OVERLAY ) )
     {
         pstActiveWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstActiveWindow );
@@ -1903,6 +2302,14 @@ QWORD GetTopWindowID( void )
 
 /**
  *  이 윈도우를 막고 있는 확인 창이나 파일 선택 창. 없으면 WINDOW_INVALIDID
+ *
+ *  기능   : 같은 태스크의 확인 창(MODAL)이 떠 있으면, 뒤의 창은 누를 수 없다
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : QWORD - 막고 있는 창, 없으면 WINDOW_INVALIDID
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → GetBlockingWindow()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_SetForegroundWindow() → MoveWindowToTop() → GetBlockingWindow()
+ *  호출하는 곳 : MoveWindowToTop(), ProcessMouseData()
+ *  호출하는 함수 : Lock(), GetHeaderFromList(), GetNextFromList(), Unlock()
  */
 QWORD GetBlockingWindow( QWORD qwWindowID )
 {
@@ -1918,6 +2325,7 @@ QWORD GetBlockingWindow( QWORD qwWindowID )
         if( pstWindow->stLink.qwID == qwWindowID )
         {
             qwTaskID = pstWindow->qwTaskID;
+            // [비트] WINDOW_FLAGS_MODAL 표시가 없는지 확인한다
             bFound = ( pstWindow->dwFlags & WINDOW_FLAGS_MODAL ) == 0;
         }
         pstWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstWindow );
@@ -1925,7 +2333,9 @@ QWORD GetBlockingWindow( QWORD qwWindowID )
     pstWindow = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
     while( bFound && ( pstWindow != NULL ) )
     {
+        // [비트] WINDOW_FLAGS_MODAL 표시가 있는지 확인한다
         if( ( pstWindow->qwTaskID == qwTaskID ) && ( pstWindow->dwFlags & WINDOW_FLAGS_MODAL ) &&
+            // [비트] WINDOW_FLAGS_SHOW에 해당하는 비트만 꺼낸다
             ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) )
         {
             qwResult = pstWindow->stLink.qwID;
@@ -1939,7 +2349,15 @@ QWORD GetBlockingWindow( QWORD qwWindowID )
 
 /**
  *  윈도우의 Z 순서를 최상위로 만듦
- *      윈도우를 최상위로 이동시킴과 동시에 윈도우 선택과 선택 해제 이벤트를 전송
+ *
+ *  기능   : 윈도우를 최상위로 이동시킴과 동시에 윈도우 선택과 선택 해제 이벤트를 전송
+ *           확인 창에 막혀 있으면 확인 창도 함께 앞으로 가져온다
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → MoveWindowToTop()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_SetForegroundWindow() → MoveWindowToTop()
+ *  호출하는 곳 : MinimizeWindow(), RestoreWindow(), SwitchToNextWindow(), GUIConsoleShellTask(), Activate(), OpenList(), ProcessApplicationPanelWindowEvent(), OpenPixelMenu() 외 4곳
+ *  호출하는 함수 : GetWindow(), GetTopWindowID(), Lock(), RemoveList(), AddListToHeader(), ConvertRectScreenToClient(), Unlock(), SetWindowEvent(), SendEventToWindow(), UpdateWindowTitle() 외 3개
  */
 BOOL MoveWindowToTop( QWORD qwWindowID )
 {
@@ -1951,6 +2369,7 @@ BOOL MoveWindowToTop( QWORD qwWindowID )
     EVENT stEvent;
     
     pstWindow = GetWindow( qwWindowID );
+    // [비트] WINDOW_FLAGS_OVERLAY 표시가 있는지 확인한다
     if( pstWindow != NULL && ( pstWindow->dwFlags & WINDOW_FLAGS_OVERLAY ) )
     {
         return TRUE;
@@ -1994,6 +2413,7 @@ BOOL MoveWindowToTop( QWORD qwWindowID )
         SendEventToWindow( qwWindowID, &stEvent );   
         // 제목 표시줄이 있다면 현재 윈도우의 제목 표시줄은 선택된 것으로 만들고 
         // 화면 업데이트
+        // [비트] WINDOW_FLAGS_DRAWTITLE 표시가 있는지 확인한다
         if( dwFlags & WINDOW_FLAGS_DRAWTITLE )
         {
             // 윈도우 제목 표시줄을 선택된 상태로 업데이트
@@ -2032,6 +2452,12 @@ BOOL MoveWindowToTop( QWORD qwWindowID )
 
 /**
  *  알림 창 위로 다른 창이 올라왔으면 알림 창을 다시 맨 위로 올림. 선택된 창은 바뀌지 않음
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → Notify_Process() → RaiseOverlayWindow()
+ *  호출하는 곳 : Notify_Process(), PxBannerTick(), Power_Task()
+ *  호출하는 함수 : Lock(), GetHeaderFromList(), GetNextFromList(), RemoveList(), AddListToHeader(), Unlock(), UpdateScreenByID()
  */
 void RaiseOverlayWindow( QWORD qwWindowID )
 {
@@ -2042,6 +2468,7 @@ void RaiseOverlayWindow( QWORD qwWindowID )
     pstWindow = GetHeaderFromList( &( gs_stWindowManager.stWindowList ) );
     while( pstWindow != NULL && pstWindow->stLink.qwID != qwWindowID )
     {
+        // [비트] WINDOW_FLAGS_OVERLAY 표시가 없는지 확인한다
         if( ( pstWindow->dwFlags & WINDOW_FLAGS_OVERLAY ) == 0 ) bRaise = TRUE;
         pstWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstWindow );
     }
@@ -2057,6 +2484,13 @@ void RaiseOverlayWindow( QWORD qwWindowID )
 
 /**
  *  화면의 한 영역을 위에 있는 윈도우 하나가 완전히 가리는지 확인
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           pstArea (const RECT*) - 영역
+ *  반환   : BOOL - 완전히 가려져 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → IsWindowAreaCovered()
+ *  호출하는 곳 : PxLive(), PxTick()
+ *  호출하는 함수 : Lock(), GetHeaderFromList(), GetNextFromList(), Unlock()
  */
 BOOL IsWindowAreaCovered( QWORD qwWindowID, const RECT* pstArea )
 {
@@ -2066,6 +2500,7 @@ BOOL IsWindowAreaCovered( QWORD qwWindowID, const RECT* pstArea )
     while( pstWindow != NULL && pstWindow->stLink.qwID != qwWindowID && bCovered == FALSE )
     {
         const RECT* pst = &( pstWindow->stArea );
+        // [비트] WINDOW_FLAGS_SHOW에 해당하는 비트만 꺼낸다
         bCovered = ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) && pst->iX1 <= pstArea->iX1 && pst->iY1 <= pstArea->iY1 &&
                    pst->iX2 >= pstArea->iX2 && pst->iY2 >= pstArea->iY2;
         pstWindow = GetNextFromList( &( gs_stWindowManager.stWindowList ), pstWindow );
@@ -2076,6 +2511,15 @@ BOOL IsWindowAreaCovered( QWORD qwWindowID, const RECT* pstArea )
 
 /**
  *  X, Y좌표가 윈도우의 제목 표시줄 위치에 있는지를 반환
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → IsInTitleBar()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → IsInTitleBar()
+ *  호출하는 곳 : ProcessSystemCall(), ProcessMouseData()
+ *  호출하는 함수 : GetWindow()
  */
 BOOL IsInTitleBar( QWORD qwWindowID, int iX, int iY )
 {
@@ -2086,6 +2530,7 @@ BOOL IsInTitleBar( QWORD qwWindowID, int iX, int iY )
     
     // 윈도우가 없거나 윈도우가 제목 표시줄을 가지고 있지 않으면 처리할 필요가 없음
     if( ( pstWindow == NULL ) ||
+        // [비트] WINDOW_FLAGS_DRAWTITLE 표시가 없는지 확인한다
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) == 0 ) )
     {
         return FALSE;
@@ -2103,7 +2548,16 @@ BOOL IsInTitleBar( QWORD qwWindowID, int iX, int iY )
 }
 
 /**
- *  X, Y좌표가 윈도우의 닫기 버튼 위치에 있는지를 반환
+ *  제목 줄 버튼의 자리 계산 (오른쪽부터 1 = 닫기, 2 = 크기 바꾸기, 3 = 최대화, 4 = 최소화)
+ *
+ *  입력   : iWidth (int) - 창의 가로 크기
+ *           iSlot (int) - 버튼 번호
+ *  출력   : pstRect (RECT*) - 창 안에서의 자리
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → IsInCloseButton() → GetTitleButtonRect()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle() → GetTitleButtonRect()
+ *  호출하는 곳 : IsInCloseButton(), kIsInResizeButton(), IsInMaximizeButton(), IsInMinimizeButton(), DrawWindowTitle()
+ *  호출하는 함수 : SetRectangleData()
  */
 static inline void GetTitleButtonRect( int iWidth, int iSlot, RECT* pstRect )
 {
@@ -2113,10 +2567,23 @@ static inline void GetTitleButtonRect( int iWidth, int iSlot, RECT* pstRect )
     SetRectangleData( x1, 4, x2, WINDOW_TITLEBAR_HEIGHT - 5, pstRect );
 }
 
+/**
+ *  닫기 버튼 위인가
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → IsInCloseButton()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → IsInCloseButton()
+ *  호출하는 곳 : ProcessSystemCall(), ProcessMouseData()
+ *  호출하는 함수 : GetWindow(), GetRectangleWidth(), GetTitleButtonRect(), IsInRectangle()
+ */
 BOOL IsInCloseButton( QWORD qwWindowID, int iX, int iY )
 {
     WINDOW* pstWindow = GetWindow( qwWindowID );
     if( ( pstWindow == NULL ) ||
+        // [비트] WINDOW_FLAGS_DRAWTITLE 표시가 없는지 확인한다
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) == 0 ) )
     {
         return FALSE;
@@ -2131,6 +2598,16 @@ BOOL IsInCloseButton( QWORD qwWindowID, int iX, int iY )
 
 /**
  *  윈도우를 해당 위치로 이동
+ *
+ *  기능   : 원래 있던 자리와 새 자리를 다시 그리고, 창에 "옮겨졌다"고 알린다
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → MoveWindow()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_MoveWindow() → MoveWindow()
+ *  호출하는 곳 : SetDisplayResolution(), ShowToast(), OpenPixelMenu(), ProcessSystemCall(), w32_MoveWindow(), w32_SetWindowPos(), ProcessMouseData()
+ *  호출하는 함수 : GetWindowWithWindowLock(), memcpy(), GetRectangleWidth(), GetRectangleHeight(), SetRectangleData(), Unlock(), UpdateScreenByScreenArea(), UpdateScreenByID(), SetWindowEvent(), SendEventToWindow()
  */
 BOOL MoveWindow( QWORD qwWindowID, int iX, int iY )
 {
@@ -2175,6 +2652,14 @@ BOOL MoveWindow( QWORD qwWindowID, int iX, int iY )
 
 /**
  *  윈도우 제목 표시줄을 새로 그림
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           bSelectedTitle (BOOL) - TRUE면 선택된 창의 색으로
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → UpdateWindowTitle()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → CreateWindow() → UpdateWindowTitle()
+ *  호출하는 곳 : SetGUITheme(), CreateWindow(), DeleteWindow(), MoveWindowToTop()
+ *  호출하는 함수 : GetWindow(), DrawWindowTitle(), GetRectangleWidth(), UpdateScreenByWindowArea()
  */
 static BOOL UpdateWindowTitle( QWORD qwWindowID, BOOL bSelectedTitle )
 {
@@ -2186,6 +2671,7 @@ static BOOL UpdateWindowTitle( QWORD qwWindowID, BOOL bSelectedTitle )
 
     // 윈도우가 존재하면 윈도우의 제목 표시줄을 다시 그려서 화면에 업데이트    
     if( ( pstWindow != NULL ) &&
+        // [비트] WINDOW_FLAGS_DRAWTITLE에 해당하는 비트만 꺼낸다
         ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) )
     {
         // 선택/선택 해제 여부에 따라 윈도우 제목 표시줄을 다시 그림
@@ -2208,6 +2694,18 @@ static BOOL UpdateWindowTitle( QWORD qwWindowID, BOOL bSelectedTitle )
 
 /**
  *  윈도우의 크기를 변경
+ *
+ *  기능   : 새 크기의 버퍼를 만들고 틀을 다시 그린다. 안의 내용은 앱이 다시 그려야 한다
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *           iWidth (int) - 가로 크기 (픽셀)
+ *           iHeight (int) - 세로 크기 (픽셀)
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → ResizeWindow()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → ResizeWindow()
+ *  호출하는 곳 : SetDisplayResolution(), ToggleMaximizeWindow(), Panel_OnResolutionChanged(), ProcessSystemCall(), resize_top_window(), ProcessMouseData()
+ *  호출하는 함수 : GetWindowWithWindowLock(), AllocateMemory(), Unlock(), FreeMemory(), memcpy(), DrawWindowBackground(), DrawWindowFrame(), DrawWindowTitle(), UpdateScreenByScreenArea(), ShowWindow()
  */
 BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight )
 {
@@ -2225,6 +2723,7 @@ BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight )
     
     // 윈도우에 제목 표시줄이 있을 경우 최소 크기 변경 버튼과 닫기 버튼이 표시될 자리는
     // 필요하므로 최소 크기 이하일 경우 그 이상으로 설정
+    // [비트] WINDOW_FLAGS_DRAWTITLE 표시가 있는지 확인한다
     if( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE )
     {
         if( iWidth < WINDOW_WIDTH_MIN )
@@ -2264,12 +2763,14 @@ BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight )
     DrawWindowBackground( qwWindowID );
 
     // 윈도우 테두리 그리기
+    // [비트] WINDOW_FLAGS_DRAWFRAME 표시가 있는지 확인한다
     if( pstWindow->dwFlags & WINDOW_FLAGS_DRAWFRAME )
     {
         DrawWindowFrame( qwWindowID );
     }
 
     // 윈도우 제목 표시줄 그리기
+    // [비트] WINDOW_FLAGS_DRAWTITLE 표시가 있는지 확인한다
     if( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE )
     {
         DrawWindowTitle( qwWindowID, pstWindow->vcWindowTitle, TRUE );
@@ -2279,6 +2780,7 @@ BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight )
     Unlock( &( pstWindow->stLock ) );
 
     // 윈도우를 화면에 표시하는 속성이 있으면 윈도우를 화면에 업데이트
+    // [비트] WINDOW_FLAGS_SHOW 표시가 있는지 확인한다
     if( pstWindow->dwFlags & WINDOW_FLAGS_SHOW )
     {
         // 이전 윈도우 영역을 다시 그림
@@ -2293,11 +2795,20 @@ BOOL ResizeWindow( QWORD qwWindowID, int iX, int iY, int iWidth, int iHeight )
 
 /**
  *  사용자가 크기를 바꿀 수 있는 윈도우로 만들고 최소 크기를 정함
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iMinWidth (int) - 최소 가로 크기
+ *           iMinHeight (int) - 최소 세로 크기
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_JG_SetResizable() → SetWindowResizable()
+ *  호출하는 곳 : w32_JG_SetResizable()
+ *  호출하는 함수 : GetWindowWithWindowLock(), DrawWindowTitle(), Unlock()
  */
 void SetWindowResizable( QWORD qwWindowID, int iMinWidth, int iMinHeight )
 {
     WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL ) return;
+    // [비트] 크기를 바꿀 수 있다는 비트를 켠다
     pstWindow->dwFlags |= WINDOW_FLAGS_RESIZABLE;
     pstWindow->iMinWidth = iMinWidth;
     pstWindow->iMinHeight = iMinHeight;
@@ -2305,6 +2816,17 @@ void SetWindowResizable( QWORD qwWindowID, int iMinWidth, int iMinHeight )
     Unlock( &( pstWindow->stLock ) );
 }
 
+/**
+ *  창의 최소 크기
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  출력   : piWidth (int*) - 가로
+ *           piHeight (int*) - 세로
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → GetWindowMinSize()
+ *  호출하는 곳 : ProcessMouseData()
+ *  호출하는 함수 : GetWindow()
+ */
 void GetWindowMinSize( QWORD qwWindowID, int* piWidth, int* piHeight )
 {
     WINDOW* pstWindow = GetWindow( qwWindowID );
@@ -2317,12 +2839,22 @@ void GetWindowMinSize( QWORD qwWindowID, int* piWidth, int* piHeight )
 
 /**
  *  X, Y좌표가 끌어서 크기를 바꾸는 오른쪽 아래 모서리에 있는지를 반환
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *  반환   : BOOL - 맞으면 TRUE. 최대화된 창은 늘 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → IsInResizeCorner()
+ *  호출하는 곳 : ProcessMouseData()
+ *  호출하는 함수 : GetWindow()
  */
 BOOL IsInResizeCorner( QWORD qwWindowID, int iX, int iY )
 {
     WINDOW* pstWindow = GetWindow( qwWindowID );
     if( ( pstWindow == NULL ) ||
+        // [비트] WINDOW_FLAGS_RESIZABLE 표시가 없는지 확인한다
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) == 0 ) ||
+        // [비트] WINDOW_FLAGS_MAXIMIZED에 해당하는 비트만 꺼낸다
         ( pstWindow->dwFlags & WINDOW_FLAGS_MAXIMIZED ) )
     {
         return FALSE;
@@ -2333,12 +2865,22 @@ BOOL IsInResizeCorner( QWORD qwWindowID, int iX, int iY )
 
 /**
  *  X, Y좌표가 윈도우의 크기 변경 버튼 위에 있는지를 반환
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → kIsInResizeButton()
+ *  호출하는 곳 : ProcessMouseData()
+ *  호출하는 함수 : GetWindow(), GetRectangleWidth(), GetTitleButtonRect(), IsInRectangle()
  */
 BOOL kIsInResizeButton( QWORD qwWindowID, int iX, int iY )
 {
     WINDOW* pstWindow = GetWindow( qwWindowID );
     if( ( pstWindow == NULL ) ||
+        // [비트] WINDOW_FLAGS_DRAWTITLE 표시가 없는지 확인한다
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) == 0 ) ||
+        // [비트] WINDOW_FLAGS_RESIZABLE 표시가 없는지 확인한다
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) == 0 ) )
     {
         return FALSE;
@@ -2353,12 +2895,22 @@ BOOL kIsInResizeButton( QWORD qwWindowID, int iX, int iY )
 
 /**
  *  최대화 버튼(□) 히트 테스트 (WINDOW_FLAGS_RESIZABLE 윈도우 전용)
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → IsInMaximizeButton()
+ *  호출하는 곳 : ProcessMouseData()
+ *  호출하는 함수 : GetWindow(), GetRectangleWidth(), GetTitleButtonRect(), IsInRectangle()
  */
 BOOL IsInMaximizeButton( QWORD qwWindowID, int iX, int iY )
 {
     WINDOW* pstWindow = GetWindow( qwWindowID );
     if( ( pstWindow == NULL ) ||
+        // [비트] WINDOW_FLAGS_DRAWTITLE 표시가 없는지 확인한다
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) == 0 ) ||
+        // [비트] WINDOW_FLAGS_RESIZABLE 표시가 없는지 확인한다
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) == 0 ) )
     {
         return FALSE;
@@ -2375,16 +2927,26 @@ BOOL IsInMaximizeButton( QWORD qwWindowID, int iX, int iY )
 
 /**
  *  최소화 버튼(_) 히트 테스트 (모든 제목 표시줄 윈도우 지원)
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → IsInMinimizeButton()
+ *  호출하는 곳 : ProcessMouseData()
+ *  호출하는 함수 : GetWindow(), GetRectangleWidth(), GetTitleButtonRect(), IsInRectangle()
  */
 BOOL IsInMinimizeButton( QWORD qwWindowID, int iX, int iY )
 {
     WINDOW* pstWindow = GetWindow( qwWindowID );
     if( ( pstWindow == NULL ) ||
+        // [비트] WINDOW_FLAGS_DRAWTITLE 표시가 없는지 확인한다
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE ) == 0 ) )
     {
         return FALSE;
     }
     int iWidth = GetRectangleWidth( &( pstWindow->stArea ) );
+    // [비트] 크기를 바꿀 수 있는 창은 버튼이 더 있어 네 번째, 아니면 두 번째 자리다
     int iSlot = ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) ? 4 : 2;
     if( iWidth < iSlot * 24 + 40 ) return FALSE;
 
@@ -2397,6 +2959,13 @@ BOOL IsInMinimizeButton( QWORD qwWindowID, int iX, int iY )
 
 /**
  *  윈도우 최소화 (화면을 숨기고 태스크바에 유지)
+ *
+ *  기능   : 다음에 보이는 창을 앞으로 가져온다
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : BOOL - 성공이면 TRUE. 바탕화면과 작업 표시줄은 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → MinimizeWindow()
+ *  호출하는 곳 : ProcessApplicationPanelWindowEvent(), ProcessMouseData()
+ *  호출하는 함수 : GetPannelButtondWindowId(), GetWindowWithWindowLock(), Unlock(), UpdateScreenByScreenArea(), Lock(), GetHeaderFromList(), GetNextFromList(), MoveWindowToTop()
  */
 BOOL MinimizeWindow( QWORD qwWindowID )
 {
@@ -2409,6 +2978,7 @@ BOOL MinimizeWindow( QWORD qwWindowID )
     if( pstWindow == NULL ) return FALSE;
 
     RECT stArea = pstWindow->stArea;
+    // [비트] 최소화 비트를 켜고 보임 비트를 끈다
     pstWindow->dwFlags |= WINDOW_FLAGS_MINIMIZED;
     pstWindow->dwFlags &= ~WINDOW_FLAGS_SHOW;
     Unlock( &( pstWindow->stLock ) );
@@ -2425,6 +2995,7 @@ BOOL MinimizeWindow( QWORD qwWindowID )
     {
         QWORD cid = pstCur->stLink.qwID;
         if( cid != qwWindowID && cid != gs_stWindowManager.qwBackgoundWindowID &&
+            // [비트] WINDOW_FLAGS_SHOW 표시가 있는지 확인한다
             cid != qwPanelID && ( pstCur->dwFlags & WINDOW_FLAGS_SHOW ) )
         {
             qwNextID = cid;
@@ -2443,12 +3014,19 @@ BOOL MinimizeWindow( QWORD qwWindowID )
 
 /**
  *  최소화된 윈도우 복원 및 최상위 포커스
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessKeyData() → SwitchToNextWindow() → RestoreWindow()
+ *  호출하는 곳 : SwitchToNextWindow(), Activate(), ProcessApplicationPanelWindowEvent()
+ *  호출하는 함수 : GetWindowWithWindowLock(), Unlock(), MoveWindowToTop(), UpdateScreenByID()
  */
 BOOL RestoreWindow( QWORD qwWindowID )
 {
     WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL ) return FALSE;
 
+    // [비트] 최소화 비트를 끄고 보임 비트를 켠다
     pstWindow->dwFlags &= ~WINDOW_FLAGS_MINIMIZED;
     pstWindow->dwFlags |= WINDOW_FLAGS_SHOW;
     Unlock( &( pstWindow->stLock ) );
@@ -2460,22 +3038,32 @@ BOOL RestoreWindow( QWORD qwWindowID )
 
 /**
  *  윈도우 최대화 / 원래 크기 토글 (하단 태스크바 영역 31px 보존)
+ *
+ *  기능   : 작업 표시줄 위까지만 키운다. 원래 자리를 기억했다가 다시 부르면 되돌린다
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : BOOL - 성공이면 TRUE, 크기를 바꿀 수 없는 창이면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → ToggleMaximizeWindow()
+ *  호출하는 곳 : ProcessMouseData()
+ *  호출하는 함수 : GetWindowWithWindowLock(), Unlock(), GetRectangleWidth(), GetRectangleHeight(), SetRectangleData(), ResizeWindow(), SetWindowEvent(), SendEventToWindow()
  */
 BOOL ToggleMaximizeWindow( QWORD qwWindowID )
 {
     WINDOW* pstWindow = GetWindowWithWindowLock( qwWindowID );
     if( pstWindow == NULL ) return FALSE;
+    // [비트] WINDOW_FLAGS_RESIZABLE 표시가 없는지 확인한다
     if( ( pstWindow->dwFlags & WINDOW_FLAGS_RESIZABLE ) == 0 )
     {
         Unlock( &( pstWindow->stLock ) );
         return FALSE;
     }
 
+    // [비트] WINDOW_FLAGS_MAXIMIZED 표시가 있는지 확인한다
     BOOL bIsMax = ( pstWindow->dwFlags & WINDOW_FLAGS_MAXIMIZED ) ? TRUE : FALSE;
     RECT stTarget;
     if( !bIsMax )
     {
         pstWindow->stRestoreArea = pstWindow->stArea;
+        // [비트] WINDOW_FLAGS_MAXIMIZED 표시를 켠다 (다른 비트는 그대로)
         pstWindow->dwFlags |= WINDOW_FLAGS_MAXIMIZED;
         stTarget.iX1 = 0;
         stTarget.iY1 = 0;
@@ -2485,6 +3073,7 @@ BOOL ToggleMaximizeWindow( QWORD qwWindowID )
     }
     else
     {
+        // [비트] WINDOW_FLAGS_MAXIMIZED 표시를 끈다 (다른 비트는 그대로)
         pstWindow->dwFlags &= ~WINDOW_FLAGS_MAXIMIZED;
         stTarget = pstWindow->stRestoreArea;
         if( GetRectangleWidth( &stTarget ) < WINDOW_WIDTH_MIN ||
@@ -2509,6 +3098,12 @@ BOOL ToggleMaximizeWindow( QWORD qwWindowID )
 
 /**
  *  Alt+Tab용 다음 일반 윈도우 전환
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 바꿨으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessKeyData() → SwitchToNextWindow()
+ *  호출하는 곳 : ProcessKeyData()
+ *  호출하는 함수 : GetWindowListSnapshot(), RestoreWindow(), MoveWindowToTop()
  */
 BOOL SwitchToNextWindow( void )
 {
@@ -2519,6 +3114,7 @@ BOOL SwitchToNextWindow( void )
     // 1개뿐이고 최소화되어 있으면 복원
     if( iCount == 1 )
     {
+        // [비트] WINDOW_FLAGS_MINIMIZED 표시가 있는지 확인한다
         if( vstSnap[ 0 ].dwFlags & WINDOW_FLAGS_MINIMIZED )
             return RestoreWindow( vstSnap[ 0 ].qwWindowID );
         return MoveWindowToTop( vstSnap[ 0 ].qwWindowID );
@@ -2533,6 +3129,14 @@ BOOL SwitchToNextWindow( void )
 
 /**
  *  태스크바 윈도우 스위처용 일반 애플리케이션 윈도우 목록 스냅샷 반환
+ *
+ *  입력   : iMaxCount (int) - 받을 수 있는 수
+ *  출력   : pstOut (WINDOW_SNAPSHOT*) - 창 목록 (번호, 제목, 상태)
+ *  반환   : int - 창의 수
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessKeyData() → SwitchToNextWindow() → GetWindowListSnapshot()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → DrawTaskbarContents() → GetWindowListSnapshot()
+ *  호출하는 곳 : SwitchToNextWindow(), DrawTaskbarContents(), PxBannerShow(), PxBannerTick()
+ *  호출하는 함수 : GetPannelButtondWindowId(), Lock(), GetHeaderFromList(), memcpy(), GetNextFromList(), Unlock()
  */
 int GetWindowListSnapshot( WINDOW_SNAPSHOT* pstOut, int iMaxCount )
 {
@@ -2549,6 +3153,7 @@ int GetWindowListSnapshot( WINDOW_SNAPSHOT* pstOut, int iMaxCount )
     {
         QWORD wid = pstW->stLink.qwID;
         if( wid != qwBgID && wid != qwPanelID &&
+            // [비트] 제목 줄이 있고, 보이거나 최소화된 창만 고른다
             ( pstW->dwFlags & WINDOW_FLAGS_DRAWTITLE ) &&
             ( ( pstW->dwFlags & WINDOW_FLAGS_SHOW ) || ( pstW->dwFlags & WINDOW_FLAGS_MINIMIZED ) ) )
         {
@@ -2575,6 +3180,14 @@ int GetWindowListSnapshot( WINDOW_SNAPSHOT* pstOut, int iMaxCount )
 //==============================================================================
 /**
  *  윈도우 영역을 반환
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  출력   : pstArea (RECT*) - 화면에서의 영역
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → GetWindowArea()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_SetCursorPos() → GetWindowArea()
+ *  호출하는 곳 : ShowWindow(), ConvertPointScreenToClient(), ConvertPointClientToScreen(), ConvertRectScreenToClient(), ConvertRectClientToScreen(), SetWindowEvent(), DrawTaskbarContents(), DrawDigitalClock() 외 11곳
+ *  호출하는 함수 : GetWindowWithWindowLock(), memcpy(), Unlock()
  */
 BOOL GetWindowArea( QWORD qwWindowID, RECT* pstArea )
 {
@@ -2597,6 +3210,14 @@ BOOL GetWindowArea( QWORD qwWindowID, RECT* pstArea )
 
 /**
  *  전체 화면을 기준으로 한 X,Y 좌표를 윈도우 내부 좌표로 변환
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           pstXY (const POINT*) - 화면 좌표
+ *  출력   : pstXYInWindow (POINT*) - 창 안의 좌표
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → SetMouseEvent() → ConvertPointScreenToClient()
+ *  호출하는 곳 : SetMouseEvent()
+ *  호출하는 함수 : GetWindowArea()
  */
 BOOL ConvertPointScreenToClient( QWORD qwWindowID, const POINT* pstXY, 
         POINT* pstXYInWindow )
@@ -2616,6 +3237,13 @@ BOOL ConvertPointScreenToClient( QWORD qwWindowID, const POINT* pstXY,
 
 /**
  *  윈도우 내부를 기준으로 한 X,Y 좌표를 화면 좌표로 변환
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           pstXY (const POINT*) - 창 안의 좌표
+ *  출력   : pstXYInScreen (POINT*) - 화면 좌표
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : GetWindowArea()
  */
 BOOL ConvertPointClientToScreen( QWORD qwWindowID, const POINT* pstXY, 
         POINT* pstXYInScreen )
@@ -2635,6 +3263,15 @@ BOOL ConvertPointClientToScreen( QWORD qwWindowID, const POINT* pstXY,
 
 /**
  *  전체 화면을 기준으로 한 사각형 좌표를 윈도우 내부 좌표로 변환
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           pstArea (const RECT*) - 영역
+ *  출력   : pstAreaInWindow (RECT*) - 창 안의 영역
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → MoveWindowToTop() → ConvertRectScreenToClient()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_SetForegroundWindow() → MoveWindowToTop() → ConvertRectScreenToClient()
+ *  호출하는 곳 : MoveWindowToTop()
+ *  호출하는 함수 : GetWindowArea()
  */
 BOOL ConvertRectScreenToClient( QWORD qwWindowID, const RECT* pstArea, 
         RECT* pstAreaInWindow )
@@ -2656,6 +3293,14 @@ BOOL ConvertRectScreenToClient( QWORD qwWindowID, const RECT* pstArea,
 
 /**
  *  윈도우 내부를 기준으로 한 사각형 좌표를 화면 좌표로 변환
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           pstArea (const RECT*) - 영역
+ *  출력   : pstAreaInScreen (RECT*) - 화면에서의 영역
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessEventQueueData() → ConvertRectClientToScreen()
+ *  호출하는 곳 : ProcessEventQueueData()
+ *  호출하는 함수 : GetWindowArea()
  */
 BOOL ConvertRectClientToScreen( QWORD qwWindowID, const RECT* pstArea, 
         RECT* pstAreaInScreen )
@@ -2680,7 +3325,16 @@ BOOL ConvertRectClientToScreen( QWORD qwWindowID, const RECT* pstArea,
 //==============================================================================
 /**
  *  윈도우를 화면에 업데이트
- *      태스크에서 사용하는 함수
+ *
+ *  기능   : 태스크에서 사용하는 함수
+ *           창 관리자 태스크에 부탁만 하고 바로 돌아온다
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : BOOL - 부탁을 넣었으면 TRUE
+ *  주의   : 창이 없는지 보는 조건이 ||가 아니라 &&로 되어 있다
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → UpdateScreenByID()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → UpdateScreenByID()
+ *  호출하는 곳 : CreateWindow(), ShowWindow(), MoveWindowToTop(), RaiseOverlayWindow(), MoveWindow(), RestoreWindow(), CameraAppTask(), fe_draw() 외 27곳
+ *  호출하는 함수 : GetWindow(), SendEventToWindowManager()
  */
 BOOL UpdateScreenByID( QWORD qwWindowID )
 {
@@ -2691,6 +3345,7 @@ BOOL UpdateScreenByID( QWORD qwWindowID )
     pstWindow = GetWindow( qwWindowID );
     // 윈도우가 없거나 화면에 보이지 않으면 이벤트를 윈도우 매니저로 전달할 필요 없음
     if( ( pstWindow == NULL ) &&
+        // [비트] WINDOW_FLAGS_SHOW 표시가 없는지 확인한다
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) == 0 ) )
     {
         return FALSE; 
@@ -2705,7 +3360,16 @@ BOOL UpdateScreenByID( QWORD qwWindowID )
 
 /**
  *  윈도우의 내부를 화면에 업데이트
- *      태스크에서 사용하는 함수
+ *
+ *  기능   : 태스크에서 사용하는 함수
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           pstArea (const RECT*) - 창 안의 영역
+ *  반환   : BOOL - 부탁을 넣었으면 TRUE
+ *  주의   : 창이 없는지 보는 조건이 ||가 아니라 &&로 되어 있다
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_BitBlt() → UpdateScreenByWindowArea()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → MoveWindowToTop() → UpdateScreenByWindowArea()
+ *  호출하는 곳 : MoveWindowToTop(), UpdateWindowTitle(), fe_draw_ctx_menu_only(), fe_draw_progress_only(), DrawProcessorInformation(), DrawMemoryInformation(), ProcessConsoleBuffer(), DrawTaskbarContents() 외 8곳
+ *  호출하는 함수 : GetWindow(), memcpy(), SendEventToWindowManager()
  */
 BOOL UpdateScreenByWindowArea( QWORD qwWindowID, const RECT* pstArea )
 {
@@ -2716,6 +3380,7 @@ BOOL UpdateScreenByWindowArea( QWORD qwWindowID, const RECT* pstArea )
     pstWindow = GetWindow( qwWindowID );
     // 윈도우가 없거나 화면에 보이지 않으면 이벤트를 윈도우 매니저로 전달할 필요 없음
     if( ( pstWindow == NULL ) &&
+        // [비트] WINDOW_FLAGS_SHOW 표시가 없는지 확인한다
         ( ( pstWindow->dwFlags & WINDOW_FLAGS_SHOW ) == 0 ) )
     {
         return FALSE; 
@@ -2731,7 +3396,14 @@ BOOL UpdateScreenByWindowArea( QWORD qwWindowID, const RECT* pstArea )
 
 /**
  *  화면 좌표로 화면을 업데이트
- *      태스크에서 사용하는 함수
+ *
+ *  기능   : 태스크에서 사용하는 함수
+ *  입력   : pstArea (const RECT*) - 화면에서의 영역
+ *  반환   : BOOL - 부탁을 넣었으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → ShowWindow() → UpdateScreenByScreenArea()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → UpdateScreenByScreenArea()
+ *  호출하는 곳 : DeleteWindow(), ShowWindow(), MoveWindow(), ResizeWindow(), MinimizeWindow(), ProcessSystemCall()
+ *  호출하는 함수 : memcpy(), SendEventToWindowManager()
  */
 BOOL UpdateScreenByScreenArea( const RECT* pstArea )
 {
@@ -2750,6 +3422,14 @@ BOOL UpdateScreenByScreenArea( const RECT* pstArea )
 //==============================================================================
 /**
  *  윈도우로 이벤트를 전송
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           pstEvent (const EVENT*) - 이벤트 (창에 일어난 일)
+ *  반환   : BOOL - 넣었으면 TRUE, 줄이 가득 찼거나 창이 없으면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → SendEventToWindow()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → SendEventToWindow()
+ *  호출하는 곳 : CreateWindow(), DeleteWindow(), MoveWindowToTop(), MoveWindow(), ToggleMaximizeWindow(), HelloWorldGUITask(), ProcessSystemCall(), SendButtonEventToWindow() 외 2곳
+ *  호출하는 함수 : GetWindowWithWindowLock(), PutQueue(), Unlock()
  */
 BOOL SendEventToWindow( QWORD qwWindowID, const EVENT* pstEvent )
 {
@@ -2773,6 +3453,14 @@ BOOL SendEventToWindow( QWORD qwWindowID, const EVENT* pstEvent )
 
 /**
  *  윈도우의 이벤트 큐에 저장된 이벤트를 수신
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  출력   : pstEvent (EVENT*) - 받은 이벤트
+ *  반환   : BOOL - 있으면 TRUE, 없으면 FALSE (기다리지 않는다)
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → ReceiveEventFromWindowQueue()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → ReceiveEventFromWindowQueue()
+ *  호출하는 곳 : CameraAppTask(), FileExplorerTask(), FileViewerTask(), WindowManagerGUITask(), HelloWorldGUITask(), SystemMonitorTask(), GUIConsoleShellTask(), NetworkSettingsTask() 외 18곳
+ *  호출하는 함수 : GetWindowWithWindowLock(), GetQueue(), Unlock()
  */
 BOOL ReceiveEventFromWindowQueue( QWORD qwWindowID, EVENT* pstEvent )
 {
@@ -2796,6 +3484,13 @@ BOOL ReceiveEventFromWindowQueue( QWORD qwWindowID, EVENT* pstEvent )
 
 /**
  *  윈도우 매니저로 이벤트를 전송
+ *
+ *  입력   : pstEvent (const EVENT*) - 이벤트 (창에 일어난 일)
+ *  반환   : BOOL - 넣었으면 TRUE, 줄이 가득 찼으면 FALSE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → UpdateScreenByID() → SendEventToWindowManager()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → UpdateScreenByID() → SendEventToWindowManager()
+ *  호출하는 곳 : UpdateScreenByID(), UpdateScreenByWindowArea(), UpdateScreenByScreenArea()
+ *  호출하는 함수 : IsQueueFull(), Lock(), PutQueue(), Unlock()
  */
 BOOL SendEventToWindowManager( const EVENT* pstEvent )
 {
@@ -2816,6 +3511,13 @@ BOOL SendEventToWindowManager( const EVENT* pstEvent )
 
 /**
  *  윈도우 매니저의 이벤트 큐에 저장된 이벤트를 수신
+ *
+ *  입력   : 없음
+ *  출력   : pstEvent (EVENT*) - 받은 이벤트
+ *  반환   : BOOL - 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessEventQueueData() → ReceiveEventFromWindowManagerQueue()
+ *  호출하는 곳 : ProcessEventQueueData()
+ *  호출하는 함수 : IsQueueEmpty(), Lock(), GetQueue(), Unlock()
  */
 BOOL ReceiveEventFromWindowManagerQueue( EVENT* pstEvent )
 {
@@ -2836,6 +3538,17 @@ BOOL ReceiveEventFromWindowManagerQueue( EVENT* pstEvent )
 
 /**
  *  마우스 이벤트 자료구조를 설정
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           qwEventType (QWORD) - 이벤트 종류 (EVENT_MOUSE_…)
+ *           iMouseX (int) - 마우스의 화면 가로 위치
+ *           iMouseY (int) - 마우스의 화면 세로 위치
+ *           bButtonStatus (BYTE) - 눌린 버튼
+ *  출력   : pstEvent (EVENT*) - 채운 이벤트. 좌표는 창 안의 좌표로 바뀐다
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → SetMouseEvent()
+ *  호출하는 곳 : ProcessMouseData()
+ *  호출하는 함수 : ConvertPointScreenToClient(), memcpy()
  */
 BOOL SetMouseEvent( QWORD qwWindowID, QWORD qwEventType, int iMouseX, int iMouseY, 
         BYTE bButtonStatus, EVENT* pstEvent )
@@ -2887,6 +3600,15 @@ BOOL SetMouseEvent( QWORD qwWindowID, QWORD qwEventType, int iMouseX, int iMouse
 
 /**
  *  윈도우 이벤트 자료구조를 설정
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           qwEventType (QWORD) - 이벤트 종류 (EVENT_WINDOW_…)
+ *  출력   : pstEvent (EVENT*) - 채운 이벤트
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → SetWindowEvent()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → CreateWindow() → SetWindowEvent()
+ *  호출하는 곳 : CreateWindow(), DeleteWindow(), MoveWindowToTop(), MoveWindow(), ToggleMaximizeWindow(), ProcessMouseData(), ProcessKeyData()
+ *  호출하는 함수 : GetWindowArea(), memcpy()
  */
 BOOL SetWindowEvent( QWORD qwWindowID, QWORD qwEventType, EVENT* pstEvent )
 {
@@ -2924,10 +3646,18 @@ BOOL SetWindowEvent( QWORD qwWindowID, QWORD qwEventType, EVENT* pstEvent )
 
 /**
  *  키 이벤트 자료구조를 설정
+ *
+ *  입력   : qwWindow (QWORD) - 창 번호
+ *           pstKEY_DATA (const KEY_DATA*) - 키 자료 (문자, 스캔 코드, 눌림 표시)
+ *  출력   : pstEvent (EVENT*) - 채운 이벤트
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessKeyData() → SetKeyEvent()
+ *  호출하는 곳 : ProcessKeyData()
  */
 void SetKeyEvent( QWORD qwWindow, const KEY_DATA* pstKEY_DATA, EVENT* pstEvent )
 {
     // 눌림 또는 떨어짐 처리
+    // [비트] KEY_FLAGS_DOWN 표시가 있는지 확인한다
     if( pstKEY_DATA->bFlags & KEY_FLAGS_DOWN )
     {
         pstEvent->qwType = EVENT_KEY_DOWN;
@@ -2948,6 +3678,13 @@ void SetKeyEvent( QWORD qwWindow, const KEY_DATA* pstKEY_DATA, EVENT* pstEvent )
 //==============================================================================
 /**
  *  윈도우 화면 버퍼에 윈도우 테두리 그리기
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → DrawWindowFrame()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → DrawWindowFrame()
+ *  호출하는 곳 : CreateWindow(), ResizeWindow(), ProcessSystemCall()
+ *  호출하는 함수 : GetWindowWithWindowLock(), GetRectangleWidth(), GetRectangleHeight(), SetRectangleData(), GetGUIThemePalette(), GetGUITheme(), InternalDrawRect(), Unlock()
  */
 BOOL DrawWindowFrame( QWORD qwWindowID )
 {
@@ -2975,6 +3712,13 @@ BOOL DrawWindowFrame( QWORD qwWindowID )
 
 /**
  *  윈도우 화면 버퍼에 배경 그리기
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → DrawWindowBackground()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → DrawWindowBackground()
+ *  호출하는 곳 : CreateWindow(), ResizeWindow(), ProcessSystemCall()
+ *  호출하는 함수 : GetWindowWithWindowLock(), GetRectangleWidth(), GetRectangleHeight(), SetRectangleData(), InternalDrawRect(), Unlock()
  */
 BOOL DrawWindowBackground( QWORD qwWindowID )
 {
@@ -2999,6 +3743,7 @@ BOOL DrawWindowBackground( QWORD qwWindowID )
     SetRectangleData( 0, 0, iWidth - 1, iHeight - 1, &stArea );
 
     // 윈도우에 제목 표시줄이 있으면 그 아래부터 채움
+    // [비트] 제목 줄이 있으면 그 아래부터 칠한다
     if( pstWindow->dwFlags & WINDOW_FLAGS_DRAWTITLE )
     {
         iY = WINDOW_TITLEBAR_HEIGHT;
@@ -3009,6 +3754,7 @@ BOOL DrawWindowBackground( QWORD qwWindowID )
     }
 
     // 윈도우 테두리를 그리는 옵션이 설정되어 있으면 테두리를 제외한 영역을 채움
+    // [비트] 테두리가 있으면 그 안쪽만 칠한다
     if( pstWindow->dwFlags & WINDOW_FLAGS_DRAWFRAME )
     {
         iX = 2;
@@ -3030,7 +3776,18 @@ BOOL DrawWindowBackground( QWORD qwWindowID )
 }
 
 /**
- *  윈도우 화면 버퍼에 윈도우 제목 표시줄 그리기
+ *  제목 줄의 버튼 하나 그리기 (도트 테마면 도트 버튼으로)
+ *
+ *  입력   : pstArea (const RECT*) - 창 버퍼의 영역
+ *           pBtn (const RECT*) - 버튼의 자리
+ *           bg (COLOR) - 바탕색
+ *           border (COLOR) - 테두리 색
+ *  출력   : pBuf (COLOR*) - 창 버퍼
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle() → DrawTitlePillButton()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → DrawWindowTitle() → DrawTitlePillButton()
+ *  호출하는 곳 : DrawWindowTitle()
+ *  호출하는 함수 : GetGUITheme(), GetRectangleWidth(), GetRectangleHeight(), Px_Button(), InternalDrawRect(), InternalDrawLine()
  */
 static void DrawTitlePillButton( const RECT* pstArea, COLOR* pBuf, const RECT* pBtn, COLOR bg, COLOR border )
 {
@@ -3049,6 +3806,18 @@ static void DrawTitlePillButton( const RECT* pstArea, COLOR* pBuf, const RECT* p
     InternalDrawLine( pstArea, pBuf, pBtn->iX2, pBtn->iY1 + 1, pBtn->iX2, pBtn->iY2 - 1, border );
 }
 
+/**
+ *  창 버퍼에 제목 줄 그리기: 바탕, 아이콘, 제목, 버튼
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           pcTitle (const char*) - 제목
+ *           bSelectedTitle (BOOL) - TRUE면 선택된 창의 색으로
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_SetConsoleTitleA() → DrawWindowTitle()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → DrawWindowTitle()
+ *  호출하는 곳 : CreateWindow(), UpdateWindowTitle(), ResizeWindow(), SetWindowResizable(), ProcessSystemCall(), w32_SetConsoleTitleA(), resize_top_window(), w32_SetWindowTextA()
+ *  호출하는 함수 : GetWindowWithWindowLock(), GetRectangleWidth(), GetRectangleHeight(), SetRectangleData(), GetGUIThemePalette(), GetGUITheme(), BlendPixelsFast(), InternalDrawLine(), InternalDrawRect(), Px_Sprite() 외 5개
+ */
 BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle )
 {
     WINDOW* pstWindow;
@@ -3144,6 +3913,7 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
 
     // 2) 크기 변경 / 3) 최대화 버튼 (RESIZABLE 윈도우 전용)
     DWORD dwFlags = pstWindow->dwFlags;
+    // [비트] WINDOW_FLAGS_RESIZABLE 표시가 있는지 확인한다
     if( dwFlags & WINDOW_FLAGS_RESIZABLE )
     {
         GetTitleButtonRect( iWidth, 2, &stButtonArea );
@@ -3168,6 +3938,7 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
     }
 
     // 4) 최소화 버튼 (모든 제목 표시줄 윈도우)
+    // [비트] 크기를 바꿀 수 있는 창은 버튼이 더 있어 네 번째, 아니면 두 번째 자리다
     int iSlot = ( dwFlags & WINDOW_FLAGS_RESIZABLE ) ? 4 : 2;
     if( iWidth >= iSlot * 24 + 40 )
     {
@@ -3184,7 +3955,20 @@ BOOL DrawWindowTitle( QWORD qwWindowID, const char* pcTitle, BOOL bSelectedTitle
 }
 
 /**
- *  윈도우 내부에 버튼 그리기 (모던 플랫 스타일)
+ *  창 안에 도트 모양 버튼 그리기
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX1 (int) - 왼쪽
+ *           iY1 (int) - 위쪽
+ *           iX2 (int) - 오른쪽
+ *           iY2 (int) - 아래쪽
+ *           stColor (COLOR) - 색 (0x00RRGGBB)
+ *           bPressed (BOOL) - TRUE면 눌린 모양
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → DrawSettingsUI() → DrawPixelButton()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → DrawSettingsUI() → DrawPixelButton()
+ *  호출하는 곳 : Button(), SliderRow(), DrawSettingsUI()
+ *  호출하는 함수 : GetWindowWithWindowLock(), GetRectangleWidth(), GetRectangleHeight(), Px_Button(), Unlock()
  */
 BOOL DrawPixelButton( QWORD qwWindowID, int iX1, int iY1, int iX2, int iY2, COLOR stColor, BOOL bPressed )
 {
@@ -3196,6 +3980,20 @@ BOOL DrawPixelButton( QWORD qwWindowID, int iX1, int iY1, int iX2, int iY2, COLO
     return TRUE;
 }
 
+/**
+ *  창 안에 글자가 있는 버튼 그리기
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           pstButtonArea (RECT*) - 버튼의 자리
+ *           stBackgroundColor (COLOR) - 바탕색
+ *           pcText (const char*) - 글자
+ *           stTextColor (COLOR) - 글자색
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_MessageBoxA() → DrawButton()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → DrawButton()
+ *  호출하는 곳 : CameraAppTask(), fe_draw(), fv_draw(), HelloWorldGUITask(), ns_draw(), ProcessSystemCall(), vnc_draw_toolbar(), Win32_DrawWindowControls() 외 3곳
+ *  호출하는 함수 : GetWindowWithWindowLock(), GetRectangleWidth(), GetRectangleHeight(), SetRectangleData(), GetGUITheme(), InternalDrawRect(), Px_Button(), BlendPixelsFast(), InternalDrawLine(), strlen() 외 2개
+ */
 BOOL DrawButton( QWORD qwWindowID, RECT* pstButtonArea, COLOR stBackgroundColor,
         const char* pcText, COLOR stTextColor )
 {
@@ -3292,6 +4090,15 @@ static BYTE gs_vwMouseBuffer[ MOUSE_CURSOR_WIDTH * MOUSE_CURSOR_HEIGHT ] =
 static RECT gs_stCursorHiddenArea;
 static volatile BOOL gs_bCursorHidden = FALSE;
 
+/**
+ *  마우스 커서를 그리지 않을 영역 정하기 (커서를 직접 그리는 게임)
+ *
+ *  입력   : pstArea (const RECT*) - 화면 영역, NULL이면 해제
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Power_Task() → GoToSleep() → SetCursorHiddenArea()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → Win32_CleanupProcess() → win32_free_process() → WoW64_StopMedia() → SetCursorHiddenArea()
+ *  호출하는 곳 : GoToSleep(), WakeUp(), cursor_mode(), WoW64_StopMedia()
+ */
 void SetCursorHiddenArea( const RECT* pstArea )
 {
     if( pstArea == NULL )
@@ -3305,6 +4112,14 @@ void SetCursorHiddenArea( const RECT* pstArea )
 
 /**
  *  X, Y 위치에 마우스 커서를 출력
+ *
+ *  입력   : iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → DrawCursor()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_SetCursorPos() → MoveCursor() → DrawCursor()
+ *  호출하는 곳 : RedrawWindowByArea(), MoveCursor()
+ *  호출하는 함수 : IsInRectangle(), DrawPixelToFrameBuffer(), SetRectangleData(), FlushLogicalRectToPhysicalGOP()
  */
 static void DrawCursor( int iX, int iY )
 {
@@ -3364,6 +4179,15 @@ static void DrawCursor( int iX, int iY )
 
 /**
  *  마우스 커서를 해당 위치로 이동해서 그려줌
+ *
+ *  기능   : 화면 밖으로는 나가지 않는다. 원래 자리는 창으로 다시 그려 지운다
+ *  입력   : iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_SetCursorPos() → MoveCursor()
+ *  호출하는 곳 : ProcessSystemCall(), w32_SetCursorPos(), StartWindowManager(), ProcessMouseData()
+ *  호출하는 함수 : Lock(), Unlock(), SetRectangleData(), RedrawWindowByArea(), IsRectangleOverlapped(), DrawCursor()
  */
 void MoveCursor( int iX, int iY )
 {
@@ -3428,6 +4252,14 @@ void MoveCursor( int iX, int iY )
 
 /**
  *  현재 마우스 커서의 위치를 반환
+ *
+ *  입력   : 없음
+ *  출력   : piX (int*) - 가로 위치
+ *           piY (int*) - 세로 위치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → GetCursorPosition()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_GetCursorPos() → GetCursorPosition()
+ *  호출하는 곳 : HelloWorldGUITask(), ProcessSystemCall(), fs_mouse(), w32_GetCursorPos(), msg_out(), StartWindowManager(), ProcessMouseData()
  */
 void GetCursorPosition( int* piX, int* piY )
 {
@@ -3437,6 +4269,16 @@ void GetCursorPosition( int* piX, int* piY )
 
 /**
  *  윈도우 내부에 점 그리기
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *           stColor (COLOR) - 색 (0x00RRGGBB)
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → DrawPixel()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_StretchBlt() → dc_put_pixel() → DrawPixel()
+ *  호출하는 곳 : ProcessSystemCall(), dc_put_pixel()
+ *  호출하는 함수 : GetWindowWithWindowLock(), SetRectangleData(), InternalDrawPixel(), Unlock()
  */
 BOOL DrawPixel( QWORD qwWindowID, int iX, int iY, COLOR stColor )
 {
@@ -3467,6 +4309,18 @@ BOOL DrawPixel( QWORD qwWindowID, int iX, int iY, COLOR stColor )
 
 /**
  *  윈도우 내부에 직선 그리기
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX1 (int) - 시작 가로 위치
+ *           iY1 (int) - 시작 세로 위치
+ *           iX2 (int) - 끝 가로 위치
+ *           iY2 (int) - 끝 세로 위치
+ *           stColor (COLOR) - 색 (0x00RRGGBB)
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_MessageBoxA() → DrawLine()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → DrawLine()
+ *  호출하는 곳 : CameraAppTask(), SystemMonitorTask(), OpenList(), DrawTaskbarPill(), DrawTaskbarContents(), OpenStartMenu(), DrawDesktopAppIcon(), DrawDesktopGlassCard() 외 8곳
+ *  호출하는 함수 : GetWindowWithWindowLock(), SetRectangleData(), InternalDrawLine(), Unlock()
  */
 BOOL DrawLine( QWORD qwWindowID, int iX1, int iY1, int iX2, int iY2, COLOR stColor )
 {
@@ -3495,6 +4349,19 @@ BOOL DrawLine( QWORD qwWindowID, int iX1, int iY1, int iX2, int iY2, COLOR stCol
 
 /**
  *  윈도우 내부에 사각형 그리기
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX1 (int) - 왼쪽
+ *           iY1 (int) - 위쪽
+ *           iX2 (int) - 오른쪽
+ *           iY2 (int) - 아래쪽
+ *           stColor (COLOR) - 색 (0x00RRGGBB)
+ *           bFill (BOOL) - TRUE면 안을 채운다
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawRect()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → DrawRect()
+ *  호출하는 곳 : InitializeGUISystem(), SetDisplayResolution(), CameraAppTask(), fe_draw(), fe_draw_ctx_menu_only(), fe_draw_progress_only(), fv_draw(), UpdateWindowManger() 외 38곳
+ *  호출하는 함수 : GetWindowWithWindowLock(), SetRectangleData(), InternalDrawRect(), Unlock()
  */
 BOOL DrawRect( QWORD qwWindowID, int iX1, int iY1, int iX2, int iY2,
         COLOR stColor, BOOL bFill )
@@ -3524,6 +4391,18 @@ BOOL DrawRect( QWORD qwWindowID, int iX1, int iY1, int iX2, int iY2,
 
 /**
  *  윈도우 내부에 원 그리기
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX (int) - 중심의 가로 위치
+ *           iY (int) - 중심의 세로 위치
+ *           iRadius (int) - 반지름
+ *           stColor (COLOR) - 색 (0x00RRGGBB)
+ *           bFill (BOOL) - TRUE면 안을 채운다
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vGuiExports] w32_MessageBoxA() → DrawCircle()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → DrawCircle()
+ *  호출하는 곳 : DrawDesktopAppIcon(), ProcessSystemCall(), vnc_draw_toolbar(), w32_MessageBoxA()
+ *  호출하는 함수 : GetWindowWithWindowLock(), SetRectangleData(), InternalDrawCircle(), Unlock()
  */
 BOOL DrawCircle( QWORD qwWindowID, int iX, int iY, int iRadius, COLOR stColor,
         BOOL bFill )
@@ -3553,6 +4432,19 @@ BOOL DrawCircle( QWORD qwWindowID, int iX, int iY, int iRadius, COLOR stColor,
 
 /**
  *  윈도우 내부에 문자 출력
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *           stTextColor (COLOR) - 글자색
+ *           stBackgroundColor (COLOR) - 글자 뒤의 색
+ *           pcString (const char*) - 글자 (UTF-8)
+ *           iLength (int) - 바이트 수
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawText()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_MessageBoxA() → DrawText()
+ *  호출하는 곳 : InitializeGUISystem(), CameraAppTask(), fe_draw_text_clipped(), fe_draw(), fe_draw_progress_only(), fv_draw_clipped(), fv_draw(), UpdateWindowManger() 외 35곳
+ *  호출하는 함수 : GetWindowWithWindowLock(), SetRectangleData(), InternalDrawText(), Unlock()
  */
 BOOL DrawText( QWORD qwWindowID, int iX, int iY, COLOR stTextColor,
         COLOR stBackgroundColor, const char* pcString, int iLength )
@@ -3582,7 +4474,20 @@ BOOL DrawText( QWORD qwWindowID, int iX, int iY, COLOR stTextColor,
 
 /**
  *  윈도우 화면 버퍼에 버퍼의 내용을 한번에 전송
- *      X, Y 좌표는 윈도우 내부 버퍼 기준
+ *
+ *  기능   : X, Y 좌표는 윈도우 내부 버퍼 기준
+ *           창을 벗어나는 부분은 잘라 낸다
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *           pstBuffer (COLOR*) - 그림
+ *           iWidth (int) - 그림의 가로 크기
+ *           iHeight (int) - 그림의 세로 크기
+ *  반환   : BOOL - 성공이면 TRUE, 창 밖이면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → BitBlt()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_BitBlt() → BitBlt()
+ *  호출하는 곳 : InitializeGUISystem(), DrawBackgroundImage(), CameraAppTask(), ProcessSystemCall(), vnc_blit_viewport(), w32_BitBlt()
+ *  호출하는 함수 : GetWindowWithWindowLock(), SetRectangleData(), GetOverlappedRectangle(), Unlock(), GetRectangleWidth(), GetRectangleHeight(), memcpy()
  */
 BOOL BitBlt( QWORD qwWindowID, int iX, int iY, COLOR* pstBuffer, int iWidth, 
         int iHeight )
@@ -3676,19 +4581,49 @@ extern unsigned int size_g_vbWallPaper;
 
 static int    gs_iDesktopWallpaperStyle = 0;
 static volatile BOOL gs_bPixelScene = FALSE;
+/**
+ *  도트 테마의 숲 바탕화면이 보이고 있는가 (움직이는 장식을 그릴지 정한다)
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 맞으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → IsPixelSceneShown()
+ *  호출하는 곳 : PxInit(), PxTick()
+ */
 BOOL IsPixelSceneShown( void ) { return gs_bPixelScene; }
 static COLOR* gs_pCustomWallpaper = NULL;
 static int    gs_iCustomWpW = 0;
 static int    gs_iCustomWpH = 0;
 
+/**
+ *  바탕화면 그림의 크기를 바꿀 때 두 색을 섞기 (반올림한다)
+ *
+ *  입력   : c0 (COLOR) - 첫째 색
+ *           c1 (COLOR) - 둘째 색
+ *           f (DWORD) - 둘째 색의 비율 (0~255)
+ *  반환   : COLOR - 섞은 색
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → DrawCustomWallpaperToWindow() → wp_lerp_swar()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → DrawBackgroundImage() → DrawCustomWallpaperToWindow() → wp_lerp_swar()
+ *  호출하는 곳 : DrawCustomWallpaperToWindow()
+ */
 static inline COLOR wp_lerp_swar( COLOR c0, COLOR c1, DWORD f )
 {
     DWORD inv = 256U - f;
+    // [비트] 빨강과 파랑을 한 번에, 초록을 따로 계산한다. 더하는 0x80은 반올림이다
     DWORD rb = ((((c0 & 0x00FF00FFU) * inv) + ((c1 & 0x00FF00FFU) * f) + 0x00800080U) >> 8) & 0x00FF00FFU;
     DWORD g  = ((((c0 & 0x0000FF00U) * inv) + ((c1 & 0x0000FF00U) * f) + 0x00008000U) >> 8) & 0x0000FF00U;
     return rb | g;
 }
 
+/**
+ *  사용자가 고른 그림을 바탕화면에 채워 그리기 (비율을 지키고 넘치는 쪽은 자른다)
+ *
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → DrawCustomWallpaperToWindow()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → DrawBackgroundImage() → DrawCustomWallpaperToWindow()
+ *  호출하는 곳 : DrawBackgroundImage()
+ *  호출하는 함수 : GetWindowWithWindowLock(), GetRectangleWidth(), GetRectangleHeight(), wp_lerp_swar(), Unlock()
+ */
 static void DrawCustomWallpaperToWindow( QWORD qwWindowID )
 {
     if( gs_pCustomWallpaper == NULL || gs_iCustomWpW <= 0 || gs_iCustomWpH <= 0 )
@@ -3717,12 +4652,14 @@ static void DrawCustomWallpaperToWindow( QWORD qwWindowID )
         cropY = ( srcH - cropH ) / 2;
     }
 
+    // [비트] 소수를 정수로 나타내기 위해 16비트 위로 올린다
     long long xStep = ( ( long long ) cropW << 16 ) / ( dstW > 0 ? dstW : 1 );
     long long yStep = ( ( long long ) cropH << 16 ) / ( dstH > 0 ? dstH : 1 );
     int maxSx = srcW - 1, maxSy = srcH - 1;
 
     for( int dy = 0 ; dy < dstH ; dy++ )
     {
+        // [비트] 위쪽은 원래 그림의 줄 번호, 그 아래 8비트는 두 줄을 섞는 비율이다
         long long vPos = ( ( long long ) dy * yStep ) + ( yStep >> 1 ) - 32768LL;
         int sy0 = cropY + ( int )( vPos >> 16 );
         DWORD fy = ( DWORD )( ( vPos >> 8 ) & 0xFF );
@@ -3736,10 +4673,13 @@ static void DrawCustomWallpaperToWindow( QWORD qwWindowID )
         const COLOR* row1 = gs_pCustomWallpaper + ( QWORD ) sy1 * ( QWORD ) srcW;
         COLOR* outRow = dst + ( QWORD ) dy * ( QWORD ) dstW;
 
+        // [비트] 1비트 내린다 (2로 나눈 몫)
         long long uPos = ( xStep >> 1 ) - 32768LL;
         for( int dx = 0 ; dx < dstW ; dx++ )
         {
+            // [비트] 비트 16 위쪽만 꺼낸다
             int sx0 = cropX + ( int )( uPos >> 16 );
+            // [비트] 비트 15~8을 꺼낸다
             DWORD fx = ( DWORD )( ( uPos >> 8 ) & 0xFF );
             uPos += xStep;
             if( sx0 < 0 ) { sx0 = 0; fx = 0; }
@@ -3756,12 +4696,31 @@ static void DrawCustomWallpaperToWindow( QWORD qwWindowID )
     Unlock( &( pstWindow->stLock ) );
 }
 
+/**
+ *  바탕화면의 종류
+ *
+ *  입력   : 없음
+ *  반환   : int - 0~5, 사용자가 고른 그림이면 -1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetWallpaperStyle() → GetDesktopWallpaperStyle()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → UserSettings_AutoSave() → MakeText() → GetDesktopWallpaperStyle()
+ *  호출하는 곳 : MakeText(), Apply(), w32_JG_GetWallpaperStyle()
+ */
 int GetDesktopWallpaperStyle( void )
 {
     if( gs_pCustomWallpaper != NULL ) return -1;
     return gs_iDesktopWallpaperStyle;
 }
 
+/**
+ *  바탕화면을 정해진 그림 가운데 하나로 바꾸기
+ *
+ *  입력   : iStyle (int) - 0 = 기본, 1 = 노을, 2 = 사이버 격자, 3 = 초록 숲, 4 = 단순한 회색, 5 = 밝은 바다
+ *  반환   : BOOL - 성공이면 TRUE, 틀린 번호면 FALSE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetWallpaperStyle() → SetDesktopWallpaperStyle()
+ *           또는 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → UserSettings_Load() → Apply() → SetDesktopWallpaperStyle()
+ *  호출하는 곳 : Apply(), w32_JG_SetWallpaperStyle()
+ *  호출하는 함수 : Panel_LockDesktop(), FreeMemory(), Panel_RefreshDesktop(), Panel_UnlockDesktop()
+ */
 BOOL SetDesktopWallpaperStyle( int iStyle )
 {
     if( iStyle < 0 || iStyle >= DESKTOP_WALLPAPER_COUNT ) return FALSE;
@@ -3779,6 +4738,17 @@ BOOL SetDesktopWallpaperStyle( int iStyle )
     return TRUE;
 }
 
+/**
+ *  사용자가 고른 그림을 바탕화면으로 쓰기
+ *
+ *  입력   : pdwBgra (const DWORD*) - 그림 (0xAARRGGBB), NULL이면 원래 바탕화면으로 되돌린다
+ *           iWidth (int) - 가로 크기 (픽셀)
+ *           iHeight (int) - 세로 크기 (픽셀)
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetWallpaperPixels() → SetDesktopWallpaperPixels()
+ *  호출하는 곳 : w32_JG_SetWallpaperPixels()
+ *  호출하는 함수 : Panel_LockDesktop(), FreeMemory(), Panel_RefreshDesktop(), Panel_UnlockDesktop(), AllocateMemory()
+ */
 BOOL SetDesktopWallpaperPixels( const DWORD* pdwBgra, int iWidth, int iHeight )
 {
     if( pdwBgra == NULL || iWidth <= 0 || iHeight <= 0 || iWidth > 2560 || iHeight > 1600 )
@@ -3800,6 +4770,7 @@ BOOL SetDesktopWallpaperPixels( const DWORD* pdwBgra, int iWidth, int iHeight )
     COLOR* copy = ( COLOR* ) AllocateMemory( pxCount * sizeof( COLOR ) );
     if( copy == NULL ) return FALSE;
     for( QWORD i = 0 ; i < pxCount ; i++ )
+        // [비트] 투명도(위 8비트)를 버린다
         copy[ i ] = pdwBgra[ i ] & 0x00FFFFFFU;
 
     Panel_LockDesktop();
@@ -3816,6 +4787,12 @@ BOOL SetDesktopWallpaperPixels( const DWORD* pdwBgra, int iWidth, int iHeight )
 
 /**
  *  정수 기반 사인 룩업 테이블 (0..63 -> -128..128)
+ *
+ *  입력   : idx (int) - 각도 (한 바퀴 = 64)
+ *  반환   : int - -128~128
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → DrawProceduralDesktopWallpaper() → DesktopSin64()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → DrawBackgroundImage() → DrawProceduralDesktopWallpaper() → DesktopSin64()
+ *  호출하는 곳 : DrawProceduralDesktopWallpaper()
  */
 static int DesktopSin64( int idx )
 {
@@ -3829,9 +4806,21 @@ static int DesktopSin64( int idx )
         -128, -127, -126, -122, -118, -113, -106,  -99,
          -91,  -81,  -71,  -60,  -49,  -37,  -25,  -13
     };
+    // [비트] 64로 나눈 나머지로 만들어 계속 돌게 한다
     return ( int ) kSin64[ idx & 63 ];
 }
 
+/**
+ *  값을 정한 범위 안으로
+ *
+ *  입력   : v (int) - 값
+ *           lo (int) - 가장 작은 값
+ *           hi (int) - 가장 큰 값
+ *  반환   : int - 범위 안의 값
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → DrawProceduralDesktopWallpaper() → DesktopClamp()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → DrawBackgroundImage() → DrawProceduralDesktopWallpaper() → DesktopClamp()
+ *  호출하는 곳 : DrawProceduralDesktopWallpaper()
+ */
 static inline int DesktopClamp( int v, int lo, int hi )
 {
     if( v < lo ) return lo;
@@ -3840,7 +4829,16 @@ static inline int DesktopClamp( int v, int lo, int hi )
 }
 
 /**
- *  프로시저럴 미드나잇 오로라 & 산맥 바탕화면 렌더링 (순수 정수 연산)
+ *  바탕화면 그림을 계산해서 그리기 (정수 계산만 쓴다)
+ *
+ *  기능   : 프로시저럴 미드나잇 오로라 & 산맥 바탕화면 렌더링 (순수 정수 연산)
+ *           도트 테마의 기본 바탕화면은 Px_Scene()이 그린다
+ *  입력   : qwWindowID (QWORD) - 창 번호
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage() → DrawProceduralDesktopWallpaper()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → DrawBackgroundImage() → DrawProceduralDesktopWallpaper()
+ *  호출하는 곳 : DrawBackgroundImage()
+ *  호출하는 함수 : GetWindowWithWindowLock(), GetRectangleWidth(), GetRectangleHeight(), GetGUITheme(), Px_Scene(), Unlock(), DesktopSin64(), DesktopClamp(), AllocateMemory(), FreeMemory()
  */
 static void DrawProceduralDesktopWallpaper( QWORD qwWindowID )
 {
@@ -3899,6 +4897,7 @@ static void DrawProceduralDesktopWallpaper( QWORD qwWindowID )
                         g = 52 - ( 36 * wt ) / 256;
                         b = 56 - ( 20 * wt ) / 256;
                         int cx = x - w / 2; if( cx < 0 ) cx = -cx;
+                        // [비트] 네 줄마다 한 줄에만 반짝임을 그린다
                         if( cx < 90 + ( y - horizonY ) / 2 && ( ( y & 3 ) == 0 ) )
                         {
                             int sh = DesktopSin64( ( x * 192 ) / w + y * 5 );
@@ -3919,6 +4918,7 @@ static void DrawProceduralDesktopWallpaper( QWORD qwWindowID )
                         b = 38 + ( 84 * st ) / 256;
                         int sdx = x - w / 2, sdy = y - ( horizonY - 46 );
                         int sd2 = sdx * sdx + sdy * sdy;
+                        // [비트] 8줄을 한 묶음으로 보고, 홀수 번째 묶음만 칠해 줄무늬를 만든다
                         if( sd2 < 5600 && ( ( y / 8 ) & 1 || y < horizonY - 46 ) )
                         {
                             int st2 = ( y * 256 ) / horizonY;
@@ -3931,6 +4931,7 @@ static void DrawProceduralDesktopWallpaper( QWORD qwWindowID )
                         r = 14; g = 10; b = 36;
                         int gx = ( ( x - w / 2 ) * 160 ) / dy;
                         int gz = ( 2400 ) / dy;
+                        // [비트] 64칸과 32칸마다 되풀이되는 격자의 어느 자리인지
                         int mx = gx & 63; if( mx < 0 ) mx += 64;
                         int mz = gz & 31;
                         if( mx < 3 || mz < 2 ) { r = 24; g = 218; b = 236; }
@@ -4100,6 +5101,7 @@ static void DrawProceduralDesktopWallpaper( QWORD qwWindowID )
                     r = 10 + ( depth > 60 ? 2 : 0 );
                     g = 18 + ( depth / 16 );
                     b = 36 + ( depth / 8 );
+                    // [비트] 네 줄마다 한 줄에만 반짝임을 그린다
                     if( y > horizonY + 84 && ( ( y & 3 ) == 0 ) )
                     {
                         int shim = DesktopSin64( ( x * 256 ) / w + y * 3 );
@@ -4134,9 +5136,11 @@ static void DrawProceduralDesktopWallpaper( QWORD qwWindowID )
         for( i = 0 ; i < 110 ; i++ )
         {
             seed = seed * 1664525U + 1013904223U;
+            // [비트] 8비트 내린다 (256으로 나눈 몫)
             int sx = ( int )( ( seed >> 8 ) % ( DWORD )( w - 4 ) ) + 2;
             seed = seed * 1664525U + 1013904223U;
             int sy = ( int )( ( seed >> 8 ) % ( DWORD )( ( h * 58 ) / 100 ) ) + 6;
+            // [비트] 비트 31~24를 꺼낸다
             int bright = ( int )( ( seed >> 24 ) & 0xFF );
 
             COLOR starCol = ( bright > 190 ) ? RGB( 235, 245, 255 ) :
@@ -4158,6 +5162,14 @@ static void DrawProceduralDesktopWallpaper( QWORD qwWindowID )
 
 /**
  *  배경 화면 윈도우에 배경 화면 이미지를 출력
+ *
+ *  기능   : 사용자가 고른 그림 → 계산해서 그린 그림 순서로 고르고, 디스크에 /bgr.jpg가 있으면 가운데에 그린다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → DrawBackgroundImage()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → DrawBackgroundImage()
+ *  호출하는 곳 : InitializeGUISystem(), SetDisplayResolution(), Panel_RefreshDesktop()
+ *  호출하는 함수 : GetWindowManager(), DrawCustomWallpaperToWindow(), DrawProceduralDesktopWallpaper(), IsBootDevicesReady(), fl_fopen(), AllocateMemory(), fl_fclose(), fl_fread(), JPEGInit(), printf() 외 5개
  */
 void DrawBackgroundImage( void )
 {
@@ -4262,7 +5274,16 @@ void DrawBackgroundImage( void )
 //==============================================================================
 /**
  *  화면 업데이트에 사용할 비트맵을 생성
- *      좌표는 화면 좌표를 사용
+ *
+ *  기능   : 좌표는 화면 좌표를 사용
+ *           모든 비트를 1로 채운다(모두 그려야 한다)
+ *  입력   : pstArea (const RECT*) - 영역
+ *  출력   : pstDrawBitmap (DRAWBITMAP*) - 지도
+ *  반환   : BOOL - 성공이면 TRUE, 화면 밖이면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → CreateDrawBitmap()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RedrawWindowByArea() → CreateDrawBitmap()
+ *  호출하는 곳 : RedrawWindowByArea()
+ *  호출하는 함수 : GetOverlappedRectangle(), FillDrawBitmap()
  */
 BOOL CreateDrawBitmap( const RECT* pstArea, DRAWBITMAP* pstDrawBitmap )
 {
@@ -4281,6 +5302,15 @@ BOOL CreateDrawBitmap( const RECT* pstArea, DRAWBITMAP* pstDrawBitmap )
 
 /**
  *  화면에 업데이트할 비트맵 영역과 현재 영역이 겹치는 부분에 값을 0 또는 1로 채움
+ *
+ *  입력   : pstDrawBitmap (DRAWBITMAP*) - 아직 그려야 할 자리를 픽셀마다 한 비트로 적은 지도
+ *           pstArea (RECT*) - 영역
+ *           bFill (BOOL) - TRUE면 1(그려야 함), FALSE면 0(그리지 않음)
+ *  반환   : BOOL - 성공이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → FillDrawBitmap()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RedrawWindowByArea() → FillDrawBitmap()
+ *  호출하는 곳 : RedrawWindowByArea(), CreateDrawBitmap()
+ *  호출하는 함수 : GetOverlappedRectangle(), GetRectangleWidth(), GetRectangleHeight(), GetStartPositionInDrawBitmap(), memset()
  */
 static BOOL FillDrawBitmap( DRAWBITMAP* pstDrawBitmap, RECT* pstArea, BOOL bFill )
 {
@@ -4328,6 +5358,7 @@ static BOOL FillDrawBitmap( DRAWBITMAP* pstDrawBitmap, RECT* pstArea, BOOL bFill
             if( ( iBitOffset == 0x00 ) && ( ( iOverlappedWidth - iOffsetX ) >= 8 ) )
             {
                 // 현재 위치에서 8픽셀 단위로 처리할 수 있는 최대 크기를 계산
+                // [비트] 8로 나눈 몫 = 한꺼번에 채울 바이트 수
                 iBulkCount = ( iOverlappedWidth - iOffsetX ) >> 3;
                 
                 // 8픽셀 단위로 한번에 처리
@@ -4343,6 +5374,7 @@ static BOOL FillDrawBitmap( DRAWBITMAP* pstDrawBitmap, RECT* pstArea, BOOL bFill
                 }
                 
                 // 전체 개수에서 개별적으로 설정한 비트맵의 수만큼을 값을 변경해줌
+                // [비트] 채운 바이트 수에 8을 곱한 만큼 앞으로 간다
                 iOffsetX += iBulkCount << 3;
                 
                 // 비트맵의 오프셋을 변경
@@ -4358,6 +5390,7 @@ static BOOL FillDrawBitmap( DRAWBITMAP* pstDrawBitmap, RECT* pstArea, BOOL bFill
                 bTempBitmap = 0;
                 for( i = iBitOffset ; i < iLastBitOffset ; i++ )
                 {
+                    // [비트] 채울 비트를 하나씩 모은다
                     bTempBitmap |= ( 0x01 << i );
                 }
                 
@@ -4367,10 +5400,12 @@ static BOOL FillDrawBitmap( DRAWBITMAP* pstDrawBitmap, RECT* pstArea, BOOL bFill
                 // 비트맵 정보를 변경된 것으로 업데이트
                 if( bFill == TRUE )
                 {
+                    // [비트] 모은 비트만 1로 만들거나(|=) 0으로 만든다(&= ~)
                     pstDrawBitmap->pbBitmap[ iByteOffset ] |= bTempBitmap;
                 }
                 else
                 {
+                    // [비트] bTempBitmap의 비트를 끈다 (다른 비트는 그대로)
                     pstDrawBitmap->pbBitmap[ iByteOffset ] &= ~( bTempBitmap );
                 }
                 iByteOffset++;
@@ -4383,8 +5418,19 @@ static BOOL FillDrawBitmap( DRAWBITMAP* pstDrawBitmap, RECT* pstArea, BOOL bFill
 
 /**
  *  화면 좌표가 화면 업데이트 비트맵 내부에서 시작하는 바이트 오프셋과 비트 오프셋을
- *  반환
- *      좌표는 화면 좌표를 사용
+ *
+ *  기능   : 반환
+ *                좌표는 화면 좌표를 사용
+ *  입력   : pstDrawBitmap (const DRAWBITMAP*) - 아직 그려야 할 자리를 픽셀마다 한 비트로 적은 지도
+ *           iX (int) - 가로 위치
+ *           iY (int) - 세로 위치
+ *  출력   : piByteOffset (int*) - 바이트 번호
+ *           piBitOffset (int*) - 그 안의 비트 번호
+ *  반환   : BOOL - 성공이면 TRUE, 영역 밖이면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → FillDrawBitmap() → GetStartPositionInDrawBitmap()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RedrawWindowByArea() → FillDrawBitmap() → GetStartPositionInDrawBitmap()
+ *  호출하는 곳 : CopyWindowBufferToFrameBuffer(), FillDrawBitmap()
+ *  호출하는 함수 : IsInRectangle(), GetRectangleWidth()
  */
 inline BOOL GetStartPositionInDrawBitmap( const DRAWBITMAP* pstDrawBitmap, 
         int iX, int iY, int* piByteOffset, int* piBitOffset )
@@ -4406,6 +5452,7 @@ inline BOOL GetStartPositionInDrawBitmap( const DRAWBITMAP* pstDrawBitmap,
     iWidth = GetRectangleWidth( &( pstDrawBitmap->stArea ) );
     
     // 바이트 오프셋은 X, Y가 그릴 영역에서 위치한 곳을 8(바이트당 8픽셀)로 나누어 계산
+    // [비트] 픽셀 번호를 8로 나눈 몫이 바이트, 나머지(아래 3비트)가 비트 번호다
     *piByteOffset = ( iOffsetY * iWidth + iOffsetX ) >> 3;
     // 위에서 계산한 바이트 내에 비트 오프셋은 8로 나눈 나머지로 계산
     *piBitOffset = ( iOffsetY * iWidth + iOffsetX ) & 0x7;
@@ -4415,6 +5462,13 @@ inline BOOL GetStartPositionInDrawBitmap( const DRAWBITMAP* pstDrawBitmap,
 
 /**
  *  화면에 그릴 비트맵이 모두 0으로 설정되어 더이상 업데이트할 것이 없는지를 반환
+ *
+ *  입력   : pstDrawBitmap (const DRAWBITMAP*) - 아직 그려야 할 자리를 픽셀마다 한 비트로 적은 지도
+ *  반환   : BOOL - 모두 0이면 TRUE (더 그릴 것이 없다)
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → IsDrawBitmapAllOff()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → RedrawWindowByArea() → IsDrawBitmapAllOff()
+ *  호출하는 곳 : RedrawWindowByArea()
+ *  호출하는 함수 : GetRectangleWidth(), GetRectangleHeight()
  */
 inline BOOL IsDrawBitmapAllOff( const DRAWBITMAP* pstDrawBitmap )
 {
@@ -4432,10 +5486,12 @@ inline BOOL IsDrawBitmapAllOff( const DRAWBITMAP* pstDrawBitmap )
     
     // 비트맵의 바이트 수를 계산
     iSize = iWidth * iHeight;
+    // [비트] 비트 수를 8로 나누면 바이트 수, 다시 8로 나누면 한 번에 볼 64비트의 수다
     iByteCount = iSize >> 3;
     
     // 8바이트씩 한번에 비교
     pbTempPosition = pstDrawBitmap->pbBitmap;
+    // [비트] 3비트 내린다 (8로 나눈 몫)
     for( i = 0 ; i < ( iByteCount >> 3 ) ; i++ )
     {
         if( *( QWORD* ) ( pbTempPosition ) != 0 )
@@ -4446,6 +5502,7 @@ inline BOOL IsDrawBitmapAllOff( const DRAWBITMAP* pstDrawBitmap )
     }
     
     // 8바이트 단위로 떨어지지 않는 나머지를 비교
+    // [비트] 아래 3비트만 쓴다
     for( i = 0 ; i < ( iByteCount & 0x7 ) ; i++ )
     {
         if( *pbTempPosition != 0 )
@@ -4457,6 +5514,7 @@ inline BOOL IsDrawBitmapAllOff( const DRAWBITMAP* pstDrawBitmap )
     
     // 전체 크기가 8로 나누어 떨어지지 않는다면 한 바이트가 가득 차지 않은 마지막
     // 바이트가 있으므로 이를 검사
+    // [비트] 8로 나눈 나머지 = 마지막 바이트에서 볼 비트의 수
     iLastBitIndex = iSize & 0x7;
     for( i = 0 ; i < iLastBitIndex ; i++ )
     {

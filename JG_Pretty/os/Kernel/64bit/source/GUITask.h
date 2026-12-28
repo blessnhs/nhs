@@ -5,6 +5,12 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   GUI 태스크에 관련된 함수를 정의한 헤더 파일
  */
+/**
+ *  파일 : GUITask.h
+ *
+ *  전체 기능 : GUI 태스크(GUITask.c)의 상수와 함수
+ *    시스템 모니터의 크기와 색, 시험 창의 사용자 이벤트 번호
+ */
 
 #ifndef __GUITASK_H__
 #define __GUITASK_H__

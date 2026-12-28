@@ -1,3 +1,11 @@
+/**
+ *  파일 : NetworkSettings.c
+ *
+ *  전체 기능 : 네트워크 설정 창 (eth0 카드): IPv4와 IPv6의 주소, 게이트웨이, DNS
+ *    "자동으로 받기"(DHCP, IPv6는 SLAAC)와 "직접 넣기"를 고를 수 있고, 적용한 뒤 연결을 시험해 결과를 보여 준다
+ *
+ *  이 파일을 쓰는 곳 : SettingsApp.c
+ */
 #include "NetworkSettings.h"
 #include "Window.h"
 #include "Font.h"
@@ -86,14 +94,38 @@ typedef struct
     RECT    btnCancelRect;
 } NS_STATE;
 
+/**
+ *  IPv4 주소를 글자 네 칸으로 나누기
+ *
+ *  입력   : ip (net_ipv4) - 주소 (첫 번째 숫자가 가장 아래 바이트)
+ *  출력   : octets (char[ 4 ][ 4 ]) - 숫자 글자 네 개
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_load_from_netif() → ns_ipv4_to_octets()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_load_from_netif() → ns_ipv4_to_octets()
+ *  호출하는 곳 : ns_load_from_netif()
+ *  호출하는 함수 : sprintf()
+ */
 static void ns_ipv4_to_octets( net_ipv4 ip, char octets[ 4 ][ 4 ] )
 {
+    // [비트] 아래 바이트부터 한 바이트씩 꺼낸다
     sprintf( octets[ 0 ], "%d", ( int ) ( ip & 0xff ) );
     sprintf( octets[ 1 ], "%d", ( int ) ( ( ip >> 8 ) & 0xff ) );
     sprintf( octets[ 2 ], "%d", ( int ) ( ( ip >> 16 ) & 0xff ) );
     sprintf( octets[ 3 ], "%d", ( int ) ( ( ip >> 24 ) & 0xff ) );
 }
 
+/**
+ *  글자 네 칸을 IPv4 주소로 합치기
+ *
+ *  입력   : octets (char[ 4 ][ 4 ]) - 숫자 글자 네 개
+ *           allowEmpty (BOOL) - TRUE면 모두 비어 있어도 된다 (주소 0)
+ *  출력   : outIP (net_ipv4*) - 주소
+ *  반환   : BOOL - 올바르면 TRUE, 빈칸이 있거나 0~255가 아니면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_apply_and_connect() → ns_octets_to_ipv4()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_apply_and_connect() → ns_octets_to_ipv4()
+ *  호출하는 곳 : ns_apply_and_connect()
+ *  호출하는 함수 : atoi()
+ */
 static BOOL ns_octets_to_ipv4( char octets[ 4 ][ 4 ], net_ipv4* outIP, BOOL allowEmpty )
 {
     int i;
@@ -129,6 +161,16 @@ static BOOL ns_octets_to_ipv4( char octets[ 4 ][ 4 ], net_ipv4* outIP, BOOL allo
     return TRUE;
 }
 
+/**
+ *  지금 쓰고 있는 네트워크 설정을 창에 채우기. 카드가 없으면 보기 값을 넣는다
+ *
+ *  입력   : st (NS_STATE*) - 설정 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_load_from_netif()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_load_from_netif()
+ *  호출하는 곳 : ns_apply_and_connect(), NetworkSettingsTask()
+ *  호출하는 함수 : netif_findbyname(), ns_ipv4_to_octets(), dns_addr_get(), dns_addr2_get(), sprintf(), net_proto_ipv6_format(), net_proto_ip_convert2()
+ */
 static void ns_load_from_netif( NS_STATE* st )
 {
     netif_t* eth = netif_findbyname( "eth0" );
@@ -174,6 +216,22 @@ static void ns_load_from_netif( NS_STATE* st )
     st->statusColor = NS_COLOR_OK;
 }
 
+/**
+ *  글자를 정한 수까지만 쓰기
+ *
+ *  입력   : wid (QWORD) - 창 번호
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           fg (COLOR) - 글자색
+ *           bg (COLOR) - 바탕색
+ *           s (const char*) - 글자
+ *           maxChars (int) - 최대 글자 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_draw() → ns_draw_text_clip()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_draw() → ns_draw_text_clip()
+ *  호출하는 곳 : ns_draw_v6_field(), ns_draw()
+ *  호출하는 함수 : strlen(), memcpy(), DrawText()
+ */
 static void ns_draw_text_clip( QWORD wid, int x, int y, COLOR fg, COLOR bg, const char* s, int maxChars )
 {
     char buf[ 128 ];
@@ -186,7 +244,22 @@ static void ns_draw_text_clip( QWORD wid, int x, int y, COLOR fg, COLOR bg, cons
     DrawText( wid, x, y, fg, bg, buf, len );
 }
 
-/* Draw authentic Windows-style radio button */
+/**
+ *  하나만 고르는 동그란 버튼 그리기
+ *
+ *  입력   : wid (QWORD) - 창 번호
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           selected (BOOL) - 골라져 있으면 TRUE
+ *           enabled (BOOL) - TRUE면 쓸 수 있는 칸, FALSE면 흐리게 그린다
+ *           label (const char*) - 칸의 이름
+ *  출력   : hitRect (RECT*) - 누를 수 있는 자리
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_draw() → ns_draw_radio()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_draw() → ns_draw_radio()
+ *  호출하는 곳 : ns_draw()
+ *  호출하는 함수 : DrawRect(), strlen(), DrawText(), SetRectangleData()
+ */
 static void ns_draw_radio( QWORD wid, int x, int y, BOOL selected, BOOL enabled, const char* label, RECT* hitRect )
 {
     COLOR outer = enabled ? ( selected ? NS_COLOR_ACCENT : RGB( 110, 110, 110 ) ) : RGB( 175, 175, 175 );
@@ -213,7 +286,21 @@ static void ns_draw_radio( QWORD wid, int x, int y, BOOL selected, BOOL enabled,
     SetRectangleData( x, y - 2, x + 20 + len * 8, y + 16, hitRect );
 }
 
-/* Draw checkbox */
+/**
+ *  켜고 끄는 네모 버튼 그리기
+ *
+ *  입력   : wid (QWORD) - 창 번호
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           checked (BOOL) - 켜져 있으면 TRUE
+ *           label (const char*) - 칸의 이름
+ *  출력   : hitRect (RECT*) - 누를 수 있는 자리
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_draw() → ns_draw_checkbox()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_draw() → ns_draw_checkbox()
+ *  호출하는 곳 : ns_draw()
+ *  호출하는 함수 : DrawRect(), strlen(), DrawText(), SetRectangleData()
+ */
 static void ns_draw_checkbox( QWORD wid, int x, int y, BOOL checked, const char* label, RECT* hitRect )
 {
     COLOR border = checked ? NS_COLOR_ACCENT : RGB( 110, 110, 110 );
@@ -232,7 +319,20 @@ static void ns_draw_checkbox( QWORD wid, int x, int y, BOOL checked, const char*
     SetRectangleData( x, y - 2, x + 20 + len * 8, y + 16, hitRect );
 }
 
-/* Draw Windows 4-octet IPv4 box: [  172 .  31 . 203 . 152 ] */
+/**
+ *  IPv4 주소 칸 그리기: 점으로 나뉜 네 칸 [ 192 . 168 . 0 . 25 ]
+ *
+ *  입력   : st (NS_STATE*) - 설정 창의 상태
+ *           fieldIdx (int) - 칸 번호 (IPv4: 0 IP, 1 마스크, 2 게이트웨이, 3 DNS1, 4 DNS2 / IPv6: 0 주소, 1 앞부분 길이, 2 게이트웨이)
+ *           label (const char*) - 칸의 이름
+ *           y (int) - 세로 위치
+ *           enabled (BOOL) - TRUE면 쓸 수 있는 칸, FALSE면 흐리게 그린다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_draw() → ns_draw_ipv4_field()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_draw() → ns_draw_ipv4_field()
+ *  호출하는 곳 : ns_draw()
+ *  호출하는 함수 : DrawText(), strlen(), SetRectangleData(), DrawRect()
+ */
 static void ns_draw_ipv4_field( NS_STATE* st, int fieldIdx, const char* label, int y, BOOL enabled )
 {
     QWORD wid = st->qwWindowID;
@@ -287,6 +387,20 @@ static void ns_draw_ipv4_field( NS_STATE* st, int fieldIdx, const char* label, i
     }
 }
 
+/**
+ *  IPv6 글자 칸 그리기
+ *
+ *  입력   : st (NS_STATE*) - 설정 창의 상태
+ *           fieldIdx (int) - 칸 번호 (IPv4: 0 IP, 1 마스크, 2 게이트웨이, 3 DNS1, 4 DNS2 / IPv6: 0 주소, 1 앞부분 길이, 2 게이트웨이)
+ *           label (const char*) - 칸의 이름
+ *           y (int) - 세로 위치
+ *           enabled (BOOL) - TRUE면 쓸 수 있는 칸, FALSE면 흐리게 그린다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_draw() → ns_draw_v6_field()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_draw() → ns_draw_v6_field()
+ *  호출하는 곳 : ns_draw()
+ *  호출하는 함수 : DrawText(), strlen(), SetRectangleData(), DrawRect(), ns_draw_text_clip()
+ */
 static void ns_draw_v6_field( NS_STATE* st, int fieldIdx, const char* label, int y, BOOL enabled )
 {
     QWORD wid = st->qwWindowID;
@@ -318,6 +432,16 @@ static void ns_draw_v6_field( NS_STATE* st, int fieldIdx, const char* label, int
     }
 }
 
+/**
+ *  창 전체 그리기: 위쪽의 IPv4/IPv6 탭, 고르는 버튼, 주소 칸들, 결과 두 줄, 적용 버튼들
+ *
+ *  입력   : st (NS_STATE*) - 설정 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_draw()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_draw()
+ *  호출하는 곳 : ns_test_connection(), ns_apply_and_connect(), NetworkSettingsTask()
+ *  호출하는 함수 : DrawRect(), SetRectangleData(), DrawText(), strlen(), ns_draw_radio(), ns_draw_ipv4_field(), ns_draw_checkbox(), ns_draw_v6_field(), netif_findbyname(), net_proto_ipv6_format() 외 4개
+ */
 static void ns_draw( NS_STATE* st )
 {
     QWORD wid = st->qwWindowID;
@@ -444,7 +568,16 @@ static void ns_draw( NS_STATE* st )
     UpdateScreenByID( wid );
 }
 
-/* Live gateway + DNS + IPv6 connectivity verification */
+/**
+ *  연결 시험: 게이트웨이에 ping(IPv4, IPv6)을 보내고, DNS로 이름 하나를 찾아 본다
+ *
+ *  입력   : st (NS_STATE*) - 설정 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_test_connection()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_test_connection()
+ *  호출하는 곳 : ns_apply_and_connect(), NetworkSettingsTask()
+ *  호출하는 함수 : netif_findbyname(), sprintf(), ns_draw(), net_proto_ip_convert2(), dns_addr_get(), GetTickCount(), net_proto_icmp_ping(), net_proto_ipv6_is_unspecified(), net_proto_icmp6_ping(), dns_send_request()
+ */
 static void ns_test_connection( NS_STATE* st )
 {
     netif_t* eth = netif_findbyname( "eth0" );
@@ -500,7 +633,18 @@ static void ns_test_connection( NS_STATE* st )
     }
 }
 
-/* Apply entered IPv4/IPv6 settings to eth0 and connect */
+/**
+ *  넣은 설정을 카드에 적용하고, 켜져 있으면 연결도 시험하기
+ *
+ *  기능   : IPv4 자동: DHCP로 받는다. IPv4 직접: 칸을 검사한 뒤 주소, 마스크, 게이트웨이, DNS를 정하고 게이트웨이를 ARP로 찾는다
+ *           IPv6 자동: 공유기에 물어(SLAAC) 최대 0.5초 기다린다. IPv6 직접: 주소와 게이트웨이를 정한다
+ *  입력   : st (NS_STATE*) - 설정 창의 상태
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_apply_and_connect()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_apply_and_connect()
+ *  호출하는 곳 : ns_handle_key(), NetworkSettingsTask()
+ *  호출하는 함수 : netif_findbyname(), sprintf(), ns_draw(), dhcp_config_if(), ns_octets_to_ipv4(), dns_addr(), dns_addr2(), ns_load_from_netif(), ns_test_connection(), netif_ip_addr() 외 14개
+ */
 static void ns_apply_and_connect( NS_STATE* st )
 {
     netif_t* eth = netif_findbyname( "eth0" );
@@ -661,6 +805,16 @@ static void ns_apply_and_connect( NS_STATE* st )
     }
 }
 
+/**
+ *  다음(또는 앞) 숫자 칸으로 옮기기. 쓸 수 없는 칸은 건너뛴다
+ *
+ *  입력   : st (NS_STATE*) - 설정 창의 상태
+ *           dir (int) - 1 = 다음, -1 = 앞
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_handle_key() → ns_advance_v4_focus()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_handle_key() → ns_advance_v4_focus()
+ *  호출하는 곳 : ns_handle_key()
+ */
 static void ns_advance_v4_focus( NS_STATE* st, int dir )
 {
     if( st->v4FocusField < 0 )
@@ -680,6 +834,17 @@ static void ns_advance_v4_focus( NS_STATE* st, int dir )
     st->v4FocusOctet = idx % 4;
 }
 
+/**
+ *  키 처리: 숫자 넣기, 지우기, Tab과 점(다음 칸), Enter(적용)
+ *
+ *  입력   : st (NS_STATE*) - 설정 창의 상태
+ *           key (BYTE) - 누른 키
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_handle_key()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → … → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask() → ns_handle_key()
+ *  호출하는 곳 : NetworkSettingsTask()
+ *  호출하는 함수 : ns_apply_and_connect(), strlen(), atoi(), sprintf(), ns_advance_v4_focus()
+ */
 static void ns_handle_key( NS_STATE* st, BYTE key )
 {
     if( st->activeTab == 0 )
@@ -803,6 +968,16 @@ static void ns_handle_key( NS_STATE* st, BYTE key )
     }
 }
 
+/**
+ *  네트워크 설정 창 태스크: 창을 만들고, 닫을 때까지 마우스와 키를 처리한다
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessApplicationPanelWindowEvent() → (태스크) SettingsAppTask() → Click() → (태스크) NetworkSettingsTask()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] SettingsAppTask() → Click() → (태스크) NetworkSettingsTask()
+ *  호출하는 곳 : Click()(주소를 넘김)
+ *  호출하는 함수 : IsGraphicMode(), printf(), AllocateMemory(), memset(), CreateWindow(), FreeMemory(), ns_load_from_netif(), ns_draw(), ShowWindow(), ReceiveEventFromWindowQueue() 외 6개
+ */
 void NetworkSettingsTask( void )
 {
     if( IsGraphicMode() == FALSE )

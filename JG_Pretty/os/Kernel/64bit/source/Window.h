@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   GUI 시스템에 관련된 함수를 정의한 헤더 파일
  */
+/**
+ *  파일 : Window.h
+ *
+ *  전체 기능 : 창 시스템의 상수(창 모양 표시, 이벤트 번호, 색), 구조체(창, 이벤트, 창 관리자), window.c의 함수
+ */
 
 #ifndef __WINDOW_H__
 #define __WINDOW_H__
@@ -25,6 +30,7 @@
 #define WINDOW_MAXCOUNT             2048
 // 윈도우 ID로 윈도우 풀 내의 오프셋을 계산하는 매크로
 // 하위 32비트가 풀 내의 오프셋을 나타냄
+// [비트] 아래 32비트가 창 자리의 번호다
 #define GETWINDOWOFFSET( x )        ( ( x ) & 0xFFFFFFFF )
 // 윈도우 제목의 최대 길이
 #define WINDOW_TITLEMAXLENGTH       40
@@ -48,6 +54,7 @@
 // 항상 맨 위에 보이지만 선택되지 않는 창 (알림). 키보드는 그 아래의 창이 계속 받는다
 #define WINDOW_FLAGS_OVERLAY            0x00000080
 // 윈도우 기본 속성, 제목 표시줄과 프레임을 모두 그리고 화면에 윈도우를 보이게 설정
+// [비트] 보임, 테두리, 제목 줄 비트를 합친 값
 #define WINDOW_FLAGS_DEFAULT        ( WINDOW_FLAGS_SHOW | WINDOW_FLAGS_DRAWFRAME | \
                                       WINDOW_FLAGS_DRAWTITLE )
 
