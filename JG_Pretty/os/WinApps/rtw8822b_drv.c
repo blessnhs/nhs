@@ -353,6 +353,23 @@ static int check_hw_ready32_poll(RTW_USB_CTX* ctx, DWORD addr, DWORD mask, DWORD
     return 0;
 }
 
+/* Registers behind a window: who may transmit, Wi-Fi or Bluetooth (0x38 and others). Bit 31 starts the
+ * access, bit 30 makes it a write, 19:16 select the four bytes. */
+static DWORD ltecoex_read(RTW_USB_CTX* ctx, DWORD reg)
+{
+    if (!check_hw_ready32_poll(ctx, LTECOEX_ACCESS_CTRL, LTECOEX_READY, LTECOEX_READY, 200)) return 0xFFFFFFFFU;
+    rtw_usb_write32(ctx, LTECOEX_ACCESS_CTRL, 0x800F0000U | reg);
+    return rtw_usb_read32(ctx, LTECOEX_READ_DATA);
+}
+
+static int ltecoex_write(RTW_USB_CTX* ctx, DWORD reg, DWORD val)
+{
+    if (!check_hw_ready32_poll(ctx, LTECOEX_ACCESS_CTRL, LTECOEX_READY, LTECOEX_READY, 200)) return 0;
+    rtw_usb_write32(ctx, LTECOEX_WRITE_DATA, val);
+    rtw_usb_write32(ctx, LTECOEX_ACCESS_CTRL, 0xC00F0000U | reg);
+    return 1;
+}
+
 /* ============================================================================
  * Power Sequence & System Init
  * ============================================================================ */
@@ -736,10 +753,7 @@ static int download_firmware(RTW_USB_CTX* ctx, const BYTE* fwData, DWORD fwSize)
     drv_log(ctx, msg);
 
     /* Backup ltecoex 0x38 if ready */
-    DWORD lteBckp = 0;
-    rtw_usb_write32(ctx, LTECOEX_ACCESS_CTRL, BIT(30) | 0x38);
-    if (check_hw_ready32_poll(ctx, LTECOEX_ACCESS_CTRL, LTECOEX_READY, LTECOEX_READY, 200))
-        lteBckp = rtw_usb_read32(ctx, LTECOEX_READ_DATA);
+    DWORD lteBckp = ltecoex_read(ctx, 0x38);
 
     /* wlan_cpu_enable(false) */
     rtw_write8_clr(ctx, REG_SYS_FUNC_EN + 1, BIT_FEN_CPUEN);
@@ -806,9 +820,7 @@ static int download_firmware(RTW_USB_CTX* ctx, const BYTE* fwData, DWORD fwSize)
     rtw_write8_set(ctx, REG_SYS_FUNC_EN + 1, BIT_FEN_CPUEN);
 
     /* Restore ltecoex */
-    rtw_usb_write32(ctx, LTECOEX_WRITE_DATA, lteBckp);
-    rtw_usb_write32(ctx, LTECOEX_ACCESS_CTRL, BIT(31) | BIT(30) | 0x38);
-    check_hw_ready32_poll(ctx, LTECOEX_ACCESS_CTRL, LTECOEX_READY, LTECOEX_READY, 200);
+    if (lteBckp != 0xFFFFFFFFU) ltecoex_write(ctx, 0x38, lteBckp);
 
     if (!check_hw_ready16_poll(ctx, REG_MCUFW_CTRL, (WORD)FW_READY_MASK, (WORD)FW_READY, 250)) {
         snprintf(msg, sizeof(msg), "[FW] Wait FW_READY timeout (0x%04X)",
@@ -1131,6 +1143,90 @@ static void init_phy_and_rf(RTW_USB_CTX* ctx)
     rtw8822b_set_channel(ctx, 1, 0, 1);
 }
 
+/* The chip shares its antenna and transmitter with a Bluetooth part, even where none is connected. After
+ * power-on it is left to chance which side owns them: take both for Wi-Fi. Same values as the "Wi-Fi only"
+ * start of the Linux driver (rtw_coex_power_on_setting, rtw_coex_init_hw_config). */
+static void take_antenna(RTW_USB_CTX* ctx)
+{
+    char msg[140];
+    DWORD grant = ltecoex_read(ctx, 0x38), led = rtw_usb_read32(ctx, REG_LED_CFG);
+    DWORD sdio = rtw_usb_read32(ctx, REG_SYS_SDIO_CTRL);
+
+    /* switch at the antenna: not wired through the Bluetooth side */
+    rtw_usb_write8(ctx, 0x0974, 0xFF);
+    rtw_write8_mask(ctx, 0x1990 + 1, 0x03, 0);
+    rtw_write8_mask(ctx, 0x0CBE, BIT(3), 0);
+
+    /* no mobile phone radio (LTE) next to it */
+    grant &= ~BIT(7);
+    ltecoex_write(ctx, 0x38, grant);
+    ltecoex_write(ctx, 0xA0, (ltecoex_read(ctx, 0xA0) & 0xFFFF0000U) | 0xFFFFU);
+    ltecoex_write(ctx, 0xA4, (ltecoex_read(ctx, 0xA4) & 0xFFFF0000U) | 0xFFFFU);
+
+    /* debug outputs off the pins used for the grant */
+    rtw_write8_clr(ctx, REG_PAD_CTRL1 + 2, BIT(4));
+    rtw_write8_clr(ctx, REG_PAD_CTRL1 + 3, BIT(0));
+    rtw_write8_clr(ctx, REG_GPIO_MUXCFG + 2, BIT(3));
+    rtw_write8_clr(ctx, REG_PAD_CTRL1 + 1, BIT(7));
+    rtw_write8_clr(ctx, REG_SYS_SDIO_CTRL + 3, BIT(3));
+
+    /* arbiter */
+    rtw_write8_mask(ctx, REG_BT_TDMA_TIME, 0x3F, 0x05);
+    rtw_usb_write8(ctx, REG_BT_STAT_CTRL, 0x01);
+    rtw_write32_set(ctx, REG_GPIO_MUXCFG, BIT(5) | BIT(9));
+    rtw_write8_set(ctx, REG_QUEUE_CTRL, BIT(4));
+    rtw_write8_clr(ctx, REG_QUEUE_CTRL, BIT(5));
+    rtw_write16_set(ctx, REG_BT_COEX_V2, BIT(12));
+    rtw_write8_set(ctx, REG_BT_COEX_TABLE_H, BIT(3) | BIT(4));
+    rtw_write8_set(ctx, REG_BT_COEX_TABLE_H + 3, BIT(3));
+    rtw_usb_write32(ctx, REG_BT_COEX_TABLE0, 0x55555555U);
+    rtw_usb_write32(ctx, REG_BT_COEX_TABLE1, 0x55555555U);
+    rtw_usb_write32(ctx, REG_BT_COEX_BRK_TABLE, 0xF0FFFFFFU);
+
+    /* grant for Bluetooth: fixed to no (1), for Wi-Fi: fixed to yes (3), and Wi-Fi owns these settings */
+    grant = (grant & ~0xFF00U) | (1U << 14) | (1U << 10) | (3U << 12) | (3U << 8);
+    ltecoex_write(ctx, 0x38, grant);
+    rtw_write8_set(ctx, REG_SYS_SDIO_CTRL + 3, BIT(2));
+
+    /* the antenna switch follows the Wi-Fi radio; set_channel picks the band in 0xCBD */
+    rtw_write8_clr(ctx, REG_LED_CFG + 2, BIT(7));
+    rtw_write8_set(ctx, REG_LED_CFG + 3, BIT(0));
+    rtw_usb_write8(ctx, REG_RFESEL8, 0x77);
+    rtw_write8_mask(ctx, REG_RFEINV + 1, 0x03, 0x02);
+    rtw_usb_write16(ctx, REG_WIFI_BT_INFO, 0x8003);
+
+    /* wait for a free channel only above a real signal level, not above a random one */
+    rtw_write32_mask(ctx, 0x08A4, MASKLWORD, (40U << 8) | 48U);
+    rtw_write32_clr(ctx, REG_TX_PTCL_CTRL, BIT(15));
+    rtw_write32_set(ctx, REG_RD_CTRL, BIT(11));
+    rtw_write32_mask(ctx, 0x0944, BIT(29) | BIT(28), 1);
+    rtw_write32_mask(ctx, 0x08A0, 0x03, 0);
+    rtw_write32_set(ctx, 0x08DC, BIT(5));
+
+    snprintf(msg, sizeof(msg), "[RF] Antenna taken for Wi-Fi: grant 0x%08X, before: led=0x%08X sdio=0x%08X",
+             (unsigned)ltecoex_read(ctx, 0x38), (unsigned)led, (unsigned)sdio);
+    drv_log(ctx, msg);
+}
+
+/* What the adapter did with the frames, for the log after a failed connection */
+void rtw8822b_log_state(RTW_USB_CTX* ctx)
+{
+    char msg[140];
+    if (!ctx || ctx->builtIn || !ctx->hwReady) return;
+    snprintf(msg, sizeof(msg), "[DIAG] sent: received by the other side=%u, no answer=%u; pages=%08X %08X %08X %08X dma=%08X",
+             (unsigned)ctx->txAcked, (unsigned)ctx->txLost,
+             (unsigned)rtw_usb_read32(ctx, REG_FIFOPAGE_INFO_1), (unsigned)rtw_usb_read32(ctx, REG_FIFOPAGE_INFO_2),
+             (unsigned)rtw_usb_read32(ctx, REG_FIFOPAGE_INFO_3), (unsigned)rtw_usb_read32(ctx, REG_FIFOPAGE_INFO_5),
+             (unsigned)rtw_usb_read32(ctx, REG_TXDMA_STATUS));
+    drv_log(ctx, msg);
+    snprintf(msg, sizeof(msg), "[DIAG] grant=%08X led=%08X sdio=%08X rfe=%08X %08X pause=%08X cr=%08X igi=%02X",
+             (unsigned)ltecoex_read(ctx, 0x38), (unsigned)rtw_usb_read32(ctx, REG_LED_CFG),
+             (unsigned)rtw_usb_read32(ctx, REG_SYS_SDIO_CTRL), (unsigned)rtw_usb_read32(ctx, REG_RFESEL8),
+             (unsigned)rtw_usb_read32(ctx, REG_RFEINV), (unsigned)rtw_usb_read32(ctx, REG_TX_PTCL_CTRL),
+             (unsigned)rtw_usb_read32(ctx, REG_CR), (unsigned)rtw_read32_mask(ctx, REG_RXIGI_A, 0x7FU));
+    drv_log(ctx, msg);
+}
+
 /* ============================================================================
  * Public API
  * ============================================================================ */
@@ -1158,6 +1254,9 @@ static int wlan_control(RTW_USB_CTX* ctx, DWORD code)
     return JG_WlanControl(ctx->usbDevIdx, &ctx->link);
 }
 
+static BYTE* s_fw;
+static DWORD s_fwSize;
+
 int rtw8822b_init_stage2(RTW_USB_CTX* ctx, const BYTE* fwData, DWORD fwSize,
                          rtw_log_cb logFn, void* logUser)
 {
@@ -1183,6 +1282,13 @@ int rtw8822b_init_stage2(RTW_USB_CTX* ctx, const BYTE* fwData, DWORD fwSize,
         return 0;
     }
     ctx->rxStreams = 2;
+
+    if (fwData && fwData != s_fw && fwSize) {       /* kept for rtw8822b_restart */
+        if (s_fw) free(s_fw);
+        s_fwSize = 0;
+        s_fw = (BYTE*)malloc(fwSize);
+        if (s_fw) { memcpy(s_fw, fwData, fwSize); s_fwSize = fwSize; }
+    }
 
     if (ctx->numBulkOut < 1 || ctx->numBulkOut > 4 || !ctx->bulkInEp) {
         drv_log(ctx, "[DRV] Missing valid USB Bulk endpoints.");
@@ -1232,11 +1338,20 @@ int rtw8822b_init_stage2(RTW_USB_CTX* ctx, const BYTE* fwData, DWORD fwSize,
     }
 
     init_phy_and_rf(ctx);
+    take_antenna(ctx);
     rtw8822b_set_link_state(ctx, NULL, 0);
 
     ctx->hwReady = 1;
     drv_log(ctx, "[RF] Stage-2 RTL8822BU driver LIVE (2.4GHz + 5GHz ready)!");
     return 0;
+}
+
+/* Power off, power on, everything again. 0: the adapter works again or never stopped */
+int rtw8822b_restart(RTW_USB_CTX* ctx)
+{
+    if (!ctx || ctx->builtIn || !ctx->hwReady || !s_fw || !s_fwSize) return 0;
+    drv_log(ctx, "[HW] No answer from the access point: starting the adapter again...");
+    return rtw8822b_init_stage2(ctx, s_fw, s_fwSize, ctx->logFn, ctx->logUser);
 }
 
 void rtw8822b_set_channel(RTW_USB_CTX* ctx, BYTE ch, BYTE bw, BYTE priIdx)
@@ -1430,7 +1545,7 @@ int rtw8822b_tx_80211(RTW_USB_CTX* ctx, const BYTE* frame, DWORD len,
            (isBmc ? BIT(24) : 0U) | BIT(26) /* LS */;
     d[1] = (0U /* mac_id=0 */) | ((DWORD)(qsel & 0x1FU) << 8) |
            (4U << 16) /* rate_id=4 */;
-    d[2] = 0U;
+    d[2] = (qsel == TX_DESC_QSEL_MGMT) ? BIT(19) : 0U;     /* report whether it was received */
     d[3] = (qsel == 0) ? BIT(8) /* USE_RATE + allow HW fallback */ :
                          (BIT(8) /* USE_RATE */ | BIT(10) /* DISDATAFB */);
     d[4] = (DWORD)(rate & 0x7FU);
@@ -1492,6 +1607,10 @@ int rtw8822b_rx_poll(RTW_USB_CTX* ctx, BYTE* scratchBuf, DWORD scratchCap,
         if (pktLen == 0 || pktLen > 4096 || off + totalStep > (DWORD)rxLen)
             break;
 
+        if (isC2h && pktLen >= 3 && rxd[pktOffset] == 0x03) {   /* report about a sent frame */
+            if (rxd[pktOffset + 2] & 0xC0) ctx->txLost++;
+            else ctx->txAcked++;
+        }
         if (!isC2h && !crcErr && pktLen > 14) {
             int rssi = -60;
             if (phySt && drvInfoSz >= 8) {

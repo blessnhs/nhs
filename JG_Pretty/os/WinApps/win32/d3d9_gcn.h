@@ -236,7 +236,7 @@ static void gc_end(EU* e, EO (*out)[4], int left)
         }
         t = e_temp(e, 2);
         for (c = 0; c < 2; c++) gc_op2(e, k->exf[i] ? 0x2E : 0x2F, -1, t + c, out[i][c * 2], gc_v(e, out[i][c * 2 + 1]), 0);
-        gc_w(e, 0xF800040F | last | (u32)i << 4); gc_w(e, (u32)t | (u32)t << 8 | (u32)(t + 1) << 16 | (u32)(t + 1) << 24);
+        gc_w(e, 0xF800040F | last | (u32)i << 4); gc_w(e, (u32)t | (u32)(t + 1) << 8);   // two halves in each register: only the first two places count
     }
     gc_w(e, 0xBF810000);
     e->high = high;

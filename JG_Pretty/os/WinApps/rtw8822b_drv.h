@@ -74,6 +74,9 @@ typedef struct {
     DWORD drvTxSeq;
     DWORD drvTxSn;
 
+    DWORD txAcked;      /* management frames the other side has received, and those without an answer */
+    DWORD txLost;
+
     DWORD ctrlReadOk;
     DWORD ctrlReadFail;
     DWORD ctrlWriteOk;
@@ -90,6 +93,12 @@ typedef void (*rtw_rx_frame_cb)(void* user, const BYTE* frame80211, DWORD len, i
 /* Initialize RTL8822BU power-on, eFuse, FW download, MAC, BB/RF tables, and set initial channel */
 int rtw8822b_init_stage2(RTW_USB_CTX* ctx, const BYTE* fwData, DWORD fwSize,
                          rtw_log_cb logFn, void* logUser);
+
+/* Everything again from power-off, with the firmware of the last start. < 0: the adapter does not start */
+int rtw8822b_restart(RTW_USB_CTX* ctx);
+
+/* Writes the state of the transmitter to the log */
+void rtw8822b_log_state(RTW_USB_CTX* ctx);
 
 /* Switch RF+BB+MAC channel (band 2.4GHz 1..14, 5GHz 36..165, bw: 0=20M) */
 void rtw8822b_set_channel(RTW_USB_CTX* ctx, BYTE channel, BYTE bw, BYTE priChanIdx);

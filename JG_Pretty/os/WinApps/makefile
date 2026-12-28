@@ -242,6 +242,8 @@ rtw8822b_drv.obj: rtw8822b_drv.c rtw8822b_drv.h rtw8822b_tables.h
 wifi_wpa2.obj: wifi_wpa2.c wifi_wpa2.h rtw8822b_drv.h
 	$(CLANG) $(CFLAGS) -O2 -c -o $@ $<
 
+wifimgr.obj: wifimgr.c wifi_wpa2.h rtw8822b_drv.h
+
 wifimgr/wifimgr.exe: wifimgr.obj rtw8822b_drv.obj wifi_wpa2.obj kernel32.lib user32.lib gdi32.lib comdlg32.lib msvcrt.lib
 	@mkdir -p $(dir $@)
 	$(LLD_LINK) /subsystem:windows /nodefaultlib /entry:WinMainCRTStartup /opt:ref /out:$@ $^

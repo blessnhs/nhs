@@ -1328,6 +1328,7 @@ static void log_attempt(WIFI_SUPP_CTX* ctx, const char* step)
              (unsigned)ctx->targetCh, ap ? ap->rssiDbm : 0, ctx->useHt, (unsigned)ctx->groupCipher,
              (unsigned)ctx->seenAir, (unsigned)ctx->seenAp, (unsigned)ctx->seenMe, (unsigned)ctx->sendFail);
     supp_log(ctx, msg);
+    rtw8822b_log_state(ctx->hw);
 }
 
 /* What this program cannot do ends in silence or a refusal: say it instead. NULL: nothing known against it */
@@ -1438,7 +1439,9 @@ int wifi_connect_ap(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE* optBssid,
         snprintf(msg, sizeof(msg), "[MLME] Retrying connection (%d/3)...", attempt + 1);
         supp_log(ctx, msg);
         if (!ctx->authOk && ctx->failReason == 0) {
-            /* No answer at all: the AP may have changed its channel since the scan */
+            /* No answer at all: the transmitter may have started badly, or the AP may have changed
+             * its channel since the scan */
+            if (rtw8822b_restart(ctx->hw) < 0) break;
             wifi_scan_channels(ctx, ctx->targetSsid);
             const RTW_BSS_INFO* b = find_bss_by_ssid(ctx, ctx->targetSsid);
             if (b) {
@@ -1471,6 +1474,7 @@ static int wifi_connect_attempt(WIFI_SUPP_CTX* ctx)
     ctx->m1Done     = 0;
     ctx->m3Done     = 0;
     ctx->failReason = 0;
+    ctx->hw->txAcked = ctx->hw->txLost = 0;
     ctx->seenAir = ctx->seenAp = ctx->seenMe = ctx->sendFail = 0;
 
     rtw8822b_set_channel(ctx->hw, ctx->targetCh, 0, 1);

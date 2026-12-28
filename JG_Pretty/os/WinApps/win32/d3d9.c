@@ -1276,7 +1276,7 @@ static u32 STD i_Monitor(OBJ* o, u32 a) { (void)o; (void)a; return 0x10001; }
 // Before anything is shown: a small picture whose result is known. If the graphics unit draws it wrong, the processor draws
 static void g9_check(void)
 {
-    static u32 px[3][32 * 32], got[2]; static PICTURE p[3]; int i, k, x, y, bad = 0;
+    static u32 px[3][32 * 32], got[2][2][3], num[2][2]; static PICTURE p[3]; int i, k, x, y, bad = 0;
     for (i = 0; i < 3; i++)
     {
         IMG* m = &p[i].img[0][0];
@@ -1308,11 +1308,23 @@ static void g9_check(void)
         gpu_flush();
         if ((int)g9.cpuParts != k) bad = 5000;
         g9_tocpu(&p[i]);
-        for (y = 0; y < 32; y++) for (x = 0; x < 32; x++) if (px[i][y * 32 + x] != (x >= 8 && y >= 4 ? px[0][y * 32 + x] : 0x40FF8020)) { if (!bad++) { got[0] = (u32)(i << 16 | y << 8 | x); got[1] = px[i][y * 32 + x]; } }
+        for (y = 0; y < 32; y++) for (x = 0; x < 32; x++)
+        {
+            int in = x >= 8 && y >= 4; u32 want = in ? px[0][y * 32 + x] : 0x40FF8020, is = px[i][y * 32 + x], *t = got[i - 1][in];
+            if (is == want) continue;
+            if (!num[i - 1][in]++) { t[0] = (u32)(y << 8 | x); t[1] = is; t[2] = want; }
+            bad++;
+        }
     }
     if (g9.on && bad)
     {
-        log_hex("d3d9: first check of the graphics unit, wrong points ", (u32)bad); log_hex("  first at ", got[0]); log_hex("  colour ", got[1]);
+        log_hex("d3d9: first check of the graphics unit, wrong points ", (u32)bad); 
+        for (i = 0; i < 4; i++) if (num[i >> 1][i & 1])                         // which target, cleared or drawn part, first wrong point
+        {
+            u32* t = got[i >> 1][i & 1];
+            log_hex(i & 2 ? (i & 1 ? "  rows, picture: " : "  rows, cleared: ") : i & 1 ? "  tiles, picture: " : "  tiles, cleared: ", num[i >> 1][i & 1]);
+            log_hex("    first at (row, column) ", t[0]); log_hex("    is ", t[1]); log_hex("    should be ", t[2]);
+        }
         g9_stop("wrong picture");
     }
     for (i = 0; i < 3; i++) g9_free(&p[i]);
