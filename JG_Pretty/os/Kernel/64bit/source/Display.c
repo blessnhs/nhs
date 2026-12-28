@@ -402,6 +402,41 @@ void Display_GetMonitorArea( int iX, int iY, RECT* pstArea )
 }
 
 /**
+ *  마우스 커서를 모니터 안에 두기
+ *
+ *  기능   : 모니터의 크기가 다르거나 한 대가 세로면, 옆 모니터가 없는 높이가 있다. 그 높이에서 옆 모니터 쪽으로
+ *           나가면 옆 모니터의 가장 가까운 자리로 넘어가고, 그 밖에는 가장 가까운 모니터의 끝에 멈춘다
+ *  입력   : iFromX (int) - 움직이기 전의 X
+ *           iFromY (int) - 움직이기 전의 Y
+ *           piX (int*) - 가려는 X
+ *           piY (int*) - 가려는 Y
+ *  출력   : piX, piY - 고친 자리
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → MoveCursor() → Display_ClampCursor()
+ *  호출하는 곳 : MoveCursor()
+ *  호출하는 함수 : Display_GetMonitorArea(), IsInRectangle()
+ */
+void Display_ClampCursor( int iFromX, int iFromY, int* piX, int* piY )
+{
+    RECT r;
+    Display_GetMonitorArea( *piX, *piY, &r );
+    if( GetWindowManager()->bScaledDisplay && gs_stLayout.iMode == DISPLAY_EXTEND && gs_iCount > 1 )
+    {
+        const RECT* a = &gs_vstOutput[ 0 ].stSource;
+        const RECT* b = &gs_vstOutput[ 1 ].stSource;
+        if( IsInRectangle( b, iFromX, iFromY ) ) { const RECT* t = a; a = b; b = t; }
+        // a = 지금 있는 모니터, b = 옆 모니터. 맞닿은 변을 넘었는지 본다
+        if( IsInRectangle( a, iFromX, iFromY ) && !IsInRectangle( a, *piX, *piY ) &&
+            ( ( b->iX1 > a->iX2 && *piX > a->iX2 ) || ( b->iX2 < a->iX1 && *piX < a->iX1 ) ||
+              ( b->iY1 > a->iY2 && *piY > a->iY2 ) || ( b->iY2 < a->iY1 && *piY < a->iY1 ) ) ) r = *b;
+    }
+    if( *piX < r.iX1 ) *piX = r.iX1;
+    else if( *piX > r.iX2 ) *piX = r.iX2;
+    if( *piY < r.iY1 ) *piY = r.iY1;
+    else if( *piY > r.iY2 ) *piY = r.iY2;
+}
+
+/**
  *  모니터 밖으로 나간 창을 안으로 옮기기
  *
  *  기능   : 창의 가운데에서 가장 가까운 모니터 안으로 옮긴다. 주 모니터에서는 작업 표시줄도 피한다
@@ -617,10 +652,14 @@ BOOL Display_SetLayout( const DISPLAYLAYOUT* pstLayout )
     }
     wm->pstVideoMemory = ( COLOR* ) wm->qwVideoMemoryAddress;
 
+    // 복사할 때 한 대만 세로로 서 있으면 비율을 지킬 때 위아래가 많이 남는다. 늘려서 꽉 채운다
+    // [비트] 회전 값의 홀짝이 다르면 한 대만 세로다
+    BOOL bTurned = l.iMode == DISPLAY_DUPLICATE && ( ( l.viRotation[ 0 ] ^ l.viRotation[ 1 ] ) & 1 );
+
     b->bOn = FALSE;
     SetupOutput( a, l.viRotation[ iMain ], 0, 0, w, h, FALSE );
     if( bOther ) SetupOutput( b, l.viRotation[ iOther ], stOther.iX1, stOther.iY1,
-                              GetRectangleWidth( &stOther ), GetRectangleHeight( &stOther ), TRUE );
+                              GetRectangleWidth( &stOther ), GetRectangleHeight( &stOther ), !bTurned );
     if( gs_iCount > 1 ) Blacken( b );
     gs_stLayout = l;
 

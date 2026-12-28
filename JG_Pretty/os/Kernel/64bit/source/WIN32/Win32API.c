@@ -6659,6 +6659,26 @@ static int WIN32_ABI w32_JG_IdentifyDisplays(void)
 }
 
 /**
+ *  앱의 기록을 JGOSDBG.LOG에 남기기
+ *
+ *  기능   : 글자가 아닌 것은 빈칸으로 바꾸고 200바이트까지만 남긴다
+ *  입력   : s (const char*) - 남길 글
+ *  반환   : 없음
+ *  콜스택 : Win32 앱 → GetProcAddress("JG_DebugLog") → w32_JG_DebugLog()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : DebugLog_Write()
+ */
+static void WIN32_ABI w32_JG_DebugLog(const char* s)
+{
+    char v[201];
+    int n = 0;
+    if (!s) return;
+    for (; s[n] && n < 200; n++) v[n] = (BYTE)s[n] < 32 ? ' ' : s[n];
+    v[n] = 0;
+    DebugLog_Write("APP", "%s", v);
+}
+
+/**
  *  PCI와 USB 장치 목록 만들기
  *
  *  기능   : 장치마다 제조사/제품 번호, 종류, 위치, 드라이버 상태를 채운다.
@@ -10306,6 +10326,7 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_GetDisplayLayout",       (void*)w32_JG_GetDisplayLayout },
     { "JG_SetDisplayLayout",       (void*)w32_JG_SetDisplayLayout },
     { "JG_IdentifyDisplays",       (void*)w32_JG_IdentifyDisplays },
+    { "JG_DebugLog",               (void*)w32_JG_DebugLog },
     { "JG_GetVolumes",             (void*)w32_JG_GetVolumes },
     { "JG_GetDisk",                (void*)w32_JG_GetDisk },
     { "JG_DiskGuard",              (void*)w32_JG_DiskGuard },

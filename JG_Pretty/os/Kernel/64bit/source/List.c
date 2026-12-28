@@ -155,6 +155,8 @@ void* RemoveList( LIST* pstList, QWORD qwID )
             else if( pstLink == pstList->pvTail )
             {
                 pstList->pvTail = pstPreviousLink;
+                // 앞의 데이터가 빠진 데이터를 계속 가리키면, 그 자리를 다시 쓸 때 리스트가 고리가 된다
+                pstPreviousLink->pvNext = NULL;
             }
             else
             {

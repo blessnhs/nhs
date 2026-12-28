@@ -3942,7 +3942,7 @@ void DrawScreenRectangle( int iX1, int iY1, int iX2, int iY2, COLOR stColor )
  *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor()
  *           또는 Win32 앱 → [gs_vGuiExports] w32_SetCursorPos() → MoveCursor()
  *  호출하는 곳 : ProcessSystemCall(), w32_SetCursorPos(), StartWindowManager(), ProcessMouseData()
- *  호출하는 함수 : Lock(), Unlock(), SetRectangleData(), RedrawWindowByArea(), IsRectangleOverlapped(), DrawCursor()
+ *  호출하는 함수 : Display_ClampCursor(), Lock(), Unlock(), SetRectangleData(), RedrawWindowByArea(), IsRectangleOverlapped(), DrawCursor()
  */
 void MoveCursor( int iX, int iY )
 {
@@ -3950,12 +3950,8 @@ void MoveCursor( int iX, int iY )
 
     // 마우스 커서가 화면을 벗어나지 못하도록 보정. 모니터의 크기가 다르면 화면 밖의 빈 곳이 있으므로
     // 어느 모니터에도 없는 자리면 가장 가까운 모니터의 끝으로 옮긴다
-    RECT stMonitor;
-    Display_GetMonitorArea( iX, iY, &stMonitor );
-    if( iX < stMonitor.iX1 ) iX = stMonitor.iX1;
-    else if( iX > stMonitor.iX2 ) iX = stMonitor.iX2;
-    if( iY < stMonitor.iY1 ) iY = stMonitor.iY1;
-    else if( iY > stMonitor.iY2 ) iY = stMonitor.iY2;
+    // (옆 모니터 쪽으로 나갔으면 옆 모니터로 넘긴다)
+    Display_ClampCursor( gs_stWindowManager.iMouseX, gs_stWindowManager.iMouseY, &iX, &iY );
 
     // 동기화 처리
     Lock( &( gs_stWindowManager.stLock ) );

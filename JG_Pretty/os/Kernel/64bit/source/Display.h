@@ -48,6 +48,7 @@ void Display_Save( void );                                  // 지금 배치를 
 void Display_ApplySaved( void );                            // 설정 파일을 읽은 뒤 한 번
 void Display_Flush( const RECT* pstArea );                  // 바뀐 곳을 모니터로 보낸다
 void Display_GetMonitorArea( int iX, int iY, RECT* pstArea );   // 그 자리의 (없으면 가장 가까운) 모니터
+void Display_ClampCursor( int iFromX, int iFromY, int* piX, int* piY );    // 마우스 커서를 모니터 안에 두고, 옆 모니터로 넘긴다
 void Display_PaintSecondBackground( void );
 void Display_Identify( void );                              // 모니터마다 번호를 잠깐 보인다
 

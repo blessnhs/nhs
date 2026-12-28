@@ -557,6 +557,7 @@ static void parse_beacon_or_probe(WIFI_SUPP_CTX* ctx, const BYTE* frame, DWORD l
     BYTE dsCh = ctx->hw->curChannel;
     char ssid[34] = {0};
     int hasRsn = 0, hasWpa1 = 0, ht = 0;
+    BYTE group = 0, ccmp = 0, psk = 0, mfp = 0;
     WORD htCap = 0;
     BYTE htMcs[4] = {0}, dtim = 0;
     int sec = (capab & 0x0010U) ? WIFI_SEC_WPA2_PSK : WIFI_SEC_OPEN;
@@ -584,6 +585,17 @@ static void parse_beacon_or_probe(WIFI_SUPP_CTX* ctx, const BYTE* frame, DWORD l
         } else if (eid == 48 && elen >= 8) {
             hasRsn = 1;
             sec = WIFI_SEC_WPA2_PSK;
+            group = val[5];
+            for (DWORD at = 6, list = 0; list < 2 && at + 2 <= elen; list++) {  /* ciphers, then kinds of login */
+                DWORD n = rd16_le(val + at);
+                at += 2;
+                for (; n && at + 4 <= elen; n--, at += 4) {
+                    if (val[at] != 0x00 || val[at + 1] != 0x0F || val[at + 2] != 0xAC) continue;
+                    if (!list && val[at + 3] == 4) ccmp = 1;
+                    if (list && val[at + 3] == 2)  psk = 1;
+                }
+                if (list && at + 2 <= elen) mfp = (BYTE)((rd16_le(val + at) >> 6) & 1);
+            }
             /* Check AKM suites if long enough */
             if (elen >= 14) {
                 WORD pwCnt = rd16_le(val + 6);
@@ -606,12 +618,12 @@ static void parse_beacon_or_probe(WIFI_SUPP_CTX* ctx, const BYTE* frame, DWORD l
         }
         off += 2 + elen;
     }
-    (void)hasWpa1;
     RTW_BSS_INFO* b = upsert_bss(ctx, ssid, bssid, dsCh, rssi, sec, capab, hasRsn, ht == 3);
     if (!b) return;
     b->htCap = htCap;
     memcpy(b->htMcs, htMcs, 4);
     b->beaconInt = rd16_le(frame + 32);
+    b->rsnGroup = group; b->rsnCcmp = ccmp; b->rsnPsk = psk; b->rsnMfp = mfp; b->wpa1 = (BYTE)hasWpa1;
     if (dtim) b->dtim = dtim;       /* only beacons carry it */
 }
 
@@ -698,6 +710,7 @@ static void send_eapol_m2(WIFI_SUPP_CTX* ctx)
     /* IV, RSC, ID = 0 */
     wr16_be(eapol + 97, 22); /* Key Data Len */
     memcpy(eapol + 99, rsnie, 22);
+    eapol[99 + 7] = ctx->groupCipher;   /* the same as in the association request */
 
     BYTE mic[20];
     hmac_sha1(ctx->kck, 16, eapol, 4 + bodyLen, mic);
@@ -999,6 +1012,11 @@ static void on_rx_80211_cb(void* user, const BYTE* frame, DWORD len, int rssi, i
         return;
     }
     if (!ctx || len < 24) return;
+    ctx->seenAir++;
+    if (memcmp(frame + 10, ctx->bssid, 6) == 0) {
+        ctx->seenAp++;
+        if (memcmp(frame + 4, ctx->staMac, 6) == 0) ctx->seenMe++;
+    }
 
     BYTE fc0 = frame[0];
     BYTE fc1 = frame[1];
@@ -1242,7 +1260,7 @@ static void send_auth_req(WIFI_SUPP_CTX* ctx)
     wr16_le(pkt + 26, 0x0001); /* Seq 1 */
     wr16_le(pkt + 28, 0x0000); /* Status 0 */
     BYTE rate = (ctx->targetCh <= 14) ? DESC_RATE1M : DESC_RATE6M;
-    rtw8822b_tx_80211(ctx->hw, pkt, 30, QSEL_MGMT, rate, 0);
+    if (rtw8822b_tx_80211(ctx->hw, pkt, 30, QSEL_MGMT, rate, 0) < 0) ctx->sendFail++;
 }
 
 static void send_assoc_req(WIFI_SUPP_CTX* ctx)
@@ -1280,6 +1298,7 @@ static void send_assoc_req(WIFI_SUPP_CTX* ctx)
     }
     if (ctx->targetSec == WIFI_SEC_WPA2_PSK) {
         memcpy(pkt + p, rsnie, 22);
+        pkt[p + 7] = ctx->groupCipher;
         p += 22;
     }
     if (ctx->useHt) {
@@ -1293,10 +1312,35 @@ static void send_assoc_req(WIFI_SUPP_CTX* ctx)
     }
 
     BYTE rate = (ctx->targetCh <= 14) ? DESC_RATE1M : DESC_RATE6M;
-    rtw8822b_tx_80211(ctx->hw, pkt, p, QSEL_MGMT, rate, 0);
+    if (rtw8822b_tx_80211(ctx->hw, pkt, p, QSEL_MGMT, rate, 0) < 0) ctx->sendFail++;
 }
 
 static int wifi_connect_attempt(WIFI_SUPP_CTX* ctx);
+
+/* Says which side stayed silent: nothing on the air, only the access point's own beacons, or answers to us */
+static void log_attempt(WIFI_SUPP_CTX* ctx, const char* step)
+{
+    const RTW_BSS_INFO* ap = NULL;
+    char msg[140];
+    for (int i = 0; i < ctx->scanCount; i++)
+        if (memcmp(ctx->scanList[i].bssid, ctx->bssid, 6) == 0) ap = &ctx->scanList[i];
+    snprintf(msg, sizeof(msg), "[DIAG] %s ch=%u rssi=%d 11n=%d group=%u air=%u ap=%u me=%u sendFail=%u", step,
+             (unsigned)ctx->targetCh, ap ? ap->rssiDbm : 0, ctx->useHt, (unsigned)ctx->groupCipher,
+             (unsigned)ctx->seenAir, (unsigned)ctx->seenAp, (unsigned)ctx->seenMe, (unsigned)ctx->sendFail);
+    supp_log(ctx, msg);
+}
+
+/* What this program cannot do ends in silence or a refusal: say it instead. NULL: nothing known against it */
+static const char* why_not(const RTW_BSS_INFO* b, int sec)
+{
+    if (sec != WIFI_SEC_WPA2_PSK) return NULL;
+    if (!b->hasRsnie)
+        return b->wpa1 ? "[ERR] This access point has only the old WPA. Set it to WPA2 (AES)." : NULL;
+    if (!b->rsnPsk)  return "[ERR] This access point takes only WPA3 or company logins. Set it to WPA2 or WPA2/WPA3.";
+    if (!b->rsnCcmp) return "[ERR] This access point offers only TKIP. Set its encryption to AES.";
+    if (b->rsnMfp)   return "[ERR] This access point requires protected management frames (PMF). Set PMF to optional.";
+    return NULL;
+}
 
 int wifi_connect_ap(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE* optBssid,
                     BYTE channel, int secMode, const char* passphrase)
@@ -1359,6 +1403,11 @@ int wifi_connect_ap(WIFI_SUPP_CTX* ctx, const char* ssid, const BYTE* optBssid,
         for (int i = 0; i < ctx->scanCount; i++)
             if (memcmp(ctx->scanList[i].bssid, ctx->bssid, 6) == 0) ap = &ctx->scanList[i];
         if (ctx->htOff == 1) { memcpy(ctx->htOffAp, ctx->bssid, 6); ctx->htOff = 2; }
+        ctx->groupCipher = (ap && ap->rsnGroup == 2) ? 2 : 4;
+        if (ap && why_not(ap, ctx->targetSec)) {
+            supp_log(ctx, why_not(ap, ctx->targetSec));
+            break;
+        }
         ctx->useHt  = ap && ap->ht && !(ctx->htOff && memcmp(ctx->htOffAp, ctx->bssid, 6) == 0);
         ctx->txFast = ap && ap->rssiDbm >= -62;
         memset(&ctx->hw->link, 0, sizeof(ctx->hw->link));
@@ -1422,6 +1471,7 @@ static int wifi_connect_attempt(WIFI_SUPP_CTX* ctx)
     ctx->m1Done     = 0;
     ctx->m3Done     = 0;
     ctx->failReason = 0;
+    ctx->seenAir = ctx->seenAp = ctx->seenMe = ctx->sendFail = 0;
 
     rtw8822b_set_channel(ctx->hw, ctx->targetCh, 0, 1);
     rtw8822b_set_link_state(ctx->hw, ctx->bssid, 0);
@@ -1449,6 +1499,7 @@ static int wifi_connect_attempt(WIFI_SUPP_CTX* ctx)
         snprintf(msg, sizeof(msg), "[MLME] Authentication timed out/rejected (reason=%d ch=%u).",
                  ctx->failReason, (unsigned)ctx->targetCh);
         supp_log(ctx, msg);
+        log_attempt(ctx, "auth");
         ctx->state = MLME_IDLE;
         return -1;
     }
@@ -1467,6 +1518,7 @@ static int wifi_connect_attempt(WIFI_SUPP_CTX* ctx)
         snprintf(msg, sizeof(msg), "[MLME] Association timed out/rejected (reason=%d ch=%u).",
                  ctx->failReason, (unsigned)ctx->targetCh);
         supp_log(ctx, msg);
+        log_attempt(ctx, "assoc");
         ctx->state = MLME_IDLE;
         return -1;
     }
@@ -1487,6 +1539,7 @@ static int wifi_connect_attempt(WIFI_SUPP_CTX* ctx)
                      "[EAPOL] 4-Way Handshake timed out (m1=%d m3=%d fail=%d ch=%u; verify passphrase).",
                      ctx->m1Done, ctx->m3Done, ctx->failReason, (unsigned)ctx->targetCh);
             supp_log(ctx, msg);
+            log_attempt(ctx, "keys");
             ctx->state = MLME_IDLE;
             return -1;
         }

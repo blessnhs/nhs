@@ -29,6 +29,12 @@ typedef struct {
     BYTE  htMcs[4];
     WORD  beaconInt;
     BYTE  dtim;
+    /* What the access point asks for, 0 without RSN element */
+    BYTE  rsnGroup;     /* cipher for broadcasts: 2 TKIP, 4 AES */
+    BYTE  rsnCcmp;      /* AES for the own frames is offered */
+    BYTE  rsnPsk;       /* a WPA2 password is accepted */
+    BYTE  rsnMfp;       /* only stations with protected management frames */
+    BYTE  wpa1;         /* has the element of the old WPA */
 } RTW_BSS_INFO;
 
 #define WIFI_BA_WIN  64     /* frames */
@@ -85,6 +91,9 @@ typedef struct {
     QWORD rxPnGroup;
     QWORD lastReplayCtr;
     WORD  txSeqNum;
+
+    BYTE    groupCipher;    /* of the access point: 2 TKIP, 4 AES */
+    DWORD   seenAir, seenAp, seenMe, sendFail;      /* frames during one connection attempt */
 
     /* 802.11n */
     int     htOff;          /* 1: do not ask this access point for it (it failed before) */

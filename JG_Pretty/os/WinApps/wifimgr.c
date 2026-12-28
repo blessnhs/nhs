@@ -169,6 +169,10 @@ DLLIMP HANDLE  CreateThread(void* sa, size_t stack, DWORD (*fn)(void*), void* pa
 DLLIMP DWORD   WaitForSingleObject(HANDLE h, DWORD ms);
 DLLIMP void    Sleep(DWORD dwMilliseconds);
 DLLIMP DWORD   GetTickCount(void);
+DLLIMP void*   GetModuleHandleA(const char* name);
+DLLIMP void*   GetProcAddress(void* module, const char* name);
+DLLIMP char*   strchr(const char* s, int c);
+DLLIMP char*   strrchr(const char* s, int c);
 DLLIMP void    ExitProcess(UINT code);
 
 DLLIMP int     JG_BindWinDriver(const char* hwId, const char* devDesc, const char* provider,
@@ -283,7 +287,7 @@ static char          g_stage2State[64] = "Stage-2 Standby";
 /* Wi-Fi Networks & Form Fields */
 static WIFI_NET g_nets[MAX_NETS];
 static int      g_netCount = 0;
-static int      g_selNet = 0;
+static int      g_selNet = -1;
 static int      g_listScroll = 0;
 
 static char     g_editSsid[48] = "";
@@ -367,9 +371,30 @@ static void clamp_log_scroll(void)
     g_logFollowTail = (g_logScroll >= maxS) ? 1 : 0;
 }
 
+/* Also into JGOSDBG.LOG. That file is passed on when something fails, so the name of the network
+ * (between quotes) and addresses with colons are left out. */
+static void add_kernel_log(const char* msg)
+{
+    static void (*write)(const char*);
+    static int looked;
+    if (!looked) { looked = 1; write = (void (*)(const char*))GetProcAddress(GetModuleHandleA("kernel32.dll"), "JG_DebugLog"); }
+    if (!write) return;
+
+    char s[124];
+    s_copy(s, msg, 120);
+    char* first = strchr(s, '\'');
+    char* last  = strrchr(s, '\'');
+    if (first) for (char* p = first + 1; *p && (last == first || p < last); p++) *p = '*';
+#define HEX(c) (((c) >= '0' && (c) <= '9') || ((c) >= 'A' && (c) <= 'F') || ((c) >= 'a' && (c) <= 'f'))
+    for (char* p = s; *p; p++)
+        if (HEX(p[0]) && HEX(p[1]) && ((p[2] == ':' && HEX(p[3])) || (p > s + 1 && p[-1] == ':' && p[-2] == '*'))) p[0] = p[1] = '*';
+    write(s);
+}
+
 static void add_log(const char* msg)
 {
     if (!msg) return;
+    add_kernel_log(msg);
     if (g_logCount < MAX_LOGS)
     {
         s_copy(g_logs[g_logCount++], msg, 120);
@@ -870,31 +895,6 @@ static void scan_usb_adapters(void)
 /* ============================================================================
  * Wi-Fi Profile Persistence (WinApps/wifi_profiles.cfg) & Network List
  * ============================================================================ */
-static void load_default_networks(void)
-{
-    g_netCount = 0;
-    struct { const char* ssid; const char* bssid; int rssi; int ch; int is5g; int sec; } seeds[] = {
-        { "KT_GiGA_5G_Home",     "88:36:6C:A1:24:50", -44, 149, 1, SEC_WPA2_PSK },
-        { "SK_WiFiGIGA_5G",      "00:08:9F:3B:71:12", -52,  36, 1, SEC_WPA2_PSK },
-        { "iptime5G_AC1300",     "70:5D:CC:88:12:B2", -56,  44, 1, SEC_WPA3_SAE },
-        { "Office_Corp_8021X",   "A4:2B:B0:45:99:01", -61,  48, 1, SEC_WPA2_EAP },
-        { "U+Net_2.4G_Guest",    "00:26:66:7E:10:C4", -66,   6, 0, SEC_WPA2_PSK },
-        { "Free_Public_WiFi",    "E8:94:F6:11:22:33", -72,  11, 0, SEC_OPEN     }
-    };
-    int n = (int)(sizeof(seeds) / sizeof(seeds[0]));
-    for (int i = 0; i < n && g_netCount < MAX_NETS; i++)
-    {
-        WIFI_NET* w = &g_nets[g_netCount++];
-        memset(w, 0, sizeof(*w));
-        s_copy(w->ssid, seeds[i].ssid, sizeof(w->ssid));
-        s_copy(w->bssid, seeds[i].bssid, sizeof(w->bssid));
-        w->rssi    = seeds[i].rssi;
-        w->channel = seeds[i].ch;
-        w->is5Ghz  = seeds[i].is5g;
-        w->secType = seeds[i].sec;
-    }
-}
-
 static void save_profiles_to_disk(void)
 {
     char path[96];
@@ -967,7 +967,8 @@ static void load_profiles_from_disk(void)
                             {
                                 int st = f[1][0] - '0';
                                 if (st < 0 || st > 3) st = SEC_WPA2_PSK;
-                                g_nets[found].secType = st;
+                                /* what the access point itself says counts more than an old choice */
+                                if (g_nets[found].channel == 0) g_nets[found].secType = st;
                                 g_nets[found].saved = 1;
                                 if (nf >= 3) s_copy(g_nets[found].identity, f[2], sizeof(g_nets[found].identity));
                                 if (nf >= 4) s_copy(g_nets[found].password, f[3], sizeof(g_nets[found].password));
@@ -1008,6 +1009,23 @@ static void refresh_net_status(void)
     if (hasW && winfo.cfgType == 1 && winfo.ip != 0) g_netInfo = winfo;
     else if (hasD && dinfo.ip != 0) g_netInfo = dinfo;
     else if (hasW) g_netInfo = winfo;
+}
+
+/* The marked line and the name in the connection box must be the same network. Connect uses the box:
+ * a name left over from before the scan made every connection time out. */
+static void show_scan_result(void)
+{
+    g_selNet = -1;
+    g_listScroll = 0;
+    for (int i = 0; i < g_netCount && g_editSsid[0]; i++)
+        if (strcmp(g_nets[i].ssid, g_editSsid) == 0)
+        {
+            g_selNet = i;
+            g_editSec = g_nets[i].secType;
+            return;
+        }
+    for (int i = 0; i < g_netCount; i++)
+        if (g_nets[i].ssid[0]) { select_network(i); return; }
 }
 
 static void do_scan_wifi(void)
@@ -1055,17 +1073,17 @@ static void do_scan_wifi(void)
                             g_nets[b] = tmp;
                         }
                 load_profiles_from_disk();
-                if (g_selNet >= g_netCount) g_selNet = 0;
+                show_scan_result();
                 return;
             }
         }
     }
     load_profiles_from_disk();
-    add_log("[SCAN] Wi-Fi list refreshed (saved profiles + default AC1300 entries).");
+    add_log("[SCAN] No network found.");
 }
 
-/* Only an AP that this adapter has really received is a usable target. The default entries
- * and saved profiles carry placeholder BSSIDs; connecting to those always timed out. */
+/* Only an AP that this adapter has really received is a usable target. Saved profiles
+ * carry no BSSID. */
 static int bssid_in_scan_list(const BYTE bssid[6])
 {
     for (int i = 0; i < g_supp.scanCount; i++)
@@ -1479,6 +1497,8 @@ static void render_ui(HDC winDC)
         add_hit(HIT_NET_BASE + idx, 16, ry, rw, rowH - 4);
     }
 
+    if (g_netCount == 0) draw_text(dc, 24, listTop + 8, "Press [Scan Wi-Fi] to look for networks.", colMuted);
+
     /* Left Pane Scrollbar */
     fill_box(dc, sbX, listTop, sbW, mainH - 38, colInput);
     draw_border(dc, sbX, listTop, sbW, mainH - 38, colBorder);
@@ -1584,13 +1604,17 @@ static void render_ui(HDC winDC)
         snprintf(l1, sizeof(l1), "IF: %s (%s) | IP: %s | Mask: %s",
                  g_netInfo.ifName[0] ? g_netInfo.ifName : g_ifName,
                  g_netInfo.cfgType == 1 ? "DHCP" : "Static", ipS, nmS);
+        /* The kernel gives every adapter a fixed address until a router answers */
+        int noAddress = !g_isConnected && g_netInfo.cfgType != 1;
+        if (noAddress)
+            snprintf(l1, sizeof(l1), "IF: %s | not connected", g_netInfo.ifName[0] ? g_netInfo.ifName : g_ifName);
         snprintf(l2, sizeof(l2), "GW: %s | DNS: %s | RX:%u TX:%u B",
                  gwS, d1S, (unsigned)g_netInfo.rxBytes, (unsigned)g_netInfo.txBytes);
         snprintf(l3, sizeof(l3), "MAC: %02X:%02X:%02X:%02X:%02X:%02X | Tab=Next Field, Enter=Connect",
                  g_netInfo.mac[0], g_netInfo.mac[1], g_netInfo.mac[2],
                  g_netInfo.mac[3], g_netInfo.mac[4], g_netInfo.mac[5]);
-        draw_text(dc, fx + 8, fy + 6,  l1, g_netInfo.ip ? colGreen : colMuted);
-        draw_text(dc, fx + 8, fy + 23, l2, colText);
+        draw_text(dc, fx + 8, fy + 6,  l1, (g_netInfo.ip && !noAddress) ? colGreen : colMuted);
+        if (!noAddress) draw_text(dc, fx + 8, fy + 23, l2, colText);
         if (ipBoxH >= 58) draw_text(dc, fx + 8, fy + 40, l3, colMuted);
     }
 
@@ -1928,7 +1952,6 @@ static LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 void WinMainCRTStartup(void)
 {
     detect_winapps_dir();
-    load_default_networks();
     load_profiles_from_disk();
     if (g_netCount > 0) select_network(0);
 

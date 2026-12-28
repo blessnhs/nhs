@@ -520,6 +520,10 @@ static LRESULT DisplayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     if (row_enabled(row) && pt_in(&g_rcRow[row][i], mx, my))
                     {
                         g_new[g_rowValue[row]] = i;
+                        /* one picture cannot fit a standing and a lying monitor */
+                        snprintf(g_status, sizeof(g_status), "%s",
+                                 g_new[V_MODE] == MODE_DUPLICATE && ((g_new[V_ROT1] ^ g_new[V_ROT2]) & 1)
+                                 ? "복사는 그림을 늘려서 채웁니다. 선명하게 넓게 쓰려면 [확장]" : page_hint());
                         repaint();
                         return 0;
                     }
