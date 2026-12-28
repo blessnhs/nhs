@@ -520,7 +520,7 @@ static BOOL user_folder(char drive, const char* sub, char* out)
  *  내 문서, 바탕 화면 같은 폴더의 경로 얻기
  *
  *  기능   : a[1] = 폴더 번호(CSIDL), a[4] = 경로를 받을 자리(260바이트). 프로그램이 있는 드라이브의 \JGOS_User 아래에 두고, 그 드라이브에 쓸 수
- *           없으면 다른 드라이브를 차례로 해 본다. Windows 폴더와 Program Files를 바라면 "C:\WINDOWS"를 준다.
+ *           없으면 다른 드라이브를 차례로 해 본다. Windows 폴더와 시스템 폴더를 바라면 "C:\WINDOWS"를 준다.
  *  입력   : a (DWORD*) - 32비트 스택에 있는 인자 배열. a[0]이 첫 번째 인자다
  *  반환   : QWORD - 0(S_OK). 자리가 없으면 0x80070057, 만들지 못했으면 0x80004005
  *  콜스택 : 32비트 앱 → [gs_vWoW64WideSigs] h32_SHGetFolderPathA()
