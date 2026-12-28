@@ -7384,6 +7384,26 @@ static int WIN32_ABI w32_JG_SetWallpaperStyle(int style)
 }
 
 /**
+ *  보고 있는 사이트 알려 주기 (웹 브라우저). 사용 시간을 사이트별로 나누는 데 쓴다
+ *
+ *  입력   : host (const char*) - 사이트 주소 (예: "www.youtube.com"). NULL이나 빈 글자면 사이트가 아니다
+ *  반환   : int - 1, Windows 프로그램이 아니면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_SetUsageSite()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : Win32_GetCurrentProcess()
+ */
+static int WIN32_ABI w32_JG_SetUsageSite(const char* host)
+{
+    WIN32_PROCESS* pProc = Win32_GetCurrentProcess();
+    int n = 0;
+    if (!pProc) return 0;
+    // 주소에 쓰는 글자만 받는다
+    while (host && n < (int)sizeof(pProc->usageSite) - 1 && host[n] > ' ' && host[n] < 0x7F) { pProc->usageSite[n] = host[n]; n++; }
+    pProc->usageSite[n] = '\0';
+    return 1;
+}
+
+/**
  *  그림을 바탕화면으로 하기
  *
  *  입력   : bgra (const DWORD*) - 픽셀(0xAARRGGBB)
@@ -10168,6 +10188,7 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_SetWallpaperStyle",      (void*)w32_JG_SetWallpaperStyle },
     { "JG_SetWallpaperPixels",     (void*)w32_JG_SetWallpaperPixels },
     { "JG_GetSystemStats",         (void*)w32_JG_GetSystemStats },
+    { "JG_SetUsageSite",           (void*)w32_JG_SetUsageSite },
     { "JG_EnumTasks",              (void*)w32_JG_EnumTasks },
     { "JG_KillTask",               (void*)w32_JG_KillTask },
     { "JG_ReadDebugLog",           (void*)w32_JG_ReadDebugLog },

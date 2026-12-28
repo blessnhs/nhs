@@ -328,6 +328,7 @@ typedef struct kWindowSnapshotStruct
     QWORD qwWindowID;
     DWORD dwFlags;
     BOOL  bIsTop;
+    QWORD qwTaskID;
     char  vcTitle[ WINDOW_TITLEMAXLENGTH + 1 ];
 } WINDOW_SNAPSHOT;
 

@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-28
+- **사용 시간 표시** (`AppUsage.c/.h`, `PanelPixel.h`, `Panel.c`, `Window.*`, `PELoader.*`, `Win32API.c`, `webbrowser.c`): 화면 왼쪽 위에 켠 뒤의 시간, [+]를 누르면 앱별 시간. 웹 브라우저는 유튜브, 네이버 등 사이트별로 나눔(새 함수 `JG_SetUsageSite`). QEMU에서 확인, 문서 `Doc/JGOS_사용시간_표시.md`
 - **주석 작업 중 찾은 커널 결함 네 가지 수정** (`Graphics.c`, `DynamicMemory.c`, `WIN32/Win32API.*`, `WIN32/Win32GUI.c`, `WIN32/WoW64Gui.c`): QEMU와 호스트 시험에서 수정 전 실패, 수정 후 통과 확인
   - 한글이 화면 영역의 위나 왼쪽에 걸리면 버퍼 앞 메모리를 덮어쓰거나 일부만 그려지던 것
   - `SetEndOfFile`로 파일을 늘릴 때 버퍼를 함께 늘리고, 늘어난 부분과 건너뛰고 쓴 틈을 0으로 채움

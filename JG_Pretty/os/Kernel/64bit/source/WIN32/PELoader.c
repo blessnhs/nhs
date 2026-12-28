@@ -166,6 +166,45 @@ WIN32_PROCESS* Win32_GetCurrentProcess(void)
 }
 
 /**
+ *  태스크가 속한 Windows 프로그램의 실행 파일 이름 얻기 (앱별 사용 시간에 쓴다)
+ *
+ *  입력   : qwTaskID (QWORD) - 태스크 ID
+ *           iExeSize (int) - pcExe의 크기
+ *           iSiteSize (int) - pcSite의 크기
+ *  출력   : pcExe (char*) - 폴더를 뺀 파일 이름
+ *           pcSite (char*) - 웹 브라우저가 보고 있는 사이트, 없으면 빈 글자
+ *  반환   : BOOL - Windows 프로그램이면 TRUE
+ *  콜스택 : (태스크) ApplicationPanelGUITask() → PxTick() → AppUsage_Tick() → UsageIdentify() → Win32_GetTaskApp()
+ *  호출하는 곳 : UsageIdentify()
+ *  호출하는 함수 : LockForSpinLock(), UnlockForSpinLock()
+ */
+BOOL Win32_GetTaskApp(QWORD qwTaskID, char* pcExe, int iExeSize, char* pcSite, int iSiteSize)
+{
+    BOOL bFound = FALSE;
+    if (!gs_bWin32Inited) return FALSE;
+    LockForSpinLock(&gs_stWin32ProcLock);
+    for (int i = 0; i < WIN32_MAX_PROCS && !bFound; i++)
+    {
+        WIN32_PROCESS* p = gs_apWin32Procs[i];
+        if (!p || !p->used) continue;
+        bFound = p->qwTaskID == qwTaskID;
+        for (int t = 0; t < WIN32_MAX_THREADS && !bFound; t++)
+            bFound = p->threads[t].used && !p->threads[t].exited && p->threads[t].qwTaskID == qwTaskID;
+        if (!bFound) continue;
+        const char* name = p->exePath;
+        for (const char* q = p->exePath; *q; q++) if (*q == '/' || *q == '\\') name = q + 1;
+        int n = 0;
+        while (n < iExeSize - 1 && name[n]) { pcExe[n] = name[n]; n++; }
+        pcExe[n] = '\0';
+        n = 0;
+        while (n < iSiteSize - 1 && n < (int)sizeof(p->usageSite) && p->usageSite[n]) { pcSite[n] = p->usageSite[n]; n++; }
+        pcSite[n] = '\0';
+    }
+    UnlockForSpinLock(&gs_stWin32ProcLock);
+    return bFound;
+}
+
+/**
  *  프로그램의 메시지 큐 끝에 메시지 하나 넣기
  *
  *  기능   : 큐가 가득 차 있으면 새 메시지를 버린다.

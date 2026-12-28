@@ -1821,7 +1821,7 @@ static int FindDesktopButtonAt( int mx, int my )
  *  반환   : BOOL - 처리한 것이 있으면 TRUE
  *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent()
  *  호출하는 곳 : ApplicationPanelGUITask()
- *  호출하는 함수 : GetBackgroundWindowID(), ReceiveEventFromWindowQueue(), FindDesktopButtonAt(), DrawDesktopLauncherButton(), CloseStartMenu(), Panel_IsPixel(), PxMoves(), GetTickCount(), PxLaunchSoon(), LaunchProgram(), Sleep()
+ *  호출하는 함수 : GetBackgroundWindowID(), ReceiveEventFromWindowQueue(), FindDesktopButtonAt(), DrawDesktopLauncherButton(), CloseStartMenu(), PxUsageClick(), Panel_IsPixel(), PxMoves(), GetTickCount(), PxLaunchSoon(), LaunchProgram(), Sleep()
  */
 static BOOL ProcessDesktopWindowEvent( void )
 {
@@ -1858,6 +1858,7 @@ static BOOL ProcessDesktopWindowEvent( void )
                 g_vdwMouseDiag[ 5 ]++;
 
                 CloseStartMenu();
+                if( PxUsageClick( mx, my ) ) break;
                 int hit = FindDesktopButtonAt( mx, my );
                 if( hit != -1 )
                 {

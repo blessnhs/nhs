@@ -191,6 +191,8 @@ DLLIMP DWORD   GetFileSize(HANDLE h, DWORD* hi);
 DLLIMP DWORD   GetLogicalDrives(void);
 DLLIMP DWORD   GetTickCount(void);
 DLLIMP HANDLE  CreateThread(void* sec, size_t stack, DWORD (*start)(void*), void* arg, DWORD flags, DWORD* id);
+DLLIMP void*   GetModuleHandleA(const char* name);
+DLLIMP void*   GetProcAddress(void* module, const char* name);
 DLLIMP void    GetLocalTime(SYSTEMTIME* st);
 DLLIMP void    Sleep(DWORD ms);
 DLLIMP const char* GetCommandLineA(void);
@@ -9985,12 +9987,29 @@ static void load_webtoon_dispatch(TAB_STATE* t, const char* fullUrl)
 /* ============================================================================
  * Navigation & History
  * ============================================================================ */
+/* tells the desktop which site is shown, it counts the time of use of every site. Not for private tabs. */
+static void usage_site(const TAB_STATE* t)
+{
+    static int (*setSite)(const char*) = 0;
+    static int asked = 0;
+    char host[64];
+    int n = 0;
+    if (!asked) { asked = 1; setSite = (int (*)(const char*))GetProcAddress(GetModuleHandleA("kernel32.dll"), "JG_SetUsageSite"); }
+    if (!setSite) return;       /* an older kernel */
+    const char* p = s_istarts(t->url, "https://") ? t->url + 8 : s_istarts(t->url, "http://") ? t->url + 7 : "";
+    if (t->isPrivate) p = "";
+    while (n < 63 && p[n] && p[n] != '/' && p[n] != ':' && p[n] != '?' && p[n] != '#') { host[n] = p[n]; n++; }
+    host[n] = 0;
+    setSite(host);
+}
+
 static void sync_url_bar_from_active(void)
 {
     if (g_tabCount <= 0) return;
     TAB_STATE* t = g_tabs[g_activeTab];
     s_copy(g_urlEdit, t->url, sizeof(g_urlEdit));
     g_urlEditLen = (int)strlen(g_urlEdit);
+    usage_site(t);
     char wt[128];
     snprintf(wt, sizeof(wt), "%s%s - JG Mini Web Browser Pro v7", t->isPrivate ? "[Private] " : "", t->title);
     SetWindowTextA(g_hwnd, wt);

@@ -10,11 +10,12 @@
 // The desktop of the "pixel adventure" theme, a part of Panel.c:
 // a forest with a big event window, the programs stand on floating islands, everything moves a little.
 #include "PixelArt.h"
+#include "AppUsage.h"
 
 #define PXCARD_MAXW     180
 #define PXCARD_MAXH     150
 #define PXHUD_W         292
-#define PXHUD_H         76
+#define PXHUD_H         92
 #define PXHUD_X         10
 #define PXHUD_Y         10
 #define PXTICK_MS       66
@@ -255,6 +256,208 @@ static void PxStatus( PXBUF* b, int x, int y, int w )
     PxTextCenter( b, x + ( 62 + w ) / 2, y + 35, RGB( 255, 255, 255 ), RGB( 24, 30, 64 ), line );
 }
 
+// =============================================================================
+// Time of use: a line below the bars and, after a click on [+], the time of every program
+// =============================================================================
+#define PXUSAGE_H       26
+#define PXUSAGE_ROW     24
+#define PXUSAGE_HEAD    40
+#define PXUSAGE_ROWS    10
+static QWORD  gs_qwUsageWindow = WINDOW_INVALIDID;
+static COLOR* gs_pstUsage = NULL;
+static int    gs_iUsageH = 0;
+
+/**
+ *  사용 시간 줄의 자리 (바탕화면 창 안)
+ *
+ *  입력   : 없음
+ *  출력   : pstArea (RECT*) - 영역
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent() → PxUsageArea()
+ *  호출하는 곳 : PxUsageClick(), PxUsageToggle(), PxUsageDesktop()
+ *  호출하는 함수 : Panel_IsPixel(), SetRectangleData()
+ */
+static void PxUsageArea( RECT* pstArea )
+{
+    int y = PXHUD_Y + ( Panel_IsPixel() ? PXHUD_H - PXUSAGE_H - 2 : 0 );
+    SetRectangleData( PXHUD_X + 2, y, PXHUD_X + PXHUD_W - 5, y + PXUSAGE_H - 1, pstArea );
+}
+
+/**
+ *  사용 시간 줄 그리기: 켠 뒤의 시간과 [+] 단추
+ *
+ *  입력   : b (PXBUF*) - 그릴 그림
+ *           x (int) - 가로 위치
+ *           y (int) - 세로 위치
+ *           w (int) - 가로 크기
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxDrawHud() → PxUsageRow()
+ *  호출하는 곳 : PxDrawHud(), PxUsageDesktop()
+ *  호출하는 함수 : Px_Button(), Px_Fill(), AppUsage_Format(), AppUsage_TotalMs(), sprintf(), PxText()
+ */
+static void PxUsageRow( PXBUF* b, int x, int y, int w )
+{
+    char vcTime[ 16 ], line[ 48 ];
+    int bx = x + w - 30, cy = y + PXUSAGE_H / 2;
+    Px_Button( b, x, y, x + w - 1, y + PXUSAGE_H - 1, RGB( 72, 80, 140 ), FALSE );
+    Px_Button( b, bx, y, x + w - 1, y + PXUSAGE_H - 1, RGB( 88, 180, 92 ), FALSE );
+    Px_Fill( b, bx + 9, cy - 2, bx + 20, cy - 1, RGB( 255, 255, 255 ) );
+    if( gs_qwUsageWindow == WINDOW_INVALIDID ) Px_Fill( b, bx + 14, cy - 7, bx + 15, cy + 4, RGB( 255, 255, 255 ) );
+    AppUsage_Format( AppUsage_TotalMs(), vcTime );
+    sprintf( line, "사용 시간  %s", vcTime );
+    PxText( b, x + 12, y + 4, RGB( 255, 255, 255 ), RGB( 30, 34, 72 ), line );
+}
+
+/**
+ *  앱별 사용 시간 목록 그리기. 앱이 늘면 창도 길어진다
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxUsageDraw()
+ *  호출하는 곳 : PxUsageToggle(), PxTick()
+ *  호출하는 함수 : AppUsage_GetList(), GetWindowArea(), ResizeWindow(), Px_Fill(), Px_Frame(), PxText(), Px_Sprite(), AppUsage_Format(), PxPut()
+ */
+static void PxUsageDraw( void )
+{
+    static APPUSAGE s_vst[ PXUSAGE_ROWS ];
+    char vcTime[ 16 ];
+    int iNow, n = AppUsage_GetList( s_vst, PXUSAGE_ROWS, &iNow );
+    if( gs_qwUsageWindow == WINDOW_INVALIDID || gs_pstUsage == NULL ) return;
+    int h = PXUSAGE_HEAD + ( n + 1 ) * PXUSAGE_ROW + 16;
+    if( h != gs_iUsageH )
+    {
+        RECT rc;
+        if( GetWindowArea( gs_qwUsageWindow, &rc ) == FALSE ||
+            ResizeWindow( gs_qwUsageWindow, rc.iX1, rc.iY1, PXHUD_W, h ) == FALSE ) return;
+        gs_iUsageH = h;
+    }
+    PXBUF b = { gs_pstUsage, PXHUD_W, h };
+    COLOR stText = RGB( 48, 54, 92 ), stBack = RGB( 212, 224, 240 );
+    Px_Fill( &b, 0, 0, b.w - 1, b.h - 1, RGB( 48, 54, 92 ) );
+    Px_Frame( &b, 0, 0, b.w - 1, b.h - 1, stBack );
+    PxText( &b, 16, 14, RGB( 84, 76, 180 ), COLOR_TRANSPARENT, "켠 뒤 앱별 사용 시간" );
+    Px_Button( &b, b.w - 42, 10, b.w - 13, 34, RGB( 226, 84, 92 ), FALSE );
+    Px_Fill( &b, b.w - 33, 20, b.w - 22, 21, RGB( 255, 255, 255 ) );
+    for( int i = 0 ; i <= n ; i++ )
+    {
+        int y = PXUSAGE_HEAD + i * PXUSAGE_ROW + ( i == n ? 4 : 0 );
+        COLOR stRow = i == iNow ? RGB( 255, 232, 150 ) : stBack;       // the program in front
+        if( i == n ) Px_Fill( &b, 14, y - 2, b.w - 15, y - 1, RGB( 130, 142, 180 ) );
+        else if( i == iNow ) Px_Fill( &b, 12, y, b.w - 13, y + PXUSAGE_ROW - 2, stRow );
+        if( i < n ) Px_Sprite( &b, s_vst[ i ].iIcon, 18, y + 3, 1, 0 );
+        PxText( &b, i < n ? 42 : 18, y + 4, stText, COLOR_TRANSPARENT, i < n ? s_vst[ i ].vcName : "모두" );
+        AppUsage_Format( i < n ? s_vst[ i ].qwMs : AppUsage_TotalMs(), vcTime );
+        int x = b.w - 18 - strlen( vcTime ) * FONT_ENGLISHWIDTH;
+        Px_Fill( &b, x - 6, y + 2, b.w - 14, y + PXUSAGE_ROW - 3, stRow );      // a long name ends here
+        PxText( &b, x, y + 4, stText, COLOR_TRANSPARENT, vcTime );
+    }
+    PxPut( gs_qwUsageWindow, &b, 0, 0 );
+}
+
+/**
+ *  다른 테마의 바탕화면에 사용 시간 줄만 그리기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxUsageDesktop()
+ *  호출하는 곳 : PxUsageToggle(), PxTick()
+ *  호출하는 함수 : PxUsageArea(), IsWindowAreaCovered(), PxUsageRow(), PxPut()
+ */
+static void PxUsageDesktop( void )
+{
+    RECT rc;
+    PXBUF b = { gs_vstHud, PXHUD_W - 6, PXUSAGE_H };
+    PxUsageArea( &rc );
+    if( IsWindowAreaCovered( GetBackgroundWindowID(), &rc ) ) return;
+    Px_Fill( &b, 0, 0, b.w - 1, b.h - 1, RGB( 30, 34, 72 ) );
+    PxUsageRow( &b, 0, 0, b.w );
+    PxPut( GetBackgroundWindowID(), &b, rc.iX1, rc.iY1 );
+}
+
+static void PxDrawHud( void );
+/**
+ *  앱별 사용 시간 목록 닫기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxUsageClose()
+ *  호출하는 곳 : PxUsageToggle()
+ *  호출하는 함수 : DeleteWindow(), FreeMemory()
+ */
+static void PxUsageClose( void )
+{
+    if( gs_qwUsageWindow == WINDOW_INVALIDID ) return;
+    DeleteWindow( gs_qwUsageWindow );
+    gs_qwUsageWindow = WINDOW_INVALIDID;
+    if( gs_pstUsage != NULL ) FreeMemory( gs_pstUsage );
+    gs_pstUsage = NULL;
+}
+
+/**
+ *  앱별 사용 시간 목록 열고 닫기. 다른 창 위에 떠 있고 키보드 입력은 가져가지 않는다
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent() → PxUsageClick() → PxUsageToggle()
+ *  호출하는 곳 : PxUsageClick(), PxUsageEvents()
+ *  호출하는 함수 : PxUsageClose(), AllocateMemory(), PxUsageArea(), CreateWindow(), PxUsageDraw(), ShowWindow(), PxDrawHud(), PxUsageDesktop()
+ */
+static void PxUsageToggle( void )
+{
+    if( gs_qwUsageWindow != WINDOW_INVALIDID ) PxUsageClose();
+    else
+    {
+        RECT rc;
+        int iMaxH = PXUSAGE_HEAD + ( PXUSAGE_ROWS + 1 ) * PXUSAGE_ROW + 16;
+        gs_pstUsage = ( COLOR* ) AllocateMemory( PXHUD_W * iMaxH * sizeof( COLOR ) );
+        if( gs_pstUsage == NULL ) return;
+        PxUsageArea( &rc );
+        gs_iUsageH = 0;
+        gs_qwUsageWindow = CreateWindow( PXHUD_X, rc.iY2 + 6, PXHUD_W, iMaxH, WINDOW_FLAGS_OVERLAY, "Usage" );
+        if( gs_qwUsageWindow == WINDOW_INVALIDID ) { FreeMemory( gs_pstUsage ); gs_pstUsage = NULL; return; }
+        PxUsageDraw();
+        ShowWindow( gs_qwUsageWindow, TRUE );
+    }
+    if( Panel_IsPixel() ) { Panel_LockDesktop(); PxDrawHud(); Panel_UnlockDesktop(); }
+    else PxUsageDesktop();
+}
+
+/**
+ *  바탕화면을 누른 곳이 사용 시간 줄이면 목록 열고 닫기
+ *
+ *  입력   : mx (int) - 가로 위치
+ *           my (int) - 세로 위치
+ *  반환   : BOOL - 사용 시간 줄이면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → ProcessDesktopWindowEvent() → PxUsageClick()
+ *  호출하는 곳 : ProcessDesktopWindowEvent()
+ *  호출하는 함수 : PxUsageArea(), IsInRectangle(), PxUsageToggle()
+ */
+static BOOL PxUsageClick( int mx, int my )
+{
+    RECT rc;
+    PxUsageArea( &rc );
+    if( IsInRectangle( &rc, mx, my ) == FALSE ) return FALSE;
+    PxUsageToggle();
+    return TRUE;
+}
+
+/**
+ *  목록 창의 마우스 처리: 오른쪽 위의 [-]를 누르면 닫는다
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxUsageEvents()
+ *  호출하는 곳 : PxTick()
+ *  호출하는 함수 : ReceiveEventFromWindowQueue(), PxUsageToggle()
+ */
+static void PxUsageEvents( void )
+{
+    EVENT stEvent;
+    while( gs_qwUsageWindow != WINDOW_INVALIDID && ReceiveEventFromWindowQueue( gs_qwUsageWindow, &stEvent ) )
+        if( stEvent.qwType == EVENT_MOUSE_LBUTTONDOWN && stEvent.stMouseEvent.stPoint.iX >= PXHUD_W - 44 &&
+            stEvent.stMouseEvent.stPoint.iY < PXUSAGE_HEAD ) PxUsageToggle();
+}
+
 /**
  *  화면 왼쪽 위의 상태 창 그리기
  *
@@ -262,13 +465,14 @@ static void PxStatus( PXBUF* b, int x, int y, int w )
  *  반환   : 없음
  *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick() → PxDrawHud()
  *  호출하는 곳 : PxInit(), PxTick()
- *  호출하는 함수 : PxFromBase(), PxStatus(), PxPut(), GetBackgroundWindowID()
+ *  호출하는 함수 : PxFromBase(), PxStatus(), PxUsageRow(), PxPut(), GetBackgroundWindowID()
  */
 static void PxDrawHud( void )
 {
     PXBUF b = { gs_vstHud, PXHUD_W, PXHUD_H };
     if( PxFromBase( &b, PXHUD_X, PXHUD_Y ) == FALSE ) return;
     PxStatus( &b, 2, 2, PXHUD_W - 6 );
+    PxUsageRow( &b, 2, PXHUD_H - PXUSAGE_H - 2, PXHUD_W - 6 );
     PxPut( GetBackgroundWindowID(), &b, PXHUD_X, PXHUD_Y );
 }
 
@@ -537,6 +741,8 @@ static void PxInit( void )
     int mapW = cols * cardW + 12, mapH = rows * cardH + zig + 12;
     int panelW = mapW + 24, panelH = mapH + 28 + 34;
     int x1 = ( scrW - panelW ) / 2, y1 = ( scrH - panelH ) / 2 - 6;
+    // on a small screen the event window begins below the bars at the top left
+    if( x1 - 24 < PXHUD_X + PXHUD_W && y1 - 16 < PXHUD_Y + PXHUD_H + 4 && PXHUD_Y + PXHUD_H + 20 + panelH + 8 <= scrH ) y1 = PXHUD_Y + PXHUD_H + 20;
     int mx = x1 + 12, my = y1 + 28;
     SetRectangleData( x1 - 24, y1 - 16, x1 + panelW + 8, y1 + panelH + 8, &gs_stBigWindow );
 
@@ -906,7 +1112,7 @@ static void PxLaunchSoon( int iProgram )
  *  반환   : BOOL - 그렸으면 TRUE
  *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → PxTick()
  *  호출하는 곳 : ApplicationPanelGUITask()
- *  호출하는 함수 : GetTickCount(), PxBannerTick(), Panel_IsPixel(), Power_IdleMs(), GetBackgroundWindowID(), PxLoadValues(), PxMenuHead(), PxMoves(), PxMenuItem(), Panel_LockDesktop() 외 8개
+ *  호출하는 함수 : GetTickCount(), PxBannerTick(), PxUsageEvents(), AppUsage_Tick(), PxUsageDraw(), PxUsageDesktop(), Panel_IsPixel(), Power_IdleMs(), GetBackgroundWindowID(), PxLoadValues(), PxMenuHead(), PxMoves(), PxMenuItem(), Panel_LockDesktop() 외 8개
  */
 static BOOL PxTick( void )
 {
@@ -921,13 +1127,25 @@ static BOOL PxTick( void )
     if( qwNow - s_qwLast < PXTICK_MS ) return FALSE;
     s_qwLast = qwNow;
     PxBannerTick();
-    if( Panel_IsPixel() == FALSE ) return FALSE;
+    PxUsageEvents();
+    BOOL bValues = qwNow - s_qwValues >= 1000;
+    if( bValues )
+    {
+        s_qwValues = qwNow;
+        AppUsage_Tick();
+        if( gs_qwUsageWindow != WINDOW_INVALIDID ) { PxUsageDraw(); RaiseOverlayWindow( gs_qwUsageWindow ); }
+    }
+    if( Panel_IsPixel() == FALSE )
+    {
+        if( bValues ) PxUsageDesktop();
+        return FALSE;
+    }
     gs_dwStep++;
-    if( Power_IdleMs() > 90000 ) return FALSE;      // nobody is looking
+    BOOL bIdle = Power_IdleMs() > 90000;            // nobody is looking, only the time goes on
+    if( bIdle && bValues == FALSE ) return FALSE;
 
     QWORD wid = GetBackgroundWindowID();
-    BOOL bValues = qwNow - s_qwValues >= 1000;
-    if( bValues ) { s_qwValues = qwNow; PxLoadValues(); }
+    if( bValues ) PxLoadValues();
 
     if( gs_stApplicationPanelData.bApplicationWindowVisible && gs_bMenuPixel )
     {
@@ -942,6 +1160,7 @@ static BOOL PxTick( void )
         RECT hud;
         SetRectangleData( PXHUD_X, PXHUD_Y, PXHUD_X + PXHUD_W - 1, PXHUD_Y + PXHUD_H - 1, &hud );
         if( bValues && IsWindowAreaCovered( wid, &hud ) == FALSE ) PxDrawHud();
+        if( bIdle ) { Panel_UnlockDesktop(); return FALSE; }
         // slower while programs are open, they need the time more
         // [비트] 프로그램 창이 열려 있으면 두 번에 한 번만 움직인다 (비트 0으로 번갈아)
         BOOL bTurn = gs_iTaskbarSlotCount == 0 || ( gs_dwStep & 1 );

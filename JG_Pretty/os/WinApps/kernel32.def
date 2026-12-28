@@ -80,6 +80,7 @@ EXPORTS
     JG_SetWallpaperPixels
     GetSystemInfo
     JG_GetSystemStats
+    GetProcAddress
     JG_EnumTasks
     JG_KillTask
     JG_ReadDebugLog

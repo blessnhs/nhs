@@ -3163,6 +3163,7 @@ int GetWindowListSnapshot( WINDOW_SNAPSHOT* pstOut, int iMaxCount )
             pstOut[ iCount ].qwWindowID = wid;
             pstOut[ iCount ].dwFlags = pstW->dwFlags;
             pstOut[ iCount ].bIsTop = ( wid == qwTopAppID ) ? TRUE : FALSE;
+            pstOut[ iCount ].qwTaskID = pstW->qwTaskID;
             memcpy( pstOut[ iCount ].vcTitle, pstW->vcWindowTitle, WINDOW_TITLEMAXLENGTH );
             pstOut[ iCount ].vcTitle[ WINDOW_TITLEMAXLENGTH ] = '\0';
             iCount++;

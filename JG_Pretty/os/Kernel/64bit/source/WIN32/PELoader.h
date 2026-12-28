@@ -277,6 +277,7 @@ typedef struct {
     WIN32_THREAD_ENTRY   threads[WIN32_MAX_THREADS];
     WIN32_SYNC_OBJ       syncObjs[WIN32_MAX_SYNCOBJS];
     WIN32_FILEMAP_ENTRY  mappings[WIN32_MAX_MAPPINGS];
+    char        usageSite[64];                 // 웹 브라우저가 보고 있는 사이트 (JG_SetUsageSite)
 } WIN32_PROCESS;
 
 void Win32_InitSubsystem(void);
@@ -296,6 +297,7 @@ void*       Win32_LookupPEExport(BYTE* imageBase, DWORD imageSize, const char* s
 
 // Internal helpers
 WIN32_PROCESS* Win32_GetCurrentProcess(void);
+BOOL Win32_GetTaskApp(QWORD qwTaskID, char* pcExe, int iExeSize, char* pcSite, int iSiteSize);
 void Win32_ConsoleWrite(WIN32_PROCESS* pProc, const char* data, DWORD len);
 void Win32_ConsoleRedraw(WIN32_PROCESS* pProc);
 void Win32_CleanupProcess(WIN32_PROCESS* pProc);
