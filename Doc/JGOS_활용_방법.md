@@ -12,6 +12,7 @@
 
 ### 2. USB 도구 OS
 - Windows가 안 켜지는 PC에서 USB로 부팅해 파일을 살펴보고 복사한다 (`explorer`, `filefind`, `backup`, `filediff`, `hexedit`).
+- 구조 도구(`rescue`)가 디스크 상태 보기와 사용자 파일 꺼내기를 한 화면에서 한다. 사용법: `Doc/JGOS_구조_도구.md`
 - `selftest`로 메모리, 디스크, 키보드, 소리, 인터넷을 점검한다.
 - 중요한 디스크는 읽어서 복사하는 데만 쓴다. 쓰기는 다른 백업이 있을 때만 한다.
 

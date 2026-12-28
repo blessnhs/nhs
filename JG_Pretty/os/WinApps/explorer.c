@@ -14,7 +14,7 @@
  *     지운 항목과 원래 위치를 적은 jgtrash.inf가 있다. Shift+Delete는 바로 지운다.
  *   - 폴더는 안의 항목을 먼저 지운 뒤에 지운다. 커널도 비어 있지 않은 폴더는 지우지 않는다.
  *   - 한 폴더에서 MAX_ENTRIES개까지 읽는다. 잘린 목록으로는 폴더를 복사하거나 이동하지 않는다.
- *   - 리눅스 드라이브(ext2/3/4)는 읽기 전용이다.
+ *   - 리눅스 드라이브(ext2/3/4)와 커널이 보호하는 드라이브는 읽기 전용이다.
  *   - 같은 이름은 덮어쓰지 않고 "이름 (2)"로 만든다.
  */
 #include "utf8_euckr.h"
@@ -99,7 +99,8 @@ typedef struct {
 typedef struct {
     char  letter;
     BYTE  isUsb;
-    BYTE  pad[2];
+    BYTE  readOnly;     /* 0이 아니면 커널이 쓰기를 거절한다 */
+    BYTE  pad;
     char  fsName[16];
     char  busName[16];
     char  devName[24];
@@ -454,22 +455,19 @@ static int is_network(const char* path)
     return 0;
 }
 
-/* 커널은 리눅스 파일 시스템을 읽기만 한다 */
+/* 리눅스 파일 시스템, 쉬고 있는 Windows의 디스크, 보호하는 내장 디스크 */
 static int is_readonly(const char* path)
 {
     for (int i = 0; i < g.volCount; i++)
         if (low(g.vols[i].letter) == low(path[0]))
-        {
-            const char* fs = g.vols[i].fsName;  /* ext2, ext3, ext4 */
-            return fs[0] == 'e' && fs[1] == 'x' && fs[2] == 't';
-        }
+            return g.vols[i].readOnly != 0;
     return 0;
 }
 
 static const char* check_name(const char* dir, const char* name)
 {
     int n = (int)strlen(name);
-    if (is_readonly(dir)) return "리눅스 드라이브는 읽기 전용입니다.";
+    if (is_readonly(dir)) return "이 드라이브는 읽기 전용입니다. 이유는 구조 도구에 있습니다.";
     if (!n) return "이름을 입력하세요.";
     if (n > MAX_NAME_LEN) return "이름이 너무 깁니다.";
     if (name[n - 1] == '.' || name[n - 1] == ' ' || name[0] == ' ') return "이름의 처음이나 끝에 공백, 끝에 점을 쓸 수 없습니다.";
@@ -868,7 +866,7 @@ static void build_tree(void)
         format_size(size, sizeof(size), vol->sizeMB * 1024 * 1024);
         snprintf(t->path, sizeof(t->path), "%c:/", vol->letter);
         if (is_network(t->path)) snprintf(t->label, sizeof(t->label), "%c: %s (공유)", vol->letter, vol->devName);
-        else snprintf(t->label, sizeof(t->label), "%c: %s  %s", vol->letter, vol->isUsb ? "USB" : vol->fsName, size);
+        else snprintf(t->label, sizeof(t->label), "%c: %s%s  %s", vol->letter, vol->readOnly ? "읽기전용 " : "", vol->isUsb ? "USB" : vol->fsName, size);
         t->depth = 0; t->isDrive = 1;
         t->expanded = is_expanded(t->path);
         if (t->expanded) add_tree(t->path, 1);

@@ -27,6 +27,7 @@ static const AppName appNames[] = {
     {"pdfviewer.exe","PDF 보기","PDF 문서 읽기",0},
     {"print.exe","인쇄","글, 그림, PDF를 네트워크 프린터로",0},
     {"ppsspp.exe","PSP 게임","PPSSPP 에뮬레이터",0},
+    {"rescue.exe","구조 도구","안 켜지는 PC의 파일 꺼내기, 디스크 상태, 쓰기 보호",0},
     {"screenshot.exe","화면 캡처","화면을 PNG로 저장",0},
     {"selftest.exe","하드웨어 점검","장치 시험과 결과 파일",0},
     {"starcraft.exe","StarCraft: JG Edition","자체 제작한 작은 전략 게임",0},

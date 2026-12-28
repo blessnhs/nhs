@@ -55,6 +55,8 @@ typedef struct
 	int       portNo;
 	QWORD     totalSectors;
 	char      model[41];
+	BOOL      smart;        // 디스크가 상태 기록(SMART)을 켜 두었다
+	BOOL      ssd;
 } AHCI_DRIVE_INFO;
 
 static AHCI_DRIVE_INFO g_ahciDrives[AHCI_MAX_DRIVES];
@@ -478,6 +480,9 @@ void identify_port(HBA_MEM *abar, HBA_PORT *port, int portno)
 		info->abar = abar;
 		info->portNo = portno;
 		info->totalSectors = sectors;
+		// [비트] IDENTIFY 85번 워드의 비트 0 = SMART 켜짐. 217번 워드가 1이면 회전하지 않는 디스크다
+		info->smart = (((WORD*)buf)[85] & 1) != 0 && ((WORD*)buf)[85] != 0xFFFF;
+		info->ssd = ((WORD*)buf)[217] == 1;
 
 		// ATA IDENTIFY model string: words 27..46 (byte offset 54, 40 bytes, byte-swapped)
 		int k;
@@ -639,20 +644,22 @@ BOOL ahci_writeSectors(int idx, QWORD lba, DWORD count, const void* buf)
 }
 
 /**
- *  읽기 명령 하나 보내기 (READ DMA EXT)
+ *  디스크에서 데이터를 받는 명령 하나 보내기
  *
  *  기능   : 시간이 넘거나 오류가 나면 포트를 다시 시작한다
  *  입력   : port (HBA_PORT*) - 포트의 레지스터
+ *           command (BYTE) - 명령 (ATA_CMD_READ_DMA_EX, ATA_CMD_SMART)
+ *           feature (BYTE) - 명령의 세부 종류, 읽기면 0
  *           startl (QWORD) - 시작 섹터
  *           count (QWORD) - 섹터 수 (128까지)
  *  출력   : buf (QWORD*) - 읽은 데이터
  *  반환   : bool - 성공하면 true
  *  콜스택 : 부트로더 → START → Main() → … → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) sata_read() → ahci_readSectors() → ahci_read()
  *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_GetVolumes() → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) sata_read() → ahci_readSectors() → ahci_read()
- *  호출하는 곳 : ahci_readSectors(), ahci_diskio_read()
+ *  호출하는 곳 : ahci_read(), ahci_getSmart()
  *  호출하는 함수 : ahci_recover_port(), GetTickCount(), DebugLog_Write(), printf(), Schedule(), find_cmdslot(), AllocateMemory(), memset(), FreeMemory(), memcpy()
  */
-bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
+static bool ahci_data_in(HBA_PORT *port, BYTE command, BYTE feature, QWORD startl, QWORD count, QWORD *buf)
 {
 	if (!port || !buf || count == 0 || count > 8 * 16)
 		return false;
@@ -755,7 +762,8 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
 
 	cmdfis->fis_type = FIS_TYPE_REG_H2D;
 	cmdfis->c = 1;	// Command
-	cmdfis->command = ATA_CMD_READ_DMA_EX;
+	cmdfis->command = command;
+	cmdfis->featurel = feature;
 
 	// [비트] 섹터 번호를 낮은 바이트부터 여섯 칸에 나누어 적는다
 	cmdfis->lba0 = (BYTE)startl & 0xff;
@@ -836,6 +844,51 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
 	memcpy(buf, dmaBuffer, (int)(count * 512));
 	FreeMemory(dmaBuffer);
 	return true;
+}
+
+/**
+ *  읽기 명령 하나 보내기 (READ DMA EXT)
+ *
+ *  입력   : port (HBA_PORT*) - 포트의 레지스터
+ *           startl (QWORD) - 시작 섹터
+ *           count (QWORD) - 섹터 수 (128까지)
+ *  출력   : buf (QWORD*) - 읽은 데이터
+ *  반환   : bool - 성공하면 true
+ *  콜스택 : 부트로더 → START → Main() → … → VFS_RescanAll() → BlockDev_ScanAll() → (콜백) sata_read() → ahci_readSectors() → ahci_read()
+ *  호출하는 곳 : ahci_readSectors(), ahci_diskio_read()
+ *  호출하는 함수 : ahci_data_in()
+ */
+bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf)
+{
+	return ahci_data_in(port, ATA_CMD_READ_DMA_EX, 0, startl, count, buf);
+}
+
+/**
+ *  디스크의 상태 기록(SMART) 읽기. 디스크에 쓰지 않는다
+ *
+ *  입력   : idx (int) - 디스크 번호 (0부터)
+ *  출력   : values (BYTE*) - 상태 값 512바이트
+ *           limits (BYTE*) - 고장으로 보는 기준 512바이트. 디스크가 주지 않으면 모두 0
+ *           ssd (BOOL*) - SSD면 TRUE
+ *  반환   : BOOL - 읽었으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetDisk() → VFS_GetDisk() → DiskHealth_Read() → ahci_getSmart()
+ *  호출하는 곳 : DiskHealth_Read()
+ *  호출하는 함수 : ahci_data_in(), memset()
+ */
+BOOL ahci_getSmart(int idx, BYTE* values, BYTE* limits, BOOL* ssd)
+{
+	if (idx < 0 || idx >= g_ahciDriveCount)
+		return FALSE;
+	*ssd = g_ahciDrives[idx].ssd;
+	if (!g_ahciDrives[idx].smart)
+		return FALSE;
+	gabar = g_ahciDrives[idx].abar;
+	// [비트] 섹터 번호의 비트 23~8에 0xC24F를 넣어야 SMART 명령으로 받아들인다. 0xD0 = 값, 0xD1 = 기준
+	if (!ahci_data_in(g_ahciDrives[idx].port, ATA_CMD_SMART, 0xD0, 0xC24F00, 1, (QWORD*)values))
+		return FALSE;
+	if (!ahci_data_in(g_ahciDrives[idx].port, ATA_CMD_SMART, 0xD1, 0xC24F00, 1, (QWORD*)limits))
+		memset(limits, 0, 512);
+	return TRUE;
 }
 
 

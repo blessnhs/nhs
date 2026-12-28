@@ -1975,8 +1975,14 @@ static BOOL pe_execute(const char* szVfsPath, const char* szArgs, BOOL bSyncShel
 
     pProc->guiConsoleMode = (!bSyncShell) ? TRUE : FALSE;
 
-    if (szArgs && szArgs[0]) sprintf(pProc->cmdLine, "%s %s", szVfsPath, szArgs);
-    else sprintf(pProc->cmdLine, "%s", szVfsPath);
+    int cmdLen = 0;
+    for (const char* c = szVfsPath; *c && cmdLen < (int)sizeof(pProc->cmdLine) - 2; c++) pProc->cmdLine[cmdLen++] = *c;
+    if (szArgs && szArgs[0])
+    {
+        pProc->cmdLine[cmdLen++] = ' ';
+        for (const char* c = szArgs; *c && cmdLen < (int)sizeof(pProc->cmdLine) - 1; c++) pProc->cmdLine[cmdLen++] = *c;
+    }
+    pProc->cmdLine[cmdLen] = '\0';
 
     Win32_AsciiToWide(pProc->cmdLine, pProc->cmdLineW,
                       (int)(sizeof(pProc->cmdLineW) / sizeof(pProc->cmdLineW[0])));

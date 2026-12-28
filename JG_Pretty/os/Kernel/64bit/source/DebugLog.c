@@ -342,13 +342,13 @@ void DebugLog_GetStage(char* outStage, int stageMax, char* outPath, int pathMax)
  */
 void DebugLog_Write(const char* tag, const char* fmt, ...)
 {
-    char body[384];
+    char body[2 * VFS_MAX_PATH + 384];      // 경로 두 개까지 들어갈 수 있다
     va_list ap;
     va_start(ap, fmt);
     vsprintf(body, fmt, ap);
     va_end(ap);
 
-    char line[480];
+    char line[sizeof(body) + 96];
     QWORD tick = GetTickCount();
     WORD core = dbg_safe_apic_id();
 
@@ -388,7 +388,7 @@ static char dbg_find_target_drive(void)
 
     for (i = 0; i < count; i++)
     {
-        if (vols[i].fsType != VFS_FS_FAT32 && vols[i].fsType != VFS_FS_FAT16)
+        if ((vols[i].fsType != VFS_FS_FAT32 && vols[i].fsType != VFS_FS_FAT16) || vols[i].readOnly)
             continue;
         if (anyFat == '?')
             anyFat = vols[i].letter;

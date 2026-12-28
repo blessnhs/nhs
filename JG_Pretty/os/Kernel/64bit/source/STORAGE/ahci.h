@@ -328,6 +328,7 @@ typedef struct tagHBA_CMD_TBL
 #define ATA_CMD_READ_DMA_EX     0x25
 #define ATA_CMD_WRITE_DMA_EX     0x35
 #define ATA_CMD_IDENTIFY 0xEC
+#define ATA_CMD_SMART    0xB0
 
 #define AHCI_MAX_DRIVES 16
 
@@ -340,6 +341,7 @@ bool ahci_read(HBA_PORT *port, QWORD startl, QWORD count, QWORD *buf);
 int ahci_getDriveCount(void);
 QWORD ahci_getDriveSectorCount(int idx);
 const char* ahci_getDriveModel(int idx);
+BOOL ahci_getSmart(int idx, BYTE* values, BYTE* limits, BOOL* ssd);
 BOOL ahci_readSectors(int idx, QWORD lba, DWORD count, void* buf);
 BOOL ahci_writeSectors(int idx, QWORD lba, DWORD count, const void* buf);
 

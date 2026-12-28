@@ -1515,11 +1515,11 @@ static BOOL exfat_add_entry(EXFAT_VOLUME* vol, EXFAT_ITEM* parent, const char* l
 {
     WORD wName[VFS_MAX_NAME];
     int nameLen = exfat_utf8_to_utf16(leaf, wName, VFS_MAX_NAME);
-    if (nameLen <= 0)
+    if (nameLen <= 0 || nameLen > 255)
         return FALSE;
     int nameEntries = (nameLen + 14) / 15;
     int totalSlots = 2 + nameEntries;
-    BYTE setBuf[32 * 12];
+    BYTE setBuf[32 * 19];       // the file, its data and 17 pieces of the name
     memset(setBuf, 0, sizeof(setBuf));
 
     EXFAT_FILE_ENTRY* fe = (EXFAT_FILE_ENTRY*)(setBuf + 0);

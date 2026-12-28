@@ -32,6 +32,7 @@ typedef struct tagBlockDev
     int          index;
     BOOL         bPrimary;
     BOOL         bMaster;
+    BOOL         bReadOnly;      // vfs.c: nothing on this disk may be changed
     BOOL (*readSectors)(struct tagBlockDev* dev, QWORD lba, DWORD count, void* buf);
     BOOL (*writeSectors)(struct tagBlockDev* dev, QWORD lba, DWORD count, const void* buf);
 } BLOCKDEV;
@@ -53,6 +54,7 @@ const char* BlockDev_BusName(BLOCKDEV_BUS bus);
 
 BOOL BlockDev_Read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf);
 BOOL BlockDev_Write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf);
+BOOL BlockDev_IdeReadOnly(BOOL primary, BOOL master);
 
 // Forget cached sectors. Needed after writing to a disk without BlockDev_Write.
 void BlockDev_DropCache(void);

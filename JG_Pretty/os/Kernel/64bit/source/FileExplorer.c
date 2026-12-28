@@ -1533,7 +1533,7 @@ static void fe_create_new_file_in( FE_STATE* st, const char* targetDir )
     st->newFileCounter++;
     char fname[ 32 ];
     char fullPath[ VFS_MAX_PATH ];
-    char content[ 192 ];
+    char content[ VFS_MAX_PATH + 128 ];
     sprintf( fname, "note%d.txt", st->newFileCounter );
     fe_build_child_path( targetDir, fname, fullPath, sizeof( fullPath ) );
     sprintf( content, "Created by JG OS File Explorer\nPath: %s\nVolume: %c: [%s] (%s)\n",

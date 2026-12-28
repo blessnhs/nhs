@@ -194,7 +194,7 @@ typedef struct {
     char        exePath[256];
     char        loadError[128];
     char        curDir[512];
-    char        cmdLine[512];
+    char        cmdLine[1024];
     W32_WCHAR   cmdLineW[512];
     void*       imageBase;
     void*       rawAlloc;

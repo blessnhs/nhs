@@ -57,7 +57,7 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
         { "help", "Show Help", Help },
         { "cls", "Clear Screen", Cls },
 		{ "urs", "usbreadsector", UsbReadSector },
-		{ "uws", "usbwritesector", UsbWriteSector },
+		{ "uws", "Overwrite the start of USB disk 0, ex)uws ERASE", UsbWriteSector },
 		{ "ftp", "Ftp network", Ftp },
 	    { "totalram", "Show Total RAM Size", ShowTotalRAMSize },
         { "shutdown", "Shutdown And Reboot OS", Shutdown },
@@ -73,14 +73,14 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
         { "hddinfo", "Show HDD Information", ShowHDDInformation },
         { "readsector", "Read HDD Sector, ex)readsector 0(LBA) 10(count)", 
                 ReadSector },
-        { "writesector", "Write HDD Sector, ex)writesector 0(LBA) 10(count)", 
+        { "writesector", "Overwrite HDD Sector, ex)writesector 0(LBA) 10(count) ERASE", 
                 WriteSector },
         { "mounthdd", "Mount HDD", MountHDD },
-        { "formathdd", "Format HDD", FormatHDD },
+        { "formathdd", "Erase disk 0 and format it, ex)formathdd ERASE", FormatHDD },
         { "filesysteminfo", "Show File System Information", ShowFileSystemInformation },
         { "createfile", "Create File, ex)createfile a.txt", CreateFile },
-        { "del", "Delete File, ex)deletefile a.txt", DeleteFile },
-        { "dir", "Show Directory", ShowRootDirectory },
+        { "del", "Delete File or Folder Recursively, ex)del C:/a.txt", VfsDeleteFileCmd },
+        { "dir", "Show Directory, ex)dir C:/", VfsListDirCmd },
         { "writefile", "Write Data To File, ex) writefile a.txt", WriteDataToFile },
         { "readfile", "Read Data From File, ex) readfile a.txt", ReadDataFromFile },
         { "flush", "Flush File System Cache", FlushCache },
@@ -95,7 +95,7 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
         { "exec", "Execute Application Program, ex)exec a.elf argument", 
                 ExecuteApplicationProgram },
         { "installpackage", "Install Package To HDD", InstallPackage },
-		{"mkdir","make directory",CreateDirectory},
+		{"mkdir","Create Directory, ex) mkdir C:/docs",VfsCreateDirCmd},
 		{"ping","Ping IPv4/IPv6 host, ex) ping 10.0.2.2 or ping fec0::2",Ping},
 		{"ifconfig","Show IPv4/IPv6 Network Interfaces & Stats",IfConfig},
 		{"nettest","Test IPv4/IPv6 ICMP, UDP, TCP & Dual-Stack, ex) nettest 10.0.2.2 fec0::2 9000",NetTest},
@@ -274,7 +274,7 @@ void ExecuteCommand( const char* pcCommandBuffer )
  *  출력   : pstList (PARAMETERLIST*) - 인자를 꺼내는 데 쓰는 자료구조
  *  반환   : 없음
  *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] ChangeTaskPriority() → InitializeParameter()
- *  호출하는 곳 : ChangeTaskPriority(), KillTask(), ReadSector(), WriteSector(), CreateFile(), CreateDirectory(), WriteDataToFile(), ReadDataFromFile() 외 18곳
+ *  호출하는 곳 : ChangeTaskPriority(), KillTask(), ReadSector(), WriteSector(), CreateFile(), WriteDataToFile(), ReadDataFromFile() 외 18곳
  *  호출하는 함수 : strlen()
  */
 void InitializeParameter( PARAMETERLIST* pstList, const char* pcParameter )
@@ -292,7 +292,7 @@ void InitializeParameter( PARAMETERLIST* pstList, const char* pcParameter )
  *           pcParameter (char*) - 꺼낸 인자 (받는 버퍼의 크기는 확인하지 않는다)
  *  반환   : int - 인자의 길이. 더 없으면 0
  *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] ChangeTaskPriority() → GetNextParameter()
- *  호출하는 곳 : ChangeTaskPriority(), KillTask(), ReadSector(), WriteSector(), CreateFile(), CreateDirectory(), WriteDataToFile(), ReadDataFromFile() 외 18곳
+ *  호출하는 곳 : ChangeTaskPriority(), KillTask(), ReadSector(), WriteSector(), CreateFile(), WriteDataToFile(), ReadDataFromFile() 외 18곳
  *  호출하는 함수 : memcpy()
  */
 int GetNextParameter( PARAMETERLIST* pstList, char* pcParameter )
@@ -505,6 +505,23 @@ static void Ftp( const char* pcParameterBuffer )
 
 
 /**
+ *  디스크를 지우는 명령에 확인하는 말이 붙어 있는지 보기 (잘못 친 한 단어로 디스크가 지워지지 않게)
+ *
+ *  입력   : pcParameterBuffer (const char*) - 명령 이름 뒤에 적은 인자 문자열
+ *  반환   : BOOL - 마지막 말이 ERASE면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] FormatHDD() → ConfirmErase()
+ *  호출하는 곳 : UsbWriteSector(), WriteSector(), FormatHDD()
+ *  호출하는 함수 : strlen(), memcmp(), printf()
+ */
+static BOOL ConfirmErase( const char* pcParameterBuffer )
+{
+    int iLength = strlen( pcParameterBuffer );
+    if( iLength >= 5 && memcmp( pcParameterBuffer + iLength - 5, "ERASE", 5 ) == 0 ) return TRUE;
+    printf( "This DESTROYS the data on the disk. Put ERASE at the end to do it.\n" );
+    return FALSE;
+}
+
+/**
  *  명령 uws : USB 디스크의 처음 10섹터에 써 보기 (시험용)
  *
  *  입력   : pcParameterBuffer (const char*) - 명령 이름 뒤에 적은 인자 문자열
@@ -516,6 +533,8 @@ static void Ftp( const char* pcParameterBuffer )
  */
 static void UsbWriteSector( const char* pcParameterBuffer )
 {
+    if( ConfirmErase( pcParameterBuffer ) == FALSE ) return;
+
 	    //ClearScreen();
 
 
@@ -1176,6 +1195,7 @@ static void WriteSector( const char* pcParameterBuffer )
         printf( "ex) writesector 0(LBA) 10(count)\n" );
         return ;
     }
+    if( ConfirmErase( pcParameterBuffer ) == FALSE || BlockDev_IdeReadOnly( TRUE, TRUE ) ) return ;
     dwLBA = atoi_radix( vcLBA, 10 );
     iSectorCount = atoi_radix( vcSectorCount, 10 );
 
@@ -1266,6 +1286,7 @@ static void MountHDD( const char* pcParameterBuffer )
  */
 static void FormatHDD( const char* pcParameterBuffer )
 {
+    if( ConfirmErase( pcParameterBuffer ) == FALSE ) return;
 
     disk_t *disk = GetDisk(0);
 	if(disk == 0)
@@ -1346,55 +1367,6 @@ static void CreateFile( const char* pcParameterBuffer )
 	fl_fputs(buffer,fd);
 
 	fl_fclose(fd);
-}
-
-/**
- *  명령 mkdir : 폴더 만들기 (예전 FAT32 라이브러리)
- *
- *  입력   : pcParameterBuffer (const char*) - 명령 이름 뒤에 적은 인자 문자열
- *  반환   : 없음
- *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] CreateDirectory()
- *  등록된 표 : gs_vstCommandTable
- *  호출하는 함수 : InitializeParameter(), GetNextParameter(), printf(), fl_createdirectory()
- */
-static void CreateDirectory( const char* pcParameterBuffer )
-{
-	char name[256];
-	PARAMETERLIST stList;
-
-	InitializeParameter( &stList, pcParameterBuffer );
-	GetNextParameter( &stList, name );
-
-	printf( "mkdir %s\n",name);
-
-	fl_createdirectory(name);
-}
-
-/**
- *  명령 del : 파일 지우기 (예전 FAT32 라이브러리)
- *
- *  입력   : pcParameterBuffer (const char*) - 명령 이름 뒤에 적은 인자 문자열
- *  반환   : 없음
- *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] DeleteFile()
- *  등록된 표 : gs_vstCommandTable
- *  호출하는 함수 : fl_remove()
- */
-static void DeleteFile( const char* pcParameterBuffer )
-{
-	fl_remove(pcParameterBuffer);
-}
-/**
- *  명령 dir : 폴더 안의 파일 목록 (예전 FAT32 라이브러리)
- *
- *  입력   : pcParameterBuffer (const char*) - 명령 이름 뒤에 적은 인자 문자열
- *  반환   : 없음
- *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] ShowRootDirectory()
- *  등록된 표 : gs_vstCommandTable
- *  호출하는 함수 : fl_listdirectory()
- */
-static void ShowRootDirectory( const char* pcParameterBuffer )
-{
-	fl_listdirectory(pcParameterBuffer);
 }
 
 /**

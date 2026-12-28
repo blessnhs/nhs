@@ -10,8 +10,8 @@
 #include "blockdev.h"
 
 #define VFS_MAX_VOLUMES     16
-#define VFS_MAX_NAME        128
-#define VFS_MAX_PATH        256
+#define VFS_MAX_NAME        260     // bytes of UTF-8 with the 0: 86 Korean letters
+#define VFS_MAX_PATH        512
 #define VFS_MAX_DIR_ENTRIES 128
 
 typedef enum
@@ -57,7 +57,47 @@ typedef struct tagVfsVolumeInfo
     QWORD        sectorCount;
     QWORD        sizeMB;
     BOOL         isSystemDefault; // TRUE for default NTFS volume (or first volume)
+    BYTE         readOnly;        // VFS_RO_...: why nothing can be saved, 0 = it can
 } VFS_VOLUME_INFO;
+
+#define VFS_RO_FILESYSTEM  1      // this file system is only read (ext4)
+#define VFS_RO_PROTECTED   2      // the user protects the built-in disks
+#define VFS_RO_HIBERNATED  3      // Windows sleeps on this PC and expects its disks unchanged
+
+#define VFS_GUARD_OFF      0      // write everywhere, also below a sleeping Windows
+#define VFS_GUARD_AUTO     1      // the built-in disks are read only while Windows sleeps on them
+#define VFS_GUARD_ALL      2      // the built-in disks are read only
+void VFS_SetGuard(int mode);
+
+// A disk with its partitions, also those that cannot be opened
+typedef struct tagVfsPart
+{
+    char  letter;                 // 0 = not opened
+    BYTE  readOnly;
+    char  fs[14];                 // "NTFS", "BitLocker", "" = unknown
+    QWORD sizeMB;
+} VFS_PART;
+
+typedef struct tagDiskHealth
+{
+    int   status;                 // 0 = unknown, 1 = good, 2 = watch it, 3 = failing
+    int   temperature;            // Celsius, -1 = unknown
+    int   lifeLeft;               // percent of an SSD, -1 = unknown
+    int   ssd;                    // 1 = SSD, 0 = hard disk, -1 = unknown
+    QWORD hours;                  // switched on, (QWORD)-1 = unknown
+    QWORD badSectors;             // SATA: replaced, NVMe: media errors
+    QWORD weakSectors;            // SATA: waiting to be read or replaced
+} DISKHEALTH;
+
+typedef struct tagVfsDiskInfo
+{
+    char       name[24], model[44], bus[12];
+    QWORD      sizeMB;
+    DISKHEALTH health;
+    int        partCount;
+    VFS_PART   parts[VFS_MAX_VOLUMES];
+} VFS_DISK_INFO;
+BOOL VFS_GetDisk(int index, VFS_DISK_INFO* out);
 
 void  VFS_Initialize(void);
 void  VFS_RescanAll(void);

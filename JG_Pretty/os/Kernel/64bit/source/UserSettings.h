@@ -37,6 +37,7 @@ typedef struct
     int iDisplayRotate2;
     int iDisplayWidth;      // 0 = as the monitor
     int iDisplayHeight;
+    int iDiskGuard;         // VFS_GUARD_...: when the built-in disks are read only
 } USERSETTINGS;
 
 extern USERSETTINGS g_stUserSettings;

@@ -26,11 +26,14 @@
 #include "../AssemblyUtility.h"
 #include "../RTC.h"
 #include "../STORAGE/usb_msd.h"
+#include "../STORAGE/disk_health.h"
+#include "../Notify.h"
 
 typedef struct
 {
     VFS_VOLUME_INFO info;
     disk_t* usbDisk;
+    BOOL    hibernated;     // Windows sleeps on it (hiberfil.sys)
     union
     {
         NTFS_VOLUME  ntfs;
@@ -41,12 +44,14 @@ typedef struct
 } VFS_VOLUME;
 
 static VFS_VOLUME g_volumes[VFS_MAX_VOLUMES];
+static VFS_VOLUME* vfs_resolve_volume(const char* path, const char** outRelPath);
 static int        g_volumeCount = 0;
 static char       g_defaultDrive = 'C';
 static MUTEX      g_vfsMutex;
 static BOOL       g_vfsMutexInit = FALSE;
 static BOOL       g_vfsInitialized = FALSE;
 static volatile DWORD g_vfsGeneration = 0;
+static int        g_guard = VFS_GUARD_AUTO;
 static SPINLOCK g_volumeSnapshotLock;
 static VFS_VOLUME_INFO g_volumeSnapshot[VFS_MAX_VOLUMES];
 static int g_volumeSnapshotCount;
@@ -237,6 +242,197 @@ DWORD VFS_GetGeneration(void)
 }
 
 /**
+ *  이 NTFS에서 Windows가 최대 절전이나 "빠른 시작"으로 쉬고 있는가
+ *
+ *  기능   : 그때 hiberfil.sys가 HIBR(또는 hibr)로 시작한다. 깨어난 뒤에는 다른 글자나 0으로 바뀐다
+ *           Windows는 잠들기 전에 본 디스크의 내용을 기억하고 있으므로, 그 사이에 쓰면 깨어난 뒤 파일이 깨진다
+ *  입력   : vol (NTFS_VOLUME*) - 막 연 NTFS
+ *  반환   : BOOL - 쉬고 있으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → vfs_windows_sleeps()
+ *  호출하는 곳 : VFS_RescanAll()
+ *  호출하는 함수 : NTFS_ReadFileAt()
+ */
+static BOOL vfs_windows_sleeps(NTFS_VOLUME* vol)
+{
+    char head[4];
+    QWORD got = 0;
+    if (!NTFS_ReadFileAt(vol, "/hiberfil.sys", 0, head, 4, &got) || got != 4) return FALSE;
+    // [비트] 비트 5(0x20)를 꺼서 대문자로 만든다
+    for (int i = 0; i < 4; i++) head[i] &= ~0x20;
+    return memcmp(head, "HIBR", 4) == 0;
+}
+
+/**
+ *  드라이브마다 써도 되는지 정하기
+ *
+ *  기능   : Windows가 내장 디스크 하나에서 쉬고 있으면 내장 디스크 전체를 읽기 전용으로 한다. Windows는 모든 내장 디스크를 기억하기 때문이다
+ *           USB 디스크와 JG OS가 부팅한 드라이브는 그대로 쓴다. 모든 드라이브가 읽기 전용인 디스크는 섹터 쓰기도 막는다
+ *  입력   : 없음 (g_guard, g_volumes)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → VFS_Initialize() → VFS_RescanAll() → vfs_apply_guard()
+ *  호출하는 곳 : VFS_RescanAll(), VFS_SetGuard()
+ *  호출하는 함수 : VFS_GetFileSize(), BlockDev_GetCount(), BlockDev_Get(), strncmp()
+ */
+static void vfs_apply_guard(void)
+{
+    BOOL sleeps = FALSE;
+    for (int i = 0; i < g_volumeCount; i++)
+        if (g_volumes[i].hibernated && g_volumes[i].info.bus != BLOCKDEV_BUS_USB) sleeps = TRUE;
+    for (int i = 0; i < g_volumeCount; i++)
+    {
+        VFS_VOLUME_INFO* v = &g_volumes[i].info;
+        BOOL usb = v->bus == BLOCKDEV_BUS_USB;
+        v->readOnly = 0;
+        if (v->fsType == VFS_FS_EXT) { v->readOnly = VFS_RO_FILESYSTEM; continue; }
+        if (g_guard == VFS_GUARD_ALL && !usb) v->readOnly = VFS_RO_PROTECTED;
+        else if (g_guard != VFS_GUARD_OFF && (usb ? g_volumes[i].hibernated : sleeps)) v->readOnly = VFS_RO_HIBERNATED;
+        else continue;
+        char kernel[] = "?:/EFI/JGOS/Kernel64.bin";
+        kernel[0] = v->letter;
+        if ((v->fsType == VFS_FS_FAT32 || v->fsType == VFS_FS_FAT16) && VFS_GetFileSize(kernel) > 0) v->readOnly = 0;
+    }
+    for (int d = 0; d < BlockDev_GetCount(); d++)
+    {
+        BLOCKDEV* dev = BlockDev_Get(d);
+        BOOL any = FALSE, open = FALSE;
+        for (int i = 0; dev && i < g_volumeCount; i++)
+        {
+            if (strncmp(g_volumes[i].info.devName, dev->name, sizeof(dev->name)) != 0) continue;
+            any = TRUE;
+            if (!g_volumes[i].info.readOnly) open = TRUE;
+        }
+        // 열지 못한 파티션(BitLocker 등)만 있는 디스크도 "모두 보호"에서는 막는다
+        if (dev) dev->bReadOnly = any ? !open : g_guard == VFS_GUARD_ALL && dev->bus != BLOCKDEV_BUS_USB;
+    }
+}
+
+/**
+ *  내장 디스크를 보호하는 방법 바꾸기
+ *
+ *  입력   : mode (int) - VFS_GUARD_OFF, VFS_GUARD_AUTO, VFS_GUARD_ALL
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartGUITask → UserSettings_Load() → VFS_SetGuard()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_DiskGuard() → VFS_SetGuard()
+ *  호출하는 곳 : UserSettings_Load(), w32_JG_DiskGuard()
+ *  호출하는 함수 : vfs_lock(), vfs_apply_guard(), vfs_publish_volume_snapshot(), vfs_unlock(), DebugLog_Write(), Notify_Post()
+ */
+void VFS_SetGuard(int mode)
+{
+    int sleeps = 0;
+    if (mode < VFS_GUARD_OFF || mode > VFS_GUARD_ALL) return;
+    vfs_lock();
+    g_guard = mode;
+    vfs_apply_guard();
+    for (int i = 0; i < g_volumeCount; i++)
+        if (g_volumes[i].info.readOnly == VFS_RO_HIBERNATED) sleeps++;
+    vfs_publish_volume_snapshot();
+    vfs_unlock();
+    DebugLog_Write("VFS", "disk guard=%d, volumes below a sleeping Windows=%d", mode, sleeps);
+    if (sleeps)
+        Notify_Post("Windows 디스크는 읽기 전용",
+                    "Windows가 완전히 꺼지지 않았습니다. 파일 꺼내기는 됩니다.", "rescue.exe", 0);
+}
+
+/**
+ *  이름이 디스크에 그대로 들어가는가 (잘린 이름으로 만들지 않게)
+ *
+ *  입력   : rel (const char*) - 드라이브 글자를 뺀 경로
+ *  반환   : BOOL - 모든 이름이 255글자, VFS_MAX_NAME바이트 안이고 경로 전체도 VFS_MAX_PATH 안이면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CopyFileA() → VFS_CopyFile() → VFS_WriterOpen() → vfs_resolve_writable() → vfs_name_fits()
+ *  호출하는 곳 : vfs_resolve_writable(), VFS_Rename()
+ */
+static BOOL vfs_name_fits(const char* rel)
+{
+    int bytes = 0, letters = 0, total = 0;
+    for (; *rel; rel++, total++)
+    {
+        BYTE c = (BYTE)*rel;
+        if (c == '/' || c == '\\') { bytes = letters = 0; continue; }
+        bytes++;
+        // [비트] 위 2비트가 10이면 글자의 이어지는 바이트다. 0xF0부터 시작하는 글자는 UTF-16에서 두 칸을 쓴다
+        if ((c & 0xC0) != 0x80) letters += c >= 0xF0 ? 2 : 1;
+        if (bytes >= VFS_MAX_NAME || letters > 255) return FALSE;
+    }
+    return total < VFS_MAX_PATH;
+}
+
+/**
+ *  바꾸려는 드라이브 찾기. 읽기 전용이면 알리고 거절한다
+ *
+ *  입력   : path (const char*) - 경로
+ *  출력   : rel (const char**) - 드라이브 글자를 뺀 경로
+ *  반환   : VFS_VOLUME* - 써도 되는 드라이브. 없거나 읽기 전용이면 NULL
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_CopyFileA() → VFS_CopyFile() → VFS_WriterOpen() → vfs_resolve_writable()
+ *  호출하는 곳 : VFS_WriterOpen(), VFS_UpdaterOpen(), VFS_DeleteFile(), VFS_CreateDir(), VFS_DeleteDir(), VFS_Rename()
+ *  호출하는 함수 : vfs_resolve_volume(), GetTickCount(), DebugLog_Write(), Notify_Post(), sprintf()
+ */
+static VFS_VOLUME* vfs_resolve_writable(const char* path, const char** rel)
+{
+    static QWORD s_told = 0;
+    VFS_VOLUME* vol = vfs_resolve_volume(path, rel);
+    if (vol && !vfs_name_fits(*rel)) return NULL;
+    if (!vol || !vol->info.readOnly) return vol;
+    QWORD now = GetTickCount();
+    if (vol->info.readOnly != VFS_RO_FILESYSTEM && (s_told == 0 || now - s_told > 15000))
+    {
+        char text[160];
+        s_told = now;
+        sprintf(text, "%c: 드라이브는 바꾸지 않았습니다. 누르면 이유가 나옵니다.", vol->info.letter);
+        Notify_Post("읽기 전용 디스크", text, "rescue.exe", 0);
+        DebugLog_Write("VFS", "%c: is read only (%d)", vol->info.letter, vol->info.readOnly);
+    }
+    return NULL;
+}
+
+/**
+ *  디스크 하나의 상태와 파티션 얻기
+ *
+ *  입력   : index (int) - 디스크 번호 (0부터)
+ *  출력   : out (VFS_DISK_INFO*) - 디스크의 상태. 열지 못한 파티션도 들어 있다
+ *  반환   : BOOL - 그 번호의 디스크가 있으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetDisk() → VFS_GetDisk()
+ *  호출하는 곳 : w32_JG_GetDisk()
+ *  호출하는 함수 : vfs_lock(), BlockDev_Get(), DiskHealth_Read(), BlockDev_ScanPartitions(), BlockDev_Read(), vfs_unlock()
+ */
+BOOL VFS_GetDisk(int index, VFS_DISK_INFO* out)
+{
+    memset(out, 0, sizeof(*out));
+    vfs_lock();
+    BLOCKDEV* dev = index >= 0 && index < BlockDev_GetCount() ? BlockDev_Get(index) : NULL;
+    if (dev)
+    {
+        PARTITION_INFO* parts = (PARTITION_INFO*)AllocateMemory(sizeof(PARTITION_INFO) * VFS_MAX_VOLUMES + 512);
+        BYTE* boot = (BYTE*)(parts + VFS_MAX_VOLUMES);
+        memcpy(out->name, dev->name, sizeof(out->name));
+        memcpy(out->model, dev->model, sizeof(out->model));
+        out->name[sizeof(out->name) - 1] = out->model[sizeof(out->model) - 1] = 0;
+        sprintf(out->bus, "%s", BlockDev_BusName(dev->bus));
+        out->sizeMB = dev->totalSectors / 2048;
+        DiskHealth_Read(dev, &out->health);
+        out->partCount = parts ? BlockDev_ScanPartitions(dev, parts, VFS_MAX_VOLUMES) : 0;
+        for (int p = 0; p < out->partCount; p++)
+        {
+            VFS_PART* o = &out->parts[p];
+            o->sizeMB = parts[p].sectorCount / 2048;
+            for (int i = 0; i < g_volumeCount; i++)
+            {
+                const VFS_VOLUME_INFO* v = &g_volumes[i].info;
+                if (v->startLBA != parts[p].startLBA || strncmp(v->devName, dev->name, sizeof(v->devName)) != 0) continue;
+                o->letter = v->letter;
+                o->readOnly = v->readOnly;
+                sprintf(o->fs, "%s", v->fsTypeName);
+            }
+            // BitLocker로 잠근 파티션의 첫 섹터에는 파일 시스템 이름 대신 이 글자가 있다
+            if (!o->letter && BlockDev_Read(dev, parts[p].startLBA, 1, boot) && memcmp(boot + 3, "-FVE-FS-", 8) == 0)
+                sprintf(o->fs, "BitLocker");
+        }
+        FreeMemory(parts);
+    }
+    vfs_unlock();
+    return dev != NULL;
+}
+
+/**
  *  모든 디스크를 다시 살펴 드라이브 만들기
  *
  *  기능   : 디스크마다 파티션을 읽고 NTFS → exFAT → FAT → ext 순서로 확인해 마운트한다.
@@ -279,6 +475,7 @@ void VFS_RescanAll(void)
                 {
                     v->info.fsType = VFS_FS_NTFS;
                     memcpy(v->info.label, v->fs.ntfs.label, sizeof(v->info.label));
+                    v->hibernated = vfs_windows_sleeps(&v->fs.ntfs);
                     mounted = TRUE;
                 }
             }
@@ -369,6 +566,7 @@ void VFS_RescanAll(void)
     }
 
     g_defaultDrive = (g_volumeCount > 0) ? g_volumes[0].info.letter : 'C';
+    vfs_apply_guard();
     vfs_publish_volume_snapshot();
 
     vfs_unlock();
@@ -975,7 +1173,7 @@ BOOL VFS_WriterOpen(VFS_WRITER* w, const char* path, QWORD len)
     if (SMB_IsPath(path)) return vfs_smb_open(w, path, len);
     vfs_lock();
     const char* rel = NULL;
-    VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
+    VFS_VOLUME* vol = vfs_resolve_writable(path, &rel);
     BOOL ok = FALSE;
     if (vol)
     {
@@ -1247,7 +1445,7 @@ BOOL VFS_UpdaterOpen(VFS_WRITER* w, const char* path)
     }
     vfs_lock();
     const char* rel = NULL;
-    VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
+    VFS_VOLUME* vol = vfs_resolve_writable(path, &rel);
     if (vol)
     {
         memcpy(w->rel, rel, strlen(rel) + 1);
@@ -1584,7 +1782,7 @@ BOOL VFS_DeleteFile(const char* path)
     if (SMB_IsPath(path)) return SMB_Delete(path, FALSE);
     vfs_lock();
     const char* rel = NULL;
-    VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
+    VFS_VOLUME* vol = vfs_resolve_writable(path, &rel);
     BOOL ok = FALSE;
     if (vol)
     {
@@ -1657,7 +1855,7 @@ BOOL VFS_CreateDir(const char* path)
     if (SMB_IsPath(path)) return SMB_CreateDir(path);
     vfs_lock();
     const char* rel = NULL;
-    VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
+    VFS_VOLUME* vol = vfs_resolve_writable(path, &rel);
     BOOL ok = FALSE;
     if (vol)
     {
@@ -1697,7 +1895,7 @@ BOOL VFS_DeleteDir(const char* path)
     if (SMB_IsPath(path)) return SMB_Delete(path, TRUE);
     vfs_lock();
     const char* rel = NULL;
-    VFS_VOLUME* vol = vfs_resolve_volume(path, &rel);
+    VFS_VOLUME* vol = vfs_resolve_writable(path, &rel);
     BOOL ok = FALSE;
     if (vol)
     {
@@ -2269,9 +2467,9 @@ BOOL VFS_Rename(const char* oldPath, const char* newPath)
         return (!vfs_path_is_prefix(oldPath, newPath) || vfs_paths_equal(oldPath, newPath)) && SMB_Rename(oldPath, newPath, FALSE);
     vfs_lock();
     const char *from = NULL, *to = NULL;
-    VFS_VOLUME* vol = vfs_resolve_volume(oldPath, &from);
+    VFS_VOLUME* vol = vfs_resolve_writable(oldPath, &from);
     BOOL ok = FALSE;
-    if (vol && vfs_resolve_volume(newPath, &to) == vol && (!vfs_path_is_prefix(oldPath, newPath) || vfs_paths_equal(oldPath, newPath)))
+    if (vol && vfs_resolve_volume(newPath, &to) == vol && vfs_name_fits(to) && (!vfs_path_is_prefix(oldPath, newPath) || vfs_paths_equal(oldPath, newPath)))
     {
         switch (vol->info.fsType)
         {

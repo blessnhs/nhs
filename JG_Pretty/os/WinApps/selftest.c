@@ -21,7 +21,7 @@ DLLIMP UINT waveOutWrite(HANDLE h, WAVEHDR* hdr, UINT size);
 DLLIMP UINT waveOutClose(HANDLE h);
 DLLIMP int  JG_GetAudioVolume(int* vol, int* muted);
 
-typedef struct { char letter; BYTE isUsb; BYTE pad[2]; char fsName[16], busName[16], devName[24]; QWORD sizeMB; } VOLUME;
+typedef struct { char letter; BYTE isUsb, readOnly, pad; char fsName[16], busName[16], devName[24]; QWORD sizeMB; } VOLUME;
 DLLIMP int JG_GetVolumes(VOLUME* out, int max, int rescan);
 DLLIMP int GetDiskFreeSpaceExA(const char* dir, QWORD* avail, QWORD* total, QWORD* free);
 DLLIMP int DeleteFileA(const char* path);
@@ -249,7 +249,6 @@ static void check_clock(void)
     finish(ST_CLOCK, !ok ? S_FAIL : b.year < 2025 ? S_WARN : S_OK, t);
 }
 
-static int same_fs(const char* s, const char* x) { int i = 0; while (x[i] && low(s[i]) == low(x[i])) ++i; return !x[i]; }
 
 /* 1 good, 0 bad. The test file is removed again. */
 static int disk_write(char letter, char* out, int cap)
@@ -343,14 +342,14 @@ static void check_disk(void)
     {
         char root[4] = {v[i].letter, ':', '/', 0};
         QWORD avail = 0, total = 0, unused = 0;
-        int linux_fs = same_fs(v[i].fsName, "ext"), mine = low(v[i].letter) == low(g_dir[0]);
+        int mine = low(v[i].letter) == low(g_dir[0]);
         GetDiskFreeSpaceExA(root, &avail, &total, &unused);
         PUTF("  %c: %s %s %s, 전체 %llu MB, 남은 공간 %llu MB\n", v[i].letter, v[i].fsName, v[i].busName, v[i].devName, total / 1048576, avail / 1048576);
         save_report();
         save_wait();
         if (!disk_read(v[i].letter, t, sizeof(t))) ++bad;
         PUTF("     읽기: %s\n", t);
-        if ((mine || g_allDrives) && !linux_fs)
+        if ((mine || g_allDrives) && !v[i].readOnly)
         {
             PUTF("     쓰기 시험 시작\n");
             save_report();

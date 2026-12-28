@@ -18,7 +18,7 @@
 
 #define USERSETTINGS_FILE   "WinApps/settings.cfg"
 
-USERSETTINGS g_stUserSettings = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0 };
+USERSETTINGS g_stUserSettings = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1 };
 
 static char gs_cDrive = 0;              // drive of the settings file
 static BOOL gs_bLoaded = FALSE;
@@ -56,6 +56,7 @@ static const SETTINGITEM gs_vstItems[] =
     { "disp_turn2",   &g_stUserSettings.iDisplayRotate2, 0,  3 },
     { "disp_width",   &g_stUserSettings.iDisplayWidth,  0,   4096 },
     { "disp_height",  &g_stUserSettings.iDisplayHeight, 0,   4096 },
+    { "disk_guard",   &g_stUserSettings.iDiskGuard,     0,   2 },
 };
 #define ITEMCOUNT ( ( int )( sizeof( gs_vstItems ) / sizeof( gs_vstItems[ 0 ] ) ) )
 
@@ -70,7 +71,7 @@ static const SETTINGITEM gs_vstItems[] =
  */
 void UserSettings_Default( void )
 {
-    USERSETTINGS stDefault = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0 };
+    USERSETTINGS stDefault = { 5, 0, 0, 1, 500, 1, 500, 25, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1 };
     g_stUserSettings = stDefault;
 }
 
@@ -218,6 +219,7 @@ void UserSettings_Load( void )
             if( VFS_IsDirectory( vcPath ) ) gs_cDrive = vstVolume[ i ].letter;
         }
     Display_ApplySaved();
+    VFS_SetGuard( g_stUserSettings.iDiskGuard );
     MakeText( gs_vcSaved );
     gs_bLoaded = TRUE;
 }

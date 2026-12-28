@@ -1875,13 +1875,14 @@ static BOOL fat_add_entry(FAT_VOLUME* vol, DWORD parentClus, const char* leaf, B
     if (!fat_unique_sfn(vol, parentClus, sfn, &needsLFN))
         return FALSE;
 
-    WORD wLeaf[160];
-    int nameLen = fat_utf8_to_utf16(leaf, wLeaf, 156);
+    WORD wLeaf[VFS_MAX_NAME];
+    int nameLen = fat_utf8_to_utf16(leaf, wLeaf, VFS_MAX_NAME - 1);
+    if (nameLen > 255) return FALSE;
     int lfnCount = needsLFN ? ((nameLen + 12) / 13) : 0;
-    if (lfnCount > 12) lfnCount = 12;
     int totalSlots = lfnCount + 1;
+    if ((DWORD)totalSlots * 32 > vol->clusterSize) return FALSE;
 
-    BYTE entBuf[32 * 14];
+    BYTE entBuf[32 * (FAT_MAX_LFN_SLOTS + 1)];
     memset(entBuf, 0, sizeof(entBuf));
     BYTE chk = fat_lfn_checksum(sfn);
 

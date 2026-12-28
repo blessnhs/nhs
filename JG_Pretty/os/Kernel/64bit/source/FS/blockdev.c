@@ -608,9 +608,25 @@ BOOL BlockDev_Read(BLOCKDEV* dev, QWORD lba, DWORD count, void* buf)
 }
 
 /**
+ *  IDE 디스크가 읽기 전용으로 보호되는가 (BlockDev_Write()를 거치지 않는 쓰기가 묻는다)
+ *
+ *  입력   : primary (BOOL), master (BOOL) - 디스크의 자리
+ *  반환   : BOOL - 쓰면 안 되면 TRUE
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → BlockDev_IdeReadOnly()
+ *  호출하는 곳 : ProcessSystemCall(), WriteSector()
+ */
+BOOL BlockDev_IdeReadOnly(BOOL primary, BOOL master)
+{
+    for (int i = 0; i < g_blockDevCount; i++)
+        if (g_blockDevs[i].bus == BLOCKDEV_BUS_IDE && !g_blockDevs[i].bPrimary == !primary && !g_blockDevs[i].bMaster == !master)
+            return g_blockDevs[i].bReadOnly;
+    return FALSE;
+}
+
+/**
  *  디스크에 섹터 쓰기
  *
- *  기능   : 쓰기 전과 후에 모두 캐시를 버려, 그 사이에 다른 코어가 읽은 예전 내용이 남지 않게 한다
+ *  기능   : 쓰기 전과 후에 모두 캐시를 버려, 그 사이에 다른 코어가 읽은 예전 내용이 남지 않게 한다. 보호하는 디스크에는 쓰지 않는다
  *  입력   : dev (BLOCKDEV*) - 디스크
  *           lba (QWORD) - 시작 섹터 번호
  *           count (DWORD) - 섹터 수
@@ -625,7 +641,7 @@ BOOL BlockDev_Write(BLOCKDEV* dev, QWORD lba, DWORD count, const void* buf)
 {
     if (buf && dev && IsHighMemory(buf))
         return bounce_io(dev, lba, count, (BYTE*)buf, TRUE);
-    if (!dev || !dev->writeSectors || !buf || count == 0)
+    if (!dev || !dev->writeSectors || !buf || count == 0 || dev->bReadOnly)
         return FALSE;
     bcache_forget(dev, lba, count);
     BOOL ok = dev->writeSectors(dev, lba, count, buf);

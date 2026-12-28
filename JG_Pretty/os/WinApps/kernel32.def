@@ -51,6 +51,8 @@ EXPORTS
     JG_SetDisplayLayout
     JG_IdentifyDisplays
     JG_GetVolumes
+    JG_GetDisk
+    JG_DiskGuard
     JG_ListDir
     JG_FileOp
     JG_LaunchFile

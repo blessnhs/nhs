@@ -17,6 +17,7 @@ int  nvme_getDriveCount(void);
 QWORD nvme_getDriveSectorCount(int driveIdx);
 DWORD nvme_getDriveSectorSize(int driveIdx);
 const char* nvme_getDriveModel(int driveIdx);
+BOOL nvme_getHealth(int driveIdx, BYTE* page);
 BOOL nvme_readSectors(int driveIdx, QWORD lba, DWORD count, void* buffer);
 BOOL nvme_writeSectors(int driveIdx, QWORD lba, DWORD count, const void* buffer);
 

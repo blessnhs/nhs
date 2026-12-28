@@ -30,6 +30,7 @@
 #define NVME_ADMIN_CREATE_IOSQ  0x01
 #define NVME_ADMIN_CREATE_IOCQ  0x05
 #define NVME_ADMIN_IDENTIFY     0x06
+#define NVME_ADMIN_GET_LOG      0x02
 
 // NVM I/O Opcodes
 #define NVME_CMD_WRITE          0x01
@@ -754,5 +755,34 @@ BOOL nvme_writeSectors(int driveIdx, QWORD lba, DWORD count, const void* buffer)
     }
 
     Unlock(&drv->ctrl->lock);
+    return ok;
+}
+
+/**
+ *  디스크의 상태 기록 읽기 (SMART / Health Information). 디스크에 쓰지 않는다
+ *
+ *  입력   : driveIdx (int) - 디스크 번호 (0부터)
+ *  출력   : page (BYTE*) - 상태 기록 512바이트
+ *  반환   : BOOL - 읽었으면 TRUE
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetDisk() → VFS_GetDisk() → DiskHealth_Read() → nvme_getHealth()
+ *  호출하는 곳 : DiskHealth_Read()
+ *  호출하는 함수 : memset(), Lock(), nvme_submit_sync(), memcpy(), Unlock()
+ */
+BOOL nvme_getHealth(int driveIdx, BYTE* page)
+{
+    if (driveIdx < 0 || driveIdx >= gs_nvmeDriveCount || !gs_nvmeDrives[driveIdx].used)
+        return FALSE;
+    NVME_CTRL* c = gs_nvmeDrives[driveIdx].ctrl;
+    NVME_SQE cmd;
+    memset(&cmd, 0, sizeof(cmd));
+    cmd.cdw0  = NVME_ADMIN_GET_LOG;
+    cmd.nsid  = 0xFFFFFFFFU;    // 디스크 전체
+    cmd.prp1  = (QWORD)c->dmaPage;
+    // [비트] 비트 31~16 = 받을 32비트 값의 수 - 1 (128개), 비트 7~0 = 기록 번호 2
+    cmd.cdw10 = (127U << 16) | 2U;
+    Lock(&c->lock);
+    BOOL ok = nvme_submit_sync(c, TRUE, &cmd, NULL);
+    if (ok) memcpy(page, c->dmaPage, 512);
+    Unlock(&c->lock);
     return ok;
 }

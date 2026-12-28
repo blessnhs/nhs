@@ -145,6 +145,7 @@ QWORD ProcessSystemCall( QWORD qwServiceNumber, PARAMETERTABLE* pstParameter )
                                ( char* ) PARAM( 4 ) );
     case SYSCALL_WRITEHDDSECTOR:
         BlockDev_DropCache();
+        if( BlockDev_IdeReadOnly( PARAM( 0 ), PARAM( 1 ) ) ) return 0;
         return WriteHDDSector( PARAM( 0 ), PARAM( 1 ), PARAM( 2 ), PARAM( 3 ), 
                                ( char* ) PARAM( 4 ) );
 

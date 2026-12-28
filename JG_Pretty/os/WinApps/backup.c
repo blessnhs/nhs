@@ -2,220 +2,31 @@
  * backup.c - copies what is new or changed in a folder to another folder, for example on a USB drive, and reads
  * every copy again to compare it. Nothing is ever deleted, and a file that is newer in the backup is left alone.
  */
+#define PATH_CAP 512         /* the longest path the kernel takes */
 #include "utf8_euckr.h"
 #include "jgapp.h"
 #include "jgfield.h"
+#include "jgcopy.h"
 
-#define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 #define WIN_W   860
 #define WIN_H   600
 #define LIST_Y  182
 #define ROW_H   20
-#define LOG_MAX 4000
-#define BLOCK   (1024 * 1024)
-
-typedef struct { char letter; BYTE isUsb; BYTE pad[2]; char fsName[16], busName[16], devName[24]; QWORD sizeMB; } VOLUME;
-DLLIMP int    JG_GetVolumes(VOLUME* out, int max, int rescan);
-DLLIMP int    CopyFileA(const char* from, const char* to, int failIfExists);
-DLLIMP int    CreateDirectoryA(const char* path, void* sec);
-DLLIMP DWORD  GetFileAttributesA(const char* path);
-DLLIMP DWORD  GetLastError(void);
-DLLIMP void   Sleep(DWORD ms);
-DLLIMP HANDLE CreateThread(void* sec, QWORD stack, DWORD (*fn)(void*), void* arg, DWORD flags, DWORD* id);
-
-typedef struct { char* text; DWORD col; } LOGLINE;
-typedef struct { char* name; QWORD size, time; } ITEM;
-typedef struct { ITEM* v; int n, cap; } LIST;
 
 static FIELD   g_f[2];                                  /* from, to */
-static int     g_focus, g_exact, g_force, g_showLog, g_scroll, g_fresh;
+static int     g_focus, g_showLog, g_scroll, g_fresh;
 static VOLUME  g_vol[16]; static int g_vols;
-static LOGLINE g_log[LOG_MAX];
-static volatile int g_logs, g_run, g_stop, g_dry;
-static volatile DWORD g_files, g_same, g_copied, g_newer, g_failed;
-static volatile QWORD g_bytes;
-static char    g_now[PATH_CAP], g_status[240];
+static volatile int g_run;
+static char    g_status[240];
 static char    g_from[PATH_CAP], g_to[PATH_CAP];
-static BYTE   *g_a, *g_b;
 static LIST    g_dirs;                                  /* the folders shown for choosing */
 static char    g_dirsOf[PATH_CAP];
 
 /* ------------------------------------------------------------------ copying */
-static void log_add(DWORD col, const char* what, const char* path)
-{
-    char s[PATH_CAP + 100];
-    if (g_logs >= LOG_MAX) return;
-    snprintf(s, sizeof(s), "%s  %s", what, path);
-    QWORD n = strlen(s) + 1;
-    char* p = (char*)malloc(n);
-    if (!p) return;
-    memcpy(p, s, n);
-    g_log[g_logs].text = p; g_log[g_logs].col = col;
-    ++g_logs;
-}
-
-static void list_free(LIST* l) { for (int i = 0; i < l->n; ++i) free(l->v[i].name); if (l->v) free(l->v); memset(l, 0, sizeof(*l)); }
-
-static int list_add(LIST* l, const FINDDATA* d)
-{
-    if (l->n == l->cap)
-    {
-        int cap = l->cap ? l->cap * 2 : 64;
-        ITEM* v = (ITEM*)malloc((QWORD)cap * sizeof(ITEM));
-        if (!v) return 0;
-        if (l->v) { memcpy(v, l->v, (QWORD)l->n * sizeof(ITEM)); free(l->v); }
-        l->v = v; l->cap = cap;
-    }
-    QWORD n = strlen(d->name) + 1;
-    ITEM* it = &l->v[l->n];
-    if (!(it->name = (char*)malloc(n))) return 0;
-    memcpy(it->name, d->name, n);
-    it->size = (QWORD)d->sizeHigh << 32 | d->sizeLow;
-    it->time = (QWORD)d->times[5] << 32 | d->times[4];
-    ++l->n;
-    return 1;
-}
-
-/* What is in `path` (with / at the end). 0: it cannot be read, or not enough memory */
-static int read_dir(const char* path, LIST* files, LIST* dirs)
-{
-    FINDDATA d;
-    char p[PATH_CAP + 4];
-    int ok = 1;
-    snprintf(p, sizeof(p), "%s*", path);
-    HANDLE h = FindFirstFileA(p, &d);
-    if (h == INVALID_HANDLE_VALUE) return GetLastError() == 2;     /* empty */
-    do
-    {
-        int dir = (d.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-        if (d.name[0] == '.' && (!d.name[1] || (d.name[1] == '.' && !d.name[2]))) continue;
-        if (dir && (d.attributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
-        if (dir ? dirs != 0 : files != 0) ok = list_add(dir ? dirs : files, &d);
-    } while (ok && FindNextFileA(h, &d));
-    FindClose(h);
-    return ok;
-}
-
-static int same_name(const char* a, const char* b) { while (*a && low(*a) == low(*b)) { ++a; ++b; } return !*a && !*b; }
-
-/* The search goes on from the last hit: both folders are mostly in the same order */
-static ITEM* list_find(LIST* l, const char* name, int* from)
-{
-    for (int k = 0; k < l->n; ++k)
-    {
-        int i = (*from + k) % l->n;
-        if (same_name(l->v[i].name, name)) { *from = i + 1; return &l->v[i]; }
-    }
-    return 0;
-}
-
-/* 1 the same, 0 different, -1 one of them cannot be read */
-static int same_content(const char* a, const char* b, QWORD size)
-{
-    HANDLE fa = CreateFileA(a, GENERIC_READ, 1, 0, OPEN_EXISTING, 0, 0);
-    HANDLE fb = CreateFileA(b, GENERIC_READ, 1, 0, OPEN_EXISTING, 0, 0);
-    int r = fa == INVALID_HANDLE_VALUE || fb == INVALID_HANDLE_VALUE ? -1 : 1;
-    QWORD done = 0;
-    while (r == 1 && done < size && !g_stop)
-    {
-        DWORD n = size - done < BLOCK ? (DWORD)(size - done) : BLOCK, x = 0, y = 0;
-        if (!ReadFile(fa, g_a, n, &x, 0) || !ReadFile(fb, g_b, n, &y, 0) || x != n || y != n) r = -1;
-        else if (memcmp(g_a, g_b, n)) r = 0;
-        done += n;
-    }
-    if (fa != INVALID_HANDLE_VALUE) CloseHandle(fa);
-    if (fb != INVALID_HANDLE_VALUE) CloseHandle(fb);
-    return r;
-}
-
-static void one_file(const char* from, const char* to, const ITEM* s, const ITEM* d)
-{
-    const QWORD slack = 20000000;                       /* FAT counts in steps of two seconds */
-    const char* what = "새 파일";
-    ++g_files;
-    str_copy(g_now, from, sizeof(g_now));
-    if (d)
-    {
-        int newer = !s->time || !d->time || s->time > d->time + slack;
-        if (d->size == s->size && !newer && !g_exact) { ++g_same; return; }
-        if (d->size == s->size)
-        {
-            /* the same time or unknown: look inside. Only a new date: that is enough to copy, but it is often the same */
-            int r = same_content(from, to, s->size);
-            if (g_stop) return;
-            if (r == 1) { ++g_same; return; }
-        }
-        if (!newer && !g_force) { ++g_newer; log_add(COL_DANGER, "백업이 더 새 파일이라 그대로 둠", to); return; }
-        what = "바뀜";
-    }
-    if (!g_dry)
-    {
-        if (!CopyFileA(from, to, 0)) { ++g_failed; log_add(COL_DANGER, "복사 실패", from); return; }
-        int r = same_content(from, to, s->size);
-        if (g_stop) { log_add(COL_MUTED, "멈춤: 복사는 했지만 확인하지 않음", to); return; }
-        if (r != 1) { ++g_failed; log_add(COL_DANGER, "복사했지만 내용이 다름", to); return; }
-    }
-    ++g_copied; g_bytes += s->size;
-    log_add(COL_TEXT, what, from);
-}
-
-static void one_dir(const char* from, const char* to, int depth, int toThere)
-{
-    LIST files = {0}, dirs = {0}, there = {0}, thereDirs = {0};
-    char *a = (char*)malloc(PATH_CAP * 2), *b = a + PATH_CAP;
-    int at = 0;
-    if (!a || depth > 40 || !read_dir(from, &files, &dirs) || (toThere && !read_dir(to, &there, &thereDirs)))
-    { ++g_failed; log_add(COL_DANGER, "폴더를 읽지 못함", from); goto out; }
-    if (!g_dry && !toThere && !CreateDirectoryA(to, 0) && GetFileAttributesA(to) == 0xFFFFFFFFU)
-    { ++g_failed; log_add(COL_DANGER, "폴더를 만들지 못함", to); goto out; }
-    for (int i = 0; i < files.n && !g_stop; ++i)
-    {
-        if (strlen(from) + strlen(files.v[i].name) >= PATH_CAP || strlen(to) + strlen(files.v[i].name) >= PATH_CAP)
-        { ++g_failed; log_add(COL_DANGER, "경로가 너무 김", files.v[i].name); continue; }
-        snprintf(a, PATH_CAP, "%s%s", from, files.v[i].name);
-        snprintf(b, PATH_CAP, "%s%s", to, files.v[i].name);
-        one_file(a, b, &files.v[i], list_find(&there, files.v[i].name, &at));
-    }
-    at = 0;
-    for (int i = 0; i < dirs.n && !g_stop; ++i)
-    {
-        if (strlen(from) + strlen(dirs.v[i].name) + 1 >= PATH_CAP || strlen(to) + strlen(dirs.v[i].name) + 1 >= PATH_CAP)
-        { ++g_failed; log_add(COL_DANGER, "경로가 너무 김", dirs.v[i].name); continue; }
-        snprintf(a, PATH_CAP, "%s%s/", from, dirs.v[i].name);
-        snprintf(b, PATH_CAP, "%s%s/", to, dirs.v[i].name);
-        one_dir(a, b, depth + 1, toThere && list_find(&thereDirs, dirs.v[i].name, &at) != 0);
-    }
-out:
-    if (a) free(a);
-    list_free(&files); list_free(&dirs); list_free(&there); list_free(&thereDirs);
-}
-
-static int is_dir(const char* path)                     /* path with / at the end */
-{
-    char p[PATH_CAP];
-    str_copy(p, path, sizeof(p));
-    int n = (int)strlen(p);
-    if (n <= 3) { VOLUME v[16]; int k = JG_GetVolumes(v, COUNT(v), 0); while (k--) if (low(v[k].letter) == low(p[0])) return 1; return 0; }
-    p[n - 1] = 0;
-    DWORD a = GetFileAttributesA(p);
-    return a != 0xFFFFFFFFU && (a & FILE_ATTRIBUTE_DIRECTORY);
-}
-
 static DWORD worker(void* arg)
 {
-    char p[PATH_CAP];
-    int there = is_dir(g_to), ok = 1;
     (void)arg;
-    g_a = (BYTE*)malloc(BLOCK); g_b = (BYTE*)malloc(BLOCK);
-    if (!there && !g_dry)                               /* the folders above the new one */
-        for (int i = 3; g_to[i]; ++i)
-            if (g_to[i] == '/') { memcpy(p, g_to, (QWORD)i + 1); p[i + 1] = 0; if (!is_dir(p)) { p[i] = 0; ok = CreateDirectoryA(p, 0); } }
-    if (!ok) { ++g_failed; log_add(COL_DANGER, "백업 폴더를 만들지 못함", g_to); }
-    else if (g_a && g_b) one_dir(g_from, g_to, 0, g_dry ? there : 1);
-    else { ++g_failed; log_add(COL_DANGER, "메모리가 부족함", g_from); }
-    if (g_a) free(g_a);
-    if (g_b) free(g_b);
-    g_a = g_b = 0;
+    copy_tree(g_from, g_to);
     if (!g_logs) log_add(COL_MUTED, "복사할 것이 없습니다.", "");
     g_run = 0;
     return 0;
@@ -269,9 +80,8 @@ static void begin(int dry)
     char drive[4] = {g_to[0], ':', '/', 0};
     if (!is_dir(drive)) { str_copy(g_status, "백업할 드라이브가 없습니다.", sizeof(g_status)); return; }
     if (starts_with(g_from, g_to) || starts_with(g_to, g_from)) { str_copy(g_status, "한 폴더가 다른 폴더 안에 있으면 백업할 수 없습니다.", sizeof(g_status)); return; }
-    for (int i = 0; i < g_logs; ++i) free(g_log[i].text);
-    g_logs = 0; g_files = g_same = g_copied = g_newer = g_failed = 0; g_bytes = 0; g_stop = 0; g_scroll = 0; g_showLog = 1;
-    g_dry = dry; g_run = g_fresh = 1;
+    copy_reset(dry);
+    g_scroll = 0; g_showLog = 1; g_run = g_fresh = 1;
     if (!dry) cfg_save();
     HANDLE t = CreateThread(0, 1024 * 1024, worker, 0, 0, 0);
     if (t) CloseHandle(t); else { g_run = 0; str_copy(g_status, "시작하지 못했습니다.", sizeof(g_status)); }

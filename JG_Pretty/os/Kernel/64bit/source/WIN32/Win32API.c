@@ -24,6 +24,7 @@
 #include "../Utility.h"
 #include "../Console.h"
 #include "../Display.h"
+#include "../UserSettings.h"
 #include "../Window.h"
 #include "../Graphics.h"
 #include "../RTC.h"
@@ -1093,7 +1094,13 @@ static BOOL w32_stream_read(WIN32_FILE* f, BYTE* out, DWORD n, DWORD* done)
         }
         if (len > f->size - start) len = f->size - start;
         f->part[slot].len = 0;
-        if (!VFS_ReadFileAt(f->path, start, f->cacheBuf + slot * STREAM_PART, len, &got)) return *done > 0;
+        if (!VFS_ReadFileAt(f->path, start, f->cacheBuf + slot * STREAM_PART, len, &got))
+        {
+            // 부탁받지 않은 뒷부분이 나쁜 섹터일 수 있다. 꼭 필요한 만큼만 다시 읽는다
+            // [비트] 4KB의 배수로 올린다
+            QWORD need = (f->pos - start + n + 4095) & ~4095ULL;
+            if (need >= len || !VFS_ReadFileAt(f->path, start, f->cacheBuf + slot * STREAM_PART, need, &got)) return *done > 0;
+        }
         g_qwStreamDisk += got;
         f->part[slot].off = start;
         f->part[slot].len = (DWORD)got;
@@ -1419,7 +1426,7 @@ static DWORD WIN32_ABI w32_GetFileAttributesA(const char* lpPath)
  */
 static W32_BOOL WIN32_ABI w32_DeleteFileA(const char* lpFileName)
 {
-    char norm[256]; Win32_NormalizePath(lpFileName, norm, sizeof(norm));
+    char norm[VFS_MAX_PATH]; Win32_NormalizePath(lpFileName, norm, sizeof(norm));
     return VFS_DeleteFile(norm) ? 1 : 0;
 }
 
@@ -1436,7 +1443,7 @@ static W32_BOOL WIN32_ABI w32_DeleteFileA(const char* lpFileName)
  */
 static W32_BOOL WIN32_ABI w32_CreateDirectoryA(const char* lpPath, void* lpSec)
 {
-    (void)lpSec; char norm[256]; Win32_NormalizePath(lpPath, norm, sizeof(norm));
+    (void)lpSec; char norm[VFS_MAX_PATH]; Win32_NormalizePath(lpPath, norm, sizeof(norm));
     return VFS_CreateDir(norm) ? 1 : 0;
 }
 
@@ -1452,7 +1459,7 @@ static W32_BOOL WIN32_ABI w32_CreateDirectoryA(const char* lpPath, void* lpSec)
  */
 static W32_BOOL WIN32_ABI w32_RemoveDirectoryA(const char* lpPath)
 {
-    char norm[256]; Win32_NormalizePath(lpPath, norm, sizeof(norm));
+    char norm[VFS_MAX_PATH]; Win32_NormalizePath(lpPath, norm, sizeof(norm));
     return VFS_DeleteDir(norm) ? 1 : 0;
 }
 
@@ -1471,7 +1478,7 @@ static W32_BOOL WIN32_ABI w32_RemoveDirectoryA(const char* lpPath)
 static W32_BOOL WIN32_ABI w32_CopyFileA(const char* src, const char* dst, W32_BOOL bFailIfExists)
 {
     (void)bFailIfExists;
-    char ns[256], nd[256]; QWORD copied = 0;
+    char ns[VFS_MAX_PATH], nd[VFS_MAX_PATH]; QWORD copied = 0;
     Win32_NormalizePath(src, ns, sizeof(ns));
     Win32_NormalizePath(dst, nd, sizeof(nd));
     return VFS_CopyFile(ns, nd, &copied) ? 1 : 0;
@@ -1490,7 +1497,7 @@ static W32_BOOL WIN32_ABI w32_CopyFileA(const char* src, const char* dst, W32_BO
  */
 static W32_BOOL WIN32_ABI w32_MoveFileA(const char* src, const char* dst)
 {
-    char ns[256], nd[256]; int f = 0, d = 0;
+    char ns[VFS_MAX_PATH], nd[VFS_MAX_PATH]; int f = 0, d = 0;
     Win32_NormalizePath(src, ns, sizeof(ns));
     Win32_NormalizePath(dst, nd, sizeof(nd));
     return VFS_MoveRecursive(ns, nd, &f, &d) ? 1 : 0;
@@ -6119,7 +6126,8 @@ static void jg_fill_driver(JG_HW_DEVICE* d, BYTE* out, DWORD stride, BOOL known,
 typedef struct {
     char  letter;
     BYTE  isUsb;
-    BYTE  pad[2];
+    BYTE  readOnly;         // VFS_RO_...
+    BYTE  pad;
     char  fsName[16];
     char  busName[16];
     char  devName[24];
@@ -6136,7 +6144,7 @@ typedef struct {
 extern BOOL LaunchFileViewer(const char* pcFilePath);
 
 static char gs_jgLaunchPath[256];
-static char gs_jgLaunchArgs[512];
+static char gs_jgLaunchArgs[VFS_MAX_PATH + 16];
 /**
  *  프로그램을 따로 실행하는 태스크
  *
@@ -6149,7 +6157,7 @@ static char gs_jgLaunchArgs[512];
  */
 static void jg_async_launch_task(void)
 {
-    char lp[256], la[512], err[128];
+    char lp[256], la[sizeof(gs_jgLaunchArgs)], err[128];
     k_strncpy(lp, gs_jgLaunchPath, sizeof(lp));
     k_strncpy(la, gs_jgLaunchArgs, sizeof(la));
     err[0] = '\0';
@@ -6179,12 +6187,48 @@ static int WIN32_ABI w32_JG_GetVolumes(JG_VOL_INFO* outBuf, int maxCount, int bR
         memset(&outBuf[i], 0, sizeof(JG_VOL_INFO));
         outBuf[i].letter = vols[i].letter;
         outBuf[i].isUsb  = (vols[i].bus == BLOCKDEV_BUS_USB) ? 1 : 0;
+        outBuf[i].readOnly = vols[i].readOnly;
         k_strncpy(outBuf[i].fsName, vols[i].fsTypeName ? vols[i].fsTypeName : "FS", sizeof(outBuf[i].fsName));
         k_strncpy(outBuf[i].busName, vols[i].busName ? vols[i].busName : "DISK", sizeof(outBuf[i].busName));
         k_strncpy(outBuf[i].devName, vols[i].devName, sizeof(outBuf[i].devName));
         outBuf[i].sizeMB = vols[i].sizeMB;
     }
     return cnt;
+}
+
+/**
+ *  디스크 하나의 상태와 파티션 얻기
+ *
+ *  입력   : index (int) - 디스크 번호 (0부터)
+ *           size (int) - out의 바이트 수. 커널의 구조체와 다르면 거절한다
+ *  출력   : out (void*) - VFS_DISK_INFO
+ *  반환   : int - 있으면 1
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_GetDisk()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : VFS_GetDisk()
+ */
+static int WIN32_ABI w32_JG_GetDisk(int index, void* out, int size)
+{
+    return out && size == (int)sizeof(VFS_DISK_INFO) && VFS_GetDisk(index, (VFS_DISK_INFO*)out);
+}
+
+/**
+ *  내장 디스크를 보호하는 방법을 얻거나 바꾸기. 설정 파일에도 남는다
+ *
+ *  입력   : mode (int) - VFS_GUARD_..., 음수면 묻기만 한다
+ *  반환   : int - 지금의 방법
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_JG_DiskGuard()
+ *  등록된 표 : gs_vWin32Exports
+ *  호출하는 함수 : VFS_SetGuard()
+ */
+static int WIN32_ABI w32_JG_DiskGuard(int mode)
+{
+    if (mode >= VFS_GUARD_OFF && mode <= VFS_GUARD_ALL)
+    {
+        g_stUserSettings.iDiskGuard = mode;
+        VFS_SetGuard(mode);
+    }
+    return g_stUserSettings.iDiskGuard;
 }
 
 /**
@@ -6440,7 +6484,7 @@ static int WIN32_ABI w32_JG_CreateNewDirectory(const char* path)
  */
 static int WIN32_ABI w32_JG_LaunchFile(const char* path, char* errBuf, int errCap)
 {
-    if (!path || !path[0]) return 0;
+    if (!path || !path[0] || strlen(path) >= VFS_MAX_PATH) return 0;
     if (errBuf && errCap > 0) errBuf[0] = '\0';
 
     if (jg_ends_ci(path, ".exe"))
@@ -8647,7 +8691,7 @@ static W32_BOOL WIN32_ABI w32_GetFileAttributesExW(const W32_WCHAR* pathW, int i
 {
     (void)infoLevel;
     if (!pathW || !lpInfo) return 0;
-    char norm[256], path[256];
+    char norm[VFS_MAX_PATH], path[VFS_MAX_PATH];
     Win32_WideToAscii(pathW, path, sizeof(path));
     Win32_NormalizePath(path, norm, sizeof(norm));
     W32_FILE_ATTRIBUTE_DATA* d = (W32_FILE_ATTRIBUTE_DATA*)lpInfo;
@@ -10263,6 +10307,8 @@ static const WIN32_EXPORT_ENTRY gs_vWin32Exports[] = {
     { "JG_SetDisplayLayout",       (void*)w32_JG_SetDisplayLayout },
     { "JG_IdentifyDisplays",       (void*)w32_JG_IdentifyDisplays },
     { "JG_GetVolumes",             (void*)w32_JG_GetVolumes },
+    { "JG_GetDisk",                (void*)w32_JG_GetDisk },
+    { "JG_DiskGuard",              (void*)w32_JG_DiskGuard },
     { "JG_ListDir",                (void*)w32_JG_ListDir },
     { "JG_FileOp",                 (void*)w32_JG_FileOp },
     { "JG_LaunchFile",             (void*)w32_JG_LaunchFile },
