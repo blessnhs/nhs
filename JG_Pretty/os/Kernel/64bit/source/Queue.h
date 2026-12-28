@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   큐에 관련된 함수를 정의한 헤더 파일
  */
+/**
+ *  파일 : Queue.h
+ *
+ *  전체 기능 : 원형 큐의 구조체와 함수 선언
+ */
 
 #ifndef __QUEUE_H__
 #define __QUEUE_H__

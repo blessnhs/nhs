@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   콘솔 셸에 관련된 헤더 파일
  */
+/**
+ *  파일 : ConsoleShell.h
+ *
+ *  전체 기능 : 콘솔 셸의 명령 표, 인자 목록 구조체와 명령 함수 선언
+ */
 
 #ifndef __CONSOLESHELL_H__
 #define __CONSOLESHELL_H__

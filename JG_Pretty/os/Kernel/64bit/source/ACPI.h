@@ -2,6 +2,12 @@
  *  file    ACPI.h
  *  brief   ACPI RSDP / RSDT / XSDT / MADT (APIC) parser for UEFI SMP & I/O APIC
  */
+/**
+ *  파일 : ACPI.h
+ *
+ *  전체 기능 : ACPI 표의 구조체, MADT 기록의 종류와 플래그
+ *    구조체는 표의 모양 그대로 pack(1)로 만든다
+ */
 
 #ifndef __ACPI_H__
 #define __ACPI_H__
@@ -21,10 +27,13 @@
 #define ACPI_MADT_TYPE_LOCAL_X2APIC         9
 
 // MADT Flags
+// [비트] 비트 0 : 8259 PIC이 함께 있다
 #define ACPI_MADT_FLAG_PCAT_COMPAT          ( 1U << 0 )
 
 // MADT Local APIC Flags
+// [비트] 비트 0 : 켜져 있는 코어
 #define ACPI_LAPIC_FLAG_ENABLED             ( 1U << 0 )
+// [비트] 비트 1 : 지금은 꺼져 있지만 켤 수 있는 코어
 #define ACPI_LAPIC_FLAG_ONLINE_CAPABLE      ( 1U << 1 )
 
 // MADT MPS INTI Flags

@@ -2,6 +2,17 @@
  *  file    UEFIBootInfo.h
  *  brief   Shared boot handoff structure between BootUEFI (BOOTX64.EFI) and 64-bit Kernel
  */
+/**
+ *  파일 : UEFIBootInfo.h
+ *
+ *  전체 기능 : 부트로더(BOOTX64.EFI)가 커널에 넘겨주는 부팅 정보 구조체
+ *    부트로더는 ExitBootServices() 뒤에 이 구조체를 물리 주소 0x8000에 놓고, 커널은 GetUEFIBootInfo()로 읽는다
+ *    화면(GOP), ACPI 시작 표, 메모리 크기, AP 시작 코드의 위치가 들어 있다
+ *    두 프로그램이 같은 파일을 쓰므로 칸의 순서를 바꾸면 부트로더도 다시 빌드해 서명해야 한다
+ *    예전 부트로더와 맞지 않는 칸을 읽지 않도록 dwVersion을 확인한다
+ *
+ *  이 파일을 쓰는 곳 : DebugLog.c, ACPI.c, HighMemory.c, Main.c, Window.c, PCI.c, Utility.c, WindowManagerTask.c, MPConfigruationTable.c
+ */
 
 #ifndef __UEFIBOOTINFO_H__
 #define __UEFIBOOTINFO_H__
@@ -26,9 +37,13 @@ typedef QWORD               UEFI_U64;
 #define UEFI_BOOTINFO_VERSION           2
 
 // Feature flags in dwFlags
+// [비트] 화면 정보(GOP)가 들어 있다
 #define UEFI_BOOTFLAG_GOP_VALID         ( 1U << 0 )
+// [비트] ACPI RSDP 주소가 들어 있다
 #define UEFI_BOOTFLAG_ACPI_VALID        ( 1U << 1 )
+// [비트] 메모리 지도 요약이 들어 있다
 #define UEFI_BOOTFLAG_MEMMAP_VALID      ( 1U << 2 )
+// [비트] AP 시작 코드를 0x10000에 놓았다
 #define UEFI_BOOTFLAG_AP_TRAMPOLINE     ( 1U << 3 )
 
 // Pixel formats reported by UEFI GOP
@@ -85,6 +100,16 @@ typedef struct kUEFIBootInfoStruct
 #pragma pack( pop )
 
 #ifndef __BOOT_UEFI__
+/**
+ *  부팅 정보 구조체 얻기
+ *
+ *  기능   : 0x8000에 "UEFIJGOS" 표시가 있을 때만 주소를 돌려준다. BIOS로 부팅했다면 표시가 없다
+ *  입력   : 없음
+ *  반환   : UEFIBOOTINFO* - 부팅 정보의 주소, UEFI 부팅이 아니면 NULL
+ *  콜스택 : 부트로더 → START → Main() → GetUEFIBootInfo()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → CrashDump_ReportNested() → DebugLog_DrawCrashLines() → GetUEFIBootInfo()
+ *  호출하는 곳 : IsUEFIBoot(), InitializeACPI(), ACPI_GetRSDP(), DebugLog_DrawCrashLines(), dbg_draw_crash_status(), dbg_draw_freeze_banner(), InitializeHighMemory(), GetInstalledRAMSize() 외 6곳
+ */
 static inline UEFIBOOTINFO* GetUEFIBootInfo( void )
 {
     UEFIBOOTINFO* pstInfo = ( UEFIBOOTINFO* ) UEFI_BOOTINFO_ADDRESS;
@@ -95,6 +120,15 @@ static inline UEFIBOOTINFO* GetUEFIBootInfo( void )
     return NULL;
 }
 
+/**
+ *  UEFI로 부팅했는가
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - UEFI 부팅이면 TRUE, 아니면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → IsUEFIBoot()
+ *  호출하는 곳 : AnalysisMPConfigurationTable(), Main()
+ *  호출하는 함수 : GetUEFIBootInfo()
+ */
 static inline BOOL IsUEFIBoot( void )
 {
     return ( GetUEFIBootInfo() != NULL ) ? TRUE : FALSE;

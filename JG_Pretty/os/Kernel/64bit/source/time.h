@@ -1,3 +1,8 @@
+/**
+ *  파일 : time.h
+ *
+ *  전체 기능 : C 표준의 시간 구조체 (time_t, tm, timeval)
+ */
 
 #ifndef _TIME_H
 #define _TIME_H

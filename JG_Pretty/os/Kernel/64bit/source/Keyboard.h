@@ -5,6 +5,12 @@
  *
  *  brief   키보드 디바이스 드라이버 함수
  */
+/**
+ *  파일 : Keyboard.h
+ *
+ *  전체 기능 : 키 코드(KEY_...), 키 큐의 구조체와 함수 선언
+ *    특수 키는 ASCII와 겹치지 않게 0x80보다 큰 값을 쓴다
+ */
 
 #ifndef __KEYBOARD_H__
 #define __KEYBOARD_H__

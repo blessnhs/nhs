@@ -5,6 +5,13 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   파일 시스템 캐시에 관련된 소스 파일
  */
+/**
+ *  파일 : CacheManager.c
+ *
+ *  전체 기능 : 예전 MINT 파일 시스템의 캐시 버퍼 관리
+ *    링크 테이블(512바이트)과 데이터(클러스터 단위)를 따로 관리하고, 자리가 없으면 가장 오래 쓰지 않은 버퍼를 내보낸다
+ *    지금 쓰는 파일 시스템(FS 폴더)은 이 캐시를 쓰지 않는다
+ */
 
 #include "CacheManager.h"
 #include "DynamicMemory.h"
@@ -14,6 +21,11 @@ static CACHEMANAGER gs_stCacheManager;
 
 /**
  *  파일 시스템 캐시를 초기화
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 성공하면 TRUE, 메모리가 모자라면 FALSE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : memset(), AllocateMemory(), FreeMemory()
  */
 BOOL InitializeCacheManager( void )
 {
@@ -81,6 +93,11 @@ BOOL InitializeCacheManager( void )
 
 /**
  *  캐시 버퍼에서 빈 것을 찾아서 반환
+ *
+ *  입력   : iCacheTableIndex (int) - 캐시의 종류 (CACHE_CLUSTERLINKTABLEAREA 또는 CACHE_DATAAREA)
+ *  반환   : CACHEBUFFER* - 빈 캐시 버퍼, 없으면 NULL
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : CutDownAccessTime()
  */
 CACHEBUFFER* AllocateCacheBuffer( int iCacheTableIndex )
 {
@@ -118,6 +135,12 @@ CACHEBUFFER* AllocateCacheBuffer( int iCacheTableIndex )
 
 /**
  *  캐시 버퍼에서 태그가 일치하는 것을 찾아서 반환
+ *
+ *  입력   : iCacheTableIndex (int) - 캐시의 종류 (CACHE_CLUSTERLINKTABLEAREA 또는 CACHE_DATAAREA)
+ *           dwTag (DWORD) - 찾을 클러스터 번호
+ *  반환   : CACHEBUFFER* - 캐시 버퍼, 없으면 NULL
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : CutDownAccessTime()
  */
 CACHEBUFFER* FindCacheBuffer( int iCacheTableIndex, DWORD dwTag )
 {
@@ -152,6 +175,13 @@ CACHEBUFFER* FindCacheBuffer( int iCacheTableIndex, DWORD dwTag )
 
 /**
  *  접근한 시간을 전체적으로 낮춤
+ *
+ *  기능   : 접근 시간이 32비트 최댓값에 가까워지면 버퍼를 접근 순서로 정렬해 0부터 다시 매긴다
+ *  입력   : iCacheTableIndex (int) - 캐시의 종류 (CACHE_CLUSTERLINKTABLEAREA 또는 CACHE_DATAAREA)
+ *  반환   : 없음
+ *  콜스택 : 상위 호출이 없는 함수에서만 쓰인다 (지금은 실행되지 않는다)
+ *  호출하는 곳 : AllocateCacheBuffer(), FindCacheBuffer()
+ *  호출하는 함수 : memcpy()
  */
 static void CutDownAccessTime( int iCacheTableIndex )
 {
@@ -220,6 +250,11 @@ static void CutDownAccessTime( int iCacheTableIndex )
 
 /**
  *  캐시 버퍼에서 내보낼 것을 찾음
+ *
+ *  입력   : iCacheTableIndex (int) - 캐시의 종류 (CACHE_CLUSTERLINKTABLEAREA 또는 CACHE_DATAAREA)
+ *  반환   : CACHEBUFFER* - 비어 있거나 가장 오래 쓰지 않은 버퍼
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : printf()
  */
 CACHEBUFFER* GetVictimInCacheBuffer( int iCacheTableIndex )
 {
@@ -274,6 +309,10 @@ CACHEBUFFER* GetVictimInCacheBuffer( int iCacheTableIndex )
 
 /**
  *  캐시 버퍼의 내용을 모두 비움
+ *
+ *  입력   : iCacheTableIndex (int) - 캐시의 종류 (CACHE_CLUSTERLINKTABLEAREA 또는 CACHE_DATAAREA)
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
  */
 void DiscardAllCacheBuffer( int iCacheTableIndex )
 {
@@ -293,6 +332,12 @@ void DiscardAllCacheBuffer( int iCacheTableIndex )
 
 /**
  *  캐시 버퍼의 포인터와 최대 개수를 반환
+ *
+ *  입력   : iCacheTableIndex (int) - 캐시의 종류 (CACHE_CLUSTERLINKTABLEAREA 또는 CACHE_DATAAREA)
+ *  출력   : ppstCacheBuffer (CACHEBUFFER**) - 캐시 버퍼 배열의 시작
+ *           piMaxCount (int*) - 버퍼의 개수
+ *  반환   : BOOL - 종류가 올바르면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
  */
 BOOL GetCacheBufferAndCount( int iCacheTableIndex, 
         CACHEBUFFER** ppstCacheBuffer, int* piMaxCount )

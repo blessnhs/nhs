@@ -5,6 +5,12 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   시리얼 포트 컨트롤러에 관련된 헤더 파일
  */
+/**
+ *  파일 : SerialPort.h
+ *
+ *  전체 기능 : 시리얼 포트의 주소, 레지스터 위치와 설정 비트
+ *    SERIAL_DIVISORLATCH_...는 115200을 통신 속도로 나눈 값이다
+ */
 
 #ifndef __SERIALPORT_H__
 #define __SERIALPORT_H__

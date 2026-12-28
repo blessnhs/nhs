@@ -1,3 +1,8 @@
+/**
+ *  파일 : Errno.h
+ *
+ *  전체 기능 : 오류 번호(E...)의 정의와 errno 함수 선언
+ */
 #ifndef _ERRNO_H
 #define _ERRNO_H
 

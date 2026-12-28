@@ -1,3 +1,8 @@
+/**
+ *  파일 : List.h
+ *
+ *  전체 기능 : 연결 리스트의 구조체(LISTLINK, LIST)와 함수 선언
+ */
 
 #ifndef __LIST_H__
 #define __LIST_H__

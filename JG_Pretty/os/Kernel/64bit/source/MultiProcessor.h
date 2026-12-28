@@ -5,6 +5,12 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   멀티 프로세서 또는 멀티코어 프로세서에 관련된 헤더 파일
  */
+/**
+ *  파일 : MultiProcessor.h
+ *
+ *  전체 기능 : 코어 수의 한계와 스택 크기, 멀티코어 함수 선언
+ *    최대 2048개 코어. AP마다 커널 스택 32KB와 인터럽트 스택 16KB를 할당한다
+ */
 
 #ifndef __MULTIPROCESSOR_H__
 #define __MULTIPROCESSOR_H__

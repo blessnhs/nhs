@@ -1,3 +1,11 @@
+/**
+ *  파일 : Utility.h
+ *
+ *  전체 기능 : Utility.c의 함수 선언과 바이트 순서, 비트 관련 매크로
+ *    WAIT_FOR_CONDITION은 하드웨어의 상태가 바뀌기를 정해진 횟수만 기다릴 때 쓴다 (USB, 랜카드 드라이버)
+ *
+ *  이 파일을 쓰는 곳 : USB/irq.c, PCI.c
+ */
 #ifndef __UTILITY_H__
 #define __UTILITY_H__
 
@@ -56,9 +64,42 @@ int bsr(int val);
 uint32_t* memsetl(uint32_t* dest, uint32_t val, size_t dwords);
 char* strcat(char* dest, const char* src);
 
+/**
+ *  아무 일도 하지 않는 명령 하나 실행
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 static inline void nop(void) { __asm__ volatile ("nop"); } // Do nothing
+/**
+ *  다음 인터럽트까지 CPU 쉬기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  주의   : 인터럽트가 꺼져 있으면 깨어나지 못한다
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ */
 static inline void hlt(void) { __asm__ volatile ("hlt"); } // Wait until next interrupt
+/**
+ *  인터럽트 켜기 (인라인)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → pci_scan() → pci_scanBus() → sti()
+ *           또는 드라이버(.sys) → [gs_ntExports] dk_IoConnectInterrupt() → irq_installPCIHandler() → installHandler() → sti()
+ *  호출하는 곳 : pci_scanBus(), irq_getNumberOfInterrupts(), installHandler(), irq_uninstallHandler()
+ */
 static inline void sti(void) { __asm__ volatile ("sti"); } // Enable interrupts
+/**
+ *  인터럽트 끄기 (인라인)
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → pci_scan() → pci_scanBus() → cli()
+ *           또는 드라이버(.sys) → [gs_ntExports] dk_IoConnectInterrupt() → irq_installPCIHandler() → installHandler() → cli()
+ *  호출하는 곳 : pci_scanBus(), irq_getNumberOfInterrupts(), installHandler(), irq_uninstallHandler()
+ */
 static inline void cli(void) { __asm__ volatile ("cli"); } // Disable interrupts
 
 #define WAIT_FOR_CONDITION(condition, runs, wait, message)\
@@ -73,6 +114,7 @@ static inline void cli(void) { __asm__ volatile ("cli"); } // Disable interrupts
     }\
 }
 
+// [비트] 1을 n칸 밀어 n번 비트만 1인 값을 만든다. BIT(3) = 8
 #define BIT(n) (1U<<(n))
 
 // hton = Host To Network
@@ -83,8 +125,10 @@ uint32_t htonl(uint32_t v);
 #define ntohs(v) htons(v)
 #define ntohl(v) htonl(v)
 
+// [비트] 높은 바이트를 아래로, 낮은 바이트를 위로 옮겨 합친다. 컴파일할 때 값이 정해지는 상수에도 쓸 수 있다
 #define swap16(x) ({unsigned _x = (x); (((_x)>>8)&0xff) | (((_x)<<8)&0xff00); })
 
+// swap32 : 네 바이트를 각각 24칸 또는 8칸 밀어 반대쪽 자리로 옮기고, 자리마다 & 마스크로 그 바이트만 남겨 OR로 합친다
 #define swap32(x) ({\
 	unsigned _x = (x); \
 	(((_x)>>24)&0xff)\
@@ -96,6 +140,7 @@ uint32_t htonl(uint32_t v);
 	(((_x)<<24)&0xff000000);\
 })
 
+// [비트] 아래 32비트를 뒤집어 위로, 위 32비트를 뒤집어 아래로 옮긴다
 #define swap64(_v) (((unsigned long)swap32((unsigned)(_v))<<32)|(unsigned long)swap32((unsigned)((_v)>>32)))
 ////////////////////////////////////////////////////////////////////////////////
 //

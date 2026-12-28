@@ -1,3 +1,8 @@
+/**
+ *  파일 : Mouse.h
+ *
+ *  전체 기능 : 마우스 버튼, 마우스 데이터의 구조체와 함수 선언
+ */
 
 #ifndef __MOUSE_H__
 #define __MOUSE_H__

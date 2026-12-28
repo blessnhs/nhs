@@ -5,6 +5,14 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   GDT 및 IDT에 관련된 각종 디스크립터에 대한 헤더 파일
  */
+/**
+ *  파일 : Descriptor.h
+ *
+ *  전체 기능 : GDT, TSS, IDT의 구조체, 플래그 비트와 메모리 위치
+ *    구조체는 CPU가 정한 모양 그대로여야 하므로 pack(1)로 빈틈없이 만든다
+ *    표의 시작은 0x142000이고 GDTR → GDT → TSS → IDTR → IDT 순서다. 부트로더의 페이지 테이블(0x100000~0x141FFF) 바로 뒤다
+ *    IST_STARTADDRESS(0xC00000)부터 1MB는 BSP가 인터럽트에서 쓰는 스택이다
+ */
 
 #ifndef __DESCRIPTOR_H__
 #define __DESCRIPTOR_H__
@@ -36,20 +44,27 @@
 // 실제로 사용할 매크로
 // Lower Flags는 Code/Data/TSS, DPL0/3, Present로 설정
 // 커널 레벨 코드/데이터 세그먼트 디스크립터
+// [비트] 코드 세그먼트 + S(코드/데이터) + 권한 0 + P(있음)
 #define GDT_FLAGS_LOWER_KERNELCODE ( GDT_TYPE_CODE | GDT_FLAGS_LOWER_S | \
         GDT_FLAGS_LOWER_DPL0 | GDT_FLAGS_LOWER_P )
+// [비트] 데이터 세그먼트 + S + 권한 0 + P
 #define GDT_FLAGS_LOWER_KERNELDATA ( GDT_TYPE_DATA | GDT_FLAGS_LOWER_S | \
         GDT_FLAGS_LOWER_DPL0 | GDT_FLAGS_LOWER_P )
 // 유저 레벨 코드/데이터 세그먼트 디스크립터
+// [비트] 코드 세그먼트 + S + 권한 3 + P
 #define GDT_FLAGS_LOWER_USERCODE ( GDT_TYPE_CODE | GDT_FLAGS_LOWER_S | \
         GDT_FLAGS_LOWER_DPL3 | GDT_FLAGS_LOWER_P )
+// [비트] 데이터 세그먼트 + S + 권한 3 + P
 #define GDT_FLAGS_LOWER_USERDATA ( GDT_TYPE_DATA | GDT_FLAGS_LOWER_S | \
         GDT_FLAGS_LOWER_DPL3 | GDT_FLAGS_LOWER_P )
 // TSS 세그먼트 디스크립터
+// [비트] TSS는 시스템 세그먼트라 S가 0이다. 권한 0 + P만 켠다
 #define GDT_FLAGS_LOWER_TSS ( GDT_FLAGS_LOWER_DPL0 | GDT_FLAGS_LOWER_P )
 
 // Upper Flags는 Granulaty로 설정하고 코드 및 데이터는 64비트 추가
+// [비트] G(4KB 단위) + L(64비트 코드)
 #define GDT_FLAGS_UPPER_CODE ( GDT_FLAGS_UPPER_G | GDT_FLAGS_UPPER_L )
+// [비트] G + L
 #define GDT_FLAGS_UPPER_DATA ( GDT_FLAGS_UPPER_G | GDT_FLAGS_UPPER_L )
 #define GDT_FLAGS_UPPER_TSS ( GDT_FLAGS_UPPER_G )
 
@@ -101,7 +116,9 @@
 #define IDT_FLAGS_IST1          1
 
 // 실제로 사용할 매크로
+// [비트] 커널에서만 부를 수 있는 게이트 (권한 0 + P)
 #define IDT_FLAGS_KERNEL        ( IDT_FLAGS_DPL0 | IDT_FLAGS_P )
+// [비트] 유저 레벨에서도 부를 수 있는 게이트 (권한 3 + P)
 #define IDT_FLAGS_USER          ( IDT_FLAGS_DPL3 | IDT_FLAGS_P )
 
 // 기타 IDT에 관련된 매크로

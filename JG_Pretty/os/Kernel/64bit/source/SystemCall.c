@@ -5,6 +5,14 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   시스템 콜에 관련된 함수를 정의한 소스 파일
  */
+/**
+ *  파일 : SystemCall.c
+ *
+ *  전체 기능 : 시스템 콜. 유저 레벨 프로그램이 커널 기능을 부르는 입구
+ *    JG OS 자체 형식 프로그램(ELF)이 쓴다. Windows 프로그램은 커널 함수를 직접 부르므로 이 길을 쓰지 않는다
+ *
+ *  이 파일을 쓰는 곳 : Main.c, SystemCallEntryPoint.asm
+ */
 
 #include "Types.h"
 #include "SystemCall.h"
@@ -22,6 +30,13 @@
 #include "FS/blockdev.h"
 /**
  *  시스템 콜(syscall/sysret)를 호출할 수 있도록 초기화
+ *
+ *  기능   : 세 개의 MSR에 넣는다: STAR(0xC0000081) = 쓸 세그먼트, LSTAR(0xC0000082) = 진입 주소, FMASK(0xC0000084) = 끌 플래그
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → InitializeSystemCall()
+ *  호출하는 곳 : Main(), MainForApplicationProcessor()
+ *  호출하는 함수 : WriteMSR, SystemCallEntryPoint(주소를 넘김)
  */
 void InitializeSystemCall( void )
 {
@@ -30,6 +45,8 @@ void InitializeSystemCall( void )
     
     // IA32_STAR MSR(0xC0000081) 설정
     // 상위 32비트는 SYSRET CS/SS[63:48]와 SYSCALL CS/SS[47:32]로 구성
+    // [비트] 위 16비트 = SYSRET의 기준 셀렉터(0x10 + RPL 3), 아래 16비트 = SYSCALL의 커널 코드(0x08)
+    //        CPU는 돌아갈 때 기준 + 16 = 0x20(유저 코드), 기준 + 8 = 0x18(유저 데이터)을 쓴다
     qwRDX = ( ( GDT_KERNELDATASEGMENT | SELECTOR_RPL_3 ) << 16 ) | GDT_KERNELCODESEGMENT;
     // 하위 32비트는 예약됨(Reserved)
     qwRAX = 0;
@@ -45,7 +62,16 @@ void InitializeSystemCall( void )
 
 /**
  *  시스템 콜 번호와 파라미터 자료구조를 이용해서 시스템 콜을 처리
- */ 
+ *
+ *  입력   : qwServiceNumber (QWORD) - 할 일의 번호 (SystemCallList.h의 SYSCALL_...)
+ *           pstParameter (PARAMETERTABLE*) - 인자 20개까지를 담은 표. PARAM(n)으로 꺼낸다
+ *  반환   : QWORD - 서비스마다 다르다. 모르는 번호면 FALSE
+ *  주의   : 유저가 넘긴 포인터가 올바른지는 확인하지 않는다
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall()
+ *  호출하는 곳 : SystemCallEntryPoint
+ *  호출하는 함수 : PrintfString(), SetCursor(), GetCursor(), ClearScreen(), GetCh(), AllocateMemory(), FreeMemory(), fl_fopen(), fl_fread(), fl_fwrite() 외 63개
+ */
 QWORD ProcessSystemCall( QWORD qwServiceNumber, PARAMETERTABLE* pstParameter )
 {
     TCB* pstTCB;

@@ -1,3 +1,8 @@
+/**
+ *  파일 : PCI.h
+ *
+ *  전체 기능 : PCI 설정 공간의 위치, 명령/상태 비트와 장치 구조체
+ */
 #ifndef PCI_H
 #define PCI_H
 

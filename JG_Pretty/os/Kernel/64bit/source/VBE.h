@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   VBE에 관련된 함수를 정의한 헤더 파일
  */
+/**
+ *  파일 : VBE.h
+ *
+ *  전체 기능 : VBE 모드 정보 블록의 구조체와 저장 위치
+ */
 
 #ifndef __VBE_H__
 #define __VBE_H__

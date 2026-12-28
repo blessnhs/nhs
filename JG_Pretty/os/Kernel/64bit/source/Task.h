@@ -5,6 +5,13 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   태스크를 처리하는 함수에 관련된 파일
  */
+/**
+ *  파일 : Task.h
+ *
+ *  전체 기능 : 태스크, 스케줄러의 상수와 구조체 (CONTEXT, TCB, SCHEDULER)
+ *    CONTEXT의 레지스터 순서는 ISR.asm과 SwitchContext()가 스택에 쌓는 순서와 같아야 한다
+ *    TCB의 앞쪽 배치(특히 16바이트로 정렬한 vqwFPUContext)는 어셈블리 코드가 기대하므로 순서를 바꾸면 안 된다
+ */
 
 #ifndef __TASK_H__
 #define __TASK_H__
@@ -83,9 +90,12 @@
 #define TASK_FLAGS_USERLEVEL          0x0400000000000000
 
 // 함수 매크로
+// [비트] 플래그의 맨 아래 바이트가 우선순위다
 #define GETPRIORITY( x )            ( ( x ) & 0xFF )
+// [비트] 맨 아래 바이트를 지우고 새 우선순위를 넣는다
 #define SETPRIORITY( x, priority )  ( ( x ) = ( ( x ) & 0xFFFFFFFFFFFFFF00 ) | \
         ( priority ) )
+// [비트] 태스크 ID의 아래 32비트가 TCB 번호다
 #define GETTCBOFFSET( x )           ( ( x ) & 0xFFFFFFFF )
 
 // 자식 스레드 링크에 연결된 stThreadLink 정보에서 태스크 자료구조(TCB) 위치를 

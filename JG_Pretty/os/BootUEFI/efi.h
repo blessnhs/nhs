@@ -2,6 +2,17 @@
  *  file    efi.h
  *  brief   Minimal self-contained UEFI 2.x x86_64 protocol definitions (no external SDK required)
  */
+/**
+ *  파일 : efi.h
+ *
+ *  전체 기능 : UEFI 펌웨어와 대화하는 데 필요한 형식과 구조체 정의
+ *    EDK2 같은 외부 개발 도구 없이 빌드하려고, 부트로더가 실제로 쓰는 부분만 UEFI 규격에서 옮겨 적었다
+ *      - 기본 형식 (UINTN, EFI_STATUS, EFI_HANDLE ...)과 상태 코드
+ *      - 메모리 지도 (EFI_MEMORY_DESCRIPTOR)와 할당 종류
+ *      - 프로토콜 : 콘솔 출력, GOP(화면), 파일 시스템, 로드된 이미지
+ *      - 부트 서비스와 시스템 테이블. 쓰지 않는 함수는 VOID*로 자리만 맞춘다
+ *    구조체 안의 순서와 크기가 규격과 다르면 엉뚱한 함수가 불리므로 순서를 바꾸면 안 된다
+ */
 
 #ifndef __JGOS_EFI_H__
 #define __JGOS_EFI_H__
@@ -39,6 +50,7 @@ typedef UINT64      EFI_VIRTUAL_ADDRESS;
 
 #define EFI_SUCCESS                 0ULL
 #define EFI_ERROR_BIT               0x8000000000000000ULL
+// [비트] 최상위 비트(비트 63)가 1이면 오류다. 그 아래에 오류 번호를 합친다
 #define EFI_INVALID_PARAMETER       (EFI_ERROR_BIT | 2ULL)
 #define EFI_UNSUPPORTED             (EFI_ERROR_BIT | 3ULL)
 #define EFI_BUFFER_TOO_SMALL        (EFI_ERROR_BIT | 5ULL)

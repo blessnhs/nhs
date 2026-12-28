@@ -5,6 +5,16 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   MP 설정 테이블(MP Configuration Table)에 관련된 소스 파일
  */
+/**
+ *  파일 : MPConfigruationTable.c
+ *
+ *  전체 기능 : MP 설정 테이블(ACPI 이전 방식의 멀티프로세서 정보) 읽기
+ *    UEFI PC에서는 ACPI의 MADT를 쓰고, 그 내용을 예전 구조체 모양으로 옮겨 담아 나머지 코드가 그대로 쓰게 한다
+ *    ACPI가 없을 때만 BIOS 영역에서 "_MP_"로 시작하는 표를 찾는다
+ *    (파일 이름의 Configruation은 원래 이름 그대로다)
+ *
+ *  이 파일을 쓰는 곳 : MultiProcessor.c, IOAPIC.c, Main.c, LocalAPIC.c, ConsoleShell.c, DebugLog.c
+ */
 
 #include "MPConfigurationTable.h"
 #include "Console.h"
@@ -20,6 +30,14 @@ static IOAPICENTRY gs_stACPICompatIOAPICEntry = { 0, };
 
 /**
  *  BIOS의 영역에서 MP Floating Header를 찾아서 그 주소를 반환
+ *
+ *  기능   : 확장 BIOS 데이터 영역, 기본 메모리의 마지막 1KB, BIOS ROM(0xF0000~0xFFFFF)을 차례로 찾는다
+ *  입력   : 없음
+ *  출력   : pstAddress (QWORD*) - 찾은 주소
+ *  반환   : BOOL - 찾았으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → kChangeToMultiCoreMode() → StartUpApplicationProcessor() → AnalysisMPConfigurationTable() → FindMPFloatingPointerAddress()
+ *  호출하는 곳 : AnalysisMPConfigurationTable()
+ *  호출하는 함수 : memcmp()
  */
 BOOL FindMPFloatingPointerAddress( QWORD* pstAddress )
 {
@@ -90,6 +108,13 @@ BOOL FindMPFloatingPointerAddress( QWORD* pstAddress )
 
 /**
  *  MP 설정 테이블을 분석해서 필요한 정보를 저장하는 함수
+ *
+ *  기능   : 코어의 수, 로컬 APIC과 I/O APIC의 주소, ISA 버스 번호를 gs_stMPConfigurationManager에 저장한다
+ *  입력   : 없음
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → kChangeToMultiCoreMode() → StartUpApplicationProcessor() → AnalysisMPConfigurationTable()
+ *  호출하는 곳 : PrintMPConfigurationTable(), StartUpApplicationProcessor()
+ *  호출하는 함수 : memset(), IsUEFIBoot(), InitializeACPI(), GetACPIInfo(), memcpy(), FindMPFloatingPointerAddress(), memcmp(), strlen()
  */
 BOOL AnalysisMPConfigurationTable( void )
 {
@@ -113,6 +138,7 @@ BOOL AnalysisMPConfigurationTable( void )
         memset( &gs_stACPICompatMPHeader, 0, sizeof( gs_stACPICompatMPHeader ) );
         memcpy( gs_stACPICompatMPHeader.vcSignature, "PCMP", 4 );
         gs_stACPICompatMPHeader.dwMemoryMapIOAddressOfLocalAPIC =
+            // [비트] 64비트 주소에서 아래 32비트만 남긴다 (구조체의 칸이 32비트다)
             ( DWORD )( pstACPI->qwLocalAPICAddress & 0xFFFFFFFFULL );
         gs_stACPICompatMPHeader.wEntryCount = 0;
 
@@ -120,6 +146,7 @@ BOOL AnalysisMPConfigurationTable( void )
         gs_stACPICompatIOAPICEntry.bEntryType = MP_ENTRYTYPE_IOAPIC;
         gs_stACPICompatIOAPICEntry.bIOAPICID = pstACPI->bIOAPICID;
         gs_stACPICompatIOAPICEntry.dwMemoryMapAddress =
+            // [비트] I/O APIC의 주소도 아래 32비트만 쓴다
             ( DWORD )( pstACPI->qwIOAPICAddress & 0xFFFFFFFFULL );
 
         gs_stMPConfigurationManager.pstMPConfigurationTableHeader = &gs_stACPICompatMPHeader;
@@ -139,12 +166,14 @@ BOOL AnalysisMPConfigurationTable( void )
             memset( &gs_stACPICompatMPHeader, 0, sizeof( gs_stACPICompatMPHeader ) );
             memcpy( gs_stACPICompatMPHeader.vcSignature, "PCMP", 4 );
             gs_stACPICompatMPHeader.dwMemoryMapIOAddressOfLocalAPIC =
+                // [비트] 아래 32비트만 남긴다
                 ( DWORD )( pstACPI->qwLocalAPICAddress & 0xFFFFFFFFULL );
 
             memset( &gs_stACPICompatIOAPICEntry, 0, sizeof( gs_stACPICompatIOAPICEntry ) );
             gs_stACPICompatIOAPICEntry.bEntryType = MP_ENTRYTYPE_IOAPIC;
             gs_stACPICompatIOAPICEntry.bIOAPICID = pstACPI->bIOAPICID;
             gs_stACPICompatIOAPICEntry.dwMemoryMapAddress =
+                // [비트] 아래 32비트만 남긴다
                 ( DWORD )( pstACPI->qwIOAPICAddress & 0xFFFFFFFFULL );
 
             gs_stMPConfigurationManager.pstMPConfigurationTableHeader = &gs_stACPICompatMPHeader;
@@ -160,9 +189,11 @@ BOOL AnalysisMPConfigurationTable( void )
     pstMPFloatingPointer = ( MPFLOATINGPOINTER* ) qwMPFloatingPointerAddress;
     gs_stMPConfigurationManager.pstMPFloatingPointer = pstMPFloatingPointer;
     pstMPConfigurationHeader = ( MPCONFIGURATIONTABLEHEADER* ) 
+        // [비트] 32비트 주소를 부호 확장 없이 64비트로 넓힌다
         ( ( QWORD ) pstMPFloatingPointer->dwMPConfigurationTableAddress & 0xFFFFFFFF );
     
     // PIC 모드 지원 여부 저장
+    // [비트] 비트 7 : PIC 모드를 지원한다
     if( pstMPFloatingPointer->vbMPFeatureByte[ 1 ] & 
             MP_FLOATINGPOINTER_FEATUREBYTE2_PICMODE )
     {
@@ -186,6 +217,7 @@ BOOL AnalysisMPConfigurationTable( void )
             // 프로세서 엔트리이면 프로세서의 수를 하나 증가시킴
         case MP_ENTRYTYPE_PROCESSOR:
             pstProcessorEntry = ( PROCESSORENTRY* ) qwEntryAddress;
+            // [비트] 비트 0 : 쓸 수 있는 코어다
             if( pstProcessorEntry->bCPUFlags & MP_PROCESSOR_CPUFLAGS_ENABLE )
             {
                 gs_stMPConfigurationManager.iProcessorCount++;
@@ -218,6 +250,12 @@ BOOL AnalysisMPConfigurationTable( void )
 
 /**
  *  MP 설정 테이블을 관리하는 자료구조를 반환
+ *
+ *  입력   : 없음
+ *  반환   : MPCONFIGRUATIONMANAGER* - 관리 자료구조의 주소
+ *  콜스택 : 부트로더 → START → Main() → kChangeToMultiCoreMode() → kGetMPConfigurationManager()
+ *           또는 CPU 인터럽트 → ISRTimer → TimerHandler() → SendEOI() → SendEOIToLocalAPIC() → GetLocalAPICBaseAddress() → kGetMPConfigurationManager()
+ *  호출하는 곳 : PrintMPConfigurationTable(), InitializeIORedirectionTable(), GetLocalAPICBaseAddress(), kChangeToMultiCoreMode(), WakeUpApplicationProcessor()
  */
 MPCONFIGRUATIONMANAGER* kGetMPConfigurationManager( void )
 {
@@ -226,6 +264,13 @@ MPCONFIGRUATIONMANAGER* kGetMPConfigurationManager( void )
 
 /**
  *  MP 설정 테이블의 정보를 모두 화면에 출력
+ *
+ *  기능   : 콘솔 명령이 쓴다. ACPI를 쓰고 있으면 ACPI의 내용을 출력한다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] ShowMPConfigurationTable() → PrintMPConfigurationTable()
+ *  호출하는 곳 : ShowMPConfigurationTable()
+ *  호출하는 함수 : printf(), kGetMPConfigurationManager(), IsACPIAvailable(), GetACPIInfo(), AnalysisMPConfigurationTable(), GetCh(), memcpy()
  */
 void PrintMPConfigurationTable( void )
 {
@@ -320,6 +365,7 @@ void PrintMPConfigurationTable( void )
     }    
     // PIC 모드 지원 여부 출력
     printf( "Feature Byte 2 : 0x%X ", pstMPFloatingPointer->vbMPFeatureByte[ 1 ] );
+    // [비트] 비트 7이 켜져 있으면 PIC 모드다
     if( pstMPFloatingPointer->vbMPFeatureByte[ 2 ] & 
             MP_FLOATINGPOINTER_FEATUREBYTE2_PICMODE )
     {
@@ -385,6 +431,7 @@ void PrintMPConfigurationTable( void )
             printf( "Local APIC Version : 0x%X\n", pstProcessorEntry->bLocalAPICVersion );
             printf( "CPU Flags : 0x%X ", pstProcessorEntry->bCPUFlags );
             // Enable/Disable 출력
+            // [비트] 비트 0 : 사용 가능
             if( pstProcessorEntry->bCPUFlags & MP_PROCESSOR_CPUFLAGS_ENABLE )
             {
                 printf( "(Enable, " );
@@ -394,6 +441,7 @@ void PrintMPConfigurationTable( void )
                 printf( "(Disable, " );
             }
             // BSP/AP 출력
+            // [비트] 비트 1 : 부팅한 코어(BSP)
             if( pstProcessorEntry->bCPUFlags & MP_PROCESSOR_CPUFLAGS_BSP )
             {
                 printf( "BSP)\n" );
@@ -455,7 +503,9 @@ void PrintMPConfigurationTable( void )
             printf( "(%s)\n", vpcInterruptType[ pstIOAssignmentEntry->bInterruptType ] );
             printf( "I/O Interrupt Flags : 0x%X ", pstIOAssignmentEntry->wInterruptFlags );
             // 극성과 트리거 모드 출력
+            // [비트] 비트 1~0은 신호의 극성이다
             printf( "(%s, %s)\n", vpcInterruptFlagsPO[ pstIOAssignmentEntry->wInterruptFlags & 0x03 ], 
+                    // [비트] 비트 3~2는 트리거 방식이다
                     vpcInterruptFlagsEL[ ( pstIOAssignmentEntry->wInterruptFlags >> 2 ) & 0x03 ] );
             printf( "Source BUS ID : %d\n", pstIOAssignmentEntry->bSourceBUSID );
             printf( "Source BUS IRQ : %d\n", pstIOAssignmentEntry->bSourceBUSIRQ );
@@ -478,7 +528,9 @@ void PrintMPConfigurationTable( void )
             printf( "(%s)\n", vpcInterruptType[ pstLocalAssignmentEntry->bInterruptType ] );
             printf( "I/O Interrupt Flags : 0x%X ", pstLocalAssignmentEntry->wInterruptFlags );
             // 극성과 트리거 모드 출력
+            // [비트] 비트 1~0은 신호의 극성이다
             printf( "(%s, %s)\n", vpcInterruptFlagsPO[ pstLocalAssignmentEntry->wInterruptFlags & 0x03 ], 
+                    // [비트] 비트 3~2는 트리거 방식이다
                     vpcInterruptFlagsEL[ ( pstLocalAssignmentEntry->wInterruptFlags >> 2 ) & 0x03 ] );
             printf( "Source BUS ID : %d\n", pstLocalAssignmentEntry->bSourceBUSID );
             printf( "Source BUS IRQ : %d\n", pstLocalAssignmentEntry->bSourceBUSIRQ );
@@ -512,7 +564,14 @@ void PrintMPConfigurationTable( void )
 
 /**
  *  ISA 버스가 연결된 I/O APIC 엔트리를 검색
- *      AnalysisMPConfigurationTable() 함수를 먼저 호출한 뒤에 사용해야 함
+ *
+ *  기능   : AnalysisMPConfigurationTable() 함수를 먼저 호출한 뒤에 사용해야 함
+ *  입력   : 없음
+ *  반환   : IOAPICENTRY* - I/O APIC 엔트리, 없으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → GetIOAPICBaseAddressOfISA() → FindIOAPICEntryForISA()
+ *           또는 CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ProcessLoadBalancing() → RoutingIRQToAPICID() → ReadIOAPICRedirectionTable() → GetIOAPICBaseAddressOfISA() → FindIOAPICEntryForISA()
+ *  호출하는 곳 : GetIOAPICBaseAddressOfISA()
+ *  호출하는 함수 : IsACPIAvailable()
  */
 IOAPICENTRY* FindIOAPICEntryForISA( void )
 {
@@ -616,6 +675,11 @@ IOAPICENTRY* FindIOAPICEntryForISA( void )
 
 /**
  *  프로세서 또는 코어의 개수를 반환
+ *
+ *  입력   : 없음
+ *  반환   : int - 코어 수. 아직 모르면 1
+ *  콜스택 : 부트로더 → START → Main() → GetProcessorCount()
+ *  호출하는 곳 : DebugLog_Init(), Main(), WakeUpApplicationProcessor()
  */
 int GetProcessorCount( void )
 {

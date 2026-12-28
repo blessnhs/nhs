@@ -5,6 +5,11 @@
  *  brief   램 디스크에 관련된 함수를 정의한 헤더 파일
  *          Copyright(c)2008 All rights reserved by kkamagui
  */
+/**
+ *  파일 : RAMDisk.h
+ *
+ *  전체 기능 : 램 디스크의 크기(8MB), 구조체와 함수 선언
+ */
 
 #ifndef __RAMDISK_H__
 #define __RAMDISK_H__

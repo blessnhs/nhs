@@ -5,6 +5,12 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   PIT 컨트롤러에 관련된 헤더 파일
  */
+/**
+ *  파일 : PIT.h
+ *
+ *  전체 기능 : PIT의 포트, 제어 값과 시간 변환 매크로
+ *    MSTOCOUNT(x)는 밀리초를, USTOCOUNT(x)는 마이크로초를 카운트로 바꾼다 (1,193,182Hz)
+ */
 
 #ifndef __PIT_H__
 #define __PIT_H__
@@ -39,10 +45,13 @@
 #define PIT_CONTROL_BINARYCOUNTER   0x00
 #define PIT_CONTROL_BCDCOUNTER      0x01
 
+// [비트] 카운터 0 선택 + 하위, 상위 바이트 순서로 쓰기 + 모드 0(한 번) + 2진수
 #define PIT_COUNTER0_ONCE     ( PIT_CONTROL_COUNTER0 | PIT_CONTROL_LSBMSBRW | \
                                 PIT_CONTROL_MODE0 | PIT_CONTROL_BINARYCOUNTER )
+// [비트] 카운터 0 선택 + 하위, 상위 바이트 순서로 쓰기 + 모드 2(반복) + 2진수
 #define PIT_COUNTER0_PERIODIC ( PIT_CONTROL_COUNTER0 | PIT_CONTROL_LSBMSBRW | \
                                 PIT_CONTROL_MODE2 | PIT_CONTROL_BINARYCOUNTER)
+// [비트] 카운터 0의 현재 값을 고정(래치)하는 명령
 #define PIT_COUNTER0_LATCH    ( PIT_CONTROL_COUNTER0 | PIT_CONTROL_LATCH )
 
 ////////////////////////////////////////////////////////////////////////////////

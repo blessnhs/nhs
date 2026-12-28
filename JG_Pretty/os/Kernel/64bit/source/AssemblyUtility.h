@@ -1,3 +1,8 @@
+/**
+ *  파일 : AssemblyUtility.h
+ *
+ *  전체 기능 : AssemblyUtility.asm에 있는 어셈블리 함수의 C 선언
+ */
 
 #ifndef __ASSEMBLYUTILITY_H__
 #define __ASSEMBLYUTILITY_H__

@@ -1,3 +1,9 @@
+/**
+ *  파일 : PIC.h
+ *
+ *  전체 기능 : PIC의 I/O 포트 번호와 함수 선언
+ *    PIC_IRQSTARTVECTOR(0x20)는 IRQ 0이 들어오는 인터럽트 벡터다. I/O APIC도 같은 번호를 쓴다
+ */
 #ifndef __PIC_H__
 #define __PIC_H__
 

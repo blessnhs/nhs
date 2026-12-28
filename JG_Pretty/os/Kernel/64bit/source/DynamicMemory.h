@@ -5,6 +5,12 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   동적 메모리 할당과 해제에 관련된 헤더 파일
  */
+/**
+ *  파일 : DynamicMemory.h
+ *
+ *  전체 기능 : 동적 메모리의 시작 주소, 블록 크기, 구조체와 함수 선언
+ *    NEW와 DEL은 AllocateMemory(), FreeMemory()의 다른 이름이다 (다른 곳에서 가져온 코드가 쓴다)
+ */
 
 #ifndef __DYNAMICMEMORY_H__
 #define __DYNAMICMEMORY_H__
@@ -20,6 +26,7 @@
 // 동적 메모리 영역의 시작 어드레스, 2Mbyte 단위로 정렬
 // 더 이상 커널 영역에 스택 영역을 할당하지 않으므로 커널 스택 풀이 시작하던 위치부터
 // 동적 메모리 영역을 할당
+// [비트] 0x1FFFFF를 더하고 아래 21비트를 지워 2MB 경계로 올린다
 #define DYNAMICMEMORY_START_ADDRESS     ( ( TASK_STACKPOOLADDRESS + 0x1fffff ) & \
                                           0xffffffffffe00000 )
 // 버디 블록의 최소 크기, 1KB

@@ -5,11 +5,29 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   큐에 관련된 함수를 정의한 소스 파일
  */
+/**
+ *  파일 : Queue.c
+ *
+ *  전체 기능 : 고정 크기 원형 큐. 키보드, 마우스, 창 이벤트를 쌓아 두는 데 쓴다
+ *    버퍼의 끝에 닿으면 처음으로 돌아간다. 넣는 자리와 빼는 자리가 같을 때 가득 찬 것인지 빈 것인지는
+ *    마지막에 한 일(bLastOperationPut)로 구분한다. 잠금은 하지 않으므로 부르는 쪽에서 잠가야 한다
+ *
+ *  이 파일을 쓰는 곳 : Window.c, Mouse.c, Console.c, Keyboard.c
+ */
 
 #include "Queue.h"
 
 /**
  *  큐를 초기화
+ *
+ *  입력   : pvQueueBuffer (void*) - 데이터를 담을 버퍼 (iMaxDataCount * iDataSize 바이트)
+ *           iMaxDataCount (int) - 담을 수 있는 데이터의 수
+ *           iDataSize (int) - 데이터 하나의 바이트 수
+ *  출력   : pstQueue (QUEUE*) - 초기화할 큐
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → InitializeConsole() → InitializeQueue()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → CreateWindow() → InitializeQueue()
+ *  호출하는 곳 : InitializeConsole(), InitializeKeyboard(), InitializeMouse(), InitializeGUISystem(), CreateWindow()
  */
 void InitializeQueue( QUEUE* pstQueue, void* pvQueueBuffer, int iMaxDataCount, 
 		int iDataSize )
@@ -28,6 +46,12 @@ void InitializeQueue( QUEUE* pstQueue, void* pvQueueBuffer, int iMaxDataCount,
 
 /**
  *  큐가 가득 찼는지 여부를 반환
+ *
+ *  입력   : pstQueue (const QUEUE*) - 큐
+ *  반환   : BOOL - 가득 찼으면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ConvertScanCodeAndPutQueue() → PutQueue() → IsQueueFull()
+ *           또는 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode() → ConvertScanCodeAndPutQueue() → PutQueue() → IsQueueFull()
+ *  호출하는 곳 : PutQueue(), PutKeyToGUIKeyQueue(), SendEventToWindowManager()
  */
 BOOL IsQueueFull( const QUEUE* pstQueue )
 {
@@ -43,6 +67,12 @@ BOOL IsQueueFull( const QUEUE* pstQueue )
 
 /**
  *  큐가 비었는지 여부를 반환
+ *
+ *  입력   : pstQueue (const QUEUE*) - 큐
+ *  반환   : BOOL - 비었으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → GetCh() → GetKeyFromGUIKeyQueue() → IsQueueEmpty()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → ReceiveEventFromWindowQueue() → GetQueue() → IsQueueEmpty()
+ *  호출하는 곳 : GetQueue(), GetKeyFromGUIKeyQueue(), GetMouseDataFromMouseQueueWheel(), ReceiveEventFromWindowManagerQueue()
  */
 BOOL IsQueueEmpty( const QUEUE* pstQueue )
 {
@@ -57,7 +87,15 @@ BOOL IsQueueEmpty( const QUEUE* pstQueue )
 }   
 
 /**
- * 	큐에 데이터를 삽입
+ *  큐에 데이터를 삽입
+ *
+ *  입력   : pstQueue (QUEUE*) - 큐
+ *           pvData (const void*) - 넣을 데이터 (iDataSize 바이트를 복사한다)
+ *  반환   : BOOL - 넣었으면 TRUE, 가득 찼으면 FALSE
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ConvertScanCodeAndPutQueue() → PutQueue()
+ *           또는 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode() → ConvertScanCodeAndPutQueue() → PutQueue()
+ *  호출하는 곳 : PutKeyToGUIKeyQueue(), ConvertScanCodeAndPutQueue(), ScanCodeAndPutQueue(), AccumulateMouseDataAndPutQueue(), AccumulateMouseDataAndPutQueueUSBWheel(), AccumulateMouseDataAndPutQueueAbsoluteWheel(), SendEventToWindow(), SendEventToWindowManager()
+ *  호출하는 함수 : IsQueueFull(), memcpy()
  */
 BOOL PutQueue( QUEUE* pstQueue, const void* pvData )
 {
@@ -78,7 +116,15 @@ BOOL PutQueue( QUEUE* pstQueue, const void* pvData )
 }
 
 /**
- * 	큐에서 데이터를 제거
+ *  큐에서 데이터를 제거
+ *
+ *  입력   : pstQueue (QUEUE*) - 큐
+ *  출력   : pvData (void*) - 꺼낸 데이터 (iDataSize 바이트)
+ *  반환   : BOOL - 꺼냈으면 TRUE, 비었으면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → GetCh() → GetKeyFromKeyQueue() → GetQueue()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → ReceiveEventFromWindowQueue() → GetQueue()
+ *  호출하는 곳 : GetKeyFromGUIKeyQueue(), GetKeyFromKeyQueue(), GetMouseDataFromMouseQueueWheel(), ReceiveEventFromWindowQueue(), ReceiveEventFromWindowManagerQueue()
+ *  호출하는 함수 : IsQueueEmpty(), memcpy()
  */
 BOOL GetQueue( QUEUE* pstQueue, void* pvData )
 {

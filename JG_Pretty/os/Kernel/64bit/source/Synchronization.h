@@ -5,6 +5,12 @@
  *          Copyright(c)2008 All rights reserved by kkamagui 
  *  brief   동기화를 처리하는 함수에 관련된 파일
  */
+/**
+ *  파일 : Synchronization.h
+ *
+ *  전체 기능 : 뮤텍스와 스핀락의 구조체와 함수 선언
+ *    qwOwnerRIP, qwAcquireTick은 누가 언제 잠갔는지 남겨 교착 상태를 찾을 때 쓴다
+ */
 
 #ifndef __SYNCHRONIZATION_H__
 #define __SYNCHRONIZATION_H__

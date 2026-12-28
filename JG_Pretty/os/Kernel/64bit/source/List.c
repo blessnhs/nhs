@@ -5,11 +5,26 @@
  *          Copyright(c)2008 All rights reserved by kkamagui 
  *  brief   리스트에 관련된 함수를 정의한 소스 파일
  */
+/**
+ *  파일 : List.c
+ *
+ *  전체 기능 : 커널 전체가 쓰는 단방향 연결 리스트
+ *    넣는 데이터는 맨 앞에 LISTLINK(다음 주소, ID)가 있어야 한다. 메모리를 따로 할당하지 않고 데이터 자체를 잇는다
+ *    잠금은 하지 않으므로 여러 태스크가 함께 쓰는 리스트는 부르는 쪽에서 잠가야 한다
+ *
+ *  이 파일을 쓰는 곳 : Window.c, Task.c, ConsoleShell.c
+ */
 
 #include "List.h"
 
 /**
  *  리스트를 초기화
+ *
+ *  입력   : pstList (LIST*) - 리스트
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → InitializeScheduler() → InitializeList()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateThread() → CreateTaskWithStack() → InitializeList()
+ *  호출하는 곳 : CreateTaskWithStack(), InitializeScheduler(), InitializeGUISystem()
  */
 void InitializeList( LIST* pstList )
 {
@@ -20,6 +35,12 @@ void InitializeList( LIST* pstList )
 
 /**
  *  리스트에 포함된 아이템의 수를 반환
+ *
+ *  입력   : pstList (const LIST*) - 리스트
+ *  반환   : int - 데이터의 수
+ *  콜스택 : 부트로더 → START → MainForApplicationProcessor() → IdleTask() → GetListCount()
+ *           또는 CPU 인터럽트 → ISRTimer → TimerHandler() → ScheduleInInterrupt() → GetNextTaskToRun() → GetListCount()
+ *  호출하는 곳 : ShowTaskList(), GetNextTaskToRun(), GetReadyTaskCount(), GetTaskCount(), CountCoreActiveTasks(), IdleTask()
  */
 int GetListCount( const LIST* pstList )
 {
@@ -28,6 +49,14 @@ int GetListCount( const LIST* pstList )
 
 /**
  *  리스트에 데이터를 더함
+ *
+ *  기능   : 맨 뒤에 넣는다. 준비 큐처럼 먼저 들어온 것이 먼저 나가게 할 때 쓴다
+ *  입력   : pstList (LIST*) - 리스트
+ *           pvItem (void*) - 넣을 데이터. 맨 앞이 LISTLINK다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → MainForApplicationProcessor() → IdleTask() → AddListToTail()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → EndTask() → AddListToTail()
+ *  호출하는 곳 : CreateTaskWithStack(), GetNextTaskToRun(), AddTaskToReadyList(), Schedule(), ScheduleInInterrupt(), EndTask(), EndTaskSafely(), IdleTask()
  */
 void AddListToTail( LIST* pstList, void* pvItem )
 {
@@ -58,6 +87,13 @@ void AddListToTail( LIST* pstList, void* pvItem )
 
 /**
  *  리스트의 첫 부분에 데이터를 더함
+ *
+ *  입력   : pstList (LIST*) - 리스트
+ *           pvItem (void*) - 넣을 데이터. 맨 앞이 LISTLINK다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → InitializeGUISystem() → CreateWindow() → AddListToHeader()
+ *           또는 Win32 앱 → [gs_vGuiExports] w32_CreateWindowExA() → CreateWindow() → AddListToHeader()
+ *  호출하는 곳 : CreateWindow(), MoveWindowToTop(), RaiseOverlayWindow()
  */
 void AddListToHeader( LIST* pstList, void* pvItem )
 {
@@ -84,6 +120,13 @@ void AddListToHeader( LIST* pstList, void* pvItem )
 
 /**
  *  리스트에서 데이터를 제거한 후, 데이터의 포인터를 반환
+ *
+ *  입력   : pstList (LIST*) - 리스트
+ *           qwID (QWORD) - 찾을 데이터의 ID (LISTLINK.qwID)
+ *  반환   : void* - 뺀 데이터의 주소, 없으면 NULL (메모리를 해제하지는 않는다)
+ *  콜스택 : 부트로더 → START → MainForApplicationProcessor() → IdleTask() → RemoveList()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → EndTask() → RemoveTaskFromReadyList() → RemoveList()
+ *  호출하는 곳 : RemoveListFromHeader(), RemoveListFromTail(), RemoveTaskFromReadyList(), IdleTask(), DeleteWindow(), MoveWindowToTop(), RaiseOverlayWindow()
  */
 void* RemoveList( LIST* pstList, QWORD qwID )
 {
@@ -128,6 +171,13 @@ void* RemoveList( LIST* pstList, QWORD qwID )
 
 /**
  *  리스트의 첫 번째 데이터를 제거하여 반환
+ *
+ *  입력   : pstList (LIST*) - 리스트
+ *  반환   : void* - 뺀 데이터의 주소, 비어 있으면 NULL
+ *  콜스택 : 부트로더 → START → MainForApplicationProcessor() → IdleTask() → RemoveListFromHeader()
+ *           또는 CPU 인터럽트 → ISRTimer → TimerHandler() → ScheduleInInterrupt() → GetNextTaskToRun() → RemoveListFromHeader()
+ *  호출하는 곳 : GetNextTaskToRun(), IdleTask()
+ *  호출하는 함수 : RemoveList()
  */
 void* RemoveListFromHeader( LIST* pstList )
 {
@@ -145,6 +195,11 @@ void* RemoveListFromHeader( LIST* pstList )
 
 /**
  *  리스트의 마지막 데이터를 제거하여 반환
+ *
+ *  입력   : pstList (LIST*) - 리스트
+ *  반환   : void* - 뺀 데이터의 주소, 비어 있으면 NULL
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : RemoveList()
  */
 void* RemoveListFromTail( LIST* pstList )
 {
@@ -163,6 +218,11 @@ void* RemoveListFromTail( LIST* pstList )
 
 /**
  *  리스트에서 아이템을 찾음
+ *
+ *  입력   : pstList (const LIST*) - 리스트
+ *           qwID (QWORD) - 찾을 데이터의 ID (LISTLINK.qwID)
+ *  반환   : void* - 데이터의 주소, 없으면 NULL
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
  */
 void* FindList( const LIST* pstList, QWORD qwID )
 {
@@ -182,6 +242,12 @@ void* FindList( const LIST* pstList, QWORD qwID )
 
 /**
  *  리스트의 헤더를 반환
+ *
+ *  입력   : pstList (const LIST*) - 리스트
+ *  반환   : void* - 첫 번째 데이터, 비어 있으면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → GetHeaderFromList()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → GetHeaderFromList()
+ *  호출하는 곳 : SetGUITheme(), SetDisplayResolution(), DeleteAllWindowInTaskID(), RedrawWindowByArea(), FindWindowByPoint(), FindWindowByTitle(), GetTopWindowID(), GetBlockingWindow() 외 4곳
  */
 void* GetHeaderFromList( const LIST* pstList )
 {
@@ -190,6 +256,10 @@ void* GetHeaderFromList( const LIST* pstList )
 
 /**
  *  리스트의 테일을 반환
+ *
+ *  입력   : pstList (const LIST*) - 리스트
+ *  반환   : void* - 마지막 데이터, 비어 있으면 NULL
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
  */
 void* GetTailFromList( const LIST* pstList )
 {
@@ -197,7 +267,14 @@ void* GetTailFromList( const LIST* pstList )
 }
 
 /**
- *  현재 아이템의 다음 아이템을 반환 
+ *  현재 아이템의 다음 아이템을 반환
+ *
+ *  입력   : pstList (const LIST*) - 리스트 (쓰지 않는다)
+ *           pstCurrent (void*) - 지금 데이터
+ *  반환   : void* - 다음 데이터, 마지막이면 NULL
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → MoveCursor() → RedrawWindowByArea() → GetNextFromList()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → GetNextFromList()
+ *  호출하는 곳 : SetGUITheme(), SetDisplayResolution(), DeleteAllWindowInTaskID(), RedrawWindowByArea(), FindWindowByPoint(), FindWindowByTitle(), GetTopWindowID(), GetBlockingWindow() 외 4곳
  */
 void* GetNextFromList( const LIST* pstList, void* pstCurrent )
 {

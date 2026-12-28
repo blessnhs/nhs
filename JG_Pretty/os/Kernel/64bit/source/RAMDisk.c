@@ -5,6 +5,12 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   램 디스크에 관련된 함수를 정의한 소스 파일
  */
+/**
+ *  파일 : RAMDisk.c
+ *
+ *  전체 기능 : 메모리의 일부를 디스크처럼 쓰는 램 디스크
+ *    디스크 드라이버와 함수 모양이 같아 하드 디스크 대신 끼울 수 있다. 전원을 끄면 내용이 사라진다
+ */
 
 #include "RAMDisk.h"
 #include "Utility.h"
@@ -15,6 +21,11 @@ static RDDMANAGER gs_stRDDManager;
 
 /**
  *  램 디스크 디바이스 드라이버 초기화 함수
+ *
+ *  입력   : dwTotalSectorCount (DWORD) - 만들 섹터 수 (섹터 하나는 512바이트)
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : memset(), AllocateMemory(), InitializeMutex()
  */
 BOOL InitializeRDD( DWORD dwTotalSectorCount )
 {
@@ -36,6 +47,13 @@ BOOL InitializeRDD( DWORD dwTotalSectorCount )
 
 /**
  *  램 디스크의 정보를 반환
+ *
+ *  입력   : bPrimary (BOOL) - 쓰지 않는다 (디스크 드라이버와 모양을 맞춘 인자)
+ *           bMaster (BOOL) - 쓰지 않는다 (디스크 드라이버와 모양을 맞춘 인자)
+ *  출력   : pstHDDInformation (HDDINFORMATION*) - 섹터 수, 시리얼 번호, 모델 이름
+ *  반환   : BOOL - 항상 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : memset(), memcpy()
  */
 BOOL ReadRDDInformation( BOOL bPrimary, BOOL bMaster, 
         HDDINFORMATION* pstHDDInformation )
@@ -53,6 +71,15 @@ BOOL ReadRDDInformation( BOOL bPrimary, BOOL bMaster,
 
 /**
  *  램 디스크에서 여러 섹터를 읽어서 반환
+ *
+ *  입력   : bPrimary (BOOL) - 쓰지 않는다 (디스크 드라이버와 모양을 맞춘 인자)
+ *           bMaster (BOOL) - 쓰지 않는다 (디스크 드라이버와 모양을 맞춘 인자)
+ *           dwLBA (DWORD) - 시작 섹터 번호
+ *           iSectorCount (int) - 섹터 수
+ *  출력   : pcBuffer (char*) - 읽은 데이터
+ *  반환   : int - 읽은 섹터 수
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : memcpy()
  */
 int ReadRDDSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount, 
         char* pcBuffer )
@@ -73,6 +100,15 @@ int ReadRDDSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount,
 
 /**
  *  램 디스크에 여러 섹터를 씀
+ *
+ *  입력   : bPrimary (BOOL) - 쓰지 않는다 (디스크 드라이버와 모양을 맞춘 인자)
+ *           bMaster (BOOL) - 쓰지 않는다 (디스크 드라이버와 모양을 맞춘 인자)
+ *           dwLBA (DWORD) - 시작 섹터 번호
+ *           iSectorCount (int) - 섹터 수
+ *           pcBuffer (char*) - 쓸 데이터
+ *  반환   : int - 쓴 섹터 수
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : memcpy()
  */
 int WriteRDDSector( BOOL bPrimary, BOOL bMaster, DWORD dwLBA, int iSectorCount, 
         char* pcBuffer )

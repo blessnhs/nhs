@@ -1,3 +1,14 @@
+/**
+ *  파일 : Keyboard.c
+ *
+ *  전체 기능 : 키보드 입력. PS/2 키보드 컨트롤러(8042)와 USB 키보드의 키를 하나의 키 큐로 모은다
+ *      - PS/2 : 인터럽트(IRQ 1) → 스캔 코드 → 표로 글자 변환(Shift, Caps Lock, Num Lock 반영) → 키 큐
+ *      - USB  : USB/HID 드라이버 → keyboard_keyPressedEvent() → 키 큐
+ *    키 큐에서 꺼낸 키는 창 관리자 태스크가 맨 위 창에 보낸다. F12를 누르면 멈춤 원인을 찾는 기록을 남긴다
+ *    8042의 포트 : 0x60 = 데이터, 0x64 = 상태(읽기) / 명령(쓰기)
+ *
+ *  이 파일을 쓰는 곳 : Mouse.c, HID/usb_hid.c, InterruptHandler.c, Main.c, ConsoleShell.c, Console.c, WindowManagerTask.c, Bluetooth.c
+ */
 
 #include "Types.h"
 #include "AssemblyUtility.h"
@@ -15,11 +26,19 @@
 ////////////////////////////////////////////////////////////////////////////////
 /**
  *  출력 버퍼(포트 0x60)에 수신된 데이터가 있는지 여부를 반환
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 읽을 데이터가 있으면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → IsOutputBufferFull()
+ *           또는 부트로더 → START → Main() → EnableMouseInterrupt() → IsOutputBufferFull()
+ *  호출하는 곳 : WaitForACKAndPutOtherScanCode(), GetKeyboardScanCode(), EnableA20Gate(), KeyboardHandler(), MouseHandler(), ActivateMouse(), EnableMouseInterrupt()
+ *  호출하는 함수 : InPortByte
  */
 BOOL IsOutputBufferFull( void )
 {
     // 상태 레지스터(포트 0x64)에서 읽은 값에 출력 버퍼 상태 비트(비트 0)가
     // 1로 설정되어 있으면 출력 버퍼에 키보드가 전송한 데이터가 존재함
+    // [비트] 상태 레지스터의 비트 0 : 출력 버퍼에 데이터가 있다
     if( InPortByte( 0x64 ) & 0x01 )
     {
         return TRUE;
@@ -28,12 +47,20 @@ BOOL IsOutputBufferFull( void )
 }
 
 /**
- * 입력 버퍼(포트 0x60)에 프로세서가 쓴 데이터가 남아있는지 여부를 반환
+ *  입력 버퍼(포트 0x60)에 프로세서가 쓴 데이터가 남아있는지 여부를 반환
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 아직 처리하지 않은 데이터가 있으면 TRUE (더 쓰면 안 된다)
+ *  콜스택 : 부트로더 → START → Main() → ChangeKeyboardLED() → IsInputBufferFull()
+ *           또는 CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode() → UpdateCombinationKeyStatusAndLED() → ChangeKeyboardLED() → IsInputBufferFull()
+ *  호출하는 곳 : ActivateKeyboard(), ChangeKeyboardLED(), EnableA20Gate(), SendMouseCommand(), ActivateMouse(), EnableMouseInterrupt()
+ *  호출하는 함수 : InPortByte
  */
 BOOL IsInputBufferFull( void )
 {
     // 상태 레지스터(포트 0x64)에서 읽은 값에 입력 버퍼 상태 비트(비트 1)가
     // 1로 설정되어 있으면 아직 키보드가 데이터를 가져가지 않았음
+    // [비트] 상태 레지스터의 비트 1 : 입력 버퍼가 차 있다
     if( InPortByte( 0x64 ) & 0x02 )
     {
         return TRUE;
@@ -43,7 +70,14 @@ BOOL IsInputBufferFull( void )
 
 /**
  *  ACK를 기다림
- *      ACK가 아닌 다른 코드는 키보드 데이터와 마우스 데이터를 구분하여 큐에 삽입
+ *
+ *  기능   : ACK가 아닌 다른 코드는 키보드 데이터와 마우스 데이터를 구분하여 큐에 삽입
+ *  입력   : 없음
+ *  반환   : BOOL - ACK(0xFA)를 받았으면 TRUE, 응답이 없거나 재전송 요청이면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode()
+ *           또는 CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode() → UpdateCombinationKeyStatusAndLED() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode()
+ *  호출하는 곳 : ActivateKeyboard(), ChangeKeyboardLED(), SendMouseCommand(), ActivateMouse()
+ *  호출하는 함수 : InPortByte, IsOutputBufferFull(), IsMouseDataInOutputBuffer(), ConvertScanCodeAndPutQueue(), AccumulateMouseDataAndPutQueue()
  */
 BOOL WaitForACKAndPutOtherScanCode( void )
 {
@@ -112,6 +146,13 @@ BOOL WaitForACKAndPutOtherScanCode( void )
 
 /**
  *  키보드를 활성화 함
+ *
+ *  기능   : 키보드 포트를 켜고(0xAE) 키보드에 시작 명령(0xF4)을 보낸다. 키보드 컨트롤러가 없는 PC면 바로 돌아온다
+ *  입력   : 없음
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → InitializeKeyboard() → ActivateKeyboard()
+ *  호출하는 곳 : InitializeKeyboard()
+ *  호출하는 함수 : InPortByte, SetInterruptFlag(), OutPortByte, IsInputBufferFull(), WaitForACKAndPutOtherScanCode()
  */
 BOOL ActivateKeyboard( void )
 {
@@ -150,6 +191,13 @@ BOOL ActivateKeyboard( void )
 
 /**
  *  출력 버퍼(포트 0x60)에서 키를 읽음
+ *
+ *  입력   : 없음
+ *  반환   : BYTE - 스캔 코드
+ *  주의   : 데이터가 올 때까지 계속 돈다
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → GetKeyboardScanCode()
+ *  호출하는 곳 : KeyboardHandler(), MouseHandler()
+ *  호출하는 함수 : IsOutputBufferFull(), InPortByte
  */
 BYTE GetKeyboardScanCode( void )
 {
@@ -163,6 +211,15 @@ BYTE GetKeyboardScanCode( void )
 
 /**
  *  키보드 LED의 ON/OFF를 변경
+ *
+ *  입력   : bCapsLockOn (BOOL) - Caps Lock LED
+ *           bNumLockOn (BOOL) - Num Lock LED
+ *           bScrollLockOn (BOOL) - Scroll Lock LED
+ *  반환   : BOOL - 성공하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → ChangeKeyboardLED()
+ *           또는 CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode() → UpdateCombinationKeyStatusAndLED() → ChangeKeyboardLED()
+ *  호출하는 곳 : UpdateCombinationKeyStatusAndLED(), Main()
+ *  호출하는 함수 : SetInterruptFlag(), IsInputBufferFull(), OutPortByte, WaitForACKAndPutOtherScanCode()
  */
 BOOL ChangeKeyboardLED( BOOL bCapsLockOn, BOOL bNumLockOn, BOOL bScrollLockOn )
 {
@@ -206,6 +263,7 @@ BOOL ChangeKeyboardLED( BOOL bCapsLockOn, BOOL bNumLockOn, BOOL bScrollLockOn )
     }
     
     // LED 변경 값을 키보드로 전송하고 데이터가 처리가 완료될 때까지 대기
+    // [비트] 비트 2 = Caps Lock, 비트 1 = Num Lock, 비트 0 = Scroll Lock
     OutPortByte( 0x60, ( bCapsLockOn << 2 ) | ( bNumLockOn << 1 ) | bScrollLockOn );
     for( i = 0 ; i < 0xFFFF ; i++ )
     {
@@ -226,6 +284,12 @@ BOOL ChangeKeyboardLED( BOOL bCapsLockOn, BOOL bNumLockOn, BOOL bScrollLockOn )
 
 /**
  *  A20 게이트를 활성화
+ *
+ *  기능   : 예전 PC에서 1MB가 넘는 주소를 쓰려고 켜던 선이다. UEFI PC에서는 이미 켜져 있다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : OutPortByte, IsOutputBufferFull(), InPortByte, IsInputBufferFull()
  */
 void EnableA20Gate( void )
 {
@@ -248,6 +312,7 @@ void EnableA20Gate( void )
     bOutputPortData = InPortByte( 0x60 );
     
     // A20 게이트 비트 설정
+    // [비트] 비트 0(프로세서 리셋)이 0이 되면 PC가 다시 시작하므로 1로 유지한다
     bOutputPortData |= 0x01;
     
     // 입력 버퍼(포트 0x60)에 데이터가 비어있으면 출력 포트에 값을 쓰는 커맨드와 출력 포트 데이터 전송
@@ -269,6 +334,13 @@ void EnableA20Gate( void )
 
 /**
  *  프로세서를 리셋(Reset)
+ *
+ *  기능   : 돌아오지 않는다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Shutdown() → Reboot()
+ *  호출하는 곳 : Shutdown()
+ *  호출하는 함수 : ACPI_Reboot()
  */
 void Reboot( void )
 {
@@ -383,6 +455,12 @@ KEY_MAPPING_TABLE gs_vstKeyMappingTable[ KEY_MAPPINGTABLEMAXCOUNT ] =
 
 /**
  *  스캔 코드가 알파벳 범위인지 여부를 반환
+ *
+ *  입력   : bScanCode (BYTE) - 스캔 코드 (비트 7을 지운 값)
+ *  반환   : BOOL - 알파벳이면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode() → IsUseCombinedCode() → IsAlphabetScanCode()
+ *           또는 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode() → IsUseCombinedCode() → IsAlphabetScanCode()
+ *  호출하는 곳 : IsNumberOrSymbolScanCode(), IsUseCombinedCode()
  */
 BOOL IsAlphabetScanCode( BYTE bScanCode )
 {
@@ -397,6 +475,13 @@ BOOL IsAlphabetScanCode( BYTE bScanCode )
 
 /**
  *  숫자 또는 기호 범위인지 여부를 반환
+ *
+ *  입력   : bScanCode (BYTE) - 키보드가 보낸 스캔 코드 (비트 7이 1이면 키를 뗀 것)
+ *  반환   : BOOL - 숫자나 기호 키면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode() → IsUseCombinedCode() → IsNumberOrSymbolScanCode()
+ *           또는 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode() → IsUseCombinedCode() → IsNumberOrSymbolScanCode()
+ *  호출하는 곳 : IsUseCombinedCode()
+ *  호출하는 함수 : IsAlphabetScanCode()
  */
 BOOL IsNumberOrSymbolScanCode( BYTE bScanCode )
 {
@@ -412,7 +497,13 @@ BOOL IsNumberOrSymbolScanCode( BYTE bScanCode )
 }
 
 /**
- * 숫자 패드 범위인지 여부를 반환
+ *  숫자 패드 범위인지 여부를 반환
+ *
+ *  입력   : bScanCode (BYTE) - 키보드가 보낸 스캔 코드 (비트 7이 1이면 키를 뗀 것)
+ *  반환   : BOOL - 숫자 패드의 키면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode() → IsUseCombinedCode() → IsNumberPadScanCode()
+ *           또는 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode() → IsUseCombinedCode() → IsNumberPadScanCode()
+ *  호출하는 곳 : IsUseCombinedCode()
  */
 BOOL IsNumberPadScanCode( BYTE bScanCode )
 {
@@ -427,18 +518,27 @@ BOOL IsNumberPadScanCode( BYTE bScanCode )
 
 /**
  *  조합된 키 값을 사용해야 하는지 여부를 반환
+ *
+ *  입력   : bScanCode (BOOL) - 키보드가 보낸 스캔 코드 (비트 7이 1이면 키를 뗀 것)
+ *  반환   : BOOL - Shift나 Lock 키 때문에 두 번째 글자(대문자, 기호)를 써야 하면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode() → IsUseCombinedCode()
+ *           또는 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode() → IsUseCombinedCode()
+ *  호출하는 곳 : ConvertScanCodeToASCIICode()
+ *  호출하는 함수 : IsAlphabetScanCode(), IsNumberOrSymbolScanCode(), IsNumberPadScanCode()
  */
 BOOL IsUseCombinedCode( BOOL bScanCode )
 {
     BYTE bDownScanCode;
     BOOL bUseCombinedKey;
     
+    // [비트] 비트 7(뗌 표시)을 지워 키 번호만 남긴다
     bDownScanCode = bScanCode & 0x7F;
     
     // 알파벳 키라면 Shift 키와 Caps Lock의 영향을 받음
     if( IsAlphabetScanCode( bDownScanCode ) == TRUE )
     {
         // 만약 Shift 키와 Caps Lock 키 중에 하나만 눌러져있으면 조합된 키를 되돌려 줌
+        // [비트] Shift와 Caps Lock 가운데 하나만 켜져 있을 때 대문자다 (둘 다면 다시 소문자)
         if( gs_stKeyboardManager.bShiftDown ^ gs_stKeyboardManager.bCapsLockOn )
         {
             bUseCombinedKey = TRUE;
@@ -483,6 +583,13 @@ BOOL IsUseCombinedCode( BOOL bScanCode )
 
 /**
  *  조합 키의 상태를 갱신하고 LED 상태도 동기화 함
+ *
+ *  입력   : bScanCode (BYTE) - 키보드가 보낸 스캔 코드 (비트 7이 1이면 키를 뗀 것)
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode() → UpdateCombinationKeyStatusAndLED()
+ *           또는 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode() → UpdateCombinationKeyStatusAndLED()
+ *  호출하는 곳 : ConvertScanCodeToASCIICode()
+ *  호출하는 함수 : ChangeKeyboardLED()
  */
 void UpdateCombinationKeyStatusAndLED( BYTE bScanCode )
 {
@@ -492,9 +599,11 @@ void UpdateCombinationKeyStatusAndLED( BYTE bScanCode )
     
     // 눌림 또는 떨어짐 상태처리, 최상위 비트(비트 7)가 1이면 키가 떨어졌음을 의미하고
     // 0이면 떨어졌음을 의미함
+    // [비트] 비트 7이 1이면 키를 뗀 것이다
     if( bScanCode & 0x80 )
     {
         bDown = FALSE;
+        // [비트] 비트 7을 지워 키 번호를 얻는다
         bDownScanCode = bScanCode & 0x7F;
     }
     else
@@ -512,18 +621,21 @@ void UpdateCombinationKeyStatusAndLED( BYTE bScanCode )
     // Caps Lock 키의 스캔 코드(58)이면 Caps Lock의 상태 갱신하고 LED 상태 변경
     else if( ( bDownScanCode == 58 ) && ( bDown == TRUE ) )
     {
+        // [비트] 누를 때마다 켜짐과 꺼짐을 뒤집는다
         gs_stKeyboardManager.bCapsLockOn ^= TRUE;
         bLEDStatusChanged = TRUE;
     }
     // Num Lock 키의 스캔 코드(69)이면 Num Lock의 상태를 갱신하고 LED 상태 변경
     else if( ( bDownScanCode == 69 ) && ( bDown == TRUE ) )
     {
+        // [비트] Num Lock 상태를 뒤집는다
         gs_stKeyboardManager.bNumLockOn ^= TRUE;
         bLEDStatusChanged = TRUE;
     }
     // Scroll Lock 키의 스캔 코드(70)이면 Scroll Lock의 상태를 갱신하고 LED 상태 변경
     else if( ( bDownScanCode == 70 ) && ( bDown == TRUE ) )
     {
+        // [비트] Scroll Lock 상태를 뒤집는다
         gs_stKeyboardManager.bScrollLockOn ^= TRUE;
         bLEDStatusChanged = TRUE;
     }
@@ -538,6 +650,16 @@ void UpdateCombinationKeyStatusAndLED( BYTE bScanCode )
 
 /**
  *  스캔 코드를 ASCII 코드로 변환
+ *
+ *  기능   : 0xE0으로 시작하는 확장 키(방향키 등)는 두 바이트, 0xE1로 시작하는 Pause는 여러 바이트로 오므로 상태를 기억한다
+ *  입력   : bScanCode (BYTE) - 키보드가 보낸 스캔 코드 (비트 7이 1이면 키를 뗀 것)
+ *  출력   : pbASCIICode (BYTE*) - 글자 코드 또는 KEY_... 값
+ *           pbFlags (BOOL*) - KEY_FLAGS_DOWN(눌림), KEY_FLAGS_EXTENDEDKEY(확장 키)
+ *  반환   : BOOL - 키 하나가 완성되었으면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode()
+ *           또는 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode() → ConvertScanCodeAndPutQueue() → ConvertScanCodeToASCIICode()
+ *  호출하는 곳 : ConvertScanCodeAndPutQueue()
+ *  호출하는 함수 : IsUseCombinedCode(), UpdateCombinationKeyStatusAndLED()
  */
 BOOL ConvertScanCodeToASCIICode( BYTE bScanCode, BYTE* pbASCIICode, BOOL* pbFlags )
 {
@@ -571,10 +693,12 @@ BOOL ConvertScanCodeToASCIICode( BYTE bScanCode, BYTE* pbASCIICode, BOOL* pbFlag
     // 키 값 설정
     if( bUseCombinedKey == TRUE )
     {
+        // [비트] 비트 7을 지운 키 번호로 두 번째 글자(Shift)를 찾는다
         *pbASCIICode = gs_vstKeyMappingTable[ bScanCode & 0x7F ].bCombinedCode;
     }
     else
     {
+        // [비트] 비트 7을 지운 키 번호로 기본 글자를 찾는다
         *pbASCIICode = gs_vstKeyMappingTable[ bScanCode & 0x7F ].bNormalCode;
     }
 
@@ -590,8 +714,10 @@ BOOL ConvertScanCodeToASCIICode( BYTE bScanCode, BYTE* pbASCIICode, BOOL* pbFlag
     }
     
     // 눌러짐 또는 떨어짐 유무 설정
+    // [비트] 비트 7이 0이면 누른 것이다
     if( ( bScanCode & 0x80 ) == 0 )
     {
+        // [비트] 눌림 표시를 더한다
         *pbFlags |= KEY_FLAGS_DOWN;
     }
  
@@ -602,6 +728,12 @@ BOOL ConvertScanCodeToASCIICode( BYTE bScanCode, BYTE* pbASCIICode, BOOL* pbFlag
 
 /**
  *  키보드 초기화
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 키보드가 응답하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → InitializeKeyboard()
+ *  호출하는 곳 : Main()
+ *  호출하는 함수 : InitializeQueue(), InitializeSpinLock(), ActivateKeyboard()
  */
 BOOL InitializeKeyboard( void )
 {
@@ -617,6 +749,13 @@ BOOL InitializeKeyboard( void )
 
 /**
  *  스캔 코드를 내부적으로 사용하는 키 데이터로 바꾼 후 키 큐에 삽입
+ *
+ *  입력   : bScanCode (BYTE) - 키보드가 보낸 스캔 코드 (비트 7이 1이면 키를 뗀 것)
+ *  반환   : BOOL - 큐에 넣었으면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ConvertScanCodeAndPutQueue()
+ *           또는 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode() → ConvertScanCodeAndPutQueue()
+ *  호출하는 곳 : WaitForACKAndPutOtherScanCode(), KeyboardHandler(), MouseHandler()
+ *  호출하는 함수 : ConvertScanCodeToASCIICode(), DebugLog_TriggerFreezeDump(), LockForSpinLock(), PutQueue(), UnlockForSpinLock()
  */
 BOOL ConvertScanCodeAndPutQueue( BYTE bScanCode )
 {
@@ -628,6 +767,7 @@ BOOL ConvertScanCodeAndPutQueue( BYTE bScanCode )
             &( stData.bFlags ) ) == TRUE )
     {
         // F12 키 눌림: 멈춤/프리징 즉시 진단 덤프 (화면 배너 + JGOSDBG.LOG)
+        // [비트] F12를 누른 순간에만 (뗄 때는 하지 않는다)
         if( stData.bASCIICode == KEY_F12 && ( stData.bFlags & KEY_FLAGS_DOWN ) )
         {
             DebugLog_TriggerFreezeDump( "F12_PS2_DUMP" );
@@ -644,6 +784,18 @@ BOOL ConvertScanCodeAndPutQueue( BYTE bScanCode )
     return bResult;
 }
 
+/**
+ *  이미 변환된 키를 키 큐에 넣기 (USB 키보드용)
+ *
+ *  입력   : bScanCode (BYTE) - 키보드가 보낸 스캔 코드 (비트 7이 1이면 키를 뗀 것)
+ *           AsciiCode (BYTE) - 글자 코드 또는 KEY_... 값
+ *           KeyDown (bool) - 키 플래그 (KEY_FLAGS_DOWN이면 눌림)
+ *  반환   : BOOL - 큐에 넣었으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_stOps] OpKeyboard() → usb_hidKeyboardInput() → keyboardInput() → keyboard_keyPressedEvent() → ScanCodeAndPutQueue()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → … → usb_setupHID() → (콜백) parseKeyboardReport() → keyboardInput() → keyboard_keyPressedEvent() → ScanCodeAndPutQueue()
+ *  호출하는 곳 : keyboard_keyPressedEvent()
+ *  호출하는 함수 : LockForSpinLock(), PutQueue(), UnlockForSpinLock()
+ */
 BOOL ScanCodeAndPutQueue( BYTE bScanCode,BYTE AsciiCode,bool KeyDown )
 {
     KEY_DATA stData;
@@ -667,6 +819,14 @@ BOOL ScanCodeAndPutQueue( BYTE bScanCode,BYTE AsciiCode,bool KeyDown )
 
 /**
  *  키 큐에서 데이터를 제거
+ *
+ *  입력   : 없음
+ *  출력   : pstData (KEY_DATA*) - 꺼낸 키 (스캔 코드, 글자 코드, 플래그)
+ *  반환   : BOOL - 꺼냈으면 TRUE, 비었으면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → GetCh() → GetKeyFromKeyQueue()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → GetCh() → GetKeyFromKeyQueue()
+ *  호출하는 곳 : GetCh(), ProcessKeyData()
+ *  호출하는 함수 : LockForSpinLock(), GetQueue(), UnlockForSpinLock()
  */
 BOOL GetKeyFromKeyQueue( KEY_DATA* pstData )
 {
@@ -691,17 +851,35 @@ static bool pressedKeys[_USB_KEY_LAST] = {false};
 // 같은 동작을 유지하면서 LED도 실제 상태와 맞춘다)
 static uint8_t LED = 0x02;
 
-// USB HID 출력 리포트 형식(BIT0=Num, BIT1=Caps, BIT2=Scroll)으로 현재 LED 상태를 반환
+/**
+ *  USB HID 출력 리포트 형식(BIT0=Num, BIT1=Caps, BIT2=Scroll)으로 현재 LED 상태를 반환
+ *
+ *  입력   : 없음
+ *  반환   : uint8_t - USB 키보드에 보낼 LED 값
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → keyboard_getHidLedReport()
+ *  호출하는 곳 : Bluetooth_Task(), usb_hidLedWorker(), usb_setupHID(), parseKeyboardReport()
+ */
 uint8_t keyboard_getHidLedReport(void)
 {
     uint8_t report = 0;
+    // [비트] 내부 비트 1(Num) → 리포트 비트 0
     if (LED & BIT(1)) report |= BIT(0); // Num Lock
+    // [비트] 내부 비트 2(Caps) → 리포트 비트 1
     if (LED & BIT(2)) report |= BIT(1); // Caps Lock
+    // [비트] 내부 비트 0(Scroll) → 리포트 비트 2
     if (LED & BIT(0)) report |= BIT(2); // Scroll Lock
     return report;
 }
 
-// [FIX] NumLock OFF일 때 키패드는 탐색 키로 동작 (PC 표준 동작)
+/**
+ *  [FIX] NumLock OFF일 때 키패드는 탐색 키로 동작 (PC 표준 동작)
+ *
+ *  입력   : key (KEY_t) - USB 키보드 드라이버의 키 번호 (USB_KEY_...)
+ *  반환   : BYTE - Num Lock이 꺼졌을 때의 키(Home, 방향키 등), 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_stOps] OpKeyboard() → usb_hidKeyboardInput() → keyboardInput() → keyboard_keyPressedEvent() → usbKeypadNavigationKey()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → … → usb_setupHID() → (콜백) parseKeyboardReport() → keyboardInput() → keyboard_keyPressedEvent() → usbKeypadNavigationKey()
+ *  호출하는 곳 : keyboard_keyPressedEvent()
+ */
 static BYTE usbKeypadNavigationKey(KEY_t key)
 {
     switch (key)
@@ -720,6 +898,16 @@ static BYTE usbKeypadNavigationKey(KEY_t key)
     }
 }
 
+/**
+ *  USB 키 번호를 커널의 KEY_... 값으로 바꾸기
+ *
+ *  기능   : 글자가 아닌 키(F1~F12, 방향키, Ctrl 등)에 쓴다
+ *  입력   : key (KEY_t) - USB 키보드 드라이버의 키 번호 (USB_KEY_...)
+ *  반환   : BYTE - KEY_... 값, 없으면 0
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_stOps] OpKeyboard() → usb_hidKeyboardInput() → keyboardInput() → keyboard_keyPressedEvent() → usbKeyToMintKeyCode()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → … → usb_setupHID() → (콜백) parseKeyboardReport() → keyboardInput() → keyboard_keyPressedEvent() → usbKeyToMintKeyCode()
+ *  호출하는 곳 : keyboard_keyPressedEvent()
+ */
 static BYTE usbKeyToMintKeyCode(KEY_t key)
 {
     switch (key)
@@ -768,6 +956,15 @@ static BYTE usbKeyToMintKeyCode(KEY_t key)
     }
 }
 
+/**
+ *  USB 키가 지금 눌려 있는가
+ *
+ *  입력   : key (KEY_t) - USB 키보드 드라이버의 키 번호 (USB_KEY_...)
+ *  반환   : bool - 눌려 있으면 true
+ *  콜스택 : 부트로더 → START → Main() → … → StartAdapter() → [gs_stOps] OpKeyboard() → usb_hidKeyboardInput() → keyboardInput() → keyPressed()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → … → usb_setupDevice() → usb_setupHID() → (콜백) parseKeyboardReport() → keyboardInput() → keyPressed()
+ *  호출하는 곳 : parseFlag(), keyboardInput()
+ */
 bool keyPressed(KEY_t key)
 {
     if (key >= _USB_KEY_LAST)
@@ -775,6 +972,18 @@ bool keyPressed(KEY_t key)
     return (pressedKeys[key]);
 }
 
+/**
+ *  USB 키를 누르거나 뗀 일 처리
+ *
+ *  기능   : Lock 키의 상태를 바꾸고, 글자나 KEY_... 값으로 바꾸어 키 큐에 넣는다
+ *  입력   : key (KEY_t) - USB 키보드 드라이버의 키 번호 (USB_KEY_...)
+ *           make (bool) - true면 누름, false면 뗌
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → … → StartAdapter() → [gs_stOps] OpKeyboard() → usb_hidKeyboardInput() → keyboardInput() → keyboard_keyPressedEvent()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → … → usb_setupDevice() → usb_setupHID() → (콜백) parseKeyboardReport() → keyboardInput() → keyboard_keyPressedEvent()
+ *  호출하는 곳 : parseFlag(), keyboardInput()
+ *  호출하는 함수 : DebugLog_TriggerFreezeDump(), keyToASCII(), usbKeypadNavigationKey(), ScanCodeAndPutQueue(), usbKeyToMintKeyCode()
+ */
 void keyboard_keyPressedEvent(KEY_t key, bool make)
 {
     if (key == _USB_KEY_INVALID || key >= _USB_KEY_LAST)
@@ -792,14 +1001,17 @@ void keyboard_keyPressedEvent(KEY_t key, bool make)
         }
         if (key == USB_KEY_CAPS)
         {
+            // [비트] Caps Lock 비트를 뒤집는다
             LED ^= BIT(2);
         }
         else if (key == USB_KEY_NUM)
         {
+            // [비트] Num Lock 비트를 뒤집는다
             LED ^= BIT(1);
         }
         else if (key == USB_KEY_SCROLL)
         {
+            // [비트] Scroll Lock 비트를 뒤집는다
             LED ^= BIT(0);
         }
     }
@@ -808,6 +1020,7 @@ void keyboard_keyPressedEvent(KEY_t key, bool make)
     if ((key >= USB_KEY_KP0 && key <= USB_KEY_KP9) || key == USB_KEY_KPDOT)
     {
         // NumLock ON: 숫자/점, OFF: 탐색 키 (KP5는 OFF일 때 입력 없음)
+        // [비트] Num Lock이 켜져 있으면 숫자, 꺼져 있으면 탐색 키
         bKeyCode = (LED & BIT(1)) ? (BYTE)keyToASCII(key) : usbKeypadNavigationKey(key);
         if (bKeyCode != 0)
             ScanCodeAndPutQueue((BYTE)key, bKeyCode, make ? KEY_FLAGS_DOWN : KEY_FLAGS_UP);
@@ -826,11 +1039,23 @@ void keyboard_keyPressedEvent(KEY_t key, bool make)
     }
 }
 
+/**
+ *  USB 키 번호를 글자로 바꾸기
+ *
+ *  기능   : Shift, Caps Lock, AltGr 상태에 맞는 표(HID/keyboard_US.h)를 고른다
+ *  입력   : key (KEY_t) - USB 키보드 드라이버의 키 번호 (USB_KEY_...)
+ *  반환   : char - 글자, 글자가 아닌 키면 0
+ *  콜스택 : 부트로더 → START → Main() → … → [gs_stOps] OpKeyboard() → usb_hidKeyboardInput() → keyboardInput() → keyboard_keyPressedEvent() → keyToASCII()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → … → usb_setupHID() → (콜백) parseKeyboardReport() → keyboardInput() → keyboard_keyPressedEvent() → keyToASCII()
+ *  호출하는 곳 : keyboard_keyPressedEvent()
+ *  호출하는 함수 : printf()
+ */
 char keyToASCII(KEY_t key)
 {
     char retchar = 0; // The character that returns the scan code to ASCII code
 
     bool shift = pressedKeys[USB_KEY_LSHIFT] || pressedKeys[USB_KEY_RSHIFT];
+    // [비트] Caps Lock이 켜져 있으면 Shift를 뒤집는다
     if (LED & BIT(2)) // Caps-Lock
         shift = !shift;
 

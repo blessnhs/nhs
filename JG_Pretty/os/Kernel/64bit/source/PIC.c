@@ -5,11 +5,28 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   PIC 컨트롤러에 관련된 소스 파일
  */
+/**
+ *  파일 : PIC.c
+ *
+ *  전체 기능 : 8259A PIC(예전 인터럽트 컨트롤러) 제어
+ *    마스터와 슬레이브 두 개가 IRQ 0~15를 받는다. 부팅 초반에만 쓰고, 코어를 여러 개 깨운 뒤에는
+ *    모두 막고(MaskPICInterrupt(0xFFFF)) 로컬 APIC와 I/O APIC으로 바꾼다
+ *
+ *  이 파일을 쓰는 곳 : Main.c, InterruptHandler.c
+ */
 
 #include "PIC.h"
 
 /**
  *  PIC를 초기화
+ *
+ *  기능   : ICW1~ICW4를 차례로 보내 IRQ 0~7을 벡터 0x20~0x27, IRQ 8~15를 0x28~0x2F로 옮긴다
+ *           처음 상태의 벡터(0x08부터)는 CPU 예외 번호와 겹치기 때문이다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → InitializePIC()
+ *  호출하는 곳 : Main()
+ *  호출하는 함수 : OutPortByte
  */
 void InitializePIC( void )
 {
@@ -38,6 +55,12 @@ void InitializePIC( void )
 
 /**
  *  인터럽트를 마스크하여 해당 인터럽트가 발생하지 않도록 처리
+ *
+ *  입력   : wIRQBitmask (WORD) - 막을 IRQ. n번 비트가 1이면 IRQ n을 막는다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → MaskPICInterrupt()
+ *  호출하는 곳 : Main(), kChangeToMultiCoreMode()
+ *  호출하는 함수 : OutPortByte
  */
 void MaskPICInterrupt( WORD wIRQBitmask )
 {
@@ -47,13 +70,21 @@ void MaskPICInterrupt( WORD wIRQBitmask )
     
     // 슬레이브 PIC 컨트롤러에 IMR 설정
     // OCW1(포트 0xA1), IRQ 8~IRQ 15
+    // [비트] 위 8비트(IRQ 8~15)를 아래로 옮겨 슬레이브에 보낸다
     OutPortByte( PIC_SLAVE_PORT2, ( BYTE ) ( wIRQBitmask >> 8 ) );
 }
 
 /**
  *  인터럽트 처리가 완료되었음을 전송(EOI)
- *      마스터 PIC 컨트롤러의 경우, 마스터 PIC 컨트롤러에만 EOI 전송
- *      슬레이브 PIC 컨트롤러의 경우, 마스터 및 슬레이브 PIC 컨트롤러에 모두 전송
+ *
+ *  기능   : 마스터 PIC 컨트롤러의 경우, 마스터 PIC 컨트롤러에만 EOI 전송
+ *                슬레이브 PIC 컨트롤러의 경우, 마스터 및 슬레이브 PIC 컨트롤러에 모두 전송
+ *           IRQ 8 이상은 슬레이브를 거쳐 마스터로 온 것이라 두 곳에 모두 보낸다
+ *  입력   : iIRQNumber (int) - 처리한 IRQ 번호
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRTimer → TimerHandler() → SendEOI() → SendEOIToPIC()
+ *  호출하는 곳 : SendEOI()
+ *  호출하는 함수 : OutPortByte
  */
 void SendEOIToPIC( int iIRQNumber )
 {

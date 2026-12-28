@@ -5,6 +5,15 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   마우스 디바이스 드라이버에 관련된 소스 파일
  */
+/**
+ *  파일 : Mouse.c
+ *
+ *  전체 기능 : 마우스 입력. PS/2 마우스와 USB 마우스, 태블릿의 데이터를 하나의 마우스 큐로 모은다
+ *    PS/2는 3바이트(휠이 있으면 4바이트)를 모아 한 번의 움직임을 만든다. 세로 방향은 위가 +라서 화면에 맞게 뒤집는다
+ *    큐에서 꺼낸 데이터는 창 관리자 태스크가 커서 이동과 클릭 이벤트로 바꾼다
+ *
+ *  이 파일을 쓰는 곳 : InterruptHandler.c, Main.c, Keyboard.c, HID/usb_hid.c, Bluetooth.c, WindowManagerTask.c
+ */
 
 #include "Mouse.h"
 #include "Keyboard.h"
@@ -23,6 +32,12 @@ volatile DWORD g_vdwMouseDiag[ MOUSE_DIAG_COUNT ];
 
 /**
  *  마우스 초기화
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - PS/2 마우스가 응답하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → InitializeMouse()
+ *  호출하는 곳 : Main()
+ *  호출하는 함수 : InitializeQueue(), InitializeSpinLock(), ActivateMouse(), EnableMouseInterrupt()
  */
 BOOL InitializeMouse( void )
 {
@@ -48,7 +63,14 @@ BOOL InitializeMouse( void )
 }
 
 /**
- *  마우스를 활성화 함
+ *  PS/2 마우스에 명령 보내기
+ *
+ *  기능   : 0x64에 0xD4를 쓰면 다음 바이트가 키보드 대신 마우스로 간다
+ *  입력   : bCmd (BYTE) - 명령 (0xF4 = 시작, 0xF3 = 보고 횟수 설정, 0xF2 = 종류 묻기)
+ *  반환   : BOOL - 마우스가 ACK를 보냈으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → InitializeMouse() → ActivateMouse() → SendMouseCommand()
+ *  호출하는 곳 : ActivateMouse()
+ *  호출하는 함수 : OutPortByte, IsInputBufferFull(), WaitForACKAndPutOtherScanCode()
  */
 static BOOL SendMouseCommand( BYTE bCmd )
 {
@@ -63,6 +85,16 @@ static BOOL SendMouseCommand( BYTE bCmd )
     return WaitForACKAndPutOtherScanCode();
 }
 
+/**
+ *  PS/2 마우스 켜기
+ *
+ *  기능   : 보고 횟수를 200, 100, 80으로 차례로 보내면 휠 마우스가 종류를 3이나 4로 바꾸어 알려 준다(IntelliMouse 방식)
+ *  입력   : 없음
+ *  반환   : BOOL - 마우스가 응답하면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → InitializeMouse() → ActivateMouse()
+ *  호출하는 곳 : InitializeMouse()
+ *  호출하는 함수 : InPortByte, SetInterruptFlag(), OutPortByte, IsInputBufferFull(), WaitForACKAndPutOtherScanCode(), SendMouseCommand(), IsOutputBufferFull()
+ */
 BOOL ActivateMouse( void )
 {
     int i;
@@ -128,6 +160,12 @@ BOOL ActivateMouse( void )
 
 /**
  *  마우스 인터럽트를 활성화
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → EnableMouseInterrupt()
+ *  호출하는 곳 : InitializeMouse(), Main()
+ *  호출하는 함수 : OutPortByte, IsOutputBufferFull(), InPortByte, IsInputBufferFull()
  */
 void EnableMouseInterrupt( void )
 {
@@ -153,6 +191,7 @@ void EnableMouseInterrupt( void )
 
     // 마우스 인터럽트 비트 활성화한 뒤 커맨드 바이트 전송
     // 마우스 인터럽트 비트(비트 1) 설정
+    // [비트] 비트 1 : 마우스 인터럽트(IRQ 12) 사용
     bOutputPortData |= 0x02;
 
     // 커맨드 레지스터(0x64)에 커맨드 바이트를 쓰는 커맨드(0x60)을 전달
@@ -175,6 +214,14 @@ void EnableMouseInterrupt( void )
 
 /**
  *  마우스 데이터를 모아서 큐에 삽입
+ *
+ *  기능   : 첫 바이트가 올바르지 않으면 버려서 순서가 어긋나도 곧 다시 맞춰진다
+ *  입력   : bMouseData (BYTE) - 마우스가 보낸 1바이트
+ *  반환   : BOOL - 한 묶음이 끝나 큐에 넣었으면 TRUE
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → AccumulateMouseDataAndPutQueue()
+ *           또는 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode() → AccumulateMouseDataAndPutQueue()
+ *  호출하는 곳 : KeyboardHandler(), MouseHandler(), WaitForACKAndPutOtherScanCode()
+ *  호출하는 함수 : LockForSpinLock(), PutQueue(), UnlockForSpinLock()
  */
 BOOL AccumulateMouseDataAndPutQueue( BYTE bMouseData )
 {
@@ -185,6 +232,7 @@ BOOL AccumulateMouseDataAndPutQueue( BYTE bMouseData )
     {
         // 바이트 1에 데이터 설정 (PS/2 표준: 바이트 0의 비트 3은 항상 1)
     case 0:
+        // [비트] 첫 바이트는 비트 3이 항상 1이다. 아니면 버린다
         if( ( bMouseData & 0x08 ) == 0 )
         {
             break;
@@ -209,7 +257,9 @@ BOOL AccumulateMouseDataAndPutQueue( BYTE bMouseData )
         // 바이트 4: PS/2 IntelliMouse 휠 Z축 (하위 4비트 부호 확장, 위로 굴리면 음수 -> 표준 양수로 반전)
     case 3:
         {
+            // [비트] 네 번째 바이트의 아래 4비트가 휠 값이다
             int z = ( int )( bMouseData & 0x0F );
+            // [비트] 4비트의 부호(비트 3)를 위로 넓혀 음수를 만든다
             if( z & 0x08 ) z |= -16;
             gs_stMouseManager.stCurrentData.cWheel = ( signed char )( -z );
         }
@@ -243,6 +293,19 @@ BOOL AccumulateMouseDataAndPutQueue( BYTE bMouseData )
     return bResult;
 }
 
+/**
+ *  USB 마우스의 상대 이동과 휠을 큐에 넣기
+ *
+ *  입력   : x (BYTE) - 가로 이동량 (부호 있는 8비트)
+ *           y (BYTE) - 세로 이동량 (부호 있는 8비트)
+ *           status (BYTE) - 버튼 상태 (비트 0 = 왼쪽, 1 = 오른쪽, 2 = 가운데)
+ *           wheel (signed char) - 휠을 돌린 양 (+ = 위로)
+ *  반환   : BOOL - 큐에 넣었으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → (태스크) Bluetooth_Task() → StartAdapter() → [gs_stOps] OpMouse() → AccumulateMouseDataAndPutQueueUSBWheel()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → uhci_portCheck() → hc_setupUSBDevice() → usb_setupDevice() → usb_setupHID() → (콜백) parseMouseReport() → AccumulateMouseDataAndPutQueueUSBWheel()
+ *  호출하는 곳 : AccumulateMouseDataAndPutQueueUSB(), OpMouse(), parseMouseReport()
+ *  호출하는 함수 : LockForSpinLock(), PutQueue(), UnlockForSpinLock()
+ */
 BOOL AccumulateMouseDataAndPutQueueUSBWheel( BYTE x, BYTE y, BYTE status, signed char wheel )
 {
 	MOUSEDATA stData;
@@ -258,6 +321,7 @@ BOOL AccumulateMouseDataAndPutQueueUSBWheel( BYTE x, BYTE y, BYTE status, signed
 	stData.wAbsY      = 0;
 	stData.cWheel     = wheel;
 
+	// [비트] 아래 3비트(버튼)가 이전과 달라졌는지 본다 (진단용 횟수)
 	if( ( status ^ s_bLastUSBStatus ) & 0x07 )
 	{
 		g_vdwMouseDiag[ 0 ]++;
@@ -273,11 +337,35 @@ BOOL AccumulateMouseDataAndPutQueueUSBWheel( BYTE x, BYTE y, BYTE status, signed
 	return bResult;
 }
 
+/**
+ *  USB 마우스의 상대 이동을 큐에 넣기 (휠 없음)
+ *
+ *  입력   : x (BYTE) - 가로 이동량
+ *           y (BYTE) - 세로 이동량
+ *           status (BYTE) - 버튼 상태 (비트 0 = 왼쪽, 1 = 오른쪽, 2 = 가운데)
+ *  반환   : BOOL - 큐에 넣었으면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : AccumulateMouseDataAndPutQueueUSBWheel()
+ */
 BOOL AccumulateMouseDataAndPutQueueUSB( BYTE x, BYTE y, BYTE status )
 {
 	return AccumulateMouseDataAndPutQueueUSBWheel( x, y, status, 0 );
 }
 
+/**
+ *  절대 위치와 휠을 큐에 넣기
+ *
+ *  기능   : QEMU의 USB 태블릿, 터치 화면처럼 화면 위치를 바로 알려 주는 장치가 쓴다
+ *  입력   : wAbsX (WORD) - 절대 가로 위치 (0~32767)
+ *           wAbsY (WORD) - 절대 세로 위치 (0~32767)
+ *           status (BYTE) - 버튼 상태 (비트 0 = 왼쪽, 1 = 오른쪽, 2 = 가운데)
+ *           wheel (signed char) - 휠을 돌린 양 (+ = 위로)
+ *  반환   : BOOL - 큐에 넣었으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → … → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyHID() → (콜백) parseTabletReport() → AccumulateMouseDataAndPutQueueAbsoluteWheel()
+ *           또는 드라이버(.sys) → [gs_jgExports] dk_JgUsbBulk() → [USB_UHCI] uhci_pollDisk() → hc_detachHubChildDevice() → usb_destroyDevice() → usb_destroyHID() → (콜백) parseTabletReport() → AccumulateMouseDataAndPutQueueAbsoluteWheel()
+ *  호출하는 곳 : AccumulateMouseDataAndPutQueueAbsolute(), parseTabletReport()
+ *  호출하는 함수 : LockForSpinLock(), PutQueue(), UnlockForSpinLock()
+ */
 BOOL AccumulateMouseDataAndPutQueueAbsoluteWheel( WORD wAbsX, WORD wAbsY, BYTE status, signed char wheel )
 {
 	MOUSEDATA stData;
@@ -298,6 +386,16 @@ BOOL AccumulateMouseDataAndPutQueueAbsoluteWheel( WORD wAbsX, WORD wAbsY, BYTE s
 	return bResult;
 }
 
+/**
+ *  절대 위치를 큐에 넣기 (휠 없음)
+ *
+ *  입력   : wAbsX (WORD) - 절대 가로 위치 (0~32767)
+ *           wAbsY (WORD) - 절대 세로 위치 (0~32767)
+ *           status (BYTE) - 버튼 상태 (비트 0 = 왼쪽, 1 = 오른쪽, 2 = 가운데)
+ *  반환   : BOOL - 큐에 넣었으면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : AccumulateMouseDataAndPutQueueAbsoluteWheel()
+ */
 BOOL AccumulateMouseDataAndPutQueueAbsolute( WORD wAbsX, WORD wAbsY, BYTE status )
 {
 	return AccumulateMouseDataAndPutQueueAbsoluteWheel( wAbsX, wAbsY, status, 0 );
@@ -305,6 +403,17 @@ BOOL AccumulateMouseDataAndPutQueueAbsolute( WORD wAbsX, WORD wAbsY, BYTE status
 
 /**
  *  마우스 큐에서 마우스 데이터를 꺼냄 (절대좌표/상대좌표/휠 모두 지원)
+ *
+ *  입력   : 없음
+ *  출력   : pbButtonStatus (BYTE*) - 버튼 상태
+ *           piX (int*) - 가로 이동량 또는 절대 위치
+ *           piY (int*) - 세로 이동량(아래가 +) 또는 절대 위치
+ *           pbIsAbsolute (BOOL*) - 절대 위치면 TRUE. NULL이면 넣지 않는다
+ *           piWheel (int*) - 휠을 돌린 양. NULL이면 넣지 않는다
+ *  반환   : BOOL - 꺼냈으면 TRUE, 비었으면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → ProcessMouseData() → GetMouseDataFromMouseQueueWheel()
+ *  호출하는 곳 : GetMouseDataFromMouseQueueEx(), GetMouseDataFromMouseQueue(), ProcessMouseData()
+ *  호출하는 함수 : IsQueueEmpty(), LockForSpinLock(), GetQueue(), UnlockForSpinLock()
  */
 BOOL GetMouseDataFromMouseQueueWheel( BYTE* pbButtonStatus, int* piX,
         int* piY, BOOL* pbIsAbsolute, int* piWheel )
@@ -349,6 +458,7 @@ BOOL GetMouseDataFromMouseQueueWheel( BYTE* pbButtonStatus, int* piX,
     {
         *piX = ( int ) stData.wAbsX;
         *piY = ( int ) stData.wAbsY;
+        // [비트] 아래 3비트만 버튼이다
         *pbButtonStatus = stData.bButtonStatusAndFlag & 0x07;
         if( pbIsAbsolute != NULL )
         {
@@ -359,8 +469,10 @@ BOOL GetMouseDataFromMouseQueueWheel( BYTE* pbButtonStatus, int* piX,
     
     if(stData.bUSBMouse == 1)
     {
+    	// [비트] 비트 7이 1이면 음수다
     	if((stData.bXMovement & 0x80) > 0)
         {
+    		// [비트] 위 24비트를 1로 채워 32비트 음수로 넓힌다
     		*piX = stData.bXMovement | ( 0xFFFFFF00 );
         }
         else
@@ -368,8 +480,10 @@ BOOL GetMouseDataFromMouseQueueWheel( BYTE* pbButtonStatus, int* piX,
         	*piX = stData.bXMovement;
         }
 
+        // [비트] 비트 7이 1이면 음수다
         if((stData.bYMovement & 0x80) > 0)
         {
+            // [비트] 위 24비트를 1로 채운다
             *piY = stData.bYMovement | ( 0xFFFFFF00 );
         }
         else
@@ -383,26 +497,33 @@ BOOL GetMouseDataFromMouseQueueWheel( BYTE* pbButtonStatus, int* piX,
 
     // 마우스 데이터 분석
     // 마우스 버튼 플래그는 첫 번째 바이트의 하위 3비트에 존재함
+    // [비트] PS/2 : 아래 3비트가 버튼이다
     *pbButtonStatus = stData.bButtonStatusAndFlag & 0x7;
 
     // X, Y의 이동거리 설정
     // X의 부호 비트는 비트 4에 있으며 1로 설정되어있으면 음수임
+    // [비트] 이동량의 아래 8비트
     *piX = stData.bXMovement & 0xFF;
+    // [비트] 첫 바이트의 비트 4가 가로 이동의 부호다 (9비트 값)
     if( stData.bButtonStatusAndFlag & 0x10 )
     {
         // 음수이므로 아래 8비트에 X 이동거리를 설정한 후 상위 비트를 모두 1로 만들어
         // 부호 비트를 확장함 
+        // [비트] 음수면 위 24비트를 1로 채운다
         *piX |= ( 0xFFFFFF00 );
     }
     
     // Y의 부호 비트는 비트 5에 있으며, 1로 설정되었으면 음수임
     // 아래 방향으로 갈수록 Y 값이 증가하는 화면 좌표와 달리 마우스는 위쪽 방향으로 갈수록
     // 값이 증가하므로 계산이 끝난 후 부호를 뒤집음
+    // [비트] 이동량의 아래 8비트
     *piY = stData.bYMovement & 0xFF;
+    // [비트] 첫 바이트의 비트 5가 세로 이동의 부호다
     if( stData.bButtonStatusAndFlag & 0x20 )
     {
         // 음수이므로 아래 8비트에 Y 이동거리를 설정한 후 상위 비트를 모두 1로 만들어
         // 부호 비트를 확장함 
+        // [비트] 음수면 위 24비트를 1로 채운다
         *piY |= ( 0xFFFFFF00 );
     }
 
@@ -411,12 +532,35 @@ BOOL GetMouseDataFromMouseQueueWheel( BYTE* pbButtonStatus, int* piX,
     return TRUE;
 }
 
+/**
+ *  마우스 데이터 꺼내기 (휠 없이)
+ *
+ *  입력   : 없음
+ *  출력   : pbButtonStatus (BYTE*) - 버튼 상태
+ *           piX (int*) - 가로 이동량 또는 절대 위치
+ *           piY (int*) - 세로 이동량 또는 절대 위치
+ *           pbIsAbsolute (BOOL*) - 절대 위치면 TRUE
+ *  반환   : BOOL - 꺼냈으면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : GetMouseDataFromMouseQueueWheel()
+ */
 BOOL GetMouseDataFromMouseQueueEx( BYTE* pbButtonStatus, int* piX,
         int* piY, BOOL* pbIsAbsolute )
 {
     return GetMouseDataFromMouseQueueWheel( pbButtonStatus, piX, piY, pbIsAbsolute, NULL );
 }
 
+/**
+ *  마우스 데이터 꺼내기 (상대 이동만)
+ *
+ *  입력   : 없음
+ *  출력   : pbButtonStatus (BYTE*) - 버튼 상태
+ *           piRelativeX (int*) - 가로 이동량
+ *           piRelativeY (int*) - 세로 이동량
+ *  반환   : BOOL - 꺼냈으면 TRUE
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : GetMouseDataFromMouseQueueWheel()
+ */
 BOOL GetMouseDataFromMouseQueue( BYTE* pbButtonStatus, int* piRelativeX, 
         int* piRelativeY)
 {
@@ -425,11 +569,19 @@ BOOL GetMouseDataFromMouseQueue( BYTE* pbButtonStatus, int* piRelativeX,
 
 /**
  *  마우스 데이터가 출력 버퍼에 있는지를 반환
+ *
+ *  입력   : 없음
+ *  반환   : BOOL - 출력 버퍼의 데이터가 마우스 것이면 TRUE, 키보드 것이면 FALSE
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → IsMouseDataInOutputBuffer()
+ *           또는 부트로더 → START → Main() → ChangeKeyboardLED() → WaitForACKAndPutOtherScanCode() → IsMouseDataInOutputBuffer()
+ *  호출하는 곳 : KeyboardHandler(), MouseHandler(), WaitForACKAndPutOtherScanCode()
+ *  호출하는 함수 : InPortByte
  */
 BOOL IsMouseDataInOutputBuffer( void )
 {
     // 출력 버퍼(포트 0x60을 읽기 전에 먼저 상태 레지스터(포트 0x64)를 읽어서
     // 마우스 데이터인가를 확인, 마우스 데이터는 AUXB 비트(비트 5)가 1로 설정됨
+    // [비트] 상태 레지스터의 비트 5 : 마우스가 보낸 데이터다
     if( InPortByte( 0x64 ) & 0x20 )
     {
         return TRUE;

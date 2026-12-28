@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   응용프로그램을 로드하여 실행하는 로더(Loader)에 관련된 함수를 정의한 헤더 파일
  */
+/**
+ *  파일 : Loader.h
+ *
+ *  전체 기능 : ELF64 파일의 구조체, 상수와 재배치 매크로
+ */
 
 #ifndef __LOADER_H__
 #define __LOADER_H__
@@ -169,7 +174,9 @@
 #define R_X86_64_SIZE64     33      // word64   Z + A
 
 // 상위 32비트와 하위 32비트 값을 추출하는 매크로
+// [비트] 재배치 정보의 위 32비트는 심볼 번호다
 #define RELOCATION_UPPER32( x )     ( ( x ) >> 32 )
+// [비트] 재배치 정보의 아래 32비트는 재배치의 종류다
 #define RELOCATION_LOWER32( x )     ( ( x ) & 0xFFFFFFFF )
 
 ////////////////////////////////////////////////////////////////////////////////

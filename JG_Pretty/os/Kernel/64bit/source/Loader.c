@@ -5,12 +5,30 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   응용프로그램을 로드하여 실행하는 로더(Loader)에 관련된 함수를 정의한 소스 파일
  */
+/**
+ *  파일 : Loader.c
+ *
+ *  전체 기능 : JG OS 자체 형식의 응용프로그램(재배치 가능한 ELF64)을 읽어 실행
+ *    Windows 프로그램(.exe)은 WIN32/PELoader.c가 맡는다
+ *    순서 : 파일 읽기 → 섹션을 메모리에 배치 → 심볼 주소에 맞게 재배치 → 유저 레벨 태스크 만들기 → 인자 전달
+ *
+ *  이 파일을 쓰는 곳 : SystemCall.c, ConsoleShell.c
+ */
 
 #include "Loader.h"
 #include "DynamicMemory.h"
 #include "FAT32/fat_filelib.h"
 /**
  *  응용프로그램을 실행
+ *
+ *  입력   : pcFileName (const char*) - 실행할 파일의 경로
+ *           pcArgumentString (const char*) - 프로그램에 넘길 인자 문자열. 없으면 NULL
+ *           bAffinity (WORD) - 실행할 코어 번호. TASK_LOADBALANCINGID면 아무 코어나
+ *  반환   : QWORD - 만든 태스크의 ID, 실패하면 TASK_INVALIDID
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → ExecuteProgram()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → ExecuteProgram()
+ *  호출하는 곳 : ExecuteApplicationProgram(), ProcessSystemCall()
+ *  호출하는 함수 : fl_fopen(), printf(), AllocateMemory(), fl_fread(), fl_fclose(), FreeMemory(), LoadProgramAndRelocation(), CreateTask(), AddArgumentStringToTask()
  */
 QWORD ExecuteProgram( const char* pcFileName, const char* pcArgumentString, 
         WORD bAffinity )
@@ -88,6 +106,7 @@ QWORD ExecuteProgram( const char* pcFileName, const char* pcArgumentString,
     // 태스크를 생성하고 스택에 인자 문자열을 저장
     //--------------------------------------------------------------------------
     // 유저 레벨 응용프로그램 태스크 생성
+    // [비트] 유저 레벨 + 프로세스 플래그로 태스크를 만든다
     pstTask = CreateTask( TASK_FLAGS_USERLEVEL | TASK_FLAGS_PROCESS, 
         ( void* ) qwApplicationMemory, qwMemorySize, qwEntryPointAddress, 
         bAffinity );
@@ -106,6 +125,16 @@ QWORD ExecuteProgram( const char* pcFileName, const char* pcArgumentString,
 
 /**
  *  응용프로그램의 섹션을 로딩하고 재배치를 수행
+ *
+ *  입력   : pbFileBuffer (BYTE*) - 파일 전체를 읽은 버퍼 (섹션 주소를 적어 넣으려고 고친다)
+ *  출력   : pqwApplicationMemoryAddress (QWORD*) - 프로그램을 올린 메모리의 시작
+ *           pqwApplicationMemorySize (QWORD*) - 그 크기
+ *           pqwEntryPointAddress (QWORD*) - 처음 실행할 주소
+ *  반환   : BOOL - 성공하면 TRUE, ELF64 형식이 아니거나 메모리가 모자라면 FALSE
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → ExecuteProgram() → LoadProgramAndRelocation()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → ExecuteProgram() → LoadProgramAndRelocation()
+ *  호출하는 곳 : ExecuteProgram()
+ *  호출하는 함수 : printf(), AllocateMemory(), memset(), memcpy(), Relocation()
  */
 static BOOL LoadProgramAndRelocation( BYTE* pbFileBuffer, 
         QWORD* pqwApplicationMemoryAddress, QWORD* pqwApplicationMemorySize, 
@@ -161,6 +190,7 @@ static BOOL LoadProgramAndRelocation( BYTE* pbFileBuffer,
     {
         // 가장 마지막 섹션인지 확인, 이 값으로 프로그램이 사용할 전체 메모리 크기를
         // 알 수 있음
+        // [비트] 메모리에 올라가는 섹션(SHF_ALLOC)만 본다
         if( ( pstSectionHeader[ i ].sh_flags & SHF_ALLOC ) &&                
             ( pstSectionHeader[ i ].sh_addr >= qwLastSectionAddress ) )
         {
@@ -175,6 +205,7 @@ static BOOL LoadProgramAndRelocation( BYTE* pbFileBuffer,
             qwLastSectionSize );
 
     // 마지막 섹션의 위치로 최대 메모리 량을 계산, 4Kbyte 단위로 정렬
+    // [비트] 4KB 단위로 올림한다
     qwMemorySize = ( qwLastSectionAddress + qwLastSectionSize + 0x1000 - 1 ) & 
         0xfffffffffffff000;
     printf( "Aligned Memory Size [0x%q]\n", qwMemorySize );
@@ -197,6 +228,7 @@ static BOOL LoadProgramAndRelocation( BYTE* pbFileBuffer,
     for( i = 1 ; i < pstELFHeader->e_shnum ; i++ )
     {
         // 메모리에 올릴 필요가 없는 섹션이거나 Size가 0인 Section이면 복사할 필요 없음
+        // [비트] 메모리에 올리지 않는 섹션이나 빈 섹션은 건너뛴다
         if( !( pstSectionHeader[ i ].sh_flags & SHF_ALLOC ) ||
             ( pstSectionHeader[ i ].sh_size == 0 ) )
         {
@@ -251,8 +283,17 @@ static BOOL LoadProgramAndRelocation( BYTE* pbFileBuffer,
 
 /**
  *  재배치를 수행
- *      섹션 헤더에는 메모리 어드레스가 할당되어 있어야 함
-*/
+ *
+ *  기능   : 섹션 헤더에는 메모리 어드레스가 할당되어 있어야 함
+ *           재배치 섹션의 항목마다 "심볼 주소 + 더할 값"을 계산해 정해진 위치에 1, 2, 4, 8바이트로 써 넣는다
+ *  입력   : pbFileBuffer (BYTE*) - 파일 버퍼 (섹션 헤더에 메모리 주소가 들어 있어야 한다)
+ *  출력   : pbFileBuffer (BYTE*) - 파일 버퍼 (섹션 헤더에 메모리 주소가 들어 있어야 한다)
+ *  반환   : BOOL - 성공하면 TRUE, 지원하지 않는 종류가 있으면 FALSE
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → ExecuteProgram() → LoadProgramAndRelocation() → Relocation()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → ExecuteProgram() → LoadProgramAndRelocation() → Relocation()
+ *  호출하는 곳 : LoadProgramAndRelocation()
+ *  호출하는 함수 : printf()
+ */
 static BOOL Relocation( BYTE* pbFileBuffer )
 {
     Elf64_Ehdr* pstELFHeader;
@@ -477,6 +518,16 @@ static BOOL Relocation( BYTE* pbFileBuffer )
 
 /**
  *  태스크에 인자 문자열 저장
+ *
+ *  기능   : 새 태스크의 스택 맨 위에 문자열을 복사하고 RDI가 그것을 가리키게 한다. 프로그램의 첫 번째 인자가 된다
+ *  입력   : pstTask (TCB*) - 인자를 받을 태스크
+ *           pcArgumentString (const char*) - 인자 문자열 (1023바이트까지). NULL이면 빈 문자열
+ *  출력   : pstTask (TCB*) - 인자를 받을 태스크
+ *  반환   : 없음
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → ExecuteProgram() → AddArgumentStringToTask()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → ExecuteProgram() → AddArgumentStringToTask()
+ *  호출하는 곳 : ExecuteProgram()
+ *  호출하는 함수 : strlen(), memcpy()
  */
 static void AddArgumentStringToTask( TCB* pstTask, const char* pcArgumentString )
 {
@@ -501,6 +552,7 @@ static void AddArgumentStringToTask( TCB* pstTask, const char* pcArgumentString 
     }
     
     // 인자 문자열의 길이를 8바이트로 정렬
+    // [비트] 7을 더하고 아래 3비트를 지워 8의 배수로 올린다
     iAlignedLength = ( iLength + 7 ) & 0xFFFFFFF8;
     
     // 새로운 RSP 레지스터의 값을 계산하고 스택에 인자 리스트를 복사
@@ -519,6 +571,16 @@ static void AddArgumentStringToTask( TCB* pstTask, const char* pcArgumentString 
 
 /**
  *  응용프로그램에서 동작하는 스레드를 생성
+ *
+ *  입력   : qwEntryPoint (QWORD) - 스레드 함수의 주소
+ *           qwArgument (QWORD) - 스레드 함수에 넘길 값 (RDI)
+ *           bAffinity (WORD) - 실행할 코어 번호
+ *           qwExitFunction (QWORD) - 스레드 함수가 끝나면 돌아갈 주소
+ *  반환   : QWORD - 스레드의 태스크 ID, 실패하면 TASK_INVALIDID
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → CreateThread()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → CreateThread()
+ *  호출하는 곳 : ProcessSystemCall()
+ *  호출하는 함수 : CreateTask()
  */
 QWORD CreateThread( QWORD qwEntryPoint, QWORD qwArgument, WORD bAffinity, 
         QWORD qwExitFunction )
@@ -526,6 +588,7 @@ QWORD CreateThread( QWORD qwEntryPoint, QWORD qwArgument, WORD bAffinity,
     TCB* pstTask;
     
     // 유저 레벨 응용프로그램 태스크 생성
+    // [비트] 유저 레벨 + 스레드 플래그로 만든다
     pstTask = CreateTask( TASK_FLAGS_USERLEVEL | TASK_FLAGS_THREAD, NULL, 0, 
                            qwEntryPoint, bAffinity );
     if( pstTask == NULL )

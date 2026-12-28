@@ -1,4 +1,9 @@
 /* copyright(C) 2003 H.Kawai (under KL-01). */
+/**
+ *  파일 : stdarg.h
+ *
+ *  전체 기능 : 가변 인자(...)를 다루는 매크로. gcc에 내장된 기능을 쓴다
+ */
 
 #if (!defined(STDARG_H))
 

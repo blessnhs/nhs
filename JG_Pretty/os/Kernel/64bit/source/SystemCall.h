@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   시스템 콜에 관련된 함수를 정의한 헤더 파일
  */
+/**
+ *  파일 : SystemCall.h
+ *
+ *  전체 기능 : 시스템 콜의 인자 표와 함수 선언
+ */
 
 #ifndef __SYSTEMCALL_H__
 #define __SYSTEMCALL_H__

@@ -1,3 +1,8 @@
+/**
+ *  파일 : DebugLog.h
+ *
+ *  전체 기능 : 디버그 로그의 파일 이름, 크기와 함수 선언
+ */
 #ifndef __DEBUGLOG_H__
 #define __DEBUGLOG_H__
 

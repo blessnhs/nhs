@@ -5,6 +5,16 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   콘솔에 관련된 소스 파일
  */
+/**
+ *  파일 : Console.c
+ *
+ *  전체 기능 : 80 x 30 글자 콘솔. printf()와 콘솔 창의 글자 버퍼, 키 입력을 맡는다
+ *    그래픽 모드에서는 화면에 직접 쓰지 않고 메모리의 글자 버퍼(gs_vstScreenBuffer)에 쓴다. 콘솔 창(GUITask.c)이
+ *    이 버퍼를 계속 읽어 바뀐 글자를 그린다. 키는 콘솔 창이 큐에 넣어 주는 것을 읽는다
+ *    버퍼는 전용 스핀락(gs_bConsoleLock)으로 보호해 여러 코어에서 printf()를 함께 불러도 깨지지 않는다
+ *
+ *  이 파일을 쓰는 곳 : ConsoleShell.c, USB/xhci.c, USB/usb.c, MODULE/ftp.c, USB/usb_hub.c, USB/ohci.c, USB/uhci.c, USB/ehci.c, USB/usb_hc.c, STORAGE/usb_msd.c 외 41곳
+ */
 
 #include <stdarg.h>
 #include "Console.h"
@@ -15,6 +25,17 @@
 CONSOLEMANAGER gs_stConsoleManager = { 0, };
 static volatile BYTE gs_bConsoleLock = 0;
 
+/**
+ *  콘솔 버퍼 잠그기
+ *
+ *  기능   : 인터럽트를 끄고 잠금이 풀릴 때까지 돈다
+ *  입력   : 없음
+ *  반환   : BOOL - 끄기 전의 인터럽트 상태 (ConsoleLockRelease에 넘긴다)
+ *  콜스택 : 부트로더 → START → Main() → SetCursor() → ConsoleLockAcquire()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → PrintfString() → ConsoleLockAcquire()
+ *  호출하는 곳 : SetCursor(), PrintfString()
+ *  호출하는 함수 : SetInterruptFlag()
+ */
 static BOOL ConsoleLockAcquire( void )
 {
     BOOL bInt = SetInterruptFlag( FALSE );
@@ -25,6 +46,16 @@ static BOOL ConsoleLockAcquire( void )
     return bInt;
 }
 
+/**
+ *  콘솔 버퍼 잠금 풀기
+ *
+ *  입력   : bInt (BOOL) - ConsoleLockAcquire()가 돌려준 값
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → SetCursor() → ConsoleLockRelease()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → PrintfString() → ConsoleLockRelease()
+ *  호출하는 곳 : SetCursor(), PrintfString()
+ *  호출하는 함수 : SetInterruptFlag()
+ */
 static void ConsoleLockRelease( BOOL bInt )
 {
     __atomic_store_n( &gs_bConsoleLock, 0, __ATOMIC_RELEASE );
@@ -40,6 +71,13 @@ static KEY_DATA gs_vstKeyQueueBuffer[ CONSOLE_GUIKEYQUEUE_MAXCOUNT ];
 
 /**
  *  콘솔 초기화
+ *
+ *  입력   : iX (int) - 가로 위치 (0~79 칸)
+ *           iY (int) - 세로 위치 (0~29 줄)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → InitializeConsole()
+ *  호출하는 곳 : Main()
+ *  호출하는 함수 : memset(), IsGraphicMode(), InitializeQueue(), InitializeMutex(), SetCursor()
  */
 void InitializeConsole( int iX, int iY )
 {
@@ -70,7 +108,16 @@ void InitializeConsole( int iX, int iY )
 
 /**
  *  커서의 위치를 설정
- *      문자를 출력할 위치도 같이 설정
+ *
+ *  기능   : 문자를 출력할 위치도 같이 설정
+ *           그래픽 모드에서는 예전 커서('_' 글자)를 지우고 새 위치에 그린다. 범위를 벗어나면 안쪽으로 맞춘다
+ *  입력   : iX (int) - 가로 위치 (0~79 칸)
+ *           iY (int) - 세로 위치 (0~29 줄)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → SetCursor()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → SetCursor()
+ *  호출하는 곳 : InitializeConsole(), printf(), ClearScreen(), GUICommandShell(), StartConsoleShell(), Help(), Cls(), initializeFtpClient() 외 2곳
+ *  호출하는 함수 : ConsoleLockAcquire(), IsGraphicMode(), OutPortByte, ConsoleLockRelease()
  */
 void SetCursor( int iX, int iY ) 
 {
@@ -94,12 +141,14 @@ void SetCursor( int iX, int iY )
         // 상위 커서 위치 레지스터를 선택
         OutPortByte( VGA_PORT_INDEX, VGA_INDEX_UPPERCURSOR );
         // CRTC 컨트롤 데이터 레지스터(포트 0x3D5)에 커서의 상위 바이트를 출력
+        // [비트] 커서 위치의 위 8비트
         OutPortByte( VGA_PORT_DATA, iLinearValue >> 8 );
     
         // CRTC 컨트롤 어드레스 레지스터(포트 0x3D4)에 0x0F를 전송하여
         // 하위 커서 위치 레지스터를 선택
         OutPortByte( VGA_PORT_INDEX, VGA_INDEX_LOWERCURSOR );
         // CRTC 컨트롤 데이터 레지스터(포트 0x3D5)에 커서의 하위 바이트를 출력
+        // [비트] 커서 위치의 아래 8비트
         OutPortByte( VGA_PORT_DATA, iLinearValue & 0xFF );
     }
     // 그래픽 모드로 시작했으면 화면 버퍼에 출력한 커서의 위치를 옮겨줌
@@ -131,6 +180,14 @@ void SetCursor( int iX, int iY )
 
 /**
  *  현재 커서의 위치를 반환
+ *
+ *  입력   : 없음
+ *  출력   : piX (int*) - 가로 위치
+ *           piY (int*) - 세로 위치
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → GetCursor()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → GetCursor()
+ *  호출하는 곳 : GUICommandShell(), StartConsoleShell(), Help(), Main(), ProcessSystemCall()
  */
 void GetCursor( int *piX, int *piY )
 {
@@ -139,7 +196,16 @@ void GetCursor( int *piX, int *piY )
 }
 
 /**
- *  printf 함수의 내부 구현
+ *  형식에 맞춰 콘솔에 출력
+ *
+ *  기능   : 형식 문자열을 문자열로 바꾸고(vsprintf) 출력한 뒤 커서를 옮긴다
+ *  입력   : pcFormatString (const char*) - 형식 문자열 (지원하는 형식은 Utility.c의 vsprintf 참고)
+ *           ... (가변 인자) - 형식에 맞는 값들
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → printf()
+ *           또는 CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → DebugLog_EmergencyFlushFromException() → USB_MSD_Flush() → usb_sendSCSICommand() → printf()
+ *  호출하는 곳 : gets_s(), GUICommandShell(), AC97_InstallDevice(), HDA_InstallDevice(), GetVictimInCacheBuffer(), StartConsoleShell(), ExecuteCommand(), Help() 외 257곳
+ *  호출하는 함수 : vsprintf(), PrintfString(), SetCursor()
  */
 void printf( const char* pcFormatString, ... )
 {
@@ -160,8 +226,16 @@ void printf( const char* pcFormatString, ... )
 }
 
 /**
- *  \n, \t와 같은 문자가 포함된 문자열을 출력한 후, 화면상의 다음 출력할 위치를 
- *  반환
+ *  \n, \t와 같은 문자가 포함된 문자열을 출력한 후, 화면상의 다음 출력할 위치를
+ *
+ *  기능   : 반환
+ *           화면 끝을 넘으면 한 줄씩 위로 밀어 올린다
+ *  입력   : pcBuffer (const char*) - 출력할 문자열. \n은 다음 줄, \t는 8칸 단위로 옮긴다
+ *  반환   : int - 다음에 출력할 위치 (줄 * 80 + 칸)
+ *  콜스택 : 부트로더 → START → Main() → printf() → PrintfString()
+ *           또는 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → PrintfString()
+ *  호출하는 곳 : printf(), ProcessSystemCall()
+ *  호출하는 함수 : ConsoleLockAcquire(), ConsoleLockRelease(), strlen(), memcpy()
  */
 int PrintfString( const char* pcBuffer )
 {
@@ -240,6 +314,13 @@ int PrintfString( const char* pcBuffer )
 
 /**
  *  전체 화면을 삭제
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 사용자 프로그램(syscall) → SystemCallEntryPoint → ProcessSystemCall() → ClearScreen()
+ *           또는 부트로더 → START → Main() → InitializeSystemCall() → (콜백) SystemCallEntryPoint → ProcessSystemCall() → ClearScreen()
+ *  호출하는 곳 : Cls(), initializeFtpClient(), ProcessSystemCall()
+ *  호출하는 함수 : SetCursor()
  */
 void ClearScreen( void )
 {
@@ -261,7 +342,15 @@ void ClearScreen( void )
 }
 
 /**
- *  getch() 함수의 구현
+ *  키가 눌릴 때까지 기다려 글자 하나 읽기
+ *
+ *  기능   : 기다리는 동안 다른 태스크에 CPU를 양보한다
+ *  입력   : 없음
+ *  반환   : BYTE - 눌린 키의 코드. 콘솔을 끝내는 중이면 0xFF
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → GetCh()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → GetCh()
+ *  호출하는 곳 : gets_s(), GUICommandShell(), StartConsoleShell(), Help(), Shutdown(), ShowTaskList(), MatrixProcess(), ReadSector() 외 7곳
+ *  호출하는 함수 : IsGraphicMode(), GetKeyFromKeyQueue(), Schedule(), GetKeyFromGUIKeyQueue()
  */
 BYTE GetCh( void )
 {
@@ -298,6 +387,7 @@ BYTE GetCh( void )
         }
         
         // 키가 눌렸다는 데이터가 수신되면 ASCII 코드를 반환
+        // [비트] 키를 뗀 것은 무시하고 눌린 것만 돌려준다
         if( stData.bFlags & KEY_FLAGS_DOWN )
         {
             return stData.bASCIICode;
@@ -305,6 +395,16 @@ BYTE GetCh( void )
     }
 }
 
+/**
+ *  한 줄 입력받기
+ *
+ *  기능   : Enter가 눌릴 때까지 글자를 모은다. 버퍼보다 긴 부분은 버린다
+ *  입력   : length (size_t) - 버퍼 크기
+ *  출력   : str (char*) - 입력한 문자열 (줄바꿈 포함)
+ *  반환   : char* - str
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : GetCh(), printf(), Schedule()
+ */
 char* gets_s(char* str, size_t length)
 {
     int32_t i = 0;
@@ -348,6 +448,15 @@ char* gets_s(char* str, size_t length)
 
 /**
  *  문자열을 X, Y 위치에 출력
+ *
+ *  기능   : 커서는 옮기지 않는다. 화면을 벗어나는지는 확인하지 않는다
+ *  입력   : iX (int) - 가로 위치 (0~79 칸)
+ *           iY (int) - 세로 위치 (0~29 줄)
+ *           pcString (const char*) - 출력할 문자열
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → PrintStringXY()
+ *           또는 부트로더 → START → Main() → StartConsoleShell() → PrintStringXY()
+ *  호출하는 곳 : GUICommandShell(), StartConsoleShell(), DropCharactorThread(), CommonExceptionHandler(), CommonInterruptHandler(), TimerHandler(), DeviceNotAvailableHandler(), HDDHandler(), MouseHandler()
  */
 void PrintStringXY( int iX, int iY, const char* pcString )
 {
@@ -369,6 +478,11 @@ void PrintStringXY( int iX, int iY, const char* pcString )
 
 /**
  *  콘솔을 관리하는 자료구조를 반환
+ *
+ *  입력   : 없음
+ *  반환   : CONSOLEMANAGER* - 콘솔 관리 자료구조의 주소
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → GetConsoleManager()
+ *  호출하는 곳 : StartConsoleShell(), ProcessConsoleBuffer()
  */
 CONSOLEMANAGER* GetConsoleManager( void )
 {
@@ -377,6 +491,14 @@ CONSOLEMANAGER* GetConsoleManager( void )
 
 /**
  *  그래픽 모드용 키 큐에서 키 데이터를 제거
+ *
+ *  입력   : 없음
+ *  출력   : pstData (KEY_DATA*) - 꺼낸 키
+ *  반환   : BOOL - 꺼냈으면 TRUE, 비었으면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → GetCh() → GetKeyFromGUIKeyQueue()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_ReadConsoleA() → GetCh() → GetKeyFromGUIKeyQueue()
+ *  호출하는 곳 : GetCh()
+ *  호출하는 함수 : IsQueueEmpty(), Lock(), GetQueue(), Unlock()
  */
 BOOL GetKeyFromGUIKeyQueue( KEY_DATA* pstData )
 {
@@ -402,6 +524,13 @@ BOOL GetKeyFromGUIKeyQueue( KEY_DATA* pstData )
 
 /**
  *  그래픽 모드용 키 큐에 데이터를 삽입
+ *
+ *  입력   : pstData (KEY_DATA*) - 넣을 키
+ *  반환   : BOOL - 넣었으면 TRUE, 가득 찼으면 FALSE
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] GUIConsoleShellTask() → PutKeyToGUIKeyQueue()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] GUIConsoleShellTask() → PutKeyToGUIKeyQueue()
+ *  호출하는 곳 : GUIConsoleShellTask()
+ *  호출하는 함수 : IsQueueFull(), Lock(), PutQueue(), Unlock()
  */
 BOOL PutKeyToGUIKeyQueue( KEY_DATA* pstData )
 {
@@ -427,6 +556,12 @@ BOOL PutKeyToGUIKeyQueue( KEY_DATA* pstData )
 
 /**
  *  콘솔 셸 태스크 종료 플래그를 설정
+ *
+ *  입력   : bFlag (BOOL) - TRUE면 콘솔 셸이 다음 키를 기다리다가 끝난다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → StartWindowManager() → (태스크) ApplicationPanelGUITask() → InitializeDesktopLauncher() → [gs_vstPrograms] GUIConsoleShellTask() → SetConsoleShellExitFlag()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_JG_SetDisplayResolution() → SetDisplayResolution() → Panel_OnResolutionChanged() → Panel_RedrawDesktop() → InitializeDesktopLauncher() → [gs_vstPrograms] GUIConsoleShellTask() → SetConsoleShellExitFlag()
+ *  호출하는 곳 : GUIConsoleShellTask()
  */
 void SetConsoleShellExitFlag( BOOL bFlag )
 {
@@ -435,6 +570,17 @@ void SetConsoleShellExitFlag( BOOL bFlag )
 
 
 
+/**
+ *  명령 한 줄 입력받기
+ *
+ *  기능   : Enter를 누르면 입력한 줄을 돌려준다. '`'를 누르면 그만둔다
+ *  입력   : 없음
+ *  출력   : vcCommandBuffer (char*) - 입력한 줄 (1024바이트 버퍼)
+ *  반환   : char* - vcCommandBuffer
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] Ftp() → (태스크) ftpmain() → startFtpClient() → GUICommandShell()
+ *  호출하는 곳 : startFtpClient(), openCon(), get(), cd()
+ *  호출하는 함수 : GetCursor(), GetCh(), PrintStringXY(), SetCursor(), printf(), memset()
+ */
 char* GUICommandShell(char *vcCommandBuffer)
 {
 	const int COMMAND_MAX_SIZE =  1024;

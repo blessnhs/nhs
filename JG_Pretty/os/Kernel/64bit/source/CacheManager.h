@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   파일 시스템 캐시에 관련된 헤더 파일
  */
+/**
+ *  파일 : CacheManager.h
+ *
+ *  전체 기능 : 예전 MINT 파일 시스템 캐시의 크기, 구조체와 함수 선언
+ */
 
 #ifndef __CACHEMANAGER_H__
 #define __CACHEMANAGER_H__

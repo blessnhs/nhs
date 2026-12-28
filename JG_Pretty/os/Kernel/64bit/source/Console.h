@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   콘솔에 관련된 헤더 파일
  */
+/**
+ *  파일 : Console.h
+ *
+ *  전체 기능 : 콘솔의 크기, 글자 색, 구조체와 함수 선언
+ */
 
 #ifndef __CONSOLE_H__
 #define __CONSOLE_H__

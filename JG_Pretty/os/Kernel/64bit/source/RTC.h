@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   RTC 컨트롤러에 관련된 헤더 파일
  */
+/**
+ *  파일 : RTC.h
+ *
+ *  전체 기능 : RTC의 포트, 레지스터 번호와 BCD 변환 매크로
+ */
 
 #ifndef __RTC_H__
 #define __RTC_H__
@@ -31,6 +36,7 @@
 #define RTC_ADDRESS_STATUSA     0x0A
 
 // BCD 포맷을 Binary로 변환하는 매크로
+// [비트] 위 4비트는 십의 자리, 아래 4비트는 일의 자리다. 0x25 → 2 * 10 + 5 = 25
 #define RTC_BCDTOBINARY( x )    ( ( ( ( x ) >> 4 ) * 10 ) + ( ( x ) & 0x0F ) )
 
 ////////////////////////////////////////////////////////////////////////////////

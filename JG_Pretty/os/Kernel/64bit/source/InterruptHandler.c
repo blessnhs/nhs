@@ -1,3 +1,15 @@
+/**
+ *  파일 : InterruptHandler.c
+ *
+ *  전체 기능 : ISR.asm이 부르는 C 언어 인터럽트, 예외 처리 함수
+ *    인터럽트 하나를 처리하는 순서
+ *      장치 처리 → EOI(처리 끝 신호) 보내기 → 이 코어의 처리 횟수 늘리기 → 필요하면 다른 코어로 돌리기(부하 분산)
+ *    예외 처리 순서
+ *      32비트 프로그램의 SEH에 먼저 넘기기 → 앱의 코드에서 났으면 앱만 끝내기 → 커널 오류면 기록하고 멈추기
+ *    모든 함수는 인터럽트가 꺼진 상태로 IST 스택에서 실행된다. 오래 걸리는 일이나 잠자는 함수를 부르면 안 된다
+ *
+ *  이 파일을 쓰는 곳 : ISR.asm, Main.c, ConsoleShell.c
+ */
 
 #include "InterruptHandler.h"
 #include "PIC.h"
@@ -19,7 +31,12 @@
 static INTERRUPTMANAGER gs_stInterruptManager;
 
 /**
- *  인터럽트 자료구조 초기화
+ *  인터럽트 관리 자료구조 비우기
+ *
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
+ *  호출하는 함수 : memset()
  */
 void InitializeHandler( void )
 {
@@ -28,6 +45,12 @@ void InitializeHandler( void )
 
 /**
  *  인터럽트 처리 모드를 설정
+ *
+ *  기능   : TRUE로 바꾼 뒤부터는 PIC 대신 로컬 APIC에 EOI를 보낸다
+ *  입력   : bSymmetricIOMode (BOOL) - TRUE면 APIC 방식, FALSE면 PIC 방식
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → kChangeToMultiCoreMode() → SetSymmetricIOMode()
+ *  호출하는 곳 : kChangeToMultiCoreMode()
  */
 void SetSymmetricIOMode( BOOL bSymmetricIOMode )
 {
@@ -36,6 +59,11 @@ void SetSymmetricIOMode( BOOL bSymmetricIOMode )
 
 /**
  *  인터럽트 부하 분산 기능을 사용할지 여부를 설정
+ *
+ *  입력   : bUseLoadBalancing (BOOL) - TRUE면 IRQ를 코어들에 고르게 나눈다
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → kChangeToMultiCoreMode() → SetInterruptLoadBalancing()
+ *  호출하는 곳 : kChangeToMultiCoreMode()
  */
 void SetInterruptLoadBalancing( BOOL bUseLoadBalancing )
 {
@@ -44,6 +72,12 @@ void SetInterruptLoadBalancing( BOOL bUseLoadBalancing )
 
 /**
  *  코어 별 인터럽트 처리 횟수를 증가
+ *
+ *  입력   : iIRQ (int) - IRQ 번호 (0~15)
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRTimer → TimerHandler() → IncreaseInterruptCount()
+ *  호출하는 곳 : CommonInterruptHandler(), KeyboardHandler(), TimerHandler(), HDDHandler(), MouseHandler()
+ *  호출하는 함수 : GetAPICID()
  */
 void IncreaseInterruptCount( int iIRQ )
 {
@@ -53,6 +87,13 @@ void IncreaseInterruptCount( int iIRQ )
 
 /**
  *  현재 인터럽트 모드에 맞추어 EOI를 전송
+ *
+ *  기능   : EOI를 보내야 같은 우선순위 이하의 다음 인터럽트가 온다
+ *  입력   : iIRQ (int) - IRQ 번호 (0~15)
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRTimer → TimerHandler() → SendEOI()
+ *  호출하는 곳 : CommonInterruptHandler(), KeyboardHandler(), TimerHandler(), HDDHandler(), MouseHandler()
+ *  호출하는 함수 : SendEOIToPIC(), SendEOIToLocalAPIC()
  */
 void SendEOI( int iIRQ )
 {
@@ -69,7 +110,13 @@ void SendEOI( int iIRQ )
 }
 
 /**
- *  인터럽트 핸들러 자료구조를 반환
+ *  인터럽트 관리 자료구조 얻기
+ *
+ *  기능   : 콘솔 명령(인터럽트 횟수 보기)이 쓴다
+ *  입력   : 없음
+ *  반환   : INTERRUPTMANAGER* - 관리 자료구조의 주소
+ *  콜스택 : 부트로더 → START → Main() → StartConsoleShell() → ExecuteCommand() → [gs_vstCommandTable] ShowInterruptProcessingCount() → kGetInterruptManager()
+ *  호출하는 곳 : ShowInterruptProcessingCount()
  */
 INTERRUPTMANAGER* kGetInterruptManager( void )
 {
@@ -78,6 +125,15 @@ INTERRUPTMANAGER* kGetInterruptManager( void )
 
 /**
  *  인터럽트 부하 분산(Interrupt Load Balancing) 처리
+ *
+ *  기능   : 이 코어가 같은 IRQ를 10번 처리할 때마다 한 번씩, 가장 적게 처리한 온라인 코어를 찾아 그 코어로
+ *           IRQ가 가도록 I/O APIC을 바꾼다. APIC ID가 255 이상인 코어는 I/O APIC이 가리킬 수 없어 뺀다
+ *           횟수가 최댓값에 가까우면 모든 코어의 횟수를 0으로 되돌린다
+ *  입력   : iIRQ (int) - IRQ 번호 (0~15)
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler() → ProcessLoadBalancing()
+ *  호출하는 곳 : CommonInterruptHandler(), KeyboardHandler(), HDDHandler(), MouseHandler()
+ *  호출하는 함수 : GetAPICID(), IsOnlineAPICID(), GetHardwareAPICIDOfCore(), RoutingIRQToAPICID()
  */
 void ProcessLoadBalancing( int iIRQ )
 {
@@ -146,6 +202,14 @@ void ProcessLoadBalancing( int iIRQ )
     }
 }
 
+/**
+ *  예외 번호의 짧은 이름
+ *
+ *  입력   : iVectorNumber (int) - 예외 번호 (0~20)
+ *  반환   : const char* - 이름 문자열. 모르는 번호면 "UNKNOWN"
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler() → GetExceptionName()
+ *  호출하는 곳 : CommonExceptionHandler()
+ */
 static const char* GetExceptionName( int iVectorNumber )
 {
     static const char* const kNames[ 21 ] = {
@@ -162,6 +226,22 @@ static const char* GetExceptionName( int iVectorNumber )
 
 /**
  *  공통으로 사용하는 예외 핸들러
+ *
+ *  기능   : 1. 32비트 프로그램이 스스로 처리하는 예외면(SEH) 그 처리기로 돌아가게 하고 끝낸다
+ *           2. 예외를 기록하던 중에 또 예외가 났으면 짧게 남기고 이 코어를 멈춘다
+ *           3. 레지스터, 스택, 태스크 정보를 기록한다 (CrashDump_Report)
+ *           4. Windows 앱의 코드에서 났으면 돌아갈 주소를 종료 함수로 바꾸어 앱만 끝낸다. OS는 계속 돈다
+ *           5. 커널의 오류면 JGOSDBG.LOG에 바로 저장하고 화면에 표시한 뒤 멈춘다
+ *  입력   : iVectorNumber (int) - 예외 번호
+ *           qwErrorCode (QWORD) - CPU가 넣은 에러 코드. 없는 예외는 0
+ *           pqwFrame (QWORD*) - ISR이 저장한 RBP의 위치. 그 위에 (에러 코드,) RIP, CS, RFLAGS, RSP, SS가 있다
+ *             앱을 끝내거나 SEH로 넘길 때는 이 값들을 고친다
+ *  출력   : pqwFrame (QWORD*) - ISR이 저장한 RBP의 위치. 그 위에 (에러 코드,) RIP, CS, RFLAGS, RSP, SS가 있다
+ *             앱을 끝내거나 SEH로 넘길 때는 이 값들을 고친다
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDivideError → CommonExceptionHandler()
+ *  호출하는 곳 : ISRDivideError, ISRDebug, ISRNMI, ISRBreakPoint, ISROverflow, ISRBoundRangeExceeded, ISRInvalidOpcode, ISRDoubleFault 외 12곳
+ *  호출하는 함수 : GetExceptionName(), memset(), CrashDump_ReadRegs(), WoW64_HandleTrap(), GetAPICID(), CrashDump_Enter(), CrashDump_ReportNested(), DebugLog_EmergencyFlushFromException(), GetRunningTask(), Win32_CanRecoverCrash() 외 6개
  */
 void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFrame )
 {
@@ -242,6 +322,7 @@ void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFra
 
     // 유저 레벨 태스크의 경우는 무한 루프를 수행하지 않고 태스크를 종료시키고 다른
     // 태스크로 전환
+    // [비트] 유저 레벨 태스크 플래그가 켜져 있으면 멈추지 않고 그 태스크만 끝낸다
     if( pstTask != NULL && ( pstTask->qwFlags & TASK_FLAGS_USERLEVEL ) )
     {
         CrashDump_Leave( bAPICID );
@@ -262,7 +343,14 @@ void CommonExceptionHandler( int iVectorNumber, QWORD qwErrorCode, QWORD* pqwFra
 
 
 /**
- *  공통으로 사용하는 인터럽트 핸들러 
+ *  공통으로 사용하는 인터럽트 핸들러
+ *
+ *  기능   : 전용 처리 함수가 없는 인터럽트를 모두 받는다. irq_handler()가 그 IRQ에 등록된 PCI, USB 드라이버를 부른다
+ *  입력   : iVectorNumber (int) - 인터럽트 벡터 번호. 32를 빼면 IRQ 번호다
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRSlavePIC → CommonInterruptHandler()
+ *  호출하는 곳 : ISRSlavePIC, ISRSerial2, ISRSerial1, ISRParallel2, ISRFloppy, ISRParallel1, ISRRTC, ISRReserved 외 4곳
+ *  호출하는 함수 : PrintStringXY(), irq_handler(), SendEOI(), IncreaseInterruptCount(), ProcessLoadBalancing()
  */
 void CommonInterruptHandler( int iVectorNumber )
 {
@@ -298,6 +386,14 @@ void CommonInterruptHandler( int iVectorNumber )
 
 /**
  *  키보드 인터럽트의 핸들러
+ *
+ *  기능   : 출력 버퍼가 빌 때까지(최대 32바이트) 읽어, 키보드 바이트는 키 큐로, 마우스 바이트는 마우스 큐로 보낸다
+ *           키보드와 마우스가 같은 포트(0x60)를 쓰므로 어느 쪽 데이터인지 상태 레지스터로 구분한다
+ *  입력   : iVectorNumber (int) - 인터럽트 벡터 번호. 32를 빼면 IRQ 번호다
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRKeyboard → KeyboardHandler()
+ *  호출하는 곳 : ISRKeyboard
+ *  호출하는 함수 : IsOutputBufferFull(), IsMouseDataInOutputBuffer(), GetKeyboardScanCode(), ConvertScanCodeAndPutQueue(), AccumulateMouseDataAndPutQueue(), SendEOI(), IncreaseInterruptCount(), ProcessLoadBalancing()
  */
 void KeyboardHandler( int iVectorNumber )
 {
@@ -341,11 +437,33 @@ void KeyboardHandler( int iVectorNumber )
  */
 static WORD gs_bTimerBootstrapAPICID;
 
+/**
+ *  시간을 셀 코어 정하기
+ *
+ *  기능   : 타이머 인터럽트는 모든 코어에 오지만 g_qwTickCount는 한 코어만 늘려야 시간이 맞는다
+ *  입력   : wCoreIndex (WORD) - 시간을 셀 코어 번호 (부팅한 코어)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → kChangeToMultiCoreMode() → SetTimerBootstrapAPICID()
+ *  호출하는 곳 : kChangeToMultiCoreMode()
+ */
 void SetTimerBootstrapAPICID( WORD wCoreIndex )
 {
     gs_bTimerBootstrapAPICID = wCoreIndex;
 }
 
+/**
+ *  타이머 인터럽트의 핸들러 (1ms마다)
+ *
+ *  기능   : 1. 정해진 코어에서만 g_qwTickCount를 1 늘리고 Windows 드라이버용 타이머(DriverNtos_Tick)를 돌린다
+ *           2. 코어별 CPU 사용률을 모으고, 멈춘 코어가 없는지 감시할 정보를 남긴다
+ *           3. 태스크에 주어진 시간을 줄이고, 다 썼으면 ScheduleInInterrupt()로 다른 태스크로 바꾼다
+ *  입력   : iVectorNumber (int) - 인터럽트 벡터 번호. 32를 빼면 IRQ 번호다
+ *           pqwFrame (QWORD*) - ISR이 저장한 RBP의 위치. [1] = RIP, [3] = RFLAGS, [4] = RSP
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRTimer → TimerHandler()
+ *  호출하는 곳 : ISRTimer
+ *  호출하는 함수 : PrintStringXY(), SendEOI(), IncreaseInterruptCount(), GetAPICID(), DriverNtos_Tick(), AccountProcessorLoadTick(), GetRunningTask(), DebugLog_OnTimerTick(), DecreaseProcessorTime(), IsProcessorTimeExpired(), ScheduleInInterrupt()
+ */
 void TimerHandler( int iVectorNumber, QWORD* pqwFrame )
 {
     char vcBuffer[] = "[INT:  , ]";
@@ -411,6 +529,16 @@ void TimerHandler( int iVectorNumber, QWORD* pqwFrame )
 
 /**
  *  Device Not Available 예외의 핸들러
+ *
+ *  기능   : FPU 레지스터는 크기가 커서(512바이트) 태스크를 바꿀 때마다 저장하지 않고, 실제로 쓰는 순간에 바꾼다
+ *           1. TS 비트를 내려 FPU를 쓸 수 있게 한다
+ *           2. 마지막으로 FPU를 쓴 태스크가 다른 태스크면 그 태스크의 TCB에 레지스터를 저장한다
+ *           3. 지금 태스크가 처음이면 초기화하고, 쓴 적이 있으면 저장해 둔 값을 되돌린다
+ *  입력   : iVectorNumber (int) - 인터럽트 벡터 번호. 32를 빼면 IRQ 번호다
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRDeviceNotAvailable → DeviceNotAvailableHandler()
+ *  호출하는 곳 : ISRDeviceNotAvailable
+ *  호출하는 함수 : PrintStringXY(), GetAPICID(), ClearTS, GetLastFPUUsedTaskID(), GetRunningTask(), GetTCBInTCBPool(), SaveFPUContext, InitializeFPU, LoadFPUContext, SetLastFPUUsedTaskID()
  */
 void DeviceNotAvailableHandler( int iVectorNumber )
 {
@@ -474,6 +602,14 @@ void DeviceNotAvailableHandler( int iVectorNumber )
 
 /**
  *  하드 디스크에서 발생하는 인터럽트의 핸들러
+ *
+ *  기능   : 디스크가 준비됐다는 표시만 남긴다. 기다리던 HardDisk.c의 함수가 이 표시를 보고 데이터를 읽는다
+ *           첫 번째, 두 번째 포트를 구분하지 않고 항상 첫 번째 포트의 표시를 켠다
+ *  입력   : iVectorNumber (int) - 인터럽트 벡터 번호. 32를 빼면 IRQ 번호다
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRHDD1 → HDDHandler()
+ *  호출하는 곳 : ISRHDD1, ISRHDD2
+ *  호출하는 함수 : PrintStringXY(), SetHDDInterruptFlag(), SendEOI(), IncreaseInterruptCount(), ProcessLoadBalancing()
  */
 void HDDHandler( int iVectorNumber )
 {
@@ -512,6 +648,13 @@ void HDDHandler( int iVectorNumber )
 
 /**
  *  마우스 인터럽트의 핸들러
+ *
+ *  기능   : 한 번에 한 바이트만 읽는다. 마우스 3바이트(또는 4바이트)가 모이면 Mouse.c가 큐에 넣는다
+ *  입력   : iVectorNumber (int) - 인터럽트 벡터 번호. 32를 빼면 IRQ 번호다
+ *  반환   : 없음
+ *  콜스택 : CPU 인터럽트 → ISRMouse → MouseHandler()
+ *  호출하는 곳 : ISRMouse
+ *  호출하는 함수 : PrintStringXY(), IsOutputBufferFull(), IsMouseDataInOutputBuffer(), GetKeyboardScanCode(), ConvertScanCodeAndPutQueue(), AccumulateMouseDataAndPutQueue(), SendEOI(), IncreaseInterruptCount(), ProcessLoadBalancing()
  */
 void MouseHandler( int iVectorNumber )
 {

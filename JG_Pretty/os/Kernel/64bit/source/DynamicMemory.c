@@ -5,6 +5,22 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   동적 메모리 할당과 해제에 관련된 소스 파일
  */
+/**
+ *  파일 : DynamicMemory.c
+ *
+ *  전체 기능 : 커널의 동적 메모리(힙). 버디 블록 방식으로 1KB x 2의 거듭제곱 크기의 블록을 나누어 준다
+ *    버디 블록 : 큰 블록을 반으로 계속 나누어 요청에 맞는 가장 작은 블록을 준다. 해제할 때 바로 옆의 짝(버디)도
+ *    비어 있으면 합쳐서 한 단계 큰 블록으로 되돌린다
+ *
+ *    메모리 배치 (DYNAMICMEMORY_START_ADDRESS부터 최대 3GB까지)
+ *      [블록마다 어느 단계로 할당했는지 1바이트씩] [단계별 BITMAP 구조체] [단계별 비트맵] [실제로 나누어 줄 블록들]
+ *      비트맵의 비트 1 = 그 자리에 빈 블록이 있음, 0 = 없음(할당됐거나 합쳐졌거나 나뉨)
+ *      n단계의 블록 하나는 1KB << n 바이트다
+ *
+ *    64KB 이상의 큰 블록을 4GB 위쪽에서 받는 AllocateMemoryHigh()는 HighMemory.c에 있다. 해제는 똑같이 FreeMemory()로 한다
+ *
+ *  이 파일을 쓰는 곳 : FS/ntfs.c, FS/exfat.c, WIN32/Win32API.c, DriverNdis.c, FS/fat32_vfs.c, WIN32/WoW64Api.c, DriverManager.c, DriverNtos.c, Window.c, DriverKernel.c 외 86곳
+ */
 #include "DynamicMemory.h"
 #include "Utility.h"
 #include "Task.h"
@@ -15,7 +31,15 @@ static DYNAMICMEMORY gs_stDynamicMemory;
 static int gs_viFirstFree[ 64 ];
 
 /**
- *  동적 메모리 영역 초기화    
+ *  동적 메모리 영역 초기화
+ *
+ *  기능   : 쓸 메모리의 크기를 정하고 관리 영역과 비트맵을 만든다. 처음에는 가장 큰 블록 하나와 나누어떨어지지 않은
+ *           자투리 블록들만 비어 있는 상태다. 마지막에 4GB 위쪽 메모리도 준비한다
+ *  입력   : 없음
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → InitializeDynamicMemory()
+ *  호출하는 곳 : Main()
+ *  호출하는 함수 : kCalculateDynamicMemorySize(), CalculateMetaBlockCount(), InitializeSpinLock(), InitializeHighMemory()
  */
 void InitializeDynamicMemory( void )
 {
@@ -35,6 +59,7 @@ void InitializeDynamicMemory( void )
         ( qwDynamicMemorySize / DYNAMICMEMORY_MIN_SIZE ) - iMetaBlockCount;
 
     // 최대 몇 개의 블록 리스트로 구성되는지를 계산
+    // [비트] 블록 수를 1칸씩 오른쪽으로 밀며(2로 나누며) 0이 될 때까지 세면 단계의 수가 나온다
     for( i = 0 ; ( gs_stDynamicMemory.iBlockCountOfSmallestBlock >> i ) > 0 ; i++ )
     {
         //DO Nothing
@@ -61,6 +86,7 @@ void InitializeDynamicMemory( void )
     {
         gs_stDynamicMemory.pstBitmapOfLevel[ j ].pbBitmap = pbCurrentBitmapPosition;
         gs_stDynamicMemory.pstBitmapOfLevel[ j ].qwExistBitCount = 0;
+        // [비트] j단계의 블록 수는 가장 작은 블록 수를 2로 j번 나눈 값이다
         iBlockCountOfLevel = gs_stDynamicMemory.iBlockCountOfSmallestBlock >> j;
 
         // 8개 이상 남았으면 상위 블록으로 모두 결합할 수 있으므로, 모두 비어있는 것으로 설정
@@ -79,6 +105,7 @@ void InitializeDynamicMemory( void )
             i = iBlockCountOfLevel % 8;
             if( ( i % 2 ) == 1 )
             {
+                // [비트] 마지막 블록의 비트를 켜서 짝이 없는 자투리 블록이 비어 있다고 표시한다
                 *pbCurrentBitmapPosition |= ( DYNAMICMEMORY_EXIST << ( i - 1 ) );
                 gs_stDynamicMemory.pstBitmapOfLevel[ j ].qwExistBitCount = 1;
             }
@@ -99,7 +126,14 @@ void InitializeDynamicMemory( void )
 }
 
 /**
- *  동적 메모리 영역의 크기를 계산  
+ *  동적 메모리 영역의 크기를 계산
+ *
+ *  입력   : 없음
+ *  반환   : QWORD - 바이트 수
+ *  콜스택 : 부트로더 → START → Main() → InitializeDynamicMemory() → kCalculateDynamicMemorySize()
+ *           또는 CPU 인터럽트 → ISRTimer → TimerHandler() → DebugLog_OnTimerTick() → DebugLog_TriggerFreezeDump() → GetDynamicMemoryInformation() → kCalculateDynamicMemorySize()
+ *  호출하는 곳 : InitializeDynamicMemory(), GetDynamicMemoryInformation()
+ *  호출하는 함수 : GetTotalRAMSize()
  */
 static QWORD kCalculateDynamicMemorySize( void )
 {
@@ -118,7 +152,13 @@ static QWORD kCalculateDynamicMemorySize( void )
 
 /**
  *  동적 메모리 영역을 관리하는데 필요한 정보가 차지하는 공간을 계산
- *      최소 블록 단위로 정렬해서 반환
+ *
+ *  기능   : 최소 블록 단위로 정렬해서 반환
+ *  입력   : qwDynamicRAMSize (QWORD) - 동적 메모리 전체의 바이트 수
+ *  반환   : int - 관리 영역이 차지하는 1KB 블록의 수
+ *  콜스택 : 부트로더 → START → Main() → InitializeDynamicMemory() → CalculateMetaBlockCount()
+ *           또는 CPU 인터럽트 → ISRTimer → TimerHandler() → DebugLog_OnTimerTick() → DebugLog_TriggerFreezeDump() → GetDynamicMemoryInformation() → CalculateMetaBlockCount()
+ *  호출하는 곳 : InitializeDynamicMemory(), GetDynamicMemoryInformation()
  */
 static int CalculateMetaBlockCount( QWORD qwDynamicRAMSize )
 {
@@ -135,11 +175,13 @@ static int CalculateMetaBlockCount( QWORD qwDynamicRAMSize )
     
     // 비트맵을 저장하는데 필요한 공간 계산
     dwSizeOfBitmap = 0;
+    // [비트] 단계마다 블록 수가 반으로 준다
     for( i = 0 ; ( lBlockCountOfSmallestBlock >> i ) > 0 ; i++ )
     {
         // 블록 리스트의 비트맵 포인터를 위한 공간
         dwSizeOfBitmap += sizeof( BITMAP );
         // 블록 리스트의 비트맵 크기, 바이트 단위로 올림 처리
+        // [비트] 블록 하나에 1비트가 필요하므로 8로 나누어(올림) 바이트 수로 바꾼다
         dwSizeOfBitmap += ( ( lBlockCountOfSmallestBlock >> i ) + 7 ) / 8;
     }
     
@@ -150,6 +192,15 @@ static int CalculateMetaBlockCount( QWORD qwDynamicRAMSize )
 
 /**
  *  메모리를 할당
+ *
+ *  기능   : 요청보다 크거나 같은 가장 작은 버디 블록을 준다. 내용은 0으로 채우지 않는다
+ *           메모리가 모자라면 디버그 로그에 HEAP ALLOC_OOM 또는 ALLOC_NO_BUDDY를 남긴다
+ *  입력   : qwSize (QWORD) - 필요한 바이트 수
+ *  반환   : void* - 블록의 주소 (3GB 아래), 실패하면 NULL
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → AllocateMemory()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → AllocateMemory()
+ *  호출하는 곳 : krealloc(), AC97_InstallDevice(), AC97_PlayTone(), hda_start_rings(), hda_allocate(), HDA_PlayTone(), NewData(), Begin() 외 327곳
+ *  호출하는 함수 : GetBuddyBlockSize(), LockForSpinLock(), UnlockForSpinLock(), DebugLog_Write(), AllocationBuddyBlock(), GetBlockListIndexOfMatchSize()
  */
 void* AllocateMemory( QWORD qwSize )
 {
@@ -207,6 +258,12 @@ void* AllocateMemory( QWORD qwSize )
 
 /**
  *  가장 가까운 버디 블록의 크기로 정렬된 크기를 반환
+ *
+ *  입력   : qwSize (QWORD) - 필요한 바이트 수
+ *  반환   : QWORD - 요청보다 크거나 같은 가장 작은 블록 크기. 너무 크면 0
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → AllocateMemory() → GetBuddyBlockSize()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → AllocateMemory() → GetBuddyBlockSize()
+ *  호출하는 곳 : AllocateMemory()
  */
 static QWORD GetBuddyBlockSize( QWORD qwSize )
 {
@@ -214,6 +271,7 @@ static QWORD GetBuddyBlockSize( QWORD qwSize )
 
     for( i = 0 ; i < gs_stDynamicMemory.iMaxLevelCount ; i++ )
     {
+        // [비트] 1KB를 i칸 밀면 i단계의 블록 크기(1KB, 2KB, 4KB ...)다
         if( qwSize <= ( DYNAMICMEMORY_MIN_SIZE << i ) )
         {
             return ( DYNAMICMEMORY_MIN_SIZE << i );
@@ -224,7 +282,15 @@ static QWORD GetBuddyBlockSize( QWORD qwSize )
 
 /**
  *  버디 블록 알고리즘으로 메모리 블록을 할당
- *      메모리 크기는 버디 블록의 크기로 요청해야 함
+ *
+ *  기능   : 메모리 크기는 버디 블록의 크기로 요청해야 함
+ *           알맞은 단계부터 위로 올라가며 빈 블록을 찾고, 더 큰 블록을 찾았으면 반으로 나누며 내려온다
+ *  입력   : qwAlignedSize (QWORD) - 버디 블록 크기로 맞춘 바이트 수 (1KB의 2의 거듭제곱 배)
+ *  반환   : int - 그 단계에서 몇 번째 블록인지, 없으면 -1
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → AllocateMemory() → AllocationBuddyBlock()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → AllocateMemory() → AllocationBuddyBlock()
+ *  호출하는 곳 : AllocateMemory()
+ *  호출하는 함수 : GetBlockListIndexOfMatchSize(), LockForSpinLock(), FindFreeBlockInBitmap(), UnlockForSpinLock(), SetFlagInBitmap()
  */
 static int AllocationBuddyBlock( QWORD qwAlignedSize )
 {
@@ -284,6 +350,12 @@ static int AllocationBuddyBlock( QWORD qwAlignedSize )
 
 /**
  *  전달된 크기와 가장 근접한 블록 리스트의 인덱스를 반환
+ *
+ *  입력   : qwAlignedSize (QWORD) - 버디 블록 크기로 맞춘 바이트 수 (1KB의 2의 거듭제곱 배)
+ *  반환   : int - 단계 번호, 없으면 -1
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → AllocateMemory() → GetBlockListIndexOfMatchSize()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → AllocateMemory() → GetBlockListIndexOfMatchSize()
+ *  호출하는 곳 : AllocateMemory(), AllocationBuddyBlock()
  */
 static int GetBlockListIndexOfMatchSize( QWORD qwAlignedSize )
 {
@@ -291,6 +363,7 @@ static int GetBlockListIndexOfMatchSize( QWORD qwAlignedSize )
 
     for( i = 0 ; i < gs_stDynamicMemory.iMaxLevelCount ; i++ )
     {
+        // [비트] i단계의 블록 크기와 비교한다
         if( qwAlignedSize <= ( DYNAMICMEMORY_MIN_SIZE << i ) )
         {
             return i;
@@ -301,6 +374,13 @@ static int GetBlockListIndexOfMatchSize( QWORD qwAlignedSize )
 
 /**
  *  블록 리스트의 비트맵를 검색한 후, 블록이 존재하면 블록의 오프셋을 반환
+ *
+ *  기능   : 마지막으로 찾은 자리(gs_viFirstFree)부터 보고, 64비트가 모두 0이면 한꺼번에 건너뛰어 빠르게 찾는다
+ *  입력   : iBlockListIndex (int) - 블록의 단계 (0 = 1KB, 1 = 2KB ...)
+ *  반환   : int - 빈 블록의 번호, 없으면 -1
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → AllocateMemory() → AllocationBuddyBlock() → FindFreeBlockInBitmap()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → AllocateMemory() → AllocationBuddyBlock() → FindFreeBlockInBitmap()
+ *  호출하는 곳 : AllocationBuddyBlock()
  */
 static int FindFreeBlockInBitmap( int iBlockListIndex )
 {
@@ -315,8 +395,10 @@ static int FindFreeBlockInBitmap( int iBlockListIndex )
     }
     
     // 블록 리스트에 존재하는 총 블록의 수를 구한 후, 그 개수만큼 비트맵을 검색
+    // [비트] 이 단계에 있는 블록의 수
     iMaxCount = gs_stDynamicMemory.iBlockCountOfSmallestBlock >> iBlockListIndex;
     pbBitmap = gs_stDynamicMemory.pstBitmapOfLevel[ iBlockListIndex ].pbBitmap;
+    // [비트] 하위 6비트를 지워 64의 배수에서 시작한다 (64비트씩 검사하려고)
     for( i = gs_viFirstFree[ iBlockListIndex ] & ~63 ; i < iMaxCount ; )
     {
         // QWORD는 8 * 8비트 => 64비트이므로, 64비트를 한꺼번에 검사해서 1인 비트가
@@ -332,6 +414,7 @@ static int FindFreeBlockInBitmap( int iBlockListIndex )
             }
         }                
         
+        // [비트] i번째 비트 : i / 8번째 바이트의 (i % 8)번 비트가 1이면 빈 블록이다
         if( ( pbBitmap[ i / 8 ] & ( DYNAMICMEMORY_EXIST << ( i % 8 ) ) ) != 0 )
         {
             gs_viFirstFree[ iBlockListIndex ] = i;
@@ -344,6 +427,14 @@ static int FindFreeBlockInBitmap( int iBlockListIndex )
 
 /**
  *  비트맵에 플래그를 설정
+ *
+ *  입력   : iBlockListIndex (int) - 블록의 단계 (0 = 1KB, 1 = 2KB ...)
+ *           iOffset (int) - 그 단계에서 몇 번째 블록인지
+ *           bFlag (BYTE) - DYNAMICMEMORY_EXIST(빈 블록 있음) 또는 DYNAMICMEMORY_EMPTY(없음)
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → AllocateMemory() → AllocationBuddyBlock() → SetFlagInBitmap()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → AllocateMemory() → AllocationBuddyBlock() → SetFlagInBitmap()
+ *  호출하는 곳 : AllocationBuddyBlock(), FreeBuddyBlock()
  */
 static void SetFlagInBitmap( int iBlockListIndex, int iOffset, BYTE bFlag )
 {
@@ -353,6 +444,7 @@ static void SetFlagInBitmap( int iBlockListIndex, int iOffset, BYTE bFlag )
     if( bFlag == DYNAMICMEMORY_EXIST )
     {
         // 해당 위치에 데이터가 비어 있다면 개수 증가
+        // [비트] 이미 켜져 있던 비트면 개수를 다시 세지 않는다
         if( ( pbBitmap[ iOffset / 8 ] & ( 0x01 << ( iOffset % 8 ) ) ) == 0 )
         {
             gs_stDynamicMemory.pstBitmapOfLevel[ iBlockListIndex ].qwExistBitCount++;
@@ -361,21 +453,33 @@ static void SetFlagInBitmap( int iBlockListIndex, int iOffset, BYTE bFlag )
         {
             gs_viFirstFree[ iBlockListIndex ] = iOffset;
         }
+        // [비트] 그 비트만 1로 켠다
         pbBitmap[ iOffset / 8 ] |= ( 0x01 << ( iOffset % 8 ) );
     }
     else 
     {
         // 해당 위치에 데이터가 존재한다면 개수 감소
+        // [비트] 켜져 있던 비트일 때만 개수를 줄인다
         if( ( pbBitmap[ iOffset / 8 ] & ( 0x01 << ( iOffset % 8 ) ) ) != 0 )
         {
             gs_stDynamicMemory.pstBitmapOfLevel[ iBlockListIndex ].qwExistBitCount--;
         }
+        // [비트] 그 비트만 0으로 끈다
         pbBitmap[ iOffset / 8 ] &= ~( 0x01 << ( iOffset % 8 ) );
     }
 }
 
 /**
  *  할당 받은 메모리를 해제
+ *
+ *  기능   : 할당할 때 적어 둔 단계 번호로 블록의 크기를 알아낸다. 4GB 위쪽 블록이면 FreeHighMemory()로 넘긴다
+ *           범위를 벗어난 주소, 할당하지 않았거나 이미 해제한 블록은 건드리지 않는다
+ *  입력   : pvAddress (void*) - AllocateMemory()나 AllocateMemoryHigh()가 준 주소
+ *  반환   : BOOL - 해제했으면 TRUE
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → FreeMemory()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → FreeMemory()
+ *  호출하는 곳 : krealloc(), AC97_PlayTone(), HDA_PlayTone(), Begin(), AML_LoadTable(), LoadPairs(), SavePairs(), ReadFirmware() 외 322곳
+ *  호출하는 함수 : IsHighMemory(), FreeHighMemory(), LockForSpinLock(), UnlockForSpinLock(), DebugLog_Write(), FreeBuddyBlock()
  */
 BOOL FreeMemory( void* pvAddress )
 {
@@ -435,6 +539,7 @@ BOOL FreeMemory( void* pvAddress )
     }
     gs_stDynamicMemory.pbAllocatedBlockListIndex[ iSizeArrayOffset ] = 0xFF;
     // 버디 블록의 최소 크기를 블록 리스트 인덱스로 시프트하여 할당된 블록의 크기 계산
+    // [비트] 1KB를 단계 번호만큼 밀어 블록의 바이트 수를 구한다
     qwBlockSize = ( QWORD ) DYNAMICMEMORY_MIN_SIZE << iBlockListIndex;
 
     // 블록 리스트 내의 블록 오프셋을 구해서 블록 해제
@@ -453,6 +558,16 @@ BOOL FreeMemory( void* pvAddress )
     return FALSE;
 }
 
+/**
+ *  할당된 블록의 실제 크기
+ *
+ *  기능   : 요청한 크기가 아니라 버디 블록의 크기다. realloc에서 옮기지 않고 늘릴 수 있는지 볼 때 쓴다
+ *  입력   : pvAddress (void*) - AllocateMemory()나 AllocateMemoryHigh()가 준 주소
+ *  반환   : QWORD - 바이트 수, 할당된 블록이 아니면 0
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_HeapReAlloc() → GetAllocatedBlockSize()
+ *  호출하는 곳 : w32_HeapReAlloc(), w32_HeapSize()
+ *  호출하는 함수 : IsHighMemory(), GetHighMemoryBlockSize(), LockForSpinLock(), UnlockForSpinLock()
+ */
 QWORD GetAllocatedBlockSize( void* pvAddress )
 {
     QWORD qwAddr, qwRelativeAddress;
@@ -488,11 +603,21 @@ QWORD GetAllocatedBlockSize( void* pvAddress )
     if( bIndex == 0xFF || ( int ) bIndex >= gs_stDynamicMemory.iMaxLevelCount )
         return 0;
 
+    // [비트] 1KB를 단계 번호만큼 민다
     return ( QWORD ) DYNAMICMEMORY_MIN_SIZE << bIndex;
 }
 
 /**
  *  블록 리스트의 버디 블록을 해제
+ *
+ *  기능   : 짝이 되는 블록도 비어 있으면 둘을 합쳐 위 단계로 올라가고, 짝이 사용 중이면 거기서 멈춘다
+ *  입력   : iBlockListIndex (int) - 블록의 단계 (0 = 1KB, 1 = 2KB ...)
+ *           iBlockOffset (int) - 해제할 블록이 그 단계에서 몇 번째인지
+ *  반환   : BOOL - 항상 TRUE
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → FreeMemory() → FreeBuddyBlock()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → FreeMemory() → FreeBuddyBlock()
+ *  호출하는 곳 : FreeMemory()
+ *  호출하는 함수 : LockForSpinLock(), SetFlagInBitmap(), GetFlagInBitmap(), UnlockForSpinLock()
  */
 static BOOL FreeBuddyBlock( int iBlockListIndex, int iBlockOffset )
 {
@@ -543,12 +668,20 @@ static BOOL FreeBuddyBlock( int iBlockListIndex, int iBlockOffset )
 
 /**
  *  블록 리스트의 해당 위치에 비트맵을 반환
-*/
+ *
+ *  입력   : iBlockListIndex (int) - 블록의 단계 (0 = 1KB, 1 = 2KB ...)
+ *           iOffset (int) - 그 단계에서 몇 번째 블록인지
+ *  반환   : BYTE - DYNAMICMEMORY_EXIST 또는 DYNAMICMEMORY_EMPTY
+ *  콜스택 : 부트로더 → START → Main() → I915_KBL_Init() → FreeMemory() → FreeBuddyBlock() → GetFlagInBitmap()
+ *           또는 Win32 앱 → [gs_vWin32Exports] w32_CreateFileA() → FreeMemory() → FreeBuddyBlock() → GetFlagInBitmap()
+ *  호출하는 곳 : FreeBuddyBlock()
+ */
 static BYTE GetFlagInBitmap( int iBlockListIndex, int iOffset )
 {
     BYTE* pbBitmap;
     
     pbBitmap = gs_stDynamicMemory.pstBitmapOfLevel[ iBlockListIndex ].pbBitmap;
+    // [비트] iOffset번째 비트만 골라 본다
     if( ( pbBitmap[ iOffset / 8 ] & ( 0x01 << ( iOffset % 8 ) ) ) != 0x00 )
     {
         return DYNAMICMEMORY_EXIST;
@@ -559,6 +692,17 @@ static BYTE GetFlagInBitmap( int iBlockListIndex, int iOffset )
 
 /**
  *  동적 메모리 영역에 대한 정보를 반환
+ *
+ *  입력   : 없음
+ *  출력   : pqwDynamicMemoryStartAddress (QWORD*) - 동적 메모리의 시작 주소
+ *           pqwDynamicMemoryTotalSize (QWORD*) - 전체 바이트 수
+ *           pqwMetaDataSize (QWORD*) - 관리 영역의 바이트 수
+ *           pqwUsedMemorySize (QWORD*) - 사용 중인 바이트 수
+ *  반환   : 없음
+ *  콜스택 : 부트로더 → START → Main() → BootDevices() → DebugLog_Init() → GetDynamicMemoryInformation()
+ *           또는 CPU 인터럽트 → ISRTimer → TimerHandler() → DebugLog_OnTimerTick() → DebugLog_TriggerFreezeDump() → GetDynamicMemoryInformation()
+ *  호출하는 곳 : ShowDyanmicMemoryInformation(), DebugLog_Init(), dbg_draw_freeze_banner(), DebugLog_TriggerFreezeDump(), fe_list_directory(), SystemMonitorTask(), DrawMemoryInformation(), PxLoadValues() 외 3곳
+ *  호출하는 함수 : kCalculateDynamicMemorySize(), CalculateMetaBlockCount()
  */
 void GetDynamicMemoryInformation( QWORD* pqwDynamicMemoryStartAddress, 
         QWORD* pqwDynamicMemoryTotalSize, QWORD* pqwMetaDataSize, 
@@ -573,12 +717,29 @@ void GetDynamicMemoryInformation( QWORD* pqwDynamicMemoryStartAddress,
 
 /**
  *  동적 메모리 영역을 관리하는 자료구조를 반환
+ *
+ *  입력   : 없음
+ *  반환   : DYNAMICMEMORY* - 관리 자료구조의 주소
+ *  콜스택 : 지금은 커널 안에서 호출하는 곳이 없다
  */
 DYNAMICMEMORY* kGetDynamicMemoryManager( void )
 {
     return &gs_stDynamicMemory;
 }
 
+/**
+ *  블록의 크기 바꾸기
+ *
+ *  기능   : 새 블록을 받아 내용을 복사하고 예전 블록을 해제한다
+ *  입력   : blk (void*) - 예전 블록. NULL이면 새로 할당만 한다
+ *           size (size_t) - 새 크기. 0이면 해제만 한다
+ *  반환   : void* - 새 블록의 주소, 실패하면 NULL(예전 블록은 그대로 남는다)
+ *  주의   : 예전 블록의 크기를 확인하지 않고 새 크기만큼 복사한다. 늘릴 때는 예전 블록 뒤쪽의 값까지 읽힌다
+ *  콜스택 : Win32 앱 → [gs_vWin32Exports] w32_send() → send() → net_proto_unix_send() → net_proto_unix_write() → krealloc()
+ *           또는 부트로더 → START → Main() → … → dhcp_config_if() → send() → net_proto_unix_send() → net_proto_unix_write() → krealloc()
+ *  호출하는 곳 : net_proto_unix_write()
+ *  호출하는 함수 : FreeMemory(), AllocateMemory(), memcpy()
+ */
 void *krealloc (void *blk, size_t size)
 {
 	void *new_blk;

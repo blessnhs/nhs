@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   로컬 APIC(Local APIC)에 관련된 헤더 파일
  */
+/**
+ *  파일 : LocalAPIC.h
+ *
+ *  전체 기능 : 로컬 APIC의 레지스터 위치(xAPIC)와 MSR 번호(x2APIC), ICR/LVT의 비트 값
+ */
 
 #ifndef __LOCALAPIC_H__
 #define __LOCALAPIC_H__
@@ -78,6 +83,7 @@
 
 // x2APIC MSR 주소 (IA32_APIC_BASE bit 10 = EXTD 활성화 시 사용)
 #define IA32_APIC_BASE_MSR                          0x0000001B
+// [비트] 1을 10칸 밀어 비트 10만 1인 값을 만든다 (x2APIC 모드 표시)
 #define IA32_APIC_BASE_EXTD_BIT                     ( 1ULL << 10 )
 #define X2APIC_MSR_APICID                           0x802
 #define X2APIC_MSR_TPR                              0x808

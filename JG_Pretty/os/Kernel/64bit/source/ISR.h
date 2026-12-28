@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   인터럽트 서비스 루틴(ISR) 관련된 헤더 파일
  */
+/**
+ *  파일 : ISR.h
+ *
+ *  전체 기능 : ISR.asm에 있는 인터럽트 서비스 루틴의 선언. Descriptor.c가 IDT에 넣을 때 쓴다
+ */
 
 #ifndef __ISR_H__
 #define __ISR_H__

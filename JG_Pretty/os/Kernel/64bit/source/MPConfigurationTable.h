@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   MP 설정 테이블(MP Configuration Table)에 관련된 헤더 파일
  */
+/**
+ *  파일 : MPConfigurationTable.h
+ *
+ *  전체 기능 : MP 설정 테이블의 구조체와 상수
+ */
 
 #ifndef __MPCONFIGURATIONTABLE__
 #define __MPCONFIGURATIONTABLE__

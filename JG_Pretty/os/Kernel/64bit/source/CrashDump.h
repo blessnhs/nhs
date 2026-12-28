@@ -1,3 +1,8 @@
+/**
+ *  파일 : CrashDump.h
+ *
+ *  전체 기능 : 예외 기록에 쓰는 레지스터 구조체와 함수 선언
+ */
 #ifndef __CRASHDUMP_H__
 #define __CRASHDUMP_H__
 

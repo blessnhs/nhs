@@ -3,6 +3,19 @@
 ; author	kkamagui 
 ;           Copyright(c)2008 All rights reserved by kkamagui
 ; brief		IA-32e 모드 커널 엔트리 포인트에 관련된 소스 파일
+;==============================================================================
+; 파일 : EntryPoint.s
+;
+; 전체 기능 : 64비트 커널의 첫 코드. 부트로더가 0x200000으로 뛰면 여기부터 실행된다
+;   모든 코어가 같은 주소로 들어온다. 어느 코어인지는 0x7C09 번지의 BSP 플래그로 구분한다
+;     - BSP (부팅을 시작한 코어) : 전용 스택을 잡고 .bss를 0으로 채운 뒤 Main()을 부른다
+;     - AP  (나머지 코어)        : 코어 번호를 하나씩 나누어 갖고 자기 스택을 잡은 뒤
+;                                  MainForApplicationProcessor()를 부른다
+;   링커 스크립트(elf_x86_64.x)가 이 파일의 START를 커널 이미지의 맨 앞에 놓는다
+;
+;   AP는 BSP가 MultiProcessor.c에서 INIT/SIPI를 보낸 뒤 0x10000의 트램펄린(BootUEFI/APTrampoline.asm)을
+;   거쳐 64비트 모드로 바뀌어 이곳으로 온다
+;==============================================================================
 
 [BITS 64]           ; 이하의 코드는 64비트 코드로 설정
 
@@ -18,6 +31,32 @@ extern g_dwNextCoreSlot, g_dwMaxBootableCores, g_qwAPStackBase, g_dwParkedCoreCo
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;	코드 영역
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;------------------------------------------------------------------------------
+; 커널 시작 지점 (모든 코어 공통)
+;
+; 기능   : 1. DS, ES, FS, GS를 커널 데이터 세그먼트(0x10)로 맞춘다
+;          2. 0x7C09가 1이면 BSP다
+;             - 스택을 0xBFFFF0에 잡는다 (0xB00000~0xBFFFFF)
+;             - __bss_start부터 __bss_end까지 8바이트씩 0으로 채운다 (C의 초기값 없는 전역 변수가 0이 되게)
+;             - Main()을 부른다. Main()은 돌아오지 않는다
+;          3. 아니면 AP다
+;             - lock xadd로 g_dwNextCoreSlot을 1 늘리고, 늘리기 전 값을 코어 번호로 쓴다 (1, 2, 3 ...)
+;               아직 스택이 없고 여러 코어가 동시에 들어오므로 원자적 명령 하나로 나눈다
+;             - 번호가 g_dwMaxBootableCores 이상이거나 스택 풀이 없으면 .PARK_EXCESS_CORE로 가서 멈춘다
+;             - 스택 = g_qwAPStackBase + 번호 * 32KB - 16 (16바이트 경계)
+;             - 깨어난 코어 수를 1 늘리고 MainForApplicationProcessor(번호)를 부른다
+;          4. .PARK_LOOP : 인터럽트를 끄고 hlt를 반복한다. 여기로 온 코어는 다시 쓰지 않는다
+; 입력   : [0x7C09] (BYTE) - 1이면 BSP. BSP가 Main()에서 0으로 바꾼 뒤 AP를 깨운다
+;          g_dwMaxBootableCores (DWORD) - 쓸 수 있는 코어 수의 한계
+;          g_qwAPStackBase (QWORD) - AP 스택 풀의 시작 주소 (코어마다 32KB)
+;          g_dwNextCoreSlot (DWORD) - 다음에 나누어 줄 코어 번호
+; 출력   : g_dwNextCoreSlot (DWORD) - 다음에 나누어 줄 코어 번호
+;          g_iWakeUpApplicationProcessorCount (int) - 깨어난 AP 수. BSP가 이 값을 보고 기다린다
+;          g_dwParkedCoreCount (DWORD) - 너무 많아서 멈춰 둔 코어 수
+; 반환   : 돌아오지 않는다
+; 콜스택 : 부트로더 → START
+; 호출하는 함수 : Main(), MainForApplicationProcessor()
+;------------------------------------------------------------------------------
 START:
     mov ax, 0x10        ; IA-32e 모드 커널용 데이터 세그먼트 디스크립터를 AX 레지스터에 저장
     mov ds, ax          ; DS 세그먼트 셀렉터에 설정
@@ -40,6 +79,7 @@ START:
     mov rcx, __bss_end
     sub rcx, rdi
     add rcx, 7
+    ; [비트] 바이트 수를 오른쪽으로 3칸 밀어 8로 나눈다. 앞에서 7을 더했으므로 올림이 된다 (stosq 횟수)
     shr rcx, 3
     xor eax, eax
     rep stosq
@@ -60,10 +100,12 @@ START:
 
     ; 동적 할당된 AP 전용 32KB(0x8000) 스택 풀에서 이 코어의 최상단 주소 계산
     mov rbx, qword [ g_qwAPStackBase ]
+    ; [비트] 자기 자신과 AND한 결과로 0(스택 풀 없음)인지 검사한다
     test rbx, rbx
     jz .PARK_EXCESS_CORE
 
     mov rdi, rax                ; RDI = wCoreIndex (1..2047) -> MainForApplicationProcessor 인자
+    ; [비트] 코어 번호를 왼쪽으로 15칸 밀어 32768(2의 15제곱 = 32KB)을 곱한다
     shl rax, 15                 ; rax = coreIndex * 32768 (0x8000)
     add rax, rbx
     sub rax, 0x10               ; 16바이트 정렬 (SysV ABI)

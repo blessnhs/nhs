@@ -5,6 +5,12 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   MINT64 OS에서 지원하는 시스템 콜 목록을 정의한 헤더 파일
  */
+/**
+ *  파일 : SystemCallList.h
+ *
+ *  전체 기능 : 시스템 콜 번호 목록 (콘솔, 메모리, 파일, 태스크, 창, 그래픽 등 종류별로 나뉜다)
+ *    응용프로그램 라이브러리(Application/UserLibrary)의 번호와 같아야 한다
+ */
 
 #ifndef __SYSTEMCALLLIST_H__
 #define __SYSTEMCALLLIST_H__

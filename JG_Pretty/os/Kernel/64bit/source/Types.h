@@ -5,6 +5,14 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   커널에서 사용하는 각종 타입을 정의한 파일
  */
+/**
+ *  파일 : Types.h
+ *
+ *  전체 기능 : 커널 전체에서 쓰는 기본 자료형과 매크로
+ *    BYTE(1), WORD(2), DWORD(4), QWORD(8바이트)와 uint8_t 같은 C 표준 이름을 함께 정의한다
+ *    표준 헤더(stdint.h, stdbool.h, stddef.h)를 쓰지 않으므로 NULL, TRUE, true, offsetof도 여기 있다
+ *    FS_ERROR는 저장 장치와 파일 시스템 함수가 돌려주는 오류 번호다
+ */
 
 #ifndef __TYPES_H__
 #define __TYPES_H__
@@ -60,6 +68,7 @@ typedef char                wchar_t;
 
 // stddef.h 헤더에 포함된 offsetof() 매크로의 내용
 //#define offsetof(TYPE, MEMBER) __builtin_offsetof (TYPE, MEMBER)
+// [비트] n번 비트만 1인 값
 #define BIT(n) (1U<<(n))
 
 #define ATTR_ALIGNED(Bytes)        __attribute__ ((aligned(Bytes)))
@@ -72,15 +81,23 @@ typedef char                wchar_t;
   #define isupper(c) ((c) >= 'A' && (c) <= 'Z')
   #define islower(c) ((c) >= 'a' && (c) <= 'z')
 
+  // [비트] n번 비트만 1인 값 (위와 같은 정의)
   #define BIT(n) (1U<<(n))
+  // [비트] pos번 비트가 1이면 0이 아닌 값이 된다
   #define IS_BIT_SET(value, pos) ((value)&BIT(pos))
 
+  // [비트] 가장 낮은 바이트
   #define BYTE1(a) ( (a)      & 0xFF)
+  // [비트] 8칸 밀어 둘째 바이트를 꺼낸다
   #define BYTE2(a) (((a)>> 8) & 0xFF)
+  // [비트] 16칸 밀어 셋째 바이트를 꺼낸다
   #define BYTE3(a) (((a)>>16) & 0xFF)
+  // [비트] 24칸 밀어 가장 높은 바이트를 꺼낸다
   #define BYTE4(a) (((a)>>24) & 0xFF)
 
+  // [비트] 아래 16비트
   #define WORD1(a) ( (a)      & 0xFFFF)
+  // [비트] 위 16비트
   #define WORD2(a) (((a)>>16) & 0xFFFF)
 
   #define max(a, b) ((a) >= (b) ? (a) : (b))
@@ -90,6 +107,7 @@ typedef char                wchar_t;
   #define NULL 0
 
   #define offsetof(st, m) ((size_t) ( (char*)&((st *)(0))->m - (char*)0 ))
+  // [비트] 구조체의 byte번째 바이트를 shift칸 밀고, len비트만 남긴다 (BIT(len) - 1 = 하위 len비트가 모두 1인 값)
   #define getField(addr, byte, shift, len) ((((uint8_t*)(addr))[byte]>>(shift)) & (BIT(len)-1))
 
 #pragma pack( push, 1 )

@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   I/O APIC에 관련된 헤더 파일
  */
+/**
+ *  파일 : IOAPIC.h
+ *
+ *  전체 기능 : I/O APIC의 레지스터 번호, 리다이렉션 테이블의 구조체와 비트 값
+ */
 
 #ifndef __IOAPIC_H__
 #define __IOAPIC_H__

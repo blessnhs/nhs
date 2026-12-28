@@ -5,6 +5,11 @@
  *          Copyright(c)2008 All rights reserved by kkamagui
  *  brief   하드 디스크 컨트롤러에 관련된 헤더 파일
  */
+/**
+ *  파일 : HardDisk.h
+ *
+ *  전체 기능 : PATA 하드 디스크의 포트, 레지스터, 명령 값과 구조체
+ */
 
 #ifndef __HARDDISK_H__
 #define __HARDDISK_H__

@@ -1,3 +1,9 @@
+/**
+ *  파일 : InterruptHandler.h
+ *
+ *  전체 기능 : 인터럽트 처리 함수의 선언과 부하 분산에 쓰는 자료구조
+ *    INTERRUPTMANAGER의 표는 코어 수 x IRQ 16개이고, 코어가 IRQ를 처리한 횟수를 센다
+ */
 
 #ifndef __INTERRUPTHANDLER_H__
 #define __INTERRUPTHANDLER_H__
