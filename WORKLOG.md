@@ -1,6 +1,7 @@
 # 작업 내역
 
 ## 2026-12-28
+- 새 PC에서 빌드 환경 구축, 빌드, QEMU 실행까지의 안내 문서 추가(`Doc/JGOS_새_PC_빌드환경_구축.md`): 빈 Ubuntu 24.04에서 설치부터 부팅까지 시험. 소스의 include 대소문자가 실제 파일과 달라 Linux 폴더에서는 빌드되지 않는 것을 확인(Windows 드라이브는 정상)
 - **브라우저의 HTML/CSS 지원을 크롬 수준에 가깝게 확장** (`web_layout*`, `Doc/JGOS_브라우저_HTML_CSS_추가할것.md`): 격자 전체, `@container`, `@import`, `@scope`, `@property`, 여러 장 배경과 마스크, 그라데이션, 목록 번호, `<details>`, 표 제목, 밑줄 모양, 계산 함수, 입력 칸과 버튼 모양 등. Chromium과 235칸 비교, 무작위 CSS 시험, QEMU 확인. 실제 PC는 미확인
 
 ## 2026-12-27
